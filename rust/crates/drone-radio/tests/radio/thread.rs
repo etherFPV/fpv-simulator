@@ -9,9 +9,11 @@ use evdev::{
 };
 use std::time::{Duration, Instant};
 
-const NAME: &str = "drone-radio essai virtuel";
-const PAUSED: &str = "drone-radio radio en pause";
-const PAD: &str = "drone-radio manette virtuelle";
+/// Les appareils virtuels sont vus de toute la machine : un nom par programme, sinon deux
+/// copies de travail se prennent leur radio.
+fn unique(name: &str) -> String {
+    format!("drone-radio {name} {}", std::process::id())
+}
 
 fn wait_for(radio: &RadioThread, what: &str, ok: impl Fn(&RadioStatus) -> bool) -> RadioStatus {
     let start = Instant::now();
@@ -95,11 +97,11 @@ fn find(name: &str) -> DeviceInfo {
 }
 
 /// Mêmes axes et boutons qu'une DualSense, manches au centre.
-fn virtual_pad() -> VirtualDevice {
+fn virtual_pad(name: &str) -> VirtualDevice {
     let keys: AttributeSet<KeyCode> = (0x130..=0x13e).map(KeyCode::new).collect();
     let mut builder = VirtualDevice::builder()
         .unwrap()
-        .name(PAD)
+        .name(name)
         .input_id(InputId::new(evdev::BusType::BUS_VIRTUAL, 0xfffd, 0xfffc, 1))
         .with_keys(&keys)
         .unwrap();
@@ -158,8 +160,9 @@ fn pause_and_resume(radio: &RadioThread, mut throttle: impl FnMut(bool)) {
 #[test]
 #[ignore = "demande /dev/uinput"]
 fn a_virtual_gamepad_is_shared_and_resumes_only_when_aligned() {
-    let mut device = virtual_pad();
-    let info = find(PAD);
+    let name = unique("manette");
+    let mut device = virtual_pad(&name);
+    let info = find(&name);
     let radio = RadioThread::spawn(default_calibration(&info).unwrap()).unwrap();
     let status = wait_for(&radio, "connexion", |s| s.connected);
     assert!(!status.grabbed, "une manette n'est pas réservée");
@@ -177,8 +180,9 @@ fn a_virtual_gamepad_is_shared_and_resumes_only_when_aligned() {
 #[test]
 #[ignore = "demande /dev/uinput"]
 fn a_virtual_radio_resumes_only_when_aligned() {
-    let mut device = virtual_radio(PAUSED);
-    let info = find(PAUSED);
+    let name = unique("pause");
+    let mut device = virtual_radio(&name);
+    let info = find(&name);
     let radio = RadioThread::spawn(default_calibration(&info).unwrap()).unwrap();
     wait_for(&radio, "connexion", |s| s.connected);
     radio.request_owner(Owner::Drone);
@@ -200,8 +204,9 @@ fn a_virtual_radio_resumes_only_when_aligned() {
 #[test]
 #[ignore = "demande /dev/uinput"]
 fn virtual_device_is_read_unplugged_and_found_again() {
-    let mut device = virtual_radio(NAME);
-    let info = find(NAME);
+    let name = unique("radio");
+    let mut device = virtual_radio(&name);
+    let info = find(&name);
     let radio = RadioThread::spawn(default_calibration(&info).unwrap()).unwrap();
     let status = wait_for(&radio, "connexion", |s| s.connected);
     assert!(status.grabbed && status.fuzz_cleared, "{status:?}");
@@ -231,7 +236,7 @@ fn virtual_device_is_read_unplugged_and_found_again() {
     let lost = wait_for(&radio, "débranchement", |s| !s.connected);
     assert_eq!(lost.channels, None);
 
-    let mut device = virtual_radio(NAME);
+    let mut device = virtual_radio(&name);
     wait_for(&radio, "reconnexion", |s| s.connected);
     emit(&mut device, 4, 2047);
     wait_for(&radio, "réarmement", |s| {
