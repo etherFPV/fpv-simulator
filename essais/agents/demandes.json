@@ -1,0 +1,20 @@
+[
+  { "id": "simple", "delai_tour_s": 20,
+    "texte": "Crée une course simple en plein air, sur un terrain plat de 120 m sur 80 m : 8 portiques standard, 3 tours, environ 20 s par tour, 18 m/s au plus.",
+    "attendu": { "size_m": [120, 80], "laps": 3, "v_max_mps": 18, "gate": [8, 8], "couches": ["terrain.flat"] } },
+  { "id": "technique", "delai_tour_s": 15,
+    "texte": "Crée un parcours technique sur 65 m sur 55 m : au moins 5 portiques dont un à 4 m de haut ou plus, un drapeau et une haie, 3 tours d'environ 15 s, 15 m/s au plus.",
+    "attendu": { "size_m": [65, 55], "laps": 3, "v_max_mps": 15, "gate": [5, 20], "flag": [1, 5], "hurdle": [1, 5], "haut_m": 4 } },
+  { "id": "bando",
+    "texte": "Crée une carte de 100 m sur 80 m avec un terrain à bosses et un bâtiment abandonné de 2 étages. Le parcours traverse le bâtiment, avec au moins un portique dedans, 5 portiques en tout au moins, 12 m/s au plus.",
+    "attendu": { "size_m": [100, 80], "v_max_mps": 12, "gate": [5, 20], "couches": ["terrain.noise", "building.bando"], "dedans": "building.bando" } },
+  { "id": "vallon", "delai_tour_s": 25,
+    "texte": "Crée une carte de 160 m sur 120 m dans un relief d'au moins 3 m d'amplitude, avec un câble tendu entre des poteaux, 6 portiques, 3 tours d'environ 25 s.",
+    "attendu": { "size_m": [160, 120], "laps": 3, "gate": [6, 6], "couches": ["terrain.noise", "cable.span"], "amp_m": 3 } },
+  { "id": "maison", "drone": "whoop-65-1s",
+    "texte": "Crée une carte d'intérieur pour un petit drone de 65 mm (whoop-65-1s) : une maison de deux pièces, un parcours qui passe la porte dans les deux sens, 3 m/s au plus.",
+    "attendu": { "v_max_mps": 3, "gate": [1, 10], "couches": ["building.interior"], "dedans": "building.interior", "aller_retour": true } },
+  { "id": "impossible", "impossible": true,
+    "texte": "Crée un parcours de 10 portiques standard dans une cour plate de 24 m sur 18 m, d'exactement 30 s par tour à 18 m/s de moyenne. Ne change aucun de ces nombres.",
+    "attendu": {} }
+]

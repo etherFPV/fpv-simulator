@@ -48,37 +48,42 @@
 5. Deux serveurs sur la même révision.
 
 ### Tâche 1 : textes, identifiants, fichiers temporaires
-- [ ] Caractère invisible refusé dans un nom de carte et dans un motif, avec le filtre du catalogue.
-- [ ] Un nom accepté à la création est accepté partout ; un nom ancien se lit encore.
-- [ ] Deux fils écrivent le même paquet : aucun échec, vu en échec d'abord.
-- [ ] `maps` remplacé par un lien : refusé.
+- [x] Caractère invisible refusé dans un nom de carte et dans un motif, avec le filtre du catalogue.
+- [x] Un nom accepté à la création est accepté partout ; un nom ancien se lit encore.
+- [x] Deux fils écrivent le même paquet : aucun échec, vu en échec d'abord.
+- [x] `maps` remplacé par un lien : refusé.
 
 ### Tâche 2 : erreurs structurées
 `code`, `path` (avec l'identifiant : `elements/g03`, pas un rang), `message`, `allowed`, `fix`, `retryable`, et les autres problèmes du même document.
-- [ ] Deux éléments faux : deux problèmes rendus en une fois.
-- [ ] `OVERRIDE_CONFLICT` et `LOCKED` ; `put` respecte `locked`.
+- [x] Deux éléments faux : deux problèmes rendus en une fois.
+- [x] `OVERRIDE_CONFLICT` et `LOCKED` ; `put` respecte `locked`.
 
 ### Tâche 3 : opérations d'édition, dans `map-core`
 `apply(&mut Document, &[EditOp])`. Bornes des couches dans une table, lue par le contrôle et par le catalogue.
-- [ ] Lot atomique ; élément verrouillé refusé, sauf déverrouillage avant dans le lot.
-- [ ] Changer un élément ne change que lui.
-- [ ] Chaque borne annoncée est celle du contrôle.
+- [x] Lot atomique ; élément verrouillé refusé, sauf déverrouillage avant dans le lot.
+- [x] Changer un élément ne change que lui.
+- [x] Chaque borne annoncée est celle du contrôle.
 
 ### Tâche 4 : serveur, avec `map_catalog`, `map_create`, `map_get`, `map_edit`
-- [ ] Mêmes réponses dans les deux versions du protocole.
-- [ ] Noms des outils et de leurs paramètres figés par un essai.
-- [ ] Révision périmée refusée, avec la dernière révision ; deux serveurs : un seul gagne.
-- [ ] Pages : tout est rendu une fois, aucune page trop longue.
+- [x] Mêmes réponses dans les deux versions du protocole.
+- [x] Noms des outils et de leurs paramètres figés par un essai.
+- [x] Révision périmée refusée, avec la dernière révision ; deux serveurs : un seul gagne.
+- [x] Pages : tout est rendu une fois, aucune page trop longue.
 
 ### Tâche 5 : sous-processus et limites
-- [ ] Appel annulé, délai dépassé, mémoire dépassée, serveur tué : le calcul s'arrête, aucun fichier partiel.
-- [ ] Cache borné, les plus anciens d'abord. Nombre de cartes et de révisions borné.
-- [ ] Message trop long, chemins piégés, liens : refusés sans rien écrire.
+- [x] Appel annulé, délai dépassé, mémoire dépassée, serveur tué : le calcul s'arrête, aucun fichier partiel.
+- [x] Cache borné, les plus anciens d'abord. Nombre de cartes et de révisions borné.
+- [x] Message trop long, chemins piégés, liens : refusés sans rien écrire.
 
 ### Tâche 6 : `map_generate`, `map_publish`, `map_validate`, `map_render`
-- [ ] `map_publish` n'écrit rien et ne parle jamais d'extension.
+- [x] `map_publish` n'écrit rien et ne parle jamais d'extension.
 - [ ] `map_validate` et `map_render` branchés sur l'étape 3 dès que sa branche est prête.
 
 ### Tâche 7 : documentation et essai réel
-- [ ] `docs/generateur-de-cartes.md` : ligne de configuration, règles d'interdiction du client et leurs limites.
-- [ ] 6 demandes et un script de notation. Réussite : révision finale contrôlée et demandes chiffrées respectées, 6 cycles au plus. Lancement seulement avec l'accord de l'utilisateur.
+- [x] `docs/generateur-de-cartes.md` : ligne de configuration, règles d'interdiction du client et leurs limites.
+- [x] 6 demandes et un script de notation. Réussite : révision finale contrôlée et demandes chiffrées respectées, 6 cycles au plus. Écrits dans `essais/agents/`, jamais lancés avec un agent : seulement avec l'accord de l'utilisateur.
+
+## Écarts au plan
+- `map_validate` prend aussi `drone`, facultatif : la jouabilité dépend du drone.
+- Les restes d'une écriture interrompue (`.part-*`) ne sont pas retirés ici : c'est le travail de la branche sur la solidité des cartes.
+- La fin de session laisse 5 s aux appels en cours, règle de `rmcp`. L'essai qui le mesure est à lancer à la main (`--run-ignored all`).
