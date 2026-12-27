@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Contrôle avant commit, avec budget de temps (docs/tests.md).
-# Usage : scripts/verifier.sh [complet]
+# Usage : scripts/verifier.sh [complet|mesures]
+# « mesures » : seulement le coût et la cadence, pour finir un « complet » INCOMPLET (code 3).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 NIVEAU="${1:-rapide}"
 case "$NIVEAU" in
   rapide) BUDGET=60 ;;
   complet) BUDGET=300 ;;
-  *) echo "Usage : $0 [complet]" >&2; exit 2 ;;
+  mesures) BUDGET=120 ;;
+  *) echo "Usage : $0 [complet|mesures]" >&2; exit 2 ;;
 esac
 # cargo-nextest vient de shell.nix.
 if ! command -v cargo-nextest >/dev/null; then
@@ -17,21 +19,39 @@ if ! command -v cargo-nextest >/dev/null; then
 fi
 mkdir -p travail
 CSV=travail/mesures.csv
-[ -f "$CSV" ] || echo "date,niveau,etape,secondes,budget" >"$CSV"
-noter() { echo "$(date -Is),$NIVEAU,$1,$2,$BUDGET" >>"$CSV"; }
+CSV="$PWD/$CSV"
+[ -f "$CSV" ] || echo "date,niveau,etape,secondes,budget,resultat" >"$CSV"
+noter() { echo "$(date -Is),$NIVEAU,$1,$2,$BUDGET,$3" >>"$CSV"; }
 DEBUT=$SECONDS
+ATTENTE=0
+# Un contrôle raté ou coupé laisse aussi sa trace.
+trap 'noter total "$((SECONDS - DEBUT - ATTENTE))" echec' EXIT
 etape() {
-  local nom="$1" t=$SECONDS
+  local nom="$1" t=$SECONDS code=0
   shift
-  "$@" || return
+  "$@" || code=$?
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
-  noter "$nom" "$((SECONDS - t))"
+  case "$code" in
+    0) noter "$nom" "$((SECONDS - t))" ok ;;
+    3) noter "$nom" "$((SECONDS - t))" non-mesurable ;;
+    *) noter "$nom" "$((SECONDS - t))" echec ;;
+  esac
+  return "$code"
+}
+# Verrou commun à toutes les copies : partagé (-s) pour compiler et essayer, seul (-x) pour
+# mesurer un temps. L'attente ne compte pas dans le budget.
+exec 9>"$(git rev-parse --git-common-dir)/mesure.verrou"
+verrou() {
+  local t=$SECONDS code=0
+  flock -w 300 "$1" 9 || code=$?
+  ATTENTE=$((ATTENTE + SECONDS - t))
+  return "$code"
 }
 # Mesure de temps, sans autre essai en même temps.
 NON_MESURABLE=
 mesure() {
   local code=0
-  etape "$1" "$OLDPWD/scripts/mesurer.sh" "${@:2}" || code=$?
+  etape "$1" env VERROU_TENU=1 "$OLDPWD/scripts/mesurer.sh" "${@:2}" || code=$?
   case "$code" in
     0) ;;
     3) NON_MESURABLE+=" $1" ;;
@@ -40,19 +60,29 @@ mesure() {
 }
 for m in rust; do
   pushd "$m" >/dev/null
-  # Les mesures restent à la racine du dépôt.
-  CSV="$OLDPWD/travail/mesures.csv"
-  etape format cargo fmt --check
-  etape clippy cargo clippy -q --all-targets -- -D warnings
-  etape tests cargo nextest run --cargo-quiet --status-level slow
-  etape api-c "$OLDPWD/scripts/essai-c.sh"
+  verrou -s || { echo "Une mesure bloque les contrôles depuis 5 min" >&2; exit 1; }
+  if [ "$NIVEAU" != mesures ]; then
+    etape format cargo fmt --check
+    etape clippy cargo clippy -q --all-targets -- -D warnings
+    etape tests cargo nextest run --cargo-quiet --status-level slow
+    etape api-c "$OLDPWD/scripts/essai-c.sh"
+  fi
   if [ "$NIVEAU" = complet ]; then
     etape licences cargo deny --log-level error check licenses bans sources
+  fi
+  if [ "$NIVEAU" != rapide ]; then
     cargo build -q --release -p drone-headless
     cargo build -q --release -p drone-core --example cout
     BINAIRES="${CARGO_TARGET_DIR:-$PWD/target}/release"
-    mesure cout chrt -f 10 "$BINAIRES/examples/cout" budget
-    mesure cadence scripts/isoler.sh "$BINAIRES/drone-headless" mesure --dossier travail/cadence
+    if verrou -x; then
+      mesure cout chrt -f 10 "$BINAIRES/examples/cout" budget
+      mesure cadence scripts/isoler.sh "$BINAIRES/drone-headless" mesure --dossier travail/cadence
+    else
+      NON_MESURABLE=" cout cadence"
+    fi
+  fi
+  if [ "$NIVEAU" = complet ]; then
+    verrou -s || { echo "Une mesure bloque les contrôles depuis 5 min" >&2; exit 1; }
     # Ensemble : ces essais attendent surtout Betaflight, qui tourne en temps réel.
     etape vols "$OLDPWD/scripts/vols.sh" "$BINAIRES/drone-headless" &
     VOLS=$!
@@ -65,14 +95,17 @@ for m in rust; do
   fi
   popd >/dev/null
 done
-TOTAL=$((SECONDS - DEBUT))
-noter total "$TOTAL"
+TOTAL=$((SECONDS - DEBUT - ATTENTE))
+trap - EXIT
+noter total "$TOTAL" "$([ -n "$NON_MESURABLE" ] && echo non-mesurable || echo ok)"
+[ "$ATTENTE" = 0 ] || echo "Attente d'autres contrôles : $ATTENTE s, hors budget"
+[ "$NIVEAU" != mesures ] || echo "Commit mesuré : $(git describe --always --dirty --abbrev=9)"
 echo "Total $NIVEAU : $TOTAL s (budget $BUDGET s)"
 if [ "$TOTAL" -gt "$BUDGET" ]; then
   N="$(grep ",$NIVEAU,total," "$CSV" | tail -3 | awk -F, '$4 > $5' | wc -l)"
   echo "ATTENTION : budget dépassé ($N fois sur les 3 derniers contrôles). Voir docs/tests.md." >&2
 fi
 if [ -n "$NON_MESURABLE" ]; then
-  echo "INCOMPLET : non mesurable :$NON_MESURABLE. À relancer sur une machine calme." >&2
+  echo "INCOMPLET : non mesurable :$NON_MESURABLE. À relancer seul : scripts/verifier.sh mesures" >&2
   exit 3
 fi
