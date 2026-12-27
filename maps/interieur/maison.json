@@ -1,0 +1,237 @@
+{
+  "schema_version": 1,
+  "id": "maison",
+  "name": "Maison",
+  "seed": 1,
+  "engine": "1.2.0",
+  "size_m": [12, 8.6],
+  "profile": "standard",
+  "layers": [
+    {
+      "id": "sol",
+      "gen": "terrain.flat"
+    },
+    {
+      "id": "maison",
+      "gen": "building.interior",
+      "params": {
+        "size_m": [12, 8.6],
+        "ceiling_m": 2.6,
+        "corridor_m": 1.2,
+        "windows": "glass",
+        "furniture": 0.7,
+        "rooms": [
+          [
+            "living",
+            "kitchen",
+            "bedroom",
+            "bedroom",
+            "bath"
+          ]
+        ]
+      }
+    }
+  ],
+  "course": {
+    "laps": 3,
+    "target_lap_s": 9.5,
+    "v_max_mps": 3,
+    "start": {
+      "xy_m": [3.019, 4.5],
+      "yaw_deg": -90
+    },
+    "elements": [
+      {
+        "id": "salon",
+        "kind": "gate",
+        "xy_m": [3.019, 3.665],
+        "center_height_m": 1.4,
+        "width_m": 0.8,
+        "opening_height_m": 1.2,
+        "yaw_deg": -90,
+        "bar_m": 0.02
+      },
+      {
+        "id": "passage",
+        "kind": "gate",
+        "xy_m": [3.872, 2.675],
+        "center_height_m": 1.4,
+        "width_m": 0.8,
+        "opening_height_m": 1.2,
+        "yaw_deg": 0,
+        "bar_m": 0.02
+      },
+      {
+        "id": "cuisine",
+        "kind": "gate",
+        "xy_m": [5.278, 3.665],
+        "center_height_m": 1.4,
+        "width_m": 0.8,
+        "opening_height_m": 1.2,
+        "yaw_deg": 90,
+        "bar_m": 0.02
+      },
+      {
+        "id": "bain",
+        "kind": "gate",
+        "xy_m": [10.011, 4.935],
+        "center_height_m": 1.4,
+        "width_m": 0.8,
+        "opening_height_m": 1.2,
+        "yaw_deg": 90,
+        "bar_m": 0.02
+      },
+      {
+        "id": "chambre",
+        "kind": "gate",
+        "xy_m": [3.709, 4.935],
+        "center_height_m": 1.4,
+        "width_m": 0.8,
+        "opening_height_m": 1.2,
+        "yaw_deg": 90,
+        "bar_m": 0.02
+      },
+      {
+        "id": "couloir",
+        "kind": "gate",
+        "xy_m": [7.49, 4.3],
+        "center_height_m": 1.4,
+        "width_m": 0.8,
+        "opening_height_m": 1.2,
+        "yaw_deg": 180,
+        "bar_m": 0.02
+      },
+      {
+        "id": "w6",
+        "kind": "waypoint",
+        "xy_m": [3.019, 2.675],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w7",
+        "kind": "waypoint",
+        "xy_m": [5.278, 2.675],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w8",
+        "kind": "waypoint",
+        "xy_m": [5.778, 4.3],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w9",
+        "kind": "waypoint",
+        "xy_m": [6.278, 4.3],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w10",
+        "kind": "waypoint",
+        "xy_m": [9.011, 4.3],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w11",
+        "kind": "waypoint",
+        "xy_m": [9.511, 4.3],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w12",
+        "kind": "waypoint",
+        "xy_m": [10.511, 5.935],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w13",
+        "kind": "waypoint",
+        "xy_m": [10.011, 6.435],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w14",
+        "kind": "waypoint",
+        "xy_m": [9.511, 5.935],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w15",
+        "kind": "waypoint",
+        "xy_m": [9.511, 4.3],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w16",
+        "kind": "waypoint",
+        "xy_m": [9.011, 4.3],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w17",
+        "kind": "waypoint",
+        "xy_m": [4.709, 4.3],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w18",
+        "kind": "waypoint",
+        "xy_m": [4.209, 4.3],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w19",
+        "kind": "waypoint",
+        "xy_m": [4.209, 5.935],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w20",
+        "kind": "waypoint",
+        "xy_m": [3.709, 6.435],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w21",
+        "kind": "waypoint",
+        "xy_m": [3.209, 5.935],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "w22",
+        "kind": "waypoint",
+        "xy_m": [3.364, 4.3],
+        "center_height_m": 1.5
+      }
+    ],
+    "passes": [
+      { "use": "salon" },
+      { "use": "w6" },
+      { "use": "passage" },
+      { "use": "w7" },
+      { "use": "cuisine" },
+      { "use": "w8" },
+      { "use": "w9" },
+      { "use": "couloir", "direction": "backward" },
+      { "use": "w10" },
+      { "use": "w11" },
+      { "use": "bain" },
+      { "use": "w12" },
+      { "use": "w13" },
+      { "use": "w14" },
+      { "use": "bain", "direction": "backward" },
+      { "use": "w15" },
+      { "use": "w16" },
+      { "use": "couloir" },
+      { "use": "w17" },
+      { "use": "w18" },
+      { "use": "chambre" },
+      { "use": "w19" },
+      { "use": "w20" },
+      { "use": "w21" },
+      { "use": "chambre", "direction": "backward" },
+      { "use": "w22" }
+    ],
+    "finish": 0
+  }
+}
