@@ -211,7 +211,7 @@ Commandes : `scripts/unreal.sh compiler`, `essai-chrono`, `essai-recommencer`, `
 - Un choc étalé sur moins de 100 pas compte une fois [Supposé]. Le numéro de tour repart à chaque réapparition.
 - Journal commencé en plein essai : le rejeu ne donne les événements du jeu qu'après la réapparition suivante.
 - Calme se juge sur le contenu de la météo, pas sur son nom. Le vent réglé seul donne la raison météo.
-- Drone classé : `params_blake3` d'un drone livré, liste dans `drone-runtime/src/game.rs`, comparée au catalogue par un essai. Sinon raison `PHYSICS` ; `drone-profile` n'a pas encore cette raison (à ajouter au lot C).
+- Drone classé : `params_blake3` d'un drone livré, liste dans `drone-runtime/src/game.rs`, comparée au catalogue par un essai. Sinon raison `PHYSICS`, aussi dans `drone-profile` : fiche au schéma 2, le schéma 1 se relit.
 - Course refusée sur un parcours de moins de deux passages : osciller dans un portique donnerait des tours de 2 ms.
 - Meilleurs temps de la session : sans les tours ralentis ou gelés, oubliés si météo, milieu ou dégâts changent ; Acro et assisté ensemble jusqu'au lot C.
 # Lot B : profil et records
@@ -233,7 +233,7 @@ pub struct WeatherKey { scenario_blake3: String, seed: u64, shelter: f64 }
 /// Affichés, jamais comparés.
 pub struct Labels { mode, map, map_version, drone, weather: String, throttle_limit, angle_limit: Option<String> }
 pub enum Best { Lap, ThreeLaps }
-pub enum Reason { Slowed, Frozen, Damage, Weather, World, Device, Mode }
+pub enum Reason { Slowed, Frozen, Damage, Weather, World, Device, Mode, Physics }
 pub struct Record { ns: u64, unix_s: u64, splits_ns: Vec<u64>, unranked: Vec<Reason>, ghost: Option<String>, labels: Labels }   // `ranked()` : `unranked` vide ; `ghost` rempli par `submit`
 impl Profile {
     /// `<root>/profiles/<id>/`. Les notes disent ce qui a été mis de côté.
