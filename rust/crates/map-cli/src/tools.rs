@@ -72,18 +72,15 @@ pub const TOOLS: [Tool; 8] = [
         name: "map_validate",
         description: "Contrôle si le parcours est jouable : marges, virages, visibilité, départ. Pas encore disponible : répond NOT_AVAILABLE.",
         read_only: true,
-        schema: || schema_for!(Validate),
+        schema: || schema_for!(WithDrone),
         heavy: true,
-        run: |w, a| {
-            let Validate { reference, .. } = args(a)?;
-            missing(w, OneRef { reference }, "le contrôle de jouabilité")
-        },
+        run: |w, a| missing(w, args(a)?, "le contrôle de jouabilité"),
     },
     Tool {
         name: "map_render",
         description: "Dessine la carte : plan et vues. Pas encore disponible : répond NOT_AVAILABLE.",
         read_only: true,
-        schema: || schema_for!(OneRef),
+        schema: || schema_for!(WithDrone),
         heavy: true,
         run: |w, a| missing(w, args(a)?, "le dessin de la carte"),
     },
@@ -231,7 +228,7 @@ struct OneRef {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Validate {
+struct WithDrone {
     /// `carte`, `carte@head` ou `carte@3`.
     #[serde(rename = "ref")]
     reference: String,
@@ -643,7 +640,7 @@ fn generate(w: &Workspace, a: OneRef) -> Result<Value> {
 }
 
 /// L'étape 3 n'est pas branchée : ne jamais laisser croire à un contrôle.
-fn missing(w: &Workspace, a: OneRef, what: &str) -> Result<Value> {
+fn missing(w: &Workspace, a: WithDrone, what: &str) -> Result<Value> {
     let (id, rev) = reference(&a.reference)?;
     w.get(id, rev)?;
     let message = format!("{what} n'existe pas encore : cette carte n'est pas contrôlée");

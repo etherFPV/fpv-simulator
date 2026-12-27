@@ -72,7 +72,7 @@
 
 ### Tâche 5 : sous-processus et limites
 - [x] Appel annulé, délai dépassé, mémoire dépassée, serveur tué : le calcul s'arrête, aucun fichier partiel.
-- [x] Cache borné, les plus anciens d'abord. Nombre de cartes et de révisions borné.
+- [x] Cache borné, les plus anciens d'abord. Nombre de cartes et de révisions borné (celui des cartes, 1 000, n'a pas d'essai).
 - [x] Message trop long, chemins piégés, liens : refusés sans rien écrire.
 
 ### Tâche 6 : `map_generate`, `map_publish`, `map_validate`, `map_render`
@@ -84,6 +84,6 @@
 - [x] 6 demandes et un script de notation. Réussite : révision finale contrôlée et demandes chiffrées respectées, 6 cycles au plus. Écrits dans `essais/agents/`, jamais lancés avec un agent : seulement avec l'accord de l'utilisateur.
 
 ## Écarts au plan
-- `map_validate` prend aussi `drone`, facultatif : la jouabilité dépend du drone.
+- `map_validate` et `map_render` prennent aussi `drone`, facultatif : le contrôle et le tracé en dépendent.
 - Les restes d'une écriture interrompue (`.part-*`) ne sont pas retirés ici : c'est le travail de la branche sur la solidité des cartes.
-- La fin de session laisse 5 s aux appels en cours, règle de `rmcp`. L'essai qui le mesure est à lancer à la main (`--run-ignored all`).
+- La fin de session laisse 5 s aux appels en cours, règle de `rmcp`. L'essai qui le mesure n'est lancé que par le contrôle complet.

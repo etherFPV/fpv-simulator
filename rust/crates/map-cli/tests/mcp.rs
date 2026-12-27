@@ -250,7 +250,7 @@ fn tool_names_and_fields_are_frozen() {
             "map_edit!(base_rev dry_run map_id ops reason)",
             "map_generate!(ref)",
             "map_validate(drone ref)",
-            "map_render(ref)",
+            "map_render(drone ref)",
             "map_publish(base_rev map_id version)",
         ]
     );
