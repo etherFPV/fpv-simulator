@@ -4,20 +4,27 @@
 //! fichier, ni horloge. Le même document donne toujours les mêmes octets, d'où `libm` à
 //! version figée pour les sinus.
 
+mod bando;
 mod build;
+mod cable;
 mod check;
 mod document;
 mod error;
+mod layout;
 mod objects;
+mod overrides;
 mod shape;
+mod terrain;
 
-pub use build::{Build, Quality, build};
+pub use build::{Build, Listed, Quality, build, confirm_overrides, list_objects};
 pub use document::{
-    Document, Element, Finish, Generator, Kind, Layer, Params, PassDirection, PassDoc, Profile,
-    StartDoc, Track,
+    BandoParams, CableParams, Document, Element, Finish, FlatParams, Kind, Layer, LayerContent,
+    NoiseParams, Op, Override, PassDirection, PassDoc, Profile, StartDoc, Track,
 };
 pub use error::{Code, MapError};
+pub use overrides::Conflict;
+pub use shape::Opening;
 
 /// Version du générateur, écrite dans chaque document. À augmenter dès qu'un même document
 /// donne d'autres octets : l'essai `reference_map_never_changes` le signale.
-pub const ENGINE: &str = "1.0.0";
+pub const ENGINE: &str = "1.1.0";

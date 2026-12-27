@@ -104,6 +104,30 @@ fn city() -> Scene {
     }
 }
 
+/// Pans de 50 m presque confondus, en éventail.
+fn walls(count: u32) -> Scene {
+    let mut scene = city();
+    scene.meshes = vec![Mesh {
+        vertices: vec![
+            [0.0, -25.0, 0.0],
+            [0.0, 25.0, 0.0],
+            [0.0, 25.0, 4.0],
+            [0.0, -25.0, 4.0],
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        triangle_materials: vec![0; 2],
+    }];
+    scene.capsules.clear();
+    scene.instances.truncate(count as usize);
+    for (k, i) in (0..count).zip(&mut scene.instances) {
+        let turn = DQuat::from_rotation_z(1e-4 * f64::from(k));
+        i.mesh = 0;
+        i.position = [0.1 * f64::from(k) / f64::from(count), 0.0, 0.0];
+        i.rotation_wxyz = [turn.w, turn.x, turn.y, turn.z];
+    }
+    scene
+}
+
 /// `restart` relance le drone tous les 200 pas : il passe ainsi son temps près du décor.
 fn measure(name: &str, world: &World, cmd: f64, start: &State, restart: impl Fn(u32, &mut State)) {
     let p = params();
@@ -233,4 +257,20 @@ fn main() {
         s.velocity = dvec3(5.0, 0.0, 0.0);
     };
     measure("triangles de 1 cm", &world, 0.0, &start, slide);
+
+    // Grands triangles superposés : `dscol` en limite le nombre par case de 25 cm.
+    for count in [16, 32, 64, 128, 256] {
+        let world = World::from_scene(&walls(count)).expect("murs corrects");
+        measure(
+            &format!("{} grands triangles superposés", 2 * count),
+            &world,
+            0.3,
+            &start,
+            |k, s| {
+                let a = f64::from(k);
+                *s = at(-0.5, 0.5 * a.sin(), 2.0 + 0.5 * a.cos());
+                s.velocity = dvec3(10.0, 0.0, 0.0);
+            },
+        );
+    }
 }

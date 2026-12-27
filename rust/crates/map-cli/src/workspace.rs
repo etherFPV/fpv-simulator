@@ -1,6 +1,9 @@
 //! Dossier de travail : cartes, paquets publiés, cartes générées.
 use doc_store::{Store, StoreError};
-use map_core::{Build, Code, Document, ENGINE, MapError, Profile, Quality, build};
+use map_core::{
+    Build, Code, Conflict, Document, ENGINE, Listed, MapError, Profile, Quality, build,
+    confirm_overrides, list_objects,
+};
 use map_format::{Origin, Package, PackageError};
 use std::path::{Path, PathBuf};
 use std::{fmt, fs};
@@ -65,6 +68,14 @@ impl From<PackageError> for Refusal {
     }
 }
 
+/// Carte générée, dans le cache.
+pub struct Generated {
+    pub id: String,
+    pub dir: PathBuf,
+    /// Retouches non appliquées.
+    pub conflicts: Vec<Conflict>,
+}
+
 type Result<T> = std::result::Result<T, Refusal>;
 
 pub struct Workspace {
@@ -86,6 +97,7 @@ impl Workspace {
             None => empty(id),
         };
         document.id = id.into();
+        confirm_overrides(&mut document)?;
         Ok(self.store.create(id, document.to_json()?.as_bytes(), why)?)
     }
 
@@ -109,8 +121,9 @@ impl Workspace {
     }
 
     pub fn put(&self, id: &str, base: u32, text: &str, why: &str) -> Result<u32> {
-        let document = Document::from_json(text)?;
+        let mut document = Document::from_json(text)?;
         same_map(&document, id)?;
+        confirm_overrides(&mut document)?;
         self.commit(&document, base, why)
     }
 
@@ -128,13 +141,13 @@ impl Workspace {
             .commit(&document.id, base, text.as_bytes(), why)?)
     }
 
-    /// Génère une révision et rend l'identifiant et le dossier de la carte générée.
-    pub fn generate(
-        &self,
-        id: &str,
-        rev: Option<u32>,
-        quality: Quality,
-    ) -> Result<(String, PathBuf)> {
+    /// Objets que l'on peut retoucher.
+    pub fn objects(&self, id: &str, rev: Option<u32>) -> Result<Vec<Listed>> {
+        Ok(list_objects(&self.get(id, rev)?.1)?)
+    }
+
+    /// Génère une révision.
+    pub fn generate(&self, id: &str, rev: Option<u32>, quality: Quality) -> Result<Generated> {
         let (_, document) = self.get(id, rev)?;
         let build = build(&document, quality)?;
         let cache = own_folder(self.maps.join(".cache"))?;
@@ -148,7 +161,11 @@ impl Workspace {
             }
             written => written?,
         }
-        Ok((build.id, dir))
+        Ok(Generated {
+            id: build.id,
+            dir,
+            conflicts: build.conflicts,
+        })
     }
 
     /// Publie la dernière révision, si `build_id` est bien sa génération finale.
@@ -168,6 +185,10 @@ impl Workspace {
             }
             let message = format!("ne vient pas de la révision {rev}, la dernière : la générer");
             return Err(Refusal::new("STALE_BUILD", message));
+        }
+        if let Some(c) = last.conflicts.first() {
+            let message = format!("retouche {} : {} : {}", c.id, c.target, c.reason);
+            return Err(Refusal::new("CONFLICT", message));
         }
         let dir = own_folder(self.maps.join(id).join("published"))?;
         let dir = dir.join(format!("{version}.dsmap"));
@@ -212,7 +233,7 @@ fn package(d: &Document, b: &Build, version: Option<&str>) -> Result<Package> {
 
 /// Terrain plat, sans portique.
 fn empty(id: &str) -> Document {
-    use map_core::{Generator, Layer, Params, StartDoc, Track};
+    use map_core::{FlatParams, Layer, LayerContent, StartDoc, Track};
     Document {
         schema_version: 1,
         id: id.into(),
@@ -223,8 +244,7 @@ fn empty(id: &str) -> Document {
         profile: Profile::Standard,
         layers: vec![Layer {
             id: "sol".into(),
-            generator: Generator::TerrainFlat,
-            params: Params::default(),
+            content: LayerContent::Flat(FlatParams::default()),
         }],
         course: Track {
             laps: 3,
@@ -238,5 +258,6 @@ fn empty(id: &str) -> Document {
             passes: vec![],
             finish: 0,
         },
+        overrides: vec![],
     }
 }

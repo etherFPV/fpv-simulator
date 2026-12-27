@@ -61,6 +61,24 @@ bool FDroneSimExportTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimSurfaceTest, "DroneSim.Surfaces",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Le haut de l'image reste en haut du mur, sur ses deux faces ; une image fait la même taille partout. */
+bool FDroneSimSurfaceTest::RunTest(const FString&)
+{
+	for (const FVector& Normal : { FVector(1, 0, 0), FVector(-1, 0, 0), FVector(0, 1, 0), FVector(0, -1, 0) })
+	{
+		const DroneSim::FSurfaceAxes Axes(Normal);
+		const FVector Along = Normal ^ FVector::UpVector;
+		TestEqual(TEXT("haut du mur"), Axes.At(FVector(0, 0, 300)).Y, -3.f, 1e-6f);
+		TestEqual(TEXT("longueur du mur"), FMath::Abs(Axes.At(200 * Along).X), 2.f, 1e-6f);
+	}
+	const FVector2f Floor = DroneSim::FSurfaceAxes(FVector(0.1, 0, 0.99)).At(FVector(100, 200, 50));
+	TestEqual(TEXT("sol"), Floor, FVector2f(1, 2));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimMapTest, "DroneSim.Carte",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

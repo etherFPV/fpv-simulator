@@ -5,6 +5,8 @@
 #         scripts/unreal.sh essai [options Unreal]   vol automatique, isolé, avec image et mesures
 #         scripts/unreal.sh carte PAQUET [options]   vole une carte de drone-map generate ou publish
 #         scripts/unreal.sh essai-carte              crée, génère deux fois et vole la carte d'essai
+#         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
+#         scripts/unreal.sh rendu                    mesure l'affichage de 2 000 objets, en 1080p
 #         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,6 +43,19 @@ controler_vol() {
     awk '{ sub(/.*ecart_cm=/, ""); n++; if ($0 + 0 > 1) mauvais++ } END { exit !(n && !mauvais) }' ||
     { echo "ÉCHEC : voir $J" >&2; exit 1; }
 }
+# Dossier de cartes vide, effacé à la fin. Hors du dépôt, sinon drone-map refuse ; hors de /tmp,
+# que steam-run ne partage pas.
+preparer_cartes() {
+  (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build -q --release -p map-cli)
+  mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+  CARTES="$(mktemp -d -p "${XDG_CACHE_HOME:-$HOME/.cache}" drone-simul.XXXXXX)"
+  trap 'rm -rf "$CARTES"' EXIT
+}
+# generer NOM DOCUMENT : rend le dossier du paquet.
+generer() {
+  "$RACINE/rust/target/release/drone-map" create essai "$2" --workspace "$CARTES/$1" >/dev/null
+  "$RACINE/rust/target/release/drone-map" generate essai --workspace "$CARTES/$1" | cut -f2
+}
 ISOLER=()
 case "${1:-}" in
   compiler)
@@ -62,7 +77,7 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Carte Son; do
+    for t in Conversions Triangles Surfaces Carte Son; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
@@ -70,20 +85,61 @@ case "${1:-}" in
   essai-carte)
     J="$RACINE/travail/unreal-carte"
     preparer
-    (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build -q --release -p map-cli)
-    # Hors du dépôt, sinon drone-map refuse ; hors de /tmp, que steam-run ne partage pas.
-    mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
-    CARTES="$(mktemp -d -p "${XDG_CACHE_HOME:-$HOME/.cache}" drone-simul.XXXXXX)"
-    trap 'rm -rf "$CARTES"' EXIT
+    preparer_cartes
     for k in 1 2; do
-      "$RACINE/rust/target/release/drone-map" create essai "$RACINE/maps/tests/anneau-10.json" --workspace "$CARTES/$k" >/dev/null
-      PAQUET="$("$RACINE/rust/target/release/drone-map" generate essai --workspace "$CARTES/$k" | cut -f2)"
+      PAQUET="$(generer "$k" "$RACINE/maps/tests/anneau-10.json")"
     done
     diff -r "$CARTES/1/maps/.cache" "$CARTES/2/maps/.cache"
     vol_essai "-DroneCarte=$PAQUET"
     grep -ahoE 'DRONESIM.*|Carte générée.*' "$J/journal.txt" || true
     grep -aq 'Carte générée local/essai' "$J/journal.txt" || { echo "ÉCHEC : carte non chargée, voir $J" >&2; exit 1; }
     controler_vol
+    ;;
+  essai-bando)
+    preparer_cartes
+    # Même carte avec puis sans le câble tendu devant le bâtiment : un choc sur chacun.
+    grep -v '"id": "piege"' "$RACINE/maps/tests/bando.json" >"$CARTES/sans-piege.json"
+    cp "$RACINE/maps/tests/bando.json" "$CARTES/cable.json"
+    for k in cable sans-piege; do
+      (
+        J="$RACINE/travail/unreal-bando-$k"
+        preparer
+        vol_essai "-DroneCarte=$(generer "$k" "$CARTES/$k.json")"
+        echo "$k"
+        grep -ahoE 'DRONESIM_CHOC.*|Carte générée.*|Carte refusée.*' "$J/journal.txt" || true
+        # Aucun modèle si scripts/decors.sh n'a pas été lancé : la carte se vole aussi sans eux.
+        { grep -ao 'DRONESIM_MODELE.*' "$J/journal.txt" || true; } | awk '{ sub(/.*ecart_cm=/, ""); if ($0 + 0 > 5) mauvais++ } END { exit mauvais > 0 }' ||
+          { echo "ÉCHEC : modèle écarté de son obstacle, voir $J" >&2; exit 1; }
+        premier="$(grep -ao 'DRONESIM_CHOC.*' "$J/journal.txt" | head -1)"
+        case "$k:$premier" in
+          cable:*cable=1*|sans-piege:*cable=0*) ;;
+          *) echo "ÉCHEC : premier choc inattendu ($k), voir $J" >&2; exit 1 ;;
+        esac
+        controler_vol
+      ) &
+    done
+    wait -n
+    wait -n
+    ;;
+  rendu)
+    J="$RACINE/travail/unreal-rendu"
+    preparer
+    preparer_cartes
+    PAQUET="$(generer rendu "$RACINE/maps/tests/grand-bando.json")"
+    SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1920 -ResY=1080 -DroneRendu "-DroneCarte=$PAQUET" \
+      "-DroneCapture=$J/rendu.png" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" "${@:2}" \
+      -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    grep -aoE 'DRONESIM_RENDU.*|Carte générée.*' "$J/journal.txt" || true
+    grep -aq 'DRONESIM_RENDU images=' "$J/journal.txt" || { echo "ÉCHEC : voir $J" >&2; exit 1; }
+    ;;
+  script)
+    # Script Python dans l'éditeur, sans fenêtre. Un matériau ne se compile qu'avec la carte graphique. Usage interne : scripts/decors.sh.
+    J="$RACINE/travail/unreal-script"
+    preparer
+    lancer -run=pythonscript "-script=$2" -AllowCommandletRendering -nosound "${COMMUN[@]}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    grep -aoE 'DRONESIM_.*|LogPython: Error.*' "$J/journal.txt" || true
+    # Dernière ligne du script : sans elle, il s'est arrêté en route.
+    grep -aq 'LogPython.*DRONESIM_DECORS' "$J/journal.txt" || { echo "ÉCHEC : voir $J" >&2; exit 1; }
     ;;
   latence)
     J="$RACINE/travail/unreal"
@@ -97,5 +153,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,8p "$0" >&2; exit 2 ;;
+  *) sed -n 2,10p "$0" >&2; exit 2 ;;
 esac

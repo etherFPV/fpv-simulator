@@ -36,6 +36,8 @@ mod read;
 mod validate;
 mod write;
 
+/// Objets posés et câbles, ensemble.
+pub use cost::MAX_OBJECTS;
 pub use error::DscolError;
 
 /// Signature du fichier. La fin de ligne révèle un transfert en mode texte.

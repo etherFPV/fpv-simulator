@@ -1,3 +1,4 @@
+use crate::shape::Opening;
 use crate::{Code, MapError, check};
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +19,8 @@ pub struct Document {
     pub profile: Profile,
     pub layers: Vec<Layer>,
     pub course: Track,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<Override>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,28 +30,217 @@ pub enum Profile {
     Expert,
 }
 
+/// Le terrain vient en premier, seul ; les autres couches suivent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "RawLayer", into = "RawLayer")]
 pub struct Layer {
     pub id: String,
-    #[serde(rename = "gen")]
-    pub generator: Generator,
-    #[serde(default)]
-    pub params: Params,
+    pub content: LayerContent,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Generator {
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "gen", content = "params")]
+pub enum LayerContent {
     #[serde(rename = "terrain.flat")]
-    TerrainFlat,
+    Flat(FlatParams),
+    #[serde(rename = "terrain.noise")]
+    Noise(NoiseParams),
+    #[serde(rename = "building.bando")]
+    Bando(BandoParams),
+    #[serde(rename = "cable.span")]
+    Cable(CableParams),
+}
+
+/// Serde ne sait pas refuser un champ inconnu à travers un champ « aplati » : lecture en deux fois.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLayer {
+    id: String,
+    #[serde(rename = "gen")]
+    generator: String,
+    #[serde(default, deserialize_with = "once")]
+    params: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Objet JSON dont aucun champ n'est répété : sinon la dernière valeur gagnerait en silence.
+fn once<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<serde_json::Map<String, serde_json::Value>, D::Error> {
+    struct Once;
+    impl<'de> serde::de::Visitor<'de> for Once {
+        type Value = serde_json::Map<String, serde_json::Value>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("un objet")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut fields: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut all = Self::Value::new();
+            while let Some((key, value)) = fields.next_entry::<String, _>()? {
+                if all.contains_key(&key) {
+                    let message = format!("champ {key} répété");
+                    return Err(serde::de::Error::custom(message));
+                }
+                all.insert(key, value);
+            }
+            Ok(all)
+        }
+    }
+    d.deserialize_map(Once)
+}
+
+impl TryFrom<RawLayer> for Layer {
+    type Error = serde_json::Error;
+
+    fn try_from(raw: RawLayer) -> Result<Self, Self::Error> {
+        let content = serde_json::json!({ "gen": raw.generator, "params": raw.params });
+        Ok(Self {
+            id: raw.id,
+            content: serde_json::from_value(content)?,
+        })
+    }
+}
+
+impl From<Layer> for RawLayer {
+    fn from(layer: Layer) -> Self {
+        // Des champs simples, sans clé calculée : l'écriture ne peut pas échouer.
+        let mut value = serde_json::to_value(&layer.content).unwrap_or_default();
+        Self {
+            id: layer.id,
+            generator: value["gen"].as_str().unwrap_or_default().into(),
+            params: value["params"]
+                .as_object_mut()
+                .map(std::mem::take)
+                .unwrap_or_default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Params {
+#[serde(default, deny_unknown_fields)]
+pub struct FlatParams {
     /// Altitude du sol.
-    #[serde(default)]
     pub height_m: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NoiseParams {
+    /// Altitude moyenne.
+    pub height_m: f64,
+    /// Écart le plus grand au-dessus et au-dessous de la moyenne.
+    pub amp_m: f64,
+    /// Distance entre deux bosses.
+    pub scale_m: f64,
+}
+
+impl Default for NoiseParams {
+    fn default() -> Self {
+        Self {
+            height_m: 0.0,
+            amp_m: 2.0,
+            scale_m: 60.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BandoParams {
+    /// Angle sud-ouest, avant rotation autour de ce point.
+    pub xy_m: [f64; 2],
+    pub yaw_deg: f64,
+    /// Travées vers l'est, puis vers le nord.
+    pub bays: [u32; 2],
+    pub bay_m: f64,
+    pub floors: u32,
+    pub floor_height_m: f64,
+    /// Part des murs de façade percés ou absents.
+    pub openings: f64,
+    /// Part des dalles manquantes.
+    pub holes: f64,
+    /// Part des cloisons présentes entre deux travées.
+    pub partitions: f64,
+    /// Part des travées meublées : fûts, pneus, tuyaux.
+    pub props: f64,
+    /// Travée de l'escalier ; `null` pour aucun.
+    pub stairs: Option<[u32; 2]>,
+}
+
+impl Default for BandoParams {
+    fn default() -> Self {
+        Self {
+            xy_m: [0.0; 2],
+            yaw_deg: 0.0,
+            bays: [4, 3],
+            bay_m: 6.0,
+            floors: 2,
+            floor_height_m: 3.5,
+            openings: 0.6,
+            holes: 0.15,
+            partitions: 0.2,
+            props: 0.5,
+            stairs: Some([0, 0]),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CableParams {
+    /// Ancrages : est, nord, hauteur au-dessus du sol fini.
+    pub points: Vec<[f64; 3]>,
+    /// Creux au milieu de chaque portée.
+    pub sag_m: f64,
+    pub radius_m: f64,
+    /// Un poteau sous chaque ancrage.
+    pub poles: bool,
+}
+
+impl Default for CableParams {
+    fn default() -> Self {
+        Self {
+            points: vec![],
+            sag_m: 0.5,
+            radius_m: 0.01,
+            poles: true,
+        }
+    }
+}
+
+/// Retouche d'un objet du décor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Override {
+    pub id: String,
+    pub op: Op,
+    /// Clé de l'objet, par exemple `hangar/e1/t3_0/nord`.
+    pub target: String,
+    /// Empreinte de l'objet d'origine ; absente, la retouche attend [`crate::confirm_overrides`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<String>,
+    /// Décalage, ou place d'un ajout, dans les axes de la couche.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_m: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw_deg: Option<f64>,
+    /// Longueur, épaisseur, hauteur de la pièce qui remplace ou s'ajoute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_m: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<Opening>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Op {
+    Remove,
+    Move,
+    Replace,
+    Add,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

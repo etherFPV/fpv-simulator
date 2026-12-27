@@ -1,0 +1,15 @@
+{
+  "schema_version": 1, "id": "grand-bando", "name": "Grand bando", "seed": 5, "engine": "1.1.0",
+  "size_m": [140, 110], "profile": "standard",
+  "layers": [
+    { "id": "sol", "gen": "terrain.noise", "params": { "height_m": 10, "amp_m": 2.5, "scale_m": 50 } },
+    { "id": "usine", "gen": "building.bando", "params": { "xy_m": [30, 25], "yaw_deg": 0, "bays": [14, 9], "floors": 6, "stairs": [6, 4] } },
+    { "id": "ligne", "gen": "cable.span", "params": { "points": [[15, 15, 6], [15, 55, 6], [15, 95, 6]], "sag_m": 1, "radius_m": 0.012 } }
+  ],
+  "course": {
+    "laps": 1, "target_lap_s": 20, "v_max_mps": 15,
+    "start": { "xy_m": [10, 50], "yaw_deg": 0 },
+    "elements": [{ "id": "g01", "kind": "gate", "xy_m": [22, 50], "center_height_m": 1.6, "width_m": 2.5, "opening_height_m": 2, "yaw_deg": 0 }],
+    "passes": [{ "use": "g01" }], "finish": 0
+  }
+}

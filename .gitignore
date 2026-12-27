@@ -18,6 +18,9 @@ eeprom.bin
 # Atelier : données de fabricants, jamais publiées
 /catalog-local/
 
+# Décors gratuits, installés par scripts/decors.sh
+/Content/Decor/
+
 # Environnement local et secrets
 .nix/
 .direnv/
