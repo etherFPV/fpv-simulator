@@ -141,6 +141,8 @@ fn run(s: &Shared, paths: &Paths) -> Result<(), String> {
         while let Ok(n) = motors.recv(&mut buf) {
             if decode_motors(&buf[..n]).is_some() {
                 replies += 1;
+                // Un trou va d'une réponse à la suivante.
+                gap = gap.max(last.map_or(Duration::ZERO, |l| now - l));
                 last = Some(now);
             }
         }
