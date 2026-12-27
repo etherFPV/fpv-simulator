@@ -4,7 +4,7 @@
 //! [`CalibrationWizard::observe`], puis appelle [`CalibrationWizard::confirm`] quand
 //! l'utilisateur valide, commande encore tenue.
 
-use crate::calibration::{AxisCal, Calibration, Switch};
+use crate::calibration::{Aux, AxisCal, Calibration, Switch};
 use crate::device::{DeviceInfo, STICK_AXES};
 use crate::raw::RawState;
 use std::fmt;
@@ -25,6 +25,7 @@ pub enum WizardStep {
     PitchForward,
     RollRight,
     ArmOn,
+    AngleOn,
     Done,
 }
 
@@ -48,6 +49,10 @@ impl WizardStep {
             Self::ArmOn => {
                 "Radio : mettez l'interrupteur d'armement en position armée. \
                  Manette : tenez le bouton d'armement. Puis validez."
+            }
+            Self::AngleOn => {
+                "Mode Angle (le drone se remet à plat). Radio : mettez l'interrupteur choisi en position Angle. \
+                 Manette : tenez le bouton choisi. Pour garder le réglage actuel, ne touchez à rien. Puis validez."
             }
             Self::Done => "Étalonnage terminé.",
         }
@@ -92,10 +97,13 @@ pub struct CalibrationWizard {
     /// Gaz, lacet, tangage, roulis, dans l'ordre des étapes.
     found: Vec<AxisCal>,
     arm: Option<Switch>,
+    /// Voies AUX2 à AUX12 : celles d'avant, puis le nouveau choix du mode Angle.
+    aux: Vec<Aux>,
 }
 
 impl CalibrationWizard {
-    pub fn new(device: &DeviceInfo) -> Self {
+    /// `previous` : réglages actuels, dont les voies auxiliaires sont gardées.
+    pub fn new(device: &DeviceInfo, previous: &Calibration) -> Self {
         Self {
             device: device.clone(),
             step: WizardStep::Rest,
@@ -105,6 +113,7 @@ impl CalibrationWizard {
             max: RawState::default(),
             found: Vec::new(),
             arm: None,
+            aux: previous.aux.clone(),
         }
     }
 
@@ -142,7 +151,18 @@ impl CalibrationWizard {
             WizardStep::PitchForward => self.learn_stick(&raw, WizardStep::RollRight)?,
             WizardStep::RollRight => self.learn_stick(&raw, WizardStep::ArmOn)?,
             WizardStep::ArmOn => {
-                self.arm = Some(self.find_arm(&raw)?);
+                self.arm = Some(self.find_switch(&raw)?);
+                WizardStep::AngleOn
+            }
+            WizardStep::AngleOn => {
+                match self.find_switch(&raw) {
+                    Ok(source) => {
+                        self.aux.retain(|a| a.number != 2);
+                        self.aux.insert(0, Aux { number: 2, source });
+                    }
+                    Err(WizardError::NoMovement) => {}
+                    Err(e) => return Err(e),
+                }
                 WizardStep::Done
             }
             WizardStep::Done => WizardStep::Done,
@@ -152,11 +172,24 @@ impl CalibrationWizard {
 
     /// L'étalonnage, une fois l'étape [`WizardStep::Done`] atteinte.
     pub fn calibration(&self) -> Option<Calibration> {
+        if self.step != WizardStep::Done {
+            return None;
+        }
         let &[throttle, yaw, pitch, roll] = self.found.as_slice() else {
             return None;
         };
         let sticks = [roll, pitch, throttle, yaw];
-        Some(Calibration::new(self.device.id.clone(), sticks, self.arm?))
+        let mut cal = Calibration::new(self.device.id.clone(), sticks, self.arm?);
+        cal.throttle_from_center = self.device.is_gamepad();
+        // Une commande qui vient de changer de rôle ne garde pas l'ancien.
+        let taken = |source: Switch| {
+            let control = control(source);
+            Some(control) == self.arm.map(self::control)
+                || self.found.iter().any(|s| control == (false, s.axis))
+        };
+        let kept = self.aux.iter().filter(|a| !taken(a.source));
+        cal.aux = kept.copied().collect();
+        Some(cal)
     }
 
     /// Axes de manche pas encore attribués, avec leur plage annoncée.
@@ -194,12 +227,13 @@ impl CalibrationWizard {
             _ => return Err(WizardError::SeveralMovements),
         };
         let (min, max) = (self.min.axis(axis), self.max.axis(axis));
-        let is_throttle = self.step == WizardStep::ThrottleUp;
+        // Celui d'une manette a un ressort : son repos est un vrai centre.
+        let no_center = self.step == WizardStep::ThrottleUp && !self.device.is_gamepad();
         let cal = AxisCal {
             axis,
             min,
             // Les gaz d'une radio n'ont pas de centre : milieu de la course, donc linéaires.
-            center: if is_throttle {
+            center: if no_center {
                 ((i64::from(min) + i64::from(max)) / 2) as i32
             } else {
                 self.rest.axis(axis)
@@ -214,7 +248,8 @@ impl CalibrationWizard {
         Ok(next)
     }
 
-    fn find_arm(&self, raw: &RawState) -> Result<Switch, WizardError> {
+    /// Interrupteur ou bouton actionné, sauf celui d'armement s'il est déjà connu.
+    fn find_switch(&self, raw: &RawState) -> Result<Switch, WizardError> {
         let gamepad = self.device.is_gamepad();
         let buttons = self.device.buttons.iter().copied();
         let mut moved: Vec<Switch> = buttons
@@ -238,10 +273,19 @@ impl CalibrationWizard {
                 on: raw.axis(axis),
             }));
         }
+        moved.retain(|&s| Some(control(s)) != self.arm.map(control));
         match moved[..] {
-            [arm] => Ok(arm),
+            [found] => Ok(found),
             [] => Err(WizardError::NoMovement),
             _ => Err(WizardError::SeveralMovements),
         }
+    }
+}
+
+/// Commande physique : bouton ou axe, et son code.
+fn control(source: Switch) -> (bool, u16) {
+    match source {
+        Switch::Axis { axis, .. } => (false, axis),
+        Switch::Button { button } | Switch::Toggle { button } => (true, button),
     }
 }

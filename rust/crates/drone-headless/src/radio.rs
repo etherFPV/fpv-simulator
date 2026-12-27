@@ -1,5 +1,5 @@
 //! Étalonnage guidé dans un terminal.
-use drone_radio::{CalibrationWizard, RadioThread, default_calibration, list_devices};
+use drone_radio::{Calibration, CalibrationWizard, RadioThread, default_calibration, list_devices};
 use std::io::stdin;
 use std::path::PathBuf;
 use std::sync::mpsc::{TryRecvError, channel};
@@ -22,9 +22,16 @@ pub fn calibrate() -> Result<(), String> {
     if let Some(problem) = &device.problem {
         return Err(problem.clone());
     }
-    let first = default_calibration(device).map_err(|e| e.to_string())?;
+    let default = default_calibration(device).map_err(|e| e.to_string())?;
+    let first = match Calibration::load(&folder()?, device) {
+        Ok(saved) => saved.unwrap_or(default),
+        Err(e) => {
+            println!("Ancien réglage ignoré : {e}");
+            default
+        }
+    };
+    let mut wizard = CalibrationWizard::new(device, &first);
     let radio = RadioThread::spawn(first).map_err(|e| e.to_string())?;
-    let mut wizard = CalibrationWizard::new(device);
 
     let (enter, entered) = channel();
     spawn(move || {
