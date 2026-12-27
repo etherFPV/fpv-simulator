@@ -14,6 +14,7 @@ crate-type = ["cdylib"]
 doctest = false
 
 [dependencies]
+content-id.workspace = true
 drone-bf-link.workspace = true
 drone-core.workspace = true
 drone-course.workspace = true

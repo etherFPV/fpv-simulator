@@ -22,7 +22,10 @@ pub struct DsPackage {
 
 impl DsPackage {
     pub fn open(dir: &Path) -> Result<Self, Failure> {
-        let package = Package::read(dir).map_err(|e| Failure::Failed(e.to_string()))?;
+        Self::new(Package::read(dir).map_err(|e| Failure::Failed(e.to_string()))?)
+    }
+
+    pub fn new(package: Package) -> Result<Self, Failure> {
         let (scene, course) = (&package.scene, &package.course);
         let origin = &package.origin;
         let names = course.gates.iter().map(|g| g.id.as_str());

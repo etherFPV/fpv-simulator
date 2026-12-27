@@ -7,6 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 CRATE=rust/crates/drone-cabi
 CIBLE="${CARGO_TARGET_DIR:-$PWD/rust/target}"
 MODE="${1:-}"
+export DRONE_BASE="$PWD/extensions/etherfpv.base"
 DRONES=extensions/etherfpv.base/data/drones
 ENTETE="$CRATE/include/drone_sim.h"
 SORTIE="$PWD/travail/essai-c"

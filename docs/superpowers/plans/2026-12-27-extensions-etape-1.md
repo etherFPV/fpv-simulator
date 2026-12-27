@@ -288,11 +288,19 @@ int32_t (*open_map)(const DsCatalog *c, const char *id, DsPackage **out, char *e
 - Un `id` sans `/` vise `etherfpv.base`. `open_map` rend le même `DsPackage` que `open_package` : `package_view`, `load_map` et `close_package` ne changent pas.
 - `start` : `settings` à NULL prend les réglages du drone choisi par `choose_vehicle`. Un chemin reste accepté. `set_vehicle` et `open_package` restent pour les créations locales et les essais.
 - `tests/essai.c` reçoit le dossier de base par `DRONE_BASE`, comme `DRONE_PAQUET`.
-- [ ] Tailles : `DsContent` 32, `DsCatalogView` 16, autres structures inchangées. `ds_get_api(6)` rend NULL.
-- [ ] Vue : 6 contenus ; le premier est `etherfpv.base/5inch-6s`, « 5 pouces 6S », « 5-inch 6S ».
-- [ ] `choose_vehicle` avec `whoop-65-1s`, puis avec l'identifiant complet : même `get_vehicle`. `"absent"`, `"anneau-10"` et `"../x"` : `DS_ERROR_FAILED`, message qui cite l'identifiant, et le drone précédent reste choisi.
-- [ ] `open_map("anneau-10")` : `content_id` complet, version `1.0.0`, 10 passages. La carte se lit encore après `close_catalog`.
-- [ ] `start` sans réglages après un simple `set_vehicle` : `DS_ERROR_ARGUMENT`. Avec Betaflight : vol complet par `choose_vehicle` et `settings` NULL.
+- [x] Tailles : `DsContent` 32, `DsCatalogView` 16, autres structures inchangées. `ds_get_api(6)` rend NULL.
+- [x] Vue : 6 contenus ; le premier est `etherfpv.base/5inch-6s`, « 5 pouces 6S », « 5-inch 6S ».
+- [x] `choose_vehicle` avec `whoop-65-1s`, puis avec l'identifiant complet : même `get_vehicle`. `"absent"`, `"anneau-10"` et `"../x"` : `DS_ERROR_FAILED`, message qui cite l'identifiant, et le drone précédent reste choisi.
+- [x] `open_map("anneau-10")` : `content_id` complet, version `1.0.0`, 10 passages. La carte se lit encore après `close_catalog`.
+- [x] `start` sans réglages après un simple `set_vehicle` : `DS_ERROR_ARGUMENT`. Avec Betaflight : vol complet par `choose_vehicle` et `settings` NULL.
+
+Précisions :
+- `close_catalog` ne touche ni aux cartes ouvertes, ni au drone choisi : chacun garde ses données.
+- `set_vehicle` oublie les réglages du catalogue : ils ne suivent jamais un autre drone.
+- `open_catalog` contrôle les noms et les tailles, et le chargement contrôle les empreintes : un contenu abîmé bloque seul, les autres servent encore. Un fichier absent ou d'une autre taille bloque toute l'extension à l'ouverture.
+- Un identifiant de plus de 200 octets est refusé, et le message n'en cite que le début.
+- `choose_vehicle` et `open_map` lisent le disque avant de rendre la main : à appeler hors du vol. Le temps de lecture sur le Game Thread se mesure à la tâche 6.
+- Unreal compile avec la version 7, sans encore appeler ces fonctions.
 
 ### Tâche 6 : Unreal
 - `UDroneSimSubsystem::Initialize` ouvre `extensions/etherfpv.base` une fois par partie ; `Deinitialize` ferme la session, puis le catalogue. Accès : `const DsCatalog* GetCatalog() const` et `TConstArrayView<DsContent> GetContents() const`. Dossier absent ou abîmé : le jeu s'ouvre, le message l'explique et le vol est refusé.

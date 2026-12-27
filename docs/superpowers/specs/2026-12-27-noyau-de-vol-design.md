@@ -313,7 +313,8 @@ Un seul symbole : `ds_get_api(version)`, qui renvoie une table de fonctions ou N
 | Groupe | Fonctions |
 |---|---|
 | Session | `create`, `destroy`, `start`, `set_paused`, `load_map`, `set_environment`, `poll_events`, `get_stats`, `start_recording`, `stop_recording`, `last_error` |
-| Place | `set_vehicle`, `reset`, `sample` |
+| Place | `set_vehicle`, `choose_vehicle`, `reset`, `sample` |
+| Contenus (version 7) | `open_catalog`, `catalog_view`, `close_catalog`, `open_map` |
 | Jeu (étape 4 des modes) | `load_game`, `game_command`, `get_game_state` |
 | Réglages | `set_input_owner`, `read_raw_channels`, `calibrate_radio`, `get_supervisor_state`, `bf_get_settings`, `bf_set_settings` |
 | Profils (étape 4 des modes) | `profile_get`, `records_get` |

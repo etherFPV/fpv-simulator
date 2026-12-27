@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 6;
+pub const DS_API_VERSION: u32 = 7;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -337,8 +337,31 @@ pub struct DsPackageView {
     pub reserved: u32,
 }
 
+/// Un contenu d'une extension.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsContent {
+    /// Identifiant complet : « extension/nom ».
+    pub id: *const c_char,
+    /// « drone » ou « map ». Ignorer un genre inconnu.
+    pub kind: *const c_char,
+    pub title_fr: *const c_char,
+    pub title_en: *const c_char,
+}
+
+/// Contenus d'une extension, dans son ordre, valables jusqu'à `close_catalog`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsCatalogView {
+    pub contents: *const DsContent,
+    pub count: u32,
+    pub reserved: u32,
+}
+
 const _: () = {
     use std::mem::offset_of;
+    assert!(size_of::<DsContent>() == 32);
+    assert!(size_of::<DsCatalogView>() == 16);
     assert!(size_of::<DsPackageView>() == 200);
     assert!(size_of::<DsMesh>() == 40);
     assert!(size_of::<DsInstance>() == 80);
