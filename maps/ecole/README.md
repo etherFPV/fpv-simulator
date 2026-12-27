@@ -10,11 +10,12 @@ Carte des cinq leçons de pilotage (`docs/superpowers/plans/2026-12-27-modes-vag
 
 `drone-map check` avec `5inch-6s` (non calé), règles 1.1.0 : accepté, aucun problème ; tour estimé 236 m, 23,6 s, 10 m/s au plus.
 
-Vols du 27/12/2026, `drone-headless parcours` avec le vrai Betaflight, même drone, un tour :
+Vols de `drone-headless parcours` avec le vrai Betaflight, même drone, un tour. Le pilote d'essai a changé le 28/12/2026, pas le contrôle :
 
-| Allure | Passages | Choc | Temps | Écart au tracé |
-|---|---|---|---|---|
-| 0,7 | 6 sur 6 | aucun | 36,5 s | 0,28 m |
-| 1 | 6 sur 6 | aucun | 25,9 s | 0,34 m |
+| Pilote | Allure | Passages | Choc | Temps | Écart au tracé |
+|---|---|---|---|---|---|
+| ancien | 0,7 | 6 sur 6 | aucun | 36,5 s | 0,28 m |
+| ancien | 1 | 6 sur 6 | aucun | 25,9 s | 0,34 m |
+| nouveau, 3 vols | 1 | 6 sur 6 | aucun | 23,6 s | 0,08 m |
 
 Pas encore volée dans Unreal, ni avec le drone école, qui n'existe pas encore. Couleurs et hauteurs des bornes : supposées, à revoir en jeu.

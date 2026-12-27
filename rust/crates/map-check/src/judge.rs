@@ -872,7 +872,7 @@ impl Judge<'_> {
                 calibrated: false,
             },
             free_flight: self.build.course.is_free_flight(),
-            conditions: "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée : le pilote automatique des essais vole à 70 % de cette vitesse".into(),
+            conditions: "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée pour cette carte".into(),
             map_hash: map_hash(self.build),
             lap_m: round(end.map_or(0.0, |p| p.along_m)),
             lap_s: round(end.map_or(0.0, |p| p.time_s)),
