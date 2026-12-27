@@ -21,8 +21,8 @@ Suite des plans de l'interface (étapes 0 et 1) et des extensions (étape 1). Au
 
 ## Tâches
 ### 1. Restes de la relecture des extensions
-- [ ] Dossier de contenu illisible : seul ce contenu est refusé.
-- [ ] `essai.c` : un drone `calibrated = true` arrive à 1.
+- [x] Dossier de contenu illisible : seul ce contenu est refusé.
+- [x] `essai.c` : un drone `calibrated = true` arrive à 1.
 - [ ] `StartFlight` après un refus fonctionne ; vrai arrêt de vol ; échec et raison gardés ; identifiant comparé avec la casse.
 
 ### 2. Vol demandé par un menu
