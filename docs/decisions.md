@@ -46,3 +46,4 @@ Le 27/12/2026, l'utilisateur a demandé d'implémenter toutes les étapes, de fu
 | 33 | 28/12 | Formes en ruine : dimensions des cassures supposées, réglées à l'œil | aucune mesure publiée cherchée | nombres à changer, avec un nouveau numéro de générateur |
 | 34 | 28/12 | Cinq matières de plus (brique, bois, roche, sable, glace) ; une carte n'écrit que celles dont elle se sert | aucune carte existante ne change | rebond et frottement supposés, à revoir avec des sources |
 | 35 | 28/12 | Loi « 0,11 + 0,89 × gaz » du contrôleur de moteur non retenue dans le jeu | les bancs la suggèrent, mais les vrais vols TII donnent un décalage trois fois plus petit | réponse à bas gaz peut-être trop faible ; à rejuger avec d'autres données |
+| 36 | 28/12 | Intérieurs du soir plus clairs que la réalité | il faut voir où l'on vole | une seule valeur à baisser, la lumière renvoyée par le sol |
