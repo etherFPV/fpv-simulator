@@ -1,0 +1,64 @@
+# Intérieur et petits drones carénés, étapes W1 et W3a : plan
+
+**But** : choisir un whoop de 65 mm au lancement, décoller du sol d'une petite maison générée, passer une porte puis sous une table, dans Unreal.
+
+**Document** : conception « Cartes d'intérieur et petits drones carénés », approuvée par l'utilisateur le 27/12/2026. Règles de test : `docs/tests.md`.
+
+**Branche** : `interieur-etape-1`, partie de `degats-etape-1` car les deux touchent l'API C et le plugin. À fusionner après elle.
+
+## Contraintes communes
+- Le vol du 5 pouces et l'empreinte de sa fiche ne changent pas d'un bit.
+- Aucun nom de fabricant ou de modèle dans le dépôt : « Whoop 65 mm 1S », valeurs « suppose ».
+- `map-core` : calcul pur, trigonométrie par `libm`, mêmes octets pour un même document, champ inconnu refusé.
+- Nouveaux matériaux ajoutés à la fin de la table, en une seule fois, avec une version du générateur.
+- Limite de finesse de `dscol` inchangée.
+
+## Décisions
+| Décision | Raison | Si c'est faux |
+|---|---|---|
+| La fiche du whoop n'a pas de section `[damage]` ; le jeu vole alors sans dégâts | Seuils du 5 pouces sans valeur ici ; aucune donnée publiée | Ajouter la section |
+| La caméra passe du fichier au jeu par une fonction de l'API C, version 6 | Un seul lecteur du fichier TOML | Une fonction à retirer |
+| Le drone se choisit par `-DroneModele=`, 5 pouces par défaut | L'écran de choix vient avec les menus | Option gardée pour les essais |
+| Meubles de W3a en pavés, sans modèle 3D | Jouable et testable d'abord | Habillage à l'étape W4 |
+
+## Points à surveiller
+1. Fiche sans dégâts et jeu qui les demande : le vol doit partir, pas échouer.
+2. Changer de drone : chacun garde son dossier Betaflight, donc ses réglages.
+3. Caméra collée à un mur ou au plafond : on ne voit pas à travers.
+4. Décollage sous un plafond de 2,5 m : le vol scripté ne doit pas le toucher.
+5. Meuble posé devant la porte, ou pièce trop petite pour ses meubles : le meuble est retiré, la porte reste libre.
+
+### Tâche 1 : fiche du whoop
+`config/drones/whoop-65-1s.toml` : 25,7 g, hélices de 31 mm, 13 boîtes (châssis avec la caméra, trois par anneau). Réglages Betaflight `config/betaflight/whoop-65-1s.txt`, angle limité à 60°.
+- [ ] Stationnaire entre 30 et 40 % de gaz, à 0,01 m.
+- [ ] 200 chutes et 600 chocs sur un pied de 3 cm, un coin et une étagère : ni valeur non finie, ni traversée, gain d'énergie sous 1e-4, enfoncement sous 1 mm.
+- [ ] Contre un mur plat et une tige de 1 cm, 16 directions, à plat et incliné : l'anneau touche avant l'hélice.
+- [ ] Toutes les boîtes et hélices tiennent dans une sphère de 6 cm.
+
+### Tâche 2 : vol scripté sans valeur en dur
+`drone-headless` calcule le gaz et le régime de stationnaire depuis la fiche.
+- [ ] Vrai Betaflight : stationnaire et rotations réussis pour les deux drones.
+- [ ] Cadence de 0,99 : cause de l'échec isolé vu pendant l'étude cherchée ; le seuil n'est pas baissé pour le faire passer.
+
+### Tâche 3 : choix du drone et caméra
+`get_vehicle(session, seat, DsVehicle *)` : position, angle et champ de la caméra, diamètre du drone, dégâts possibles ou non. Unreal lit la caméra et règle son plan proche à 0,5 cm.
+- [ ] `essai.c` : tailles, refus sans drone choisi, valeurs des deux fiches.
+- [ ] Unreal : whoop collé à un mur, 8 directions, on ne voit jamais derrière.
+- [ ] Le 5 pouces vole comme avant avec `scripts/unreal.sh essai`.
+
+### Tâche 4 : couche `building.interior`, première pièce
+Une ou deux pièces, plafond de 2,2 à 8 m, murs de 25 cm, cloison de 7 cm, porte de 83 × 204 cm, table, chaise, étagère. Matériaux : plâtre, parquet, carrelage, tissu, verre.
+- [ ] 200 graines : pièces reliées, porte libre, aucun meuble qui se croise, volume fermé.
+- [ ] Une sphère de 6 cm passe la porte et sous la table.
+- [ ] Retirer la chaise ne bouge aucun autre objet. Même document, mêmes octets.
+- [ ] Côté minimal d'une carte : 4 m, sans terrain autour si le volume est fermé.
+- [ ] Refus nommés : plafond trop bas, pièce trop petite, deux bâtiments qui se croisent.
+
+### Tâche 5 : vol dans la pièce
+Lumière du ciel réglée par la carte, une lumière douce par pièce. `scripts/unreal.sh essai-interieur`.
+- [ ] Décollage du sol, passage de la porte puis sous la table, sans choc.
+- [ ] Pièce fermée sans luminaire presque noire en `evening`.
+- [ ] 60 s de vol à 1080p sur la 890M : p99 à 16,6 ms au plus, machine au repos.
+
+### Fin
+- [ ] `scripts/verifier.sh complet`, relecture indépendante, demande de fusion.
