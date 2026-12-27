@@ -3,6 +3,7 @@
 const AXES: [&str; 3] = ["roll", "pitch", "yaw"];
 
 /// Un couple (sensibilité, super) par axe, ou les réglages d'usine.
+#[derive(Clone)]
 pub struct Rates(Option<[[f64; 2]; 3]>);
 
 impl Rates {
@@ -34,6 +35,21 @@ impl Rates {
         Ok(Self(Some(axes)))
     }
 
+    /// Manche qui donne cette part, de −1 à 1, de l'inclinaison la plus forte du mode Angle :
+    /// Betaflight y applique la même courbe qu'à la vitesse de rotation.
+    pub fn stick(&self, axis: usize, share: f64) -> f64 {
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..12 {
+            let middle = 0.5 * (low + high);
+            if self.requested(axis, middle) < share.abs() * self.requested(axis, 1.0) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        high.copysign(share)
+    }
+
     /// En °/s, sans expo.
     pub fn requested(&self, axis: usize, stick: f64) -> f64 {
         match self.0 {
@@ -56,6 +72,8 @@ mod tests {
             "../../../../extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt"
         ));
         assert_eq!(factory.requested(0, -1.0), -670.0);
+        // Moitié de l'inclinaison : 335 = 70 x + 600 x².
+        assert!((factory.stick(0, -0.5) + 0.691).abs() < 1e-3);
         let text = include_str!(
             "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/betaflight.txt"
         );

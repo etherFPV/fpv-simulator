@@ -333,6 +333,7 @@ pub struct DsMap {
     pub pass_count: u32,
     /// Rang du passage qui sert de ligne de chronométrage.
     pub finish: u32,
+    /// 0 : carte de vol libre, sans passage. Ni course ni contre-la-montre.
     pub laps: u32,
 }
 
@@ -350,7 +351,8 @@ pub struct DsPackageView {
     pub content_id: *const c_char,
     /// Vide si la carte n'est pas publiée.
     pub version: *const c_char,
-    /// 1 si le parcours a été contrôlé, 0 sinon.
+    /// Toujours 0 : le contrôle d'une carte vaut pour un seul drone, et le drone choisi n'est pas
+    /// connu ici.
     pub validated: u32,
     pub reserved: u32,
 }

@@ -104,8 +104,11 @@ pub fn document(d: &Document) -> Result {
     }
 
     let c = &d.course;
-    ensure((1..=100).contains(&c.laps), "course.laps", || {
-        "doit être entre 1 et 100".into()
+    ensure(c.laps <= 100, "course.laps", || {
+        "doit être entre 1 et 100, ou 0 pour le vol libre".into()
+    })?;
+    ensure(c.laps > 0 || c.passes.is_empty(), "course.laps", || {
+        "vaut 0, vol libre, mais il y a des passages : ôter les passages, ou donner un nombre de tours".into()
     })?;
     within(c.target_lap_s, 1.0..=3_600.0, "course.target_lap_s")?;
     within(c.v_max_mps, 1.0..=100.0, "course.v_max_mps")?;
