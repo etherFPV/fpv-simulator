@@ -1,4 +1,4 @@
-use drone_calc::{Origin, drive, replay, settle};
+use drone_calc::{Origin, command_low, drive, replay, settle};
 use drone_params::{Motor, Prop};
 use drone_power::Air;
 use drone_spec::{Part, Quantity, Src};
@@ -256,4 +256,12 @@ fn motor_without_its_own_bench() {
     assert_eq!((d.r_eff_ohm.src, d.kf.src), (Src::Suppose, Src::Suppose));
     assert_eq!(d.kv.v, 1800.0);
     near(d.r_eff_ohm, TRUE.r, 0.01);
+}
+
+#[test]
+fn low_throttle_is_less_certain() {
+    let gap = |c: f64| c - command_low(c);
+    assert!((gap(0.3) - 0.12).abs() < 1e-12 && (gap(0.74) - 0.12).abs() < 1e-12);
+    assert!((gap(0.76) - 0.08).abs() < 1e-12);
+    assert_eq!(command_low(0.05), 0.0);
 }

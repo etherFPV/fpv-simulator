@@ -1,0 +1,177 @@
+//! Ce que le drone sait faire, sur Terre, et ce qui l'empêche de voler.
+use drone_calc::{
+    CalcError, Finding, Physics, Profile, check, command_low, endurance, full_throttle, physics,
+    steady,
+};
+use drone_power::Air;
+use drone_spec::{Assembly, Part};
+use serde::Serialize;
+use std::fmt::Write as _;
+
+const G: f64 = 9.80665;
+
+/// Centiles 5, 50 et 95, en secondes.
+#[derive(Serialize)]
+pub struct Range {
+    pub p05: f64,
+    pub p50: f64,
+    pub p95: f64,
+}
+
+#[derive(Serialize)]
+pub struct Endurance {
+    pub hover: Range,
+    pub cruise: Range,
+    pub freestyle: Range,
+    pub race: Range,
+}
+
+#[derive(Serialize)]
+pub struct Problem {
+    pub code: &'static str,
+    pub slot: String,
+    pub value: f64,
+    pub limit: f64,
+    pub suggest: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Flight {
+    /// Provenance la plus faible des valeurs employées.
+    pub src: &'static str,
+    pub thrust_to_weight: f64,
+    /// Batterie pleine, plein gaz.
+    pub max_current_a: f64,
+    /// À mi-charge ; `None` : ne tient pas en l'air.
+    pub hover_command: Option<f64>,
+    /// Gaz qui pourraient suffire : la commande réelle d'un ESC est mal connue.
+    pub hover_command_low: Option<f64>,
+    pub endurance_s: Endurance,
+    pub refusals: Vec<Problem>,
+    pub warnings: Vec<Problem>,
+}
+
+pub fn flight(a: &Assembly, parts: &[Part], id: &str, rev: u32) -> Result<Flight, CalcError> {
+    let id = content_id::ContentId::new(id).expect("identifiant déjà contrôlé");
+    let p = physics(a, parts, &id, rev)?;
+    let air = Air::default();
+    let weight = p.params.body.mass_kg * G;
+    let full = full_throttle(&p.params, &air, true);
+    let time = |profile| {
+        let r = endurance(&p.params, &air, profile, a.hash());
+        Range {
+            p05: r.p05,
+            p50: r.p50,
+            p95: r.p95,
+        }
+    };
+    let hover = steady(&p.params, &air, weight, 0.5).map(|s| s.command);
+    let found = check(a, &p, &air, parts)?;
+    let problems = |list: Vec<Finding>| list.into_iter().map(problem).collect();
+    Ok(Flight {
+        src: weakest(&p),
+        thrust_to_weight: full.thrust_n / weight,
+        max_current_a: full.bus_a,
+        hover_command: hover,
+        hover_command_low: hover.map(command_low),
+        endurance_s: Endurance {
+            hover: time(Profile::Hover),
+            cruise: time(Profile::Cruise),
+            freestyle: time(Profile::Freestyle),
+            race: time(Profile::Race),
+        },
+        refusals: problems(found.refusals),
+        warnings: problems(found.warnings),
+    })
+}
+
+fn problem(f: Finding) -> Problem {
+    Problem {
+        code: f.code,
+        slot: f.slot,
+        value: f.value,
+        limit: f.limit,
+        suggest: f.suggest.map(|p| p.to_string()),
+    }
+}
+
+/// Du corps, seule la masse sert ici.
+fn weakest(p: &Physics) -> &'static str {
+    let used = |k: &str| {
+        let group = k.split('.').next();
+        k == "body.mass_kg" || matches!(group, Some("battery" | "motor" | "prop"))
+    };
+    let all = p.params.provenance.iter().filter(|(k, _)| used(k));
+    let names: Vec<_> = all.map(|(_, v)| v.src.as_str()).collect();
+    ["suppose", "a_caler"]
+        .into_iter()
+        .find(|s| names.contains(s))
+        .unwrap_or("calcule")
+}
+
+/// Phrase, facteur et unité d'affichage ; sans unité, la valeur n'apprend rien.
+fn sentence(code: &str) -> (&'static str, f64, &'static str) {
+    match code {
+        "PROPS_TOUCH" => ("hélices qui se touchent", 1000.0, "mm"),
+        "PROP_HITS" => ("hélice qui touche une pièce", 1000.0, "mm"),
+        "MOUNT" => ("fixation différente de celle du châssis", 1.0, "mm"),
+        "VOLTAGE" => ("trop d'éléments de batterie", 1.0, "éléments"),
+        "TILTED" => ("moteur incliné", 1.0, "degrés"),
+        "THRUST" => ("poussée trop faible", 1.0, "fois le poids"),
+        "HOVER" => ("trop de gaz pour tenir en l'air", 100.0, "%"),
+        "BATTERY_MASS" => ("masse douteuse", 1.0, "g par élément et par Ah"),
+        "MOTOR_CURRENT" | "ESC_CURRENT" | "BATTERY_CURRENT" => ("trop de courant", 1.0, "A"),
+        "BALANCE" => ("équilibre décalé", 1000.0, "mm"),
+        "MACH" => ("bout de pale trop rapide", 1.0, "Mach"),
+        "PROP_UNTESTED" => ("hélice sans essai, déduite d'une voisine", 1.0, ""),
+        "DUCTED" => ("drone caréné, effet de l'anneau non calculé", 1.0, ""),
+        other => unreachable!("contrôle sans phrase : {other}"),
+    }
+}
+
+impl Flight {
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        let src = self.src;
+        let hover = self.hover_command.map_or("impossible".into(), |c| {
+            let low = command_low(c) * 100.0;
+            let c = c * 100.0;
+            format!("{low:.0} à {c:.0} % des gaz, commande de l'ESC mal connue")
+        });
+        let _ = writeln!(
+            out,
+            "  poussée            {:.1} fois le poids  [{src}]\n  \
+               courant maximal    {:.0} A  [{src}]\n  \
+               stationnaire       {hover}  [{src}]",
+            self.thrust_to_weight, self.max_current_a
+        );
+        let e = &self.endurance_s;
+        for (name, r) in [
+            ("stationnaire", &e.hover),
+            ("promenade", &e.cruise),
+            ("freestyle", &e.freestyle),
+            ("course", &e.race),
+        ] {
+            let [low, middle, high] = [r.p05, r.p50, r.p95].map(|t| t / 60.0);
+            let _ = writeln!(
+                out,
+                "  durée {name:<12} {low:.1} à {high:.1} min, médiane {middle:.1}  [{src}, 5 à 95 %]"
+            );
+        }
+        for (title, list) in [("REFUS", &self.refusals), ("ATTENTION", &self.warnings)] {
+            for p in list {
+                let (text, factor, unit) = sentence(p.code);
+                let _ = write!(out, "  {title}  {} : {text}", p.slot);
+                if !unit.is_empty() {
+                    let (v, limit) = (p.value * factor, p.limit * factor);
+                    let _ = write!(out, ", {v:.1} {unit} pour {limit:.1}");
+                }
+                if let Some(s) = &p.suggest {
+                    let _ = write!(out, ". Essayer {s}");
+                }
+                let _ = writeln!(out, "  [{src}]");
+            }
+        }
+        out
+    }
+}

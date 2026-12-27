@@ -13,6 +13,9 @@ content-id.workspace = true
 drone-params.workspace = true
 drone-power.workspace = true
 drone-spec.workspace = true
+rand_chacha.workspace = true
 
 [dev-dependencies]
+drone-core.workspace = true
+glam.workspace = true
 toml.workspace = true

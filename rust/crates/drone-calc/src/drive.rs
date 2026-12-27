@@ -32,6 +32,7 @@ pub struct Drive {
     /// tr/min/V.
     pub kv: Quantity,
     pub r_eff_ohm: Quantity,
+    /// Ajusté sur un banc, il absorbe d'autres pertes : bien plus que le vrai courant à vide.
     pub i0_a: Quantity,
     /// Dans un air de [`RHO_REF`].
     pub kf: Quantity,
@@ -385,6 +386,15 @@ pub(crate) const ADVANCE: [[f64; 5]; 3] = [
     [1.15, 1.0, 0.6, 0.0, -0.9],
     [1.05, 1.0, 0.75, 0.2, -0.6],
 ];
+
+/// Gaz les plus bas qui pourraient suffire là où le calcul demande `command`.
+///
+/// [Mesuré] Sur les bancs publiés, un ESC tourne plus vite que « commande = gaz » : jusqu'à 12
+/// points de gaz d'écart à bas gaz, 8 à partir de 75 %. Le calcul n'est pas corrigé.
+pub fn command_low(command: f64) -> f64 {
+    let gap = if command < 0.75 { 0.12 } else { 0.08 };
+    (command - gap).max(0.0)
+}
 
 /// Refait le banc, limite de courant levée : sinon le plein gaz serait juste par construction.
 /// La commande de l'ESC est supposée égale aux gaz.

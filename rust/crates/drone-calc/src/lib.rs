@@ -1,11 +1,17 @@
 //! Calculs de l'atelier, à partir des fiches. Ni E/S, ni horloge, ni thread.
 //! Repère FLU, origine au châssis, unités SI.
+mod check;
 mod drive;
+mod endurance;
 mod mass;
 mod physics;
 mod solid;
 
-pub use drive::{BenchError, Drive, Origin, RHO_REF, Settled, drive, replay, settle};
+pub use check::{Finding, Findings, check};
+pub use drive::{BenchError, Drive, Origin, RHO_REF, Settled, command_low, drive, replay, settle};
+pub use endurance::{
+    FullThrottle, Profile, Range, Steady, endurance, flight_time, full_throttle, steady,
+};
 pub use mass::{MassProps, boxes, mass, misc, part_mass};
 pub use physics::{Physics, physics};
 pub use solid::{Piece, balance};
