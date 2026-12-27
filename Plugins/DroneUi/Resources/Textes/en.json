@@ -47,6 +47,7 @@
 	"vol.degats": "Damage",
 	"vol.degats.non": "Off",
 	"vol.degats.simples": "Simplified",
+	"vol.degats.realistes": "Realistic",
 	"vol.voler": "Fly",
 
 	"effet.monde": "9.81 m/s², normal air",
@@ -65,6 +66,7 @@
 	"effet.mode.degats": "{effet}. Damage: {degats}",
 	"effet.degats.non": "Crashes never damage the drone",
 	"effet.degats.simples": "Propellers wear out, you can still fly back",
+	"effet.degats.realistes": "A lost propeller gives no thrust: the drone falls",
 	"effet.voler": "Gate 1",
 
 	"verdict.classe": "Ranked flight",

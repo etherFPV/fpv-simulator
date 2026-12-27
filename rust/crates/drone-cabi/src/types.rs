@@ -47,9 +47,19 @@ pub const DS_EVENT_REQUEST_DONE: u32 = 10;
 pub const DS_EVENT_REQUEST_FAILED: u32 = 11;
 /// Radio trouvée, ou problème de radio.
 pub const DS_EVENT_RADIO: u32 = 12;
-/// Hélice abîmée. `object` : rang du rotor ; `data` : fraction manquante de la pale avant et
-/// après, énergie du choc en joules, point dans le corps, vitesse d'approche, rang de la pale.
+/// Pièce abîmée. `object` : `DS_PART_*` plus le rang du rotor ; `data` : dégât avant et après
+/// (pour une pale, fraction manquante), énergie du choc en joules (sangle : variation de
+/// vitesse en m/s), point dans le corps, vitesse d'approche, rang de la pale.
 pub const DS_EVENT_DAMAGE: u32 = 13;
+/// Pièces de `DS_EVENT_DAMAGE`. Pale, moteur et bras : ajouter le rang du rotor, de 0 à 3.
+pub const DS_PART_BLADE: u64 = 0;
+pub const DS_PART_MOTOR: u64 = 16;
+pub const DS_PART_ARM: u64 = 32;
+pub const DS_PART_FRAME: u64 = 48;
+/// Éléments de la batterie.
+pub const DS_PART_CELLS: u64 = 49;
+/// Sangle rompue : batterie éjectée.
+pub const DS_PART_STRAP: u64 = 50;
 /// Le drone a armé ou bougé juste après `set_damage`, `repair` ou une demande de météo : demande
 /// ignorée.
 pub const DS_EVENT_REFUSED: u32 = 14;
@@ -58,6 +68,9 @@ pub const DS_EVENT_REFUSED: u32 = 14;
 pub const DS_DAMAGE_OFF: u32 = 0;
 /// Hélices seulement, et toujours de quoi rentrer.
 pub const DS_DAMAGE_SIMPLIFIED: u32 = 1;
+/// Tout casse selon l'énergie du choc, et le drone vole ensuite avec ce qui lui reste : une
+/// hélice perdue le fait tomber. Seuils estimés, non calés.
+pub const DS_DAMAGE_REALISTIC: u32 = 2;
 
 pub const DS_BATTERY_OK: u32 = 0;
 pub const DS_BATTERY_LOW: u32 = 1;

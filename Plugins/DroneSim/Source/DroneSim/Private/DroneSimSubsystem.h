@@ -33,7 +33,7 @@ public:
 	virtual const FString& GetCatalogError() const override { return CatalogError; }
 	virtual bool HasBetaflight() const override;
 	virtual FString GetSettingsFolder() const override;
-	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, bool bDamage) override;
+	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, int32 Damage) override;
 	virtual void Leave() override;
 	virtual EDroneFlightStep Advance() override;
 	virtual const FString& GetFailure() const override { return Failure; }
@@ -168,7 +168,7 @@ private:
 	struct FWanted
 	{
 		FString Drone, Map, Weather;
-		bool bDamage = true;
+		int32 Damage = 2;
 		FDroneReadMap Read;
 	} Wanted;
 	TFuture<FDroneReadMap> Reading;

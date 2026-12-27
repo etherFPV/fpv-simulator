@@ -64,7 +64,8 @@ impl Touches {
         self.len = 0;
     }
 
-    fn add(&mut self, t: Touch) {
+    /// Ajoute une touche ; celles d'une même pièce sur une même surface n'en font qu'une.
+    pub fn add(&mut self, t: Touch) {
         let same = |o: &&mut Touch| {
             o.part == t.part && o.object_id == t.object_id && o.normal.dot(t.normal) > 1.0 - 1e-6
         };

@@ -20,13 +20,15 @@ use std::thread::{JoinHandle, sleep};
 use std::time::Duration;
 use weather::{Scenario, Setup, Weather};
 
-/// Version 2 : dégâts du drone, point de reprise de 256 mots.
+/// Version 2 : dégâts du drone. Le point de reprise y avait d'abord 256 mots.
 const MAGIC: &[u8; 8] = b"DSVOL\0\0\x02";
 /// Version du jeu, écrite dans l'en-tête.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const HEADER: u32 = 1;
 const TICKS: u32 = 2;
 const CHECKPOINT: u32 = 3;
+/// Point de reprise d'avant la météo : les mots suivants valaient tous zéro.
+const OLD_CHECKPOINT_WORDS: usize = 256;
 
 /// Un point de reprise, qui sert aussi de contrôle, par seconde.
 const CHECKPOINT_EVERY: u32 = 1000;
@@ -50,7 +52,7 @@ const ENVIRONMENT: u8 = 20;
 const FIRST_ENVIRONMENT: u8 = 21;
 const DAMAGE: u8 = 22;
 const REPAIR: u8 = 23;
-// 24 : pris par les dégâts réalistes.
+const WEAR_BLADE: u8 = 24;
 /// Demande, ou météo en cours au début du journal.
 const WEATHER: u8 = 25;
 
@@ -376,6 +378,14 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
         SimCommand::Weather(w) => encode_text(out, WEATHER, &weather_json(w.as_deref())),
         SimCommand::Damage(level) => out.extend([DAMAGE, *level as u8]),
         SimCommand::Repair => out.push(REPAIR),
+        SimCommand::WearBlade {
+            rotor,
+            blade,
+            missing,
+        } => {
+            out.extend([WEAR_BLADE, *rotor, *blade]);
+            out.extend(missing.to_le_bytes());
+        }
     }
 }
 
@@ -508,12 +518,14 @@ impl<'a> Replay<'a> {
 
     /// Le premier fixe le départ ; les suivants contrôlent le calcul, bit à bit.
     fn checkpoint(&mut self, content: &[u8]) -> Result<(), ReplayError> {
-        if content.len() != 8 * CHECKPOINT_WORDS {
+        let (read, rest) = content.as_chunks::<8>();
+        if !rest.is_empty() || ![CHECKPOINT_WORDS, OLD_CHECKPOINT_WORDS].contains(&read.len()) {
             return Err(ReplayError::BadHeader);
         }
-        let (words, _) = content.as_chunks::<8>();
-        let words: Vec<u64> = words.iter().map(|w| u64::from_le_bytes(*w)).collect();
-        let words: Checkpoint = words.try_into().map_err(|_| ReplayError::BadHeader)?;
+        let mut words: Checkpoint = [0; CHECKPOINT_WORDS];
+        for (word, bytes) in words.iter_mut().zip(read) {
+            *word = u64::from_le_bytes(*bytes);
+        }
         if !self.started {
             self.started = true;
             self.sim.restore(&words);
@@ -587,6 +599,15 @@ impl<'a> Replay<'a> {
                 SimCommand::Damage(Level::from_index(level.into())?)
             }
             REPAIR => SimCommand::Repair,
+            WEAR_BLADE => {
+                let [rotor, blade] = take(&mut self.ticks)?;
+                let missing = f64::from_le_bytes(take(&mut self.ticks)?);
+                SimCommand::WearBlade {
+                    rotor,
+                    blade,
+                    missing,
+                }
+            }
             ENVIRONMENT | FIRST_ENVIRONMENT => {
                 let (env, wind) = read_environment(self.text()?)?;
                 if tag == FIRST_ENVIRONMENT {

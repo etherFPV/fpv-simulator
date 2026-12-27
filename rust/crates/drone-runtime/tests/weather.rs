@@ -243,3 +243,92 @@ fn a_lost_position_does_not_spread_through_the_wind() {
         }
     }
 }
+
+/// Vent fort, réglage réaliste : une hélice entière perdue et une pale ébréchée.
+fn broken_in_a_gale(height: f64) -> Sim {
+    let mut gale = scenario("rafales");
+    (gale.wind_mps, gale.gust_mps) = (12.0, 18.0);
+    (gale.gust_interval_s, gale.gust_length_m) = (6.0, 20.0);
+    let mut sim = sim(Level::Realistic);
+    sim.set_weather(weather(gale)).unwrap();
+    let mut start = State::new(sim.params(), height * DVec3::Z, DQuat::from_rotation_x(0.2));
+    start.omega = [1063.0; 4];
+    start.set_omega_body(sim.params(), DVec3::ZERO);
+    sim.set_state(start);
+    (0..3).for_each(|blade| sim.wear_blade(1, blade, 1.0));
+    sim.wear_blade(2, 0, 0.3);
+    sim
+}
+
+/// Énergie du drone, rotors compris.
+fn energy(sim: &Sim) -> f64 {
+    let (s, p) = (sim.state(), sim.worn());
+    let w = s.omega_body(p);
+    let inertia = glam::DMat3::from_cols_array_2d(&p.body.inertia_kg_m2);
+    let rotors = p.rotors.iter().zip(&s.omega);
+    p.body.mass_kg * (0.5 * s.velocity.length_squared() + 9.80665 * s.position.z)
+        + 0.5 * w.dot(inertia * w)
+        + rotors.map(|(r, w)| 0.5 * r.j_kg_m2 * w * w).sum::<f64>()
+}
+
+/// Reprise à chaque moment d'un vol dans les rafales, hélice perdue et balourd, jusqu'au choc
+/// au sol : la suite est identique au bit près.
+#[test]
+fn a_broken_drone_in_a_gust_survives_every_checkpoint() {
+    let mut sim = broken_in_a_gale(3.0);
+    let mut points = vec![];
+    let (mut calmest, mut strongest) = (f64::MAX, 0.0_f64);
+    let mut hurt = 0;
+    for k in 0..2_000 {
+        if k % 40 == 0 {
+            points.push((k, sim.checkpoint()));
+        }
+        hurt += usize::from(sim.advance(&input(0.3)).damage.iter().any(Option::is_some));
+        let wind = sim.wind()[4].length();
+        (calmest, strongest) = (calmest.min(wind), strongest.max(wind));
+    }
+    // L'essai vaut quelque chose : une rafale est passée, et le sol a cassé autre chose.
+    assert!(
+        strongest - calmest > 4.0 && hurt > 0,
+        "{calmest} {strongest} {hurt}"
+    );
+    let end = sim.checkpoint();
+    for (from, point) in points {
+        // Un drone neuf, avec la même météo : le point de reprise apporte le reste.
+        let mut again = self::sim(Level::Realistic);
+        again.set_weather(sim.weather().cloned()).unwrap();
+        again.restore(&point);
+        assert_eq!(again.weather_steps(), from);
+        (from..2_000).for_each(|_| {
+            again.advance(&input(0.3));
+        });
+        assert!(again.checkpoint() == end, "reprise au pas {from}");
+    }
+}
+
+/// Le vent peut pousser le drone, pas lui donner plus que la force de l'air fois sa vitesse.
+#[test]
+fn a_lost_propeller_in_a_gale_creates_no_energy() {
+    // Moteurs coupés : aucune autre source d'énergie, de la chute jusqu'au sol.
+    let mut sim = broken_in_a_gale(20.0);
+    let start = energy(&sim);
+    let mut given = 0.0;
+    for k in 0..6_000 {
+        let out = sim.advance(&input(0.0));
+        let s = sim.state();
+        assert!(!out.unstable && s.is_finite(), "pas {k} : {s:?}");
+        let push = sim.worn().body.mass_kg * s.specific_force.length();
+        given += push * sim.wind().iter().map(|w| w.length()).fold(0.0, f64::max) * 1e-3;
+        assert!(energy(&sim) <= start + given, "pas {k}");
+    }
+    assert!(sim.state().position.z < 1.0);
+
+    // Moteurs en marche : tout reste fini et borné, choc au sol compris.
+    let mut sim = broken_in_a_gale(20.0);
+    for k in 0..6_000 {
+        let out = sim.advance(&input(0.5));
+        let s = sim.state();
+        let sane = s.velocity.length() < 60.0 && s.omega_body(sim.worn()).length() < 400.0;
+        assert!(!out.unstable && s.is_finite() && sane, "pas {k} : {s:?}");
+    }
+}

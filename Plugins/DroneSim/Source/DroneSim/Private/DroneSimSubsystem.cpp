@@ -33,6 +33,22 @@ FString BetaflightProgram()
 	return InProject(TEXT("external/betaflight/obj/main/betaflight_SITL.elf"));
 }
 
+/** Vol ou mesure sans pilote : le jeu donne lui-même les commandes et ne demande aucune radio,
+ * qu'il prendrait sinon à un autre essai de la machine. */
+bool FliesAlone()
+{
+	const TCHAR* Line = FCommandLine::Get();
+	return FParse::Param(Line, TEXT("DroneDemo")) || FParse::Param(Line, TEXT("DroneRendu")) || FParse::Param(Line, TEXT("DroneLatence"));
+}
+
+/** Dossier des fichiers écrits pendant un vol. Un vol d'essai donne le sien par -DroneDossier= :
+ * plusieurs jeux lancés ensemble n'écrivent alors jamais dans le même. */
+FString FlightFolder(const TCHAR* Name)
+{
+	FString Own;
+	return FParse::Value(FCommandLine::Get(), TEXT("DroneDossier="), Own) && !Own.IsEmpty() ? Own / Name : InProject(*(FString(TEXT("Saved/DroneSim/")) + Name));
+}
+
 /** Une option qui vole directement. */
 bool FliesAtOnce()
 {
@@ -169,14 +185,14 @@ FString UDroneSimSubsystem::GetSettingsFolder() const
 	return CalibrationFolder();
 }
 
-void UDroneSimSubsystem::Fly(const FString& Drone, const FString& Map, const FString& Weather, bool bDamage)
+void UDroneSimSubsystem::Fly(const FString& Drone, const FString& Map, const FString& Weather, int32 Damage)
 {
 	if (!Catalog || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
 	{
 		return;
 	}
 	Failure.Reset();
-	Wanted = { Drone, Map, Weather, bDamage };
+	Wanted = { Drone, Map, Weather, Damage };
 	Step = EDroneFlightStep::Reading;
 	LastAdvance = LongestFreeze = 0;
 	Reading = Async(EAsyncExecution::Thread, [Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
@@ -437,7 +453,7 @@ bool UDroneSimSubsystem::LoadLevel()
 		}
 		return Require(Api->load_map(Session, View->dscol, View->dscol_len, View->course, View->course_len, View->map_hash, &Request));
 	}
-	const FString Folder = InProject(TEXT("Saved/DroneSim/carte"));
+	const FString Folder = FlightFolder(TEXT("carte"));
 	FString Error;
 	if (!DroneSim::ExportMap(*GetWorld(), Folder, Error))
 	{
@@ -537,16 +553,18 @@ void UDroneSimSubsystem::Launch()
 {
 	const DsApi* Api = DroneSim::Api();
 	// Chaque drone garde ses propres réglages Betaflight.
-	const FString Workdir = InProject(TEXT("Saved/DroneSim/betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
-	const bool bDamage = !IsMenu() || Wanted.bDamage;
-	const bool bStarted = Require(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
-		&& Require(Api->set_damage(Session, bDamage && Vehicle.can_be_damaged ? DS_DAMAGE_SIMPLIFIED : DS_DAMAGE_OFF))
+	const FString Workdir = FlightFolder(TEXT("betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
+	// Vol libre sans menu : dégâts réalistes.
+	const uint32 Damage = IsMenu() ? (uint32)Wanted.Damage : DS_DAMAGE_REALISTIC;
+	const uint32 First = FliesAlone() ? DS_INPUT_CALLER : DS_INPUT_RADIO;
+	const bool bStarted = Require(Api->set_input_source(Session, 0, First))
+		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
 		&& Require(Api->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{
-		Source = DS_INPUT_RADIO;
-		Say(bDamage && !Vehicle.can_be_damaged ? TEXT("Betaflight démarre. Ce drone ne peut pas s'abîmer") : TEXT("Betaflight démarre"), 5);
+		Source = First;
+		Say(Damage != DS_DAMAGE_OFF && !Vehicle.can_be_damaged ? TEXT("Betaflight démarre. Ce drone ne peut pas s'abîmer") : TEXT("Betaflight démarre"), 5);
 	}
 }
 
@@ -589,7 +607,8 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		break;
 	}
 	case DS_EVENT_DAMAGE:
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEGAT rotor=%llu pale=%.0f avant=%.2f apres=%.2f energie=%.2f"),
+		// `piece` : DS_PART_* plus le rang du rotor.
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEGAT piece=%llu pale=%.0f avant=%.2f apres=%.2f energie=%.2f"),
 			Event.object, Event.data[7], Event.data[0], Event.data[1], Event.data[2]);
 		break;
 	default:
@@ -625,7 +644,9 @@ void UDroneSimSubsystem::Update()
 	}
 
 	Api->get_radio_state(Session, &Radio);
-	const uint32 Next = Radio.connected ? DS_INPUT_RADIO : Source;
+	// Vol automatique : le jeu garde ses propres commandes, même si une manette est branchée.
+	static const bool bAlone = FliesAlone();
+	const uint32 Next = Radio.connected && !bAlone ? DS_INPUT_RADIO : Source;
 	if (Next != Source && Check(Api->set_input_source(Session, 0, Next)))
 	{
 		Source = Next;

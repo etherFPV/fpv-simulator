@@ -177,6 +177,25 @@ impl Zone {
     }
 }
 
+impl Zone {
+    /// Tenseur d'inertie du drone sans cette zone, autour du centre de gravité de ce qui reste.
+    /// `inertia` : celui du drone entier, de masse `mass_kg`.
+    pub fn removed_from(&self, mass_kg: f64, inertia: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+        let (m, rest) = (self.mass_kg, mass_kg - self.mass_kg);
+        let square = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>();
+        let mut left = inertia;
+        for (i, row) in left.iter_mut().enumerate() {
+            for (k, v) in row.iter_mut().enumerate() {
+                let same = f64::from(u8::from(i == k));
+                let own = same * m / 3.0 * (square(self.half_m) - self.half_m[i] * self.half_m[i]);
+                let away = same * square(self.pos_m) - self.pos_m[i] * self.pos_m[k];
+                *v -= own + m * (1.0 + m / rest) * away;
+            }
+        }
+        left
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Camera {

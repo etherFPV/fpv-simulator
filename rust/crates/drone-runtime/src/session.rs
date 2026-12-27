@@ -320,6 +320,16 @@ impl Session {
         self.commands.push(Command::Sim(command)).is_ok()
     }
 
+    /// Panne imposée en vol, pour un essai ou une leçon. Voir [`Sim::wear_blade`].
+    pub fn wear_blade(&mut self, rotor: u8, blade: u8, missing: f64) -> bool {
+        let command = SimCommand::WearBlade {
+            rotor,
+            blade,
+            missing,
+        };
+        self.commands.push(Command::Sim(command)).is_ok()
+    }
+
     /// Répare sur place. Ignoré si le drone est armé ou bouge.
     pub fn repair(&mut self) -> bool {
         self.commands.push(Command::Sim(SimCommand::Repair)).is_ok()

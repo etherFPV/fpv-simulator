@@ -26,6 +26,17 @@ static GLOBAL: Counting = Counting;
 
 #[test]
 fn damage_repair_and_respawn_allocate_nothing() {
+    // Réaliste : hélices en marche, coups de pale, balourd, batterie éjectée.
+    for (level, speed, spin) in [
+        (Level::Simplified, 8.0, 0.0),
+        (Level::Realistic, 8.0, 1000.0),
+        (Level::Realistic, 22.0, 1000.0),
+    ] {
+        crash(level, speed, spin);
+    }
+}
+
+fn crash(level: Level, speed: f64, spin: f64) {
     let text =
         include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
     let mut sim = Sim::new(SimConfig {
@@ -38,10 +49,11 @@ fn damage_repair_and_respawn_allocate_nothing() {
             yaw: 0.0,
         },
         seed: 1,
-        damage: Level::Simplified,
+        damage: level,
     });
     let mut s = State::new(sim.params(), DVec3::Z, DQuat::from_rotation_x(1.4));
-    s.velocity = DVec3::NEG_Z * 8.0;
+    s.velocity = DVec3::NEG_Z * speed;
+    s.omega = [spin; 4];
     sim.set_state(s);
     let input = TickInput {
         motors: Some([0.0; 4]),
@@ -52,11 +64,14 @@ fn damage_repair_and_respawn_allocate_nothing() {
     let hurt = (0..4_000)
         .filter(|_| sim.advance(&input).damage.iter().any(Option::is_some))
         .count();
+    sim.wear_blade(2, 1, 0.5);
+    let point = sim.checkpoint();
+    sim.restore(&point);
     let repaired = sim.repair();
     sim.reset();
     let after = COUNT.with(Cell::get);
-    assert!(hurt > 0 && repaired == Ok(()));
-    assert_eq!(after, before);
+    assert!(hurt > 0 && repaired == Ok(()), "{level:?} à {speed} m/s");
+    assert_eq!(after, before, "{level:?} à {speed} m/s");
 }
 
 #[test]

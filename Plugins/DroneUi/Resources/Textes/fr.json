@@ -47,6 +47,7 @@
 	"vol.degats": "Dégâts",
 	"vol.degats.non": "Désactivés",
 	"vol.degats.simples": "Simplifiés",
+	"vol.degats.realistes": "Réalistes",
 	"vol.voler": "Voler",
 
 	"effet.monde": "9,81 m/s², air normal",
@@ -65,6 +66,7 @@
 	"effet.mode.degats": "{effet}. Dégâts : {degats}",
 	"effet.degats.non": "Aucun choc n’abîme le drone",
 	"effet.degats.simples": "Les hélices s’abîment, le retour reste possible",
+	"effet.degats.realistes": "Une hélice perdue ne pousse plus : le drone tombe",
 	"effet.voler": "Portique 1",
 
 	"verdict.classe": "Vol classé",

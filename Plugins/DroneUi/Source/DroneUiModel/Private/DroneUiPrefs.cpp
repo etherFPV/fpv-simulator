@@ -58,12 +58,12 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		}
 		else if (Key == TEXT("damage"))
 		{
-			if (Value != TEXT("off") && Value != TEXT("simplified"))
+			if (Value != TEXT("off") && Value != TEXT("simplified") && Value != TEXT("realistic"))
 			{
 				return false;
 			}
 			bDamageChosen = true;
-			Choice.Damage = Value == TEXT("off") ? EDroneUiDamage::Off : EDroneUiDamage::Simplified;
+			Choice.Damage = Value == TEXT("off") ? EDroneUiDamage::Off : Value == TEXT("simplified") ? EDroneUiDamage::Simplified : EDroneUiDamage::Realistic;
 		}
 		else if (Key == TEXT("map"))
 		{
@@ -100,7 +100,7 @@ FString FDroneUiPrefs::Write() const
 	Add(TEXT("weather"), Choice.Weather);
 	if (bDamageChosen)
 	{
-		Add(TEXT("damage"), Choice.Damage == EDroneUiDamage::Off ? TEXT("off") : TEXT("simplified"));
+		Add(TEXT("damage"), Choice.Damage == EDroneUiDamage::Off ? TEXT("off") : Choice.Damage == EDroneUiDamage::Simplified ? TEXT("simplified") : TEXT("realistic"));
 	}
 	return Out;
 }

@@ -13,7 +13,8 @@ enum class EDroneUiDevice : uint8 { None, Radio, Gamepad, AtFlight };
 enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting, Installed, Missing };
 enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit };
 enum class EDroneUiMode : uint8 { TimeTrial, Free };
-enum class EDroneUiDamage : uint8 { Off, Simplified };
+/** Mêmes valeurs que `DS_DAMAGE_*`. */
+enum class EDroneUiDamage : uint8 { Off, Simplified, Realistic };
 enum class EDroneUiContent : uint8 { Available, Missing, Refused };
 
 /** Choix du pilote. Carte, drone et météo s'y gardent par identifiant : un contenu disparu n'est jamais remplacé par un autre. */

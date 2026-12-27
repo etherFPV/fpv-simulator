@@ -250,19 +250,30 @@ void ADronePawn::FollowRoute(const DsSeatState& S, double& Roll, double& Pitch, 
 /** Vol sans pilote, pour les essais : décollage, premier portique, puis le mur du fond. */
 void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 {
+	// Tout échec, avant ou pendant le vol, ferme le jeu : un vol d'essai ne reste jamais ouvert.
+	const double Real = GetWorld()->GetRealTimeSeconds();
+	if (Sim.HasFailed() || (!Sim.IsFlying() && Real > 20))
+	{
+		UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO %s : %s"), Sim.IsFlying() ? TEXT("vol arrêté") : TEXT("vol non lancé"), Sim.HasFailed() ? *Sim.GetFailure() : *Sim.GetMessage());
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+	// Durée maximale, en temps réel : chargement compris, un vol d'essai dure moins d'une minute.
+	if (Real > 180)
+	{
+		UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO vol trop long : %.0f s, arrêté"), Real);
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
 	if (!Sim.IsFlying())
 	{
-		if (Sim.HasFailed() || GetWorld()->GetRealTimeSeconds() > 20)
-		{
-			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO vol non lancé : %s"), Sim.HasFailed() ? *Sim.GetFailure() : *Sim.GetMessage());
-			FPlatformMisc::RequestExit(false);
-		}
 		return;
 	}
 	const DsSeatState& S = Sim.GetState();
 	const bool bReady = S.has_report && (S.armed || S.arming_blocks == 0) && S.phase == DS_PHASE_FLYING;
 	if (bReady && DemoTime == 0)
 	{
+		DemoGround = S.position_m[2];
 		DemoTime = S.time_s;
 		// Avant d'armer : le vent annoncé, la manche à air et les drapeaux.
 		if (FString Before; !Sim.GetWeatherText().IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Before))
@@ -272,7 +283,10 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	}
 	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
 	const bool bClimb = S.armed && Elapsed > 0.5;
-	double Roll = 0, Pitch = Elapsed > 4 && !Latency ? 0.35 : 0, Height = Sim.GetFirstGateHeight();
+	// Option d'essai : manche de tangage, pour arriver plus vite sur le mur.
+	double Forward = 0.35;
+	FParse::Value(FCommandLine::Get(), TEXT("DroneDemoTangage="), Forward);
+	double Roll = 0, Pitch = Elapsed > 4 && !Latency ? Forward : 0, Height = Sim.GetFirstGateHeight();
 	if (Route.Num() > 1)
 	{
 		FollowRoute(S, Roll, Pitch, Height);
@@ -316,12 +330,30 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 			UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_PARCOURS portiques=%d traversees=%d chocs=%d secondes=%.1f"), Sim.GetGates(), Sim.GetCrossings(), Sim.GetImpacts(), Elapsed);
 		}
 	}
-	else if (Sim.GetGates() > 0 && Sim.GetImpacts() > 0 && DemoEnd == 0)
+	if (Sim.GetImpacts() > SeenImpacts)
+	{
+		// Le jeu peut se figer pendant une capture et le drone retomber au sol : ce choc-là
+		// n'est pas le mur. Un choc en vol se fait au-dessus de la mi-hauteur.
+		SeenImpacts = Sim.GetImpacts();
+		if (!bWallHit && S.position_m[2] > 0.5 * (DemoGround + Height))
+		{
+			bWallHit = true;
+			UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_MUR z=%.2f secondes=%.1f"), S.position_m[2], Elapsed);
+		}
+	}
+	if (Route.Num() <= 1 && Sim.GetGates() > 0 && bWallHit && DemoEnd == 0)
 	{
 		// Option de mise au point : secondes de vol après le premier choc.
 		double After = 1;
 		FParse::Value(FCommandLine::Get(), TEXT("DroneApresChoc="), After);
 		DemoEnd = Elapsed + After;
+	}
+	if (bWallHit)
+	{
+		// Courbe de la chute après un choc : une ligne par image.
+		const FVector Up = GetActorUpVector(), Front = GetActorForwardVector();
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CHUTE t=%.3f x=%.2f y=%.2f z=%.2f haut_z=%.2f cap_deg=%.0f vz=%.2f rad_s=%.0f/%.0f/%.0f/%.0f"), S.time_s, S.position_m[0], S.position_m[1], S.position_m[2],
+			Up.Z, FMath::RadiansToDegrees(FMath::Atan2(Front.Y, Front.X)), S.velocity_mps[2], S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3]);
 	}
 	// Un tour dehors demande plus de temps qu'une maison.
 	if (Elapsed > (DemoEnd > 0 ? DemoEnd : RouteSpeed > 2 ? 90 : 25))

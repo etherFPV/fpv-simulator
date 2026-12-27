@@ -96,3 +96,27 @@ fn an_old_journal_still_replays() {
     assert!(replay.sim().weather().is_none());
     check(replay.sim().state());
 }
+
+/// Journal de `main` avant la réunion avec la météo (85f74bf), réglage réaliste : son point de
+/// reprise a 256 mots et décrit un drone déjà cassé. Il se relit en entier, usure comprise.
+#[test]
+fn a_shorter_checkpoint_still_restores_a_broken_drone() {
+    let bytes = include_bytes!("point-de-256-mots.dsvol");
+    let mut replay = Replay::new(bytes, WORLD, WORLD_ID).unwrap();
+    assert_eq!(replay.run_to_end(), Ok(u64::from(STEPS)));
+    let sim = replay.sim();
+    assert_eq!(sim.config().damage, Level::Realistic);
+    assert_eq!(sim.weather_steps(), 0);
+    let left: [f64; 4] = std::array::from_fn(|r| sim.damage().thrust_left(r));
+    assert_eq!(left, [0.0, 0.0, 0.0, 0.014397074284933217]);
+    // Écrit par 85f74bf. Tolérance de `version.rs` : le balourd passe par sinus et cosinus.
+    let s = sim.state();
+    let place = dvec3(0.35176368142174574, 0.1628449461354789, 0.13099070706269939);
+    let speed = dvec3(
+        0.24320995241859866,
+        -0.17610067971622714,
+        -0.1538166170351988,
+    );
+    assert!((s.position - place).length() < 1e-6, "{s:?}");
+    assert!((s.velocity - speed).length() < 1e-6, "{s:?}");
+}

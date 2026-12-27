@@ -51,7 +51,7 @@ void FDroneUiModel::Follow()
 	}
 	if (!Pilot.bDamageChosen)
 	{
-		Pilot.Choice.Damage = Pilot.Choice.Mode == EDroneUiMode::Free ? EDroneUiDamage::Simplified : EDroneUiDamage::Off;
+		Pilot.Choice.Damage = Pilot.Choice.Mode == EDroneUiMode::Free ? EDroneUiDamage::Realistic : EDroneUiDamage::Off;
 	}
 }
 
@@ -227,7 +227,7 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 	case EDroneUiRow::Mode:
 		return Backend->HasTimeTrial() ? TArray<FString>{ Texts.Get(TEXT("vol.mode.chrono")), Texts.Get(TEXT("vol.mode.libre")) } : TArray<FString>{ Texts.Get(TEXT("vol.mode.libre")) };
 	case EDroneUiRow::Damage:
-		return { Texts.Get(TEXT("vol.degats.non")), Texts.Get(TEXT("vol.degats.simples")) };
+		return { Texts.Get(TEXT("vol.degats.non")), Texts.Get(TEXT("vol.degats.simples")), Texts.Get(TEXT("vol.degats.realistes")) };
 	default:
 		return {};
 	}
@@ -742,7 +742,9 @@ FString FDroneUiModel::Effect() const
 		return Pilot.bDamageChosen || (Pilot.Choice.Mode == EDroneUiMode::TimeTrial && !HasGates()) ? Mode : Texts.Get(TEXT("effet.mode.degats"), { { TEXT("effet"), Mode }, { TEXT("degats"), Options((int32)EDroneUiRow::Damage)[(int32)Pilot.Choice.Damage].ToLower() } });
 	}
 	case EDroneUiRow::Damage:
-		return Texts.Get(Pilot.Choice.Damage == EDroneUiDamage::Off ? TEXT("effet.degats.non") : TEXT("effet.degats.simples"));
+		return Texts.Get(Pilot.Choice.Damage == EDroneUiDamage::Off ? TEXT("effet.degats.non")
+			: Pilot.Choice.Damage == EDroneUiDamage::Simplified ? TEXT("effet.degats.simples")
+																: TEXT("effet.degats.realistes"));
 	default:
 		return Texts.Get(TEXT("effet.voler"));
 	}
