@@ -40,3 +40,5 @@ Le 27/12/2026, l'utilisateur a demandé d'implémenter toutes les étapes, de fu
 | 27 | 27/12 | La mesure de cadence n'est exigée que si le moteur de vol peut changer : `cargo tree` de `drone-cabi` et de `drone-runtime` le prouve | elle demande une machine calme, et bloquait des cartes sans rapport avec le vol | une dépendance oubliée ; la preuve est refaite à chaque fusion |
 | 28 | 27/12 | Terrain école : préau et bornes de 50 cm | ils donnent l'échelle et les distances | à retirer, sans bouger portiques ni départ |
 | 29 | 27/12 | Terrain école : portiques à 25 m du couloir | les leçons 3 et 4 restent sans obstacle | la leçon 5 commence par un virage d'environ 35°, à redresser |
+| 30 | 28/12 | Formes en ruine produites par le générateur, avant l'import de modèles 3D | image égale à la collision, rien à changer dans le jeu | formes plus simples que des modèles dessinés |
+| 31 | 28/12 | Un modèle importé entre dans la carte comme maillage simple, pas comme contenu de l'éditeur | une carte reste une donnée lisible par le jeu installé | matières moins riches |
