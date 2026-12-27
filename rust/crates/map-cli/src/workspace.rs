@@ -225,6 +225,11 @@ impl Workspace {
         })
     }
 
+    /// Dossier des modèles 3D, créé au premier ajout.
+    pub fn modules(&self) -> Result<PathBuf> {
+        own_folder(self.root.join("modules"))
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }

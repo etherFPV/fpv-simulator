@@ -76,6 +76,19 @@ Pour une ruine, deux options de plus :
 
 Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôle dit si un parcours est volable.
 
+## Ajouter un modèle 3D
+
+```bash
+drone-map module add mur.glb --proxy mur-collision.glb --licence CC0-1.0 --source https://exemple.org/mur
+drone-map module list
+```
+
+Réservé à l'humain : le serveur pour agents IA n'a pas cet outil. Le modèle et sa collision doivent se ressembler à 5 cm près, dans les deux sens. **Cette mesure n'est pas encore branchée : d'ici là, tout ajout est refusé.**
+
+- Licences : CC0-1.0, CC-BY-4.0 (avec `--auteur`), MIT, Apache-2.0. Les adresses d'Epic, Fab et Quixel sont refusées. Le programme ne reconnaît pas un fichier copié ailleurs : vérifier la source reste à votre charge.
+- Fichier `.glb` seul, en triangles, sans compression, animation ni squelette, 64 Mio et 200 000 triangles au plus. Unité : le mètre.
+- Un modèle rangé ne change plus. Aucune carte ne sait encore s'en servir.
+
 ## Ce que vaut un rapport de contrôle
 
 - **Pour un drone** : le verdict ne vaut que pour le drone nommé dans le rapport. Le jeu affiche « non contrôlée » tant qu'il ne compare pas ce drone à celui du joueur.
