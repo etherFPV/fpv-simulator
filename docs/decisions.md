@@ -42,3 +42,6 @@ Le 27/12/2026, l'utilisateur a demandé d'implémenter toutes les étapes, de fu
 | 29 | 27/12 | Terrain école : portiques à 25 m du couloir | les leçons 3 et 4 restent sans obstacle | la leçon 5 commence par un virage d'environ 35°, à redresser |
 | 30 | 28/12 | Formes en ruine produites par le générateur, avant l'import de modèles 3D | image égale à la collision, rien à changer dans le jeu | formes plus simples que des modèles dessinés |
 | 31 | 28/12 | Un modèle importé entre dans la carte comme maillage simple, pas comme contenu de l'éditeur | une carte reste une donnée lisible par le jeu installé | matières moins riches |
+| 32 | 28/12 | Physique des rotations inchangée : aucune cause d'erreur n'est prouvée | corriger sans cause prouvée ajusterait des chiffres au hasard | les rotations restent « non calées » |
+| 33 | 28/12 | Formes en ruine : dimensions des cassures supposées, réglées à l'œil | aucune mesure publiée cherchée | nombres à changer, avec un nouveau numéro de générateur |
+| 34 | 28/12 | Générateur 1.3.0 : brique, bois, roche, sable et glace ajoutés en une fois | la table des matières est dans chaque carte ; forêt et mondes en auront besoin | rebond et frottement supposés, à revoir avec des sources |
