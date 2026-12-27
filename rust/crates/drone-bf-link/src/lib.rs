@@ -14,6 +14,7 @@ mod orphan;
 mod packets;
 mod priority;
 mod process;
+mod quiet_start;
 mod required;
 mod status;
 
@@ -41,6 +42,14 @@ pub struct Fdm {
     pub velocity: [f64; 3],
     /// Position, m, monde.
     pub position: [f64; 3],
+}
+
+impl Fdm {
+    pub fn is_finite(&self) -> bool {
+        let vectors = [self.gyro, self.specific_force, self.velocity, self.position];
+        let mut values = vectors.iter().flatten().chain(&self.attitude_wxyz);
+        self.time_s.is_finite() && values.all(|v| v.is_finite())
+    }
 }
 
 /// Contrôleur de vol vu par la boucle de simulation. Remplaçable par un faux dans les tests.

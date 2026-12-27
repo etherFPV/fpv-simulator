@@ -94,6 +94,8 @@ pub struct TickOutput {
     pub impulse: f64,
     /// Hélices abîmées pendant ce pas.
     pub damage: [Option<Change>; 4],
+    /// L'état calculé n'était plus un nombre : le drone est revenu au départ.
+    pub unstable: bool,
 }
 
 /// Manches au repos, interrupteurs en bas.
@@ -126,7 +128,7 @@ pub type Checkpoint = [u64; CHECKPOINT_WORDS];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnvironmentRefused {
     Armed,
-    /// Valeur infinie, négative ou absente.
+    /// Valeur infinie, négative, absente ou démesurée.
     Impossible,
 }
 
@@ -442,7 +444,7 @@ impl Sim {
         if self.maybe_armed() {
             return Err(EnvironmentRefused::Armed);
         }
-        if !env.is_valid() || !wind.is_finite() {
+        if !env.is_valid(wind) {
             return Err(EnvironmentRefused::Impossible);
         }
         self.impose_environment(env, wind);
@@ -459,6 +461,7 @@ impl Sim {
         self.steps += 1;
         self.receive(input);
         let mut shocks = Shocks::default();
+        let mut unstable = false;
         match self.phase {
             Phase::Paused | Phase::Frozen => {
                 let probe = self.phase == Phase::Frozen && self.steps.is_multiple_of(PROBE_STEPS);
@@ -471,9 +474,18 @@ impl Sim {
             }
             _ => {
                 self.time_ns += STEP_NS;
-                shocks = self.simulate();
+                let done = self.simulate();
                 let frame = self.sensors.sample(&self.state, self.inputs.env.gravity);
-                self.last_fdm = to_fdm(&frame, self.time_ns);
+                let fdm = to_fdm(&frame, self.time_ns);
+                if let Some(done) = done
+                    && fdm.is_finite()
+                {
+                    (shocks, self.last_fdm) = (done, fdm);
+                } else {
+                    unstable = true;
+                    self.reset();
+                    self.last_fdm = self.turning_fdm();
+                }
             }
         }
         TickOutput {
@@ -482,6 +494,7 @@ impl Sim {
             impact: shocks.strongest,
             impulse: shocks.impulse,
             damage: shocks.damage,
+            unstable,
         }
     }
 
@@ -519,20 +532,24 @@ impl Sim {
         }
     }
 
-    fn simulate(&mut self) -> Shocks {
+    /// `None` dès que l'état n'est plus fait de nombres finis.
+    fn simulate(&mut self) -> Option<Shocks> {
         let mut shocks = Shocks::default();
         let fragile = self.damage.is_on();
         let c = &self.config;
         for _ in 0..SUBSTEPS {
             let (s, i, dt) = (&mut self.state, &self.inputs, SUBSTEP_S);
             let report = if fragile {
-                let touches = &mut self.touches;
-                let report = step_touching(s, &self.worn, i, &c.world, dt, touches);
-                self.damage.absorb(&c.params, touches);
-                report
+                step_touching(s, &self.worn, i, &c.world, dt, &mut self.touches)
             } else {
                 step(s, &self.worn, i, &c.world, dt)
             };
+            if !self.state.is_finite() {
+                return None;
+            }
+            if fragile {
+                self.damage.absorb(&c.params, &self.touches);
+            }
             shocks.impulse += report.impulse;
             self.sensors.accumulate(&c.params, &self.state, SUBSTEP_S);
             if let Some(i) = report.impact
@@ -547,7 +564,7 @@ impl Sim {
                 self.damage.apply(&c.params, &mut self.worn);
             }
         }
-        shocks
+        Some(shocks)
     }
 
     /// Capteurs d'un drone qui tourne sur place vers sa position de départ.

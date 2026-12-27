@@ -1,10 +1,13 @@
 //! Coût d'un pas de 1 ms : quatre sous-pas et les capteurs, en vol, au sol plan, puis dans une
 //! ville synthétique d'un million de triangles et 10 000 instances. Mesure aussi son chargement.
+//!
+//! `cout budget` : les cas courants seulement, et un échec si l'un dépasse le budget.
 use drone_core::*;
 use drone_params::DroneParams;
 use dscol::{Capsule, Instance, Material, Mesh, Scene};
 use glam::{DQuat, DVec3, dvec3};
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
@@ -128,8 +131,20 @@ fn walls(count: u32) -> Scene {
     scene
 }
 
+/// Budgets du p99 (noyau de vol, section 12), en µs.
+const FREE_BUDGET: f64 = 60.0;
+const TOUCHING_BUDGET: f64 = 150.0;
+
+/// Rend le p99 sans contact, puis avec ; NaN s'il y a trop peu de pas.
+///
 /// `restart` relance le drone tous les 200 pas : il passe ainsi son temps près du décor.
-fn measure(name: &str, world: &World, cmd: f64, start: &State, restart: impl Fn(u32, &mut State)) {
+fn measure(
+    name: &str,
+    world: &World,
+    cmd: f64,
+    start: &State,
+    restart: impl Fn(u32, &mut State),
+) -> [f64; 2] {
     let p = params();
     let mut s = *start;
     let mut sensors = Sensors::new(1, SensorNoise::default());
@@ -154,19 +169,20 @@ fn measure(name: &str, world: &World, cmd: f64, start: &State, restart: impl Fn(
         let us = clock.elapsed().as_secs_f64() * 1e6;
         if touched { &mut touching } else { &mut free }.push(us);
     }
-    for (what, mut times) in [("sans contact", free), ("avec contact", touching)] {
+    [("sans contact", free), ("avec contact", touching)].map(|(what, mut times)| {
         if times.len() < 100 {
-            continue;
+            return f64::NAN;
         }
         times.sort_by(f64::total_cmp);
+        let p99 = times[times.len() * 99 / 100];
         println!(
-            "{name}, {what} : {} pas, médiane {:.1} µs, p99 {:.1} µs, max {:.1} µs",
+            "{name}, {what} : {} pas, médiane {:.1} µs, p99 {p99:.1} µs, max {:.1} µs",
             times.len(),
             times[times.len() / 2],
-            times[times.len() * 99 / 100],
             times[times.len() - 1]
         );
-    }
+        p99
+    })
 }
 
 fn params() -> DroneParams {
@@ -174,10 +190,10 @@ fn params() -> DroneParams {
     DroneParams::from_toml(text).expect("drone d'exemple")
 }
 
-fn main() {
+fn main() -> ExitCode {
     let p = params();
     let at = |x: f64, y: f64, z: f64| State::new(&p, dvec3(x, y, z), DQuat::from_rotation_x(0.2));
-    measure(
+    let [flight, _] = measure(
         "vol",
         &World::flat(0.0),
         0.3,
@@ -205,15 +221,15 @@ fn main() {
         (USED.load(Relaxed) - before) as f64 / 1e6,
         (PEAK.load(Relaxed) - before) as f64 / 1e6,
     );
-    measure(
+    let [above, _] = measure(
         "ville, au-dessus",
         &world,
         0.3,
         &at(1.0, 2.0, 100.0),
         |_, _| {},
     );
-    measure("ville, posé", &world, 0.0, &at(2.0, 4.0, 0.6), |_, _| {});
-    measure(
+    let [_, landed] = measure("ville, posé", &world, 0.0, &at(2.0, 4.0, 0.6), |_, _| {});
+    let [_, crash] = measure(
         "ville, chocs à 20 m/s",
         &world,
         0.3,
@@ -243,7 +259,23 @@ fn main() {
         s.velocity = dvec3(0.5, 3.0, 0.0);
     };
     let start = at(0.0, 0.0, 0.0);
-    measure("ville, le long d'une façade", &world, 0.35, &start, rub);
+    let [_, rubbing] = measure("ville, le long d'une façade", &world, 0.35, &start, rub);
+    if std::env::args().nth(1).as_deref() == Some("budget") {
+        // Écrit pour qu'un NaN échoue.
+        let ok = [flight, above].iter().all(|t| *t < FREE_BUDGET)
+            && [landed, crash, rubbing]
+                .iter()
+                .all(|t| *t < TOUCHING_BUDGET);
+        let verdict = if ok {
+            "✔ Budget tenu"
+        } else {
+            "✘ Budget dépassé"
+        };
+        println!(
+            "{verdict} : p99 sous {FREE_BUDGET} µs en vol (hors façade frôlée, non jugée), {TOUCHING_BUDGET} µs au contact"
+        );
+        return ExitCode::from(u8::from(!ok));
+    }
 
     let mut fine = city();
     fine.meshes = vec![sheet(400, 0.01, |x, y| {
@@ -273,4 +305,5 @@ fn main() {
             },
         );
     }
+    ExitCode::SUCCESS
 }
