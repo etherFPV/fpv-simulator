@@ -38,3 +38,10 @@ Le tirage 133 a été choisi parmi 160 : il donne les puits et les boucles sans 
 
 ### Manques du générateur
 Bords de murs cassés irréguliers, dalles inclinées, tailles d'ouverture réglables, tour ronde.
+
+## bando-freestyle-course
+**Jamais volée.** Même décor, avec un parcours de 11 portiques, profil expert. `drone-map check` (règles 1.0.0, `5inch-6s` non calé) : aucun problème ; 554 m et 37 s par tour, estimés et non prouvés.
+
+Fenêtre ouest, rez-de-chaussée, sortie est, montée, **plongée de 30 m dans la tour**, halle, sous le réservoir, pan de mur percé, portique de levage, fenêtre du deuxième étage, **trou de dalle**, sortie nord par le premier étage.
+
+Le décor est recopié : toute retouche de `bando-freestyle` est à reporter ici.
