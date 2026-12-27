@@ -416,7 +416,7 @@ Fichiers nouveaux : `Plugins/DroneSim/Source/DroneSim/Private/{DroneWeather.h, D
 - [x] `DroneSim.Meteo` : la manche à air pointe où va le vent, pour quatre directions : le repère d'Unreal est une réflexion. Écart de 1° au plus.
 - [x] `scripts/unreal.sh essai-meteo` : vol automatique avec `rafales`, portique passé, image et son produits. `essai`, `essai-petit`, `essai-carte` et `essai-interieur` comme avant.
 - [x] Coupe séparée : `DroneSim.Brume`, `DroneSim.Reperes`, `DroneSim.SonDuVent`.
-- [ ] `rendu` avec `brume`, 1080p, machine calme : 60 images/s, 1,5 ms de carte graphique en plus au maximum (conception).
+- [x] (carte graphique : 5,34 à 5,39 ms avec `brume`, 5,24 à 5,25 ms avec `calme`, en médiane ; image de 5,8 ms) `rendu` avec `brume`, 1080p, machine calme : 60 images/s, 1,5 ms de carte graphique en plus au maximum (conception).
 
 Écarts : sans option, **aucune** météo au lieu de `calme` ; le vent annoncé, les repères et la brume se posent avant le vol. `essai-meteo` vole deux tours complets, `rafales` et `brume`, avec dix portiques et sans choc.
 
