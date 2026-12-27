@@ -46,7 +46,7 @@ Le contrôle porte alors sur le départ, et signale par un avertissement un port
 
 ## Bâtiment abandonné moins régulier
 
-Trois options de `building.bando`, vides par défaut. Une carte qui ne les utilise pas ne change pas.
+Options de `building.bando`, vides par défaut. Une carte qui ne les utilise pas ne change pas.
 
 ```json
 "windows": [
@@ -60,6 +60,16 @@ Trois options de `building.bando`, vides par défaut. Une carte qui ne les utili
 - `windows` : tailles des fenêtres de façade. `share` est un poids dans le tirage, pas un pourcentage. Il reste au moins 10 cm de mur de chaque côté et au-dessus.
 - `shafts` : dalles trouées d'une même travée, de la première à la dernière. La dalle 0 est le plafond du rez-de-chaussée.
 - `floor_heights_m` : une hauteur par étage, de bas en haut.
+
+Pour une ruine, deux options de plus :
+
+```json
+"broken": 0.7,
+"collapses": [{ "corner": "south_east", "bays": [3, 3], "floor": 1 }]
+```
+
+- `broken` : part des dalles trouées et des murs pleins de façade qui ont un bord irrégulier. L'escalier et les puits gardent un trou net.
+- `collapses` : angles effondrés, 4 au plus. `corner` vaut `south_west`, `south_east`, `north_west` ou `north_east`, avant rotation du bâtiment. La travée d'angle perd l'étage `floor` et ceux du dessus, puis un étage de moins par travée en s'éloignant. Un pan de dalle incliné repose sur chaque terrasse pleine.
 
 Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôle dit si un parcours est volable.
 
