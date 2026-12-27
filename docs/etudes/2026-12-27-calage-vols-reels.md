@@ -1,6 +1,6 @@
 # Calage de la physique sur de vrais vols (étape 7)
 
-**En bref** : sur 12 vols réels gardés pour le contrôle, l'erreur sur la force selon l'axe des hélices passe de 12,3 % à 8,6 %. Trois coefficients du drone du jeu changent : λ, kh et kM. Les rotations restent **non calées** : meilleures qu'avant, mais encore fausses, surtout sur les vols pilotés.
+**En bref** : sur 12 vols réels gardés pour le contrôle, l'erreur sur la force selon l'axe des hélices passe de 12,3 % à 8,6 %. **C'est l'erreur du drone des vols publiés**, avec ses propres constantes. **Le drone du jeu ne change pas** : il n'a été comparé à aucun vol, et aucun coefficient ajusté ne respecte toute la règle fixée d'avance. λ reste candidat. Le critère sur les rotations n'est pas atteint, et leur gain vient surtout d'une inertie instable.
 
 Critères et séparation des vols, écrits avant la mesure : `docs/superpowers/plans/2026-12-27-calage-etape-7.md`.
 
@@ -19,14 +19,16 @@ Aucune donnée n'est copiée dans le dépôt. NeuroBEM est écarté : aucune lic
 
 - Horloges (−72 à +39 ms) et bascule du repère (jusqu'à 2,3°) recalées vol par vol. Hélices inversées détectées sur les pilotés 13 à 18.
 - Par montage (circuit simple ou grand, autonome ou piloté), ajustés sur les seuls vols de calage : centre de gravité, retard, masse à 5 % près. Même traitement avant et après.
-- kf, kq, R_eff et I0 viennent du banc. λ, kh, kM, CdA vertical et l'inertie sont ajustés, avec un décalage de commande de 2,9 %.
+- kf, kq, R_eff et I0 viennent du banc. λ, kh, kM et CdA vertical sont ajustés sur les 24 vols de calage, l'inertie sur 4 d'entre eux, avec un décalage de commande de 2,9 %.
+- La mesure subit en plus un filtre de 40 Hz (vitesse) et de 60 Hz (accélération, rotation), absent du modèle. Effet mesuré sur les vols de calage, en appliquant les mêmes filtres au modèle : 0,02 point au plus sur chaque grandeur. L'outil est laissé tel quel, pour que le tableau de contrôle reste reproductible.
 - Un vol fabriqué par notre modèle, avec horloge décalée et repère basculé, est relu à moins de 1 % près. Cet essai a révélé une erreur de recalage de 1,6 ms, corrigée.
 
-Refaire la mesure, avec les CSV des vols dans `<données>` :
+Refaire la mesure sur les vols de calage, avec leurs CSV dans `<données>` :
 ```
 drone-compare <données> config/calage/tii-racing.toml --set duty=0.029 \
-  --weights 1,1,3,.4,.4,.2 --fit cg,delay,load --control
+  --weights 1,1,3,.4,.4,.2 --fit cg,delay,load
 ```
+L'option `--control` lit les vols de contrôle : chaque lecture les use un peu plus et se note dans cette fiche.
 L'état « avant » est la révision 1 de cette fiche (commit 4cfdb69), avec `duty=0`.
 
 ## Résultat sur les 12 vols de contrôle
@@ -67,7 +69,7 @@ Le critère demandait moins de 100 % sur chaque axe de **chaque** vol. 6 vols su
 | 16a-trackRATM | 13,2 → 8,9 | 48 → 46 | 63 → 58 | 73 → 71 | oui |
 | 16p-trackRATM | 12,1 → 10,1 | 171 → 96 | 254 → 109 | 212 → 151 | **non** |
 
-**Lecture des règles.** Le plan ne dit pas à quelle grandeur s'applique « aucun régime n'empire ». Sur l'axe, grandeur qui a un seuil, tout progresse : 12 vols sur 12, tous les régimes. Étendue aux rotations, la règle n'est pas respectée : le tangage empire en stationnaire, et le lacet empire sur 8 vols sur 12, bien que sa moyenne baisse. L'inertie et le lacet ajustés ne sont donc **pas** reportés dans le jeu.
+**Règle du plan non respectée.** Le plan exige une erreur moyenne en baisse, deux vols sur trois en progrès et aucun régime qui empire de plus de 2 points. Il ne limite pas cette règle à une grandeur. L'ensemble calé la respecte sur l'axe (12 vols sur 12, tous les régimes), mais pas en rotation : le tangage perd 24 points en stationnaire (138 → 162 %) et le lacet empire sur 8 vols sur 12. Il n'est donc pas repris dans le jeu.
 
 ### Combien de fois le contrôle a été lu
 | Version | Lectures | Détail |
@@ -77,48 +79,69 @@ Le critère demandait moins de 100 % sur chaque axe de **chaque** vol. 6 vols su
 | Sans kh ni kM | 2 | Comme ci-dessus |
 | kM multiplié par ct(j) | 1 | Rejeté |
 
-La première lecture portait sur quatre versions figées d'avance ; elle a servi à garder les coefficients et à rejeter ct(j). La seconde n'a servi à aucun choix, mais les tableaux ci-dessus en viennent. Le plan prévoyait **une** lecture par changement : la seconde est un écart au plan.
+La première lecture portait sur quatre versions figées d'avance ; elle a servi à retenir les coefficients pour la fiche du drone mesuré, et à rejeter ct(j). La seconde n'a servi à aucun choix, mais les tableaux ci-dessus en viennent. Le plan prévoyait **une** lecture par changement : la seconde est un écart au plan.
 
 Conséquences :
 - L'axe est solide : 8,6 % aux deux lectures.
 - Les rotations ne le sont pas : après calage, le tangage vaut 91 % puis 79 %, le roulis 78 % puis 76 %, selon le seul centrage. Avant calage, le tangage vaut 194 % puis 141 %. La première lecture est la moins favorable et reste la référence prudente. Roulis et tangage y dépassaient aussi 100 % sur 03a et 04a, soit 8 vols en échec.
 - Ces 12 vols ne sont plus neufs. Un prochain changement, surtout sur les rotations, devra être confirmé sur d'autres vols ; sinon son résultat sera trop optimiste.
 
-## Causes, par importance
-1. **Trop de traînée et de moment de basculement** : λ et kM étaient trop forts de 47 et 62 %. L'étude passée ne portait que sur quatre vols.
-2. **Constantes du moteur** : kf, kq et le décalage de commande expliquent l'essentiel de l'écart en stationnaire. Propre à ce drone.
-3. **Portance de translation** : kh trop faible de 24 %. Sans kh ni kM, l'erreur en vitesse passe de 11 à 18 %.
-4. **Moments presque statiques** : l'erreur angulaire se concentre sous 2 Hz. Le modèle prévoit des couples qui n'existent pas en vol d'avancement établi. Cause probable, non démontrée : l'air des hélices avant qui gêne celles de l'arrière.
-5. **Commandes notées à 100 Hz seulement** : une partie du mouvement rapide est perdue. L'inertie ajustée en est sans doute gonflée.
+## D'où vient le gain
+Mesuré sur les 24 vols de **calage**, centrage, retard et masse réajustés à chaque ligne. Erreur en %.
+
+| Version du drone des vols publiés | Axe | Roulis | Tangage |
+|---|---|---|---|
+| Avant | 12,2 | 170 | 203 |
+| Après | **8,5** | 84 | 100 |
+| Après, avec les trois anciens rapports λ, kh et kM | 9,2 | 69 | 120 |
+| Après, avec les anciens kh et kM (λ seul nouveau) | 8,7 | 65 | 131 |
+| Après, avec l'ancien kh seul | 8,5 | 85 | 100 |
+| Après, avec l'ancien kM seul | 8,9 | 65 | 130 |
+| Après, avec l'ancienne inertie | 8,6 | 192 | 196 |
+
+- **Axe** : 3,0 des 3,7 points gagnés viennent des constantes du moteur (kf, kq, R_eff, I0), du décalage de commande et des autres réglages propres à ce drone. Les trois rapports n'en apportent que 0,7.
+- **Rotations** : le gain vient surtout de l'inertie, propre à ce drone.
+- **kh** seul n'apporte rien. **kM** améliore le tangage et dégrade le roulis.
+
+**Inertie instable** : la valeur gardée (4,5 / 5,2 / 5,4·10⁻³ kg·m²) est ajustée sur 4 vols seulement, les autonomes du grand circuit : 13a, 14a, 17a et 18a. Les 24 vols donnent 7,6 / 9,4 / 5,7·10⁻³, et chaque groupe de vols donne une autre valeur, de 4,1 à 12,1·10⁻³ en roulis. Ce n'est donc pas l'inertie réelle du drone : elle compense d'autres erreurs.
+
+## Autres causes repérées
+1. **Moments presque statiques** : l'erreur angulaire se concentre sous 2 Hz. Le modèle prévoit des couples qui n'existent pas en vol d'avancement établi. Cause étudiée à part : `docs/etudes/2026-12-27-erreur-de-rotation.md`.
+2. **Commandes notées à 100 Hz seulement** : une partie du mouvement rapide est perdue. L'inertie ajustée en est sans doute gonflée.
 
 ## Termes essayés et rejetés
 - **R_eff croissant avec le régime** : pas mieux, sur les vols de calage, qu'un simple décalage de commande ; le banc préfère une résistance constante.
 - **kM multiplié par ct(j)** : roulis 78 → 67 % et tangage 91 → 80 % en moyenne. Rejeté : l'axe ne gagne rien (8,6 → 8,7 %), le tangage à plein gaz perd 4 points, le roulis de quatre vols pilotés empire de 16 à 39 points. Piste la plus sérieuse, à rejuger sur d'autres données.
 
-## Ce qui passe au drone du jeu
-Seuls des rapports sans dimension se transposent, entre hélices de forme voisine.
+## Drone du jeu : inchangé, λ candidat
+Seuls des rapports sans dimension pourraient se transposer, entre hélices de forme voisine. **Aucun n'est repris** : λ, kh et kM du drone du jeu gardent leurs valeurs et restent **à caler**. Cette étape ne change donc rien pour le pilote.
 
-| Rapport | Avant | Après | 5 pouces du jeu | Contrôle indépendant |
-|---|---|---|---|---|
-| λ·D/kf | 5,0 | **3,4** | λ 6,0·10⁻⁵ → 4,06·10⁻⁵ | Vols CC0 : 2,9 en avant, 3,5 sur le côté (kf supposé 1,7·10⁻⁶) |
-| kh·D²/kf | 58 | **76** | kh 5,5·10⁻³ → 7,2·10⁻³ | Aucun ; 68 à 89 selon l'ajustement |
-| kM/kf | 4,6 | **2,8** | kM 7,0·10⁻⁶ → 4,3·10⁻⁶ | Aucun ; 2,7 à 3,7 selon l'ajustement |
-
-**Non transposés** : masse, inertie, centrage, kf, kq, R_eff, I0, CdA et décalage de commande.
-
-[Calculé] En palier, le drone du jeu s'incline moins et demande moins de régime :
-
-| Vitesse | Inclinaison | Régime, rad/s | Moment qui cabre |
+| Rapport | Drone du jeu | Ajusté sur les vols | Appui |
 |---|---|---|---|
-| 10 m/s | 24° → 18° | 1035 → 952 | 0,26 → 0,16 N·m |
-| 20 m/s | 55° → 46° | 1563 → 1394 | 0,50 → 0,34 N·m |
+| λ·D/kf | 5,0 (λ = 6,0·10⁻⁵) | 3,4 : **candidat** λ = 4,06·10⁻⁵ | Vols CC0 d'un autre drone : 2,9 en avant, 3,5 sur le côté (kf supposé 1,7·10⁻⁶) |
+| kh·D²/kf | 58 | 76 | Aucun ; 68 à 89 selon l'ajustement, sans gain mesuré |
+| kM/kf | 4,6 | 2,8 | Aucun ; 2,7 à 3,7 selon l'ajustement, roulis dégradé |
+
+**λ seul, face à la règle du plan.** Vols de calage, drone mesuré avec les anciens kh et kM, ancien λ → nouveau λ :
+
+| Grandeur | Erreur | Vols en progrès | Régimes | Règle |
+|---|---|---|---|---|
+| Axe | 9,2 → 8,7 % | 20 sur 24 | Aucun n'empire | Respectée |
+| Force horizontale | 70 → 66 % | 24 sur 24 | Aucun n'empire | Respectée |
+| Roulis | 69 → 65 % | 7 sur 24 | Au pire +1 point | **Non respectée** : il faut 16 vols en progrès |
+| Tangage | 120 → 131 % | 4 sur 24, 18 empirent | Stationnaire +33 points, vitesse +15 | **Non respectée** |
+| Lacet | 77 → 76 % | 14 sur 24 | Aucun n'empire | **Non respectée** : il faut 16 vols en progrès |
+
+λ seul est donc écarté pour l'instant, bien qu'il soit bien soutenu sur les forces. Il agit sur le tangage en même temps que kM : les deux seront jugés ensemble, à la suite de l'étude de l'erreur de rotation (`docs/etudes/2026-12-27-erreur-de-rotation.md`). λ seul n'a pas été mesuré sur les vols de contrôle.
+
+**À trancher quand λ sera adopté : l'erreur de pas.** Avec λ = 4,06·10⁻⁵ sur le drone du jeu, l'essai `agrees_with_an_independent_calculation` échoue. Sur une culbute sans pilotage à 24 rad/s, l'écart de rotation avec le second calcul vaut 0,141 rad/s au pas du jeu, pour une limite de 0,08 (0,071 avec la valeur actuelle). Il est divisé par 16 avec un pas 16 fois plus fin : les équations concordent, c'est la précision du pas qui est en cause. Ni l'essai, ni sa limite, ni le pas n'ont été changés.
 
 ## Limites
 - Un seul drone et une seule salle ; vitesse maximale 21 m/s. Au-delà, rien n'est vérifié.
 - Le stationnaire du jeu n'est pas calé : courant, R_eff et I0 du 1900 KV restent supposés. Sur les deux bancs, kf monte de 12 à 17 % entre le bas et le haut régime ; notre kf est constant.
 - Bas régime : 4 s de données seulement. La borne de kh et le coefficient 0,25 restent **à caler**.
 - Régimes moteur jamais mesurés : kf et R_eff ne sont séparés que par le banc.
-- La masse ajustée du grand circuit piloté touche sa borne de +5 %.
+- Masse en butée : après calage, +5 % sur le grand circuit piloté ; avant calage, −5 % sur les trois autres montages. Avec une masse libre, l'erreur « avant » sur l'axe serait sans doute un peu plus faible.
 
 ## Propwash : étude, sans code
 1. **Visible** : oui. Tremblement angulaire non expliqué entre 6 et 18 Hz (roulis et tangage, médiane), vols lents de côté.

@@ -157,16 +157,16 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 | Courant total | `I = Σ I_busᵢ + P_élec/Vb` ; `I_busᵢ = d_effᵢ·Imᵢ` | P_élec 10 W |
 | ESC | `Im = borne((d·Vb − Ke·Ω)/R_eff, −I_frein, I_max)` ; `d_eff = (Ke·Ω + R_eff·Im)/Vb` | retard 0,25 ms ; courant **moteur** limité à 45 A, 20 A en freinage |
 | Moteur | `J·Ω̇ = Kt·(Im − I0) − Q`, Ω jamais négatif | 1900 KV ; R_eff 0,18 Ω ; I0 1,2 A ; J 5·10⁻⁶ (cloche et hélice) |
-| Poussée | `T = s·kf·Ω²·ct(j) + s·kh·v⊥²·min(max(ct(j), 0), 1)`, `j = 2π·Vax/(Ω·D)` | kf 1,52·10⁻⁶ ; D 0,127 m ; kh 7,2·10⁻³ N·s²/m² |
+| Poussée | `T = s·kf·Ω²·ct(j) + s·kh·v⊥²·min(max(ct(j), 0), 1)`, `j = 2π·Vax/(Ω·D)` | kf 1,52·10⁻⁶ ; D 0,127 m ; kh 5,5·10⁻³ N·s²/m² |
 | Couple | `Q = s·kq·Ω²·cq(j)` | kq 1,76·10⁻⁸ |
-| Traînée rotors | `F = −s·λ·Ω·v⊥` | λ 4,06·10⁻⁵ |
-| Moment de translation | `τ = s·kM·Σ Ωᵢ·(v⊥y ; −v⊥x ; 0)` : le drone se cabre en avançant | kM 4,3·10⁻⁶ |
+| Traînée rotors | `F = −s·λ·Ω·v⊥` | λ 6·10⁻⁵ |
+| Moment de translation | `τ = s·kM·Σ Ωᵢ·(v⊥y ; −v⊥x ; 0)` : le drone se cabre en avançant | kM 7·10⁻⁶ |
 | Traînée châssis | `F = −½ρ·|va|·diag(CdA)·va` | CdA (0,010 ; 0,010 ; 0,025) m², fixée par la géométrie |
 | Amortissement du châssis | `τ = −s·c2·|ω|·ω` | c2 10⁻⁵ N·m·s² |
 
 **Portance éteinte avec la poussée** (audit de l'implémentation, 27/12/2026) : sans le dernier facteur, une hélice rendait jusqu'à 24,9 W de plus qu'elle ne recevait, vers 1 800 rad/s et 42 m/s en biais [Mesuré]. Avec lui, aucun gain de 200 à 3 200 rad/s et jusqu'à 80 m/s dans chaque sens [Mesuré]. Le stationnaire ne change pas ; en vol rapide, la portance kh baisse avec j, comme la poussée.
 
-**Origine des valeurs** : kh, λ et kM viennent de 24 vols réels publiés, contrôlés sur 12 autres (étape 7, `docs/etudes/2026-12-27-calage-vols-reels.md`) [Mesuré], mais d'un autre drone (870 g, 2020 KV) : seuls leurs rapports sans dimension sont repris. Sans kh ni kM, le modèle manque une part nette de la portance et des couples en vol rapide. Ces données couvrent environ 20 m/s. Dans les termes kh et kM, la norme de `v⊥` est donc bornée, direction gardée, à `min(v_perp_max, 0,25·Ω·D)`, avec `v_perp_max` = 25 m/s : ces termes s'annulent avec Ω. La portance kh est en plus bornée à `0,7·kf·Ω²` par hélice : [Calculé] sinon le drone flotterait gaz coupés. À confirmer à l'étape 7 sur des phases à bas régime. [Calculé] Aucune énergie créée de 5 à 80 m/s ; le coefficient 0,25 reste [À caler].
+**Origine des valeurs** : kh, λ et kM viennent de l'audit sur quatre vols publiés d'un autre drone (870 g, 2020 KV) et restent [À caler]. L'étape 7, sur 36 vols, n'en a changé aucun : la règle fixée d'avance n'est pas respectée. λ = 4,06·10⁻⁵ reste candidat, soutenu sur les forces [Mesuré] mais pas en tangage ; il sera jugé avec kM. Le drone du jeu lui-même n'a été comparé à aucun vol. Détail : `docs/etudes/2026-12-27-calage-vols-reels.md`. Ces données couvrent environ 20 m/s. Dans les termes kh et kM, la norme de `v⊥` est donc bornée, direction gardée, à `min(v_perp_max, 0,25·Ω·D)`, avec `v_perp_max` = 25 m/s : ces termes s'annulent avec Ω. La portance kh est en plus bornée à `0,7·kf·Ω²` par hélice : [Calculé] sinon le drone flotterait gaz coupés. L'étape 7 n'a que 4 s de bas régime par groupe de vols : la borne reste [À caler]. [Calculé] Aucune énergie créée de 5 à 80 m/s ; le coefficient 0,25 reste [À caler].
 
 **Moteur** : il n'y a plus de temps de réponse à régler, il découle de J, Ke et R_eff. [Calculé] 27 ms pour une petite variation près du stationnaire. R_eff est une résistance effective tirée d'un banc, valable avec son KV seulement.
 
@@ -184,7 +184,7 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 | Freinage de 3 200 à 1 600 rad/s | 26 ms à 63 % avec les 20 A de freinage ; 39 ms sans freinage |
 | Vitesse maximale en palier, batterie pleine | environ 145 à 150 km/h, incliné à 81° |
 
-**Faiblesses connues** : [Mesuré] à bas régime, l'ancien modèle donnait 15 à 18 % de poussée en moins que le vol réel, cause indéterminée : I0 et R_eff se calent donc sur la zone 20 à 40 % des gaz du banc, pas seulement à plein gaz. [Mesuré] Les accélérations angulaires de l'ancien modèle ne valaient pas mieux qu'une prédiction nulle ; kM doit réduire cet écart, à confirmer à l'étape 7.
+**Faiblesses connues** : [Mesuré] à bas régime, l'ancien modèle donnait 15 à 18 % de poussée en moins que le vol réel, cause indéterminée : I0 et R_eff se calent donc sur la zone 20 à 40 % des gaz du banc, pas seulement à plein gaz. [Mesuré, étape 7] Les accélérations angulaires ne sont pas calées : l'erreur dépasse encore 100 % en tangage sur les vols pilotés, et kM ne suffit pas à la réduire. Cause recherchée.
 
 **Capteurs** : gyro (biais, bruit blanc, passe-bas avant décimation), accéléromètre `f = Rᵀ(a_CG − g) + ω̇×r + ω×(ω×r)`, r allant du centre de gravité au capteur, chocs moyennés sur 1 ms, altitude bruitée. Plages : ±2000 °/s et ±16 g, appliquées après la correction de gravité (section 9). Le bruit utilise une graine explicite. Valeurs provisoires (écart-type) : gyro 0,1 °/s (biais nul après calibration, passe-bas à 400 Hz), accéléromètre 0,05 m/s², altitude 0,1 m.
 
@@ -457,9 +457,9 @@ i_brake_max_a = 20.0
 diameter_m = 0.127
 kf_n_s2 = 1.52e-6
 kq_n_m_s2 = 1.76e-8
-lambda_n_s2_m = 4.06e-5
-kh_n_s2_m2 = 7.2e-3
-km_n_s2 = 4.3e-6
+lambda_n_s2_m = 6.0e-5
+kh_n_s2_m2 = 5.5e-3
+km_n_s2 = 7.0e-6
 v_perp_max_m_s = 25.0       # borne de v⊥ dans les termes kh et kM
 j = [-0.3, 0.0, 0.45, 0.9, 1.5]
 ct = [1.15, 1.0, 0.6, 0.0, -0.9]

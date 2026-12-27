@@ -34,6 +34,8 @@ Référence : capture de mouvement, jamais l'accéléromètre, filtré par Betaf
 
 **Une correction n'est gardée que si**, sur les vols de contrôle : l'erreur moyenne baisse, au moins deux vols sur trois progressent, et aucun régime de vol n'empire de plus de 2 points. Un **terme nouveau** doit en plus gagner au moins 5 % de l'erreur (en relatif) et ne jamais créer d'énergie. Les seuils ne bougent pas après la mesure.
 
+**Écart constaté** : l'ensemble calé respecte cette règle sur l'axe, pas en rotation (tangage en stationnaire +24 points, lacet moins bon sur 8 vols sur 12). λ seul ne la respecte pas non plus (tangage 120 → 131 % sur les vols de calage). Rien n'est donc repris dans le jeu ; λ reste candidat. Détail dans la fiche.
+
 **Régimes de vol** (non exclusifs) : stationnaire (moins de 1 m/s, force axiale à 10 % de g) ; vitesse (plus de 12 m/s) ; virage serré (plus de 3 g) ; plein gaz (commande moyenne au-dessus de 0,8) ; bas régime (commande moyenne sous 0,15).
 
 ## Points à surveiller
@@ -46,7 +48,7 @@ Référence : capture de mouvement, jamais l'accéléromètre, filtré par Betaf
 - [x] 1. Outil `drone-compare` : lecture des CSV, recalage, rejeu par `drone_core::step`, erreurs par régime, références triviales. Essais : un vol fabriqué par notre modèle redonne une erreur nulle ; un décalage d'horloge ou un repère faux est retrouvé.
 - [x] 2. Fiche du drone TII, écart actuel par vol et par régime.
 - [x] 3. Causes classées, terme par terme.
-- [x] 4. Calage sur les vols de calage, puis **une** lecture des vols de contrôle par changement proposé. Écart : deux lectures pour les coefficients gardés, voir la fiche.
-- [x] 5. Report sur le drone du jeu, provenance, empreinte, essais, coût du pas.
+- [x] 4. Calage sur les vols de calage, puis **une** lecture des vols de contrôle par changement proposé. Écart : deux lectures pour l'ensemble calé, voir la fiche.
+- [x] 5. Report sur le drone du jeu : examiné, aucun coefficient repris. λ = 4,06·10⁻⁵ candidat, à juger avec kM.
 - [x] 6. Étude du propwash, sans code.
 - [x] 7. Fiche publique et contrôle complet.
