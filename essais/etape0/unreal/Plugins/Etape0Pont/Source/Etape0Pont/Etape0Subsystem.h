@@ -21,5 +21,6 @@ private:
 
 	FTSTicker::FDelegateHandle Ticker;
 	uint64 LastFrame = 0;
+	double LastTime = 0;
 	bool bErrorShown = false;
 };

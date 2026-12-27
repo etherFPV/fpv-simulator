@@ -14,6 +14,7 @@ void UEtape0Subsystem::Initialize(FSubsystemCollectionBase& Collection)
 		return;
 	}
 	LastFrame = GFrameCounter;
+	LastTime = FPlatformTime::Seconds();
 	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UEtape0Subsystem::Report), 1.0f);
 }
 
@@ -27,7 +28,7 @@ void UEtape0Subsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-bool UEtape0Subsystem::Report(float DeltaSeconds)
+bool UEtape0Subsystem::Report(float)
 {
 	const FEtape0Api* Api = FEtape0Api::Get();
 	if (!Api)
@@ -35,8 +36,10 @@ bool UEtape0Subsystem::Report(float DeltaSeconds)
 		return false;
 	}
 	const FE0Stats S = Api->GetStats();
-	const double FrameMs = 1000.0 * DeltaSeconds / FMath::Max<uint64>(GFrameCounter - LastFrame, 1);
+	const double Now = FPlatformTime::Seconds();
+	const double FrameMs = 1000.0 * (Now - LastTime) / FMath::Max<uint64>(GFrameCounter - LastFrame, 1);
 	LastFrame = GFrameCounter;
+	LastTime = Now;
 	const FString Line = FString::Printf(
 		TEXT("ETAPE0 state=%u priority=%u steps=%llu replies=%llu late_steps=%llu wake_p50_us=%.0f wake_p99_us=%.0f wake_max_us=%.0f max_gap_ms=%.2f frame_ms=%.2f"),
 		S.State, S.Priority, S.Steps, S.Replies, S.LateSteps, S.WakeP50Us, S.WakeP99Us, S.WakeMaxUs, S.MaxGapMs, FrameMs);
