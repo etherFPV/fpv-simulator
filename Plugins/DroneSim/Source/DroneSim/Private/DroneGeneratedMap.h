@@ -16,8 +16,8 @@ public:
 	ADroneGeneratedMap();
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
-	/** Lit le paquet et construit le décor. En cas d'échec, GetError l'explique. */
-	void Load(const FString& Folder);
+	/** Lit la carte et construit le décor. En cas d'échec, GetError l'explique. `Choice` : identifiant du catalogue, court ou complet, ou chemin absolu d'un paquet local. */
+	void Load(const FString& Choice, const DsCatalog* Catalog);
 	const FString& GetError() const { return Error; }
 	/** Nul si le chargement a échoué. */
 	const DsPackageView* GetView() const { return Package ? &View : nullptr; }

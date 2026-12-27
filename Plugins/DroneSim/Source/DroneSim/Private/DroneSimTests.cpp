@@ -3,11 +3,9 @@
 #include "DroneMap.h"
 #include "DronePawn.h"
 #include "DroneSimConvert.h"
-#include "DroneSimLibrary.h"
+#include "DroneSimSubsystem.h"
 #include "DroneSound.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -94,22 +92,69 @@ bool FDroneSimCameraTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	for (const TCHAR* Model : { TEXT("5inch-6s"), TEXT("reference-5inch-6s"), TEXT("whoop-65-1s") })
+	DsCatalog* Catalog = nullptr;
+	if (!TestEqual(TEXT("catalogue"), Api->open_catalog(TCHAR_TO_UTF8(*DroneSim::BaseFolder()), &Catalog, nullptr, 0), int32(DS_OK)))
 	{
-		TArray<uint8> Sheet;
-		FFileHelper::LoadFileToArray(Sheet, *(FPaths::ProjectDir() / TEXT("extensions/etherfpv.base/data/drones") / Model / TEXT("physics.toml")));
+		return false;
+	}
+	int32 Drones = 0;
+	for (const FDroneContent& One : DroneSim::ReadContents(*Catalog))
+	{
+		if (One.Kind != TEXT("drone"))
+		{
+			continue;
+		}
+		++Drones;
 		DsSession* Session = nullptr;
 		DsVehicle V = {};
 		TestEqual(TEXT("session"), Api->create(nullptr, &Session), int32(DS_OK));
-		TestEqual(TEXT("fiche"), Api->set_vehicle(Session, 0, Sheet.GetData(), Sheet.Num()), int32(DS_OK));
+		TestEqual(*One.Id, Api->choose_vehicle(Session, 0, Catalog, TCHAR_TO_UTF8(*One.Id)), int32(DS_OK));
 		TestEqual(TEXT("caméra"), Api->get_vehicle(Session, 0, &V), int32(DS_OK));
 		Api->destroy(Session);
 		// Coin du plan proche, en 4:3, le format le plus haut. Les essais de drone-core tiennent la
 		// caméra à 1,2 cm au moins sous la surface du drone.
 		const double Side = FMath::Tan(V.camera_fov_rad / 2);
 		const double Corner = ADronePawn::NearPlaneCm * FVector(1, Side, Side * 3 / 4).Size();
-		TestTrue(FString::Printf(TEXT("%s : coin à %.3f cm"), Model, Corner), V.camera_fov_rad > 0 && Corner < 1.2);
+		TestTrue(FString::Printf(TEXT("%s : coin à %.3f cm"), *One.Id, Corner), V.camera_fov_rad > 0 && Corner < 1.2);
 	}
+	Api->close_catalog(Catalog);
+	TestEqual(TEXT("drones"), Drones, 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimContentsTest, "DroneSim.Contenus",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Le contenu livré arrive entier jusqu'à Unreal ; un identifiant inconnu n'est jamais remplacé. */
+bool FDroneSimContentsTest::RunTest(const FString&)
+{
+	const DsApi* Api = DroneSim::Api();
+	DsCatalog* Catalog = nullptr;
+	if (!TestNotNull(TEXT("bibliothèque"), Api) || !TestEqual(TEXT("catalogue"), Api->open_catalog(TCHAR_TO_UTF8(*DroneSim::BaseFolder()), &Catalog, nullptr, 0), int32(DS_OK)))
+	{
+		return false;
+	}
+	const TArray<FDroneContent> Contents = DroneSim::ReadContents(*Catalog);
+	TestEqual(TEXT("contenus"), Contents.Num(), 6);
+	TestTrue(TEXT("drone par défaut"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == DroneSim::DefaultDrone && C.Kind == TEXT("drone"); }));
+	TestTrue(TEXT("accents"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.TitleFr == TEXT("Première pièce"); }));
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	for (const FDroneContent& One : Contents)
+	{
+		TestTrue(*One.Id, One.State == DS_CONTENT_AVAILABLE && One.Problem.IsEmpty() && One.Version == TEXT("1.0.0") && !One.bCalibrated);
+		if (One.Kind == TEXT("map"))
+		{
+			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+			Map->Load(One.Id, Catalog);
+			TestTrue(*(One.Id + Map->GetError()), Map->GetView() && One.Id == UTF8_TO_TCHAR(Map->GetView()->content_id));
+			Map->Destroy();
+		}
+	}
+	auto* Unknown = World->SpawnActor<ADroneGeneratedMap>();
+	Unknown->Load(TEXT("absente"), Catalog);
+	TestTrue(TEXT("carte inconnue"), !Unknown->GetView() && Unknown->GetError().Contains(TEXT("etherfpv.base/absente")));
+	World->DestroyWorld(false);
+	Api->close_catalog(Catalog);
 	return true;
 }
 
@@ -121,7 +166,7 @@ bool FDroneSimMapTest::RunTest(const FString&)
 {
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	auto* Map = World->SpawnActor<ADroneGeneratedMap>();
-	Map->Load(TEXT("/absent"));
+	Map->Load(TEXT("/absent"), nullptr);
 	TestTrue(TEXT("paquet absent"), !Map->GetView() && !Map->GetError().IsEmpty());
 	World->SpawnActor<AActor>();
 	TestNull(TEXT("rien d'ajouté"), DroneSim::FindAddedSolid(*World));

@@ -8,6 +8,7 @@
 #         scripts/unreal.sh essai-reference          le même vol avec le 5 pouces de référence
 #         scripts/unreal.sh essai-interieur          le petit drone passe une porte puis sous une table
 #         scripts/unreal.sh essai-carte              crée, génère deux fois et vole la carte d'essai
+#         scripts/unreal.sh essai-base               vole une carte du catalogue, et refuse des contenus inconnus
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
@@ -80,7 +81,7 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Vue Carte Son; do
+    for t in Conversions Triangles Surfaces Vue Contenus Carte Son; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
@@ -157,6 +158,34 @@ case "${1:-}" in
     grep -aq 'Carte générée local/essai' "$J/journal.txt" || { echo "ÉCHEC : carte non chargée, voir $J" >&2; exit 1; }
     controler_vol
     ;;
+  essai-base)
+    base=etherfpv.base
+    vols=()
+    for k in base drone-inconnu carte-inconnue; do
+      (
+        J="$RACINE/travail/unreal-$k"
+        preparer
+        case "$k" in
+          base) vol_essai "-DroneModele=$base/5inch-6s" "-DroneCarte=$base/anneau-10" ;;
+          drone-inconnu) vol_essai -DroneModele=absent ;;
+          carte-inconnue) vol_essai -DroneCarte=absente ;;
+        esac
+        grep -ahoE 'DRONESIM.*|Carte générée.*|Carte refusée.*' "$J/journal.txt" | sed "s/^/$k : /" || true
+        if [ "$k" = base ]; then
+          grep -aq "Carte générée $base/anneau-10" "$J/journal.txt" || { echo "ÉCHEC : carte non chargée, voir $J" >&2; exit 1; }
+          controler_vol
+          exit
+        fi
+        # Refus expliqué, avec le nom complet, et aucun Betaflight.
+        grep -aqE "DRONESIM_DEMO vol non lancé : .*$base/absente?" "$J/journal.txt" && ! grep -aq 'Betaflight démarre' "$J/journal.txt" ||
+          { echo "ÉCHEC : refus attendu ($k), voir $J" >&2; exit 1; }
+      ) &
+      vols+=($!)
+    done
+    rate=0
+    for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
+    exit "$rate"
+    ;;
   essai-bando)
     preparer_cartes
     # Même carte avec puis sans le câble tendu devant le bâtiment : un choc sur chacun.
@@ -217,5 +246,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,13p "$0" >&2; exit 2 ;;
+  *) sed -n 2,14p "$0" >&2; exit 2 ;;
 esac

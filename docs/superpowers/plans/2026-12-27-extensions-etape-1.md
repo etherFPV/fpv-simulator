@@ -313,10 +313,18 @@ Ajouts après relecture, pour les menus :
 - `-DroneModele=` et `-DroneCarte=` prennent un identifiant, court ou complet. `-DroneCarte=` suivi d'un chemin absolu ouvre un paquet local, comme aujourd'hui : un identifiant ne commence jamais par `/`. Sans option : `5inch-6s` et le terrain d'essai.
 - `ADroneGeneratedMap::Load(const FString& Choice, const DsCatalog* Catalog)`. Plus aucun chemin de fiche ni de réglages en C++.
 - Dossier Betaflight : la règle actuelle, avec l'identifiant privé de `etherfpv.base/`. Une autre extension aura `betaflight-<extension>/<nom>`, sans collision possible.
-- [ ] Essai `DroneSim.Contenus` : 6 contenus, « Première pièce » lu avec son accent, chaque carte s'ouvre et chaque drone est accepté.
-- [ ] `DroneSim.Vue` parcourt les drones du catalogue, au lieu de deux noms écrits dans l'essai.
-- [ ] `scripts/unreal.sh essai-base` : `-DroneModele=etherfpv.base/5inch-6s -DroneCarte=etherfpv.base/anneau-10`. Journal « Carte générée etherfpv.base/anneau-10 », puis mêmes contrôles que `essai-carte`.
-- [ ] `essai`, `essai-petit`, `essai-carte` et `essai-interieur` réussissent comme avant. `-DroneModele=absent` : message, aucun Betaflight lancé.
+- [x] Essai `DroneSim.Contenus` : 6 contenus, « Première pièce » lu avec son accent, chaque carte s'ouvre et chaque drone est accepté.
+- [x] `DroneSim.Vue` parcourt les drones du catalogue, au lieu de deux noms écrits dans l'essai.
+- [x] `scripts/unreal.sh essai-base` : `-DroneModele=etherfpv.base/5inch-6s -DroneCarte=etherfpv.base/anneau-10`. Journal « Carte générée etherfpv.base/anneau-10 », puis mêmes contrôles que `essai-carte`.
+- [x] `essai`, `essai-petit`, `essai-reference`, `essai-carte` et `essai-interieur` réussissent comme avant. `-DroneModele=absent` : message, aucun Betaflight lancé.
+
+Précisions :
+- `GetContents()` rend des `FDroneContent`, copie en texte Unreal de `DsContent`. Un contenu refusé au choix change alors d'état dans cette liste (`MarkRefused`), avec son explication.
+- `StartFlight(Drone)` reçoit l'identifiant ; seul `ADronePawn` lit la ligne de commande.
+- Mesuré dans le jeu : liste 0,3 à 0,5 ms, choix d'un drone 0,4 à 0,6 ms, lecture de `anneau-10` et `piece` moins de 1 ms, de `bando` 30 ms. La carte se lit au chargement du niveau, avant le vol.
+- `essai-base` vérifie aussi `-DroneModele=absent` et `-DroneCarte=absente` : refus nommé, aucun Betaflight.
+- `essai-bando` échoue souvent, avec ou sans ce travail : à 12,40 m de haut, le drone traverse parfois le câble de 24 mm sans le toucher, puis touche le mur. Cause probable : le contact se calcule sur des points (coins et bords d'hélices), et un câble fin passe entre eux. À traiter dans le noyau, pas en déplaçant le câble.
+- Pas encore donné aux menus : masse, nombre d'éléments, description et longueur d'une carte.
 
 ### Fin
 - [ ] Recette « genre de contenu » recopiée en tête de `catalog.rs`, contrat « module de vol » en tête de `sim.rs`.

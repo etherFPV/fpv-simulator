@@ -8,6 +8,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
+#include "HAL/PlatformTime.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "StaticMeshAttributes.h"
@@ -127,7 +128,7 @@ void ADroneGeneratedMap::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void ADroneGeneratedMap::Load(const FString& Folder)
+void ADroneGeneratedMap::Load(const FString& Choice, const DsCatalog* Catalog)
 {
 	const DsApi* Api = DroneSim::Api();
 	if (!Api)
@@ -136,7 +137,12 @@ void ADroneGeneratedMap::Load(const FString& Folder)
 		return;
 	}
 	char Why[512] = {};
-	if (Api->open_package(TCHAR_TO_UTF8(*Folder), &Package, Why, sizeof(Why)) != DS_OK || Api->package_view(Package, &View) != DS_OK)
+	const double Start = FPlatformTime::Seconds();
+	// Un identifiant ne commence jamais par « / ».
+	const int32 Code = Choice.StartsWith(TEXT("/")) ? Api->open_package(TCHAR_TO_UTF8(*Choice), &Package, Why, sizeof(Why))
+													: Api->open_map(Catalog, TCHAR_TO_UTF8(*Choice), &Package, Why, sizeof(Why));
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CARTE lecture_ms=%.2f"), 1000 * (FPlatformTime::Seconds() - Start));
+	if (Code != DS_OK || Api->package_view(Package, &View) != DS_OK)
 	{
 		Error = FString::Printf(TEXT("Carte refusée : %s"), UTF8_TO_TCHAR(Why));
 		return;

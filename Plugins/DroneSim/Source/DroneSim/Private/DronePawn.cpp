@@ -108,7 +108,9 @@ void ADronePawn::Tick(float DeltaSeconds)
 	constexpr int32 StartFrame = 5;
 	if (Frames <= StartFrame && ++Frames == StartFrame)
 	{
-		Sim->StartFlight();
+		FString Drone = DroneSim::DefaultDrone;
+		FParse::Value(FCommandLine::Get(), TEXT("DroneModele="), Drone, /*bShouldStopOnSeparator=*/false);
+		Sim->StartFlight(Drone);
 		if (const DsVehicle& V = Sim->GetVehicle(); V.diameter_m > 0)
 		{
 			Camera->SetRelativeLocation(DroneSim::ToUnreal(V.camera_pos_m));
@@ -370,11 +372,17 @@ void ADroneGameMode::StartPlay()
 	Sky->GetLightComponent()->SetRealTimeCapture(true);
 	// Lumière renvoyée par le sol : sans elle, les plafonds sont noirs.
 	Sky->GetLightComponent()->SetLowerHemisphereColor(FLinearColor(0.16f, 0.155f, 0.14f));
-	FString Folder;
-	if (FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Folder, /*bShouldStopOnSeparator=*/false))
+	FString Choice;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Choice, /*bShouldStopOnSeparator=*/false))
 	{
 		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
-		Map->Load(Folder);
+		// Pendant le chargement du niveau, avant tout vol : lire une grande carte prend des dizaines de ms.
+		auto* Sim = World->GetGameInstance()->GetSubsystem<UDroneSimSubsystem>();
+		Map->Load(Choice, Sim->GetCatalog());
+		if (!Map->GetView())
+		{
+			Sim->MarkRefused(TEXT("map"), Choice, Map->GetError());
+		}
 		const bool bIndoors = Map->IsIndoors();
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ECLAIRAGE %s"), bIndoors ? TEXT("lampes") : TEXT("soleil"));
 		if (bIndoors)
