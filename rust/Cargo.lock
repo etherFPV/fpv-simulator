@@ -198,6 +198,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "drone-calc"
+version = "0.1.0"
+dependencies = [
+ "drone-params",
+ "drone-spec",
+]
+
+[[package]]
 name = "drone-compare"
 version = "0.1.0"
 dependencies = [
@@ -277,6 +285,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "drone-profile"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "content-id",
+ "doc-store",
+ "glam",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "drone-radio"
 version = "0.1.0"
 dependencies = [
@@ -322,6 +342,17 @@ dependencies = [
  "toml",
  "triple_buffer",
  "weather",
+]
+
+[[package]]
+name = "drone-spec"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "content-id",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -547,6 +578,18 @@ dependencies = [
  "glam",
  "num-traits",
  "simba",
+]
+
+[[package]]
+name = "hangar-cli"
+version = "0.1.0"
+dependencies = [
+ "content-id",
+ "doc-store",
+ "drone-calc",
+ "drone-spec",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

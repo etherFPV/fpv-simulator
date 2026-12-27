@@ -12,6 +12,9 @@ const fn r(field: &'static str, min: f64, max: f64) -> Range {
     Range { field, min, max }
 }
 
+/// Plus petite, une fenêtre ne serait qu'un piège.
+pub const MIN_WINDOW_M: f64 = 0.9;
+
 /// `subject` : `map`, `course`, `element`, ou un générateur de couche.
 pub fn ranges(subject: &str) -> &'static [Range] {
     const HEIGHT: Range = r("height_m", -100.0, 1_000.0);
@@ -67,10 +70,23 @@ pub fn ranges(subject: &str) -> &'static [Range] {
                     r("bay_m", 4.0, 10.0),
                     r("floors", 1.0, 10.0),
                     r("floor_height_m", 3.0, 8.0),
+                    r("floor_heights_m", 3.0, 8.0),
                     r("openings", 0.0, 1.0),
                     r("holes", 0.0, 1.0),
                     r("partitions", 0.0, 1.0),
+                    r("broken", 0.0, 1.0),
                     r("props", 0.0, 1.0),
+                ]
+            }
+        }
+        // `width_m` et `height_m` sont aussi bornées par la travée et l'étage le plus bas.
+        "building.bando.windows" => {
+            const {
+                &[
+                    r("width_m", MIN_WINDOW_M, 9.0),
+                    r("height_m", MIN_WINDOW_M, 7.0),
+                    r("bottom_m", 0.0, 6.0),
+                    r("share", 0.01, 100.0),
                 ]
             }
         }

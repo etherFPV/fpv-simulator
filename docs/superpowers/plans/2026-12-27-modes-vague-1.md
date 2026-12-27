@@ -90,8 +90,11 @@ pub struct Reasons(pub u32);                     // SLOWED, FROZEN, DAMAGE, WEAT
 pub enum GameEvent {
     Armed, ArmBlocked(u32), Disarmed, Takeoff, Crash { speed_mps: f64 }, Respawn, LapStart { at_ns: u64 },
     Gate { pass: u32, lap_ns: u64, margin_m: Option<f64> }, GateMissed { pass: u32, left_m: f64, up_m: f64 },
-    Lap { number: u32, ns: u64, three_ns: Option<u64>, flight: Flight, device: Device, unranked: Reasons },
+    Lap { number: u32, ns: u64, flight: Flight, device: Device, unranked: Reasons, three: Option<Three> },
 }
+/// Série des trois derniers tours, jugée sur les trois : `Assisted` si un seul l'est, réunion de
+/// toutes les raisons, `Other` si l'appareil a changé.
+pub struct Three { pub ns: u64, pub flight: Flight, pub device: Device, pub unranked: Reasons }
 pub type Events = ArrayVec<GameEvent, 16>;
 pub enum Request { Respawn }
 impl Game {
@@ -111,7 +114,7 @@ Règles à respecter, toutes dans la conception, sections 5 et 6 :
 - Après un passage dans un pas, le suivant se cherche sur le **reste** du segment.
 - Choc : `impulse / mass_kg > 2` m/s. Un tour continue après un choc.
 - Course : désarmé puis vitesse < 0,1 m/s pendant 0,5 s : `Request::Respawn`. Vol libre : de même, seulement après un choc depuis le dernier armement. Une seule demande par réapparition.
-- Trois tours : consécutifs, sans réapparition entre eux. Ralenti : plus de 20 ms de retard cumulé dans le tour [Supposé].
+- Trois tours : consécutifs, sans réapparition entre eux ; l'état de la série (`Three`) vient des trois tours, jamais du dernier seul. Ralenti : plus de 20 ms de retard cumulé dans le tour [Supposé].
 - `kind = "lesson"` ou `"challenge"` : refus « demande une version plus récente du jeu ». Carte sans passage et mode `race` : `GameError::NoCourse`.
 Essais :
 - [x] `lap_time_is_exact` : trajectoire circulaire connue à 10 m/s, portique tous les quarts : chaque tour à moins de 2 µs du temps calculé. Échoue si la fraction du pas est ignorée (écart jusqu'à 1 ms).
@@ -120,6 +123,7 @@ Essais :
 - [x] `pause_and_freeze_cost_nothing` : 10 s en pause, puis 3 s de gel : même temps à 1 ns près ; un portique franchi au premier pas après la pause compte ; un gel donne `FROZEN`, une pause non.
 - [x] `respawn_never_validates` : portique entre le lieu du choc et le départ : aucun passage, série de trois interrompue. Échoue si `respawned` garde la position.
 - [x] `assisted_for_one_step_marks_the_lap` ; `slowdown_of_21_ms_is_unranked_19_is_not` ; `keyboard_is_never_ranked`. Réunis dans `a_series_keeps_the_faults_of_each_lap` et `conditions_unrank_and_a_change_cancels_the_lap`.
+- [x] `three_laps_keep_every_fault` : un tour assisté, un ralenti, puis un tour Acro propre : le dernier `Lap` est Acro et sans raison, sa série est `Assisted` avec `SLOWED` ; trois tours propres de plus : série Acro sans raison. Échoue si la série reprend l'état du dernier tour. Dans `a_series_keeps_the_faults_of_each_lap` (aide, appareil) et `slowdown_of_21_ms_is_unranked_19_is_not`.
 - [x] `missed_gate` : à 1,9 largeur : `GateMissed` ; à 2,1 : rien ; drapeau et haie : jamais. Le passage attendu ne change pas.
 - [x] `lowering_the_switch_respawns_once` : en course, une demande ; en vol libre sans choc, aucune ; avec choc, une.
 - [x] `format` : les deux modes livrés se lisent ; tableau de 60 fichiers faux (champ inconnu, `title`, `schema = 2`, identifiant impossible, `laps` négatif, 65 Kio), tous refusés sans plantage. Changer une valeur change `rules_blake3` ; changer un commentaire, non.
@@ -209,44 +213,55 @@ Commandes : `scripts/unreal.sh compiler`, `essai-chrono`, `essai-recommencer`, `
 - Meilleurs temps de la session : sans les tours ralentis ou gelés, oubliés si météo, milieu ou dégâts changent ; Acro et assisté ensemble jusqu'au lot C.
 # Lot B : profil et records
 ## Tâche 5 : crate `drone-profile`
-Fichiers : `rust/crates/drone-profile/{Cargo.toml, src/{lib,record,ghost}.rs, tests/{records,ghost}.rs}`. Dépendances : `doc-store`, `serde_json`, `blake3`, `glam`. Elle ne dépend pas de `drone-rules` : A et B avancent sans s'attendre ; la conversion est dans la tâche 7.
+Fichiers : `rust/crates/drone-profile/{Cargo.toml, src/{lib,error,record,ghost}.rs, tests/{records,ghost}.rs}`. Dépendances : `content-id`, `doc-store`, `serde`, `serde_json`, `blake3`, `glam`. Elle ne dépend pas de `drone-rules` : A et B avancent sans s'attendre ; la conversion est dans la tâche 7.
 ```rust
 /// Tout doit être égal pour comparer deux temps. Champs publics, `String` sauf indication.
 pub struct Conditions {
-    map_hash, rules_blake3, params_blake3, physics_version, flight, device,
+    map_hash, rules_blake3, params_blake3, physics_version,
+    flight,                                     // "acro" ou "assisted"
+    device,                                     // RADIO ou GAMEPAD, sinon refusé
     world,                                      // "etherfpv.base/terre", ou empreinte du milieu
-    weather: WeatherKey,                        // empreinte du scénario, graine, abri
-    damage, damage_hash: Option<String>,        // None si désactivés
+    weather: Option<WeatherKey>,                // None : aucune météo, ou `calme`
+    damage,                                     // DAMAGE_OFF, ou nom du réglage
+    damage_hash: Option<String>,                // sans effet si désactivés
 }
 impl Conditions { pub fn key(&self) -> String }  // 64 chiffres hexadécimaux : nom du document
+pub struct WeatherKey { scenario_blake3: String, seed: u64, shelter: f64 }
 /// Affichés, jamais comparés.
 pub struct Labels { mode, map, map_version, drone, weather: String, throttle_limit, angle_limit: Option<String> }
 pub enum Best { Lap, ThreeLaps }
-pub struct Record { ns: u64, unix_s: u64, splits_ns: Vec<u64>, ranked: bool, unranked: Vec<String>, ghost: Option<String>, labels: Labels }
+pub enum Reason { Slowed, Frozen, Damage, Weather, World, Device, Mode }
+pub struct Record { ns: u64, unix_s: u64, splits_ns: Vec<u64>, unranked: Vec<Reason>, ghost: Option<String>, labels: Labels }   // `ranked()` : `unranked` vide ; `ghost` rempli par `submit`
 impl Profile {
     /// `<root>/profiles/<id>/`. Les notes disent ce qui a été mis de côté.
     pub fn open(root: &Path, id: &str) -> Result<(Self, Vec<Notice>), ProfileError>;
-    pub fn best(&self, c: &Conditions, what: Best) -> Option<&Record>;
-    /// `true` : record battu et écrit. Attend le disque.
-    pub fn submit(&mut self, c: &Conditions, what: Best, r: Record, ghost: Option<&Ghost>) -> Result<bool, ProfileError>;
+    /// Classé et non classé ne se comparent jamais.
+    pub fn best(&self, c: &Conditions, what: Best, ranked: bool) -> Option<&Record>;
+    /// Attend le disque. Fantôme impossible à écrire : record gardé sans lui, avec une note.
+    pub fn submit(&mut self, c: &Conditions, what: Best, r: Record, ghost: Option<&Ghost>) -> Result<Saved, ProfileError>;
     pub fn ghost(&self, r: &Record) -> Result<Ghost, ProfileError>;
 }
+pub struct Saved { beaten: bool, notices: Vec<Notice> }
 /// 100 poses par seconde, calées sur la ligne ; position en f32 depuis le départ, attitude en 4 × i16.
 impl Ghost {
     pub fn push(&mut self, lap_ns: u64, position: DVec3, attitude: DQuat);
     pub fn at(&self, lap_ns: u64) -> Option<(DVec3, DQuat)>;
 }
 ```
-- Un document `doc-store` par clé : un fichier abîmé n'en touche qu'un. Dernière révision illisible : la précédente sert, avec une note. Rien n'est effacé.
-- Le fantôme s'écrit d'abord (`ghosts/<empreinte>.dsghost`, fichier temporaire puis renommage), le record ensuite.
-- Vent, dégâts ou autre monde : record étiqueté sous sa propre clé. Ralenti, gelé ou au clavier : refusé par `submit`. Aucune météo : même clé que `calme`.
+- Un document `doc-store` par clé : un fichier abîmé n'en touche qu'un. Dernière révision illisible : la précédente sert, avec une note. Aucune fiche n'est effacée. Si elle s'abîme pendant le jeu, le meilleur temps en mémoire est gardé et réécrit à la suite. Lien symbolique : refus, avec une note.
+- Une fiche écrite par un jeu plus récent n'est ni lue ni remplacée : `submit` rend `ProfileError::Newer`, les autres fiches marchent. Tout champ ajouté à la fiche augmente son schéma.
+- Deux jeux ouverts : `submit` relit le disque et compare avant d'écrire ; `best` rend le dernier état lu.
+- Le fantôme s'écrit d'abord (`ghosts/<empreinte>.dsghost`, fichier temporaire puis renommage), le record ensuite. Seuls restent celui du record en cours et celui du record d'avant.
+- Dégâts actifs sans `damage_hash` : refus. Dossier personnel suivi par git avec un serveur : accepté pour le profil (`Store::open_even_published`), toujours refusé pour les cartes.
+- Vent, dégâts ou autre monde : record étiqueté sous sa propre clé. Ralenti, gelé ou au clavier : refusé par `submit` (`ProfileError::Refused`). Aucune météo : même clé que `calme`.
 Essais :
-- [ ] `each_condition_separates` : pour chacun des dix champs, une seule valeur changée donne une autre clé. Dégâts désactivés avec ou sans `damage_hash` dans la fiche : même clé. Échoue si un champ est oublié.
-- [ ] `labels_do_not_separate` : autre version de carte à `map_hash` égal : même record. Un temps égal garde le premier.
-- [ ] `cut_during_a_save` : écriture coupée après le fantôme, puis après le fichier temporaire : l'ancien record se lit, entier. Échoue si le record précède le fantôme.
-- [ ] `damaged_document` : octets changés dans la dernière révision : la précédente revient, note présente, fichier toujours là.
-- [ ] `ghost_within_one_centimetre` : trajectoire à 40 m/s et 80 m/s² : écart < 1 cm à 1 000 instants pris entre deux poses ; attitude < 0,5°. Échoue avec 20 poses par seconde.
-- [ ] Dossiers d'essai dans un dossier temporaire du système : `doc-store` refuse un dépôt git relié à un serveur, donc aussi `travail/`.
+- [x] `each_condition_separates` : pour chacun des dix champs et des trois de la météo, une seule valeur changée donne une autre clé. Dégâts désactivés avec ou sans `damage_hash` dans la fiche : même clé. Échoue si un champ est oublié.
+- [x] `labels_do_not_separate` : autre version de carte à `map_hash` égal : même record. Un temps égal garde le premier.
+- [x] `cut_during_a_save` : écriture coupée après le fantôme, puis après le fichier temporaire : l'ancien record se lit, entier. Échoue si le record précède le fantôme.
+- [x] `damaged_document` : octets changés dans la dernière révision : la précédente revient, note présente, fichier toujours là.
+- [x] `ghost_within_one_centimetre` : trajectoire à 40 m/s et 80 m/s² : écart < 1 cm à 1 000 instants pris entre deux poses ; attitude < 0,5°. Échoue avec 20 poses par seconde.
+- [x] Ajoutés : `a_newer_document_is_left_alone`, `two_games_keep_the_best_time` (huit profils ouverts ensemble), `the_key_never_changes`, `only_honest_times_are_kept`, `a_damaged_ghost_is_said`, `unranked_times_stay_apart`, `a_record_survives_without_its_ghost`, `damage_during_the_game_loses_nothing`, `links_are_refused_and_said`, `only_the_last_two_ghosts_stay`, `the_first_format_is_still_read` (fiche figée), `a_misplaced_document_is_not_a_record`, `a_published_home_keeps_its_records`.
+- [x] Dossiers d'essai dans un dossier temporaire du système : `doc-store` refuse un dépôt git relié à un serveur, donc aussi `travail/`.
 Commande : `scripts/verifier.sh`. Fusion possible seule.
 # Lot P : pilote automatique
 ## Tâche 6 : crate `drone-pilot`

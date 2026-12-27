@@ -1,0 +1,604 @@
+use doc_store::StoreError;
+use drone_profile::*;
+use glam::{DQuat, DVec3};
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+
+/// Dossier vide, hors du dépôt : celui-ci est relié à un serveur, donc refusé.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("drone-profile-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn conditions() -> Conditions {
+    Conditions {
+        map_hash: "carte".into(),
+        rules_blake3: "règles".into(),
+        params_blake3: "drone".into(),
+        physics_version: "1.0.0".into(),
+        flight: "acro".into(),
+        device: RADIO.into(),
+        world: "etherfpv.base/terre".into(),
+        weather: None,
+        damage: DAMAGE_OFF.into(),
+        damage_hash: None,
+    }
+}
+
+/// Toutes les conditions remplies.
+fn full() -> Conditions {
+    Conditions {
+        weather: Some(WeatherKey {
+            scenario_blake3: "rafales".into(),
+            seed: 1,
+            shelter: 0.5,
+        }),
+        damage: "simplified".into(),
+        damage_hash: Some("solidité".into()),
+        ..conditions()
+    }
+}
+
+fn record(ns: u64) -> Record {
+    Record {
+        ns,
+        unix_s: 1_800_000_000,
+        splits_ns: vec![ns / 2, ns],
+        unranked: vec![],
+        ghost: None,
+        labels: Labels::default(),
+    }
+}
+
+fn ghost(x: f64) -> Ghost {
+    let mut ghost = Ghost::default();
+    for k in 0..5 {
+        ghost.push(k * 10_000_000, DVec3::X * x, DQuat::IDENTITY);
+    }
+    ghost
+}
+
+fn open(root: &Path) -> Profile {
+    let (profile, notices) = Profile::open(root, "pilote").unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    profile
+}
+
+/// Propose un temps, sans note attendue.
+fn kept(p: &mut Profile, c: &Conditions, what: Best, r: Record, ghost: Option<&Ghost>) -> bool {
+    let saved = p.submit(c, what, r, ghost).unwrap();
+    assert!(saved.notices.is_empty(), "{:?}", saved.notices);
+    saved.beaten
+}
+
+fn ghosts(root: &Path) -> PathBuf {
+    root.join("profiles/pilote/ghosts")
+}
+
+fn lap_ns(profile: &Profile) -> Option<u64> {
+    profile.best(&conditions(), Best::Lap, true).map(|r| r.ns)
+}
+
+fn revision(root: &Path, rev: u32) -> PathBuf {
+    let key = conditions().key();
+    root.join(format!("profiles/pilote/records/{key}/rev/{rev:06}.json"))
+}
+
+#[test]
+fn each_condition_separates() {
+    fn windy(c: &mut Conditions) -> &mut WeatherKey {
+        c.weather.insert(WeatherKey {
+            scenario_blake3: "rafales".into(),
+            seed: 1,
+            shelter: 0.0,
+        })
+    }
+    fn hurt(c: &mut Conditions, level: &str, hash: &str) {
+        c.damage = level.into();
+        c.damage_hash = Some(hash.into());
+    }
+    let changes: [fn(&mut Conditions); 15] = [
+        |_| {},
+        |c| c.map_hash += "2",
+        |c| c.rules_blake3 += "2",
+        |c| c.params_blake3 += "2",
+        |c| c.physics_version = "1.1.0".into(),
+        |c| c.flight = "assisted".into(),
+        |c| c.device = GAMEPAD.into(),
+        |c| c.world = "mars".into(),
+        |c| windy(c).seed = 1,
+        |c| windy(c).seed = 2,
+        |c| windy(c).shelter = 0.5,
+        |c| windy(c).scenario_blake3 = "brise".into(),
+        |c| hurt(c, "simplified", "a"),
+        |c| hurt(c, "simplified", "b"),
+        |c| hurt(c, "realistic", "a"),
+    ];
+    let keys = changes.map(|change| {
+        let mut c = conditions();
+        change(&mut c);
+        c.key()
+    });
+    for (i, key) in keys.iter().enumerate() {
+        assert!(!keys[..i].contains(key), "changement {i} sans effet");
+    }
+
+    // -0,0 et 0,0 : le même abri.
+    let sheltered = |shelter| {
+        let mut c = conditions();
+        windy(&mut c).shelter = shelter;
+        c.key()
+    };
+    assert_eq!(sheltered(-0.0), sheltered(0.0));
+
+    // Dégâts désactivés : la solidité du drone ne compte pas.
+    let mut c = conditions();
+    c.damage_hash = Some("a".into());
+    assert_eq!(c.key(), conditions().key());
+}
+
+/// La clé nomme un fichier du joueur : la changer cacherait tous ses records.
+#[test]
+fn the_key_never_changes() {
+    assert_eq!(
+        full().key(),
+        "ab0d93be826c38509a4908c3caf7a9ec70a2caabf6ea38c99a8e2e268dea918c"
+    );
+}
+
+#[test]
+fn labels_do_not_separate() {
+    let root = folder("etiquettes");
+    let mut profile = open(&root);
+    let mut first = record(20_000);
+    first.labels.map_version = "1.0.0".into();
+    let mut same = record(20_000);
+    same.labels.map_version = "1.1.0".into();
+    let c = conditions();
+    assert!(kept(&mut profile, &c, Best::Lap, first.clone(), None));
+    assert!(!kept(&mut profile, &c, Best::Lap, same, None));
+    assert!(!kept(&mut profile, &c, Best::Lap, record(20_001), None));
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::ThreeLaps,
+        record(70_000),
+        None
+    ));
+    assert_eq!(profile.best(&c, Best::Lap, true), Some(&first));
+    let again = open(&root);
+    assert_eq!(again.best(&c, Best::Lap, true), Some(&first));
+    assert_eq!(again.best(&c, Best::ThreeLaps, true).unwrap().ns, 70_000);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn only_honest_times_are_kept() {
+    let root = folder("refus");
+    let mut profile = open(&root);
+    let with = |reason| Record {
+        unranked: vec![reason],
+        ..record(10_000)
+    };
+    let keyboard = Conditions {
+        device: "other".into(),
+        ..conditions()
+    };
+    let mut refused = |c: &Conditions, r| {
+        let answer = profile.submit(c, Best::Lap, r, None);
+        assert!(
+            matches!(answer, Err(ProfileError::Refused(_))),
+            "{answer:?}"
+        );
+    };
+    refused(&conditions(), with(Reason::Slowed));
+    refused(&conditions(), with(Reason::Frozen));
+    refused(&keyboard, record(10_000));
+    refused(&conditions(), record(0));
+    for shelter in [f64::NAN, -0.1, 1.1] {
+        let weather = Some(WeatherKey {
+            scenario_blake3: "rafales".into(),
+            seed: 1,
+            shelter,
+        });
+        let c = Conditions {
+            weather,
+            ..conditions()
+        };
+        refused(&c, record(10_000));
+    }
+    let unknown_solidity = Conditions {
+        damage: "simplified".into(),
+        ..conditions()
+    };
+    refused(&unknown_solidity, record(10_000));
+
+    // Vent, dégâts, autre monde : record personnel étiqueté.
+    let c = conditions();
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        with(Reason::Weather),
+        None
+    ));
+    assert!(!profile.best(&c, Best::Lap, false).unwrap().ranked());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cut_during_a_save() {
+    let root = folder("coupure");
+    let c = conditions();
+    let mut profile = open(&root);
+    let first = ghost(1.0);
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(20_000),
+        Some(&first)
+    ));
+    let intact = || {
+        let profile = open(&root);
+        let old = profile.best(&c, Best::Lap, true).unwrap();
+        assert_eq!(old.ns, 20_000);
+        assert_eq!(profile.ghost(old).unwrap(), first);
+    };
+
+    // Coupure après le fantôme, pendant l'écriture de la fiche.
+    let part = revision(&root, 2).with_file_name(".part");
+    fs::create_dir(&part).unwrap();
+    let failed = profile.submit(&c, Best::Lap, record(19_000), Some(&ghost(2.0)));
+    assert!(matches!(failed, Err(ProfileError::Store(_))), "{failed:?}");
+    assert_eq!(fs::read_dir(ghosts(&root)).unwrap().count(), 2);
+    intact();
+    fs::remove_dir(&part).unwrap();
+    fs::write(&part, "{\"schema\":1,").unwrap();
+    intact();
+
+    // Les restes ne gênent pas l'écriture suivante.
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(18_000),
+        Some(&ghost(3.0))
+    ));
+    let profile = open(&root);
+    let new = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(new).unwrap(), ghost(3.0));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn damaged_document() {
+    let root = folder("abime");
+    let c = conditions();
+    let mut profile = open(&root);
+    for ns in [20_000, 19_000] {
+        assert!(kept(&mut profile, &c, Best::Lap, record(ns), None));
+    }
+    // Un seul chiffre changé : toujours du JSON, mais un temps jamais volé.
+    let last = revision(&root, 2);
+    let text = fs::read_to_string(&last).unwrap();
+    let forged = text.replacen("19000", "11000", 1);
+    assert_ne!(forged, text);
+    for bytes in [forged.as_bytes(), &text.as_bytes()[..50], b"", b"\xff\0"] {
+        fs::write(&last, bytes).unwrap();
+        let (profile, notices) = Profile::open(&root, "pilote").unwrap();
+        assert_eq!(lap_ns(&profile), Some(20_000));
+        assert!(
+            matches!(notices[..], [Notice::Damaged { rev: 2, .. }]),
+            "{notices:?}"
+        );
+    }
+    // Le record suivant s'écrit après la révision abîmée, qui reste en place.
+    let (mut profile, _) = Profile::open(&root, "pilote").unwrap();
+    let saved = profile.submit(&c, Best::Lap, record(18_000), None);
+    assert!(saved.unwrap().beaten);
+    assert_eq!(fs::read(&last).unwrap(), b"\xff\0");
+    assert_eq!(lap_ns(&open(&root)), Some(18_000));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_newer_document_is_left_alone() {
+    let root = folder("recent");
+    let c = conditions();
+    let mut profile = open(&root);
+    assert!(kept(&mut profile, &c, Best::Lap, record(20_000), None));
+    let newer = r#"{"schema":2,"inconnu":true}"#;
+    fs::write(revision(&root, 2), newer).unwrap();
+
+    let answer = profile.submit(&c, Best::Lap, record(10_000), None);
+    assert!(matches!(answer, Err(ProfileError::Newer(2))), "{answer:?}");
+    let (mut profile, notices) = Profile::open(&root, "pilote").unwrap();
+    assert!(
+        matches!(
+            notices[..],
+            [Notice::Unreadable {
+                why: ProfileError::Newer(2),
+                ..
+            }]
+        ),
+        "{notices:?}"
+    );
+    assert_eq!(lap_ns(&profile), None);
+    assert!(!revision(&root, 3).exists());
+    assert_eq!(fs::read_to_string(revision(&root, 2)).unwrap(), newer);
+
+    // Les autres records restent utilisables.
+    let other = Conditions {
+        device: GAMEPAD.into(),
+        ..conditions()
+    };
+    assert!(kept(&mut profile, &other, Best::Lap, record(30_000), None));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn two_games_keep_the_best_time() {
+    let root = folder("deux-jeux");
+    // Ouverts avant toute écriture : aucun ne connaît les temps de l'autre.
+    let mut games: Vec<_> = (0..8).map(|_| open(&root)).collect();
+    std::thread::scope(|s| {
+        for (k, game) in (0u64..).zip(&mut games) {
+            s.spawn(move || {
+                for ns in [20_000 - k, 10_000 + k] {
+                    let trace = ghost(ns as f64);
+                    kept(game, &conditions(), Best::Lap, record(ns), Some(&trace));
+                }
+            });
+        }
+    });
+    let profile = open(&root);
+    assert_eq!(lap_ns(&profile), Some(10_000));
+    let best = profile.best(&conditions(), Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(best).unwrap(), ghost(10_000.0));
+    // Les fantômes des perdants sont partis.
+    assert!(fs::read_dir(ghosts(&root)).unwrap().count() <= 2);
+    // Un jeu resté ouvert apprend le meilleur temps en proposant le sien.
+    let late = &mut games[7];
+    assert!(!kept(late, &conditions(), Best::Lap, record(15_000), None));
+    assert_eq!(lap_ns(late), Some(10_000));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_damaged_ghost_is_said() {
+    let root = folder("fantome");
+    let c = conditions();
+    let mut profile = open(&root);
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(20_000),
+        Some(&ghost(1.0))
+    ));
+    let best = profile.best(&c, Best::Lap, true).unwrap().clone();
+    let file = format!(
+        "profiles/pilote/ghosts/{}.dsghost",
+        best.ghost.as_ref().unwrap()
+    );
+    let mut bytes = fs::read(root.join(&file)).unwrap();
+    bytes[20] ^= 1;
+    fs::write(root.join(&file), bytes).unwrap();
+    assert!(matches!(profile.ghost(&best), Err(ProfileError::Ghost(_))));
+    let outside = Record {
+        ghost: Some("../../secret".into()),
+        ..best
+    };
+    assert!(matches!(
+        profile.ghost(&outside),
+        Err(ProfileError::Ghost(_))
+    ));
+    for id in ["..", "a/b", ""] {
+        assert!(matches!(Profile::open(&root, id), Err(ProfileError::Id(_))));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Un temps non classé n'empêche ni ne remplace un temps classé.
+#[test]
+fn unranked_times_stay_apart() {
+    let root = folder("non-classe");
+    let c = conditions();
+    let mut profile = open(&root);
+    let unranked = |ns| Record {
+        unranked: vec![Reason::Mode],
+        ..record(ns)
+    };
+    assert!(kept(&mut profile, &c, Best::Lap, unranked(10_000), None));
+    assert!(kept(&mut profile, &c, Best::Lap, record(20_000), None));
+    assert!(kept(&mut profile, &c, Best::Lap, unranked(9_000), None));
+    for profile in [&profile, &open(&root)] {
+        assert_eq!(profile.best(&c, Best::Lap, true).unwrap().ns, 20_000);
+        assert_eq!(profile.best(&c, Best::Lap, false).unwrap().ns, 9_000);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_record_survives_without_its_ghost() {
+    let root = folder("sans-fantome");
+    let c = conditions();
+    let mut profile = open(&root);
+    // Un fichier à la place du dossier : écriture impossible.
+    fs::write(ghosts(&root), "").unwrap();
+    let saved = profile
+        .submit(&c, Best::Lap, record(20_000), Some(&ghost(1.0)))
+        .unwrap();
+    assert!(saved.beaten);
+    assert!(
+        matches!(saved.notices[..], [Notice::NoGhost(_)]),
+        "{:?}",
+        saved.notices
+    );
+    let (profile, _) = Profile::open(&root, "pilote").unwrap();
+    let best = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!((best.ns, &best.ghost), (20_000, &None));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// La fiche s'abîme pendant que le jeu tourne : il connaît encore le vrai record.
+#[test]
+fn damage_during_the_game_loses_nothing() {
+    let root = folder("abime-en-jeu");
+    let c = conditions();
+    let mut profile = open(&root);
+    for ns in [20_000, 10_000] {
+        assert!(kept(&mut profile, &c, Best::Lap, record(ns), None));
+    }
+    fs::write(revision(&root, 2), "abîmé").unwrap();
+    // Meilleur que la révision restante, moins bon que le record connu.
+    let saved = profile.submit(&c, Best::Lap, record(15_000), None).unwrap();
+    assert!(!saved.beaten);
+    assert!(
+        matches!(saved.notices[..], [Notice::Damaged { rev: 2, .. }]),
+        "{:?}",
+        saved.notices
+    );
+    assert_eq!(lap_ns(&profile), Some(10_000));
+    // Et il l'a remis sur le disque, après la révision abîmée.
+    assert_eq!(lap_ns(&open(&root)), Some(10_000));
+    assert_eq!(fs::read_to_string(revision(&root, 2)).unwrap(), "abîmé");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn links_are_refused_and_said() {
+    let root = folder("liens");
+    let c = conditions();
+    let mut profile = open(&root);
+    assert!(kept(&mut profile, &c, Best::Lap, record(20_000), None));
+    let sheet = root.join("profiles/pilote/records").join(c.key());
+    let outside = root.join("ailleurs");
+    fs::rename(&sheet, &outside).unwrap();
+    symlink(&outside, &sheet).unwrap();
+    fs::create_dir(root.join("autre")).unwrap();
+    symlink(root.join("autre"), ghosts(&root)).unwrap();
+
+    let (mut profile, notices) = Profile::open(&root, "pilote").unwrap();
+    assert!(
+        matches!(
+            notices[..],
+            [
+                Notice::NoGhost(ProfileError::Store(StoreError::Unsafe(_))),
+                Notice::Unreadable { .. }
+            ]
+        ),
+        "{notices:?}"
+    );
+    let answer = profile.submit(&c, Best::Lap, record(10_000), None);
+    assert!(matches!(
+        answer,
+        Err(ProfileError::Store(StoreError::Unsafe(_)))
+    ));
+    // Le lien des fantômes n'empêche pas les autres records, et rien n'est écrit derrière.
+    let other = Conditions {
+        device: GAMEPAD.into(),
+        ..conditions()
+    };
+    let saved = profile
+        .submit(&other, Best::Lap, record(10_000), Some(&ghost(1.0)))
+        .unwrap();
+    assert!(saved.beaten && matches!(saved.notices[..], [Notice::NoGhost(_)]));
+    assert_eq!(fs::read_dir(root.join("autre")).unwrap().count(), 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn only_the_last_two_ghosts_stay() {
+    let root = folder("menage");
+    let c = conditions();
+    let mut profile = open(&root);
+    // Le même tour est aussi le dernier d'une série : ce fantôme sert deux fois.
+    let shared = ghost(1.0);
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::ThreeLaps,
+        record(90_000),
+        Some(&shared)
+    ));
+    let mut records = vec![];
+    for (k, x) in (0u64..).zip([1.0, 2.0, 3.0, 4.0]) {
+        let r = record(20_000 - k);
+        assert!(kept(&mut profile, &c, Best::Lap, r, Some(&ghost(x))));
+        records.push(profile.best(&c, Best::Lap, true).unwrap().clone());
+    }
+    assert!(!kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(30_000),
+        Some(&ghost(9.0))
+    ));
+    assert_eq!(fs::read_dir(ghosts(&root)).unwrap().count(), 3);
+    assert!(profile.ghost(&records[1]).is_err());
+    assert_eq!(profile.ghost(&records[2]).unwrap(), ghost(3.0));
+    assert_eq!(profile.ghost(&records[3]).unwrap(), ghost(4.0));
+    let series = profile.best(&c, Best::ThreeLaps, true).unwrap();
+    assert_eq!(profile.ghost(series).unwrap(), shared);
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Fiche écrite le 27/12/2026, à ne jamais refaire : les records des joueurs ont ce format.
+#[test]
+fn the_first_format_is_still_read() {
+    let root = folder("format-1");
+    let c = full();
+    let dir = root.join(format!("profiles/pilote/records/{}/rev", c.key()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("000001.json"), include_str!("fiche-v1.json")).unwrap();
+    let profile = open(&root);
+    let lap = profile.best(&c, Best::Lap, false).unwrap();
+    assert_eq!(
+        (lap.ns, lap.splits_ns.as_slice()),
+        (20_000, &[10_000, 20_000][..])
+    );
+    assert_eq!(lap.unranked, [Reason::Damage, Reason::Weather]);
+    assert_eq!(lap.labels.map_version, "1.0.0");
+    assert!(profile.best(&c, Best::Lap, true).is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Une fiche copiée sous le nom d'une autre donnerait un record dans de mauvaises conditions.
+#[test]
+fn a_misplaced_document_is_not_a_record() {
+    let root = folder("deplacee");
+    let c = conditions();
+    assert!(kept(&mut open(&root), &c, Best::Lap, record(20_000), None));
+    let other = Conditions {
+        device: GAMEPAD.into(),
+        ..conditions()
+    };
+    let records = root.join("profiles/pilote/records");
+    fs::rename(records.join(c.key()), records.join(other.key())).unwrap();
+    let (profile, notices) = Profile::open(&root, "pilote").unwrap();
+    assert!(profile.best(&other, Best::Lap, true).is_none());
+    assert!(matches!(notices[..], [Notice::Damaged { rev: 1, .. }]));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Un dossier personnel suivi par git ne prive pas le joueur de ses records.
+#[test]
+fn a_published_home_keeps_its_records() {
+    let root = folder("git");
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join(".git/config"), "[remote \"origin\"]\n").unwrap();
+    assert!(kept(
+        &mut open(&root),
+        &conditions(),
+        Best::Lap,
+        record(20_000),
+        None
+    ));
+    assert_eq!(lap_ns(&open(&root)), Some(20_000));
+    fs::remove_dir_all(root).unwrap();
+}

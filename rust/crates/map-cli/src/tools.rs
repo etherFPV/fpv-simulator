@@ -337,7 +337,11 @@ fn catalog(w: &Workspace, a: Catalog) -> Result<Value> {
             id: "x".into(),
             content
         });
-        json!({ "name": name, "description": what, "ranges": bounds(name),
+        let mut ranges = bounds(name);
+        if name == "building.bando" {
+            ranges["windows"] = bounds("building.bando.windows");
+        }
+        json!({ "name": name, "description": what, "ranges": ranges,
             "defaults": layer["params"], "schema": schema_of(schema) })
     };
     let items = match a.kind {
