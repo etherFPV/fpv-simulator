@@ -1,0 +1,238 @@
+//! Révisions d'un document sur disque.
+//!
+//! `<racine>/<id>/rev/000001.json` : jamais modifié une fois écrit. Deux programmes peuvent
+//! travailler en même temps : un verrou par document, et un refus si la base a changé.
+
+mod error;
+
+pub use error::StoreError;
+
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+#[derive(Debug)]
+pub struct Store {
+    root: PathBuf,
+    patience: Duration,
+}
+
+impl Store {
+    /// Ouvre le dossier, créé au besoin. Refusé dans un dépôt git relié à un serveur.
+    pub fn open(root: &Path) -> Result<Self, StoreError> {
+        fs::create_dir_all(root).map_err(io(root))?;
+        let root = root.canonicalize().map_err(io(root))?;
+        if let Some(repository) = root.ancestors().find(|d| published(d)) {
+            return Err(StoreError::Published(repository.to_path_buf()));
+        }
+        Ok(Self {
+            root,
+            patience: Duration::from_secs(5),
+        })
+    }
+
+    /// Attente maximale d'un verrou, 5 s au départ.
+    pub fn with_patience(self, patience: Duration) -> Self {
+        Self { patience, ..self }
+    }
+
+    /// Écrit la révision 1 d'un nouveau document.
+    pub fn create(&self, id: &str, bytes: &[u8], why: &str) -> Result<u32, StoreError> {
+        let dir = self.dir(id)?;
+        for d in [&dir, &dir.join("rev")] {
+            match fs::create_dir(d) {
+                Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(io(d)(e)),
+                _ => real_dir(d)?,
+            }
+        }
+        let _lock = self.lock(&dir)?;
+        if last(&dir)? != 0 {
+            return Err(StoreError::Exists(id.into()));
+        }
+        self.add(id, &dir, 1, bytes, why)
+    }
+
+    /// Ajoute une révision, si `base` est toujours la dernière.
+    pub fn commit(&self, id: &str, base: u32, bytes: &[u8], why: &str) -> Result<u32, StoreError> {
+        self.head(id)?;
+        let dir = self.dir(id)?;
+        let _lock = self.lock(&dir)?;
+        let head = last(&dir)?;
+        if head != base {
+            return Err(StoreError::Conflict { head });
+        }
+        self.add(id, &dir, head + 1, bytes, why)
+    }
+
+    /// Numéro de la dernière révision.
+    pub fn head(&self, id: &str) -> Result<u32, StoreError> {
+        let dir = self.dir(id)?;
+        let missing = || StoreError::NotFound(id.into());
+        if fs::symlink_metadata(&dir).is_err() {
+            return Err(missing());
+        }
+        real_dir(&dir)?;
+        match last(&dir)? {
+            0 => Err(missing()),
+            head => Ok(head),
+        }
+    }
+
+    pub fn read(&self, id: &str, rev: u32) -> Result<Vec<u8>, StoreError> {
+        if !(1..=self.head(id)?).contains(&rev) {
+            return Err(StoreError::NotFound(format!("{id}, révision {rev}")));
+        }
+        let path = rev_path(&self.dir(id)?, rev);
+        let mut bytes = Vec::new();
+        options()
+            .read(true)
+            .open(&path)
+            .and_then(|mut f| f.read_to_end(&mut bytes))
+            .map_err(io(&path))?;
+        Ok(bytes)
+    }
+
+    /// Documents ayant au moins une révision, par ordre alphabétique.
+    pub fn list(&self) -> Result<Vec<String>, StoreError> {
+        let mut ids: Vec<_> = names(&self.root)?
+            .into_iter()
+            .filter(|id| self.head(id).is_ok())
+            .collect();
+        ids.sort_unstable();
+        Ok(ids)
+    }
+
+    fn dir(&self, id: &str) -> Result<PathBuf, StoreError> {
+        let allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+        if !(1..=64).contains(&id.len()) || !id.bytes().all(allowed) {
+            return Err(StoreError::BadId(id.into()));
+        }
+        Ok(self.root.join(id))
+    }
+
+    /// Verrou du document, rendu quand le fichier est fermé.
+    fn lock(&self, dir: &Path) -> Result<File, StoreError> {
+        let path = dir.join(".lock");
+        let file = options()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(io(&path))?;
+        let limit = Instant::now() + self.patience;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(TryLockError::Error(e)) => return Err(io(&path)(e)),
+                Err(TryLockError::WouldBlock) if Instant::now() >= limit => {
+                    return Err(StoreError::Busy);
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+    }
+
+    /// Verrou pris. La révision est sur le disque, entière, quand cette fonction réussit.
+    fn add(
+        &self,
+        id: &str,
+        dir: &Path,
+        rev: u32,
+        bytes: &[u8],
+        why: &str,
+    ) -> Result<u32, StoreError> {
+        let folder = dir.join("rev");
+        let part = folder.join(".part");
+        let path = rev_path(dir, rev);
+        options()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&part)
+            .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+            .map_err(io(&part))?;
+        fs::rename(&part, &path).map_err(io(&path))?;
+        for d in [&folder, dir, &self.root] {
+            File::open(d).and_then(|f| f.sync_all()).map_err(io(d))?;
+        }
+        self.note(id, rev, why);
+        Ok(rev)
+    }
+
+    /// La révision est déjà écrite : un journal illisible ne doit pas faire croire à un échec.
+    fn note(&self, id: &str, rev: u32, why: &str) {
+        let date = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let line = serde_json::json!({ "unix_s": date, "id": id, "rev": rev, "why": why });
+        // Une seule écriture en fin de fichier : deux programmes ne mélangent pas leurs lignes.
+        let _ = options()
+            .create(true)
+            .append(true)
+            .open(self.root.join("journal.jsonl"))
+            .and_then(|mut f| f.write_all(format!("{line}\n").as_bytes()));
+    }
+}
+
+fn io(path: &Path) -> impl FnOnce(std::io::Error) -> StoreError {
+    let path = path.to_path_buf();
+    // `O_NOFOLLOW` répond ELOOP devant un lien.
+    move |e| match e.raw_os_error() {
+        Some(libc::ELOOP) => StoreError::Unsafe(path),
+        _ => StoreError::Io(path, e),
+    }
+}
+
+/// Ouvre sans suivre un lien symbolique.
+fn options() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.custom_flags(libc::O_NOFOLLOW);
+    options
+}
+
+fn real_dir(path: &Path) -> Result<(), StoreError> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_dir() => Ok(()),
+        Ok(_) => Err(StoreError::Unsafe(path.into())),
+        Err(e) => Err(io(path)(e)),
+    }
+}
+
+fn rev_path(dir: &Path, rev: u32) -> PathBuf {
+    dir.join(format!("rev/{rev:06}.json"))
+}
+
+/// Dernière révision, ou 0.
+fn last(dir: &Path) -> Result<u32, StoreError> {
+    let folder = dir.join("rev");
+    if fs::symlink_metadata(&folder).is_err() {
+        return Ok(0);
+    }
+    real_dir(&folder)?;
+    let numbers = names(&folder)?;
+    let numbers = numbers.iter().filter_map(|n| n.strip_suffix(".json"));
+    Ok(numbers.filter_map(|n| n.parse().ok()).max().unwrap_or(0))
+}
+
+/// Noms lisibles d'un dossier.
+fn names(dir: &Path) -> Result<Vec<String>, StoreError> {
+    let entries = fs::read_dir(dir).map_err(io(dir))?;
+    entries
+        .map(|e| e.map(|e| e.file_name().into_string().ok()))
+        .filter_map(Result::transpose)
+        .collect::<Result<_, _>>()
+        .map_err(io(dir))
+}
+
+/// Dans le doute (copie de travail secondaire, réglages illisibles), la réponse est oui.
+fn published(dir: &Path) -> bool {
+    let git = dir.join(".git");
+    match fs::metadata(&git) {
+        Err(_) => false,
+        Ok(m) if m.is_dir() => fs::read_to_string(git.join("config")).map_or(true, |c| {
+            c.lines().any(|l| l.trim_start().starts_with("[remote"))
+        }),
+        Ok(_) => true,
+    }
+}

@@ -35,15 +35,15 @@
 ### Tâche 2 : `doc-store`
 Révisions en fichiers jamais modifiés, verrou `flock` (5 s puis `Busy`), écriture confirmée sur disque, journal JSONL.
 `Store::open(root)`, `create(id, bytes, why) -> rev`, `head(id)`, `read(id, rev)`, `commit(id, base, bytes, why) -> rev`, `list()`.
-- [ ] Deux écritures sur la même base : une seule gagne, l'autre reçoit `Conflict { head }`.
-- [ ] Identifiant piégé et lien symbolique refusés ; dossier dans un dépôt git distant refusé.
+- [x] Deux écritures sur la même base : une seule gagne, l'autre reçoit `Conflict { head }`.
+- [x] Identifiant piégé et lien symbolique refusés ; dossier dans un dépôt git distant refusé.
 
 ### Tâche 3 : `map-core`
 `Document::{from_json, to_json}`, `build(&Document, Quality) -> Build { id, scene, course, objects }`, `objects(keys)`. Couche `terrain.flat`, portiques, drapeaux, haies, points de contournement.
-- [ ] Conversion vers `course.json` : toutes sortes d'éléments, objet franchi deux fois, `waypoint` retiré, `finish` recalculé.
-- [ ] Pour des portiques tournés et inclinés : l'ouverture laisse passer, les barres sont dehors.
-- [ ] Même document, mêmes octets ; empreinte de référence figée.
-- [ ] `ENGINE_MISMATCH`, `ID_COLLISION`, élément hors de la carte, `waypoint` en ligne d'arrivée.
+- [x] Conversion vers `course.json` : toutes sortes d'éléments, objet franchi deux fois, `waypoint` retiré, `finish` recalculé.
+- [x] Pour des portiques tournés et inclinés : l'ouverture laisse passer, les barres sont dehors.
+- [x] Même document, mêmes octets ; empreinte de référence figée.
+- [x] `ENGINE_MISMATCH`, `ID_COLLISION`, élément hors de la carte, `waypoint` en ligne d'arrivée.
 
 ### Tâche 4 : `map-format` et `drone-map`
 Paquet : `manifest.json`, `decor.dscol`, `objects.json`, `course.json`, `validation.json` (`not_validated`), `ATTRIBUTIONS.json`. `Package::{read, write}` vérifie toutes les empreintes.

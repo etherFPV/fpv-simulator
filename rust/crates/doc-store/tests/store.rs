@@ -1,0 +1,154 @@
+use doc_store::{Store, StoreError};
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// Dossier vide, hors du dépôt : celui-ci est relié à un serveur, donc refusé.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("doc-store-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn revisions_are_kept_and_a_stale_base_is_refused() {
+    let dir = folder("revisions");
+    let store = Store::open(&dir).unwrap();
+    assert_eq!(store.create("a", b"un", "essai").unwrap(), 1);
+    assert_eq!(store.commit("a", 1, b"deux", "essai").unwrap(), 2);
+    let stale = store.commit("a", 1, b"perdu", "essai");
+    assert!(matches!(stale, Err(StoreError::Conflict { head: 2 })));
+    assert_eq!(store.read("a", 1).unwrap(), b"un");
+    assert_eq!(store.read("a", 2).unwrap(), b"deux");
+    assert!(matches!(store.read("a", 3), Err(StoreError::NotFound(_))));
+
+    let again = store.create("a", b"autre", "essai");
+    assert!(matches!(again, Err(StoreError::Exists(_))));
+    let unknown = store.commit("b", 0, b"x", "essai");
+    assert!(matches!(unknown, Err(StoreError::NotFound(_))));
+    assert!(matches!(store.head("b"), Err(StoreError::NotFound(_))));
+    assert_eq!(store.list().unwrap(), ["a"]);
+
+    // Une ligne par écriture réussie, relue comme du JSON.
+    let journal = fs::read_to_string(dir.join("journal.jsonl")).unwrap();
+    let revs: Vec<_> = journal
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["rev"].as_u64())
+        .collect();
+    assert_eq!(revs, [Some(1), Some(2)]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn only_one_of_many_simultaneous_writers_wins() {
+    let dir = folder("course");
+    Store::open(&dir)
+        .unwrap()
+        .create("a", b"0", "essai")
+        .unwrap();
+    let won: usize = std::thread::scope(|s| {
+        let writers: Vec<_> = (0..16)
+            .map(|k: u8| {
+                let dir = &dir;
+                s.spawn(move || {
+                    let store = Store::open(dir).unwrap();
+                    match store.commit("a", 1, &[k], "essai") {
+                        Ok(2) => 1,
+                        Err(StoreError::Conflict { head: 2 }) => 0,
+                        other => panic!("{other:?}"),
+                    }
+                })
+            })
+            .collect();
+        writers.into_iter().map(|w| w.join().unwrap()).sum()
+    });
+    assert_eq!(won, 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_held_lock_is_reported_and_not_awaited_forever() {
+    let dir = folder("verrou");
+    let store = Store::open(&dir).unwrap();
+    store.create("a", b"0", "essai").unwrap();
+    let held = fs::File::open(dir.join("a/.lock")).unwrap();
+    held.lock().unwrap();
+    let start = Instant::now();
+    let quick = store.with_patience(Duration::from_millis(100));
+    assert!(matches!(
+        quick.commit("a", 1, b"1", "essai"),
+        Err(StoreError::Busy)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    drop(held);
+    assert_eq!(quick.commit("a", 1, b"1", "essai").unwrap(), 2);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Une coupure laisse au pire un dossier sans révision, ou un fichier inachevé.
+#[test]
+fn leftovers_of_an_interrupted_write_are_harmless() {
+    let dir = folder("coupure");
+    let store = Store::open(&dir).unwrap();
+    fs::create_dir_all(dir.join("a/rev")).unwrap();
+    fs::write(
+        dir.join("a/rev/.part"),
+        "inachevé, et plus long que la suite",
+    )
+    .unwrap();
+    assert!(store.list().unwrap().is_empty());
+    assert_eq!(store.create("a", b"un", "essai").unwrap(), 1);
+    assert_eq!(store.read("a", 1).unwrap(), b"un");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn nothing_is_reached_outside_the_folder() {
+    let dir = folder("evasion");
+    let outside = folder("dehors");
+    let store = Store::open(&dir).unwrap();
+    for id in [
+        "",
+        ".",
+        "..",
+        "../x",
+        "/tmp",
+        "a/b",
+        "é",
+        "a\0",
+        &"a".repeat(65),
+    ] {
+        let refused = store.create(id, b"x", "essai");
+        assert!(matches!(refused, Err(StoreError::BadId(_))), "{id:?}");
+    }
+    symlink(&outside, dir.join("lien")).unwrap();
+    assert!(matches!(
+        store.create("lien", b"x", "essai"),
+        Err(StoreError::Unsafe(_))
+    ));
+    store.create("a", b"x", "essai").unwrap();
+    fs::write(outside.join("secret"), "secret").unwrap();
+    symlink(outside.join("secret"), dir.join("a/rev/000002.json")).unwrap();
+    assert!(store.read("a", 2).is_err());
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
+    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
+fn a_folder_that_could_be_published_is_refused() {
+    let dir = folder("depot");
+    let work = dir.join("cartes/maps");
+    fs::create_dir_all(dir.join(".git")).unwrap();
+    fs::write(dir.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
+    assert!(Store::open(&work).is_ok());
+    fs::write(dir.join(".git/config"), "[remote \"origin\"]\n\turl = x\n").unwrap();
+    assert!(matches!(Store::open(&work), Err(StoreError::Published(_))));
+    // Copie de travail secondaire : `.git` est un fichier.
+    fs::remove_dir_all(dir.join(".git")).unwrap();
+    fs::write(dir.join(".git"), "gitdir: /ailleurs\n").unwrap();
+    assert!(matches!(Store::open(&work), Err(StoreError::Published(_))));
+    fs::remove_dir_all(dir).unwrap();
+}
