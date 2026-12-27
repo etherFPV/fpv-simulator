@@ -30,8 +30,7 @@
 //! Les références à un matériau ou à un maillage sont des **rangs** dans leur
 //! table, à partir de zéro.
 
-use std::collections::HashMap;
-
+mod cost;
 mod error;
 mod read;
 mod validate;
@@ -101,25 +100,6 @@ pub struct Capsule {
     pub object_id: u64,
 }
 
-impl Mesh {
-    /// Plus grand nombre de petits triangles dans un cube de côté `cell`, en unités locales.
-    /// Un triangle plus grand que le cube n'est pas compté : il ne pèse pas sur le calcul.
-    pub fn densest(&self, cell: f64) -> usize {
-        let mut counts = HashMap::new();
-        for t in &self.triangles {
-            let corners = t.map(|v| self.vertices[v as usize].map(f64::from));
-            let [low, high] = [f64::min, f64::max].map(|pick| {
-                [0, 1, 2].map(|k| corners.iter().map(|c| c[k]).reduce(pick).unwrap_or(0.0))
-            });
-            if (0..3).all(|k| high[k] - low[k] < cell) {
-                let place = [0, 1, 2].map(|k| ((low[k] + high[k]) / (2.0 * cell)).floor() as i64);
-                *counts.entry(place).or_insert(0) += 1;
-            }
-        }
-        counts.into_values().max().unwrap_or(0)
-    }
-}
-
 impl Scene {
     /// Écrit le décor. Le même décor donne toujours les mêmes octets.
     ///
@@ -133,11 +113,18 @@ impl Scene {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, DscolError> {
         let scene = read::read(bytes)?;
         scene.validate()?;
+        scene.check_cost()?;
         Ok(scene)
     }
 
     /// Contrôle valeurs, références et longueurs.
     pub fn validate(&self) -> Result<(), DscolError> {
         validate::validate(self)
+    }
+
+    /// Refuse un décor que la simulation ne pourrait pas suivre en temps réel. À appeler après
+    /// [`Scene::validate`] et avant toute écriture ; la lecture le fait d'elle-même.
+    pub fn check_cost(&self) -> Result<(), DscolError> {
+        cost::check(self)
     }
 }

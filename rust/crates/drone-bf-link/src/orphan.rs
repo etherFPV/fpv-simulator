@@ -122,7 +122,15 @@ mod tests {
             .current_dir(&dir)
             .spawn()
             .unwrap();
-        let exe = fs::read_link(format!("/proc/{}/exe", child.id())).unwrap();
+        // `spawn` rend la main juste avant que le noyau ne change d'exécutable.
+        let me = std::env::current_exe().unwrap();
+        let exe = loop {
+            let exe = fs::read_link(format!("/proc/{}/exe", child.id())).unwrap();
+            if exe != me {
+                break exe;
+            }
+            std::thread::yield_now();
+        };
         (child, exe, dir)
     }
     /// Un jeu qui n'existe plus.
