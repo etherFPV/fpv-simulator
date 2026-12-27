@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 const VERSION: u32 = 1;
 /// Un vrai fichier fait moins de 2 Kio.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
+/// Part de la demi-course ignorée au repos : le ressort ne ramène jamais au même point.
+const THROTTLE_REST: f64 = 0.08;
 /// AUX2 à AUX12 : AUX1 est l'armement, et il y a 16 voies en tout.
 const AUX_NUMBERS: std::ops::RangeInclusive<u8> = 2..=12;
 
@@ -21,6 +23,9 @@ const AUX_NUMBERS: std::ops::RangeInclusive<u8> = 2..=12;
 #[serde(deny_unknown_fields)]
 pub struct Calibration {
     pub version: u32,
+    /// Manche des gaz à ressort : relâché, il donne zéro ; seule la moitié haute compte.
+    #[serde(default)]
+    pub throttle_from_center: bool,
     pub device: DeviceId,
     pub roll: AxisCal,
     pub pitch: AxisCal,
@@ -107,6 +112,7 @@ impl Calibration {
     ) -> Self {
         Self {
             version: VERSION,
+            throttle_from_center: false,
             device,
             roll,
             pitch,
@@ -199,6 +205,15 @@ impl Calibration {
         Ok(())
     }
 
+    /// Impulsion des gaz, de 1000 à 2000 µs.
+    pub(crate) fn throttle_pulse(&self, raw: i32) -> u16 {
+        if !self.throttle_from_center {
+            return self.throttle.pulse(raw);
+        }
+        let used = (self.throttle.unit(raw) - THROTTLE_REST) / (1.0 - THROTTLE_REST);
+        (1000.0 + 1000.0 * used.max(0.0)).round() as u16
+    }
+
     fn sticks(&self) -> [(&'static str, AxisCal); 4] {
         [
             ("roll", self.roll),
@@ -270,13 +285,15 @@ impl AxisCal {
 
     /// Impulsion de 1000 à 2000 µs, linéaire de chaque côté du centre.
     pub(crate) fn pulse(&self, raw: i32) -> u16 {
+        (1500.0 + 500.0 * self.unit(raw)).round() as u16
+    }
+
+    /// Position de -1 à 1, zéro au centre.
+    fn unit(&self, raw: i32) -> f64 {
         let value = f64::from(raw.clamp(self.min, self.max)) - f64::from(self.center);
         let side = if value < 0.0 { self.min } else { self.max };
-        let mut unit = value / (f64::from(side) - f64::from(self.center)).abs();
-        if self.inverted {
-            unit = -unit;
-        }
-        (1500.0 + 500.0 * unit).round() as u16
+        let unit = value / (f64::from(side) - f64::from(self.center)).abs();
+        if self.inverted { -unit } else { unit }
     }
 }
 

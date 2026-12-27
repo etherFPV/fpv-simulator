@@ -1,4 +1,4 @@
-use crate::support::{LX, LY, RX, RY, TRIANGLE, dualsense, dualsense_rest, radio};
+use crate::support::{LX, LY, RX, RY, SQUARE, TRIANGLE, dualsense, dualsense_rest, radio};
 use drone_radio::{ArmBlock, Mapper, Owner, OwnerRefusal, RawState, default_calibration};
 
 const NEUTRAL: [u16; 16] = {
@@ -49,7 +49,49 @@ fn dualsense_sticks_give_mode_2_aetr() {
     raw.set_axis(RY, 255);
     raw.set_axis(LY, 128);
     raw.set_axis(LX, 64);
-    assert_eq!(mapper.channels(&raw)[..4], [1000, 1000, 1500, 1250]);
+    assert_eq!(mapper.channels(&raw)[..4], [1000, 1000, 1000, 1250]);
+}
+
+/// Le ressort ramène le manche au milieu : relâché, il ne doit pas pousser le drone vers le haut.
+#[test]
+fn a_released_gamepad_stick_means_no_throttle() {
+    let (mut mapper, mut raw) = pad();
+    // Un manche usé ne revient pas exactement au centre.
+    for (value, expected) in [(255, 1000), (128, 1000), (119, 1000), (64, 1457), (0, 2000)] {
+        raw.set_axis(LY, value);
+        assert_eq!(mapper.channels(&raw)[2], expected, "valeur {value}");
+    }
+    raw.set_axis(LY, 119);
+    assert_eq!(
+        press(&mut mapper, &mut raw)[4],
+        2000,
+        "armement, manche relâché"
+    );
+}
+
+#[test]
+fn square_switches_between_acro_and_angle() {
+    let (mut mapper, mut raw) = pad();
+    let mut square = |down| {
+        raw.set_button(SQUARE, down);
+        mapper.channels(&raw)[5]
+    };
+    assert_eq!(
+        [square(false), square(true), square(false)],
+        [1000, 2000, 2000]
+    );
+    assert_eq!([square(true), square(false)], [1000, 1000]);
+}
+
+/// Radio jamais étalonnée : la voie 6 choisit le mode, comme sur la plupart des radios.
+#[test]
+fn an_uncalibrated_radio_has_a_mode_switch() {
+    let (mut mapper, mut raw) = tx();
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Drone).unwrap();
+    assert_eq!(mapper.channels(&raw)[5], 1000);
+    raw.set_axis(5, 2047);
+    assert_eq!(mapper.channels(&raw)[5], 2000);
 }
 
 #[test]
@@ -104,7 +146,7 @@ fn drone_is_refused_until_arm_switch_is_seen_low() {
 #[test]
 fn toggle_button_arms_only_with_low_throttle_and_always_disarms() {
     let (mut mapper, mut raw) = pad();
-    raw.set_axis(LY, 128);
+    raw.set_axis(LY, 64);
     assert_eq!(press(&mut mapper, &mut raw)[4], 1000);
     assert_eq!(mapper.arm_block(), Some(ArmBlock::ThrottleNotLow));
     raw.set_axis(LY, 255);
@@ -142,7 +184,7 @@ fn armed_pause_holds_channels_until_throttle_is_realigned() {
         mapper.set_owner(Owner::Drone),
         Err(OwnerRefusal::ThrottleNotAligned {
             held_us: flying[2],
-            current_us: 1500
+            current_us: 1000
         })
     );
     raw.set_axis(LY, 80);

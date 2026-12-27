@@ -21,7 +21,7 @@ Le mode se règle dans la radio, pas dans le drone ([EdgeTX](https://manual.edge
 | Mode de vol | Effet | Dans le simulateur |
 |---|---|---|
 | Acro | les manches commandent une vitesse de rotation | oui |
-| Angle | le drone se remet à plat, 60° au plus | clavier seulement |
+| Angle | le drone se remet à plat, 60° au plus | oui : Carré sur la manette, sixième voie sur une radio |
 | Horizon | Angle au centre, Acro en butée | possible, non affecté |
 | Air mode | garde le contrôle à gaz nuls | actif par défaut |
 | Turtle, sauvetage GPS | retourner le drone, revenir au départ | non |
@@ -29,14 +29,12 @@ Le mode se règle dans la radio, pas dans le drone ([EdgeTX](https://manual.edge
 ## État et manques
 - Radio : les 4 modes conviennent. Manette : mode 2 par défaut ; les autres en poussant les manches voulus pendant `drone-headless radio`.
 - Aucune commande inversée trouvée.
-- **Manette et radio n'ont accès qu'à l'Acro** : aucune voie AUX2 n'est créée.
-- **Manche de gaz de la manette** : au repos, il donne 50 % des gaz, donc le drone monte.
+- **Corrigé** : manette et radio n'avaient accès qu'à l'Acro. AUX2 choisit maintenant Angle ou Acro, et l'étalonnage apprend l'interrupteur voulu.
+- **Corrigé** : le manche de gaz d'une manette, relâché, donnait 50 % des gaz. Il donne zéro ; seule la moitié haute compte. Pour retrouver toute la course : `throttle_from_center = false` dans le fichier d'étalonnage.
 
 ## Améliorations proposées, dans l'ordre
 | Amélioration | Effort | Acceptée quand |
 |---|---|---|
-| Interrupteur Angle/Acro | petit | un appui change AUX2 et l'affichage ; un nouvel étalonnage le garde |
-| Gaz de manette : centre = zéro | petit à moyen | manche relâché ≤ 1050 µs, en haut 2000 µs |
 | Choix du mode 1 à 4 pour la manette | petit | un essai par mode ; choix gardé au redémarrage |
 | Choix de l'appareil et écran des voies | moyen | deux appareils branchés, un seul choisi |
 | Zone morte de manette | petit | petit écart sans effet, butées atteintes |

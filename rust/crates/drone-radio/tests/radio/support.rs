@@ -7,6 +7,7 @@ pub const LY: u16 = 1;
 pub const RX: u16 = 3;
 pub const RY: u16 = 4;
 pub const TRIANGLE: u16 = 0x133;
+pub const SQUARE: u16 = 0x134;
 
 fn device(name: &str, vendor: u16, product: u16, axes: &[u16], max: i32) -> DeviceInfo {
     DeviceInfo {

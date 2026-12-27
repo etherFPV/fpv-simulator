@@ -61,7 +61,9 @@ fn damaged_files_are_refused() {
 
 #[test]
 fn aux_channels_must_be_free_and_known() {
-    let base = default_calibration(&dualsense()).unwrap().to_toml();
+    let mut base = default_calibration(&dualsense()).unwrap();
+    base.aux.clear();
+    let base = base.to_toml();
     let aux = |n: u8| {
         format!("\n[[aux]]\nnumber = {n}\nsource = {{ kind = \"toggle\", button = 308 }}\n")
     };

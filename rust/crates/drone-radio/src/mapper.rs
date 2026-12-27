@@ -108,7 +108,7 @@ impl Mapper {
         let mut pilot = NEUTRAL;
         pilot[0] = self.cal.roll.pulse(raw.axis(self.cal.roll.axis));
         pilot[1] = self.cal.pitch.pulse(raw.axis(self.cal.pitch.axis));
-        pilot[THROTTLE] = self.cal.throttle.pulse(raw.axis(self.cal.throttle.axis));
+        pilot[THROTTLE] = self.cal.throttle_pulse(raw.axis(self.cal.throttle.axis));
         pilot[3] = self.cal.yaw.pulse(raw.axis(self.cal.yaw.axis));
         pilot[ARM_CHANNEL] = self.arm(raw, pilot[THROTTLE]);
         for i in 0..self.cal.aux.len() {
