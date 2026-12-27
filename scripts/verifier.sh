@@ -29,7 +29,9 @@ trap 'noter total "$((SECONDS - DEBUT - ATTENTE))" echec' EXIT
 etape() {
   local nom="$1" t=$SECONDS code=0
   shift
-  "$@" || code=$?
+  "$@" 9>&- || code=$?
+  # 3 veut dire « non mesurable » : réservé aux mesures.
+  case "$code:$nom" in 3:cout | 3:cadence) ;; 3:*) code=1 ;; esac
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
   case "$code" in
     0) noter "$nom" "$((SECONDS - t))" ok ;;
@@ -102,7 +104,7 @@ noter total "$TOTAL" "$([ -n "$NON_MESURABLE" ] && echo non-mesurable || echo ok
 [ "$NIVEAU" != mesures ] || echo "Commit mesuré : $(git describe --always --dirty --abbrev=9)"
 echo "Total $NIVEAU : $TOTAL s (budget $BUDGET s)"
 if [ "$TOTAL" -gt "$BUDGET" ]; then
-  N="$(grep ",$NIVEAU,total," "$CSV" | tail -3 | awk -F, '$4 > $5' | wc -l)"
+  N="$(grep ",$NIVEAU,total," "$CSV" | grep -v ',echec$' | tail -3 | awk -F, '$4 > $5' | wc -l)"
   echo "ATTENTION : budget dépassé ($N fois sur les 3 derniers contrôles). Voir docs/tests.md." >&2
 fi
 if [ -n "$NON_MESURABLE" ]; then
