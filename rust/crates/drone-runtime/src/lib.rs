@@ -4,6 +4,7 @@
 //! - [`Recorder`] écrit ces entrées, [`Replay`] les rejoue à l'identique.
 //! - [`Session`] l'exécute en temps réel avec Betaflight.
 
+mod gates;
 mod journal;
 mod pose;
 mod session;

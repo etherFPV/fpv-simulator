@@ -1,4 +1,5 @@
 //! Une session de vol : Betaflight, boucle à 1 kHz et publication vers l'affichage.
+use crate::gates::GateWatch;
 use crate::journal::{Header, Recorder, Writer};
 use crate::pose::{HISTORY, PoseSample, interpolate};
 use crate::stats::{Meter, Stats};
@@ -9,6 +10,7 @@ use drone_bf_link::{
     SitlState, raise_current_thread,
 };
 use drone_core::{Environment, Impact, State};
+use drone_course::{Crossing, Gate};
 use drone_power::BatteryAlert;
 use glam::DVec3;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -52,15 +54,22 @@ pub struct SessionConfig {
     pub sim: SimConfig,
     /// Empreinte du décor, contrôlée au rejeu.
     pub world_id: [u8; 32],
+    /// Portiques à surveiller.
+    pub gates: Vec<Gate>,
     pub betaflight: SitlPaths,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EventKind {
     Phase(Phase),
-    /// Choc ; les répétitions rapprochées sont omises.
+    /// Choc ; les répétitions rapprochées sont omises, sauf un choc deux fois plus fort.
     Impact(Impact),
     Battery(BatteryAlert),
+    /// Portique franchi, désigné par son rang.
+    Gate {
+        index: usize,
+        crossing: Crossing,
+    },
     /// Betaflight a enregistré ses réglages et redémarre.
     FlightControllerSaved,
     /// Betaflight s'est arrêté seul : `Session::relaunch` pour continuer.
@@ -69,8 +78,8 @@ pub enum EventKind {
     FlightControllerSilent(String),
     /// Réglages Betaflight qui empêchent de voler juste : armement bloqué.
     Settings(Vec<SettingProblem>),
-    /// Le disque n'a pas suivi : le journal est complet jusqu'ici.
-    RecordingStopped,
+    /// Journal arrêté par une erreur du disque ; le début reste lisible.
+    RecordingStopped(String),
     /// La session est terminée par cette erreur.
     Failed(String),
 }
@@ -162,7 +171,8 @@ impl Session {
             paths: config.betaflight,
             rc,
             sim,
-            last_impact: 0,
+            last_impact: (0, 0.0),
+            gates: GateWatch::new(config.gates),
             recorder: None,
         };
         let thread = std::thread::Builder::new()
@@ -194,7 +204,18 @@ impl Session {
     }
 
     pub fn poll_events(&mut self) -> Vec<Event> {
+        // Ces événements ne viennent pas de la boucle : ils portent le pas en cours.
+        let now = self.snapshot.read().poses[HISTORY - 1].step;
         let mut all = std::mem::take(&mut *lock(&self.events));
+        for e in &mut all {
+            e.step = now;
+        }
+        for w in self.writers.extract_if(.., |w| w.is_finished()) {
+            if let Err(e) = w.finish() {
+                let kind = EventKind::RecordingStopped(e.to_string());
+                all.push(Event { step: now, kind });
+            }
+        }
         all.extend(std::iter::from_fn(|| self.loop_events.pop().ok()));
         all.sort_by_key(|e| e.step);
         all
@@ -307,7 +328,9 @@ struct Worker {
     paths: SitlPaths,
     rc: Box<dyn RcSource>,
     sim: Sim,
-    last_impact: u64,
+    /// Pas et impulsion du dernier choc annoncé.
+    last_impact: (u64, f64),
+    gates: GateWatch,
     recorder: Option<Recorder>,
 }
 
@@ -365,6 +388,8 @@ impl Worker {
         let mut fc_seq = 0;
         let mut second = (0u64, 0u64);
         let mut gap = 0u64;
+        // Dernière phase annoncée : les demandes en changent aussi, hors du calcul d'un pas.
+        let mut known = self.sim.phase();
         let mut received = 0u64;
         let mut next = Instant::now() + STEP;
         while !stopped() {
@@ -422,18 +447,16 @@ impl Worker {
             let report = *fc.read();
             let fresh = report.seq != fc_seq;
             fc_seq = report.seq;
-            let before = self.sim.phase();
             let mut channels = self.rc.channels(&RcView {
                 step: self.sim.steps(),
                 time_s: self.sim.time_s(),
-                phase: before,
+                phase: self.sim.phase(),
                 state: self.sim.state(),
                 fc: &report,
             });
-            if self.shared.flight_forbidden.load(Relaxed)
-                && let Some(c) = &mut channels
-            {
-                c[crate::ARM_CHANNEL] = 1000;
+            if self.shared.flight_forbidden.load(Relaxed) {
+                // Sans voies, Betaflight refuse d'armer, quel que soit son réglage.
+                channels = None;
             }
             let input = TickInput {
                 motors,
@@ -443,8 +466,7 @@ impl Worker {
             if let Some(r) = &mut self.recorder {
                 r.tick(&mut self.sim, &input);
                 if !r.is_healthy() {
-                    self.recorder = None;
-                    self.emit(EventKind::RecordingStopped);
+                    self.recorder = None; // `poll_events` dira pourquoi
                 }
             }
             let out = self.sim.advance(&input);
@@ -454,14 +476,25 @@ impl Worker {
             }
 
             let phase = self.sim.phase();
-            if phase != before {
+            if phase != known {
+                known = phase;
                 self.emit(EventKind::Phase(phase));
                 watcher.suspend(!matches!(phase, Phase::Flying | Phase::Respawning));
             }
+            let position = (phase == Phase::Flying).then_some(self.sim.state().position);
+            let step = self.sim.steps();
+            for (index, crossing) in self.gates.step(position) {
+                let kind = EventKind::Gate { index, crossing };
+                if self.events.push(Event { step, kind }).is_err() {
+                    self.stats.events_lost.fetch_add(1, Relaxed);
+                }
+            }
             if let Some(i) = out.impact {
                 let steps = self.sim.steps();
-                if i.speed > MIN_IMPACT_SPEED && steps > self.last_impact + IMPACT_PAUSE_STEPS {
-                    self.last_impact = steps;
+                let (last, strongest) = self.last_impact;
+                let repeated = steps <= last + IMPACT_PAUSE_STEPS && i.impulse < 2.0 * strongest;
+                if i.speed > MIN_IMPACT_SPEED && !repeated {
+                    self.last_impact = (steps, i.impulse);
                     self.emit(EventKind::Impact(i));
                 }
             }

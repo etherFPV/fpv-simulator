@@ -217,3 +217,30 @@ fn a_switch_lowered_during_the_respawn_counts() {
     let sent = [sim.advance(&up).rc, sim.advance(&up).rc];
     assert_eq!(sent.iter().flatten().next().unwrap()[ARM_CHANNEL], 2000);
 }
+
+#[test]
+fn an_impossible_environment_is_refused() {
+    let mut sim = Sim::new(config());
+    let earth = Environment::default;
+    for env in [
+        Environment {
+            gravity: f64::NAN,
+            ..earth()
+        },
+        Environment {
+            rho: -1.0,
+            ..earth()
+        },
+        Environment {
+            sound_speed: 0.0,
+            ..earth()
+        },
+    ] {
+        assert!(sim.set_environment(env, DVec3::ZERO).is_err());
+    }
+    assert!(
+        sim.set_environment(earth(), DVec3::X * f64::INFINITY)
+            .is_err()
+    );
+    assert!(sim.set_environment(earth(), DVec3::X).is_ok());
+}

@@ -1,0 +1,350 @@
+//! API C du simulateur. Un seul symbole exporté : [`ds_get_api`].
+//!
+//! Une `DsSession` s'utilise depuis un seul thread, celui du jeu. Aucun appel n'attend la
+//! simulation, sauf `destroy`. Rust ne garde aucun pointeur reçu. Aucune erreur ne traverse
+//! la frontière : chaque fonction rend un code, et `last_error` l'explique.
+#![allow(clippy::missing_safety_doc)] // le contrat ci-dessus vaut pour toutes les fonctions
+
+mod input;
+mod session;
+mod types;
+
+pub use session::DsSession;
+use session::{Failure, attempt};
+use std::ffi::{CStr, OsStr, c_char};
+use std::os::unix::ffi::OsStrExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+pub use types::*;
+
+/// Table des fonctions. `seat` vaut toujours 0 dans cette version.
+#[repr(C)]
+pub struct DsApi {
+    pub version: u32,
+    pub size: u32,
+    /// `calibrations` : dossier des étalonnages de radio, ou NULL.
+    pub create: unsafe extern "C" fn(calibrations: *const c_char, out: *mut *mut DsSession) -> i32,
+    /// Arrête tout et attend la fin : moins de 3 s. NULL accepté.
+    pub destroy: unsafe extern "C" fn(s: *mut DsSession) -> i32,
+    /// Copie le message, terminé par un zéro. Rend sa longueur complète.
+    pub last_error:
+        unsafe extern "C" fn(s: *const DsSession, buf: *mut c_char, len: usize) -> usize,
+    /// Fichier `physics.toml`. Avant `start`.
+    pub set_vehicle:
+        unsafe extern "C" fn(s: *mut DsSession, seat: u32, toml: *const u8, len: usize) -> i32,
+    /// Fichiers `.dscol` et `course.json`. Sans décor : sol plan à l'altitude 0. Sans parcours :
+    /// départ à l'origine. Avant `start` ; la fin arrive par un événement.
+    pub load_map: unsafe extern "C" fn(
+        s: *mut DsSession,
+        dscol: *const u8,
+        dscol_len: usize,
+        course: *const u8,
+        course_len: usize,
+        request: *mut u32,
+    ) -> i32,
+    /// En vol, ignoré si le drone est armé.
+    pub set_environment: unsafe extern "C" fn(s: *mut DsSession, e: *const DsEnvironment) -> i32,
+    /// Lance Betaflight et le vol. Un échec arrive par `DS_EVENT_FAILED`.
+    pub start: unsafe extern "C" fn(
+        s: *mut DsSession,
+        betaflight: *const c_char,
+        settings: *const c_char,
+        workdir: *const c_char,
+        seed: u64,
+    ) -> i32,
+    pub set_paused: unsafe extern "C" fn(s: *mut DsSession, paused: u32) -> i32,
+    pub reset: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
+    /// Relance Betaflight après un plantage.
+    pub relaunch: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
+    /// État il y a `delay_s` secondes ; 0,016 donne un mouvement fluide.
+    pub sample: unsafe extern "C" fn(
+        s: *mut DsSession,
+        seat: u32,
+        delay_s: f64,
+        out: *mut DsSeatState,
+    ) -> i32,
+    /// `count == capacity` : il en reste peut-être.
+    pub poll_events: unsafe extern "C" fn(
+        s: *mut DsSession,
+        events: *mut DsEvent,
+        capacity: u32,
+        count: *mut u32,
+    ) -> i32,
+    pub get_stats: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsStats) -> i32,
+    /// N'écrase jamais un fichier.
+    pub start_recording: unsafe extern "C" fn(s: *mut DsSession, path: *const c_char) -> i32,
+    pub stop_recording: unsafe extern "C" fn(s: *mut DsSession) -> i32,
+    pub set_input_source: unsafe extern "C" fn(s: *mut DsSession, seat: u32, source: u32) -> i32,
+    /// 16 voies de 800 à 2200 µs, ou NULL pour simuler une radio débranchée.
+    pub set_channels:
+        unsafe extern "C" fn(s: *mut DsSession, seat: u32, channels: *const u16) -> i32,
+    /// Donne les manches au menu ou au drone. La réponse se lit dans `DsRadioState`.
+    pub set_input_owner: unsafe extern "C" fn(s: *mut DsSession, owner: u32) -> i32,
+    pub get_radio_state: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsRadioState) -> i32,
+}
+
+static API: DsApi = DsApi {
+    version: DS_API_VERSION,
+    size: size_of::<DsApi>() as u32,
+    create,
+    destroy,
+    last_error,
+    set_vehicle,
+    load_map,
+    set_environment,
+    start,
+    set_paused,
+    reset,
+    relaunch,
+    sample,
+    poll_events,
+    get_stats,
+    start_recording,
+    stop_recording,
+    set_input_source,
+    set_channels,
+    set_input_owner,
+    get_radio_state,
+};
+
+/// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
+/// demandée n'est pas exactement celle-ci.
+#[unsafe(no_mangle)]
+pub extern "C" fn ds_get_api(version: u32) -> *const DsApi {
+    if version == DS_API_VERSION {
+        &raw const API
+    } else {
+        std::ptr::null()
+    }
+}
+
+/// Appelle `f` si le pointeur et la place sont bons.
+///
+/// # Safety
+/// `s` est nul, ou vient de `create` et n'est utilisé que par ce thread.
+unsafe fn with(
+    s: *mut DsSession,
+    seat: u32,
+    f: impl FnOnce(&mut DsSession) -> Result<(), Failure>,
+) -> i32 {
+    // SAFETY: contrat de la fonction.
+    let Some(s) = (unsafe { s.as_mut() }) else {
+        return DS_ERROR_ARGUMENT;
+    };
+    attempt(s, |s| {
+        if seat != 0 {
+            return Err(Failure::Argument(
+                "Place inconnue : seule la place 0 existe",
+            ));
+        }
+        f(s)
+    })
+}
+
+/// # Safety
+/// `p` est nul ou désigne une chaîne C.
+unsafe fn path(p: *const c_char) -> Result<PathBuf, Failure> {
+    if p.is_null() {
+        return Err(Failure::Argument("Chemin manquant"));
+    }
+    // SAFETY: contrat de la fonction.
+    let bytes = unsafe { CStr::from_ptr(p) }.to_bytes();
+    Ok(PathBuf::from(OsStr::from_bytes(bytes)))
+}
+
+/// # Safety
+/// `p` est nul ou désigne `len` octets.
+unsafe fn bytes<'a>(p: *const u8, len: usize) -> &'a [u8] {
+    if p.is_null() {
+        return &[];
+    }
+    // SAFETY: contrat de la fonction.
+    unsafe { std::slice::from_raw_parts(p, len) }
+}
+
+/// # Safety
+/// `out` est nul ou modifiable.
+unsafe fn put<T>(out: *mut T, value: T) -> Result<(), Failure> {
+    if out.is_null() {
+        return Err(Failure::Argument("Destination manquante"));
+    }
+    // SAFETY: contrat de la fonction.
+    unsafe { out.write(value) };
+    Ok(())
+}
+
+unsafe extern "C" fn create(calibrations: *const c_char, out: *mut *mut DsSession) -> i32 {
+    if out.is_null() {
+        return DS_ERROR_ARGUMENT;
+    }
+    // SAFETY: nul accepté ; sinon chaîne C selon le contrat.
+    let dir = unsafe { path(calibrations) }.ok();
+    let made = catch_unwind(AssertUnwindSafe(|| Box::new(DsSession::new(dir))));
+    let (code, session) = match made {
+        Ok(s) => (DS_OK, Box::into_raw(s)),
+        Err(_) => (DS_ERROR_INTERNAL, std::ptr::null_mut()),
+    };
+    // SAFETY: non nul, et modifiable selon le contrat.
+    unsafe { out.write(session) };
+    code
+}
+
+unsafe extern "C" fn destroy(s: *mut DsSession) -> i32 {
+    if s.is_null() {
+        return DS_OK;
+    }
+    // SAFETY: vient de `create`, et l'appelant ne s'en sert plus.
+    let s = unsafe { Box::from_raw(s) };
+    match catch_unwind(AssertUnwindSafe(|| drop(s))) {
+        Ok(()) => DS_OK,
+        Err(_) => DS_ERROR_INTERNAL,
+    }
+}
+
+unsafe extern "C" fn last_error(s: *const DsSession, buf: *mut c_char, len: usize) -> usize {
+    // SAFETY: nul, ou vient de `create`.
+    let text = unsafe { s.as_ref() }.map_or("", DsSession::error);
+    if !buf.is_null() && len > 0 {
+        let n = text.floor_char_boundary(len - 1);
+        // SAFETY: n + 1 <= len octets modifiables selon le contrat.
+        unsafe {
+            buf.copy_from_nonoverlapping(text.as_ptr().cast(), n);
+            buf.add(n).write(0);
+        }
+    }
+    text.len()
+}
+
+unsafe extern "C" fn set_vehicle(s: *mut DsSession, seat: u32, toml: *const u8, len: usize) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| s.set_vehicle(bytes(toml, len))) }
+}
+
+unsafe extern "C" fn load_map(
+    s: *mut DsSession,
+    dscol: *const u8,
+    dscol_len: usize,
+    course: *const u8,
+    course_len: usize,
+    request: *mut u32,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            let id = s.load_map(bytes(dscol, dscol_len), bytes(course, course_len))?;
+            put(request, id)
+        })
+    }
+}
+
+unsafe extern "C" fn set_environment(s: *mut DsSession, e: *const DsEnvironment) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            let e = e.as_ref().ok_or(Failure::Argument("Milieu manquant"))?;
+            s.set_environment(e)
+        })
+    }
+}
+
+unsafe extern "C" fn start(
+    s: *mut DsSession,
+    betaflight: *const c_char,
+    settings: *const c_char,
+    workdir: *const c_char,
+    seed: u64,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            s.start(path(betaflight)?, path(settings)?, path(workdir)?, seed)
+        })
+    }
+}
+
+unsafe extern "C" fn set_paused(s: *mut DsSession, paused: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.order(|f| f.set_paused(paused != 0))) }
+}
+
+unsafe extern "C" fn reset(s: *mut DsSession, seat: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| s.order(|f| f.reset())) }
+}
+
+unsafe extern "C" fn relaunch(s: *mut DsSession, seat: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| s.order(|f| f.relaunch())) }
+}
+
+unsafe extern "C" fn sample(
+    s: *mut DsSession,
+    seat: u32,
+    delay_s: f64,
+    out: *mut DsSeatState,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| put(out, s.sample(delay_s)?)) }
+}
+
+unsafe extern "C" fn poll_events(
+    s: *mut DsSession,
+    events: *mut DsEvent,
+    capacity: u32,
+    count: *mut u32,
+) -> i32 {
+    // SAFETY: contrat de l'API ; au plus `capacity` écritures.
+    unsafe {
+        with(s, 0, |s| {
+            put(count, 0)?;
+            if events.is_null() {
+                return Err(Failure::Argument("Destination manquante"));
+            }
+            let mut n = 0;
+            for e in s.events(capacity as usize) {
+                events.add(n as usize).write(e);
+                n += 1;
+            }
+            put(count, n)
+        })
+    }
+}
+
+unsafe extern "C" fn get_stats(s: *mut DsSession, out: *mut DsStats) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.stats()?)) }
+}
+
+unsafe extern "C" fn start_recording(s: *mut DsSession, file: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.start_recording(&path(file)?)) }
+}
+
+unsafe extern "C" fn stop_recording(s: *mut DsSession) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.order(|f| f.stop_recording())) }
+}
+
+unsafe extern "C" fn set_input_source(s: *mut DsSession, seat: u32, source: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| s.set_input_source(source)) }
+}
+
+unsafe extern "C" fn set_channels(s: *mut DsSession, seat: u32, channels: *const u16) -> i32 {
+    // SAFETY: contrat de l'API : nul ou 16 valeurs.
+    unsafe {
+        with(s, seat, |s| {
+            s.set_channels(channels.cast::<[u16; 16]>().as_ref())
+        })
+    }
+}
+
+unsafe extern "C" fn set_input_owner(s: *mut DsSession, owner: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.set_input_owner(owner)) }
+}
+
+unsafe extern "C" fn get_radio_state(s: *mut DsSession, out: *mut DsRadioState) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.radio_state())) }
+}

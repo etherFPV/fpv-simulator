@@ -87,6 +87,7 @@ fn start(o: Options) -> Result<Flight, String> {
             seed: 1,
         },
         world_id: [0; 32],
+        gates: Vec::new(),
         betaflight: o.betaflight,
     };
     let mut session =

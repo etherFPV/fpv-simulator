@@ -133,6 +133,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "drone-cabi"
+version = "0.1.0"
+dependencies = [
+ "drone-bf-link",
+ "drone-core",
+ "drone-course",
+ "drone-params",
+ "drone-power",
+ "drone-radio",
+ "drone-runtime",
+ "dscol",
+ "glam",
+]
+
+[[package]]
 name = "drone-core"
 version = "0.1.0"
 dependencies = [
@@ -199,6 +214,7 @@ dependencies = [
  "blake3",
  "drone-bf-link",
  "drone-core",
+ "drone-course",
  "drone-params",
  "drone-power",
  "glam",

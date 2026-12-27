@@ -17,6 +17,19 @@ pub struct Environment {
     pub mach_curve: Option<MachCurve>,
 }
 
+impl Environment {
+    /// Valeurs finies et possibles. L'air et la gravité peuvent être nuls.
+    pub fn is_valid(&self) -> bool {
+        let positive = |x: f64| x.is_finite() && x > 0.0;
+        let not_negative = |x: f64| x.is_finite() && x >= 0.0;
+        not_negative(self.gravity)
+            && not_negative(self.rho)
+            && not_negative(self.thin_air_factor)
+            && positive(self.sound_speed)
+            && positive(self.battery_r_factor)
+    }
+}
+
 impl Default for Environment {
     /// Terre au niveau de la mer.
     fn default() -> Self {

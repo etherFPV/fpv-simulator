@@ -12,6 +12,7 @@ publish.workspace = true
 blake3.workspace = true
 drone-bf-link.workspace = true
 drone-core.workspace = true
+drone-course.workspace = true
 drone-params.workspace = true
 drone-power.workspace = true
 glam.workspace = true

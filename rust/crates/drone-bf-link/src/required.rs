@@ -1,7 +1,7 @@
 //! Réglages sans lesquels la simulation est fausse ou les moteurs muets.
 use crate::MspError;
 use crate::msp::MspClient;
-use crate::status::mode;
+use crate::status::{ModeRange, mode};
 use std::fmt;
 
 /// Réglages fixes, lisibles et réparables par leur nom.
@@ -17,6 +17,15 @@ const SETTINGS: [(&str, &str); 6] = [
 ];
 const FEATURE_RX_UDP: u32 = 1 << 1;
 const MIXER_QUADX: u8 = 3;
+
+const ARM_SWITCH: &str = "AUX1 seule, en position haute";
+
+/// Le jeu désarme le drone à la réapparition en baissant AUX1 : armer autrement lui échapperait.
+/// L'interrupteur physique, lui, se choisit à l'étalonnage de la radio.
+fn arms_with_aux1_high(ranges: &[ModeRange]) -> bool {
+    let mut arm = ranges.iter().filter(|r| r.mode == mode::ARM).peekable();
+    arm.peek().is_some() && arm.all(|r| r.channel == 4 && r.min_us > 1000 && r.max_us > 2000)
+}
 
 /// Ce que le drone simulé exige de Betaflight (`[bf_required]` de son fichier).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,13 +93,11 @@ impl Required {
             reversed,
             true,
         );
-        // Betaflight ne reçoit que 16 voies en UDP. La voie reste au choix du pilote.
-        let ranges = msp.mode_ranges()?;
-        let arm = ranges.iter().any(|r| r.mode == mode::ARM && r.channel < 16);
+        let arm = arms_with_aux1_high(&msp.mode_ranges()?);
         check(
             "voie d'armement",
-            "AUX1 à AUX12",
-            if arm { "AUX1 à AUX12" } else { "aucune" }.into(),
+            ARM_SWITCH,
+            if arm { ARM_SWITCH } else { "autre réglage" }.into(),
             false,
         );
         Ok(problems)
@@ -113,4 +120,33 @@ impl Required {
 
 fn on_off(on: bool) -> &'static str {
     if on { "ON" } else { "OFF" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_aux1_high_can_arm() {
+        let range = |channel, min_us, max_us| ModeRange {
+            mode: mode::ARM,
+            channel,
+            min_us,
+            max_us,
+        };
+        let other = ModeRange {
+            mode: mode::ANGLE,
+            ..range(5, 900, 2100)
+        };
+        assert!(arms_with_aux1_high(&[other, range(4, 1700, 2100)]));
+        for bad in [
+            vec![other],
+            vec![range(6, 1700, 2100)],
+            vec![range(4, 900, 1300)],
+            vec![range(4, 1700, 1900)],
+            vec![range(4, 1700, 2100), range(6, 1700, 2100)],
+        ] {
+            assert!(!arms_with_aux1_high(&bad), "{bad:?}");
+        }
+    }
 }

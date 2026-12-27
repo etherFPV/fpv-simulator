@@ -1,0 +1,207 @@
+/* Essai de la bibliothèque depuis un vrai programme C.
+ * Usage : essai BIBLIOTHEQUE DRONE.toml [BETAFLIGHT REGLAGES DOSSIER]
+ * Sans Betaflight : contrat et erreurs. Avec : un vol, puis 20 ouvertures et fermetures. */
+#define _GNU_SOURCE
+#include "drone_sim.h"
+#include <dlfcn.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+/* Mêmes valeurs que dans src/types.rs. */
+_Static_assert(sizeof(DsSeatState) == 224, "DsSeatState");
+_Static_assert(offsetof(DsSeatState, position_m) == 24, "position_m");
+_Static_assert(offsetof(DsSeatState, battery_v) == 136, "battery_v");
+_Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
+_Static_assert(sizeof(DsEvent) == 344, "DsEvent");
+_Static_assert(offsetof(DsEvent, text) == 88, "text");
+_Static_assert(sizeof(DsStats) == 104, "DsStats");
+_Static_assert(sizeof(DsEnvironment) == 64, "DsEnvironment");
+_Static_assert(sizeof(DsRadioState) == 452, "DsRadioState");
+
+static const DsApi *api;
+static DsSession *s;
+
+#define VERIFIER(x)                                                                                \
+  do {                                                                                             \
+    if (!(x)) {                                                                                    \
+      char m[512] = "";                                                                            \
+      if (s) api->last_error(s, m, sizeof m);                                                      \
+      fprintf(stderr, "ligne %d : %s\n%s\n", __LINE__, #x, m);                                     \
+      exit(1);                                                                                     \
+    }                                                                                              \
+  } while (0)
+
+static double maintenant(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return t.tv_sec + 1e-9 * t.tv_nsec;
+}
+
+static void dormir(double secondes) {
+  struct timespec t = {(time_t)secondes, (long)((secondes - (time_t)secondes) * 1e9)};
+  nanosleep(&t, NULL);
+}
+
+static char *lire(const char *chemin, size_t *n) {
+  FILE *f = fopen(chemin, "rb");
+  if (!f) exit(2);
+  char *b = malloc(1 << 20);
+  *n = fread(b, 1, 1 << 20, f);
+  fclose(f);
+  return b;
+}
+
+/* Portique de 4 m, à 1 m du sol, 1 m devant le départ. Sens : vers l'est. */
+static const char PARCOURS[] =
+    "{\"schema\":1,\"start\":{\"position_m\":[0,0,0],\"azimuth_deg\":0},\"gates\":[{\"id\":\"a\","
+    "\"kind\":\"gate\",\"center_m\":[1,0,3],\"azimuth_deg\":0,\"tilt_deg\":0,\"width_m\":4,"
+    "\"height_m\":6}],\"passes\":[{\"gate\":\"a\",\"direction\":1}],\"finish\":0,"
+    "\"default_laps\":1}";
+
+static uint32_t vus;
+static void evenements(void) {
+  DsEvent e[8];
+  uint32_t n;
+  do {
+    VERIFIER(api->poll_events(s, e, 8, &n) == DS_OK);
+    for (uint32_t i = 0; i < n; i++) {
+      vus |= 1u << e[i].kind;
+      if (e[i].text[0]) printf("  pas %llu : %s\n", (unsigned long long)e[i].step, e[i].text);
+    }
+  } while (n == 8);
+}
+#define VU(kind) (vus >> (kind) & 1)
+
+static void ouvrir(const char *toml, size_t n) {
+  VERIFIER(api->create(NULL, &s) == DS_OK && s);
+  VERIFIER(api->set_vehicle(s, 0, (const uint8_t *)toml, n) == DS_OK);
+}
+
+static void contrat(const char *toml, size_t n) {
+  uint32_t demande = 0;
+  DsSeatState etat;
+  ouvrir(toml, n);
+  VERIFIER(api->create(NULL, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->reset(NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->reset(s, 1) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->reset(s, 0) == DS_ERROR_STATE);
+  VERIFIER(api->sample(s, 0, 0.0, &etat) == DS_ERROR_STATE);
+  VERIFIER(api->set_vehicle(s, 0, (const uint8_t *)"rien", 4) == DS_ERROR_FAILED);
+  char court[8];
+  size_t long_total = api->last_error(s, court, sizeof court);
+  VERIFIER(long_total > 7 && strlen(court) <= 7);
+  DsEnvironment mars = {3.71, 0.02, 240.0, 1.0, 1.0, {0, 0, 0}};
+  VERIFIER(api->set_environment(s, &mars) == DS_OK);
+  mars.rho = -1;
+  VERIFIER(api->set_environment(s, &mars) == DS_ERROR_ARGUMENT);
+  /* Un décor piégé est refusé par un événement, et la session reste utilisable. */
+  VERIFIER(api->load_map(s, (const uint8_t *)"piege", 5, NULL, 0, &demande) == DS_OK);
+  for (int k = 0; k < 200 && !VU(DS_EVENT_REQUEST_FAILED); k++) evenements(), dormir(0.01);
+  VERIFIER(VU(DS_EVENT_REQUEST_FAILED));
+  vus = 0;
+  VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)PARCOURS, strlen(PARCOURS), &demande) == DS_OK);
+  for (int k = 0; k < 200 && !VU(DS_EVENT_REQUEST_DONE); k++) evenements(), dormir(0.01);
+  VERIFIER(VU(DS_EVENT_REQUEST_DONE));
+  DsRadioState radio;
+  VERIFIER(api->get_radio_state(s, &radio) == DS_OK);
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  VERIFIER(api->destroy(NULL) == DS_OK);
+}
+
+static void voies(uint16_t roulis, uint16_t tangage, uint16_t gaz, int arme) {
+  uint16_t c[16] = {roulis, tangage, gaz, 1500, arme ? 2000 : 1000, 2000};
+  for (int i = 6; i < 16; i++) c[i] = 1000;
+  VERIFIER(api->set_channels(s, 0, c) == DS_OK);
+}
+
+static void vol(const char *toml, size_t n, char **a) {
+  DsSeatState e;
+  uint32_t demande;
+  ouvrir(toml, n);
+  VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)PARCOURS, strlen(PARCOURS), &demande) == DS_OK);
+  for (vus = 0; !VU(DS_EVENT_REQUEST_DONE);) evenements(), dormir(0.01);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_OK);
+  VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_ERROR_STATE);
+  double debut = maintenant();
+  do {
+    dormir(0.02), evenements();
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
+    VERIFIER(maintenant() - debut < 25 && !VU(DS_EVENT_FAILED));
+  } while (e.phase != DS_PHASE_FLYING || !e.has_report || e.arming_blocks);
+  printf("Prêt à armer en %.1f s\n", maintenant() - debut);
+  voies(1500, 1500, 1000, 1);
+  for (debut = maintenant(); !e.armed; dormir(0.02)) {
+    VERIFIER(maintenant() - debut < 3);
+    api->sample(s, 0, 0.0, &e);
+  }
+  /* Gaz réglés sur la vitesse verticale, puis penché vers l'avant à travers le portique. */
+  for (debut = maintenant(); maintenant() - debut < 6 && !VU(DS_EVENT_GATE); dormir(0.01)) {
+    VERIFIER(api->sample(s, 0, 0.016, &e) == DS_OK);
+    double cible = 1.5 * (2.0 - e.position_m[2]);
+    double gaz = 1270 + 120 * (cible - e.velocity_mps[2]);
+    gaz = gaz < 1050 ? 1050 : gaz > 1600 ? 1600 : gaz;
+    voies(1500, e.position_m[2] > 1.0 ? 1650 : 1500, (uint16_t)gaz, 1);
+    evenements();
+  }
+  printf("Portique : x %.2f m, hauteur %.2f m, %.1f V, %.1f A\n", e.position_m[0], e.position_m[2],
+         e.battery_v, e.current_a);
+  VERIFIER(VU(DS_EVENT_GATE));
+  VERIFIER(api->reset(s, 0) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  dormir(1.0);
+  VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
+  VERIFIER(!e.armed && e.position_m[0] < 0.2 && e.position_m[2] < 0.2);
+  DsStats m;
+  VERIFIER(api->get_stats(s, &m) == DS_OK && m.steps > 1000);
+  debut = maintenant();
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  printf("Fermeture en %.0f ms\n", 1e3 * (maintenant() - debut));
+}
+
+static void cycles(const char *toml, size_t n, char **a) {
+  double pire = 0;
+  for (int k = 0; k < 20; k++) {
+    ouvrir(toml, n);
+    VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_OK);
+    dormir(0.05 * k); /* fermeture à tout moment du démarrage */
+    double debut = maintenant();
+    VERIFIER(api->destroy(s) == DS_OK);
+    s = NULL;
+    double d = maintenant() - debut;
+    pire = d > pire ? d : pire;
+  }
+  printf("20 cycles, fermeture la plus longue : %.0f ms\n", 1e3 * pire);
+  VERIFIER(pire < 3);
+  /* Seulement les nôtres : ceux qui travaillent dans le dossier de l'essai. */
+  char c[1024];
+  snprintf(c, sizeof c, "for p in $(pgrep -x betaflight_SITL); do readlink /proc/$p/cwd; done | grep -q '^%s'", a[2]);
+  VERIFIER(system(c) != 0);
+}
+
+int main(int argc, char **argv) {
+  if (argc != 3 && argc != 6) return 2;
+  void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+  if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
+  const DsApi *(*get)(uint32_t);
+  *(void **)&get = dlsym(lib, "ds_get_api");
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(0));
+  api = get(DS_API_VERSION);
+  VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
+  size_t n;
+  char *toml = lire(argv[2], &n);
+  contrat(toml, n);
+  if (argc == 6) {
+    vol(toml, n, argv + 3);
+    cycles(toml, n, argv + 3);
+  }
+  free(toml);
+  puts("OK");
+  return 0;
+}

@@ -13,6 +13,8 @@ use std::fmt;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::thread::{JoinHandle, sleep};
 use std::time::Duration;
 
@@ -25,6 +27,8 @@ const CHECKPOINT: u32 = 3;
 const CHECKPOINT_EVERY: u32 = 1000;
 /// Huit secondes d'avance si le disque est occupé.
 const RING: usize = 8192;
+/// Plus de mille ans de vol.
+const MAX_STEPS: u64 = 1 << 45;
 
 /// Pas : indicateurs combinés. Les voies ne sont écrites que si elles changent.
 const HAS_MOTORS: u8 = 1;
@@ -133,13 +137,17 @@ pub struct Recorder {
     checkpoints: rtrb::Producer<Checkpoint>,
     ticks: u32,
     /// File pleine : un journal troué ne se rejoue pas, il s'arrête donc là.
-    overflow: bool,
+    overflow: Arc<AtomicBool>,
 }
 
 /// Côté disque. Le fichier se ferme quand le [`Recorder`] est libéré.
 pub struct Writer(JoinHandle<io::Result<()>>);
 
 impl Writer {
+    pub fn is_finished(&self) -> bool {
+        self.0.is_finished()
+    }
+
     /// Attend que tout soit écrit.
     pub fn finish(self) -> io::Result<()> {
         self.0
@@ -155,23 +163,39 @@ impl Recorder {
         file.write_all(MAGIC)?;
         write_block(&mut file, HEADER, &header.0)?;
         file.flush()?;
+        Self::spawn(file)
+    }
+
+    fn spawn(file: BufWriter<File>) -> io::Result<(Self, Writer)> {
         let (records, from_loop) = rtrb::RingBuffer::new(RING);
         let (checkpoints, points) = rtrb::RingBuffer::new(RING / 1000 + 2);
+        let overflow = Arc::new(AtomicBool::new(false));
+        let too_slow = overflow.clone();
         let thread = std::thread::Builder::new()
             .name("drone-journal".into())
-            .spawn(move || write_all(file, from_loop, points))?;
+            .spawn(move || {
+                write_all(file, from_loop, points)?;
+                if too_slow.load(Relaxed) {
+                    return Err(io::Error::other("le disque est trop lent"));
+                }
+                Ok(())
+            })?;
         let recorder = Self {
             records,
             checkpoints,
             ticks: 0,
-            overflow: false,
+            overflow,
         };
         Ok((recorder, Writer(thread)))
     }
 
-    /// `false` : le disque n'a pas suivi, le journal s'est arrêté.
+    /// `false` : le journal s'est arrêté ; [`Writer::finish`] dit pourquoi.
     pub fn is_healthy(&self) -> bool {
-        !self.overflow
+        !self.overflow.load(Relaxed) && !self.records.is_abandoned()
+    }
+
+    fn overflow(&self) {
+        self.overflow.store(true, Relaxed);
     }
 
     /// À appeler avant [`Sim::apply`].
@@ -190,7 +214,9 @@ impl Recorder {
             self.push(Record::FirstEnvironment(first));
         }
         if self.ticks.is_multiple_of(CHECKPOINT_EVERY) {
-            self.overflow |= self.checkpoints.push(sim.checkpoint()).is_err();
+            if self.checkpoints.push(sim.checkpoint()).is_err() {
+                self.overflow();
+            }
             self.push(Record::Checkpoint);
         }
         self.push(Record::Tick(*input));
@@ -198,7 +224,9 @@ impl Recorder {
     }
 
     fn push(&mut self, r: Record) {
-        self.overflow = self.overflow || self.records.push(r).is_err();
+        if self.is_healthy() && self.records.push(r).is_err() {
+            self.overflow();
+        }
     }
 }
 
@@ -393,13 +421,19 @@ impl<'a> Replay<'a> {
 
     /// Le premier fixe le départ ; les suivants contrôlent le calcul, bit à bit.
     fn checkpoint(&mut self, content: &[u8]) -> Result<(), ReplayError> {
-        let (words, rest) = content.as_chunks::<8>();
+        if content.len() != 8 * CHECKPOINT_WORDS {
+            return Err(ReplayError::BadHeader);
+        }
+        let (words, _) = content.as_chunks::<8>();
         let words: Vec<u64> = words.iter().map(|w| u64::from_le_bytes(*w)).collect();
         let words: Checkpoint = words.try_into().map_err(|_| ReplayError::BadHeader)?;
-        debug_assert!(rest.is_empty() && content.len() == 8 * CHECKPOINT_WORDS);
         if !self.started {
             self.started = true;
             self.sim.restore(&words);
+            // Fichier forgé : les compteurs déborderaient.
+            if self.sim.steps() > MAX_STEPS || self.sim.time_s() > MAX_STEPS as f64 {
+                return Err(ReplayError::BadHeader);
+            }
         } else if self.sim.checkpoint() != words {
             let step = self.sim.steps();
             return Err(ReplayError::Diverged { step });
@@ -480,4 +514,70 @@ fn next_block<'a>(from: &mut &'a [u8]) -> Option<(u32, &'a [u8])> {
     }
     *from = at;
     Some((kind, content))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sim() -> Sim {
+        let text = include_str!("../../../../config/drones/5inch-6s.toml");
+        Sim::new(SimConfig {
+            params: DroneParams::from_toml(text).unwrap(),
+            world: World::flat(0.0),
+            env: Environment::default(),
+            wind: DVec3::ZERO,
+            start: Pose {
+                ground: DVec3::ZERO,
+                yaw: 0.0,
+            },
+            seed: 1,
+        })
+    }
+
+    #[test]
+    fn a_full_disk_is_reported() {
+        let full = File::options().write(true).open("/dev/full").unwrap();
+        let (mut r, w) = Recorder::spawn(BufWriter::new(full)).unwrap();
+        let mut sim = sim();
+        r.tick(&mut sim, &TickInput::default());
+        assert!(w.finish().is_err());
+        assert!(!r.is_healthy());
+    }
+
+    #[test]
+    fn too_many_steps_for_the_disk_is_reported() {
+        let null = File::options().write(true).open("/dev/null").unwrap();
+        let (r, w) = Recorder::spawn(BufWriter::new(null)).unwrap();
+        r.overflow();
+        assert!(!r.is_healthy());
+        drop(r);
+        assert!(w.finish().is_err());
+    }
+
+    /// Sceaux corrects, contenu absurde : refusé, sans panique.
+    #[test]
+    fn forged_checkpoints_are_refused() {
+        let mut sim = sim();
+        let header = Header::new(sim.config(), [0; 32]);
+        let forge = |words: &[u64]| {
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &header.0).unwrap();
+            let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            write_block(&mut file, CHECKPOINT, &bytes).unwrap();
+            write_block(&mut file, TICKS, &[0, 0]).unwrap();
+            let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
+            replay.run_to_end()
+        };
+        let good = sim.checkpoint();
+        assert_eq!(forge(&good), Ok(2));
+        assert_eq!(
+            forge(&[&good[..], &[0]].concat()),
+            Err(ReplayError::BadHeader)
+        );
+        assert_eq!(
+            forge(&[u64::MAX; CHECKPOINT_WORDS]),
+            Err(ReplayError::BadHeader)
+        );
+    }
 }

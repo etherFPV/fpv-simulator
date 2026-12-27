@@ -87,6 +87,13 @@ pub struct TickOutput {
     pub impact: Option<Impact>,
 }
 
+/// Manches au repos, interrupteurs en bas.
+const DISARMED: [u16; 16] = {
+    let mut c = [1000; 16];
+    (c[0], c[1], c[3]) = (1500, 1500, 1500);
+    c
+};
+
 /// Demande faite entre deux pas.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SimCommand {
@@ -95,7 +102,7 @@ pub enum SimCommand {
     Reset,
     /// Voir [`Sim::flight_controller_restarted`].
     Restarted,
-    /// Milieu et vent. Ignoré si le drone est armé.
+    /// Milieu et vent. Ignoré si le drone est armé, ou si une valeur est impossible.
     Environment(Box<(Environment, DVec3)>),
 }
 
@@ -104,11 +111,18 @@ pub const CHECKPOINT_WORDS: usize = 160;
 pub type Checkpoint = [u64; CHECKPOINT_WORDS];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EnvironmentRefused;
+pub enum EnvironmentRefused {
+    Armed,
+    /// Valeur infinie, négative ou absente.
+    Impossible,
+}
 
 impl fmt::Display for EnvironmentRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Désarmez le drone avant de changer de monde ou de météo")
+        f.write_str(match self {
+            Self::Armed => "Désarmez le drone avant de changer de monde ou de météo",
+            Self::Impossible => "Ce monde ou cette météo a des valeurs impossibles",
+        })
     }
 }
 
@@ -313,7 +327,10 @@ impl Sim {
         wind: DVec3,
     ) -> Result<(), EnvironmentRefused> {
         if self.maybe_armed() {
-            return Err(EnvironmentRefused);
+            return Err(EnvironmentRefused::Armed);
+        }
+        if !env.is_valid() || !wind.is_finite() {
+            return Err(EnvironmentRefused::Impossible);
         }
         self.impose_environment(env, wind);
         Ok(())
@@ -366,7 +383,7 @@ impl Sim {
         if self.phase == Phase::Respawning {
             // Un interrupteur levé trop tôt devra repasser en bas.
             self.arm_locked |= !input.rc.is_some_and(switch_down);
-            self.respawn.step += 1;
+            self.respawn.step = self.respawn.step.saturating_add(1);
             let k = self.respawn.step;
             let level = input.estimated_tilt.is_some_and(|t| t < LEVEL_RAD);
             if (level && k > FRESH_AFTER_STEPS) || k > SETTLE_LIMIT_STEPS {
@@ -427,8 +444,12 @@ impl Sim {
     }
 
     fn channels(&self, input: &TickInput) -> Option<[u16; 16]> {
-        // Radio débranchée, même en pause : plus rien, Betaflight passe en sécurité.
-        input.rc?;
+        // Radio débranchée, même en pause : plus rien, Betaflight passe en sécurité. Mais une
+        // réapparition désarme d'abord : sinon le drone reposé garderait ses moteurs en marche.
+        if input.rc.is_none() {
+            let send = self.phase == Phase::Respawning && self.steps.is_multiple_of(RC_EVERY);
+            return send.then_some(DISARMED);
+        }
         let mut c = self
             .sticks
             .filter(|_| self.steps.is_multiple_of(RC_EVERY))?;

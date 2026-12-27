@@ -1,0 +1,372 @@
+/* API C du simulateur. Fichier généré par scripts/essai-c.sh : ne pas le modifier. */
+
+#ifndef DRONE_SIM_H
+#define DRONE_SIM_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define DS_API_VERSION 1
+
+#define DS_OK 0
+
+/*
+ Pointeur nul, place inconnue ou valeur hors limites.
+ */
+#define DS_ERROR_ARGUMENT 1
+
+/*
+ Appel fait trop tôt ou trop tard.
+ */
+#define DS_ERROR_STATE 2
+
+/*
+ Contenu refusé ou système en échec.
+ */
+#define DS_ERROR_FAILED 3
+
+/*
+ Erreur interne : détruire la session.
+ */
+#define DS_ERROR_INTERNAL 4
+
+#define DS_PHASE_STARTING 0
+
+#define DS_PHASE_FLYING 1
+
+#define DS_PHASE_PAUSED 2
+
+/*
+ Betaflight muet : tout est figé jusqu'à sa réponse.
+ */
+#define DS_PHASE_FROZEN 3
+
+#define DS_PHASE_RESPAWNING 4
+
+/*
+ `object` : nouvelle phase.
+ */
+#define DS_EVENT_PHASE 0
+
+/*
+ `object` : objet touché ; `data` : point, normale, vitesse, impulsion.
+ */
+#define DS_EVENT_IMPACT 1
+
+/*
+ `object` : alerte de batterie.
+ */
+#define DS_EVENT_BATTERY 2
+
+/*
+ `object` : rang du portique ; `data` : fraction du pas, 1 dans le sens de l'azimut.
+ */
+#define DS_EVENT_GATE 3
+
+/*
+ Réglages enregistrés : Betaflight redémarre seul.
+ */
+#define DS_EVENT_FC_SAVED 4
+
+/*
+ Betaflight a planté : `relaunch` pour continuer.
+ */
+#define DS_EVENT_FC_CRASHED 5
+
+#define DS_EVENT_FC_SILENT 6
+
+/*
+ Réglages Betaflight inadaptés : armement bloqué.
+ */
+#define DS_EVENT_SETTINGS 7
+
+/*
+ Journal arrêté par une erreur du disque.
+ */
+#define DS_EVENT_RECORDING_STOPPED 8
+
+/*
+ Vol terminé par une erreur.
+ */
+#define DS_EVENT_FAILED 9
+
+/*
+ `object` : numéro de la demande.
+ */
+#define DS_EVENT_REQUEST_DONE 10
+
+#define DS_EVENT_REQUEST_FAILED 11
+
+/*
+ Radio trouvée, ou problème de radio.
+ */
+#define DS_EVENT_RADIO 12
+
+#define DS_BATTERY_OK 0
+
+#define DS_BATTERY_LOW 1
+
+#define DS_BATTERY_LAND 2
+
+#define DS_BATTERY_EMPTY 3
+
+#define DS_PRIORITY_NORMAL 0
+
+#define DS_PRIORITY_NICE 1
+
+#define DS_PRIORITY_REALTIME 2
+
+/*
+ Au départ : comme une radio débranchée.
+ */
+#define DS_INPUT_NONE 0
+
+/*
+ Première radio ou manette trouvée, réservée au jeu dès ce moment.
+ */
+#define DS_INPUT_RADIO 1
+
+/*
+ Voies données par `set_channels` : clavier ou essai.
+ */
+#define DS_INPUT_CALLER 2
+
+#define DS_OWNER_MENU 0
+
+#define DS_OWNER_DRONE 1
+
+#define DS_REFUSAL_NONE 0
+
+#define DS_REFUSAL_NO_DEVICE 1
+
+#define DS_REFUSAL_ARM_SWITCH 2
+
+/*
+ Remettre les gaz où ils étaient avant la pause.
+ */
+#define DS_REFUSAL_THROTTLE 3
+
+#define DS_ARM_FREE 0
+
+#define DS_ARM_FORCED_OFF 1
+
+/*
+ L'interrupteur doit repasser en bas.
+ */
+#define DS_ARM_SWITCH_LOW_FIRST 2
+
+#define DS_ARM_THROTTLE_NOT_LOW 3
+
+/*
+ Une session de jeu, avec un seul drone dans cette version.
+ */
+typedef struct DsSession DsSession;
+
+typedef struct DsEnvironment {
+  double gravity;
+  /*
+   Densité de l'air, kg/m³ ; 0 dans le vide.
+   */
+  double rho;
+  double sound_speed;
+  double battery_r_factor;
+  double thin_air_factor;
+  double wind_mps[3];
+} DsEnvironment;
+
+typedef struct DsSeatState {
+  /*
+   Numéro du pas de 1 ms.
+   */
+  uint64_t step;
+  double time_s;
+  uint32_t phase;
+  /*
+   0 : Betaflight n'a encore rien dit, `armed` et la suite ne valent rien.
+   */
+  uint32_t has_report;
+  double position_m[3];
+  /*
+   Du corps (x avant, y gauche, z haut) vers le monde.
+   */
+  double attitude_wxyz[4];
+  double velocity_mps[3];
+  /*
+   Ordre Betaflight : arrière droit, avant droit, arrière gauche, avant gauche.
+   */
+  double rotor_rad_s[4];
+  double battery_v;
+  double current_a;
+  double used_mah;
+  uint32_t battery_alert;
+  uint32_t armed;
+  uint32_t angle_mode;
+  /*
+   Bits de Betaflight ; 0 : rien n'empêche d'armer.
+   */
+  uint32_t arming_blocks;
+  /*
+   0 : radio débranchée.
+   */
+  uint32_t has_channels;
+  uint32_t sim_priority;
+  uint32_t fc_priority;
+  /*
+   µs, ordre AETR puis auxiliaires.
+   */
+  uint16_t channels[16];
+  /*
+   0 : la simulation s'est arrêtée.
+   */
+  uint32_t running;
+} DsSeatState;
+
+typedef struct DsEvent {
+  uint64_t step;
+  uint32_t kind;
+  uint32_t seat;
+  uint64_t object;
+  double data[8];
+  /*
+   Message à montrer, en français, UTF-8.
+   */
+  uint8_t text[256];
+} DsEvent;
+
+/*
+ Depuis le départ, pauses exclues.
+ */
+typedef struct DsStats {
+  uint64_t steps;
+  uint64_t replies;
+  uint64_t worst_second_replies;
+  uint64_t late_steps;
+  uint64_t slowdowns;
+  double wake_p50_us;
+  double wake_p99_us;
+  double wake_max_us;
+  double compute_p50_us;
+  double compute_p99_us;
+  uint64_t max_gap_steps;
+  uint64_t long_gaps;
+  uint64_t events_lost;
+} DsStats;
+
+typedef struct DsRadioState {
+  uint32_t connected;
+  uint32_t access_denied;
+  /*
+   0 : Unreal peut lire la radio aussi.
+   */
+  uint32_t grabbed;
+  /*
+   Manette de jeu : moins précise qu'une radio.
+   */
+  uint32_t gamepad;
+  uint32_t owner;
+  uint32_t owner_pending;
+  uint32_t owner_refusal;
+  uint32_t arm_block;
+  uint32_t has_channels;
+  uint16_t channels[16];
+  uint8_t name[128];
+  /*
+   Valeurs brutes, par code d'axe Linux.
+   */
+  int32_t raw_axes[64];
+} DsRadioState;
+
+/*
+ Table des fonctions. `seat` vaut toujours 0 dans cette version.
+ */
+typedef struct DsApi {
+  uint32_t version;
+  uint32_t size;
+  /*
+   `calibrations` : dossier des étalonnages de radio, ou NULL.
+   */
+  int32_t (*create)(const char *calibrations, struct DsSession **out);
+  /*
+   Arrête tout et attend la fin : moins de 3 s. NULL accepté.
+   */
+  int32_t (*destroy)(struct DsSession *s);
+  /*
+   Copie le message, terminé par un zéro. Rend sa longueur complète.
+   */
+  uintptr_t (*last_error)(const struct DsSession *s, char *buf, uintptr_t len);
+  /*
+   Fichier `physics.toml`. Avant `start`.
+   */
+  int32_t (*set_vehicle)(struct DsSession *s, uint32_t seat, const uint8_t *toml, uintptr_t len);
+  /*
+   Fichiers `.dscol` et `course.json`. Sans décor : sol plan à l'altitude 0. Sans parcours :
+   départ à l'origine. Avant `start` ; la fin arrive par un événement.
+   */
+  int32_t (*load_map)(struct DsSession *s,
+                      const uint8_t *dscol,
+                      uintptr_t dscol_len,
+                      const uint8_t *course,
+                      uintptr_t course_len,
+                      uint32_t *request);
+  /*
+   En vol, ignoré si le drone est armé.
+   */
+  int32_t (*set_environment)(struct DsSession *s, const struct DsEnvironment *e);
+  /*
+   Lance Betaflight et le vol. Un échec arrive par `DS_EVENT_FAILED`.
+   */
+  int32_t (*start)(struct DsSession *s,
+                   const char *betaflight,
+                   const char *settings,
+                   const char *workdir,
+                   uint64_t seed);
+  int32_t (*set_paused)(struct DsSession *s, uint32_t paused);
+  int32_t (*reset)(struct DsSession *s, uint32_t seat);
+  /*
+   Relance Betaflight après un plantage.
+   */
+  int32_t (*relaunch)(struct DsSession *s, uint32_t seat);
+  /*
+   État il y a `delay_s` secondes ; 0,016 donne un mouvement fluide.
+   */
+  int32_t (*sample)(struct DsSession *s, uint32_t seat, double delay_s, struct DsSeatState *out);
+  /*
+   `count == capacity` : il en reste peut-être.
+   */
+  int32_t (*poll_events)(struct DsSession *s,
+                         struct DsEvent *events,
+                         uint32_t capacity,
+                         uint32_t *count);
+  int32_t (*get_stats)(struct DsSession *s, struct DsStats *out);
+  /*
+   N'écrase jamais un fichier.
+   */
+  int32_t (*start_recording)(struct DsSession *s, const char *path);
+  int32_t (*stop_recording)(struct DsSession *s);
+  int32_t (*set_input_source)(struct DsSession *s, uint32_t seat, uint32_t source);
+  /*
+   16 voies de 800 à 2200 µs, ou NULL pour simuler une radio débranchée.
+   */
+  int32_t (*set_channels)(struct DsSession *s, uint32_t seat, const uint16_t *channels);
+  /*
+   Donne les manches au menu ou au drone. La réponse se lit dans `DsRadioState`.
+   */
+  int32_t (*set_input_owner)(struct DsSession *s, uint32_t owner);
+  int32_t (*get_radio_state)(struct DsSession *s, struct DsRadioState *out);
+} DsApi;
+
+#ifdef __cplusplus
+extern "C" {
+#endif // __cplusplus
+
+/*
+ Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
+ demandée n'est pas exactement celle-ci.
+ */
+const struct DsApi *ds_get_api(uint32_t version);
+
+#ifdef __cplusplus
+}  // extern "C"
+#endif  // __cplusplus
+
+#endif  /* DRONE_SIM_H */

@@ -1,0 +1,25 @@
+[package]
+name = "drone-cabi"
+description = "API C du simulateur, chargée par le plugin Unreal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+# Les essais de l'API sont en C : tests/essai.c.
+doctest = false
+
+[dependencies]
+drone-bf-link.workspace = true
+drone-core.workspace = true
+drone-course.workspace = true
+drone-params.workspace = true
+drone-power.workspace = true
+drone-radio.workspace = true
+drone-runtime.workspace = true
+dscol.workspace = true
+glam.workspace = true

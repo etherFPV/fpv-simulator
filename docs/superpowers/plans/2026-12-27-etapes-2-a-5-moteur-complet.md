@@ -63,4 +63,4 @@ enum Phase { Flying, Paused, Frozen, Respawning }
 ### Task 6: `drone-cabi`
 
 **Produces:** `ds_get_api(version)`, groupes Session, Place et Réglages ; en-tête C généré ; programme de test en C.
-- [ ] Tailles et décalages vérifiés des deux côtés ; `catch_unwind` partout ; panic provoqué ; 20 cycles sans processus restant.
+- [x] Tailles et décalages vérifiés des deux côtés ; `catch_unwind` partout ; panic provoqué ; 20 cycles sans processus restant.

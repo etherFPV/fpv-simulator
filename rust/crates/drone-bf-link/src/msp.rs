@@ -23,6 +23,8 @@ const MSP2_CLI_SETTING: u16 = 0x3010;
 const MSP2_CLI_COMMAND: u16 = 0x3012;
 
 const HEADER: usize = 8;
+/// Essais d'une commande dont la réponse arrive abîmée ou incomplète.
+const TRIES: usize = 3;
 /// Bien plus que la plus longue réponse de Betaflight.
 const MAX_PAYLOAD: usize = 8192;
 
@@ -217,7 +219,27 @@ impl MspClient {
         self.setting_exchange(name, &format!("{name} = {value}"))
     }
 
+    /// Refait un échange perdu. Le thread réseau de Betaflight SITL vide son tampon d'envoi
+    /// pendant qu'il se remplit, sans verrou : une longue réponse perd parfois des octets.
+    /// Seulement pour des demandes qu'on peut répéter sans changer le résultat.
+    fn retry<T>(
+        &mut self,
+        mut exchange: impl FnMut(&mut Self) -> Result<T, MspError>,
+    ) -> Result<T, MspError> {
+        for _ in 1..TRIES {
+            match exchange(self) {
+                Err(MspError::BadFrame(_) | MspError::Timeout) => {}
+                result => return result,
+            }
+        }
+        exchange(self)
+    }
+
     fn setting_exchange(&mut self, name: &str, request: &str) -> Result<String, MspError> {
+        self.retry(|c| c.setting_once(name, request))
+    }
+
+    fn setting_once(&mut self, name: &str, request: &str) -> Result<String, MspError> {
         let payload = self.request(MSP2_CLI_SETTING, request.as_bytes())?;
         let text = String::from_utf8_lossy(&payload);
         match text.trim_end_matches('\0').split_once('=') {
@@ -227,8 +249,12 @@ impl MspClient {
     }
 
     /// Exécute une ligne de commande de Betaflight et rend son texte. Refusé si l'onglet CLI de
-    /// Configurator est ouvert.
+    /// Configurator est ouvert. Une réponse perdue fait répéter la commande.
     pub fn cli(&mut self, line: &str) -> Result<String, MspError> {
+        self.retry(|c| c.cli_once(line))
+    }
+
+    fn cli_once(&mut self, line: &str) -> Result<String, MspError> {
         let mut text = Vec::new();
         loop {
             let mut request = line.as_bytes().to_vec();
@@ -365,5 +391,38 @@ mod tests {
         assert_eq!(msp.attitude().unwrap().heading_deg, 90.0);
         drop(msp);
         fake.join().unwrap();
+    }
+
+    /// Betaflight SITL perd parfois des octets d'une longue réponse : la commande est refaite.
+    #[test]
+    fn a_damaged_answer_to_a_command_is_asked_again_from_the_start() {
+        let server = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let fake = std::thread::spawn(move || {
+            let page = |text: &[u8]| {
+                let mut payload = vec![6, 0, 0];
+                payload.extend(text);
+                reply(MSP2_CLI_COMMAND, &payload)
+            };
+            let mut requests = Vec::new();
+            let mut cut = page(b"def");
+            cut.remove(9);
+            for answers in [vec![page(b"abc"), cut], vec![page(b"abc"), page(b"def")]] {
+                let (mut client, _) = server.accept().unwrap();
+                for a in answers {
+                    let mut request = [0; 64];
+                    let n = client.read(&mut request).unwrap();
+                    requests.push(n);
+                    client.write_all(&a).unwrap();
+                }
+                let _ = client.read(&mut [0; 9]);
+            }
+            requests
+        });
+        let mut msp = MspClient::connect(port, Duration::from_millis(100)).unwrap();
+        assert_eq!(msp.cli("diff").unwrap(), "abcdef");
+        drop(msp);
+        // Première page, suite, puis tout depuis le début.
+        assert_eq!(fake.join().unwrap(), [13, 16, 13, 16]);
     }
 }

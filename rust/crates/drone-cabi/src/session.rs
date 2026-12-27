@@ -1,0 +1,461 @@
+//! La session vue par l'appelant : préparation, vol, événements.
+use crate::input::Input;
+use crate::types::*;
+use drone_bf_link::{Priority, SitlPaths};
+use drone_core::{Environment, World};
+use drone_course::{Course, map_hash};
+use drone_params::DroneParams;
+use drone_power::BatteryAlert;
+use drone_radio::{ArmBlock, Owner, OwnerRefusal};
+use drone_runtime::{Event, EventKind, Phase, Pose, Session, SessionConfig, SimConfig};
+use dscol::Scene;
+use glam::DVec3;
+use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::thread::JoinHandle;
+
+pub enum Failure {
+    Argument(&'static str),
+    State(&'static str),
+    Failed(String),
+}
+
+struct Map {
+    world: World,
+    id: [u8; 32],
+    course: Option<Course>,
+}
+
+/// Une session de jeu, avec un seul drone dans cette version.
+pub struct DsSession {
+    /// Avant `input` : le vol s'arrête avant la radio.
+    flight: Option<Session>,
+    input: Input,
+    vehicle: Option<DroneParams>,
+    env: Environment,
+    wind: DVec3,
+    map: Map,
+    loading: Option<(u32, JoinHandle<Result<Map, String>>)>,
+    requests: u32,
+    events: VecDeque<DsEvent>,
+    error: String,
+}
+
+/// Suit `f` et garde l'explication d'un échec.
+pub fn attempt(s: &mut DsSession, f: impl FnOnce(&mut DsSession) -> Result<(), Failure>) -> i32 {
+    let (code, text) = match catch_unwind(AssertUnwindSafe(|| f(s))) {
+        Ok(Ok(())) => return DS_OK,
+        Ok(Err(Failure::Argument(t))) => (DS_ERROR_ARGUMENT, t.to_string()),
+        Ok(Err(Failure::State(t))) => (DS_ERROR_STATE, t.to_string()),
+        Ok(Err(Failure::Failed(t))) => (DS_ERROR_FAILED, t),
+        Err(_) => (
+            DS_ERROR_INTERNAL,
+            "Erreur interne du simulateur : relancez le vol".into(),
+        ),
+    };
+    s.error = text;
+    code
+}
+
+impl DsSession {
+    pub fn new(calibrations: Option<PathBuf>) -> Self {
+        Self {
+            flight: None,
+            input: Input::new(calibrations),
+            vehicle: None,
+            env: Environment::default(),
+            wind: DVec3::ZERO,
+            map: Map {
+                world: World::flat(0.0),
+                id: map_hash(&[], &[]),
+                course: None,
+            },
+            loading: None,
+            requests: 0,
+            events: VecDeque::new(),
+            error: String::new(),
+        }
+    }
+
+    pub fn error(&self) -> &str {
+        &self.error
+    }
+
+    fn preparing(&self) -> Result<(), Failure> {
+        if self.flight.is_some() {
+            return Err(Failure::State("Le vol a déjà commencé"));
+        }
+        if self.loading.is_some() {
+            return Err(Failure::State("Le décor se charge encore"));
+        }
+        Ok(())
+    }
+
+    fn flight(&mut self) -> Result<&mut Session, Failure> {
+        self.flight
+            .as_mut()
+            .ok_or(Failure::State("Le vol n'a pas commencé"))
+    }
+
+    pub fn set_vehicle(&mut self, toml: &[u8]) -> Result<(), Failure> {
+        self.preparing()?;
+        let text = str::from_utf8(toml).map_err(|e| Failure::Failed(e.to_string()))?;
+        let params = DroneParams::from_toml(text).map_err(|e| Failure::Failed(e.to_string()))?;
+        self.vehicle = Some(params);
+        Ok(())
+    }
+
+    pub fn load_map(&mut self, dscol: &[u8], course: &[u8]) -> Result<u32, Failure> {
+        self.preparing()?;
+        let (dscol, course) = (dscol.to_vec(), course.to_vec());
+        let thread = std::thread::Builder::new()
+            .name("decor".into())
+            .spawn(move || load(&dscol, &course))
+            .map_err(|e| Failure::Failed(e.to_string()))?;
+        self.requests += 1;
+        self.loading = Some((self.requests, thread));
+        Ok(self.requests)
+    }
+
+    pub fn set_environment(&mut self, e: &DsEnvironment) -> Result<(), Failure> {
+        let wind = DVec3::from_array(e.wind_mps);
+        let env = Environment {
+            gravity: e.gravity,
+            rho: e.rho,
+            sound_speed: e.sound_speed,
+            battery_r_factor: e.battery_r_factor,
+            thin_air_factor: e.thin_air_factor,
+            mach_curve: None,
+        };
+        if !env.is_valid() || !wind.is_finite() {
+            return Err(Failure::Argument("Milieu impossible"));
+        }
+        self.env = env;
+        self.wind = wind;
+        if self.flight.is_some() {
+            let env = self.env.clone();
+            self.order(|f| f.set_environment(env, wind))?;
+        }
+        Ok(())
+    }
+
+    pub fn start(
+        &mut self,
+        elf: PathBuf,
+        config: PathBuf,
+        workdir: PathBuf,
+        seed: u64,
+    ) -> Result<(), Failure> {
+        self.preparing()?;
+        let params = self
+            .vehicle
+            .clone()
+            .ok_or(Failure::State("Aucun drone choisi"))?;
+        let course = self.map.course.as_ref();
+        let start = course.map_or(
+            Pose {
+                ground: DVec3::ZERO,
+                yaw: 0.0,
+            },
+            |c| Pose {
+                ground: DVec3::from_array(c.start.position_m),
+                yaw: c.start.azimuth_deg.to_radians(),
+            },
+        );
+        let config = SessionConfig {
+            sim: SimConfig {
+                params,
+                world: self.map.world.clone(),
+                env: self.env.clone(),
+                wind: self.wind,
+                start,
+                seed,
+            },
+            world_id: self.map.id,
+            gates: course.map(|c| c.gates.clone()).unwrap_or_default(),
+            betaflight: SitlPaths {
+                elf,
+                config,
+                workdir,
+            },
+        };
+        let flight = Session::start(config, self.input.reader());
+        self.flight = Some(flight.map_err(|e| Failure::Failed(e.to_string()))?);
+        Ok(())
+    }
+
+    /// Demande suivie au pas suivant.
+    pub fn order(&mut self, f: impl FnOnce(&mut Session) -> bool) -> Result<(), Failure> {
+        if f(self.flight()?) {
+            Ok(())
+        } else {
+            Err(Failure::Failed("Trop de demandes en attente".into()))
+        }
+    }
+
+    pub fn start_recording(&mut self, path: &Path) -> Result<(), Failure> {
+        match self.flight()?.start_recording(path) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Failure::Failed("Trop de demandes en attente".into())),
+            Err(e) => Err(Failure::Failed(format!("{} : {e}", path.display()))),
+        }
+    }
+
+    pub fn sample(&mut self, delay_s: f64) -> Result<DsSeatState, Failure> {
+        if !(0.0..=1.0).contains(&delay_s) {
+            return Err(Failure::Argument("Retard entre 0 et 1 s attendu"));
+        }
+        let f = self.flight()?;
+        let pose = f.sample(delay_s);
+        let [sim_priority, fc_priority] = f.priorities().map(|p| match p {
+            Priority::Normal => DS_PRIORITY_NORMAL,
+            Priority::Nice => DS_PRIORITY_NICE,
+            Priority::Realtime => DS_PRIORITY_REALTIME,
+        });
+        let running = f.is_running();
+        let v = f.snapshot();
+        let q = pose.attitude;
+        Ok(DsSeatState {
+            step: pose.step,
+            time_s: v.time_s,
+            phase: phase(v.phase),
+            has_report: (v.fc.seq > 0).into(),
+            position_m: pose.position.to_array(),
+            attitude_wxyz: [q.w, q.x, q.y, q.z],
+            velocity_mps: pose.velocity.to_array(),
+            rotor_rad_s: pose.omega,
+            battery_v: v.battery_v,
+            current_a: v.current_a,
+            used_mah: v.used_mah,
+            battery_alert: alert(v.alert),
+            armed: v.fc.armed.into(),
+            angle_mode: v.fc.angle_mode.into(),
+            arming_blocks: v.fc.blocks.0,
+            has_channels: v.channels.is_some().into(),
+            sim_priority,
+            fc_priority,
+            channels: v.channels.unwrap_or_default(),
+            running: running.into(),
+        })
+    }
+
+    pub fn events(&mut self, max: usize) -> impl Iterator<Item = DsEvent> + '_ {
+        if let Some((id, thread)) = self.loading.take_if(|(_, t)| t.is_finished()) {
+            let loaded = thread
+                .join()
+                .unwrap_or_else(|_| Err("Erreur interne pendant le chargement du décor".into()));
+            let (kind, text) = match loaded {
+                Ok(map) => {
+                    self.map = map;
+                    (DS_EVENT_REQUEST_DONE, String::new())
+                }
+                Err(e) => (DS_EVENT_REQUEST_FAILED, e),
+            };
+            self.events.push_back(event(0, kind, id.into(), &text));
+        }
+        let radio = self.input.news().map(|t| event(0, DS_EVENT_RADIO, 0, &t));
+        self.events.extend(radio);
+        if let Some(f) = &mut self.flight {
+            self.events.extend(f.poll_events().iter().map(convert));
+        }
+        let n = max.min(self.events.len());
+        self.events.drain(..n)
+    }
+
+    pub fn stats(&mut self) -> Result<DsStats, Failure> {
+        let s = self.flight()?.stats();
+        Ok(DsStats {
+            steps: s.steps,
+            replies: s.replies,
+            worst_second_replies: s.worst_second_replies,
+            late_steps: s.late_steps,
+            slowdowns: s.slowdowns,
+            wake_p50_us: s.wake_p50_us,
+            wake_p99_us: s.wake_p99_us,
+            wake_max_us: s.wake_max_us,
+            compute_p50_us: s.compute_p50_us,
+            compute_p99_us: s.compute_p99_us,
+            max_gap_steps: s.max_gap_steps,
+            long_gaps: s.long_gaps,
+            events_lost: s.events_lost,
+        })
+    }
+
+    pub fn set_input_source(&mut self, source: u32) -> Result<(), Failure> {
+        if !matches!(source, DS_INPUT_NONE | DS_INPUT_RADIO | DS_INPUT_CALLER) {
+            return Err(Failure::Argument("Source de voies inconnue"));
+        }
+        let set = self.input.set_source(source);
+        set.map_err(|e| Failure::Failed(e.to_string()))
+    }
+
+    pub fn set_channels(&mut self, channels: Option<&[u16; 16]>) -> Result<(), Failure> {
+        if channels.is_some_and(|c| c.iter().any(|x| !(800..=2200).contains(x))) {
+            return Err(Failure::Argument("Voies de 800 à 2200 µs attendues"));
+        }
+        self.input.set_caller(channels.copied());
+        Ok(())
+    }
+
+    pub fn set_input_owner(&mut self, owner: u32) -> Result<(), Failure> {
+        let owner = match owner {
+            DS_OWNER_MENU => Owner::Menu,
+            DS_OWNER_DRONE => Owner::Drone,
+            _ => return Err(Failure::Argument("Destinataire inconnu")),
+        };
+        match &*self.input.radio() {
+            Some(r) => r.thread.request_owner(owner),
+            None => return Err(Failure::State("Aucune radio ni manette branchée")),
+        }
+        Ok(())
+    }
+
+    pub fn radio_state(&self) -> DsRadioState {
+        let radio = self.input.radio();
+        let status = radio.as_ref().map(|r| r.thread.status());
+        let status = status.unwrap_or_default();
+        DsRadioState {
+            connected: status.connected.into(),
+            access_denied: status.access_denied.into(),
+            grabbed: status.grabbed.into(),
+            gamepad: radio.as_ref().is_some_and(|r| r.gamepad).into(),
+            owner: match status.owner {
+                Owner::Menu => DS_OWNER_MENU,
+                Owner::Drone => DS_OWNER_DRONE,
+            },
+            owner_pending: status.owner_pending.into(),
+            owner_refusal: match status.owner_refusal {
+                None => DS_REFUSAL_NONE,
+                Some(OwnerRefusal::NoDevice) => DS_REFUSAL_NO_DEVICE,
+                Some(OwnerRefusal::ArmSwitchNotLow) => DS_REFUSAL_ARM_SWITCH,
+                Some(OwnerRefusal::ThrottleNotAligned { .. }) => DS_REFUSAL_THROTTLE,
+            },
+            arm_block: match status.arm_block {
+                None => DS_ARM_FREE,
+                Some(ArmBlock::Forced) => DS_ARM_FORCED_OFF,
+                Some(ArmBlock::SwitchMustGoLow) => DS_ARM_SWITCH_LOW_FIRST,
+                Some(ArmBlock::ThrottleNotLow) => DS_ARM_THROTTLE_NOT_LOW,
+            },
+            has_channels: status.channels.is_some().into(),
+            channels: status.channels.unwrap_or_default(),
+            name: text(radio.as_ref().map_or("", |r| &r.name)),
+            raw_axes: std::array::from_fn(|i| status.raw.axis(i as u16)),
+        }
+    }
+}
+
+impl Drop for DsSession {
+    fn drop(&mut self) {
+        // La bibliothèque peut être déchargée ensuite : aucun thread ne doit rester.
+        if let Some((_, t)) = self.loading.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn load(dscol: &[u8], course: &[u8]) -> Result<Map, String> {
+    let world = if dscol.is_empty() {
+        World::flat(0.0)
+    } else {
+        let scene = Scene::from_bytes(dscol).map_err(|e| e.to_string())?;
+        World::from_scene(&scene).map_err(|e| e.to_string())?
+    };
+    let parsed = if course.is_empty() {
+        None
+    } else {
+        let text = str::from_utf8(course).map_err(|e| e.to_string())?;
+        Some(Course::from_json(text).map_err(|e| e.to_string())?)
+    };
+    Ok(Map {
+        world,
+        id: map_hash(dscol, course),
+        course: parsed,
+    })
+}
+
+fn phase(p: Phase) -> u32 {
+    match p {
+        Phase::Starting => DS_PHASE_STARTING,
+        Phase::Flying => DS_PHASE_FLYING,
+        Phase::Paused => DS_PHASE_PAUSED,
+        Phase::Frozen => DS_PHASE_FROZEN,
+        Phase::Respawning => DS_PHASE_RESPAWNING,
+    }
+}
+
+fn alert(a: BatteryAlert) -> u32 {
+    match a {
+        BatteryAlert::None => DS_BATTERY_OK,
+        BatteryAlert::Low => DS_BATTERY_LOW,
+        BatteryAlert::Land => DS_BATTERY_LAND,
+        BatteryAlert::Empty => DS_BATTERY_EMPTY,
+    }
+}
+
+/// Texte terminé par un zéro, coupé entre deux caractères s'il est trop long.
+fn text<const N: usize>(t: &str) -> [u8; N] {
+    let n = t.floor_char_boundary(N - 1);
+    let mut out = [0; N];
+    out[..n].copy_from_slice(&t.as_bytes()[..n]);
+    out
+}
+
+fn event(step: u64, kind: u32, object: u64, message: &str) -> DsEvent {
+    DsEvent {
+        step,
+        kind,
+        seat: 0,
+        object,
+        data: [0.0; 8],
+        text: text(message),
+    }
+}
+
+fn convert(e: &Event) -> DsEvent {
+    let make = |kind, object: u64, message: &str| event(e.step, kind, object, message);
+    match &e.kind {
+        EventKind::Phase(p) => make(DS_EVENT_PHASE, phase(*p).into(), ""),
+        EventKind::Impact(i) => {
+            let (p, n) = (i.point, i.normal);
+            DsEvent {
+                data: [p.x, p.y, p.z, n.x, n.y, n.z, i.speed, i.impulse],
+                ..make(DS_EVENT_IMPACT, i.object_id, "")
+            }
+        }
+        EventKind::Battery(a) => make(DS_EVENT_BATTERY, alert(*a).into(), ""),
+        EventKind::Gate { index, crossing } => {
+            let mut out = make(DS_EVENT_GATE, *index as u64, "");
+            out.data[0] = crossing.t;
+            out.data[1] = f64::from(u8::from(crossing.forward));
+            out
+        }
+        EventKind::FlightControllerSaved => make(DS_EVENT_FC_SAVED, 0, ""),
+        EventKind::FlightControllerCrashed(t) => make(DS_EVENT_FC_CRASHED, 0, t),
+        EventKind::FlightControllerSilent(t) => make(DS_EVENT_FC_SILENT, 0, t),
+        EventKind::Settings(p) => {
+            let all: Vec<String> = p.iter().map(ToString::to_string).collect();
+            make(DS_EVENT_SETTINGS, 0, &all.join("\n"))
+        }
+        EventKind::RecordingStopped(t) => make(DS_EVENT_RECORDING_STOPPED, 0, t),
+        EventKind::Failed(t) => make(DS_EVENT_FAILED, 0, t),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_becomes_an_error_code_and_the_session_survives() {
+        let mut s = DsSession::new(None);
+        assert_eq!(attempt(&mut s, |_| panic!("essai")), DS_ERROR_INTERNAL);
+        assert!(s.error().contains("Erreur interne"));
+        assert_eq!(attempt(&mut s, |_| Ok(())), DS_OK);
+    }
+
+    #[test]
+    fn long_text_is_cut_between_characters() {
+        assert_eq!(&text::<8>("ééééé"), "ééé\0\0".as_bytes());
+    }
+}
