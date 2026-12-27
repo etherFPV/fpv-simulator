@@ -10,8 +10,10 @@ publish.workspace = true
 
 [dependencies]
 blake3.workspace = true
+content-id.workspace = true
 drone-course.workspace = true
 dscol.workspace = true
 libm.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }

@@ -1,4 +1,7 @@
 //! Commande `drone-map`.
+mod drones;
+mod mcp;
+mod tools;
 mod workspace;
 
 use drone_params::DroneParams;
@@ -19,18 +22,21 @@ drone-map <commande>
   objects ID [--rev N]               objets du décor à retoucher : clé, empreinte, position
   engine-update ID --base N          passe la carte au générateur installé
   generate ID [--rev N] [--apercu]   affiche l'identifiant et le dossier de la carte générée
-  check ID --drone FICHIER [--rev N]
-                                     contrôle le parcours pour ce drone (physics.toml) et affiche le
+  check ID --drone DRONE [--rev N]
+                                     contrôle le parcours pour ce drone et affiche le
                                      rapport ; en échec si le parcours est refusé
-  render ID SORTIE.png --drone FICHIER [--rev N]
+  render ID SORTIE.png --drone DRONE [--rev N]
                                      dessine le plan, une coupe et deux vues, avec le tracé et les
                                      problèmes
-  publish ID VERSION --build B [--drone FICHIER] [--extension E]
+  publish ID VERSION --build B [--drone DRONE] [--extension E]
                                      publie la dernière révision, déjà générée en version finale ;
                                      contrôlée pour ce drone, sinon marquée « non contrôlée » ;
                                      pour l'extension E, sinon pour cette machine (local)
   verify DOSSIER                     contrôle un paquet
+  mcp [--delai S] [--memoire MIO]    serveur pour un agent IA, par l'entrée et la sortie standard ;
+                                     limites d'un appel : 600 s et 8192 Mio au départ
 
+  DRONE                  5inch-6s, reference-5inch-6s, whoop-65-1s, ou une fiche physics.toml
   FICHIER                16 Mio au plus ; - pour l'entrée standard
   --workspace DOSSIER    ~/.local/share/drone-simul ; refusé dans un dépôt git relié à un serveur
   --motif TEXTE          raison de la modification, notée dans le journal
@@ -56,8 +62,9 @@ Un refus s'écrit « CODE : explication » sur la sortie d'erreur, avec le code 
   ID_COLLISION       deux objets de même identifiant : en renommer un
   NOT_FINAL          aperçu : generate sans --apercu
   STALE_BUILD        la carte a changé : generate de nouveau
+  OVERRIDE_CONFLICT  retouche dont l'objet a changé
+  LOCKED             élément verrouillé : le déverrouiller d'abord
   VALIDATION_FAILED  parcours refusé par le contrôle : voir check
-  CONFLICT           retouche dont l'objet a changé
   VERSION_EXISTS     numéro déjà publié avec un autre contenu
   BAD_PACKAGE        paquet abîmé ou incohérent";
 
@@ -79,6 +86,7 @@ struct Args {
     workspace: Option<PathBuf>,
     why: String,
     preview: bool,
+    limits: mcp::Limits,
 }
 
 fn usage(message: impl Into<String>) -> Refusal {
@@ -105,7 +113,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
         let missing = || usage(format!("{word} : valeur absente"));
         let value = list.next().ok_or_else(missing)?;
         let number = || {
-            let bad = |_| usage(format!("{word} : numéro de révision attendu"));
+            let bad = |_| usage(format!("{word} : nombre entier attendu"));
             value.parse().map_err(bad)
         };
         match word.as_str() {
@@ -115,6 +123,8 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
             "--extension" => a.extension = Some(value),
             "--drone" => a.drone = Some(value.into()),
             "--workspace" => a.workspace = Some(value.into()),
+            "--delai" => a.limits.seconds = u64::from(number()?.max(1)),
+            "--memoire" => a.limits.memory_mib = u64::from(number()?.max(1)),
             "--motif" => a.why = value,
             _ => return Err(usage(format!("option inconnue : {word}"))),
         }
@@ -173,7 +183,11 @@ fn shown(text: &str) -> String {
     out
 }
 
+/// Drone livré, par son nom, ou fiche dans un fichier.
 fn drone(path: &Path) -> Result<DroneParams, Refusal> {
+    if let Some(known) = path.to_str().and_then(drones::known) {
+        return known;
+    }
     let bad = |e: String| Refusal::new("INVALID_OP", format!("{} : {e}", path.display()));
     DroneParams::from_toml(&text(&path.to_string_lossy())?).map_err(|e| bad(e.to_string()))
 }
@@ -188,6 +202,8 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "generate" => &["--rev", "--apercu"],
         "check" | "render" => &["--rev", "--drone"],
         "publish" => &["--build", "--extension", "--drone"],
+        "mcp" => &["--delai", "--memoire"],
+        "mcp-appel" => &["--memoire"],
         _ => &[],
     };
     let useless = |o: &&String| *o != "--workspace" && !allowed.contains(&o.as_str());
@@ -235,13 +251,14 @@ fn run(a: &Args) -> Result<String, Refusal> {
             status(&p)
         )));
     }
-    let open = || Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?);
+    let folder = || a.workspace.clone().map_or_else(default_folder, Ok);
+    let open = || Workspace::open(&folder()?);
     let base = || {
         a.base
             .ok_or_else(|| usage("--base N : révision de départ obligatoire"))
     };
     let wanted = || {
-        let missing = || usage("--drone FICHIER : fiche du drone obligatoire");
+        let missing = || usage("--drone DRONE : obligatoire");
         drone(a.drone.as_deref().ok_or_else(missing)?)
     };
     Ok(match words[..] {
@@ -270,7 +287,9 @@ fn run(a: &Args) -> Result<String, Refusal> {
         ["objects", id] => {
             let line = |o: &map_core::Listed| {
                 let [x, y, z] = o.position_m;
-                format!("{}\t{}\t{x} {y} {z}\n", o.key, o.fingerprint)
+                // Un ajout n'a pas d'objet d'origine.
+                let print = o.fingerprint.as_deref().unwrap_or("-");
+                format!("{}\t{print}\t{x} {y} {z}\n", o.key)
             };
             open()?.objects(id, a.rev)?.iter().map(line).collect()
         }
@@ -283,14 +302,14 @@ fn run(a: &Args) -> Result<String, Refusal> {
                 Quality::Final
             };
             let made = open()?.generate(id, a.rev, quality)?;
-            for c in &made.conflicts {
+            for c in &made.build.conflicts {
                 let (id, target, reason) = (&c.id, &c.target, c.reason);
                 warn(&format!(
                     "retouche {id} non appliquée : {target} : {reason}"
                 ));
             }
             warn("parcours non contrôlé : voir drone-map check");
-            format!("{}\t{}\n", made.id, made.dir.display())
+            format!("{}\t{}\n", made.build.id, made.dir.display())
         }
         ["check", id] => {
             let report = open()?.check(id, a.rev, &wanted()?)?.3.report;
@@ -304,7 +323,7 @@ fn run(a: &Args) -> Result<String, Refusal> {
             format!("{text}\n")
         }
         ["render", id, file] => {
-            let image = open()?.render(id, a.rev, &wanted()?)?;
+            let image = open()?.render(id, a.rev, &wanted()?)?.3;
             std::fs::write(file, image).map_err(|e| Refusal::new("IO", format!("{file} : {e}")))?;
             format!("{file}\n")
         }
@@ -317,6 +336,9 @@ fn run(a: &Args) -> Result<String, Refusal> {
             warn(&status(&Package::read(&dir)?));
             format!("{}\n", dir.display())
         }
+        ["mcp"] => mcp::serve(&folder()?, a.limits).map(|()| String::new())?,
+        // Lancée par `mcp`, pour un seul appel.
+        ["mcp-appel", tool] => mcp::one_call(tool, folder()?, a.limits)?,
         [] | ["help"] => format!("{HELP}\n"),
         _ => {
             return Err(usage(

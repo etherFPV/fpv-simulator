@@ -260,23 +260,12 @@ fn filled(value: &str, field: &str) -> Result<(), CatalogError> {
 fn check_title(t: &Title, of: &str) -> Result<(), CatalogError> {
     for text in [&t.fr, &t.en] {
         filled(text, &format!("{of} : title"))?;
-        if text.chars().count() > MAX_TITLE || text.chars().any(hidden) {
+        if !content_id::is_line(text, MAX_TITLE) {
             let message = format!("{of} : titre de {MAX_TITLE} caractères affichables au plus");
             return Err(bad(message));
         }
     }
     Ok(())
-}
-
-/// Caractère de contrôle, invisible, ou qui change le sens de lecture (Unicode :
-/// `Default_Ignorable_Code_Point`, séparateurs de ligne et annotations).
-fn hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}'
-            | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
-            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
-            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
-            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// Chemin ASCII, relatif, sans détour, que Windows accepte aussi.

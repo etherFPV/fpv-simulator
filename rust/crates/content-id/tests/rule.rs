@@ -1,4 +1,4 @@
-use content_id::{ContentId, IdError, check_extension, check_part};
+use content_id::{ContentId, IdError, check_extension, check_part, is_line, visible};
 
 #[test]
 fn only_well_written_identifiers_are_accepted() {
@@ -36,4 +36,14 @@ fn local_is_not_an_extension() {
     assert!(check_extension("Mars").is_err());
     check_extension("etherfpv.base").unwrap();
     check_part("local").unwrap();
+}
+
+#[test]
+fn hidden_characters_are_refused_or_shown() {
+    for text in ["a\u{200b}", "\u{202e}a", "a\nb", "\u{e0041}"] {
+        assert!(!is_line(text, 64), "{text:?}");
+    }
+    assert!(is_line("Forêt « été » 5\"", 64));
+    assert!(!is_line("abc", 2));
+    assert_eq!(visible("é\u{202e}\nb"), "é\\u{202e}\nb");
 }

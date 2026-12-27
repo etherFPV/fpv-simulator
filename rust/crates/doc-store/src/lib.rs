@@ -7,11 +7,24 @@ mod error;
 
 pub use error::StoreError;
 
+use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
+
+/// Journal de toutes les écritures, à côté des documents.
+const JOURNAL: &str = "journal.jsonl";
+
+/// Écriture d'une révision, telle que notée dans le journal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub unix_s: u64,
+    pub id: String,
+    pub rev: u32,
+    pub why: String,
+}
 
 #[derive(Debug)]
 pub struct Store {
@@ -108,9 +121,29 @@ impl Store {
         Ok(ids)
     }
 
+    /// Écritures notées pour ce document, de la plus ancienne à la plus récente. Une ligne abîmée
+    /// est ignorée.
+    pub fn history(&self, id: &str) -> Result<Vec<Note>, StoreError> {
+        self.head(id)?;
+        let path = self.root.join(JOURNAL);
+        let file = match options().read(true).open(&path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
+            file => file.map_err(io(&path))?,
+        };
+        let mut notes = vec![];
+        for line in BufReader::new(file).split(b'\n') {
+            let line = line.map_err(io(&path))?;
+            let note = serde_json::from_slice::<Note>(&line).ok();
+            notes.extend(note.filter(|n| n.id == id));
+        }
+        Ok(notes)
+    }
+
     fn dir(&self, id: &str) -> Result<PathBuf, StoreError> {
-        let allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
-        if !(1..=64).contains(&id.len()) || !id.bytes().all(allowed) {
+        let allowed = |b: u8| b.is_ascii_alphanumeric() || b"_-.".contains(&b);
+        // Un nom caché ou celui du journal gênerait le dossier lui-même.
+        let reserved = id.starts_with('.') || id == JOURNAL;
+        if !(1..=64).contains(&id.len()) || !id.bytes().all(allowed) || reserved {
             return Err(StoreError::BadId(id.into()));
         }
         Ok(self.root.join(id))
@@ -169,12 +202,17 @@ impl Store {
         let date = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let line = serde_json::json!({ "unix_s": date, "id": id, "rev": rev, "why": why });
+        let line = serde_json::json!(Note {
+            unix_s: date,
+            id: id.into(),
+            rev,
+            why: why.into(),
+        });
         // Une seule écriture en fin de fichier : deux programmes ne mélangent pas leurs lignes.
         let _ = options()
             .create(true)
             .append(true)
-            .open(self.root.join("journal.jsonl"))
+            .open(self.root.join(JOURNAL))
             .and_then(|mut f| f.write_all(format!("{line}\n").as_bytes()));
     }
 }

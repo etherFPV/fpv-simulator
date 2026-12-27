@@ -13,6 +13,8 @@ pub enum Level {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Check {
+    /// Retouche non appliquée : le décor contrôlé n'est pas celui que l'auteur a voulu.
+    Override,
     /// Aucun passage à contrôler.
     Empty,
     /// Tracé trop long pour être contrôlé.

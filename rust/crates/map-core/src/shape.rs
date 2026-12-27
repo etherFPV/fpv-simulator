@@ -1,6 +1,7 @@
 //! Maillages des objets, dans leur repère : x vers l'avant, y à gauche, z en haut.
 use drone_course::Side;
 use dscol::Mesh;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Épaisseur des barres d'un portique.
@@ -40,7 +41,7 @@ pub fn blocks(list: &[Block], material: u32) -> Mesh {
 }
 
 /// Trou dans un mur, centré dans sa longueur.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Opening {
     pub width_m: f64,
