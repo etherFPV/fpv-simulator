@@ -6,11 +6,13 @@
 mod drone;
 mod judge;
 mod line;
+mod module;
 mod rules;
 mod space;
 
 pub use drone::{Drone, DroneRefused};
 pub use judge::{Checked, check};
 pub use line::{Line, Pass, Point};
+pub use module::{Gap, module_gap};
 pub use rules::{Class, RULES};
 pub use space::{Hit, Kind, Space};
