@@ -2,6 +2,7 @@
 
 soufflerie.py --essai            cas fabriqué, parts connues
 soufflerie.py <texte du rapport> texte tiré par `pdftotext -raw`
+soufflerie.py <texte> helices    moment, roulis et traînée sans dimension, puis direction du vent
 """
 import re
 import sys
@@ -57,7 +58,7 @@ def points(text):
                 speed, q, rho, yaw, pitch, *fm = r["a"][:11]
                 rpm, u = [0.0], r["b"][:6]
             else:
-                speed, q, rho, pitch, w, *fm = r["a"][:10]
+                speed, q, rho, pitch, w, *fm = r["a"][:11]
                 yaw, rpm, u = 0.0, [w], r["b"][:6]
             unit = np.array([LB] * 3 + [INLB] * 3)
             out.append(
@@ -146,7 +147,20 @@ def made_up(rotor, body, rest):
     return out
 
 
+# Mise en page du rapport, valeurs inventées.
+SAMPLE = """9Table C99a. Isolated Rotor: 3DR SOLO, nominal speed 20 ft/s, pitch = 0 deg, RPM = 5,000 -
+Conditions and Measurements
+1 2 20.00 0.48 0.00238 -5.00 5000 1 2 3 4 5 6 16.8 1.6
+9Table C99b. Isolated Rotor: 3DR SOLO, nominal speed 20 ft/s, pitch = 0 deg, RPM = 5,000 -
+Uncertainty
+1 2 0.1 0.1 0.1 0.1 0.5 0.1 0.001 0.03
+"""
+
+
 def check():
+    (p,) = points(SAMPLE)
+    assert p["kind"] == "rotor" and p["pitch"] == -5 and abs(p["fm"][4] - 5 * INLB) < 1e-9, p
+    assert abs(p["u"][4] - 0.5 * INLB) < 1e-9 and abs(p["w"][0] - 5000 * RPM) < 1e-9
     want = np.array([0.45, -0.15, 0.7])
     points_ = made_up(*want)
     good = medians(split(points_), "3DR SOLO")[1]
@@ -186,8 +200,121 @@ def report(text):
                 print(f"{d[0]:14} {name:20} {m[0]:3} points", (100 * m[1]).round(), "±", (100 * m[2]).round())
 
 
+DIAMETER = {d[0]: d[2] for d in DRONES}
+
+
+def coefficients(p, fm, n=1):
+    """J, mu, puis tangage kM/kf, roulis kR/kf et traînée λ·D/kf d'un effort de `n` hélices."""
+    a, w, d = np.radians(p["pitch"]), p["w"][0], DIAMETER[p["drone"]]
+    side = p["v"] * np.cos(a)
+    k = w * d / side / fm[2]
+    return -2 * np.pi * p["v"] * np.sin(a) / (w * d), 2 * side / (w * d), fm[4] / d * k, -fm[3] / d * k, fm[0] * k
+
+
+def line(j, y):
+    """y = a·(1 − j/j0) : rend a, j0."""
+    b, a = np.polyfit(j, y, 1)
+    return a, -a / b
+
+
+def propellers(text):
+    P = points(text)
+    print("Par hélice, sans dimension. kM : tangage ; kR : roulis ; λD : traînée λ·D/kf ; ± : incertitude à 95 %")
+    for d in DRONES:
+        rows = [p for p in P if p["kind"] == "rotor" and p["drone"] == d[0]]
+        for speed in sorted({p["nominal"] for p in rows}):
+            x = np.array([coefficients(p, p["fm"]) for p in rows if p["nominal"] == speed])
+            u = np.array([coefficients(p, np.r_[p["u"][:2], p["fm"][2], p["u"][3:]]) for p in rows if p["nominal"] == speed])
+            w = np.array([p["w"][0] / RPM for p in rows if p["nominal"] == speed])
+            flat = abs(x[:, 0]) < 0.02
+            a, j0 = line(x[:, 0], x[:, 2])
+            print(f"\n{d[0]}, {speed} pi/s : droite kM = {a:.2f}·(1 − J/{j0:.2f}), J de {x[:, 0].min():.2f} à {x[:, 0].max():.2f}")
+            if flat.any():
+                m, e = np.median(x[flat], 0), np.median(np.abs(u[flat]), 0)
+                print(f"  J proche de 0 : kM {m[2]:.2f} ±{e[2]:.2f}, kR {m[3]:.2f} ±{e[3]:.2f}, λD {m[4]:.2f} ±{e[4]:.2f}")
+                for v in sorted(set(w[flat].round())):
+                    print(f"    {v:.0f} tr/min : kM, kR, λD", np.median(x[flat & (w.round() == v)], 0)[2:].round(2))
+            for lo, hi in ((-0.2, -0.05), (0.05, 0.12), (0.12, 0.2), (0.2, 0.35), (0.35, 0.8)):
+                k = (x[:, 0] >= lo) & (x[:, 0] < hi)
+                if k.any():
+                    m, e = np.median(x[k], 0), np.median(np.abs(u[k]), 0)
+                    print(f"  J {lo:5.2f} à {hi:4.2f}, {k.sum():2} points : kM {m[2]:5.2f} ±{e[2]:.2f}, kR {m[3]:5.2f}, λD {m[4]:5.2f} ±{e[4]:.2f}")
+    print("\nDrone complet, vent de face : kM total, puis traînée hors châssis")
+    for d in DRONES:
+        rows = [r["p"] for r in split(P) if r["p"]["drone"] == d[0]]
+        got = []
+        for p in rows:
+            fx = body_alone(P, p, 0)
+            fm = p["fm"].copy()
+            fm[0] -= fx[0]
+            got.append(coefficients(p, fm))
+        x = np.array(got)
+        near = abs(x[:, 0]) < 0.06
+        a, j0 = line(x[:, 0], x[:, 2])
+        print(f"{d[0]:14} kM = {a:.2f}·(1 − J/{j0:.2f}) ; |J| < 0,06 : λD {np.median(x[near, 4]):.2f}")
+    lost_thrust(P)
+    direction(P)
+
+
+def lost_thrust(P):
+    """Poussée du drone complet, châssis retiré, face à celle des hélices seules."""
+    print("\nPoussée perdue en % de celle des hélices seules, et moment de gêne / poussée perdue, vent de face")
+    for d in DRONES:
+        for speed in (20, 40):
+            loss, err, arm = [], [], []
+            for r in split(P):
+                p = r["p"]
+                if (p["drone"], p["nominal"]) != (d[0], speed) or abs(p["pitch"]) > 10.5:
+                    continue
+                n = len(p["w"])
+                alone, body = rotor_alone(P, p, p["w"][0], 2), body_alone(P, p, 2)
+                gap = n * alone[0] + body[0] - p["fm"][2]
+                loss.append(100 * gap / (n * alone[0]))
+                err.append(100 * np.sqrt((n * alone[1]) ** 2 + body[1] ** 2 + p["u"][2] ** 2) / (n * alone[0]))
+                arm.append(r["rest"] / gap)
+            if loss:
+                print(f"{d[0]:14}{speed:3} pi/s, {len(loss):2} points : {np.median(loss):5.1f} ±{np.median(err):.1f} %, bras équivalent {1e3 * np.median(arm):4.0f} mm")
+
+
+def direction(P):
+    """Moment dans le sens du vent et en travers, selon la direction, à même angle et même régime."""
+    print("\nDirection : moment du drone complet qui lève le côté au vent, rapporté au vent de face ; puis moment en travers")
+    for d in DRONES:
+        full = [p for p in P if p["kind"] == "full" and p["drone"] == d[0] and np.ptp(p["w"]) < 1]
+        for speed in (20, 40):
+            for yaw in (-30, -45, -60, -90):
+                ratio, across, err, drag = [], [], [], []
+                for p in full:
+                    if (p["nominal"], p["yaw"]) != (speed, yaw) or abs(p["pitch"]) > 10.5:
+                        continue
+                    q = [
+                        x for x in full
+                        if (x["nominal"], x["yaw"]) == (speed, 0)
+                        and abs(x["pitch"] - p["pitch"]) < 0.5
+                        and abs(x["w"][0] - p["w"][0]) < 1
+                    ]  # fmt: skip
+                    if not q or q[0]["fm"][4] < 2 * q[0]["u"][4]:
+                        continue
+                    a, k = np.radians(yaw), p["rho"] * p["v"] / (q[0]["rho"] * q[0]["v"])
+                    # Nez à gauche : le vent arrive par la droite, qui se lève (Mx négatif).
+                    along = p["fm"][4] * np.cos(a) + p["fm"][3] * np.sin(a)
+                    side = p["fm"][4] * np.sin(a) - p["fm"][3] * np.cos(a)
+                    face = q[0]["fm"][4] * k
+                    ratio.append(along / face), across.append(side / face)
+                    err.append(np.hypot(p["u"][4], q[0]["u"][4]) / face)
+                    drag.append(-p["fm"][1] * np.sin(-a) + p["fm"][0] * np.cos(a))
+                if ratio:
+                    print(
+                        f"{d[0]:14}{speed:3} pi/s lacet {yaw:4} : {np.median(ratio):5.2f} ±{np.median(err):.2f} "
+                        f"(de {min(ratio):.2f} à {max(ratio):.2f}), en travers {np.median(across):5.2f}, "
+                        f"traînée positive {sum(x > 0 for x in drag)}/{len(drag)}"
+                    )
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--essai"]:
         check()
+    elif sys.argv[2:] == ["helices"]:
+        propellers(open(sys.argv[1], encoding="utf-8").read())
     else:
         report(open(sys.argv[1], encoding="utf-8").read())

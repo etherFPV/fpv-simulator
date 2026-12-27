@@ -107,14 +107,14 @@ La copie reste intacte. Le travail part d'une branche neuve depuis `main`.
 - [x] Copie `travail/realisme`, branche `realisme-rotations`.
 - [x] Étude créée avec les pistes, seuils, formules et données de ce plan. Enregistrée seule, avant toute mesure.
 - [x] Dossier de liens vers les 24 vols de calage. `ls "$CALAGE"/mocap_* | wc -l` : attendu **24**, sans aucun vol 03, 04, 09, 10, 15 ou 16.
-- [ ] Point zéro : `drone-compare "$CALAGE" config/calage/tii-racing.toml --set duty=0.029 --weights 1,1,3,.4,.4,.2 --fit cg,delay,load`. Attendu : axe 8,5 %, roulis 84 %, tangage 100 %. Sinon, s'arrêter et trouver pourquoi.
+- [x] Point zéro : `drone-compare "$CALAGE" config/calage/tii-racing.toml --set duty=0.029 --weights 1,1,3,.4,.4,.2 --fit cg,delay,load`. Attendu : axe 8,5 %, roulis 84 %, tangage 100 %. Sinon, s'arrêter et trouver pourquoi.
 
 ### Tâche 2 : la méthode sépare-t-elle des causes connues ?
 Vols fabriqués avec les trajectoires réelles et **une** cause injectée : gêne, moment d'hélice, moment de châssis, sens de rotation, inertie fausse de 40 %. Commandes notées à 100 Hz et bruit, comme en vrai. Script `essais/rotation/separer.py`.
-- [ ] `separer.py fabriques` : tableau cause injectée contre cause trouvée. Réussite pour une cause : 5 essais sur 6.
-- [ ] Vol fabriqué sans cause ajoutée : rien n'est trouvé.
-- [ ] Deux causes confondues sont écrites « non séparables par les vols » : seule la soufflerie peut alors trancher. Résultat attendu pour hélice et châssis.
-- [ ] Inertie : la méthode de `hf.py` retrouve l'inertie injectée à 10 % près. Sinon, elle ne sert plus.
+- [x] `separer.py fabriques` : tableau cause injectée contre cause trouvée. Réussite pour une cause : 5 essais sur 6.
+- [x] Vol fabriqué sans cause ajoutée : rien n'est trouvé.
+- [x] Deux causes confondues sont écrites « non séparables par les vols » : seule la soufflerie peut alors trancher. Résultat attendu pour hélice et châssis.
+- [x] Inertie : la méthode de `hf.py` retrouve l'inertie injectée à 10 % près. Sinon, elle ne sert plus.
 
 **Fusion du lot 1** : `scripts/verifier.sh complet`, relecture. Aucun effet sur le jeu.
 
@@ -126,10 +126,10 @@ Vols fabriqués avec les trajectoires réelles et **une** cause injectée : gên
 
 ### Tâche 4 : part de chaque cause
 `essais/rotation/soufflerie.py`, pour chaque drone, vitesse et inclinaison : `gêne = complet − somme des hélices seules − châssis`, au même centre et au même régime.
-- [ ] `soufflerie.py --essai` : cas fabriqué, parts retrouvées à 1 % près ; un signe inversé fait échouer.
-- [ ] Parts publiées avec leur incertitude, sur deux drones au moins. Verdict selon le tableau des pistes.
-- [ ] Jeu B : `cM(J, μ)`, `cR(J, μ)` et `λ·D/kf` par hélice, avec l'effet du régime.
-- [ ] Si le tangage de l'hélice seule manque dans A **et** B : pistes 1 et 2 « non tranchées ». Passer à la tâche 7.
+- [x] `soufflerie.py --essai` : cas fabriqué, parts retrouvées à 1 % près ; un signe inversé fait échouer.
+- [x] Parts publiées avec leur incertitude, sur deux drones au moins. Verdict selon le tableau des pistes.
+- [ ] Jeu B : `cM(J, μ)`, `cR(J, μ)` et `λ·D/kf` par hélice, avec l'effet du régime. **Bloqué** : jeu inaccessible ; mêmes valeurs tirées des trois hélices de A.
+- [x] Si le tangage de l'hélice seule manque dans A **et** B : pistes 1 et 2 « non tranchées ». Passer à la tâche 7.
 
 **Fusion du lot 2** : étude et scripts seulement.
 

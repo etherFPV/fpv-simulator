@@ -75,3 +75,73 @@ Les premières lignes de quelques tableaux avaient été vues, pour connaître l
 - **Hélice seule** : même vitesse nominale, même angle à 0,5° près, régime interpolé sans sortir de la plage mesurée ; moment ramené à la densité et à la vitesse du point complet (`ρ·V`). **Châssis** : angle interpolé, ramené à la même pression.
 - **Gêne** : tout ce qui reste. Elle contient les hélices entre elles **et** l'effet du châssis sur les hélices et de leur souffle sur lui : cette mesure ne les sépare pas.
 - **Incertitude** : à 95 %, celle du rapport ; `n` hélices identiques comptent `n` fois la même erreur. Elle n'est pas réduite par le nombre de points, car une dérive du zéro touche toute une série.
+
+## Lot 1 : la méthode sépare-t-elle des causes connues ?
+Point zéro retrouvé sur les 24 vols de calage : axe 8,5 %, roulis 84 %, tangage 100 % (erreurs).
+
+| Cause injectée | Réussite | Baisse médiane de l'erreur lente avec la bonne cause | Meilleure autre cause |
+|---|---|---|---|
+| Aucune | 5 sur 6 | rien, sauf une fausse « gêne » | |
+| Gêne | 6 sur 6 | 69 % | Châssis, pression : 21 % |
+| Hélice | 6 sur 6 | 77 % | Châssis, Munk : 52 % |
+| Châssis, pression | 6 sur 6 | 75 % | Hélice : 27 % |
+| Châssis, Munk | 6 sur 6 | 79 % | Hélice : 51 % |
+| Sens | 6 sur 6 | 46 % | Aucune |
+| Inertie | 5 sur 6 | trouvée sur les 6 essais, plus une fausse « hélice » sur un | |
+
+- **Attente du plan réfutée** : hélice et châssis devaient être inséparables. Ils se séparent, car le régime varie assez en vol. Ils restent les deux plus proches.
+- **Portée limitée** : l'analyse connaît ici la forme exacte de la cause, et il n'y en a qu'une. L'erreur réelle est plus grande et de forme inconnue. Une réussite ici ne garantit donc pas la séparation en vrai.
+- **Inertie** : retrouvée à 10 % près sur 5 essais sur 6 : la méthode est gardée. Elle donne 3 à 7 % de trop en médiane. Quand une autre cause est présente, elle ne tient 10 % que sur 3 à 6 essais sur 6.
+
+## Lot 2 : part de chaque cause en soufflerie
+Part médiane du moment de tangage, vent de face, en %, avec l'incertitude à 95 % :
+
+| Drone | Points | Hélices seules | Châssis | Gêne (tout le reste) |
+|---|---|---|---|---|
+| 3DR SOLO | 63 | 76 ±27 | −8 ±6 | 34 ±28 |
+| SUI Endurance | 20 | 59 ±12 | −1 ±3 | 42 ±12 |
+| DAx8, huit hélices | 23 | 19 ±6 | −5 ±1 | 86 ±6 |
+
+| Piste | Verdict | Raison |
+|---|---|---|
+| 1. Gêne | **Non tranché** | 50 % dépassés sur le seul drone à huit hélices ; entre 20 et 50 % sur les deux quadrimoteurs |
+| 2. Moment propre de l'hélice | **Non tranché** | La règle demande le jeu B, inaccessible. Dans A, il n'est pas négligeable et baisse avec J, mais sur trois hélices et avec une grande incertitude |
+| 3. Châssis | **Réfuté** comme cause principale | Moins de 20 % sur les trois drones, et de signe opposé. Exception : le DAx8 à −20°, 12 m/s, où il domine |
+
+**Deux causes à la fois** : sur un quadrimoteur, l'hélice seule donne environ deux tiers du moment, le reste vient de l'assemblage. Aucune des deux ne suffit.
+
+### Hélice seule (droites ajustées, sans dimension ; notre fiche : kM/kf = 2,8, constant, kR absent)
+| Hélice | kM/kf vers J = 0 | Baisse avec J | kR/kf (roulis) | λ·D/kf |
+|---|---|---|---|---|
+| SOLO, 6 m/s | 2,0 ±0,7 | 1,1 vers J = 0,15 | 0,8 ±0,4 | 1,5 ±2,1 |
+| SOLO, 12 m/s | 1,5 ±0,3 | 1,0 vers J = 0,3 | 0,6 ±0,2 | 0,8 ±1,0 |
+| SUI, 6 m/s | 1,8 ±0,3 | 1,3 vers J = 0,1 | 1,0 ±0,2 | 0,8 ±1,3 |
+| DAx8, 12 m/s | 1,6 ±0,2 | 1,0 vers J = 0,14 | 1,0 ±0,1 | 0,9 ±0,8 |
+
+- Régime : kM/kf bouge de 1,3 à 1,7 au plus entre le plus lent et le plus rapide, dans l'incertitude.
+- À 24 m/s (SOLO), kM/kf remonte vers J = 0,5 parce que la poussée s'annule ; l'incertitude atteint 100 %.
+- **Le roulis de l'hélice seule vaut environ la moitié de son tangage.** Il est de signe attendu : une hélice antihoraire lève son côté droit en avançant.
+
+### Direction du vent (drone complet, moment dans le sens du vent, rapporté au vent de face)
+| Drone | Diagonale, 45° | De côté, 90° |
+|---|---|---|
+| SOLO, 6 m/s | 0,89 ±0,10 | 0,75 ±0,10 |
+| SOLO, 12 m/s | 0,63 ±0,07 | 0,71 ±0,06 |
+| SUI, 6 m/s | 0,64 ±0,03 | 0,74 ±0,03 |
+
+Un quart de tour garde la même disposition des hélices mais **échange leurs sens de rotation**. L'écart de 25 à 29 % vient donc du sens, ou du châssis, qui n'est pas carré. Notre modèle donne 1 partout.
+
+**Poussée perdue** par le drone complet, vent de face : SOLO 5 à 8 % (±11 à 14), SUI 0 (±9), DAx8 0 (±8). Trop imprécis pour conclure. Le moment de gêne du SUI et du DAx8 ne s'accompagne d'aucune perte visible : la gêne semble plutôt **déplacer** la poussée de l'arrière vers l'avant.
+
+## Lot 3 : prédictions, enregistrées avant les mesures
+Vols de calage, commandes à 500 Hz (`dump500`), sous 2 Hz, au-dessus de 4 m/s. Incertitude : tirage des vols au sort, 95 %. Le moment à expliquer est projeté sur la direction du vol, puis rapporté à `ΣΩ·v⊥·(1 − J/0,65)` ; centrage libre par montage.
+
+| Signature | Prédiction d'après la soufflerie | Appuyée si | Réfutée si |
+|---|---|---|---|
+| **Direction**, montages 2 et 3 : diagonale / face (secteurs de 45°) | 0,6 à 0,9 | Rapport sous 0,9 sur les deux, incertitude comprise | Rapport entre 0,9 et 1,1 sur les deux, incertitude comprise |
+| **Quart de tour** : côté / face | Montage 2 : 0,7 à 0,75. Montage 3, hélices inversées : l'inverse, 1,3 à 1,4 | Sous 0,9 sur le 2 **et** au-dessus de 1,1 sur le 3, incertitude comprise | Même côté de 1 sur les deux, incertitude comprise |
+| **Force axiale** : pente entre l'écart axial (N) et le moment manquant (N·m) | −13 si toute la perte est à l'arrière (bras 76 mm). Prudence : la soufflerie suggère un simple déplacement, sans perte | Pente de −26 à −6,6 | Pente au-dessus de −2,6 |
+| **Sens** : `s·kR` | kR de 0,9 à 2,0·10⁻⁶ N·s² | Montages 2 et 3 : même signe, écart de 30 % au plus | Signes opposés |
+| **Inertie**, 3 à 15 Hz, montage 1 | Calcul par les pièces, milieu des plages : 2,15 et 2,6·10⁻³ kg·m² | Écart sous 15 % en roulis **et** en tangage | Écart plus grand |
+
+Lacet : seul le rapport couple/inertie est visible. Il reste « supposé ».
