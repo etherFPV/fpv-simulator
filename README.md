@@ -1,0 +1,51 @@
+# fpv-simulator
+
+Simulateur de drones FPV quadrimoteurs, piloté par le vrai firmware Betaflight et affiché dans Unreal Engine 5.9.
+
+> **État : en conception. Le code présent est un essai technique, pas une version utilisable.**
+
+## In English
+
+An FPV quadcopter simulator: Rust physics, the real Betaflight firmware running as a separate process, Unreal Engine 5.9 rendering, a procedural map generator and a drone workshop that AI agents can drive through MCP servers. **Design stage: the only code is a throwaway technical spike, there is nothing to fly yet.**
+
+## Ce qui est prévu
+
+| Partie | Rôle | Langage |
+|---|---|---|
+| Noyau de vol | Physique, collisions, radio, liaison avec Betaflight | Rust |
+| Plugin Unreal | Affichage, caméra, son | C++ |
+| [Générateur de cartes](docs/generateur-de-cartes.md) | Cartes procédurales, assistées par IA (serveur MCP) | Rust |
+| [Atelier de drones](docs/atelier-de-drones.md) | Pièces, performances, autonomie (serveur MCP) | Rust |
+
+## Organisation prévue
+
+```
+rust/       tout le code Rust : vol, cartes, atelier, parties communes
+Plugins/    plugin Unreal
+config/     paramètres des drones
+scripts/    compilation et lancement
+docs/       documents de conception, publiés une fois approuvés
+```
+
+Tout le code est dans ce dépôt : un changement de format et ses effets se vérifient ensemble.
+
+## Ce que ce dépôt ne contiendra pas
+
+- **Unreal Engine** : à installer depuis Epic Games, sous son propre contrat.
+- **Betaflight** (GPL-3.0) : téléchargé et compilé à part par un script, à une version figée. Il communique avec le simulateur par le réseau local et n'est jamais lié à son code.
+- **Assets de tiers, données géographiques, catalogues de fabricants**.
+
+## Où en est le projet
+
+- [Conception du noyau de vol](docs/superpowers/specs/2026-12-27-noyau-de-vol-design.md), approuvée.
+- [Étape 0](docs/superpowers/plans/2026-12-27-etape-0-essai-unreal.md), en cours : essai jetable réunissant Unreal, Rust et Betaflight.
+
+## Participer
+
+Les tickets sont bienvenus. Le code n'est pas encore assez stable pour des contributions.
+
+## Licence
+
+[Apache-2.0](LICENSE). Copyright 2026 etherFPV contributors.
+
+Projet indépendant, sans lien avec Epic Games ni avec l'équipe Betaflight, et non approuvé par eux. Les marques citées appartiennent à leurs propriétaires.

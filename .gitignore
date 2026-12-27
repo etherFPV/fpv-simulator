@@ -1,0 +1,38 @@
+# Rust (Cargo.lock reste versionné)
+target/
+
+# Unreal Engine
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# Betaflight, téléchargé par script
+/external/
+eeprom.bin
+
+# Générateur de cartes
+/maps/.cache/
+/maps/.trash/
+
+# Atelier : données de fabricants, jamais publiées
+/catalog-local/
+
+# Environnement local et secrets
+.nix/
+.direnv/
+.env
+.env.*
+.vs/
+.vscode/
+.idea/
+*.sln
+.DS_Store
+*.swp
+*~
+
+# Essais jetables : fichiers de travail
+travail/
+
+# Index local de graft
+/graft/

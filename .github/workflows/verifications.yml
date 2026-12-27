@@ -1,0 +1,38 @@
+name: Vérifications
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  contenu:
+    name: contenu
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refuser les fichiers interdits
+        run: |
+          erreur=0
+          refuser() {
+            if [ -n "$2" ]; then
+              echo "::error::$1"
+              echo "$2"
+              erreur=1
+            fi
+          }
+          refuser "Contenu binaire Unreal : décision LFS à prendre d'abord" \
+            "$(find . -path ./.git -prune -o -type f \( -name '*.uasset' -o -name '*.umap' \) -print)"
+          refuser "Fichier de plus de 1 Mio" \
+            "$(find . -path ./.git -prune -o -type f -size +1024k -print)"
+          refuser "Fichier portant la mention de copyright d'Epic" \
+            "$(grep -rIlE --exclude-dir=.git 'Copyright.*Epic [G]ames' . || true)"
+          refuser "Chemin personnel" \
+            "$(grep -rInE --exclude-dir=.git '/(home|Users)/[A-Za-z]' . || true)"
+          exit "$erreur"
