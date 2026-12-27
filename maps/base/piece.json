@@ -1,0 +1,23 @@
+{
+  "schema_version": 1, "id": "piece", "name": "Première pièce", "seed": 70, "engine": "1.2.0",
+  "size_m": [8, 5], "profile": "standard",
+  "layers": [
+    { "id": "sol", "gen": "terrain.flat" },
+    { "id": "maison", "gen": "building.interior", "params": { "size_m": [8, 5], "ceiling_m": 2.5, "rooms": [["living", "kitchen"]], "furniture": 1 } }
+  ],
+  "course": {
+    "laps": 3, "target_lap_s": 5, "v_max_mps": 3,
+    "start": { "xy_m": [1.5, 2.85], "yaw_deg": 0 },
+    "elements": [
+      { "id": "porte", "kind": "gate", "xy_m": [3.158, 2.901], "center_height_m": 1.01, "width_m": 0.8, "opening_height_m": 2.02, "yaw_deg": 0 },
+      { "id": "table", "kind": "gate", "xy_m": [5.448, 3.002], "center_height_m": 0.325, "width_m": 1, "opening_height_m": 0.65, "yaw_deg": 0 },
+      { "id": "est", "kind": "waypoint", "xy_m": [6.75, 2.6], "center_height_m": 0.6 },
+      { "id": "sud", "kind": "waypoint", "xy_m": [6.0, 1.05], "center_height_m": 0.8 },
+      { "id": "retour", "kind": "waypoint", "xy_m": [4.4, 1.9], "center_height_m": 1.0 },
+      { "id": "ouest", "kind": "waypoint", "xy_m": [1.7, 3.1], "center_height_m": 1.0 },
+      { "id": "nord", "kind": "waypoint", "xy_m": [1.1, 3.9], "center_height_m": 1.0 },
+      { "id": "elan", "kind": "waypoint", "xy_m": [1.2, 2.6], "center_height_m": 1.0 }
+    ],
+    "passes": [{ "use": "porte" }, { "use": "table" }, { "use": "est" }, { "use": "sud" }, { "use": "retour" }, { "use": "porte", "direction": "backward" }, { "use": "ouest" }, { "use": "nord" }, { "use": "elan" }], "finish": 0
+  }
+}

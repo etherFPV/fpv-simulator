@@ -131,9 +131,12 @@ fn only_a_course_without_error_is_called_validated() {
 fn shipped_maps_keep_their_bytes() {
     let maps = "../../../extensions/etherfpv.base/data/maps";
     let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join(maps);
-    for name in ["anneau-10", "bando", "piece"] {
-        let p = Package::read(&maps.join(name).join("1.0.0.dsmap")).unwrap();
-        let again = Package::new(p.origin.clone(), &p.scene, &p.course, &p.objects);
+    for name in ["anneau-10/1.0.0", "bando/1.1.0", "piece/1.1.0"] {
+        let p = Package::read(&maps.join(format!("{name}.dsmap"))).unwrap();
+        let again = match p.report.clone() {
+            Some(r) => Package::validated(p.origin.clone(), &p.scene, &p.course, &p.objects, r),
+            None => Package::new(p.origin.clone(), &p.scene, &p.course, &p.objects),
+        };
         assert_eq!(again.unwrap(), p);
     }
 }
