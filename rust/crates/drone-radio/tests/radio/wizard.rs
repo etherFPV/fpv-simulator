@@ -56,6 +56,12 @@ fn radio_with_unusual_axis_order_is_learned() {
     assert_eq!(wizard.calibration(), None);
     // L'interrupteur d'armement est resté en haut : il ne doit pas être pris pour celui du mode.
     show(&mut wizard, &rest, &[(6, 2047), (7, 2047)]);
+    assert_eq!(wizard.confirm().unwrap(), WizardStep::PauseOn);
+    // Les deux premiers sont restés hauts.
+    let mut raw = show(&mut wizard, &rest, &[(6, 2047), (7, 2047)]);
+    raw.set_button(0x131, true);
+    wizard.observe(&raw);
+    assert_eq!(wizard.confirm().unwrap(), WizardStep::RespawnOn);
     assert_eq!(wizard.confirm().unwrap(), WizardStep::Done);
 
     let cal = wizard.calibration().unwrap();
@@ -88,6 +94,8 @@ fn radio_with_unusual_axis_order_is_learned() {
         on: 2047,
     };
     assert_eq!(cal.aux, [Aux { number: 2, source }]);
+    assert_eq!(cal.pause, Some(Switch::Button { button: 0x131 }));
+    assert_eq!(cal.respawn, None);
     assert!(!cal.throttle_from_center);
     cal.validate().unwrap();
 }
@@ -112,6 +120,7 @@ fn recalibrating_keeps_the_other_switches() {
             source: button(0x133),
         },
     ];
+    (previous.pause, previous.respawn) = (Some(button(0x134)), Some(button(0x135)));
     let rest = odd_radio_rest();
     let mut wizard = CalibrationWizard::new(&radio(), &previous);
     until_controls(&mut wizard, &rest);
@@ -122,9 +131,13 @@ fn recalibrating_keeps_the_other_switches() {
     let mut raw = rest;
     raw.set_button(0x133, true);
     wizard.observe(&raw);
-    wizard.confirm().unwrap();
+    for _ in 0..3 {
+        wizard.confirm().unwrap();
+    }
     assert_eq!(wizard.confirm().unwrap(), WizardStep::Done);
-    assert_eq!(wizard.calibration().unwrap().aux, previous.aux[..2]);
+    let cal = wizard.calibration().unwrap();
+    assert_eq!(cal.aux, previous.aux[..2]);
+    assert_eq!((cal.pause, cal.respawn), (previous.pause, previous.respawn));
 }
 
 #[test]
@@ -180,4 +193,185 @@ fn unclear_gestures_are_refused_and_can_be_retried() {
     assert_eq!(wizard.calibration(), None);
     show(&mut wizard, &rest, &[(0, 2000)]);
     assert_eq!(wizard.confirm().unwrap(), WizardStep::YawRight);
+}
+
+/// Jusqu'à l'interrupteur d'armement, celui-ci (axe 6) étant à `arm` au repos.
+fn until_arm(arm: i32) -> (CalibrationWizard, RawState) {
+    let mut rest = odd_radio_rest();
+    rest.set_axis(6, arm);
+    let mut wizard = wizard_for(&radio());
+    until_controls(&mut wizard, &rest);
+    for (axis, value) in [(0, 2000), (1, 2010), (3, 2030), (2, 30)] {
+        show(&mut wizard, &rest, &[(0, 2000), (axis, value)]);
+        wizard.confirm().unwrap();
+    }
+    assert_eq!(wizard.step(), WizardStep::ArmOn);
+    (wizard, rest)
+}
+
+/// Appris à l'envers, l'interrupteur armerait le drone en position désarmée.
+#[test]
+fn an_arm_switch_already_high_is_never_learned_upside_down() {
+    let learn = |last: i32| {
+        let (mut wizard, rest) = until_arm(2047);
+        show(&mut wizard, &rest, &[(6, 0)]);
+        // Valider deux fois de suite ne force pas le passage.
+        for _ in 0..2 {
+            assert_eq!(wizard.confirm(), Err(WizardError::ArmSwitchAlreadyHigh));
+        }
+        show(&mut wizard, &rest, &[(6, 2047)]);
+        // Attendre ne suffit pas : seul le pilote sait où est « armé ».
+        for t in 0..5 {
+            assert_eq!(wizard.advance(f64::from(t)), Ok(WizardStep::ArmOn));
+        }
+        show(&mut wizard, &rest, &[(6, last)]);
+        assert_eq!(wizard.confirm().unwrap(), WizardStep::AngleOn);
+        while wizard.confirm().unwrap() != WizardStep::Done {}
+        wizard.calibration().unwrap().arm
+    };
+    let axis = |off, on| Switch::Axis { axis: 6, off, on };
+    assert_eq!(learn(2047), axis(0, 2047), "oublié en haut");
+    assert_eq!(learn(0), axis(2047, 0), "voie à l'envers dans la radio");
+}
+
+#[test]
+fn an_arm_button_already_pressed_is_refused_too() {
+    let (mut wizard, mut raw) = until_arm(0);
+    // Le repos a été pris bouton enfoncé.
+    wizard.device_lost();
+    raw.set_button(0x133, true);
+    until_controls(&mut wizard, &raw);
+    for (axis, value) in [(0, 2000), (1, 2010), (3, 2030), (2, 30)] {
+        show(&mut wizard, &raw, &[(0, 2000), (axis, value)]);
+        wizard.confirm().unwrap();
+    }
+    for (pressed, expected) in [
+        (false, Err(WizardError::ArmSwitchAlreadyHigh)),
+        (true, Ok(WizardStep::AngleOn)),
+    ] {
+        raw.set_button(0x133, pressed);
+        wizard.observe(&raw);
+        assert_eq!(wizard.confirm(), expected);
+    }
+}
+
+/// Débrancher à n'importe quelle étape ramène au début, et le nouvel essai aboutit.
+#[test]
+fn unplugging_at_any_step_starts_again_and_still_succeeds() {
+    let rest = odd_radio_rest();
+    let gestures: [&[(u16, i32)]; 9] = [
+        &[],
+        &[],
+        &[(0, 2000)],
+        &[(1, 2010)],
+        &[(3, 2030)],
+        &[(2, 30)],
+        &[(6, 2047)],
+        &[(6, 2047), (7, 2047)],
+        &[(6, 2047), (7, 2047), (4, 2047)],
+    ];
+    let run = |wizard: &mut CalibrationWizard, steps: usize| {
+        for gesture in &gestures[..steps] {
+            if wizard.step() == WizardStep::Extremes {
+                show(wizard, &rest, &[(0, 10), (1, 20), (2, 30), (3, 40)]);
+                show(wizard, &rest, &[(0, 2000), (1, 2010), (2, 2020), (3, 2030)]);
+            }
+            show(wizard, &rest, gesture);
+            wizard.confirm().unwrap();
+        }
+    };
+    let mut straight = wizard_for(&radio());
+    run(&mut straight, 9);
+    straight.confirm().unwrap();
+    let expected = straight.calibration().unwrap();
+    for steps in 0..=9 {
+        let mut wizard = wizard_for(&radio());
+        run(&mut wizard, steps);
+        wizard.device_lost();
+        assert_eq!(wizard.step(), WizardStep::Rest);
+        assert_eq!(wizard.confirm(), Err(WizardError::NothingObserved));
+        run(&mut wizard, 9);
+        wizard.confirm().unwrap();
+        assert_eq!(wizard.calibration().unwrap(), expected, "étape {steps}");
+    }
+}
+
+/// Tout l'étalonnage avec la radio seule, sans clavier.
+#[test]
+fn held_gestures_are_enough_to_finish() {
+    let rest = odd_radio_rest();
+    let mut wizard = wizard_for(&radio());
+    let mut time = 0.0;
+    // Tient une position ; rend l'étape atteinte juste avant une seconde, puis après.
+    let mut hold = |wizard: &mut CalibrationWizard, axes: &[(u16, i32)], seconds: f64| {
+        let end = time + seconds;
+        while time < end {
+            time += 0.01;
+            // Un manche tenu à la main tremble.
+            let noise = if (time * 100.0) as i32 % 2 == 0 { 0 } else { 8 };
+            let mut raw = rest;
+            raw.set_axis(3, 1024 + noise);
+            show(wizard, &raw, axes);
+            wizard.advance(time)?;
+        }
+        Ok::<_, WizardError>(wizard.step())
+    };
+    assert_eq!(hold(&mut wizard, &[], 1.9), Ok(WizardStep::Rest));
+    assert_eq!(hold(&mut wizard, &[], 0.2), Ok(WizardStep::Extremes));
+    // Petits mouvements : la course n'est pas apprise.
+    for value in [700, 1300] {
+        hold(
+            &mut wizard,
+            &[(0, value), (1, value), (2, value), (3, value)],
+            0.1,
+        )
+        .unwrap();
+    }
+    assert_eq!(hold(&mut wizard, &[], 3.0), Ok(WizardStep::Extremes));
+    for value in [20, 2020] {
+        hold(
+            &mut wizard,
+            &[(0, value), (1, value), (2, value), (3, value)],
+            0.1,
+        )
+        .unwrap();
+    }
+    assert_eq!(hold(&mut wizard, &[], 1.2), Ok(WizardStep::ThrottleUp));
+    // Attendre sans geste ne fait rien, sur aucune étape.
+    assert_eq!(hold(&mut wizard, &[], 5.0), Ok(WizardStep::ThrottleUp));
+    // Deux manches : un seul refus, pas un par image.
+    let two = [(0, 2000), (1, 2010)];
+    assert_eq!(
+        hold(&mut wizard, &two, 1.2),
+        Err(WizardError::SeveralMovements)
+    );
+    assert_eq!(hold(&mut wizard, &two, 3.0), Ok(WizardStep::ThrottleUp));
+    let up = (0, 2000);
+    assert_eq!(hold(&mut wizard, &[up], 0.9), Ok(WizardStep::ThrottleUp));
+    assert_eq!(hold(&mut wizard, &[up], 0.2), Ok(WizardStep::YawRight));
+    assert_eq!(
+        hold(&mut wizard, &[(1, 2010)], 1.2),
+        Ok(WizardStep::PitchForward)
+    );
+    assert_eq!(
+        hold(&mut wizard, &[(3, 2030)], 1.2),
+        Ok(WizardStep::RollRight)
+    );
+    assert_eq!(hold(&mut wizard, &[(2, 30)], 1.2), Ok(WizardStep::ArmOn));
+    let armed = (6, 2047);
+    assert_eq!(hold(&mut wizard, &[armed], 1.2), Ok(WizardStep::AngleOn));
+    assert_eq!(hold(&mut wizard, &[armed], 9.0), Ok(WizardStep::AngleOn));
+    // Roulis à gauche : l'axe 2 est à l'envers.
+    let left = [armed, (2, 2020)];
+    assert_eq!(hold(&mut wizard, &left, 1.2), Ok(WizardStep::PauseOn));
+    let pause = [armed, (7, 2047)];
+    assert_eq!(hold(&mut wizard, &pause, 1.2), Ok(WizardStep::RespawnOn));
+    assert_eq!(hold(&mut wizard, &left, 1.2), Ok(WizardStep::Done));
+    let cal = wizard.calibration().unwrap();
+    assert_eq!(
+        cal.aux,
+        default_calibration(&radio()).unwrap().aux,
+        "Angle gardé"
+    );
+    assert!(matches!(cal.pause, Some(Switch::Axis { axis: 7, .. })));
 }

@@ -1,5 +1,8 @@
 use crate::support::{LX, LY, RX, RY, SQUARE, TRIANGLE, dualsense, dualsense_rest, radio};
-use drone_radio::{ArmBlock, Mapper, Owner, OwnerRefusal, RawState, default_calibration};
+use drone_radio::{
+    ArmBlock, Mapper, Owner, OwnerRefusal, RawState, ResumeBlock, ResumeCountdown, Switch,
+    default_calibration,
+};
 
 const NEUTRAL: [u16; 16] = {
     let mut channels = [1000; 16];
@@ -285,4 +288,100 @@ fn reconnection_never_rearms_by_itself() {
     assert_eq!(mapper.channels(&raw)[4], 2000);
     mapper.device_lost();
     assert_eq!(mapper.channels(&raw)[4], 1000);
+}
+
+/// Valider « Reprendre » se fait au roulis : sans ce contrôle, le drone repartirait penché.
+#[test]
+fn resuming_waits_for_centered_sticks_during_the_whole_countdown() {
+    let (mut mapper, mut raw) = pad();
+    press(&mut mapper, &mut raw);
+    raw.set_axis(LY, 77);
+    mapper.channels(&raw);
+    assert_eq!(mapper.resume_block(), None, "rien en pause");
+    mapper.set_owner(Owner::Menu).unwrap();
+    let mut block = |changes: &[(u16, i32)]| {
+        let mut raw = raw;
+        for &(axis, value) in changes {
+            raw.set_axis(axis, value);
+        }
+        mapper.channels(&raw);
+        mapper.resume_block()
+    };
+    assert_eq!(block(&[(LY, 128)]), Some(ResumeBlock::Throttle));
+    for stick in [RX, RY, LX] {
+        for value in [100, 160] {
+            assert_eq!(block(&[(stick, value)]), Some(ResumeBlock::Sticks));
+        }
+        // Un ressort usé ne revient pas exactement au centre.
+        assert_eq!(block(&[(stick, 119)]), None);
+    }
+    mapper.device_lost();
+    assert_eq!(mapper.resume_block(), Some(ResumeBlock::NoDevice));
+
+    let mut countdown = ResumeCountdown::default();
+    assert_eq!(countdown.update(10.0, None), 3.0);
+    assert_eq!(countdown.update(12.0, None), 1.0);
+    assert_eq!(countdown.update(12.5, Some(ResumeBlock::Sticks)), 3.0);
+    assert_eq!(countdown.update(12.6, None), 3.0);
+    assert_eq!(countdown.update(15.7, None), 0.0);
+}
+
+#[test]
+fn a_dead_zone_hides_small_errors_and_keeps_both_ends() {
+    let mut cal = default_calibration(&dualsense()).unwrap();
+    cal.deadzone_percent = 10;
+    let mut mapper = Mapper::new(cal);
+    let mut raw = dualsense_rest();
+    for (value, expected) in [
+        (0, 1000),
+        (118, 1500),
+        (128, 1500),
+        (139, 1500),
+        (255, 2000),
+    ] {
+        raw.set_axis(RX, value);
+        mapper.channels(&raw);
+        assert_eq!(mapper.pilot().unwrap()[0], expected, "valeur {value}");
+    }
+    // Pas de saut à la sortie de la zone morte.
+    raw.set_axis(RX, 142);
+    mapper.channels(&raw);
+    assert!((1501..1510).contains(&mapper.pilot().unwrap()[0]));
+}
+
+/// La position réelle sert aux menus ; le drone, lui, ne doit rien en voir.
+#[test]
+fn pause_and_respawn_switches_command_the_game_and_never_the_drone() {
+    let mut cal = default_calibration(&radio()).unwrap();
+    let on = |axis| Switch::Axis {
+        axis,
+        off: 0,
+        on: 2047,
+    };
+    (cal.pause, cal.respawn) = (Some(on(6)), Some(Switch::Button { button: 0x131 }));
+    cal.validate().unwrap();
+    let (_, mut raw) = tx();
+    raw.set_axis(6, 2047);
+    let mut mapper = Mapper::new(cal);
+    let quiet = mapper.channels(&raw);
+    assert_eq!(mapper.presses(), [0, 0], "déjà haut au départ");
+    raw.set_axis(6, 0);
+    mapper.channels(&raw);
+    raw.set_axis(6, 2047);
+    raw.set_button(0x131, true);
+    for _ in 0..3 {
+        assert_eq!(mapper.channels(&raw), quiet);
+    }
+    assert_eq!(mapper.presses(), [1, 1]);
+    // Un rebranchement, interrupteur haut, n'est pas un appui.
+    raw.set_axis(6, 0);
+    mapper.channels(&raw);
+    raw.set_axis(6, 2047);
+    mapper.device_lost();
+    mapper.channels(&raw);
+    assert_eq!(mapper.presses(), [1, 1]);
+
+    raw.set_axis(0, 2047);
+    assert_eq!(mapper.channels(&raw), NEUTRAL);
+    assert_eq!(mapper.pilot().unwrap()[0], 2000);
 }

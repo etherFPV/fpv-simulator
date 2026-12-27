@@ -2,10 +2,12 @@
 //!
 //! L'appelant affiche [`WizardStep::instruction`], transmet chaque état brut par
 //! [`CalibrationWizard::observe`], puis appelle [`CalibrationWizard::confirm`] quand
-//! l'utilisateur valide, commande encore tenue.
+//! l'utilisateur valide, commande encore tenue. [`CalibrationWizard::advance`] valide seul un
+//! geste tenu, pour qui n'a que sa radio en main. Rien n'est écrit : l'ancien étalonnage reste
+//! en place tant que l'appelant n'enregistre pas le nouveau.
 
 use crate::calibration::{Aux, AxisCal, Calibration, Switch};
-use crate::device::{BTN_START, DeviceInfo, STICK_AXES};
+use crate::device::{AxisInfo, BTN_START, DeviceInfo, STICK_AXES};
 use crate::raw::RawState;
 use std::fmt;
 
@@ -13,6 +15,15 @@ use std::fmt;
 const MIN_TRAVEL: f64 = 0.25;
 /// Écart au repos, en part de la course, à partir duquel une commande est « poussée ».
 const PUSHED: f64 = 0.35;
+/// Pour avancer seul après les butées, il faut presque toute la course [supposé].
+const FULL_TRAVEL: f64 = 0.6;
+/// Écart, en part de la plage, qui n'est pas un mouvement [supposé].
+const STILL: f64 = 0.03;
+/// Un interrupteur qui descend depuis cette part de sa plage était sans doute déjà haut.
+const HIGH: f64 = 0.75;
+/// Immobilité demandée au repos, puis pour chaque geste, en secondes.
+const REST_S: f64 = 2.0;
+const HOLD_S: f64 = 1.0;
 /// Écart au-delà duquel une seconde commande rend le geste ambigu.
 const DISTURBED: f64 = 0.2;
 
@@ -26,10 +37,19 @@ pub enum WizardStep {
     RollRight,
     ArmOn,
     AngleOn,
+    /// Radio seulement : une manette a déjà son bouton de pause.
+    PauseOn,
+    /// Radio seulement.
+    RespawnOn,
     Done,
 }
 
 impl WizardStep {
+    /// Étape qui se passe sans geste : le réglage actuel est gardé.
+    pub fn is_optional(self) -> bool {
+        matches!(self, Self::AngleOn | Self::PauseOn | Self::RespawnOn)
+    }
+
     /// Consigne à afficher.
     pub fn instruction(self) -> &'static str {
         match self {
@@ -54,6 +74,12 @@ impl WizardStep {
                 "Mode Angle (le drone se remet à plat). Radio : mettez l'interrupteur choisi en position Angle. \
                  Manette : tenez le bouton choisi. Pour garder le réglage actuel, ne touchez à rien. Puis validez."
             }
+            Self::PauseOn => {
+                "Pause du jeu : actionnez l'interrupteur choisi, puis validez. Pour garder le réglage actuel, ne touchez à rien."
+            }
+            Self::RespawnOn => {
+                "Réapparition : actionnez l'interrupteur choisi, puis validez. Pour garder le réglage actuel, ne touchez à rien."
+            }
             Self::Done => "Étalonnage terminé.",
         }
     }
@@ -69,6 +95,9 @@ pub enum WizardError {
     SeveralMovements,
     /// Le repos de ce manche est au bord de sa course : reprendre l'assistant au début.
     CenterTooCloseToEdge,
+    /// L'interrupteur d'armement était haut au repos, ou sa voie est à l'envers : le basculer
+    /// lève le doute, puis il faut valider à la main.
+    ArmSwitchAlreadyHigh,
 }
 
 impl fmt::Display for WizardError {
@@ -81,6 +110,9 @@ impl fmt::Display for WizardError {
             Self::CenterTooCloseToEdge => {
                 "ce manche n'était pas au centre au début : recommencez l'étalonnage"
             }
+            Self::ArmSwitchAlreadyHigh => {
+                "l'interrupteur d'armement était déjà haut : désarmez, armez, puis validez"
+            }
         })
     }
 }
@@ -89,6 +121,7 @@ impl std::error::Error for WizardError {}
 
 pub struct CalibrationWizard {
     device: DeviceInfo,
+    previous: Calibration,
     step: WizardStep,
     last: Option<RawState>,
     rest: RawState,
@@ -99,6 +132,19 @@ pub struct CalibrationWizard {
     arm: Option<Switch>,
     /// Voies AUX2 à AUX12 : celles d'avant, puis le nouveau choix du mode Angle.
     aux: Vec<Aux>,
+    pause: Option<Switch>,
+    respawn: Option<Switch>,
+    /// Interrupteur d'armement douteux, et s'il est repassé depuis par sa position de repos.
+    doubt: Option<(Switch, bool)>,
+    still: Option<Still>,
+}
+
+/// Immobilité en cours.
+struct Still {
+    since_s: f64,
+    raw: RawState,
+    /// Geste déjà refusé : ne pas répéter le refus tant que rien ne bouge.
+    refused: bool,
 }
 
 impl CalibrationWizard {
@@ -106,6 +152,7 @@ impl CalibrationWizard {
     pub fn new(device: &DeviceInfo, previous: &Calibration) -> Self {
         Self {
             device: device.clone(),
+            previous: previous.clone(),
             step: WizardStep::Rest,
             last: None,
             rest: RawState::default(),
@@ -114,7 +161,16 @@ impl CalibrationWizard {
             found: Vec::new(),
             arm: None,
             aux: previous.aux.clone(),
+            pause: previous.pause,
+            respawn: previous.respawn,
+            doubt: None,
+            still: None,
         }
+    }
+
+    /// Appareil débranché : ses positions ont pu changer, tout est à refaire.
+    pub fn device_lost(&mut self) {
+        *self = Self::new(&self.device, &self.previous);
     }
 
     pub fn step(&self) -> WizardStep {
@@ -124,12 +180,72 @@ impl CalibrationWizard {
     /// À appeler à chaque nouvel état brut.
     pub fn observe(&mut self, raw: &RawState) {
         self.last = Some(*raw);
+        if let Some((switch, false)) = self.doubt {
+            let back = self.at_rest(switch, raw);
+            self.doubt = Some((switch, back));
+        }
         if self.step == WizardStep::Extremes {
             for (i, &value) in raw.axes.iter().enumerate() {
                 self.min.axes[i] = self.min.axes[i].min(value);
                 self.max.axes[i] = self.max.axes[i].max(value);
             }
         }
+    }
+
+    /// Comme [`Self::confirm`], mais seul, une fois le geste tenu assez longtemps. À appeler
+    /// souvent, après [`Self::observe`]. Le roulis tenu à gauche passe une étape facultative.
+    pub fn advance(&mut self, time_s: f64) -> Result<WizardStep, WizardError> {
+        let Some(raw) = self.last else {
+            return Ok(self.step);
+        };
+        let moved = |s: &Still| self.moved(&s.raw, &raw);
+        if self.still.as_ref().is_none_or(moved) {
+            self.still = Some(Still {
+                since_s: time_s,
+                raw,
+                refused: false,
+            });
+        }
+        let still = self.still.as_ref().expect("rempli juste avant");
+        let first = self.step == WizardStep::Rest;
+        let held = time_s - still.since_s >= if first { REST_S } else { HOLD_S };
+        let ready = match self.step {
+            WizardStep::Done => false,
+            WizardStep::Rest => true,
+            WizardStep::Extremes => {
+                self.free_sticks(FULL_TRAVEL).count() >= 4 && self.centered(&raw)
+            }
+            // Le doute demande un vrai choix du pilote.
+            WizardStep::ArmOn => self.doubt.is_none(),
+            _ => true,
+        };
+        if !held || !ready || still.refused {
+            return Ok(self.step);
+        }
+        let result = match (self.step.is_optional(), self.find_switch(&raw)) {
+            (true, Err(WizardError::NoMovement)) if self.rolls_left(&raw) => Ok(self.skip()),
+            (true, Err(WizardError::NoMovement)) => return Ok(self.step),
+            _ => self.confirm(),
+        };
+        match result {
+            // Le geste suivant se tient à son tour.
+            Ok(_) => self.still = None,
+            Err(WizardError::NoMovement) => return Ok(self.step),
+            Err(_) => self.still.iter_mut().for_each(|s| s.refused = true),
+        }
+        result
+    }
+
+    /// Passe une étape facultative, sans changer son réglage.
+    pub fn skip(&mut self) -> WizardStep {
+        self.step = match self.step {
+            WizardStep::AngleOn if self.device.is_gamepad() => WizardStep::Done,
+            WizardStep::AngleOn => WizardStep::PauseOn,
+            WizardStep::PauseOn => WizardStep::RespawnOn,
+            WizardStep::RespawnOn => WizardStep::Done,
+            other => other,
+        };
+        self.step
     }
 
     /// Valide l'étape avec le dernier état observé et rend la suivante.
@@ -141,7 +257,7 @@ impl CalibrationWizard {
                 WizardStep::Extremes
             }
             WizardStep::Extremes => {
-                if self.free_sticks().count() < 4 {
+                if self.free_sticks(MIN_TRAVEL).count() < 4 {
                     return Err(WizardError::NotEnoughTravel);
                 }
                 WizardStep::ThrottleUp
@@ -151,19 +267,16 @@ impl CalibrationWizard {
             WizardStep::PitchForward => self.learn_stick(&raw, WizardStep::RollRight)?,
             WizardStep::RollRight => self.learn_stick(&raw, WizardStep::ArmOn)?,
             WizardStep::ArmOn => {
-                self.arm = Some(self.find_switch(&raw)?);
+                self.arm = Some(self.find_arm(&raw)?);
                 WizardStep::AngleOn
             }
-            WizardStep::AngleOn => {
+            step @ (WizardStep::AngleOn | WizardStep::PauseOn | WizardStep::RespawnOn) => {
                 match self.find_switch(&raw) {
-                    Ok(source) => {
-                        self.aux.retain(|a| a.number != 2);
-                        self.aux.insert(0, Aux { number: 2, source });
-                    }
+                    Ok(source) => self.choose(step, source),
                     Err(WizardError::NoMovement) => {}
                     Err(e) => return Err(e),
                 }
-                WizardStep::Done
+                self.skip()
             }
             WizardStep::Done => WizardStep::Done,
         };
@@ -182,13 +295,22 @@ impl CalibrationWizard {
         let mut cal = Calibration::new(self.device.id.clone(), sticks, self.arm?);
         cal.throttle_from_center = self.device.is_gamepad();
         // Une commande qui vient de changer de rôle ne garde pas l'ancien.
-        let taken = |source: Switch| {
-            let control = control(source);
-            Some(control) == self.arm.map(self::control)
-                || self.found.iter().any(|s| control == (false, s.axis))
+        let free = |source: &Switch| {
+            Some(source.control()) != self.arm.map(Switch::control)
+                && self
+                    .found
+                    .iter()
+                    .all(|s| source.control() != (false, s.axis))
         };
-        let kept = self.aux.iter().filter(|a| !taken(a.source));
-        cal.aux = kept.copied().collect();
+        cal.aux = self
+            .aux
+            .iter()
+            .filter(|a| free(&a.source))
+            .copied()
+            .collect();
+        cal.pause = self.pause.filter(free);
+        cal.respawn = self.respawn.filter(free);
+        cal.deadzone_percent = self.previous.deadzone_percent;
         Some(cal)
     }
 
@@ -202,11 +324,11 @@ impl CalibrationWizard {
             .map(|a| (a.code, (f64::from(a.max) - f64::from(a.min)).max(1.0)))
     }
 
-    /// Parmi eux, ceux qui ont vraiment bougé, avec leur course mesurée.
-    fn free_sticks(&self) -> impl Iterator<Item = (u16, f64)> {
-        self.free_axes().filter_map(|(code, range)| {
+    /// Parmi eux, ceux qui ont bougé d'au moins `least` de leur plage, avec leur course mesurée.
+    fn free_sticks(&self, least: f64) -> impl Iterator<Item = (u16, f64)> {
+        self.free_axes().filter_map(move |(code, range)| {
             let travel = f64::from(self.max.axis(code)) - f64::from(self.min.axis(code));
-            (travel >= MIN_TRAVEL * range).then_some((code, travel))
+            (travel >= least * range).then_some((code, travel))
         })
     }
 
@@ -216,7 +338,7 @@ impl CalibrationWizard {
 
     fn learn_stick(&mut self, raw: &RawState, next: WizardStep) -> Result<WizardStep, WizardError> {
         let mut pushed: Vec<(u16, f64)> = self
-            .free_sticks()
+            .free_sticks(MIN_TRAVEL)
             .map(|(code, travel)| (code, self.deviation(raw, code) / travel))
             .filter(|(_, part)| part.abs() >= DISTURBED)
             .collect();
@@ -248,7 +370,108 @@ impl CalibrationWizard {
         Ok(next)
     }
 
-    /// Interrupteur ou bouton actionné, sauf celui d'armement s'il est déjà connu.
+    /// Donne à `source` le rôle appris à cette étape, et lui retire tout autre rôle.
+    fn choose(&mut self, step: WizardStep, source: Switch) {
+        let other = |s: &Switch| s.control() != source.control();
+        self.aux.retain(|a| other(&a.source));
+        self.pause = self.pause.filter(other);
+        self.respawn = self.respawn.filter(other);
+        match step {
+            WizardStep::PauseOn => self.pause = Some(source),
+            WizardStep::RespawnOn => self.respawn = Some(source),
+            _ => {
+                self.aux.retain(|a| a.number != 2);
+                self.aux.insert(0, Aux { number: 2, source });
+            }
+        }
+    }
+
+    /// Interrupteur d'armement. Appris à l'envers, il armerait en position désarmée : s'il était
+    /// haut au repos, le pilote doit le basculer avant de valider de nouveau.
+    fn find_arm(&mut self, raw: &RawState) -> Result<Switch, WizardError> {
+        let refused = Err(WizardError::ArmSwitchAlreadyHigh);
+        if let Some((switch, back)) = self.doubt {
+            return match switch {
+                _ if !back => refused,
+                Switch::Axis { axis, off, on } if self.at_rest(switch, raw) => Ok(Switch::Axis {
+                    axis,
+                    off: on,
+                    on: off,
+                }),
+                Switch::Axis { .. } => Ok(switch),
+                // Un bouton n'arme qu'enfoncé.
+                Switch::Button { button } | Switch::Toggle { button } if raw.button(button) => {
+                    Ok(switch)
+                }
+                _ => refused,
+            };
+        }
+        let released = |b: &u16| self.rest.button(*b) && !raw.button(*b);
+        let found = match self.find_switch(raw) {
+            Err(WizardError::NoMovement) if !self.device.is_gamepad() => {
+                let button = self.device.buttons.iter().copied().find(released);
+                let button = button.ok_or(WizardError::NoMovement)?;
+                Switch::Button { button }
+            }
+            found => return self.trust(found?),
+        };
+        self.doubt = Some((found, false));
+        refused
+    }
+
+    /// Refuse un axe qui descend depuis le haut de sa plage.
+    fn trust(&mut self, found: Switch) -> Result<Switch, WizardError> {
+        if let Switch::Axis { axis, off, on } = found
+            && let Some(info) = self.device.axes.iter().find(|a| a.code == axis)
+        {
+            let [min, max, rest] = [info.min, info.max, off].map(f64::from);
+            if on < off && rest - min >= HIGH * (max - min) {
+                self.doubt = Some((found, false));
+                return Err(WizardError::ArmSwitchAlreadyHigh);
+            }
+        }
+        Ok(found)
+    }
+
+    /// L'interrupteur est-il dans la position du début ?
+    fn at_rest(&self, switch: Switch, raw: &RawState) -> bool {
+        match switch {
+            Switch::Axis { axis, off, on } => {
+                let travel = f64::from(on) - f64::from(off);
+                (self.deviation(raw, axis) / travel).abs() < DISTURBED
+            }
+            Switch::Button { button } | Switch::Toggle { button } => {
+                raw.button(button) == self.rest.button(button)
+            }
+        }
+    }
+
+    /// Une commande de l'appareil a-t-elle bougé entre ces deux états ?
+    fn moved(&self, a: &RawState, b: &RawState) -> bool {
+        let axes = self.device.axes.iter();
+        let mut axes = axes.filter(|i| STICK_AXES.contains(&i.code));
+        let far = |i: &AxisInfo| {
+            let gap = f64::from(a.axis(i.code)) - f64::from(b.axis(i.code));
+            gap.abs() > STILL * (f64::from(i.max) - f64::from(i.min))
+        };
+        let mut buttons = self.device.buttons.iter();
+        axes.any(far) || buttons.any(|&k| a.button(k) != b.button(k))
+    }
+
+    /// Manches revenus à leur position de repos.
+    fn centered(&self, raw: &RawState) -> bool {
+        let mut sticks = self.free_sticks(MIN_TRAVEL);
+        sticks.all(|(code, travel)| self.deviation(raw, code).abs() < DISTURBED * travel)
+    }
+
+    fn rolls_left(&self, raw: &RawState) -> bool {
+        // Appris en dernier.
+        self.found
+            .last()
+            .is_some_and(|roll| roll.pulse(raw.axis(roll.axis)) <= 1100)
+    }
+
+    /// Interrupteur ou bouton actionné, sauf ceux déjà appris.
     fn find_switch(&self, raw: &RawState) -> Result<Switch, WizardError> {
         let gamepad = self.device.is_gamepad();
         let buttons = self.device.buttons.iter().copied();
@@ -273,19 +496,18 @@ impl CalibrationWizard {
                 on: raw.axis(axis),
             }));
         }
-        moved.retain(|&s| Some(control(s)) != self.arm.map(control));
+        // Un interrupteur appris peut être resté haut.
+        let angle = self.aux.iter().find(|a| a.number == 2).map(|a| a.source);
+        let learned = match self.step {
+            WizardStep::PauseOn => [self.arm, angle, None],
+            WizardStep::RespawnOn => [self.arm, angle, self.pause],
+            _ => [self.arm, None, None],
+        };
+        moved.retain(|m| learned.iter().flatten().all(|l| l.control() != m.control()));
         match moved[..] {
             [found] => Ok(found),
             [] => Err(WizardError::NoMovement),
             _ => Err(WizardError::SeveralMovements),
         }
-    }
-}
-
-/// Commande physique : bouton ou axe, et son code.
-fn control(source: Switch) -> (bool, u16) {
-    match source {
-        Switch::Axis { axis, .. } => (false, axis),
-        Switch::Button { button } | Switch::Toggle { button } => (true, button),
     }
 }

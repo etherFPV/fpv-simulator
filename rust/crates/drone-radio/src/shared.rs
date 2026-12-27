@@ -4,7 +4,7 @@
 //! lecteur ne recommence que s'il se fait dépasser d'un tour complet pendant sa copie.
 //! Il n'attend jamais un écrivain interrompu au milieu d'une écriture.
 
-use crate::mapper::{ArmBlock, Owner, OwnerRefusal};
+use crate::mapper::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
 use crate::raw::RawState;
 use std::sync::atomic::{AtomicU64, Ordering, fence};
 
@@ -32,6 +32,13 @@ pub struct RadioStatus {
     pub throttle_us: u16,
     /// Pause en vol : où remettre les gaz ; 0 : rien à réaligner.
     pub held_throttle_us: u16,
+    /// Position réelle des commandes après étalonnage, même au menu.
+    pub pilot: Option<[u16; 16]>,
+    /// Ce qui manque pour reprendre un vol en pause.
+    pub resume_block: Option<ResumeBlock>,
+    /// Appuis comptés depuis le début : un changement est un nouvel appui.
+    pub pause_presses: u32,
+    pub respawn_presses: u32,
 }
 
 /// Dernières demandes traitées par le thread, pour que l'appelant sache où il en est.
@@ -44,7 +51,7 @@ pub(crate) struct Ack {
 const AXES: usize = 32;
 const BUTTONS: usize = 12;
 const CHANNELS: usize = 4;
-const WORDS: usize = AXES + BUTTONS + CHANNELS + 4;
+const WORDS: usize = AXES + BUTTONS + 2 * CHANNELS + 5;
 type Words = [u64; WORDS];
 
 struct Slot {
@@ -105,14 +112,13 @@ fn encode(status: &RadioStatus, ack: Ack) -> Words {
     let (axes, rest) = words.split_at_mut(AXES);
     let (buttons, rest) = rest.split_at_mut(BUTTONS);
     let (channels, rest) = rest.split_at_mut(CHANNELS);
+    let (pilot, rest) = rest.split_at_mut(CHANNELS);
     for (word, pair) in axes.iter_mut().zip(status.raw.axes.as_chunks::<2>().0) {
         *word = u64::from(pair[0] as u32) | u64::from(pair[1] as u32) << 32;
     }
     buttons.copy_from_slice(&status.raw.buttons);
-    let pulses = status.channels.unwrap_or_default();
-    for (word, four) in channels.iter_mut().zip(pulses.as_chunks::<4>().0) {
-        *word = (0..4).fold(0, |w, i| w | u64::from(four[i]) << (16 * i));
-    }
+    pack(channels, status.channels);
+    pack(pilot, status.pilot);
     let flags = [
         status.connected,
         status.access_denied,
@@ -120,6 +126,7 @@ fn encode(status: &RadioStatus, ack: Ack) -> Words {
         status.fuzz_cleared,
         status.channels.is_some(),
         status.owner == Owner::Drone,
+        status.pilot.is_some(),
     ];
     let block = match status.arm_block {
         None => 0,
@@ -127,9 +134,15 @@ fn encode(status: &RadioStatus, ack: Ack) -> Words {
         Some(ArmBlock::SwitchMustGoLow) => 2,
         Some(ArmBlock::ThrottleNotLow) => 3,
     };
+    let resume = match status.resume_block {
+        None => 0,
+        Some(ResumeBlock::NoDevice) => 1,
+        Some(ResumeBlock::Throttle) => 2,
+        Some(ResumeBlock::Sticks) => 3,
+    };
     rest[0] = (0..)
         .zip(flags)
-        .fold(block << 8, |w, (i, f)| w | u64::from(f) << i);
+        .fold(block << 8 | resume << 16, |w, (i, f)| w | u64::from(f) << i);
     rest[1] = match status.owner_refusal {
         None => 0,
         Some(OwnerRefusal::NoDevice) => 1,
@@ -141,13 +154,26 @@ fn encode(status: &RadioStatus, ack: Ack) -> Words {
     };
     rest[2] = u64::from(ack.owner) | u64::from(ack.disarm) << 32;
     rest[3] = u64::from(status.throttle_us) | u64::from(status.held_throttle_us) << 16;
+    rest[4] = u64::from(status.pause_presses) | u64::from(status.respawn_presses) << 32;
     words
+}
+
+fn pack(words: &mut [u64], pulses: Option<[u16; 16]>) {
+    let pulses = pulses.unwrap_or_default();
+    for (word, four) in words.iter_mut().zip(pulses.as_chunks::<4>().0) {
+        *word = (0..4).fold(0, |w, i| w | u64::from(four[i]) << (16 * i));
+    }
+}
+
+fn unpack(words: &[u64]) -> [u16; 16] {
+    std::array::from_fn(|i| (words[i / 4] >> (16 * (i % 4))) as u16)
 }
 
 fn decode(words: &Words) -> (RadioStatus, Ack) {
     let (axes, rest) = words.split_at(AXES);
     let (buttons, rest) = rest.split_at(BUTTONS);
     let (channels, rest) = rest.split_at(CHANNELS);
+    let (pilot, rest) = rest.split_at(CHANNELS);
     let flag = |i: u32| rest[0] >> i & 1 == 1;
     let refusal = rest[1];
     let status = RadioStatus {
@@ -159,8 +185,7 @@ fn decode(words: &Words) -> (RadioStatus, Ack) {
             axes: std::array::from_fn(|i| (axes[i / 2] >> (32 * (i % 2))) as i32),
             buttons: std::array::from_fn(|i| buttons[i]),
         },
-        channels: flag(4)
-            .then(|| std::array::from_fn(|i| (channels[i / 4] >> (16 * (i % 4))) as u16)),
+        channels: flag(4).then(|| unpack(channels)),
         owner: if flag(5) { Owner::Drone } else { Owner::Menu },
         owner_pending: false,
         owner_refusal: match refusal & 0xffff {
@@ -172,7 +197,7 @@ fn decode(words: &Words) -> (RadioStatus, Ack) {
             }),
             _ => None,
         },
-        arm_block: match rest[0] >> 8 {
+        arm_block: match rest[0] >> 8 & 0xff {
             1 => Some(ArmBlock::Forced),
             2 => Some(ArmBlock::SwitchMustGoLow),
             3 => Some(ArmBlock::ThrottleNotLow),
@@ -180,6 +205,15 @@ fn decode(words: &Words) -> (RadioStatus, Ack) {
         },
         throttle_us: rest[3] as u16,
         held_throttle_us: (rest[3] >> 16) as u16,
+        pilot: flag(6).then(|| unpack(pilot)),
+        resume_block: match rest[0] >> 16 {
+            1 => Some(ResumeBlock::NoDevice),
+            2 => Some(ResumeBlock::Throttle),
+            3 => Some(ResumeBlock::Sticks),
+            _ => None,
+        },
+        pause_presses: rest[4] as u32,
+        respawn_presses: (rest[4] >> 32) as u32,
     };
     let ack = Ack {
         owner: rest[2] as u32,
@@ -209,6 +243,10 @@ mod tests {
             arm_block: Some(ArmBlock::ThrottleNotLow),
             throttle_us: 1001,
             held_throttle_us: 1999,
+            pilot: Some(std::array::from_fn(|i| 2000 - i as u16)),
+            resume_block: Some(ResumeBlock::Sticks),
+            pause_presses: 5,
+            respawn_presses: u32::MAX,
             ..Default::default()
         };
         full.raw.set_axis(0, -5);
@@ -228,6 +266,7 @@ mod tests {
                 RadioStatus {
                     owner_refusal: Some(OwnerRefusal::NoDevice),
                     arm_block: Some(ArmBlock::Forced),
+                    resume_block: Some(ResumeBlock::Throttle),
                     ..full
                 },
                 Ack::default(),
@@ -237,6 +276,7 @@ mod tests {
                     owner_refusal: Some(OwnerRefusal::ArmSwitchNotLow),
                     arm_block: Some(ArmBlock::SwitchMustGoLow),
                     channels: None,
+                    resume_block: Some(ResumeBlock::NoDevice),
                     ..full
                 },
                 Ack::default(),

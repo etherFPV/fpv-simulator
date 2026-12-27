@@ -8,6 +8,8 @@ use crate::raw::RawState;
 const THROTTLE_LOW_US: u16 = 1050;
 /// Écart accepté entre les gaz tenus pendant la pause et le manche, à la reprise.
 const THROTTLE_ALIGN_US: u16 = 50;
+/// Écart accepté autour du centre à la reprise : 10 % de la demi-course [supposé].
+const CENTER_US: u16 = 50;
 /// Un interrupteur est actif aux trois quarts de sa course.
 const SWITCH_ON_US: u16 = 1750;
 const THROTTLE: usize = 2;
@@ -42,6 +44,37 @@ pub enum OwnerRefusal {
     },
 }
 
+/// Ce qui manque avant de reprendre un vol en pause.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResumeBlock {
+    NoDevice,
+    /// Gaz à remettre où ils étaient.
+    Throttle,
+    /// Roulis, tangage ou lacet hors du centre : le drone repartirait penché.
+    Sticks,
+}
+
+/// Décompte de reprise : il repart de zéro dès qu'une condition n'est plus remplie.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ResumeCountdown {
+    since_s: Option<f64>,
+}
+
+impl ResumeCountdown {
+    /// Durée du décompte [supposé].
+    pub const SECONDS: f64 = 3.0;
+
+    /// Temps restant, à appeler souvent. Zéro : rendre les manches au drone.
+    pub fn update(&mut self, time_s: f64, block: Option<ResumeBlock>) -> f64 {
+        if block.is_some() {
+            self.since_s = None;
+            return Self::SECONDS;
+        }
+        let since = *self.since_s.get_or_insert(time_s);
+        (Self::SECONDS - (time_s - since)).max(0.0)
+    }
+}
+
 /// Pourquoi l'armement demandé n'est pas transmis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArmBlock {
@@ -72,6 +105,25 @@ impl Toggle {
     }
 }
 
+/// Appuis comptés sur un interrupteur qui commande le jeu.
+#[derive(Clone, Copy)]
+struct Presses {
+    switch: Toggle,
+    count: u32,
+}
+
+impl Presses {
+    const NONE: Self = Self {
+        switch: Toggle::OFF,
+        count: 0,
+    };
+
+    fn update(&mut self, source: Option<Switch>, raw: &RawState) {
+        let on = source.is_some_and(|s| switch_pulse(s, raw) >= SWITCH_ON_US);
+        self.count = self.count.wrapping_add(self.switch.rising(on).into());
+    }
+}
+
 pub struct Mapper {
     cal: Calibration,
     owner: Owner,
@@ -84,6 +136,8 @@ pub struct Mapper {
     toggles: [Toggle; 16],
     /// Position réelle des commandes, quel que soit le destinataire.
     pilot: Option<[u16; 16]>,
+    pause: Presses,
+    respawn: Presses,
 }
 
 impl Mapper {
@@ -98,6 +152,8 @@ impl Mapper {
             throttle_refused: false,
             toggles: [Toggle::OFF; 16],
             pilot: None,
+            pause: Presses::NONE,
+            respawn: Presses::NONE,
         }
     }
 
@@ -106,10 +162,11 @@ impl Mapper {
     /// À appeler à chaque rapport de l'appareil : un appui bref serait perdu sinon.
     pub fn channels(&mut self, raw: &RawState) -> [u16; 16] {
         let mut pilot = NEUTRAL;
-        pilot[0] = self.cal.roll.pulse(raw.axis(self.cal.roll.axis));
-        pilot[1] = self.cal.pitch.pulse(raw.axis(self.cal.pitch.axis));
+        let sticks = [(0, self.cal.roll), (1, self.cal.pitch), (3, self.cal.yaw)];
+        for (channel, stick) in sticks {
+            pilot[channel] = self.cal.stick_pulse(&stick, raw.axis(stick.axis));
+        }
         pilot[THROTTLE] = self.cal.throttle_pulse(raw.axis(self.cal.throttle.axis));
-        pilot[3] = self.cal.yaw.pulse(raw.axis(self.cal.yaw.axis));
         pilot[ARM_CHANNEL] = self.arm(raw, pilot[THROTTLE]);
         for i in 0..self.cal.aux.len() {
             let aux = self.cal.aux[i];
@@ -125,6 +182,8 @@ impl Mapper {
                 source => switch_pulse(source, raw),
             };
         }
+        self.pause.update(self.cal.pause, raw);
+        self.respawn.update(self.cal.respawn, raw);
         self.pilot = Some(pilot);
         self.output(pilot)
     }
@@ -186,9 +245,35 @@ impl Mapper {
         }
     }
 
+    /// Position réelle des commandes, quel que soit le destinataire.
+    pub fn pilot(&self) -> Option<[u16; 16]> {
+        self.pilot
+    }
+
     /// Gaz du pilote en ce moment, quel que soit le destinataire.
     pub fn throttle(&self) -> Option<u16> {
         self.pilot.map(|p| p[THROTTLE])
+    }
+
+    /// Appuis sur « pause » et « réapparaître » depuis le début.
+    pub fn presses(&self) -> [u32; 2] {
+        [self.pause.count, self.respawn.count]
+    }
+
+    /// Ce qui manque pour reprendre un vol en pause. `None` aussi quand rien n'est en pause.
+    /// À surveiller pendant tout le décompte : [`Self::set_owner`] ne contrôle que les gaz.
+    pub fn resume_block(&self) -> Option<ResumeBlock> {
+        let Some(pilot) = self.pilot else {
+            return Some(ResumeBlock::NoDevice);
+        };
+        let held = self.held?;
+        if held[THROTTLE].abs_diff(pilot[THROTTLE]) > THROTTLE_ALIGN_US {
+            return Some(ResumeBlock::Throttle);
+        }
+        let tilted = [0, 1, 3]
+            .iter()
+            .any(|c| pilot[*c].abs_diff(1500) > CENTER_US);
+        tilted.then_some(ResumeBlock::Sticks)
     }
 
     /// Où remettre les gaz avant une reprise. `None` : rien à réaligner.
@@ -246,6 +331,8 @@ impl Mapper {
     pub fn device_lost(&mut self) {
         self.disarm();
         self.toggles = [Toggle::OFF; 16];
+        self.pause.switch = Toggle::OFF;
+        self.respawn.switch = Toggle::OFF;
         self.pilot = None;
     }
 
