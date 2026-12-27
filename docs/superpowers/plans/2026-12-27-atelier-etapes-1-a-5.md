@@ -153,21 +153,21 @@ pub fn replay(d: &Drive, bench: &Bench) -> Vec<BenchError>;  // écarts relatifs
 - **Zone 20 à 40 % des gaz** : avec deux points au moins, elle compte ; sinon R_eff et I0 sont `calcule`, `sigma` 0,35.
 - **Sans banc du couple** : moteur et hélice pris chacun sur leur propre banc, `Combined`. Hélice jamais essayée : similitude (kf en D⁴, kq en D⁵, proportionnels au rapport pas/diamètre) depuis une hélice de même nombre de pales, diamètre à 15 % et rapport pas/diamètre à 20 % près [Supposé] ; `calcule`, `sigma` 0,25 pour kf et kq. Hors de là : `NO_BENCH`, refus.
 - **Moteur sans aucun banc** : 2,75 fois la résistance nominale, `suppose`, `sigma` 0,35 (milieu de l'intervalle 2 à 3,5 de la conception).
-- [ ] `recovers_synthetic_drive` : banc fabriqué avec kf 1,52·10⁻⁶, kq 1,76·10⁻⁸, R 0,18, I0 1,2 → valeurs retrouvées à 1 %. Échoue si le courant de bus est pris pour celui du moteur.
-- [ ] `bench_2207_full` : 23,1 V, valeurs du noyau → 31 177 tr/min, 1 652 g, 39,5 A, à 0,5 %. Même résultat que l'essai de `drone-power` : prouve l'emploi des mêmes équations.
-- [ ] `held_out_is_never_used` : changer toutes les lignes d'un banc mis de côté ne change aucun bit de `Drive`.
-- [ ] `far_prop_is_refused` : 31 mm depuis un 5 pouces → `NO_BENCH`, avec une pièce de remplacement si le catalogue en a une.
-- [ ] `missing_rpm` : banc sans régime → kf et R_eff `calcule`, jamais `publie_mesure`.
+- [x] `recovers_synthetic_drive` : banc fabriqué avec kf 1,52·10⁻⁶, kq 1,76·10⁻⁸, R 0,18, I0 1,2 → valeurs retrouvées à 1 %. Échoue si le courant de bus est pris pour celui du moteur.
+- [x] `bench_2207_full` : 23,1 V, valeurs du noyau → 31 177 tr/min, 1 652 g, 39,5 A, à 0,5 %. Même résultat que l'essai de `drone-power` : prouve l'emploi des mêmes équations.
+- [x] `held_out_is_never_used` : changer toutes les lignes d'un banc mis de côté ne change aucun bit de `Drive`.
+- [x] `far_prop_is_refused` : 31 mm depuis un 5 pouces → `NO_BENCH`, avec une pièce de remplacement si le catalogue en a une.
+- [x] `missing_rpm` : banc sans régime → kf et R_eff `calcule`, jamais `publie_mesure`.
 ### Tâche B2 : fiche physique complète
 ```rust
 pub struct Physics { pub params: DroneParams, pub constants: Vec<&'static str> }  // champs identiques pour tous les drones
 pub fn physics(a: &Assembly, id: &ContentId, rev: u32) -> Result<Physics, CalcError>;
 ```
 Règles de la section 6. Origine ramenée au centre de gravité. Moteurs et hélices nommés `a`, `b`… dans l'ordre des rotors. `sheet_blake3` : empreinte du montage. `provenance` : une entrée par champ calculé. Batterie sans résistance : `R0 = N·7/C`, `R1 = N·3,5/C` mΩ, C en Ah, `suppose`, `sigma` 0,35.
-- [ ] `every_field_has_a_source` : chaque nombre de `physics.toml` est dans `provenance` ou `constants`. Échoue si un champ est ajouté à `drone-params` sans que l'atelier le remplisse.
-- [ ] `sensitivity` : hélice plus grande → kf, inertie du rotor et traînée montent ; batterie plus grosse → masse monte, R0 baisse ; châssis plus grand → `cda_m2` et `c2` montent.
-- [ ] `battery_rule` : 6S 1,3 Ah → 32,3 et 16,2 mΩ. `renaming_a_part_keeps_records` : pièce renommée, même `params_blake3`.
-- [ ] `frame_shift` : tout le montage déplacé de 3 cm → mêmes grandeurs physiques à 10⁻¹² près ; seul `frame_origin_m` bouge.
+- [x] `every_field_has_a_source` : chaque nombre de `physics.toml` est dans `provenance` ou `constants`. Échoue si un champ est ajouté à `drone-params` sans que l'atelier le remplisse.
+- [x] `sensitivity` : hélice plus grande → kf, inertie du rotor et traînée montent ; batterie plus grosse → masse monte, R0 baisse ; châssis plus grand → `cda_m2` et `c2` montent.
+- [x] `battery_rule` : 6S 1,3 Ah → 32,3 et 16,2 mΩ. `renaming_a_part_keeps_records` : pièce renommée, même `params_blake3`.
+- [x] `frame_shift` : tout le montage déplacé de 3 cm → mêmes grandeurs physiques à 10⁻¹² près ; seul `frame_origin_m` bouge.
 ### Tâche B3 : stationnaire et autonomie
 ```rust
 pub struct Range { pub p05: f64, pub p50: f64, pub p95: f64 }

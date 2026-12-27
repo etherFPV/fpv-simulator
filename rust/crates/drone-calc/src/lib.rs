@@ -1,23 +1,46 @@
 //! Calculs de l'atelier, à partir des fiches. Ni E/S, ni horloge, ni thread.
 //! Repère FLU, origine au châssis, unités SI.
+mod drive;
 mod mass;
+mod physics;
 mod solid;
 
+pub use drive::{BenchError, Drive, Origin, RHO_REF, Settled, drive, replay, settle};
 pub use mass::{MassProps, boxes, mass, misc, part_mass};
+pub use physics::{Physics, physics};
 pub use solid::{Piece, balance};
 
+use drone_spec::{Part, PartId};
 use std::fmt;
 
 /// Calcul impossible : la pièce ou la grandeur en cause, et pourquoi.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CalcError {
+    pub code: &'static str,
     pub what: String,
     pub reason: String,
+    /// Pièce du catalogue qui conviendrait.
+    pub suggest: Option<PartId>,
+}
+
+impl CalcError {
+    fn missing(part: &Part, name: &str) -> Self {
+        Self {
+            code: "MISSING",
+            what: part.id.to_string(),
+            reason: format!("{name} absent de la fiche, et rien ne le remplace"),
+            suggest: None,
+        }
+    }
 }
 
 impl fmt::Display for CalcError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} : {}", self.what, self.reason)
+        write!(f, "{} : {} : {}", self.code, self.what, self.reason)?;
+        match &self.suggest {
+            Some(p) => write!(f, ". Essayer {p}"),
+            None => Ok(()),
+        }
     }
 }
 

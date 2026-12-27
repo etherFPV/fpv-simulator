@@ -200,8 +200,11 @@ dependencies = [
 name = "drone-calc"
 version = "0.1.0"
 dependencies = [
+ "content-id",
  "drone-params",
+ "drone-power",
  "drone-spec",
+ "toml",
 ]
 
 [[package]]
