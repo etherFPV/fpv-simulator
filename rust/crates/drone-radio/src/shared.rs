@@ -36,6 +36,8 @@ pub struct RadioStatus {
     pub pilot: Option<[u16; 16]>,
     /// Ce qui manque pour reprendre un vol en pause.
     pub resume_block: Option<ResumeBlock>,
+    /// Reprendre couperait les moteurs en l'air.
+    pub resume_disarms: bool,
     /// Appuis comptés depuis le début : un changement est un nouvel appui.
     pub pause_presses: u32,
     pub respawn_presses: u32,
@@ -127,6 +129,7 @@ fn encode(status: &RadioStatus, ack: Ack) -> Words {
         status.channels.is_some(),
         status.owner == Owner::Drone,
         status.pilot.is_some(),
+        status.resume_disarms,
     ];
     let block = match status.arm_block {
         None => 0,
@@ -212,6 +215,7 @@ fn decode(words: &Words) -> (RadioStatus, Ack) {
             3 => Some(ResumeBlock::Sticks),
             _ => None,
         },
+        resume_disarms: flag(7),
         pause_presses: rest[4] as u32,
         respawn_presses: (rest[4] >> 32) as u32,
     };
@@ -245,6 +249,7 @@ mod tests {
             held_throttle_us: 1999,
             pilot: Some(std::array::from_fn(|i| 2000 - i as u16)),
             resume_block: Some(ResumeBlock::Sticks),
+            resume_disarms: true,
             pause_presses: 5,
             respawn_presses: u32::MAX,
             ..Default::default()

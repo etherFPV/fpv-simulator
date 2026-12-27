@@ -251,6 +251,7 @@ impl Worker {
         self.status.held_throttle_us = self.mapper.held_throttle().unwrap_or(0);
         self.status.pilot = self.mapper.pilot();
         self.status.resume_block = self.mapper.resume_block();
+        self.status.resume_disarms = self.mapper.resume_disarms();
         [self.status.pause_presses, self.status.respawn_presses] = self.mapper.presses();
         self.shared.publish(&self.status, self.ack);
     }

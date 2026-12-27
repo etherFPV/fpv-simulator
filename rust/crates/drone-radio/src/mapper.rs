@@ -129,6 +129,8 @@ pub struct Mapper {
     owner: Owner,
     /// Voies maintenues pendant une pause en vol.
     held: Option<[u16; 16]>,
+    /// Appareil perdu pendant un vol ou sa pause : ses anciennes positions ne valent plus rien.
+    lost: bool,
     forced: bool,
     must_go_low: bool,
     throttle_refused: bool,
@@ -147,6 +149,7 @@ impl Mapper {
             cal,
             owner: Owner::Menu,
             held: None,
+            lost: false,
             forced: false,
             must_go_low: true,
             throttle_refused: false,
@@ -261,19 +264,32 @@ impl Mapper {
     }
 
     /// Ce qui manque pour reprendre un vol en pause. `None` aussi quand rien n'est en pause.
-    /// À surveiller pendant tout le décompte : [`Self::set_owner`] ne contrôle que les gaz.
+    /// À surveiller pendant tout le décompte : [`Self::set_owner`] ne contrôle que les gaz, et
+    /// rien après un débranchement.
     pub fn resume_block(&self) -> Option<ResumeBlock> {
         let Some(pilot) = self.pilot else {
             return Some(ResumeBlock::NoDevice);
         };
-        let held = self.held?;
-        if held[THROTTLE].abs_diff(pilot[THROTTLE]) > THROTTLE_ALIGN_US {
+        let aligned = match self.held {
+            Some(held) => held[THROTTLE].abs_diff(pilot[THROTTLE]) <= THROTTLE_ALIGN_US,
+            // Le débranchement a désarmé : les gaz d'avant n'ont plus de sens.
+            None if self.lost => pilot[THROTTLE] <= THROTTLE_LOW_US,
+            None => return None,
+        };
+        if !aligned {
             return Some(ResumeBlock::Throttle);
         }
         let tilted = [0, 1, 3]
             .iter()
             .any(|c| pilot[*c].abs_diff(1500) > CENTER_US);
         tilted.then_some(ResumeBlock::Sticks)
+    }
+
+    /// Reprendre maintenant couperait les moteurs en l'air : interrupteur d'armement baissé
+    /// pendant la pause, ou appareil perdu. À annoncer avant le décompte.
+    pub fn resume_disarms(&self) -> bool {
+        let armed = self.pilot.is_some_and(|p| p[ARM_CHANNEL] == 2000);
+        self.lost || (self.held.is_some() && (!armed || self.arming_forbidden()))
     }
 
     /// Où remettre les gaz avant une reprise. `None` : rien à réaligner.
@@ -293,10 +309,12 @@ impl Mapper {
             Owner::Menu => {
                 let flying = self.pilot.map(|p| self.output(p));
                 self.held = flying.filter(|c| c[ARM_CHANNEL] == 2000);
+                self.lost &= self.pilot.is_none();
             }
             Owner::Drone => {
                 self.check_drone()?;
                 self.held = None;
+                self.lost = false;
             }
         }
         self.owner = owner;
@@ -324,11 +342,13 @@ impl Mapper {
         self.forced = forced;
         if forced {
             self.disarm();
+            self.lost = false;
         }
     }
 
     /// L'appareil est débranché : à son retour, rien ne réarme tout seul.
     pub fn device_lost(&mut self) {
+        self.lost |= self.owner == Owner::Drone || self.held.is_some();
         self.disarm();
         self.toggles = [Toggle::OFF; 16];
         self.pause.switch = Toggle::OFF;

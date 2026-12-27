@@ -385,3 +385,65 @@ fn pause_and_respawn_switches_command_the_game_and_never_the_drone() {
     assert_eq!(mapper.channels(&raw), NEUTRAL);
     assert_eq!(mapper.pilot().unwrap()[0], 2000);
 }
+
+/// Rebranchée pendant la pause, la radio peut avoir n'importe quelle position.
+#[test]
+fn after_unplugging_a_paused_flight_the_sticks_must_be_read_again_centered_and_low() {
+    let (mut mapper, mut raw) = tx();
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Drone).unwrap();
+    raw.set_axis(4, 2047);
+    raw.set_axis(2, 1200);
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Menu).unwrap();
+    mapper.device_lost();
+    assert_eq!(mapper.resume_block(), Some(ResumeBlock::NoDevice));
+    let mut block = |throttle, roll| {
+        raw.set_axis(2, throttle);
+        raw.set_axis(0, roll);
+        mapper.channels(&raw);
+        mapper.resume_block()
+    };
+    // Les gaz d'avant ne valent plus : le drone est désarmé.
+    assert_eq!(block(1200, 1024), Some(ResumeBlock::Throttle));
+    assert_eq!(block(0, 2047), Some(ResumeBlock::Sticks));
+    assert_eq!(block(0, 1024), None);
+    assert!(mapper.resume_disarms());
+    // Rendus au drone, les manches repartent d'un état propre.
+    raw.set_axis(4, 0);
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Drone).unwrap();
+    mapper.set_owner(Owner::Menu).unwrap();
+    assert_eq!(
+        (mapper.resume_block(), mapper.resume_disarms()),
+        (None, false)
+    );
+}
+
+/// Baisser l'interrupteur pendant la pause coupera les moteurs à la reprise : le dire avant.
+#[test]
+fn lowering_the_arm_switch_while_paused_is_announced() {
+    let (mut mapper, mut raw) = tx();
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Drone).unwrap();
+    raw.set_axis(4, 2047);
+    mapper.channels(&raw);
+    assert!(!mapper.resume_disarms(), "en vol");
+    mapper.set_owner(Owner::Menu).unwrap();
+    for (switch, cuts) in [(2047, false), (0, true), (2047, false)] {
+        raw.set_axis(4, switch);
+        mapper.channels(&raw);
+        assert_eq!(mapper.resume_disarms(), cuts, "interrupteur à {switch}");
+    }
+    raw.set_axis(4, 0);
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Drone).unwrap();
+    assert_eq!(mapper.channels(&raw)[4], 1000, "l'annonce disait vrai");
+
+    // Le bouton d'une manette sert au menu : il ne désarme pas.
+    let (mut mapper, mut raw) = pad();
+    press(&mut mapper, &mut raw);
+    mapper.set_owner(Owner::Menu).unwrap();
+    press(&mut mapper, &mut raw);
+    assert!(!mapper.resume_disarms());
+}

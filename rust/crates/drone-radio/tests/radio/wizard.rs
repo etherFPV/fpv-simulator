@@ -375,3 +375,62 @@ fn held_gestures_are_enough_to_finish() {
     );
     assert!(matches!(cal.pause, Some(Switch::Axis { axis: 7, .. })));
 }
+
+/// Un interrupteur haut, bougé par erreur puis remis, ne prend pas la place du bon.
+#[test]
+fn the_last_clear_gesture_chooses_the_arm_switch() {
+    let mistake = || {
+        let (mut wizard, rest) = until_arm(2047);
+        show(&mut wizard, &rest, &[(6, 0)]);
+        assert_eq!(wizard.confirm(), Err(WizardError::ArmSwitchAlreadyHigh));
+        show(&mut wizard, &rest, &[]);
+        (wizard, rest)
+    };
+    let (mut wizard, rest) = mistake();
+    show(&mut wizard, &rest, &[(7, 2047)]);
+    assert_eq!(wizard.confirm(), Ok(WizardStep::AngleOn));
+    while wizard.confirm().unwrap() != WizardStep::Done {}
+    let arm = wizard.calibration().unwrap().arm;
+    assert!(
+        matches!(
+            arm,
+            Switch::Axis {
+                axis: 7,
+                on: 2047,
+                ..
+            }
+        ),
+        "{arm:?}"
+    );
+
+    // Le bon actionné puis relâché : rien de net n'est tenu, on redemande.
+    let (mut wizard, rest) = mistake();
+    show(&mut wizard, &rest, &[(7, 2047)]);
+    show(&mut wizard, &rest, &[]);
+    assert_eq!(wizard.confirm(), Err(WizardError::NoMovement));
+    // Les deux à la fois : on redemande aussi.
+    show(&mut wizard, &rest, &[(6, 0), (7, 2047)]);
+    assert_eq!(wizard.confirm(), Err(WizardError::SeveralMovements));
+}
+
+#[test]
+fn rolling_left_for_long_skips_a_single_step() {
+    let (mut wizard, rest) = until_arm(0);
+    let mut time = 0.0;
+    let mut hold = |wizard: &mut CalibrationWizard, roll: i32, seconds: f64| {
+        show(wizard, &rest, &[(6, 2047), (2, roll)]);
+        let end = time + seconds;
+        while time < end {
+            time += 0.01;
+            wizard.advance(time).unwrap();
+        }
+        wizard.step()
+    };
+    assert_eq!(hold(&mut wizard, 1030, 1.2), WizardStep::AngleOn);
+    assert_eq!(hold(&mut wizard, 2020, 5.0), WizardStep::PauseOn);
+    // Relâcher à moitié n'est pas un retour au centre.
+    assert_eq!(hold(&mut wizard, 1700, 0.1), WizardStep::PauseOn);
+    assert_eq!(hold(&mut wizard, 2020, 5.0), WizardStep::PauseOn);
+    assert_eq!(hold(&mut wizard, 1030, 0.1), WizardStep::PauseOn);
+    assert_eq!(hold(&mut wizard, 2020, 5.0), WizardStep::RespawnOn);
+}

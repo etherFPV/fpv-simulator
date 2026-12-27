@@ -137,6 +137,8 @@ pub struct CalibrationWizard {
     /// Interrupteur d'armement douteux, et s'il est repassé depuis par sa position de repos.
     doubt: Option<(Switch, bool)>,
     still: Option<Still>,
+    /// Roulis revenu au centre depuis le début de l'étape : à gauche, il peut de nouveau passer.
+    roll_centered: bool,
 }
 
 /// Immobilité en cours.
@@ -165,6 +167,7 @@ impl CalibrationWizard {
             respawn: previous.respawn,
             doubt: None,
             still: None,
+            roll_centered: false,
         }
     }
 
@@ -180,10 +183,13 @@ impl CalibrationWizard {
     /// À appeler à chaque nouvel état brut.
     pub fn observe(&mut self, raw: &RawState) {
         self.last = Some(*raw);
-        if let Some((switch, false)) = self.doubt {
-            let back = self.at_rest(switch, raw);
-            self.doubt = Some((switch, back));
+        if let Some((switch, back)) = self.doubt {
+            let moved = self.moved_switches(raw);
+            // Une autre commande a servi depuis : la première n'est plus le dernier geste.
+            let other = moved.iter().any(|m| m.control() != switch.control());
+            self.doubt = (!other).then(|| (switch, back || self.at_rest(switch, raw)));
         }
+        self.roll_centered |= (1400..=1600).contains(&self.roll_us(raw));
         if self.step == WizardStep::Extremes {
             for (i, &value) in raw.axes.iter().enumerate() {
                 self.min.axes[i] = self.min.axes[i].min(value);
@@ -223,7 +229,11 @@ impl CalibrationWizard {
             return Ok(self.step);
         }
         let result = match (self.step.is_optional(), self.find_switch(&raw)) {
-            (true, Err(WizardError::NoMovement)) if self.rolls_left(&raw) => Ok(self.skip()),
+            (true, Err(WizardError::NoMovement))
+                if self.roll_centered && self.roll_us(&raw) <= 1100 =>
+            {
+                Ok(self.skip())
+            }
             (true, Err(WizardError::NoMovement)) => return Ok(self.step),
             _ => self.confirm(),
         };
@@ -245,6 +255,7 @@ impl CalibrationWizard {
             WizardStep::RespawnOn => WizardStep::Done,
             other => other,
         };
+        self.roll_centered = false;
         self.step
     }
 
@@ -406,31 +417,37 @@ impl CalibrationWizard {
                 _ => refused,
             };
         }
-        let released = |b: &u16| self.rest.button(*b) && !raw.button(*b);
-        let found = match self.find_switch(raw) {
-            Err(WizardError::NoMovement) if !self.device.is_gamepad() => {
-                let button = self.device.buttons.iter().copied().find(released);
-                let button = button.ok_or(WizardError::NoMovement)?;
-                Switch::Button { button }
-            }
-            found => return self.trust(found?),
-        };
-        self.doubt = Some((found, false));
-        refused
-    }
-
-    /// Refuse un axe qui descend depuis le haut de sa plage.
-    fn trust(&mut self, found: Switch) -> Result<Switch, WizardError> {
-        if let Switch::Axis { axis, off, on } = found
-            && let Some(info) = self.device.axes.iter().find(|a| a.code == axis)
-        {
-            let [min, max, rest] = [info.min, info.max, off].map(f64::from);
-            if on < off && rest - min >= HIGH * (max - min) {
-                self.doubt = Some((found, false));
-                return Err(WizardError::ArmSwitchAlreadyHigh);
-            }
+        let found = only(&self.moved_switches(raw))?;
+        if self.was_high(found) {
+            self.doubt = Some((found, false));
+            return refused;
         }
         Ok(found)
+    }
+
+    /// Commande qui était déjà haute au repos.
+    fn was_high(&self, found: Switch) -> bool {
+        match found {
+            Switch::Axis { axis, off, on } => {
+                let info = self.device.axes.iter().find(|a| a.code == axis);
+                info.is_some_and(|i| {
+                    let [min, max, rest] = [i.min, i.max, off].map(f64::from);
+                    on < off && rest - min >= HIGH * (max - min)
+                })
+            }
+            Switch::Button { button } | Switch::Toggle { button } => self.rest.button(button),
+        }
+    }
+
+    /// Commandes hors de leur position de repos, boutons relâchés compris.
+    fn moved_switches(&self, raw: &RawState) -> Vec<Switch> {
+        let mut moved = self.switches(raw);
+        if !self.device.is_gamepad() {
+            let buttons = self.device.buttons.iter().copied();
+            let released = buttons.filter(|&b| self.rest.button(b) && !raw.button(b));
+            moved.extend(released.map(|button| Switch::Button { button }));
+        }
+        moved
     }
 
     /// L'interrupteur est-il dans la position du début ?
@@ -464,15 +481,18 @@ impl CalibrationWizard {
         sticks.all(|(code, travel)| self.deviation(raw, code).abs() < DISTURBED * travel)
     }
 
-    fn rolls_left(&self, raw: &RawState) -> bool {
-        // Appris en dernier.
-        self.found
-            .last()
-            .is_some_and(|roll| roll.pulse(raw.axis(roll.axis)) <= 1100)
+    /// Roulis en µs, appris en dernier ; 0 avant.
+    fn roll_us(&self, raw: &RawState) -> u16 {
+        let roll = self.found.get(3);
+        roll.map_or(0, |r| r.pulse(raw.axis(r.axis)))
     }
 
     /// Interrupteur ou bouton actionné, sauf ceux déjà appris.
     fn find_switch(&self, raw: &RawState) -> Result<Switch, WizardError> {
+        only(&self.switches(raw))
+    }
+
+    fn switches(&self, raw: &RawState) -> Vec<Switch> {
         let gamepad = self.device.is_gamepad();
         let buttons = self.device.buttons.iter().copied();
         let mut moved: Vec<Switch> = buttons
@@ -504,10 +524,14 @@ impl CalibrationWizard {
             _ => [self.arm, None, None],
         };
         moved.retain(|m| learned.iter().flatten().all(|l| l.control() != m.control()));
-        match moved[..] {
-            [found] => Ok(found),
-            [] => Err(WizardError::NoMovement),
-            _ => Err(WizardError::SeveralMovements),
-        }
+        moved
+    }
+}
+
+fn only(moved: &[Switch]) -> Result<Switch, WizardError> {
+    match *moved {
+        [found] => Ok(found),
+        [] => Err(WizardError::NoMovement),
+        _ => Err(WizardError::SeveralMovements),
     }
 }
