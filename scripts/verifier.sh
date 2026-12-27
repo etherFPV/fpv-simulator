@@ -11,6 +11,9 @@ case "$NIVEAU" in
   mesures) BUDGET=120 ;;
   *) echo "Usage : $0 [complet|mesures]" >&2; exit 2 ;;
 esac
+# Sans lui, chaque vol échoue après 20 s d'attente.
+SITL=external/betaflight/obj/main/betaflight_SITL.elf
+[ "$NIVEAU" = rapide ] || [ -x "$SITL" ] || { echo "Betaflight absent de cette copie : $SITL" >&2; exit 1; }
 # cargo-nextest vient de shell.nix.
 if ! command -v cargo-nextest >/dev/null; then
   [ -z "${VERIFIER_NIX:-}" ] || { echo "cargo-nextest absent, même dans nix-shell" >&2; exit 1; }
