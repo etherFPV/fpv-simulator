@@ -215,3 +215,113 @@ fn bad_ids() {
     assert_eq!(fs::read_dir(w.0.join("drones")).unwrap().count(), 0);
     assert_eq!(w.json(&["list"]).as_array().unwrap().len(), 0);
 }
+
+/// Banc du moteur générique présenté comme publié ; un second banc du même couple, dont la
+/// poussée à plein gaz est multipliée par `wrong`.
+fn published(w: &Work, wrong: f64) {
+    let text = include_str!("../catalog/generic-motor.toml");
+    let text = text.replace("motor/generic", "motor/essai");
+    let (head, rest) = text.split_once("[[bench]]").unwrap();
+    let (bench, source) = rest.split_once("[sources.invente]").unwrap();
+    let bench = format!("[[bench]]{bench}").replace("\"suppose\"", "\"publie_mesure\"");
+    let last = "[1.0, 23.40, 38.67, 16.263, 31236]";
+    assert!(bench.contains(last));
+    let full = format!("[1.0, 23.40, 38.67, {}, 31236]", 16.263 * wrong);
+    let second = bench.replace(last, &full);
+    let text = format!("{head}{bench}{second}[sources.invente]{source}");
+    fs::write(w.0.join("catalog/moteur.toml"), text).unwrap();
+}
+
+#[test]
+fn bench_names_the_wrong_line() {
+    let w = Work::new("banc");
+    published(&w, 1.09);
+    let (code, out, e) = w.run(&["bench"]);
+    assert_eq!(code, 1, "{out}{e}");
+    let failed = out.lines().skip_while(|l| !l.contains("RATÉ")).take(2);
+    let failed = failed.collect::<Vec<_>>().join("\n");
+    for word in ["Poussée, plein gaz", "motor/essai", "prop/generic", "100 %"] {
+        assert!(failed.contains(word), "{failed}");
+    }
+    assert_eq!(out.matches("RATÉ").count(), 1, "{out}");
+    assert!(
+        out.contains("TENU, en partie par construction  Régime, plein gaz"),
+        "{out}"
+    );
+    let (code, out, _) = w.run(&["bench", "--json"]);
+    let json: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((code, &json["passed"]), (1, &Value::Bool(false)));
+
+    published(&w, 1.07);
+    let (code, out, e) = w.run(&["bench"]);
+    assert_eq!(code, 0, "{out}{e}");
+}
+
+#[test]
+fn bench_without_published_data_is_incomplete() {
+    let (code, out, _) = Work::new("sans-banc").run(&["bench"]);
+    assert_eq!(code, 3);
+    assert!(out.contains("INCOMPLET : aucun banc publié"), "{out}");
+}
+
+#[test]
+fn report_tells_how_it_flies() {
+    let w = Work::with_drone("vol");
+    let r = &w.json(&["report", "essai"])["flight"];
+    let number = |v: &Value| v.as_f64().unwrap();
+    assert!(number(&r["thrust_to_weight"]) > 1.5);
+    let hover = number(&r["hover_command"]);
+    assert!((0.1..0.7).contains(&hover));
+    // La commande réelle de l'ESC est mal connue à bas gaz : une fourchette, pas un chiffre.
+    let [low, high] = ["hover_command_low", "hover_command_high"].map(|k| number(&r[k]));
+    assert!(
+        low < hover - 0.12 && high > 1.05 * hover,
+        "{low} {hover} {high}"
+    );
+    let (_, out, _) = w.run(&["report", "essai"]);
+    assert!(out.contains("commande de l'ESC mal connue"), "{out}");
+    assert!(number(&r["max_current_a"]) > 50.0);
+    for profile in ["hover", "cruise", "freestyle", "race"] {
+        let t = &r["endurance_s"][profile];
+        let [a, b, c] = ["p05", "p50", "p95"].map(|k| number(&t[k]));
+        assert!(0.0 < a && a < b && b < c, "{profile} : {t}");
+    }
+    assert_eq!(r["refusals"], serde_json::json!([]));
+
+    // Quatre moteurs à 4 éléments sous une batterie de 6 : refus nommé, avec une solution.
+    let text = include_str!("../catalog/generic-motor.toml");
+    let text = text
+        .replace("motor/generic", "motor/quatre")
+        .replace("max_cells = { v = 6", "max_cells = { v = 4");
+    fs::write(w.0.join("catalog/quatre.toml"), text).unwrap();
+    let r = w.json(&["edit", "essai", "--base-rev", "1", "motor=motor/quatre"]);
+    let refusal = &r["flight"]["refusals"][0];
+    assert_eq!(refusal["code"], "VOLTAGE");
+    assert_eq!(refusal["suggest"], "motor/generic");
+    let (_, out, _) = w.run(&["report", "essai"]);
+    assert!(
+        out.contains("REFUS") && out.contains("Essayer motor/generic"),
+        "{out}"
+    );
+
+    // Pièce sans capacité : la masse reste lisible, le vol non, et la raison est donnée.
+    let r = w.json(&["edit", "essai", "--base-rev", "2", "battery=battery/grosse"]);
+    assert!(r["flight"].is_null() && mass(&r) > 0.5);
+    assert!(r["no_flight"].as_str().unwrap().contains("battery/grosse"));
+}
+
+#[test]
+fn too_heavy_has_no_duration() {
+    let w = Work::with_drone("lourd");
+    let text = include_str!("../catalog/generic-payload.toml");
+    let text = text.replace("payload/generic", "payload/lourde");
+    let text = text.replace("mass_kg = { v = 0.120", "mass_kg = { v = 12");
+    fs::write(w.0.join("catalog/lourde.toml"), text).unwrap();
+    let r = w.json(&["edit", "essai", "--base-rev", "1", "payload=payload/lourde"]);
+    assert!(
+        r["flight"].is_object() && r["flight"]["endurance_s"].is_null(),
+        "{r}"
+    );
+    let (_, out, _) = w.run(&["report", "essai"]);
+    assert!(out.contains("aucune durée, trop lourd pour voler"), "{out}");
+}

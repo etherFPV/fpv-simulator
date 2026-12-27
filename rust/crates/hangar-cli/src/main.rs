@@ -1,5 +1,7 @@
 //! Commande `drone-hangar`.
+mod bench;
 mod catalog;
+mod flight;
 mod workspace;
 
 use drone_spec::{Kind, Quantity, Src};
@@ -19,8 +21,10 @@ drone-hangar <commande>
                                      change toutes ces pièces, ou aucune, si N est toujours la
                                      dernière révision ; motor et prop : les quatre à la fois
        --dry-run                     montre le résultat sans rien écrire
-  report ID [--rev N]                masse, équilibre et inertie, avec leur provenance
+  report ID [--rev N]                masse, équilibre, poussée, autonomie et contrôles,
+                                     avec leur provenance
   compare A B                        écarts entre deux drones, de A vers B
+  bench                              rejoue les bancs publiés, pris dans les pièces de cette machine
 
   --json                 sortie pour un programme
   --workspace DOSSIER    ~/.local/share/drone-simul ; refusé dans un dépôt git relié à un serveur
@@ -30,7 +34,7 @@ Exemple :
   drone-hangar create essai --from generic-5in
   drone-hangar report essai
 
-Code de retour : 0 réussi, 1 refusé, 2 commande mal écrite.";
+Code de retour : 0 réussi, 1 refusé ou écart trop grand, 2 commande mal écrite, 3 aucun banc publié.";
 
 /// Raison d'un échec.
 #[derive(Debug)]
@@ -150,21 +154,36 @@ fn default_folder() -> Result<PathBuf, Refusal> {
     Ok(data.join("drone-simul"))
 }
 
-/// Rend le texte à afficher.
-fn run(a: &Args) -> Result<String, Refusal> {
+/// Rend le texte à afficher et le code de retour.
+fn run(a: &Args) -> Result<(String, u8), Refusal> {
     check_options(a)?;
+    if a.words != ["bench"] {
+        return Ok((answer(a)?, 0));
+    }
+    let results = bench::run(&open(a)?.catalog.parts())?;
+    let text = if a.json {
+        json(&results)?
+    } else {
+        results.text()
+    };
+    Ok((text, results.code()))
+}
+
+fn open(a: &Args) -> Result<Workspace, Refusal> {
+    let w = Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?)?;
+    for broken in w.catalog.warnings() {
+        let text = content_id::visible(broken);
+        let _ = writeln!(std::io::stderr(), "Pièce ignorée : {text}");
+    }
+    Ok(w)
+}
+
+fn answer(a: &Args) -> Result<String, Refusal> {
     let words: Vec<_> = a.words.iter().map(String::as_str).collect();
     if let ["help"] = words[..] {
         return Ok(HELP.into());
     }
-    let open = || {
-        let w = Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?)?;
-        for broken in w.catalog.warnings() {
-            let text = content_id::visible(broken);
-            let _ = writeln!(std::io::stderr(), "Pièce ignorée : {text}");
-        }
-        Ok::<_, Refusal>(w)
-    };
+    let open = || open(a);
     match words[..] {
         ["parts"] => {
             let w = open()?;
@@ -284,6 +303,13 @@ fn show(r: &Report, as_json: bool) -> Result<String, Refusal> {
         diagonal.join(" ; "),
         label(i.src, i.sigma)
     );
+    match (&r.flight, &r.no_flight) {
+        (Some(f), _) => out += &f.text(),
+        (None, why) => {
+            let why = why.as_deref().unwrap_or("?");
+            let _ = writeln!(out, "  REFUS  vol non calculable : {why}");
+        }
+    }
     Ok(out)
 }
 
@@ -333,11 +359,11 @@ fn compare(a: &Report, b: &Report, as_json: bool) -> Result<String, Refusal> {
 
 fn main() -> ExitCode {
     match args(std::env::args().skip(1)).and_then(|a| run(&a)) {
-        Ok(text) => {
+        Ok((text, code)) => {
             let text = content_id::visible(text.trim_end());
             // Un lecteur parti trop tôt, comme `head`, n'est pas un refus.
             let _ = writeln!(std::io::stdout(), "{text}");
-            ExitCode::SUCCESS
+            ExitCode::from(code)
         }
         Err(e) => {
             let _ = writeln!(std::io::stderr(), "{}", content_id::visible(&e.to_string()));
