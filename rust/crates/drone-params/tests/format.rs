@@ -1,4 +1,4 @@
-use drone_params::{DroneParams, ParamsError};
+use drone_params::{DroneParams, File, ParamsError};
 
 const EXAMPLE: &str =
     include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
@@ -162,4 +162,33 @@ fn bad_damage_names_the_field() {
         let e = refused(from, to);
         assert!(e.contains(field), "{to} : {e}");
     }
+}
+
+#[test]
+fn build_equals_from_toml() {
+    for text in [
+        EXAMPLE,
+        include_str!("../../../../extensions/etherfpv.base/data/drones/whoop-65-1s/physics.toml"),
+        include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml"
+        ),
+    ] {
+        let read = DroneParams::from_toml(text).unwrap();
+        let mut file: File = toml::from_str(text).unwrap();
+        // `build` calcule l'empreinte : celle du fichier ne doit pas compter.
+        file.identity.params_blake3 = String::new();
+        assert_eq!(DroneParams::build(file).unwrap(), read);
+    }
+}
+
+#[test]
+fn build_checks() {
+    let mut file: File = toml::from_str(EXAMPLE).unwrap();
+    file.body.mass_kg = 0.0;
+    let e = DroneParams::build(file.clone()).unwrap_err().to_string();
+    assert!(e.contains("body.mass_kg"), "{e}");
+    file.body.mass_kg = 0.7;
+    file.identity.drone_id = "Autre".into();
+    let e = DroneParams::build(file).unwrap_err().to_string();
+    assert!(e.contains("identity.drone_id"), "{e}");
 }
