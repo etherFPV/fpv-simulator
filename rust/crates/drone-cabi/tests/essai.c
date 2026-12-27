@@ -19,6 +19,7 @@ _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
 _Static_assert(sizeof(DsStats) == 104, "DsStats");
+_Static_assert(sizeof(DsDamage) == 136, "DsDamage");
 _Static_assert(sizeof(DsEnvironment) == 64, "DsEnvironment");
 _Static_assert(sizeof(DsMesh) == 40, "DsMesh");
 _Static_assert(sizeof(DsInstance) == 80, "DsInstance");
@@ -104,6 +105,11 @@ static void contrat(const char *toml, size_t n) {
   VERIFIER(api->set_environment(s, &mars) == DS_OK);
   mars.rho = -1;
   VERIFIER(api->set_environment(s, &mars) == DS_ERROR_ARGUMENT);
+  DsDamage degats;
+  VERIFIER(api->set_damage(s, 2) == DS_ERROR_ARGUMENT); /* pas encore de réglage réaliste */
+  VERIFIER(api->set_damage(s, DS_DAMAGE_SIMPLIFIED) == DS_OK);
+  VERIFIER(api->repair(s, 0) == DS_ERROR_STATE);
+  VERIFIER(api->get_damage(s, 0, &degats) == DS_ERROR_STATE);
   /* Un décor piégé est refusé par un événement, et la session reste utilisable. */
   VERIFIER(api->load_map(s, (const uint8_t *)"piege", 5, NULL, 0, NULL, &demande) == DS_OK);
   for (int k = 0; k < 200 && !VU(DS_EVENT_REQUEST_FAILED); k++) evenements(), dormir(0.01);
@@ -209,6 +215,12 @@ static void voies(uint16_t roulis, uint16_t tangage, uint16_t gaz, int arme) {
   VERIFIER(api->set_channels(s, 0, c) == DS_OK);
 }
 
+static double manquant(const DsDamage *d) {
+  double total = 0;
+  for (int k = 0; k < 16; k++) total += d->blade_missing[k / 4][k % 4];
+  return total;
+}
+
 static void vol(const char *toml, size_t n, char **a) {
   DsSeatState e;
   uint32_t demande;
@@ -217,6 +229,7 @@ static void vol(const char *toml, size_t n, char **a) {
   for (vus = 0; !VU(DS_EVENT_REQUEST_DONE);) evenements(), dormir(0.01);
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
+  VERIFIER(api->set_damage(s, DS_DAMAGE_SIMPLIFIED) == DS_OK);
   VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_OK);
   VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_ERROR_STATE);
   double debut = maintenant();
@@ -243,11 +256,20 @@ static void vol(const char *toml, size_t n, char **a) {
   printf("Portique : x %.2f m, hauteur %.2f m, %.1f V, %.1f A\n", e.position_m[0], e.position_m[2],
          e.battery_v, e.current_a);
   VERIFIER(VU(DS_EVENT_GATE));
+  /* Piqué vers le sol : les hélices avant touchent. */
+  for (debut = maintenant(); maintenant() - debut < 5 && !VU(DS_EVENT_DAMAGE); dormir(0.01))
+    voies(1500, 2000, 1250, 1), evenements();
+  DsDamage d;
+  VERIFIER(VU(DS_EVENT_DAMAGE) && api->get_damage(s, 0, &d) == DS_OK);
+  VERIFIER(d.level == DS_DAMAGE_SIMPLIFIED && d.blade_count == 3 && manquant(&d) > 0);
+  printf("Choc : %.2f pale en moins\n", manquant(&d));
+  VERIFIER(api->repair(s, 0) == DS_ERROR_FAILED && api->set_damage(s, DS_DAMAGE_OFF) == DS_ERROR_FAILED);
   VERIFIER(api->reset(s, 0) == DS_OK);
   voies(1500, 1500, 1000, 0);
   dormir(1.0);
   VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
   VERIFIER(!e.armed && e.position_m[0] < 0.2 && e.position_m[2] < 0.2);
+  VERIFIER(api->get_damage(s, 0, &d) == DS_OK && manquant(&d) == 0);
   DsStats m;
   VERIFIER(api->get_stats(s, &m) == DS_OK && m.steps > 1000);
   debut = maintenant();

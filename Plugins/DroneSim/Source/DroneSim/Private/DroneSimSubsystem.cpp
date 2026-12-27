@@ -116,6 +116,7 @@ void UDroneSimSubsystem::Launch()
 {
 	const DsApi* Api = DroneSim::Api();
 	const bool bStarted = Check(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
+		&& Check(Api->set_damage(Session, DS_DAMAGE_SIMPLIFIED)) // vol libre
 		&& Check(Api->start(Session, TCHAR_TO_UTF8(*InProject(TEXT("external/betaflight/obj/main/betaflight_SITL.elf"))),
 			TCHAR_TO_UTF8(*InProject(TEXT("config/betaflight/5inch-6s.txt"))),
 			TCHAR_TO_UTF8(*InProject(TEXT("Saved/DroneSim/betaflight"))), 1));
@@ -156,6 +157,10 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 			Event.object, Map && Map->IsCable(Event.object), Event.data[6], At[0], At[1], At[2], DroneSim::DistanceToSurface(*GetWorld(), DroneSim::ToUnreal(At)));
 		break;
 	}
+	case DS_EVENT_DAMAGE:
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEGAT rotor=%llu pale=%.0f avant=%.2f apres=%.2f energie=%.2f"),
+			Event.object, Event.data[7], Event.data[0], Event.data[1], Event.data[2]);
+		break;
 	default:
 		break;
 	}

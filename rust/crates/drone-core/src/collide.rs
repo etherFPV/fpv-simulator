@@ -1,6 +1,6 @@
 //! Avance le drone d'un sous-pas dans un décor complet : contacts, impulsions, puis trajet
 //! limité au premier obstacle, et de même pour le temps restant.
-use crate::contact::{self, Impact, Motion};
+use crate::contact::{self, Impact, Listener, Motion, Touches};
 use crate::nearby::Nearby;
 use crate::part;
 use crate::state::{State, inertia};
@@ -18,14 +18,16 @@ const MAX_STOPS: usize = 6;
 const MAX_EXITS: usize = 8;
 
 /// Rend `None` sans rien changer si aucun obstacle n'est à portée. `free` est le mouvement
-/// moyen du sous-pas sans contact, dans le monde.
+/// moyen du sous-pas sans contact, dans le monde. Sinon, le choc le plus fort et la somme des
+/// impulsions normales.
 pub(crate) fn advance(
     s: &mut State,
     p: &DroneParams,
     world: &Fixed,
     free: Motion,
     dt: f64,
-) -> Option<Option<Impact>> {
+    mut touches: Option<&mut Touches>,
+) -> Option<(Option<Impact>, f64)> {
     // Marge pour le trajet et pour l'arc décrit par le bout du drone.
     let swing = free.spin.length() * part::reach(p);
     let room = 2.0 * SKIN + (free.velocity.length() + swing) * dt;
@@ -39,6 +41,7 @@ pub(crate) fn advance(
     }
     let inv_inertia = inertia(p).inverse();
     let mut strongest: Option<Impact> = None;
+    let mut impulse = 0.0;
     let mut motion = free;
     let mut left = dt;
     for _ in 0..MAX_STOPS {
@@ -54,7 +57,13 @@ pub(crate) fn advance(
             let world_inertia = r * inv_inertia * r.transpose();
             let inv_mass = 1.0 / p.body.mass_kg;
             let impact;
-            (impact, push) = contact::solve(&mut motion, &found, inv_mass, world_inertia, left);
+            let listener = touches.as_deref_mut().map(|touches| Listener {
+                touches,
+                attitude: s.attitude,
+            });
+            (impact, push) =
+                contact::solve(&mut motion, &found, inv_mass, world_inertia, left, listener);
+            impulse += impact.map_or(0.0, |i| i.impulse);
             s.velocity = motion.velocity;
             s.set_omega_body(p, s.attitude.inverse() * motion.spin);
             motion.spin = middle_spin(s, p, motion.spin, left);
@@ -80,7 +89,7 @@ pub(crate) fn advance(
             break;
         }
     }
-    Some(strongest)
+    Some((strongest, impulse))
 }
 
 /// Rotation au milieu du trajet, à moment cinétique constant : sans elle, un drone qui

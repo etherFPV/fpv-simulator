@@ -1,6 +1,6 @@
 //! Contrôles : une valeur douteuse est refusée en nommant son champ, jamais remplacée.
 use crate::ParamsError;
-use crate::file::{File, PropFile};
+use crate::file::{DamageParams, File, PropFile, ZoneKind};
 
 type Check = Result<(), ParamsError>;
 
@@ -58,13 +58,12 @@ fn increasing(field: &str, v: &[f64]) -> Check {
     ))
 }
 
-fn inertia(m: [[f64; 3]; 3]) -> Check {
-    const F: &str = "body.inertia_kg_m2";
+fn inertia(field: &str, m: [[f64; 3]; 3]) -> Check {
     for v in m.iter().flatten() {
-        within(F, *v, -1.0, 1.0)?;
+        within(field, *v, -1.0, 1.0)?;
     }
     if m[0][1] != m[1][0] || m[0][2] != m[2][0] || m[1][2] != m[2][1] {
-        return Err(bad(F, "tenseur non symétrique"));
+        return Err(bad(field, "tenseur non symétrique"));
     }
     let positive = |a: [[f64; 3]; 3]| {
         let d2 = a[0][0] * a[1][1] - a[0][1] * a[1][0];
@@ -74,7 +73,7 @@ fn inertia(m: [[f64; 3]; 3]) -> Check {
         a[0][0] > 0.0 && d2 > 0.0 && d3 > 0.0
     };
     if !positive(m) {
-        return Err(bad(F, "tenseur non défini positif"));
+        return Err(bad(field, "tenseur non défini positif"));
     }
     // Un vrai solide vérifie trace/2·Id − I ≥ 0, quels que soient les axes choisis.
     let half = 0.5 * (m[0][0] + m[1][1] + m[2][2]) * (1.0 + 1e-9);
@@ -84,7 +83,7 @@ fn inertia(m: [[f64; 3]; 3]) -> Check {
     }
     if !positive(second) {
         return Err(bad(
-            F,
+            field,
             "inégalité triangulaire non respectée, solide impossible",
         ));
     }
@@ -110,6 +109,89 @@ fn prop(name: &str, p: &PropFile) -> Check {
     Ok(())
 }
 
+/// Début du dégât, puis rupture.
+fn limits(field: &str, [low, high]: [f64; 2]) -> Check {
+    above(field, low, 0.0, 1e5)?;
+    above(field, high, low, 1e5)
+}
+
+fn damage(f: &File, d: &DamageParams) -> Check {
+    within("damage.blade_count", d.blade_count.into(), 2.0, 4.0)?;
+    above("damage.blade_mass_kg", d.blade_mass_kg, 0.0, 1.0)?;
+    let smallest = f.prop.values().map(|p| p.diameter_m / 2.0);
+    let smallest = smallest.fold(f64::INFINITY, f64::min);
+    above("damage.hub_radius_m", d.hub_radius_m, 0.0, smallest)?;
+    above("damage.motor_radius_m", d.motor_radius_m, 0.0, smallest)?;
+    for (name, pair) in [
+        ("blade_j", d.blade_j),
+        ("motor_j", d.motor_j),
+        ("arm_j", d.arm_j),
+        ("frame_j", d.frame_j),
+        ("strap_mps", d.strap_mps),
+    ] {
+        limits(&format!("damage.{name}"), pair)?;
+    }
+    above("damage.blade_share", d.blade_share, 0.0, 1.0)?;
+    within("damage.frame_share", d.frame_share, 0.0, 1.0)?;
+    within("damage.shock_gap_s", d.shock_gap_s, 0.001, 1.0)?;
+
+    let mut total = 0.0;
+    for (i, z) in d.zones.iter().enumerate() {
+        let k = |k: &str| format!("damage.zone[{i}].{k}");
+        if d.zones[..i].iter().any(|other| other.kind == z.kind) {
+            return Err(bad(k("kind"), "cette zone est déjà décrite"));
+        }
+        position(&k("pos_m"), z.pos_m)?;
+        z.half_m
+            .iter()
+            .try_for_each(|v| above(&k("half_m"), *v, 0.0, 1.0))?;
+        above(&k("mass_kg"), z.mass_kg, 0.0, f.body.mass_kg)?;
+        limits(&k("energy_j"), z.energy_j)?;
+        total += z.mass_kg;
+        // Points moyens d'un choc à plat, sur une arête ou sur un coin.
+        let reachable = f.boxes.iter().any(|b| {
+            (0..3).any(|axis| {
+                [-1.0, 1.0].into_iter().any(|side| {
+                    (0..9).any(|n| {
+                        let along = [f64::from(n % 3) - 1.0, f64::from(n / 3) - 1.0];
+                        let mut point = b.pos_m;
+                        point[axis] += side * b.half_m[axis];
+                        for (k, step) in [(axis + 1) % 3, (axis + 2) % 3].into_iter().zip(along) {
+                            point[k] += step * b.half_m[k];
+                        }
+                        z.takes(b, axis, side, point)
+                    })
+                })
+            })
+        });
+        if !reachable {
+            return Err(bad(
+                k("pos_m"),
+                "aucun choc à plat ne peut toucher cette zone",
+            ));
+        }
+    }
+    if total >= f.body.mass_kg {
+        return Err(bad("damage.zone", "plus lourdes ensemble que le drone"));
+    }
+    let Some(z) = d.zones.iter().find(|z| z.kind == ZoneKind::Battery) else {
+        return Ok(());
+    };
+    // Ce qui reste sans la batterie, autour de son propre centre de gravité.
+    let (m, rest) = (z.mass_kg, f.body.mass_kg - z.mass_kg);
+    let square = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>();
+    let mut left = f.body.inertia_kg_m2;
+    for (i, row) in left.iter_mut().enumerate() {
+        for (k, v) in row.iter_mut().enumerate() {
+            let same = f64::from(u8::from(i == k));
+            let own = same * m / 3.0 * (square(z.half_m) - z.half_m[i] * z.half_m[i]);
+            let away = same * square(z.pos_m) - z.pos_m[i] * z.pos_m[k];
+            *v -= own + m * (1.0 + m / rest) * away;
+        }
+    }
+    inertia("damage.zone (drone sans sa batterie)", left)
+}
+
 pub fn file(f: &File) -> Check {
     text("format", &f.format, "drone-physics")?;
     if f.schema != 1 {
@@ -124,7 +206,7 @@ pub fn file(f: &File) -> Check {
 
     let b = &f.body;
     above("body.mass_kg", b.mass_kg, 0.005, 50.0)?;
-    inertia(b.inertia_kg_m2)?;
+    inertia("body.inertia_kg_m2", b.inertia_kg_m2)?;
     position("body.frame_origin_m", b.frame_origin_m)?;
     position("body.imu_pos_m", b.imu_pos_m)?;
     position("body.cop_m", b.cop_m)?;
@@ -209,6 +291,9 @@ pub fn file(f: &File) -> Check {
     position("camera.pos_m", f.camera.pos_m)?;
     within("camera.tilt_rad", f.camera.tilt_rad, -1.6, 1.6)?;
     above("camera.fov_h_rad", f.camera.fov_h_rad, 0.1, 3.1)?;
+    if let Some(d) = &f.damage {
+        damage(f, d)?;
+    }
     for (k, p) in &f.provenance {
         within(&format!("provenance.{k}.sigma"), p.sigma, 0.0, 100.0)?;
     }

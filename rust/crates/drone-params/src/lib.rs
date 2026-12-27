@@ -7,7 +7,8 @@ mod file;
 mod table;
 
 pub use file::{
-    Battery, BfRequired, Body, BoxShape, Camera, Chemistry, Identity, Motor, Provenance,
+    Battery, BfRequired, Body, BoxShape, Camera, Chemistry, DamageParams, Identity, Motor,
+    Provenance, Zone, ZoneKind,
 };
 use file::{File, PropFile, RotorFile};
 use std::collections::BTreeMap;
@@ -80,6 +81,8 @@ pub struct DroneParams {
     pub boxes: Vec<BoxShape>,
     pub camera: Camera,
     pub bf_required: BfRequired,
+    /// Absent : ce drone ne peut pas voler avec des dégâts.
+    pub damage: Option<DamageParams>,
     pub provenance: BTreeMap<String, Provenance>,
 }
 
@@ -109,7 +112,7 @@ impl DroneParams {
     pub fn physics_hash(&self) -> String {
         let f = self.to_file();
         let mut t = toml::Table::try_from(&f).expect("structure toujours représentable en TOML");
-        for k in ["identity", "provenance", "camera", "bf_required"] {
+        for k in ["identity", "provenance", "camera", "bf_required", "damage"] {
             t.remove(k);
         }
         for (section, field) in [("body", "frame_origin_m"), ("battery", "usable_fraction")] {
@@ -120,6 +123,17 @@ impl DroneParams {
         let mut h = blake3::Hasher::new();
         canonical(&toml::Value::Table(t), &mut h);
         h.finalize().to_hex().to_string()
+    }
+
+    /// Empreinte de la solidité des pièces, pour les records volés avec des dégâts.
+    pub fn damage_hash(&self) -> Option<String> {
+        let table = toml::Value::try_from(self.damage.as_ref()?);
+        let mut h = blake3::Hasher::new();
+        canonical(
+            &table.expect("structure toujours représentable en TOML"),
+            &mut h,
+        );
+        Some(h.finalize().to_hex().to_string())
     }
 
     fn from_file(f: File) -> Self {
@@ -158,6 +172,7 @@ impl DroneParams {
             boxes: f.boxes,
             camera: f.camera,
             bf_required: f.bf_required,
+            damage: f.damage,
             provenance: f.provenance,
         }
     }
@@ -208,6 +223,7 @@ impl DroneParams {
             boxes: self.boxes.clone(),
             camera: self.camera.clone(),
             bf_required: self.bf_required.clone(),
+            damage: self.damage.clone(),
             provenance: self.provenance.clone(),
         }
     }

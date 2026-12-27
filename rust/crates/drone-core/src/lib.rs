@@ -17,12 +17,12 @@ mod test_util;
 mod touch;
 mod world;
 
-pub use contact::{Impact, contact_points};
+pub use contact::{Impact, Touch, Touches, contact_points};
 pub use drone_power::MachCurve;
 pub use fields::Fields;
 pub use sensors::{SensorFrame, SensorNoise, Sensors};
 pub use state::{Environment, Inputs, State};
-pub use step::{StepReport, step};
+pub use step::{StepReport, step, step_touching};
 pub use world::{World, WorldError};
 
 /// Durée d'un sous-pas ; quatre par paquet envoyé à Betaflight.

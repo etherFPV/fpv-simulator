@@ -7,7 +7,9 @@ use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal};
-use drone_runtime::{Event, EventKind, Phase, Pose, Session, SessionConfig, SimConfig};
+use drone_runtime::{
+    DamageRefused, Event, EventKind, Level, Phase, Pose, Session, SessionConfig, SimConfig,
+};
 use dscol::Scene;
 use glam::DVec3;
 use std::collections::VecDeque;
@@ -45,6 +47,7 @@ pub struct DsSession {
     vehicle: Option<DroneParams>,
     env: Environment,
     wind: DVec3,
+    damage: Level,
     map: Map,
     loading: Option<(u32, JoinHandle<Result<Map, String>>)>,
     requests: u32,
@@ -74,6 +77,7 @@ impl DsSession {
             vehicle: None,
             env: Environment::default(),
             wind: DVec3::ZERO,
+            damage: Level::Off,
             map: Map {
                 world: World::flat(0.0),
                 id: map_hash(&[], &[]),
@@ -166,6 +170,9 @@ impl DsSession {
             .vehicle
             .clone()
             .ok_or(Failure::State("Aucun drone choisi"))?;
+        if self.damage != Level::Off && params.damage.is_none() {
+            return Err(Failure::Failed(DamageRefused::Undescribed.to_string()));
+        }
         let course = self.map.course.as_ref();
         let start = course.map_or(
             Pose {
@@ -185,6 +192,7 @@ impl DsSession {
                 wind: self.wind,
                 start,
                 seed,
+                damage: self.damage,
             },
             world_id: self.map.id,
             gates: course.map(|c| c.gates.clone()).unwrap_or_default(),
@@ -197,6 +205,55 @@ impl DsSession {
         let flight = Session::start(config, self.input.reader());
         self.flight = Some(flight.map_err(|e| Failure::Failed(e.to_string()))?);
         Ok(())
+    }
+
+    pub fn set_damage(&mut self, level: u32) -> Result<(), Failure> {
+        let level = match level {
+            DS_DAMAGE_OFF => Level::Off,
+            DS_DAMAGE_SIMPLIFIED => Level::Simplified,
+            _ => return Err(Failure::Argument("Réglage des dégâts inconnu")),
+        };
+        if self.flight.is_some() {
+            if level != Level::Off && self.vehicle.as_ref().is_none_or(|v| v.damage.is_none()) {
+                return Err(Failure::Failed(DamageRefused::Undescribed.to_string()));
+            }
+            if self.flight()?.snapshot().maybe_armed {
+                return Err(Failure::Failed(DamageRefused::Armed.to_string()));
+            }
+            self.order(|f| f.set_damage(level))?;
+        }
+        self.damage = level;
+        Ok(())
+    }
+
+    pub fn repair(&mut self) -> Result<(), Failure> {
+        let f = self.flight()?;
+        let now = f.snapshot();
+        let refused = if now.maybe_armed {
+            Some(DamageRefused::Armed)
+        } else if !now.still {
+            Some(DamageRefused::Moving)
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            return Err(Failure::Failed(why.to_string()));
+        }
+        self.order(|f| f.repair())
+    }
+
+    pub fn damage(&mut self) -> Result<DsDamage, Failure> {
+        let described = self.vehicle.as_ref().and_then(|v| v.damage.as_ref());
+        let blade_count = described.map_or(0, |d| d.blade_count);
+        let v = self.flight()?.snapshot();
+        Ok(DsDamage {
+            level: match v.damage_level {
+                Level::Off => DS_DAMAGE_OFF,
+                Level::Simplified => DS_DAMAGE_SIMPLIFIED,
+            },
+            blade_count,
+            blade_missing: v.blades,
+        })
     }
 
     /// Demande suivie au pas suivant.
@@ -441,6 +498,29 @@ fn convert(e: &Event) -> DsEvent {
                 ..make(DS_EVENT_IMPACT, i.object_id, "")
             }
         }
+        EventKind::Damage(c) => {
+            let names = [
+                "arrière droite",
+                "avant droite",
+                "arrière gauche",
+                "avant gauche",
+            ];
+            let message = if c.after >= 1.0 {
+                format!("Hélice {} : pale perdue", names[c.rotor])
+            } else {
+                let left = 100.0 * c.after;
+                format!(
+                    "Hélice {} abîmée : {left:.0} % d'une pale en moins",
+                    names[c.rotor]
+                )
+            };
+            let (p, blade) = (c.point, c.blade as f64);
+            DsEvent {
+                data: [c.before, c.after, c.energy, p.x, p.y, p.z, c.speed, blade],
+                ..make(DS_EVENT_DAMAGE, c.rotor as u64, &message)
+            }
+        }
+        EventKind::Refused(why) => make(DS_EVENT_REFUSED, 0, &why.to_string()),
         EventKind::Battery(a) => make(DS_EVENT_BATTERY, alert(*a).into(), ""),
         EventKind::Gate { index, crossing } => {
             let mut out = make(DS_EVENT_GATE, *index as u64, "");

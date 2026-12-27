@@ -54,7 +54,7 @@ pub(crate) struct Stuck {
 pub(crate) fn contacts(at: &Stance, p: &DroneParams, world: &Nearby) -> Result<Contacts, Stuck> {
     let mut found = Contacts::new();
     let mut way_out: Option<DVec3> = None;
-    for part in parts(p) {
+    for (rank, part) in parts(p).enumerate() {
         let area = at.bounds(&part, part.margin + SKIN);
         world.visit(&area, |piece| {
             let seen = at.view(piece);
@@ -64,6 +64,7 @@ pub(crate) fn contacts(at: &Stance, p: &DroneParams, world: &Nearby) -> Result<C
                     at,
                     world,
                     part: &part,
+                    rank,
                     piece: &seen,
                     found: &mut found,
                 }
@@ -116,6 +117,7 @@ struct Pair<'a> {
     at: &'a Stance,
     world: &'a Nearby<'a>,
     part: &'a Part,
+    rank: usize,
     piece: &'a Piece,
     found: &'a mut Contacts,
 }
@@ -197,6 +199,7 @@ impl Pair<'_> {
             restitution,
             friction,
             object_id: self.piece.object_id,
+            part: self.rank,
         });
     }
 }

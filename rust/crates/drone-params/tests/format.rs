@@ -92,3 +92,62 @@ fn hash_covers_physics_only() {
     q.body.mass_kg += 1e-9;
     assert_ne!(q.physics_hash(), p.physics_hash());
 }
+
+/// La solidité ne change pas le vol sans dégâts : les records restent valables.
+#[test]
+fn damage_is_optional_and_has_its_own_hash() {
+    let p = DroneParams::from_toml(EXAMPLE).unwrap();
+    let mut other = p.clone();
+    other.damage.as_mut().unwrap().blade_j = [0.4, 1.5];
+    assert_eq!(other.physics_hash(), p.physics_hash());
+    assert_ne!(other.damage_hash(), p.damage_hash());
+    other.damage = None;
+    assert_eq!(other.physics_hash(), p.physics_hash());
+    assert_eq!(other.damage_hash(), None);
+    assert_eq!(DroneParams::from_toml(&other.to_toml()).unwrap(), other);
+}
+
+#[test]
+fn bad_damage_names_the_field() {
+    for (from, to, field) in [
+        (
+            "blade_j = [0.3, 1.5]",
+            "blade_j = [1.5, 1.5]",
+            "damage.blade_j",
+        ),
+        (
+            "blade_j = [0.3, 1.5]",
+            "blade_j = [0.0, 1.5]",
+            "damage.blade_j",
+        ),
+        ("blade_count = 3", "blade_count = 5", "damage.blade_count"),
+        (
+            "blade_share = 0.3",
+            "blade_share = nan",
+            "damage.blade_share",
+        ),
+        ("blade_share = 0.3", "blade_part = 0.3", "blade_part"),
+        ("\"radio_antenna\"", "\"camera\"", "zone[3].kind"),
+        // Au milieu de la boîte, puis loin d'elle.
+        (
+            "pos_m = [-0.085, 0.02, -0.015]",
+            "pos_m = [-0.05, 0.0, 0.0]",
+            "zone[3].pos_m",
+        ),
+        (
+            "pos_m = [0.08, 0.0, 0.01]",
+            "pos_m = [0.08, 0.2, 0.01]",
+            "zone[0].pos_m",
+        ),
+        ("mass_kg = 0.210", "mass_kg = 0.69", "damage.zone"),
+        // Possible en masse, mais il ne resterait plus d'inertie au drone sans elle.
+        (
+            "half_m = [0.036, 0.018, 0.013]\nmass_kg = 0.210",
+            "half_m = [0.09, 0.03, 0.025]\nmass_kg = 0.60",
+            "sans sa batterie",
+        ),
+    ] {
+        let e = refused(from, to);
+        assert!(e.contains(field), "{to} : {e}");
+    }
+}

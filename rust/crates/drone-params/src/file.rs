@@ -20,6 +20,8 @@ pub struct File {
     pub boxes: Vec<BoxShape>,
     pub camera: Camera,
     pub bf_required: BfRequired,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage: Option<DamageParams>,
     pub provenance: BTreeMap<String, Provenance>,
 }
 
@@ -110,6 +112,69 @@ pub struct RotorFile {
 pub struct BoxShape {
     pub pos_m: [f64; 3],
     pub half_m: [f64; 3],
+}
+
+/// Solidité des pièces. Une paire donne le début du dégât, puis la rupture en un seul choc.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DamageParams {
+    pub blade_count: u32,
+    pub blade_mass_kg: f64,
+    pub hub_radius_m: f64,
+    /// Contact restant quand l'hélice est perdue.
+    pub motor_radius_m: f64,
+    pub blade_j: [f64; 2],
+    pub motor_j: [f64; 2],
+    pub arm_j: [f64; 2],
+    pub frame_j: [f64; 2],
+    /// Variation de vitesse qui fait lâcher la sangle de la batterie.
+    pub strap_mps: [f64; 2],
+    /// Part de l'énergie d'approche comptée pour la pale : elle plie, et l'hélice tourne.
+    pub blade_share: f64,
+    /// Part de l'énergie du châssis transmise à la caméra et à la batterie.
+    pub frame_share: f64,
+    /// Au-delà de cette durée sans contact, un nouveau choc commence.
+    pub shock_gap_s: f64,
+    #[serde(rename = "zone")]
+    pub zones: Vec<Zone>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZoneKind {
+    Camera,
+    Battery,
+    VideoAntenna,
+    RadioAntenna,
+}
+
+/// Partie fragile d'une boîte, sans effet sur les contacts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Zone {
+    pub kind: ZoneKind,
+    pub pos_m: [f64; 3],
+    pub half_m: [f64; 3],
+    pub mass_kg: f64,
+    pub energy_j: [f64; 2],
+}
+
+impl Zone {
+    /// Écart entre la zone et la face d'une boîte, normale à l'axe `axis`, du côté `side`.
+    const FLUSH_M: f64 = 0.01;
+    /// Débord admis autour de la zone, le long de la face.
+    const AROUND_M: f64 = 0.02;
+
+    /// Un choc sur cette face, réduit à un point moyen, est-il pour cette zone ? Sur une
+    /// surface plane, les contacts ne sont que les coins de la boîte.
+    pub fn takes(&self, of: &BoxShape, axis: usize, side: f64, point: [f64; 3]) -> bool {
+        let face = of.pos_m[axis] + side * of.half_m[axis];
+        let own = self.pos_m[axis] + side * self.half_m[axis];
+        (face - own).abs() <= Self::FLUSH_M
+            && (0..3)
+                .filter(|k| *k != axis)
+                .all(|k| (point[k] - self.pos_m[k]).abs() <= self.half_m[k] + Self::AROUND_M)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

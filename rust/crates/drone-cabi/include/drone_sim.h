@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 4
+#define DS_API_VERSION 5
 
 #define DS_OK 0
 
@@ -101,6 +101,27 @@
  Radio trouvée, ou problème de radio.
  */
 #define DS_EVENT_RADIO 12
+
+/*
+ Hélice abîmée. `object` : rang du rotor ; `data` : fraction manquante de la pale avant et
+ après, énergie du choc en joules, point dans le corps, vitesse d'approche, rang de la pale.
+ */
+#define DS_EVENT_DAMAGE 13
+
+/*
+ Le drone a armé ou bougé juste après `set_damage` ou `repair` : demande ignorée.
+ */
+#define DS_EVENT_REFUSED 14
+
+/*
+ Les chocs n'abîment rien.
+ */
+#define DS_DAMAGE_OFF 0
+
+/*
+ Hélices seulement, et toujours de quoi rentrer.
+ */
+#define DS_DAMAGE_SIMPLIFIED 1
 
 #define DS_BATTERY_OK 0
 
@@ -430,6 +451,21 @@ typedef struct DsPackageView {
   uint32_t reserved;
 } DsPackageView;
 
+typedef struct DsDamage {
+  /*
+   Réglage du vol en cours.
+   */
+  uint32_t level;
+  /*
+   Pales par hélice.
+   */
+  uint32_t blade_count;
+  /*
+   Fraction manquante par rotor, puis par pale. 1 : pale perdue.
+   */
+  double blade_missing[4][4];
+} DsDamage;
+
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
  */
@@ -532,6 +568,16 @@ typedef struct DsApi {
    NULL accepté.
    */
   int32_t (*close_package)(struct DsPackage *p);
+  /*
+   `DS_DAMAGE_OFF` au départ. En vol : refusé si l'interrupteur est levé, puis suivi à la
+   prochaine réapparition, qui rend toujours un drone neuf.
+   */
+  int32_t (*set_damage)(struct DsSession *s, uint32_t level);
+  /*
+   Remet le drone à neuf sur place. Refusé si l'interrupteur est levé ou si le drone bouge.
+   */
+  int32_t (*repair)(struct DsSession *s, uint32_t seat);
+  int32_t (*get_damage)(struct DsSession *s, uint32_t seat, struct DsDamage *out);
 } DsApi;
 
 #ifdef __cplusplus

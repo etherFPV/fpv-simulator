@@ -12,12 +12,13 @@ mod sim;
 mod stats;
 mod watch;
 
+pub use drone_damage::{Change, Level};
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
 pub use pose::{HISTORY, PoseSample, interpolate};
 pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot};
 pub use sim::{
-    CHECKPOINT_WORDS, Checkpoint, EnvironmentRefused, Phase, Pose, Sim, SimCommand, SimConfig,
-    TickInput, TickOutput,
+    CHECKPOINT_WORDS, Checkpoint, DamageRefused, EnvironmentRefused, Phase, Pose, Sim, SimCommand,
+    SimConfig, TickInput, TickOutput,
 };
 pub use stats::Stats;
 pub use watch::FcReport;
