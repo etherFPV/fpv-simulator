@@ -85,3 +85,101 @@ fn a_sheet_is_a_png_of_bounded_size_and_never_changes() {
     let absent = sheet(&d, &b, &c, &[View::Fpv { pass: 99 }], "");
     assert_eq!(absent, Err(RenderError::NoPass(99)));
 }
+
+/// Maison de contrôle, avec le petit drone.
+fn house(change: impl FnOnce(&mut Value)) -> (Document, Build, Checked) {
+    let text = include_str!("../../../../maps/tests/maison-controle.json");
+    let mut map: Value = serde_json::from_str(text).unwrap();
+    change(&mut map);
+    let sheet =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/whoop-65-1s/physics.toml");
+    let drone = Drone::new(&DroneParams::from_toml(sheet).unwrap()).unwrap();
+    let d = Document::from_json(&map.to_string()).unwrap();
+    let b = build(&d, Quality::Final).unwrap();
+    let c = check(&d, &b, &drone);
+    (d, b, c)
+}
+
+fn at(image: &Image, x: usize, y: usize) -> [u8; 3] {
+    let k = 3 * (y * image.width + x);
+    [image.rgb[k], image.rgb[k + 1], image.rgb[k + 2]]
+}
+
+/// Le trait d'échelle, contre la largeur connue d'une maison de 10 m.
+#[test]
+fn the_scale_bar_tells_the_truth() {
+    let (d, b, c) = house(|_| ());
+    let image = picture(&d, &b, &c, &View::Plan, [700, 460]).unwrap();
+    let sky = [214, 226, 238];
+    // Une ligne sans nom ni trait, à mi-hauteur de l'image.
+    let row = 60;
+    let wide = (0..700).filter(|x| at(&image, *x, row) != sky).count();
+    let bar = (12..700)
+        .take_while(|x| at(&image, *x, 449) == [20, 24, 32])
+        .count();
+    let metres = bar as f64 / (wide as f64 / 10.0);
+    assert!(
+        (metres - 2.0).abs() < 0.05,
+        "{metres} m, maison de {wide} points"
+    );
+}
+
+/// La coupe ôte le toit et noircit les murs coupés ; sous le toit, le tracé est en pointillé.
+#[test]
+fn a_section_opens_the_roof() {
+    let (d, b, c) = house(|_| ());
+    let count = |view: View, wanted: fn([u8; 3]) -> bool| {
+        let image = picture(&d, &b, &c, &view, [700, 460]).unwrap();
+        let all = image.rgb.chunks(3).filter(|p| wanted([p[0], p[1], p[2]]));
+        all.count()
+    };
+    let wall = |p| p == [44, 48, 58];
+    let section = View::Section { z_m: 2.0 };
+    assert_eq!(count(View::Plan, wall), 0);
+    assert!(count(section, wall) > 3_000);
+    // Points du trait seul, bleu à rouge : les étiquettes, noires et blanches, ne comptent pas.
+    let bare = Checked {
+        line: Default::default(),
+        ..c.clone()
+    };
+    let drawn = |view: View| {
+        let [with, without] = [&c, &bare].map(|c| picture(&d, &b, c, &view, [700, 460]).unwrap());
+        let pairs = with.rgb.chunks(3).zip(without.rgb.chunks(3));
+        let line = |p: &[u8]| p[0].max(p[2]) > p[1].saturating_add(60);
+        pairs.filter(|(a, b)| a != b && line(a)).count()
+    };
+    let (hidden, seen) = (drawn(View::Plan), drawn(section));
+    assert!(hidden > 300 && 3 * hidden < seen, "{hidden} {seen}");
+}
+
+/// Le numéro d'un problème est écrit à sa place.
+#[test]
+fn problems_are_numbered_where_they_are() {
+    let (d, b, c) = ring(|m| {
+        m["course"]["elements"][5]["width_m"] = 0.5.into();
+        m["course"]["target_lap_s"] = 9.3.into();
+    });
+    assert_eq!(c.report.problems.len(), 1);
+    let [x, y, _] = c.report.problems[0].position_m;
+    let image = picture(&d, &b, &c, &View::Plan, [700, 460]).unwrap();
+    let [w, h] = d.size_m;
+    let scale = (660.0 / w).min(400.0 / h);
+    let px = (350.0 + (x - w / 2.0) * scale).round() as usize;
+    let py = (238.0 - (y - h / 2.0) * scale).round() as usize;
+    // Le chiffre 1, clair sur un disque rouge.
+    let digit = [
+        "  1  ", " 11  ", "  1  ", "  1  ", "  1  ", "  1  ", " 111 ",
+    ];
+    let ink = [[208, 20, 32], [250, 250, 248]];
+    let reads = |dx: usize, dy: usize| {
+        digit.iter().enumerate().all(|(row, line)| {
+            let mut line = line.chars().enumerate();
+            line.all(|(column, c)| {
+                at(&image, px + dx - 3 + column, py + dy - 4 + row) == ink[usize::from(c == '1')]
+            })
+        })
+    };
+    // À un point près : l'arrondi.
+    let found = (0..9).any(|k| reads(k % 3, k / 3));
+    assert!(found, "pas de 1 en {px} {py}");
+}

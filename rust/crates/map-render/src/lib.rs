@@ -20,6 +20,8 @@ pub const MAX_VIEWS: usize = 8;
 pub const SHEET_PX: usize = 1_400;
 const PANEL_PX: [usize; 2] = [696, 460];
 const HEADER_PX: usize = 34;
+/// Longueur d'un trait du pointillé.
+const DASH_PX: f64 = 5.0;
 /// Problèmes écrits sous les vues.
 const LISTED: usize = 12;
 
@@ -131,7 +133,10 @@ pub fn sheet(
     let lap = if report.free_flight {
         "VOL LIBRE, SANS PARCOURS".into()
     } else {
-        format!("TOUR ESTIMÉ : {:.0} M, {:.1} S", report.lap_m, report.lap_s)
+        format!(
+            "TOUR ESTIMÉ, NON PROUVÉ : {:.0} M, {:.1} S",
+            report.lap_m, report.lap_s
+        )
     };
     let count = report.problems.len() + report.omitted as usize;
     let lap = format!("{lap}. PROBLÈMES : {count}");
@@ -293,7 +298,13 @@ impl<'a> Scene<'a> {
             for pair in path.windows(2) {
                 let ends = [pair[0].position_m, pair[1].position_m].map(|p| camera.project(p));
                 if let [Some(a), Some(b)] = ends {
-                    image.line(a, b, 1.0, speed_color(share(pair[1].speed_mps)));
+                    // Derrière un mur ou sous un toit : un pointillé fin.
+                    let dashed = self.hidden(camera, pair[1].position_m, b);
+                    if dashed && (pair[1].along_m * camera.scale / DASH_PX) as i64 % 2 == 1 {
+                        continue;
+                    }
+                    let radius = if dashed { 0.0 } else { 1.0 };
+                    image.line(a, b, radius, speed_color(share(pair[1].speed_mps)));
                 }
             }
         }
@@ -323,6 +334,13 @@ impl<'a> Scene<'a> {
             }
         }
         self.legend(image, camera, view, [slow, fast]);
+    }
+
+    /// Quelque chose cache-t-il ce point, projeté en `at` ?
+    fn hidden(&self, camera: &Camera, p: DVec3, at: [f64; 2]) -> bool {
+        let (from, toward) = camera.ray(at[0], at[1]);
+        let far = (p - from).dot(toward) - 0.02;
+        far > 0.0 && self.space.ray(from, toward, far).is_some()
     }
 
     fn legend(&self, image: &mut Image, camera: &Camera, view: &View, [slow, fast]: [f64; 2]) {
