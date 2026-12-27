@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "5 pouces générique",
+  "from": null,
+  "placed": [
+    { "slot": "frame", "part": "frame/generic", "pos_m": [0, 0, 0], "rot_deg": [0, 0, 0] },
+    { "slot": "battery", "part": "battery/generic", "pos_m": [-0.01, 0, 0.036], "rot_deg": [0, 0, 0] },
+    { "slot": "esc", "part": "esc/generic", "pos_m": [0, 0, -0.006], "rot_deg": [0, 0, 0] },
+    { "slot": "fc", "part": "fc/generic", "pos_m": [0, 0, 0.004], "rot_deg": [0, 0, 0] },
+    { "slot": "camera", "part": "camera/generic", "pos_m": [0.07, 0, 0.004], "rot_deg": [0, 0, 0] },
+    { "slot": "receiver", "part": "receiver/generic", "pos_m": [-0.06, 0, 0.004], "rot_deg": [0, 0, 0] },
+    { "slot": "payload", "part": "payload/generic", "pos_m": [0.055, 0, 0.0385], "rot_deg": [0, 0, 0] },
+    { "slot": "motor.rear_right", "part": "motor/generic", "pos_m": [-0.078, -0.078, 0.01], "rot_deg": [0, 0, 0] },
+    { "slot": "prop.rear_right", "part": "prop/generic", "pos_m": [-0.078, -0.078, 0.026], "rot_deg": [0, 0, 0] },
+    { "slot": "motor.front_right", "part": "motor/generic", "pos_m": [0.078, -0.078, 0.01], "rot_deg": [0, 0, 0] },
+    { "slot": "prop.front_right", "part": "prop/generic", "pos_m": [0.078, -0.078, 0.026], "rot_deg": [0, 0, 0] },
+    { "slot": "motor.rear_left", "part": "motor/generic", "pos_m": [-0.078, 0.078, 0.01], "rot_deg": [0, 0, 0] },
+    { "slot": "prop.rear_left", "part": "prop/generic", "pos_m": [-0.078, 0.078, 0.026], "rot_deg": [0, 0, 0] },
+    { "slot": "motor.front_left", "part": "motor/generic", "pos_m": [0.078, 0.078, 0.01], "rot_deg": [0, 0, 0] },
+    { "slot": "prop.front_left", "part": "prop/generic", "pos_m": [0.078, 0.078, 0.026], "rot_deg": [0, 0, 0] }
+  ],
+  "published_mass": null,
+  "misc_kg": 0.0,
+  "yaw_motors_reversed": false
+}

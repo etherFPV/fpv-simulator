@@ -7,10 +7,9 @@ mod file;
 mod table;
 
 pub use file::{
-    Battery, BfRequired, Body, BoxShape, Camera, Chemistry, DamageParams, Identity, Motor,
-    Provenance, Zone, ZoneKind,
+    Battery, BfRequired, Body, BoxShape, Camera, Chemistry, DamageParams, File, Identity, Motor,
+    PropFile, Provenance, RotorFile, Zone, ZoneKind,
 };
-use file::{File, PropFile, RotorFile};
 use std::collections::BTreeMap;
 use std::fmt;
 pub use table::Table;
@@ -89,11 +88,25 @@ pub struct DroneParams {
 impl DroneParams {
     pub fn from_toml(text: &str) -> Result<Self, ParamsError> {
         let p = Self::from_recorded(text)?;
-        content_id::ContentId::new(&p.identity.drone_id).map_err(|e| ParamsError::Field {
+        p.check_id()?;
+        Ok(p)
+    }
+
+    /// Mêmes contrôles que [`Self::from_toml`] ; calcule l'empreinte au lieu de l'exiger.
+    pub fn build(file: File) -> Result<Self, ParamsError> {
+        check::file(&file)?;
+        let mut p = Self::from_file(file);
+        p.check_id()?;
+        p.identity.params_blake3 = p.physics_hash();
+        Ok(p)
+    }
+
+    fn check_id(&self) -> Result<(), ParamsError> {
+        let id = content_id::ContentId::new(&self.identity.drone_id);
+        id.map(drop).map_err(|e| ParamsError::Field {
             field: "identity.drone_id".into(),
             reason: e.to_string(),
-        })?;
-        Ok(p)
+        })
     }
 
     /// Fiche écrite dans un vieux journal : même contrôle, sauf la règle d'identifiant, plus

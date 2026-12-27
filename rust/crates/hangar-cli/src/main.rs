@@ -1,0 +1,340 @@
+//! Commande `drone-hangar`.
+mod catalog;
+mod workspace;
+
+use drone_spec::{Kind, Quantity, Src};
+use std::fmt::{self, Write as _};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use workspace::{Report, Workspace};
+
+const HELP: &str = "\
+drone-hangar <commande>
+
+  parts [--kind GENRE]               pièces, avec la provenance de chaque valeur
+  list                               drones composés et dernière révision
+  create ID --from MODELE            nouveau drone ; modèle : generic-5in
+  edit ID --base-rev N EMPLACEMENT=PIECE…
+                                     change toutes ces pièces, ou aucune, si N est toujours la
+                                     dernière révision ; motor et prop : les quatre à la fois
+       --dry-run                     montre le résultat sans rien écrire
+  report ID [--rev N]                masse, équilibre et inertie, avec leur provenance
+  compare A B                        écarts entre deux drones, de A vers B
+
+  --json                 sortie pour un programme
+  --workspace DOSSIER    ~/.local/share/drone-simul ; refusé dans un dépôt git relié à un serveur
+                         pièces de cette machine : DOSSIER/catalog/*.toml
+
+Exemple :
+  drone-hangar create essai --from generic-5in
+  drone-hangar report essai
+
+Code de retour : 0 réussi, 1 refusé, 2 commande mal écrite.";
+
+/// Raison d'un échec.
+#[derive(Debug)]
+pub enum Refusal {
+    /// Commande mal écrite, code 2.
+    Usage(String),
+    /// Code 1.
+    Refused(String),
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (Self::Usage(m) | Self::Refused(m)) = self;
+        f.write_str(m)
+    }
+}
+
+macro_rules! refused_from {
+    ($($error:ty),*) => {$(
+        impl From<$error> for Refusal {
+            fn from(e: $error) -> Self {
+                Self::Refused(e.to_string())
+            }
+        }
+    )*};
+}
+refused_from!(
+    doc_store::StoreError,
+    drone_calc::CalcError,
+    drone_spec::SpecError,
+    serde_json::Error
+);
+
+fn usage(message: impl Into<String>) -> Refusal {
+    Refusal::Usage(message.into())
+}
+
+#[derive(Default)]
+struct Args {
+    /// Options données, dans l'ordre.
+    options: Vec<String>,
+    words: Vec<String>,
+    kind: Option<Kind>,
+    from: Option<String>,
+    rev: Option<u32>,
+    base_rev: Option<u32>,
+    workspace: Option<PathBuf>,
+    json: bool,
+    dry_run: bool,
+}
+
+fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
+    let mut a = Args::default();
+    while let Some(word) = list.next() {
+        match word.as_str() {
+            "--help" | "-h" => {
+                return Ok(Args {
+                    words: vec!["help".into()],
+                    ..Args::default()
+                });
+            }
+            "--json" => a.json = true,
+            "--dry-run" => a.dry_run = true,
+            option if option.starts_with("--") => {
+                let missing = || usage(format!("{word} : valeur absente"));
+                let value = list.next().ok_or_else(missing)?;
+                let number = || {
+                    let bad = |_| usage(format!("{word} : nombre entier attendu"));
+                    value.parse().map_err(bad)
+                };
+                match option {
+                    "--kind" => {
+                        let names = Kind::ALL.map(Kind::name).join(", ");
+                        let bad = || usage(format!("--kind : un genre parmi {names}"));
+                        a.kind = Some(Kind::from_name(&value).ok_or_else(bad)?);
+                    }
+                    "--from" => a.from = Some(value),
+                    "--rev" => a.rev = Some(number()?),
+                    "--base-rev" => a.base_rev = Some(number()?),
+                    "--workspace" => a.workspace = Some(value.into()),
+                    _ => return Err(usage(format!("option inconnue : {word}"))),
+                }
+            }
+            _ => {
+                a.words.push(word);
+                continue;
+            }
+        }
+        a.options.push(word);
+    }
+    Ok(a)
+}
+
+/// Une option ignorée en silence ferait croire qu'elle a servi.
+fn check_options(a: &Args) -> Result<(), Refusal> {
+    let command = a.words.first().map_or("", String::as_str);
+    let allowed: &[_] = match command {
+        "parts" => &["--kind"],
+        "create" => &["--from"],
+        "edit" => &["--base-rev", "--dry-run"],
+        "report" => &["--rev"],
+        _ => &[],
+    };
+    let common = ["--json", "--workspace"];
+    let useless = |o: &&String| !common.contains(&o.as_str()) && !allowed.contains(&o.as_str());
+    match a.options.iter().find(useless) {
+        Some(o) => Err(usage(format!("{o} : sans effet avec {command:?}"))),
+        None => Ok(()),
+    }
+}
+
+fn default_folder() -> Result<PathBuf, Refusal> {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let data = set("XDG_DATA_HOME").map(PathBuf::from);
+    let data = data.or_else(|| set("HOME").map(|h| Path::new(&h).join(".local/share")));
+    let data = data.ok_or_else(|| usage("--workspace : obligatoire, aucun dossier personnel"))?;
+    Ok(data.join("drone-simul"))
+}
+
+/// Rend le texte à afficher.
+fn run(a: &Args) -> Result<String, Refusal> {
+    check_options(a)?;
+    let words: Vec<_> = a.words.iter().map(String::as_str).collect();
+    if let ["help"] = words[..] {
+        return Ok(HELP.into());
+    }
+    let open = || Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?);
+    match words[..] {
+        ["parts"] => {
+            let w = open()?;
+            let wanted = |e: &&catalog::Entry| a.kind.is_none_or(|k| k == e.part.kind);
+            let entries: Vec<_> = w.catalog.entries().filter(wanted).collect();
+            if a.json {
+                let line = |e: &&catalog::Entry| serde_json::json!({ "part": e.part, "local": e.file.is_some() });
+                return json(&entries.iter().map(line).collect::<Vec<_>>());
+            }
+            let mut out = String::new();
+            for e in entries {
+                let place = if e.file.is_some() {
+                    "cette machine"
+                } else {
+                    "programme"
+                };
+                let _ = writeln!(out, "{}  ({place})", e.part.id);
+                for (name, v) in &e.part.params {
+                    let source = v
+                        .source
+                        .as_ref()
+                        .map_or(String::new(), |s| format!(", {s}"));
+                    let label = label(v.src, Some(v.sigma));
+                    let _ = writeln!(out, "  {name:<14} {:<10} {label}{source}", v.v);
+                }
+            }
+            Ok(out)
+        }
+        ["list"] => {
+            let all = open()?.list()?;
+            if a.json {
+                return json(&all);
+            }
+            let line = |d: &workspace::Listed| match (&d.rev, &d.name, &d.error) {
+                (Some(rev), Some(name), _) => format!("{}  {rev}  {name}\n", d.id),
+                (.., e) => format!("{}  illisible : {}\n", d.id, e.as_deref().unwrap_or("?")),
+            };
+            Ok(all.iter().map(line).collect())
+        }
+        ["create", id] => {
+            let from = a.from.as_deref();
+            let from = from.ok_or_else(|| usage("--from MODELE : obligatoire"))?;
+            let rev = open()?.create(id, from)?;
+            if a.json {
+                return json(&serde_json::json!({ "id": id, "rev": rev }));
+            }
+            Ok(format!("{id} : révision {rev}\n"))
+        }
+        ["edit", id, ref changes @ ..] if !changes.is_empty() => {
+            let base = a.base_rev;
+            let base = base.ok_or_else(|| usage("--base-rev N : obligatoire"))?;
+            let mut list = vec![];
+            for c in changes {
+                let bad = || usage(format!("« {c} » : EMPLACEMENT=PIECE attendu"));
+                list.push(c.split_once('=').ok_or_else(bad)?);
+            }
+            show(&open()?.edit(id, base, &list, a.dry_run)?, a.json)
+        }
+        ["report", id] => show(&open()?.report(id, a.rev)?, a.json),
+        ["compare", one, two] => {
+            let w = open()?;
+            compare(&w.report(one, None)?, &w.report(two, None)?, a.json)
+        }
+        _ => Err(usage("commande inconnue ou incomplète : voir --help")),
+    }
+}
+
+fn json(value: &impl serde::Serialize) -> Result<String, Refusal> {
+    Ok(serde_json::to_string_pretty(value)? + "\n")
+}
+
+fn label(src: Src, sigma: Option<f64>) -> String {
+    let error = sigma.map_or(String::new(), |s| format!(", ± {:.0} %", s * 100.0));
+    format!("[{}{error}]", src.name())
+}
+
+fn show(r: &Report, as_json: bool) -> Result<String, Refusal> {
+    if as_json {
+        return json(r);
+    }
+    let mut out = String::new();
+    let rev = match r.rev {
+        0 => "essai à blanc, rien n'est écrit".into(),
+        n => format!("révision {n}"),
+    };
+    let _ = writeln!(
+        out,
+        "{} ({}), {rev}. NON CALÉ : aucun vol réel ne le confirme.",
+        r.name, r.id
+    );
+    let mut grams = |name: &str, part: &str, q: &Quantity| {
+        let label = label(q.src, Some(q.sigma));
+        let _ = writeln!(
+            out,
+            "  {name:<18} {part:<28} {:>7.1} g  {label}",
+            q.v * 1000.0
+        );
+    };
+    for l in &r.parts {
+        grams(&l.slot, &l.part, &l.mass_kg);
+    }
+    if let Some(misc) = &r.misc_kg {
+        grams("câbles et divers", "", misc);
+    }
+    grams("MASSE", "", &r.mass_kg);
+    let cg = r.cg_m.v.map(|v| format!("{:.1}", v * 1000.0)).join(" ; ");
+    let _ = writeln!(
+        out,
+        "  centre de gravité  {cg} mm (avant, gauche, haut), depuis le châssis  {}",
+        label(r.cg_m.src, r.cg_m.sigma)
+    );
+    let i = &r.inertia_kg_m2;
+    let diagonal: Vec<_> = (0..3).map(|k| format!("{:.3e}", i.v[k][k])).collect();
+    let _ = writeln!(
+        out,
+        "  inertie            {} kg·m² (roulis, tangage, lacet)  {}",
+        diagonal.join(" ; "),
+        label(i.src, i.sigma)
+    );
+    Ok(out)
+}
+
+fn compare(a: &Report, b: &Report, as_json: bool) -> Result<String, Refusal> {
+    let part = |r: &Report, slot: &str| {
+        let line = r.parts.iter().find(|l| l.slot == slot);
+        line.map(|l| l.part.clone())
+    };
+    let mut slots: Vec<_> = a.parts.iter().chain(&b.parts).map(|l| &l.slot).collect();
+    slots.sort_unstable();
+    slots.dedup();
+    let changed: Vec<_> = slots
+        .into_iter()
+        .map(|s| (s, part(a, s), part(b, s)))
+        .filter(|(_, one, two)| one != two)
+        .collect();
+    let mass = b.mass_kg.v - a.mass_kg.v;
+    let cg: [f64; 3] = std::array::from_fn(|k| b.cg_m.v[k] - a.cg_m.v[k]);
+    let inertia: [f64; 3] =
+        std::array::from_fn(|k| b.inertia_kg_m2.v[k][k] / a.inertia_kg_m2.v[k][k] - 1.0);
+    // Un écart ne vaut pas mieux que le moins sûr des deux rapports.
+    let src = Src::combine([a.mass_kg.src, b.mass_kg.src]);
+    if as_json {
+        let parts: Vec<_> = changed
+            .iter()
+            .map(|(slot, a, b)| serde_json::json!({ "slot": slot, "a": a, "b": b }))
+            .collect();
+        return json(&serde_json::json!({
+            "a": a, "b": b,
+            "difference": {
+                "src": src, "parts": parts, "mass_kg": mass, "cg_m": cg, "inertia_ratio": inertia,
+            },
+        }));
+    }
+    let mut out = format!("De {} à {} {}\n", a.id, b.id, label(src, None));
+    for (slot, one, two) in changed {
+        let name = |p: Option<String>| p.unwrap_or_else(|| "rien".into());
+        let _ = writeln!(out, "  {slot} : {} -> {}", name(one), name(two));
+    }
+    let cg = cg.map(|v| format!("{:+.1}", v * 1000.0)).join(" ; ");
+    let inertia = inertia.map(|v| format!("{:+.1} %", v * 100.0)).join(" ; ");
+    let _ = writeln!(out, "  masse {:+.1} g", mass * 1000.0);
+    let _ = writeln!(out, "  centre de gravité {cg} mm (avant, gauche, haut)");
+    let _ = writeln!(out, "  inertie {inertia} (roulis, tangage, lacet)");
+    Ok(out)
+}
+
+fn main() -> ExitCode {
+    match args(std::env::args().skip(1)).and_then(|a| run(&a)) {
+        Ok(text) => {
+            let text = content_id::visible(text.trim_end());
+            // Un lecteur parti trop tôt, comme `head`, n'est pas un refus.
+            let _ = writeln!(std::io::stdout(), "{text}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            let _ = writeln!(std::io::stderr(), "{}", content_id::visible(&e.to_string()));
+            ExitCode::from(if matches!(e, Refusal::Usage(_)) { 2 } else { 1 })
+        }
+    }
+}

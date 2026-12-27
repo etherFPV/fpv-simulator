@@ -1,0 +1,13 @@
+# Pièce générique : aucune mesure derrière ces valeurs.
+schema = 1
+id = "battery/generic"
+kind = "battery"
+
+[params]
+mass_kg = { v = 0.210, src = "suppose", sigma = 0.1 }
+cells = { v = 6, src = "suppose", sigma = 0 }
+capacity_ah = { v = 1.3, src = "suppose", sigma = 0.05 }
+
+[shape]
+kind = "box"
+size_m = [0.075, 0.036, 0.040]
