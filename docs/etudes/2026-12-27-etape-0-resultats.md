@@ -15,7 +15,7 @@ Machine : portable à 24 threads, circuit graphique intégré Radeon 890M, NixOS
 | Réponses par paquet, sans Unreal, 60 s | ≥ 0,99 | 0,999 (0 retard) | ✅ |
 | Réponses par paquet, Unreal sans affichage, 30 s | ≥ 0,99 | 0,990, pire seconde 0,904 | ✅ |
 | Réponses par paquet, Unreal affichant la scène, 41 s | ≥ 0,99 | 0,996, pire seconde 0,933 | ✅ |
-| Pas en retard de plus de 1 ms, mêmes essais | < 0,1 % | 0 | ✅ |
+| Pas en retard de plus de 1 ms, mêmes essais | < 0,1 % | 0 ; 1 sur 30 583 ; 0 | ✅ |
 | Processus restants : fermeture, plantage, 20 cycles | 0 | 0 | ✅ |
 | Compilation de shaders, **sans** priorité | ≤ 20 ms de trou | trou de 77 ms, ratio 0,87, 36 pas en retard sur 7 474 (0,5 %) | attendu |
 | Compilation de shaders, **avec** priorité | ≤ 20 ms de trou | **non mesuré** | ⏳ |
@@ -25,7 +25,7 @@ Le ratio compte à partir de la première commande moteur : Betaflight met envir
 Avec 24 calculs concurrents et sans priorité : ratio 0,78 et trou de 135 ms.
 Pendant la compilation, le réveil du thread n'a que quelques ms de retard au pire, pour un trou de 77 ms : c'est surtout **Betaflight** qui manque de processeur. La priorité doit donc s'appliquer à lui aussi, ce que l'essai prévoit.
 
-**Creux à surveiller** : certaines secondes descendent vers 0,90 à 0,93, par réponses isolées manquantes, sans trou de plus de 2,1 ms. Cause non trouvée ; la marge sur le seuil de 0,99 est faible. À étudier à l'étape 2.
+**Creux à surveiller** : certaines secondes descendent vers 0,90 à 0,93, par réponses isolées manquantes, sans trou de plus de 2,1 ms. La série de 30 s, lancée en même temps que d'autres essais, a aussi eu un trou isolé de 50 ms. Cause non trouvée ; la marge sur le seuil de 0,99 est faible. À étudier à l'étape 2.
 
 ## Affichage
 
