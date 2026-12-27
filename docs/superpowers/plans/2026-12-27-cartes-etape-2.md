@@ -1,0 +1,65 @@
+# Générateur de cartes, étape 2 « Bando » : plan
+
+**But** : une carte avec un bâtiment abandonné, un terrain bruité et des câbles est générée, retouchée, publiée puis volée dans Unreal. Le nombre d'objets affichables à 60 images/s est mesuré.
+
+**Document** : conception du générateur de cartes, approuvée le 27/12/2026, sections 4 à 6, 10 et 13. Règles de test : `docs/tests.md`.
+
+## Contraintes communes
+- `map-core` : calcul pur, trigonométrie par `libm` seulement. Même document, mêmes octets.
+- Tirage au sort par objet : `BLAKE3(graine, couche, clé, usage)`. Un objet ne dépend jamais de l'ordre des autres.
+- Positions arrondies au millimètre. Champ inconnu refusé.
+- Écart entre ce qui se voit et ce qui se touche : 5 cm au plus.
+
+## Décisions prises pour cette étape
+| Décision | Raison | Si c'est faux |
+|---|---|---|
+| Le plugin affiche toujours la géométrie de `decor.dscol`, habillée de matériaux | Écart nul entre visuel et collision pour murs, dalles et sol ; pas d'importeur à écrire | `scene.bin` et importeur à faire avec les premiers modules |
+| Tirage direct par BLAKE3, sans ChaCha | Quelques nombres par objet ; une dépendance de moins | Remplacer une fonction |
+| Câble en parabole, coupé en segments à moins de 1 cm de la courbe | Se confond avec la chaînette pour un câble peu détendu | Une formule |
+| Terrain en tuiles de 64 m, maille de 2 m | Affichage découpé, collisions légères | Deux constantes |
+| `expect` est rempli par `drone-map` à l'écriture quand il est absent | Personne ne calcule une empreinte à la main ; retirer `expect` vaut `override_rebase` | Commande dédiée à l'étape 4 |
+| Version du générateur : 1.1.0 | Un nouveau matériau change les octets de toutes les cartes | `engine-update` existe déjà |
+
+## Points à surveiller
+1. Portique ou poteau sur une pente : ni flottant, ni enterré au point de boucher l'ouverture.
+2. Deux bâtiments qui se touchent, à des hauteurs de sol différentes.
+3. Retouche dont l'objet a disparu ou changé : gardée, signalée, publication refusée.
+4. Bâtiment immense ou travées minuscules : refus clair, jamais de blocage.
+5. Câble mince : visible à l'écran, sinon le drone heurte un obstacle invisible.
+
+### Tâche 1 : limite de finesse, grands triangles
+`Scene::check_cost` refuse aussi trop de grands triangles qui traversent une même case de 25 cm. Seuil fixé par mesure pour tenir 1 ms.
+- [x] 1 000 haies de 50 m superposées refusées, et nommées ; les mêmes, écartées, acceptées.
+- [x] Le plus gros décor permis reste contrôlé en moins de 2 s.
+- [x] Règle recopiée dans la section 8 du noyau.
+
+### Tâche 2 : couches et terrain `terrain.noise`
+`Layer { id, content: LayerContent }`, une forme de paramètres par générateur. Bruit à plusieurs octaves, aplati sous les bâtiments et le départ.
+- [ ] Même graine, mêmes octets ; autre graine, autre relief ; amplitude respectée.
+- [ ] Sol plat sous un bâtiment et au départ ; aucun trou entre deux tuiles.
+- [ ] Portique sur une pente : ses montants touchent le sol des deux côtés, l'ouverture reste libre.
+
+### Tâche 3 : `building.bando`
+Trame de poteaux, dalles trouées, murs pleins, percés ou absents, escaliers. Clés : `hangar/e1/t3_0/nord`.
+- [ ] Ajouter un étage ou une travée ne renomme ni ne change les autres objets.
+- [ ] Une baie ouverte laisse passer le drone ; un mur plein l'arrête.
+- [ ] Toute ouverture fait au moins 1,5 m, limite du contrôle standard.
+- [ ] Deux bâtiments qui se chevauchent sont refusés.
+
+### Tâche 4 : `cable.span`
+Suite d'ancrages, flèche, rayon, poteaux facultatifs.
+- [ ] Hauteur au milieu égale à la hauteur prévue, à 1 cm.
+- [ ] Un câble est un seul objet, quel que soit son nombre de segments.
+
+### Tâche 5 : retouches
+`overrides` : `remove`, `move`, `replace`, `add`. `drone-map objects ID` liste clé, empreinte et position.
+- [ ] Chaque opération appliquée ; déplacer le bâtiment ne crée aucun conflit.
+- [ ] Objet changé ou disparu : retouche non appliquée, signalée par `generate`, publication refusée par `CONFLICT`.
+
+### Tâche 6 : affichage et mesure
+Câbles affichés, couleurs par matériau, carte `maps/tests/bando.json`, `scripts/unreal.sh essai-bando` et `rendu`.
+- [ ] Vol d'essai : un mur et un câble touchés à moins de 5 cm de la surface visible.
+- [ ] Vol de caméra de 60 s dans un bando de 2 000 objets visibles, sortie 1080p : p99 mesuré, budget écrit dans la conception.
+
+### Tâche 7 : réalisme
+Matériaux et objets gratuits, d'après les deux recherches demandées par l'utilisateur le 27/12/2026. À détailler à leur réception, avant tout téléchargement.
