@@ -104,9 +104,9 @@ La copie reste intacte. Le travail part d'une branche neuve depuis `main`.
 
 ## Lot 1 : protocole et outils, sans toucher à la physique
 ### Tâche 1 : protocole
-- [ ] Copie `travail/realisme`, branche `realisme-separation`.
-- [ ] Étude créée avec les pistes, seuils, formules et données de ce plan. Enregistrée seule, avant toute mesure.
-- [ ] Dossier de liens vers les 24 vols de calage. `ls "$CALAGE"/mocap_* | wc -l` : attendu **24**, sans aucun vol 03, 04, 09, 10, 15 ou 16.
+- [x] Copie `travail/realisme`, branche `realisme-rotations`.
+- [x] Étude créée avec les pistes, seuils, formules et données de ce plan. Enregistrée seule, avant toute mesure.
+- [x] Dossier de liens vers les 24 vols de calage. `ls "$CALAGE"/mocap_* | wc -l` : attendu **24**, sans aucun vol 03, 04, 09, 10, 15 ou 16.
 - [ ] Point zéro : `drone-compare "$CALAGE" config/calage/tii-racing.toml --set duty=0.029 --weights 1,1,3,.4,.4,.2 --fit cg,delay,load`. Attendu : axe 8,5 %, roulis 84 %, tangage 100 %. Sinon, s'arrêter et trouver pourquoi.
 
 ### Tâche 2 : la méthode sépare-t-elle des causes connues ?
