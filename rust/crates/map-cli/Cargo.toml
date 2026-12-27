@@ -1,0 +1,21 @@
+[package]
+name = "map-cli"
+description = "Commande drone-map : créer, générer, publier et contrôler une carte"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "drone-map"
+path = "src/main.rs"
+
+[dependencies]
+doc-store.workspace = true
+map-core.workspace = true
+map-format.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

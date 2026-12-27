@@ -23,3 +23,4 @@ drone-radio.workspace = true
 drone-runtime.workspace = true
 dscol.workspace = true
 glam.workspace = true
+map-format.workspace = true

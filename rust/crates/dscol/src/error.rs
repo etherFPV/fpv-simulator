@@ -17,6 +17,17 @@ pub enum DscolError {
         field: String,
         reason: &'static str,
     },
+    /// Trop de petits triangles au même endroit : un pas de vol dépasserait 1 ms.
+    TooDense {
+        /// Objets en cause, par identifiant croissant.
+        objects: Vec<u64>,
+        count: usize,
+    },
+    TooMany {
+        what: &'static str,
+        count: usize,
+        max: usize,
+    },
 }
 
 impl fmt::Display for DscolError {
@@ -32,6 +43,15 @@ impl fmt::Display for DscolError {
             Self::HashMismatch => write!(f, "fichier .dscol abîmé : empreinte fausse"),
             Self::BadLayout => write!(f, "fichier .dscol mal formé : octets inattendus"),
             Self::Invalid { field, reason } => write!(f, "décor refusé : {field} {reason}"),
+            Self::TooDense { objects, count } => write!(
+                f,
+                "décor trop fin pour les collisions : {count} triangles dans {} cm, {} au plus (objets {objects:x?})",
+                100.0 * crate::cost::CELL_M,
+                crate::cost::MAX_IN_CELL
+            ),
+            Self::TooMany { what, count, max } => {
+                write!(f, "décor trop grand : {count} {what}, {max} au plus")
+            }
         }
     }
 }

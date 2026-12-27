@@ -6,6 +6,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DroneGeneratedMap.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
@@ -130,12 +131,12 @@ void ADronePawn::ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds)
 	Sim.SetKeyboard(Channels);
 }
 
-/** Vol sans pilote, pour les essais : décollage à 1,5 m, premier portique, puis le mur du fond. */
+/** Vol sans pilote, pour les essais : décollage, premier portique, puis le mur du fond. */
 void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 {
 	if (!Sim.IsFlying())
 	{
-		if (GetWorld()->GetRealTimeSeconds() > 20)
+		if (Sim.HasFailed() || GetWorld()->GetRealTimeSeconds() > 20)
 		{
 			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO vol non lancé : %s"), *Sim.GetMessage());
 			FPlatformMisc::RequestExit(false);
@@ -150,7 +151,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	}
 	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
 	const bool bClimb = S.armed && Elapsed > 0.5;
-	const double Climb = 1.5 * (1.5 - S.position_m[2]) - S.velocity_mps[2];
+	const double Climb = 1.5 * (Sim.GetFirstGateHeight() - S.position_m[2]) - S.velocity_mps[2];
 	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + 120 * Climb, 1050, 1600)) : 1000;
 	const uint16 Channels[16] = { 1500, Stick(Elapsed > 4 && !Latency ? 0.35 : 0), Gas, 1500, uint16(DemoTime > 0 ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
@@ -224,6 +225,7 @@ void ADroneOsd::DrawHUD()
 	Write(FString::Printf(TEXT("%.0f km/h   %.1f m"), Speed, S.position_m[2]), 0.95f, 0.90f);
 	Write(FString::Printf(TEXT("%02d:%02d"), int32(S.time_s) / 60, int32(S.time_s) % 60), 0.95f, 0.05f);
 	Write(FString::Printf(TEXT("Portiques %d"), Sim->GetGates()), 0.05f, 0.05f);
+	Write(Sim->GetMapNotice(), 0.5f, 0.05f);
 	if (!S.running)
 	{
 		return;
@@ -263,7 +265,15 @@ void ADroneGameMode::StartPlay()
 	auto* Sky = World->SpawnActor<ASkyLight>();
 	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 	Sky->GetLightComponent()->SetRealTimeCapture(true);
-	DroneSim::BuildTestField(*World);
+	FString Folder;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Folder, /*bShouldStopOnSeparator=*/false))
+	{
+		World->SpawnActor<ADroneGeneratedMap>()->Load(Folder);
+	}
+	else
+	{
+		DroneSim::BuildTestField(*World);
+	}
 	// Choix mesurés : TAA, sans nuages volumétriques, et aucune image préparée d'avance (17 ms gagnées).
 	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0), TPair<const TCHAR*, int32>(TEXT("r.OneFrameThreadLag"), 0) })
 	{

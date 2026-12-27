@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::{Course, CourseError, Gate, GateKind, SCHEMA};
+use crate::{Course, CourseError, Gate, GateKind, MAX_GATES, MAX_PASSES, SCHEMA};
 
 type Result = std::result::Result<(), CourseError>;
 
@@ -35,6 +35,9 @@ pub fn validate(course: &Course) -> Result {
     if course.schema != SCHEMA {
         return Err(CourseError::UnknownSchema(course.schema));
     }
+    let count = |count, max, field| check(count <= max, field, "contient trop d'éléments");
+    count(course.gates.len(), MAX_GATES, "gates")?;
+    count(course.passes.len(), MAX_PASSES, "passes")?;
     point(&course.start.position_m, "start.position_m".into())?;
     azimuth(course.start.azimuth_deg, "start.azimuth_deg".into())?;
 

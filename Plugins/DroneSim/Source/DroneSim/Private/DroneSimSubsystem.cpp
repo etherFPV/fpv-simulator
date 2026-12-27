@@ -1,9 +1,11 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneSimSubsystem.h"
 
+#include "DroneGeneratedMap.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
@@ -67,21 +69,47 @@ void UDroneSimSubsystem::StartFlight()
 		Say(FString::Printf(TEXT("Drone introuvable : %s"), *Drone), 1e9);
 		return;
 	}
+	// La suite dans HandleEvent, quand le décor est prêt.
+	if (Check(Api->set_vehicle(Session, 0, Vehicle.GetData(), Vehicle.Num())))
+	{
+		LoadLevel();
+	}
+}
+
+bool UDroneSimSubsystem::LoadLevel()
+{
+	const DsApi* Api = DroneSim::Api();
+	uint32 Request = 0;
+	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map)
+	{
+		const DsPackageView* View = Map->GetView();
+		if (!View)
+		{
+			Say(Map->GetError(), 1e9);
+			return false;
+		}
+		if (const AActor* Added = DroneSim::FindAddedSolid(*GetWorld()))
+		{
+			Say(FString::Printf(TEXT("Vol refusé : %s a été ajouté à une carte générée"), *Added->GetName()), 1e9);
+			return false;
+		}
+		MapNotice = View->validated ? FString() : FString(TEXT("Carte non contrôlée"));
+		if (View->map.pass_count > 0)
+		{
+			FirstGateHeight = View->map.gates[View->map.passes[0].gate].center_m[2];
+		}
+		return Check(Api->load_map(Session, View->dscol, View->dscol_len, View->course, View->course_len, View->map_hash, &Request));
+	}
 	const FString Folder = InProject(TEXT("Saved/DroneSim/carte"));
 	FString Error;
 	if (!DroneSim::ExportMap(*GetWorld(), Folder, Error))
 	{
 		Say(FString::Printf(TEXT("Carte refusée : %s"), *Error), 1e9);
-		return;
+		return false;
 	}
 	TArray<uint8> Scene, Course;
-	uint32 Request = 0;
-	if (FFileHelper::LoadFileToArray(Scene, *(Folder / TEXT("decor.dscol"))) && FFileHelper::LoadFileToArray(Course, *(Folder / TEXT("course.json"))))
-	{
-		// La suite dans HandleEvent, quand le décor est prêt.
-		Check(Api->set_vehicle(Session, 0, Vehicle.GetData(), Vehicle.Num()))
-			&& Check(Api->load_map(Session, Scene.GetData(), Scene.Num(), Course.GetData(), Course.Num(), &Request));
-	}
+	return FFileHelper::LoadFileToArray(Scene, *(Folder / TEXT("decor.dscol"))) && FFileHelper::LoadFileToArray(Course, *(Folder / TEXT("course.json")))
+		&& Check(Api->load_map(Session, Scene.GetData(), Scene.Num(), Course.GetData(), Course.Num(), nullptr, &Request));
 }
 
 void UDroneSimSubsystem::Launch()

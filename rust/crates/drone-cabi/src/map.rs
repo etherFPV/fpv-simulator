@@ -2,14 +2,9 @@
 use crate::session::Failure;
 use crate::types::*;
 use drone_course::{Course, Direction, Gate, GateKind, Pass, SCHEMA, Side, Start};
-use dscol::{Capsule, Instance, Material, Mesh, Scene};
+use dscol::{Capsule, DscolError, Instance, Material, Mesh, Scene};
 use std::ffi::{CStr, c_char};
 use std::path::Path;
-
-/// Cube à peine plus grand que le drone.
-const CELL_M: f64 = 0.25;
-/// Au-delà, un pas de simulation peut dépasser 1 ms : environ 2 cm de côté par triangle.
-const MAX_IN_CELL: usize = 256;
 
 /// # Safety
 /// `p` désigne `n` valeurs, ou `n` est nul.
@@ -40,17 +35,23 @@ pub unsafe fn write(m: &DsMap, dscol: &Path, course: &Path) -> Result<(), Failur
     // SAFETY: contrat de la fonction.
     let (scene, names, track) = unsafe { (scene(m)?, names(m)?, track(m)?) };
     scene.validate().map_err(failed)?;
-    for i in &scene.instances {
-        let k = i.mesh as usize;
-        let n = scene.meshes[k].densest(CELL_M / i.scale);
-        if n > MAX_IN_CELL {
-            return Err(Failure::Failed(format!(
-                "{} : maillage trop fin pour les collisions ({n} triangles dans {} cm, {MAX_IN_CELL} au plus). Le simplifier",
-                names[k],
-                100.0 * CELL_M
-            )));
+    scene.check_cost().map_err(|e| match e {
+        DscolError::TooDense { objects, count } => {
+            let mut culprits: Vec<_> = scene
+                .instances
+                .iter()
+                .filter(|i| objects.contains(&i.object_id))
+                .map(|i| names[i.mesh as usize].as_str())
+                .collect();
+            culprits.sort_unstable();
+            culprits.dedup();
+            Failure::Failed(format!(
+                "{} : trop fin pour les collisions ({count} triangles au même endroit). Le simplifier",
+                culprits.join(", ")
+            ))
         }
-    }
+        e => failed(e),
+    })?;
     let json = track.to_json().map_err(failed)?;
     save(dscol, &scene.to_bytes())?;
     save(course, json.as_bytes())

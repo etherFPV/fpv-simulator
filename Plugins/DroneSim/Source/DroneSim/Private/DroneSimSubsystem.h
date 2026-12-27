@@ -25,6 +25,8 @@ public:
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
+	/** Un message qui reste annonce un vol impossible. */
+	bool HasFailed() const { return MessageEnd > 1e8; }
 	bool IsPaused() const { return State.phase == DS_PHASE_PAUSED; }
 
 	/** Voies du clavier ; sans effet si une radio est branchée. */
@@ -37,7 +39,14 @@ public:
 	int32 GetGates() const { return Gates; }
 	int32 GetImpacts() const { return Impacts; }
 
+	/** Avertissement permanent sur la carte, ou vide. */
+	const FString& GetMapNotice() const { return MapNotice; }
+	/** Altitude du premier portique, en mètres : hauteur du vol d'essai. */
+	double GetFirstGateHeight() const { return FirstGateHeight; }
+
 private:
+	/** Décor du niveau fait à la main, ou de la carte générée s'il y en a une. */
+	bool LoadLevel();
 	void Launch();
 	void HandleEvent(const DsEvent& Event);
 	bool Check(int32 Code);
@@ -51,6 +60,8 @@ private:
 	int32 Impacts = 0;
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
+	FString MapNotice;
+	double FirstGateHeight = 1.5;
 	FString Message;
 	double MessageEnd = 0;
 };
