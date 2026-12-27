@@ -63,6 +63,7 @@ fn origin(name: &str) -> Origin {
 fn report(level: Level) -> Report {
     Report {
         rules: "1".into(),
+        map_hash: map_format::tagged(&package("a").map_hash),
         profile: "standard".into(),
         drone: CheckedDrone {
             id: "etherfpv.base/a".into(),
@@ -114,7 +115,12 @@ fn only_a_course_without_error_is_called_validated() {
         free_flight: true,
         ..report(Level::Warning)
     };
-    for bad in [report(Level::Error), other, free] {
+    // Le rapport d'une autre carte.
+    let elsewhere = Report {
+        map_hash: map_format::tagged(&[7; 32]),
+        ..report(Level::Warning)
+    };
+    for bad in [report(Level::Error), other, free, elsewhere] {
         let e = make(bad).unwrap_err().to_string();
         assert!(e.contains("validation.json"), "{e}");
     }

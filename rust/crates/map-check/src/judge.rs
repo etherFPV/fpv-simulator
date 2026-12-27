@@ -16,6 +16,8 @@ const MAX_PROBLEMS: usize = 200;
 const WIDEST_OPENING_M: f64 = 10.0;
 /// Pas de contrôle du sol le long du bord bas d'une ouverture.
 const EDGE_STEP_M: f64 = 0.25;
+/// Hauteur de terrain cherchée au-dessus d'une ouverture.
+const BURIED_M: f64 = 100.0;
 /// Deux portiques plus proches que cela occupent la même place [supposé].
 const NEAR_M: f64 = 0.1;
 /// Profondeur cherchée sous le départ.
@@ -40,19 +42,22 @@ pub fn check(document: &Document, build: &Build, drone: &Drone) -> Checked {
         space,
         found: BTreeMap::new(),
     };
-    judge.openings();
+    // Le tracé d'abord : tout portique qu'il traverse compte, même oublié dans les passages.
+    let free = build.course.is_free_flight();
+    let line = (!free).then(|| line(document, build, drone, &limits));
+    judge.openings(line.as_ref().and_then(|l| l.as_ref().ok()).map(|l| &l.0));
     judge.overlaps();
     judge.start();
-    if build.course.is_free_flight() {
-        judge.cables_at_start();
-        return judge.finish(Line::default());
-    }
-    let line = match line(document, build, drone, &limits) {
-        Ok((line, figure)) => {
+    let line = match line {
+        None => {
+            judge.cables_at_start();
+            Line::default()
+        }
+        Some(Ok((line, figure))) => {
             judge.line(&line, &figure);
             line
         }
-        Err(e) => {
+        Some(Err(e)) => {
             judge.no_line(e);
             Line::default()
         }
@@ -72,6 +77,45 @@ struct Judge<'a> {
 
 fn course_key(element: &str) -> String {
     format!("course/{element}")
+}
+
+/// Comme dans le manifeste du paquet. Vide si la carte ne s'écrit pas : aucun paquet ne l'aura.
+fn map_hash(build: &Build) -> String {
+    let course = build.course.to_json().unwrap_or_default();
+    let hash = drone_course::map_hash(&build.scene.to_bytes(), course.as_bytes());
+    map_format::tagged(&hash)
+}
+
+/// Montée tout droit du départ à la hauteur du tracé.
+fn climb(start: DVec3, top: f64, step: f64) -> Vec<Point> {
+    let high = (top - start.z).max(0.0);
+    let steps = (high / step).ceil() as u32;
+    let point = |k: u32| {
+        let along_m = high * f64::from(k) / f64::from(steps.max(1));
+        Point {
+            position_m: start + DVec3::Z * along_m,
+            direction: DVec3::Z,
+            curvature: DVec3::ZERO,
+            along_m,
+            speed_mps: 0.0,
+            time_s: 0.0,
+        }
+    };
+    (0..=steps).map(point).collect()
+}
+
+/// Le tracé, ou l'arrivée depuis le départ, passe-t-il dans ce portique ?
+fn crosses(line: &Line, gate: &Gate) -> bool {
+    let center = DVec3::from_array(gate.center_m);
+    let reach = gate.width_m + gate.height_m;
+    let near = |p: &Point| p.position_m.distance_squared(center) <= reach * reach;
+    let through = |a: &Point, b: &Point| {
+        let ends = [a, b].map(|p| p.position_m.to_array());
+        gate.crossed(ends[0], ends[1]).is_some()
+    };
+    let paths = [&line.points, &line.approach];
+    let mut pairs = paths.into_iter().flat_map(|p| p.windows(2));
+    pairs.any(|w| near(&w[0]) && through(&w[0], &w[1]))
 }
 
 /// Milieu d'une ouverture, et de là jusqu'à son bord gauche et à son bord haut.
@@ -117,9 +161,10 @@ impl Judge<'_> {
         }
     }
 
-    fn openings(&mut self) {
+    fn openings(&mut self, line: Option<&Line>) {
         for gate in &self.build.course.gates {
-            let used = self.build.course.passes.iter().any(|p| p.gate == gate.id);
+            let listed = self.build.course.passes.iter().any(|p| p.gate == gate.id);
+            let used = listed || line.is_some_and(|l| crosses(l, gate));
             let size = gate.width_m.min(gate.height_m);
             if used && gate.kind == GateKind::Gate && size < self.limits.opening {
                 self.add(
@@ -153,6 +198,11 @@ impl Judge<'_> {
             let floor = hit.filter(|h| self.space.kind(h.object) == Kind::Ground);
             if let Some(h) = floor.filter(|h| h.distance < worst.0) {
                 worst = (h.distance, h.point);
+            }
+            // Bord haut lui-même sous terre : le sol est au-dessus.
+            let over = self.space.ray_past(top, DVec3::Z, BURIED_M, own);
+            if over.is_some_and(|h| self.space.kind(h.object) == Kind::Ground) {
+                worst = (0.0, top);
             }
         }
         if worst.0 < self.limits.opening {
@@ -310,7 +360,7 @@ impl Judge<'_> {
                 gap,
                 least,
             } => {
-                let message = "au même endroit que le passage d'avant : ajouter un point de contournement entre les deux".into();
+                let message = "au même endroit que le passage d'avant : ajouter entre les deux un point de contournement assez loin pour faire demi-tour ; sans place pour lui, ôter un des deux passages ou agrandir la pièce".into();
                 let object = course_key(&element);
                 self.add(
                     Check::Spacing,
@@ -353,8 +403,17 @@ impl Judge<'_> {
         let first = line.passes[0].element.as_str();
         let end = line.approach.len() - 1;
         let at_gate = if is_gate(first) { vec![end] } else { vec![] };
-        let start = DVec3::from_array(self.build.course.start.position_m);
+        let ground = DVec3::from_array(self.build.course.start.position_m);
+        let start = ground + DVec3::Z * self.drone.radius_m;
+        let climb = climb(
+            start,
+            line.approach[0].position_m.z,
+            0.5 * self.drone.radius_m,
+        );
+        self.margins(&climb, &[], &[(climb.len() - 1, "départ")], Some(start));
         self.margins(&line.approach, &at_gate, &[(end, first)], Some(start));
+        // 2 : l'arrivée aussi doit pouvoir tourner.
+        self.turn(&line.approach, false, first);
 
         for (k, pass) in line.passes.iter().enumerate() {
             let (to, next) = line
@@ -376,11 +435,35 @@ impl Judge<'_> {
             self.seen_from_start(line.points[p.point].position_m, gate);
         }
         self.duration(line);
+        self.outside(line);
+    }
+
+    fn outside(&mut self, line: &Line) {
+        let [x, y] = self.document.size_m;
+        let past = |p: &Point| {
+            let at = p.position_m;
+            [-at.x, -at.y, at.x - x, at.y - y]
+                .into_iter()
+                .fold(0.0, f64::max)
+        };
+        let points = line.points.iter().chain(&line.approach);
+        let worst = points.max_by(|a, b| past(a).total_cmp(&past(b)));
+        if let Some(p) = worst.filter(|p| past(p) > 0.0) {
+            self.add(
+                Check::OutsideMap,
+                Level::Warning,
+                "course".into(),
+                p.position_m,
+                [past(p), 0.0],
+                "m",
+                "le tracé sort de la carte".into(),
+            );
+        }
     }
 
     /// Marges et ouvertures le long d'un trajet. `gates` : points où un portique est franchi ;
-    /// `names` : passages, pour situer un problème. Avec `start`, la zone libre du départ est
-    /// laissée de côté : elle a son propre contrôle. Sans, le trajet est une boucle.
+    /// `names` : passages, pour situer un problème. Avec `start`, la zone libre du départ, une
+    /// boule, est laissée de côté : elle a son propre contrôle. Sans, le trajet est une boucle.
     fn margins(
         &mut self,
         path: &[Point],
@@ -394,7 +477,7 @@ impl Judge<'_> {
         let mut close = vec![];
         for (i, p) in path.iter().enumerate() {
             let at = p.position_m;
-            if start.is_some_and(|s| at.distance(s.with_z(at.z)) < l.start_free) {
+            if start.is_some_and(|s| at.distance(s) < l.start_free) {
                 continue;
             }
             let cable = self.space.nearest(at, CABLE_M, |k| k == Kind::Cable);
@@ -549,7 +632,9 @@ impl Judge<'_> {
         };
         if speed < slowest - 1e-6 {
             let radius = 1.0 / p.curvature.length();
-            let message = format!("virage de {radius:.2} m de rayon avant {next} : trop serré");
+            let message = format!(
+                "virage de {radius:.2} m de rayon avant {next} : trop serré. Éloigner ou tourner un des deux passages, ou en écarter un point de contournement"
+            );
             let object = course_key(next);
             self.add(
                 Check::Turn,
@@ -702,10 +787,13 @@ impl Judge<'_> {
         let (level, message) = if lap > wanted {
             (
                 Level::Error,
-                "durée demandée impossible : allonger target_lap_s ou raccourcir le tour",
+                "durée demandée plus courte que l'estimation, non prouvée : allonger target_lap_s ou raccourcir le tour",
             )
         } else {
-            (Level::Warning, "tour bien plus court que la durée demandée")
+            (
+                Level::Warning,
+                "tour estimé, non prouvé, bien plus court que la durée demandée",
+            )
         };
         let at = line.points[0].position_m;
         self.add(
@@ -745,7 +833,8 @@ impl Judge<'_> {
                 calibrated: false,
             },
             free_flight: self.build.course.is_free_flight(),
-            conditions: "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée".into(),
+            conditions: "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée : le pilote automatique des essais vole à 70 % de cette vitesse".into(),
+            map_hash: map_hash(self.build),
             lap_m: round(end.map_or(0.0, |p| p.along_m)),
             lap_s: round(end.map_or(0.0, |p| p.time_s)),
             problems,

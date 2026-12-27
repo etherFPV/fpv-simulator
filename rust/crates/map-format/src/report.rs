@@ -42,6 +42,8 @@ pub enum Check {
     Duration,
     /// Câble près du tracé.
     Cable,
+    /// Tracé qui sort de la carte.
+    OutsideMap,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,6 +82,9 @@ pub struct CheckedDrone {
 pub struct Report {
     /// Version des règles et des seuils.
     pub rules: String,
+    /// Empreinte de la carte contrôlée, comme dans le manifeste. Elle évite une erreur, pas une
+    /// fraude : sans signature, un faux rapport complet reste possible.
+    pub map_hash: String,
     pub profile: String,
     pub drone: CheckedDrone,
     /// Ce que le contrôle suppose : monde, vent.

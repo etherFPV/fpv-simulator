@@ -1,7 +1,7 @@
 //! Géométrie de collision d'une carte générée : distances et lignes de vue.
 use dscol::Scene;
 use glam::{DMat3, DQuat, DVec3};
-use map_core::{Build, Document};
+use map_core::{Build, Document, LayerContent, Op};
 use parry3d_f64::bounding_volume::Aabb;
 use parry3d_f64::partitioning::{Bvh, BvhBuildStrategy};
 use parry3d_f64::query::details::local_ray_intersection_with_triangle;
@@ -65,19 +65,31 @@ pub struct Space {
 impl Space {
     pub fn new(document: &Document, build: &Build) -> Self {
         let scene = &build.scene;
-        let terrain = document.layers.first().map_or("", |l| l.id.as_str());
+        let made = document.overrides.iter();
+        let made = made.filter(|o| matches!(o.op, Op::Add | Op::Replace));
+        let pieces: std::collections::BTreeSet<_> = made.map(|o| o.target.as_str()).collect();
         let rods: std::collections::BTreeSet<_> =
             scene.capsules.iter().map(|c| c.object_id).collect();
         let objects = build.objects.iter().map(|(id, key)| {
             let (layer, last) = (key.split('/').next(), key.rsplit('/').next());
             let last = last.unwrap_or_default();
-            let kind = match last {
+            // Le nom ne compte que s'il vient du générateur de cette couche : une pièce posée par
+            // une retouche porte le nom que son auteur veut.
+            let content = document
+                .layers
+                .iter()
+                .find(|l| Some(l.id.as_str()) == layer);
+            let kind = match (content.map(|l| &l.content), last) {
                 _ if layer == Some("course") => Kind::Course,
-                _ if layer == Some(terrain) => Kind::Ground,
-                "sol" => Kind::Ground,
-                "dalle" | "plafond" => Kind::Slab,
+                _ if pieces.contains(key.as_str()) => Kind::Other,
+                (Some(LayerContent::Flat(_) | LayerContent::Noise(_)), _) => Kind::Ground,
+                (Some(LayerContent::Interior(_)), "sol") => Kind::Ground,
+                (Some(LayerContent::Interior(_)), "plafond") => Kind::Slab,
+                (Some(LayerContent::Bando(_)), "dalle") => Kind::Slab,
                 // Un poteau de câble est rond aussi, mais se voit.
-                _ if rods.contains(id) && last.starts_with('c') => Kind::Cable,
+                (Some(LayerContent::Cable(_)), _) if rods.contains(id) && last.starts_with('c') => {
+                    Kind::Cable
+                }
                 _ => Kind::Other,
             };
             (key.clone(), kind)

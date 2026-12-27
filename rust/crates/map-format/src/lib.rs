@@ -212,6 +212,7 @@ impl Package {
             (Status::Validated, Some(r)) => {
                 r.passed()
                     && r.profile == manifest.origin.profile
+                    && r.map_hash == manifest.map_hash
                     && r.free_flight == course.is_free_flight()
             }
             _ => false,
@@ -294,7 +295,8 @@ fn near(scene: &Scene) -> Result<(), PackageError> {
     Err(PackageError::bad(DSCOL, reason))
 }
 
-fn tagged(hash: &[u8; 32]) -> String {
+/// Écriture d'une empreinte, dans un paquet ou un rapport.
+pub fn tagged(hash: &[u8; 32]) -> String {
     format!("b3:{}", blake3::Hash::from_bytes(*hash).to_hex())
 }
 

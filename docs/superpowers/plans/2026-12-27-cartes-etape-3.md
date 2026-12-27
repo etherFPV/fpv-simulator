@@ -16,11 +16,12 @@
 // map-format : le rapport appartient au format du paquet (validation.json).
 pub enum Level { Error, Warning }
 pub enum Check { Empty, Length, Opening, Clearance, PassageClearance, GroundClearance, Overlap, Spacing,
-                 Turn, Hidden, OutOfView, StartGround, StartSpace, Duration, Cable }
+                 Turn, Hidden, OutOfView, StartGround, StartSpace, Duration, Cable, OutsideMap }
 pub struct Problem { check: Check, level: Level, object: String, position_m: [f64; 3],
                      measured: f64, allowed: f64, unit: String, message: String }
 pub struct Report { rules: String, profile: String, drone: CheckedDrone, conditions: String,
-                    lap_m: f64, lap_s: f64, problems: Vec<Problem>, omitted: u32 }
+                    lap_m: f64, lap_s: f64, problems: Vec<Problem>, omitted: u32,
+                    free_flight: bool, map_hash: String }
 impl Report { pub fn passed(&self) -> bool }
 Package::validated(origin, scene, course, objects, report) -> Result<Package, PackageError>
 // Package::new ne change pas et reste « not_validated ».
@@ -58,6 +59,10 @@ Workspace::publish(.., drone: Option<&DroneParams>)   // erreur : VALIDATION_FAI
 | Publier sans `--drone` reste permis, « non contrôlé » ; avec `--drone`, une erreur bloque | Vol libre et cartes d'essai | Rendre l'option obligatoire |
 | Le vol d'essai suit le tracé à 70 % de la vitesse estimée, en mode Angle, sans tourner le nez | Ce mode s'arrête à 60°, juste l'inclinaison que demandent les 2 g du profil standard. À 100 %, le pilote automatique touche un portique : la vitesse estimée n'est pas prouvée | Pilote en mode Acro |
 | Figure : entre deux passages, si l'un plonge à 45° ou plus, ou s'ils sont opposés et l'un au-dessus de l'autre [supposé] | Le document n'a pas de champ pour la dire | Un champ dans le document |
+| Le départ n'est libre que dans une boule autour du drone posé ; la montée au-dessus est contrôlée comme le reste | Une plaque au-dessus du départ arrête le drone | Une constante |
+| Tout portique traversé par le tracé est contrôlé, même absent de `passes` | Un oubli ne rend pas l'ouverture plus large | Avertissement au lieu d'une erreur |
+| La sorte d'un objet vient de sa couche, jamais de son nom ; une pièce ajoutée est un obstacle | Un nom ne doit pas adoucir une règle | Un champ dans le document |
+| Le jeu dit toujours « non contrôlée » | L'API ne connaît pas le drone quand le paquet s'ouvre | Un appel qui compare les empreintes, dans une version suivante de l'API |
 
 ## Erreurs trouvées dans la conception
 1. La section 7 fait de « portique suivant visible » un avertissement, la section 11 veut un « portique caché » refusé. Choix : caché à 1 s, avertissement ; encore caché à 0,6 s, la limite du profil expert, erreur dans les deux profils.
@@ -91,6 +96,10 @@ Workspace::publish(.., drone: Option<&DroneParams>)   // erreur : VALIDATION_FAI
 
 ### Tâche 6 : vol du parcours contrôlé
 - [x] `drone-headless parcours CARTE` : tous les passages, dans l'ordre et le bon sens, sans choc, avec le vrai Betaflight. Ajouté au contrôle complet.
+
+### Tâche 7 : vol libre et relecture
+- [x] Vol libre déclaré par zéro tour et aucun passage ; départ toujours contrôlé.
+- [x] Corrections de la relecture, chacune vue en échec en cassant la règle.
 
 ### Fin
 - [ ] `scripts/verifier.sh complet`.
