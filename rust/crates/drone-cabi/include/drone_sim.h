@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 5
+#define DS_API_VERSION 6
 
 #define DS_OK 0
 
@@ -467,6 +467,34 @@ typedef struct DsDamage {
 } DsDamage;
 
 /*
+ Drone choisi, lu dans sa fiche. Repère du corps : x devant, y à gauche, z en haut.
+ */
+typedef struct DsVehicle {
+  double camera_pos_m[3];
+  /*
+   Vers le haut, en radians.
+   */
+  double camera_tilt_rad;
+  /*
+   Champ horizontal, en radians.
+   */
+  double camera_fov_rad;
+  /*
+   Plus petite sphère centrée sur le drone qui le contient, hélices comprises.
+   */
+  double diameter_m;
+  /*
+   Régime des moteurs en stationnaire, sur Terre, au niveau de la mer.
+   */
+  double hover_rad_s;
+  /*
+   0 : la fiche ne décrit pas la solidité, `set_damage` reste à `DS_DAMAGE_OFF`.
+   */
+  uint32_t can_be_damaged;
+  uint32_t reserved;
+} DsVehicle;
+
+/*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
  */
 typedef struct DsApi {
@@ -578,6 +606,10 @@ typedef struct DsApi {
    */
   int32_t (*repair)(struct DsSession *s, uint32_t seat);
   int32_t (*get_damage)(struct DsSession *s, uint32_t seat, struct DsDamage *out);
+  /*
+   Dès que `set_vehicle` a réussi.
+   */
+  int32_t (*get_vehicle)(struct DsSession *s, uint32_t seat, struct DsVehicle *out);
 } DsApi;
 
 #ifdef __cplusplus

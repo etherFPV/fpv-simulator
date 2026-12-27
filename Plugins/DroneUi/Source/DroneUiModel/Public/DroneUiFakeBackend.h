@@ -1,0 +1,37 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#pragma once
+
+#include "DroneUiBackend.h"
+
+/** Faux simulateur, pour les essais et `-DroneUiDemo`. Ses champs se règlent depuis un essai. */
+class DRONEUIMODEL_API FDroneUiFakeBackend : public IDroneUiBackend
+{
+public:
+	FDroneUiFakeBackend();
+
+	virtual TArray<EDroneUiEntry> Entries() const override { return FakeEntries; }
+	virtual bool IsDemo() const override { return true; }
+	virtual EDroneUiDevice Device() const override { return FakeDevice; }
+	virtual bool IsCalibrated() const override { return bCalibrated; }
+	virtual EDroneUiBetaflight Betaflight() const override { return FakeBetaflight; }
+	virtual TOptional<FVector2D> Stick() const override { return FakeStick; }
+	virtual const TArray<FDroneUiMap>& Maps() const override { return FakeMaps; }
+	virtual const TArray<FDroneUiDrone>& Drones() const override { return FakeDrones; }
+	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
+	virtual void StartFlight(const FDroneUiChoice& Choice) override;
+	virtual void CancelFlight() override { Loading.Reset(); }
+	virtual TOptional<FDroneUiFlightEvent> Poll() override;
+	virtual void Quit() override { bQuit = true; }
+
+	TArray<EDroneUiEntry> FakeEntries;
+	EDroneUiDevice FakeDevice = EDroneUiDevice::Radio;
+	TOptional<FVector2D> FakeStick;
+	TArray<FDroneUiMap> FakeMaps;
+	TArray<FDroneUiDrone> FakeDrones;
+	bool bCalibrated = true;
+	EDroneUiBetaflight FakeBetaflight = EDroneUiBetaflight::Ready;
+	bool bTooHeavy = false;
+	bool bQuit = false;
+	int32 Flights = 0;
+	TOptional<double> Loading;
+};

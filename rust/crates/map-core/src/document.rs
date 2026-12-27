@@ -47,6 +47,8 @@ pub enum LayerContent {
     Noise(NoiseParams),
     #[serde(rename = "building.bando")]
     Bando(BandoParams),
+    #[serde(rename = "building.interior")]
+    Interior(InteriorParams),
     #[serde(rename = "cable.span")]
     Cable(CableParams),
 }
@@ -184,6 +186,42 @@ impl Default for BandoParams {
             partitions: 0.2,
             props: 0.5,
             stairs: Some([0, 0]),
+        }
+    }
+}
+
+/// Maison fermée. Un champ de la conception qui n'a pas encore d'effet est refusé.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InteriorParams {
+    /// Angle sud-ouest, avant rotation autour de ce point.
+    pub xy_m: [f64; 2],
+    pub yaw_deg: f64,
+    /// Dehors, murs compris : vers l'est, puis vers le nord.
+    pub size_m: [f64; 2],
+    pub ceiling_m: f64,
+    /// Pièces de chaque niveau, du bas vers le haut, puis d'ouest en est ou du sud au nord.
+    pub rooms: Vec<Vec<Room>>,
+    /// Part des meubles présents.
+    pub furniture: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Room {
+    Living,
+    Kitchen,
+}
+
+impl Default for InteriorParams {
+    fn default() -> Self {
+        Self {
+            xy_m: [0.0; 2],
+            yaw_deg: 0.0,
+            size_m: [8.0, 5.0],
+            ceiling_m: 2.5,
+            rooms: vec![vec![Room::Living, Room::Kitchen]],
+            furniture: 0.7,
         }
     }
 }

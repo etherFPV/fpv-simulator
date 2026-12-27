@@ -1,0 +1,13 @@
+[package]
+name = "theory-cli"
+description = "Commande theory-cli : diagnostic, fiches et révisions dans un terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+doc-store.workspace = true
+drone-theory.workspace = true

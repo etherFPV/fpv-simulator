@@ -1,4 +1,5 @@
 //! Vols scriptés, mesures et étalonnage, sans affichage.
+mod hover;
 mod pilot;
 mod radio;
 mod scenario;
@@ -73,6 +74,7 @@ fn start(o: Options) -> Result<Flight, String> {
     let text =
         std::fs::read_to_string(&o.drone).map_err(|e| format!("{} : {e}", o.drone.display()))?;
     let params = DroneParams::from_toml(&text).map_err(|e| e.to_string())?;
+    let steady = hover::hover(&params).ok_or("Ce drone est trop lourd pour ses moteurs")?;
     let orders = Orders::new();
     let config = SessionConfig {
         sim: SimConfig {
@@ -91,8 +93,8 @@ fn start(o: Options) -> Result<Flight, String> {
         gates: Vec::new(),
         betaflight: o.betaflight,
     };
-    let mut session =
-        Session::start(config, Box::new(orders.pilot())).map_err(|e| e.to_string())?;
+    let mut session = Session::start(config, Box::new(orders.pilot(steady.throttle)))
+        .map_err(|e| e.to_string())?;
     if let Some(path) = &o.journal {
         session
             .start_recording(path)
@@ -103,6 +105,7 @@ fn start(o: Options) -> Result<Flight, String> {
         orders,
         failures: 0,
         start: DVec3::ZERO,
+        steady,
     })
 }
 

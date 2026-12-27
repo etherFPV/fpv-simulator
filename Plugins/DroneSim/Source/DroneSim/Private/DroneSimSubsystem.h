@@ -22,6 +22,8 @@ public:
 
 	bool IsFlying() const { return Session && bHasState; }
 	const DsSeatState& GetState() const { return State; }
+	/** Drone choisi, connu dès le lancement du vol ; diamètre nul avant. */
+	const DsVehicle& GetVehicle() const { return Vehicle; }
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
@@ -37,6 +39,8 @@ public:
 
 	/** Portiques passés et chocs depuis le lancement. */
 	int32 GetGates() const { return Gates; }
+	/** Portiques traversés, dans un sens ou dans l'autre. */
+	int32 GetCrossings() const { return Crossings; }
 	int32 GetImpacts() const { return Impacts; }
 
 	/** Avertissement permanent sur la carte, ou vide. */
@@ -54,9 +58,13 @@ private:
 
 	DsSession* Session = nullptr;
 	DsSeatState State = {};
+	DsVehicle Vehicle = {};
+	/** Nom de la fiche et des réglages, sans extension. */
+	FString Model;
 	DsRadioState Radio = {};
 	bool bHasState = false;
 	int32 Gates = 0;
+	int32 Crossings = 0;
 	int32 Impacts = 0;
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;

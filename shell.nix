@@ -9,5 +9,6 @@ pkgs.mkShell {
     rust-cbindgen # en-tête C de drone-ffi
     gcc
     gnumake # compilation de Betaflight SITL
+    imagemagick # clarté des images des essais
   ];
 }

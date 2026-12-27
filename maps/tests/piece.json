@@ -1,0 +1,17 @@
+{
+  "schema_version": 1, "id": "piece", "name": "Première pièce", "seed": 70, "engine": "1.2.0",
+  "size_m": [8, 5], "profile": "standard",
+  "layers": [
+    { "id": "sol", "gen": "terrain.flat" },
+    { "id": "maison", "gen": "building.interior", "params": { "size_m": [8, 5], "ceiling_m": 2.5, "rooms": [["living", "kitchen"]], "furniture": 1 } }
+  ],
+  "course": {
+    "laps": 3, "target_lap_s": 15, "v_max_mps": 3,
+    "start": { "xy_m": [1.5, 2.85], "yaw_deg": 0 },
+    "elements": [
+      { "id": "porte", "kind": "gate", "xy_m": [3.158, 2.901], "center_height_m": 1.01, "width_m": 0.8, "opening_height_m": 2.02, "yaw_deg": 0 },
+      { "id": "table", "kind": "gate", "xy_m": [5.448, 3.002], "center_height_m": 0.325, "width_m": 1, "opening_height_m": 0.65, "yaw_deg": 0 }
+    ],
+    "passes": [{ "use": "porte" }, { "use": "table" }, { "use": "porte", "direction": "backward" }], "finish": 0
+  }
+}

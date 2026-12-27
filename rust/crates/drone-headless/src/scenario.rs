@@ -1,4 +1,5 @@
 //! Premier vol scripté : critères de la section 12 du document, avec le vrai Betaflight.
+use crate::hover::Hover;
 use crate::pilot::{Order, Orders};
 use drone_runtime::{EventKind, Phase, Session, Snapshot, Stats};
 use glam::DVec3;
@@ -10,6 +11,8 @@ pub struct Flight {
     pub orders: Orders,
     pub failures: usize,
     pub start: DVec3,
+    /// Stationnaire attendu.
+    pub steady: Hover,
 }
 
 /// Vitesse de rotation demandée par les réglages d'usine de Betaflight (« actual rates » :
@@ -87,8 +90,11 @@ impl Flight {
         let omega = p.omega.iter().sum::<f64>() / 4.0;
         self.check(
             "Stationnaire à 5 m",
-            ok && error < 0.3 && (1000.0..1130.0).contains(&omega),
-            format!("écart {error:.2} m, {omega:.0} rad/s, {:.1} A", s.current_a),
+            ok && error < 0.3 && (omega / self.steady.omega - 1.0).abs() < 0.06,
+            format!(
+                "écart {error:.2} m, {omega:.0} rad/s pour {:.0} calculés, {:.1} A",
+                self.steady.omega, s.current_a
+            ),
         );
     }
 
@@ -109,7 +115,7 @@ impl Flight {
                 sticks[k] = stick;
                 self.orders.set(Order::Acro {
                     sticks,
-                    throttle: 0.3,
+                    throttle: self.steady.throttle + 0.05,
                 });
                 sleep(Duration::from_millis(300));
                 let rate = self.mean_rate(axis, 0.2);
@@ -202,7 +208,7 @@ impl Flight {
             let a = k as f64;
             self.orders.set(Order::Acro {
                 sticks: [(1.7 * a).sin(), (2.3 * a).cos(), (0.9 * a).sin()],
-                throttle: 0.35,
+                throttle: self.steady.throttle + 0.1,
             });
             sleep(Duration::from_millis(150 + 20 * k as u64));
             // Interrupteur laissé en haut : la réapparition doit désarmer elle-même.

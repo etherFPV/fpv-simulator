@@ -32,6 +32,7 @@ drone-core = { path = "crates/drone-core" }
 drone-damage = { path = "crates/drone-damage" }
 drone-course = { path = "crates/drone-course" }
 drone-params = { path = "crates/drone-params" }
+drone-theory = { path = "crates/drone-theory" }
 drone-radio = { path = "crates/drone-radio" }
 drone-runtime = { path = "crates/drone-runtime" }
 drone-power = { path = "crates/drone-power" }

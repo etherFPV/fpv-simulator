@@ -27,6 +27,8 @@ pub struct Orders(Arc<Mutex<Order>>);
 pub struct Pilot {
     orders: Orders,
     current: Order,
+    /// Gaz du stationnaire.
+    base: f64,
     /// Gaz ajoutés peu à peu pour annuler l'erreur d'altitude.
     trim: f64,
 }
@@ -40,10 +42,11 @@ impl Orders {
         *self.0.lock().expect("consigne") = order;
     }
 
-    pub fn pilot(&self) -> Pilot {
+    pub fn pilot(&self, base: f64) -> Pilot {
         Pilot {
             orders: self.clone(),
             current: Order::Disarmed,
+            base,
             trim: 0.0,
         }
     }
@@ -99,7 +102,7 @@ impl Pilot {
             self.trim = (self.trim + 5e-5 * climb).clamp(-0.1, 0.1);
         }
         let up = (s.attitude * DVec3::Z).z.max(0.5);
-        let throttle = 0.22 + self.trim + 0.06 * climb - 0.06 * s.velocity.z;
+        let throttle = self.base + self.trim + 0.06 * climb - 0.06 * s.velocity.z;
         (
             [-lean(left), lean(ahead), 0.0],
             (throttle / up).clamp(0.02, 0.9),

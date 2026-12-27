@@ -114,6 +114,8 @@ pub struct DsApi {
     /// Remet le drone à neuf sur place. Refusé si l'interrupteur est levé ou si le drone bouge.
     pub repair: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
     pub get_damage: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32,
+    /// Dès que `set_vehicle` a réussi.
+    pub get_vehicle: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsVehicle) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -146,6 +148,7 @@ static API: DsApi = DsApi {
     set_damage,
     repair,
     get_damage,
+    get_vehicle,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -411,6 +414,11 @@ unsafe extern "C" fn repair(s: *mut DsSession, seat: u32) -> i32 {
 unsafe extern "C" fn get_damage(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, seat, |s| put(out, s.damage()?)) }
+}
+
+unsafe extern "C" fn get_vehicle(s: *mut DsSession, seat: u32, out: *mut DsVehicle) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| put(out, s.vehicle()?)) }
 }
 
 unsafe extern "C" fn relaunch(s: *mut DsSession, seat: u32) -> i32 {

@@ -1,0 +1,145 @@
+# Petit drone caréné de 65 mm, 1S : fiche générique et provisoire.
+# Toutes les valeurs sont supposées, même celles que [provenance] ne cite pas ; aucune n'est calée.
+# Poussée 18 à 36 % trop forte face au banc publié d'un moteur voisin : à caler.
+format = "drone-physics"
+schema = 1
+frame = "FLU"
+origin = "cg"
+rho_ref_kg_m3 = 1.225
+
+[identity]
+drone_id = "drone/whoop-65-1s"
+drone_rev = 1
+generator = "drone-calc 0.1.0"
+sheet_blake3 = ""
+params_blake3 = "ca105060aaa6af4ef04e8979255cf983b1fbaf168f46010a8545c1c4ed6350d0"
+
+[body]
+mass_kg = 0.0257            # avec sa batterie
+inertia_kg_m2 = [[7.0e-6, 0.0, 0.0], [0.0, 1.0e-5, 0.0], [0.0, 0.0, 1.25e-5]]
+frame_origin_m = [0.0, 0.0, 0.0]
+imu_pos_m = [0.0, 0.0, 0.0]
+cop_m = [0.0, 0.0, 0.0]
+cda_m2 = [0.0015, 0.0015, 0.003]
+c2_n_m_s2 = 2.2e-8
+
+[battery]
+cells = 1
+chemistry = "lihv"
+capacity_c = 1080.0         # 300 mAh
+usable_fraction = 0.80
+soc = [0.0, 0.05, 0.10, 0.20, 0.50, 0.80, 1.0]
+ocv_cell_v = [3.00, 3.45, 3.55, 3.65, 3.85, 4.12, 4.35]
+r0_ohm = 0.030              # élément, prise et fils
+r1_ohm = 0.012
+tau1_s = 2.5
+electronics_w = 1.5
+esc_delay_s = 0.00025
+
+[motor.a]
+kv_rad_s_v = 2408.554       # 23 000 tr/min/V
+r_eff_ohm = 0.15
+i0_a = 0.45
+i_drive_max_a = 5.0
+i_brake_max_a = 2.25
+
+[prop.a]
+diameter_m = 0.031
+kf_n_s2 = 5.5e-9            # carénage compris
+kq_n_m_s2 = 1.8755e-11
+lambda_n_s2_m = 8.871e-7
+kh_n_s2_m2 = 3.319e-4
+km_n_s2 = 2.53e-8
+v_perp_max_m_s = 25.0
+j = [-0.3, 0.0, 0.45, 0.9, 1.5]
+ct = [1.15, 1.0, 0.6, 0.0, -0.9]
+cq = [1.05, 1.0, 0.75, 0.2, -0.6]
+
+# Ordre Betaflight imposé. spin : +1 antihoraire vu de dessus.
+[[rotor]]
+name = "rear_right"
+pos_m = [-0.02298, -0.02298, 0.0]
+spin = -1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 3.0e-8
+[[rotor]]
+name = "front_right"
+pos_m = [0.02298, -0.02298, 0.0]
+spin = 1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 3.0e-8
+[[rotor]]
+name = "rear_left"
+pos_m = [-0.02298, 0.02298, 0.0]
+spin = 1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 3.0e-8
+[[rotor]]
+name = "front_left"
+pos_m = [0.02298, 0.02298, 0.0]
+spin = -1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 3.0e-8
+
+# Châssis, batterie dessous et caméra dedans : à 1,2 cm au moins de chaque face, elle ne voit
+# jamais derrière un mur.
+[[box]]
+pos_m = [0.0, 0.0, 0.005]
+half_m = [0.032, 0.012, 0.020]
+# Trois boîtes par anneau : il touche avant l'hélice, dans toutes les directions.
+[[box]]
+pos_m = [-0.02298, -0.02298, 0.0]
+half_m = [0.01715, 0.00665, 0.006]
+[[box]]
+pos_m = [-0.02298, -0.02298, 0.0]
+half_m = [0.00665, 0.01715, 0.006]
+[[box]]
+pos_m = [-0.02298, -0.02298, 0.0]
+half_m = [0.013125, 0.013125, 0.006]
+[[box]]
+pos_m = [0.02298, -0.02298, 0.0]
+half_m = [0.01715, 0.00665, 0.006]
+[[box]]
+pos_m = [0.02298, -0.02298, 0.0]
+half_m = [0.00665, 0.01715, 0.006]
+[[box]]
+pos_m = [0.02298, -0.02298, 0.0]
+half_m = [0.013125, 0.013125, 0.006]
+[[box]]
+pos_m = [-0.02298, 0.02298, 0.0]
+half_m = [0.01715, 0.00665, 0.006]
+[[box]]
+pos_m = [-0.02298, 0.02298, 0.0]
+half_m = [0.00665, 0.01715, 0.006]
+[[box]]
+pos_m = [-0.02298, 0.02298, 0.0]
+half_m = [0.013125, 0.013125, 0.006]
+[[box]]
+pos_m = [0.02298, 0.02298, 0.0]
+half_m = [0.01715, 0.00665, 0.006]
+[[box]]
+pos_m = [0.02298, 0.02298, 0.0]
+half_m = [0.00665, 0.01715, 0.006]
+[[box]]
+pos_m = [0.02298, 0.02298, 0.0]
+half_m = [0.013125, 0.013125, 0.006]
+
+[camera]
+pos_m = [0.018, 0.0, 0.012]
+tilt_rad = 0.35
+fov_h_rad = 2.09
+
+[bf_required]
+mixer = "QUADX"
+yaw_motors_reversed = false
+
+[provenance]
+"body.mass_kg" = { src = "suppose", sigma = 0.10 }
+"body.inertia_kg_m2" = { src = "suppose", sigma = 0.25 }
+"prop.a.kf_n_s2" = { src = "suppose", sigma = 0.30 }
+"prop.a.kq_n_m_s2" = { src = "suppose", sigma = 0.30 }
+"battery.r0_ohm" = { src = "suppose", sigma = 1.0 }

@@ -1,0 +1,344 @@
+//! Fiches et questions : lecture et contrôle.
+use crate::Date;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use std::collections::BTreeSet;
+use std::fmt;
+use toml::{Table, Value};
+
+const SHEET_WORDS: usize = 300;
+
+/// Élément refusé et raison.
+#[derive(Debug, PartialEq)]
+pub struct ContentError(pub(crate) String);
+
+impl fmt::Display for ContentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ContentError {}
+
+/// Les neuf matières de l'examen A1/A3, UAS.OPEN.020(4)(b).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Topic {
+    Securite,
+    EspaceAerien,
+    Reglementation,
+    LimitesHumaines,
+    Procedures,
+    ConnaissanceDrone,
+    ViePrivee,
+    Assurance,
+    Surete,
+}
+
+impl Topic {
+    pub const ALL: [Self; 9] = [
+        Self::Securite,
+        Self::EspaceAerien,
+        Self::Reglementation,
+        Self::LimitesHumaines,
+        Self::Procedures,
+        Self::ConnaissanceDrone,
+        Self::ViePrivee,
+        Self::Assurance,
+        Self::Surete,
+    ];
+
+    /// Nom dans les fichiers et dans la commande.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Securite => "securite",
+            Self::EspaceAerien => "espace-aerien",
+            Self::Reglementation => "reglementation",
+            Self::LimitesHumaines => "limites-humaines",
+            Self::Procedures => "procedures",
+            Self::ConnaissanceDrone => "connaissance-drone",
+            Self::ViePrivee => "vie-privee",
+            Self::Assurance => "assurance",
+            Self::Surete => "surete",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+enum Exam {
+    A1A3,
+}
+
+/// `Ue` si la règle est commune à l'Union.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Country {
+    Fr,
+    Ue,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    /// Non relu par un professionnel.
+    Draft,
+    Valid,
+    /// N'est plus posée.
+    Withdrawn,
+}
+
+/// Champs communs aux fiches et aux questions.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Meta {
+    pub id: String,
+    pub version: u32,
+    #[serde(rename = "exam")]
+    _exam: Exam,
+    pub topic: Topic,
+    pub country: Country,
+    pub source_title: String,
+    pub source_url: String,
+    pub source_edition: String,
+    pub source_date: Date,
+    pub checked_on: Date,
+    /// Dernier jour de validité.
+    pub expires_on: Date,
+    pub author: String,
+    pub license: String,
+    pub status: Status,
+}
+
+const META: [&str; 14] = [
+    "id",
+    "version",
+    "exam",
+    "topic",
+    "country",
+    "source_title",
+    "source_url",
+    "source_edition",
+    "source_date",
+    "checked_on",
+    "expires_on",
+    "author",
+    "license",
+    "status",
+];
+
+impl Meta {
+    /// Règle à vérifier : elle a pu changer.
+    pub fn expired(&self, today: Date) -> bool {
+        today > self.expires_on
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Sheet {
+    pub meta: Meta,
+    pub title: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Question {
+    pub meta: Meta,
+    /// Ligne du programme couverte.
+    pub objective: String,
+    pub text: String,
+    pub choices: Vec<String>,
+    /// Rang de la bonne réponse, à partir de 0.
+    pub answer: usize,
+    pub explanation: String,
+    /// Une raison par choix, vide pour la bonne réponse.
+    pub why_wrong: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    schema: u32,
+    #[serde(default)]
+    sheet: Vec<Table>,
+    #[serde(default)]
+    question: Vec<Table>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SheetBody {
+    title: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuestionBody {
+    objective: String,
+    text: String,
+    choices: Vec<String>,
+    answer: usize,
+    explanation: String,
+    why_wrong: Vec<String>,
+}
+
+/// Contenu contrôlé : une fiche par thème, et des questions.
+#[derive(Clone, Debug)]
+pub struct Bank {
+    sheets: Vec<Sheet>,
+    questions: Vec<Question>,
+}
+
+impl Bank {
+    /// Lit des couples nom de fichier, texte TOML.
+    pub fn from_toml<'a>(
+        files: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, ContentError> {
+        let (mut sheets, mut questions) = (Vec::new(), Vec::new());
+        let mut ids = BTreeSet::new();
+        for (name, text) in files {
+            let refuse = |what: &str| ContentError(format!("{name} : {what}"));
+            let file: File = toml::from_str(text).map_err(|e| refuse(&e.to_string()))?;
+            if file.schema != 1 {
+                return Err(refuse("schema : 1 attendu"));
+            }
+            let sheet = file.sheet.into_iter().map(|t| (true, t));
+            for (is_sheet, table) in sheet.chain(file.question.into_iter().map(|t| (false, t))) {
+                let id = table.get("id").and_then(Value::as_str).unwrap_or("sans id");
+                let id = id.to_owned();
+                let refuse = |what: String| refuse(&format!("{id} : {what}"));
+                if is_sheet {
+                    sheets.push(sheet_from(table).map_err(refuse)?);
+                } else {
+                    questions.push(question_from(table).map_err(refuse)?);
+                }
+                if !ids.insert(id.clone()) {
+                    return Err(refuse("identifiant déjà pris".into()));
+                }
+            }
+        }
+        for t in Topic::ALL {
+            let n = sheets.iter().filter(|s: &&Sheet| s.meta.topic == t).count();
+            if n != 1 {
+                let what = format!("thème {} : {n} fiche, une attendue", t.name());
+                return Err(ContentError(what));
+            }
+        }
+        Ok(Self { sheets, questions })
+    }
+
+    pub fn sheet(&self, topic: Topic) -> &Sheet {
+        let found = self.sheets.iter().find(|s| s.meta.topic == topic);
+        found.expect("une fiche par thème, contrôlé à la lecture")
+    }
+
+    pub fn questions(&self) -> &[Question] {
+        &self.questions
+    }
+
+    /// Fiches et questions encore en service.
+    pub fn in_use(&self) -> impl Iterator<Item = &Meta> {
+        let sheets = self.sheets.iter().map(|s| &s.meta);
+        let all = sheets.chain(self.questions.iter().map(|q| &q.meta));
+        all.filter(|m| m.status != Status::Withdrawn)
+    }
+}
+
+/// Sépare les champs communs, pour refuser tout champ inconnu dans le reste.
+fn split<T: DeserializeOwned>(mut table: Table) -> Result<(Meta, T), String> {
+    let mut common = Table::new();
+    for key in META {
+        let value = match table.remove(key) {
+            Some(Value::Datetime(d)) => Value::String(d.to_string()),
+            Some(v) => v,
+            None => return Err(format!("{key} : absent")),
+        };
+        common.insert(key.into(), value);
+    }
+    let meta: Meta = common.try_into().map_err(|e| format!("{e}"))?;
+    let body = table.try_into().map_err(|e| format!("{e}"))?;
+    check_meta(&meta)?;
+    Ok((meta, body))
+}
+
+fn check_meta(m: &Meta) -> Result<(), String> {
+    let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    if !(1..=64).contains(&m.id.len()) || !m.id.bytes().all(allowed) {
+        return Err("id : 1 à 64 minuscules sans accent, chiffres ou -".into());
+    }
+    if !["https://", "http://"]
+        .iter()
+        .any(|p| m.source_url.starts_with(p))
+    {
+        return Err("source_url : adresse http attendue".into());
+    }
+    plain("source_url", &m.source_url)?;
+    plain("source_title", &m.source_title)?;
+    plain("source_edition", &m.source_edition)?;
+    plain("author", &m.author)?;
+    plain("license", &m.license)?;
+    if m.checked_on < m.source_date {
+        return Err("checked_on : avant source_date".into());
+    }
+    if m.expires_on < m.checked_on || m.expires_on > m.checked_on.plus_six_months() {
+        return Err("expires_on : dans les six mois après checked_on".into());
+    }
+    Ok(())
+}
+
+/// Texte présent, sans caractère de commande : il pourrait piloter le terminal.
+fn plain(name: &str, text: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err(format!("{name} : vide"));
+    }
+    if text.chars().any(|c| c.is_control() && c != '\n') {
+        return Err(format!("{name} : caractère de commande"));
+    }
+    Ok(())
+}
+
+fn sheet_from(table: Table) -> Result<Sheet, String> {
+    let (meta, SheetBody { title, text }) = split(table)?;
+    plain("title", &title)?;
+    plain("text", &text)?;
+    let words = text.split_whitespace().count();
+    if words > SHEET_WORDS {
+        return Err(format!("text : {words} mots, {SHEET_WORDS} au plus"));
+    }
+    if ["![", "`", "<"].iter().any(|bad| text.contains(bad)) {
+        return Err("text : ni image, ni code, ni balise".into());
+    }
+    Ok(Sheet { meta, title, text })
+}
+
+fn question_from(table: Table) -> Result<Question, String> {
+    let (meta, b) = split::<QuestionBody>(table)?;
+    plain("objective", &b.objective)?;
+    plain("text", &b.text)?;
+    plain("explanation", &b.explanation)?;
+    if !(3..=4).contains(&b.choices.len()) || b.why_wrong.len() != b.choices.len() {
+        return Err("choices : 3 ou 4, avec autant de why_wrong".into());
+    }
+    if b.choices.iter().collect::<BTreeSet<_>>().len() != b.choices.len() {
+        return Err("choices : deux fois le même".into());
+    }
+    if b.answer >= b.choices.len() {
+        return Err("answer : hors de la liste".into());
+    }
+    for (i, (choice, why)) in b.choices.iter().zip(&b.why_wrong).enumerate() {
+        plain("choices", choice)?;
+        if i != b.answer {
+            plain("why_wrong", why)?;
+        } else if !why.is_empty() {
+            return Err("why_wrong : vide pour la bonne réponse".into());
+        }
+    }
+    Ok(Question {
+        meta,
+        objective: b.objective,
+        text: b.text,
+        choices: b.choices,
+        answer: b.answer,
+        explanation: b.explanation,
+        why_wrong: b.why_wrong,
+    })
+}
