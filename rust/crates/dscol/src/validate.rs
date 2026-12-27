@@ -8,6 +8,9 @@ type Result = std::result::Result<(), DscolError>;
 /// en silence : la valeur vient d'une erreur.
 const UNIT_TOLERANCE: f64 = 1e-6;
 
+/// Au-delà, aucune mesure n'a de sens, et la recherche des zones denses ne finirait pas.
+const MAX_M: f64 = 1e6;
+
 /// `field` n'est construit qu'en cas de refus : un décor a des millions de valeurs.
 fn check(ok: bool, field: impl FnOnce() -> String, reason: &'static str) -> Result {
     if ok {
@@ -19,17 +22,17 @@ fn check(ok: bool, field: impl FnOnce() -> String, reason: &'static str) -> Resu
     })
 }
 
-fn all_finite(values: &[f64]) -> bool {
-    values.iter().all(|v| v.is_finite())
+/// Un NaN rend la comparaison fausse : il est refusé.
+fn all_near(values: &[f64]) -> bool {
+    values.iter().all(|v| v.abs() <= MAX_M)
 }
 
 fn in_table(index: u32, len: usize) -> bool {
     (index as usize) < len
 }
 
-const NOT_FINITE: &str = "contient une valeur non finie";
+const TOO_FAR: &str = "contient une valeur non finie, ou de plus de 1 000 km";
 const NO_MATERIAL: &str = "désigne un matériau absent";
-const NOT_POSITIVE: &str = "doit être fini et strictement positif";
 
 pub fn validate(scene: &Scene) -> Result {
     let mut ids = HashSet::new();
@@ -72,9 +75,9 @@ fn mesh(i: usize, m: &Mesh, materials: usize) -> Result {
     )?;
     for (k, v) in m.vertices.iter().enumerate() {
         check(
-            v.iter().all(|x| x.is_finite()),
+            all_near(&v.map(f64::from)),
             || format!("meshes[{i}].vertices[{k}]"),
-            NOT_FINITE,
+            TOO_FAR,
         )?;
     }
     for (k, t) in m.triangles.iter().enumerate() {
@@ -101,7 +104,7 @@ fn instance(i: usize, x: &Instance, meshes: usize) -> Result {
         at("mesh"),
         "désigne un maillage absent",
     )?;
-    check(all_finite(&x.position), at("position"), NOT_FINITE)?;
+    check(all_near(&x.position), at("position"), TOO_FAR)?;
     let norm = x.rotation_wxyz.iter().map(|q| q * q).sum::<f64>().sqrt();
     // Un NaN rend la comparaison fausse, donc refuse.
     check(
@@ -110,19 +113,19 @@ fn instance(i: usize, x: &Instance, meshes: usize) -> Result {
         "n'est pas un quaternion unitaire",
     )?;
     check(
-        x.scale.is_finite() && x.scale > 0.0,
+        (1e-6..=1e6).contains(&x.scale),
         at("scale"),
-        NOT_POSITIVE,
+        "doit être entre un millionième et un million",
     )
 }
 
 fn capsule(i: usize, c: &Capsule, materials: usize) -> Result {
     let at = |name| move || format!("capsules[{i}].{name}");
-    check(all_finite(c.ends.as_flattened()), at("ends"), NOT_FINITE)?;
+    check(all_near(c.ends.as_flattened()), at("ends"), TOO_FAR)?;
     check(
-        c.radius.is_finite() && c.radius > 0.0,
+        c.radius > 0.0 && c.radius <= MAX_M,
         at("radius"),
-        NOT_POSITIVE,
+        "doit être positif, et de 1 000 km au plus",
     )?;
     check(in_table(c.material, materials), at("material"), NO_MATERIAL)
 }

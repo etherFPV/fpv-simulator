@@ -332,8 +332,12 @@ fn catalog(w: &Workspace, a: Catalog) -> Result<Value> {
     let items = match a.kind {
         CatalogKind::Maps => {
             let maps = w.list()?.into_iter();
-            maps.map(|(id, rev)| json!({ "name": id, "rev": rev }))
-                .collect()
+            // Une carte illisible se dit, sans cacher les autres.
+            maps.map(|(id, rev)| match rev {
+                Ok(rev) => json!({ "name": id, "rev": rev }),
+                Err(e) => json!({ "name": id, "error": refusal(&e) }),
+            })
+            .collect()
         }
         CatalogKind::Templates => vec![
             json!({ "name": "fpv.terrain", "description": "terrain plat de 80 m sur 60 m, vide" }),

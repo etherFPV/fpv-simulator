@@ -714,6 +714,23 @@ fn a_broken_or_huge_message_does_not_stop_the_server() {
     assert_eq!(files(&folder.0), Vec::<PathBuf>::new());
 }
 
+/// Une carte illisible se dit, sans cacher les autres.
+#[test]
+fn an_unreadable_map_is_listed_with_its_problem() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new("illisible");
+    let mut c = Client::new(&folder);
+    c.example();
+    c.ok("map_create", json!({ "map_id": "b", "reason": "x" }));
+    let rev = folder.maps().join("a/rev");
+    let mode = |m| fs::set_permissions(&rev, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    let list = c.ok("map_catalog", json!({ "kind": "maps" }));
+    mode(0o755);
+    assert_eq!(list["items"][0]["error"]["code"], "IO", "{list}");
+    assert_eq!(list["items"][1], json!({ "name": "b", "rev": 1 }));
+}
+
 /// Une révision de trop : la carte est à copier.
 #[test]
 fn revisions_are_counted() {

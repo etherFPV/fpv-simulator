@@ -25,3 +25,6 @@ drone-runtime.workspace = true
 dscol.workspace = true
 glam.workspace = true
 map-format.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true

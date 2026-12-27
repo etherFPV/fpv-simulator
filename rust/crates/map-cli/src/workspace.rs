@@ -274,13 +274,14 @@ impl Workspace {
         });
     }
 
-    pub fn list(&self) -> Result<Vec<(String, u32)>> {
+    /// Dernière révision de chaque carte, ou ce qui empêche de la lire.
+    pub fn list(&self) -> Result<Vec<(String, Result<u32>)>> {
         let ids = self.store.list()?.into_iter();
-        ids.map(|id| {
-            let head = self.store.head(&id)?;
-            Ok((id, head))
-        })
-        .collect()
+        let head = |id: String| {
+            let head = self.store.head(&id).map_err(Refusal::from);
+            (id, head)
+        };
+        Ok(ids.map(head).collect())
     }
 
     /// Révision demandée, ou la dernière.
