@@ -4,6 +4,13 @@ Suite de `2026-12-27-erreur-de-rotation.md`. Plan : `docs/superpowers/plans/2026
 
 **Rappel** : 78, 91 et 74 % sont des **erreurs** résiduelles, pas des réussites. 100 % équivaut à prédire zéro.
 
+## En bref
+- **Aucune cause n'est confirmée selon la règle fixée d'avance. Aucune loi n'est donc essayée, et la physique ne change pas.**
+- **Soufflerie** (NASA, trois drones) : sur un quadrimoteur, l'hélice seule donne 59 à 76 % du moment qui cabre, l'assemblage 34 à 42 %. Le châssis seul n'est pas la cause principale : **réfuté**.
+- **Vols de calage** : ni la direction du vol, ni la force axiale ne montrent la gêne attendue des hélices arrière. Sous cette forme, elle est **réfutée** sur ces vols ; sa part en soufflerie reste **non tranchée**.
+- **Sens des hélices** : même signe sur les deux montages pilotés, mais valeur 2 à 8 fois celle de la soufflerie et différente de 35 % entre montages : **non tranché**. C'est la piste la plus utile à poursuivre.
+- **Inertie** : la mesure dépasse le calcul par les pièces de 38 à 46 % : **accord réfuté**. **Traînée λ** : **non tranché**.
+
 ## Protocole, écrit et enregistré avant toute mesure
 Vols : les 24 vols de **calage** TII seulement, dans un dossier de liens qui ne contient pas les autres. `--control` n'est pas lancé.
 
@@ -145,3 +152,62 @@ Vols de calage, commandes à 500 Hz (`dump500`), sous 2 Hz, au-dessus de 4 m/s. 
 | **Inertie**, 3 à 15 Hz, montage 1 | Calcul par les pièces, milieu des plages : 2,15 et 2,6·10⁻³ kg·m² | Écart sous 15 % en roulis **et** en tangage | Écart plus grand |
 
 Lacet : seul le rapport couple/inertie est visible. Il reste « supposé ».
+
+## Lot 3 : résultats
+Commande : `signatures.py`. Prédictions et seuils ci-dessus, inchangés. Entre crochets : 95 %, en tirant les vols au sort. Un montage n'a que 4 ou 8 vols : ces intervalles sont sans doute trop étroits.
+
+| Signature | Montage 2 | Montage 3 | Verdict |
+|---|---|---|---|
+| Direction, diagonale / face | 1,06 [1,04 à 1,08] | 1,09 [1,08 à 1,09] | **Réfutée** : pas de baisse en diagonale, contre 0,6 à 0,9 attendu |
+| Quart de tour, côté / face | 0,95 [0,91 à 1,01] | 1,20 [1,19 à 1,22] | **Non tranchée** : sens attendu, effet bien plus faible que 0,7 et 1,3 |
+| Force axiale, N par N·m | +4,1 [2,9 à 5,0] | +2,4 [1,9 à 3,0] | **Réfutée** : signe opposé à −13 |
+| Sens, kR en 10⁻⁶ N·s², kM ajusté aussi | 7,5 [5,3 à 8,7] | 4,9 [4,5 à 5,2] | **Non tranchée** : même signe, mais 35 % d'écart pour 30 permis |
+
+- **Autres montages** (autonomes, hors règle) : diagonale / face 0,90 [0,88 à 1,01] et 0,77 [0,75 à 0,80], avec 14 et 10 s de diagonale ; pente axiale −4,0 et +1,0 ; kR 1,0 et 2,1·10⁻⁶. Le vol autonome ressemble donc plus à la soufflerie que le vol piloté. Raison inconnue.
+- **Force axiale** : essai plus faible que prévu, car la soufflerie suggère un déplacement de poussée sans perte. Il réfute une **perte** à l'arrière, pas un simple déplacement.
+- **Sens** : la soufflerie donne kR de 0,9 à 2,0·10⁻⁶ pour une hélice seule. Les vols pilotés en demandent 4,9 à 7,5. Le terme absorbe donc autre chose. Essai croisé, erreur lente : ajusté sur 2 et testé sur 3, 150 → 139 mN·m ; l'inverse, 44 → 41. Gain de 7 % seulement. Avec kM de la fiche, kR vaudrait 10,4 et 8,7 : l'écart tomberait à 16 %, mais loin de la soufflerie. Choix vu après coup : il ne change pas le verdict.
+
+**Inertie**, 3 à 15 Hz, montage 1 :
+
+| | Roulis | Tangage |
+|---|---|---|
+| Mesurée, commandes à 100 Hz, puis 500 Hz (10⁻³ kg·m²) | 3,1 puis 3,0 | 3,7 puis 3,6 |
+| Calcul par les pièces, milieu de plage | 2,15 | 2,6 |
+| Écart | +46 puis +40 % | +41 puis +38 % |
+
+Accord **réfuté** (limite : 15 %). L'excès de 3 à 7 % de la méthode n'explique pas l'écart. Le calcul repose sur des masses en partie supposées, la mesure sur kf et le bras de levier : on ne sait pas lequel des deux est faux. L'inertie du drone de référence, 3,05 et 3,65, reste « à caler ». Lacet : toujours « supposé ».
+
+### Essai d'une correction (tâche 6) : aucun
+La règle n'admet que des lois issues de causes **confirmées**. Il n'y en a pas : rien n'est essayé dans `drone-compare`, et le lot 5 n'a pas lieu. Ajuster quand même une loi sur ces 24 vols, après avoir vu ces chiffres, serait choisir la règle d'après le résultat.
+
+## Lot 4 : traînée des hélices
+| Source | λ·D/kf | Utilisable |
+|---|---|---|
+| A. Trois hélices seules (NASA) | 0,8 à 1,5 selon l'hélice et la vitesse, ±0,8 à 2,1 ; vers 0,9 | Oui, très imprécise |
+| A. Drone complet moins châssis, pour comparaison | 1,1 (SUI), 2,1 (SOLO), 4,1 (DAx8) | Non : contient la gêne et le souffle sur le châssis |
+| B. Jeu S1 | | **Non** : inaccessible |
+| C. Vols TII | 3,4 | Oui |
+| D. Time-Optimal Planning | 2,9 et 3,5 | Oui, avec réserve : kf y est supposé |
+| Wetz et autres, [AMT 2021](https://doi.org/10.5194/amt-14-3795-2021), CC BY 4.0 | | **Non** : masse 0,65 kg donnée, mais ni hélice, ni régime ; châssis et hélices confondus |
+| Faessler et autres, [2018](https://arxiv.org/abs/1712.02402) | | **Non** : masse 610 g et hélices de 6 pouces, mais pas de régime ; châssis non séparé |
+
+**Règle** : médiane de A, C et D = 3,2. C et D y sont à 25 % près, A en est à 70 %. Deux sources au lieu de trois : **non tranché, λ ne change pas**. Sans D, le verdict est le même. Aucun candidat : ni essai avec kM, ni nouvelle comparaison de l'inclinaison dans le vent.
+
+**Lecture [Supposé]** : une hélice seule freine peu ; montée sur un drone, elle semble freiner deux à quatre fois plus. λ des fiches mélangerait donc l'hélice et l'assemblage. Effet de J : 0,8 à 1,8 de J = 0 à 0,3 (SOLO, 12 m/s), dans l'incertitude. Effet du régime : 0,7 à 1,0 sur le DAx8, dans l'incertitude. Effet du pas : non mesurable avec trois hélices différentes en tout.
+
+## Ce que cela change pour la suite
+1. **Lot 5 : rien à corriger.** kM, λ et inertie gardent leur valeur et leur étiquette « à caler » ; les rotations restent **non calées**.
+2. **Meilleure piste** : une interaction entre hélices qui dépend de leur **sens**. Un quart de tour change le moment de 25 à 29 % en soufflerie, sans doute pour cette raison, et de 5 à 20 % en vol, dans le sens attendu. Il manque une forme publiée, mesurée en faisant varier le sens seul.
+3. **Donnée la plus utile** : le jeu S1, à demander aux auteurs avec l'accord de l'utilisateur. Il trancherait la piste 2, et donnerait un λ d'hélice seule plus précis.
+
+## Limites
+- Hélices de soufflerie de 25 à 38 cm, 290 à 900 rad/s ; les nôtres font 13 cm et tournent à 1 100 à 2 500 rad/s. Elles donnent une part et une forme, pas nos coefficients.
+- Le rapport ne donne pas le sens des hélices du SOLO et du SUI. On les suppose au montage habituel, celui de nos montages 0 à 2 : le « sens attendu » du quart de tour en dépend.
+- Régimes moteur des vols calculés, jamais mesurés.
+- J₀ = 0,65 vient de l'étude précédente, faite sur les mêmes vols.
+
+## Refaire
+`SCRIPTS`, `TRAVAIL` et `TII` comme dans l'étude précédente ; `TII` est le dossier de liens vers les 24 vols de calage.
+1. `soufflerie.py --essai`, puis `soufflerie.py <texte>` et `soufflerie.py <texte> helices`. Texte : `pdftotext -raw` du rapport NASA.
+2. `drone-compare "$TII" config/calage/tii-racing.toml --set duty=0.029 --weights 1,1,3,.4,.4,.2 --fit cg,delay,load --dump "$TRAVAIL/dump"`, puis `mkrecon.py` et la même commande sur `tii500`, vers `dump500`.
+3. `separer.py fabriques`, puis `signatures.py`.

@@ -136,16 +136,17 @@ Vols fabriqués avec les trajectoires réelles et **une** cause injectée : gên
 ## Lot 3 : vérification sur les vols de calage
 ### Tâche 5 : signatures prévues d'avance
 Prédictions chiffrées d'après le lot 2, enregistrées avant de lancer.
-- [ ] **Direction** : une gêne change entre vol droit et diagonale, un moment d'hélice non. Montages 2 et 3 seulement, les autres n'ont pas assez de diagonale.
-- [ ] **Force axiale** : une gêne enlève aussi de la poussée. L'écart sur l'axe doit suivre le moment manquant ; sinon, elle n'est pas la cause.
-- [ ] **Sens** : `s·kR` ajusté sur le montage 2, testé sur le 3, puis l'inverse. Le montage 3 peut être un autre drone : un échec ne réfute que cette loi.
-- [ ] **Inertie** : 3 à 15 Hz, comparée au calcul par les pièces. Lacet : seul le rapport couple/inertie est visible ; il reste « supposé ».
+- [x] **Direction** : une gêne change entre vol droit et diagonale, un moment d'hélice non. Montages 2 et 3 seulement, les autres n'ont pas assez de diagonale.
+- [x] **Force axiale** : une gêne enlève aussi de la poussée. L'écart sur l'axe doit suivre le moment manquant ; sinon, elle n'est pas la cause.
+- [x] **Sens** : `s·kR` ajusté sur le montage 2, testé sur le 3, puis l'inverse. Le montage 3 peut être un autre drone : un échec ne réfute que cette loi.
+- [x] **Inertie** : 3 à 15 Hz, comparée au calcul par les pièces. Lacet : seul le rapport couple/inertie est visible ; il reste « supposé ».
 
 ### Tâche 6 : essai de la correction, dans `drone-compare` seulement
+**Sans objet (28/12/2026)** : aucune cause confirmée aux tâches 4 et 5, donc aucune loi admise. Lot 5 non ouvert.
 - [ ] Au plus **deux** lois, issues des causes confirmées, forme prise en soufflerie. Deux paramètres libres au plus par loi.
 - [ ] Essais dans `tests/round_trip.rs` : `trial_wake_loss_is_neutral_at_zero`, `trial_spin_moment_changes_sign_with_the_propellers`, `the_fit_finds_an_injected_wake_loss`.
 - [ ] `loro.sh libre …` et `loro.sh hf …`, puis `regle.py` : les quatre points de la règle, tous écrits.
-- [ ] Règle ratée : loi rejetée, étude fusionnée, **pas de lot 5**. C'est un résultat valable.
+- [x] Règle ratée : loi rejetée, étude fusionnée, **pas de lot 5**. C'est un résultat valable.
 
 ## Lot 4 : traînée, indépendant des lots 3 et 5
 Rapport `λ·D/kf` aujourd'hui : 5,0 pour le 5 pouces, 3,4 pour le drone de référence, 2,9 à 3,5 sur les vols D. L'écart entre fiches est de 28 % sur λ, mais de **48 %** à taille d'hélice et poussée égales.
@@ -153,11 +154,11 @@ Rapport `λ·D/kf` aujourd'hui : 5,0 pour le 5 pouces, 3,4 pour le drone de réf
 À 4 m/s, inclinaison publiée ou calculée : 2,4° (Wetz), 6,0° (référence), 9,1° (5 pouces), 12,5 ou 8,9° selon l'axe (Faessler). Drones différents : **désaccord non tranché**.
 
 ### Tâche 7 : trancher par des forces mesurées
-- [ ] Relire Wetz et Faessler : masse, hélice, régime, méthode. Tout ramener à `λ·D/kf`, châssis à part. Une donnée absente rend la source inutilisable : ne pas la deviner.
-- [ ] A et B : `λ·D/kf` par hélice ; effet du régime, de J et du pas.
-- [ ] **Règle** : candidat = médiane des sources utilisables (A, B, C, D). Retenu si trois sources au moins tiennent à 25 % de cette médiane [supposé]. Sinon, « non tranché » et λ ne change pas.
-- [ ] Candidat retenu : jugé **avec** kM par la règle d'adoption. λ seul avait dégradé le tangage de 120 à 131 %.
-- [ ] Prédiction contrôlée ensuite : `drone-headless vent --drone <physics.toml>` à 4, 6 et 8 m/s, toutes les sources affichées. Aucun réglage pour s'en approcher.
+- [x] Relire Wetz et Faessler : masse, hélice, régime, méthode. Tout ramener à `λ·D/kf`, châssis à part. Une donnée absente rend la source inutilisable : ne pas la deviner.
+- [x] A et B : `λ·D/kf` par hélice ; effet du régime, de J et du pas.
+- [x] **Règle** : candidat = médiane des sources utilisables (A, B, C, D). Retenu si trois sources au moins tiennent à 25 % de cette médiane [supposé]. Sinon, « non tranché » et λ ne change pas.
+- [ ] **Sans objet, aucun candidat.** Candidat retenu : jugé **avec** kM par la règle d'adoption. λ seul avait dégradé le tangage de 120 à 131 %.
+- [ ] **Sans objet, aucun candidat.** Prédiction contrôlée ensuite : `drone-headless vent --drone <physics.toml>` à 4, 6 et 8 m/s, toutes les sources affichées. Aucun réglage pour s'en approcher.
 
 **Obstacle connu** : avec λ = 4,06·10⁻⁵, l'essai `agrees_with_an_independent_calculation` échoue (0,141 rad/s pour une limite de 0,08). La limite ne bouge pas. Il faut d'abord un calcul de rotation plus précis au même pas : version **majeure**, coût mesuré, lot à part.
 
