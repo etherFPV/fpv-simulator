@@ -62,6 +62,7 @@ impl Header {
             "seed": c.seed.to_string(),
             "world": world_id,
             "damage": c.damage as u64,
+            "physics": drone_core::PHYSICS_VERSION,
         });
         Self(v.to_string().into_bytes())
     }
@@ -603,5 +604,23 @@ mod tests {
             forge(&[u64::MAX; CHECKPOINT_WORDS]),
             Err(ReplayError::BadHeader)
         );
+    }
+
+    /// Un journal d'avant la version de la physique se rejoue comme avant.
+    #[test]
+    fn the_physics_version_is_written_but_not_required() {
+        let mut sim = sim();
+        let header = Header::new(sim.config(), [0; 32]);
+        let mut fields: Value = serde_json::from_slice(&header.0).unwrap();
+        let physics = fields.as_object_mut().unwrap().remove("physics");
+        assert_eq!(physics, Some(drone_core::PHYSICS_VERSION.into()));
+        let point = sim.checkpoint();
+        let point: Vec<u8> = point.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let mut file = MAGIC.to_vec();
+        write_block(&mut file, HEADER, fields.to_string().as_bytes()).unwrap();
+        write_block(&mut file, CHECKPOINT, &point).unwrap();
+        write_block(&mut file, TICKS, &[0, 0]).unwrap();
+        let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
+        assert_eq!(replay.run_to_end(), Ok(2));
     }
 }

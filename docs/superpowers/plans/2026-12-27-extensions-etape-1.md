@@ -169,10 +169,14 @@ Règle, écrite à côté : **majeur** si une même fiche et les mêmes entrées
 L'en-tête du journal reçoit `"physics"`. La lecture ignore déjà un champ JSON de plus : la version du journal ne change pas.
 
 `drone-core/tests/version.rs`, avec `tests/reference.toml`, copie figée de la fiche du 5 pouces : un recalage de la vraie fiche ne doit pas faire échouer cet essai.
-- [ ] Vol de 2 s sans contact, commandes moteur et vent fixés : position, vitesse, attitude et régimes finaux égaux aux valeurs écrites, à 1e-9 près en relatif.
-- [ ] Chute de 1 m puis 0,5 s au sol : mêmes grandeurs à 1e-6 près. Pas de comparaison au bit : la bibliothèque mathématique varie d'une machine à l'autre.
-- [ ] Vérifié en cassant la règle : un terme de traînée changé de 0,1 % fait échouer l'essai. Le message dit d'augmenter la version.
-- [ ] Journal écrit avant cette étape : rejoué comme avant.
+- [x] Vol de 2 s sans contact, commandes moteur et vent fixés : position, vitesse, attitude et régimes finaux égaux aux valeurs écrites, à 1e-9 près en relatif.
+- [x] Chute de 1 m puis 0,5 s au sol : mêmes grandeurs à 1e-6 près. Pas de comparaison au bit : la bibliothèque mathématique varie d'une machine à l'autre.
+- [x] Vérifié en cassant la règle : un terme de traînée changé de 0,1 % fait échouer l'essai. Le message dit d'augmenter la version.
+- [x] Journal écrit avant cette étape : rejoué comme avant.
+
+Précisions :
+- Écart relatif à la norme de chaque grandeur, avec un plancher d'une unité SI : au repos, une vitesse de 1e-9 m/s n'a pas d'écart relatif utile.
+- `tests/reference.toml` est, à l'octet près, le fichier du même nom de la branche `robustesse-moteur`. Elle nomme déjà la version **du jeu** quand un rejeu échoue : ici, l'en-tête reçoit seulement `"physics"`, sans second message.
 
 ### Tâche 3 : `ContentCatalog`
 `rust/crates/drone-runtime/src/catalog.rs`. Dépendances internes ajoutées : `content-id`, `map-format` ; `serde` et `toml` sont déjà dans l'espace de travail. `Package::from_files(BTreeMap<String, Vec<u8>>)` devient public dans `map-format`.
