@@ -204,3 +204,34 @@ fn an_option_without_effect_is_refused() {
     let publish = ["publish", "a", "1.0.0", "--build", &build, "--rev", "1"];
     w.refused(&publish, "USAGE");
 }
+
+/// Une retouche s'écrit sans empreinte ; elle bloque la publication si son objet change.
+#[test]
+fn an_override_is_confirmed_then_protects_its_object() {
+    let w = Work::new("retouche");
+    w.run(&["create", "a"]).unwrap();
+    let hangar = serde_json::json!({ "id": "hangar", "gen": "building.bando",
+        "params": { "xy_m": [30, 20], "openings": 0 } });
+    let edited = w.edited(|d| {
+        d["layers"].as_array_mut().unwrap().push(hangar);
+        d["overrides"] = serde_json::json!([
+            { "id": "o", "op": "remove", "target": "hangar/e0/t1_0/sud" }]);
+    });
+    w.run(&["put", "a", &edited, "--base", "1"]).unwrap();
+    let list = w.run(&["objects", "a"]).unwrap();
+    let wall = list
+        .lines()
+        .find(|l| l.starts_with("hangar/e0/t1_0/sud\t"))
+        .unwrap();
+    let print = wall.split('\t').nth(1).unwrap().to_owned();
+    assert!(w.run(&["get", "a"]).unwrap().contains(&print));
+    let (build, _) = w.generate(&[]);
+    w.run(&["publish", "a", "1.0.0", "--build", &build])
+        .unwrap();
+
+    let edited = w.edited(|d| d["layers"][1]["params"]["floor_height_m"] = 5.into());
+    w.run(&["put", "a", &edited, "--base", "2"]).unwrap();
+    // Générer reste possible, pour voir le problème.
+    let (build, _) = w.generate(&[]);
+    w.refused(&["publish", "a", "1.0.1", "--build", &build], "CONFLICT");
+}

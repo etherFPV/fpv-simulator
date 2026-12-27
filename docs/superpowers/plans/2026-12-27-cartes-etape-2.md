@@ -35,26 +35,26 @@
 
 ### Tâche 2 : couches et terrain `terrain.noise`
 `Layer { id, content: LayerContent }`, une forme de paramètres par générateur. Bruit à plusieurs octaves, aplati sous les bâtiments et le départ.
-- [ ] Même graine, mêmes octets ; autre graine, autre relief ; amplitude respectée.
-- [ ] Sol plat sous un bâtiment et au départ ; aucun trou entre deux tuiles.
-- [ ] Portique sur une pente : ses montants touchent le sol des deux côtés, l'ouverture reste libre.
+- [x] Même graine, mêmes octets ; autre graine, autre relief ; amplitude respectée.
+- [x] Sol plat sous un bâtiment et au départ ; aucun trou entre deux tuiles.
+- [x] Portique sur une pente : ses montants touchent le sol des deux côtés, l'ouverture reste libre.
 
 ### Tâche 3 : `building.bando`
 Trame de poteaux, dalles trouées, murs pleins, percés ou absents, escaliers. Clés : `hangar/e1/t3_0/nord`.
-- [ ] Ajouter un étage ou une travée ne renomme ni ne change les autres objets.
-- [ ] Une baie ouverte laisse passer le drone ; un mur plein l'arrête.
-- [ ] Toute ouverture fait au moins 1,5 m, limite du contrôle standard.
-- [ ] Deux bâtiments qui se chevauchent sont refusés.
+- [x] Ajouter un étage ou une travée ne renomme ni ne change les autres objets.
+- [x] Une baie ouverte laisse passer le drone ; un mur plein l'arrête.
+- [x] Toute ouverture fait au moins 1,5 m, limite du contrôle standard.
+- [x] Deux bâtiments qui se chevauchent sont refusés.
 
 ### Tâche 4 : `cable.span`
 Suite d'ancrages, flèche, rayon, poteaux facultatifs.
-- [ ] Hauteur au milieu égale à la hauteur prévue, à 1 cm.
-- [ ] Un câble est un seul objet, quel que soit son nombre de segments.
+- [x] Hauteur au milieu égale à la hauteur prévue, à 1 cm.
+- [x] Un câble est un seul objet, quel que soit son nombre de segments.
 
 ### Tâche 5 : retouches
 `overrides` : `remove`, `move`, `replace`, `add`. `drone-map objects ID` liste clé, empreinte et position.
-- [ ] Chaque opération appliquée ; déplacer le bâtiment ne crée aucun conflit.
-- [ ] Objet changé ou disparu : retouche non appliquée, signalée par `generate`, publication refusée par `CONFLICT`.
+- [x] Chaque opération appliquée ; déplacer le bâtiment ne crée aucun conflit.
+- [x] Objet changé ou disparu : retouche non appliquée, signalée par `generate`, publication refusée par `CONFLICT`.
 
 ### Tâche 6 : affichage et mesure
 Câbles affichés, couleurs par matériau, carte `maps/tests/bando.json`, `scripts/unreal.sh essai-bando` et `rendu`.

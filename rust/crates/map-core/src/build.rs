@@ -1,12 +1,12 @@
+use crate::document::{Layer, LayerContent, Op};
+use crate::layout::{COURSE, MATERIALS, Object, Placed, mm, pose, turned};
 use crate::objects::{Objects, object_id, register};
-use crate::{Code, Document, ENGINE, Element, Kind, MapError, PassDirection, shape};
+use crate::overrides::{self, Conflict, layer_of};
+use crate::terrain::Ground;
+use crate::{Code, Document, ENGINE, Element, Kind, MapError, PassDirection, bando, cable, shape};
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Side, Start};
-use dscol::{DscolError, Instance, Material, Mesh, Scene};
-
-/// Le sol continue autour de la carte : le drone ne tombe pas au bord.
-const MARGIN_M: f64 = 50.0;
-const GROUND: u32 = 0;
-const COURSE: u32 = 1;
+use dscol::{DscolError, Material, Mesh, Scene};
+use std::collections::BTreeMap;
 
 /// Mêmes positions et mêmes collisions ; seul le détail visuel pourra changer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +24,8 @@ pub struct Build {
     pub course: Course,
     /// Clé de chaque objet, par identifiant entier.
     pub objects: Objects,
+    /// Retouches non appliquées : la carte ne peut pas être publiée en l'état.
+    pub conflicts: Vec<Conflict>,
 }
 
 pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
@@ -37,46 +39,43 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
     }
     let mut objects = Objects::new();
     let mut scene = Scene {
-        materials: [(GROUND, 0.2, 0.7), (COURSE, 0.3, 0.5)]
-            .map(|(id, restitution, friction)| Material {
-                id,
-                restitution,
-                friction,
-            })
-            .into(),
+        materials: (0..).zip(MATERIALS).map(material).collect(),
         ..Scene::default()
     };
-
-    let terrain = &document.layers[0];
-    let ground = mm(terrain.params.height_m);
-    let far = document.size_m.map(|s| mm(s) + MARGIN_M);
-    let slab = shape::slab([-MARGIN_M; 2], far, GROUND);
-    let id = register(&mut objects, object_id(&terrain.id), terrain.id.clone())?;
-    place(
-        &mut scene,
-        slab,
-        id,
-        [0.0, 0.0, ground],
-        [1.0, 0.0, 0.0, 0.0],
-    );
+    let ground = Ground::new(document);
+    let terrain = &document.layers[0].id;
+    for (key, at, mesh) in ground.pieces(terrain) {
+        let id = register(&mut objects, object_id(&key), key)?;
+        pose(&mut scene, mesh, id, at, [1.0, 0.0, 0.0, 0.0]);
+    }
+    let mut conflicts = vec![];
+    for layer in &document.layers[1..] {
+        let Some(mut placed) = placed(document, layer, &ground) else {
+            continue;
+        };
+        let mine = document.overrides.iter();
+        let mine = mine.filter(|o| layer_of(&o.target) == layer.id);
+        conflicts.extend(overrides::apply(&mut placed, mine));
+        placed.pose(&mut scene, |key| {
+            register(&mut objects, object_id(&key), key)
+        })?;
+    }
+    let orphans = document.overrides.iter();
+    let orphans = orphans.filter(|o| !document.layers.iter().any(|l| layer_of(&o.target) == l.id));
+    conflicts.extend(orphans.map(|o| overrides::conflict(o, "sa couche n'existe plus")));
 
     let mut gates = vec![];
     for e in &document.course.elements {
-        let Some(gate) = gate(e, ground) else {
+        let Some(gate) = gate(e, &ground) else {
             continue;
         };
         let key = format!("course/{}", e.id);
         let id = register(&mut objects, object_id(&key), key)?;
-        place(
-            &mut scene,
-            mesh(&gate, ground),
-            id,
-            gate.center_m,
-            rotation(&gate),
-        );
+        let mesh = mesh(&gate, &ground);
+        pose(&mut scene, mesh, id, gate.center_m, rotation(&gate));
         gates.push(gate);
     }
-    let course = course(document, gates, ground);
+    let course = course(document, gates, &ground);
     // Un parcours refusé ici serait une erreur du générateur : le document a été contrôlé.
     course
         .validate()
@@ -97,7 +96,81 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
         scene,
         course,
         objects,
+        conflicts,
     })
+}
+
+fn material((id, (restitution, friction)): (u32, (f64, f64))) -> Material {
+    Material {
+        id,
+        restitution,
+        friction,
+    }
+}
+
+/// Objets d'une couche, avant ses retouches. Rien pour un terrain.
+fn placed(document: &Document, layer: &Layer, ground: &Ground) -> Option<Placed> {
+    match &layer.content {
+        LayerContent::Flat(_) | LayerContent::Noise(_) => None,
+        LayerContent::Bando(p) => {
+            let center = bando::footprint(p).center;
+            Some(Placed {
+                origin: [
+                    mm(p.xy_m[0]),
+                    mm(p.xy_m[1]),
+                    ground.height(center[0], center[1]),
+                ],
+                yaw_deg: p.yaw_deg,
+                objects: bando::objects(&layer.id, document.seed, p),
+            })
+        }
+        LayerContent::Cable(p) => Some(cable::placed(&layer.id, p, ground)),
+    }
+}
+
+/// Objet généré, avant retouche.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub key: String,
+    /// Valeur attendue dans `expect` pour le retoucher.
+    pub fingerprint: String,
+    pub position_m: [f64; 3],
+}
+
+/// Objets que l'on peut retoucher, par couche puis par clé.
+pub fn list_objects(document: &Document) -> Result<Vec<Listed>, MapError> {
+    document.validate()?;
+    let ground = Ground::new(document);
+    let layers = document.layers.iter();
+    let layers = layers.filter_map(|l| placed(document, l, &ground));
+    Ok(layers
+        .flat_map(|p| {
+            let one = |(key, object): (&String, &Object)| Listed {
+                key: key.clone(),
+                fingerprint: object.fingerprint(),
+                position_m: p.world(object.at).map(mm),
+            };
+            p.objects.iter().map(one).collect::<Vec<_>>()
+        })
+        .collect())
+}
+
+/// Accepte l'état actuel des objets pour les retouches sans `expect`. Une retouche dont
+/// l'objet est absent reste en attente, donc en conflit.
+pub fn confirm_overrides(document: &mut Document) -> Result<(), MapError> {
+    if document.overrides.iter().all(|o| o.expect.is_some()) {
+        return Ok(());
+    }
+    let listed = list_objects(document)?.into_iter();
+    let known: BTreeMap<_, _> = listed.map(|o| (o.key, o.fingerprint)).collect();
+    let waiting = document.overrides.iter_mut();
+    for o in waiting.filter(|o| o.expect.is_none() && o.op != Op::Add) {
+        // Deux retouches peuvent viser le même objet.
+        if let Some(print) = known.get(&o.target) {
+            o.expect = Some(print.clone());
+        }
+    }
+    Ok(())
 }
 
 impl Quality {
@@ -109,39 +182,19 @@ impl Quality {
     }
 }
 
-/// Arrondi au millimètre, sans zéro négatif.
-fn mm(value: f64) -> f64 {
-    (value * 1_000.0).round() / 1_000.0 + 0.0
-}
-
-/// Deux objets de même forme partagent leur maillage.
-fn place(scene: &mut Scene, mesh: Mesh, object_id: u64, position: [f64; 3], q: [f64; 4]) {
-    let known = scene.meshes.iter().position(|m| *m == mesh);
-    let rank = known.unwrap_or_else(|| {
-        scene.meshes.push(mesh);
-        scene.meshes.len() - 1
-    });
-    scene.instances.push(Instance {
-        mesh: rank as u32,
-        object_id,
-        position,
-        rotation_wxyz: q,
-        scale: 1.0,
-    });
-}
-
 /// Rien pour un point de contournement.
-fn gate(e: &Element, ground: f64) -> Option<Gate> {
+fn gate(e: &Element, ground: &Ground) -> Option<Gate> {
     let kind = match e.kind {
         Kind::Gate => GateKind::Gate,
         Kind::Flag => GateKind::Flag,
         Kind::Hurdle => GateKind::Hurdle,
         Kind::Waypoint => return None,
     };
+    let [x, y] = e.xy_m.map(mm);
     Some(Gate {
         id: e.id.clone(),
         kind,
-        center_m: [mm(e.xy_m[0]), mm(e.xy_m[1]), mm(ground + e.center_height_m)],
+        center_m: [x, y, mm(ground.height(x, y) + e.center_height_m)],
         azimuth_deg: e.yaw_deg?,
         tilt_deg: e.pitch_deg.unwrap_or(0.0),
         width_m: mm(e.width_m?),
@@ -150,16 +203,34 @@ fn gate(e: &Element, ground: f64) -> Option<Gate> {
     })
 }
 
-fn mesh(g: &Gate, ground: f64) -> Mesh {
+fn mesh(g: &Gate, ground: &Ground) -> Mesh {
+    let [x, y, z] = g.center_m;
+    let bottom = z - g.height_m / 2.0;
+    // Posé au sol, la barre basse serait enterrée.
+    let raised = g.tilt_deg != 0.0 || bottom - ground.height(x, y) >= shape::BAR_M;
+    // Vide sous le montant posé à `left` mètres du centre, sur un sol en pente.
+    let gap = |left: f64| {
+        if raised || ground.is_flat() {
+            return 0.0;
+        }
+        let [dx, dy] = turned([0.0, left], g.azimuth_deg);
+        // Un peu enterré : la pente continue sous l'épaisseur du montant.
+        mm((bottom - ground.height(x + dx, y + dy) + 0.05).max(0.0))
+    };
+    let side = (g.width_m + shape::BAR_M) / 2.0;
     match g.kind {
         GateKind::Gate => {
-            // Posé au sol, la barre basse serait enterrée.
-            let bottom = g.center_m[2] - g.height_m / 2.0 - ground;
-            let raised = g.tilt_deg != 0.0 || bottom >= shape::BAR_M;
-            shape::gate(g.width_m, g.height_m, raised, COURSE)
+            let legs = [gap(side), gap(-side)];
+            shape::gate(g.width_m, g.height_m, raised, legs, COURSE)
         }
-        GateKind::Flag => shape::flag(g.width_m, g.height_m, g.side.unwrap_or(Side::Left), COURSE),
-        GateKind::Hurdle => shape::hurdle(g.width_m, g.height_m, COURSE),
+        GateKind::Flag => {
+            let open = g.side.unwrap_or(Side::Left);
+            shape::flag(g.width_m, g.height_m, open, gap(0.0), COURSE)
+        }
+        GateKind::Hurdle => {
+            let leg = gap(side).max(gap(-side));
+            shape::hurdle(g.width_m, g.height_m, leg, COURSE)
+        }
     }
 }
 
@@ -170,7 +241,7 @@ fn rotation(g: &Gate) -> [f64; 4] {
     [ca * ct, sa * st, -ca * st, sa * ct]
 }
 
-fn course(document: &Document, gates: Vec<Gate>, ground: f64) -> Course {
+fn course(document: &Document, gates: Vec<Gate>, ground: &Ground) -> Course {
     let c = &document.course;
     let counted = |id: &str| gates.iter().any(|g| g.id == id);
     let before = c.passes.iter().take(c.finish);
@@ -183,10 +254,11 @@ fn course(document: &Document, gates: Vec<Gate>, ground: f64) -> Course {
             PassDirection::Backward => Direction::Backward,
         },
     });
+    let [x, y] = c.start.xy_m.map(mm);
     Course {
         schema: drone_course::SCHEMA,
         start: Start {
-            position_m: [mm(c.start.xy_m[0]), mm(c.start.xy_m[1]), ground],
+            position_m: [x, y, ground.height(x, y)],
             azimuth_deg: c.start.yaw_deg,
         },
         passes: passes.collect(),

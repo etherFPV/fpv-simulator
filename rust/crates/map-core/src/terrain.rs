@@ -1,0 +1,245 @@
+//! Sol fini : relief, puis aplanissement sous les bâtiments et le départ.
+use crate::document::{Document, FlatParams, LayerContent, NoiseParams};
+use crate::layout::{GROUND, draw, mm};
+use crate::{bando, shape};
+use dscol::Mesh;
+
+/// Le sol continue autour de la carte : le drone ne tombe pas au bord.
+const MARGIN_M: f64 = 50.0;
+/// Côté d'une maille du relief.
+const STEP_M: f64 = 2.0;
+/// Mailles par côté de tuile : 64 m.
+const TILE: i64 = 32;
+/// Plat au-delà du bâtiment : plus que la diagonale d'une maille, pour que toute maille qui
+/// touche le bâtiment soit plate.
+pub const APRON_M: f64 = 3.0;
+/// Raccord entre le plat et le relief.
+const BLEND_M: f64 = 10.0;
+const OCTAVES: i32 = 3;
+
+/// Rectangle tourné, au sol.
+#[derive(Debug, Clone, Copy)]
+pub struct Rect {
+    pub center: [f64; 2],
+    pub half: [f64; 2],
+    pub yaw_deg: f64,
+}
+
+impl Rect {
+    /// Distance au rectangle, nulle dedans.
+    fn distance(&self, x: f64, y: f64) -> f64 {
+        let d = [x - self.center[0], y - self.center[1]];
+        let d = crate::layout::turned(d, -self.yaw_deg);
+        let out = [0, 1].map(|k| (d[k].abs() - self.half[k]).max(0.0));
+        (out[0] * out[0] + out[1] * out[1]).sqrt()
+    }
+
+    pub fn corners(&self) -> [[f64; 2]; 4] {
+        [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|[u, v]| {
+            let p = crate::layout::turned([u * self.half[0], v * self.half[1]], self.yaw_deg);
+            [self.center[0] + p[0], self.center[1] + p[1]]
+        })
+    }
+
+    /// Deux rectangles séparés de moins de `gap`, selon l'un de leurs axes.
+    pub fn closer_than(&self, other: &Self, gap: f64) -> bool {
+        ![self, other].iter().any(|r| {
+            [[1.0, 0.0], [0.0, 1.0]].iter().any(|axis| {
+                let axis = crate::layout::turned(*axis, r.yaw_deg);
+                let span = |r: &Self| {
+                    let on = r.corners().map(|p| p[0] * axis[0] + p[1] * axis[1]);
+                    let low = on.iter().copied().fold(f64::INFINITY, f64::min);
+                    (low, on.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+                };
+                let ((a, b), (c, d)) = (span(self), span(other));
+                c - b >= gap || a - d >= gap
+            })
+        })
+    }
+}
+
+struct Pad {
+    rect: Rect,
+    height: f64,
+}
+
+enum Relief {
+    Flat(f64),
+    Noise {
+        seed: u64,
+        layer: String,
+        params: NoiseParams,
+    },
+}
+
+pub struct Ground {
+    relief: Relief,
+    pads: Vec<Pad>,
+    size: [f64; 2],
+}
+
+impl Ground {
+    pub fn new(d: &Document) -> Self {
+        let layer = &d.layers[0];
+        let relief = match &layer.content {
+            LayerContent::Noise(params) => Relief::Noise {
+                seed: d.seed,
+                layer: layer.id.clone(),
+                params: params.clone(),
+            },
+            LayerContent::Flat(FlatParams { height_m }) => Relief::Flat(mm(*height_m)),
+            // Refusé par le contrôle du document.
+            _ => Relief::Flat(0.0),
+        };
+        let mut ground = Self {
+            relief,
+            pads: vec![],
+            size: d.size_m,
+        };
+        let raw = |rect: Rect| Pad {
+            height: ground.raw(rect.center[0], rect.center[1]),
+            rect,
+        };
+        let buildings = d.layers.iter().filter_map(|l| match &l.content {
+            LayerContent::Bando(p) => Some(raw(bando::footprint(p))),
+            _ => None,
+        });
+        let mut pads: Vec<_> = buildings.collect();
+        let [x, y] = d.course.start.xy_m;
+        let start = Rect {
+            center: [x, y],
+            half: [2.0; 2],
+            yaw_deg: 0.0,
+        };
+        // Près d'un bâtiment, le départ prend sa hauteur : pas de marche entre les deux.
+        let near = pads
+            .iter()
+            .find(|p| p.rect.closer_than(&start, 2.0 * APRON_M));
+        let near = near.map(|p| p.height);
+        pads.push(Pad {
+            height: near.unwrap_or_else(|| ground.raw(x, y)),
+            rect: start,
+        });
+        ground.pads = pads;
+        ground
+    }
+
+    pub fn is_flat(&self) -> bool {
+        matches!(self.relief, Relief::Flat(_))
+    }
+
+    fn raw(&self, x: f64, y: f64) -> f64 {
+        match &self.relief {
+            Relief::Flat(h) => *h,
+            Relief::Noise {
+                seed,
+                layer,
+                params,
+            } => {
+                let (mut sum, mut total, mut weight, mut size) = (0.0, 0.0, 1.0, params.scale_m);
+                for octave in 0..OCTAVES {
+                    sum += weight * noise(*seed, layer, octave, x / size, y / size);
+                    total += weight;
+                    weight *= 0.5;
+                    size *= 0.5;
+                }
+                mm(params.height_m + params.amp_m * sum / total)
+            }
+        }
+    }
+
+    /// Sommet de la nappe, aplani.
+    fn vertex(&self, i: i64, j: i64) -> f64 {
+        let (x, y) = (i as f64 * STEP_M, j as f64 * STEP_M);
+        let (mut sum, mut total) = (self.raw(x, y), 1.0);
+        for pad in &self.pads {
+            let t = ((pad.rect.distance(x, y) - APRON_M) / BLEND_M).clamp(0.0, 1.0);
+            if t == 0.0 {
+                return pad.height;
+            }
+            // Poids infini au bord du plat, nul au bout du raccord.
+            let far = t * t * (3.0 - 2.0 * t);
+            let weight = (1.0 - far) / far;
+            sum += weight * pad.height;
+            total += weight;
+        }
+        mm(sum / total)
+    }
+
+    /// Altitude exacte de la surface, sur le triangle qui porte ce point.
+    pub fn height(&self, x: f64, y: f64) -> f64 {
+        if let Relief::Flat(h) = self.relief {
+            return h;
+        }
+        let (i, j) = ((x / STEP_M).floor(), (y / STEP_M).floor());
+        let (u, v) = (x / STEP_M - i, y / STEP_M - j);
+        let (i, j) = (i as i64, j as i64);
+        let (a, c) = (self.vertex(i, j), self.vertex(i + 1, j + 1));
+        if u >= v {
+            let b = self.vertex(i + 1, j);
+            a + u * (b - a) + v * (c - b)
+        } else {
+            let d = self.vertex(i, j + 1);
+            a + v * (d - a) + u * (c - d)
+        }
+    }
+
+    /// Clé, coin et maillage de chaque morceau de sol.
+    pub fn pieces(&self, layer: &str) -> Vec<(String, [f64; 3], Mesh)> {
+        if let Relief::Flat(h) = self.relief {
+            let far = self.size.map(|s| mm(s) + MARGIN_M);
+            let slab = shape::slab([-MARGIN_M; 2], far, GROUND);
+            return vec![(layer.into(), [0.0, 0.0, h], slab)];
+        }
+        let low = (-MARGIN_M / STEP_M).floor() as i64;
+        let high = self.size.map(|s| ((s + MARGIN_M) / STEP_M).ceil() as i64);
+        let mut all = vec![];
+        for tile_y in low.div_euclid(TILE)..=(high[1] - 1).div_euclid(TILE) {
+            for tile_x in low.div_euclid(TILE)..=(high[0] - 1).div_euclid(TILE) {
+                let start = [tile_x * TILE, tile_y * TILE];
+                let from = start.map(|s| s.max(low));
+                let to = [0, 1].map(|k| (start[k] + TILE).min(high[k]));
+                let row = (to[0] - from[0] + 1) as u32;
+                let mut mesh = Mesh {
+                    vertices: vec![],
+                    triangles: vec![],
+                    triangle_materials: vec![],
+                };
+                for j in from[1]..=to[1] {
+                    for i in from[0]..=to[0] {
+                        let at = [i - start[0], j - start[1]].map(|n| (n as f64 * STEP_M) as f32);
+                        if i < to[0] && j < to[1] {
+                            let k = mesh.vertices.len() as u32;
+                            // Même diagonale que `height`.
+                            mesh.triangles.push([k, k + 1, k + row + 1]);
+                            mesh.triangles.push([k, k + row + 1, k + row]);
+                        }
+                        mesh.vertices.push([at[0], at[1], self.vertex(i, j) as f32]);
+                    }
+                }
+                mesh.triangle_materials = vec![GROUND; mesh.triangles.len()];
+                let corner = start.map(|s| s as f64 * STEP_M);
+                all.push((
+                    format!("{layer}/{tile_x}_{tile_y}"),
+                    [corner[0], corner[1], 0.0],
+                    mesh,
+                ));
+            }
+        }
+        all
+    }
+}
+
+/// Bruit de valeurs, entre -1 et 1, lisse d'une case à l'autre.
+fn noise(seed: u64, layer: &str, octave: i32, x: f64, y: f64) -> f64 {
+    let (i, j) = (x.floor(), y.floor());
+    let smooth = |t: f64| t * t * (3.0 - 2.0 * t);
+    let (u, v) = (smooth(x - i), smooth(y - j));
+    let at = |di: i64, dj: i64| {
+        let (i, j) = (i as i64 + di, j as i64 + dj);
+        2.0 * draw(seed, layer, &format!("relief/{octave}/{i}/{j}")) - 1.0
+    };
+    let low = at(0, 0) * (1.0 - u) + at(1, 0) * u;
+    let high = at(0, 1) * (1.0 - u) + at(1, 1) * u;
+    low * (1.0 - v) + high * v
+}

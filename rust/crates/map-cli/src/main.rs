@@ -14,6 +14,7 @@ drone-map <commande>
   list                               cartes et dernière révision
   get ID [--rev N]                   affiche le document
   put ID FICHIER --base N            remplace le document, si N est toujours la dernière révision
+  objects ID [--rev N]               objets du décor à retoucher : clé, empreinte, position
   engine-update ID --base N          passe la carte au générateur installé
   generate ID [--rev N] [--apercu]   affiche l'identifiant et le dossier de la carte générée
   publish ID VERSION --build B       publie la dernière révision, déjà générée en version finale
@@ -87,7 +88,7 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
     let command = a.words.first().map_or("", String::as_str);
     let allowed: &[_] = match command {
         "create" => &["--motif"],
-        "get" => &["--rev"],
+        "get" | "objects" => &["--rev"],
         "put" | "engine-update" => &["--base", "--motif"],
         "generate" => &["--rev", "--apercu"],
         "publish" => &["--build"],
@@ -132,6 +133,13 @@ fn run(a: &Args) -> Result<String, Refusal> {
                 .collect()
         }
         ["get", id] => open()?.get(id, a.rev)?.1.to_json()?,
+        ["objects", id] => {
+            let line = |o: &map_core::Listed| {
+                let [x, y, z] = o.position_m;
+                format!("{}\t{}\t{x} {y} {z}\n", o.key, o.fingerprint)
+            };
+            open()?.objects(id, a.rev)?.iter().map(line).collect()
+        }
         ["put", id, file] => format!("{}\n", open()?.put(id, base()?, &text(file)?, &a.why)?),
         ["engine-update", id] => format!("{}\n", open()?.engine_update(id, base()?, &a.why)?),
         ["generate", id] => {
@@ -140,8 +148,14 @@ fn run(a: &Args) -> Result<String, Refusal> {
             } else {
                 Quality::Final
             };
-            let (build, dir) = open()?.generate(id, a.rev, quality)?;
-            format!("{build}\t{}\n", dir.display())
+            let made = open()?.generate(id, a.rev, quality)?;
+            for c in &made.conflicts {
+                eprintln!(
+                    "retouche {} non appliquée : {} : {}",
+                    c.id, c.target, c.reason
+                );
+            }
+            format!("{}\t{}\n", made.id, made.dir.display())
         }
         ["publish", id, version] => {
             let build = a.build.as_deref();
