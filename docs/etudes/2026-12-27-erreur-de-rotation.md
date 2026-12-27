@@ -97,7 +97,7 @@ Erreur sur la bande entière, étapes dans cet ordre ; un autre ordre donnerait 
 **Contrôle, une lecture** : fiche 77 et 93 % ; kM constant réajusté 68 et 80 % ; kM variable **43 et 64 %**. Le roulis passe sous 100 % sur les 12 vols. Le tangage reste au-dessus sur 4 vols pilotés (107 à 141 %) et y empire parfois : **le critère du plan reste raté**.
 
 ### L'écart 79 % contre 93 % : résolu
-Le tableau final de l'étude de calage (roulis 76 %, tangage 79 %) a été produit par un exécutable qui contenait le terme **kM × ct(j)**, celui que cette étude dit avoir rejeté. Preuve, sans relire le contrôle : on refait sur les vols de calage l'ajustement du centrage.
+Le premier tableau publié par l'étude de calage (roulis 76 %, tangage 79 %) a été produit par un exécutable qui contenait le terme **kM × ct(j)**, celui que cette étude dit avoir rejeté. Preuve, sans relire le contrôle : on refait sur les vols de calage l'ajustement du centrage.
 
 | Fichier de résultats du calage | Exécutable avec ct(j) | Exécutable sans, égal au code enregistré |
 |---|---|---|
@@ -105,7 +105,7 @@ Le tableau final de l'étude de calage (roulis 76 %, tangage 79 %) a été produ
 | « Avant », 2ᵉ lecture | 20 sur 20 identiques | Différent |
 | « Sans kh ni kM », 2ᵉ lecture | Identique | Identique : le terme n'agit pas |
 
-Sur le calage, le même écart apparaît : tangage 100 % sans le terme, 83 % avec. Fiche, filtre, moyenne et poids sont les mêmes. **La bonne chaîne pour la physique enregistrée est celle sans ct(j)** : sa première lecture de contrôle donnait 78 / 91 / 74 %. Mes 93 % combinent le centrage ajusté avec ct(j) et un modèle sans ct(j) : ce mélange est à écarter aussi. L'axe ne change pas (8,6 %).
+Sur le calage, le même écart apparaît : tangage 100 % sans le terme, 83 % avec. Fiche, filtre, moyenne et poids sont les mêmes. **La bonne chaîne pour la physique enregistrée est celle sans ct(j)** : sa première lecture de contrôle donnait 78 / 91 / 74 %. Mes 93 % combinent le centrage ajusté avec ct(j) et un modèle sans ct(j) : ce mélange est à écarter aussi. L'axe ne change pas (8,6 %). L'étude de calage est corrigée depuis.
 
 ## Causes écartées
 | Piste | Raison |

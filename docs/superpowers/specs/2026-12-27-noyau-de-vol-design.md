@@ -184,7 +184,7 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 | Freinage de 3 200 à 1 600 rad/s | 26 ms à 63 % avec les 20 A de freinage ; 39 ms sans freinage |
 | Vitesse maximale en palier, batterie pleine | environ 145 à 150 km/h, incliné à 81° |
 
-**Faiblesses connues** : [Mesuré] à bas régime, l'ancien modèle donnait 15 à 18 % de poussée en moins que le vol réel, cause indéterminée : I0 et R_eff se calent donc sur la zone 20 à 40 % des gaz du banc, pas seulement à plein gaz. [Mesuré, étape 7] Les accélérations angulaires ne sont pas calées : l'erreur dépasse encore 100 % en tangage sur les vols pilotés, et kM ne suffit pas à la réduire. Cause recherchée.
+**Faiblesses connues** : [Mesuré] à bas régime, l'ancien modèle donnait 15 à 18 % de poussée en moins que le vol réel, cause indéterminée : I0 et R_eff se calent donc sur la zone 20 à 40 % des gaz du banc, pas seulement à plein gaz. [Mesuré, étape 7] Les accélérations angulaires ne sont pas calées : 8 vols de contrôle sur 12 dépassent encore 100 % sur au moins un axe. Cause principale trouvée, sans correction valable : le moment de translation dépend de l'avance axiale (`docs/etudes/2026-12-27-erreur-de-rotation.md`). kM reste [À caler].
 
 **Capteurs** : gyro (biais, bruit blanc, passe-bas avant décimation), accéléromètre `f = Rᵀ(a_CG − g) + ω̇×r + ω×(ω×r)`, r allant du centre de gravité au capteur, chocs moyennés sur 1 ms, altitude bruitée. Plages : ±2000 °/s et ±16 g, appliquées après la correction de gravité (section 9). Le bruit utilise une graine explicite. Valeurs provisoires (écart-type) : gyro 0,1 °/s (biais nul après calibration, passe-bas à 400 Hz), accéléromètre 0,05 m/s², altitude 0,1 m.
 
