@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 const COLUMN_M: f64 = 0.4;
 const SLAB_M: f64 = 0.25;
+/// Bord restant autour d'une dalle trouée : il porte les murs du dessus.
+const EDGE_M: f64 = 0.4;
 const WALL_M: f64 = 0.2;
 const STAIR_WIDTH_M: f64 = 1.2;
 /// Place libre au pied et en haut de l'escalier.
@@ -42,6 +44,7 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
     let clear = p.floor_height_m - SLAB_M;
     let column = shape::block([COLUMN_M, COLUMN_M, p.floor_height_m], CONCRETE);
     let slab = shape::block([bay, bay, SLAB_M], CONCRETE);
+    let ring = shape::ring([bay, bay, SLAB_M], EDGE_M, CONCRETE);
     let size = [bay - COLUMN_M, WALL_M, clear];
     let wall = |opening: Option<&Opening>| shape::wall(size, opening, WALL);
 
@@ -61,10 +64,10 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
                 let corner = [f64::from(x) * bay, f64::from(y) * bay];
                 let middle = corner.map(|c| c + bay / 2.0);
                 let name = key(format!("t{x}_{y}/dalle"));
-                if !stairs && draw(seed, &name, "trou") >= p.holes {
-                    let at = [middle[0], middle[1], z + clear];
-                    all.insert(name, Object::mesh(slab.clone(), at, 0.0));
-                }
+                let pierced = stairs || draw(seed, &name, "trou") < p.holes;
+                let mesh = if pierced { &ring } else { &slab };
+                let at = [middle[0], middle[1], z + clear];
+                all.insert(name, Object::mesh(mesh.clone(), at, 0.0));
                 if stairs {
                     let flight = flight(bay, p.floor_height_m);
                     let at = [corner[0] + LANDING_M, corner[1] + 1.0, z];

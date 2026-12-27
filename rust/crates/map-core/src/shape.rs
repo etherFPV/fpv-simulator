@@ -57,6 +57,18 @@ pub fn block([x, y, z]: [f64; 3], material: u32) -> Mesh {
     )
 }
 
+/// Pavé percé de part en part, dont il reste un bord de largeur `edge`.
+pub fn ring([x, y, z]: [f64; 3], edge: f64, material: u32) -> Mesh {
+    let ([x, y], [u, v]) = ([x / 2.0, y / 2.0], [x / 2.0 - edge, y / 2.0 - edge]);
+    let parts = [
+        [[-x, -y, 0.0], [x, -v, z]],
+        [[-x, v, 0.0], [x, y, z]],
+        [[-x, -v, 0.0], [-u, v, z]],
+        [[u, -v, 0.0], [x, v, z]],
+    ];
+    blocks(&parts, material)
+}
+
 /// Mur le long de x, posé sur z = 0. Taille : longueur, épaisseur, hauteur.
 pub fn wall(size: [f64; 3], opening: Option<&Opening>, material: u32) -> Mesh {
     let Some(o) = opening else {

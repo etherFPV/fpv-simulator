@@ -22,16 +22,23 @@ public:
 	/** Nul si le chargement a échoué. */
 	const DsPackageView* GetView() const { return Package ? &View : nullptr; }
 
-	/** Distance, en cm, entre un point et le triangle affiché le plus proche. */
+	/** Distance, en cm, entre un point et la surface affichée la plus proche, câbles compris. */
 	double DistanceToSurface(const FVector& Point) const;
+	bool IsCable(uint64 ObjectId) const;
+	/** Boîte du décor et du parcours, sans le sol. */
+	const FBox& GetSceneryBox() const { return Scenery; }
 
 private:
 	void AddShape(const DsMesh& Mesh, uint32 Rank);
+	void AddCables(const DsMap& Map);
 	void AddSpeedLines(const FBox& Ground);
 
 	DsPackage* Package = nullptr;
 	DsPackageView View = {};
 	FString Error;
+	/** Vrai tant qu'aucun sol n'a d'image. */
+	bool bPlainGround = true;
+	FBox Scenery = FBox(ForceInit);
 	/** Un par maillage du paquet, avec toutes ses copies. */
 	UPROPERTY()
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Shapes;
@@ -41,6 +48,13 @@ private:
 
 namespace DroneSim
 {
+/** Place d'un point dans l'image d'une surface, en mètres. Le haut de l'image reste en haut des murs. */
+struct FSurfaceAxes
+{
+	explicit FSurfaceAxes(const FVector& Normal);
+	FVector2f At(const FVector& Centimetres) const { return FVector2f(U.Dot(Centimetres) / 100, V.Dot(Centimetres) / 100); }
+	FVector U, V;
+};
 /** Acteur solide posé à la main sur une carte générée : le parcours contrôlé ne le connaît pas. */
 const AActor* FindAddedSolid(UWorld& World);
 }

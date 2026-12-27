@@ -58,8 +58,17 @@ Suite d'ancrages, flèche, rayon, poteaux facultatifs.
 
 ### Tâche 6 : affichage et mesure
 Câbles affichés, couleurs par matériau, carte `maps/tests/bando.json`, `scripts/unreal.sh essai-bando` et `rendu`.
-- [ ] Vol d'essai : un mur et un câble touchés à moins de 5 cm de la surface visible.
-- [ ] Vol de caméra de 60 s dans un bando de 2 000 objets visibles, sortie 1080p : p99 mesuré, budget écrit dans la conception.
+- [x] Vol d'essai : un mur et un câble touchés à moins de 5 cm de la surface visible.
+- [x] Vol de caméra de 60 s dans un bando de 2 000 objets visibles, sortie 1080p : p99 mesuré, budget écrit dans la conception.
+
+Mesuré le 27/12/2026 sur Radeon 890M, 2 169 objets, 1080p : médiane 6,4 ms, p99 8,0 ms, budget 16,6 ms. Une image isolée à 70 ms, pendant qu'un autre programme compilait : à revoir machine au repos.
 
 ### Tâche 7 : réalisme
-Matériaux et objets gratuits, d'après les deux recherches demandées par l'utilisateur le 27/12/2026. À détailler à leur réception, avant tout téléchargement.
+Première partie, les matériaux. Tous viennent de Poly Haven, sous licence CC0.
+- [x] `scripts/decors.sh` : télécharge les images dans `Content/Decor/` (ignoré par git), contrôle taille et empreinte, puis crée les matériaux dans Unreal. Rien de téléchargé n'est publié dans le dépôt.
+- [x] Béton `concrete_layers_02` et enduit `damaged_plaster` en 2K, sol `rubble` en 1K.
+- [x] Coordonnées de texture calculées au chargement, en mètres, selon l'axe dominant de chaque face : une seule lecture par image, et le relief dans le bon sens.
+- [x] Sans ces fichiers, les couleurs unies restent et la carte se vole pareil.
+- [x] Essai : le haut d'une image reste en haut d'un mur, sur ses deux faces.
+
+Seconde partie, les objets : choix dans `docs/etudes/2026-12-27-realisme-du-bando.md`. À détailler avec les recherches sur les bandos des autres simulateurs et les modèles de lieux entiers.

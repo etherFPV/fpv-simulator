@@ -440,3 +440,31 @@ fn a_changed_or_missing_target_is_reported_not_guessed() {
         );
     }
 }
+
+/// Une dalle trouée garde son bord : les murs du dessus ne flottent pas, et le trou se vole.
+#[test]
+fn a_pierced_slab_keeps_its_edges() {
+    let b = made(&map(
+        flat(),
+        &[hangar(json!({ "holes": 1, "openings": 0 }))],
+    ));
+    let all = triangles(&b);
+    for key in ["hangar/e0/t2_1/dalle", "hangar/e0/t0_0/dalle"] {
+        let bay = if key.contains("t2_1") {
+            [12.0, 6.0]
+        } else {
+            [0.0, 0.0]
+        };
+        let slab = &all[key];
+        let drop = |x: f64, y: f64| {
+            let [x, y] = inside(bay[0] + x, bay[1] + y);
+            hit(slab, [x, y, 4.0], [x, y, 3.0])
+        };
+        for (x, y) in [(3.0, 0.2), (3.0, 5.8), (0.2, 3.0), (5.8, 3.0)] {
+            assert!(drop(x, y), "{key} : bord absent en {x}, {y}");
+        }
+        for (x, y) in [(3.0, 3.0), (3.0, 1.0), (0.6, 3.0), (5.4, 5.4)] {
+            assert!(!drop(x, y), "{key} : bouchée en {x}, {y}");
+        }
+    }
+}
