@@ -32,6 +32,14 @@ FString BetaflightProgram()
 	return InProject(TEXT("external/betaflight/obj/main/betaflight_SITL.elf"));
 }
 
+/** Vol ou mesure sans pilote : le jeu donne lui-même les commandes et ne demande aucune radio,
+ * qu'il prendrait sinon à un autre essai de la machine. */
+bool FliesAlone()
+{
+	const TCHAR* Line = FCommandLine::Get();
+	return FParse::Param(Line, TEXT("DroneDemo")) || FParse::Param(Line, TEXT("DroneRendu")) || FParse::Param(Line, TEXT("DroneLatence"));
+}
+
 /** Une option qui vole directement. */
 bool FliesAtOnce()
 {
@@ -422,12 +430,13 @@ void UDroneSimSubsystem::Launch()
 	const FString Workdir = InProject(TEXT("Saved/DroneSim/betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
 	// Vol libre sans menu : dégâts réalistes.
 	const uint32 Damage = IsMenu() ? (uint32)Wanted.Damage : DS_DAMAGE_REALISTIC;
-	const bool bStarted = Require(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
+	const uint32 First = FliesAlone() ? DS_INPUT_CALLER : DS_INPUT_RADIO;
+	const bool bStarted = Require(Api->set_input_source(Session, 0, First))
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& Require(Api->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{
-		Source = DS_INPUT_RADIO;
+		Source = First;
 		Say(Damage != DS_DAMAGE_OFF && !Vehicle.can_be_damaged ? TEXT("Betaflight démarre. Ce drone ne peut pas s'abîmer") : TEXT("Betaflight démarre"), 5);
 	}
 }
@@ -508,7 +517,9 @@ void UDroneSimSubsystem::Update()
 	}
 
 	Api->get_radio_state(Session, &Radio);
-	const uint32 Next = Radio.connected ? DS_INPUT_RADIO : Source;
+	// Vol automatique : le jeu garde ses propres commandes, même si une manette est branchée.
+	static const bool bAlone = FliesAlone();
+	const uint32 Next = Radio.connected && !bAlone ? DS_INPUT_RADIO : Source;
 	if (Next != Source && Check(Api->set_input_source(Session, 0, Next)))
 	{
 		Source = Next;
