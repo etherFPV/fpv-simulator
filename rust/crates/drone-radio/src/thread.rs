@@ -3,7 +3,7 @@
 use crate::ARM_CHANNEL;
 use crate::assembler::{Assembler, Feed};
 use crate::calibration::Calibration;
-use crate::device::{DeviceId, scan};
+use crate::device::{DeviceId, DeviceInfo, scan};
 use crate::link::Link;
 use crate::mapper::{Mapper, Owner};
 use crate::shared::{Ack, RadioStatus, Shared};
@@ -45,6 +45,7 @@ impl RadioThread {
         let control = Arc::new(Control::default());
         let worker = Worker {
             id: calibration.device.clone(),
+            gamepad: false,
             mapper: Mapper::new(calibration),
             assembler: Assembler::default(),
             status: RadioStatus::default(),
@@ -124,6 +125,7 @@ impl Drop for RadioThread {
 
 struct Worker {
     id: DeviceId,
+    gamepad: bool,
     mapper: Mapper,
     assembler: Assembler,
     status: RadioStatus,
@@ -153,6 +155,7 @@ impl Worker {
 
     fn connect(&mut self) -> Option<Link> {
         let device = scan().ok()?.into_iter().find(|d| d.id == self.id);
+        self.gamepad = device.as_ref().is_some_and(DeviceInfo::is_gamepad);
         let opened = device.map(|d| Link::open(&d.path));
         self.status.access_denied = matches!(
             &opened,
@@ -172,7 +175,8 @@ impl Worker {
     }
 
     fn session(&mut self, mut link: Link) -> io::Result<()> {
-        self.status.grabbed = link.grab();
+        // Une manette sert aussi aux menus et à la pause : le jeu doit la lire en vol.
+        self.status.grabbed = !self.gamepad && link.grab();
         self.status.fuzz_cleared = link.clear_fuzz();
         self.assembler.raw = link.read_state()?;
         self.status.connected = true;
@@ -239,6 +243,8 @@ impl Worker {
         self.status.channels = self.status.connected.then(|| self.mapper.channels(&raw));
         self.status.owner = self.mapper.owner();
         self.status.arm_block = self.mapper.arm_block();
+        self.status.throttle_us = self.mapper.throttle().unwrap_or(0);
+        self.status.held_throttle_us = self.mapper.held_throttle().unwrap_or(0);
         self.shared.publish(&self.status, self.ack);
     }
 }

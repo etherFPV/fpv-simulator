@@ -87,6 +87,20 @@ fn calibration_of_another_device_is_refused() {
     ));
 }
 
+/// Options ouvre la pause : le même appui ne doit pas aussi armer.
+#[test]
+fn the_pause_button_never_flies() {
+    let dir = TempDir::new("options");
+    let pad = dualsense();
+    let mut cal = default_calibration(&pad).unwrap();
+    cal.arm = drone_radio::Switch::Toggle { button: 0x13b };
+    cal.save(&dir.0).unwrap();
+    assert!(matches!(
+        Calibration::load(&dir.0, &pad),
+        Err(CalibrationError::Invalid(_))
+    ));
+}
+
 #[test]
 fn device_without_four_axes_has_no_default() {
     let mut device = radio();

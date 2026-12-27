@@ -145,6 +145,11 @@ fn gamepad_wizard_finds_the_default_layout() {
         wizard.confirm().unwrap();
     }
     let mut raw = rest;
+    // Options ouvre la pause : elle ne s'apprend pas.
+    raw.set_button(0x13b, true);
+    wizard.observe(&raw);
+    assert_eq!(wizard.confirm(), Err(WizardError::NoMovement));
+    raw.set_button(0x13b, false);
     raw.set_button(TRIANGLE, true);
     wizard.observe(&raw);
     wizard.confirm().unwrap();

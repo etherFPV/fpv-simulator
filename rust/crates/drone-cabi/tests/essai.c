@@ -29,7 +29,7 @@ _Static_assert(sizeof(DsCapsule) == 72, "DsCapsule");
 _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
-_Static_assert(sizeof(DsRadioState) == 452, "DsRadioState");
+_Static_assert(sizeof(DsRadioState) == 460, "DsRadioState");
 _Static_assert(sizeof(DsContent) == 56, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 

@@ -5,7 +5,7 @@
 //! l'utilisateur valide, commande encore tenue.
 
 use crate::calibration::{Aux, AxisCal, Calibration, Switch};
-use crate::device::{DeviceInfo, STICK_AXES};
+use crate::device::{BTN_START, DeviceInfo, STICK_AXES};
 use crate::raw::RawState;
 use std::fmt;
 
@@ -253,7 +253,7 @@ impl CalibrationWizard {
         let gamepad = self.device.is_gamepad();
         let buttons = self.device.buttons.iter().copied();
         let mut moved: Vec<Switch> = buttons
-            .filter(|&b| raw.button(b) && !self.rest.button(b))
+            .filter(|&b| raw.button(b) && !self.rest.button(b) && !(gamepad && b == BTN_START))
             .map(|button| {
                 if gamepad {
                     Switch::Toggle { button }

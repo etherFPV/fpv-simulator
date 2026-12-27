@@ -17,6 +17,8 @@ const KEY_A: u16 = 30;
 const BTN_MOUSE: std::ops::Range<u16> = 0x110..0x118;
 const BTN_SOUTH: u16 = 0x130;
 const BTN_DIGITIZER: std::ops::Range<u16> = 0x140..0x150;
+/// Options sur une DualSense : ouvre la pause, donc ne pilote jamais.
+pub(crate) const BTN_START: u16 = 0x13b;
 /// Axes de manche. Après viennent les croix directionnelles, la pression, le tactile.
 pub(crate) const STICK_AXES: std::ops::Range<u16> = 0..16;
 /// Pointeur, écran tactile, pavé tactile, accéléromètre.

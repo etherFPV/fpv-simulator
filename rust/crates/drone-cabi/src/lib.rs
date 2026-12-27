@@ -533,7 +533,7 @@ unsafe extern "C" fn set_paused(s: *mut DsSession, paused: u32) -> i32 {
 
 unsafe extern "C" fn reset(s: *mut DsSession, seat: u32) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { with(s, seat, |s| s.order(|f| f.reset())) }
+    unsafe { with(s, seat, DsSession::reset) }
 }
 
 unsafe extern "C" fn set_damage(s: *mut DsSession, level: u32) -> i32 {
