@@ -357,7 +357,7 @@ Fichiers : `drone-runtime/src/journal.rs`, `tests/journal.rs`.
 - Météo illisible au rejeu : `Err(ReplayError::OtherVersion)`, jamais une fin de journal silencieuse.
 
 - [x] `a_windy_flight_replays_bit_for_bit` : le vol agité actuel, plus `rafales`, un changement de météo désarmé et un enregistrement commencé en vol.
-- [x] `a_flight_without_weather_writes_the_same_bytes` : empreinte du fichier égale à celle notée avant la tâche. `an_old_journal_still_replays` : journal écrit avant la tâche.
+- [x] `a_flight_without_weather_writes_the_same_bytes` : empreinte du fichier égale à celle notée avant la tâche. `an_old_journal_still_replays` (`tests/frozen.rs`) : journal écrit par le code d'avant la météo, a68b8fb.
 - [x] `a_forged_weather_is_refused` : vent de 300 m/s, scénario coupé, `shelter = 2`. Refus, sans panique.
 - [x] Rejeu identique quel que soit l'affichage. Écart : pas d'essai à 30, 60 et 144 images/s. Les vols de 30 s sont lus 200 fois par seconde, leur rejeu ne l'est jamais, et tous deux sont égaux au bit près.
 
@@ -418,6 +418,8 @@ Fichiers nouveaux : `Plugins/DroneSim/Source/DroneSim/Private/{DroneWeather.h, D
 - [x] Coupe séparée : `DroneSim.Brume`, `DroneSim.Reperes`, `DroneSim.SonDuVent`.
 - [x] (carte graphique : 5,34 à 5,39 ms avec `brume`, 5,24 à 5,25 ms avec `calme`, en médiane ; image de 5,8 ms) `rendu` avec `brume`, 1080p, machine calme : 60 images/s, 1,5 ms de carte graphique en plus au maximum (conception).
 
+Limite : les textes en vol sont seulement en français, comme le reste de l'affichage de vol. Le vent est annoncé « supposé ».
+
 Écarts : sans option, **aucune** météo au lieu de `calme` ; le vent annoncé, les repères et la brume se posent avant le vol. `essai-meteo` vole deux tours complets, `rafales` et `brume`, avec dix portiques et sans choc.
 
 ### Tâche B6 : menu
@@ -438,7 +440,7 @@ Fichiers : `drone-headless/src/hover.rs` ou un exemple voisin, `docs/etudes/2026
 | 6 m/s | 5,0° |
 | 8 m/s | 8,1° |
 
-- [x] (`docs/etudes/2026-12-27-meteo-vol.md` : écart sur les six lignes, nos drones se penchent trop) Stationnaire de `5inch-6s` (0,70 kg) et de `reference-5inch-6s` dans un vent uniforme de 4, 6 et 8 m/s. Traduire l'inclinaison en vent par la formule. « Proche » si l'écart est de 25 % au plus [supposé]. Ce sont d'autres drones : c'est un repère, pas un calage, et la traînée de nos fiches ne change pas ici.
+- [x] (`docs/etudes/2026-12-27-meteo-vol.md` : écart sur les six lignes, non tranché : une autre source publiée donne plus que nous) Stationnaire de `5inch-6s` (0,70 kg) et de `reference-5inch-6s` dans un vent uniforme de 4, 6 et 8 m/s. Traduire l'inclinaison en vent par la formule. « Proche » si l'écart est de 25 % au plus [supposé]. Ce sont d'autres drones : c'est un repère, pas un calage, et la traînée de nos fiches ne change pas ici.
 - [x] Repères de la conception : dérive en 5 s, manches lâchés, en Acro : 4 à 8 m à 3 m/s, 8 à 17 m à 6 m/s. Vitesses de rotation en stationnaire dans `venteux` : plus de 20 °/s est signalé comme sans doute exagéré.
 - [x] Le même stationnaire avec une onde minimale de 0,5 puis 0,25 m : écart écrit (constat 6).
 - [ ] `verifier.sh complet` : mesure `cout budget` de `weather` ajoutée, p99 sous 10 µs ; pas complet avec `venteux` sous 60 µs ; cadence avec Betaflight inchangée.
