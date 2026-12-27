@@ -202,6 +202,7 @@ struct LargeTriangles<'a> {
     apart: Vec<Large>,
     spread: usize,
     checks: usize,
+    max_checks: usize,
 }
 
 impl<'a> LargeTriangles<'a> {
@@ -214,6 +215,7 @@ impl<'a> LargeTriangles<'a> {
             apart: vec![],
             spread: 0,
             checks: 0,
+            max_checks: MAX_CHECKS,
         }
     }
 
@@ -374,7 +376,7 @@ impl<'a> LargeTriangles<'a> {
             return Ok(());
         }
         self.checks += list.len() / SORTED_PER_CHECK;
-        if self.checks > MAX_CHECKS {
+        if self.checks > self.max_checks {
             return Err(DscolError::TooLong);
         }
         if 2.0 * half <= CELL_M {
@@ -480,4 +482,40 @@ fn axes(place: &Instance) -> [Point; 3] {
         ],
     ]
     .map(|axis| axis.map(|v| v * place.scale))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Le contrôle s'arrête au nombre d'opérations permis : pas d'horloge, donc le même résultat
+    /// sur une machine chargée.
+    #[test]
+    fn the_check_stops_at_its_limit() {
+        let wall = Mesh {
+            vertices: vec![[0.0, -25.0, 0.0], [0.0, 25.0, 0.0], [0.0, 25.0, 1.0]],
+            triangles: vec![[0, 1, 2]],
+            triangle_materials: vec![0],
+        };
+        let place = |k: u32| Instance {
+            mesh: 0,
+            object_id: u64::from(k) + 1,
+            position: [1e-4 * f64::from(k), 0.0, 0.0],
+            rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+            scale: 1.0,
+        };
+        let scene = Scene {
+            meshes: vec![wall],
+            instances: (0..300).map(place).collect(),
+            ..Default::default()
+        };
+        let run = |max_checks| {
+            let mut large = LargeTriangles::new(&scene, Counts::default(), 0);
+            large.max_checks = max_checks;
+            large.check((0..300).map(|k| (k, 0)).collect())
+        };
+        // Accusé à raison, ou arrêté avant d'accuser qui que ce soit.
+        assert!(matches!(run(MAX_CHECKS), Err(DscolError::TooDense { .. })));
+        assert_eq!(run(100), Err(DscolError::TooLong));
+    }
 }

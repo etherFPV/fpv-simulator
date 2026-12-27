@@ -128,17 +128,26 @@ fn stacked_large_triangles_are_refused_and_named() {
     ));
 }
 
-/// Des triangles immenses et serrés, partout : le contrôle lui-même ne doit pas durer.
+/// Temps processeur de ce fil, en secondes : l'attente d'un cœur occupé ailleurs n'y compte pas.
+fn cpu_s() -> f64 {
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    let nanoseconds: f64 = stat.split(' ').next().unwrap().parse().unwrap();
+    nanoseconds * 1e-9
+}
+
+/// Des triangles immenses et serrés, partout : durée du refus. Lancer comme le suivant.
 #[test]
+#[ignore = "mesure"]
 fn a_scene_too_long_to_check_is_refused() {
     let mut huge = hedges(5_000, |k| [0.02 * k as f64, 0.0, 0.0]);
     for i in &mut huge.instances {
         i.scale = 200.0;
     }
-    let start = std::time::Instant::now();
-    // Le contrôle s'arrête : aucun objet n'est accusé à tort.
+    let (start, cpu) = (std::time::Instant::now(), cpu_s());
     assert_eq!(huge.check_cost(), Err(DscolError::TooLong));
-    assert!(start.elapsed().as_secs_f64() < 4.0);
+    let cpu = cpu_s() - cpu;
+    println!("refus : {:?}, processeur {cpu:.2} s", start.elapsed());
+    assert!(cpu < 4.0, "{cpu} s");
 }
 
 /// Pire cas permis. Lancer avec `--release --ignored --nocapture`.
@@ -154,14 +163,15 @@ fn cost_of_the_largest_scene() {
             place(u64::from(k) + 1, at, 1.0)
         });
         let s = scene(sheet(31, step), many.collect());
-        let start = std::time::Instant::now();
+        let (start, cpu) = (std::time::Instant::now(), cpu_s());
         s.check_cost().unwrap();
+        let cpu = cpu_s() - cpu;
         let placed = s.meshes[0].triangles.len() * s.instances.len();
         println!(
-            "{placed} triangles posés, côté {step} m : {:?}",
+            "{placed} triangles posés, côté {step} m : {:?}, processeur {cpu:.2} s",
             start.elapsed()
         );
-        assert!(start.elapsed().as_secs_f64() < 2.0);
+        assert!(cpu < 2.0, "{cpu} s");
     }
 }
 

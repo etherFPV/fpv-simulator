@@ -5,7 +5,7 @@ retries = 0
 
 # Essais lourds qui jugent leur propre durée : seuls, sinon les autres essais faussent la mesure.
 [[profile.default.overrides]]
-filter = "test(=a_scene_too_long_to_check_is_refused) | test(=a_huge_document_is_refused_quickly)"
+filter = "test(=a_huge_document_is_refused_quickly)"
 threads-required = "num-test-threads"
 
 # Essais avec le vrai Betaflight, chacun dans son réseau isolé (isoler.sh).
@@ -13,3 +13,7 @@ threads-required = "num-test-threads"
 slow-timeout = { period = "60s", terminate-after = 2 }
 test-threads = 5
 fail-fast = false
+
+[[profile.sitl.overrides]]
+filter = "test(=a_scene_too_long_to_check_is_refused) | test(=cost_of_the_largest_scene)"
+threads-required = "num-test-threads"
