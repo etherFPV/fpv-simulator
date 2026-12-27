@@ -71,7 +71,7 @@ impl Header {
         let v: Value = serde_json::from_slice(bytes).ok()?;
         let id: Vec<u8> = serde_json::from_value(v["world"].clone()).ok()?;
         let config = SimConfig {
-            params: DroneParams::from_toml(v["params"].as_str()?).ok()?,
+            params: DroneParams::from_recorded(v["params"].as_str()?).ok()?,
             world,
             env: Environment::default(),
             wind: DVec3::ZERO,
@@ -622,5 +622,15 @@ mod tests {
         write_block(&mut file, TICKS, &[0, 0]).unwrap();
         let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
         assert_eq!(replay.run_to_end(), Ok(2));
+    }
+
+    /// La règle d'identifiant vaut pour un contenu nouveau : un vieux vol garde sa fiche.
+    #[test]
+    fn a_flight_of_an_oddly_named_drone_is_still_replayed() {
+        let mut config = sim().config().clone();
+        config.params.identity.drone_id = "Mon drone".into();
+        let header = Header::new(&config, [0; 32]);
+        let (read, _) = Header::read(&header.0, World::flat(0.0)).unwrap();
+        assert_eq!(read.params, config.params);
     }
 }

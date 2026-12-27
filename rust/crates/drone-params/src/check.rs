@@ -203,8 +203,6 @@ pub fn file(f: &File) -> Check {
     text("frame", &f.frame, "FLU")?;
     text("origin", &f.origin, "cg")?;
     above("rho_ref_kg_m3", f.rho_ref_kg_m3, 0.0, 100.0)?;
-    content_id::ContentId::new(&f.identity.drone_id)
-        .map_err(|e| bad("identity.drone_id", e.to_string()))?;
 
     let b = &f.body;
     above("body.mass_kg", b.mass_kg, 0.005, 50.0)?;
