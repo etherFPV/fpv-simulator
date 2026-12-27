@@ -50,6 +50,8 @@ pub const DS_EVENT_RADIO: u32 = 12;
 /// Hélice abîmée. `object` : rang du rotor ; `data` : fraction manquante de la pale avant et
 /// après, énergie du choc en joules, point dans le corps, vitesse d'approche, rang de la pale.
 pub const DS_EVENT_DAMAGE: u32 = 13;
+/// Le drone a armé ou bougé juste après `set_damage` ou `repair` : demande ignorée.
+pub const DS_EVENT_REFUSED: u32 = 14;
 
 /// Les chocs n'abîment rien.
 pub const DS_DAMAGE_OFF: u32 = 0;

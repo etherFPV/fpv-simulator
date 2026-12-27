@@ -167,7 +167,16 @@ fn thrust_never_falls_below_the_floor() {
     for n in 1..=100 {
         play(&mut d, &p, &hard, 30);
         d.apply(&p, &mut worn);
-        let left = worn.rotors[1].prop.kf / p.rotors[1].prop.kf;
+        let (w, new) = (&worn.rotors[1].prop, &p.rotors[1].prop);
+        let left = w.kf / new.kf;
+        for (w, new) in [
+            (w.kq, new.kq),
+            (w.lambda, new.lambda),
+            (w.kh, new.kh),
+            (w.km, new.km),
+        ] {
+            assert!((w / new - left).abs() < 1e-9);
+        }
         let expected = [2.0 / 3.0, 0.45][usize::from(n > 1)];
         assert!((left - expected).abs() < 1e-9, "après {n} chocs : {left}");
     }

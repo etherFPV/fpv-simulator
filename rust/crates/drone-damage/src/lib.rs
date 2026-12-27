@@ -5,7 +5,7 @@
 //! puis [`Damage::apply`] si un dégât a changé. L'effet agit donc au pas suivant.
 mod zone;
 
-use drone_core::{Fields, Touches};
+use drone_core::{Fields, Touch, Touches};
 use drone_params::{DamageParams, DroneParams};
 use glam::DVec3;
 pub use zone::{Place, place};
@@ -135,7 +135,7 @@ impl Damage {
 
     /// Drone neuf, au réglage demandé.
     pub fn renew(&mut self, p: &DroneParams, level: Level) {
-        let life = self.life + 1;
+        let life = self.life.wrapping_add(1);
         *self = Self::new(p, level, self.seed);
         self.life = life;
         self.draw_limits(p);
@@ -157,17 +157,23 @@ impl Damage {
         let Some(d) = p.damage.as_ref().filter(|_| self.is_on()) else {
             return;
         };
-        for t in touches.as_slice().iter().filter(|t| t.speed >= MIN_SPEED) {
+        for t in touches.as_slice() {
             // Les boîtes viennent avant les rotors.
-            let Some(hit) = t.part.checked_sub(p.boxes.len()) else {
-                continue;
-            };
-            let hit = &mut self.hits[hit];
-            if t.energy > hit.energy {
-                (hit.point, hit.speed) = (t.point, t.speed);
+            if let Some(rotor) = t.part.checked_sub(p.boxes.len()) {
+                self.add(d, rotor, t);
             }
-            hit.energy += d.blade_share * t.energy;
         }
+    }
+
+    fn add(&mut self, d: &DamageParams, rotor: usize, t: &Touch) {
+        if t.speed < MIN_SPEED {
+            return;
+        }
+        let hit = &mut self.hits[rotor];
+        if t.energy > hit.energy {
+            (hit.point, hit.speed) = (t.point, t.speed);
+        }
+        hit.energy += d.blade_share * t.energy;
     }
 
     /// Fin d'un pas de 1 ms : dégâts nouveaux, au plus un par hélice.
@@ -257,7 +263,7 @@ impl Damage {
             f.u32(&mut s.quiet);
             f.u32(&mut s.blade);
             // Un fichier abîmé ne doit pas désigner une pale qui n'existe pas.
-            s.blade = s.blade.min(MAX_BLADES as u32 - 1);
+            s.blade = s.blade.min(self.limits.blades.max(1) as u32 - 1);
         }
         if self.life != life {
             self.draw_limits(p);
@@ -283,4 +289,96 @@ fn luck(seed: u64, life: u64, part: usize) -> f64 {
         .iter()
         .fold(0u64, |w, b| w << 8 | u64::from(*b));
     (word >> 11) as f64 / (1u64 << 52) as f64 - 1.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params() -> DroneParams {
+        DroneParams::from_toml(include_str!("../../../../config/drones/5inch-6s.toml")).unwrap()
+    }
+
+    fn new(p: &DroneParams) -> Damage {
+        Damage::new(p, Level::Simplified, 1)
+    }
+
+    /// Un pas pendant lequel l'hélice 0 reçoit `energy` joules, pour la pale.
+    fn hit(d: &mut Damage, p: &DroneParams, energy: f64, speed: f64) -> bool {
+        let sheet = p.damage.as_ref().unwrap();
+        let touch = Touch {
+            part: p.boxes.len(),
+            point: DVec3::X,
+            normal: DVec3::NEG_X,
+            speed,
+            impulse: 1.0,
+            energy: energy / sheet.blade_share,
+            object_id: 1,
+        };
+        d.add(sheet, 0, &touch);
+        d.finish_step(p)[0].is_some()
+    }
+
+    fn wait(d: &mut Damage, p: &DroneParams, steps: usize) {
+        for _ in 0..steps {
+            assert_eq!(d.finish_step(p), [None; 4]);
+        }
+    }
+
+    fn copy(from: &mut Damage, into: &mut Damage, p: &DroneParams) {
+        let mut words = [0; 64];
+        from.visit(&mut Fields::save(&mut words), p);
+        into.visit(&mut Fields::load(&mut words), p);
+    }
+
+    /// 0,2 J deux fois : rien si ce sont deux chocs, un dégât si c'est le même.
+    #[test]
+    fn a_shock_ends_after_20_ms_without_contact() {
+        let p = params();
+        for (steps, same) in [(19, true), (20, false)] {
+            let mut d = new(&p);
+            assert!(!hit(&mut d, &p, 0.2, 2.0));
+            wait(&mut d, &p, steps);
+            assert_eq!(hit(&mut d, &p, 0.2, 2.0), same, "{steps} ms");
+        }
+    }
+
+    #[test]
+    fn a_shock_goes_on_after_a_checkpoint() {
+        let p = params();
+        for (before, after, same) in [(10, 9, true), (10, 10, false)] {
+            let mut d = new(&p);
+            hit(&mut d, &p, 0.2, 2.0);
+            wait(&mut d, &p, before);
+            let mut again = new(&p);
+            copy(&mut d, &mut again, &p);
+            wait(&mut again, &p, after);
+            assert_eq!(hit(&mut again, &p, 0.2, 2.0), same);
+        }
+    }
+
+    #[test]
+    fn slow_contacts_are_not_shocks() {
+        let p = params();
+        assert!(!hit(&mut new(&p), &p, 1.0, 0.29));
+        assert!(hit(&mut new(&p), &p, 1.0, 0.31));
+    }
+
+    /// Fichier forgé : pale inexistante, compteur au maximum.
+    #[test]
+    fn absurd_fields_never_panic() {
+        let p = params();
+        let mut d = new(&p);
+        d.shocks[0] = Shock {
+            energy: 0.2,
+            blade: u32::MAX,
+            ..Shock::default()
+        };
+        d.life = u64::MAX;
+        let mut again = new(&p);
+        copy(&mut d, &mut again, &p);
+        assert!(hit(&mut again, &p, 1.0, 2.0));
+        again.renew(&p, Level::Simplified);
+        assert_eq!(again.blades(0), [0.0; 3]);
+    }
 }
