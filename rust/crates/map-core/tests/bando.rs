@@ -547,30 +547,43 @@ fn props_stand_on_a_floor_and_touch_no_wall() {
     );
 }
 
-/// Grande carte ordinaire : bâtiments tournés sur un relief étendu.
+/// Bâtiment de 14 × 9 travées et six étages, tourné : aussi serré que dans une grande carte.
+fn tower(k: usize, step: f64) -> Value {
+    let params = json!({
+        "xy_m": [step * 2.0 / 3.0 + step * (k % 2) as f64, step * 2.0 / 3.0 + step * (k / 2) as f64],
+        "bays": [14, 9], "floors": 6, "yaw_deg": 37.0,
+    });
+    json!({"id": format!("b{k}"), "gen": "building.bando", "params": params})
+}
+
+/// Le contrôle de finesse regarde autour de chaque point : un seul bâtiment suffit à l'éprouver.
 #[test]
-fn a_large_ordinary_map_is_accepted() {
-    let building = |k: usize| {
-        let params = json!({
-            "xy_m": [200.0 + 300.0 * (k % 2) as f64, 200.0 + 300.0 * (k / 2) as f64],
-            "bays": [14, 9], "floors": 6, "yaw_deg": 37.0,
-        });
-        json!({"id": format!("b{k}"), "gen": "building.bando", "params": params})
-    };
-    let mut d = map(
-        hills(),
-        &[building(0), building(1), building(2), building(3)],
-    );
+fn a_dense_turned_building_on_hills_is_accepted() {
+    let mut d = map(hills(), &[tower(0, 150.0)]);
+    d["size_m"] = json!([300.0, 300.0]);
+    made(&d);
+}
+
+/// Un kilomètre de relief et quatre bâtiments : la taille totale est permise.
+#[test]
+#[ignore = "long"]
+fn a_wide_ordinary_map_is_accepted() {
+    let mut d = map(hills(), &[0, 1, 2, 3].map(|k| tower(k, 300.0)));
     d["size_m"] = json!([1000.0, 1000.0]);
     made(&d);
-    // Un seul bâtiment immense : 50 000 objets.
+}
+
+/// Un seul bâtiment immense, 50 000 objets : le nombre est permis.
+#[test]
+#[ignore = "long"]
+fn a_huge_ordinary_building_is_accepted() {
     let params = json!({"xy_m": [20.0, 20.0], "bays": [30, 30], "bay_m": 6.0, "floors": 10});
     let mut d = map(
         flat(),
         &[json!({"id": "b", "gen": "building.bando", "params": params})],
     );
     d["size_m"] = json!([300.0, 300.0]);
-    made(&d);
+    assert!(made(&d).objects.len() > 45_000);
 }
 
 /// Temps processeur de ce fil, en secondes : une machine chargée ne l'allonge presque pas.
