@@ -87,12 +87,13 @@ Restent à faire : le générateur ne sait pas encore si le départ ou un portiq
 Lumière du ciel réglée par la carte, une lumière douce par pièce. `scripts/unreal.sh essai-interieur`.
 - [x] Décollage du sol, passage de la porte puis sous la table, sans choc.
 - [x] Pièce fermée sans luminaire presque noire.
-- [ ] 60 s de vol à 1080p sur la 890M : p99 à 16,6 ms au plus, machine au repos.
+- [x] 60 s de vol à 1080p sur la 890M : p99 à 16,6 ms au plus, machine au repos.
 
 Faits (27/12/2026) :
 - Le petit drone, avec le vrai Betaflight, décolle, passe la porte, descend sous la table, fait demi-tour et revient par le même chemin : 4 traversées, 0 choc, 14 s. Même résultat dans la pièce sans lampes.
 - Clarté moyenne au milieu de l'image, juste après la porte : 0,63 avec les plafonniers, 0 sans. L'essai la contrôle.
 - Vue à 5 cm d'un mur : rien de percé.
+- Fluidité, 60 s en 1080p, version finale : médiane 6,8 ms, p99 11,9 ms, une image à 118 ms ; carte graphique 7,1 ms au p99. D'autres programmes tournaient : la machine n'était pas au repos, ce qui ne peut que ralentir. Deux mesures d'avant la relecture : 14,4 ms, et 23,2 ms sous plus forte charge.
 
 Décisions :
 
@@ -105,4 +106,4 @@ Décisions :
 | Le jeu compte seulement les passages dans le sens du portique ; l'essai note aussi les autres | L'ordre et le sens d'un parcours viendront avec les règles de course |
 
 ### Fin
-- [ ] `scripts/verifier.sh complet`, relecture indépendante, demande de fusion.
+- [x] `scripts/verifier.sh complet`, relecture indépendante, demande de fusion.
