@@ -1,0 +1,12 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Etape 0 : pont Rust",
+	"Description": "Essai jetable : charge la bibliothèque Rust.",
+	"Category": "Simulation",
+	"CreatedBy": "etherFPV",
+	"Modules": [
+		{ "Name": "Etape0Pont", "Type": "Runtime", "LoadingPhase": "Default", "PlatformAllowList": [ "Linux" ] }
+	]
+}

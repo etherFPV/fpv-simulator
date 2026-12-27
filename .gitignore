@@ -36,3 +36,7 @@ travail/
 
 # Index local de graft
 /graft/
+
+# Créé par l'éditeur, contient un jeton local
+/essais/etape0/unreal/Config/
+/essais/etape0/unreal/Content/

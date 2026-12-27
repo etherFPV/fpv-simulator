@@ -74,7 +74,7 @@ fn version_is_one() { assert_eq!(e0_version(), 1); }
 Run: `cargo test` → 1 test réussi. `cargo build --release && nm -D target/release/libetape0.so | grep e0_version` → symbole présent.
 
 - [ ] **Step 3:** Créer le projet : `Etape0.uproject` (association 5.9, plugin `Etape0Pont` activé), cibles `Etape0` et `Etape0Editor` avec `BuildSettingsVersion.V8` et `EngineIncludeOrderVersion.Unreal5_9`, module de jeu vide. Plugin de type `Runtime`, chargement `Default`. `StartupModule` lit le chemin dans la variable `ETAPE0_LIB`, appelle `FPlatformProcess::GetDllHandle`, puis `GetDllExport` ; la commande `Etape0.Version` écrit `Etape0 version=1` au journal. Bibliothèque absente : erreur au journal, sans plantage.
-- [ ] **Step 4:** Écrire `build-plugin.sh` : dans `steam-run`, `"$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh" Etape0Editor Linux Development -Project=<chemin absolu>/Etape0.uproject -WaitMutex`. `UE_ROOT` vaut `$HOME/UnrealEngine/5.9` par défaut.
+- [ ] **Step 4:** Écrire `build-plugin.sh` : dans `steam-run`, `"$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh" Etape0Editor Linux Development -Project=<chemin absolu>/Etape0.uproject -WaitMutex -NoHotReloadFromIDE -NoUBA`. `UE_ROOT` vaut `$HOME/UnrealEngine/5.9` par défaut.
 
 Run: `essais/etape0/scripts/build-plugin.sh` → `Result: Succeeded` et `libUnrealEditor-Etape0Pont.so` présent.
 
@@ -82,7 +82,7 @@ En cas d'échec : lire la première erreur, corriger l'environnement (bibliothè
 
 - [ ] **Step 5:** `run.sh` fixe `ETAPE0_LIB` et l'environnement de `scripts/editor.sh`, puis lance l'éditeur sur le projet avec les arguments reçus.
 
-Run: `essais/etape0/scripts/run.sh -nullrhi -unattended -nosplash -ExecCmds="Etape0.Version,Quit"` → journal contenant `Etape0 version=1`, code retour 0. Relancer avec `ETAPE0_LIB=/inexistant` → erreur au journal, pas de plantage.
+Run: `essais/etape0/scripts/run.sh -nullrhi -unattended -nosplash -ExecCmds="Etape0.Version,QUIT_EDITOR"` → journal contenant `Etape0 version=1`, code retour 0. Relancer avec `ETAPE0_LIB=/inexistant` → erreur au journal, pas de plantage.
 
 - [ ] **Step 6:** Commit `etape 0 : plugin Unreal chargeant une bibliothèque Rust`.
 
