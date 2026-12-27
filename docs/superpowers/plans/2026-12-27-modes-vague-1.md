@@ -198,20 +198,25 @@ Essais :
 Commandes : `scripts/unreal.sh compiler`, `essai-chrono`, `essai-recommencer`, `essai-menus`, `essai`, puis `scripts/verifier.sh complet`. **Relecture 2, fusion : le jeu a un vrai chronomètre.**
 # Lot B : profil et records
 ## Tâche 5 : crate `drone-profile`
-Fichiers : `rust/crates/drone-profile/{Cargo.toml, src/{lib,record,ghost}.rs, tests/{records,ghost}.rs}`. Dépendances : `doc-store`, `serde_json`, `blake3`, `glam`. Elle ne dépend pas de `drone-rules` : A et B avancent sans s'attendre ; la conversion est dans la tâche 7.
+Fichiers : `rust/crates/drone-profile/{Cargo.toml, src/{lib,error,record,ghost}.rs, tests/{records,ghost}.rs}`. Dépendances : `content-id`, `doc-store`, `serde`, `serde_json`, `blake3`, `glam`. Elle ne dépend pas de `drone-rules` : A et B avancent sans s'attendre ; la conversion est dans la tâche 7.
 ```rust
 /// Tout doit être égal pour comparer deux temps. Champs publics, `String` sauf indication.
 pub struct Conditions {
-    map_hash, rules_blake3, params_blake3, physics_version, flight, device,
+    map_hash, rules_blake3, params_blake3, physics_version,
+    flight,                                     // "acro" ou "assisted"
+    device,                                     // RADIO ou GAMEPAD, sinon refusé
     world,                                      // "etherfpv.base/terre", ou empreinte du milieu
-    weather: WeatherKey,                        // empreinte du scénario, graine, abri
-    damage, damage_hash: Option<String>,        // None si désactivés
+    weather: Option<WeatherKey>,                // None : aucune météo, ou `calme`
+    damage,                                     // DAMAGE_OFF, ou nom du réglage
+    damage_hash: Option<String>,                // sans effet si désactivés
 }
 impl Conditions { pub fn key(&self) -> String }  // 64 chiffres hexadécimaux : nom du document
+pub struct WeatherKey { scenario_blake3: String, seed: u64, shelter: f64 }
 /// Affichés, jamais comparés.
 pub struct Labels { mode, map, map_version, drone, weather: String, throttle_limit, angle_limit: Option<String> }
 pub enum Best { Lap, ThreeLaps }
-pub struct Record { ns: u64, unix_s: u64, splits_ns: Vec<u64>, ranked: bool, unranked: Vec<String>, ghost: Option<String>, labels: Labels }
+pub enum Reason { Slowed, Frozen, Damage, Weather, World, Device, Mode }
+pub struct Record { ns: u64, unix_s: u64, splits_ns: Vec<u64>, unranked: Vec<Reason>, ghost: Option<String>, labels: Labels }   // `ranked()` : `unranked` vide ; `ghost` rempli par `submit`
 impl Profile {
     /// `<root>/profiles/<id>/`. Les notes disent ce qui a été mis de côté.
     pub fn open(root: &Path, id: &str) -> Result<(Self, Vec<Notice>), ProfileError>;
@@ -227,15 +232,18 @@ impl Ghost {
 }
 ```
 - Un document `doc-store` par clé : un fichier abîmé n'en touche qu'un. Dernière révision illisible : la précédente sert, avec une note. Rien n'est effacé.
+- Une fiche écrite par un jeu plus récent n'est ni lue ni remplacée : `submit` rend `ProfileError::Newer`, les autres fiches marchent. Tout champ ajouté à la fiche augmente son schéma.
+- Deux jeux ouverts : `submit` relit le disque et compare avant d'écrire ; `best` rend le dernier état lu.
 - Le fantôme s'écrit d'abord (`ghosts/<empreinte>.dsghost`, fichier temporaire puis renommage), le record ensuite.
-- Vent, dégâts ou autre monde : record étiqueté sous sa propre clé. Ralenti, gelé ou au clavier : refusé par `submit`. Aucune météo : même clé que `calme`.
+- Vent, dégâts ou autre monde : record étiqueté sous sa propre clé. Ralenti, gelé ou au clavier : refusé par `submit` (`ProfileError::Refused`). Aucune météo : même clé que `calme`.
 Essais :
-- [ ] `each_condition_separates` : pour chacun des dix champs, une seule valeur changée donne une autre clé. Dégâts désactivés avec ou sans `damage_hash` dans la fiche : même clé. Échoue si un champ est oublié.
-- [ ] `labels_do_not_separate` : autre version de carte à `map_hash` égal : même record. Un temps égal garde le premier.
-- [ ] `cut_during_a_save` : écriture coupée après le fantôme, puis après le fichier temporaire : l'ancien record se lit, entier. Échoue si le record précède le fantôme.
-- [ ] `damaged_document` : octets changés dans la dernière révision : la précédente revient, note présente, fichier toujours là.
-- [ ] `ghost_within_one_centimetre` : trajectoire à 40 m/s et 80 m/s² : écart < 1 cm à 1 000 instants pris entre deux poses ; attitude < 0,5°. Échoue avec 20 poses par seconde.
-- [ ] Dossiers d'essai dans un dossier temporaire du système : `doc-store` refuse un dépôt git relié à un serveur, donc aussi `travail/`.
+- [x] `each_condition_separates` : pour chacun des dix champs et des trois de la météo, une seule valeur changée donne une autre clé. Dégâts désactivés avec ou sans `damage_hash` dans la fiche : même clé. Échoue si un champ est oublié.
+- [x] `labels_do_not_separate` : autre version de carte à `map_hash` égal : même record. Un temps égal garde le premier.
+- [x] `cut_during_a_save` : écriture coupée après le fantôme, puis après le fichier temporaire : l'ancien record se lit, entier. Échoue si le record précède le fantôme.
+- [x] `damaged_document` : octets changés dans la dernière révision : la précédente revient, note présente, fichier toujours là.
+- [x] `ghost_within_one_centimetre` : trajectoire à 40 m/s et 80 m/s² : écart < 1 cm à 1 000 instants pris entre deux poses ; attitude < 0,5°. Échoue avec 20 poses par seconde.
+- [x] Ajoutés : `a_newer_document_is_left_alone`, `two_games_keep_the_best_time` (huit profils ouverts ensemble), `the_key_never_changes`, `only_honest_times_are_kept`, `a_damaged_ghost_is_said`.
+- [x] Dossiers d'essai dans un dossier temporaire du système : `doc-store` refuse un dépôt git relié à un serveur, donc aussi `travail/`.
 Commande : `scripts/verifier.sh`. Fusion possible seule.
 # Lot P : pilote automatique
 ## Tâche 6 : crate `drone-pilot`
