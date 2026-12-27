@@ -43,10 +43,10 @@ Référence : capture de mouvement, jamais l'accéléromètre, filtré par Betaf
 4. Le drone mesuré (870 g, 2020 KV) n'est pas celui du jeu (700 g, 1900 KV) : seuls des rapports sans dimension se transposent.
 
 ## Tâches
-- [ ] 1. Outil `drone-compare` : lecture des CSV, recalage, rejeu par `drone_core::step`, erreurs par régime, références triviales. Essais : un vol fabriqué par notre modèle redonne une erreur nulle ; un décalage d'horloge ou un repère faux est retrouvé.
-- [ ] 2. Fiche du drone TII, écart actuel par vol et par régime.
-- [ ] 3. Causes classées, terme par terme.
-- [ ] 4. Calage sur les vols de calage, puis **une** lecture des vols de contrôle par changement proposé.
-- [ ] 5. Report sur le drone du jeu, provenance, empreinte, essais, coût du pas.
-- [ ] 6. Étude du propwash, sans code.
-- [ ] 7. Fiche publique et contrôle complet.
+- [x] 1. Outil `drone-compare` : lecture des CSV, recalage, rejeu par `drone_core::step`, erreurs par régime, références triviales. Essais : un vol fabriqué par notre modèle redonne une erreur nulle ; un décalage d'horloge ou un repère faux est retrouvé.
+- [x] 2. Fiche du drone TII, écart actuel par vol et par régime.
+- [x] 3. Causes classées, terme par terme.
+- [x] 4. Calage sur les vols de calage, puis **une** lecture des vols de contrôle par changement proposé. Écart : deux lectures pour les coefficients gardés, voir la fiche.
+- [x] 5. Report sur le drone du jeu, provenance, empreinte, essais, coût du pas.
+- [x] 6. Étude du propwash, sans code.
+- [x] 7. Fiche publique et contrôle complet.

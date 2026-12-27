@@ -1,6 +1,7 @@
 # Drone des vols TII Racing (CC BY 4.0, Bosello et al., 2024), pour `drone-compare` seulement.
-# Masse, KV, diagonale et hélice : article et liste des pièces. Coefficients avant calage :
-# ceux du 5 pouces du jeu, mis à l'échelle du diamètre. Repère : centre de la capture.
+# Masse, KV, diagonale et hélice : article et liste des pièces. kf, kq, R et I0 : banc publié du
+# même moteur et de la même hélice. λ, kh, kM, CdA vertical et inertie : ajustés sur 24 vols, voir
+# docs/etudes/2026-12-27-calage-vols-reels.md. La révision 1 est l'état avant calage.
 format = "drone-physics"
 schema = 1
 frame = "FLU"
@@ -9,18 +10,18 @@ rho_ref_kg_m3 = 1.225       # air de référence de kf et kq
 
 [identity]
 drone_id = "drone/tii-racing"
-drone_rev = 1
+drone_rev = 2
 generator = "drone-calc 0.1.0"
 sheet_blake3 = ""
-params_blake3 = "93e534d2a482d025ea00c374504c73868dea5bcd1e0d9ca8bfe92460a69156a9"
+params_blake3 = "d56735000a2262ca69c6651c4ae9e2feb430071c6c8a615f5a2fd865b0e7675a"
 
 [body]
 mass_kg = 0.87
-inertia_kg_m2 = [[1.99e-03, 0.0, 0.0], [0.0, 2.61e-03, 0.0], [0.0, 0.0, 3.85e-03]]
+inertia_kg_m2 = [[4.46e-3, 0.0, 0.0], [0.0, 5.19e-3, 0.0], [0.0, 0.0, 5.42e-3]]
 frame_origin_m = [0.0, 0.0, -0.01]   # origine du châssis vue du centre de gravité
 imu_pos_m = [0.0, 0.0, 0.0]
 cop_m = [0.0, 0.0, 0.0]      # centre de poussée du châssis
-cda_m2 = [0.010, 0.010, 0.025]
+cda_m2 = [0.010, 0.010, 0.023]
 c2_n_m_s2 = 1.0e-5
 
 [battery]
@@ -38,18 +39,18 @@ esc_delay_s = 0.00025
 
 [motor.a]
 kv_rad_s_v = 211.534        # 2020 tr/min/V
-r_eff_ohm = 0.18
-i0_a = 1.2
+r_eff_ohm = 0.168
+i0_a = 1.6
 i_drive_max_a = 45.0        # courant moteur, minimum moteur et ESC
 i_brake_max_a = 20.0
 
 [prop.a]
 diameter_m = 0.1295
-kf_n_s2 = 1.643e-06
-kq_n_m_s2 = 1.94e-08
-lambda_n_s2_m = 6.361e-05
-kh_n_s2_m2 = 0.005719
-km_n_s2 = 7.568e-06
+kf_n_s2 = 1.78e-6
+kq_n_m_s2 = 2.21e-8
+lambda_n_s2_m = 4.67e-5
+kh_n_s2_m2 = 8.13e-3
+km_n_s2 = 5.05e-6
 v_perp_max_m_s = 25.0       # borne de v⊥ dans les termes kh et kM
 j = [-0.3, 0.0, 0.45, 0.9, 1.5]
 ct = [1.15, 1.0, 0.6, 0.0, -0.9]

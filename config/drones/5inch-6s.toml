@@ -1,4 +1,5 @@
-# Drone d'exemple, 5 pouces 6S. Valeurs provisoires, non calées sur un vrai drone.
+# Drone d'exemple, 5 pouces 6S. Valeurs provisoires. Seuls λ, kh et kM viennent de vrais vols, ceux
+# d'un autre 5 pouces : docs/etudes/2026-12-27-calage-vols-reels.md.
 format = "drone-physics"
 schema = 1
 frame = "FLU"
@@ -7,10 +8,10 @@ rho_ref_kg_m3 = 1.225       # air de référence de kf et kq
 
 [identity]
 drone_id = "drone/generic-5in-6s"
-drone_rev = 3
+drone_rev = 4
 generator = "drone-calc 0.1.0"
 sheet_blake3 = ""
-params_blake3 = "637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8"
+params_blake3 = "e3b3d50c76b03c777022898f3b4134bb467936456b1a89546bc4bfa3e1c3694c"
 
 [body]
 mass_kg = 0.70
@@ -45,9 +46,9 @@ i_brake_max_a = 20.0
 diameter_m = 0.127
 kf_n_s2 = 1.52e-6
 kq_n_m_s2 = 1.76e-8
-lambda_n_s2_m = 6.0e-5
-kh_n_s2_m2 = 5.5e-3
-km_n_s2 = 7.0e-6
+lambda_n_s2_m = 4.06e-5
+kh_n_s2_m2 = 7.2e-3
+km_n_s2 = 4.3e-6
 v_perp_max_m_s = 25.0       # borne de v⊥ dans les termes kh et kM
 j = [-0.3, 0.0, 0.45, 0.9, 1.5]
 ct = [1.15, 1.0, 0.6, 0.0, -0.9]
@@ -140,3 +141,7 @@ yaw_motors_reversed = false
 [provenance]
 "motor.a.r_eff_ohm" = { src = "calcule", sigma = 0.25 }
 "body.cda_m2" = { src = "suppose", sigma = 0.50 }
+# Rapports sans dimension calés sur le jeu TII Racing : λ·D/kf, kh·D²/kf et kM/kf.
+"prop.a.lambda_n_s2_m" = { src = "vols_tii", sigma = 0.15 }
+"prop.a.kh_n_s2_m2" = { src = "vols_tii", sigma = 0.25 }
+"prop.a.km_n_s2" = { src = "vols_tii", sigma = 0.35 }
