@@ -26,7 +26,7 @@
 |---|---|---|
 | `Lu = Lv = h/(0,177 + 0,000823·h)^1,2`, h et L en pieds, **10 < h < 1 000** | [1], 3.7.3.4, figure 10 | Vérifié |
 | `σw = 0,1·W`, W à 20 pieds (6,096 m) ; `σu = σv = σw/(0,177 + 0,000823·h)^0,4` | [1], 3.7.3.4, figure 11 | Vérifié |
-| `Lw = h` | [2], qui cite la même norme ; figure de [1] illisible sur ce point | Vérifié, source secondaire |
+| `Lw = h` | [1], figure 39 (figure 10 de la norme), droite relue sur l'image ; formule écrite dans [11] | Vérifié |
 | Spectres `Φu = σu²·(2Lu/π)/(1 + (LuΩ)²)` et `Φw = σw²·(Lw/π)·(1 + 3(LwΩ)²)/(1 + (LwΩ)²)²` | [1], 3.7.1.2 ; [3] | Vérifié |
 | Profil en logarithme | [1], 3.7.3.2, avec z0 = 0,15 pied (4,6 cm) à l'atterrissage, 2 pieds sinon | Vérifié |
 | z0 = 0,03 m, terrain ouvert | [4], qui cite Wieringa | Vérifié, source secondaire |
@@ -34,12 +34,12 @@
 | Longueur, intervalle, force des rafales ; préréglages | Conception | Supposé |
 | Longueur d'onde minimale 0,5 m ; 64 ondes par famille | Conception | À caler |
 | `e = H·611,2·exp(17,62·t/(243,12 + t))` | [5], qui cite le guide n° 8 de l'OMM | Vérifié, source secondaire |
-| 287,05 et 461,5 J/(kg·K) | Constantes usuelles de l'air sec et de la vapeur | Source non relue |
+| 287,05 et 461,5 J/(kg·K) | [12] : R = 8,314472 et masses molaires donnent 287,05 et 461,52 | Vérifié par le calcul |
 | Borne de 25 m/s | Conception | Supposé |
 
 Sources :
 1. Guide de la norme MIL-F-8785C, AFWAL-TR-81-3109, DTIC ADA119421, pages 163 à 188. Il recopie le texte de la norme.
-2. Prépublication arXiv 2603.23727.
+2. Prépublication arXiv 2603.23727 : relue, la formule de `Lw` n'y a pas été retrouvée. Remplacée par [1] et [11].
 3. [Documentation MathWorks du modèle de Dryden](https://www.mathworks.com/help/aeroblks/drydenwindturbulencemodelcontinuous.html).
 4. Powell et autres, [exposition au vent des stations ASOS](https://www.aoml.noaa.gov/hrd/Powell/ASOS.pdf), NOAA.
 5. Vömel, [formules de pression de vapeur](https://cires1.colorado.edu/~voemel/vp.html).
@@ -47,7 +47,11 @@ Sources :
 7. Grant, université Purdue, [doi 10.4231/JP60-BN82](https://purr.purdue.edu/publications/4000), CC0.
 8. Stiperski et Calaf, [doi 10.5281/zenodo.6670056](https://zenodo.org/records/6670056), CC BY 4.0.
 9. [arXiv 1905.09954](https://arxiv.org/pdf/1905.09954) : cite Patel, puis Watkins et Vino, sur les petits drones.
-10. [arXiv 2411.02756](https://arxiv.org/pdf/2411.02756), et [Wilson 2008](https://www.eas.ualberta.ca/jdwilson/jdw_blm08.pdf) : `σw/u*` de 1,25 à 1,3 en air neutre. Lu dans un résumé seulement.
+10. [arXiv 2411.02756](https://arxiv.org/pdf/2411.02756), et [Wilson 2008](https://www.eas.ualberta.ca/jdwilson/jdw_blm08.pdf) : `σw/u*`. Le premier, relu en partie : `(σw/u*)²` moyen de 1,37 à 1,45, donc `σw/u*` d'environ 1,17 à 1,20, et non 1,25 à 1,3 comme écrit d'abord d'après un résumé. Wilson 2008 : page introuvable (404), non relu.
+11. [arXiv 2403.12378](https://arxiv.org/pdf/2403.12378), équations E.2 et E.3.
+12. [Équation CIPM-2007](https://www.nist.gov/sites/default/files/documents/calibrations/CIPM-2007.pdf) de la masse volumique de l'air humide.
+
+Relecture du 27/12/2026 : [4] refusé par le serveur (403), non relu ; z0 reste « source secondaire ».
 
 **Validité pour un drone.** La norme vise des avions à l'atterrissage, entre 3 et 300 m de haut. D'après [9], des mesures près du sol avec de petits drones suivent bien ces spectres, avec un peu plus d'énergie aux basses fréquences ; la limite citée est de 8 Hz. **Sous 3 m, et pour l'écart de vent entre deux hélices distantes de 16 cm, aucune validation n'a été trouvée.** À 20 m/s, une onde de 0,5 m donne 40 Hz : bien au-delà de ces 8 Hz.
 
@@ -405,7 +409,7 @@ Fichiers : `DroneUiBackend.h`, `DroneUiFakeBackend.*`, `DroneUiModel.cpp`, `Reso
 ### Tâche B7 : comparaison en vol, coût, fin
 Fichiers : `drone-headless/src/hover.rs` ou un exemple voisin, `docs/etudes/2026-12-27-meteo-vol.md`.
 
-**Règle écrite avant la mesure.** Source [6] : quadrimoteur de 0,65 kg, châssis QAV250. En stationnaire, `m·g·sin θ = ½·ρ·CdA·V²`, `CdA = 0,03 + 0,047·abs(θ)`, θ en radians, ρ = 1,2. Le signe est notre lecture de l'équation 18 (`0,03 − 0,047·θ`, θ négatif nez vers le vent) : **à confirmer sur la figure 4 avant la mesure**. Précision des auteurs : 0,25 m/s.
+**Règle écrite avant la mesure.** Source [6] : quadrimoteur de 0,65 kg, châssis QAV250. En stationnaire, `m·g·sin θ = ½·ρ·CdA·V²`, `CdA = 0,03 − 0,047·θ`, θ > 0 en radians, ρ = 1,2. **Signe corrigé avant toute mesure** : la première version du plan mettait un plus. La courbe de la figure 4 passe vers 6 m/s à 5°, 10,5 m/s à 12° et 12,4 m/s à 15° ; le moins donne 6,0, 10,5 et 12,4, le plus donne 5,2, 7,5 et 8,1. Précision des auteurs : 0,25 m/s.
 
 | Vent | Inclinaison d'après [6] |
 |---|---|
