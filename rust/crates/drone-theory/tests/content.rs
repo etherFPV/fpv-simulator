@@ -96,6 +96,17 @@ fn a_wrong_file_is_refused() {
 }
 
 #[test]
+fn a_check_older_than_its_source_is_refused() {
+    let on = |checked| {
+        content()
+            .replace("2020-02-29", checked)
+            .replace("2020-08-29", "2020-06-30")
+    };
+    load(&on("2020-01-01")).unwrap();
+    load(&on("2019-12-31")).unwrap_err();
+}
+
+#[test]
 fn six_months_from_the_end_of_a_long_month_stop_at_the_end_of_the_short_one() {
     let on = |last| {
         content()

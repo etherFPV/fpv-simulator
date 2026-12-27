@@ -26,8 +26,6 @@ theory-cli <commande>
 
 const COURSE: &str =
     "https://www.ecologie.gouv.fr/politiques-publiques/formation-categorie-ouverte-uas";
-/// Dix minutes environ.
-const SESSION: usize = 10;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -42,6 +40,10 @@ struct Args {
 fn args(mut list: impl Iterator<Item = String>) -> Result<Args> {
     let mut a = Args::default();
     while let Some(word) = list.next() {
+        if word == "--help" || word == "-h" {
+            a.words = vec!["help".into()];
+            return Ok(a);
+        }
         if !word.starts_with("--") {
             a.words.push(word);
             continue;
@@ -136,10 +138,11 @@ fn show_sheet(bank: &Bank, t: Topic, today: Date) {
 
 /// Une ligne tapée ; rien à la fin de l'entrée.
 fn typed() -> Result<Option<String>> {
-    let mut line = String::new();
-    let n = stdin().lock().read_line(&mut line);
+    let mut line = Vec::new();
+    let n = stdin().lock().read_until(b'\n', &mut line);
     let n = n.map_err(|e| e.to_string())?;
-    Ok((n > 0).then(|| line.trim().to_lowercase()))
+    // Une frappe illisible reste une frappe : la question est reposée.
+    Ok((n > 0).then(|| String::from_utf8_lossy(&line).trim().to_lowercase()))
 }
 
 /// Pose la question ; rend le rang affiché du choix, ou rien pour arrêter.
@@ -202,8 +205,7 @@ fn review(
     seed: u64,
     today: Date,
 ) -> Result<()> {
-    let mut list = bank.review(&student.progress, today, seed, only);
-    list.truncate(SESSION);
+    let list = bank.session(&student.progress, today, seed, only);
     if list.is_empty() {
         println!("\nRien à revoir aujourd'hui.");
     }
@@ -218,17 +220,19 @@ fn review(
             None => println!("Juste."),
             Some(why) => {
                 println!("Faux. {why}\nBonne réponse : {}", d.choices()[d.right()]);
-                // Reposée en fin de séance, choix dans un autre ordre.
+                // Reposée en fin de séance, choix mélangés à nouveau.
                 queue.push_back((q, seed.wrapping_add(1)));
             }
         }
         println!("{}", q.explanation);
         source(&q.meta, today);
     }
-    let of_topic = |q: &&Question| only.is_none_or(|t| t == q.meta.topic);
-    let due = bank.questions().iter().filter(of_topic);
-    if let Some(next) = due.filter_map(|q| student.progress.due(q)).min() {
-        println!("\nProchaine révision : {}", next.max(today).french());
+    let left = bank.review(&student.progress, today, seed, only).len();
+    if left > 0 {
+        let s = if left > 1 { "s" } else { "" };
+        println!("\nEncore {left} question{s} aujourd'hui : relancez la commande.");
+    } else if let Some(next) = bank.next_review(&student.progress, only) {
+        println!("\nProchaine révision : {}", next.french());
     }
     println!("Réussir ici ne donne ni titre ni autorisation de voler.");
     Ok(())

@@ -17,12 +17,14 @@
 | Progression enregistrée après chaque réponse, avec `doc-store` | Un arrêt brutal perd au plus la question en cours | Enregistrer par séance |
 | Une question ratée au diagnostic revient le jour même | Le diagnostic ne montre pas la correction | Un jour, comme en révision |
 | Une bonne réponse donnée avant l'échéance ne l'éloigne pas | Répéter dix fois le même jour n'est pas savoir | Une ligne |
+| Une réponse datée dans le futur est à revoir maintenant | Sinon une horloge avancée par erreur bloque ses questions pour longtemps. En contrepartie, une horloge reculée repose des questions trop tôt, contre l'essai prévu par la conception | `Memory::is_due` |
+| 10 questions par séance, dont 3 places pour les nouvelles | Les échues ne doivent pas empêcher d'avancer | Deux constantes |
 | Jour en temps universel | Une séance finie juste après minuit compte pour la veille | Lire le fuseau |
 | Champs `pool` et `exercise` absents | Ils servent à l'A2 et aux vols, qui n'existent pas encore | À ajouter avant de publier le format |
 
 ## Points à surveiller
 1. Mélange des choix qui décale la bonne réponse ou son explication.
-2. Horloge fausse ou reculée : aucune échéance avancée.
+2. Horloge fausse : aucune question bloquée, aucune autre échéance changée.
 3. Question corrigée entre deux séances : l'ancien résultat ne vaut plus.
 4. Contenu expiré : montré « à vérifier », jamais comme une règle sûre.
 
@@ -34,7 +36,7 @@
 - [x] Choix mélangés 1 000 fois : la réponse et `why_wrong` suivent.
 - [x] Diagnostic : 18 questions, 2 par thème, même graine, même tirage.
 - [x] Échéances 1, 3, 7, 14, 30 jours ; une erreur ramène à 1 jour ; les ratées d'abord, jusqu'à deux bonnes de suite.
-- [x] Horloge reculée d'un an : aucune échéance avancée.
+- [x] Horloge avancée par erreur puis remise à l'heure : les questions datées dans le futur sont reposées, les autres gardent leur échéance.
 
 ### Tâche 3 : commande `theory-cli`
 - [x] `diagnostic`, `fiche`, `reviser`, `controler` ; rappel complet au lancement.

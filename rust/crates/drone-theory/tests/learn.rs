@@ -153,20 +153,61 @@ fn a_question_missed_in_the_diagnostic_is_due_the_same_day() {
     assert!(!next.contains(&bank.questions()[5].meta.id));
 }
 
+/// Réponses datées dans le futur par une horloge fausse, puis remise à l'heure.
 #[test]
-fn a_clock_set_back_brings_no_date_forward() {
+fn a_question_dated_in_the_future_is_asked_now_and_the_others_keep_their_date() {
+    let bank = bank();
+    let (today, future) = (day("2026-12-27"), day("2027-12-27"));
+    let (early, late) = bank.questions().split_at(25);
+    for (right, gap) in [(true, 3), (false, 1)] {
+        let mut p = Progress::default();
+        early.iter().for_each(|q| p.answer(q, true, today));
+        late.iter().for_each(|q| p.answer(q, true, future));
+        let asked: BTreeSet<_> = ids(&bank.review(&p, today, 1, None)).into_iter().collect();
+        assert_eq!(asked, late.iter().map(|q| q.meta.id.clone()).collect());
+        late.iter().for_each(|q| p.answer(q, right, today));
+        assert!(bank.review(&p, today, 1, None).is_empty());
+        for q in late {
+            assert_eq!(p.due(q), Some(today.plus_days(gap)));
+        }
+        for q in early {
+            assert_eq!(p.due(q), Some(today.plus_days(1)));
+        }
+    }
+}
+
+#[test]
+fn a_session_always_keeps_room_for_new_questions() {
     let bank = bank();
     let mut p = Progress::default();
-    let (today, before) = (day("2026-12-27"), day("2025-12-27"));
-    for q in bank.questions() {
+    let today = day("2026-12-27");
+    let new = |p: &Progress| {
+        let list = bank.session(p, today.plus_days(1), 1, None);
+        (
+            list.len(),
+            list.iter().filter(|q| p.due(q).is_none()).count(),
+        )
+    };
+    assert_eq!(new(&p), (10, 10));
+    for (n, q) in bank.questions().iter().enumerate() {
+        let left = bank.questions().len() - n;
+        // Places réservées aux nouvelles, ou laissées par les échues.
+        assert_eq!(new(&p), (10, left.min(3.max(10_usize.saturating_sub(n)))));
         p.answer(q, true, today);
     }
-    assert!(bank.review(&p, before, 1, None).is_empty());
-    let q = &bank.questions()[0];
-    for right in [true, false] {
-        p.answer(q, right, before);
-        assert_eq!(p.due(q), Some(day("2026-12-28")));
-    }
+    assert_eq!(new(&p), (10, 0));
+}
+
+#[test]
+fn a_withdrawn_question_sets_no_date() {
+    let text = content().replacen("\"draft\"\nobjective", "\"withdrawn\"\nobjective", 1);
+    let bank = Bank::from_toml([("essai.toml", text.as_str())]).unwrap();
+    let mut p = Progress::default();
+    let today = day("2026-12-27");
+    p.answer(&bank.questions()[0], true, today);
+    assert_eq!(bank.next_review(&p, None), None);
+    p.answer(&bank.questions()[1], true, today.plus_days(5));
+    assert_eq!(bank.next_review(&p, None), Some(today.plus_days(6)));
 }
 
 #[test]

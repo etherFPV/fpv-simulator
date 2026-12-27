@@ -8,6 +8,10 @@ use std::collections::BTreeMap;
 const INTERVALS: [i64; 5] = [1, 3, 7, 14, 30];
 /// Bonnes réponses de suite demandées après une erreur.
 const TO_CONFIRM: u8 = 2;
+/// Questions par séance : dix minutes environ.
+const SESSION: usize = 10;
+/// Places gardées aux nouvelles : sinon les échues pourraient toujours tout prendre.
+const NEW: usize = 3;
 
 /// Rang tiré au sort : ne dépend que de la graine et du nom, pas de l'ordre des fichiers.
 fn rank(seed: u64, id: &str, n: usize) -> [u8; 32] {
@@ -83,6 +87,13 @@ struct Memory {
     to_confirm: u8,
 }
 
+impl Memory {
+    /// Une réponse datée dans le futur vient d'une horloge fausse : son échéance ne vaut rien.
+    fn is_due(&self, today: Date) -> bool {
+        self.due <= today || self.last > today
+    }
+}
+
 /// Progression de l'élève, par question.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -134,15 +145,13 @@ impl Progress {
             to_confirm: 0,
         };
         let mut m = self.memory(q).cloned().unwrap_or(new);
-        // Horloge reculée : on compte depuis la dernière réponse, jamais avant.
-        let today = today.max(m.last);
         if !right {
             m.step = 0;
             m.due = today.plus_days(INTERVALS[0]);
             m.to_confirm = TO_CONFIRM;
         } else {
             // Avant l'échéance, une bonne réponse ne l'éloigne pas.
-            if m.due <= today {
+            if m.is_due(today) {
                 m.due = today.plus_days(INTERVALS[m.step]);
                 m.step = (m.step + 1).min(INTERVALS.len() - 1);
             }
@@ -197,7 +206,7 @@ impl Bank {
         let mut list: Vec<_> = self
             .asked()
             .filter(|q| topic.is_none_or(|t| t == q.meta.topic))
-            .filter(|q| progress.due(q).is_none_or(|due| due <= today))
+            .filter(|q| progress.memory(q).is_none_or(|m| m.is_due(today)))
             .collect();
         list.sort_by_cached_key(|q| {
             let m = progress.memory(q);
@@ -211,5 +220,30 @@ impl Bank {
             )
         });
         list
+    }
+
+    /// Début de `review`, avec quelques nouvelles à la fin.
+    pub fn session(
+        &self,
+        progress: &Progress,
+        today: Date,
+        seed: u64,
+        topic: Option<Topic>,
+    ) -> Vec<&Question> {
+        let list = self.review(progress, today, seed, topic);
+        let (new, mut seen): (Vec<_>, Vec<_>) =
+            list.into_iter().partition(|q| progress.memory(q).is_none());
+        seen.truncate(SESSION - new.len().min(NEW));
+        seen.extend(new);
+        seen.truncate(SESSION);
+        seen
+    }
+
+    /// Première échéance des questions déjà vues.
+    pub fn next_review(&self, progress: &Progress, topic: Option<Topic>) -> Option<Date> {
+        let list = self
+            .asked()
+            .filter(|q| topic.is_none_or(|t| t == q.meta.topic));
+        list.filter_map(|q| progress.due(q)).min()
     }
 }
