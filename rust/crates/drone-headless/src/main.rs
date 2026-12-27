@@ -128,6 +128,7 @@ fn run() -> Result<u8, String> {
                     f.session.clear_stats();
                     f.rates();
                     f.timing("Boucle");
+                    f.no_long_gap();
                 }
                 "pannes" => {
                     f.pause();

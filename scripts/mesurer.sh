@@ -25,6 +25,7 @@ awk "BEGIN { exit !($AUTRES > $LIMITE) }" && POURQUOI="machine occupée par d'au
 [ "$CODE" != 3 ] || POURQUOI="${POURQUOI:-priorité temps réel non obtenue}"
 if [ -n "$POURQUOI" ]; then
   echo "NON MESURABLE : $POURQUOI"
+  [ "$CODE" = 0 ] || [ "$CODE" = 3 ] || echo "  La commande a aussi échoué (code $CODE) : lire sa sortie, ce peut être un vrai défaut."
   exit 3
 fi
 exit "$CODE"

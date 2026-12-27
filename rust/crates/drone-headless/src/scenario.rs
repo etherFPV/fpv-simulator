@@ -235,6 +235,16 @@ impl Flight {
         println!("  priorités : simulation {sim:?}, Betaflight {fc:?}");
     }
 
+    /// Même sous charge, Betaflight ne se tait jamais plus de 20 ms.
+    pub fn no_long_gap(&mut self) {
+        let s = self.session.stats();
+        self.check(
+            "Silences",
+            s.long_gaps == 0,
+            format!("{} de plus de 20 ms", s.long_gaps),
+        );
+    }
+
     /// Juge la cadence. À lancer seul : d'autres vols en même temps la faussent.
     pub fn cadence(&mut self) {
         self.timing("Mesure");

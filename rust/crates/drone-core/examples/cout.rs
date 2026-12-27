@@ -271,7 +271,9 @@ fn main() -> ExitCode {
         } else {
             "✘ Budget dépassé"
         };
-        println!("{verdict} : p99 sous {FREE_BUDGET} µs en vol, {TOUCHING_BUDGET} µs au contact");
+        println!(
+            "{verdict} : p99 sous {FREE_BUDGET} µs en vol (hors façade frôlée, non jugée), {TOUCHING_BUDGET} µs au contact"
+        );
         return ExitCode::from(u8::from(!ok));
     }
 
