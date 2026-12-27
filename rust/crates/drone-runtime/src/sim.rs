@@ -1,0 +1,452 @@
+use crate::ARM_CHANNEL;
+use drone_bf_link::Fdm;
+use drone_core::{
+    Environment, Fields, Impact, Inputs, SUBSTEP_S, SensorFrame, SensorNoise, Sensors, State,
+    World, step,
+};
+use drone_params::DroneParams;
+use glam::{DQuat, DVec3};
+use std::fmt;
+
+const SUBSTEPS: usize = 4;
+const STEP_NS: u64 = 1_000_000;
+/// Betaflight muet : dernière commande gardée ce nombre de pas, puis gel.
+const HOLD_STEPS: u32 = 20;
+/// Pendant un gel, un vrai pas de temps de loin en loin : Betaflight ne calcule, donc ne
+/// répond, que si son horloge avance.
+const PROBE_STEPS: u64 = 100;
+/// Voies envoyées un pas sur deux : 500 Hz.
+const RC_EVERY: u64 = 2;
+const ARMED_ABOVE_US: u16 = 1300;
+
+/// Réapparition : durée de la rotation montrée au gyro, puis attente de l'estimation.
+const TURN_STEPS: u32 = 200;
+const SETTLE_LIMIT_STEPS: u32 = TURN_STEPS + 2_000;
+/// Une estimation reçue plus tôt pourrait dater d'avant la réapparition.
+const FRESH_AFTER_STEPS: u32 = TURN_STEPS + 150;
+const LEVEL_RAD: f64 = 3.0 * std::f64::consts::PI / 180.0;
+
+/// Point de départ : drone posé à plat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    pub ground: DVec3,
+    /// Radians, sens antihoraire depuis l'est.
+    pub yaw: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct SimConfig {
+    pub params: DroneParams,
+    pub world: World,
+    pub env: Environment,
+    /// Vent uniforme, dans le monde.
+    pub wind: DVec3,
+    pub start: Pose,
+    pub seed: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Betaflight n'a pas encore répondu.
+    Starting,
+    Flying,
+    Paused,
+    /// Betaflight muet en vol : tout est figé jusqu'à sa réponse.
+    Frozen,
+    Respawning,
+}
+
+impl Phase {
+    /// Dans l'ordre de déclaration.
+    const ALL: [Self; 5] = [
+        Self::Starting,
+        Self::Flying,
+        Self::Paused,
+        Self::Frozen,
+        Self::Respawning,
+    ];
+}
+
+/// Tout ce qui vient de l'extérieur pendant un pas.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TickInput {
+    /// Commande reçue de Betaflight depuis le pas précédent.
+    pub motors: Option<[f32; 4]>,
+    /// Voies de la radio ; `None` si elle est débranchée.
+    pub rc: Option<[u16; 16]>,
+    /// Inclinaison estimée par Betaflight, en radians, si une mesure vient d'arriver.
+    pub estimated_tilt: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TickOutput {
+    pub fdm: Fdm,
+    /// Voies à envoyer pendant ce pas.
+    pub rc: Option<[u16; 16]>,
+    /// Choc le plus fort du pas.
+    pub impact: Option<Impact>,
+}
+
+/// Demande faite entre deux pas.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SimCommand {
+    Pause(bool),
+    /// Voir [`Sim::reset`].
+    Reset,
+    /// Voir [`Sim::flight_controller_restarted`].
+    Restarted,
+    /// Milieu et vent. Ignoré si le drone est armé.
+    Environment(Box<(Environment, DVec3)>),
+}
+
+/// Mots d'un point de reprise.
+pub const CHECKPOINT_WORDS: usize = 160;
+pub type Checkpoint = [u64; CHECKPOINT_WORDS];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EnvironmentRefused;
+
+impl fmt::Display for EnvironmentRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Désarmez le drone avant de changer de monde ou de météo")
+    }
+}
+
+impl std::error::Error for EnvironmentRefused {}
+
+#[derive(Clone, Debug)]
+pub struct Sim {
+    config: SimConfig,
+    state: State,
+    sensors: Sensors,
+    phase: Phase,
+    /// Phase retrouvée après la pause.
+    resume: Phase,
+    steps: u64,
+    time_ns: u64,
+    /// Commande, vent et milieu ; gardés ici pour ne rien copier dans la boucle.
+    inputs: Inputs,
+    /// Pas écoulés depuis la dernière réponse de Betaflight.
+    motor_age: u32,
+    /// Dernières voies reçues hors pause.
+    sticks: Option<[u16; 16]>,
+    /// Armement interdit tant que l'interrupteur n'est pas passé en bas.
+    arm_locked: bool,
+    last_fdm: Fdm,
+    respawn: Respawn,
+}
+
+/// Rotation montrée à Betaflight, de l'ancienne attitude vers le départ.
+#[derive(Clone, Copy, Debug)]
+struct Respawn {
+    step: u32,
+    from: DQuat,
+    turn: DVec3,
+}
+
+impl Sim {
+    pub fn new(config: SimConfig) -> Self {
+        let state = State::on_ground(&config.params, config.start.ground, config.start.yaw);
+        let mut sensors = Sensors::new(config.seed, SensorNoise::default());
+        let frame = sensors.sample(&state, config.env.gravity);
+        Self {
+            state,
+            sensors,
+            phase: Phase::Starting,
+            resume: Phase::Starting,
+            steps: 0,
+            time_ns: 0,
+            inputs: Inputs {
+                motor_cmd: [0.0; 4],
+                wind: [config.wind; 5],
+                env: config.env.clone(),
+            },
+            motor_age: 0,
+            sticks: None,
+            arm_locked: false,
+            last_fdm: to_fdm(&frame, 0),
+            respawn: Respawn {
+                step: 0,
+                from: state.attitude,
+                turn: DVec3::ZERO,
+            },
+            config,
+        }
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    /// Remplace l'état, pour un essai ou un point de contrôle du journal.
+    pub fn set_state(&mut self, state: State) {
+        self.state = state;
+    }
+
+    pub fn params(&self) -> &DroneParams {
+        &self.config.params
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// Nombre de pas de 1 ms calculés, pauses comprises.
+    pub fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    pub fn time_s(&self) -> f64 {
+        self.time_ns as f64 * 1e-9
+    }
+
+    pub fn config(&self) -> &SimConfig {
+        &self.config
+    }
+
+    /// Milieu et vent en cours.
+    pub fn environment(&self) -> (&Environment, DVec3) {
+        (&self.inputs.env, self.inputs.wind[0])
+    }
+
+    pub fn apply(&mut self, command: SimCommand) {
+        match command {
+            SimCommand::Pause(paused) => self.set_paused(paused),
+            SimCommand::Reset => self.reset(),
+            SimCommand::Restarted => self.flight_controller_restarted(),
+            SimCommand::Environment(e) => {
+                let _ = self.set_environment(e.0, e.1);
+            }
+        }
+    }
+
+    /// Tout ce qui évolue, sauf le milieu. Avec les mêmes entrées, la suite est identique.
+    pub fn checkpoint(&mut self) -> Checkpoint {
+        let mut words = [0; CHECKPOINT_WORDS];
+        self.visit(&mut Fields::save(&mut words));
+        words
+    }
+
+    /// Reprend un point écrit par [`Sim::checkpoint`], avec la même configuration.
+    pub fn restore(&mut self, checkpoint: &Checkpoint) {
+        let mut words = *checkpoint;
+        self.visit(&mut Fields::load(&mut words));
+    }
+
+    fn visit(&mut self, f: &mut Fields) {
+        self.state.visit(f);
+        self.sensors.visit(f);
+        for phase in [&mut self.phase, &mut self.resume] {
+            let mut n = *phase as u64;
+            f.u64(&mut n);
+            *phase = Phase::ALL[n as usize % Phase::ALL.len()];
+        }
+        f.u64(&mut self.steps);
+        f.u64(&mut self.time_ns);
+        f.f64s(&mut self.inputs.motor_cmd);
+        f.u32(&mut self.motor_age);
+        let mut has_sticks = self.sticks.is_some();
+        let mut sticks = self.sticks.unwrap_or_default().map(u64::from);
+        f.bool(&mut has_sticks);
+        sticks.iter_mut().for_each(|c| f.u64(c));
+        self.sticks = has_sticks.then(|| sticks.map(|c| c as u16));
+        f.bool(&mut self.arm_locked);
+        let m = &mut self.last_fdm;
+        f.f64(&mut m.time_s);
+        f.f64s(&mut m.gyro);
+        f.f64s(&mut m.specific_force);
+        f.f64s(&mut m.attitude_wxyz);
+        f.f64s(&mut m.velocity);
+        f.f64s(&mut m.position);
+        f.u32(&mut self.respawn.step);
+        f.quat(&mut self.respawn.from);
+        f.vec(&mut self.respawn.turn);
+    }
+
+    /// Prudent : vrai dès qu'un moteur tourne ou que l'interrupteur est levé.
+    pub fn maybe_armed(&self) -> bool {
+        let switch = self.sticks.is_some_and(|c| c[ARM_CHANNEL] > ARMED_ABOVE_US);
+        self.inputs.motor_cmd.iter().any(|c| *c > 0.0) || (switch && !self.arm_locked)
+    }
+
+    pub fn set_paused(&mut self, paused: bool) {
+        if paused && self.phase != Phase::Paused {
+            self.resume = self.phase;
+            self.phase = Phase::Paused;
+        } else if !paused && self.phase == Phase::Paused {
+            self.phase = self.resume;
+            self.motor_age = 0;
+        }
+    }
+
+    /// Repose le drone au départ, batterie pleine. Met fin à une pause.
+    pub fn reset(&mut self) {
+        let start = self.config.start;
+        let [w, x, y, z] = self.last_fdm.attitude_wxyz;
+        let from = DQuat::from_xyzw(x, y, z, w);
+        self.state = State::on_ground(&self.config.params, start.ground, start.yaw);
+        let delta = from.inverse() * self.state.attitude;
+        // Le plus court des deux chemins.
+        let delta = if delta.w < 0.0 { -delta } else { delta };
+        self.respawn = Respawn {
+            step: 0,
+            from,
+            turn: delta.to_scaled_axis(),
+        };
+        self.inputs.motor_cmd = [0.0; 4];
+        self.arm_locked = true;
+        // Avant sa première réponse, Betaflight n'a pas d'estimation à recaler.
+        if self.phase != Phase::Starting {
+            self.phase = Phase::Respawning;
+        }
+    }
+
+    /// Betaflight vient d'être relancé : drone posé, attente de sa première réponse.
+    pub fn flight_controller_restarted(&mut self) {
+        self.phase = Phase::Starting;
+        self.reset();
+    }
+
+    pub fn set_environment(
+        &mut self,
+        env: Environment,
+        wind: DVec3,
+    ) -> Result<(), EnvironmentRefused> {
+        if self.maybe_armed() {
+            return Err(EnvironmentRefused);
+        }
+        self.impose_environment(env, wind);
+        Ok(())
+    }
+
+    /// Sans contrôle de l'armement : au début d'un rejeu seulement.
+    pub(crate) fn impose_environment(&mut self, env: Environment, wind: DVec3) {
+        (self.inputs.env, self.inputs.wind) = (env, [wind; 5]);
+    }
+
+    /// Un pas de 1 ms.
+    pub fn advance(&mut self, input: &TickInput) -> TickOutput {
+        self.steps += 1;
+        self.receive(input);
+        let mut impact = None;
+        match self.phase {
+            Phase::Paused | Phase::Frozen => {
+                let probe = self.phase == Phase::Frozen && self.steps.is_multiple_of(PROBE_STEPS);
+                self.time_ns += if probe { STEP_NS } else { 1 };
+                self.last_fdm.time_s = self.time_s();
+            }
+            Phase::Respawning if self.respawn.step <= TURN_STEPS => {
+                self.time_ns += STEP_NS;
+                self.last_fdm = self.turning_fdm();
+            }
+            _ => {
+                self.time_ns += STEP_NS;
+                impact = self.simulate();
+                let frame = self.sensors.sample(&self.state, self.inputs.env.gravity);
+                self.last_fdm = to_fdm(&frame, self.time_ns);
+            }
+        }
+        TickOutput {
+            fdm: self.last_fdm,
+            rc: self.channels(input),
+            impact,
+        }
+    }
+
+    /// Prend en compte ce qui arrive, et change de phase s'il le faut.
+    fn receive(&mut self, input: &TickInput) {
+        if self.phase == Phase::Paused {
+            return;
+        }
+        self.sticks = input.rc;
+        let switch_down = |c: [u16; 16]| c[ARM_CHANNEL] <= ARMED_ABOVE_US;
+        if input.rc.is_some_and(switch_down) {
+            self.arm_locked = false;
+        }
+        if self.phase == Phase::Respawning {
+            // Un interrupteur levé trop tôt devra repasser en bas.
+            self.arm_locked |= !input.rc.is_some_and(switch_down);
+            self.respawn.step += 1;
+            let k = self.respawn.step;
+            let level = input.estimated_tilt.is_some_and(|t| t < LEVEL_RAD);
+            if (level && k > FRESH_AFTER_STEPS) || k > SETTLE_LIMIT_STEPS {
+                self.phase = Phase::Flying;
+                self.motor_age = 0;
+            }
+            return;
+        }
+        if let Some(cmd) = input.motors {
+            self.inputs.motor_cmd = cmd.map(f64::from);
+            self.motor_age = 0;
+            self.phase = Phase::Flying;
+        } else {
+            self.motor_age = self.motor_age.saturating_add(1);
+            if self.phase == Phase::Flying && self.motor_age > HOLD_STEPS {
+                self.phase = Phase::Frozen;
+            }
+        }
+    }
+
+    fn simulate(&mut self) -> Option<Impact> {
+        let mut strongest: Option<Impact> = None;
+        let c = &self.config;
+        for _ in 0..SUBSTEPS {
+            let report = step(
+                &mut self.state,
+                &c.params,
+                &self.inputs,
+                &c.world,
+                SUBSTEP_S,
+            );
+            self.sensors.accumulate(&c.params, &self.state, SUBSTEP_S);
+            if let Some(i) = report.impact
+                && strongest.is_none_or(|s| i.impulse > s.impulse)
+            {
+                strongest = Some(i);
+            }
+        }
+        strongest
+    }
+
+    /// Capteurs d'un drone qui tourne sur place vers sa position de départ.
+    fn turning_fdm(&mut self) -> Fdm {
+        let r = self.respawn;
+        let done = f64::from(r.step) / f64::from(TURN_STEPS);
+        let attitude = r.from * DQuat::from_scaled_axis(r.turn * done);
+        let mut shown = self.state;
+        shown.attitude = attitude;
+        shown.angular_momentum = DVec3::ZERO;
+        let duration = f64::from(TURN_STEPS) * 1e-3;
+        shown.specific_force = attitude.inverse() * DVec3::Z * self.inputs.env.gravity;
+        shown.set_omega_body(&self.config.params, r.turn / duration);
+        self.sensors.settle(&self.config.params, &shown);
+        to_fdm(
+            &self.sensors.sample(&shown, self.inputs.env.gravity),
+            self.time_ns,
+        )
+    }
+
+    fn channels(&self, input: &TickInput) -> Option<[u16; 16]> {
+        // Radio débranchée, même en pause : plus rien, Betaflight passe en sécurité.
+        input.rc?;
+        let mut c = self
+            .sticks
+            .filter(|_| self.steps.is_multiple_of(RC_EVERY))?;
+        if self.arm_locked {
+            c[ARM_CHANNEL] = 1000;
+        }
+        Some(c)
+    }
+}
+
+fn to_fdm(f: &SensorFrame, time_ns: u64) -> Fdm {
+    let q = f.attitude;
+    Fdm {
+        time_s: time_ns as f64 * 1e-9,
+        gyro: f.gyro.to_array(),
+        specific_force: f.specific_force.to_array(),
+        attitude_wxyz: [q.w, q.x, q.y, q.z],
+        velocity: f.velocity.to_array(),
+        position: f.position.to_array(),
+    }
+}

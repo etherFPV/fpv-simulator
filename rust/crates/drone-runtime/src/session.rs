@@ -1,0 +1,540 @@
+//! Une session de vol : Betaflight, boucle à 1 kHz et publication vers l'affichage.
+use crate::journal::{Header, Recorder, Writer};
+use crate::pose::{HISTORY, PoseSample, interpolate};
+use crate::stats::{Meter, Stats};
+use crate::watch::{FcReport, News, Watcher};
+use crate::{Phase, Sim, SimCommand, SimConfig, TickInput};
+use drone_bf_link::{
+    FlightController, Priority, Required, SettingProblem, SitlLink, SitlPaths, SitlProcess,
+    SitlState, raise_current_thread,
+};
+use drone_core::{Environment, Impact, State};
+use drone_power::BatteryAlert;
+use glam::DVec3;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::thread::{JoinHandle, sleep};
+use std::time::{Duration, Instant};
+use triple_buffer::{Input, Output, triple_buffer};
+
+const STEP: Duration = Duration::from_millis(1);
+/// Fin de l'attente en boucle active : le réveil du système est moins précis.
+const SPIN: Duration = Duration::from_micros(100);
+/// Retard au-delà duquel la simulation ralentit au lieu de rattraper en rafale.
+const MAX_LAG: Duration = Duration::from_millis(5);
+const MIN_IMPACT_SPEED: f64 = 0.3;
+const IMPACT_PAUSE_STEPS: u64 = 50;
+
+/// Ce que voit la source des voies à chaque pas.
+pub struct RcView<'a> {
+    pub step: u64,
+    pub time_s: f64,
+    pub phase: Phase,
+    pub state: &'a State,
+    pub fc: &'a FcReport,
+}
+
+/// Radio, manette ou pilote scripté. Appelée à 1 kHz : ni attente ni allocation.
+pub trait RcSource: Send {
+    /// Voies en µs, ordre AETR puis auxiliaires ; `None` : radio débranchée.
+    fn channels(&mut self, view: &RcView) -> Option<[u16; 16]>;
+}
+
+impl<F: FnMut(&RcView) -> Option<[u16; 16]> + Send> RcSource for F {
+    fn channels(&mut self, view: &RcView) -> Option<[u16; 16]> {
+        self(view)
+    }
+}
+
+pub struct SessionConfig {
+    pub sim: SimConfig,
+    /// Empreinte du décor, contrôlée au rejeu.
+    pub world_id: [u8; 32],
+    pub betaflight: SitlPaths,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EventKind {
+    Phase(Phase),
+    /// Choc ; les répétitions rapprochées sont omises.
+    Impact(Impact),
+    Battery(BatteryAlert),
+    /// Betaflight a enregistré ses réglages et redémarre.
+    FlightControllerSaved,
+    /// Betaflight s'est arrêté seul : `Session::relaunch` pour continuer.
+    FlightControllerCrashed(String),
+    /// Betaflight vole mais ne répond pas au jeu : modes et blocages inconnus.
+    FlightControllerSilent(String),
+    /// Réglages Betaflight qui empêchent de voler juste : armement bloqué.
+    Settings(Vec<SettingProblem>),
+    /// Le disque n'a pas suivi : le journal est complet jusqu'ici.
+    RecordingStopped,
+    /// La session est terminée par cette erreur.
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    /// Numéro du pas de 1 ms.
+    pub step: u64,
+    pub kind: EventKind,
+}
+
+/// Dernier état publié.
+#[derive(Clone, Copy, Debug)]
+pub struct Snapshot {
+    pub phase: Phase,
+    pub time_s: f64,
+    /// De la plus ancienne à la plus récente.
+    pub poses: [PoseSample; HISTORY],
+    pub battery_v: f64,
+    pub current_a: f64,
+    pub used_mah: f64,
+    pub alert: BatteryAlert,
+    pub channels: Option<[u16; 16]>,
+    pub fc: FcReport,
+    /// Moment où cette mesure a été prise.
+    at: Instant,
+}
+
+enum Command {
+    Sim(SimCommand),
+    Relaunch,
+    Record(Box<Recorder>),
+    StopRecording,
+}
+
+#[derive(Default)]
+struct Shared {
+    stop: AtomicBool,
+    flight_forbidden: AtomicBool,
+    priorities: [AtomicU32; 2],
+}
+
+/// À utiliser depuis un seul thread, celui du jeu. Tout s'arrête quand elle est libérée.
+pub struct Session {
+    shared: Arc<Shared>,
+    stats: Arc<Meter>,
+    commands: rtrb::Producer<Command>,
+    events: Arc<Mutex<Vec<Event>>>,
+    loop_events: rtrb::Consumer<Event>,
+    snapshot: Output<Snapshot>,
+    thread: Option<JoinHandle<()>>,
+    /// Tout ce qu'un journal doit savoir du vol.
+    header: Header,
+    /// Journaux dont l'écriture n'est peut-être pas finie.
+    writers: Vec<Writer>,
+}
+
+impl Session {
+    /// Rend la main tout de suite. Un échec du lancement arrive dans les événements.
+    pub fn start(config: SessionConfig, rc: Box<dyn RcSource>) -> std::io::Result<Self> {
+        let shared = Arc::new(Shared::default());
+        let stats = Arc::new(Meter::new());
+        let slow_events = Arc::new(Mutex::new(Vec::new()));
+        let (commands, command_rx) = rtrb::RingBuffer::new(32);
+        let (event_tx, loop_events) = rtrb::RingBuffer::new(1024);
+        let header = Header::new(&config.sim, config.world_id);
+        let sim = Sim::new(config.sim);
+        let first = Snapshot {
+            phase: Phase::Starting,
+            time_s: 0.0,
+            poses: [pose(&sim); HISTORY],
+            battery_v: sim.state().battery.vb,
+            current_a: 0.0,
+            used_mah: 0.0,
+            alert: BatteryAlert::None,
+            channels: None,
+            fc: FcReport::default(),
+            at: Instant::now(),
+        };
+        let (publish, snapshot) = triple_buffer(&first);
+        let worker = Worker {
+            shared: shared.clone(),
+            stats: stats.clone(),
+            commands: command_rx,
+            events: event_tx,
+            slow_events: slow_events.clone(),
+            publish,
+            view: first,
+            paths: config.betaflight,
+            rc,
+            sim,
+            last_impact: 0,
+            recorder: None,
+        };
+        let thread = std::thread::Builder::new()
+            .name("drone-sim".into())
+            .spawn(move || worker.run())?;
+        Ok(Self {
+            shared,
+            stats,
+            commands,
+            events: slow_events,
+            loop_events,
+            snapshot,
+            thread: Some(thread),
+            header,
+            writers: Vec::new(),
+        })
+    }
+
+    pub fn snapshot(&mut self) -> &Snapshot {
+        self.snapshot.read()
+    }
+
+    /// Pose il y a `delay_s` secondes, pour un mouvement fluide à toute cadence d'affichage.
+    pub fn sample(&mut self, delay_s: f64) -> PoseSample {
+        let s = self.snapshot.read();
+        let newest = s.poses[HISTORY - 1].step as f64;
+        let elapsed = s.at.elapsed().as_secs_f64() - delay_s;
+        interpolate(&s.poses, newest + elapsed * 1e3)
+    }
+
+    pub fn poll_events(&mut self) -> Vec<Event> {
+        let mut all = std::mem::take(&mut *lock(&self.events));
+        all.extend(std::iter::from_fn(|| self.loop_events.pop().ok()));
+        all.sort_by_key(|e| e.step);
+        all
+    }
+
+    pub fn stats(&self) -> Stats {
+        self.stats.read()
+    }
+
+    pub fn clear_stats(&self) {
+        self.stats.clear();
+    }
+
+    /// Priorités obtenues : simulation, puis Betaflight.
+    pub fn priorities(&self) -> [Priority; 2] {
+        std::array::from_fn(|i| match self.shared.priorities[i].load(Relaxed) {
+            2 => Priority::Realtime,
+            1 => Priority::Nice,
+            _ => Priority::Normal,
+        })
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.thread.as_ref().is_some_and(|t| !t.is_finished())
+    }
+
+    /// Ces demandes sont suivies au pas suivant. `false` : trop de demandes en attente.
+    pub fn set_paused(&mut self, paused: bool) -> bool {
+        self.commands
+            .push(Command::Sim(SimCommand::Pause(paused)))
+            .is_ok()
+    }
+
+    /// Repose le drone au départ.
+    pub fn reset(&mut self) -> bool {
+        self.commands.push(Command::Sim(SimCommand::Reset)).is_ok()
+    }
+
+    /// Relance Betaflight après un plantage ou un changement de réglages.
+    pub fn relaunch(&mut self) -> bool {
+        self.commands.push(Command::Relaunch).is_ok()
+    }
+
+    /// Commence un journal du vol, dès le pas suivant. Remplace celui en cours.
+    ///
+    /// Le fichier est écrit par un thread à part ; une erreur d'écriture l'arrête là.
+    pub fn start_recording(&mut self, path: &Path) -> std::io::Result<bool> {
+        let (recorder, writer) = Recorder::create(path, &self.header)?;
+        self.writers.push(writer);
+        let command = Command::Record(Box::new(recorder));
+        Ok(self.commands.push(command).is_ok())
+    }
+
+    pub fn stop_recording(&mut self) -> bool {
+        self.commands.push(Command::StopRecording).is_ok()
+    }
+
+    /// Ignoré si le drone est armé.
+    pub fn set_environment(&mut self, env: Environment, wind: DVec3) -> bool {
+        let command = SimCommand::Environment(Box::new((env, wind)));
+        self.commands.push(Command::Sim(command)).is_ok()
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        // Les journaux en dernier. Une erreur de disque n'empêche pas de fermer le jeu.
+        for w in self.writers.drain(..) {
+            let _ = w.finish();
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn pose(sim: &Sim) -> PoseSample {
+    let s = sim.state();
+    PoseSample {
+        step: sim.steps(),
+        position: s.position,
+        attitude: s.attitude,
+        velocity: s.velocity,
+        omega: s.omega,
+    }
+}
+
+fn level(p: Priority) -> u32 {
+    match p {
+        Priority::Realtime => 2,
+        Priority::Nice => 1,
+        Priority::Normal => 0,
+    }
+}
+
+struct Worker {
+    shared: Arc<Shared>,
+    stats: Arc<Meter>,
+    commands: rtrb::Consumer<Command>,
+    events: rtrb::Producer<Event>,
+    /// Événements rares, venus d'ailleurs que de la boucle.
+    slow_events: Arc<Mutex<Vec<Event>>>,
+    publish: Input<Snapshot>,
+    view: Snapshot,
+    paths: SitlPaths,
+    rc: Box<dyn RcSource>,
+    sim: Sim,
+    last_impact: u64,
+    recorder: Option<Recorder>,
+}
+
+impl Worker {
+    fn run(mut self) {
+        let result = catch_unwind(AssertUnwindSafe(|| self.fly()));
+        let message = match result {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) => e,
+            Err(_) => "Erreur interne de la simulation : relancez le vol".into(),
+        };
+        let step = self.sim.steps();
+        let kind = EventKind::Failed(message);
+        lock(&self.slow_events).push(Event { step, kind });
+    }
+
+    fn emit(&mut self, kind: EventKind) {
+        let step = self.sim.steps();
+        if self.events.push(Event { step, kind }).is_err() {
+            self.stats.events_lost.fetch_add(1, Relaxed);
+        }
+    }
+
+    fn fly(&mut self) -> Result<(), String> {
+        let shared = self.shared.clone();
+        let stopped = || shared.stop.load(Relaxed);
+        let mut link = SitlLink::new().map_err(|e| e.to_string())?;
+        let mut sitl = match SitlProcess::launch(&self.paths, &stopped) {
+            Err(_) if stopped() => return Ok(()),
+            r => r.map_err(|e| e.to_string())?,
+        };
+        let required = Required {
+            yaw_motors_reversed: self.sim.params().bf_required.yaw_motors_reversed,
+        };
+        let (forbid, slow) = (self.shared.clone(), self.slow_events.clone());
+        let (watcher, mut fc) = Watcher::spawn(required, move |news| {
+            let kind = match news {
+                News::Settings(problems) => {
+                    forbid.flight_forbidden.store(!problems.is_empty(), Relaxed);
+                    if problems.is_empty() {
+                        return;
+                    }
+                    EventKind::Settings(problems)
+                }
+                News::Silent(why) => EventKind::FlightControllerSilent(why),
+            };
+            lock(&slow).push(Event { step: 0, kind });
+        })
+        .map_err(|e| format!("Surveillance de Betaflight : {e}"))?;
+        // Après Watcher et Betaflight : seul ce thread garde la priorité obtenue ici.
+        let own = raise_current_thread();
+        self.shared.priorities[0].store(level(own), Relaxed);
+        self.shared.priorities[1].store(level(sitl.priority()), Relaxed);
+
+        let mut fc_seq = 0;
+        let mut second = (0u64, 0u64);
+        let mut gap = 0u64;
+        let mut received = 0u64;
+        let mut next = Instant::now() + STEP;
+        while !stopped() {
+            if let Some(d) = next.checked_duration_since(Instant::now() + SPIN) {
+                sleep(d);
+            }
+            while Instant::now() < next {
+                std::hint::spin_loop();
+            }
+            let start = Instant::now();
+            let wake = start - next;
+            next += STEP;
+            if wake > MAX_LAG {
+                next = start + STEP;
+                self.stats.slowed();
+            }
+
+            let motors = link.poll_motors();
+            let mut relaunch = false;
+            while let Ok(c) = self.commands.pop() {
+                match c {
+                    Command::Sim(c) => self.obey(c),
+                    Command::Relaunch => relaunch = true,
+                    c => self.record(c),
+                }
+            }
+            if self.sim.steps().is_multiple_of(100) {
+                match sitl.state() {
+                    SitlState::Running => {}
+                    SitlState::Saved => {
+                        self.emit(EventKind::FlightControllerSaved);
+                        relaunch = true;
+                    }
+                    SitlState::Crashed(why) => {
+                        self.emit(EventKind::FlightControllerCrashed(why));
+                        watcher.suspend(true);
+                        relaunch = self.wait_for_relaunch();
+                    }
+                }
+            }
+            if relaunch {
+                watcher.suspend(true);
+                match sitl.relaunch(&stopped) {
+                    Err(_) if stopped() => return Ok(()),
+                    r => r.map_err(|e| e.to_string())?,
+                }
+                link.on_restart();
+                watcher.relaunched();
+                self.obey(SimCommand::Restarted);
+                self.shared.priorities[1].store(level(sitl.priority()), Relaxed);
+                next = Instant::now() + STEP;
+                continue;
+            }
+
+            let report = *fc.read();
+            let fresh = report.seq != fc_seq;
+            fc_seq = report.seq;
+            let before = self.sim.phase();
+            let mut channels = self.rc.channels(&RcView {
+                step: self.sim.steps(),
+                time_s: self.sim.time_s(),
+                phase: before,
+                state: self.sim.state(),
+                fc: &report,
+            });
+            if self.shared.flight_forbidden.load(Relaxed)
+                && let Some(c) = &mut channels
+            {
+                c[crate::ARM_CHANNEL] = 1000;
+            }
+            let input = TickInput {
+                motors,
+                rc: channels,
+                estimated_tilt: fresh.then_some(report.estimated_tilt),
+            };
+            if let Some(r) = &mut self.recorder {
+                r.tick(&mut self.sim, &input);
+                if !r.is_healthy() {
+                    self.recorder = None;
+                    self.emit(EventKind::RecordingStopped);
+                }
+            }
+            let out = self.sim.advance(&input);
+            link.send_fdm(&out.fdm);
+            if let Some(c) = &out.rc {
+                link.send_rc(out.fdm.time_s, c);
+            }
+
+            let phase = self.sim.phase();
+            if phase != before {
+                self.emit(EventKind::Phase(phase));
+                watcher.suspend(!matches!(phase, Phase::Flying | Phase::Respawning));
+            }
+            if let Some(i) = out.impact {
+                let steps = self.sim.steps();
+                if i.speed > MIN_IMPACT_SPEED && steps > self.last_impact + IMPACT_PAUSE_STEPS {
+                    self.last_impact = steps;
+                    self.emit(EventKind::Impact(i));
+                }
+            }
+            self.publish(channels, report);
+
+            let total = link.stats().motors_received;
+            let replies = total - received;
+            received = total;
+            gap = if replies > 0 { 0 } else { gap + 1 };
+            if matches!(phase, Phase::Flying | Phase::Frozen) {
+                self.stats.step(wake, start.elapsed(), gap, replies);
+                second = (second.0 + 1, second.1 + replies);
+                if second.0 == 1000 {
+                    self.stats.second(second.1);
+                    second = (0, 0);
+                }
+            } else {
+                (second, gap) = ((0, 0), 0);
+            }
+        }
+        Ok(())
+    }
+
+    /// Toute demande passe par ici : elle est écrite au journal avant d'être suivie.
+    fn obey(&mut self, c: SimCommand) {
+        if let Some(r) = &mut self.recorder {
+            r.command(&c);
+        }
+        self.sim.apply(c);
+    }
+
+    fn record(&mut self, c: Command) {
+        // L'ancien journal se ferme sur son propre thread, pas ici.
+        self.recorder = match c {
+            Command::Record(r) => Some(*r),
+            _ => None,
+        };
+    }
+
+    /// Betaflight a planté : tout est figé jusqu'à la demande du joueur ou l'arrêt.
+    fn wait_for_relaunch(&mut self) -> bool {
+        while !self.shared.stop.load(Relaxed) {
+            while let Ok(c) = self.commands.pop() {
+                match c {
+                    Command::Sim(c) => self.obey(c),
+                    Command::Relaunch => return true,
+                    c => self.record(c),
+                }
+            }
+            sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
+    fn publish(&mut self, channels: Option<[u16; 16]>, fc: FcReport) {
+        let (sim, v) = (&self.sim, &mut self.view);
+        let s = sim.state();
+        let capacity = &sim.params().battery;
+        v.poses.rotate_left(1);
+        v.poses[HISTORY - 1] = pose(sim);
+        v.phase = sim.phase();
+        v.time_s = sim.time_s();
+        v.battery_v = s.battery.vb;
+        v.current_a = s.current;
+        v.used_mah = (1.0 - s.battery.soc) * capacity.capacity_c / 3.6;
+        v.channels = channels;
+        v.fc = fc;
+        v.at = Instant::now();
+        let alert = s.battery.alert(sim.params());
+        if alert != v.alert {
+            v.alert = alert;
+            self.emit(EventKind::Battery(alert));
+        }
+        self.publish.write(self.view);
+    }
+}

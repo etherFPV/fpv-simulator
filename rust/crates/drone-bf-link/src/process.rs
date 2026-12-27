@@ -1,0 +1,423 @@
+//! Lancement, surveillance, relance et arrêt de Betaflight SITL.
+use crate::eeprom::{EepromStore, verify};
+use crate::msp::{CONFIGURATOR_PORT, GAME_PORT, MspClient};
+use crate::priority::{Priority, priority_of, raise_current_thread};
+use crate::{LinkError, Required, orphan};
+use std::fs::{self, File};
+use std::io;
+use std::marker::PhantomData;
+use std::net::{Ipv4Addr, TcpListener, UdpSocket};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+const START_LIMIT: Duration = Duration::from_secs(10);
+/// Des paquets envoyés trop tôt peuvent faire planter Betaflight.
+const SETTLE: Duration = Duration::from_secs(1);
+/// Betaflight ouvre ses deux ports l'un juste après l'autre.
+const SECOND_PORT_LIMIT: Duration = Duration::from_secs(1);
+const MSP_LIMIT: Duration = Duration::from_millis(500);
+/// Mesuré sur 310 démarrages : le port du jeu est muet pour toujours dans 6 % des cas, celui de
+/// Configurator dans 17 %. Un thread de Betaflight peut détruire une connexion que l'autre est en
+/// train de créer. Rien n'est perdu à ce moment : on recommence.
+const START_ATTEMPTS: u32 = 5;
+const STOP_LIMIT: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Debug)]
+pub struct SitlPaths {
+    /// Programme Betaflight SITL.
+    pub elf: PathBuf,
+    /// Réglages du premier lancement, en lignes de commande Betaflight.
+    pub config: PathBuf,
+    /// Dossier propre au drone, créé au besoin.
+    pub workdir: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SitlState {
+    Running,
+    /// Arrêt volontaire après une sauvegarde : appeler [`SitlProcess::relaunch`].
+    Saved,
+    /// Plantage, avec sa cause : moteurs à zéro, relance par l'utilisateur.
+    Crashed(String),
+}
+
+/// Betaflight en marche. Arrêté quand la valeur est libérée.
+///
+/// Linux tue Betaflight quand le **thread** qui l'a lancé se termine, même si le jeu continue.
+/// Le lancer depuis le thread de simulation ; le type ne peut pas changer de thread. Ce thread
+/// appelle aussi `raise_current_thread` : Betaflight reçoit sa priorité tout seul.
+pub struct SitlProcess {
+    paths: SitlPaths,
+    store: EepromStore,
+    child: Running,
+    _same_thread: PhantomData<*const ()>,
+}
+
+impl SitlProcess {
+    /// Lance Betaflight et attend qu'il accepte des paquets : 1,7 s en moyenne, 4,6 s au pire
+    /// mesuré. Il est prêt à voler au premier paquet moteur reçu.
+    ///
+    /// `cancelled` est consulté souvent : il permet au jeu de se fermer pendant l'attente.
+    pub fn launch(paths: &SitlPaths, cancelled: &dyn Fn() -> bool) -> Result<Self, LinkError> {
+        let paths = prepare(paths)?;
+        let store = EepromStore::new(&paths.workdir);
+        if !store.file().exists() {
+            let lines = fs::read_to_string(&paths.config).map_err(LinkError::io(format!(
+                "Lecture de {}",
+                paths.config.display()
+            )))?;
+            store.replace(&configure(&paths, None, &lines, cancelled)?)?;
+        }
+        let child = start(&paths, &store, cancelled)?;
+        Ok(Self {
+            paths,
+            store,
+            child,
+            _same_thread: PhantomData,
+        })
+    }
+
+    /// Coûte un appel système ; une fois par dixième de seconde suffit.
+    pub fn state(&mut self) -> SitlState {
+        match self.child.exit() {
+            None => SitlState::Running,
+            Some(status) if status.success() => SitlState::Saved,
+            Some(status) => SitlState::Crashed(describe(status)),
+        }
+    }
+
+    /// Arrête Betaflight s'il tourne encore, puis le relance. Appeler ensuite
+    /// `SitlLink::on_restart`.
+    pub fn relaunch(&mut self, cancelled: &dyn Fn() -> bool) -> Result<(), LinkError> {
+        self.child.stop();
+        self.child = start(&self.paths, &self.store, cancelled)?;
+        Ok(())
+    }
+
+    /// Remet les réglages requis, sur demande de l'utilisateur et Betaflight arrêté. Les autres
+    /// réglages restent, et l'ancien fichier est gardé parmi les versions.
+    pub fn repair(
+        paths: &SitlPaths,
+        required: &Required,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), LinkError> {
+        let paths = prepare(paths)?;
+        let store = EepromStore::new(&paths.workdir);
+        store.record()?;
+        let current = store.read_valid()?;
+        let repaired = configure(&paths, Some(&current), &required.repair_lines(), cancelled)?;
+        store.replace(&repaired)
+    }
+
+    pub fn pid(&self) -> i32 {
+        self.child.pid()
+    }
+
+    /// Priorité obtenue par Betaflight.
+    pub fn priority(&self) -> Priority {
+        priority_of(self.pid())
+    }
+
+    pub fn eeprom(&self) -> &EepromStore {
+        &self.store
+    }
+}
+
+impl Drop for SitlProcess {
+    fn drop(&mut self) {
+        self.child.stop();
+        orphan::forget(&self.paths.workdir);
+        // Un fichier abîmé sera signalé au prochain lancement.
+        let _ = self.store.record();
+    }
+}
+
+/// Chemins réels, ancien processus arrêté, ports libres.
+fn prepare(paths: &SitlPaths) -> Result<SitlPaths, LinkError> {
+    fs::create_dir_all(&paths.workdir).map_err(LinkError::io("Dossier du drone"))?;
+    let real = |p: &Path| {
+        p.canonicalize().map_err(LinkError::io(format!(
+            "Fichier introuvable, {}",
+            p.display()
+        )))
+    };
+    let paths = SitlPaths {
+        elf: real(&paths.elf)?,
+        config: real(&paths.config)?,
+        workdir: real(&paths.workdir)?,
+    };
+    orphan::stop(&paths.elf, &paths.workdir)?;
+    check_ports()?;
+    Ok(paths)
+}
+
+/// Betaflight partage ses ports UDP sans avertir : contrôle avant le lancement.
+fn check_ports() -> Result<(), LinkError> {
+    let any = Ipv4Addr::UNSPECIFIED;
+    let busy = |port| move |source| LinkError::PortBusy { port, source };
+    for port in [9003, 9004] {
+        UdpSocket::bind((any, port)).map_err(busy(port))?;
+    }
+    for port in [CONFIGURATOR_PORT, GAME_PORT] {
+        TcpListener::bind((any, port)).map_err(busy(port))?;
+    }
+    Ok(())
+}
+
+/// Betaflight écoute-t-il ? Lu dans le système sans se connecter : une connexion pendant son
+/// démarrage peut rendre un port muet pour toujours.
+fn listening(port: u16) -> bool {
+    let table = fs::read_to_string("/proc/net/tcp").unwrap_or_default();
+    let wanted = format!(":{port:04X}");
+    table.lines().any(|line| {
+        let mut fields = line.split_whitespace().skip(1);
+        let local = fields.next().is_some_and(|f| f.ends_with(&wanted));
+        local && fields.nth(1) == Some("0A")
+    })
+}
+
+/// Lance Betaflight avec les réglages en place, après les avoir contrôlés et copiés.
+fn start(
+    paths: &SitlPaths,
+    store: &EepromStore,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Running, LinkError> {
+    store.record()?;
+    for _ in 1..START_ATTEMPTS {
+        match start_once(paths, store, true, cancelled) {
+            Err(LinkError::MspPortClosed | LinkError::NotResponding) => {}
+            result => return result,
+        }
+    }
+    // Voler reste possible sans Configurator, que le pilote peut aussi avoir débranché d'UART1.
+    start_once(paths, store, false, cancelled)
+}
+
+fn start_once(
+    paths: &SitlPaths,
+    store: &EepromStore,
+    configurator_too: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Running, LinkError> {
+    check_ports()?;
+    let settings = store.read_valid()?;
+    let log = paths.workdir.join("betaflight.log");
+    // Le journal d'un plantage survit à la relance.
+    let _ = fs::rename(&log, log.with_extension("precedent.log"));
+    let mut child = Running::spawn(&paths.elf, &paths.workdir, &log, &[])?;
+    orphan::write(&paths.workdir, child.pid())?;
+
+    let changed = || !fs::read(store.file()).is_ok_and(|now| now == settings);
+    let result = wait_ready(&mut child, &changed, configurator_too, cancelled, &log);
+    if result.is_err() {
+        child.stop();
+        // Seul Betaflight a pu changer le fichier pendant son démarrage.
+        if changed() {
+            store.replace(&settings)?;
+        }
+    }
+    result.map(|()| child)
+}
+
+/// Attend que MSP réponde, puis que Betaflight accepte des paquets.
+fn wait_ready(
+    child: &mut Running,
+    settings_changed: &dyn Fn() -> bool,
+    configurator_too: bool,
+    cancelled: &dyn Fn() -> bool,
+    log: &Path,
+) -> Result<(), LinkError> {
+    let limit = Instant::now() + START_LIMIT;
+    let mut first_port = None;
+    while !listening(GAME_PORT) {
+        // Betaflight peut juger un groupe de réglages d'une autre version et tout remettre à zéro.
+        if settings_changed() {
+            let reason = reset_reason(child, cancelled, log)?;
+            return Err(LinkError::SettingsReset { reason });
+        }
+        child.pause(cancelled, log)?;
+        if first_port.is_none() && listening(CONFIGURATOR_PORT) {
+            first_port = Some(Instant::now());
+        }
+        if first_port.is_some_and(|t| t.elapsed() > SECOND_PORT_LIMIT) {
+            return Err(LinkError::MspPortClosed);
+        }
+        if Instant::now() > limit {
+            return Err(LinkError::NotResponding);
+        }
+    }
+    let ready = Instant::now() + SETTLE;
+    let answers = |port| {
+        let answer = MspClient::connect(port, MSP_LIMIT).and_then(|mut msp| msp.attitude());
+        answer.is_ok()
+    };
+    if !answers(GAME_PORT) || (configurator_too && !answers(CONFIGURATOR_PORT)) {
+        return Err(LinkError::NotResponding);
+    }
+    // Cette attente laisse aussi Betaflight oublier ces connexions : un seul client par port.
+    while Instant::now() < ready {
+        child.pause(cancelled, log)?;
+    }
+    Ok(())
+}
+
+/// Remis à zéro, Betaflight n'ouvre plus que le port de Configurator.
+fn reset_reason(
+    child: &mut Running,
+    cancelled: &dyn Fn() -> bool,
+    log: &Path,
+) -> Result<String, LinkError> {
+    let limit = Instant::now() + STOP_LIMIT;
+    while Instant::now() < limit {
+        child.pause(cancelled, log)?;
+        let msp = MspClient::connect(CONFIGURATOR_PORT, MSP_LIMIT);
+        if let Ok(reason) = msp.and_then(|mut msp| msp.last_reset()) {
+            return Ok(reason);
+        }
+    }
+    Ok("raison inconnue".into())
+}
+
+/// Fait appliquer `lines` par Betaflight dans un dossier à part et rend le fichier de réglages
+/// obtenu. Celui de l'utilisateur n'est pas touché.
+fn configure(
+    paths: &SitlPaths,
+    settings: Option<&[u8]>,
+    lines: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, LinkError> {
+    let dir = paths.workdir.join("configuration");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(LinkError::io("Dossier de configuration"))?;
+    let write = |name, bytes: &[u8]| {
+        fs::write(dir.join(name), bytes).map_err(LinkError::io("Préparation de la configuration"))
+    };
+    if let Some(bytes) = settings {
+        write("eeprom.bin", bytes)?;
+    }
+    // Sans `save`, Betaflight enregistre à la fin du fichier.
+    write("config.txt", lines.as_bytes())?;
+
+    let log = dir.join("config.log");
+    let mut child = Running::spawn(&paths.elf, &dir, &log, &["--config", "config.txt"])?;
+    let limit = Instant::now() + START_LIMIT;
+    let status = loop {
+        if let Some(status) = child.exit() {
+            break status;
+        }
+        if cancelled() {
+            return Err(LinkError::Cancelled);
+        }
+        if Instant::now() > limit {
+            return Err(LinkError::NotResponding);
+        }
+        sleep(Duration::from_millis(10));
+    };
+    // Le code retour peut valoir 0 malgré des erreurs : la sortie fait foi.
+    let text = fs::read(&log).map_err(LinkError::io("Journal de configuration"))?;
+    let text = String::from_utf8_lossy(&text);
+    let errors = text.lines().filter(|l| l.contains("###ERROR"));
+    let errors: Vec<String> = errors.map(str::to_owned).collect();
+    if !status.success() || !errors.is_empty() {
+        return Err(LinkError::ConfigRejected { log, lines: errors });
+    }
+    let file = dir.join("eeprom.bin");
+    let bytes = fs::read(&file).map_err(LinkError::io("Réglages créés par Betaflight"))?;
+    verify(&bytes).map_err(|defect| LinkError::Eeprom { file, defect })?;
+    Ok(bytes)
+}
+
+fn describe(status: ExitStatus) -> String {
+    match (status.signal(), status.code()) {
+        (Some(signal), _) => format!("arrêté par le signal {signal}"),
+        (None, code) => format!("code {}", code.unwrap_or(-1)),
+    }
+}
+
+/// Un processus Betaflight, arrêté quand la valeur est libérée.
+struct Running(Child);
+
+impl Running {
+    fn spawn(elf: &Path, dir: &Path, log: &Path, args: &[&str]) -> Result<Self, LinkError> {
+        let out = File::create(log).map_err(LinkError::io("Journal de Betaflight"))?;
+        let err = out
+            .try_clone()
+            .map_err(LinkError::io("Journal de Betaflight"))?;
+        let game = std::process::id() as i32;
+        let mut command = Command::new(elf);
+        command
+            .args(args)
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(out)
+            .stderr(err);
+        // SAFETY: entre `fork` et `exec`, seulement des appels système, sans allocation.
+        unsafe {
+            command.pre_exec(move || {
+                // Betaflight ne doit pas survivre au thread qui l'a lancé.
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                // Le jeu est mort juste avant l'appel précédent.
+                if libc::getppid() != game {
+                    return Err(io::Error::from_raw_os_error(libc::ESRCH));
+                }
+                raise_current_thread();
+                Ok(())
+            });
+        }
+        command
+            .spawn()
+            .map(Self)
+            .map_err(LinkError::io("Lancement de Betaflight"))
+    }
+
+    fn pid(&self) -> i32 {
+        self.0.id() as i32
+    }
+
+    fn exit(&mut self) -> Option<ExitStatus> {
+        self.0.try_wait().ok().flatten()
+    }
+
+    /// Attend un peu pendant le démarrage ; erreur si Betaflight s'arrête ou si on annule.
+    fn pause(&mut self, cancelled: &dyn Fn() -> bool, log: &Path) -> Result<(), LinkError> {
+        if let Some(status) = self.exit() {
+            return Err(LinkError::Crashed {
+                detail: describe(status),
+                log: log.to_owned(),
+            });
+        }
+        if cancelled() {
+            return Err(LinkError::Cancelled);
+        }
+        sleep(Duration::from_millis(10));
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        if self.exit().is_some() {
+            return;
+        }
+        // SAFETY: l'enfant n'a pas encore été attendu, son numéro est donc encore le sien.
+        unsafe { libc::kill(self.pid(), libc::SIGTERM) };
+        let limit = Instant::now() + STOP_LIMIT;
+        while self.exit().is_none() {
+            if Instant::now() > limit {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+                return;
+            }
+            sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

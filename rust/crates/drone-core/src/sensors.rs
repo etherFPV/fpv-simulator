@@ -57,11 +57,11 @@ pub struct SensorFrame {
 /// Copiable avec l'état : un rejeu redonne le même bruit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sensors {
-    rng: ChaCha8Rng,
+    pub(crate) rng: ChaCha8Rng,
     noise: SensorNoise,
-    gyro: DVec3,
-    accel_sum: DVec3,
-    count: f64,
+    pub(crate) gyro: DVec3,
+    pub(crate) accel_sum: DVec3,
+    pub(crate) count: f64,
 }
 
 impl Sensors {
@@ -82,6 +82,12 @@ impl Sensors {
         self.accel_sum += s.specific_force + s.angular_accel.cross(r) + w.cross(w.cross(r));
         self.count += 1.0;
         self.gyro += (w - self.gyro) * -(-dt * TAU * GYRO_CUTOFF_HZ).exp_m1();
+    }
+
+    /// Efface le passé et prend `s` comme régime établi, filtre compris.
+    pub fn settle(&mut self, p: &DroneParams, s: &State) {
+        (self.accel_sum, self.count) = (DVec3::ZERO, 0.0);
+        self.accumulate(p, s, f64::INFINITY);
     }
 
     /// Mesure pour un paquet : moyenne des accélérations depuis le paquet précédent.

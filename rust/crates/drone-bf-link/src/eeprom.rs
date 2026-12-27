@@ -1,0 +1,341 @@
+//! Fichier de réglages de Betaflight : contrôle et versions gardées.
+//!
+//! Betaflight remet tout à zéro sans prévenir si son fichier est abîmé. On refuse donc de le
+//! lancer dans ce cas. Le fichier de l'utilisateur n'est remplacé que par `restore`.
+use crate::LinkError;
+use std::fmt;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// Nombre de versions gardées.
+pub const KEPT_VERSIONS: usize = 20;
+
+const SIZE: usize = 32_768;
+/// Version du format écrite par Betaflight 2026.12.2.
+const FORMAT_VERSION: u8 = 178;
+const MAGIC: u8 = 0xBE;
+
+/// Pourquoi un fichier de réglages est inutilisable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EepromDefect {
+    Size(usize),
+    Corrupt,
+    /// Écrit par une autre version de Betaflight.
+    OtherVersion(u8),
+}
+
+impl fmt::Display for EepromDefect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Size(n) => write!(f, "taille de {n} octets au lieu de {SIZE}"),
+            Self::Corrupt => write!(f, "contenu abîmé"),
+            Self::OtherVersion(v) => {
+                write!(f, "format {v}, d'une autre version de Betaflight")
+            }
+        }
+    }
+}
+
+/// Une version gardée.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EepromVersion {
+    pub number: u32,
+    pub path: PathBuf,
+}
+
+/// Réglages d'un drone : `eeprom.bin` et le dossier `versions`.
+#[derive(Clone, Debug)]
+pub struct EepromStore {
+    workdir: PathBuf,
+}
+
+/// CRC-16/CCITT, départ 0xFFFF.
+fn crc16(bytes: &[u8]) -> u16 {
+    bytes.iter().fold(0xFFFF, |crc, b| {
+        (0..8).fold(crc ^ (u16::from(*b) << 8), |c, _| {
+            (c << 1) ^ if c & 0x8000 != 0 { 0x1021 } else { 0 }
+        })
+    })
+}
+
+/// Format : version, marque 0xBE, enregistrements précédés de leur taille, taille nulle, puis
+/// CRC inversé, gros-boutiste. Le reste du fichier n'est pas lu.
+pub(crate) fn verify(bytes: &[u8]) -> Result<(), EepromDefect> {
+    const RECORD_HEADER: usize = 6;
+    if bytes.len() != SIZE {
+        return Err(EepromDefect::Size(bytes.len()));
+    }
+    if bytes[1] != MAGIC {
+        return Err(EepromDefect::Corrupt);
+    }
+    let mut at = 2;
+    loop {
+        let Some(&[low, high, crc_high, crc_low]) = bytes[at..].first_chunk() else {
+            return Err(EepromDefect::Corrupt);
+        };
+        let size = usize::from(u16::from_le_bytes([low, high]));
+        if size == 0 {
+            let stored = !u16::from_be_bytes([crc_high, crc_low]);
+            if stored != crc16(&bytes[..at + 2]) {
+                return Err(EepromDefect::Corrupt);
+            }
+            break;
+        }
+        at += size;
+        if size < RECORD_HEADER || at >= SIZE {
+            return Err(EepromDefect::Corrupt);
+        }
+    }
+    if bytes[0] != FORMAT_VERSION {
+        return Err(EepromDefect::OtherVersion(bytes[0]));
+    }
+    Ok(())
+}
+
+/// Écrit à côté puis renomme : jamais de fichier à moitié écrit.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), LinkError> {
+    let temporary = path.with_extension("tmp");
+    let write = || {
+        let mut f = fs::File::create(&temporary)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        fs::rename(&temporary, path)
+    };
+    write().map_err(LinkError::io(format!("Écriture de {}", path.display())))
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, LinkError> {
+    fs::read(path).map_err(LinkError::io(format!("Lecture de {}", path.display())))
+}
+
+/// Début de l'empreinte blake3, écrit dans le nom de chaque version.
+fn fingerprint(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex()[..16].to_owned()
+}
+
+impl EepromStore {
+    pub fn new(workdir: &Path) -> Self {
+        Self {
+            workdir: workdir.to_owned(),
+        }
+    }
+
+    pub fn file(&self) -> PathBuf {
+        self.workdir.join("eeprom.bin")
+    }
+
+    fn defect(&self, defect: EepromDefect) -> LinkError {
+        LinkError::Eeprom {
+            file: self.file(),
+            defect,
+        }
+    }
+
+    /// Contenu du fichier de réglages, s'il est utilisable.
+    pub(crate) fn read_valid(&self) -> Result<Vec<u8>, LinkError> {
+        let bytes = read(&self.file())?;
+        verify(&bytes).map_err(|d| self.defect(d))?;
+        Ok(bytes)
+    }
+
+    /// Le fichier de réglages est-il utilisable ? Betaflight arrêté.
+    pub fn check(&self) -> Result<(), LinkError> {
+        self.read_valid().map(drop)
+    }
+
+    /// Versions gardées, de la plus récente à la plus ancienne.
+    pub fn versions(&self) -> Result<Vec<EepromVersion>, LinkError> {
+        let dir = self.workdir.join("versions");
+        let mut found = Vec::new();
+        if dir.exists() {
+            let failed = "Lecture des versions de réglages";
+            for entry in fs::read_dir(dir).map_err(LinkError::io(failed))? {
+                let path = entry.map_err(LinkError::io(failed))?.path();
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                let number = name.strip_suffix(".bin").and_then(|n| n.split_once('-'));
+                if let Some(number) = number.and_then(|(n, _)| n.parse().ok()) {
+                    found.push(EepromVersion { number, path });
+                }
+            }
+        }
+        found.sort_by_key(|v| std::cmp::Reverse(v.number));
+        Ok(found)
+    }
+
+    /// Garde une copie du fichier actuel, sauf s'il est identique à la dernière. Refuse un
+    /// fichier abîmé.
+    pub fn record(&self) -> Result<(), LinkError> {
+        let bytes = self.read_valid()?;
+        let versions = self.versions()?;
+        let print = fingerprint(&bytes);
+        let last = versions.first();
+        if last.is_some_and(|v| v.fingerprint() == Some(&print)) {
+            return Ok(());
+        }
+        let number = last.map_or(1, |v| v.number + 1);
+        let dir = self.workdir.join("versions");
+        fs::create_dir_all(&dir).map_err(LinkError::io("Dossier des versions"))?;
+        write_atomic(&dir.join(format!("{number:06}-{print}.bin")), &bytes)?;
+        for old in versions.iter().skip(KEPT_VERSIONS - 1) {
+            let _ = fs::remove_file(&old.path);
+            let _ = fs::remove_file(old.path.with_extension("txt"));
+        }
+        Ok(())
+    }
+
+    /// Ajoute à la dernière version le texte lisible de ses réglages (`diff all`).
+    pub fn record_text(&self, text: &str) -> Result<(), LinkError> {
+        match self.versions()?.first() {
+            Some(last) => write_atomic(&last.path.with_extension("txt"), text.as_bytes()),
+            None => Ok(()),
+        }
+    }
+
+    /// Reprend une version, sur demande de l'utilisateur, Betaflight arrêté. Le fichier remplacé
+    /// est gardé : parmi les versions, ou sous `eeprom-abimee.bin`.
+    pub fn restore(&self, version: &EepromVersion) -> Result<(), LinkError> {
+        let bytes = read(&version.path)?;
+        verify(&bytes).map_err(|d| self.defect(d))?;
+        if version.fingerprint() != Some(&fingerprint(&bytes)) {
+            return Err(self.defect(EepromDefect::Corrupt));
+        }
+        match self.record() {
+            Err(LinkError::Eeprom { .. }) => {
+                write_atomic(
+                    &self.workdir.join("eeprom-abimee.bin"),
+                    &read(&self.file())?,
+                )?;
+            }
+            Err(e) if self.file().exists() => return Err(e),
+            _ => {}
+        }
+        write_atomic(&self.file(), &bytes)
+    }
+
+    pub(crate) fn replace(&self, bytes: &[u8]) -> Result<(), LinkError> {
+        write_atomic(&self.file(), bytes)
+    }
+}
+
+impl EepromVersion {
+    fn fingerprint(&self) -> Option<&str> {
+        self.path
+            .file_stem()?
+            .to_str()?
+            .split_once('-')
+            .map(|(_, print)| print)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un fichier valide, avec un seul enregistrement contenant `value`.
+    fn sample(value: u8) -> Vec<u8> {
+        let mut b = vec![FORMAT_VERSION, MAGIC];
+        b.extend([7, 0, 1, 0, 0, 0, value]);
+        b.extend([0, 0]);
+        b.extend((!crc16(&b)).to_be_bytes());
+        b.resize(SIZE, 0);
+        b
+    }
+
+    fn store(name: &str) -> EepromStore {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp/bf-link");
+        let dir = Path::new(root).join(name);
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        EepromStore::new(&dir)
+    }
+
+    #[test]
+    fn crc_check_value() {
+        assert_eq!(crc16(b"123456789"), 0x29B1);
+    }
+
+    #[test]
+    fn any_damage_is_detected() {
+        let good = sample(5);
+        assert_eq!(verify(&good), Ok(()));
+        // Le quatorzième octet et les suivants ne sont pas lus par Betaflight.
+        for i in 1..13 {
+            let mut bad = good.clone();
+            bad[i] ^= 0x04;
+            assert_eq!(verify(&bad), Err(EepromDefect::Corrupt), "octet {i}");
+        }
+        assert_eq!(verify(&good[..100]), Err(EepromDefect::Size(100)));
+        assert_eq!(verify(&vec![0; SIZE]), Err(EepromDefect::Corrupt));
+        assert_eq!(verify(&vec![0xFF; SIZE]), Err(EepromDefect::Corrupt));
+        // Enregistrements jusqu'au bout, sans fin.
+        let endless: Vec<u8> = [2u8, MAGIC]
+            .into_iter()
+            .chain([6, 0].repeat(SIZE))
+            .take(SIZE)
+            .collect();
+        assert_eq!(verify(&endless), Err(EepromDefect::Corrupt));
+    }
+
+    #[test]
+    fn another_format_version_is_named() {
+        let mut b = sample(5);
+        b[0] = 170;
+        let crc = !crc16(&b[..11]);
+        b[11..13].copy_from_slice(&crc.to_be_bytes());
+        assert_eq!(verify(&b), Err(EepromDefect::OtherVersion(170)));
+    }
+
+    #[test]
+    fn keeps_the_last_twenty_different_versions() {
+        let s = store("versions");
+        for i in 0..25 {
+            fs::write(s.file(), sample(i)).unwrap();
+            s.record().unwrap();
+            s.record().unwrap();
+        }
+        let v = s.versions().unwrap();
+        assert_eq!(v.len(), KEPT_VERSIONS);
+        assert_eq!((v[0].number, v[19].number), (25, 6));
+        assert_eq!(fs::read(&v[0].path).unwrap(), sample(24));
+    }
+
+    #[test]
+    fn damaged_file_is_never_recorded_and_can_be_restored() {
+        let s = store("restore");
+        fs::write(s.file(), sample(1)).unwrap();
+        s.record().unwrap();
+        fs::write(s.file(), b"abime").unwrap();
+        assert!(matches!(s.check(), Err(LinkError::Eeprom { .. })));
+        assert!(s.record().is_err());
+        assert_eq!(fs::read(s.file()).unwrap(), b"abime");
+
+        let v = s.versions().unwrap();
+        s.restore(&v[0]).unwrap();
+        assert_eq!(fs::read(s.file()).unwrap(), sample(1));
+
+        // Une version abîmée à son tour est refusée, sans toucher au fichier.
+        fs::write(&v[0].path, sample(2)).unwrap();
+        assert!(s.restore(&v[0]).is_err());
+        assert_eq!(fs::read(s.file()).unwrap(), sample(1));
+    }
+
+    #[test]
+    fn restoring_keeps_the_replaced_settings() {
+        let s = store("replace");
+        for i in 1..=2 {
+            fs::write(s.file(), sample(i)).unwrap();
+            s.record().unwrap();
+        }
+        fs::write(s.file(), sample(3)).unwrap();
+        let oldest = s.versions().unwrap().pop().unwrap();
+        s.restore(&oldest).unwrap();
+        let kept: Vec<_> = s
+            .versions()
+            .unwrap()
+            .iter()
+            .map(|v| fs::read(&v.path).unwrap())
+            .collect();
+        assert!(kept.contains(&sample(3)));
+    }
+}

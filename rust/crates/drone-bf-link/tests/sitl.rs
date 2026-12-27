@@ -1,0 +1,268 @@
+//! Essais avec le vrai Betaflight, chacun dans un réseau isolé : `scripts/verifier.sh complet`.
+mod rig;
+use drone_bf_link::*;
+use rig::*;
+use std::fs;
+use std::net::UdpSocket;
+
+const REQUIRED: Required = Required {
+    yaw_motors_reversed: false,
+};
+
+fn close(a: f64, b: f64, tolerance: f64) -> bool {
+    let gap = (a - b).rem_euclid(360.0);
+    gap.min(360.0 - gap) <= tolerance
+}
+
+/// Attitude estimée par Betaflight, donc sens du gyro, de l'accéléromètre et du compas.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn estimated_attitude_follows_the_body() {
+    let mut rig = Rig::start(&paths("attitude"), 90.0);
+    rig.run(6.0, [0.0; 3]);
+    let expect = |rig: &mut Rig, roll: f64, pitch: f64, heading: f64| {
+        let a = msp(GAME_PORT).attitude().unwrap();
+        println!("attendu {roll} {pitch} {heading}, estimé {a:?}");
+        assert!(close(a.roll_deg, roll, 3.0), "{a:?}");
+        assert!(close(a.pitch_deg, pitch, 3.0), "{a:?}");
+        assert!(close(a.heading_deg, heading, 3.0), "{a:?}");
+        // Trois secondes de plus : un accéléromètre ou un compas inversé ferait dériver.
+        rig.run(3.0, [0.0; 3]);
+    };
+    expect(&mut rig, 0.0, 0.0, 90.0);
+    // Virage à droite de 110°.
+    rig.run(1.0, [0.0, 0.0, -110.0]);
+    expect(&mut rig, 0.0, 0.0, 200.0);
+    expect(&mut rig, 0.0, 0.0, 200.0);
+    // Côté droit vers le bas.
+    rig.run(0.5, [60.0, 0.0, 0.0]);
+    expect(&mut rig, 30.0, 0.0, 200.0);
+    expect(&mut rig, 30.0, 0.0, 200.0);
+    rig.run(0.5, [-60.0, 0.0, 0.0]);
+    // Nez vers le bas.
+    rig.run(0.5, [0.0, 60.0, 0.0]);
+    expect(&mut rig, 0.0, 30.0, 200.0);
+    expect(&mut rig, 0.0, 30.0, 200.0);
+}
+
+/// Les moteurs s'opposent à une rotation subie et suivent les manches.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn motors_answer_on_the_right_side() {
+    let mut rig = Rig::start(&paths("axes"), 0.0);
+    rig.arm();
+    rig.channels[2] = 1400;
+    rig.run(0.5, [0.0; 3]);
+    let [right, front, clockwise] = [[0, 1], [1, 3], [0, 3]];
+    // Moyenne des moteurs choisis moins moyenne des autres.
+    let bias = |m: [f32; 4], side: [usize; 2]| {
+        let on: f32 = side.iter().map(|i| m[*i]).sum();
+        on - m.iter().sum::<f32>() / 2.0
+    };
+    // Rotation en FLU et moteurs qui doivent accélérer (+1) ou ralentir (-1).
+    // Un moteur horaire pousse le drone dans le sens antihoraire.
+    let cases = [
+        ("roulis à droite", [60.0, 0.0, 0.0], right, 1.0),
+        ("nez vers le bas", [0.0, 60.0, 0.0], front, 1.0),
+        ("lacet antihoraire", [0.0, 0.0, 60.0], clockwise, -1.0),
+    ];
+    for (name, gyro, side, sign) in cases {
+        rig.run(0.05, gyro);
+        let b = bias(rig.motors, side) * sign;
+        println!("{name} : {:?}", rig.motors);
+        assert!(b > 0.02, "{name} : {:?}", rig.motors);
+        rig.run(0.05, gyro.map(|w: f64| -w));
+        rig.run(0.7, [0.0; 3]);
+    }
+    let sticks = [
+        ("manche à droite", 0, right, -1.0),
+        ("manche en avant", 1, front, -1.0),
+        ("lacet à droite", 3, clockwise, -1.0),
+    ];
+    for (name, channel, side, sign) in sticks {
+        rig.channels[channel] = 1600;
+        rig.run(0.1, [0.0; 3]);
+        println!("{name} : {:?}", rig.motors);
+        assert!(
+            bias(rig.motors, side) * sign > 0.02,
+            "{name} : {:?}",
+            rig.motors
+        );
+        rig.channels[channel] = MID;
+        rig.run(0.7, [0.0; 3]);
+    }
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn arming_blocks_are_shown_then_arming_works() {
+    let mut rig = Rig::start(&paths("armement"), 0.0);
+    rig.run(1.0, [0.0; 3]);
+    let mut game = msp(GAME_PORT);
+    let mut configurator = msp(CONFIGURATOR_PORT);
+    let early = game.status().unwrap();
+    println!(
+        "au début : {:?}",
+        early.blocks.reasons().collect::<Vec<_>>()
+    );
+    assert!(early.blocks.contains(ArmingBlocks::BOOT_GRACE_TIME));
+
+    rig.channels[2] = MID;
+    rig.run(5.0, [0.0; 3]);
+    let blocked = game.status().unwrap().blocks;
+    assert_eq!(blocked, ArmingBlocks::THROTTLE);
+    rig.channels[2] = LOW;
+    rig.run(0.2, [0.0; 3]);
+    assert!(game.status().unwrap().blocks.is_empty());
+
+    // Mode Angle et armement, vus par les deux ports à la fois.
+    (rig.channels[4], rig.channels[5]) = (HIGH, HIGH);
+    rig.run(0.3, [0.0; 3]);
+    for port in [&mut game, &mut configurator] {
+        let s = port.status().unwrap();
+        assert!(s.armed() && s.active_modes.contains(&mode::ANGLE), "{s:?}");
+    }
+    let arm = game
+        .mode_ranges()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.mode == mode::ARM);
+    assert_eq!(arm.unwrap().channel, 4);
+}
+
+/// Premier lancement, sauvegarde, relance après code 0, réglage manquant, réparation.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn settings_life() {
+    let paths = paths("reglages");
+    let mut process = SitlProcess::launch(&paths, &never).unwrap();
+    println!("priorité de Betaflight : {:?}", process.priority());
+    let mut game = msp(GAME_PORT);
+    assert_eq!(REQUIRED.problems(&mut game).unwrap(), []);
+    assert_eq!(game.last_reset().unwrap(), "EMPTY");
+    let text = game.cli("diff all").unwrap();
+    println!("diff all : {} octets", text.len());
+    assert!(text.contains("aux 0 0 0 1700 2100"));
+    process.eeprom().record_text(&text).unwrap();
+
+    assert_eq!(game.set_setting("min_command", "1010").unwrap(), "1010");
+    game.set_setting("roll_expo", "33").unwrap();
+    game.save().unwrap();
+    game.reboot().unwrap();
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while process.state() == SitlState::Running && std::time::Instant::now() < limit {}
+    assert_eq!(process.state(), SitlState::Saved);
+    process.relaunch(&never).unwrap();
+    assert_eq!(process.state(), SitlState::Running);
+    let mut game = msp(GAME_PORT);
+    let problems = REQUIRED.problems(&mut game).unwrap();
+    println!("{}", problems[0]);
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].name, "min_command");
+    assert_eq!(process.eeprom().versions().unwrap().len(), 2);
+
+    // Pire cas : le port du jeu lui-même est coupé.
+    game.set_setting("msp_2_uart", "NONE").unwrap();
+    game.save().unwrap();
+    drop(process);
+    let e = SitlProcess::launch(&paths, &never).err().unwrap();
+    assert!(matches!(e, LinkError::MspPortClosed), "{e}");
+
+    SitlProcess::repair(&paths, &REQUIRED, &never).unwrap();
+    let process = SitlProcess::launch(&paths, &never).unwrap();
+    let mut game = msp(GAME_PORT);
+    assert_eq!(REQUIRED.problems(&mut game).unwrap(), []);
+    assert_eq!(game.setting("roll_expo").unwrap(), "33");
+    assert_eq!(process.eeprom().versions().unwrap().len(), 4);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn unusable_settings_are_never_overwritten() {
+    let paths = paths("abime");
+    drop(SitlProcess::launch(&paths, &never).unwrap());
+    let file = paths.workdir.join("eeprom.bin");
+    let good = fs::read(&file).unwrap();
+
+    let mut bad = good.clone();
+    bad[40] ^= 1;
+    fs::write(&file, &bad).unwrap();
+    let e = SitlProcess::launch(&paths, &never).err().unwrap();
+    println!("{e}");
+    assert!(matches!(e, LinkError::Eeprom { .. }));
+    assert!(fs::read(&file).unwrap() == bad);
+
+    // Fichier sain, mais dont un groupe de réglages vient d'une autre version.
+    let foreign = with_other_group_version(&good);
+    fs::write(&file, &foreign).unwrap();
+    let e = SitlProcess::launch(&paths, &never).err().unwrap();
+    println!("{e}");
+    assert!(matches!(e, LinkError::SettingsReset { .. }));
+    assert!(fs::read(&file).unwrap() == foreign);
+}
+
+/// Change la version du premier groupe et refait la somme de contrôle.
+fn with_other_group_version(good: &[u8]) -> Vec<u8> {
+    let mut b = good.to_vec();
+    b[6] = b[6].wrapping_add(1) & 0x0F;
+    let mut at = 2;
+    while b[at..at + 2] != [0, 0] {
+        at += usize::from(u16::from_le_bytes([b[at], b[at + 1]]));
+    }
+    let mut crc = 0xFFFFu16;
+    for byte in &b[..at + 2] {
+        crc ^= u16::from(*byte) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
+        }
+    }
+    b[at + 2..at + 4].copy_from_slice(&(!crc).to_be_bytes());
+    b
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn rejected_configuration_leaves_no_settings() {
+    let mut paths = paths("refus");
+    paths.config = paths.workdir.with_extension("txt");
+    fs::create_dir_all(&paths.workdir).unwrap();
+    fs::write(
+        &paths.config,
+        "set min_command = 1000\nset reglage_inconnu = 3\n",
+    )
+    .unwrap();
+    let e = SitlProcess::launch(&paths, &never).err().unwrap();
+    println!("{e}");
+    assert!(matches!(e, LinkError::ConfigRejected { lines, .. } if lines.len() == 1));
+    assert!(!paths.workdir.join("eeprom.bin").exists());
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn crash_dead_thread_and_busy_port() {
+    let paths = paths("arret");
+    let mut process = SitlProcess::launch(&paths, &never).unwrap();
+    // SAFETY: notre enfant, encore en marche.
+    unsafe { libc::kill(process.pid(), libc::SIGSEGV) };
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while process.state() == SitlState::Running && std::time::Instant::now() < limit {}
+    assert!(matches!(process.state(), SitlState::Crashed(why) if why.contains("11")));
+    drop(process);
+
+    // Le thread meurt sans libérer Betaflight : Linux l'arrête, le lancement suivant marche.
+    let p = paths.clone();
+    std::thread::spawn(move || std::mem::forget(SitlProcess::launch(&p, &never).unwrap()))
+        .join()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    drop(SitlProcess::launch(&paths, &never).unwrap());
+
+    let _taken = UdpSocket::bind("0.0.0.0:9003").unwrap();
+    let e = SitlProcess::launch(&paths, &never).err().unwrap();
+    println!("{e}");
+    assert!(matches!(e, LinkError::PortBusy { port: 9003, .. }));
+}

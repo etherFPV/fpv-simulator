@@ -80,6 +80,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-utils"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
 name = "drone-bf-link"
 version = "0.1.0"
 dependencies = [
@@ -107,6 +113,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "drone-headless"
+version = "0.1.0"
+dependencies = [
+ "drone-bf-link",
+ "drone-core",
+ "drone-params",
+ "drone-runtime",
+ "glam",
+]
+
+[[package]]
 name = "drone-params"
 version = "0.1.0"
 dependencies = [
@@ -130,6 +147,21 @@ dependencies = [
  "libc",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "drone-runtime"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "drone-bf-link",
+ "drone-core",
+ "drone-params",
+ "drone-power",
+ "glam",
+ "rtrb",
+ "serde_json",
+ "triple_buffer",
 ]
 
 [[package]]
@@ -271,6 +303,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "rtrb"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "342e1478a6e1c839e7405033eabfdc954d4d5dabd39f34e83420a43a95acfb04"
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -400,6 +438,15 @@ name = "toml_writer"
 version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
+
+[[package]]
+name = "triple_buffer"
+version = "9.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5ebd806b3ef7a896384cf1e718e7c010e49a80394df74f94a67f6a3037a5749c"
+dependencies = [
+ "crossbeam-utils",
+]
 
 [[package]]
 name = "unicode-ident"
