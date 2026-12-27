@@ -1,5 +1,5 @@
 //! Thread qui interroge Betaflight par MSP : modes, blocages, attitude estimée, réglages.
-use drone_bf_link::{ArmingBlocks, GAME_PORT, MspClient, Required, SettingProblem, mode};
+use drone_bf_link::{ArmingBlocks, MspClient, Required, SettingProblem, mode};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::thread::{JoinHandle, sleep};
@@ -45,6 +45,7 @@ pub(crate) struct Watcher {
 
 impl Watcher {
     pub fn spawn(
+        port: u16,
         required: Required,
         on_news: impl FnMut(News) + Send + 'static,
     ) -> std::io::Result<(Self, Output<FcReport>)> {
@@ -54,7 +55,7 @@ impl Watcher {
         let shared = control.clone();
         let thread = std::thread::Builder::new()
             .name("drone-msp".into())
-            .spawn(move || watch(&shared, required, to, on_news))?;
+            .spawn(move || watch(&shared, port, required, to, on_news))?;
         let watcher = Self {
             control,
             thread: Some(thread),
@@ -82,6 +83,7 @@ impl Drop for Watcher {
 
 fn watch(
     control: &Control,
+    port: u16,
     required: Required,
     mut to: Input<FcReport>,
     mut on_news: impl FnMut(News),
@@ -98,7 +100,7 @@ fn watch(
         let launch = control.launch.load(Relaxed);
         let msp = match &mut client {
             Some(c) => c,
-            None => match MspClient::connect(GAME_PORT, Duration::from_millis(300)) {
+            None => match MspClient::connect(port, Duration::from_millis(300)) {
                 Ok(c) => client.insert(c),
                 Err(e) => {
                     count_failure(&mut attempts, &e.to_string(), &mut on_news);
@@ -135,5 +137,31 @@ fn count_failure(attempts: &mut u32, why: &str, on_news: &mut impl FnMut(News)) 
     *attempts += 1;
     if *attempts == MAX_ATTEMPTS {
         on_news(News::Silent(why.to_owned()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+
+    #[test]
+    fn a_silent_betaflight_is_told_once_and_never_while_suspended() {
+        // Port libre, donc sans réponse.
+        let free = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let (tell, told) = mpsc::channel();
+        let required = Required {
+            yaw_motors_reversed: false,
+        };
+        let (watcher, _) = Watcher::spawn(port, required, move |n| tell.send(n).unwrap()).unwrap();
+        let wait = Duration::from_millis(600);
+        assert!(told.recv_timeout(wait).is_err());
+        watcher.suspend(false);
+        let news = told.recv_timeout(4 * wait);
+        assert!(matches!(news, Ok(News::Silent(why)) if !why.is_empty()));
+        assert!(told.recv_timeout(wait).is_err());
     }
 }

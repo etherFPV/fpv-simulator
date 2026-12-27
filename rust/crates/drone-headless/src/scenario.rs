@@ -230,10 +230,15 @@ impl Flight {
     }
 
     pub fn timing(&mut self, name: &str) {
-        let s = self.session.stats();
+        print_stats(name, &self.session.stats());
         let [sim, fc] = self.session.priorities();
-        print_stats(name, &s);
         println!("  priorités : simulation {sim:?}, Betaflight {fc:?}");
+    }
+
+    /// Juge la cadence. À lancer seul : d'autres vols en même temps la faussent.
+    pub fn cadence(&mut self) {
+        self.timing("Mesure");
+        let s = self.session.stats();
         let ratio = s.replies as f64 / s.steps.max(1) as f64;
         self.check(
             "Cadence",

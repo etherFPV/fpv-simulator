@@ -127,6 +127,7 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 
 - **Attente** : sommeil, puis courte boucle active. Au-delà de 5 ms de retard, la simulation ralentit au lieu de rattraper en rafale. Les retards sont comptés et visibles.
 - **Tenue sous charge** : [Mesuré] machine peu chargée, 0,993 à 0,999 réponse par paquet ; avec 24 calculs concurrents, 0,64 et des trous jusqu'à 583 ms. La simulation **et** Betaflight reçoivent donc priorité et cœurs réservés.
+- **Réponses manquantes** : [Mesuré, 27/12/2026] machine calme, 0,995 réponse par paquet, sans aucun retard de la simulation. Les pertes, isolées, se regroupent sur une ou deux secondes toutes les 40 s environ ; le reste du temps, 1 000 sur 1 000. Explication, par lecture du code de Betaflight : sa boucle suit sa propre horloge, avec un sommeil de 50 µs, et n'envoie qu'une commande par paquet reçu. Quand les deux rythmes se croisent, deux paquets arrivent parfois entre deux calculs. L'instant du croisement lui-même n'a pas été mesuré.
 - **Trou de réponse** : la dernière commande moteur est gardée 20 ms, puis la simulation gèle comme en pause et l'affichage le signale. Elle reprend dès que Betaflight répond.
 - **Calcul impossible** : après chaque sous-pas, un état ou une mesure qui n'est plus un nombre fini remet le drone au départ, comme une réapparition. Rien d'illisible ne part vers Betaflight ni Unreal. La cause arrive dans le texte de l'événement de phase, une fois par seconde au plus.
 - **Dans la boucle** : ni allocation, ni verrou, ni écriture disque.
@@ -368,6 +369,7 @@ Un journal d'une autre version du jeu est rejoué ; s'il s'écarte ou ne se lit 
 | Réponses moteurs par paquet, 60 s à 1 kHz | ≥ 0,99 |
 | Réaction gyro vers moteurs | p99 < 2 ms |
 | Coût d'un pas de physique, vent compris | p99 < 60 µs hors contacts, < 150 µs avec |
+| Même coût, au ras d'un mur sans le toucher | [Mesuré] p99 de 102 µs le long d'une façade détaillée : au-dessus de 60 µs, affiché sans être jugé |
 | Retard de réveil du thread de simulation | p99 < 200 µs, une fois la priorité réglée |
 | Sous charge (compilation de shaders) | aucun trou de plus de 20 ms, une fois la priorité réglée |
 | Pas en retard | < 0,1 % |
