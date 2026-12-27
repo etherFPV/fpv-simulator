@@ -68,4 +68,4 @@ Décisions prises après la relecture :
 
 ### Fin
 - [x] Coût mesuré, `Sim::advance` en version optimisée, 600 chutes avec et sans dégâts : moins de 0,1 µs d'écart, dans le bruit de la mesure (médiane 1,7 µs, p99 4,7 µs pendant les chocs).
-- [ ] `scripts/verifier.sh complet`, une relecture indépendante, demande de fusion.
+- [x] `scripts/verifier.sh complet`, une relecture indépendante, demande de fusion.
