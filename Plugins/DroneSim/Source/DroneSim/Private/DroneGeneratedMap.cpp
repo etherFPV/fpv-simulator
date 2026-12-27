@@ -2,6 +2,7 @@
 #include "DroneGeneratedMap.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "Engine/CollisionProfile.h"
@@ -35,8 +36,22 @@ const FLook Looks[] = {
 	{ TEXT("FutBleu"), FLinearColor(0.04f, 0.10f, 0.25f), true },
 	{ TEXT("Pneu"), FLinearColor(0.02f, 0.02f, 0.02f), true, FRotator(0, 0, 90), FVector(0, 8.25, 0) },
 	{ TEXT("Tuyau"), FLinearColor(0.25f, 0.12f, 0.06f), true, FRotator(90, 0, 0), FVector(-60, -2.5, -2.5) },
+	// Intérieur : plâtre, parquet, carrelage, tissu, verre. Couleurs unies ; le verre n'est pas encore posé.
+	{ nullptr, FLinearColor(0.70f, 0.68f, 0.63f) },
+	{ nullptr, FLinearColor(0.32f, 0.18f, 0.09f) },
+	{ nullptr, FLinearColor(0.45f, 0.47f, 0.48f) },
+	{ nullptr, FLinearColor(0.08f, 0.16f, 0.24f) },
+	{ nullptr, FLinearColor(0.55f, 0.65f, 0.68f) },
+	// Plafonnier : AddLamp allume une lumière dessous.
+	{ nullptr, FLinearColor(0.95f, 0.92f, 0.85f) },
 };
 constexpr uint32 GroundRank = 0;
+constexpr uint32 PlasterRank = 9;
+constexpr uint32 LampRank = 14;
+/** Au-delà, une ombre par lampe coûterait trop cher : lumières sans ombre. */
+constexpr int32 MaxShadowLamps = 2;
+/** Sans unité dans Unreal : réglée à l'œil, pour que les ombres se lisent. */
+constexpr float SoftLight = 5;
 
 const FLook& LookOf(uint32 Rank)
 {
@@ -141,11 +156,19 @@ void ADroneGeneratedMap::Load(const FString& Folder)
 		if (Mesh.material != GroundRank)
 		{
 			Scenery += Box;
+			if (Mesh.material == LampRank)
+			{
+				LampPoints.Add(FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z - 20));
+			}
 		}
 		else if (Mesh.triangle_count == 12 && bPlainGround)
 		{
 			AddSpeedLines(Box);
 		}
+	}
+	for (const FVector& Point : LampPoints)
+	{
+		AddLamp(Point);
 	}
 	AddCables(Map);
 	UE_LOG(LogDroneSim, Display, TEXT("Carte générée %s : %u maillages, %u objets, %u segments de câble, %u portiques, %d modèles, sol %s"), UTF8_TO_TCHAR(View.content_id), Map.mesh_count,
@@ -262,6 +285,103 @@ void ADroneGeneratedMap::AddCables(const DsMap& Map)
 		Scenery += A;
 		Scenery += B;
 	}
+}
+
+/** Ampoule de maison (1 500 lm et 5 000 K supposés), avec ses ombres, et lumière douce sans ombre à la place de celle que les murs renvoient. */
+void ADroneGeneratedMap::AddLamp(const FVector& Under)
+{
+	auto Add = [&](double Below, float Radius, bool bShadows)
+	{
+		auto* Light = NewObject<UPointLightComponent>(this);
+		Light->SetupAttachment(RootComponent);
+		Light->SetMobility(EComponentMobility::Movable);
+		Light->SetUseTemperature(true);
+		Light->SetTemperature(5000);
+		Light->SetAttenuationRadius(Radius);
+		// Grande maison : les lampes lointaines s'éteignent.
+		Light->MaxDrawDistance = 2500;
+		Light->MaxDistanceFadeRange = 500;
+		Light->SetCastShadows(bShadows);
+		Light->SetRelativeLocation(Under - FVector(0, 0, Below));
+		return Light;
+	};
+	UPointLightComponent* Bulb = Add(0, 1000, LampPoints.Num() <= MaxShadowLamps);
+	Bulb->SetIntensityUnits(ELightUnits::Lumens);
+	Bulb->SetIntensity(1500);
+	Bulb->SetSourceRadius(15);
+	Bulb->RegisterComponent();
+	// Baisse régulière avec la distance : sinon, une tache vive au milieu de la pièce.
+	UPointLightComponent* Soft = Add(100, 600, false);
+	Soft->SetUseInverseSquaredFalloff(false);
+	Soft->SetLightFalloffExponent(1);
+	Soft->SetIntensity(SoftLight);
+	Soft->SetSpecularScale(0);
+	Soft->RegisterComponent();
+}
+
+bool ADroneGeneratedMap::HitsPlaster(const FVector& From, const FVector& Way) const
+{
+	const FVector To = From + Way * 10000;
+	for (uint32 i = 0; i < View.map.instance_count; ++i)
+	{
+		const DsInstance& One = View.map.instances[i];
+		if (View.map.meshes[One.mesh].material != PlasterRank)
+		{
+			continue;
+		}
+		const FTransform Place(DroneSim::ToUnreal(One.rotation_wxyz), DroneSim::ToUnreal(One.position_m), FVector(One.scale));
+		const TArray<FVector>& P = Corners[One.mesh];
+		for (int32 t = 0; t < P.Num(); t += 3)
+		{
+			FVector Hit, Normal;
+			if (FMath::SegmentTriangleIntersection(From, To, Place.TransformPosition(P[t]), Place.TransformPosition(P[t + 1]), Place.TransformPosition(P[t + 2]), Hit, Normal))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool ADroneGeneratedMap::IsIndoors() const
+{
+	if (!Package)
+	{
+		return false;
+	}
+	// Depuis le départ et sous chaque lampe : du plâtre au-dessus et dans huit directions.
+	TArray<FVector> Points = LampPoints;
+	Points.Add(DroneSim::ToUnreal(View.map.start_m) + FVector(0, 0, 10));
+	for (const FVector& Point : Points)
+	{
+		bool bClosed = HitsPlaster(Point, FVector::UpVector);
+		for (int32 k = 0; k < 8 && bClosed; ++k)
+		{
+			// Un peu de travers : jamais juste le long d'un mur.
+			bClosed = HitsPlaster(Point, FRotator(0, 45 * k + 7, 0).Vector());
+		}
+		if (!bClosed)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+TArray<FVector> ADroneGeneratedMap::GetRoute() const
+{
+	TArray<FVector> Route;
+	if (Package)
+	{
+		const DsMap& Map = View.map;
+		Route.Add(FVector(Map.start_m[0], Map.start_m[1], Map.start_m[2]));
+		for (uint32 i = 0; i < Map.pass_count; ++i)
+		{
+			const double* At = Map.gates[Map.passes[i].gate].center_m;
+			Route.Add(FVector(At[0], At[1], At[2]));
+		}
+	}
+	return Route;
 }
 
 bool ADroneGeneratedMap::IsCable(uint64 ObjectId) const

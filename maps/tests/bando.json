@@ -1,5 +1,5 @@
 {
-  "schema_version": 1, "id": "bando", "name": "Bando", "seed": 12, "engine": "1.1.0",
+  "schema_version": 1, "id": "bando", "name": "Bando", "seed": 12, "engine": "1.2.0",
   "size_m": [140, 100], "profile": "standard",
   "layers": [
     { "id": "sol", "gen": "terrain.noise", "params": { "height_m": 10, "amp_m": 2.5, "scale_m": 50 } },

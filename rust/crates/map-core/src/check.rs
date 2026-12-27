@@ -1,7 +1,8 @@
-use crate::bando::footprint;
 use crate::document::{LayerContent, Op, Override, SCHEMA};
+use crate::interior::{MIN_ROOM_M, rooms_fit};
+use crate::layout::mm;
 use crate::overrides::layer_of;
-use crate::terrain::{APRON_M, Rect};
+use crate::terrain::{APRON_M, Rect, footprint};
 use crate::{Code, Document, Element, Kind, MapError};
 use drone_course::{MAX_GATES, MAX_PASSES};
 use std::collections::{HashMap, HashSet};
@@ -66,8 +67,8 @@ pub fn document(d: &Document) -> Result {
     ensure(readable, "name", || {
         "doit avoir 1 à 64 caractères affichables".into()
     })?;
-    within(d.size_m[0], 10.0..=1_000.0, "size_m[0]")?;
-    within(d.size_m[1], 10.0..=1_000.0, "size_m[1]")?;
+    within(d.size_m[0], 4.0..=1_000.0, "size_m[0]")?;
+    within(d.size_m[1], 4.0..=1_000.0, "size_m[1]")?;
 
     at_most(d.layers.len(), MAX_LAYERS, "layers")?;
     let mut names = HashSet::new();
@@ -207,13 +208,24 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
                     "désigne une travée absente".into()
                 })?;
             }
-            for corner in footprint(p).corners() {
-                inside(corner, size, &at("xy_m")).map_err(|e| {
-                    let message = format!("le bâtiment sort de la carte : un angle {}", e.message);
-                    MapError::new(Code::InvalidOp, at("xy_m"), message)
-                })?;
-            }
-            Ok(())
+            building_inside(content, size, &at("xy_m"))
+        }
+        LayerContent::Interior(p) => {
+            within(p.size_m[0], 4.0..=60.0, &at("size_m[0]"))?;
+            within(p.size_m[1], 4.0..=60.0, &at("size_m[1]"))?;
+            within(p.ceiling_m, 2.2..=8.0, &at("ceiling_m"))?;
+            within(p.yaw_deg, -360.0..=360.0, &at("yaw_deg"))?;
+            within(p.furniture, 0.0..=1.0, &at("furniture"))?;
+            ensure(p.rooms.len() == 1, &at("rooms"), || {
+                "doit contenir un seul niveau pour l'instant".into()
+            })?;
+            ensure((1..=2).contains(&p.rooms[0].len()), &at("rooms[0]"), || {
+                "doit contenir 1 ou 2 pièces pour l'instant".into()
+            })?;
+            ensure(rooms_fit(p), &at("rooms"), || {
+                format!("pièce trop petite : {MIN_ROOM_M} m de côté au moins")
+            })?;
+            building_inside(content, size, &at("xy_m"))
         }
         LayerContent::Cable(p) => {
             ensure((2..=100).contains(&p.points.len()), &at("points"), || {
@@ -235,14 +247,24 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
     }
 }
 
+fn building_inside(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
+    for corner in footprint(content).iter().flat_map(Rect::corners) {
+        // Au millimètre : une maison tournée d'un quart de tour peut remplir sa carte.
+        inside(corner.map(mm), size.map(mm), path).map_err(|e| {
+            let message = format!("le bâtiment sort de la carte : un angle {}", e.message);
+            MapError::new(Code::InvalidOp, path, message)
+        })?;
+    }
+    Ok(())
+}
+
 /// Chaque bâtiment a son propre sol plat, qui le dépasse un peu.
 fn buildings_apart(d: &Document) -> Result {
     let mut seen: Vec<(&str, Rect)> = vec![];
     for (i, layer) in d.layers.iter().enumerate() {
-        let LayerContent::Bando(p) = &layer.content else {
+        let Some(rect) = footprint(&layer.content) else {
             continue;
         };
-        let rect = footprint(p);
         for (other, there) in &seen {
             ensure(
                 !rect.closer_than(there, 2.0 * APRON_M),

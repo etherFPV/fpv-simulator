@@ -1,7 +1,8 @@
 //! Sol fini : relief, puis aplanissement sous les bâtiments et le départ.
-use crate::document::{Document, FlatParams, LayerContent, NoiseParams};
+use crate::document::{Document, FlatParams, LayerContent, NoiseParams, Op};
 use crate::layout::{GROUND, draw, mm};
-use crate::{Code, MapError, bando, shape};
+use crate::overrides::layer_of;
+use crate::{Code, MapError, bando, interior, shape};
 use dscol::Mesh;
 
 /// Le sol continue autour de la carte : le drone ne tombe pas au bord.
@@ -58,6 +59,29 @@ impl Rect {
     }
 }
 
+/// Emprise d'un bâtiment ; rien pour une autre couche.
+pub fn footprint(content: &LayerContent) -> Option<Rect> {
+    match content {
+        LayerContent::Bando(p) => Some(bando::footprint(p)),
+        LayerContent::Interior(p) => Some(interior::footprint(p)),
+        _ => None,
+    }
+}
+
+/// Départ dans une maison fermée : le drone ne peut pas en sortir. Une retouche de son
+/// enveloppe peut l'ouvrir.
+fn closed_in(d: &Document) -> bool {
+    let [x, y] = d.course.start.xy_m;
+    d.layers.iter().any(|l| {
+        let mut shell = d.overrides.iter().filter(|o| {
+            o.op != Op::Add && layer_of(&o.target) == l.id && interior::is_shell(&o.target)
+        });
+        matches!(&l.content, LayerContent::Interior(p)
+            if interior::footprint(p).distance(x, y) == 0.0)
+            && shell.next().is_none()
+    })
+}
+
 struct Pad {
     rect: Rect,
     height: f64,
@@ -75,7 +99,10 @@ enum Relief {
 pub struct Ground {
     relief: Relief,
     pads: Vec<Pad>,
+    /// Maisons, dont le sol fini est au-dessus du terrain.
+    floors: Vec<Rect>,
     size: [f64; 2],
+    margin: f64,
 }
 
 impl Ground {
@@ -94,17 +121,16 @@ impl Ground {
         let mut ground = Self {
             relief,
             pads: vec![],
+            floors: vec![],
             size: d.size_m,
+            margin: if closed_in(d) { 0.0 } else { MARGIN_M },
         };
         let raw = |rect: Rect| Pad {
             height: ground.raw(rect.center[0], rect.center[1]),
             rect,
         };
-        let buildings = d.layers.iter().filter_map(|l| match &l.content {
-            LayerContent::Bando(p) => Some(raw(bando::footprint(p))),
-            _ => None,
-        });
-        let mut pads: Vec<_> = buildings.collect();
+        let buildings = d.layers.iter().filter_map(|l| footprint(&l.content));
+        let mut pads: Vec<_> = buildings.map(raw).collect();
         let [x, y] = d.course.start.xy_m;
         let start = Rect {
             center: [x, y],
@@ -125,6 +151,9 @@ impl Ground {
             rect: start,
         });
         ground.pads = pads;
+        let houses = d.layers.iter();
+        let houses = houses.filter(|l| matches!(l.content, LayerContent::Interior(_)));
+        ground.floors = houses.filter_map(|l| footprint(&l.content)).collect();
         Ok(ground)
     }
 
@@ -170,8 +199,14 @@ impl Ground {
         mm(sum / total)
     }
 
-    /// Altitude exacte de la surface, sur le triangle qui porte ce point.
+    /// Altitude du sol fini : le terrain, ou le sol d'une maison.
     pub fn height(&self, x: f64, y: f64) -> f64 {
+        let indoors = self.floors.iter().any(|r| r.distance(x, y) == 0.0);
+        self.soil(x, y) + if indoors { interior::FLOOR_M } else { 0.0 }
+    }
+
+    /// Altitude exacte de la surface, sur le triangle qui porte ce point.
+    fn soil(&self, x: f64, y: f64) -> f64 {
         if let Relief::Flat(h) = self.relief {
             return h;
         }
@@ -191,12 +226,14 @@ impl Ground {
     /// Clé, coin et maillage de chaque morceau de sol.
     pub fn pieces(&self, layer: &str) -> Vec<(String, [f64; 3], Mesh)> {
         if let Relief::Flat(h) = self.relief {
-            let far = self.size.map(|s| mm(s) + MARGIN_M);
-            let slab = shape::slab([-MARGIN_M; 2], far, GROUND);
+            let far = self.size.map(|s| mm(s) + self.margin);
+            let slab = shape::slab([0.0 - self.margin; 2], far, GROUND);
             return vec![(layer.into(), [0.0, 0.0, h], slab)];
         }
-        let low = (-MARGIN_M / STEP_M).floor() as i64;
-        let high = self.size.map(|s| ((s + MARGIN_M) / STEP_M).ceil() as i64);
+        let low = (-self.margin / STEP_M).floor() as i64;
+        let high = self
+            .size
+            .map(|s| ((s + self.margin) / STEP_M).ceil() as i64);
         let mut all = vec![];
         for tile_y in low.div_euclid(TILE)..=(high[1] - 1).div_euclid(TILE) {
             for tile_x in low.div_euclid(TILE)..=(high[0] - 1).div_euclid(TILE) {

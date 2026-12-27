@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 5;
+pub const DS_API_VERSION: u32 = 6;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -155,6 +155,24 @@ pub struct DsDamage {
     pub blade_count: u32,
     /// Fraction manquante par rotor, puis par pale. 1 : pale perdue.
     pub blade_missing: [[f64; 4]; 4],
+}
+
+/// Drone choisi, lu dans sa fiche. Repère du corps : x devant, y à gauche, z en haut.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsVehicle {
+    pub camera_pos_m: [f64; 3],
+    /// Vers le haut, en radians.
+    pub camera_tilt_rad: f64,
+    /// Champ horizontal, en radians.
+    pub camera_fov_rad: f64,
+    /// Plus petite sphère centrée sur le drone qui le contient, hélices comprises.
+    pub diameter_m: f64,
+    /// Régime des moteurs en stationnaire, sur Terre, au niveau de la mer.
+    pub hover_rad_s: f64,
+    /// 0 : la fiche ne décrit pas la solidité, `set_damage` reste à `DS_DAMAGE_OFF`.
+    pub can_be_damaged: u32,
+    pub reserved: u32,
 }
 
 /// Depuis le départ, pauses exclues.

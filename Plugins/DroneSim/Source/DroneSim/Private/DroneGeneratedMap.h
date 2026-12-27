@@ -27,11 +27,17 @@ public:
 	bool IsCable(uint64 ObjectId) const;
 	/** Boîte du décor et du parcours, sans le sol. */
 	const FBox& GetSceneryBox() const { return Scenery; }
+	/** Vrai si le départ et les lampes sont dans une maison fermée : ni ciel ni soleil n'y entrent. */
+	bool IsIndoors() const;
+	/** Départ, puis portiques dans l'ordre du parcours, en mètres. */
+	TArray<FVector> GetRoute() const;
 
 private:
 	void AddShape(const DsMesh& Mesh, uint32 Rank);
 	void AddCables(const DsMap& Map);
 	void AddSpeedLines(const FBox& Ground);
+	void AddLamp(const FVector& Under);
+	bool HitsPlaster(const FVector& From, const FVector& Way) const;
 
 	DsPackage* Package = nullptr;
 	DsPackageView View = {};
@@ -39,6 +45,8 @@ private:
 	/** Vrai tant qu'aucun sol n'a d'image. */
 	bool bPlainGround = true;
 	FBox Scenery = FBox(ForceInit);
+	/** Un point 20 cm sous chaque lampe. */
+	TArray<FVector> LampPoints;
 	/** Un par maillage du paquet, avec toutes ses copies. */
 	UPROPERTY()
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Shapes;
