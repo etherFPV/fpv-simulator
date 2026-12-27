@@ -29,6 +29,7 @@ const SPIN: Duration = Duration::from_micros(100);
 const MAX_LAG: Duration = Duration::from_millis(5);
 const MIN_IMPACT_SPEED: f64 = 0.3;
 const IMPACT_PAUSE_STEPS: u64 = 50;
+const UNSTABLE_PAUSE_STEPS: u64 = 1000;
 
 /// Ce que voit la source des voies à chaque pas.
 pub struct RcView<'a> {
@@ -63,6 +64,8 @@ pub struct SessionConfig {
 #[derive(Clone, Debug, PartialEq)]
 pub enum EventKind {
     Phase(Phase),
+    /// Calcul impossible : drone remis au départ, dans cette phase. Une fois par seconde au plus.
+    Unstable(Phase),
     /// Choc ; les répétitions rapprochées sont omises, sauf un choc deux fois plus fort.
     Impact(Impact),
     /// Hélice qui s'abîme : début, puis chaque dixième, et la perte d'une pale.
@@ -187,6 +190,7 @@ impl Session {
             rc,
             sim,
             last_impact: (0, 0.0),
+            next_unstable: 0,
             gates: GateWatch::new(config.gates),
             recorder: None,
         };
@@ -356,6 +360,8 @@ struct Worker {
     sim: Sim,
     /// Pas et impulsion du dernier choc annoncé.
     last_impact: (u64, f64),
+    /// Pas à partir duquel un calcul impossible est annoncé de nouveau.
+    next_unstable: u64,
     gates: GateWatch,
     recorder: Option<Recorder>,
 }
@@ -507,8 +513,12 @@ impl Worker {
                 self.emit(EventKind::Phase(phase));
                 watcher.suspend(!matches!(phase, Phase::Flying | Phase::Respawning));
             }
-            let position = (phase == Phase::Flying).then_some(self.sim.state().position);
             let step = self.sim.steps();
+            if out.unstable && step >= self.next_unstable {
+                self.next_unstable = step + UNSTABLE_PAUSE_STEPS;
+                self.emit(EventKind::Unstable(phase));
+            }
+            let position = (phase == Phase::Flying).then_some(self.sim.state().position);
             for (index, crossing) in self.gates.step(position) {
                 let kind = EventKind::Gate { index, crossing };
                 if self.events.push(Event { step, kind }).is_err() {

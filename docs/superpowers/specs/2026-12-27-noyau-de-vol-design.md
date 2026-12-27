@@ -128,6 +128,7 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 - **Attente** : sommeil, puis courte boucle active. Au-delà de 5 ms de retard, la simulation ralentit au lieu de rattraper en rafale. Les retards sont comptés et visibles.
 - **Tenue sous charge** : [Mesuré] machine peu chargée, 0,993 à 0,999 réponse par paquet ; avec 24 calculs concurrents, 0,64 et des trous jusqu'à 583 ms. La simulation **et** Betaflight reçoivent donc priorité et cœurs réservés.
 - **Trou de réponse** : la dernière commande moteur est gardée 20 ms, puis la simulation gèle comme en pause et l'affichage le signale. Elle reprend dès que Betaflight répond.
+- **Calcul impossible** : après chaque sous-pas, un état ou une mesure qui n'est plus un nombre fini remet le drone au départ, comme une réapparition. Rien d'illisible ne part vers Betaflight ni Unreal. La cause arrive dans le texte de l'événement de phase, une fois par seconde au plus.
 - **Dans la boucle** : ni allocation, ni verrou, ni écriture disque.
 - **Pause** : [Mesuré] poursuivre les paquets à 1 kHz avec un `timestamp` avancé de 1 ns, état physique gelé, moteurs ignorés. Le drone reste armé après 10 s et repart sans à-coup en stationnaire. Couper le flux déclenche le failsafe.
 - **Pause et réglages** : [Mesuré] l'horloge de Betaflight étant figée, MSP et Configurator ne répondent plus pendant la pause, puis reviennent à la reprise. [Proposé] Les réglages se font donc drone posé et désarmé, simulation en marche. L'interface l'indique.
@@ -140,7 +141,7 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 
 **Repère interne [Proposé]** : SI, `f64`, monde ENU (X est, Y nord, Z haut), corps FLU (X avant, Y gauche, Z haut), quaternion corps vers monde.
 
-**Environnement** : gravité g, densité ρ, vitesse du son et vent W(x) sont des entrées, jamais des constantes du code. Valeurs par défaut : 9,80665 m/s², 1,225 kg/m³, 340 m/s, vent nul. Densité nulle : aucune force d'air, sans division par ρ. La Terre et le temps calme imposent exactement ρ = ρ_ref, sans passer par une formule. L'environnement porte aussi `battery_r_factor` (1), `thin_air_factor` (1) et `mach_curve` (aucune) : à ces valeurs, le calcul est identique au bit près. On note `s = ρ/ρ_ref`, où ρ_ref est la densité du banc.
+**Environnement** : gravité g, densité ρ, vitesse du son et vent W(x) sont des entrées, jamais des constantes du code. Valeurs par défaut : 9,80665 m/s², 1,225 kg/m³, 340 m/s, vent nul. Densité nulle : aucune force d'air, sans division par ρ. La Terre et le temps calme imposent exactement ρ = ρ_ref, sans passer par une formule. L'environnement porte aussi `battery_r_factor` (1), `thin_air_factor` (1) et `mach_curve` (aucune) : à ces valeurs, le calcul est identique au bit près. Valeurs refusées au-delà de 25 m/s² et 10 kg/m³ (bornes du document des mondes) et de 50 m/s de vent [Supposé : le double du vent le plus fort de la météo]. On note `s = ρ/ρ_ref`, où ρ_ref est la densité du banc.
 
 **État** : position, vitesse, attitude, moment cinétique total L (monde), 4 régimes moteur, charge et polarisation de la batterie, 4 facteurs d'état d'hélice fixés à 1 en V1. S'y ajoutent, pour un rejeu exact : filtre du gyro, position du générateur de bruit, commande retardée de l'ESC, étape de réapparition, temps et décalage du champ de vent.
 
@@ -185,6 +186,8 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 | Vitesse maximale en palier, batterie pleine | environ 145 à 150 km/h, incliné à 81° |
 
 **Faiblesses connues** : [Mesuré] à bas régime, l'ancien modèle donnait 15 à 18 % de poussée en moins que le vol réel, cause indéterminée : I0 et R_eff se calent donc sur la zone 20 à 40 % des gaz du banc, pas seulement à plein gaz. [Mesuré, étape 7] Les accélérations angulaires ne sont pas calées : 8 vols de contrôle sur 12 dépassent encore 100 % sur au moins un axe. Cause principale trouvée, sans correction valable : le moment de translation dépend de l'avance axiale (`docs/etudes/2026-12-27-erreur-de-rotation.md`). kM reste [À caler].
+
+**Erreur de pas** [Mesuré, 27/12/2026] : sur un vol mouvementé d'une seconde, l'écart avec un second calcul indépendant est proportionnel au pas. À 0,25 ms : 1,6 mm, 1 cm/s, 0,5° et 0,0705 rad/s ; à un pas 16 fois plus fin, 16 fois moins. L'ordre 2 de la section 12 ne vaut que rotors arrêtés. Limite connue, contrôlée avec une fiche figée.
 
 **Capteurs** : gyro (biais, bruit blanc, passe-bas avant décimation), accéléromètre `f = Rᵀ(a_CG − g) + ω̇×r + ω×(ω×r)`, r allant du centre de gravité au capteur, chocs moyennés sur 1 ms, altitude bruitée. Plages : ±2000 °/s et ±16 g, appliquées après la correction de gravité (section 9). Le bruit utilise une graine explicite. Valeurs provisoires (écart-type) : gyro 0,1 °/s (biais nul après calibration, passe-bas à 400 Hz), accéléromètre 0,05 m/s², altitude 0,1 m.
 
@@ -339,6 +342,8 @@ Un seul symbole : `ds_get_api(version)`, qui renvoie une table de fonctions ou N
 - en-tête : versions, `physics.toml` complet, réglages Betaflight, environnement, graines, empreintes de la carte et du mode de jeu ;
 - flux : numéro de pas, commandes moteur **appliquées**, voies radio, état armé et mode de vol lus dans Betaflight, commandes de jeu, pauses, gels, réapparitions, portiques ;
 - contrôle : empreinte de l'état chaque seconde, état complet toutes les 10 s.
+
+Un journal d'une autre version du jeu est rejoué ; s'il s'écarte ou ne se lit plus, le message nomme la version.
 
 [Calculé] Environ 2,2 Mo par minute, voies à 500 Hz. Betaflight ne se rejoue pas à l'identique : ce sont donc ses commandes qui sont enregistrées. **Fantôme** : fichier à part, positions et attitudes à 50 Hz, 72 ko par minute, lisible même après un changement de physique.
 

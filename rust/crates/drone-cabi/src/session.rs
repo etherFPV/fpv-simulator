@@ -146,7 +146,7 @@ impl DsSession {
             thin_air_factor: e.thin_air_factor,
             mach_curve: None,
         };
-        if !env.is_valid() || !wind.is_finite() {
+        if !env.is_valid(wind) {
             return Err(Failure::Argument("Milieu impossible"));
         }
         self.env = env;
@@ -509,6 +509,10 @@ fn convert(e: &Event) -> DsEvent {
     let make = |kind, object: u64, message: &str| event(e.step, kind, object, message);
     match &e.kind {
         EventKind::Phase(p) => make(DS_EVENT_PHASE, phase(*p).into(), ""),
+        EventKind::Unstable(p) => {
+            let why = "Calcul du vol impossible (valeur infinie) : drone remis au départ";
+            make(DS_EVENT_PHASE, phase(*p).into(), why)
+        }
         EventKind::Impact(i) => {
             let (p, n) = (i.point, i.normal);
             DsEvent {
@@ -568,6 +572,17 @@ mod tests {
         assert_eq!(attempt(&mut s, |_| panic!("essai")), DS_ERROR_INTERNAL);
         assert!(s.error().contains("Erreur interne"));
         assert_eq!(attempt(&mut s, |_| Ok(())), DS_OK);
+    }
+
+    /// Le jeu affiche tout texte reçu : la cause passe par un événement qui existe déjà.
+    #[test]
+    fn an_impossible_state_is_explained_to_the_game() {
+        let e = convert(&Event {
+            step: 7,
+            kind: EventKind::Unstable(Phase::Respawning),
+        });
+        assert_eq!((e.kind, e.object), (DS_EVENT_PHASE, 4));
+        assert!(e.text.starts_with("Calcul du vol impossible".as_bytes()));
     }
 
     #[test]

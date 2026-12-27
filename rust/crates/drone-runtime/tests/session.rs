@@ -30,6 +30,10 @@ struct Flight {
 impl Flight {
     /// `arm_line` remplace la plage d'armement des réglages livrés.
     fn start(name: &str, arm_line: &str) -> Self {
+        Self::start_in_wind(name, arm_line, DVec3::ZERO)
+    }
+
+    fn start_in_wind(name: &str, arm_line: &str, wind: DVec3) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let workdir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&workdir);
@@ -48,7 +52,7 @@ impl Flight {
                     params: DroneParams::from_toml(&drone).unwrap(),
                     world: World::flat(0.0),
                     env: Environment::default(),
-                    wind: DVec3::ZERO,
+                    wind,
                     start: Pose {
                         ground: DVec3::ZERO,
                         yaw: 0.3,
@@ -188,4 +192,22 @@ fn respawning_without_radio_disarms_at_once() {
     f.seen.clear();
     assert!(f.wait(3.0, phase(Phase::Flying)));
     assert!(f.wait(0.15, |s, _| !s.fc.armed));
+}
+
+/// Vent illisible : la cause est dite, sans accuser Betaflight, et le vol reprend ensuite.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn an_impossible_state_is_told_and_leaves_the_flight_usable() {
+    let mut f = Flight::start_in_wind("impossible", ARM_LINE, DVec3::NAN);
+    let told =
+        |_: &Snapshot, seen: &[EventKind]| seen.contains(&EventKind::Unstable(Phase::Respawning));
+    assert!(f.wait(20.0, told), "{:?}", f.seen);
+    f.wait(2.0, |_, _| false);
+    let count = |e: &&EventKind| matches!(e, EventKind::Unstable(_));
+    assert!(f.seen.iter().filter(count).count() < 20, "{:?}", f.seen);
+    assert!(!f.seen.contains(&EventKind::Phase(Phase::Frozen)));
+    assert!(f.session.snapshot().poses[7].position.is_finite());
+    f.session
+        .set_environment(Environment::default(), DVec3::ZERO);
+    f.take_off();
 }

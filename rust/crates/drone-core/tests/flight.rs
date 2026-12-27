@@ -254,6 +254,25 @@ fn wind_pushes_and_a_steady_wind_is_only_a_moving_frame() {
     assert!((moved.velocity - wind - still.velocity).length() < 1e-9);
 }
 
+/// Un courant d'air montant sous une seule hélice la soulève : le drone penche à l'opposé.
+#[test]
+fn each_propeller_feels_its_own_wind() {
+    let p = params();
+    for (k, rotor) in p.rotors.iter().enumerate() {
+        let (_, mut s) = hover_command(&p);
+        let mut i = inputs(0.26, Environment::default());
+        i.wind[k] = DVec3::Z * 3.0;
+        let before = s.omega_body(&p);
+        run(&mut s, &p, &i, 0.02, DT);
+        let turn = s.omega_body(&p) - before;
+        let [x, y, _] = rotor.pos_m;
+        assert!(
+            turn.x * y.signum() > 0.05 && -turn.y * x.signum() > 0.05,
+            "hélice {k} : {turn}"
+        );
+    }
+}
+
 #[test]
 fn no_gravity_and_strange_states_stay_finite() {
     let p = params();
@@ -485,10 +504,11 @@ mod reference {
     }
 }
 
-/// Vol mouvementé d'une seconde, comparé au second calcul.
+/// Vol mouvementé d'une seconde, comparé au second calcul. Les limites valent pour la fiche
+/// figée dans `reference.toml` : recaler le vrai drone ne doit pas les faire bouger.
 #[test]
 fn agrees_with_an_independent_calculation() {
-    let mut p = params();
+    let mut p = DroneParams::from_toml(include_str!("reference.toml")).unwrap();
     p.battery.esc_delay_s = 0.0;
     const LEGS: [[f64; 4]; 2] = [[0.40, 0.35, 0.38, 0.36], [0.30, 0.34, 0.31, 0.35]];
     let mut y = [
@@ -522,12 +542,12 @@ fn agrees_with_an_independent_calculation() {
     };
     let (coarse, fine) = (fly(DT), fly(DT / 16.0));
     println!("écarts : {coarse:?} puis {fine:?}");
-    // Au pas du jeu : 2 mm, 9 mm/s, 0,4°, 0,07 rad/s, régimes et tension à 1e-4.
+    // Au pas du jeu : 2 mm, 1 cm/s, 0,5°, 0,07 rad/s, régimes et tension à 1e-4.
     let limits = [3e-3, 1.2e-2, 1e-2, 0.08, 1e-4, 1e-4];
     assert!(coarse.iter().zip(limits).all(|(e, l)| *e < l));
     // Un pas 16 fois plus fin donne un écart 16 fois plus faible : même modèle, et seule
     // l'erreur de pas les sépare.
-    for k in [0, 1, 3] {
+    for k in 0..4 {
         assert!(fine[k] < coarse[k] / 12.0);
     }
 }

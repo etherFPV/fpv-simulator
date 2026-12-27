@@ -238,14 +238,82 @@ fn an_impossible_environment_is_refused() {
             sound_speed: 0.0,
             ..earth()
         },
+        Environment {
+            rho: 1e3,
+            ..earth()
+        },
+        Environment {
+            gravity: 1e3,
+            ..earth()
+        },
     ] {
         assert!(sim.set_environment(env, DVec3::ZERO).is_err());
     }
+    assert!(sim.set_environment(earth(), DVec3::Y * 1e3).is_err());
     assert!(
         sim.set_environment(earth(), DVec3::X * f64::INFINITY)
             .is_err()
     );
     assert!(sim.set_environment(earth(), DVec3::X).is_ok());
+    // Mars, Titan, Lune, avec le vent le plus fort de la météo.
+    for (gravity, rho) in [(3.71, 0.016), (1.35, 5.4), (1.62, 0.0)] {
+        let world = Environment {
+            gravity,
+            rho,
+            ..earth()
+        };
+        assert!(sim.set_environment(world, DVec3::X * 25.0).is_ok());
+    }
+}
+
+/// Calcul qui déborde : rien d'illisible ne sort, et le drone repart du départ.
+#[test]
+fn an_impossible_state_brings_the_drone_home() {
+    let spoils: [fn(&mut State); 4] = [
+        |s| s.velocity.x = f64::NAN,
+        |s| s.angular_momentum.y = 1e300,
+        |s| s.battery.soc = f64::NAN,
+        |s| s.omega[2] = f64::INFINITY,
+    ];
+    for (k, spoil) in spoils.into_iter().enumerate() {
+        let mut flying = airborne();
+        assert!(!flying.advance(&input(Some(0.5), true)).unstable);
+        // Avant la première réponse de Betaflight aussi.
+        for (mut sim, phase) in [
+            (flying, Phase::Respawning),
+            (Sim::new(config()), Phase::Starting),
+        ] {
+            let mut s = *sim.state();
+            spoil(&mut s);
+            sim.set_state(s);
+            let out = sim.advance(&input(None, true));
+            assert!(out.unstable, "cas {k}");
+            assert_eq!(sim.phase(), phase);
+            let mut ready = input(Some(0.0), false);
+            ready.estimated_tilt = Some(0.0);
+            for _ in 0..1_000 {
+                let out = sim.advance(&ready);
+                assert!(!out.unstable && out.fdm.is_finite(), "cas {k}");
+            }
+            assert!(out.fdm.is_finite() && sim.state().is_finite(), "cas {k}");
+            run(&mut sim, &input(Some(0.6), true), 400);
+            assert!(sim.state().position.z > 0.5, "cas {k}");
+        }
+    }
+}
+
+/// Un silence commencé avant le point de reprise continue de compter après.
+#[test]
+fn a_checkpoint_keeps_the_age_of_the_last_command() {
+    let mut sim = airborne();
+    let silent = input(None, true);
+    run(&mut sim, &silent, 15);
+    let mut restored = Sim::new(config());
+    restored.restore(&sim.checkpoint());
+    run(&mut restored, &silent, 5);
+    assert_eq!(restored.phase(), Phase::Flying);
+    restored.advance(&silent);
+    assert_eq!(restored.phase(), Phase::Frozen);
 }
 
 /// Tombe sur le côté, à 10 m/s, moteurs arrêtés : deux hélices touchent.

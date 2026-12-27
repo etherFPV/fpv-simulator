@@ -3,6 +3,12 @@ use drone_params::DroneParams;
 use drone_power::{BatteryState, MachCurve};
 use glam::{DMat3, DQuat, DVec3};
 
+/// Bornes hautes. Gravité et densité : format des mondes ; le record prévu est Titan, 5,4 kg/m³.
+const MAX_GRAVITY: f64 = 25.0;
+const MAX_RHO: f64 = 10.0;
+/// Supposé : le double du vent le plus fort de la météo.
+const MAX_WIND: f64 = 50.0;
+
 /// Le milieu où vole le drone. Rien de tout cela n'est constant dans le code.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Environment {
@@ -18,12 +24,13 @@ pub struct Environment {
 }
 
 impl Environment {
-    /// Valeurs finies et possibles. L'air et la gravité peuvent être nuls.
-    pub fn is_valid(&self) -> bool {
+    /// Valeurs finies et possibles, avec ce vent. L'air et la gravité peuvent être nuls.
+    pub fn is_valid(&self, wind: DVec3) -> bool {
         let positive = |x: f64| x.is_finite() && x > 0.0;
         let not_negative = |x: f64| x.is_finite() && x >= 0.0;
-        not_negative(self.gravity)
-            && not_negative(self.rho)
+        (0.0..=MAX_GRAVITY).contains(&self.gravity)
+            && (0.0..=MAX_RHO).contains(&self.rho)
+            && wind.length() <= MAX_WIND
             && not_negative(self.thin_air_factor)
             && positive(self.sound_speed)
             && positive(self.battery_r_factor)
@@ -120,8 +127,12 @@ impl State {
             && self.attitude.is_finite()
             && self.angular_momentum.is_finite()
             && self.omega.iter().all(|w| w.is_finite())
+            && self.battery.soc.is_finite()
             && self.battery.vb.is_finite()
             && self.battery.vp.is_finite()
+            && self.current.is_finite()
+            && self.specific_force.is_finite()
+            && self.angular_accel.is_finite()
     }
 }
 

@@ -34,6 +34,7 @@ impl Flight {
             for e in self.session.poll_events() {
                 if let EventKind::Failed(_)
                 | EventKind::Settings(_)
+                | EventKind::Unstable(_)
                 | EventKind::FlightControllerSilent(_)
                 | EventKind::FlightControllerCrashed(_) = &e.kind
                 {

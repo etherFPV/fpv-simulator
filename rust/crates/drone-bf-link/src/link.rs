@@ -72,9 +72,7 @@ impl SitlLink {
 impl FlightController for SitlLink {
     /// Un paquet avec NaN ou infini n'est pas envoyé : il fausserait Betaflight pour de bon.
     fn send_fdm(&mut self, fdm: &Fdm) {
-        let vectors = [fdm.gyro, fdm.specific_force, fdm.velocity, fdm.position];
-        let mut values = vectors.iter().flatten().chain(&fdm.attitude_wxyz);
-        if !(fdm.time_s.is_finite() && values.all(|v| v.is_finite())) {
+        if !fdm.is_finite() {
             self.stats.send_failures += 1;
             return;
         }
