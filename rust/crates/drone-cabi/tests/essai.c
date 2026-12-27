@@ -257,6 +257,10 @@ int main(int argc, char **argv) {
   VERIFIER(get && !get(DS_API_VERSION + 1) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
+  char raisons[128];
+  VERIFIER(api->arming_reasons(0, raisons, sizeof raisons) == 0 && !raisons[0]);
+  api->arming_reasons(1u << 7 | 1u << 8, raisons, sizeof raisons);
+  VERIFIER(!strcmp(raisons, "gaz non bas, drone trop incliné"));
   size_t n;
   char *toml = lire(argv[2], &n);
   contrat(toml, n);

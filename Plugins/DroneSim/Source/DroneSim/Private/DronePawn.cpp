@@ -9,6 +9,7 @@
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSound.h"
 #include "Engine/Canvas.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -38,6 +39,8 @@ ADronePawn::ADronePawn()
 	Camera->SetupAttachment(RootComponent);
 	Camera->SetRelativeLocation(FVector(5, 0, 3));
 	Camera->bUsePawnControlRotation = false;
+	Sound = CreateDefaultSubobject<UDroneSoundComponent>(TEXT("Son"));
+	Sound->SetupAttachment(RootComponent);
 	AutoPossessPlayer = EAutoReceiveInput::Player0;
 }
 
@@ -47,6 +50,10 @@ void ADronePawn::BeginPlay()
 	Camera->SetRelativeRotation(FRotator(CameraTilt, 0, 0));
 	Camera->SetFieldOfView(FieldOfView);
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneDemo"));
+	if (FParse::Param(FCommandLine::Get(), TEXT("DroneLatence")))
+	{
+		Latency = MakeUnique<FDroneLatency>();
+	}
 }
 
 void ADronePawn::Tick(float DeltaSeconds)
@@ -65,6 +72,10 @@ void ADronePawn::Tick(float DeltaSeconds)
 		Sim->StartFlight();
 	}
 	Sim->Update();
+	if (Latency)
+	{
+		Latency->OnPose();
+	}
 	if (bDemo)
 	{
 		FlyDemo(*Sim);
@@ -77,6 +88,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 	{
 		const DsSeatState& S = Sim->GetState();
 		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
+		Sound->Follow(S);
 	}
 }
 
@@ -140,9 +152,17 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	const bool bClimb = S.armed && Elapsed > 0.5;
 	const double Climb = 1.5 * (1.5 - S.position_m[2]) - S.velocity_mps[2];
 	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + 120 * Climb, 1050, 1600)) : 1000;
-	const uint16 Channels[16] = { 1500, Stick(Elapsed > 4 ? 0.35 : 0), Gas, 1500, uint16(DemoTime > 0 ? 2000 : 1000), 2000,
+	const uint16 Channels[16] = { 1500, Stick(Elapsed > 4 && !Latency ? 0.35 : 0), Gas, 1500, uint16(DemoTime > 0 ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
 	Sim.SetKeyboard(Channels);
+	if (Latency)
+	{
+		if (Elapsed > 3 && Latency->Compare())
+		{
+			FPlatformMisc::RequestExit(false);
+		}
+		return;
+	}
 	// Une image, puis la fin de l'essai.
 	FString Capture;
 	if (!bCaptured && Elapsed > 3.5 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
@@ -214,6 +234,16 @@ void ADroneOsd::DrawHUD()
 		: S.armed ? TEXT("")
 		: S.arming_blocks ? TEXT("PAS PRÊT") : TEXT("PRÊT À ARMER");
 	Write(Status, 0.5f, 0.75f);
+	if (S.has_report)
+	{
+		Write(FString::Printf(TEXT("%s   %s"), S.armed ? TEXT("ARMÉ") : TEXT("DÉSARMÉ"), S.angle_mode ? TEXT("ANGLE") : TEXT("ACRO")), 0.5f, 0.90f);
+		if (!S.armed && S.arming_blocks)
+		{
+			char Why[512] = {};
+			DroneSim::Api()->arming_reasons(S.arming_blocks, Why, sizeof(Why));
+			Write(UTF8_TO_TCHAR(Why), 0.5f, 0.81f);
+		}
+	}
 	Write(Alerts[FMath::Min(S.battery_alert, 3u)], 0.5f, 0.60f, FColor::Red);
 }
 
@@ -234,8 +264,8 @@ void ADroneGameMode::StartPlay()
 	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 	Sky->GetLightComponent()->SetRealTimeCapture(true);
 	DroneSim::BuildTestField(*World);
-	// Choix mesurés à l'étape 0 : TAA, sans nuages volumétriques.
-	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0) })
+	// Choix mesurés : TAA, sans nuages volumétriques, et aucune image préparée d'avance (17 ms gagnées).
+	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0), TPair<const TCHAR*, int32>(TEXT("r.OneFrameThreadLag"), 0) })
 	{
 		if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
 		{

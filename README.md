@@ -53,7 +53,7 @@ Projet indépendant, sans lien avec Epic Games ni avec l'équipe Betaflight, et 
 
 ## Voler dans Unreal (en cours)
 
-Pour l'instant : un terrain de test avec quatre portiques, des murs, des poteaux et des câbles, sans son. `scripts/unreal.sh essai` fait un vol automatique : il passe un portique, touche un mur et vérifie l'endroit du choc.
+Pour l'instant : un terrain de test avec quatre portiques, des murs, des poteaux et des câbles, avec le son de chaque moteur. `scripts/unreal.sh essai` fait un vol automatique : il passe un portique, touche un mur et vérifie l'endroit du choc.
 
 ```bash
 scripts/build-betaflight.sh

@@ -36,7 +36,7 @@ Commande d'export des acteurs marqués `DroneCollision` : maillage source, trian
 
 ### Tâche 4 : OSD complet et son
 OSD de la section 11. Un son par moteur, calculé depuis son régime.
-- [ ] Fréquence du son égale au régime, à 1 % près.
+- [x] Fréquence du son égale au régime, à 1 % près.
 
 ### Tâche 5 : latence
-- [ ] Réglages d'affichage de la section 11, délai entre pas de simulation et image mesuré.
+- [x] Réglages d'affichage de la section 11, délai entre pas de simulation et image mesuré.

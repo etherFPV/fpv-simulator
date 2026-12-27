@@ -1,5 +1,6 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneSimConvert.h"
+#include "DroneSound.h"
 #include "Misc/AutomationTest.h"
 
 #include "Engine/StaticMesh.h"
@@ -54,6 +55,80 @@ bool FDroneSimExportTest::RunTest(const FString&)
 		TestEqual(TEXT("pavé 2 x 3 x 0,5"), DroneSimSignedVolume(*Cube, FVector(2, 3, 0.5)), 3.0, 1e-4);
 		TestEqual(TEXT("pavé retourné"), DroneSimSignedVolume(*Cube, FVector(-2, 3, 0.5)), 3.0, 1e-4);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimSoundTest, "DroneSim.Son",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Force d'une fréquence dans une seconde de son, pour une oreille. */
+static double Loudness(const TArray<float>& Samples, int32 Ear, double Hertz, double Rate)
+{
+	double Real = 0, Imaginary = 0;
+	const int32 Count = Samples.Num() / 2;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		// Fenêtre de Hann : une note forte ne déborde pas sur ses voisines.
+		const double Window = 0.5 - 0.5 * FMath::Cos(UE_DOUBLE_TWO_PI * i / Count);
+		const double Angle = UE_DOUBLE_TWO_PI * Hertz * i / Rate;
+		Real += Window * Samples[2 * i + Ear] * FMath::Cos(Angle);
+		Imaginary += Window * Samples[2 * i + Ear] * FMath::Sin(Angle);
+	}
+	return FMath::Sqrt(Real * Real + Imaginary * Imaginary) / Count;
+}
+
+/** Chaque moteur s'entend à la fréquence de passage de ses pales, à 1 % près, et de son côté. */
+bool FDroneSimSoundTest::RunTest(const FString&)
+{
+	constexpr float Rate = 48000;
+	auto Render = [](FRotorSound& Sound, double Seconds)
+	{
+		TArray<float> Out;
+		Out.SetNumZeroed(2 * int32(Seconds * Rate));
+		for (int32 i = 0; i < Out.Num(); i += 1024)
+		{
+			Sound.OnGenerateAudio(&Out[i], FMath::Min(1024, Out.Num() - i));
+		}
+		return Out;
+	};
+	for (int32 Rotor = 0; Rotor < 4; ++Rotor)
+	{
+		for (const double Speed : { 230.0, 1055.0, 2700.0 })
+		{
+			FRotorSound Sound(Rate);
+			double Speeds[4] = {};
+			Speeds[Rotor] = Speed;
+			Sound.SetSpeeds(Speeds);
+			Render(Sound, 0.2);
+			const TArray<float> Heard = Render(Sound, 1);
+			const double Expected = 3 * Speed / UE_DOUBLE_TWO_PI;
+			const int32 Ear = Rotor < 2 ? 1 : 0;
+			double Best = 0, Strongest = 0;
+			for (double Ratio = 0.8; Ratio < 1.2; Ratio += 0.0025)
+			{
+				const double Force = Loudness(Heard, Ear, Ratio * Expected, Rate);
+				if (Force > Strongest)
+				{
+					Strongest = Force;
+					Best = Ratio;
+				}
+			}
+			TestEqual(FString::Printf(TEXT("moteur %d à %.0f rad/s"), Rotor, Speed), Best, 1.0, 0.01);
+			TestTrue(TEXT("plus fort de son côté"), Strongest > 1.2 * Loudness(Heard, 1 - Ear, Best * Expected, Rate));
+		}
+	}
+	FRotorSound Sound(Rate);
+	Sound.SetSpeeds({ 5000, 5000, 5000, 5000 });
+	Render(Sound, 1);
+	TestTrue(TEXT("à fond, sans saturer"), Sound.GetPeak() > 0.3f && Sound.GetPeak() < 1);
+	Sound.SetSpeeds({ NAN, 0, -0.0, 0 });
+	Render(Sound, 0.5);
+	float Rest = 0;
+	for (const float Value : Render(Sound, 0.1))
+	{
+		Rest = FMath::Max(Rest, FMath::Abs(Value));
+	}
+	TestTrue(TEXT("silence à l'arrêt"), Rest < 1e-4f);
 	return true;
 }
 #endif

@@ -91,6 +91,8 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Explique `arming_blocks` au pilote. Rend la longueur du texte complet, sans le zéro final.
+    pub arming_reasons: unsafe extern "C" fn(blocks: u32, buf: *mut c_char, len: usize) -> usize,
 }
 
 static API: DsApi = DsApi {
@@ -116,6 +118,7 @@ static API: DsApi = DsApi {
     set_input_owner,
     get_radio_state,
     write_map,
+    arming_reasons,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -233,6 +236,12 @@ unsafe fn copy_text(text: &str, buf: *mut c_char, len: usize) -> usize {
         }
     }
     text.len()
+}
+
+unsafe extern "C" fn arming_reasons(blocks: u32, buf: *mut c_char, len: usize) -> usize {
+    let reasons: Vec<_> = drone_bf_link::ArmingBlocks(blocks).reasons().collect();
+    // SAFETY: contrat de l'API.
+    unsafe { copy_text(&reasons.join(", "), buf, len) }
 }
 
 unsafe extern "C" fn write_map(
