@@ -1,28 +1,13 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #pragma once
 
+#include "Async/Future.h"
+#include "DroneGeneratedMap.h"
+#include "DroneSimFlight.h"
 #include "DroneSimLibrary.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 
 #include "DroneSimSubsystem.generated.h"
-
-/** Un contenu du catalogue, prêt pour un menu. */
-struct FDroneContent
-{
-	/** Identifiant complet : c'est lui qui se choisit et s'enregistre, jamais le rang dans la liste. */
-	FString Id;
-	/** « drone » ou « map ». */
-	FString Kind;
-	FString TitleFr, TitleEn;
-	/** Version de l'extension. */
-	FString Version;
-	/** `DS_CONTENT_*`. Disponible : présent. Une empreinte fausse n'est vue qu'au choix, et l'état change alors ici. */
-	uint32 State = DS_CONTENT_AVAILABLE;
-	/** Explique un contenu manquant ou refusé. */
-	FString Problem;
-	/** Drone comparé à de vrais vols ; sinon, afficher « non calé ». */
-	bool bCalibrated = false;
-};
 
 namespace DroneSim
 {
@@ -35,7 +20,7 @@ TArray<FDroneContent> ReadContents(const DsCatalog& Catalog);
 
 /** Propriétaire du catalogue et de la session de vol, du lancement de la partie à sa fermeture. */
 UCLASS()
-class UDroneSimSubsystem : public UGameInstanceSubsystem
+class UDroneSimSubsystem : public UGameInstanceSubsystem, public IDroneSimFlight
 {
 	GENERATED_BODY()
 
@@ -43,16 +28,41 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
+	virtual bool IsMenu() const override { return bMenu && bOurLevel; }
+	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
+	virtual const FString& GetCatalogError() const override { return CatalogError; }
+	virtual bool HasBetaflight() const override;
+	virtual FString GetSettingsFolder() const override;
+	virtual void Fly(const FString& Drone, const FString& Map, bool bDamage) override;
+	virtual void Leave() override;
+	virtual EDroneFlightStep Advance() override;
+	virtual const FString& GetFailure() const override { return Failure; }
+	virtual void SetPaused(bool bPaused) override;
+	virtual void Respawn() override;
+
+	/** Au début de chaque niveau de vol. */
+	void EnterLevel() { bOurLevel = true; }
+	/** Vol demandé par un menu, dont le niveau s'ouvre. Faux : le niveau reste vide, derrière les menus. */
+	bool HasChoice() const { return Step == EDroneFlightStep::Building; }
+	/** Carte lue pour ce vol. À appeler une fois. */
+	FDroneReadMap TakeMap()
+	{
+		const FDroneReadMap Read = Wanted.Read;
+		Wanted.Read = {};
+		return Read;
+	}
+	/** Lance le drone choisi dans les menus. */
+	void StartChosen();
+
 	/** Nul si le contenu de base est absent ou refusé : GetCatalogError l'explique, et le vol est refusé. */
 	const DsCatalog* GetCatalog() const { return Catalog; }
-	const FString& GetCatalogError() const { return CatalogError; }
-	/** Liste déjà en mémoire, dans l'ordre de l'extension. */
-	TConstArrayView<FDroneContent> GetContents() const { return Contents; }
 	/** Contenu refusé au moment de servir : la liste le montre ensuite. */
 	void MarkRefused(const TCHAR* Kind, const FString& Id, const FString& Why);
 
-	/** Prend le drone, court ou complet, exporte le niveau, le charge, puis lance Betaflight. Un échec se lit dans GetMessage. */
+	/** Prend le drone, court ou complet, exporte le niveau, le charge, puis lance Betaflight. Un échec se lit dans GetFailure, et un nouvel appel recommence. */
 	void StartFlight(const FString& Drone);
+	/** Arrête le vol et Betaflight, sans attendre. L'échec reste lisible. */
+	void StopFlight();
 	/** Une fois par image, avant le reste : événements, propriétaire des manches, état du drone. */
 	void Update();
 
@@ -63,8 +73,8 @@ public:
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
-	/** Un message qui reste annonce un vol impossible. */
-	bool HasFailed() const { return MessageEnd > 1e8; }
+	/** Vol impossible ou arrêté. Reste vrai jusqu'au vol suivant, quels que soient les messages. */
+	bool HasFailed() const { return !Failure.IsEmpty(); }
 	bool IsPaused() const { return State.phase == DS_PHASE_PAUSED; }
 
 	/** Voies du clavier ; sans effet si une radio est branchée. */
@@ -89,8 +99,17 @@ private:
 	bool LoadLevel();
 	void Launch();
 	void HandleEvent(const DsEvent& Event);
-	/** En cas d'échec, montre l'explication pendant ce temps. */
-	bool Check(int32 Code, double Seconds = 10);
+	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
+	bool Check(int32 Code);
+	/** En cas d'erreur, le vol échoue. */
+	bool Require(int32 Code);
+	/** Garde la première raison. Toujours faux. */
+	bool Fail(const FString& Why);
+	FString LastError() const;
+	/** Attend la fin des vols précédents : les ports de Betaflight sont fixes. */
+	void WaitClosed();
+	/** Recharge le niveau, vide ou avec le vol choisi. */
+	void OpenLevel();
 	void Say(const FString& Text, double Seconds);
 
 	DsCatalog* Catalog = nullptr;
@@ -112,4 +131,22 @@ private:
 	double FirstGateHeight = 1.5;
 	FString Message;
 	double MessageEnd = 0;
+	FString Failure;
+
+	/** Une option de lancement qui vole directement passe devant les menus. */
+	bool bMenu = false;
+	bool bOurLevel = false;
+	EDroneFlightStep Step = EDroneFlightStep::Idle;
+	struct FWanted
+	{
+		FString Drone, Map;
+		bool bDamage = true;
+		FDroneReadMap Read;
+	} Wanted;
+	TFuture<FDroneReadMap> Reading;
+	/** Vols et cartes qui se ferment, hors du thread du jeu. */
+	TFuture<void> Closing;
+	/** Plus longue attente entre deux images pendant le chargement. */
+	double LastAdvance = 0;
+	double LongestFreeze = 0;
 };

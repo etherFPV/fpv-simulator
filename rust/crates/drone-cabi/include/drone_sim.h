@@ -560,7 +560,8 @@ typedef struct DsCatalogView {
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
- `choose_vehicle`. Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
+ `choose_vehicle` ; seul `destroy` peut venir d'un autre, une fois tous les autres appels finis.
+ Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
  s'appeler depuis un autre thread, même en même temps. L'appelant n'appelle `close_catalog` et
  `close_package` qu'une fois finis tous les appels et toutes les lectures de l'objet.
  */
