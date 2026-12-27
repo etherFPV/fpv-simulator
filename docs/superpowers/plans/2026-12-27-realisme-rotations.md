@@ -120,9 +120,9 @@ Vols fabriqués avec les trajectoires réelles et **une** cause injectée : gên
 
 ## Lot 2 : soufflerie, la mesure qui sépare
 ### Tâche 3 : données A et B
-- [ ] Rapport NASA : licence, tableaux ou courbes disponibles, tangage de l'hélice seule. Une courbe relevée à la main porte son erreur de lecture.
-- [ ] Jeu S1 : licence et accès. Refus maintenu : l'écrire, demander aux auteurs (accord de l'utilisateur avant tout envoi), continuer avec A.
-- [ ] Repères et points de mesure écrits avant calcul : un moment pris hors du moyeu contient la traînée fois la hauteur.
+- [x] Rapport NASA : licence, tableaux ou courbes disponibles, tangage de l'hélice seule. Une courbe relevée à la main porte son erreur de lecture.
+- [x] Jeu S1 : licence et accès. Refus maintenu : l'écrire, demander aux auteurs (accord de l'utilisateur avant tout envoi), continuer avec A.
+- [x] Repères et points de mesure écrits avant calcul : un moment pris hors du moyeu contient la traînée fois la hauteur.
 
 ### Tâche 4 : part de chaque cause
 `essais/rotation/soufflerie.py`, pour chaque drone, vitesse et inclinaison : `gêne = complet − somme des hélices seules − châssis`, au même centre et au même régime.

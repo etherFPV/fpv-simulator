@@ -58,3 +58,20 @@ Les deux moments de châssis reçoivent la même valeur efficace que la cause «
 Tout est ramené à `λ·D/kf = (F/T)·(Ω·D/v⊥)`, F étant la force de l'hélice dans son plan. Pour un vol près du stationnaire dont le freinage vaut `d·v` par unité de masse, châssis retiré : `λ·D/kf = d·D·Ω/g`. Une donnée absente rend la source inutilisable.
 
 **Règle** : candidat = médiane des sources utilisables (A, B, C, D ; dans une source, médiane de ses hélices). Retenu si trois sources au moins tiennent à 25 % de cette médiane [supposé]. Sinon, « non tranché » et λ ne change pas. Un candidat retenu est jugé **avec** kM par la règle d'adoption.
+
+## Données trouvées
+| Source | Licence | Accès | Empreinte SHA-256 du fichier |
+|---|---|---|---|
+| **A.** Russell, Willink, Theodore, Jung, Glasner, [NASA/TM-2018-219758](https://rotorcraft.arc.nasa.gov/Publications/files/Russell_1180_Final_TM_022218.pdf), 314 pages | Rapport de la NASA, publié par elle ; **aucune mention de droits dans le document**. Article de 2016 sur le même essai : « Public use permitted » (NTRS 20160007399). Usage ici : valeurs mesurées citées, aucun tableau recopié | Téléchargé | `eb6182b47c58b4109bfd3890c93ada902defcbd2bf46e29d25e41a932831493b` |
+| **B.** Gill et D'Andrea, jeu S1 | Non lue | **Refusé** aux programmes par l'éditeur (erreur 403) ; aucune autre copie officielle trouvée. À demander aux auteurs, avec l'accord de l'utilisateur | |
+
+Le rapport A donne plus que prévu : le **tangage** de l'hélice seule, avec l'incertitude de chaque point. Hélice seule, châssis seul et drone complet existent pour trois drones : 3DR SOLO, SUI Endurance et DAx8 (huit hélices). Les Phantom 3 et Iris+ n'ont pas d'hélice seule en soufflerie.
+
+### Repères et calcul, écrits avant de calculer
+Les premières lignes de quelques tableaux avaient été vues, pour connaître leur format.
+- **Repère du rapport** : Fx vers l'arrière, Fz vers le haut, My positif quand le nez monte. Tangage positif : nez en l'air.
+- **Points de mesure** : drone complet et châssis au centre des hélices, **dans leur plan** ; hélice seule à son moyeu. La force d'une hélice dans son plan ne crée donc aucun moment au centre, et les poussées égales s'annulent par symétrie. Aucune correction de hauteur.
+- **Points gardés** : vent de face (lacet 0), régimes égaux, moment complet supérieur à deux fois son incertitude.
+- **Hélice seule** : même vitesse nominale, même angle à 0,5° près, régime interpolé sans sortir de la plage mesurée ; moment ramené à la densité et à la vitesse du point complet (`ρ·V`). **Châssis** : angle interpolé, ramené à la même pression.
+- **Gêne** : tout ce qui reste. Elle contient les hélices entre elles **et** l'effet du châssis sur les hélices et de leur souffle sur lui : cette mesure ne les sépare pas.
+- **Incertitude** : à 95 %, celle du rapport ; `n` hélices identiques comptent `n` fois la même erreur. Elle n'est pas réduite par le nombre de points, car une dérive du zéro touche toute une série.
