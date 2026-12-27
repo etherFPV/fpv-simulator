@@ -94,6 +94,10 @@ TOptional<FDroneUiFlightEvent> FDroneUiFakeBackend::Poll()
 			EndFlight();
 			return FDroneUiFlightEvent{ EKind::Ended, 1, *Crash };
 		}
+		if (Stuck)
+		{
+			return FDroneUiFlightEvent{ EKind::PauseAsked, -1, *Stuck };
+		}
 		const bool bAsked = bAskPause;
 		bAskPause = false;
 		return FDroneUiFlightEvent{ bAsked ? EKind::PauseAsked : EKind::Flying };

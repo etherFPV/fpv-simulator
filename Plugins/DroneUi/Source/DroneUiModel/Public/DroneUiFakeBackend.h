@@ -22,7 +22,11 @@ public:
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }
-	virtual void Respawn() override { ++Respawns; }
+	virtual void Respawn() override 
+	{
+		++Respawns;
+		Stuck.Reset();
+	}
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
 
@@ -43,6 +47,8 @@ public:
 	bool bFlies = false;
 	bool bFlying = false;
 	bool bAskPause = false;
+	/** Le vol ne peut plus reprendre, jusqu'à la réapparition. */
+	TOptional<FDroneUiMessage> Stuck;
 	TOptional<FDroneUiMessage> Crash;
 	TOptional<double> Loading;
 };

@@ -131,6 +131,8 @@ private:
 	FDroneUiMessage LoadingStep;
 	/** Message ponctuel, effacé à l'action suivante. */
 	TOptional<FDroneUiMessage> Notice;
+	/** Pourquoi le vol en pause ne peut plus reprendre. */
+	TOptional<FDroneUiMessage> Stuck;
 	/** Le message vient d'un vol commencé, pas d'un refus. */
 	bool bStopped = false;
 	uint32 Changes = 0;

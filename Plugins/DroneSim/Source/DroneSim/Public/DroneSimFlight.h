@@ -59,6 +59,8 @@ public:
 
 	/** Reprendre attend que le pilote ait les manches : gaz de sa radio remis où ils étaient. Le vol montre quoi faire. */
 	virtual void SetPaused(bool bPaused) = 0;
+	/** Radio ou manette perdue pendant la pause : le vol ne reprend plus, même rebranchée. Il reste à réapparaître ou à quitter. */
+	virtual bool IsStickLost() const = 0;
 	/** Remet le drone au départ, désarmé. */
 	virtual void Respawn() = 0;
 };

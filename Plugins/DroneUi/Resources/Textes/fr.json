@@ -131,6 +131,7 @@
 
 	"pause.titre": "Pause",
 	"pause.sous_titre": "{carte}, {drone}",
+	"pause.manette": "Manette débranchée : Réapparaître ou Quitter",
 	"pause.reprendre": "Reprendre",
 	"pause.reapparaitre": "Réapparaître",
 	"pause.quitter": "Quitter le vol",

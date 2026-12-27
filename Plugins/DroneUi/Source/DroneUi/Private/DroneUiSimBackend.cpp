@@ -103,9 +103,14 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 			ReadContents();
 			return FDroneUiFlightEvent{ EKind::Flying };
 		}
+		if (Sim.IsStickLost())
+		{
+			return FDroneUiFlightEvent{ EKind::PauseAsked, -1, { TEXT("pause.manette"), {} } };
+		}
 		// Une radio est réservée au vol, pas une manette : Options arrive toujours ici.
 		const APlayerController* Player = FirstPlayer();
-		const bool bAsked = Owner == EOwner::Flight && Player && (Player->WasInputKeyJustPressed(EKeys::Escape) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right));
+		auto Pressed = [Player](const FKey& Key) { return Player->WasInputKeyJustPressed(Key); };
+		const bool bAsked = Owner == EOwner::Flight && Player && (Pressed(EKeys::Escape) || Pressed(EKeys::P) || Pressed(EKeys::Gamepad_Special_Right));
 		return FDroneUiFlightEvent{ bAsked ? EKind::PauseAsked : EKind::Flying };
 	}
 	case EDroneFlightStep::Failed:

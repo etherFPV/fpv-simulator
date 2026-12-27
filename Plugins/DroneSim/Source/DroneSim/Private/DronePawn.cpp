@@ -180,7 +180,8 @@ void ADronePawn::ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds)
 	{
 		Respawn(Sim);
 	}
-	if (Player->WasInputKeyJustPressed(EKeys::P))
+	// Avec les menus, P ouvre celui de la pause, comme Échap.
+	if (!Sim.IsMenu() && Player->WasInputKeyJustPressed(EKeys::P))
 	{
 		Sim.TogglePause();
 	}

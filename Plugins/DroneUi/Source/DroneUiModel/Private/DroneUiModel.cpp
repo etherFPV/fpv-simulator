@@ -368,6 +368,7 @@ void FDroneUiModel::Accept()
 		{
 		case EDroneUiPause::Respawn:
 			Backend->Respawn();
+			Stuck.Reset();
 			[[fallthrough]];
 		case EDroneUiPause::Resume:
 			Resume();
@@ -400,6 +401,10 @@ void FDroneUiModel::Accept()
 
 void FDroneUiModel::Resume()
 {
+	if (Stuck)
+	{
+		return;
+	}
 	Backend->SetPaused(false);
 	Open(EDroneUiScreen::Flight);
 }
@@ -432,6 +437,7 @@ void FDroneUiModel::Open(EDroneUiScreen Screen)
 {
 	++Changes;
 	Current = Screen;
+	Stuck.Reset();
 	if (Screen == EDroneUiScreen::Pause || Screen == EDroneUiScreen::Settings)
 	{
 		Chosen[(int32)Screen] = 0;
@@ -508,6 +514,11 @@ void FDroneUiModel::Tick(double Now)
 			Backend->SetPaused(true);
 			Open(EDroneUiScreen::Pause);
 		}
+		if (!Stuck && !Event->Message.Key.IsEmpty())
+		{
+			++Changes;
+			Stuck = Event->Message;
+		}
 		break;
 	case FDroneUiFlightEvent::EKind::Ended:
 		++Changes;
@@ -572,7 +583,8 @@ FString FDroneUiModel::Subtitle() const
 	}
 	if (Current == EDroneUiScreen::Pause)
 	{
-		return Texts.Get(TEXT("pause.sous_titre"), { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) } });
+		const FString Why = Stuck ? Texts.Get(Stuck->Key, Stuck->Values) + TEXT("\n") : FString();
+		return Why + Texts.Get(TEXT("pause.sous_titre"), { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) } });
 	}
 	if (Notice)
 	{

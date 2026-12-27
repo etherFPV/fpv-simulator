@@ -1,6 +1,7 @@
 //! Manette virtuelle pour les essais du jeu : mêmes axes et boutons qu'une DualSense sous Linux.
 //!
-//! `manette ORDRES` suit un fichier où chaque ligne est `axe CODE VALEUR` ou `bouton CODE 0|1`.
+//! `manette ORDRES` suit un fichier où chaque ligne est `axe CODE VALEUR` ou `bouton CODE 0|1`,
+//! ou `branchee 0|1` : débranchée, puis rebranchée au repos.
 //! S'arrête quand le fichier disparaît. Demande `/dev/uinput`.
 
 use evdev::uinput::VirtualDevice;
@@ -12,6 +13,39 @@ use std::time::Duration;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).ok_or("fichier d'ordres attendu")?;
     let mut orders = BufReader::new(std::fs::File::open(&path)?);
+    let mut device = Some(plug()?);
+    println!("prête");
+    let mut line = String::new();
+    while std::fs::exists(&path)? {
+        if orders.read_line(&mut line)? == 0 || !line.ends_with('\n') {
+            std::thread::sleep(Duration::from_millis(2));
+            continue;
+        }
+        let mut words = line.split_whitespace();
+        let kind = match words.next() {
+            Some("axe") => EventType::ABSOLUTE,
+            Some("bouton") => EventType::KEY,
+            Some("branchee") => {
+                // L'ancienne disparaît avant que la nouvelle n'arrive.
+                drop(device.take());
+                if words.next() == Some("1") {
+                    device = Some(plug()?);
+                }
+                line.clear();
+                continue;
+            }
+            _ => return Err(format!("ordre inconnu : {line}").into()),
+        };
+        let mut number = || words.next().unwrap_or_default().parse::<i32>();
+        let (code, value) = (number()?, number()?);
+        let pad = device.as_mut().ok_or("manette débranchée")?;
+        pad.emit(&[InputEvent::new(kind.0, code.try_into()?, value)])?;
+        line.clear();
+    }
+    Ok(())
+}
+
+fn plug() -> Result<VirtualDevice, Box<dyn std::error::Error>> {
     // Sans BTN_C ni BTN_Z, comme la vraie : SDL désigne les boutons par leur rang.
     let codes = (0x130..=0x13e).filter(|c| ![0x132, 0x135].contains(c));
     let keys: AttributeSet<KeyCode> = codes.map(KeyCode::new).collect();
@@ -28,24 +62,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let info = AbsInfo::new(rest, min, max, 0, 0, 0);
         builder = builder.with_absolute_axis(&UinputAbsSetup::new(AbsoluteAxisCode(code), info))?;
     }
-    let mut device = builder.build()?;
-    println!("prête");
-    let mut line = String::new();
-    while std::fs::exists(&path)? {
-        if orders.read_line(&mut line)? == 0 || !line.ends_with('\n') {
-            std::thread::sleep(Duration::from_millis(2));
-            continue;
-        }
-        let mut words = line.split_whitespace();
-        let kind = match words.next() {
-            Some("axe") => EventType::ABSOLUTE,
-            Some("bouton") => EventType::KEY,
-            _ => return Err(format!("ordre inconnu : {line}").into()),
-        };
-        let mut number = || words.next().unwrap_or_default().parse::<i32>();
-        let (code, value) = (number()?, number()?);
-        device.emit(&[InputEvent::new(kind.0, code.try_into()?, value)])?;
-        line.clear();
-    }
-    Ok(())
+    Ok(builder.build()?)
 }

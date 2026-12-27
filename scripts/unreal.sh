@@ -238,7 +238,7 @@ case "${1:-}" in
       menus Manette
       rm -r "$J/ordres" "$J/config"
     else
-      echo "NON FAIT : essai Manette, sans accès à /dev/uinput" >&2
+      SANS_MANETTE=1
     fi
     menus Vols -RenderOffscreen
     # Ce qui a volé est bien ce qui était choisi, dans l'ordre.
@@ -251,6 +251,7 @@ case "${1:-}" in
     sed -i 's|base/piece|base/disparue|' "$REGLAGES"
     menus Manquant -RenderOffscreen
     grep -q 'base/disparue' "$REGLAGES" || { echo "ÉCHEC : choix disparu remplacé" >&2; exit 1; }
+    [ -z "${SANS_MANETTE:-}" ] || { echo "INCOMPLET : essai Manette non fait, sans accès à /dev/uinput" >&2; exit 3; }
     ;;
   rendu | rendu-interieur)
     J="$RACINE/travail/unreal-$1"

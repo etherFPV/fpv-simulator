@@ -38,6 +38,7 @@ public:
 	virtual EDroneFlightStep Advance() override;
 	virtual const FString& GetFailure() const override { return Failure; }
 	virtual void SetPaused(bool bPaused) override;
+	virtual bool IsStickLost() const override { return bStickLost; }
 	virtual void Respawn() override;
 
 	/** Au début de chaque niveau de vol. */
@@ -134,6 +135,7 @@ private:
 	FString MapNotice;
 	bool bCalibrated = false;
 	bool bResuming = false;
+	bool bStickLost = false;
 	double FirstGateHeight = 1.5;
 	FString Message;
 	double MessageEnd = 0;

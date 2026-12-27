@@ -254,16 +254,22 @@ void UDroneSimSubsystem::SetPaused(bool bPaused)
 
 FString UDroneSimSubsystem::GetStickHint() const
 {
+	if (bStickLost)
+	{
+		// Le menu de pause, s'il existe, le dit lui-même.
+		return IsMenu() ? FString() : FString(TEXT("Manette débranchée : Réapparaître ou Quitter"));
+	}
 	if (!Session || !Radio.connected || Radio.owner == DS_OWNER_DRONE || (IsPaused() && !bResuming))
 	{
 		return FString();
 	}
+	const TCHAR* Exit = IsMenu() ? TEXT(" (menu : Options ou Échap)") : TEXT("");
 	switch (Radio.owner_refusal)
 	{
 	case DS_REFUSAL_THROTTLE:
-		return TEXT("Remets les gaz au repère");
+		return FString(TEXT("Remets les gaz au repère")) + Exit;
 	case DS_REFUSAL_ARM_SWITCH:
-		return TEXT("Baisse l'interrupteur d'armement");
+		return FString(TEXT("Baisse l'interrupteur d'armement")) + Exit;
 	default:
 		return FString();
 	}
@@ -326,7 +332,7 @@ void UDroneSimSubsystem::StopFlight()
 	Source = DS_INPUT_NONE;
 	NextOwnerRequest = 0;
 	MapNotice.Reset();
-	bResuming = false;
+	bResuming = bStickLost = false;
 	FirstGateHeight = 1.5;
 }
 
@@ -507,6 +513,12 @@ void UDroneSimSubsystem::Update()
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 
+	// Une manette rebranchée est désarmée, et sans elle le clavier l'est aussi : reprendre ferait tomber le drone.
+	if (IsPaused() && Source == DS_INPUT_RADIO && !Radio.connected)
+	{
+		bStickLost = true;
+	}
+	bResuming &= !bStickLost;
 	// Les manches vont au drone en vol, au menu pendant une pause.
 	const uint32 Owner = IsPaused() && !bResuming ? DS_OWNER_MENU : DS_OWNER_DRONE;
 	if (bResuming && (!Radio.connected || (Radio.owner == DS_OWNER_DRONE && !Radio.owner_pending)) && Check(Api->set_paused(Session, false)))
@@ -544,6 +556,7 @@ void UDroneSimSubsystem::ResetDrone()
 {
 	if (Session)
 	{
+		bStickLost = false;
 		Check(DroneSim::Api()->reset(Session, 0));
 	}
 }

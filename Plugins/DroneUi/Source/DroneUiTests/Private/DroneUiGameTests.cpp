@@ -184,6 +184,21 @@ struct FScript
 	{
 		Steps.Add({ What, [this_ = &Test, Ui = Ui, What = FString(What), Right] { this_->TestTrue(What, Right(*(*Ui)->GetModel())); } });
 	}
+	/** Le vol s'est arrêté sur le menu de pause, qui dit pourquoi. */
+	void Lost(const TCHAR* What)
+	{
+		Steps.Add({ What, nullptr, [Ui = Ui]
+			{
+				const FDroneUiModel& M = *(*Ui)->GetModel();
+				return M.Screen() == EDroneUiScreen::Pause && M.Subtitle().Contains(TEXT("Manette débranchée"));
+			} });
+	}
+	void Plug(bool bIn)
+	{
+		Steps.Add({ TEXT("branchement"), [bIn] { Pad(TEXT("branchee"), bIn, 0); } });
+		// Le simulateur et Unreal la retrouvent chacun de leur côté.
+		Wait(2);
+	}
 	void Reach(const TCHAR* What, EDroneUiScreen Screen, double Seconds = 5)
 	{
 		Steps.Add({ What, nullptr, [Ui = Ui, Screen] { return (*Ui)->GetModel()->Screen() == Screen; }, Seconds });
@@ -306,8 +321,8 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Check(TEXT("chargement"), [](const FDroneUiModel& M) { return M.IsLoading() || M.Screen() == EDroneUiScreen::Flight; });
 
 	S.Flight(TEXT("premier vol"), 100);
-	S.Press({ EKeys::Escape });
-	S.Reach(TEXT("pause"), EDroneUiScreen::Pause);
+	S.Press({ EKeys::P });
+	S.Reach(TEXT("pause par P"), EDroneUiScreen::Pause);
 	S.Wait(0.3);
 	const TSharedRef<FVector> Held = MakeShared<FVector>();
 	S.Steps.Add({ TEXT("place tenue"), [Held] { *Held = Place(); } });
@@ -436,8 +451,38 @@ bool FDroneUiGamePadTest::RunTest(const FString&)
 	S.Tap({ Triangle });
 	S.Axis(ThrottleAxis, 70);
 	S.Rises(TEXT("réarmé par Triangle"), 2, 50);
+
+	// Manette éteinte pendant la pause : même rebranchée, le vol ne repart pas moteurs coupés.
+	S.Tap({ Options });
+	S.Reach(TEXT("troisième pause"), EDroneUiScreen::Pause);
+	S.Plug(false);
+	S.Lost(TEXT("manette perdue en pause"));
+	S.Photo(TEXT("manette-debranchee-nuit"));
+	S.Press({ EKeys::Enter });
+	S.Still(TEXT("arrêté sans manette"), 1);
+	S.Lost(TEXT("toujours en pause"));
+	S.Plug(true);
+	S.Tap({ Cross });
+	S.Still(TEXT("arrêté, manette rebranchée"), 1);
+	S.Lost(TEXT("encore en pause"));
+	S.Down(1);
+	S.Tap({ Cross });
+	S.Reach(TEXT("réapparaître, manette rebranchée"), EDroneUiScreen::Flight);
+	S.Wait(4);
+	S.Tap({ Triangle });
+	S.Axis(ThrottleAxis, 70);
+	S.Rises(TEXT("nouveau départ"), 2, 50);
+
+	// Éteinte pendant l'attente des gaz.
 	S.Tap({ Options });
 	S.Reach(TEXT("dernière pause"), EDroneUiScreen::Pause);
+	S.Axis(ThrottleAxis, 128);
+	S.Tap({ Cross });
+	S.Reach(TEXT("attente des gaz"), EDroneUiScreen::Flight);
+	S.Plug(false);
+	S.Lost(TEXT("manette perdue pendant l'attente"));
+	S.Still(TEXT("arrêté"), 1);
+	S.Plug(true);
 	S.Down(2);
 	S.Tap({ Cross });
 	S.Reach(TEXT("retour au menu"), EDroneUiScreen::PreFlight);

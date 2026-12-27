@@ -92,12 +92,12 @@ struct FDroneUiVerdict
 /** Suite d'un vol demandé. */
 struct FDroneUiFlightEvent
 {
-	/** PauseAsked : geste du pilote pendant le vol. */
+	/** PauseAsked : geste du pilote pendant le vol. Avec un message : le vol ne peut plus reprendre, seulement réapparaître ou quitter. */
 	enum class EKind : uint8 { Loading, Flying, PauseAsked, Ended };
 	EKind Kind = EKind::Loading;
 	/** De 0 à 1 ; négatif s'il n'est pas mesuré. */
 	double Progress = -1;
-	/** Étape du chargement, ou raison d'un arrêt. */
+	/** Étape du chargement, ou raison d'un arrêt ou d'une pause forcée. */
 	FDroneUiMessage Message;
 };
 

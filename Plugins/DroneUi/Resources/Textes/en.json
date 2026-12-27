@@ -131,6 +131,7 @@
 
 	"pause.titre": "Paused",
 	"pause.sous_titre": "{carte}, {drone}",
+	"pause.manette": "Controller unplugged: Respawn or Leave",
 	"pause.reprendre": "Resume",
 	"pause.reapparaitre": "Respawn",
 	"pause.quitter": "Leave the flight",

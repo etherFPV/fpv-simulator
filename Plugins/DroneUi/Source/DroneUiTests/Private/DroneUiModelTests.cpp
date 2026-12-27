@@ -437,6 +437,12 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	AskPause();
 	Play({ Down, Accept });
 	TestTrue(TEXT("réapparaître reprend aussi"), M.Screen() == EDroneUiScreen::Flight && Fake->Respawns == 1 && !Fake->bPaused);
+	Fake->Stuck = FDroneUiMessage{ TEXT("pause.manette"), {} };
+	M.Tick(0);
+	Play({ Accept, Back });
+	TestTrue(TEXT("sans manette, le vol ne reprend pas et dit pourquoi"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Subtitle().Contains(TEXT("Manette débranchée")));
+	Play({ Down, Accept });
+	TestTrue(TEXT("réapparaître en sort"), M.Screen() == EDroneUiScreen::Flight && Fake->Respawns == 2 && !Fake->bPaused);
 	AskPause();
 	Play({ Down, Down, Accept });
 	TestTrue(TEXT("quitter"), M.Screen() == EDroneUiScreen::PreFlight && !Fake->bFlying);
