@@ -37,6 +37,7 @@ pub enum EditOp {
     },
     /// Change les réglages du parcours donnés, et eux seuls.
     CourseSet {
+        /// Zéro : carte de vol libre, sans passage.
         laps: Option<u32>,
         target_lap_s: Option<f64>,
         v_max_mps: Option<f64>,

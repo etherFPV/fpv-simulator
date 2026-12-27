@@ -21,7 +21,7 @@ pub fn ranges(subject: &str) -> &'static [Range] {
         "course" => {
             const {
                 &[
-                    r("laps", 1.0, 100.0),
+                    r("laps", 0.0, 100.0),
                     r("target_lap_s", 1.0, 3_600.0),
                     r("v_max_mps", 1.0, 100.0),
                     YAW,

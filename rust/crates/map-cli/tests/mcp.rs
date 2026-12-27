@@ -251,47 +251,92 @@ fn tool_names_and_fields_are_frozen() {
             "map_generate!(ref)",
             "map_validate(drone ref)",
             "map_render(drone ref)",
-            "map_publish(base_rev map_id version)",
+            "map_publish(base_rev drone map_id version)",
         ]
     );
 }
 
-/// Du gabarit à la commande de publication, dans les deux versions du protocole.
+/// Créer, contrôler, corriger, contrôler, dessiner, demander la publication, dans les deux versions
+/// du protocole.
 #[test]
 fn an_agent_makes_a_map_without_publishing_it() {
     for version in [MODERN, LEGACY] {
         // Un chemin que le terminal couperait en morceaux.
         let folder = Folder::new(&format!("l'essai de {version}"));
         let mut c = Client::with(&folder, version, &[]);
-        let edited = c.example();
+        let list = c.ok("map_catalog", json!({ "kind": "example" }));
+        let step = |k: &str| {
+            let mut step = list["items"][0][k].clone();
+            step["map_id"] = "a".into();
+            step
+        };
+        c.ok("map_create", step("map_create"));
+        let ask = |base: u32| json!({ "map_id": "a", "base_rev": base, "version": "1.0.0" });
+
+        // Des passages oubliés : refusé, avec les deux façons de corriger.
+        let seen = c.ok("map_validate", json!({ "ref": "a" }));
+        assert_eq!(
+            [&seen["passed"], &seen["validated_for"], &seen["lap_s"]],
+            [&json!(false), &Value::Null, &Value::Null]
+        );
+        let why = seen["problems"][0]["message"].as_str().unwrap();
+        assert!(why.contains("passes") && why.contains("vol libre"), "{why}");
+        assert_eq!(c.refused("map_publish", ask(1)), "VALIDATION_FAILED");
+
+        let edited = c.ok("map_edit", step("map_edit"));
         assert_eq!(
             [&edited["rev"], &edited["dry_run"]],
             [&json!(2), &json!(false)]
         );
         let made = c.ok("map_generate", json!({ "ref": "a" }));
         assert_eq!(
-            [&made["ref"], &made["counted_passes"]],
-            [&json!("a@2"), &json!(3)]
+            [&made["ref"], &made["counted_passes"], &made["validation"]],
+            [&json!("a@2"), &json!(3), &json!("not_validated")]
         );
-        assert_eq!(made["validation"], "not_validated");
+        let seen = c.ok("map_validate", json!({ "ref": "a@2" }));
+        assert_eq!(
+            [&seen["passed"], &seen["validated_for"], &seen["verdict"]],
+            [&json!(true), &json!("course"), &json!("parcours contrôlé")],
+            "{seen}"
+        );
+        assert_eq!(seen["drone"]["id"], "etherfpv.base/5inch-6s");
+        assert_eq!(seen["drone"]["by_default"], true);
+        assert!(seen["lap_s"].as_f64().unwrap() > 5.0);
+        assert!(seen["lap_note"].as_str().unwrap().contains("non prouvée"));
 
-        // Rien ne laisse croire à un contrôle avant l'étape 3.
-        for tool in ["map_validate", "map_render"] {
-            assert_eq!(c.refused(tool, json!({ "ref": "a@2" })), "NOT_AVAILABLE");
-        }
+        let call = json!({ "name": "map_render", "arguments": { "ref": "a@2" } });
+        let answer = c.ask("tools/call", call);
+        let drawn = outcome(&answer).unwrap();
+        assert_eq!(drawn["verdict"], seen["verdict"]);
+        assert!(drawn["image_png"].is_null());
+        let image = &answer["result"]["content"][1];
+        assert_eq!([&image["type"], &image["mimeType"]], ["image", "image/png"]);
+        let data = image["data"].as_str().unwrap();
+        // Signature d'un PNG ; 4 Mio de texte pour 3 Mio d'image.
+        assert!(data.starts_with("iVBORw0KGgo") && data.len() < 4 << 20);
 
         let before = files(&folder.0);
-        let ask = |base: u32| json!({ "map_id": "a", "base_rev": base, "version": "1.0.0" });
         assert_eq!(c.refused("map_publish", ask(1)), "REV_CONFLICT");
         let ready = c.ok("map_publish", ask(2));
         assert_eq!(files(&folder.0), before, "map_publish a écrit");
-        assert_eq!(ready["build_id"], made["build_id"]);
-        // La commande donnée à l'utilisateur marche telle quelle.
+        assert_eq!(
+            [&ready["build_id"], &ready["verdict"]],
+            [&made["build_id"], &seen["verdict"]]
+        );
+        // La commande donnée à l'utilisateur marche telle quelle, et publie la carte contrôlée.
         let command = ready["command_for_user"].as_str().unwrap();
         let done = Command::new("sh").args(["-c", command]).output().unwrap();
-        assert!(done.status.success(), "{done:?}");
+        let said = String::from_utf8_lossy(&done.stderr);
+        assert!(
+            done.status.success() && said.contains("parcours contrôlé, avec"),
+            "{done:?}"
+        );
         assert!(folder.maps().join("a/published/1.0.0.dsmap").is_dir());
         assert_eq!(c.ok("map_publish", ask(2))["published"], true);
+        // Le même décor contrôlé pour un autre drone serait un autre paquet.
+        let mut other = ask(2);
+        other["drone"] = "reference-5inch-6s".into();
+        assert_eq!(c.refused("map_publish", other), "VERSION_EXISTS");
 
         c.ok(
             "map_edit",
@@ -299,6 +344,76 @@ fn an_agent_makes_a_map_without_publishing_it() {
         );
         assert_eq!(c.refused("map_publish", ask(3)), "VERSION_EXISTS");
     }
+}
+
+/// Une carte sans parcours ne doit jamais passer pour un parcours contrôlé.
+#[test]
+fn a_free_flight_map_promises_no_course() {
+    let folder = Folder::new("libre");
+    let mut c = Client::new(&folder);
+    c.example();
+    let laps = json!({ "op": "course_set", "laps": 0 });
+    // Des passages sans tour : l'un des deux est une erreur.
+    assert_eq!(c.refused("map_edit", edit(2, json!([laps]))), "INVALID_OP");
+    let empty = json!({ "op": "passes_set", "passes": [] });
+    c.ok("map_edit", edit(2, json!([laps, empty])));
+    let publish = json!({ "map_id": "a", "base_rev": 3, "version": "1.0.0" });
+    for (tool, arguments) in [
+        ("map_validate", json!({ "ref": "a" })),
+        ("map_render", json!({ "ref": "a" })),
+        ("map_publish", publish),
+    ] {
+        let seen = c.ok(tool, arguments);
+        assert_eq!(
+            [&seen["passed"], &seen["validated_for"], &seen["verdict"]],
+            [
+                &json!(true),
+                &json!("free_flight"),
+                &json!("carte contrôlée pour le vol libre")
+            ],
+            "{tool}"
+        );
+        assert!(seen["lap_s"].is_null() && seen["lap_note"].is_null());
+        assert!(!seen.to_string().contains("parcours contrôlé\""), "{seen}");
+    }
+}
+
+#[test]
+fn a_map_is_checked_for_the_drone_asked() {
+    let folder = Folder::new("drone");
+    let mut c = Client::new(&folder);
+    let create = json!({ "map_id": "a", "template": "fpv.bando", "reason": "x" });
+    c.ok("map_create", create);
+    let free = json!([{ "op": "course_set", "laps": 0 }]);
+    c.ok("map_edit", edit(1, free));
+    let list = c.ok("map_catalog", json!({ "kind": "drones" }));
+    assert_eq!(list["total"], 3);
+    for d in list["items"].as_array().unwrap() {
+        let seen = c.ok("map_validate", json!({ "ref": "a", "drone": d["name"] }));
+        let id = format!("etherfpv.base/{}", d["name"].as_str().unwrap());
+        assert_eq!(seen["drone"]["id"], id);
+        assert_eq!(seen["drone"]["by_default"], false);
+    }
+    for tool in ["map_validate", "map_render"] {
+        let path = json!({ "ref": "a", "drone": "/etc/passwd" });
+        assert_eq!(c.refused(tool, path), "NOT_FOUND");
+    }
+
+    // Une retouche perdue : le décor contrôlé ne serait pas celui voulu.
+    let filter = json!({ "prefix": "batiment/e1/" });
+    let objects = json!({ "ref": "a", "view": "objects", "filter": filter });
+    let target = c.ok("map_get", objects)["items"][0]["key"].clone();
+    let gone = json!({ "id": "o1", "op": "remove", "target": target });
+    let floors = json!({ "op": "layer_set", "id": "batiment", "params": { "floors": 1 } });
+    let set = json!({ "op": "override_set", "override": gone });
+    c.ok("map_edit", edit(2, json!([set])));
+    c.ok("map_edit", edit(3, json!([floors])));
+    let seen = c.ok("map_validate", json!({ "ref": "a" }));
+    assert_eq!(seen["passed"], false);
+    assert_eq!(seen["problems"][0]["check"], "override");
+    // L'image reste utile pour comprendre, et le dit.
+    let drawn = c.ok("map_render", json!({ "ref": "a" }));
+    assert_eq!(drawn["conflicts"]["total"], 1);
 }
 
 #[test]
@@ -479,6 +594,10 @@ fn texts_from_authors_stay_data() {
         assert!(strip(&mut seen) > 0, "{view}");
         assert!(!seen.to_string().contains("Ignore"), "{view} : {seen}");
     }
+    for tool in ["map_validate", "map_render"] {
+        let seen = c.ok(tool, json!({ "ref": "a" }));
+        assert!(!seen.to_string().contains("Ignore"), "{tool} : {seen}");
+    }
     let hidden = json!({ "map_id": "b", "name": "a\u{202e}b", "reason": "x" });
     assert_eq!(c.refused("map_create", hidden), "INVALID_OP");
     let long = json!({ "map_id": "b", "reason": "x".repeat(201) });
@@ -587,10 +706,10 @@ fn time_and_memory_are_bounded() {
     let mut c = Client::with(&folder, MODERN, &["--delai", "1"]);
     c.example();
     let places = folder.block();
-    assert_eq!(
-        c.refused("map_generate", json!({ "ref": "a" })),
-        "LIMIT_EXCEEDED"
-    );
+    for tool in ["map_generate", "map_validate", "map_render"] {
+        let refused = c.refused(tool, json!({ "ref": "a" }));
+        assert_eq!(refused, "LIMIT_EXCEEDED", "{tool}");
+    }
     assert_eq!(c.children(), Vec::<String>::new());
     drop(places);
 

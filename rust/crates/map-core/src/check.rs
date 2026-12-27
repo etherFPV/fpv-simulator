@@ -136,6 +136,13 @@ pub fn document(d: &Document) -> Vec<MapError> {
     ] {
         see(bounded("course", field, value, "course."));
     }
+    see(ensure(
+        c.laps > 0 || c.passes.is_empty(),
+        "course.laps",
+        || {
+            "vaut 0, vol libre, mais il y a des passages : ôter les passages, ou donner un nombre de tours".into()
+        },
+    ));
     see(inside(c.start.xy_m, d.size_m, "course.start.xy_m"));
     see(bounded(
         "course",

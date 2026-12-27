@@ -75,6 +75,23 @@ void ADronePawn::BeginPlay()
 	}
 }
 
+/** Changer de niveau arrête le vol : le suivant repart de zéro. */
+void ADronePawn::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (UDroneSimSubsystem* Sim = GetSim(*this))
+	{
+		Sim->StopFlight();
+	}
+	Super::EndPlay(Reason);
+}
+
+void ADronePawn::Respawn(UDroneSimSubsystem& Sim)
+{
+	Sim.ResetDrone();
+	bArmed = false;
+	Throttle = 0;
+}
+
 /** Un plan proche par caméra : celui du moteur ne descend pas sous 1 cm. */
 void ADronePawn::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
@@ -108,9 +125,16 @@ void ADronePawn::Tick(float DeltaSeconds)
 	constexpr int32 StartFrame = 5;
 	if (Frames <= StartFrame && ++Frames == StartFrame)
 	{
-		FString Drone = DroneSim::DefaultDrone;
-		FParse::Value(FCommandLine::Get(), TEXT("DroneModele="), Drone, /*bShouldStopOnSeparator=*/false);
-		Sim->StartFlight(Drone);
+		if (Sim->IsMenu())
+		{
+			Sim->StartChosen();
+		}
+		else
+		{
+			FString Drone = DroneSim::DefaultDrone;
+			FParse::Value(FCommandLine::Get(), TEXT("DroneModele="), Drone, /*bShouldStopOnSeparator=*/false);
+			Sim->StartFlight(Drone);
+		}
 		if (const DsVehicle& V = Sim->GetVehicle(); V.diameter_m > 0)
 		{
 			Camera->SetRelativeLocation(DroneSim::ToUnreal(V.camera_pos_m));
@@ -154,10 +178,10 @@ void ADronePawn::ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds)
 	}
 	if (Player->WasInputKeyJustPressed(EKeys::BackSpace))
 	{
-		Sim.ResetDrone();
-		bArmed = false;
+		Respawn(Sim);
 	}
-	if (Player->WasInputKeyJustPressed(EKeys::P))
+	// Avec les menus, P ouvre celui de la pause, comme Échap.
+	if (!Sim.IsMenu() && Player->WasInputKeyJustPressed(EKeys::P))
 	{
 		Sim.TogglePause();
 	}
@@ -217,7 +241,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	{
 		if (Sim.HasFailed() || GetWorld()->GetRealTimeSeconds() > 20)
 		{
-			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO vol non lancé : %s"), *Sim.GetMessage());
+			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO vol non lancé : %s"), Sim.HasFailed() ? *Sim.GetFailure() : *Sim.GetMessage());
 			FPlatformMisc::RequestExit(false);
 		}
 		return;
@@ -328,7 +352,11 @@ void ADroneOsd::DrawHUD()
 	Write(FString::Printf(TEXT("%.0f km/h   %.1f m"), Speed, S.position_m[2]), 0.95f, 0.90f);
 	Write(FString::Printf(TEXT("%02d:%02d"), int32(S.time_s) / 60, int32(S.time_s) % 60), 0.95f, 0.05f);
 	Write(FString::Printf(TEXT("Portiques %d"), Sim->GetGates()), 0.05f, 0.05f);
-	Write(Sim->GetMapNotice(), 0.5f, 0.05f);
+	// Le menu de pause dit la même chose, au même endroit.
+	if (!Sim->IsMenu() || !Sim->IsPaused() || Sim->IsResuming())
+	{
+		Write(Sim->GetNotice(), 0.5f, 0.05f);
+	}
 	if (!S.running)
 	{
 		return;
@@ -339,6 +367,23 @@ void ADroneOsd::DrawHUD()
 		: S.armed ? TEXT("")
 		: S.arming_blocks ? TEXT("PAS PRÊT") : TEXT("PRÊT À ARMER");
 	Write(Status, 0.5f, 0.75f);
+	Write(Sim->GetStickHint(), 0.5f, 0.35f, FColor::Yellow);
+	if (const DsRadioState& Radio = Sim->GetRadio(); Sim->IsResuming() && Radio.held_throttle_us > 0)
+	{
+		// Manche des gaz : le trait blanc est le pilote, la bande jaune l'endroit à rejoindre.
+		const float High = 0.2f * Canvas->ClipY, Wide = 0.02f * Canvas->ClipX, Left = 0.5f * (Canvas->ClipX - Wide), Bottom = 0.65f * Canvas->ClipY;
+		auto Bar = [&](double Low, double Top, float Extra, const FLinearColor& Color)
+		{
+			DrawRect(Color, Left - Extra, Bottom - High * Top, Wide + 2 * Extra, High * (Top - Low));
+		};
+		auto Part = [](uint32 Pulse) { return FMath::Clamp((double(Pulse) - 1000) / 1000, 0.0, 1.0); };
+		const double Held = Part(Radio.held_throttle_us), Mine = Part(Radio.throttle_us);
+		Bar(0, 1, 0, FLinearColor(0, 0, 0, 0.6f));
+		Bar(FMath::Max(0.0, Held - 0.05), FMath::Min(1.0, Held + 0.05), 0, FLinearColor::Yellow);
+		// Bord noir : le trait reste visible sur un fond clair.
+		Bar(Mine - 0.02, Mine + 0.02, Wide + 0.01f * High, FLinearColor::Black);
+		Bar(Mine - 0.01, Mine + 0.01, Wide, FLinearColor::White);
+	}
 	if (S.has_report)
 	{
 		Write(FString::Printf(TEXT("%s   %s"), S.armed ? TEXT("ARMÉ") : TEXT("DÉSARMÉ"), S.angle_mode ? TEXT("ANGLE") : TEXT("ACRO")), 0.5f, 0.90f);
@@ -358,9 +403,28 @@ ADroneGameMode::ADroneGameMode()
 	HUDClass = ADroneOsd::StaticClass();
 }
 
+void ADroneGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	if (auto* Sim = GetSim(*this))
+	{
+		Sim->EnterLevel();
+		if (Sim->IsMenu() && !Sim->HasChoice())
+		{
+			DefaultPawnClass = nullptr;
+		}
+	}
+}
+
 void ADroneGameMode::StartPlay()
 {
 	UWorld* World = GetWorld();
+	auto* Sim = GetSim(*this);
+	if (!DefaultPawnClass)
+	{
+		Super::StartPlay();
+		return;
+	}
 	auto* Sun = World->SpawnActor<ADirectionalLight>();
 	Sun->SetMobility(EComponentMobility::Movable);
 	// L'angle donné à la création s'ajoute à celui de l'objet : on le remplace. Le soleil éclaire l'ouest et le nord.
@@ -373,12 +437,19 @@ void ADroneGameMode::StartPlay()
 	// Lumière renvoyée par le sol : sans elle, les plafonds sont noirs.
 	Sky->GetLightComponent()->SetLowerHemisphereColor(FLinearColor(0.16f, 0.155f, 0.14f));
 	FString Choice;
-	if (FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Choice, /*bShouldStopOnSeparator=*/false))
+	const bool bMenu = Sim->IsMenu();
+	if (bMenu || FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Choice, /*bShouldStopOnSeparator=*/false))
 	{
 		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
 		// Pendant le chargement du niveau, avant tout vol : lire une grande carte prend des dizaines de ms.
-		auto* Sim = World->GetGameInstance()->GetSubsystem<UDroneSimSubsystem>();
-		Map->Load(Choice, Sim->GetCatalog());
+		if (bMenu)
+		{
+			Map->Build(Sim->TakeMap());
+		}
+		else
+		{
+			Map->Load(Choice, Sim->GetCatalog());
+		}
 		if (!Map->GetView())
 		{
 			Sim->MarkRefused(TEXT("map"), Choice, Map->GetError());

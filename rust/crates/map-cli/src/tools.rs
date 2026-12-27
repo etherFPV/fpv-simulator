@@ -1,9 +1,13 @@
 //! Outils proposés aux agents. Chaque appel tourne dans son propre programme : voir `mcp`.
-use crate::workspace::{MAX_WHY, Refusal, Result, Workspace};
+use crate::drones::{self, DRONES};
+use crate::workspace::{MAX_WHY, Refusal, Result, Workspace, judged, must_pass};
+use base64::prelude::{BASE64_STANDARD, Engine};
+use drone_params::DroneParams;
 use map_core::{
     BandoParams, CableParams, Document, EditOp, Element, FlatParams, InteriorParams, Layer,
     LayerContent, NoiseParams, Op, Override, Profile, Quality, entries, ranges,
 };
+use map_format::{Package, Report};
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -16,6 +20,10 @@ const MAX_OPS: usize = 100;
 /// Supposés : bien plus qu'un auteur n'en demande, assez peu pour un disque.
 const MAX_MAPS: usize = 1_000;
 const MAX_REVISIONS: u32 = 10_000;
+/// Une planche a une taille fixe en points ; ceci borne son poids.
+const MAX_IMAGE: usize = 3 * 1024 * 1024;
+/// Champ que le serveur retire pour envoyer une vraie image.
+pub const IMAGE: &str = "image_png";
 
 pub struct Tool {
     pub name: &'static str,
@@ -70,23 +78,23 @@ pub const TOOLS: [Tool; 8] = [
     },
     Tool {
         name: "map_validate",
-        description: "Contrôle si le parcours est jouable : marges, virages, visibilité, départ. Pas encore disponible : répond NOT_AVAILABLE.",
+        description: "Contrôle si le parcours est jouable par un drone donné : marges, virages, visibilité, départ. Rend `passed`, le verdict exact à répéter, la durée estimée du tour et les problèmes, erreurs d'abord. `laps: 0` sans passage : carte de vol libre, sans parcours contrôlé.",
         read_only: true,
         schema: || schema_for!(WithDrone),
         heavy: true,
-        run: |w, a| missing(w, args(a)?, "le contrôle de jouabilité"),
+        run: |w, a| validate(w, args(a)?),
     },
     Tool {
         name: "map_render",
-        description: "Dessine la carte : plan et vues. Pas encore disponible : répond NOT_AVAILABLE.",
+        description: "Dessine la carte : plan, coupe, vue inclinée et vue du pilote, avec le tracé et les problèmes numérotés. Pour juger : seul map_validate fait foi.",
         read_only: true,
         schema: || schema_for!(WithDrone),
         heavy: true,
-        run: |w, a| missing(w, args(a)?, "le dessin de la carte"),
+        run: |w, a| render(w, args(a)?),
     },
     Tool {
         name: "map_publish",
-        description: "Vérifie que la dernière révision peut être publiée et rend la commande à donner à l'utilisateur. Ne publie rien.",
+        description: "Contrôle la dernière révision et rend la commande à donner à l'utilisateur. Ne publie rien.",
         read_only: true,
         schema: || schema_for!(Publish),
         heavy: true,
@@ -134,6 +142,8 @@ enum CatalogKind {
     /// Carte, parcours et éléments.
     Course,
     Overrides,
+    /// Drones pour lesquels une carte se contrôle.
+    Drones,
     /// Appels complets, à imiter.
     Example,
 }
@@ -233,8 +243,7 @@ struct WithDrone {
     #[serde(rename = "ref")]
     reference: String,
     /// Drone du catalogue, comme `whoop-65-1s`. Par défaut, le 5 pouces.
-    #[serde(rename = "drone")]
-    _drone: Option<String>,
+    drone: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -244,6 +253,8 @@ struct Publish {
     base_rev: u32,
     /// Trois nombres, comme `1.0.0`.
     version: String,
+    /// Celui de `map_validate`. Par défaut, le 5 pouces.
+    drone: Option<String>,
 }
 
 fn invalid(path: &str, message: impl Into<String>) -> Refusal {
@@ -339,6 +350,10 @@ fn catalog(w: &Workspace, a: Catalog) -> Result<Value> {
             })
             .collect()
         }
+        CatalogKind::Drones => DRONES
+            .iter()
+            .map(|(name, _)| json!({ "name": name, "by_default": *name == DRONES[0].0 }))
+            .collect(),
         CatalogKind::Templates => vec![
             json!({ "name": "fpv.terrain", "description": "terrain plat de 80 m sur 60 m, vide" }),
             json!({ "name": "fpv.bando", "description": "terrain et bâtiment abandonné de deux étages, au milieu" }),
@@ -401,7 +416,7 @@ fn example() -> Value {
             gate("g02", 65, 30, 90),
             gate("g03", 30, 50, 180),
             { "op": "passes_set", "passes": [{ "use": "g01" }, { "use": "g02" }, { "use": "g03" }] },
-            { "op": "course_set", "laps": 3, "v_max_mps": 15 }] } })
+            { "op": "course_set", "laps": 3, "target_lap_s": 11, "v_max_mps": 15 }] } })
 }
 
 fn create(w: &Workspace, a: Create) -> Result<Value> {
@@ -647,30 +662,101 @@ fn generate(w: &Workspace, a: OneRef) -> Result<Value> {
     )
 }
 
-/// L'étape 3 n'est pas branchée : ne jamais laisser croire à un contrôle.
-fn missing(w: &Workspace, a: WithDrone, what: &str) -> Result<Value> {
+/// Drone demandé, ou le premier livré.
+fn drone(asked: Option<&str>) -> Result<DroneParams> {
+    let names = DRONES.map(|(name, _)| name);
+    let id = asked.unwrap_or(names[0]);
+    drones::known(id).unwrap_or_else(|| {
+        Err(Refusal {
+            allowed: Some(names.join(", ")),
+            ..Refusal::new("NOT_FOUND", "drone inconnu").at("drone")
+        })
+    })
+}
+
+/// Ce que le contrôle permet de dire, et rien de plus.
+fn verdict(report: &Report, asked: Option<&str>) -> Value {
+    let what = if report.free_flight {
+        "free_flight"
+    } else {
+        "course"
+    };
+    let d = &report.drone;
+    let mut out = json!({ "passed": report.passed(), "verdict": report.verdict(),
+        "validated_for": report.passed().then_some(what), "lap_s": null,
+        "drone": { "id": d.id, "by_default": asked.is_none(), "class": d.class,
+            "calibrated": d.calibrated },
+        "profile": report.profile, "conditions": report.conditions, "rules": report.rules,
+        "problem_count": report.problems.len() + report.omitted as usize });
+    // Sans tracé, il n'y a pas de tour.
+    if report.lap_s > 0.0 {
+        out["lap_s"] = json!(report.lap_s);
+        out["lap_m"] = json!(report.lap_m);
+        out["lap_note"] = json!("durée estimée, non prouvée en vol : le dire à l'utilisateur");
+    }
+    out
+}
+
+fn validate(w: &Workspace, a: WithDrone) -> Result<Value> {
     let (id, rev) = reference(&a.reference)?;
-    w.get(id, rev)?;
-    let message = format!("{what} n'existe pas encore : cette carte n'est pas contrôlée");
-    Err(Refusal::new("NOT_AVAILABLE", message))
+    let asked = a.drone.as_deref();
+    let (rev, _, build, checked) = w.check(id, rev, &drone(asked)?)?;
+    let report = checked.report;
+    // Une page suffit : les erreurs viennent d'abord, et les corriger change les suivantes.
+    let mut problems = page(report.problems.iter().map(|p| json!(p)).collect(), None);
+    let problems = problems["items"].take();
+    Ok(with(
+        json!({ "ref": format!("{id}@{rev}"), "build_id": build.id, "problems": problems }),
+        verdict(&report, asked),
+    ))
+}
+
+fn render(w: &Workspace, a: WithDrone) -> Result<Value> {
+    let (id, rev) = reference(&a.reference)?;
+    let asked = a.drone.as_deref();
+    let (rev, build, report, image) = w.render(id, rev, &drone(asked)?)?;
+    if image.len() > MAX_IMAGE {
+        return Err(Refusal::new("LIMIT_EXCEEDED", "image trop lourde"));
+    }
+    Ok(with(
+        json!({ "ref": format!("{id}@{rev}"), "build_id": build.id,
+        "conflicts": conflicts(&build.conflicts),
+        IMAGE: BASE64_STANDARD.encode(image) }),
+        verdict(&report, asked),
+    ))
 }
 
 fn publish(w: &Workspace, a: Publish) -> Result<Value> {
+    let asked = a.drone.as_deref();
+    let drone = drone(asked)?;
     let ready = w.ready(&a.map_id, Some(a.base_rev))?;
     let published = w.published(&a.map_id, &a.version)?;
+    // Le contrôle fait partie du paquet : le même décor contrôlé pour un autre drone est un autre.
+    let same = |p: &Package| {
+        let checked = p.report.as_ref().map(|r| &r.drone.params_blake3);
+        p.origin.build_id == ready.build.id && checked == Some(&drone.identity.params_blake3)
+    };
     if published
         .as_ref()
-        .is_some_and(|there| *there != ready.build.id)
+        .is_some_and(|there| !there.as_ref().is_some_and(same))
     {
         let message = "existe déjà avec un autre contenu : choisir un autre numéro";
         return Err(Refusal::new("VERSION_EXISTS", message).at("version"));
     }
-    let mut alerts = vec!["parcours non contrôlé : à dire à l'utilisateur"];
+    let report = judged(&ready.document, &ready.build, &drone)?.report;
+    must_pass(&report)?;
+    let mut alerts = vec![];
+    if !report.drone.calibrated {
+        alerts.push("drone non calé sur de vrais vols : le contrôle est une estimation");
+    }
     if ready.document.profile == Profile::Expert {
         alerts.push("profil expert : seuils assouplis");
     }
-    if ready.document.course.passes.is_empty() {
-        alerts.push("aucun passage : rien à parcourir");
+    if report.free_flight {
+        alerts.push("carte de vol libre : elle ne contient pas de parcours");
+    }
+    if !report.problems.is_empty() {
+        alerts.push("le contrôle laisse des avertissements : voir map_validate");
     }
     // Entre apostrophes : le chemin peut contenir une espace.
     let quoted = |path: &str| format!("'{}'", path.replace('\'', r"'\''"));
@@ -679,18 +765,19 @@ fn publish(w: &Workspace, a: Publish) -> Result<Value> {
     // Ce que Linux ajoute quand le programme a été recompilé depuis.
     let program = program.strip_suffix(" (deleted)").unwrap_or(&program);
     let command = format!(
-        "{} publish {} {} --build {} --workspace {}",
+        "{} publish {} {} --build {} --drone {} --workspace {}",
         quoted(program),
         a.map_id,
         a.version,
         ready.build.id,
+        asked.unwrap_or(DRONES[0].0),
         quoted(&w.root().display().to_string())
     );
-    Ok(
+    Ok(with(
         json!({ "published": published.is_some(), "ref": format!("{}@{}", a.map_id, ready.rev),
-        "build_id": ready.build.id, "validation": "not_validated", "alerts": alerts,
-        "command_for_user": command }),
-    )
+        "build_id": ready.build.id, "alerts": alerts, "command_for_user": command }),
+        verdict(&report, asked),
+    ))
 }
 
 /// Quoi faire, par code.
@@ -710,7 +797,7 @@ fn fix(code: &str) -> &'static str {
         "LIMIT_EXCEEDED" => "réduire la demande ou la carte",
         "VERSION_EXISTS" => "choisir un numéro de version plus grand",
         "BUSY" => "réessayer dans quelques secondes",
-        "NOT_AVAILABLE" => "continuer sans cet outil et le dire à l'utilisateur",
+        "VALIDATION_FAILED" => "corriger d'après map_validate, avec le même drone",
         "IO" | "UNSAFE_FOLDER" | "INTERNAL" => "ne pas insister : prévenir l'utilisateur",
         _ => "corriger la partie citée, d'après map_catalog",
     }

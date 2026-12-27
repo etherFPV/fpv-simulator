@@ -76,6 +76,8 @@ pub enum CatalogError {
     UnknownSchema(u32),
     /// Fichier présent mais absent du manifeste, ou lien.
     Unlisted(String),
+    /// Fichier ou dossier que le système refuse d'ouvrir.
+    Unreadable(String),
     /// Fichier du manifeste absent du disque.
     Missing(String),
     /// Le fichier n'a plus la taille ou l'empreinte du manifeste.
@@ -97,6 +99,7 @@ impl fmt::Display for CatalogError {
             Self::Manifest(reason) => write!(f, "extension refusée : {MANIFEST} : {reason}"),
             Self::UnknownSchema(v) => write!(f, "extension au format {v}, inconnu de ce jeu"),
             Self::Unlisted(p) => write!(f, "extension refusée : {p} n'est pas dans {MANIFEST}"),
+            Self::Unreadable(p) => write!(f, "extension illisible : {p} ne s'ouvre pas"),
             Self::Missing(p) => write!(f, "extension incomplète : {p} manque"),
             Self::Changed(p) => write!(f, "extension abîmée : {p} ne correspond plus à {MANIFEST}"),
             Self::NotFound { id, kind } => write!(f, "contenu manquant : {id} ({kind})"),
@@ -327,8 +330,12 @@ impl ContentCatalog {
     /// incomplet reste dans la liste : voir [`Self::problem`].
     pub fn open(dir: &Path) -> Result<Self, CatalogError> {
         let mut catalog = Manifest::parse(&read_manifest(dir)?)?.check(dir)?;
-        let found = walk(dir)?;
-        let mut faults: Vec<Fault> = vec![];
+        let (found, closed) = walk(dir)?;
+        // En premier : ce qui manque dessous n'en est que la suite.
+        let closed = closed.into_iter();
+        let mut faults: Vec<Fault> = closed
+            .map(|path| (CatalogError::Unreadable as fn(_) -> _, path))
+            .collect();
         for (path, size) in &found {
             if size.is_none() || !catalog.files.contains_key(path) {
                 faults.push((CatalogError::Unlisted, path.clone()));
@@ -506,12 +513,23 @@ fn read_manifest(dir: &Path) -> Result<String, CatalogError> {
 }
 
 /// Taille de chaque fichier, manifeste exclu. `None` pour un lien ou un fichier spécial.
-fn walk(dir: &Path) -> Result<BTreeMap<String, Option<u64>>, CatalogError> {
-    let mut found = BTreeMap::new();
+type Found = BTreeMap<String, Option<u64>>;
+
+/// Fichiers trouvés, puis noms que le système refuse de lire.
+fn walk(dir: &Path) -> Result<(Found, Vec<String>), CatalogError> {
+    let mut found = Found::new();
+    let mut closed = vec![];
     let mut folders = vec![(dir.to_path_buf(), String::new())];
     let mut seen = 0;
     while let Some((folder, prefix)) = folders.pop() {
-        for entry in fs::read_dir(&folder).map_err(io(&folder))? {
+        let entries = match fs::read_dir(&folder) {
+            Err(_) if !prefix.is_empty() => {
+                closed.push(prefix.trim_end_matches('/').to_owned());
+                continue;
+            }
+            entries => entries.map_err(io(&folder))?,
+        };
+        for entry in entries {
             let entry = entry.map_err(io(&folder))?;
             seen += 1;
             if seen > 2 * MAX_FILES {
@@ -522,7 +540,10 @@ fn walk(dir: &Path) -> Result<BTreeMap<String, Option<u64>>, CatalogError> {
             let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
             let path = entry.path();
             // Ne suit pas les liens.
-            let about = entry.metadata().map_err(io(&path))?;
+            let Ok(about) = entry.metadata() else {
+                closed.push(name);
+                continue;
+            };
             if about.is_dir() {
                 folders.push((path, name + "/"));
             } else if name != MANIFEST {
@@ -530,7 +551,7 @@ fn walk(dir: &Path) -> Result<BTreeMap<String, Option<u64>>, CatalogError> {
             }
         }
     }
-    Ok(found)
+    Ok((found, closed))
 }
 
 /// Refait les `[[file]]` du manifeste, sans toucher au texte qui les précède. Un fichier connu
@@ -551,7 +572,11 @@ pub fn seal(dir: &Path, origin: Option<&str>) -> Result<(), CatalogError> {
     let old = Manifest::parse(&text)?;
     let mut known: BTreeMap<_, _> = old.file.into_iter().map(|f| (f.path.clone(), f)).collect();
     let mut file = Vec::new();
-    for (path, size) in walk(dir)? {
+    let (found, closed) = walk(dir)?;
+    if let Some(path) = closed.into_iter().next() {
+        return Err(CatalogError::Unreadable(path));
+    }
+    for (path, size) in found {
         let Some(size) = size else {
             return Err(CatalogError::Unlisted(path));
         };

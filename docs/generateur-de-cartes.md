@@ -2,7 +2,7 @@
 
 Générateur procédural de cartes pour drones FPV. Un humain s'en sert par la commande `drone-map`, un agent IA par son serveur MCP. Il fonctionne sans Unreal Engine.
 
-> **État** : terrains, bâtiments, câbles, parcours, retouches et serveur MCP fonctionnent. Le contrôle de jouabilité et le dessin de la carte ne sont pas encore branchés : `map_validate` et `map_render` répondent `NOT_AVAILABLE`, et aucune carte n'est dite « contrôlée ».
+> **État** : terrains, bâtiments, câbles, parcours, retouches, contrôle, dessin et serveur MCP fonctionnent. Aucun essai avec un agent IA réel n'a encore été fait.
 
 `drone-map help` donne toutes les commandes. Les cartes vont dans `~/.local/share/drone-simul`, ou dans le dossier donné par `--workspace`.
 
@@ -29,8 +29,26 @@ cd rust && cargo build --release -p map-cli
 | `map_get` | résumé, document, objets et passages du décor, historique, différences |
 | `map_edit` | lot de petites opérations : toutes appliquées, ou aucune |
 | `map_generate` | dit si la carte se construit, et prépare le paquet à essayer en vol |
-| `map_validate`, `map_render` | contrôle et images, à venir |
-| `map_publish` | vérifie la dernière révision et rend la commande de publication. **Ne publie pas** : c'est à l'utilisateur de la lancer |
+| `map_validate` | contrôle pour un drone, le 5 pouces par défaut : verdict, durée estimée, problèmes |
+| `map_render` | image : plan, coupe, vue inclinée, vue du pilote, avec les problèmes numérotés |
+| `map_publish` | contrôle la dernière révision et rend la commande de publication. **Ne publie pas** : c'est à l'utilisateur de la lancer |
+
+## Carte de vol libre
+
+Une carte sans parcours le déclare par zéro tour et une liste de passages vide ; le reste du bloc `course` ne change pas :
+
+```json
+"course": { "laps": 0, "passes": [], "finish": 0, "elements": [],
+            "target_lap_s": 60, "v_max_mps": 18, "start": { "xy_m": [20, 15], "yaw_deg": 0 } }
+```
+
+Le contrôle porte alors sur le départ, et signale par un avertissement un portique trop petit, enterré, ou plusieurs portiques sans passage ; la carte est dite « contrôlée pour le vol libre », sans promettre de parcours. Une liste de passages vide avec un nombre de tours est un oubli : la carte est refusée au contrôle.
+
+## Ce que vaut un rapport de contrôle
+
+- **Pour un drone** : le verdict ne vaut que pour le drone nommé dans le rapport. Le jeu affiche « non contrôlée » tant qu'il ne compare pas ce drone à celui du joueur.
+- **Pour une carte** : le rapport porte l'empreinte de la carte ; celui d'une autre carte est refusé à la lecture. Cela évite une erreur, pas une fraude : sans signature, un faux rapport complet reste possible.
+- **Durée du tour** : c'est une estimation, non prouvée. Le vol d'essai automatique suit le tracé à 70 % de la vitesse estimée.
 
 ## Sécurité
 

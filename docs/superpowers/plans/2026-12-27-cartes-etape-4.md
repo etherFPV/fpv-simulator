@@ -16,7 +16,7 @@
 - Entrée et sortie standard seulement. `rmcp` figé, sans ses options réseau.
 - Aucun outil ne prend un chemin, une extension, une commande ou une adresse.
 - Une seule source par règle : bornes, identifiants et textes sont contrôlés dans `map-core` et `content-id`, puis exposés.
-- Tant que l'étape 3 n'est pas branchée, `map_validate` et `map_render` répondent `NOT_AVAILABLE`, et rien n'est dit « contrôlé ».
+- Rien n'est dit « contrôlé » hors du verdict du contrôle, pour une révision et un drone.
 
 ## Décisions
 | Décision | Raison | Si c'est faux |
@@ -77,7 +77,7 @@
 
 ### Tâche 6 : `map_generate`, `map_publish`, `map_validate`, `map_render`
 - [x] `map_publish` n'écrit rien et ne parle jamais d'extension.
-- [ ] `map_validate` et `map_render` branchés sur l'étape 3 dès que sa branche est prête.
+- [x] `map_validate` et `map_render` branchés sur l'étape 3 dès que sa branche est prête.
 
 ### Tâche 7 : documentation et essai réel
 - [x] `docs/generateur-de-cartes.md` : ligne de configuration, règles d'interdiction du client et leurs limites.
@@ -92,3 +92,10 @@
 - Un seul nettoyage des dossiers temporaires, celui de `map-format` ; `trim` ignore `.part-*`.
 - `map_catalog` montre une carte illisible avec son problème.
 - L'aide liste `LOCKED` et `OVERRIDE_CONFLICT`.
+
+## Jonction avec l'étape 3
+- Les trois drones livrés sont compris dans le programme : un agent les nomme, sans donner de fichier. Sans nom, le 5 pouces, et la réponse le dit. `drone-map --drone` accepte aussi ces noms.
+- `map_publish` contrôle la carte pour ce drone et refuse un parcours en erreur ; sa commande porte le drone.
+- Vol libre : `validated_for` vaut `free_flight`, jamais `course`.
+- Règles 1.1.0, sans changer un seuil : une retouche non appliquée est une erreur du rapport ; en vol libre, un portique trop petit ou enterré, ou plusieurs portiques, donnent un avertissement.
+- `map_render` rend une seule planche de quatre vues, 3 Mio au plus. Le choix des vues attend un besoin.

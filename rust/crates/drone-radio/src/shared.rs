@@ -14,7 +14,7 @@ pub struct RadioStatus {
     pub connected: bool,
     /// L'appareil est là, mais le système refuse son ouverture.
     pub access_denied: bool,
-    /// L'appareil est réservé. Sinon, Unreal peut le lire aussi : à signaler au pilote.
+    /// L'appareil est réservé : toujours demandé pour une radio, jamais pour une manette.
     pub grabbed: bool,
     /// Le filtre `fuzz` du pilote est à 0. Sinon, les petits mouvements sont perdus.
     pub fuzz_cleared: bool,
@@ -28,6 +28,10 @@ pub struct RadioStatus {
     pub owner_refusal: Option<OwnerRefusal>,
     /// Ce qui empêche l'armement en ce moment.
     pub arm_block: Option<ArmBlock>,
+    /// Gaz du pilote, même au menu ; 0 : inconnus.
+    pub throttle_us: u16,
+    /// Pause en vol : où remettre les gaz ; 0 : rien à réaligner.
+    pub held_throttle_us: u16,
 }
 
 /// Dernières demandes traitées par le thread, pour que l'appelant sache où il en est.
@@ -40,7 +44,7 @@ pub(crate) struct Ack {
 const AXES: usize = 32;
 const BUTTONS: usize = 12;
 const CHANNELS: usize = 4;
-const WORDS: usize = AXES + BUTTONS + CHANNELS + 3;
+const WORDS: usize = AXES + BUTTONS + CHANNELS + 4;
 type Words = [u64; WORDS];
 
 struct Slot {
@@ -136,6 +140,7 @@ fn encode(status: &RadioStatus, ack: Ack) -> Words {
         }) => 3 | u64::from(held_us) << 16 | u64::from(current_us) << 32,
     };
     rest[2] = u64::from(ack.owner) | u64::from(ack.disarm) << 32;
+    rest[3] = u64::from(status.throttle_us) | u64::from(status.held_throttle_us) << 16;
     words
 }
 
@@ -173,6 +178,8 @@ fn decode(words: &Words) -> (RadioStatus, Ack) {
             3 => Some(ArmBlock::ThrottleNotLow),
             _ => None,
         },
+        throttle_us: rest[3] as u16,
+        held_throttle_us: (rest[3] >> 16) as u16,
     };
     let ack = Ack {
         owner: rest[2] as u32,
@@ -200,6 +207,8 @@ mod tests {
                 current_us: 1999,
             }),
             arm_block: Some(ArmBlock::ThrottleNotLow),
+            throttle_us: 1001,
+            held_throttle_us: 1999,
             ..Default::default()
         };
         full.raw.set_axis(0, -5);

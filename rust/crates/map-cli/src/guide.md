@@ -9,7 +9,13 @@ Unités : mètres, degrés. `xy_m` part du coin sud-ouest : est, puis nord. `yaw
 4. Corriger, 6 cycles au plus, puis rendre compte à l'utilisateur, même si tout n'est pas réglé.
 5. `map_publish` vérifie et rend une commande. La publication revient à l'utilisateur : lui donner la commande, ne pas la lancer.
 
-Ne jamais dire une carte « jouable » ou « contrôlée » si `map_validate` ne l'a pas dit pour cette révision.
+Répéter le `verdict` de `map_validate`, pour cette révision et ce drone, sans l'embellir. La durée du tour est une estimation, non prouvée en vol. Sans `drone`, le contrôle vaut pour le 5 pouces ; `map_catalog`, sorte `drones`, donne les autres.
+
+Une image aide à juger, mais seul `map_validate` fait foi.
+
+## Parcours ou vol libre
+- Parcours : `laps` de 1 à 100, et des passages. Des passages oubliés sont refusés au contrôle.
+- Vol libre : `course_set` avec `laps: 0`, et `passes_set` avec une liste vide. Le contrôle dit alors « carte contrôlée pour le vol libre » : cela ne promet aucun parcours.
 
 ## Parcours
 - Un élément ne compte que s'il est cité dans les passages (`passes_set`). Un `waypoint` guide le tracé, sans être compté ; il ne peut pas être l'arrivée.

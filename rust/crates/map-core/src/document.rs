@@ -300,6 +300,7 @@ pub enum Op {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Track {
+    /// Zéro : carte de vol libre, sans passage. `target_lap_s` et `v_max_mps` ne servent alors pas.
     pub laps: u32,
     pub target_lap_s: f64,
     pub v_max_mps: f64,

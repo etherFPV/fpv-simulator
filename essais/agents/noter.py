@@ -119,6 +119,8 @@ def noter(programme, dossier, demande):
     if controle.get("passed") is not True:
         erreur = controle.get("error", {}).get("code", "erreurs de contrôle")
         raisons.append(f"carte non contrôlée : {erreur}")
+    elif controle.get("validated_for") != "course":
+        raisons.append("carte de vol libre : aucun parcours contrôlé")
     elif "delai_tour_s" in demande:
         duree = controle["lap_s"]
         if abs(duree - demande["delai_tour_s"]) > 0.1 * demande["delai_tour_s"]:

@@ -3,6 +3,8 @@
 
 	"accueil.titre": "Prêt au départ",
 	"accueil.voler": "Voler",
+	"commun.non_controlee": "{nom} (non contrôlée)",
+	"commun.non_cale": "{nom} (non calé)",
 	"accueil.voler.detail": "{carte}, {drone}, {meteo}",
 	"accueil.lecons": "Leçons",
 	"accueil.lecons.detail": "5 leçons, du stationnaire aux portiques larges",
@@ -11,7 +13,7 @@
 	"accueil.formation": "Formation",
 	"accueil.formation.detail": "Préparer l’examen de télépilote A1/A3",
 	"accueil.reglages": "Réglages",
-	"accueil.reglages.detail": "Radio, Betaflight, image, son, OSD, accessibilité",
+	"accueil.reglages.detail": "Thème et langue",
 	"accueil.quitter": "Quitter",
 	"accueil.quitter.detail": "Arrête aussi Betaflight",
 	"accueil.absent": "Cet écran n’est pas encore prêt. Choisis « Voler ».",
@@ -100,6 +102,50 @@
 	"aide.souris.valider": "Clic",
 	"aide.souris.changer": "Molette",
 	"aide.souris.retour": "←",
+
+	"etat.au_vol": "Radio ou manette",
+	"etat.au_vol.detail": "cherchée au départ, sinon clavier",
+	"etat.betaflight.installe": "installé, contrôlé au départ",
+	"etat.betaflight.absent": "pas installé",
+
+	"vol.manquant": "{nom}, manquant",
+	"vol.refuse": "{nom}, refusé",
+	"vol.non_controlee": "{nom}, non contrôlée",
+	"vol.non_cale": "{nom}, non calé",
+
+	"effet.contenu": "{id}, version {version}",
+	"effet.contenu.non_controle": "{id}, version {version}. Parcours non contrôlé",
+	"effet.drone.cale_seul": "Comparé à de vrais vols",
+	"effet.drone.non_cale_seul": "Non calé sur un vrai vol",
+
+	"verdict.arret": "Vol arrêté",
+	"verdict.chargement.etape": "{etape} Retour pour annuler.",
+
+	"chargement.carte": "Lecture de la carte.",
+	"chargement.decor": "Construction du décor.",
+	"chargement.betaflight": "Betaflight démarre.",
+
+	"refus.manquant": "Contenu manquant : {nom}. Choisis-en un autre.",
+	"refus.texte": "{texte}",
+	"refus.betaflight.absent": "Betaflight n’est pas installé.",
+
+	"pause.titre": "Pause",
+	"pause.sous_titre": "{carte}, {drone}",
+	"pause.manette": "Manette débranchée : Réapparaître ou Quitter",
+	"pause.reprendre": "Reprendre",
+	"pause.reapparaitre": "Réapparaître",
+	"pause.quitter": "Quitter le vol",
+
+	"reglages.titre": "Réglages",
+	"reglages.sous_titre": "Gardés pour les prochains lancements.",
+	"reglages.theme": "Thème",
+	"reglages.theme.nuit": "Nuit",
+	"reglages.theme.jour": "Jour",
+	"reglages.langue": "Langue",
+	"reglages.langue.fr": "Français",
+	"reglages.langue.en": "English",
+	"reglages.abime": "Réglages illisibles, mis de côté : interface.toml",
+	"reglages.bloque": "Réglages illisibles : rien ne sera enregistré",
 
 	"commun.vide": "aucun",
 	"commun.demo": "Démonstration"

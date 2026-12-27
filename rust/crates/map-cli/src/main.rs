@@ -1,8 +1,10 @@
 //! Commande `drone-map`.
+mod drones;
 mod mcp;
 mod tools;
 mod workspace;
 
+use drone_params::DroneParams;
 use map_core::Quality;
 use map_format::{Package, Status, is_version};
 use std::io::{ErrorKind, Read, Write};
@@ -20,13 +22,21 @@ drone-map <commande>
   objects ID [--rev N]               objets du décor à retoucher : clé, empreinte, position
   engine-update ID --base N          passe la carte au générateur installé
   generate ID [--rev N] [--apercu]   affiche l'identifiant et le dossier de la carte générée
-  publish ID VERSION --build B [--extension E]
+  check ID --drone DRONE [--rev N]
+                                     contrôle le parcours pour ce drone et affiche le
+                                     rapport ; en échec si le parcours est refusé
+  render ID SORTIE.png --drone DRONE [--rev N]
+                                     dessine le plan, une coupe et deux vues, avec le tracé et les
+                                     problèmes
+  publish ID VERSION --build B [--drone DRONE] [--extension E]
                                      publie la dernière révision, déjà générée en version finale ;
+                                     contrôlée pour ce drone, sinon marquée « non contrôlée » ;
                                      pour l'extension E, sinon pour cette machine (local)
   verify DOSSIER                     contrôle un paquet
   mcp [--delai S] [--memoire MIO]    serveur pour un agent IA, par l'entrée et la sortie standard ;
                                      limites d'un appel : 600 s et 8192 Mio au départ
 
+  DRONE                  5inch-6s, reference-5inch-6s, whoop-65-1s, ou une fiche physics.toml
   FICHIER                16 Mio au plus ; - pour l'entrée standard
   --workspace DOSSIER    ~/.local/share/drone-simul ; refusé dans un dépôt git relié à un serveur
   --motif TEXTE          raison de la modification, notée dans le journal
@@ -54,6 +64,7 @@ Un refus s'écrit « CODE : explication » sur la sortie d'erreur, avec le code 
   STALE_BUILD        la carte a changé : generate de nouveau
   OVERRIDE_CONFLICT  retouche dont l'objet a changé
   LOCKED             élément verrouillé : le déverrouiller d'abord
+  VALIDATION_FAILED  parcours refusé par le contrôle : voir check
   VERSION_EXISTS     numéro déjà publié avec un autre contenu
   BAD_PACKAGE        paquet abîmé ou incohérent";
 
@@ -71,6 +82,7 @@ struct Args {
     base: Option<u32>,
     build: Option<String>,
     extension: Option<String>,
+    drone: Option<PathBuf>,
     workspace: Option<PathBuf>,
     why: String,
     preview: bool,
@@ -109,6 +121,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
             "--base" => a.base = Some(number()?),
             "--build" => a.build = Some(value),
             "--extension" => a.extension = Some(value),
+            "--drone" => a.drone = Some(value.into()),
             "--workspace" => a.workspace = Some(value.into()),
             "--delai" => a.limits.seconds = u64::from(number()?.max(1)),
             "--memoire" => a.limits.memory_mib = u64::from(number()?.max(1)),
@@ -170,6 +183,15 @@ fn shown(text: &str) -> String {
     out
 }
 
+/// Drone livré, par son nom, ou fiche dans un fichier.
+fn drone(path: &Path) -> Result<DroneParams, Refusal> {
+    if let Some(known) = path.to_str().and_then(drones::known) {
+        return known;
+    }
+    let bad = |e: String| Refusal::new("INVALID_OP", format!("{} : {e}", path.display()));
+    DroneParams::from_toml(&text(&path.to_string_lossy())?).map_err(|e| bad(e.to_string()))
+}
+
 /// Une option ignorée en silence ferait croire qu'elle a servi.
 fn check_options(a: &Args) -> Result<(), Refusal> {
     let command = a.words.first().map_or("", String::as_str);
@@ -178,7 +200,8 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "get" | "objects" => &["--rev"],
         "put" | "engine-update" => &["--base", "--motif"],
         "generate" => &["--rev", "--apercu"],
-        "publish" => &["--build", "--extension"],
+        "check" | "render" => &["--rev", "--drone"],
+        "publish" => &["--build", "--extension", "--drone"],
         "mcp" => &["--delai", "--memoire"],
         "mcp-appel" => &["--memoire"],
         _ => &[],
@@ -190,15 +213,25 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
     }
 }
 
+fn status(p: &Package) -> String {
+    match (p.status, &p.report) {
+        (Status::Validated, Some(r)) => {
+            let warnings = r.problems.len();
+            let drone = &r.drone.id;
+            let verdict = r.verdict();
+            format!("{verdict}, avec {drone}, drone non calé, {warnings} avertissements")
+        }
+        _ if p.course.is_free_flight() => "vol libre, carte non contrôlée".into(),
+        _ => "parcours non contrôlé".into(),
+    }
+}
+
 /// Rend le texte à afficher.
 fn run(a: &Args) -> Result<String, Refusal> {
     check_options(a)?;
     let words: Vec<_> = a.words.iter().map(String::as_str).collect();
     if let ["verify", dir] = words[..] {
         let p = Package::read(Path::new(dir))?;
-        let status = match p.status {
-            Status::NotValidated => "parcours non contrôlé",
-        };
         let version = p.origin.version.as_deref().unwrap_or("non publiée");
         // Aucune empreinte ne protège le numéro : `publish` le met aussi dans le nom du dossier.
         // Chemin réel : `.` ou un lien cacheraient ce nom.
@@ -211,10 +244,11 @@ fn run(a: &Args) -> Result<String, Refusal> {
             return Err(Refusal::new("BAD_PACKAGE", message));
         }
         return Ok(shown(&format!(
-            "{} {version} : paquet intact, {} objets, {} passages par tour, {status}\n",
+            "{} {version} : paquet intact, {} objets, {} passages par tour, {}\n",
             p.origin.content_id,
             p.objects.len(),
-            p.course.passes.len()
+            p.course.passes.len(),
+            status(&p)
         )));
     }
     let folder = || a.workspace.clone().map_or_else(default_folder, Ok);
@@ -222,6 +256,10 @@ fn run(a: &Args) -> Result<String, Refusal> {
     let base = || {
         a.base
             .ok_or_else(|| usage("--base N : révision de départ obligatoire"))
+    };
+    let wanted = || {
+        let missing = || usage("--drone DRONE : obligatoire");
+        drone(a.drone.as_deref().ok_or_else(missing)?)
     };
     Ok(match words[..] {
         ["create", id] => format!("{}\n", open()?.create(id, None, &a.why)?),
@@ -270,13 +308,32 @@ fn run(a: &Args) -> Result<String, Refusal> {
                     "retouche {id} non appliquée : {target} : {reason}"
                 ));
             }
+            warn("parcours non contrôlé : voir drone-map check");
             format!("{}\t{}\n", made.build.id, made.dir.display())
+        }
+        ["check", id] => {
+            let report = open()?.check(id, a.rev, &wanted()?)?.3.report;
+            let text = serde_json::to_string_pretty(&report);
+            let text = text.map_err(|e| Refusal::new("IO", e.to_string()))?;
+            if !report.passed() {
+                // Le rapport d'abord : l'échec ne doit pas le cacher.
+                print(&format!("{text}\n"))?;
+                return Err(Refusal::new("VALIDATION_FAILED", report.verdict()));
+            }
+            format!("{text}\n")
+        }
+        ["render", id, file] => {
+            let image = open()?.render(id, a.rev, &wanted()?)?.3;
+            std::fs::write(file, image).map_err(|e| Refusal::new("IO", format!("{file} : {e}")))?;
+            format!("{file}\n")
         }
         ["publish", id, version] => {
             let build = a.build.as_deref();
             let build = build.ok_or_else(|| usage("--build B : résultat de generate"))?;
             let extension = a.extension.as_deref();
-            let dir = open()?.publish(id, build, version, extension)?;
+            let drone = a.drone.as_deref().map(drone).transpose()?;
+            let dir = open()?.publish(id, build, version, extension, drone.as_ref())?;
+            warn(&status(&Package::read(&dir)?));
             format!("{}\n", dir.display())
         }
         ["mcp"] => mcp::serve(&folder()?, a.limits).map(|()| String::new())?,

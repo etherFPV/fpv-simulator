@@ -25,6 +25,8 @@ pub struct Build {
     pub quality: Quality,
     pub scene: Scene,
     pub course: Course,
+    /// Points de contournement, absents de `course` : identifiant et place dans le monde.
+    pub waypoints: Vec<(String, [f64; 3])>,
     /// Clé de chaque objet, par identifiant entier.
     pub objects: Objects,
     /// Retouches non appliquées : la carte ne peut pas être publiée en l'état.
@@ -65,6 +67,9 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
     let orphans = orphans.filter(|o| !document.layers.iter().any(|l| layer_of(&o.target) == l.id));
     conflicts.extend(orphans.map(|o| overrides::conflict(o, "sa couche n'existe plus")));
 
+    let guides = document.course.elements.iter();
+    let guides = guides.filter(|e| e.kind == Kind::Waypoint);
+    let waypoints = guides.map(|e| (e.id.clone(), center(e, &ground))).collect();
     let mut gates = vec![];
     for e in &document.course.elements {
         let Some(gate) = gate(e, &ground) else {
@@ -96,6 +101,7 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
         quality,
         scene,
         course,
+        waypoints,
         objects,
         conflicts,
     })
@@ -323,6 +329,11 @@ impl Quality {
     }
 }
 
+fn center(e: &Element, ground: &Ground) -> [f64; 3] {
+    let [x, y] = e.xy_m.map(mm);
+    [x, y, mm(ground.height(x, y) + e.center_height_m)]
+}
+
 /// Rien pour un point de contournement.
 fn gate(e: &Element, ground: &Ground) -> Option<Gate> {
     let kind = match e.kind {
@@ -331,11 +342,10 @@ fn gate(e: &Element, ground: &Ground) -> Option<Gate> {
         Kind::Hurdle => GateKind::Hurdle,
         Kind::Waypoint => return None,
     };
-    let [x, y] = e.xy_m.map(mm);
     Some(Gate {
         id: e.id.clone(),
         kind,
-        center_m: [x, y, mm(ground.height(x, y) + e.center_height_m)],
+        center_m: center(e, ground),
         azimuth_deg: e.yaw_deg?,
         tilt_deg: e.pitch_deg.unwrap_or(0.0),
         width_m: mm(e.width_m?),
