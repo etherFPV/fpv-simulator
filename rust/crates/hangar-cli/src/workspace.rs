@@ -1,6 +1,7 @@
 //! Drones composés de cette machine, et leur rapport.
 use crate::Refusal;
 use crate::catalog::{Catalog, model};
+use crate::flight::{Flight, flight};
 use doc_store::Store;
 use drone_calc::{mass, misc, part_mass};
 use drone_spec::{Assembly, PartId, Quantity, Sheet, Src, check_id};
@@ -43,6 +44,9 @@ pub struct Report {
     pub mass_kg: Quantity,
     pub cg_m: Labelled<[f64; 3]>,
     pub inertia_kg_m2: Labelled<[[f64; 3]; 3]>,
+    pub flight: Option<Flight>,
+    /// Pourquoi `flight` manque : une donnée indispensable est absente.
+    pub no_flight: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -167,9 +171,14 @@ impl Workspace {
             });
         }
         let hash = a.hash().iter().map(|b| format!("{b:02x}")).collect();
+        let id = format!("{}/{id}", content_id::LOCAL);
+        let (flight, no_flight) = match flight(&a, &self.catalog.parts(), &id, rev) {
+            Ok(f) => (Some(f), None),
+            Err(e) => (None, Some(e.to_string())),
+        };
         Ok(Report {
             schema: 1,
-            id: format!("{}/{id}", content_id::LOCAL),
+            id,
             rev,
             name: a.sheet().name.clone(),
             from: a.sheet().from.clone(),
@@ -188,6 +197,8 @@ impl Workspace {
                 src: m.inertia_src,
                 sigma: Some(m.inertia_sigma),
             },
+            flight,
+            no_flight,
         })
     }
 }
