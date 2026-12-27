@@ -322,6 +322,10 @@ impl<'a> LargeTriangles<'a> {
 
     /// Le plus de petits triangles autour d'une case de ce cube, ou 0 s'il n'y en a pas trop.
     fn small_in(&self, center: Point, half: f64) -> usize {
+        // Le cube de départ, centré sur l'origine, est à cheval sur huit cubes.
+        if center == [0.0; 3] {
+            return self.most_small;
+        }
         let level = (0..=LEVELS).find(|k| half <= CELL_M / 2.0 * f64::from(1u32 << k));
         level.map_or(self.most_small, |k| {
             let cube = center.map(|x| (x / (2.0 * half)).floor() as i32);
@@ -647,4 +651,142 @@ mod tests {
             }
         }
     }
+
+    /// Tirage à graine fixe, entre 0 et 1.
+    fn draw(state: &mut u64) -> f64 {
+        *state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (*state >> 40) as f64 / (1u64 << 24) as f64
+    }
+
+    /// Un triangle debout de côté `size`, à partir de `at`.
+    fn add(scene: &mut Scene, at: Point, size: f64) {
+        let mesh = &mut scene.meshes[0];
+        let first = mesh.vertices.len() as u32;
+        for [y, z] in [[0.0, 0.0], [size, 0.0], [size, size]] {
+            let v = [at[0], at[1] + y, at[2] + z];
+            mesh.vertices.push(v.map(|x| x as f32));
+        }
+        mesh.triangles.push([first, first + 1, first + 2]);
+        mesh.triangle_materials.push(0);
+    }
+
+    /// Un seul maillage, encore vide, posé à l'origine.
+    fn empty() -> Scene {
+        let instance = Instance {
+            mesh: 0,
+            object_id: 1,
+            position: [0.0; 3],
+            rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+            scale: 1.0,
+        };
+        Scene {
+            meshes: vec![Mesh {
+                vertices: vec![],
+                triangles: vec![],
+                triangle_materials: vec![],
+            }],
+            instances: vec![instance],
+            ..Default::default()
+        }
+    }
+
+    /// Décor au même endroit des huit octants : l'origine n'a rien de spécial.
+    #[test]
+    fn every_side_of_the_origin_is_counted() {
+        for octant in 0..8 {
+            let cell = [0, 1, 2].map(|a| if octant >> a & 1 == 1 { 2 } else { -3 });
+            let mut scene = empty();
+            for k in 0..400 {
+                // 300 petits dans trois cases voisines, 100 grands dans celle du milieu.
+                let (dx, size) = if k < 300 { (k % 3 - 1, 0.1) } else { (0, 0.3) };
+                let at = |a: usize, d: i32| 0.25 * f64::from(cell[a] + d) + 0.05;
+                add(&mut scene, [at(0, dx), at(1, 0), at(2, 0)], size);
+            }
+            let refused = check(&scene);
+            assert!(
+                matches!(refused, Err(DscolError::TooDense { count: 400, .. })),
+                "{cell:?} : {refused:?}"
+            );
+        }
+    }
+
+    /// La règle, case par case et sans raccourci, autour de `middle`.
+    fn plain_verdict(scene: &Scene, middle: Cell) -> bool {
+        let (mut small, mut large) = (vec![], vec![]);
+        for t in 0..scene.meshes[0].triangles.len() {
+            let c = corners(
+                &scene.meshes[0],
+                &scene.instances[0],
+                &axes(&scene.instances[0]),
+                t,
+            );
+            match small_cell(&bounds(&c)) {
+                Some(cell) => small.push(cell),
+                None => large.push((c, 0.0, 1)),
+            }
+        }
+        let rod = |c: &Capsule| ([c.ends[0], c.ends[1], c.ends[1]], c.radius, 4);
+        large.extend(scene.capsules.iter().map(rod));
+        (0..9 * 9 * 9).all(|k| {
+            let cell = [k % 9, k / 9 % 9, k / 81];
+            let cell = [0, 1, 2].map(|a| middle[a] + cell[a] - 4);
+            let center = cell.map(|c| CELL_M * (f64::from(c) + 0.5));
+            let within = |half: f64| -> usize {
+                let hit = large
+                    .iter()
+                    .filter(|(c, r, _)| overlaps(c, center, half + r));
+                hit.map(|(_, _, weight)| weight).sum()
+            };
+            let half = CELL_M / 2.0;
+            small.iter().filter(|c| **c == cell).count() <= MAX_IN_CELL
+                && within(half) <= MAX_LARGE_IN_CELL
+                && small.iter().filter(|c| is_around(**c, cell)).count() + within(half + REACH_M)
+                    <= MAX_AROUND
+        })
+    }
+
+    /// Des amas tirés près des limites, de part et d'autre des bords de cube et de région.
+    #[test]
+    fn the_shortcuts_agree_with_the_plain_rule() {
+        let (mut state, mut refused) = (7, 0);
+        for round in 0..DRAWS {
+            let mut one = || draw(&mut state);
+            let mut pick = |n: i32| (one() * f64::from(n)) as i32;
+            // Autour de l'origine, puis d'un bord de région : 16 cases.
+            let middle = [0; 3].map(|_| [-16, 0, 16][pick(3) as usize] + pick(6) - 3);
+            let (small, large, cables) = (100 + pick(230), 20 + pick(200), pick(8));
+            // Les petits, serrés dans quelques cases ou étalés dans tout le bloc.
+            let spread = 1 + pick(3);
+            let mut scene = empty();
+            for k in 0..small + large + cables {
+                let width = if k < small { spread } else { 3 };
+                let at = middle.map(|m| {
+                    let cell = m - 1 + pick(width);
+                    0.25 * (f64::from(cell) + 0.05 + 0.005 * f64::from(pick(100)))
+                });
+                if k < small + large {
+                    add(&mut scene, at, if k < small { 0.1 } else { 0.3 });
+                } else {
+                    scene.capsules.push(Capsule {
+                        ends: [at, [at[0] + 0.3, at[1], at[2]]],
+                        radius: 0.01,
+                        material: 0,
+                        object_id: 2,
+                    });
+                }
+            }
+            let accepted = plain_verdict(&scene, middle);
+            refused += u32::from(!accepted);
+            assert_eq!(
+                check(&scene).is_ok(),
+                accepted,
+                "tirage {round}, {middle:?}"
+            );
+        }
+        // Sinon les tirages ne sont plus près des limites.
+        assert!((DRAWS / 5..4 * DRAWS / 5).contains(&refused), "{refused}");
+    }
+    const DRAWS: u32 = 300;
 }
