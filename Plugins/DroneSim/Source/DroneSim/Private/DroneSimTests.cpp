@@ -7,6 +7,8 @@
 #include "DroneSound.h"
 #include "Misc/AutomationTest.h"
 
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 
@@ -141,7 +143,7 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	for (const FDroneContent& One : Contents)
 	{
-		TestTrue(*One.Id, One.State == DS_CONTENT_AVAILABLE && One.Problem.IsEmpty() && One.Version == TEXT("1.0.0") && !One.bCalibrated);
+		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.0.0") && !One.bCalibrated);
 		if (One.Kind == TEXT("map"))
 		{
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
@@ -162,6 +164,47 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 	TestTrue(TEXT("carte inconnue"), !Unknown->GetView() && Unknown->GetError().Contains(TEXT("etherfpv.base/absente")));
 	World->DestroyWorld(false);
 	Api->close_catalog(Catalog);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimStopTest, "DroneSim.Arret",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Un refus garde sa raison et n'empêche pas le vol suivant ; un arrêt rend tout à zéro. */
+bool FDroneSimStopTest::RunTest(const FString&)
+{
+	UGameInstance* Game = NewObject<UGameInstance>(GEngine);
+	Game->InitializeStandalone();
+	auto* Sim = Game->GetSubsystem<UDroneSimSubsystem>();
+	auto IsAvailable = [&](const TCHAR* Id)
+	{
+		return Sim->GetContents().ContainsByPredicate([&](const FDroneContent& C) { return C.Id == Id && C.State == EDroneContentState::Available; });
+	};
+	auto* Map = Game->GetWorld()->SpawnActor<ADroneGeneratedMap>();
+	Map->Load(TEXT("piece"), Sim->GetCatalog());
+	Sim->StartFlight(TEXT("absent"));
+	TestTrue(TEXT("refus nommé"), Sim->HasFailed() && Sim->GetFailure().Contains(TEXT("etherfpv.base/absent")));
+	TestEqual(TEXT("raison toujours montrée"), Sim->GetMessage(), Sim->GetFailure());
+	Sim->StartFlight(TEXT("5INCH-6S"));
+	TestTrue(TEXT("autre casse : refusé"), Sim->GetFailure().Contains(TEXT("5INCH-6S")));
+	TestTrue(TEXT("le bon drone reste disponible"), IsAvailable(DroneSim::DefaultDrone));
+	Sim->StartFlight(TEXT("whoop-65-1s"));
+	TestTrue(TEXT("vol possible après deux refus"), !Sim->HasFailed() && Sim->GetVehicle().diameter_m > 0);
+	const double Small = Sim->GetVehicle().diameter_m;
+	Sim->StopFlight();
+	TestEqual(TEXT("plus de drone"), Sim->GetVehicle().diameter_m, 0.0);
+	Sim->StartFlight(DroneSim::DefaultDrone);
+	TestTrue(TEXT("autre drone"), Sim->GetVehicle().diameter_m > 2 * Small);
+	Map->Destroy();
+	Sim->StopFlight();
+	Map = Game->GetWorld()->SpawnActor<ADroneGeneratedMap>();
+	Map->Load(TEXT("absente"), Sim->GetCatalog());
+	Sim->StartFlight(DroneSim::DefaultDrone);
+	TestTrue(TEXT("carte refusée : aucun vol"), Sim->HasFailed() && Sim->GetVehicle().diameter_m == 0 && IsAvailable(DroneSim::DefaultDrone));
+	UWorld* World = Game->GetWorld();
+	Game->Shutdown();
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
 	return true;
 }
 

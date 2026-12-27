@@ -6,6 +6,17 @@
 
 #include "DroneGeneratedMap.generated.h"
 
+/** Paquet lu et contrôlé, pas encore dessiné. À fermer s'il ne sert pas. */
+struct FDroneReadMap
+{
+	DsPackage* Package = nullptr;
+	FString Error;
+
+	/** `Choice` : identifiant du catalogue, court ou complet, ou chemin absolu d'un paquet local. Attend le disque ; tout thread, tant que le catalogue reste ouvert. */
+	static FDroneReadMap Read(const FString& Choice, const DsCatalog* Catalog);
+	void Close();
+};
+
 /** Carte écrite par drone-map. Montre la géométrie que le drone peut toucher ; un modèle 3D la remplace à moins de 5 cm. */
 UCLASS()
 class ADroneGeneratedMap : public AActor
@@ -16,8 +27,9 @@ public:
 	ADroneGeneratedMap();
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
-	/** Lit la carte et construit le décor. En cas d'échec, GetError l'explique. `Choice` : identifiant du catalogue, court ou complet, ou chemin absolu d'un paquet local. */
-	void Load(const FString& Choice, const DsCatalog* Catalog);
+	/** Construit le décor d'une carte lue, et la garde. En cas d'échec, GetError l'explique. */
+	void Build(const FDroneReadMap& Read);
+	void Load(const FString& Choice, const DsCatalog* Catalog) { Build(FDroneReadMap::Read(Choice, Catalog)); }
 	const FString& GetError() const { return Error; }
 	/** Nul si le chargement a échoué. */
 	const DsPackageView* GetView() const { return Package ? &View : nullptr; }

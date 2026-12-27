@@ -14,6 +14,9 @@ fn check(ok: bool, field: impl Into<String>, reason: &'static str) -> Result {
     })
 }
 
+/// Au-delà, aucune mesure n'a de sens.
+const MAX_M: f64 = 1e6;
+
 // Dans tous ces contrôles, un NaN rend la comparaison fausse : il est refusé.
 
 fn azimuth(value: f64, field: String) -> Result {
@@ -22,13 +25,14 @@ fn azimuth(value: f64, field: String) -> Result {
 }
 
 fn point(value: &[f64; 3], field: String) -> Result {
-    let ok = value.iter().all(|v| v.is_finite());
-    check(ok, field, "contient une valeur non finie")
+    let ok = value.iter().all(|v| v.abs() <= MAX_M);
+    let reason = "contient une valeur non finie, ou de plus de 1 000 km";
+    check(ok, field, reason)
 }
 
 fn length(value: f64, field: String) -> Result {
-    let ok = value.is_finite() && value > 0.0;
-    check(ok, field, "doit être fini et strictement positif")
+    let ok = value > 0.0 && value <= MAX_M;
+    check(ok, field, "doit être positif, et de 1 000 km au plus")
 }
 
 pub fn validate(course: &Course) -> Result {
@@ -64,9 +68,9 @@ pub fn validate(course: &Course) -> Result {
         "désigne un passage absent",
     )?;
     check(
-        course.default_laps >= 1,
+        course.default_laps >= 1 || course.passes.is_empty(),
         "default_laps",
-        "doit valoir au moins 1",
+        "vaut 0, vol libre, mais il y a des passages",
     )
 }
 

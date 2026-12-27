@@ -10,8 +10,10 @@
 
 mod disk;
 mod error;
+mod report;
 
 pub use error::PackageError;
+pub use report::{Check, CheckedDrone, Level, Problem, Report};
 
 use content_id::ContentId;
 use drone_course::Course;
@@ -62,12 +64,16 @@ struct Manifest {
 pub enum Status {
     /// Le contrôle de jouabilité n'a pas eu lieu.
     NotValidated,
+    /// Le parcours a passé tout le contrôle, pour le drone du rapport.
+    Validated,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Validation {
     status: Status,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    report: Option<Report>,
 }
 
 /// Paquet complet et cohérent : les deux façons d'en obtenir un le vérifient.
@@ -79,16 +85,40 @@ pub struct Package {
     /// Clé de chaque objet, par identifiant entier.
     pub objects: BTreeMap<u64, String>,
     pub status: Status,
+    /// Présent si le parcours est contrôlé.
+    pub report: Option<Report>,
     pub map_hash: [u8; 32],
     files: BTreeMap<String, Vec<u8>>,
 }
 
 impl Package {
+    /// Paquet au parcours non contrôlé.
     pub fn new(
         origin: Origin,
         scene: &Scene,
         course: &Course,
         objects: &BTreeMap<u64, String>,
+    ) -> Result<Self, PackageError> {
+        Self::assemble(origin, scene, course, objects, None)
+    }
+
+    /// Paquet au parcours contrôlé. Un rapport qui contient une erreur est refusé.
+    pub fn validated(
+        origin: Origin,
+        scene: &Scene,
+        course: &Course,
+        objects: &BTreeMap<u64, String>,
+        report: Report,
+    ) -> Result<Self, PackageError> {
+        Self::assemble(origin, scene, course, objects, Some(report))
+    }
+
+    fn assemble(
+        origin: Origin,
+        scene: &Scene,
+        course: &Course,
+        objects: &BTreeMap<u64, String>,
+        report: Option<Report>,
     ) -> Result<Self, PackageError> {
         // À l'écriture seulement : un paquet publié avant cette règle reste lisible.
         ContentId::new(&origin.content_id).map_err(|e| PackageError::bad(MANIFEST, e))?;
@@ -98,7 +128,11 @@ impl Package {
             .collect();
         let course = course.to_json().map_err(|e| PackageError::bad(COURSE, e))?;
         let validation = Validation {
-            status: Status::NotValidated,
+            status: match report {
+                Some(_) => Status::Validated,
+                None => Status::NotValidated,
+            },
+            report,
         };
         let mut files = BTreeMap::from([
             (DSCOL.to_owned(), scene.to_bytes()),
@@ -138,9 +172,9 @@ impl Package {
             return Err(PackageError::UnknownFormat(probe.format));
         }
         let manifest: Manifest = parse(&files, MANIFEST)?;
-        let mut contents = files.clone();
-        contents.remove(MANIFEST);
-        let actual = hashes(&contents);
+        plausible(&manifest.origin)?;
+        let mut actual = hashes(&files);
+        actual.remove(MANIFEST);
         if let Some((name, _)) = actual
             .iter()
             .find(|(n, h)| manifest.files.get(*n) != Some(h))
@@ -173,12 +207,27 @@ impl Package {
             return Err(PackageError::bad(OBJECTS, "ne correspond pas au décor"));
         }
         let validation: Validation = parse(&files, VALIDATION)?;
+        let honest = match (&validation.status, &validation.report) {
+            (Status::NotValidated, None) => true,
+            (Status::Validated, Some(r)) => {
+                r.passed()
+                    && r.profile == manifest.origin.profile
+                    && r.map_hash == manifest.map_hash
+                    && r.free_flight == course.is_free_flight()
+            }
+            _ => false,
+        };
+        if !honest {
+            let reason = "le rapport ne correspond pas au verdict";
+            return Err(PackageError::bad(VALIDATION, reason));
+        }
         Ok(Self {
             origin: manifest.origin,
             scene,
             course,
             objects,
             status: validation.status,
+            report: validation.report,
             map_hash,
             files,
         })
@@ -197,6 +246,30 @@ impl Package {
 pub fn is_version(text: &str) -> bool {
     let number = |p: &str| p == "0" || (p.parse::<u16>().is_ok() && !p.starts_with(['0', '+']));
     text.split('.').count() == 3 && text.split('.').all(number)
+}
+
+/// Aucune empreinte ne protège l'origine : au moins, ses valeurs doivent exister.
+fn plausible(o: &Origin) -> Result<(), PackageError> {
+    let published = o.version.is_some();
+    for (ok, reason) in [
+        (
+            o.version.as_deref().is_none_or(is_version),
+            "version mal écrite",
+        ),
+        (
+            ["standard", "expert"].contains(&o.profile.as_str()),
+            "profil inconnu",
+        ),
+        (
+            o.quality == "final" || o.quality == "preview" && !published,
+            "qualité inconnue, ou aperçu publié",
+        ),
+    ] {
+        if !ok {
+            return Err(PackageError::bad(MANIFEST, reason));
+        }
+    }
+    Ok(())
 }
 
 /// Refuse un décor qui dépasse [`MAX_DISTANCE_M`], quelle que soit l'orientation des objets.
@@ -222,7 +295,8 @@ fn near(scene: &Scene) -> Result<(), PackageError> {
     Err(PackageError::bad(DSCOL, reason))
 }
 
-fn tagged(hash: &[u8; 32]) -> String {
+/// Écriture d'une empreinte, dans un paquet ou un rapport.
+pub fn tagged(hash: &[u8; 32]) -> String {
     format!("b3:{}", blake3::Hash::from_bytes(*hash).to_hex())
 }
 

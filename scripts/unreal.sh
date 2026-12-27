@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compile et lance le jeu dans Unreal.
 # Usage : scripts/unreal.sh compiler
-#         scripts/unreal.sh voler [options Unreal]   radio, manette ou clavier
+#         scripts/unreal.sh voler [options Unreal]   menus, puis radio, manette ou clavier ; -DroneModele= ou -DroneCarte= vole tout de suite
 #         scripts/unreal.sh essai [options Unreal]   vol automatique, isolé, avec image et mesures
 #         scripts/unreal.sh carte PAQUET [options]   vole une carte de drone-map generate ou publish
 #         scripts/unreal.sh essai-petit              le même vol avec le petit drone caréné
@@ -10,6 +10,7 @@
 #         scripts/unreal.sh essai-carte              crée, génère deux fois et vole la carte d'essai
 #         scripts/unreal.sh essai-base               vole une carte du catalogue, et refuse des contenus inconnus
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
+#         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
 set -euo pipefail
@@ -61,6 +62,17 @@ generer() {
   "$RACINE/rust/target/release/drone-map" generate essai --workspace "$CARTES/$1" | cut -f2
 }
 ISOLER=()
+# Un seul essai ou une seule compilation à la fois, toutes copies réunies : `essai-menus` crée une
+# manette virtuelle, qui prendrait les commandes d'un autre vol automatique.
+case "${1:-}" in
+  compiler | essai* | rendu* | latence)
+    if [ -z "${UNREAL_SEUL:-}" ]; then
+      # -o : les programmes lancés n'héritent pas du verrou. Code 3 : rien n'a été lancé.
+      UNREAL_SEUL=1 exec flock -o -w 1200 -E 3 \
+        "$(git -C "$RACINE" rev-parse --path-format=absolute --git-common-dir)/unreal.verrou" "$RACINE/scripts/unreal.sh" "$@"
+    fi
+    ;;
+esac
 case "${1:-}" in
   compiler)
     (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build --release -p drone-cabi)
@@ -81,7 +93,7 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Vue Contenus Carte Son; do
+    for t in Conversions Triangles Surfaces Vue Contenus Arret Carte Son; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
@@ -213,6 +225,45 @@ case "${1:-}" in
     wait -n
     wait -n
     ;;
+  essai-menus)
+    J="$RACINE/travail/unreal-menus"
+    preparer
+    mkdir -p "$RACINE/travail/captures"
+    # Réglages d'essai : ceux du pilote ne sont ni lus ni changés.
+    rm -rf "$J/config"
+    REGLAGES="$J/config/drone-simul/interface.toml"
+    menus() {
+      XDG_CONFIG_HOME="$J/config" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${@:2}" -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
+        "-DroneManette=$J/ordres" "-ExecCmds=Automation RunTests DroneUiJeu.$1;Quit" -abslog="$J/$1-ue.txt" >"$J/$1.txt" 2>&1 || true
+      grep -ahoE 'DRONEUI_.*|DRONESIM_(DRONE|CARTE|CHARGEMENT|ECHEC|DECOR).*|Carte générée.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
+      grep -aq "Result={Success}.*{$1}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
+    }
+    # Manette virtuelle, lue par Unreal et par le simulateur. Sans fenêtre, Unreal ne lit aucune manette ; SDL ignore aussi les manettes d'une fenêtre à l'arrière-plan.
+    if [ -w /dev/uinput ]; then
+      (cd rust && cargo build -q --release -p drone-radio --example manette)
+      : >"$J/ordres"
+      "${CARGO_TARGET_DIR:-$RACINE/rust/target}/release/examples/manette" "$J/ordres" >"$J/manette.txt" &
+      trap 'rm -f "$J/ordres"' EXIT
+      sleep 1
+      export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+      menus Manette
+      rm -r "$J/ordres" "$J/config"
+    else
+      SANS_MANETTE=1
+    fi
+    menus Vols -RenderOffscreen
+    # Ce qui a volé est bien ce qui était choisi, dans l'ordre.
+    vols="$(grep -aoE 'Carte générée [^ ]+|DRONESIM_DRONE choix=[^ ]+' "$J/Vols.txt" | awk '{ print $NF }' | paste -sd ' ')"
+    [ "$vols" = "etherfpv.base/bando choix=etherfpv.base/reference-5inch-6s etherfpv.base/piece choix=etherfpv.base/whoop-65-1s" ] ||
+      { echo "ÉCHEC : vols inattendus : $vols" >&2; exit 1; }
+    grep -q 'map = "etherfpv.base/piece"' "$REGLAGES" && grep -q 'theme = "night"' "$REGLAGES" || { echo "ÉCHEC : choix non gardés, voir $REGLAGES" >&2; exit 1; }
+    ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
+    menus Panne -RenderOffscreen
+    sed -i 's|base/piece|base/disparue|' "$REGLAGES"
+    menus Manquant -RenderOffscreen
+    grep -q 'base/disparue' "$REGLAGES" || { echo "ÉCHEC : choix disparu remplacé" >&2; exit 1; }
+    [ -z "${SANS_MANETTE:-}" ] || { echo "INCOMPLET : essai Manette non fait, sans accès à /dev/uinput" >&2; exit 3; }
+    ;;
   rendu | rendu-interieur)
     J="$RACINE/travail/unreal-$1"
     SUJET=grand-bando
@@ -247,5 +298,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,14p "$0" >&2; exit 2 ;;
+  *) sed -n 2,15p "$0" >&2; exit 2 ;;
 esac

@@ -303,7 +303,7 @@ fn odd_scenes_are_refused_or_harmless() {
     bad.materials[0].friction = f64::NAN;
     assert!(matches!(World::from_scene(&bad), Err(WorldError::Scene(_))));
     let mut far = floor(1, 1.0);
-    far.instances[0].position[0] = 1e200;
+    far.instances[0].position[0] = 1e6;
     assert!(matches!(
         World::from_scene(&far),
         Err(WorldError::TooFar(_))

@@ -1,5 +1,6 @@
 use drone_radio::{
-    DeviceId, Owner, OwnerRefusal, RadioStatus, RadioThread, default_calibration, list_devices,
+    DeviceId, DeviceInfo, Owner, OwnerRefusal, RadioStatus, RadioThread, default_calibration,
+    list_devices,
 };
 use evdev::uinput::VirtualDevice;
 use evdev::{
@@ -9,6 +10,8 @@ use evdev::{
 use std::time::{Duration, Instant};
 
 const NAME: &str = "drone-radio essai virtuel";
+const PAUSED: &str = "drone-radio radio en pause";
+const PAD: &str = "drone-radio manette virtuelle";
 
 fn wait_for(radio: &RadioThread, what: &str, ok: impl Fn(&RadioStatus) -> bool) -> RadioStatus {
     let start = Instant::now();
@@ -44,12 +47,14 @@ fn missing_device_gives_no_channels_and_stops_fast() {
     assert!(start.elapsed() < Duration::from_millis(200));
 }
 
-fn virtual_radio() -> VirtualDevice {
-    let mut keys = AttributeSet::<KeyCode>::new();
-    keys.insert(KeyCode::BTN_TRIGGER);
+/// Boutons d'une radio EdgeTX, qui s'annonce comme une manette. Identifiants inconnus :
+/// elle se reconnaît à l'absence de croix.
+fn virtual_radio(name: &str) -> VirtualDevice {
+    let codes = (0x130..0x140).chain(0x2c0..0x2c8);
+    let keys: AttributeSet<KeyCode> = codes.map(KeyCode::new).collect();
     let mut builder = VirtualDevice::builder()
         .unwrap()
-        .name(NAME)
+        .name(name)
         .input_id(InputId::new(evdev::BusType::BUS_VIRTUAL, 0xfffd, 0xfffd, 1))
         .with_keys(&keys)
         .unwrap();
@@ -76,24 +81,127 @@ fn emit(device: &mut VirtualDevice, axis: u16, value: i32) {
         .unwrap();
 }
 
+/// udev accorde l'accès un peu après la création.
+fn find(name: &str) -> DeviceInfo {
+    let start = Instant::now();
+    loop {
+        let devices = list_devices().unwrap();
+        match devices.into_iter().find(|d| d.id.name == name) {
+            Some(info) if info.problem.is_none() => return info,
+            other => assert!(start.elapsed() < Duration::from_secs(4), "{other:?}"),
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Mêmes axes et boutons qu'une DualSense, manches au centre.
+fn virtual_pad() -> VirtualDevice {
+    let keys: AttributeSet<KeyCode> = (0x130..=0x13e).map(KeyCode::new).collect();
+    let mut builder = VirtualDevice::builder()
+        .unwrap()
+        .name(PAD)
+        .input_id(InputId::new(evdev::BusType::BUS_VIRTUAL, 0xfffd, 0xfffc, 1))
+        .with_keys(&keys)
+        .unwrap();
+    for code in [0, 1, 2, 3, 4, 5, 16, 17] {
+        let (rest, min, max) = match code {
+            2 | 5 => (0, 0, 255),
+            16 | 17 => (0, -1, 1),
+            _ => (128, 0, 255),
+        };
+        let info = AbsInfo::new(rest, min, max, 0, 0, 0);
+        builder = builder
+            .with_absolute_axis(&UinputAbsSetup::new(AbsoluteAxisCode(code), info))
+            .unwrap();
+    }
+    builder.build().unwrap()
+}
+
+fn button(device: &mut VirtualDevice, code: u16, down: bool) {
+    device
+        .emit(&[InputEvent::new(EventType::KEY.0, code, down.into())])
+        .unwrap();
+}
+
+/// Pause en vol, gaz relâchés : rien ne part tant que les gaz ne sont pas revenus.
+fn pause_and_resume(radio: &RadioThread, mut throttle: impl FnMut(bool)) {
+    let armed = |s: &RadioStatus| s.channels.is_some_and(|c| c[4] == 2000 && c[2] > 1300);
+    let flying = wait_for(radio, "vol", armed).channels.unwrap()[2];
+    radio.request_owner(Owner::Menu);
+    wait_for(radio, "pause", |s| {
+        !s.owner_pending && s.owner == Owner::Menu
+    });
+    throttle(false);
+    let held = wait_for(radio, "gaz relâchés", |s| s.throttle_us == 1000);
+    assert_eq!(held.held_throttle_us, flying);
+    radio.request_owner(Owner::Drone);
+    let refused = wait_for(radio, "refus", |s| !s.owner_pending);
+    assert_eq!(refused.owner, Owner::Menu);
+    assert!(armed(&refused), "les voies d'avant la pause sont tenues");
+    throttle(true);
+    wait_for(radio, "gaz remis", |s| s.throttle_us == flying);
+    radio.request_owner(Owner::Drone);
+    let back = wait_for(radio, "reprise", |s| !s.owner_pending);
+    assert_eq!((back.owner, back.held_throttle_us), (Owner::Drone, 0));
+    assert!(armed(&back));
+
+    // Réapparaître depuis une pause : désarmé, sans réaligner les gaz.
+    radio.request_owner(Owner::Menu);
+    wait_for(radio, "seconde pause", |s| s.owner == Owner::Menu);
+    throttle(false);
+    radio.force_disarm(true);
+    radio.force_disarm(false);
+    wait_for(radio, "désarmé", |s| s.held_throttle_us == 0);
+}
+
+/// Une manette sert aussi aux menus : elle reste lisible par le jeu.
+#[test]
+#[ignore = "demande /dev/uinput"]
+fn a_virtual_gamepad_is_shared_and_resumes_only_when_aligned() {
+    let mut device = virtual_pad();
+    let info = find(PAD);
+    let radio = RadioThread::spawn(default_calibration(&info).unwrap()).unwrap();
+    let status = wait_for(&radio, "connexion", |s| s.connected);
+    assert!(!status.grabbed, "une manette n'est pas réservée");
+    radio.request_owner(Owner::Drone);
+    wait_for(&radio, "drone", |s| s.owner == Owner::Drone);
+    button(&mut device, 0x133, true);
+    button(&mut device, 0x133, false);
+    emit(&mut device, 1, 60);
+    pause_and_resume(&radio, |on| emit(&mut device, 1, if on { 60 } else { 128 }));
+    radio.request_owner(Owner::Drone);
+    let back = wait_for(&radio, "manches rendus", |s| s.owner == Owner::Drone);
+    assert_eq!(back.channels.unwrap()[4], 1000);
+}
+
+#[test]
+#[ignore = "demande /dev/uinput"]
+fn a_virtual_radio_resumes_only_when_aligned() {
+    let mut device = virtual_radio(PAUSED);
+    let info = find(PAUSED);
+    let radio = RadioThread::spawn(default_calibration(&info).unwrap()).unwrap();
+    wait_for(&radio, "connexion", |s| s.connected);
+    radio.request_owner(Owner::Drone);
+    wait_for(&radio, "drone", |s| s.owner == Owner::Drone);
+    emit(&mut device, 4, 2047);
+    emit(&mut device, 2, 900);
+    pause_and_resume(&radio, |on| emit(&mut device, 2, if on { 900 } else { 0 }));
+    radio.request_owner(Owner::Drone);
+    let refused = wait_for(&radio, "interrupteur levé", |s| !s.owner_pending);
+    assert_eq!(refused.owner_refusal, Some(OwnerRefusal::ArmSwitchNotLow));
+    emit(&mut device, 4, 0);
+    wait_for(&radio, "interrupteur baissé", |s| s.raw.axis(4) == 0);
+    radio.request_owner(Owner::Drone);
+    let back = wait_for(&radio, "manches rendus", |s| s.owner == Owner::Drone);
+    assert_eq!(back.channels.unwrap()[4], 1000);
+}
+
 /// Crée un manche virtuel : demande l'accès à `/dev/uinput` et à l'appareil créé.
 #[test]
 #[ignore = "demande /dev/uinput"]
 fn virtual_device_is_read_unplugged_and_found_again() {
-    let mut device = virtual_radio();
-    let start = Instant::now();
-    let info = loop {
-        // udev accorde l'accès un peu après la création.
-        let found = list_devices()
-            .unwrap()
-            .into_iter()
-            .find(|d| d.id.name == NAME);
-        match found {
-            Some(info) if info.problem.is_none() => break info,
-            other => assert!(start.elapsed() < Duration::from_secs(4), "{other:?}"),
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let mut device = virtual_radio(NAME);
+    let info = find(NAME);
     let radio = RadioThread::spawn(default_calibration(&info).unwrap()).unwrap();
     let status = wait_for(&radio, "connexion", |s| s.connected);
     assert!(status.grabbed && status.fuzz_cleared, "{status:?}");
@@ -123,7 +231,7 @@ fn virtual_device_is_read_unplugged_and_found_again() {
     let lost = wait_for(&radio, "débranchement", |s| !s.connected);
     assert_eq!(lost.channels, None);
 
-    let mut device = virtual_radio();
+    let mut device = virtual_radio(NAME);
     wait_for(&radio, "reconnexion", |s| s.connected);
     emit(&mut device, 4, 2047);
     wait_for(&radio, "réarmement", |s| {

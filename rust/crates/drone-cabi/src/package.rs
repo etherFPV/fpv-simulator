@@ -2,7 +2,7 @@
 use crate::session::Failure;
 use crate::types::*;
 use drone_course::{Direction, GateKind, Side};
-use map_format::{Package, Status};
+use map_format::Package;
 use std::collections::HashMap;
 use std::ffi::{CString, c_char};
 use std::path::Path;
@@ -134,10 +134,116 @@ impl DsPackage {
             map_hash: self.package.map_hash,
             content_id: text(0),
             version: text(1),
-            validated: match self.package.status {
-                Status::NotValidated => 0,
-            },
+            // Un contrôle ne vaut que pour un drone, inconnu ici : rien n'est promis.
+            validated: 0,
             reserved: 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use drone_course::map_hash;
+    use std::{ffi::CString, fs, path::Path, ptr};
+
+    /// Une carte contrôlée l'est pour un seul drone : rien ne dit ici que c'est celui du joueur.
+    #[test]
+    fn a_map_checked_for_one_drone_promises_nothing() {
+        use map_format::{CheckedDrone, Package, Report, tagged};
+        let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let p = Package::read(&maps.join("data/maps/anneau-10/1.0.0.dsmap")).unwrap();
+        let report = Report {
+            rules: "1".into(),
+            map_hash: tagged(&p.map_hash),
+            profile: p.origin.profile.clone(),
+            drone: CheckedDrone {
+                id: "a/b".into(),
+                class: "5in".into(),
+                params_blake3: String::new(),
+                radius_m: 0.17,
+                felt_max_g: 2.0,
+                speed_max_mps: 18.0,
+                calibrated: false,
+            },
+            conditions: String::new(),
+            free_flight: false,
+            lap_m: 1.0,
+            lap_s: 1.0,
+            problems: vec![],
+            omitted: 0,
+        };
+        let checked = Package::validated(p.origin, &p.scene, &p.course, &p.objects, report);
+        let seen = super::DsPackage::new(checked.unwrap()).unwrap_or_else(|_| panic!("refusé"));
+        assert_eq!(seen.view().validated, 0);
+    }
+
+    /// Un débordement de pile emporterait le jeu : `catch_unwind` ne l'arrête pas.
+    #[test]
+    fn an_endless_decor_is_refused_by_both_doors() {
+        let mesh = dscol::Mesh {
+            vertices: vec![[-1e38; 3], [1e38, 0.0, 1e38], [0.0, 1e38, 0.0]],
+            triangles: vec![[0, 1, 2]; 200],
+            triangle_materials: vec![0; 200],
+        };
+        let instance = dscol::Instance {
+            mesh: 0,
+            object_id: 1,
+            position: [0.0; 3],
+            rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+            scale: 1e300,
+        };
+        let material = dscol::Material {
+            id: 0,
+            restitution: 0.3,
+            friction: 0.5,
+        };
+        let decor = dscol::Scene {
+            materials: vec![material],
+            meshes: vec![mesh],
+            instances: vec![instance],
+            capsules: vec![],
+        };
+        let decor = decor.to_bytes();
+
+        // Une carte livrée, dont on remplace le décor et les empreintes.
+        let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let good = maps.join("data/maps/piece/1.0.0.dsmap");
+        let dir = std::env::temp_dir().join(format!("drone-cabi-{}.dsmap", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        for file in fs::read_dir(good).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), dir.join(file.file_name())).unwrap();
+        }
+        let read = |name: &str| fs::read(dir.join(name)).unwrap();
+        let hex = |hash: [u8; 32]| blake3::Hash::from_bytes(hash).to_hex().to_string();
+        let (old, course) = (read("decor.dscol"), read("course.json"));
+        let mut manifest = String::from_utf8(read("manifest.json")).unwrap();
+        for (from, to) in [
+            (
+                *blake3::hash(&old).as_bytes(),
+                *blake3::hash(&decor).as_bytes(),
+            ),
+            (map_hash(&old, &course), map_hash(&decor, &course)),
+        ] {
+            assert!(manifest.contains(&hex(from)));
+            manifest = manifest.replace(&hex(from), &hex(to));
+        }
+        fs::write(dir.join("decor.dscol"), &decor).unwrap();
+        fs::write(dir.join("manifest.json"), manifest).unwrap();
+
+        let (mut package, mut error) = (ptr::null_mut(), [0; 256]);
+        let path = CString::new(dir.to_str().unwrap()).unwrap();
+        // SAFETY: tout ce qui est donné vit pendant l'appel.
+        let code =
+            unsafe { crate::open_package(path.as_ptr(), &mut package, error.as_mut_ptr(), 256) };
+        assert!(code == crate::types::DS_ERROR_FAILED && package.is_null() && error[0] != 0);
+        fs::remove_dir_all(dir).unwrap();
+
+        let mut session = crate::session::DsSession::new(None);
+        let loading = session.load_map(&decor, &course, None);
+        assert!(loading.is_ok());
+        // Attend la fin du chargement.
+        drop(session);
     }
 }

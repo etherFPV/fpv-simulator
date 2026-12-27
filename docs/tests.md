@@ -15,16 +15,21 @@ But : attraper les vraies erreurs sans ralentir le développement.
 |---|---|---|
 | Rapide : `scripts/verifier.sh` | avant chaque commit | 60 s, 5 s par test |
 | Complet : `scripts/verifier.sh complet` | fin de tâche, avec le vrai Betaflight | 5 min |
+| Mesures : `scripts/verifier.sh mesures` | après un « complet » INCOMPLET, sur le même commit | 2 min |
 
 Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'est lancé qu'au niveau complet.
 
 ## Mesures de temps
 
-Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`) et la cadence avec Betaflight (60 s). Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer sur une machine calme, sans toucher aux seuils.
+Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`) et la cadence avec Betaflight (60 s). Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.
+
+Une machine déjà occupée est refusée en 2 s. Les contrôles de toutes les copies de travail partagent un verrou (`mesure.verrou`, dans le dossier git commun) : plusieurs peuvent compiler et essayer ensemble, une mesure passe seule. Cette attente ne compte pas dans le budget ; après 5 min, une mesure rend le code 3 et un autre contrôle échoue. Une compilation lancée à la main et Unreal n'ont pas ce verrou : la limite de 2 cœurs les voit.
+
+Unreal a le sien (`unreal.verrou`) : `scripts/unreal.sh` compile ou essaie pour une seule copie à la fois et attend son tour 20 min au plus, puis rend le code 3 sans rien lancer. `voler` n'attend jamais. Débrancher radio et manette avant un essai : le vol automatique leur obéirait.
 
 ## Surveillance
 
-Le script affiche la durée de chaque étape et la compare au budget, puis garde un historique local dans `travail/mesures.csv`. Un dépassement avertit sans bloquer. S'il se répète trois fois : accélérer, déplacer au niveau complet ou supprimer le test le plus lent, avant d'en ajouter d'autres.
+Le script affiche la durée de chaque étape et la compare au budget, puis garde un historique local dans `travail/mesures.csv`, échecs et mesures impossibles compris. Un dépassement avertit sans bloquer. S'il se répète trois fois : accélérer, déplacer au niveau complet ou supprimer le test le plus lent, avant d'en ajouter d'autres.
 
 `scripts/productivite.sh` réunit les historiques de toutes les copies de travail et signale les étapes qui ralentissent. À lancer en fin d'étape du projet.
 

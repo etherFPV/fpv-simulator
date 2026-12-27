@@ -21,7 +21,10 @@ glam = "0.33"
 libc = "0.2"
 # Version figée : une autre pourrait changer les cartes générées.
 libm = "=0.2.16"
+png = "0.18"
 rand_chacha = "0.10"
+map-check = { path = "crates/map-check" }
+map-render = { path = "crates/map-render" }
 map-core = { path = "crates/map-core" }
 map-format = { path = "crates/map-format" }
 parry3d-f64 = { version = "0.31.1", default-features = false, features = ["required-features", "std", "alloc"] }

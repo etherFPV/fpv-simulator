@@ -8,6 +8,11 @@ const RING: &str = concat!(
     "/../../../maps/tests/anneau-10.json"
 );
 
+const DRONE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+);
+
 struct Work(PathBuf);
 
 impl Work {
@@ -282,4 +287,190 @@ fn an_override_is_confirmed_then_protects_its_object() {
     // Générer reste possible, pour voir le problème.
     let (build, _) = w.generate(&[]);
     w.refused(&["publish", "a", "1.0.1", "--build", &build], "CONFLICT");
+}
+
+/// Sans contrôle, une carte se dit non contrôlée ; avec, elle porte le rapport de son drone.
+#[test]
+fn a_checked_map_says_for_which_drone() {
+    let w = Work::new("controle");
+    w.run(&["create", "a", RING]).unwrap();
+    let (build, dir) = w.generate(&[]);
+    let seen = |dir: &str| w.run(&["verify", dir]).unwrap();
+    assert!(seen(dir.to_str().unwrap()).contains("parcours non contrôlé"));
+
+    let report: Value =
+        serde_json::from_str(&w.run(&["check", "a", "--drone", DRONE]).unwrap()).unwrap();
+    assert_eq!(report["drone"]["id"], "etherfpv.base/5inch-6s");
+    let publish = |version: &str, more: &[&str]| {
+        w.run(&[&["publish", "a", version, "--build", &build], more].concat())
+    };
+    assert!(seen(&publish("1.0.0", &[]).unwrap()).contains("parcours non contrôlé"));
+    let checked = publish("1.0.1", &["--drone", DRONE]).unwrap();
+    let text = seen(&checked);
+    assert!(
+        text.contains("parcours contrôlé, avec etherfpv.base/5inch-6s"),
+        "{text}"
+    );
+
+    let image = w.0.join("a.png");
+    w.run(&["render", "a", image.to_str().unwrap(), "--drone", DRONE])
+        .unwrap();
+    assert!(fs::read(image).unwrap().starts_with(b"\x89PNG"));
+    w.refused(&["check", "a"], "USAGE");
+}
+
+/// Un parcours refusé n'est jamais publié comme contrôlé, et le refus dit où et de combien.
+#[test]
+fn a_refused_course_is_not_published() {
+    let w = Work::new("refus");
+    w.run(&["create", "a", RING]).unwrap();
+    let small = w.edited(|d| d["course"]["elements"][2]["width_m"] = 0.5.into());
+    w.run(&["put", "a", &small, "--base", "1"]).unwrap();
+    let (build, _) = w.generate(&[]);
+    let publish = ["publish", "a", "1.0.0", "--build", &build, "--drone", DRONE];
+    let e = w.run(&publish).unwrap_err();
+    assert!(e.starts_with("VALIDATION_FAILED : "), "{e}");
+    assert!(
+        e.contains("course/g03 en ") && e.contains("0.5 m pour 1.5"),
+        "{e}"
+    );
+    assert!(!w.0.join("maps/a/published").join("1.0.0").exists());
+    w.refused(&["check", "a", "--drone", DRONE], "VALIDATION_FAILED");
+}
+
+/// Une carte de vol libre se publie contrôlée, sans jamais annoncer un parcours ; un oubli, non.
+#[test]
+fn a_free_flight_map_never_promises_a_course() {
+    let w = Work::new("libre");
+    w.run(&["create", "a"]).unwrap();
+    let e = w.run(&["check", "a", "--drone", DRONE]).unwrap_err();
+    assert!(e.starts_with("VALIDATION_FAILED : parcours refusé"), "{e}");
+    let free = w.edited(|d| d["course"]["laps"] = 0.into());
+    w.run(&["put", "a", &free, "--base", "1"]).unwrap();
+    let (build, dir) = w.generate(&[]);
+    let seen = w.run(&["verify", dir.to_str().unwrap()]).unwrap();
+    assert!(seen.contains("vol libre, carte non contrôlée"), "{seen}");
+    let publish = ["publish", "a", "1.0.0", "--build", &build, "--drone", DRONE];
+    let seen = w.run(&["verify", &w.run(&publish).unwrap()]).unwrap();
+    assert!(seen.contains("carte contrôlée pour le vol libre"), "{seen}");
+    assert!(!seen.contains("parcours"), "{seen}");
+}
+
+/// Un tube bloquerait, `/dev/zero` remplirait la mémoire.
+#[test]
+fn only_an_ordinary_file_of_reasonable_size_is_read() {
+    let w = Work::new("entree");
+    w.refused(&["create", "a", "/dev/zero"], "INVALID_OP");
+    w.refused(&["create", "a", "/absent"], "IO");
+    let big = w.0.join("gros.json");
+    let mut long = vec![b' '; 16 << 20];
+    fs::write(&big, &long).unwrap();
+    w.refused(&["create", "a", big.to_str().unwrap()], "INVALID_OP");
+    // La limite tombe au milieu d'un « é » : le refus parle quand même de la taille.
+    long.extend("é".bytes());
+    fs::write(&big, &long).unwrap();
+    w.refused(&["create", "a", big.to_str().unwrap()], "LIMIT_EXCEEDED");
+    fs::write(&big, b"\xff").unwrap();
+    w.refused(&["create", "a", big.to_str().unwrap()], "INVALID_OP");
+}
+
+#[test]
+fn a_document_is_read_from_the_standard_input() {
+    let w = Work::new("tuyau");
+    let create = |id: &str, from: &str| {
+        Command::new(env!("CARGO_BIN_EXE_drone-map"))
+            .args(["create", id, "-", "--workspace"])
+            .arg(&w.0)
+            .stdin(fs::File::open(from).unwrap())
+            .output()
+            .unwrap()
+    };
+    assert!(create("a", RING).status.success());
+    assert!(w.run(&["get", "a"]).unwrap().contains("Anneau de 10"));
+    let endless = create("b", "/dev/zero");
+    assert!(endless.stderr.starts_with(b"LIMIT_EXCEEDED : "));
+}
+
+#[test]
+fn a_protected_map_is_named_and_the_others_listed() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = Work::new("protege");
+    for id in ["a", "b", "c"] {
+        w.run(&["create", id]).unwrap();
+    }
+    let folder = w.0.join("maps/b");
+    let rights = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+    rights(0o000);
+    let out = Command::new(env!("CARGO_BIN_EXE_drone-map"))
+        .args(["list", "--workspace"])
+        .arg(&w.0)
+        .output()
+        .unwrap();
+    rights(0o700);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b"a\t1\nc\t1\n");
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        error.starts_with("IO : ") && error.contains("maps/b"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_message_is_short_and_shows_control_characters() {
+    let w = Work::new("message");
+    w.run(&["create", "a"]).unwrap();
+    let edited = w.edited(|d| d["engine"] = format!("\u{1b}[2J{}", "z".repeat(9_000)).into());
+    w.run(&["put", "a", &edited, "--base", "1"]).unwrap();
+    let e = w.run(&["generate", "a"]).unwrap_err();
+    assert!(e.starts_with("ENGINE_MISMATCH : "), "{e}");
+    assert!(e.chars().count() <= 4_000 && !e.contains('\u{1b}'), "{e}");
+}
+
+#[test]
+fn help_is_given_however_it_is_asked() {
+    let w = Work::new("aide");
+    for ask in ["--help", "-h", "help"] {
+        let help = w.run(&[ask]).unwrap();
+        assert!(help.contains("REV_CONFLICT"), "{ask} : {help}");
+    }
+    let help = w.run(&["generate", "a", "--help"]).unwrap();
+    assert!(help.contains("REV_CONFLICT"));
+}
+
+#[test]
+fn a_closed_output_or_an_unreadable_word_is_no_crash() {
+    use std::os::unix::ffi::OsStrExt;
+    let program = || Command::new(env!("CARGO_BIN_EXE_drone-map"));
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let closed = program().arg("help").stdout(writer).output().unwrap();
+    assert!(closed.status.success() && closed.stderr.is_empty());
+    let full = fs::File::options().write(true).open("/dev/full").unwrap();
+    let full = program().arg("help").stdout(full).output().unwrap();
+    assert!(full.stderr.starts_with(b"IO : "), "{full:?}");
+    let odd = std::ffi::OsStr::from_bytes(b"\xff");
+    let odd = program().arg("verify").arg(odd).output().unwrap();
+    assert!(odd.stderr.starts_with(b"USAGE : "), "{odd:?}");
+}
+
+/// Le dossier d'une version publiée porte son numéro.
+#[test]
+fn verify_compares_the_version_with_the_folder() {
+    let w = Work::new("version");
+    w.run(&["create", "a", RING]).unwrap();
+    let (build, _) = w.generate(&[]);
+    let dir = w
+        .run(&["publish", "a", "1.0.0", "--build", &build])
+        .unwrap();
+    let path = Path::new(&dir).join("manifest.json");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replace("\"1.0.0\"", "\"9.9.9\"")).unwrap();
+    w.refused(&["verify", &dir], "BAD_PACKAGE");
+    let here = Command::new(env!("CARGO_BIN_EXE_drone-map"))
+        .args(["verify", "."])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(here.stderr.starts_with(b"BAD_PACKAGE : "), "{here:?}");
 }
