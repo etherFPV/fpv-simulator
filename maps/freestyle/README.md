@@ -42,14 +42,14 @@ Bords de murs cassés irréguliers, dalles inclinées, tailles d'ouverture régl
 ## bando-freestyle-course
 Même décor, avec un parcours de 11 portiques, profil expert. `drone-map check` (règles 1.0.0, `5inch-6s` non calé) : aucun problème ; 573 m et 38 s par tour, estimés.
 
-Volée par `drone-headless parcours` avec Betaflight, jamais dans Unreal ni par un pilote :
+**Volé sans choc à 70 % de la vitesse estimée ; choc dans la tour à 85 % et 100 % ; drone non calé.** Vols de `drone-headless parcours` avec Betaflight, jamais dans Unreal ni par un pilote :
 
 | Allure | Résultat |
 |---|---|
 | 70 % | Trois tours de suite, puis deux vols d'un tour : aucun choc, 61 s par tour, 1,7 m d'écart au tracé au plus |
 | 85 % et 100 % | **Choc dans la tour**, pendant la plongée. `maps/base/bando.json` passe à 100 % : la limite vient de ce tracé |
 
-Le drone doit passer nettement au-dessus de la tour avant de plonger : trois entrées plus directes, acceptées par le contrôle, ont touché le bord.
+Le drone doit passer nettement au-dessus de la tour avant de plonger : trois entrées plus directes, acceptées par le contrôle, ont touché le bord. Détail dans `essais-tour/`.
 
 Fenêtre ouest, rez-de-chaussée, sortie est, montée, **plongée de 30 m dans la tour**, halle, sous le réservoir, pan de mur percé, portique de levage, fenêtre du deuxième étage, **trou de dalle**, sortie nord par le premier étage.
 
