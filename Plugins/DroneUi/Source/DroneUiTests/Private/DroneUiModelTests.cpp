@@ -433,7 +433,7 @@ bool FDroneUiWeatherTest::RunTest(const FString&)
 		Play({ Right });
 		const FString Row = M.Rows()[3].Value;
 		TestTrue(*Row, M.Choice().Weather == Fake->FakeWeathers[i].Id && Row.StartsWith(Fake->FakeWeathers[i].Name) && Row.Contains(TEXT("turbulence non calée")));
-		TestTrue(*M.Effect(), M.Effect().Contains(Extra[i - 1]) && M.Effect().Contains(TEXT("non calée")));
+		TestTrue(*M.Effect(), M.Effect().Contains(Extra[i - 1]) && M.Effect().Contains(TEXT("non calée")) && M.Effect().Contains(TEXT("supposé")));
 		TestTrue(TEXT("avec du vent : non classé, et la raison"), M.Verdict().Name != Ranked && M.Verdict().Detail.Contains(TEXT("vent")));
 	}
 	Play({ Back });

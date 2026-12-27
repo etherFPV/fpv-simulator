@@ -55,7 +55,7 @@
 	"effet.drone": "{masse} g, {elements}S",
 	"effet.drone.non_cale": "{masse} g, {elements}S, non calé sur un vrai vol",
 	"effet.meteo": "Aucun vent",
-	"effet.meteo.vent": "Vent {vent} m/s, rafales {rafale}",
+	"effet.meteo.vent": "Vent supposé {vent} m/s, rafales {rafale}",
 	"effet.meteo.brume": ", visibilité {distance} km",
 	"effet.meteo.air_dense": ", air plus dense de {pourcent} %",
 	"effet.meteo.air_leger": ", air moins dense de {pourcent} %",

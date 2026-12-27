@@ -67,7 +67,7 @@ FString DroneSim::WindText(const DsWeather& Weather)
 		TEXT("du sud"), TEXT("du sud-sud-ouest"), TEXT("du sud-ouest"), TEXT("de l'ouest-sud-ouest"),
 		TEXT("de l'ouest"), TEXT("de l'ouest-nord-ouest"), TEXT("du nord-ouest"), TEXT("du nord-nord-ouest") };
 	const int32 Rank = ((FMath::RoundToInt32(Weather.wind_from_deg / 22.5) % 16) + 16) % 16;
-	return FString::Printf(TEXT("Vent %.0f m/s %s, rafales vers %.0f, à 10 m de haut"), Weather.wind_mps, From[Rank], Weather.gust_mps);
+	return FString::Printf(TEXT("Vent supposé : %.0f m/s %s, rafales vers %.0f, à 10 m"), Weather.wind_mps, From[Rank], Weather.gust_mps);
 }
 
 ADroneWeather::ADroneWeather()

@@ -112,6 +112,8 @@ public:
 	double GetFirstGateHeight() const { return FirstGateHeight; }
 
 private:
+	/** L'essai donne sa propre météo au vol. */
+	friend class FDroneSimWeatherTest;
 	/** Décor du niveau fait à la main, ou de la carte générée s'il y en a une. */
 	bool LoadLevel();
 	void Launch();
