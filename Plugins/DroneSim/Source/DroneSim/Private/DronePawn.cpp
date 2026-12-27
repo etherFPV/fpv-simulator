@@ -250,6 +250,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	const bool bReady = S.has_report && (S.armed || S.arming_blocks == 0) && S.phase == DS_PHASE_FLYING;
 	if (bReady && DemoTime == 0)
 	{
+		DemoGround = S.position_m[2];
 		DemoTime = S.time_s;
 	}
 	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
@@ -301,14 +302,25 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 			UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_PARCOURS portiques=%d traversees=%d chocs=%d secondes=%.1f"), Sim.GetGates(), Sim.GetCrossings(), Sim.GetImpacts(), Elapsed);
 		}
 	}
-	else if (Sim.GetGates() > 0 && Sim.GetImpacts() > 0 && DemoEnd == 0)
+	if (Sim.GetImpacts() > SeenImpacts)
+	{
+		// Le jeu peut se figer pendant une capture et le drone retomber au sol : ce choc-là
+		// n'est pas le mur. Un choc en vol se fait au-dessus de la mi-hauteur.
+		SeenImpacts = Sim.GetImpacts();
+		if (!bWallHit && S.position_m[2] > 0.5 * (DemoGround + Height))
+		{
+			bWallHit = true;
+			UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_MUR z=%.2f secondes=%.1f"), S.position_m[2], Elapsed);
+		}
+	}
+	if (Route.Num() <= 1 && Sim.GetGates() > 0 && bWallHit && DemoEnd == 0)
 	{
 		// Option de mise au point : secondes de vol après le premier choc.
 		double After = 1;
 		FParse::Value(FCommandLine::Get(), TEXT("DroneApresChoc="), After);
 		DemoEnd = Elapsed + After;
 	}
-	if (Sim.GetImpacts() > 0)
+	if (bWallHit)
 	{
 		// Courbe de la chute après un choc : une ligne par image.
 		const FVector Up = GetActorUpVector(), Front = GetActorForwardVector();

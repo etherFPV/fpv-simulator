@@ -41,10 +41,12 @@ vol_essai() {
   SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1280 -ResY=720 -DroneDemo \
     "-DroneCapture=$J/vol.png" "${COMMUN[@]}" "$@" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
 }
-# Son produit, portique passé, mur touché, et choc à moins de 1 cm de la surface visible.
+# Son produit, portique passé, mur touché en vol (pas le sol), et choc à moins de 1 cm de la
+# surface visible.
 controler_vol() {
   grep -aqE 'DRONESIM_SON secondes=[0-9]{2}.* crete=0\.[0-9]*[1-9]' "$J/journal.txt" &&
     [ -s "$J/vol.png" ] && grep -aq 'LogDroneSim.*Portique 1' "$J/journal.txt" &&
+    grep -aq 'DRONESIM_MUR' "$J/journal.txt" &&
     grep -ao 'DRONESIM_CHOC.*' "$J/journal.txt" |
     awk '{ sub(/.*ecart_cm=/, ""); n++; if ($0 + 0 > 1) mauvais++ } END { exit !(n && !mauvais) }' ||
     { echo "ÉCHEC : voir $J" >&2; exit 1; }
