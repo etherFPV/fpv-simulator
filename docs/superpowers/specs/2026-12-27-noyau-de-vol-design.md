@@ -297,8 +297,9 @@ Sens de rotation par défaut : moteurs arrière droit et avant gauche horaires, 
 
 ## 10. Radio
 
-- Radio USB en mode joystick, lue par evdev dans un thread Rust. `fuzz` du pilote Linux mis à 0, appareil réservé (`EVIOCGRAB`) pour qu'Unreal ne le lise pas aussi.
-- **Un seul destinataire** des manches, choisi par Rust : MENU ou DRONE. Au menu désarmé, toutes les voies envoyées sont neutres. En pause armée, les dernières voies sont maintenues ; la reprise demande de réaligner les gaz, puis lance un décompte. On ne sort du menu qu'avec l'interrupteur d'armement vu en bas.
+- Radio USB en mode joystick, lue par evdev dans un thread Rust. `fuzz` du pilote Linux mis à 0, radio réservée (`EVIOCGRAB`) pour qu'Unreal ne la lise pas aussi. Une manette n'est pas réservée : Unreal la lit pour la pause et les menus. En vol, seul Options sert au jeu ; il ne peut pas être une commande de vol.
+- [Vérifié, code public d'EdgeTX, d'OpenTX 2.3 et de `hid-input.c` de Linux] Une radio EdgeTX ou OpenTX s'annonce en USB comme « Game Pad » : ses boutons commencent à 0x130, comme ceux d'une manette. Elle se reconnaît à ses identifiants (1209:4F54) ; tout autre appareil sans croix directionnelle est aussi une radio.
+- **Un seul destinataire** des manches, choisi par Rust : MENU ou DRONE. Au menu désarmé, toutes les voies envoyées sont neutres. En pause armée, les dernières voies sont maintenues ; la reprise demande de réaligner les gaz : le vol reste arrêté jusque-là, avec un repère à l'écran. Le décompte prévu ensuite n'est pas fait. On ne sort du menu qu'avec l'interrupteur d'armement vu en bas.
 - Étalonnage par appareil (minimum, centre, maximum, inversion, affectation), enregistré dans `~/.config/drone-simul/`.
 - **Où étalonner en V1** [Proposé] : commande guidée `drone-headless radio`, dans un terminal. L'écran dans Unreal viendra avec les menus.
 - Le noyau peut forcer la voie d'armement au repos (réapparition). Aucune autre voie n'est modifiée. Sans radio, la réapparition envoie des manches au repos le temps de désarmer.

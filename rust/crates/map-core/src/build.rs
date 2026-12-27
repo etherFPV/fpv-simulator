@@ -123,10 +123,11 @@ fn all_placed<'a>(
         Some(
             match placed(document, layer, ground, &format!("layers[{i}]")) {
                 Ok(placed) => {
-                    count += placed.objects.len();
+                    count += placed.pieces();
                     if count > MAX_OBJECTS {
-                        let message =
-                            format!("dépasse {MAX_OBJECTS} objets avec les couches d'avant");
+                        let message = format!(
+                            "dépasse {MAX_OBJECTS} objets ou segments avec les couches d'avant"
+                        );
                         let path = format!("layers[{i}]");
                         Err(MapError::new(Code::LimitExceeded, path, message))
                     } else {

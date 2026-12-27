@@ -10,5 +10,8 @@
 		{ "Name": "DroneUiModel", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DroneUi", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DroneUiTests", "Type": "DeveloperTool", "LoadingPhase": "Default" }
+	],
+	"Plugins": [
+		{ "Name": "DroneSim", "Enabled": true }
 	]
 }

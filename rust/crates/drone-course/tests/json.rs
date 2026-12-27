@@ -72,7 +72,10 @@ fn future_schema_is_named_even_with_other_fields() {
 #[test]
 fn invalid_content_is_refused_and_named() {
     type Break = fn(&mut Course);
-    let cases: [(&str, Break); 15] = [
+    let cases: [(&str, Break); 17] = [
+        // Finies, mais sans mesure avec une carte.
+        ("start.position_m", |c| c.start.position_m[0] = 1e300),
+        ("gates[0].width_m", |c| c.gates[0].width_m = 1e300),
         ("start.position_m", |c| c.start.position_m[1] = f64::NAN),
         ("start.azimuth_deg", |c| c.start.azimuth_deg = 361.0),
         ("gates[0].id", |c| c.gates[0].id.clear()),

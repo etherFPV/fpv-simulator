@@ -7,6 +7,8 @@ FDroneUiFakeBackend::FDroneUiFakeBackend()
 	FakeEntries = { Fly, Lessons, Workshop, Training, Settings, Quit };
 
 	FDroneUiMap& Ring = FakeMaps.AddDefaulted_GetRef();
+	Ring.Id = TEXT("etherfpv.demo/anneau");
+	Ring.bKnown = Ring.bValidated = true;
 	Ring.Name = TEXT("Anneau, 10 portiques");
 	Ring.Description = TEXT("Anneau de 10 portiques");
 	Ring.Size = FVector2D(80, 60);
@@ -16,13 +18,19 @@ FDroneUiFakeBackend::FDroneUiFakeBackend()
 	Ring.LapLength = 150;
 
 	FDroneUiMap& Bando = FakeMaps.AddDefaulted_GetRef();
-	Bando.Name = Bando.Description = TEXT("Bando");
+	Bando.Id = TEXT("etherfpv.demo/bando");
+	Bando.bKnown = Bando.bValidated = true;
+	Bando.Name = TEXT("Bando");
 	Bando.Size = FVector2D(140, 100);
 	Bando.Start = FVector2D(16, 48);
 	Bando.Gates = { { 28, 48, 1.6 }, { 100, 48, 1.6 }, { 68, 78, 2.5 } };
 	Bando.Building = FBox(FVector(50, 34, 0), FVector(86, 58, 14));
 
-	FakeDrones = { { TEXT("5 pouces 6S"), 0.7, 6, false } };
+	FDroneUiDrone& Drone = FakeDrones.AddDefaulted_GetRef();
+	Drone.Id = TEXT("etherfpv.demo/5-pouces");
+	Drone.Name = TEXT("5 pouces 6S");
+	Drone.Mass = 0.7;
+	Drone.Cells = 6;
 }
 
 FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
@@ -40,11 +48,12 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, 0, { FakeBetaflight == EDroneUiBetaflight::Stopped ? TEXT("refus.betaflight") : TEXT("refus.reglage"), {} } };
 	}
-	if (!FakeMaps.IsValidIndex(Choice[EDroneUiRow::Map]) || !FakeDrones.IsValidIndex(Choice[EDroneUiRow::Drone]))
+	const FDroneUiMap* Map = FakeMaps.FindByPredicate([&](const FDroneUiMap& M) { return M.Id == Choice.Map; });
+	if (!Map || !FakeDrones.Num())
 	{
 		return { EKind::Refused, 0, { TEXT("refus.liste"), {} } };
 	}
-	if (Choice.Mode() == EDroneUiMode::TimeTrial && !FakeMaps[Choice[EDroneUiRow::Map]].Gates.Num())
+	if (Choice.Mode == EDroneUiMode::TimeTrial && !Map->Gates.Num())
 	{
 		return { EKind::Refused, 0, { TEXT("refus.portiques"), {} } };
 	}
@@ -52,15 +61,15 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, 0, { TEXT("refus.poids"), {} } };
 	}
-	if (Choice.Mode() == EDroneUiMode::Free)
+	if (Choice.Mode == EDroneUiMode::Free)
 	{
 		return { EKind::Free };
 	}
-	if (Choice.Damage() != EDroneUiDamage::Off)
+	if (Choice.Damage != EDroneUiDamage::Off)
 	{
 		return { EKind::Unranked };
 	}
-	return { EKind::Ranked, Choice[EDroneUiRow::Map] == 0 ? 24.318 : 0.0 };
+	return { EKind::Ranked, Map == &FakeMaps[0] ? 24.318 : 0.0 };
 }
 
 void FDroneUiFakeBackend::StartFlight(const FDroneUiChoice&)
@@ -69,8 +78,30 @@ void FDroneUiFakeBackend::StartFlight(const FDroneUiChoice&)
 	Loading = 0;
 }
 
+void FDroneUiFakeBackend::EndFlight()
+{
+	Loading.Reset();
+	bFlying = bPaused = false;
+}
+
 TOptional<FDroneUiFlightEvent> FDroneUiFakeBackend::Poll()
 {
+	using EKind = FDroneUiFlightEvent::EKind;
+	if (bFlying)
+	{
+		if (Crash)
+		{
+			EndFlight();
+			return FDroneUiFlightEvent{ EKind::Ended, 1, *Crash };
+		}
+		if (Stuck)
+		{
+			return FDroneUiFlightEvent{ EKind::PauseAsked, -1, *Stuck };
+		}
+		const bool bAsked = bAskPause;
+		bAskPause = false;
+		return FDroneUiFlightEvent{ bAsked ? EKind::PauseAsked : EKind::Flying };
+	}
 	if (!Loading)
 	{
 		return {};
@@ -78,8 +109,9 @@ TOptional<FDroneUiFlightEvent> FDroneUiFakeBackend::Poll()
 	*Loading += 0.01;
 	if (*Loading < 1)
 	{
-		return FDroneUiFlightEvent{ false, *Loading };
+		return FDroneUiFlightEvent{ EKind::Loading, *Loading };
 	}
 	Loading.Reset();
-	return FDroneUiFlightEvent{ true, 1, { TEXT("demo.fin"), {} } };
+	bFlying = bFlies;
+	return bFlies ? FDroneUiFlightEvent{ EKind::Flying } : FDroneUiFlightEvent{ EKind::Ended, 1, { TEXT("demo.fin"), {} } };
 }

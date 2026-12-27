@@ -1,0 +1,133 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DroneUiPrefs.h"
+
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+/** Le seul TOML que ce fichier contient : `clé = "texte"`, sans échappement. */
+static bool Unquote(const FString& Raw, FString& Out)
+{
+	if (Raw.Len() < 2 || !Raw.StartsWith(TEXT("\"")) || !Raw.EndsWith(TEXT("\"")))
+	{
+		return false;
+	}
+	Out = Raw.Mid(1, Raw.Len() - 2);
+	for (const TCHAR C : Out)
+	{
+		if (C == TEXT('"') || C == TEXT('\\') || FChar::IsControl(C))
+		{
+			return false;
+		}
+	}
+	return Out.Len() <= 200;
+}
+
+bool FDroneUiPrefs::Read(const FString& Text)
+{
+	TArray<FString> Lines;
+	Text.ParseIntoArrayLines(Lines);
+	for (const FString& Line : Lines)
+	{
+		const FString Trimmed = Line.TrimStartAndEnd();
+		if (Trimmed.IsEmpty() || Trimmed.StartsWith(TEXT("#")))
+		{
+			continue;
+		}
+		FString Key, Raw, Value;
+		if (!Trimmed.Split(TEXT("="), &Key, &Raw) || !Unquote(Raw.TrimStart(), Value))
+		{
+			return false;
+		}
+		Key.TrimEndInline();
+		if (Key == TEXT("language"))
+		{
+			if (Value != TEXT("fr") && Value != TEXT("en"))
+			{
+				return false;
+			}
+			Language = Value;
+		}
+		else if (Key == TEXT("theme"))
+		{
+			if (Value != TEXT("night") && Value != TEXT("day"))
+			{
+				return false;
+			}
+			bNight = Value == TEXT("night");
+		}
+		else if (Key == TEXT("damage"))
+		{
+			if (Value != TEXT("off") && Value != TEXT("simplified"))
+			{
+				return false;
+			}
+			bDamageChosen = true;
+			Choice.Damage = Value == TEXT("off") ? EDroneUiDamage::Off : EDroneUiDamage::Simplified;
+		}
+		else if (Key == TEXT("map"))
+		{
+			Choice.Map = Value;
+		}
+		else if (Key == TEXT("drone"))
+		{
+			Choice.Drone = Value;
+		}
+	}
+	return true;
+}
+
+FString FDroneUiPrefs::Write() const
+{
+	FString Out = TEXT("# Réglages des menus, écrits par le jeu.\n");
+	auto Add = [&](const TCHAR* Key, const FString& Value)
+	{
+		const FString Quoted = TEXT("\"") + Value + TEXT("\"");
+		FString Back;
+		if (!Value.IsEmpty() && Unquote(Quoted, Back))
+		{
+			Out += FString::Printf(TEXT("%s = %s\n"), Key, *Quoted);
+		}
+	};
+	Add(TEXT("language"), Language);
+	Add(TEXT("theme"), bNight ? TEXT("night") : TEXT("day"));
+	Add(TEXT("map"), Choice.Map);
+	Add(TEXT("drone"), Choice.Drone);
+	if (bDamageChosen)
+	{
+		Add(TEXT("damage"), Choice.Damage == EDroneUiDamage::Off ? TEXT("off") : TEXT("simplified"));
+	}
+	return Out;
+}
+
+FDroneUiPrefs::EFile FDroneUiPrefs::Load(const FString& File)
+{
+	*this = {};
+	IFileManager& Files = IFileManager::Get();
+	if (!Files.FileExists(*File))
+	{
+		return EFile::Good;
+	}
+	FString Text;
+	if (Files.FileSize(*File) <= 65536 && FFileHelper::LoadFileToString(Text, *File) && Read(Text))
+	{
+		return EFile::Good;
+	}
+	*this = {};
+	for (int32 i = 1; i < 1000; ++i)
+	{
+		const FString Aside = FString::Printf(TEXT("%s.abime-%d"), *File, i);
+		if (!Files.FileExists(*Aside))
+		{
+			return Files.Move(*Aside, *File, false) ? EFile::SetAside : EFile::Locked;
+		}
+	}
+	return EFile::Locked;
+}
+
+bool FDroneUiPrefs::Save(const FString& File) const
+{
+	const FString Part = File + TEXT(".part");
+	return IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true) && FFileHelper::SaveStringToFile(Write(), *Part, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+		&& IFileManager::Get().Move(*File, *Part);
+}

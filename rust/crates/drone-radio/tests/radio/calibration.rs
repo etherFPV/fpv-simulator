@@ -87,9 +87,44 @@ fn calibration_of_another_device_is_refused() {
     ));
 }
 
+/// Options ouvre la pause : le même appui ne doit pas aussi armer.
+#[test]
+fn the_pause_button_never_flies() {
+    let dir = TempDir::new("options");
+    let pad = dualsense();
+    let mut cal = default_calibration(&pad).unwrap();
+    cal.arm = drone_radio::Switch::Toggle { button: 0x13b };
+    cal.save(&dir.0).unwrap();
+    assert!(matches!(
+        Calibration::load(&dir.0, &pad),
+        Err(CalibrationError::Invalid(_))
+    ));
+}
+
 #[test]
 fn device_without_four_axes_has_no_default() {
     let mut device = radio();
     device.axes.truncate(3);
     assert!(default_calibration(&device).is_err());
+}
+
+/// Une radio EdgeTX s'annonce comme une manette : prise pour telle, ses gaz partiraient du centre.
+#[test]
+fn a_radio_that_calls_itself_a_gamepad_stays_a_radio() {
+    let known = radio();
+    let mut unknown = radio();
+    unknown.id.vendor = 0xfffd;
+    let mut with_hat = radio();
+    with_hat.axes.extend(dualsense().axes.split_off(6));
+    for device in [known, unknown, with_hat] {
+        assert!(!device.is_gamepad(), "{device:?}");
+        let cal = default_calibration(&device).unwrap();
+        assert!(!cal.throttle_from_center);
+        assert_eq!((cal.roll.axis, cal.throttle.axis), (0, 2));
+    }
+    assert!(dualsense().is_gamepad());
+    let mut buttons_for_cross = dualsense();
+    buttons_for_cross.axes.truncate(6);
+    buttons_for_cross.buttons.extend(0x220..0x224);
+    assert!(buttons_for_cross.is_gamepad());
 }

@@ -1,6 +1,10 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "Algo/Reverse.h"
 #include "DroneUiKeys.h"
 #include "DroneUiTestTools.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 /** Tout ce que voit le pilote, sauf la ligne d'aide, qui suit l'appareil. */
@@ -69,8 +73,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 3 à deux valeurs, et « Voler ».
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 3 + 1);
+			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 3 à deux valeurs, et « Voler ». Réglages : 2 lignes à deux valeurs.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 3 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 4 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;
@@ -192,12 +196,12 @@ bool FDroneUiFlightTest::RunTest(const FString&)
 	Play({ Accept, Down, Down, Down, Down });
 	const FString Before = M.Effect();
 	Play({ Accept, Down });
-	TestTrue(TEXT("les dégâts suivent le mode"), M.Choice().Damage() == EDroneUiDamage::Simplified);
+	TestTrue(TEXT("les dégâts suivent le mode"), M.Choice().Damage == EDroneUiDamage::Simplified);
 	TestTrue(TEXT("et c'est écrit"), M.Effect().Contains(M.Rows()[5].Value.ToLower()) && M.Effect() != Before);
 	Play({ Back });
-	TestTrue(TEXT("retour annule la modification"), M.Choice().Mode() == EDroneUiMode::TimeTrial && M.Choice().Damage() == EDroneUiDamage::Off);
+	TestTrue(TEXT("retour annule la modification"), M.Choice().Mode == EDroneUiMode::TimeTrial && M.Choice().Damage == EDroneUiDamage::Off);
 	Play({ Down, Right, Right, Up, Right });
-	TestTrue(TEXT("dégâts choisis : le mode n'y touche plus"), M.Choice().Mode() == EDroneUiMode::Free && M.Choice().Damage() == EDroneUiDamage::Off);
+	TestTrue(TEXT("dégâts choisis : le mode n'y touche plus"), M.Choice().Mode == EDroneUiMode::Free && M.Choice().Damage == EDroneUiDamage::Off);
 
 	Fake->bTooHeavy = true;
 	Play({ Down, Down, Accept });
@@ -208,7 +212,7 @@ bool FDroneUiFlightTest::RunTest(const FString&)
 	Play({ Down, Accept });
 	TestTrue(TEXT("chargement"), M.IsLoading() && Fake->Flights == 1);
 	Play({ Back });
-	TestTrue(TEXT("annulé, choix gardés"), !M.IsLoading() && !Fake->Loading && M.Screen() == EDroneUiScreen::PreFlight && M.Choice().Mode() == EDroneUiMode::Free);
+	TestTrue(TEXT("annulé, choix gardés"), !M.IsLoading() && !Fake->Loading && M.Screen() == EDroneUiScreen::PreFlight && M.Choice().Mode == EDroneUiMode::Free);
 	Play({ Accept });
 	for (int32 i = 0; i < 200; ++i)
 	{
@@ -285,10 +289,17 @@ bool FDroneUiListsTest::RunTest(const FString&)
 	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
 	M.Do(EDroneUiAction::Accept, EDroneUiInput::Keyboard);
 	M.Click((int32)EDroneUiRow::Map);
-	TestEqual(TEXT("seconde carte"), M.Choice()[EDroneUiRow::Map], 1);
+	const FString Chosen = Fake->FakeMaps[1].Id;
+	TestEqual(TEXT("seconde carte"), M.Choice().Map, Chosen);
+	const uint32 Before = M.Revision();
 	Fake->FakeMaps.SetNum(1);
 	M.Tick(0);
-	TestEqual(TEXT("carte retirée"), M.Map().Name, Fake->FakeMaps[0].Name);
+	TestTrue(TEXT("carte retirée : montrée, jamais remplacée"), M.Choice().Map == Chosen && M.Rows()[1].Value.Contains(TEXT("bando, manquant")) && M.Revision() != Before);
+	M.Hover((int32)EDroneUiRow::Go);
+	M.Do(EDroneUiAction::Accept, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("elle bloque le vol"), Fake->Flights == 0 && M.Verdict().Detail.Contains(Chosen));
+	M.Click((int32)EDroneUiRow::Map);
+	TestEqual(TEXT("le pilote en choisit une autre"), M.Choice().Map, Fake->FakeMaps[0].Id);
 	Fake->FakeMaps.Reset();
 	Fake->FakeDrones.Reset();
 	for (int32 Row = 0; Row <= DroneUiChoiceRows; ++Row)
@@ -303,6 +314,203 @@ bool FDroneUiListsTest::RunTest(const FString&)
 	TestEqual(TEXT("aucun vol sans carte ni drone"), Fake->Flights, 0);
 	M.Do(EDroneUiAction::Back, EDroneUiInput::Keyboard);
 	TestFalse(TEXT("accueil"), M.Subtitle().IsEmpty());
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiCatalogTest, "DroneUi.Catalogue")
+
+/** Choix enregistré par identifiant, contenu refusé expliqué, « non calé » visible, aucune valeur inventée. */
+bool FDroneUiCatalogTest::RunTest(const FString&)
+{
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	Fake->bTimeTrial = false;
+	FDroneUiDrone Whoop;
+	Whoop.Id = TEXT("etherfpv.demo/petit");
+	Whoop.Name = TEXT("Petit drone");
+	Whoop.NameEn = TEXT("Micro drone");
+	Whoop.Version = TEXT("1.0.0");
+	Fake->FakeDrones.Add(Whoop);
+	Fake->FakeMaps[1].bKnown = false;
+	FDroneUiPrefs Prefs;
+	Prefs.Choice.Drone = Whoop.Id;
+	Prefs.Choice.Map = Fake->FakeMaps[1].Id;
+	auto Open = [&]
+	{
+		TSharedRef<FDroneUiModel> M = MakeShared<FDroneUiModel>(Fake, DroneUiLoadTexts(TEXT("fr")), Prefs);
+		M->Do(EDroneUiAction::Accept, EDroneUiInput::Keyboard);
+		return M;
+	};
+	const FString Ready = FDroneUiModel(Fake, DroneUiLoadTexts(TEXT("fr"))).Title();
+	Fake->FakeDevice = EDroneUiDevice::AtFlight;
+	Fake->FakeBetaflight = EDroneUiBetaflight::Installed;
+	TestEqual(TEXT("prêt sans radio reconnue d'avance"), FDroneUiModel(Fake, DroneUiLoadTexts(TEXT("fr"))).Title(), Ready);
+	auto M = Open();
+	TestTrue(TEXT("choix retrouvé"), M->Rows()[2].Value.StartsWith(TEXT("Petit drone")) && M->Rows()[1].Value == TEXT("Bando"));
+	// Une liste rangée autrement ne change pas le choix.
+	Algo::Reverse(Fake->FakeDrones);
+	Algo::Reverse(Fake->FakeMaps);
+	M = Open();
+	TestTrue(TEXT("même choix dans une autre liste"), M->Rows()[2].Value.StartsWith(TEXT("Petit drone")) && M->Rows()[1].Value == TEXT("Bando"));
+	TestTrue(TEXT("non calé"), M->Rows()[2].Value.Contains(TEXT("non calé")));
+	Fake->FakeDrones[0].bCalibrated = true;
+	TestFalse(TEXT("calé"), M->Rows()[2].Value.Contains(TEXT("non calé")));
+	TestTrue(TEXT("seul mode livré : vol libre"), M->Choice().Mode == EDroneUiMode::Free && M->Rows()[4].Count.IsEmpty() && M->Choice().Damage == EDroneUiDamage::Simplified);
+	TestEqual(TEXT("parcours contrôlé"), M->Rows()[1].Value, FString(TEXT("Bando")));
+	Fake->FakeMaps[0].bValidated = FDroneUiMap().bValidated;
+	TestEqual(TEXT("sans information : non contrôlée"), M->Rows()[1].Value, FString(TEXT("Bando, non contrôlée")));
+	// Rien dans le catalogue ne donne ces valeurs : ni « 0 g », ni « 0 portique ».
+	M->Hover((int32)EDroneUiRow::Drone);
+	TestFalse(TEXT("masse inconnue"), M->Effect().Contains(TEXT("0 g")));
+	M->Hover((int32)EDroneUiRow::Map);
+	TestFalse(TEXT("carte pas lue"), M->Effect().Contains(TEXT("portique")));
+
+	// Les mentions suivent les noms hors de la liste aussi.
+	Fake->FakeDrones[0].bCalibrated = false;
+	auto Tagged = [](const FDroneUiModel& Now) { return Now.Subtitle().Contains(TEXT("(non calé)")) && Now.Subtitle().Contains(TEXT("(non contrôlée)")); };
+	TestTrue(TEXT("mentions à l'accueil"), Tagged(FDroneUiModel(Fake, DroneUiLoadTexts(TEXT("fr")), Prefs)));
+	Fake->bFlies = Fake->bAskPause = true;
+	Fake->FakeBetaflight = EDroneUiBetaflight::Ready;
+	const TSharedPtr<FDroneUiModel> Paused = Open();
+	Paused->Click((int32)EDroneUiRow::Go);
+	for (int32 i = 0; i < 200 && Paused->Screen() != EDroneUiScreen::Pause; ++i)
+	{
+		Paused->Tick(i);
+	}
+	TestTrue(TEXT("mentions en pause"), Paused->Screen() == EDroneUiScreen::Pause && Tagged(*Paused));
+	Fake->bFlies = Fake->bAskPause = Fake->bFlying = Fake->bPaused = false;
+	Fake->Flights = 0;
+	Fake->FakeBetaflight = EDroneUiBetaflight::Installed;
+
+	Fake->FakeDrones[0].State = EDroneUiContent::Refused;
+	Fake->FakeDrones[0].Problem = TEXT("fiche abîmée");
+	M->Tick(0);
+	TestTrue(TEXT("refusé, avec sa raison"), M->Rows()[2].Value.Contains(TEXT("refusé")) && M->Verdict().Detail == TEXT("fiche abîmée"));
+	M->Click((int32)EDroneUiRow::Go);
+	TestEqual(TEXT("aucun vol"), Fake->Flights, 0);
+	Fake->FakeDrones[0].State = EDroneUiContent::Available;
+
+	Prefs.Choice.Drone = TEXT("autre.extension/disparu");
+	M = Open();
+	TestTrue(TEXT("disparu"), M->Choice().Drone == Prefs.Choice.Drone && M->Rows()[2].Value == TEXT("disparu, manquant") && M->Verdict().Detail.Contains(Prefs.Choice.Drone));
+	Prefs.Choice.Drone = TEXT("etherfpv.demo/PETIT");
+	TestTrue(TEXT("la casse compte"), Open()->Rows()[2].Value.Contains(TEXT("manquant")));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiFlyingTest, "DroneUi.EnVol")
+
+/** Vol, pause, reprise, réapparition, retour, second vol, et arrêt expliqué. */
+bool FDroneUiFlyingTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	Fake->bFlies = true;
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
+	{
+		for (const EDroneUiAction Action : Actions)
+		{
+			M.Do(Action, EDroneUiInput::Keyboard);
+		}
+	};
+	auto Wait = [&]
+	{
+		for (int32 i = 0; i < 200; ++i)
+		{
+			M.Tick(i);
+		}
+	};
+	auto AskPause = [&]
+	{
+		Fake->bAskPause = true;
+		M.Tick(0);
+	};
+	Play({ Accept, Down, Down, Down, Down, Down, Down, Accept });
+	Wait();
+	TestTrue(TEXT("en vol"), M.Screen() == EDroneUiScreen::Flight && !M.IsLoading());
+	Play({ Down, Accept, Back });
+	TestTrue(TEXT("les menus n'écoutent rien en vol"), M.Screen() == EDroneUiScreen::Flight && Fake->bFlying && !Fake->bPaused);
+	AskPause();
+	TestTrue(TEXT("pause"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Rows().Num() == 3);
+	Play({ Back });
+	TestTrue(TEXT("retour reprend"), M.Screen() == EDroneUiScreen::Flight && !Fake->bPaused);
+	AskPause();
+	Play({ Down, Accept });
+	TestTrue(TEXT("réapparaître reprend aussi"), M.Screen() == EDroneUiScreen::Flight && Fake->Respawns == 1 && !Fake->bPaused);
+	Fake->Stuck = FDroneUiMessage{ TEXT("pause.manette"), {} };
+	M.Tick(0);
+	Play({ Accept, Back });
+	TestTrue(TEXT("sans manette, le vol ne reprend pas et dit pourquoi"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Subtitle().Contains(TEXT("Manette débranchée")));
+	Play({ Down, Accept });
+	TestTrue(TEXT("réapparaître en sort"), M.Screen() == EDroneUiScreen::Flight && Fake->Respawns == 2 && !Fake->bPaused);
+	AskPause();
+	Play({ Down, Down, Accept });
+	TestTrue(TEXT("quitter"), M.Screen() == EDroneUiScreen::PreFlight && !Fake->bFlying);
+	Play({ Accept });
+	Wait();
+	TestTrue(TEXT("second vol"), M.Screen() == EDroneUiScreen::Flight && Fake->Flights == 2);
+	Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("Betaflight a planté\nligne 2") } } };
+	M.Tick(0);
+	TestTrue(TEXT("arrêt expliqué"), M.Screen() == EDroneUiScreen::PreFlight && M.Verdict().Detail == TEXT("Betaflight a planté ligne 2"));
+	const FString Stopped = M.Verdict().Name;
+	Fake->bTooHeavy = true;
+	Play({ Up });
+	TestNotEqual(TEXT("un vol arrêté n'est pas un vol refusé"), M.Verdict().Name, Stopped);
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiPrefsTest, "DroneUi.Reglages")
+
+/** Thème, langue et choix gardés ; un fichier abîmé est mis de côté, jamais effacé. */
+bool FDroneUiPrefsTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	const FString Folder = FPaths::CreateTempFilename(*FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir()), TEXT("reglages"));
+	const FString File = Folder / TEXT("interface.toml");
+	FDroneUiPrefs Read;
+	TestTrue(TEXT("fichier absent : défauts"), Read.Load(File) == FDroneUiPrefs::EFile::Good && Read == FDroneUiPrefs() && Read.bNight && Read.Language == TEXT("fr"));
+
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	int32 Saves = 0;
+	{
+		FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+		M.LoadTexts = [](const FString& Language) { return DroneUiLoadTexts(*Language); };
+		M.OnPrefs = [&](const FDroneUiPrefs& Now) { Saves += Now.Save(File); };
+		auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
+		{
+			for (const EDroneUiAction Action : Actions)
+			{
+				M.Do(Action, EDroneUiInput::Keyboard);
+			}
+		};
+		Play({ Down, Down, Down, Down, Accept });
+		const FString Before = M.Title();
+		const int32 Quiet = Saves;
+		Play({ Accept, Down });
+		TestFalse(TEXT("jour montré tout de suite"), M.Prefs().bNight);
+		TestEqual(TEXT("pas enregistré avant d'être gardé"), Saves, Quiet);
+		Play({ Back });
+		TestTrue(TEXT("annulé"), M.Prefs().bNight);
+		Play({ Right, Down, Accept, Down });
+		TestNotEqual(TEXT("langue changée"), M.Title(), Before);
+		Play({ Back });
+		TestEqual(TEXT("langue annulée"), M.Title(), Before);
+		Play({ Right, Back, Up, Up, Up, Up, Accept, Down, Right, Down, Down, Down, Down, Right });
+	}
+	TestEqual(TEXT("relu"), (int32)Read.Load(File), (int32)FDroneUiPrefs::EFile::Good);
+	TestTrue(TEXT("thème, langue, carte et dégâts"), !Read.bNight && Read.Language == TEXT("en") && Read.Choice.Map == Fake->FakeMaps[1].Id && Read.bDamageChosen && Read.Choice.Damage == EDroneUiDamage::Simplified);
+	TestFalse(TEXT("aucun fichier de travail laissé"), IFileManager::Get().FileExists(*(File + TEXT(".part"))));
+
+	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("map = bando"), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
+	{
+		FFileHelper::SaveStringToFile(Bad, *File);
+		TestTrue(Bad, Read.Load(File) == FDroneUiPrefs::EFile::SetAside && Read == FDroneUiPrefs() && !IFileManager::Get().FileExists(*File));
+	}
+	FString Kept;
+	TestTrue(TEXT("original gardé"), FFileHelper::LoadFileToString(Kept, *(File + TEXT(".abime-1"))) && Kept == TEXT("theme = \"rose\""));
+	FFileHelper::SaveStringToFile(FString(TEXT("# plus tard\nvolume = \"3\"\ntheme = \"day\"\n")), *File);
+	TestTrue(TEXT("clé inconnue ignorée"), Read.Load(File) == FDroneUiPrefs::EFile::Good && !Read.bNight);
+	IFileManager::Get().DeleteDirectory(*Folder, false, true);
 	return true;
 }
 #endif
