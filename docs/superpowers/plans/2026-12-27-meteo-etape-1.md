@@ -109,6 +109,7 @@ pub enum ScenarioError {
     Syntax(String),                  // TOML illisible, champ inconnu ou absent
     Schema(u32),
     Later(&'static str),             // mode autre que `fixed`, ou plusieurs [[step]]
+    Id(IdError),                     // règle de `content-id`
     Range(&'static str),             // nom du champ hors bornes ou non fini
     Gusts,                           // rafales impossibles, voir A4
     TooStrong,                       // rafale + 3σu à 10 m ≥ 25 m/s
@@ -121,11 +122,13 @@ pub fn wind_vector(speed_mps: f64, from_deg: f64) -> DVec3;
 - `wind_vector = −vitesse·(sin a, cos a, 0)`.
 
 Essais :
-- [ ] `every_field_survives_a_round_trip` : `from_toml(to_toml(s)) == s`, avec et sans air, et avec 0,1 + 0,2 dans un champ.
-- [ ] `wind_comes_from_where_it_says`, à 1e-12 : 3 m/s de 240° → (2,598076211353315 ; 1,5 ; 0) ; de 0° → (0 ; −3 ; 0) ; de 90° → (−3 ; 0 ; 0).
-- [ ] `each_bound_is_refused_by_name` : pour chaque champ, juste sous et juste au-dessus de ses bornes, puis NaN et infini, `Range` avec son nom ; les bornes exactes passent.
-- [ ] `traps_are_refused` : champ inconnu, `schema = 2`, `mode = "random"`, deux étapes, température sans pression, `id = "../x"`, texte vide. Aucune panique.
-- [ ] `too_strong_is_refused` : turbulence 1, z0 0,03 m, vent 13 et rafale 18 acceptés (pointe de 24,74 m/s) ; vent 15 et rafale 20 refusés (27,77 m/s).
+- [x] `every_field_survives_a_round_trip` : `from_toml(to_toml(s)) == s`, avec et sans air, et avec 0,1 + 0,2 dans un champ.
+- [x] `wind_comes_from_where_it_says`, à 1e-12 : 3 m/s de 240° → (2,598076211353315 ; 1,5 ; 0) ; de 0° → (0 ; −3 ; 0) ; de 90° → (−3 ; 0 ; 0).
+- [x] `each_bound_is_refused_by_name` : pour chaque champ, juste sous et juste au-dessus de ses bornes, puis NaN et infini, `Range` avec son nom ; les bornes exactes passent.
+- [x] `traps_are_refused` : champ inconnu, `schema = 2`, `mode = "random"`, deux étapes, température sans pression, `id = "../x"`, texte vide. Aucune panique.
+- [x] `too_strong_is_refused` : turbulence 1, z0 0,03 m, vent 13 et rafale 18 acceptés (pointe de 24,74 m/s) ; vent 15 et rafale 20 refusés (27,77 m/s).
+
+Écarts : le refus des rafales est essayé ici (`accepted_and_refused_gusts`), et `dryden` est écrite dès cette tâche, car `TooStrong` en a besoin. Un identifiant mal écrit a sa variante, `Id`. La bibliothèque TOML accepte une graine au-delà de 2⁶³ − 1 : `Range("seed")` la refuse.
 
 ### Tâche A2 : vent moyen et air
 Fichiers : `src/mean.rs`, `src/air.rs` ; essais dans chaque fichier.
@@ -139,8 +142,8 @@ pub fn air(sample: &AirSample) -> (f64, f64);
 
 `air` : `T = t + 273,15` ; formules de la section 6 de la conception.
 
-- [ ] `profile_values`, à 1e-12, z0 = 0,03 : 0,6036274030724842 à 1 m et en dessous ; 0,7927451938550316 à 3 m ; 0,9147977119112117 à 6,096 m ; exactement 1 à 10 m ; 1,1891177907825472 à 30 m. Avec z0 = 2 m : 0 à 1 m.
-- [ ] `air_values`, à 1e-9 en relatif, à 101 325 Pa :
+- [x] `profile_values`, à 1e-12, z0 = 0,03 : 0,6036274030724842 à 1 m et en dessous ; 0,7927451938550316 à 3 m ; 0,9147977119112117 à 6,096 m ; exactement 1 à 10 m ; 1,1891177907825472 à 30 m. Avec z0 = 2 m : 0 à 1 m.
+- [x] `air_values`, à 1e-9 en relatif, à 101 325 Pa :
 
 | Température, humidité | ρ | Vitesse du son |
 |---|---|---|
