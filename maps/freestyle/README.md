@@ -1,7 +1,9 @@
 # Cartes de freestyle
 
 ## bando-freestyle
-**Non contrôlée, jamais volée.** Bâtiment abandonné en ruine pour un 5 pouces, sans parcours imposé, 160 × 125 m.
+**Jamais volée.** Déclarée en vol libre : `drone-map check` (règles 1.0.0, `5inch-6s`) ne signale aucun problème pour le départ, le relief et les câbles. Il ne juge pas l'intérêt du vol.
+
+ Bâtiment abandonné en ruine pour un 5 pouces, sans parcours imposé, 160 × 125 m.
 
 - **Usine** : 8 × 5 travées de 6 m, 6 étages, toit à 21 m. Angle sud-est effondré en terrasses, petit angle sud-ouest tombé, murs cassés à mi-hauteur.
 - **Tour** creuse carrée, 35 m : plongée par le sommet brisé, sortie en bas à partir du premier étage.
