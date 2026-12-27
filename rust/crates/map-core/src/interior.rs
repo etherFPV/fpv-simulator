@@ -3,7 +3,7 @@
 //! Dans le repère de la couche, l'origine est l'angle sud-ouest et z = 0 le sol fini. Chaque
 //! tirage est propre à un objet : en retirer un ne déplace pas les autres.
 use crate::document::{InteriorParams, Room};
-use crate::layout::{FABRIC, Object, PARQUET, PLASTER, STEEL, TILES, draw, mm, turned};
+use crate::layout::{FABRIC, LAMP, Object, PARQUET, PLASTER, STEEL, TILES, draw, mm, turned};
 use crate::shape::{self, Block};
 use crate::terrain::Rect;
 use dscol::Mesh;
@@ -25,6 +25,7 @@ const CLEAR_M: f64 = 1.0;
 const TABLE_M: [f64; 3] = [1.33, 0.56, 0.83];
 const CHAIR_M: [f64; 3] = [0.58, 0.43, 0.97];
 const SHELF_M: [f64; 3] = [1.1, 0.5, 2.14];
+const LAMP_M: [f64; 3] = [0.4, 0.4, 0.08];
 /// Place libre le long des grands côtés de la table : on passe dessous par là.
 const AISLE_M: f64 = 0.5;
 const TRIES: u32 = 12;
@@ -134,6 +135,10 @@ pub fn objects(layer: &str, seed: u64, p: &InteriorParams) -> BTreeMap<String, O
         all.insert(format!("{name}/sol"), floor);
         let roof = Object::mesh(plate(0.0, ROOF_M, PLASTER), at(ceiling), 0.0);
         all.insert(format!("{name}/plafond"), roof);
+        // Un peu dans le plafond : pas de fente entre les deux.
+        let lamp = shape::block(LAMP_M, LAMP);
+        let lamp = Object::mesh(lamp, at(mm(ceiling - LAMP_M[2] + 0.01)), 0.0);
+        all.insert(format!("{name}/plafonnier"), lamp);
         furnish(&mut all, &name, seed, p.furniture, room, door);
     }
     all

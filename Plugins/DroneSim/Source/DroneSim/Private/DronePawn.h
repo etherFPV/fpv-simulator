@@ -3,6 +3,7 @@
 
 #include "DroneLatency.h"
 #include "DroneRenderTest.h"
+#include "DroneSimLibrary.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
@@ -32,6 +33,8 @@ public:
 private:
 	void ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds);
 	void FlyDemo(UDroneSimSubsystem& Sim);
+	/** Manches vers le prochain point du parcours, dans une maison. */
+	void FollowRoute(const DsSeatState& State, double& Roll, double& Pitch, double& Height);
 
 	UPROPERTY()
 	TObjectPtr<UCameraComponent> Camera;
@@ -46,6 +49,11 @@ private:
 	double DemoTime = 0;
 	/** Gaz ajoutés peu à peu pour tenir l'altitude avec n'importe quel drone. */
 	double DemoTrim = 0;
+	/** Points à suivre dans une maison ; vide dehors. */
+	TArray<FVector> Route;
+	int32 NextPoint = 0;
+	bool bRouteDone = false;
+	int32 Photos = 0;
 	bool bCaptured = false;
 	double DemoEnd = 0;
 	/** Présent avec l'option -DroneLatence. */

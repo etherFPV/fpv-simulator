@@ -149,6 +149,7 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		Launch();
 		break;
 	case DS_EVENT_GATE:
+		++Crossings;
 		if (Event.data[1] > 0)
 		{
 			++Gates;

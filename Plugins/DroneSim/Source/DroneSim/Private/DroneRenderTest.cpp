@@ -1,6 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneRenderTest.h"
 
+#include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
@@ -20,7 +21,7 @@ static FString Summary(TArray<double>& Values)
 	return FString::Printf(TEXT("%.2f/%.2f/%.2f"), At(0.5), At(0.99), Values.Last());
 }
 
-bool FDroneRenderTest::Tick(AActor& Eye, const FBox& Scenery)
+bool FDroneRenderTest::Tick(AActor& Eye, const FBox& Scenery, const TArray<FVector>& Route)
 {
 	constexpr double Warm = 10, Length = 60;
 	const double Now = FPlatformTime::Seconds();
@@ -39,7 +40,16 @@ bool FDroneRenderTest::Tick(AActor& Eye, const FBox& Scenery)
 	const double Share = Elapsed < Warm ? Elapsed / Warm : FMath::Min((Elapsed - Warm) / Length, 1.0);
 	const FVector Middle = Scenery.GetCenter(), Half = Scenery.GetExtent();
 	constexpr double Around = 0.65;
-	if (Share < Around)
+	if (Route.Num() > 1)
+	{
+		// Quatre tours du parcours, en regardant autour de soi.
+		const double Turns = 4 * Share, Along = FMath::Frac(Turns) * Route.Num();
+		const int32 k = FMath::Min(int32(Along), Route.Num() - 1);
+		const FVector From = Route[k] + FVector(0, 0, k ? 0 : 1), To = Route[(k + 1) % Route.Num()] + FVector(0, 0, k + 1 < Route.Num() ? 0 : 1);
+		const FVector At = FMath::Lerp(From, To, Along - k);
+		Eye.SetActorLocationAndRotation(DroneSim::ToUnreal({ At.X, At.Y, At.Z }), FRotator(0, 360 * Turns, 0));
+	}
+	else if (Share < Around)
 	{
 		// Un tour du décor, de près, en montant.
 		const double Turn = UE_DOUBLE_TWO_PI * Share / Around;

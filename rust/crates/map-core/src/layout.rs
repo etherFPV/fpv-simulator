@@ -18,9 +18,11 @@ pub const PLASTER: u32 = 9;
 pub const PARQUET: u32 = 10;
 pub const TILES: u32 = 11;
 pub const FABRIC: u32 = 12;
-/// La dernière ligne est le verre, pas encore posé : ajouté en même temps pour ne changer les
+/// Le jeu allume une lumière sous chaque objet de ce matériau.
+pub const LAMP: u32 = 14;
+/// L'avant-dernière ligne est le verre, pas encore posé : ajouté en même temps pour ne changer les
 /// octets des cartes qu'une fois.
-pub const MATERIALS: [(f64, f64); 14] = [
+pub const MATERIALS: [(f64, f64); 15] = [
     (0.2, 0.7),
     (0.3, 0.5),
     (0.2, 0.7),
@@ -35,6 +37,7 @@ pub const MATERIALS: [(f64, f64); 14] = [
     (0.3, 0.5),
     (0.1, 0.8),
     (0.3, 0.4),
+    (0.2, 0.4),
 ];
 
 /// Arrondi au millimètre, sans zéro négatif.

@@ -27,11 +27,16 @@ public:
 	bool IsCable(uint64 ObjectId) const;
 	/** Boîte du décor et du parcours, sans le sol. */
 	const FBox& GetSceneryBox() const { return Scenery; }
+	/** Vrai si le départ est sous un plafond : ni ciel ni soleil n'y entrent. */
+	bool IsIndoors() const;
+	/** Départ, puis portiques dans l'ordre du parcours, en mètres. */
+	TArray<FVector> GetRoute() const;
 
 private:
 	void AddShape(const DsMesh& Mesh, uint32 Rank);
 	void AddCables(const DsMap& Map);
 	void AddSpeedLines(const FBox& Ground);
+	void AddLamp(const FBox& Lamp);
 
 	DsPackage* Package = nullptr;
 	DsPackageView View = {};

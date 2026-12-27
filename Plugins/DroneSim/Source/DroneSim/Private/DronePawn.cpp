@@ -27,6 +27,9 @@
 #include "Misc/Parse.h"
 #include "UnrealClient.h"
 
+/** Bornes d'exposition dans une maison : pièce sombre, puis pièce bien éclairée. */
+static constexpr float IndoorExposure[2] = { 2, 8 };
+
 static UDroneSimSubsystem* GetSim(const AActor& Actor)
 {
 	const UGameInstance* Game = Actor.GetGameInstance();
@@ -51,6 +54,17 @@ void ADronePawn::BeginPlay()
 {
 	Super::BeginPlay();
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneDemo"));
+	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map && Map->IsIndoors())
+	{
+		Route = Map->GetRoute();
+		// Une caméra d'intérieur ne s'adapte pas au noir complet : une pièce sans lampe reste noire.
+		Camera->PostProcessSettings.bOverride_AutoExposureMinBrightness = true;
+		Camera->PostProcessSettings.AutoExposureMinBrightness = IndoorExposure[0];
+		Camera->PostProcessSettings.bOverride_AutoExposureMaxBrightness = true;
+		Camera->PostProcessSettings.AutoExposureMaxBrightness = IndoorExposure[1];
+		Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
+		Camera->PostProcessSettings.AutoExposureBias = -0.5f;
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("DroneLatence")))
 	{
 		Latency = MakeUnique<FDroneLatency>();
@@ -78,7 +92,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 		{
 			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_RENDU sans carte : %s"), Map ? *Map->GetError() : TEXT("option -DroneCarte absente"));
 		}
-		if (!Map || !Map->GetView() || RenderTest->Tick(*this, Map->GetSceneryBox()))
+		if (!Map || !Map->GetView() || RenderTest->Tick(*this, Map->GetSceneryBox(), Route))
 		{
 			FPlatformMisc::RequestExit(false);
 		}
@@ -161,6 +175,39 @@ void ADronePawn::ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds)
 	Sim.SetKeyboard(Channels);
 }
 
+void ADronePawn::FollowRoute(const DsSeatState& S, double& Roll, double& Pitch, double& Height)
+{
+	/** Chaque passage est traversé de cette longueur, à plat : la table fait 56 cm de profondeur. */
+	constexpr double Beyond = 0.6;
+	const FVector At(S.position_m[0], S.position_m[1], S.position_m[2]), Speed(S.velocity_mps[0], S.velocity_mps[1], S.velocity_mps[2]);
+	// D'abord monter à la hauteur du premier portique, au-dessus du départ.
+	FVector Wanted = (Route[0] - At) * 1.5;
+	Height = Route[1].Z;
+	if (NextPoint > 0)
+	{
+		const FVector Back = Route[NextPoint - 1], Goal = Route[NextPoint];
+		const double Length = FMath::Max(0.1, FVector::DistXY(Goal, Back));
+		const FVector Along = (Goal - Back).GetSafeNormal2D();
+		const double Done = (At - Back).Dot(Along);
+		const FVector Aside = Back + Along * Done - At;
+		Wanted = Along * 1.2 + Aside * 1.5;
+		Height = NextPoint == 1 ? Goal.Z : FMath::Lerp(Back.Z, Goal.Z, FMath::Clamp((Done - Beyond) / FMath::Max(0.1, Length - 2 * Beyond), 0.0, 1.0));
+		if (Done > Length + Beyond)
+		{
+			bRouteDone |= NextPoint + 1 == Route.Num();
+			NextPoint = FMath::Min(NextPoint + 1, Route.Num() - 1);
+		}
+	}
+	else if (FMath::Abs(Height - At.Z) < 0.12)
+	{
+		++NextPoint;
+	}
+	const FVector Ahead = FVector(GetActorForwardVector().X, -GetActorForwardVector().Y, 0).GetSafeNormal(), Left(-Ahead.Y, Ahead.X, 0);
+	auto Lean = [&](const FVector& Axis) { return FMath::Clamp(0.5 * (Wanted - Speed).Dot(Axis), -0.4, 0.4); };
+	Pitch = Lean(Ahead);
+	Roll = -Lean(Left);
+}
+
 /** Vol sans pilote, pour les essais : décollage, premier portique, puis le mur du fond. */
 void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 {
@@ -181,10 +228,15 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	}
 	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
 	const bool bClimb = S.armed && Elapsed > 0.5;
-	const double Climb = 1.5 * (Sim.GetFirstGateHeight() - S.position_m[2]) - S.velocity_mps[2];
+	double Roll = 0, Pitch = Elapsed > 4 && !Latency ? 0.35 : 0, Height = Sim.GetFirstGateHeight();
+	if (Route.Num() > 1)
+	{
+		FollowRoute(S, Roll, Pitch, Height);
+	}
+	const double Climb = 1.5 * (Height - S.position_m[2]) - S.velocity_mps[2];
 	DemoTrim = bClimb ? FMath::Clamp(DemoTrim + 60 * GetWorld()->GetDeltaSeconds() * Climb, -100.0, 150.0) : 0;
 	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + DemoTrim + 120 * Climb, 1050, 1600)) : 1000;
-	const uint16 Channels[16] = { 1500, Stick(Elapsed > 4 && !Latency ? 0.35 : 0), Gas, 1500, uint16(DemoTime > 0 ? 2000 : 1000), 2000,
+	const uint16 Channels[16] = { Stick(Roll), Stick(Pitch), Gas, 1500, uint16(DemoTime > 0 ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
 	Sim.SetKeyboard(Channels);
 	if (Latency)
@@ -206,7 +258,21 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		const FVector At = GetActorTransform().InverseTransformPosition(View.Location);
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CAMERA proche_cm=%.2f champ=%.1f x_cm=%.1f z_cm=%.1f"), View.GetFinalPerspectiveNearClipPlane(), View.FOV, At.X, At.Z);
 	}
-	if (Sim.GetGates() > 0 && Sim.GetImpacts() > 0 && DemoEnd == 0)
+	if (Route.Num() > 1)
+	{
+		// Une image à chaque passage, et la fin après le dernier.
+		if (Photos < Sim.GetCrossings() && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+		{
+			++Photos;
+			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *FString::Printf(TEXT("-%d.png"), Photos)), false, false);
+		}
+		if (DemoEnd == 0 && bRouteDone)
+		{
+			DemoEnd = Elapsed + 0.3;
+			UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_PARCOURS portiques=%d traversees=%d chocs=%d secondes=%.1f"), Sim.GetGates(), Sim.GetCrossings(), Sim.GetImpacts(), Elapsed);
+		}
+	}
+	else if (Sim.GetGates() > 0 && Sim.GetImpacts() > 0 && DemoEnd == 0)
 	{
 		// Option de mise au point : secondes de vol après le premier choc.
 		double After = 1;
@@ -307,7 +373,14 @@ void ADroneGameMode::StartPlay()
 	FString Folder;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Folder, /*bShouldStopOnSeparator=*/false))
 	{
-		World->SpawnActor<ADroneGeneratedMap>()->Load(Folder);
+		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+		Map->Load(Folder);
+		if (Map->IsIndoors())
+		{
+			// Sans Lumen, la lumière du ciel traverserait les murs. Aucune fenêtre pour l'instant.
+			Sky->GetLightComponent()->SetVisibility(false);
+			Sun->GetLightComponent()->SetVisibility(false);
+		}
 	}
 	else
 	{

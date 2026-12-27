@@ -229,7 +229,7 @@ fn bad_documents_are_refused_with_their_place() {
 fn reference_map_never_changes() {
     let room = include_str!("../../../../maps/tests/piece.json");
     let room: Value = serde_json::from_str(room).unwrap();
-    for (d, expected) in [(ring(), "49f778c03fcfb396"), (room, "23a4123fc5367306")] {
+    for (d, expected) in [(ring(), "cfa3db3f15c65713"), (room, "2840c7409b3d647f")] {
         let b = made(&d).unwrap();
         assert_eq!(b, made(&d).unwrap());
         let course = b.course.to_json().unwrap();

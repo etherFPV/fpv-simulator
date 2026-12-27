@@ -272,6 +272,20 @@ fn a_turned_house_on_hills_keeps_its_shape() {
 }
 
 /// Une chaise retirée, ou moins de meubles, ne déplace rien d'autre.
+/// Une lampe par pièce, collée au plafond, et que l'on peut retirer sans rien ouvrir.
+#[test]
+fn each_room_has_one_lamp_under_its_ceiling() {
+    let b = made(&house([8.0, 5.0], json!({})));
+    let lamps = blocks(&b, |k| k.ends_with("/plafonnier"));
+    assert_eq!(lamps.len(), 2);
+    for (lamp, boxes) in &lamps {
+        let top = lamp.position[2] + boxes[0][1][2];
+        assert!((top - (FLOOR_M + 2.5 + 0.01)).abs() < 1e-6, "{top}");
+        let under = lamp.position[2] + boxes[0][0][2] - FLOOR_M;
+        assert!(under > 2.4, "{under}");
+    }
+}
+
 #[test]
 fn removing_furniture_moves_nothing_else() {
     let d = piece();

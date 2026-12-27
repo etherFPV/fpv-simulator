@@ -39,6 +39,8 @@ public:
 
 	/** Portiques passés et chocs depuis le lancement. */
 	int32 GetGates() const { return Gates; }
+	/** Portiques traversés, dans un sens ou dans l'autre. */
+	int32 GetCrossings() const { return Crossings; }
 	int32 GetImpacts() const { return Impacts; }
 
 	/** Avertissement permanent sur la carte, ou vide. */
@@ -62,6 +64,7 @@ private:
 	DsRadioState Radio = {};
 	bool bHasState = false;
 	int32 Gates = 0;
+	int32 Crossings = 0;
 	int32 Impacts = 0;
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
