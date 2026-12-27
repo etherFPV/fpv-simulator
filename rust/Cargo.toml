@@ -12,7 +12,6 @@ publish = false
 
 [workspace.dependencies]
 blake3 = "1.8"
-bytemuck = { version = "1.25", features = ["derive"] }
 evdev = "0.13"
 glam = "0.33"
 libc = "0.2"

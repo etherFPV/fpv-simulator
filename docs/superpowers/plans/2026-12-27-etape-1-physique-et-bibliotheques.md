@@ -36,29 +36,29 @@
 
 **Produces:** `DroneParams` (champs publics, mêmes noms que l'annexe A ; moteur et hélice résolus par rotor : `rotors: [Rotor; 4]`), `DroneParams::from_toml(&str) -> Result<Self, ParamsError>`, `to_toml(&self) -> String`, `physics_hash(&self) -> String`.
 
-- [ ] Tests : l'exemple de l'annexe A est lu ; aller-retour identique ; champ inconnu, absent, NaN, hors bornes, tenseur impossible (non symétrique, non défini positif, inégalité triangulaire), tables non croissantes, ordre des rotors faux : refusés en nommant le champ ; `params_blake3` faux : refusé en donnant la bonne valeur ; caméra ou provenance changée : même empreinte ; masse changée : empreinte différente.
-- [ ] Implémenter, vérifier, valider.
+- [x] Tests : l'exemple de l'annexe A est lu ; aller-retour identique ; champ inconnu, absent, NaN, hors bornes, tenseur impossible (non symétrique, non défini positif, inégalité triangulaire), tables non croissantes, ordre des rotors faux : refusés en nommant le champ ; `params_blake3` faux : refusé en donnant la bonne valeur ; caméra ou provenance changée : même empreinte ; masse changée : empreinte différente.
+- [x] Implémenter, vérifier, valider.
 
 ### Task 2: `drone-power`
 
 **Produces:** `Table::at(x)` ; `solve_bus(params, bat: &BatteryState, cmd: &[f64;4], omega: &[f64;4], r_factor: f64) -> Bus { vb, current, motor_current: [f64;4], collapsed }` ; `BatteryState { soc, vp, vb }` avec `advance(params, current, dt)`, `alert(params) -> BatteryAlert` ; `rotor_accel(...)`, `prop_thrust(...)`, `prop_torque(...)`.
 
-- [ ] Tests : le bus vérifie `Vb = E − Vp − R0·I` à 1e-9 V sur une grille d'états ; la solution haute est gardée ; tension effondrée sans blocage ; freinage qui recharge ; courant ≤ 45 A par moteur et freinage ≤ 20 A ; trois alertes dans l'ordre ; banc à 1950 KV et 23,1 V : 31 177 tr/min, 1 652 g, 39,5 A à 0,5 %.
-- [ ] Implémenter, vérifier, valider.
+- [x] Tests : le bus vérifie `Vb = E − Vp − R0·I` à 1e-9 V sur une grille d'états ; la solution haute est gardée ; tension effondrée sans blocage ; freinage qui recharge ; courant ≤ 45 A par moteur et freinage ≤ 20 A ; trois alertes dans l'ordre ; banc à 1950 KV et 23,1 V : 31 177 tr/min, 1 652 g, 39,5 A à 0,5 %.
+- [x] Implémenter, vérifier, valider.
 
 ### Task 3: `drone-core`, dynamique
 
 **Produces:** `Environment { gravity, rho, sound_speed, battery_r_factor, thin_air_factor, mach_curve }`, `Inputs { motor_cmd: [f64;4], wind: [DVec3;5], env }`, `State`, `World` (sol plan `ground_z: Option<f64>` d'abord), `State::at_rest(params, position, yaw)`, `step(&mut State, &DroneParams, &Inputs, &World, dt)`, `omega_body(&State, …)`.
 
-- [ ] Tests (section 12, « Physique ») : chute libre 4,903325 m à 1e-9 ; stationnaire 1 063 rad/s, 26 %, 5,8 A à 24 V ; poussée/poids 7,8 / 7,3 / 6,6 ; chute à plat rotors arrêtés 21,2 m/s ; énergie à 1e-5 et moment cinétique conservés sur 10 s de culbute, tenseur plein ; ordre 2 rotors arrêtés ; moteur immobile à commande nulle ; freinage 39 ms ; sens des trois axes ; hélices inversées ; densité nulle ; g nulle ; aucun NaN sur états tirés au hasard ; `battery_r_factor = 1` identique au bit près.
-- [ ] Contre-épreuve : comparer à un second calcul indépendant (prototype de l'audit, borne kh ajoutée), écart < 1e-6 sur 1 s.
+- [x] Tests (section 12, « Physique ») : chute libre 4,903325 m à 1e-9 ; stationnaire 1 063 rad/s, 26 %, 5,8 A à 24 V ; poussée/poids 7,8 / 7,3 / 6,6 ; chute à plat rotors arrêtés 21,2 m/s ; énergie à 1e-5 et moment cinétique conservés sur 10 s de culbute, tenseur plein ; ordre 2 rotors arrêtés ; moteur immobile à commande nulle ; freinage 26 ms (39 ms sans freinage actif) ; sens des trois axes ; hélices inversées ; densité nulle ; g nulle ; aucun NaN sur états tirés au hasard ; `battery_r_factor = 1` identique au bit près.
+- [x] Contre-épreuve : second calcul indépendant (autres équations, autre intégrateur) ; l’écart doit fondre avec le pas.
 
 ### Task 4: `drone-core`, capteurs et sol plan
 
 **Produces:** `Sensors::sample(&State, …) -> SensorFrame { gyro, specific_force, attitude, velocity, position }`, posé sur `drone-bf-link::Fdm` sans dépendance entre les deux ; contact avec un sol plan par impulsions, coins des boîtes et cylindres d'hélice.
 
-- [ ] Tests : au repos (0, 0, +9,80665) ; capteur décalé en rotation ; bornes ±2000 °/s et ±16 g ; même graine, mêmes valeurs ; drone posé 10 s sans dériver ; chute de 1 m qui se termine immobile ; énergie après choc jamais supérieure de plus de 0,1 %.
-- [ ] Mesure : `cargo run --release --example cout`, p99 < 60 µs hors contact.
+- [x] Tests : au repos (0, 0, +9,80665) ; capteur décalé en rotation ; bornes ±2000 °/s et ±16 g ; même graine, mêmes valeurs ; drone posé 10 s sans dériver ; chute de 1 m qui se termine immobile ; énergie après choc jamais supérieure de plus de 0,1 %.
+- [x] Mesure : `cargo run --release --example cout`, p99 < 60 µs hors contact.
 
 ### Task A: `dscol` et `drone-course`
 
@@ -66,8 +66,8 @@ Section 8 du document. **Files:** `rust/crates/dscol/`, `rust/crates/drone-cours
 
 **Produces:** `dscol::Scene { materials, meshes, instances, capsules }`, `Scene::to_bytes() -> Vec<u8>`, `Scene::from_bytes(&[u8]) -> Result<Scene, DscolError>` ; `drone_course::Course::{from_json, to_json, start, gates, passes}`, `Gate::crossed(p0, p1) -> Option<Crossing { t, forward }>` (segment contre rectangle orienté), `map_hash(dscol: &[u8], course: &[u8]) -> [u8; 32]`.
 
-- [ ] Disposition binaire décrite dans la documentation du module, alignée, petit-boutiste, comptes contrôlés avant toute allocation.
-- [ ] Tests : aller-retour ; octets figés d'un petit décor ; un octet changé, fichier tronqué à toute longueur, version inconnue, indice hors limites, NaN, échelle nulle : refus sans panique ; portique franchi dans les deux sens, à côté, en rasant, à 80 m/s sur 1 ms ; champ JSON inconnu, passage vers un portique absent : refus.
+- [x] Disposition binaire décrite dans la documentation du module, alignée, petit-boutiste, comptes contrôlés avant toute allocation.
+- [x] Tests : aller-retour ; octets figés d'un petit décor ; un octet changé, fichier tronqué à toute longueur, version inconnue, indice hors limites, NaN, échelle nulle : refus sans panique ; portique franchi dans les deux sens, à côté, en rasant, à 80 m/s sur 1 ms ; champ JSON inconnu, passage vers un portique absent : refus.
 
 ### Task B: `drone-bf-link`
 

@@ -9,8 +9,8 @@ rho_ref_kg_m3 = 1.225       # air de référence de kf et kq
 drone_id = "drone/generic-5in-6s"
 drone_rev = 3
 generator = "drone-calc 0.1.0"
-sheet_blake3 = "…"
-params_blake3 = "…"
+sheet_blake3 = ""
+params_blake3 = "637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8"
 
 [body]
 mass_kg = 0.70

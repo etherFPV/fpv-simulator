@@ -11,4 +11,5 @@ publish.workspace = true
 [dependencies]
 blake3.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# `float_roundtrip` : sans lui, un nombre relu peut différer du nombre écrit.
+serde_json = { workspace = true, features = ["float_roundtrip"] }

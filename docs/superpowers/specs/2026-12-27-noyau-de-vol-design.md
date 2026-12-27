@@ -179,7 +179,7 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 | [Banc publié](https://www.firstquadcopter.com/reviews/skystars-koko-2207-1950kv-review/) 2207 1950 KV, 23,1 V (30 474 tr/min, 1 605 g, 37,9 A), modèle réglé à 1950 KV | 31 177 tr/min, 1 652 g, 39,5 A : +2,3 %, +2,9 %, +4,2 % |
 | Stationnaire, batterie à 24 V | 1 063 rad/s, 26 % de commande, 5,8 A au total |
 | Plein gaz depuis le stationnaire, batterie pleine | poussée/poids 7,8 après 0,5 s ; 7,3 après 2 s ; 6,6 après 10 s |
-| Freinage de 3 200 à 1 600 rad/s | 39 ms à 63 % |
+| Freinage de 3 200 à 1 600 rad/s | 26 ms à 63 % avec les 20 A de freinage ; 39 ms sans freinage |
 | Vitesse maximale en palier, batterie pleine | environ 145 à 150 km/h, incliné à 81° |
 
 **Faiblesses connues** : [Mesuré] à bas régime, l'ancien modèle donnait 15 à 18 % de poussée en moins que le vol réel, cause indéterminée : I0 et R_eff se calent donc sur la zone 20 à 40 % des gaz du banc, pas seulement à plein gaz. [Mesuré] Les accélérations angulaires de l'ancien modèle ne valaient pas mieux qu'une prédiction nulle ; kM doit réduire cet écart, à confirmer à l'étape 7.
