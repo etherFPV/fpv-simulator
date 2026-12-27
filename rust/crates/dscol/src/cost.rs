@@ -206,19 +206,10 @@ struct LargeTriangles<'a> {
 
 impl<'a> LargeTriangles<'a> {
     fn new(scene: &'a Scene, small: Counts, most_small: usize) -> Self {
-        let mut small = vec![small];
-        while small.len() <= LEVELS {
-            let mut wider = Counts::default();
-            for (cell, n) in &small[small.len() - 1] {
-                let most = wider.entry(cell.map(|c| c >> 1)).or_insert(0);
-                *most = (*most).max(*n);
-            }
-            small.push(wider);
-        }
         Self {
             scene,
             axes: scene.instances.iter().map(axes).collect(),
-            small,
+            small: vec![small],
             most_small,
             apart: vec![],
             spread: 0,
@@ -275,16 +266,30 @@ impl<'a> LargeTriangles<'a> {
         if self.fits(&list, self.most_small) {
             return Ok(());
         }
-        let far = list.iter().fold(CELL_M, |far, &t| {
-            let [low, high] = self.bounds(t);
-            // Un sommet qui n'est plus un nombre vaut une étendue sans fin.
-            let end = |x: &f64| if x.is_nan() { f64::INFINITY } else { x.abs() };
-            low.iter().chain(&high).map(end).fold(far, f64::max)
-        });
+        // La plus grande taille de chaque classe, en passant.
+        let (mut far, mut largest) = (CELL_M, [0.0f64; 32]);
+        for &t in &list {
+            let bounds = self.bounds(t);
+            for x in bounds.iter().flatten() {
+                // Un sommet qui n'est plus un nombre vaut une étendue sans fin.
+                far = far.max(if x.is_nan() { f64::INFINITY } else { x.abs() });
+            }
+            let size = extent(&bounds);
+            let largest = &mut largest[class(size)];
+            *largest = largest.max(size);
+        }
         if far > MAX_EXTENT_M {
             return Err(DscolError::TooLong);
         }
-        let list = self.crowded(list);
+        let list = self.crowded(list, &largest);
+        while self.small.len() <= LEVELS {
+            let mut wider = Counts::default();
+            for (cell, n) in &self.small[self.small.len() - 1] {
+                let most = wider.entry(cell.map(|c| c >> 1)).or_insert(0);
+                *most = (*most).max(*n);
+            }
+            self.small.push(wider);
+        }
         // Cube centré sur l'origine : ses moitiés successives tombent sur les cases de 25 cm.
         let mut half = CELL_M;
         while half < far + REACH_M {
@@ -296,27 +301,14 @@ impl<'a> LargeTriangles<'a> {
     /// Écarte les tailles de triangle bien réparties, et note le plus qu'elles puissent mettre
     /// ensemble dans un bloc de côté `b`. Un triangle de taille `s` qui touche un bloc a son
     /// centre dans un cube de côté `s + b`, donc dans 8 cases de ce côté au plus.
-    fn crowded(&mut self, list: Vec<Large>) -> Vec<Large> {
-        let classes: Vec<_> = list
-            .iter()
-            .map(|&t| {
-                let [low, high] = self.bounds(t);
-                let middle = [0, 1, 2].map(|k| low[k] + high[k]);
-                let size = extent(&[low, high]);
-                (middle, size, class(size) as u8)
-            })
-            .collect();
-        let mut largest = [0.0f64; 32];
-        for (_, size, class) in &classes {
-            let largest = &mut largest[*class as usize];
-            *largest = largest.max(*size);
-        }
+    fn crowded(&mut self, list: Vec<Large>, largest: &[f64; 32]) -> Vec<Large> {
         let mut counts: [Counts; 32] = Default::default();
-        for (&t, (middle, _, class)) in list.iter().zip(&classes) {
-            let class = *class as usize;
+        for &t in &list {
+            let [low, high] = self.bounds(t);
+            let class = class(extent(&[low, high]));
             // Un peu plus : l'arrondi ne doit pas faire manquer un triangle.
             let side = 1.001 * (largest[class] + CELL_M + 2.0 * REACH_M);
-            let cell = middle.map(|x| (x / (2.0 * side)).floor() as i32);
+            let cell = [0, 1, 2].map(|k| ((low[k] + high[k]) / (2.0 * side)).floor() as i32);
             *counts[class].entry(cell).or_insert(0) += weight(&[t]) as u32;
         }
         let most = |c: &Counts| {
@@ -342,12 +334,11 @@ impl<'a> LargeTriangles<'a> {
             dropped[class as usize] = true;
         }
         self.spread = spread;
-        let (apart, kept): (Vec<_>, Vec<_>) = list
+        let (apart, kept) = list
             .into_iter()
-            .zip(classes)
-            .partition(|(_, (_, _, class))| dropped[*class as usize]);
-        self.apart = apart.into_iter().map(|(t, _)| t).collect();
-        kept.into_iter().map(|(t, _)| t).collect()
+            .partition(|&t| dropped[class(extent(&self.bounds(t)))]);
+        self.apart = apart;
+        kept
     }
 
     /// Une seule case : `list` est ce qui touche son bloc. Ici, le compte est exact.
