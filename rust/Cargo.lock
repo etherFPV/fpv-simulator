@@ -842,6 +842,7 @@ version = "0.1.0"
 dependencies = [
  "content-id",
  "glam",
+ "rand_chacha",
  "serde",
  "toml",
 ]

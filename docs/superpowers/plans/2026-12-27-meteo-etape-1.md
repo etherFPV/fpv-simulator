@@ -177,13 +177,13 @@ Règles fixes :
 4. Horizontale : amplitude `2/√64`, direction (−sin θ, cos θ). Verticale : amplitude `√(2/64)`. Phase : `2π·u`.
 5. Vent turbulent : `σu(z)` sur x et y, `σw` sur z. `σw = turbulence·0,1·U10·profile(6,096)`, `σu(z) = σw·dryden(z).2`.
 
-- [ ] `dryden_values`, à 1e-9 en relatif : à 3 m, 23,05480061160221 m, 3,048 m et 1,9629781673305167 ; à 10 m, 67,365951224315 m, 10 m et 1,888629702262482 ; à 400 m, mêmes valeurs qu'à 304,8 m, dont un rapport de 1.
-- [ ] `variance_matches` : 100 graines, 1 000 positions tirées dans un carré de 10 km. Moyenne des variances de chaque axe à 5 % de 1. Prototype : 0,989 à 0,999, erreur type 0,4 %.
-- [ ] `coherence_along_the_wind` : 100 graines, corrélation moyenne entre deux points séparés le long de x, à 0,05 près. u : `e^(−r/Lu)` à 1, 5 et 20 m, soit 0,958, 0,805 et 0,420. w : `e^(−r/Lw)·(1 − r/(2Lw))` à 1, 5 et 10 m, soit 0,602, 0,035 et −0,024. Tolérance : écart dû à la coupure (0,025 au plus) et trois erreurs types (0,024).
-- [ ] `spectrum_by_octave` : part de variance entre 0,25, 0,5, 1, 2, 4 et 8 fois 1/L, moyenne sur 400 graines, calculée depuis la liste des ondes. À 10 % de la théorie, seuil de la conception. u, cumul `(2/π)·atan x` : 0,139, 0,205, 0,205, 0,139 et 0,077. w, cumul `(2·atan x − x/(1 + x²))/π` : 0,087, 0,173, 0,237, 0,192 et 0,113. Prototype : 5 % d'écart au plus.
-- [ ] `neighbours_differ_a_little` : écart efficace de w entre deux points à 15,6 cm, sur 100 graines : 0,259·σw à 10 % près. Ce n'est pas la valeur de Dryden : voir le constat 6.
-- [ ] `same_seed_same_bits` : deux champs de même graine, bits égaux ; graine suivante, vent différent.
-- [ ] Vérifié en cassant la règle : F remplacé par `1 − s`, puis mélange retiré. Un essai échoue à chaque fois ; sinon, l'écrire ici.
+- [x] `dryden_values`, à 1e-9 en relatif : à 3 m, 23,05480061160221 m, 3,048 m et 1,9629781673305167 ; à 10 m, 67,365951224315 m, 10 m et 1,888629702262482 ; à 400 m, mêmes valeurs qu'à 304,8 m, dont un rapport de 1.
+- [x] `variance_matches` : 100 graines, 1 000 positions tirées dans un carré de 10 km. Moyenne des variances de chaque axe à 5 % de 1. Prototype : 0,989 à 0,999, erreur type 0,4 %.
+- [x] `coherence_along_the_wind` : 100 graines, corrélation moyenne entre deux points séparés le long de x, à 0,05 près. u : `e^(−r/Lu)` à 1, 5 et 20 m, soit 0,958, 0,805 et 0,420. w : `e^(−r/Lw)·(1 − r/(2Lw))` à 1, 5 et 10 m, soit 0,602, 0,035 et −0,024. Tolérance : écart dû à la coupure (0,025 au plus) et trois erreurs types (0,024).
+- [x] `spectrum_by_octave` : part de variance entre 0,25, 0,5, 1, 2, 4 et 8 fois 1/L, moyenne sur 400 graines, calculée depuis la liste des ondes. À 10 % de la théorie, seuil de la conception. u, cumul `(2/π)·atan x` : 0,139, 0,205, 0,205, 0,139 et 0,077. w, cumul `(2·atan x − x/(1 + x²))/π` : 0,087, 0,173, 0,237, 0,192 et 0,113. Prototype : 5 % d'écart au plus.
+- [x] `neighbours_differ_a_little` : écart efficace de w entre deux points à 15,6 cm, sur 100 graines : 0,259·σw à 10 % près. Ce n'est pas la valeur de Dryden : voir le constat 6.
+- [x] `same_seed_same_bits` : deux champs de même graine, bits égaux ; graine suivante, vent différent.
+- [x] Vérifié en cassant la règle : F remplacé par `1 − s`, puis mélange retiré. Trois essais statistiques échouent à chaque fois. Directions sur 2π au lieu de π : seul `golden_wind` le voit, car les moyennes ne changent pas.
 
 ### Tâche A4 : rafales
 Fichier : `src/gust.rs`.
@@ -197,14 +197,15 @@ impl Gusts {
 ```
 
 - `spacing_m = wind_mps·gust_interval_s`. Une rafale par case `c = ⌊s/spacing⌋`, qui commence à `r·(spacing − length)`, avec `r = (splitmix64(seed ^ c as u64) >> 11)·2⁻⁵³`. Jamais deux rafales superposées, espacement moyen exact, calcul direct à toute abscisse, sans état.
+- La graine est mélangée une première fois par `splitmix64` : sinon, deux graines voisines auraient les mêmes rafales, dans d'autres cases (`neighbour_seeds_have_their_own_gusts`).
 - `splitmix64` : 5 lignes, algorithme public. Relancer ChaCha à chaque point coûterait plus.
 - Force : `(gust_mps − wind_mps)·profile(z)`, dans le sens du vent.
 - Aucune rafale si `gust_mps == wind_mps`. Refus `Gusts` : `gust_mps < wind_mps` ; `wind_mps < 1` avec une rafale ; `spacing_m < 1,5·length_m`.
 
-- [ ] `splitmix_reference` : `splitmix64(0) = 0xe220a8397b1dcdaf`.
-- [ ] `gusts_never_overlap_and_never_jump` : de −50 à +50 km, pas de 1 cm, espacement 140 m, longueur 40 m. Forme de 0 à 1 ; écart entre deux pas sous `π·0,01/40` ; une seule rafale par case, y compris à gauche de zéro.
-- [ ] `average_wind_includes_gusts` : moyenne de la forme sur 100 km égale à 40/(2·140) = 0,142857, à 0,5 % près.
-- [ ] `accepted_and_refused` : 1 m/s, 60 s et 40 m acceptés (cas exact de Brume) ; 1 m/s, 59 s et 40 m refusés.
+- [x] `splitmix_reference` : `splitmix64(0) = 0xe220a8397b1dcdaf`.
+- [x] `gusts_never_overlap_and_never_jump` : de −50 à +50 km, pas de 1 cm, espacement 140 m, longueur 40 m. Forme de 0 à 1 ; écart entre deux pas sous `π·0,01/40` ; une seule rafale par case, y compris à gauche de zéro.
+- [x] `average_wind_includes_gusts` : moyenne de la forme sur 100 km égale à 40/(2·140) = 0,142857, à 0,5 % près.
+- [x] `accepted_and_refused` : 1 m/s, 60 s et 40 m acceptés (cas exact de Brume) ; 1 m/s, 59 s et 40 m refusés.
 
 ### Tâche A5 : assemblage
 Fichiers : `src/lib.rs`, `tests/weather.rs`, `tests/no_alloc.rs`.
@@ -235,13 +236,17 @@ impl Weather {
 
 Écart avec l'exemple du contrat, où `step` avance le temps : ici, le vent est une fonction pure et le compteur appartient à `Sim`. Le vol et l'affichage lisent ainsi le même objet, sans copie ni verrou.
 
-- [ ] `calm_is_exactly_zero` : bits de `DVec3::ZERO` pour un scénario calme, et pour `shelter = 1` avec 10 m/s.
-- [ ] `never_above_25` : vent 13, rafale 18, `turbulence = 1`, 100 graines, 1 000 positions et instants, hauteurs de 0 à 500 m. Norme de 25 + 1e-9 au plus, jamais NaN. La borne est atteinte au moins une fois.
-- [ ] `field_moves_with_the_wind` : sans rafale, à 10 m : `wind(t, p)` égale `wind(0, p − U·t)` à 1e-9 près, après 10 min puis 10 h.
-- [ ] `hubs_stay_coherent_after_ten_minutes` : écart efficace entre deux moyeux sur la minute 10 égal à celui de la minute 0, à 15 % près, moyenne de 100 graines.
-- [ ] `smooth_from_step_to_step` : à 6 m/s de vent, drone immobile, deux pas voisins diffèrent de 0,05 m/s au plus. Prototype : 0,027 m/s.
-- [ ] `golden_wind` : 5 valeurs écrites, pour `venteux` et la graine 48213, à 1e-9 en relatif. L'échec dit d'augmenter `PHYSICS_VERSION`.
-- [ ] `wind_allocates_nothing` : compteur d'allocations, comme `drone-runtime/tests/no_alloc.rs`.
+- [x] `calm_is_exactly_zero` : bits de `DVec3::ZERO` pour un scénario calme, et pour `shelter = 1` avec 10 m/s.
+- [x] `never_above_25` : vent 13, rafale 18, `turbulence = 1`, 100 graines, 1 000 positions et instants, hauteurs de 0 à 500 m. Norme de 25 + 1e-9 au plus, jamais NaN. La borne est atteinte au moins une fois.
+- [x] `field_moves_with_the_wind` : sans rafale, à 10 m : `wind(t, p)` égale `wind(0, p − U·t)` à 1e-9 près, après 10 min puis 10 h.
+- [x] `hubs_stay_coherent_after_ten_minutes` : écart efficace entre deux moyeux sur la minute 10 égal à celui de la minute 0, à 15 % près, moyenne de 100 graines.
+- [x] `smooth_from_step_to_step` : à 6 m/s de vent, drone immobile, deux pas voisins diffèrent de 0,05 m/s au plus. Prototype : 0,027 m/s.
+- [x] `golden_wind` : 5 valeurs écrites, pour `venteux` et la graine 48213, à 1e-9 en relatif. L'échec dit d'augmenter `PHYSICS_VERSION`.
+- [x] `wind_allocates_nothing` : compteur d'allocations, comme `drone-runtime/tests/no_alloc.rs`.
+
+Ajouts : `a_gust_adds_its_strength_along_the_wind` (6 puis 9 m/s à 10 m), `shelter_and_start_height`, `many_seeds_give_the_expected_mean_and_spread` (4,76 m/s à 3 m ; écarts types de 1,077 et 0,549 m/s, à 5 %). `Weather::new` refuse aussi un scénario impossible construit sans passer par un texte. A3, A4 et A5 vont dans un seul commit : seules, les deux premières seraient du code inutilisé.
+
+25 règles cassées une par une : chacune est maintenant vue par au moins un essai. Au premier passage, le rapport σu/σw n'était vu que par `golden_wind` : essai ajouté. Une autre, vue par aucun essai, a montré un calcul en double (hauteur minimale), retiré. Une seule, les directions sur 2π, n'est vue que par `golden_wind`.
 
 ### Tâche A6 : comparaison à du vent réel
 Fichiers : `examples/comparer.rs` et `docs/etudes/2026-12-27-meteo-turbulence.md`. Les données restent hors du dépôt ; adresse, taille et empreinte sont écrites dans l'étude.

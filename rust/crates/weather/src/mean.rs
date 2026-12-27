@@ -1,7 +1,7 @@
 /// Hauteur où les vents d'un scénario sont donnés.
 pub(crate) const REFERENCE_M: f64 = 10.0;
 /// En dessous, le vent ne change plus.
-pub(crate) const LOWEST_M: f64 = 1.0;
+const LOWEST_M: f64 = 1.0;
 
 /// Vent moyen à cette hauteur, divisé par celui à 10 m. Nul sous la rugosité.
 pub(crate) fn profile(height_m: f64, roughness_m: f64) -> f64 {

@@ -11,5 +11,6 @@ publish.workspace = true
 [dependencies]
 content-id.workspace = true
 glam.workspace = true
+rand_chacha.workspace = true
 serde.workspace = true
 toml.workspace = true
