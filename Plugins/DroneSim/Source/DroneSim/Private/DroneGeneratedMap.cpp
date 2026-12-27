@@ -35,6 +35,12 @@ const FLook Looks[] = {
 	{ TEXT("FutBleu"), FLinearColor(0.04f, 0.10f, 0.25f), true },
 	{ TEXT("Pneu"), FLinearColor(0.02f, 0.02f, 0.02f), true, FRotator(0, 0, 90), FVector(0, 8.25, 0) },
 	{ TEXT("Tuyau"), FLinearColor(0.25f, 0.12f, 0.06f), true, FRotator(90, 0, 0), FVector(-60, -2.5, -2.5) },
+	// Intérieur : plâtre, parquet, carrelage, tissu, verre. Couleurs unies ; le verre n'est pas encore posé.
+	{ nullptr, FLinearColor(0.70f, 0.68f, 0.63f) },
+	{ nullptr, FLinearColor(0.32f, 0.18f, 0.09f) },
+	{ nullptr, FLinearColor(0.45f, 0.47f, 0.48f) },
+	{ nullptr, FLinearColor(0.08f, 0.16f, 0.24f) },
+	{ nullptr, FLinearColor(0.55f, 0.65f, 0.68f) },
 };
 constexpr uint32 GroundRank = 0;
 

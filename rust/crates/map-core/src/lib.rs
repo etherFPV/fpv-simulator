@@ -10,6 +10,7 @@ mod cable;
 mod check;
 mod document;
 mod error;
+mod interior;
 mod layout;
 mod objects;
 mod overrides;
@@ -18,8 +19,9 @@ mod terrain;
 
 pub use build::{Build, Listed, Quality, build, confirm_overrides, list_objects};
 pub use document::{
-    BandoParams, CableParams, Document, Element, Finish, FlatParams, Kind, Layer, LayerContent,
-    NoiseParams, Op, Override, PassDirection, PassDoc, Profile, StartDoc, Track,
+    BandoParams, CableParams, Document, Element, Finish, FlatParams, InteriorParams, Kind, Layer,
+    LayerContent, NoiseParams, Op, Override, PassDirection, PassDoc, Profile, Room, StartDoc,
+    Track,
 };
 pub use error::{Code, MapError};
 pub use overrides::Conflict;
@@ -27,4 +29,4 @@ pub use shape::Opening;
 
 /// Version du générateur, écrite dans chaque document. À augmenter dès qu'un même document
 /// donne d'autres octets : l'essai `reference_map_never_changes` le signale.
-pub const ENGINE: &str = "1.1.0";
+pub const ENGINE: &str = "1.2.0";

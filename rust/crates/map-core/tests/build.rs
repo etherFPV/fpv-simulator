@@ -227,12 +227,17 @@ fn bad_documents_are_refused_with_their_place() {
 /// Si c'est voulu, augmenter `ENGINE` puis changer l'empreinte.
 #[test]
 fn reference_map_never_changes() {
+    let room = include_str!("../../../../maps/tests/piece.json");
+    let room: Value = serde_json::from_str(room).unwrap();
+    for (d, expected) in [(ring(), "49f778c03fcfb396"), (room, "23a4123fc5367306")] {
+        let b = made(&d).unwrap();
+        assert_eq!(b, made(&d).unwrap());
+        let course = b.course.to_json().unwrap();
+        let hash = drone_course::map_hash(&b.scene.to_bytes(), course.as_bytes());
+        let hash: String = hash[..8].iter().map(|x| format!("{x:02x}")).collect();
+        assert_eq!(hash, expected, "{}", d["id"]);
+    }
     let b = made(&ring()).unwrap();
-    assert_eq!(b, made(&ring()).unwrap());
-    let course = b.course.to_json().unwrap();
-    let hash = drone_course::map_hash(&b.scene.to_bytes(), course.as_bytes());
-    let hash: String = hash[..8].iter().map(|x| format!("{x:02x}")).collect();
-    assert_eq!(hash, "a0da5b9c48954f0e");
     let preview = build(
         &Document::from_json(&ring().to_string()).unwrap(),
         Quality::Preview,

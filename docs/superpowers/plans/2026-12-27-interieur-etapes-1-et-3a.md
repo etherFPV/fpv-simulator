@@ -57,11 +57,31 @@ Faits (27/12/2026) :
 
 ### Tâche 4 : couche `building.interior`, première pièce
 Une ou deux pièces, plafond de 2,2 à 8 m, murs de 25 cm, cloison de 7 cm, porte de 83 × 204 cm, table, chaise, étagère. Matériaux : plâtre, parquet, carrelage, tissu, verre.
-- [ ] 200 graines : pièces reliées, porte libre, aucun meuble qui se croise, volume fermé.
-- [ ] Une sphère de 6 cm passe la porte et sous la table.
-- [ ] Retirer la chaise ne bouge aucun autre objet. Même document, mêmes octets.
-- [ ] Côté minimal d'une carte : 4 m, sans terrain autour si le volume est fermé.
-- [ ] Refus nommés : plafond trop bas, pièce trop petite, deux bâtiments qui se croisent.
+- [x] 200 graines : pièces reliées, porte libre, aucun meuble qui se croise, volume fermé.
+- [x] Une sphère de 6 cm passe la porte et sous la table.
+- [x] Retirer la chaise ne bouge aucun autre objet. Même document, mêmes octets.
+- [x] Côté minimal d'une carte : 4 m, sans terrain autour si le volume est fermé.
+- [x] Refus nommés : plafond trop bas, pièce trop petite, deux bâtiments qui se croisent.
+
+Faits (27/12/2026) :
+- Carte d'essai `maps/tests/piece.json`, 8 × 5 m : départ au sol du séjour, porte 1,66 m devant, table 2,3 m plus loin, puis 2 m libres. Le trajet, contrôlé au centimètre, garde 10 cm de marge autour d'une sphère de 6 cm. Le noyau de vol accepte le paquet par l'API C.
+- Les trois cartes existantes : paquets identiques, octet pour octet, avec le nouveau code, l'ancienne table de matériaux et l'ancien numéro. Seuls la table et le numéro (1.2.0) changent donc leurs octets.
+- Quinze règles retirées ou faussées une par une (porte libre, pièces reliées, meubles séparés, meubles dans la pièce, allée de la table, plafond, mur, largeur de porte, tirages, refus…) : un essai échoue à chaque fois.
+- Pour poser un portique : `drone-map objects` donne le milieu du seuil (`maison/e0/cloison`) et le milieu de chaque table. Un même portique sert dans les deux sens.
+
+Écarts avec la conception, pour cette étape :
+
+| Écart | Raison |
+|---|---|
+| `style`, `corridor_m`, `doors`, `clutter`, `windows`, `light` refusés | Ils n'auraient aucun effet ; ils viendront avec lui |
+| Pièces `living` et `kitchen` seulement, petite table seulement | Une ou deux pièces ici ; le reste est l'étape W3b |
+| Sol fini 10 cm au-dessus du terrain | Au même niveau, les deux surfaces scintilleraient |
+| Pièce de 2 m de côté au moins | Une table et de quoi passer autour |
+| Le terrain garde ses 50 m si le départ est dehors, ou si une retouche vise un mur, un sol ou un plafond | La maison n'est alors plus sûrement fermée, et le drone tomberait sans fin |
+| Verre dans la table des matériaux, mais aucune vitre | Un seul changement d'octets pour toutes les cartes |
+| Chaise d'un seul matériau, le tissu | L'affichage ne lit qu'un matériau par forme |
+
+Restent à faire : le générateur ne sait pas encore si le départ ou un portique est dans un meuble (contrôle de jouabilité, étape 3 du générateur). Le paquet ne transporte ni lumière, ni nom d'objet lisible par l'API C : à décider en tâche 5.
 
 ### Tâche 5 : vol dans la pièce
 Lumière du ciel réglée par la carte, une lumière douce par pièce. `scripts/unreal.sh essai-interieur`.
