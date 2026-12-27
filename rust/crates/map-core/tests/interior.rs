@@ -271,21 +271,31 @@ fn a_turned_house_on_hills_keeps_its_shape() {
     assert_eq!(gap(&solids, world(1.0, 1.0, -0.01)), 0.0);
 }
 
-/// Une chaise retirée, ou moins de meubles, ne déplace rien d'autre.
-/// Une lampe par pièce, collée au plafond, et que l'on peut retirer sans rien ouvrir.
+/// Aucun point d'une pièce à plus de 5 m d'une lampe, à plat, même dans la plus grande maison.
 #[test]
-fn each_room_has_one_lamp_under_its_ceiling() {
-    let b = made(&house([8.0, 5.0], json!({})));
-    let lamps = blocks(&b, |k| k.ends_with("/plafonnier"));
-    assert_eq!(lamps.len(), 2);
-    for (lamp, boxes) in &lamps {
-        let top = lamp.position[2] + boxes[0][1][2];
-        assert!((top - (FLOOR_M + 2.5 + 0.01)).abs() < 1e-6, "{top}");
-        let under = lamp.position[2] + boxes[0][0][2] - FLOOR_M;
-        assert!(under > 2.4, "{under}");
+fn every_corner_is_near_a_lamp() {
+    for (size, count) in [([8.0, 5.0], 2), ([30.0, 20.0], 24)] {
+        let b = made(&house(size, json!({ "furniture": 0 })));
+        let lamps = blocks(&b, |k| k.contains("/plafonnier"));
+        assert_eq!(lamps.len(), count, "{size:?}");
+        for (lamp, boxes) in &lamps {
+            let top = lamp.position[2] + boxes[0][1][2];
+            assert!((top - (FLOOR_M + 2.5 + 0.01)).abs() < 1e-6, "{top}");
+        }
+        for x in 0..=(size[0] as u32) {
+            for y in 0..=(size[1] as u32) {
+                let near = lamps.iter().map(|(l, _)| {
+                    let d = [l.position[0] - f64::from(x), l.position[1] - f64::from(y)];
+                    (d[0] * d[0] + d[1] * d[1]).sqrt()
+                });
+                let near = near.fold(f64::MAX, f64::min);
+                assert!(near < 5.0, "{size:?} {x} {y} {near}");
+            }
+        }
     }
 }
 
+/// Une chaise retirée, ou moins de meubles, ne déplace rien d'autre.
 #[test]
 fn removing_furniture_moves_nothing_else() {
     let d = piece();

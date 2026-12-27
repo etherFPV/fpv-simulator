@@ -375,7 +375,9 @@ void ADroneGameMode::StartPlay()
 	{
 		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
 		Map->Load(Folder);
-		if (Map->IsIndoors())
+		const bool bIndoors = Map->IsIndoors();
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ECLAIRAGE %s"), bIndoors ? TEXT("lampes") : TEXT("soleil"));
+		if (bIndoors)
 		{
 			// Sans Lumen, la lumière du ciel traverserait les murs. Aucune fenêtre pour l'instant.
 			Sky->GetLightComponent()->SetVisibility(false);

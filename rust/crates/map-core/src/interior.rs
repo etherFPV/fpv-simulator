@@ -26,6 +26,8 @@ const TABLE_M: [f64; 3] = [1.33, 0.56, 0.83];
 const CHAIR_M: [f64; 3] = [0.58, 0.43, 0.97];
 const SHELF_M: [f64; 3] = [1.1, 0.5, 2.14];
 const LAMP_M: [f64; 3] = [0.4, 0.4, 0.08];
+/// Écart maximal entre deux lampes d'une même pièce : leur lumière porte à 6 m.
+const LAMP_STEP_M: f64 = 6.0;
 /// Place libre le long des grands côtés de la table : on passe dessous par là.
 const AISLE_M: f64 = 0.5;
 const TRIES: u32 = 12;
@@ -136,9 +138,18 @@ pub fn objects(layer: &str, seed: u64, p: &InteriorParams) -> BTreeMap<String, O
         let roof = Object::mesh(plate(0.0, ROOF_M, PLASTER), at(ceiling), 0.0);
         all.insert(format!("{name}/plafond"), roof);
         // Un peu dans le plafond : pas de fente entre les deux.
-        let lamp = shape::block(LAMP_M, LAMP);
-        let lamp = Object::mesh(lamp, at(mm(ceiling - LAMP_M[2] + 0.01)), 0.0);
-        all.insert(format!("{name}/plafonnier"), lamp);
+        let long = [0, 1].map(|a| room[1][a] - room[0][a]);
+        let count = long.map(|l| (l / LAMP_STEP_M).ceil() as u32);
+        for k in 0..count[0] * count[1] {
+            let cell = [k % count[0], k / count[0]];
+            let mut spot = [0.0, 0.0, mm(ceiling - LAMP_M[2] + 0.01)];
+            for a in 0..2 {
+                let part = (f64::from(cell[a]) + 0.5) / f64::from(count[a]);
+                spot[a] = mm(room[0][a] + long[a] * part);
+            }
+            let lamp = Object::mesh(shape::block(LAMP_M, LAMP), spot, 0.0);
+            all.insert(format!("{name}/plafonnier{k}"), lamp);
+        }
         furnish(&mut all, &name, seed, p.furniture, room, door);
     }
     all

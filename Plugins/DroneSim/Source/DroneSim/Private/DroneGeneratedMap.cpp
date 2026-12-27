@@ -46,7 +46,10 @@ const FLook Looks[] = {
 	{ nullptr, FLinearColor(0.95f, 0.92f, 0.85f) },
 };
 constexpr uint32 GroundRank = 0;
+constexpr uint32 PlasterRank = 9;
 constexpr uint32 LampRank = 14;
+/** Au-delà, une ombre par lampe coûterait trop cher : lumières sans ombre. */
+constexpr int32 MaxShadowLamps = 2;
 /** Sans unité dans Unreal : réglée à l'œil, pour que les ombres se lisent. */
 constexpr float SoftLight = 5;
 
@@ -155,13 +158,17 @@ void ADroneGeneratedMap::Load(const FString& Folder)
 			Scenery += Box;
 			if (Mesh.material == LampRank)
 			{
-				AddLamp(Box);
+				LampPoints.Add(FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z - 20));
 			}
 		}
 		else if (Mesh.triangle_count == 12 && bPlainGround)
 		{
 			AddSpeedLines(Box);
 		}
+	}
+	for (const FVector& Point : LampPoints)
+	{
+		AddLamp(Point);
 	}
 	AddCables(Map);
 	UE_LOG(LogDroneSim, Display, TEXT("Carte générée %s : %u maillages, %u objets, %u segments de câble, %u portiques, %d modèles, sol %s"), UTF8_TO_TCHAR(View.content_id), Map.mesh_count,
@@ -280,8 +287,8 @@ void ADroneGeneratedMap::AddCables(const DsMap& Map)
 	}
 }
 
-/** Ampoule de maison, avec ses ombres, et lumière douce sans ombre à la place de celle que les murs renvoient. */
-void ADroneGeneratedMap::AddLamp(const FBox& Lamp)
+/** Ampoule de maison (1 500 lm et 5 000 K supposés), avec ses ombres, et lumière douce sans ombre à la place de celle que les murs renvoient. */
+void ADroneGeneratedMap::AddLamp(const FVector& Under)
 {
 	auto Add = [&](double Below, float Radius, bool bShadows)
 	{
@@ -291,17 +298,20 @@ void ADroneGeneratedMap::AddLamp(const FBox& Lamp)
 		Light->SetUseTemperature(true);
 		Light->SetTemperature(5000);
 		Light->SetAttenuationRadius(Radius);
+		// Grande maison : les lampes lointaines s'éteignent.
+		Light->MaxDrawDistance = 2500;
+		Light->MaxDistanceFadeRange = 500;
 		Light->SetCastShadows(bShadows);
-		Light->SetRelativeLocation(FVector(Lamp.GetCenter().X, Lamp.GetCenter().Y, Lamp.Min.Z - Below));
+		Light->SetRelativeLocation(Under - FVector(0, 0, Below));
 		return Light;
 	};
-	UPointLightComponent* Bulb = Add(20, 1000, true);
+	UPointLightComponent* Bulb = Add(0, 1000, LampPoints.Num() <= MaxShadowLamps);
 	Bulb->SetIntensityUnits(ELightUnits::Lumens);
 	Bulb->SetIntensity(1500);
 	Bulb->SetSourceRadius(15);
 	Bulb->RegisterComponent();
 	// Baisse régulière avec la distance : sinon, une tache vive au milieu de la pièce.
-	UPointLightComponent* Soft = Add(120, 600, false);
+	UPointLightComponent* Soft = Add(100, 600, false);
 	Soft->SetUseInverseSquaredFalloff(false);
 	Soft->SetLightFalloffExponent(1);
 	Soft->SetIntensity(SoftLight);
@@ -309,16 +319,16 @@ void ADroneGeneratedMap::AddLamp(const FBox& Lamp)
 	Soft->RegisterComponent();
 }
 
-bool ADroneGeneratedMap::IsIndoors() const
+bool ADroneGeneratedMap::HitsPlaster(const FVector& From, const FVector& Way) const
 {
-	if (!Package)
-	{
-		return false;
-	}
-	const FVector From = DroneSim::ToUnreal(View.map.start_m) + FVector(0, 0, 10), To = From + FVector(0, 0, 1000);
+	const FVector To = From + Way * 10000;
 	for (uint32 i = 0; i < View.map.instance_count; ++i)
 	{
 		const DsInstance& One = View.map.instances[i];
+		if (View.map.meshes[One.mesh].material != PlasterRank)
+		{
+			continue;
+		}
 		const FTransform Place(DroneSim::ToUnreal(One.rotation_wxyz), DroneSim::ToUnreal(One.position_m), FVector(One.scale));
 		const TArray<FVector>& P = Corners[One.mesh];
 		for (int32 t = 0; t < P.Num(); t += 3)
@@ -331,6 +341,31 @@ bool ADroneGeneratedMap::IsIndoors() const
 		}
 	}
 	return false;
+}
+
+bool ADroneGeneratedMap::IsIndoors() const
+{
+	if (!Package)
+	{
+		return false;
+	}
+	// Depuis le départ et sous chaque lampe : du plâtre au-dessus et dans huit directions.
+	TArray<FVector> Points = LampPoints;
+	Points.Add(DroneSim::ToUnreal(View.map.start_m) + FVector(0, 0, 10));
+	for (const FVector& Point : Points)
+	{
+		bool bClosed = HitsPlaster(Point, FVector::UpVector);
+		for (int32 k = 0; k < 8 && bClosed; ++k)
+		{
+			// Un peu de travers : jamais juste le long d'un mur.
+			bClosed = HitsPlaster(Point, FRotator(0, 45 * k + 7, 0).Vector());
+		}
+		if (!bClosed)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 TArray<FVector> ADroneGeneratedMap::GetRoute() const

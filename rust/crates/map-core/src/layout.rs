@@ -20,6 +20,7 @@ pub const TILES: u32 = 11;
 pub const FABRIC: u32 = 12;
 /// Le jeu allume une lumière sous chaque objet de ce matériau.
 pub const LAMP: u32 = 14;
+/// Rebond, puis frottement. Valeurs supposées.
 /// L'avant-dernière ligne est le verre, pas encore posé : ajouté en même temps pour ne changer les
 /// octets des cartes qu'une fois.
 pub const MATERIALS: [(f64, f64); 15] = [

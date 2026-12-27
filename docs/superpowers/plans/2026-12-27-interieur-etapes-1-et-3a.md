@@ -85,9 +85,24 @@ Restent à faire : le générateur ne sait pas encore si le départ ou un portiq
 
 ### Tâche 5 : vol dans la pièce
 Lumière du ciel réglée par la carte, une lumière douce par pièce. `scripts/unreal.sh essai-interieur`.
-- [ ] Décollage du sol, passage de la porte puis sous la table, sans choc.
-- [ ] Pièce fermée sans luminaire presque noire en `evening`.
+- [x] Décollage du sol, passage de la porte puis sous la table, sans choc.
+- [x] Pièce fermée sans luminaire presque noire.
 - [ ] 60 s de vol à 1080p sur la 890M : p99 à 16,6 ms au plus, machine au repos.
+
+Faits (27/12/2026) :
+- Le petit drone, avec le vrai Betaflight, décolle, passe la porte, descend sous la table, fait demi-tour et revient par le même chemin : 4 traversées, 0 choc, 14 s. Même résultat dans la pièce sans lampes.
+- Clarté moyenne au milieu de l'image, juste après la porte : 0,63 avec les plafonniers, 0 sans. L'essai la contrôle.
+- Vue à 5 cm d'un mur : rien de percé.
+
+Décisions :
+
+| Décision | Raison |
+|---|---|
+| Un plafonnier tous les 6 m au plus, nouveau matériau en fin de table ; le jeu allume une lumière sous chacun | Ni le format de carte ni l'API C ne changent |
+| Départ et lampes entourés de plâtre (dessus et huit directions) : ni soleil ni ciel. Une maison ouverte ou un bando gardent le soleil | Sans fenêtre, la lumière du ciel ne peut venir que d'un défaut. `light` et `day` viendront avec les fenêtres |
+| Par lampe : une lumière avec ombres, une douce sans ombre. Au-delà de 2 lampes, aucune ombre | La seconde remplace la lumière renvoyée par les murs. Son intensité est réglée à l'œil. Ombres : budget de la conception ; à revoir avec l'appartement complet |
+| 1 500 lumens et 5 000 K | [Supposé] : ampoule de maison, et caméra qui corrige en partie la couleur |
+| Le jeu compte seulement les passages dans le sens du portique ; l'essai note aussi les autres | L'ordre et le sens d'un parcours viendront avec les règles de course |
 
 ### Fin
 - [ ] `scripts/verifier.sh complet`, relecture indépendante, demande de fusion.

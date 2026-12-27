@@ -1,4 +1,6 @@
-# Petit drone caréné de 65 mm, 1S : fiche générique et provisoire. Aucune valeur n'est calée.
+# Petit drone caréné de 65 mm, 1S : fiche générique et provisoire.
+# Toutes les valeurs sont supposées, même celles que [provenance] ne cite pas ; aucune n'est calée.
+# Poussée 18 à 36 % trop forte face au banc publié d'un moteur voisin : à caler.
 format = "drone-physics"
 schema = 1
 frame = "FLU"

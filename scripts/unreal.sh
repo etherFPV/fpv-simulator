@@ -97,30 +97,38 @@ case "${1:-}" in
   essai-interieur)
     preparer_cartes
     # Même pièce avec, puis sans ses lampes.
-    sed 's/"course": {/"overrides": [{ "id": "a", "op": "remove", "target": "maison\/e0\/p0\/plafonnier" }, { "id": "b", "op": "remove", "target": "maison\/e0\/p1\/plafonnier" }],\n  &/' \
+    sed 's/"course": {/"overrides": [{ "id": "a", "op": "remove", "target": "maison\/e0\/p0\/plafonnier0" }, { "id": "b", "op": "remove", "target": "maison\/e0\/p1\/plafonnier0" }],\n  &/' \
       "$RACINE/maps/tests/piece.json" >"$CARTES/noir.json"
     cp "$RACINE/maps/tests/piece.json" "$CARTES/lampes.json"
+    # Un mur en moins : la maison est ouverte, le soleil doit rester allumé.
+    sed 's/"course": {/"overrides": [{ "id": "a", "op": "remove", "target": "maison\/e0\/mur_sud" }],\n  &/' \
+      "$RACINE/maps/tests/piece.json" >"$CARTES/ouverte.json"
     vols=()
-    for k in lampes noir; do
+    for k in lampes noir ouverte; do
       (
         J="$RACINE/travail/unreal-interieur-$k"
         preparer
         carte="$(generer "$k" "$CARTES/$k.json")"
         [ -d "$carte" ] || { echo "ÉCHEC : carte $k non générée" >&2; exit 1; }
         vol_essai -DroneModele=whoop-65-1s "-DroneCarte=$carte"
-        grep -ahoE 'DRONESIM_(CHOC|PARCOURS|SON).*|Carte générée.*|Carte refusée.*' "$J/journal.txt" | sed "s/^/$k : /" || true
+        grep -ahoE 'DRONESIM_(CHOC|PARCOURS|SON|ECLAIRAGE).*|Carte générée.*|Carte refusée.*' "$J/journal.txt" | sed "s/^/$k : /" || true
+        [ "$k" = ouverte ] && lumiere=soleil || lumiere=lampes
+        grep -aq "DRONESIM_ECLAIRAGE $lumiere" "$J/journal.txt" ||
+          { echo "ÉCHEC : éclairage attendu : $lumiere ($k), voir $J" >&2; exit 1; }
+        # Maison ouverte : vol d'extérieur, tout droit.
+        [ "$k" != ouverte ] || exit 0
         grep -aq 'DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0' "$J/journal.txt" ||
           { echo "ÉCHEC : porte, table ou retour manqué ($k), voir $J" >&2; exit 1; }
         # Clarté moyenne au milieu de l'image, sans les textes : 0 noir, 1 blanc.
         clarte="$(nix-shell "$RACINE/shell.nix" --run "magick '$J/vol-1.png' -alpha off -gravity center -crop 60%x25%+0+0 -colorspace gray -format '%[fx:mean]' info:")"
         echo "$k : clarte=$clarte"
-        case "$k" in lampes) regle='c > 0.1 && c < 0.8' ;; *) regle='c < 0.01' ;; esac
+        case "$k" in noir) regle='c < 0.01' ;; *) regle='c > 0.1 && c < 0.8' ;; esac
         awk -v c="$clarte" "BEGIN { exit !(c != \"\" && $regle) }" ||
           { echo "ÉCHEC : clarté anormale ($k), voir $J/vol-1.png" >&2; exit 1; }
       ) &
       vols+=($!)
     done
-    # Attendre les deux, même si l'un échoue : aucun jeu ne reste ouvert.
+    # Les attendre tous, même si l'un échoue : aucun jeu ne reste ouvert.
     rate=0
     for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
     exit "$rate"
@@ -135,6 +143,7 @@ case "${1:-}" in
     diff -r "$CARTES/1/maps/.cache" "$CARTES/2/maps/.cache"
     vol_essai "-DroneCarte=$PAQUET"
     grep -ahoE 'DRONESIM.*|Carte générée.*' "$J/journal.txt" || true
+    grep -aq 'DRONESIM_ECLAIRAGE soleil' "$J/journal.txt" || { echo "ÉCHEC : soleil éteint dehors, voir $J" >&2; exit 1; }
     grep -aq 'Carte générée local/essai' "$J/journal.txt" || { echo "ÉCHEC : carte non chargée, voir $J" >&2; exit 1; }
     controler_vol
     ;;
