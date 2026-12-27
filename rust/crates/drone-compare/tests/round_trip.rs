@@ -1,0 +1,132 @@
+//! Un vol fabriqué par notre modèle doit être relu sans erreur, malgré les défauts de mesure.
+use drone_compare::fit::fit;
+use drone_compare::flight::{Flight, Raw};
+use drone_compare::replay::{Setup, replay};
+use drone_compare::score::Score;
+use drone_core::{Environment, Inputs, State, World, step};
+use drone_params::DroneParams;
+use glam::{DQuat, DVec3, dvec3};
+
+const TII: &str = include_str!("../../../../config/calage/tii-racing.toml");
+const OFFSET_S: f64 = 0.034;
+
+fn drone() -> DroneParams {
+    let mut p = DroneParams::from_toml(TII).unwrap();
+    (p.battery.r0_ohm, p.battery.r1_ohm) = (1e-9, 0.0);
+    p
+}
+
+/// Vol de 12 s, tenu par un pilote automatique simple, puis noté avec une horloge décalée, un
+/// repère de capture basculé de `tilt` et un sens de rotation au choix.
+fn recorded(tilt: DVec3, reversed: bool) -> Raw {
+    recorded_by(drone(), DVec3::ZERO, tilt, reversed)
+}
+
+/// `p` est vu de son centre de gravité, que la capture suit de `cg` à côté.
+fn recorded_by(mut p: DroneParams, cg: DVec3, tilt: DVec3, reversed: bool) -> Raw {
+    if reversed {
+        p.rotors.iter_mut().for_each(|r| r.spin = -r.spin);
+    }
+    let env = Environment {
+        rho: 1.19,
+        ..Environment::default()
+    };
+    let mut input = Inputs {
+        motor_cmd: [0.3; 4],
+        wind: [DVec3::ZERO; 5],
+        env,
+    };
+    let mut s = State::new(&p, dvec3(0.0, 0.0, 50.0), DQuat::IDENTITY);
+    let capture = DQuat::from_scaled_axis(tilt);
+    let mut raw = Raw::default();
+    let volts = f64::from(p.battery.cells) * p.ocv.at(1.0);
+    for k in 0..12_000 {
+        let t = f64::from(k) * 1e-3;
+        s.battery.soc = 1.0;
+        raw.pose.0.push(t);
+        raw.pose
+            .1
+            .push((s.position - s.attitude * cg, s.attitude * capture));
+        raw.gyro.0.push(t + OFFSET_S);
+        raw.gyro.1.push(s.omega_body(&p));
+        raw.voltage.0.push(t + OFFSET_S);
+        raw.voltage.1.push(volts);
+        let lean = dvec3(
+            0.5 * (2.1 * t).sin(),
+            0.6 * (1.3 * t).sin(),
+            0.4 * (0.7 * t).sin(),
+        );
+        let gap = (s.attitude.inverse() * DQuat::from_scaled_axis(lean)).to_scaled_axis();
+        let turn = (gap * 8.0 - s.omega_body(&p)) * dvec3(0.012, 0.012, 0.05);
+        let lift = 0.3 + 0.1 * (3.0 * t).sin();
+        input.motor_cmd = std::array::from_fn(|i| {
+            let r = &p.rotors[i];
+            let (x, y) = (r.pos_m[0].signum(), r.pos_m[1].signum());
+            (lift + turn.x * y - turn.y * x - turn.z * r.spin).clamp(0.05, 1.0)
+        });
+        raw.command.0.push(t + OFFSET_S);
+        raw.command.1.push(input.motor_cmd);
+        step(&mut s, &p, &input, &World::empty(), 1e-3);
+    }
+    raw
+}
+
+#[test]
+fn a_flight_of_our_own_model_is_read_back_without_error() {
+    let tilt = dvec3(0.03, -0.02, 0.01);
+    for reversed in [false, true] {
+        let f = Flight::new("01a-essai", &recorded(tilt, reversed));
+        assert!(
+            (f.clock_offset - OFFSET_S).abs() < 1e-3,
+            "horloge {}",
+            f.clock_offset
+        );
+        assert!((f.tilt - tilt).length() < 2e-3, "bascule {}", f.tilt);
+        assert_eq!(f.reversed, reversed);
+        let score = Score::new(&f, &replay(&f, &Setup::new(drone())).six);
+        let errors: [f64; 6] = std::array::from_fn(|i| score.percent(0, i));
+
+        assert!(errors.iter().all(|e| *e < 1.0), "{errors:.2?}");
+    }
+}
+
+#[test]
+fn the_fit_finds_a_changed_coefficient() {
+    let f = Flight::new("01a-essai", &recorded(DVec3::ZERO, false));
+    let truth = Setup::new(drone());
+    let mut wrong = truth.clone();
+    for (name, factor) in [("kf", 0.8), ("lambda", 1.5), ("ix", 1.3)] {
+        wrong.set(name, factor * truth.get(name).unwrap()).unwrap();
+    }
+    let found = fit(&[&f], &wrong, &["kf", "lambda", "ix"], &[1.0; 6]).unwrap();
+    for name in ["kf", "lambda", "ix"] {
+        let ratio = found.get(name).unwrap() / truth.get(name).unwrap();
+        assert!((ratio - 1.0).abs() < 0.04, "{name} : {ratio}");
+    }
+}
+
+/// Centrage et masse n'appartiennent qu'au montage du vol, ici le grand circuit piloté.
+#[test]
+fn balance_and_mass_are_found_for_their_own_rig_only() {
+    let (cg, load) = (dvec3(0.004, -0.003, 0.02), 1.03);
+    let mut p = drone();
+    for r in &mut p.rotors {
+        r.pos_m = (DVec3::from_array(r.pos_m) - cg).to_array();
+    }
+    p.body.cop_m = (DVec3::from_array(p.body.cop_m) - cg).to_array();
+    p.body.mass_kg *= load;
+    let f = Flight::new("13p-essai", &recorded_by(p, cg, DVec3::ZERO, false));
+    let error = |setup: &Setup, i| Score::new(&f, &replay(&f, setup).six).percent(0, i);
+
+    let mut elsewhere = Setup::new(drone());
+    for rig in [0, 1, 2] {
+        (elsewhere.cg[rig], elsewhere.load[rig]) = (cg, load);
+    }
+    assert!(error(&elsewhere, 2) > 2.0 && error(&elsewhere, 4) > 20.0);
+
+    let names = ["cgx3", "cgy3", "cgz3", "load3"];
+    let found = fit(&[&f], &Setup::new(drone()), &names, &[1.0; 6]).unwrap();
+    assert!((found.cg[3] - cg).length() < 5e-4, "{}", found.cg[3]);
+    assert!((found.load[3] - load).abs() < 2e-3, "{}", found.load[3]);
+    assert!((0..6).all(|i| error(&found, i) < 1.0));
+}
