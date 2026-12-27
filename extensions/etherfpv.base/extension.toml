@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.0.0"
+version = "1.1.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"
@@ -36,13 +36,13 @@ path = "data/maps/anneau-10/1.0.0.dsmap"
 kind = "map"
 id = "bando"
 title = { fr = "Bando", en = "Bando" }
-path = "data/maps/bando/1.0.0.dsmap"
+path = "data/maps/bando/1.1.0.dsmap"
 
 [[content]]
 kind = "map"
 id = "piece"
 title = { fr = "Première pièce", en = "First room" }
-path = "data/maps/piece/1.0.0.dsmap"
+path = "data/maps/piece/1.1.0.dsmap"
 
 [[file]]
 path = "data/drones/5inch-6s/betaflight.txt"
@@ -129,85 +129,85 @@ origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/a
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/bando/1.0.0.dsmap/ATTRIBUTIONS.json"
+path = "data/maps/bando/1.1.0.dsmap/ATTRIBUTIONS.json"
 bytes = 3
 blake3 = "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/bando.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/bando/1.0.0.dsmap/course.json"
-bytes = 1020
-blake3 = "b3:c45ba548a0e09818a5636f6c7baa669f7912a401a1ee61c77cb61030dab93e4e"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+path = "data/maps/bando/1.1.0.dsmap/course.json"
+bytes = 1574
+blake3 = "b3:3b528e4767d2dcd9f72f12952b0ca6a67afdcfb70657a7713189cd7b055493c4"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/bando.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/bando/1.0.0.dsmap/decor.dscol"
-bytes = 595984
-blake3 = "b3:a5e90c59e7db445d2a36d13262f8d6dc892bd50f3969b7b864414871c86912c6"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+path = "data/maps/bando/1.1.0.dsmap/decor.dscol"
+bytes = 596144
+blake3 = "b3:89b699b8fa83db43824b8575ac8d131bd1d726b63677d5c4084c0ea09cf1c7b5"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/bando.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/bando/1.0.0.dsmap/manifest.json"
+path = "data/maps/bando/1.1.0.dsmap/manifest.json"
 bytes = 829
-blake3 = "b3:b6e4abcb93e7eaafab95efe3d4416b1a84b786831253fd027436422bb96a2d42"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+blake3 = "b3:b2b2ef7514b11cf8138bbfe20ac5a9e3c08f0da58d9e0f9d3c95bdaedf716581"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/bando.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/bando/1.0.0.dsmap/objects.json"
-bytes = 21164
-blake3 = "b3:6749e66934afb24709e954da4682bbf61eb304d6cedbf5dd1df078c2b1bdd73c"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+path = "data/maps/bando/1.1.0.dsmap/objects.json"
+bytes = 21236
+blake3 = "b3:5f556fc80059e2aeb5991beb2040d07c0f045ec4e4ad64a4f92409c731efde78"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/bando.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/bando/1.0.0.dsmap/validation.json"
-bytes = 32
-blake3 = "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+path = "data/maps/bando/1.1.0.dsmap/validation.json"
+bytes = 712
+blake3 = "b3:92d5d68cb30a75c9efb096d026791c7902cd340ac90503e3bfee4454def070e1"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/bando.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/piece/1.0.0.dsmap/ATTRIBUTIONS.json"
+path = "data/maps/piece/1.1.0.dsmap/ATTRIBUTIONS.json"
 bytes = 3
 blake3 = "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/piece.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/piece/1.0.0.dsmap/course.json"
+path = "data/maps/piece/1.1.0.dsmap/course.json"
 bytes = 807
 blake3 = "b3:6e175f79a5a831fb11ca323b3636637ab924b9bb72308fd6fd8b59d4c196fe9e"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/piece.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/piece/1.0.0.dsmap/decor.dscol"
+path = "data/maps/piece/1.1.0.dsmap/decor.dscol"
 bytes = 13000
 blake3 = "b3:890bbe68418807cd11da33a1621e0f0e3a6985b8cd27433bf837e46c77b83a28"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/piece.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/piece/1.0.0.dsmap/manifest.json"
+path = "data/maps/piece/1.1.0.dsmap/manifest.json"
 bytes = 840
-blake3 = "b3:dfc27733aebfee1231c7449e3f4977aa9aff235b1736d1f1847b9172bbf12ce0"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+blake3 = "b3:41cd1c9e73ccc506e2703960d496b9c7f6bf92f80f1c536097d2b3e4dd771f08"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/piece.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/piece/1.0.0.dsmap/objects.json"
+path = "data/maps/piece/1.1.0.dsmap/objects.json"
 bytes = 920
 blake3 = "b3:ac204bb70224576dc26215eb9419fbf41c9f7419f15c65583077685a460d3347"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/piece.json"
 license = "CC-BY-4.0"
 
 [[file]]
-path = "data/maps/piece/1.0.0.dsmap/validation.json"
-bytes = 32
-blake3 = "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
-origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+path = "data/maps/piece/1.1.0.dsmap/validation.json"
+bytes = 714
+blake3 = "b3:354c6693bee8b312b1991d185a6de621563840b99d0c42499360115a871b327b"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/piece.json"
 license = "CC-BY-4.0"
