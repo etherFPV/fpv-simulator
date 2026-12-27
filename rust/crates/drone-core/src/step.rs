@@ -2,6 +2,7 @@ use crate::collide;
 use crate::contact::{
     self, Contact, Contacts, FRICTION, Impact, Motion, RESTITUTION, contact_points,
 };
+use crate::part::reach;
 use crate::state::{DELAY_SLOTS, Inputs, State, inertia, rotor_momentum};
 use crate::world::{Ground, World};
 use drone_params::DroneParams;
@@ -133,9 +134,8 @@ pub fn step(s: &mut State, p: &DroneParams, input: &Inputs, world: &World, dt: f
 /// Points du drone qui peuvent atteindre le sol pendant ce sous-pas.
 fn near_ground(s: &State, p: &DroneParams, ground: f64, dt: f64) -> Contacts {
     let mut near = Contacts::new();
-    // Aucun point n'est à plus d'un mètre et demi du centre de gravité.
     let height = s.position.z - ground;
-    if height > 1.5 + s.velocity.length() * dt {
+    if height > reach(p) + s.velocity.length() * dt {
         return near;
     }
     let spin = s.attitude * s.omega_body(p);
