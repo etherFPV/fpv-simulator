@@ -5,7 +5,7 @@ mod radio;
 mod rates;
 mod scenario;
 
-use drone_bf_link::SitlPaths;
+use drone_bf_link::{Priority, SitlPaths};
 use drone_core::{Environment, World};
 use drone_params::DroneParams;
 use drone_runtime::{Level, Pose, Replay, Session, SessionConfig, SimConfig};
@@ -115,7 +115,11 @@ fn start(o: Options) -> Result<Flight, String> {
     })
 }
 
-fn run() -> Result<bool, String> {
+/// Mesure sans valeur, faute de priorité temps réel ; attendu par `scripts/mesurer.sh`.
+const NOT_MEASURABLE: u8 = 3;
+
+/// Rend le code de sortie.
+fn run() -> Result<u8, String> {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
     match command.as_str() {
@@ -130,6 +134,7 @@ fn run() -> Result<bool, String> {
                     f.session.clear_stats();
                     f.rates();
                     f.timing("Boucle");
+                    f.no_long_gap();
                 }
                 "pannes" => {
                     f.pause();
@@ -137,7 +142,7 @@ fn run() -> Result<bool, String> {
                 }
                 _ => f.respawns(series),
             }
-            Ok(f.failures == 0)
+            Ok(u8::from(f.failures > 0))
         }
         "mesure" => {
             let o = options(args)?;
@@ -148,8 +153,11 @@ fn run() -> Result<bool, String> {
             }
             f.session.clear_stats();
             sleep(Duration::from_secs(seconds));
-            f.timing("Mesure");
-            Ok(f.failures == 0)
+            f.cadence();
+            if f.session.priorities() != [Priority::Realtime; 2] {
+                return Ok(NOT_MEASURABLE);
+            }
+            Ok(u8::from(f.failures > 0))
         }
         "rejeu" => {
             let path = args.next().ok_or("rejeu : fichier attendu")?;
@@ -161,17 +169,16 @@ fn run() -> Result<bool, String> {
             let seconds = steps as f64 * 1e-3;
             let speed = seconds / start.elapsed().as_secs_f64();
             println!("✔ Rejeu identique : {seconds:.1} s de vol, {speed:.0} fois le temps réel");
-            Ok(steps > 0)
+            Ok(u8::from(steps == 0))
         }
-        "radio" => radio::calibrate().map(|()| true),
+        "radio" => radio::calibrate().map(|()| 0),
         _ => Err(HELP.into()),
     }
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+        Ok(code) => ExitCode::from(code),
         Err(e) => {
             eprintln!("{e}");
             ExitCode::FAILURE

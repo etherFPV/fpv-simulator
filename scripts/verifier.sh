@@ -23,9 +23,20 @@ DEBUT=$SECONDS
 etape() {
   local nom="$1" t=$SECONDS
   shift
-  "$@"
+  "$@" || return
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
   noter "$nom" "$((SECONDS - t))"
+}
+# Mesure de temps, sans autre essai en même temps.
+NON_MESURABLE=
+mesure() {
+  local code=0
+  etape "$1" "$OLDPWD/scripts/mesurer.sh" "${@:2}" || code=$?
+  case "$code" in
+    0) ;;
+    3) NON_MESURABLE+=" $1" ;;
+    *) exit "$code" ;;
+  esac
 }
 for m in rust; do
   pushd "$m" >/dev/null
@@ -38,8 +49,12 @@ for m in rust; do
   if [ "$NIVEAU" = complet ]; then
     etape licences cargo deny --log-level error check licenses bans sources
     cargo build -q --release -p drone-headless
+    cargo build -q --release -p drone-core --example cout
+    BINAIRES="${CARGO_TARGET_DIR:-$PWD/target}/release"
+    mesure cout chrt -f 10 "$BINAIRES/examples/cout" budget
+    mesure cadence scripts/isoler.sh "$BINAIRES/drone-headless" mesure --dossier travail/cadence
     # Ensemble : ces essais attendent surtout Betaflight, qui tourne en temps réel.
-    etape vols "$OLDPWD/scripts/vols.sh" "${CARGO_TARGET_DIR:-$PWD/target}/release/drone-headless" &
+    etape vols "$OLDPWD/scripts/vols.sh" "$BINAIRES/drone-headless" &
     VOLS=$!
     etape api-c-vol "$OLDPWD/scripts/essai-c.sh" vol &
     API=$!
@@ -56,4 +71,8 @@ echo "Total $NIVEAU : $TOTAL s (budget $BUDGET s)"
 if [ "$TOTAL" -gt "$BUDGET" ]; then
   N="$(grep ",$NIVEAU,total," "$CSV" | tail -3 | awk -F, '$4 > $5' | wc -l)"
   echo "ATTENTION : budget dépassé ($N fois sur les 3 derniers contrôles). Voir docs/tests.md." >&2
+fi
+if [ -n "$NON_MESURABLE" ]; then
+  echo "INCOMPLET : non mesurable :$NON_MESURABLE. À relancer sur une machine calme." >&2
+  exit 3
 fi

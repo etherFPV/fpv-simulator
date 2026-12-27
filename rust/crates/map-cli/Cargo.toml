@@ -13,6 +13,7 @@ name = "drone-map"
 path = "src/main.rs"
 
 [dependencies]
+content-id.workspace = true
 doc-store.workspace = true
 map-core.workspace = true
 map-format.workspace = true

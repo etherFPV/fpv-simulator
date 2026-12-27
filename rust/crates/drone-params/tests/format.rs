@@ -37,6 +37,11 @@ fn bad_values_name_the_field() {
         ("mass_kg = 0.70", "mass_kgs = 0.70", "mass_kgs"),
         ("mass_kg = 0.70\n", "", "mass_kg"),
         ("schema = 1", "schema = 2", "schema"),
+        (
+            "drone_id = \"etherfpv.base/5inch-6s\"",
+            "drone_id = \"Autre\"",
+            "identity.drone_id",
+        ),
         ("frame = \"FLU\"", "frame = \"FRD\"", "frame"),
         ("[0.0, 2.1e-3, 0.0]", "[1e-4, 2.1e-3, 0.0]", "inertia_kg_m2"),
         ("[0.0, 0.0, 3.1e-3]", "[0.0, 0.0, 9e-3]", "inertia_kg_m2"),
@@ -86,7 +91,7 @@ fn hash_covers_physics_only() {
     q.camera.tilt_rad = 0.1;
     q.battery.usable_fraction = 0.5;
     q.body.frame_origin_m[2] = 0.0;
-    q.identity.drone_id = "autre".into();
+    q.identity.drone_id = "local/autre".into();
     q.provenance.clear();
     assert_eq!(q.physics_hash(), p.physics_hash());
     q.body.mass_kg += 1e-9;

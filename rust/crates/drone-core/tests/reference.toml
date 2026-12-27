@@ -1,0 +1,142 @@
+# Drone d'exemple, 5 pouces 6S. Valeurs provisoires, non calées sur un vrai drone.
+format = "drone-physics"
+schema = 1
+frame = "FLU"
+origin = "cg"               # toutes les positions partent du centre de gravité
+rho_ref_kg_m3 = 1.225       # air de référence de kf et kq
+
+[identity]
+drone_id = "drone/generic-5in-6s"
+drone_rev = 3
+generator = "drone-calc 0.1.0"
+sheet_blake3 = ""
+params_blake3 = "637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8"
+
+[body]
+mass_kg = 0.70
+inertia_kg_m2 = [[1.6e-3, 0.0, 0.0], [0.0, 2.1e-3, 0.0], [0.0, 0.0, 3.1e-3]]
+frame_origin_m = [0.0, 0.0, -0.01]   # origine du châssis vue du centre de gravité
+imu_pos_m = [0.0, 0.0, 0.0]
+cop_m = [0.0, 0.0, 0.0]      # centre de poussée du châssis
+cda_m2 = [0.010, 0.010, 0.025]
+c2_n_m_s2 = 1.0e-5
+
+[battery]
+cells = 6
+chemistry = "lipo"          # lipo ou lihv
+capacity_c = 4680.0         # 1300 mAh
+usable_fraction = 0.80      # pour l'autonomie de l'atelier, sans effet en vol
+soc = [0.0, 0.05, 0.10, 0.20, 0.50, 0.80, 1.0]
+ocv_cell_v = [3.00, 3.45, 3.55, 3.62, 3.78, 4.01, 4.20]
+r0_ohm = 0.032              # pack entier
+r1_ohm = 0.016
+tau1_s = 2.5
+electronics_w = 10.0
+esc_delay_s = 0.00025
+
+[motor.a]
+kv_rad_s_v = 198.968        # 1900 tr/min/V
+r_eff_ohm = 0.18
+i0_a = 1.2
+i_drive_max_a = 45.0        # courant moteur, minimum moteur et ESC
+i_brake_max_a = 20.0
+
+[prop.a]
+diameter_m = 0.127
+kf_n_s2 = 1.52e-6
+kq_n_m_s2 = 1.76e-8
+lambda_n_s2_m = 6.0e-5
+kh_n_s2_m2 = 5.5e-3
+km_n_s2 = 7.0e-6
+v_perp_max_m_s = 25.0       # borne de v⊥ dans les termes kh et kM
+j = [-0.3, 0.0, 0.45, 0.9, 1.5]
+ct = [1.15, 1.0, 0.6, 0.0, -0.9]
+cq = [1.05, 1.0, 0.75, 0.2, -0.6]
+
+# Ordre Betaflight imposé. spin : +1 antihoraire vu de dessus.
+# j_rotor_kg_m2 : cloche du moteur et hélice.
+[[rotor]]
+name = "rear_right"
+pos_m = [-0.078, -0.078, 0.0]
+spin = -1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 5.0e-6
+[[rotor]]
+name = "front_right"
+pos_m = [0.078, -0.078, 0.0]
+spin = 1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 5.0e-6
+[[rotor]]
+name = "rear_left"
+pos_m = [-0.078, 0.078, 0.0]
+spin = 1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 5.0e-6
+[[rotor]]
+name = "front_left"
+pos_m = [0.078, 0.078, 0.0]
+spin = -1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 5.0e-6
+
+# Boîtes ; le noyau crée un cylindre par rotor.
+[[box]]
+pos_m = [0.0, 0.0, 0.0]
+half_m = [0.09, 0.03, 0.025]
+
+[camera]                    # pour Unreal, sans effet physique
+pos_m = [0.07, 0.0, 0.01]
+tilt_rad = 0.436
+fov_h_rad = 2.09
+
+# Solidité : seuils estimés, non mesurés. Début du dégât, puis rupture en un seul choc.
+[damage]
+blade_count = 3
+blade_mass_kg = 0.0010
+hub_radius_m = 0.0064
+motor_radius_m = 0.014        # contact quand l'hélice est perdue
+blade_j = [0.3, 1.5]
+motor_j = [8.0, 30.0]
+arm_j = [10.0, 25.0]
+frame_j = [40.0, 150.0]
+strap_mps = [10.0, 15.0]
+blade_share = 0.3             # part de l'énergie d'approche comptée pour la pale
+frame_share = 0.3             # part transmise à la caméra et à la batterie
+shock_gap_s = 0.020           # au-delà, un nouveau choc commence
+[[damage.zone]]               # partie d'une boîte, sans effet sur les contacts
+kind = "camera"
+pos_m = [0.08, 0.0, 0.01]
+half_m = [0.01, 0.015, 0.015]
+mass_kg = 0.010
+energy_j = [5.0, 20.0]
+[[damage.zone]]
+kind = "battery"
+pos_m = [0.0, 0.0, 0.012]
+half_m = [0.036, 0.018, 0.013]
+mass_kg = 0.210
+energy_j = [20.0, 60.0]
+[[damage.zone]]
+kind = "video_antenna"
+pos_m = [-0.085, 0.0, 0.02]
+half_m = [0.005, 0.005, 0.005]
+mass_kg = 0.005
+energy_j = [2.0, 10.0]
+[[damage.zone]]
+kind = "radio_antenna"
+pos_m = [-0.085, 0.02, -0.015]
+half_m = [0.005, 0.005, 0.005]
+mass_kg = 0.002
+energy_j = [2.0, 10.0]
+
+[bf_required]               # comparé aux réglages actifs ; différent = vol refusé
+mixer = "QUADX"
+yaw_motors_reversed = false
+
+[provenance]
+"motor.a.r_eff_ohm" = { src = "calcule", sigma = 0.25 }
+"body.cda_m2" = { src = "suppose", sigma = 0.50 }

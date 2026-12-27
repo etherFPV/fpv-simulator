@@ -6,8 +6,8 @@ use crate::stats::{Meter, Stats};
 use crate::watch::{FcReport, News, Watcher};
 use crate::{DamageRefused, Phase, Sim, SimCommand, SimConfig, TickInput};
 use drone_bf_link::{
-    FlightController, Priority, Required, SettingProblem, SitlLink, SitlPaths, SitlProcess,
-    SitlState, raise_current_thread,
+    FlightController, GAME_PORT, Priority, Required, SettingProblem, SitlLink, SitlPaths,
+    SitlProcess, SitlState, raise_current_thread,
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
@@ -29,6 +29,7 @@ const SPIN: Duration = Duration::from_micros(100);
 const MAX_LAG: Duration = Duration::from_millis(5);
 const MIN_IMPACT_SPEED: f64 = 0.3;
 const IMPACT_PAUSE_STEPS: u64 = 50;
+const UNSTABLE_PAUSE_STEPS: u64 = 1000;
 
 /// Ce que voit la source des voies à chaque pas.
 pub struct RcView<'a> {
@@ -63,6 +64,8 @@ pub struct SessionConfig {
 #[derive(Clone, Debug, PartialEq)]
 pub enum EventKind {
     Phase(Phase),
+    /// Calcul impossible : drone remis au départ, dans cette phase. Une fois par seconde au plus.
+    Unstable(Phase),
     /// Choc ; les répétitions rapprochées sont omises, sauf un choc deux fois plus fort.
     Impact(Impact),
     /// Hélice qui s'abîme : début, puis chaque dixième, et la perte d'une pale.
@@ -187,6 +190,7 @@ impl Session {
             rc,
             sim,
             last_impact: (0, 0.0),
+            next_unstable: 0,
             gates: GateWatch::new(config.gates),
             recorder: None,
         };
@@ -342,6 +346,16 @@ fn level(p: Priority) -> u32 {
     }
 }
 
+/// Moment du pas suivant, quand celui prévu à `due` commence à `start`. `true` : trop de
+/// retard, la simulation ralentit au lieu de rattraper.
+fn following(due: Instant, start: Instant) -> (Instant, bool) {
+    if start - due > MAX_LAG {
+        (start + STEP, true)
+    } else {
+        (due + STEP, false)
+    }
+}
+
 struct Worker {
     shared: Arc<Shared>,
     stats: Arc<Meter>,
@@ -356,6 +370,8 @@ struct Worker {
     sim: Sim,
     /// Pas et impulsion du dernier choc annoncé.
     last_impact: (u64, f64),
+    /// Pas à partir duquel un calcul impossible est annoncé de nouveau.
+    next_unstable: u64,
     gates: GateWatch,
     recorder: Option<Recorder>,
 }
@@ -392,7 +408,7 @@ impl Worker {
             yaw_motors_reversed: self.sim.params().bf_required.yaw_motors_reversed,
         };
         let (forbid, slow) = (self.shared.clone(), self.slow_events.clone());
-        let (watcher, mut fc) = Watcher::spawn(required, move |news| {
+        let (watcher, mut fc) = Watcher::spawn(GAME_PORT, required, move |news| {
             let kind = match news {
                 News::Settings(problems) => {
                     forbid.flight_forbidden.store(!problems.is_empty(), Relaxed);
@@ -427,9 +443,9 @@ impl Worker {
             }
             let start = Instant::now();
             let wake = start - next;
-            next += STEP;
-            if wake > MAX_LAG {
-                next = start + STEP;
+            let slowed;
+            (next, slowed) = following(next, start);
+            if slowed {
                 self.stats.slowed();
             }
 
@@ -507,8 +523,12 @@ impl Worker {
                 self.emit(EventKind::Phase(phase));
                 watcher.suspend(!matches!(phase, Phase::Flying | Phase::Respawning));
             }
-            let position = (phase == Phase::Flying).then_some(self.sim.state().position);
             let step = self.sim.steps();
+            if out.unstable && step >= self.next_unstable {
+                self.next_unstable = step + UNSTABLE_PAUSE_STEPS;
+                self.emit(EventKind::Unstable(phase));
+            }
+            let position = (phase == Phase::Flying).then_some(self.sim.state().position);
             for (index, crossing) in self.gates.step(position) {
                 let kind = EventKind::Gate { index, crossing };
                 if self.events.push(Event { step, kind }).is_err() {
@@ -610,5 +630,28 @@ impl Worker {
             self.emit(EventKind::Battery(alert));
         }
         self.publish.write(self.view);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 3 ms de retard se rattrapent ; 50 ms ne lancent pas une rafale de pas.
+    #[test]
+    fn a_small_delay_is_caught_up_and_a_long_one_slows_the_flight() {
+        let ms = Duration::from_millis;
+        let zero = Instant::now();
+        // Pas lancés sans attendre dès que leur moment est passé, après un blocage.
+        let burst = |late: Duration| {
+            let (mut due, mut steps, mut slowed) = (zero, 0, 0);
+            while due <= zero + late {
+                let (next, slow) = following(due, zero + late);
+                (due, steps, slowed) = (next, steps + 1, slowed + u32::from(slow));
+            }
+            (steps, slowed)
+        };
+        assert_eq!(burst(ms(3)), (4, 0));
+        assert_eq!(burst(ms(50)), (1, 1));
     }
 }

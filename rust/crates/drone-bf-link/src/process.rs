@@ -2,7 +2,7 @@
 use crate::eeprom::{EepromStore, verify};
 use crate::msp::{CONFIGURATOR_PORT, GAME_PORT, MspClient};
 use crate::priority::{Priority, priority_of, raise_current_thread};
-use crate::{LinkError, Required, orphan};
+use crate::{LinkError, Required, orphan, quiet_start};
 use std::fs::{self, File};
 use std::io;
 use std::marker::PhantomData;
@@ -19,9 +19,9 @@ const SETTLE: Duration = Duration::from_secs(1);
 /// Betaflight ouvre ses deux ports l'un juste après l'autre.
 const SECOND_PORT_LIMIT: Duration = Duration::from_secs(1);
 const MSP_LIMIT: Duration = Duration::from_millis(500);
-/// Mesuré sur 310 démarrages : le port du jeu est muet pour toujours dans 6 % des cas, celui de
-/// Configurator dans 17 %. Un thread de Betaflight peut détruire une connexion que l'autre est en
-/// train de créer. Rien n'est perdu à ce moment : on recommence.
+/// Un port de Betaflight peut naître fermé ou muet pour toujours : `quiet_start` en dit la cause.
+/// Mesuré : 18 % des démarrages, 31 % sur une machine chargée, 1 sur 420 avec `quiet_start`. Rien
+/// n'est perdu à ce moment : on recommence.
 const START_ATTEMPTS: u32 = 5;
 const STOP_LIMIT: Duration = Duration::from_secs(2);
 
@@ -219,7 +219,9 @@ fn start_once(
             store.replace(&settings)?;
         }
     }
-    result.map(|()| child)
+    result?;
+    quiet_start::release(child.pid());
+    Ok(child)
 }
 
 /// Attend que MSP réponde, puis que Betaflight accepte des paquets.
@@ -366,6 +368,8 @@ impl Running {
                     return Err(io::Error::from_raw_os_error(libc::ESRCH));
                 }
                 raise_current_thread();
+                // Un refus du système n'empêche pas de voler.
+                let _ = quiet_start::confine();
                 Ok(())
             });
         }

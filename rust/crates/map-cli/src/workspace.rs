@@ -4,7 +4,7 @@ use map_core::{
     Build, Code, Conflict, Document, ENGINE, Listed, MapError, Profile, Quality, build,
     confirm_overrides, list_objects,
 };
-use map_format::{Origin, Package, PackageError};
+use map_format::{Origin, Package, PackageError, is_version};
 use std::path::{Path, PathBuf};
 use std::{fmt, fs};
 
@@ -92,6 +92,7 @@ impl Workspace {
 
     /// Carte vide, ou copie de `source` sous ce nouvel identifiant.
     pub fn create(&self, id: &str, source: Option<&str>, why: &str) -> Result<u32> {
+        content_id::check_part(id).map_err(|e| Refusal::new("INVALID_OP", e.to_string()))?;
         let mut document = match source {
             Some(text) => Document::from_json(text)?,
             None => empty(id),
@@ -149,6 +150,7 @@ impl Workspace {
     /// Génère une révision.
     pub fn generate(&self, id: &str, rev: Option<u32>, quality: Quality) -> Result<Generated> {
         let (_, document) = self.get(id, rev)?;
+        may_leave(id)?;
         let build = build(&document, quality)?;
         let cache = own_folder(self.maps.join(".cache"))?;
         let dir = cache.join(format!("{}.dsmap", build.id));
@@ -170,13 +172,12 @@ impl Workspace {
 
     /// Publie la dernière révision, si `build_id` est bien sa génération finale.
     pub fn publish(&self, id: &str, build_id: &str, version: &str) -> Result<PathBuf> {
-        let parts: Vec<_> = version.split('.').collect();
-        let number = |p: &str| p == "0" || (p.parse::<u16>().is_ok() && !p.starts_with(['0', '+']));
-        if parts.len() != 3 || !parts.into_iter().all(number) {
+        if !is_version(version) {
             let message = format!("version {version:?} : trois nombres attendus, comme 1.0.0");
             return Err(Refusal::new("INVALID_OP", message));
         }
         let (rev, document) = self.get(id, None)?;
+        may_leave(id)?;
         let last = build(&document, Quality::Final)?;
         if build_id != last.id {
             if build(&document, Quality::Preview)?.id == build_id {
@@ -205,6 +206,14 @@ fn same_map(document: &Document, id: &str) -> Result<()> {
     Err(Refusal::new("INVALID_OP", message))
 }
 
+/// Un nom ancien, avec une majuscule, se lit encore mais ne va dans aucun nouveau paquet.
+fn may_leave(id: &str) -> Result<()> {
+    content_id::check_part(id).map_err(|e| {
+        let message = format!("{e}. Copier la carte : get {id}, puis create NOUVEAU_NOM FICHIER");
+        Refusal::new("INVALID_OP", message)
+    })
+}
+
 /// Refuse un lien : les cartes sortiraient du dossier de travail.
 fn own_folder(dir: PathBuf) -> Result<PathBuf> {
     match fs::symlink_metadata(&dir) {
@@ -215,7 +224,7 @@ fn own_folder(dir: PathBuf) -> Result<PathBuf> {
 
 fn package(d: &Document, b: &Build, version: Option<&str>) -> Result<Package> {
     let origin = Origin {
-        content_id: format!("local/{}", d.id),
+        content_id: format!("{}/{}", content_id::LOCAL, d.id),
         version: version.map(Into::into),
         name: d.name.clone(),
         build_id: b.id.clone(),

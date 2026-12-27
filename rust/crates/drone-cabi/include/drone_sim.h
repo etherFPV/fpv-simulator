@@ -44,7 +44,7 @@
 #define DS_PHASE_RESPAWNING 4
 
 /*
- `object` : nouvelle phase.
+ `object` : phase ; `text` : cause, si un calcul impossible a remis le drone au départ.
  */
 #define DS_EVENT_PHASE 0
 

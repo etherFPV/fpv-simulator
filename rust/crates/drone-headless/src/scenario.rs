@@ -30,6 +30,7 @@ impl Flight {
             for e in self.session.poll_events() {
                 if let EventKind::Failed(_)
                 | EventKind::Settings(_)
+                | EventKind::Unstable(_)
                 | EventKind::FlightControllerSilent(_)
                 | EventKind::FlightControllerCrashed(_) = &e.kind
                 {
@@ -225,10 +226,25 @@ impl Flight {
     }
 
     pub fn timing(&mut self, name: &str) {
-        let s = self.session.stats();
+        print_stats(name, &self.session.stats());
         let [sim, fc] = self.session.priorities();
-        print_stats(name, &s);
         println!("  priorités : simulation {sim:?}, Betaflight {fc:?}");
+    }
+
+    /// Même sous charge, Betaflight ne se tait jamais plus de 20 ms.
+    pub fn no_long_gap(&mut self) {
+        let s = self.session.stats();
+        self.check(
+            "Silences",
+            s.long_gaps == 0,
+            format!("{} de plus de 20 ms", s.long_gaps),
+        );
+    }
+
+    /// Juge la cadence. À lancer seul : d'autres vols en même temps la faussent.
+    pub fn cadence(&mut self) {
+        self.timing("Mesure");
+        let s = self.session.stats();
         let ratio = s.replies as f64 / s.steps.max(1) as f64;
         self.check(
             "Cadence",

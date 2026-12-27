@@ -21,6 +21,8 @@ use std::time::Duration;
 
 /// Version 2 : dégâts du drone, point de reprise de 256 mots.
 const MAGIC: &[u8; 8] = b"DSVOL\0\0\x02";
+/// Version du jeu, écrite dans l'en-tête.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const HEADER: u32 = 1;
 const TICKS: u32 = 2;
 const CHECKPOINT: u32 = 3;
@@ -55,22 +57,30 @@ pub struct Header(Vec<u8>);
 impl Header {
     pub fn new(c: &SimConfig, world_id: [u8; 32]) -> Self {
         let v = json!({
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": VERSION,
             "params": c.params.to_toml(),
             "start": { "ground": c.start.ground.to_array(), "yaw": c.start.yaw },
             // Texte : un nombre JSON perdrait des chiffres au-delà de 2^53.
             "seed": c.seed.to_string(),
             "world": world_id,
             "damage": c.damage as u64,
+            "physics": drone_core::PHYSICS_VERSION,
         });
         Self(v.to_string().into_bytes())
+    }
+
+    /// Version qui a écrit cet en-tête, si ce n'est pas celle-ci.
+    fn other_version(bytes: &[u8]) -> Option<String> {
+        let v: Value = serde_json::from_slice(bytes).ok()?;
+        let version = v["version"].as_str()?;
+        (version != VERSION).then(|| version.into())
     }
 
     fn read(bytes: &[u8], world: World) -> Option<(SimConfig, [u8; 32])> {
         let v: Value = serde_json::from_slice(bytes).ok()?;
         let id: Vec<u8> = serde_json::from_value(v["world"].clone()).ok()?;
         let config = SimConfig {
-            params: DroneParams::from_toml(v["params"].as_str()?).ok()?,
+            params: DroneParams::from_recorded(v["params"].as_str()?).ok()?,
             world,
             env: Environment::default(),
             wind: DVec3::ZERO,
@@ -349,6 +359,8 @@ pub enum ReplayError {
     /// La physique a changé depuis l'enregistrement.
     Diverged {
         step: u64,
+        /// Version du jeu qui a enregistré le vol, si c'est une autre.
+        recorded_by: Option<String>,
     },
 }
 
@@ -362,10 +374,13 @@ impl fmt::Display for ReplayError {
             ),
             Self::BadHeader => write!(f, "Journal de vol illisible par cette version"),
             Self::OtherWorld => write!(f, "Ce vol a été enregistré dans un autre décor"),
-            Self::Diverged { step } => write!(
-                f,
-                "Le vol rejoué s'écarte de l'original au pas {step} : la simulation a changé"
-            ),
+            Self::Diverged { step, recorded_by } => {
+                write!(f, "Le vol rejoué s'écarte de l'original au pas {step} : ")?;
+                match recorded_by {
+                    Some(v) => write!(f, "enregistré par la version {v}, rejoué par la {VERSION}"),
+                    None => write!(f, "la simulation a changé"),
+                }
+            }
         }
     }
 }
@@ -375,6 +390,8 @@ impl std::error::Error for ReplayError {}
 /// Rejoue un journal. Les octets sont ceux du fichier entier.
 pub struct Replay<'a> {
     sim: Sim,
+    /// Version du jeu qui a enregistré le vol, si c'est une autre.
+    recorded_by: Option<String>,
     blocks: &'a [u8],
     ticks: &'a [u8],
     rc: Option<[u16; 16]>,
@@ -391,12 +408,17 @@ impl<'a> Replay<'a> {
         let Some((HEADER, header)) = next_block(&mut blocks) else {
             return Err(ReplayError::BadHeader);
         };
-        let (config, id) = Header::read(header, world).ok_or(ReplayError::BadHeader)?;
+        let recorded_by = Header::other_version(header);
+        let (config, id) = Header::read(header, world).ok_or(match recorded_by {
+            Some(_) => ReplayError::OtherVersion,
+            None => ReplayError::BadHeader,
+        })?;
         if id != world_id {
             return Err(ReplayError::OtherWorld);
         }
         Ok(Self {
             sim: Sim::new(config),
+            recorded_by,
             blocks,
             ticks: &[],
             rc: None,
@@ -454,7 +476,10 @@ impl<'a> Replay<'a> {
             }
         } else if self.sim.checkpoint() != words {
             let step = self.sim.steps();
-            return Err(ReplayError::Diverged { step });
+            return Err(ReplayError::Diverged {
+                step,
+                recorded_by: self.recorded_by.clone(),
+            });
         }
         Ok(())
     }
@@ -579,6 +604,41 @@ mod tests {
         assert!(w.finish().is_err());
     }
 
+    /// Un vol d'une autre version reste rejouable ; s'il ne l'est plus, le message le dit.
+    #[test]
+    fn another_game_version_is_named_when_the_replay_fails() {
+        let mut sim = sim();
+        let header = String::from_utf8(Header::new(sim.config(), [0; 32]).0).unwrap();
+        let point: Vec<u8> = sim
+            .checkpoint()
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
+        let play = |header: &str, points: usize| {
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, header.as_bytes()).unwrap();
+            for _ in 0..points {
+                write_block(&mut file, CHECKPOINT, &point).unwrap();
+                write_block(&mut file, TICKS, &[0, 0]).unwrap();
+            }
+            Replay::new(&file, World::flat(0.0), [0; 32])?.run_to_end()
+        };
+        let old = header.replace(VERSION, "0.0.9");
+        assert_ne!(old, header);
+        assert_eq!(play(&old, 1), Ok(2));
+        let diverged = |recorded_by| {
+            Err(ReplayError::Diverged {
+                step: 2,
+                recorded_by,
+            })
+        };
+        assert_eq!(play(&header, 2), diverged(None));
+        assert_eq!(play(&old, 2), diverged(Some("0.0.9".into())));
+        let unreadable = |h: &str| play(&h.replace("params", "autre"), 1);
+        assert_eq!(unreadable(&header), Err(ReplayError::BadHeader));
+        assert_eq!(unreadable(&old), Err(ReplayError::OtherVersion));
+    }
+
     /// Sceaux corrects, contenu absurde : refusé, sans panique.
     #[test]
     fn forged_checkpoints_are_refused() {
@@ -603,5 +663,33 @@ mod tests {
             forge(&[u64::MAX; CHECKPOINT_WORDS]),
             Err(ReplayError::BadHeader)
         );
+    }
+
+    /// Un journal d'avant la version de la physique se rejoue comme avant.
+    #[test]
+    fn the_physics_version_is_written_but_not_required() {
+        let mut sim = sim();
+        let header = Header::new(sim.config(), [0; 32]);
+        let mut fields: Value = serde_json::from_slice(&header.0).unwrap();
+        let physics = fields.as_object_mut().unwrap().remove("physics");
+        assert_eq!(physics, Some(drone_core::PHYSICS_VERSION.into()));
+        let point = sim.checkpoint();
+        let point: Vec<u8> = point.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let mut file = MAGIC.to_vec();
+        write_block(&mut file, HEADER, fields.to_string().as_bytes()).unwrap();
+        write_block(&mut file, CHECKPOINT, &point).unwrap();
+        write_block(&mut file, TICKS, &[0, 0]).unwrap();
+        let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
+        assert_eq!(replay.run_to_end(), Ok(2));
+    }
+
+    /// La règle d'identifiant vaut pour un contenu nouveau : un vieux vol garde sa fiche.
+    #[test]
+    fn a_flight_of_an_oddly_named_drone_is_still_replayed() {
+        let mut config = sim().config().clone();
+        config.params.identity.drone_id = "Mon drone".into();
+        let header = Header::new(&config, [0; 32]);
+        let (read, _) = Header::read(&header.0, World::flat(0.0)).unwrap();
+        assert_eq!(read.params, config.params);
     }
 }
