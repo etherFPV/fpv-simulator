@@ -36,7 +36,7 @@ pub unsafe fn write(m: &DsMap, dscol: &Path, course: &Path) -> Result<(), Failur
     let (scene, names, track) = unsafe { (scene(m)?, names(m)?, track(m)?) };
     scene.validate().map_err(failed)?;
     scene.check_cost().map_err(|e| match e {
-        DscolError::TooDense { objects, count } => {
+        DscolError::TooDense { objects, count, .. } => {
             let mut culprits: Vec<_> = scene
                 .instances
                 .iter()
