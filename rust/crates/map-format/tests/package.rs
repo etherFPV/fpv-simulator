@@ -270,17 +270,70 @@ fn leftovers_are_swept_but_never_a_write_in_progress() {
     let root = folder("restes");
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7_200);
     let part = |name: &str| {
-        let dir = root.join(format!(".part-{name}"));
+        let dir = root.join(name);
         fs::create_dir(&dir).unwrap();
         fs::write(dir.join("course.json"), "{}").unwrap();
         fs::File::open(dir).unwrap()
     };
-    part("mort").set_modified(old).unwrap();
-    part("recent");
-    let slow = part("lent");
+    let dead = ".part-7-0-1.0.0.dsmap";
+    part(dead).set_modified(old).unwrap();
+    // Récent, tenu par son programme, ou nommé par quelqu'un d'autre.
+    let kept = [
+        ".part-7-1-1.0.0.dsmap",
+        ".part-7-2-1.0.0.dsmap",
+        ".part-mes-notes",
+        ".part-7-notes.dsmap",
+        ".part-7-3-notes",
+    ];
+    part(kept[0]);
+    let slow = part(kept[1]);
     slow.set_modified(old).unwrap();
     slow.lock().unwrap();
+    for name in &kept[2..] {
+        part(name).set_modified(old).unwrap();
+    }
     package("a").write(&root.join("a.dsmap")).unwrap();
-    let left = |name: &str| root.join(format!(".part-{name}")).exists();
-    assert_eq!(["mort", "recent", "lent"].map(left), [false, true, true]);
+    assert!(!root.join(dead).exists());
+    for name in kept {
+        assert!(root.join(name).join("course.json").exists(), "{name}");
+    }
+}
+
+/// L'ouvrir attendrait son autre bout, sans fin.
+#[test]
+fn a_pipe_named_like_a_leftover_does_not_block() {
+    let root = folder("tube");
+    let pipe = root.join(".part-7-0-1.0.0.dsmap");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let (done, wait) = std::sync::mpsc::channel();
+    let dir = root.join("a.dsmap");
+    std::thread::spawn(move || done.send(package("a").write(&dir).is_ok()));
+    let written = wait.recv_timeout(std::time::Duration::from_secs(3));
+    assert_eq!(written, Ok(true));
+    assert!(pipe.exists());
+}
+
+/// Sans ce verrou, une écriture lente passerait pour un reste.
+#[test]
+fn a_write_in_progress_holds_its_folder() {
+    let root = folder("tenu");
+    let package = package("a");
+    let held = std::thread::scope(|s| {
+        let writer = s.spawn(|| {
+            for k in 0..200 {
+                package.write(&root.join(format!("{k}.dsmap"))).unwrap();
+            }
+        });
+        let mut held = false;
+        while !held && !writer.is_finished() {
+            let entries = fs::read_dir(&root).unwrap().flatten();
+            held = entries
+                .filter(|e| e.file_name().to_string_lossy().starts_with(".part-"))
+                .filter_map(|e| fs::File::open(e.path()).ok())
+                .any(|f| matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        }
+        held
+    });
+    assert!(held);
 }

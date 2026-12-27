@@ -5,6 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 /// Bien plus que les 2 millions de triangles permis.
@@ -64,7 +65,10 @@ impl Package {
         fs::create_dir_all(parent).map_err(io(parent))?;
         sweep(parent);
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
-        let part = parent.join(format!(".part-{}-{name}", std::process::id()));
+        // Propre à chaque écriture : plusieurs fils peuvent écrire le même paquet.
+        static WRITES: AtomicU32 = AtomicU32::new(0);
+        let write = WRITES.fetch_add(1, Ordering::Relaxed);
+        let part = parent.join(format!(".part-{}-{write}-{name}", std::process::id()));
         // Reste possible d'un programme mort qui portait le même numéro.
         match fs::remove_dir_all(&part) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(io(&part)(e)),
@@ -100,11 +104,22 @@ impl Package {
     }
 }
 
+/// `.part-<programme>-<écriture>-<nom>.dsmap` : les seuls noms que `write` donne à une carte.
+fn is_part(name: &str) -> bool {
+    let number = |n: Option<&str>| n.is_some_and(|n| n.parse::<u32>().is_ok());
+    let mut parts = name.strip_prefix(".part-").unwrap_or("").splitn(3, '-');
+    number(parts.next())
+        && number(parts.next())
+        && parts.next().is_some_and(|n| n.ends_with(".dsmap"))
+}
+
 /// Retire les restes d'écritures interrompues : anciens, et sans programme qui les tienne.
 /// Un échec ne gêne pas l'écriture suivante.
 fn sweep(parent: &Path) {
     for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
-        if !entry.file_name().to_string_lossy().starts_with(".part-") {
+        // Un vrai dossier : ouvrir un tube attendrait son autre bout.
+        let folder = entry.file_type().is_ok_and(|t| t.is_dir());
+        if !folder || !is_part(&entry.file_name().to_string_lossy()) {
             continue;
         }
         let Ok(dir) = File::open(entry.path()) else {

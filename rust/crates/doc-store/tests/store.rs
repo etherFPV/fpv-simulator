@@ -195,12 +195,14 @@ fn a_protected_folder_is_named_not_forgotten() {
     let dir = folder("protege");
     let store = Store::open(&dir).unwrap();
     store.create("a", b"un", "").unwrap();
+    store.create("b", b"un", "").unwrap();
     let rights = |mode| fs::set_permissions(dir.join("a"), fs::Permissions::from_mode(mode));
     rights(0o000).unwrap();
     let (head, list) = (store.head("a"), store.list());
     rights(0o700).unwrap();
     assert!(matches!(head, Err(StoreError::Io(..))), "{head:?}");
-    assert!(matches!(list, Err(StoreError::Io(..))), "{list:?}");
+    // `head` dit pourquoi ; les autres documents restent dans la liste.
+    assert_eq!(list.unwrap(), ["a", "b"]);
     fs::remove_dir_all(dir).unwrap();
 }
 

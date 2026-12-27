@@ -94,14 +94,13 @@ impl Store {
         Ok(bytes)
     }
 
-    /// Documents ayant au moins une révision, par ordre alphabétique. Un dossier illisible est
-    /// une erreur : son document ne doit pas sembler perdu.
+    /// Documents ayant au moins une révision, par ordre alphabétique. Un dossier illisible y
+    /// est aussi, et [`Self::head`] dit pourquoi : son document ne doit pas sembler perdu.
     pub fn list(&self) -> Result<Vec<String>, StoreError> {
         let mut ids = vec![];
         for id in names(&self.root)? {
             match self.head(&id) {
-                Ok(_) => ids.push(id),
-                Err(e @ StoreError::Io(..)) => return Err(e),
+                Ok(_) | Err(StoreError::Io(..)) => ids.push(id),
                 Err(_) => {}
             }
         }

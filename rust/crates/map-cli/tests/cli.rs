@@ -291,8 +291,57 @@ fn only_an_ordinary_file_of_reasonable_size_is_read() {
     w.refused(&["create", "a", "/dev/zero"], "INVALID_OP");
     w.refused(&["create", "a", "/absent"], "IO");
     let big = w.0.join("gros.json");
-    fs::File::create(&big).unwrap().set_len(9 << 20).unwrap();
+    let mut long = vec![b' '; 16 << 20];
+    fs::write(&big, &long).unwrap();
+    w.refused(&["create", "a", big.to_str().unwrap()], "INVALID_OP");
+    // La limite tombe au milieu d'un « é » : le refus parle quand même de la taille.
+    long.extend("é".bytes());
+    fs::write(&big, &long).unwrap();
     w.refused(&["create", "a", big.to_str().unwrap()], "LIMIT_EXCEEDED");
+    fs::write(&big, b"\xff").unwrap();
+    w.refused(&["create", "a", big.to_str().unwrap()], "INVALID_OP");
+}
+
+#[test]
+fn a_document_is_read_from_the_standard_input() {
+    let w = Work::new("tuyau");
+    let create = |id: &str, from: &str| {
+        Command::new(env!("CARGO_BIN_EXE_drone-map"))
+            .args(["create", id, "-", "--workspace"])
+            .arg(&w.0)
+            .stdin(fs::File::open(from).unwrap())
+            .output()
+            .unwrap()
+    };
+    assert!(create("a", RING).status.success());
+    assert!(w.run(&["get", "a"]).unwrap().contains("Anneau de 10"));
+    let endless = create("b", "/dev/zero");
+    assert!(endless.stderr.starts_with(b"LIMIT_EXCEEDED : "));
+}
+
+#[test]
+fn a_protected_map_is_named_and_the_others_listed() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = Work::new("protege");
+    for id in ["a", "b", "c"] {
+        w.run(&["create", id]).unwrap();
+    }
+    let folder = w.0.join("maps/b");
+    let rights = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+    rights(0o000);
+    let out = Command::new(env!("CARGO_BIN_EXE_drone-map"))
+        .args(["list", "--workspace"])
+        .arg(&w.0)
+        .output()
+        .unwrap();
+    rights(0o700);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b"a\t1\nc\t1\n");
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        error.starts_with("IO : ") && error.contains("maps/b"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -346,4 +395,10 @@ fn verify_compares_the_version_with_the_folder() {
     let text = fs::read_to_string(&path).unwrap();
     fs::write(&path, text.replace("\"1.0.0\"", "\"9.9.9\"")).unwrap();
     w.refused(&["verify", &dir], "BAD_PACKAGE");
+    let here = Command::new(env!("CARGO_BIN_EXE_drone-map"))
+        .args(["verify", "."])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(here.stderr.starts_with(b"BAD_PACKAGE : "), "{here:?}");
 }

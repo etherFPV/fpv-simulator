@@ -23,6 +23,7 @@ drone-map <commande>
                                      pour l'extension E, sinon pour cette machine (local)
   verify DOSSIER                     contrôle un paquet
 
+  FICHIER                16 Mio au plus ; - pour l'entrée standard
   --workspace DOSSIER    ~/.local/share/drone-simul ; refusé dans un dépôt git relié à un serveur
   --motif TEXTE          raison de la modification, notée dans le journal
 
@@ -51,8 +52,8 @@ Un refus s'écrit « CODE : explication » sur la sortie d'erreur, avec le code 
   VERSION_EXISTS     numéro déjà publié avec un autre contenu
   BAD_PACKAGE        paquet abîmé ou incohérent";
 
-/// Bien plus que 10 000 retouches et 10 000 passages.
-const MAX_DOCUMENT: u64 = 8 << 20;
+/// Un document valable, avec toutes ses listes pleines, approche 8 Mio [Mesuré : 7,75].
+const MAX_DOCUMENT: u64 = 16 << 20;
 /// Limite d'une erreur dans la conception.
 const MAX_MESSAGE: usize = 4_000;
 
@@ -121,22 +122,26 @@ fn default_folder() -> Result<PathBuf, Refusal> {
 
 fn text(path: &str) -> Result<String, Refusal> {
     let io = |e| Refusal::new("IO", format!("{path} : {e}"));
-    // Avant d'ouvrir : un tube attendrait son autre bout.
-    if !std::fs::metadata(path).map_err(io)?.is_file() {
-        let message = format!("{path} : fichier ordinaire attendu");
-        return Err(Refusal::new("INVALID_OP", message));
-    }
-    let mut text = String::new();
-    let file = std::fs::File::open(path).map_err(io)?;
+    let input: Box<dyn Read> = if path == "-" {
+        Box::new(std::io::stdin())
+    } else {
+        // Avant d'ouvrir : un tube attendrait son autre bout.
+        if !std::fs::metadata(path).map_err(io)?.is_file() {
+            let message = format!("{path} : fichier ordinaire attendu, ou - pour un tube");
+            return Err(Refusal::new("INVALID_OP", message));
+        }
+        Box::new(std::fs::File::open(path).map_err(io)?)
+    };
+    let mut bytes = vec![];
     // Un octet de plus que permis, sans jamais lire le reste.
-    file.take(MAX_DOCUMENT + 1)
-        .read_to_string(&mut text)
-        .map_err(io)?;
-    if text.len() as u64 > MAX_DOCUMENT {
+    let mut input = input.take(MAX_DOCUMENT + 1);
+    input.read_to_end(&mut bytes).map_err(io)?;
+    if bytes.len() as u64 > MAX_DOCUMENT {
         let message = format!("{path} : plus de {} Mio", MAX_DOCUMENT >> 20);
         return Err(Refusal::new("LIMIT_EXCEEDED", message));
     }
-    Ok(text)
+    String::from_utf8(bytes)
+        .map_err(|e| Refusal::new("INVALID_OP", format!("{path} : texte UTF-8 attendu : {e}")))
 }
 
 /// Texte venu d'un document ou d'un paquet : court, et sans effet sur le terminal.
@@ -186,7 +191,10 @@ fn run(a: &Args) -> Result<String, Refusal> {
         };
         let version = p.origin.version.as_deref().unwrap_or("non publiée");
         // Aucune empreinte ne protège le numéro : `publish` le met aussi dans le nom du dossier.
-        let folder = Path::new(dir).file_stem().unwrap_or_default();
+        // Chemin réel : `.` ou un lien cacheraient ce nom.
+        let real = std::fs::canonicalize(dir);
+        let real = real.map_err(|e| Refusal::new("IO", format!("{dir} : {e}")))?;
+        let folder = real.file_stem().unwrap_or_default();
         let folder = folder.to_string_lossy();
         if is_version(&folder) && folder != version {
             let message = format!("le dossier dit {folder}, le paquet dit {version}");
@@ -208,10 +216,23 @@ fn run(a: &Args) -> Result<String, Refusal> {
         ["create", id] => format!("{}\n", open()?.create(id, None, &a.why)?),
         ["create", id, file] => format!("{}\n", open()?.create(id, Some(&text(file)?), &a.why)?),
         ["list"] => {
-            let maps = open()?.list()?;
-            maps.iter()
-                .map(|(id, rev)| format!("{id}\t{rev}\n"))
-                .collect()
+            let (mut lines, mut unreadable) = (String::new(), None);
+            for (id, rev) in open()?.list()? {
+                match rev {
+                    Ok(rev) => lines += &format!("{id}\t{rev}\n"),
+                    Err(e) => {
+                        // La dernière s'affiche à la fin, avec le code de retour 1.
+                        if let Some(before) = unreadable.replace(e) {
+                            warn(&before.to_string());
+                        }
+                    }
+                }
+            }
+            if let Some(e) = unreadable {
+                print(&lines)?;
+                return Err(e);
+            }
+            lines
         }
         ["get", id] => open()?.get(id, a.rev)?.1.to_json()?,
         ["objects", id] => {
@@ -259,6 +280,15 @@ fn warn(message: &str) {
     let _ = writeln!(std::io::stderr(), "{}", shown(message));
 }
 
+fn print(text: &str) -> Result<(), Refusal> {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        // Le lecteur a fini, comme dans `drone-map objects a | head`.
+        Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(()),
+        other => other.map_err(|e| Refusal::new("IO", format!("sortie : {e}"))),
+    }
+}
+
 fn main() -> ExitCode {
     let word = |w: std::ffi::OsString| {
         w.into_string()
@@ -269,15 +299,7 @@ fn main() -> ExitCode {
     let done = words
         .and_then(|w| args(w.into_iter()))
         .and_then(|a| run(&a));
-    let written = done.and_then(|text| {
-        let mut out = std::io::stdout().lock();
-        match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-            // Le lecteur a fini, comme dans `drone-map objects a | head`.
-            Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(()),
-            other => other.map_err(|e| Refusal::new("IO", format!("sortie : {e}"))),
-        }
-    });
-    match written {
+    match done.and_then(|text| print(&text)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             warn(&e.to_string());
