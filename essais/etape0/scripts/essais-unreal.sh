@@ -50,9 +50,8 @@ scenario() {
       attendre 60 'ETAPE0 state=2 .*steps=3[0-9]{4} '
       kill -TERM "$ue"
       aucun_betaflight
-      grep -aoE 'ETAPE0 state=2.*' "$JOURNAL" | tail -1 | tee "$ETAPE0_TRAVAIL/mesure.txt" |
-        awk '{for(i=2;i<=NF;i++){split($i,a,"=");v[a[1]]=a[2]}
-          r=v["steps"] ? v["replies"]/v["steps"] : 0; printf "marche : ratio=%.4f %s\n", r, $0; ok=(r>=0.99)} END{exit !ok}'
+      printf 'marche : '
+      awk -f "$ICI/scripts/ratio.awk" "$JOURNAL"
       ;;
     unreal-tue)
       [ -n "$bf" ] || { echo "$NOM : ÉCHEC, Betaflight introuvable"; return 1; }

@@ -9,11 +9,15 @@ case "${1:-}" in
   *) echo "Usage : $0 image|shaders|profil" >&2; exit 2 ;;
 esac
 export ETAPE0_TRAVAIL="$ICI/travail/mesure-$1"
-J="$ICI/travail/mesure-$1.log"
+# Un journal par série : chaque chiffre publié doit pouvoir être relu.
+J="$ICI/travail/mesure-$1-$(date +%Y%m%d-%H%M%S).log"
+CACHE="$ICI/travail/ddc"
+# Shaders : cache neuf, sinon la charge serait trop légère.
+[ "$1" != shaders ] || CACHE="$(mktemp -d "$ICI/travail/ddc-neuf.XXXXXX")"
 mkdir -p "$ETAPE0_TRAVAIL"
 : >"$J"
 "$ICI/rust/isoler.sh" "$ICI/scripts/run.sh" -game -windowed -ResX=1920 -ResY=1080 -nosound -unattended -nosplash \
-  -stdout -FullStdOutLogOutput '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$ICI/travail/ddc" \
+  -stdout -FullStdOutLogOutput '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$CACHE" \
   -ExecCmds="$COMMANDE" "${@:2}" >"$J" 2>&1 &
 LANCEUR=$!
 fermer() {
@@ -23,7 +27,12 @@ fermer() {
       [ "$(basename "$(readlink "/proc/$p/exe")")" = UnrealEditor ]; then kill -TERM "$p" 2>/dev/null || true; fi
   done
 }
-trap fermer EXIT
+nettoyer() {
+  fermer
+  wait "$LANCEUR" 2>/dev/null || true
+  [ "$CACHE" = "$ICI/travail/ddc" ] || rm -rf "$CACHE"
+}
+trap nettoyer EXIT
 LIMITE=$((SECONDS + 240))
 until grep -aq "$FIN" "$J"; do
   if grep -aqE 'Fatal error|Refusing to run' "$J" || ! kill -0 "$LANCEUR" 2>/dev/null || [ "$SECONDS" -gt "$LIMITE" ]; then
@@ -33,4 +42,5 @@ until grep -aq "$FIN" "$J"; do
   sleep 0.5
 done
 grep -aoE '(ETAPE0_(IMAGE cas|SHADERS)|LogRHI: .*(Device Name|Adapter)).*' "$J"
-grep -aoE 'ETAPE0 state=2.*' "$J" | tail -1
+echo "$J"
+[ "$1" = shaders ] || awk -f "$ICI/scripts/ratio.awk" "$J"

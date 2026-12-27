@@ -11,6 +11,8 @@ case "$NIVEAU" in
 esac
 # cargo-nextest vient de shell.nix.
 if ! command -v cargo-nextest >/dev/null; then
+  [ -z "${VERIFIER_NIX:-}" ] || { echo "cargo-nextest absent, même dans nix-shell" >&2; exit 1; }
+  export VERIFIER_NIX=1
   exec nix-shell --run "scripts/verifier.sh $NIVEAU"
 fi
 mkdir -p travail

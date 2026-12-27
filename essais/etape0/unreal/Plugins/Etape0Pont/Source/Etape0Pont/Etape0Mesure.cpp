@@ -178,13 +178,15 @@ void Shaders(const TArray<FString>&, UWorld* World)
 			{
 				return Api != nullptr;
 			}
+			// Seule la compilation est mesurée, pas le calme qui précède.
+			const FE0Stats Before = Api->GetStats();
 			const double Begin = FPlatformTime::Seconds();
 			GEngine->Exec(Weak.Get(), TEXT("RecompileShaders Global"));
 			const FE0Stats S = Api->GetStats();
 			UE_LOG(LogEtape0, Display,
 				TEXT("ETAPE0_SHADERS duree_s=%.1f state=%u priority=%u ratio=%.4f late_steps=%llu steps=%llu wake_p99_us=%.0f max_gap_ms=%.2f"),
-				FPlatformTime::Seconds() - Begin, S.State, S.Priority, double(S.Replies) / FMath::Max<uint64>(S.Steps, 1),
-				S.LateSteps, S.Steps, S.WakeP99Us, S.MaxGapMs);
+				FPlatformTime::Seconds() - Begin, S.State, S.Priority, double(S.Replies - Before.Replies) / FMath::Max<uint64>(S.Steps - Before.Steps, 1),
+				S.LateSteps - Before.LateSteps, S.Steps - Before.Steps, S.WakeP99Us, S.MaxGapMs);
 			return false;
 		}), 0.1f);
 }
