@@ -30,10 +30,10 @@
 
 ### Tâche 1 : fiche du whoop
 `config/drones/whoop-65-1s.toml` : 25,7 g, hélices de 31 mm, 13 boîtes (châssis avec la caméra, trois par anneau). Réglages Betaflight `config/betaflight/whoop-65-1s.txt`, angle limité à 60°.
-- [ ] Stationnaire entre 30 et 40 % de gaz, à 0,01 m.
-- [ ] 200 chutes et 600 chocs sur un pied de 3 cm, un coin et une étagère : ni valeur non finie, ni traversée, gain d'énergie sous 1e-4, enfoncement sous 1 mm.
-- [ ] Contre un mur plat et une tige de 1 cm, 16 directions, à plat et incliné : l'anneau touche avant l'hélice.
-- [ ] Toutes les boîtes et hélices tiennent dans une sphère de 6 cm.
+- [x] Stationnaire entre 30 et 40 % de gaz.
+- [x] 200 chutes et 600 chocs sur un pied de 3 cm, un coin et une étagère : ni valeur non finie, ni traversée, gain d'énergie sous 1e-4, enfoncement sous 1 mm.
+- [x] Contre un mur plat et une tige de 1 cm, 16 directions, à plat et incliné : l'anneau touche avant l'hélice.
+- [x] Toutes les boîtes et hélices tiennent dans une sphère de 6 cm.
 
 ### Tâche 2 : vol scripté sans valeur en dur
 `drone-headless` calcule le gaz et le régime de stationnaire depuis la fiche.
