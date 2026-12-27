@@ -8,6 +8,10 @@ pub enum Code {
     IdCollision,
     TooDense,
     LimitExceeded,
+    /// Élément verrouillé.
+    Locked,
+    /// Élément, couche ou retouche absents.
+    NotFound,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +20,8 @@ pub struct MapError {
     /// Endroit du document, par exemple `course.elements[2].width_m`.
     pub path: String,
     pub message: String,
+    /// Valeurs permises, quand elles se disent en peu de mots.
+    pub allowed: Option<String>,
 }
 
 impl MapError {
@@ -24,19 +30,35 @@ impl MapError {
             code,
             path: path.into(),
             message: message.into(),
+            allowed: None,
+        }
+    }
+
+    pub(crate) fn allowing(self, allowed: impl Into<String>) -> Self {
+        Self {
+            allowed: Some(allowed.into()),
+            ..self
+        }
+    }
+}
+
+impl Code {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::InvalidOp => "INVALID_OP",
+            Self::EngineMismatch => "ENGINE_MISMATCH",
+            Self::IdCollision => "ID_COLLISION",
+            Self::TooDense => "TOO_DENSE",
+            Self::LimitExceeded => "LIMIT_EXCEEDED",
+            Self::Locked => "LOCKED",
+            Self::NotFound => "NOT_FOUND",
         }
     }
 }
 
 impl fmt::Display for Code {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::InvalidOp => "INVALID_OP",
-            Self::EngineMismatch => "ENGINE_MISMATCH",
-            Self::IdCollision => "ID_COLLISION",
-            Self::TooDense => "TOO_DENSE",
-            Self::LimitExceeded => "LIMIT_EXCEEDED",
-        })
+        f.write_str(self.name())
     }
 }
 

@@ -235,7 +235,11 @@ fn linked_folders_are_refused() {
             w.0.join("maps/a/published"),
             vec!["publish", "a", "1.0.0", "--build", &build],
         ),
+        (w.0.join("maps"), vec!["list"]),
     ] {
+        if link.exists() {
+            fs::rename(&link, w.0.join("ailleurs")).unwrap();
+        }
         std::os::unix::fs::symlink(&outside.0, link).unwrap();
         w.refused(&args, "UNSAFE_FOLDER");
     }
@@ -281,5 +285,69 @@ fn an_override_is_confirmed_then_protects_its_object() {
     w.run(&["put", "a", &edited, "--base", "2"]).unwrap();
     // Générer reste possible, pour voir le problème.
     let (build, _) = w.generate(&[]);
-    w.refused(&["publish", "a", "1.0.1", "--build", &build], "CONFLICT");
+    w.refused(
+        &["publish", "a", "1.0.1", "--build", &build],
+        "OVERRIDE_CONFLICT",
+    );
+}
+
+/// Un caractère invisible peut cacher une consigne à un agent, ou tromper un lecteur.
+#[test]
+fn invisible_text_is_refused() {
+    let w = Work::new("invisible");
+    w.run(&["create", "a"]).unwrap();
+    for text in ["a\u{200b}b", "a\u{202e}b", "a\u{e0041}b"] {
+        let edited = w.edited(|d| d["name"] = text.into());
+        w.refused(&["put", "a", &edited, "--base", "1"], "INVALID_OP");
+        w.refused(&["create", "b", RING, "--motif", text], "INVALID_OP");
+    }
+    let long = "é".repeat(201);
+    w.refused(&["create", "b", RING, "--motif", &long], "INVALID_OP");
+    assert_eq!(w.run(&["list"]).unwrap(), "a\t1");
+}
+
+/// Tout nom accepté à la création sert jusqu'à la publication.
+#[test]
+fn a_long_name_with_dots_works_everywhere() {
+    let w = Work::new("nom");
+    let name = format!("a.{}", "b".repeat(62));
+    w.run(&["create", &name, RING]).unwrap();
+    let out = w.run(&["generate", &name]).unwrap();
+    let build = out.split('\t').next().unwrap();
+    w.run(&["publish", &name, "1.0.0", "--build", build])
+        .unwrap();
+    w.refused(&["create", "journal.jsonl"], "INVALID_OP");
+}
+
+#[test]
+fn a_locked_element_survives_a_whole_new_document() {
+    let w = Work::new("verrou");
+    w.run(&["create", "a", RING]).unwrap();
+    let edited = w.edited(|d| d["course"]["elements"][0]["locked"] = true.into());
+    w.run(&["put", "a", &edited, "--base", "1"]).unwrap();
+    let moved = w.edited(|d| d["course"]["elements"][0]["center_height_m"] = 2.into());
+    w.refused(&["put", "a", &moved, "--base", "2"], "LOCKED");
+    let both = w.edited(|d| {
+        let e = &mut d["course"]["elements"][0];
+        e["locked"] = false.into();
+        e["center_height_m"] = 2.into();
+    });
+    w.run(&["put", "a", &both, "--base", "2"]).unwrap();
+}
+
+#[test]
+fn every_problem_is_listed_by_name() {
+    let w = Work::new("problemes");
+    w.run(&["create", "a", RING]).unwrap();
+    let edited = w.edited(|d| {
+        for k in [1, 4] {
+            d["course"]["elements"][k]["width_m"] = 99.into();
+        }
+    });
+    let e = w.run(&["put", "a", &edited, "--base", "1"]).unwrap_err();
+    assert_eq!(e.lines().count(), 2, "{e}");
+    assert!(
+        e.lines().all(|l| l.starts_with("INVALID_OP : elements/")),
+        "{e}"
+    );
 }

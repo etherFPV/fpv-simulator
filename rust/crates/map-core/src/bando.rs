@@ -119,7 +119,8 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
                     let window = outside && draw(seed, &name, "sorte") < 0.6;
                     let opening = open.then_some(if window { WINDOW } else { DOOR });
                     let mesh = wall(opening.as_ref());
-                    all.insert(name, Object::mesh(mesh, [at[0], at[1], z], yaw));
+                    let object = Object::mesh(mesh, [at[0], at[1], z], yaw).open(opening);
+                    all.insert(name, object);
                 }
             }
         }

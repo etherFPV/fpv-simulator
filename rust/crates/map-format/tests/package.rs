@@ -151,3 +151,20 @@ fn a_map_reaching_too_far_is_refused() {
     triangle.instances[0].scale = 1e25;
     refused(triangle);
 }
+
+/// Un serveur génère plusieurs cartes à la fois : même numéro de programme, même paquet.
+#[test]
+fn threads_writing_the_same_package_all_succeed() {
+    let parent = folder("fils");
+    let package = package("a");
+    for round in 0..50 {
+        let dir = parent.join(format!("{round}.dsmap"));
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| package.write(&dir).unwrap());
+            }
+        });
+    }
+    // Aucun dossier temporaire oublié.
+    assert_eq!(fs::read_dir(&parent).unwrap().count(), 50);
+}

@@ -5,6 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Bien plus que les 2 millions de triangles permis.
 const MAX_FILE: u64 = 512 * 1024 * 1024;
@@ -54,7 +55,10 @@ impl Package {
         let parent = dir.parent().unwrap_or(Path::new("."));
         fs::create_dir_all(parent).map_err(io(parent))?;
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
-        let part = parent.join(format!(".part-{}-{name}", std::process::id()));
+        // Propre à chaque écriture : plusieurs fils peuvent écrire le même paquet.
+        static WRITES: AtomicU32 = AtomicU32::new(0);
+        let write = WRITES.fetch_add(1, Ordering::Relaxed);
+        let part = parent.join(format!(".part-{}-{write}-{name}", std::process::id()));
         // Reste possible d'un programme mort qui portait le même numéro.
         match fs::remove_dir_all(&part) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(io(&part)(e)),

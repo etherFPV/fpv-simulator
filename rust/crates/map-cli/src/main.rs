@@ -1,4 +1,6 @@
 //! Commande `drone-map`.
+mod mcp;
+mod tools;
 mod workspace;
 
 use map_core::Quality;
@@ -21,6 +23,8 @@ drone-map <commande>
                                      publie la dernière révision, déjà générée en version finale ;
                                      pour l'extension E, sinon pour cette machine (local)
   verify DOSSIER                     contrôle un paquet
+  mcp [--delai S] [--memoire MIO]    serveur pour un agent IA, par l'entrée et la sortie standard ;
+                                     limites d'un appel : 600 s et 8192 Mio au départ
 
   --workspace DOSSIER    ~/.local/share/drone-simul ; refusé dans un dépôt git relié à un serveur
   --motif TEXTE          raison de la modification, notée dans le journal";
@@ -37,6 +41,7 @@ struct Args {
     workspace: Option<PathBuf>,
     why: String,
     preview: bool,
+    limits: mcp::Limits,
 }
 
 fn usage(message: impl Into<String>) -> Refusal {
@@ -58,7 +63,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
         let missing = || usage(format!("{word} : valeur absente"));
         let value = list.next().ok_or_else(missing)?;
         let number = || {
-            let bad = |_| usage(format!("{word} : numéro de révision attendu"));
+            let bad = |_| usage(format!("{word} : nombre entier attendu"));
             value.parse().map_err(bad)
         };
         match word.as_str() {
@@ -67,6 +72,8 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
             "--build" => a.build = Some(value),
             "--extension" => a.extension = Some(value),
             "--workspace" => a.workspace = Some(value.into()),
+            "--delai" => a.limits.seconds = u64::from(number()?.max(1)),
+            "--memoire" => a.limits.memory_mib = u64::from(number()?.max(1)),
             "--motif" => a.why = value,
             _ => return Err(usage(format!("option inconnue : {word}"))),
         }
@@ -96,6 +103,8 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "put" | "engine-update" => &["--base", "--motif"],
         "generate" => &["--rev", "--apercu"],
         "publish" => &["--build", "--extension"],
+        "mcp" => &["--delai", "--memoire"],
+        "mcp-appel" => &["--memoire"],
         _ => &[],
     };
     let useless = |o: &&String| *o != "--workspace" && !allowed.contains(&o.as_str());
@@ -122,7 +131,8 @@ fn run(a: &Args) -> Result<String, Refusal> {
             p.course.passes.len()
         ));
     }
-    let open = || Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?);
+    let folder = || a.workspace.clone().map_or_else(default_folder, Ok);
+    let open = || Workspace::open(&folder()?);
     let base = || {
         a.base
             .ok_or_else(|| usage("--base N : révision de départ obligatoire"))
@@ -140,7 +150,9 @@ fn run(a: &Args) -> Result<String, Refusal> {
         ["objects", id] => {
             let line = |o: &map_core::Listed| {
                 let [x, y, z] = o.position_m;
-                format!("{}\t{}\t{x} {y} {z}\n", o.key, o.fingerprint)
+                // Un ajout n'a pas d'objet d'origine.
+                let print = o.fingerprint.as_deref().unwrap_or("-");
+                format!("{}\t{print}\t{x} {y} {z}\n", o.key)
             };
             open()?.objects(id, a.rev)?.iter().map(line).collect()
         }
@@ -153,13 +165,13 @@ fn run(a: &Args) -> Result<String, Refusal> {
                 Quality::Final
             };
             let made = open()?.generate(id, a.rev, quality)?;
-            for c in &made.conflicts {
+            for c in &made.build.conflicts {
                 eprintln!(
                     "retouche {} non appliquée : {} : {}",
                     c.id, c.target, c.reason
                 );
             }
-            format!("{}\t{}\n", made.id, made.dir.display())
+            format!("{}\t{}\n", made.build.id, made.dir.display())
         }
         ["publish", id, version] => {
             let build = a.build.as_deref();
@@ -168,6 +180,9 @@ fn run(a: &Args) -> Result<String, Refusal> {
             let dir = open()?.publish(id, build, version, extension)?;
             format!("{}\n", dir.display())
         }
+        ["mcp"] => mcp::serve(&folder()?, a.limits).map(|()| String::new())?,
+        // Lancée par `mcp`, pour un seul appel.
+        ["mcp-appel", tool] => mcp::one_call(tool, folder()?, a.limits)?,
         [] | ["help"] => format!("{HELP}\n"),
         _ => {
             return Err(usage(

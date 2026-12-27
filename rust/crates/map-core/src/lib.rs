@@ -9,22 +9,28 @@ mod build;
 mod cable;
 mod check;
 mod document;
+mod edit;
+mod entries;
 mod error;
 mod interior;
 mod layout;
 mod objects;
 mod overrides;
+mod ranges;
 mod shape;
 mod terrain;
 
-pub use build::{Build, Listed, Quality, build, confirm_overrides, list_objects};
+pub use build::{Build, Listed, Passage, Quality, build, confirm_overrides, list_objects};
 pub use document::{
     BandoParams, CableParams, Document, Element, Finish, FlatParams, InteriorParams, Kind, Layer,
     LayerContent, NoiseParams, Op, Override, PassDirection, PassDoc, Profile, Room, StartDoc,
     Track,
 };
+pub use edit::{EditOp, apply, check_locks, op_schema};
+pub use entries::{entries, named_path};
 pub use error::{Code, MapError};
 pub use overrides::Conflict;
+pub use ranges::{Range, ranges};
 pub use shape::Opening;
 
 /// Version du générateur, écrite dans chaque document. À augmenter dès qu'un même document

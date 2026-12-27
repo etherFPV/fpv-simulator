@@ -1,4 +1,5 @@
-//! Identifiant d'un contenu : `<extension>/<nom>`. Seul endroit où cette règle est écrite.
+//! Identifiant d'un contenu : `<extension>/<nom>`, et textes montrés aux joueurs. Seul endroit où
+//! ces règles sont écrites.
 use std::fmt;
 
 /// Extension des créations de la machine.
@@ -96,4 +97,33 @@ pub fn check_extension(text: &str) -> Result<(), IdError> {
         return Err(IdError::Reserved);
     }
     check_part(text)
+}
+
+/// Texte d'une ligne, de `max` caractères au plus, tous affichables.
+pub fn is_line(text: &str, max: usize) -> bool {
+    text.chars().count() <= max && !text.chars().any(hidden)
+}
+
+/// Remplace chaque caractère caché, sauf la fin de ligne, par son numéro.
+pub fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if hidden(c) && c != '\n' {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Caractère de contrôle, invisible, ou qui change le sens de lecture (Unicode :
+/// `Default_Ignorable_Code_Point`, séparateurs de ligne et annotations).
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}'
+            | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }

@@ -1,7 +1,8 @@
-use crate::document::{LayerContent, Op, Override, SCHEMA};
+use crate::document::{Layer, LayerContent, Op, Override, SCHEMA};
 use crate::interior::{MIN_ROOM_M, rooms_fit};
 use crate::layout::mm;
 use crate::overrides::layer_of;
+use crate::ranges::ranges;
 use crate::terrain::{APRON_M, Rect, footprint};
 use crate::{Code, Document, Element, Kind, MapError};
 use drone_course::{MAX_GATES, MAX_PASSES};
@@ -28,13 +29,20 @@ fn ensure(ok: bool, path: &str, message: impl FnOnce() -> String) -> Result {
 
 /// Un NaN n'est dans aucun intervalle : il est refusé.
 fn within(value: f64, range: RangeInclusive<f64>, path: &str) -> Result {
-    ensure(range.contains(&value), path, || {
-        format!(
-            "vaut {value}, attendu entre {} et {}",
-            range.start(),
-            range.end()
-        )
-    })
+    if range.contains(&value) {
+        return Ok(());
+    }
+    let allowed = format!("entre {} et {}", range.start(), range.end());
+    let message = format!("vaut {value}, attendu {allowed}");
+    Err(MapError::new(Code::InvalidOp, path, message).allowing(allowed))
+}
+
+/// Contrôle `field`, par exemple `bays[0]`, selon la table [`ranges`].
+fn bounded(subject: &str, field: &str, value: f64, parent: &str) -> Result {
+    let name = field.split('[').next().unwrap_or(field);
+    let range = ranges(subject).iter().find(|r| r.field == name);
+    let range = range.expect("borne déclarée dans la table");
+    within(value, range.min..=range.max, &format!("{parent}{field}"))
 }
 
 fn at_most(count: usize, max: usize, path: &str) -> Result {
@@ -42,10 +50,11 @@ fn at_most(count: usize, max: usize, path: &str) -> Result {
         return Ok(());
     }
     let message = format!("compte {count} éléments, {max} au plus");
-    Err(MapError::new(Code::LimitExceeded, path, message))
+    let e = MapError::new(Code::LimitExceeded, path, message);
+    Err(e.allowing(format!("{max} au plus")))
 }
 
-/// Sans `/` : ce signe sépare les parties d'une clé d'objet.
+/// Identifiant dans une carte. Sans `/` : ce signe sépare les parties d'une clé d'objet.
 fn id(value: &str, path: &str) -> Result {
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
     ensure(
@@ -60,100 +69,136 @@ fn inside(xy: [f64; 2], size: [f64; 2], path: &str) -> Result {
     within(xy[1], 0.0..=size[1], &format!("{path}[1]"))
 }
 
-pub fn document(d: &Document) -> Result {
-    schema(d.schema_version)?;
-    id(&d.id, "id")?;
+/// Tous les problèmes : un au plus par couche, élément, passage ou retouche.
+pub fn document(d: &Document) -> Vec<MapError> {
+    if let Err(e) = schema(d.schema_version) {
+        return vec![e];
+    }
+    let c = &d.course;
+    // Trop long : refusé avant tout examen.
+    let counts = [
+        at_most(d.layers.len(), MAX_LAYERS, "layers"),
+        at_most(d.overrides.len(), MAX_OVERRIDES, "overrides"),
+        at_most(c.elements.len(), MAX_GATES, "course.elements"),
+        at_most(c.passes.len(), MAX_PASSES, "course.passes"),
+    ];
+    let mut problems: Vec<_> = counts
+        .into_iter()
+        .filter_map(std::result::Result::err)
+        .collect();
+    if !problems.is_empty() {
+        return problems;
+    }
+    let mut see = |r: Result| problems.extend(r.err());
+    if let Err(e) = content_id::check_part(&d.id) {
+        // Un nom ancien, avec une majuscule, reste lisible.
+        let old = id(&d.id, "id");
+        see(old.map_err(|_| MapError::new(Code::InvalidOp, "id", e.to_string())));
+    }
     let readable = (1..=64).contains(&d.name.chars().count()) && !d.name.contains(char::is_control);
-    ensure(readable, "name", || {
+    see(ensure(readable, "name", || {
         "doit avoir 1 à 64 caractères affichables".into()
-    })?;
-    within(d.size_m[0], 4.0..=1_000.0, "size_m[0]")?;
-    within(d.size_m[1], 4.0..=1_000.0, "size_m[1]")?;
+    }));
+    for (k, size) in d.size_m.into_iter().enumerate() {
+        see(bounded("map", &format!("size_m[{k}]"), size, ""));
+    }
 
-    at_most(d.layers.len(), MAX_LAYERS, "layers")?;
+    see(ensure(!d.layers.is_empty(), "layers", || {
+        "doit commencer par un terrain".into()
+    }));
     let mut names = HashSet::new();
     for (i, layer) in d.layers.iter().enumerate() {
-        let path = format!("layers[{i}]");
-        id(&layer.id, &format!("{path}.id"))?;
         let free = layer.id != "course" && names.insert(layer.id.as_str());
-        ensure(free, &format!("{path}.id"), || {
-            format!("{} est déjà utilisé ou réservé", layer.id)
-        })?;
-        let terrain = matches!(
-            layer.content,
-            LayerContent::Flat(_) | LayerContent::Noise(_)
-        );
-        ensure(terrain == (i == 0), &path, || {
-            "la première couche est le terrain, et lui seul".into()
-        })?;
-        content(&layer.content, d.size_m, &format!("{path}.params"))?;
+        see(one_layer(d, i, layer, free));
     }
-    ensure(!d.layers.is_empty(), "layers", || {
-        "doit commencer par un terrain".into()
-    })?;
-    buildings_apart(d)?;
-    at_most(d.overrides.len(), MAX_OVERRIDES, "overrides")?;
+    see(buildings_apart(d));
+
+    let terrain = d.layers.first().map_or("", |l| &l.id);
     let mut names = HashSet::new();
     for (i, o) in d.overrides.iter().enumerate() {
         let path = format!("overrides[{i}]");
-        id(&o.id, &format!("{path}.id"))?;
-        ensure(names.insert(o.id.as_str()), &format!("{path}.id"), || {
-            format!("{} est déjà utilisé", o.id)
-        })?;
-        retouch(o, &d.layers[0].id, &path)?;
+        let new = names.insert(o.id.as_str());
+        see(id(&o.id, &format!("{path}.id"))
+            .and_then(|()| unique(new, &o.id, &path))
+            .and_then(|()| retouch(o, terrain, &path)));
     }
 
-    let c = &d.course;
-    ensure((1..=100).contains(&c.laps), "course.laps", || {
-        "doit être entre 1 et 100".into()
-    })?;
-    within(c.target_lap_s, 1.0..=3_600.0, "course.target_lap_s")?;
-    within(c.v_max_mps, 1.0..=100.0, "course.v_max_mps")?;
-    inside(c.start.xy_m, d.size_m, "course.start.xy_m")?;
-    within(c.start.yaw_deg, -360.0..=360.0, "course.start.yaw_deg")?;
+    for (field, value) in [
+        ("laps", c.laps.into()),
+        ("target_lap_s", c.target_lap_s),
+        ("v_max_mps", c.v_max_mps),
+    ] {
+        see(bounded("course", field, value, "course."));
+    }
+    see(inside(c.start.xy_m, d.size_m, "course.start.xy_m"));
+    see(bounded(
+        "course",
+        "yaw_deg",
+        c.start.yaw_deg,
+        "course.start.",
+    ));
 
-    at_most(c.elements.len(), MAX_GATES, "course.elements")?;
     let mut kinds = HashMap::new();
     for (i, e) in c.elements.iter().enumerate() {
         let path = format!("course.elements[{i}]");
-        element(e, d.size_m, &path)?;
         let new = kinds.insert(e.id.as_str(), e.kind).is_none();
-        ensure(new, &format!("{path}.id"), || {
-            format!("{} est déjà utilisé", e.id)
-        })?;
+        see(element(e, d.size_m, &path).and_then(|()| unique(new, &e.id, &path)));
     }
 
-    at_most(c.passes.len(), MAX_PASSES, "course.passes")?;
     for (i, p) in c.passes.iter().enumerate() {
-        ensure(
+        see(ensure(
             kinds.contains_key(p.element.as_str()),
             &format!("course.passes[{i}].use"),
             || format!("cite {:?}, qui n'existe pas", p.element),
-        )?;
+        ));
     }
     let finish = c.passes.get(c.finish);
-    ensure(
+    see(ensure(
         finish.is_some() || (c.passes.is_empty() && c.finish == 0),
         "course.finish",
         || "désigne un passage absent".into(),
-    )?;
-    let counted = finish.is_none_or(|p| kinds[p.element.as_str()] != Kind::Waypoint);
-    ensure(counted, "course.finish", || {
+    ));
+    let waypoint = finish.is_some_and(|p| kinds.get(p.element.as_str()) == Some(&Kind::Waypoint));
+    see(ensure(!waypoint, "course.finish", || {
         "ne peut pas être un point de contournement".into()
+    }));
+    problems
+}
+
+fn unique(new: bool, id: &str, path: &str) -> Result {
+    ensure(new, &format!("{path}.id"), || {
+        format!("{id} est déjà utilisé")
     })
+}
+
+fn one_layer(d: &Document, i: usize, layer: &Layer, free: bool) -> Result {
+    let path = format!("layers[{i}]");
+    id(&layer.id, &format!("{path}.id"))?;
+    ensure(free, &format!("{path}.id"), || {
+        format!("{} est déjà utilisé ou réservé", layer.id)
+    })?;
+    let terrain = matches!(
+        layer.content,
+        LayerContent::Flat(_) | LayerContent::Noise(_)
+    );
+    ensure(terrain == (i == 0), &path, || {
+        "la première couche est le terrain, et lui seul".into()
+    })?;
+    content(&layer.content, d.size_m, &format!("{path}.params"))
 }
 
 fn element(e: &Element, size: [f64; 2], path: &str) -> Result {
     let at = |field: &str| format!("{path}.{field}");
     id(&e.id, &at("id"))?;
     inside(e.xy_m, size, &at("xy_m"))?;
-    within(e.center_height_m, 0.0..=200.0, &at("center_height_m"))?;
+    let bounded = |field, value| bounded("element", field, value, &format!("{path}."));
+    bounded("center_height_m", e.center_height_m)?;
 
     let solid = e.kind != Kind::Waypoint;
-    for (field, value, range) in [
-        ("width_m", e.width_m, 0.05..=50.0),
-        ("opening_height_m", e.opening_height_m, 0.05..=50.0),
-        ("yaw_deg", e.yaw_deg, -360.0..=360.0),
+    for (field, value) in [
+        ("width_m", e.width_m),
+        ("opening_height_m", e.opening_height_m),
+        ("yaw_deg", e.yaw_deg),
     ] {
         ensure(value.is_some() == solid, &at(field), || {
             if solid {
@@ -163,10 +208,10 @@ fn element(e: &Element, size: [f64; 2], path: &str) -> Result {
             }
             .into()
         })?;
-        value.map_or(Ok(()), |v| within(v, range, &at(field)))?;
+        value.map_or(Ok(()), |v| bounded(field, v))?;
     }
     let pitch = e.pitch_deg.unwrap_or(0.0);
-    within(pitch, -90.0..=90.0, &at("pitch_deg"))?;
+    bounded("pitch_deg", pitch)?;
     ensure(
         pitch == 0.0 || e.kind == Kind::Gate,
         &at("pitch_deg"),
@@ -181,28 +226,28 @@ fn element(e: &Element, size: [f64; 2], path: &str) -> Result {
 
 fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
     let at = |field: &str| format!("{path}.{field}");
-    let height = |h| within(h, -100.0..=1_000.0, &at("height_m"));
+    let parent = format!("{path}.");
+    let bounded = |field: &str, value| bounded(content.generator(), field, value, &parent);
     match content {
-        LayerContent::Flat(p) => height(p.height_m),
+        LayerContent::Flat(p) => bounded("height_m", p.height_m),
         LayerContent::Noise(p) => {
-            height(p.height_m)?;
-            within(p.amp_m, 0.0..=30.0, &at("amp_m"))?;
+            bounded("height_m", p.height_m)?;
+            bounded("amp_m", p.amp_m)?;
             // Plus serré, la maille de 2 m ne suivrait plus la forme.
-            within(p.scale_m, 20.0..=500.0, &at("scale_m"))
+            bounded("scale_m", p.scale_m)
         }
         LayerContent::Bando(p) => {
             for (k, bays) in p.bays.into_iter().enumerate() {
-                let count = at(&format!("bays[{k}]"));
-                within(bays.into(), 1.0..=30.0, &count)?;
+                bounded(&format!("bays[{k}]"), bays.into())?;
             }
-            within(p.floors.into(), 1.0..=10.0, &at("floors"))?;
-            within(p.bay_m, 4.0..=10.0, &at("bay_m"))?;
-            within(p.floor_height_m, 3.0..=8.0, &at("floor_height_m"))?;
-            within(p.yaw_deg, -360.0..=360.0, &at("yaw_deg"))?;
-            within(p.openings, 0.0..=1.0, &at("openings"))?;
-            within(p.holes, 0.0..=1.0, &at("holes"))?;
-            within(p.partitions, 0.0..=1.0, &at("partitions"))?;
-            within(p.props, 0.0..=1.0, &at("props"))?;
+            bounded("floors", p.floors.into())?;
+            bounded("bay_m", p.bay_m)?;
+            bounded("floor_height_m", p.floor_height_m)?;
+            bounded("yaw_deg", p.yaw_deg)?;
+            bounded("openings", p.openings)?;
+            bounded("holes", p.holes)?;
+            bounded("partitions", p.partitions)?;
+            bounded("props", p.props)?;
             if let Some(stairs) = p.stairs {
                 ensure((0..2).all(|k| stairs[k] < p.bays[k]), &at("stairs"), || {
                     "désigne une travée absente".into()
@@ -211,11 +256,11 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
             building_inside(content, size, &at("xy_m"))
         }
         LayerContent::Interior(p) => {
-            within(p.size_m[0], 4.0..=60.0, &at("size_m[0]"))?;
-            within(p.size_m[1], 4.0..=60.0, &at("size_m[1]"))?;
-            within(p.ceiling_m, 2.2..=8.0, &at("ceiling_m"))?;
-            within(p.yaw_deg, -360.0..=360.0, &at("yaw_deg"))?;
-            within(p.furniture, 0.0..=1.0, &at("furniture"))?;
+            bounded("size_m[0]", p.size_m[0])?;
+            bounded("size_m[1]", p.size_m[1])?;
+            bounded("ceiling_m", p.ceiling_m)?;
+            bounded("yaw_deg", p.yaw_deg)?;
+            bounded("furniture", p.furniture)?;
             ensure(p.rooms.len() == 1, &at("rooms"), || {
                 "doit contenir un seul niveau pour l'instant".into()
             })?;
@@ -241,8 +286,8 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
                     ensure(far, &point, || "est à moins de 0,5 m du précédent".into())?;
                 }
             }
-            within(p.sag_m, 0.0..=20.0, &at("sag_m"))?;
-            within(p.radius_m, 0.003..=0.1, &at("radius_m"))
+            bounded("sag_m", p.sag_m)?;
+            bounded("radius_m", p.radius_m)
         }
     }
 }
@@ -279,6 +324,7 @@ fn buildings_apart(d: &Document) -> Result {
 
 fn retouch(o: &Override, terrain: &str, path: &str) -> Result {
     let at = |field: &str| format!("{path}.{field}");
+    let parent = format!("{path}.");
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b"_-/".contains(&b);
     let layer = layer_of(&o.target);
     ensure(
@@ -314,14 +360,14 @@ fn retouch(o: &Override, terrain: &str, path: &str) -> Result {
         "n'a pas de sens pour un ajout".into()
     })?;
     for x in o.offset_m.into_iter().flatten() {
-        within(x, -1_000.0..=1_000.0, &at("offset_m"))?;
+        bounded("override", "offset_m", x, &parent)?;
     }
-    within(o.yaw_deg.unwrap_or(0.0), -360.0..=360.0, &at("yaw_deg"))?;
+    bounded("override", "yaw_deg", o.yaw_deg.unwrap_or(0.0), &parent)?;
     let Some(size) = o.size_m else {
         return Ok(());
     };
     for x in size {
-        within(x, 0.05..=100.0, &at("size_m"))?;
+        bounded("override", "size_m", x, &parent)?;
     }
     if let Some(hole) = &o.opening {
         // La limite du contrôle expert.

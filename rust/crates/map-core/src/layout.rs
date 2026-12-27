@@ -1,5 +1,6 @@
 //! Objets du décor, dans le repère de leur couche.
 use crate::MapError;
+use crate::shape::Opening;
 use dscol::{Capsule, Instance, Mesh, Scene};
 use std::collections::BTreeMap;
 
@@ -82,6 +83,8 @@ pub struct Object {
     pub form: Form,
     pub at: [f64; 3],
     pub yaw_deg: f64,
+    /// Trou du mur, pour le montrer ; déjà compris dans la forme.
+    pub opening: Option<Opening>,
 }
 
 impl Object {
@@ -90,7 +93,28 @@ impl Object {
             form: Form::Mesh(mesh),
             at,
             yaw_deg,
+            opening: None,
         }
+    }
+
+    pub fn open(self, opening: Option<Opening>) -> Self {
+        Self { opening, ..self }
+    }
+
+    /// Coins de la boîte de l'objet, dans son propre repère.
+    pub fn bounds(&self) -> [[f64; 3]; 2] {
+        let mut corners = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+        let mut see = |p: [f64; 3], around: f64| {
+            for k in 0..3 {
+                corners[0][k] = corners[0][k].min(p[k] - around);
+                corners[1][k] = corners[1][k].max(p[k] + around);
+            }
+        };
+        match &self.form {
+            Form::Mesh(m) => m.vertices.iter().for_each(|v| see(v.map(f64::from), 0.0)),
+            Form::Rods { ends, radius, .. } => ends.iter().flatten().for_each(|p| see(*p, *radius)),
+        }
+        corners
     }
 
     /// Empreinte de l'objet dans le repère de sa couche : déplacer la couche ne la change pas.

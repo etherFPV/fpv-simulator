@@ -15,8 +15,13 @@ path = "src/main.rs"
 [dependencies]
 content-id.workspace = true
 doc-store.workspace = true
+libc.workspace = true
 map-core.workspace = true
 map-format.workspace = true
-
-[dev-dependencies]
+nix.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
+

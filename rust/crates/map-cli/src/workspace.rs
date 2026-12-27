@@ -1,18 +1,27 @@
 //! Dossier de travail : cartes, paquets publiés, cartes générées.
-use doc_store::{Store, StoreError};
+use doc_store::{Note, Store, StoreError};
 use map_core::{
-    Build, Code, Conflict, Document, ENGINE, Listed, MapError, Profile, Quality, build,
-    confirm_overrides, list_objects,
+    Build, Document, ENGINE, EditOp, Listed, MapError, Profile, Quality, build, check_locks,
+    confirm_overrides, list_objects, named_path,
 };
 use map_format::{Origin, Package, PackageError, is_version};
+use std::fmt;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::{fmt, fs};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Refus, avec un code stable pour les programmes.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Refusal {
     pub code: &'static str,
+    /// Partie en cause, par exemple `elements/g03.width_m`.
+    pub path: String,
     pub message: String,
+    pub allowed: Option<String>,
+    /// Autres problèmes trouvés en même temps.
+    pub others: Vec<Refusal>,
 }
 
 impl Refusal {
@@ -20,13 +29,42 @@ impl Refusal {
         Self {
             code,
             message: message.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn at(self, path: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            ..self
+        }
+    }
+
+    /// Le premier problème, suivi des autres, nommés d'après `document`.
+    fn all(document: &Document, problems: Vec<MapError>) -> Result<()> {
+        let named = |mut e: MapError| {
+            e.path = named_path(document, &e.path);
+            Self::from(e)
+        };
+        let mut list = problems.into_iter().map(named);
+        match list.next() {
+            None => Ok(()),
+            Some(first) => Err(Self {
+                others: list.collect(),
+                ..first
+            }),
         }
     }
 }
 
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} : {}", self.code, self.message)
+        write!(f, "{} : ", self.code)?;
+        if !self.path.is_empty() {
+            write!(f, "{} ", self.path)?;
+        }
+        f.write_str(&self.message)?;
+        self.others.iter().try_for_each(|e| write!(f, "\n{e}"))
     }
 }
 
@@ -46,14 +84,10 @@ impl From<StoreError> for Refusal {
 
 impl From<MapError> for Refusal {
     fn from(e: MapError) -> Self {
-        let code = match e.code {
-            Code::InvalidOp => "INVALID_OP",
-            Code::EngineMismatch => "ENGINE_MISMATCH",
-            Code::IdCollision => "ID_COLLISION",
-            Code::TooDense => "TOO_DENSE",
-            Code::LimitExceeded => "LIMIT_EXCEEDED",
-        };
-        Self::new(code, format!("{} {}", e.path, e.message).trim())
+        Self {
+            allowed: e.allowed,
+            ..Self::new(e.code.name(), e.message).at(e.path)
+        }
     }
 }
 
@@ -70,36 +104,162 @@ impl From<PackageError> for Refusal {
 
 /// Carte générée, dans le cache.
 pub struct Generated {
-    pub id: String,
+    pub build: Build,
     pub dir: PathBuf,
-    /// Retouches non appliquées.
-    pub conflicts: Vec<Conflict>,
 }
 
-type Result<T> = std::result::Result<T, Refusal>;
+pub type Result<T> = std::result::Result<T, Refusal>;
+
+/// Longueur du motif d'une modification.
+pub const MAX_WHY: usize = 200;
+
+/// Lot d'opérations, appliqué ou essayé.
+pub struct Edited {
+    /// Révision écrite ; celle de départ pour un simple essai.
+    pub rev: u32,
+    pub before: Document,
+    pub after: Document,
+}
+
+/// Dernière révision, construite et sans retouche en conflit.
+pub struct Ready {
+    pub rev: u32,
+    pub document: Document,
+    pub build: Build,
+}
+
+/// Cartes générées gardées, en octets : les plus anciennes partent d'abord.
+const MAX_CACHE: u64 = 20 * 1024 * 1024 * 1024;
+/// Calculs lourds en même temps, tous programmes confondus.
+const HEAVY: usize = 2;
+/// Taille du journal des appels avant d'en ouvrir un autre ; un seul ancien est gardé.
+const MAX_CALLS: u64 = 10 * 1024 * 1024;
+const HEAVY_WAIT: Duration = Duration::from_secs(60);
 
 pub struct Workspace {
+    root: PathBuf,
     maps: PathBuf,
     store: Store,
 }
 
 impl Workspace {
     pub fn open(root: &Path) -> Result<Self> {
-        let maps = root.join("maps");
+        let maps = own_folder(root.join("maps"))?;
         let store = Store::open(&maps)?;
-        Ok(Self { maps, store })
+        let root = root
+            .canonicalize()
+            .map_err(|e| StoreError::Io(root.into(), e))?;
+        Ok(Self { root, maps, store })
     }
 
     /// Carte vide, ou copie de `source` sous ce nouvel identifiant.
     pub fn create(&self, id: &str, source: Option<&str>, why: &str) -> Result<u32> {
-        content_id::check_part(id).map_err(|e| Refusal::new("INVALID_OP", e.to_string()))?;
         let mut document = match source {
-            Some(text) => Document::from_json(text)?,
+            Some(text) => Document::parse(text)?,
             None => empty(id),
         };
         document.id = id.into();
-        confirm_overrides(&mut document)?;
-        Ok(self.store.create(id, document.to_json()?.as_bytes(), why)?)
+        self.create_from(document, why)
+    }
+
+    /// `document.id` nomme la nouvelle carte.
+    pub fn create_from(&self, mut document: Document, why: &str) -> Result<u32> {
+        content_id::check_part(&document.id)
+            .map_err(|e| Refusal::new("INVALID_OP", e.to_string()).at("id"))?;
+        accept(&mut document, why)?;
+        let text = document.to_json()?;
+        Ok(self.store.create(&document.id, text.as_bytes(), why)?)
+    }
+
+    pub fn history(&self, id: &str) -> Result<Vec<Note>> {
+        Ok(self.store.history(id)?)
+    }
+
+    /// Refuse une base dépassée avant tout calcul. L'écriture revérifie, sous verrou.
+    fn is_head(&self, id: &str, base: u32) -> Result<()> {
+        match self.store.head(id)? {
+            head if head == base => Ok(()),
+            head => Err(StoreError::Conflict { head }.into()),
+        }
+    }
+
+    /// Applique toutes les opérations, ou aucune. `dry_run` n'écrit rien.
+    pub fn edit(
+        &self,
+        id: &str,
+        base: u32,
+        ops: Vec<EditOp>,
+        why: &str,
+        dry_run: bool,
+    ) -> Result<Edited> {
+        self.is_head(id, base)?;
+        let (_, before) = self.get(id, Some(base))?;
+        let mut after = before.clone();
+        if let [EditOp::RevertTo { rev }] = ops[..] {
+            after = self.get(id, Some(rev))?.1;
+            Refusal::all(&before, check_locks(&before, &after, false))?;
+        } else if let Err(problems) = map_core::apply(&mut after, ops) {
+            Refusal::all(&after, problems)?;
+        }
+        accept(&mut after, why)?;
+        let rev = if dry_run {
+            base
+        } else {
+            self.commit(&after, base, why)?
+        };
+        Ok(Edited { rev, before, after })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Dossier des cartes générées.
+    fn cache(&self) -> Result<PathBuf> {
+        own_folder(self.maps.join(".cache"))
+    }
+
+    /// Attend l'une des places de calcul, rendue quand le fichier est fermé.
+    pub fn heavy_place(&self) -> Result<File> {
+        let cache = self.cache()?;
+        let io = |e| StoreError::Io(cache.clone(), e);
+        fs::create_dir_all(&cache).map_err(io)?;
+        let limit = Instant::now() + HEAVY_WAIT;
+        loop {
+            for k in 0..HEAVY {
+                let file = appending(&cache.join(format!(".place-{k}"))).map_err(io)?;
+                match file.try_lock() {
+                    Ok(()) => return Ok(file),
+                    Err(TryLockError::WouldBlock) => {}
+                    Err(TryLockError::Error(e)) => return Err(io(e).into()),
+                }
+            }
+            if Instant::now() >= limit {
+                return Err(Refusal::new(
+                    "BUSY",
+                    "deux calculs lourds sont déjà en cours",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Note un appel d'agent. Un journal impossible à écrire ne bloque pas l'appel.
+    pub fn note_call(&self, call: &serde_json::Value) {
+        // Le dossier a pu être remplacé par un lien depuis l'ouverture.
+        let Ok(maps) = own_folder(self.maps.clone()) else {
+            return;
+        };
+        let path = maps.join(".appels.jsonl");
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let line = serde_json::json!({ "unix_s": now.map_or(0, |d| d.as_secs()), "call": call });
+        let _ = appending(&path).and_then(|mut f| {
+            f.write_all(format!("{line}\n").as_bytes())?;
+            if f.metadata()?.len() > MAX_CALLS {
+                fs::rename(&path, maps.join(".appels-avant.jsonl"))?;
+            }
+            Ok(())
+        });
     }
 
     pub fn list(&self) -> Result<Vec<(String, u32)>> {
@@ -122,15 +282,21 @@ impl Workspace {
     }
 
     pub fn put(&self, id: &str, base: u32, text: &str, why: &str) -> Result<u32> {
-        let mut document = Document::from_json(text)?;
+        let mut document = Document::parse(text)?;
         same_map(&document, id)?;
-        confirm_overrides(&mut document)?;
+        self.is_head(id, base)?;
+        accept(&mut document, why)?;
+        // Une base devenue illisible doit pouvoir être remplacée.
+        if let Ok((_, old)) = self.get(id, Some(base)) {
+            Refusal::all(&old, check_locks(&old, &document, true))?;
+        }
         self.commit(&document, base, why)
     }
 
     /// Passe la carte au générateur installé. Le décor peut alors changer.
     pub fn engine_update(&self, id: &str, base: u32, why: &str) -> Result<u32> {
         let (_, mut document) = self.get(id, Some(base))?;
+        check_why(why)?;
         document.engine = ENGINE.into();
         self.commit(&document, base, why)
     }
@@ -163,11 +329,45 @@ impl Workspace {
             }
             written => written?,
         }
-        Ok(Generated {
-            id: build.id,
-            dir,
-            conflicts: build.conflicts,
+        trim(&cache, MAX_CACHE, &dir)?;
+        Ok(Generated { build, dir })
+    }
+
+    /// Ce que [`Self::publish`] publierait.
+    pub fn ready(&self, id: &str, base: Option<u32>) -> Result<Ready> {
+        if let Some(base) = base {
+            self.is_head(id, base)?;
+        }
+        let (rev, document) = self.get(id, None)?;
+        may_leave(id)?;
+        let build = build(&document, Quality::Final)?;
+        if let Some(c) = build.conflicts.first() {
+            let e = Refusal::new("OVERRIDE_CONFLICT", format!("{} : {}", c.target, c.reason));
+            return Err(e.at(format!("overrides/{}", c.id)));
+        }
+        Ok(Ready {
+            rev,
+            document,
+            build,
         })
+    }
+
+    /// Carte générée déjà publiée sous ce numéro.
+    pub fn published(&self, id: &str, version: &str) -> Result<Option<String>> {
+        if !is_version(version) {
+            let message = format!("version {version:?} : trois nombres attendus, comme 1.0.0");
+            return Err(Refusal::new("INVALID_OP", message).at("version"));
+        }
+        self.store.head(id)?;
+        let dir = own_folder(self.maps.join(id).join("published"))?;
+        let dir = dir.join(format!("{version}.dsmap"));
+        if fs::symlink_metadata(&dir).is_err() {
+            return Ok(None);
+        }
+        // Abîmée ou non, cette version est prise.
+        Ok(Some(
+            Package::read(&dir).map_or_else(|_| String::new(), |p| p.origin.build_id),
+        ))
     }
 
     /// Publie la dernière révision, si `build_id` est bien sa génération finale. Avec une
@@ -183,13 +383,13 @@ impl Workspace {
             content_id::check_extension(name)
                 .map_err(|e| Refusal::new("INVALID_OP", e.to_string()))?;
         }
-        if !is_version(version) {
-            let message = format!("version {version:?} : trois nombres attendus, comme 1.0.0");
-            return Err(Refusal::new("INVALID_OP", message));
-        }
-        let (rev, document) = self.get(id, None)?;
-        may_leave(id)?;
-        let last = build(&document, Quality::Final)?;
+        self.published(id, version)?;
+        let ready = self.ready(id, None)?;
+        let Ready {
+            rev,
+            document,
+            build: last,
+        } = ready;
         if build_id != last.id {
             if build(&document, Quality::Preview)?.id == build_id {
                 let message = "ceci est un aperçu : générer la carte finale d'abord";
@@ -198,15 +398,31 @@ impl Workspace {
             let message = format!("ne vient pas de la révision {rev}, la dernière : la générer");
             return Err(Refusal::new("STALE_BUILD", message));
         }
-        if let Some(c) = last.conflicts.first() {
-            let message = format!("retouche {} : {} : {}", c.id, c.target, c.reason);
-            return Err(Refusal::new("CONFLICT", message));
-        }
         let dir = own_folder(self.maps.join(id).join("published"))?;
         let dir = dir.join(format!("{version}.dsmap"));
         package(&document, &last, Some(version), extension)?.write(&dir)?;
         Ok(dir)
     }
+}
+
+/// Ce que l'on exige d'un document à l'écriture, en plus de sa lecture.
+fn accept(document: &mut Document, why: &str) -> Result<()> {
+    check_why(why)?;
+    Refusal::all(document, document.problems())?;
+    if !content_id::is_line(&document.name, 64) {
+        let message = "contient un caractère invisible ou qui change le sens de lecture";
+        return Err(Refusal::new("INVALID_OP", message).at("name"));
+    }
+    let confirmed = confirm_overrides(document);
+    Refusal::all(document, confirmed.err().into_iter().collect())
+}
+
+fn check_why(why: &str) -> Result<()> {
+    if content_id::is_line(why, MAX_WHY) {
+        return Ok(());
+    }
+    let message = format!("une ligne de {MAX_WHY} caractères affichables au plus");
+    Err(Refusal::new("INVALID_OP", message).at("reason"))
 }
 
 fn same_map(document: &Document, id: &str) -> Result<()> {
@@ -231,6 +447,49 @@ fn own_folder(dir: PathBuf) -> Result<PathBuf> {
         Ok(m) if !m.is_dir() => Err(StoreError::Unsafe(dir).into()),
         _ => Ok(dir),
     }
+}
+
+/// Ouvre pour ajouter à la fin, sans suivre un lien.
+fn appending(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    options.custom_flags(libc::O_NOFOLLOW).open(path)
+}
+
+/// Retire les cartes générées les plus anciennes au-delà de `max` octets, sauf `keep`.
+/// Un voisin peut faire de même : un dossier absent est normal.
+fn trim(cache: &Path, max: u64, keep: &Path) -> Result<()> {
+    let io = |e| StoreError::Io(cache.into(), e);
+    let mut builds = vec![];
+    for entry in fs::read_dir(cache).map_err(io)?.flatten() {
+        let path = entry.path();
+        // Ne suit pas un lien.
+        let Ok(meta) = entry.metadata() else { continue };
+        let writing = entry.file_name().to_string_lossy().starts_with(".part-");
+        if !meta.is_dir() || path == keep || writing {
+            continue;
+        }
+        let date = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        builds.push((date, folder_size(&path), path));
+    }
+    let mut total = folder_size(keep) + builds.iter().map(|b| b.1).sum::<u64>();
+    builds.sort();
+    for (_, size, path) in builds {
+        if total <= max {
+            break;
+        }
+        let _ = fs::remove_dir_all(&path);
+        total -= size;
+    }
+    Ok(())
+}
+
+fn folder_size(dir: &Path) -> u64 {
+    let files = fs::read_dir(dir).into_iter().flatten().flatten();
+    files
+        .filter_map(|f| f.metadata().ok())
+        .map(|m| m.len())
+        .sum()
 }
 
 fn package(
@@ -258,7 +517,7 @@ fn package(
 }
 
 /// Terrain plat, sans portique.
-fn empty(id: &str) -> Document {
+pub fn empty(id: &str) -> Document {
     use map_core::{FlatParams, Layer, LayerContent, StartDoc, Track};
     Document {
         schema_version: 1,
@@ -285,5 +544,38 @@ fn empty(id: &str) -> Document {
             finish: 0,
         },
         overrides: vec![],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_oldest_builds_leave_first_and_the_new_one_stays() {
+        let cache = std::env::temp_dir().join(format!("drone-map-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&cache);
+        let day = |n: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(n * 86_400);
+        // Le plus récent porte le premier nom : ce n'est pas l'ordre des noms.
+        for (name, date) in [
+            ("a", 3),
+            ("b", 1),
+            ("c", 2),
+            ("neuf", 0),
+            (".part-1-0-x", 1),
+        ] {
+            let dir = cache.join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("f"), [0; 100]).unwrap();
+            File::open(&dir).unwrap().set_modified(day(date)).unwrap();
+        }
+        trim(&cache, 250, &cache.join("neuf")).unwrap();
+        let mut left: Vec<_> = fs::read_dir(&cache)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, [".part-1-0-x", "a", "neuf"]);
+        fs::remove_dir_all(cache).unwrap();
     }
 }
