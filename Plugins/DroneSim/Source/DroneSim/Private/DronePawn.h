@@ -56,6 +56,8 @@ private:
 	/** Points à suivre dans une maison ou contre le vent ; vide sinon. */
 	TArray<FVector> Route;
 	double RouteSpeed = 1.2;
+	/** Manches ajoutés peu à peu contre le vent, ENU. */
+	FVector AgainstWind = FVector::ZeroVector;
 	int32 NextPoint = 0;
 	bool bRouteDone = false;
 	int32 Photos = 0;

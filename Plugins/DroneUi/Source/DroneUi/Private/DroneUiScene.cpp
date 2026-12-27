@@ -301,10 +301,11 @@ FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const 
 		else if (Wind > 0)
 		{
 			// Trois filets d'air, plus longs quand le vent est plus fort.
-			const double Reach = 2 + FMath::Min(Wind, 12.0) * 0.6;
+			const double Reach = 1.5 + FMath::Min(Wind, 12.0) * 0.35;
 			for (int32 i = 0; i < 3; ++i)
 			{
-				const FVector2D Tail = At + FVector2D(i == 1 ? -2.2 : -1, 2.0 * (i - 1)), Head = Tail + FVector2D(Reach, 0);
+				// La pointe reste avant le texte.
+				const FVector2D Head = At + FVector2D(i == 1 ? 2.2 : 3.2, 2.0 * (i - 1)), Tail = Head - FVector2D(Reach, 0);
 				Mesh.Line(FPath{ Tail, Head }, 0.4, T.Active);
 				Mesh.Line(FPath{ Head + FVector2D(-0.9, -0.7), Head, Head + FVector2D(-0.9, 0.7) }, 0.4, T.Active);
 			}

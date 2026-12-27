@@ -359,7 +359,7 @@ Fichiers : `drone-runtime/src/journal.rs`, `tests/journal.rs`.
 - [x] `a_windy_flight_replays_bit_for_bit` : le vol agité actuel, plus `rafales`, un changement de météo désarmé et un enregistrement commencé en vol.
 - [x] `a_flight_without_weather_writes_the_same_bytes` : empreinte du fichier égale à celle notée avant la tâche. `an_old_journal_still_replays` : journal écrit avant la tâche.
 - [x] `a_forged_weather_is_refused` : vent de 300 m/s, scénario coupé, `shelter = 2`. Refus, sans panique.
-- [ ] Rejeu identique avec un affichage à 30, 60 et 144 images/s : la lecture de la pose et du vent ne change rien au vol.
+- [x] Rejeu identique quel que soit l'affichage. Écart : pas d'essai à 30, 60 et 144 images/s. Les vols de 30 s sont lus 200 fois par seconde, leur rejeu ne l'est jamais, et tous deux sont égaux au bit près.
 
 ### Tâche B3 : contenu
 Fichiers : `drone-runtime/src/catalog.rs` et `tests/catalog.rs`, `extensions/etherfpv.base/data/weather/<id>.toml`, `extension.toml`.
@@ -404,7 +404,7 @@ typedef struct DsWeather {           /* 96 octets */
 
 - [x] `essai.c` : tailles, `ds_get_api(7)` rend NULL, identifiant absent ou d'un autre genre refusé en le citant, et la météo précédente reste ; refus drone armé ; `count = 257`, `shelter = 2` et un point NaN ou infini refusés.
 - [x] `the_shown_wind_is_the_felt_wind` : vent rendu à la position d'un moyeu, au même pas : égal au bit près à celui du pas suivant (la conception demandait 1 cm/s).
-- [ ] Avec le vrai Betaflight (`#[ignore]`) : stationnaire de 30 s dans `venteux`, puis rejeu exact. Dérive notée, sans seuil.
+- [x] Avec le vrai Betaflight : stationnaire de 30 s dans `venteux`, puis rejeu exact. Fait par `drone-headless meteo`, lancé par `scripts/vols.sh`. Écart au plus : 1,33 m, limite de 3 m [supposé].
 
 ### Tâche B5 : Unreal, image et son
 Fichiers nouveaux : `Plugins/DroneSim/Source/DroneSim/Private/{DroneWeather.h, DroneWeather.cpp}`. Modifiés : `DronePawn.cpp` (soleil, ciel), `DroneSound.{h,cpp}`, `DroneSimSubsystem.cpp`, `DroneSimTests.cpp`, `scripts/unreal.sh`.
@@ -413,17 +413,19 @@ Fichiers nouveaux : `Plugins/DroneSim/Source/DroneSim/Private/{DroneWeather.h, D
 - Une manche à air et des drapeaux près du départ, dessinés par le code, sans collision, orientés par `sample_wind`. Position : 5 m du départ, hors du parcours [supposé]. Le retard de la toile est un simple effet d'image [supposé].
 - Son : souffle selon `‖vitesse − vent‖`, volume séparé, nul sous 3 m/s [supposé]. Écran prêt : « vent 6 m/s de l'ouest-sud-ouest, rafales vers 9 ».
 
-- [ ] `DroneSim.Meteo` : la manche à air pointe où va le vent, pour quatre directions : le repère d'Unreal est une réflexion. Écart de 1° au plus.
-- [ ] `scripts/unreal.sh essai-meteo` : vol automatique avec `rafales`, portique passé, image et son produits. `essai`, `essai-petit`, `essai-carte` et `essai-interieur` comme avant.
-- [ ] Coupe séparée de la brume, des repères et du son.
+- [x] `DroneSim.Meteo` : la manche à air pointe où va le vent, pour quatre directions : le repère d'Unreal est une réflexion. Écart de 1° au plus.
+- [x] `scripts/unreal.sh essai-meteo` : vol automatique avec `rafales`, portique passé, image et son produits. `essai`, `essai-petit`, `essai-carte` et `essai-interieur` comme avant.
+- [x] Coupe séparée : `DroneSim.Brume`, `DroneSim.Reperes`, `DroneSim.SonDuVent`.
 - [ ] `rendu` avec `brume`, 1080p, machine calme : 60 images/s, 1,5 ms de carte graphique en plus au maximum (conception).
+
+Écarts : sans option, **aucune** météo au lieu de `calme` ; le vent annoncé, les repères et la brume se posent avant le vol. `essai-meteo` vole deux tours complets, `rafales` et `brume`, avec dix portiques et sans choc.
 
 ### Tâche B6 : menu
 Fichiers : `DroneUiBackend.h`, `DroneUiFakeBackend.*`, `DroneUiModel.cpp`, `Resources/Textes/{fr,en}.json`, `DroneUiModelTests.cpp`.
 - `virtual const TArray<FDroneUiWeather>& Weathers() const = 0;` avec `{ FString Id; FString Name; double Wind; double Gust; bool bRanked; }`. La ligne « Météo » lit cette liste au lieu du seul texte « Calme ».
 - Autre que `calme` : « record personnel seulement ». Mention permanente : « turbulence : constantes publiées, non calée ».
 - La liaison des menus au vrai jeu suit le plan de l'interface ; elle enregistrera l'identifiant, pas le rang.
-- [ ] Sept choix, dans l'ordre du catalogue ; liste vide supportée ; textes français et anglais complets ; verdict non classé pour `brise`.
+- [x] Sept choix, dans l'ordre du catalogue ; liste vide supportée ; textes français et anglais complets ; verdict non classé pour `brise`.
 
 ### Tâche B7 : comparaison en vol, coût, fin
 Fichiers : `drone-headless/src/hover.rs` ou un exemple voisin, `docs/etudes/2026-12-27-meteo-vol.md`.
@@ -436,9 +438,9 @@ Fichiers : `drone-headless/src/hover.rs` ou un exemple voisin, `docs/etudes/2026
 | 6 m/s | 5,0° |
 | 8 m/s | 8,1° |
 
-- [ ] Stationnaire de `5inch-6s` (0,70 kg) et de `reference-5inch-6s` dans un vent uniforme de 4, 6 et 8 m/s. Traduire l'inclinaison en vent par la formule. « Proche » si l'écart est de 25 % au plus [supposé]. Ce sont d'autres drones : c'est un repère, pas un calage, et la traînée de nos fiches ne change pas ici.
-- [ ] Repères de la conception : dérive en 5 s, manches lâchés, en Acro : 4 à 8 m à 3 m/s, 8 à 17 m à 6 m/s. Vitesses de rotation en stationnaire dans `venteux` : plus de 20 °/s est signalé comme sans doute exagéré.
-- [ ] Le même stationnaire avec une onde minimale de 0,5 puis 0,25 m : écart écrit (constat 6).
+- [x] (`docs/etudes/2026-12-27-meteo-vol.md` : écart sur les six lignes, nos drones se penchent trop) Stationnaire de `5inch-6s` (0,70 kg) et de `reference-5inch-6s` dans un vent uniforme de 4, 6 et 8 m/s. Traduire l'inclinaison en vent par la formule. « Proche » si l'écart est de 25 % au plus [supposé]. Ce sont d'autres drones : c'est un repère, pas un calage, et la traînée de nos fiches ne change pas ici.
+- [x] Repères de la conception : dérive en 5 s, manches lâchés, en Acro : 4 à 8 m à 3 m/s, 8 à 17 m à 6 m/s. Vitesses de rotation en stationnaire dans `venteux` : plus de 20 °/s est signalé comme sans doute exagéré.
+- [x] Le même stationnaire avec une onde minimale de 0,5 puis 0,25 m : écart écrit (constat 6).
 - [ ] `verifier.sh complet` : mesure `cout budget` de `weather` ajoutée, p99 sous 10 µs ; pas complet avec `venteux` sous 60 µs ; cadence avec Betaflight inchangée.
 - [ ] Relecture indépendante, demande de fusion.
 

@@ -236,7 +236,13 @@ void ADronePawn::FollowRoute(const DsSeatState& S, double& Roll, double& Pitch, 
 		++NextPoint;
 	}
 	const FVector Ahead = FVector(GetActorForwardVector().X, -GetActorForwardVector().Y, 0).GetSafeNormal(), Left(-Ahead.Y, Ahead.X, 0);
-	auto Lean = [&](const FVector& Axis) { return FMath::Clamp(0.5 * (Wanted - Speed).Dot(Axis), -0.4, 0.4); };
+	const bool bWindy = RouteSpeed > 2;
+	if (bWindy && NextPoint > 0)
+	{
+		AgainstWind = (AgainstWind + 0.4 * GetWorld()->GetDeltaSeconds() * (Wanted - Speed) * FVector(1, 1, 0)).GetClampedToMaxSize(0.4);
+	}
+	const double Most = bWindy ? 0.6 : 0.4;
+	auto Lean = [&](const FVector& Axis) { return FMath::Clamp((0.5 * (Wanted - Speed) + AgainstWind).Dot(Axis), -Most, Most); };
 	Pitch = Lean(Ahead);
 	Roll = -Lean(Left);
 }
@@ -258,6 +264,11 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	if (bReady && DemoTime == 0)
 	{
 		DemoTime = S.time_s;
+		// Avant d'armer : le vent annoncé, la manche à air et les drapeaux.
+		if (FString Before; !Sim.GetWeatherText().IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Before))
+		{
+			FScreenshotRequest::RequestScreenshot(Before.Replace(TEXT(".png"), TEXT("-0.png")), true, false);
+		}
 	}
 	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
 	const bool bClimb = S.armed && Elapsed > 0.5;

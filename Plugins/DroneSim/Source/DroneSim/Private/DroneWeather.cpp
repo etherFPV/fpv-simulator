@@ -90,8 +90,9 @@ void ADroneWeather::Show(const DsWeather& Weather, ADirectionalLight& Sun, bool 
 		UExponentialHeightFogComponent* Fog = GetWorld()->SpawnActor<AExponentialHeightFog>()->GetComponent();
 		Fog->SetFogDensity(DroneSim::FogDensity(Weather.visibility_m));
 		Fog->SetFogHeightFalloff(FogFalloff);
-		// Couleur du ciel et du soleil seulement.
-		Fog->SetFogInscatteringColor(FLinearColor::Black);
+		// Blanc gris dans toutes les directions, comme une vraie brume : le ciel la rendait bleue. Teinte supposée.
+		Fog->SetSkyAtmosphereAmbientContributionColorScale(FLinearColor::Black);
+		Fog->SetFogInscatteringColor(FLinearColor(0.55f, 0.58f, 0.62f));
 	}
 	bMarks = CVarMarks.GetValueOnGameThread();
 }
