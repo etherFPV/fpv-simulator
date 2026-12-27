@@ -1,8 +1,9 @@
-//! Profil du joueur sur le disque : records et fantômes. Rien n'est jamais effacé, rien n'est
+//! Profil du joueur sur le disque : records et fantômes. Aucun record n'est effacé, rien n'est
 //! envoyé. Chaque appel de [`Profile`] attend le disque : jamais depuis la boucle de vol.
 //!
 //! `<racine>/profiles/<id>/records/` : un document `doc-store` par [`Conditions`].
-//! `<racine>/profiles/<id>/ghosts/<empreinte>.dsghost` : un fichier par fantôme.
+//! `<racine>/profiles/<id>/ghosts/<empreinte>.dsghost` : un fichier par fantôme. Seuls restent
+//! celui de chaque record et celui du record d'avant.
 mod error;
 mod ghost;
 mod record;
@@ -13,6 +14,7 @@ pub use record::{
     Best, Conditions, DAMAGE_OFF, GAMEPAD, Labels, RADIO, Reason, Record, WeatherKey,
 };
 
+use blake3::Hash;
 use doc_store::{Store, StoreError};
 use record::{Damage, Sheet};
 use std::collections::HashMap;
@@ -28,6 +30,15 @@ pub struct Profile {
     sheets: HashMap<String, Sheet>,
 }
 
+/// Réponse de [`Profile::submit`].
+#[derive(Debug)]
+pub struct Saved {
+    /// Record battu et écrit.
+    pub beaten: bool,
+    /// Ce qui n'a pas pu être lu ou écrit, à montrer au joueur.
+    pub notices: Vec<Notice>,
+}
+
 /// Une fiche telle qu'elle est sur le disque.
 struct Loaded {
     /// Dernière révision, même abîmée ; 0 : aucune.
@@ -36,84 +47,120 @@ struct Loaded {
     damaged: Vec<u32>,
 }
 
+impl Loaded {
+    fn notices(&self, key: &str) -> Vec<Notice> {
+        let note = |&rev| Notice::Damaged {
+            key: key.into(),
+            rev,
+        };
+        self.damaged.iter().map(note).collect()
+    }
+}
+
 impl Profile {
     /// Ouvre `<root>/profiles/<id>/`, créé au besoin. Une fiche illisible n'empêche pas de lire
     /// les autres : les notes disent lesquelles, et leurs fichiers restent en place.
     pub fn open(root: &Path, id: &str) -> Result<(Self, Vec<Notice>), ProfileError> {
         content_id::check_part(id).map_err(ProfileError::Id)?;
         let dir = root.join("profiles").join(id);
-        let store = Store::open(&dir.join("records"))?;
-        let mut sheets = HashMap::new();
+        let records = dir.join("records");
+        // Rien de personnel ici : un dossier personnel suivi par git garde ses records.
+        let store = Store::open_even_published(&records)?;
+        let mut profile = Self {
+            store,
+            ghosts: dir.join("ghosts"),
+            sheets: HashMap::new(),
+        };
         let mut notices = vec![];
-        for key in store.list()? {
-            match load(&store, &key) {
+        notices.extend(profile.check_ghosts().err().map(Notice::NoGhost));
+        // Pas `Store::list` : elle tait les liens symboliques.
+        let io = |e| ProfileError::Io(records.clone(), e);
+        for entry in fs::read_dir(&records).map_err(io)? {
+            let name = entry.map_err(io)?.file_name().into_string();
+            let Some(key) = name.ok().filter(|n| Hash::from_hex(n).is_ok()) else {
+                continue;
+            };
+            match load(&profile.store, &key) {
                 Ok(found) => {
-                    let revs = found.damaged.into_iter();
-                    notices.extend(revs.map(|rev| Notice::Damaged {
-                        key: key.clone(),
-                        rev,
-                    }));
-                    sheets.extend(found.sheet.map(|s| (key, s)));
+                    notices.extend(found.notices(&key));
+                    profile.sheets.extend(found.sheet.map(|s| (key, s)));
                 }
                 Err(why) => notices.push(Notice::Unreadable { key, why }),
             }
         }
-        let profile = Self {
-            store,
-            ghosts: dir.join("ghosts"),
-            sheets,
-        };
         Ok((profile, notices))
     }
 
-    /// Record connu à l'ouverture ou au dernier `submit` pour ces conditions.
-    pub fn best(&self, c: &Conditions, what: Best) -> Option<&Record> {
-        self.sheets.get(&c.key())?.best(what)
+    /// Record connu à l'ouverture ou au dernier `submit` pour ces conditions. `ranked` : le
+    /// classé ou le non classé, qui ne se comparent jamais.
+    pub fn best(&self, c: &Conditions, what: Best, ranked: bool) -> Option<&Record> {
+        self.sheets.get(&c.key())?.best(what, ranked)
     }
 
-    /// `true` : record battu et écrit. Un temps égal garde le premier. `Record::ghost` est rempli
-    /// ici. Deux jeux ouverts ensemble : le meilleur des deux temps reste.
+    /// Propose un temps. Un temps égal garde le premier. `Record::ghost` est rempli ici ; un
+    /// fantôme impossible à écrire donne un record sans fantôme et une note. Deux jeux ouverts
+    /// ensemble : le meilleur des deux temps reste.
     pub fn submit(
         &mut self,
         c: &Conditions,
         what: Best,
         mut r: Record,
         ghost: Option<&Ghost>,
-    ) -> Result<bool, ProfileError> {
+    ) -> Result<Saved, ProfileError> {
         record::keepable(c, &r).map_err(ProfileError::Refused)?;
+        r.ghost = None;
         let key = c.key();
+        let mut ghost = ghost;
+        let mut ghost_notice = None;
         loop {
             let found = load(&self.store, &key)?;
+            let mut notices = found.notices(&key);
+            let damaged = !notices.is_empty();
             let mut sheet = found.sheet.unwrap_or_else(|| Sheet::new(c));
-            if sheet.best(what).is_some_and(|old| old.ns <= r.ns) {
-                self.sheets.insert(key, sheet);
-                return Ok(false);
+            // Fiche abîmée pendant le jeu : la mémoire peut savoir mieux que le disque.
+            if let Some(known) = self.sheets.get(&key).filter(|_| damaged) {
+                sheet.keep_best(known);
             }
-            // Le fantôme d'abord : un record écrit a toujours le sien.
-            r.ghost = ghost.map(|g| self.write_ghost(g)).transpose()?;
-            *sheet.slot(what) = Some(r.clone());
-            let bytes = sheet.to_bytes();
-            let written = match found.head {
-                0 => self.store.create(&key, &bytes, "record"),
-                head => self.store.commit(&key, head, &bytes, "record"),
-            };
-            match written {
-                Ok(_) => {
-                    self.sheets.insert(key, sheet);
-                    return Ok(true);
+            let old = sheet.best(what, r.ranked());
+            let beaten = old.is_none_or(|old| r.ns < old.ns);
+            let mut unused = r.ghost.clone();
+            if beaten {
+                // Le fantôme d'abord : un record ne nomme jamais un fichier absent.
+                if let Some(ghost) = ghost.take() {
+                    match self.write_ghost(ghost) {
+                        Ok(name) => r.ghost = Some(name),
+                        Err(why) => ghost_notice = Some(Notice::NoGhost(why)),
+                    }
                 }
-                // Un autre jeu vient d'écrire : comparer à son temps.
-                Err(StoreError::Conflict { .. } | StoreError::Exists(_)) => {}
-                Err(e) => return Err(e.into()),
+                unused = sheet.replace(what, r.clone());
             }
+            // Une fiche abîmée est réécrite saine, à la suite.
+            if beaten || damaged {
+                let bytes = sheet.to_bytes();
+                let written = match found.head {
+                    0 => self.store.create(&key, &bytes, "record"),
+                    head => self.store.commit(&key, head, &bytes, "record"),
+                };
+                match written {
+                    Ok(_) => {}
+                    // Un autre jeu vient d'écrire : comparer à son temps.
+                    Err(StoreError::Conflict { .. } | StoreError::Exists(_)) => continue,
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            self.sheets.insert(key, sheet);
+            self.drop_ghost(unused);
+            notices.extend(ghost_notice);
+            return Ok(Saved { beaten, notices });
         }
     }
 
     pub fn ghost(&self, r: &Record) -> Result<Ghost, ProfileError> {
         let name = r.ghost.as_deref().ok_or(ProfileError::NoGhost)?;
         // Une empreinte, jamais un chemin.
-        let hash = blake3::Hash::from_hex(name)
-            .map_err(|_| ProfileError::Ghost("nom de fichier impossible"))?;
+        let hash =
+            Hash::from_hex(name).map_err(|_| ProfileError::Ghost("nom de fichier impossible"))?;
+        self.check_ghosts()?;
         let path = self.ghost_path(&hash);
         let bytes = fs::read(&path).map_err(|e| ProfileError::Io(path, e))?;
         if blake3::hash(&bytes) != hash {
@@ -122,12 +169,36 @@ impl Profile {
         Ghost::from_bytes(&bytes).map_err(ProfileError::Ghost)
     }
 
-    fn ghost_path(&self, hash: &blake3::Hash) -> PathBuf {
+    fn ghost_path(&self, hash: &Hash) -> PathBuf {
         self.ghosts.join(format!("{}.dsghost", hash.to_hex()))
+    }
+
+    /// Refuse un lien symbolique ou un fichier à la place du dossier.
+    fn check_ghosts(&self) -> Result<(), ProfileError> {
+        match fs::symlink_metadata(&self.ghosts) {
+            Ok(m) if !m.is_dir() => Err(StoreError::Unsafe(self.ghosts.clone()).into()),
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                Err(ProfileError::Io(self.ghosts.clone(), e))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Efface un fantôme que plus aucune fiche ne nomme. Un échec laisse un fichier de trop.
+    fn drop_ghost(&self, name: Option<String>) {
+        let Some(name) = name.filter(|n| !self.sheets.values().any(|s| s.uses(n))) else {
+            return;
+        };
+        if let Ok(hash) = Hash::from_hex(&name)
+            && self.check_ghosts().is_ok()
+        {
+            let _ = fs::remove_file(self.ghost_path(&hash));
+        }
     }
 
     /// Le fichier est sur le disque, entier, quand cette fonction réussit. Rend son empreinte.
     fn write_ghost(&self, ghost: &Ghost) -> Result<String, ProfileError> {
+        self.check_ghosts()?;
         // Un nom par écriture : deux jeux ouverts ensemble ne partagent pas le fichier temporaire.
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let next = NEXT.fetch_add(1, Ordering::Relaxed);

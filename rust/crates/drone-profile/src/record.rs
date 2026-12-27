@@ -1,5 +1,6 @@
 //! Un record, ses conditions, et la fiche qui les garde.
 use serde::{Deserialize, Serialize};
+use serde_json::value::{RawValue, to_raw_value};
 
 /// À augmenter à chaque champ ajouté ou changé dans la fiche : un jeu plus ancien refuse alors de
 /// la réécrire au lieu de perdre ce champ.
@@ -41,8 +42,9 @@ pub struct WeatherKey {
 }
 
 impl Conditions {
-    /// Nom du document : 64 chiffres hexadécimaux. Un champ ajouté, renommé ou déplacé change
-    /// toutes les clés, donc cache tous les records.
+    /// Nom du document : 64 chiffres hexadécimaux. Un champ renommé ou déplacé change toutes les
+    /// clés, donc cache tous les records. Un champ ajouté doit être facultatif, et non écrit
+    /// quand il est vide.
     pub fn key(&self) -> String {
         let json = serde_json::to_vec(&self.normal()).expect("texte et nombres");
         blake3::hash(&json).to_hex().to_string()
@@ -52,6 +54,10 @@ impl Conditions {
         let mut c = self.clone();
         if c.damage == DAMAGE_OFF {
             c.damage_hash = None;
+        }
+        if let Some(w) = &mut c.weather {
+            // -0,0 devient 0,0.
+            w.shelter += 0.0;
         }
         c
     }
@@ -125,6 +131,9 @@ pub(crate) fn keepable(c: &Conditions, r: &Record) -> Result<(), &'static str> {
     {
         return Err("météo impossible");
     }
+    if c.damage != DAMAGE_OFF && c.damage_hash.is_none() {
+        return Err("dégâts sans la solidité du drone");
+    }
     Ok(())
 }
 
@@ -132,8 +141,22 @@ pub(crate) fn keepable(c: &Conditions, r: &Record) -> Result<(), &'static str> {
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Sheet {
     conditions: Conditions,
-    lap: Option<Record>,
-    three_laps: Option<Record>,
+    ranked: Bests,
+    /// À part : un temps non classé n'empêche ni ne remplace un temps classé.
+    unranked: Bests,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct Bests {
+    lap: Option<Slot>,
+    three_laps: Option<Slot>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Slot {
+    record: Record,
+    /// Fantôme du record d'avant : il sert si la dernière révision s'abîme.
+    previous_ghost: Option<String>,
 }
 
 #[derive(Debug)]
@@ -144,41 +167,85 @@ pub(crate) enum Damage {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Document<T> {
+struct Document<'a> {
     schema: u32,
-    /// Empreinte de `data` : un chiffre changé donnerait sinon un faux record.
+    /// Empreinte des octets de `data` : un chiffre changé donnerait sinon un faux record.
     blake3: String,
-    data: T,
+    #[serde(borrow)]
+    data: &'a RawValue,
 }
 
 impl Sheet {
     pub fn new(c: &Conditions) -> Self {
         Self {
             conditions: c.normal(),
-            lap: None,
-            three_laps: None,
+            ranked: Bests::default(),
+            unranked: Bests::default(),
         }
     }
 
-    pub fn best(&self, what: Best) -> Option<&Record> {
-        match what {
-            Best::Lap => self.lap.as_ref(),
-            Best::ThreeLaps => self.three_laps.as_ref(),
+    pub fn best(&self, what: Best, ranked: bool) -> Option<&Record> {
+        let bests = if ranked { &self.ranked } else { &self.unranked };
+        let slot = match what {
+            Best::Lap => &bests.lap,
+            Best::ThreeLaps => &bests.three_laps,
+        };
+        slot.as_ref().map(|s| &s.record)
+    }
+
+    /// Remplace le record et rend le fantôme qui ne sert plus à cette place.
+    pub fn replace(&mut self, what: Best, record: Record) -> Option<String> {
+        let bests = if record.ranked() {
+            &mut self.ranked
+        } else {
+            &mut self.unranked
+        };
+        let slot = match what {
+            Best::Lap => &mut bests.lap,
+            Best::ThreeLaps => &mut bests.three_laps,
+        };
+        let old = slot.take();
+        let (previous_ghost, unused) =
+            old.map_or((None, None), |s| (s.record.ghost, s.previous_ghost));
+        *slot = Some(Slot {
+            record,
+            previous_ghost,
+        });
+        unused
+    }
+
+    /// Reprend de `known` chaque record meilleur que celui d'ici.
+    pub fn keep_best(&mut self, known: &Self) {
+        for (mine, known) in self.slots_mut().into_iter().zip(known.slots()) {
+            let ns = |s: &Option<Slot>| s.as_ref().map_or(u64::MAX, |s| s.record.ns);
+            if ns(known) < ns(mine) {
+                mine.clone_from(known);
+            }
         }
     }
 
-    pub fn slot(&mut self, what: Best) -> &mut Option<Record> {
-        match what {
-            Best::Lap => &mut self.lap,
-            Best::ThreeLaps => &mut self.three_laps,
-        }
+    pub fn uses(&self, ghost: &str) -> bool {
+        self.slots().into_iter().flatten().any(|s| {
+            s.record.ghost.as_deref() == Some(ghost) || s.previous_ghost.as_deref() == Some(ghost)
+        })
+    }
+
+    fn slots(&self) -> [&Option<Slot>; 4] {
+        let (r, u) = (&self.ranked, &self.unranked);
+        [&r.lap, &r.three_laps, &u.lap, &u.three_laps]
+    }
+
+    fn slots_mut(&mut self) -> [&mut Option<Slot>; 4] {
+        let (r, u) = (&mut self.ranked, &mut self.unranked);
+        [&mut r.lap, &mut r.three_laps, &mut u.lap, &mut u.three_laps]
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
+        let data = to_raw_value(self).expect("texte et nombres");
         let document = Document {
             schema: SCHEMA,
-            blake3: self.hash(),
-            data: self,
+            blake3: hash(&data),
+            data: &data,
         };
         serde_json::to_vec(&document).expect("texte et nombres")
     }
@@ -193,17 +260,65 @@ impl Sheet {
         if probe.schema > SCHEMA {
             return Err(Damage::Newer(probe.schema));
         }
-        let document: Document<Self> =
-            serde_json::from_slice(bytes).map_err(|_| Damage::Damaged)?;
-        let sheet = document.data;
-        if document.blake3 != sheet.hash() || sheet.conditions.key() != key {
+        let document: Document = serde_json::from_slice(bytes).map_err(|_| Damage::Damaged)?;
+        // Les octets reçus, pas la fiche relue : un champ facultatif absent n'est pas un dégât.
+        if document.blake3 != hash(document.data) {
+            return Err(Damage::Damaged);
+        }
+        let sheet: Self = serde_json::from_str(document.data.get()).map_err(|_| Damage::Damaged)?;
+        if sheet.conditions.key() != key {
             return Err(Damage::Damaged);
         }
         Ok(sheet)
     }
+}
 
-    fn hash(&self) -> String {
-        let json = serde_json::to_vec(self).expect("texte et nombres");
-        blake3::hash(&json).to_hex().to_string()
+fn hash(data: &RawValue) -> String {
+    blake3::hash(data.get().as_bytes()).to_hex().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sheet(shelter: f64) -> Sheet {
+        Sheet::new(&Conditions {
+            map_hash: "carte".into(),
+            rules_blake3: "règles".into(),
+            params_blake3: "drone".into(),
+            physics_version: "1.0.0".into(),
+            flight: "acro".into(),
+            device: RADIO.into(),
+            world: "etherfpv.base/terre".into(),
+            weather: Some(WeatherKey {
+                scenario_blake3: "rafales".into(),
+                seed: 1,
+                shelter,
+            }),
+            damage: DAMAGE_OFF.into(),
+            damage_hash: None,
+        })
+    }
+
+    /// Un champ facultatif que ce fichier n'a pas encore : la fiche reste bonne.
+    #[test]
+    fn a_missing_optional_field_is_not_damage() {
+        let sheet = sheet(0.5);
+        let data = serde_json::to_string(&sheet).unwrap();
+        let old = data.replace(r#","three_laps":null"#, "");
+        assert_ne!(old, data);
+        let hash = blake3::hash(old.as_bytes()).to_hex();
+        let file = format!(r#"{{"schema":1,"blake3":"{hash}","data":{old}}}"#);
+        assert!(Sheet::from_bytes(file.as_bytes(), &sheet.conditions.key()).is_ok());
+    }
+
+    /// Échoue sans l'option `float_roundtrip` de `serde_json`.
+    #[test]
+    fn every_shelter_is_read_back() {
+        for k in 0..2_000 {
+            let sheet = sheet((f64::from(k) * 0.618).fract());
+            let read = Sheet::from_bytes(&sheet.to_bytes(), &sheet.conditions.key());
+            assert!(read.is_ok(), "abri {k}");
+        }
     }
 }

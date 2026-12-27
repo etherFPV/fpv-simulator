@@ -55,6 +55,8 @@ pub enum Notice {
         key: String,
         why: ProfileError,
     },
+    /// Fantômes refusés : le record est gardé sans le sien.
+    NoGhost(ProfileError),
 }
 
 impl fmt::Display for Notice {
@@ -65,6 +67,7 @@ impl fmt::Display for Notice {
                 "Record {key} : révision {rev} abîmée, mise de côté sans être effacée"
             ),
             Self::Unreadable { key, why } => write!(f, "Record {key} : {why}"),
+            Self::NoGhost(why) => write!(f, "Fantômes non enregistrés : {why}"),
         }
     }
 }
