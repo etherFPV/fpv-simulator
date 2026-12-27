@@ -2,7 +2,8 @@
 
 **En bref**
 - **Établi** : l'erreur est surtout lente. Sous 2 Hz se trouvent 70 % de l'erreur au carré en roulis, 66 % en tangage, 50 % en lacet. Le modèle prévoit des couples presque constants que le vrai drone n'a pas.
-- **Établi** : cause principale trouvée, le moment de translation. Notre kM est constant. Le coefficient réel est divisé par trois environ quand l'air traverse vite l'hélice, et il monte quand le drone descend ou glisse à plat.
+- **Établi en tangage, sur les vols de calage** : le moment qui manque au modèle dépend de l'avance de l'hélice. Rapporté à ΣΩ·v, il est divisé par trois environ quand l'air traverse vite l'hélice, et il monte quand le drone descend ou glisse à plat. Notre kM est constant.
+- **Non prouvé : d'où vient cette baisse.** Une relecture indépendante a montré que trois causes donnent ici la même forme : le moment de l'hélice elle-même, un moment du châssis, ou la gêne des hélices arrière par celles de l'avant. En effet `kM·(1 − J/J₀)·Ω·v⊥ = kM·Ω·v⊥ − (2π·kM/(J₀·D))·Vax·v⊥`, et le second terme ne dépend pas du régime. Pour trancher : soufflerie publiée d'une hélice seule en flux oblique, ou vols en piqué gaz coupés.
 - **Établi** : l'inertie ajustée est gonflée. Elle sert à écraser ces couples faux.
 - **Établi, mais petit** : les commandes ne sont notées qu'à 100 Hz.
 - **Non expliqué** : le roulis et le lacet des vols pilotés du grand circuit, le mécanisme dans l'air, et une bonne part du tangage.
@@ -37,7 +38,7 @@ Gain réel/modèle, qui vaudrait 1 si le modèle était juste :
 
 Une erreur d'inertie, de bras de levier ou de gain moteur donnerait le **même** rapport partout. Aucune ne peut donc être la cause unique.
 
-## Cause 1 : le moment de translation (établi)
+## Cause 1 : le moment de translation (dépendance établie en tangage, origine non prouvée)
 On déduit des poussées et de la rotation le moment qui manque, puis on le divise par ΣΩ·v. Tangage, en 10⁻⁶ N·s², vitesse de côté modérée (0,06 à 0,09 de la vitesse de bout de pale). La fiche dit 5,05 partout.
 
 | Avance axiale J | −0,4 à −0,1 | −0,1 à 0,05 | 0,05 à 0,15 | 0,15 à 0,25 | 0,25 à 0,35 | 0,35 à 0,45 |
