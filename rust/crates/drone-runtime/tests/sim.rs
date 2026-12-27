@@ -1,0 +1,246 @@
+//! Règles de la boucle (section 6), sans Betaflight ni horloge.
+use drone_core::{Environment, State, World};
+use drone_params::DroneParams;
+use drone_runtime::{ARM_CHANNEL, Phase, Pose, Sim, SimConfig, TickInput, TickOutput};
+use glam::{DQuat, DVec3, dvec3};
+
+fn config() -> SimConfig {
+    let text = include_str!("../../../../config/drones/5inch-6s.toml");
+    SimConfig {
+        params: DroneParams::from_toml(text).unwrap(),
+        world: World::flat(0.0),
+        env: Environment::default(),
+        wind: DVec3::ZERO,
+        start: Pose {
+            ground: dvec3(3.0, 4.0, 0.0),
+            yaw: 0.5,
+        },
+        seed: 42,
+    }
+}
+fn sticks(armed: bool) -> [u16; 16] {
+    let mut c = [1000; 16];
+    c[..4].copy_from_slice(&[1500, 1500, 1000, 1500]);
+    c[ARM_CHANNEL] = if armed { 2000 } else { 1000 };
+    c
+}
+fn input(cmd: Option<f32>, armed: bool) -> TickInput {
+    TickInput {
+        motors: cmd.map(|c| [c; 4]),
+        rc: Some(sticks(armed)),
+        estimated_tilt: None,
+    }
+}
+fn run(sim: &mut Sim, i: &TickInput, n: usize) -> TickOutput {
+    (0..n).map(|_| sim.advance(i)).last().unwrap()
+}
+/// Drone en l'air, incliné, moteurs en marche.
+fn airborne() -> Sim {
+    let mut sim = Sim::new(config());
+    run(&mut sim, &input(Some(0.0), false), 10);
+    run(&mut sim, &input(Some(0.6), true), 400);
+    assert!(sim.state().position.z > 0.5);
+    sim
+}
+
+#[test]
+fn waits_for_the_first_answer_with_the_clock_running() {
+    let mut sim = Sim::new(config());
+    let a = run(&mut sim, &input(None, false), 1);
+    let b = run(&mut sim, &input(None, false), 500);
+    assert_eq!(sim.phase(), Phase::Starting);
+    assert!((b.fdm.time_s - a.fdm.time_s - 0.5).abs() < 1e-9);
+    assert_eq!(b.fdm.specific_force[2].round(), 10.0);
+    sim.advance(&input(Some(0.0), false));
+    assert_eq!(sim.phase(), Phase::Flying);
+}
+
+#[test]
+fn holds_the_command_20_ms_then_freezes_and_recovers() {
+    let mut sim = airborne();
+    let silent = input(None, true);
+    run(&mut sim, &silent, 20);
+    assert_eq!(sim.phase(), Phase::Flying);
+    assert!(sim.state().omega[0] > 1000.0, "commande non gardée");
+    let before = run(&mut sim, &silent, 1).fdm;
+    assert_eq!(sim.phase(), Phase::Frozen);
+    let held = *sim.state();
+    let after = run(&mut sim, &silent, 1000).fdm;
+    assert_eq!(*sim.state(), held);
+    // L'horloge avance encore un peu : sinon Betaflight réveillé ne répondrait jamais.
+    let moved = after.time_s - before.time_s;
+    assert!((0.005..0.02).contains(&moved), "{moved}");
+    sim.advance(&input(Some(0.5), true));
+    assert_eq!(sim.phase(), Phase::Flying);
+    assert_ne!(*sim.state(), held);
+}
+
+#[test]
+fn pause_keeps_everything_still_but_the_packets_flow() {
+    let mut sim = airborne();
+    let before = sim.advance(&input(Some(0.5), true)).fdm;
+    let held = *sim.state();
+    sim.set_paused(true);
+    // Moteurs et manches bougent pendant la pause : ignorés.
+    let mut moved = input(Some(1.0), true);
+    moved.rc.as_mut().unwrap()[2] = 2000;
+    let out = run(&mut sim, &moved, 10_000);
+    assert_eq!(sim.phase(), Phase::Paused);
+    assert_eq!(*sim.state(), held);
+    let elapsed = out.fdm.time_s - before.time_s;
+    assert!((0.9e-5..1.1e-5).contains(&elapsed), "{elapsed}");
+    let sent = [sim.advance(&moved).rc, sim.advance(&moved).rc];
+    assert_eq!(sent.iter().flatten().next().unwrap()[2], 1000);
+    sim.set_paused(false);
+    sim.advance(&input(Some(0.5), true));
+    assert_eq!(sim.phase(), Phase::Flying);
+}
+
+#[test]
+fn sticks_go_out_at_500_hz_and_stop_without_radio() {
+    let mut sim = airborne();
+    let sent =
+        |sim: &mut Sim, i: &TickInput| (0..100).filter(|_| sim.advance(i).rc.is_some()).count();
+    assert_eq!(sent(&mut sim, &input(Some(0.3), true)), 50);
+    let mut lost = input(Some(0.3), true);
+    lost.rc = None;
+    assert_eq!(sent(&mut sim, &lost), 0);
+}
+
+#[test]
+fn respawn_rotates_the_gyro_then_waits_for_the_pilot() {
+    let mut sim = airborne();
+    let tilted = DQuat::from_scaled_axis(dvec3(2.5, 0.8, -0.4));
+    let mut state: State = *sim.state();
+    state.attitude = tilted;
+    sim.set_state(state);
+    sim.advance(&input(Some(0.4), true)); // cette attitude est montrée à Betaflight
+    let tilted = sim.state().attitude;
+    sim.reset();
+    let mut shown = tilted;
+    for k in 0..200 {
+        let out = sim.advance(&input(Some(0.4), true));
+        // Le gyro intégré suit exactement l'attitude montrée.
+        let turn = DVec3::from_array(out.fdm.gyro) * 1e-3;
+        shown = (shown * DQuat::from_scaled_axis(turn)).normalize();
+        let [w, x, y, z] = out.fdm.attitude_wxyz;
+        assert!(
+            shown.angle_between(DQuat::from_xyzw(x, y, z, w)) < 1e-3,
+            "{k}"
+        );
+        assert!(out.rc.is_none_or(|c| c[ARM_CHANNEL] == 1000));
+        assert_eq!(sim.phase(), Phase::Respawning);
+    }
+    assert!(shown.angle_between(DQuat::from_rotation_z(0.5)) < 1e-3);
+    assert_eq!(sim.state().omega, [0.0; 4]);
+    assert!((sim.state().position.truncate() - dvec3(3.0, 4.0, 0.0).truncate()).length() < 1e-9);
+
+    // Betaflight se croit encore penché, puis à plat.
+    let mut i = input(Some(0.0), true);
+    i.estimated_tilt = Some(0.3);
+    run(&mut sim, &i, 300);
+    assert_eq!(sim.phase(), Phase::Respawning);
+    i.estimated_tilt = Some(0.02);
+    sim.advance(&i);
+    assert_eq!(sim.phase(), Phase::Flying);
+
+    // Interrupteur resté en haut : toujours désarmé, jusqu'au passage en bas.
+    let arm = |sim: &mut Sim, up| {
+        let i = input(Some(0.0), up);
+        let sent = [sim.advance(&i).rc, sim.advance(&i).rc];
+        sent.iter().flatten().next().unwrap()[ARM_CHANNEL]
+    };
+    assert_eq!(arm(&mut sim, true), 1000);
+    assert_eq!(arm(&mut sim, false), 1000);
+    assert_eq!(arm(&mut sim, true), 2000);
+}
+
+#[test]
+fn respawn_works_during_a_pause_twice_and_without_attitude() {
+    let mut sim = airborne();
+    sim.set_paused(true);
+    run(&mut sim, &input(None, true), 5);
+    sim.reset();
+    run(&mut sim, &input(Some(0.0), true), 100);
+    sim.reset();
+    run(&mut sim, &input(Some(0.0), true), 199);
+    assert_eq!(sim.phase(), Phase::Respawning);
+    // Aucune estimation reçue : on n'attend pas plus de deux secondes.
+    run(&mut sim, &input(Some(0.0), true), 2_002);
+    assert_eq!(sim.phase(), Phase::Flying);
+}
+
+#[test]
+fn environment_changes_only_when_disarmed() {
+    let mars = Environment {
+        gravity: 3.72,
+        rho: 0.017,
+        ..Environment::default()
+    };
+    assert!(
+        airborne()
+            .set_environment(mars.clone(), DVec3::ZERO)
+            .is_err()
+    );
+    let mut sim = Sim::new(config());
+    run(&mut sim, &input(Some(0.0), false), 100);
+    sim.set_environment(mars, DVec3::ZERO).unwrap();
+    let out = run(&mut sim, &input(Some(0.0), false), 100);
+    // Corrigé : Betaflight voit toujours 1 g au repos.
+    assert!((out.fdm.specific_force[2] - 9.80665).abs() < 0.3);
+}
+
+#[test]
+fn same_inputs_give_the_same_flight() {
+    let fly = || {
+        let mut sim = airborne();
+        sim.reset();
+        run(&mut sim, &input(Some(0.0), false), 2_500);
+        let out = run(&mut sim, &input(Some(0.7), true), 700);
+        (*sim.state(), out)
+    };
+    assert_eq!(fly(), fly());
+}
+
+#[test]
+fn a_switch_lowered_during_the_respawn_counts() {
+    let mut sim = airborne();
+    sim.reset();
+    let mut i = input(Some(0.0), true);
+    run(&mut sim, &i, 100);
+    i.rc = Some(sticks(false));
+    i.estimated_tilt = Some(0.0);
+    while sim.phase() == Phase::Respawning {
+        sim.advance(&i);
+    }
+    let up = input(Some(0.0), true);
+    let sent = [sim.advance(&up).rc, sim.advance(&up).rc];
+    assert_eq!(sent.iter().flatten().next().unwrap()[ARM_CHANNEL], 2000);
+}
+
+#[test]
+fn an_impossible_environment_is_refused() {
+    let mut sim = Sim::new(config());
+    let earth = Environment::default;
+    for env in [
+        Environment {
+            gravity: f64::NAN,
+            ..earth()
+        },
+        Environment {
+            rho: -1.0,
+            ..earth()
+        },
+        Environment {
+            sound_speed: 0.0,
+            ..earth()
+        },
+    ] {
+        assert!(sim.set_environment(env, DVec3::ZERO).is_err());
+    }
+    assert!(
+        sim.set_environment(earth(), DVec3::X * f64::INFINITY)
+            .is_err()
+    );
+    assert!(sim.set_environment(earth(), DVec3::X).is_ok());
+}

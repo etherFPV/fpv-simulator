@@ -1,0 +1,258 @@
+//! Premier vol scripté : critères de la section 12 du document, avec le vrai Betaflight.
+use crate::pilot::{Order, Orders};
+use drone_runtime::{EventKind, Phase, Session, Snapshot, Stats};
+use glam::DVec3;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+pub struct Flight {
+    pub session: Session,
+    pub orders: Orders,
+    pub failures: usize,
+    pub start: DVec3,
+}
+
+/// Vitesse de rotation demandée par les réglages d'usine de Betaflight (« actual rates » :
+/// 70 °/s au centre, 670 au maximum, sans expo).
+fn requested_rate(stick: f64) -> f64 {
+    70.0 * stick + 600.0 * stick * stick.abs()
+}
+
+impl Flight {
+    pub fn check(&mut self, name: &str, ok: bool, detail: String) {
+        println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
+        self.failures += usize::from(!ok);
+    }
+
+    /// Attend une condition ; rend le temps passé.
+    fn wait(&mut self, limit_s: f64, ok: impl Fn(&Snapshot) -> bool) -> Option<f64> {
+        let start = Instant::now();
+        while start.elapsed().as_secs_f64() < limit_s {
+            for e in self.session.poll_events() {
+                if let EventKind::Failed(_)
+                | EventKind::Settings(_)
+                | EventKind::FlightControllerSilent(_)
+                | EventKind::FlightControllerCrashed(_) = &e.kind
+                {
+                    println!("  {:?}", e.kind);
+                }
+            }
+            if ok(self.session.snapshot()) {
+                return Some(start.elapsed().as_secs_f64());
+            }
+            if !self.session.is_running() {
+                return None;
+            }
+            sleep(Duration::from_millis(2));
+        }
+        None
+    }
+
+    fn last(&mut self) -> Snapshot {
+        *self.session.snapshot()
+    }
+
+    pub fn take_off(&mut self, height: f64) -> bool {
+        self.orders.set(Order::Disarmed);
+        let ready = self.wait(15.0, |s| {
+            s.phase == Phase::Flying && s.fc.seq > 0 && s.fc.blocks.is_empty()
+        });
+        if ready.is_none() {
+            let s = self.last();
+            let why: Vec<_> = s.fc.blocks.reasons().collect();
+            let detail = format!("{:?}, lecture {}, {}", s.phase, s.fc.seq, why.join(", "));
+            self.check("Prêt à armer", false, detail);
+            return false;
+        }
+        self.orders.set(Order::Armed);
+        if self.wait(1.0, |s| s.fc.armed).is_none() {
+            let fc = self.last().fc;
+            self.check("Armement", false, format!("{fc:?}"));
+            return false;
+        }
+        let target = self.start + DVec3::Z * height;
+        self.orders.set(Order::Hold(target));
+        self.wait(12.0, |s| {
+            s.poses[7].position.distance(target) < 0.3 && s.poses[7].velocity.length() < 0.2
+        })
+        .is_some()
+    }
+
+    pub fn hover(&mut self) {
+        let ok = self.take_off(5.0);
+        sleep(Duration::from_secs(3));
+        let s = self.last();
+        let p = s.poses[7];
+        let error = p.position.distance(self.start + DVec3::Z * 5.0);
+        let omega = p.omega.iter().sum::<f64>() / 4.0;
+        self.check(
+            "Stationnaire à 5 m",
+            ok && error < 0.3 && (1000.0..1130.0).contains(&omega),
+            format!("écart {error:.2} m, {omega:.0} rad/s, {:.1} A", s.current_a),
+        );
+    }
+
+    /// Taux de rotation obtenu, en Acro, sur chaque axe et dans chaque sens.
+    pub fn rates(&mut self) {
+        let high = self.start + DVec3::Z * 40.0;
+        self.orders.set(Order::Hold(high));
+        self.wait(20.0, |s| s.poses[7].position.distance(high) < 1.0);
+        // Repère FLU : roulis à droite +x, nez vers le bas +y, lacet à droite −z.
+        let axes = [
+            ("Roulis", DVec3::X),
+            ("Tangage", DVec3::Y),
+            ("Lacet", -DVec3::Z),
+        ];
+        for (k, (name, axis)) in axes.into_iter().enumerate() {
+            for stick in [0.6, -0.6] {
+                let mut sticks = [0.0; 3];
+                sticks[k] = stick;
+                self.orders.set(Order::Acro {
+                    sticks,
+                    throttle: 0.3,
+                });
+                sleep(Duration::from_millis(300));
+                let rate = self.mean_rate(axis, 0.2);
+                let wanted = requested_rate(stick);
+                self.check(
+                    &format!("{name} {stick:+}"),
+                    (rate / wanted - 1.0).abs() < 0.05,
+                    format!("{rate:.0} °/s pour {wanted:.0} demandés"),
+                );
+                self.orders.set(Order::Hold(high));
+                self.wait(10.0, |s| {
+                    s.poses[7].position.distance(high) < 2.0 && s.poses[7].velocity.length() < 1.0
+                });
+            }
+        }
+    }
+
+    /// Rotation moyenne autour d'un axe du corps, d'après les attitudes affichées.
+    fn mean_rate(&mut self, axis: DVec3, seconds: f64) -> f64 {
+        let end = Instant::now() + Duration::from_secs_f64(seconds);
+        let mut turned = DVec3::ZERO;
+        let first = self.last().poses[7];
+        let mut last = first;
+        while Instant::now() < end {
+            sleep(Duration::from_millis(1));
+            let now = self.last().poses[7];
+            turned += (last.attitude.inverse() * now.attitude).to_scaled_axis();
+            last = now;
+        }
+        let elapsed = (last.step - first.step) as f64 * 1e-3;
+        (turned.dot(axis) / elapsed).to_degrees()
+    }
+
+    pub fn pause(&mut self) {
+        let home = self.start + DVec3::Z * 5.0;
+        self.orders.set(Order::Hold(home));
+        self.wait(20.0, |s| {
+            s.poses[7].position.distance(home) < 0.3 && s.poses[7].velocity.length() < 0.2
+        });
+        let before = self.last().poses[7];
+        self.session.set_paused(true);
+        self.wait(1.0, |s| s.phase == Phase::Paused);
+        let held = self.last().poses[7];
+        sleep(Duration::from_secs(10));
+        let after = self.last().poses[7];
+        self.session.set_paused(false);
+        sleep(Duration::from_secs(1));
+        let s = self.last();
+        let drift = s.poses[7].position.distance(before.position);
+        self.check(
+            "Pause de 10 s",
+            s.fc.armed && held.position == after.position && drift < 0.5,
+            format!("armé : {}, écart après reprise {drift:.2} m", s.fc.armed),
+        );
+    }
+
+    pub fn radio_loss(&mut self) {
+        self.orders.set(Order::Unplugged);
+        // Moteurs coupés : le régime baisse sous tout ce que Betaflight demande armé.
+        let stopped = self.wait(4.0, |s| s.current_a < 0.6 && !s.fc.armed);
+        self.check(
+            "Radio perdue",
+            stopped.is_some_and(|t| t < 2.5),
+            format!("moteurs coupés après {stopped:.2?} s"),
+        );
+    }
+
+    /// Demande la réapparition et attend qu'elle ait commencé.
+    fn respawn(&mut self) {
+        self.session.reset();
+        self.wait(1.0, |s| s.phase == Phase::Respawning);
+    }
+
+    /// Réapparitions depuis des attitudes variées, en vol ou au sol.
+    pub fn respawns(&mut self, series: usize) {
+        let count = 4;
+        let mut times = Vec::new();
+        for k in 0..count {
+            self.orders.set(Order::Disarmed);
+            self.respawn();
+            if !self.take_off(3.0) {
+                self.check(
+                    "Réapparition",
+                    false,
+                    format!("essai {k} : pas de décollage"),
+                );
+                return;
+            }
+            let k = 5 * k + series;
+            let a = k as f64;
+            self.orders.set(Order::Acro {
+                sticks: [(1.7 * a).sin(), (2.3 * a).cos(), (0.9 * a).sin()],
+                throttle: 0.35,
+            });
+            sleep(Duration::from_millis(150 + 20 * k as u64));
+            // Interrupteur laissé en haut : la réapparition doit désarmer elle-même.
+            self.respawn();
+            self.orders.set(Order::Disarmed);
+            let ready = self.wait(5.0, |s| {
+                s.phase == Phase::Flying && !s.fc.armed && s.fc.blocks.is_empty()
+            });
+            times.push(ready.unwrap_or(f64::INFINITY));
+        }
+        let worst = times.iter().copied().fold(0.0, f64::max);
+        let mean = times.iter().sum::<f64>() / times.len() as f64;
+        self.check(
+            &format!("{count} réapparitions"),
+            worst < 2.0,
+            format!("armable après {mean:.2} s en moyenne, {worst:.2} s au pire"),
+        );
+    }
+
+    pub fn timing(&mut self, name: &str) {
+        let s = self.session.stats();
+        let [sim, fc] = self.session.priorities();
+        print_stats(name, &s);
+        println!("  priorités : simulation {sim:?}, Betaflight {fc:?}");
+        let ratio = s.replies as f64 / s.steps.max(1) as f64;
+        self.check(
+            "Cadence",
+            ratio >= 0.99 && s.long_gaps == 0 && s.wake_p99_us < 200.0,
+            format!("{ratio:.4} réponse par paquet"),
+        );
+    }
+}
+
+pub fn print_stats(name: &str, s: &Stats) {
+    println!(
+        "{name} : {} pas, {} réponses, pire seconde {}, retards {} ({:.3} %), ralentissements {}",
+        s.steps,
+        s.replies,
+        s.worst_second_replies,
+        s.late_steps,
+        100.0 * s.late_steps as f64 / s.steps.max(1) as f64,
+        s.slowdowns
+    );
+    println!(
+        "  réveil p50 {:.0} p99 {:.0} max {:.0} µs ; calcul p50 {:.0} p99 {:.0} µs ; plus long silence {} ms",
+        s.wake_p50_us,
+        s.wake_p99_us,
+        s.wake_max_us,
+        s.compute_p50_us,
+        s.compute_p99_us,
+        s.max_gap_steps
+    );
+}

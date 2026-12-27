@@ -1,0 +1,139 @@
+//! Thread qui interroge Betaflight par MSP : modes, blocages, attitude estimée, réglages.
+use drone_bf_link::{ArmingBlocks, GAME_PORT, MspClient, Required, SettingProblem, mode};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::thread::{JoinHandle, sleep};
+use std::time::Duration;
+use triple_buffer::{Input, Output, triple_buffer};
+
+/// Ce que Betaflight dit de lui-même.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FcReport {
+    /// Augmente à chaque lecture ; 0 : aucune encore.
+    pub seq: u64,
+    pub armed: bool,
+    pub angle_mode: bool,
+    /// Ce qui empêche d'armer.
+    pub blocks: ArmingBlocks,
+    /// Écart à l'horizontale selon Betaflight, en radians.
+    pub estimated_tilt: f64,
+}
+
+pub(crate) enum News {
+    /// Réglages inadaptés, liste vide si tout est bon. Une fois par lancement de Betaflight.
+    Settings(Vec<SettingProblem>),
+    /// Betaflight calcule mais ne répond pas aux questions du jeu.
+    Silent(String),
+}
+
+/// Essais de lecture des réglages, 300 ms chacun au plus, avant de prévenir.
+const MAX_ATTEMPTS: u32 = 15;
+
+#[derive(Default)]
+struct Control {
+    stop: AtomicBool,
+    /// Betaflight figé ou absent : ne rien demander.
+    suspended: AtomicBool,
+    /// Change à chaque relance de Betaflight : ses réglages sont à recontrôler.
+    launch: AtomicU32,
+}
+
+pub(crate) struct Watcher {
+    control: Arc<Control>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Watcher {
+    pub fn spawn(
+        required: Required,
+        on_news: impl FnMut(News) + Send + 'static,
+    ) -> std::io::Result<(Self, Output<FcReport>)> {
+        let (to, from) = triple_buffer(&FcReport::default());
+        let control = Arc::new(Control::default());
+        control.suspended.store(true, Relaxed);
+        let shared = control.clone();
+        let thread = std::thread::Builder::new()
+            .name("drone-msp".into())
+            .spawn(move || watch(&shared, required, to, on_news))?;
+        let watcher = Self {
+            control,
+            thread: Some(thread),
+        };
+        Ok((watcher, from))
+    }
+
+    pub fn suspend(&self, suspended: bool) {
+        self.control.suspended.store(suspended, Relaxed);
+    }
+
+    pub fn relaunched(&self) {
+        self.control.launch.fetch_add(1, Relaxed);
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.control.stop.store(true, Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn watch(
+    control: &Control,
+    required: Required,
+    mut to: Input<FcReport>,
+    mut on_news: impl FnMut(News),
+) {
+    let mut client: Option<MspClient> = None;
+    let mut report = FcReport::default();
+    let mut checked = None;
+    let mut attempts = 0;
+    while !control.stop.load(Relaxed) {
+        sleep(Duration::from_millis(20));
+        if control.suspended.load(Relaxed) {
+            continue;
+        }
+        let launch = control.launch.load(Relaxed);
+        let msp = match &mut client {
+            Some(c) => c,
+            None => match MspClient::connect(GAME_PORT, Duration::from_millis(300)) {
+                Ok(c) => client.insert(c),
+                Err(e) => {
+                    count_failure(&mut attempts, &e.to_string(), &mut on_news);
+                    continue;
+                }
+            },
+        };
+        if checked != Some(launch) {
+            match required.problems(msp) {
+                Ok(problems) => {
+                    (checked, attempts) = (Some(launch), 0);
+                    on_news(News::Settings(problems));
+                }
+                Err(e) => count_failure(&mut attempts, &e.to_string(), &mut on_news),
+            }
+            continue;
+        }
+        // Une erreur est normale autour d'une pause ou d'une relance : lecture suivante.
+        let (Ok(status), Ok(attitude)) = (msp.status(), msp.attitude()) else {
+            continue;
+        };
+        report = FcReport {
+            seq: report.seq + 1,
+            armed: status.armed(),
+            angle_mode: status.active_modes.contains(&mode::ANGLE),
+            blocks: status.blocks,
+            estimated_tilt: attitude.tilt_deg().to_radians(),
+        };
+        to.write(report);
+    }
+}
+
+fn count_failure(attempts: &mut u32, why: &str, on_news: &mut impl FnMut(News)) {
+    *attempts += 1;
+    if *attempts == MAX_ATTEMPTS {
+        on_news(News::Silent(why.to_owned()));
+    }
+}

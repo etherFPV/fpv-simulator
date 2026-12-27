@@ -1,0 +1,583 @@
+//! Journal de vol : les entrées de chaque pas, rejouables à l'identique.
+//!
+//! Fichier : 8 octets de signature, puis des blocs `nature (u32), longueur (u32), contenu,
+//! contrôle (8 octets de blake3)`, petit-boutistes. Un bloc de nature inconnue est ignoré. Un
+//! fichier coupé ou abîmé se lit jusqu'au dernier bloc sain, soit une seconde de perte au plus.
+use crate::sim::{CHECKPOINT_WORDS, Checkpoint, Pose, Sim, SimCommand, SimConfig};
+use crate::{TickInput, TickOutput};
+use drone_core::{Environment, MachCurve, World};
+use drone_params::{DroneParams, Table};
+use glam::DVec3;
+use serde_json::{Value, json};
+use std::fmt;
+use std::fs::File;
+use std::io::{self, BufWriter, Write};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::thread::{JoinHandle, sleep};
+use std::time::Duration;
+
+const MAGIC: &[u8; 8] = b"DSVOL\0\0\x01";
+const HEADER: u32 = 1;
+const TICKS: u32 = 2;
+const CHECKPOINT: u32 = 3;
+
+/// Un point de reprise, qui sert aussi de contrôle, par seconde.
+const CHECKPOINT_EVERY: u32 = 1000;
+/// Huit secondes d'avance si le disque est occupé.
+const RING: usize = 8192;
+/// Plus de mille ans de vol.
+const MAX_STEPS: u64 = 1 << 45;
+
+/// Pas : indicateurs combinés. Les voies ne sont écrites que si elles changent.
+const HAS_MOTORS: u8 = 1;
+const NEW_RC: u8 = 2;
+const NO_RC: u8 = 4;
+const HAS_TILT: u8 = 8;
+/// Demandes, à la place d'un pas.
+const PAUSE: u8 = 16;
+const RESUME: u8 = 17;
+const RESET: u8 = 18;
+const RESTARTED: u8 = 19;
+const ENVIRONMENT: u8 = 20;
+/// Milieu en cours au début du journal, imposé même drone armé.
+const FIRST_ENVIRONMENT: u8 = 21;
+
+/// Ce qui ne change pas pendant le vol.
+#[derive(Clone, Debug)]
+pub struct Header(Vec<u8>);
+
+impl Header {
+    pub fn new(c: &SimConfig, world_id: [u8; 32]) -> Self {
+        let v = json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "params": c.params.to_toml(),
+            "start": { "ground": c.start.ground.to_array(), "yaw": c.start.yaw },
+            // Texte : un nombre JSON perdrait des chiffres au-delà de 2^53.
+            "seed": c.seed.to_string(),
+            "world": world_id,
+        });
+        Self(v.to_string().into_bytes())
+    }
+
+    fn read(bytes: &[u8], world: World) -> Option<(SimConfig, [u8; 32])> {
+        let v: Value = serde_json::from_slice(bytes).ok()?;
+        let id: Vec<u8> = serde_json::from_value(v["world"].clone()).ok()?;
+        let config = SimConfig {
+            params: DroneParams::from_toml(v["params"].as_str()?).ok()?,
+            world,
+            env: Environment::default(),
+            wind: DVec3::ZERO,
+            start: Pose {
+                ground: vec3(&v["start"]["ground"])?,
+                yaw: v["start"]["yaw"].as_f64()?,
+            },
+            seed: v["seed"].as_str()?.parse().ok()?,
+        };
+        Some((config, id.try_into().ok()?))
+    }
+}
+
+fn vec3(v: &Value) -> Option<DVec3> {
+    let a: [f64; 3] = serde_json::from_value(v.clone()).ok()?;
+    Some(DVec3::from_array(a))
+}
+
+fn environment_json(env: &Environment, wind: DVec3) -> Vec<u8> {
+    let table = |t: &Table| json!([t.x(), t.y()]);
+    let mach = env.mach_curve.as_ref();
+    let v = json!({
+        "gravity": env.gravity,
+        "rho": env.rho,
+        "sound_speed": env.sound_speed,
+        "battery_r_factor": env.battery_r_factor,
+        "thin_air_factor": env.thin_air_factor,
+        "mach_curve": mach.map(|m| json!([table(&m.thrust), table(&m.torque)])),
+        "wind": wind.to_array(),
+    });
+    v.to_string().into_bytes()
+}
+
+fn read_environment(bytes: &[u8]) -> Option<(Environment, DVec3)> {
+    let v: Value = serde_json::from_slice(bytes).ok()?;
+    let table = |v: &Value| {
+        let [x, y]: [Vec<f64>; 2] = serde_json::from_value(v.clone()).ok()?;
+        Table::new(&x, &y)
+    };
+    let mach_curve = match &v["mach_curve"] {
+        Value::Null => None,
+        m => Some(MachCurve {
+            thrust: table(&m[0])?,
+            torque: table(&m[1])?,
+        }),
+    };
+    let env = Environment {
+        gravity: v["gravity"].as_f64()?,
+        rho: v["rho"].as_f64()?,
+        sound_speed: v["sound_speed"].as_f64()?,
+        battery_r_factor: v["battery_r_factor"].as_f64()?,
+        thin_air_factor: v["thin_air_factor"].as_f64()?,
+        mach_curve,
+    };
+    Some((env, vec3(&v["wind"])?))
+}
+
+enum Record {
+    Tick(TickInput),
+    Command(SimCommand),
+    FirstEnvironment(Box<(Environment, DVec3)>),
+    /// Le contenu attend dans la seconde file.
+    Checkpoint,
+}
+
+/// Côté boucle : ne fait que déposer dans une file, sans attendre ni allouer.
+pub struct Recorder {
+    records: rtrb::Producer<Record>,
+    checkpoints: rtrb::Producer<Checkpoint>,
+    ticks: u32,
+    /// File pleine : un journal troué ne se rejoue pas, il s'arrête donc là.
+    overflow: Arc<AtomicBool>,
+}
+
+/// Côté disque. Le fichier se ferme quand le [`Recorder`] est libéré.
+pub struct Writer(JoinHandle<io::Result<()>>);
+
+impl Writer {
+    pub fn is_finished(&self) -> bool {
+        self.0.is_finished()
+    }
+
+    /// Attend que tout soit écrit.
+    pub fn finish(self) -> io::Result<()> {
+        self.0
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("Écriture du journal interrompue")))
+    }
+}
+
+impl Recorder {
+    /// Refuse d'écraser un fichier existant.
+    pub fn create(path: &Path, header: &Header) -> io::Result<(Self, Writer)> {
+        let mut file = BufWriter::new(File::create_new(path)?);
+        file.write_all(MAGIC)?;
+        write_block(&mut file, HEADER, &header.0)?;
+        file.flush()?;
+        Self::spawn(file)
+    }
+
+    fn spawn(file: BufWriter<File>) -> io::Result<(Self, Writer)> {
+        let (records, from_loop) = rtrb::RingBuffer::new(RING);
+        let (checkpoints, points) = rtrb::RingBuffer::new(RING / 1000 + 2);
+        let overflow = Arc::new(AtomicBool::new(false));
+        let too_slow = overflow.clone();
+        let thread = std::thread::Builder::new()
+            .name("drone-journal".into())
+            .spawn(move || {
+                write_all(file, from_loop, points)?;
+                if too_slow.load(Relaxed) {
+                    return Err(io::Error::other("le disque est trop lent"));
+                }
+                Ok(())
+            })?;
+        let recorder = Self {
+            records,
+            checkpoints,
+            ticks: 0,
+            overflow,
+        };
+        Ok((recorder, Writer(thread)))
+    }
+
+    /// `false` : le journal s'est arrêté ; [`Writer::finish`] dit pourquoi.
+    pub fn is_healthy(&self) -> bool {
+        !self.overflow.load(Relaxed) && !self.records.is_abandoned()
+    }
+
+    fn overflow(&self) {
+        self.overflow.store(true, Relaxed);
+    }
+
+    /// À appeler avant [`Sim::apply`].
+    pub fn command(&mut self, c: &SimCommand) {
+        // Avant le premier pas, le point de reprise contiendra déjà son effet.
+        if self.ticks > 0 {
+            self.push(Record::Command(c.clone()));
+        }
+    }
+
+    /// À appeler avant [`Sim::advance`], avec la même entrée.
+    pub fn tick(&mut self, sim: &mut Sim, input: &TickInput) {
+        if self.ticks == 0 {
+            let (env, wind) = sim.environment();
+            let first = Box::new((env.clone(), wind));
+            self.push(Record::FirstEnvironment(first));
+        }
+        if self.ticks.is_multiple_of(CHECKPOINT_EVERY) {
+            if self.checkpoints.push(sim.checkpoint()).is_err() {
+                self.overflow();
+            }
+            self.push(Record::Checkpoint);
+        }
+        self.push(Record::Tick(*input));
+        self.ticks += 1;
+    }
+
+    fn push(&mut self, r: Record) {
+        if self.is_healthy() && self.records.push(r).is_err() {
+            self.overflow();
+        }
+    }
+}
+
+fn write_all(
+    mut file: BufWriter<File>,
+    mut records: rtrb::Consumer<Record>,
+    mut checkpoints: rtrb::Consumer<Checkpoint>,
+) -> io::Result<()> {
+    let mut block = Vec::with_capacity(64 * 1024);
+    let mut rc = None;
+    loop {
+        // Lu avant de vider la file : rien ne peut plus arriver ensuite.
+        let last = records.is_abandoned();
+        while let Ok(r) = records.pop() {
+            match r {
+                Record::Tick(t) => encode_tick(&mut block, &t, &mut rc),
+                Record::Command(c) => encode_command(&mut block, &c),
+                Record::FirstEnvironment(e) => {
+                    encode_environment(&mut block, FIRST_ENVIRONMENT, &e);
+                }
+                Record::Checkpoint => {
+                    flush_ticks(&mut file, &mut block)?;
+                    let Ok(words) = checkpoints.pop() else {
+                        return Err(io::Error::other("Point de reprise absent"));
+                    };
+                    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+                    write_block(&mut file, CHECKPOINT, &bytes)?;
+                    file.flush()?;
+                }
+            }
+        }
+        if last {
+            flush_ticks(&mut file, &mut block)?;
+            file.flush()?;
+            return file.get_ref().sync_all();
+        }
+        sleep(Duration::from_millis(50));
+    }
+}
+
+fn flush_ticks(file: &mut impl Write, block: &mut Vec<u8>) -> io::Result<()> {
+    if !block.is_empty() {
+        write_block(file, TICKS, block)?;
+        block.clear();
+    }
+    Ok(())
+}
+
+fn seal(kind: u32, content: &[u8]) -> [u8; 8] {
+    let mut h = blake3::Hasher::new();
+    h.update(&kind.to_le_bytes());
+    h.update(content);
+    let hash = h.finalize();
+    std::array::from_fn(|i| hash.as_bytes()[i])
+}
+
+fn write_block(file: &mut impl Write, kind: u32, content: &[u8]) -> io::Result<()> {
+    let len = u32::try_from(content.len()).map_err(io::Error::other)?;
+    file.write_all(&kind.to_le_bytes())?;
+    file.write_all(&len.to_le_bytes())?;
+    file.write_all(content)?;
+    file.write_all(&seal(kind, content))
+}
+
+fn encode_tick(out: &mut Vec<u8>, t: &TickInput, rc: &mut Option<[u16; 16]>) {
+    let changed = t.rc.filter(|c| *rc != Some(*c));
+    let flag = |on: bool, f: u8| if on { f } else { 0 };
+    out.push(
+        flag(t.motors.is_some(), HAS_MOTORS)
+            | flag(changed.is_some(), NEW_RC)
+            | flag(t.rc.is_none(), NO_RC)
+            | flag(t.estimated_tilt.is_some(), HAS_TILT),
+    );
+    for m in t.motors.iter().flatten() {
+        out.extend(m.to_le_bytes());
+    }
+    for c in changed.iter().flatten() {
+        out.extend(c.to_le_bytes());
+    }
+    if let Some(tilt) = t.estimated_tilt {
+        out.extend(tilt.to_le_bytes());
+    }
+    *rc = changed.or(*rc);
+}
+
+fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
+    match c {
+        SimCommand::Pause(true) => out.push(PAUSE),
+        SimCommand::Pause(false) => out.push(RESUME),
+        SimCommand::Reset => out.push(RESET),
+        SimCommand::Restarted => out.push(RESTARTED),
+        SimCommand::Environment(e) => encode_environment(out, ENVIRONMENT, e),
+    }
+}
+
+fn encode_environment(out: &mut Vec<u8>, tag: u8, e: &(Environment, DVec3)) {
+    let text = environment_json(&e.0, e.1);
+    out.push(tag);
+    out.extend((text.len() as u32).to_le_bytes());
+    out.extend(text);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReplayError {
+    NotAReplay,
+    /// En-tête abîmé, ou écrit par une version incompatible.
+    BadHeader,
+    /// Ce vol a eu lieu dans un autre décor.
+    OtherWorld,
+    /// La physique a changé depuis l'enregistrement.
+    Diverged {
+        step: u64,
+    },
+}
+
+impl fmt::Display for ReplayError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAReplay => write!(f, "Ce fichier n'est pas un journal de vol"),
+            Self::BadHeader => write!(f, "Journal de vol illisible par cette version"),
+            Self::OtherWorld => write!(f, "Ce vol a été enregistré dans un autre décor"),
+            Self::Diverged { step } => write!(
+                f,
+                "Le vol rejoué s'écarte de l'original au pas {step} : la simulation a changé"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ReplayError {}
+
+/// Rejoue un journal. Les octets sont ceux du fichier entier.
+pub struct Replay<'a> {
+    sim: Sim,
+    blocks: &'a [u8],
+    ticks: &'a [u8],
+    rc: Option<[u16; 16]>,
+    started: bool,
+}
+
+impl<'a> Replay<'a> {
+    pub fn new(bytes: &'a [u8], world: World, world_id: [u8; 32]) -> Result<Self, ReplayError> {
+        let mut blocks = bytes.strip_prefix(MAGIC).ok_or(ReplayError::NotAReplay)?;
+        let Some((HEADER, header)) = next_block(&mut blocks) else {
+            return Err(ReplayError::BadHeader);
+        };
+        let (config, id) = Header::read(header, world).ok_or(ReplayError::BadHeader)?;
+        if id != world_id {
+            return Err(ReplayError::OtherWorld);
+        }
+        Ok(Self {
+            sim: Sim::new(config),
+            blocks,
+            ticks: &[],
+            rc: None,
+            started: false,
+        })
+    }
+
+    pub fn sim(&mut self) -> &mut Sim {
+        &mut self.sim
+    }
+
+    /// Joue un pas. `None` : fin du journal, ou début d'un passage abîmé.
+    pub fn advance(&mut self) -> Result<Option<TickOutput>, ReplayError> {
+        loop {
+            if self.ticks.is_empty() {
+                match next_block(&mut self.blocks) {
+                    None => return Ok(None),
+                    Some((TICKS, content)) => self.ticks = content,
+                    Some((CHECKPOINT, content)) => self.checkpoint(content)?,
+                    Some(_) => {}
+                }
+                continue;
+            }
+            match self.entry() {
+                None => return Ok(None),
+                Some(Some(input)) => return Ok(Some(self.sim.advance(&input))),
+                Some(None) => {}
+            }
+        }
+    }
+
+    /// Rend le nombre de pas joués.
+    pub fn run_to_end(&mut self) -> Result<u64, ReplayError> {
+        let mut n = 0;
+        while self.advance()?.is_some() {
+            n += 1;
+        }
+        Ok(n)
+    }
+
+    /// Le premier fixe le départ ; les suivants contrôlent le calcul, bit à bit.
+    fn checkpoint(&mut self, content: &[u8]) -> Result<(), ReplayError> {
+        if content.len() != 8 * CHECKPOINT_WORDS {
+            return Err(ReplayError::BadHeader);
+        }
+        let (words, _) = content.as_chunks::<8>();
+        let words: Vec<u64> = words.iter().map(|w| u64::from_le_bytes(*w)).collect();
+        let words: Checkpoint = words.try_into().map_err(|_| ReplayError::BadHeader)?;
+        if !self.started {
+            self.started = true;
+            self.sim.restore(&words);
+            // Fichier forgé : les compteurs déborderaient.
+            if self.sim.steps() > MAX_STEPS || self.sim.time_s() > MAX_STEPS as f64 {
+                return Err(ReplayError::BadHeader);
+            }
+        } else if self.sim.checkpoint() != words {
+            let step = self.sim.steps();
+            return Err(ReplayError::Diverged { step });
+        }
+        Ok(())
+    }
+
+    /// Lit une entrée : un pas à jouer, ou une demande déjà suivie. `None` : illisible.
+    fn entry(&mut self) -> Option<Option<TickInput>> {
+        let [tag] = take(&mut self.ticks)?;
+        if tag < PAUSE {
+            let motors = if tag & HAS_MOTORS != 0 {
+                let mut m = [0.0; 4];
+                for x in &mut m {
+                    *x = f32::from_le_bytes(take(&mut self.ticks)?);
+                }
+                Some(m)
+            } else {
+                None
+            };
+            if tag & NEW_RC != 0 {
+                let mut c = [0; 16];
+                for x in &mut c {
+                    *x = u16::from_le_bytes(take(&mut self.ticks)?);
+                }
+                self.rc = Some(c);
+            }
+            let estimated_tilt = if tag & HAS_TILT != 0 {
+                Some(f64::from_le_bytes(take(&mut self.ticks)?))
+            } else {
+                None
+            };
+            return Some(Some(TickInput {
+                motors,
+                rc: self.rc.filter(|_| tag & NO_RC == 0),
+                estimated_tilt,
+            }));
+        }
+        let command = match tag {
+            PAUSE => SimCommand::Pause(true),
+            RESUME => SimCommand::Pause(false),
+            RESET => SimCommand::Reset,
+            RESTARTED => SimCommand::Restarted,
+            ENVIRONMENT | FIRST_ENVIRONMENT => {
+                let len = u32::from_le_bytes(take(&mut self.ticks)?) as usize;
+                let (text, rest) = self.ticks.split_at_checked(len)?;
+                self.ticks = rest;
+                let (env, wind) = read_environment(text)?;
+                if tag == FIRST_ENVIRONMENT {
+                    self.sim.impose_environment(env, wind);
+                    return Some(None);
+                }
+                SimCommand::Environment(Box::new((env, wind)))
+            }
+            _ => return None,
+        };
+        self.sim.apply(command);
+        Some(None)
+    }
+}
+
+fn take<const N: usize>(from: &mut &[u8]) -> Option<[u8; N]> {
+    let (head, rest) = from.split_first_chunk::<N>()?;
+    *from = rest;
+    Some(*head)
+}
+
+/// Bloc suivant, s'il est entier et intact.
+fn next_block<'a>(from: &mut &'a [u8]) -> Option<(u32, &'a [u8])> {
+    let mut at = *from;
+    let kind = u32::from_le_bytes(take(&mut at)?);
+    let len = u32::from_le_bytes(take(&mut at)?) as usize;
+    let (content, rest) = at.split_at_checked(len)?;
+    at = rest;
+    let sum: [u8; 8] = take(&mut at)?;
+    if sum != seal(kind, content) {
+        return None;
+    }
+    *from = at;
+    Some((kind, content))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sim() -> Sim {
+        let text = include_str!("../../../../config/drones/5inch-6s.toml");
+        Sim::new(SimConfig {
+            params: DroneParams::from_toml(text).unwrap(),
+            world: World::flat(0.0),
+            env: Environment::default(),
+            wind: DVec3::ZERO,
+            start: Pose {
+                ground: DVec3::ZERO,
+                yaw: 0.0,
+            },
+            seed: 1,
+        })
+    }
+
+    #[test]
+    fn a_full_disk_is_reported() {
+        let full = File::options().write(true).open("/dev/full").unwrap();
+        let (mut r, w) = Recorder::spawn(BufWriter::new(full)).unwrap();
+        let mut sim = sim();
+        r.tick(&mut sim, &TickInput::default());
+        assert!(w.finish().is_err());
+        assert!(!r.is_healthy());
+    }
+
+    #[test]
+    fn too_many_steps_for_the_disk_is_reported() {
+        let null = File::options().write(true).open("/dev/null").unwrap();
+        let (r, w) = Recorder::spawn(BufWriter::new(null)).unwrap();
+        r.overflow();
+        assert!(!r.is_healthy());
+        drop(r);
+        assert!(w.finish().is_err());
+    }
+
+    /// Sceaux corrects, contenu absurde : refusé, sans panique.
+    #[test]
+    fn forged_checkpoints_are_refused() {
+        let mut sim = sim();
+        let header = Header::new(sim.config(), [0; 32]);
+        let forge = |words: &[u64]| {
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &header.0).unwrap();
+            let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            write_block(&mut file, CHECKPOINT, &bytes).unwrap();
+            write_block(&mut file, TICKS, &[0, 0]).unwrap();
+            let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
+            replay.run_to_end()
+        };
+        let good = sim.checkpoint();
+        assert_eq!(forge(&good), Ok(2));
+        assert_eq!(
+            forge(&[&good[..], &[0]].concat()),
+            Err(ReplayError::BadHeader)
+        );
+        assert_eq!(
+            forge(&[u64::MAX; CHECKPOINT_WORDS]),
+            Err(ReplayError::BadHeader)
+        );
+    }
+}

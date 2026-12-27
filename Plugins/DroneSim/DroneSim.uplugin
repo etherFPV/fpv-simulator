@@ -1,0 +1,12 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Drone Sim",
+	"Description": "Vol FPV : relie Unreal au simulateur Rust et à Betaflight.",
+	"Category": "Simulation",
+	"CreatedBy": "etherFPV",
+	"Modules": [
+		{ "Name": "DroneSim", "Type": "Runtime", "LoadingPhase": "Default", "PlatformAllowList": [ "Linux" ] }
+	]
+}

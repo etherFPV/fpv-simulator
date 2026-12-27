@@ -1,0 +1,108 @@
+//! Pilote automatique simple, pour les vols scriptés : il ne fait que bouger les manches.
+use drone_runtime::{ARM_CHANNEL, Phase, RcSource, RcView};
+use glam::{DVec3, dvec3};
+use std::sync::{Arc, Mutex};
+
+/// Voie du mode Angle dans `config/betaflight`.
+const ANGLE_CHANNEL: usize = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Order {
+    /// Interrupteur en bas, gaz coupés.
+    Disarmed,
+    /// Interrupteur levé, gaz coupés.
+    Armed,
+    /// Tenir ce point, en mode Angle.
+    Hold(DVec3),
+    /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
+    Acro { sticks: [f64; 3], throttle: f64 },
+    /// Radio débranchée.
+    Unplugged,
+}
+
+/// Consigne partagée entre le scénario et la boucle.
+#[derive(Clone)]
+pub struct Orders(Arc<Mutex<Order>>);
+
+pub struct Pilot {
+    orders: Orders,
+    current: Order,
+    /// Gaz ajoutés peu à peu pour annuler l'erreur d'altitude.
+    trim: f64,
+}
+
+impl Orders {
+    pub fn new() -> Self {
+        Self(Arc::new(Mutex::new(Order::Disarmed)))
+    }
+
+    pub fn set(&self, order: Order) {
+        *self.0.lock().expect("consigne") = order;
+    }
+
+    pub fn pilot(&self) -> Pilot {
+        Pilot {
+            orders: self.clone(),
+            current: Order::Disarmed,
+            trim: 0.0,
+        }
+    }
+}
+
+fn channel(x: f64) -> u16 {
+    (1500.0 + 500.0 * x.clamp(-1.0, 1.0)).round() as u16
+}
+
+impl RcSource for Pilot {
+    fn channels(&mut self, view: &RcView) -> Option<[u16; 16]> {
+        // La boucle n'attend jamais : consigne occupée, on garde la précédente.
+        if let Ok(order) = self.orders.0.try_lock() {
+            self.current = *order;
+        }
+        let mut c = [1000; 16];
+        c[..4].copy_from_slice(&[1500, 1500, 1000, 1500]);
+        let (sticks, throttle) = match self.current {
+            Order::Unplugged => return None,
+            Order::Disarmed => {
+                self.trim = 0.0;
+                return Some(c);
+            }
+            Order::Armed => ([0.0; 3], 0.0),
+            Order::Acro { sticks, throttle } => (sticks, throttle),
+            Order::Hold(target) => {
+                c[ANGLE_CHANNEL] = 2000;
+                self.hold(view, target)
+            }
+        };
+        c[ARM_CHANNEL] = 2000;
+        c[0] = channel(sticks[0]);
+        c[1] = channel(sticks[1]);
+        c[2] = channel(2.0 * throttle - 1.0);
+        c[3] = channel(sticks[2]);
+        Some(c)
+    }
+}
+
+impl Pilot {
+    fn hold(&mut self, view: &RcView, target: DVec3) -> ([f64; 3], f64) {
+        let s = view.state;
+        let error = target - s.position;
+        let forward = s.attitude * DVec3::X;
+        let ahead = dvec3(forward.x, forward.y, 0.0).normalize_or(DVec3::X);
+        let left = DVec3::Z.cross(ahead);
+        let lean = |axis: DVec3| {
+            let e = error.dot(axis).clamp(-3.0, 3.0);
+            (0.12 * e - 0.14 * s.velocity.dot(axis)).clamp(-0.5, 0.5)
+        };
+        let climb = error.z.clamp(-4.0, 4.0);
+        if view.phase == Phase::Flying {
+            self.trim = (self.trim + 5e-5 * climb).clamp(-0.1, 0.1);
+        }
+        let up = (s.attitude * DVec3::Z).z.max(0.5);
+        let throttle = 0.22 + self.trim + 0.06 * climb - 0.06 * s.velocity.z;
+        (
+            [-lean(left), lean(ahead), 0.0],
+            (throttle / up).clamp(0.02, 0.9),
+        )
+    }
+}

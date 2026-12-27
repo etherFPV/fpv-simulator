@@ -1,0 +1,12 @@
+[package]
+name = "drone-power"
+description = "Équations moteur, hélice et batterie, en calcul pur"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+drone-params.workspace = true

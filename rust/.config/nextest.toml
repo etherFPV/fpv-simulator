@@ -1,0 +1,10 @@
+# Un test bloqué est signalé à 5 s, arrêté à 15 s. Aucune relance : un test instable se corrige.
+[profile.default]
+slow-timeout = { period = "5s", terminate-after = 3 }
+retries = 0
+
+# Essais avec le vrai Betaflight, chacun dans son réseau isolé (isoler.sh).
+[profile.sitl]
+slow-timeout = { period = "60s", terminate-after = 2 }
+test-threads = 5
+fail-fast = false

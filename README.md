@@ -50,3 +50,15 @@ Les tickets sont bienvenus. Le code n'est pas encore assez stable pour des contr
 [Apache-2.0](LICENSE). Copyright 2026 etherFPV contributors.
 
 Projet indépendant, sans lien avec Epic Games ni avec l'équipe Betaflight, et non approuvé par eux. Les marques citées appartiennent à leurs propriétaires.
+
+## Voler dans Unreal (en cours)
+
+Pour l'instant : un sol plat, sans décor ni son.
+
+```bash
+scripts/build-betaflight.sh
+scripts/unreal.sh compiler
+scripts/unreal.sh voler
+```
+
+La radio (USB, mode joystick) ou la manette est reconnue seule ; `drone-headless radio` l'étalonne. Clavier, pour le développement : Entrée arme, Page haut et Page bas règlent les gaz, les flèches inclinent, Début et Fin tournent. Retour arrière repose le drone, P met en pause.

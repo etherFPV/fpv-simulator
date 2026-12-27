@@ -1,0 +1,144 @@
+//! Un vol enregistré se rejoue bit à bit, même si le fichier est coupé.
+use drone_core::{Environment, World};
+use drone_params::DroneParams;
+use drone_runtime::*;
+use glam::{DVec3, dvec3};
+use std::path::PathBuf;
+
+const WORLD_ID: [u8; 32] = [7; 32];
+const WORLD: World = World::flat(0.0);
+
+fn config() -> SimConfig {
+    let text = include_str!("../../../../config/drones/5inch-6s.toml");
+    SimConfig {
+        params: DroneParams::from_toml(text).unwrap(),
+        world: WORLD,
+        env: Environment::default(),
+        wind: dvec3(1.0, 0.3, 0.0),
+        start: Pose {
+            ground: DVec3::ZERO,
+            yaw: 0.1 + 0.2,
+        },
+        seed: 9,
+    }
+}
+
+struct Dir(PathBuf);
+impl Dir {
+    fn new(name: &str) -> Self {
+        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        Self(d)
+    }
+}
+
+/// Vol agité : enregistrement lancé en route, pause, réapparition, météo, radio perdue.
+/// Rend le fichier et l'état final.
+fn recorded(name: &str) -> (Vec<u8>, Checkpoint) {
+    let path = Dir::new(name).0.join("vol.dsr");
+    let mut sim = Sim::new(config());
+    let (mut recorder, mut writer) = (None, None);
+    let _ = std::fs::remove_file(&path);
+    for k in 0..6_500u32 {
+        let t = f64::from(k) * 1e-3;
+        if k == 700 {
+            let header = Header::new(sim.config(), WORLD_ID);
+            let (r, w) = Recorder::create(&path, &header).unwrap();
+            (recorder, writer) = (Some(r), Some(w));
+        }
+        let command = match k {
+            2_000 => Some(SimCommand::Pause(true)),
+            2_300 => Some(SimCommand::Pause(false)),
+            3_000 => Some(SimCommand::Reset),
+            5_600 => {
+                let env = Environment {
+                    gravity: 3.72,
+                    rho: 1.0 / 3.0,
+                    ..Environment::default()
+                };
+                Some(SimCommand::Environment(Box::new((
+                    env,
+                    dvec3(0.1, 0.0, 0.0),
+                ))))
+            }
+            _ => None,
+        };
+        if let Some(c) = command {
+            if let Some(r) = &mut recorder {
+                r.command(&c);
+            }
+            sim.apply(c);
+        }
+        let armed = k < 5_000;
+        let mut rc = [1500u16; 16];
+        rc[0] = 1500 + (100.0 * (3.0 * t).sin()) as u16;
+        rc[ARM_CHANNEL] = if armed && k > 500 { 2000 } else { 1000 };
+        let c = 0.3 + 0.05 * (9.0 * t).sin() as f32;
+        let input = TickInput {
+            motors: (k % 7 != 0).then_some(if armed {
+                [c, c * 1.01, c, c * 0.99]
+            } else {
+                [0.0; 4]
+            }),
+            rc: (!(1_500..1_600).contains(&k)).then_some(rc),
+            estimated_tilt: (k % 50 == 0).then_some(0.01),
+        };
+        if let Some(r) = &mut recorder {
+            r.tick(&mut sim, &input);
+        }
+        sim.advance(&input);
+    }
+    drop(recorder);
+    writer.unwrap().finish().unwrap();
+    (std::fs::read(&path).unwrap(), sim.checkpoint())
+}
+
+#[test]
+fn replay_is_bit_exact() {
+    let (bytes, end) = recorded("exact");
+    let mut replay = Replay::new(&bytes, WORLD, WORLD_ID).unwrap();
+    let steps = replay.run_to_end().unwrap();
+    assert_eq!(steps, 5_800);
+    assert!(replay.sim().checkpoint() == end, "état final différent");
+}
+
+#[test]
+fn a_cut_file_plays_up_to_the_cut() {
+    let (bytes, _) = recorded("coupe");
+    let mut lengths = Vec::new();
+    for cut in (0..bytes.len()).step_by(bytes.len() / 60) {
+        // Sans en-tête complet, rien à jouer ; ensuite, jamais d'erreur.
+        if let Ok(mut r) = Replay::new(&bytes[..cut], WORLD, WORLD_ID) {
+            lengths.push(r.run_to_end().unwrap());
+        }
+    }
+    assert!(lengths.is_sorted());
+    assert!(*lengths.last().unwrap() >= 5_000);
+}
+
+#[test]
+fn damage_and_wrong_world_are_reported() {
+    let (bytes, _) = recorded("abime");
+    assert!(matches!(
+        Replay::new(&bytes, WORLD, [8; 32]),
+        Err(ReplayError::OtherWorld)
+    ));
+    assert!(matches!(
+        Replay::new(b"autre chose", WORLD, WORLD_ID),
+        Err(ReplayError::NotAReplay)
+    ));
+    // Un octet changé au milieu : la lecture s'arrête au bloc abîmé.
+    let mut bad = bytes.clone();
+    bad[bytes.len() / 2] ^= 1;
+    let mut r = Replay::new(&bad, WORLD, WORLD_ID).unwrap();
+    assert!(r.run_to_end().unwrap() < 5_800);
+}
+
+#[test]
+fn a_different_physics_is_detected() {
+    let (bytes, _) = recorded("physique");
+    // Même journal, sol déplacé : l'état contrôlé chaque seconde ne correspond plus.
+    let moved = World::flat(-0.5);
+    let mut r = Replay::new(&bytes, moved, WORLD_ID).unwrap();
+    assert!(matches!(r.run_to_end(), Err(ReplayError::Diverged { .. })));
+}

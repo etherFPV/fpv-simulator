@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "Apache-2.0"
+repository = "https://github.com/etherFPV/fpv-simulator"
+publish = false
+
+[workspace.dependencies]
+arrayvec = { version = "0.7", default-features = false }
+blake3 = "1.8"
+dscol = { path = "crates/dscol" }
+evdev = "0.13"
+glam = "0.33"
+libc = "0.2"
+rand_chacha = "0.10"
+parry3d-f64 = { version = "0.31.1", default-features = false, features = ["required-features", "std", "alloc"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+drone-bf-link = { path = "crates/drone-bf-link" }
+drone-core = { path = "crates/drone-core" }
+drone-course = { path = "crates/drone-course" }
+drone-params = { path = "crates/drone-params" }
+drone-radio = { path = "crates/drone-radio" }
+drone-runtime = { path = "crates/drone-runtime" }
+drone-power = { path = "crates/drone-power" }
+
+[profile.release]
+debug = 1
+
+# La physique non optimisée rendrait les tests trop lents.
+[profile.dev]
+opt-level = 1

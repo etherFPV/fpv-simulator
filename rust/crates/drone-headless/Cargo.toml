@@ -1,0 +1,17 @@
+[package]
+name = "drone-headless"
+description = "Vols scriptés, mesures et étalonnage, sans affichage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+drone-bf-link.workspace = true
+drone-core.workspace = true
+drone-params.workspace = true
+drone-radio.workspace = true
+drone-runtime.workspace = true
+glam.workspace = true
