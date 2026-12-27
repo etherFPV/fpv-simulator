@@ -15,7 +15,7 @@ class UDroneSimSubsystem : public UGameInstanceSubsystem
 public:
 	virtual void Deinitialize() override;
 
-	/** Ouvre une session et lance Betaflight. Un échec se lit dans GetMessage. */
+	/** Exporte le niveau, le charge, puis lance Betaflight. Un échec se lit dans GetMessage. */
 	void StartFlight();
 	/** Une fois par image, avant le reste : événements, propriétaire des manches, état du drone. */
 	void Update();
@@ -33,7 +33,13 @@ public:
 	void TogglePause();
 	void LogStats() const;
 
+	/** Portiques passés et chocs depuis le lancement. */
+	int32 GetGates() const { return Gates; }
+	int32 GetImpacts() const { return Impacts; }
+
 private:
+	void Launch();
+	void HandleEvent(const DsEvent& Event);
 	bool Check(int32 Code);
 	void Say(const FString& Text, double Seconds);
 
@@ -41,6 +47,8 @@ private:
 	DsSeatState State = {};
 	DsRadioState Radio = {};
 	bool bHasState = false;
+	int32 Gates = 0;
+	int32 Impacts = 0;
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
 	FString Message;

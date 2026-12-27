@@ -6,6 +6,7 @@
 #![allow(clippy::missing_safety_doc)] // le contrat ci-dessus vaut pour toutes les fonctions
 
 mod input;
+mod map;
 mod session;
 mod types;
 
@@ -81,6 +82,15 @@ pub struct DsApi {
     /// Donne les manches au menu ou au drone. La réponse se lit dans `DsRadioState`.
     pub set_input_owner: unsafe extern "C" fn(s: *mut DsSession, owner: u32) -> i32,
     pub get_radio_state: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsRadioState) -> i32,
+    /// Contrôle un décor et son parcours, puis écrit `.dscol` et `course.json`. Rien n'est écrit
+    /// en cas de refus ; `error` reçoit alors l'explication. Attend le disque.
+    pub write_map: unsafe extern "C" fn(
+        map: *const DsMap,
+        dscol: *const c_char,
+        course: *const c_char,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -105,6 +115,7 @@ static API: DsApi = DsApi {
     set_channels,
     set_input_owner,
     get_radio_state,
+    write_map,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -204,6 +215,15 @@ unsafe extern "C" fn destroy(s: *mut DsSession) -> i32 {
 unsafe extern "C" fn last_error(s: *const DsSession, buf: *mut c_char, len: usize) -> usize {
     // SAFETY: nul, ou vient de `create`.
     let text = unsafe { s.as_ref() }.map_or("", DsSession::error);
+    // SAFETY: contrat de l'API.
+    unsafe { copy_text(text, buf, len) }
+}
+
+/// Copie un texte terminé par un zéro, coupé au besoin. Rend sa longueur complète.
+///
+/// # Safety
+/// `buf` est nul ou désigne `len` octets modifiables.
+unsafe fn copy_text(text: &str, buf: *mut c_char, len: usize) -> usize {
     if !buf.is_null() && len > 0 {
         let n = text.floor_char_boundary(len - 1);
         // SAFETY: n + 1 <= len octets modifiables selon le contrat.
@@ -213,6 +233,28 @@ unsafe extern "C" fn last_error(s: *const DsSession, buf: *mut c_char, len: usiz
         }
     }
     text.len()
+}
+
+unsafe extern "C" fn write_map(
+    map: *const DsMap,
+    dscol: *const c_char,
+    course: *const c_char,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API : pointeurs nuls ou valables, tableaux de la longueur annoncée.
+    let done = catch_unwind(|| unsafe {
+        let map = map.as_ref().ok_or(Failure::Argument("Décor manquant"))?;
+        map::write(map, &path(dscol)?, &path(course)?)
+    });
+    let (code, text) = match done {
+        Ok(Ok(())) => (DS_OK, String::new()),
+        Ok(Err(f)) => f.explain(),
+        Err(_) => (DS_ERROR_INTERNAL, "Erreur interne pendant l'export".into()),
+    };
+    // SAFETY: contrat de l'API.
+    unsafe { copy_text(&text, error, error_len) };
+    code
 }
 
 unsafe extern "C" fn set_vehicle(s: *mut DsSession, seat: u32, toml: *const u8, len: usize) -> i32 {

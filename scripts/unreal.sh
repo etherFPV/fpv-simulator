@@ -2,7 +2,7 @@
 # Compile et lance le jeu dans Unreal.
 # Usage : scripts/unreal.sh compiler
 #         scripts/unreal.sh voler [options Unreal]   radio, manette ou clavier
-#         scripts/unreal.sh essai                    vol automatique, isolé, avec image et mesures
+#         scripts/unreal.sh essai [options Unreal]   vol automatique, isolé, avec image et mesures
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UE_ROOT="${UE_ROOT:-$HOME/UnrealEngine/5.9}"
@@ -37,10 +37,14 @@ case "${1:-}" in
     # Tests du plugin et vol, en même temps. Réseau isolé : le cache d'Unreal doit être un dossier local.
     COMMUN=(-unattended -nosplash -nosound -stdout -FullStdOutLogOutput '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$J/ddc")
     (lancer "${COMMUN[@]}" -nullrhi -ExecCmds="Automation RunTests DroneSim;Quit" -abslog="$J/tests-ue.txt" >"$J/tests.txt" 2>&1 || true) &
-    lancer "$CARTE" -game -windowed -ResX=1280 -ResY=720 -DroneDemo "-DroneCapture=$J/vol.png" "${COMMUN[@]}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    lancer "$CARTE" -game -windowed -ResX=1280 -ResY=720 -DroneDemo "-DroneCapture=$J/vol.png" "${COMMUN[@]}" "${@:2}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    grep -aq 'Result={Success}.*Conversions' "$J/tests.txt" && [ -s "$J/vol.png" ] ||
+    # Portique passé, mur touché, et choc à moins de 1 cm de la surface visible.
+    grep -aq 'Result={Success}.*Conversions' "$J/tests.txt" && grep -aq 'Result={Success}.*Triangles' "$J/tests.txt" &&
+      [ -s "$J/vol.png" ] && grep -aq 'LogDroneSim.*Portique 1' "$J/journal.txt" &&
+      grep -ao 'DRONESIM_CHOC.*' "$J/journal.txt" |
+      awk '{ sub(/.*ecart_cm=/, ""); n++; if ($0 + 0 > 1) mauvais++ } END { exit !(n && !mauvais) }' ||
       { echo "ÉCHEC : voir $J" >&2; exit 1; }
     ;;
   *) sed -n 2,5p "$0" >&2; exit 2 ;;

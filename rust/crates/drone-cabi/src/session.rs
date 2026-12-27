@@ -21,6 +21,16 @@ pub enum Failure {
     Failed(String),
 }
 
+impl Failure {
+    pub fn explain(self) -> (i32, String) {
+        match self {
+            Self::Argument(t) => (DS_ERROR_ARGUMENT, t.into()),
+            Self::State(t) => (DS_ERROR_STATE, t.into()),
+            Self::Failed(t) => (DS_ERROR_FAILED, t),
+        }
+    }
+}
+
 struct Map {
     world: World,
     id: [u8; 32],
@@ -46,9 +56,7 @@ pub struct DsSession {
 pub fn attempt(s: &mut DsSession, f: impl FnOnce(&mut DsSession) -> Result<(), Failure>) -> i32 {
     let (code, text) = match catch_unwind(AssertUnwindSafe(|| f(s))) {
         Ok(Ok(())) => return DS_OK,
-        Ok(Err(Failure::Argument(t))) => (DS_ERROR_ARGUMENT, t.to_string()),
-        Ok(Err(Failure::State(t))) => (DS_ERROR_STATE, t.to_string()),
-        Ok(Err(Failure::Failed(t))) => (DS_ERROR_FAILED, t),
+        Ok(Err(failure)) => failure.explain(),
         Err(_) => (
             DS_ERROR_INTERNAL,
             "Erreur interne du simulateur : relancez le vol".into(),

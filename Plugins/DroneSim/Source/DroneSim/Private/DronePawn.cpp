@@ -6,6 +6,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
 #include "Engine/Canvas.h"
@@ -46,10 +47,6 @@ void ADronePawn::BeginPlay()
 	Camera->SetRelativeRotation(FRotator(CameraTilt, 0, 0));
 	Camera->SetFieldOfView(FieldOfView);
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneDemo"));
-	if (UDroneSimSubsystem* Sim = GetSim(*this))
-	{
-		Sim->StartFlight();
-	}
 }
 
 void ADronePawn::Tick(float DeltaSeconds)
@@ -59,6 +56,13 @@ void ADronePawn::Tick(float DeltaSeconds)
 	if (!Sim)
 	{
 		return;
+	}
+	// Les collisions d'Unreal, qui servent à trouver le sol du départ, ne sont prêtes qu'après
+	// quelques images.
+	constexpr int32 StartFrame = 5;
+	if (Frames <= StartFrame && ++Frames == StartFrame)
+	{
+		Sim->StartFlight();
 	}
 	Sim->Update();
 	if (bDemo)
@@ -114,11 +118,16 @@ void ADronePawn::ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds)
 	Sim.SetKeyboard(Channels);
 }
 
-/** Vol sans pilote, pour les essais : décollage à 3 m, puis avance lente. */
+/** Vol sans pilote, pour les essais : décollage à 1,5 m, premier portique, puis le mur du fond. */
 void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 {
 	if (!Sim.IsFlying())
 	{
+		if (GetWorld()->GetRealTimeSeconds() > 20)
+		{
+			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO vol non lancé : %s"), *Sim.GetMessage());
+			FPlatformMisc::RequestExit(false);
+		}
 		return;
 	}
 	const DsSeatState& S = Sim.GetState();
@@ -129,19 +138,26 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	}
 	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
 	const bool bClimb = S.armed && Elapsed > 0.5;
-	const double Climb = 1.5 * (3 - S.position_m[2]) - S.velocity_mps[2];
+	const double Climb = 1.5 * (1.5 - S.position_m[2]) - S.velocity_mps[2];
 	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + 120 * Climb, 1050, 1600)) : 1000;
-	const uint16 Channels[16] = { 1500, Stick(Elapsed > 4 ? 0.2 : 0), Gas, 1500, uint16(DemoTime > 0 ? 2000 : 1000), 2000,
+	const uint16 Channels[16] = { 1500, Stick(Elapsed > 4 ? 0.35 : 0), Gas, 1500, uint16(DemoTime > 0 ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
 	Sim.SetKeyboard(Channels);
 	// Une image, puis la fin de l'essai.
 	FString Capture;
-	if (!bCaptured && Elapsed > 6 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+	if (!bCaptured && Elapsed > 3.5 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
 	{
 		bCaptured = true;
 		FScreenshotRequest::RequestScreenshot(Capture, true, false);
 	}
-	if (Elapsed > 12)
+	if (Sim.GetGates() > 0 && Sim.GetImpacts() > 0 && DemoEnd == 0)
+	{
+		// Option de mise au point : secondes de vol après le premier choc.
+		double After = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("DroneApresChoc="), After);
+		DemoEnd = Elapsed + After;
+	}
+	if (Elapsed > (DemoEnd > 0 ? DemoEnd : 25))
 	{
 		FPlatformMisc::RequestExit(false);
 	}
@@ -149,7 +165,8 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	if (S.time_s > NextLine)
 	{
 		NextLine = S.time_s + 1;
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEMO t=%.1f x=%.2f y=%.2f z=%.2f arme=%u"), Elapsed, S.position_m[0], S.position_m[1], S.position_m[2], S.armed);
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEMO t=%.1f x=%.2f y=%.2f z=%.2f arme=%u haut_z=%.2f gaz=%u rad_s=%.0f/%.0f/%.0f/%.0f A=%.0f"), Elapsed, S.position_m[0], S.position_m[1], S.position_m[2], S.armed,
+			GetActorUpVector().Z, Gas, S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3], S.current_a);
 	}
 }
 
@@ -186,6 +203,7 @@ void ADroneOsd::DrawHUD()
 	Write(FString::Printf(TEXT("%.1f V   %.0f A   %.0f mAh"), S.battery_v, S.current_a, S.used_mah), 0.05f, 0.90f);
 	Write(FString::Printf(TEXT("%.0f km/h   %.1f m"), Speed, S.position_m[2]), 0.95f, 0.90f);
 	Write(FString::Printf(TEXT("%02d:%02d"), int32(S.time_s) / 60, int32(S.time_s) % 60), 0.95f, 0.05f);
+	Write(FString::Printf(TEXT("Portiques %d"), Sim->GetGates()), 0.05f, 0.05f);
 	if (!S.running)
 	{
 		return;
@@ -215,12 +233,7 @@ void ADroneGameMode::StartPlay()
 	auto* Sky = World->SpawnActor<ASkyLight>();
 	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 	Sky->GetLightComponent()->SetRealTimeCapture(true);
-	// Sol : dessus à l'altitude 0, comme dans la simulation.
-	auto* Ground = World->SpawnActor<AStaticMeshActor>(FVector(0, 0, -50), FRotator::ZeroRotator);
-	Ground->SetMobility(EComponentMobility::Movable);
-	Ground->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
-	Ground->GetStaticMeshComponent()->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial")));
-	Ground->SetActorScale3D(FVector(1000, 1000, 1));
+	DroneSim::BuildTestField(*World);
 	// Choix mesurés à l'étape 0 : TAA, sans nuages volumétriques.
 	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0) })
 	{

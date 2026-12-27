@@ -42,6 +42,9 @@ public:
 			return;
 		}
 		Handle = FPlatformProcess::GetDllHandle(*Copy);
+		// Linux garde la bibliothèque chargée sans son fichier, et Unreal ne décharge pas toujours
+		// les plugins en quittant. Sous Windows, l'effacement attend ShutdownModule.
+		IFileManager::Get().Delete(*Copy, false, true, true);
 		auto Get = Handle ? reinterpret_cast<const DsApi* (*)(uint32)>(FPlatformProcess::GetDllExport(Handle, TEXT("ds_get_api"))) : nullptr;
 		GApi = Get ? Get(DS_API_VERSION) : nullptr;
 		if (!GApi || GApi->size != sizeof(DsApi))

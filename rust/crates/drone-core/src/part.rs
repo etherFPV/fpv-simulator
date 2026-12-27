@@ -14,6 +14,8 @@ const MARGIN: f64 = 2e-3;
 /// Hélice : polygone à 16 côtés. Sur un vrai cercle, la recherche de distance s'arrête
 /// parfois avec 0,1 mm d'erreur ; l'écart au cercle, 1,2 mm au plus, tient dans la marge.
 const RIM_POINTS: usize = 16;
+/// Écart entre les points trouvés et la distance certifiée au-delà duquel le résultat est faux.
+const DOUBT: f64 = 1e-6;
 
 /// Premier quart du polygone, tous les 22,5° ; le reste s'en déduit par symétrie.
 const QUARTER: [DVec3; 5] = {
@@ -178,29 +180,126 @@ impl Part {
         // la valeur est vraie même si la recherche s'est arrêtée trop tôt.
         let certified = |n: DVec3| (self.support(-n) - piece.support(n)).dot(n);
         match found {
-            GJKResult::Intersection => Proximity::Overlap,
-            GJKResult::NoIntersection(d) if certified(-d) > max => Proximity::Far,
-            GJKResult::ClosestPoints(a, b, d) => {
-                let n = (a - b).try_normalize().unwrap_or(-d);
-                Proximity::Near(Separation {
-                    normal: n,
-                    distance: certified(n),
-                    on_part: a + self.center,
-                    on_piece: b + self.center,
-                })
+            GJKResult::NoIntersection(d) if certified(-d) > max => return Proximity::Far,
+            GJKResult::ClosestPoints(a, b, _) => {
+                if let Some(n) = (a - b).try_normalize()
+                    && a.distance(b) - certified(n) < DOUBT
+                {
+                    return Proximity::Near(Separation {
+                        normal: n,
+                        distance: certified(n),
+                        on_part: a + self.center,
+                        on_piece: b + self.center,
+                    });
+                }
             }
-            // Recherche inachevée : jamais vu, traité comme un appui prudent.
-            GJKResult::NoIntersection(d) | GJKResult::Proximity(d) => {
-                let (a, b) = (self.support(d), piece.support(-d));
-                Proximity::Near(Separation {
-                    normal: -d,
-                    distance: certified(-d),
-                    on_part: a,
-                    on_piece: b,
-                })
+            _ => {}
+        }
+        // Près d'un triangle bien plus grand que la pièce, la recherche peut s'arrêter sur un
+        // résultat faux, qui figerait le drone contre un mur.
+        let (a, b) = self.closest_features(piece);
+        // La normale de la face est plus sûre qu'une direction tirée de deux points très proches.
+        let facing = piece.face * (a - b).dot(piece.face).signum();
+        let normal = (a - b)
+            .try_normalize()
+            .into_iter()
+            .chain(piece.is_triangle().then_some(facing))
+            .max_by(|m, n| certified(*m).total_cmp(&certified(*n)));
+        match normal {
+            Some(n) if certified(n) > max => Proximity::Far,
+            Some(n) if certified(n) > 0.0 => Proximity::Near(Separation {
+                normal: n,
+                distance: certified(n),
+                on_part: a,
+                on_piece: b,
+            }),
+            _ => Proximity::Overlap,
+        }
+    }
+
+    /// Points les plus proches de deux formes séparées, en comparant sommets, bords et faces.
+    /// Plus lent que la recherche, mais sans itération.
+    fn closest_features(&self, piece: &Piece) -> (DVec3, DVec3) {
+        let mut best = (self.center, DVec3::INFINITY);
+        let mut keep = |a: DVec3, b: DVec3| {
+            if a.distance_squared(b) < best.0.distance_squared(best.1) {
+                best = (a, b);
+            }
+        };
+        for foot in self.feet() {
+            keep(foot, piece.nearest(foot));
+        }
+        for corner in piece.corners() {
+            if let Some(on_face) = self.core.face_point(*corner - self.center) {
+                keep(on_face + self.center, *corner);
+            }
+        }
+        for (a, b) in self.edges() {
+            for (c, d, _) in piece.edges() {
+                let (x, y) = between_segments([a, b], [c, d]);
+                keep(x, y);
+            }
+        }
+        best
+    }
+
+    /// Bords du noyau.
+    fn edges(&self) -> impl Iterator<Item = (DVec3, DVec3)> + '_ {
+        let mut feet = [self.center; RIM_POINTS];
+        for (slot, foot) in feet.iter_mut().zip(self.feet()) {
+            *slot = foot;
+        }
+        let pairs = match self.core {
+            Core::Box(_) => 24,
+            Core::Disc(_) => RIM_POINTS,
+        };
+        (0..pairs).filter_map(move |i| match self.core {
+            // Deux sommets d'une boîte voisins ne diffèrent que d'un signe.
+            Core::Box(_) => {
+                let (k, bit) = (i / 3, 1 << (i % 3));
+                (k & bit == 0).then(|| (feet[k], feet[k | bit]))
+            }
+            Core::Disc(_) => Some((feet[i], feet[(i + 1) % RIM_POINTS])),
+        })
+    }
+}
+
+impl Core {
+    /// Projection de `x` sur le noyau, si elle tombe ailleurs que sur ses bords.
+    fn face_point(&self, x: DVec3) -> Option<DVec3> {
+        match *self {
+            Self::Box(half) => Some(x.clamp(-half, half)),
+            Self::Disc(r) => {
+                // Dans le polygone si aucun côté ne le laisse dehors.
+                let flat = dvec3(x.x, x.y, 0.0);
+                let step = std::f64::consts::TAU / RIM_POINTS as f64;
+                let apothem = r * (0.5 * step).cos();
+                (0..RIM_POINTS)
+                    .all(|k| {
+                        let (sin, cos) = (step * (k as f64 + 0.5)).sin_cos();
+                        flat.x * cos + flat.y * sin <= apothem
+                    })
+                    .then_some(flat)
             }
         }
     }
+}
+
+/// Points les plus proches de deux segments.
+fn between_segments([a, b]: [DVec3; 2], [c, d]: [DVec3; 2]) -> (DVec3, DVec3) {
+    let (u, v, w) = (b - a, d - c, a - c);
+    let (uu, vv, uv) = (u.length_squared(), v.length_squared(), u.dot(v));
+    let along = |x: f64, square: f64| {
+        if square > 0.0 {
+            (x / square).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    let s = along(uv * v.dot(w) - vv * u.dot(w), uu * vv - uv * uv);
+    let t = along(uv * s + v.dot(w), vv);
+    let s = along(uv * t - u.dot(w), uu);
+    (a + u * s, c + v * t)
 }
 
 impl SupportMap for Core {
@@ -283,5 +382,42 @@ mod tests {
             }
         }
         assert!(near > 5_000, "{near}");
+    }
+
+    /// Pièce posée à quelques millimètres d'un triangle bien plus grand qu'elle : un mur.
+    #[test]
+    fn distance_is_exact_close_to_a_wall() {
+        let mut dice = Dice(5);
+        let mut wrong = 0;
+        for k in 0..200_000 {
+            let part = Part {
+                center: dice.vector() * 0.1,
+                core: if k % 2 == 0 {
+                    Core::Box(dice.vector().abs() * 0.05 + 1e-3)
+                } else {
+                    Core::Disc(0.02 + 0.05 * dice.unit())
+                },
+                margin: MARGIN,
+            };
+            let n = dice.vector().normalize();
+            let gap = 10f64.powf(-5.0 + 2.6 * dice.unit());
+            let foot = part.support(-n) - n * gap;
+            let size = 10f64.powf(-1.0 + 4.0 * dice.unit());
+            let flat = |v: DVec3| v - n * v.dot(n);
+            let corners = [0, 1, 2].map(|_| foot + flat(dice.vector()) * size);
+            let Some(piece) = Piece::triangle(corners, 0, 0) else {
+                continue;
+            };
+            let ok = match part.proximity(&piece, 0.01) {
+                Proximity::Near(s) => {
+                    s.distance > gap - 1e-6
+                        && (s.on_part.distance(s.on_piece) - s.distance).abs() < 1e-6
+                }
+                Proximity::Far => corners.iter().all(|c| c.distance(foot) > 0.01),
+                Proximity::Overlap => false,
+            };
+            wrong += usize::from(!ok);
+        }
+        assert_eq!(wrong, 0, "résultats faux");
     }
 }

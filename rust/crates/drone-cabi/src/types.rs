@@ -2,7 +2,9 @@
 //!
 //! Mètres, secondes, radians, repère ENU (x est, y nord, z haut).
 
-pub const DS_API_VERSION: u32 = 1;
+use std::ffi::c_char;
+
+pub const DS_API_VERSION: u32 = 2;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -173,8 +175,117 @@ pub struct DsRadioState {
     pub raw_axes: [i32; 64],
 }
 
+pub const DS_GATE: u32 = 0;
+/// Drapeau : `side` dit de quel côté passer.
+pub const DS_GATE_FLAG: u32 = 1;
+/// Haie : passer au-dessus.
+pub const DS_GATE_HURDLE: u32 = 2;
+
+pub const DS_SIDE_NONE: u32 = 0;
+pub const DS_SIDE_LEFT: u32 = 1;
+pub const DS_SIDE_RIGHT: u32 = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsMaterial {
+    pub restitution: f64,
+    pub friction: f64,
+}
+
+/// Maillage dans son repère local, en mètres ; triangles antihoraires vus de l'extérieur.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsMesh {
+    /// Nom montré en cas de refus.
+    pub name: *const c_char,
+    /// x, y, z de chaque sommet.
+    pub vertices: *const f32,
+    /// Trois rangs de sommets par triangle.
+    pub triangles: *const u32,
+    pub vertex_count: u32,
+    pub triangle_count: u32,
+    /// Rang du matériau.
+    pub material: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsInstance {
+    pub object_id: u64,
+    pub position_m: [f64; 3],
+    pub rotation_wxyz: [f64; 4],
+    pub scale: f64,
+    /// Rang du maillage.
+    pub mesh: u32,
+    pub reserved: u32,
+}
+
+/// Câble ou poteau.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsCapsule {
+    pub ends_m: [[f64; 3]; 2],
+    pub radius_m: f64,
+    pub object_id: u64,
+    pub material: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsGate {
+    /// Unique dans le parcours.
+    pub id: *const c_char,
+    pub center_m: [f64; 3],
+    /// Depuis l'est, sens antihoraire.
+    pub azimuth_deg: f64,
+    pub tilt_deg: f64,
+    pub width_m: f64,
+    pub height_m: f64,
+    pub kind: u32,
+    pub side: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsPass {
+    /// Rang du portique.
+    pub gate: u32,
+    /// 1 dans le sens de l'azimut, 0 dans l'autre.
+    pub forward: u32,
+}
+
+/// Décor et parcours à écrire.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsMap {
+    pub materials: *const DsMaterial,
+    pub meshes: *const DsMesh,
+    pub instances: *const DsInstance,
+    pub capsules: *const DsCapsule,
+    pub gates: *const DsGate,
+    pub passes: *const DsPass,
+    pub start_m: [f64; 3],
+    pub start_azimuth_deg: f64,
+    pub material_count: u32,
+    pub mesh_count: u32,
+    pub instance_count: u32,
+    pub capsule_count: u32,
+    pub gate_count: u32,
+    pub pass_count: u32,
+    /// Rang du passage qui sert de ligne de chronométrage.
+    pub finish: u32,
+    pub laps: u32,
+}
+
 const _: () = {
     use std::mem::offset_of;
+    assert!(size_of::<DsMesh>() == 40);
+    assert!(size_of::<DsInstance>() == 80);
+    assert!(size_of::<DsCapsule>() == 72);
+    assert!(size_of::<DsGate>() == 72);
+    assert!(size_of::<DsMap>() == 112);
     assert!(size_of::<DsEnvironment>() == 64);
     assert!(size_of::<DsSeatState>() == 224);
     assert!(offset_of!(DsSeatState, position_m) == 24);

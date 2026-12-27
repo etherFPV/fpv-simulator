@@ -27,12 +27,12 @@
 
 ### Tâche 2 : écriture du décor
 API C : construire un `.dscol` et un `course.json` depuis sommets, instances, portiques et départ. Seuls `dscol` et `drone-course` écrivent les fichiers. Refus des maillages trop denses, avec leur nom.
-- [ ] Aller-retour depuis le C ; maillage de triangles de 1 cm refusé.
+- [x] Aller-retour depuis le C ; maillage de triangles de 1 cm refusé.
 
 ### Tâche 3 : export et terrain de test
 Commande d'export des acteurs marqués `DroneCollision` : maillage source, triangles réorientés. Terrain : portiques, murs, poteaux, câbles.
-- [ ] Décor vu et décor touché superposés à 1 cm près.
-- [ ] Choc contre un mur et passage d'un portique depuis Unreal.
+- [x] Décor vu et décor touché superposés à 1 cm près.
+- [x] Choc contre un mur et passage d'un portique depuis Unreal.
 
 ### Tâche 4 : OSD complet et son
 OSD de la section 11. Un son par moteur, calculé depuis son régime.
