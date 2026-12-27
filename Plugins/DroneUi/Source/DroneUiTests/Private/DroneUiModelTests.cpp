@@ -73,8 +73,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 3 à deux valeurs, et « Voler ». Réglages : 2 lignes à deux valeurs.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 3 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 4 : 0));
+			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 2 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 4 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 4 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;
@@ -196,11 +196,11 @@ bool FDroneUiFlightTest::RunTest(const FString&)
 	Play({ Accept, Down, Down, Down, Down });
 	const FString Before = M.Effect();
 	Play({ Accept, Down });
-	TestTrue(TEXT("les dégâts suivent le mode"), M.Choice().Damage == EDroneUiDamage::Simplified);
+	TestTrue(TEXT("les dégâts suivent le mode"), M.Choice().Damage == EDroneUiDamage::Realistic);
 	TestTrue(TEXT("et c'est écrit"), M.Effect().Contains(M.Rows()[5].Value.ToLower()) && M.Effect() != Before);
 	Play({ Back });
 	TestTrue(TEXT("retour annule la modification"), M.Choice().Mode == EDroneUiMode::TimeTrial && M.Choice().Damage == EDroneUiDamage::Off);
-	Play({ Down, Right, Right, Up, Right });
+	Play({ Down, Right, Right, Right, Up, Right });
 	TestTrue(TEXT("dégâts choisis : le mode n'y touche plus"), M.Choice().Mode == EDroneUiMode::Free && M.Choice().Damage == EDroneUiDamage::Off);
 
 	Fake->bTooHeavy = true;
@@ -354,7 +354,7 @@ bool FDroneUiCatalogTest::RunTest(const FString&)
 	TestTrue(TEXT("non calé"), M->Rows()[2].Value.Contains(TEXT("non calé")));
 	Fake->FakeDrones[0].bCalibrated = true;
 	TestFalse(TEXT("calé"), M->Rows()[2].Value.Contains(TEXT("non calé")));
-	TestTrue(TEXT("seul mode livré : vol libre"), M->Choice().Mode == EDroneUiMode::Free && M->Rows()[4].Count.IsEmpty() && M->Choice().Damage == EDroneUiDamage::Simplified);
+	TestTrue(TEXT("seul mode livré : vol libre"), M->Choice().Mode == EDroneUiMode::Free && M->Rows()[4].Count.IsEmpty() && M->Choice().Damage == EDroneUiDamage::Realistic);
 	TestEqual(TEXT("parcours contrôlé"), M->Rows()[1].Value, FString(TEXT("Bando")));
 	Fake->FakeMaps[0].bValidated = FDroneUiMap().bValidated;
 	TestEqual(TEXT("sans information : non contrôlée"), M->Rows()[1].Value, FString(TEXT("Bando, non contrôlée")));

@@ -517,6 +517,17 @@ bool FDroneUiInputTest::RunTest(const FString&)
 	Wait(0.3);
 
 	const double HomeFly = DroneUiStyle::HomeTop + 48, Map = DroneUiStyle::FlightTop + 1.5 * DroneUiStyle::FlightRow, Damage = DroneUiStyle::FlightTop + 5.5 * DroneUiStyle::FlightRow;
+	// La première position connue arrive avec un grand écart, compté depuis le coin de l'écran.
+	auto Move = [&](double X, const FVector2D& Delta)
+	{
+		const FVector2D At = FVector2D(Ui->GetTickSpaceGeometry().LocalToAbsolute(FVector2D(X, HomeFly + DroneUiStyle::HomeRow)));
+		App.ProcessMouseMoveEvent(FPointerEvent(0, At, At - Delta, TSet<FKey>(), EKeys::Invalid, 0, FModifierKeysState()));
+		Wait(0.05);
+	};
+	Move(300, FVector2D(300, 400));
+	TestEqual(TEXT("souris posée à l'ouverture : le choix ne bouge pas"), Model->Selected(), 0);
+	Move(310, FVector2D(10, 0));
+	TestEqual(TEXT("souris déplacée : elle choisit"), Model->Selected(), 1);
 	Mouse(HomeFly, EKeys::RightMouseButton, false);
 	TestTrue(TEXT("le bouton droit ne valide pas"), Model->Screen() == EDroneUiScreen::Home);
 	Mouse(HomeFly, EKeys::LeftMouseButton, false);

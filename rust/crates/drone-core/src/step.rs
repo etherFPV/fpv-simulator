@@ -3,6 +3,7 @@ use crate::contact::{
     self, Contact, Contacts, FRICTION, Impact, Listener, Motion, POINTS_PER_PART, RESTITUTION,
     Touches, contact_points,
 };
+use crate::fault::Faults;
 use crate::part::reach;
 use crate::state::{DELAY_SLOTS, Inputs, State, inertia, rotor_momentum};
 use crate::world::{Ground, World};
@@ -25,7 +26,7 @@ pub struct StepReport {
 /// Point milieu en rotation, semi-implicite en translation. Le retard de l'ESC est
 /// arrondi à un nombre entier de sous-pas.
 pub fn step(s: &mut State, p: &DroneParams, input: &Inputs, world: &World, dt: f64) -> StepReport {
-    advance(s, p, input, world, dt, None)
+    advance(s, p, input, world, dt, None, None)
 }
 
 /// Comme [`step`], au bit près, et remplit `touches` avec les chocs de ce sous-pas.
@@ -38,7 +39,22 @@ pub fn step_touching(
     touches: &mut Touches,
 ) -> StepReport {
     touches.clear();
-    advance(s, p, input, world, dt, Some(touches))
+    advance(s, p, input, world, dt, Some(touches), None)
+}
+
+/// Comme [`step_touching`], avec des rotors abîmés. Sans défaut, les forces sont les mêmes ;
+/// seul l'angle des hélices avance.
+pub fn step_faulty(
+    s: &mut State,
+    p: &DroneParams,
+    input: &Inputs,
+    world: &World,
+    dt: f64,
+    touches: &mut Touches,
+    faults: &mut Faults,
+) -> StepReport {
+    touches.clear();
+    advance(s, p, input, world, dt, Some(touches), Some(faults))
 }
 
 fn advance(
@@ -48,6 +64,7 @@ fn advance(
     world: &World,
     dt: f64,
     mut touches: Option<&mut Touches>,
+    mut faults: Option<&mut Faults>,
 ) -> StepReport {
     let env = &input.env;
     let air = Air {
@@ -70,11 +87,23 @@ fn advance(
         std::array::from_fn(|i| air_speed(DVec3::from_array(p.rotors[i].pos_m), input.wind[i]));
 
     // Moteurs et batterie.
-    let cmd = delayed_command(s, p, &input.motor_cmd, dt);
-    let bus = solve_bus(p, &s.battery, &cmd, &start, env.battery_r_factor);
+    let mut cmd = delayed_command(s, p, &input.motor_cmd, dt);
+    // Un ESC sans courant ne compte pas pour la batterie.
+    let mut driven = start;
+    if let Some(faults) = &faults {
+        for (i, f) in faults.rotors.iter().enumerate() {
+            if f.cut || f.seized {
+                (cmd[i], driven[i]) = (0.0, 0.0);
+            }
+        }
+    }
+    let bus = solve_bus(p, &s.battery, &cmd, &driven, env.battery_r_factor);
     for (i, r) in p.rotors.iter().enumerate() {
         let current = bus.motor_current[i];
         s.omega[i] = advance_omega(r, &air, start[i], current, hub[i].z, dt);
+        if faults.as_ref().is_some_and(|f| f.rotors[i].seized) {
+            s.omega[i] = 0.0;
+        }
     }
     s.current = bus.current;
     s.battery.advance(p, &bus, env.battery_r_factor, dt);
@@ -85,7 +114,18 @@ fn advance(
     let (mut force, mut torque) = (DVec3::ZERO, DVec3::ZERO);
     for (i, r) in p.rotors.iter().enumerate() {
         let l = loads(&r.prop, &air, omega_mid[i], hub[i].to_array());
-        let f = dvec3(l.drag[0], l.drag[1], l.thrust);
+        let mut f = dvec3(l.drag[0], l.drag[1], l.thrust);
+        if let Some(faults) = faults.as_deref_mut() {
+            let angle = faults.turn(i, r.spin * omega_mid[i], dt);
+            let fault = faults.rotors[i];
+            let (bent, twist) = fault.bend(f, angle);
+            f = bent;
+            torque += twist;
+            // Rotation du rotor vue du monde, et quantité de mouvement de son balourd.
+            let turning = w0 + DVec3::Z * (r.spin * omega_mid[i]);
+            let carried = mid * turning.cross(fault.heavy_side(angle));
+            f += to_body * faults.shake(i, carried, dt);
+        }
         force += f;
         torque += DVec3::from_array(r.pos_m).cross(f);
         torque += dvec3(l.moment[0], l.moment[1], -r.spin * l.torque);
