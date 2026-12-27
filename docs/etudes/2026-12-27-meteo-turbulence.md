@@ -103,3 +103,33 @@ Licences relues à la source le 27/12/2026. 238 Mo et 71 Mo téléchargés.
 | CASES-99, même adresse | 15 563 341 | `732940bdd3876d4251b79162451517855ecd595c8e7de810e38f8caf5b9c0583` | CC BY 4.0 |
 
 Refaire : mettre les six fichiers CSV dans un dossier, puis `cargo run --release -p weather --example comparer -- DOSSIER`.
+
+---
+
+# Seconde version : constantes d'air neutre
+
+## Règle et prédictions, écrites avant le code
+**Cette voie est choisie après avoir vu les données de Purdue et de Zenodo. Elles ne la valident donc pas**, même si les écarts baissent : il faudra des données neuves. Étiquette : « constantes publiées, non calée ».
+
+- Vitesse de frottement : `u* = 0,4·U10/ln(10/z0)`.
+- Écarts types : **2,39 le long du vent, 1,92 de travers, 1,25 à la verticale**, fois u*, fois `turbulence`. Panofsky et Dutton (1984), terrain plat, air presque neutre ; lus dans le tableau 2 de [Huynh et autres](https://ams.confex.com/ams/pdfpapers/101146.pdf) : source secondaire. Aucun réglage sur nos données.
+- Avec la hauteur : facteur `exp(−3·f·z/u*)` le long du vent, `exp(−2·f·z/u*)` pour les deux autres. Hanna (1982), lu dans [Stohl et autres 2005](https://acp.copernicus.org/articles/5/2461/2005/acp-5-2461-2005.pdf), équations 26 et 27 : source secondaire. Hanna l'écrit avec 2,0 et 1,3 : garder sa seule décroissance est un assemblage **supposé**. `f = 10⁻⁴ s⁻¹`, latitude moyenne [supposé]. Hauteur de 1 m au moins, comme le vent moyen.
+- Échelles de longueur inchangées [supposées].
+- Domaine : terrain dégagé, et ville **au-dessus des toits**. Ni forêt, ni sous les toits.
+- Comparaison : même programme, mêmes tris, même seuil de 25 %, tous les écarts donnés.
+
+Prédictions, calculées à la main depuis les médianes déjà publiées plus haut :
+
+| Purdue | σu | σv | σw |
+|---|---|---|---|
+| 2,5 m | +3 % | +16 % | +25 % |
+| 5,3 m | +11 % | +21 % | +26 % |
+
+| Zenodo, 30 min | σu | σv | σw |
+|---|---|---|---|
+| AHATS | −5 % | −10 % | +10 % |
+| Cabauw | −15 % | −25 % | −2 % |
+| CASES-99 | −7 % | −12 % | +12 % |
+| Tous | −14 % | −23 % | 0 % |
+
+Zenodo doit donc devenir **moins bon** le long du vent et de travers. Écarts types attendus dans `venteux` à 3 m : 0,985, 0,792 et 0,516 m/s, au lieu de 1,077, 1,077 et 0,549.
