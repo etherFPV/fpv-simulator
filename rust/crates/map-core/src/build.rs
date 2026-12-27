@@ -1,11 +1,11 @@
 use crate::document::{Layer, LayerContent, Op};
-use crate::layout::{COURSE, MATERIALS, Object, Placed, mm, pose, turned};
+use crate::layout::{COURSE, MATERIALS, Placed, mm, pose, turned};
 use crate::objects::{Objects, object_id, register};
 use crate::overrides::{self, Conflict, layer_of};
 use crate::terrain::Ground;
 use crate::{Code, Document, ENGINE, Element, Kind, MapError, PassDirection, bando, cable, shape};
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Side, Start};
-use dscol::{DscolError, Material, Mesh, Scene};
+use dscol::{DscolError, MAX_OBJECTS, Material, Mesh, Scene};
 use std::collections::BTreeMap;
 
 /// Mêmes positions et mêmes collisions ; seul le détail visuel pourra changer.
@@ -42,17 +42,15 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
         materials: (0..).zip(MATERIALS).map(material).collect(),
         ..Scene::default()
     };
-    let ground = Ground::new(document);
+    let ground = Ground::new(document)?;
     let terrain = &document.layers[0].id;
     for (key, at, mesh) in ground.pieces(terrain) {
         let id = register(&mut objects, object_id(&key), key)?;
         pose(&mut scene, mesh, id, at, [1.0, 0.0, 0.0, 0.0]);
     }
     let mut conflicts = vec![];
-    for layer in &document.layers[1..] {
-        let Some(mut placed) = placed(document, layer, &ground) else {
-            continue;
-        };
+    for placed in all_placed(document, &ground) {
+        let (layer, mut placed) = placed?;
         let mine = document.overrides.iter();
         let mine = mine.filter(|o| layer_of(&o.target) == layer.id);
         conflicts.extend(overrides::apply(&mut placed, mine));
@@ -108,13 +106,53 @@ fn material((id, (restitution, friction)): (u32, (f64, f64))) -> Material {
     }
 }
 
-/// Objets d'une couche, avant ses retouches. Rien pour un terrain.
-fn placed(document: &Document, layer: &Layer, ground: &Ground) -> Option<Placed> {
-    match &layer.content {
-        LayerContent::Flat(_) | LayerContent::Noise(_) => None,
+/// Objets de chaque couche, avant ses retouches. S'arrête dès qu'il y en a trop : un document
+/// peut en demander des millions.
+fn all_placed<'a>(
+    document: &'a Document,
+    ground: &'a Ground,
+) -> impl Iterator<Item = Result<(&'a Layer, Placed), MapError>> + 'a {
+    let mut count = 0;
+    let layers = document.layers.iter().enumerate();
+    layers.map_while(move |(i, layer)| {
+        if count > MAX_OBJECTS {
+            return None;
+        }
+        Some(
+            match placed(document, layer, ground, &format!("layers[{i}]")) {
+                Ok(placed) => {
+                    count += placed.objects.len();
+                    if count > MAX_OBJECTS {
+                        let message =
+                            format!("dépasse {MAX_OBJECTS} objets avec les couches d'avant");
+                        let path = format!("layers[{i}]");
+                        Err(MapError::new(Code::LimitExceeded, path, message))
+                    } else {
+                        Ok((layer, placed))
+                    }
+                }
+                Err(e) => Err(e),
+            },
+        )
+    })
+}
+
+/// Objets d'une couche, avant ses retouches. Aucun pour un terrain.
+fn placed(
+    document: &Document,
+    layer: &Layer,
+    ground: &Ground,
+    path: &str,
+) -> Result<Placed, MapError> {
+    Ok(match &layer.content {
+        LayerContent::Flat(_) | LayerContent::Noise(_) => Placed {
+            origin: [0.0; 3],
+            yaw_deg: 0.0,
+            objects: BTreeMap::new(),
+        },
         LayerContent::Bando(p) => {
             let center = bando::footprint(p).center;
-            Some(Placed {
+            Placed {
                 origin: [
                     mm(p.xy_m[0]),
                     mm(p.xy_m[1]),
@@ -122,10 +160,10 @@ fn placed(document: &Document, layer: &Layer, ground: &Ground) -> Option<Placed>
                 ],
                 yaw_deg: p.yaw_deg,
                 objects: bando::objects(&layer.id, document.seed, p),
-            })
+            }
         }
-        LayerContent::Cable(p) => Some(cable::placed(&layer.id, p, ground)),
-    }
+        LayerContent::Cable(p) => cable::placed(&layer.id, p, ground, path)?,
+    })
 }
 
 /// Objet généré, avant retouche.
@@ -140,19 +178,17 @@ pub struct Listed {
 /// Objets que l'on peut retoucher, par couche puis par clé.
 pub fn list_objects(document: &Document) -> Result<Vec<Listed>, MapError> {
     document.validate()?;
-    let ground = Ground::new(document);
-    let layers = document.layers.iter();
-    let layers = layers.filter_map(|l| placed(document, l, &ground));
-    Ok(layers
-        .flat_map(|p| {
-            let one = |(key, object): (&String, &Object)| Listed {
-                key: key.clone(),
-                fingerprint: object.fingerprint(),
-                position_m: p.world(object.at).map(mm),
-            };
-            p.objects.iter().map(one).collect::<Vec<_>>()
-        })
-        .collect())
+    let ground = Ground::new(document)?;
+    let mut all = vec![];
+    for placed in all_placed(document, &ground) {
+        let (_, p) = placed?;
+        all.extend(p.objects.iter().map(|(key, object)| Listed {
+            key: key.clone(),
+            fingerprint: object.fingerprint(),
+            position_m: p.world(object.at).map(mm),
+        }));
+    }
+    Ok(all)
 }
 
 /// Accepte l'état actuel des objets pour les retouches sans `expect`. Une retouche dont
@@ -276,10 +312,13 @@ fn refused(e: DscolError, names: &Objects) -> MapError {
                 .filter_map(|id| names.get(id))
                 .cloned()
                 .collect();
-            let message = format!("{count} triangles au même endroit : écarter ou simplifier");
+            let message =
+                format!("{count} triangles ou câbles au même endroit : écarter ou simplifier");
             MapError::new(Code::TooDense, keys.join(", "), message)
         }
-        DscolError::TooMany { .. } => MapError::new(Code::LimitExceeded, "", e.to_string()),
+        DscolError::TooMany { .. } | DscolError::TooLong => {
+            MapError::new(Code::LimitExceeded, "", e.to_string())
+        }
         e => MapError::new(Code::InvalidOp, "", e.to_string()),
     }
 }

@@ -546,3 +546,97 @@ fn props_stand_on_a_floor_and_touch_no_wall() {
             .any(|k| k.contains("/fut") || k.contains("/pneu") || k.contains("/tuyau"))
     );
 }
+
+/// Grande carte ordinaire : bâtiments tournés sur un relief étendu.
+#[test]
+fn a_large_ordinary_map_is_accepted() {
+    let building = |k: usize| {
+        let params = json!({
+            "xy_m": [200.0 + 300.0 * (k % 2) as f64, 200.0 + 300.0 * (k / 2) as f64],
+            "bays": [14, 9], "floors": 6, "yaw_deg": 37.0,
+        });
+        json!({"id": format!("b{k}"), "gen": "building.bando", "params": params})
+    };
+    let mut d = map(
+        hills(),
+        &[building(0), building(1), building(2), building(3)],
+    );
+    d["size_m"] = json!([1000.0, 1000.0]);
+    made(&d);
+    // Un seul bâtiment immense : 50 000 objets.
+    let params = json!({"xy_m": [20.0, 20.0], "bays": [30, 30], "bay_m": 6.0, "floors": 10});
+    let mut d = map(
+        flat(),
+        &[json!({"id": "b", "gen": "building.bando", "params": params})],
+    );
+    d["size_m"] = json!([300.0, 300.0]);
+    made(&d);
+}
+
+/// Chaque champ est dans ses bornes, mais le tout ne tiendrait pas : refus rapide.
+#[test]
+fn a_huge_document_is_refused_quickly() {
+    let building = |k: usize| {
+        let at = [5.0 + 130.0 * (k % 7) as f64, 5.0 + 130.0 * (k / 7) as f64];
+        let params = json!({"xy_m": at, "bays": [30, 30], "bay_m": 4.0, "floors": 10});
+        json!({"id": format!("b{k}"), "gen": "building.bando", "params": params})
+    };
+    let mut d = map(flat(), &(0..49).map(building).collect::<Vec<_>>());
+    d["size_m"] = json!([1000.0, 1000.0]);
+    let d = document(&d).unwrap();
+    let start = std::time::Instant::now();
+    for e in [
+        build(&d, Quality::Final).err().unwrap(),
+        list_objects(&d).err().unwrap(),
+    ] {
+        assert_eq!(e.code, Code::LimitExceeded, "{e}");
+    }
+    assert!(start.elapsed().as_secs_f64() < 4.0, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_start_between_two_heights_is_refused() {
+    let near = |id: &str, x: f64| {
+        let params = json!({"xy_m": [x, 30.0], "bays": [3, 3], "bay_m": 6.0});
+        json!({"id": id, "gen": "building.bando", "params": params})
+    };
+    let steep =
+        json!({"id": "sol", "gen": "terrain.noise", "params": {"amp_m": 6.0, "scale_m": 40.0}});
+    let mut d = map(steep, &[near("a", 25.0), near("b", 50.0)]);
+    d["size_m"] = json!([100.0, 100.0]);
+    d["course"]["start"]["xy_m"] = json!([46.5, 39.0]);
+    let e = build(&document(&d).unwrap(), Quality::Final).err().unwrap();
+    assert!(e.path.contains("course.start"), "{e}");
+    // Sur un sol plat, la même place convient.
+    d["layers"][0] = flat();
+    made(&d);
+}
+
+#[test]
+fn a_buried_cable_and_a_repeated_field_are_refused() {
+    let points = json!([[10.0, 10.0, 2.0], [40.0, 10.0, 2.0]]);
+    let d = map(flat(), &[line(json!({"points": points, "sag_m": 5.0}))]);
+    let e = build(&document(&d).unwrap(), Quality::Final).err().unwrap();
+    assert!(e.path.contains("sag_m"), "{e}");
+
+    let text = map(flat(), &[hangar(json!({"floors": 2}))]).to_string();
+    let twice = text.replace("\"floors\":2", "\"floors\":2,\"floors\":5");
+    assert_ne!(text, twice);
+    assert!(Document::from_json(&twice).is_err());
+}
+
+/// Sinon une retouche faite pour l'objet d'origine agirait sur la pièce ajoutée.
+#[test]
+fn an_addition_cannot_take_the_name_of_a_removed_object() {
+    let target = "hangar/e0/p0_0";
+    let d = retouched(
+        hangar(json!({})),
+        json!([
+            {"id": "a", "op": "remove", "target": target},
+            {"id": "b", "op": "add", "target": target, "offset_m": [1.0, 1.0, 0.0], "size_m": [1.0, 0.2, 1.0]},
+        ]),
+    );
+    let made = build(&confirmed(&d), Quality::Final).unwrap();
+    assert_eq!(made.conflicts.len(), 1);
+    assert_eq!(made.conflicts[0].id, "b");
+}

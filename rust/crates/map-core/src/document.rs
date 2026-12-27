@@ -58,8 +58,38 @@ struct RawLayer {
     id: String,
     #[serde(rename = "gen")]
     generator: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "once")]
     params: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Objet JSON dont aucun champ n'est répété : sinon la dernière valeur gagnerait en silence.
+fn once<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<serde_json::Map<String, serde_json::Value>, D::Error> {
+    struct Once;
+    impl<'de> serde::de::Visitor<'de> for Once {
+        type Value = serde_json::Map<String, serde_json::Value>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("un objet")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut fields: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut all = Self::Value::new();
+            while let Some((key, value)) = fields.next_entry::<String, _>()? {
+                if all.contains_key(&key) {
+                    let message = format!("champ {key} répété");
+                    return Err(serde::de::Error::custom(message));
+                }
+                all.insert(key, value);
+            }
+            Ok(all)
+        }
+    }
+    d.deserialize_map(Once)
 }
 
 impl TryFrom<RawLayer> for Layer {

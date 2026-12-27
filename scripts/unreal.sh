@@ -107,7 +107,8 @@ case "${1:-}" in
         vol_essai "-DroneCarte=$(generer "$k" "$CARTES/$k.json")"
         echo "$k"
         grep -ahoE 'DRONESIM_CHOC.*|Carte générée.*|Carte refusée.*' "$J/journal.txt" || true
-        grep -ao 'DRONESIM_MODELE.*' "$J/journal.txt" | awk '{ sub(/.*ecart_cm=/, ""); if ($0 + 0 > 5) mauvais++ } END { exit mauvais > 0 }' ||
+        # Aucun modèle si scripts/decors.sh n'a pas été lancé : la carte se vole aussi sans eux.
+        { grep -ao 'DRONESIM_MODELE.*' "$J/journal.txt" || true; } | awk '{ sub(/.*ecart_cm=/, ""); if ($0 + 0 > 5) mauvais++ } END { exit mauvais > 0 }' ||
           { echo "ÉCHEC : modèle écarté de son obstacle, voir $J" >&2; exit 1; }
         premier="$(grep -ao 'DRONESIM_CHOC.*' "$J/journal.txt" | head -1)"
         case "$k:$premier" in
@@ -137,7 +138,8 @@ case "${1:-}" in
     preparer
     lancer -run=pythonscript "-script=$2" -AllowCommandletRendering -nosound "${COMMUN[@]}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
     grep -aoE 'DRONESIM_.*|LogPython: Error.*' "$J/journal.txt" || true
-    grep -aq 'LogPython.*DRONESIM_' "$J/journal.txt" || { echo "ÉCHEC : voir $J" >&2; exit 1; }
+    # Dernière ligne du script : sans elle, il s'est arrêté en route.
+    grep -aq 'LogPython.*DRONESIM_DECORS' "$J/journal.txt" || { echo "ÉCHEC : voir $J" >&2; exit 1; }
     ;;
   latence)
     J="$RACINE/travail/unreal"

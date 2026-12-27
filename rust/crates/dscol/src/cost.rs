@@ -10,11 +10,13 @@ pub const MAX_IN_CELL: usize = 256;
 /// Grands triangles qui traversent une même case. Mesuré : 256 coûtent 0,2 ms par pas, 512
 /// plus de 1 ms, et les petits s'y ajoutent.
 const MAX_LARGE_IN_CELL: usize = 128;
-/// Borne la durée du contrôle, quel que soit le décor.
-const MAX_CHECKS: usize = 10_000_000;
+/// Borne la durée du contrôle, quel que soit le décor : intersections calculées, et triangles
+/// simplement triés, qui coûtent [`SORTED_PER_CHECK`] fois moins.
+const MAX_CHECKS: usize = 28_000_000;
+const SORTED_PER_CHECK: usize = 4;
 const MAX_TRIANGLES: usize = 2_000_000;
 const MAX_PLACED: usize = 10_000_000;
-const MAX_INSTANCES: usize = 100_000;
+pub const MAX_OBJECTS: usize = 100_000;
 
 type Cell = [i32; 3];
 type Counts = HashMap<Cell, u32, BuildHasherDefault<CellHasher>>;
@@ -59,7 +61,7 @@ pub fn check(scene: &Scene) -> Result<(), DscolError> {
     limit(
         "objets",
         scene.instances.len() + scene.capsules.len(),
-        MAX_INSTANCES,
+        MAX_OBJECTS,
     )?;
 
     let mut counts = Counts::default();
@@ -74,6 +76,7 @@ pub fn check(scene: &Scene) -> Result<(), DscolError> {
             }
         }
     }
+    large.extend((0..scene.capsules.len()).map(|c| (CAPSULE, c as u32)));
     // À nombre égal, la première case : le message ne dépend pas de l'ordre de la table.
     let worst = counts
         .iter()
@@ -122,10 +125,18 @@ fn small_cell(corners: &[Point; 3]) -> Option<Cell> {
         .then(|| [0, 1, 2].map(|k| ((low[k] + high[k]) / (2.0 * CELL_M)).floor() as i32))
 }
 
-/// Rang de l'instance, puis du triangle dans son maillage.
+/// Rang de l'instance, puis du triangle dans son maillage ; ou [`CAPSULE`], puis son rang.
 type Large = (u32, u32);
+const CAPSULE: u32 = u32::MAX;
 
-/// Découpe l'espace en huit, encore et encore, là où il reste trop de grands triangles.
+/// Un câble coûte autant que quatre grands triangles. Mesuré : 32 câbles superposés coûtent
+/// 0,46 ms par pas au pire, 128 en coûtent 1,7.
+fn weight(list: &[Large]) -> usize {
+    list.len() + 3 * list.iter().filter(|t| t.0 == CAPSULE).count()
+}
+
+/// Découpe l'espace en huit, encore et encore, là où il reste trop de grands triangles ou de
+/// câbles.
 struct LargeTriangles<'a> {
     scene: &'a Scene,
     axes: Vec<[Point; 3]>,
@@ -149,14 +160,30 @@ impl<'a> LargeTriangles<'a> {
         corners(mesh, place, &self.axes[i as usize], t as usize)
     }
 
+    fn bounds(&self, t: Large) -> [Point; 2] {
+        if t.0 != CAPSULE {
+            return bounds(&self.corners(t));
+        }
+        let c = &self.scene.capsules[t.1 as usize];
+        let [low, high] = bounds(&[c.ends[0], c.ends[1], c.ends[1]]);
+        [low.map(|x| x - c.radius), high.map(|x| x + c.radius)]
+    }
+
+    fn object(&self, (i, t): Large) -> u64 {
+        match i {
+            CAPSULE => self.scene.capsules[t as usize].object_id,
+            i => self.scene.instances[i as usize].object_id,
+        }
+    }
+
     fn check(mut self, list: Vec<Large>) -> Result<(), DscolError> {
-        if list.len() <= MAX_LARGE_IN_CELL {
+        if weight(&list) <= MAX_LARGE_IN_CELL {
             return Ok(());
         }
         let (list, spread) = self.crowded(list);
         self.limit = MAX_LARGE_IN_CELL - spread;
         let far = list.iter().fold(CELL_M, |far, &t| {
-            let [low, high] = bounds(&self.corners(t));
+            let [low, high] = self.bounds(t);
             low.iter().chain(&high).fold(far, |far, x| far.max(x.abs()))
         });
         // Cube centré sur l'origine : ses moitiés successives tombent sur les cases de 25 cm.
@@ -175,11 +202,11 @@ impl<'a> LargeTriangles<'a> {
         let classes: Vec<_> = list
             .iter()
             .map(|&t| {
-                let [low, high] = bounds(&self.corners(t));
+                let [low, high] = self.bounds(t);
                 let class = class(&[low, high]);
                 let side = 2.0 * CELL_M * f64::from(1u32 << class);
                 let cell = [0, 1, 2].map(|k| ((low[k] + high[k]) / side).floor() as i32);
-                *counts[class].entry(cell).or_insert(0) += 1;
+                *counts[class].entry(cell).or_insert(0) += weight(&[t]) as u32;
                 class as u8
             })
             .collect();
@@ -199,17 +226,17 @@ impl<'a> LargeTriangles<'a> {
         (kept.map(|(t, _)| t).collect(), spread)
     }
 
-    /// `list` : triangles qui touchent le cube de centre `center` et de demi-côté `half`.
+    /// `list` : ce qui touche le cube de centre `center` et de demi-côté `half`.
     fn split(&mut self, center: Point, half: f64, list: Vec<Large>) -> Result<(), DscolError> {
-        if list.len() <= self.limit {
+        if weight(&list) <= self.limit {
             return Ok(());
         }
-        self.checks += list.len();
-        if 2.0 * half <= CELL_M || self.checks > MAX_CHECKS {
-            let ids = list
-                .iter()
-                .map(|t| self.scene.instances[t.0 as usize].object_id);
-            let objects: BTreeSet<_> = ids.collect();
+        self.checks += list.len() / SORTED_PER_CHECK;
+        if self.checks > MAX_CHECKS {
+            return Err(DscolError::TooLong);
+        }
+        if 2.0 * half <= CELL_M {
+            let objects: BTreeSet<_> = list.iter().map(|t| self.object(*t)).collect();
             return Err(DscolError::TooDense {
                 objects: objects.into_iter().collect(),
                 count: list.len(),
@@ -227,18 +254,31 @@ impl<'a> LargeTriangles<'a> {
             })
         };
         let mut children: [Vec<Large>; 8] = Default::default();
+        let mut checks = 0;
         for t in list {
-            let corners = self.corners(t);
-            let [low, high] = bounds(&corners);
+            let [low, high] = self.bounds(t);
             let sides = [0, 1, 2].map(|k| [low[k] <= center[k], high[k] >= center[k]]);
             let touched = |child: usize| (0..3).all(|k| sides[k][child >> k & 1]);
             let alone = sides.iter().all(|s| s[0] != s[1]);
+            let crosses = |center: Point| {
+                if t.0 == CAPSULE {
+                    let c = &self.scene.capsules[t.1 as usize];
+                    let ends = [c.ends[0], c.ends[1], c.ends[1]];
+                    return overlaps(&ends, center, quarter + c.radius);
+                }
+                overlaps(&self.corners(t), center, quarter)
+            };
             for (child, list) in children.iter_mut().enumerate() {
-                if touched(child) && (alone || overlaps(&corners, middle(child), quarter)) {
+                if !touched(child) {
+                    continue;
+                }
+                checks += usize::from(!alone);
+                if alone || crosses(middle(child)) {
                     list.push(t);
                 }
             }
         }
+        self.checks += checks;
         for (child, list) in children.into_iter().enumerate() {
             self.split(middle(child), quarter, list)?;
         }

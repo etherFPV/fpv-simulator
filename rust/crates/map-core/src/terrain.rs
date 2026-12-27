@@ -1,7 +1,7 @@
 //! Sol fini : relief, puis aplanissement sous les bâtiments et le départ.
 use crate::document::{Document, FlatParams, LayerContent, NoiseParams};
 use crate::layout::{GROUND, draw, mm};
-use crate::{bando, shape};
+use crate::{Code, MapError, bando, shape};
 use dscol::Mesh;
 
 /// Le sol continue autour de la carte : le drone ne tombe pas au bord.
@@ -79,7 +79,7 @@ pub struct Ground {
 }
 
 impl Ground {
-    pub fn new(d: &Document) -> Self {
+    pub fn new(d: &Document) -> Result<Self, MapError> {
         let layer = &d.layers[0];
         let relief = match &layer.content {
             LayerContent::Noise(params) => Relief::Noise {
@@ -112,16 +112,20 @@ impl Ground {
             yaw_deg: 0.0,
         };
         // Près d'un bâtiment, le départ prend sa hauteur : pas de marche entre les deux.
-        let near = pads
-            .iter()
-            .find(|p| p.rect.closer_than(&start, 2.0 * APRON_M));
-        let near = near.map(|p| p.height);
+        let near = pads.iter().map(|p| (p.rect, p.height));
+        let mut near = near.filter(|(rect, _)| rect.closer_than(&start, 2.0 * APRON_M));
+        let first = near.next().map(|(_, height)| height);
+        if near.any(|(_, height)| Some(height) != first) {
+            let message = "est entre deux bâtiments de hauteurs différentes : l'en éloigner";
+            let path = "course.start.xy_m";
+            return Err(MapError::new(Code::InvalidOp, path, message));
+        }
         pads.push(Pad {
-            height: near.unwrap_or_else(|| ground.raw(x, y)),
+            height: first.unwrap_or_else(|| ground.raw(x, y)),
             rect: start,
         });
         ground.pads = pads;
-        ground
+        Ok(ground)
     }
 
     pub fn is_flat(&self) -> bool {

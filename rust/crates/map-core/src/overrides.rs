@@ -47,7 +47,8 @@ fn one(placed: &mut Placed, o: &Override, original: Option<&String>) -> Result<(
     let offset = o.offset_m.unwrap_or_default();
     let yaw = o.yaw_deg.unwrap_or_default();
     if o.op == Op::Add {
-        if placed.objects.contains_key(&o.target) {
+        // Même retiré : une retouche de l'objet d'origine agirait sur la pièce ajoutée.
+        if original.is_some() || placed.objects.contains_key(&o.target) {
             return Err("un objet porte déjà ce nom");
         }
         let object = Object::mesh(piece(), offset.map(mm), yaw);

@@ -17,12 +17,14 @@ pub enum DscolError {
         field: String,
         reason: &'static str,
     },
-    /// Trop de petits triangles au même endroit : un pas de vol dépasserait 1 ms.
+    /// Trop de triangles ou de câbles au même endroit : un pas de vol dépasserait 1 ms.
     TooDense {
         /// Objets en cause, par identifiant croissant.
         objects: Vec<u64>,
         count: usize,
     },
+    /// Contrôle interrompu : beaucoup de très grands objets se croisent partout.
+    TooLong,
     TooMany {
         what: &'static str,
         count: usize,
@@ -45,9 +47,12 @@ impl fmt::Display for DscolError {
             Self::Invalid { field, reason } => write!(f, "décor refusé : {field} {reason}"),
             Self::TooDense { objects, count } => write!(
                 f,
-                "décor trop fin pour les collisions : {count} triangles dans {} cm, {} au plus (objets {objects:x?})",
-                100.0 * crate::cost::CELL_M,
-                crate::cost::MAX_IN_CELL
+                "décor trop fin pour les collisions : {count} triangles ou câbles dans {} cm (objets {objects:x?})",
+                100.0 * crate::cost::CELL_M
+            ),
+            Self::TooLong => write!(
+                f,
+                "décor trop long à contrôler : trop de grands objets se croisent"
             ),
             Self::TooMany { what, count, max } => {
                 write!(f, "décor trop grand : {count} {what}, {max} au plus")

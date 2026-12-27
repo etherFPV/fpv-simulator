@@ -2,13 +2,20 @@
 use crate::document::CableParams;
 use crate::layout::{Form, Object, Placed, STEEL, mm};
 use crate::terrain::Ground;
+use crate::{Code, MapError};
 use std::collections::BTreeMap;
 
 const POLE_RADIUS_M: f64 = 0.08;
 /// Écart admis entre la courbe et les segments.
 const TOLERANCE_M: f64 = 0.005;
 
-pub fn placed(layer: &str, p: &CableParams, ground: &Ground) -> Placed {
+/// `path` : place de la couche dans le document, pour un refus.
+pub fn placed(
+    layer: &str,
+    p: &CableParams,
+    ground: &Ground,
+    path: &str,
+) -> Result<Placed, MapError> {
     let anchors: Vec<_> = p
         .points
         .iter()
@@ -40,6 +47,15 @@ pub fn placed(layer: &str, p: &CableParams, ground: &Ground) -> Placed {
             let on = |k: usize| (b[k] - a[k]) * t;
             [mm(on(0)), mm(on(1)), mm(on(2) - drop)]
         };
+        let buried = (1..count).any(|i| {
+            let [x, y, z] = [0, 1, 2].map(|k| origin[k] + a[k] + point(i)[k]);
+            z < ground.height(x, y)
+        });
+        if buried {
+            let message = format!("fait passer la portée {k} sous le sol");
+            let path = format!("{path}.params.sag_m");
+            return Err(MapError::new(Code::InvalidOp, path, message));
+        }
         let ends = (0..count).map(|i| [point(i), point(i + 1)]).collect();
         add(format!("{layer}/c{k}"), a, rods(ends, p.radius_m));
     }
@@ -53,9 +69,9 @@ pub fn placed(layer: &str, p: &CableParams, ground: &Ground) -> Placed {
             );
         }
     }
-    Placed {
+    Ok(Placed {
         origin,
         yaw_deg: 0.0,
         objects,
-    }
+    })
 }

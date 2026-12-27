@@ -136,7 +136,8 @@ fn a_scene_too_long_to_check_is_refused() {
         i.scale = 200.0;
     }
     let start = std::time::Instant::now();
-    assert!(huge.check_cost().is_err());
+    // Le contrôle s'arrête : aucun objet n'est accusé à tort.
+    assert_eq!(huge.check_cost(), Err(DscolError::TooLong));
     assert!(start.elapsed().as_secs_f64() < 4.0);
 }
 
@@ -162,4 +163,32 @@ fn cost_of_the_largest_scene() {
         );
         assert!(start.elapsed().as_secs_f64() < 2.0);
     }
+}
+
+/// Câbles de 50 cm, écartés de `gap`.
+fn cables(count: u64, gap: f64) -> Scene {
+    let mut s = hedges(1, |_| [100.0, 0.0, 0.0]);
+    s.capsules = (0..count)
+        .map(|k| Capsule {
+            ends: [[0.0, gap * k as f64, 2.0], [0.5, gap * k as f64, 2.0]],
+            radius: 0.01,
+            material: 0,
+            object_id: 1_000 + k,
+        })
+        .collect();
+    s
+}
+
+/// Un câble coûte autant que quatre grands triangles.
+#[test]
+fn stacked_cables_are_refused_and_named() {
+    match cables(99, 0.0).check_cost() {
+        Err(DscolError::TooDense { objects, count }) => {
+            assert_eq!(count, 99);
+            assert_eq!((objects.len(), objects[0]), (99, 1_000));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(cables(20, 0.0).check_cost(), Ok(()));
+    assert_eq!(cables(5_000, 0.1).check_cost(), Ok(()));
 }

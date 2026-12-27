@@ -77,3 +77,12 @@ Seconde partie, les objets : fûts, pneus et tuyaux, demandés par l'utilisateur
 - [x] Mesuré : 4 677 objets, 1080p, p99 7,7 ms.
 
 Suite possible : liste classée dans `docs/etudes/2026-12-27-realisme-du-bando.md`.
+
+### Relecture indépendante (27/12/2026)
+1 défaut critique, 3 importants et 7 mineurs, tous corrigés :
+- câbles superposés comptés dans la limite de finesse ;
+- grandes cartes ordinaires acceptées, et contrôle trop long distingué d'un décor trop dense ;
+- génération arrêtée dès 100 000 objets ;
+- départ refusé entre deux bâtiments de hauteurs différentes ;
+- câble enterré, champ répété et ajout sous un nom déjà généré refusés ;
+- `essai-bando` accepté sans modèles 3D, `decors.sh` en échec s'il s'arrête en route.
