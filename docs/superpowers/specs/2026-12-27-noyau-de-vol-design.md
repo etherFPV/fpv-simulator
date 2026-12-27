@@ -418,7 +418,7 @@ origin = "cg"               # toutes les positions partent du centre de gravité
 rho_ref_kg_m3 = 1.225       # air de référence de kf et kq
 
 [identity]
-drone_id = "drone/generic-5in-6s"
+drone_id = "etherfpv.base/5inch-6s"
 drone_rev = 3
 generator = "drone-calc 0.1.0"
 sheet_blake3 = "…"

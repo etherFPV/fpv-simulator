@@ -156,6 +156,31 @@ fn a_copied_folder_never_changes_the_original() {
     assert_eq!(w.run(&["list"]).unwrap(), "a\t1\nb\t1");
 }
 
+/// Un nom ancien, avec une majuscule, reste lisible mais ne sort plus du dossier de travail.
+#[test]
+fn an_old_name_with_capitals_is_still_read() {
+    let w = Work::new("majuscule");
+    w.refused(&["create", "Bando"], "INVALID_OP");
+    w.run(&["create", "a"]).unwrap();
+    let maps = w.0.join("maps");
+    let text = fs::read_to_string(maps.join("a/rev/000001.json")).unwrap();
+    fs::create_dir_all(maps.join("Bando/rev")).unwrap();
+    let old = text.replacen("\"id\": \"a\"", "\"id\": \"Bando\"", 1);
+    assert_ne!(old, text);
+    fs::write(maps.join("Bando/rev/000001.json"), &old).unwrap();
+    assert_eq!(w.run(&["list"]).unwrap(), "Bando\t1\na\t1");
+    let document = w.run(&["get", "Bando"]).unwrap();
+    assert!(document.contains("Bando"));
+    w.refused(&["generate", "Bando"], "INVALID_OP");
+    let publish = ["publish", "Bando", "1.0.0", "--build", "b"];
+    w.refused(&publish, "INVALID_OP");
+    // La solution annoncée par le message.
+    let copy = w.0.join("copie.json");
+    fs::write(&copy, document).unwrap();
+    w.run(&["create", "bando", copy.to_str().unwrap()]).unwrap();
+    w.run(&["generate", "bando"]).unwrap();
+}
+
 /// Une carte générée se refait ; une carte publiée, jamais.
 #[test]
 fn a_damaged_build_is_made_again() {

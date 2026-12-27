@@ -155,11 +155,11 @@ pub fn check_extension(text: &str) -> Result<(), IdError>;
 ```
 
 Utilisée par : `drone-params/src/check.rs` (`identity.drone_id`), `map_format::Package::new` (`content_id`, à l'écriture seulement), `map-cli` (`create`, `generate`, `publish`), puis `drone-runtime`. `doc-store` et les identifiants internes d'une carte (couches, portiques, retouches) ne changent pas.
-- [ ] Acceptés : `etherfpv.base/5inch-6s`, `local/a_b`, une partie de 64 caractères. Refusés : `a`, `a/`, `/a`, `a/b/c`, `A/b`, `a/é`, `a/..`, `../a`, `a/.b`, 65 caractères.
-- [ ] `resolve("bando", "etherfpv.base")` donne `etherfpv.base/bando` ; `resolve("x.y/z", "etherfpv.base")` donne `x.y/z`. `check_extension("local")` est refusé.
-- [ ] Fiches : `drone_id = "etherfpv.base/5inch-6s"` et `"etherfpv.base/whoop-65-1s"` ; `params_blake3` égal à celui noté. `drone_id = "Autre"` est refusé en nommant `identity.drone_id`.
-- [ ] `drone-map create Bando` : `INVALID_OP`. Document ancien nommé `Bando`, posé à la main dans le dossier de travail : `list` et `get` réussissent, `generate` donne `INVALID_OP`.
-- [ ] Paquet ancien portant `local/Bando` : lu. `reference_map_never_changes` : même valeur.
+- [x] Acceptés : `etherfpv.base/5inch-6s`, `local/a_b`, une partie de 64 caractères. Refusés : `a`, `a/`, `/a`, `a/b/c`, `A/b`, `a/é`, `a/..`, `../a`, `a/.b`, 65 caractères.
+- [x] `resolve("bando", "etherfpv.base")` donne `etherfpv.base/bando` ; `resolve("x.y/z", "etherfpv.base")` donne `x.y/z`. `check_extension("local")` est refusé.
+- [x] Fiches : `drone_id = "etherfpv.base/5inch-6s"` et `"etherfpv.base/whoop-65-1s"` ; `params_blake3` égal à celui noté. `drone_id = "Autre"` est refusé en nommant `identity.drone_id`.
+- [x] `drone-map create Bando` : `INVALID_OP`. Document ancien nommé `Bando`, posé à la main dans le dossier de travail : `list` et `get` réussissent, `generate` donne `INVALID_OP`.
+- [x] Paquet ancien portant `local/Bando` : lu. `reference_map_never_changes` : même valeur.
 
 ### Tâche 2 : version de la physique
 `drone-core/src/lib.rs` : `pub const PHYSICS_VERSION: &str = "1.0.0";`

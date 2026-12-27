@@ -13,6 +13,7 @@ mod error;
 
 pub use error::PackageError;
 
+use content_id::ContentId;
 use drone_course::Course;
 use dscol::Scene;
 use serde::{Deserialize, Serialize};
@@ -89,6 +90,8 @@ impl Package {
         course: &Course,
         objects: &BTreeMap<u64, String>,
     ) -> Result<Self, PackageError> {
+        // À l'écriture seulement : un paquet publié avant cette règle reste lisible.
+        ContentId::new(&origin.content_id).map_err(|e| PackageError::bad(MANIFEST, e))?;
         let hex: BTreeMap<_, _> = objects
             .iter()
             .map(|(id, key)| (format!("{id:016x}"), key))
