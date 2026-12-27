@@ -227,14 +227,6 @@ case "${1:-}" in
       grep -ahoE 'DRONEUI_.*|DRONESIM_(DRONE|CARTE|CHARGEMENT|ECHEC|DECOR).*|Carte générée.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
       grep -aq "Result={Success}.*{$1}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
     }
-    menus Vols -RenderOffscreen
-    # Ce qui a volé est bien ce qui était choisi, dans l'ordre.
-    vols="$(grep -aoE 'Carte générée [^ ]+|DRONESIM_DRONE choix=[^ ]+' "$J/Vols.txt" | awk '{ print $NF }' | paste -sd ' ')"
-    [ "$vols" = "etherfpv.base/bando choix=etherfpv.base/reference-5inch-6s etherfpv.base/piece choix=etherfpv.base/whoop-65-1s" ] ||
-      { echo "ÉCHEC : vols inattendus : $vols" >&2; exit 1; }
-    grep -q 'map = "etherfpv.base/piece"' "$REGLAGES" && grep -q 'theme = "night"' "$REGLAGES" || { echo "ÉCHEC : choix non gardés, voir $REGLAGES" >&2; exit 1; }
-    ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
-    menus Panne -RenderOffscreen
     # Manette virtuelle, lue par Unreal et par le simulateur. Sans fenêtre, Unreal ne lit aucune manette ; SDL ignore aussi les manettes d'une fenêtre à l'arrière-plan.
     if [ -w /dev/uinput ]; then
       (cd rust && cargo build -q --release -p drone-radio --example manette)
@@ -244,10 +236,18 @@ case "${1:-}" in
       sleep 1
       export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
       menus Manette
-      rm "$J/ordres"
+      rm -r "$J/ordres" "$J/config"
     else
       echo "NON FAIT : essai Manette, sans accès à /dev/uinput" >&2
     fi
+    menus Vols -RenderOffscreen
+    # Ce qui a volé est bien ce qui était choisi, dans l'ordre.
+    vols="$(grep -aoE 'Carte générée [^ ]+|DRONESIM_DRONE choix=[^ ]+' "$J/Vols.txt" | awk '{ print $NF }' | paste -sd ' ')"
+    [ "$vols" = "etherfpv.base/bando choix=etherfpv.base/reference-5inch-6s etherfpv.base/piece choix=etherfpv.base/whoop-65-1s" ] ||
+      { echo "ÉCHEC : vols inattendus : $vols" >&2; exit 1; }
+    grep -q 'map = "etherfpv.base/piece"' "$REGLAGES" && grep -q 'theme = "night"' "$REGLAGES" || { echo "ÉCHEC : choix non gardés, voir $REGLAGES" >&2; exit 1; }
+    ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
+    menus Panne -RenderOffscreen
     sed -i 's|base/piece|base/disparue|' "$REGLAGES"
     menus Manquant -RenderOffscreen
     grep -q 'base/disparue' "$REGLAGES" || { echo "ÉCHEC : choix disparu remplacé" >&2; exit 1; }
