@@ -102,4 +102,4 @@ Workspace::publish(.., drone: Option<&DroneParams>)   // erreur : VALIDATION_FAI
 - [x] Corrections de la relecture, chacune vue en échec en cassant la règle.
 
 ### Fin
-- [ ] `scripts/verifier.sh complet`.
+- [x] `scripts/verifier.sh complet`.
