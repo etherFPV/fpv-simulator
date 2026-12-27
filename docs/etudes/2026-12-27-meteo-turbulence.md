@@ -83,7 +83,7 @@ Calculs ajoutés **après** les résultats, donc sans verdict. Dans les période
 - [arXiv 2411.02756](https://arxiv.org/pdf/2411.02756) trouve aussi un σw/u* d'environ 1,17 à 1,20, sous le 1,33 du modèle.
 
 ## Proposition
-La première rédaction proposait de régler σu, σv et σw sur ces mesures. **C'était une mauvaise idée** : un réglage unique par rapport au vent effacerait l'effet du terrain. À 2,5 m, σw/U médian va de 0,066 en janvier à 0,206 en septembre, quand les cultures sont hautes ; σw/u* reste entre 1,11 et 1,19. C'est donc u* qu'il faut suivre : voir la seconde version.
+La première rédaction proposait de régler σu, σv et σw sur ces mesures. **C'était une mauvaise idée** : un réglage unique par rapport au vent effacerait l'effet du terrain. À 2,5 m, σw/U médian va de 0,066 en janvier à 0,206 en septembre, sans doute parce que les cultures y sont hautes ; σw/u* reste entre 1,11 et 1,19. C'est donc u* qu'il faut suivre : voir la seconde version.
 
 ## Limites
 Terrain dégagé et plat, air presque neutre, 1,5 à 10 m de haut. Seules les intensités sont comparées : ni les spectres, ni les rafales, ni l'écart de vent entre deux hélices.
@@ -166,5 +166,5 @@ Tous « proches » au sens de la règle, mais **moins bons qu'avant** le long du
 ## Lecture
 - Sur 30 minutes, l'air réel a des mouvements lents que le modèle n'a pas : il est trop faible. Sur 100 s, il est trop fort. Un seul nombre ne peut pas convenir aux deux durées.
 - Le tableau 2 de Huynh et autres donne 2,20, 1,84 et 1,27 sur cinq mâts en ville, de 2,5 à 10 m : proche des constantes, sur des mesures que nous n'avons pas retraitées.
-- La comparaison ignore la baisse avec la hauteur, sous 1 % à ces hauteurs. Au-dessus de 10 m, rien n'est comparé.
+- La comparaison ignore la baisse avec la hauteur, environ 1 % au plus à ces hauteurs. Au-dessus de 10 m, rien n'est comparé.
 - Le vent final n'est plus sans divergence : les intensités le long du vent et de travers diffèrent.

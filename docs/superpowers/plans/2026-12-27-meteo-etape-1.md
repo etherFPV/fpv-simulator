@@ -286,7 +286,7 @@ Fichiers : `examples/comparer.rs` et `docs/etudes/2026-12-27-meteo-turbulence.md
 
 ### Tâche A7 : coût, fin du lot
 Fichier : `examples/cout.rs`. 100 000 pas de cinq points, `venteux`, drone à 20 m/s ; médiane, p99 et maximum. `cout budget` échoue si le p99 atteint 10 µs, ou s'il n'est pas un nombre.
-- [x] Mesure par `scripts/mesurer.sh`, **seulement quand aucun autre agent ne mesure ni ne compile**. « NON MESURABLE » n'est pas une réussite. Résultat du 27/12/2026 : médiane 4,7 µs, p99 5,4 µs, maximum 32,9 µs ; 0,3 cœur pris par d'autres programmes.
+- [x] Mesure par `scripts/mesurer.sh`, **seulement quand aucun autre agent ne mesure ni ne compile**. « NON MESURABLE » n'est pas une réussite. Résultat du 27/12/2026 : médiane 4,7 µs, p99 5,4 µs, maximum 32,9 µs ; 0,3 cœur pris par d'autres programmes. Seconde version, deux exponentielles de plus par point : médiane 4,7 µs, p99 7,0 µs, maximum 115,7 µs ; 0,1 cœur pris ailleurs.
 - [ ] `scripts/verifier.sh complet`, relecture indépendante, demande de fusion. Le jeu ne change pas encore.
 
 ## Budget de temps

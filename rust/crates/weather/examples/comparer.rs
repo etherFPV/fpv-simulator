@@ -15,7 +15,7 @@ const KARMAN: f64 = 0.4;
 const NEUTRAL: f64 = 0.05;
 
 /// Air neutre, réécrit ici : écarts types divisés par u*, le long du vent, de travers, vertical.
-/// La baisse avec la hauteur est ignorée : moins de 1 % sous 10 m, à ces vents.
+/// La baisse avec la hauteur est ignorée : environ 1 % au plus à ces hauteurs.
 const MODEL: [f64; 3] = [2.39, 1.92, 1.25];
 
 /// Une période de 100 s, axes tournés le long du vent moyen.
