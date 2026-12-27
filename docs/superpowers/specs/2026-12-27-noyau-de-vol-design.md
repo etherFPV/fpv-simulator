@@ -157,12 +157,14 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 | Courant total | `I = Σ I_busᵢ + P_élec/Vb` ; `I_busᵢ = d_effᵢ·Imᵢ` | P_élec 10 W |
 | ESC | `Im = borne((d·Vb − Ke·Ω)/R_eff, −I_frein, I_max)` ; `d_eff = (Ke·Ω + R_eff·Im)/Vb` | retard 0,25 ms ; courant **moteur** limité à 45 A, 20 A en freinage |
 | Moteur | `J·Ω̇ = Kt·(Im − I0) − Q`, Ω jamais négatif | 1900 KV ; R_eff 0,18 Ω ; I0 1,2 A ; J 5·10⁻⁶ (cloche et hélice) |
-| Poussée | `T = s·kf·Ω²·ct(j) + s·kh·v⊥²`, `j = 2π·Vax/(Ω·D)` | kf 1,52·10⁻⁶ ; D 0,127 m ; kh 5,5·10⁻³ N·s²/m² |
+| Poussée | `T = s·kf·Ω²·ct(j) + s·kh·v⊥²·min(max(ct(j), 0), 1)`, `j = 2π·Vax/(Ω·D)` | kf 1,52·10⁻⁶ ; D 0,127 m ; kh 5,5·10⁻³ N·s²/m² |
 | Couple | `Q = s·kq·Ω²·cq(j)` | kq 1,76·10⁻⁸ |
 | Traînée rotors | `F = −s·λ·Ω·v⊥` | λ 6·10⁻⁵ |
 | Moment de translation | `τ = s·kM·Σ Ωᵢ·(v⊥y ; −v⊥x ; 0)` : le drone se cabre en avançant | kM 7·10⁻⁶ |
 | Traînée châssis | `F = −½ρ·|va|·diag(CdA)·va` | CdA (0,010 ; 0,010 ; 0,025) m², fixée par la géométrie |
 | Amortissement du châssis | `τ = −s·c2·|ω|·ω` | c2 10⁻⁵ N·m·s² |
+
+**Portance éteinte avec la poussée** (audit de l'implémentation, 27/12/2026) : sans le dernier facteur, une hélice rendait jusqu'à 24,9 W de plus qu'elle ne recevait, vers 1 800 rad/s et 42 m/s en biais [Mesuré]. Avec lui, aucun gain de 200 à 3 200 rad/s et jusqu'à 80 m/s dans chaque sens [Mesuré]. Le stationnaire ne change pas ; en vol rapide, la portance kh baisse avec j, comme la poussée.
 
 **Origine des valeurs** : kh, λ et kM viennent de l'audit sur quatre vols réels publiés [Mesuré], mais d'un autre drone (870 g, 2020 KV) : ils restent [À caler]. Sans kh ni kM, le modèle manque une part nette de la portance et des couples en vol rapide. Ces données couvrent environ 20 m/s. Dans les termes kh et kM, la norme de `v⊥` est donc bornée, direction gardée, à `min(v_perp_max, 0,25·Ω·D)`, avec `v_perp_max` = 25 m/s : ces termes s'annulent avec Ω. La portance kh est en plus bornée à `0,7·kf·Ω²` par hélice : [Calculé] sinon le drone flotterait gaz coupés. À confirmer à l'étape 7 sur des phases à bas régime. [Calculé] Aucune énergie créée de 5 à 80 m/s ; le coefficient 0,25 reste [À caler].
 

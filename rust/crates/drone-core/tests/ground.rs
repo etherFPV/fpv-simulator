@@ -137,3 +137,16 @@ fn a_barely_sufficient_thrust_still_lifts() {
         .expect("aucun décollage");
     assert!((0.24..0.27).contains(&cmd), "{cmd}");
 }
+
+/// Un grand drone, admis par les paramètres, ne s'enfonce pas dans un sol plan.
+#[test]
+fn a_large_drone_stays_on_the_ground() {
+    let mut p = params();
+    p.boxes[0].pos_m = [0.0, 0.0, -1.0];
+    p.boxes[0].half_m = [0.5, 0.5, 1.0];
+    let mut s = State::on_ground(&p, DVec3::ZERO, 0.0);
+    for _ in 0..4_000 {
+        step(&mut s, &p, &idle(), &FLOOR, SUBSTEP_S);
+    }
+    assert!(lowest(&s, &p) > -1e-3, "enfoncé de {} m", -lowest(&s, &p));
+}

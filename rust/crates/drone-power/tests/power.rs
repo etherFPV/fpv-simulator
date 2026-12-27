@@ -185,3 +185,30 @@ fn alerts_come_in_order_then_motors_stop() {
     b.vp = -5.0;
     assert_eq!(b.alert(&p), Empty);
 }
+
+/// L'air ne rend jamais plus que l'hélice ne reçoit : la portance de translation s'éteint avec
+/// la poussée quand l'hélice avance trop vite dans son axe.
+#[test]
+fn a_propeller_never_creates_energy() {
+    let p = &params().rotors[0].prop;
+    let air = Air {
+        density_ratio: 1.0,
+        sound_speed: 340.0,
+        thin_air_factor: 1.0,
+        mach_curve: None,
+    };
+    let mut worst = (f64::NEG_INFINITY, [0.0; 3]);
+    for omega in (200..=3_200).step_by(50) {
+        for side in 0..=80 {
+            for axial in 0..=80 {
+                let (w, v, z) = (f64::from(omega), f64::from(side), f64::from(axial));
+                let l = loads(p, &air, w, [v, 0.0, z]);
+                let gained = l.thrust * z + l.drag[0] * v - l.torque * w;
+                if gained > worst.0 {
+                    worst = (gained, [w, v, z]);
+                }
+            }
+        }
+    }
+    assert!(worst.0 <= 0.0, "{} W gagnés à {:?}", worst.0, worst.1);
+}

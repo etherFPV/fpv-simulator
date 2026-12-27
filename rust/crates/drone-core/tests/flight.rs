@@ -308,12 +308,197 @@ fn esc_waits_before_obeying() {
     assert!(s.omega[0] > 0.0);
 }
 
-/// Vol mouvementé d'une seconde, comparé à un second calcul écrit à part : équations
-/// d'Euler, moteurs vus comme des efforts, Runge-Kutta 4. Précision de la référence : 1e-5.
+/// Second calcul du modèle de la conception, écrit sans aucune fonction du noyau : équations
+/// d'Euler dans le corps, moteurs vus comme des efforts, tension par dichotomie, Runge-Kutta 4.
+/// Ordre : position, vitesse, quaternion (w, x, y, z), rotation du corps, régimes, charge, vp.
+mod reference {
+    use drone_params::DroneParams;
+
+    pub type Y = [f64; 19];
+
+    /// Table lue par interpolation, constante au-delà de ses bouts.
+    fn table(points: &[[f64; 2]], x: f64) -> f64 {
+        let last = points.len() - 1;
+        if x <= points[0][0] {
+            return points[0][1];
+        }
+        for k in 0..last {
+            let ([a, u], [b, v]) = (points[k], points[k + 1]);
+            if x < b {
+                return u + (v - u) * (x - a) / (b - a);
+            }
+        }
+        points[last][1]
+    }
+
+    fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    }
+
+    fn slope(p: &DroneParams, y: &Y, cmd: [f64; 4]) -> Y {
+        // Coefficients de `config/drones/5inch-6s.toml`.
+        const CT: [[f64; 2]; 5] = [
+            [-0.3, 1.15],
+            [0.0, 1.0],
+            [0.45, 0.6],
+            [0.9, 0.0],
+            [1.5, -0.9],
+        ];
+        const CQ: [[f64; 2]; 5] = [
+            [-0.3, 1.05],
+            [0.0, 1.0],
+            [0.45, 0.75],
+            [0.9, 0.2],
+            [1.5, -0.6],
+        ];
+        let mut d = [0.0; 19];
+        let [w, x, z_y, z] = [y[6], y[7], y[8], y[9]];
+        let r = [
+            [
+                1.0 - 2.0 * (z_y * z_y + z * z),
+                2.0 * (x * z_y - w * z),
+                2.0 * (x * z + w * z_y),
+            ],
+            [
+                2.0 * (x * z_y + w * z),
+                1.0 - 2.0 * (x * x + z * z),
+                2.0 * (z_y * z - w * x),
+            ],
+            [
+                2.0 * (x * z - w * z_y),
+                2.0 * (z_y * z + w * x),
+                1.0 - 2.0 * (x * x + z_y * z_y),
+            ],
+        ];
+        let v = [0, 1, 2].map(|k| (0..3).map(|i| r[i][k] * y[3 + i]).sum::<f64>());
+        let spin = [y[10], y[11], y[12]];
+        let om = [y[13], y[14], y[15], y[16]];
+
+        // Tension : la batterie fournit ce que les moteurs et l'électronique consomment.
+        let b = &p.battery;
+        let motor = |i: usize, vb: f64| {
+            let m = &p.rotors[i].motor;
+            let e = om[i] / m.kv_rad_s_v;
+            let c = ((cmd[i] * vb - e) / m.r_eff_ohm).clamp(-m.i_brake_max_a, m.i_drive_max_a);
+            (c, (e + m.r_eff_ohm * c) * c)
+        };
+        let drawn = |vb: f64| (b.electronics_w + (0..4).map(|i| motor(i, vb).1).sum::<f64>()) / vb;
+        let source = f64::from(b.cells) * p.ocv.at(y[17]) - y[18];
+        let (mut low, mut high) = (0.6 * source, 1.4 * source);
+        for _ in 0..45 {
+            let middle = 0.5 * (low + high);
+            if source - b.r0_ohm * drawn(middle) > middle {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        let vb = 0.5 * (low + high);
+        let current = drawn(vb);
+
+        let (mut force, mut torque) = ([0.0; 3], [0.0; 3]);
+        let (mut h, mut dh) = (0.0, 0.0);
+        for i in 0..4 {
+            let rotor = &p.rotors[i];
+            let q = &rotor.prop;
+            let turn = cross(spin, rotor.pos_m);
+            let hub = [0, 1, 2].map(|k| v[k] + turn[k]);
+            let j = hub[2] / (om[i] / std::f64::consts::TAU * q.diameter_m);
+            let side = (hub[0] * hub[0] + hub[1] * hub[1]).sqrt();
+            let kept = side.min(q.v_perp_max).min(0.25 * om[i] * q.diameter_m);
+            let (kx, ky) = (hub[0] / side * kept, hub[1] / side * kept);
+            let static_thrust = q.kf * om[i] * om[i];
+            let ct = table(&CT, j);
+            let lift = (q.kh * kept * kept).min(0.7 * static_thrust) * ct.clamp(0.0, 1.0);
+            let f = [
+                -q.lambda * om[i] * hub[0],
+                -q.lambda * om[i] * hub[1],
+                static_thrust * ct + lift,
+            ];
+            let drag = q.kq * om[i] * om[i] * table(&CQ, j);
+            let arm = cross(rotor.pos_m, f);
+            let own = [q.km * om[i] * ky, -q.km * om[i] * kx, -rotor.spin * drag];
+            for k in 0..3 {
+                force[k] += f[k];
+                torque[k] += arm[k] + own[k];
+            }
+            let m = &rotor.motor;
+            d[13 + i] = ((motor(i, vb).0 - m.i0_a) / m.kv_rad_s_v - drag) / rotor.j_kg_m2;
+            h += rotor.spin * rotor.j_kg_m2 * om[i];
+            dh += rotor.spin * rotor.j_kg_m2 * d[13 + i];
+        }
+        let turn = cross(spin, p.body.cop_m);
+        let air = [0, 1, 2].map(|k| v[k] + turn[k]);
+        let speed = air.iter().map(|c| c * c).sum::<f64>().sqrt();
+        let drag = [0, 1, 2].map(|k| -0.5 * 1.225 * speed * p.body.cda_m2[k] * air[k]);
+        let arm = cross(p.body.cop_m, drag);
+        let rate = spin.iter().map(|c| c * c).sum::<f64>().sqrt();
+        let inertia = p.body.inertia_kg_m2;
+        let mut momentum = [0, 1, 2].map(|k| (0..3).map(|i| inertia[k][i] * spin[i]).sum::<f64>());
+        momentum[2] += h;
+        let gyro = cross(spin, momentum);
+        let mut t = [0.0; 3];
+        for k in 0..3 {
+            force[k] += drag[k];
+            t[k] = torque[k] + arm[k] - p.body.c2_n_m_s2 * rate * spin[k] - gyro[k];
+        }
+        t[2] -= dh;
+        // Règle de Cramer.
+        let det = |m: [[f64; 3]; 3]| {
+            let c = cross(m[1], m[2]);
+            m[0][0] * c[0] + m[0][1] * c[1] + m[0][2] * c[2]
+        };
+        for k in 0..3 {
+            let mut m = inertia;
+            for (row, value) in m.iter_mut().zip(t) {
+                row[k] = value;
+            }
+            d[10 + k] = det(m) / det(inertia);
+            d[k] = y[3 + k];
+            d[3 + k] = (0..3).map(|i| r[k][i] * force[i]).sum::<f64>() / p.body.mass_kg;
+        }
+        d[5] -= super::G;
+        d[6] = -0.5 * (x * spin[0] + z_y * spin[1] + z * spin[2]);
+        d[7] = 0.5 * (w * spin[0] + z_y * spin[2] - z * spin[1]);
+        d[8] = 0.5 * (w * spin[1] + z * spin[0] - x * spin[2]);
+        d[9] = 0.5 * (w * spin[2] + x * spin[1] - z_y * spin[0]);
+        d[17] = -current / b.capacity_c;
+        d[18] = (b.r1_ohm * current - y[18]) / b.tau1_s;
+        d
+    }
+
+    pub fn fly(p: &DroneParams, y: &mut Y, cmd: [f64; 4], seconds: f64, dt: f64) {
+        let moved = |y: &Y, d: &Y, dt: f64| -> Y { std::array::from_fn(|k| y[k] + dt * d[k]) };
+        for _ in 0..(seconds / dt).round() as usize {
+            let a = slope(p, y, cmd);
+            let b = slope(p, &moved(y, &a, dt / 2.0), cmd);
+            let c = slope(p, &moved(y, &b, dt / 2.0), cmd);
+            let e = slope(p, &moved(y, &c, dt), cmd);
+            for k in 0..19 {
+                y[k] += dt / 6.0 * (a[k] + 2.0 * b[k] + 2.0 * c[k] + e[k]);
+            }
+        }
+    }
+}
+
+/// Vol mouvementé d'une seconde, comparé au second calcul.
 #[test]
 fn agrees_with_an_independent_calculation() {
     let mut p = params();
     p.battery.esc_delay_s = 0.0;
+    const LEGS: [[f64; 4]; 2] = [[0.40, 0.35, 0.38, 0.36], [0.30, 0.34, 0.31, 0.35]];
+    let mut y = [
+        0.0, 0.0, 100.0, 12.0, -5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 2.0, -3.0, 1.5, 1200.0, 1300.0,
+        1100.0, 1250.0, 0.8, 0.3,
+    ];
+    for cmd in LEGS {
+        reference::fly(&p, &mut y, cmd, 0.5, 2e-4);
+    }
+    println!("référence : {y:?}");
     let fly = |dt: f64| {
         let mut s = flying(&p);
         s.velocity = dvec3(12.0, -5.0, 3.0);
@@ -321,18 +506,18 @@ fn agrees_with_an_independent_calculation() {
         s.set_omega_body(&p, dvec3(2.0, -3.0, 1.5));
         (s.battery.soc, s.battery.vp) = (0.8, 0.3);
         let mut i = inputs(0.0, Environment::default());
-        for cmd in [[0.40, 0.35, 0.38, 0.36], [0.30, 0.34, 0.31, 0.35]] {
+        for cmd in LEGS {
             i.motor_cmd = cmd;
             run(&mut s, &p, &i, 0.5, dt);
         }
-        let q = DQuat::from_xyzw(0.4024766, 0.3772406, 0.7117681, -0.4348429);
         [
-            (s.position - dvec3(7.8372883, -3.605169, 97.4264814)).length(),
-            (s.velocity - dvec3(5.6169599, -5.004454, -5.6115893)).length(),
-            s.attitude.angle_between(q),
-            (s.omega_body(&p) - dvec3(-10.3765105, -21.5553769, -9.3635518)).length(),
-            (s.omega[1] - 1321.3620601).abs() / 1321.0,
-            (s.battery.vp - 0.2586203).abs(),
+            (s.position - dvec3(y[0], y[1], y[2])).length(),
+            (s.velocity - dvec3(y[3], y[4], y[5])).length(),
+            s.attitude
+                .angle_between(DQuat::from_xyzw(y[7], y[8], y[9], y[6]).normalize()),
+            (s.omega_body(&p) - dvec3(y[10], y[11], y[12])).length(),
+            (s.omega[1] - y[14]).abs() / y[14],
+            (s.battery.vp - y[18]).abs(),
         ]
     };
     let (coarse, fine) = (fly(DT), fly(DT / 16.0));
@@ -345,4 +530,19 @@ fn agrees_with_an_independent_calculation() {
     for k in [0, 1, 3] {
         assert!(fine[k] < coarse[k] / 12.0);
     }
+}
+
+/// Le plus long retard admis par les paramètres est respecté en entier.
+#[test]
+fn the_longest_esc_delay_is_kept() {
+    let mut p = params();
+    p.battery.esc_delay_s = 0.002;
+    let mut s = flying(&p);
+    let i = inputs(0.5, vacuum());
+    for k in 0..8 {
+        step(&mut s, &p, &i, &EMPTY, DT);
+        assert_eq!(s.omega, [0.0; 4], "obéit après {k} sous-pas");
+    }
+    step(&mut s, &p, &i, &EMPTY, DT);
+    assert!(s.omega[0] > 0.0);
 }

@@ -71,11 +71,14 @@ pub fn loads(p: &Prop, air: &Air, omega: f64, air_speed: [f64; 3]) -> Loads {
     let limit = p.v_perp_max.min(SIDE_LIMIT * omega * p.diameter_m);
     let k = if side > limit { limit / side } else { 1.0 };
     let (bx, by) = (vx * k, vy * k);
-    let lift = (p.kh * (bx * bx + by * by)).min(LIFT_LIMIT * p.kf * square);
+    let ct = p.ct.at(j);
+    // La portance s'éteint avec la poussée : sinon une hélice qui avance trop vite dans son axe
+    // rendrait plus d'énergie qu'elle n'en reçoit.
+    let lift = (p.kh * (bx * bx + by * by)).min(LIFT_LIMIT * p.kf * square) * ct.clamp(0.0, 1.0);
     let drag = -s * p.lambda * omega;
     let moment = s * p.km * omega;
     Loads {
-        thrust: s * air.thin_air_factor * mt * (p.kf * square * p.ct.at(j) + lift),
+        thrust: s * air.thin_air_factor * mt * (p.kf * square * ct + lift),
         torque: s * mq * p.kq * square * p.cq.at(j),
         drag: [drag * vx, drag * vy],
         moment: [moment * by, -moment * bx],

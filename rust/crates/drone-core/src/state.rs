@@ -53,8 +53,8 @@ pub struct Inputs {
     pub env: Environment,
 }
 
-/// Commandes gardées pour le retard de l'ESC, 2 ms au plus.
-pub(crate) const DELAY_SLOTS: usize = 8;
+/// Commandes gardées pour le retard de l'ESC, 2 ms au plus : la nouvelle et les huit d'avant.
+pub(crate) const DELAY_SLOTS: usize = 9;
 
 /// Tout ce qui évolue. Copier l'état et le rejouer donne le même vol.
 #[derive(Clone, Copy, Debug, PartialEq)]
