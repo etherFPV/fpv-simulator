@@ -1,0 +1,233 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DronePawn.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DroneSimConvert.h"
+#include "DroneSimSubsystem.h"
+#include "Engine/Canvas.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/SkyLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "UnrealClient.h"
+
+static UDroneSimSubsystem* GetSim(const AActor& Actor)
+{
+	const UGameInstance* Game = Actor.GetGameInstance();
+	return Game ? Game->GetSubsystem<UDroneSimSubsystem>() : nullptr;
+}
+
+ADronePawn::ADronePawn()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Corps"));
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("CameraFpv"));
+	Camera->SetupAttachment(RootComponent);
+	Camera->SetRelativeLocation(FVector(5, 0, 3));
+	Camera->bUsePawnControlRotation = false;
+	AutoPossessPlayer = EAutoReceiveInput::Player0;
+}
+
+void ADronePawn::BeginPlay()
+{
+	Super::BeginPlay();
+	Camera->SetRelativeRotation(FRotator(CameraTilt, 0, 0));
+	Camera->SetFieldOfView(FieldOfView);
+	bDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneDemo"));
+	if (UDroneSimSubsystem* Sim = GetSim(*this))
+	{
+		Sim->StartFlight();
+	}
+}
+
+void ADronePawn::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	UDroneSimSubsystem* Sim = GetSim(*this);
+	if (!Sim)
+	{
+		return;
+	}
+	Sim->Update();
+	if (bDemo)
+	{
+		FlyDemo(*Sim);
+	}
+	else
+	{
+		ReadKeyboard(*Sim, DeltaSeconds);
+	}
+	if (Sim->IsFlying())
+	{
+		const DsSeatState& S = Sim->GetState();
+		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
+	}
+}
+
+static uint16 Stick(double Value)
+{
+	return static_cast<uint16>(FMath::RoundToInt(1500 + 500 * FMath::Clamp(Value, -1.0, 1.0)));
+}
+
+/** Aide au développement : mode Angle, gaz qui restent où on les laisse. */
+void ADronePawn::ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds)
+{
+	const APlayerController* Player = Cast<APlayerController>(GetController());
+	if (!Player)
+	{
+		return;
+	}
+	if (Player->WasInputKeyJustPressed(EKeys::BackSpace))
+	{
+		Sim.ResetDrone();
+		bArmed = false;
+	}
+	if (Player->WasInputKeyJustPressed(EKeys::P))
+	{
+		Sim.TogglePause();
+	}
+	if (Player->WasInputKeyJustPressed(EKeys::Enter))
+	{
+		bArmed = !bArmed;
+		Throttle = 0;
+	}
+	auto Axis = [Player](const FKey& Plus, const FKey& Minus)
+	{
+		return double(Player->IsInputKeyDown(Plus)) - double(Player->IsInputKeyDown(Minus));
+	};
+	Throttle = bArmed ? FMath::Clamp(Throttle + 0.4 * DeltaSeconds * Axis(EKeys::PageUp, EKeys::PageDown), 0.0, 1.0) : 0.0;
+	const uint16 Channels[16] = { Stick(0.5 * Axis(EKeys::Right, EKeys::Left)), Stick(0.5 * Axis(EKeys::Up, EKeys::Down)),
+		Stick(2 * Throttle - 1), Stick(0.4 * Axis(EKeys::End, EKeys::Home)), uint16(bArmed ? 2000 : 1000), 2000,
+		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
+	Sim.SetKeyboard(Channels);
+}
+
+/** Vol sans pilote, pour les essais : décollage à 3 m, puis avance lente. */
+void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
+{
+	if (!Sim.IsFlying())
+	{
+		return;
+	}
+	const DsSeatState& S = Sim.GetState();
+	const bool bReady = S.has_report && (S.armed || S.arming_blocks == 0) && S.phase == DS_PHASE_FLYING;
+	if (bReady && DemoTime == 0)
+	{
+		DemoTime = S.time_s;
+	}
+	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
+	const bool bClimb = S.armed && Elapsed > 0.5;
+	const double Climb = 1.5 * (3 - S.position_m[2]) - S.velocity_mps[2];
+	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + 120 * Climb, 1050, 1600)) : 1000;
+	const uint16 Channels[16] = { 1500, Stick(Elapsed > 4 ? 0.2 : 0), Gas, 1500, uint16(DemoTime > 0 ? 2000 : 1000), 2000,
+		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
+	Sim.SetKeyboard(Channels);
+	// Une image, puis la fin de l'essai.
+	FString Capture;
+	if (!bCaptured && Elapsed > 6 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+	{
+		bCaptured = true;
+		FScreenshotRequest::RequestScreenshot(Capture, true, false);
+	}
+	if (Elapsed > 12)
+	{
+		FPlatformMisc::RequestExit(false);
+	}
+	static double NextLine = 0;
+	if (S.time_s > NextLine)
+	{
+		NextLine = S.time_s + 1;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEMO t=%.1f x=%.2f y=%.2f z=%.2f arme=%u"), Elapsed, S.position_m[0], S.position_m[1], S.position_m[2], S.armed);
+	}
+}
+
+void ADroneOsd::DrawHUD()
+{
+	Super::DrawHUD();
+	const UDroneSimSubsystem* Sim = GetSim(*this);
+	if (!Sim || !Canvas)
+	{
+		return;
+	}
+	const float Scale = FMath::Max(1.5f, Canvas->ClipY / 480);
+	UFont* Font = GEngine->GetMediumFont();
+	auto Write = [&](const FString& Text, float X, float Y, const FColor& Color = FColor::White)
+	{
+		float Width = 0, Height = 0;
+		GetTextSize(Text, Width, Height, Font, Scale);
+		const float Left = X * Canvas->ClipX - X * Width;
+		DrawText(Text, FLinearColor::Black, Left + Scale, Y * Canvas->ClipY + Scale, Font, Scale);
+		DrawText(Text, Color, Left, Y * Canvas->ClipY, Font, Scale);
+	};
+	const FString Message = Sim->GetMessage();
+	if (!Message.IsEmpty())
+	{
+		Write(Message, 0.5f, 0.25f, FColor::Yellow);
+	}
+	if (!Sim->IsFlying())
+	{
+		return;
+	}
+	const DsSeatState& S = Sim->GetState();
+	static const TCHAR* Alerts[] = { TEXT(""), TEXT("BATTERIE FAIBLE"), TEXT("POSEZ-VOUS"), TEXT("BATTERIE VIDE") };
+	const double Speed = 3.6 * FMath::Sqrt(FMath::Square(S.velocity_mps[0]) + FMath::Square(S.velocity_mps[1]) + FMath::Square(S.velocity_mps[2]));
+	Write(FString::Printf(TEXT("%.1f V   %.0f A   %.0f mAh"), S.battery_v, S.current_a, S.used_mah), 0.05f, 0.90f);
+	Write(FString::Printf(TEXT("%.0f km/h   %.1f m"), Speed, S.position_m[2]), 0.95f, 0.90f);
+	Write(FString::Printf(TEXT("%02d:%02d"), int32(S.time_s) / 60, int32(S.time_s) % 60), 0.95f, 0.05f);
+	if (!S.running)
+	{
+		return;
+	}
+	const TCHAR* Status = S.phase == DS_PHASE_PAUSED ? TEXT("PAUSE")
+		: S.phase == DS_PHASE_FROZEN ? TEXT("BETAFLIGHT NE RÉPOND PLUS")
+		: !S.has_report ? TEXT("DÉMARRAGE")
+		: S.armed ? TEXT("")
+		: S.arming_blocks ? TEXT("PAS PRÊT") : TEXT("PRÊT À ARMER");
+	Write(Status, 0.5f, 0.75f);
+	Write(Alerts[FMath::Min(S.battery_alert, 3u)], 0.5f, 0.60f, FColor::Red);
+}
+
+ADroneGameMode::ADroneGameMode()
+{
+	DefaultPawnClass = ADronePawn::StaticClass();
+	HUDClass = ADroneOsd::StaticClass();
+}
+
+void ADroneGameMode::StartPlay()
+{
+	UWorld* World = GetWorld();
+	auto* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-45, 30, 0));
+	Sun->SetMobility(EComponentMobility::Movable);
+	Cast<UDirectionalLightComponent>(Sun->GetLightComponent())->SetAtmosphereSunLight(true);
+	World->SpawnActor<ASkyAtmosphere>();
+	auto* Sky = World->SpawnActor<ASkyLight>();
+	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Sky->GetLightComponent()->SetRealTimeCapture(true);
+	// Sol : dessus à l'altitude 0, comme dans la simulation.
+	auto* Ground = World->SpawnActor<AStaticMeshActor>(FVector(0, 0, -50), FRotator::ZeroRotator);
+	Ground->SetMobility(EComponentMobility::Movable);
+	Ground->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Ground->GetStaticMeshComponent()->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial")));
+	Ground->SetActorScale3D(FVector(1000, 1000, 1));
+	// Choix mesurés à l'étape 0 : TAA, sans nuages volumétriques.
+	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0) })
+	{
+		if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
+		{
+			Variable->Set(Value, ECVF_SetByGameSetting);
+		}
+	}
+	Super::StartPlay();
+}

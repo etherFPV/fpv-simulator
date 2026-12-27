@@ -1,0 +1,48 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#pragma once
+
+#include "DroneSimLibrary.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+
+#include "DroneSimSubsystem.generated.h"
+
+/** Propriétaire de la session de vol, du lancement de la partie à sa fermeture. */
+UCLASS()
+class UDroneSimSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Deinitialize() override;
+
+	/** Ouvre une session et lance Betaflight. Un échec se lit dans GetMessage. */
+	void StartFlight();
+	/** Une fois par image, avant le reste : événements, propriétaire des manches, état du drone. */
+	void Update();
+
+	bool IsFlying() const { return Session && bHasState; }
+	const DsSeatState& GetState() const { return State; }
+	const DsRadioState& GetRadio() const { return Radio; }
+	/** Dernier message pour le pilote, vide après quelques secondes. */
+	FString GetMessage() const;
+	bool IsPaused() const { return State.phase == DS_PHASE_PAUSED; }
+
+	/** Voies du clavier ; sans effet si une radio est branchée. */
+	void SetKeyboard(const uint16 (&Channels)[16]);
+	void ResetDrone();
+	void TogglePause();
+	void LogStats() const;
+
+private:
+	bool Check(int32 Code);
+	void Say(const FString& Text, double Seconds);
+
+	DsSession* Session = nullptr;
+	DsSeatState State = {};
+	DsRadioState Radio = {};
+	bool bHasState = false;
+	uint32 Source = DS_INPUT_NONE;
+	double NextOwnerRequest = 0;
+	FString Message;
+	double MessageEnd = 0;
+};

@@ -260,7 +260,7 @@ Sens de rotation par défaut : moteurs arrière droit et avant gauche horaires, 
 - Premier lancement : réglages chargés par `--config`. Le code retour ne suffit pas : [Mesuré] il peut valoir 0 malgré 292 erreurs. Chercher `###ERROR` dans la sortie. Ensuite, l'eeprom de l'utilisateur n'est jamais écrasée sans demande explicite.
 - **Eeprom abîmée** : [Mesuré] Betaflight remet alors tout à zéro sans prévenir. Avant chaque lancement, le jeu vérifie empreinte et version du fichier ; après, il lit `last reset`. En cas de problème, il propose la version précédente. 20 versions gardées, ainsi qu'un texte lisible.
 - **Démarrage** : [Mesuré] des paquets FDM envoyés trop tôt peuvent faire planter Betaflight. Attendre que le port 5762 réponde, puis 1 s.
-- **Réglages requis** contrôlés à chaque lancement : MSP sur UART2, récepteur, protocole moteur PWM (avec DShot, moteurs muets sans erreur), `pid_process_denom = 1`, `min_command = 1000`, `max_aux_channels = 14`, voie d'armement (lue par MSP, non supposée). S'il en manque un, ou si le port 5762 reste fermé, le jeu l'explique et propose une réparation. Copie de l'eeprom avant toute réparation.
+- **Réglages requis** contrôlés à chaque lancement : MSP sur UART2, récepteur, protocole moteur PWM (avec DShot, moteurs muets sans erreur), `pid_process_denom = 1`, `min_command = 1000`, `max_aux_channels = 14`, armement sur AUX1 en position haute, et là seulement (lu par MSP ; [Décidé] la réapparition désarme par cette voie, et l'interrupteur physique se choisit à l'étalonnage). S'il en manque un, ou si le port 5762 reste fermé, le jeu l'explique et propose une réparation. Copie de l'eeprom avant toute réparation.
 - Prêt : premier paquet moteur reçu et MSP actif. L'armement reste impossible environ 5 s.
 - Sortie avec code 0 (sauvegarde dans Configurator) : relance. Plantage : moteurs à zéro, message dans Unreal et relance manuelle.
 - Arrêt : SIGTERM, puis SIGKILL après 2 s.
@@ -285,7 +285,7 @@ Sens de rotation par défaut : moteurs arrière droit et avant gauche horaires, 
 - **Un seul destinataire** des manches, choisi par Rust : MENU ou DRONE. Au menu désarmé, toutes les voies envoyées sont neutres. En pause armée, les dernières voies sont maintenues ; la reprise demande de réaligner les gaz, puis lance un décompte. On ne sort du menu qu'avec l'interrupteur d'armement vu en bas.
 - Étalonnage par appareil (minimum, centre, maximum, inversion, affectation), enregistré dans `~/.config/drone-simul/`.
 - **Où étalonner en V1** [Proposé] : commande guidée `drone-headless radio`, dans un terminal. L'écran dans Unreal viendra avec les menus.
-- Le noyau peut forcer la voie d'armement au repos (réapparition). Aucune autre voie n'est modifiée.
+- Le noyau peut forcer la voie d'armement au repos (réapparition). Aucune autre voie n'est modifiée. Sans radio, la réapparition envoie des manches au repos le temps de désarmer.
 - Aucune courbe ajoutée : Betaflight applique les rates.
 - Débranchement : arrêt de l'envoi, donc vrai failsafe Betaflight.
 - Manette de jeu acceptée, avec un avertissement : ses manches courts et leur centrage des gaz gênent la précision. Clavier pour le développement seulement.
