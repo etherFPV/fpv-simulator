@@ -23,25 +23,29 @@ Suite des plans de l'interface (étapes 0 et 1) et des extensions (étape 1). Au
 ### 1. Restes de la relecture des extensions
 - [x] Dossier de contenu illisible : seul ce contenu est refusé.
 - [x] `essai.c` : un drone `calibrated = true` arrive à 1.
-- [ ] `StartFlight` après un refus fonctionne ; vrai arrêt de vol ; échec et raison gardés ; identifiant comparé avec la casse.
+- [x] `StartFlight` après un refus fonctionne ; vrai arrêt de vol ; échec et raison gardés ; identifiant comparé avec la casse.
 
 ### 2. Vol demandé par un menu
-- [ ] `IDroneSimFlight` : contenus, demande, étapes, annulation, pause, réapparition, arrêt.
-- [ ] Durée de construction du décor sur le fil du jeu, mesurée ; écran de chargement si l'image se fige.
+- [x] `IDroneSimFlight` : contenus, demande, étapes, annulation, pause, réapparition, arrêt.
+- [x] Durée de construction du décor sur le fil du jeu, mesurée ; écran de chargement si l'image se fige.
+  Mesuré, premier lancement : l'image se fige 106 ms pour `bando` et 72 ms pour `piece`, avec « Construction du décor » affiché. La lecture se fait à part, sans attente.
 
 ### 3. Modèle des menus
-- [ ] Choix par identifiant, manquant, refusé, non calé, valeurs inconnues absentes. Essais avec le faux simulateur.
-- [ ] Réglages, pause, vol ; fichier des préférences.
+- [x] Choix par identifiant, manquant, refusé, non calé, valeurs inconnues absentes. Essais avec le faux simulateur.
+- [x] Réglages, pause, vol ; fichier des préférences.
 
 ### 4. Liaison
-- [ ] Vrai simulateur derrière `IDroneUiBackend` ; clavier, souris et manette.
-- [ ] `scripts/unreal.sh essai-menus` : autre drone et autre carte que ceux par défaut, vol, retour, second vol, par de vraies touches.
-- [ ] Captures nuit et jour, 1920 × 1080, regardées.
+- [x] Vrai simulateur derrière `IDroneUiBackend` ; clavier, souris et manette.
+- [x] `scripts/unreal.sh essai-menus` : autre drone et autre carte que ceux par défaut, vol, retour, second vol, par de vraies touches.
+- [x] Captures nuit et jour, 1920 × 1080, regardées.
 
 ### Fin
 - [ ] `scripts/ui.sh essai` et `captures`, tous les essais de `scripts/unreal.sh`, `scripts/verifier.sh complet`.
 
 ## Points ouverts
+- Le drone qui ne peut pas s'abîmer n'est connu qu'au départ : un message le dit alors, pas les menus.
+- Les raisons d'un refus viennent du simulateur, en français seulement.
+- Vraie manette : essayée seulement par des touches simulées. Le simulateur la prend au départ et la rend au retour.
 - Radio dans les menus : l'API ne donne aucune position étalonnée tant que les manches sont au menu. Clavier, souris et manette suffisent d'ici là.
 - Manette en vol : le simulateur la réserve, Unreal ne la voit plus. Mettre en pause demande le clavier.
 - Contre-la-montre, records, leçons, atelier : non reliés, donc absents.

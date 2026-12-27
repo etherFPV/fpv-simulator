@@ -1,0 +1,139 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DroneUiSimBackend.h"
+
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "GameFramework/PlayerController.h"
+#include "Widgets/SWidget.h"
+
+static APlayerController* FirstPlayer()
+{
+	return GEngine && GEngine->GameViewport ? GEngine->GetFirstLocalPlayerController(GEngine->GameViewport->GetWorld()) : nullptr;
+}
+
+FDroneUiSimBackend::FDroneUiSimBackend(IDroneSimFlight& InSim)
+	: Sim(InSim), bBetaflight(InSim.HasBetaflight())
+{
+	ReadContents();
+}
+
+void FDroneUiSimBackend::ReadContents()
+{
+	SimMaps.Reset();
+	SimDrones.Reset();
+	for (const FDroneContent& One : Sim.GetContents())
+	{
+		auto Fill = [&](FDroneUiContent& Out)
+		{
+			Out.Id = One.Id;
+			Out.Name = One.TitleFr;
+			Out.NameEn = One.TitleEn;
+			Out.Version = One.Version;
+			Out.State = One.State == EDroneContentState::Available ? EDroneUiContent::Available : One.State == EDroneContentState::Missing ? EDroneUiContent::Missing : EDroneUiContent::Refused;
+			Out.Problem = One.Problem;
+		};
+		if (One.Kind == TEXT("map"))
+		{
+			Fill(SimMaps.AddDefaulted_GetRef());
+		}
+		else if (One.Kind == TEXT("drone"))
+		{
+			FDroneUiDrone& Drone = SimDrones.AddDefaulted_GetRef();
+			Fill(Drone);
+			Drone.bCalibrated = One.bCalibrated;
+		}
+	}
+}
+
+FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice&) const
+{
+	using EKind = FDroneUiVerdict::EKind;
+	if (!Sim.GetCatalogError().IsEmpty())
+	{
+		return { EKind::Refused, 0, { TEXT("refus.texte"), { { TEXT("texte"), Sim.GetCatalogError().Left(160) } } } };
+	}
+	if (!SimMaps.Num() || !SimDrones.Num())
+	{
+		return { EKind::Refused, 0, { TEXT("refus.liste"), {} } };
+	}
+	if (!bBetaflight)
+	{
+		return { EKind::Refused, 0, { TEXT("refus.betaflight.absent"), {} } };
+	}
+	return { EKind::Free };
+}
+
+void FDroneUiSimBackend::StartFlight(const FDroneUiChoice& Choice)
+{
+	Sim.Fly(Choice.Drone, Choice.Map, Choice.Damage == EDroneUiDamage::Simplified);
+}
+
+void FDroneUiSimBackend::EndFlight()
+{
+	Owner = EOwner::Menu;
+	Sim.Leave();
+}
+
+void FDroneUiSimBackend::SetPaused(bool bInPaused)
+{
+	Owner = bInPaused ? EOwner::Pause : EOwner::Flight;
+	Sim.SetPaused(bInPaused);
+}
+
+TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
+{
+	using EKind = FDroneUiFlightEvent::EKind;
+	auto Loading = [](const TCHAR* Key) { return FDroneUiFlightEvent{ EKind::Loading, -1, { Key, {} } }; };
+	switch (Sim.Advance())
+	{
+	case EDroneFlightStep::Reading:
+		return Loading(TEXT("chargement.carte"));
+	case EDroneFlightStep::Building:
+		return Loading(TEXT("chargement.decor"));
+	case EDroneFlightStep::Starting:
+		return Loading(TEXT("chargement.betaflight"));
+	case EDroneFlightStep::Flying:
+	{
+		if (Owner == EOwner::Menu)
+		{
+			Owner = EOwner::Flight;
+			return FDroneUiFlightEvent{ EKind::Flying };
+		}
+		// Options n'arrive ici que si le simulateur n'a pas réservé la manette.
+		const APlayerController* Player = FirstPlayer();
+		const bool bAsked = Owner == EOwner::Flight && Player && (Player->WasInputKeyJustPressed(EKeys::Escape) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right));
+		return FDroneUiFlightEvent{ bAsked ? EKind::PauseAsked : EKind::Flying };
+	}
+	case EDroneFlightStep::Failed:
+		Owner = EOwner::Menu;
+		ReadContents();
+		return FDroneUiFlightEvent{ EKind::Ended, 1, { TEXT("refus.texte"), { { TEXT("texte"), Sim.GetFailure().Left(160) } } } };
+	default:
+		Owner = EOwner::Menu;
+		return FDroneUiFlightEvent{ EKind::Ended };
+	}
+}
+
+void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
+{
+	APlayerController* Player = FirstPlayer();
+	if (!Player || (Given == Owner && GivenTo == Player))
+	{
+		return;
+	}
+	Given = Owner;
+	GivenTo = Player;
+	// Une touche tenue pendant le changement ne doit pas rester enfoncée pour le drone.
+	Player->FlushPressedKeys();
+	if (Owner == EOwner::Flight)
+	{
+		Player->SetInputMode(FInputModeGameOnly());
+	}
+	else
+	{
+		Player->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Ui));
+	}
+	Player->bShowMouseCursor = Owner != EOwner::Flight;
+	// Rien à voir derrière les menus, sauf le vol en pause.
+	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu;
+}

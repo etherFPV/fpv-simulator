@@ -1,11 +1,15 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #pragma once
 
-#include "DroneUiBackend.h"
+#include "DroneUiPrefs.h"
 #include "DroneUiStick.h"
 #include "DroneUiTexts.h"
 
-enum class EDroneUiScreen : uint8 { Home, PreFlight };
+/** Flight : rien n'est dessiné, le jeu a les commandes. */
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause };
+constexpr int32 DroneUiScreens = 5;
+enum class EDroneUiSetting : uint8 { Theme, Language };
+enum class EDroneUiPause : uint8 { Resume, Respawn, Leave };
 /** Dernier appareil utilisé : il décide de la ligne d'aide. */
 enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };
 
@@ -22,7 +26,15 @@ public:
 		FString Name, Detail;
 	};
 
-	FDroneUiModel(TSharedRef<IDroneUiBackend> InBackend, FDroneUiTexts InTexts);
+	FDroneUiModel(TSharedRef<IDroneUiBackend> InBackend, FDroneUiTexts InTexts, FDroneUiPrefs InPrefs = {});
+
+	/** Textes d'une langue ; sans cela, la langue change sans que les textes suivent. */
+	TFunction<FDroneUiTexts(const FString& Language)> LoadTexts;
+	/** Un choix ou un réglage vient de changer : à enregistrer. */
+	TFunction<void(const FDroneUiPrefs&)> OnPrefs;
+	/** Message montré jusqu'à la prochaine action. */
+	void Notify(const FDroneUiMessage& Message);
+
 
 	void Do(EDroneUiAction Action, EDroneUiInput From);
 	/** Souris : survol, puis clic sur une ligne. */
@@ -38,11 +50,12 @@ public:
 	/** Change à chaque modification visible, sauf l'avancement d'un chargement, à relire dans `Verdict`. */
 	uint32 Revision() const { return Changes; }
 	EDroneUiScreen Screen() const { return Current; }
-	int32 Selected() const { return Current == EDroneUiScreen::Home ? HomeRow : FlightRow; }
+	int32 Selected() const { return Chosen[(int32)Current]; }
 	bool IsEditing() const { return BeforeEdit.IsSet(); }
 	bool IsLoading() const { return bLoading; }
-	const FDroneUiChoice& Choice() const { return Chosen; }
-	/** Carte et drone choisis ; vides si la liste est vide. */
+	const FDroneUiPrefs& Prefs() const { return Pilot; }
+	const FDroneUiChoice& Choice() const { return Pilot.Choice; }
+	/** Carte et drone choisis ; vides s'ils ne sont pas dans la liste. */
 	const FDroneUiMap& Map() const;
 	const FDroneUiDrone& Drone() const;
 
@@ -63,10 +76,30 @@ public:
 private:
 	int32 RowCount() const;
 	/** Prêt à voler : appareil étalonné, et Betaflight en ordre. */
-	bool IsReady() const { return LastDevice != EDroneUiDevice::None && bLastCalibrated && LastBetaflight == EDroneUiBetaflight::Ready; }
-	/** Relit l'état du jeu, et ramène un choix qui n'existe plus au premier de sa liste. */
+	bool IsReady() const { return LastDevice != EDroneUiDevice::None && bLastCalibrated && (LastBetaflight == EDroneUiBetaflight::Ready || LastBetaflight == EDroneUiBetaflight::Installed); }
+	/** Relit l'état du jeu. Un premier choix, vide, devient le premier de sa liste ; un choix disparu reste tel quel. */
 	void Refresh();
-	TArray<FString> Options(EDroneUiRow Row) const;
+	/** Contenus d'une ligne : cartes ou drones. */
+	TArray<const FDroneUiContent*> Contents(EDroneUiRow Row) const;
+	const FString& ChosenId(EDroneUiRow Row) const { return Row == EDroneUiRow::Map ? Pilot.Choice.Map : Pilot.Choice.Drone; }
+	/** Contenu choisi ; nul s'il a disparu. */
+	const FDroneUiContent* Find(EDroneUiRow Row) const;
+	FString NameOf(const FDroneUiContent& Content) const;
+	/** Problème du contenu choisi, ou vide. */
+	TOptional<FDroneUiMessage> Problem(EDroneUiRow Row) const;
+	FDroneUiVerdict Judge() const;
+	/** Rang de la valeur choisie, ou INDEX_NONE. */
+	int32 Rank(int32 Row) const;
+	void SetRank(int32 Row, int32 Rank);
+	/** Le mode décide des dégâts tant que le pilote ne les a pas choisis. */
+	void Follow();
+	bool HasGates() const { return Map().Gates.Num() > 0; }
+	/** Phrase d'une ligne dont le contenu n'est pas dans la liste. */
+	FString Unlisted(EDroneUiRow Row) const;
+	void Resume();
+	void SetLanguage(const FString& Language);
+	/** Valeurs possibles d'une ligne de l'écran. */
+	TArray<FString> Options(int32 Row) const;
 	void ChangeValue(int32 Step);
 	void Accept();
 	void Back();
@@ -83,22 +116,22 @@ private:
 	bool bLastCalibrated = false;
 	EDroneUiBetaflight LastBetaflight = EDroneUiBetaflight::Stopped;
 	EDroneUiScreen Current = EDroneUiScreen::Home;
-	int32 HomeRow = 0;
-	int32 FlightRow = 0;
+	/** Ligne choisie de chaque écran. */
+	int32 Chosen[DroneUiScreens] = {};
 
-	struct FChoiceState
-	{
-		FDroneUiChoice Choice;
-		bool bDamageChosen;
-	};
-	FDroneUiChoice Chosen;
-	/** Tant que le pilote n'a pas choisi les dégâts, ils suivent le mode. */
-	bool bDamageChosen = false;
-	TOptional<FChoiceState> BeforeEdit;
+	/** Choix et réglages du pilote, et leur dernière version enregistrée. */
+	FDroneUiPrefs Pilot, Saved;
+	/** Ce qu'il y avait avant la modification en cours. */
+	TOptional<FDroneUiPrefs> BeforeEdit;
+	/** Ce que montraient les listes : un contenu peut disparaître ou être refusé. */
+	TArray<int32> Seen;
 
 	bool bLoading = false;
 	double Progress = 0;
+	FDroneUiMessage LoadingStep;
 	/** Message ponctuel, effacé à l'action suivante. */
 	TOptional<FDroneUiMessage> Notice;
+	/** Le message vient d'un vol commencé, pas d'un refus. */
+	bool bStopped = false;
 	uint32 Changes = 0;
 };

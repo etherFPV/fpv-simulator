@@ -1,15 +1,21 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "Containers/Ticker.h"
 #include "DroneUiFakeBackend.h"
+#include "DroneUiSimBackend.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/PlayerController.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "SDroneUi.h"
 
-/** `-DroneUiDemo` : ouvre les menus avec le faux simulateur. */
+DEFINE_LOG_CATEGORY_STATIC(LogDroneUi, Log, All);
+
+/** Ouvre les menus au lancement du jeu, sauf si une option demande un vol direct. `-DroneUiDemo` : avec le faux simulateur. */
 class FDroneUiModule : public IModuleInterface
 {
 	class FDemoBackend : public FDroneUiFakeBackend
@@ -17,14 +23,19 @@ class FDroneUiModule : public IModuleInterface
 		virtual void Quit() override { FPlatformMisc::RequestExit(false); }
 	};
 
-	virtual void StartupModule() override
+	virtual void StartupModule() override { FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FDroneUiModule::Open); }
+	virtual void ShutdownModule() override
 	{
-		if (FParse::Param(FCommandLine::Get(), TEXT("DroneUiDemo")))
-		{
-			FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FDroneUiModule::Open);
-		}
+		FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);
+		FTSTicker::RemoveTicker(Ticker);
 	}
-	virtual void ShutdownModule() override { FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this); }
+
+	static FDroneUiTexts LoadTexts(const FString& Language)
+	{
+		FDroneUiTexts Texts;
+		Texts.Load(IPluginManager::Get().FindPlugin(TEXT("DroneUi"))->GetBaseDir() / TEXT("Resources/Textes") / Language + TEXT(".json"));
+		return Texts;
+	}
 
 	void Open()
 	{
@@ -32,28 +43,82 @@ class FDroneUiModule : public IModuleInterface
 		{
 			return;
 		}
+		const bool bDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneUiDemo"));
+		IDroneSimFlight* Sim = IDroneSimFlight::Get(GEngine->GameViewport->GetGameInstance());
+		if (!bDemo && !(Sim && Sim->IsMenu()))
+		{
+			return;
+		}
 		FDroneUiSettings Settings;
-		// Nuit par défaut (choix de l'utilisateur) ; le jour reste disponible.
-		Settings.bNight = !FParse::Param(FCommandLine::Get(), TEXT("DroneUiJour"));
 		float TextScale = 1;
 		FParse::Value(FCommandLine::Get(), TEXT("DroneUiTexte="), TextScale);
 		Settings.TextScale = FMath::Clamp(TextScale, 1.f, 1.5f);
-		FString Language = TEXT("fr");
-		FParse::Value(FCommandLine::Get(), TEXT("DroneUiLangue="), Language);
-		FDroneUiTexts Texts;
-		Texts.Load(IPluginManager::Get().FindPlugin(TEXT("DroneUi"))->GetBaseDir() / TEXT("Resources/Textes") / FPaths::GetCleanFilename(Language) + TEXT(".json"));
 
-		const TSharedRef<FDemoBackend> Backend = MakeShared<FDemoBackend>();
-		// Pas de vraie radio dans la démonstration : une manette lue par Unreal doit répondre.
-		Backend->FakeDevice = EDroneUiDevice::Gamepad;
-		const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, MakeShared<FDroneUiModel>(Backend, MoveTemp(Texts))).Settings(Settings);
+		// La démonstration ne touche pas aux réglages du pilote.
+		const FString File = bDemo ? FString() : Sim->GetSettingsFolder() / TEXT("interface.toml");
+		FDroneUiPrefs Prefs;
+		const FDroneUiPrefs::EFile Found = bDemo ? FDroneUiPrefs::EFile::Good : Prefs.Load(File);
+		if (FParse::Param(FCommandLine::Get(), TEXT("DroneUiJour")))
+		{
+			Prefs.bNight = false;
+		}
+		FString Language;
+		if (FParse::Value(FCommandLine::Get(), TEXT("DroneUiLangue="), Language))
+		{
+			Prefs.Language = Language == TEXT("en") ? TEXT("en") : TEXT("fr");
+		}
+
+		TSharedPtr<IDroneUiBackend> Backend;
+		if (bDemo)
+		{
+			const TSharedRef<FDemoBackend> Demo = MakeShared<FDemoBackend>();
+			// Pas de vraie radio dans la démonstration : une manette lue par Unreal doit répondre.
+			Demo->FakeDevice = EDroneUiDevice::Gamepad;
+			Backend = Demo;
+		}
+		else
+		{
+			Real = MakeShared<FDroneUiSimBackend>(*Sim);
+			Backend = Real;
+		}
+		const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(Backend.ToSharedRef(), LoadTexts(Prefs.Language), Prefs);
+		Model->LoadTexts = &FDroneUiModule::LoadTexts;
+		if (Found != FDroneUiPrefs::EFile::Good)
+		{
+			UE_LOG(LogDroneUi, Warning, TEXT("DRONEUI_REGLAGES illisibles : %s"), *File);
+			Model->Notify({ Found == FDroneUiPrefs::EFile::SetAside ? TEXT("reglages.abime") : TEXT("reglages.bloque"), {} });
+		}
+		if (!bDemo && Found != FDroneUiPrefs::EFile::Locked)
+		{
+			Model->OnPrefs = [File](const FDroneUiPrefs& Now)
+			{
+				UE_CLOG(!Now.Save(File), LogDroneUi, Warning, TEXT("DRONEUI_REGLAGES non enregistrés : %s"), *File);
+			};
+		}
+		const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Model).Settings(Settings);
 		GEngine->GameViewport->AddViewportWidgetContent(Ui);
-		if (APlayerController* Player = GEngine->GetFirstLocalPlayerController(GEngine->GameViewport->GetWorld()))
+		if (Real)
+		{
+			Real->ShareInput(Ui);
+			Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Weak = TWeakPtr<SDroneUi>(Ui)](float)
+				{
+					const TSharedPtr<SDroneUi> Shown = Weak.Pin();
+					if (Shown)
+					{
+						Real->ShareInput(Shown.ToSharedRef());
+					}
+					return Shown.IsValid();
+				}));
+		}
+		else if (APlayerController* Player = GEngine->GetFirstLocalPlayerController(GEngine->GameViewport->GetWorld()))
 		{
 			Player->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Ui));
 			Player->bShowMouseCursor = true;
 		}
 	}
+
+	TSharedPtr<FDroneUiSimBackend> Real;
+	FTSTicker::FDelegateHandle Ticker;
 };
 
 IMPLEMENT_MODULE(FDroneUiModule, DroneUi);

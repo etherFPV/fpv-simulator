@@ -22,7 +22,7 @@ DRONEUI_TEST(FDroneUiStyleTest, "DroneUi.Style")
 
 bool FDroneUiStyleTest::RunTest(const FString&)
 {
-	TestTrue(TEXT("nuit par défaut"), FDroneUiSettings().bNight);
+	TestTrue(TEXT("nuit par défaut"), FDroneUiPrefs().bNight);
 	TestEqual(TEXT("noir sur blanc"), DroneUiStyle::Contrast(FColor::Black, FColor::White), 21.0, 0.01);
 	TestTrue(TEXT("le magenta de l'OSD se perd sur l'herbe"), DroneUiStyle::Contrast(FColor::FromHex(TEXT("ff3dac")), FColor::FromHex(TEXT("a9a25a"))) < 3);
 	for (const bool bNight : { false, true })
@@ -54,6 +54,9 @@ struct FDroneUiCase
 	bool bTooHeavy = false;
 	EDroneUiInput Input = EDroneUiInput::Radio;
 	void (*Setup)(FDroneUiFakeBackend&) = nullptr;
+	/** Carte enregistrée au vol précédent. */
+	FString SavedMap;
+	bool bNight = true;
 };
 
 static TArray<FDroneUiCase> Cases()
@@ -88,6 +91,28 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("vol-reglage"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::BadSetting; } });
 	Out.Add({ TEXT("vol-sans-portique"), { Accept, Down, Down, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps[0].Gates.Reset(); } });
 	Out.Add({ TEXT("vol-sans-carte"), { Accept, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps.Reset(); } });
+	// Ce que montre le vrai catalogue, avec les mentions les plus longues.
+	const auto Catalog = [](FDroneUiFakeBackend& F)
+	{
+		F.bTimeTrial = false;
+		F.FakeDevice = EDroneUiDevice::AtFlight;
+		F.FakeBetaflight = EDroneUiBetaflight::Installed;
+		F.FakeEntries = { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Quit };
+		F.FakeMaps[0].bKnown = false;
+		F.FakeMaps[0].Version = TEXT("1.0.0");
+		F.FakeMaps[0].State = EDroneUiContent::Missing;
+		F.FakeMaps[0].Problem = FString::ChrN(20, TEXT('m')) + TEXT(" ") + FString::ChrN(20, TEXT('m')) + TEXT(" data/maps/anneau/1.0.0.dsmap/decor.dscol manque");
+		F.FakeDrones[0].Name = TEXT("Petit drone caréné de 65 mm et plus");
+		F.FakeDrones[0].Mass = 0;
+		F.FakeDrones[0].State = EDroneUiContent::Refused;
+	};
+	Out.Add({ TEXT("catalogue-accueil"), {}, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
+	Out.Add({ TEXT("catalogue-carte"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
+	Out.Add({ TEXT("catalogue-drone"), { Accept, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
+	Out.Add({ TEXT("catalogue-disparu"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog, TEXT("une.extension.au.nom.long/une-carte-au-nom-vraiment-long") });
+	Out.Add({ TEXT("reglages"), { Down, Down, Down, Down, Accept } });
+	Out.Add({ TEXT("reglages-change"), { Down, Down, Down, Down, Accept, Down, Accept } });
+	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
 	Out.Add({ TEXT("vol-sans-drone"), { Accept, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones.Reset(); } });
 	return Out;
 }
@@ -101,10 +126,17 @@ static TSharedRef<FDroneUiModel> Play(const FDroneUiCase& Case, const FDroneUiTe
 	{
 		Case.Setup(*Fake);
 	}
-	const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(Fake, Texts);
+	FDroneUiPrefs Prefs;
+	Prefs.bNight = Case.bNight;
+	Prefs.Choice.Map = Case.SavedMap;
+	const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(Fake, Texts, Prefs);
 	for (const EDroneUiAction Action : Case.Path)
 	{
 		Model->Do(Action, Case.Input);
+	}
+	for (int32 i = 0; Fake->bFlies && i < 200; ++i)
+	{
+		Model->Tick(i);
 	}
 	return Model;
 }
@@ -278,7 +310,7 @@ bool FDroneUiLayoutTest::RunTest(const FString&)
 			}
 		};
 		Visit(Ui, Root);
-		TestTrue(Name + TEXT(" : textes vus"), Texts.Num() > 10);
+		TestTrue(Name + TEXT(" : textes vus"), Texts.Num() > 6);
 		Seen += Texts.Num();
 		for (int32 i = 0; i < Texts.Num(); ++i)
 		{
@@ -373,10 +405,9 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 		for (const bool bNight : { false, true })
 		{
 			FDroneUiSettings Settings;
-			Settings.bNight = bNight;
 			Settings.TextScale = Shot.Scale;
 			Settings.bReducedMotion = true;
-			const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Play({ Shot.Name, Shot.Path, Shot.Device }, DroneUiLoadTexts(Shot.Language))).Settings(Settings);
+			const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Play({ Shot.Name, Shot.Path, Shot.Device, false, EDroneUiInput::Radio, nullptr, FString(), bNight }, DroneUiLoadTexts(Shot.Language))).Settings(Settings);
 			const TSharedRef<SWindow> Window = SNew(SWindow).Type(EWindowType::Menu).HasCloseButton(false).SizingRule(ESizingRule::FixedSize).AutoCenter(EAutoCenter::None)
 				.ScreenPosition(FVector2D::ZeroVector).AdjustInitialSizeAndPositionForDPIScale(false).ClientSize(FVector2D(1920, 1080))[Ui];
 			FSlateApplication::Get().AddWindow(Window);
@@ -491,13 +522,13 @@ bool FDroneUiInputTest::RunTest(const FString&)
 	Mouse(HomeFly, EKeys::LeftMouseButton, false);
 	TestTrue(TEXT("le bouton gauche valide"), Model->Screen() == EDroneUiScreen::PreFlight);
 	Mouse(HomeFly, EKeys::LeftMouseButton, true);
-	TestTrue(TEXT("double-clic sur un écran qui vient de s'ouvrir"), Model->Choice()[EDroneUiRow::Map] == 0 && Model->Selected() == 0);
+	TestTrue(TEXT("double-clic sur un écran qui vient de s'ouvrir"), Model->Choice().Map == Fake->FakeMaps[0].Id && Model->Selected() == 0);
 	Mouse(Map, EKeys::LeftMouseButton, false);
-	TestEqual(TEXT("premier clic"), Model->Choice()[EDroneUiRow::Map], 1);
+	TestEqual(TEXT("premier clic"), Model->Choice().Map, Fake->FakeMaps[1].Id);
 	Mouse(Map, EKeys::LeftMouseButton, true);
-	TestEqual(TEXT("second clic rapide"), Model->Choice()[EDroneUiRow::Map], 0);
+	TestEqual(TEXT("second clic rapide"), Model->Choice().Map, Fake->FakeMaps[0].Id);
 	Mouse(Damage, EKeys::RightMouseButton, false);
-	TestEqual(TEXT("le bouton droit ne change rien"), (int32)Model->Choice().Damage(), 0);
+	TestEqual(TEXT("le bouton droit ne change rien"), (int32)Model->Choice().Damage, 0);
 
 	// Manche poussé vers le bas, puis perdu : la sélection ne bouge plus.
 	auto Lost = [&](const TCHAR* What, TFunctionRef<void()> Lose)

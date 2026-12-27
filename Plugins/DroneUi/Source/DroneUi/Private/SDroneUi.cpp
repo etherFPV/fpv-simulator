@@ -178,7 +178,7 @@ TSharedRef<STextBlock> SDroneUi::Text(const FString& Content, double Size, FColo
 
 TSharedRef<SWidget> SDroneUi::Panel(TSharedRef<SWidget> Content) const
 {
-	return SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(Theme(Settings.bNight).Panel)).Padding(FMargin(PanelPadX, PanelPadY))[Content];
+	return SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(Theme(Model->Prefs().bNight).Panel)).Padding(FMargin(PanelPadX, PanelPadY))[Content];
 }
 
 SDroneUi::FColumns SDroneUi::Columns() const
@@ -194,38 +194,48 @@ SDroneUi::FColumns SDroneUi::Columns() const
 			Out.Count = FMath::Max(Out.Count, 1.03 * Measure(R.Count, BodyText, false));
 		}
 	}
+	// Un nom long suivi de ses mentions, en grands textes : le réduire plutôt que le couper.
+	const double Room = MaxMenuWidth - Out.Label - Out.Count - 2 * PanelPadX - 2 * PanelGap;
+	Out.Shrink = FMath::Min(1.0, Room / FMath::Max(1.0, Out.Value));
+	Out.Value *= Out.Shrink;
 	return Out;
 }
 
 double SDroneUi::MenuWidth() const
 {
-	if (Model->Screen() == EDroneUiScreen::Home)
-	{
-		return HomeWidth;
-	}
 	const FColumns C = Columns();
+	if (C.Value == 0)
+	{
+		double Out = HomeWidth;
+		for (const FDroneUiModel::FRow& R : Model->Rows())
+		{
+			Out = FMath::Max(Out, 1.03 * Measure(R.Label, EntryText, true) + 2 * PanelPadX);
+		}
+		return Out;
+	}
 	return FMath::Clamp(C.Label + C.Value + C.Count + 2 * PanelPadX + 2 * PanelGap, FlightWidth, MaxMenuWidth);
 }
 
 TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Content, double RowWidth, double RowHeight)
 {
-	const FDroneUiTheme& T = Theme(Settings.bNight);
+	const FDroneUiTheme& T = Theme(Model->Prefs().bNight);
 	const bool bOn = Index == Model->Selected();
-	const bool bHome = Model->Screen() == EDroneUiScreen::Home;
+	const bool bGo = Model->Screen() == EDroneUiScreen::PreFlight;
 	const FColor Ink = bOn ? T.OnActive : T.Ink;
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
 	if (Content.Value.IsEmpty())
 	{
-		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Label, bHome ? EntryText : GoText, Ink, bOn || !bHome)];
+		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Label, bGo ? GoText : EntryText, Ink, bOn || bGo)];
 	}
 	else
 	{
-		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, PanelGap, 0)[SNew(SBox).WidthOverride(Columns().Label)[Text(Content.Label, BodyText, Ink)]];
-		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Value, ValueText, Ink, true)];
+		const FColumns C = Columns();
+		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, PanelGap, 0)[SNew(SBox).WidthOverride(C.Label)[Text(Content.Label, BodyText, Ink)]];
+		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Value, ValueText * C.Shrink, Ink, true)];
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(PanelGap, 0, 0, 0)[Text(Content.Count, BodyText, Ink)];
 	}
 	static const FSlateRoundedBoxBrush DayEdit(FLinearColor::Transparent, 0.f, FLinearColor(Theme(false).Ink), 6.f), NightEdit(FLinearColor::Transparent, 0.f, FLinearColor(Theme(true).Ink), 6.f);
-	const FSlateBrush* Edit = bOn && Model->IsEditing() ? (Settings.bNight ? &NightEdit : &DayEdit) : FCoreStyle::Get().GetBrush("NoBrush");
+	const FSlateBrush* Edit = bOn && Model->IsEditing() ? (Model->Prefs().bNight ? &NightEdit : &DayEdit) : FCoreStyle::Get().GetBrush("NoBrush");
 	return SNew(SBox).WidthOverride(RowWidth).HeightOverride(RowHeight)
 	[
 		SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(T.Line)).Padding(FMargin(0, Stroke, 0, 0))
@@ -251,7 +261,7 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 
 TSharedRef<SWidget> SDroneUi::Help()
 {
-	const FDroneUiTheme& T = Theme(Settings.bNight);
+	const FDroneUiTheme& T = Theme(Model->Prefs().bNight);
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
 	const TArray<FDroneUiModel::FPair> Gestures = Model->Help();
 	for (int32 i = 0; i < Gestures.Num(); ++i)
@@ -286,8 +296,8 @@ TSharedRef<SWidget> SDroneUi::Help()
 
 void SDroneUi::Rebuild()
 {
-	const FDroneUiTheme& T = Theme(Settings.bNight);
-	const bool bHome = Model->Screen() == EDroneUiScreen::Home;
+	const FDroneUiTheme& T = Theme(Model->Prefs().bNight);
+	const bool bHome = Model->Screen() != EDroneUiScreen::PreFlight, bPause = Model->Screen() == EDroneUiScreen::Pause;
 	const bool bSameScreen = Shown != MAX_uint32 && ShownScreen == Model->Screen();
 	if (Shown != MAX_uint32 && !bSameScreen && !Settings.bReducedMotion)
 	{
@@ -295,6 +305,15 @@ void SDroneUi::Rebuild()
 	}
 	Shown = Model->Revision();
 	ShownScreen = Model->Screen();
+	if (ShownScreen == EDroneUiScreen::Flight)
+	{
+		// Toujours là pour suivre le vol, sans rien couvrir ni recevoir.
+		Front.Reset();
+		SetVisibility(EVisibility::SelfHitTestInvisible);
+		ChildSlot[SNullWidget::NullWidget];
+		return;
+	}
+	SetVisibility(EVisibility::Visible);
 
 	const TArray<FDroneUiModel::FRow> Rows = Model->Rows();
 	const int32 Selected = Model->Selected();
@@ -304,16 +323,15 @@ void SDroneUi::Rebuild()
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
 
 	const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
-	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Settings.bNight, Rows.Num(), Selected, bHome ? FDroneUiMap() : Model->Map(), MenuRight, RowY, HeadBottom }, bSameScreen && !Settings.bReducedMotion);
+	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, Rows.Num(), Selected, bHome ? FDroneUiMap() : Model->Map(), MenuRight, RowY, HeadBottom }, bSameScreen && !Settings.bReducedMotion);
 
 	const TSharedRef<SOverlay> Stage = SNew(SOverlay);
-	Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, HeadTop, 0, 0)
-	[
-		SNew(SVerticalBox)
+	const TSharedRef<SWidget> Head = SNew(SVerticalBox)
 		// Le titre est déjà grand : il ne suit pas la taille du texte.
-		+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Model->Title())).Font(Font(TitleText, true)).ColorAndOpacity(FLinearColor(T.Ink))]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[Text(Model->Subtitle(), BodyText, T.Ink)]
-	];
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[SNew(STextBlock).Text(FText::FromString(Model->Title())).Font(Font(TitleText, true)).ColorAndOpacity(FLinearColor(T.Ink))]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[Text(Model->Subtitle(), BodyText, T.Ink)];
+	// Sur l'image du vol, aucun texte n'est lisible sans fond.
+	Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, bPause ? HeadTop - PanelPadY : HeadTop, 0, 0)[bPause ? Panel(Head) : Head];
 
 	if (const FString Banner = Model->Banner(); !Banner.IsEmpty())
 	{
@@ -328,7 +346,7 @@ void SDroneUi::Rebuild()
 	Menu->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(Stroke)[SNew(SImage).Image(Plain()).ColorAndOpacity(FLinearColor(T.Line))]];
 	Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, Top, 0, 0)[Menu];
 
-	if (bHome)
+	if (Model->Screen() == EDroneUiScreen::Home)
 	{
 		const TSharedRef<SHorizontalBox> Status = SNew(SHorizontalBox);
 		for (const FDroneUiModel::FPair& Pair : Model->Status())
@@ -342,12 +360,20 @@ void SDroneUi::Rebuild()
 		}
 		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(Margin, 0, 0, HelpHeight + PanelGap)[Panel(Status)];
 	}
-	else
+	else if (!bHome)
 	{
 		const FDroneUiModel::FPair Verdict = Model->Verdict();
-		const TSharedRef<STextBlock> Detail = Text(Verdict.Detail, BodyText, T.Ink, false, Wide - 2 * PanelPadX);
+		// Une raison longue, en grands textes, reste au-dessus de l'aide : la réduire, jamais sous la taille normale.
+		const double Wrap = Wide - 2 * PanelPadX, VerdictTop = Top + 6 * FlightRow + GoRow + Stroke + PanelGap;
+		const double Tall = Height - HelpHeight - VerdictTop - 2 * PanelPadY - 1.3 * ValueText * Settings.TextScale;
+		double Size = BodyText;
+		while (Size * Settings.TextScale > BodyText && FMath::CeilToDouble(1.1 * Measure(Verdict.Detail, Size, false) / Wrap) * 1.3 * Size * Settings.TextScale > Tall)
+		{
+			Size -= 1;
+		}
+		const TSharedRef<STextBlock> Detail = Text(Verdict.Detail, Size, T.Ink, false, Wrap);
 		VerdictDetail = Detail;
-		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, Top + 6 * FlightRow + GoRow + Stroke + PanelGap, 0, 0)
+		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, VerdictTop, 0, 0)
 		[
 			SNew(SBox).WidthOverride(Wide)
 			[
@@ -383,7 +409,7 @@ void SDroneUi::Rebuild()
 	// Scène 16:9 centrée : une fenêtre d'une autre forme garde des bandes à la couleur du fond.
 	ChildSlot
 	[
-		SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(T.Back)).Padding(0)
+		SNew(SBorder).BorderImage(bPause ? FCoreStyle::Get().GetBrush("NoBrush") : Plain()).BorderBackgroundColor(FLinearColor(T.Back)).Padding(0)
 		[
 			SNew(SDPIScaler).DPIScale_Lambda([this]
 				{
@@ -395,7 +421,7 @@ void SDroneUi::Rebuild()
 				[
 					SNew(SBox).WidthOverride(Width).HeightOverride(Height)
 					[
-						SNew(SOverlay) + SOverlay::Slot()[Scene.ToSharedRef()] + SOverlay::Slot()[Stage]
+						SNew(SOverlay) + SOverlay::Slot()[bPause ? SNullWidget::NullWidget : Scene.ToSharedRef()] + SOverlay::Slot()[Stage]
 					]
 				]
 			]
@@ -425,6 +451,10 @@ void SDroneUi::Tick(const FGeometry&, const double Now, const float)
 	else if (Model->IsLoading())
 	{
 		VerdictDetail->SetText(FText::FromString(Model->Verdict().Detail));
+	}
+	if (!Front)
+	{
+		return;
 	}
 	Front->SetRenderOpacity(ScreenSince < 0 ? 1 : FMath::Clamp((Now - ScreenSince) / ScreenSeconds, 0.0, 1.0));
 }
