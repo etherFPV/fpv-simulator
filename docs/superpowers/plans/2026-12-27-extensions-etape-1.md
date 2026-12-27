@@ -265,6 +265,8 @@ Précisions :
 - Drone de référence : adapté du jeu TII Racing sous CC BY 4.0, attribution dans `NOTICE` et dans le manifeste.
 - `start` de l'API C lit le fichier de réglages avant de lancer Betaflight : un fichier absent est refusé tout de suite, avec son nom, au lieu d'un événement plus tard.
 - Unreal : seuls les chemins changent. Le jeu ne vérifie donc pas encore les empreintes ; c'est la tâche 6.
+- `--sceller` contrôle tout avant de remplacer le manifeste. Une carte abîmée n'est jamais scellée : remettre ses fichiers, ou publier une nouvelle version.
+- Étape 2 : un jeu empaqueté devra copier `extensions/` à côté de lui. Aujourd'hui le jeu lit ce dossier dans le dépôt.
 
 ### Tâche 5 : API C, version 7
 ```c

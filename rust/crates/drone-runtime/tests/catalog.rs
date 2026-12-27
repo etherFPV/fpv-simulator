@@ -281,8 +281,7 @@ fn only_ordinary_files_are_ever_read() {
 fn a_drone_holds_two_small_files() {
     let f = Folder::new("drone");
     let refused = |f: &Folder| {
-        seal(&f.0, Some("essai")).unwrap();
-        let error = f.open().unwrap().drone(&id("moyen")).unwrap_err();
+        let error = seal(&f.0, Some("essai")).unwrap_err();
         assert!(matches!(error, CatalogError::Content { .. }), "{error:?}");
     };
     f.write("data/drones/moyen/notes.md", "");
@@ -417,24 +416,35 @@ fn a_bad_manifest_is_refused_when_opened() {
     f.open().unwrap();
 }
 
+/// Le contenu est contrôlé en entier avant de toucher au manifeste.
+#[test]
+fn a_damaged_map_is_never_sealed() {
+    let f = Folder::new("sceau-carte");
+    let good = f.read("extension.toml");
+    let decor = f.0.join(MAP_PATH).join("decor.dscol");
+    let mut bytes = fs::read(&decor).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&decor, bytes).unwrap();
+    let error = seal(&f.0, None).unwrap_err();
+    assert!(
+        matches!(&error, CatalogError::Content { id, .. } if id == "etherfpv.essai/essai"),
+        "{error:?}"
+    );
+    assert_eq!(f.read("extension.toml"), good);
+}
+
 /// L'intérieur doit porter l'identifiant demandé, même si les empreintes sont justes.
 #[test]
 fn a_content_with_another_name_inside_is_refused() {
     let f = Folder::new("nom");
     let refused = |change: &dyn Fn(), wanted: &str| {
         change();
-        seal(&f.0, None).unwrap();
-        let c = f.open().unwrap();
-        let error = match wanted {
-            "essai" => c.map(&id(wanted)).unwrap_err(),
-            _ => c.drone(&id(wanted)).unwrap_err(),
-        };
+        let error = seal(&f.0, None).unwrap_err();
         let expected = id(wanted).to_string();
         assert!(
             matches!(&error, CatalogError::Content { id, .. } if *id == expected),
             "{error:?}"
         );
-        assert!(c.check_all().is_err());
     };
     refused(&|| f.put_drone("moyen", "etherfpv.autre/moyen"), "moyen");
     f.put_drone("moyen", "etherfpv.essai/moyen");
@@ -504,6 +514,7 @@ fn base_is_intact() {
         };
         (e.id.name(), e.kind, &*e.title.fr, &*e.title.en, print)
     });
+    let seen: Vec<_> = seen.collect();
     // Une autre empreinte, et les records d'avant ne sont plus comparables.
     #[rustfmt::skip]
     let expected = [
@@ -521,5 +532,5 @@ fn base_is_intact() {
             "f31f4cbbb0ca702eeb7d7e90bd8d89b31627e22255629229e3a520f43f9abfde"),
     ]
     .map(|(name, kind, fr, en, print)| (name, kind, fr, en, print.to_owned()));
-    assert!(seen.eq(expected), "contenus ou empreintes inattendus");
+    assert_eq!(seen, expected);
 }

@@ -3,6 +3,9 @@ use drone_core::PHYSICS_VERSION;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, seal};
 use std::path::Path;
 
+const MAP_ADVICE: &str =
+    "Une carte publiée ne change pas : remettre ses fichiers, ou publier une nouvelle version";
+
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let dir = args.next().ok_or("contenu : dossier attendu")?;
     let (mut sealing, mut origin) = (false, None);
@@ -22,11 +25,17 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
             CatalogError::Unlisted(_) => {
                 format!("{e}. Fichier nouveau : dire d'où il vient avec --origine TEXTE")
             }
+            CatalogError::Content { .. } => {
+                format!("{e}\nManifeste inchangé. {MAP_ADVICE}")
+            }
             e => e.to_string(),
         })?;
     }
     let catalog = ContentCatalog::open(folder).and_then(|c| c.check_all().map(|()| c));
     let catalog = catalog.map_err(|e| match e {
+        CatalogError::Changed(ref p) | CatalogError::Missing(ref p) if p.contains(".dsmap/") => {
+            format!("{e}\n{MAP_ADVICE}")
+        }
         CatalogError::Changed(_) | CatalogError::Unlisted(_) | CatalogError::Missing(_) => {
             format!("{e}\nSi c'est voulu : drone-headless contenu {dir} --sceller")
         }

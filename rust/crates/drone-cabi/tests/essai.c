@@ -119,6 +119,11 @@ static void contrat(const char *toml, size_t n) {
   VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)PARCOURS, strlen(PARCOURS), NULL, &demande) == DS_OK);
   for (int k = 0; k < 200 && !VU(DS_EVENT_REQUEST_DONE); k++) evenements(), dormir(0.01);
   VERIFIER(VU(DS_EVENT_REQUEST_DONE));
+  /* Réglages absents : refusés tout de suite, avec leur nom, avant de lancer quoi que ce soit. */
+  char refus[256];
+  VERIFIER(api->start(s, "/absent.elf", "/absent.txt", "/tmp", 1) == DS_ERROR_FAILED);
+  api->last_error(s, refus, sizeof refus);
+  VERIFIER(strstr(refus, "/absent.txt"));
   DsRadioState radio;
   VERIFIER(api->get_radio_state(s, &radio) == DS_OK);
   VERIFIER(api->destroy(s) == DS_OK);

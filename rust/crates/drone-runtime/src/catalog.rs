@@ -538,7 +538,8 @@ pub fn seal(dir: &Path, origin: Option<&str>) -> Result<(), CatalogError> {
     if new.content.len() != old.content.len() {
         return Err(bad("les [[file]] doivent venir après tous les [[content]]"));
     }
-    new.check(dir)?;
+    // Avant de remplacer : une carte abîmée ne reçoit jamais de nouvelles empreintes.
+    new.check(dir)?.check_all()?;
     // Remplacé d'un coup : jamais un manifeste à moitié écrit.
     let written = File::create_new(&part)
         .and_then(|mut f| f.write_all(sealed.as_bytes()).and_then(|()| f.sync_all()))
