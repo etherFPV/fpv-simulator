@@ -232,6 +232,19 @@ Précisions :
 - `seal` : un fichier nouveau prend la licence de l'extension. Un `[[content]]` placé après les `[[file]]` serait perdu : refus, rien n'est écrit.
 - `Changed` nomme le fichier ; la commande à lancer s'ajoutera à la tâche 4, quand elle existera.
 
+Ajouts après relecture indépendante :
+- Limites à l'ouverture : 20 000 fichiers et 4 Gio (conception, section 5), manifeste de 4 Mio, chemin de 200 caractères. Fiche et réglages d'un drone : 1 Mio chacun, noms contrôlés avant lecture.
+- Seul un fichier ordinaire est lu, contrôlé une fois ouvert : ni lien, ni tube nommé.
+- Chemins : refus des noms que Windows n'accepte pas et de deux noms, dossiers compris, qui ne diffèrent que par la casse. Titres : refus des caractères invisibles ou d'inversion du sens.
+- La règle d'identifiant vaut pour une fiche nouvelle. Une fiche lue dans un vieux journal y échappe (`DroneParams::from_recorded`).
+- `drone-runtime/tests/version.rs` : second vol figé, par `Sim`, avec matières du décor et hélices abîmées.
+
+Restent ouverts :
+- Rien n'oblige à augmenter `PHYSICS_VERSION` quand on recopie de nouvelles valeurs dans un vol figé : seul le message de l'essai le rappelle.
+- Les réglages Betaflight d'un drone venu d'un tiers doivent passer par le traducteur à liste autorisée avant toute extension extérieure. Le catalogue les rend tels quels.
+- Les tolérances des vols figés n'ont été essayées que sur une seule machine.
+- `content-id` accepte `con` ou `a.` : une extension ainsi nommée n'aurait pas de dossier possible sous Windows. À trancher avec la règle approuvée, avant la première extension publiée.
+
 ### Tâche 4 : `etherfpv.base`
 1. `git mv` des fiches et des réglages, puis chemins des essais, de `scripts/essai-c.sh`, `scripts/vols.sh` et `drone-headless`. Seul `config/calage` reste.
 2. `drone-map publish … --extension etherfpv.base` : le paquet porte cet identifiant ; `local` sans l'option. Publier les trois cartes en `1.0.0`, puis les copier dans la base.
