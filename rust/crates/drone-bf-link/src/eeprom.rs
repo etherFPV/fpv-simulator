@@ -234,7 +234,11 @@ impl EepromStore {
 
     /// Reprend une version, sur demande de l'utilisateur, Betaflight arrêté. Le fichier remplacé
     /// est gardé : parmi les versions, ou sous `eeprom-abimee.bin`.
-    pub fn restore(&self, version: &EepromVersion) -> Result<(), LinkError> {
+    ///
+    /// Une erreur : rien n'a changé. `Some` : c'est repris, mais pas noté parmi les versions ; un
+    /// simple avertissement.
+    pub fn restore(&self, version: &EepromVersion) -> Result<Option<LinkError>, LinkError> {
+        let _lock = self.lock()?;
         let bytes = read(&version.path)?;
         verify(&bytes).map_err(|d| self.defect(d))?;
         if version.fingerprint() != Some(&fingerprint(&bytes)) {
@@ -251,11 +255,32 @@ impl EepromStore {
             _ => {}
         }
         write_atomic(&self.file(), &bytes)?;
-        self.record_as(VersionReason::Restore, None)
+        Ok(self.record_as(VersionReason::Restore, None).err())
     }
 
-    pub(crate) fn replace(&self, bytes: &[u8]) -> Result<(), LinkError> {
+    pub(crate) fn write(&self, bytes: &[u8]) -> Result<(), LinkError> {
         write_atomic(&self.file(), bytes)
+    }
+
+    /// Remplace le fichier s'il contient encore `before` : un autre programme a pu l'écrire.
+    pub(crate) fn replace(&self, before: &[u8], bytes: &[u8]) -> Result<(), LinkError> {
+        if read(&self.file())? != before {
+            return Err(LinkError::SettingsChanged);
+        }
+        write_atomic(&self.file(), bytes)
+    }
+
+    /// Un seul changement ou lancement à la fois sur ce drone, tous jeux confondus. Le système
+    /// rend le verrou même si le jeu est tué.
+    pub(crate) fn lock(&self) -> Result<fs::File, LinkError> {
+        let failed = "Verrou des réglages";
+        let file = fs::File::create(self.workdir.join("reglages.verrou"));
+        let file = file.map_err(LinkError::io(failed))?;
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(fs::TryLockError::WouldBlock) => Err(LinkError::SettingsBusy),
+            Err(fs::TryLockError::Error(e)) => Err(LinkError::io(failed)(e)),
+        }
     }
 }
 
@@ -396,6 +421,25 @@ mod tests {
             .map(|v| fs::read(&v.path).unwrap())
             .collect();
         assert!(kept.contains(&sample(3)));
+    }
+
+    /// Une fois le fichier remplacé, une erreur ferait croire que rien n'a changé.
+    #[test]
+    fn a_restore_already_done_is_never_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = store("reprise-notee");
+        let versions = s.workdir.join("versions");
+        let _ = fs::set_permissions(&versions, fs::Permissions::from_mode(0o755));
+        for i in 1..=2 {
+            fs::write(s.file(), sample(i)).unwrap();
+            s.record().unwrap();
+        }
+        let oldest = s.versions().unwrap().pop().unwrap();
+        fs::set_permissions(&versions, fs::Permissions::from_mode(0o555)).unwrap();
+        let restored = s.restore(&oldest);
+        fs::set_permissions(&versions, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(restored, Ok(Some(_))), "{restored:?}");
+        assert_eq!(fs::read(s.file()).unwrap(), sample(1));
     }
 
     #[test]

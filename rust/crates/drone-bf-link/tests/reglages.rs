@@ -66,7 +66,9 @@ fn rates_are_kept_and_followed_in_every_type() {
                     continue;
                 }
                 println!("{kind:?} axe {axis}, manche {stick} : {found}, prévu {expected:.1}");
-                assert!((found.abs() - expected.abs()).abs() <= 2.0);
+                // Betaflight compte le lacet dans l'autre sens, comme `motors_answer…` le montre.
+                let sign = if axis == 2 { -1.0 } else { 1.0 };
+                assert!((found - sign * expected).abs() <= 2.0);
             }
         }
     }
@@ -264,6 +266,83 @@ fn a_line_refused_by_betaflight_changes_nothing() {
     let e = state.apply(&fake, &REQUIRED, &wanted, &never).unwrap_err();
     assert!(matches!(e, LinkError::ConfigRejected { ref lines, .. } if lines.len() == 1));
     assert!(eeprom(&paths) == before);
+}
+
+/// Un autre programme change le fichier pendant la relance : son changement n'est pas écrasé.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_file_changed_during_the_check_is_not_overwritten() {
+    let paths = paths("croise");
+    let state = TuningState::read(&paths, &never).unwrap();
+    let mut wanted = state.tuning.clone();
+    wanted.angle_limit = 45;
+    let other = state.apply(&paths, &REQUIRED, &wanted, &never).unwrap();
+    let foreign = fs::read(&EepromStore::new(&paths.workdir).versions().unwrap()[1].path).unwrap();
+    wanted.angle_limit = 50;
+    let relaunch = paths.workdir.join("configuration/betaflight.log");
+    let _ = fs::remove_file(&relaunch);
+    let meddle = || {
+        if relaunch.exists() {
+            fs::write(paths.workdir.join("eeprom.bin"), &foreign).unwrap();
+        }
+        false
+    };
+    let e = other
+        .apply(&paths, &REQUIRED, &wanted, &meddle)
+        .unwrap_err();
+    assert!(matches!(e, LinkError::SettingsChanged), "{e}");
+    assert!(eeprom(&paths) == foreign);
+}
+
+/// Réparés, les réglages le restent même si leur version ne peut pas être gardée.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_repair_already_done_is_never_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let paths = paths("repare");
+    TuningState::read(&paths, &never).unwrap();
+    let before = eeprom(&paths);
+    let versions = paths.workdir.join("versions");
+    let reversed = Required {
+        yaw_motors_reversed: true,
+    };
+    fs::set_permissions(&versions, fs::Permissions::from_mode(0o555)).unwrap();
+    let repaired = SitlProcess::repair(&paths, &reversed, &never);
+    fs::set_permissions(&versions, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(matches!(repaired, Ok(Some(_))), "{repaired:?}");
+    assert!(eeprom(&paths) != before);
+}
+
+/// Deux écrans appliquent ensemble : un seul gagne, et le fichier est entièrement le sien.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn two_changes_at_once_never_mix() {
+    let paths = paths("ensemble");
+    let state = TuningState::read(&paths, &never).unwrap();
+    let start = std::sync::Barrier::new(2);
+    let results = [45, 50].map(|limit| {
+        let mut wanted = state.tuning.clone();
+        (wanted.angle_limit, wanted.angle_p_gain) = (limit, limit);
+        wanted
+    });
+    let results: Vec<_> = std::thread::scope(|scope| {
+        let threads = results.map(|wanted| {
+            let (state, paths, start) = (&state, &paths, &start);
+            scope.spawn(move || {
+                start.wait();
+                state.apply(paths, &REQUIRED, &wanted, &never)
+            })
+        });
+        threads.map(|t| t.join().unwrap()).into_iter().collect()
+    });
+    for r in &results {
+        println!("{:?}", r.as_ref().map(|s| s.tuning.angle_limit));
+    }
+    let won: Vec<_> = results.iter().flatten().collect();
+    assert_eq!(won.len(), 1);
+    let refused = results.iter().find_map(|r| r.as_ref().err()).unwrap();
+    assert!(matches!(refused, LinkError::SettingsBusy), "{refused}");
+    assert_eq!(TuningState::read(&paths, &never).unwrap(), *won[0]);
 }
 
 fn script(dir: &Path, body: &str) -> std::path::PathBuf {

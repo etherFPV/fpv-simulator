@@ -59,6 +59,8 @@ pub enum TuningError {
     RatesOfAnotherType,
     /// Voie AUX2 à AUX12, plage croissante de 900 à 2100 µs, par pas de 25.
     AngleSwitch,
+    /// AUX1 arme. [`TuningState::angle_moved_off_arm`] donne la plage à proposer.
+    AngleOnArm,
     /// Betaflight n'a plus de place pour la plage du mode Angle.
     NoFreeRange,
 }
@@ -79,6 +81,10 @@ impl fmt::Display for TuningError {
             Self::AngleSwitch => write!(
                 f,
                 "interrupteur Angle : voie AUX2 à AUX12, plage de 900 à 2100 µs par pas de 25"
+            ),
+            Self::AngleOnArm => write!(
+                f,
+                "interrupteur Angle sur AUX1, la voie qui arme : le mettre sur AUX2"
             ),
             Self::NoFreeRange => write!(f, "Betaflight n'a plus de plage libre pour le mode Angle"),
         }
@@ -149,6 +155,7 @@ impl Tuning {
         let percent = self.throttle_percent;
         check("throttle_limit_percent".into(), percent, 25..=100)?;
         match self.angle_switch {
+            Some(AngleSwitch { aux: 1, .. }) => Err(TuningError::AngleOnArm),
             Some(switch) if !switch.is_valid() => Err(TuningError::AngleSwitch),
             _ => Ok(()),
         }
@@ -181,6 +188,12 @@ impl Tuning {
 }
 
 impl TuningState {
+    /// Angle réglé hors du jeu sur la voie qui arme : la même plage sur AUX2, à proposer.
+    pub fn angle_moved_off_arm(&self) -> Option<AngleSwitch> {
+        let switch = self.tuning.angle_switch.filter(|s| s.aux == 1)?;
+        Some(AngleSwitch { aux: 2, ..switch })
+    }
+
     /// Lance Betaflight le temps de lire ses réglages. Aucun vol ne doit être en cours.
     pub fn read(paths: &SitlPaths, cancelled: &dyn Fn() -> bool) -> Result<Self, LinkError> {
         let process = SitlProcess::launch(paths, cancelled)?;
@@ -198,7 +211,7 @@ impl TuningState {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
         let lines = self.lines(wanted)?;
-        let paths = prepare(paths)?;
+        let (paths, _lock) = prepare(paths)?;
         let store = EepromStore::new(&paths.workdir);
         let before = store.read_valid()?;
         if fingerprint(&before) != self.eeprom {
@@ -234,7 +247,7 @@ impl TuningState {
         let text = msp.cli("diff all")?;
         drop(process);
 
-        store.replace(&bytes)?;
+        store.replace(&before, &bytes)?;
         // Les réglages sont en place ; sans ce résumé, le prochain lancement garde la version.
         let _ = store.record_as(VersionReason::Tuning, Some(&text));
         Ok(state)
@@ -281,10 +294,22 @@ impl TuningState {
 
     /// Lignes de commande des seuls réglages changés.
     fn lines(&self, wanted: &Tuning) -> Result<String, TuningError> {
-        wanted.validate()?;
+        let mut checked = wanted.clone();
+        if wanted.angle_switch == self.tuning.angle_switch {
+            // Réglé hors du jeu et laissé tel quel : il n'empêche pas les autres changements.
+            checked.angle_switch = None;
+        }
+        checked.validate()?;
         let (old, new) = (&self.tuning.rates, &wanted.rates);
         let numbers = |r: &Rates| r.axes.map(|a| [a.rc_rate, a.srate, a.expo]);
-        if old.kind != new.kind && numbers(old) == numbers(new) {
+        // Betaflight et Kiss se confondent sans expo : les mêmes nombres y sont alors permis.
+        let kept = Rates {
+            kind: old.kind,
+            ..*new
+        };
+        let differs = |axis, stick| (kept.deg_s(axis, stick) - new.deg_s(axis, stick)).abs() > 1.0;
+        let felt = (0..3).any(|axis| (1..=10).any(|i| differs(axis, f64::from(i) / 10.0)));
+        if numbers(old) == numbers(new) && felt {
             return Err(TuningError::RatesOfAnotherType);
         }
         let mut lines = self.profiles.join("\n") + "\n";
@@ -315,12 +340,17 @@ impl TuningState {
     }
 }
 
-fn is_used(slot: &Slot) -> bool {
+fn has_range(slot: &Slot) -> bool {
     slot[3] < slot[4]
 }
 
+/// Un mode lié à un autre prend une place sans avoir de plage.
+fn is_used(slot: &Slot) -> bool {
+    has_range(slot) || slot[6] != 0
+}
+
 fn is_angle(slot: &Slot) -> bool {
-    slot[1] == u16::from(mode::ANGLE) && is_used(slot)
+    slot[1] == u16::from(mode::ANGLE) && has_range(slot)
 }
 
 fn parse_slots(text: &str) -> Vec<Slot> {
@@ -472,5 +502,53 @@ mod tests {
         assert_eq!(state.lines(&wanted), refused);
         wanted.rates = Rates::preset(RatesType::Quick, Preset::Normal);
         assert!(state.lines(&wanted).is_ok());
+    }
+
+    /// Ces deux types ont les mêmes nombres pour la même réponse, tant que l'expo est nulle.
+    #[test]
+    fn same_numbers_are_fine_when_the_response_is_the_same() {
+        for preset in [Preset::Soft, Preset::Normal, Preset::Sharp] {
+            let mut state = state();
+            state.tuning.rates = Rates::preset(RatesType::Betaflight, preset);
+            let mut wanted = state.tuning.clone();
+            wanted.rates = Rates::preset(RatesType::Kiss, preset);
+            assert!(state.lines(&wanted).is_ok(), "{preset:?}");
+            state.tuning.rates.axes[1].expo = 20;
+            wanted.rates.axes[1].expo = 20;
+            assert!(state.lines(&wanted).is_err(), "{preset:?}");
+        }
+    }
+
+    /// Fait dans Configurator, Angle sur la voie d'armement ne bloque pas les autres réglages.
+    #[test]
+    fn angle_already_on_the_arm_channel_blocks_nothing_else() {
+        let mut state = state();
+        state.slots[1][2] = 0;
+        state.tuning.angle_switch.as_mut().unwrap().aux = 1;
+        let mut wanted = state.tuning.clone();
+        wanted.angle_limit = 45;
+        let lines = state.lines(&wanted).unwrap();
+        assert!(lines.ends_with("2\nset angle_limit = 45\n"), "{lines}");
+        wanted.angle_switch.as_mut().unwrap().min_us = 1500;
+        assert_eq!(state.lines(&wanted), Err(TuningError::AngleOnArm));
+        // La solution proposée passe.
+        wanted.angle_switch = state.angle_moved_off_arm();
+        let lines = state.lines(&wanted).unwrap();
+        assert!(lines.ends_with("aux 1 1 1 1700 2100 0 0\n"), "{lines}");
+    }
+
+    /// Un mode lié à un autre a une plage vide, mais sa place est prise.
+    #[test]
+    fn a_linked_mode_keeps_its_place() {
+        let mut state = state();
+        let wanted = state.tuning.clone();
+        state.tuning.angle_switch = None;
+        state.slots =
+            parse_slots("aux 0 0 0 1700 2100 0 0\naux 1 2 0 900 900 0 28\naux 2 0 0 900 900 0 0\n");
+        let lines = state.lines(&wanted).unwrap();
+        assert!(
+            lines.ends_with("rateprofile 2\naux 2 1 1 1700 2100 0 0\n"),
+            "{lines}"
+        );
     }
 }

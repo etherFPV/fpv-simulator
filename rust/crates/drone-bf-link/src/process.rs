@@ -62,11 +62,11 @@ impl SitlProcess {
     ///
     /// `cancelled` est consulté souvent : il permet au jeu de se fermer pendant l'attente.
     pub fn launch(paths: &SitlPaths, cancelled: &dyn Fn() -> bool) -> Result<Self, LinkError> {
-        let paths = prepare(paths)?;
+        let (paths, _lock) = prepare(paths)?;
         let store = EepromStore::new(&paths.workdir);
         if !store.file().exists() {
             let (_, first) = configure(&paths, None, &paths.settings, cancelled)?;
-            store.replace(&first)?;
+            store.write(&first)?;
         }
         let child = start(&paths, &store, cancelled)?;
         Ok(Self {
@@ -89,26 +89,28 @@ impl SitlProcess {
     /// Arrête Betaflight s'il tourne encore, puis le relance. Appeler ensuite
     /// `SitlLink::on_restart`.
     pub fn relaunch(&mut self, cancelled: &dyn Fn() -> bool) -> Result<(), LinkError> {
+        let _lock = self.store.lock()?;
         self.child.stop();
         self.child = start(&self.paths, &self.store, cancelled)?;
         Ok(())
     }
 
     /// Remet les réglages requis, sur demande de l'utilisateur et Betaflight arrêté. Les autres
-    /// réglages restent, et l'ancien fichier est gardé parmi les versions.
+    /// réglages restent, et l'ancien fichier est gardé parmi les versions. Résultat : comme
+    /// [`EepromStore::restore`].
     pub fn repair(
         paths: &SitlPaths,
         required: &Required,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<(), LinkError> {
-        let paths = prepare(paths)?;
+    ) -> Result<Option<LinkError>, LinkError> {
+        let (paths, _lock) = prepare(paths)?;
         let store = EepromStore::new(&paths.workdir);
         store.record()?;
         let current = store.read_valid()?;
         let lines = required.repair_lines();
         let (_, repaired) = configure(&paths, Some(&current), &lines, cancelled)?;
-        store.replace(&repaired)?;
-        store.record_as(VersionReason::Repair, None)
+        store.replace(&current, &repaired)?;
+        Ok(store.record_as(VersionReason::Repair, None).err())
     }
 
     pub fn pid(&self) -> i32 {
@@ -134,8 +136,9 @@ impl Drop for SitlProcess {
     }
 }
 
-/// Chemins réels, ancien processus arrêté, ports libres.
-pub(crate) fn prepare(paths: &SitlPaths) -> Result<SitlPaths, LinkError> {
+/// Chemins réels, ancien processus arrêté, ports libres. Garder le verrou rendu jusqu'à la fin
+/// du changement ou du lancement.
+pub(crate) fn prepare(paths: &SitlPaths) -> Result<(SitlPaths, File), LinkError> {
     fs::create_dir_all(&paths.workdir).map_err(LinkError::io("Dossier du drone"))?;
     let real = |p: &Path| {
         p.canonicalize().map_err(LinkError::io(format!(
@@ -148,9 +151,10 @@ pub(crate) fn prepare(paths: &SitlPaths) -> Result<SitlPaths, LinkError> {
         settings: paths.settings.clone(),
         workdir: real(&paths.workdir)?,
     };
+    let lock = EepromStore::new(&paths.workdir).lock()?;
     orphan::stop(&paths.elf, &paths.workdir)?;
     check_ports()?;
-    Ok(paths)
+    Ok((paths, lock))
 }
 
 /// Betaflight partage ses ports UDP sans avertir : contrôle avant le lancement.
@@ -215,7 +219,7 @@ fn start_once(
         child.stop();
         // Seul Betaflight a pu changer le fichier pendant son démarrage.
         if changed() {
-            store.replace(&settings)?;
+            store.write(&settings)?;
         }
     }
     result?;

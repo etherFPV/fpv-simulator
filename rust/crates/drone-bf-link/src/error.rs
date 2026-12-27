@@ -44,6 +44,8 @@ pub enum LinkError {
     Tuning(TuningError),
     /// Le fichier de réglages n'est plus celui qui a été lu : le relire. Rien n'a changé.
     SettingsChanged,
+    /// Un autre changement ou un lancement est en cours sur ce drone. Rien n'a changé.
+    SettingsBusy,
     /// Betaflight a accepté un réglage puis en a gardé un autre. Rien n'a changé.
     SettingNotKept {
         name: String,
@@ -108,6 +110,10 @@ impl fmt::Display for LinkError {
             Self::SettingsChanged => write!(
                 f,
                 "Les réglages Betaflight ont changé entre-temps : les relire avant d'appliquer"
+            ),
+            Self::SettingsBusy => write!(
+                f,
+                "Les réglages de ce drone sont déjà en cours de changement ou de lancement : réessayer ensuite"
             ),
             Self::SettingNotKept {
                 name,
