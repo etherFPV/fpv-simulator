@@ -2,6 +2,7 @@
 use crate::{DscolError, Instance, Mesh, Scene};
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
+use std::ops::RangeInclusive;
 
 /// Case à peine plus grande que le drone, alignée sur l'origine du monde.
 pub const CELL_M: f64 = 0.25;
@@ -10,6 +11,20 @@ pub const MAX_IN_CELL: usize = 256;
 /// Grands triangles qui traversent une même case. Mesuré : 256 coûtent 0,2 ms par pas, 512
 /// plus de 1 ms, et les petits s'y ajoutent.
 const MAX_LARGE_IN_CELL: usize = 128;
+/// Tout ce que le plus grand drone peut toucher à la fois : 3 × 3 × 3 cases, soit 75 cm pour un
+/// drone de 35 cm en diagonale. Une pile de trois pneus sous une conduite en compte 322.
+/// Mesuré : 1 000 cartes ordinaires et denses acceptées ; sans cette limite, 1,2 ms par pas en
+/// vol et 8,8 ms au contact restaient permis. Des objets l'un dans l'autre coûtent plus que ce
+/// compte ne le dit : 7 portiques confondus, 0,46 ms au contact.
+const MAX_AROUND: usize = 350;
+/// Demi-côté de ce bloc, en plus de la case du milieu.
+const REACH_M: f64 = CELL_M;
+/// Cubes où le plus grand nombre de petits triangles est connu : 32 m au plus.
+const LEVELS: usize = 7;
+/// Part de la limite laissée aux grands triangles bien répartis, écartés du découpage.
+const MAX_SPREAD: usize = 32;
+/// Au-delà, une étendue ne se découpe plus : rangs de case hors des entiers, ou infini.
+const MAX_EXTENT_M: f64 = 1e8;
 /// Borne la durée du contrôle, quel que soit le décor : intersections calculées, et triangles
 /// simplement triés, qui coûtent [`SORTED_PER_CHECK`] fois moins.
 const MAX_CHECKS: usize = 28_000_000;
@@ -82,21 +97,59 @@ pub fn check(scene: &Scene) -> Result<(), DscolError> {
         .iter()
         .max_by_key(|(cell, n)| (**n, std::cmp::Reverse(**cell)));
     let Some((&cell, &count)) = worst.filter(|(_, n)| **n as usize > MAX_IN_CELL) else {
-        return LargeTriangles::new(scene).check(large);
+        let around = blocks(&counts, -1..=1);
+        let worst = around
+            .iter()
+            .max_by_key(|(cell, n)| (**n, std::cmp::Reverse(**cell)));
+        let (cell, most) = worst.map_or(([0; 3], 0), |(cell, n)| (*cell, *n as usize));
+        if most > MAX_AROUND {
+            return Err(DscolError::TooDense {
+                objects: small_objects(scene, |c| is_around(c, cell))
+                    .into_iter()
+                    .collect(),
+                count: most,
+            });
+        }
+        return LargeTriangles::new(scene, around, most).check(large);
     };
+    Err(DscolError::TooDense {
+        objects: small_objects(scene, |c| c == cell).into_iter().collect(),
+        count: count as usize,
+    })
+}
+
+/// Total du bloc autour de chaque case : `steps` donne les rangs réunis dans chaque direction.
+fn blocks(counts: &Counts, steps: RangeInclusive<i32>) -> Counts {
+    // Une direction après l'autre : neuf additions par case au lieu de vingt-sept.
+    (0..3).fold(counts.clone(), |all, axis| {
+        let mut wider = Counts::with_capacity_and_hasher(2 * all.len(), Default::default());
+        for (cell, n) in &all {
+            for step in steps.clone() {
+                let mut cell = *cell;
+                cell[axis] = cell[axis].saturating_add(step);
+                *wider.entry(cell).or_insert(0) += n;
+            }
+        }
+        wider
+    })
+}
+
+fn is_around(cell: Cell, middle: Cell) -> bool {
+    (0..3).all(|k| cell[k].abs_diff(middle[k]) <= 1)
+}
+
+/// Objets qui ont un petit triangle dans l'une de ces cases.
+fn small_objects(scene: &Scene, wanted: impl Fn(Cell) -> bool) -> BTreeSet<u64> {
     let mut objects = BTreeSet::new();
     for i in &scene.instances {
         let mesh = &scene.meshes[i.mesh as usize];
         let axes = axes(i);
-        if (0..mesh.triangles.len()).any(|t| small_cell(&corners(mesh, i, &axes, t)) == Some(cell))
-        {
+        let small = |t| small_cell(&corners(mesh, i, &axes, t));
+        if (0..mesh.triangles.len()).any(|t| small(t).is_some_and(&wanted)) {
             objects.insert(i.object_id);
         }
     }
-    Err(DscolError::TooDense {
-        objects: objects.into_iter().collect(),
-        count: count as usize,
-    })
+    objects
 }
 
 type Point = [f64; 3];
@@ -140,18 +193,59 @@ fn weight(list: &[Large]) -> usize {
 struct LargeTriangles<'a> {
     scene: &'a Scene,
     axes: Vec<[Point; 3]>,
+    /// Petits triangles autour de chaque case, puis le plus grand nombre par cube de 2, 4, 8…
+    /// cases de côté.
+    small: Vec<Counts>,
+    most_small: usize,
+    /// Écartés du découpage, et le plus qu'il puisse y en avoir au même endroit.
+    apart: Vec<Large>,
+    spread: usize,
     checks: usize,
-    limit: usize,
 }
 
 impl<'a> LargeTriangles<'a> {
-    fn new(scene: &'a Scene) -> Self {
+    fn new(scene: &'a Scene, small: Counts, most_small: usize) -> Self {
+        let mut small = vec![small];
+        while small.len() <= LEVELS {
+            let mut wider = Counts::default();
+            for (cell, n) in &small[small.len() - 1] {
+                let most = wider.entry(cell.map(|c| c >> 1)).or_insert(0);
+                *most = (*most).max(*n);
+            }
+            small.push(wider);
+        }
         Self {
             scene,
             axes: scene.instances.iter().map(axes).collect(),
+            small,
+            most_small,
+            apart: vec![],
+            spread: 0,
             checks: 0,
-            limit: MAX_LARGE_IN_CELL,
         }
+    }
+
+    /// Assez peu pour que ni une case ni un bloc ne puisse dépasser sa limite.
+    fn fits(&self, list: &[Large], small: usize) -> bool {
+        let count = weight(list) + self.spread;
+        count <= MAX_LARGE_IN_CELL && count + small <= MAX_AROUND
+    }
+
+    /// Le plus de petits triangles autour d'une case de ce cube.
+    fn small_in(&self, center: Point, half: f64) -> usize {
+        let level = (0..=LEVELS).find(|k| half <= CELL_M / 2.0 * f64::from(1u32 << k));
+        level.map_or(self.most_small, |k| {
+            let cube = center.map(|x| (x / (2.0 * half)).floor() as i32);
+            self.small[k].get(&cube).copied().unwrap_or(0) as usize
+        })
+    }
+
+    fn touches(&self, t: Large, center: Point, half: f64) -> bool {
+        if t.0 != CAPSULE {
+            return overlaps(&self.corners(t), center, half);
+        }
+        let c = &self.scene.capsules[t.1 as usize];
+        overlaps(&[c.ends[0], c.ends[1], c.ends[1]], center, half + c.radius)
     }
 
     fn corners(&self, (i, t): Large) -> [Point; 3] {
@@ -177,58 +271,112 @@ impl<'a> LargeTriangles<'a> {
     }
 
     fn check(mut self, list: Vec<Large>) -> Result<(), DscolError> {
-        if weight(&list) <= MAX_LARGE_IN_CELL {
+        if self.fits(&list, self.most_small) {
             return Ok(());
         }
-        let (list, spread) = self.crowded(list);
-        self.limit = MAX_LARGE_IN_CELL - spread;
         let far = list.iter().fold(CELL_M, |far, &t| {
             let [low, high] = self.bounds(t);
             low.iter().chain(&high).fold(far, |far, x| far.max(x.abs()))
         });
+        if far > MAX_EXTENT_M {
+            return Err(DscolError::TooLong);
+        }
+        let list = self.crowded(list);
         // Cube centré sur l'origine : ses moitiés successives tombent sur les cases de 25 cm.
         let mut half = CELL_M;
-        while half < far {
+        while half < far + REACH_M {
             half *= 2.0;
         }
         self.split([0.0; 3], half, list)
     }
 
-    /// Écarte les tailles de triangle bien réparties, et rend le plus qu'elles puissent mettre
-    /// ensemble dans une case. Un triangle de taille `s` qui touche une case a son centre dans
-    /// l'une des 8 cases de côté `s` les plus proches.
-    fn crowded(&self, list: Vec<Large>) -> (Vec<Large>, usize) {
-        let mut counts: [Counts; 32] = Default::default();
+    /// Écarte les tailles de triangle bien réparties, et note le plus qu'elles puissent mettre
+    /// ensemble dans un bloc de côté `b`. Un triangle de taille `s` qui touche un bloc a son
+    /// centre dans un cube de côté `s + b`, donc dans 8 cases de ce côté au plus.
+    fn crowded(&mut self, list: Vec<Large>) -> Vec<Large> {
         let classes: Vec<_> = list
             .iter()
             .map(|&t| {
                 let [low, high] = self.bounds(t);
-                let class = class(&[low, high]);
-                let side = 2.0 * CELL_M * f64::from(1u32 << class);
-                let cell = [0, 1, 2].map(|k| ((low[k] + high[k]) / side).floor() as i32);
-                *counts[class].entry(cell).or_insert(0) += weight(&[t]) as u32;
-                class as u8
+                let middle = [0, 1, 2].map(|k| low[k] + high[k]);
+                let size = extent(&[low, high]);
+                (middle, size, class(size) as u8)
             })
             .collect();
-        let most = |c: &Counts| 8 * c.values().max().copied().unwrap_or(0) as usize;
+        let mut largest = [0.0f64; 32];
+        for (_, size, class) in &classes {
+            let largest = &mut largest[*class as usize];
+            *largest = largest.max(*size);
+        }
+        let mut counts: [Counts; 32] = Default::default();
+        for (&t, (middle, _, class)) in list.iter().zip(&classes) {
+            let class = *class as usize;
+            // Un peu plus : l'arrondi ne doit pas faire manquer un triangle.
+            let side = 1.001 * (largest[class] + CELL_M + 2.0 * REACH_M);
+            let cell = middle.map(|x| (x / (2.0 * side)).floor() as i32);
+            *counts[class].entry(cell).or_insert(0) += weight(&[t]) as u32;
+        }
+        let most = |c: &Counts| {
+            let alone = c.values().max().copied().unwrap_or(0) as usize;
+            // Inutile de réunir les cases si une seule dépasse déjà.
+            if alone > MAX_LARGE_IN_CELL {
+                return alone;
+            }
+            blocks(c, 0..=1).values().max().copied().unwrap_or(0) as usize
+        };
         let mut order: Vec<_> = counts.iter().map(most).zip(0u8..).collect();
         order.sort_unstable();
+        self.spread = order.iter().map(|(most, _)| most).sum();
+        if self.fits(&[], self.most_small) {
+            return vec![];
+        }
         let (mut spread, mut dropped) = (0, [false; 32]);
         for (most, class) in order {
-            if spread + most > MAX_LARGE_IN_CELL / 2 {
+            if spread + most > MAX_SPREAD {
                 break;
             }
             spread += most;
             dropped[class as usize] = true;
         }
-        let kept = list.into_iter().zip(classes);
-        let kept = kept.filter(|(_, class)| !dropped[*class as usize]);
-        (kept.map(|(t, _)| t).collect(), spread)
+        self.spread = spread;
+        let (apart, kept): (Vec<_>, Vec<_>) = list
+            .into_iter()
+            .zip(classes)
+            .partition(|(_, (_, _, class))| dropped[*class as usize]);
+        self.apart = apart.into_iter().map(|(t, _)| t).collect();
+        kept.into_iter().map(|(t, _)| t).collect()
     }
 
-    /// `list` : ce qui touche le cube de centre `center` et de demi-côté `half`.
+    /// Une seule case : `list` est ce qui touche son bloc. Ici, le compte est exact.
+    fn cell(&mut self, center: Point, mut list: Vec<Large>) -> Result<(), DscolError> {
+        self.checks += self.apart.len() + list.len();
+        let half = CELL_M / 2.0;
+        let apart = self.apart.iter().copied();
+        list.extend(apart.filter(|t| self.touches(*t, center, half + REACH_M)));
+        let cell = center.map(|x| (x / CELL_M).floor() as i32);
+        let small = self.small_in(center, half);
+        let mut objects = BTreeSet::new();
+        let mut count = list.len() + small;
+        if weight(&list) + small > MAX_AROUND {
+            objects = small_objects(self.scene, |c| is_around(c, cell));
+        } else {
+            list.retain(|t| self.touches(*t, center, half));
+            count = list.len();
+            if weight(&list) <= MAX_LARGE_IN_CELL {
+                return Ok(());
+            }
+        }
+        objects.extend(list.iter().map(|t| self.object(*t)));
+        Err(DscolError::TooDense {
+            objects: objects.into_iter().collect(),
+            count,
+        })
+    }
+
+    /// `list` : ce qui touche le cube de centre `center` et de demi-côté `half`, élargi de
+    /// [`REACH_M`].
     fn split(&mut self, center: Point, half: f64, list: Vec<Large>) -> Result<(), DscolError> {
-        if weight(&list) <= self.limit {
+        if self.fits(&list, self.small_in(center, half)) {
             return Ok(());
         }
         self.checks += list.len() / SORTED_PER_CHECK;
@@ -236,11 +384,7 @@ impl<'a> LargeTriangles<'a> {
             return Err(DscolError::TooLong);
         }
         if 2.0 * half <= CELL_M {
-            let objects: BTreeSet<_> = list.iter().map(|t| self.object(*t)).collect();
-            return Err(DscolError::TooDense {
-                objects: objects.into_iter().collect(),
-                count: list.len(),
-            });
+            return self.cell(center, list);
         }
         let quarter = half / 2.0;
         let middle = |child: usize| {
@@ -257,23 +401,20 @@ impl<'a> LargeTriangles<'a> {
         let mut checks = 0;
         for t in list {
             let [low, high] = self.bounds(t);
-            let sides = [0, 1, 2].map(|k| [low[k] <= center[k], high[k] >= center[k]]);
+            let sides = [0, 1, 2].map(|k| {
+                [
+                    low[k] <= center[k] + REACH_M,
+                    high[k] >= center[k] - REACH_M,
+                ]
+            });
             let touched = |child: usize| (0..3).all(|k| sides[k][child >> k & 1]);
             let alone = sides.iter().all(|s| s[0] != s[1]);
-            let crosses = |center: Point| {
-                if t.0 == CAPSULE {
-                    let c = &self.scene.capsules[t.1 as usize];
-                    let ends = [c.ends[0], c.ends[1], c.ends[1]];
-                    return overlaps(&ends, center, quarter + c.radius);
-                }
-                overlaps(&self.corners(t), center, quarter)
-            };
             for (child, list) in children.iter_mut().enumerate() {
                 if !touched(child) {
                     continue;
                 }
                 checks += usize::from(!alone);
-                if alone || crosses(middle(child)) {
+                if alone || self.touches(t, middle(child), quarter + REACH_M) {
                     list.push(t);
                 }
             }
@@ -312,13 +453,16 @@ fn overlaps(corners: &[Point; 3], center: Point, half: f64) -> bool {
 }
 
 /// Taille d'un grand triangle : 1 jusqu'à deux cases, 2 jusqu'à quatre, et ainsi de suite.
-fn class([low, high]: &[Point; 2]) -> usize {
-    let size = (0..3).fold(0.0, |s: f64, k| s.max(high[k] - low[k]));
+fn class(size: f64) -> usize {
     let mut class = 1;
     while CELL_M * f64::from(1u32 << class) <= size && class < 31 {
         class += 1;
     }
     class
+}
+
+fn extent([low, high]: &[Point; 2]) -> f64 {
+    (0..3).fold(0.0, |s: f64, k| s.max(high[k] - low[k]))
 }
 
 /// Images des axes locaux, échelle comprise.

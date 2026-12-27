@@ -45,15 +45,15 @@ fn scene(mesh: Mesh, instances: Vec<Instance>) -> Scene {
 /// Deux objets acceptables seuls peuvent être trop fins ensemble, y compris au chargement.
 #[test]
 fn stacked_objects_are_counted_together() {
-    // 25 cm / 2,5 cm : 200 triangles par case.
-    let one = scene(sheet(40, 0.025), vec![place(7, [0.0, 0.0, 0.01], 1.0)]);
+    // 75 cm / 6,25 cm : 288 triangles à portée du drone.
+    let one = scene(sheet(40, 0.0625), vec![place(7, [0.0, 0.0, 0.01], 1.0)]);
     assert_eq!(one.check_cost(), Ok(()));
     let mut two = one.clone();
     two.instances.push(place(9, [0.0, 0.0, 0.05], 1.0));
     match Scene::from_bytes(&two.to_bytes()) {
         Err(DscolError::TooDense { objects, count }) => {
             assert_eq!(objects, [7, 9]);
-            assert!(count > 256, "{count}");
+            assert_eq!(count, 576);
         }
         other => panic!("{other:?}"),
     }
@@ -191,4 +191,86 @@ fn stacked_cables_are_refused_and_named() {
     }
     assert_eq!(cables(20, 0.0).check_cost(), Ok(()));
     assert_eq!(cables(5_000, 0.1).check_cost(), Ok(()));
+}
+
+/// Cube fermé de côté `size`.
+fn cube(size: f32) -> Mesh {
+    let vertices = (0..8)
+        .map(|k| [0, 1, 2].map(|a| (k >> a & 1) as f32 * size))
+        .collect();
+    let quads = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let halves = quads
+        .iter()
+        .flat_map(|[a, b, c, d]| [[*a, *b, *c], [*a, *c, *d]]);
+    Mesh {
+        vertices,
+        triangles: halves.collect(),
+        triangle_materials: vec![0; 12],
+    }
+}
+
+/// `per` cubes dans chaque case d'un bloc de 6 cases de côté.
+fn crowd(per: u32, size: f32) -> Scene {
+    let at = (0..216 * per).map(|k| {
+        let (cell, n) = (k / per, f64::from(k % per));
+        let [x, y, z] = [cell % 6, cell / 6 % 6, cell / 36].map(|i| f64::from(i) * 0.25 + 0.05);
+        place(u64::from(k) + 1, [x + 0.001 * n, y, z], 1.0)
+    });
+    scene(cube(size), at.collect())
+}
+
+/// Le drone couvre plusieurs cases : chacune peut être acceptable, pas leur ensemble.
+#[test]
+fn neighbouring_cells_are_counted_together() {
+    // 27 cases de 12 petits triangles, puis de 24.
+    assert_eq!(crowd(1, 0.05).check_cost(), Ok(()));
+    match crowd(2, 0.05).check_cost() {
+        Err(DscolError::TooDense { objects, count }) => {
+            assert_eq!((objects.len(), count), (54, 648));
+        }
+        other => panic!("{other:?}"),
+    }
+    // Des petits et des grands, chacun sous la limite.
+    let mut both = crowd(1, 0.05);
+    let tall = |k: u32| Mesh {
+        vertices: vec![[0.0, 0.0, 0.0], [0.0, 1.5, 0.0], [0.0, 1.5, 1.5 + k as f32]],
+        triangles: vec![[0, 1, 2]],
+        triangle_materials: vec![0],
+    };
+    for k in 0..60 {
+        both.meshes.push(tall(k));
+        let mut i = place(
+            1_000 + u64::from(k),
+            [0.6 + 0.001 * f64::from(k), 0.0, 0.0],
+            1.0,
+        );
+        i.mesh = k + 1;
+        both.instances.push(i);
+    }
+    match both.check_cost() {
+        Err(DscolError::TooDense { objects, count }) => {
+            assert!(objects.iter().any(|o| *o < 1_000) && objects.iter().any(|o| *o >= 1_000));
+            assert!(count > 350, "{count}");
+        }
+        other => panic!("{other:?}"),
+    }
+    both.instances.truncate(216 + 10);
+    assert_eq!(both.check_cost(), Ok(()));
+}
+
+/// Une étendue sans fin ne se découpe pas : refus, sans déborder la pile.
+#[test]
+fn an_endless_scene_is_refused() {
+    for scale in [1e9, 1e300] {
+        let mut s = hedges(200, |k| [k as f64, 0.0, 0.0]);
+        s.instances.iter_mut().for_each(|i| i.scale = scale);
+        assert_eq!(s.check_cost(), Err(DscolError::TooLong), "{scale}");
+    }
 }
