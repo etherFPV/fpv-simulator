@@ -25,7 +25,7 @@ lancer() {
   for p in nss nspr; do
     [ -e "$RACINE/.nix/$p" ] || nix build "nixpkgs#$p.out" --out-link "$RACINE/.nix/$p"
   done
-  UE_EXTRA_LIBS="$RACINE/.nix/nss/lib:$RACINE/.nix/nspr/lib" "${ISOLER[@]}" steam-run bash -c \
+  UE_EXTRA_LIBS="$RACINE/.nix/nss/lib:$RACINE/.nix/nspr/lib" "${LIMITE[@]}" "${ISOLER[@]}" steam-run bash -c \
     'export LD_LIBRARY_PATH="$UE_EXTRA_LIBS:$LD_LIBRARY_PATH"; exec "$@"' _ \
     "$UE_ROOT/Engine/Binaries/Linux/UnrealEditor" "$PROJET" "$@"
 }
@@ -37,9 +37,12 @@ preparer() {
   COMMUN=(-unattended -nosplash -stdout -FullStdOutLogOutput '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$RACINE/travail/unreal/ddc")
 }
 # Vol automatique. Carte son factice : le son est calculé, mais personne ne l'entend.
+# Chaque vol a son dossier de fichiers : plusieurs jeux volent ensemble. Le jeu s'arrête seul
+# après 180 s ; au-delà de 300 s il est figé, et arrêté ici pour rendre le verrou.
 vol_essai() {
+  local LIMITE=(timeout -k 10 300)
   SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1280 -ResY=720 -DroneDemo \
-    "-DroneCapture=$J/vol.png" "${COMMUN[@]}" "$@" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    "-DroneCapture=$J/vol.png" "-DroneDossier=$J/jeu" "${COMMUN[@]}" "$@" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
 }
 # Son produit, portique passé, mur touché en vol (pas le sol), et choc à moins de 1 cm de la
 # surface visible.
@@ -65,6 +68,7 @@ generer() {
   "$RACINE/rust/target/release/drone-map" generate essai --workspace "$CARTES/$1" | cut -f2
 }
 ISOLER=()
+LIMITE=()
 # Un seul essai ou une seule compilation à la fois, toutes copies réunies : `essai-menus` crée une
 # manette virtuelle, qui prendrait les commandes d'un autre vol automatique.
 case "${1:-}" in

@@ -40,6 +40,14 @@ bool FliesAlone()
 	return FParse::Param(Line, TEXT("DroneDemo")) || FParse::Param(Line, TEXT("DroneRendu")) || FParse::Param(Line, TEXT("DroneLatence"));
 }
 
+/** Dossier des fichiers écrits pendant un vol. Un vol d'essai donne le sien par -DroneDossier= :
+ * plusieurs jeux lancés ensemble n'écrivent alors jamais dans le même. */
+FString FlightFolder(const TCHAR* Name)
+{
+	FString Own;
+	return FParse::Value(FCommandLine::Get(), TEXT("DroneDossier="), Own) && !Own.IsEmpty() ? Own / Name : InProject(*(FString(TEXT("Saved/DroneSim/")) + Name));
+}
+
 /** Une option qui vole directement. */
 bool FliesAtOnce()
 {
@@ -406,7 +414,7 @@ bool UDroneSimSubsystem::LoadLevel()
 		}
 		return Require(Api->load_map(Session, View->dscol, View->dscol_len, View->course, View->course_len, View->map_hash, &Request));
 	}
-	const FString Folder = InProject(TEXT("Saved/DroneSim/carte"));
+	const FString Folder = FlightFolder(TEXT("carte"));
 	FString Error;
 	if (!DroneSim::ExportMap(*GetWorld(), Folder, Error))
 	{
@@ -427,7 +435,7 @@ void UDroneSimSubsystem::Launch()
 {
 	const DsApi* Api = DroneSim::Api();
 	// Chaque drone garde ses propres réglages Betaflight.
-	const FString Workdir = InProject(TEXT("Saved/DroneSim/betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
+	const FString Workdir = FlightFolder(TEXT("betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
 	// Vol libre sans menu : dégâts réalistes.
 	const uint32 Damage = IsMenu() ? (uint32)Wanted.Damage : DS_DAMAGE_REALISTIC;
 	const uint32 First = FliesAlone() ? DS_INPUT_CALLER : DS_INPUT_RADIO;

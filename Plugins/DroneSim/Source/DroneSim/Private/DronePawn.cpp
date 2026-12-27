@@ -237,13 +237,23 @@ void ADronePawn::FollowRoute(const DsSeatState& S, double& Roll, double& Pitch, 
 /** Vol sans pilote, pour les essais : décollage, premier portique, puis le mur du fond. */
 void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 {
+	// Tout échec, avant ou pendant le vol, ferme le jeu : un vol d'essai ne reste jamais ouvert.
+	const double Real = GetWorld()->GetRealTimeSeconds();
+	if (Sim.HasFailed() || (!Sim.IsFlying() && Real > 20))
+	{
+		UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO %s : %s"), Sim.IsFlying() ? TEXT("vol arrêté") : TEXT("vol non lancé"), Sim.HasFailed() ? *Sim.GetFailure() : *Sim.GetMessage());
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+	// Durée maximale, en temps réel : chargement compris, un vol d'essai dure moins d'une minute.
+	if (Real > 180)
+	{
+		UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO vol trop long : %.0f s, arrêté"), Real);
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
 	if (!Sim.IsFlying())
 	{
-		if (Sim.HasFailed() || GetWorld()->GetRealTimeSeconds() > 20)
-		{
-			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_DEMO vol non lancé : %s"), Sim.HasFailed() ? *Sim.GetFailure() : *Sim.GetMessage());
-			FPlatformMisc::RequestExit(false);
-		}
 		return;
 	}
 	const DsSeatState& S = Sim.GetState();
