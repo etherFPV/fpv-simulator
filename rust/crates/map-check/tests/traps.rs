@@ -281,6 +281,7 @@ fn free_flight_is_declared_and_its_start_is_checked() {
         let mut map = oval();
         map["course"]["laps"] = 0.into();
         map["course"]["passes"] = json!([]);
+        map["course"]["elements"] = json!([gate("g1", 35.0, 15.0, 0.0)]);
         spoil(&mut map);
         judged(&map, &drone("5inch-6s"))
     };
@@ -293,4 +294,40 @@ fn free_flight_is_declared_and_its_start_is_checked() {
     assert!(c.report.passed(), "{}", listed(&c));
     assert_eq!(c.report.problems[0].check, Check::Cable);
     assert!(!judged(&oval(), &drone("5inch-6s")).report.free_flight);
+}
+
+/// La publication refuse cette carte : le contrôle ne doit pas la laisser passer sans le dire.
+#[test]
+fn a_lost_override_is_told() {
+    let mut map = oval();
+    map["overrides"] = json!([{ "id": "o", "op": "remove", "target": "fil/absent" }]);
+    let c = judged(&map, &drone("5inch-6s"));
+    assert_eq!(errors(&c), [(Check::Override, "fil/absent")]);
+}
+
+/// Sans parcours, un mauvais portique n'arrête rien, mais il se dit.
+#[test]
+fn free_flight_warns_about_its_gates() {
+    let told = |elements: Value| {
+        let mut map = oval();
+        map["course"]["laps"] = 0.into();
+        map["course"]["passes"] = json!([]);
+        map["course"]["elements"] = elements;
+        let c = judged(&map, &drone("5inch-6s"));
+        assert!(c.report.passed(), "{}", listed(&c));
+        let all = c.report.problems.into_iter();
+        all.map(|p| (p.check, p.object)).collect::<Vec<_>>()
+    };
+    let good = gate("g1", 35.0, 15.0, 0.0);
+    let mut small = good.clone();
+    small["width_m"] = 0.3.into();
+    let mut buried = good.clone();
+    buried["center_height_m"] = 0.1.into();
+    assert_eq!(told(json!([good])), []);
+    for bad in [small, buried] {
+        assert_eq!(told(json!([bad])), [(Check::Opening, "course/g1".into())]);
+    }
+    // Plusieurs portiques et aucun passage : peut-être un oubli.
+    let two = json!([good, gate("g2", 60.0, 15.0, 0.0)]);
+    assert_eq!(told(two), [(Check::Empty, "course".into())]);
 }
