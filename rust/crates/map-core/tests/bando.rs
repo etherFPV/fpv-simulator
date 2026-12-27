@@ -863,6 +863,8 @@ fn impossible_options_are_refused_at_their_place() {
         // 3,5 m d'étage moins 25 cm de dalle : pas de place pour un linteau.
         (window(1.5, 2.4, 0.9, 1.0), "windows[0].height_m"),
         (window(1.5, 1.5, 0.8, 0.0), "windows[0].share"),
+        // Trop haut pour toute fenêtre : c'est le bord bas qui est en cause.
+        (window(1.5, 1.5, 6.0, 1.0), "windows[0].bottom_m"),
         (
             json!({ "shafts": [{ "bay": [4, 0], "slabs": [0, 1] }] }),
             "shafts[0].bay",
@@ -887,5 +889,66 @@ fn impossible_options_are_refused_at_their_place() {
             e.to_string().contains(&format!("layers[1].params.{place}")),
             "{place} : {e}"
         );
+    }
+}
+
+/// Rien ne flotte dans un puits, à aucun de ses étages.
+#[test]
+fn nothing_stands_over_a_shaft() {
+    let params = json!({ "floors": 4, "holes": 0, "props": 1, "stairs": null,
+        "shafts": [{ "bay": [1, 1], "slabs": [0, 2] }] });
+    let b = made(&map(flat(), &[hangar(params)]));
+    let props = |bay: &str| {
+        let on = |k: &&String| {
+            ["fut", "pneu", "tuyau"]
+                .iter()
+                .any(|p| k.contains(&format!("{bay}/{p}")))
+        };
+        b.objects.values().filter(on).count()
+    };
+    assert!(props("e0/t1_1") > 0, "le sol du puits porte des objets");
+    for floor in 1..4 {
+        assert_eq!(props(&format!("e{floor}/t1_1")), 0, "étage {floor}");
+        assert!(
+            props(&format!("e{floor}/t2_1")) > 0,
+            "étage {floor}, à côté"
+        );
+    }
+}
+
+/// Escaliers et objets suivent la hauteur choisie pour leur étage.
+#[test]
+fn stairs_and_props_follow_the_chosen_heights() {
+    let heights = [5.0, 3.2, 4.4];
+    let params = json!({ "floors": 3, "holes": 0, "props": 1, "floor_heights_m": heights });
+    let b = made(&map(flat(), &[hangar(params)]));
+    let all = triangles(&b);
+    let mut foot = 0.0;
+    for (floor, height) in heights.into_iter().enumerate() {
+        let near = |got: f64, wanted: f64, what: &str| {
+            assert!(
+                (got - wanted).abs() < 2e-3,
+                "{what}, étage {floor} : {got} au lieu de {wanted}"
+            );
+        };
+        let span = |key: String| {
+            let z = all[key.as_str()].iter().flatten().map(|v| v[2]);
+            [
+                z.clone().fold(f64::MAX, f64::min),
+                z.fold(f64::MIN, f64::max),
+            ]
+        };
+        let [low, high] = span(format!("hangar/e{floor}/t0_0/escalier"));
+        near(low, foot, "pied de l'escalier");
+        near(high, foot + height, "haut de l'escalier");
+        near(span(format!("hangar/e{floor}/t2_1/fut0"))[0], foot, "fût");
+        // La conduite pend 5 cm sous la dalle.
+        let line = format!("hangar/e{floor}/conduite");
+        let mut hung = all.keys().filter(|k| k.starts_with(&line)).peekable();
+        assert!(hung.peek().is_some(), "aucune conduite à l'étage {floor}");
+        for key in hung {
+            near(span((*key).into())[1], foot + height - 0.25 - 0.05, key);
+        }
+        foot += height;
     }
 }

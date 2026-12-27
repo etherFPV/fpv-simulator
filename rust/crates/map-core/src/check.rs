@@ -340,7 +340,14 @@ fn bando_options(p: &BandoParams, path: &str) -> Result {
             MIN_WINDOW_M..=widest,
             &format!("{parent}width_m"),
         )?;
-        let highest = clear - MIN_JAMB_M - w.bottom_m;
+        // Le bord bas d'abord : trop haut, aucune hauteur de fenêtre ne conviendrait.
+        let room = clear - MIN_JAMB_M;
+        within(
+            w.bottom_m,
+            0.0..=mm(room - MIN_WINDOW_M),
+            &format!("{parent}bottom_m"),
+        )?;
+        let highest = mm(room - w.bottom_m);
         within(
             w.height_m,
             MIN_WINDOW_M..=highest,

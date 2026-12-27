@@ -186,10 +186,12 @@ pub struct BandoParams {
     pub props: f64,
     /// Travée de l'escalier ; `null` pour aucun.
     pub stairs: Option<[u32; 2]>,
-    /// Tailles des fenêtres de façade, tirées selon leur part. Vide : 2,4 × 1,6 m.
+    /// Tailles des fenêtres de façade, tirées selon leur part, 8 au plus. Vide : 2,4 × 1,6 m.
+    /// `bottom_m` + `height_m` : au plus l'étage le plus bas moins 0,35 m.
+    /// `width_m` : au plus `bay_m` moins 0,6 m.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<WindowSize>,
-    /// Puits : travées ouvertes sur plusieurs étages.
+    /// Puits : travées ouvertes sur plusieurs étages, 16 au plus.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shafts: Vec<Shaft>,
     /// Hauteur de chaque étage, de bas en haut. Vide : `floor_height_m` partout.

@@ -18,7 +18,8 @@ const WALL_M: f64 = 0.2;
 const STAIR_WIDTH_M: f64 = 1.2;
 /// Place libre au pied et en haut de l'escalier.
 const LANDING_M: f64 = 0.5;
-/// Fenêtres et portes font au moins 1,5 m : le contrôle standard les accepte.
+/// Fenêtre d'un bâtiment sans `windows`, et porte : 1,5 m au moins, donc acceptées par le contrôle
+/// standard. Une taille demandée par `windows` peut être plus petite.
 const WINDOW: Opening = Opening {
     width_m: 2.4,
     height_m: 1.6,
