@@ -133,7 +133,8 @@ fn damage(f: &File, d: &DamageParams) -> Check {
     }
     above("damage.blade_share", d.blade_share, 0.0, 1.0)?;
     within("damage.frame_share", d.frame_share, 0.0, 1.0)?;
-    within("damage.shock_gap_s", d.shock_gap_s, 0.001, 1.0)?;
+    // Le point de reprise garde cette attente sur un octet, en millisecondes : 255 au plus.
+    within("damage.shock_gap_s", d.shock_gap_s, 0.001, 0.25)?;
 
     let mut total = 0.0;
     for (i, z) in d.zones.iter().enumerate() {

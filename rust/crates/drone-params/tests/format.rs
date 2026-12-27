@@ -146,6 +146,12 @@ fn bad_damage_names_the_field() {
             "zone[0].pos_m",
         ),
         ("mass_kg = 0.210", "mass_kg = 0.69", "damage.zone"),
+        // Le point de reprise garde l'attente d'un choc sur un octet, en millisecondes.
+        (
+            "shock_gap_s = 0.020",
+            "shock_gap_s = 0.300",
+            "damage.shock_gap_s",
+        ),
         // Possible en masse, mais il ne resterait plus d'inertie au drone sans elle.
         (
             "half_m = [0.036, 0.018, 0.013]\nmass_kg = 0.210",

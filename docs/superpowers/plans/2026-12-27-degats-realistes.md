@@ -127,6 +127,10 @@ Point de reprise : 250 mots sur 256 (34 de plus). **Il ne reste que 6 mots** : l
 
 Sources cherchées (27/12/2026) sur la casse des pales de petits drones : aucun seuil publié trouvé. Lus en contexte : hélice déformable Tombo (arXiv 2202.07177), quadrimoteur souple et choc d'une barre sur une pale (arXiv 2511.05426), dégâts d'hélice définis comme perte de poussée (arXiv 2310.13091). Tous les seuils restent « estimés, non calés ».
 
+Deux résultats du tableau à ne pas prendre pour réalistes :
+- **10 m/s à 45° : le drone repart pilotable** (4 vols sur 4 à la relecture) alors qu'une hélice ne garde qu'une pale. Le balourd est alors d'environ 87 N pour un drone de 7 N : un vrai drone serait très probablement impilotable. Cause supposée : le châssis du calcul est rigide, la vibration ne trouble donc ni les capteurs ni la tenue des bras. Peu plausible, non calé.
+- **« Plaqué contre le mur »** (8 vols sur 8 avec un frottement de 0,5 ; le drone tombe 4 fois sur 4 avec 0,1) : le résultat dépend d'un frottement non calé.
+
 Limites connues : un coup de pale au plus par milliseconde (au-delà de 2 000 rad/s environ, des passages sont perdus) ; pendant la traversée, le drone calculé est déjà arrêté au bord du disque ; le frottement d'une hélice qui tourne contre un mur n'use ni ne freine l'hélice (conception, « usure lente », reporté).
 
 ## Ordre de travail : ce qui a été fait autrement
