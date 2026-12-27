@@ -24,6 +24,8 @@ pub enum Check {
     /// Marge dans un portique ou une ouverture.
     PassageClearance,
     GroundClearance,
+    /// Portique qui en traverse un autre.
+    Overlap,
     /// Deux passages qui se suivent au même endroit.
     Spacing,
     /// Virage impossible sans trop ralentir.

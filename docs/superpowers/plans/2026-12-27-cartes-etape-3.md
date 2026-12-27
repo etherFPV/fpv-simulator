@@ -15,7 +15,7 @@
 ```rust
 // map-format : le rapport appartient au format du paquet (validation.json).
 pub enum Level { Error, Warning }
-pub enum Check { Empty, Length, Opening, Clearance, PassageClearance, GroundClearance, Spacing,
+pub enum Check { Empty, Length, Opening, Clearance, PassageClearance, GroundClearance, Overlap, Spacing,
                  Turn, Hidden, OutOfView, StartGround, StartSpace, Duration, Cable }
 pub struct Problem { check: Check, level: Level, object: String, position_m: [f64; 3],
                      measured: f64, allowed: f64, unit: String, message: String }
@@ -36,10 +36,11 @@ pub fn check(document: &Document, build: &Build, drone: &Drone) -> Checked;
 // map-render
 pub enum View { Plan, Section { z_m: f64 }, Iso { azimuth_deg: f64 }, Fpv { pass: usize } }
 pub fn default_views(build: &Build, checked: &Checked) -> Vec<View>;
-pub fn sheet(build: &Build, checked: &Checked, views: &[View], title: &str) -> Result<Vec<u8>, RenderError>; // PNG
+pub fn sheet(document: &Document, build: &Build, checked: &Checked, views: &[View], title: &str) -> Result<Vec<u8>, RenderError>; // PNG
 
 // map-cli, workspace.rs
-Workspace::check(&self, id, rev: Option<u32>, drone: &DroneParams) -> Result<(Build, Checked)>
+Workspace::check(&self, id, rev: Option<u32>, drone: &DroneParams) -> Result<(u32, Document, Build, Checked)>
+Workspace::render(&self, id, rev: Option<u32>, drone: &DroneParams) -> Result<Vec<u8>>   // PNG
 Workspace::publish(.., drone: Option<&DroneParams>)   // erreur : VALIDATION_FAILED
 ```
 
@@ -52,7 +53,10 @@ Workspace::publish(.., drone: Option<&DroneParams>)   // erreur : VALIDATION_FAI
 | Le tracé suit l'axe de chaque portique, et prend le virage le plus doux des deux côtés | Simple à prévoir pour l'auteur ; deux portiques alignés donnent une ligne droite | Autre direction dans une fonction |
 | Durée demandée plus courte que le tracé, de plus de 10 % : erreur ; plus longue : avertissement | On peut voler moins vite, jamais plus vite que les limites. La conception ne prévoit qu'un avertissement | Un niveau à changer |
 | Deux passages de suite à moins d'un diamètre de drone : erreur [supposé] | Aucun tracé n'existe entre eux | Une constante |
+| Ouverture en pente : la hauteur qui reste au-dessus du sol, mesurée tous les 25 cm sur la largeur, doit garder l'ouverture minimale | Le milieu peut être libre et un coin sous terre ; aucun seuil nouveau | Une constante |
+| Un portique qui en traverse un autre, ou à moins de 10 cm dans le même plan [supposé] : erreur, même hors du parcours | Objets presque confondus, et coûteux au contact | Une constante |
 | Publier sans `--drone` reste permis, « non contrôlé » ; avec `--drone`, une erreur bloque | Vol libre et cartes d'essai | Rendre l'option obligatoire |
+| Le vol d'essai suit le tracé à 70 % de la vitesse estimée, en mode Angle, sans tourner le nez | Ce mode s'arrête à 60°, juste l'inclinaison que demandent les 2 g du profil standard. À 100 %, le pilote automatique touche un portique : la vitesse estimée n'est pas prouvée | Pilote en mode Acro |
 | Figure : entre deux passages, si l'un plonge à 45° ou plus, ou s'ils sont opposés et l'un au-dessus de l'autre [supposé] | Le document n'a pas de champ pour la dire | Un champ dans le document |
 
 ## Erreurs trouvées dans la conception
@@ -80,13 +84,13 @@ Workspace::publish(.., drone: Option<&DroneParams>)   // erreur : VALIDATION_FAI
 - [x] Même rapport à chaque passage ; carte de 300 × 200 m en moins de 5 s.
 
 ### Tâche 4 : images, `map-render`
-- [ ] Plan avec échelle, nord, noms, vitesse en couleur, problèmes numérotés ; coupe, vue isométrique, caméra de vol. Quatre vues en moins de 5 s.
+- [x] Plan avec échelle, nord, noms, vitesse en couleur, problèmes numérotés ; coupe, vue isométrique, caméra de vol. Quatre vues en moins de 5 s.
 
 ### Tâche 5 : `drone-map check`, `render`, `publish --drone`
-- [ ] Verdict sur les trois cartes livrées, dont les fichiers ne changent pas.
+- [x] Verdict sur les trois cartes livrées, dont les fichiers ne changent pas : `anneau-10` passe pour les deux 5 pouces ; `bando` refusé, le tracé traverse le hangar et un câble ; `piece` refusée pour les trois drones.
 
 ### Tâche 6 : vol du parcours contrôlé
-- [ ] `drone-headless parcours CARTE` : tous les passages, dans l'ordre et le bon sens, sans choc, avec le vrai Betaflight. Ajouté au contrôle complet.
+- [x] `drone-headless parcours CARTE` : tous les passages, dans l'ordre et le bon sens, sans choc, avec le vrai Betaflight. Ajouté au contrôle complet.
 
 ### Fin
 - [ ] `scripts/verifier.sh complet`.

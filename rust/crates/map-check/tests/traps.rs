@@ -2,7 +2,7 @@
 mod common;
 
 use common::{drone, errors, gate, judged, listed};
-use map_core::ENGINE;
+use map_core::{Document, ENGINE, confirm_overrides};
 use map_format::{Check, Level};
 use serde_json::{Value, json};
 
@@ -105,7 +105,10 @@ const TRAPS: &[Trap] = &[
     (
         "portique à moitié enterré",
         |m| m["course"]["elements"][1]["center_height_m"] = 0.1.into(),
-        &[(Check::GroundClearance, "sol")],
+        &[
+            (Check::Opening, "course/g2"),
+            (Check::GroundClearance, "sol"),
+        ],
     ),
     (
         "portiques opposés à 1 m",
@@ -118,13 +121,19 @@ const TRAPS: &[Trap] = &[
         &[
             (Check::PassageClearance, "course/g2"),
             (Check::PassageClearance, "course/g3"),
+            (Check::Overlap, "course/g2"),
+            (Check::Overlap, "course/g3"),
             (Check::Turn, "course/g3"),
         ],
     ),
     (
         "portiques superposés",
         |m| m["course"]["elements"][2] = gate("g3", 60.0, 15.0, 0.0),
-        &[(Check::Spacing, "course/g3")],
+        &[
+            (Check::Overlap, "course/g2"),
+            (Check::Overlap, "course/g3"),
+            (Check::Spacing, "course/g3"),
+        ],
     ),
     (
         "portique caché derrière un pilier",
@@ -236,4 +245,72 @@ fn an_endless_course_is_refused_quickly() {
     let c = judged(&map, &drone("5inch-6s"));
     assert_eq!(errors(&c), [(Check::Length, "course")]);
     assert!(start.elapsed().as_secs_f64() < 2.0);
+}
+
+/// Sur une pente raide, le milieu du bord bas touche le sol et un coin est dessous.
+#[test]
+fn an_opening_partly_under_a_slope_is_refused() {
+    let on = |amp: f64| {
+        let mut map = oval();
+        map["seed"] = 15.into();
+        map["size_m"] = json!([140, 160]);
+        let relief = json!({ "amp_m": amp, "scale_m": 26 });
+        map["layers"] = json!([{ "id": "sol", "gen": "terrain.noise", "params": relief }]);
+        let mut low = gate("g2", 86.472, 115.848, 241.83);
+        low["center_height_m"] = 0.762.into();
+        low["width_m"] = 1.524.into();
+        low["opening_height_m"] = 1.524.into();
+        map["course"]["elements"][1] = low;
+        let c = judged(&map, &drone("5inch-6s"));
+        let mut all = c.report.problems.into_iter();
+        all.find(|p| p.check == Check::Opening && p.object == "course/g2")
+    };
+    let p = on(28.0).expect("coin sous terre");
+    assert!(p.measured < 1.3 && p.allowed == 1.5, "{p:?}");
+    assert_eq!(on(0.5), None);
+}
+
+/// Un portique qui en traverse un autre est refusé, même hors du parcours ; empilés ou côte à
+/// côte, non.
+#[test]
+fn gates_never_cross_each_other() {
+    let with = |x: f64, y: f64, z: f64, yaw: f64| {
+        let mut map = oval();
+        let mut extra = gate("plus", x, y, yaw);
+        extra["center_height_m"] = z.into();
+        map["course"]["elements"]
+            .as_array_mut()
+            .unwrap()
+            .push(extra);
+        let c = judged(&map, &drone("5inch-6s"));
+        let mut all = c.report.problems.iter();
+        all.any(|p| p.check == Check::Overlap)
+    };
+    let own = oval()["course"]["elements"][1].clone();
+    let z = own["center_height_m"].as_f64().unwrap();
+    let (w, h) = (
+        own["width_m"].as_f64().unwrap(),
+        own["opening_height_m"].as_f64().unwrap(),
+    );
+    assert!(with(60.0, 15.0, z, 90.0) && with(60.05, 15.0, z, 0.0));
+    assert!(with(60.0, 15.0 + w / 2.0, z, 60.0));
+    assert!(!with(60.0, 15.0, z + h, 0.0) && !with(60.0, 15.0 + w, z, 0.0));
+}
+
+/// Le générateur aplanit le terrain sous le départ ; une retouche peut encore ôter le plancher.
+#[test]
+fn a_start_without_its_floor_is_refused() {
+    let text = include_str!("../../../../maps/tests/maison-controle.json");
+    let mut house: Value = serde_json::from_str(text).unwrap();
+    let holed = json!([{ "id": "o", "op": "remove", "target": "maison/e0/p0/sol" }]);
+    house["overrides"] = holed;
+    let mut document = Document::from_json(&house.to_string()).unwrap();
+    confirm_overrides(&mut document).unwrap();
+    let house = serde_json::from_str(&document.to_json().unwrap()).unwrap();
+    let c = judged(&house, &drone("whoop-65-1s"));
+    assert!(
+        errors(&c).contains(&(Check::StartGround, "start")),
+        "{}",
+        listed(&c)
+    );
 }

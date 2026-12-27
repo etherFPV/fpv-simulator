@@ -14,6 +14,10 @@ use std::collections::BTreeMap;
 const MAX_PROBLEMS: usize = 200;
 /// Au-delà, deux bords d'un même objet ne forment plus une ouverture [supposé].
 const WIDEST_OPENING_M: f64 = 10.0;
+/// Pas de contrôle du sol le long du bord bas d'une ouverture.
+const EDGE_STEP_M: f64 = 0.25;
+/// Deux portiques plus proches que cela occupent la même place [supposé].
+const NEAR_M: f64 = 0.1;
 /// Profondeur cherchée sous le départ.
 const DEEP_M: f64 = 10.0;
 
@@ -37,6 +41,7 @@ pub fn check(document: &Document, build: &Build, drone: &Drone) -> Checked {
         found: BTreeMap::new(),
     };
     judge.openings();
+    judge.overlaps();
     judge.start();
     let line = match line(document, build, drone, &limits) {
         Ok((line, figure)) => {
@@ -63,6 +68,14 @@ struct Judge<'a> {
 
 fn course_key(element: &str) -> String {
     format!("course/{element}")
+}
+
+/// Milieu d'une ouverture, et de là jusqu'à son bord gauche et à son bord haut.
+fn opening(gate: &Gate) -> [DVec3; 3] {
+    let [ahead, left] = axes(gate.azimuth_deg, gate.tilt_deg);
+    let up = ahead.cross(left);
+    let center = DVec3::from_array(gate.center_m);
+    [center, left * gate.width_m / 2.0, up * gate.height_m / 2.0]
 }
 
 fn round(x: f64) -> f64 {
@@ -114,6 +127,82 @@ impl Judge<'_> {
                     "m",
                     "ouverture trop petite pour ce drone".into(),
                 );
+            } else if used && gate.kind == GateKind::Gate {
+                self.buried(gate);
+            }
+        }
+    }
+
+    /// Hauteur d'ouverture qui reste au-dessus du sol, sur toute la largeur : en pente, le milieu
+    /// peut être libre et un coin sous terre.
+    fn buried(&mut self, gate: &Gate) {
+        let [center, left, up] = opening(gate);
+        let steps = (gate.width_m / EDGE_STEP_M).ceil().max(1.0) as u32;
+        let own = self.space.rank(&course_key(&gate.id));
+        let mut worst = (gate.height_m, center);
+        for k in 0..=steps {
+            let side = 2.0 * f64::from(k) / f64::from(steps) - 1.0;
+            let top = center + left * side + up;
+            let down = -up.normalize();
+            let hit = self.space.ray_past(top, down, gate.height_m, own);
+            // Un autre obstacle dans l'ouverture relève des marges.
+            let floor = hit.filter(|h| self.space.kind(h.object) == Kind::Ground);
+            if let Some(h) = floor.filter(|h| h.distance < worst.0) {
+                worst = (h.distance, h.point);
+            }
+        }
+        if worst.0 < self.limits.opening {
+            let values = [worst.0, self.limits.opening];
+            self.add(
+                Check::Opening,
+                Level::Error,
+                course_key(&gate.id),
+                worst.1,
+                values,
+                "m",
+                "ouverture en partie sous terre : la relever".into(),
+            );
+        }
+    }
+
+    /// Aucun bord d'un portique ne passe dans l'ouverture d'un autre.
+    fn overlaps(&mut self) {
+        let gates = self.build.course.gates.iter();
+        let gates: Vec<_> = gates.filter(|g| g.kind == GateKind::Gate).collect();
+        for (i, a) in gates.iter().enumerate() {
+            for (j, b) in gates.iter().enumerate() {
+                let far = DVec3::from_array(a.center_m).distance(DVec3::from_array(b.center_m));
+                // Plus loin, aucun croisement n'est possible.
+                let half = |g: &Gate| libm::hypot(g.width_m, g.height_m) / 2.0;
+                let reach = half(a) + half(b);
+                if i == j || far > reach {
+                    continue;
+                }
+                let [center, left, up] = opening(b);
+                // Un peu en dedans : deux portiques côte à côte ou empilés se touchent sans se gêner.
+                let corner = |x: f64, y: f64| center + 0.98 * (left * x + up * y);
+                let corners = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)];
+                let corners = corners.map(|(x, y)| corner(x, y));
+                let [ahead, _] = axes(b.azimuth_deg, b.tilt_deg);
+                let edges = (0..4).map(|k| (corners[k], corners[(k + 1) % 4]));
+                // Presque dans le même plan, les bords ne se coupent pas : on avance un peu les coins.
+                let through = corners.into_iter().chain([center]);
+                let through = through.map(|c| (c - ahead * NEAR_M, c + ahead * NEAR_M));
+                let inside = edges.chain(through).find(|(p, q)| {
+                    let path = a.crossed(p.to_array(), q.to_array());
+                    path.is_some()
+                });
+                if let Some((p, q)) = inside {
+                    self.add(
+                        Check::Overlap,
+                        Level::Error,
+                        course_key(&b.id),
+                        (p + q) / 2.0,
+                        [far, reach],
+                        "m",
+                        format!("traverse le portique {} : les écarter", a.id),
+                    );
+                }
             }
         }
     }
