@@ -5,6 +5,7 @@ kind = "fc"
 
 [params]
 mass_kg = { v = 0.010, src = "suppose", sigma = 0.2 }
+power_w = { v = 2.0, src = "suppose", sigma = 0.3 }
 
 [shape]
 kind = "box"

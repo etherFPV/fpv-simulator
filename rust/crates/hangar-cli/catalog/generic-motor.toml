@@ -6,8 +6,33 @@ kind = "motor"
 [params]
 mass_kg = { v = 0.032, src = "suppose", sigma = 0.1 }
 kv_rpm_v = { v = 1900, src = "suppose", sigma = 0.05 }
+i_max_a = { v = 45, src = "suppose", sigma = 0.1 }
+max_cells = { v = 6, src = "suppose", sigma = 0 }
+mount_mm = { v = 16, src = "suppose", sigma = 0 }
 
 [shape]
 kind = "cylinder"
 radius_m = 0.014
 height_m = 0.020
+
+# Banc inventé, calculé avec 0,18 ohm, 1,2 A à vide, kf 1,52e-6 et kq 1,76e-8 : aucun essai réel.
+[[bench]]
+prop = "prop/generic"
+current = "bus"
+src = "suppose"
+ref = "invente"
+columns = ["throttle", "volt", "amp", "thrust_n", "rpm"]
+rows = [
+  [0.2, 24.94, 0.75, 1.117, 8187],
+  [0.3, 24.86, 1.99, 2.360, 11900],
+  [0.4, 24.74, 4.08, 3.908, 15313],
+  [0.5, 24.60, 7.15, 5.690, 18476],
+  [0.6, 24.42, 11.28, 7.640, 21409],
+  [0.8, 23.98, 22.84, 11.871, 26686],
+  [1.0, 23.40, 38.67, 16.263, 31236],
+]
+
+[sources.invente]
+url = "aucune : calcul du projet"
+date = "2026-12-28"
+license = "Apache-2.0"

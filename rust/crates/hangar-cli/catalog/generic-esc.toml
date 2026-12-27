@@ -5,6 +5,8 @@ kind = "esc"
 
 [params]
 mass_kg = { v = 0.015, src = "suppose", sigma = 0.2 }
+i_max_a = { v = 50, src = "suppose", sigma = 0.1 }
+max_cells = { v = 6, src = "suppose", sigma = 0 }
 
 [shape]
 kind = "box"
