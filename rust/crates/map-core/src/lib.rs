@@ -24,7 +24,7 @@ pub use build::{Build, Listed, Passage, Quality, build, confirm_overrides, list_
 pub use document::{
     BandoParams, CableParams, Collapse, Corner, Document, Element, Finish, FlatParams,
     InteriorParams, Kind, Layer, LayerContent, NoiseParams, Op, Override, PassDirection, PassDoc,
-    Profile, Room, Shaft, StartDoc, Track, WindowSize,
+    Profile, Room, Shaft, StartDoc, Track, Walls, WindowSize,
 };
 pub use edit::{EditOp, apply, check_locks, op_schema};
 pub use entries::{entries, named_path};

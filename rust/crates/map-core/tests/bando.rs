@@ -547,30 +547,43 @@ fn props_stand_on_a_floor_and_touch_no_wall() {
     );
 }
 
-/// Grande carte ordinaire : bâtiments tournés sur un relief étendu.
+/// Bâtiment de 14 × 9 travées et six étages, tourné : aussi serré que dans une grande carte.
+fn tower(k: usize, step: f64) -> Value {
+    let params = json!({
+        "xy_m": [step * 2.0 / 3.0 + step * (k % 2) as f64, step * 2.0 / 3.0 + step * (k / 2) as f64],
+        "bays": [14, 9], "floors": 6, "yaw_deg": 37.0,
+    });
+    json!({"id": format!("b{k}"), "gen": "building.bando", "params": params})
+}
+
+/// Le contrôle de finesse regarde autour de chaque point : un seul bâtiment suffit à l'éprouver.
 #[test]
-fn a_large_ordinary_map_is_accepted() {
-    let building = |k: usize| {
-        let params = json!({
-            "xy_m": [200.0 + 300.0 * (k % 2) as f64, 200.0 + 300.0 * (k / 2) as f64],
-            "bays": [14, 9], "floors": 6, "yaw_deg": 37.0,
-        });
-        json!({"id": format!("b{k}"), "gen": "building.bando", "params": params})
-    };
-    let mut d = map(
-        hills(),
-        &[building(0), building(1), building(2), building(3)],
-    );
+fn a_dense_turned_building_on_hills_is_accepted() {
+    let mut d = map(hills(), &[tower(0, 150.0)]);
+    d["size_m"] = json!([300.0, 300.0]);
+    made(&d);
+}
+
+/// Un kilomètre de relief et quatre bâtiments : la taille totale est permise.
+#[test]
+#[ignore = "long"]
+fn a_wide_ordinary_map_is_accepted() {
+    let mut d = map(hills(), &[0, 1, 2, 3].map(|k| tower(k, 300.0)));
     d["size_m"] = json!([1000.0, 1000.0]);
     made(&d);
-    // Un seul bâtiment immense : 50 000 objets.
+}
+
+/// Un seul bâtiment immense, 50 000 objets : le nombre est permis.
+#[test]
+#[ignore = "long"]
+fn a_huge_ordinary_building_is_accepted() {
     let params = json!({"xy_m": [20.0, 20.0], "bays": [30, 30], "bay_m": 6.0, "floors": 10});
     let mut d = map(
         flat(),
         &[json!({"id": "b", "gen": "building.bando", "params": params})],
     );
     d["size_m"] = json!([300.0, 300.0]);
-    made(&d);
+    assert!(made(&d).objects.len() > 45_000);
 }
 
 /// Temps processeur de ce fil, en secondes : une machine chargée ne l'allonge presque pas.
@@ -1109,4 +1122,53 @@ fn broken_pieces_are_uneven_and_leave_room() {
     assert!(through(44.25, 2.9) && through(47.75, 2.9), "attaches");
     assert!(!through(46.0, 2.0), "passage");
     assert!(through(46.0, 0.05), "pied");
+}
+
+/// Une matière ajoutée à la fin de la table n'entre que dans les cartes qui s'en servent.
+#[test]
+fn new_materials_are_written_only_when_used() {
+    let ranks = |params: Value| {
+        let scene = made(&map(flat(), &[hangar(params)])).scene;
+        let ids = scene.materials.iter().map(|m| m.id).collect::<Vec<_>>();
+        assert!(
+            ids.iter().enumerate().all(|(k, id)| *id == k as u32),
+            "{ids:?}"
+        );
+        let of = |rank: u32| {
+            scene
+                .meshes
+                .iter()
+                .filter(move |m| m.triangle_materials.contains(&rank))
+                .count()
+        };
+        (ids.len(), of(3), of(15))
+    };
+    let (count, plaster, brick) = ranks(json!({ "broken": 0.5 }));
+    assert!(count == 15 && plaster > 0 && brick == 0, "{count}");
+    let (count, plaster, brick) = ranks(json!({ "broken": 0.5, "walls": "brick" }));
+    assert!(count == 16 && plaster == 0 && brick > 0, "{count}");
+}
+
+/// Une carte en brique s'écrit, se relit, et le mur garde son frottement.
+#[test]
+fn a_brick_wall_keeps_its_friction_in_the_file() {
+    let b = made(&map(flat(), &[hangar(json!({ "walls": "brick" }))]));
+    let read = dscol::Scene::from_bytes(&b.scene.to_bytes()).unwrap();
+    let (id, _) = b.objects.iter().find(|(_, k)| k.ends_with("/sud")).unwrap();
+    let wall = read.instances.iter().find(|i| i.object_id == *id).unwrap();
+    let rank = read.meshes[wall.mesh as usize].triangle_materials[0];
+    let material = &read.materials[rank as usize];
+    assert_eq!((rank, material.id), (15, 15));
+    assert!((material.friction - 0.6).abs() < 1e-6);
+}
+
+/// La carte livrée dans le jeu, refaite aujourd'hui : les mêmes obstacles, à l'octet près.
+#[test]
+fn a_published_map_keeps_its_bytes() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
+    let text = std::fs::read_to_string(format!("{root}maps/base/bando.json")).unwrap();
+    let package = "extensions/etherfpv.base/data/maps/bando/1.1.0.dsmap/decor.dscol";
+    let published = std::fs::read(format!("{root}{package}")).unwrap();
+    let b = build(&Document::from_json(&text).unwrap(), Quality::Final).unwrap();
+    assert!(b.scene.to_bytes() == published, "les octets ont changé");
 }

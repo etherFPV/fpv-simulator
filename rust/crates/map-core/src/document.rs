@@ -203,6 +203,27 @@ pub struct BandoParams {
     /// Part des dalles trouées et des murs pleins de façade cassés de façon irrégulière.
     #[serde(skip_serializing_if = "is_zero")]
     pub broken: f64,
+    /// Matière des murs.
+    #[serde(skip_serializing_if = "Walls::is_plaster")]
+    pub walls: Walls,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Walls {
+    #[default]
+    Plaster,
+    Brick,
+}
+
+impl Walls {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "signature voulue par serde"
+    )]
+    fn is_plaster(&self) -> bool {
+        *self == Self::Plaster
+    }
 }
 
 #[expect(
@@ -271,6 +292,7 @@ impl Default for BandoParams {
             floor_heights_m: vec![],
             collapses: vec![],
             broken: 0.0,
+            walls: Walls::Plaster,
         }
     }
 }
