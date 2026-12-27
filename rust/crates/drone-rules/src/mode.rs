@@ -1,4 +1,5 @@
 //! Fichier d'un mode de jeu.
+use crate::GameError;
 use content_id::ContentId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -96,6 +97,15 @@ struct Course {
 }
 
 impl Mode {
+    /// Ce mode peut se jouer sur un parcours de `passes` passages.
+    pub fn accepts(&self, passes: usize) -> Result<(), GameError> {
+        match (self.kind, passes) {
+            (Kind::Race, 0) => Err(GameError::NoCourse),
+            (Kind::Race, 1) => Err(GameError::OnePass),
+            _ => Ok(()),
+        }
+    }
+
     /// `extension` : celle d'un identifiant écrit sans « / ».
     pub fn from_toml(text: &str, extension: &str) -> Result<Self, ModeError> {
         #[derive(Deserialize)]

@@ -90,10 +90,8 @@ pub const DS_GAME_LEFT_MAP: u64 = 10;
 pub const DS_MODE_FREE: u32 = 0;
 pub const DS_MODE_RACE: u32 = 1;
 
-/// Remet au départ, comme `reset`.
+/// Remet au départ, comme `reset`. Pour quitter un mode : une autre session.
 pub const DS_COMMAND_RESTART: u32 = 0;
-/// Continue le vol sans règles, jusqu'à la fin de la session.
-pub const DS_COMMAND_LEAVE: u32 = 1;
 
 pub const DS_PLACE_INSIDE: u32 = 0;
 /// À avertir : le sol finit bientôt.
@@ -110,6 +108,8 @@ pub const DS_UNRANKED_WORLD: u32 = 16;
 /// Ni radio ni manette, ou appareil changé.
 pub const DS_UNRANKED_DEVICE: u32 = 32;
 pub const DS_UNRANKED_MODE: u32 = 64;
+/// Drone modifié, ou non livré avec le jeu.
+pub const DS_UNRANKED_PHYSICS: u32 = 128;
 
 /// Les chocs n'abîment rien.
 pub const DS_DAMAGE_OFF: u32 = 0;

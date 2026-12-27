@@ -58,7 +58,7 @@ const REPAIR: u8 = 23;
 const WEAR_BLADE: u8 = 24;
 /// Demande, ou météo en cours au début du journal.
 const WEATHER: u8 = 25;
-/// Mode de jeu, au début du journal. Texte vide : jeu quitté.
+/// Mode de jeu, au début du journal.
 const GAME: u8 = 26;
 /// État du pilote, écrit seulement s'il change.
 const PILOT: u8 = 27;
@@ -227,7 +227,6 @@ pub(crate) struct GameInput<'a> {
 enum Record {
     Tick(TickInput),
     Game(GameStart),
-    LeftGame,
     Pilot(Pilot),
     Late(u64),
     Command(SimCommand),
@@ -323,13 +322,6 @@ impl Recorder {
         }
     }
 
-    /// Le jeu est quitté.
-    pub(crate) fn left_game(&mut self) {
-        if self.ticks > 0 {
-            self.push(Record::LeftGame);
-        }
-    }
-
     /// À appeler avant [`Sim::advance`], avec la même entrée.
     pub fn tick(&mut self, sim: &mut Sim, input: &TickInput) {
         self.tick_in_game(sim, input, None);
@@ -397,7 +389,6 @@ fn write_all(
                 Record::Tick(t) => encode_tick(&mut block, &t, &mut rc),
                 Record::Command(c) => encode_command(&mut block, &c),
                 Record::Game(g) => encode_text(&mut block, GAME, &game_json(&g)),
-                Record::LeftGame => encode_text(&mut block, GAME, &[]),
                 Record::Pilot(p) => encode_pilot(&mut block, &p),
                 Record::Late(ns) => {
                     block.push(LATE);
@@ -730,12 +721,9 @@ impl<'a> Replay<'a> {
     fn game(&mut self) -> Option<()> {
         self.ticks = &self.ticks[1..];
         let text = self.text()?;
-        self.referee = None;
-        if !text.is_empty() {
-            let start = read_game(text)?;
-            self.quiet = !start.fresh;
-            self.referee = Some(Referee::new(start.setup, &self.sim, start.ns).ok()?);
-        }
+        let start = read_game(text)?;
+        self.quiet = !start.fresh;
+        self.referee = Some(Referee::new(start.setup, &self.sim, start.ns).ok()?);
         Some(())
     }
 

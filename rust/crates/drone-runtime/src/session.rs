@@ -149,7 +149,6 @@ enum Command {
     Sim(SimCommand),
     /// Avec son numéro.
     Weather(u32, Option<Arc<Weather>>),
-    LeaveGame,
     Relaunch,
     Record(Box<Recorder>),
     StopRecording,
@@ -240,7 +239,6 @@ impl Session {
             recorder: None,
             weather: 1,
             referee,
-            left: None,
             old_report: 0,
         };
         let thread = std::thread::Builder::new()
@@ -322,11 +320,6 @@ impl Session {
     /// Repose le drone au départ.
     pub fn reset(&mut self) -> bool {
         self.commands.push(Command::Sim(SimCommand::Reset)).is_ok()
-    }
-
-    /// Continue sans règles, en vol. Sans retour avant une autre session.
-    pub fn leave_game(&mut self) -> bool {
-        self.commands.push(Command::LeaveGame).is_ok()
     }
 
     /// Relance Betaflight après un plantage ou un changement de réglages.
@@ -438,13 +431,31 @@ fn level(p: Priority) -> u32 {
     }
 }
 
-/// Moment du pas suivant, quand celui prévu à `due` commence à `start`. `true` : trop de
-/// retard, la simulation ralentit au lieu de rattraper.
-fn following(due: Instant, start: Instant) -> (Instant, bool) {
+/// Moment du pas suivant, quand celui prévu à `due` commence à `start`, et retard abandonné en
+/// ns : au-delà de `MAX_LAG`, la simulation ralentit au lieu de rattraper.
+fn following(due: Instant, start: Instant) -> (Instant, u64) {
     if start - due > MAX_LAG {
-        (start + STEP, true)
+        (start + STEP, (start - due).as_nanos() as u64)
     } else {
-        (due + STEP, false)
+        (due + STEP, 0)
+    }
+}
+
+/// Ce que les règles savent du pilote. `old` : dernier rapport d'avant la relance de Betaflight ;
+/// jusqu'au suivant, rien n'est sûr et l'armement est bloqué.
+fn pilot(channels: Option<[u16; 16]>, device: Device, fc: &FcReport, old: u64) -> Pilot {
+    let known = fc.seq > old;
+    let blocks = if known {
+        fc.blocks
+    } else {
+        ArmingBlocks::BOOT_GRACE_TIME
+    };
+    Pilot {
+        armed: known && fc.armed,
+        assisted: known && fc.assisted,
+        switch_up: channels.is_some_and(|c| c[ARM_CHANNEL] > ARMED_ABOVE_US),
+        device,
+        blocks: blocks.0,
     }
 }
 
@@ -469,8 +480,6 @@ struct Worker {
     /// Numéro de la dernière météo suivie.
     weather: u32,
     referee: Option<Referee>,
-    /// Règles quittées : libérées avec la session, jamais dans la boucle.
-    left: Option<Referee>,
     /// Dernier rapport d'avant la relance de Betaflight : il ne vaut plus rien.
     old_report: u64,
 }
@@ -542,17 +551,11 @@ impl Worker {
             }
             let start = Instant::now();
             let wake = start - next;
-            let due = next;
-            let slowed;
-            (next, slowed) = following(next, start);
-            if slowed {
+            let late_ns;
+            (next, late_ns) = following(next, start);
+            if late_ns > 0 {
                 self.stats.slowed();
             }
-            let late_ns = if slowed {
-                (start - due).as_nanos() as u64
-            } else {
-                0
-            };
 
             let motors = link.poll_motors();
             let mut relaunch = false;
@@ -560,7 +563,6 @@ impl Worker {
                 match c {
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
-                    Command::LeaveGame => self.leave_game(),
                     Command::Relaunch => relaunch = true,
                     c => self.record(c),
                 }
@@ -613,7 +615,7 @@ impl Worker {
                 rc: channels,
                 estimated_tilt: fresh.then_some(report.estimated_tilt),
             };
-            let pilot = self.pilot(channels, &report);
+            let pilot = pilot(channels, self.rc.device(), &report, self.old_report);
             if let Some(r) = &mut self.recorder {
                 let game = self.referee.as_ref().map(|referee| GameInput {
                     referee,
@@ -715,31 +717,6 @@ impl Worker {
         }
     }
 
-    fn pilot(&self, channels: Option<[u16; 16]>, fc: &FcReport) -> Pilot {
-        let known = fc.seq > self.old_report;
-        let blocks = if known {
-            fc.blocks
-        } else {
-            ArmingBlocks::BOOT_GRACE_TIME
-        };
-        Pilot {
-            armed: known && fc.armed,
-            assisted: known && fc.assisted,
-            switch_up: channels.is_some_and(|c| c[ARM_CHANNEL] > ARMED_ABOVE_US),
-            device: self.rc.device(),
-            blocks: blocks.0,
-        }
-    }
-
-    fn leave_game(&mut self) {
-        if let Some(r) = self.referee.take() {
-            self.left = Some(r);
-            if let Some(r) = &mut self.recorder {
-                r.left_game();
-            }
-        }
-    }
-
     fn change_weather(&mut self, number: u32, w: Option<Arc<Weather>>) {
         if self.sim.maybe_armed() {
             self.emit(EventKind::WeatherRefused);
@@ -764,7 +741,6 @@ impl Worker {
                 match c {
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
-                    Command::LeaveGame => self.leave_game(),
                     Command::Relaunch => return true,
                     c => self.record(c),
                 }
@@ -822,12 +798,42 @@ mod tests {
             let (mut due, mut steps, mut slowed) = (zero, 0, 0);
             while due <= zero + late {
                 let (next, slow) = following(due, zero + late);
-                (due, steps, slowed) = (next, steps + 1, slowed + u32::from(slow));
+                (due, steps, slowed) = (next, steps + 1, slowed + slow);
             }
             (steps, slowed)
         };
         assert_eq!(burst(ms(3)), (4, 0));
-        assert_eq!(burst(ms(50)), (1, 1));
+        // Tout le retard compte pour le classement du tour.
+        assert_eq!(burst(ms(50)), (1, 50_000_000));
+    }
+
+    /// Le dernier rapport d'avant une relance dit « armé », et ne vaut plus rien.
+    #[test]
+    fn a_report_from_before_the_relaunch_is_ignored() {
+        let report = |seq| FcReport {
+            seq,
+            armed: true,
+            assisted: true,
+            ..FcReport::default()
+        };
+        let mut channels = [1000; 16];
+        channels[ARM_CHANNEL] = 2000;
+        let seen = |seq| pilot(Some(channels), Device::Radio, &report(seq), 7);
+        let old = Pilot {
+            armed: false,
+            assisted: false,
+            switch_up: true,
+            device: Device::Radio,
+            blocks: ArmingBlocks::BOOT_GRACE_TIME.0,
+        };
+        assert_eq!(seen(7), old);
+        let new = Pilot {
+            armed: true,
+            assisted: true,
+            blocks: 0,
+            ..old
+        };
+        assert_eq!(seen(8), new);
     }
 
     /// Le vent lu à une pose, à la place d'une hélice, est au bit près celui du pas suivant.

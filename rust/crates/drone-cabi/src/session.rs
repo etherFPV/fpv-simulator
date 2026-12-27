@@ -10,8 +10,8 @@ use drone_params::DroneParams;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal};
 use drone_runtime::{
-    DamageRefused, EnvironmentRefused, Event, EventKind, GameError, GameSetup, Kind, Level, Mode,
-    Part, Phase, Place, Pose, Session, SessionConfig, SimConfig, Start,
+    DamageRefused, EnvironmentRefused, Event, EventKind, GameSetup, Kind, Level, Mode, Part, Phase,
+    Place, Pose, Session, SessionConfig, SimConfig, Start,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -176,36 +176,29 @@ impl DsSession {
         let mode = catalog.mode(id)?;
         let course = self.map.course.as_ref();
         let (passes, finish) = course.map_or((0, 0), |c| (c.passes.len(), c.finish));
-        if mode.kind == Kind::Race && passes == 0 {
-            return Err(Failure::Failed(GameError::NoCourse.to_string()));
-        }
+        let accepted = mode.accepts(passes);
+        accepted.map_err(|e| Failure::Failed(e.to_string()))?;
         self.board = Board::new(passes, finish);
         self.mode = Some(Arc::new(mode));
         Ok(())
     }
 
     pub fn game_command(&mut self, command: u32) -> Result<(), Failure> {
-        if !matches!(command, DS_COMMAND_RESTART | DS_COMMAND_LEAVE) {
+        if command != DS_COMMAND_RESTART {
             return Err(Failure::Argument("Commande de jeu inconnue"));
         }
         self.flight()?;
         if self.mode.is_none() {
             return Err(NO_MODE);
         }
-        if command == DS_COMMAND_RESTART {
-            return self.reset();
-        }
-        self.order(Session::leave_game)?;
-        self.mode = None;
-        Ok(())
+        self.reset()
     }
 
     pub fn game(&mut self, delay_s: f64) -> Result<DsGameState, Failure> {
         check_delay(delay_s)?;
-        let chosen = self.mode.is_some();
         let f = self.flight()?;
         let now = f.sample(delay_s).game_ns;
-        let v = f.snapshot().game.filter(|_| chosen).ok_or(NO_MODE)?;
+        let v = f.snapshot().game.ok_or(NO_MODE)?;
         let b = &self.board;
         Ok(DsGameState {
             kind: match v.kind {

@@ -110,6 +110,15 @@ struct Reader {
     device: Device,
 }
 
+/// `gamepad` : `None` sans appareil.
+fn kind(gamepad: Option<bool>) -> Device {
+    match gamepad {
+        Some(true) => Device::Gamepad,
+        Some(false) => Device::Radio,
+        None => Device::Other,
+    }
+}
+
 impl RcSource for Reader {
     fn channels(&mut self, _: &RcView) -> Option<[u16; 16]> {
         let s = &self.shared;
@@ -127,11 +136,7 @@ impl RcSource for Reader {
         }
         // Verrou tenu un instant par l'affichage : garder les voies du pas précédent.
         if let Ok(radio) = s.radio.try_lock() {
-            self.device = match radio.as_ref().map(|r| r.gamepad) {
-                Some(true) => Device::Gamepad,
-                Some(false) => Device::Radio,
-                None => Device::Other,
-            };
+            self.device = kind(radio.as_ref().map(|r| r.gamepad));
             self.last = radio.as_ref().and_then(|r| r.thread.status().channels);
         }
         self.last
@@ -199,6 +204,12 @@ fn saved(dir: Option<&PathBuf>, device: &DeviceInfo) -> Result<Option<Calibratio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gamepad_is_not_a_radio() {
+        let seen = [Some(true), Some(false), None].map(kind);
+        assert_eq!(seen, [Device::Gamepad, Device::Radio, Device::Other]);
+    }
 
     #[test]
     fn caller_channels_arrive_in_order_and_can_be_cut() {

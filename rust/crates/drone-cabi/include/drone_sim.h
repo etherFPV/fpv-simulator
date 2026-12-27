@@ -192,14 +192,9 @@
 #define DS_MODE_RACE 1
 
 /*
- Remet au départ, comme `reset`.
+ Remet au départ, comme `reset`. Pour quitter un mode : une autre session.
  */
 #define DS_COMMAND_RESTART 0
-
-/*
- Continue le vol sans règles, jusqu'à la fin de la session.
- */
-#define DS_COMMAND_LEAVE 1
 
 #define DS_PLACE_INSIDE 0
 
@@ -232,6 +227,11 @@
 #define DS_UNRANKED_DEVICE 32
 
 #define DS_UNRANKED_MODE 64
+
+/*
+ Drone modifié, ou non livré avec le jeu.
+ */
+#define DS_UNRANKED_PHYSICS 128
 
 /*
  Les chocs n'abîment rien.

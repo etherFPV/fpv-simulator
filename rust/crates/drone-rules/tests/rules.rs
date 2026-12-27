@@ -88,10 +88,56 @@ fn conditions_unrank_and_a_change_cancels_the_lap() {
     assert_eq!(f.laps().len(), 1);
 }
 
+/// Aucun mode livré n'est une course non classée, mais une extension peut en donner une.
+#[test]
+fn an_unranked_mode_says_so() {
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/modes/contre-la-montre.toml");
+    let mode = Mode::from_toml(&text.replace("ranked = true", "ranked = false"), "a").unwrap();
+    let gates = vec![
+        gate("a", DVec3::X * 10.0, 0.0),
+        gate("b", DVec3::X * 20.0, 0.0),
+    ];
+    let body = Body {
+        mass_kg: 1.0,
+        radius_m: 0.1,
+    };
+    let mut game = Game::new(mode.into(), course(gates).into(), None, body, 0).unwrap();
+    game.conditions(Reasons::default());
+    let mut f = Flying::new(game);
+    lap(&mut f);
+    lap(&mut f);
+    assert_eq!(f.laps()[0].0.unranked, Reasons::MODE);
+}
+
+/// Avant la ligne aussi, le pilote sait que son appareil n'est pas classé.
+#[test]
+fn the_device_is_judged_before_the_line() {
+    let mut f = Flying::new(two());
+    f.fly([DVec3::ZERO]);
+    assert_eq!(f.game.view().unranked, Reasons::default());
+    f.pilot.device = Device::Other;
+    f.fly([DVec3::ZERO]);
+    assert_eq!(f.game.view().unranked, Reasons::DEVICE);
+    // Le changement a lieu avant la ligne : le tour qui part ensuite est propre.
+    f.pilot.device = Device::Gamepad;
+    lap(&mut f);
+    lap(&mut f);
+    let lap = f.laps()[0].0;
+    assert_eq!(
+        (lap.device, lap.unranked),
+        (Device::Gamepad, Reasons::default())
+    );
+}
+
 #[test]
 fn missed_gate() {
     let missed = |g: drone_course::Gate, y: f64| {
-        let mut f = Flying::new(game(Kind::Race, course(vec![g]), None));
+        let mut f = Flying::new(game(
+            Kind::Race,
+            course(vec![g, gate("loin", DVec3::Y * 500.0, 0.0)]),
+            None,
+        ));
         f.fly([dvec3(-0.1, y, 0.0), dvec3(0.1, y, 0.0)]);
         f.fly([dvec3(-0.1, y, 90.0), dvec3(-0.1, 0.0, 0.0)]);
         let found = f.seen.iter().find_map(|e| match e {
@@ -264,7 +310,10 @@ fn leaving_the_map_warns_then_cancels() {
 fn a_drone_falling_outside_respawns_when_the_switch_goes_down() {
     let fall = |from: u32| (from..from + 200).map(|k| dvec3(0.0, -101.0, -f64::from(k)));
     for kind in [Kind::Race, Kind::Free] {
-        let gates = vec![gate("a", DVec3::X * 10.0, 0.0)];
+        let gates = vec![
+            gate("a", DVec3::X * 10.0, 0.0),
+            gate("b", DVec3::X * 20.0, 0.0),
+        ];
         let mut f = Flying::new(game(kind, course(gates), Some(ZONE)));
         f.fly(fall(0));
         assert_eq!(f.requests, 0, "{kind:?} : au pilote de le demander");
@@ -294,6 +343,12 @@ fn a_race_needs_a_course() {
         mass_kg: 1.0,
         radius_m: 0.1,
     };
-    let made = Game::new(mode.into(), course(vec![]).into(), None, body, 0);
+    let made = Game::new(mode.clone().into(), course(vec![]).into(), None, body, 0);
     assert!(matches!(made, Err(GameError::NoCourse)));
+    // Un seul passage : osciller dans le portique donnerait des tours de 2 ms.
+    let one = course(vec![gate("a", DVec3::ZERO, 0.0)]);
+    let made = Game::new(mode.into(), one.clone().into(), None, body, 0);
+    let refused = made.err().expect("refus").to_string();
+    assert!(refused.contains("un seul passage"), "{refused}");
+    game(Kind::Free, one, None);
 }

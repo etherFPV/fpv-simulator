@@ -128,7 +128,7 @@ Essais :
 - [x] `lowering_the_switch_respawns_once` : en course, une demande ; en vol libre sans choc, aucune ; avec choc, une.
 - [x] `format` : les deux modes livrés se lisent ; tableau de 60 fichiers faux (champ inconnu, `title`, `schema = 2`, identifiant impossible, `laps` négatif, 65 Kio), tous refusés sans plantage. Changer une valeur change `rules_blake3` ; changer un commentaire, non.
 - [x] `no_alloc` : 10 000 pas avec tours et portiques, aucune allocation, même méthode que `weather/tests/no_alloc.rs`.
-- [x] `examples/cout.rs budget` : 1 000 portiques, p99 < 10 µs, code 1 au-delà, 3 sans priorité. Ajouté à `verifier.sh` (`mesure cout-regles`, et `3:cout-regles` dans la liste des codes admis) ; 5 s au plus dans le budget de 120 s. Nommé `cout_regles`. Premier relevé, machine partagée : p99 0,25 µs.
+- [x] `examples/cout_regles.rs budget` : 1 000 portiques, p99 0,25 µs pour 10 permis (machine partagée). Retiré de `verifier.sh` après relecture : le coût du pas entier le couvre.
 Commande : `scripts/verifier.sh`, attendu : réussi, 60 s au plus. **Relecture 1.**
 ## Tâche 3 : règles dans la boucle, le journal et le catalogue
 Fichiers : `drone-runtime/src/{catalog,watch,session,journal,pose,lib}.rs` et leurs essais ; `drone-bf-link/src/status.rs` ; `drone-headless/src/{main,course}.rs` ; `extensions/etherfpv.base/{extension.toml, data/modes/{contre-la-montre,vol-libre}.toml}`.
@@ -142,7 +142,7 @@ impl FcStatus { pub fn assisted(&self) -> bool; }
 pub trait RcSource { /* … */ fn device(&self) -> Device { Device::Other } }
 pub struct GameSetup { pub mode: Arc<Mode>, pub course: Arc<Course> }
 pub struct Start { pub weather: Option<Arc<Weather>>, pub game: Option<GameSetup> }   // remplace le paramètre météo de `start_in`
-impl Session { pub fn restart(&mut self) -> bool; pub fn leave_game(&mut self) -> bool; }
+// `Session::reset` recommence ; quitter un mode : une autre session.
 pub enum EventKind { /* … */ Game(GameEvent) }
 pub struct Snapshot { /* … */ pub game: Option<GameView> }
 // pose.rs : PoseSample { …, pub game_ns: u64 }, interpolé ; jamais entre deux réapparitions
@@ -168,7 +168,7 @@ Commandes : `scripts/verifier.sh`, puis `scripts/verifier.sh complet` : réussis
 Fichiers : `drone-cabi/{src/{lib,session,types,input,game}.rs, include/drone_sim.h, tests/essai.c}` ; `Plugins/DroneSim` (`DroneSimFlight.h`, `DroneSimSubsystem`, `DronePawn`) ; `Plugins/DroneUi` (`DroneUiSimBackend`, `DroneUiModel.cpp`, textes) ; `scripts/unreal.sh`.
 ```c
 #define DS_EVENT_GAME 15            /* object : DS_GAME_* ; data : passage ou tour, temps en s, écarts, raisons */
-enum { DS_COMMAND_RESTART, DS_COMMAND_LEAVE };   /* écrits en #define, comme le reste */
+#define DS_COMMAND_RESTART 0        /* quitter un mode : une autre session */
 typedef struct DsGameState {
   uint32_t kind, ready, lap_running, laps;
   uint64_t lap_ns;                  /* au même instant que `sample` avec ce retard */
@@ -210,6 +210,9 @@ Commandes : `scripts/unreal.sh compiler`, `essai-chrono`, `essai-recommencer`, `
 - `Lap` porte deux `Timed`, `lap` et `three`, de même forme.
 - Un choc étalé sur moins de 100 pas compte une fois [Supposé]. Le numéro de tour repart à chaque réapparition.
 - Journal commencé en plein essai : le rejeu ne donne les événements du jeu qu'après la réapparition suivante.
+- Calme se juge sur le contenu de la météo, pas sur son nom. Le vent réglé seul donne la raison météo.
+- Drone classé : `params_blake3` d'un drone livré, liste dans `drone-runtime/src/game.rs`, comparée au catalogue par un essai. Sinon raison `PHYSICS` ; `drone-profile` n'a pas encore cette raison (à ajouter au lot C).
+- Course refusée sur un parcours de moins de deux passages : osciller dans un portique donnerait des tours de 2 ms.
 - Meilleurs temps de la session : sans les tours ralentis ou gelés, oubliés si météo, milieu ou dégâts changent ; Acro et assisté ensemble jusqu'au lot C.
 # Lot B : profil et records
 ## Tâche 5 : crate `drone-profile`

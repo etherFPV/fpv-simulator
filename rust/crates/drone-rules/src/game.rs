@@ -82,6 +82,8 @@ impl Reasons {
     pub const WORLD: Self = Self(1 << 4);
     pub const DEVICE: Self = Self(1 << 5);
     pub const MODE: Self = Self(1 << 6);
+    /// Fiche de drone qui n'est pas livrée avec le jeu.
+    pub const PHYSICS: Self = Self(1 << 7);
 
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -89,7 +91,7 @@ impl Reasons {
 
     /// À montrer au pilote.
     pub fn texts(self) -> impl Iterator<Item = &'static str> {
-        const TEXTS: [&str; 7] = [
+        const TEXTS: [&str; 8] = [
             "simulation ralentie",
             "simulation gelée",
             "dégâts activés",
@@ -97,6 +99,7 @@ impl Reasons {
             "autre monde que la Terre",
             "ni radio, ni manette, ou changement d'appareil",
             "mode non classé",
+            "drone modifié ou non livré avec le jeu",
         ];
         let set = move |bit: &usize| self.0 & (1 << bit) != 0;
         (0..TEXTS.len()).filter(set).map(|bit| TEXTS[bit])
@@ -171,11 +174,20 @@ pub enum Request {
 pub enum GameError {
     /// Course sur une carte sans passage.
     NoCourse,
+    /// Un seul passage : osciller dans son plan donnerait des tours de 2 ms.
+    OnePass,
 }
 
 impl fmt::Display for GameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Cette carte n'a pas de parcours : choisir une autre carte ou le vol libre")
+        f.write_str(match self {
+            Self::NoCourse => {
+                "Cette carte n'a pas de parcours : choisir une autre carte ou le vol libre"
+            }
+            Self::OnePass => {
+                "Cette carte a un seul passage, trop peu pour un tour : choisir une autre carte ou le vol libre"
+            }
+        })
     }
 }
 
@@ -247,8 +259,8 @@ impl Game {
         body: Body,
         ns: u64,
     ) -> Result<Self, GameError> {
+        mode.accepts(course.passes.len())?;
         let race = match mode.kind {
-            Kind::Race if course.passes.is_empty() => return Err(GameError::NoCourse),
             Kind::Race => Some(Race::new(course, body.radius_m)),
             Kind::Free => None,
         };

@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 /// Le générateur prolonge le sol de 50 m autour d'une carte ouverte : cette bande prévient le
-/// pilote. Une carte fermée n'en a pas, et rien n'y prévient.
+/// pilote. Une carte fermée n'en a pas. Limite connue : rien ne dit
+/// qu'une carte est fermée, donc une salle de plus de 100 m avertit près de ses murs.
 const EDGE_M: f64 = 50.0;
 
 /// Rectangle vu de dessus où la carte a un décor. Au-delà, il n'y a plus de sol. Pas de plafond.

@@ -72,12 +72,13 @@ static char *lire(const char *chemin, size_t *n) {
   return b;
 }
 
-/* Portique de 4 m, à 1 m du sol, 1 m devant le départ. Sens : vers l'est. */
-static const char PARCOURS[] =
-    "{\"schema\":1,\"start\":{\"position_m\":[0,0,0],\"azimuth_deg\":0},\"gates\":[{\"id\":\"a\","
-    "\"kind\":\"gate\",\"center_m\":[1,0,3],\"azimuth_deg\":0,\"tilt_deg\":0,\"width_m\":4,"
-    "\"height_m\":6}],\"passes\":[{\"gate\":\"a\",\"direction\":1}],\"finish\":0,"
-    "\"default_laps\":1}";
+/* Portique de 4 m, à 1 m du sol, 1 m devant le départ : vers l'est, puis en retour. */
+#define PORTIQUE                                                                                   \
+  "{\"schema\":1,\"start\":{\"position_m\":[0,0,0],\"azimuth_deg\":0},\"gates\":[{\"id\":\"a\","        \
+  "\"kind\":\"gate\",\"center_m\":[1,0,3],\"azimuth_deg\":0,\"tilt_deg\":0,\"width_m\":4,"              \
+  "\"height_m\":6}],\"finish\":0,\"default_laps\":1,\"passes\":[{\"gate\":\"a\",\"direction\":1}"
+static const char PARCOURS[] = PORTIQUE ",{\"gate\":\"a\",\"direction\":-1}]}";
+static const char UN_PASSAGE[] = PORTIQUE "]}";
 
 static uint32_t vus, jeu; /* genres d'événements, puis événements du jeu */
 static void evenements(void) {
@@ -430,6 +431,9 @@ static void modes(const char *base) {
   charger("");
   VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK);
   refuse_mode(api->load_mode(s, c, "contre-la-montre"), DS_ERROR_FAILED, "parcours");
+  charger(UN_PASSAGE);
+  refuse_mode(api->load_mode(s, c, "contre-la-montre"), DS_ERROR_FAILED, "un seul passage");
+  VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK);
   charger(PARCOURS);
   VERIFIER(api->load_mode(s, c, "etherfpv.base/contre-la-montre") == DS_OK);
   refuse_mode(api->load_mode(s, c, "absent"), DS_ERROR_FAILED, "etherfpv.base/absent");
@@ -440,8 +444,8 @@ static void modes(const char *base) {
   refuse_mode(api->game_command(s, DS_COMMAND_RESTART), DS_ERROR_STATE, "pas commencé");
   refuse_mode(api->game_command(s, 2), DS_ERROR_ARGUMENT, "inconnue");
   VERIFIER(api->unranked_reasons(0, raisons, sizeof raisons) == 0 && !raisons[0]);
-  api->unranked_reasons(DS_UNRANKED_DAMAGE | DS_UNRANKED_WEATHER, raisons, sizeof raisons);
-  VERIFIER(!strcmp(raisons, "dégâts activés, météo autre que calme"));
+  api->unranked_reasons(DS_UNRANKED_DAMAGE | DS_UNRANKED_WEATHER | DS_UNRANKED_PHYSICS, raisons, sizeof raisons);
+  VERIFIER(!strcmp(raisons, "dégâts activés, météo autre que calme, drone modifié ou non livré avec le jeu"));
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
 }
@@ -579,7 +583,6 @@ static void vol(const char *base, char **a) {
   dormir(1.0);
   evenements();
   VERIFIER(JEU(DS_GAME_RESPAWN) && api->get_game_state(s, 0, &g) == DS_OK && !g.lap_running);
-  VERIFIER(api->game_command(s, DS_COMMAND_LEAVE) == DS_OK && api->get_game_state(s, 0, &g) == DS_ERROR_STATE);
   VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
   VERIFIER(!e.armed && e.position_m[0] < 0.2 && e.position_m[2] < 0.2);
   VERIFIER(api->get_damage(s, 0, &d) == DS_OK && manquant(&d) == 0);
