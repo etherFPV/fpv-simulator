@@ -29,7 +29,7 @@ _Static_assert(sizeof(DsCapsule) == 72, "DsCapsule");
 _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
-_Static_assert(sizeof(DsRadioState) == 452, "DsRadioState");
+_Static_assert(sizeof(DsRadioState) == 460, "DsRadioState");
 _Static_assert(sizeof(DsContent) == 56, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 
@@ -377,6 +377,13 @@ static void catalogue_abime(const char *base) {
   for (uint32_t k = 0; k < 6; k++) VERIFIER(v.contents[k].state == etats[k] && !v.contents[k].problem[0] == !etats[k]);
   VERIFIER(strstr(v.contents[2].problem, "whoop-65-1s/betaflight.txt"));
   refuse_carte(c, "bando", "bando/1.0.0.dsmap/decor.dscol");
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  for (uint32_t k = 0; k < 6; k++) VERIFIER(!v.contents[k].calibrated);
+  /* Seul le drone déclaré calé l'est. */
+  snprintf(ordre, sizeof ordre, "sed -i '/^path = \"data\\/drones\\/reference-5inch-6s\"$/a calibrated = true' '%s/extension.toml'", ici);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_OK && api->catalog_view(c, &v) == DS_OK);
+  for (uint32_t k = 0; k < 6; k++) VERIFIER(v.contents[k].calibrated == (k == 1));
   VERIFIER(api->close_catalog(c) == DS_OK);
   /* Un fichier hors de tout contenu refuse l'extension. */
   snprintf(ordre, sizeof ordre, "touch '%s/notes.md'", ici);

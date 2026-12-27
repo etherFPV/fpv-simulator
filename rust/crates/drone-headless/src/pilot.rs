@@ -1,4 +1,5 @@
 //! Pilote automatique simple, pour les vols scriptés : il ne fait que bouger les manches.
+use crate::track::Track;
 use drone_runtime::{ARM_CHANNEL, Phase, RcSource, RcView};
 use glam::{DVec3, dvec3};
 use std::sync::{Arc, Mutex};
@@ -14,6 +15,8 @@ pub enum Order {
     Armed,
     /// Tenir ce point, en mode Angle.
     Hold(DVec3),
+    /// Suivre le tracé donné au départ, en mode Angle, sans tourner le nez.
+    Follow,
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
     Acro { sticks: [f64; 3], throttle: f64 },
     /// Radio débranchée.
@@ -31,6 +34,7 @@ pub struct Pilot {
     base: f64,
     /// Gaz ajoutés peu à peu pour annuler l'erreur d'altitude.
     trim: f64,
+    track: Track,
 }
 
 impl Orders {
@@ -42,12 +46,13 @@ impl Orders {
         *self.0.lock().expect("consigne") = order;
     }
 
-    pub fn pilot(&self, base: f64) -> Pilot {
+    pub fn pilot(&self, base: f64, track: Track) -> Pilot {
         Pilot {
             orders: self.clone(),
             current: Order::Disarmed,
             base,
             trim: 0.0,
+            track,
         }
     }
 }
@@ -75,6 +80,10 @@ impl RcSource for Pilot {
             Order::Hold(target) => {
                 c[ANGLE_CHANNEL] = 2000;
                 self.hold(view, target)
+            }
+            Order::Follow => {
+                c[ANGLE_CHANNEL] = 2000;
+                self.track.steer(view.state)
             }
         };
         c[ARM_CHANNEL] = 2000;

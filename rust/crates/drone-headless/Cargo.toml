@@ -11,7 +11,14 @@ publish.workspace = true
 [dependencies]
 drone-bf-link.workspace = true
 drone-core.workspace = true
+drone-course.workspace = true
 drone-params.workspace = true
 drone-radio.workspace = true
 drone-runtime.workspace = true
 glam.workspace = true
+libm.workspace = true
+map-check.workspace = true
+map-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

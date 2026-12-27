@@ -17,6 +17,7 @@ public:
 	SLATE_END_ARGS()
 	void Construct(const FArguments& Args, TSharedRef<FDroneUiModel> InModel);
 
+	TSharedRef<FDroneUiModel> GetModel() const { return Model.ToSharedRef(); }
 	/** Nombre de décors calculés, pour les essais. */
 	int32 SceneBuilds() const;
 
@@ -42,6 +43,8 @@ private:
 	struct FColumns
 	{
 		double Label = 0, Value = 0, Count = 0;
+		/** Réduction de la taille des valeurs, 1 si tout tient. */
+		double Shrink = 1;
 	};
 	FColumns Columns() const;
 	double MenuWidth() const;

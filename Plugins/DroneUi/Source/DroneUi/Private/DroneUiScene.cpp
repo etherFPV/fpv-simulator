@@ -334,7 +334,7 @@ FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const 
 	}
 	case EDroneUiRow::Drone:
 	case EDroneUiRow::Damage:
-		Out.Route = Direct(Pad - FVector2D(5, 0));
+		Out.Route = Direct(Pad - FVector2D(bDrone ? 5 : 2.6, 0));
 		break;
 	default:
 	{

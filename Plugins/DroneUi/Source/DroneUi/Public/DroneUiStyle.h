@@ -17,7 +17,6 @@ struct FDroneUiTheme
 
 struct FDroneUiSettings
 {
-	bool bNight = true;
 	/** De 1 à 1,5. */
 	double TextScale = 1;
 	bool bReducedMotion = false;
@@ -39,7 +38,7 @@ namespace DroneUiStyle
 	constexpr double HomeTop = 248, HomeRow = 96, HomeWidth = 544;
 	constexpr double FlightTop = 192, FlightRow = 86, GoRow = 104, FlightWidth = 672, LabelWidth = 128;
 	/** Le menu s'élargit pour les grands textes, jusqu'ici. */
-	constexpr double MaxMenuWidth = 1190;
+	constexpr double MaxMenuWidth = 1020;
 	constexpr double PanelPadX = 26, PanelPadY = 12, PanelGap = 24;
 	constexpr double HelpHeight = 60, HelpGap = 54;
 

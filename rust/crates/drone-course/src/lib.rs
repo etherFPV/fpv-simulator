@@ -31,7 +31,8 @@ pub struct Course {
     pub passes: Vec<Pass>,
     /// Rang, dans `passes`, de la ligne de chronométrage. Zéro sans passage.
     pub finish: usize,
-    /// Nombre de tours proposé ; celui du mode de jeu prime.
+    /// Nombre de tours proposé ; celui du mode de jeu prime. Zéro déclare une carte de vol libre,
+    /// sans passage : elle ne convient ni à une course ni à un contre-la-montre.
     pub default_laps: u32,
 }
 
@@ -82,6 +83,10 @@ impl From<Direction> for i8 {
 }
 
 impl Course {
+    pub fn is_free_flight(&self) -> bool {
+        self.default_laps == 0
+    }
+
     /// Lit et contrôle un parcours. Un champ inconnu est refusé.
     pub fn from_json(text: &str) -> Result<Self, CourseError> {
         // La version d'abord : un schéma futur aura sans doute d'autres champs.

@@ -17,8 +17,12 @@ pub struct Hover {
 
 /// Batterie pleine, loin du sol. `None` si le drone ne peut pas se porter.
 pub fn hover(p: &DroneParams) -> Option<Hover> {
+    push(p, Environment::default().gravity)
+}
+
+/// Gaz qui donnent cette poussée par kilo, en m/s², sur place. `None` : trop pour ce drone.
+pub fn push(p: &DroneParams, wanted: f64) -> Option<Hover> {
     let world = World::flat(-1e6);
-    let gravity = Environment::default().gravity;
     let settle = |command: f64| {
         let mut s = State::new(p, DVec3::ZERO, DQuat::IDENTITY);
         let input = Inputs {
@@ -33,13 +37,13 @@ pub fn hover(p: &DroneParams) -> Option<Hover> {
         }
         s
     };
-    if settle(1.0).specific_force.z < gravity {
+    if settle(1.0).specific_force.z < wanted {
         return None;
     }
     let (mut low, mut high) = (0.0, 1.0);
     for _ in 0..20 {
         let middle = 0.5 * (low + high);
-        if settle(middle).specific_force.z < gravity {
+        if settle(middle).specific_force.z < wanted {
             low = middle;
         } else {
             high = middle;
