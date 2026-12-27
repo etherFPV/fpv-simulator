@@ -4,7 +4,7 @@
 //! tirage est propre à un objet : en retirer un ne déplace pas les autres.
 use crate::document::{InteriorParams, Room};
 use crate::layout::{FABRIC, LAMP, Object, PARQUET, PLASTER, STEEL, TILES, draw, mm, turned};
-use crate::shape::{self, Block};
+use crate::shape::{self, Block, Opening};
 use crate::terrain::Rect;
 use dscol::Mesh;
 use std::collections::BTreeMap;
@@ -100,7 +100,13 @@ pub fn objects(layer: &str, seed: u64, p: &InteriorParams) -> BTreeMap<String, O
             size[across] - OUTER_M + SEAL_M - at[across],
         ];
         let yaw = if axis == 0 { 90.0 } else { 0.0 };
-        all.insert(name, Object::mesh(partition(ends, ceiling), at, yaw));
+        let opening = Opening {
+            width_m: DOOR_M[0],
+            height_m: DOOR_M[1],
+            bottom_m: 0.0,
+        };
+        let wall = Object::mesh(partition(ends, ceiling), at, yaw).open(Some(opening));
+        all.insert(name, wall);
 
         let mut free = [[at[0], at[1]]; 2];
         for (k, sign) in [-1.0, 1.0].into_iter().enumerate() {

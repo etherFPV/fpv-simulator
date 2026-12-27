@@ -45,6 +45,10 @@ pub fn check(document: &Document, build: &Build, drone: &Drone) -> Checked {
     // Le tracé d'abord : tout portique qu'il traverse compte, même oublié dans les passages.
     let free = build.course.is_free_flight();
     let line = (!free).then(|| line(document, build, drone, &limits));
+    judge.overrides();
+    if free {
+        judge.forgotten_passes();
+    }
     judge.openings(line.as_ref().and_then(|l| l.as_ref().ok()).map(|l| &l.0));
     judge.overlaps();
     judge.start();
@@ -161,15 +165,50 @@ impl Judge<'_> {
         }
     }
 
+    fn overrides(&mut self) {
+        let at = DVec3::from_array(self.build.course.start.position_m);
+        for c in &self.build.conflicts {
+            self.add(
+                Check::Override,
+                Level::Error,
+                c.target.clone(),
+                at,
+                [1.0, 0.0],
+                "retouche",
+                format!("retouche {} non appliquée : {}", c.id, c.reason),
+            );
+        }
+    }
+
+    /// Un seul portique peut décorer un vol libre ; plusieurs ressemblent à un parcours.
+    fn forgotten_passes(&mut self) {
+        let gates = self.build.course.gates.iter();
+        let count = gates.filter(|g| g.kind == GateKind::Gate).count();
+        if count > 1 {
+            self.add(
+                Check::Empty,
+                Level::Warning,
+                "course".into(),
+                DVec3::from_array(self.build.course.start.position_m),
+                [count as f64, 1.0],
+                "portiques",
+                "vol libre avec plusieurs portiques : passages oubliés ?".into(),
+            );
+        }
+    }
+
     fn openings(&mut self, line: Option<&Line>) {
+        // Sans parcours, un portique n'est qu'un décor : son défaut se dit, sans rien arrêter.
+        let free = self.build.course.is_free_flight();
+        let level = if free { Level::Warning } else { Level::Error };
         for gate in &self.build.course.gates {
             let listed = self.build.course.passes.iter().any(|p| p.gate == gate.id);
-            let used = listed || line.is_some_and(|l| crosses(l, gate));
+            let used = free || listed || line.is_some_and(|l| crosses(l, gate));
             let size = gate.width_m.min(gate.height_m);
             if used && gate.kind == GateKind::Gate && size < self.limits.opening {
                 self.add(
                     Check::Opening,
-                    Level::Error,
+                    level,
                     course_key(&gate.id),
                     DVec3::from_array(gate.center_m),
                     [size, self.limits.opening],
@@ -177,14 +216,14 @@ impl Judge<'_> {
                     "ouverture trop petite pour ce drone".into(),
                 );
             } else if used && gate.kind == GateKind::Gate {
-                self.buried(gate);
+                self.buried(gate, level);
             }
         }
     }
 
     /// Hauteur d'ouverture qui reste au-dessus du sol, sur toute la largeur : en pente, le milieu
     /// peut être libre et un coin sous terre.
-    fn buried(&mut self, gate: &Gate) {
+    fn buried(&mut self, gate: &Gate, level: Level) {
         let [center, left, up] = opening(gate);
         let steps = (gate.width_m / EDGE_STEP_M).ceil().max(1.0) as u32;
         let own = self.space.rank(&course_key(&gate.id));
@@ -209,7 +248,7 @@ impl Judge<'_> {
             let values = [worst.0, self.limits.opening];
             self.add(
                 Check::Opening,
-                Level::Error,
+                level,
                 course_key(&gate.id),
                 worst.1,
                 values,

@@ -51,7 +51,7 @@ fn one(placed: &mut Placed, o: &Override, original: Option<&String>) -> Result<(
         if original.is_some() || placed.objects.contains_key(&o.target) {
             return Err("un objet porte déjà ce nom");
         }
-        let object = Object::mesh(piece(), offset.map(mm), yaw);
+        let object = Object::mesh(piece(), offset.map(mm), yaw).open(o.opening);
         placed.objects.insert(o.target.clone(), object);
         return Ok(());
     }
@@ -73,7 +73,9 @@ fn one(placed: &mut Placed, o: &Override, original: Option<&String>) -> Result<(
             object.at = [0, 1, 2].map(|k| mm(object.at[k] + offset[k]));
             object.yaw_deg += yaw;
         }
-        Op::Replace | Op::Add => *object = Object::mesh(piece(), object.at, object.yaw_deg),
+        Op::Replace | Op::Add => {
+            *object = Object::mesh(piece(), object.at, object.yaw_deg).open(o.opening);
+        }
     }
     Ok(())
 }

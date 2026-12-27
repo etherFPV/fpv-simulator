@@ -1,11 +1,12 @@
 use crate::shape::Opening;
 use crate::{Code, MapError, check};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const SCHEMA: u32 = 1;
 
 /// Carte décrite par son auteur. Un champ inconnu est refusé.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
     pub schema_version: u32,
@@ -23,7 +24,7 @@ pub struct Document {
     pub overrides: Vec<Override>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Profile {
     Standard,
@@ -31,14 +32,16 @@ pub enum Profile {
 }
 
 /// Le terrain vient en premier, seul ; les autres couches suivent.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "RawLayer", into = "RawLayer")]
+#[schemars(!try_from, !into)]
 pub struct Layer {
     pub id: String,
+    #[schemars(flatten)]
     pub content: LayerContent,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "gen", content = "params")]
 pub enum LayerContent {
     #[serde(rename = "terrain.flat")]
@@ -51,6 +54,19 @@ pub enum LayerContent {
     Interior(InteriorParams),
     #[serde(rename = "cable.span")]
     Cable(CableParams),
+}
+
+impl LayerContent {
+    /// Nom du générateur, comme dans le document.
+    pub fn generator(&self) -> &'static str {
+        match self {
+            Self::Flat(_) => "terrain.flat",
+            Self::Noise(_) => "terrain.noise",
+            Self::Bando(_) => "building.bando",
+            Self::Interior(_) => "building.interior",
+            Self::Cable(_) => "cable.span",
+        }
+    }
 }
 
 /// Serde ne sait pas refuser un champ inconnu à travers un champ « aplati » : lecture en deux fois.
@@ -121,14 +137,14 @@ impl From<Layer> for RawLayer {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct FlatParams {
     /// Altitude du sol.
     pub height_m: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct NoiseParams {
     /// Altitude moyenne.
@@ -149,7 +165,7 @@ impl Default for NoiseParams {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct BandoParams {
     /// Angle sud-ouest, avant rotation autour de ce point.
@@ -191,7 +207,7 @@ impl Default for BandoParams {
 }
 
 /// Maison fermée. Un champ de la conception qui n'a pas encore d'effet est refusé.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct InteriorParams {
     /// Angle sud-ouest, avant rotation autour de ce point.
@@ -206,7 +222,7 @@ pub struct InteriorParams {
     pub furniture: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Room {
     Living,
@@ -226,7 +242,7 @@ impl Default for InteriorParams {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct CableParams {
     /// Ancrages : est, nord, hauteur au-dessus du sol fini.
@@ -250,7 +266,7 @@ impl Default for CableParams {
 }
 
 /// Retouche d'un objet du décor.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Override {
     pub id: String,
@@ -272,7 +288,7 @@ pub struct Override {
     pub opening: Option<Opening>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Op {
     Remove,
@@ -281,7 +297,7 @@ pub enum Op {
     Add,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Track {
     /// Zéro : carte de vol libre, sans passage. `target_lap_s` et `v_max_mps` ne servent alors pas.
@@ -297,14 +313,14 @@ pub struct Track {
 
 pub type Finish = usize;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StartDoc {
     pub xy_m: [f64; 2],
     pub yaw_deg: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Element {
     pub id: String,
@@ -323,12 +339,22 @@ pub struct Element {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch_deg: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Side>")]
     pub side: Option<drone_course::Side>,
     #[serde(default)]
     pub locked: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Côté de passage d'un drapeau, pour le schéma : celui de `drone-course`.
+#[derive(JsonSchema)]
+#[schemars(rename_all = "lowercase")]
+#[expect(dead_code, reason = "lu par la dérivation seulement")]
+enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Gate,
@@ -338,7 +364,7 @@ pub enum Kind {
     Waypoint,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PassDoc {
     #[serde(rename = "use")]
@@ -347,7 +373,7 @@ pub struct PassDoc {
     pub direction: PassDirection,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum PassDirection {
     #[default]
@@ -358,6 +384,13 @@ pub enum PassDirection {
 impl Document {
     /// Lit et contrôle un document.
     pub fn from_json(text: &str) -> Result<Self, MapError> {
+        let document = Self::parse(text)?;
+        document.validate()?;
+        Ok(document)
+    }
+
+    /// Lit un document sans le contrôler : voir [`Self::problems`].
+    pub fn parse(text: &str) -> Result<Self, MapError> {
         // La version d'abord : un schéma futur aura d'autres champs.
         #[derive(Deserialize)]
         struct Probe {
@@ -368,9 +401,7 @@ impl Document {
         };
         let probe: Probe = serde_json::from_str(text).map_err(json)?;
         check::schema(probe.schema_version)?;
-        let document: Self = serde_json::from_str(text).map_err(json)?;
-        document.validate()?;
-        Ok(document)
+        serde_json::from_str(text).map_err(json)
     }
 
     /// Écriture de référence : c'est elle qui est conservée et dont on prend l'empreinte.
@@ -383,6 +414,11 @@ impl Document {
     }
 
     pub fn validate(&self) -> Result<(), MapError> {
+        self.problems().into_iter().next().map_or(Ok(()), Err)
+    }
+
+    /// Tout ce qui empêche d'enregistrer ce document.
+    pub fn problems(&self) -> Vec<MapError> {
         check::document(self)
     }
 }

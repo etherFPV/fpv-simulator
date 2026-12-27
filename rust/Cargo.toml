@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 arrayvec = { version = "0.7", default-features = false }
+base64 = "0.22"
 blake3 = "1.8"
 content-id = { path = "crates/content-id" }
 doc-store = { path = "crates/doc-store" }
@@ -27,7 +28,12 @@ map-check = { path = "crates/map-check" }
 map-render = { path = "crates/map-render" }
 map-core = { path = "crates/map-core" }
 map-format = { path = "crates/map-format" }
+# Sans ses options réseau. Version figée : le protocole évolue vite.
+rmcp = { version = "=3.17.0", default-features = false, features = ["server"] }
+nix = { version = "0.29", features = ["process", "resource", "signal"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "sync", "time"] }
 parry3d-f64 = { version = "0.31.1", default-features = false, features = ["required-features", "std", "alloc"] }
+schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

@@ -1,5 +1,5 @@
 use crate::document::{Layer, LayerContent, Op};
-use crate::layout::{COURSE, MATERIALS, Placed, mm, pose, turned};
+use crate::layout::{COURSE, MATERIALS, Object, Placed, mm, pose, turned};
 use crate::objects::{Objects, object_id, register};
 use crate::overrides::{self, Conflict, layer_of};
 use crate::terrain::Ground;
@@ -8,7 +8,8 @@ use crate::{
 };
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Side, Start};
 use dscol::{DscolError, MAX_OBJECTS, Material, Mesh, Scene};
-use std::collections::BTreeMap;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Mêmes positions et mêmes collisions ; seul le détail visuel pourra changer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,44 +188,133 @@ fn placed(
     })
 }
 
-/// Objet généré, avant retouche.
-#[derive(Debug, Clone, PartialEq)]
+/// Objet du décor, retouches comprises.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Listed {
     pub key: String,
-    /// Valeur attendue dans `expect` pour le retoucher.
-    pub fingerprint: String,
+    /// Empreinte de l'objet généré, celle que garde `expect`. Aucune pour un ajout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+    /// Retouche déjà appliquée.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retouch: Option<Op>,
+    /// Origine de l'objet, dans la carte.
     pub position_m: [f64; 3],
+    /// Milieu de sa boîte.
+    pub center_m: [f64; 3],
+    /// Côtés de sa boîte, dans les axes tournés de `yaw_deg`.
+    pub size_m: [f64; 3],
+    pub yaw_deg: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passage: Option<Passage>,
 }
 
-/// Objets que l'on peut retoucher, par couche puis par clé.
+/// Trou d'un mur, avec les champs d'un portique : ils se recopient tels quels.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Passage {
+    pub xy_m: [f64; 2],
+    pub center_height_m: f64,
+    pub width_m: f64,
+    pub opening_height_m: f64,
+    /// Perpendiculaire au mur ; l'autre sens convient aussi.
+    pub yaw_deg: f64,
+}
+
+impl Listed {
+    fn new(key: &str, placed: &Placed, object: &Object, ground: &Ground) -> Self {
+        let yaw_deg = mm(placed.yaw_deg + object.yaw_deg);
+        // Point donné dans le repère de l'objet.
+        let world = |p: [f64; 3]| {
+            let [x, y] = turned([p[0], p[1]], object.yaw_deg);
+            let at = object.at;
+            placed.world([at[0] + x, at[1] + y, at[2] + p[2]]).map(mm)
+        };
+        let [low, high] = object.bounds();
+        let passage = object.opening.map(|o| {
+            let [x, y, z] = world([0.0, 0.0, o.bottom_m + o.height_m / 2.0]);
+            Passage {
+                xy_m: [x, y],
+                center_height_m: mm(z - ground.height(x, y)),
+                width_m: o.width_m,
+                opening_height_m: o.height_m,
+                yaw_deg: mm((yaw_deg + 90.0).rem_euclid(360.0)),
+            }
+        });
+        Self {
+            key: key.into(),
+            fingerprint: None,
+            retouch: None,
+            position_m: world([0.0; 3]),
+            center_m: world([0, 1, 2].map(|k| (low[k] + high[k]) / 2.0)),
+            size_m: [0, 1, 2].map(|k| mm(high[k] - low[k])),
+            yaw_deg,
+            passage,
+        }
+    }
+}
+
+/// Objets du décor, par couche puis par clé. Un objet retiré reste dans la liste, à sa place
+/// d'origine.
 pub fn list_objects(document: &Document) -> Result<Vec<Listed>, MapError> {
     document.validate()?;
     let ground = Ground::new(document)?;
     let mut all = vec![];
     for placed in all_placed(document, &ground) {
-        let (_, p) = placed?;
-        all.extend(p.objects.iter().map(|(key, object)| Listed {
-            key: key.clone(),
-            fingerprint: object.fingerprint(),
-            position_m: p.world(object.at).map(mm),
-        }));
+        let (layer, mut placed) = placed?;
+        let original = placed.clone();
+        let mine = document.overrides.iter();
+        let mine: Vec<_> = mine.filter(|o| layer_of(&o.target) == layer.id).collect();
+        let waiting = overrides::apply(&mut placed, mine.iter().copied());
+        let applied: BTreeMap<_, _> = mine
+            .iter()
+            .filter(|o| !waiting.iter().any(|c| c.id == o.id))
+            .map(|o| (&o.target, o.op))
+            .collect();
+        let keys: BTreeSet<_> = original
+            .objects
+            .keys()
+            .chain(placed.objects.keys())
+            .collect();
+        for key in keys {
+            let before = original.objects.get(key);
+            let Some(object) = placed.objects.get(key).or(before) else {
+                continue;
+            };
+            all.push(Listed {
+                fingerprint: before.map(Object::fingerprint),
+                retouch: applied.get(key).copied(),
+                ..Listed::new(key, &placed, object, &ground)
+            });
+        }
     }
     Ok(all)
 }
 
 /// Accepte l'état actuel des objets pour les retouches sans `expect`. Une retouche dont
-/// l'objet est absent reste en attente, donc en conflit.
+/// l'objet est absent reste en attente, donc en conflit. Un ajout hors de la carte est refusé.
 pub fn confirm_overrides(document: &mut Document) -> Result<(), MapError> {
     if document.overrides.iter().all(|o| o.expect.is_some()) {
         return Ok(());
     }
     let listed = list_objects(document)?.into_iter();
-    let known: BTreeMap<_, _> = listed.map(|o| (o.key, o.fingerprint)).collect();
-    let waiting = document.overrides.iter_mut();
-    for o in waiting.filter(|o| o.expect.is_none() && o.op != Op::Add) {
+    let known: BTreeMap<_, _> = listed.map(|o| (o.key.clone(), o)).collect();
+    let size = document.size_m;
+    for (i, o) in document.overrides.iter_mut().enumerate() {
         // Deux retouches peuvent viser le même objet.
-        if let Some(print) = known.get(&o.target) {
-            o.expect = Some(print.clone());
+        let Some(object) = known.get(&o.target) else {
+            continue;
+        };
+        if o.expect.is_none() && o.op != Op::Add {
+            o.expect.clone_from(&object.fingerprint);
+        }
+        let [x, y, _] = object.position_m;
+        let inside = (0.0..=size[0]).contains(&x) && (0.0..=size[1]).contains(&y);
+        if object.retouch == Some(Op::Add) && !inside {
+            let message = format!(
+                "pose l'objet en {x} {y}, hors de la carte : le décalage part de l'origine de la couche"
+            );
+            let e = MapError::new(Code::InvalidOp, format!("overrides[{i}].offset_m"), message);
+            return Err(e.allowing(format!("carte de {} m sur {} m", size[0], size[1])));
         }
     }
     Ok(())

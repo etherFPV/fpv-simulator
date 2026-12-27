@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 #[derive(Debug)]
 pub enum StoreError {
-    /// 1 à 64 lettres ASCII, chiffres, `_` ou `-`.
+    /// 1 à 64 lettres ASCII, chiffres, `_`, `-` ou `.`, sans `.` au début.
     BadId(String),
     NotFound(String),
     Exists(String),
@@ -25,7 +25,7 @@ impl fmt::Display for StoreError {
         match self {
             Self::BadId(id) => write!(
                 f,
-                "identifiant {id:?} refusé : 1 à 64 lettres sans accent, chiffres, _ ou -"
+                "identifiant {id:?} refusé : 1 à 64 lettres sans accent, chiffres, _, - ou ."
             ),
             Self::NotFound(what) => write!(f, "{what} introuvable"),
             Self::Exists(id) => write!(f, "{id} existe déjà"),
