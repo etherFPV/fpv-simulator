@@ -1,7 +1,7 @@
 //! `drone-compare <dossier des CSV> <fiche du drone> [options]`
 use drone_compare::fit::{SimpleLaw, fit, parallel};
 use drone_compare::flight::{Flight, RIGS, Raw, is_control};
-use drone_compare::replay::{Setup, drift, replay};
+use drone_compare::replay::{Hub, Setup, drift, replay};
 use drone_compare::score::{REGIMES, Score};
 use drone_params::DroneParams;
 use std::io::Write as _;
@@ -12,6 +12,8 @@ const USAGE: &str = "Usage : drone-compare <dossier des CSV TII> <fiche.toml> [o
   --fit nom,nom,...   ajuste des réglages sur les vols de calage ; `cg`, `delay` et `load` : un par montage
   --weights a,b,...   poids des six grandeurs : avant, gauche, axe, roulis, tangage, lacet
   --control           mesure les vols de contrôle, sinon ceux de calage
+  --hub forme         essai : const, j (1 − J/J₀), ct ou table, multiplie kM
+  --rigs 0,1,2,3      ne garde que ces montages
   --only texte        ne garde que les vols dont le nom contient ce texte
   --dump dossier      écrit mesure et modèle en CSV, un instant sur dix";
 
@@ -63,7 +65,7 @@ fn dump(folder: &Path, f: &Flight, setup: &Setup) -> std::io::Result<()> {
 
 fn table(title: &str, scores: &[(String, Score)]) {
     println!(
-        "\n{title}\n| Vol | axe | horizontal | roulis | tangage | lacet |\n|---|---|---|---|---|---|"
+        "\n{title}\n| Vol | axe | horizontal | roulis | tangage | lacet | axe hors gravité |\n|---|---|---|---|---|---|---|"
     );
     for (name, s) in scores {
         print!(
@@ -72,10 +74,11 @@ fn table(title: &str, scores: &[(String, Score)]) {
             s.side_percent(0)
         );
         println!(
-            " {:.0} | {:.0} | {:.0} |",
+            " {:.0} | {:.0} | {:.0} | {:.1} |",
             s.percent(0, 3),
             s.percent(0, 4),
-            s.percent(0, 5)
+            s.percent(0, 5),
+            s.swing_percent()
         );
     }
 }
@@ -97,6 +100,7 @@ fn by_regime(title: &str, scores: &[(String, Score)]) {
         (3..6).for_each(|i| print!("| {:.0} ", total.percent(r, i)));
         println!("| {:.2} sur {:.1} |", total.rms(r, 2), total.real_rms(r, 2));
     }
+    println!("Axe hors gravité : {:.1} %", total.swing_percent());
 }
 
 fn run() -> Result<(), String> {
@@ -104,11 +108,17 @@ fn run() -> Result<(), String> {
     let (Some(folder), Some(file)) = (args.next(), args.next()) else {
         return Err(USAGE.into());
     };
+    println!("Code : {}", env!("CODE_VERSION"));
     let folder = PathBuf::from(folder);
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{file} : {e}"))?;
-    let mut setup = Setup::new(DroneParams::from_toml(&text).map_err(|e| e.to_string())?);
+    let drone = DroneParams::from_toml(&text).map_err(|e| e.to_string())?;
+    println!("Fiche : {file}, empreinte {}", drone.physics_hash());
+    let options: Vec<String> = std::env::args().skip(3).collect();
+    println!("Options : {}", options.join(" "));
+    let mut setup = Setup::new(drone);
     let (mut fitted, mut weights) = (Vec::new(), [1.0, 1.0, 3.0, 0.5, 0.5, 0.5]);
     let (mut control, mut only, mut dump_to) = (false, String::new(), None);
+    let mut rigs: Vec<usize> = (0..RIGS).collect();
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} : valeur absente"));
         let number = |x: &str| {
@@ -143,6 +153,21 @@ fn run() -> Result<(), String> {
                 weights = v.try_into().map_err(|_| "six poids attendus")?;
             }
             "--control" => control = true,
+            "--hub" => {
+                setup.hub = match value()?.as_str() {
+                    "const" => Hub::Constant,
+                    "j" => Hub::Line,
+                    "ct" => Hub::Thrust,
+                    "table" => Hub::Grid,
+                    x => return Err(format!("forme « {x} » inconnue")),
+                }
+            }
+            "--rigs" => {
+                rigs = value()?
+                    .split(',')
+                    .map(|r| r.parse().map_err(|_| format!("montage « {r} » inconnu")))
+                    .collect::<Result<Vec<usize>, _>>()?;
+            }
             "--only" => only = value()?,
             "--dump" => dump_to = Some(PathBuf::from(value()?)),
             _ => return Err(format!("« {a} » inconnu\n{USAGE}")),
@@ -155,7 +180,8 @@ fn run() -> Result<(), String> {
     let loaded = parallel(&chosen, |n| {
         Raw::read_tii(&folder, n).map(|r| Flight::new(n, &r))
     });
-    let flights = loaded.into_iter().collect::<Result<Vec<_>, _>>()?;
+    let mut flights = loaded.into_iter().collect::<Result<Vec<_>, _>>()?;
+    flights.retain(|f| rigs.contains(&f.rig));
     let (held, seen): (Vec<&Flight>, Vec<&Flight>) =
         flights.iter().partition(|f| is_control(&f.name));
     if !fitted.is_empty() {

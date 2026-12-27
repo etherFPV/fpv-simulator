@@ -17,6 +17,8 @@ pub struct Score {
     pub count: [usize; REGIMES.len()],
     error: [[f64; 6]; REGIMES.len()],
     real: [[f64; 6]; REGIMES.len()],
+    /// Force axiale autour de sa moyenne sur le vol, au carré.
+    swing: f64,
 }
 
 /// Régimes auxquels appartient l'instant `k`, fixés dans le plan avant la mesure.
@@ -50,10 +52,17 @@ impl Score {
                 }
             }
         }
+        let n = s.count[0] as f64;
+        let sum: f64 = (0..f.used.len())
+            .filter(|k| f.used[*k])
+            .map(|k| f.target[2][k])
+            .sum();
+        s.swing = s.real[0][2] - sum * sum / n;
         s
     }
 
     pub fn add(&mut self, other: &Self) {
+        self.swing += other.swing;
         for r in 0..REGIMES.len() {
             self.count[r] += other.count[r];
             for i in 0..6 {
@@ -61,6 +70,12 @@ impl Score {
                 self.real[r][i] += other.real[r][i];
             }
         }
+    }
+
+    /// Erreur de la force axiale en pour cent de sa variation : la gravité, toujours présente, ne
+    /// flatte plus le résultat.
+    pub fn swing_percent(&self) -> f64 {
+        100.0 * (self.error[0][2] / self.swing).sqrt()
     }
 
     /// Erreur relative en pour cent.

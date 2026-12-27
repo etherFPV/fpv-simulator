@@ -3,6 +3,7 @@ use crate::flight::{CUT_HZ, DT, Flight, G, RIGS, Six};
 use crate::signal::lowpass;
 use drone_core::{Environment, Inputs, State, World, step};
 use drone_params::{DroneParams, Table};
+use drone_power::{Air, loads};
 use glam::{DQuat, DVec3};
 
 /// Drone comparé, et ce qui dépend de la mesure plutôt que du drone.
@@ -19,10 +20,42 @@ pub struct Setup {
     pub load: [f64; RIGS],
     /// Courbes de l'hélice selon l'avance : ct puis cq.
     pub curves: [Vec<f64>; 2],
+    /// Essai : ce qui multiplie kM selon l'avance axiale. Hors de `drone_core`, au premier ordre.
+    pub hub: Hub,
+    /// `J₀` de [`Hub::Line`].
+    pub j0: f64,
+    /// Facteurs de [`Hub::Grid`], par avance puis par vitesse de côté.
+    pub grid: [f64; 20],
     /// Rapport cyclique à commande nulle : le journal ne dit pas si le ralenti est compris.
     pub duty: f64,
     /// Densité de l'air de la salle, 24 °C au niveau de la mer.
     pub rho: f64,
+}
+
+/// Forme essayée pour le moment de translation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hub {
+    /// kM constant, comme `drone_core`.
+    Constant,
+    /// `1 − J/J₀`, borné entre 0 et 1.
+    Line,
+    /// Même baisse que la poussée.
+    Thrust,
+    /// Table libre, borne haute.
+    Grid,
+}
+
+const GRID_J: [f64; 5] = [-0.3, -0.05, 0.1, 0.25, 0.45];
+const GRID_SIDE: [f64; 4] = [0.0, 0.07, 0.14, 0.25];
+
+/// Poids de chaque nœud, en ligne droite entre deux.
+fn spread<const N: usize>(x: f64, at: &[f64; N]) -> [f64; N] {
+    let x = x.clamp(at[0], at[N - 1]);
+    let mut out = [0.0; N];
+    let i = (1..N - 1).take_while(|i| at[*i] <= x).count();
+    let u = (x - at[i]) / (at[i + 1] - at[i]);
+    (out[i], out[i + 1]) = (1.0 - u, u);
+    out
 }
 
 type Knob = (&'static str, f64, fn(&mut Setup) -> Vec<&mut f64>);
@@ -119,6 +152,27 @@ const KNOBS: &[Knob] = &[
     ("cq2", 0.1, |s| vec![&mut s.curves[1][2]]),
     ("cq3", 0.1, |s| vec![&mut s.curves[1][3]]),
     ("cq4", 0.1, |s| vec![&mut s.curves[1][4]]),
+    ("j0", 0.1, |s| vec![&mut s.j0]),
+    ("g00", 0.1, |s| vec![&mut s.grid[0]]),
+    ("g01", 0.1, |s| vec![&mut s.grid[1]]),
+    ("g02", 0.1, |s| vec![&mut s.grid[2]]),
+    ("g03", 0.1, |s| vec![&mut s.grid[3]]),
+    ("g04", 0.1, |s| vec![&mut s.grid[4]]),
+    ("g05", 0.1, |s| vec![&mut s.grid[5]]),
+    ("g06", 0.1, |s| vec![&mut s.grid[6]]),
+    ("g07", 0.1, |s| vec![&mut s.grid[7]]),
+    ("g08", 0.1, |s| vec![&mut s.grid[8]]),
+    ("g09", 0.1, |s| vec![&mut s.grid[9]]),
+    ("g10", 0.1, |s| vec![&mut s.grid[10]]),
+    ("g11", 0.1, |s| vec![&mut s.grid[11]]),
+    ("g12", 0.1, |s| vec![&mut s.grid[12]]),
+    ("g13", 0.1, |s| vec![&mut s.grid[13]]),
+    ("g14", 0.1, |s| vec![&mut s.grid[14]]),
+    ("g15", 0.1, |s| vec![&mut s.grid[15]]),
+    ("g16", 0.1, |s| vec![&mut s.grid[16]]),
+    ("g17", 0.1, |s| vec![&mut s.grid[17]]),
+    ("g18", 0.1, |s| vec![&mut s.grid[18]]),
+    ("g19", 0.1, |s| vec![&mut s.grid[19]]),
     ("duty", 0.01, |s| vec![&mut s.duty]),
     ("delay0", 1e-3, |s| vec![&mut s.delay_s[0]]),
     ("delay1", 1e-3, |s| vec![&mut s.delay_s[1]]),
@@ -133,6 +187,9 @@ impl Setup {
         Self {
             drone,
             duty: 0.0,
+            hub: Hub::Constant,
+            j0: 0.8,
+            grid: [1.0; 20],
             load: [1.0; RIGS],
             curves,
             cg: [DVec3::ZERO; RIGS],
@@ -181,6 +238,38 @@ impl Setup {
         }
         (p.battery.r0_ohm, p.battery.r1_ohm) = (1e-9, 0.0);
         p
+    }
+
+    /// Accélération angulaire à ajouter pour remplacer kM constant par la forme choisie.
+    fn hub_change(&self, p: &DroneParams, omega: &[f64; 4], v: DVec3, w: DVec3) -> DVec3 {
+        if self.hub == Hub::Constant {
+            return DVec3::ZERO;
+        }
+        let mut torque = DVec3::ZERO;
+        for (r, omega) in p.rotors.iter().zip(omega) {
+            let hub = v + w.cross(DVec3::from_array(r.pos_m));
+            let tip = omega.max(1.0) * r.prop.diameter_m;
+            let j = std::f64::consts::TAU * hub.z / tip;
+            let factor = match self.hub {
+                Hub::Constant => 1.0,
+                Hub::Line => (1.0 - j / self.j0).clamp(0.0, 1.0),
+                Hub::Thrust => r.prop.ct.at(j),
+                Hub::Grid => {
+                    let (a, b) = (
+                        spread(j, &GRID_J),
+                        spread(2.0 * hub.x.hypot(hub.y) / tip, &GRID_SIDE),
+                    );
+                    (0..20).map(|i| a[i / 4] * b[i % 4] * self.grid[i]).sum()
+                }
+            };
+            let air = Air {
+                density_ratio: self.rho / p.rho_ref,
+                ..Air::default()
+            };
+            let m = loads(&r.prop, &air, *omega, hub.to_array()).moment;
+            torque += (factor - 1.0) * DVec3::new(m[0], m[1], 0.0);
+        }
+        torque / DVec3::from_array([0, 1, 2].map(|i| p.body.inertia_kg_m2[i][i]))
     }
 
     fn duties(&self, command: [f64; 4]) -> [f64; 4] {
@@ -241,9 +330,11 @@ pub fn replay(f: &Flight, setup: &Setup) -> Replay {
         // Du centre de gravité au point suivi.
         let (w, a) = (f.rate[k], DVec3::from_array(spin_up.map(|x| x[k])));
         let force = s.specific_force - a.cross(cg) - w.cross(w.cross(cg));
+        let v = f.attitude[k].inverse() * f.velocity[k] + f.rate[k].cross(cg);
+        let spin_change = s.angular_accel + setup.hub_change(&p, &s.omega, v, w);
         for i in 0..3 {
             six[i].push(force[i]);
-            six[i + 3].push(s.angular_accel[i]);
+            six[i + 3].push(spin_change[i]);
         }
         omega.push(s.omega);
     }

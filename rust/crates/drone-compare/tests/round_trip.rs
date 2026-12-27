@@ -130,3 +130,42 @@ fn balance_and_mass_are_found_for_their_own_rig_only() {
     assert!((found.load[3] - load).abs() < 2e-3, "{}", found.load[3]);
     assert!((0..6).all(|i| error(&found, i) < 1.0));
 }
+
+/// La forme essayée agit sur le tangage, et J₀ très grand redonne kM constant.
+#[test]
+fn trial_hub_moment_joins_the_constant_one() {
+    use drone_compare::replay::Hub;
+    let f = Flight::new("01a-essai", &recorded(DVec3::ZERO, false));
+    let pitch = |hub: Hub, j0: f64| {
+        let mut setup = Setup::new(drone());
+        (setup.hub, setup.j0) = (hub, j0);
+        replay(&f, &setup).six[4].clone()
+    };
+    let gap = |a: &[f64], b: &[f64]| {
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max)
+    };
+    let constant = pitch(Hub::Constant, 0.8);
+    // La borne à 1 rend les deux égales pour J < 0 ; ailleurs l'écart suit 1/J₀.
+    assert!(gap(&constant, &pitch(Hub::Line, 1e9)) < 1e-6);
+    assert!(gap(&constant, &pitch(Hub::Grid, 0.8)) < 1e-9);
+    assert!(gap(&constant, &pitch(Hub::Line, 0.6)) > 0.1);
+}
+
+/// Prédire toujours la moyenne vaut 100 % de la variation, quel que soit le poids du drone.
+#[test]
+fn the_error_without_gravity_is_judged_against_the_variation() {
+    let f = Flight::new("01a-essai", &recorded(DVec3::ZERO, false));
+    let axis: Vec<f64> = (0..f.used.len())
+        .filter(|k| f.used[*k])
+        .map(|k| f.target[2][k])
+        .collect();
+    let mean = axis.iter().sum::<f64>() / axis.len() as f64;
+    let mut six = f.target.clone();
+    six[2].iter_mut().for_each(|x| *x = mean);
+    let score = Score::new(&f, &six);
+    assert!((score.swing_percent() - 100.0).abs() < 1e-6);
+    assert!(score.percent(0, 2) < 50.0);
+}
