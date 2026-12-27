@@ -7,7 +7,7 @@ public class DroneSim : ModuleRules
 	public DroneSim(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "MeshDescription", "StaticMeshDescription" });
 		// Seul l'en-tête C est partagé ; la bibliothèque Rust est chargée au lancement.
 		PrivateIncludePaths.Add(Path.GetFullPath(Path.Combine(PluginDirectory, "../../rust/crates/drone-cabi/include")));
 	}

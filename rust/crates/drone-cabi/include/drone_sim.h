@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 1
+#define DS_API_VERSION 2
 
 #define DS_OK 0
 
@@ -157,6 +157,24 @@
 
 #define DS_ARM_THROTTLE_NOT_LOW 3
 
+#define DS_GATE 0
+
+/*
+ Drapeau : `side` dit de quel côté passer.
+ */
+#define DS_GATE_FLAG 1
+
+/*
+ Haie : passer au-dessus.
+ */
+#define DS_GATE_HURDLE 2
+
+#define DS_SIDE_NONE 0
+
+#define DS_SIDE_LEFT 1
+
+#define DS_SIDE_RIGHT 2
+
 /*
  Une session de jeu, avec un seul drone dans cette version.
  */
@@ -276,6 +294,112 @@ typedef struct DsRadioState {
   int32_t raw_axes[64];
 } DsRadioState;
 
+typedef struct DsMaterial {
+  double restitution;
+  double friction;
+} DsMaterial;
+
+/*
+ Maillage dans son repère local, en mètres ; triangles antihoraires vus de l'extérieur.
+ */
+typedef struct DsMesh {
+  /*
+   Nom montré en cas de refus.
+   */
+  const char *name;
+  /*
+   x, y, z de chaque sommet.
+   */
+  const float *vertices;
+  /*
+   Trois rangs de sommets par triangle.
+   */
+  const uint32_t *triangles;
+  uint32_t vertex_count;
+  uint32_t triangle_count;
+  /*
+   Rang du matériau.
+   */
+  uint32_t material;
+  uint32_t reserved;
+} DsMesh;
+
+typedef struct DsInstance {
+  uint64_t object_id;
+  double position_m[3];
+  double rotation_wxyz[4];
+  double scale;
+  /*
+   Rang du maillage.
+   */
+  uint32_t mesh;
+  uint32_t reserved;
+} DsInstance;
+
+/*
+ Câble ou poteau.
+ */
+typedef struct DsCapsule {
+  double ends_m[2][3];
+  double radius_m;
+  uint64_t object_id;
+  uint32_t material;
+  uint32_t reserved;
+} DsCapsule;
+
+typedef struct DsGate {
+  /*
+   Unique dans le parcours.
+   */
+  const char *id;
+  double center_m[3];
+  /*
+   Depuis l'est, sens antihoraire.
+   */
+  double azimuth_deg;
+  double tilt_deg;
+  double width_m;
+  double height_m;
+  uint32_t kind;
+  uint32_t side;
+} DsGate;
+
+typedef struct DsPass {
+  /*
+   Rang du portique.
+   */
+  uint32_t gate;
+  /*
+   1 dans le sens de l'azimut, 0 dans l'autre.
+   */
+  uint32_t forward;
+} DsPass;
+
+/*
+ Décor et parcours à écrire.
+ */
+typedef struct DsMap {
+  const struct DsMaterial *materials;
+  const struct DsMesh *meshes;
+  const struct DsInstance *instances;
+  const struct DsCapsule *capsules;
+  const struct DsGate *gates;
+  const struct DsPass *passes;
+  double start_m[3];
+  double start_azimuth_deg;
+  uint32_t material_count;
+  uint32_t mesh_count;
+  uint32_t instance_count;
+  uint32_t capsule_count;
+  uint32_t gate_count;
+  uint32_t pass_count;
+  /*
+   Rang du passage qui sert de ligne de chronométrage.
+   */
+  uint32_t finish;
+  uint32_t laps;
+} DsMap;
+
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
  */
@@ -353,6 +477,15 @@ typedef struct DsApi {
    */
   int32_t (*set_input_owner)(struct DsSession *s, uint32_t owner);
   int32_t (*get_radio_state)(struct DsSession *s, struct DsRadioState *out);
+  /*
+   Contrôle un décor et son parcours, puis écrit `.dscol` et `course.json`. Rien n'est écrit
+   en cas de refus ; `error` reçoit alors l'explication. Attend le disque.
+   */
+  int32_t (*write_map)(const struct DsMap *map,
+                       const char *dscol,
+                       const char *course,
+                       char *error,
+                       uintptr_t error_len);
 } DsApi;
 
 #ifdef __cplusplus

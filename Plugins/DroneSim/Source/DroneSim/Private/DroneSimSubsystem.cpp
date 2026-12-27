@@ -1,6 +1,9 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneSimSubsystem.h"
 
+#include "DroneMap.h"
+#include "DroneSimConvert.h"
+#include "Engine/World.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
@@ -64,8 +67,27 @@ void UDroneSimSubsystem::StartFlight()
 		Say(FString::Printf(TEXT("Drone introuvable : %s"), *Drone), 1e9);
 		return;
 	}
-	const bool bStarted = Check(Api->set_vehicle(Session, 0, Vehicle.GetData(), Vehicle.Num()))
-		&& Check(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
+	const FString Folder = InProject(TEXT("Saved/DroneSim/carte"));
+	FString Error;
+	if (!DroneSim::ExportMap(*GetWorld(), Folder, Error))
+	{
+		Say(FString::Printf(TEXT("Carte refusée : %s"), *Error), 1e9);
+		return;
+	}
+	TArray<uint8> Scene, Course;
+	uint32 Request = 0;
+	if (FFileHelper::LoadFileToArray(Scene, *(Folder / TEXT("decor.dscol"))) && FFileHelper::LoadFileToArray(Course, *(Folder / TEXT("course.json"))))
+	{
+		// La suite dans HandleEvent, quand le décor est prêt.
+		Check(Api->set_vehicle(Session, 0, Vehicle.GetData(), Vehicle.Num()))
+			&& Check(Api->load_map(Session, Scene.GetData(), Scene.Num(), Course.GetData(), Course.Num(), &Request));
+	}
+}
+
+void UDroneSimSubsystem::Launch()
+{
+	const DsApi* Api = DroneSim::Api();
+	const bool bStarted = Check(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
 		&& Check(Api->start(Session, TCHAR_TO_UTF8(*InProject(TEXT("external/betaflight/obj/main/betaflight_SITL.elf"))),
 			TCHAR_TO_UTF8(*InProject(TEXT("config/betaflight/5inch-6s.txt"))),
 			TCHAR_TO_UTF8(*InProject(TEXT("Saved/DroneSim/betaflight"))), 1));
@@ -73,6 +95,40 @@ void UDroneSimSubsystem::StartFlight()
 	{
 		Source = DS_INPUT_RADIO;
 		Say(TEXT("Betaflight démarre"), 5);
+	}
+}
+
+void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
+{
+	const FString Text = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Event.text));
+	if (!Text.IsEmpty())
+	{
+		// Ces trois-là arrêtent le vol : le message reste.
+		const bool bStays = Event.kind == DS_EVENT_FAILED || Event.kind == DS_EVENT_FC_CRASHED || Event.kind == DS_EVENT_SETTINGS || Event.kind == DS_EVENT_REQUEST_FAILED;
+		Say(Text, bStays ? 1e9 : 5);
+	}
+	switch (Event.kind)
+	{
+	case DS_EVENT_REQUEST_DONE:
+		Launch();
+		break;
+	case DS_EVENT_GATE:
+		if (Event.data[1] > 0)
+		{
+			++Gates;
+			Say(FString::Printf(TEXT("Portique %llu"), Event.object + 1), 1.5);
+		}
+		break;
+	case DS_EVENT_IMPACT:
+	{
+		const double At[3] = { Event.data[0], Event.data[1], Event.data[2] };
+		++Impacts;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CHOC objet=%llu vitesse=%.2f x=%.3f y=%.3f z=%.3f ecart_cm=%.2f"),
+			Event.object, Event.data[6], At[0], At[1], At[2], DroneSim::DistanceToSurface(*GetWorld(), DroneSim::ToUnreal(At)));
+		break;
+	}
+	default:
+		break;
 	}
 }
 
@@ -93,13 +149,7 @@ void UDroneSimSubsystem::Update()
 		}
 		for (uint32 i = 0; i < Count; ++i)
 		{
-			const FString Text = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Events[i].text));
-			if (!Text.IsEmpty())
-			{
-				// Ces trois-là arrêtent le vol : le message reste.
-				const bool bStays = Events[i].kind == DS_EVENT_FAILED || Events[i].kind == DS_EVENT_FC_CRASHED || Events[i].kind == DS_EVENT_SETTINGS;
-				Say(Text, bStays ? 1e9 : 5);
-			}
+			HandleEvent(Events[i]);
 		}
 	} while (Count == UE_ARRAY_COUNT(Events));
 

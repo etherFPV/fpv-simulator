@@ -406,3 +406,21 @@ fn wild_flights(count: u64, seconds: f64) {
         }
     }
 }
+
+/// Le frottement ne retient pas un drone que rien ne pousse contre le mur.
+#[test]
+fn a_drone_thrown_at_a_wall_falls_down() {
+    let p = params();
+    let mut scene = scene();
+    let half = dvec3(0.15, 6.0, 20.0);
+    place(&mut scene, block(half), 1, DVec3::X * 0.15, DQuat::IDENTITY);
+    let world = load(&scene);
+    let mut random = Dice(11);
+    for shot in 0..200 {
+        let turn = DQuat::from_scaled_axis(random.direction() * 3.0 * random.unit());
+        let mut s = State::new(&p, dvec3(-0.4, 0.0, 0.0), turn);
+        s.velocity = dvec3(1.0 + 4.0 * random.unit(), 0.0, 0.0);
+        run(&mut s, &p, &vacuum(), &world, 1.5);
+        assert!(s.position.z < -5.0, "tir {shot} : resté à {}", s.position);
+    }
+}

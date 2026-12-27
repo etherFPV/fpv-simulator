@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 /* Mêmes valeurs que dans src/types.rs. */
 _Static_assert(sizeof(DsSeatState) == 224, "DsSeatState");
@@ -19,6 +20,11 @@ _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
 _Static_assert(sizeof(DsStats) == 104, "DsStats");
 _Static_assert(sizeof(DsEnvironment) == 64, "DsEnvironment");
+_Static_assert(sizeof(DsMesh) == 40, "DsMesh");
+_Static_assert(sizeof(DsInstance) == 80, "DsInstance");
+_Static_assert(sizeof(DsCapsule) == 72, "DsCapsule");
+_Static_assert(sizeof(DsGate) == 72, "DsGate");
+_Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsRadioState) == 452, "DsRadioState");
 
 static const DsApi *api;
@@ -112,6 +118,63 @@ static void contrat(const char *toml, size_t n) {
   VERIFIER(api->destroy(NULL) == DS_OK);
 }
 
+/* Carré de `n` × `n` cases de `pas` mètres. */
+static DsMesh nappe(uint32_t n, float pas) {
+  float *v = malloc((n + 1) * (n + 1) * 3 * sizeof *v), *q = v;
+  uint32_t *t = malloc(n * n * 6 * sizeof *t), *r = t;
+  for (uint32_t i = 0; i <= n; i++)
+    for (uint32_t j = 0; j <= n; j++) *q++ = i * pas, *q++ = j * pas, *q++ = 0;
+  for (uint32_t i = 0; i < n; i++)
+    for (uint32_t j = 0; j < n; j++) {
+      uint32_t a = i * (n + 1) + j, b = a + n + 1;
+      *r++ = a, *r++ = b, *r++ = b + 1, *r++ = a, *r++ = b + 1, *r++ = a + 1;
+    }
+  return (DsMesh){"nappe", v, t, (n + 1) * (n + 1), n * n * 2, 0, 0};
+}
+
+/* Écrit une carte, la recharge, et vérifie les refus. */
+static void carte(const char *toml, size_t n) {
+  char dossier[] = "/tmp/essai-carte-XXXXXX", d[64], c[64], erreur[256];
+  VERIFIER(mkdtemp(dossier));
+  snprintf(d, sizeof d, "%s/decor.dscol", dossier);
+  snprintf(c, sizeof c, "%s/course.json", dossier);
+  DsMaterial matiere = {0.3, 0.5};
+  DsMesh maille = nappe(20, 0.06f);
+  DsInstance pose = {7, {0, 0, 0}, {1, 0, 0, 0}, 1, 0, 0};
+  DsCapsule cable = {{{0, 0, 3}, {5, 0, 3}}, 0.01, 8, 0, 0};
+  DsGate portique = {"a", {3, 0, 1.5}, 0, 0, 2, 2, DS_GATE, DS_SIDE_NONE};
+  DsPass passage = {0, 1};
+  DsMap m = {&matiere, &maille, &pose, &cable, &portique, &passage, {0, 0, 0}, 90, 1, 1, 1, 1, 1, 1, 0, 3};
+  VERIFIER(api->write_map(&m, d, c, erreur, sizeof erreur) == DS_OK && !erreur[0]);
+  size_t nd, nc;
+  char *od = lire(d, &nd), *oc = lire(c, &nc);
+  uint32_t demande;
+  ouvrir(toml, n);
+  VERIFIER(api->load_map(s, (uint8_t *)od, nd, (uint8_t *)oc, nc, &demande) == DS_OK);
+  for (vus = 0; !VU(DS_EVENT_REQUEST_DONE);) {
+    evenements(), dormir(0.01);
+    VERIFIER(!VU(DS_EVENT_REQUEST_FAILED));
+  }
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  unlink(d), unlink(c);
+  /* Triangles de 1 cm : le calcul ne suivrait pas. Le maillage est nommé, rien n'est écrit. */
+  DsMesh fine = nappe(60, 0.01f);
+  m.meshes = &fine;
+  VERIFIER(api->write_map(&m, d, c, erreur, sizeof erreur) == DS_ERROR_FAILED);
+  VERIFIER(strstr(erreur, "nappe") && access(d, F_OK) != 0 && access(c, F_OK) != 0);
+  /* Le même, posé dix fois plus grand, convient. */
+  pose.scale = 10;
+  VERIFIER(api->write_map(&m, d, c, erreur, sizeof erreur) == DS_OK);
+  unlink(d), unlink(c), rmdir(dossier);
+  passage.gate = 5;
+  VERIFIER(api->write_map(&m, d, c, erreur, sizeof erreur) == DS_ERROR_FAILED);
+  VERIFIER(api->write_map(NULL, d, c, erreur, sizeof erreur) == DS_ERROR_ARGUMENT);
+  free(od), free(oc);
+  free((void *)maille.vertices), free((void *)maille.triangles);
+  free((void *)fine.vertices), free((void *)fine.triangles);
+}
+
 static void voies(uint16_t roulis, uint16_t tangage, uint16_t gaz, int arme) {
   uint16_t c[16] = {roulis, tangage, gaz, 1500, arme ? 2000 : 1000, 2000};
   for (int i = 6; i < 16; i++) c[i] = 1000;
@@ -197,6 +260,7 @@ int main(int argc, char **argv) {
   size_t n;
   char *toml = lire(argv[2], &n);
   contrat(toml, n);
+  carte(toml, n);
   if (argc == 6) {
     vol(toml, n, argv + 3);
     cycles(toml, n, argv + 3);

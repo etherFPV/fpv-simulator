@@ -36,11 +36,13 @@ private:
 	UPROPERTY()
 	TObjectPtr<UCameraComponent> Camera;
 
+	int32 Frames = 0;
 	double Throttle = 0;
 	bool bArmed = false;
 	bool bDemo = false;
 	double DemoTime = 0;
 	bool bCaptured = false;
+	double DemoEnd = 0;
 };
 
 /** Informations de vol dessinées sur l'image. */
@@ -53,7 +55,7 @@ public:
 	virtual void DrawHUD() override;
 };
 
-/** Partie de vol sur sol plat, construite sans aucun fichier de carte. */
+/** Partie de vol sur le terrain de test, construite sans aucun fichier de carte. */
 UCLASS()
 class ADroneGameMode : public AGameModeBase
 {
