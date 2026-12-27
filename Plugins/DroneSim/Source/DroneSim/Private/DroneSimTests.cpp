@@ -5,6 +5,7 @@
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
 #include "DroneSound.h"
+#include "DroneWeather.h"
 #include "Misc/AutomationTest.h"
 
 #include "Engine/Engine.h"
@@ -137,7 +138,8 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 		return false;
 	}
 	const TArray<FDroneContent> Contents = DroneSim::ReadContents(*Catalog);
-	TestEqual(TEXT("contenus"), Contents.Num(), 6);
+	TestEqual(TEXT("contenus"), Contents.Num(), 13);
+	TestTrue(TEXT("vent d'une météo"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/venteux") && C.Kind == TEXT("weather") && C.Wind == 6 && C.Gust == 9 && C.Visibility == 20000; }));
 	TestTrue(TEXT("drone par défaut"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == DroneSim::DefaultDrone && C.Kind == TEXT("drone"); }));
 	TestTrue(TEXT("accents"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.TitleFr == TEXT("Première pièce"); }));
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
@@ -302,6 +304,62 @@ bool FDroneSimSoundTest::RunTest(const FString&)
 		Rest = FMath::Max(Rest, FMath::Abs(Value));
 	}
 	TestTrue(TEXT("silence à l'arrêt"), Rest < 1e-4f);
+	// Le vent seul : rien à 3 m/s, puis de plus en plus fort, et jamais saturé avec les moteurs à fond.
+	float Winds[3] = {};
+	for (int32 i = 0; i < 3; ++i)
+	{
+		FRotorSound Air(Rate);
+		Air.SetAir(i == 0 ? 3 : i == 1 ? 9 : 18);
+		Render(Air, 1);
+		Winds[i] = Air.GetPeak();
+	}
+	TestTrue(FString::Printf(TEXT("souffle %.4f, %.4f, %.4f"), Winds[0], Winds[1], Winds[2]), Winds[0] == 0 && Winds[1] > 0.001f && Winds[2] > 3 * Winds[1]);
+	FRotorSound Storm(Rate);
+	Storm.SetSpeeds({ 5000, 5000, 5000, 5000 });
+	Storm.SetAir(100);
+	Render(Storm, 1);
+	TestTrue(FString::Printf(TEXT("moteurs et vent : %.2f"), Storm.GetPeak()), Storm.GetPeak() < 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimWeatherTest, "DroneSim.Meteo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** La manche à air pointe où va le vent, malgré la réflexion du repère ; soleil, brume et texte disent la même météo. */
+bool FDroneSimWeatherTest::RunTest(const FString&)
+{
+	// Vent venu de cet azimut, et direction d'Unreal où il va : X est l'est, -Y le nord.
+	struct FCase
+	{
+		double From;
+		FVector Goes;
+	};
+	for (const FCase& C : { FCase{ 0, { 0, 1, 0 } }, FCase{ 90, { -1, 0, 0 } }, FCase{ 180, { 0, -1, 0 } }, FCase{ 270, { 1, 0, 0 } }, FCase{ 240, { 0.8660254, -0.5, 0 } } })
+	{
+		// Le vent vient du simulateur, pas d'une formule recopiée ici.
+		const DsApi* Api = DroneSim::Api();
+		DsSession* Session = nullptr;
+		DsWeather W = {};
+		const FTCHARToUTF8 Toml(*FString::Printf(TEXT("schema = 1\nid = \"essai\"\nseed = 1\nmode = \"fixed\"\nturbulence_height_m = 3.0\nsun = { elevation_deg = 30.0, azimuth_deg = %.1f }\n[[step]]\nt_s = 0.0\nwind_mps = 6.0\nwind_from_deg = %.1f\ngust_mps = 9.0\ngust_interval_s = 20.0\ngust_length_m = 40.0\nturbulence = 0.0\nroughness_m = 0.03\nvisibility_m = 1500.0\ncloud_cover = 0.2\n"), C.From, C.From));
+		TestEqual(TEXT("session"), Api->create(nullptr, &Session), int32(DS_OK));
+		TestEqual(TEXT("météo"), Api->set_weather(Session, reinterpret_cast<const uint8*>(Toml.Get()), Toml.Length(), nullptr, 0), int32(DS_OK));
+		TestEqual(TEXT("lecture"), Api->get_weather(Session, &W), int32(DS_OK));
+		Api->destroy(Session);
+		const double From = FMath::DegreesToRadians(W.wind_from_deg);
+		const FVector Wind = -W.wind_mps * FVector(FMath::Sin(From), FMath::Cos(From), 0);
+		TestTrue(FString::Printf(TEXT("manche à air, vent de %.0f°"), C.From), DroneSim::WindTurn(Wind, 0).Vector().Dot(C.Goes) > FMath::Cos(FMath::DegreesToRadians(1.0)));
+		TestTrue(TEXT("sans vent, elle pend"), DroneSim::WindTurn(Wind, 82).Vector().Z < -0.98);
+		// Soleil dans la même direction : sa lumière va au même endroit, vers le bas.
+		const FVector Light = DroneSim::SunTurn(W.sun_elevation_deg, W.sun_azimuth_deg).Vector();
+		TestTrue(TEXT("soleil"), Light.GetSafeNormal2D().Dot(C.Goes) > 0.9998 && FMath::IsNearlyEqual(Light.Z, -0.5, 1e-6));
+		if (C.From == 240)
+		{
+			TestEqual(TEXT("texte"), DroneSim::WindText(W), FString(TEXT("Vent 6 m/s de l'ouest-sud-ouest, rafales vers 9, à 10 m de haut")));
+		}
+	}
+	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
+	DsWeather Calm = {};
+	TestEqual(TEXT("calme"), DroneSim::WindText(Calm), FString(TEXT("Aucun vent")));
 	return true;
 }
 #endif

@@ -14,7 +14,7 @@ struct FDroneContent
 {
 	/** Identifiant complet : c'est lui qui se choisit et s'enregistre, jamais le rang dans la liste. */
 	FString Id;
-	/** « drone » ou « map ». */
+	/** « drone », « map » ou « weather ». */
 	FString Kind;
 	FString TitleFr, TitleEn;
 	/** Version de l'extension. */
@@ -26,6 +26,8 @@ struct FDroneContent
 	bool bCalibrated = false;
 	/** Carte au parcours contrôlé. Seul le paquet le dit : faux tant qu'il n'a pas été lu. */
 	bool bValidated = false;
+	/** Météo : vent hors rafale et avec, à 10 m de haut, en m/s ; visibilité en m ; densité de l'air en kg/m³. */
+	double Wind = 0, Gust = 0, Visibility = 0, Density = 0;
 };
 
 /** Suite d'un vol demandé. */
@@ -48,8 +50,8 @@ public:
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
 
-	/** Lit la carte, construit le décor, puis lance le drone. Identifiants complets. Sans effet pendant un vol. */
-	virtual void Fly(const FString& Drone, const FString& Map, bool bDamage) = 0;
+	/** Lit la carte, construit le décor, puis lance le drone. Identifiants complets ; météo vide : aucun vent. Sans effet pendant un vol. */
+	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, bool bDamage) = 0;
 	/** Annule la demande ou quitte le vol : plus de drone, plus de décor. */
 	virtual void Leave() = 0;
 	/** À appeler à chaque image : fait avancer la demande. Après un échec, le vol est déjà arrêté. */

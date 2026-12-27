@@ -10,6 +10,9 @@ static const TCHAR* EntryKey(EDroneUiEntry Entry)
 	return Keys[(int32)Entry];
 }
 
+/** Lignes qui choisissent un contenu du catalogue. */
+static constexpr EDroneUiRow ContentRows[] = { EDroneUiRow::Map, EDroneUiRow::Drone, EDroneUiRow::Weather };
+
 /** Un nom vient d'un fichier : une seule ligne, coupée à une longueur fixe. */
 static FString ShortName(const FString& Name, int32 Max = 28)
 {
@@ -65,10 +68,10 @@ void FDroneUiModel::Refresh()
 		++Changes;
 	}
 	TArray<int32> Lists;
-	for (const EDroneUiRow Row : { EDroneUiRow::Map, EDroneUiRow::Drone })
+	for (const EDroneUiRow Row : ContentRows)
 	{
 		const TArray<const FDroneUiContent*> All = Contents(Row);
-		FString& Id = Row == EDroneUiRow::Map ? Pilot.Choice.Map : Pilot.Choice.Drone;
+		FString& Id = ChosenId(Row);
 		if (Id.IsEmpty() && All.Num())
 		{
 			Id = All[0]->Id;
@@ -89,6 +92,10 @@ TArray<const FDroneUiContent*> FDroneUiModel::Contents(EDroneUiRow Row) const
 	if (Row == EDroneUiRow::Map)
 	{
 		Algo::Transform(Backend->Maps(), Out, [](const FDroneUiMap& M) { return &M; });
+	}
+	else if (Row == EDroneUiRow::Weather)
+	{
+		Algo::Transform(Backend->Weathers(), Out, [](const FDroneUiWeather& W) { return &W; });
 	}
 	else
 	{
@@ -118,6 +125,13 @@ const FDroneUiDrone& FDroneUiModel::Drone() const
 	return One ? static_cast<const FDroneUiDrone&>(*One) : None;
 }
 
+const FDroneUiWeather& FDroneUiModel::Weather() const
+{
+	static const FDroneUiWeather None{};
+	const FDroneUiContent* One = Find(EDroneUiRow::Weather);
+	return One ? static_cast<const FDroneUiWeather&>(*One) : None;
+}
+
 FString FDroneUiModel::NameOf(const FDroneUiContent& Content) const
 {
 	return ShortName(Pilot.Language == TEXT("en") && !Content.NameEn.IsEmpty() ? Content.NameEn : Content.Name);
@@ -140,7 +154,7 @@ TOptional<FDroneUiMessage> FDroneUiModel::Problem(EDroneUiRow Row) const
 
 FDroneUiVerdict FDroneUiModel::Judge() const
 {
-	for (const EDroneUiRow Row : { EDroneUiRow::Map, EDroneUiRow::Drone })
+	for (const EDroneUiRow Row : ContentRows)
 	{
 		if (const TOptional<FDroneUiMessage> Why = Problem(Row))
 		{
@@ -184,6 +198,7 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 		return { Texts.Get(TEXT("vol.monde.terre")) };
 	case EDroneUiRow::Map:
 	case EDroneUiRow::Drone:
+	case EDroneUiRow::Weather:
 	{
 		TArray<FString> Out;
 		for (const FDroneUiContent* One : Contents((EDroneUiRow)Row))
@@ -201,12 +216,14 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 			{
 				Name = Texts.Get(TEXT("vol.non_cale"), { { TEXT("nom"), Name } });
 			}
+			if ((EDroneUiRow)Row == EDroneUiRow::Weather && !static_cast<const FDroneUiWeather*>(One)->IsCalm())
+			{
+				Name = Texts.Get(TEXT("vol.turbulence"), { { TEXT("nom"), Name } });
+			}
 			Out.Add(Name);
 		}
 		return Out;
 	}
-	case EDroneUiRow::Weather:
-		return { Texts.Get(TEXT("vol.meteo.calme")) };
 	case EDroneUiRow::Mode:
 		return Backend->HasTimeTrial() ? TArray<FString>{ Texts.Get(TEXT("vol.mode.chrono")), Texts.Get(TEXT("vol.mode.libre")) } : TArray<FString>{ Texts.Get(TEXT("vol.mode.libre")) };
 	case EDroneUiRow::Damage:
@@ -226,6 +243,7 @@ int32 FDroneUiModel::Rank(int32 Row) const
 	{
 	case EDroneUiRow::Map:
 	case EDroneUiRow::Drone:
+	case EDroneUiRow::Weather:
 		return Contents((EDroneUiRow)Row).IndexOfByKey(Find((EDroneUiRow)Row));
 	case EDroneUiRow::Mode:
 		return Backend->HasTimeTrial() ? (int32)Pilot.Choice.Mode : 0;
@@ -253,10 +271,9 @@ void FDroneUiModel::SetRank(int32 Row, int32 To)
 	switch ((EDroneUiRow)Row)
 	{
 	case EDroneUiRow::Map:
-		Pilot.Choice.Map = Backend->Maps()[To].Id;
-		break;
 	case EDroneUiRow::Drone:
-		Pilot.Choice.Drone = Backend->Drones()[To].Id;
+	case EDroneUiRow::Weather:
+		ChosenId((EDroneUiRow)Row) = Contents((EDroneUiRow)Row)[To]->Id;
 		break;
 	case EDroneUiRow::Mode:
 		Pilot.Choice.Mode = (EDroneUiMode)To;
@@ -567,9 +584,9 @@ FString FDroneUiModel::Subtitle() const
 	{
 		if (const FDroneUiContent* One = Find(Row))
 		{
-			const bool bUnproven = Row == EDroneUiRow::Drone ? !static_cast<const FDroneUiDrone*>(One)->bCalibrated : !static_cast<const FDroneUiMap*>(One)->bValidated;
+			const bool bUnproven = Row == EDroneUiRow::Drone ? !Drone().bCalibrated : Row == EDroneUiRow::Map ? !Map().bValidated : !Weather().IsCalm();
 			const FString Name = Row == EDroneUiRow::Map && Current == EDroneUiScreen::Home && !Map().Description.IsEmpty() ? ShortName(Map().Description) : NameOf(*One);
-			return bUnproven ? Texts.Get(Row == EDroneUiRow::Drone ? TEXT("commun.non_cale") : TEXT("commun.non_controlee"), { { TEXT("nom"), Name } }) : Name;
+			return bUnproven ? Texts.Get(Row == EDroneUiRow::Drone ? TEXT("commun.non_cale") : Row == EDroneUiRow::Map ? TEXT("commun.non_controlee") : TEXT("commun.turbulence"), { { TEXT("nom"), Name } }) : Name;
 		}
 		return ChosenId(Row).IsEmpty() ? Texts.Get(TEXT("commun.vide")) : ShortName(ChosenId(Row));
 	};
@@ -584,7 +601,7 @@ FString FDroneUiModel::Subtitle() const
 	if (Current == EDroneUiScreen::Pause)
 	{
 		const FString Why = Stuck ? Texts.Get(Stuck->Key, Stuck->Values) + TEXT("\n") : FString();
-		return Why + Texts.Get(TEXT("pause.sous_titre"), { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) } });
+		return Why + Texts.Get(TEXT("pause.sous_titre"), { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) }, { TEXT("meteo"), NameOr(EDroneUiRow::Weather) } });
 	}
 	if (Notice)
 	{
@@ -597,7 +614,7 @@ FString FDroneUiModel::Subtitle() const
 		return Texts.Get(Key);
 	}
 	return Texts.Get(Key, { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) },
-								{ TEXT("meteo"), Texts.Get(TEXT("vol.meteo.phrase")) } });
+								{ TEXT("meteo"), NameOr(EDroneUiRow::Weather) } });
 }
 
 TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
@@ -621,7 +638,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 	{
 		FRow& Row = Out.AddDefaulted_GetRef();
 		Row.Label = Texts.Get(Current == EDroneUiScreen::Settings ? SettingLabels[i] : FlightLabels[i]);
-		const bool bContent = Current == EDroneUiScreen::PreFlight && ((EDroneUiRow)i == EDroneUiRow::Map || (EDroneUiRow)i == EDroneUiRow::Drone);
+		const bool bContent = Current == EDroneUiScreen::PreFlight && MakeArrayView(ContentRows).Contains((EDroneUiRow)i);
 		const TArray<FString> All = Options(i);
 		if (!All.Num() && !bContent)
 		{
@@ -698,7 +715,24 @@ FString FDroneUiModel::Effect() const
 		return Texts.Get(Drone().bCalibrated ? TEXT("effet.drone") : TEXT("effet.drone.non_cale"), { { TEXT("masse"), Number(Drone().Mass * 1000, 0) }, { TEXT("elements"), LexToString(Drone().Cells) } });
 	}
 	case EDroneUiRow::Weather:
-		return Texts.Get(TEXT("effet.meteo"));
+	{
+		if (!Find(EDroneUiRow::Weather))
+		{
+			return ChosenId(EDroneUiRow::Weather).IsEmpty() ? Texts.Get(TEXT("effet.meteo")) : Unlisted(EDroneUiRow::Weather);
+		}
+		const FDroneUiWeather& Now = Weather();
+		FString Out = Now.IsCalm() ? Texts.Get(TEXT("effet.meteo")) : Texts.Get(TEXT("effet.meteo.vent"), { { TEXT("vent"), Number(Now.Wind, 0) }, { TEXT("rafale"), Number(Now.Gust, 0) } });
+		if (Now.Visibility < 10000)
+		{
+			Out += Texts.Get(TEXT("effet.meteo.brume"), { { TEXT("distance"), Number(Now.Visibility / 1000, 1) } });
+		}
+		// L'air normal est celui de 15 °C, au niveau de la mer.
+		if (const double More = 100 * (Now.Density / 1.225 - 1); FMath::Abs(More) >= 1)
+		{
+			Out += Texts.Get(More > 0 ? TEXT("effet.meteo.air_dense") : TEXT("effet.meteo.air_leger"), { { TEXT("pourcent"), Number(FMath::Abs(More), 0) } });
+		}
+		return Now.IsCalm() ? Out : Out + Texts.Get(TEXT("effet.meteo.non_calee"));
+	}
 	case EDroneUiRow::Mode:
 	{
 		const FString Mode = Pilot.Choice.Mode == EDroneUiMode::Free ? Texts.Get(TEXT("effet.mode.libre"))
@@ -748,7 +782,7 @@ FDroneUiModel::FPair FDroneUiModel::Verdict() const
 	case FDroneUiVerdict::EKind::Free:
 		return { Texts.Get(TEXT("verdict.libre")), Texts.Get(TEXT("verdict.libre.detail")) };
 	case FDroneUiVerdict::EKind::Unranked:
-		return { Texts.Get(TEXT("verdict.non_classe")), Texts.Get(TEXT("verdict.non_classe.detail")) };
+		return { Texts.Get(TEXT("verdict.non_classe")), Texts.Get(Verdict.Reason.Key.IsEmpty() ? FString(TEXT("verdict.non_classe.detail")) : Verdict.Reason.Key, Verdict.Reason.Values) };
 	default:
 		return { Texts.Get(TEXT("verdict.classe")), Verdict.Record > 0 ? Texts.Get(TEXT("verdict.classe.record"), { { TEXT("record"), Number(Verdict.Record, 3) } }) : Texts.Get(TEXT("verdict.classe.sans_record")) };
 	}

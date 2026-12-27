@@ -5,6 +5,7 @@
 #include "DroneMap.h"
 #include "DronePawn.h"
 #include "DroneSimConvert.h"
+#include "DroneWeather.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -37,7 +38,7 @@ bool FliesAtOnce()
 {
 	const TCHAR* Line = FCommandLine::Get();
 	FString Value;
-	for (const TCHAR* Name : { TEXT("DroneCarte="), TEXT("DroneModele=") })
+	for (const TCHAR* Name : { TEXT("DroneCarte="), TEXT("DroneModele="), TEXT("DroneMeteo=") })
 	{
 		if (FParse::Value(Line, Name, Value))
 		{
@@ -74,12 +75,35 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 	TArray<FDroneContent> Contents;
 	DsCatalogView View = {};
 	Api()->catalog_view(&Catalog, &View);
+	// Seule une session sait lire une météo.
+	DsSession* Reader = nullptr;
+	Api()->create(nullptr, &Reader);
 	for (const DsContent& One : MakeArrayView(View.contents, View.count))
 	{
-		Contents.Add({ UTF8_TO_TCHAR(One.id), UTF8_TO_TCHAR(One.kind), UTF8_TO_TCHAR(One.title_fr), UTF8_TO_TCHAR(One.title_en),
+		FDroneContent& New = Contents.Add_GetRef({ UTF8_TO_TCHAR(One.id), UTF8_TO_TCHAR(One.kind), UTF8_TO_TCHAR(One.title_fr), UTF8_TO_TCHAR(One.title_en),
 			UTF8_TO_TCHAR(One.version),
 			One.state == DS_CONTENT_AVAILABLE ? EDroneContentState::Available : One.state == DS_CONTENT_MISSING ? EDroneContentState::Missing : EDroneContentState::Refused, UTF8_TO_TCHAR(One.problem), One.calibrated != 0 });
+		if (New.Kind != TEXT("weather") || New.State != EDroneContentState::Available)
+		{
+			continue;
+		}
+		DsWeather Weather = {};
+		if (Reader && Api()->load_weather(Reader, &Catalog, One.id, nullptr, 0) == DS_OK && Api()->get_weather(Reader, &Weather) == DS_OK)
+		{
+			New.Wind = Weather.wind_mps;
+			New.Gust = Weather.gust_mps;
+			New.Visibility = Weather.visibility_m;
+			New.Density = Weather.rho;
+		}
+		else
+		{
+			char Why[512] = {};
+			Api()->last_error(Reader, Why, sizeof(Why));
+			New.State = EDroneContentState::Refused;
+			New.Problem = UTF8_TO_TCHAR(Why);
+		}
 	}
+	Api()->destroy(Reader);
 	return Contents;
 }
 
@@ -145,14 +169,14 @@ FString UDroneSimSubsystem::GetSettingsFolder() const
 	return CalibrationFolder();
 }
 
-void UDroneSimSubsystem::Fly(const FString& Drone, const FString& Map, bool bDamage)
+void UDroneSimSubsystem::Fly(const FString& Drone, const FString& Map, const FString& Weather, bool bDamage)
 {
 	if (!Catalog || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
 	{
 		return;
 	}
 	Failure.Reset();
-	Wanted = { Drone, Map, bDamage };
+	Wanted = { Drone, Map, Weather, bDamage };
 	Step = EDroneFlightStep::Reading;
 	LastAdvance = LongestFreeze = 0;
 	Reading = Async(EAsyncExecution::Thread, [Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
@@ -277,8 +301,20 @@ FString UDroneSimSubsystem::GetStickHint() const
 
 FString UDroneSimSubsystem::GetNotice() const
 {
-	const FString Drone = bCalibrated ? FString() : FString(TEXT("Drone non calé"));
-	return MapNotice + (MapNotice.IsEmpty() || Drone.IsEmpty() ? TEXT("") : TEXT("   ")) + Drone;
+	TArray<FString> All;
+	if (!MapNotice.IsEmpty())
+	{
+		All.Add(MapNotice);
+	}
+	if (!bCalibrated)
+	{
+		All.Add(TEXT("Drone non calé"));
+	}
+	if (bTurbulent)
+	{
+		All.Add(TEXT("Turbulence non calée"));
+	}
+	return FString::Join(All, TEXT("   "));
 }
 
 void UDroneSimSubsystem::Respawn()
@@ -332,6 +368,9 @@ void UDroneSimSubsystem::StopFlight()
 	Source = DS_INPUT_NONE;
 	NextOwnerRequest = 0;
 	MapNotice.Reset();
+	WeatherText.Reset();
+	bTurbulent = false;
+	Wind = FVector::ZeroVector;
 	bResuming = bStickLost = false;
 	FirstGateHeight = 1.5;
 }
@@ -415,6 +454,85 @@ bool UDroneSimSubsystem::LoadLevel()
 	return Require(Api->load_map(Session, Scene.GetData(), Scene.Num(), Course.GetData(), Course.Num(), nullptr, &Request));
 }
 
+FString UDroneSimSubsystem::GetWeatherChoice() const
+{
+	FString Id = Wanted.Weather;
+	if (!IsMenu())
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("DroneMeteo="), Id, /*bShouldStopOnSeparator=*/false);
+	}
+	return Id;
+}
+
+bool UDroneSimSubsystem::ReadWeather(const FString& Id, DsWeather& Out) const
+{
+	const DsApi* Api = DroneSim::Api();
+	DsSession* Reader = nullptr;
+	if (!Catalog || Api->create(nullptr, &Reader) != DS_OK)
+	{
+		return false;
+	}
+	const bool bRead = Api->load_weather(Reader, Catalog, TCHAR_TO_UTF8(*Id), nullptr, 0) == DS_OK && Api->get_weather(Reader, &Out) == DS_OK;
+	Api->destroy(Reader);
+	return bRead;
+}
+
+bool UDroneSimSubsystem::LoadWeather()
+{
+	const FString Id = GetWeatherChoice();
+	if (Id.IsEmpty())
+	{
+		return true;
+	}
+	const DsApi* Api = DroneSim::Api();
+	uint64 Seed = 0;
+	const bool bSeed = FParse::Value(FCommandLine::Get(), TEXT("DroneGraine="), Seed);
+	// Même taille, mais deux types pour le compilateur.
+	const uint64_t Given = Seed;
+	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
+	const bool bIndoors = Map && Map->IsIndoors();
+	DsWeather Weather = {};
+	if (Api->load_weather(Session, Catalog, TCHAR_TO_UTF8(*Id), bSeed ? &Given : nullptr, bIndoors) != DS_OK)
+	{
+		const FString Why = LastError();
+		MarkRefused(TEXT("weather"), Id, Why);
+		return Fail(Why);
+	}
+	if (!Require(Api->get_weather(Session, &Weather)))
+	{
+		return false;
+	}
+	WeatherText = DroneSim::WindText(Weather);
+	bTurbulent = Weather.gust_mps > 0 && Weather.turbulence > 0;
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter);
+	return true;
+}
+
+TArray<FVector> UDroneSimSubsystem::SampleWind(TConstArrayView<FVector> Points) const
+{
+	TArray<double> Numbers;
+	for (const FVector& Point : Points)
+	{
+		double At[3];
+		DroneSim::ToMetres(Point, At);
+		Numbers.Append(At, 3);
+	}
+	TArray<FVector> Winds;
+	if (Session && DroneSim::Api()->sample_wind(Session, Numbers.GetData(), Points.Num(), SampleDelay, Numbers.GetData()) == DS_OK)
+	{
+		for (int32 i = 0; i < Numbers.Num(); i += 3)
+		{
+			Winds.Add(FVector(Numbers[i], Numbers[i + 1], Numbers[i + 2]));
+		}
+	}
+	return Winds;
+}
+
+double UDroneSimSubsystem::GetAirSpeed() const
+{
+	return (FVector(State.velocity_mps[0], State.velocity_mps[1], State.velocity_mps[2]) - Wind).Size();
+}
+
 void UDroneSimSubsystem::Launch()
 {
 	const DsApi* Api = DroneSim::Api();
@@ -423,6 +541,7 @@ void UDroneSimSubsystem::Launch()
 	const bool bDamage = !IsMenu() || Wanted.bDamage;
 	const bool bStarted = Require(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
 		&& Require(Api->set_damage(Session, bDamage && Vehicle.can_be_damaged ? DS_DAMAGE_SIMPLIFIED : DS_DAMAGE_OFF))
+		&& LoadWeather()
 		&& Require(Api->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{
@@ -512,6 +631,8 @@ void UDroneSimSubsystem::Update()
 		Source = Next;
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
+	const TArray<FVector> Here = bHasState ? SampleWind({ DroneSim::ToUnreal(State.position_m) }) : TArray<FVector>();
+	Wind = Here.Num() ? Here[0] : FVector::ZeroVector;
 
 	// Une manette rebranchée est désarmée, et sans elle le clavier l'est aussi : reprendre ferait tomber le drone.
 	if (IsPaused() && Source == DS_INPUT_RADIO && !Radio.connected)

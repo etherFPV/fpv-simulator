@@ -304,7 +304,10 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Check(TEXT("autre carte au clavier, autre drone à la manette"), [](const FDroneUiModel& M) { return M.Choice().Map == TEXT("etherfpv.base/bando") && M.Choice().Drone == TEXT("etherfpv.base/reference-5inch-6s"); });
 	S.Check(TEXT("non calé, non contrôlée"), [](const FDroneUiModel& M) { return M.Rows()[2].Value.Contains(TEXT("non calé")) && M.Rows()[1].Value.Contains(TEXT("non contrôlée")); });
 	S.Photo(TEXT("drone-nuit"));
-	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down });
+	S.Press({ EKeys::Down, EKeys::Right, EKeys::Right });
+	S.Check(TEXT("sept météos, turbulence non calée"), [](const FDroneUiModel& M) { return M.Choice().Weather == TEXT("etherfpv.base/venteux") && M.Rows()[3].Count == TEXT("3 sur 7") && M.Rows()[3].Value.Contains(TEXT("non calée")); });
+	S.Photo(TEXT("meteo-nuit"));
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down });
 	S.Photo(TEXT("avant-vol-nuit"));
 	// Thème jour, par les réglages.
 	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Enter, EKeys::Right });
@@ -313,7 +316,9 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("accueil-jour"));
 	S.Press({ EKeys::Enter });
 	S.Photo(TEXT("avant-vol-jour"));
-	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up });
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up });
+	S.Photo(TEXT("meteo-jour"));
+	S.Press({ EKeys::Up });
 	S.Photo(TEXT("drone-jour"));
 	S.Press({ EKeys::Up });
 	S.Photo(TEXT("carte-jour"));

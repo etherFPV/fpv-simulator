@@ -24,6 +24,8 @@ public:
 	 * `Hover` : régime de stationnaire. Tous les drones ont le même niveau en stationnaire.
 	 */
 	void SetSpeeds(const double (&RadPerSecond)[4], double Hover = 1063);
+	/** Vitesse de l'air sur le drone, en m/s : le souffle du vent, à part des hélices. */
+	void SetAir(double MetresPerSecond);
 	virtual int32 OnGenerateAudio(float* Out, int32 NumSamples) override;
 
 	/** Pour les mesures : durée produite, en secondes, et plus forte valeur. */
@@ -45,6 +47,10 @@ private:
 	std::atomic<float> Full = 1;
 	const float SampleRate;
 	uint32 Noise = 1;
+	/** Niveau demandé du souffle du vent, niveau lissé, et bruit filtré de chaque oreille. */
+	std::atomic<float> Gust = 0;
+	double GustLevel = 0;
+	float GustNoise[2] = {};
 	std::atomic<int64> Frames = 0;
 	std::atomic<float> Peak = 0;
 };
@@ -58,7 +64,7 @@ class UDroneSoundComponent : public USynthComponent
 public:
 	UDroneSoundComponent(const FObjectInitializer& Initializer);
 	/** Une fois par image. Silence en pause ou si la simulation est arrêtée. */
-	void Follow(const DsSeatState& State, double Hover);
+	void Follow(const DsSeatState& State, double Hover, double AirSpeed);
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 protected:

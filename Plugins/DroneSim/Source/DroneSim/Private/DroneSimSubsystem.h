@@ -33,7 +33,7 @@ public:
 	virtual const FString& GetCatalogError() const override { return CatalogError; }
 	virtual bool HasBetaflight() const override;
 	virtual FString GetSettingsFolder() const override;
-	virtual void Fly(const FString& Drone, const FString& Map, bool bDamage) override;
+	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, bool bDamage) override;
 	virtual void Leave() override;
 	virtual EDroneFlightStep Advance() override;
 	virtual const FString& GetFailure() const override { return Failure; }
@@ -71,6 +71,18 @@ public:
 	const DsSeatState& GetState() const { return State; }
 	/** Drone choisi, connu dès le lancement du vol ; diamètre nul avant. */
 	const DsVehicle& GetVehicle() const { return Vehicle; }
+	/** Météo de ce vol : choisie dans les menus, ou option -DroneMeteo. Vide : aucune. */
+	FString GetWeatherChoice() const;
+	/** Lit une météo du catalogue, sans vol. Faux si elle est refusée : le vol le dira. */
+	bool ReadWeather(const FString& Id, DsWeather& Out) const;
+	/** Vent aux points donnés, à l'instant de la pose affichée. Points en cm, repère d'Unreal ; vents ENU, en m/s. Vide sans vol. */
+	TArray<FVector> SampleWind(TConstArrayView<FVector> Points) const;
+	/** Vent à la place du drone, ENU, en m/s. */
+	const FVector& GetWind() const { return Wind; }
+	/** Vitesse de l'air sur le drone, en m/s. */
+	double GetAirSpeed() const;
+	/** Le vent annoncé avant le départ, ou vide sans météo. */
+	const FString& GetWeatherText() const { return WeatherText; }
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
@@ -103,6 +115,8 @@ private:
 	/** Décor du niveau fait à la main, ou de la carte générée s'il y en a une. */
 	bool LoadLevel();
 	void Launch();
+	/** Vrai aussi sans météo. */
+	bool LoadWeather();
 	void HandleEvent(const DsEvent& Event);
 	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
 	bool Check(int32 Code);
@@ -133,6 +147,10 @@ private:
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
 	FString MapNotice;
+	FString WeatherText;
+	/** Le vent est turbulent : cette turbulence n'est pas calée. */
+	bool bTurbulent = false;
+	FVector Wind = FVector::ZeroVector;
 	bool bCalibrated = false;
 	bool bResuming = false;
 	bool bStickLost = false;
@@ -147,7 +165,7 @@ private:
 	EDroneFlightStep Step = EDroneFlightStep::Idle;
 	struct FWanted
 	{
-		FString Drone, Map;
+		FString Drone, Map, Weather;
 		bool bDamage = true;
 		FDroneReadMap Read;
 	} Wanted;

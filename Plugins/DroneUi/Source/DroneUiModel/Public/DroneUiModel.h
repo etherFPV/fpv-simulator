@@ -55,9 +55,10 @@ public:
 	bool IsLoading() const { return bLoading; }
 	const FDroneUiPrefs& Prefs() const { return Pilot; }
 	const FDroneUiChoice& Choice() const { return Pilot.Choice; }
-	/** Carte et drone choisis ; vides s'ils ne sont pas dans la liste. */
+	/** Contenus choisis ; vides s'ils ne sont pas dans la liste. */
 	const FDroneUiMap& Map() const;
 	const FDroneUiDrone& Drone() const;
+	const FDroneUiWeather& Weather() const;
 
 	FString Title() const;
 	/** Mention permanente quand les données sont inventées, vide sinon. */
@@ -79,9 +80,10 @@ private:
 	bool IsReady() const { return LastDevice != EDroneUiDevice::None && bLastCalibrated && (LastBetaflight == EDroneUiBetaflight::Ready || LastBetaflight == EDroneUiBetaflight::Installed); }
 	/** Relit l'état du jeu. Un premier choix, vide, devient le premier de sa liste ; un choix disparu reste tel quel. */
 	void Refresh();
-	/** Contenus d'une ligne : cartes ou drones. */
+	/** Contenus d'une ligne : cartes, drones ou météos. */
 	TArray<const FDroneUiContent*> Contents(EDroneUiRow Row) const;
-	const FString& ChosenId(EDroneUiRow Row) const { return Row == EDroneUiRow::Map ? Pilot.Choice.Map : Pilot.Choice.Drone; }
+	FString& ChosenId(EDroneUiRow Row) { return Row == EDroneUiRow::Map ? Pilot.Choice.Map : Row == EDroneUiRow::Drone ? Pilot.Choice.Drone : Pilot.Choice.Weather; }
+	const FString& ChosenId(EDroneUiRow Row) const { return const_cast<FDroneUiModel*>(this)->ChosenId(Row); }
 	/** Contenu choisi ; nul s'il a disparu. */
 	const FDroneUiContent* Find(EDroneUiRow Row) const;
 	FString NameOf(const FDroneUiContent& Content) const;

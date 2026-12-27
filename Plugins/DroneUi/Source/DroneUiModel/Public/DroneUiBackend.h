@@ -16,18 +16,18 @@ enum class EDroneUiMode : uint8 { TimeTrial, Free };
 enum class EDroneUiDamage : uint8 { Off, Simplified };
 enum class EDroneUiContent : uint8 { Available, Missing, Refused };
 
-/** Choix du pilote. Une carte et un drone s'y gardent par identifiant : un contenu disparu n'est jamais remplacé par un autre. */
+/** Choix du pilote. Carte, drone et météo s'y gardent par identifiant : un contenu disparu n'est jamais remplacé par un autre. */
 struct FDroneUiChoice
 {
 	/** Vides tant que rien n'est choisi. */
-	FString Map, Drone;
+	FString Map, Drone, Weather;
 	EDroneUiMode Mode = EDroneUiMode::TimeTrial;
 	EDroneUiDamage Damage = EDroneUiDamage::Off;
 
 	bool operator==(const FDroneUiChoice&) const = default;
 };
 
-/** Ce que le catalogue dit d'une carte ou d'un drone. */
+/** Ce que le catalogue dit d'une carte, d'un drone ou d'une météo. */
 struct FDroneUiContent
 {
 	FString Id;
@@ -72,6 +72,18 @@ struct FDroneUiDrone : FDroneUiContent
 	bool bCalibrated = false;
 };
 
+struct FDroneUiWeather : FDroneUiContent
+{
+	/** À 10 m de haut, hors rafale puis avec, en m/s. */
+	double Wind = 0, Gust = 0;
+	/** En mètres. */
+	double Visibility = 20000;
+	/** Densité de l'air, en kg/m³. */
+	double Density = 1.225;
+
+	bool IsCalm() const { return Gust <= 0; }
+};
+
 /** Phrase à traduire : une clé des fichiers de textes, et ses valeurs. */
 struct FDroneUiMessage
 {
@@ -85,7 +97,7 @@ struct FDroneUiVerdict
 	EKind Kind = EKind::Ranked;
 	/** 0 s'il n'y a pas de record. */
 	double Record = 0;
-	/** Raison d'un refus, avec le geste qui le règle. */
+	/** Raison d'un refus, avec le geste qui le règle ; ou d'un vol non classé. */
 	FDroneUiMessage Reason;
 };
 
@@ -121,9 +133,11 @@ public:
 	/** Listes qui peuvent être vides, ou changer pendant que les menus sont ouverts. */
 	virtual const TArray<FDroneUiMap>& Maps() const = 0;
 	virtual const TArray<FDroneUiDrone>& Drones() const = 0;
+	/** Dans l'ordre du catalogue. Vide : vol sans vent. */
+	virtual const TArray<FDroneUiWeather>& Weathers() const = 0;
 	/** Le contre-la-montre existe. */
 	virtual bool HasTimeTrial() const = 0;
-	/** Une carte ou un drone absent, manquant ou refusé est déjà traité par les menus. */
+	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
 
 	virtual void StartFlight(const FDroneUiChoice& Choice) = 0;
