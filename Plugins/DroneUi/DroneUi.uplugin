@@ -1,0 +1,14 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Drone UI",
+	"Description": "Menus du simulateur : modèle sans affichage, vue Slate, faux simulateur.",
+	"Category": "Simulation",
+	"CreatedBy": "etherFPV",
+	"Modules": [
+		{ "Name": "DroneUiModel", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "DroneUi", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "DroneUiTests", "Type": "DeveloperTool", "LoadingPhase": "Default" }
+	]
+}

@@ -13,10 +13,17 @@
 ## Tâches
 
 ### Tâche 1 : essai technique
-- [ ] Le plugin se charge sans changer le `.uproject`.
-- [ ] Fenêtre Slate avec police `.ttf` et SVG lus sur le disque ; « é, ç, œ, − » visibles sur une capture.
-- [ ] Mesure de texte et action simulée avec `-nullrhi` ; sinon, noter lesquels exigent l'image.
-- [ ] Décision écrite ici : Slate gardé ou non. Un échec arrête le plan.
+- [x] Le plugin se charge sans changer le `.uproject`.
+- [x] Fenêtre Slate avec police `.ttf` et SVG lus sur le disque ; « é, ç, œ, − » visibles sur une capture.
+- [x] Mesure de texte et action simulée avec `-nullrhi` ; sinon, noter lesquels exigent l'image.
+- [x] Décision écrite ici : Slate gardé ou non. Un échec arrête le plan.
+
+Résultat du 27/12/2026 :
+- Plugin chargé, `DroneSimul.uproject` inchangé. Compilation complète : 50 s.
+- B612 lue depuis le `.ttf`, SVG lu sur le disque, « é, ç, œ, − » visibles sur une capture 1920×1080 ; couleur relue au pixel : `0B1220`, celle demandée.
+- Avec `-nullrhi` : la mesure du texte et une touche simulée marchent. Seules les captures exigent l'image.
+- Captures sans rien afficher à l'écran : `-RenderOffscreen` et une vraie fenêtre Slate. `FWidgetRenderer` est écarté : couleurs faussées, et SVG blanc au premier dessin, car il se charge en différé.
+- **Décision : Slate est gardé.**
 
 ### Tâche 2 : modèle et navigation
 - [ ] Tout élément atteint avec quatre actions, sans impasse, avec ou sans appareil.
