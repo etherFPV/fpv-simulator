@@ -31,6 +31,8 @@ pub struct Replayed {
 pub struct Criterion {
     pub name: &'static str,
     pub limit: f64,
+    /// Les bancs comparés ont servi à l'ajustement de la même grandeur.
+    pub by_construction: bool,
     /// Bancs et lignes comparés.
     pub benches: usize,
     pub rows: usize,
@@ -70,6 +72,7 @@ pub fn run(parts: &[Part]) -> Result<Results, Refusal> {
         let mut c = Criterion {
             name,
             limit,
+            by_construction: false,
             benches: 0,
             rows: 0,
             worst: None,
@@ -103,7 +106,7 @@ pub fn run(parts: &[Part]) -> Result<Results, Refusal> {
     };
     let thrust: Pick = |e| Some(e.thrust);
     let full = [0.999, 1.0];
-    let criteria = vec![
+    let mut criteria = vec![
         criterion("Poussée, plein gaz", 0.08, false, full, 1, thrust),
         criterion("Régime, plein gaz", 0.05, false, full, 1, |e| e.rpm),
         criterion("Poussée, mi-gaz", 0.15, false, [0.4, 0.6], 1, thrust),
@@ -124,6 +127,8 @@ pub fn run(parts: &[Part]) -> Result<Results, Refusal> {
             thrust,
         ),
     ];
+    // La résistance vient de cette ligne-là des bancs.
+    criteria[1].by_construction = true;
     let row = |e: &BenchError| Row {
         throttle: e.throttle,
         thrust: e.thrust,
@@ -169,7 +174,11 @@ impl Results {
             let _ = writeln!(
                 out,
                 "  {}  {} : pire écart {:+.1} % pour {:.0} % ; {} bancs, {} lignes",
-                if c.failed.is_empty() { "TENU" } else { "RATÉ" },
+                match (c.failed.is_empty(), c.by_construction) {
+                    (true, true) => "TENU, en partie par construction",
+                    (true, false) => "TENU",
+                    (false, _) => "RATÉ",
+                },
                 c.name,
                 worst * 100.0,
                 c.limit * 100.0,

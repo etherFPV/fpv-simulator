@@ -4,6 +4,7 @@ use drone_params::DroneParams;
 use drone_power::{Air, loads};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{Rng, SeedableRng};
+use std::cell::OnceCell;
 use std::f64::consts::PI;
 
 pub(crate) const G: f64 = 9.80665;
@@ -143,7 +144,11 @@ pub struct FullThrottle {
 
 /// `limited` : courant borné par l'ESC, comme en vol. Sinon, ce que les moteurs demanderaient.
 pub fn full_throttle(p: &DroneParams, air: &Air, limited: bool) -> FullThrottle {
-    let source = f64::from(p.battery.cells) * p.ocv.at(1.0);
+    full_from(p, air, limited, f64::from(p.battery.cells) * p.ocv.at(1.0))
+}
+
+/// `source` : tension de la batterie avant la chute immédiate.
+fn full_from(p: &DroneParams, air: &Air, limited: bool, source: f64) -> FullThrottle {
     let at = |vb: f64| {
         let mut f = FullThrottle {
             thrust_n: 0.0,
@@ -176,38 +181,75 @@ pub fn full_throttle(p: &DroneParams, air: &Air, limited: bool) -> FullThrottle 
     at(0.5 * (lo + hi))
 }
 
-/// Durée jusqu'à l'arrêt : 80 % de la capacité, ou tension basse. En secondes.
-pub fn flight_time(p: &DroneParams, air: &Air, profile: Profile) -> f64 {
+/// Durée jusqu'à l'arrêt : 80 % de la capacité, ou tension basse. En secondes. `None` : trop
+/// lourd pour voler, même batterie pleine.
+pub fn flight_time(p: &DroneParams, air: &Air, profile: Profile) -> Option<f64> {
     time(p, air, profile, 1.0)
 }
 
-/// `effort` multiplie la puissance de tout le profil.
-fn time(p: &DroneParams, air: &Air, profile: Profile, effort: f64) -> f64 {
+/// Ce qu'une poussée demande à la batterie.
+struct Demand {
+    power: f64,
+    /// Tension du moteur le plus sollicité ; infinie si son courant dépasse la limite.
+    volt: f64,
+}
+
+impl Demand {
+    fn new(p: &DroneParams, air: &Air, thrust: f64) -> Self {
+        let volt = |i| {
+            let (_, current, volt) = motor_at(p, i, air, thrust / 4.0);
+            if current > p.rotors[i].motor.i_drive_max_a {
+                f64::INFINITY
+            } else {
+                volt
+            }
+        };
+        Self {
+            power: power(p, air, thrust),
+            volt: (0..4).map(volt).fold(0.0, f64::max),
+        }
+    }
+
+    /// Courant de la batterie, ou `None` si le plein gaz n'y suffit pas.
+    fn current(&self, source: f64, r: f64) -> Option<f64> {
+        let vb = bus_volt(source, r, self.power)?;
+        (self.volt <= vb).then_some(self.power / vb)
+    }
+}
+
+/// `effort` multiplie le courant de tout le profil.
+fn time(p: &DroneParams, air: &Air, profile: Profile, effort: f64) -> Option<f64> {
     let weight = p.body.mass_kg * G;
-    // Un drone faible vole le même profil, moins fort.
-    let most = full_throttle(p, air, true).thrust_n;
-    let slices: Vec<_> = profile
-        .table()
-        .iter()
-        .map(|(share, ratio)| (*share, effort * power(p, air, (ratio * weight).min(most))))
-        .collect();
+    steady(p, air, weight, 1.0)?;
+    let slice = |(share, ratio): &(f64, f64)| (*share, Demand::new(p, air, ratio * weight));
+    let slices: Vec<_> = profile.table().iter().map(slice).collect();
+    let hover = Demand::new(p, air, weight);
     let b = &p.battery;
     let cells = f64::from(b.cells);
+    // Courant à plein gaz, presque proportionnel à la tension : deux points suffisent.
+    let ends = [3.0, p.ocv.at(1.0)].map(|cell| cells * cell);
+    let full = OnceCell::new();
+    let full = |source: f64| {
+        let [a, b] = full.get_or_init(|| ends.map(|v| full_from(p, air, true, v).bus_a));
+        a + (b - a) * (source - ends[0]) / (ends[1] - ends[0])
+    };
     let (mut soc, mut vp, mut t, mut low) = (1.0, 0.0, 0.0, 0.0);
     loop {
         let source = cells * p.ocv.at(soc) - vp;
+        // Le drone ne tient plus en l'air.
+        if hover.current(source, b.r0_ohm).is_none() {
+            return Some(t);
+        }
         let mut current = 0.0;
-        for (share, power) in &slices {
-            // La batterie ne donne plus cette puissance : le vol est fini.
-            let Some(vb) = bus_volt(source, b.r0_ohm, *power) else {
-                return t;
-            };
-            current += share * power / vb;
+        for (share, demand) in &slices {
+            // Poussée hors de portée : le pilote est à plein gaz.
+            let drawn = demand.current(source, b.r0_ohm);
+            current += share * effort * drawn.unwrap_or_else(|| full(source));
         }
         let used = current * STEP_S / b.capacity_c;
         let left = soc - (1.0 - USED);
         if used >= left {
-            return t + STEP_S * left / used;
+            return Some(t + STEP_S * left / used);
         }
         soc -= used;
         vp += (b.r1_ohm * current - vp) * -(-STEP_S / b.tau1_s).exp_m1();
@@ -216,14 +258,39 @@ fn time(p: &DroneParams, air: &Air, profile: Profile, effort: f64) -> f64 {
         let cell = p.ocv.at(soc) - vp / cells;
         low += (cell - low) * STEP_S / t.min(5.0);
         if t > 5.0 && low < LOW_CELL_V {
-            return t;
+            return Some(t);
         }
     }
 }
 
 /// Fourchette de [`flight_time`], chaque grandeur tirée selon l'incertitude de sa fiche.
-/// Même graine, même fourchette.
-pub fn endurance(p: &DroneParams, air: &Air, profile: Profile, seed: [u8; 32]) -> Range {
+/// Même graine, même fourchette. Un tirage trop lourd pour voler compte pour zéro seconde.
+pub fn endurance(p: &DroneParams, air: &Air, profile: Profile, seed: [u8; 32]) -> Option<Range> {
+    flight_time(p, air, profile)?;
+    let draws = draws(p, profile.sigma(), seed);
+    let time = |(q, effort): &(DroneParams, f64)| time(q, air, profile, *effort).unwrap_or(0.0);
+    let [p05, p50, p95] = percentiles(draws.iter().map(time).collect());
+    Some(Range { p05, p50, p95 })
+}
+
+/// Commande de stationnaire, 5 à 95 % des tirages. Un tirage qui ne tient pas en l'air compte
+/// pour le plein gaz. `None` : le calcul lui-même ne tient pas.
+pub fn hover_range(p: &DroneParams, air: &Air, soc: f64, seed: [u8; 32]) -> Option<[f64; 2]> {
+    let command = |p: &DroneParams| steady(p, air, p.body.mass_kg * G, soc).map(|s| s.command);
+    command(p)?;
+    let draws = draws(p, 0.0, seed);
+    let all = draws.iter().map(|(q, _)| command(q).unwrap_or(1.0));
+    let [low, _, high] = percentiles(all.collect());
+    Some([low, high])
+}
+
+fn percentiles(mut all: Vec<f64>) -> [f64; 3] {
+    all.sort_by(f64::total_cmp);
+    [0.05, 0.5, 0.95].map(|share| all[(share * (all.len() - 1) as f64).round() as usize])
+}
+
+/// Drones possibles selon les incertitudes de la fiche, et l'effort du pilote.
+fn draws(p: &DroneParams, effort: f64, seed: [u8; 32]) -> Vec<(DroneParams, f64)> {
     let mut rng = ChaCha8Rng::from_seed(seed);
     // Facteur toujours positif, médiane 1.
     let mut factor = |sigma: f64| {
@@ -251,9 +318,9 @@ pub fn endurance(p: &DroneParams, air: &Air, profile: Profile, seed: [u8; 32]) -
         sigma("motor", "i0_a"),
         sigma("prop", "kf_n_s2"),
         sigma("prop", "kq_n_m_s2"),
-        profile.sigma(),
+        effort,
     ];
-    let mut times: Vec<f64> = (0..DRAWS)
+    (0..DRAWS)
         .map(|_| {
             let [
                 mass,
@@ -281,14 +348,7 @@ pub fn endurance(p: &DroneParams, air: &Air, profile: Profile, seed: [u8; 32]) -
                 rotor.prop.kf *= kf;
                 rotor.prop.kq *= kq;
             }
-            time(&q, air, profile, effort)
+            (q, effort)
         })
-        .collect();
-    times.sort_by(f64::total_cmp);
-    let at = |share: f64| times[(share * (DRAWS - 1) as f64).round() as usize];
-    Range {
-        p05: at(0.05),
-        p50: at(0.5),
-        p95: at(0.95),
-    }
+        .collect()
 }

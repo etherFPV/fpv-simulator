@@ -1,11 +1,13 @@
 # Atelier : le calcul face aux bancs publiés
 
-**En bref** : l'atelier prédit bien la poussée et le régime à plein gaz, y compris pour deux couples moteur-hélice jamais utilisés (+1,5 et −0,6 % en poussée). **Il ne sait pas encore les prédire à bas gaz** : il manque 34 à 54 % de poussée vers 20-25 % des gaz. Le critère de 15 % sur ces deux couples est **raté**. Rien n'a été retouché après lecture.
+**En bref** : l'atelier prédit bien la poussée et le régime à plein gaz, y compris pour deux couples moteur-hélice jamais utilisés (+1,5 et −0,6 % en poussée). **Il ne sait pas encore les prédire à bas gaz** : il manque 34 à 54 % de poussée vers 20-25 % des gaz. Le critère de 15 % sur ces deux couples est **raté**. Ni le calcul ni les seuils n'ont été retouchés après ce résultat.
 
 Sources et couples mis de côté : `2026-12-27-atelier-sources.md`. Les valeurs des bancs n'ont pas de licence : elles restent dans le catalogue local. Ici : écarts et empreintes.
 
-## Prédictions figées avant lecture des mesures
-Écrites le 28/12/2026 avec le code de l'enregistrement `0ddff09`, avant d'ouvrir les mesures de C1 et C2.
+## Prédictions enregistrées avant les résultats
+Écrites le 28/12/2026 avec le code de l'enregistrement `0ddff09`.
+
+**Ce que git prouve** : les empreintes des prédictions sont enregistrées (`0198ae4`) avant les résultats, et les seuils, écrits dans le plan, n'ont pas changé. **Ce qu'il ne prouve pas** : que les mesures n'avaient pas été lues. Celles de C1 et C2 étaient déjà recopiées sur le disque, dans le relevé des sources. Le calcul, lui, ne lit jamais un banc mis de côté : un essai le vérifie.
 
 | Fichier local | Empreinte BLAKE3 |
 |---|---|
@@ -33,7 +35,7 @@ Sources et couples mis de côté : `2026-12-27-atelier-sources.md`. Les valeurs 
 | Critère, fixé d'avance | Limite | Pire écart | Hors limite | Verdict |
 |---|---|---|---|---|
 | Poussée, plein gaz | 8 % | −8,5 % | 1 ligne sur 23 | **raté** |
-| Régime, plein gaz | 5 % | −1,0 % | 0 sur 23 | tenu |
+| Régime, plein gaz | 5 % | −1,0 % | 0 sur 23 | tenu, en partie par construction |
 | Poussée, 40 à 60 % des gaz | 15 % | −33,9 % | 21 sur 33 | **raté** |
 | Courant, 20 à 40 % des gaz | 15 % | −66,9 % | 16 sur 16 | **raté** |
 | Poussée, couples mis de côté | 15 % | −45,8 % | 4 sur 8 | **raté** |
@@ -63,6 +65,9 @@ Le calcul, comme le jeu, suppose qu'un ESC applique au moteur « gaz × tension 
 - **Indice indépendant de la résistance et du courant à vide** : à 20 et 25 % des gaz, la seule tension due au régime vaut déjà 24 à 29 % de celle de la batterie, toujours plus que les gaz. « Commande = gaz » y est donc impossible en régime établi, sauf KV faux.
 - **Pas la même loi partout** : le banc 5 est presque sans écart à 50 et 60 %. Le matériel et ses réglages comptent.
 
+- **Les vols réels la contredisent en partie** : sur les vols publiés TII, l'ajustement donne un décalage de commande de +2,9 points seulement (`2026-12-27-calage-vols-reels.md`), contre environ +9 pour cette loi à 20 % des gaz.
+- **Conclusion : loi non retenue, physique du jeu inchangée.** Elle décrit ces bancs, pas les ESC en général.
+
 **Données publiées, non utilisées, qui permettraient de juger**
 
 | Données | Ce qu'elles apportent | Limite |
@@ -72,11 +77,12 @@ Le calcul, comme le jeu, suppose qu'un ESC applique au moteur « gaz × tension 
 | [Article sur un ensemble ESC, moteur, hélice](https://arxiv.org/abs/2312.09981) | Modèle « commande = gaz » jugé bon sur toute la plage, sur le tableau d'un fabricant : **avis contraire au nôtre** | Autre taille ; résistance non mesurée à part |
 | [NeuroBEM](https://rpg.ifi.uzh.ch/neuro_bem/Readme.html) | Régimes et tension en vol, journaux Betaflight | Vu dans un résultat de recherche ; site injoignable le 28/12/2026 ; présence des commandes et licence à vérifier |
 
-La première ligne est immédiate. Un journal de vol avec commandes, régimes et tension, sur un 5 pouces, trancherait mieux : NeuroBEM est à lire d'abord. Fixer la loi et le critère avant d'ouvrir ces données. **La physique du jeu n'est pas modifiée ici.**
+La première ligne est immédiate. Un journal de vol avec commandes, régimes et tension, sur un 5 pouces, trancherait mieux : NeuroBEM est à lire d'abord. Fixer la loi et le critère avant d'ouvrir ces données.
 
 ## Incertitude affichée par l'atelier
-- Gaz de stationnaire : une fourchette, du calcul jusqu'à **12 points plus bas** sous 75 % des gaz, 8 points au-dessus. Ce sont les plus grands écarts du tableau ci-dessus, bancs ajustés seulement (11,7 et 7,2), arrondis vers le haut.
+- Gaz de stationnaire : 5 à 95 % des tirages selon les incertitudes de masse, de KV, d'hélice et de batterie. Le bas est encore baissé de **12 points** sous 75 % des gaz, de 8 à partir de 75 %, pour la commande de l'ESC. Ces deux nombres sont les plus grands écarts du tableau ci-dessus, bancs ajustés seulement (11,7 et 7,2), arrondis vers le haut.
 - Le refus « plus de 70 % des gaz » emploie la valeur calculée, la plus sévère.
+- Un drone qui ne tient pas en l'air batterie pleine : « aucune durée, trop lourd pour voler ». Une poussée hors de portée devient un plein gaz.
 - L'autonomie ne passe pas par les gaz : seule la puissance à poussée donnée y compte.
 
 ## Durée de vol publiée (D1)

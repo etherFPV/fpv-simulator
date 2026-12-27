@@ -244,6 +244,10 @@ fn bench_names_the_wrong_line() {
         assert!(failed.contains(word), "{failed}");
     }
     assert_eq!(out.matches("RATÉ").count(), 1, "{out}");
+    assert!(
+        out.contains("TENU, en partie par construction  Régime, plein gaz"),
+        "{out}"
+    );
     let (code, out, _) = w.run(&["bench", "--json"]);
     let json: Value = serde_json::from_str(&out).unwrap();
     assert_eq!((code, &json["passed"]), (1, &Value::Bool(false)));
@@ -269,7 +273,11 @@ fn report_tells_how_it_flies() {
     let hover = number(&r["hover_command"]);
     assert!((0.1..0.7).contains(&hover));
     // La commande réelle de l'ESC est mal connue à bas gaz : une fourchette, pas un chiffre.
-    assert!((hover - number(&r["hover_command_low"]) - 0.12).abs() < 1e-9);
+    let [low, high] = ["hover_command_low", "hover_command_high"].map(|k| number(&r[k]));
+    assert!(
+        low < hover - 0.12 && high > 1.05 * hover,
+        "{low} {hover} {high}"
+    );
     let (_, out, _) = w.run(&["report", "essai"]);
     assert!(out.contains("commande de l'ESC mal connue"), "{out}");
     assert!(number(&r["max_current_a"]) > 50.0);
@@ -300,4 +308,20 @@ fn report_tells_how_it_flies() {
     let r = w.json(&["edit", "essai", "--base-rev", "2", "battery=battery/grosse"]);
     assert!(r["flight"].is_null() && mass(&r) > 0.5);
     assert!(r["no_flight"].as_str().unwrap().contains("battery/grosse"));
+}
+
+#[test]
+fn too_heavy_has_no_duration() {
+    let w = Work::with_drone("lourd");
+    let text = include_str!("../catalog/generic-payload.toml");
+    let text = text.replace("payload/generic", "payload/lourde");
+    let text = text.replace("mass_kg = { v = 0.120", "mass_kg = { v = 12");
+    fs::write(w.0.join("catalog/lourde.toml"), text).unwrap();
+    let r = w.json(&["edit", "essai", "--base-rev", "1", "payload=payload/lourde"]);
+    assert!(
+        r["flight"].is_object() && r["flight"]["endurance_s"].is_null(),
+        "{r}"
+    );
+    let (_, out, _) = w.run(&["report", "essai"]);
+    assert!(out.contains("aucune durée, trop lourd pour voler"), "{out}");
 }

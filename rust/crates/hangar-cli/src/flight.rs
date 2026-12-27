@@ -1,7 +1,7 @@
 //! Ce que le drone sait faire, sur Terre, et ce qui l'empêche de voler.
 use drone_calc::{
-    CalcError, Finding, Physics, Profile, check, command_low, endurance, full_throttle, physics,
-    steady,
+    CalcError, Finding, Physics, Profile, check, command_low, endurance, full_throttle,
+    hover_range, physics, steady,
 };
 use drone_power::Air;
 use drone_spec::{Assembly, Part};
@@ -44,9 +44,12 @@ pub struct Flight {
     pub max_current_a: f64,
     /// À mi-charge ; `None` : ne tient pas en l'air.
     pub hover_command: Option<f64>,
-    /// Gaz qui pourraient suffire : la commande réelle d'un ESC est mal connue.
+    /// 5 à 95 % des tirages (masse, KV, hélice…), en baissant encore le bas : un ESC tourne
+    /// plus vite que supposé.
     pub hover_command_low: Option<f64>,
-    pub endurance_s: Endurance,
+    pub hover_command_high: Option<f64>,
+    /// `None` : trop lourd pour voler.
+    pub endurance_s: Option<Endurance>,
     pub refusals: Vec<Problem>,
     pub warnings: Vec<Problem>,
 }
@@ -58,13 +61,22 @@ pub fn flight(a: &Assembly, parts: &[Part], id: &str, rev: u32) -> Result<Flight
     let weight = p.params.body.mass_kg * G;
     let full = full_throttle(&p.params, &air, true);
     let time = |profile| {
-        let r = endurance(&p.params, &air, profile, a.hash());
-        Range {
+        let r = endurance(&p.params, &air, profile, a.hash())?;
+        Some(Range {
             p05: r.p05,
             p50: r.p50,
             p95: r.p95,
-        }
+        })
     };
+    let endurance_s = || {
+        Some(Endurance {
+            hover: time(Profile::Hover)?,
+            cruise: time(Profile::Cruise)?,
+            freestyle: time(Profile::Freestyle)?,
+            race: time(Profile::Race)?,
+        })
+    };
+    let range = hover_range(&p.params, &air, 0.5, a.hash());
     let hover = steady(&p.params, &air, weight, 0.5).map(|s| s.command);
     let found = check(a, &p, &air, parts)?;
     let problems = |list: Vec<Finding>| list.into_iter().map(problem).collect();
@@ -73,13 +85,9 @@ pub fn flight(a: &Assembly, parts: &[Part], id: &str, rev: u32) -> Result<Flight
         thrust_to_weight: full.thrust_n / weight,
         max_current_a: full.bus_a,
         hover_command: hover,
-        hover_command_low: hover.map(command_low),
-        endurance_s: Endurance {
-            hover: time(Profile::Hover),
-            cruise: time(Profile::Cruise),
-            freestyle: time(Profile::Freestyle),
-            race: time(Profile::Race),
-        },
+        hover_command_low: range.map(|r| command_low(r[0])),
+        hover_command_high: range.map(|r| r[1]),
+        endurance_s: endurance_s(),
         refusals: problems(found.refusals),
         warnings: problems(found.warnings),
     })
@@ -133,11 +141,14 @@ impl Flight {
     pub fn text(&self) -> String {
         let mut out = String::new();
         let src = self.src;
-        let hover = self.hover_command.map_or("impossible".into(), |c| {
-            let low = command_low(c) * 100.0;
-            let c = c * 100.0;
-            format!("{low:.0} à {c:.0} % des gaz, commande de l'ESC mal connue")
-        });
+        let hover = match (self.hover_command_low, self.hover_command_high) {
+            (Some(low), Some(high)) => format!(
+                "{:.0} à {:.0} % des gaz, commande de l'ESC mal connue",
+                low * 100.0,
+                high * 100.0
+            ),
+            _ => "impossible".into(),
+        };
         let _ = writeln!(
             out,
             "  poussée            {:.1} fois le poids  [{src}]\n  \
@@ -145,13 +156,18 @@ impl Flight {
                stationnaire       {hover}  [{src}]",
             self.thrust_to_weight, self.max_current_a
         );
-        let e = &self.endurance_s;
-        for (name, r) in [
-            ("stationnaire", &e.hover),
-            ("promenade", &e.cruise),
-            ("freestyle", &e.freestyle),
-            ("course", &e.race),
-        ] {
+        if self.endurance_s.is_none() {
+            let _ = writeln!(out, "  aucune durée, trop lourd pour voler  [{src}]");
+        }
+        let durations = self.endurance_s.iter().flat_map(|e| {
+            [
+                ("stationnaire", &e.hover),
+                ("promenade", &e.cruise),
+                ("freestyle", &e.freestyle),
+                ("course", &e.race),
+            ]
+        });
+        for (name, r) in durations {
             let [low, middle, high] = [r.p05, r.p50, r.p95].map(|t| t / 60.0);
             let _ = writeln!(
                 out,

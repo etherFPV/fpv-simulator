@@ -1,7 +1,7 @@
 mod common;
 
 use common::Build;
-use drone_calc::{Profile, endurance, flight_time, steady};
+use drone_calc::{Profile, endurance, flight_time, full_throttle, hover_range, steady};
 use drone_core::{Environment, Inputs, State, World, step};
 use drone_params::DroneParams;
 use drone_power::Air;
@@ -82,15 +82,16 @@ fn flown(p: &DroneParams, profile: Profile) -> f64 {
     }
 }
 
+fn seconds(p: &DroneParams, profile: Profile) -> f64 {
+    flight_time(p, &Air::default(), profile).unwrap()
+}
+
 #[test]
 fn endurance_matches_core() {
     let mut p = shipped!("5inch-6s");
     p.battery.capacity_c = 0.3 * 3600.0;
     for (profile, limit) in [(Profile::Hover, 0.03), (Profile::Freestyle, 0.05)] {
-        let (calc, core) = (
-            flight_time(&p, &Air::default(), profile),
-            flown(&p, profile),
-        );
+        let (calc, core) = (seconds(&p, profile), flown(&p, profile));
         let gap = calc / core - 1.0;
         assert!(gap.abs() < limit, "{profile:?} : {calc} s, noyau {core} s");
     }
@@ -99,7 +100,7 @@ fn endurance_matches_core() {
 #[test]
 fn range_is_ordered_and_stable() {
     let mut p = Build::generic().physics().params;
-    let range = |p: &DroneParams, f| endurance(p, &Air::default(), f, [7; 32]);
+    let range = |p: &DroneParams, f| endurance(p, &Air::default(), f, [7; 32]).unwrap();
     let mut widths = vec![];
     for f in Profile::ALL {
         let r = range(&p, f);
@@ -125,7 +126,7 @@ fn more_capacity_is_not_free() {
         let mut b = Build::generic();
         b.set("battery/generic", "capacity_ah", ah);
         b.part("battery/generic").params.remove("mass_kg");
-        flight_time(&b.physics().params, &Air::default(), Profile::Hover)
+        seconds(&b.physics().params, Profile::Hover)
     };
     let (small, big) = (time(1.1), time(2.2));
     assert!(small < big && big < 2.0 * small, "{small} s puis {big} s");
@@ -141,7 +142,7 @@ fn profiles_carry_the_weight() {
         assert!((time - 1.0).abs() < 1e-9);
         // La part verticale de la poussée porte le poids en moyenne.
         assert!(lift >= 1.0, "{f:?} : {lift}");
-        let t = flight_time(&p, &Air::default(), f);
+        let t = seconds(&p, f);
         assert!(t < last, "{f:?} : {t} s");
         last = t;
     }
@@ -166,7 +167,124 @@ fn every_uncertainty_counts() {
         p.provenance.values_mut().for_each(|v| v.sigma = 0.0);
         p.provenance.get_mut(field).unwrap().sigma = 0.3;
         // Le stationnaire n'a pas d'incertitude de pilotage.
-        let r = endurance(&p, &Air::default(), Profile::Hover, [7; 32]);
+        let r = endurance(&p, &Air::default(), Profile::Hover, [7; 32]).unwrap();
         assert!(r.p95 > r.p05, "{field} : {r:?}");
     }
+}
+
+/// Batterie très résistante : la tension arrête le vol bien avant la capacité.
+#[test]
+fn low_voltage_stops_the_flight() {
+    let mut p = shipped!("5inch-6s");
+    p.battery.capacity_c = 0.3 * 3600.0;
+    let easy = seconds(&p, Profile::Hover);
+    p.battery.r1_ohm = 0.4;
+    let (calc, core) = (seconds(&p, Profile::Hover), flown(&p, Profile::Hover));
+    assert!(calc < 0.8 * easy, "{calc} s contre {easy} s");
+    assert!((calc / core - 1.0).abs() < 0.05, "{calc} s, noyau {core} s");
+}
+
+/// Un drone lourd ne peut pas suivre le profil de course : il vole à son plein gaz.
+#[test]
+fn a_heavy_drone_flies_at_full_throttle_at_most() {
+    let mut p = shipped!("5inch-6s");
+    p.battery.capacity_c = 0.3 * 3600.0;
+    p.body.mass_kg *= 3.0;
+    let (calc, core) = (seconds(&p, Profile::Race), flown(&p, Profile::Race));
+    assert!((calc / core - 1.0).abs() < 0.1, "{calc} s, noyau {core} s");
+}
+
+#[test]
+fn too_heavy_never_flies() {
+    let mut p = Build::generic().physics().params;
+    p.body.mass_kg *= 20.0;
+    let air = Air::default();
+    for f in Profile::ALL {
+        assert_eq!(flight_time(&p, &air, f), None);
+        assert_eq!(endurance(&p, &air, f, [7; 32]), None);
+    }
+    assert_eq!(hover_range(&p, &air, 0.5, [7; 32]), None);
+}
+
+#[test]
+fn the_current_limit_counts() {
+    let mut p = shipped!("5inch-6s");
+    let air = Air::default();
+    let weight = p.body.mass_kg * Environment::default().gravity;
+    assert!(steady(&p, &air, weight, 1.0).is_some());
+    let free = full_throttle(&p, &air, false);
+    for r in &mut p.rotors {
+        r.motor.i_drive_max_a = 1.5;
+    }
+    let limited = full_throttle(&p, &air, true);
+    assert!((limited.motor_a - 1.5).abs() < 1e-9 && free.motor_a > 30.0);
+    // 1,5 A par moteur ne portent pas ce drone, même à faible commande.
+    assert!(limited.thrust_n < weight);
+    assert_eq!(steady(&p, &air, weight, 1.0), None);
+    assert_eq!(flight_time(&p, &air, Profile::Hover), None);
+}
+
+/// Repères relus sur les quatre vols de calage du circuit : moyennes de T/P et de (T/P)^1,5.
+#[test]
+fn race_profile_is_the_measured_one() {
+    let mean = |power: f64| -> f64 {
+        let table = Profile::Race.table();
+        table.iter().map(|(t, r)| t * r.powf(power)).sum()
+    };
+    assert!((mean(1.0) / 2.84 - 1.0).abs() < 0.01, "{}", mean(1.0));
+    assert!((mean(1.5) / 5.19 - 1.0).abs() < 0.02, "{}", mean(1.5));
+}
+
+#[test]
+fn hover_range_covers_the_uncertainties() {
+    let base = Build::generic().physics().params;
+    let air = Air::default();
+    let weight = base.body.mass_kg * Environment::default().gravity;
+    let calc = steady(&base, &air, weight, 0.5).unwrap().command;
+    for field in ["body.mass_kg", "motor.a.kv_rad_s_v", "prop.a.kf_n_s2"] {
+        let mut p = base.clone();
+        p.provenance.values_mut().for_each(|v| v.sigma = 0.0);
+        p.provenance.get_mut(field).unwrap().sigma = 0.07;
+        let [low, high] = hover_range(&p, &air, 0.5, [7; 32]).unwrap();
+        assert!(
+            low < 0.98 * calc && 1.02 * calc < high,
+            "{field} : {low} à {high}"
+        );
+    }
+}
+
+/// Même règle quand c'est l'ESC qui bride : le profil de course devient un plein gaz bridé.
+#[test]
+fn a_limited_esc_flies_at_its_limit() {
+    let mut p = shipped!("5inch-6s");
+    p.battery.capacity_c = 0.3 * 3600.0;
+    for r in &mut p.rotors {
+        r.motor.i_drive_max_a = 8.0;
+    }
+    let (calc, core) = (seconds(&p, Profile::Race), flown(&p, Profile::Race));
+    assert!((calc / core - 1.0).abs() < 0.1, "{calc} s, noyau {core} s");
+}
+
+/// Assez de poussée batterie pleine, plus à mi-charge : le vol s'arrête entre les deux.
+#[test]
+fn the_flight_stops_when_hover_fails() {
+    let mut p = shipped!("5inch-6s");
+    let air = Air::default();
+    let holds = |p: &DroneParams, soc| {
+        steady(
+            p,
+            &air,
+            p.body.mass_kg * Environment::default().gravity,
+            soc,
+        )
+        .is_some()
+    };
+    while holds(&p, 0.6) {
+        p.body.mass_kg *= 1.01;
+    }
+    assert!(holds(&p, 1.0));
+    let weight = p.body.mass_kg * Environment::default().gravity;
+    let current = steady(&p, &air, weight, 1.0).unwrap().bus_a;
+    let used = seconds(&p, Profile::Hover) * current / p.battery.capacity_c;
+    assert!((0.05..0.55).contains(&used), "{used} de la batterie");
 }
