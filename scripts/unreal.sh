@@ -190,7 +190,8 @@ case "${1:-}" in
     preparer_cartes
     # Même carte avec puis sans le câble tendu devant le bâtiment : un choc sur chacun.
     grep -v '"id": "piege"' "$RACINE/maps/tests/bando.json" >"$CARTES/sans-piege.json"
-    cp "$RACINE/maps/tests/bando.json" "$CARTES/cable.json"
+    # Câble descendu de 15 cm, à la hauteur du vol d'essai : le drone passe sous celui de la carte.
+    sed '/"id": "piege"/{s/, 2\.03\]/, 1.88]/;s/, 2\.05\]/, 1.9]/}' "$RACINE/maps/tests/bando.json" >"$CARTES/cable.json"
     for k in cable sans-piege; do
       (
         J="$RACINE/travail/unreal-bando-$k"
