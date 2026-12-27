@@ -93,8 +93,9 @@ Le cœur s'utilise par `step(&mut State, &Inputs, &World, dt)`. `Inputs` porte l
 ```
 rust/{Cargo.toml, rust-toolchain.toml, crates/}
 Plugins/DroneSim/Source/{DroneSim/, ThirdParty/DroneCabi/}
-config/drones/5inch-6s.toml        paramètres physiques, exemple de test
-config/betaflight/5inch-6s.txt     réglages CLI
+extensions/etherfpv.base/data/drones/5inch-6s/
+  physics.toml                     paramètres physiques, exemple de test
+  betaflight.txt                   réglages CLI
 external/                          Betaflight, récupéré par script, non versionné
 scripts/{build-betaflight.sh, build-rust.sh, build-plugin.sh, editor.sh}
 replays/                           vols de référence
@@ -194,7 +195,7 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 
 **Drones personnalisés** : l'atelier de drones (`2026-12-27-atelier-de-drones-design.md`) produit `physics.toml`, au format de l'annexe A. Domaine visé : 65 mm 1S à 7 pouces 6S ; seul le 5 pouces est contrôlé en V1. Un champ inconnu, absent, hors bornes ou un tenseur d'inertie impossible est refusé, jamais remplacé. Les moteurs inclinés sont refusés en V1.
 
-**Drone de référence** : `config/drones/reference-5inch-6s.toml`, le drone des vols publiés TII Racing, pilotable. Seul drone comparable à de vrais vols : sa poussée l'est, à 8,7 % près sur les 24 vols de calage. Ce n'est pas une comparaison indépendante : λ, kh, kM et CdA z ont été ajustés sur ces mêmes vols, avec centrage, retard et masse réajustés par montage (masse en butée sur l'un d'eux). Ses rotations ne sont pas calées ; sa poussée/poids (6,4 pour 7,5 publiés) et sa vitesse maximale (151 km/h pour 179) sont trop faibles [Calculé]. Il reste « non calé » : `docs/etudes/2026-12-27-drone-de-reference.md`.
+**Drone de référence** : `extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml`, le drone des vols publiés TII Racing, pilotable. Seul drone comparable à de vrais vols : sa poussée l'est, à 8,7 % près sur les 24 vols de calage. Ce n'est pas une comparaison indépendante : λ, kh, kM et CdA z ont été ajustés sur ces mêmes vols, avec centrage, retard et masse réajustés par montage (masse en butée sur l'un d'eux). Ses rotations ne sont pas calées ; sa poussée/poids (6,4 pour 7,5 publiés) et sa vitesse maximale (151 km/h pour 179) sont trop faibles [Calculé]. Il reste « non calé » : `docs/etudes/2026-12-27-drone-de-reference.md`.
 
 **Changer de drone** : drone désarmé → lecture et contrôle du nouveau → `set_vehicle`, qui arrête l'ancien Betaflight et lance le nouveau sans toucher au décor, à la radio ni aux règles → comparaison avec les réglages Betaflight actifs. En cas d'échec, l'ancien drone est relancé. Un sens de rotation ou une disposition différents interdisent le vol, avec explication. Des PID différents sont seulement proposés.
 

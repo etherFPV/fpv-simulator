@@ -2,7 +2,10 @@ use drone_params::DroneParams;
 use drone_power::*;
 
 fn params() -> DroneParams {
-    DroneParams::from_toml(include_str!("../../../../config/drones/5inch-6s.toml")).unwrap()
+    DroneParams::from_toml(include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+    ))
+    .unwrap()
 }
 fn battery(p: &DroneParams, soc: f64, vp: f64) -> BatteryState {
     let mut b = BatteryState::new(p, soc);
@@ -114,7 +117,9 @@ fn published_bench_1950_kv() {
 /// Cohérence seulement : kf, kq, R_eff et I0 viennent de ce banc, et 52,7 A est la limite de la fiche.
 #[test]
 fn published_bench_2020_kv() {
-    let text = include_str!("../../../../config/drones/reference-5inch-6s.toml");
+    let text = include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml"
+    );
     let p = DroneParams::from_toml(text).unwrap();
     let rotor = &p.rotors[0];
     let (mut w, mut current) = (0.0, 0.0);

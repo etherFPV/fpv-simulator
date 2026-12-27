@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "etherfpv.base/piece",
+    "version": "1.0.0",
+    "name": "Première pièce",
+    "build_id": "b_e6e112be7f7c933622992081494dd5ce",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 70
+  },
+  "map_hash": "b3:f31f4cbbb0ca702eeb7d7e90bd8d89b31627e22255629229e3a520f43f9abfde",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:6e175f79a5a831fb11ca323b3636637ab924b9bb72308fd6fd8b59d4c196fe9e",
+    "decor.dscol": "b3:890bbe68418807cd11da33a1621e0f0e3a6985b8cd27433bf837e46c77b83a28",
+    "objects.json": "b3:ac204bb70224576dc26215eb9419fbf41c9f7419f15c65583077685a460d3347",
+    "validation.json": "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+  }
+}

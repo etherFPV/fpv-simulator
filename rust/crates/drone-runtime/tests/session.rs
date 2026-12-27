@@ -38,12 +38,15 @@ impl Flight {
         let workdir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&workdir);
         std::fs::create_dir_all(&workdir).unwrap();
-        let settings = std::fs::read_to_string(root.join("config/betaflight/5inch-6s.txt"));
+        let settings = std::fs::read_to_string(
+            root.join("extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt"),
+        );
         let settings = settings.unwrap();
         assert!(settings.contains(ARM_LINE));
-        let config = workdir.join("reglages.txt");
-        std::fs::write(&config, settings.replace(ARM_LINE, arm_line)).unwrap();
-        let drone = std::fs::read_to_string(root.join("config/drones/5inch-6s.toml")).unwrap();
+        let drone = std::fs::read_to_string(
+            root.join("extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"),
+        )
+        .unwrap();
         let rc = Arc::new(Mutex::new(Some(sticks(4, 1000, 1000))));
         let source = rc.clone();
         let session = Session::start(
@@ -64,7 +67,7 @@ impl Flight {
                 gates: Vec::new(),
                 betaflight: SitlPaths {
                     elf: root.join("external/betaflight/obj/main/betaflight_SITL.elf"),
-                    config,
+                    settings: settings.replace(ARM_LINE, arm_line),
                     workdir: workdir.join("sitl"),
                 },
             },

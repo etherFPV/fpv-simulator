@@ -67,7 +67,7 @@ void UDroneSimSubsystem::StartFlight()
 	}
 	Model = DefaultModel;
 	FParse::Value(FCommandLine::Get(), TEXT("DroneModele="), Model);
-	const FString Drone = InProject(TEXT("config/drones")) / Model + TEXT(".toml");
+	const FString Drone = InProject(TEXT("extensions/etherfpv.base/data/drones")) / Model / TEXT("physics.toml");
 	TArray<uint8> Sheet;
 	if (FPaths::GetCleanFilename(Model) != Model || !FFileHelper::LoadFileToArray(Sheet, *Drone))
 	{
@@ -125,7 +125,7 @@ void UDroneSimSubsystem::Launch()
 	const bool bStarted = Check(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
 		&& Check(Api->set_damage(Session, Vehicle.can_be_damaged ? DS_DAMAGE_SIMPLIFIED : DS_DAMAGE_OFF)) // vol libre
 		&& Check(Api->start(Session, TCHAR_TO_UTF8(*InProject(TEXT("external/betaflight/obj/main/betaflight_SITL.elf"))),
-			TCHAR_TO_UTF8(*(InProject(TEXT("config/betaflight")) / Model + TEXT(".txt"))),
+			TCHAR_TO_UTF8(*(InProject(TEXT("extensions/etherfpv.base/data/drones")) / Model / TEXT("betaflight.txt"))),
 			TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{

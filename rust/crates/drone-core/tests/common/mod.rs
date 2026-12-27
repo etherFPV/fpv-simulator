@@ -8,7 +8,10 @@ use glam::{DMat3, DQuat, DVec3, dvec3};
 pub const G: f64 = 9.80665;
 
 pub fn params() -> DroneParams {
-    DroneParams::from_toml(include_str!("../../../../../config/drones/5inch-6s.toml")).unwrap()
+    DroneParams::from_toml(include_str!(
+        "../../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+    ))
+    .unwrap()
 }
 
 /// Sans air, l'énergie ne peut baisser que par les chocs.

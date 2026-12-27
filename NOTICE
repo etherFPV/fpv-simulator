@@ -1,5 +1,22 @@
 etherFPV
 Copyright 2026 etherFPV contributors
+Licence Apache 2.0 (LICENSE), sauf ce qui suit.
+
+Contenu de base (extensions/etherfpv.base)
+Copyright 2026 etherFPV contributors, licence Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+L'origine et la licence de chaque fichier sont dans extension.toml.
+
+Drone « 5 pouces de référence » (extensions/etherfpv.base/data/drones/reference-5inch-6s)
+Adapté de « Race Against the Machine: A Fully-annotated, Open-design Dataset of Autonomous and
+Piloted High-speed Flight », TII Racing, licence CC BY 4.0
+https://github.com/tii-racing/drone-racing-dataset
+Bosello et al., IEEE Robotics and Automation Letters 9(4), 2024, p. 3799-3806, DOI 10.1109/LRA.2024.3371288
+Repris : masse, moteur, hélice, dimensions, batterie, caméra et réglages Betaflight (quadrotor/BTFL_cli_backup.txt).
+Modifié : coefficients ajustés sur les vols publiés, inertie estimée, valeurs supposées ajoutées, réglages
+adaptés à une version plus récente de Betaflight. Détail : docs/etudes/2026-12-27-drone-de-reference.md.
+Valeurs du moteur citées du banc publié du F60 PRO V 2020 KV : https://www.ligpower.com/product/f60prov-fpv-motor.html
+Projet sans lien avec TII Racing ni avec le fabricant du moteur, qui ne l'ont pas approuvé.
 
 Police B612 (Plugins/DroneUi/Resources/Polices)
 Copyright 2012 The B612 Project Authors, licence SIL Open Font License 1.1 (OFL.txt)

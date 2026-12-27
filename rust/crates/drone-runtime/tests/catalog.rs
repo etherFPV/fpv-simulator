@@ -7,7 +7,8 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-const SHEET: &str = include_str!("../../../../config/drones/5inch-6s.toml");
+const SHEET: &str =
+    include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
 const SETTINGS: &str = "set motor_poles = 14\n";
 const SHEET_PATH: &str = "data/drones/moyen/physics.toml";
 const MAP_PATH: &str = "data/maps/essai/1.0.0.dsmap";
@@ -482,4 +483,43 @@ fn sealing_is_repeatable_and_asks_where_a_new_file_comes_from() {
     f.write("extension.toml", &late);
     assert!(matches!(seal(&f.0, None), Err(CatalogError::Manifest(_))));
     assert_eq!(f.read("extension.toml"), late);
+}
+
+/// Le contenu livré avec le jeu : complet, et inchangé depuis que ses empreintes sont écrites.
+#[test]
+fn base_is_intact() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+    let fail = |e: CatalogError| -> ! {
+        panic!(
+            "{e}\nSi le changement est voulu, depuis la racine du dépôt :\n  \
+             drone-headless contenu extensions/etherfpv.base --sceller"
+        )
+    };
+    let base = ContentCatalog::open(&dir).unwrap_or_else(|e| fail(e));
+    base.check_all().unwrap_or_else(|e| fail(e));
+    let seen = base.entries().iter().map(|e| {
+        let print = match e.kind {
+            "drone" => base.drone(&e.id).unwrap().params.physics_hash(),
+            _ => blake3::Hash::from_bytes(base.map(&e.id).unwrap().map_hash).to_string(),
+        };
+        (e.id.name(), e.kind, &*e.title.fr, &*e.title.en, print)
+    });
+    // Une autre empreinte, et les records d'avant ne sont plus comparables.
+    #[rustfmt::skip]
+    let expected = [
+        ("5inch-6s", "drone", "5 pouces 6S", "5-inch 6S",
+            "637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8"),
+        ("reference-5inch-6s", "drone", "5 pouces de référence", "Reference 5-inch",
+            "84cddb45825ad8ca35d422ad2f72505ee04355d50efa4f1b1da13009a9ac7021"),
+        ("whoop-65-1s", "drone", "Petit drone caréné 65 mm", "65 mm ducted micro drone",
+            "ca105060aaa6af4ef04e8979255cf983b1fbaf168f46010a8545c1c4ed6350d0"),
+        ("anneau-10", "map", "Anneau de 10 portiques", "10-gate ring",
+            "cfa3db3f15c65713d9bf583d6219ec80d66d9cf9d6b5b8997a85abc7af874b0d"),
+        ("bando", "map", "Bando", "Bando",
+            "11013664bd4909fa2d1de8777d22d1dce771bb090d736c964c32eb781961eba2"),
+        ("piece", "map", "Première pièce", "First room",
+            "f31f4cbbb0ca702eeb7d7e90bd8d89b31627e22255629229e3a520f43f9abfde"),
+    ]
+    .map(|(name, kind, fr, en, print)| (name, kind, fr, en, print.to_owned()));
+    assert!(seen.eq(expected), "contenus ou empreintes inattendus");
 }

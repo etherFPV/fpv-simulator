@@ -22,7 +22,8 @@ An FPV quadcopter simulator: Rust physics, the real Betaflight firmware running 
 ```
 rust/       tout le code Rust : vol, cartes, atelier, parties communes
 Plugins/    plugin Unreal
-config/     paramètres des drones
+extensions/ contenus du jeu : drones, réglages Betaflight, cartes
+config/     fiche de mesure du calage
 scripts/    compilation et lancement
 docs/       documents de conception, publiés une fois approuvés
 ```
@@ -47,7 +48,7 @@ Les tickets sont bienvenus. Le code n'est pas encore assez stable pour des contr
 
 ## Licence
 
-[Apache-2.0](LICENSE). Copyright 2026 etherFPV contributors.
+Code : [Apache-2.0](LICENSE). Contenus de `extensions/etherfpv.base` : [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr), sources dans [NOTICE](NOTICE). Copyright 2026 etherFPV contributors.
 
 Projet indépendant, sans lien avec Epic Games ni avec l'équipe Betaflight, et non approuvé par eux. Les marques citées appartiennent à leurs propriétaires.
 

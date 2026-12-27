@@ -7,7 +7,8 @@ use drone_runtime::{
 use glam::{DQuat, DVec3, dvec3};
 
 fn config() -> SimConfig {
-    let text = include_str!("../../../../config/drones/5inch-6s.toml");
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
     SimConfig {
         params: DroneParams::from_toml(text).unwrap(),
         world: World::flat(0.0),

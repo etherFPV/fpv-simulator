@@ -161,7 +161,7 @@ impl DsSession {
     pub fn start(
         &mut self,
         elf: PathBuf,
-        config: PathBuf,
+        settings: PathBuf,
         workdir: PathBuf,
         seed: u64,
     ) -> Result<(), Failure> {
@@ -173,6 +173,8 @@ impl DsSession {
         if self.damage != Level::Off && params.damage.is_none() {
             return Err(Failure::Failed(DamageRefused::Undescribed.to_string()));
         }
+        let text = std::fs::read_to_string(&settings)
+            .map_err(|e| Failure::Failed(format!("{} : {e}", settings.display())))?;
         let course = self.map.course.as_ref();
         let start = course.map_or(
             Pose {
@@ -198,7 +200,7 @@ impl DsSession {
             gates: course.map(|c| c.gates.clone()).unwrap_or_default(),
             betaflight: SitlPaths {
                 elf,
-                config,
+                settings: text,
                 workdir,
             },
         };

@@ -9,7 +9,8 @@ const WORLD_ID: [u8; 32] = [7; 32];
 const WORLD: World = World::flat(0.0);
 
 fn config() -> SimConfig {
-    let text = include_str!("../../../../config/drones/5inch-6s.toml");
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
     SimConfig {
         params: DroneParams::from_toml(text).unwrap(),
         world: WORLD,

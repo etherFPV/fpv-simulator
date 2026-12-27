@@ -97,7 +97,7 @@ bool FDroneSimCameraTest::RunTest(const FString&)
 	for (const TCHAR* Model : { TEXT("5inch-6s"), TEXT("reference-5inch-6s"), TEXT("whoop-65-1s") })
 	{
 		TArray<uint8> Sheet;
-		FFileHelper::LoadFileToArray(Sheet, *(FPaths::ProjectDir() / TEXT("config/drones") / Model + TEXT(".toml")));
+		FFileHelper::LoadFileToArray(Sheet, *(FPaths::ProjectDir() / TEXT("extensions/etherfpv.base/data/drones") / Model / TEXT("physics.toml")));
 		DsSession* Session = nullptr;
 		DsVehicle V = {};
 		TestEqual(TEXT("session"), Api->create(nullptr, &Session), int32(DS_OK));

@@ -1,6 +1,6 @@
 # Drone de référence : ce qu'il permet d'affirmer
 
-Troisième drone pilotable : « 5 pouces de référence » (« Reference 5-inch » en anglais), celui des vols publiés TII Racing. Identifiant : `etherfpv.base/reference-5inch-6s`. Fiche `config/drones/reference-5inch-6s.toml`, réglages `config/betaflight/reference-5inch-6s.txt`. **Non calé** : poussée comparée à de vrais vols, rotations non calées.
+Troisième drone pilotable : « 5 pouces de référence » (« Reference 5-inch » en anglais), celui des vols publiés TII Racing. Identifiant : `etherfpv.base/reference-5inch-6s`. Fiche `extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml`, réglages `extensions/etherfpv.base/data/drones/reference-5inch-6s/betaflight.txt`. **Non calé** : poussée comparée à de vrais vols, rotations non calées.
 
 ## Limites fixées avant les essais
 Écrites avant de lancer le modèle. Deux exceptions. Les points du banc avaient déjà été calculés à la main en choisissant la limite de courant (plein gaz, puis 20 % des gaz). Le résultat de la force axiale était prévisible : l'étude de calage donnait déjà 8,5 % sur les mêmes vols, avec presque la même fiche.
@@ -38,7 +38,7 @@ Un essai raté est écrit ici ; aucune valeur n'est changée pour le faire passe
 - **Rotations** : l'inertie de la fiche de comparaison masque une partie des couples faux ; une inertie plus juste les montre. C'est attendu, voir l'étude de rotation.
 - Les deux écarts ratés ont un essai automatique qui surveille la valeur du **modèle**, à 3 % ; il ne dit pas que la valeur est juste.
 
-Refaire la mesure sur les vols de calage : `drone-compare <données> config/drones/reference-5inch-6s.toml --set duty=0.029 --weights 1,1,3,.4,.4,.2 --fit cg,delay,load`. Les vols de contrôle n'ont pas été relus.
+Refaire la mesure sur les vols de calage : `drone-compare <données> extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml --set duty=0.029 --weights 1,1,3,.4,.4,.2 --fit cg,delay,load`. Les vols de contrôle n'ont pas été relus.
 
 ## Valeurs de la fiche
 La fiche part de `config/calage/tii-racing.toml`, qui reste la fiche de comparaison, inchangée. Différences :
