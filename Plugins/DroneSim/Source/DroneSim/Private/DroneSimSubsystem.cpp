@@ -243,10 +243,36 @@ void UDroneSimSubsystem::StartChosen()
 
 void UDroneSimSubsystem::SetPaused(bool bPaused)
 {
-	if (Session)
+	// La reprise se fait dans Update, quand le pilote a les manches.
+	bResuming = !bPaused;
+	NextOwnerRequest = 0;
+	if (Session && bPaused)
 	{
-		Check(DroneSim::Api()->set_paused(Session, bPaused));
+		Check(DroneSim::Api()->set_paused(Session, true));
 	}
+}
+
+FString UDroneSimSubsystem::GetStickHint() const
+{
+	if (!Session || !Radio.connected || Radio.owner == DS_OWNER_DRONE || (IsPaused() && !bResuming))
+	{
+		return FString();
+	}
+	switch (Radio.owner_refusal)
+	{
+	case DS_REFUSAL_THROTTLE:
+		return TEXT("Remets les gaz au repère");
+	case DS_REFUSAL_ARM_SWITCH:
+		return TEXT("Baisse l'interrupteur d'armement");
+	default:
+		return FString();
+	}
+}
+
+FString UDroneSimSubsystem::GetNotice() const
+{
+	const FString Drone = bCalibrated ? FString() : FString(TEXT("Drone non calé"));
+	return MapNotice + (MapNotice.IsEmpty() || Drone.IsEmpty() ? TEXT("") : TEXT("   ")) + Drone;
 }
 
 void UDroneSimSubsystem::Respawn()
@@ -300,6 +326,7 @@ void UDroneSimSubsystem::StopFlight()
 	Source = DS_INPUT_NONE;
 	NextOwnerRequest = 0;
 	MapNotice.Reset();
+	bResuming = false;
 	FirstGateHeight = 1.5;
 }
 
@@ -332,6 +359,9 @@ void UDroneSimSubsystem::StartFlight(const FString& Drone)
 		MarkRefused(TEXT("drone"), Drone, LastError());
 	}
 	Model = Drone;
+	const FDroneContent* Known = Contents.FindByPredicate([&](const FDroneContent& C)
+		{ return C.Kind == TEXT("drone") && (C.Id.Equals(Drone, ESearchCase::CaseSensitive) || C.Id.Equals(FString(BasePrefix) + Drone, ESearchCase::CaseSensitive)); });
+	bCalibrated = Known && Known->bCalibrated;
 	Model.RemoveFromStart(BasePrefix, ESearchCase::CaseSensitive);
 	// La suite dans HandleEvent, quand le décor est prêt.
 	if (!Require(Code) || !Require(Api->get_vehicle(Session, 0, &Vehicle)) || !LoadLevel())
@@ -478,7 +508,11 @@ void UDroneSimSubsystem::Update()
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 
 	// Les manches vont au drone en vol, au menu pendant une pause.
-	const uint32 Owner = IsPaused() ? DS_OWNER_MENU : DS_OWNER_DRONE;
+	const uint32 Owner = IsPaused() && !bResuming ? DS_OWNER_MENU : DS_OWNER_DRONE;
+	if (bResuming && (!Radio.connected || (Radio.owner == DS_OWNER_DRONE && !Radio.owner_pending)) && Check(Api->set_paused(Session, false)))
+	{
+		bResuming = false;
+	}
 	const double Now = FPlatformTime::Seconds();
 	if (Radio.connected && Radio.owner != Owner && !Radio.owner_pending && Now > NextOwnerRequest)
 	{
@@ -516,7 +550,7 @@ void UDroneSimSubsystem::ResetDrone()
 
 void UDroneSimSubsystem::TogglePause()
 {
-	SetPaused(!IsPaused());
+	SetPaused(!IsPaused() || bResuming);
 }
 
 void UDroneSimSubsystem::LogStats() const

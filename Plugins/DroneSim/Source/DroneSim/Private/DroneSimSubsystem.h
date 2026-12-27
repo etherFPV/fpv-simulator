@@ -76,6 +76,10 @@ public:
 	/** Vol impossible ou arrêté. Reste vrai jusqu'au vol suivant, quels que soient les messages. */
 	bool HasFailed() const { return !Failure.IsEmpty(); }
 	bool IsPaused() const { return State.phase == DS_PHASE_PAUSED; }
+	/** Reprise demandée : le vol reste arrêté jusqu'à ce que le pilote ait repris les manches. */
+	bool IsResuming() const { return bResuming; }
+	/** Geste attendu du pilote pour avoir les manches, ou vide. */
+	FString GetStickHint() const;
 
 	/** Voies du clavier ; sans effet si une radio est branchée. */
 	void SetKeyboard(const uint16 (&Channels)[16]);
@@ -89,8 +93,8 @@ public:
 	int32 GetCrossings() const { return Crossings; }
 	int32 GetImpacts() const { return Impacts; }
 
-	/** Avertissement permanent sur la carte, ou vide. */
-	const FString& GetMapNotice() const { return MapNotice; }
+	/** Ce qui n'est pas contrôlé ou calé dans ce vol, ou vide. Toujours visible. */
+	FString GetNotice() const;
 	/** Altitude du premier portique, en mètres : hauteur du vol d'essai. */
 	double GetFirstGateHeight() const { return FirstGateHeight; }
 
@@ -128,6 +132,8 @@ private:
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
 	FString MapNotice;
+	bool bCalibrated = false;
+	bool bResuming = false;
 	double FirstGateHeight = 1.5;
 	FString Message;
 	double MessageEnd = 0;

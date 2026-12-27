@@ -57,7 +57,8 @@ public:
 	/** Raison du dernier échec, pour le pilote. */
 	virtual const FString& GetFailure() const = 0;
 
+	/** Reprendre attend que le pilote ait les manches : gaz de sa radio remis où ils étaient. Le vol montre quoi faire. */
 	virtual void SetPaused(bool bPaused) = 0;
-	/** Remet le drone au départ, désarmé au clavier. */
+	/** Remet le drone au départ, désarmé. */
 	virtual void Respawn() = 0;
 };
