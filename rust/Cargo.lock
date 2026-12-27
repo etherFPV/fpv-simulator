@@ -148,6 +148,7 @@ dependencies = [
 name = "drone-cabi"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "content-id",
  "drone-bf-link",
  "drone-core",

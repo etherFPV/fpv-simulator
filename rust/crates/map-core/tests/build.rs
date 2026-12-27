@@ -174,6 +174,12 @@ fn bad_documents_are_refused_with_their_place() {
             "schema_version",
         ),
         (set("/id", json!("../x")), Code::InvalidOp, "id"),
+        (set("/name", json!("a\u{1b}[31m")), Code::InvalidOp, "name"),
+        (
+            set("/size_m/0", json!(1_000.5)),
+            Code::InvalidOp,
+            "size_m[0]",
+        ),
         (set("/layers", json!([])), Code::InvalidOp, "layers"),
         (
             set("/course/finish", json!(10)),
@@ -217,6 +223,21 @@ fn bad_documents_are_refused_with_their_place() {
     for (d, code, path) in cases {
         let e = made(&d).unwrap_err();
         assert_eq!((e.code, e.path.as_str()), (code, path), "{e}");
+    }
+    let too_many = [
+        ("/layers", "layers", 101),
+        ("/overrides", "overrides", 10_001),
+        ("/course/elements", "course.elements", 1_001),
+        ("/course/passes", "course.passes", 10_001),
+    ];
+    for (at, path, count) in too_many {
+        let mut d = ring();
+        d["overrides"] = json!([{ "id": "o", "op": "remove", "target": "a/b" }]);
+        let list = d.pointer_mut(at).unwrap();
+        *list = vec![list[0].clone(); count].into();
+        let e = made(&d).unwrap_err();
+        let expected = (Code::LimitExceeded, path);
+        assert_eq!((e.code, e.path.as_str()), expected, "{e}");
     }
     let waypoint = json!([{ "id": "w", "kind": "waypoint", "xy_m": [3, 4], "center_height_m": 2 }]);
     let e = made(&with(waypoint, json!([{ "use": "w" }]), 0)).unwrap_err();
