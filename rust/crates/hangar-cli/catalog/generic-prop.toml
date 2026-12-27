@@ -5,6 +5,9 @@ kind = "prop"
 
 [params]
 mass_kg = { v = 0.004, src = "suppose", sigma = 0.15 }
+diameter_m = { v = 0.127, src = "suppose", sigma = 0.01 }
+pitch_m = { v = 0.109, src = "suppose", sigma = 0.05 }
+blades = { v = 3, src = "suppose", sigma = 0 }
 
 [shape]
 kind = "cylinder"

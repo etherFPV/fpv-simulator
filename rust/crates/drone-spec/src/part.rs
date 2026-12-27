@@ -55,9 +55,28 @@ impl Kind {
     fn bounds(self, param: &str) -> Option<(f64, f64)> {
         Some(match (self, param) {
             (_, "mass_kg") => (1e-5, 20.0),
+            // 0 ou 1 : hélices entourées d'un anneau.
+            (Self::Frame, "ducted") => (0.0, 1.0),
+            // Diamètre du cercle des vis du moteur.
+            (Self::Frame | Self::Motor, "mount_mm") => (1.0, 100.0),
+            (Self::Motor | Self::Esc | Self::Battery, "i_max_a") => (0.1, 1000.0),
+            (Self::Motor | Self::Esc, "max_cells") => (1.0, 14.0),
+            (Self::Battery, "charge_cell_v") => (4.1, 4.45),
+            (Self::Battery, "r0_ohm" | "r1_ohm") => (1e-4, 10.0),
+            (Self::Camera, "fov_h_rad") => (0.2, 3.1),
+            (Self::Esc | Self::Fc | Self::Camera | Self::Receiver | Self::Payload, "power_w") => {
+                (0.0, 1000.0)
+            }
             (Self::Battery, "cells") => (1.0, 14.0),
             (Self::Battery, "capacity_ah") => (0.05, 100.0),
             (Self::Motor, "kv_rpm_v") => (10.0, 1e5),
+            // Entre phases, publiée.
+            (Self::Motor, "r_ohm") => (1e-4, 100.0),
+            // Courant à vide.
+            (Self::Motor, "i0_a") => (0.0, 100.0),
+            (Self::Prop, "diameter_m") => (0.01, 1.5),
+            (Self::Prop, "pitch_m") => (0.001, 1.5),
+            (Self::Prop, "blades") => (2.0, 8.0),
             _ => return None,
         })
     }
@@ -235,7 +254,9 @@ impl Part {
                 .ok_or_else(|| bad(&field, "champ inconnu pour ce genre de pièce".into()))?;
             let v: Value = read(v).map_err(|e| bad(&field, e))?;
             v.check(min, max).map_err(|e| bad(&field, e))?;
-            if key == "cells" && v.v.fract() != 0.0 {
+            if matches!(key.as_str(), "cells" | "max_cells" | "blades" | "ducted")
+                && v.v.fract() != 0.0
+            {
                 return Err(bad(&field, "nombre entier attendu".into()));
             }
             if let Some(s) = v.source.as_ref().filter(|s| !sources.contains_key(*s)) {

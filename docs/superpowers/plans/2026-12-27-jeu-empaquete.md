@@ -1,0 +1,189 @@
+# Jeu empaqueté sur cette machine : plan
+
+**But** : un dossier de jeu qui démarre sans l'éditeur ni le dépôt, vole avec Betaflight et finit un parcours. Puis savoir si un contenu ajouté après coup se charge, sans et avec signature.
+
+**Document** : conception « Extensions (DLC) », approuvée le 27/12/2026, sections 7, 8, 10 et 12 (étape 2). Règles d'essai : `docs/tests.md`.
+**Départ** : `main` à fb4219b ; les numéros de ligne en viennent. La tâche 5 les revérifie.
+**Hors sujet** : installation d'extensions, manifeste signé ed25519, autres Linux, mise en ligne. **La mise en ligne reste à l'utilisateur** : aucun script de ce plan n'envoie quoi que ce soit.
+
+Légende : [Mesuré] ici ; [Lu] dans le moteur 5.9 installé ; [Estimé], à remplacer par une mesure en tâche 11.
+
+## Contraintes communes
+- Le jeu lancé par l'éditeur ne change pas : mêmes vols, mêmes chemins, mêmes essais.
+- Rien n'est écrit dans le dossier du moteur ni dans celui du jeu. Moteur : `-NoUBA`, réseau isolé pour les essais.
+- Un seul Unreal à la fois : `scripts/empaqueter.sh` prend le même verrou `unreal.verrou` que `scripts/unreal.sh`, et le même code 3 si l'attente échoue.
+- Aucun `.uasset`, clé, paquet ou fichier d'Epic dans git. Travail dans `travail/paquet/`, déjà ignoré.
+- Chaque essai est vu échouer une fois, en cassant la règle citée.
+
+## Ce qui est établi
+| Question | Réponse |
+|---|---|
+| Peut-on faire une version Shipping ? | Les pièces sont là [Lu] : `UnrealGame-Linux-Shipping` et son `.target`, configuration déclarée dans `BaseEngine.ini:4021`, `RunUAT.sh`, `UnrealPak`, compilateur fourni. **Jamais essayé** : c'est la tâche 1 |
+| La signature est-elle possible avec le moteur précompilé ? | Probable [Lu] : la clé publique est compilée dans le module du jeu (`TargetRules.cs:3594`), pas dans le moteur, et Linux accepte la signature (`LinuxEngine.ini:25`). À prouver en tâche 4 |
+| Le journal en Shipping ? | Absent. Le remettre demande de recompiler le moteur (`bUseLoggingInShipping`, `TargetRules.cs:1709`). Il faut un fichier de bilan |
+| Les options `-ini:` et la carte en ligne de commande ? | Ignorées en Shipping [Lu]. La carte de départ et le mode de jeu passent par la configuration. `-DroneCarte=` reste lue par notre code |
+| Où écrit le jeu en Shipping ? | `~/.config/Epic/DroneSimul/Saved/` [Lu], et non le dossier du projet |
+
+## Contradictions relevées
+| Texte ou habitude | Constat | Choix, le plus petit |
+|---|---|---|
+| Conception, section 7 : refus des conteneurs non signés « en Shipping seulement » | Vrai pour `.utoc` (`IoStore.cpp:54`). Pour `.pak`, le contrôle vaut partout dès qu'une clé est compilée | Essais en Shipping seulement, `.pak` et `.utoc` séparés |
+| `Config/` porte les réglages du jeu | Non suivi par git, avec un jeton local | Le paquet utilise `empaquetage/Config/`, nouveau, suivi, écrit à la main. `Config/` n'y entre jamais |
+| `ModelContextProtocol` et `AllToolsets` activés dans `DroneSimul.uproject` | Le premier est de type Runtime, actif par défaut et marqué `NoRedist` par Epic : il entrerait dans le jeu | Réservés à l'éditeur (`"TargetAllowList": ["Editor"]`) |
+| Vol sans carte choisie | `ReadMesh` (`DroneMap.cpp:173`) lit des données d'éditeur, absentes du paquet | Dans le paquet, toujours une carte du catalogue. Le terrain d'essai reste un outil de l'éditeur |
+| « Aucun chemin de machine » | Le programme Unreal contient le chemin relatif du moteur, donc le nom du compte (`UEBuildTarget.cs:7337`) ; la bibliothèque Rust contient 1 020 chemins `/home/…` [Mesuré] | Compiler sous des chemins neutres, tâche 8 |
+
+## Chemins à remplacer
+Une seule fonction, `DroneSim::GameFile(EGameFile)`, rend le chemin du dépôt sous `WITH_EDITOR`, sinon celui du paquet. Racine du paquet : `DroneSimul/`.
+
+| Aujourd'hui | Où | Dans le paquet |
+|---|---|---|
+| `rust/target/release/libdrone_cabi.so` | `DroneSimModule.cpp:33` | `Simulateur/libdrone_cabi.so`, chargée sans copie |
+| `Saved/DroneSim/libdrone_cabi-*.so` (copie) | `DroneSimModule.cpp:37` | supprimé : utile seulement quand l'éditeur est ouvert |
+| `external/betaflight/obj/main/betaflight_SITL.elf` | `DroneSimSubsystem.cpp:32` | `Betaflight/betaflight_SITL.elf`, exécutable |
+| `extensions/etherfpv.base` | `DroneSimSubsystem.cpp:85` | `extensions/etherfpv.base/`, fichiers simples : Rust les lit hors des `.pak` |
+| `Saved/DroneSim/<vol>` (`FlightFolder`) | `DroneSimSubsystem.cpp:48` | `FPaths::ProjectSavedDir()` : le dossier du jeu peut être en lecture seule |
+| `Saved/DroneSim/carte` (commande d'export) | `DroneMap.cpp:417` | inchangé, outil de l'éditeur |
+| `Resources/Polices/*.ttf` | `DroneUiStyle.cpp:64` | même chemin, dans le `.pak`, à déclarer dans `DroneUi.Build.cs` |
+| `Resources/Textes/{fr,en}.json` | `DroneUiModule.cpp:49` | idem |
+| `/Engine/BasicShapes/*` | `DroneMap.cpp:28,34`, `DroneGeneratedMap.cpp:304,437`, et `DroneWeather.cpp` quand la météo sera fusionnée | à préparer de force : le nom est du texte, Unreal ne le voit pas |
+| `/Game/Decor/SM_*`, `MI_*` | `DroneGeneratedMap.cpp:71,90` | idem ; sans eux, le jeu vole avec des formes simples, sans erreur visible |
+| `/Engine/Maps/Entry` et `ADroneGameMode` | `DroneSimSubsystem.cpp:313`, `scripts/unreal.sh` | carte et mode de départ dans `empaquetage/Config/DefaultEngine.ini` |
+| `~/.config/drone-simul` (réglages, radio) | `CalibrationFolder` | inchangé |
+
+Les chemins `travail/captures*` sont dans `DroneUiTests`, absent d'une version Shipping.
+
+## Lots et ordre
+| Lot | Tâches | Touche `Plugins/` | Attend | En parallèle avec |
+|---|---|---|---|---|
+| **A. Preuve**, projet jetable | 1 à 4 | non | rien | B2 |
+| **B1. Chemins** | 5 à 7 | **oui** | tâche 2 réussie, `Plugins/` libre | rien d'autre dans `Plugins/` |
+| **B2. Outils sans Unreal** | 8 (Rust) et 9 | non | rien | A |
+| **C. Paquet complet** | 8 (reste), 10 à 12 | non | A, B1, B2 | rien |
+
+**Une seule branche ouverte à la fois touche `Plugins/`.** B1 est court : le placer après la météo et l’aspect des cartes, avant le lot A des modes de jeu. Il n'ajoute rien à l'API C.
+**Relectures** : une après A (faut-il continuer ?), une après C.
+
+# Lot A : ce qui peut tout arrêter
+Projet `essais/paquet/` : un module, aucun plugin du jeu, copié sur la forme de `essais/etape0/unreal`. Aucun fichier `Config` du dépôt.
+
+## Tâche 1 : compiler une version Shipping (l'essai le moins cher, 1 à 3 min)
+Fichiers : `essais/paquet/{Paquet.uproject, Source/…}`, `essais/paquet/essai.sh`.
+- [ ] `essais/paquet/essai.sh compiler` : `steam-run …/Linux/Build.sh Paquet Linux Shipping -Project=… -WaitMutex -NoHotReloadFromIDE -NoUBA`. Attendu : code 0 et `Binaries/Linux/Paquet-Linux-Shipping`.
+- [ ] **Si cela échoue** : une journée au plus sur la cause. Sinon arrêter le plan et noter les deux issues, moteur compilé depuis les sources ou jeu livré en Development, dans `docs/etudes/`.
+
+## Tâche 2 : empaqueter et lancer (10 à 20 min la première fois)
+Le module lit `Simulateur/libdrone_cabi.so` et `Betaflight/`, posés à la main, puis écrit `bilan.txt` (option `-Bilan=`).
+- [ ] `essai.sh empaqueter` : `RunUAT.sh BuildCookRun -project=… -platform=Linux -clientconfig=Shipping -build -cook -stage -pak -iostore -archive -archivedirectory=… -nodebuginfo -unattended -nop4 -ubtargs=-NoUBA -createreleaseversion=1.0`. Attendu : `BUILD SUCCESSFUL`, un `.pak`, un `.utoc`, un `.ucas`.
+- [ ] Noter ce qu'exige RunUAT sous `steam-run` : .NET fourni, NSS et NSPR, serveur Zen, ports ouverts (`ss -ltnp` pendant la préparation). Un port ouvert sur le réseau : lancer dans `scripts/isoler.sh`.
+- [ ] Essai `demarre` : le jeu, lancé par `steam-run` dans `isoler.sh`, écrit `ds_get_api=ok`, `betaflight=ok` et `cube_moteur=ok`, puis se ferme en moins de 60 s. Échoue si la bibliothèque manque.
+- [ ] Vérifier que le droit d'exécution de Betaflight survit à la copie (`test -x`).
+
+## Tâche 3 : un cube absent du jeu de base, sans signature
+Plugin de contenu `EssaiCube` (`"ExplicitlyLoaded": true`, désactivé par défaut). Son cube vient d'un glTF de 1 Kio écrit par nous, importé par un script comme dans `scripts/decors.py`.
+- [ ] Essai `cube-absent` : la liste des conteneurs du jeu de base (`UnrealPak -List`) ne contient pas `EssaiCube`, et le jeu seul écrit `cube=absent`. Sans cela, la suite ne prouve rien.
+- [ ] Construire : même commande avec `-dlcname=EssaiCube -basedonreleaseversion=1.0`, sans `-build`.
+- [ ] Essai `cube-charge` : conteneur posé **hors** de tout dossier `Paks` ; le module le monte (`FCoreDelegates::MountPak`), puis le plugin (`AddToPluginsList`, `MountExplicitlyLoadedPlugin`), puis charge le maillage. Attendu : `cube=charge sommets=24`, et le cube sur une image.
+- [ ] Essai `correctif-de-code` : changer une ligne de C++, refaire **le programme seul**. L'ancien cube se charge encore. C'est le point « à confirmer » de la section 8 (`base_release`) ; noter la réponse.
+
+## Tâche 4 : avec signature
+Clé d'essai jetable : `RunUAT.sh CryptoKeys -project=… -updatesigningkey`. **Avant de la créer**, `.gitignore` reçoit `DefaultCrypto.ini` et `Crypto.json`. La vraie clé n'est pas créée dans ce plan.
+- [ ] Refaire le jeu et le cube signés, puis lancer les cas, chacun avec un `HOME` vide :
+
+| Essai | Cas | Attendu |
+|---|---|---|
+| `signe-accepte` | jeu signé, cube signé | `cube=charge` |
+| `non-signe-refuse` | jeu signé, cube de la tâche 3 | `cube=refuse`, le jeu continue |
+| `autre-cle-refusee` | cube signé par une autre clé | `cube=refuse` |
+| `octet-change` | un octet modifié dans le `.ucas` | jamais `cube=charge` ; noter si le jeu s'arrête |
+| `saved-paks` | `.pak` et `.utoc` non signés dans `~/.config/Epic/Paquet/Saved/Paks/` | non montés |
+| `sans-cle` | jeu sans clé, même dépôt dans `Saved/Paks` | **monté** : prouve que l'essai précédent mesure bien la signature |
+
+- [ ] **Si la signature échoue** : le jeu empaqueté reste possible. Aucune version publique n'accepte alors d'extension Unreal ; les données (`.toml`) restent possibles. L'écrire dans la conception, section 13.
+- [ ] Si `octet-change` arrête le jeu : à l'étape 3, contrôler l'empreinte BLAKE3 **avant** de monter.
+- [ ] Effacer les clés d'essai. Résultats dans `docs/etudes/2026-12-27-jeu-empaquete.md`.
+
+# Lot B1 : le jeu trouve ses fichiers (touche `Plugins/`)
+## Tâche 5 : `GameFile`
+Fichiers : `DroneSimLibrary.h`, `DroneSimModule.cpp`, `DroneSimSubsystem.cpp`, `DroneSimTests.cpp`.
+- [ ] Refaire la recherche des chemins et compléter le tableau : `grep -rnE 'ProjectDir|InProject|/Engine/|/Game/|GetBaseDir' Plugins`.
+- [ ] Essai Unreal `Chemins` : dans l'éditeur, les trois chemins du dépôt sont ceux d'aujourd'hui et existent.
+- [ ] Message d'erreur du paquet : « Fichier du jeu absent : … », sans parler de `scripts/unreal.sh`.
+- [ ] `scripts/unreal.sh essai`, `essai-base`, `essai-menus` : réussis, comme avant.
+
+## Tâche 6 : bilan lisible en Shipping
+- [ ] `DroneSim::Report` écrit la ligne au journal et, avec `-DroneBilan=<fichier>`, dans ce fichier. Lignes : `CATALOGUE`, `CHOC`, `PARCOURS`, `MODELE`, `ECLAIRAGE`, `RENDU`, `ECHEC`, vol non lancé. Sans l'option, aucun fichier.
+- [ ] `essai-interieur` avec cette option : le bilan contient les mêmes lignes que le journal.
+
+## Tâche 7 : ce que Unreal emporte
+Fichiers : `DroneSim.Build.cs`, `DroneUi.Build.cs`, `DroneSimul.uproject`.
+- [ ] `RuntimeDependencies`, pour une cible `Game` seulement : bibliothèque, Betaflight et `extensions/` en fichiers simples (`NonUFS`) ; polices, `OFL.txt` et textes dans le `.pak` (`UFS`).
+- [ ] `ModelContextProtocol` et `AllToolsets` réservés à l'éditeur. `scripts/editor.sh` les charge toujours. Si le jeu les prend quand même : `DisablePlugins` dans `DroneSimul.Target.cs`.
+
+# Lots B2 et C : le vrai paquet
+## Tâche 8 : `scripts/empaqueter.sh`
+Usage : `scripts/empaqueter.sh [Shipping|Development]`, sur un commit propre. Sortie : `travail/paquet/sortie/`.
+- [ ] Copie du projet par `git archive` puis `rsync -c` vers `travail/paquet/projet/` : ni `Config/`, ni fichier non suivi, ni `.git`. Y ajouter `empaquetage/Config/` et `Content/Decor/` (échec clair si `scripts/decors.sh` n'a pas été lancé).
+- [ ] `empaquetage/Config/DefaultEngine.ini` : carte `/Engine/Maps/Entry`, mode `DroneGameMode`, TAA, sans nuages volumétriques. `DefaultGame.ini` : `/Engine/BasicShapes` et `/Game/Decor` toujours préparés, carte `Entry`, cultures `fr` et `en`. `DefaultInput.ini` : seulement ce que le jeu utilise. Les noms de réglages manquants se cherchent sans afficher de valeur ; aucun fichier de `Config/` n'est copié.
+- [ ] **Chemins neutres** : dans un espace de montage privé (`unshare`, comme `isoler.sh`), le moteur devient `/mnt/moteur`, le projet `/mnt/jeu`, les sources Rust `/mnt/cargo`. Rien ne change hors de ce processus.
+- [ ] Rust : dossier de compilation à part, `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, `--remap-path-prefix` pour le dépôt et `~/.cargo`. Attendu : `strings libdrone_cabi.so | grep -c /home/` rend 0, contre 1 020 [Mesuré]. `scripts/essai-c.sh` réussit avec elle.
+- [ ] Bibliothèque et Betaflight : `patchelf` (0.15.2, à ajouter à `shell.nix`) retire les chemins `/nix/store` **des copies**. Sinon le ramasse-miettes de Nix peut casser le paquet. Ils exigent encore la glibc 2.43 [Mesuré] : les autres Linux restent un préalable séparé.
+- [ ] Lanceur `jouer.sh`, dans le paquet : `steam-run` sous NixOS, sinon lancement direct « non essayé ».
+
+## Tâche 9 : Betaflight et licences
+Betaflight reste un **programme séparé**, lancé par le jeu et joint par le réseau local. Il n'est ni lié, ni dans un `.pak`, ni signé, ni protégé. Le joueur peut le remplacer.
+- [ ] Dans `Betaflight/` : programme, `LICENSE` (GPL-3.0), `LISEZMOI.txt` : version 2026.12.2, commit f2dcc029b, aucune modification du code, adresse d'origine, nom de l'archive des sources, façon de recompiler.
+- [ ] À côté du paquet : `betaflight-2026.12.2-sources.tar.zst`. Contenu : sources exactes, sous-modules utilisés (`libcanard`, `mavlink`, `src/config`), `build-betaflight.sh`, `shell.nix` avec version de nixpkgs figée, option `TARGET=SITL`, commande `patchelf`. Sans `obj/`, ni journaux git (`.git/logs` contient le nom de l'utilisateur). Taille sans `.git` : 13,3 Mo [Mesuré].
+- [ ] Essai `sources-betaflight` : dossier vide, réseau coupé, extraire, compiler ; le programme obtenu réussit un vol de `drone-headless`. Le `Makefile` lit la version dans git : si besoin, garder un `.git` réduit.
+- [ ] Dossier `LICENCES/`, dont l'absence d'un fichier fait échouer l'empaquetage :
+
+| Élément | Licence | Fichier |
+|---|---|---|
+| Code du jeu | Apache-2.0 | `LICENSE`, `NOTICE` |
+| Contenu de base, drone de référence (TII Racing) | CC BY 4.0 | `NOTICE`, `extension.toml` |
+| Police B612 | OFL 1.1 | `OFL.txt` |
+| Betaflight et ses sous-modules | GPL-3.0 et les leurs | `Betaflight/LICENSE`, archive |
+| Bibliothèques Rust | MIT, BSD, Apache, MPL-2.0, etc. | `RUST.html`, par `cargo-about` (0.9.0, à ajouter à `shell.nix`) ; MPL : adresse des sources |
+| Images et modèles Poly Haven | CC0 | mention, non obligatoire |
+| Unreal Engine et ses bibliothèques | contrat d'Epic | mention demandée par le contrat, textes de `Engine/Source/ThirdParty/Licenses` des éléments livrés |
+
+- [ ] **Avant toute mise en ligne, par l'utilisateur** : relire le contrat d'Unreal (mention, déclaration de distribution, code d'Epic interdit sous licence GPL). Ceci n'est pas un avis juridique.
+
+## Tâche 10 : rien de privé dans le paquet
+Fichier : `scripts/controler-paquet.sh <dossier>`, lancé à la fin de `empaqueter.sh` ; un échec renomme le paquet en `REFUSE-…`.
+- [ ] Un `.pak` compressé cache son texte : extraire d'abord (`UnrealPak -Extract`), et contrôler aussi le dossier préparé avant compression pour les `.ucas`. Chercher en ASCII **et** en UTF-16, avec `strings -a` et `strings -a -el`.
+- [ ] Refus : `/home/`, `/Users/`, chemin du dépôt, `/nix/store/` ; nom du compte, de la machine, nom et adresse de `git config` ; `SecurityToken`, `Bearer`, clés privées ; les valeurs des clés `*Token*`, `*Password*`, `*Secret*` du `Config/` local, comparées en mémoire et **jamais affichées**.
+- [ ] Refus de fichiers : `Crypto.json`, `DefaultCrypto.ini`, `*.debug`, `*.sym`, `*.pdb`, `Saved/`, `Developers/`, `Collections/`, `theory-local`, `catalog-local`, `ModelContextProtocol*`, `*Toolset*`. Liste attendue du premier niveau, tout le reste est refusé.
+- [ ] Une exception est écrite avec le fichier, le texte et la raison ; jamais un motif général.
+- [ ] Essai `fuites` : faux paquet propre, accepté ; puis un cas par règle, dont un faux jeton dans un `.ini` **à l'intérieur** d'un `.pak` et un chemin en UTF-16 : chacun refusé. Le message donne le fichier et la règle, pas la valeur.
+- [ ] Au lancement : `ss -ltnup` dans le réseau isolé ne montre que les ports de Betaflight.
+
+## Tâche 11 : le jeu empaqueté vole et finit un parcours
+Fichier : `scripts/empaqueter.sh essai`. Paquet déplacé hors du dépôt, en lecture seule, `HOME` vide, `isoler.sh`, son factice, délai de 300 s.
+- [ ] Essai `paquet-parcours` : `-DroneDemo -DroneModele=whoop-65-1s -DroneCarte=etherfpv.base/piece -DroneBilan=…`. Attendu : `DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0`, comme dans l'éditeur, et clarté de l'image entre 0,1 et 0,8. Échoue si `extensions/` manque.
+- [ ] Essai `paquet-bando` : carte `bando` ; au moins une ligne `DRONESIM_MODELE`, écart sous 5 cm. Prouve que les décors sont dans le paquet. Échoue si `/Game/Decor` n'est pas préparé.
+- [ ] Essai `paquet-menu` : lancé sans option, une image du menu avec la police et les textes français ; comparée à l'œil à celle de l'éditeur.
+- [ ] Essai `paquet-sans-betaflight` : programme retiré, refus expliqué, pas de plantage.
+- [ ] Après chaque essai : aucun Betaflight ne tourne, et rien n'est écrit dans le dossier du jeu.
+- [ ] Mesurer sur machine calme : images par seconde (`-DroneRendu`) face à l'éditeur, première image, taille, durées. Remplacer les estimations ci-dessous.
+
+## Tâche 12 : finir
+- [ ] `scripts/verifier.sh complet`, `scripts/productivite.sh`, relecture indépendante, demande GitHub.
+- [ ] L'essai du paquet n'entre pas dans `verifier.sh` : il se lance en fin d'étape et avant une version. `docs/tests.md` et `README.md` le disent.
+- [ ] Mettre à jour la conception (sections 7, 8 et 13), `docs/decisions.md` et la feuille de route.
+
+# Taille, durée, place
+| Élément | Valeur |
+|---|---|
+| Programme Shipping générique d'Epic | 360 Mo [Mesuré], symboles compris peut-être |
+| Paquet complet, installé puis compressé | 0,5 à 1 Go ; 200 à 400 Mo [Estimé] |
+| Premier empaquetage du jeu, puis les suivants | 15 à 30 min ; 4 à 8 min [Estimé] |
+| Temps machine : lot A, B1, C | 1 h ; 30 min ; 1 h 30, soit **environ 3 h**, le double si des reprises [Estimé] |
+| Place de travail | 10 à 20 Go [Estimé] ; 648 Go libres sur `/data` [Mesuré]. `empaqueter.sh` refuse sous 30 Go libres et ne garde que la dernière sortie |
+
+# Décisions prises, modifiables
+1. La preuve se fait dans un projet jetable : elle n'attend pas `Plugins/` et peut commencer tout de suite.
+2. Shipping seul est livré ; Development sert à chercher une panne.
+3. Sauvegardes dans `~/.config/Epic/DroneSimul/`, emplacement du moteur, tant que rien ne justifie de le changer.
+4. Pas de vraie clé de signature avant l'étape 3. Où la garder est une décision de l'utilisateur.
+5. Pas de rapport de plantage envoyé à Epic (`IncludeCrashReporter=False`, valeur du moteur).
