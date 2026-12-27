@@ -15,8 +15,8 @@ const MAX_READS: usize = 2048;
 
 /// Cadence des mesures, en ns.
 const PERIOD_NS: i64 = 1_000_000;
-/// Temps mis à corriger l'essentiel d'un écart de phase. Plus long que le dixième de seconde sur
-/// lequel Betaflight lisse sa vitesse d'horloge, sinon la correction oscillerait.
+/// Temps mis à corriger l'essentiel d'un écart de phase. Pris dix fois plus long que le dixième de
+/// seconde sur lequel Betaflight lisse sa vitesse d'horloge, par prudence : limite non cherchée.
 const LOCK_NS: f64 = 1e9;
 
 /// Compteurs depuis la création.
@@ -273,19 +273,60 @@ mod tests {
         assert!((told - time_s).abs() < 0.01, "{}", told - time_s);
     }
 
+    /// Le délai est encadré par nos propres relevés : une machine chargée élargit l'encadrement
+    /// sans fausser l'essai. Une seconde entre deux mesures rend la correction bien visible.
+    #[test]
+    fn packets_carry_the_corrected_time() {
+        let ((betaflight, fdm_port), (socket, port)) = (local(), local());
+        let mut link = SitlLink::with(socket, fdm_port, 1).unwrap();
+        let mut fdm = still();
+        let written = || {
+            let mut packet = [0; 200];
+            betaflight.recv(&mut packet).unwrap();
+            f64::from_le_bytes(packet[..8].try_into().unwrap())
+        };
+        let mut told = 0.0;
+        for delay_us in [100, 300, 700] {
+            let before = now_ns();
+            link.send_fdm(&fdm);
+            let after = now_ns();
+            assert_eq!(written(), told);
+
+            std::thread::sleep(std::time::Duration::from_micros(delay_us));
+            let answer = now_ns();
+            betaflight
+                .send_to(&motors(0.5), (Ipv4Addr::LOCALHOST, port))
+                .unwrap();
+            assert!(link.poll_motors().is_some());
+            let phase = link.phase_ns.expect("heure d'arrivée");
+            assert!((answer - after..=now_ns() - before).contains(&phase));
+
+            // Réponse après le milieu du pas : horloge avancée. Avant : retardée.
+            told += 1.0 + (phase % 1_000_000 - 500_000) as f64 / 1e9;
+            fdm.time_s += 1.0;
+        }
+        link.send_fdm(&fdm);
+        assert_eq!(written(), told);
+    }
+
+    fn still() -> Fdm {
+        Fdm {
+            time_s: 0.0,
+            gyro: [0.0; 3],
+            specific_force: [0.0; 3],
+            attitude_wxyz: [1.0, 0.0, 0.0, 0.0],
+            velocity: [0.0; 3],
+            position: [0.0; 3],
+        }
+    }
+
     #[test]
     fn a_nan_is_never_sent() {
         let (betaflight, port) = local();
         betaflight.set_nonblocking(true).unwrap();
         let mut link = SitlLink::with(local().0, port, port).unwrap();
-        let mut fdm = Fdm {
-            time_s: 0.0,
-            gyro: [0.0, f64::NAN, 0.0],
-            specific_force: [0.0; 3],
-            attitude_wxyz: [1.0, 0.0, 0.0, 0.0],
-            velocity: [0.0; 3],
-            position: [0.0; 3],
-        };
+        let mut fdm = still();
+        fdm.gyro[1] = f64::NAN;
         link.send_fdm(&fdm);
         assert!(betaflight.recv(&mut [0; 200]).is_err());
         fdm.gyro = [0.0; 3];
