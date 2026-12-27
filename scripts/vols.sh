@@ -15,7 +15,17 @@ lancer() {
     --journal "$DOSSIER/$nom.dsvol" >"$DOSSIER/$nom.txt" 2>&1 &&
     "$PROGRAMME" rejeu "$DOSSIER/$nom.dsvol" >>"$DOSSIER/$nom.txt" 2>&1
 }
+# Parcours contrôlés, à 70 % de la vitesse estimée. Sans rejeu : `rejeu` ne connaît que le sol plat.
+parcours() {
+  local nom="$1"
+  shift
+  timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --dossier "$DOSSIER/$nom" \
+    >"$DOSSIER/$nom.txt" 2>&1
+}
 declare -A PID
+parcours anneau maps/tests/anneau-10.json & PID[anneau]=$!
+parcours maison maps/tests/maison-controle.json --drone "$DRONES"/whoop-65-1s/physics.toml \
+  --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[maison]=$!
 lancer vol vol & PID[vol]=$!
 lancer petit-drone vol --drone "$DRONES"/whoop-65-1s/physics.toml \
   --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[petit-drone]=$!

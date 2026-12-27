@@ -453,6 +453,9 @@ typedef struct DsMap {
    Rang du passage qui sert de ligne de chronométrage.
    */
   uint32_t finish;
+  /*
+   0 : carte de vol libre, sans passage. Ni course ni contre-la-montre.
+   */
   uint32_t laps;
 } DsMap;
 
@@ -475,7 +478,8 @@ typedef struct DsPackageView {
    */
   const char *version;
   /*
-   1 si le parcours a été contrôlé, 0 sinon.
+   Toujours 0 : le contrôle d'une carte vaut pour un seul drone, et le drone choisi n'est pas
+   connu ici.
    */
   uint32_t validated;
   uint32_t reserved;
