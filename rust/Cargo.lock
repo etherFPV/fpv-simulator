@@ -157,6 +157,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "drone-compare"
+version = "0.1.0"
+dependencies = [
+ "drone-core",
+ "drone-params",
+ "drone-power",
+ "glam",
+]
+
+[[package]]
 name = "drone-core"
 version = "0.1.0"
 dependencies = [
