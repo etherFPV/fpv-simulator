@@ -155,6 +155,15 @@ impl Placed {
         ]
     }
 
+    /// Nombre d'objets de la scène : un câble en compte un par segment.
+    pub fn pieces(&self) -> usize {
+        let count = |o: &Object| match &o.form {
+            Form::Mesh(_) => 1,
+            Form::Rods { ends, .. } => ends.len(),
+        };
+        self.objects.values().map(count).sum()
+    }
+
     /// Pose tous les objets. `id` rend l'identifiant entier d'une clé.
     pub fn pose(
         self,

@@ -87,7 +87,7 @@ pub struct Instance {
     pub position: [f64; 3],
     /// Quaternion unitaire, du repère local vers le monde.
     pub rotation_wxyz: [f64; 4],
-    /// Échelle uniforme, strictement positive.
+    /// Échelle uniforme, entre 1e-6 et 1e6.
     pub scale: f64,
 }
 

@@ -157,7 +157,7 @@ fn huge_counts_are_refused_before_allocation() {
 #[test]
 fn invalid_content_is_refused_and_named() {
     type Break = fn(&mut Scene);
-    let cases: [(&str, Break); 20] = [
+    let cases: [(&str, Break); 26] = [
         ("materials[0].restitution", |s| {
             s.materials[0].restitution = 1.1
         }),
@@ -205,6 +205,17 @@ fn invalid_content_is_refused_and_named() {
             s.capsules[0].radius = f64::INFINITY
         }),
         ("capsules[0].material", |s| s.capsules[0].material = 1),
+        // Finies, mais sans mesure avec un décor.
+        ("meshes[0].vertices[1]", |s| {
+            s.meshes[0].vertices[1][2] = 1e38
+        }),
+        ("instances[0].position", |s| {
+            s.instances[0].position[0] = -1e300
+        }),
+        ("instances[0].scale", |s| s.instances[0].scale = 1e300),
+        ("instances[0].scale", |s| s.instances[0].scale = 1e-300),
+        ("capsules[0].ends", |s| s.capsules[0].ends[1][0] = 1e300),
+        ("capsules[0].radius", |s| s.capsules[0].radius = 1e300),
     ];
     for (expected, break_it) in cases {
         let mut s = scene();
