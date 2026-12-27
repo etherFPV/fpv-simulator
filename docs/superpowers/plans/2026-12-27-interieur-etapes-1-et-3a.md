@@ -37,8 +37,12 @@
 
 ### Tâche 2 : vol scripté sans valeur en dur
 `drone-headless` calcule le gaz et le régime de stationnaire depuis la fiche.
-- [ ] Vrai Betaflight : stationnaire et rotations réussis pour les deux drones.
-- [ ] Cadence de 0,99 : cause de l'échec isolé vu pendant l'étude cherchée ; le seuil n'est pas baissé pour le faire passer.
+- [x] Vrai Betaflight : stationnaire et rotations réussis pour les deux drones.
+- [x] Cadence de 0,99 : cause de l'échec isolé vu pendant l'étude cherchée ; le seuil n'est pas baissé pour le faire passer.
+
+Mesures (27/12/2026) : stationnaire à 1 cm près pour les deux drones, rotations à 1 % près, régime à 0,3 % du calcul.
+
+Cadence, 16 mesures de 20 s, seules ou à douze en même temps : 0,986 à 0,9998, dont quatre sous 0,99, avec les deux drones. Ni le drone ni la charge n'expliquent donc l'échec. Dans Betaflight, un paquet reçu lève un simple drapeau, et la boucle de vol, qui suit sa propre horloge à 1 kHz, l'abaisse en répondant. Deux paquets entre deux boucles ne donnent qu'une réponse. Le plus long silence est de 1 ms dans les 16 mesures : la commande d'avant sert un pas de plus. Le seuil n'est pas changé ; un critère plus juste (longueur des silences) est à proposer pour le document du noyau.
 
 ### Tâche 3 : choix du drone et caméra
 `get_vehicle(session, seat, DsVehicle *)` : position, angle et champ de la caméra, diamètre du drone, dégâts possibles ou non. Unreal lit la caméra et règle son plan proche à 0,5 cm.
