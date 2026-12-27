@@ -145,14 +145,14 @@ FString UDroneSimSubsystem::GetSettingsFolder() const
 	return CalibrationFolder();
 }
 
-void UDroneSimSubsystem::Fly(const FString& Drone, const FString& Map, bool bDamage)
+void UDroneSimSubsystem::Fly(const FString& Drone, const FString& Map, int32 Damage)
 {
 	if (!Catalog || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
 	{
 		return;
 	}
 	Failure.Reset();
-	Wanted = { Drone, Map, bDamage };
+	Wanted = { Drone, Map, Damage };
 	Step = EDroneFlightStep::Reading;
 	LastAdvance = LongestFreeze = 0;
 	Reading = Async(EAsyncExecution::Thread, [Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
@@ -420,14 +420,15 @@ void UDroneSimSubsystem::Launch()
 	const DsApi* Api = DroneSim::Api();
 	// Chaque drone garde ses propres réglages Betaflight.
 	const FString Workdir = InProject(TEXT("Saved/DroneSim/betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
-	const bool bDamage = !IsMenu() || Wanted.bDamage;
+	// Vol libre sans menu : dégâts réalistes.
+	const uint32 Damage = IsMenu() ? (uint32)Wanted.Damage : DS_DAMAGE_REALISTIC;
 	const bool bStarted = Require(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
-		&& Require(Api->set_damage(Session, bDamage && Vehicle.can_be_damaged ? DS_DAMAGE_SIMPLIFIED : DS_DAMAGE_OFF))
+		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& Require(Api->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{
 		Source = DS_INPUT_RADIO;
-		Say(bDamage && !Vehicle.can_be_damaged ? TEXT("Betaflight démarre. Ce drone ne peut pas s'abîmer") : TEXT("Betaflight démarre"), 5);
+		Say(Damage != DS_DAMAGE_OFF && !Vehicle.can_be_damaged ? TEXT("Betaflight démarre. Ce drone ne peut pas s'abîmer") : TEXT("Betaflight démarre"), 5);
 	}
 }
 
@@ -470,7 +471,8 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		break;
 	}
 	case DS_EVENT_DAMAGE:
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEGAT rotor=%llu pale=%.0f avant=%.2f apres=%.2f energie=%.2f"),
+		// `piece` : DS_PART_* plus le rang du rotor.
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEGAT piece=%llu pale=%.0f avant=%.2f apres=%.2f energie=%.2f"),
 			Event.object, Event.data[7], Event.data[0], Event.data[1], Event.data[2]);
 		break;
 	default:

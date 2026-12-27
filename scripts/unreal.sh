@@ -10,6 +10,7 @@
 #         scripts/unreal.sh essai-carte              crée, génère deux fois et vole la carte d'essai
 #         scripts/unreal.sh essai-base               vole une carte du catalogue, et refuse des contenus inconnus
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
+#         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
@@ -87,6 +88,22 @@ case "${1:-}" in
     done
     controler_vol
     grep -aq 'DRONESIM_DEGAT' "$J/journal.txt" || { echo "ÉCHEC : le mur n'a rien abîmé, voir $J" >&2; exit 1; }
+    ;;
+  essai-chute)
+    J="$RACINE/travail/unreal-chute"
+    preparer
+    # Manche de tangage à 0,8 : le vol d'essai ordinaire arrive à 4,8 m/s, n'ôte qu'une pale à deux
+    # hélices, et le drone tient en l'air contre le mur [Mesuré].
+    vol_essai -DroneApresChoc=4 -DroneDemoTangage=0.8
+    grep -ahoE 'DRONESIM_DEGAT.*|Hélice.*|Moteur .*|Bras .*' "$J/journal.txt" | sort | uniq -c || true
+    # Temps, position, axe vertical du drone (1 : à plat), cap, vitesse verticale, régimes.
+    { echo "t,x,y,z,haut_z,cap_deg,vz,rad_s_0,rad_s_1,rad_s_2,rad_s_3"
+      grep -ao 'DRONESIM_CHUTE.*' "$J/journal.txt" | sed -E 's/DRONESIM_CHUTE //; s/[a-z_]+=//g; s#[ /]#,#g'; } >"$J/chute.csv"
+    # Une pale perdue au moins, puis le drone finit au sol, sans y être reposé par le jeu.
+    grep -aqE 'DRONESIM_DEGAT piece=[0-3] .*apres=1\.00' "$J/journal.txt" || { echo "ÉCHEC : aucune pale perdue, voir $J" >&2; exit 1; }
+    awk -F, 'NR > 1 { n++; if ($4 > haut) haut = $4; z = $4; if ($5 < penche || n == 1) penche = $5 }
+      END { printf "chute : %d mesures, de %.2f m à %.2f m, axe vertical au plus bas %.2f\n", n, haut, z, penche; exit !(n > 60 && z < 0.3 && haut > 1 && penche < 0.5) }' "$J/chute.csv" ||
+      { echo "ÉCHEC : le drone n'est pas tombé, voir $J/chute.csv" >&2; exit 1; }
     ;;
   essai-petit)
     J="$RACINE/travail/unreal-petit"
@@ -287,5 +304,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,15p "$0" >&2; exit 2 ;;
+  *) sed -n 2,16p "$0" >&2; exit 2 ;;
 esac

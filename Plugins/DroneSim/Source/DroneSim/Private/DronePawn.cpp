@@ -254,7 +254,10 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	}
 	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
 	const bool bClimb = S.armed && Elapsed > 0.5;
-	double Roll = 0, Pitch = Elapsed > 4 && !Latency ? 0.35 : 0, Height = Sim.GetFirstGateHeight();
+	// Option d'essai : manche de tangage, pour arriver plus vite sur le mur.
+	double Forward = 0.35;
+	FParse::Value(FCommandLine::Get(), TEXT("DroneDemoTangage="), Forward);
+	double Roll = 0, Pitch = Elapsed > 4 && !Latency ? Forward : 0, Height = Sim.GetFirstGateHeight();
 	if (Route.Num() > 1)
 	{
 		FollowRoute(S, Roll, Pitch, Height);
@@ -304,6 +307,13 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		double After = 1;
 		FParse::Value(FCommandLine::Get(), TEXT("DroneApresChoc="), After);
 		DemoEnd = Elapsed + After;
+	}
+	if (Sim.GetImpacts() > 0)
+	{
+		// Courbe de la chute après un choc : une ligne par image.
+		const FVector Up = GetActorUpVector(), Front = GetActorForwardVector();
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CHUTE t=%.3f x=%.2f y=%.2f z=%.2f haut_z=%.2f cap_deg=%.0f vz=%.2f rad_s=%.0f/%.0f/%.0f/%.0f"), S.time_s, S.position_m[0], S.position_m[1], S.position_m[2],
+			Up.Z, FMath::RadiansToDegrees(FMath::Atan2(Front.Y, Front.X)), S.velocity_mps[2], S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3]);
 	}
 	if (Elapsed > (DemoEnd > 0 ? DemoEnd : 25))
 	{
