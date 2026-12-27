@@ -3,7 +3,7 @@ use drone_runtime::{ARM_CHANNEL, Phase, RcSource, RcView};
 use glam::{DVec3, dvec3};
 use std::sync::{Arc, Mutex};
 
-/// Voie du mode Angle dans `config/betaflight`.
+/// Voie du mode Angle dans les réglages livrés avec chaque drone.
 const ANGLE_CHANNEL: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

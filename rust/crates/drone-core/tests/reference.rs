@@ -7,7 +7,9 @@ use drone_params::DroneParams;
 use glam::{DQuat, DVec3};
 
 fn reference() -> DroneParams {
-    let text = include_str!("../../../../config/drones/reference-5inch-6s.toml");
+    let text = include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml"
+    );
     DroneParams::from_toml(text).unwrap()
 }
 

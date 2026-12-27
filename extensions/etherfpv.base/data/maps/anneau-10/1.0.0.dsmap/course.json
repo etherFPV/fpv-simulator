@@ -1,0 +1,200 @@
+{
+  "schema": 1,
+  "start": {
+    "position_m": [
+      32.0,
+      10.0,
+      0.0
+    ],
+    "azimuth_deg": 0.0
+  },
+  "gates": [
+    {
+      "id": "g01",
+      "kind": "gate",
+      "center_m": [
+        40.0,
+        10.0,
+        0.762
+      ],
+      "azimuth_deg": 0.0,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "g02",
+      "kind": "gate",
+      "center_m": [
+        56.46,
+        13.82,
+        0.762
+      ],
+      "azimuth_deg": 27.4,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "g03",
+      "kind": "gate",
+      "center_m": [
+        66.63,
+        23.82,
+        2.5
+      ],
+      "azimuth_deg": 65.5,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "g04",
+      "kind": "gate",
+      "center_m": [
+        66.63,
+        36.18,
+        0.762
+      ],
+      "azimuth_deg": 114.5,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "g05",
+      "kind": "gate",
+      "center_m": [
+        56.46,
+        46.18,
+        0.762
+      ],
+      "azimuth_deg": 152.6,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "g06",
+      "kind": "gate",
+      "center_m": [
+        40.0,
+        50.0,
+        2.5
+      ],
+      "azimuth_deg": 180.0,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "g07",
+      "kind": "gate",
+      "center_m": [
+        23.54,
+        46.18,
+        0.762
+      ],
+      "azimuth_deg": -152.6,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "g08",
+      "kind": "gate",
+      "center_m": [
+        13.37,
+        36.18,
+        0.762
+      ],
+      "azimuth_deg": -114.5,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "g09",
+      "kind": "gate",
+      "center_m": [
+        13.37,
+        23.82,
+        2.5
+      ],
+      "azimuth_deg": -65.5,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "g10",
+      "kind": "gate",
+      "center_m": [
+        23.54,
+        13.82,
+        0.762
+      ],
+      "azimuth_deg": -27.4,
+      "tilt_deg": 0.0,
+      "width_m": 1.524,
+      "height_m": 1.524
+    },
+    {
+      "id": "mur",
+      "kind": "hurdle",
+      "center_m": [
+        66.0,
+        10.0,
+        1.5
+      ],
+      "azimuth_deg": 0.0,
+      "tilt_deg": 0.0,
+      "width_m": 4.0,
+      "height_m": 3.0
+    }
+  ],
+  "passes": [
+    {
+      "gate": "g01",
+      "direction": 1
+    },
+    {
+      "gate": "g02",
+      "direction": 1
+    },
+    {
+      "gate": "g03",
+      "direction": 1
+    },
+    {
+      "gate": "g04",
+      "direction": 1
+    },
+    {
+      "gate": "g05",
+      "direction": 1
+    },
+    {
+      "gate": "g06",
+      "direction": 1
+    },
+    {
+      "gate": "g07",
+      "direction": 1
+    },
+    {
+      "gate": "g08",
+      "direction": 1
+    },
+    {
+      "gate": "g09",
+      "direction": 1
+    },
+    {
+      "gate": "g10",
+      "direction": 1
+    }
+  ],
+  "finish": 0,
+  "default_laps": 3
+}

@@ -57,7 +57,7 @@ license = "CC-BY-4.0"
 |---|---|---|
 | `drone`, `5inch-6s` | 5 pouces 6S | 5-inch 6S |
 | `drone`, `whoop-65-1s` | Petit drone caréné 65 mm | 65 mm ducted micro drone |
-| `drone`, à nommer | Drone de référence, choisi par la branche `drone-reference` | à écrire avec sa fiche |
+| `drone`, `reference-5inch-6s` | 5 pouces de référence | Reference 5-inch |
 | `map`, `anneau-10` | Anneau de 10 portiques | 10-gate ring |
 | `map`, `bando` | Bando | Bando |
 | `map`, `piece` | Première pièce | First room |
@@ -251,11 +251,22 @@ Restent ouverts :
 3. `drone-headless contenu DOSSIER [--sceller] [--origine TEXTE]` : liste identifiants, genres, titres et version de la physique après `check_all` ; avec `--sceller`, refait d'abord les empreintes.
 4. `SitlPaths.config: PathBuf` devient `settings: String` : les réglages contrôlés servent sans relire le disque.
 5. `NOTICE`, `README.md` et `.gitattributes`.
-- [ ] Essai rapide `base_is_intact` : `check_all` réussit et la base liste exactement les six contenus du tableau.
-- [ ] `params_blake3` et `map_hash` égaux aux valeurs notées à la tâche 0.
-- [ ] `publish --extension local` et `--extension Mars` : `INVALID_OP`.
-- [ ] Une valeur changée dans une fiche fait échouer `base_is_intact`, qui nomme le fichier et la commande.
-- [ ] `scripts/verifier.sh complet` : vols réussis avec les trois drones.
+- [x] Essai rapide `base_is_intact` : `check_all` réussit et la base liste exactement les six contenus du tableau.
+- [x] `params_blake3` et `map_hash` égaux aux valeurs notées à la tâche 0.
+- [x] `publish --extension local` et `--extension Mars` : `INVALID_OP`.
+- [x] Une valeur changée dans une fiche fait échouer `base_is_intact`, qui nomme le fichier et la commande.
+- [x] `scripts/verifier.sh complet` : vols réussis avec les trois drones.
+
+Précisions :
+- Troisième drone : `reference-5inch-6s`, `params_blake3` `84cddb45825ad8ca35d422ad2f72505ee04355d50efa4f1b1da13009a9ac7021`. Ordre du manifeste : les trois drones, puis les trois cartes.
+- `base_is_intact` fige aussi les trois `params_blake3` et les trois `map_hash`.
+- `config/calage` reste : fiche de mesure, hors de la base. `*.dscol binary` est ajouté à `.gitattributes`.
+- L'origine de chaque fichier s'écrit à la main dans le manifeste quand un groupe diffère : `--origine` vaut pour tous les fichiers nouveaux, et `--sceller` garde ensuite ce qui est écrit.
+- Drone de référence : adapté du jeu TII Racing sous CC BY 4.0, attribution dans `NOTICE` et dans le manifeste.
+- `start` de l'API C lit le fichier de réglages avant de lancer Betaflight : un fichier absent est refusé tout de suite, avec son nom, au lieu d'un événement plus tard.
+- Unreal : seuls les chemins changent. Le jeu ne vérifie donc pas encore les empreintes ; c'est la tâche 6.
+- `--sceller` contrôle tout avant de remplacer le manifeste. Une carte abîmée n'est jamais scellée : remettre ses fichiers, ou publier une nouvelle version.
+- Étape 2 : un jeu empaqueté devra copier `extensions/` à côté de lui. Aujourd'hui le jeu lit ce dossier dans le dépôt.
 
 ### Tâche 5 : API C, version 7
 ```c

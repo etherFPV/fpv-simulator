@@ -3,7 +3,10 @@ use drone_params::DroneParams;
 use glam::{DQuat, DVec3, dvec3};
 
 fn params() -> DroneParams {
-    DroneParams::from_toml(include_str!("../../../../config/drones/5inch-6s.toml")).unwrap()
+    DroneParams::from_toml(include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+    ))
+    .unwrap()
 }
 fn state(p: &DroneParams, force: DVec3, w: DVec3) -> State {
     let mut s = State::new(p, dvec3(1.0, 2.0, 3.0), DQuat::from_rotation_z(0.4));

@@ -73,6 +73,6 @@ Avec la fiche, erreur efficace en V :
 
 ## Refaire
 Vols de contrôle jamais lus.
-1. `drone-compare <données> config/drones/reference-5inch-6s.toml --set duty=0.029 --weights 1,1,3,.4,.4,.2 --fit cg,delay,load --dump <sorties>`
-2. `python3 -I essais/batterie/tension.py config/drones/reference-5inch-6s.toml <sorties>`
+1. `drone-compare <données> extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml --set duty=0.029 --weights 1,1,3,.4,.4,.2 --fit cg,delay,load --dump <sorties>`
+2. `python3 -I essais/batterie/tension.py extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml <sorties>`
 3. Traînée : même commande que 1, sans `--dump`, avec `--set cdz=…` et `--fit cg,delay,load,ct0,ct2`. Forces seules : `--weights 1,1,3,0,0,0 --fit delay,load,ct0,ct2`.

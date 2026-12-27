@@ -7,7 +7,10 @@ const G: f64 = 9.80665;
 const FLOOR: World = World::flat(0.0);
 
 fn params() -> DroneParams {
-    DroneParams::from_toml(include_str!("../../../../config/drones/5inch-6s.toml")).unwrap()
+    DroneParams::from_toml(include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+    ))
+    .unwrap()
 }
 fn idle() -> Inputs {
     Inputs {

@@ -533,7 +533,8 @@ typedef struct DsApi {
    */
   int32_t (*set_environment)(struct DsSession *s, const struct DsEnvironment *e);
   /*
-   Lance Betaflight et le vol. Un échec arrive par `DS_EVENT_FAILED`.
+   Lance Betaflight et le vol. Un fichier `settings` absent ou illisible est refusé ici ;
+   un échec du lancement arrive par `DS_EVENT_FAILED`.
    */
   int32_t (*start)(struct DsSession *s,
                    const char *betaflight,

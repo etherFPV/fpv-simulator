@@ -1,0 +1,213 @@
+# Contenu livré avec le jeu. Après un changement, depuis la racine du dépôt :
+# drone-headless contenu extensions/etherfpv.base --sceller
+format = "drone-extension"
+schema = 1
+id = "etherfpv.base"
+version = "1.0.0"
+title = { fr = "Contenu de base", en = "Base content" }
+author = "etherFPV"
+license = "CC-BY-4.0"
+
+[[content]]
+kind = "drone"
+id = "5inch-6s"
+title = { fr = "5 pouces 6S", en = "5-inch 6S" }
+path = "data/drones/5inch-6s"
+
+[[content]]
+kind = "drone"
+id = "reference-5inch-6s"
+title = { fr = "5 pouces de référence", en = "Reference 5-inch" }
+path = "data/drones/reference-5inch-6s"
+
+[[content]]
+kind = "drone"
+id = "whoop-65-1s"
+title = { fr = "Petit drone caréné 65 mm", en = "65 mm ducted micro drone" }
+path = "data/drones/whoop-65-1s"
+
+[[content]]
+kind = "map"
+id = "anneau-10"
+title = { fr = "Anneau de 10 portiques", en = "10-gate ring" }
+path = "data/maps/anneau-10/1.0.0.dsmap"
+
+[[content]]
+kind = "map"
+id = "bando"
+title = { fr = "Bando", en = "Bando" }
+path = "data/maps/bando/1.0.0.dsmap"
+
+[[content]]
+kind = "map"
+id = "piece"
+title = { fr = "Première pièce", en = "First room" }
+path = "data/maps/piece/1.0.0.dsmap"
+
+[[file]]
+path = "data/drones/5inch-6s/betaflight.txt"
+bytes = 688
+blake3 = "b3:8377688b7351e411b679ccf8f365db51ce7ec35bb726426c2d01f8ed05686cfc"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/drones/5inch-6s/physics.toml"
+bytes = 3892
+blake3 = "b3:8607c6a8a482ef52de794b58385825e9a977ef607505e79bb974bce9594cee95"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/drones/reference-5inch-6s/betaflight.txt"
+bytes = 1602
+blake3 = "b3:3c59b8d649406b8e9d9a663c35d18bed282ca7459aa935e8822437626012d79c"
+origin = "etherFPV, adapté de quadrotor/BTFL_cli_backup.txt, « Race Against the Machine » (TII Racing, CC BY 4.0, https://github.com/tii-racing/drone-racing-dataset)"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/drones/reference-5inch-6s/physics.toml"
+bytes = 4626
+blake3 = "b3:27fd76cf09c65e60a1f71e3d29fc84150c37190793111859ed35b24c61b3fb1e"
+origin = "etherFPV, adapté de « Race Against the Machine » (TII Racing, CC BY 4.0, https://github.com/tii-racing/drone-racing-dataset) ; moteur : valeurs citées du banc publié du F60 PRO V 2020 KV (https://www.ligpower.com/product/f60prov-fpv-motor.html)"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/drones/whoop-65-1s/betaflight.txt"
+bytes = 783
+blake3 = "b3:0c67d0efed2a8918c15c6233cda2abc33139d57020be6db9765609272baca92c"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/drones/whoop-65-1s/physics.toml"
+bytes = 3699
+blake3 = "b3:450a11bd8fa856f3ccdfb0af0b6879a52e91245f2a080d33b9d48f0892791a49"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/anneau-10/1.0.0.dsmap/ATTRIBUTIONS.json"
+bytes = 3
+blake3 = "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/anneau-10.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/anneau-10/1.0.0.dsmap/course.json"
+bytes = 3207
+blake3 = "b3:e74d9bef4df9c87d61798f3557e1d6159b3ef7224e7e309de6ad7e9982b39b46"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/anneau-10.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/anneau-10/1.0.0.dsmap/decor.dscol"
+bytes = 4056
+blake3 = "b3:b870143b70bd3fae738a8ce9b9931a09beb1ffd0e0fd69030150a84b8c7803a1"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/anneau-10.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/anneau-10/1.0.0.dsmap/manifest.json"
+bytes = 849
+blake3 = "b3:d387374e55edcfc8a4fb0374dd8a3ee0d0ae381e1997f23d225cce2510525dfa"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/anneau-10.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/anneau-10/1.0.0.dsmap/objects.json"
+bytes = 428
+blake3 = "b3:0b0027ad978a985ddf74712d77d9c38e2103a7c7d8c54c9b7afd5accbc9f6910"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/anneau-10.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/anneau-10/1.0.0.dsmap/validation.json"
+bytes = 32
+blake3 = "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/anneau-10.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando/1.0.0.dsmap/ATTRIBUTIONS.json"
+bytes = 3
+blake3 = "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando/1.0.0.dsmap/course.json"
+bytes = 1020
+blake3 = "b3:c45ba548a0e09818a5636f6c7baa669f7912a401a1ee61c77cb61030dab93e4e"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando/1.0.0.dsmap/decor.dscol"
+bytes = 595984
+blake3 = "b3:a5e90c59e7db445d2a36d13262f8d6dc892bd50f3969b7b864414871c86912c6"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando/1.0.0.dsmap/manifest.json"
+bytes = 829
+blake3 = "b3:b6e4abcb93e7eaafab95efe3d4416b1a84b786831253fd027436422bb96a2d42"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando/1.0.0.dsmap/objects.json"
+bytes = 21164
+blake3 = "b3:6749e66934afb24709e954da4682bbf61eb304d6cedbf5dd1df078c2b1bdd73c"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando/1.0.0.dsmap/validation.json"
+bytes = 32
+blake3 = "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/bando.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/piece/1.0.0.dsmap/ATTRIBUTIONS.json"
+bytes = 3
+blake3 = "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/piece/1.0.0.dsmap/course.json"
+bytes = 807
+blake3 = "b3:6e175f79a5a831fb11ca323b3636637ab924b9bb72308fd6fd8b59d4c196fe9e"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/piece/1.0.0.dsmap/decor.dscol"
+bytes = 13000
+blake3 = "b3:890bbe68418807cd11da33a1621e0f0e3a6985b8cd27433bf837e46c77b83a28"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/piece/1.0.0.dsmap/manifest.json"
+bytes = 840
+blake3 = "b3:dfc27733aebfee1231c7449e3f4977aa9aff235b1736d1f1847b9172bbf12ce0"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/piece/1.0.0.dsmap/objects.json"
+bytes = 920
+blake3 = "b3:ac204bb70224576dc26215eb9419fbf41c9f7419f15c65583077685a460d3347"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/piece/1.0.0.dsmap/validation.json"
+bytes = 32
+blake3 = "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/tests/piece.json"
+license = "CC-BY-4.0"

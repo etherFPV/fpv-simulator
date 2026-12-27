@@ -21,7 +21,10 @@ pub fn paths(name: &str) -> SitlPaths {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
     SitlPaths {
         elf: repo.join("external/betaflight/obj/main/betaflight_SITL.elf"),
-        config: repo.join("config/betaflight/5inch-6s.txt"),
+        settings: include_str!(
+            "../../../../../extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt"
+        )
+        .into(),
         workdir,
     }
 }

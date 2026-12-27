@@ -30,7 +30,7 @@ pub struct SitlPaths {
     /// Programme Betaflight SITL.
     pub elf: PathBuf,
     /// Réglages du premier lancement, en lignes de commande Betaflight.
-    pub config: PathBuf,
+    pub settings: String,
     /// Dossier propre au drone, créé au besoin.
     pub workdir: PathBuf,
 }
@@ -65,11 +65,7 @@ impl SitlProcess {
         let paths = prepare(paths)?;
         let store = EepromStore::new(&paths.workdir);
         if !store.file().exists() {
-            let lines = fs::read_to_string(&paths.config).map_err(LinkError::io(format!(
-                "Lecture de {}",
-                paths.config.display()
-            )))?;
-            store.replace(&configure(&paths, None, &lines, cancelled)?)?;
+            store.replace(&configure(&paths, None, &paths.settings, cancelled)?)?;
         }
         let child = start(&paths, &store, cancelled)?;
         Ok(Self {
@@ -146,7 +142,7 @@ fn prepare(paths: &SitlPaths) -> Result<SitlPaths, LinkError> {
     };
     let paths = SitlPaths {
         elf: real(&paths.elf)?,
-        config: real(&paths.config)?,
+        settings: paths.settings.clone(),
         workdir: real(&paths.workdir)?,
     };
     orphan::stop(&paths.elf, &paths.workdir)?;

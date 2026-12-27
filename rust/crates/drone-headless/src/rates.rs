@@ -52,9 +52,13 @@ mod tests {
     #[test]
     fn reads_the_rates_of_each_drone() {
         let of = |text| Rates::read(text).unwrap();
-        let factory = of(include_str!("../../../../config/betaflight/5inch-6s.txt"));
+        let factory = of(include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt"
+        ));
         assert_eq!(factory.requested(0, -1.0), -670.0);
-        let text = include_str!("../../../../config/betaflight/reference-5inch-6s.txt");
+        let text = include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/betaflight.txt"
+        );
         let own = of(text);
         assert!((own.requested(2, -1.0) + 533.3).abs() < 0.1);
         assert!(Rates::read("set rates_type = KISS").is_err());

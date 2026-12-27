@@ -1,6 +1,7 @@
 use drone_params::{DroneParams, ParamsError};
 
-const EXAMPLE: &str = include_str!("../../../../config/drones/5inch-6s.toml");
+const EXAMPLE: &str =
+    include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
 
 /// Remplace un texte unique de l'exemple et rend l'erreur obtenue, hors empreinte.
 fn refused(from: &str, to: &str) -> String {

@@ -196,7 +196,7 @@ mod tests {
             };
             let state = drone_core::State::new(
                 &drone_params::DroneParams::from_toml(include_str!(
-                    "../../../../config/drones/5inch-6s.toml"
+                    "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
                 ))
                 .unwrap(),
                 glam::DVec3::ZERO,
