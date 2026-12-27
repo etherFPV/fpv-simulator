@@ -1,0 +1,173 @@
+# Menus : commandes, réglages et vol, étapes 2 et 3
+
+**But** : tout régler dans le jeu, à la radio seule, et voler sans surprise à la reprise ni à une radio perdue.
+**Document** : conception de l'interface, étapes 2, 3a et 3b (section 12), sections 4.2, 4.4, 5 à 7, 10 et 13, approuvée le 27/12/2026. L'étape 4 (réglages Betaflight réels dans le jeu) vient après et n'est pas ici.
+**Départ** : `main` à fb4219b. Déjà livrés par « Menus reliés au catalogue » : accueil par défaut, choix réels, pause, retour, second vol, `interface.toml` abîmé mis de côté.
+
+## Contraintes
+- Aucune dépendance nouvelle. Betaflight reste un processus à part, sans code copié : seuls des faits (noms, bornes) et des formules publiques, comparés au vrai programme par des essais.
+- Une valeur sans source est étiquetée [supposé]. Aucun seuil changé pour réussir.
+- Rien n'est écrit chez le pilote avant sa validation ; l'état d'avant reste toujours lisible.
+- Chaque essai est vu échouer une fois, en cassant la règle citée.
+- Un menu non livré est absent. « Sans effet ici » n'est jamais caché.
+
+## Lots
+| Lot | Livraison | Touche `drone-cabi` ou `Plugins/` | Attend |
+|---|---|---|---|
+| **A. Betaflight** | lire et appliquer les réglages V1 | non | rien |
+| **B. Radio** | reprise, assistant, étalonnage gardé | non | rien |
+| **C. Écrans avec le faux** | étape 2 à l'écran | **oui** (`DroneUi`) | météo, aspect des cartes, lot A des modes |
+| **D. API radio** | étape 3a | **oui** (`drone-cabi`, `DroneSim`) | C fusionné |
+| **E. Liaison au vol** | étape 3b, commandes et vol | **oui** | D fusionné |
+| **F. OSD** | étape 3b, affichage en vol | **oui** | E ; OSD du chronomètre fusionné |
+
+- A et B : cette branche, `menus-reglages`. C, D, E et F se suivent, une seule branche ouverte à la fois.
+- Une relecture par lot. D prend **le numéro d'API libre suivant** au moment de sa réunion avec `main`.
+
+# Lot A : réglages Betaflight, `drone-bf-link`
+Fichiers : `src/{rates,tuning}.rs` nouveaux, `src/{eeprom,process,error,lib}.rs`, `tests/reglages.rs`.
+```rust
+pub enum RatesType { Betaflight, Raceflight, Kiss, Actual, Quick }
+impl RatesType { pub fn limits(self) -> [u16; 3]; }            // rc_rate, srate, expo
+pub struct AxisRates { pub rc_rate: u16, pub srate: u16, pub expo: u16, pub limit: u16 }
+pub struct Rates { pub kind: RatesType, pub axes: [AxisRates; 3] }
+impl Rates {
+    pub fn preset(kind: RatesType, preset: Preset) -> Self;    // Soft, Normal, Sharp
+    pub fn deg_s(&self, axis: usize, stick: f64) -> f64;       // courbe à dessiner
+}
+pub struct Tuning { pub rates, pub angle_limit, pub angle_p_gain, pub throttle_limit, pub throttle_percent,
+                    pub angle_switch: Option<AngleSwitch> }
+impl Tuning { pub fn validate(&self) -> Result<(), TuningError>; }
+impl TuningState {
+    pub fn read(paths: &SitlPaths, cancelled: &dyn Fn() -> bool) -> Result<Self, LinkError>;
+    pub fn apply(&self, paths, required: &Required, wanted: &Tuning, cancelled) -> Result<Self, LinkError>;
+}
+pub struct EepromVersion { /* … */ pub note: Option<(u64, VersionReason)> }   // date Unix, raison
+```
+Ordre d'`apply` : bornes ; fichier inchangé depuis la lecture ; version gardée ; lignes changées appliquées sur une **copie** ; Betaflight relancé **sur cette copie** ; chaque valeur et les réglages requis relus ; enfin seulement, remplacement d'un coup.
+- [x] `one_step_beyond_each_bound_is_refused` : chaque type, chaque borne, un de plus : refus avant tout envoi.
+- [x] `betaflight_shaves_exactly_at_our_bounds` (vrai Betaflight) : 255 partout, ce que Betaflight garde est notre table. Vu échouer avec 210 au lieu de 200.
+- [x] `rates_are_kept_and_followed_in_every_type` (vrai Betaflight) : valeurs aux bornes relues après relance ; vitesse demandée par Betaflight à 2 °/s près de notre courbe, cinq positions du manche. A trouvé deux erreurs dans nos formules (Raceflight et Quick).
+- [x] `limits_angle_and_throttle_change_the_flight` (vrai Betaflight, armé) : vitesse maximale, angle, force d'Angle, interrupteur déplacé, limite des gaz : chacun change les moteurs ou la consigne.
+- [x] `a_failed_change_leaves_the_settings_untouched` (vrai Betaflight) : arrêt pendant l'écriture, arrêt pendant la relance, réglage requis manquant, fichier changé entre-temps : eeprom d'avant au bit près. Le fichier est aussi comparé à chaque instant de l'application. Vu échouer en remplaçant avant la relecture.
+- [x] `a_line_refused_by_betaflight_changes_nothing` ; `numbers_never_survive_a_change_of_rates_type` ; `the_angle_switch_never_takes_the_place_of_arming`.
+- [x] `a_version_says_when_and_why_and_old_ones_stay_readable`.
+- [x] `a_preset_feels_the_same_in_every_type` : trois forces, à 2 % près d'un type à l'autre.
+
+# Lot B : radio, `drone-radio`
+Fichiers : `src/{calibration,mapper,wizard,device,shared,thread}.rs`, leurs essais ; `drone-headless/src/radio.rs` (débranchement).
+```rust
+pub enum ResumeBlock { NoDevice, Throttle, Sticks }
+impl Mapper { pub fn resume_block(&self) -> Option<ResumeBlock>; pub fn pilot(&self) -> Option<[u16; 16]>; }
+impl ResumeCountdown { pub fn update(&mut self, time_s: f64, block: Option<ResumeBlock>) -> f64; }  // 0 : reprendre
+pub struct RadioStatus { /* … */ pub pilot, pub resume_block, pub pause_presses: u32, pub respawn_presses: u32 }
+pub struct Calibration { /* … */ pub deadzone_percent: u8, pub pause: Option<Switch>, pub respawn: Option<Switch> }
+impl CalibrationWizard {
+    pub fn advance(&mut self, time_s: f64) -> Result<WizardStep, WizardError>;   // geste tenu, sans clavier
+    pub fn skip(&mut self) -> WizardStep;
+    pub fn device_lost(&mut self);
+}
+pub fn choose_device<'a>(devices: &'a [DeviceInfo], wanted: Option<&DeviceId>) -> DeviceChoice<'a>;
+```
+- [x] `resuming_waits_for_centered_sticks_during_the_whole_countdown` : un manche hors du centre bloque et remet le décompte à trois secondes [supposé].
+- [x] `an_arm_switch_already_high_is_never_learned_upside_down` : refus, puis bascule demandée ; attendre ne valide pas. Une voie vraiment à l'envers reste possible. Idem pour un bouton.
+- [x] `unplugging_at_any_step_starts_again_and_still_succeeds` : à chacune des dix étapes.
+- [x] `held_gestures_are_enough_to_finish` : tout l'étalonnage à la radio seule, main qui tremble, un seul refus par geste ; Angle gardé par roulis à gauche.
+- [x] `the_replaced_calibration_stays_readable` : l'ancien reste sous `.precedent.toml` ; un étalonnage refusé ne touche à rien.
+- [x] `a_file_from_before_the_new_fields_is_still_read_and_unchanged` : fichier écrit par le code d'avant.
+- [x] `pause_and_respawn_switches_command_the_game_and_never_the_drone` ; `a_dead_zone_hides_small_errors_and_keeps_both_ends` ; `game_switches_and_dead_zone_are_checked` ; `the_device_is_never_changed_in_silence`.
+
+**Limite connue** : `Mapper::set_owner` ne refuse encore que les gaz. Un refus de plus dans `OwnerRefusal` demande un code dans `drone-cabi`, réservé à la météo aujourd'hui. Tant que le lot D n'est pas fait, **le jeu reprend comme avant**.
+
+# Lot C : écrans de l'étape 2, avec le faux simulateur
+Fichiers : `Plugins/DroneUi` seulement (modèle, vue, faux, textes FR et EN, essais), `scripts/ui.sh`.
+```cpp
+enum class EDroneUiScreen : uint8 { …, Controls, Wizard, Betaflight, Versions, Image, Sound, Osd, Access, Problem };
+struct FDroneUiWizard { EDroneUiWizardStep Step; double Held; bool bOptional; FDroneUiMessage Error; TStaticArray<double, 4> Sticks; };
+struct FDroneUiTuning { int32 RatesType; TStaticArray<FDroneUiAxisRates, 3> Axes; int32 AngleLimit, AngleGain, ThrottleType, ThrottlePercent, AngleAux; };
+// IDroneUiBackend
+virtual TArray<FDroneUiPilotDevice> Devices() const = 0;       // nom, état : lu, refusé, étalonné
+virtual void ChooseDevice(int32 Index) = 0;
+virtual void StartWizard() = 0;  virtual void WizardAct(EDroneUiWizardAct Act) = 0;  // Confirm, Skip, Save, Cancel
+virtual TOptional<FDroneUiWizard> Wizard() const = 0;
+virtual bool HasTuning() const = 0;                             // faux avant l'étape 4 : l'entrée est absente
+virtual void ReadTuning() = 0;  virtual void ApplyTuning(const FDroneUiTuning&) = 0;
+virtual TOptional<FDroneUiProblem> Problem() const = 0;         // texte, ce qui est gardé, gestes
+```
+`FDroneUiPrefs` gagne : appareil choisi, OSD élément par élément et sa taille, unités, son, angle de caméra et champ, taille du texte, animations réduites, durée des messages. Clé absente : valeur par défaut, donc les anciens fichiers se lisent.
+- [ ] Étendre `Navigation` : chaque nouvel élément atteint avec haut, bas, valider et retour, avec ou sans appareil. Échoue si un bouton n'est atteint que de côté.
+- [ ] `Assistant` : débranchement à chaque étape, « ne touche à rien » pour Angle, interrupteur déjà haut, enregistrement refusé : le faux garde l'ancien étalonnage. Échoue si « Enregistrer » est proposé avant la fin.
+- [ ] `Brouillon` : quitter l'écran Betaflight sans « Appliquer » ne change rien ; changer de type charge un préréglage et l'écrit ; un refus rend le brouillon intact, avec sa raison.
+- [ ] `Risque` : effacer, réparer, restaurer demandent 1 s ; lâcher à 0,9 s ne fait rien.
+- [ ] `ImageRevient` : sans validation en 15 s, l'ancienne définition revient.
+- [ ] `Problemes` : chaque ligne du tableau 4.4 a un texte FR et EN et au moins un geste.
+- [ ] Étendre `Reglages` : anciens `interface.toml` lus ; abîmé : défauts, message, original conservé. `Place` et `Style` sur chaque nouvel écran, à 150 % et +30 %.
+- [ ] Captures jour et nuit de chaque écran, regardées. `scripts/ui.sh essai` et `captures`.
+
+# Lot D : étape 3a, API C, une version
+Fichiers : `drone-radio/src/{mapper,shared}.rs`, `drone-cabi/src/{input,session,types,lib}.rs`, `include/drone_sim.h`, `essai.c`, `Plugins/DroneSim` (liaison seulement).
+```c
+#define DS_REFUSAL_STICKS 4            /* OwnerRefusal::SticksNotCentered, ajouté ici */
+typedef struct DsRadioState { /* …, à la fin : */
+  uint32_t has_pilot; uint16_t pilot[16];      /* position réelle, même au menu */
+  uint32_t raw_buttons[24];                    /* un bit par code Linux */
+  uint32_t resume_block;                       /* DS_RESUME_NONE, _NO_DEVICE, _THROTTLE, _STICKS */
+  uint32_t pause_presses, respawn_presses;
+} DsRadioState;
+typedef struct DsDevice { uint8_t name[128]; uint32_t vendor, product, gamepad, state; } DsDevice;
+typedef struct DsWizard { uint32_t active, step, optional, error; } DsWizard;   /* codes, jamais de phrase */
+int32_t (*list_devices)(struct DsSession *s, struct DsDevice *out, uint32_t capacity, uint32_t *count);
+int32_t (*choose_device)(struct DsSession *s, const struct DsDevice *device);   /* NULL : le seul branché */
+int32_t (*wizard_start)(struct DsSession *s);
+int32_t (*wizard_do)(struct DsSession *s, uint32_t action);   /* CONFIRM, SKIP, SAVE, CANCEL */
+int32_t (*wizard_get)(struct DsSession *s, struct DsWizard *out);
+```
+- L'automate tourne dans le thread de recherche de `input.rs` ; l'affichage ne fait que lire. Une session sans vol suffit : lister et étalonner marchent avant `start`.
+- `set_owner` refuse alors les manches hors du centre ; `find()` passe par `choose_device` au lieu du premier trouvé.
+- [ ] `menu_actions_never_reach_the_drone` (radio et manette virtuelles) : chaque geste est visible dans `pilot`, `channels` reste neutre. Échoue si `pilot` est copié dans `channels`.
+- [ ] `resume_is_refused_until_sticks_are_centered` : `DS_REFUSAL_STICKS`, puis accepté.
+- [ ] `the_chosen_device_wins` : deux appareils virtuels, le second choisi ; débranché : aucune voie, jamais l'autre.
+- [ ] `wizard_through_the_api` : enregistrement, relecture ; annulé : dossier inchangé au bit près.
+- [ ] `essai.c` : tailles, codes, NULL refusés. `scripts/essai-c.sh`.
+
+# Lot E : étape 3b, commandes et vol
+Fichiers : `DroneSim` (`IDroneSimFlight`, sous-système, pion ; `ADroneOsd` et `ADroneGameMode` sortis de `DronePawn`), `DroneUiSimBackend`, `scripts/unreal.sh`.
+- `IDroneSimFlight` gagne : état de la radio, appareils, assistant, `ResumeBlock`, et `Restart()`. `DroneUiSimBackend::Stick()` rend enfin la position réelle.
+- Premier vol : vol libre, carte plate, `calme`, dégâts désactivés ; « Prêt » seulement si `arming_reasons` est vide et le mode Angle vérifié.
+- Reprise : `ResumeCountdown` à chaque image ; à zéro, `set_input_owner(DRONE)`.
+- Résultat : fourni par les modes ; les manches restent au drone.
+- [ ] `essai-menus` à la radio virtuelle : accueil, choix, vol, pause par l'interrupteur, réapparition, retour, autre carte, second vol ; aucun processus restant, aucun décor en double.
+- [ ] `Reprise` : roulis tenu en validant : le vol ne repart pas ; relâché : trois secondes, puis vol. Échoue si le décompte ne repart pas de zéro.
+- [ ] `RadioPerdue` : débranchée en vol, **aucune voie du clavier** n'est envoyée et Betaflight annonce son failsafe. Échoue avec le code d'aujourd'hui.
+- [ ] `UneSeuleFois` : manette DualSense virtuelle, une pression, une action, au menu comme en vol.
+- [ ] `-DroneDemo`, `-DroneCapture`, `-DroneCarte=`, `-DroneRendu`, `-DroneLatence` : essais existants inchangés.
+- [ ] Lanceur de bureau créé sur la machine par un script ; aucun chemin dans le dépôt.
+
+# Lot F : étape 3b, OSD
+Fichiers : `DroneUi` (dessin et choix), `DroneSim` (données), textes.
+- Éléments de la section 7, choisis un par un ; étiquettes imposées jamais masquées ; une seule alerte ; contour sombre partout. Reprend le chronomètre des modes et les messages de dégâts, sans les refaire. Schéma du drone après désarmement : couleur **et** symbole par hélice.
+- [ ] `OsdChoix` : un élément masqué ne se dessine pas ; « ASSISTÉ » et « non calé » restent.
+- [ ] `OsdAlerte` : trois alertes ensemble : la plus grave seule.
+- [ ] `scripts/unreal.sh rendu`, machine calme : 0,5 ms au plus. `latence`, deux fois sans et une fois avec : dans la dispersion plus 0,5 ms.
+
+# Fin
+- [ ] Par lot : `scripts/verifier.sh complet`, essais Unreal si le lot les touche, relecture, GitHub.
+- [ ] Parcours complet du premier lancement à la radio virtuelle, captures regardées.
+
+## Choix faits dans ce plan
+| Choix | Raison |
+|---|---|
+| Relecture sur la copie **avant** de remplacer, au lieu de remplacer puis remettre (10.2, points 3 et 4) | un jeu tué net entre les deux laisserait des réglages jamais relus |
+| Betaflight lancé pour lire, puis arrêté, au lieu de rester ouvert avec l'écran | rien à surveiller, port libre pour Configurator |
+| Changer de type sans changer les nombres : refus | l'API ne peut pas oublier le préréglage |
+| Préréglages à 450, 670 et 900 °/s en butée [supposé] | mêmes sensations d'un type à l'autre |
+| Une vitesse maximale plus basse réduit aussi l'angle en mode Angle | constaté dans Betaflight : 10° au lieu de 35° avec 200 °/s ; à écrire à l'écran |
+| Interrupteur d'armement douteux : validation à la main | seul le pilote sait où est « armé » ; un bouton apprenant l'envers armerait posé |
+| Pause et réapparition apprises à la radio seulement | la manette a déjà Options, lu par Unreal |
+| Zone morte à 0 par défaut, 20 % au plus [supposé] | le vol des pilotes actuels ne change pas |
+| Entrée « Betaflight » absente du vrai jeu jusqu'à l'étape 4 | règle : un menu non livré est absent |
+
+## Points ouverts
+- `quickrates_rc_expo` n'est ni montré ni changé : notre courbe Quick suppose OFF, sa valeur d'origine.
+- Configurator ouvert pendant un réglage (10.4) : avertissement à l'étape 4, avec l'écran réel. D'ici là, un changement fait entre lecture et application est refusé.
+- Vraie radio et vraie manette : jamais essayées.
