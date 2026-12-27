@@ -178,17 +178,7 @@ fn damage(f: &File, d: &DamageParams) -> Check {
         return Ok(());
     };
     // Ce qui reste sans la batterie, autour de son propre centre de gravité.
-    let (m, rest) = (z.mass_kg, f.body.mass_kg - z.mass_kg);
-    let square = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>();
-    let mut left = f.body.inertia_kg_m2;
-    for (i, row) in left.iter_mut().enumerate() {
-        for (k, v) in row.iter_mut().enumerate() {
-            let same = f64::from(u8::from(i == k));
-            let own = same * m / 3.0 * (square(z.half_m) - z.half_m[i] * z.half_m[i]);
-            let away = same * square(z.pos_m) - z.pos_m[i] * z.pos_m[k];
-            *v -= own + m * (1.0 + m / rest) * away;
-        }
-    }
+    let left = z.removed_from(f.body.mass_kg, f.body.inertia_kg_m2);
     inertia("damage.zone (drone sans sa batterie)", left)
 }
 
