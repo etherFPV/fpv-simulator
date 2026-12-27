@@ -29,3 +29,77 @@ Stiperski et Calaf, [doi 10.5281/zenodo.6670056](https://zenodo.org/records/6670
 
 ### Données
 Hors du dépôt. Adresse, taille, empreinte BLAKE3 ou SHA-256 et licence écrites ici. Rien n'est exécuté depuis ces fichiers.
+
+---
+
+## Résultat
+**Le modèle est trop fort face à la source principale** : de 19 à 71 % au-dessus des mesures sur 100 s, et une seule des six lignes sous 25 %. **Il est proche de la source de recoupement**, sur des durées de 30 minutes : 22 % au plus. Il n'est donc pas calé pour ce que sent un pilote pendant une à deux minutes.
+
+### Source principale, 100 s
+59 482 périodes gardées, d'octobre 2017 au plus tôt. z0 médian : 0,022 m (quartiles 0,003 et 0,100). Vent médian : 4,1 m/s à 2,5 m et 4,9 m/s à 5,3 m.
+
+| Grandeur | Mesure, médiane | Quartiles | Modèle | Écart | Verdict |
+|---|---|---|---|---|---|
+| σu/U à 2,5 m | 0,188 | 0,160 à 0,230 | 0,223 | +19 % | proche |
+| σv/U à 2,5 m | 0,140 | 0,119 à 0,174 | 0,233 | +67 % | écart |
+| σw/U à 2,5 m | 0,085 | 0,073 à 0,109 | 0,119 | +40 % | écart |
+| σu/U à 5,3 m | 0,151 | 0,128 à 0,185 | 0,190 | +26 % | écart |
+| σv/U à 5,3 m | 0,116 | 0,098 à 0,145 | 0,198 | +71 % | écart |
+| σw/U à 5,3 m | 0,072 | 0,064 à 0,087 | 0,102 | +42 % | écart |
+
+Tri : 490 713 périodes aux deux hauteurs, 281 603 avec un vent de 2 à 8 m/s, 187 492 presque neutres, 59 482 avec un z0 possible. Part de l'écart type du modèle gardée en 100 s : 95 % pour u, plus de 99 % pour v et w.
+
+### Source de recoupement, 30 min, air instable
+| Site | Périodes | Hauteur médiane | σu/u* : mesure, écart | σv/u* : mesure, écart | σw/u* : mesure, écart |
+|---|---|---|---|---|---|
+| AHATS | 99 | 1,55 m | 2,52, +4 % | 2,14, +22 % | 1,14, +17 % |
+| Cabauw | 875 | 3 m | 2,83, −8 % | 2,55, +2 % | 1,27, +4 % |
+| CASES-99 | 104 | 5 m | 2,57, 0 % | 2,19, +18 % | 1,12, +19 % |
+| **Tous** | 1 078 | 3 m | 2,78, −6 % | 2,48, +5 % | 1,25, +7 % |
+
+Tous « proches ». Cabauw pèse 81 % du total. Modèle : 2,61, 2,61 et 1,33 (2,58 pour u et v à 5 m).
+
+### Même source, 1 min, air stable : donné, non comparé
+| Site | Périodes | σu/u* | σv/u* | σw/u* |
+|---|---|---|---|---|
+| AHATS | 5 346 | 2,12, +23 % | 1,74, +49 % | 1,25, +7 % |
+| Cabauw | 12 962 | 2,17, +20 % | 2,02, +29 % | 1,36, −3 % |
+| CASES-99 | 1 177 | 2,12, +21 % | 1,77, +45 % | 1,23, +8 % |
+| **Tous** | 19 485 | 2,15, +21 % | 1,93, +35 % | 1,32, 0 % |
+
+## Précisions absentes de la règle
+Écrites avec le programme, avant de voir un résultat :
+- au moins 90 % des mesures valides dans la période, vent d'au moins 0,1 m/s, température au-dessus de 200 K ;
+- les deux mâts n'ont pas la même horloge : on associe les périodes distantes de 50 s au plus. Les données hautes vont de 2017 à 2020 : 2013 à 2016 et 2021 ne servent donc pas.
+
+Vérifié ensuite : sans le filtre des 90 %, 79 680 périodes et des écarts de +21, +70, +41, +29, +75 et +42 %. Mêmes verdicts.
+
+## Lecture
+Calculs ajoutés **après** les résultats, donc sans verdict. Dans les périodes gardées, σu/u*, σv/u* et σw/u* mesurés valent 2,40, 1,81 et 1,14 à 2,5 m ; 2,39, 1,86 et 1,19 à 5,3 m.
+
+- **De travers, l'écart est réel** : la norme pose σv = σu. Les deux sources mesurent σv plus petit, de 10 à 25 %, et l'écart grandit sur les durées courtes.
+- **Sur 100 s, l'air réel perd ses mouvements les plus lents.** Le modèle n'en a presque pas : ses échelles, de 20 à 30 m, passent en quelques secondes.
+- **Une part de l'écart vient peut-être de z0.** Tiré de u* au lieu du profil, il vaut 0,012 m à 2,5 m et 0,008 m à 5,3 m, contre 0,022 m. Deux tiers des périodes neutres n'ont pas de z0 possible : le profil entre deux mâts est fragile.
+- [arXiv 2411.02756](https://arxiv.org/pdf/2411.02756) trouve aussi un σw/u* d'environ 1,17 à 1,20, sous le 1,33 du modèle.
+
+## Proposition, à décider avant le branchement
+Rien n'est changé ici. Deux choix :
+1. garder la norme, et dire dans le jeu que la turbulence n'est pas calée ;
+2. régler σu, σv et σw sur les mesures de 100 s, avec une règle écrite avant et une partie des données gardée pour le contrôle.
+
+Le second réduit un écart avec le réel : recommandé. Baisser seulement `turbulence` ne suffit pas, car les trois axes n'ont pas le même écart.
+
+## Limites
+Terrain dégagé et plat, air presque neutre, 1,5 à 10 m de haut. Seules les intensités sont comparées : ni les spectres, ni les rafales, ni l'écart de vent entre deux hélices.
+
+## Données utilisées
+Licences relues à la source le 27/12/2026. 238 Mo et 71 Mo téléchargés.
+
+| Fichier | Taille, octets | SHA-256 | Licence |
+|---|---|---|---|
+| [Purdue, archive complète](https://purr.purdue.edu/publications/4000/serve/1?render=archive) | 237 607 104 | `4a509816807a1fe4adfccc85d1ec9fff8421bc9c035de62d6a6a414d293a3bdf` | CC0 1.0 |
+| [AHATS](https://zenodo.org/records/6670056) | 39 259 968 | `2f6794f7bdaed37499e3479785339e7d913478b472f332c585fba964ea80a50d` | CC BY 4.0 |
+| Cabauw, même adresse | 15 898 406 | `9c928b923be0d833ee1abf6ef1323fb3bc5b0b7a23865c413acf165fdfc34fd7` | CC BY 4.0 |
+| CASES-99, même adresse | 15 563 341 | `732940bdd3876d4251b79162451517855ecd595c8e7de810e38f8caf5b9c0583` | CC BY 4.0 |
+
+Refaire : mettre les six fichiers CSV dans un dossier, puis `cargo run --release -p weather --example comparer -- DOSSIER`.

@@ -261,13 +261,15 @@ Fichiers : `examples/comparer.rs` et `docs/etudes/2026-12-27-meteo-turbulence.md
 | Côté modèle | Même durée de 100 s, même vent, z0 tiré du profil entre les deux hauteurs | `σw/u* = 0,25·ln(6,096/z0)`, soit 1,33 pour 0,03 m ; σu/u* = 2,61 à 3 m |
 | Verdict | « Proche » si l'écart est de 25 % au plus [supposé], sinon « écart » | Idem |
 
-- [ ] Lire d'abord le dictionnaire de données de [7]. S'il manque le vent moyen ou une covariance, le dire et n'utiliser que [8]. Ne rien deviner.
-- [ ] Repère avant mesure, sans la perte due aux 100 s : à 2,5 m et z0 = 0,03 m, le modèle donne σw/U = 0,120 et σu/U = 0,236.
-- [ ] L'étude donne tous les écarts, même mauvais. Aucune valeur n'est changée ici. Un écart de plus de 25 % est rapporté avec une proposition.
+- [x] Lire d'abord le dictionnaire de données de [7]. S'il manque le vent moyen ou une covariance, le dire et n'utiliser que [8]. Ne rien deviner.
+- [x] Repère avant mesure, sans la perte due aux 100 s : à 2,5 m et z0 = 0,03 m, le modèle donne σw/U = 0,120 et σu/U = 0,236.
+- [x] L'étude donne tous les écarts, même mauvais. Aucune valeur n'est changée ici. Un écart de plus de 25 % est rapporté avec une proposition.
+
+**Résultat** : source principale, un seul écart sur six sous 25 % ; le modèle est trop fort de 19 à 71 %. Source de recoupement : les trois rapports sous 25 %, sur chaque site. Précisions ajoutées à la règle après lecture des données : voir l'étude.
 
 ### Tâche A7 : coût, fin du lot
 Fichier : `examples/cout.rs`. 100 000 pas de cinq points, `venteux`, drone à 20 m/s ; médiane, p99 et maximum. `cout budget` échoue si le p99 atteint 10 µs, ou s'il n'est pas un nombre.
-- [ ] Mesure par `scripts/mesurer.sh`, **seulement quand aucun autre agent ne mesure ni ne compile**. « NON MESURABLE » n'est pas une réussite.
+- [x] Mesure par `scripts/mesurer.sh`, **seulement quand aucun autre agent ne mesure ni ne compile**. « NON MESURABLE » n'est pas une réussite. Résultat du 27/12/2026 : médiane 4,7 µs, p99 5,4 µs, maximum 32,9 µs ; 0,3 cœur pris par d'autres programmes.
 - [ ] `scripts/verifier.sh complet`, relecture indépendante, demande de fusion. Le jeu ne change pas encore.
 
 ## Budget de temps
@@ -407,9 +409,9 @@ Fichiers : `drone-headless/src/hover.rs` ou un exemple voisin, `docs/etudes/2026
 
 | Vent | Inclinaison d'après [6] |
 |---|---|
-| 4 m/s | 2,8° |
-| 6 m/s | 6,9° |
-| 8 m/s | 14,7° |
+| 4 m/s | 2,4° |
+| 6 m/s | 5,0° |
+| 8 m/s | 8,1° |
 
 - [ ] Stationnaire de `5inch-6s` (0,70 kg) et de `reference-5inch-6s` dans un vent uniforme de 4, 6 et 8 m/s. Traduire l'inclinaison en vent par la formule. « Proche » si l'écart est de 25 % au plus [supposé]. Ce sont d'autres drones : c'est un repère, pas un calage, et la traînée de nos fiches ne change pas ici.
 - [ ] Repères de la conception : dérive en 5 s, manches lâchés, en Acro : 4 à 8 m à 3 m/s, 8 à 17 m à 6 m/s. Vitesses de rotation en stationnaire dans `venteux` : plus de 20 °/s est signalé comme sans doute exagéré.
