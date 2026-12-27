@@ -24,3 +24,6 @@ Le 27/12/2026, l'utilisateur a demandé d'implémenter toutes les étapes, de fu
 | 11 | 27/12 | Réalisme : si la traînée des hélices change, la physique passe en version majeure et les anciens records ne se comparent plus | aucun joueur n'a encore de record à perdre | quelques vols d'essai à refaire |
 | 12 | 27/12 | Les données NeuroBEM, sans licence, servent au plus à une mesure locale ; aucun résultat publié | pas de droit clair | une comparaison de moins |
 | 13 | 27/12 | Copies de travail fusionnées retirées, leurs mesures de temps et leurs images gardées | elles occupaient environ 90 Go | recompiler si l'on en recrée une |
+| 14 | 27/12 | Contre-la-montre jouable dans toutes les météos, mais seul `calme` compte pour les records | sinon le vent rendrait les temps incomparables | classement par météo à ajouter |
+| 15 | 27/12 | Un record note le réglage des dégâts et les aides au pilotage | deux vols aidés autrement ne se comparent pas | listes de records plus nombreuses |
+| 16 | 27/12 | Documents seuls : contrôle rapide et GitHub suffisent pour fusionner | aucun code n'est touché | aucune |
