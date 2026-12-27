@@ -1,4 +1,4 @@
-use drone_course::{Course, CourseError, Direction, GateKind, Side, map_hash};
+use drone_course::{Course, CourseError, Direction, Gate, GateKind, Side, map_hash};
 
 /// Exemple du document de conception, plus un drapeau et une haie.
 const EXAMPLE: &str = r#"{
@@ -111,4 +111,28 @@ fn map_hash_depends_on_both_files_and_their_boundary() {
     assert_ne!(reference, map_hash(b"ab", b"d"));
     assert_ne!(reference, map_hash(b"xb", b"c"));
     assert_ne!(reference, map_hash(b"a", b"bc"));
+}
+
+/// Un fichier énorme, reçu d'ailleurs, bloquerait le jeu à l'ouverture.
+#[test]
+fn a_course_has_a_maximum_size() {
+    let mut course = Course::from_json(EXAMPLE).unwrap();
+    course.passes = vec![course.passes[0].clone(); 10_000];
+    course.validate().unwrap();
+    course.passes.push(course.passes[0].clone());
+    assert!(course.validate().is_err());
+
+    let mut course = Course::from_json(EXAMPLE).unwrap();
+    let extra = |i| Gate {
+        id: format!("autre-{i}"),
+        ..course.gates[0].clone()
+    };
+    let mut gates = course.gates.clone();
+    gates.extend((gates.len()..1_000).map(extra));
+    course.gates = gates;
+    course.validate().unwrap();
+    let mut last = course.gates[0].clone();
+    last.id = "de-trop".into();
+    course.gates.push(last);
+    assert!(course.validate().is_err());
 }

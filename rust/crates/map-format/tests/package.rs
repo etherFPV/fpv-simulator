@@ -1,3 +1,4 @@
+use drone_course::Course;
 use map_format::{Origin, Package, PackageError};
 use std::collections::BTreeMap;
 use std::fs;
@@ -13,7 +14,11 @@ fn folder(name: &str) -> PathBuf {
 
 /// Un câble, sans portique.
 fn package(name: &str) -> Package {
-    let scene = dscol::Scene {
+    try_package(name, scene()).unwrap()
+}
+
+fn scene() -> dscol::Scene {
+    dscol::Scene {
         materials: vec![dscol::Material {
             id: 0,
             restitution: 0.3,
@@ -26,10 +31,16 @@ fn package(name: &str) -> Package {
             object_id: 5,
         }],
         ..Default::default()
-    };
+    }
+}
+
+fn course() -> Course {
     let course = r#"{"schema":1,"start":{"position_m":[0,0,0],"azimuth_deg":0},
         "gates":[],"passes":[],"finish":0,"default_laps":1}"#;
-    let course = drone_course::Course::from_json(course).unwrap();
+    Course::from_json(course).unwrap()
+}
+
+fn try_package(name: &str, scene: dscol::Scene) -> Result<Package, PackageError> {
     let origin = Origin {
         content_id: "local/a".into(),
         version: Some("1.0.0".into()),
@@ -41,7 +52,7 @@ fn package(name: &str) -> Package {
         seed: 1,
     };
     let objects = BTreeMap::from([(5, "cable".into())]);
-    Package::new(origin, &scene, &course, &objects).unwrap()
+    Package::new(origin, &scene, &course(), &objects)
 }
 
 #[test]
@@ -96,4 +107,33 @@ fn any_alteration_is_detected() {
         Package::read(&dir),
         Err(PackageError::Unexpected(_))
     ));
+}
+
+/// Un paquet reçu d'ailleurs ne doit pas emmener le jeu à l'infini.
+#[test]
+fn a_map_reaching_too_far_is_refused() {
+    let refused = |scene| {
+        let e = try_package("a", scene).err().unwrap();
+        assert!(matches!(e, PackageError::Invalid { .. }), "{e}");
+    };
+    let mut far = scene();
+    far.capsules[0].ends[1][0] = 1e25;
+    refused(far);
+    let mut triangle = scene();
+    triangle.capsules.clear();
+    triangle.meshes = vec![dscol::Mesh {
+        vertices: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        triangles: vec![[0, 1, 2]],
+        triangle_materials: vec![0],
+    }];
+    triangle.instances = vec![dscol::Instance {
+        mesh: 0,
+        object_id: 5,
+        position: [0.0; 3],
+        rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+        scale: 1.0,
+    }];
+    try_package("a", triangle.clone()).unwrap();
+    triangle.instances[0].scale = 1e25;
+    refused(triangle);
 }

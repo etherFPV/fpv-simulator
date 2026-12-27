@@ -3,6 +3,7 @@ use crate::session::Failure;
 use crate::types::*;
 use drone_course::{Direction, GateKind, Side};
 use map_format::{Package, Status};
+use std::collections::HashMap;
 use std::ffi::{CString, c_char};
 use std::path::Path;
 
@@ -79,9 +80,14 @@ impl DsPackage {
                 Some(Side::Right) => DS_SIDE_RIGHT,
             },
         });
-        let rank = |id: &str| course.gates.iter().position(|g| g.id == id).unwrap_or(0) as u32;
+        let ranks: HashMap<_, _> = course
+            .gates
+            .iter()
+            .map(|g| g.id.as_str())
+            .zip(0..)
+            .collect();
         let passes = course.passes.iter().map(|p| DsPass {
-            gate: rank(&p.gate),
+            gate: ranks[p.gate.as_str()],
             forward: u32::from(p.direction == Direction::Forward),
         });
         Ok(Self {

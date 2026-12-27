@@ -25,6 +25,8 @@ const COURSE: &str = "course.json";
 const OBJECTS: &str = "objects.json";
 const VALIDATION: &str = "validation.json";
 const ATTRIBUTIONS: &str = "ATTRIBUTIONS.json";
+/// Bien plus que les 1 000 m d'une carte. Au-delà, l'affichage perd sa précision.
+const MAX_DISTANCE_M: f64 = 10_000.0;
 const FILES: [&str; 5] = [ATTRIBUTIONS, COURSE, DSCOL, OBJECTS, VALIDATION];
 
 /// D'où vient la carte.
@@ -151,6 +153,7 @@ impl Package {
         }
 
         let scene = Scene::from_bytes(&files[DSCOL]).map_err(|e| PackageError::bad(DSCOL, e))?;
+        near(&scene)?;
         let text = str::from_utf8(&files[COURSE]).map_err(|e| PackageError::bad(COURSE, e))?;
         let course = Course::from_json(text).map_err(|e| PackageError::bad(COURSE, e))?;
         let hex: BTreeMap<String, String> = parse(&files, OBJECTS)?;
@@ -185,6 +188,29 @@ impl Package {
     pub fn course_json(&self) -> &[u8] {
         &self.files[COURSE]
     }
+}
+
+/// Refuse un décor qui dépasse [`MAX_DISTANCE_M`], quelle que soit l'orientation des objets.
+fn near(scene: &Scene) -> Result<(), PackageError> {
+    let norm = |p: [f64; 3]| p.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let reach = |m: &dscol::Mesh| {
+        let points = m.vertices.iter().map(|v| norm(v.map(f64::from)));
+        points.fold(0.0, f64::max)
+    };
+    let reaches: Vec<_> = scene.meshes.iter().map(reach).collect();
+    let instances = scene
+        .instances
+        .iter()
+        .map(|i| norm(i.position) + i.scale * reaches[i.mesh as usize]);
+    let ends = |c: &dscol::Capsule| norm(c.ends[0]).max(norm(c.ends[1])) + c.radius;
+    let farthest = instances
+        .chain(scene.capsules.iter().map(ends))
+        .fold(0.0, f64::max);
+    if farthest <= MAX_DISTANCE_M {
+        return Ok(());
+    }
+    let reason = format!("un objet dépasse {MAX_DISTANCE_M} m de l'origine");
+    Err(PackageError::bad(DSCOL, reason))
 }
 
 fn tagged(hash: &[u8; 32]) -> String {

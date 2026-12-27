@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 
 /// Seule version lue et écrite.
 pub const SCHEMA: u32 = 1;
+/// Limites d'une carte, pour qu'un fichier reçu d'ailleurs ne bloque pas le jeu.
+pub const MAX_GATES: usize = 1_000;
+pub const MAX_PASSES: usize = 10_000;
 
 /// Parcours d'une carte. Une carte de vol libre n'a ni portique ni passage.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -266,7 +266,7 @@ void ADroneGameMode::StartPlay()
 	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 	Sky->GetLightComponent()->SetRealTimeCapture(true);
 	FString Folder;
-	if (FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Folder))
+	if (FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Folder, /*bShouldStopOnSeparator=*/false))
 	{
 		World->SpawnActor<ADroneGeneratedMap>()->Load(Folder);
 	}

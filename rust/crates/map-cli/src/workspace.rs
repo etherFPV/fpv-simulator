@@ -2,8 +2,8 @@
 use doc_store::{Store, StoreError};
 use map_core::{Build, Code, Document, ENGINE, MapError, Profile, Quality, build};
 use map_format::{Origin, Package, PackageError};
-use std::fmt;
 use std::path::{Path, PathBuf};
+use std::{fmt, fs};
 
 /// Refus, avec un code stable pour les programmes.
 #[derive(Debug)]
@@ -103,15 +103,14 @@ impl Workspace {
         let rev = rev.map_or_else(|| self.store.head(id), Ok)?;
         let bytes = self.store.read(id, rev)?;
         let text = String::from_utf8(bytes).map_err(|e| Refusal::new("IO", e.to_string()))?;
-        Ok((rev, Document::from_json(&text)?))
+        let document = Document::from_json(&text)?;
+        same_map(&document, id)?;
+        Ok((rev, document))
     }
 
     pub fn put(&self, id: &str, base: u32, text: &str, why: &str) -> Result<u32> {
         let document = Document::from_json(text)?;
-        if document.id != id {
-            let message = format!("le document décrit la carte {}, pas {id}", document.id);
-            return Err(Refusal::new("INVALID_OP", message));
-        }
+        same_map(&document, id)?;
         self.commit(&document, base, why)
     }
 
@@ -138,8 +137,17 @@ impl Workspace {
     ) -> Result<(String, PathBuf)> {
         let (_, document) = self.get(id, rev)?;
         let build = build(&document, quality)?;
-        let dir = self.maps.join(".cache").join(format!("{}.dsmap", build.id));
-        package(&document, &build, None)?.write(&dir)?;
+        let cache = own_folder(self.maps.join(".cache"))?;
+        let dir = cache.join(format!("{}.dsmap", build.id));
+        let package = package(&document, &build, None)?;
+        match package.write(&dir) {
+            // Même identifiant, donc même contenu attendu : celui-ci est abîmé, on le refait.
+            Err(PackageError::VersionExists(_)) => {
+                fs::remove_dir_all(&dir).map_err(|e| PackageError::Io(dir.clone(), e))?;
+                package.write(&dir)?;
+            }
+            written => written?,
+        }
         Ok((build.id, dir))
     }
 
@@ -161,10 +169,26 @@ impl Workspace {
             let message = format!("ne vient pas de la révision {rev}, la dernière : la générer");
             return Err(Refusal::new("STALE_BUILD", message));
         }
-        let dir = self.maps.join(id).join("published");
+        let dir = own_folder(self.maps.join(id).join("published"))?;
         let dir = dir.join(format!("{version}.dsmap"));
         package(&document, &last, Some(version))?.write(&dir)?;
         Ok(dir)
+    }
+}
+
+fn same_map(document: &Document, id: &str) -> Result<()> {
+    if document.id == id {
+        return Ok(());
+    }
+    let message = format!("le document décrit la carte {}, pas {id}", document.id);
+    Err(Refusal::new("INVALID_OP", message))
+}
+
+/// Refuse un lien : les cartes sortiraient du dossier de travail.
+fn own_folder(dir: PathBuf) -> Result<PathBuf> {
+    match fs::symlink_metadata(&dir) {
+        Ok(m) if !m.is_dir() => Err(StoreError::Unsafe(dir).into()),
+        _ => Ok(dir),
     }
 }
 
