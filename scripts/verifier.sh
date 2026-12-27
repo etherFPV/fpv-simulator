@@ -33,8 +33,8 @@ for m in essais/etape0/rust; do
   etape clippy cargo clippy -q --all-targets -- -D warnings
   etape tests cargo nextest run --cargo-quiet --status-level slow
   if [ "$NIVEAU" = complet ]; then
-    etape sitl unshare -rn sh -c 'ip link set lo up && exec "$@"' _ \
-      cargo nextest run --release --profile sitl --run-ignored only --no-tests pass
+    etape sitl env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$PWD/isoler.sh" \
+      cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only
   fi
   popd >/dev/null
 done
