@@ -48,6 +48,8 @@ const CRACKED_ARM_RAD: f64 = 3.0 * TAU / 360.0;
 const WORN_CELLS_OHM: f64 = 2.0;
 /// Mémoire de la sangle : les chocs plus anciens ne tirent plus dessus (conception).
 const STRAP_MEMORY_S: f64 = 0.020;
+/// Inertie qui reste à un rotor sans pales, au moins : cloche et moyeu [Supposé].
+const HUB_INERTIA_LEFT: f64 = 0.1;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Level {
@@ -131,6 +133,10 @@ impl Outcome {
 }
 
 /// Choc en cours sur une hélice. Un même choc dure plusieurs pas : son énergie s'ajoute.
+///
+/// Réglage réaliste : chaque pale a son propre choc, et ces mots servent à la traversée du
+/// disque ([`Crossing`]) : `energy`, l'énergie d'approche restante ; `counted`, la part retenue
+/// pour les pales suivantes, qui ira au moteur à la fin ; `blade`, la dernière pale frappée.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Shock {
     energy: f64,
@@ -149,6 +155,15 @@ struct Blow {
 }
 
 impl Blow {
+    /// Énergie déjà réunie par le choc en cours.
+    fn live(&self, gap_s: f64) -> f64 {
+        if f64::from(self.quiet) * 1e-3 >= gap_s {
+            0.0
+        } else {
+            self.energy
+        }
+    }
+
     /// Ajoute l'énergie d'un pas ; rend l'énergie du choc avant et après.
     fn feed(&mut self, energy: f64, gap_s: f64) -> Option<[f64; 2]> {
         if energy <= 0.0 {
@@ -163,6 +178,43 @@ impl Blow {
         self.energy += energy;
         Some([before, self.energy])
     }
+}
+
+/// L'obstacle traverse le disque d'une hélice qui tourne : la pale touchée a cassé sans arrêter
+/// le drone, et les suivantes arrivent toutes les 2 ms environ. La traversée dure le temps
+/// d'aller du bout des pales au moyeu à la vitesse d'approche, et s'arrête dès qu'une pale
+/// tient [Supposé : le calcul des contacts, lui, arrête le drone au bord du disque].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Crossing {
+    /// Vitesse d'approche ; nulle : aucune traversée.
+    speed: f64,
+    /// Chemin restant jusqu'au moyeu, en mètres.
+    depth: f64,
+    /// Passages de pale en attente.
+    passes: f64,
+    /// Direction de l'obstacle vu du moyeu, dans le corps.
+    angle: f64,
+}
+
+impl Crossing {
+    /// Point touché, au bord du disque neuf, et poussée de l'obstacle.
+    fn place(&self, turning: &Turning) -> (DVec3, DVec3) {
+        let toward = DVec2::from_angle(self.angle).extend(0.0);
+        (turning.hub + toward * turning.radius, -toward)
+    }
+}
+
+/// Ce qu'un pas a fait à une hélice, réglage réaliste.
+#[derive(Clone, Copy, Debug, Default)]
+struct Struck {
+    change: Option<Change>,
+    /// Énergie prise au rotor.
+    strike: f64,
+    /// Énergie d'approche qui continue vers le moteur, et le choc dont elle vient.
+    rest: f64,
+    point: DVec3,
+    normal: DVec3,
+    speed: f64,
 }
 
 /// Part du chemin entre le début du dégât et la rupture.
@@ -216,6 +268,9 @@ struct Wear {
     strap: f64,
     /// Énergie descendue de chaque hélice vers son moteur et son bras.
     chains: [Blow; 4],
+    /// Choc en cours de chaque pale.
+    blade_blows: [[Blow; MAX_BLADES]; 4],
+    crossings: [Crossing; 4],
     frame_blow: Blow,
     cells_blow: Blow,
     /// Variation de vitesse due aux chocs récents, dans le corps, et son maximum du choc.
@@ -420,16 +475,17 @@ impl Damage {
                 omega: omega[rotor],
                 radius: 0.5 * r.prop.diameter_m,
                 inertia: r.j_kg_m2,
+                hub: DVec3::from_array(r.pos_m) - shift,
             };
-            let (change, strike, rest) = self.finish_blade(d, rotor, &hit, lever, turning);
-            out.changes[rotor] = change;
+            let struck = self.finish_blade(d, rotor, &hit, lever, turning);
+            out.changes[rotor] = struck.change;
             out.strikes[rotor] = Strike {
-                energy: strike,
-                point: hit.point,
+                energy: struck.strike,
+                point: struck.point,
             };
-            // Chaîne : ce que la pale n'a pas pris descend au moteur, au bras, puis au châssis.
+            // Chaîne : ce que les pales n'ont pas pris descend au moteur, au bras, puis au châssis.
             let w = &mut self.wear;
-            if let Some([before, after]) = w.chains[rotor].feed(rest, d.shock_gap_s) {
+            if let Some([before, after]) = w.chains[rotor].feed(struck.rest, d.shock_gap_s) {
                 let rise = |part, limits: [f64; 2], x: &mut f64| {
                     let more = share(limits, after) - share(limits, before);
                     let was = *x;
@@ -441,23 +497,27 @@ impl Damage {
                         before: was,
                         after: *x,
                         energy: after,
-                        point: hit.point,
-                        speed: hit.speed,
+                        point: struck.point,
+                        speed: struck.speed,
                     })
                 };
                 out.changes[4 + rotor] =
                     rise(Part::Motor, self.limits.motor[rotor], &mut w.motors[rotor]);
                 let arm = rise(Part::Arm, self.limits.arm[rotor], &mut w.arms[rotor]);
                 if arm.is_some_and(|c| c.before == 0.0) {
-                    w.lean[rotor] = hit.normal.truncate().normalize_or_zero();
+                    // Le bras plie dans le sens du choc : de côté, ou vers le haut ou le bas, et
+                    // le moteur penche alors vers le centre ou vers l'extérieur [Supposé].
+                    let outward = DVec3::from_array(r.pos_m).truncate().normalize_or_zero();
+                    let push = struck.normal;
+                    w.lean[rotor] = (push.truncate() - outward * push.z).normalize_or_zero();
                 }
                 out.changes[8 + rotor] = arm;
                 frame.add(
                     &Touch {
-                        energy: rest,
-                        point: hit.point,
-                        normal: hit.normal,
-                        speed: hit.speed,
+                        energy: struck.rest,
+                        point: struck.point,
+                        normal: struck.normal,
+                        speed: struck.speed,
                         ..Touch::default()
                     },
                     1.0,
@@ -565,8 +625,8 @@ impl Damage {
     }
 
     /// Réglage réaliste : la pale touchée est celle qui passe devant l'obstacle, et une hélice
-    /// qui tourne le frappe. Rend le dégât, l'énergie prise au rotor, et l'énergie d'approche
-    /// qui continue vers le moteur. `lever` : du moyeu au point touché.
+    /// qui tourne le frappe. Si elle casse, l'obstacle continue vers le moyeu et rencontre les
+    /// pales suivantes, voir [`Crossing`]. `lever` : du moyeu au point touché.
     fn finish_blade(
         &mut self,
         d: &DamageParams,
@@ -574,51 +634,140 @@ impl Damage {
         hit: &Hit,
         lever: DVec2,
         turning: Turning,
-    ) -> (Option<Change>, f64, f64) {
-        let shock = &mut self.shocks[rotor];
-        if hit.raw <= 0.0 {
-            shock.quiet = shock.quiet.saturating_add(1);
-            return (None, 0.0, 0.0);
-        }
+    ) -> Struck {
         let count = self.limits.blades;
-        let blades = &self.blades[rotor][..count];
-        let present = blades.iter().filter(|x| **x < 1.0).count();
-        // Angle de la pale `k` dans le corps, et écart à la direction du point touché.
-        let away = |k: usize| {
-            let angle = self.faults.phase[rotor] + TAU * k as f64 / count as f64;
-            let turn = (lever.to_angle() - angle).rem_euclid(TAU);
-            turn.min(TAU - turn)
+        let limits = self.limits.energy[rotor];
+        let phase = self.faults.phase[rotor];
+        let blades = self.blades[rotor];
+        let present = blades[..count].iter().filter(|x| **x < 1.0).count();
+        let w = &mut self.wear;
+        let (blows, crossing) = (&mut w.blade_blows[rotor], &mut w.crossings[rotor]);
+        let shock = &mut self.shocks[rotor];
+        // Fin de la traversée : ce qui était retenu pour les pales va au moteur.
+        let end = |crossing: &mut Crossing, shock: &mut Shock| {
+            *crossing = Crossing::default();
+            std::mem::take(shock).counted
         };
-        let nearest = (0..count)
-            .filter(|k| blades[*k] < 1.0)
-            .min_by(|a, b| away(*a).total_cmp(&away(*b)));
-        let Some(blade) = nearest else {
-            // Plus d'hélice : le moteur prend tout.
-            return (None, 0.0, hit.raw);
-        };
-        let mut strike = 0.0;
-        if turning.omega > 0.0 && lever.length() >= d.hub_radius_m {
+        // Énergie d'un coup de pale, pour une vitesse d'approche.
+        let blow = |speed: f64| {
             let tip = turning.omega * turning.radius;
             let between = TAU / (turning.omega * present as f64);
-            let bite = (hit.speed * between / FULL_BITE_M).min(1.0);
+            let bite = (speed * between / FULL_BITE_M).min(1.0);
             let spin = 0.5 * turning.inertia * turning.omega * turning.omega;
-            strike = (0.5 * d.blade_mass_kg / 3.0 * tip * tip * bite).min(spin);
-        }
-        let fresh = shock.energy == 0.0
-            || f64::from(shock.quiet) * 1e-3 >= d.shock_gap_s
-            || shock.blade as usize != blade;
-        if fresh {
+            (0.5 * d.blade_mass_kg / 3.0 * tip * tip * bite).min(spin)
+        };
+        let mut out = Struck::default();
+        // Pale frappée pendant ce pas, et l'énergie qu'elle reçoit.
+        let mut struck: Option<(usize, f64)> = None;
+        if hit.raw > 0.0 {
+            (out.point, out.normal, out.speed) = (hit.point, hit.normal, hit.speed);
+            // Un nouveau choc remplace la traversée en cours.
+            out.rest = end(crossing, shock);
+            // Angle de la pale `k` dans le corps, et écart à la direction du point touché.
+            let away = |k: usize| {
+                let angle = phase + TAU * k as f64 / count as f64;
+                let turn = (lever.to_angle() - angle).rem_euclid(TAU);
+                turn.min(TAU - turn)
+            };
+            let nearest = (0..count)
+                .filter(|k| blades[*k] < 1.0)
+                .min_by(|a, b| away(*a).total_cmp(&away(*b)));
+            let Some(blade) = nearest else {
+                // Plus d'hélice : le moteur prend tout.
+                out.rest += hit.raw;
+                blows
+                    .iter_mut()
+                    .for_each(|b| b.quiet = b.quiet.saturating_add(1));
+                return out;
+            };
+            if turning.omega > 0.0 && lever.length() >= d.hub_radius_m {
+                out.strike = blow(hit.speed);
+            }
+            // La pale ne prend pas plus que ce qui la rompt.
+            let had = blows[blade].live(d.shock_gap_s);
+            let taken = hit.energy.min((limits[blade][1] - had).max(0.0));
+            struck = Some((blade, hit.energy + out.strike));
+            *crossing = Crossing {
+                speed: if out.strike > 0.0 { hit.speed } else { 0.0 },
+                depth: turning.radius - d.hub_radius_m,
+                passes: 0.0,
+                angle: lever.to_angle(),
+            };
             *shock = Shock {
+                energy: hit.raw - taken,
                 blade: blade as u32,
                 ..Shock::default()
             };
+        } else if crossing.speed > 0.0 {
+            (out.point, out.normal) = crossing.place(&turning);
+            out.speed = crossing.speed;
+            crossing.depth -= crossing.speed * 1e-3;
+            if turning.omega <= 0.0 || present == 0 || crossing.depth <= 0.0 {
+                // Le moyeu est atteint, ou plus rien ne tourne.
+                out.rest = end(crossing, shock);
+            } else {
+                crossing.passes += turning.omega * 1e-3 * present as f64 / TAU;
+                let next = (1..=count)
+                    .map(|k| (shock.blade as usize + k) % count)
+                    .find(|k| blades[*k] < 1.0);
+                if let Some(blade) = next.filter(|_| crossing.passes >= 1.0) {
+                    // Un coup au plus par milliseconde.
+                    crossing.passes = (crossing.passes - 1.0).min(1.0);
+                    shock.blade = blade as u32;
+                    out.strike = blow(crossing.speed);
+                    let had = blows[blade].live(d.shock_gap_s);
+                    let counted = (d.blade_share * shock.energy).min(shock.counted);
+                    let taken = counted.min((limits[blade][1] - had).max(0.0));
+                    shock.energy -= taken;
+                    shock.counted -= taken;
+                    struck = Some((blade, counted + out.strike));
+                }
+            }
         }
-        shock.quiet = 0;
-        // La pale ne prend pas plus que ce qui la rompt.
-        let end = self.limits.energy[rotor][blade][1];
-        let taken = hit.energy.min((end - shock.energy).max(0.0));
-        shock.energy += hit.energy + strike;
-        (self.count_blade(rotor, hit), strike, hit.raw - taken)
+        // Chaque pale garde son choc 20 ms.
+        for (k, b) in blows[..count].iter_mut().enumerate() {
+            let energy = struck.filter(|(blade, _)| *blade == k).map_or(0.0, |s| s.1);
+            let Some([before, after]) = b.feed(energy, d.shock_gap_s) else {
+                continue;
+            };
+            let more = share(limits[k], after) - share(limits[k], before);
+            let was = blades[k];
+            let now = (was + more).min(1.0);
+            self.blades[rotor][k] = now;
+            out.change = (now > was).then_some(Change {
+                part: Part::Blade,
+                rotor,
+                blade: k,
+                before: was,
+                after: now,
+                energy: after,
+                point: out.point,
+                speed: out.speed,
+            });
+        }
+        let Some((blade, _)) = struck else {
+            return out;
+        };
+        let lost = self.blades[rotor][blade] >= 1.0;
+        if hit.raw > 0.0 {
+            // L'obstacle continue si la pale a cassé alors que l'hélice tournait. Ce que les
+            // autres pales peuvent encore prendre est retenu ; le reste descend tout de suite.
+            let others: f64 = (0..count)
+                .filter(|k| *k != blade && self.blades[rotor][*k] < 1.0)
+                .map(|k| (limits[k][1] - blows[k].live(d.shock_gap_s)).max(0.0))
+                .sum();
+            if lost && crossing.speed > 0.0 && others > 0.0 {
+                shock.counted = shock.energy.min(others);
+                out.rest += shock.energy - shock.counted;
+            } else {
+                *crossing = Crossing::default();
+                out.rest += std::mem::take(shock).energy;
+            }
+        } else if !lost {
+            // La pale a tenu : elle arrête l'obstacle.
+            out.rest = end(crossing, shock);
+        }
+        out
     }
 
     /// Part de poussée restante d'une hélice.
@@ -650,6 +799,15 @@ impl Damage {
             to.prop.km = from.prop.km * left;
             to.pos_m = moved(from.pos_m);
             to.motor.i0_a = from.motor.i0_a * (1.0 + BENT_SHAFT_CURRENT * self.wear.motors[i]);
+            // Une pale partie emporte son inertie : tige mince tenue au moyeu, `m·R²/3`.
+            to.j_kg_m2 = from.j_kg_m2;
+            if let Some(d) = base.damage.as_ref().filter(|_| self.is_realistic()) {
+                let radius = 0.5 * from.prop.diameter_m;
+                let whole = d.blade_mass_kg * radius * radius / 3.0;
+                let gone = self.blades(i).iter().map(|x| 1.0 - (1.0 - x).powi(3));
+                let left = from.j_kg_m2 - whole * gone.sum::<f64>();
+                to.j_kg_m2 = left.max(HUB_INERTIA_LEFT * from.j_kg_m2);
+            }
             // Hélice perdue : il ne reste que le moteur pour toucher le décor.
             let gone = self.is_realistic() && self.blades(i).iter().all(|x| *x >= 1.0);
             to.prop.diameter_m = match base.damage.as_ref().filter(|_| gone) {
@@ -759,6 +917,25 @@ impl Damage {
         }
         f.vec(&mut w.jolt);
         f.f64(&mut w.jolt_peak);
+        // Chocs des pales : énergies, puis les seize attentes, un octet chacune. Au-delà de
+        // 255 ms, bien plus que la durée d'un choc, l'attente n'a plus besoin d'être exacte.
+        let blows = w.blade_blows.as_flattened_mut();
+        blows.iter_mut().for_each(|b| f.f64(&mut b.energy));
+        for half in blows.chunks_mut(8) {
+            let mut word = half
+                .iter()
+                .rev()
+                .fold(0u64, |word, b| word << 8 | u64::from(b.quiet.min(255)));
+            f.u64(&mut word);
+            for (k, b) in half.iter_mut().enumerate() {
+                b.quiet = (word >> (8 * k)) as u32 & 255;
+            }
+        }
+        for c in &mut w.crossings {
+            for x in [&mut c.speed, &mut c.depth, &mut c.passes, &mut c.angle] {
+                f.f64(x);
+            }
+        }
     }
 }
 
@@ -769,6 +946,8 @@ struct Turning {
     /// De l'hélice neuve.
     radius: f64,
     inertia: f64,
+    /// Moyeu, dans le corps.
+    hub: DVec3,
 }
 
 fn battery(d: &DamageParams) -> Option<&Zone> {
@@ -833,7 +1012,7 @@ mod tests {
     }
 
     fn copy(from: &mut Damage, into: &mut Damage, p: &DroneParams) {
-        let mut words = [0; 128];
+        let mut words = [0; 256];
         let mut f = Fields::save(&mut words);
         from.visit(&mut f, p);
         from.visit_wear(&mut f);

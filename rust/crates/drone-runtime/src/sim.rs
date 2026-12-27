@@ -418,7 +418,18 @@ impl Sim {
     /// Sans effet si les dégâts sont désactivés.
     pub fn wear_blade(&mut self, rotor: usize, blade: usize, missing: f64) {
         self.damage.set_blade(rotor, blade, missing);
+        self.wear();
+    }
+
+    /// Drone dans son état actuel. Une pale qui part emporte son moment cinétique : le châssis
+    /// garde sa rotation.
+    fn wear(&mut self) {
+        let rate = self.state.omega_body(&self.worn);
+        let before = self.worn.rotors.each_ref().map(|r| r.j_kg_m2);
         self.damage.apply(&self.config.params, &mut self.worn);
+        if before != self.worn.rotors.each_ref().map(|r| r.j_kg_m2) {
+            self.state.set_omega_body(&self.worn, rate);
+        }
     }
 
     fn renew(&mut self, level: Level) {
@@ -619,7 +630,7 @@ impl Sim {
             }
             if done.any() {
                 let rate = self.state.omega_body(&self.worn);
-                self.damage.apply(&c.params, &mut self.worn);
+                self.wear();
                 if let Some(shift) = done.shift {
                     // Batterie partie : même rotation, autour du nouveau centre de gravité.
                     let s = &mut self.state;

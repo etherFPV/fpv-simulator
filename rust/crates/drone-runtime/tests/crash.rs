@@ -341,3 +341,141 @@ fn a_realistic_crash_survives_every_checkpoint() {
         assert!(again.checkpoint() == end, "reprise au pas {k}");
     }
 }
+
+/// Une pale qui part emporte son moment cinétique : le châssis ne reçoit aucun coup.
+#[test]
+fn losing_a_blade_does_not_kick_the_frame() {
+    let mut sim = sim(Level::Realistic, Environment::default());
+    hovering(&mut sim, 20.0);
+    let mut s = *sim.state();
+    let rate = dvec3(0.3, -0.2, 0.1);
+    s.set_omega_body(sim.worn(), rate);
+    sim.set_state(s);
+    for blade in 0..3 {
+        sim.wear_blade(2, blade, 1.0);
+        let now = sim.state().omega_body(sim.worn());
+        assert!((now - rate).length() < 1e-12, "pale {blade} : {now}");
+    }
+    assert!(sim.worn().rotors[2].j_kg_m2 < 0.25 * sim.params().rotors[2].j_kg_m2);
+}
+
+/// Sans pales, le rotor est cinq fois plus léger : le moteur monte à son régime à vide sans
+/// osciller, même à pleine commande.
+#[test]
+fn a_bare_motor_spins_up_smoothly() {
+    let mut sim = sim(Level::Realistic, Environment::default());
+    hovering(&mut sim, 50.0);
+    lose_propeller(&mut sim, 1);
+    let i = input(1.0);
+    let (mut last, mut top) = (sim.state().omega[1], 0.0f64);
+    // Changements de sens : le régime monte, puis suit la tension de la batterie, que les trois
+    // autres moteurs font varier [Mesuré : 12 en 400 pas]. Un calcul instable change de sens
+    // presque à chaque pas.
+    let (mut turns, mut rising) = (0, true);
+    for _ in 0..400 {
+        sim.advance(&i);
+        let now = sim.state().omega[1];
+        assert!(now.is_finite());
+        if (now > last) != rising && now != last {
+            (turns, rising) = (turns + 1, now > last);
+        }
+        (last, top) = (now, top.max(now));
+    }
+    assert!(turns < 40, "{turns} changements de sens");
+    // Régime à vide : KV × tension, soit au plus 2 400 tr/min/V × 25,2 V.
+    assert!(
+        top > 3_000.0 && top < 2_400.0 * 25.2 * std::f64::consts::TAU / 60.0,
+        "{top}"
+    );
+}
+
+fn wall_at(x: f32) -> World {
+    use dscol::{Instance, Material, Mesh, Scene};
+    let mesh = Mesh {
+        vertices: vec![
+            [x, -9.0, -1.0],
+            [x, 9.0, -1.0],
+            [x, 9.0, 19.0],
+            [x, -9.0, 19.0],
+        ],
+        triangles: vec![[0, 2, 1], [0, 3, 2]],
+        triangle_materials: vec![0; 2],
+    };
+    let scene = Scene {
+        materials: vec![Material {
+            id: 1,
+            restitution: 0.3,
+            friction: 0.5,
+        }],
+        meshes: vec![mesh],
+        instances: vec![Instance {
+            mesh: 0,
+            object_id: 1,
+            position: [0.0; 3],
+            rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+            scale: 1.0,
+        }],
+        ..Scene::default()
+    };
+    World::from_scene(&scene).unwrap()
+}
+
+/// Mur à plat, hélices au régime du stationnaire, commandes fixes. Les pales avant passent
+/// l'une après l'autre devant le mur : plus le choc est fort, plus il en part.
+#[test]
+fn a_wall_takes_the_blades_one_after_the_other() {
+    let after = |speed: f64| {
+        let text =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let mut sim = Sim::new(SimConfig {
+            params: DroneParams::from_toml(text).unwrap(),
+            world: wall_at(1.0),
+            env: Environment::default(),
+            wind: DVec3::ZERO,
+            start: Pose {
+                ground: DVec3::ZERO,
+                yaw: 0.0,
+            },
+            seed: 7,
+            damage: Level::Realistic,
+        });
+        sim.advance(&input(0.0));
+        // 15 cm avant le mur : le drone n'a pas le temps de s'incliner.
+        let mut s = State::new(sim.params(), dvec3(0.72, 0.0, 5.0), DQuat::IDENTITY);
+        s.omega = [1063.0; 4];
+        s.velocity = DVec3::X * speed;
+        s.set_omega_body(sim.params(), DVec3::ZERO);
+        sim.set_state(s);
+        let start = energy(&sim);
+        run(&mut sim, HOVER, 200);
+        assert!(energy(&sim) <= start, "{speed} m/s : énergie créée");
+        let front: Vec<f64> = [1, 3]
+            .iter()
+            .flat_map(|r| sim.damage().blades(*r).to_vec())
+            .collect();
+        let rear: f64 = [0, 2]
+            .iter()
+            .flat_map(|r| sim.damage().blades(*r).to_vec())
+            .sum();
+        let lost = front.iter().filter(|x| **x >= 1.0).count();
+        println!(
+            "DEGATS calcul, mur à {speed} m/s : {lost} pales avant perdues sur 6, {front:.2?}, arrière {rear:.2}, moteurs {:.2} {:.2}",
+            sim.damage().part(Part::Motor, 1),
+            sim.damage().part(Part::Motor, 3)
+        );
+        let d = sim.damage();
+        let seized = d.part(Part::Motor, 1) >= 1.0 && d.part(Part::Motor, 3) >= 1.0;
+        (lost, front.iter().sum::<f64>(), seized)
+    };
+    let speeds = [2.0, 5.0, 7.0, 10.0, 15.0, 20.0];
+    let seen = speeds.map(after);
+    // 2 m/s : aucune pale perdue. 5 m/s : une par hélice au moins. 7 et 10 m/s : deux par
+    // hélice. Au-delà le moteur se bloque au choc : l'hélice ne tourne plus, une pale seule
+    // est devant le mur.
+    assert_eq!(seen[0].0, 0);
+    assert!(seen[1].0 >= 2);
+    assert!(seen[2].0 >= 4 && seen[3].0 >= 4, "{seen:?}");
+    assert!(seen[4].2 && seen[5].2, "{seen:?}");
+    // Jamais moins de dégâts aux pales quand le choc est plus fort, jusqu'à 10 m/s.
+    assert!(seen[..4].windows(2).all(|w| w[0].1 <= w[1].1), "{seen:?}");
+}
