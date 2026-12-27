@@ -1,0 +1,59 @@
+//! Vitesse de rotation demandée par les manches, d'après le fichier de réglages Betaflight.
+
+const AXES: [&str; 3] = ["roll", "pitch", "yaw"];
+
+/// Un couple (sensibilité, super) par axe, ou les réglages d'usine.
+pub struct Rates(Option<[[f64; 2]; 3]>);
+
+impl Rates {
+    pub fn read(settings: &str) -> Result<Self, String> {
+        let get = |name: &str| {
+            let mut lines = settings.lines().filter_map(|l| l.strip_prefix("set "));
+            lines.find_map(|l| {
+                let (key, value) = l.split_once('=')?;
+                (key.trim() == name).then(|| value.trim())
+            })
+        };
+        match get("rates_type") {
+            None => return Ok(Self(None)),
+            Some("BETAFLIGHT") => {}
+            Some(other) => return Err(format!("rates_type {other} : non géré ici")),
+        }
+        let mut axes = [[0.0; 2]; 3];
+        for (axis, values) in AXES.iter().zip(&mut axes) {
+            for (kind, value) in ["rc_rate", "srate"].iter().zip(values) {
+                let name = format!("{axis}_{kind}");
+                let read = get(&name).and_then(|v| v.parse::<f64>().ok());
+                *value = read.ok_or(format!("{name} : nombre attendu"))? / 100.0;
+            }
+        }
+        Ok(Self(Some(axes)))
+    }
+
+    /// En °/s, sans expo.
+    pub fn requested(&self, axis: usize, stick: f64) -> f64 {
+        match self.0 {
+            // « Actual rates » d'usine : 70 °/s au centre, 670 au maximum.
+            None => 70.0 * stick + 600.0 * stick * stick.abs(),
+            // « Betaflight rates », sensibilité de 2 au plus.
+            Some(axes) => 200.0 * axes[axis][0] * stick / (1.0 - axes[axis][1] * stick.abs()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_rates_of_each_drone() {
+        let of = |text| Rates::read(text).unwrap();
+        let factory = of(include_str!("../../../../config/betaflight/5inch-6s.txt"));
+        assert_eq!(factory.requested(0, -1.0), -670.0);
+        let own = of(include_str!(
+            "../../../../config/betaflight/reference-5inch-6s.txt"
+        ));
+        assert!((own.requested(2, -1.0) + 533.3).abs() < 0.1);
+        assert!(Rates::read("set rates_type = KISS").is_err());
+    }
+}

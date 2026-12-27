@@ -94,7 +94,7 @@ bool FDroneSimCameraTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	for (const TCHAR* Model : { TEXT("5inch-6s"), TEXT("whoop-65-1s") })
+	for (const TCHAR* Model : { TEXT("5inch-6s"), TEXT("reference-5inch-6s"), TEXT("whoop-65-1s") })
 	{
 		TArray<uint8> Sheet;
 		FFileHelper::LoadFileToArray(Sheet, *(FPaths::ProjectDir() / TEXT("config/drones") / Model + TEXT(".toml")));

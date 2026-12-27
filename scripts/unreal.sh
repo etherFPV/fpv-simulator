@@ -5,6 +5,7 @@
 #         scripts/unreal.sh essai [options Unreal]   vol automatique, isolé, avec image et mesures
 #         scripts/unreal.sh carte PAQUET [options]   vole une carte de drone-map generate ou publish
 #         scripts/unreal.sh essai-petit              le même vol avec le petit drone caréné
+#         scripts/unreal.sh essai-reference          le même vol avec le 5 pouces de référence
 #         scripts/unreal.sh essai-interieur          le petit drone passe une porte puis sous une table
 #         scripts/unreal.sh essai-carte              crée, génère deux fois et vole la carte d'essai
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
@@ -93,6 +94,15 @@ case "${1:-}" in
     controler_vol
     grep -aq 'DRONESIM_CAMERA proche_cm=0.50 .* x_cm=1.8 z_cm=1.2' "$J/journal.txt" ||
       { echo "ÉCHEC : ce n'est pas la caméra du petit drone, voir $J" >&2; exit 1; }
+    ;;
+  essai-reference)
+    J="$RACINE/travail/unreal-reference"
+    preparer
+    vol_essai -DroneModele=reference-5inch-6s
+    grep -ahoE 'DRONESIM.*' "$J/journal.txt" || true
+    controler_vol
+    grep -aq 'DRONESIM_CAMERA .* x_cm=9.0 z_cm=5.5' "$J/journal.txt" ||
+      { echo "ÉCHEC : ce n'est pas la caméra du drone de référence, voir $J" >&2; exit 1; }
     ;;
   essai-interieur)
     preparer_cartes
@@ -207,5 +217,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,12p "$0" >&2; exit 2 ;;
+  *) sed -n 2,13p "$0" >&2; exit 2 ;;
 esac

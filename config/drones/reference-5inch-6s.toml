@@ -1,0 +1,116 @@
+# « 5 pouces de référence » (« Reference 5-inch ») : le drone des vols publiés TII Racing (Bosello et al., 2024, CC BY 4.0), à piloter.
+# NON CALÉ : poussée comparée à de vrais vols, rotations non calées. La fiche de comparaison reste
+# config/calage/tii-racing.toml. Raisons, sources et réserves : docs/etudes/2026-12-27-drone-de-reference.md.
+# Une valeur sans source ci-dessous est supposée.
+format = "drone-physics"
+schema = 1
+frame = "FLU"
+origin = "cg"               # toutes les positions partent du centre de gravité
+rho_ref_kg_m3 = 1.225       # air de référence de kf et kq
+
+[identity]
+drone_id = "etherfpv.base/reference-5inch-6s"
+drone_rev = 1
+generator = "drone-calc 0.1.0"
+sheet_blake3 = ""
+params_blake3 = "84cddb45825ad8ca35d422ad2f72505ee04355d50efa4f1b1da13009a9ac7021"
+
+[body]
+mass_kg = 0.87              # publiée, batterie comprise
+# À caler. Roulis et tangage : milieu de la mesure entre 3 et 15 Hz sur les vols (3,0 à 3,1 et 3,3 à
+# 4,0e-3). Lacet : calculé des pièces, aucune mesure sûre.
+inertia_kg_m2 = [[3.05e-3, 0.0, 0.0], [0.0, 3.65e-3, 0.0], [0.0, 0.0, 2.7e-3]]
+frame_origin_m = [0.0, 0.0, 0.0]   # origine du châssis vue du centre de gravité
+imu_pos_m = [0.0, 0.0, 0.0]
+cop_m = [0.0, 0.0, 0.0]      # centre de poussée du châssis
+cda_m2 = [0.010, 0.010, 0.023]   # x et y supposés ; z ajusté sur 24 vols, à caler
+c2_n_m_s2 = 1.0e-5
+
+[battery]
+cells = 6
+chemistry = "lipo"          # lipo ou lihv
+capacity_c = 5040.0         # 1400 mAh, liste des pièces
+usable_fraction = 0.80      # pour l'autonomie de l'atelier, sans effet en vol
+soc = [0.0, 0.05, 0.10, 0.20, 0.50, 0.80, 1.0]
+ocv_cell_v = [3.00, 3.45, 3.55, 3.62, 3.78, 4.01, 4.20]
+r0_ohm = 0.032              # pack entier, supposé comme r1 et tau1
+r1_ohm = 0.016
+tau1_s = 2.5
+electronics_w = 10.0
+esc_delay_s = 0.00025
+
+[motor.a]
+kv_rad_s_v = 211.534        # 2020 tr/min/V, publié
+r_eff_ohm = 0.168           # banc publié du même moteur et de la même hélice, comme i0, kf et kq
+i0_a = 1.6
+i_drive_max_a = 52.7        # pointe publiée du moteur, 10 s ; ESC de 55 A
+i_brake_max_a = 20.0        # supposé
+
+[prop.a]
+diameter_m = 0.1295         # 5,1 pouces
+kf_n_s2 = 1.78e-6
+kq_n_m_s2 = 2.21e-8
+lambda_n_s2_m = 4.67e-5     # ajusté sur 24 vols de ce drone, comme kh et kM : à caler
+kh_n_s2_m2 = 8.13e-3
+km_n_s2 = 5.05e-6           # constant ici, alors que le vrai moment dépend de l'avance
+v_perp_max_m_s = 25.0       # borne de v⊥ dans les termes kh et kM
+j = [-0.3, 0.0, 0.45, 0.9, 1.5]
+ct = [1.15, 1.0, 0.6, 0.0, -0.9]
+cq = [1.05, 1.0, 0.75, 0.2, -0.6]
+
+# Ordre Betaflight imposé. spin : +1 antihoraire vu de dessus.
+# j_rotor_kg_m2 : cloche du moteur et hélice, supposé. pos_m : diagonale publiée de 215 mm.
+[[rotor]]
+name = "rear_right"
+pos_m = [-0.076, -0.076, 0.0]
+spin = -1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 5.0e-6
+[[rotor]]
+name = "front_right"
+pos_m = [0.076, -0.076, 0.0]
+spin = 1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 5.0e-6
+[[rotor]]
+name = "rear_left"
+pos_m = [-0.076, 0.076, 0.0]
+spin = 1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 5.0e-6
+[[rotor]]
+name = "front_left"
+pos_m = [0.076, 0.076, 0.0]
+spin = -1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 5.0e-6
+
+# Boîtes ; le noyau crée un cylindre par rotor. Tailles des pièces imprimées publiées, hauteurs supposées.
+[[box]]                     # ordinateur et caméras, sur le châssis
+pos_m = [0.03, 0.0, 0.035]
+half_m = [0.075, 0.0215, 0.035]
+[[box]]                     # électronique et batterie dans sa cage, dessous
+pos_m = [0.0, 0.0, -0.0325]
+half_m = [0.0415, 0.027, 0.0325]
+
+[camera]                    # pour Unreal, sans effet physique
+pos_m = [0.09, 0.0, 0.055]  # publiée, ramenée dans l'axe
+tilt_rad = 0.524            # 30°, vols pilotés publiés
+fov_h_rad = 2.09            # supposé, comme les autres drones
+
+[bf_required]               # comparé aux réglages actifs ; différent = vol refusé
+mixer = "QUADX"
+yaw_motors_reversed = false
+
+[provenance]
+"body.inertia_kg_m2" = { src = "a_caler", sigma = 0.25 }
+"body.cda_m2" = { src = "suppose", sigma = 0.50 }
+"motor.a.r_eff_ohm" = { src = "calcule", sigma = 0.25 }
+"prop.a.lambda_n_s2_m" = { src = "a_caler", sigma = 0.30 }
+"prop.a.kh_n_s2_m2" = { src = "a_caler", sigma = 0.30 }
+"prop.a.km_n_s2" = { src = "a_caler", sigma = 0.50 }
+"battery.r0_ohm" = { src = "suppose", sigma = 0.35 }
