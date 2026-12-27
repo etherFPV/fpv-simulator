@@ -153,3 +153,19 @@ fn trial_hub_moment_joins_the_constant_one() {
     assert!(gap(&constant, &pitch(Hub::Grid, 0.8)) < 1e-9);
     assert!(gap(&constant, &pitch(Hub::Line, 0.6)) > 0.1);
 }
+
+/// Prédire toujours la moyenne vaut 100 % de la variation, quel que soit le poids du drone.
+#[test]
+fn the_error_without_gravity_is_judged_against_the_variation() {
+    let f = Flight::new("01a-essai", &recorded(DVec3::ZERO, false));
+    let axis: Vec<f64> = (0..f.used.len())
+        .filter(|k| f.used[*k])
+        .map(|k| f.target[2][k])
+        .collect();
+    let mean = axis.iter().sum::<f64>() / axis.len() as f64;
+    let mut six = f.target.clone();
+    six[2].iter_mut().for_each(|x| *x = mean);
+    let score = Score::new(&f, &six);
+    assert!((score.swing_percent() - 100.0).abs() < 1e-6);
+    assert!(score.percent(0, 2) < 50.0);
+}

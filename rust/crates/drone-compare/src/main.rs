@@ -65,7 +65,7 @@ fn dump(folder: &Path, f: &Flight, setup: &Setup) -> std::io::Result<()> {
 
 fn table(title: &str, scores: &[(String, Score)]) {
     println!(
-        "\n{title}\n| Vol | axe | horizontal | roulis | tangage | lacet |\n|---|---|---|---|---|---|"
+        "\n{title}\n| Vol | axe | horizontal | roulis | tangage | lacet | axe hors gravité |\n|---|---|---|---|---|---|---|"
     );
     for (name, s) in scores {
         print!(
@@ -74,10 +74,11 @@ fn table(title: &str, scores: &[(String, Score)]) {
             s.side_percent(0)
         );
         println!(
-            " {:.0} | {:.0} | {:.0} |",
+            " {:.0} | {:.0} | {:.0} | {:.1} |",
             s.percent(0, 3),
             s.percent(0, 4),
-            s.percent(0, 5)
+            s.percent(0, 5),
+            s.swing_percent()
         );
     }
 }
@@ -99,6 +100,7 @@ fn by_regime(title: &str, scores: &[(String, Score)]) {
         (3..6).for_each(|i| print!("| {:.0} ", total.percent(r, i)));
         println!("| {:.2} sur {:.1} |", total.rms(r, 2), total.real_rms(r, 2));
     }
+    println!("Axe hors gravité : {:.1} %", total.swing_percent());
 }
 
 fn run() -> Result<(), String> {
@@ -106,9 +108,14 @@ fn run() -> Result<(), String> {
     let (Some(folder), Some(file)) = (args.next(), args.next()) else {
         return Err(USAGE.into());
     };
+    println!("Code : {}", env!("CODE_VERSION"));
     let folder = PathBuf::from(folder);
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{file} : {e}"))?;
-    let mut setup = Setup::new(DroneParams::from_toml(&text).map_err(|e| e.to_string())?);
+    let drone = DroneParams::from_toml(&text).map_err(|e| e.to_string())?;
+    println!("Fiche : {file}, empreinte {}", drone.physics_hash());
+    let options: Vec<String> = std::env::args().skip(3).collect();
+    println!("Options : {}", options.join(" "));
+    let mut setup = Setup::new(drone);
     let (mut fitted, mut weights) = (Vec::new(), [1.0, 1.0, 3.0, 0.5, 0.5, 0.5]);
     let (mut control, mut only, mut dump_to) = (false, String::new(), None);
     let mut rigs: Vec<usize> = (0..RIGS).collect();
