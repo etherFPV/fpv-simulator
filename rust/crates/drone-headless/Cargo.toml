@@ -12,5 +12,6 @@ publish.workspace = true
 drone-bf-link.workspace = true
 drone-core.workspace = true
 drone-params.workspace = true
+drone-radio.workspace = true
 drone-runtime.workspace = true
 glam.workspace = true

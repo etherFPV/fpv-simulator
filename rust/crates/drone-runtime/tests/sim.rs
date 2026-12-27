@@ -8,9 +8,7 @@ fn config() -> SimConfig {
     let text = include_str!("../../../../config/drones/5inch-6s.toml");
     SimConfig {
         params: DroneParams::from_toml(text).unwrap(),
-        world: World {
-            ground_z: Some(0.0),
-        },
+        world: World::flat(0.0),
         env: Environment::default(),
         wind: DVec3::ZERO,
         start: Pose {

@@ -40,12 +40,6 @@ pub struct Inputs {
     pub env: Environment,
 }
 
-/// Décor. Un sol plan suffit avant les collisions complètes.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct World {
-    pub ground_z: Option<f64>,
-}
-
 /// Commandes gardées pour le retard de l'ESC, 2 ms au plus.
 pub(crate) const DELAY_SLOTS: usize = 8;
 

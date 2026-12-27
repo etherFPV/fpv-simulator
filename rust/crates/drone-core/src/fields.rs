@@ -104,17 +104,18 @@ impl Sensors {
     /// L'amplitude du bruit, constante, n'en fait pas partie.
     pub fn visit(&mut self, f: &mut Fields) {
         let mut seed = self.rng.get_seed();
-        for part in seed.chunks_exact_mut(8) {
-            let mut w = u64::from_le_bytes(part.try_into().expect("8 octets"));
+        for part in seed.as_chunks_mut::<8>().0 {
+            let mut w = u64::from_le_bytes(*part);
             f.u64(&mut w);
-            part.copy_from_slice(&w.to_le_bytes());
+            *part = w.to_le_bytes();
         }
         let pos = self.rng.get_word_pos();
         let (mut low, mut high) = (pos as u64, (pos >> 64) as u64);
         f.u64(&mut low);
         f.u64(&mut high);
         self.rng = ChaCha8Rng::from_seed(seed);
-        self.rng.set_word_pos(u128::from(high) << 64 | u128::from(low));
+        self.rng
+            .set_word_pos(u128::from(high) << 64 | u128::from(low));
         f.vec(&mut self.gyro);
         f.vec(&mut self.accel_sum);
         f.f64(&mut self.count);

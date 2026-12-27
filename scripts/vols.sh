@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Vols scriptés avec le vrai Betaflight, tous en même temps, chacun dans son réseau isolé.
+# Usage : scripts/vols.sh [programme drone-headless]
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PROGRAMME="${1:-rust/target/release/drone-headless}"
+DOSSIER="$PWD/travail/vols"
+rm -rf "$DOSSIER"
+mkdir -p "$DOSSIER"
+lancer() {
+  local nom="$1"
+  shift
+  timeout 100 scripts/isoler.sh "$PROGRAMME" "$@" --dossier "$DOSSIER/$nom" \
+    --journal "$DOSSIER/$nom.dsvol" >"$DOSSIER/$nom.txt" 2>&1 &&
+    "$PROGRAMME" rejeu "$DOSSIER/$nom.dsvol" >>"$DOSSIER/$nom.txt" 2>&1
+}
+declare -A PID
+lancer vol vol & PID[vol]=$!
+lancer pannes pannes & PID[pannes]=$!
+for i in 0 1 2 3 4; do
+  lancer "reapparitions-$i" reapparitions --serie "$i" & PID[reapparitions-$i]=$!
+done
+ECHEC=0
+for nom in "${!PID[@]}"; do
+  if wait "${PID[$nom]}"; then
+    echo "✔ $nom : $(tail -1 "$DOSSIER/$nom.txt")"
+  else
+    ECHEC=1
+    echo "✘ $nom" && cat "$DOSSIER/$nom.txt"
+  fi
+done
+exit "$ECHEC"

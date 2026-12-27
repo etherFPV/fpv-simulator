@@ -6,9 +6,7 @@ use glam::{DVec3, dvec3};
 use std::path::PathBuf;
 
 const WORLD_ID: [u8; 32] = [7; 32];
-const WORLD: World = World {
-    ground_z: Some(0.0),
-};
+const WORLD: World = World::flat(0.0);
 
 fn config() -> SimConfig {
     let text = include_str!("../../../../config/drones/5inch-6s.toml");
@@ -140,9 +138,7 @@ fn damage_and_wrong_world_are_reported() {
 fn a_different_physics_is_detected() {
     let (bytes, _) = recorded("physique");
     // Même journal, sol déplacé : l'état contrôlé chaque seconde ne correspond plus.
-    let moved = World {
-        ground_z: Some(-0.5),
-    };
+    let moved = World::flat(-0.5);
     let mut r = Replay::new(&bytes, moved, WORLD_ID).unwrap();
     assert!(matches!(r.run_to_end(), Err(ReplayError::Diverged { .. })));
 }

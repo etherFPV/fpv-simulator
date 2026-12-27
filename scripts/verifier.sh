@@ -36,8 +36,13 @@ for m in rust; do
   etape tests cargo nextest run --cargo-quiet --status-level slow
   if [ "$NIVEAU" = complet ]; then
     etape licences cargo deny --log-level error check licenses bans sources
+    cargo build -q --release -p drone-headless
+    # Ensemble : ces essais attendent surtout Betaflight, qui tourne en temps réel.
+    etape vols "$OLDPWD/scripts/vols.sh" "${CARGO_TARGET_DIR:-$PWD/target}/release/drone-headless" &
+    VOLS=$!
     etape sitl env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$OLDPWD/scripts/isoler.sh" \
       cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only
+    wait "$VOLS"
   fi
   popd >/dev/null
 done
