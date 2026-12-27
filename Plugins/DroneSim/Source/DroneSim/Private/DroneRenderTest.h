@@ -10,7 +10,8 @@ class FDroneRenderTest
 {
 public:
 	/** Place la caméra et retient la durée de l'image. Vrai quand la mesure est finie et écrite. */
-	bool Tick(AActor& Eye, const FBox& Scenery);
+	/** `Route` : points d'un parcours d'intérieur, en mètres, suivis en boucle ; vide dehors. */
+	bool Tick(AActor& Eye, const FBox& Scenery, const TArray<FVector>& Route);
 
 private:
 	double Start = 0;

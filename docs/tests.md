@@ -22,4 +22,6 @@ Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'es
 
 Le script affiche la durée de chaque étape et la compare au budget, puis garde un historique local dans `travail/mesures.csv`. Un dépassement avertit sans bloquer. S'il se répète trois fois : accélérer, déplacer au niveau complet ou supprimer le test le plus lent, avant d'en ajouter d'autres.
 
+`scripts/productivite.sh` réunit les historiques de toutes les copies de travail et signale les étapes qui ralentissent. À lancer en fin d'étape du projet.
+
 Une seule relecture complète par étape du projet, pas à chaque commit.

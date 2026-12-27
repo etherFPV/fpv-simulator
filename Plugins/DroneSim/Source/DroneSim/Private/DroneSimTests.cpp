@@ -1,9 +1,13 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneGeneratedMap.h"
 #include "DroneMap.h"
+#include "DronePawn.h"
 #include "DroneSimConvert.h"
+#include "DroneSimLibrary.h"
 #include "DroneSound.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -76,6 +80,36 @@ bool FDroneSimSurfaceTest::RunTest(const FString&)
 	}
 	const FVector2f Floor = DroneSim::FSurfaceAxes(FVector(0.1, 0, 0.99)).At(FVector(100, 200, 50));
 	TestEqual(TEXT("sol"), Floor, FVector2f(1, 2));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimCameraTest, "DroneSim.Vue",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Collé à un mur, dans n'importe quelle direction, on ne voit jamais derrière. */
+bool FDroneSimCameraTest::RunTest(const FString&)
+{
+	const DsApi* Api = DroneSim::Api();
+	if (!TestNotNull(TEXT("bibliothèque"), Api))
+	{
+		return false;
+	}
+	for (const TCHAR* Model : { TEXT("5inch-6s"), TEXT("whoop-65-1s") })
+	{
+		TArray<uint8> Sheet;
+		FFileHelper::LoadFileToArray(Sheet, *(FPaths::ProjectDir() / TEXT("config/drones") / Model + TEXT(".toml")));
+		DsSession* Session = nullptr;
+		DsVehicle V = {};
+		TestEqual(TEXT("session"), Api->create(nullptr, &Session), int32(DS_OK));
+		TestEqual(TEXT("fiche"), Api->set_vehicle(Session, 0, Sheet.GetData(), Sheet.Num()), int32(DS_OK));
+		TestEqual(TEXT("caméra"), Api->get_vehicle(Session, 0, &V), int32(DS_OK));
+		Api->destroy(Session);
+		// Coin du plan proche, en 4:3, le format le plus haut. Les essais de drone-core tiennent la
+		// caméra à 1,2 cm au moins sous la surface du drone.
+		const double Side = FMath::Tan(V.camera_fov_rad / 2);
+		const double Corner = ADronePawn::NearPlaneCm * FVector(1, Side, Side * 3 / 4).Size();
+		TestTrue(FString::Printf(TEXT("%s : coin à %.3f cm"), Model, Corner), V.camera_fov_rad > 0 && Corner < 1.2);
+	}
 	return true;
 }
 
@@ -161,6 +195,17 @@ bool FDroneSimSoundTest::RunTest(const FString&)
 	Sound.SetSpeeds({ 5000, 5000, 5000, 5000 });
 	Render(Sound, 1);
 	TestTrue(TEXT("à fond, sans saturer"), Sound.GetPeak() > 0.3f && Sound.GetPeak() < 1);
+	// Un petit drone tourne trois fois plus vite : même niveau en stationnaire.
+	float Hovers[2] = {};
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const double Hover = i ? 3385 : 1063;
+		FRotorSound Drone(Rate);
+		Drone.SetSpeeds({ Hover, Hover, Hover, Hover }, Hover);
+		Render(Drone, 1);
+		Hovers[i] = Drone.GetPeak();
+	}
+	TestTrue(FString::Printf(TEXT("niveaux %.3f et %.3f"), Hovers[0], Hovers[1]), Hovers[1] > 0.7f * Hovers[0] && Hovers[1] < 1.3f * Hovers[0]);
 	Sound.SetSpeeds({ NAN, 0, -0.0, 0 });
 	Render(Sound, 0.5);
 	float Rest = 0;

@@ -5,8 +5,10 @@
 
 namespace
 {
-/** Régime d'un moteur à pleine charge : 5 pouces, 6S. */
-constexpr double FullSpeed = 2800;
+/** Plein niveau à ce multiple du régime de stationnaire : 2 800 rad/s pour un 5 pouces 6S. */
+constexpr double FullOverHover = 2800.0 / 1063;
+/** Aucun moteur de drone ne tourne plus vite. */
+constexpr double Fastest = 15000;
 /** Une nouvelle valeur arrive à chaque image : ce lissage évite les crans. */
 constexpr double SmoothSeconds = 0.01;
 /** Harmoniques du passage des pales : de plus en plus faibles. */
@@ -20,18 +22,20 @@ constexpr float Level = 0.09f;
 constexpr float NearSide = 0.6f;
 }
 
-void FRotorSound::SetSpeeds(const double (&RadPerSecond)[4])
+void FRotorSound::SetSpeeds(const double (&RadPerSecond)[4], double Hover)
 {
+	Full = float(FullOverHover * FMath::Max(Hover, 1.0));
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const double Speed = FMath::Abs(RadPerSecond[i]);
-		Rotors[i].Target = FMath::IsFinite(Speed) ? float(FMath::Min(Speed, 2 * FullSpeed)) : 0.0f;
+		Rotors[i].Target = FMath::IsFinite(Speed) ? float(FMath::Min(Speed, Fastest)) : 0.0f;
 	}
 }
 
 int32 FRotorSound::OnGenerateAudio(float* Out, int32 NumSamples)
 {
 	const double Blend = 1 - FMath::Exp(-1 / (SmoothSeconds * SampleRate));
+	const double FullSpeed = Full;
 	float Highest = Peak;
 	for (int32 Sample = 0; Sample + 1 < NumSamples; Sample += 2)
 	{
@@ -84,7 +88,7 @@ ISoundGeneratorPtr UDroneSoundComponent::CreateSoundGenerator(const FSoundGenera
 	return Sound;
 }
 
-void UDroneSoundComponent::Follow(const DsSeatState& State)
+void UDroneSoundComponent::Follow(const DsSeatState& State, double Hover)
 {
 	if (!IsPlaying())
 	{
@@ -93,7 +97,7 @@ void UDroneSoundComponent::Follow(const DsSeatState& State)
 	if (Sound)
 	{
 		static const double Silence[4] = {};
-		Sound->SetSpeeds(State.running && State.phase == DS_PHASE_FLYING ? State.rotor_rad_s : Silence);
+		Sound->SetSpeeds(State.running && State.phase == DS_PHASE_FLYING ? State.rotor_rad_s : Silence, Hover);
 	}
 }
 
