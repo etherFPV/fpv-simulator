@@ -2,9 +2,9 @@ use crate::ARM_CHANNEL;
 use drone_bf_link::Fdm;
 use drone_core::{
     Environment, Fields, Impact, Inputs, SUBSTEP_S, SensorFrame, SensorNoise, Sensors, State,
-    Touches, World, step, step_touching,
+    Touches, World, brake_rotor, step, step_faulty, step_touching,
 };
-use drone_damage::{Change, Damage, Level};
+use drone_damage::{Change, Damage, Level, MAX_CHANGES};
 use drone_params::DroneParams;
 use glam::{DQuat, DVec3};
 use std::fmt;
@@ -92,8 +92,8 @@ pub struct TickOutput {
     pub impact: Option<Impact>,
     /// Somme des impulsions normales du pas, N·s.
     pub impulse: f64,
-    /// Hélices abîmées pendant ce pas.
-    pub damage: [Option<Change>; 4],
+    /// Pièces abîmées pendant ce pas.
+    pub damage: [Option<Change>; MAX_CHANGES],
     /// L'état calculé n'était plus un nombre : le drone est revenu au départ.
     pub unstable: bool,
 }
@@ -119,6 +119,12 @@ pub enum SimCommand {
     Damage(Level),
     /// Voir [`Sim::repair`]. Ignoré si c'est refusé.
     Repair,
+    /// Voir [`Sim::wear_blade`].
+    WearBlade {
+        rotor: u8,
+        blade: u8,
+        missing: f64,
+    },
 }
 
 /// Mots d'un point de reprise.
@@ -193,11 +199,20 @@ pub struct Sim {
 }
 
 /// Chocs d'un pas.
-#[derive(Default)]
 struct Shocks {
     strongest: Option<Impact>,
     impulse: f64,
-    damage: [Option<Change>; 4],
+    damage: [Option<Change>; MAX_CHANGES],
+}
+
+impl Default for Shocks {
+    fn default() -> Self {
+        Self {
+            strongest: None,
+            impulse: 0.0,
+            damage: [None; MAX_CHANGES],
+        }
+    }
 }
 
 /// Rotation montrée à Betaflight, de l'ancienne attitude vers le départ.
@@ -255,6 +270,11 @@ impl Sim {
         &self.config.params
     }
 
+    /// Le drone dans son état actuel, dégâts compris.
+    pub fn worn(&self) -> &DroneParams {
+        &self.worn
+    }
+
     pub fn phase(&self) -> Phase {
         self.phase
     }
@@ -292,6 +312,11 @@ impl Sim {
             SimCommand::Repair => {
                 let _ = self.repair();
             }
+            SimCommand::WearBlade {
+                rotor,
+                blade,
+                missing,
+            } => self.wear_blade(rotor.into(), blade.into(), missing),
         }
     }
 
@@ -306,7 +331,10 @@ impl Sim {
     pub fn restore(&mut self, checkpoint: &Checkpoint) {
         let mut words = *checkpoint;
         self.visit(&mut Fields::load(&mut words));
+        // Les défauts se recalculent ; l'élan des balourds, lui, vient du point de reprise.
+        let carried = self.damage.faults().carried;
         self.damage.apply(&self.config.params, &mut self.worn);
+        self.damage.faults_mut().carried = carried;
     }
 
     fn visit(&mut self, f: &mut Fields) {
@@ -341,6 +369,7 @@ impl Sim {
         let mut level = self.next_level as u64;
         f.u64(&mut level);
         self.next_level = Level::from_index(level).unwrap_or_default();
+        self.damage.visit_wear(f);
     }
 
     pub fn damage(&self) -> &Damage {
@@ -364,8 +393,7 @@ impl Sim {
 
     pub fn is_still(&self) -> bool {
         let s = &self.state;
-        s.velocity.length() <= STILL_MPS
-            && s.omega_body(&self.config.params).length() <= STILL_RAD_S
+        s.velocity.length() <= STILL_MPS && s.omega_body(&self.worn).length() <= STILL_RAD_S
     }
 
     /// Nouveau réglage, suivi à la prochaine réapparition.
@@ -386,9 +414,35 @@ impl Sim {
         Ok(())
     }
 
+    /// Panne imposée, pour un essai ou une leçon : la pale perd cette fraction, même en vol.
+    /// Sans effet si les dégâts sont désactivés.
+    pub fn wear_blade(&mut self, rotor: usize, blade: usize, missing: f64) {
+        self.damage.set_blade(rotor, blade, missing);
+        self.wear();
+    }
+
+    /// Drone dans son état actuel. Une pale qui part emporte son moment cinétique : le châssis
+    /// garde sa rotation.
+    fn wear(&mut self) {
+        let rate = self.state.omega_body(&self.worn);
+        let before = self.worn.rotors.each_ref().map(|r| r.j_kg_m2);
+        self.damage.apply(&self.config.params, &mut self.worn);
+        if before != self.worn.rotors.each_ref().map(|r| r.j_kg_m2) {
+            self.state.set_omega_body(&self.worn, rate);
+        }
+    }
+
     fn renew(&mut self, level: Level) {
+        // Batterie éjectée : le centre de gravité revient à sa place, le drone ne bouge pas.
+        let rate = self.state.omega_body(&self.worn);
+        let back = self.worn.rotors[0].pos_m;
         self.damage.renew(&self.config.params, level);
         self.damage.apply(&self.config.params, &mut self.worn);
+        let back = DVec3::from_array(back) - DVec3::from_array(self.worn.rotors[0].pos_m);
+        if back != DVec3::ZERO {
+            self.state.position += self.state.attitude * back;
+            self.state.set_omega_body(&self.worn, rate);
+        }
     }
 
     /// Prudent : vrai dès qu'un moteur tourne ou que l'interrupteur est levé.
@@ -539,7 +593,10 @@ impl Sim {
         let c = &self.config;
         for _ in 0..SUBSTEPS {
             let (s, i, dt) = (&mut self.state, &self.inputs, SUBSTEP_S);
-            let report = if fragile {
+            let report = if self.damage.level() == Level::Realistic {
+                let (touches, faults) = (&mut self.touches, self.damage.faults_mut());
+                step_faulty(s, &self.worn, i, &c.world, dt, touches, faults)
+            } else if fragile {
                 step_touching(s, &self.worn, i, &c.world, dt, &mut self.touches)
             } else {
                 step(s, &self.worn, i, &c.world, dt)
@@ -551,7 +608,7 @@ impl Sim {
                 self.damage.absorb(&c.params, &self.touches);
             }
             shocks.impulse += report.impulse;
-            self.sensors.accumulate(&c.params, &self.state, SUBSTEP_S);
+            self.sensors.accumulate(&self.worn, &self.state, SUBSTEP_S);
             if let Some(i) = report.impact
                 && shocks.strongest.is_none_or(|s| i.impulse > s.impulse)
             {
@@ -559,9 +616,28 @@ impl Sim {
             }
         }
         if fragile {
-            shocks.damage = self.damage.finish_step(&c.params);
-            if shocks.damage.iter().any(Option::is_some) {
-                self.damage.apply(&c.params, &mut self.worn);
+            let done = self.damage.finish_step(&c.params, &self.state.omega);
+            shocks.damage = done.changes;
+            // L'obstacle qui arrête une pale freine le rotor et tire sur le drone.
+            for (rotor, strike) in done.strikes.iter().enumerate() {
+                brake_rotor(
+                    &mut self.state,
+                    &self.worn,
+                    rotor,
+                    strike.energy,
+                    strike.point,
+                );
+            }
+            if done.any() {
+                let rate = self.state.omega_body(&self.worn);
+                self.wear();
+                if let Some(shift) = done.shift {
+                    // Batterie partie : même rotation, autour du nouveau centre de gravité.
+                    let s = &mut self.state;
+                    s.position += s.attitude * shift;
+                    s.velocity += s.attitude * rate.cross(shift);
+                    s.set_omega_body(&self.worn, rate);
+                }
             }
         }
         Some(shocks)

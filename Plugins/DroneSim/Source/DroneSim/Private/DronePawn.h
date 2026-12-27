@@ -60,6 +60,10 @@ private:
 	int32 Photos = 0;
 	bool bCaptured = false;
 	double DemoEnd = 0;
+	/** Altitude du départ, chocs déjà vus, et premier choc en vol : contre le décor, pas une chute au sol. */
+	double DemoGround = 0;
+	int32 SeenImpacts = 0;
+	bool bWallHit = false;
 	/** Présent avec l'option -DroneLatence. */
 	TUniquePtr<FDroneLatency> Latency;
 	/** Présent avec l'option -DroneRendu. */
