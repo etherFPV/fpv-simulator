@@ -99,6 +99,12 @@ pub fn document(d: &Document) -> Vec<MapError> {
     see(ensure(readable, "name", || {
         "doit avoir 1 à 64 caractères affichables".into()
     }));
+    // Rendu à un agent comme une valeur : pas de texte libre.
+    let number = |p: &str| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
+    let version = d.engine.split('.').count() == 3 && d.engine.split('.').all(number);
+    see(ensure(version, "engine", || {
+        "doit être un numéro comme 1.2.0".into()
+    }));
     for (k, size) in d.size_m.into_iter().enumerate() {
         see(bounded("map", &format!("size_m[{k}]"), size, ""));
     }
@@ -358,6 +364,15 @@ fn retouch(o: &Override, terrain: &str, path: &str) -> Result {
     )?;
     ensure(o.op != Op::Add || o.expect.is_none(), &at("expect"), || {
         "n'a pas de sens pour un ajout".into()
+    })?;
+    // La forme rendue par `Object::fingerprint`.
+    let print = |text: &String| {
+        let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+        let digits = text.strip_prefix("b3:");
+        digits.is_some_and(|d| d.len() == 32 && d.bytes().all(hex))
+    };
+    ensure(o.expect.as_ref().is_none_or(print), &at("expect"), || {
+        "doit être une empreinte donnée par la liste des objets".into()
     })?;
     for x in o.offset_m.into_iter().flatten() {
         bounded("override", "offset_m", x, &parent)?;
