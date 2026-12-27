@@ -76,6 +76,7 @@ license = "CC-BY-4.0"
 | Titres dans `[[content]]`, pour tous les genres | Un menu liste tout sans connaître chaque format | Les lire dans chaque fichier |
 | Ouverture : liste, tailles et noms. Empreinte au chargement du contenu | Démarrage rapide même avec de gros paquets futurs | Tout contrôler à l'ouverture : un appel |
 | `category`, `languages`, `installed_bytes`, `[requires]`, `[[dependency]]`, `[unreal]` et `[signature]` ne sont pas lus : champ inconnu, donc refus | Un champ accepté sans effet ferait croire à un contrôle | Les ajouter avec leur module ; `schema = 1` reste modifiable tant qu'aucune extension n'est publiée |
+| « Tout est un module déclaré » : modules compilés, activés par des données, appelés dans un ordre fixe. Pas de registre dynamique ni de greffon de code | Audit du modèle Cordis : services, dépendances et retrait propre se transposent ; rechargement en vol et ordre variable casseraient le rejeu exact | Un registre : 400 à 800 lignes estimées |
 | Dans l'API C, un genre est un texte (`"drone"`, `"map"`) | Un genre nouveau ne change ni l'en-tête ni la version | Une constante par genre |
 
 ## Contradictions relevées
@@ -115,7 +116,7 @@ license = "CC-BY-4.0"
 - [ ] `ENGINE` et `engine` de `maps/tests/*.json` concordent ; `piece.json` est dans sa forme finale.
 - [ ] Liste des fiches de `config/drones/` et de leurs lecteurs, dont l'outil du calage : `git grep -n 'config/\(drones\|betaflight\)'`. Une fiche de mesure, comme celle du drone de référence du calage, n'entre pas dans la base.
 - [ ] Noter le `params_blake3` de chaque fiche et les `map_hash` de `anneau-10`, `bando` et `piece` : ce sont les valeurs attendues des tâches 1 et 4.
-- [ ] `IDroneUiBackend` choisit encore par rang dans une liste : la liaison des menus devra convertir ce rang en identifiant, et enregistrer l'identifiant.
+- [ ] `IDroneUiBackend` choisit encore par rang dans une liste : la liaison des menus devra convertir ce rang en identifiant, et enregistrer l'identifiant. Un identifiant enregistré mais absent s'affichera « manquant », au lieu de revenir au premier de la liste.
 
 ### Tâche 1 : `content-id`, règle unique
 `rust/crates/content-id/src/lib.rs` :
@@ -250,12 +251,12 @@ int32_t (*open_map)(const DsCatalog *c, const char *id, DsPackage **out, char *e
 - [ ] `essai`, `essai-petit`, `essai-carte` et `essai-interieur` réussissent comme avant. `-DroneModele=absent` : message, aucun Betaflight lancé.
 
 ### Fin
-- [ ] Recette ci-dessous recopiée en tête de `catalog.rs`.
+- [ ] Recette « genre de contenu » recopiée en tête de `catalog.rs`, contrat « module de vol » en tête de `sim.rs`.
 - [ ] `scripts/verifier.sh complet`, une relecture indépendante, demande de fusion.
 
 ## Ajouter un genre de contenu
 Exemple de la météo, dont la crate propriétaire (`weather`) lit déjà un texte et ne dépend pas de `drone-runtime` :
-1. `catalog.rs` : une ligne dans `KINDS` avec `"weather"`, et une méthode `weather(&self, id)` qui passe les octets contrôlés au lecteur de la crate et vérifie que son `id` court est celui du manifeste.
+1. `catalog.rs` : une ligne dans `KINDS` avec `"weather"`, et une méthode `weather(&self, id)` qui passe les octets contrôlés au lecteur de la crate et vérifie que son `id` court, s'il en a un, est celui du manifeste.
 2. Fichiers dans `data/weather/`, un `[[content]]` par contenu, puis `drone-headless contenu … --sceller`.
 3. API C : une fonction du module, qui reçoit le catalogue et un identifiant.
 4. Un essai : contenu lu, et identifiant intérieur faux refusé.
@@ -264,11 +265,34 @@ La liste, les titres, les empreintes et `DsContent` ne changent pas. Un contenu 
 
 | Module | Genre | Reste à faire dans son plan |
 |---|---|---|
-| Météo, mondes | `weather`, `world` | Déclarer `calme` et `terre` ; `load_weather` par identifiant |
-| Modes, leçons | `mode`, `lesson` | Déclarer `ecole-5p` et `terrain-ecole` ; record lié à la version majeure de la physique |
+| Météo, mondes | `weather`, `world` | Déclarer `calme` et `terre` ; `load_weather` par identifiant. `load_world` et `load_weather` gardent chacun un choix, combinés à `start` : l'ordre des appels ne change pas l'air. Vent par rotor au journal |
+| Modes, leçons | `mode`, `lesson` | Mêmes règles au vol et au rejeu : les portiques sont aujourd'hui suivis hors de `Sim`. Déclarer `ecole-5p` et `terrain-ecole` ; record lié à la version majeure de la physique |
 | Atelier | `drone` | Écrire `local/<id>` et décider comment `local` entre dans la liste |
 | Examen | `theory` | Extension distincte `etherfpv.telepilote-fr`, après relecture du contenu |
 | Menus reliés au jeu | aucun | Lire `GetContents()`. Masse, nombre d'éléments, « calé » et description de carte ne sont pas encore donnés par l'API |
+
+## Ajouter un module de vol
+Un contenu (ci-dessus) est une donnée. Un module de vol est du code compilé avec le jeu, qui agit pendant le vol : météo, règles d'un mode, dégâts. Les dégâts suivent déjà ce contrat et servent de modèle.
+
+1. **Absent, il ne change rien** : `Option` dans `SimConfig` ; à `None`, vol identique au bit près. Un essai le prouve.
+2. **Place fixe** : son appel est écrit dans `Sim::simulate`, à un endroit choisi et commenté. Jamais d'ordre d'inscription.
+3. **État dans `visit`** : tout ce qui change pendant le vol entre dans le point de reprise.
+4. **Demandes par `SimCommand`**, donc écrites au journal ; résultats par `EventKind`.
+5. **Journal complet** : données, graine et version de la physique suffisent au rejeu, sans le catalogue.
+6. **Ni fichier ni catalogue pendant le vol** : tout est résolu et contrôlé à `start`. Une référence absente refuse le départ en la nommant.
+7. **Fin de session** : tout est libéré avec elle.
+
+Exemple de la météo :
+```rust
+// crate weather : calcul pur
+impl Weather {
+    pub fn new(scenario: Scenario, seed: u64) -> Self;
+    pub fn step(&mut self, at: &[DVec3; 5]) -> [DVec3; 5];   // corps et quatre rotors
+    pub fn visit(&mut self, fields: &mut Fields);
+}
+// drone-runtime
+pub struct SimConfig { /* … */ pub weather: Option<Weather> }
+```
 
 ## Hors étape : ce qui évite de se bloquer
 | Sujet | Garantie |
