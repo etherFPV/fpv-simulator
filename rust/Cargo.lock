@@ -777,6 +777,7 @@ dependencies = [
  "doc-store",
  "drone-params",
  "dscol",
+ "glam",
  "gltf",
  "libc",
  "map-check",

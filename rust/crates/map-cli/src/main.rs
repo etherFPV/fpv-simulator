@@ -371,7 +371,7 @@ fn run(a: &Args) -> Result<String, Refusal> {
             let read = |path: &str| bytes(path, module::MAX_FILE);
             let (visual, proxy) = (read(visual)?, read(&proxy)?);
             let folder = open()?.modules()?;
-            let id = module::store(&folder, &visual, &proxy, rights, module::no_measure)?;
+            let id = module::store(&folder, &visual, &proxy, rights, module::measured)?;
             format!("{id}\n")
         }
         ["module", "list"] => {

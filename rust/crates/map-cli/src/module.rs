@@ -35,6 +35,8 @@ pub struct Rights {
 pub struct Gap {
     pub visual_to_proxy_m: f64,
     pub proxy_to_visual_m: f64,
+    /// Point le plus éloigné de l'autre maillage.
+    pub worst_at_m: [f64; 3],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -259,11 +261,19 @@ fn affordable(proxy: &[Triangle]) -> Result<()> {
 /// Mesure de l'écart, tenue par `map-check`.
 pub type Measure = fn(&[Triangle], &[Triangle]) -> Result<Gap>;
 
-/// Tant que `map-check` ne sait pas mesurer l'écart, aucun modèle n'entre.
-pub fn no_measure(_: &[Triangle], _: &[Triangle]) -> Result<Gap> {
-    Err(invalid(
-        "le contrôle des 5 cm entre visuel et collision n'est pas encore installé",
-    ))
+pub fn measured(visual: &[Triangle], proxy: &[Triangle]) -> Result<Gap> {
+    let points = |list: &[Triangle]| -> Vec<_> {
+        list.iter()
+            .map(|t| t.map(glam::DVec3::from_array))
+            .collect()
+    };
+    let gap = map_check::module_gap(&points(visual), &points(proxy));
+    let gap = gap.map_err(|e| invalid(e.to_string()))?;
+    Ok(Gap {
+        visual_to_proxy_m: gap.visual_to_proxy_m,
+        proxy_to_visual_m: gap.proxy_to_visual_m,
+        worst_at_m: gap.worst_at.to_array(),
+    })
 }
 
 /// Contrôle et range un modèle. Rend son empreinte ; un second ajout identique ne change rien.
@@ -282,10 +292,11 @@ pub fn store(
     // Chaque sens à part : `max` cacherait un écart qui n'est pas un nombre.
     let close = |m: f64| (0.0..=MAX_GAP_M).contains(&m);
     if !(close(gap.visual_to_proxy_m) && close(gap.proxy_to_visual_m)) {
+        let [x, y, z] = gap.worst_at_m;
         let [a, b] = [gap.visual_to_proxy_m, gap.proxy_to_visual_m].map(|m| m * 100.0);
         return Err(invalid(format!(
             "visuel et collision diffèrent : {a:.1} cm du visuel au proxy, {b:.1} cm du proxy au \
-             visuel, 5 cm au plus"
+             visuel, 5 cm au plus ; au pire en x {x:.2}, y {y:.2}, z {z:.2} m"
         )));
     }
     let mut hash = blake3::Hasher::new();
@@ -444,6 +455,7 @@ mod tests {
         Ok(Gap {
             visual_to_proxy_m: 0.0,
             proxy_to_visual_m: 0.05,
+            worst_at_m: [0.0; 3],
         })
     };
 
@@ -615,26 +627,47 @@ mod tests {
                 Ok(Gap {
                     visual_to_proxy_m: 0.051,
                     proxy_to_visual_m: 0.0,
+                    worst_at_m: [0.0; 3],
                 })
             },
             |_, _| {
                 Ok(Gap {
                     visual_to_proxy_m: 0.0,
                     proxy_to_visual_m: 0.051,
+                    worst_at_m: [0.0; 3],
                 })
             },
             |_, _| {
                 Ok(Gap {
                     visual_to_proxy_m: 0.0,
                     proxy_to_visual_m: f64::NAN,
+                    worst_at_m: [0.0; 3],
                 })
             },
         ];
         for measure in wide {
             assert!(store(&dir, &file, &file, rights(), measure).is_err());
         }
-        assert!(store(&dir, &file, &file, rights(), no_measure).is_err());
         assert!(!dir.exists(), "rien ne s'écrit avant la fin des contrôles");
+    }
+
+    /// La vraie mesure : un proxy à 2 cm entre, à 8 cm il est refusé et l'endroit est dit.
+    #[test]
+    fn a_shifted_proxy_enters_only_within_the_limit() {
+        let dir = folder("decale");
+        let visual = witness(|_| {});
+        let shifted = |by: f64| witness(|d| d["nodes"][0]["translation"] = json!([0, 0, by]));
+        let add = |by: f64| store(&dir, &visual, &shifted(by), rights(), measured);
+        let id = add(0.02).unwrap();
+        let gap = load(&dir.join(id)).unwrap().gap;
+        assert!((0.0199..0.03).contains(&gap.visual_to_proxy_m), "{gap:?}");
+        let e = add(0.08).unwrap_err().to_string();
+        assert!(
+            e.contains("diffèrent : 8.") && e.contains("au pire en x"),
+            "{e}"
+        );
+        assert_eq!(list(&dir).unwrap().len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Un proxy aussi fin qu'un visuel ralentirait la physique.

@@ -83,7 +83,9 @@ drone-map module add mur.glb --proxy mur-collision.glb --licence CC0-1.0 --sourc
 drone-map module list
 ```
 
-Réservé à l'humain : le serveur pour agents IA n'a pas cet outil. Le modèle et sa collision doivent se ressembler à 5 cm près, dans les deux sens. **Cette mesure n'est pas encore branchée : d'ici là, tout ajout est refusé.**
+Réservé à l'humain : le serveur pour agents IA n'a pas cet outil. Le modèle et sa collision doivent se ressembler à 5 cm près, dans les deux sens. La mesure ne donne jamais moins que le vrai écart. Un refus dit où il est le plus grand.
+
+Pour qu'un modèle passe : sur les grandes faces planes, collision confondue avec le visuel. Une grande façade plate très découpée, à 3 cm de sa collision, est refusée car trop longue à mesurer.
 
 - Licences : CC0-1.0, CC-BY-4.0 (avec `--auteur`), MIT, Apache-2.0. Les adresses d'Epic, Fab et Quixel sont refusées. Le programme ne reconnaît pas un fichier copié ailleurs : vérifier la source reste à votre charge.
 - Fichier `.glb` seul, en triangles, sans compression, animation ni squelette, 64 Mio et 200 000 triangles au plus. Unité : le mètre.
