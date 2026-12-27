@@ -48,7 +48,7 @@ impl Flight {
         None
     }
 
-    fn last(&mut self) -> Snapshot {
+    pub fn last(&mut self) -> Snapshot {
         *self.session.snapshot()
     }
 

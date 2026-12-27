@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "id": "maison-controle",
+  "name": "Maison en huit",
+  "seed": 3,
+  "engine": "1.2.0",
+  "size_m": [10, 6],
+  "profile": "standard",
+  "layers": [
+    {
+      "id": "sol",
+      "gen": "terrain.flat"
+    },
+    {
+      "id": "maison",
+      "gen": "building.interior",
+      "params": {
+        "size_m": [10, 6],
+        "ceiling_m": 2.6,
+        "rooms": [
+          [
+            "living",
+            "kitchen"
+          ]
+        ],
+        "furniture": 1
+      }
+    }
+  ],
+  "course": {
+    "laps": 3,
+    "target_lap_s": 8,
+    "v_max_mps": 3,
+    "start": {
+      "xy_m": [0.9, 4.6],
+      "yaw_deg": 0
+    },
+    "elements": [
+      {
+        "id": "porte",
+        "kind": "gate",
+        "xy_m": [3.854, 4.688],
+        "center_height_m": 1.1,
+        "width_m": 0.8,
+        "opening_height_m": 2,
+        "yaw_deg": 0
+      },
+      {
+        "id": "c1",
+        "kind": "waypoint",
+        "xy_m": [6.5, 4.2],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "c2",
+        "kind": "waypoint",
+        "xy_m": [8, 2.8],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "c3",
+        "kind": "waypoint",
+        "xy_m": [6.8, 1.6],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "c4",
+        "kind": "waypoint",
+        "xy_m": [5.6, 3.0],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "s1",
+        "kind": "waypoint",
+        "xy_m": [2.2, 4.5],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "s2",
+        "kind": "waypoint",
+        "xy_m": [0.9, 3.2],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "s3",
+        "kind": "waypoint",
+        "xy_m": [1.9, 2.0],
+        "center_height_m": 1.5
+      },
+      {
+        "id": "s4",
+        "kind": "waypoint",
+        "xy_m": [2.7, 3.2],
+        "center_height_m": 1.5
+      }
+    ],
+    "passes": [
+      {
+        "use": "porte"
+      },
+      {
+        "use": "c1"
+      },
+      {
+        "use": "c2"
+      },
+      {
+        "use": "c3"
+      },
+      {
+        "use": "c4"
+      },
+      {
+        "use": "porte",
+        "direction": "backward"
+      },
+      {
+        "use": "s1"
+      },
+      {
+        "use": "s2"
+      },
+      {
+        "use": "s3"
+      },
+      {
+        "use": "s4"
+      }
+    ],
+    "finish": 0
+  }
+}
