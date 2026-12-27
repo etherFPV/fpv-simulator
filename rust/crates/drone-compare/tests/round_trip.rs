@@ -130,3 +130,26 @@ fn balance_and_mass_are_found_for_their_own_rig_only() {
     assert!((found.load[3] - load).abs() < 2e-3, "{}", found.load[3]);
     assert!((0..6).all(|i| error(&found, i) < 1.0));
 }
+
+/// La forme essayée agit sur le tangage, et J₀ très grand redonne kM constant.
+#[test]
+fn trial_hub_moment_joins_the_constant_one() {
+    use drone_compare::replay::Hub;
+    let f = Flight::new("01a-essai", &recorded(DVec3::ZERO, false));
+    let pitch = |hub: Hub, j0: f64| {
+        let mut setup = Setup::new(drone());
+        (setup.hub, setup.j0) = (hub, j0);
+        replay(&f, &setup).six[4].clone()
+    };
+    let gap = |a: &[f64], b: &[f64]| {
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max)
+    };
+    let constant = pitch(Hub::Constant, 0.8);
+    // La borne à 1 rend les deux égales pour J < 0 ; ailleurs l'écart suit 1/J₀.
+    assert!(gap(&constant, &pitch(Hub::Line, 1e9)) < 1e-6);
+    assert!(gap(&constant, &pitch(Hub::Grid, 0.8)) < 1e-9);
+    assert!(gap(&constant, &pitch(Hub::Line, 0.6)) > 0.1);
+}

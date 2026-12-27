@@ -1,7 +1,7 @@
 //! `drone-compare <dossier des CSV> <fiche du drone> [options]`
 use drone_compare::fit::{SimpleLaw, fit, parallel};
 use drone_compare::flight::{Flight, RIGS, Raw, is_control};
-use drone_compare::replay::{Setup, drift, replay};
+use drone_compare::replay::{Hub, Setup, drift, replay};
 use drone_compare::score::{REGIMES, Score};
 use drone_params::DroneParams;
 use std::io::Write as _;
@@ -12,6 +12,8 @@ const USAGE: &str = "Usage : drone-compare <dossier des CSV TII> <fiche.toml> [o
   --fit nom,nom,...   ajuste des réglages sur les vols de calage ; `cg`, `delay` et `load` : un par montage
   --weights a,b,...   poids des six grandeurs : avant, gauche, axe, roulis, tangage, lacet
   --control           mesure les vols de contrôle, sinon ceux de calage
+  --hub forme         essai : const, j (1 − J/J₀), ct ou table, multiplie kM
+  --rigs 0,1,2,3      ne garde que ces montages
   --only texte        ne garde que les vols dont le nom contient ce texte
   --dump dossier      écrit mesure et modèle en CSV, un instant sur dix";
 
@@ -109,6 +111,7 @@ fn run() -> Result<(), String> {
     let mut setup = Setup::new(DroneParams::from_toml(&text).map_err(|e| e.to_string())?);
     let (mut fitted, mut weights) = (Vec::new(), [1.0, 1.0, 3.0, 0.5, 0.5, 0.5]);
     let (mut control, mut only, mut dump_to) = (false, String::new(), None);
+    let mut rigs: Vec<usize> = (0..RIGS).collect();
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} : valeur absente"));
         let number = |x: &str| {
@@ -143,6 +146,21 @@ fn run() -> Result<(), String> {
                 weights = v.try_into().map_err(|_| "six poids attendus")?;
             }
             "--control" => control = true,
+            "--hub" => {
+                setup.hub = match value()?.as_str() {
+                    "const" => Hub::Constant,
+                    "j" => Hub::Line,
+                    "ct" => Hub::Thrust,
+                    "table" => Hub::Grid,
+                    x => return Err(format!("forme « {x} » inconnue")),
+                }
+            }
+            "--rigs" => {
+                rigs = value()?
+                    .split(',')
+                    .map(|r| r.parse().map_err(|_| format!("montage « {r} » inconnu")))
+                    .collect::<Result<Vec<usize>, _>>()?;
+            }
             "--only" => only = value()?,
             "--dump" => dump_to = Some(PathBuf::from(value()?)),
             _ => return Err(format!("« {a} » inconnu\n{USAGE}")),
@@ -155,7 +173,8 @@ fn run() -> Result<(), String> {
     let loaded = parallel(&chosen, |n| {
         Raw::read_tii(&folder, n).map(|r| Flight::new(n, &r))
     });
-    let flights = loaded.into_iter().collect::<Result<Vec<_>, _>>()?;
+    let mut flights = loaded.into_iter().collect::<Result<Vec<_>, _>>()?;
+    flights.retain(|f| rigs.contains(&f.rig));
     let (held, seen): (Vec<&Flight>, Vec<&Flight>) =
         flights.iter().partition(|f| is_control(&f.name));
     if !fitted.is_empty() {
