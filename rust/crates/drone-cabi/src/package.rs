@@ -207,7 +207,7 @@ mod tests {
 
         // Une carte livrée, dont on remplace le décor et les empreintes.
         let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let good = maps.join("data/maps/piece/1.0.0.dsmap");
+        let good = maps.join("data/maps/piece/1.1.0.dsmap");
         let dir = std::env::temp_dir().join(format!("drone-cabi-{}.dsmap", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();

@@ -331,7 +331,7 @@ fn course(document: &Document, gates: Vec<Gate>, ground: &Ground) -> Course {
 
 fn refused(e: DscolError, names: &Objects) -> MapError {
     match e {
-        DscolError::TooDense { objects, count } => {
+        DscolError::TooDense { objects, count, .. } => {
             let keys: Vec<_> = objects
                 .iter()
                 .filter_map(|id| names.get(id))

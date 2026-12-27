@@ -143,12 +143,19 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	for (const FDroneContent& One : Contents)
 	{
-		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.0.0") && !One.bCalibrated);
+		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.1.0") && !One.bCalibrated);
 		if (One.Kind == TEXT("map"))
 		{
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
 			Map->Load(One.Id, Catalog);
 			TestTrue(*(One.Id + Map->GetError()), Map->GetView() && One.Id == UTF8_TO_TCHAR(Map->GetView()->content_id));
+			// Le bout arrondi d'un poteau, touché par le simulateur, se voit aussi.
+			for (uint32 i = 0; Map->GetView() && i < Map->GetView()->map.capsule_count; ++i)
+			{
+				const DsCapsule& Rod = Map->GetView()->map.capsules[i];
+				const double Gap = Map->DistanceToSurface(DroneSim::ToUnreal(Rod.ends_m[0]) + FVector(0, 0, 100 * Rod.radius_m));
+				TestTrue(FString::Printf(TEXT("%s, bout %u invisible à %.1f cm"), *One.Id, i, Gap), Gap <= 5);
+			}
 			Map->Destroy();
 		}
 	}

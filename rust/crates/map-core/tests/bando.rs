@@ -625,6 +625,51 @@ fn a_buried_cable_and_a_repeated_field_are_refused() {
     assert!(Document::from_json(&twice).is_err());
 }
 
+/// Une colline entre deux ancrages, câble tendu ou presque : l'endroit et la profondeur sont dits.
+#[test]
+fn a_cable_through_a_hill_is_refused() {
+    let hills =
+        json!({ "id": "sol", "gen": "terrain.noise", "params": { "amp_m": 8, "scale_m": 40 } });
+    let (mut refused, mut accepted) = (0, 0);
+    let b = made(&map(hills.clone(), &[]));
+    for k in 0..12 {
+        let y = 5.0 + f64::from(k) * 7.0;
+        let sag = [0.0, 0.1][k as usize % 2];
+        let line = |points: Value| line(json!({ "points": points, "sag_m": sag, "poles": false }));
+        let far = json!([[2.0, y, 3.0], [118.0, y, 3.0]]);
+        let ends = [2.0, 118.0].map(|x| ground(&b, x, y) + 3.0);
+        // Tous les mètres, par le maillage affiché.
+        let depth = (0..=116).map(|i| {
+            let t = f64::from(i) / 116.0;
+            let z = ends[0] + (ends[1] - ends[0]) * t - 4.0 * sag * t * (1.0 - t);
+            ground(&b, 2.0 + 116.0 * t, y) - z
+        });
+        let depth = depth.fold(f64::MIN, f64::max);
+        match build(
+            &document(&map(hills.clone(), &[line(far)])).unwrap(),
+            Quality::Final,
+        ) {
+            Ok(_) => {
+                accepted += 1;
+                assert!(depth < 0.15, "{y} : {depth} m sous le sol");
+            }
+            Err(e) => {
+                refused += 1;
+                assert!(depth > -0.02, "{y} : refusé à tort, {depth}");
+                let field = if sag > 0.0 { "sag_m" } else { "points" };
+                assert!(
+                    e.path.ends_with(field) && e.message.contains("m sous le sol, en"),
+                    "{e}"
+                );
+            }
+        }
+    }
+    assert!(
+        refused > 3 && accepted > 0,
+        "{refused} refusés, {accepted} acceptés"
+    );
+}
+
 /// Sinon une retouche faite pour l'objet d'origine agirait sur la pièce ajoutée.
 #[test]
 fn an_addition_cannot_take_the_name_of_a_removed_object() {

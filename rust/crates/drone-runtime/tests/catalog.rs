@@ -604,7 +604,7 @@ fn base_is_intact() {
         ("anneau-10", "map", "Anneau de 10 portiques", "10-gate ring",
             "cfa3db3f15c65713d9bf583d6219ec80d66d9cf9d6b5b8997a85abc7af874b0d"),
         ("bando", "map", "Bando", "Bando",
-            "11013664bd4909fa2d1de8777d22d1dce771bb090d736c964c32eb781961eba2"),
+            "8135470f91a49e7112bbee937af688610bbd7aaf236e9cc2f5d6eb96b29ec3a5"),
         ("piece", "map", "Première pièce", "First room",
             "f31f4cbbb0ca702eeb7d7e90bd8d89b31627e22255629229e3a520f43f9abfde"),
     ]
