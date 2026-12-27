@@ -55,6 +55,8 @@ private:
 	TSharedPtr<SWidget> Front;
 	TSharedPtr<STextBlock> VerdictDetail;
 	bool bClickOpened = false;
+	/** Dernière position de la souris sur une ligne ; vide tant qu'elle n'est pas connue. */
+	TOptional<FVector2D> MouseAt;
 	uint32 Shown = MAX_uint32;
 	EDroneUiScreen ShownScreen = EDroneUiScreen::Home;
 	double ScreenSince = -1;

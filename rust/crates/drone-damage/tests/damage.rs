@@ -81,10 +81,10 @@ fn play(d: &mut Damage, p: &DroneParams, touches: &[Touches], quiet: usize) -> V
     let mut all = vec![];
     for group in touches.chunks(4) {
         group.iter().for_each(|t| d.absorb(p, t));
-        all.extend(d.finish_step(p).into_iter().flatten());
+        all.extend(d.finish_step(p, &[0.0; 4]).changes.into_iter().flatten());
     }
     for _ in 0..quiet {
-        all.extend(d.finish_step(p).into_iter().flatten());
+        all.extend(d.finish_step(p, &[0.0; 4]).changes.into_iter().flatten());
     }
     all
 }
@@ -153,10 +153,10 @@ fn a_shock_cut_in_pieces_counts_once() {
         Damage::new(&p, Level::Simplified, 1),
     );
     touches.iter().for_each(|t| whole.absorb(&p, t));
-    whole.finish_step(&p);
+    whole.finish_step(&p, &[0.0; 4]);
     for t in &touches {
         cut.absorb(&p, t);
-        cut.finish_step(&p);
+        cut.finish_step(&p, &[0.0; 4]);
     }
     assert!((total(&whole) - total(&cut)).abs() < 1e-9 && total(&cut) > 0.0);
 }
@@ -276,4 +276,373 @@ fn shocks_find_the_right_zone() {
     );
     let corner = dvec3(3.0, 3.0, 0.0);
     assert_eq!(first(&cable(0.24), DQuat::IDENTITY, corner), Place::Frame);
+}
+
+fn realistic(p: &DroneParams) -> Damage {
+    Damage::new(p, Level::Realistic, 1)
+}
+
+/// Réglage réaliste : aucun plancher. Trois pales parties, ni poussée ni couple, et il ne
+/// reste que le moteur pour toucher le décor.
+#[test]
+fn a_lost_propeller_pushes_nothing_at_the_realistic_level() {
+    let p = params();
+    let mut worn = p.clone();
+    let mut d = realistic(&p);
+    for (gone, left) in [(1, 2.0 / 3.0), (2, 1.0 / 3.0), (3, 0.0)] {
+        d.set_blade(2, gone - 1, 1.0);
+        d.apply(&p, &mut worn);
+        let (w, new) = (&worn.rotors[2].prop, &p.rotors[2].prop);
+        for (w, new) in [
+            (w.kf, new.kf),
+            (w.kq, new.kq),
+            (w.lambda, new.lambda),
+            (w.kh, new.kh),
+            (w.km, new.km),
+        ] {
+            assert!((w / new - left).abs() < 1e-12, "{gone} pales : {}", w / new);
+        }
+        let disc = if gone == 3 { 0.028 } else { new.diameter_m };
+        assert_eq!(w.diameter_m, disc);
+    }
+    assert_eq!(worn.rotors[0], p.rotors[0]);
+    d.renew(&p, Level::Realistic);
+    d.apply(&p, &mut worn);
+    assert_eq!(worn, p);
+    assert_eq!(*d.faults(), Faults::default());
+}
+
+/// Tableau de la conception : force du balourd à 1 063 rad/s selon le bout manquant.
+#[test]
+fn unbalance_follows_the_missing_tip_and_equal_cuts_cancel() {
+    let p = params();
+    let mut worn = p.clone();
+    let force = |cuts: [f64; 3]| {
+        let mut d = realistic(&p);
+        for (blade, x) in cuts.into_iter().enumerate() {
+            d.set_blade(1, blade, x);
+        }
+        d.apply(&p, &mut p.clone());
+        d.faults().rotors[1].unbalance.length() * 1063.0 * 1063.0
+    };
+    for (missing, newtons) in [(0.08, 5.5), (0.15, 10.0), (1.0, 36.0)] {
+        let f = force([0.0, missing, 0.0]);
+        assert!((f / newtons - 1.0).abs() < 0.01, "{missing} : {f} N");
+    }
+    assert!(force([0.15; 3]) < 1e-9);
+    assert!(force([1.0, 1.0, 0.0]) > 30.0);
+    // Le côté lourd est à l'opposé du bout parti, et la portance du côté des pales entières.
+    let mut d = realistic(&p);
+    d.set_blade(1, 0, 1.0);
+    d.apply(&p, &mut worn);
+    let f = d.faults().rotors[1];
+    assert!(f.unbalance.x < 0.0 && f.unbalance.y.abs() < 1e-12);
+    assert!(f.thrust_offset.x < -0.01 && f.thrust_offset.x > -0.0635);
+    assert_eq!(d.faults().rotors[0], RotorFault::default());
+}
+
+/// Les réglages désactivé et simplifié ne créent aucun défaut de rotor.
+#[test]
+fn only_the_realistic_level_makes_rotor_faults() {
+    let p = params();
+    for level in [Level::Off, Level::Simplified] {
+        let mut d = Damage::new(&p, level, 1);
+        d.set_blade(0, 0, 1.0);
+        let mut worn = p.clone();
+        d.apply(&p, &mut worn);
+        assert_eq!(*d.faults(), Faults::default());
+        assert_eq!(worn.rotors[0].prop.diameter_m, p.rotors[0].prop.diameter_m);
+    }
+}
+
+/// Mur à plat, hélices arrêtées : tableau de la conception, section 6.
+#[test]
+fn a_wall_breaks_more_and_more_of_the_drone() {
+    let p = params();
+    let after = |speed: f64| {
+        let mut d = realistic(&p);
+        let touches = shock(&p, &wall(), DQuat::IDENTITY, DVec3::X * speed);
+        let changes = play(&mut d, &p, &touches, 0);
+        // Jamais deux fois la même hausse : la somme des hausses donne l'état.
+        for part in [Part::Motor, Part::Arm, Part::Frame, Part::Strap] {
+            let rise: f64 = changes
+                .iter()
+                .filter(|c| {
+                    c.part == part
+                        && c.rotor
+                            == if part == Part::Frame || part == Part::Strap {
+                                0
+                            } else {
+                                1
+                            }
+                })
+                .map(|c| c.after - c.before)
+                .sum();
+            assert!(
+                (rise - d.part(part, 1)).abs() < 1e-9,
+                "{part:?} à {speed} m/s"
+            );
+        }
+        d
+    };
+    let parts = [
+        Part::Blade,
+        Part::Motor,
+        Part::Arm,
+        Part::Frame,
+        Part::Cells,
+        Part::Strap,
+    ];
+    let state = |d: &Damage| parts.map(|part| d.part(part, 1));
+    // 1 m/s : rien. 5 m/s : les pales seulement.
+    assert_eq!(state(&after(1.0)), [0.0; 6]);
+    let d = after(5.0);
+    assert!(
+        d.blades(1).iter().any(|x| *x > 0.5) && state(&d)[1..] == [0.0; 5],
+        "{:?}",
+        state(&d)
+    );
+    // 10 m/s : une pale perdue par hélice avant ; moteurs et bras abîmés, pas cassés.
+    let d = after(10.0);
+    let s = state(&d);
+    assert!(d.blades(1).contains(&1.0) && d.blades(3).contains(&1.0));
+    assert!(
+        (0.05..0.95).contains(&s[1]) && (0.05..0.95).contains(&s[2]),
+        "{s:?}"
+    );
+    assert!(s[3] < 0.1 && s[5] < 1.0, "{s:?}");
+    assert_eq!((d.part(Part::Motor, 0), d.part(Part::Arm, 2)), (0.0, 0.0));
+    // 20 m/s : moteurs et bras avant cassés, châssis très abîmé, batterie éjectée.
+    let d = after(20.0);
+    let s = state(&d);
+    assert_eq!((s[1], s[2], s[5]), (1.0, 1.0, 1.0), "{s:?}");
+    assert!(s[3] > 0.5, "{s:?}");
+    let total = |d: &Damage| -> f64 { (0..4).map(|r| state_sum(d, r)).sum() };
+    assert!(total(&after(5.0)) < total(&after(10.0)) && total(&after(10.0)) < total(&after(20.0)));
+}
+
+fn state_sum(d: &Damage, rotor: usize) -> f64 {
+    [
+        Part::Blade,
+        Part::Motor,
+        Part::Arm,
+        Part::Frame,
+        Part::Cells,
+        Part::Strap,
+    ]
+    .iter()
+    .map(|part| d.part(*part, rotor))
+    .sum()
+}
+
+/// Chaque casse change la bonne grandeur, dans le bon sens.
+#[test]
+fn each_broken_part_has_its_own_effect() {
+    let p = params();
+    let mut worn = p.clone();
+    let mut d = realistic(&p);
+    play(
+        &mut d,
+        &p,
+        &shock(&p, &wall(), DQuat::IDENTITY, DVec3::X * 10.0),
+        0,
+    );
+    d.apply(&p, &mut worn);
+    // Moteur avant droit abîmé : il consomme plus à vide ; bras fendu : le moteur penche vers
+    // l'arrière, d'où vient le choc. Rien à l'arrière.
+    let (hurt, f) = (&worn.rotors[1], d.faults().rotors[1]);
+    assert!(
+        hurt.motor.i0_a > p.rotors[1].motor.i0_a && hurt.motor.i0_a < 4.0 * p.rotors[1].motor.i0_a
+    );
+    assert!(
+        f.lean.x < 0.0 && f.lean.length() < 3.01f64.to_radians(),
+        "{f:?}"
+    );
+    assert!(!f.seized && !f.cut);
+    assert_eq!(worn.rotors[0].motor, p.rotors[0].motor);
+    assert_eq!(worn.body, p.body);
+
+    let mut d = realistic(&p);
+    play(
+        &mut d,
+        &p,
+        &shock(&p, &wall(), DQuat::IDENTITY, DVec3::X * 20.0),
+        0,
+    );
+    d.apply(&p, &mut worn);
+    // Moteurs avant bloqués, bras rompus : plus de poussée. Batterie partie : tout est coupé,
+    // le drone pèse 210 g de moins et son centre de gravité descend.
+    assert!(d.faults().rotors[1].seized && d.faults().rotors.iter().all(|f| f.cut));
+    assert_eq!((worn.rotors[1].prop.kf, worn.rotors[3].prop.kf), (0.0, 0.0));
+    assert!(worn.rotors[0].prop.kf > 0.0);
+    assert!((worn.body.mass_kg - 0.49).abs() < 1e-12);
+    let lower = 0.012 * 0.21 / 0.49;
+    assert!((worn.rotors[0].pos_m[2] - lower).abs() < 1e-12);
+    assert!((worn.boxes[0].pos_m[2] - lower).abs() < 1e-12);
+    for k in 0..3 {
+        let (now, before) = (worn.body.inertia_kg_m2[k][k], p.body.inertia_kg_m2[k][k]);
+        assert!(now < before && now > 0.5 * before);
+    }
+}
+
+/// Touche sur l'hélice `rotor`, du côté `side` du moyeu, avec `energy` joules d'approche.
+fn touch(
+    p: &DroneParams,
+    rotor: usize,
+    side: DVec3,
+    normal: DVec3,
+    energy: f64,
+    speed: f64,
+) -> Touches {
+    let r = &p.rotors[rotor];
+    let mut t = Touches::default();
+    t.add(Touch {
+        part: p.boxes.len() + rotor,
+        point: DVec3::from_array(r.pos_m) + side * (0.5 * r.prop.diameter_m),
+        normal,
+        speed,
+        impulse: 1.0,
+        energy,
+        object_id: 1,
+    });
+    t
+}
+
+/// Une pale partie emporte son inertie : `m·R²/3` pour une pale entière, le reste pour un bout.
+/// Il reste toujours la cloche et le moyeu.
+#[test]
+fn a_lost_blade_takes_its_inertia_away() {
+    let p = params();
+    let sheet = p.damage.as_ref().unwrap();
+    let (new, radius) = (p.rotors[2].j_kg_m2, 0.5 * p.rotors[2].prop.diameter_m);
+    let blade = sheet.blade_mass_kg * radius * radius / 3.0;
+    let mut worn = p.clone();
+    let mut d = realistic(&p);
+    d.set_blade(2, 0, 0.08);
+    d.apply(&p, &mut worn);
+    let tip = blade * (1.0 - 0.92f64.powi(3));
+    assert!((worn.rotors[2].j_kg_m2 - (new - tip)).abs() < 1e-12 * new);
+    for gone in 1..=3 {
+        d.set_blade(2, gone - 1, 1.0);
+        d.apply(&p, &mut worn);
+        let left = worn.rotors[2].j_kg_m2;
+        assert!(
+            (left - (new - gone as f64 * blade)).abs() < 1e-12 * new,
+            "{gone} : {left}"
+        );
+        assert!(left > 0.1 * new);
+    }
+    assert_eq!(worn.rotors[0].j_kg_m2, new);
+    // Une fiche dont les pales pèseraient plus que le rotor : il reste un dixième.
+    let mut heavy = p.clone();
+    heavy.damage.as_mut().unwrap().blade_mass_kg = 0.01;
+    let mut d = realistic(&heavy);
+    (0..3).for_each(|k| d.set_blade(1, k, 1.0));
+    d.apply(&heavy, &mut worn);
+    assert_eq!(worn.rotors[1].j_kg_m2, 0.1 * new);
+    // Simplifié : rien ne change.
+    let mut d = Damage::new(&p, Level::Simplified, 1);
+    d.set_blade(2, 0, 1.0);
+    d.apply(&p, &mut worn);
+    assert_eq!(worn.rotors[2].j_kg_m2, new);
+}
+
+/// Conception, section 4 : l'énergie s'ajoute pendant 20 ms pour chaque pièce. Une autre pale
+/// touchée entre-temps n'efface pas le choc de la première.
+#[test]
+fn each_blade_keeps_its_own_shock() {
+    let p = params();
+    let share = p.damage.as_ref().unwrap().blade_share;
+    let mut d = realistic(&p);
+    // Hélice arrêtée, obstacle du côté +x du moyeu : la pale 0 y est quand l'angle est nul.
+    let hit = |d: &mut Damage, angle: f64| {
+        d.faults_mut().phase[0] = angle;
+        d.absorb(&p, &touch(&p, 0, DVec3::X, DVec3::NEG_X, 0.2 / share, 2.0));
+        d.finish_step(&p, &[0.0; 4]).changes[0]
+    };
+    assert_eq!(hit(&mut d, 0.0), None);
+    // La pale 1 passe devant l'obstacle, puis de nouveau la pale 0.
+    assert_eq!(hit(&mut d, -2.0 * PI / 3.0), None);
+    let again = hit(&mut d, 0.0).expect("0,4 J en 3 ms sur la pale 0");
+    assert_eq!((again.blade, again.before), (0, 0.0));
+    assert!((again.energy - 0.4).abs() < 1e-9, "{}", again.energy);
+    assert_eq!(d.blades(0)[1], 0.0);
+    // Après 20 ms sans rien, c'est un nouveau choc.
+    (0..20).for_each(|_| assert!(!d.finish_step(&p, &[0.0; 4]).any()));
+    let state = d.blades(0)[0];
+    assert_eq!(hit(&mut d, 0.0), None);
+    assert_eq!(d.blades(0)[0], state);
+}
+
+/// Une hélice qui tourne présente une pale toutes les 2 ms. Si la pale touchée casse sans
+/// arrêter le drone, l'obstacle continue vers le moyeu et rencontre les suivantes. Hélice
+/// arrêtée : une seule pale est devant l'obstacle.
+#[test]
+fn a_turning_propeller_meets_the_obstacle_blade_after_blade() {
+    let p = params();
+    let after = |energy: f64, speed: f64, omega: f64| {
+        let mut d = realistic(&p);
+        d.absorb(&p, &touch(&p, 1, DVec3::X, DVec3::NEG_X, energy, speed));
+        let mut pulled = vec![];
+        for _ in 0..40 {
+            let out = d.finish_step(&p, &[omega; 4]);
+            pulled.push(out.strikes[1].energy);
+            assert_eq!(out.strikes[0].energy, 0.0);
+        }
+        let lost = d.blades(1).iter().filter(|x| **x >= 1.0).count();
+        (lost, pulled, d)
+    };
+    // 10 m/s, 14 J sur cette hélice. Le moyeu est atteint en 5,7 ms : la deuxième pale arrive
+    // après 3 ms (deux pales restantes, 1 063 rad/s), la troisième arriverait 6 ms plus tard.
+    let (lost, pulled, d) = after(14.0, 10.0, 1063.0);
+    assert_eq!(lost, 2, "{:?}", d.blades(1));
+    let hits: Vec<usize> = (0..40).filter(|k| pulled[*k] > 0.0).collect();
+    assert_eq!(hits, [0, 3]);
+    // Le rotor ne donne jamais plus que son énergie du moment.
+    assert!(pulled[0] <= 0.5 * p.rotors[1].j_kg_m2 * 1063.0 * 1063.0);
+    // Même énergie à 5 m/s : 11,4 ms, les trois pales ont le temps de passer.
+    let (lost, pulled, _) = after(14.0, 5.0, 1063.0);
+    assert_eq!(lost, 3);
+    assert_eq!(
+        (0..40).filter(|k| pulled[*k] > 0.0).collect::<Vec<_>>(),
+        [0, 3, 9]
+    );
+    // Même choc, hélice arrêtée : une pale, comme avant.
+    assert_eq!(after(14.0, 10.0, 0.0).0, 1);
+    // 2 m/s : la pale touchée est ébréchée, elle arrête l'obstacle. Rien ensuite.
+    let (lost, pulled, d) = after(0.6, 2.0, 1063.0);
+    assert_eq!(lost, 0);
+    assert!(pulled[1..].iter().all(|e| *e == 0.0));
+    assert_eq!(d.blades(1).iter().filter(|x| **x > 0.0).count(), 1);
+    // L'énergie d'approche n'est comptée qu'une fois : pales, puis moteur, bras et châssis.
+    let energy = |omega: f64| {
+        let d = after(14.0, 10.0, omega).2;
+        (d.part(Part::Motor, 1), d.part(Part::Arm, 1))
+    };
+    let (turning, stopped) = (energy(1063.0), energy(0.0));
+    assert!(
+        turning.0 <= stopped.0 && turning.1 <= stopped.1,
+        "{turning:?} {stopped:?}"
+    );
+}
+
+/// Choc par-dessous : le bras fendu plie vers le haut, le moteur penche vers le centre du
+/// drone. Par-dessus : vers l'extérieur.
+#[test]
+fn a_vertical_shock_tilts_a_cracked_arm() {
+    let p = params();
+    for (normal, inward) in [(DVec3::Z, 1.0), (DVec3::NEG_Z, -1.0)] {
+        let mut d = realistic(&p);
+        d.absorb(&p, &touch(&p, 1, DVec3::ZERO, normal, 20.0, 8.0));
+        d.finish_step(&p, &[0.0; 4]);
+        let mut worn = p.clone();
+        d.apply(&p, &mut worn);
+        assert!((0.1..1.0).contains(&d.part(Part::Arm, 1)));
+        let lean = d.faults().rotors[1].lean;
+        let out = DVec3::from_array(p.rotors[1].pos_m).truncate().normalize();
+        assert!(
+            lean.length() > 1e-3 && (lean.normalize().dot(out) + inward).abs() < 1e-9,
+            "{lean:?}"
+        );
+    }
 }

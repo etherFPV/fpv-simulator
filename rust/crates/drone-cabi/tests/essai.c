@@ -110,7 +110,8 @@ static void contrat(const char *toml, size_t n) {
   mars.rho = -1;
   VERIFIER(api->set_environment(s, &mars) == DS_ERROR_ARGUMENT);
   DsDamage degats;
-  VERIFIER(api->set_damage(s, 2) == DS_ERROR_ARGUMENT); /* pas encore de réglage réaliste */
+  VERIFIER(api->set_damage(s, 3) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->set_damage(s, DS_DAMAGE_REALISTIC) == DS_OK);
   VERIFIER(api->set_damage(s, DS_DAMAGE_SIMPLIFIED) == DS_OK);
   VERIFIER(api->repair(s, 0) == DS_ERROR_STATE);
   VERIFIER(api->get_damage(s, 0, &degats) == DS_ERROR_STATE);
