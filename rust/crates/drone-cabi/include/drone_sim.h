@@ -469,8 +469,8 @@ typedef struct DsPackageView {
    */
   const char *version;
   /*
-   1 si la carte a été contrôlée, 0 sinon. En vol libre, `map.laps` vaut 0 : aucun parcours
-   n'a été contrôlé.
+   Toujours 0 : le contrôle d'une carte vaut pour un seul drone, et le drone choisi n'est pas
+   connu ici.
    */
   uint32_t validated;
   uint32_t reserved;

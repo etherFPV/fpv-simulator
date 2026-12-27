@@ -2,7 +2,7 @@
 use crate::session::Failure;
 use crate::types::*;
 use drone_course::{Direction, GateKind, Side};
-use map_format::{Package, Status};
+use map_format::Package;
 use std::collections::HashMap;
 use std::ffi::{CString, c_char};
 use std::path::Path;
@@ -134,10 +134,8 @@ impl DsPackage {
             map_hash: self.package.map_hash,
             content_id: text(0),
             version: text(1),
-            validated: match self.package.status {
-                Status::NotValidated => 0,
-                Status::Validated => 1,
-            },
+            // Un contrôle ne vaut que pour un drone, inconnu ici : rien n'est promis.
+            validated: 0,
             reserved: 0,
         }
     }
@@ -147,6 +145,37 @@ impl DsPackage {
 mod tests {
     use drone_course::map_hash;
     use std::{ffi::CString, fs, path::Path, ptr};
+
+    /// Une carte contrôlée l'est pour un seul drone : rien ne dit ici que c'est celui du joueur.
+    #[test]
+    fn a_map_checked_for_one_drone_promises_nothing() {
+        use map_format::{CheckedDrone, Package, Report, tagged};
+        let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let p = Package::read(&maps.join("data/maps/anneau-10/1.0.0.dsmap")).unwrap();
+        let report = Report {
+            rules: "1".into(),
+            map_hash: tagged(&p.map_hash),
+            profile: p.origin.profile.clone(),
+            drone: CheckedDrone {
+                id: "a/b".into(),
+                class: "5in".into(),
+                params_blake3: String::new(),
+                radius_m: 0.17,
+                felt_max_g: 2.0,
+                speed_max_mps: 18.0,
+                calibrated: false,
+            },
+            conditions: String::new(),
+            free_flight: false,
+            lap_m: 1.0,
+            lap_s: 1.0,
+            problems: vec![],
+            omitted: 0,
+        };
+        let checked = Package::validated(p.origin, &p.scene, &p.course, &p.objects, report);
+        let seen = super::DsPackage::new(checked.unwrap()).unwrap_or_else(|_| panic!("refusé"));
+        assert_eq!(seen.view().validated, 0);
+    }
 
     /// Un débordement de pile emporterait le jeu : `catch_unwind` ne l'arrête pas.
     #[test]
