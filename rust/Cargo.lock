@@ -201,8 +201,14 @@ dependencies = [
 name = "drone-calc"
 version = "0.1.0"
 dependencies = [
+ "content-id",
+ "drone-core",
  "drone-params",
+ "drone-power",
  "drone-spec",
+ "glam",
+ "rand_chacha",
+ "toml",
 ]
 
 [[package]]
@@ -587,6 +593,7 @@ dependencies = [
  "content-id",
  "doc-store",
  "drone-calc",
+ "drone-power",
  "drone-spec",
  "serde",
  "serde_json",

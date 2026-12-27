@@ -147,7 +147,7 @@ pub enum EventKind { /* … */ Game(GameEvent) }
 pub struct Snapshot { /* … */ pub game: Option<GameView> }
 // pose.rs : PoseSample { …, pub game_ns: u64 }, interpolé ; jamais entre deux réapparitions
 // journal.rs
-pub const GAME: u8 = 26;      // mode (texte TOML), course (JSON), au premier pas ou au chargement ; vide : jeu quitté
+pub const GAME: u8 = 26;      // mode (texte TOML), course (JSON), au premier pas du journal
 pub const PILOT: u8 = 27;     // `Pilot`, à chaque changement seulement
 pub const LATE: u8 = 28;      // retard en ns
 impl Replay<'_> { pub fn poll_game(&mut self) -> Vec<(u64, GameEvent)>; }

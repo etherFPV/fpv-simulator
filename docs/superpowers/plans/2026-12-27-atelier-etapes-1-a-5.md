@@ -153,21 +153,21 @@ pub fn replay(d: &Drive, bench: &Bench) -> Vec<BenchError>;  // écarts relatifs
 - **Zone 20 à 40 % des gaz** : avec deux points au moins, elle compte ; sinon R_eff et I0 sont `calcule`, `sigma` 0,35.
 - **Sans banc du couple** : moteur et hélice pris chacun sur leur propre banc, `Combined`. Hélice jamais essayée : similitude (kf en D⁴, kq en D⁵, proportionnels au rapport pas/diamètre) depuis une hélice de même nombre de pales, diamètre à 15 % et rapport pas/diamètre à 20 % près [Supposé] ; `calcule`, `sigma` 0,25 pour kf et kq. Hors de là : `NO_BENCH`, refus.
 - **Moteur sans aucun banc** : 2,75 fois la résistance nominale, `suppose`, `sigma` 0,35 (milieu de l'intervalle 2 à 3,5 de la conception).
-- [ ] `recovers_synthetic_drive` : banc fabriqué avec kf 1,52·10⁻⁶, kq 1,76·10⁻⁸, R 0,18, I0 1,2 → valeurs retrouvées à 1 %. Échoue si le courant de bus est pris pour celui du moteur.
-- [ ] `bench_2207_full` : 23,1 V, valeurs du noyau → 31 177 tr/min, 1 652 g, 39,5 A, à 0,5 %. Même résultat que l'essai de `drone-power` : prouve l'emploi des mêmes équations.
-- [ ] `held_out_is_never_used` : changer toutes les lignes d'un banc mis de côté ne change aucun bit de `Drive`.
-- [ ] `far_prop_is_refused` : 31 mm depuis un 5 pouces → `NO_BENCH`, avec une pièce de remplacement si le catalogue en a une.
-- [ ] `missing_rpm` : banc sans régime → kf et R_eff `calcule`, jamais `publie_mesure`.
+- [x] `recovers_synthetic_drive` : banc fabriqué avec kf 1,52·10⁻⁶, kq 1,76·10⁻⁸, R 0,18, I0 1,2 → valeurs retrouvées à 1 %. Échoue si le courant de bus est pris pour celui du moteur.
+- [x] `bench_2207_full` : 23,1 V, valeurs du noyau → 31 177 tr/min, 1 652 g, 39,5 A, à 0,5 %. Même résultat que l'essai de `drone-power` : prouve l'emploi des mêmes équations.
+- [x] `held_out_is_never_used` : changer toutes les lignes d'un banc mis de côté ne change aucun bit de `Drive`.
+- [x] `far_prop_is_refused` : 31 mm depuis un 5 pouces → `NO_BENCH`, avec une pièce de remplacement si le catalogue en a une.
+- [x] `missing_rpm` : banc sans régime → kf et R_eff `calcule`, jamais `publie_mesure`.
 ### Tâche B2 : fiche physique complète
 ```rust
 pub struct Physics { pub params: DroneParams, pub constants: Vec<&'static str> }  // champs identiques pour tous les drones
 pub fn physics(a: &Assembly, id: &ContentId, rev: u32) -> Result<Physics, CalcError>;
 ```
 Règles de la section 6. Origine ramenée au centre de gravité. Moteurs et hélices nommés `a`, `b`… dans l'ordre des rotors. `sheet_blake3` : empreinte du montage. `provenance` : une entrée par champ calculé. Batterie sans résistance : `R0 = N·7/C`, `R1 = N·3,5/C` mΩ, C en Ah, `suppose`, `sigma` 0,35.
-- [ ] `every_field_has_a_source` : chaque nombre de `physics.toml` est dans `provenance` ou `constants`. Échoue si un champ est ajouté à `drone-params` sans que l'atelier le remplisse.
-- [ ] `sensitivity` : hélice plus grande → kf, inertie du rotor et traînée montent ; batterie plus grosse → masse monte, R0 baisse ; châssis plus grand → `cda_m2` et `c2` montent.
-- [ ] `battery_rule` : 6S 1,3 Ah → 32,3 et 16,2 mΩ. `renaming_a_part_keeps_records` : pièce renommée, même `params_blake3`.
-- [ ] `frame_shift` : tout le montage déplacé de 3 cm → mêmes grandeurs physiques à 10⁻¹² près ; seul `frame_origin_m` bouge.
+- [x] `every_field_has_a_source` : chaque nombre de `physics.toml` est dans `provenance` ou `constants`. Échoue si un champ est ajouté à `drone-params` sans que l'atelier le remplisse.
+- [x] `sensitivity` : hélice plus grande → kf, inertie du rotor et traînée montent ; batterie plus grosse → masse monte, R0 baisse ; châssis plus grand → `cda_m2` et `c2` montent.
+- [x] `battery_rule` : 6S 1,3 Ah → 32,3 et 16,2 mΩ. `renaming_a_part_keeps_records` : pièce renommée, même `params_blake3`.
+- [x] `frame_shift` : tout le montage déplacé de 3 cm → mêmes grandeurs physiques à 10⁻¹² près ; seul `frame_origin_m` bouge.
 ### Tâche B3 : stationnaire et autonomie
 ```rust
 pub struct Range { pub p05: f64, pub p50: f64, pub p95: f64 }
@@ -179,10 +179,10 @@ pub fn endurance(p: &Physics, air: &Air, profile: Profile, seed: [u8; 32]) -> Ra
 - Arrêt : 80 % de la capacité, ou moyenne sur 5 s sous 3,3 V par élément, sans la chute immédiate.
 - 256 tirages selon les `sigma`, graine tirée de l'empreinte du montage : même fiche, même fourchette.
 - Profils : table « part du temps, poussée/poids », moyenne verticale égale au poids. Promenade et freestyle `suppose`. Course : tirée des vols TII de **calage** seulement (CC BY 4.0), jamais des vols de contrôle.
-- [ ] `steady_matches_core` : sur les trois drones livrés, régime à 0,5 % de celui de `drone-core` en stationnaire. Échoue si l'électronique ou la chute de tension est oubliée.
-- [ ] `endurance_matches_core` : pack de 300 mAh pour rester sous 5 s d'essai ; écart avec le noyau sous 3 % en stationnaire, 5 % sur le profil freestyle.
-- [ ] `range_is_ordered_and_stable` : `p05 < p50 < p95` ; deux calculs identiques au bit ; `sigma` doublés → fourchette plus large.
-- [ ] `more_capacity_is_not_free` : de 1100 à 2200 mAh, la durée monte, mais moins que du double.
+- [x] `steady_matches_core` : sur les trois drones livrés, régime à 0,5 % de celui de `drone-core` en stationnaire. Échoue si l'électronique ou la chute de tension est oubliée.
+- [x] `endurance_matches_core` : pack de 300 mAh pour rester sous 5 s d'essai ; écart avec le noyau sous 3 % en stationnaire, 5 % sur le profil freestyle.
+- [x] `range_is_ordered_and_stable` : `p05 < p50 < p95` ; deux calculs identiques au bit ; `sigma` doublés → fourchette plus large.
+- [x] `more_capacity_is_not_free` : de 1100 à 2200 mAh, la durée monte, mais moins que du double.
 ### Tâche B4 : contrôles
 ```rust
 pub struct Finding { pub code: &'static str, pub slot: String, pub value: f64, pub limit: f64, pub suggest: Option<PartId> }
@@ -190,9 +190,9 @@ pub struct Findings { pub refusals: Vec<Finding>, pub warnings: Vec<Finding> }
 pub fn check(a: &Assembly, p: &Physics, air: &Air) -> Findings;
 ```
 Limites de la section 7, sans changement.
-- [ ] `trapped_builds` : une fiche piégée par refus (hélices qui se touchent, hélice dans le châssis, fixation, tension, poussée/poids 1,49, stationnaire à 71 % des gaz, moteur incliné, batterie à 16 g par élément et par Ah). Chacune refusée **pour sa seule raison** ; 1,50 et 70 % passent.
-- [ ] `warnings_do_not_refuse` : équilibre à 11 mm, Mach 0,71, hélice sans essai, drone caréné → avertissement et drone produit.
-- [ ] `suggestion_works` : la pièce proposée, une fois montée, supprime le refus.
+- [x] `trapped_builds` : une fiche piégée par refus (hélices qui se touchent, hélice dans le châssis, fixation, tension, poussée/poids 1,49, stationnaire à 71 % des gaz, moteur incliné, batterie à 16 g par élément et par Ah). Chacune refusée **pour sa seule raison** ; 1,50 et 70 % passent.
+- [x] `warnings_do_not_refuse` : équilibre à 11 mm, Mach 0,71, hélice sans essai, drone caréné → avertissement et drone produit.
+- [x] `suggestion_works` : la pièce proposée, une fois montée, supprime le refus.
 ### Tâche B5 : comparaison aux bancs publiés
 `drone-hangar bench [--json]` : rejoue chaque banc du catalogue, limite de courant levée.
 
@@ -205,11 +205,12 @@ Limites de la section 7, sans changement.
 | Poussée, couple mis de côté | 15 % |
 | À poussée égale : courant et régime | affiché, sans seuil |
 
-- [ ] Banc synthétique public faux de 9 % en poussée à plein gaz : code 1 et ligne en cause nommée. Faux de 7 % : code 0.
-- [ ] Sans catalogue local : code 3 et « INCOMPLET : aucun banc publié », jamais une réussite.
-- [ ] Lancé sur les bancs du lot 0. Résultats, ratés compris, dans `docs/etudes/2026-12-27-atelier-bancs.md`.
-- [ ] Durées publiées : la fourchette recouvre-t-elle l'intervalle ? Version ou capacité différente : écart affiché, sans verdict.
+- [x] Banc synthétique public faux de 9 % en poussée à plein gaz : code 1 et ligne en cause nommée. Faux de 7 % : code 0.
+- [x] Sans catalogue local : code 3 et « INCOMPLET : aucun banc publié », jamais une réussite.
+- [x] Lancé sur les bancs du lot 0. Résultats, ratés compris, dans `docs/etudes/2026-12-27-atelier-bancs.md`.
+- [x] Durées publiées : la fourchette recouvre-t-elle l'intervalle ? Version ou capacité différente : écart affiché, sans verdict.
 - **Fin du lot** : `report` ajoute poussée/poids, courant maximal, gaz de stationnaire, quatre autonomies en fourchette et contrôles, en moins de 1 s. Un critère raté n'empêche pas la fusion : le rapport le dit, et l'étude donne la cause connue ou « cause inconnue ».
+- **Choix faits en codant** : `drive`, `physics` et `check` reçoivent tout le catalogue, car il faut le KV des moteurs des autres bancs, la forme des hélices essayées et les pièces de remplacement. L'ajustement ne croit la commande de l'ESC qu'à plein gaz. `steady` et `endurance` reçoivent la fiche physique. `Physics` garde les quatre `drives`. Stationnaire contrôlé à mi-charge, poussée batterie pleine. Une hélice ne doit toucher aucune pièce, pas seulement le châssis. Profil de course : vols pilotés 13, 14, 17 et 18, seuls vols de calage sur le circuit de course. Durée publiée comparée à la main, hors du programme. **Critères de bancs : quatre ratés sur cinq**, laissés tels quels (étude des bancs).
 ## Lot C : fichiers produits et vol automatique (étape 3)
 ### Tâche C1 : réglages Betaflight de départ
 `drone-calc/src/betaflight.rs` : `pub fn settings(a: &Assembly, p: &Physics) -> String;`

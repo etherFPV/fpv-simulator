@@ -105,6 +105,11 @@ impl Catalog {
         self.broken.iter().map(|b| b.1.as_str())
     }
 
+    /// Toutes les pièces, avec leurs bancs.
+    pub fn parts(&self) -> Vec<Part> {
+        self.entries().map(|e| e.part.clone()).collect()
+    }
+
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.parts.values()
     }
