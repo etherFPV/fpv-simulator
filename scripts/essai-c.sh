@@ -7,6 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 CRATE=rust/crates/drone-cabi
 CIBLE="${CARGO_TARGET_DIR:-$PWD/rust/target}"
 MODE="${1:-}"
+DRONES=extensions/etherfpv.base/data/drones
 ENTETE="$CRATE/include/drone_sim.h"
 SORTIE="$PWD/travail/essai-c"
 mkdir -p "$SORTIE"
@@ -28,8 +29,8 @@ export DRONE_PAQUET
 gcc -std=c11 -Wall -Wextra -Werror -O1 "-I$CRATE/include" "$CRATE/tests/essai.c" -o "$SORTIE/essai" -ldl
 if [ "$MODE" = vol ]; then
   rm -rf "$SORTIE/sitl"
-  scripts/isoler.sh "$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" config/drones/{5inch-6s,whoop-65-1s}.toml \
-    "$PWD/external/betaflight/obj/main/betaflight_SITL.elf" "$PWD/config/betaflight/5inch-6s.txt" "$SORTIE/sitl"
+  scripts/isoler.sh "$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml \
+    "$PWD/external/betaflight/obj/main/betaflight_SITL.elf" "$PWD/$DRONES/5inch-6s/betaflight.txt" "$SORTIE/sitl"
   exit
 fi
-"$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" config/drones/{5inch-6s,whoop-65-1s}.toml
+"$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml

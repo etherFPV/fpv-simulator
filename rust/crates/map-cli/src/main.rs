@@ -17,7 +17,9 @@ drone-map <commande>
   objects ID [--rev N]               objets du décor à retoucher : clé, empreinte, position
   engine-update ID --base N          passe la carte au générateur installé
   generate ID [--rev N] [--apercu]   affiche l'identifiant et le dossier de la carte générée
-  publish ID VERSION --build B       publie la dernière révision, déjà générée en version finale
+  publish ID VERSION --build B [--extension E]
+                                     publie la dernière révision, déjà générée en version finale ;
+                                     pour l'extension E, sinon pour cette machine (local)
   verify DOSSIER                     contrôle un paquet
 
   --workspace DOSSIER    ~/.local/share/drone-simul ; refusé dans un dépôt git relié à un serveur
@@ -31,6 +33,7 @@ struct Args {
     rev: Option<u32>,
     base: Option<u32>,
     build: Option<String>,
+    extension: Option<String>,
     workspace: Option<PathBuf>,
     why: String,
     preview: bool,
@@ -62,6 +65,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
             "--rev" => a.rev = Some(number()?),
             "--base" => a.base = Some(number()?),
             "--build" => a.build = Some(value),
+            "--extension" => a.extension = Some(value),
             "--workspace" => a.workspace = Some(value.into()),
             "--motif" => a.why = value,
             _ => return Err(usage(format!("option inconnue : {word}"))),
@@ -91,7 +95,7 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "get" | "objects" => &["--rev"],
         "put" | "engine-update" => &["--base", "--motif"],
         "generate" => &["--rev", "--apercu"],
-        "publish" => &["--build"],
+        "publish" => &["--build", "--extension"],
         _ => &[],
     };
     let useless = |o: &&String| *o != "--workspace" && !allowed.contains(&o.as_str());
@@ -160,7 +164,9 @@ fn run(a: &Args) -> Result<String, Refusal> {
         ["publish", id, version] => {
             let build = a.build.as_deref();
             let build = build.ok_or_else(|| usage("--build B : résultat de generate"))?;
-            format!("{}\n", open()?.publish(id, build, version)?.display())
+            let extension = a.extension.as_deref();
+            let dir = open()?.publish(id, build, version, extension)?;
+            format!("{}\n", dir.display())
         }
         [] | ["help"] => format!("{HELP}\n"),
         _ => {

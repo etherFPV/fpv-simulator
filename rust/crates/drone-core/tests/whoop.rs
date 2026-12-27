@@ -7,7 +7,8 @@ use glam::{DQuat, DVec3, EulerRot, dvec3};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 fn whoop() -> DroneParams {
-    let text = include_str!("../../../../config/drones/whoop-65-1s.toml");
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/whoop-65-1s/physics.toml");
     DroneParams::from_toml(text).unwrap()
 }
 
@@ -22,7 +23,11 @@ fn it_fits_in_its_control_sphere() {
 /// L'image ne montre alors jamais l'autre côté d'un mur touché, voir `DroneSim.Vue`.
 #[test]
 fn every_camera_is_deep_inside_its_drone() {
-    for p in [params(), whoop()] {
+    let reference = include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml"
+    );
+    let reference = DroneParams::from_toml(reference).unwrap();
+    for p in [params(), whoop(), reference] {
         let c = DVec3::from_array(p.camera.pos_m);
         assert!(p.boxes.iter().any(|b| {
             let away = (c - DVec3::from_array(b.pos_m)).abs();

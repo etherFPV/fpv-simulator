@@ -228,13 +228,7 @@ fn with_other_group_version(good: &[u8]) -> Vec<u8> {
 #[ignore = "vrai Betaflight"]
 fn rejected_configuration_leaves_no_settings() {
     let mut paths = paths("refus");
-    paths.config = paths.workdir.with_extension("txt");
-    fs::create_dir_all(&paths.workdir).unwrap();
-    fs::write(
-        &paths.config,
-        "set min_command = 1000\nset reglage_inconnu = 3\n",
-    )
-    .unwrap();
+    paths.settings = "set min_command = 1000\nset reglage_inconnu = 3\n".into();
     let e = SitlProcess::launch(&paths, &never).err().unwrap();
     println!("{e}");
     assert!(matches!(e, LinkError::ConfigRejected { lines, .. } if lines.len() == 1));

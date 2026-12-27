@@ -154,7 +154,7 @@ impl Workspace {
         let build = build(&document, quality)?;
         let cache = own_folder(self.maps.join(".cache"))?;
         let dir = cache.join(format!("{}.dsmap", build.id));
-        let package = package(&document, &build, None)?;
+        let package = package(&document, &build, None, None)?;
         match package.write(&dir) {
             // Même identifiant, donc même contenu attendu : celui-ci est abîmé, on le refait.
             Err(PackageError::VersionExists(_)) => {
@@ -170,8 +170,19 @@ impl Workspace {
         })
     }
 
-    /// Publie la dernière révision, si `build_id` est bien sa génération finale.
-    pub fn publish(&self, id: &str, build_id: &str, version: &str) -> Result<PathBuf> {
+    /// Publie la dernière révision, si `build_id` est bien sa génération finale. Avec une
+    /// extension, le paquet porte son nom, au lieu de `local`.
+    pub fn publish(
+        &self,
+        id: &str,
+        build_id: &str,
+        version: &str,
+        extension: Option<&str>,
+    ) -> Result<PathBuf> {
+        if let Some(name) = extension {
+            content_id::check_extension(name)
+                .map_err(|e| Refusal::new("INVALID_OP", e.to_string()))?;
+        }
         if !is_version(version) {
             let message = format!("version {version:?} : trois nombres attendus, comme 1.0.0");
             return Err(Refusal::new("INVALID_OP", message));
@@ -193,7 +204,7 @@ impl Workspace {
         }
         let dir = own_folder(self.maps.join(id).join("published"))?;
         let dir = dir.join(format!("{version}.dsmap"));
-        package(&document, &last, Some(version))?.write(&dir)?;
+        package(&document, &last, Some(version), extension)?.write(&dir)?;
         Ok(dir)
     }
 }
@@ -222,9 +233,15 @@ fn own_folder(dir: PathBuf) -> Result<PathBuf> {
     }
 }
 
-fn package(d: &Document, b: &Build, version: Option<&str>) -> Result<Package> {
+fn package(
+    d: &Document,
+    b: &Build,
+    version: Option<&str>,
+    extension: Option<&str>,
+) -> Result<Package> {
+    let extension = extension.unwrap_or(content_id::LOCAL);
     let origin = Origin {
-        content_id: format!("{}/{}", content_id::LOCAL, d.id),
+        content_id: format!("{extension}/{}", d.id),
         version: version.map(Into::into),
         name: d.name.clone(),
         build_id: b.id.clone(),

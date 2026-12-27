@@ -49,7 +49,8 @@ pub struct DsApi {
     ) -> i32,
     /// En vol, ignoré si le drone est armé.
     pub set_environment: unsafe extern "C" fn(s: *mut DsSession, e: *const DsEnvironment) -> i32,
-    /// Lance Betaflight et le vol. Un échec arrive par `DS_EVENT_FAILED`.
+    /// Lance Betaflight et le vol. Un fichier `settings` absent ou illisible est refusé ici ;
+    /// un échec du lancement arrive par `DS_EVENT_FAILED`.
     pub start: unsafe extern "C" fn(
         s: *mut DsSession,
         betaflight: *const c_char,

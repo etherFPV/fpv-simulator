@@ -26,7 +26,8 @@ static GLOBAL: Counting = Counting;
 
 #[test]
 fn damage_repair_and_respawn_allocate_nothing() {
-    let text = include_str!("../../../../config/drones/5inch-6s.toml");
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
     let mut sim = Sim::new(SimConfig {
         params: DroneParams::from_toml(text).unwrap(),
         world: World::flat(0.0),

@@ -1,7 +1,9 @@
 //! Vols scriptés, mesures et étalonnage, sans affichage.
+mod contents;
 mod hover;
 mod pilot;
 mod radio;
+mod rates;
 mod scenario;
 
 use drone_bf_link::{Priority, SitlPaths};
@@ -25,13 +27,16 @@ drone-headless <commande> [options], depuis la racine du dépôt
   mesure                 cadence de la boucle en stationnaire
   rejeu FICHIER          rejoue un journal et vérifie qu'il redonne le même vol
   radio                  étalonne une radio ou une manette, pas à pas
+  contenu DOSSIER        contrôle une extension et liste ses contenus
+    --sceller            refait d'abord les empreintes de ses fichiers
+    --origine TEXTE      avec --sceller : d'où viennent les fichiers nouveaux
 
   --journal FICHIER      enregistre le vol
   --secondes N           durée de la mesure (60)
   --serie N              attitudes de départ des réapparitions, de 0 à 4 (0)
-  --drone FICHIER        config/drones/5inch-6s.toml
+  --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
-  --reglages FICHIER     config/betaflight/5inch-6s.txt
+  --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
 struct Options {
@@ -39,7 +44,9 @@ struct Options {
     series: usize,
     drone: PathBuf,
     journal: Option<PathBuf>,
-    betaflight: SitlPaths,
+    elf: PathBuf,
+    settings: PathBuf,
+    workdir: PathBuf,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -47,12 +54,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         seconds: 60,
         series: 0,
         journal: None,
-        drone: "config/drones/5inch-6s.toml".into(),
-        betaflight: SitlPaths {
-            elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
-            config: "config/betaflight/5inch-6s.txt".into(),
-            workdir: "travail/headless".into(),
-        },
+        drone: "extensions/etherfpv.base/data/drones/5inch-6s/physics.toml".into(),
+        elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
+        settings: "extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt".into(),
+        workdir: "travail/headless".into(),
     };
     while let Some(name) = args.next() {
         let value = args.next().ok_or(format!("{name} : valeur absente"))?;
@@ -61,9 +66,9 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--serie" => o.series = value.parse().map_err(|_| "--serie : nombre attendu")?,
             "--journal" => o.journal = Some(value.into()),
             "--drone" => o.drone = value.into(),
-            "--betaflight" => o.betaflight.elf = value.into(),
-            "--reglages" => o.betaflight.config = value.into(),
-            "--dossier" => o.betaflight.workdir = value.into(),
+            "--betaflight" => o.elf = value.into(),
+            "--reglages" => o.settings = value.into(),
+            "--dossier" => o.workdir = value.into(),
             _ => return Err(format!("Option inconnue : {name}")),
         }
     }
@@ -75,6 +80,9 @@ fn start(o: Options) -> Result<Flight, String> {
         std::fs::read_to_string(&o.drone).map_err(|e| format!("{} : {e}", o.drone.display()))?;
     let params = DroneParams::from_toml(&text).map_err(|e| e.to_string())?;
     let steady = hover::hover(&params).ok_or("Ce drone est trop lourd pour ses moteurs")?;
+    let settings = std::fs::read_to_string(&o.settings)
+        .map_err(|e| format!("{} : {e}", o.settings.display()))?;
+    let rates = rates::Rates::read(&settings)?;
     let orders = Orders::new();
     let config = SessionConfig {
         sim: SimConfig {
@@ -91,7 +99,11 @@ fn start(o: Options) -> Result<Flight, String> {
         },
         world_id: [0; 32],
         gates: Vec::new(),
-        betaflight: o.betaflight,
+        betaflight: SitlPaths {
+            elf: o.elf,
+            settings,
+            workdir: o.workdir,
+        },
     };
     let mut session = Session::start(config, Box::new(orders.pilot(steady.throttle)))
         .map_err(|e| e.to_string())?;
@@ -106,6 +118,7 @@ fn start(o: Options) -> Result<Flight, String> {
         failures: 0,
         start: DVec3::ZERO,
         steady,
+        rates,
     })
 }
 
@@ -165,6 +178,7 @@ fn run() -> Result<u8, String> {
             println!("✔ Rejeu identique : {seconds:.1} s de vol, {speed:.0} fois le temps réel");
             Ok(u8::from(steps == 0))
         }
+        "contenu" => contents::run(args).map(|()| 0),
         "radio" => radio::calibrate().map(|()| 0),
         _ => Err(HELP.into()),
     }

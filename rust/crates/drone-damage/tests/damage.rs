@@ -6,7 +6,10 @@ use glam::{DQuat, DVec3, dvec3};
 use std::f64::consts::{FRAC_PI_2, PI};
 
 fn params() -> DroneParams {
-    DroneParams::from_toml(include_str!("../../../../config/drones/5inch-6s.toml")).unwrap()
+    DroneParams::from_toml(include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+    ))
+    .unwrap()
 }
 
 /// Vrai choc : le drone, sans gravité ni air, heurte `world` à la vitesse `v`.

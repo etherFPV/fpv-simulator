@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PROGRAMME="${1:-rust/target/release/drone-headless}"
 DOSSIER="$PWD/travail/vols"
+DRONES=extensions/etherfpv.base/data/drones
 rm -rf "$DOSSIER"
 mkdir -p "$DOSSIER"
 lancer() {
@@ -16,8 +17,10 @@ lancer() {
 }
 declare -A PID
 lancer vol vol & PID[vol]=$!
-lancer petit-drone vol --drone config/drones/whoop-65-1s.toml \
-  --reglages config/betaflight/whoop-65-1s.txt & PID[petit-drone]=$!
+lancer petit-drone vol --drone "$DRONES"/whoop-65-1s/physics.toml \
+  --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[petit-drone]=$!
+lancer reference vol --drone "$DRONES"/reference-5inch-6s/physics.toml \
+  --reglages "$DRONES"/reference-5inch-6s/betaflight.txt & PID[reference]=$!
 lancer pannes pannes & PID[pannes]=$!
 for i in 0 1 2 3 4; do
   lancer "reapparitions-$i" reapparitions --serie "$i" & PID[reapparitions-$i]=$!

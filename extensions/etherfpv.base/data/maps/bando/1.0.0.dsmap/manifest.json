@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "etherfpv.base/bando",
+    "version": "1.0.0",
+    "name": "Bando",
+    "build_id": "b_a627eefb9a1f6528fd8b35da2309cc4b",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 12
+  },
+  "map_hash": "b3:11013664bd4909fa2d1de8777d22d1dce771bb090d736c964c32eb781961eba2",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:c45ba548a0e09818a5636f6c7baa669f7912a401a1ee61c77cb61030dab93e4e",
+    "decor.dscol": "b3:a5e90c59e7db445d2a36d13262f8d6dc892bd50f3969b7b864414871c86912c6",
+    "objects.json": "b3:6749e66934afb24709e954da4682bbf61eb304d6cedbf5dd1df078c2b1bdd73c",
+    "validation.json": "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+  }
+}

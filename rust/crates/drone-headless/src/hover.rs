@@ -62,8 +62,14 @@ mod tests {
 
     #[test]
     fn each_drone_has_its_own_hover() {
-        let big = of(include_str!("../../../../config/drones/5inch-6s.toml")).unwrap();
-        let small = of(include_str!("../../../../config/drones/whoop-65-1s.toml")).unwrap();
+        let big = of(include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+        ))
+        .unwrap();
+        let small = of(include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/whoop-65-1s/physics.toml"
+        ))
+        .unwrap();
         // Valeur du document pour le 5 pouces ; poids et poussée de la fiche pour le petit.
         assert!((big.omega / 1063.0 - 1.0).abs() < 0.005, "{big:?}");
         let expected = f64::sqrt(0.0257 * 9.80665 / (4.0 * 5.5e-9));

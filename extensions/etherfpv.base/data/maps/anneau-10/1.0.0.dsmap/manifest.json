@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "etherfpv.base/anneau-10",
+    "version": "1.0.0",
+    "name": "Anneau de 10 portiques",
+    "build_id": "b_5cf433bfbf78ca181b3aa93caaac9763",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 1
+  },
+  "map_hash": "b3:cfa3db3f15c65713d9bf583d6219ec80d66d9cf9d6b5b8997a85abc7af874b0d",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:e74d9bef4df9c87d61798f3557e1d6159b3ef7224e7e309de6ad7e9982b39b46",
+    "decor.dscol": "b3:b870143b70bd3fae738a8ce9b9931a09beb1ffd0e0fd69030150a84b8c7803a1",
+    "objects.json": "b3:0b0027ad978a985ddf74712d77d9c38e2103a7c7d8c54c9b7afd5accbc9f6910",
+    "validation.json": "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+  }
+}

@@ -115,6 +115,29 @@ fn a_map_is_created_generated_twice_and_published() {
     w.run(&["verify", &published]).unwrap();
 }
 
+/// Le contenu livré porte le nom de son extension ; personne ne se fait passer pour `local`.
+#[test]
+fn a_map_is_published_for_an_extension() {
+    let w = Work::new("extension");
+    w.run(&["create", "a", RING]).unwrap();
+    let (build, _) = w.generate(&[]);
+    let publish = |version: &str, extension: &str| {
+        let args = ["publish", "a", version, "--build", &build];
+        w.run(&[&args[..], &["--extension", extension]].concat())
+    };
+    for bad in ["local", "Mars", "x/y"] {
+        let e = publish("1.0.0", bad).unwrap_err();
+        assert!(e.starts_with("INVALID_OP : "), "{bad} : {e}");
+    }
+    let dir = publish("1.0.0", "etherfpv.essai").unwrap();
+    let seen = w.run(&["verify", &dir]).unwrap();
+    assert!(seen.starts_with("etherfpv.essai/a 1.0.0 : "), "{seen}");
+    let alone = ["publish", "a", "1.0.1", "--build", &build];
+    let dir = w.run(&alone).unwrap();
+    let seen = w.run(&["verify", &dir]).unwrap();
+    assert!(seen.starts_with("local/a 1.0.1 : "), "{seen}");
+}
+
 #[test]
 fn a_stale_or_foreign_edit_changes_nothing() {
     let w = Work::new("conflit");

@@ -8,7 +8,10 @@ const G: f64 = 9.80665;
 const EMPTY: World = World::empty();
 
 fn params() -> DroneParams {
-    DroneParams::from_toml(include_str!("../../../../config/drones/5inch-6s.toml")).unwrap()
+    DroneParams::from_toml(include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+    ))
+    .unwrap()
 }
 fn vacuum() -> Environment {
     Environment {
@@ -359,7 +362,7 @@ mod reference {
     }
 
     fn slope(p: &DroneParams, y: &Y, cmd: [f64; 4]) -> Y {
-        // Coefficients de `config/drones/5inch-6s.toml`.
+        // Coefficients de `extensions/etherfpv.base/data/drones/5inch-6s/physics.toml`.
         const CT: [[f64; 2]; 5] = [
             [-0.3, 1.15],
             [0.0, 1.0],
