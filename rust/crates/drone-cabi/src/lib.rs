@@ -108,10 +108,10 @@ pub struct DsApi {
     pub package_view: unsafe extern "C" fn(p: *const DsPackage, out: *mut DsPackageView) -> i32,
     /// NULL accepté.
     pub close_package: unsafe extern "C" fn(p: *mut DsPackage) -> i32,
-    /// `DS_DAMAGE_OFF` au départ. En vol : refusé si le drone est armé, puis suivi à la
+    /// `DS_DAMAGE_OFF` au départ. En vol : refusé si l'interrupteur est levé, puis suivi à la
     /// prochaine réapparition, qui rend toujours un drone neuf.
     pub set_damage: unsafe extern "C" fn(s: *mut DsSession, level: u32) -> i32,
-    /// Remet le drone à neuf sur place. Refusé si le drone est armé ou bouge.
+    /// Remet le drone à neuf sur place. Refusé si l'interrupteur est levé ou si le drone bouge.
     pub repair: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
     pub get_damage: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32,
 }

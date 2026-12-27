@@ -109,6 +109,11 @@
 #define DS_EVENT_DAMAGE 13
 
 /*
+ Le drone a armé ou bougé juste après `set_damage` ou `repair` : demande ignorée.
+ */
+#define DS_EVENT_REFUSED 14
+
+/*
  Les chocs n'abîment rien.
  */
 #define DS_DAMAGE_OFF 0
@@ -564,12 +569,12 @@ typedef struct DsApi {
    */
   int32_t (*close_package)(struct DsPackage *p);
   /*
-   `DS_DAMAGE_OFF` au départ. En vol : refusé si le drone est armé, puis suivi à la
+   `DS_DAMAGE_OFF` au départ. En vol : refusé si l'interrupteur est levé, puis suivi à la
    prochaine réapparition, qui rend toujours un drone neuf.
    */
   int32_t (*set_damage)(struct DsSession *s, uint32_t level);
   /*
-   Remet le drone à neuf sur place. Refusé si le drone est armé ou bouge.
+   Remet le drone à neuf sur place. Refusé si l'interrupteur est levé ou si le drone bouge.
    */
   int32_t (*repair)(struct DsSession *s, uint32_t seat);
   int32_t (*get_damage)(struct DsSession *s, uint32_t seat, struct DsDamage *out);

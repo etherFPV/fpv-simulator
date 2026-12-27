@@ -8,8 +8,7 @@ use drone_params::DroneParams;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal};
 use drone_runtime::{
-    DamageRefused, Event, EventKind, Level, Phase, Pose, STILL_MPS, Session, SessionConfig,
-    SimConfig,
+    DamageRefused, Event, EventKind, Level, Phase, Pose, Session, SessionConfig, SimConfig,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -218,7 +217,7 @@ impl DsSession {
             if level != Level::Off && self.vehicle.as_ref().is_none_or(|v| v.damage.is_none()) {
                 return Err(Failure::Failed(DamageRefused::Undescribed.to_string()));
             }
-            if self.flight()?.snapshot().fc.armed {
+            if self.flight()?.snapshot().maybe_armed {
                 return Err(Failure::Failed(DamageRefused::Armed.to_string()));
             }
             self.order(|f| f.set_damage(level))?;
@@ -229,9 +228,10 @@ impl DsSession {
 
     pub fn repair(&mut self) -> Result<(), Failure> {
         let f = self.flight()?;
-        let refused = if f.snapshot().fc.armed {
+        let now = f.snapshot();
+        let refused = if now.maybe_armed {
             Some(DamageRefused::Armed)
-        } else if f.sample(0.0).velocity.length() > STILL_MPS {
+        } else if !now.still {
             Some(DamageRefused::Moving)
         } else {
             None
@@ -520,6 +520,7 @@ fn convert(e: &Event) -> DsEvent {
                 ..make(DS_EVENT_DAMAGE, c.rotor as u64, &message)
             }
         }
+        EventKind::Refused(why) => make(DS_EVENT_REFUSED, 0, &why.to_string()),
         EventKind::Battery(a) => make(DS_EVENT_BATTERY, alert(*a).into(), ""),
         EventKind::Gate { index, crossing } => {
             let mut out = make(DS_EVENT_GATE, *index as u64, "");

@@ -250,12 +250,15 @@ fn an_impossible_environment_is_refused() {
 
 /// Tombe sur le côté, à 10 m/s, moteurs arrêtés : deux hélices touchent.
 fn crash(sim: &mut Sim) {
+    fall(sim, 10.0);
+}
+fn fall(sim: &mut Sim, speed: f64) {
     let mut s = State::new(
         sim.params(),
         dvec3(0.0, 0.0, 1.0),
         DQuat::from_rotation_x(std::f64::consts::FRAC_PI_2),
     );
-    s.velocity = DVec3::NEG_Z * 10.0;
+    s.velocity = DVec3::NEG_Z * speed;
     sim.set_state(s);
     run(sim, &input(Some(0.0), false), 400);
 }
@@ -375,4 +378,38 @@ fn the_step_reports_the_whole_impulse() {
         (total / expected - 1.0).abs() < 0.15,
         "{total} pour {expected}"
     );
+}
+
+/// Après une réapparition et un choc, moteurs en marche : la reprise garde la poussée perdue
+/// et la solidité tirée au sort.
+#[test]
+fn a_worn_drone_flies_on_after_a_checkpoint() {
+    let mut sim = fragile(Level::Simplified);
+    sim.reset();
+    run(&mut sim, &input(Some(0.0), false), 3_000);
+    crash(&mut sim);
+    let point = sim.checkpoint();
+    let mut again = fragile(Level::Simplified);
+    again.restore(&point);
+    assert_eq!(climb(&mut sim), climb(&mut again));
+    // Choc moyen : la pale suivante s'abîme selon sa propre solidité.
+    for s in [&mut sim, &mut again] {
+        fall(s, 1.5);
+    }
+    let blades = sim.damage().blades(0);
+    assert!(
+        blades.iter().any(|x| (0.01..0.99).contains(x)),
+        "{blades:?}"
+    );
+    assert!(sim.checkpoint() == again.checkpoint());
+}
+
+#[test]
+fn a_spinning_drone_is_not_repaired() {
+    let mut sim = fragile(Level::Simplified);
+    run(&mut sim, &input(Some(0.0), false), 10);
+    let mut s = State::new(sim.params(), DVec3::Z * 5.0, DQuat::IDENTITY);
+    s.angular_momentum = dvec3(0.0, 0.0, 0.01);
+    sim.set_state(s);
+    assert_eq!(sim.repair(), Err(DamageRefused::Moving));
 }

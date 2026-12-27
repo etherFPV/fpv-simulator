@@ -4,7 +4,7 @@ use crate::journal::{Header, Recorder, Writer};
 use crate::pose::{HISTORY, PoseSample, interpolate};
 use crate::stats::{Meter, Stats};
 use crate::watch::{FcReport, News, Watcher};
-use crate::{Phase, Sim, SimCommand, SimConfig, TickInput};
+use crate::{DamageRefused, Phase, Sim, SimCommand, SimConfig, TickInput};
 use drone_bf_link::{
     FlightController, Priority, Required, SettingProblem, SitlLink, SitlPaths, SitlProcess,
     SitlState, raise_current_thread,
@@ -67,6 +67,8 @@ pub enum EventKind {
     Impact(Impact),
     /// Hélice qui s'abîme : début, puis chaque dixième, et la perte d'une pale.
     Damage(Change),
+    /// Demande sur les dégâts arrivée trop tard pour être suivie.
+    Refused(DamageRefused),
     Battery(BatteryAlert),
     /// Portique franchi, désigné par son rang.
     Gate {
@@ -106,6 +108,9 @@ pub struct Snapshot {
     pub used_mah: f64,
     pub alert: BatteryAlert,
     pub damage_level: Level,
+    /// Interrupteur levé ou moteurs commandés, même si Betaflight refuse d'armer.
+    pub maybe_armed: bool,
+    pub still: bool,
     /// Fraction manquante de chaque pale, par rotor ; 0 pour une pale qui n'existe pas.
     pub blades: [[f64; MAX_BLADES]; 4],
     pub channels: Option<[u16; 16]>,
@@ -161,7 +166,9 @@ impl Session {
             current_a: 0.0,
             used_mah: 0.0,
             alert: BatteryAlert::None,
-            damage_level: Level::Off,
+            damage_level: sim.damage().level(),
+            maybe_armed: false,
+            still: true,
             blades: [[0.0; MAX_BLADES]; 4],
             channels: None,
             fc: FcReport::default(),
@@ -548,6 +555,9 @@ impl Worker {
         if let Some(r) = &mut self.recorder {
             r.command(&c);
         }
+        if let Some(why) = self.sim.refusal(&c) {
+            self.emit(EventKind::Refused(why));
+        }
         self.sim.apply(c);
     }
 
@@ -586,6 +596,7 @@ impl Worker {
         v.current_a = s.current;
         v.used_mah = (1.0 - s.battery.soc) * capacity.capacity_c / 3.6;
         v.damage_level = sim.damage().level();
+        (v.maybe_armed, v.still) = (sim.maybe_armed(), sim.is_still());
         for (rotor, to) in v.blades.iter_mut().enumerate() {
             let from = sim.damage().blades(rotor);
             to[..from.len()].copy_from_slice(from);

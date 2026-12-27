@@ -26,7 +26,7 @@ const SETTLE_LIMIT_STEPS: u32 = TURN_STEPS + 2_000;
 /// Une estimation reçue plus tôt pourrait dater d'avant la réapparition.
 const FRESH_AFTER_STEPS: u32 = TURN_STEPS + 150;
 /// Un drone posé tremble moins que cela.
-pub const STILL_MPS: f64 = 0.05;
+const STILL_MPS: f64 = 0.05;
 const STILL_RAD_S: f64 = 0.5;
 const LEVEL_RAD: f64 = 3.0 * std::f64::consts::PI / 180.0;
 
@@ -283,6 +283,7 @@ impl Sim {
             SimCommand::Environment(e) => {
                 let _ = self.set_environment(e.0, e.1);
             }
+            // `Session` annonce ces refus, voir `refusal`.
             SimCommand::Damage(level) => {
                 let _ = self.set_damage(level);
             }
@@ -344,13 +345,31 @@ impl Sim {
         &self.damage
     }
 
+    /// Pourquoi cette demande serait ignorée maintenant.
+    pub fn refusal(&self, c: &SimCommand) -> Option<DamageRefused> {
+        let undescribed = self.config.params.damage.is_none();
+        match c {
+            SimCommand::Damage(_) | SimCommand::Repair if self.maybe_armed() => {
+                Some(DamageRefused::Armed)
+            }
+            SimCommand::Damage(level) if *level != Level::Off && undescribed => {
+                Some(DamageRefused::Undescribed)
+            }
+            SimCommand::Repair if !self.is_still() => Some(DamageRefused::Moving),
+            _ => None,
+        }
+    }
+
+    pub fn is_still(&self) -> bool {
+        let s = &self.state;
+        s.velocity.length() <= STILL_MPS
+            && s.omega_body(&self.config.params).length() <= STILL_RAD_S
+    }
+
     /// Nouveau réglage, suivi à la prochaine réapparition.
     pub fn set_damage(&mut self, level: Level) -> Result<(), DamageRefused> {
-        if self.maybe_armed() {
-            return Err(DamageRefused::Armed);
-        }
-        if level != Level::Off && self.config.params.damage.is_none() {
-            return Err(DamageRefused::Undescribed);
+        if let Some(why) = self.refusal(&SimCommand::Damage(level)) {
+            return Err(why);
         }
         self.next_level = level;
         Ok(())
@@ -358,14 +377,8 @@ impl Sim {
 
     /// Remet le drone à neuf sur place.
     pub fn repair(&mut self) -> Result<(), DamageRefused> {
-        if self.maybe_armed() {
-            return Err(DamageRefused::Armed);
-        }
-        let s = &self.state;
-        if s.velocity.length() > STILL_MPS
-            || s.omega_body(&self.config.params).length() > STILL_RAD_S
-        {
-            return Err(DamageRefused::Moving);
+        if let Some(why) = self.refusal(&SimCommand::Repair) {
+            return Err(why);
         }
         self.renew(self.damage.level());
         Ok(())

@@ -62,6 +62,10 @@
 
 Décision : le jeu ne montre pas encore de modèle 3D du drone, seulement la vue du pilote. Il n'y a donc pas de pale à cacher ; ce point attend ce modèle. `get_damage` donne déjà l'état de chaque pale.
 
+Décisions prises après la relecture :
+- `repair` répare tout. Le paramètre « pièce » du document arrive avec les autres pièces, à l'étape 3, dans une nouvelle version de l'API.
+- Le travail de frottement par contact n'est pas livré : aucun dégât ne s'en sert avant l'étape 3. Il sera ajouté à `Touch` à ce moment.
+
 ### Fin
 - [x] Coût mesuré, `Sim::advance` en version optimisée, 600 chutes avec et sans dégâts : moins de 0,1 µs d'écart, dans le bruit de la mesure (médiane 1,7 µs, p99 4,7 µs pendant les chocs).
 - [ ] `scripts/verifier.sh complet`, une relecture indépendante, demande de fusion.

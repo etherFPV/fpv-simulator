@@ -24,6 +24,7 @@ fn first_shock(s: &mut State, p: &DroneParams, i: &Inputs, world: &World) -> Vec
 fn floor(restitution: f64) -> World {
     let mut scene = scene();
     scene.materials[0].restitution = restitution;
+    scene.materials[0].friction = 0.0;
     let at = dvec3(0.031, 0.017, 0.0);
     place(
         &mut scene,
@@ -44,7 +45,11 @@ fn a_flat_fall_gives_all_its_energy_whatever_the_bounce() {
         ("rebond 0,8", floor(0.8)),
     ] {
         for height in [0.2, 1.0, 3.0] {
-            let mut s = State::new(&p, dvec3(0.0, 0.0, height + 0.025), DQuat::IDENTITY);
+            // Glisse sans frottement : cette vitesse ne doit compter dans aucun choc.
+            let slide = if name == "sol plan" { 0.0 } else { 6.0 };
+            let from = -slide * (2.0 * height / G).sqrt();
+            let mut s = State::new(&p, dvec3(from, 0.0, height + 0.025), DQuat::IDENTITY);
+            s.velocity.x = slide;
             let touches = first_shock(&mut s, &p, &vacuum(), &world);
             let energy: f64 = touches.iter().map(|t| t.energy).sum();
             let expected = p.body.mass_kg * G * height;

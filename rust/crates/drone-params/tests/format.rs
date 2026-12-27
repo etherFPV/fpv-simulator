@@ -140,6 +140,12 @@ fn bad_damage_names_the_field() {
             "zone[0].pos_m",
         ),
         ("mass_kg = 0.210", "mass_kg = 0.69", "damage.zone"),
+        // Possible en masse, mais il ne resterait plus d'inertie au drone sans elle.
+        (
+            "half_m = [0.036, 0.018, 0.013]\nmass_kg = 0.210",
+            "half_m = [0.09, 0.03, 0.025]\nmass_kg = 0.60",
+            "sans sa batterie",
+        ),
     ] {
         let e = refused(from, to);
         assert!(e.contains(field), "{to} : {e}");
