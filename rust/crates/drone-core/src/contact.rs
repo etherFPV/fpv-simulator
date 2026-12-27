@@ -58,6 +58,48 @@ pub(crate) struct Contact {
     pub friction: f64,
 }
 
+/// Nombre de points résolus ensemble.
+const MAX_CONTACTS: usize = 32;
+
+/// Points proches, sans allocation. S'il y en a trop, les plus éloignés sont oubliés.
+pub(crate) struct Contacts {
+    items: [Contact; MAX_CONTACTS],
+    len: usize,
+}
+
+impl Contacts {
+    pub fn new() -> Self {
+        let none = Contact {
+            arm: DVec3::ZERO,
+            normal: DVec3::Z,
+            gap: f64::INFINITY,
+            restitution: 0.0,
+            friction: 0.0,
+        };
+        Self {
+            items: [none; MAX_CONTACTS],
+            len: 0,
+        }
+    }
+
+    pub fn push(&mut self, c: Contact) {
+        if self.len < MAX_CONTACTS {
+            self.items[self.len] = c;
+            self.len += 1;
+            return;
+        }
+        let far =
+            (0..MAX_CONTACTS).max_by(|a, b| self.items[*a].gap.total_cmp(&self.items[*b].gap));
+        if let Some(far) = far.filter(|i| self.items[*i].gap > c.gap) {
+            self.items[far] = c;
+        }
+    }
+
+    pub fn as_slice(&self) -> &[Contact] {
+        &self.items[..self.len]
+    }
+}
+
 /// Vitesses du corps, dans le monde.
 pub(crate) struct Motion {
     pub velocity: DVec3,
@@ -68,11 +110,12 @@ pub(crate) struct Motion {
 /// Rend le choc le plus fort et le déplacement qui réduit l'enfoncement restant.
 pub(crate) fn solve(
     m: &mut Motion,
-    contacts: &[Contact],
+    contacts: &Contacts,
     inv_mass: f64,
     inv_inertia: DMat3,
     dt: f64,
 ) -> (Option<Impact>, DVec3) {
+    let contacts = contacts.as_slice();
     let at = |m: &Motion, c: &Contact| m.velocity + m.spin.cross(c.arm);
     let mass_along = |c: &Contact, d: DVec3| {
         let lever = c.arm.cross(d);
@@ -84,21 +127,19 @@ pub(crate) fn solve(
     };
     // Vitesse normale visée : rebond si le point touche pendant ce sous-pas, sinon ne pas
     // aller plus loin que le décor.
-    let approach: Vec<f64> = contacts.iter().map(|c| -at(m, c).dot(c.normal)).collect();
-    let target: Vec<f64> = contacts
-        .iter()
-        .zip(&approach)
-        .map(|(c, v)| {
-            let touches = *v * dt >= c.gap;
-            if touches && *v > MIN_BOUNCE_SPEED {
-                c.restitution * v
-            } else {
-                -c.gap.max(0.0) / dt
-            }
-        })
-        .collect();
-    let mut normal = vec![0.0f64; contacts.len()];
-    let mut tangent = vec![DVec3::ZERO; contacts.len()];
+    let mut approach = [0.0f64; MAX_CONTACTS];
+    let mut target = [0.0f64; MAX_CONTACTS];
+    for (i, c) in contacts.iter().enumerate() {
+        let v = -at(m, c).dot(c.normal);
+        approach[i] = v;
+        target[i] = if v * dt >= c.gap && v > MIN_BOUNCE_SPEED {
+            c.restitution * v
+        } else {
+            -c.gap.max(0.0) / dt
+        };
+    }
+    let mut normal = [0.0f64; MAX_CONTACTS];
+    let mut tangent = [DVec3::ZERO; MAX_CONTACTS];
     for _ in 0..ITERATIONS {
         for (i, c) in contacts.iter().enumerate() {
             let missing = target[i] - at(m, c).dot(c.normal);

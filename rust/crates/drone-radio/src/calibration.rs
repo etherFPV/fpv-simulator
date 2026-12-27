@@ -1,0 +1,313 @@
+//! Étalonnage d'un appareil : quel axe pour quelle voie, et avec quelles bornes.
+//!
+//! Un fichier TOML par appareil, dans un dossier choisi par l'appelant.
+//! Un fichier douteux est refusé avec une explication, jamais réparé en silence.
+
+use crate::device::{DeviceId, DeviceInfo};
+use crate::raw::{AXIS_COUNT, BUTTON_COUNT};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+const VERSION: u32 = 1;
+/// Un vrai fichier fait moins de 2 Kio.
+const MAX_FILE_BYTES: u64 = 64 * 1024;
+/// AUX2 à AUX12 : AUX1 est l'armement, et il y a 16 voies en tout.
+const AUX_NUMBERS: std::ops::RangeInclusive<u8> = 2..=12;
+
+/// Étalonnage complet d'un appareil.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Calibration {
+    pub version: u32,
+    pub device: DeviceId,
+    pub roll: AxisCal,
+    pub pitch: AxisCal,
+    pub throttle: AxisCal,
+    pub yaw: AxisCal,
+    /// Voie AUX1.
+    pub arm: Switch,
+    /// Voies AUX2 à AUX12, facultatives. Une voie absente reste à 1000 µs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aux: Vec<Aux>,
+}
+
+/// Bornes brutes d'un manche. `inverted` : la valeur brute maximale donne 1000 µs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AxisCal {
+    pub axis: u16,
+    pub min: i32,
+    pub center: i32,
+    pub max: i32,
+    pub inverted: bool,
+}
+
+/// Source d'une voie à positions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Switch {
+    /// Interrupteur ou potentiomètre lu comme un axe : `off` donne 1000 µs, `on` 2000 µs.
+    Axis { axis: u16, off: i32, on: i32 },
+    /// Interrupteur lu comme un bouton : actif tant qu'il est enfoncé.
+    Button { button: u16 },
+    /// Bouton à bascule : chaque appui change l'état.
+    Toggle { button: u16 },
+}
+
+/// Voie auxiliaire : `number = 2` désigne AUX2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Aux {
+    pub number: u8,
+    pub source: Switch,
+}
+
+/// Refus d'un étalonnage, avec sa raison.
+#[derive(Debug)]
+pub enum CalibrationError {
+    /// Fichier illisible ou impossible à écrire.
+    Io(PathBuf, io::Error),
+    /// Le texte n'est pas un étalonnage.
+    Syntax(String),
+    /// Une valeur est absurde.
+    Invalid(String),
+    /// L'étalonnage ne correspond pas à cet appareil.
+    DeviceMismatch(String),
+    /// L'appareil n'a pas les quatre axes nécessaires.
+    NotEnoughAxes,
+}
+
+impl fmt::Display for CalibrationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(path, error) => write!(f, "fichier {} : {error}", path.display()),
+            Self::Syntax(why) => write!(f, "étalonnage illisible : {why}"),
+            Self::Invalid(why) => write!(f, "étalonnage refusé : {why}"),
+            Self::DeviceMismatch(why) => {
+                write!(f, "étalonnage d'un autre appareil, à refaire : {why}")
+            }
+            Self::NotEnoughAxes => write!(f, "l'appareil n'a pas quatre axes de manches"),
+        }
+    }
+}
+
+impl std::error::Error for CalibrationError {}
+
+fn invalid<T>(why: impl Into<String>) -> Result<T, CalibrationError> {
+    Err(CalibrationError::Invalid(why.into()))
+}
+
+impl Calibration {
+    pub(crate) fn new(
+        device: DeviceId,
+        [roll, pitch, throttle, yaw]: [AxisCal; 4],
+        arm: Switch,
+    ) -> Self {
+        Self {
+            version: VERSION,
+            device,
+            roll,
+            pitch,
+            throttle,
+            yaw,
+            arm,
+            aux: Vec::new(),
+        }
+    }
+
+    /// Lit et contrôle un étalonnage.
+    pub fn from_toml(text: &str) -> Result<Self, CalibrationError> {
+        let cal: Self =
+            toml::from_str(text).map_err(|e| CalibrationError::Syntax(e.to_string()))?;
+        cal.validate()?;
+        Ok(cal)
+    }
+
+    pub fn to_toml(&self) -> String {
+        toml::to_string(self).expect("structure toujours représentable en TOML")
+    }
+
+    /// Lit l'étalonnage de cet appareil. `None` s'il n'a jamais été étalonné.
+    pub fn load(dir: &Path, device: &DeviceInfo) -> Result<Option<Self>, CalibrationError> {
+        let path = dir.join(file_name(&device.id));
+        let file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(CalibrationError::Io(path, e)),
+        };
+        let mut text = String::new();
+        if let Err(e) = file.take(MAX_FILE_BYTES + 1).read_to_string(&mut text) {
+            return Err(CalibrationError::Io(path, e));
+        }
+        if text.len() as u64 > MAX_FILE_BYTES {
+            return invalid("fichier trop gros");
+        }
+        let cal = Self::from_toml(&text)?;
+        cal.check_device(device)?;
+        Ok(Some(cal))
+    }
+
+    /// Enregistre dans `dir`, créé au besoin. Une coupure ne laisse jamais un fichier à moitié écrit.
+    pub fn save(&self, dir: &Path) -> Result<PathBuf, CalibrationError> {
+        self.validate()?;
+        let path = dir.join(file_name(&self.device));
+        let temporary = path.with_extension("tmp");
+        let write = || {
+            std::fs::create_dir_all(dir)?;
+            let mut file = std::fs::File::create(&temporary)?;
+            file.write_all(self.to_toml().as_bytes())?;
+            file.sync_all()?;
+            std::fs::rename(&temporary, &path)
+        };
+        match write() {
+            Ok(()) => Ok(path),
+            Err(e) => Err(CalibrationError::Io(path, e)),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), CalibrationError> {
+        if self.version != VERSION {
+            return invalid(format!(
+                "version {} inconnue, attendue {VERSION}",
+                self.version
+            ));
+        }
+        let sticks = self.sticks();
+        for (i, (name, stick)) in sticks.iter().enumerate() {
+            stick.validate(name)?;
+            if let Some((other, _)) = sticks[..i].iter().find(|(_, s)| s.axis == stick.axis) {
+                return invalid(format!("{other} et {name} utilisent le même axe"));
+            }
+        }
+        let mut used = Vec::new();
+        for aux in &self.aux {
+            if !AUX_NUMBERS.contains(&aux.number) || used.contains(&aux.number) {
+                return invalid(format!("voie AUX{} inconnue ou en double", aux.number));
+            }
+            used.push(aux.number);
+        }
+        for (name, switch) in self.switches() {
+            switch.validate(&name)?;
+            if let Switch::Axis { axis, .. } = switch
+                && let Some((stick, _)) = sticks.iter().find(|(_, s)| s.axis == axis)
+            {
+                return invalid(format!("{name} utilise l'axe de {stick}"));
+            }
+        }
+        Ok(())
+    }
+
+    fn sticks(&self) -> [(&'static str, AxisCal); 4] {
+        [
+            ("roll", self.roll),
+            ("pitch", self.pitch),
+            ("throttle", self.throttle),
+            ("yaw", self.yaw),
+        ]
+    }
+
+    fn switches(&self) -> impl Iterator<Item = (String, Switch)> {
+        let aux = self.aux.iter();
+        std::iter::once(("arm".to_string(), self.arm))
+            .chain(aux.map(|a| (format!("AUX{}", a.number), a.source)))
+    }
+
+    /// L'appareil a-t-il bien ces axes, ces boutons et ces plages ?
+    fn check_device(&self, device: &DeviceInfo) -> Result<(), CalibrationError> {
+        let mismatch = |why: String| Err(CalibrationError::DeviceMismatch(why));
+        if self.device != device.id {
+            return mismatch(format!("fait pour « {} »", self.device.name));
+        }
+        if device.problem.is_some() {
+            return Ok(()); // plages inconnues : rien à comparer
+        }
+        let mut axes: Vec<(String, u16, i32, i32)> = Vec::new();
+        for (name, s) in self.sticks() {
+            axes.push((name.to_string(), s.axis, s.min, s.max));
+        }
+        for (name, switch) in self.switches() {
+            match switch {
+                Switch::Axis { axis, off, on } => axes.push((name, axis, off.min(on), off.max(on))),
+                Switch::Button { button } | Switch::Toggle { button } => {
+                    if !device.buttons.contains(&button) {
+                        return mismatch(format!("{name} : pas de bouton {button}"));
+                    }
+                }
+            }
+        }
+        for (name, code, min, max) in axes {
+            let known = device.axes.iter().find(|a| a.code == code);
+            if !known.is_some_and(|a| a.min <= min && max <= a.max) {
+                return mismatch(format!("{name} : axe {code} absent ou de plage différente"));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl AxisCal {
+    fn validate(&self, name: &str) -> Result<(), CalibrationError> {
+        if usize::from(self.axis) >= AXIS_COUNT {
+            return invalid(format!("{name}.axis = {} n'existe pas", self.axis));
+        }
+        if !self.center_is_usable() {
+            return invalid(format!(
+                "{name} : il faut min < center < max, avec le centre loin des bords (lu {}, {}, {})",
+                self.min, self.center, self.max
+            ));
+        }
+        Ok(())
+    }
+
+    /// Le centre est à au moins 10 % de la course de chaque bord.
+    pub(crate) fn center_is_usable(&self) -> bool {
+        let [min, center, max] = [self.min, self.center, self.max].map(i64::from);
+        let margin = (max - min) / 10;
+        min < center && center < max && center - min >= margin && max - center >= margin
+    }
+
+    /// Impulsion de 1000 à 2000 µs, linéaire de chaque côté du centre.
+    pub(crate) fn pulse(&self, raw: i32) -> u16 {
+        let value = f64::from(raw.clamp(self.min, self.max)) - f64::from(self.center);
+        let side = if value < 0.0 { self.min } else { self.max };
+        let mut unit = value / (f64::from(side) - f64::from(self.center)).abs();
+        if self.inverted {
+            unit = -unit;
+        }
+        (1500.0 + 500.0 * unit).round() as u16
+    }
+}
+
+impl Switch {
+    fn validate(&self, name: &str) -> Result<(), CalibrationError> {
+        match *self {
+            Self::Axis { axis, .. } if usize::from(axis) >= AXIS_COUNT => {
+                invalid(format!("{name} : l'axe {axis} n'existe pas"))
+            }
+            Self::Axis { off, on, .. } if off == on => {
+                invalid(format!("{name} : off et on sont égaux"))
+            }
+            Self::Button { button } | Self::Toggle { button }
+                if usize::from(button) >= BUTTON_COUNT =>
+            {
+                invalid(format!("{name} : le bouton {button} n'existe pas"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Un fichier par modèle d'appareil. Le nom vient de l'appareil : il est nettoyé.
+fn file_name(id: &DeviceId) -> String {
+    let clean = |c: char| {
+        if c.is_ascii_alphanumeric() {
+            c.to_ascii_lowercase()
+        } else {
+            '-'
+        }
+    };
+    let name: String = id.name.chars().take(60).map(clean).collect();
+    format!("radio-{:04x}-{:04x}-{name}.toml", id.vendor, id.product)
+}

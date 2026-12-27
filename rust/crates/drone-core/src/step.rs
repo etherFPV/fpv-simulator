@@ -1,4 +1,6 @@
-use crate::contact::{self, Contact, FRICTION, Impact, Motion, RESTITUTION, contact_points};
+use crate::contact::{
+    self, Contact, Contacts, FRICTION, Impact, Motion, RESTITUTION, contact_points,
+};
 use crate::state::{DELAY_SLOTS, Inputs, State, World, inertia, rotor_momentum};
 use drone_params::DroneParams;
 use drone_power::{Air, advance_omega, loads, solve_bus};
@@ -77,7 +79,7 @@ pub fn step(s: &mut State, p: &DroneParams, input: &Inputs, world: &World, dt: f
         battery_collapsed: bus.collapsed,
     };
     let contacts = near_ground(s, p, world, dt);
-    if contacts.is_empty() {
+    if contacts.as_slice().is_empty() {
         let w = inv_inertia * (to_body * l_mid - rotor_momentum(p, &omega_mid));
         s.attitude = (s.attitude * DQuat::from_scaled_axis(w * dt)).normalize();
         // Position exacte quand l'accélération est constante.
@@ -111,30 +113,31 @@ pub fn step(s: &mut State, p: &DroneParams, input: &Inputs, world: &World, dt: f
 }
 
 /// Points du drone qui peuvent atteindre le sol pendant ce sous-pas.
-fn near_ground(s: &State, p: &DroneParams, world: &World, dt: f64) -> Vec<Contact> {
+fn near_ground(s: &State, p: &DroneParams, world: &World, dt: f64) -> Contacts {
+    let mut near = Contacts::new();
     let Some(ground) = world.ground_z else {
-        return Vec::new();
+        return near;
     };
     // Aucun point n'est à plus d'un mètre et demi du centre de gravité.
     let height = s.position.z - ground;
     if height > 1.5 + s.velocity.length() * dt {
-        return Vec::new();
+        return near;
     }
     let spin = s.attitude * s.omega_body(p);
-    contact_points(p)
-        .filter_map(|r| {
-            let arm = s.attitude * r;
-            let gap = height + arm.z;
-            let reach = (s.velocity + spin.cross(arm)).length() * dt + 1e-3;
-            (gap < reach).then_some(Contact {
+    for r in contact_points(p) {
+        let arm = s.attitude * r;
+        let gap = height + arm.z;
+        if gap < (s.velocity + spin.cross(arm)).length() * dt + 1e-3 {
+            near.push(Contact {
                 arm,
                 normal: DVec3::Z,
                 gap,
                 restitution: RESTITUTION,
                 friction: FRICTION,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    near
 }
 
 fn delayed_command(s: &mut State, p: &DroneParams, cmd: &[f64; 4], dt: f64) -> [f64; 4] {
