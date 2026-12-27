@@ -75,7 +75,8 @@ Toutes étiquetées « estimées, non calées ». Aucun seuil n'a été réglé 
 - [x] Essais : mur à 1, 5, 10 et 20 m/s ; un essai par effet ; éjection sans saut, comparée au même choc sans éjection.
 
 ### Tâche 4 : rejeu, coût, jeu
-- [x] Reprise à chaque pas d'un choc réaliste ; aucune allocation ; coût par pas.
+- [x] Reprise à chaque pas d'un choc réaliste ; aucune allocation.
+- [ ] Coût par pas : mesuré une seule fois, sur une machine occupée (charge 13), donc indicatif. `cout_degats`, médiane par `Sim::advance` : vol sans contact 1,67 µs (Désactivé), 1,73 (Simplifié), 2,19 (Réaliste), 2,44 (Réaliste, hélices abîmées) ; pas avec contact 4,90 / 5,60 / 6,44 µs. À refaire sur une machine calme.
 - [x] Unreal : Réaliste en vol libre et dans les menus (Désactivés, Simplifiés, Réalistes), messages par pièce, vol d'essai avec courbe de chute.
 
 ## Mesures avec le vrai Betaflight (27/12/2026)
@@ -98,6 +99,17 @@ Drone 5 pouces du jeu (« non calé »), mode Angle, stationnaire à 25 m, gaz r
 | 14,6 m/s (`-DroneDemoTangage=0.8`) | Les deux hélices avant perdues, deux arbres faussés, sangle entamée à 9 % | Bascule nez contre le mur en 0,3 s (90°), puis glisse jusqu'au sol en 3 s, poussé contre le mur par les deux moteurs arrière |
 
 **Écart avec la valeur publiée** (plus de 20 rad/s en lacet, conception section 9) : cette valeur vient d'un contrôleur spécial qui abandonne le cap pour tenir l'altitude sur trois hélices. Betaflight fait le choix inverse : il garde le cap en baissant les deux moteurs de même sens, donc le lacet reste lent et le drone tombe. À plein gaz il n'a plus de marge et le drone culbute. Ce n'est pas un calage : les rotations du 5 pouces restent « non calées ».
+
+## Ordre de travail : ce qui a été fait autrement
+
+Le code du premier lot a été écrit avant ses essais. Pour compenser, chaque règle a été cassée exprès et l'essai a échoué : plancher remis en Réaliste, coup de pale sans impulsion, chaîne coupée, rotor non freiné, éjection sans décalage de vitesse. Un essai (éjection) ne pouvait pas échouer : il a été réécrit.
+
+Étape 4 (moteur bloqué, bras, châssis, éléments, éjection) : codée et couverte par des essais du calcul seulement. Elle n'a pas été volée avec le vrai Betaflight, sauf l'arbre faussé vu dans le jeu.
+
+## Contrôles du 27/12/2026 (après fusion de `main` 25e5456)
+
+- `verifier.sh complet` : format, clippy, essais, API C, licences, vols rejoués, 23 essais avec le vrai Betaflight : réussis. Coût par pas : budget tenu. **Cadence : NON MESURABLE** (machine occupée par d'autres travaux, trois essais) : le contrôle reste INCOMPLET, à finir par `scripts/verifier.sh mesures`.
+- Jeu : `unreal.sh compiler`, `essai`, `essai-chute`, `essai-menus`, `ui.sh essai` : réussis. Un passage de `essai` avait échoué (« le mur n'a rien abîmé ») pendant que d'autres jeux tournaient ; trois passages seuls ont réussi. Cause non établie.
 
 ## Reporté
 
