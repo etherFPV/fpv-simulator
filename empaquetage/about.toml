@@ -6,3 +6,10 @@ ignore-dev-dependencies = true
 
 # Nos propres bibliothèques sont couvertes par LICENSE.
 private = { ignore = true }
+
+# Sa licence s'appelle LICENSE.txt et mêle plusieurs textes : sans ceci, un modèle vide la remplace.
+[libm.clarify]
+license = "MIT"
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"

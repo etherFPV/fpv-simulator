@@ -19,7 +19,7 @@ But : attraper les vraies erreurs sans ralentir le développement.
 
 Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'est lancé qu'au niveau complet.
 
-`scripts/composants.sh essai` (environ 1 min) contrôle ce qui accompagne le jeu empaqueté : ni chemin ni nom de la machine, licences complètes, sources de Betaflight fidèles, vol avec les fichiers livrés. À lancer avant un empaquetage ou quand une dépendance change.
+`scripts/composants.sh essai` (environ 1 min) contrôle ce qui accompagne le jeu empaqueté : ni chemin ni nom de la machine, licences complètes, glibc 2.28 au plus, recette de Betaflight suivie à la lettre, vol avec les fichiers livrés. À lancer avant un empaquetage ou quand une dépendance change.
 
 ## Mesures de temps
 

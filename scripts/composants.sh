@@ -1,90 +1,134 @@
 #!/usr/bin/env bash
 # Prépare ce qui accompagne le jeu empaqueté, sans Unreal : simulateur, Betaflight, sources et licences.
-# Usage : scripts/composants.sh          remplit travail/composants
-#         scripts/composants.sh essai    puis contrôle les fichiers, recompile les sources fournies et vole avec
+# Usage : scripts/composants.sh          remplit travail/composants, après contrôle des fichiers
+#         scripts/composants.sh essai    en plus, suit la recette du LISEZMOI et vole avec les fichiers
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 RACINE="$PWD"
-if ! command -v cargo-about >/dev/null || ! command -v patchelf >/dev/null; then
-  [ -z "${COMPOSANTS_NIX:-}" ] || { echo "cargo-about ou patchelf absent, même dans nix-shell" >&2; exit 1; }
+if ! command -v cargo-about >/dev/null || ! command -v cargo-zigbuild >/dev/null; then
+  [ -z "${COMPOSANTS_NIX:-}" ] || { echo "cargo-about ou cargo-zigbuild absent, même dans nix-shell" >&2; exit 1; }
   export COMPOSANTS_NIX=1
   exec nix-shell --run "scripts/composants.sh ${1:-}"
 fi
-S="$RACINE/travail/composants"
+echec() { echo "ÉCHEC : $1" >&2; exit 1; }
+# Rempli à part, puis renommé : un échec laisse les composants précédents intacts.
+S="$RACINE/travail/composants.partiel"
 CARGO="${CARGO_HOME:-$HOME/.cargo}"
 BF="$RACINE/external/betaflight"
+# Version de la glibc exigée par Unreal 5.9 [Mesuré] : le reste du jeu n'en demande pas une plus récente.
+GLIBC=2.28
+CIBLE=x86_64-unknown-linux-gnu
 scripts/build-betaflight.sh
 COMMIT="$(git -C "$BF" rev-parse HEAD)"
 ETIQUETTE="$(git -C "$BF" describe --tags --exact-match)"
 NOM="betaflight-$ETIQUETTE"
 ARCHIVE="$NOM-sources.tar.gz"
-# Hors de git, le Makefile de Betaflight ne sait pas lire sa version : elle est donnée.
-COMMANDE="make TARGET=SITL REVISION=${COMMIT:0:9} FC_VERSION_PATCH_LEVEL=${ETIQUETTE##*.}"
-# `patchelf` laisse l'ancien texte dans le fichier : il est recouvert, à longueur égale.
-EFFACER='s{/nix/store/[^\0]*}{"X" x length $&}ge'
-PATCHELF="patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 --remove-rpath betaflight_SITL.elf"
-rm -rf "$S/Simulateur" "$S/Betaflight" "$S/LICENCES" "$S"/betaflight-* "$S/essai"
-mkdir -p "$S/Simulateur" "$S/Betaflight" "$S/LICENCES"
+rm -rf "$S"
+mkdir -p "$S/Simulateur" "$S/Betaflight" "$S/LICENCES" "$S/$NOM/glibc"
 
 # Simulateur, sans nom de compte ni dossier de cette machine. Dossier de compilation à part : ces
-# options feraient tout recompiler dans le dossier habituel.
-(cd rust && RUSTFLAGS="--remap-path-prefix=$CARGO=/cargo --remap-path-prefix=$RACINE=/jeu" \
-  CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_TARGET_DIR="$S/rust" cargo build -q --release --locked -p drone-cabi)
-cp "$S/rust/release/libdrone_cabi.so" "$S/Simulateur/"
-patchelf --remove-rpath "$S/Simulateur/libdrone_cabi.so"
-perl -0777 -pi -e "$EFFACER" "$S/Simulateur/libdrone_cabi.so"
+# options feraient tout recompiler dans le dossier habituel. Séparateur \x1f : un chemin peut avoir des espaces.
+(cd rust && CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$CARGO=/cargo"$'\x1f'"--remap-path-prefix=$RACINE=/jeu" \
+  CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_TARGET_DIR="$RACINE/travail/composants-rust" \
+  cargo zigbuild -q --release --locked -p drone-cabi --target "$CIBLE.$GLIBC")
+cp "travail/composants-rust/$CIBLE/release/libdrone_cabi.so" "$S/Simulateur/"
 
-# Betaflight : programme, licence, explication.
-cp "$BF/obj/main/betaflight_SITL.elf" "$BF/LICENSE" "$S/Betaflight/"
-(cd "$S/Betaflight" && $PATCHELF && perl -0777 -pi -e "$EFFACER" betaflight_SITL.elf)
-sed -e "s|@ETIQUETTE@|$ETIQUETTE|g; s|@COMMIT@|$COMMIT|g; s|@ARCHIVE@|$ARCHIVE|g; s|@COMMANDE@|$COMMANDE|g; s|@PATCHELF@|$PATCHELF|g" \
-  -e "s|@OUTILS@|gcc $(gcc -dumpfullversion)|g" empaquetage/BETAFLIGHT.txt >"$S/Betaflight/LISEZMOI.txt"
-
-# Sources exactes, par `git archive` : ni fichier compilé, ni journal git, qui contient un nom.
-mkdir "$S/$NOM"
+# Sources exactes de Betaflight, par `git archive` : ni fichier compilé, ni journal git, qui contient un nom.
 git -C "$BF" archive "$COMMIT" | tar -x -C "$S/$NOM"
+modules="$(git -C "$BF" submodule status)"
+grep -q ' src/config ' <<<"$modules" || echec "Betaflight : liste des sous-modules illisible"
 while read -r etat module _; do
-  case "$etat" in -*) continue ;; [!0-9a-f]*) echo "Betaflight : sous-module $module modifié" >&2; exit 1 ;; esac
+  case "$etat" in -*) continue ;; [!0-9a-f]*) echec "Betaflight : sous-module $module modifié" ;; esac
   mkdir -p "$S/$NOM/$module"
   git -C "$BF/$module" archive "$etat" | tar -x -C "$S/$NOM/$module"
   # Repère lu par le Makefile : sans lui, il télécharge le sous-module.
   : >"$S/$NOM/$module/.git"
-done < <(git -C "$BF" submodule status | sed 's/^ //')
-cp scripts/build-betaflight.sh shell.nix "$S/Betaflight/LISEZMOI.txt" "$S/$NOM/"
+done <<<"$modules"
+cp empaquetage/betaflight.nix "$S/$NOM/shell.nix"
+sed "s|@REVISION@|${COMMIT:0:9}|; s|@CORRECTIF@|${ETIQUETTE##*.}|" empaquetage/betaflight.sh >"$S/$NOM/build-betaflight.sh"
+chmod +x "$S/$NOM/build-betaflight.sh"
+# shellcheck disable=SC2016
+glibc="$(nix-shell --pure empaquetage/betaflight.nix --run 'printf "%s\n" $GLIBC_SOURCES')"
+while read -r f; do cp --no-preserve=mode "$f" "$S/$NOM/glibc/$(basename "$f" | sed -E 's/^[a-z0-9]{32}-//')"; done <<<"$glibc"
+GLIBC_BF="$(basename "$S/$NOM"/glibc/glibc-*.tar.xz .tar.xz)"
+sed "s|@ETIQUETTE@|$ETIQUETTE|g; s|@COMMIT@|$COMMIT|g; s|@ARCHIVE@|$ARCHIVE|g; s|@GLIBC@|${GLIBC_BF#glibc-}|g" \
+  empaquetage/BETAFLIGHT.txt >"$S/Betaflight/LISEZMOI.txt"
+cp "$BF/LICENSE" "$S/Betaflight/"
+cp "$S/Betaflight/LISEZMOI.txt" "$S/$NOM/"
 tar -C "$S" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git -C "$BF" log -1 --format=%ct)" -czf "$S/$ARCHIVE" "$NOM"
-rm -rf "${S:?}/$NOM"
+# Le programme livré est compilé à partir de ces sources, par le script livré avec elles.
+"$S/$NOM/build-betaflight.sh" >"$S/make.txt" 2>&1 || { tail -5 "$S/make.txt" >&2; echec "compilation de Betaflight"; }
+cp "$S/$NOM/obj/main/betaflight_SITL.elf" "$S/Betaflight/"
+rm -rf "${S:?}/$NOM" "$S/make.txt"
 
 # Licences. Chaque fichier manquant arrête le script.
 cp LICENSE NOTICE empaquetage/TIERS.txt "$S/LICENCES/"
 cp Plugins/DroneUi/Resources/Polices/OFL.txt "$S/LICENCES/OFL-B612.txt"
+cp "$(cd rust && rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$S/LICENCES/RUST-STD.html"
 (cd rust/crates/drone-cabi && cargo about generate --locked --fail -c "$RACINE/empaquetage/about.toml" "$RACINE/empaquetage/about.hbs" -o "$S/LICENCES/RUST.txt")
 
-if [ "${1:-}" = essai ]; then
-  echec() { echo "ÉCHEC : $1" >&2; exit 1; }
-  # Aucun chemin de cette machine, ni en ASCII ni en UTF-16.
-  for f in Simulateur/libdrone_cabi.so Betaflight/betaflight_SITL.elf Betaflight/LISEZMOI.txt LICENCES/RUST.txt; do
-    for codage in s l; do
-      # Sans `grep -q` : il coupe `strings`, et l'échec du tube cacherait la trouvaille.
-      n="$(strings -a -e "$codage" "$S/$f" | grep -cF -e /home/ -e /nix/store -e "$RACINE" -e "$(id -un)" || true)"
-      [ "$n" = 0 ] || echec "$n chemins ou noms de la machine dans $f"
-    done
+# Contrôle des licences : chaque bibliothèque liée est citée, aucun modèle n'est resté à remplir.
+# `[yyyy] [name of copyright owner]` n'est pas cherché : c'est le mode d'emploi, dans le texte officiel d'Apache.
+crates="$(cd rust && cargo tree -p drone-cabi -e normal --prefix none --locked --target "$CIBLE" | awk '!/\(proc-macro\)|\(\// { print $1, $2 }' | sort -u)"
+grep -q '^blake3 ' <<<"$crates" || echec "liste des bibliothèques Rust illisible"
+while read -r nom version; do
+  grep -qF "  $nom ${version#v} " "$S/LICENCES/RUST.txt" || echec "licence absente : $nom $version"
+done <<<"$crates"
+! grep -rniE '(<|&lt;|\[)(year|owner|copyright holders?|name of author|fullname|organization)(>|&gt;|\])' "$S/LICENCES" ||
+  echec "licence avec un champ à remplir"
+
+# Contrôle des fuites, en ASCII et en UTF-16. Archive et sections compressées sont ouvertes avant.
+V="$S/verif"
+mkdir "$V"
+cp -r "$S/Simulateur" "$S/Betaflight" "$S/LICENCES" "$V/"
+objcopy --decompress-debug-sections "$V/Simulateur/libdrone_cabi.so"
+objcopy --decompress-debug-sections "$V/Betaflight/betaflight_SITL.elf"
+mkdir "$V/sources"
+tar -xf "$S/$ARCHIVE" -C "$V/sources"
+tar -xf "$V/sources/$NOM/glibc/$GLIBC_BF.tar.xz" -C "$V/sources"
+noms=("$RACINE" "$(id -un)" "$(uname -n)")
+# Le nom de git est celui, public, de l'organisation : il figure dans NOTICE. Son adresse, non.
+adresse="$(git config user.email || true)"
+[ -z "$adresse" ] || noms+=("$adresse")
+chercher() { # DOSSIER TEXTE... : échoue si un texte s'y trouve
+  local dossier="$1" codage n motifs=()
+  shift
+  for n in "$@"; do motifs+=(-e "$n"); done
+  for codage in s l; do
+    # Dans un fichier : un échec de `strings` doit arrêter, et ne pas passer pour une absence.
+    (cd "$dossier" && find . -type f -print0 | xargs -0 strings -a -f -e "$codage") >"$S/textes.txt" || echec "strings n'a pas lu $dossier"
+    [ "$codage" = l ] || [ -s "$S/textes.txt" ] || echec "aucun texte lu dans $dossier"
+    ! grep -F "${motifs[@]}" "$S/textes.txt" | cut -d: -f1 | sort | uniq -c | grep . >&2 || echec "nom ou chemin de la machine dans $dossier"
   done
-  # Chaque bibliothèque liée est citée.
-  while read -r nom version; do
-    grep -qF "  $nom ${version#v} " "$S/LICENCES/RUST.txt" || echec "licence absente : $nom $version"
-  done < <(cd rust && cargo tree -p drone-cabi -e normal --prefix none --locked --target x86_64-unknown-linux-gnu | awk '!/\(proc-macro\)|\(\// { print $1, $2 }' | sort -u)
-  # Sources fournies : compilées dans un dossier vide et sans réseau, elles redonnent le programme livré.
+}
+chercher "$V" "${noms[@]}"
+rm -rf "$V/sources"
+chercher "$V" /home/ /nix/store
+rm -rf "$V" "$S/textes.txt"
+
+# Autres Linux.
+demande="$(readelf --dyn-syms -W "$S/Simulateur/libdrone_cabi.so" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
+[ "$(printf '%s\n' "$demande" "GLIBC_$GLIBC" | sort -V | tail -1)" = "GLIBC_$GLIBC" ] || echec "le simulateur demande $demande"
+entetes="$(readelf -lW "$S/Betaflight/betaflight_SITL.elf")"
+! grep -q INTERP <<<"$entetes" || echec "Betaflight n'est pas statique"
+
+if [ "${1:-}" = essai ]; then
+  # La recette du LISEZMOI, à la lettre, dans un dossier vide et sans réseau.
   mkdir "$S/essai"
-  tar -xf "$S/$ARCHIVE" -C "$S/essai"
-  (cd "$S/essai/$NOM" && "$RACINE/scripts/isoler.sh" $COMMANDE -j) >"$S/essai/make.txt" 2>&1 ||
-    echec "sources de Betaflight, voir $S/essai/make.txt"
-  (cd "$S/essai/$NOM/obj/main" && $PATCHELF && perl -0777 -pi -e "$EFFACER" betaflight_SITL.elf)
+  cp "$S/$ARCHIVE" "$S/essai/"
+  recette="$(sed -n '/^Recompiler/,/^Résultat/s/^  //p' "$S/Betaflight/LISEZMOI.txt")"
+  (cd "$S/essai" && env -i HOME="$HOME" PATH="$PATH" "$RACINE/scripts/isoler.sh" bash -euc "$recette") >"$S/make.txt" 2>&1 ||
+    { tail -5 "$S/make.txt" >&2; echec "recette du LISEZMOI"; }
   cmp "$S/essai/$NOM/obj/main/betaflight_SITL.elf" "$S/Betaflight/betaflight_SITL.elf" ||
     echec "les sources fournies ne redonnent pas le Betaflight livré"
+  rm -rf "$S/essai" "$S/make.txt"
   # Les fichiers livrés eux-mêmes volent, avec les bibliothèques système de steam-run.
   # TMPDIR : steam-run ne partage pas /tmp.
   TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}" DRONE_LIB="$S/Simulateur/libdrone_cabi.so" DRONE_ELF="$S/Betaflight/betaflight_SITL.elf" DRONE_LANCEUR=steam-run \
     timeout 300 scripts/essai-c.sh vol || echec "vol avec les fichiers livrés"
-  echo "Composants : aucun chemin de la machine, licences complètes, sources fidèles, vol réussi"
+  echo "Composants : recette fidèle, vol réussi"
 fi
-du -sh "$S/Simulateur" "$S/Betaflight" "$S/LICENCES" "$S/$ARCHIVE"
+rm -rf travail/composants
+mv "$S" travail/composants
+echo "Composants : aucun nom ni chemin de la machine, licences complètes, $demande"
+du -sh travail/composants/*

@@ -6,7 +6,8 @@ pkgs.mkShell {
     clang-tools # clangd, pour le plugin C++
     cargo-deny # contrôle des licences
     cargo-about # licences des bibliothèques livrées
-    patchelf # programmes livrés sans chemin de cette machine
+    cargo-zigbuild # bibliothèque livrée, pour des Linux plus anciens
+    zig
     cargo-nextest # tests
     rust-cbindgen # en-tête C de drone-ffi
     gcc

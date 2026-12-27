@@ -6,19 +6,20 @@ local ; il n'est pas lié à son code. Vous pouvez le remplacer par votre propre
 Origine  : https://github.com/betaflight/betaflight, commit @COMMIT@
 Code     : aucune modification
 Sources  : @ARCHIVE@, fournie au même endroit que le jeu.
-           Elle contient les sous-modules utilisés et leurs licences.
+           Elle contient les sous-modules utilisés et leurs licences, et les sources de la glibc
+           @GLIBC@ (LGPL-2.1), liée dans le programme.
 
-Recompiler, avec gcc, make et python3 (compilé ici avec @OUTILS@) :
+Recompiler :
   tar -xf @ARCHIVE@
   cd betaflight-@ETIQUETTE@
-  @COMMANDE@
+  ./build-betaflight.sh
 Résultat : obj/main/betaflight_SITL.elf
 
-Seul changement fait ensuite sur le programme : ses chemins de chargement propres à la machine de
-compilation sont retirés.
-  @PATCHELF@
+Avec Nix, ce programme est identique à celui du jeu. Le script fait tout : il compile, puis recouvre
+les chemins de Nix dans le programme.
 
 --- English ---
 Betaflight is a separate GPL-3.0 program, started by the game and reached over the local network. Its
-source code is unmodified and provided next to the game in @ARCHIVE@, with the build
-command above. You may replace it with your own build.
+source code is unmodified and provided next to the game in @ARCHIVE@, with the
+glibc sources (LGPL-2.1, statically linked) and the build script used here. You may replace it with
+your own build.

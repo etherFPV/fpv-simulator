@@ -69,26 +69,26 @@ Projet `essais/paquet/` : un module, aucun plugin du jeu, copié sur la forme de
 
 ## Tâche 1 : compiler une version Shipping (l'essai le moins cher, 1 à 3 min)
 Fichiers : `essais/paquet/{Paquet.uproject, Source/…}`, `essais/paquet/essai.sh`.
-- [ ] `essais/paquet/essai.sh compiler` : `steam-run …/Linux/Build.sh Paquet Linux Shipping -Project=… -WaitMutex -NoHotReloadFromIDE -NoUBA`. Attendu : code 0 et `Binaries/Linux/Paquet-Linux-Shipping`.
-- [ ] **Si cela échoue** : une journée au plus sur la cause. Sinon arrêter le plan et noter les deux issues, moteur compilé depuis les sources ou jeu livré en Development, dans `docs/etudes/`.
+- [x] `essais/paquet/essai.sh compiler` : `steam-run …/Linux/Build.sh Paquet Linux Shipping -Project=… -WaitMutex -NoHotReloadFromIDE -NoUBA`. Attendu : code 0 et `Binaries/Linux/Paquet-Linux-Shipping`.
+- [x] (sans objet, réussi) **Si cela échoue** : une journée au plus sur la cause. Sinon arrêter le plan et noter les deux issues, moteur compilé depuis les sources ou jeu livré en Development, dans `docs/etudes/`.
 
 ## Tâche 2 : empaqueter et lancer (10 à 20 min la première fois)
 Le module lit `Simulateur/libdrone_cabi.so` et `Betaflight/`, posés à la main, puis écrit `bilan.txt` (option `-Bilan=`).
-- [ ] `essai.sh empaqueter` : `RunUAT.sh BuildCookRun -project=… -platform=Linux -clientconfig=Shipping -build -cook -stage -pak -iostore -archive -archivedirectory=… -nodebuginfo -unattended -nop4 -ubtargs=-NoUBA -createreleaseversion=1.0`. Attendu : `BUILD SUCCESSFUL`, un `.pak`, un `.utoc`, un `.ucas`.
-- [ ] Noter ce qu'exige RunUAT sous `steam-run` : .NET fourni, NSS et NSPR, serveur Zen, ports ouverts (`ss -ltnp` pendant la préparation). Un port ouvert sur le réseau : lancer dans `scripts/isoler.sh`.
-- [ ] Essai `demarre` : le jeu, lancé par `steam-run` dans `isoler.sh`, écrit `ds_get_api=ok`, `betaflight=ok` et `cube_moteur=ok`, puis se ferme en moins de 60 s. Échoue si la bibliothèque manque.
-- [ ] Vérifier que le droit d'exécution de Betaflight survit à la copie (`test -x`).
+- [x] `essai.sh empaqueter` : `RunUAT.sh BuildCookRun -project=… -platform=Linux -clientconfig=Shipping -build -cook -stage -pak -iostore -archive -archivedirectory=… -nodebuginfo -unattended -nop4 -ubtargs=-NoUBA -createreleaseversion=1.0`. Attendu : `BUILD SUCCESSFUL`, un `.pak`, un `.utoc`, un `.ucas`.
+- [ ] (ports non relevés : tout a tourné dans `isoler.sh`) Noter ce qu'exige RunUAT sous `steam-run` : .NET fourni, NSS et NSPR, serveur Zen, ports ouverts (`ss -ltnp` pendant la préparation). Un port ouvert sur le réseau : lancer dans `scripts/isoler.sh`.
+- [x] Essai `demarre` : le jeu, lancé par `steam-run` dans `isoler.sh`, écrit `ds_get_api=ok`, `betaflight=ok` et `cube_moteur=ok`, puis se ferme en moins de 60 s. Échoue si la bibliothèque manque.
+- [x] Vérifier que le droit d'exécution de Betaflight survit à la copie (`test -x`).
 
 ## Tâche 3 : un cube absent du jeu de base, sans signature
 Plugin de contenu `EssaiCube` (`"ExplicitlyLoaded": true`, désactivé par défaut). Son cube vient d'un glTF de 1 Kio écrit par nous, importé par un script comme dans `scripts/decors.py`.
-- [ ] Essai `cube-absent` : la liste des conteneurs du jeu de base (`UnrealPak -List`) ne contient pas `EssaiCube`, et le jeu seul écrit `cube=absent`. Sans cela, la suite ne prouve rien.
-- [ ] Construire : même commande avec `-dlcname=EssaiCube -basedonreleaseversion=1.0`, sans `-build`.
-- [ ] Essai `cube-charge` : conteneur posé **hors** de tout dossier `Paks` ; le module le monte (`FCoreDelegates::MountPak`), puis le plugin (`AddToPluginsList`, `MountExplicitlyLoadedPlugin`), puis charge le maillage. Attendu : `cube=charge sommets=24`, et le cube sur une image.
-- [ ] Essai `correctif-de-code` : changer une ligne de C++, refaire **le programme seul**. L'ancien cube se charge encore. C'est le point « à confirmer » de la section 8 (`base_release`) ; noter la réponse.
+- [x] Essai `cube-absent` : la liste des conteneurs du jeu de base (`UnrealPak -List`) ne contient pas `EssaiCube`, et le jeu seul écrit `cube=absent`. Sans cela, la suite ne prouve rien.
+- [x] Construire : même commande avec `-dlcname=EssaiCube -basedonreleaseversion=1.0`, sans `-build`.
+- [x] Essai `cube-charge` : conteneur posé **hors** de tout dossier `Paks` ; le module le monte (`FCoreDelegates::MountPak`), puis le plugin (`AddToPluginsList`, `MountExplicitlyLoadedPlugin`), puis charge le maillage. Attendu : `cube=charge sommets=24`, et le cube sur une image.
+- [x] Essai `correctif-de-code` : changer une ligne de C++, refaire **le programme seul**. L'ancien cube se charge encore. C'est le point « à confirmer » de la section 8 (`base_release`) ; noter la réponse.
 
 ## Tâche 4 : avec signature
 Clé d'essai jetable : `RunUAT.sh CryptoKeys -project=… -updatesigningkey`. **Avant de la créer**, `.gitignore` reçoit `DefaultCrypto.ini` et `Crypto.json`. La vraie clé n'est pas créée dans ce plan.
-- [ ] Refaire le jeu et le cube signés, puis lancer les cas, chacun avec un `HOME` vide :
+- [x] Refaire le jeu et le cube signés, puis lancer les cas, chacun avec un `HOME` vide :
 
 | Essai | Cas | Attendu |
 |---|---|---|
@@ -99,9 +99,9 @@ Clé d'essai jetable : `RunUAT.sh CryptoKeys -project=… -updatesigningkey`. **
 | `saved-paks` | `.pak` et `.utoc` non signés dans `~/.config/Epic/Paquet/Saved/Paks/` | non montés |
 | `sans-cle` | jeu sans clé, même dépôt dans `Saved/Paks` | **monté** : prouve que l'essai précédent mesure bien la signature |
 
-- [ ] **Si la signature échoue** : le jeu empaqueté reste possible. Aucune version publique n'accepte alors d'extension Unreal ; les données (`.toml`) restent possibles. L'écrire dans la conception, section 13.
-- [ ] Si `octet-change` arrête le jeu : à l'étape 3, contrôler l'empreinte BLAKE3 **avant** de monter.
-- [ ] Effacer les clés d'essai. Résultats dans `docs/etudes/2026-12-27-jeu-empaquete.md`.
+- [x] (sans objet, réussie) **Si la signature échoue** : le jeu empaqueté reste possible. Aucune version publique n'accepte alors d'extension Unreal ; les données (`.toml`) restent possibles. L'écrire dans la conception, section 13.
+- [x] `octet-change` : **attendu non tenu**. Le moteur voit l'erreur mais charge le cube, abîmé. À l'étape 3 : contrôler l'empreinte BLAKE3 **avant** de monter, et écouter l'événement d'erreur du moteur (essayé, étude citée ci-dessous).
+- [x] Effacer les clés d'essai. Résultats dans `docs/etudes/2026-12-27-jeu-empaquete.md`.
 
 # Lot B1 : le jeu trouve ses fichiers (touche `Plugins/`)
 ## Tâche 5 : `GameFile`
@@ -125,16 +125,16 @@ Fichiers : `DroneSim.Build.cs`, `DroneUi.Build.cs`, `DroneSimul.uproject`.
 Usage : `scripts/empaqueter.sh [Shipping|Development]`, sur un commit propre. Sortie : `travail/paquet/sortie/`.
 - [ ] Copie du projet par `git archive` puis `rsync -c` vers `travail/paquet/projet/` : ni `Config/`, ni fichier non suivi, ni `.git`. Y ajouter `empaquetage/Config/` et `Content/Decor/` (échec clair si `scripts/decors.sh` n'a pas été lancé).
 - [ ] `empaquetage/Config/DefaultEngine.ini` : carte `/Engine/Maps/Entry`, mode `DroneGameMode`, TAA, sans nuages volumétriques. `DefaultGame.ini` : `/Engine/BasicShapes` et `/Game/Decor` toujours préparés, carte `Entry`, cultures `fr` et `en`. `DefaultInput.ini` : seulement ce que le jeu utilise. Les noms de réglages manquants se cherchent sans afficher de valeur ; aucun fichier de `Config/` n'est copié.
-- [ ] **Chemins neutres** : dans un espace de montage privé (`unshare`, comme `isoler.sh`), le moteur devient `/mnt/moteur`, le projet `/mnt/jeu`, les sources Rust `/mnt/cargo`. Rien ne change hors de ce processus.
-- [x] Rust (`scripts/composants.sh`) : dossier de compilation à part, `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, `--remap-path-prefix` pour le dépôt et `~/.cargo`. Attendu : `strings libdrone_cabi.so | grep -c /home/` rend 0, contre 1 020 [Mesuré] ; bibliothèque de 3,9 Mo au lieu de 29,7. `scripts/essai-c.sh vol` réussit avec elle.
-- [x] Bibliothèque et Betaflight : `patchelf` retire les chemins `/nix/store` **des copies**. Sinon le ramasse-miettes de Nix peut casser le paquet. `patchelf` laisse l'ancien chemin dans le fichier : le script le recouvre. Les deux volent sous `steam-run`. Ils exigent encore la glibc 2.43 [Mesuré] : les autres Linux restent un préalable séparé.
+- [ ] (réussi sur le projet d'essai, à reprendre ici) **Chemins neutres** : dans un espace de montage privé (`unshare`, comme `isoler.sh`), le moteur devient `/mnt/moteur`, le projet `/mnt/jeu`, les sources Rust `/mnt/cargo`. Rien ne change hors de ce processus.
+- [x] Rust (`scripts/composants.sh`) : dossier de compilation à part, `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, `--remap-path-prefix` pour le dépôt et `~/.cargo`. Attendu : `strings libdrone_cabi.so | grep -c /home/` rend 0, contre 1 020 [Mesuré] ; bibliothèque de 3,0 Mo au lieu de 29,7. `scripts/essai-c.sh vol` réussit avec elle.
+- [x] Autres Linux : Unreal exige la glibc 2.28 [Mesuré], c'est la base. La bibliothèque est liée pour elle par `cargo zigbuild` (2.39 avant). Betaflight est lié en statique (2.43 avant) ; les chemins `/nix/store` qui restent dans son texte sont recouverts. Les deux volent sous `steam-run`. Le jeu n'a été essayé sur aucun autre Linux.
 - [ ] Lanceur `jouer.sh`, dans le paquet : `steam-run` sous NixOS, sinon lancement direct « non essayé ».
 
 ## Tâche 9 : Betaflight et licences
 Betaflight reste un **programme séparé**, lancé par le jeu et joint par le réseau local. Il n'est ni lié, ni dans un `.pak`, ni signé, ni protégé. Le joueur peut le remplacer.
 - [x] Dans `Betaflight/` : programme, `LICENSE` (GPL-3.0), `LISEZMOI.txt` : version 2026.12.2, commit f2dcc029b, aucune modification du code, adresse d'origine, nom de l'archive des sources, façon de recompiler.
-- [x] À côté du paquet : `betaflight-2026.12.2-sources.tar.gz`. Contenu : sources exactes, sous-modules utilisés (`libcanard`, `mavlink`, `src/config`), `build-betaflight.sh`, `shell.nix`, version de gcc, commande de compilation, commande `patchelf`. Sans `obj/`, ni journaux git (`.git/logs` contient le nom de l'utilisateur). Taille : 24 Mo [Mesuré].
-- [x] `scripts/composants.sh essai` : dossier vide, réseau coupé, extraire, compiler ; le programme obtenu est **identique à l'octet près** à celui livré, qui vole. Le `Makefile` lit sa version dans git : elle est donnée sur la ligne de commande.
+- [x] À côté du paquet : `betaflight-2026.12.2-sources.tar.gz`. Contenu : sources exactes, sous-modules utilisés (`libcanard`, `mavlink`, `src/config`), `build-betaflight.sh`, `shell.nix` (nixpkgs figé), sources et correctifs de la glibc. Sans `obj/`, ni journaux git (`.git/logs` contient le nom de l'utilisateur). Taille : 44 Mo [Mesuré].
+- [x] `scripts/composants.sh essai` : dossier vide, réseau coupé, suivre la recette du `LISEZMOI.txt` à la lettre ; le programme obtenu est **identique à l'octet près** à celui livré, qui vole. Le `Makefile` lit sa version dans git : elle est donnée sur la ligne de commande.
 - [x] Dossier `LICENCES/` (textes d'Unreal ajoutés au lot C), dont l'absence d'un fichier fait échouer l'empaquetage :
 
 | Élément | Licence | Fichier |
