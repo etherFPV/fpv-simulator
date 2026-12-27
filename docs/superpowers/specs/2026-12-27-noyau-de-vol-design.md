@@ -293,7 +293,7 @@ Sens de rotation par défaut : moteurs arrière droit et avant gauche horaires, 
 - Débranchement : arrêt de l'envoi, donc vrai failsafe Betaflight.
 - Manette de jeu acceptée, avec un avertissement : ses manches courts et leur centrage des gaz gênent la précision. Clavier pour le développement seulement.
 - [Décidé] Première mise au point avec une **manette de jeu** (DualSense). L'étape 3 se fait donc avec la manette, puis se vérifie avec la radio. Réglages d'étalonnage séparés par appareil.
-- Avec la manette, armement par un bouton à bascule. Le recentrage du manche donne 50 % des gaz : l'armement exige le manche tenu en bas.
+- Avec la manette, armement par un bouton à bascule. Manche des gaz relâché = zéro ; seule la moitié haute compte (décision de l'utilisateur, 27/12/2026). Un second bouton (Carré) choisit Angle ou Acro (AUX2). Sur une radio, l'étalonnage apprend l'interrupteur de mode.
 
 ## 11. API C et plugin
 
