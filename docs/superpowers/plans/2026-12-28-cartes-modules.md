@@ -11,6 +11,7 @@ Ce plan range et contrôle un modèle. Son emploi dans une carte vient après : 
 - Licences : CC0-1.0, CC-BY-4.0, MIT, Apache-2.0. CC-BY-4.0 demande un auteur.
 - Contenus d'Epic, Fab et Megascans interdits. Le programme refuse leurs adresses connues ; il ne peut pas reconnaître un fichier copié ailleurs, donc l'humain reste responsable de la source.
 - Rien ne va dans le dépôt public.
+- Sculta (GPL-3.0) reste un outil séparé : ni son code ni ses fichiers `.sculta` n'entrent dans le programme. Un modèle fait par nous se déclare comme les autres, avec la licence que choisit l'utilisateur.
 
 ## Choix
 - Commande : `module add VISUEL.glb --proxy PROXY.glb --licence SPDX --source ADRESSE [--auteur NOM]`, puis `module list`.
@@ -41,5 +42,6 @@ Trois exemples, sur un mur de 4 × 3 × 0,2 m percé d'une fenêtre de 1,5 m :
 - [ ] `docs/generateur-de-cartes.md`, `scripts/verifier.sh complet`, demande en brouillon.
 
 ## Points ouverts
-- Emploi dans une carte : retouche `add` avec une empreinte de module, `modules/` et `ATTRIBUTIONS.json` dans le paquet, `modules_lock`. Hors de l'éditeur, le jeu ne lit pas un `.glb` : le visuel devra passer par la voie de `scripts/decors.py`, ou être réduit à un maillage simple dans `scene.bin`. À décider avec simu-dev.
-- Formes en ruine : le générateur peut les produire lui-même, avec un visuel égal à la collision. Elles n'attendent donc pas ce plan.
+- Emploi dans une carte, décidé avec simu-dev : le module devient un maillage simple dans `scene.bin`, lu comme les autres ; finesse de `dscol` et du paquet respectée ; auteurs et licences dans le paquet ; `modules_lock` pour qu'une ancienne carte reste identique. Le format ne change que s'il manque un champ.
+- Licence de nos propres modèles : à choisir par l'utilisateur.
+- Formes en ruine : le générateur peut les produire lui-même, avec un visuel égal à la collision. Décidé : elles passent avant la fin de ce plan.
