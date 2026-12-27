@@ -43,3 +43,6 @@ travail/
 # Créé par l'éditeur, contient un jeton local
 /essais/etape0/unreal/Config/
 /essais/etape0/unreal/Content/
+
+# Examen de télépilote : fiches et questions, privées jusqu'à leur relecture
+/theory-local/
