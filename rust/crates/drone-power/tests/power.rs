@@ -111,6 +111,7 @@ fn published_bench_1950_kv() {
 }
 
 /// Banc du moteur et de l'hélice du drone de référence, plein gaz, à 5 % près (conception, section 12).
+/// Cohérence seulement : kf, kq, R_eff et I0 viennent de ce banc, et 52,7 A est la limite de la fiche.
 #[test]
 fn published_bench_2020_kv() {
     let text = include_str!("../../../../config/drones/reference-5inch-6s.toml");

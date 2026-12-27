@@ -18,7 +18,9 @@ params_blake3 = "84cddb45825ad8ca35d422ad2f72505ee04355d50efa4f1b1da13009a9ac702
 [body]
 mass_kg = 0.87              # publiée, batterie comprise
 # À caler. Roulis et tangage : milieu de la mesure entre 3 et 15 Hz sur les vols (3,0 à 3,1 et 3,3 à
-# 4,0e-3). Lacet : calculé des pièces, aucune mesure sûre.
+# 4,0e-3). Lacet : calculé des pièces, aucune mesure sûre, et sans doute trop faible : avec ces trois
+# valeurs, la masse hors moteurs serait à 53 mm du plan des hélices en moyenne, ce qui est peu crédible.
+# Centre de gravité posé dans le plan des hélices ; la comparaison aux vols le place 10 à 23 mm au-dessus.
 inertia_kg_m2 = [[3.05e-3, 0.0, 0.0], [0.0, 3.65e-3, 0.0], [0.0, 0.0, 2.7e-3]]
 frame_origin_m = [0.0, 0.0, 0.0]   # origine du châssis vue du centre de gravité
 imu_pos_m = [0.0, 0.0, 0.0]

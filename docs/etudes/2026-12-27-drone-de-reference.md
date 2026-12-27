@@ -3,7 +3,7 @@
 Troisième drone pilotable : « 5 pouces de référence » (« Reference 5-inch » en anglais), celui des vols publiés TII Racing. Identifiant : `etherfpv.base/reference-5inch-6s`. Fiche `config/drones/reference-5inch-6s.toml`, réglages `config/betaflight/reference-5inch-6s.txt`. **Non calé** : poussée comparée à de vrais vols, rotations non calées.
 
 ## Limites fixées avant les essais
-Écrites avant de lancer le modèle. Exception : les points du banc avaient déjà été calculés à la main en choisissant la limite de courant (plein gaz, puis 20 % des gaz).
+Écrites avant de lancer le modèle. Deux exceptions. Les points du banc avaient déjà été calculés à la main en choisissant la limite de courant (plein gaz, puis 20 % des gaz). Le résultat de la force axiale était prévisible : l'étude de calage donnait déjà 8,5 % sur les mêmes vols, avec presque la même fiche.
 
 | Essai | Référence | Limite | Origine de la limite |
 |---|---|---|---|
@@ -32,8 +32,9 @@ Un essai raté est écrit ici ; aucune valeur n'est changée pour le faire passe
 | Force axiale, 24 vols de calage | 5,7 à 10,7 % par vol, 8,7 % en tout ; loi simple 15,7 % | Atteint |
 | Rotations, mêmes vols (affichées) | Roulis 123, tangage 141, lacet 112 % ; fiche de comparaison : 84, 100 et 73 % | **Non calées** |
 
-- **Poussée/poids** [Calculé] : la batterie tombe à 19,4 V. Avec une résistance deux fois plus faible, le modèle donnerait 7,6. La résistance (32 et 16 mΩ, supposée) est donc la première suspecte. Elle n'est pas changée ici : il faut la tirer de la tension publiée des vols, avec sa propre règle.
-- **Vitesse maximale** [Calculé] : la même résistance réduite ne donnerait que 163 km/h. Il reste une part de traînée ou de poussée à grande avance. Les vols comparés ne dépassent pas 22 m/s : rien ne la mesure.
+- **Poussée/poids** [Calculé] : la batterie tombe à 19,4 V. Avec une résistance deux fois plus faible, le modèle donnerait 7,6. La résistance (32 et 16 mΩ, supposée) est donc une suspecte. Mais les vols de calage se contredisent, d'après une relecture indépendante : selon le montage, ils préfèrent 1,25, 1 ou 0,5 fois cette valeur. Elle n'est pas changée ici ; la tension publiée des vols est étudiée à part.
+- **Vitesse maximale** [Calculé] : d'abord la traînée verticale (CdA z) et la chute de poussée à grande avance. Incliné à 76°, le drone reçoit l'air à 41 m/s à travers ses hélices ; les vols de calage s'arrêtent à 19 m/s [Mesuré]. Ces deux valeurs sont donc extrapolées. La résistance ne vient qu'après : divisée par deux, elle ne donnerait que 163 km/h.
+- **Conditions publiées inconnues** : ni la tension de la batterie, ni le vent, ni le palier ne sont donnés pour les 7,5 et les 179 km/h. L'écart ne peut donc pas être attribué au seul modèle.
 - **Rotations** : l'inertie de la fiche de comparaison masque une partie des couples faux ; une inertie plus juste les montre. C'est attendu, voir l'étude de rotation.
 - Les deux écarts ratés ont un essai automatique qui surveille la valeur du **modèle**, à 3 % ; il ne dit pas que la valeur est juste.
 
@@ -46,7 +47,7 @@ La fiche part de `config/calage/tii-racing.toml`, qui reste la fiche de comparai
 |---|---|---|
 | Inertie, roulis et tangage | 3,05 et 3,65·10⁻³ kg·m² | Milieu de la mesure entre 3 et 15 Hz sur les vols de ce drone (3,0 à 3,1 ; 3,3 à 4,0). **À caler** |
 | Inertie, lacet | 2,7·10⁻³ | Calculée des pièces, **supposée** |
-| Courant moteur maximal | 52,7 A au lieu de 45 | Pointe publiée du moteur sur 10 s ; ESC de 55 A. Avec 45 A, le banc à plein gaz perdait 17 % de poussée. Sans effet en vol : la chute de tension limite avant |
+| Courant moteur maximal | 52,7 A au lieu de 45 | Pointe publiée du moteur sur 10 s ; ESC de 55 A. Avec 45 A, le banc à plein gaz perdait 17 % de poussée. À plein gaz établi, sans effet : la chute de tension limite avant. En relance, si : du stationnaire à 90 % du régime maximal, 51 ms au lieu de 61 [Calculé] |
 | Boîtes de choc | Pièces imprimées publiées | Longueurs et largeurs publiées, hauteurs supposées |
 | Caméra | 9 cm devant, 5,5 cm au-dessus, 30° | Position et angle des vols pilotés publiés ; champ supposé |
 
@@ -72,8 +73,8 @@ Source : `quadrotor/BTFL_cli_backup.txt` du dépôt publié avec les vols, Betaf
 - **Rotations du pilote non expliquées** : sur les vols pilotés du grand circuit, le roulis tient environ 740 à 760 °/s, plus que les deux profils publiés. Le fichier publié n'est donc sans doute pas exactement celui de ces vols.
 
 ## Ce que ce drone permet d'affirmer
-- La force selon l'axe des hélices, pour des commandes données, est comparée à de vrais vols jusqu'à 22 m/s, avec 8,7 % d'erreur sur les vols de calage. C'est la même erreur que celle de la fiche de comparaison, à 0,2 point près. Hors gravité, elle vaut 19 %.
-- Régime et poussée à plein gaz suivent le banc publié de son moteur et de son hélice.
+- La force selon l'axe des hélices, pour des commandes données, est comparée à de vrais vols jusqu'à 22 m/s, avec 8,7 % d'erreur sur les vols de calage. C'est la même erreur que celle de la fiche de comparaison, à 0,2 point près. Hors gravité, elle vaut 19 %. **Ce n'est pas une comparaison indépendante** : λ, kh, kM et CdA z ont été ajustés sur ces mêmes 24 vols. Centrage, retard et masse y sont en plus réajustés par montage, et la masse du montage 3 arrive en butée, à +5 %.
+- Régime et poussée à plein gaz sont cohérents avec le banc publié de son moteur et de son hélice. **Ce n'est pas une preuve** : kf, kq, R_eff et I0 sont tirés de ce même banc, et le courant y est en butée à 52,7 A, la valeur du banc.
 - Masse, KV, hélice, diagonale, batterie, caméra et réglages Betaflight sont ceux d'un drone réel décrit publiquement.
 
 ## Ce qu'il ne permet pas

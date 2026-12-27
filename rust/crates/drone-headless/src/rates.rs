@@ -21,10 +21,14 @@ impl Rates {
         }
         let mut axes = [[0.0; 2]; 3];
         for (axis, values) in AXES.iter().zip(&mut axes) {
-            for (kind, value) in ["rc_rate", "srate"].iter().zip(values) {
+            for (kind, value) in ["rc_rate", "srate"].iter().zip(values.iter_mut()) {
                 let name = format!("{axis}_{kind}");
                 let read = get(&name).and_then(|v| v.parse::<f64>().ok());
                 *value = read.ok_or(format!("{name} : nombre attendu"))? / 100.0;
+            }
+            // Au-delà, Betaflight change de formule.
+            if values[0] > 2.0 {
+                return Err(format!("{axis}_rc_rate : 200 au plus, non géré au-delà"));
             }
         }
         Ok(Self(Some(axes)))
@@ -35,7 +39,7 @@ impl Rates {
         match self.0 {
             // « Actual rates » d'usine : 70 °/s au centre, 670 au maximum.
             None => 70.0 * stick + 600.0 * stick * stick.abs(),
-            // « Betaflight rates », sensibilité de 2 au plus.
+            // « Betaflight rates », sensibilité de 2 au plus, vérifiée à la lecture.
             Some(axes) => 200.0 * axes[axis][0] * stick / (1.0 - axes[axis][1] * stick.abs()),
         }
     }
@@ -50,10 +54,11 @@ mod tests {
         let of = |text| Rates::read(text).unwrap();
         let factory = of(include_str!("../../../../config/betaflight/5inch-6s.txt"));
         assert_eq!(factory.requested(0, -1.0), -670.0);
-        let own = of(include_str!(
-            "../../../../config/betaflight/reference-5inch-6s.txt"
-        ));
+        let text = include_str!("../../../../config/betaflight/reference-5inch-6s.txt");
+        let own = of(text);
         assert!((own.requested(2, -1.0) + 533.3).abs() < 0.1);
         assert!(Rates::read("set rates_type = KISS").is_err());
+        let yaw = |rate: u32| text.replace("yaw_rc_rate = 80", &format!("yaw_rc_rate = {rate}"));
+        assert!(Rates::read(&yaw(200)).is_ok() && Rates::read(&yaw(201)).is_err());
     }
 }
