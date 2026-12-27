@@ -15,15 +15,29 @@ lancer() {
     --journal "$DOSSIER/$nom.dsvol" >"$DOSSIER/$nom.txt" 2>&1 &&
     "$PROGRAMME" rejeu "$DOSSIER/$nom.dsvol" >>"$DOSSIER/$nom.txt" 2>&1
 }
-# Parcours contrôlés, à 70 % de la vitesse estimée. Sans rejeu : `rejeu` ne connaît que le sol plat.
+# Parcours contrôlés, à 70 % de la vitesse estimée.
 parcours() {
   local nom="$1"
   shift
   timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --dossier "$DOSSIER/$nom" \
     >"$DOSSIER/$nom.txt" 2>&1
 }
+# Contre-la-montre : le rejeu redonne chaque événement du jeu, à la nanoseconde.
+chrono() {
+  local carte="$1" t="$DOSSIER/chrono" passages tours
+  parcours chrono "$carte" --mode contre-la-montre --tours 2 --journal "$t.dsvol" || return 1
+  "$PROGRAMME" rejeu "$t.dsvol" --carte "$carte" >"$t-rejeu.txt" 2>&1 || { cat "$t-rejeu.txt" >>"$t.txt"; return 1; }
+  # Le vol s'arrête de lire avant la fin du journal : le rejeu peut en dire plus, jamais autre chose.
+  grep '^  jeu ' "$t.txt" >"$t.a"
+  grep '^  jeu ' "$t-rejeu.txt" | head -n "$(wc -l <"$t.a")" >"$t.b"
+  diff "$t.a" "$t.b" >>"$t.txt" || return 1
+  passages="$(grep -c ' Gate {' "$t.a")"
+  tours="$(grep -c ' Lap {' "$t.a")"
+  echo "$passages passages, $tours tours, rejeu identique" >>"$t.txt"
+  [ "$passages" = 21 ] && [ "$tours" = 2 ]
+}
 declare -A PID
-parcours anneau maps/tests/anneau-10.json & PID[anneau]=$!
+chrono maps/tests/anneau-10.json & PID[chrono]=$!
 parcours maison maps/tests/maison-controle.json --drone "$DRONES"/whoop-65-1s/physics.toml \
   --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[maison]=$!
 lancer vol vol & PID[vol]=$!

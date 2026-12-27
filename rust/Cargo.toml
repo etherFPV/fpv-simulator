@@ -45,6 +45,7 @@ drone-params = { path = "crates/drone-params" }
 drone-theory = { path = "crates/drone-theory" }
 drone-radio = { path = "crates/drone-radio" }
 drone-runtime = { path = "crates/drone-runtime" }
+drone-rules = { path = "crates/drone-rules" }
 drone-power = { path = "crates/drone-power" }
 weather = { path = "crates/weather" }
 

@@ -1,0 +1,189 @@
+//! Fichier d'un mode de jeu.
+use content_id::ContentId;
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+const SCHEMA: u32 = 1;
+const MAX_BYTES: usize = 64 << 10;
+const ANY: &str = "any";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Contre-la-montre : session libre, le chronomètre part à la ligne.
+    Race,
+    /// Ni note, ni chronomètre.
+    Free,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum Best {
+    #[serde(rename = "best_lap")]
+    Lap,
+    #[serde(rename = "best_3_laps")]
+    ThreeLaps,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mode {
+    pub id: ContentId,
+    pub kind: Kind,
+    /// Faux : aucun temps de ce mode n'est classé.
+    pub ranked: bool,
+    /// Records gardés. Vide en vol libre.
+    pub records: Vec<Best>,
+    /// Le meilleur tour se revoit en fantôme.
+    pub ghost: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModeError {
+    TooBig,
+    /// Schéma, genre ou réglage que ce programme ne sait pas encore appliquer.
+    Newer(String),
+    /// Texte mal formé, champ inconnu ou valeur refusée.
+    Bad(String),
+}
+
+impl fmt::Display for ModeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooBig => write!(f, "fichier de mode de plus de 64 Kio"),
+            Self::Newer(what) => write!(f, "{what} : demande une version plus récente du jeu"),
+            Self::Bad(why) => write!(f, "fichier de mode refusé : {why}"),
+        }
+    }
+}
+
+impl std::error::Error for ModeError {}
+
+fn bad(e: impl fmt::Display) -> ModeError {
+    // Une erreur de lecture cite la ligne fautive, parfois énorme.
+    ModeError::Bad(e.to_string().chars().take(500).collect())
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    schema: u32,
+    id: String,
+    kind: Kind,
+    ranked: bool,
+    setup: Setup,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    course: Option<Course>,
+}
+
+/// Seul « any » est accepté : ce que le jeu ne contrôle pas encore n'est pas promis.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Setup {
+    world: String,
+    map: String,
+    drone: String,
+    weather: String,
+    flight_mode: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Course {
+    /// 0 : session libre, seule valeur acceptée.
+    laps: u32,
+    records: Vec<Best>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ghost: Option<Best>,
+}
+
+impl Mode {
+    /// `extension` : celle d'un identifiant écrit sans « / ».
+    pub fn from_toml(text: &str, extension: &str) -> Result<Self, ModeError> {
+        #[derive(Deserialize)]
+        struct Probe {
+            schema: u32,
+            kind: String,
+        }
+        if text.len() > MAX_BYTES {
+            return Err(ModeError::TooBig);
+        }
+        // La version et le genre d'abord : un format futur aura d'autres champs.
+        let probe: Probe = toml::from_str(text).map_err(bad)?;
+        if probe.schema > SCHEMA {
+            return Err(ModeError::Newer(format!("schéma {}", probe.schema)));
+        }
+        if ["lesson", "challenge"].contains(&&*probe.kind) {
+            return Err(ModeError::Newer(format!("genre « {} »", probe.kind)));
+        }
+        let file: File = toml::from_str(text).map_err(bad)?;
+        if file.schema != SCHEMA {
+            return Err(bad("schema : 1 attendu"));
+        }
+        let s = &file.setup;
+        for (name, value) in [
+            ("world", &s.world),
+            ("map", &s.map),
+            ("drone", &s.drone),
+            ("weather", &s.weather),
+            ("flight_mode", &s.flight_mode),
+        ] {
+            if value != ANY {
+                return Err(ModeError::Newer(format!("setup.{name} imposé")));
+            }
+        }
+        let (mut records, mut ghost) = (vec![], false);
+        match (file.kind, file.course) {
+            (Kind::Race, Some(c)) => {
+                if c.laps != 0 {
+                    return Err(ModeError::Newer("nombre de tours imposé".into()));
+                }
+                if c.ghost == Some(Best::ThreeLaps) {
+                    return Err(bad("course.ghost : best_lap attendu"));
+                }
+                (records, ghost) = (c.records, c.ghost.is_some());
+                let twice = records.len() > 1 && records[1..].contains(&records[0]);
+                if twice || records.len() > 2 {
+                    return Err(bad("course.records : valeur répétée"));
+                }
+            }
+            (Kind::Race, None) => return Err(bad("[course] manque")),
+            (Kind::Free, Some(_)) => return Err(bad("[course] : réservé aux courses")),
+            (Kind::Free, None) => {}
+        }
+        Ok(Self {
+            id: ContentId::resolve(&file.id, extension).map_err(bad)?,
+            kind: file.kind,
+            ranked: file.ranked,
+            records,
+            ghost,
+        })
+    }
+
+    /// Le même mode, écrit d'une seule façon, avec son identifiant complet.
+    pub fn to_toml(&self) -> String {
+        let any = || ANY.to_owned();
+        let file = File {
+            schema: SCHEMA,
+            id: self.id.to_string(),
+            kind: self.kind,
+            ranked: self.ranked,
+            setup: Setup {
+                world: any(),
+                map: any(),
+                drone: any(),
+                weather: any(),
+                flight_mode: any(),
+            },
+            course: (self.kind == Kind::Race).then(|| Course {
+                laps: 0,
+                records: self.records.clone(),
+                ghost: self.ghost.then_some(Best::Lap),
+            }),
+        };
+        toml::to_string(&file).expect("textes et nombres")
+    }
+
+    /// Empreinte des règles : ni ordre des champs, ni commentaires.
+    pub fn rules_blake3(&self) -> String {
+        blake3::hash(self.to_toml().as_bytes()).to_hex().to_string()
+    }
+}

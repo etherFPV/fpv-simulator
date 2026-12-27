@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 9
+#define DS_API_VERSION 10
 
 #define DS_OK 0
 
@@ -135,6 +135,103 @@
  ignorée.
  */
 #define DS_EVENT_REFUSED 14
+
+/*
+ Règles du mode. `object` : `DS_GAME_*`, qui dit aussi le contenu de `data`. Temps en secondes.
+ */
+#define DS_EVENT_GAME 15
+
+#define DS_GAME_ARMED 0
+
+/*
+ Interrupteur levé, mais Betaflight refuse. `data` : raisons, pour `arming_reasons`.
+ */
+#define DS_GAME_ARM_BLOCKED 1
+
+#define DS_GAME_DISARMED 2
+
+#define DS_GAME_TAKEOFF 3
+
+/*
+ `data` : vitesse perdue dans le choc, m/s.
+ */
+#define DS_GAME_CRASH 4
+
+/*
+ Drone remis au départ : tour et série annulés.
+ */
+#define DS_GAME_RESPAWN 5
+
+#define DS_GAME_LAP_START 6
+
+/*
+ Passage attendu franchi. `data` : rang du passage, temps depuis la ligne, 1 si l'écart est
+ connu, écart au meilleur tour, 1 si la marge est connue, marge entre drone et bord en m.
+ */
+#define DS_GAME_GATE 7
+
+/*
+ Passé à côté, le passage reste attendu. `data` : rang du passage, écart au centre vers la
+ gauche puis vers le haut, en m.
+ */
+#define DS_GAME_GATE_MISSED 8
+
+/*
+ `data` : numéro du tour depuis la réapparition ; temps, `DS_UNRANKED_*`, 1 si assisté ; puis
+ les mêmes pour les trois derniers tours ensemble, temps 0 s'il en manque.
+ */
+#define DS_GAME_LAP 9
+
+/*
+ Sorti de la carte : tour et série annulés.
+ */
+#define DS_GAME_LEFT_MAP 10
+
+#define DS_MODE_FREE 0
+
+#define DS_MODE_RACE 1
+
+/*
+ Remet au départ, comme `reset`.
+ */
+#define DS_COMMAND_RESTART 0
+
+/*
+ Continue le vol sans règles, jusqu'à la fin de la session.
+ */
+#define DS_COMMAND_LEAVE 1
+
+#define DS_PLACE_INSIDE 0
+
+/*
+ À avertir : le sol finit bientôt.
+ */
+#define DS_PLACE_NEAR_EDGE 1
+
+/*
+ Tour annulé. Proposer la réapparition : baisser l'interrupteur, ou `DS_COMMAND_RESTART`.
+ */
+#define DS_PLACE_OUTSIDE 2
+
+/*
+ Pourquoi un temps n'est pas classé, en bits. 0 : classé.
+ */
+#define DS_UNRANKED_SLOWED 1
+
+#define DS_UNRANKED_FROZEN 2
+
+#define DS_UNRANKED_DAMAGE 4
+
+#define DS_UNRANKED_WEATHER 8
+
+#define DS_UNRANKED_WORLD 16
+
+/*
+ Ni radio ni manette, ou appareil changé.
+ */
+#define DS_UNRANKED_DEVICE 32
+
+#define DS_UNRANKED_MODE 64
 
 /*
  Les chocs n'abîment rien.
@@ -575,7 +672,7 @@ typedef struct DsContent {
    */
   const char *id;
   /*
-   « drone », « map » ou « weather ». Ignorer un genre inconnu.
+   « drone », « map », « weather » ou « mode ». Ignorer un genre inconnu.
    */
   const char *kind;
   const char *title_fr;
@@ -659,6 +756,74 @@ typedef struct DsWeather {
    */
   uint32_t has_cloud_cover;
 } DsWeather;
+
+/*
+ Mode de jeu en cours. Meilleurs temps, écart et dernier tour suivent `poll_events`.
+ */
+typedef struct DsGameState {
+  /*
+   `DS_MODE_*`
+   */
+  uint32_t kind;
+  /*
+   1 : lever l'interrupteur armera.
+   */
+  uint32_t ready;
+  uint32_t lap_running;
+  /*
+   Tours finis depuis la dernière réapparition.
+   */
+  uint32_t laps;
+  /*
+   Temps du tour en cours, au même instant que `sample` avec ce retard.
+   */
+  uint64_t lap_ns;
+  /*
+   0 : aucun. Meilleurs temps de cette session, sans ceux d'une simulation ralentie ; oubliés
+   si la météo, le milieu ou les dégâts changent.
+   */
+  uint64_t last_lap_ns;
+  uint64_t best_lap_ns;
+  /*
+   Trois tours qui se suivent.
+   */
+  uint64_t best_three_ns;
+  /*
+   Au dernier portique, contre le meilleur tour ; à lire seulement si `has_delta` vaut 1.
+   */
+  int64_t delta_ns;
+  uint32_t has_delta;
+  /*
+   Rang du portique attendu ; `UINT32_MAX` : aucun.
+   */
+  uint32_t next_gate;
+  /*
+   1 dans le sens de son azimut.
+   */
+  uint32_t next_forward;
+  /*
+   `DS_UNRANKED_*` du tour en cours, ou du prochain.
+   */
+  uint32_t unranked;
+  uint32_t crashes;
+  /*
+   Rang du passage qui a le plus coûté au dernier tour ; `UINT32_MAX` : aucun.
+   */
+  uint32_t worst_pass;
+  /*
+   `DS_PLACE_*`
+   */
+  uint32_t place;
+  /*
+   Une aide au pilotage est active.
+   */
+  uint32_t assisted;
+  /*
+   Depuis le premier décollage, drone armé.
+   */
+  double flight_s;
+  double max_speed_mps;
+} DsGameState;
 
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
@@ -844,6 +1009,24 @@ typedef struct DsApi {
                          uint32_t count,
                          double delay_s,
                          double *winds);
+  /*
+   Mode de jeu du catalogue, après la fin de `load_map` et avant `start` ; un nouveau
+   `load_map` le retire. Une course sur une carte sans parcours est refusée. Sans mode : ni
+   règles, ni chronomètre. Attend le disque.
+   */
+  int32_t (*load_mode)(struct DsSession *s, const struct DsCatalog *c, const char *id);
+  /*
+   `DS_COMMAND_*`. `DS_ERROR_STATE` sans mode.
+   */
+  int32_t (*game_command)(struct DsSession *s, uint32_t command);
+  /*
+   `DS_ERROR_STATE` sans mode, ou avant `start`.
+   */
+  int32_t (*get_game_state)(struct DsSession *s, double delay_s, struct DsGameState *out);
+  /*
+   Explique `DS_UNRANKED_*` au pilote. Rend la longueur du texte complet, sans le zéro final.
+   */
+  uintptr_t (*unranked_reasons)(uint32_t bits, char *buf, uintptr_t len);
 } DsApi;
 
 #ifdef __cplusplus

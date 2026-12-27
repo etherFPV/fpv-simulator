@@ -1,8 +1,9 @@
 //! Premier vol scripté : critères de la section 12 du document, avec le vrai Betaflight.
+use crate::game;
 use crate::hover::Hover;
 use crate::pilot::{Order, Orders};
 use crate::rates::Rates;
-use drone_runtime::{EventKind, Phase, Session, Snapshot, Stats};
+use drone_runtime::{Event, EventKind, Phase, Session, Snapshot, Stats};
 use glam::DVec3;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -23,11 +24,22 @@ impl Flight {
         self.failures += usize::from(!ok);
     }
 
+    /// Événements depuis le dernier appel ; ceux du jeu sont aussi écrits.
+    pub fn events(&mut self) -> Vec<Event> {
+        let all: Vec<_> = self.session.poll_events().into_iter().collect();
+        for e in &all {
+            if let EventKind::Game(g) = &e.kind {
+                println!("{}", game::line(e.step, g));
+            }
+        }
+        all
+    }
+
     /// Attend une condition ; rend le temps passé.
     fn wait(&mut self, limit_s: f64, ok: impl Fn(&Snapshot) -> bool) -> Option<f64> {
         let start = Instant::now();
         while start.elapsed().as_secs_f64() < limit_s {
-            for e in self.session.poll_events() {
+            for e in self.events() {
                 if let EventKind::Failed(_)
                 | EventKind::Settings(_)
                 | EventKind::Unstable(_)

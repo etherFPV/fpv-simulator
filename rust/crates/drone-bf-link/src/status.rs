@@ -6,6 +6,9 @@ pub mod mode {
     pub const ARM: u8 = 0;
     pub const ANGLE: u8 = 1;
     pub const HORIZON: u8 = 2;
+    /// Modes qui pilotent à la place du joueur : Angle, Horizon, maintien d'altitude, sans tête,
+    /// maintien de position, retour GPS, Acro assisté, pilote automatique.
+    pub(super) const ASSISTED: [u8; 8] = [ANGLE, HORIZON, 3, 6, 11, 46, 47, 56];
 }
 
 /// Raisons qui empêchent d'armer.
@@ -84,6 +87,10 @@ pub struct Attitude {
 impl FcStatus {
     pub fn armed(&self) -> bool {
         self.active_modes.contains(&mode::ARM)
+    }
+
+    pub fn assisted(&self) -> bool {
+        self.active_modes.iter().any(|m| mode::ASSISTED.contains(m))
     }
 }
 
@@ -202,6 +209,18 @@ mod tests {
         assert!(s.blocks.contains(ArmingBlocks::THROTTLE));
         assert!(!s.blocks.contains(ArmingBlocks::RX_LOST));
         assert_eq!(s.blocks.reasons().count(), 2);
+    }
+
+    #[test]
+    fn every_helping_mode_is_seen() {
+        let with = |ids: [u8; 3]| {
+            let all: Vec<u8> = ids.into_iter().chain(100..131).collect();
+            parse_status(&status_payload(), &all).unwrap().assisted()
+        };
+        // Bits 0 et 2 actifs : ARM et AIR MODE (28) n'aident pas, un mode éteint non plus.
+        assert!(!with([mode::ARM, mode::ANGLE, 28]));
+        assert!(with([mode::ARM, 28, mode::ANGLE]));
+        assert!(with([mode::ARM, 28, 47]));
     }
 
     #[test]

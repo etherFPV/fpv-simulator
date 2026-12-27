@@ -1,18 +1,21 @@
 //! Une session de vol : Betaflight, boucle à 1 kHz et publication vers l'affichage.
+use crate::game::{self, GameSetup, Referee};
 use crate::gates::GateWatch;
-use crate::journal::{Header, Recorder, Writer};
+use crate::journal::{GameInput, Header, Recorder, Writer};
 use crate::pose::{HISTORY, PoseSample, interpolate};
+use crate::sim::ARMED_ABOVE_US;
 use crate::stats::{Meter, Stats};
 use crate::watch::{FcReport, News, Watcher};
-use crate::{DamageRefused, Phase, Sim, SimCommand, SimConfig, TickInput};
+use crate::{ARM_CHANNEL, DamageRefused, Phase, Sim, SimCommand, SimConfig, TickInput, TickOutput};
 use drone_bf_link::{
-    FlightController, GAME_PORT, Priority, Required, SettingProblem, SitlLink, SitlPaths,
-    SitlProcess, SitlState, raise_current_thread,
+    ArmingBlocks, FlightController, GAME_PORT, Priority, Required, SettingProblem, SitlLink,
+    SitlPaths, SitlProcess, SitlState, raise_current_thread,
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
 use drone_damage::{Change, Level, MAX_BLADES};
 use drone_power::BatteryAlert;
+use drone_rules::{Device, Events, GameEvent, GameView, Pilot, Request};
 use glam::DVec3;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -45,6 +48,11 @@ pub struct RcView<'a> {
 pub trait RcSource: Send {
     /// Voies en µs, ordre AETR puis auxiliaires ; `None` : radio débranchée.
     fn channels(&mut self, view: &RcView) -> Option<[u16; 16]>;
+
+    /// Appareil d'où viennent ces voies. Un essai ou un clavier n'est jamais classé.
+    fn device(&self) -> Device {
+        Device::Other
+    }
 }
 
 impl<F: FnMut(&RcView) -> Option<[u16; 16]> + Send> RcSource for F {
@@ -60,6 +68,14 @@ pub struct SessionConfig {
     /// Portiques à surveiller.
     pub gates: Vec<Gate>,
     pub betaflight: SitlPaths,
+}
+
+/// Ce qui se choisit pour un vol, en plus du drone et du décor.
+#[derive(Clone, Default)]
+pub struct Start {
+    pub weather: Option<Arc<Weather>>,
+    /// Sans mode : ni règles, ni temps de jeu, ni événement de jeu.
+    pub game: Option<GameSetup>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +97,8 @@ pub enum EventKind {
         index: usize,
         crossing: Crossing,
     },
+    /// Règles du mode de jeu.
+    Game(GameEvent),
     /// Betaflight a enregistré ses réglages et redémarre.
     FlightControllerSaved,
     /// Betaflight s'est arrêté seul : `Session::relaunch` pour continuer.
@@ -121,6 +139,8 @@ pub struct Snapshot {
     pub blades: [[f64; MAX_BLADES]; 4],
     pub channels: Option<[u16; 16]>,
     pub fc: FcReport,
+    /// `None` sans mode de jeu.
+    pub game: Option<GameView>,
     /// Moment où cette mesure a été prise.
     at: Instant,
 }
@@ -129,6 +149,7 @@ enum Command {
     Sim(SimCommand),
     /// Avec son numéro.
     Weather(u32, Option<Arc<Weather>>),
+    LeaveGame,
     Relaunch,
     Record(Box<Recorder>),
     StopRecording,
@@ -163,13 +184,14 @@ pub struct Session {
 
 impl Session {
     pub fn start(config: SessionConfig, rc: Box<dyn RcSource>) -> std::io::Result<Self> {
-        Self::start_in(config, None, rc)
+        Self::start_in(config, Start::default(), rc)
     }
 
-    /// Rend la main tout de suite. Un échec du lancement arrive dans les événements.
+    /// Rend la main tout de suite. Un échec du lancement arrive dans les événements. Une course
+    /// sans parcours est refusée ici.
     pub fn start_in(
         config: SessionConfig,
-        weather: Option<Arc<Weather>>,
+        Start { weather, game }: Start,
         rc: Box<dyn RcSource>,
     ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
@@ -180,10 +202,13 @@ impl Session {
         let header = Header::new(&config.sim, config.world_id);
         let mut sim = Sim::new(config.sim);
         sim.impose_weather(weather.clone());
+        let referee = game.map(|g| Referee::new(Arc::new(g), &sim, 0));
+        let referee = referee.transpose();
+        let referee = referee.map_err(|e| std::io::Error::other(e.to_string()))?;
         let first = Snapshot {
             phase: Phase::Starting,
             time_s: 0.0,
-            poses: [pose(&sim, 1); HISTORY],
+            poses: [pose(&sim, 1, 0); HISTORY],
             battery_v: sim.state().battery.vb,
             current_a: 0.0,
             used_mah: 0.0,
@@ -194,6 +219,7 @@ impl Session {
             blades: [[0.0; MAX_BLADES]; 4],
             channels: None,
             fc: FcReport::default(),
+            game: referee.as_ref().map(Referee::view),
             at: Instant::now(),
         };
         let (publish, snapshot) = triple_buffer(&first);
@@ -213,6 +239,9 @@ impl Session {
             gates: GateWatch::new(config.gates),
             recorder: None,
             weather: 1,
+            referee,
+            left: None,
+            old_report: 0,
         };
         let thread = std::thread::Builder::new()
             .name("drone-sim".into())
@@ -293,6 +322,11 @@ impl Session {
     /// Repose le drone au départ.
     pub fn reset(&mut self) -> bool {
         self.commands.push(Command::Sim(SimCommand::Reset)).is_ok()
+    }
+
+    /// Continue sans règles, en vol. Sans retour avant une autre session.
+    pub fn leave_game(&mut self) -> bool {
+        self.commands.push(Command::LeaveGame).is_ok()
     }
 
     /// Relance Betaflight après un plantage ou un changement de réglages.
@@ -382,8 +416,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `weather` : numéro de la dernière météo suivie.
-fn pose(sim: &Sim, weather: u32) -> PoseSample {
+/// `weather` : numéro de la dernière météo suivie. `game_ns` : temps de jeu.
+fn pose(sim: &Sim, weather: u32, game_ns: u64) -> PoseSample {
     let s = sim.state();
     PoseSample {
         step: sim.steps(),
@@ -392,6 +426,7 @@ fn pose(sim: &Sim, weather: u32) -> PoseSample {
         velocity: s.velocity,
         omega: s.omega,
         weather: (sim.weather().map_or(0, |_| weather), sim.weather_steps()),
+        game_ns,
     }
 }
 
@@ -433,6 +468,11 @@ struct Worker {
     recorder: Option<Recorder>,
     /// Numéro de la dernière météo suivie.
     weather: u32,
+    referee: Option<Referee>,
+    /// Règles quittées : libérées avec la session, jamais dans la boucle.
+    left: Option<Referee>,
+    /// Dernier rapport d'avant la relance de Betaflight : il ne vaut plus rien.
+    old_report: u64,
 }
 
 impl Worker {
@@ -502,11 +542,17 @@ impl Worker {
             }
             let start = Instant::now();
             let wake = start - next;
+            let due = next;
             let slowed;
             (next, slowed) = following(next, start);
             if slowed {
                 self.stats.slowed();
             }
+            let late_ns = if slowed {
+                (start - due).as_nanos() as u64
+            } else {
+                0
+            };
 
             let motors = link.poll_motors();
             let mut relaunch = false;
@@ -514,6 +560,7 @@ impl Worker {
                 match c {
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
+                    Command::LeaveGame => self.leave_game(),
                     Command::Relaunch => relaunch = true,
                     c => self.record(c),
                 }
@@ -540,6 +587,7 @@ impl Worker {
                 }
                 link.on_restart();
                 watcher.relaunched();
+                self.old_report = fc.read().seq;
                 self.obey(SimCommand::Restarted);
                 self.shared.priorities[1].store(level(sitl.priority()), Relaxed);
                 next = Instant::now() + STEP;
@@ -565,8 +613,14 @@ impl Worker {
                 rc: channels,
                 estimated_tilt: fresh.then_some(report.estimated_tilt),
             };
+            let pilot = self.pilot(channels, &report);
             if let Some(r) = &mut self.recorder {
-                r.tick(&mut self.sim, &input);
+                let game = self.referee.as_ref().map(|referee| GameInput {
+                    referee,
+                    pilot,
+                    late_ns,
+                });
+                r.tick_in_game(&mut self.sim, &input, game);
                 if !r.is_healthy() {
                     self.recorder = None; // `poll_events` dira pourquoi
                 }
@@ -610,6 +664,7 @@ impl Worker {
                     self.emit(EventKind::Damage(c));
                 }
             }
+            self.judge(&out, &pilot, late_ns);
             self.publish(channels, report);
 
             let total = link.stats().motors_received;
@@ -638,7 +693,51 @@ impl Worker {
         if let Some(why) = self.sim.refusal(&c) {
             self.emit(EventKind::Refused(why));
         }
-        self.sim.apply(c);
+        let mut events = Events::new();
+        game::apply(&mut self.sim, self.referee.as_mut(), c, &mut events);
+        self.tell(events);
+    }
+
+    fn tell(&mut self, events: Events) {
+        for e in events {
+            self.emit(EventKind::Game(e));
+        }
+    }
+
+    /// Les règles jugent le pas qui vient d'être calculé.
+    fn judge(&mut self, out: &TickOutput, pilot: &Pilot, late_ns: u64) {
+        let Some(r) = &mut self.referee else { return };
+        let mut events = Events::new();
+        let request = r.step(&self.sim, out, pilot, late_ns, &mut events);
+        self.tell(events);
+        if request == Some(Request::Respawn) {
+            self.obey(SimCommand::Reset);
+        }
+    }
+
+    fn pilot(&self, channels: Option<[u16; 16]>, fc: &FcReport) -> Pilot {
+        let known = fc.seq > self.old_report;
+        let blocks = if known {
+            fc.blocks
+        } else {
+            ArmingBlocks::BOOT_GRACE_TIME
+        };
+        Pilot {
+            armed: known && fc.armed,
+            assisted: known && fc.assisted,
+            switch_up: channels.is_some_and(|c| c[ARM_CHANNEL] > ARMED_ABOVE_US),
+            device: self.rc.device(),
+            blocks: blocks.0,
+        }
+    }
+
+    fn leave_game(&mut self) {
+        if let Some(r) = self.referee.take() {
+            self.left = Some(r);
+            if let Some(r) = &mut self.recorder {
+                r.left_game();
+            }
+        }
     }
 
     fn change_weather(&mut self, number: u32, w: Option<Arc<Weather>>) {
@@ -665,6 +764,7 @@ impl Worker {
                 match c {
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
+                    Command::LeaveGame => self.leave_game(),
                     Command::Relaunch => return true,
                     c => self.record(c),
                 }
@@ -679,7 +779,11 @@ impl Worker {
         let s = sim.state();
         let capacity = &sim.params().battery;
         v.poses.rotate_left(1);
-        v.poses[HISTORY - 1] = pose(sim, self.weather);
+        v.poses[HISTORY - 1] = pose(
+            sim,
+            self.weather,
+            self.referee.as_ref().map_or(0, Referee::ns),
+        );
         v.phase = sim.phase();
         v.time_s = sim.time_s();
         v.battery_v = s.battery.vb;
@@ -693,6 +797,7 @@ impl Worker {
         }
         v.channels = channels;
         v.fc = fc;
+        v.game = self.referee.as_ref().map(Referee::view);
         v.at = Instant::now();
         let alert = s.battery.alert(sim.params());
         if alert != v.alert {
@@ -757,7 +862,7 @@ mod tests {
         start.velocity = DVec3::X * 15.0;
         sim.set_state(start);
         for _ in 0..1_000 {
-            let shown = pose(&sim, 4);
+            let shown = pose(&sim, 4, 0);
             assert_eq!(shown.weather.0, 4);
             sim.advance(&crate::TickInput {
                 motors: Some([0.0; 4]),

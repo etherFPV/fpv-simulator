@@ -7,6 +7,7 @@
 //! À résoudre avant le vol : rien n'est lu pendant.
 use content_id::{ContentId, check_extension, check_part};
 use drone_params::DroneParams;
+use drone_rules::Mode;
 use map_format::{Package, is_version};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -29,20 +30,23 @@ const MAX_MANIFEST: u64 = 4 << 20;
 const MAX_PATH: usize = 200;
 /// Fiche ou réglages d'un drone.
 const MAX_DRONE_FILE: u64 = 1 << 20;
-const MAX_WEATHER_FILE: u64 = 64 << 10;
+/// Météo ou mode de jeu : un seul fichier.
+const MAX_SMALL_FILE: u64 = 64 << 10;
 const MAX_TITLE: usize = 64;
 
 type Check = fn(&ContentCatalog, &ContentId) -> Result<(), CatalogError>;
 
 /// Tous les genres connus, avec leur contrôle complet.
-const KINDS: [(&str, Check); 3] = [
+const KINDS: [(&str, Check); 4] = [
     (DRONE, |c, id| c.drone(id).map(drop)),
     (MAP, |c, id| c.map(id).map(drop)),
     (WEATHER, |c, id| c.weather(id).map(drop)),
+    (MODE, |c, id| c.mode(id).map(drop)),
 ];
 const DRONE: &str = "drone";
 const MAP: &str = "map";
 const WEATHER: &str = "weather";
+const MODE: &str = "mode";
 /// Dans l'ordre alphabétique.
 const DRONE_FILES: [&str; 2] = ["betaflight.txt", "physics.toml"];
 
@@ -439,21 +443,32 @@ impl ContentCatalog {
     }
 
     pub fn weather(&self, id: &ContentId) -> Result<Scenario, CatalogError> {
-        let path = self.find(id, WEATHER)?;
-        let refused = |reason: String| CatalogError::Content {
-            id: id.to_string(),
-            reason,
-        };
-        // Un dossier n'a pas de taille ici : il est refusé aussi.
-        if self.files.get(path).is_none_or(|f| f.0 > MAX_WEATHER_FILE) {
-            return Err(refused("un seul fichier de 64 Kio au plus attendu".into()));
-        }
-        let text = String::from_utf8(self.read(path)?).map_err(|e| refused(e.to_string()))?;
-        let scenario = Scenario::from_toml(&text).map_err(|e| refused(e.to_string()))?;
+        let text = self.small_file(id, WEATHER)?;
+        let scenario = Scenario::from_toml(&text).map_err(|e| refused(id, e))?;
         if scenario.id != id.name() {
-            return Err(refused(format!("le fichier décrit {}", scenario.id)));
+            return Err(refused(id, format!("le fichier décrit {}", scenario.id)));
         }
         Ok(scenario)
+    }
+
+    /// Mode de jeu.
+    pub fn mode(&self, id: &ContentId) -> Result<Mode, CatalogError> {
+        let text = self.small_file(id, MODE)?;
+        let mode = Mode::from_toml(&text, id.extension()).map_err(|e| refused(id, e))?;
+        if mode.id != *id {
+            return Err(refused(id, format!("le fichier décrit {}", mode.id)));
+        }
+        Ok(mode)
+    }
+
+    /// Texte d'un contenu fait d'un seul petit fichier.
+    fn small_file(&self, id: &ContentId, kind: &'static str) -> Result<String, CatalogError> {
+        let path = self.find(id, kind)?;
+        // Un dossier n'a pas de taille ici : il est refusé aussi.
+        if self.files.get(path).is_none_or(|f| f.0 > MAX_SMALL_FILE) {
+            return Err(refused(id, "un seul fichier de 64 Kio au plus attendu"));
+        }
+        String::from_utf8(self.read(path)?).map_err(|e| refused(id, e))
     }
 
     /// Lit et contrôle tout : pour les essais et la commande.
@@ -500,6 +515,13 @@ impl ContentCatalog {
             return Err(CatalogError::Changed(path.into()));
         }
         Ok(bytes)
+    }
+}
+
+fn refused(id: &ContentId, reason: impl ToString) -> CatalogError {
+    CatalogError::Content {
+        id: id.to_string(),
+        reason: reason.to_string(),
     }
 }
 

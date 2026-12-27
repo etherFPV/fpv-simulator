@@ -244,6 +244,7 @@ dependencies = [
 name = "drone-headless"
 version = "0.1.0"
 dependencies = [
+ "content-id",
  "drone-bf-link",
  "drone-core",
  "drone-course",
@@ -286,6 +287,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "drone-rules"
+version = "0.1.0"
+dependencies = [
+ "arrayvec",
+ "blake3",
+ "content-id",
+ "drone-course",
+ "glam",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "drone-runtime"
 version = "0.1.0"
 dependencies = [
@@ -297,6 +311,7 @@ dependencies = [
  "drone-damage",
  "drone-params",
  "drone-power",
+ "drone-rules",
  "dscol",
  "glam",
  "libc",

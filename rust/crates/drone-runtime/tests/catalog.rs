@@ -606,6 +606,33 @@ fn a_weather_is_one_file_with_its_own_name() {
     }
 }
 
+/// Un mode de jeu : un fichier, qui porte le nom du contenu.
+#[test]
+fn a_mode_is_one_file_named_like_its_content() {
+    const FREE: &str =
+        include_str!("../../../../extensions/etherfpv.base/data/modes/vol-libre.toml");
+    let entry = "[[content]]\nkind = \"mode\"\nid = \"libre\"\n\
+        title = { fr = \"Libre\", en = \"Free\" }\npath = \"data/modes/libre.toml\"\n\n[[file]]";
+    let f = Folder::new("mode");
+    f.edit("extension.toml", "[[file]]", entry);
+    let put = |text: &str| {
+        f.write("data/modes/libre.toml", text);
+        seal(&f.0, Some("essai"))
+    };
+    let good = FREE.replace("vol-libre", "libre");
+    put(&good).unwrap();
+    let mode = f.open().unwrap().mode(&id("libre")).unwrap();
+    assert_eq!(mode.id, id("libre"));
+    for bad in [
+        FREE.to_owned(),
+        good.replace("\"libre\"", "\"etherfpv.base/libre\""),
+        good.replace("ranked", "title"),
+        good.clone() + &"#".repeat(64 << 10),
+    ] {
+        assert!(matches!(put(&bad), Err(CatalogError::Content { .. })));
+    }
+}
+
 /// Le contenu livré avec le jeu : complet, et inchangé depuis que ses empreintes sont écrites.
 #[test]
 fn base_is_intact() {
@@ -621,6 +648,7 @@ fn base_is_intact() {
     let seen = base.entries().iter().map(|e| {
         let print = match e.kind {
             "drone" => base.drone(&e.id).unwrap().params.physics_hash(),
+            "mode" => base.mode(&e.id).unwrap().rules_blake3(),
             "weather" => {
                 let scenario = base.weather(&e.id).unwrap();
                 blake3::hash(scenario.to_toml().as_bytes()).to_string()
@@ -659,7 +687,31 @@ fn base_is_intact() {
             "00930f83ce7bd276bb0bb0744e414466f5f3625969867af21958b89a856b4453"),
         ("canicule", "weather", "Canicule", "Heatwave",
             "d201d88d376c3ed57ac56e3500ca393f7ff6cdbe0287a6939e983093d24cf195"),
+        ("contre-la-montre", "mode", "Contre-la-montre", "Time trial",
+            "2a25bd653dab33cd3551e911d60af6bde7f86f5110d8341e433d98fa5b50163a"),
+        ("vol-libre", "mode", "Vol libre", "Free flight",
+            "6c5ea46500ff2dcfd23f3a409004c52409a07978ad6603bf79706342164b8835"),
     ]
     .map(|(name, kind, fr, en, print)| (name, kind, fr, en, print.to_owned()));
     assert_eq!(seen, expected);
+}
+
+/// Bords des cartes livrées : leur taille, plus 50 m de sol, sauf pour une pièce fermée.
+#[test]
+fn shipped_maps_end_where_expected() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+    let base = ContentCatalog::open(&dir).unwrap();
+    for (name, size, margin) in [
+        ("anneau-10", [80.0, 60.0], 50.0),
+        ("bando", [140.0, 100.0], 50.0),
+        ("piece", [8.0, 5.0], 0.0),
+    ] {
+        let map = base.map(&ContentId::resolve(name, "etherfpv.base").unwrap());
+        let [min, max] = map.unwrap().scene.footprint().unwrap();
+        for k in 0..2 {
+            // Une carte générée est posée sur une grille de 2 m ; un mur a une épaisseur.
+            assert!((min[k] + margin).abs() < 2.0, "{name} : {min:?}");
+            assert!((max[k] - size[k] - margin).abs() < 2.0, "{name} : {max:?}");
+        }
+    }
 }

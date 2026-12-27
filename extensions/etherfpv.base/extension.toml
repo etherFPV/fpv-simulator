@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.2.0"
+version = "1.3.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"
@@ -85,6 +85,18 @@ kind = "weather"
 id = "canicule"
 title = { fr = "Canicule", en = "Heatwave" }
 path = "data/weather/canicule.toml"
+
+[[content]]
+kind = "mode"
+id = "contre-la-montre"
+title = { fr = "Contre-la-montre", en = "Time trial" }
+path = "data/modes/contre-la-montre.toml"
+
+[[content]]
+kind = "mode"
+id = "vol-libre"
+title = { fr = "Vol libre", en = "Free flight" }
+path = "data/modes/vol-libre.toml"
 
 [[file]]
 path = "data/drones/5inch-6s/betaflight.txt"
@@ -252,6 +264,20 @@ path = "data/maps/piece/1.1.0.dsmap/validation.json"
 bytes = 714
 blake3 = "b3:354c6693bee8b312b1991d185a6de621563840b99d0c42499360115a871b327b"
 origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/piece.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/modes/contre-la-montre.toml"
+bytes = 346
+blake3 = "b3:dadd7fba16efa740326046670ca5a02a931e4b657f4c1209644a961d839c3960"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/modes/vol-libre.toml"
+bytes = 190
+blake3 = "b3:d600cb17e7d1c81d8e5630382f093248e727a49c325239792f6daa0654d3a473"
+origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]

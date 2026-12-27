@@ -1,6 +1,7 @@
 //! Vols scriptés, mesures et étalonnage, sans affichage.
 mod contents;
 mod course;
+mod game;
 mod hover;
 mod pilot;
 mod radio;
@@ -13,7 +14,7 @@ use drone_bf_link::{Priority, SitlPaths};
 use drone_core::{Environment, World};
 use drone_course::Gate;
 use drone_params::DroneParams;
-use drone_runtime::{Level, Pose, Replay, Session, SessionConfig, SimConfig};
+use drone_runtime::{GameSetup, Level, Pose, Replay, Session, SessionConfig, SimConfig, Start};
 use glam::DVec3;
 use pilot::Orders;
 use scenario::Flight;
@@ -37,6 +38,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          bon sens, sans aucun choc
   mesure                 cadence de la boucle en stationnaire
   rejeu FICHIER          rejoue un journal et vérifie qu'il redonne le même vol
+    --carte CARTE.json   sur cette carte ; sinon, sur un sol plat
   radio                  étalonne une radio ou une manette, pas à pas
   contenu DOSSIER        contrôle une extension et liste ses contenus
     --sceller            refait d'abord les empreintes de ses fichiers
@@ -47,6 +49,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --serie N              attitudes de départ des réapparitions, de 0 à 4 (0)
   --allure X             parcours : part de la vitesse estimée par le contrôle, de 0,1 à 1 (0.7)
   --tours N              parcours : nombre de tours (1)
+  --mode NOM             parcours : mode de extensions/etherfpv.base, chronomètre contrôlé (aucun)
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --meteo FICHIER        fichier de extensions/etherfpv.base/data/weather (aucune)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
@@ -56,6 +59,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
 struct Options {
     pace: f64,
     laps: usize,
+    mode: Option<String>,
     seconds: u64,
     series: usize,
     drone: PathBuf,
@@ -70,6 +74,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut o = Options {
         pace: 0.7,
         laps: 1,
+        mode: None,
         seconds: 60,
         series: 0,
         journal: None,
@@ -92,6 +97,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
                 let laps = value.parse().ok().filter(|n| (1..=20).contains(n));
                 o.laps = laps.ok_or("--tours : de 1 à 20")?;
             }
+            "--mode" => o.mode = Some(value),
             "--journal" => o.journal = Some(value.into()),
             "--meteo" => o.weather = Some(value.into()),
             "--drone" => o.drone = value.into(),
@@ -114,6 +120,7 @@ struct Place {
     id: [u8; 32],
     start: Pose,
     gates: Vec<Gate>,
+    game: Option<GameSetup>,
 }
 
 fn params(o: &Options) -> Result<DroneParams, String> {
@@ -131,6 +138,7 @@ fn start(o: Options) -> Result<Flight, String> {
             yaw: 0.3,
         },
         gates: Vec::new(),
+        game: None,
     };
     start_at(o, params, place, |_| Track::default())
 }
@@ -179,7 +187,10 @@ fn start_at(
     };
     let mut session = Session::start_in(
         config,
-        weather,
+        Start {
+            weather,
+            game: place.game,
+        },
         Box::new(orders.pilot(steady.throttle, track(&rates))),
     )
     .map_err(|e| e.to_string())?;
@@ -261,10 +272,17 @@ fn run() -> Result<u8, String> {
         "rejeu" => {
             let path = args.next().ok_or("rejeu : fichier attendu")?;
             let bytes = std::fs::read(&path).map_err(|e| format!("{path} : {e}"))?;
+            let (world, id) = match (args.next().as_deref(), args.next()) {
+                (None, _) => (World::flat(0.0), [0; 32]),
+                (Some("--carte"), Some(map)) => course::ground(&map)?,
+                _ => return Err("rejeu FICHIER [--carte CARTE.json]".into()),
+            };
             let start = Instant::now();
-            let mut replay =
-                Replay::new(&bytes, World::flat(0.0), [0; 32]).map_err(|e| e.to_string())?;
+            let mut replay = Replay::new(&bytes, world, id).map_err(|e| e.to_string())?;
             let steps = replay.run_to_end().map_err(|e| e.to_string())?;
+            for (step, e) in replay.poll_game() {
+                println!("{}", game::line(step, &e));
+            }
             let seconds = steps as f64 * 1e-3;
             let speed = seconds / start.elapsed().as_secs_f64();
             println!("✔ Rejeu identique : {seconds:.1} s de vol, {speed:.0} fois le temps réel");

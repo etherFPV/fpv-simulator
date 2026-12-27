@@ -3,9 +3,11 @@
 //! - [`Sim`] calcule un pas de 1 ms sans thread ni horloge : ses entrées suffisent à tout rejouer.
 //! - [`Recorder`] écrit ces entrées, [`Replay`] les rejoue à l'identique.
 //! - [`catalog`] transforme un identifiant en contenu contrôlé, avant le vol.
+//! - [`GameSetup`] choisit un mode de jeu ; ses règles suivent chaque pas sans toucher au vol.
 //! - [`Session`] l'exécute en temps réel avec Betaflight.
 
 pub mod catalog;
+mod game;
 mod gates;
 mod journal;
 mod pose;
@@ -15,9 +17,13 @@ mod stats;
 mod watch;
 
 pub use drone_damage::{Change, Level, MAX_CHANGES, Part};
+pub use drone_rules::{
+    Device, Flight, GameError, GameEvent, GameView, Kind, Mode, Pilot, Place, Reasons, Timed, Zone,
+};
+pub use game::GameSetup;
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
 pub use pose::{HISTORY, PoseSample, interpolate};
-pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot};
+pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot, Start};
 pub use sim::{
     CHECKPOINT_WORDS, Checkpoint, DamageRefused, EnvironmentRefused, Phase, Pose, Sim, SimCommand,
     SimConfig, TickInput, TickOutput,

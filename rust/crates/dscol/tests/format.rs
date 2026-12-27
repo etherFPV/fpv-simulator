@@ -45,6 +45,26 @@ fn hex(text: &str) -> Vec<u8> {
 }
 
 #[test]
+fn footprint_covers_everything_seen_from_above() {
+    let near = |found: Option<[[f64; 2]; 2]>, expected: [[f64; 2]; 2]| {
+        let gaps = found.unwrap().into_iter().flatten();
+        let gaps = gaps.zip(expected.into_iter().flatten());
+        gaps.for_each(|(a, b)| assert!((a - b).abs() < 1e-9, "{found:?}"));
+    };
+    // Triangle doublé, posé en (1, 2) ; câble vertical de 0,5 m de rayon à l'origine.
+    let mut s = scene();
+    near(s.footprint(), [[-0.5, -0.5], [3.0, 4.0]]);
+    // Un quart de tour autour de z : x devient y, y devient -x.
+    let h = 0.5f64.sqrt();
+    s.instances[0].rotation_wxyz = [h, 0.0, 0.0, h];
+    near(s.footprint(), [[-1.0, -0.5], [1.0, 4.0]]);
+    // Un quart de tour autour de x : le triangle est debout.
+    s.instances[0].rotation_wxyz = [h, h, 0.0, 0.0];
+    near(s.footprint(), [[-0.5, -0.5], [3.0, 2.0]]);
+    assert_eq!(Scene::default().footprint(), None);
+}
+
+#[test]
 fn round_trip() {
     let mut s = scene();
     // Nombre impair de triangles et de sommets variés : le bourrage change.

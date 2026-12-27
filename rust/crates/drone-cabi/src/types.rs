@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 9;
+pub const DS_API_VERSION: u32 = 10;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -63,6 +63,53 @@ pub const DS_PART_STRAP: u64 = 50;
 /// Le drone a armé ou bougé juste après `set_damage`, `repair` ou une demande de météo : demande
 /// ignorée.
 pub const DS_EVENT_REFUSED: u32 = 14;
+/// Règles du mode. `object` : `DS_GAME_*`, qui dit aussi le contenu de `data`. Temps en secondes.
+pub const DS_EVENT_GAME: u32 = 15;
+pub const DS_GAME_ARMED: u64 = 0;
+/// Interrupteur levé, mais Betaflight refuse. `data` : raisons, pour `arming_reasons`.
+pub const DS_GAME_ARM_BLOCKED: u64 = 1;
+pub const DS_GAME_DISARMED: u64 = 2;
+pub const DS_GAME_TAKEOFF: u64 = 3;
+/// `data` : vitesse perdue dans le choc, m/s.
+pub const DS_GAME_CRASH: u64 = 4;
+/// Drone remis au départ : tour et série annulés.
+pub const DS_GAME_RESPAWN: u64 = 5;
+pub const DS_GAME_LAP_START: u64 = 6;
+/// Passage attendu franchi. `data` : rang du passage, temps depuis la ligne, 1 si l'écart est
+/// connu, écart au meilleur tour, 1 si la marge est connue, marge entre drone et bord en m.
+pub const DS_GAME_GATE: u64 = 7;
+/// Passé à côté, le passage reste attendu. `data` : rang du passage, écart au centre vers la
+/// gauche puis vers le haut, en m.
+pub const DS_GAME_GATE_MISSED: u64 = 8;
+/// `data` : numéro du tour depuis la réapparition ; temps, `DS_UNRANKED_*`, 1 si assisté ; puis
+/// les mêmes pour les trois derniers tours ensemble, temps 0 s'il en manque.
+pub const DS_GAME_LAP: u64 = 9;
+/// Sorti de la carte : tour et série annulés.
+pub const DS_GAME_LEFT_MAP: u64 = 10;
+
+pub const DS_MODE_FREE: u32 = 0;
+pub const DS_MODE_RACE: u32 = 1;
+
+/// Remet au départ, comme `reset`.
+pub const DS_COMMAND_RESTART: u32 = 0;
+/// Continue le vol sans règles, jusqu'à la fin de la session.
+pub const DS_COMMAND_LEAVE: u32 = 1;
+
+pub const DS_PLACE_INSIDE: u32 = 0;
+/// À avertir : le sol finit bientôt.
+pub const DS_PLACE_NEAR_EDGE: u32 = 1;
+/// Tour annulé. Proposer la réapparition : baisser l'interrupteur, ou `DS_COMMAND_RESTART`.
+pub const DS_PLACE_OUTSIDE: u32 = 2;
+
+/// Pourquoi un temps n'est pas classé, en bits. 0 : classé.
+pub const DS_UNRANKED_SLOWED: u32 = 1;
+pub const DS_UNRANKED_FROZEN: u32 = 2;
+pub const DS_UNRANKED_DAMAGE: u32 = 4;
+pub const DS_UNRANKED_WEATHER: u32 = 8;
+pub const DS_UNRANKED_WORLD: u32 = 16;
+/// Ni radio ni manette, ou appareil changé.
+pub const DS_UNRANKED_DEVICE: u32 = 32;
+pub const DS_UNRANKED_MODE: u32 = 64;
 
 /// Les chocs n'abîment rien.
 pub const DS_DAMAGE_OFF: u32 = 0;
@@ -206,6 +253,46 @@ pub struct DsDamage {
     pub blade_count: u32,
     /// Fraction manquante par rotor, puis par pale. 1 : pale perdue.
     pub blade_missing: [[f64; 4]; 4],
+}
+
+/// Mode de jeu en cours. Meilleurs temps, écart et dernier tour suivent `poll_events`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsGameState {
+    /// `DS_MODE_*`
+    pub kind: u32,
+    /// 1 : lever l'interrupteur armera.
+    pub ready: u32,
+    pub lap_running: u32,
+    /// Tours finis depuis la dernière réapparition.
+    pub laps: u32,
+    /// Temps du tour en cours, au même instant que `sample` avec ce retard.
+    pub lap_ns: u64,
+    /// 0 : aucun. Meilleurs temps de cette session, sans ceux d'une simulation ralentie ; oubliés
+    /// si la météo, le milieu ou les dégâts changent.
+    pub last_lap_ns: u64,
+    pub best_lap_ns: u64,
+    /// Trois tours qui se suivent.
+    pub best_three_ns: u64,
+    /// Au dernier portique, contre le meilleur tour ; à lire seulement si `has_delta` vaut 1.
+    pub delta_ns: i64,
+    pub has_delta: u32,
+    /// Rang du portique attendu ; `UINT32_MAX` : aucun.
+    pub next_gate: u32,
+    /// 1 dans le sens de son azimut.
+    pub next_forward: u32,
+    /// `DS_UNRANKED_*` du tour en cours, ou du prochain.
+    pub unranked: u32,
+    pub crashes: u32,
+    /// Rang du passage qui a le plus coûté au dernier tour ; `UINT32_MAX` : aucun.
+    pub worst_pass: u32,
+    /// `DS_PLACE_*`
+    pub place: u32,
+    /// Une aide au pilotage est active.
+    pub assisted: u32,
+    /// Depuis le premier décollage, drone armé.
+    pub flight_s: f64,
+    pub max_speed_mps: f64,
 }
 
 /// Drone choisi, lu dans sa fiche. Repère du corps : x devant, y à gauche, z en haut.
@@ -408,7 +495,7 @@ pub const DS_CONTENT_REFUSED: u32 = 2;
 pub struct DsContent {
     /// Identifiant complet : « extension/nom ».
     pub id: *const c_char,
-    /// « drone », « map » ou « weather ». Ignorer un genre inconnu.
+    /// « drone », « map », « weather » ou « mode ». Ignorer un genre inconnu.
     pub kind: *const c_char,
     pub title_fr: *const c_char,
     pub title_en: *const c_char,
@@ -448,6 +535,9 @@ const _: () = {
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
     assert!(size_of::<DsWeather>() == 104);
+    assert!(size_of::<DsGameState>() == 104);
+    assert!(offset_of!(DsGameState, has_delta) == 56);
+    assert!(offset_of!(DsGameState, flight_s) == 88);
     assert!(size_of::<DsEvent>() == 344);
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);
