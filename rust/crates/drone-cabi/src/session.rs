@@ -303,6 +303,16 @@ impl DsSession {
         }
     }
 
+    /// Repose le drone, désarmé : l'armement doit être redemandé, radio ou manette.
+    pub fn reset(&mut self) -> Result<(), Failure> {
+        self.order(Session::reset)?;
+        if let Some(r) = &*self.input.radio() {
+            r.thread.force_disarm(true);
+            r.thread.force_disarm(false);
+        }
+        Ok(())
+    }
+
     pub fn start_recording(&mut self, path: &Path) -> Result<(), Failure> {
         match self.flight()?.start_recording(path) {
             Ok(true) => Ok(()),
@@ -448,6 +458,8 @@ impl DsSession {
             },
             has_channels: status.channels.is_some().into(),
             channels: status.channels.unwrap_or_default(),
+            throttle_us: status.throttle_us.into(),
+            held_throttle_us: status.held_throttle_us.into(),
             name: text(radio.as_ref().map_or("", |r| &r.name)),
             raw_axes: std::array::from_fn(|i| status.raw.axis(i as u16)),
         }

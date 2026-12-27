@@ -19,7 +19,14 @@ public:
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return FakeDrones; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiChoice& Choice) override;
-	virtual void CancelFlight() override { Loading.Reset(); }
+	virtual bool HasTimeTrial() const override { return bTimeTrial; }
+	virtual void EndFlight() override;
+	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }
+	virtual void Respawn() override 
+	{
+		++Respawns;
+		Stuck.Reset();
+	}
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
 
@@ -33,5 +40,15 @@ public:
 	bool bTooHeavy = false;
 	bool bQuit = false;
 	int32 Flights = 0;
+	int32 Respawns = 0;
+	bool bTimeTrial = true;
+	bool bPaused = false;
+	/** Vrai : le vol commence vraiment, et finit par EndFlight ou Crash. */
+	bool bFlies = false;
+	bool bFlying = false;
+	bool bAskPause = false;
+	/** Le vol ne peut plus reprendre, jusqu'à la réapparition. */
+	TOptional<FDroneUiMessage> Stuck;
+	TOptional<FDroneUiMessage> Crash;
 	TOptional<double> Loading;
 };

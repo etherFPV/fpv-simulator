@@ -23,7 +23,11 @@ class ADronePawn : public APawn
 public:
 	ADronePawn();
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
+
+	/** Au départ, désarmé au clavier. */
+	void Respawn(UDroneSimSubsystem& Sim);
 
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
@@ -72,7 +76,7 @@ public:
 	virtual void DrawHUD() override;
 };
 
-/** Partie de vol sur le terrain de test, construite sans aucun fichier de carte. */
+/** Partie de vol : carte choisie, terrain de test, ou rien derrière les menus. */
 UCLASS()
 class ADroneGameMode : public AGameModeBase
 {
@@ -80,5 +84,6 @@ class ADroneGameMode : public AGameModeBase
 
 public:
 	ADroneGameMode();
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void StartPlay() override;
 };

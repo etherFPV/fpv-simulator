@@ -3,7 +3,7 @@
 //! Un fichier TOML par appareil, dans un dossier choisi par l'appelant.
 //! Un fichier douteux est refusé avec une explication, jamais réparé en silence.
 
-use crate::device::{DeviceId, DeviceInfo};
+use crate::device::{BTN_START, DeviceId, DeviceInfo};
 use crate::raw::{AXIS_COUNT, BUTTON_COUNT};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -234,6 +234,10 @@ impl Calibration {
         let mismatch = |why: String| Err(CalibrationError::DeviceMismatch(why));
         if self.device != device.id {
             return mismatch(format!("fait pour « {} »", self.device.name));
+        }
+        let pauses = |s: Switch| matches!(s, Switch::Button { button } | Switch::Toggle { button } if button == BTN_START);
+        if device.is_gamepad() && self.switches().any(|(_, s)| pauses(s)) {
+            return invalid("le bouton Options ouvre la pause, il ne peut pas piloter");
         }
         if device.problem.is_some() {
             return Ok(()); // plages inconnues : rien à comparer

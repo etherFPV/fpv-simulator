@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 7
+#define DS_API_VERSION 8
 
 #define DS_OK 0
 
@@ -143,7 +143,8 @@
 #define DS_INPUT_NONE 0
 
 /*
- Première radio ou manette trouvée, réservée au jeu dès ce moment.
+ Première radio ou manette trouvée. Une radio est réservée au jeu dès ce moment ; une
+ manette reste lisible, car elle sert aussi aux menus.
  */
 #define DS_INPUT_RADIO 1
 
@@ -321,7 +322,7 @@ typedef struct DsRadioState {
   uint32_t connected;
   uint32_t access_denied;
   /*
-   0 : Unreal peut lire la radio aussi.
+   0 : le moteur du jeu lit aussi cet appareil. Normal pour une manette.
    */
   uint32_t grabbed;
   /*
@@ -334,6 +335,14 @@ typedef struct DsRadioState {
   uint32_t arm_block;
   uint32_t has_channels;
   uint16_t channels[16];
+  /*
+   Gaz du pilote, en µs, même au menu ; 0 : inconnus.
+   */
+  uint32_t throttle_us;
+  /*
+   Pause en vol : où remettre les gaz avant de reprendre ; 0 : rien à réaligner.
+   */
+  uint32_t held_throttle_us;
   uint8_t name[128];
   /*
    Valeurs brutes, par code d'axe Linux.
@@ -560,7 +569,8 @@ typedef struct DsCatalogView {
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
- `choose_vehicle`. Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
+ `choose_vehicle` ; seul `destroy` peut venir d'un autre, une fois tous les autres appels finis.
+ Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
  s'appeler depuis un autre thread, même en même temps. L'appelant n'appelle `close_catalog` et
  `close_package` qu'une fois finis tous les appels et toutes les lectures de l'objet.
  */

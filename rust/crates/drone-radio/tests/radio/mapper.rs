@@ -195,6 +195,53 @@ fn armed_pause_holds_channels_until_throttle_is_realigned() {
     assert_ne!(resumed[2], flying[2], "les manches sont de nouveau suivis");
 }
 
+/// Réapparaître pendant une pause : désarmé, et les manches reviennent sans rien réaligner.
+#[test]
+fn respawning_in_an_armed_pause_gives_the_sticks_back_disarmed() {
+    let (mut mapper, mut raw) = pad();
+    press(&mut mapper, &mut raw);
+    raw.set_axis(LY, 40);
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Menu).unwrap();
+    mapper.force_disarm(true);
+    mapper.force_disarm(false);
+    let released = dualsense_rest();
+    mapper.channels(&released);
+    assert_eq!(mapper.held_throttle(), None);
+    mapper.set_owner(Owner::Drone).unwrap();
+    assert_eq!(mapper.channels(&released)[4], 1000);
+}
+
+/// Un bouton tenu pendant que les manches changent de main n'est pas un appui.
+#[test]
+fn a_button_held_across_the_menu_never_arms() {
+    let (mut mapper, mut raw) = pad();
+    for button in [TRIANGLE, SQUARE] {
+        mapper.set_owner(Owner::Menu).unwrap();
+        raw.set_button(button, true);
+        mapper.channels(&raw);
+        mapper.set_owner(Owner::Drone).unwrap();
+        for down in [true, false] {
+            raw.set_button(button, down);
+            assert_eq!(mapper.channels(&raw)[4..6], [1000, 1000]);
+        }
+    }
+}
+
+#[test]
+fn the_pilot_can_see_where_to_put_the_throttle_back() {
+    let (mut mapper, mut raw) = pad();
+    press(&mut mapper, &mut raw);
+    raw.set_axis(LY, 77);
+    let flying = mapper.channels(&raw)[2];
+    assert_eq!(mapper.held_throttle(), None);
+    mapper.set_owner(Owner::Menu).unwrap();
+    raw.set_axis(LY, 0);
+    mapper.channels(&raw);
+    assert_eq!(mapper.held_throttle(), Some(flying));
+    assert_eq!(mapper.throttle(), Some(2000));
+}
+
 #[test]
 fn forced_disarm_changes_only_the_arm_channel() {
     let (mut mapper, mut raw) = tx();

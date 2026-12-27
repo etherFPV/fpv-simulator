@@ -39,7 +39,7 @@ struct FDroneUiSceneInput
 	FDroneUiScene Build(double Pixel) const
 	{
 		const FDroneUiTheme& Theme = DroneUiStyle::Theme(bNight);
-		return Screen == EDroneUiScreen::Home ? FDroneUiScene::Home(Theme, Pixel, Rows, Selected, MenuRight, RowY)
-											  : FDroneUiScene::Flight(Theme, Pixel, Map, (EDroneUiRow)Selected, MenuRight, RowY, HeadBottom);
+		return Screen == EDroneUiScreen::PreFlight ? FDroneUiScene::Flight(Theme, Pixel, Map, (EDroneUiRow)Selected, MenuRight, RowY, HeadBottom)
+												   : FDroneUiScene::Home(Theme, Pixel, Rows, Selected, MenuRight, RowY);
 	}
 };

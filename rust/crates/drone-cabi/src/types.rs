@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 7;
+pub const DS_API_VERSION: u32 = 8;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -69,7 +69,8 @@ pub const DS_PRIORITY_REALTIME: u32 = 2;
 
 /// Au départ : comme une radio débranchée.
 pub const DS_INPUT_NONE: u32 = 0;
-/// Première radio ou manette trouvée, réservée au jeu dès ce moment.
+/// Première radio ou manette trouvée. Une radio est réservée au jeu dès ce moment ; une
+/// manette reste lisible, car elle sert aussi aux menus.
 pub const DS_INPUT_RADIO: u32 = 1;
 /// Voies données par `set_channels` : clavier ou essai.
 pub const DS_INPUT_CALLER: u32 = 2;
@@ -199,7 +200,7 @@ pub struct DsStats {
 pub struct DsRadioState {
     pub connected: u32,
     pub access_denied: u32,
-    /// 0 : Unreal peut lire la radio aussi.
+    /// 0 : le moteur du jeu lit aussi cet appareil. Normal pour une manette.
     pub grabbed: u32,
     /// Manette de jeu : moins précise qu'une radio.
     pub gamepad: u32,
@@ -209,6 +210,10 @@ pub struct DsRadioState {
     pub arm_block: u32,
     pub has_channels: u32,
     pub channels: [u16; 16],
+    /// Gaz du pilote, en µs, même au menu ; 0 : inconnus.
+    pub throttle_us: u32,
+    /// Pause en vol : où remettre les gaz avant de reprendre ; 0 : rien à réaligner.
+    pub held_throttle_us: u32,
     pub name: [u8; 128],
     /// Valeurs brutes, par code d'axe Linux.
     pub raw_axes: [i32; 64],
@@ -393,5 +398,5 @@ const _: () = {
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);
     assert!(size_of::<DsDamage>() == 136);
-    assert!(size_of::<DsRadioState>() == 452);
+    assert!(size_of::<DsRadioState>() == 460);
 };

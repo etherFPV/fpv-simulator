@@ -323,8 +323,9 @@ Précisions :
 - `StartFlight(Drone)` reçoit l'identifiant ; seul `ADronePawn` lit la ligne de commande.
 - Mesuré dans le jeu : liste 0,3 à 0,5 ms, choix d'un drone 0,4 à 0,6 ms, lecture de `anneau-10` et `piece` moins de 1 ms, de `bando` 30 ms. La carte se lit au chargement du niveau, avant le vol.
 - `essai-base` vérifie aussi `-DroneModele=absent` et `-DroneCarte=absente` : refus nommé, aucun Betaflight.
-- `essai-bando` échoue, 4 fois sur 4 avec ce travail et 4 fois sur 4 sans (`a5d9d72`) : à 12,40 m de haut, le drone traverse parfois le câble de 24 mm sans le toucher, puis touche le mur. Cause probable : le contact se calcule sur des points (coins et bords d'hélices), et un câble fin passe entre eux. À traiter dans le noyau, pas en déplaçant le câble.
+- `essai-bando` échouait, 4 fois sur 4 avec ce travail comme sans : depuis que le pilote d'essai tient sa hauteur, le drone vole à 12,40 m et passe 15 cm sous le câble, à 12,554 m [Mesuré]. Aucune traversée, aucun défaut du noyau ; l'essai est corrigé (`de3b110`).
 - Pas encore donné aux menus : masse, nombre d'éléments, description et longueur d'une carte.
+- Point ouvert : une extension d'un tiers peut écrire elle-même `calibrated = true`. À trancher avant les extensions de la communauté.
 
 ### Fin
 - [ ] Recette « genre de contenu » recopiée en tête de `catalog.rs`, contrat « module de vol » en tête de `sim.rs`.

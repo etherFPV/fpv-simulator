@@ -128,25 +128,47 @@ void ADroneGeneratedMap::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void ADroneGeneratedMap::Load(const FString& Choice, const DsCatalog* Catalog)
+void FDroneReadMap::Close()
+{
+	if (Package)
+	{
+		DroneSim::Api()->close_package(Package);
+		Package = nullptr;
+	}
+}
+
+FDroneReadMap FDroneReadMap::Read(const FString& Choice, const DsCatalog* Catalog)
 {
 	const DsApi* Api = DroneSim::Api();
+	FDroneReadMap Out;
 	if (!Api)
 	{
-		Error = DroneSim::LoadError();
-		return;
+		Out.Error = DroneSim::LoadError();
+		return Out;
 	}
 	char Why[512] = {};
 	const double Start = FPlatformTime::Seconds();
 	// Un identifiant ne commence jamais par « / ».
-	const int32 Code = Choice.StartsWith(TEXT("/")) ? Api->open_package(TCHAR_TO_UTF8(*Choice), &Package, Why, sizeof(Why))
-													: Api->open_map(Catalog, TCHAR_TO_UTF8(*Choice), &Package, Why, sizeof(Why));
+	const int32 Code = Choice.StartsWith(TEXT("/")) ? Api->open_package(TCHAR_TO_UTF8(*Choice), &Out.Package, Why, sizeof(Why))
+													: Api->open_map(Catalog, TCHAR_TO_UTF8(*Choice), &Out.Package, Why, sizeof(Why));
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CARTE lecture_ms=%.2f"), 1000 * (FPlatformTime::Seconds() - Start));
-	if (Code != DS_OK || Api->package_view(Package, &View) != DS_OK)
+	if (Code != DS_OK)
 	{
-		Error = FString::Printf(TEXT("Carte refusée : %s"), UTF8_TO_TCHAR(Why));
+		Out.Error = FString::Printf(TEXT("Carte refusée : %s"), UTF8_TO_TCHAR(Why));
+	}
+	return Out;
+}
+
+void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
+{
+	Package = Read.Package;
+	Error = Read.Error;
+	if (!Package)
+	{
 		return;
 	}
+	const double Start = FPlatformTime::Seconds();
+	DroneSim::Api()->package_view(Package, &View);
 	const DsMap& Map = View.map;
 	for (uint32 i = 0; i < Map.mesh_count; ++i)
 	{
