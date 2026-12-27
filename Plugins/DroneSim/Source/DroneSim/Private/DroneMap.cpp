@@ -3,6 +3,7 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DroneGeneratedMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
 #include "Engine/CollisionProfile.h"
@@ -26,14 +27,14 @@ UStaticMesh* Shape(const TCHAR* Name)
 {
 	return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name));
 }
+}
 
-void Paint(UStaticMeshComponent& Component, const FLinearColor& Color)
+void DroneSim::Paint(UMeshComponent& Component, const FLinearColor& Color)
 {
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Base, &Component);
 	Material->SetVectorParameterValue(TEXT("Color"), Color);
 	Component.SetMaterial(0, Material);
-}
 }
 
 ADroneGate::ADroneGate()
@@ -60,7 +61,7 @@ void ADroneGate::OnConstruction(const FTransform& Transform)
 		Bars[i]->SetStaticMesh(Shape(TEXT("Cube")));
 		Bars[i]->SetRelativeLocation(Centers[i]);
 		Bars[i]->SetRelativeScale3D(Sizes[i] / 100);
-		Paint(*Bars[i], FLinearColor(1, 0.25f, 0));
+		DroneSim::Paint(*Bars[i], FLinearColor(1, 0.25f, 0));
 	}
 }
 
@@ -383,6 +384,10 @@ bool DroneSim::ExportMap(UWorld& World, const FString& Folder, FString& Error)
 
 double DroneSim::DistanceToSurface(UWorld& World, const FVector& Point)
 {
+	if (const TActorIterator<ADroneGeneratedMap> Generated(&World); Generated)
+	{
+		return Generated->DistanceToSurface(Point);
+	}
 	double Best = UE_DOUBLE_BIG_NUMBER;
 	for (TActorIterator<AActor> It(&World); It; ++It)
 	{

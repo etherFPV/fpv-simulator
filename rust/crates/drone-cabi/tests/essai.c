@@ -25,6 +25,7 @@ _Static_assert(sizeof(DsInstance) == 80, "DsInstance");
 _Static_assert(sizeof(DsCapsule) == 72, "DsCapsule");
 _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
+_Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 452, "DsRadioState");
 
 static const DsApi *api;
@@ -104,11 +105,11 @@ static void contrat(const char *toml, size_t n) {
   mars.rho = -1;
   VERIFIER(api->set_environment(s, &mars) == DS_ERROR_ARGUMENT);
   /* Un décor piégé est refusé par un événement, et la session reste utilisable. */
-  VERIFIER(api->load_map(s, (const uint8_t *)"piege", 5, NULL, 0, &demande) == DS_OK);
+  VERIFIER(api->load_map(s, (const uint8_t *)"piege", 5, NULL, 0, NULL, &demande) == DS_OK);
   for (int k = 0; k < 200 && !VU(DS_EVENT_REQUEST_FAILED); k++) evenements(), dormir(0.01);
   VERIFIER(VU(DS_EVENT_REQUEST_FAILED));
   vus = 0;
-  VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)PARCOURS, strlen(PARCOURS), &demande) == DS_OK);
+  VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)PARCOURS, strlen(PARCOURS), NULL, &demande) == DS_OK);
   for (int k = 0; k < 200 && !VU(DS_EVENT_REQUEST_DONE); k++) evenements(), dormir(0.01);
   VERIFIER(VU(DS_EVENT_REQUEST_DONE));
   DsRadioState radio;
@@ -150,7 +151,7 @@ static void carte(const char *toml, size_t n) {
   char *od = lire(d, &nd), *oc = lire(c, &nc);
   uint32_t demande;
   ouvrir(toml, n);
-  VERIFIER(api->load_map(s, (uint8_t *)od, nd, (uint8_t *)oc, nc, &demande) == DS_OK);
+  VERIFIER(api->load_map(s, (uint8_t *)od, nd, (uint8_t *)oc, nc, NULL, &demande) == DS_OK);
   for (vus = 0; !VU(DS_EVENT_REQUEST_DONE);) {
     evenements(), dormir(0.01);
     VERIFIER(!VU(DS_EVENT_REQUEST_FAILED));
@@ -175,6 +176,33 @@ static void carte(const char *toml, size_t n) {
   free((void *)fine.vertices), free((void *)fine.triangles);
 }
 
+/* Paquet écrit par drone-map : lu, chargé avec son empreinte, refusé avec une autre. */
+static void paquet(const char *toml, size_t n, const char *dossier) {
+  DsPackage *p = NULL;
+  DsPackageView v;
+  char erreur[256] = "";
+  uint32_t demande;
+  VERIFIER(api->open_package("/absent", &p, erreur, sizeof erreur) == DS_ERROR_FAILED && !p && erreur[0]);
+  VERIFIER(api->open_package(NULL, &p, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->package_view(NULL, &v) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_package(dossier, &p, erreur, sizeof erreur) == DS_OK && p && !erreur[0]);
+  VERIFIER(api->package_view(p, &v) == DS_OK);
+  VERIFIER(!strcmp(v.content_id, "local/essai") && !strcmp(v.version, "") && !v.validated);
+  VERIFIER(v.map.pass_count == 10 && !strcmp(v.map.gates[v.map.passes[9].gate].id, "g10"));
+  VERIFIER(v.map.instance_count == v.map.gate_count + 1 && v.map.meshes[0].triangle_count == 12);
+  ouvrir(toml, n);
+  for (int faux = 1; faux >= 0; faux--) {
+    v.map_hash[31] ^= faux;
+    VERIFIER(api->load_map(s, v.dscol, v.dscol_len, v.course, v.course_len, v.map_hash, &demande) == DS_OK);
+    v.map_hash[31] ^= faux;
+    for (vus = 0; !VU(DS_EVENT_REQUEST_DONE) && !VU(DS_EVENT_REQUEST_FAILED);) evenements(), dormir(0.01);
+    VERIFIER(VU(faux ? DS_EVENT_REQUEST_FAILED : DS_EVENT_REQUEST_DONE));
+  }
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  VERIFIER(api->close_package(p) == DS_OK && api->close_package(NULL) == DS_OK);
+}
+
 static void voies(uint16_t roulis, uint16_t tangage, uint16_t gaz, int arme) {
   uint16_t c[16] = {roulis, tangage, gaz, 1500, arme ? 2000 : 1000, 2000};
   for (int i = 6; i < 16; i++) c[i] = 1000;
@@ -185,7 +213,7 @@ static void vol(const char *toml, size_t n, char **a) {
   DsSeatState e;
   uint32_t demande;
   ouvrir(toml, n);
-  VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)PARCOURS, strlen(PARCOURS), &demande) == DS_OK);
+  VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)PARCOURS, strlen(PARCOURS), NULL, &demande) == DS_OK);
   for (vus = 0; !VU(DS_EVENT_REQUEST_DONE);) evenements(), dormir(0.01);
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
@@ -265,6 +293,7 @@ int main(int argc, char **argv) {
   char *toml = lire(argv[2], &n);
   contrat(toml, n);
   carte(toml, n);
+  paquet(toml, n, getenv("DRONE_PAQUET"));
   if (argc == 6) {
     vol(toml, n, argv + 3);
     cycles(toml, n, argv + 3);

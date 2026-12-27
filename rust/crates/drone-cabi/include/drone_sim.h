@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 3
+#define DS_API_VERSION 4
 
 #define DS_OK 0
 
@@ -174,6 +174,11 @@
 #define DS_SIDE_LEFT 1
 
 #define DS_SIDE_RIGHT 2
+
+/*
+ Les tableaux montrés pointent dans `package`, qui ne change plus.
+ */
+typedef struct DsPackage DsPackage;
 
 /*
  Une session de jeu, avec un seul drone dans cette version.
@@ -401,6 +406,31 @@ typedef struct DsMap {
 } DsMap;
 
 /*
+ Contenu d'un paquet, valable jusqu'à `close_package`.
+ */
+typedef struct DsPackageView {
+  struct DsMap map;
+  /*
+   À donner tels quels à `load_map`, avec `map_hash`.
+   */
+  const uint8_t *dscol;
+  uintptr_t dscol_len;
+  const uint8_t *course;
+  uintptr_t course_len;
+  uint8_t map_hash[32];
+  const char *content_id;
+  /*
+   Vide si la carte n'est pas publiée.
+   */
+  const char *version;
+  /*
+   1 si le parcours a été contrôlé, 0 sinon.
+   */
+  uint32_t validated;
+  uint32_t reserved;
+} DsPackageView;
+
+/*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
  */
 typedef struct DsApi {
@@ -424,13 +454,15 @@ typedef struct DsApi {
   int32_t (*set_vehicle)(struct DsSession *s, uint32_t seat, const uint8_t *toml, uintptr_t len);
   /*
    Fichiers `.dscol` et `course.json`. Sans décor : sol plan à l'altitude 0. Sans parcours :
-   départ à l'origine. Avant `start` ; la fin arrive par un événement.
+   départ à l'origine. `expected_hash` : 32 octets, ou NULL ; une autre carte est refusée.
+   Avant `start` ; la fin arrive par un événement.
    */
   int32_t (*load_map)(struct DsSession *s,
                       const uint8_t *dscol,
                       uintptr_t dscol_len,
                       const uint8_t *course,
                       uintptr_t course_len,
+                      const uint8_t *expected_hash,
                       uint32_t *request);
   /*
    En vol, ignoré si le drone est armé.
@@ -490,6 +522,16 @@ typedef struct DsApi {
    Explique `arming_blocks` au pilote. Rend la longueur du texte complet, sans le zéro final.
    */
   uintptr_t (*arming_reasons)(uint32_t blocks, char *buf, uintptr_t len);
+  /*
+   Lit et contrôle un paquet `.dsmap`. En cas de refus, `error` reçoit l'explication et
+   `out` vaut NULL. Attend le disque.
+   */
+  int32_t (*open_package)(const char *dir, struct DsPackage **out, char *error, uintptr_t error_len);
+  int32_t (*package_view)(const struct DsPackage *p, struct DsPackageView *out);
+  /*
+   NULL accepté.
+   */
+  int32_t (*close_package)(struct DsPackage *p);
 } DsApi;
 
 #ifdef __cplusplus

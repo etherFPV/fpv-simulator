@@ -211,7 +211,10 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 - instances : maillage, position f64, quaternion (w, x, y, z), échelle uniforme positive, identifiant d'objet ;
 - capsules : deux extrémités f64, rayon, matériau, identifiant d'objet.
 
-Une version inconnue ou une empreinte fausse est refusée. Deux origines possibles :
+Une version inconnue ou une empreinte fausse est refusée.
+
+**Limite de finesse** (`dscol`, à la lecture et avant toute écriture) : au plus 256 petits triangles par case de 25 cm alignée sur l'origine du monde, toute la scène posée ; 2 millions de triangles distincts, 10 millions posés, 100 000 objets. Au-delà, un pas de vol pourrait dépasser 1 ms.
+ Deux origines possibles :
 - **carte générée** : écrit directement par le générateur Rust ;
 - **niveau fait à la main** : exporté par une commande d'éditeur depuis les acteurs marqués `DroneCollision`. L'éditeur transmet sommets, instances, portiques et départ à Rust ; seules `dscol` et `drone-course` écrivent les fichiers. L'export lit le maillage source (`GetSourceModel(0)`), pas la version simplifiée de Nanite, charge toutes les cellules du niveau, et réoriente les triangles car le passage d'Unreal vers ENU est une réflexion.
 

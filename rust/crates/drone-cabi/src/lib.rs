@@ -7,9 +7,11 @@
 
 mod input;
 mod map;
+mod package;
 mod session;
 mod types;
 
+pub use package::DsPackage;
 pub use session::DsSession;
 use session::{Failure, attempt};
 use std::ffi::{CStr, OsStr, c_char};
@@ -34,13 +36,15 @@ pub struct DsApi {
     pub set_vehicle:
         unsafe extern "C" fn(s: *mut DsSession, seat: u32, toml: *const u8, len: usize) -> i32,
     /// Fichiers `.dscol` et `course.json`. Sans décor : sol plan à l'altitude 0. Sans parcours :
-    /// départ à l'origine. Avant `start` ; la fin arrive par un événement.
+    /// départ à l'origine. `expected_hash` : 32 octets, ou NULL ; une autre carte est refusée.
+    /// Avant `start` ; la fin arrive par un événement.
     pub load_map: unsafe extern "C" fn(
         s: *mut DsSession,
         dscol: *const u8,
         dscol_len: usize,
         course: *const u8,
         course_len: usize,
+        expected_hash: *const u8,
         request: *mut u32,
     ) -> i32,
     /// En vol, ignoré si le drone est armé.
@@ -93,6 +97,17 @@ pub struct DsApi {
     ) -> i32,
     /// Explique `arming_blocks` au pilote. Rend la longueur du texte complet, sans le zéro final.
     pub arming_reasons: unsafe extern "C" fn(blocks: u32, buf: *mut c_char, len: usize) -> usize,
+    /// Lit et contrôle un paquet `.dsmap`. En cas de refus, `error` reçoit l'explication et
+    /// `out` vaut NULL. Attend le disque.
+    pub open_package: unsafe extern "C" fn(
+        dir: *const c_char,
+        out: *mut *mut DsPackage,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    pub package_view: unsafe extern "C" fn(p: *const DsPackage, out: *mut DsPackageView) -> i32,
+    /// NULL accepté.
+    pub close_package: unsafe extern "C" fn(p: *mut DsPackage) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -119,6 +134,9 @@ static API: DsApi = DsApi {
     get_radio_state,
     write_map,
     arming_reasons,
+    open_package,
+    package_view,
+    close_package,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -266,6 +284,52 @@ unsafe extern "C" fn write_map(
     code
 }
 
+unsafe extern "C" fn open_package(
+    dir: *const c_char,
+    out: *mut *mut DsPackage,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    if out.is_null() {
+        return DS_ERROR_ARGUMENT;
+    }
+    // SAFETY: contrat de l'API.
+    let done = catch_unwind(|| unsafe { DsPackage::open(&path(dir)?) });
+    let (code, text, package) = match done {
+        Ok(Ok(p)) => (DS_OK, String::new(), Box::into_raw(Box::new(p))),
+        Ok(Err(f)) => {
+            let (code, text) = f.explain();
+            (code, text, std::ptr::null_mut())
+        }
+        Err(_) => {
+            let text = "Erreur interne pendant la lecture de la carte".into();
+            (DS_ERROR_INTERNAL, text, std::ptr::null_mut())
+        }
+    };
+    // SAFETY: non nul, et modifiable selon le contrat de l'API.
+    unsafe {
+        out.write(package);
+        copy_text(&text, error, error_len);
+    }
+    code
+}
+
+unsafe extern "C" fn package_view(p: *const DsPackage, out: *mut DsPackageView) -> i32 {
+    // SAFETY: `p` est nul ou vient de `open_package` ; `out` est nul ou modifiable.
+    match unsafe { p.as_ref() }.map(|p| unsafe { put(out, p.view()) }) {
+        Some(Ok(())) => DS_OK,
+        _ => DS_ERROR_ARGUMENT,
+    }
+}
+
+unsafe extern "C" fn close_package(p: *mut DsPackage) -> i32 {
+    if !p.is_null() {
+        // SAFETY: vient de `open_package`, et l'appelant ne s'en sert plus.
+        drop(unsafe { Box::from_raw(p) });
+    }
+    DS_OK
+}
+
 unsafe extern "C" fn set_vehicle(s: *mut DsSession, seat: u32, toml: *const u8, len: usize) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, seat, |s| s.set_vehicle(bytes(toml, len))) }
@@ -277,12 +341,14 @@ unsafe extern "C" fn load_map(
     dscol_len: usize,
     course: *const u8,
     course_len: usize,
+    expected_hash: *const u8,
     request: *mut u32,
 ) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe {
         with(s, 0, |s| {
-            let id = s.load_map(bytes(dscol, dscol_len), bytes(course, course_len))?;
+            let hash = expected_hash.cast::<[u8; 32]>().as_ref();
+            let id = s.load_map(bytes(dscol, dscol_len), bytes(course, course_len), hash)?;
             put(request, id)
         })
     }

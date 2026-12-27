@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 3;
+pub const DS_API_VERSION: u32 = 4;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -279,8 +279,28 @@ pub struct DsMap {
     pub laps: u32,
 }
 
+/// Contenu d'un paquet, valable jusqu'à `close_package`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsPackageView {
+    pub map: DsMap,
+    /// À donner tels quels à `load_map`, avec `map_hash`.
+    pub dscol: *const u8,
+    pub dscol_len: usize,
+    pub course: *const u8,
+    pub course_len: usize,
+    pub map_hash: [u8; 32],
+    pub content_id: *const c_char,
+    /// Vide si la carte n'est pas publiée.
+    pub version: *const c_char,
+    /// 1 si le parcours a été contrôlé, 0 sinon.
+    pub validated: u32,
+    pub reserved: u32,
+}
+
 const _: () = {
     use std::mem::offset_of;
+    assert!(size_of::<DsPackageView>() == 200);
     assert!(size_of::<DsMesh>() == 40);
     assert!(size_of::<DsInstance>() == 80);
     assert!(size_of::<DsCapsule>() == 72);

@@ -88,10 +88,10 @@ fn run(a: &Args) -> Result<String, Refusal> {
         };
         let version = p.origin.version.as_deref().unwrap_or("non publiée");
         return Ok(format!(
-            "{} {version} : paquet intact, {} objets, {} portiques, {status}\n",
+            "{} {version} : paquet intact, {} objets, {} passages par tour, {status}\n",
             p.origin.content_id,
             p.objects.len(),
-            p.course.gates.len()
+            p.course.passes.len()
         ));
     }
     let open = || Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?);

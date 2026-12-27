@@ -97,7 +97,7 @@ fn a_map_is_created_generated_twice_and_published() {
     );
     let seen = w.run(&["verify", &published]).unwrap();
     assert!(
-        seen.contains("10 portiques, parcours non contrôlé"),
+        seen.contains("10 passages par tour, parcours non contrôlé"),
         "{seen}"
     );
 

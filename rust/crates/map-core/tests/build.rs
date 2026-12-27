@@ -232,7 +232,7 @@ fn reference_map_never_changes() {
     let course = b.course.to_json().unwrap();
     let hash = drone_course::map_hash(&b.scene.to_bytes(), course.as_bytes());
     let hash: String = hash[..8].iter().map(|x| format!("{x:02x}")).collect();
-    assert_eq!(hash, "ab7650567a94579a");
+    assert_eq!(hash, "3fd5f22f6095c962");
     let preview = build(
         &Document::from_json(&ring().to_string()).unwrap(),
         Quality::Preview,

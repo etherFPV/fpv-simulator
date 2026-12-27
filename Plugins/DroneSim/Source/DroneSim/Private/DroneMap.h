@@ -45,6 +45,9 @@ struct FExportedMap
 	TArray<uint8> Course;
 };
 
+/** Couleur unie. */
+void Paint(class UMeshComponent& Component, const FLinearColor& Color);
+
 /** Construit le terrain de test par le code : aucun fichier de carte. */
 void BuildTestField(UWorld& World);
 

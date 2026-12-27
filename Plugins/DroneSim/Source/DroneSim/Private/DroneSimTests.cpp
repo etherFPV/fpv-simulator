@@ -1,9 +1,12 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DroneGeneratedMap.h"
+#include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSound.h"
 #include "Misc/AutomationTest.h"
 
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 
 double DroneSimSignedVolume(const UStaticMesh& Mesh, const FVector& Scale);
 
@@ -55,6 +58,25 @@ bool FDroneSimExportTest::RunTest(const FString&)
 		TestEqual(TEXT("pavé 2 x 3 x 0,5"), DroneSimSignedVolume(*Cube, FVector(2, 3, 0.5)), 3.0, 1e-4);
 		TestEqual(TEXT("pavé retourné"), DroneSimSignedVolume(*Cube, FVector(-2, 3, 0.5)), 3.0, 1e-4);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimMapTest, "DroneSim.Carte",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Un obstacle ajouté à la main est trouvé ; un paquet absent est refusé avec une explication. */
+bool FDroneSimMapTest::RunTest(const FString&)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+	Map->Load(TEXT("/absent"));
+	TestTrue(TEXT("paquet absent"), !Map->GetView() && !Map->GetError().IsEmpty());
+	World->SpawnActor<AActor>();
+	TestNull(TEXT("rien d'ajouté"), DroneSim::FindAddedSolid(*World));
+	AActor* Wall = World->SpawnActor<AActor>();
+	Wall->Tags.Add(DroneSim::CollisionTag);
+	TestTrue(TEXT("mur ajouté"), DroneSim::FindAddedSolid(*World) == Wall);
+	World->DestroyWorld(false);
 	return true;
 }
 

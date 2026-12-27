@@ -114,12 +114,18 @@ impl DsSession {
         Ok(())
     }
 
-    pub fn load_map(&mut self, dscol: &[u8], course: &[u8]) -> Result<u32, Failure> {
+    pub fn load_map(
+        &mut self,
+        dscol: &[u8],
+        course: &[u8],
+        expected: Option<&[u8; 32]>,
+    ) -> Result<u32, Failure> {
         self.preparing()?;
+        let expected = expected.copied();
         let (dscol, course) = (dscol.to_vec(), course.to_vec());
         let thread = std::thread::Builder::new()
             .name("decor".into())
-            .spawn(move || load(&dscol, &course))
+            .spawn(move || load(&dscol, &course, expected))
             .map_err(|e| Failure::Failed(e.to_string()))?;
         self.requests += 1;
         self.loading = Some((self.requests, thread));
@@ -362,7 +368,11 @@ impl Drop for DsSession {
     }
 }
 
-fn load(dscol: &[u8], course: &[u8]) -> Result<Map, String> {
+fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, String> {
+    let id = map_hash(dscol, course);
+    if expected.is_some_and(|e| e != id) {
+        return Err("Carte refusée : le décor n'est pas celui du paquet".into());
+    }
     let world = if dscol.is_empty() {
         World::flat(0.0)
     } else {
@@ -377,7 +387,7 @@ fn load(dscol: &[u8], course: &[u8]) -> Result<Map, String> {
     };
     Ok(Map {
         world,
-        id: map_hash(dscol, course),
+        id,
         course: parsed,
     })
 }

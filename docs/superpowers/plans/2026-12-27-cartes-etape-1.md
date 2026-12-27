@@ -53,6 +53,6 @@ Commande : `create`, `list`, `get`, `put`, `engine-update`, `generate`, `publish
 
 ### Tâche 5 : API C et plugin
 API v4 : `load_map` reçoit l'empreinte attendue ; `open_package`, `package_view`, `close_package`. Acteur `ADroneGeneratedMap`, option `-DroneCarte=<paquet>`, « carte non contrôlée » à l'écran.
-- [ ] Empreinte fausse refusée depuis le C.
-- [ ] `scripts/unreal.sh carte <paquet>` et `essai-carte` : carte créée, générée deux fois à l'identique, premier portique franchi, choc à moins de 1 cm de la surface visible.
-- [ ] Acteur solide ajouté à la main : vol refusé, avec son nom.
+- [x] Empreinte fausse refusée depuis le C.
+- [x] `scripts/unreal.sh carte <paquet>` et `essai-carte` : carte créée, générée deux fois à l'identique, premier portique franchi, choc à moins de 1 cm de la surface visible.
+- [x] Acteur solide ajouté à la main : vol refusé, avec son nom.

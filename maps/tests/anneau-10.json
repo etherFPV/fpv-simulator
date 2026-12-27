@@ -146,6 +146,18 @@
         "width_m": 1.524,
         "opening_height_m": 1.524,
         "yaw_deg": -27.4
+      },
+      {
+        "id": "mur",
+        "kind": "hurdle",
+        "xy_m": [
+          66,
+          10
+        ],
+        "center_height_m": 1.5,
+        "width_m": 4,
+        "opening_height_m": 3,
+        "yaw_deg": 0
       }
     ],
     "passes": [

@@ -18,11 +18,18 @@ fi
 generer "$SORTIE/drone_sim.h"
 diff -u "$ENTETE" "$SORTIE/drone_sim.h" ||
   { echo "En-tête C périmé : lancer scripts/essai-c.sh entete" >&2; exit 1; }
-(cd rust && cargo build -q -p drone-cabi)
+(cd rust && cargo build -q -p drone-cabi -p map-cli)
+# Hors du dépôt, sinon drone-map refuse.
+CARTES="$(mktemp -d)"
+trap 'rm -rf "$CARTES"' EXIT
+"$CIBLE/debug/drone-map" create essai maps/tests/anneau-10.json --workspace "$CARTES" >/dev/null
+DRONE_PAQUET="$("$CIBLE/debug/drone-map" generate essai --workspace "$CARTES" | cut -f2)"
+export DRONE_PAQUET
 gcc -std=c11 -Wall -Wextra -Werror -O1 "-I$CRATE/include" "$CRATE/tests/essai.c" -o "$SORTIE/essai" -ldl
 if [ "$MODE" = vol ]; then
   rm -rf "$SORTIE/sitl"
-  exec scripts/isoler.sh "$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" config/drones/5inch-6s.toml \
+  scripts/isoler.sh "$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" config/drones/5inch-6s.toml \
     "$PWD/external/betaflight/obj/main/betaflight_SITL.elf" "$PWD/config/betaflight/5inch-6s.txt" "$SORTIE/sitl"
+  exit
 fi
 "$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" config/drones/5inch-6s.toml
