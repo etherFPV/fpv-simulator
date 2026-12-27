@@ -1,6 +1,6 @@
 //! `drone-compare <dossier des CSV> <fiche du drone> [options]`
 use drone_compare::fit::{SimpleLaw, fit, parallel};
-use drone_compare::flight::{Flight, RIGS, Raw};
+use drone_compare::flight::{Flight, RIGS, Raw, is_control};
 use drone_compare::replay::{Setup, drift, replay};
 use drone_compare::score::{REGIMES, Score};
 use drone_params::DroneParams;
@@ -14,13 +14,6 @@ const USAGE: &str = "Usage : drone-compare <dossier des CSV TII> <fiche.toml> [o
   --control           mesure les vols de contrôle, sinon ceux de calage
   --only texte        ne garde que les vols dont le nom contient ce texte
   --dump dossier      écrit mesure et modèle en CSV, un instant sur dix";
-
-/// Le 3ᵉ et le 4ᵉ de chaque série de six : règle écrite dans le plan avant la mesure.
-fn is_control(name: &str) -> bool {
-    name[..2]
-        .parse::<u32>()
-        .is_ok_and(|n| matches!(n % 6, 3 | 4))
-}
 
 fn names(folder: &Path) -> Result<Vec<String>, String> {
     let files = std::fs::read_dir(folder).map_err(|e| format!("{} : {e}", folder.display()))?;

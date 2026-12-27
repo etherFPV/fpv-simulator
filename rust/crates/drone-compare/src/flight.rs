@@ -271,6 +271,13 @@ impl Flight {
     }
 }
 
+/// Le 3ᵉ et le 4ᵉ de chaque série de six : règle écrite dans le plan avant la mesure.
+pub fn is_control(name: &str) -> bool {
+    name[..2]
+        .parse::<u32>()
+        .is_ok_and(|n| matches!(n % 6, 3 | 4))
+}
+
 /// Les vols 13 à 18 suivent le grand circuit ; `p` : piloté.
 fn rig(name: &str) -> usize {
     let number = name

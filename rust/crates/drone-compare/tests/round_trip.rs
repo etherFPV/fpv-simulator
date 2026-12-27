@@ -19,7 +19,11 @@ fn drone() -> DroneParams {
 /// Vol de 12 s, tenu par un pilote automatique simple, puis noté avec une horloge décalée, un
 /// repère de capture basculé de `tilt` et un sens de rotation au choix.
 fn recorded(tilt: DVec3, reversed: bool) -> Raw {
-    let mut p = drone();
+    recorded_by(drone(), DVec3::ZERO, tilt, reversed)
+}
+
+/// `p` est vu de son centre de gravité, que la capture suit de `cg` à côté.
+fn recorded_by(mut p: DroneParams, cg: DVec3, tilt: DVec3, reversed: bool) -> Raw {
     if reversed {
         p.rotors.iter_mut().for_each(|r| r.spin = -r.spin);
     }
@@ -40,7 +44,9 @@ fn recorded(tilt: DVec3, reversed: bool) -> Raw {
         let t = f64::from(k) * 1e-3;
         s.battery.soc = 1.0;
         raw.pose.0.push(t);
-        raw.pose.1.push((s.position, s.attitude * capture));
+        raw.pose
+            .1
+            .push((s.position - s.attitude * cg, s.attitude * capture));
         raw.gyro.0.push(t + OFFSET_S);
         raw.gyro.1.push(s.omega_body(&p));
         raw.voltage.0.push(t + OFFSET_S);
@@ -97,4 +103,30 @@ fn the_fit_finds_a_changed_coefficient() {
         let ratio = found.get(name).unwrap() / truth.get(name).unwrap();
         assert!((ratio - 1.0).abs() < 0.04, "{name} : {ratio}");
     }
+}
+
+/// Centrage et masse n'appartiennent qu'au montage du vol, ici le grand circuit piloté.
+#[test]
+fn balance_and_mass_are_found_for_their_own_rig_only() {
+    let (cg, load) = (dvec3(0.004, -0.003, 0.02), 1.03);
+    let mut p = drone();
+    for r in &mut p.rotors {
+        r.pos_m = (DVec3::from_array(r.pos_m) - cg).to_array();
+    }
+    p.body.cop_m = (DVec3::from_array(p.body.cop_m) - cg).to_array();
+    p.body.mass_kg *= load;
+    let f = Flight::new("13p-essai", &recorded_by(p, cg, DVec3::ZERO, false));
+    let error = |setup: &Setup, i| Score::new(&f, &replay(&f, setup).six).percent(0, i);
+
+    let mut elsewhere = Setup::new(drone());
+    for rig in [0, 1, 2] {
+        (elsewhere.cg[rig], elsewhere.load[rig]) = (cg, load);
+    }
+    assert!(error(&elsewhere, 2) > 2.0 && error(&elsewhere, 4) > 20.0);
+
+    let names = ["cgx3", "cgy3", "cgz3", "load3"];
+    let found = fit(&[&f], &Setup::new(drone()), &names, &[1.0; 6]).unwrap();
+    assert!((found.cg[3] - cg).length() < 5e-4, "{}", found.cg[3]);
+    assert!((found.load[3] - load).abs() < 2e-3, "{}", found.load[3]);
+    assert!((0..6).all(|i| error(&found, i) < 1.0));
 }

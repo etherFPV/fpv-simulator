@@ -1,7 +1,8 @@
 # Drone des vols TII Racing (CC BY 4.0, Bosello et al., 2024), pour `drone-compare` seulement.
 # Masse, KV, diagonale et hélice : article et liste des pièces. kf, kq, R et I0 : banc publié du
-# même moteur et de la même hélice. λ, kh, kM, CdA vertical et inertie : ajustés sur 24 vols, voir
-# docs/etudes/2026-12-27-calage-vols-reels.md. La révision 1 est l'état avant calage.
+# même moteur et de la même hélice. λ, kh, kM et CdA vertical : ajustés sur 24 vols. Inertie :
+# ajustée sur 4 vols seulement (13a, 14a, 17a, 18a) et instable ; les 24 vols donnent
+# 7,6 / 9,4 / 5,7e-3. Voir docs/etudes/2026-12-27-calage-vols-reels.md. Révision 1 : avant calage.
 format = "drone-physics"
 schema = 1
 frame = "FLU"
