@@ -175,7 +175,7 @@ fn announced_ranges_are_the_ones_enforced() {
             }
         }
     }
-    assert_eq!(count, 3 * 22);
+    assert_eq!(count, 3 * 23);
 }
 
 /// Le trou annoncé, donné tel quel à un portique, tombe dans le mur et au bon endroit.

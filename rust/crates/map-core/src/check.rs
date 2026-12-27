@@ -355,6 +355,20 @@ fn bando_options(p: &BandoParams, path: &str) -> Result {
         )?;
     }
 
+    bounded("building.bando", "broken", p.broken, &format!("{path}."))?;
+    at_most(p.collapses.len(), 4, &at("collapses".into()))?;
+    for (i, c) in p.collapses.iter().enumerate() {
+        let within_bays = (0..2).all(|k| (1..=p.bays[k]).contains(&c.bays[k]));
+        ensure(within_bays, &at(format!("collapses[{i}].bays")), || {
+            format!("doit aller de 1 à {} et de 1 à {}", p.bays[0], p.bays[1])
+        })?;
+        ensure(
+            c.floor < p.floors,
+            &at(format!("collapses[{i}].floor")),
+            || format!("désigne un étage absent, {} au plus", p.floors - 1),
+        )?;
+    }
+
     at_most(p.shafts.len(), 16, &at("shafts".into()))?;
     for (i, s) in p.shafts.iter().enumerate() {
         ensure(
