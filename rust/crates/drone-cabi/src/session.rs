@@ -609,4 +609,23 @@ mod tests {
     fn long_text_is_cut_between_characters() {
         assert_eq!(&text::<8>("ééééé"), "ééé\0\0".as_bytes());
     }
+
+    /// Chaque choix remplace aussi les réglages : ceux du premier drone ne passent pas au second.
+    #[test]
+    fn each_choice_brings_its_own_settings() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base) else {
+            panic!("catalogue de base refusé")
+        };
+        let mut s = DsSession::new(None);
+        let mut seen = vec![];
+        for name in ["5inch-6s", "whoop-65-1s"] {
+            assert!(s.choose_vehicle(&catalog, name.as_bytes()).is_ok());
+            let file = base.join("data/drones").join(name).join("betaflight.txt");
+            let expected = std::fs::read_to_string(file).unwrap();
+            assert!(s.settings.as_ref() == Some(&expected), "réglages de {name}");
+            seen.push(expected);
+        }
+        assert_ne!(seen[0], seen[1]);
+    }
 }

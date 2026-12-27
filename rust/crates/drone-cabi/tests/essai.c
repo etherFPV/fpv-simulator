@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include "drone_sim.h"
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +30,7 @@ _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 452, "DsRadioState");
-_Static_assert(sizeof(DsContent) == 32, "DsContent");
+_Static_assert(sizeof(DsContent) == 56, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 
 static const DsApi *api;
@@ -258,6 +259,11 @@ static void refuse_carte(const DsCatalog *c, const char *id, const char *mot) {
   VERIFIER(api->open_map(c, id, &p, m, sizeof m) == DS_ERROR_FAILED && !p && strstr(m, mot));
 }
 
+static void *ouvrir_anneau(void *c) {
+  DsPackage *p = NULL;
+  return api->open_map(c, "anneau-10", &p, NULL, 0) == DS_OK ? p : NULL;
+}
+
 static void catalogue(const char *toml, size_t n, const char *base) {
   DsCatalog *c = (DsCatalog *)&c;
   DsCatalogView v;
@@ -277,6 +283,10 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(!strcmp(v.contents[0].id, "etherfpv.base/5inch-6s") && !strcmp(v.contents[0].kind, "drone"));
   VERIFIER(!strcmp(v.contents[0].title_fr, "5 pouces 6S") && !strcmp(v.contents[0].title_en, "5-inch 6S"));
   VERIFIER(!strcmp(v.contents[5].kind, "map"));
+  for (uint32_t k = 0; k < v.count; k++) {
+    const DsContent *un = &v.contents[k];
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.0.0"));
+  }
 
   VERIFIER(api->create(NULL, &s) == DS_OK);
   VERIFIER(api->choose_vehicle(NULL, 0, c, "5inch-6s") == DS_ERROR_ARGUMENT);
@@ -307,8 +317,12 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(api->open_map(c, NULL, &p, erreur, sizeof erreur) == DS_ERROR_ARGUMENT && !p);
   VERIFIER(api->open_map(c, "bando", NULL, erreur, sizeof erreur) == DS_ERROR_ARGUMENT);
 
+  /* Carte ouverte sur un autre fil pendant que la session choisit son drone. */
+  pthread_t fil;
+  VERIFIER(!pthread_create(&fil, NULL, ouvrir_anneau, c));
+  for (int k = 0; k < 20; k++) VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK);
+  VERIFIER(!pthread_join(fil, (void **)&p) && p);
   /* Catalogue rendu : la carte et le drone servent encore. */
-  VERIFIER(api->open_map(c, "anneau-10", &p, erreur, sizeof erreur) == DS_OK && p && !erreur[0]);
   VERIFIER(api->close_catalog(c) == DS_OK && api->close_catalog(NULL) == DS_OK);
   VERIFIER(api->package_view(p, &carte) == DS_OK);
   VERIFIER(!strcmp(carte.content_id, "etherfpv.base/anneau-10") && !strcmp(carte.version, "1.0.0"));
@@ -352,8 +366,22 @@ static void catalogue_abime(const char *base) {
   VERIFIER(api->choose_vehicle(s, 0, c, "reference-5inch-6s") == DS_OK);
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
-  VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_ERROR_FAILED && !c);
-  VERIFIER(strstr(erreur, "whoop-65-1s/betaflight.txt"));
+  /* À la réouverture, la liste dit ce qui manque ou ce qui a changé de taille. Une empreinte fausse
+   * à taille égale (bando) ne se voit qu'au choix. */
+  snprintf(ordre, sizeof ordre, "printf X >> '%s/data/drones/5inch-6s/physics.toml'", ici);
+  VERIFIER(system(ordre) == 0);
+  DsCatalogView v;
+  VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_OK && api->catalog_view(c, &v) == DS_OK);
+  const uint32_t etats[6] = {DS_CONTENT_REFUSED, DS_CONTENT_AVAILABLE, DS_CONTENT_MISSING,
+                             DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE};
+  for (uint32_t k = 0; k < 6; k++) VERIFIER(v.contents[k].state == etats[k] && !v.contents[k].problem[0] == !etats[k]);
+  VERIFIER(strstr(v.contents[2].problem, "whoop-65-1s/betaflight.txt"));
+  refuse_carte(c, "bando", "bando/1.0.0.dsmap/decor.dscol");
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  /* Un fichier hors de tout contenu refuse l'extension. */
+  snprintf(ordre, sizeof ordre, "touch '%s/notes.md'", ici);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_ERROR_FAILED && !c && strstr(erreur, "notes.md"));
   snprintf(ordre, sizeof ordre, "rm -r '%s'", dossier);
   VERIFIER(system(ordre) == 0);
 }

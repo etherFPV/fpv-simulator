@@ -337,6 +337,14 @@ pub struct DsPackageView {
     pub reserved: u32,
 }
 
+/// Fichiers présents, de la bonne taille. Les empreintes ne sont pas encore contrôlées : elles
+/// le sont par `choose_vehicle` et `open_map`, qui peuvent donc refuser ce contenu.
+pub const DS_CONTENT_AVAILABLE: u32 = 0;
+/// Il manque un fichier.
+pub const DS_CONTENT_MISSING: u32 = 1;
+/// Un fichier est en trop, d'une autre taille, ou n'est pas un fichier ordinaire.
+pub const DS_CONTENT_REFUSED: u32 = 2;
+
 /// Un contenu d'une extension.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -347,6 +355,14 @@ pub struct DsContent {
     pub kind: *const c_char,
     pub title_fr: *const c_char,
     pub title_en: *const c_char,
+    /// Version de l'extension.
+    pub version: *const c_char,
+    /// Explication de `state`, vide pour un contenu disponible.
+    pub problem: *const c_char,
+    /// `DS_CONTENT_*`, vu à l'ouverture du catalogue.
+    pub state: u32,
+    /// 1 si l'extension déclare le drone comparé à de vrais vols. 0 : « non calé ».
+    pub calibrated: u32,
 }
 
 /// Contenus d'une extension, dans son ordre, valables jusqu'à `close_catalog`.
@@ -360,7 +376,7 @@ pub struct DsCatalogView {
 
 const _: () = {
     use std::mem::offset_of;
-    assert!(size_of::<DsContent>() == 32);
+    assert!(size_of::<DsContent>() == 56);
     assert!(size_of::<DsCatalogView>() == 16);
     assert!(size_of::<DsPackageView>() == 200);
     assert!(size_of::<DsMesh>() == 40);

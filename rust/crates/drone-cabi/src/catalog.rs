@@ -3,8 +3,8 @@ use crate::package::DsPackage;
 use crate::session::Failure;
 use crate::types::*;
 use content_id::ContentId;
-use drone_runtime::catalog::{ContentCatalog, DroneContent};
-use std::ffi::{CString, NulError};
+use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent};
+use std::ffi::CString;
 use std::path::Path;
 
 /// Extension visée par un identifiant sans « / ».
@@ -16,7 +16,6 @@ const MAX_ID: usize = 200;
 pub struct DsCatalog {
     catalog: ContentCatalog,
     contents: Vec<DsContent>,
-    /// Quatre par contenu, dans l'ordre de `DsContent`.
     #[expect(dead_code, reason = "garde en vie les textes de `contents`")]
     texts: Vec<CString>,
 }
@@ -25,25 +24,35 @@ impl DsCatalog {
     pub fn open(dir: &Path) -> Result<Self, Failure> {
         let catalog = ContentCatalog::open(dir);
         let catalog = catalog.map_err(|e| failed(format!("{} : {e}", dir.display())))?;
-        let texts = catalog.entries().iter().flat_map(|e| {
-            let texts = [e.id.as_str(), e.kind, &*e.title.fr, &*e.title.en];
-            texts.map(CString::new)
+        let mut texts = vec![];
+        let mut text = |t: &str| {
+            let text = CString::new(t).map_err(failed)?;
+            let start = text.as_ptr();
+            // Le texte ne bouge pas quand la liste grandit.
+            texts.push(text);
+            Ok(start)
+        };
+        let contents = catalog.entries().iter().map(|e| {
+            let problem = catalog.problem(e);
+            Ok(DsContent {
+                id: text(e.id.as_str())?,
+                kind: text(e.kind)?,
+                title_fr: text(&e.title.fr)?,
+                title_en: text(&e.title.en)?,
+                version: text(catalog.version())?,
+                state: match problem {
+                    None => DS_CONTENT_AVAILABLE,
+                    Some(CatalogError::Missing(_)) => DS_CONTENT_MISSING,
+                    Some(_) => DS_CONTENT_REFUSED,
+                },
+                problem: text(&problem.map_or(String::new(), |p| p.to_string()))?,
+                calibrated: u32::from(e.calibrated),
+            })
         });
-        let texts = texts
-            .collect::<Result<Vec<_>, NulError>>()
-            .map_err(failed)?;
-        let contents = texts.as_chunks::<4>().0.iter().map(|t| {
-            let [id, kind, title_fr, title_en] = t.each_ref().map(|t| t.as_ptr());
-            DsContent {
-                id,
-                kind,
-                title_fr,
-                title_en,
-            }
-        });
+        let contents = contents.collect::<Result<Vec<_>, Failure>>()?;
         Ok(Self {
-            contents: contents.collect(),
             catalog,
+            contents,
             texts,
         })
     }
