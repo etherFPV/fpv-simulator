@@ -1,0 +1,239 @@
+//! Un parcours sain, puis le même avec un seul piège : chacun est refusé pour sa raison.
+mod common;
+
+use common::{drone, errors, gate, judged, listed};
+use map_core::ENGINE;
+use map_format::{Check, Level};
+use serde_json::{Value, json};
+
+/// Ovale de quatre portiques, loin de tout. La couche `fil` porte les obstacles ajoutés : son
+/// origine est à 3 m au-dessus de (2, 2).
+fn oval() -> Value {
+    json!({ "schema_version": 1, "id": "ovale", "name": "Ovale", "seed": 1, "engine": ENGINE,
+        "size_m": [100, 60], "profile": "standard",
+        "layers": [{ "id": "sol", "gen": "terrain.flat" },
+            { "id": "fil", "gen": "cable.span", "params": { "points": [[2, 2, 3], [4, 2, 3]], "sag_m": 0 } }],
+        "course": { "laps": 3, "target_lap_s": 9, "v_max_mps": 18,
+            "start": { "xy_m": [20, 15], "yaw_deg": 0 },
+            "elements": [gate("g1", 35.0, 15.0, 0.0), gate("g2", 60.0, 15.0, 0.0),
+                gate("g3", 60.0, 40.0, 180.0), gate("g4", 35.0, 40.0, 180.0)],
+            "passes": [{ "use": "g1" }, { "use": "g2" }, { "use": "g3" }, { "use": "g4" }],
+            "finish": 0 },
+        "overrides": [] })
+}
+
+/// Bloc posé sur le sol, centré en `x`, `y`.
+fn block(map: &mut Value, [x, y, z]: [f64; 3], size: [f64; 3], opening: Value) {
+    let mut add = json!({ "id": "o", "op": "add", "target": "fil/bloc",
+        "offset_m": [x - 2.0, y - 2.0, z - 3.0], "size_m": size });
+    if !opening.is_null() {
+        add["opening"] = opening;
+        add["yaw_deg"] = 90.into();
+    }
+    map["overrides"] = json!([add]);
+}
+
+/// Profil expert et demi-tour de 6 m de rayon, volé sous 5 g.
+fn tight(map: &mut Value) {
+    map["profile"] = "expert".into();
+    map["course"]["target_lap_s"] = 6.into();
+    map["course"]["elements"][2] = gate("g3", 60.0, 27.0, 180.0);
+    map["course"]["elements"][3] = gate("g4", 35.0, 27.0, 180.0);
+}
+
+fn cable(map: &mut Value, points: Value) {
+    let layer = json!({ "id": "piege", "gen": "cable.span",
+        "params": { "points": points, "sag_m": 0, "radius_m": 0.012 } });
+    map["layers"].as_array_mut().unwrap().push(layer);
+}
+
+#[test]
+fn the_healthy_course_passes_and_never_changes() {
+    let c = judged(&oval(), &drone("5inch-6s"));
+    assert_eq!(c.report.problems, []);
+    assert!(c.report.passed() && !c.report.drone.calibrated);
+    assert_eq!(judged(&oval(), &drone("5inch-6s")), c);
+}
+
+type Trap = (
+    &'static str,
+    fn(&mut Value),
+    &'static [(Check, &'static str)],
+);
+
+const TRAPS: &[Trap] = &[
+    (
+        "aucun passage",
+        |m| m["course"]["passes"] = json!([]),
+        &[(Check::Empty, "course")],
+    ),
+    (
+        "ouverture de 5 cm",
+        |m| {
+            m["course"]["elements"][1]["width_m"] = 0.05.into();
+            m["course"]["elements"][1]["opening_height_m"] = 0.05.into();
+        },
+        &[(Check::Opening, "course/g2")],
+    ),
+    (
+        "mur percé trop étroit",
+        |m| {
+            let hole = json!({ "width_m": 1.2, "height_m": 2.0, "bottom_m": 0.2 });
+            block(m, [47.0, 15.0, 0.0], [6.0, 0.3, 3.0], hole);
+        },
+        &[(Check::Opening, "fil/bloc")],
+    ),
+    (
+        "poteau près du tracé",
+        |m| block(m, [47.0, 15.9, 0.0], [0.1, 0.1, 4.0], Value::Null),
+        &[(Check::Clearance, "fil/bloc")],
+    ),
+    (
+        "portique dans un mur plein",
+        |m| block(m, [60.0, 40.0, 0.0], [0.2, 8.0, 4.0], Value::Null),
+        &[
+            (Check::Clearance, "fil/bloc"),
+            (Check::PassageClearance, "fil/bloc"),
+            (Check::Hidden, "course/g3"),
+        ],
+    ),
+    (
+        "câble au milieu du portique",
+        |m| cable(m, json!([[60, 10, 1.2], [60, 20, 1.2]])),
+        &[(Check::PassageClearance, "piege/c0")],
+    ),
+    (
+        "portique à moitié enterré",
+        |m| m["course"]["elements"][1]["center_height_m"] = 0.1.into(),
+        &[(Check::GroundClearance, "sol")],
+    ),
+    (
+        "portiques opposés à 1 m",
+        |m| m["course"]["elements"][2] = gate("g3", 61.0, 15.0, 180.0),
+        &[(Check::Turn, "course/g3")],
+    ),
+    (
+        "demi-tour sur 20 cm",
+        |m| m["course"]["elements"][2] = gate("g3", 60.0, 15.4, 180.0),
+        &[
+            (Check::PassageClearance, "course/g2"),
+            (Check::PassageClearance, "course/g3"),
+            (Check::Turn, "course/g3"),
+        ],
+    ),
+    (
+        "portiques superposés",
+        |m| m["course"]["elements"][2] = gate("g3", 60.0, 15.0, 0.0),
+        &[(Check::Spacing, "course/g3")],
+    ),
+    (
+        "portique caché derrière un pilier",
+        |m| {
+            tight(m);
+            block(m, [63.7, 24.2, 0.0], [1.6, 1.6, 6.0], Value::Null);
+        },
+        &[(Check::Hidden, "course/g3")],
+    ),
+    (
+        "départ dans un poteau",
+        |m| block(m, [20.0, 15.0, 0.0], [0.4, 0.4, 3.0], Value::Null),
+        &[
+            (Check::Hidden, "course/g1"),
+            (Check::StartSpace, "fil/bloc"),
+        ],
+    ),
+    (
+        "départ sur une marche",
+        |m| block(m, [19.0, 15.0, 0.0], [0.1, 4.0, 0.08], Value::Null),
+        &[(Check::StartSpace, "fil/bloc")],
+    ),
+    (
+        "mur entre le départ et le premier portique",
+        |m| {
+            m["course"]["start"]["xy_m"][0] = 12.into();
+            block(m, [17.0, 15.0, 0.0], [0.2, 8.0, 5.0], Value::Null);
+        },
+        &[(Check::Clearance, "fil/bloc"), (Check::Hidden, "course/g1")],
+    ),
+    (
+        "départ dos au parcours",
+        |m| m["course"]["start"]["yaw_deg"] = 180.into(),
+        &[(Check::OutOfView, "course/g1")],
+    ),
+    (
+        "tour demandé en 1 s",
+        |m| m["course"]["target_lap_s"] = 1.into(),
+        &[(Check::Duration, "course")],
+    ),
+];
+
+#[test]
+fn every_trap_is_refused_for_its_own_reason() {
+    let drone = drone("5inch-6s");
+    let mut wrong = vec![];
+    for (name, spoil, expected) in TRAPS {
+        let mut map = oval();
+        spoil(&mut map);
+        let c = judged(&map, &drone);
+        if errors(&c) != *expected {
+            wrong.push(format!("{name} : {}", listed(&c)));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Ce qui gêne sans empêcher de voler est dit, sans refus.
+#[test]
+fn a_nuisance_is_only_a_warning() {
+    let warned = |spoil: fn(&mut Value)| {
+        let mut map = oval();
+        spoil(&mut map);
+        let c = judged(&map, &drone("5inch-6s"));
+        assert!(c.report.passed(), "{}", listed(&c));
+        let all = c.report.problems.iter();
+        all.map(|p| (p.check, p.object.clone())).collect::<Vec<_>>()
+    };
+    let near = warned(|m| cable(m, json!([[47, 17.5, 1.2], [50, 17.5, 1.2]])));
+    assert_eq!(near, [(Check::Cable, "piege/c0".into())]);
+    let easy = warned(|m| m["course"]["target_lap_s"] = 20.into());
+    assert_eq!(easy, [(Check::Duration, "course".into())]);
+}
+
+/// Le même mur, percé assez large, laisse passer ; la marge réduite ne vaut que dans l'ouverture.
+#[test]
+fn a_wide_enough_opening_is_a_passage() {
+    let through = |width: f64| {
+        let mut map = oval();
+        let hole = json!({ "width_m": width, "height_m": 2.0, "bottom_m": 0.2 });
+        block(&mut map, [47.0, 15.0, 0.0], [6.0, 0.3, 3.0], hole);
+        judged(&map, &drone("5inch-6s")).report.passed()
+    };
+    assert!(through(1.6) && !through(1.4));
+}
+
+/// Un refus dit de combien : poteau à 0,85 m de l'axe, drone de 17,4 cm.
+#[test]
+fn a_refusal_gives_place_and_values() {
+    let mut map = oval();
+    block(&mut map, [47.0, 15.9, 0.0], [0.1, 0.1, 4.0], Value::Null);
+    let c = judged(&map, &drone("5inch-6s"));
+    let p = &c.report.problems[0];
+    assert_eq!(
+        (p.level, p.allowed, p.unit.as_str()),
+        (Level::Error, 0.8, "m")
+    );
+    assert!((p.measured - (0.85 - 0.1738)).abs() < 0.002, "{p:?}");
+    assert!((p.position_m[0] - 47.0).abs() < 0.1, "{p:?}");
+}
+
+/// 10 000 passages : un refus, vite, et pas un blocage.
+#[test]
+fn an_endless_course_is_refused_quickly() {
+    let mut map = oval();
+    let passes = ["g1", "g2", "g3", "g4"].iter().cycle().take(10_000);
+    map["course"]["passes"] = passes.map(|g| json!({ "use": g })).collect();
+    let start = std::time::Instant::now();
+    let c = judged(&map, &drone("5inch-6s"));
+    assert_eq!(errors(&c), [(Check::Length, "course")]);
+    assert!(start.elapsed().as_secs_f64() < 2.0);
+}

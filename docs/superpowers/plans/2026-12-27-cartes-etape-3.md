@@ -15,7 +15,7 @@
 ```rust
 // map-format : le rapport appartient au format du paquet (validation.json).
 pub enum Level { Error, Warning }
-pub enum Check { Length, Opening, Clearance, PassageClearance, GroundClearance, Missed, Angle,
+pub enum Check { Empty, Length, Opening, Clearance, PassageClearance, GroundClearance, Spacing,
                  Turn, Hidden, OutOfView, StartGround, StartSpace, Duration, Cable }
 pub struct Problem { check: Check, level: Level, object: String, position_m: [f64; 3],
                      measured: f64, allowed: f64, unit: String, message: String }
@@ -29,8 +29,8 @@ Package::validated(origin, scene, course, objects, report) -> Result<Package, Pa
 pub struct Drone { .. }                      // taille, poussée et vitesse tirées de la fiche
 impl Drone { pub fn new(p: &DroneParams) -> Result<Drone, DroneRefused> }
 pub struct Checked { pub report: Report, pub line: Line }
-pub struct Line { pub points: Vec<Point>, pub approach: Vec<Point>, .. }  // tour, puis départ
-pub struct Point { pub position_m: [f64; 3], pub direction: [f64; 3], pub speed_mps: f64, pub time_s: f64 }
+pub struct Line { pub points: Vec<Point>, pub passes: Vec<Pass>, pub approach: Vec<Point> }  // un tour, ses passages, l'arrivée depuis le départ
+pub struct Point { pub position_m: DVec3, pub direction: DVec3, pub curvature: DVec3, pub along_m: f64, pub speed_mps: f64, pub time_s: f64 }
 pub fn check(document: &Document, build: &Build, drone: &Drone) -> Checked;
 
 // map-render
@@ -49,6 +49,9 @@ Workspace::publish(.., drone: Option<&DroneParams>)   // erreur : VALIDATION_FAI
 | Deux crates nouvelles, `map-check` et `map-render` | `map-core` garde peu de dépendances et peut changer en même temps | Déplacer des fichiers |
 | Rayon du drone calculé depuis ses boîtes et hélices ; la classe de seuils en découle | Vraie taille du drone choisi | Rayon fixe de la conception |
 | Limite d'accélération : la plus petite du profil et de la poussée du drone, moins 20 % de réserve [supposé] | Un drone à pleine poussée ne se dirige plus | Une constante |
+| Le tracé suit l'axe de chaque portique, et prend le virage le plus doux des deux côtés | Simple à prévoir pour l'auteur ; deux portiques alignés donnent une ligne droite | Autre direction dans une fonction |
+| Durée demandée plus courte que le tracé, de plus de 10 % : erreur ; plus longue : avertissement | On peut voler moins vite, jamais plus vite que les limites. La conception ne prévoit qu'un avertissement | Un niveau à changer |
+| Deux passages de suite à moins d'un diamètre de drone : erreur [supposé] | Aucun tracé n'existe entre eux | Une constante |
 | Publier sans `--drone` reste permis, « non contrôlé » ; avec `--drone`, une erreur bloque | Vol libre et cartes d'essai | Rendre l'option obligatoire |
 | Figure : entre deux passages, si l'un plonge à 45° ou plus, ou s'ils sont opposés et l'un au-dessus de l'autre [supposé] | Le document n'a pas de champ pour la dire | Un champ dans le document |
 
@@ -66,15 +69,15 @@ Workspace::publish(.., drone: Option<&DroneParams>)   // erreur : VALIDATION_FAI
 5. Le même portique franchi deux fois, dans les deux sens.
 
 ### Tâche 1 : rapport dans `map-format`
-- [ ] Paquet « validé » relu ; rapport qui contient une erreur mais se dit validé, refusé ; anciens paquets identiques à l'octet.
+- [x] Paquet « validé » relu ; rapport qui contient une erreur mais se dit validé, refusé ; anciens paquets identiques à l'octet.
 
 ### Tâche 2 : drone et tracé, `map-check`
-- [ ] Tailles et poussées des trois fiches. Tracé lisse qui passe au centre des portiques, dans le bon sens, du bon côté des drapeaux et au-dessus des haies.
-- [ ] Vitesse : jamais au-dessus de la limite d'accélération, retrouvée sur un cercle connu.
+- [x] Tailles et poussées des trois fiches. Tracé lisse qui passe au centre des portiques, dans le bon sens, du bon côté des drapeaux et au-dessus des haies.
+- [x] Vitesse : jamais au-dessus de la limite d'accélération, retrouvée sur un cercle connu.
 
 ### Tâche 3 : contrôle
-- [ ] Un parcours piégé par règle, chacun refusé pour sa seule raison ; le même sans le piège est accepté.
-- [ ] Même rapport à chaque passage ; carte de 300 × 200 m en moins de 5 s.
+- [x] Un parcours piégé par règle, chacun refusé pour sa seule raison ; le même sans le piège est accepté.
+- [x] Même rapport à chaque passage ; carte de 300 × 200 m en moins de 5 s.
 
 ### Tâche 4 : images, `map-render`
 - [ ] Plan avec échelle, nord, noms, vitesse en couleur, problèmes numérotés ; coupe, vue isométrique, caméra de vol. Quatre vues en moins de 5 s.
