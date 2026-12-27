@@ -3,7 +3,7 @@
   "id": "anneau-10",
   "name": "Anneau de 10 portiques",
   "seed": 1,
-  "engine": "1.0.0",
+  "engine": "1.1.0",
   "size_m": [
     80,
     60

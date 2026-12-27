@@ -151,8 +151,9 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 	{
 		const double At[3] = { Event.data[0], Event.data[1], Event.data[2] };
 		++Impacts;
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CHOC objet=%llu vitesse=%.2f x=%.3f y=%.3f z=%.3f ecart_cm=%.2f"),
-			Event.object, Event.data[6], At[0], At[1], At[2], DroneSim::DistanceToSurface(*GetWorld(), DroneSim::ToUnreal(At)));
+		const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CHOC objet=%llu cable=%d vitesse=%.2f x=%.3f y=%.3f z=%.3f ecart_cm=%.2f"),
+			Event.object, Map && Map->IsCable(Event.object), Event.data[6], At[0], At[1], At[2], DroneSim::DistanceToSurface(*GetWorld(), DroneSim::ToUnreal(At)));
 		break;
 	}
 	default:

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "DroneLatency.h"
+#include "DroneRenderTest.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
@@ -50,6 +51,8 @@ private:
 	double DemoEnd = 0;
 	/** Présent avec l'option -DroneLatence. */
 	TUniquePtr<FDroneLatency> Latency;
+	/** Présent avec l'option -DroneRendu. */
+	TUniquePtr<FDroneRenderTest> RenderTest;
 };
 
 /** Informations de vol dessinées sur l'image. */

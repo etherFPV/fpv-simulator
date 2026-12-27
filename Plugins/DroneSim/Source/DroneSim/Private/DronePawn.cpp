@@ -19,6 +19,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -55,11 +56,29 @@ void ADronePawn::BeginPlay()
 	{
 		Latency = MakeUnique<FDroneLatency>();
 	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("DroneRendu")))
+	{
+		RenderTest = MakeUnique<FDroneRenderTest>();
+		Camera->SetRelativeRotation(FRotator::ZeroRotator);
+	}
 }
 
 void ADronePawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (RenderTest)
+	{
+		const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
+		if (!Map || !Map->GetView())
+		{
+			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_RENDU sans carte : %s"), Map ? *Map->GetError() : TEXT("option -DroneCarte absente"));
+		}
+		if (!Map || !Map->GetView() || RenderTest->Tick(*this, Map->GetSceneryBox()))
+		{
+			FPlatformMisc::RequestExit(false);
+		}
+		return;
+	}
 	UDroneSimSubsystem* Sim = GetSim(*this);
 	if (!Sim)
 	{
@@ -258,13 +277,17 @@ ADroneGameMode::ADroneGameMode()
 void ADroneGameMode::StartPlay()
 {
 	UWorld* World = GetWorld();
-	auto* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-45, 30, 0));
+	auto* Sun = World->SpawnActor<ADirectionalLight>();
 	Sun->SetMobility(EComponentMobility::Movable);
+	// L'angle donné à la création s'ajoute à celui de l'objet : on le remplace. Le soleil éclaire l'ouest et le nord.
+	Sun->SetActorRotation(FRotator(-38, 30, 0));
 	Cast<UDirectionalLightComponent>(Sun->GetLightComponent())->SetAtmosphereSunLight(true);
 	World->SpawnActor<ASkyAtmosphere>();
 	auto* Sky = World->SpawnActor<ASkyLight>();
 	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 	Sky->GetLightComponent()->SetRealTimeCapture(true);
+	// Lumière renvoyée par le sol : sans elle, les plafonds sont noirs.
+	Sky->GetLightComponent()->SetLowerHemisphereColor(FLinearColor(0.16f, 0.155f, 0.14f));
 	FString Folder;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Folder, /*bShouldStopOnSeparator=*/false))
 	{
@@ -274,8 +297,8 @@ void ADroneGameMode::StartPlay()
 	{
 		DroneSim::BuildTestField(*World);
 	}
-	// Choix mesurés : TAA, sans nuages volumétriques, et aucune image préparée d'avance (17 ms gagnées).
-	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0), TPair<const TCHAR*, int32>(TEXT("r.OneFrameThreadLag"), 0) })
+	// Choix mesurés : TAA, sans nuages volumétriques, sans flou de mouvement (une caméra FPV en a peu), et aucune image préparée d'avance (17 ms gagnées).
+	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0), TPair<const TCHAR*, int32>(TEXT("r.MotionBlurQuality"), 0), TPair<const TCHAR*, int32>(TEXT("r.OneFrameThreadLag"), 0) })
 	{
 		if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
 		{

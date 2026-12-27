@@ -46,7 +46,7 @@ pub unsafe fn write(m: &DsMap, dscol: &Path, course: &Path) -> Result<(), Failur
             culprits.sort_unstable();
             culprits.dedup();
             Failure::Failed(format!(
-                "{} : trop fin pour les collisions ({count} triangles au même endroit). Le simplifier",
+                "{} : trop fin pour les collisions ({count} triangles ou câbles au même endroit). Le simplifier",
                 culprits.join(", ")
             ))
         }

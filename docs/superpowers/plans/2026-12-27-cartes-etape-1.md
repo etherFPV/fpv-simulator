@@ -62,4 +62,4 @@ API v4 : `load_map` reçoit l'empreinte attendue ; `open_package`, `package_view
 - [x] Une commande refuse un dossier dont le document porte le nom d'une autre carte.
 - [x] Carte générée abîmée : refaite. Carte publiée : jamais remplacée. Liens symboliques refusés.
 - [x] Options sans effet refusées ; dépôt relié à un serveur mieux reconnu, avant toute création de dossier.
-- [ ] **À régler à l'étape 2** : la limite de finesse ne compte que les petits triangles. 1 000 haies de 50 m superposées passent, alors qu'un pas de vol prend alors 9 ms au lieu de 1 ms. Borner aussi les grands triangles qui coupent une même case.
+- [x] Réglé à l'étape 2 : la limite de finesse compte aussi les grands triangles qui traversent une même case.

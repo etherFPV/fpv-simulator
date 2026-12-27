@@ -87,21 +87,108 @@ fn too_many_placed_triangles_are_refused() {
     assert!(matches!(s.check_cost(), Err(DscolError::TooMany { .. })));
 }
 
+/// Haie de 50 m, posée debout.
+fn hedges(count: u64, place_at: impl Fn(u64) -> [f64; 3]) -> Scene {
+    let wall = Mesh {
+        vertices: vec![
+            [0.0, -25.0, 0.0],
+            [0.0, 25.0, 0.0],
+            [0.0, 25.0, 1.0],
+            [0.0, -25.0, 1.0],
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        triangle_materials: vec![0; 2],
+    };
+    scene(
+        wall,
+        (0..count).map(|k| place(k + 1, place_at(k), 1.0)).collect(),
+    )
+}
+
+/// Peu de triangles, mais tous à portée du drone au même endroit.
+#[test]
+fn stacked_large_triangles_are_refused_and_named() {
+    let same = hedges(300, |k| [1e-4 * k as f64, 0.0, 0.0]);
+    match same.check_cost() {
+        Err(DscolError::TooDense { objects, count }) => {
+            assert!(objects.len() > 100 && count > 128, "{count}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(hedges(300, |k| [k as f64, 0.0, 0.0]).check_cost(), Ok(()));
+    // Croisées en étoile : elles ne se rejoignent qu'en un point.
+    let mut star = hedges(300, |_| [0.0; 3]);
+    for (k, i) in star.instances.iter_mut().enumerate() {
+        let half = k as f64 * std::f64::consts::PI / 600.0;
+        i.rotation_wxyz = [half.cos(), 0.0, 0.0, half.sin()];
+    }
+    assert!(matches!(
+        star.check_cost(),
+        Err(DscolError::TooDense { .. })
+    ));
+}
+
+/// Des triangles immenses et serrés, partout : le contrôle lui-même ne doit pas durer.
+#[test]
+fn a_scene_too_long_to_check_is_refused() {
+    let mut huge = hedges(5_000, |k| [0.02 * k as f64, 0.0, 0.0]);
+    for i in &mut huge.instances {
+        i.scale = 200.0;
+    }
+    let start = std::time::Instant::now();
+    // Le contrôle s'arrête : aucun objet n'est accusé à tort.
+    assert_eq!(huge.check_cost(), Err(DscolError::TooLong));
+    assert!(start.elapsed().as_secs_f64() < 4.0);
+}
+
 /// Pire cas permis. Lancer avec `--release --ignored --nocapture`.
 #[test]
 #[ignore = "mesure"]
 fn cost_of_the_largest_scene() {
-    let many = (0..5_000).map(|k| {
-        place(
-            k + 1,
-            [(k % 70) as f64 * 3.0, (k / 70) as f64 * 3.0, 0.0],
-            1.0,
-        )
-    });
-    let s = scene(sheet(31, 0.08), many.collect());
-    let start = std::time::Instant::now();
-    s.check_cost().unwrap();
-    let placed = s.meshes[0].triangles.len() * s.instances.len();
-    println!("{placed} triangles posés : {:?}", start.elapsed());
-    assert!(start.elapsed().as_secs_f64() < 2.0);
+    // Petits triangles, puis grands.
+    for step in [0.08, 0.3] {
+        // Nappes posées côte à côte.
+        let side = f64::from(step) * 38.0;
+        let many = (0..5_000u32).map(|k| {
+            let at = [f64::from(k % 70) * side, f64::from(k / 70) * side, 0.0];
+            place(u64::from(k) + 1, at, 1.0)
+        });
+        let s = scene(sheet(31, step), many.collect());
+        let start = std::time::Instant::now();
+        s.check_cost().unwrap();
+        let placed = s.meshes[0].triangles.len() * s.instances.len();
+        println!(
+            "{placed} triangles posés, côté {step} m : {:?}",
+            start.elapsed()
+        );
+        assert!(start.elapsed().as_secs_f64() < 2.0);
+    }
+}
+
+/// Câbles de 50 cm, écartés de `gap`.
+fn cables(count: u64, gap: f64) -> Scene {
+    let mut s = hedges(1, |_| [100.0, 0.0, 0.0]);
+    s.capsules = (0..count)
+        .map(|k| Capsule {
+            ends: [[0.0, gap * k as f64, 2.0], [0.5, gap * k as f64, 2.0]],
+            radius: 0.01,
+            material: 0,
+            object_id: 1_000 + k,
+        })
+        .collect();
+    s
+}
+
+/// Un câble coûte autant que quatre grands triangles.
+#[test]
+fn stacked_cables_are_refused_and_named() {
+    match cables(99, 0.0).check_cost() {
+        Err(DscolError::TooDense { objects, count }) => {
+            assert_eq!(count, 99);
+            assert_eq!((objects.len(), objects[0]), (99, 1_000));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(cables(20, 0.0).check_cost(), Ok(()));
+    assert_eq!(cables(5_000, 0.1).check_cost(), Ok(()));
 }
