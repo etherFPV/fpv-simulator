@@ -13,9 +13,10 @@ pub const MAX_IN_CELL: usize = 256;
 const MAX_LARGE_IN_CELL: usize = 128;
 /// Tout ce que le plus grand drone peut toucher à la fois : 3 × 3 × 3 cases, soit 75 cm pour un
 /// drone de 35 cm en diagonale. Une pile de trois pneus sous une conduite en compte 322.
-/// Mesuré : 1 000 cartes ordinaires et denses acceptées ; sans cette limite, 1,2 ms par pas en
-/// vol et 8,8 ms au contact restaient permis. Des objets l'un dans l'autre coûtent plus que ce
-/// compte ne le dit : 7 portiques confondus, 0,46 ms au contact.
+/// Supposé : 28 de plus que la plus dense de 1 400 cartes ordinaires, pour n'en refuser aucune.
+/// Jamais chronométré au calme. Machine occupée, à cette limite : environ 60 à 80 µs par pas en
+/// vol, 160 à 220 au contact ; sans elle, 0,8 et 4,7 ms. Des objets l'un dans l'autre coûtent plus
+/// que ce compte ne le dit : 7 portiques confondus, 0,5 ms au contact.
 const MAX_AROUND: usize = 350;
 /// Demi-côté de ce bloc, en plus de la case du milieu.
 const REACH_M: f64 = CELL_M;
@@ -276,7 +277,9 @@ impl<'a> LargeTriangles<'a> {
         }
         let far = list.iter().fold(CELL_M, |far, &t| {
             let [low, high] = self.bounds(t);
-            low.iter().chain(&high).fold(far, |far, x| far.max(x.abs()))
+            // Un sommet qui n'est plus un nombre vaut une étendue sans fin.
+            let end = |x: &f64| if x.is_nan() { f64::INFINITY } else { x.abs() };
+            low.iter().chain(&high).map(end).fold(far, f64::max)
         });
         if far > MAX_EXTENT_M {
             return Err(DscolError::TooLong);

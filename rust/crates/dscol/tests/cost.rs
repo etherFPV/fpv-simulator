@@ -273,4 +273,12 @@ fn an_endless_scene_is_refused() {
         s.instances.iter_mut().for_each(|i| i.scale = scale);
         assert_eq!(s.check_cost(), Err(DscolError::TooLong), "{scale}");
     }
+    // Infini moins infini : des sommets qui ne sont plus des nombres.
+    let mut s = hedges(200, |k| [k as f64, 0.0, 0.0]);
+    s.meshes[0].vertices.iter_mut().for_each(|v| *v = [1e38; 3]);
+    let third = (1.0f64 / 3.0).sqrt();
+    for i in &mut s.instances {
+        (i.scale, i.rotation_wxyz) = (1e300, [0.0, third, third, third]);
+    }
+    assert_eq!(s.check_cost(), Err(DscolError::TooLong));
 }
