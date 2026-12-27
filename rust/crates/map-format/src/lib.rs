@@ -119,7 +119,7 @@ impl Package {
     }
 
     /// Contrôle tout : liste des fichiers, empreintes, contenus et liens entre eux.
-    fn from_files(files: BTreeMap<String, Vec<u8>>) -> Result<Self, PackageError> {
+    pub fn from_files(files: BTreeMap<String, Vec<u8>>) -> Result<Self, PackageError> {
         #[derive(Deserialize)]
         struct Probe {
             format: u32,
@@ -191,6 +191,12 @@ impl Package {
     pub fn course_json(&self) -> &[u8] {
         &self.files[COURSE]
     }
+}
+
+/// Numéro de version publiée : trois nombres, comme `1.0.0`.
+pub fn is_version(text: &str) -> bool {
+    let number = |p: &str| p == "0" || (p.parse::<u16>().is_ok() && !p.starts_with(['0', '+']));
+    text.split('.').count() == 3 && text.split('.').all(number)
 }
 
 /// Refuse un décor qui dépasse [`MAX_DISTANCE_M`], quelle que soit l'orientation des objets.

@@ -247,15 +247,21 @@ name = "drone-runtime"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "content-id",
  "drone-bf-link",
  "drone-core",
  "drone-course",
  "drone-damage",
  "drone-params",
  "drone-power",
+ "dscol",
  "glam",
+ "libc",
+ "map-format",
  "rtrb",
+ "serde",
  "serde_json",
+ "toml",
  "triple_buffer",
 ]
 

@@ -217,11 +217,20 @@ pub enum CatalogError {
 - Une table privée `KINDS` associe un nom de genre à sa fonction de contrôle. Un genre absent de la table est refusé à l'ouverture.
 
 `tests/catalog.rs`, sur un petit dossier créé par l'essai :
-- [ ] Ouverture, liste et lecture d'un drone et d'une carte ; `entries()` garde l'ordre et les titres.
-- [ ] Un octet changé dans une fiche, à taille égale : `open` réussit, `drone` rend `Changed` avec le chemin, et la carte reste lisible.
-- [ ] À l'ouverture : fichier en trop, lien, fichier absent, taille fausse, `../x`, `A.toml` avec `a.toml`, identifiant répété (même entre deux genres), `id = "local"`, genre inconnu, champ inconnu, `schema = 2`, origine vide, titre anglais absent. Chacun est refusé par la bonne variante.
-- [ ] Fiche ou carte dont l'identifiant intérieur diffère : `Content`. Carte demandée comme drone : `NotFound`.
-- [ ] `seal` deux fois de suite : mêmes octets. Il garde le texte qui précède le premier `[[file]]`. Fichier nouveau sans origine : refus qui le nomme.
+- [x] Ouverture, liste et lecture d'un drone et d'une carte ; `entries()` garde l'ordre et les titres.
+- [x] Un octet changé dans une fiche, à taille égale : `open` réussit, `drone` rend `Changed` avec le chemin, et la carte reste lisible.
+- [x] À l'ouverture : fichier en trop, lien, fichier absent, taille fausse, `../x`, `A.toml` avec `a.toml`, identifiant répété (même entre deux genres), `id = "local"`, genre inconnu, champ inconnu, `schema = 2`, origine vide, titre anglais absent. Chacun est refusé par la bonne variante.
+- [x] Fiche ou carte dont l'identifiant intérieur diffère : `Content`. Carte demandée comme drone : `NotFound`.
+- [x] `seal` deux fois de suite : mêmes octets. Il garde le texte qui précède le premier `[[file]]`. Fichier nouveau sans origine : refus qui le nomme.
+
+Précisions :
+- `libc`, déjà dans l'espace de travail, sert à ne pas suivre un lien à la lecture. Aucune dépendance externe nouvelle.
+- Module public `drone_runtime::catalog`. `Files` reste privé : aucun appelant n'en a besoin.
+- La règle « trois nombres » d'une version sort de `map-cli` et devient `map_format::is_version`, seule copie, utilisée aussi pour l'extension.
+- Un contenu doit désigner au moins un fichier listé ; un drone contient exactement `physics.toml` et `betaflight.txt`.
+- `check_all` lit aussi les fichiers hors de tout contenu, comme une licence.
+- `seal` : un fichier nouveau prend la licence de l'extension. Un `[[content]]` placé après les `[[file]]` serait perdu : refus, rien n'est écrit.
+- `Changed` nomme le fichier ; la commande à lancer s'ajoutera à la tâche 4, quand elle existera.
 
 ### Tâche 4 : `etherfpv.base`
 1. `git mv` des fiches et des réglages, puis chemins des essais, de `scripts/essai-c.sh`, `scripts/vols.sh` et `drone-headless`. Seul `config/calage` reste.

@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 blake3.workspace = true
+content-id.workspace = true
 drone-bf-link.workspace = true
 drone-core.workspace = true
 drone-course.workspace = true
@@ -17,6 +18,13 @@ drone-damage.workspace = true
 drone-params.workspace = true
 drone-power.workspace = true
 glam.workspace = true
+libc.workspace = true
+map-format.workspace = true
 rtrb = "0.3"
+serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
+toml.workspace = true
 triple_buffer = "9"
+
+[dev-dependencies]
+dscol.workspace = true

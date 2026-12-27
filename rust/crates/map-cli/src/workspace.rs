@@ -4,7 +4,7 @@ use map_core::{
     Build, Code, Conflict, Document, ENGINE, Listed, MapError, Profile, Quality, build,
     confirm_overrides, list_objects,
 };
-use map_format::{Origin, Package, PackageError};
+use map_format::{Origin, Package, PackageError, is_version};
 use std::path::{Path, PathBuf};
 use std::{fmt, fs};
 
@@ -172,9 +172,7 @@ impl Workspace {
 
     /// Publie la dernière révision, si `build_id` est bien sa génération finale.
     pub fn publish(&self, id: &str, build_id: &str, version: &str) -> Result<PathBuf> {
-        let parts: Vec<_> = version.split('.').collect();
-        let number = |p: &str| p == "0" || (p.parse::<u16>().is_ok() && !p.starts_with(['0', '+']));
-        if parts.len() != 3 || !parts.into_iter().all(number) {
+        if !is_version(version) {
             let message = format!("version {version:?} : trois nombres attendus, comme 1.0.0");
             return Err(Refusal::new("INVALID_OP", message));
         }
