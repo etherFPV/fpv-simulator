@@ -4,10 +4,12 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Fonts/FontMeasure.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
 #include "Input/HittestGrid.h"
 #include "Layout/ArrangedChildren.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Rendering/DrawElements.h"
 #include "RenderingThread.h"
@@ -20,6 +22,7 @@ DRONEUI_TEST(FDroneUiStyleTest, "DroneUi.Style")
 
 bool FDroneUiStyleTest::RunTest(const FString&)
 {
+	TestTrue(TEXT("nuit par défaut"), FDroneUiSettings().bNight);
 	TestEqual(TEXT("noir sur blanc"), DroneUiStyle::Contrast(FColor::Black, FColor::White), 21.0, 0.01);
 	TestTrue(TEXT("le magenta de l'OSD se perd sur l'herbe"), DroneUiStyle::Contrast(FColor::FromHex(TEXT("ff3dac")), FColor::FromHex(TEXT("a9a25a"))) < 3);
 	for (const bool bNight : { false, true })
@@ -50,6 +53,7 @@ struct FDroneUiCase
 	EDroneUiDevice Device = EDroneUiDevice::Radio;
 	bool bTooHeavy = false;
 	EDroneUiInput Input = EDroneUiInput::Radio;
+	void (*Setup)(FDroneUiFakeBackend&) = nullptr;
 };
 
 static TArray<FDroneUiCase> Cases()
@@ -74,6 +78,17 @@ static TArray<FDroneUiCase> Cases()
 	}
 	Out.Add({ TEXT("vol-sans-appareil"), { Accept }, EDroneUiDevice::None });
 	Out.Add({ TEXT("vol-trop-lourd"), { Accept }, EDroneUiDevice::Radio, true });
+	Out.Add({ TEXT("vol-chargement"), { Accept, Down, Down, Down, Down, Down, Down, Accept } });
+	const auto Radio = EDroneUiInput::Radio;
+	Out.Add({ TEXT("accueil-non-etalonne"), {}, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bCalibrated = false; } });
+	Out.Add({ TEXT("vol-non-etalonne"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bCalibrated = false; } });
+	Out.Add({ TEXT("accueil-betaflight"), {}, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::Stopped; } });
+	Out.Add({ TEXT("vol-betaflight"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::Stopped; } });
+	Out.Add({ TEXT("accueil-reglage"), {}, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::BadSetting; } });
+	Out.Add({ TEXT("vol-reglage"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::BadSetting; } });
+	Out.Add({ TEXT("vol-sans-portique"), { Accept, Down, Down, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps[0].Gates.Reset(); } });
+	Out.Add({ TEXT("vol-sans-carte"), { Accept, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps.Reset(); } });
+	Out.Add({ TEXT("vol-sans-drone"), { Accept, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones.Reset(); } });
 	return Out;
 }
 
@@ -82,6 +97,10 @@ static TSharedRef<FDroneUiModel> Play(const FDroneUiCase& Case, const FDroneUiTe
 	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
 	Fake->FakeDevice = Case.Device;
 	Fake->bTooHeavy = Case.bTooHeavy;
+	if (Case.Setup)
+	{
+		Case.Setup(*Fake);
+	}
 	const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(Fake, Texts);
 	for (const EDroneUiAction Action : Case.Path)
 	{
@@ -100,6 +119,7 @@ bool FDroneUiTextsTest::RunTest(const FString&)
 	FDroneUiTexts Cut = English;
 	Cut.Table.Remove(TEXT("vol.voler"));
 	TestEqual(TEXT("clé retirée : vue"), FString::Join(FDroneUiTexts::Differences(French, Cut), TEXT(", ")), FString(TEXT("vol.voler")));
+	// Une accolade jamais fermée est signalée dès qu'une langue diffère de l'autre.
 	// Mêmes valeurs à remplacer dans les deux langues.
 	auto Values = [](const FString& Text)
 	{
@@ -107,6 +127,10 @@ bool FDroneUiTextsTest::RunTest(const FString&)
 		for (int32 At = 0, End; (At = Text.Find(TEXT("{"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At)) != INDEX_NONE; At = End)
 		{
 			End = Text.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At);
+			if (End == INDEX_NONE)
+			{
+				return FString(TEXT("accolade ouverte : ")) + Text;
+			}
 			Out.Add(Text.Mid(At, End - At));
 		}
 		Out.Sort();
@@ -122,7 +146,7 @@ bool FDroneUiTextsTest::RunTest(const FString&)
 		for (const FDroneUiCase& Case : Cases())
 		{
 			const TSharedRef<FDroneUiModel> M = Play(Case, Texts);
-			FString All = M->Title() + M->Subtitle() + M->Effect();
+			FString All = M->Title() + M->Banner() + M->Subtitle() + M->Effect();
 			auto Add = [&](const FDroneUiModel::FPair& Pair) { All += Pair.Name + Pair.Detail; };
 			Add(M->Verdict());
 			for (const FDroneUiModel::FRow& Row : M->Rows())
@@ -142,6 +166,75 @@ bool FDroneUiTextsTest::RunTest(const FString&)
 	return true;
 }
 
+/** Dessine sans carte graphique. Le premier dessin donne sa taille à l'interface, le second s'y adapte. */
+static void Paint(const TSharedRef<SDroneUi>& Ui, const TSharedRef<SWindow>& Window, const FVector2D& Size)
+{
+	for (int32 i = 0; i < 2; ++i)
+	{
+		Ui->SlatePrepass(1);
+		FSlateWindowElementList Elements(Window);
+		FHittestGrid Grid;
+		Ui->Paint(FPaintArgs(nullptr, Grid, FVector2D::ZeroVector, 0, 0), FGeometry::MakeRoot(Size, FSlateLayoutTransform()), FSlateRect(FVector2f::ZeroVector, FVector2f(Size)), Elements, 0, FWidgetStyle(), true);
+	}
+}
+
+DRONEUI_TEST(FDroneUiGatesTest, "DroneUi.Portiques")
+
+/** Une carte de 0, 1 ou 2 portiques se dessine, quelle que soit la ligne choisie. */
+bool FDroneUiGatesTest::RunTest(const FString&)
+{
+	const FVector2D Size(1920, 1080);
+	for (const int32 Gates : { 2, 1, 0 })
+	{
+		const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+		Fake->FakeMaps[0].Gates.SetNum(Gates);
+		const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(Fake, DroneUiLoadTexts(TEXT("fr")));
+		Model->Do(EDroneUiAction::Accept, EDroneUiInput::Keyboard);
+		const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Model);
+		const TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(Size);
+		Window->SetContent(Ui);
+		for (int32 Row = 0; Row <= DroneUiChoiceRows; ++Row)
+		{
+			Model->Hover(Row);
+			Paint(Ui, Window, Size);
+		}
+		TestEqual(TEXT("dernière ligne"), Model->Selected(), DroneUiChoiceRows);
+		TestEqual(TEXT("contre-la-montre sans portique refusé"), Fake->Check(Model->Choice()).Kind == FDroneUiVerdict::EKind::Refused, Gates == 0);
+	}
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiKeepTest, "DroneUi.Decor")
+
+/** Le décor n'est recalculé que s'il change. */
+bool FDroneUiKeepTest::RunTest(const FString&)
+{
+	const FVector2D Size(1920, 1080);
+	const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(MakeShared<FDroneUiFakeBackend>(), DroneUiLoadTexts(TEXT("fr")));
+	Model->Do(EDroneUiAction::Accept, EDroneUiInput::Keyboard);
+	Model->Hover(DroneUiChoiceRows);
+	const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Model);
+	const TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(Size);
+	Window->SetContent(Ui);
+	Paint(Ui, Window, Size);
+	const int32 Before = Ui->SceneBuilds();
+	Model->Click(DroneUiChoiceRows);
+	for (int32 i = 0; i < 10; ++i)
+	{
+		Paint(Ui, Window, Size);
+	}
+	TestTrue(TEXT("chargement en cours"), Model->IsLoading());
+	TestEqual(TEXT("même décor pendant le chargement"), Ui->SceneBuilds(), Before);
+	Model->Do(EDroneUiAction::Back, EDroneUiInput::Keyboard);
+	Model->Hover(1);
+	Paint(Ui, Window, Size);
+	TestEqual(TEXT("autre ligne, autre décor"), Ui->SceneBuilds(), Before + 1);
+	Model->Click(1);
+	Paint(Ui, Window, Size);
+	TestEqual(TEXT("autre carte, autre décor"), Ui->SceneBuilds(), Before + 2);
+	return true;
+}
+
 DRONEUI_TEST(FDroneUiLayoutTest, "DroneUi.Place")
 
 /** Aucun texte coupé, hors de l'écran ou posé sur un autre. */
@@ -157,14 +250,7 @@ bool FDroneUiLayoutTest::RunTest(const FString&)
 		const TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(Size);
 		Window->SetContent(Ui);
 		const FGeometry Root = FGeometry::MakeRoot(Size, FSlateLayoutTransform());
-		// Le premier dessin donne sa taille à l'interface, le second s'y adapte.
-		for (int32 i = 0; i < 2; ++i)
-		{
-			Ui->SlatePrepass(1);
-			FSlateWindowElementList Elements(Window);
-			FHittestGrid Grid;
-			Ui->Paint(FPaintArgs(nullptr, Grid, FVector2D::ZeroVector, 0, 0), Root, FSlateRect(FVector2f::ZeroVector, FVector2f(Size)), Elements, 0, FWidgetStyle(), true);
-		}
+		Paint(Ui, Window, Size);
 		Ui->SlatePrepass(1);
 		struct FText
 		{
@@ -324,7 +410,7 @@ bool FDroneUiDemoTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	const FColor Active = DroneUiStyle::Theme(false).Active;
+	const FColor Active = DroneUiStyle::Theme(!FParse::Param(FCommandLine::Get(), TEXT("DroneUiJour"))).Active;
 	TArray<FColor> Pixels;
 	FIntVector Size(0);
 	// Milieu de la ligne choisie, lu près du bord droit du menu.
@@ -353,5 +439,95 @@ bool FDroneUiDemoTest::RunTest(const FString&)
 	App.ProcessMouseButtonDownEvent(nullptr, Click);
 	Chosen(TEXT("souris"), 740, FlightY(5));
 	return TestTrue(TEXT("écrite"), Save(TEXT("demonstration"), Pixels, Size));
+}
+
+DRONEUI_TEST(FDroneUiInputTest, "DroneUiImage.Entrees")
+
+/** Souris et manette, par de vrais événements, dans une fenêtre qui donne accès au modèle. */
+bool FDroneUiInputTest::RunTest(const FString&)
+{
+	FSlateApplication& App = FSlateApplication::Get();
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	Fake->FakeDevice = EDroneUiDevice::Gamepad;
+	const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(Fake, DroneUiLoadTexts(TEXT("fr")));
+	const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Model);
+	const TSharedRef<SWindow> Window = SNew(SWindow).Type(EWindowType::Menu).HasCloseButton(false).SizingRule(ESizingRule::FixedSize).AutoCenter(EAutoCenter::None)
+		.ScreenPosition(FVector2D::ZeroVector).AdjustInitialSizeAndPositionForDPIScale(false).ClientSize(FVector2D(1920, 1080))[Ui];
+	App.AddWindow(Window);
+	App.SetKeyboardFocus(Ui);
+	auto Wait = [&](double Seconds)
+	{
+		for (const double End = FPlatformTime::Seconds() + Seconds; FPlatformTime::Seconds() < End;)
+		{
+			App.Tick();
+			FPlatformProcess::Sleep(0.01f);
+		}
+	};
+	auto Mouse = [&](double Y, const FKey& Button, bool bDouble)
+	{
+		const FVector2D At = FVector2D(Ui->GetTickSpaceGeometry().LocalToAbsolute(FVector2D(300, Y)));
+		const FPointerEvent Event(0, At, At, TSet<FKey>{ Button }, Button, 0, FModifierKeysState());
+		if (bDouble)
+		{
+			App.ProcessMouseButtonDoubleClickEvent(nullptr, Event);
+		}
+		else
+		{
+			App.ProcessMouseButtonDownEvent(nullptr, Event);
+		}
+		App.ProcessMouseButtonUpEvent(Event);
+		Wait(0.05);
+	};
+	auto Stick = [&](float Value)
+	{
+		App.ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_RightY, FModifierKeysState(), 0, false, 0, 0, Value));
+		Wait(0.05);
+	};
+	Wait(0.3);
+
+	const double HomeFly = DroneUiStyle::HomeTop + 48, Map = DroneUiStyle::FlightTop + 1.5 * DroneUiStyle::FlightRow, Damage = DroneUiStyle::FlightTop + 5.5 * DroneUiStyle::FlightRow;
+	Mouse(HomeFly, EKeys::RightMouseButton, false);
+	TestTrue(TEXT("le bouton droit ne valide pas"), Model->Screen() == EDroneUiScreen::Home);
+	Mouse(HomeFly, EKeys::LeftMouseButton, false);
+	TestTrue(TEXT("le bouton gauche valide"), Model->Screen() == EDroneUiScreen::PreFlight);
+	Mouse(HomeFly, EKeys::LeftMouseButton, true);
+	TestTrue(TEXT("double-clic sur un écran qui vient de s'ouvrir"), Model->Choice()[EDroneUiRow::Map] == 0 && Model->Selected() == 0);
+	Mouse(Map, EKeys::LeftMouseButton, false);
+	TestEqual(TEXT("premier clic"), Model->Choice()[EDroneUiRow::Map], 1);
+	Mouse(Map, EKeys::LeftMouseButton, true);
+	TestEqual(TEXT("second clic rapide"), Model->Choice()[EDroneUiRow::Map], 0);
+	Mouse(Damage, EKeys::RightMouseButton, false);
+	TestEqual(TEXT("le bouton droit ne change rien"), (int32)Model->Choice().Damage(), 0);
+
+	// Manche poussé vers le bas, puis perdu : la sélection ne bouge plus.
+	auto Lost = [&](const TCHAR* What, TFunctionRef<void()> Lose)
+	{
+		Model->Hover(0);
+		Stick(-1);
+		TestEqual(FString(What) + TEXT(" : le manche agit"), Model->Selected(), 1);
+		Lose();
+		Wait(0.8);
+		TestEqual(What, Model->Selected(), 1);
+		Fake->FakeDevice = EDroneUiDevice::Gamepad;
+		App.SetKeyboardFocus(Ui);
+		Wait(0.6);
+		TestEqual(FString(What) + TEXT(", après le retour"), Model->Selected(), 1);
+		Stick(0);
+	};
+	Lost(TEXT("manette débranchée"), []
+		{ IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Broadcast(EInputDeviceConnectionState::Disconnected, PLATFORMUSERID_NONE, INPUTDEVICEID_NONE); });
+	Lost(TEXT("radio reconnue"), [&] { Fake->FakeDevice = EDroneUiDevice::Radio; });
+	Lost(TEXT("clavier et manette pris par une autre fenêtre"), [&] { App.ClearKeyboardFocus(); });
+
+	// La radio est aussi vue comme une manette par Unreal.
+	Fake->FakeDevice = EDroneUiDevice::Radio;
+	Wait(0.05);
+	Model->Hover(0);
+	App.ProcessKeyDownEvent(FKeyEvent(EKeys::Gamepad_DPad_Down, FModifierKeysState(), 0, false, 0, 0));
+	Stick(-1);
+	TestEqual(TEXT("radio vue comme une manette"), Model->Selected(), 0);
+	Window->RequestDestroyWindow();
+	App.Tick();
+	return true;
 }
 #endif

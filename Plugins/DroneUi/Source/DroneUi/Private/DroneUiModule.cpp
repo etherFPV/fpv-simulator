@@ -33,7 +33,8 @@ class FDroneUiModule : public IModuleInterface
 			return;
 		}
 		FDroneUiSettings Settings;
-		Settings.bNight = FParse::Param(FCommandLine::Get(), TEXT("DroneUiNuit"));
+		// Nuit par défaut (choix de l'utilisateur) ; le jour reste disponible.
+		Settings.bNight = !FParse::Param(FCommandLine::Get(), TEXT("DroneUiJour"));
 		float TextScale = 1;
 		FParse::Value(FCommandLine::Get(), TEXT("DroneUiTexte="), TextScale);
 		Settings.TextScale = FMath::Clamp(TextScale, 1.f, 1.5f);

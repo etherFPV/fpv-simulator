@@ -15,15 +15,19 @@
 	"accueil.quitter": "Quitter",
 	"accueil.quitter.detail": "Arrête aussi Betaflight",
 	"accueil.absent": "Cet écran n’est pas encore prêt. Choisis « Voler ».",
+	"accueil.titre.attente": "Pas encore prêt",
 
 	"etat.radio": "Radio",
-	"etat.radio.detail": "étalonnée, mode 2",
+	"etat.radio.detail": "étalonnée",
 	"etat.manette": "Manette",
 	"etat.manette.detail": "reconnue, mode 2",
 	"etat.appareil": "Aucun appareil",
 	"etat.appareil.detail": "branche une radio en USB ou une manette",
 	"etat.betaflight": "Betaflight",
 	"etat.betaflight.detail": "réglages contrôlés",
+	"etat.appareil.non_etalonne": "à étalonner",
+	"etat.betaflight.arrete": "arrêté",
+	"etat.betaflight.reglage": "un réglage est à corriger",
 
 	"vol.titre": "Avant le vol",
 	"vol.sous_titre": "La route part de ta ligne et montre ce qu’elle change.",
@@ -49,7 +53,7 @@
 	"effet.drone": "{masse} g, {elements}S",
 	"effet.drone.non_cale": "{masse} g, {elements}S, non calé sur un vrai vol",
 	"effet.meteo": "Aucun vent",
-	"effet.mode.chrono": "3 tours, départ au portique 1",
+	"effet.mode.chrono": "Tours : {tours}, départ au portique 1",
 	"effet.mode.libre": "Ni note, ni chronomètre",
 	"effet.mode.degats": "{effet}. Dégâts : {degats}",
 	"effet.degats.non": "Aucun choc n’abîme le drone",
@@ -69,7 +73,12 @@
 
 	"refus.appareil": "Branche une radio en USB ou une manette.",
 	"refus.poids": "Ce drone ne décollera pas : prends des hélices plus grandes.",
-	"demo.titre": "Démonstration",
+	"refus.etalonnage": "Étalonne d’abord ton appareil.",
+	"refus.betaflight": "Betaflight s’est arrêté. Tes réglages sont gardés.",
+	"refus.reglage": "Un réglage de Betaflight empêche le vol.",
+	"refus.portiques": "Cette carte n’a pas de portique : choisis le vol libre.",
+	"refus.liste": "Il manque une carte ou un drone.",
+
 	"demo.fin": "Le vol n’est pas encore relié aux menus.",
 
 	"aide.choisir": "choisir",
@@ -90,5 +99,8 @@
 	"aide.souris.choisir": "Survol",
 	"aide.souris.valider": "Clic",
 	"aide.souris.changer": "Molette",
-	"aide.souris.retour": "←"
+	"aide.souris.retour": "←",
+
+	"commun.vide": "aucun",
+	"commun.demo": "Démonstration"
 }

@@ -20,7 +20,26 @@ struct FDroneUiScene
 	/** Trait vertical de la route, que l'étiquette ne doit pas couvrir ; 0 s'il n'y en a pas. */
 	double RouteX = 0;
 
-	/** MenuRight et RowY : bord droit du menu et milieu de la ligne choisie. HeadBottom : bas du titre. */
+	/** Écrans à dessiner. MenuRight et RowY : bord droit du menu et milieu de la ligne choisie. HeadBottom : bas du titre. */
 	static FDroneUiScene Home(const FDroneUiTheme& Theme, double Pixel, int32 Entries, int32 Selected, double MenuRight, double RowY);
 	static FDroneUiScene Flight(const FDroneUiTheme& Theme, double Pixel, const FDroneUiMap& Map, EDroneUiRow Selected, double MenuRight, double RowY, double HeadBottom);
+};
+
+/** Tout ce dont dépend un décor : deux entrées égales donnent le même. */
+struct FDroneUiSceneInput
+{
+	EDroneUiScreen Screen = EDroneUiScreen::Home;
+	bool bNight = true;
+	int32 Rows = 0;
+	int32 Selected = 0;
+	FDroneUiMap Map;
+	double MenuRight = 0, RowY = 0, HeadBottom = 0;
+
+	bool operator==(const FDroneUiSceneInput&) const = default;
+	FDroneUiScene Build(double Pixel) const
+	{
+		const FDroneUiTheme& Theme = DroneUiStyle::Theme(bNight);
+		return Screen == EDroneUiScreen::Home ? FDroneUiScene::Home(Theme, Pixel, Rows, Selected, MenuRight, RowY)
+											  : FDroneUiScene::Flight(Theme, Pixel, Map, (EDroneUiRow)Selected, MenuRight, RowY, HeadBottom);
+	}
 };

@@ -1,16 +1,9 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneUiStick.h"
 
-namespace
-{
-	constexpr double Start = 0.5;
-	constexpr double Release = 0.25;
-	constexpr double FirstRepeat = 0.4;
-	constexpr double Repeat = 0.12;
-}
-
 TOptional<EDroneUiAction> FDroneUiStick::Update(const FVector2D& Stick, double Now)
 {
+	constexpr double Start = 0.5, Release = 0.25, FirstRepeat = 0.4, Repeat = 0.12;
 	const double Far = Stick.GetAbsMax();
 	if (Far < Release)
 	{

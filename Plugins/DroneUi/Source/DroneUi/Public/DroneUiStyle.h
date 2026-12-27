@@ -17,7 +17,7 @@ struct FDroneUiTheme
 
 struct FDroneUiSettings
 {
-	bool bNight = false;
+	bool bNight = true;
 	/** De 1 à 1,5. */
 	double TextScale = 1;
 	bool bReducedMotion = false;

@@ -32,6 +32,22 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, 0, { TEXT("refus.appareil"), {} } };
 	}
+	if (!bCalibrated)
+	{
+		return { EKind::Refused, 0, { TEXT("refus.etalonnage"), {} } };
+	}
+	if (FakeBetaflight != EDroneUiBetaflight::Ready)
+	{
+		return { EKind::Refused, 0, { FakeBetaflight == EDroneUiBetaflight::Stopped ? TEXT("refus.betaflight") : TEXT("refus.reglage"), {} } };
+	}
+	if (!FakeMaps.IsValidIndex(Choice[EDroneUiRow::Map]) || !FakeDrones.IsValidIndex(Choice[EDroneUiRow::Drone]))
+	{
+		return { EKind::Refused, 0, { TEXT("refus.liste"), {} } };
+	}
+	if (Choice.Mode() == EDroneUiMode::TimeTrial && !FakeMaps[Choice[EDroneUiRow::Map]].Gates.Num())
+	{
+		return { EKind::Refused, 0, { TEXT("refus.portiques"), {} } };
+	}
 	if (bTooHeavy)
 	{
 		return { EKind::Refused, 0, { TEXT("refus.poids"), {} } };

@@ -35,16 +35,20 @@ public:
 	/** À chaque image : lit la radio et l'avancement d'un vol demandé. */
 	void Tick(double Now);
 
-	/** Change à chaque modification visible. */
+	/** Change à chaque modification visible, sauf l'avancement d'un chargement, à relire dans `Verdict`. */
 	uint32 Revision() const { return Changes; }
 	EDroneUiScreen Screen() const { return Current; }
 	int32 Selected() const { return Current == EDroneUiScreen::Home ? HomeRow : FlightRow; }
 	bool IsEditing() const { return BeforeEdit.IsSet(); }
 	bool IsLoading() const { return bLoading; }
 	const FDroneUiChoice& Choice() const { return Chosen; }
-	const FDroneUiMap& Map() const { return Backend->Maps()[Chosen[EDroneUiRow::Map]]; }
+	/** Carte et drone choisis ; vides si la liste est vide. */
+	const FDroneUiMap& Map() const;
+	const FDroneUiDrone& Drone() const;
 
 	FString Title() const;
+	/** Mention permanente quand les données sont inventées, vide sinon. */
+	FString Banner() const;
 	FString Subtitle() const;
 	TArray<FRow> Rows() const;
 	/** Accueil : état de l'appareil et de Betaflight. */
@@ -58,6 +62,10 @@ public:
 
 private:
 	int32 RowCount() const;
+	/** Prêt à voler : appareil étalonné, et Betaflight en ordre. */
+	bool IsReady() const { return LastDevice != EDroneUiDevice::None && bLastCalibrated && LastBetaflight == EDroneUiBetaflight::Ready; }
+	/** Relit l'état du jeu, et ramène un choix qui n'existe plus au premier de sa liste. */
+	void Refresh();
 	TArray<FString> Options(EDroneUiRow Row) const;
 	void ChangeValue(int32 Step);
 	void Accept();
@@ -72,6 +80,8 @@ private:
 	FDroneUiStick Pad{ false };
 	EDroneUiInput LastInput = EDroneUiInput::Keyboard;
 	EDroneUiDevice LastDevice = EDroneUiDevice::None;
+	bool bLastCalibrated = false;
+	EDroneUiBetaflight LastBetaflight = EDroneUiBetaflight::Stopped;
 	EDroneUiScreen Current = EDroneUiScreen::Home;
 	int32 HomeRow = 0;
 	int32 FlightRow = 0;

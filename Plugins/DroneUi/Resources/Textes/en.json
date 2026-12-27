@@ -15,15 +15,19 @@
 	"accueil.quitter": "Quit",
 	"accueil.quitter.detail": "Also stops Betaflight",
 	"accueil.absent": "This screen is not ready yet. Choose “Fly”.",
+	"accueil.titre.attente": "Not ready yet",
 
 	"etat.radio": "Radio",
-	"etat.radio.detail": "calibrated, mode 2",
+	"etat.radio.detail": "calibrated",
 	"etat.manette": "Gamepad",
 	"etat.manette.detail": "recognised, mode 2",
 	"etat.appareil": "No controller",
 	"etat.appareil.detail": "plug in a USB radio or a gamepad",
 	"etat.betaflight": "Betaflight",
 	"etat.betaflight.detail": "settings checked",
+	"etat.appareil.non_etalonne": "needs calibration",
+	"etat.betaflight.arrete": "stopped",
+	"etat.betaflight.reglage": "one setting needs fixing",
 
 	"vol.titre": "Before the flight",
 	"vol.sous_titre": "The path starts at your row and shows what it changes.",
@@ -49,7 +53,7 @@
 	"effet.drone": "{masse} g, {elements}S",
 	"effet.drone.non_cale": "{masse} g, {elements}S, not matched to a real flight",
 	"effet.meteo": "No wind",
-	"effet.mode.chrono": "3 laps, starting at gate 1",
+	"effet.mode.chrono": "Laps: {tours}, starting at gate 1",
 	"effet.mode.libre": "No score, no timer",
 	"effet.mode.degats": "{effet}. Damage: {degats}",
 	"effet.degats.non": "Crashes never damage the drone",
@@ -69,7 +73,12 @@
 
 	"refus.appareil": "Plug in a USB radio or a gamepad.",
 	"refus.poids": "This drone will not take off: fit larger propellers.",
-	"demo.titre": "Demo",
+	"refus.etalonnage": "Calibrate your controller first.",
+	"refus.betaflight": "Betaflight has stopped. Your settings are safe.",
+	"refus.reglage": "A Betaflight setting prevents the flight.",
+	"refus.portiques": "This map has no gates: choose free flight.",
+	"refus.liste": "A map or a drone is missing.",
+
 	"demo.fin": "Flying is not connected to the menus yet.",
 
 	"aide.choisir": "choose",
@@ -90,5 +99,8 @@
 	"aide.souris.choisir": "Hover",
 	"aide.souris.valider": "Click",
 	"aide.souris.changer": "Wheel",
-	"aide.souris.retour": "←"
+	"aide.souris.retour": "←",
+
+	"commun.vide": "none",
+	"commun.demo": "Demo"
 }

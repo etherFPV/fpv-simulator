@@ -10,7 +10,10 @@ public:
 	FDroneUiFakeBackend();
 
 	virtual TArray<EDroneUiEntry> Entries() const override { return FakeEntries; }
+	virtual bool IsDemo() const override { return true; }
 	virtual EDroneUiDevice Device() const override { return FakeDevice; }
+	virtual bool IsCalibrated() const override { return bCalibrated; }
+	virtual EDroneUiBetaflight Betaflight() const override { return FakeBetaflight; }
 	virtual TOptional<FVector2D> Stick() const override { return FakeStick; }
 	virtual const TArray<FDroneUiMap>& Maps() const override { return FakeMaps; }
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return FakeDrones; }
@@ -25,6 +28,8 @@ public:
 	TOptional<FVector2D> FakeStick;
 	TArray<FDroneUiMap> FakeMaps;
 	TArray<FDroneUiDrone> FakeDrones;
+	bool bCalibrated = true;
+	EDroneUiBetaflight FakeBetaflight = EDroneUiBetaflight::Ready;
 	bool bTooHeavy = false;
 	bool bQuit = false;
 	int32 Flights = 0;

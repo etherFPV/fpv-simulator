@@ -20,12 +20,51 @@ static FString ShortName(const FString& Name)
 }
 
 FDroneUiModel::FDroneUiModel(TSharedRef<IDroneUiBackend> InBackend, FDroneUiTexts InTexts)
-	: Backend(InBackend), Texts(MoveTemp(InTexts)), Entries(InBackend->Entries()), LastDevice(InBackend->Device())
+	: Backend(InBackend), Texts(MoveTemp(InTexts)), Entries(InBackend->Entries())
 {
+	Refresh();
 	if (LastDevice != EDroneUiDevice::None)
 	{
 		LastInput = LastDevice == EDroneUiDevice::Radio ? EDroneUiInput::Radio : EDroneUiInput::Gamepad;
 	}
+}
+
+void FDroneUiModel::Refresh()
+{
+	const EDroneUiDevice Device = Backend->Device();
+	const bool bCalibrated = Backend->IsCalibrated();
+	const EDroneUiBetaflight Betaflight = Backend->Betaflight();
+	if (Device != LastDevice || bCalibrated != bLastCalibrated || Betaflight != LastBetaflight)
+	{
+		LastDevice = Device;
+		bLastCalibrated = bCalibrated;
+		LastBetaflight = Betaflight;
+		++Changes;
+	}
+	auto Clamp = [this](EDroneUiRow Row, int32 Count)
+	{
+		if (Chosen[Row] > 0 && Chosen[Row] >= Count)
+		{
+			Chosen[Row] = 0;
+			++Changes;
+		}
+	};
+	Clamp(EDroneUiRow::Map, Backend->Maps().Num());
+	Clamp(EDroneUiRow::Drone, Backend->Drones().Num());
+}
+
+const FDroneUiMap& FDroneUiModel::Map() const
+{
+	static const FDroneUiMap None{};
+	const int32 Index = Chosen[EDroneUiRow::Map];
+	return Backend->Maps().IsValidIndex(Index) ? Backend->Maps()[Index] : None;
+}
+
+const FDroneUiDrone& FDroneUiModel::Drone() const
+{
+	static const FDroneUiDrone None{};
+	const int32 Index = Chosen[EDroneUiRow::Drone];
+	return Backend->Drones().IsValidIndex(Index) ? Backend->Drones()[Index] : None;
 }
 
 int32 FDroneUiModel::RowCount() const
@@ -98,6 +137,7 @@ void FDroneUiModel::Do(EDroneUiAction Action, EDroneUiInput From)
 		Back();
 		break;
 	}
+	Refresh();
 }
 
 void FDroneUiModel::ChangeValue(int32 Step)
@@ -219,21 +259,20 @@ void FDroneUiModel::Tick(double Now)
 	{
 		Radio.Reset();
 	}
-	if (Backend->Device() != LastDevice)
-	{
-		LastDevice = Backend->Device();
-		++Changes;
-	}
+	Refresh();
 	if (bLoading)
 	{
 		if (const TOptional<FDroneUiFlightEvent> Event = Backend->Poll())
 		{
-			++Changes;
-			bLoading = !Event->bEnded;
 			Progress = Event->Progress;
 			if (Event->bEnded)
 			{
-				Notice = Event->Message;
+				++Changes;
+				bLoading = false;
+				if (!Event->Message.Key.IsEmpty())
+				{
+					Notice = Event->Message;
+				}
 			}
 		}
 	}
@@ -246,7 +285,12 @@ FString FDroneUiModel::Number(double Value, int32 Decimals) const
 
 FString FDroneUiModel::Title() const
 {
-	return Texts.Get(Current == EDroneUiScreen::Home ? TEXT("accueil.titre") : TEXT("vol.titre"));
+	return Texts.Get(Current == EDroneUiScreen::PreFlight ? TEXT("vol.titre") : IsReady() ? TEXT("accueil.titre") : TEXT("accueil.titre.attente"));
+}
+
+FString FDroneUiModel::Banner() const
+{
+	return Backend->IsDemo() ? Texts.Get(TEXT("commun.demo")) : FString();
 }
 
 FString FDroneUiModel::Subtitle() const
@@ -260,11 +304,12 @@ FString FDroneUiModel::Subtitle() const
 		return Texts.Get(Notice->Key, Notice->Values);
 	}
 	const FString Key = FString(EntryKey(Entries[HomeRow])) + TEXT(".detail");
+	auto NameOr = [this](const FString& Name) { return Name.IsEmpty() ? Texts.Get(TEXT("commun.vide")) : ShortName(Name); };
 	if (Entries[HomeRow] != EDroneUiEntry::Fly)
 	{
 		return Texts.Get(Key);
 	}
-	return Texts.Get(Key, { { TEXT("carte"), ShortName(Map().Description) }, { TEXT("drone"), ShortName(Backend->Drones()[Chosen[EDroneUiRow::Drone]].Name) },
+	return Texts.Get(Key, { { TEXT("carte"), NameOr(Map().Description) }, { TEXT("drone"), NameOr(Drone().Name) },
 								{ TEXT("meteo"), Texts.Get(TEXT("vol.meteo.phrase")) } });
 }
 
@@ -286,7 +331,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 		const FString Count = IsEditing() && i == FlightRow ? FString(TEXT("↑ ↓"))
 			: All.Num() < 2									? FString()
 															: Texts.Get(TEXT("vol.position"), { { TEXT("n"), LexToString(Chosen.Value[i] + 1) }, { TEXT("total"), LexToString(All.Num()) } });
-		Out.Add({ Texts.Get(Labels[i]), All[Chosen.Value[i]], Count });
+		Out.Add({ Texts.Get(Labels[i]), All.IsValidIndex(Chosen.Value[i]) ? All[Chosen.Value[i]] : Texts.Get(TEXT("commun.vide")), Count });
 	}
 	Out.Add({ Texts.Get(TEXT("vol.voler")) });
 	return Out;
@@ -296,7 +341,9 @@ TArray<FDroneUiModel::FPair> FDroneUiModel::Status() const
 {
 	static const TCHAR* Devices[] = { TEXT("etat.appareil"), TEXT("etat.radio"), TEXT("etat.manette") };
 	const FString Device = Devices[(int32)LastDevice];
-	return { { Texts.Get(Device), Texts.Get(Device + TEXT(".detail")) }, { Texts.Get(TEXT("etat.betaflight")), Texts.Get(TEXT("etat.betaflight.detail")) } };
+	static const TCHAR* Betaflight[] = { TEXT("etat.betaflight.detail"), TEXT("etat.betaflight.arrete"), TEXT("etat.betaflight.reglage") };
+	const bool bCalibrate = LastDevice != EDroneUiDevice::None && !bLastCalibrated;
+	return { { Texts.Get(Device), Texts.Get(bCalibrate ? FString(TEXT("etat.appareil.non_etalonne")) : Device + TEXT(".detail")) }, { Texts.Get(TEXT("etat.betaflight")), Texts.Get(Betaflight[(int32)LastBetaflight]) } };
 }
 
 FString FDroneUiModel::Effect() const
@@ -311,6 +358,10 @@ FString FDroneUiModel::Effect() const
 		return Texts.Get(TEXT("effet.monde"));
 	case EDroneUiRow::Map:
 	{
+		if (!Backend->Maps().Num())
+		{
+			return Texts.Get(TEXT("commun.vide"));
+		}
 		const FString Gates = LexToString(Map().Gates.Num());
 		return Map().LapLength > 0
 			? Texts.Get(TEXT("effet.carte.tour"), { { TEXT("longueur"), Number(Map().LapLength, 0) }, { TEXT("portiques"), Gates } })
@@ -318,16 +369,21 @@ FString FDroneUiModel::Effect() const
 	}
 	case EDroneUiRow::Drone:
 	{
-		const FDroneUiDrone& Drone = Backend->Drones()[Chosen[EDroneUiRow::Drone]];
-		return Texts.Get(Drone.bCalibrated ? TEXT("effet.drone") : TEXT("effet.drone.non_cale"), { { TEXT("masse"), Number(Drone.Mass * 1000, 0) }, { TEXT("elements"), LexToString(Drone.Cells) } });
+		if (!Backend->Drones().Num())
+		{
+			return Texts.Get(TEXT("commun.vide"));
+		}
+		return Texts.Get(Drone().bCalibrated ? TEXT("effet.drone") : TEXT("effet.drone.non_cale"), { { TEXT("masse"), Number(Drone().Mass * 1000, 0) }, { TEXT("elements"), LexToString(Drone().Cells) } });
 	}
 	case EDroneUiRow::Weather:
 		return Texts.Get(TEXT("effet.meteo"));
 	case EDroneUiRow::Mode:
 	{
-		const FString Mode = Texts.Get(Chosen.Mode() == EDroneUiMode::Free ? TEXT("effet.mode.libre") : TEXT("effet.mode.chrono"));
+		const FString Mode = Chosen.Mode() == EDroneUiMode::Free ? Texts.Get(TEXT("effet.mode.libre"))
+			: !Map().Gates.Num()														? Texts.Get(TEXT("refus.portiques"))
+																						: Texts.Get(TEXT("effet.mode.chrono"), { { TEXT("tours"), LexToString(Map().Laps) } });
 		// Changer de mode a aussi changé les dégâts : l'écrire.
-		return bDamageChosen ? Mode : Texts.Get(TEXT("effet.mode.degats"), { { TEXT("effet"), Mode }, { TEXT("degats"), Options(EDroneUiRow::Damage)[Chosen[EDroneUiRow::Damage]].ToLower() } });
+		return bDamageChosen || (Chosen.Mode() == EDroneUiMode::TimeTrial && !Map().Gates.Num()) ? Mode : Texts.Get(TEXT("effet.mode.degats"), { { TEXT("effet"), Mode }, { TEXT("degats"), Options(EDroneUiRow::Damage)[Chosen[EDroneUiRow::Damage]].ToLower() } });
 	}
 	case EDroneUiRow::Damage:
 		return Texts.Get(Chosen.Damage() == EDroneUiDamage::Off ? TEXT("effet.degats.non") : TEXT("effet.degats.simples"));
@@ -348,7 +404,7 @@ FDroneUiModel::FPair FDroneUiModel::Verdict() const
 	}
 	if (Notice)
 	{
-		return { Texts.Get(TEXT("demo.titre")), Texts.Get(Notice->Key, Notice->Values) };
+		return { Texts.Get(TEXT("verdict.refus")), Texts.Get(Notice->Key, Notice->Values) };
 	}
 	const FDroneUiVerdict Verdict = Backend->Check(Chosen);
 	switch (Verdict.Kind)

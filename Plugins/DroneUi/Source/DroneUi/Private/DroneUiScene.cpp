@@ -139,7 +139,7 @@ FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const 
 	FDroneUiMesh& Mesh = Out.Mesh;
 	Mesh.Pixel = Pixel;
 	// Carte tournée, réduite si elle est grande, au milieu de la place laissée par le menu.
-	const double Scale = FMath::Min(1.0, 87 / Map.Size.GetMax());
+	const double Scale = FMath::Min(1.0, 87 / FMath::Max(1.0, Map.Size.GetMax()));
 	const FCamera Camera{ 74, 85 + (MenuRight - 47) / 2, 14, 27, 72 };
 	const FVector2D Middle = Map.Size * (Scale < 1 ? FVector2D(0.39, 0.52) : FVector2D(0.5, 0.5));
 	auto Turn = [&](const FVector2D& P) { return (P - Middle).GetRotated(FMath::RadiansToDegrees(0.42)); };
@@ -188,7 +188,11 @@ FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const 
 	for (int32 i = 0; i < Frames.Num(); ++i)
 	{
 		FFrame& F = Frames[i];
-		const FVector2D Way = (Frames[(i + 1) % Frames.Num()].At - Frames[(i + Frames.Num() - 1) % Frames.Num()].At).GetSafeNormal();
+		// Avec un ou deux portiques, le couloir revient sur lui-même : viser alors le point suivant, sinon le nord.
+		const FVector2D Next = Frames[(i + 1) % Frames.Num()].At;
+		FVector2D Way = Next - Frames[(i + Frames.Num() - 1) % Frames.Num()].At;
+		Way = (Way.IsNearlyZero() ? Next - F.At : Way).GetSafeNormal();
+		Way = Way.IsZero() ? FVector2D(0, 1) : Way;
 		const double W = (F.Gate ? 2.5 : 1.25) / FMath::Pow(Scale, 0.6), H = (F.Gate ? 1.7 : 0.8) / FMath::Pow(Scale, 0.3);
 		const FVector2D Side = FVector2D(Way.Y, -Way.X) * W;
 		F.Corners = { Project(F.At - Side, F.Z - H), Project(F.At + Side, F.Z - H), Project(F.At + Side, F.Z + H), Project(F.At - Side, F.Z + H) };
@@ -197,7 +201,10 @@ FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const 
 		F.Depth = DepthOf(F.At);
 		Ground.Add(Project(F.At, 0));
 	}
-	Mesh.Line(Ground, 0.3, Fade(T.Line, 0.35), true);
+	if (Ground.Num())
+	{
+		Mesh.Line(Ground, 0.3, Fade(T.Line, 0.35), true);
+	}
 
 	// Du plus loin au plus près.
 	const bool bHot = Selected == EDroneUiRow::Map || Selected == EDroneUiRow::Mode || Selected == EDroneUiRow::Go;
@@ -277,7 +284,8 @@ FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const 
 	const FVector2D Start(MenuRight, RowY), Turned(MenuRight + 2.5, RowY);
 	auto Direct = [&](const FVector2D& End) { return FDroneUiRoute{ Start, Turned, FVector2D(FMath::Min(MenuRight + 5, End.X), End.Y), End, End }; };
 	Out.LabelY = 61.2;
-	switch (Selected)
+	// Sans portique, la route mène au départ.
+	switch (bHot && !Frames.Num() ? EDroneUiRow::Drone : Selected)
 	{
 	case EDroneUiRow::World:
 	case EDroneUiRow::Weather:

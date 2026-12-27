@@ -221,4 +221,88 @@ bool FDroneUiFlightTest::RunTest(const FString&)
 	TestTrue(TEXT("nom de fichier coupé, sur une ligne"), Name.Len() == 28 && !Name.Contains(TEXT("\n")));
 	return true;
 }
+
+DRONEUI_TEST(FDroneUiHonestyTest, "DroneUi.Etat")
+
+/** L'accueil et le verdict disent l'état réel : appareil, étalonnage, Betaflight, données inventées. */
+bool FDroneUiHonestyTest::RunTest(const FString&)
+{
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	TestFalse(TEXT("mention de démonstration"), M.Banner().IsEmpty());
+	const FString Ready = M.Title(), Radio = M.Status()[0].Detail, Betaflight = M.Status()[1].Detail;
+	auto Refused = [&](const TCHAR* What)
+	{
+		M.Tick(0);
+		TestNotEqual(FString(What) + TEXT(" : titre"), M.Title(), Ready);
+		TestTrue(FString(What) + TEXT(" : vol refusé"), Fake->Check(M.Choice()).Kind == FDroneUiVerdict::EKind::Refused);
+	};
+	Fake->bCalibrated = false;
+	Refused(TEXT("radio non étalonnée"));
+	TestNotEqual(TEXT("radio non étalonnée : état"), M.Status()[0].Detail, Radio);
+	Fake->bCalibrated = true;
+	for (const EDroneUiBetaflight State : { EDroneUiBetaflight::Stopped, EDroneUiBetaflight::BadSetting })
+	{
+		Fake->FakeBetaflight = State;
+		Refused(TEXT("Betaflight"));
+		TestNotEqual(TEXT("Betaflight : état"), M.Status()[1].Detail, Betaflight);
+	}
+	Fake->FakeBetaflight = EDroneUiBetaflight::Ready;
+	const uint32 Before = M.Revision();
+	Fake->FakeDevice = EDroneUiDevice::None;
+	Refused(TEXT("aucun appareil"));
+	TestNotEqual(TEXT("l'écran est redessiné"), M.Revision(), Before);
+	Fake->FakeDevice = EDroneUiDevice::Radio;
+
+	M.Do(EDroneUiAction::Accept, EDroneUiInput::Keyboard);
+	Fake->FakeMaps[0].Laps = 5;
+	M.Hover((int32)EDroneUiRow::Mode);
+	TestTrue(TEXT("le nombre de tours vient de la carte"), M.Effect().Contains(TEXT("5")));
+	M.Click((int32)EDroneUiRow::Go);
+	const uint32 Loading = M.Revision();
+	const FString Text = M.Verdict().Detail;
+	M.Tick(0);
+	M.Tick(0);
+	TestEqual(TEXT("l'avancement ne refait pas l'écran"), M.Revision(), Loading);
+	TestNotEqual(TEXT("mais son texte change"), M.Verdict().Detail, Text);
+	for (int32 i = 0; i < 200; ++i)
+	{
+		M.Tick(0);
+	}
+	const FString Failure = M.Verdict().Name;
+	Fake->bTooHeavy = true;
+	M.Hover(0);
+	TestEqual(TEXT("un vol qui ne part pas a le titre d'un refus"), Failure, M.Verdict().Name);
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiListsTest, "DroneUi.Listes")
+
+/** Cartes ou drones retirés pendant que les menus sont ouverts, puis listes vides. */
+bool FDroneUiListsTest::RunTest(const FString&)
+{
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	M.Do(EDroneUiAction::Accept, EDroneUiInput::Keyboard);
+	M.Click((int32)EDroneUiRow::Map);
+	TestEqual(TEXT("seconde carte"), M.Choice()[EDroneUiRow::Map], 1);
+	Fake->FakeMaps.SetNum(1);
+	M.Tick(0);
+	TestEqual(TEXT("carte retirée"), M.Map().Name, Fake->FakeMaps[0].Name);
+	Fake->FakeMaps.Reset();
+	Fake->FakeDrones.Reset();
+	for (int32 Row = 0; Row <= DroneUiChoiceRows; ++Row)
+	{
+		M.Hover(Row);
+		M.Rows();
+		M.Effect();
+		M.Verdict();
+		M.Click(Row);
+		M.Tick(0);
+	}
+	TestEqual(TEXT("aucun vol sans carte ni drone"), Fake->Flights, 0);
+	M.Do(EDroneUiAction::Back, EDroneUiInput::Keyboard);
+	TestFalse(TEXT("accueil"), M.Subtitle().IsEmpty());
+	return true;
+}
 #endif

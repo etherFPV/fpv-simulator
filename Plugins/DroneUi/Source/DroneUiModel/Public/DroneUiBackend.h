@@ -9,6 +9,8 @@ enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Go };
 constexpr int32 DroneUiChoiceRows = (int32)EDroneUiRow::Go;
 
 enum class EDroneUiDevice : uint8 { None, Radio, Gamepad };
+/** État vérifié au dernier contrôle. */
+enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting };
 enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit };
 enum class EDroneUiMode : uint8 { TimeTrial, Free };
 enum class EDroneUiDamage : uint8 { Off, Simplified };
@@ -30,13 +32,17 @@ struct FDroneUiMap
 	FString Name;
 	/** Nom dans une phrase. */
 	FString Description;
-	FVector2D Size;
-	FVector2D Start;
+	FVector2D Size = FVector2D::ZeroVector;
+	FVector2D Start = FVector2D::ZeroVector;
 	TArray<FVector> Gates;
 	/** 0 si le tour n'est pas mesuré. */
 	double LapLength = 0;
+	/** Tours d'un contre-la-montre. */
+	int32 Laps = 3;
 	/** Bâtiment : base et hauteur, vide s'il n'y en a pas. */
 	FBox Building{ ForceInit };
+
+	bool operator==(const FDroneUiMap&) const = default;
 };
 
 struct FDroneUiDrone
@@ -65,7 +71,7 @@ struct FDroneUiVerdict
 	FDroneUiMessage Reason;
 };
 
-/** Suite d'une demande de vol. */
+/** Suite d'une demande de vol. Un message à la fin dit pourquoi le vol n'a pas commencé. */
 struct FDroneUiFlightEvent
 {
 	bool bEnded = false;
@@ -82,10 +88,16 @@ public:
 
 	/** Menus livrés : un menu absent d'ici est absent de l'accueil. */
 	virtual TArray<EDroneUiEntry> Entries() const = 0;
+	/** Vrai si les données affichées sont inventées : les écrans le disent en permanence. */
+	virtual bool IsDemo() const = 0;
 	virtual EDroneUiDevice Device() const = 0;
+	/** L'appareil a un étalonnage utilisable. */
+	virtual bool IsCalibrated() const = 0;
+	virtual EDroneUiBetaflight Betaflight() const = 0;
 	/** Roulis et tangage de la radio, de -1 à 1, droite et haut positifs. Vide sans radio. */
 	virtual TOptional<FVector2D> Stick() const = 0;
 
+	/** Listes qui peuvent être vides, ou changer pendant que les menus sont ouverts. */
 	virtual const TArray<FDroneUiMap>& Maps() const = 0;
 	virtual const TArray<FDroneUiDrone>& Drones() const = 0;
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;

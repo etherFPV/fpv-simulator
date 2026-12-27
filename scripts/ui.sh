@@ -3,7 +3,7 @@
 # Usage : scripts/ui.sh compiler
 #         scripts/ui.sh essai      essais sans affichage
 #         scripts/ui.sh captures   essais avec image, et captures dans travail/captures-ui
-#         scripts/ui.sh demo       ouvre les menus dans une fenêtre
+#         scripts/ui.sh demo       ouvre les menus dans une fenêtre ; -DroneUiJour, -DroneUiLangue=en, -DroneUiTexte=1.5
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UE_ROOT="${UE_ROOT:-$HOME/UnrealEngine/5.9}"
@@ -14,28 +14,34 @@ lancer() {
   for p in nss nspr; do
     [ -e "$RACINE/.nix/$p" ] || nix build "nixpkgs#$p.out" --out-link "$RACINE/.nix/$p"
   done
-  UE_EXTRA_LIBS="$RACINE/.nix/nss/lib:$RACINE/.nix/nspr/lib" "$RACINE/scripts/isoler.sh" steam-run bash -c \
+  UE_EXTRA_LIBS="$RACINE/.nix/nss/lib:$RACINE/.nix/nspr/lib" "${LIMITE[@]}" "$RACINE/scripts/isoler.sh" steam-run bash -c \
     'export LD_LIBRARY_PATH="$UE_EXTRA_LIBS:$LD_LIBRARY_PATH"; exec "$@"' _ \
     "$UE_ROOT/Engine/Binaries/Linux/UnrealEditor" "$RACINE/DroneSimul.uproject" /Engine/Maps/Entry -game \
     -nosplash -nosound '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$RACINE/travail/unreal/ddc" "$@"
 }
-# essais NOM [options] : lance les essais dont le nom commence par NOM ; un échec, ou aucun essai, fait échouer.
+LIMITE=()
+# essais PREFIXE "NOMS" [options] : un échec, un essai absent ou plus de 3 minutes font échouer.
 essais() {
+  local sortie="$J/$1.txt" nom
   mkdir -p "$J" "$RACINE/travail/captures-ui"
-  lancer -unattended -stdout -FullStdOutLogOutput "-ExecCmds=Automation RunTests $1;Quit" "${@:2}" >"$J/$1.txt" 2>&1 || true
-  grep -ahoE 'DRONEUI.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
+  LIMITE=(timeout -k 10 180)
+  lancer -unattended -stdout -FullStdOutLogOutput "-ExecCmds=Automation RunTests $1;Quit" "${@:3}" >"$sortie" 2>&1 || true
+  grep -ahoE 'DRONEUI.*|Test Completed.*|LogAutomationController: Error.*' "$sortie" || true
+  for nom in $2; do
+    grep -aq "Result={Success}.*{$nom}" "$sortie" || { echo "ÉCHEC : essai $nom, voir $sortie" >&2; exit 1; }
+  done
   # La dernière ligne prouve que la série est allée au bout.
-  grep -aq 'Result={Success}' "$J/$1.txt" && grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$J/$1.txt" ||
-    { echo "ÉCHEC : voir $J/$1.txt" >&2; exit 1; }
+  grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$sortie" || { echo "ÉCHEC : voir $sortie" >&2; exit 1; }
 }
 case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
-  essai) essais DroneUi. -nullrhi ;;
+  essai) essais DroneUi. "Appareils Decor Etat Listes Manche Navigation Place Portiques Style Textes Vol" -nullrhi ;;
   captures)
     IMAGE=(-RenderOffscreen -windowed -ResX=1920 -ResY=1080)
-    essais DroneUiImage.Captures "${IMAGE[@]}"
+    essais DroneUiImage.Captures Captures "${IMAGE[@]}"
+    essais DroneUiImage.Entrees Entrees "${IMAGE[@]}"
     # À part : une autre fenêtre prendrait le clavier au jeu.
-    essais DroneUiImage.Demonstration -DroneUiDemo "${IMAGE[@]}"
+    essais DroneUiImage.Demonstration Demonstration -DroneUiDemo "${IMAGE[@]}"
     ;;
   demo) lancer -DroneUiDemo -windowed -ResX=1920 -ResY=1080 "${@:2}" ;;
   *) sed -n 3,6p "$0" >&2; exit 2 ;;

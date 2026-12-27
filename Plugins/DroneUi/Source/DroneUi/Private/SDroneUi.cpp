@@ -7,6 +7,7 @@
 #include "DroneUiScene.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -28,27 +29,34 @@ public:
 	SLATE_END_ARGS()
 	void Construct(const FArguments&) { SetClipping(EWidgetClipping::ClipToBounds); }
 
-	/** Make reçoit la taille d'un pixel, en unités de la scène. */
-	void Show(TFunction<FDroneUiScene(double)> InMake, FColor InActive, bool bGlide)
+	/** Rend le décor, gardé si rien n'a changé. */
+	const FDroneUiScene& Show(const FDroneUiSceneInput& Wanted, bool bGlide)
 	{
-		const double Now = FSlateApplication::Get().GetCurrentTime();
-		From = Current(Now);
-		Make = MoveTemp(InMake);
-		Active = InActive;
-		Built.Reset();
-		To = Make(1.0 / Unit).Route;
-		Since = bGlide ? Now : -1;
+		if (!Input || !(*Input == Wanted))
+		{
+			const double Now = FSlateApplication::Get().GetCurrentTime();
+			From = Current(Now);
+			Input = Wanted;
+			Build();
+			Since = bGlide ? Now : -1;
+		}
+		return Scene;
 	}
 
 	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(Width, Height); }
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
 	{
 		const FSlateRenderTransform Transform = Geometry.GetAccumulatedRenderTransform();
-		if (!Built || !(*Built == Transform))
+		const double Wanted = 1 / (Unit * Geometry.GetAccumulatedLayoutTransform().GetScale());
+		if (Pixel != Wanted)
 		{
-			Built = Transform;
-			Pixel = 1 / (Unit * Geometry.GetAccumulatedLayoutTransform().GetScale());
-			Convert(Make(Pixel).Mesh, Transform, Vertices, Indexes);
+			Pixel = Wanted;
+			Build();
+		}
+		if (!Placed || !(*Placed == Transform))
+		{
+			Placed = Transform;
+			Convert(Scene.Mesh, Transform, Vertices, Indexes);
 		}
 		Draw(Out, Layer, Vertices, Indexes);
 
@@ -63,7 +71,7 @@ public:
 				Path.Add(P);
 			}
 		}
-		Route.Line(Path, 0.4, Active);
+		Route.Line(Path, 0.4, Theme(Input->bNight).Active);
 		TArray<FSlateVertex> RouteVertices;
 		TArray<SlateIndex> RouteIndexes;
 		Convert(Route, Transform, RouteVertices, RouteIndexes);
@@ -71,14 +79,23 @@ public:
 		return Layer + 1;
 	}
 
+	mutable int32 Builds = 0;
+
 private:
+	void Build() const
+	{
+		++Builds;
+		Scene = Input->Build(Pixel);
+		Placed.Reset();
+	}
+
 	FDroneUiRoute Current(double Now) const
 	{
 		const double Share = Since < 0 ? 1 : FMath::Clamp((Now - Since) / RouteSeconds, 0.0, 1.0);
 		FDroneUiRoute Out;
 		for (int32 i = 0; i < Out.Num(); ++i)
 		{
-			Out[i] = FMath::Lerp(From[i], To[i], Share);
+			Out[i] = FMath::Lerp(From[i], Scene.Route[i], Share);
 		}
 		return Out;
 	}
@@ -101,12 +118,12 @@ private:
 		FSlateDrawElement::MakeCustomVerts(Out, Layer, Handle, InVertices, InIndexes, nullptr, 0, 0);
 	}
 
-	TFunction<FDroneUiScene(double)> Make;
-	FColor Active;
-	FDroneUiRoute From{ InPlace, FVector2D::ZeroVector }, To{ InPlace, FVector2D::ZeroVector };
+	TOptional<FDroneUiSceneInput> Input;
+	FDroneUiRoute From{ InPlace, FVector2D::ZeroVector };
 	double Since = -1;
-	mutable TOptional<FSlateRenderTransform> Built;
-	mutable double Pixel = 1;
+	mutable double Pixel = 1.0 / Unit;
+	mutable FDroneUiScene Scene;
+	mutable TOptional<FSlateRenderTransform> Placed;
 	mutable TArray<FSlateVertex> Vertices;
 	mutable TArray<SlateIndex> Indexes;
 };
@@ -123,6 +140,30 @@ void SDroneUi::Construct(const FArguments& Args, TSharedRef<FDroneUiModel> InMod
 	Settings = Args._Settings;
 	Scene = SNew(SDroneUiScene);
 	Rebuild();
+	// Débranchée manche poussé, une manette n'annonce jamais le retour au centre.
+	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddSP(this, &SDroneUi::OnDeviceChange);
+}
+
+void SDroneUi::OnDeviceChange(EInputDeviceConnectionState, FPlatformUserId, FInputDeviceId)
+{
+	PadStick = FVector2D::ZeroVector;
+}
+
+void SDroneUi::OnFocusLost(const FFocusEvent&)
+{
+	PadStick = FVector2D::ZeroVector;
+}
+
+FReply SDroneUi::Press(const FPointerEvent& Event, bool bDouble, TFunctionRef<void()> Action)
+{
+	// Un second clic rapide compte, sauf si le premier a ouvert cet écran.
+	if (Event.GetEffectingButton() == EKeys::LeftMouseButton && !(bDouble && bClickOpened))
+	{
+		const EDroneUiScreen Before = Model->Screen();
+		Action();
+		bClickOpened = Model->Screen() != Before;
+	}
+	return FReply::Handled().SetUserFocus(AsShared());
 }
 
 double SDroneUi::Measure(const FString& Content, double Size, bool bBold) const
@@ -130,7 +171,7 @@ double SDroneUi::Measure(const FString& Content, double Size, bool bBold) const
 	return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Content, Font(Size * Settings.TextScale, bBold)).X;
 }
 
-TSharedRef<SWidget> SDroneUi::Text(const FString& Content, double Size, FColor Color, bool bBold, double WrapAt) const
+TSharedRef<STextBlock> SDroneUi::Text(const FString& Content, double Size, FColor Color, bool bBold, double WrapAt) const
 {
 	return SNew(STextBlock).Text(FText::FromString(Content)).Font(Font(Size * Settings.TextScale, bBold)).ColorAndOpacity(FLinearColor(Color)).WrapTextAt(0.97 * WrapAt);
 }
@@ -199,11 +240,8 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 					}
 					return FReply::Handled();
 				})
-			.OnMouseButtonDown_Lambda([this, Index](const FGeometry&, const FPointerEvent&)
-				{
-					Model->Click(Index);
-					return FReply::Handled().SetUserFocus(AsShared());
-				})
+			.OnMouseButtonDown_Lambda([this, Index](const FGeometry&, const FPointerEvent& Event) { return Press(Event, false, [&] { Model->Click(Index); }); })
+			.OnMouseDoubleClick_Lambda([this, Index](const FGeometry&, const FPointerEvent& Event) { return Press(Event, true, [&] { Model->Click(Index); }); })
 			[
 				SNew(SBorder).BorderImage(Edit).Padding(FMargin(PanelPadX, 0)).VAlign(VAlign_Center)[Line]
 			]
@@ -221,19 +259,19 @@ TSharedRef<SWidget> SDroneUi::Help()
 		const TSharedRef<SWidget> Pair = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 11, 0)[Text(Gestures[i].Name, BodyText, T.Ink, true)]
 			+ SHorizontalBox::Slot().AutoWidth()[Text(Gestures[i].Detail, BodyText, T.Ink)];
-		const bool bBack = i == Gestures.Num() - 1;
+		// Le retour reste visible et se clique, quel que soit l'appareil.
+		auto Click = [this, bBack = i == Gestures.Num() - 1]
+		{
+			if (bBack)
+			{
+				Model->Do(EDroneUiAction::Back, EDroneUiInput::Mouse);
+			}
+		};
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, HelpGap, 0)
 		[
-			// Le retour reste visible et se clique, quel que soit l'appareil.
 			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("NoBrush")).Padding(0)
-			.OnMouseButtonDown_Lambda([this, bBack](const FGeometry&, const FPointerEvent&)
-				{
-					if (bBack)
-					{
-						Model->Do(EDroneUiAction::Back, EDroneUiInput::Mouse);
-					}
-					return FReply::Handled().SetUserFocus(AsShared());
-				})
+			.OnMouseButtonDown_Lambda([this, Click](const FGeometry&, const FPointerEvent& Event) { return Press(Event, false, Click); })
+			.OnMouseDoubleClick_Lambda([this, Click](const FGeometry&, const FPointerEvent& Event) { return Press(Event, true, Click); })
 			[Pair]
 		];
 	}
@@ -265,6 +303,9 @@ void SDroneUi::Rebuild()
 	const bool bGo = !bHome && Selected == Rows.Num() - 1;
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
 
+	const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
+	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Settings.bNight, Rows.Num(), Selected, bHome ? FDroneUiMap() : Model->Map(), MenuRight, RowY, HeadBottom }, bSameScreen && !Settings.bReducedMotion);
+
 	const TSharedRef<SOverlay> Stage = SNew(SOverlay);
 	Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, HeadTop, 0, 0)
 	[
@@ -273,6 +314,11 @@ void SDroneUi::Rebuild()
 		+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Model->Title())).Font(Font(TitleText, true)).ColorAndOpacity(FLinearColor(T.Ink))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[Text(Model->Subtitle(), BodyText, T.Ink)]
 	];
+
+	if (const FString Banner = Model->Banner(); !Banner.IsEmpty())
+	{
+		Stage->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0, PanelGap, Margin, 0)[Panel(Text(Banner, BodyText, T.Ink, true))];
+	}
 
 	const TSharedRef<SVerticalBox> Menu = SNew(SVerticalBox);
 	for (int32 i = 0; i < Rows.Num(); ++i)
@@ -295,29 +341,24 @@ void SDroneUi::Rebuild()
 			];
 		}
 		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(Margin, 0, 0, HelpHeight + PanelGap)[Panel(Status)];
-
-		Scene->Show([&T, Num = Rows.Num(), Selected, MenuRight, RowY](double Pixel) { return FDroneUiScene::Home(T, Pixel, Num, Selected, MenuRight, RowY); },
-			T.Active, bSameScreen && !Settings.bReducedMotion);
 	}
 	else
 	{
 		const FDroneUiModel::FPair Verdict = Model->Verdict();
+		const TSharedRef<STextBlock> Detail = Text(Verdict.Detail, BodyText, T.Ink, false, Wide - 2 * PanelPadX);
+		VerdictDetail = Detail;
 		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, Top + 6 * FlightRow + GoRow + Stroke + PanelGap, 0, 0)
 		[
 			SNew(SBox).WidthOverride(Wide)
 			[
 				Panel(SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()[Text(Verdict.Name, ValueText, T.Ink, true)]
-					+ SVerticalBox::Slot().AutoHeight()[Text(Verdict.Detail, BodyText, T.Ink, false, Wide - 2 * PanelPadX)])
+					+ SVerticalBox::Slot().AutoHeight()[Detail])
 			]
 		];
 
-		const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
-		auto Make = [&T, Map = Model->Map(), Selected, MenuRight, RowY, HeadBottom](double Pixel)
-		{ return FDroneUiScene::Flight(T, Pixel, Map, (EDroneUiRow)Selected, MenuRight, RowY, HeadBottom); };
 		if (!bGo)
 		{
-			const FDroneUiScene Layout = Make(1.0 / Unit);
 			const FString Effect = Model->Effect();
 			// Près de la carte, sans sortir de l'écran ; un long texte passe à la ligne.
 			double Left = Margin + Wide + 17 * Unit, Right = Width - Margin / 2;
@@ -335,7 +376,6 @@ void SDroneUi::Rebuild()
 			Stage->AddSlot().HAlign(HAlign_Left).VAlign(Layout.bLabelInSky ? VAlign_Top : VAlign_Bottom)
 				.Padding(Layout.bLabelInSky ? FMargin(Left, Layout.LabelY * Unit, 0, 0) : FMargin(Left, 0, 0, Height - Layout.LabelY * Unit))[Label];
 		}
-		Scene->Show(Make, T.Active, bSameScreen && !Settings.bReducedMotion);
 	}
 	Stage->AddSlot().VAlign(VAlign_Bottom)[Help()];
 	Front = Stage;
@@ -363,15 +403,28 @@ void SDroneUi::Rebuild()
 	];
 }
 
+int32 SDroneUi::SceneBuilds() const
+{
+	return Scene->Builds;
+}
+
 void SDroneUi::Tick(const FGeometry&, const double Now, const float)
 {
 	Model->Tick(Now);
+	if (!Model->UsesPad())
+	{
+		PadStick = FVector2D::ZeroVector;
+	}
 	Model->PadStick(PadStick, Now);
 	if (Shown != Model->Revision())
 	{
 		Rebuild();
 		// Slate a déjà mesuré cette image : sans cela, les nouveaux textes auraient une taille nulle pendant une image.
 		SlatePrepass(GetTickSpaceGeometry().Scale);
+	}
+	else if (Model->IsLoading())
+	{
+		VerdictDetail->SetText(FText::FromString(Model->Verdict().Detail));
 	}
 	Front->SetRenderOpacity(ScreenSince < 0 ? 1 : FMath::Clamp((Now - ScreenSince) / ScreenSeconds, 0.0, 1.0));
 }
