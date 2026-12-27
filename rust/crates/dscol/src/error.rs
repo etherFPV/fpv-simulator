@@ -22,6 +22,8 @@ pub enum DscolError {
         /// Objets en cause, par identifiant croissant.
         objects: Vec<u64>,
         count: usize,
+        /// Côté de l'endroit compté.
+        size_cm: u32,
     },
     /// Contrôle interrompu : beaucoup de très grands objets se croisent partout.
     TooLong,
@@ -45,10 +47,13 @@ impl fmt::Display for DscolError {
             Self::HashMismatch => write!(f, "fichier .dscol abîmé : empreinte fausse"),
             Self::BadLayout => write!(f, "fichier .dscol mal formé : octets inattendus"),
             Self::Invalid { field, reason } => write!(f, "décor refusé : {field} {reason}"),
-            Self::TooDense { objects, count } => write!(
+            Self::TooDense {
+                objects,
+                count,
+                size_cm,
+            } => write!(
                 f,
-                "décor trop fin pour les collisions : {count} triangles ou câbles dans {} cm (objets {objects:x?})",
-                100.0 * crate::cost::CELL_M
+                "décor trop fin pour les collisions : {count} triangles ou câbles dans {size_cm} cm (objets {objects:x?})"
             ),
             Self::TooLong => write!(
                 f,
