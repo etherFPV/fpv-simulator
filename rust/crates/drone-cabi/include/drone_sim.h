@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 2
+#define DS_API_VERSION 3
 
 #define DS_OK 0
 
@@ -486,6 +486,10 @@ typedef struct DsApi {
                        const char *course,
                        char *error,
                        uintptr_t error_len);
+  /*
+   Explique `arming_blocks` au pilote. Rend la longueur du texte complet, sans le zéro final.
+   */
+  uintptr_t (*arming_reasons)(uint32_t blocks, char *buf, uintptr_t len);
 } DsApi;
 
 #ifdef __cplusplus

@@ -8,6 +8,7 @@
 #include "DronePawn.generated.h"
 
 class UCameraComponent;
+class UDroneSoundComponent;
 class UDroneSimSubsystem;
 
 /** Drone affiché : suit la simulation, sans physique Unreal. Porte la caméra FPV. */
@@ -35,6 +36,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UCameraComponent> Camera;
+
+	UPROPERTY()
+	TObjectPtr<UDroneSoundComponent> Sound;
 
 	int32 Frames = 0;
 	double Throttle = 0;

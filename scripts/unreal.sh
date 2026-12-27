@@ -35,13 +35,15 @@ case "${1:-}" in
     rm -f "$J"/*.png "$J/journal.txt"
     ISOLER=("$RACINE/scripts/isoler.sh")
     # Tests du plugin et vol, en même temps. Réseau isolé : le cache d'Unreal doit être un dossier local.
-    COMMUN=(-unattended -nosplash -nosound -stdout -FullStdOutLogOutput '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$J/ddc")
-    (lancer "${COMMUN[@]}" -nullrhi -ExecCmds="Automation RunTests DroneSim;Quit" -abslog="$J/tests-ue.txt" >"$J/tests.txt" 2>&1 || true) &
-    lancer "$CARTE" -game -windowed -ResX=1280 -ResY=720 -DroneDemo "-DroneCapture=$J/vol.png" "${COMMUN[@]}" "${@:2}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    COMMUN=(-unattended -nosplash -stdout -FullStdOutLogOutput '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$J/ddc")
+    (lancer "${COMMUN[@]}" -nosound -nullrhi -ExecCmds="Automation RunTests DroneSim;Quit" -abslog="$J/tests-ue.txt" >"$J/tests.txt" 2>&1 || true) &
+    # Carte son factice : le son est calculé, mais personne ne l'entend.
+    SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1280 -ResY=720 -DroneDemo "-DroneCapture=$J/vol.png" "${COMMUN[@]}" "${@:2}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
     # Portique passé, mur touché, et choc à moins de 1 cm de la surface visible.
     grep -aq 'Result={Success}.*Conversions' "$J/tests.txt" && grep -aq 'Result={Success}.*Triangles' "$J/tests.txt" &&
+      grep -aq 'Result={Success}.*Son' "$J/tests.txt" && grep -aqE 'DRONESIM_SON secondes=[0-9]{2}.* crete=0\.[0-9]*[1-9]' "$J/journal.txt" &&
       [ -s "$J/vol.png" ] && grep -aq 'LogDroneSim.*Portique 1' "$J/journal.txt" &&
       grep -ao 'DRONESIM_CHOC.*' "$J/journal.txt" |
       awk '{ sub(/.*ecart_cm=/, ""); n++; if ($0 + 0 > 1) mauvais++ } END { exit !(n && !mauvais) }' ||

@@ -9,6 +9,7 @@
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSound.h"
 #include "Engine/Canvas.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -38,6 +39,8 @@ ADronePawn::ADronePawn()
 	Camera->SetupAttachment(RootComponent);
 	Camera->SetRelativeLocation(FVector(5, 0, 3));
 	Camera->bUsePawnControlRotation = false;
+	Sound = CreateDefaultSubobject<UDroneSoundComponent>(TEXT("Son"));
+	Sound->SetupAttachment(RootComponent);
 	AutoPossessPlayer = EAutoReceiveInput::Player0;
 }
 
@@ -77,6 +80,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 	{
 		const DsSeatState& S = Sim->GetState();
 		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
+		Sound->Follow(S);
 	}
 }
 
@@ -214,6 +218,16 @@ void ADroneOsd::DrawHUD()
 		: S.armed ? TEXT("")
 		: S.arming_blocks ? TEXT("PAS PRÊT") : TEXT("PRÊT À ARMER");
 	Write(Status, 0.5f, 0.75f);
+	if (S.has_report)
+	{
+		Write(FString::Printf(TEXT("%s   %s"), S.armed ? TEXT("ARMÉ") : TEXT("DÉSARMÉ"), S.angle_mode ? TEXT("ANGLE") : TEXT("ACRO")), 0.5f, 0.90f);
+		if (!S.armed && S.arming_blocks)
+		{
+			char Why[512] = {};
+			DroneSim::Api()->arming_reasons(S.arming_blocks, Why, sizeof(Why));
+			Write(UTF8_TO_TCHAR(Why), 0.5f, 0.81f);
+		}
+	}
 	Write(Alerts[FMath::Min(S.battery_alert, 3u)], 0.5f, 0.60f, FColor::Red);
 }
 
