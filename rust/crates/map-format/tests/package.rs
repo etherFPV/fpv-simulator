@@ -133,6 +133,8 @@ fn shipped_maps_keep_their_bytes() {
     let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join(maps);
     for name in ["anneau-10/1.0.0", "bando/1.1.0", "piece/1.1.0"] {
         let p = Package::read(&maps.join(format!("{name}.dsmap"))).unwrap();
+        // Ces deux parcours ont été corrigés pour passer le contrôle.
+        assert_eq!(p.report.is_some(), !name.starts_with("anneau"), "{name}");
         let again = match p.report.clone() {
             Some(r) => Package::validated(p.origin.clone(), &p.scene, &p.course, &p.objects, r),
             None => Package::new(p.origin.clone(), &p.scene, &p.course, &p.objects),
