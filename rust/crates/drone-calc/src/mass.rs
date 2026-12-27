@@ -32,10 +32,7 @@ pub fn part_mass(p: &Part) -> Result<Quantity, CalcError> {
             src: Src::combine([n.src, c.src]),
             sigma: 0.15,
         }),
-        _ => Err(CalcError {
-            what: p.id.to_string(),
-            reason: "mass_kg absente, et aucune règle ne la remplace".into(),
-        }),
+        _ => Err(CalcError::missing(p, "mass_kg")),
     }
 }
 
@@ -60,11 +57,13 @@ pub fn misc(a: &Assembly) -> Result<Option<Misc>, CalcError> {
     let parts: f64 = same.values().map(|q| q.v).sum();
     if parts > published.v {
         return Err(CalcError {
+            code: "MASS",
             what: "masse publiée".into(),
             reason: format!(
                 "{:.4} kg, moins que la somme des pièces, {parts:.4} kg",
                 published.v
             ),
+            suggest: None,
         });
     }
     let line = |(id, q): (&PartId, Quantity)| MiscPart {
