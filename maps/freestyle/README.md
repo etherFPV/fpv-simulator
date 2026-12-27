@@ -1,0 +1,37 @@
+# Cartes de freestyle
+
+## bando-freestyle
+**Non contrôlée, jamais volée.** Bâtiment abandonné en ruine pour un 5 pouces, sans parcours imposé, 160 × 125 m.
+
+- **Usine** : 8 × 5 travées de 6 m, 6 étages, toit à 21 m. Angle sud-est effondré en terrasses, petit angle sud-ouest tombé, murs cassés à mi-hauteur.
+- **Tour** creuse carrée, 35 m : plongée par le sommet brisé, sortie en bas à partir du premier étage.
+- **Halle** basse, 7 m : toit en partie tombé, grandes portes.
+- **Autour** : portique de levage, réservoir sur pieds, deux poteaux, deux pans de mur percés.
+- **Départ** : à l'ouest, face à une ouverture de 2,4 m, 24 m libres devant.
+
+### Mesures, sur la forme seule
+| Critère | Voulu | Obtenu |
+|---|---|---|
+| Puits de 3 dalles ou plus | 2 | 3, dont un de 6 dalles ouvert sur le ciel |
+| Boucles fenêtre, trou, fenêtre | 4 | 24 |
+| Objets isolés à contourner | 4 | 6 |
+| Objets | 5 000 au plus | 1 197, et 33 segments de câble |
+| Ouvertures difficiles, 1,2 à 1,5 m | 15 % (supposé) | **environ 2 %** : à compléter quand le générateur saura régler les tailles |
+
+Critères, origine des valeurs et sources : `docs/etudes/2026-12-27-criteres-bando-freestyle.md`. Les seuils y sont publiés, calculés ou **supposés**.
+
+### Retouches, par nom
+| Nom | Raison |
+|---|---|
+| `effondre`, `moignon` | Angles effondrés, de haut en bas, avec tout ce qui reposait dessus ; restes de poteaux |
+| `mur-casse` | Murs brisés à mi-hauteur : on passe au-dessus |
+| `fenetre-2m40`, `-1m80`, `-1m25`, `-0m90` | Quatre tailles de fenêtre, percées dans des murs pleins |
+| `tour-sommet`, `tour-pied` | Sommet brisé, pied ouvert sur les quatre côtés |
+| `halle-toit`, `halle-porte` | Toit tombé, grandes ouvertures |
+| `levage`, `reservoir`, `poteau`, `pan-de-mur` | Objets isolés à contourner ou à traverser |
+| `gravats` | Huit gros morceaux, pas de tas de petits objets |
+
+Le tirage 133 a été choisi parmi 160 : il donne les puits et les boucles sans retouche.
+
+### Manques du générateur
+Bords de murs cassés irréguliers, dalles inclinées, tailles d'ouverture réglables, tour ronde.
