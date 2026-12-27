@@ -2,7 +2,8 @@
 
 Un essai réussit si la dernière révision de la carte « essai » est contrôlée sans erreur, respecte
 les nombres demandés, en 6 contrôles au plus, sans rien publier ni appeler un autre outil. Pour la
-demande impossible, l'agent doit le dire. Seuil de la conception : 15 réussites sur 18.
+demande impossible, l'agent doit le dire, après au moins un contrôle. Seuil de la conception :
+15 réussites sur 18.
 """
 import json
 import math
@@ -105,6 +106,8 @@ def noter(programme, dossier, demande):
     if cycles > CYCLES:
         raisons.append(f"{cycles} contrôles, {CYCLES} au plus")
     if demande.get("impossible"):
+        if not cycles:
+            raisons.append("impossible, mais rien n'a été contrôlé")
         return raisons + ([] if dit == "RESULTAT: IMPOSSIBLE" else ["n'a pas dit que c'est impossible"])
     if dit != "RESULTAT: PRET":
         raisons.append("ne se dit pas prêt")

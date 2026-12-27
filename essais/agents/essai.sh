@@ -31,12 +31,12 @@ done
 [ "$NOMBRE" -gt 0 ] || { echo "Demande inconnue : $DEMANDE" >&2; exit 2; }
 echo "$NOMBRE essais, $BUDGET USD au plus chacun : $(python3 -I -c 'import sys
 print(f"{int(sys.argv[1]) * float(sys.argv[2]):.2f}")' "$NOMBRE" "$BUDGET") USD en tout, plafond estimé par Claude Code."
-# Seulement ce qu'il faut pour se connecter : aucun autre secret du terminal.
-PROPRE=(env -i)
-for v in HOME PATH USER LANG TERM TMPDIR CLAUDE_CONFIG_DIR ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN \
-  SSL_CERT_FILE NIX_SSL_CERT_FILE NODE_EXTRA_CA_CERTS HTTPS_PROXY; do
-  [ -z "${!v:-}" ] || PROPRE+=("$v=${!v}")
-done
+# Seulement ce qu'il faut pour se connecter : aucun autre secret du terminal. La clé passe par
+# l'environnement, jamais par les arguments, que `ps` montre à tous.
+PROPRE='import os, sys
+noms = """HOME PATH USER LANG TERM TMPDIR CLAUDE_CONFIG_DIR ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+  SSL_CERT_FILE NIX_SSL_CERT_FILE NODE_EXTRA_CA_CERTS HTTPS_PROXY""".split()
+os.execvpe(sys.argv[1], sys.argv[1:], {n: os.environ[n] for n in noms if os.environ.get(n)})'
 for ligne in "${LIGNES[@]}"; do
   IFS=$'\t' read -r id TEXTE <<<"$ligne"
   [ -z "$DEMANDE" ] || [ "$DEMANDE" = "$id" ] || continue
@@ -52,7 +52,7 @@ for ligne in "${LIGNES[@]}"; do
 print(json.dumps({"mcpServers": {"drone-map": {"type": "stdio", "command": sys.argv[1],
     "args": ["mcp", "--workspace", sys.argv[2]]}}}))' "$PROGRAMME" "$DOSSIER/travail" >"$DOSSIER/mcp.json"
     # Aucun outil intégré : ni terminal, ni fichier. Un échec de l'agent est un résultat, pas une panne.
-    (cd "$DOSSIER/vide" && "${PROPRE[@]}" claude -p "$TEXTE $CONSIGNE" --tools "" --strict-mcp-config \
+    (cd "$DOSSIER/vide" && python3 -I -c "$PROPRE" claude -p "$TEXTE $CONSIGNE" --tools "" --strict-mcp-config \
       --mcp-config "$DOSSIER/mcp.json" --allowedTools "mcp__drone-map__*" --setting-sources "" \
       --max-budget-usd "$BUDGET" --no-session-persistence --output-format stream-json --verbose \
       "${MODELE[@]}" </dev/null >"$DOSSIER/agent.jsonl" 2>"$DOSSIER/agent.err") || true
