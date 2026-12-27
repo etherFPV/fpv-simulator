@@ -11,11 +11,14 @@ repository = "https://github.com/etherFPV/fpv-simulator"
 publish = false
 
 [workspace.dependencies]
+arrayvec = { version = "0.7", default-features = false }
 blake3 = "1.8"
+dscol = { path = "crates/dscol" }
 evdev = "0.13"
 glam = "0.33"
 libc = "0.2"
 rand_chacha = "0.10"
+parry3d-f64 = { version = "0.31.1", default-features = false, features = ["required-features", "std", "alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

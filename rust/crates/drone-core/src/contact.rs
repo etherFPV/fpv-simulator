@@ -26,6 +26,8 @@ pub struct Impact {
     pub speed: f64,
     /// Impulsion normale, N·s.
     pub impulse: f64,
+    /// Objet touché ; 0 pour le sol plan.
+    pub object_id: u64,
 }
 
 /// Points du corps qui peuvent toucher un plan : coins des boîtes, bord des hélices.
@@ -56,6 +58,7 @@ pub(crate) struct Contact {
     pub gap: f64,
     pub restitution: f64,
     pub friction: f64,
+    pub object_id: u64,
 }
 
 /// Nombre de points résolus ensemble.
@@ -75,6 +78,7 @@ impl Contacts {
             gap: f64::INFINITY,
             restitution: 0.0,
             friction: 0.0,
+            object_id: 0,
         };
         Self {
             items: [none; MAX_CONTACTS],
@@ -170,6 +174,7 @@ pub(crate) fn solve(
         normal: contacts[i].normal,
         speed: approach[i],
         impulse: normal.iter().sum(),
+        object_id: contacts[i].object_id,
     });
     let deepest = contacts.iter().min_by(|a, b| a.gap.total_cmp(&b.gap));
     let push = deepest.map_or(DVec3::ZERO, |c| {

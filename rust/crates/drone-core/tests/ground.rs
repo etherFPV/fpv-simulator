@@ -4,9 +4,7 @@ use drone_params::DroneParams;
 use glam::{DMat3, DQuat, DVec3, dvec3};
 
 const G: f64 = 9.80665;
-const FLOOR: World = World {
-    ground_z: Some(0.0),
-};
+const FLOOR: World = World::flat(0.0);
 
 fn params() -> DroneParams {
     DroneParams::from_toml(include_str!("../../../../config/drones/5inch-6s.toml")).unwrap()

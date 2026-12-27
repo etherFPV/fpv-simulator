@@ -1,7 +1,9 @@
+use crate::collide;
 use crate::contact::{
     self, Contact, Contacts, FRICTION, Impact, Motion, RESTITUTION, contact_points,
 };
-use crate::state::{DELAY_SLOTS, Inputs, State, World, inertia, rotor_momentum};
+use crate::state::{DELAY_SLOTS, Inputs, State, inertia, rotor_momentum};
+use crate::world::{Ground, World};
 use drone_params::DroneParams;
 use drone_power::{Air, advance_omega, loads, solve_bus};
 use glam::{DMat3, DQuat, DVec3, dvec3};
@@ -78,9 +80,25 @@ pub fn step(s: &mut State, p: &DroneParams, input: &Inputs, world: &World, dt: f
         impact: None,
         battery_collapsed: bus.collapsed,
     };
-    let contacts = near_ground(s, p, world, dt);
+    let w = inv_inertia * (to_body * l_mid - rotor_momentum(p, &omega_mid));
+    if let Ground::Scene(fixed) = &world.ground {
+        let free = Motion {
+            velocity: 0.5 * (velocity + s.velocity),
+            spin: s.attitude * w,
+        };
+        let before = s.velocity;
+        if let Some(impact) = collide::advance(s, p, fixed, free, dt) {
+            report.impact = impact;
+            s.specific_force += to_body * (s.velocity - before) / dt;
+            s.angular_accel = (s.omega_body(p) - w0) / dt;
+            return report;
+        }
+    }
+    let contacts = match world.ground {
+        Ground::Flat(z) => near_ground(s, p, z, dt),
+        _ => Contacts::new(),
+    };
     if contacts.as_slice().is_empty() {
-        let w = inv_inertia * (to_body * l_mid - rotor_momentum(p, &omega_mid));
         s.attitude = (s.attitude * DQuat::from_scaled_axis(w * dt)).normalize();
         // Position exacte quand l'accélération est constante.
         s.position += 0.5 * dt * (velocity + s.velocity);
@@ -113,11 +131,8 @@ pub fn step(s: &mut State, p: &DroneParams, input: &Inputs, world: &World, dt: f
 }
 
 /// Points du drone qui peuvent atteindre le sol pendant ce sous-pas.
-fn near_ground(s: &State, p: &DroneParams, world: &World, dt: f64) -> Contacts {
+fn near_ground(s: &State, p: &DroneParams, ground: f64, dt: f64) -> Contacts {
     let mut near = Contacts::new();
-    let Some(ground) = world.ground_z else {
-        return near;
-    };
     // Aucun point n'est à plus d'un mètre et demi du centre de gravité.
     let height = s.position.z - ground;
     if height > 1.5 + s.velocity.length() * dt {
@@ -134,6 +149,7 @@ fn near_ground(s: &State, p: &DroneParams, world: &World, dt: f64) -> Contacts {
                 gap,
                 restitution: RESTITUTION,
                 friction: FRICTION,
+                object_id: 0,
             });
         }
     }

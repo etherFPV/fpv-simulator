@@ -2,16 +2,26 @@
 //!
 //! Unités SI. Monde ENU (X est, Y nord, Z haut), corps FLU (X avant, Y gauche, Z haut),
 //! quaternion corps vers monde. Mêmes entrées, mêmes sorties, au bit près sur une machine.
+mod collide;
 mod contact;
+mod nearby;
+mod part;
+mod piece;
 mod sensors;
 mod state;
 mod step;
+mod sweep;
+#[cfg(test)]
+mod test_util;
+mod touch;
+mod world;
 
 pub use contact::{Impact, contact_points};
 pub use drone_power::MachCurve;
 pub use sensors::{SensorFrame, SensorNoise, Sensors};
-pub use state::{Environment, Inputs, State, World};
+pub use state::{Environment, Inputs, State};
 pub use step::{StepReport, step};
+pub use world::{World, WorldError};
 
 /// Durée d'un sous-pas ; quatre par paquet envoyé à Betaflight.
 pub const SUBSTEP_S: f64 = 2.5e-4;
