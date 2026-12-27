@@ -32,7 +32,7 @@ Essais faits sur `main` (53e8599), sans changer le code.
 
 | Décision | Raison | Si c'est faux |
 |---|---|---|
-| **Vol libre : Réaliste par défaut.** Remplace le choix « Simplifié » de la conception, sections 7 et 13, à la demande de l'utilisateur. Course et leçons restent Désactivé ; Simplifié reste disponible | Demande du 27/12/2026 | Une constante dans `DroneSimSubsystem.cpp` |
+| **Vol libre : Réaliste par défaut.** Remplace le choix « Simplifié » de la conception, sections 7 et 13, à la demande de l'utilisateur. Course et leçons restent Désactivé ; Simplifié reste disponible | Demande du 27/12/2026 | `FDroneUiModel::Follow` et `UDroneSimSubsystem::Launch` |
 | Défauts des rotors dans `drone_core::Faults`, donnés à un nouveau `step_faulty` ; `step` et `step_touching` ne changent pas | Désactivé et Simplifié identiques au bit près | Une fonction |
 | L'angle des hélices vit dans `Faults`, pas dans `State` | `State` et ses 130 mots ne bougent pas : aucun journal existant ne change | Déplacer quatre nombres |
 | Le balourd est l'opposé de la variation de quantité de mouvement de la masse décalée, pas une force `m·r·Ω²` posée dans le corps | [Mesuré] La force simple faisait dériver un drone libre de 0,5 m/s en 10 s et créait de l'énergie ; la nouvelle forme ne dérive pas | `Faults::shake` |
@@ -76,7 +76,7 @@ Toutes étiquetées « estimées, non calées ». Aucun seuil n'a été réglé 
 
 ### Tâche 4 : rejeu, coût, jeu
 - [x] Reprise à chaque pas d'un choc réaliste ; aucune allocation ; coût par pas.
-- [x] Unreal : Réaliste en vol libre, messages par pièce, vol d'essai avec courbe de chute.
+- [x] Unreal : Réaliste en vol libre et dans les menus (Désactivés, Simplifiés, Réalistes), messages par pièce, vol d'essai avec courbe de chute.
 
 ## Mesures avec le vrai Betaflight (27/12/2026)
 
@@ -89,6 +89,13 @@ Drone 5 pouces du jeu (« non calé »), mode Angle, stationnaire à 25 m, gaz r
 | 8 % d'un bout de pale | Le stationnaire tient : inclinaison 0,1°, rotation moyenne 0,11 rad/s, 0,6 m perdus en 4 s |
 | Réglage Simplifié, hélice « perdue » | Reste à plat (1,4°) et pilotable, perd 6 m en 3 s à gaz fixes |
 | Après la chute | Désarmé : régimes nuls, déplacement nul au bit près sur 1,5 s. Avant cela, le drone finit de se poser (2,5 mm en 1,5 s sous le seuil « immobile ») |
+
+**Dans le jeu** (`scripts/unreal.sh essai-chute`, courbe `travail/unreal-chute/chute.csv`, vol automatique contre le mur d'essai) [Mesuré] :
+
+| Vitesse au mur | Dégâts | Ce que fait le drone |
+|---|---|---|
+| 4,8 m/s (vol d'essai ordinaire) | Une pale sur trois perdue à chaque hélice avant, 11 % d'une autre | Tient en l'air contre le mur : Betaflight fait tourner plus vite les deux hélices abîmées (1 300 contre 1 100 rad/s). Il ne tombe pas |
+| 14,6 m/s (`-DroneDemoTangage=0.8`) | Les deux hélices avant perdues, deux arbres faussés, sangle entamée à 9 % | Bascule nez contre le mur en 0,3 s (90°), puis glisse jusqu'au sol en 3 s, poussé contre le mur par les deux moteurs arrière |
 
 **Écart avec la valeur publiée** (plus de 20 rad/s en lacet, conception section 9) : cette valeur vient d'un contrôleur spécial qui abandonne le cap pour tenir l'altitude sur trois hélices. Betaflight fait le choix inverse : il garde le cap en baissant les deux moteurs de même sens, donc le lacet reste lent et le drone tombe. À plein gaz il n'a plus de marge et le drone culbute. Ce n'est pas un calage : les rotations du 5 pouces restent « non calées ».
 
