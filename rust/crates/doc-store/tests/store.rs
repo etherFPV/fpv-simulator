@@ -1,6 +1,6 @@
 use doc_store::{Store, StoreError};
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -173,5 +173,50 @@ fn the_last_possible_revision_is_kept() {
     fs::write(dir.join(format!("a/rev/{}.json", u32::MAX)), "fin").unwrap();
     assert!(store.commit("a", u32::MAX, b"suite", "").is_err());
     assert_eq!(store.head("a").unwrap(), u32::MAX);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Un nom que ce programme n'écrit jamais ne devient pas la dernière révision.
+#[test]
+fn a_foreign_file_is_not_a_revision() {
+    let dir = folder("etranger");
+    let store = Store::open(&dir).unwrap();
+    store.create("a", b"un", "").unwrap();
+    for name in ["7.json", "+00009.json", "0000008.json", "copie.json"] {
+        fs::write(dir.join("a/rev").join(name), "x").unwrap();
+    }
+    assert_eq!(store.head("a").unwrap(), 1);
+    assert_eq!(store.commit("a", 1, b"deux", "").unwrap(), 2);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_protected_folder_is_named_not_forgotten() {
+    let dir = folder("protege");
+    let store = Store::open(&dir).unwrap();
+    store.create("a", b"un", "").unwrap();
+    let rights = |mode| fs::set_permissions(dir.join("a"), fs::Permissions::from_mode(mode));
+    rights(0o000).unwrap();
+    let (head, list) = (store.head("a"), store.list());
+    rights(0o700).unwrap();
+    assert!(matches!(head, Err(StoreError::Io(..))), "{head:?}");
+    assert!(matches!(list, Err(StoreError::Io(..))), "{list:?}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_reader_never_sees_half_a_revision() {
+    let dir = folder("moitie");
+    let store = Store::open(&dir).unwrap();
+    let bytes = vec![b'x'; 1 << 20];
+    store.create("a", &bytes, "").unwrap();
+    std::thread::scope(|s| {
+        let writer = s.spawn(|| (1..20).for_each(|k| drop(store.commit("a", k, &bytes, ""))));
+        while !writer.is_finished() {
+            let head = store.head("a").unwrap();
+            assert_eq!(store.read("a", head).unwrap().len(), bytes.len());
+        }
+    });
+    assert_eq!(store.head("a").unwrap(), 20);
     fs::remove_dir_all(dir).unwrap();
 }

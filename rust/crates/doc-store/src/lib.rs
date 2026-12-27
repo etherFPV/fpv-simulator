@@ -74,13 +74,8 @@ impl Store {
     /// Numéro de la dernière révision.
     pub fn head(&self, id: &str) -> Result<u32, StoreError> {
         let dir = self.dir(id)?;
-        let missing = || StoreError::NotFound(id.into());
-        if fs::symlink_metadata(&dir).is_err() {
-            return Err(missing());
-        }
-        real_dir(&dir)?;
         match last(&dir)? {
-            0 => Err(missing()),
+            0 => Err(StoreError::NotFound(id.into())),
             head => Ok(head),
         }
     }
@@ -99,12 +94,17 @@ impl Store {
         Ok(bytes)
     }
 
-    /// Documents ayant au moins une révision, par ordre alphabétique.
+    /// Documents ayant au moins une révision, par ordre alphabétique. Un dossier illisible est
+    /// une erreur : son document ne doit pas sembler perdu.
     pub fn list(&self) -> Result<Vec<String>, StoreError> {
-        let mut ids: Vec<_> = names(&self.root)?
-            .into_iter()
-            .filter(|id| self.head(id).is_ok())
-            .collect();
+        let mut ids = vec![];
+        for id in names(&self.root)? {
+            match self.head(&id) {
+                Ok(_) => ids.push(id),
+                Err(e @ StoreError::Io(..)) => return Err(e),
+                Err(_) => {}
+            }
+        }
         ids.sort_unstable();
         Ok(ids)
     }
@@ -208,16 +208,21 @@ fn rev_path(dir: &Path, rev: u32) -> PathBuf {
     dir.join(format!("rev/{rev:06}.json"))
 }
 
-/// Dernière révision, ou 0.
+/// Dernière révision, ou 0. Un nom que [`rev_path`] n'écrirait pas est ignoré.
 fn last(dir: &Path) -> Result<u32, StoreError> {
     let folder = dir.join("rev");
-    if fs::symlink_metadata(&folder).is_err() {
-        return Ok(0);
+    for d in [dir, &folder] {
+        match real_dir(d) {
+            Err(StoreError::Io(_, e)) if e.kind() == ErrorKind::NotFound => return Ok(0),
+            other => other?,
+        }
     }
-    real_dir(&folder)?;
-    let numbers = names(&folder)?;
-    let numbers = numbers.iter().filter_map(|n| n.strip_suffix(".json"));
-    Ok(numbers.filter_map(|n| n.parse().ok()).max().unwrap_or(0))
+    let number = |name: String| {
+        let rev = name.strip_suffix(".json")?.parse().ok()?;
+        rev_path(dir, rev).ends_with(&name).then_some(rev)
+    };
+    let numbers = names(&folder)?.into_iter().filter_map(number);
+    Ok(numbers.max().unwrap_or(0))
 }
 
 /// Noms lisibles d'un dossier.
