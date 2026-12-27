@@ -48,6 +48,8 @@ pub enum OwnerRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResumeBlock {
     NoDevice,
+    /// Après un débranchement, l'interrupteur d'armement doit être baissé.
+    ArmSwitch,
     /// Gaz à remettre où ils étaient.
     Throttle,
     /// Roulis, tangage ou lacet hors du centre : le drone repartirait penché.
@@ -272,6 +274,9 @@ impl Mapper {
         };
         let aligned = match self.held {
             Some(held) => held[THROTTLE].abs_diff(pilot[THROTTLE]) <= THROTTLE_ALIGN_US,
+            None if self.lost && pilot[ARM_CHANNEL] != 1000 => {
+                return Some(ResumeBlock::ArmSwitch);
+            }
             // Le débranchement a désarmé : les gaz d'avant n'ont plus de sens.
             None if self.lost => pilot[THROTTLE] <= THROTTLE_LOW_US,
             None => return None,

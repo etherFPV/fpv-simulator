@@ -434,3 +434,143 @@ fn rolling_left_for_long_skips_a_single_step() {
     assert_eq!(hold(&mut wizard, 1030, 0.1), WizardStep::PauseOn);
     assert_eq!(hold(&mut wizard, 2020, 5.0), WizardStep::RespawnOn);
 }
+
+/// Étape d'armement, repos pris avec ces boutons enfoncés et l'axe 6 à `arm`.
+fn until_arm_with(arm: i32, buttons: &[u16]) -> (CalibrationWizard, RawState) {
+    let mut rest = odd_radio_rest();
+    rest.set_axis(6, arm);
+    buttons.iter().for_each(|&b| rest.set_button(b, true));
+    let mut wizard = wizard_for(&radio());
+    until_controls(&mut wizard, &rest);
+    for (axis, value) in [(0, 2000), (1, 2010), (3, 2030), (2, 30)] {
+        show(&mut wizard, &rest, &[(0, 2000), (axis, value)]);
+        wizard.confirm().unwrap();
+    }
+    show(&mut wizard, &rest, &[]);
+    (wizard, rest)
+}
+
+/// Position d'un interrupteur : son axe 6, et le seul de ses boutons qui est enfoncé.
+fn turn(wizard: &mut CalibrationWizard, rest: &RawState, axis: i32, button: Option<u16>) {
+    let mut raw = *rest;
+    raw.set_axis(6, axis);
+    (0x130..0x133).for_each(|b| raw.set_button(b, Some(b) == button));
+    wizard.observe(&raw);
+}
+
+/// Beaucoup de radios donnent un bouton par position : l'un se relâche quand l'autre s'enfonce.
+#[test]
+fn a_switch_with_one_button_per_position_can_arm() {
+    let (a, b, c) = (Some(0x130), Some(0x131), Some(0x132));
+    for positions in [&[b][..], &[b, c], &[None, c]] {
+        let (mut wizard, rest) = until_arm_with(0, &[0x130]);
+        for &position in positions {
+            turn(&mut wizard, &rest, 0, position);
+        }
+        assert_eq!(wizard.confirm(), Ok(WizardStep::AngleOn), "{positions:?}");
+        // Resté là, ou désarmé, il ne devient pas l'interrupteur du mode Angle.
+        assert_eq!(wizard.confirm(), Ok(WizardStep::PauseOn));
+        turn(&mut wizard, &rest, 0, a);
+        while wizard.confirm().unwrap() != WizardStep::Done {}
+        let cal = wizard.calibration().unwrap();
+        let button = positions.last().unwrap().unwrap();
+        assert_eq!(cal.arm, Switch::Button { button });
+        assert_eq!(cal.aux, default_calibration(&radio()).unwrap().aux);
+    }
+}
+
+/// Un seul interrupteur peut bouger un axe et des boutons : l'axe est retenu, son sens se vérifie.
+#[test]
+fn a_switch_that_moves_an_axis_and_buttons_can_arm() {
+    let (a, b, c) = (Some(0x130), Some(0x131), Some(0x132));
+    let high = (2047, c);
+    for positions in [
+        &[high][..],
+        &[(1024, b), high],
+        &[(1024, None), high],
+        &[(1024, b), high, (0, a), high],
+    ] {
+        let (mut wizard, rest) = until_arm_with(0, &[0x130]);
+        for &(axis, button) in positions {
+            turn(&mut wizard, &rest, axis, button);
+        }
+        assert_eq!(wizard.confirm(), Ok(WizardStep::AngleOn), "{positions:?}");
+        while wizard.confirm().unwrap() != WizardStep::Done {}
+        let cal = wizard.calibration().unwrap();
+        let (axis, off, on) = (6, 0, 2047);
+        assert_eq!(cal.arm, Switch::Axis { axis, off, on });
+        // Son bouton, resté enfoncé, n'a pas été pris pour un autre interrupteur.
+        assert_eq!(cal.aux, default_calibration(&radio()).unwrap().aux);
+        assert_eq!((cal.pause, cal.respawn), (None, None));
+    }
+
+    // Haut au repos : refusé, puis appris à l'endroit.
+    let (mut wizard, rest) = until_arm_with(2047, &[0x132]);
+    turn(&mut wizard, &rest, 0, a);
+    assert_eq!(wizard.confirm(), Err(WizardError::ArmSwitchAlreadyHigh));
+    turn(&mut wizard, &rest, 2047, c);
+    assert_eq!(wizard.confirm(), Ok(WizardStep::AngleOn));
+
+    // Deux commandes actionnées l'une après l'autre restent ambiguës.
+    let (mut wizard, rest) = until_arm_with(0, &[]);
+    turn(&mut wizard, &rest, 2047, None);
+    turn(&mut wizard, &rest, 2047, b);
+    assert_eq!(wizard.confirm(), Err(WizardError::SeveralMovements));
+}
+
+/// Roulis tenu un peu de côté au tout début : le vrai centre est repris, et le dit.
+#[test]
+fn a_rest_taken_off_center_is_taken_again() {
+    let sides = [20, 2020].map(|v| [(0, v), (1, v), (2, v), (3, v)]);
+    let start = |wizard: &mut CalibrationWizard, rest: &RawState| {
+        show(wizard, rest, &[(2, 1250)]);
+        wizard.confirm().unwrap();
+        for side in &sides {
+            show(wizard, rest, side);
+        }
+        show(wizard, rest, &[]);
+    };
+    let rest = odd_radio_rest();
+    let mut wizard = wizard_for(&radio());
+    start(&mut wizard, &rest);
+    let e = wizard.confirm().unwrap_err();
+    assert!(e.to_string().contains("relâchez"), "{e}");
+    assert_eq!(wizard.confirm(), Ok(WizardStep::ThrottleUp));
+
+    // Seul avec sa radio : prévenu, puis l'étalonnage continue, et roulis à gauche passe.
+    let mut wizard = wizard_for(&radio());
+    start(&mut wizard, &rest);
+    let mut time = 0.0;
+    let mut hold = |wizard: &mut CalibrationWizard, axes: &[(u16, i32)]| {
+        show(wizard, &rest, axes);
+        let mut told = 0;
+        for _ in 0..250 {
+            time += 0.01;
+            told += i32::from(wizard.advance(time).is_err());
+        }
+        (told, wizard.step())
+    };
+    assert_eq!(hold(&mut wizard, &[]), (1, WizardStep::ThrottleUp));
+    for (gesture, next) in [
+        ((0, 2000), WizardStep::YawRight),
+        ((1, 2010), WizardStep::PitchForward),
+        ((3, 2030), WizardStep::RollRight),
+        ((2, 30), WizardStep::ArmOn),
+        ((6, 2047), WizardStep::AngleOn),
+    ] {
+        assert_eq!(hold(&mut wizard, &[gesture]), (0, next));
+    }
+    hold(&mut wizard, &[]);
+    assert_eq!(hold(&mut wizard, &[(2, 2020)]), (0, WizardStep::PauseOn));
+
+    // Trop loin pour être repris seul : ne pas rester muet.
+    let mut wizard = wizard_for(&radio());
+    show(&mut wizard, &rest, &[(2, 1600)]);
+    wizard.confirm().unwrap();
+    for side in &sides {
+        show(&mut wizard, &rest, side);
+    }
+    assert_eq!(hold(&mut wizard, &[]), (1, WizardStep::Extremes));
+    assert!(wizard.confirm().is_err());
+    assert_eq!(wizard.confirm(), Ok(WizardStep::ThrottleUp));
+}

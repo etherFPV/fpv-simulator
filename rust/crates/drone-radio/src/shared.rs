@@ -142,6 +142,7 @@ fn encode(status: &RadioStatus, ack: Ack) -> Words {
         Some(ResumeBlock::NoDevice) => 1,
         Some(ResumeBlock::Throttle) => 2,
         Some(ResumeBlock::Sticks) => 3,
+        Some(ResumeBlock::ArmSwitch) => 4,
     };
     rest[0] = (0..)
         .zip(flags)
@@ -213,6 +214,7 @@ fn decode(words: &Words) -> (RadioStatus, Ack) {
             1 => Some(ResumeBlock::NoDevice),
             2 => Some(ResumeBlock::Throttle),
             3 => Some(ResumeBlock::Sticks),
+            4 => Some(ResumeBlock::ArmSwitch),
             _ => None,
         },
         resume_disarms: flag(7),
@@ -271,7 +273,7 @@ mod tests {
                 RadioStatus {
                     owner_refusal: Some(OwnerRefusal::NoDevice),
                     arm_block: Some(ArmBlock::Forced),
-                    resume_block: Some(ResumeBlock::Throttle),
+                    resume_block: Some(ResumeBlock::ArmSwitch),
                     ..full
                 },
                 Ack::default(),

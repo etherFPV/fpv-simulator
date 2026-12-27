@@ -24,6 +24,8 @@ const HIGH: f64 = 0.75;
 /// Immobilité demandée au repos, puis pour chaque geste, en secondes.
 const REST_S: f64 = 2.0;
 const HOLD_S: f64 = 1.0;
+/// Écart, en part de la course, qui montre un repos pris manche mal centré [supposé].
+const OFF_CENTER: f64 = 0.05;
 /// Écart au-delà duquel une seconde commande rend le geste ambigu.
 const DISTURBED: f64 = 0.2;
 
@@ -93,6 +95,8 @@ pub enum WizardError {
     NotEnoughTravel,
     NoMovement,
     SeveralMovements,
+    /// Les manches ne sont pas revenus à leur place du début.
+    SticksNotBack,
     /// Le repos de ce manche est au bord de sa course : reprendre l'assistant au début.
     CenterTooCloseToEdge,
     /// L'interrupteur d'armement était haut au repos, ou sa voie est à l'envers : le basculer
@@ -107,6 +111,9 @@ impl fmt::Display for WizardError {
             Self::NotEnoughTravel => "les quatre axes n'ont pas tous assez bougé",
             Self::NoMovement => "aucun mouvement franc reconnu",
             Self::SeveralMovements => "plusieurs commandes ont bougé, une seule est attendue",
+            Self::SticksNotBack => {
+                "les manches ne sont pas à la même place qu'au début : relâchez-les, gaz en bas, puis validez"
+            }
             Self::CenterTooCloseToEdge => {
                 "ce manche n'était pas au centre au début : recommencez l'étalonnage"
             }
@@ -139,6 +146,11 @@ pub struct CalibrationWizard {
     still: Option<Still>,
     /// Roulis revenu au centre depuis le début de l'étape : à gauche, il peut de nouveau passer.
     roll_centered: bool,
+    /// Commandes hors du repos, et si elles ont toujours bougé d'un même coup.
+    actuated: Vec<(bool, u16)>,
+    together: bool,
+    /// Tout ce que bougent les interrupteurs déjà appris.
+    taken: Vec<(bool, u16)>,
 }
 
 /// Immobilité en cours.
@@ -168,6 +180,9 @@ impl CalibrationWizard {
             doubt: None,
             still: None,
             roll_centered: false,
+            actuated: Vec::new(),
+            together: false,
+            taken: Vec::new(),
         }
     }
 
@@ -182,11 +197,21 @@ impl CalibrationWizard {
 
     /// À appeler à chaque nouvel état brut.
     pub fn observe(&mut self, raw: &RawState) {
-        self.last = Some(*raw);
+        let before = self.last.replace(*raw);
+        let actuated: Vec<_> = self.switches(raw).iter().map(|s| s.control()).collect();
+        if actuated != self.actuated {
+            // Une seconde commande qui s'ajoute sans que rien d'autre ne bouge est à part.
+            let grown = actuated.len() > self.actuated.len();
+            let jumped = before.is_some_and(|b| self.axis_jumped(&b, raw));
+            self.together = self.actuated.is_empty() || (self.together && (!grown || jumped));
+            self.actuated = actuated;
+        }
         if let Some((switch, back)) = self.doubt {
-            let moved = self.moved_switches(raw);
             // Une autre commande a servi depuis : la première n'est plus le dernier geste.
-            let other = moved.iter().any(|m| m.control() != switch.control());
+            let other = match self.pick(&self.moved_switches(raw)) {
+                Ok(found) => found.control() != switch.control(),
+                Err(e) => e == WizardError::SeveralMovements,
+            };
             self.doubt = (!other).then(|| (switch, back || self.at_rest(switch, raw)));
         }
         self.roll_centered |= (1400..=1600).contains(&self.roll_us(raw));
@@ -218,15 +243,18 @@ impl CalibrationWizard {
         let ready = match self.step {
             WizardStep::Done => false,
             WizardStep::Rest => true,
-            WizardStep::Extremes => {
-                self.free_sticks(FULL_TRAVEL).count() >= 4 && self.centered(&raw)
-            }
+            WizardStep::Extremes => self.free_sticks(FULL_TRAVEL).count() >= 4,
             // Le doute demande un vrai choix du pilote.
             WizardStep::ArmOn => self.doubt.is_none(),
             _ => true,
         };
         if !held || !ready || still.refused {
             return Ok(self.step);
+        }
+        if self.step == WizardStep::Extremes && !self.centered(&raw) {
+            // Peut-être un manche encore tenu : prévenir, sans prendre ce repos.
+            self.still.iter_mut().for_each(|s| s.refused = true);
+            return Err(WizardError::SticksNotBack);
         }
         let result = match (self.step.is_optional(), self.find_switch(&raw)) {
             (true, Err(WizardError::NoMovement))
@@ -238,8 +266,8 @@ impl CalibrationWizard {
             _ => self.confirm(),
         };
         match result {
-            // Le geste suivant se tient à son tour.
-            Ok(_) => self.still = None,
+            // Le geste suivant, ou le repos repris, se tient à son tour.
+            Ok(_) | Err(WizardError::SticksNotBack) => self.still = None,
             Err(WizardError::NoMovement) => return Ok(self.step),
             Err(_) => self.still.iter_mut().for_each(|s| s.refused = true),
         }
@@ -271,6 +299,7 @@ impl CalibrationWizard {
                 if self.free_sticks(MIN_TRAVEL).count() < 4 {
                     return Err(WizardError::NotEnoughTravel);
                 }
+                self.retake_rest(&raw)?;
                 WizardStep::ThrottleUp
             }
             WizardStep::ThrottleUp => self.learn_stick(&raw, WizardStep::YawRight)?,
@@ -279,11 +308,15 @@ impl CalibrationWizard {
             WizardStep::RollRight => self.learn_stick(&raw, WizardStep::ArmOn)?,
             WizardStep::ArmOn => {
                 self.arm = Some(self.find_arm(&raw)?);
+                self.take(&raw);
                 WizardStep::AngleOn
             }
             step @ (WizardStep::AngleOn | WizardStep::PauseOn | WizardStep::RespawnOn) => {
                 match self.find_switch(&raw) {
-                    Ok(source) => self.choose(step, source),
+                    Ok(source) => {
+                        self.choose(step, source);
+                        self.take(&raw);
+                    }
                     Err(WizardError::NoMovement) => {}
                     Err(e) => return Err(e),
                 }
@@ -345,6 +378,53 @@ impl CalibrationWizard {
 
     fn deviation(&self, raw: &RawState, code: u16) -> f64 {
         f64::from(raw.axis(code)) - f64::from(self.rest.axis(code))
+    }
+
+    /// Reprend le repos des manches un peu décalés au début : tout le reste en dépend. Deux
+    /// lectures de suite doivent s'accorder. Un écart plus grand est un manche encore tenu ou un
+    /// interrupteur basculé.
+    fn retake_rest(&mut self, raw: &RawState) -> Result<(), WizardError> {
+        let sticks = self.free_sticks(MIN_TRAVEL);
+        let off: Vec<u16> = sticks
+            .filter(|&(code, travel)| {
+                (OFF_CENTER..PUSHED).contains(&(self.deviation(raw, code).abs() / travel))
+            })
+            .map(|(code, _)| code)
+            .collect();
+        for &code in &off {
+            self.rest.set_axis(code, raw.axis(code));
+        }
+        if off.is_empty() {
+            Ok(())
+        } else {
+            Err(WizardError::SticksNotBack)
+        }
+    }
+
+    /// Les autres boutons de l'interrupteur qui vient d'être appris ne serviront pas à part.
+    fn take(&mut self, raw: &RawState) {
+        let moved = self.switches(raw);
+        self.taken.extend(moved.iter().map(|s| s.control()));
+    }
+
+    /// Un axe a-t-il sauté d'une position à une autre, comme le fait un interrupteur ?
+    fn axis_jumped(&self, a: &RawState, b: &RawState) -> bool {
+        self.free_axes().any(|(code, range)| {
+            let gap = f64::from(a.axis(code)) - f64::from(b.axis(code));
+            gap.abs() >= DISTURBED * range
+        })
+    }
+
+    /// La seule commande actionnée. Un interrupteur peut bouger un axe et des boutons d'un même
+    /// coup : l'axe est gardé, car lui seul dit s'il était haut.
+    fn pick(&self, moved: &[Switch]) -> Result<Switch, WizardError> {
+        let axes = moved.iter().filter(|m| matches!(m, Switch::Axis { .. }));
+        match (moved, &axes.collect::<Vec<_>>()[..]) {
+            ([], _) => Err(WizardError::NoMovement),
+            ([found], _) => Ok(*found),
+            (_, [axis]) if self.together => Ok(**axis),
+            _ => Err(WizardError::SeveralMovements),
+        }
     }
 
     fn learn_stick(&mut self, raw: &RawState, next: WizardStep) -> Result<WizardStep, WizardError> {
@@ -417,7 +497,7 @@ impl CalibrationWizard {
                 _ => refused,
             };
         }
-        let found = only(&self.moved_switches(raw))?;
+        let found = self.pick(&self.moved_switches(raw))?;
         if self.was_high(found) {
             self.doubt = Some((found, false));
             return refused;
@@ -439,10 +519,11 @@ impl CalibrationWizard {
         }
     }
 
-    /// Commandes hors de leur position de repos, boutons relâchés compris.
+    /// Commandes hors de leur position de repos. Un bouton relâché ne compte que seul : beaucoup
+    /// d'interrupteurs donnent un bouton par position.
     fn moved_switches(&self, raw: &RawState) -> Vec<Switch> {
         let mut moved = self.switches(raw);
-        if !self.device.is_gamepad() {
+        if moved.is_empty() && !self.device.is_gamepad() {
             let buttons = self.device.buttons.iter().copied();
             let released = buttons.filter(|&b| self.rest.button(b) && !raw.button(b));
             moved.extend(released.map(|button| Switch::Button { button }));
@@ -489,7 +570,7 @@ impl CalibrationWizard {
 
     /// Interrupteur ou bouton actionné, sauf ceux déjà appris.
     fn find_switch(&self, raw: &RawState) -> Result<Switch, WizardError> {
-        only(&self.switches(raw))
+        self.pick(&self.switches(raw))
     }
 
     fn switches(&self, raw: &RawState) -> Vec<Switch> {
@@ -523,15 +604,10 @@ impl CalibrationWizard {
             WizardStep::RespawnOn => [self.arm, angle, self.pause],
             _ => [self.arm, None, None],
         };
-        moved.retain(|m| learned.iter().flatten().all(|l| l.control() != m.control()));
+        moved.retain(|m| {
+            let mut learned = learned.iter().flatten().map(|l| l.control());
+            learned.all(|l| l != m.control()) && !self.taken.contains(&m.control())
+        });
         moved
-    }
-}
-
-fn only(moved: &[Switch]) -> Result<Switch, WizardError> {
-    match *moved {
-        [found] => Ok(found),
-        [] => Err(WizardError::NoMovement),
-        _ => Err(WizardError::SeveralMovements),
     }
 }

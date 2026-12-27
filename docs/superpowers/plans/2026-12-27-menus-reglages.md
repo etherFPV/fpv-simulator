@@ -64,7 +64,7 @@ Après relecture, chacun vu échouer d'abord :
 # Lot B : radio, `drone-radio`
 Fichiers : `src/{calibration,mapper,wizard,device,shared,thread}.rs`, leurs essais ; `drone-headless/src/radio.rs` (débranchement).
 ```rust
-pub enum ResumeBlock { NoDevice, Throttle, Sticks }
+pub enum ResumeBlock { NoDevice, ArmSwitch, Throttle, Sticks }
 impl Mapper { pub fn resume_block(&self) -> Option<ResumeBlock>; pub fn pilot(&self) -> Option<[u16; 16]>; }
 impl ResumeCountdown { pub fn update(&mut self, time_s: f64, block: Option<ResumeBlock>) -> f64; }  // 0 : reprendre
 pub struct RadioStatus { /* … */ pub pilot, pub resume_block, pub pause_presses: u32, pub respawn_presses: u32 }
@@ -89,6 +89,11 @@ Après relecture, chacun vu échouer d'abord (le dernier, en cassant la règle) 
 - [x] `rolling_left_for_long_skips_a_single_step` : retour au centre exigé entre deux étapes passées.
 - [x] `after_unplugging_a_paused_flight_the_sticks_must_be_read_again_centered_and_low`.
 - [x] `lowering_the_arm_switch_while_paused_is_announced` : `RadioStatus::resume_disarms`, à afficher par le lot E avant le décompte.
+- [x] `a_switch_with_one_button_per_position_can_arm` ; `a_switch_that_moves_an_axis_and_buttons_can_arm` : deux ou trois positions ; l'axe est retenu, ses boutons ne servent plus à part.
+- [x] `a_rest_taken_off_center_is_taken_again` : message, puis repos repris manches relâchés.
+- [x] Interrupteur haut après un rebranchement : `ResumeBlock::ArmSwitch` tout de suite.
+
+**Limite connue** : un interrupteur à un bouton par position, armé au repos malgré la consigne, est appris à l'envers : rien dans ses boutons ne dit où est « armé ».
 
 **Limite connue** : `Mapper::set_owner` ne refuse encore que les gaz. Un refus de plus dans `OwnerRefusal` demande un code dans `drone-cabi`, réservé à la météo aujourd'hui. Tant que le lot D n'est pas fait, **le jeu reprend comme avant**.
 

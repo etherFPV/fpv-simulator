@@ -404,6 +404,15 @@ fn after_unplugging_a_paused_flight_the_sticks_must_be_read_again_centered_and_l
         mapper.channels(&raw);
         mapper.resume_block()
     };
+    // Resté haut, l'interrupteur ferait refuser la reprise : le dire tout de suite.
+    assert_eq!(block(0, 1024), Some(ResumeBlock::ArmSwitch));
+    raw.set_axis(4, 0);
+    let mut block = |throttle, roll| {
+        raw.set_axis(2, throttle);
+        raw.set_axis(0, roll);
+        mapper.channels(&raw);
+        mapper.resume_block()
+    };
     // Les gaz d'avant ne valent plus : le drone est désarmé.
     assert_eq!(block(1200, 1024), Some(ResumeBlock::Throttle));
     assert_eq!(block(0, 2047), Some(ResumeBlock::Sticks));
