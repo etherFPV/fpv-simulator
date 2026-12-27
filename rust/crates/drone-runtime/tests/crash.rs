@@ -1,0 +1,343 @@
+//! Après un choc, réglage réaliste : le drone tombe, tourne et s'arrête selon les forces qui
+//! lui restent. Sans Betaflight : commandes fixes. Avec lui : `tests/session.rs`.
+use drone_core::{Environment, Faults, State, World};
+use drone_params::DroneParams;
+use drone_runtime::{Level, Part, Phase, Pose, Sim, SimConfig, TickInput, TickOutput};
+use glam::{DQuat, DVec3, dvec3};
+use std::f64::consts::FRAC_PI_2;
+
+const G: f64 = 9.80665;
+/// Commande qui tient à peu près le stationnaire du 5 pouces d'exemple.
+const HOVER: f32 = 0.26;
+
+fn sim(level: Level, env: Environment) -> Sim {
+    sim_of(level, env, |_| {})
+}
+
+fn sim_of(level: Level, env: Environment, change: impl FnOnce(&mut DroneParams)) -> Sim {
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+    let mut params = DroneParams::from_toml(text).unwrap();
+    change(&mut params);
+    let mut sim = Sim::new(SimConfig {
+        params,
+        world: World::flat(0.0),
+        env,
+        wind: DVec3::ZERO,
+        start: Pose {
+            ground: DVec3::ZERO,
+            yaw: 0.0,
+        },
+        seed: 7,
+        damage: level,
+    });
+    sim.advance(&input(0.0));
+    sim
+}
+
+fn vacuum() -> Environment {
+    Environment {
+        rho: 0.0,
+        ..Environment::default()
+    }
+}
+
+fn input(cmd: f32) -> TickInput {
+    TickInput {
+        motors: Some([cmd; 4]),
+        rc: Some([1000; 16]),
+        estimated_tilt: None,
+    }
+}
+
+fn run(sim: &mut Sim, cmd: f32, steps: usize) -> TickOutput {
+    let i = input(cmd);
+    (0..steps).map(|_| sim.advance(&i)).last().unwrap()
+}
+
+/// En l'air, à plat, rotors au régime du stationnaire.
+fn hovering(sim: &mut Sim, height: f64) {
+    let mut s = State::new(sim.params(), DVec3::Z * height, DQuat::IDENTITY);
+    s.omega = [1063.0; 4];
+    s.set_omega_body(sim.params(), DVec3::ZERO);
+    sim.set_state(s);
+}
+
+fn lose_propeller(sim: &mut Sim, rotor: usize) {
+    (0..3).for_each(|blade| sim.wear_blade(rotor, blade, 1.0));
+}
+
+/// Énergie du drone, rotors compris.
+fn energy(sim: &Sim) -> f64 {
+    let (s, p) = (sim.state(), sim.worn());
+    let w = s.omega_body(p);
+    let i = glam::DMat3::from_cols_array_2d(&p.body.inertia_kg_m2);
+    let rotors = p.rotors.iter().zip(&s.omega);
+    p.body.mass_kg * (0.5 * s.velocity.length_squared() + G * s.position.z)
+        + 0.5 * w.dot(i * w)
+        + rotors.map(|(r, w)| 0.5 * r.j_kg_m2 * w * w).sum::<f64>()
+}
+
+/// Moteurs coupés, sans air : la chute suit exactement la gravité, quel que soit le réglage et
+/// même avec une hélice en moins.
+#[test]
+fn a_free_fall_follows_gravity_exactly() {
+    for level in [Level::Off, Level::Simplified, Level::Realistic] {
+        let mut sim = sim(level, vacuum());
+        let start = State::new(sim.params(), DVec3::Z * 50.0, DQuat::from_rotation_x(0.7));
+        sim.set_state(start);
+        lose_propeller(&mut sim, 2);
+        for k in 1..=2_000 {
+            run(&mut sim, 0.0, 1);
+            let (t, s) = (k as f64 * 1e-3, sim.state());
+            assert!((s.velocity.z + G * t).abs() < 1e-11, "{level:?}, {t} s");
+            assert!((s.position.z - 50.0 + 0.5 * G * t * t).abs() < 1e-11);
+            assert!(s.velocity.truncate().length() == 0.0 && s.attitude == start.attitude);
+        }
+    }
+}
+
+/// Stationnaire, commandes fixes, une hélice perdue : le drone descend et bascule du côté de
+/// l'hélice perdue. Son moteur, sans charge, s'emballe.
+#[test]
+fn a_lost_propeller_tips_and_drops_the_drone() {
+    for rotor in 0..4 {
+        let mut whole = sim(Level::Realistic, Environment::default());
+        let mut hurt = sim(Level::Realistic, Environment::default());
+        for sim in [&mut whole, &mut hurt] {
+            hovering(sim, 20.0);
+        }
+        lose_propeller(&mut hurt, rotor);
+        assert_eq!(hurt.worn().rotors[rotor].prop.kf, 0.0);
+        for sim in [&mut whole, &mut hurt] {
+            run(sim, HOVER, 150);
+        }
+        let (r, s) = (&hurt.params().rotors[rotor], hurt.state());
+        let rate = s.omega_body(hurt.worn());
+        let calm = whole.state().omega_body(whole.worn());
+        assert!(calm.length() < 0.01 && (whole.state().position.z - 20.0).abs() < 0.2);
+        // Poussée en moins à (x, y) : couple (−y, +x) autour du centre.
+        assert!(
+            rate.x * -r.pos_m[1].signum() > 5.0,
+            "rotor {rotor} : {rate}"
+        );
+        assert!(rate.y * r.pos_m[0].signum() > 5.0, "rotor {rotor} : {rate}");
+        assert!(s.position.z < whole.state().position.z - 0.02);
+        assert!(
+            s.omega[rotor] > 1.1 * s.omega[(rotor + 1) % 4],
+            "{:?}",
+            s.omega
+        );
+    }
+}
+
+/// Deux hélices opposées perdues : aucun basculement, mais plus rien n'équilibre le couple des
+/// deux autres. Le drone tombe en tournant dans le sens des hélices perdues.
+#[test]
+fn two_lost_propellers_leave_a_pure_spin() {
+    for pair in [[0, 3], [1, 2]] {
+        let mut sim = sim(Level::Realistic, Environment::default());
+        hovering(&mut sim, 20.0);
+        pair.iter().for_each(|r| lose_propeller(&mut sim, *r));
+        run(&mut sim, HOVER, 1_000);
+        let (s, spin) = (sim.state(), sim.params().rotors[pair[0]].spin);
+        let rate = s.omega_body(sim.worn());
+        assert!(rate.z * spin > 10.0, "{pair:?} : {rate}");
+        assert!(rate.truncate().length() < 0.5, "{pair:?} : {rate}");
+        // Moitié de la poussée : l'accélération vers le bas approche g/2.
+        assert!((16.0..18.5).contains(&s.position.z), "{}", s.position.z);
+    }
+}
+
+/// Le réglage simplifié garde 45 % de poussée : c'est lui qui laissait le drone pilotable.
+#[test]
+fn the_simplified_level_keeps_a_lost_propeller_pushing() {
+    let mut sim = sim(Level::Simplified, Environment::default());
+    lose_propeller(&mut sim, 1);
+    let (worn, new) = (&sim.worn().rotors[1].prop, &sim.params().rotors[1].prop);
+    assert!((worn.kf / new.kf - 0.45).abs() < 1e-12 && worn.diameter_m == new.diameter_m);
+    assert_eq!(*sim.damage().faults(), Faults::default());
+}
+
+/// Un atterrissage un peu dur ne casse rien.
+#[test]
+fn a_hard_landing_breaks_nothing() {
+    for height in [0.3, 1.0] {
+        let mut sim = sim(Level::Realistic, Environment::default());
+        let s = State::new(sim.params(), DVec3::Z * (height + 0.025), DQuat::IDENTITY);
+        sim.set_state(s);
+        let hurt = (0..1_500).any(|_| sim.advance(&input(0.0)).damage.iter().any(Option::is_some));
+        assert!(!hurt && sim.worn() == sim.params(), "{height} m");
+        assert_eq!(sim.state().velocity, DVec3::ZERO);
+    }
+}
+
+/// Hélices en marche contre le sol, sans air ni moteur : les pales frappent, les rotors
+/// paient, et l'énergie totale, rotors compris, ne monte jamais.
+#[test]
+fn a_crash_with_spinning_propellers_never_creates_energy() {
+    for (roll, speed) in [(FRAC_PI_2, 6.0), (1.2, 10.0), (2.8, 4.0)] {
+        let mut sim = sim(Level::Realistic, vacuum());
+        let mut s = State::new(sim.params(), DVec3::Z * 0.2, DQuat::from_rotation_x(roll));
+        s.velocity = dvec3(1.0, 0.0, -speed);
+        s.omega = [1063.0; 4];
+        s.set_omega_body(sim.params(), dvec3(0.0, 3.0, 1.0));
+        sim.set_state(s);
+        let start = energy(&sim);
+        let (mut last, mut lost, mut struck) = (start, 0, false);
+        for k in 0..1_500 {
+            let spin = sim.state().omega;
+            let out = sim.advance(&input(0.0));
+            let blades = out.damage.iter().flatten();
+            lost += blades
+                .filter(|c| c.part == Part::Blade && c.after > c.before)
+                .count();
+            // Un frein d'ESC enlève 20 rad/s par pas ; un coup de pale, bien plus.
+            struck |= (0..4).any(|r| spin[r] - sim.state().omega[r] > 40.0);
+            // Règle du noyau pour un choc : jamais plus de 0,1 % de hausse.
+            let now = energy(&sim);
+            assert!(
+                now <= last * 1.001 + 1e-6 && now <= start,
+                "pas {k}, roulis {roll} : {last} → {now} J, départ {start}"
+            );
+            last = now;
+        }
+        assert!(
+            lost > 0 && struck,
+            "roulis {roll} : {lost} pales, coup {struck}"
+        );
+        assert_eq!(sim.phase(), Phase::Flying);
+    }
+}
+
+/// Après la chute, moteurs coupés : le drone s'arrête au sol et n'en bouge plus. La
+/// réapparition rend un drone neuf.
+#[test]
+fn the_drone_stays_where_it_fell_until_the_respawn() {
+    let mut sim = sim(Level::Realistic, Environment::default());
+    hovering(&mut sim, 6.0);
+    lose_propeller(&mut sim, 3);
+    // Commandes du stationnaire jusqu'au sol, puis moteurs coupés par le pilote.
+    let mut steps = 0;
+    while run(&mut sim, HOVER, 1).impact.is_none() {
+        steps += 1;
+        assert!(steps < 3_000, "le drone ne tombe pas");
+    }
+    let fall = steps as f64 * 1e-3;
+    // Il reste de la poussée : plus lent qu'une chute libre, plus rapide que 3 fois sa durée.
+    let free = (2.0 * 6.0 / G).sqrt();
+    assert!(
+        fall > free && fall < 3.0 * free,
+        "{fall} s pour {free} en chute libre"
+    );
+    run(&mut sim, 0.0, 4_000);
+    let rest = *sim.state();
+    assert_eq!((rest.velocity, rest.omega), (DVec3::ZERO, [0.0; 4]));
+    assert!(rest.position.z < 0.15 && rest.position.truncate().length() < 15.0);
+    run(&mut sim, 0.0, 2_000);
+    assert!(sim.state().position == rest.position && sim.state().attitude == rest.attitude);
+    assert_eq!(sim.damage().thrust_left(3), 0.0);
+
+    sim.reset();
+    assert!(sim.worn() == sim.params());
+    assert_eq!(*sim.damage().faults(), Faults::default());
+    assert!((0..4).all(|r| sim.damage().blades(r) == [0.0; 3]));
+    assert_eq!(sim.state().position.truncate(), DVec3::ZERO.truncate());
+}
+
+/// Choc très fort : la batterie part, tout s'éteint, et le drone pèse moins.
+#[test]
+fn an_ejected_battery_cuts_everything() {
+    let mut sim = sim(Level::Realistic, Environment::default());
+    let mut s = State::new(sim.params(), DVec3::Z * 0.2, DQuat::from_rotation_y(0.3));
+    s.velocity = DVec3::NEG_Z * 22.0;
+    sim.set_state(s);
+    run(&mut sim, 0.0, 200);
+    assert_eq!(sim.damage().part(Part::Strap, 0), 1.0);
+    assert!(sim.damage().faults().rotors.iter().all(|f| f.cut));
+    assert!((sim.worn().body.mass_kg - 0.49).abs() < 1e-12);
+    // Plus de courant : les commandes n'ont plus d'effet.
+    run(&mut sim, 0.0, 3_000);
+    run(&mut sim, 1.0, 500);
+    assert_eq!(sim.state().omega, [0.0; 4]);
+    run(&mut sim, 0.0, 1);
+    // Réparé sur place : le centre de gravité remonte de 5 mm, le drone reste posé.
+    let (low, up) = (sim.state().position, sim.state().attitude * DVec3::Z);
+    sim.repair().unwrap();
+    assert!(sim.worn() == sim.params());
+    let back = sim.state().position - low;
+    assert!(
+        (back - up * (0.012 * 0.21 / 0.49)).length() < 1e-12,
+        "{back}"
+    );
+    run(&mut sim, 0.0, 1_000);
+    assert!(sim.state().velocity == DVec3::ZERO && sim.state().position.z < 0.2);
+}
+
+/// Même choc lent avec une sangle très fragile, puis incassable : au pas de l'éjection, le
+/// châssis est au même endroit et tourne pareil. Seul le centre de gravité descend de 5 mm, et
+/// sa vitesse devient `v + ω × δ`.
+#[test]
+fn an_ejection_moves_only_the_centre_of_gravity() {
+    let strap = |limits: [f64; 2]| {
+        let mut sim = sim_of(Level::Realistic, vacuum(), |p| {
+            p.damage.as_mut().unwrap().strap_mps = limits;
+        });
+        let turn = DQuat::from_rotation_x(0.2);
+        let mut s = State::new(sim.params(), DVec3::Z * 0.06, turn);
+        s.velocity = DVec3::NEG_Z * 0.8;
+        s.set_omega_body(sim.params(), dvec3(0.0, 0.0, 6.0));
+        sim.set_state(s);
+        sim
+    };
+    let (mut weak, mut strong) = (strap([0.31, 0.4]), strap([100.0, 200.0]));
+    let shift = DVec3::NEG_Z * (0.012 * 0.21 / 0.49);
+    for _ in 0..100 {
+        let out = weak.advance(&input(0.0));
+        strong.advance(&input(0.0));
+        let strap = out.damage.iter().flatten().find(|c| c.part == Part::Strap);
+        if strap.is_some_and(|c| c.after >= 1.0) {
+            let (now, whole) = (weak.state(), strong.state());
+            let rate = whole.omega_body(strong.worn());
+            assert!(rate.length() > 3.0);
+            assert!((now.omega_body(weak.worn()) - rate).length() < 1e-9);
+            assert!(now.attitude == whole.attitude);
+            let moved = now.position - whole.position - now.attitude * shift;
+            assert!(moved.length() < 1e-12, "saut de {moved}");
+            let faster = now.velocity - whole.velocity - now.attitude * rate.cross(shift);
+            assert!(faster.length() < 1e-12, "vitesse : {faster}");
+            let (light, full) = (&weak.worn().body, &strong.worn().body);
+            assert!(light.inertia_kg_m2[2][2] < full.inertia_kg_m2[2][2]);
+            return;
+        }
+        assert!(weak.state() == strong.state());
+    }
+    panic!("batterie restée en place");
+}
+
+/// Reprise à chaque pas d'un choc avec hélices en marche, balourd, coups de pale et batterie
+/// éjectée : la suite est identique.
+#[test]
+fn a_realistic_crash_survives_every_checkpoint() {
+    let mut sim = sim(Level::Realistic, Environment::default());
+    let mut s = State::new(sim.params(), DVec3::Z * 0.25, DQuat::from_rotation_x(1.3));
+    s.velocity = dvec3(2.0, 0.0, -18.0);
+    s.omega = [1063.0; 4];
+    sim.set_state(s);
+    sim.wear_blade(0, 1, 0.3);
+    let mut points = vec![];
+    let mut parts = std::collections::BTreeSet::new();
+    for _ in 0..80 {
+        points.push(sim.checkpoint());
+        let out = run(&mut sim, HOVER, 1);
+        parts.extend(out.damage.iter().flatten().map(|c| c.part as u8));
+    }
+    assert!(parts.len() >= 4, "pièces touchées : {parts:?}");
+    let end = sim.checkpoint();
+    for (k, point) in points.iter().enumerate() {
+        let mut again = self::sim(Level::Off, Environment::default());
+        again.restore(point);
+        run(&mut again, HOVER, 80 - k);
+        assert!(again.checkpoint() == end, "reprise au pas {k}");
+    }
+}

@@ -103,10 +103,32 @@
 #define DS_EVENT_RADIO 12
 
 /*
- Hélice abîmée. `object` : rang du rotor ; `data` : fraction manquante de la pale avant et
- après, énergie du choc en joules, point dans le corps, vitesse d'approche, rang de la pale.
+ Pièce abîmée. `object` : `DS_PART_*` plus le rang du rotor ; `data` : dégât avant et après
+ (pour une pale, fraction manquante), énergie du choc en joules (sangle : variation de
+ vitesse en m/s), point dans le corps, vitesse d'approche, rang de la pale.
  */
 #define DS_EVENT_DAMAGE 13
+
+/*
+ Pièces de `DS_EVENT_DAMAGE`. Pale, moteur et bras : ajouter le rang du rotor, de 0 à 3.
+ */
+#define DS_PART_BLADE 0
+
+#define DS_PART_MOTOR 16
+
+#define DS_PART_ARM 32
+
+#define DS_PART_FRAME 48
+
+/*
+ Éléments de la batterie.
+ */
+#define DS_PART_CELLS 49
+
+/*
+ Sangle rompue : batterie éjectée.
+ */
+#define DS_PART_STRAP 50
 
 /*
  Le drone a armé ou bougé juste après `set_damage` ou `repair` : demande ignorée.
@@ -122,6 +144,12 @@
  Hélices seulement, et toujours de quoi rentrer.
  */
 #define DS_DAMAGE_SIMPLIFIED 1
+
+/*
+ Tout casse selon l'énergie du choc, et le drone vole ensuite avec ce qui lui reste : une
+ hélice perdue le fait tomber. Seuils estimés, non calés.
+ */
+#define DS_DAMAGE_REALISTIC 2
 
 #define DS_BATTERY_OK 0
 

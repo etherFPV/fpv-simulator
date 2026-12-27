@@ -34,6 +34,10 @@ impl Flight {
     }
 
     fn start_in_wind(name: &str, arm_line: &str, wind: DVec3) -> Self {
+        Self::start_with(name, arm_line, wind, Level::Off)
+    }
+
+    fn start_with(name: &str, arm_line: &str, wind: DVec3, damage: Level) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let workdir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&workdir);
@@ -61,7 +65,7 @@ impl Flight {
                         yaw: 0.3,
                     },
                     seed: 1,
-                    damage: Level::Off,
+                    damage,
                 },
                 world_id: [0; 32],
                 gates: Vec::new(),
@@ -213,4 +217,279 @@ fn an_impossible_state_is_told_and_leaves_the_flight_usable() {
     f.session
         .set_environment(Environment::default(), DVec3::ZERO);
     f.take_off();
+}
+
+/// Une mesure par pas de 1 ms.
+#[derive(Clone, Copy)]
+struct Sample {
+    t: f64,
+    position: DVec3,
+    /// Rotation du châssis, dans le corps, rad/s.
+    rate: DVec3,
+    /// Angle entre l'axe du drone et la verticale.
+    tilt: f64,
+    /// Régimes des rotors, rad/s.
+    omega: [f64; 4],
+    armed: bool,
+}
+
+impl Flight {
+    /// Monte en mode Angle, puis tient l'altitude en réglant les gaz, comme un pilote. Rend les
+    /// gaz du stationnaire, en µs.
+    fn climb_and_hover(&mut self, height: f64) -> u16 {
+        self.take_off();
+        let (mut trim, mut gas) = (0.0f64, 1450);
+        let (mut steady, mut last) = (0, 0);
+        let end = Instant::now() + Duration::from_secs(25);
+        while steady < 1_500 {
+            assert!(Instant::now() < end, "stationnaire jamais tenu");
+            let p = self.session.snapshot().poses[7];
+            if p.step != last {
+                last = p.step;
+                let climb = 1.5 * (height - p.position.z) - p.velocity.z;
+                trim = (trim + 0.06 * climb).clamp(-150.0, 150.0);
+                gas = (1270.0 + trim + 120.0 * climb).clamp(1050.0, 1700.0) as u16;
+                self.set(Some(sticks(4, 2000, gas)));
+                let calm = (height - p.position.z).abs() < 0.3 && p.velocity.length() < 0.15;
+                steady = if calm { steady + 1 } else { 0 };
+            }
+            sleep(Duration::from_micros(500));
+        }
+        gas
+    }
+
+    fn record(&mut self, seconds: f64) -> Vec<Sample> {
+        let mut all: Vec<Sample> = Vec::new();
+        let (mut last, mut start) = (0, None);
+        let end = Instant::now() + Duration::from_secs_f64(seconds);
+        while Instant::now() < end {
+            let now = *self.session.snapshot();
+            let (poses, armed) = (now.poses, now.fc.armed);
+            let seen = last;
+            for pair in poses.windows(2).filter(|p| p[1].step > seen) {
+                let dt = (pair[1].step - pair[0].step) as f64 * 1e-3;
+                let turn = pair[0].attitude.inverse() * pair[1].attitude;
+                let first = *start.get_or_insert(pair[1].step);
+                all.push(Sample {
+                    t: (pair[1].step - first) as f64 * 1e-3,
+                    position: pair[1].position,
+                    rate: turn.to_scaled_axis() / dt,
+                    tilt: (pair[1].attitude * DVec3::Z).angle_between(DVec3::Z),
+                    omega: pair[1].omega,
+                    armed,
+                });
+                last = pair[1].step;
+            }
+            sleep(Duration::from_millis(1));
+        }
+        all
+    }
+}
+
+fn mean(samples: &[Sample], from: f64, to: f64, of: impl Fn(&Sample) -> f64) -> f64 {
+    let inside: Vec<f64> = samples
+        .iter()
+        .filter(|s| (from..to).contains(&s.t))
+        .map(of)
+        .collect();
+    inside.iter().sum::<f64>() / inside.len().max(1) as f64
+}
+
+/// Stationnaire, puis une hélice entière part. Betaflight n'en sait rien : il garde ses trois
+/// moteurs, et c'est ce qui fait tourner le drone. Rien d'autre que les forces.
+fn lose_a_propeller(rotor: u8) {
+    let name = format!("helice-perdue-{rotor}");
+    let mut f = Flight::start_with(&name, ARM_LINE, DVec3::ZERO, Level::Realistic);
+    let gas = f.climb_and_hover(25.0);
+    let calm = f.record(0.5);
+    let before = calm.last().unwrap().position.z;
+    assert!(mean(&calm, 0.0, 1.0, |s| s.rate.length()) < 0.5);
+    for blade in 0..3 {
+        f.session.wear_blade(rotor, blade, 1.0);
+    }
+    let fall = f.record(2.5);
+    // Courbe de la chute, pour la lire ou la tracer.
+    let mut curve = String::from(
+        "t,x,y,z,roulis_rad_s,tangage_rad_s,lacet_rad_s,inclinaison_deg,arme,\
+         rotor0_rad_s,rotor1_rad_s,rotor2_rad_s,rotor3_rad_s\n",
+    );
+    for s in &fall {
+        let (p, w, o) = (s.position, s.rate, s.omega);
+        let (tilt, armed) = (s.tilt.to_degrees(), u8::from(s.armed));
+        curve += &format!(
+            "{:.3},{:.3},{:.3},{:.3},{:.2},{:.2},{:.2},{tilt:.1},{armed},{:.0},{:.0},{:.0},{:.0}\n",
+            s.t, p.x, p.y, p.z, w.x, w.y, w.z, o[0], o[1], o[2], o[3]
+        );
+    }
+    std::fs::write(f.workdir.join("chute.csv"), curve).unwrap();
+    let params = DroneParams::from_toml(include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+    ))
+    .unwrap();
+    let r = &params.rotors[usize::from(rotor)];
+    // Poussée en moins à (x, y) : le drone bascule de ce côté, couple (−y, +x).
+    let roll = mean(&fall, 0.01, 0.08, |s| s.rate.x) * -r.pos_m[1].signum();
+    let pitch = mean(&fall, 0.01, 0.08, |s| s.rate.y) * r.pos_m[0].signum();
+    // Betaflight met le moteur opposé au ralenti. Les deux autres tournent dans le même sens :
+    // leur couple emporte le drone en lacet, du côté où tournait l'hélice perdue. Pour tenir le
+    // cap, Betaflight les baisse aussi, et le drone tombe. [Mesuré] 0,5 rad/s en moyenne.
+    let yaw = mean(&fall, 0.5, 2.0, |s| s.rate.z) * r.spin;
+    let fastest = fall.iter().map(|s| s.rate.length()).fold(0.0, f64::max);
+    let yaw_peak = fall.iter().map(|s| s.rate.z.abs()).fold(0.0, f64::max);
+    let tilt = fall.iter().map(|s| s.tilt).fold(0.0, f64::max);
+    let lowest = fall
+        .iter()
+        .map(|s| s.position.z)
+        .fold(f64::INFINITY, f64::min);
+    let down = fall.iter().map(|s| s.position.z).fold(f64::NAN, |_, z| z);
+    println!(
+        "DEGATS helice {rotor}, gaz {gas} µs : roulis {roll:.1} tangage {pitch:.1} rad/s vers l'hélice ; \
+         lacet moyen {yaw:.1} rad/s, lacet max {yaw_peak:.1}, rotation max {fastest:.1} rad/s ; \
+         inclinaison max {:.0}° ; de {before:.1} m à {down:.1} m en 2,5 s (plus bas {lowest:.1})",
+        tilt.to_degrees()
+    );
+    assert!(roll > 0.5 && pitch > 0.5, "roulis {roll}, tangage {pitch}");
+    assert!(yaw > 0.2, "lacet {yaw} rad/s");
+    assert!(lowest < before - 8.0, "de {before} m à {lowest} m");
+    // Au sol : le pilote désarme, le drone ne bouge plus et ne repart pas seul.
+    f.set(Some(sticks(4, 1000, 1000)));
+    assert!(f.wait(15.0, |s, _| s.still && s.poses[7].position.z < 1.0));
+    // « Immobile » est un seuil de vitesse : le drone finit de se poser [Mesuré : 2,5 mm en
+    // 1,5 s]. Ensuite, plus rien ne doit bouger, au bit près.
+    f.wait(1.5, |_, _| false);
+    let rest = f.session.snapshot().poses[7];
+    f.wait(1.5, |_, _| false);
+    let later = *f.session.snapshot();
+    let moved = (later.poses[7].position - rest.position).length();
+    println!(
+        "DEGATS au sol : immobile {}, déplacement {moved:e} m en 1,5 s, régimes {:.1?} puis {:.1?}, \
+         vitesse {:e} m/s, pales {:?}",
+        later.still,
+        rest.omega,
+        later.poses[7].omega,
+        later.poses[7].velocity.length(),
+        later.blades
+    );
+    assert!(later.still && moved == 0.0, "déplacement {moved} m");
+    assert_eq!(later.blades[usize::from(rotor)][..3], [1.0; 3]);
+    // Réapparition : drone neuf.
+    f.session.reset();
+    f.seen.clear();
+    assert!(f.wait(5.0, phase(Phase::Flying)));
+    f.wait(0.1, |_, _| false);
+    assert_eq!(f.session.snapshot().blades, [[0.0; 4]; 4]);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn losing_the_rear_right_propeller_makes_the_drone_fall_and_spin() {
+    lose_a_propeller(0);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn losing_the_front_right_propeller_makes_the_drone_fall_and_spin() {
+    lose_a_propeller(1);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn losing_the_rear_left_propeller_makes_the_drone_fall_and_spin() {
+    lose_a_propeller(2);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn losing_the_front_left_propeller_makes_the_drone_fall_and_spin() {
+    lose_a_propeller(3);
+}
+
+/// 8 % d'un bout de pale en moins : balourd de 5,5 N à 169 Hz. Le stationnaire doit tenir.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_chipped_blade_still_hovers() {
+    let mut f = Flight::start_with("pale-ebrechee", ARM_LINE, DVec3::ZERO, Level::Realistic);
+    f.climb_and_hover(10.0);
+    let calm = f.record(1.0);
+    f.session.wear_blade(1, 0, 0.08);
+    let hurt = f.record(4.0);
+    let drift = |s: &[Sample]| s.last().unwrap().position.z - s[0].position.z;
+    let shake = |s: &[Sample]| mean(s, 0.0, 9.0, |s| s.rate.length());
+    let tilt = hurt.iter().map(|s| s.tilt).fold(0.0, f64::max);
+    println!(
+        "DEGATS pale ebrechee 8 % : rotation moyenne {:.2} rad/s (avant {:.2}), inclinaison max \
+         {:.1}°, dérive verticale {:.2} m en 4 s (avant {:.2} m en 1 s)",
+        shake(&hurt),
+        shake(&calm),
+        tilt.to_degrees(),
+        drift(&hurt),
+        drift(&calm)
+    );
+    assert!(shake(&hurt) > 1.5 * shake(&calm), "aucune vibration");
+    assert!(tilt < 0.26 && f.session.snapshot().fc.armed);
+    // Pas plus de dérive qu'avant, au vent de la mesure près.
+    assert!((drift(&hurt) / 4.0 - drift(&calm)).abs() < 1.0);
+}
+
+/// Réglage simplifié : la même hélice « perdue » garde 45 % de poussée, et le drone tient en
+/// l'air. C'est pour cela qu'un choc ne le faisait jamais tomber.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn the_simplified_level_keeps_the_drone_level() {
+    let mut f = Flight::start_with(
+        "helice-simplifiee",
+        ARM_LINE,
+        DVec3::ZERO,
+        Level::Simplified,
+    );
+    f.climb_and_hover(10.0);
+    for blade in 0..3 {
+        f.session.wear_blade(1, blade, 1.0);
+    }
+    let after = f.record(3.0);
+    let tilt = after.iter().map(|s| s.tilt).fold(0.0, f64::max);
+    let lowest = after
+        .iter()
+        .map(|s| s.position.z)
+        .fold(f64::INFINITY, f64::min);
+    println!(
+        "DEGATS simplifie : inclinaison max {:.1}°, plus bas {lowest:.1} m",
+        tilt.to_degrees()
+    );
+    // Le drone perd de la hauteur à gaz fixes, mais reste à plat et pilotable.
+    assert!(tilt < 0.17 && f.session.snapshot().fc.armed);
+}
+
+/// Le pilote voit tomber le drone et met plein gaz : Betaflight n'a plus de marge pour tenir le
+/// cap, les deux moteurs de même sens emportent le drone en lacet. Valeur publiée pour un drone
+/// qui vole sur trois hélices : plus de 20 rad/s (voir le document de conception).
+#[test]
+#[ignore = "vrai Betaflight"]
+fn full_throttle_on_three_propellers_spins_the_drone() {
+    let mut f = Flight::start_with("helice-plein-gaz", ARM_LINE, DVec3::ZERO, Level::Realistic);
+    f.climb_and_hover(25.0);
+    for blade in 0..3 {
+        f.session.wear_blade(0, blade, 1.0);
+    }
+    f.set(Some(sticks(4, 2000, 2000)));
+    let fall = f.record(3.0);
+    let spin = DroneParams::from_toml(include_str!(
+        "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
+    ))
+    .unwrap()
+    .rotors[0]
+        .spin;
+    let yaw = mean(&fall, 1.0, 3.0, |s| s.rate.z) * spin;
+    let yaw_peak = fall.iter().map(|s| s.rate.z.abs()).fold(0.0, f64::max);
+    let fastest = fall.iter().map(|s| s.rate.length()).fold(0.0, f64::max);
+    let tilt = fall.iter().map(|s| s.tilt).fold(0.0, f64::max);
+    let (first, last) = (fall[0].position.z, fall.last().unwrap().position.z);
+    println!(
+        "DEGATS plein gaz sur trois helices : lacet moyen {yaw:.1} rad/s, lacet max {yaw_peak:.1}, \
+         rotation max {fastest:.1} rad/s, inclinaison max {:.0}°, de {first:.1} m à {last:.1} m en 3 s, \
+         armé {}",
+        tilt.to_degrees(),
+        fall.last().unwrap().armed
+    );
+    assert!(yaw > 0.2, "lacet {yaw} rad/s");
 }

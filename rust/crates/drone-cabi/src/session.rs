@@ -9,7 +9,7 @@ use drone_params::DroneParams;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal};
 use drone_runtime::{
-    DamageRefused, Event, EventKind, Level, Phase, Pose, Session, SessionConfig, SimConfig,
+    DamageRefused, Event, EventKind, Level, Part, Phase, Pose, Session, SessionConfig, SimConfig,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -231,6 +231,7 @@ impl DsSession {
         let level = match level {
             DS_DAMAGE_OFF => Level::Off,
             DS_DAMAGE_SIMPLIFIED => Level::Simplified,
+            DS_DAMAGE_REALISTIC => Level::Realistic,
             _ => return Err(Failure::Argument("Réglage des dégâts inconnu")),
         };
         if self.flight.is_some() {
@@ -270,6 +271,7 @@ impl DsSession {
             level: match v.damage_level {
                 Level::Off => DS_DAMAGE_OFF,
                 Level::Simplified => DS_DAMAGE_SIMPLIFIED,
+                Level::Realistic => DS_DAMAGE_REALISTIC,
             },
             blade_count,
             blade_missing: v.blades,
@@ -547,19 +549,36 @@ fn convert(e: &Event) -> DsEvent {
                 "arrière gauche",
                 "avant gauche",
             ];
-            let message = if c.after >= 1.0 {
-                format!("Hélice {} : pale perdue", names[c.rotor])
-            } else {
-                let left = 100.0 * c.after;
-                format!(
-                    "Hélice {} abîmée : {left:.0} % d'une pale en moins",
-                    names[c.rotor]
-                )
+            let rotor = names[c.rotor];
+            let broken = c.after >= 1.0;
+            let percent = 100.0 * c.after;
+            let (part, message) = match c.part {
+                Part::Blade if broken => (DS_PART_BLADE, format!("Hélice {rotor} : pale perdue")),
+                Part::Blade => (
+                    DS_PART_BLADE,
+                    format!("Hélice {rotor} abîmée : {percent:.0} % d'une pale en moins"),
+                ),
+                Part::Motor if broken => (DS_PART_MOTOR, format!("Moteur {rotor} bloqué")),
+                Part::Motor => (DS_PART_MOTOR, format!("Moteur {rotor} : arbre faussé")),
+                Part::Arm if broken => (DS_PART_ARM, format!("Bras {rotor} rompu")),
+                Part::Arm => (DS_PART_ARM, format!("Bras {rotor} fendu")),
+                Part::Frame if broken => (DS_PART_FRAME, "Châssis cassé : moteurs coupés".into()),
+                Part::Frame => (DS_PART_FRAME, format!("Châssis abîmé à {percent:.0} %")),
+                Part::Cells if broken => (DS_PART_CELLS, "Batterie détruite".into()),
+                Part::Cells => (DS_PART_CELLS, "Batterie abîmée : elle faiblit".into()),
+                Part::Strap if broken => (DS_PART_STRAP, "Batterie éjectée".into()),
+                Part::Strap => (DS_PART_STRAP, "Sangle de batterie abîmée".into()),
             };
+            let object = part
+                + if part < DS_PART_FRAME {
+                    c.rotor as u64
+                } else {
+                    0
+                };
             let (p, blade) = (c.point, c.blade as f64);
             DsEvent {
                 data: [c.before, c.after, c.energy, p.x, p.y, p.z, c.speed, blade],
-                ..make(DS_EVENT_DAMAGE, c.rotor as u64, &message)
+                ..make(DS_EVENT_DAMAGE, object, &message)
             }
         }
         EventKind::Refused(why) => make(DS_EVENT_REFUSED, 0, &why.to_string()),
