@@ -24,10 +24,12 @@
       {"id": "c02", "kind": "waypoint", "xy_m": [81, 68], "center_height_m": 1.6},
       {"id": "c02b", "kind": "waypoint", "xy_m": [89, 71], "center_height_m": 1.6},
       {"id": "p02-breche-est", "kind": "gate", "xy_m": [108, 71], "center_height_m": 1.6, "width_m": 2.2, "opening_height_m": 2.0, "yaw_deg": 0},
-      {"id": "c03", "kind": "waypoint", "xy_m": [134, 78], "center_height_m": 14},
-      {"id": "c04", "kind": "waypoint", "xy_m": [140, 62], "center_height_m": 30},
-      {"id": "c05", "kind": "waypoint", "xy_m": [130, 59], "center_height_m": 37},
-      {"id": "p03-plongee-tour", "kind": "gate", "xy_m": [121, 61], "center_height_m": 33, "width_m": 2.5, "opening_height_m": 2.5, "yaw_deg": 180, "pitch_deg": -90},
+      {"id": "c03", "kind": "waypoint", "xy_m": [134, 80], "center_height_m": 14},
+      {"id": "c04", "kind": "waypoint", "xy_m": [146, 68], "center_height_m": 30},
+      {"id": "c05", "kind": "waypoint", "xy_m": [136, 60], "center_height_m": 42},
+      {"id": "c05a", "kind": "waypoint", "xy_m": [125, 60.5], "center_height_m": 46},
+      {"id": "c05d", "kind": "waypoint", "xy_m": [121, 61], "center_height_m": 41},
+      {"id": "p03-plongee-tour", "kind": "gate", "xy_m": [121, 61], "center_height_m": 31, "width_m": 2.5, "opening_height_m": 2.5, "yaw_deg": 180, "pitch_deg": -90},
       {"id": "c05b", "kind": "waypoint", "xy_m": [121, 61], "center_height_m": 20},
       {"id": "c05c", "kind": "waypoint", "xy_m": [121, 61.2], "center_height_m": 10},
       {"id": "p04-pied-de-tour", "kind": "gate", "xy_m": [121, 64], "center_height_m": 3.0, "width_m": 2.5, "opening_height_m": 2.2, "yaw_deg": 90},
@@ -48,7 +50,7 @@
       {"id": "c11", "kind": "waypoint", "xy_m": [48, 84], "center_height_m": 4},
       {"id": "c12", "kind": "waypoint", "xy_m": [42, 70], "center_height_m": 2.5}
     ],
-    "passes": [{"use": "p01-fenetre-ouest"}, {"use": "c01"}, {"use": "c02"}, {"use": "c02b"}, {"use": "p02-breche-est"}, {"use": "c03"}, {"use": "c04"}, {"use": "c05"}, {"use": "p03-plongee-tour"}, {"use": "c05b"}, {"use": "c05c"}, {"use": "p04-pied-de-tour"}, {"use": "p05-halle-entree"}, {"use": "p06-halle-sortie"}, {"use": "p07-reservoir"}, {"use": "c06"}, {"use": "c07"}, {"use": "p08-pan-de-mur"}, {"use": "c08"}, {"use": "p09-levage"}, {"use": "p10-fenetre-sud"}, {"use": "c09a"}, {"use": "c09-trou"}, {"use": "c09b"}, {"use": "p11-breche-nord"}, {"use": "c10"}, {"use": "c11"}, {"use": "c12"}],
+    "passes": [{"use": "p01-fenetre-ouest"}, {"use": "c01"}, {"use": "c02"}, {"use": "c02b"}, {"use": "p02-breche-est"}, {"use": "c03"}, {"use": "c04"}, {"use": "c05"}, {"use": "c05a"}, {"use": "c05d"}, {"use": "p03-plongee-tour"}, {"use": "c05b"}, {"use": "c05c"}, {"use": "p04-pied-de-tour"}, {"use": "p05-halle-entree"}, {"use": "p06-halle-sortie"}, {"use": "p07-reservoir"}, {"use": "c06"}, {"use": "c07"}, {"use": "p08-pan-de-mur"}, {"use": "c08"}, {"use": "p09-levage"}, {"use": "p10-fenetre-sud"}, {"use": "c09a"}, {"use": "c09-trou"}, {"use": "c09b"}, {"use": "p11-breche-nord"}, {"use": "c10"}, {"use": "c11"}, {"use": "c12"}],
     "finish": 0
   },
   "overrides": [

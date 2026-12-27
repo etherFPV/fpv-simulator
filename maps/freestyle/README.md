@@ -40,7 +40,16 @@ Le tirage 133 a été choisi parmi 160 : il donne les puits et les boucles sans 
 Bords de murs cassés irréguliers, dalles inclinées, tailles d'ouverture réglables, tour ronde.
 
 ## bando-freestyle-course
-**Jamais volée.** Même décor, avec un parcours de 11 portiques, profil expert. `drone-map check` (règles 1.0.0, `5inch-6s` non calé) : aucun problème ; 554 m et 37 s par tour, estimés et non prouvés.
+Même décor, avec un parcours de 11 portiques, profil expert. `drone-map check` (règles 1.0.0, `5inch-6s` non calé) : aucun problème ; 573 m et 38 s par tour, estimés.
+
+Volée par `drone-headless parcours` avec Betaflight, jamais dans Unreal ni par un pilote :
+
+| Allure | Résultat |
+|---|---|
+| 70 % | Trois tours de suite, puis deux vols d'un tour : aucun choc, 61 s par tour, 1,7 m d'écart au tracé au plus |
+| 85 % et 100 % | **Choc dans la tour**, pendant la plongée. `maps/base/bando.json` passe à 100 % : la limite vient de ce tracé |
+
+Le drone doit passer nettement au-dessus de la tour avant de plonger : trois entrées plus directes, acceptées par le contrôle, ont touché le bord.
 
 Fenêtre ouest, rez-de-chaussée, sortie est, montée, **plongée de 30 m dans la tour**, halle, sous le réservoir, pan de mur percé, portique de levage, fenêtre du deuxième étage, **trou de dalle**, sortie nord par le premier étage.
 
