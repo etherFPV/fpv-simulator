@@ -15,5 +15,5 @@ test-threads = 5
 fail-fast = false
 
 [[profile.sitl.overrides]]
-filter = "test(=a_scene_too_long_to_check_is_refused) | test(=cost_of_the_largest_scene)"
+filter = "test(=a_scene_too_long_to_check_is_refused) | test(=cost_of_the_largest_scene) | test(=cost_of_the_most_scattered_scene)"
 threads-required = "num-test-threads"

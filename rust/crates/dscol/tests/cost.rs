@@ -51,7 +51,7 @@ fn stacked_objects_are_counted_together() {
     let mut two = one.clone();
     two.instances.push(place(9, [0.0, 0.0, 0.05], 1.0));
     match Scene::from_bytes(&two.to_bytes()) {
-        Err(DscolError::TooDense { objects, count }) => {
+        Err(DscolError::TooDense { objects, count, .. }) => {
             assert_eq!(objects, [7, 9]);
             assert_eq!(count, 576);
         }
@@ -110,7 +110,7 @@ fn hedges(count: u64, place_at: impl Fn(u64) -> [f64; 3]) -> Scene {
 fn stacked_large_triangles_are_refused_and_named() {
     let same = hedges(300, |k| [1e-4 * k as f64, 0.0, 0.0]);
     match same.check_cost() {
-        Err(DscolError::TooDense { objects, count }) => {
+        Err(DscolError::TooDense { objects, count, .. }) => {
             assert!(objects.len() > 100 && count > 128, "{count}");
         }
         other => panic!("{other:?}"),
@@ -148,6 +148,48 @@ fn a_scene_too_long_to_check_is_refused() {
     let cpu = cpu_s() - cpu;
     println!("refus : {:?}, processeur {cpu:.2} s", start.elapsed());
     assert!(cpu < 4.0, "{cpu} s");
+}
+
+/// Mémoire de pointe de ce processus, en Mio.
+fn peak_mib() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find(|l| l.starts_with("VmHWM")).unwrap();
+    line.split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse::<u64>()
+        .unwrap()
+        / 1024
+}
+
+/// Petits triangles isolés, un par mètre : autant de cases que de triangles.
+#[test]
+#[ignore = "mesure"]
+fn cost_of_the_most_scattered_scene() {
+    let vertices = (0..10_000u32).flat_map(|k| {
+        let [x, y] = [k % 100, k / 100].map(|i| i as f32);
+        [[x, y, 0.0], [x + 0.1, y, 0.0], [x, y + 0.1, 0.0]]
+    });
+    let mesh = Mesh {
+        vertices: vertices.collect(),
+        triangles: (0..10_000).map(|k| [3 * k, 3 * k + 1, 3 * k + 2]).collect(),
+        triangle_materials: vec![0; 10_000],
+    };
+    let many = (0..1_000u32).map(|k| {
+        let [x, y] = [k % 32, k / 32].map(|i| 100.0 * f64::from(i));
+        place(u64::from(k) + 1, [x, y, 0.0], 1.0)
+    });
+    let s = scene(mesh, many.collect());
+    let (before, cpu) = (peak_mib(), cpu_s());
+    s.check_cost().unwrap();
+    let cpu = cpu_s() - cpu;
+    println!(
+        "isolés : processeur {cpu:.2} s, pointe {} Mio, dont {before} avant",
+        peak_mib()
+    );
+    // Quatre secondes ici, comme pour compter les cases seules ; 82 s et 15,9 Go quand chaque case
+    // en créait 26 autres.
+    assert!(cpu < 10.0 && peak_mib() < 1024, "{cpu} s");
 }
 
 /// Pire cas permis. Lancer avec `--release --ignored --nocapture`.
@@ -193,7 +235,7 @@ fn cables(count: u64, gap: f64) -> Scene {
 #[test]
 fn stacked_cables_are_refused_and_named() {
     match cables(99, 0.0).check_cost() {
-        Err(DscolError::TooDense { objects, count }) => {
+        Err(DscolError::TooDense { objects, count, .. }) => {
             assert_eq!(count, 99);
             assert_eq!((objects.len(), objects[0]), (99, 1_000));
         }
@@ -242,7 +284,7 @@ fn neighbouring_cells_are_counted_together() {
     // 27 cases de 12 petits triangles, puis de 24.
     assert_eq!(crowd(1, 0.05).check_cost(), Ok(()));
     match crowd(2, 0.05).check_cost() {
-        Err(DscolError::TooDense { objects, count }) => {
+        Err(DscolError::TooDense { objects, count, .. }) => {
             assert_eq!((objects.len(), count), (54, 648));
         }
         other => panic!("{other:?}"),
@@ -265,7 +307,7 @@ fn neighbouring_cells_are_counted_together() {
         both.instances.push(i);
     }
     match both.check_cost() {
-        Err(DscolError::TooDense { objects, count }) => {
+        Err(DscolError::TooDense { objects, count, .. }) => {
             assert!(objects.iter().any(|o| *o < 1_000) && objects.iter().any(|o| *o >= 1_000));
             assert!(count > 350, "{count}");
         }
@@ -291,4 +333,36 @@ fn an_endless_scene_is_refused() {
         (i.scale, i.rotation_wxyz) = (1e300, [0.0, third, third, third]);
     }
     assert_eq!(s.check_cost(), Err(DscolError::TooLong));
+}
+
+/// Trois cases voisines de 100 grands triangles : chacune est permise, le drone en touche 300 ;
+/// avec 120, il en toucherait 360.
+#[test]
+fn large_triangles_of_neighbouring_cells_are_counted_together() {
+    let walls = |per_cell: u32| {
+        let wall = Mesh {
+            vertices: vec![[0.0, -1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 2.0]],
+            triangles: vec![[0, 1, 2]],
+            triangle_materials: vec![0],
+        };
+        let at = |k: u32| 0.25 * (f64::from(k) + 0.5) / f64::from(per_cell);
+        let all = (0..3 * per_cell).map(|k| place(u64::from(k) + 1, [at(k), 0.0, 0.0], 1.0));
+        scene(wall, all.collect()).check_cost()
+    };
+    assert_eq!(walls(100), Ok(()));
+    match walls(120) {
+        Err(DscolError::TooDense { objects, count, .. }) => {
+            assert_eq!((objects.len(), count), (360, 360));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Le message dit la taille de l'endroit compté : une case, ou tout ce que le drone touche.
+#[test]
+fn a_refusal_tells_the_size_of_the_place() {
+    let same_cell = scene(sheet(40, 0.01), vec![place(1, [0.0; 3], 1.0)]);
+    let text = |s: Scene| s.check_cost().unwrap_err().to_string();
+    assert!(text(same_cell).contains("dans 25 cm"));
+    assert!(text(crowd(2, 0.05)).contains("dans 75 cm"));
 }
