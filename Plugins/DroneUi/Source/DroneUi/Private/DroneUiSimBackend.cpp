@@ -67,7 +67,7 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice&) const
 
 void FDroneUiSimBackend::StartFlight(const FDroneUiChoice& Choice)
 {
-	Sim.Fly(Choice.Drone, Choice.Map, Choice.Damage == EDroneUiDamage::Simplified);
+	Sim.Fly(Choice.Drone, Choice.Map, (int32)Choice.Damage);
 }
 
 void FDroneUiSimBackend::EndFlight()

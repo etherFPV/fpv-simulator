@@ -247,8 +247,12 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 			SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(bOn ? T.Active : T.Panel)).Padding(0)
 			.OnMouseMove_Lambda([this, Index](const FGeometry&, const FPointerEvent& Event)
 				{
-					// Slate rejoue la position du curseur quand l'écran change : seul un vrai mouvement compte.
-					if (!Event.GetCursorDelta().IsNearlyZero())
+					// Seul un vrai mouvement compte : Slate rejoue la position du curseur quand l'écran change, et
+					// annonce la première, souris posée, comme un grand déplacement.
+					const FVector2D At(Event.GetScreenSpacePosition());
+					const bool bMoved = MouseAt.IsSet() && !At.Equals(*MouseAt) && !Event.GetCursorDelta().IsNearlyZero();
+					MouseAt = At;
+					if (bMoved)
 					{
 						Model->Hover(Index);
 					}

@@ -49,6 +49,7 @@ const ENVIRONMENT: u8 = 20;
 const FIRST_ENVIRONMENT: u8 = 21;
 const DAMAGE: u8 = 22;
 const REPAIR: u8 = 23;
+const WEAR_BLADE: u8 = 24;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
@@ -337,6 +338,14 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
         SimCommand::Environment(e) => encode_environment(out, ENVIRONMENT, e),
         SimCommand::Damage(level) => out.extend([DAMAGE, *level as u8]),
         SimCommand::Repair => out.push(REPAIR),
+        SimCommand::WearBlade {
+            rotor,
+            blade,
+            missing,
+        } => {
+            out.extend([WEAR_BLADE, *rotor, *blade]);
+            out.extend(missing.to_le_bytes());
+        }
     }
 }
 
@@ -525,6 +534,15 @@ impl<'a> Replay<'a> {
                 SimCommand::Damage(Level::from_index(level.into())?)
             }
             REPAIR => SimCommand::Repair,
+            WEAR_BLADE => {
+                let [rotor, blade] = take(&mut self.ticks)?;
+                let missing = f64::from_le_bytes(take(&mut self.ticks)?);
+                SimCommand::WearBlade {
+                    rotor,
+                    blade,
+                    missing,
+                }
+            }
             ENVIRONMENT | FIRST_ENVIRONMENT => {
                 let len = u32::from_le_bytes(take(&mut self.ticks)?) as usize;
                 let (text, rest) = self.ticks.split_at_checked(len)?;
