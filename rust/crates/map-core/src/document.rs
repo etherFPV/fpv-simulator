@@ -311,6 +311,31 @@ pub struct InteriorParams {
     pub rooms: Vec<Vec<Room>>,
     /// Part des meubles présents.
     pub furniture: f64,
+    /// Largeur du couloir, dans la longueur de la maison. Les pièces sont alors 3 à 8 : la
+    /// première moitié d'un côté, le reste de l'autre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corridor_m: Option<f64>,
+    /// Une fenêtre par pièce. La vitre est solide.
+    #[serde(skip_serializing_if = "Windows::is_none")]
+    pub windows: Windows,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Windows {
+    #[default]
+    None,
+    Glass,
+}
+
+impl Windows {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "signature voulue par serde"
+    )]
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -318,6 +343,8 @@ pub struct InteriorParams {
 pub enum Room {
     Living,
     Kitchen,
+    Bedroom,
+    Bath,
 }
 
 impl Default for InteriorParams {
@@ -329,6 +356,8 @@ impl Default for InteriorParams {
             ceiling_m: 2.5,
             rooms: vec![vec![Room::Living, Room::Kitchen]],
             furniture: 0.7,
+            corridor_m: None,
+            windows: Windows::None,
         }
     }
 }
@@ -429,6 +458,9 @@ pub struct Element {
     /// Négatif vers le bas : -90 pour un plongeon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch_deg: Option<f64>,
+    /// Épaisseur des barres d'un portique ; 0,1 m sinon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar_m: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Side>")]
     pub side: Option<drone_course::Side>,
