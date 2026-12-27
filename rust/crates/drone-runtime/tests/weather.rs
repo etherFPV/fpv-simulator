@@ -260,17 +260,6 @@ fn broken_in_a_gale(height: f64) -> Sim {
     sim
 }
 
-/// Énergie du drone, rotors compris.
-fn energy(sim: &Sim) -> f64 {
-    let (s, p) = (sim.state(), sim.worn());
-    let w = s.omega_body(p);
-    let inertia = glam::DMat3::from_cols_array_2d(&p.body.inertia_kg_m2);
-    let rotors = p.rotors.iter().zip(&s.omega);
-    p.body.mass_kg * (0.5 * s.velocity.length_squared() + 9.80665 * s.position.z)
-        + 0.5 * w.dot(inertia * w)
-        + rotors.map(|(r, w)| 0.5 * r.j_kg_m2 * w * w).sum::<f64>()
-}
-
 /// Reprise à chaque moment d'un vol dans les rafales, hélice perdue et balourd, jusqu'au choc
 /// au sol : la suite est identique au bit près.
 #[test]
@@ -306,24 +295,55 @@ fn a_broken_drone_in_a_gust_survives_every_checkpoint() {
     }
 }
 
-/// Le vent peut pousser le drone, pas lui donner plus que la force de l'air fois sa vitesse.
-#[test]
-fn a_lost_propeller_in_a_gale_creates_no_energy() {
-    // Moteurs coupés : aucune autre source d'énergie, de la chute jusqu'au sol.
-    let mut sim = broken_in_a_gale(20.0);
-    let start = energy(&sim);
-    let mut given = 0.0;
-    for k in 0..6_000 {
-        let out = sim.advance(&input(0.0));
-        let s = sim.state();
-        assert!(!out.unstable && s.is_finite(), "pas {k} : {s:?}");
-        let push = sim.worn().body.mass_kg * s.specific_force.length();
-        given += push * sim.wind().iter().map(|w| w.length()).fold(0.0, f64::max) * 1e-3;
-        assert!(energy(&sim) <= start + given, "pas {k}");
-    }
-    assert!(sim.state().position.z < 1.0);
+/// Énergie dans le repère d'un air qui avance à `wind`, rotors compris.
+fn energy_in_the_air(sim: &Sim, wind: DVec3) -> f64 {
+    let (s, p) = (sim.state(), sim.worn());
+    let w = s.omega_body(p);
+    let inertia = glam::DMat3::from_cols_array_2d(&p.body.inertia_kg_m2);
+    let rotors = p.rotors.iter().zip(&s.omega);
+    p.body.mass_kg * (0.5 * (s.velocity - wind).length_squared() + 9.80665 * s.position.z)
+        + 0.5 * w.dot(inertia * w)
+        + rotors.map(|(r, w)| 0.5 * r.j_kg_m2 * w * w).sum::<f64>()
+}
 
-    // Moteurs en marche : tout reste fini et borné, choc au sol compris.
+/// Moteurs coupés, l'air est la seule force avec le poids : vu de l'air, il ne fait que freiner.
+/// Vent uniforme, sans contact, une hélice perdue et une pale ébréchée.
+#[test]
+fn the_wind_never_gives_energy_seen_from_the_air() {
+    let wind = dvec3(12.0, -5.0, 0.0);
+    for (roll, speed, spin, turn) in [
+        (0.0, DVec3::ZERO, 1063.0, DVec3::ZERO),
+        (1.2, dvec3(-15.0, 0.0, 0.0), 1800.0, dvec3(0.0, 5.0, 2.0)),
+        (3.0, dvec3(0.0, 10.0, -8.0), 0.0, dvec3(8.0, 0.0, 0.0)),
+        (-0.6, dvec3(20.0, -5.0, 6.0), 600.0, dvec3(0.0, 0.0, 15.0)),
+    ] {
+        let mut sim = sim(Level::Realistic);
+        sim.set_environment(Environment::default(), wind).unwrap();
+        let mut s = State::new(sim.params(), 200.0 * DVec3::Z, DQuat::from_rotation_x(roll));
+        (s.velocity, s.omega) = (speed, [spin; 4]);
+        s.set_omega_body(sim.params(), turn);
+        sim.set_state(s);
+        (0..3).for_each(|blade| sim.wear_blade(1, blade, 1.0));
+        sim.wear_blade(2, 0, 0.3);
+        // Ce que le poids donne en hauteur est compté : seul l'air peut changer ce total.
+        let mut last = energy_in_the_air(&sim, wind);
+        let start = last;
+        for k in 0..2_000 {
+            sim.advance(&input(0.0));
+            let now = energy_in_the_air(&sim, wind);
+            assert!(now <= last, "pas {k}, roulis {roll} : {last} → {now} J");
+            last = now;
+        }
+        assert!(
+            last < start - 1.0,
+            "l'air n'a rien freiné : {start} → {last} J"
+        );
+    }
+}
+
+/// Moteurs en marche dans la tempête, hélice perdue : tout reste fini et borné, choc compris.
+#[test]
+fn a_lost_propeller_in_a_gale_stays_finite() {
     let mut sim = broken_in_a_gale(20.0);
     for k in 0..6_000 {
         let out = sim.advance(&input(0.5));

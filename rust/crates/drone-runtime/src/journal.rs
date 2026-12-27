@@ -530,7 +530,8 @@ impl<'a> Replay<'a> {
             self.started = true;
             self.sim.restore(&words);
             // Fichier forgé : les compteurs déborderaient.
-            if self.sim.steps() > MAX_STEPS || self.sim.time_s() > MAX_STEPS as f64 {
+            let steps = self.sim.steps().max(self.sim.weather_steps());
+            if steps > MAX_STEPS || self.sim.time_s() > MAX_STEPS as f64 {
                 return Err(ReplayError::BadHeader);
             }
         } else if self.sim.checkpoint() != words {
@@ -784,6 +785,57 @@ mod tests {
             assert_ne!(bad[field], value);
             bad[field] = value;
             assert_eq!(play(&bad.to_string(), 0), refused, "{field}");
+        }
+    }
+
+    /// Temps de la météo démesuré, sceaux corrects : refusé, sans panique.
+    #[test]
+    fn a_forged_weather_time_is_refused() {
+        let text = include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml");
+        let setup = Setup {
+            scenario: Scenario::from_toml(text).unwrap(),
+            seed: 5,
+            shelter: 0.0,
+            ground_z_m: 0.0,
+        };
+        let mut sim = sim();
+        let weather = Weather::new(setup).unwrap();
+        sim.set_weather(Some(Arc::new(weather))).unwrap();
+        let fly = TickInput {
+            motors: Some([0.0; 4]),
+            ..Default::default()
+        };
+        sim.advance(&fly);
+        assert_eq!(sim.weather_steps(), 1);
+        let mut first = vec![];
+        encode_text(
+            &mut first,
+            WEATHER,
+            &weather_json(sim.weather().map(|w| &**w)),
+        );
+        let mut tick = vec![];
+        encode_tick(&mut tick, &fly, &mut None);
+        let point = sim.checkpoint();
+        // Le temps de la météo est le dernier mot écrit.
+        let at = point.iter().rposition(|w| *w != 0).unwrap();
+        let play = |weather_steps: u64| {
+            let mut words = point;
+            words[at] = weather_steps;
+            let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &Header::new(sim.config(), [0; 32]).0).unwrap();
+            write_block(&mut file, TICKS, &first).unwrap();
+            write_block(&mut file, CHECKPOINT, &bytes).unwrap();
+            write_block(&mut file, TICKS, &tick).unwrap();
+            let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
+            replay
+                .run_to_end()
+                .map(|n| (n, replay.sim().weather_steps()))
+        };
+        assert_eq!(play(7), Ok((1, 8)));
+        assert_eq!(play(MAX_STEPS), Ok((1, MAX_STEPS + 1)));
+        for forged in [MAX_STEPS + 1, u64::MAX] {
+            assert_eq!(play(forged), Err(ReplayError::BadHeader));
         }
     }
 
