@@ -1,0 +1,106 @@
+//! Météo : vent moyen, turbulence, rafales et air, en calcul pur. Ni thread, ni horloge, ni
+//! entrée-sortie, ni allocation en vol. Unités SI, repère ENU.
+mod air;
+mod field;
+mod gust;
+mod mean;
+mod scenario;
+
+use field::{Field, spread};
+use glam::DVec3;
+use gust::Gusts;
+use mean::{friction, profile};
+
+pub use air::{AirSample, air};
+pub use scenario::{Scenario, ScenarioError, Sun, wind_vector};
+
+/// Vent météo le plus fort, en m/s [supposé]. Le noyau de vol accepte le double.
+pub const MAX_WIND_MPS: f64 = 25.0;
+
+/// Une météo et tout ce qu'il faut pour la refaire à l'identique.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setup {
+    pub scenario: Scenario,
+    /// Celle du vol ; celle du scénario n'est qu'une valeur par défaut.
+    pub seed: u64,
+    /// 0 : à découvert ; 1 : fermé, aucun vent.
+    pub shelter: f64,
+    /// Altitude du départ : les hauteurs partent de là.
+    pub ground_z_m: f64,
+}
+
+/// Le vent partout et à tout instant. Ne change jamais pendant le vol : le temps est donné à
+/// chaque appel. Mêmes réglages, même vent, au bit près sur une même machine.
+pub struct Weather {
+    setup: Setup,
+    /// Vent moyen à 10 m.
+    wind: DVec3,
+    /// Vitesse de frottement.
+    friction: f64,
+    gusts: Option<Gusts>,
+    field: Field,
+}
+
+impl Weather {
+    pub fn new(setup: Setup) -> Result<Self, ScenarioError> {
+        let s = &setup.scenario;
+        s.check()?;
+        if !(0.0..=1.0).contains(&setup.shelter) {
+            return Err(ScenarioError::Range("shelter"));
+        }
+        if !setup.ground_z_m.is_finite() {
+            return Err(ScenarioError::Range("ground_z_m"));
+        }
+        let gusty = s.gust_mps > s.wind_mps;
+        Ok(Self {
+            wind: wind_vector(s.wind_mps, s.wind_from_deg),
+            friction: friction(s.wind_mps, s.roughness_m),
+            gusts: gusty
+                .then(|| Gusts::new(setup.seed, s.wind_mps * s.gust_interval_s, s.gust_length_m)),
+            field: Field::new(setup.seed, s.turbulence_height_m),
+            setup,
+        })
+    }
+
+    pub fn setup(&self) -> &Setup {
+        &self.setup
+    }
+
+    /// Aucun vent, nulle part.
+    pub fn is_calm(&self) -> bool {
+        // Sans vent, le scénario n'a ni rafale ni turbulence.
+        self.setup.scenario.wind_mps == 0.0 || self.setup.shelter == 1.0
+    }
+
+    /// Vent dans le monde, après `steps` pas de 1 ms de temps météo. `at` doit être finie : une
+    /// position NaN ou infinie donne un vent NaN. À refuser par l'appelant.
+    pub fn wind(&self, steps: u64, at: DVec3) -> DVec3 {
+        if self.is_calm() {
+            // Aucun calcul : un zéro négatif changerait un bit du vol.
+            return DVec3::ZERO;
+        }
+        let s = &self.setup.scenario;
+        let height = at.z - self.setup.ground_z_m;
+        // Le champ avance avec le vent à 10 m, à toute hauteur : sinon il se déchirerait.
+        let place = (at - self.wind * (steps as f64 * 1e-3)).truncate();
+        // Sens du vent.
+        let ahead = self.wind.truncate() / s.wind_mps;
+        let gust = self.gusts.as_ref().map_or(0.0, |g| {
+            let along = place.dot(ahead);
+            (s.gust_mps / s.wind_mps - 1.0) * g.shape(along)
+        });
+        let steady = self.wind * (profile(height, s.roughness_m) * (1.0 + gust));
+        // Le long du vent et de travers n'ont pas la même intensité : on passe par les axes du vent.
+        let unit = self.field.unit(place);
+        let sigma = s.turbulence * spread(height, self.friction);
+        let across = ahead * (sigma.x * unit.truncate().dot(ahead))
+            + ahead.perp() * (sigma.y * unit.truncate().dot(ahead.perp()));
+        let swirl = across.extend(sigma.z * unit.z);
+        ((steady + swirl) * (1.0 - self.setup.shelter)).clamp_length_max(MAX_WIND_MPS)
+    }
+
+    /// Densité et vitesse du son ; `None` : air de base du monde.
+    pub fn air(&self) -> Option<(f64, f64)> {
+        self.setup.scenario.air.as_ref().map(air)
+    }
+}
