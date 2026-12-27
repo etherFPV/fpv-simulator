@@ -2,7 +2,7 @@
 use crate::input::Input;
 use crate::types::*;
 use drone_bf_link::{Priority, SitlPaths};
-use drone_core::{Environment, World};
+use drone_core::{Environment, World, contact_points};
 use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
 use drone_power::BatteryAlert;
@@ -253,6 +253,24 @@ impl DsSession {
             },
             blade_count,
             blade_missing: v.blades,
+        })
+    }
+
+    pub fn vehicle(&self) -> Result<DsVehicle, Failure> {
+        let p = self
+            .vehicle
+            .as_ref()
+            .ok_or(Failure::State("Aucun drone choisi"))?;
+        let reach = contact_points(p).map(|r| r.length()).fold(0.0, f64::max);
+        let kf: f64 = p.rotors.iter().map(|r| r.prop.kf).sum();
+        Ok(DsVehicle {
+            camera_pos_m: p.camera.pos_m,
+            camera_tilt_rad: p.camera.tilt_rad,
+            camera_fov_rad: p.camera.fov_h_rad,
+            diameter_m: 2.0 * reach,
+            hover_rad_s: (p.body.mass_kg * Environment::default().gravity / kf).sqrt(),
+            can_be_damaged: p.damage.is_some().into(),
+            reserved: 0,
         })
     }
 

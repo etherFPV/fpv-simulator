@@ -3,7 +3,9 @@ use crate::layout::{COURSE, MATERIALS, Placed, mm, pose, turned};
 use crate::objects::{Objects, object_id, register};
 use crate::overrides::{self, Conflict, layer_of};
 use crate::terrain::Ground;
-use crate::{Code, Document, ENGINE, Element, Kind, MapError, PassDirection, bando, cable, shape};
+use crate::{
+    Code, Document, ENGINE, Element, Kind, MapError, PassDirection, bando, cable, interior, shape,
+};
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Side, Start};
 use dscol::{DscolError, MAX_OBJECTS, Material, Mesh, Scene};
 use std::collections::BTreeMap;
@@ -160,6 +162,18 @@ fn placed(
                 ],
                 yaw_deg: p.yaw_deg,
                 objects: bando::objects(&layer.id, document.seed, p),
+            }
+        }
+        LayerContent::Interior(p) => {
+            let center = interior::footprint(p).center;
+            Placed {
+                origin: [
+                    mm(p.xy_m[0]),
+                    mm(p.xy_m[1]),
+                    ground.height(center[0], center[1]),
+                ],
+                yaw_deg: p.yaw_deg,
+                objects: interior::objects(&layer.id, document.seed, p),
             }
         }
         LayerContent::Cable(p) => cable::placed(&layer.id, p, ground, path)?,

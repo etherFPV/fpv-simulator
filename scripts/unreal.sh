@@ -4,9 +4,11 @@
 #         scripts/unreal.sh voler [options Unreal]   radio, manette ou clavier
 #         scripts/unreal.sh essai [options Unreal]   vol automatique, isolé, avec image et mesures
 #         scripts/unreal.sh carte PAQUET [options]   vole une carte de drone-map generate ou publish
+#         scripts/unreal.sh essai-petit              le même vol avec le petit drone caréné
+#         scripts/unreal.sh essai-interieur          le petit drone passe une porte puis sous une table
 #         scripts/unreal.sh essai-carte              crée, génère deux fois et vole la carte d'essai
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
-#         scripts/unreal.sh rendu                    mesure l'affichage de 2 000 objets, en 1080p
+#         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -77,11 +79,59 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Carte Son; do
+    for t in Conversions Triangles Surfaces Vue Carte Son; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
     grep -aq 'DRONESIM_DEGAT' "$J/journal.txt" || { echo "ÉCHEC : le mur n'a rien abîmé, voir $J" >&2; exit 1; }
+    ;;
+  essai-petit)
+    J="$RACINE/travail/unreal-petit"
+    preparer
+    vol_essai -DroneModele=whoop-65-1s
+    grep -ahoE 'DRONESIM.*' "$J/journal.txt" || true
+    controler_vol
+    grep -aq 'DRONESIM_CAMERA proche_cm=0.50 .* x_cm=1.8 z_cm=1.2' "$J/journal.txt" ||
+      { echo "ÉCHEC : ce n'est pas la caméra du petit drone, voir $J" >&2; exit 1; }
+    ;;
+  essai-interieur)
+    preparer_cartes
+    # Même pièce avec, puis sans ses lampes.
+    sed 's/"course": {/"overrides": [{ "id": "a", "op": "remove", "target": "maison\/e0\/p0\/plafonnier0" }, { "id": "b", "op": "remove", "target": "maison\/e0\/p1\/plafonnier0" }],\n  &/' \
+      "$RACINE/maps/tests/piece.json" >"$CARTES/noir.json"
+    cp "$RACINE/maps/tests/piece.json" "$CARTES/lampes.json"
+    # Un mur en moins : la maison est ouverte, le soleil doit rester allumé.
+    sed 's/"course": {/"overrides": [{ "id": "a", "op": "remove", "target": "maison\/e0\/mur_sud" }],\n  &/' \
+      "$RACINE/maps/tests/piece.json" >"$CARTES/ouverte.json"
+    vols=()
+    for k in lampes noir ouverte; do
+      (
+        J="$RACINE/travail/unreal-interieur-$k"
+        preparer
+        carte="$(generer "$k" "$CARTES/$k.json")"
+        [ -d "$carte" ] || { echo "ÉCHEC : carte $k non générée" >&2; exit 1; }
+        vol_essai -DroneModele=whoop-65-1s "-DroneCarte=$carte"
+        grep -ahoE 'DRONESIM_(CHOC|PARCOURS|SON|ECLAIRAGE).*|Carte générée.*|Carte refusée.*' "$J/journal.txt" | sed "s/^/$k : /" || true
+        [ "$k" = ouverte ] && lumiere=soleil || lumiere=lampes
+        grep -aq "DRONESIM_ECLAIRAGE $lumiere" "$J/journal.txt" ||
+          { echo "ÉCHEC : éclairage attendu : $lumiere ($k), voir $J" >&2; exit 1; }
+        # Maison ouverte : vol d'extérieur, tout droit.
+        [ "$k" != ouverte ] || exit 0
+        grep -aq 'DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0' "$J/journal.txt" ||
+          { echo "ÉCHEC : porte, table ou retour manqué ($k), voir $J" >&2; exit 1; }
+        # Clarté moyenne au milieu de l'image, sans les textes : 0 noir, 1 blanc.
+        clarte="$(nix-shell "$RACINE/shell.nix" --run "magick '$J/vol-1.png' -alpha off -gravity center -crop 60%x25%+0+0 -colorspace gray -format '%[fx:mean]' info:")"
+        echo "$k : clarte=$clarte"
+        case "$k" in noir) regle='c < 0.01' ;; *) regle='c > 0.1 && c < 0.8' ;; esac
+        awk -v c="$clarte" "BEGIN { exit !(c != \"\" && $regle) }" ||
+          { echo "ÉCHEC : clarté anormale ($k), voir $J/vol-1.png" >&2; exit 1; }
+      ) &
+      vols+=($!)
+    done
+    # Les attendre tous, même si l'un échoue : aucun jeu ne reste ouvert.
+    rate=0
+    for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
+    exit "$rate"
     ;;
   essai-carte)
     J="$RACINE/travail/unreal-carte"
@@ -93,6 +143,7 @@ case "${1:-}" in
     diff -r "$CARTES/1/maps/.cache" "$CARTES/2/maps/.cache"
     vol_essai "-DroneCarte=$PAQUET"
     grep -ahoE 'DRONESIM.*|Carte générée.*' "$J/journal.txt" || true
+    grep -aq 'DRONESIM_ECLAIRAGE soleil' "$J/journal.txt" || { echo "ÉCHEC : soleil éteint dehors, voir $J" >&2; exit 1; }
     grep -aq 'Carte générée local/essai' "$J/journal.txt" || { echo "ÉCHEC : carte non chargée, voir $J" >&2; exit 1; }
     controler_vol
     ;;
@@ -122,11 +173,13 @@ case "${1:-}" in
     wait -n
     wait -n
     ;;
-  rendu)
-    J="$RACINE/travail/unreal-rendu"
+  rendu | rendu-interieur)
+    J="$RACINE/travail/unreal-$1"
+    SUJET=grand-bando
+    [ "$1" = rendu ] || SUJET=piece
     preparer
     preparer_cartes
-    PAQUET="$(generer rendu "$RACINE/maps/tests/grand-bando.json")"
+    PAQUET="$(generer rendu "$RACINE/maps/tests/$SUJET.json")"
     SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1920 -ResY=1080 -DroneRendu "-DroneCarte=$PAQUET" \
       "-DroneCapture=$J/rendu.png" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" "${@:2}" \
       -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
@@ -154,5 +207,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,10p "$0" >&2; exit 2 ;;
+  *) sed -n 2,12p "$0" >&2; exit 2 ;;
 esac
