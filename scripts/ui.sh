@@ -21,8 +21,8 @@ lancer() {
 }
 # essais NOM [options] : lance les essais dont le nom commence par NOM ; un échec, ou aucun essai, fait échouer.
 essais() {
-  mkdir -p "$J"
-  lancer -unattended -stdout -FullStdOutLogOutput "-ExecCmds=Automation RunTests $1;Quit" -abslog="$J/$1-ue.txt" "${@:2}" >"$J/$1.txt" 2>&1 || true
+  mkdir -p "$J" "$RACINE/travail/captures-ui"
+  lancer -unattended -stdout -FullStdOutLogOutput "-ExecCmds=Automation RunTests $1;Quit" "${@:2}" >"$J/$1.txt" 2>&1 || true
   grep -ahoE 'DRONEUI.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
   # La dernière ligne prouve que la série est allée au bout.
   grep -aq 'Result={Success}' "$J/$1.txt" && grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$J/$1.txt" ||
@@ -31,7 +31,12 @@ essais() {
 case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
   essai) essais DroneUi. -nullrhi ;;
-  captures) essais DroneUiImage. -RenderOffscreen -windowed -ResX=1920 -ResY=1080 ;;
+  captures)
+    IMAGE=(-RenderOffscreen -windowed -ResX=1920 -ResY=1080)
+    essais DroneUiImage.Captures "${IMAGE[@]}"
+    # À part : une autre fenêtre prendrait le clavier au jeu.
+    essais DroneUiImage.Demonstration -DroneUiDemo "${IMAGE[@]}"
+    ;;
   demo) lancer -DroneUiDemo -windowed -ResX=1920 -ResY=1080 "${@:2}" ;;
   *) sed -n 3,6p "$0" >&2; exit 2 ;;
 esac

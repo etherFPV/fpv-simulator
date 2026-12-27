@@ -26,18 +26,33 @@ Résultat du 27/12/2026 :
 - **Décision : Slate est gardé.**
 
 ### Tâche 2 : modèle et navigation
-- [ ] Tout élément atteint avec quatre actions, sans impasse, avec ou sans appareil.
-- [ ] Même suite d'actions, même écran, quel que soit l'appareil.
-- [ ] Manche tenu à l'ouverture : aucune action ; manche tremblant entre 25 et 50 % : une seule.
+- [x] Tout élément atteint avec quatre actions, sans impasse, avec ou sans appareil.
+- [x] Même suite d'actions, même écran, quel que soit l'appareil.
+- [x] Manche tenu à l'ouverture : aucune action ; manche tremblant entre 25 et 50 % : une seule.
 
 ### Tâche 3 : style et textes
-- [ ] Contraste de chaque paire de couleurs calculé, refusé sous le seuil, dans les deux thèmes.
-- [ ] Clé de texte absente dans une langue : échec.
-- [ ] Texte à 150 %, puis textes allongés de 30 % : rien ne dépasse, en 1280×720 et 1920×1080.
+- [x] Contraste de chaque paire de couleurs calculé, refusé sous le seuil, dans les deux thèmes.
+- [x] Clé de texte absente dans une langue : échec.
+- [x] Texte à 150 %, puis textes allongés de 30 % : rien ne dépasse, en 1280×720 et 1920×1080.
 
 ### Tâche 4 : accueil et « Avant le vol »
-- [ ] Relief en lignes et route qui relie le choix à son effet, comme les maquettes.
-- [ ] Captures des deux écrans, jour et nuit, pour le choix de l'utilisateur.
+- [x] Relief en lignes et route qui relie le choix à son effet, comme les maquettes.
+- [x] Captures des deux écrans, jour et nuit, pour le choix de l'utilisateur.
+
+Preuves, le 27/12/2026 : `scripts/ui.sh essai` (Navigation, Appareils, Manche, Vol, Style, Textes, Place) et `scripts/ui.sh captures` (Captures, Demonstration), tous réussis. « Demonstration » envoie de vrais événements de clavier, de manette et de souris au jeu lancé avec `-DroneUiDemo`.
+
+### Écarts et choix
+| Choix | Raison |
+|---|---|
+| Le faux annonce les six menus, pour montrer l'accueil complet des maquettes. Un menu pas encore écrit répond « Cet écran n'est pas encore prêt » | La règle « absent, pas grisé » reste dans le modèle : il ne montre que les menus annoncés par le jeu. La liaison n'annoncera que les menus livrés |
+| Actions « pause » et « recommencer » non écrites | Aucun écran de cette étape ne s'en sert ; à ajouter à l'étape 3b |
+| Relief, portiques et route dessinés en triangles par notre code, en un seul appel ; aucun SVG dans les menus | Les traits suivent la carte et le choix. Le SVG est prouvé par la tâche 1, mais inutile ici |
+| Tailles de texte de la conception (60 et 24 px), un peu plus petites que dans les maquettes ; le titre ne grandit pas avec le réglage de taille | La conception prime ; à 60 px, le titre est déjà lisible |
+| Dégâts : ils suivent le mode tant que le pilote ne les a pas choisis, et c'est écrit | Conception, section 4.1 |
+| Fenêtre qui n'est pas en 16:9 : image centrée, avec des bandes | Deux définitions 16:9 demandées ; à revoir si besoin |
+| Le choix n'est gardé que pendant la partie | `interface.toml` arrive à l'étape 2 |
+
+Non mesuré : coût d'affichage (budget de 2 ms), car la machine est partagée. Non essayé : vraie manette, vraie radio, retour au jeu après un changement de fenêtre.
 
 ### Fin
 - [ ] `scripts/verifier.sh complet`, relecture indépendante, fusion.
