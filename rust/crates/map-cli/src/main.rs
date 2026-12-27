@@ -2,7 +2,8 @@
 mod workspace;
 
 use map_core::Quality;
-use map_format::{Package, Status};
+use map_format::{Package, Status, is_version};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use workspace::{Refusal, Workspace};
@@ -23,7 +24,37 @@ drone-map <commande>
   verify DOSSIER                     contrôle un paquet
 
   --workspace DOSSIER    ~/.local/share/drone-simul ; refusé dans un dépôt git relié à un serveur
-  --motif TEXTE          raison de la modification, notée dans le journal";
+  --motif TEXTE          raison de la modification, notée dans le journal
+
+Exemple :
+  drone-map create ma-carte
+  drone-map get ma-carte > carte.json        puis modifier carte.json
+  drone-map put ma-carte carte.json --base 1
+  drone-map generate ma-carte                affiche B
+  drone-map publish ma-carte 1.0.0 --build B
+
+Un refus s'écrit « CODE : explication » sur la sortie d'erreur, avec le code de retour 1 :
+  USAGE              commande mal écrite
+  IO                 fichier ou dossier illisible, disque plein
+  INVALID_OP         valeur refusée, avec sa place dans le document
+  LIMIT_EXCEEDED     carte ou fichier trop gros
+  NOT_FOUND          carte ou révision absente
+  REV_CONFLICT       carte modifiée entre-temps : relire la dernière révision
+  BUSY               carte occupée par un autre programme : réessayer
+  UNSAFE_FOLDER      lien, ou dossier qui pourrait être publié
+  ENGINE_MISMATCH    autre générateur : engine-update
+  TOO_DENSE          trop d'objets au même endroit
+  ID_COLLISION       deux objets de même identifiant : en renommer un
+  NOT_FINAL          aperçu : generate sans --apercu
+  STALE_BUILD        la carte a changé : generate de nouveau
+  CONFLICT           retouche dont l'objet a changé
+  VERSION_EXISTS     numéro déjà publié avec un autre contenu
+  BAD_PACKAGE        paquet abîmé ou incohérent";
+
+/// Bien plus que 10 000 retouches et 10 000 passages.
+const MAX_DOCUMENT: u64 = 8 << 20;
+/// Limite d'une erreur dans la conception.
+const MAX_MESSAGE: usize = 4_000;
 
 #[derive(Default)]
 struct Args {
@@ -46,6 +77,11 @@ fn usage(message: impl Into<String>) -> Refusal {
 fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
     let mut a = Args::default();
     while let Some(word) = list.next() {
+        if word == "--help" || word == "-h" {
+            a.words = vec!["help".into()];
+            a.options.clear();
+            return Ok(a);
+        }
         if word == "--apercu" {
             a.preview = true;
             a.options.push(word);
@@ -84,7 +120,41 @@ fn default_folder() -> Result<PathBuf, Refusal> {
 }
 
 fn text(path: &str) -> Result<String, Refusal> {
-    std::fs::read_to_string(path).map_err(|e| Refusal::new("IO", format!("{path} : {e}")))
+    let io = |e| Refusal::new("IO", format!("{path} : {e}"));
+    // Avant d'ouvrir : un tube attendrait son autre bout.
+    if !std::fs::metadata(path).map_err(io)?.is_file() {
+        let message = format!("{path} : fichier ordinaire attendu");
+        return Err(Refusal::new("INVALID_OP", message));
+    }
+    let mut text = String::new();
+    let file = std::fs::File::open(path).map_err(io)?;
+    // Un octet de plus que permis, sans jamais lire le reste.
+    file.take(MAX_DOCUMENT + 1)
+        .read_to_string(&mut text)
+        .map_err(io)?;
+    if text.len() as u64 > MAX_DOCUMENT {
+        let message = format!("{path} : plus de {} Mio", MAX_DOCUMENT >> 20);
+        return Err(Refusal::new("LIMIT_EXCEEDED", message));
+    }
+    Ok(text)
+}
+
+/// Texte venu d'un document ou d'un paquet : court, et sans effet sur le terminal.
+fn shown(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        let next = if c.is_control() && c != '\n' {
+            c.escape_unicode().to_string()
+        } else {
+            c.into()
+        };
+        // Tout caractère ajouté compte pour un octet au moins.
+        if out.len() + next.len() > MAX_MESSAGE - '…'.len_utf8() {
+            return out + "…";
+        }
+        out += &next;
+    }
+    out
 }
 
 /// Une option ignorée en silence ferait croire qu'elle a servi.
@@ -115,12 +185,19 @@ fn run(a: &Args) -> Result<String, Refusal> {
             Status::NotValidated => "parcours non contrôlé",
         };
         let version = p.origin.version.as_deref().unwrap_or("non publiée");
-        return Ok(format!(
+        // Aucune empreinte ne protège le numéro : `publish` le met aussi dans le nom du dossier.
+        let folder = Path::new(dir).file_stem().unwrap_or_default();
+        let folder = folder.to_string_lossy();
+        if is_version(&folder) && folder != version {
+            let message = format!("le dossier dit {folder}, le paquet dit {version}");
+            return Err(Refusal::new("BAD_PACKAGE", message));
+        }
+        return Ok(shown(&format!(
             "{} {version} : paquet intact, {} objets, {} passages par tour, {status}\n",
             p.origin.content_id,
             p.objects.len(),
             p.course.passes.len()
-        ));
+        )));
     }
     let open = || Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?);
     let base = || {
@@ -154,10 +231,10 @@ fn run(a: &Args) -> Result<String, Refusal> {
             };
             let made = open()?.generate(id, a.rev, quality)?;
             for c in &made.conflicts {
-                eprintln!(
-                    "retouche {} non appliquée : {} : {}",
-                    c.id, c.target, c.reason
-                );
+                let (id, target, reason) = (&c.id, &c.target, c.reason);
+                warn(&format!(
+                    "retouche {id} non appliquée : {target} : {reason}"
+                ));
             }
             format!("{}\t{}\n", made.id, made.dir.display())
         }
@@ -177,14 +254,33 @@ fn run(a: &Args) -> Result<String, Refusal> {
     })
 }
 
+/// Sans `eprintln!`, qui panique si la sortie d'erreur est fermée.
+fn warn(message: &str) {
+    let _ = writeln!(std::io::stderr(), "{}", shown(message));
+}
+
 fn main() -> ExitCode {
-    match args(std::env::args().skip(1)).and_then(|a| run(&a)) {
-        Ok(text) => {
-            print!("{text}");
-            ExitCode::SUCCESS
+    let word = |w: std::ffi::OsString| {
+        w.into_string()
+            .map_err(|w| usage(format!("{} : texte mal codé", w.display())))
+    };
+    let words = std::env::args_os().skip(1).map(word);
+    let words = words.collect::<Result<Vec<_>, _>>();
+    let done = words
+        .and_then(|w| args(w.into_iter()))
+        .and_then(|a| run(&a));
+    let written = done.and_then(|text| {
+        let mut out = std::io::stdout().lock();
+        match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+            // Le lecteur a fini, comme dans `drone-map objects a | head`.
+            Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(()),
+            other => other.map_err(|e| Refusal::new("IO", format!("sortie : {e}"))),
         }
+    });
+    match written {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{e}");
+            warn(&e.to_string());
             ExitCode::FAILURE
         }
     }
