@@ -37,7 +37,7 @@ impl fmt::Display for StoreError {
             Self::Unsafe(p) => write!(f, "{} : lien ou type de fichier refusé", p.display()),
             Self::Published(p) => write!(
                 f,
-                "dossier de travail refusé : {} est un dépôt git relié à un serveur, les cartes pourraient être publiées",
+                "dossier de travail refusé : {} est un dépôt git relié à un serveur, son contenu pourrait être publié",
                 p.display()
             ),
             Self::Io(p, e) => write!(f, "{} : {e}", p.display()),

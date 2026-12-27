@@ -46,6 +46,8 @@ drone-theory = { path = "crates/drone-theory" }
 drone-radio = { path = "crates/drone-radio" }
 drone-runtime = { path = "crates/drone-runtime" }
 drone-power = { path = "crates/drone-power" }
+drone-spec = { path = "crates/drone-spec" }
+drone-calc = { path = "crates/drone-calc" }
 
 [profile.release]
 debug = 1
