@@ -84,7 +84,10 @@ pub struct Report {
     pub drone: CheckedDrone,
     /// Ce que le contrôle suppose : monde, vent.
     pub conditions: String,
-    /// Longueur et durée d'un tour, estimées.
+    /// Carte de vol libre : seuls le départ et les portiques sont contrôlés, aucun parcours.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub free_flight: bool,
+    /// Longueur et durée d'un tour, estimées. Zéro en vol libre.
     pub lap_m: f64,
     pub lap_s: f64,
     /// Les erreurs d'abord.
@@ -94,7 +97,17 @@ pub struct Report {
 }
 
 impl Report {
-    /// Vrai si le parcours a passé tout le contrôle. Un oubli faute de place ne cache rien : les
+    /// Ce qu'on peut dire de la carte, sans promettre un parcours en vol libre.
+    pub fn verdict(&self) -> &'static str {
+        match (self.passed(), self.free_flight) {
+            (true, false) => "parcours contrôlé",
+            (false, false) => "parcours refusé",
+            (true, true) => "carte contrôlée pour le vol libre",
+            (false, true) => "carte refusée pour le vol libre",
+        }
+    }
+
+    /// Vrai si la carte a passé tout le contrôle. Un oubli faute de place ne cache rien : les
     /// erreurs viennent d'abord.
     pub fn passed(&self) -> bool {
         self.problems.iter().all(|p| p.level != Level::Error)

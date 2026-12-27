@@ -74,6 +74,7 @@ fn report(level: Level) -> Report {
             calibrated: false,
         },
         conditions: "Terre, sans vent".into(),
+        free_flight: false,
         lap_m: 100.0,
         lap_s: 10.0,
         problems: vec![Problem {
@@ -108,7 +109,12 @@ fn only_a_course_without_error_is_called_validated() {
         profile: "expert".into(),
         ..report(Level::Warning)
     };
-    for bad in [report(Level::Error), other] {
+    // Le paquet a des tours : il ne peut pas se dire contrôlé pour le vol libre.
+    let free = Report {
+        free_flight: true,
+        ..report(Level::Warning)
+    };
+    for bad in [report(Level::Error), other, free] {
         let e = make(bad).unwrap_err().to_string();
         assert!(e.contains("validation.json"), "{e}");
     }

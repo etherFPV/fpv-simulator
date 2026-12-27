@@ -308,7 +308,7 @@ fn a_checked_map_says_for_which_drone() {
     let checked = publish("1.0.1", &["--drone", DRONE]).unwrap();
     let text = seen(&checked);
     assert!(
-        text.contains("parcours contrôlé pour etherfpv.base/5inch-6s"),
+        text.contains("parcours contrôlé, avec etherfpv.base/5inch-6s"),
         "{text}"
     );
 
@@ -336,4 +336,22 @@ fn a_refused_course_is_not_published() {
     );
     assert!(!w.0.join("maps/a/published").join("1.0.0").exists());
     w.refused(&["check", "a", "--drone", DRONE], "VALIDATION_FAILED");
+}
+
+/// Une carte de vol libre se publie contrôlée, sans jamais annoncer un parcours ; un oubli, non.
+#[test]
+fn a_free_flight_map_never_promises_a_course() {
+    let w = Work::new("libre");
+    w.run(&["create", "a"]).unwrap();
+    let e = w.run(&["check", "a", "--drone", DRONE]).unwrap_err();
+    assert!(e.starts_with("VALIDATION_FAILED : parcours refusé"), "{e}");
+    let free = w.edited(|d| d["course"]["laps"] = 0.into());
+    w.run(&["put", "a", &free, "--base", "1"]).unwrap();
+    let (build, dir) = w.generate(&[]);
+    let seen = w.run(&["verify", dir.to_str().unwrap()]).unwrap();
+    assert!(seen.contains("vol libre, carte non contrôlée"), "{seen}");
+    let publish = ["publish", "a", "1.0.0", "--build", &build, "--drone", DRONE];
+    let seen = w.run(&["verify", &w.run(&publish).unwrap()]).unwrap();
+    assert!(seen.contains("carte contrôlée pour le vol libre"), "{seen}");
+    assert!(!seen.contains("parcours"), "{seen}");
 }

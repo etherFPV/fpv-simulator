@@ -314,3 +314,24 @@ fn a_start_without_its_floor_is_refused() {
         listed(&c)
     );
 }
+
+/// `laps` à zéro déclare une carte de vol libre : ni passage, ni tracé, mais le départ compte.
+#[test]
+fn free_flight_is_declared_and_its_start_is_checked() {
+    let free = |spoil: fn(&mut Value)| {
+        let mut map = oval();
+        map["course"]["laps"] = 0.into();
+        map["course"]["passes"] = json!([]);
+        spoil(&mut map);
+        judged(&map, &drone("5inch-6s"))
+    };
+    let c = free(|_| ());
+    assert_eq!(c.report.problems, []);
+    assert!(c.report.free_flight && c.line.points.is_empty() && c.report.lap_s == 0.0);
+    let c = free(|m| block(m, [21.0, 15.0, 0.0], [0.4, 0.4, 3.0], Value::Null));
+    assert_eq!(errors(&c), [(Check::StartSpace, "fil/bloc")]);
+    let c = free(|m| cable(m, json!([[18, 17.5, 1.2], [22, 17.5, 1.2]])));
+    assert!(c.report.passed(), "{}", listed(&c));
+    assert_eq!(c.report.problems[0].check, Check::Cable);
+    assert!(!judged(&oval(), &drone("5inch-6s")).report.free_flight);
+}

@@ -15,6 +15,9 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let text = std::fs::read_to_string(map).map_err(|e| format!("{map} : {e}"))?;
     let document = Document::from_json(&text).map_err(|e| e.to_string())?;
     let built = build(&document, Quality::Final).map_err(|e| e.to_string())?;
+    if built.course.is_free_flight() {
+        return Err("Carte de vol libre : aucun parcours à voler".into());
+    }
     let params = params(&o)?;
     let checked = check(
         &document,

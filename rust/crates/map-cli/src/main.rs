@@ -127,8 +127,10 @@ fn status(p: &Package) -> String {
         (Status::Validated, Some(r)) => {
             let warnings = r.problems.len();
             let drone = &r.drone.id;
-            format!("parcours contrôlé pour {drone}, drone non calé, {warnings} avertissements")
+            let verdict = r.verdict();
+            format!("{verdict}, avec {drone}, drone non calé, {warnings} avertissements")
         }
+        _ if p.course.is_free_flight() => "vol libre, carte non contrôlée".into(),
         _ => "parcours non contrôlé".into(),
     }
 }
@@ -199,7 +201,7 @@ fn run(a: &Args) -> Result<String, Refusal> {
             if !report.passed() {
                 // Le rapport d'abord : l'échec ne doit pas le cacher.
                 println!("{text}");
-                return Err(Refusal::new("VALIDATION_FAILED", "parcours refusé"));
+                return Err(Refusal::new("VALIDATION_FAILED", report.verdict()));
             }
             format!("{text}\n")
         }

@@ -640,3 +640,22 @@ fn an_addition_cannot_take_the_name_of_a_removed_object() {
     assert_eq!(made.conflicts.len(), 1);
     assert_eq!(made.conflicts[0].id, "b");
 }
+
+/// Vol libre déclaré : aucun passage. Sans déclaration, une carte peut rester sans passage.
+#[test]
+fn free_flight_has_no_pass() {
+    let with = |laps: u32, passes: Value| {
+        let mut d = map(flat(), &[]);
+        d["course"]["laps"] = laps.into();
+        d["course"]["elements"] =
+            json!([{ "id": "g", "kind": "waypoint", "xy_m": [5, 5], "center_height_m": 2 }]);
+        d["course"]["passes"] = passes;
+        document(&d)
+    };
+    let free = build(&with(0, json!([])).unwrap(), Quality::Final).unwrap();
+    assert!(free.course.is_free_flight());
+    let draft = build(&with(3, json!([])).unwrap(), Quality::Final).unwrap();
+    assert!(!draft.course.is_free_flight());
+    let e = with(0, json!([{ "use": "g" }])).unwrap_err();
+    assert!(e.to_string().contains("course.laps"), "{e}");
+}

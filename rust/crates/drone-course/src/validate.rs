@@ -64,9 +64,9 @@ pub fn validate(course: &Course) -> Result {
         "désigne un passage absent",
     )?;
     check(
-        course.default_laps >= 1,
+        course.default_laps >= 1 || course.passes.is_empty(),
         "default_laps",
-        "doit valoir au moins 1",
+        "vaut 0, vol libre, mais il y a des passages",
     )
 }
 

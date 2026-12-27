@@ -307,7 +307,11 @@ fn errors(report: &Report) -> String {
         let (object, message) = (&p.object, &p.message);
         format!("\n  {object} en {x} {y} {z} : {measured} {unit} pour {allowed} : {message}")
     };
-    format!("parcours refusé{}", errors.map(line).collect::<String>())
+    format!(
+        "{}{}",
+        report.verdict(),
+        errors.map(line).collect::<String>()
+    )
 }
 
 /// Terrain plat, sans portique.

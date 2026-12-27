@@ -43,6 +43,10 @@ pub fn check(document: &Document, build: &Build, drone: &Drone) -> Checked {
     judge.openings();
     judge.overlaps();
     judge.start();
+    if build.course.is_free_flight() {
+        judge.cables_at_start();
+        return judge.finish(Line::default());
+    }
     let line = match line(document, build, drone, &limits) {
         Ok((line, figure)) => {
             judge.line(&line, &figure);
@@ -266,11 +270,30 @@ impl Judge<'_> {
         }
     }
 
+    /// En vol libre, le départ est le seul endroit où l'on sait que le drone passe.
+    fn cables_at_start(&mut self) {
+        let ground = DVec3::from_array(self.build.course.start.position_m);
+        let center = ground + DVec3::Z * self.drone.radius_m;
+        if let Some(hit) = self.space.nearest(center, CABLE_M, |k| k == Kind::Cable) {
+            let object = self.space.key(hit.object).to_owned();
+            let message = "câble près du départ : le baliser ou l'écarter".into();
+            self.add(
+                Check::Cable,
+                Level::Warning,
+                object,
+                hit.point,
+                [hit.distance, CABLE_M],
+                "m",
+                message,
+            );
+        }
+    }
+
     fn no_line(&mut self, why: NoLine) {
         let start = DVec3::from_array(self.build.course.start.position_m);
         match why {
             NoLine::Empty => {
-                let message = "aucun passage : ajouter des portiques et la liste passes".into();
+                let message = "aucun passage : remplir la liste passes, ou laps à 0 pour une carte de vol libre".into();
                 self.add(
                     Check::Empty,
                     Level::Error,
@@ -721,6 +744,7 @@ impl Judge<'_> {
                 // Aucune fiche n'est encore calée sur de vrais vols.
                 calibrated: false,
             },
+            free_flight: self.build.course.is_free_flight(),
             conditions: "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée".into(),
             lap_m: round(end.map_or(0.0, |p| p.along_m)),
             lap_s: round(end.map_or(0.0, |p| p.time_s)),

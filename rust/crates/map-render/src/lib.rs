@@ -113,11 +113,8 @@ pub fn sheet(
     let mut page = Image::new(width.min(SHEET_PX), below + footer, PAPER);
 
     page.text([8, 6], title, INK);
-    let errors = report.problems.iter().filter(|p| p.level == Level::Error);
-    let (verdict, color) = match errors.count() {
-        0 => ("PARCOURS CONTRÔLÉ".into(), INK),
-        n => (format!("PARCOURS REFUSÉ, ERREURS : {n}"), ERROR),
-    };
+    let verdict = report.verdict();
+    let color = if report.passed() { INK } else { ERROR };
     let drone = &report.drone;
     let state = if drone.calibrated { "" } else { " (NON CALÉ)" };
     let verdict = format!("{verdict} - {}{state}, {}", drone.id, report.profile);
@@ -131,12 +128,13 @@ pub fn sheet(
         page.paste(&panel, at);
     }
     let mut y = below as i64 + 6;
-    let lap = format!(
-        "TOUR ESTIMÉ : {:.0} M, {:.1} S. PROBLÈMES : {}",
-        report.lap_m,
-        report.lap_s,
-        report.problems.len() + report.omitted as usize
-    );
+    let lap = if report.free_flight {
+        "VOL LIBRE, SANS PARCOURS".into()
+    } else {
+        format!("TOUR ESTIMÉ : {:.0} M, {:.1} S", report.lap_m, report.lap_s)
+    };
+    let count = report.problems.len() + report.omitted as usize;
+    let lap = format!("{lap}. PROBLÈMES : {count}");
     page.text([8, y], &lap, INK);
     for (k, p) in report.problems.iter().take(LISTED).enumerate() {
         y += 14;

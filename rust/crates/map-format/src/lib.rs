@@ -209,7 +209,11 @@ impl Package {
         let validation: Validation = parse(&files, VALIDATION)?;
         let honest = match (&validation.status, &validation.report) {
             (Status::NotValidated, None) => true,
-            (Status::Validated, Some(r)) => r.passed() && r.profile == manifest.origin.profile,
+            (Status::Validated, Some(r)) => {
+                r.passed()
+                    && r.profile == manifest.origin.profile
+                    && r.free_flight == course.is_free_flight()
+            }
             _ => false,
         };
         if !honest {

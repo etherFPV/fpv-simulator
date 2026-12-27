@@ -233,6 +233,7 @@ dependencies = [
  "libm",
  "map-check",
  "map-core",
+ "serde_json",
 ]
 
 [[package]]
