@@ -2,7 +2,7 @@
 //!
 //! L'origine est l'angle sud-ouest de la trame. Une travée ou un étage de plus ne change donc
 //! ni la place, ni la clé, ni le tirage des autres objets.
-use crate::document::BandoParams;
+use crate::document::{BandoParams, Shaft};
 use crate::layout::{
     BLUE_BARREL, CONCRETE, Object, PIPE, RED_BARREL, TYRE, WALL, draw, mm, turned,
 };
@@ -18,7 +18,8 @@ const WALL_M: f64 = 0.2;
 const STAIR_WIDTH_M: f64 = 1.2;
 /// Place libre au pied et en haut de l'escalier.
 const LANDING_M: f64 = 0.5;
-/// Fenêtres et portes font au moins 1,5 m : le contrôle standard les accepte.
+/// Fenêtre d'un bâtiment sans `windows`, et porte : 1,5 m au moins, donc acceptées par le contrôle
+/// standard. Une taille demandée par `windows` peut être plus petite.
 const WINDOW: Opening = Opening {
     width_m: 2.4,
     height_m: 1.6,
@@ -29,6 +30,39 @@ const DOOR: Opening = Opening {
     height_m: 2.3,
     bottom_m: 0.0,
 };
+
+/// Pied et hauteur d'un étage.
+fn level(p: &BandoParams, floor: u32) -> (f64, f64) {
+    match p.floor_heights_m.get(floor as usize) {
+        Some(height) => (p.floor_heights_m[..floor as usize].iter().sum(), *height),
+        None => (f64::from(floor) * p.floor_height_m, p.floor_height_m),
+    }
+}
+
+/// Hauteur du mur le plus bas : toute fenêtre doit y tenir.
+pub fn lowest_wall(p: &BandoParams) -> f64 {
+    let heights = (0..p.floors).map(|floor| level(p, floor).1);
+    heights.fold(f64::INFINITY, f64::min) - SLAB_M
+}
+
+pub fn wall_length(p: &BandoParams) -> f64 {
+    p.bay_m - COLUMN_M
+}
+
+/// Fenêtre d'un mur, tirée selon les parts demandées.
+fn window(seed: u64, name: &str, p: &BandoParams) -> Opening {
+    let total: f64 = p.windows.iter().map(|w| w.share).sum();
+    let mut left = total * draw(seed, name, "taille");
+    let chosen = p.windows.iter().find(|w| {
+        left -= w.share;
+        left < 0.0
+    });
+    chosen.or(p.windows.last()).map_or(WINDOW, |w| Opening {
+        width_m: w.width_m,
+        height_m: w.height_m,
+        bottom_m: w.bottom_m,
+    })
+}
 
 pub fn footprint(p: &BandoParams) -> Rect {
     let half = p.bays.map(|n| f64::from(n) * p.bay_m / 2.0);
@@ -43,15 +77,15 @@ pub fn footprint(p: &BandoParams) -> Rect {
 pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Object> {
     let mut all = BTreeMap::new();
     let bay = p.bay_m;
-    let clear = p.floor_height_m - SLAB_M;
-    let column = shape::block([COLUMN_M, COLUMN_M, p.floor_height_m], CONCRETE);
     let slab = shape::block([bay, bay, SLAB_M], CONCRETE);
     let ring = shape::ring([bay, bay, SLAB_M], EDGE_M, CONCRETE);
-    let size = [bay - COLUMN_M, WALL_M, clear];
-    let wall = |opening: Option<&Opening>| shape::wall(size, opening, WALL);
 
     for floor in 0..p.floors {
-        let z = f64::from(floor) * p.floor_height_m;
+        let (z, height) = level(p, floor);
+        let clear = height - SLAB_M;
+        let column = shape::block([COLUMN_M, COLUMN_M, height], CONCRETE);
+        let size = [wall_length(p), WALL_M, clear];
+        let wall = |opening: Option<&Opening>| shape::wall(size, opening, WALL);
         let key = |what: String| format!("{layer}/e{floor}/{what}");
         for x in 0..=p.bays[0] {
             for y in 0..=p.bays[1] {
@@ -74,7 +108,7 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
                 let at = [middle[0], middle[1], z + clear];
                 all.insert(name, Object::mesh(mesh.clone(), at, 0.0));
                 if stairs {
-                    let flight = flight(bay, p.floor_height_m);
+                    let flight = flight(bay, height);
                     let at = [corner[0] + LANDING_M, corner[1] + 1.0, z];
                     all.insert(
                         key(format!("t{x}_{y}/escalier")),
@@ -116,8 +150,8 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
                     if !exists {
                         continue;
                     }
-                    let window = outside && draw(seed, &name, "sorte") < 0.6;
-                    let opening = open.then_some(if window { WINDOW } else { DOOR });
+                    let glazed = outside && draw(seed, &name, "sorte") < 0.6;
+                    let opening = open.then(|| if glazed { window(seed, &name, p) } else { DOOR });
                     let mesh = wall(opening.as_ref());
                     let object = Object::mesh(mesh, [at[0], at[1], z], yaw).open(opening);
                     all.insert(name, object);
@@ -129,10 +163,11 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
     all
 }
 
-/// Dalle du dessus trouée, au hasard ou par l'escalier.
+/// Dalle du dessus trouée : au hasard, par l'escalier ou par un puits.
 fn pierced(layer: &str, seed: u64, p: &BandoParams, floor: u32, [x, y]: [u32; 2]) -> bool {
     let name = format!("{layer}/e{floor}/t{x}_{y}/dalle");
-    p.stairs == Some([x, y]) || draw(seed, &name, "trou") < p.holes
+    let in_shaft = |s: &Shaft| s.bay == [x, y] && (s.slabs[0]..=s.slabs[1]).contains(&floor);
+    p.stairs == Some([x, y]) || p.shafts.iter().any(in_shaft) || draw(seed, &name, "trou") < p.holes
 }
 
 /// Fûts, pneus et tuyaux d'un étage. Dimensions des modèles CC0 affichés à leur place
@@ -149,7 +184,8 @@ fn furnish(
     const PIPE_RADIUS_M: f64 = 0.104;
     const PIPE_LENGTH_M: f64 = 1.954;
 
-    let (bay, z) = (p.bay_m, f64::from(floor) * p.floor_height_m);
+    let bay = p.bay_m;
+    let (z, height) = level(p, floor);
     let has_floor = |at: [u32; 2]| {
         p.stairs != Some(at) && (floor == 0 || !pierced(layer, seed, p, floor - 1, at))
     };
@@ -204,7 +240,7 @@ fn furnish(
             let along = (f64::from(k) + 0.5) * PIPE_LENGTH_M;
             let north = f64::from(y) * bay;
             if draw(seed, &name, "tombe") >= 0.2 {
-                let under = z + p.floor_height_m - SLAB_M - PIPE_RADIUS_M - 0.05;
+                let under = z + height - SLAB_M - PIPE_RADIUS_M - 0.05;
                 let at = [along, north + bay - 0.35, under];
                 all.insert(name, Object::mesh(pipe.clone(), at, 0.0));
                 continue;
