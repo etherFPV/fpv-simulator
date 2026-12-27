@@ -1,10 +1,10 @@
-use crate::document::{Layer, LayerContent, Op, Override, SCHEMA};
+use crate::document::{BandoParams, Layer, LayerContent, Op, Override, SCHEMA};
 use crate::interior::{MIN_ROOM_M, rooms_fit};
 use crate::layout::mm;
 use crate::overrides::layer_of;
-use crate::ranges::ranges;
+use crate::ranges::{MIN_WINDOW_M, ranges};
 use crate::terrain::{APRON_M, Rect, footprint};
-use crate::{Code, Document, Element, Kind, MapError};
+use crate::{Code, Document, Element, Kind, MapError, bando};
 use drone_course::{MAX_GATES, MAX_PASSES};
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
@@ -13,6 +13,8 @@ type Result = std::result::Result<(), MapError>;
 
 const MAX_LAYERS: usize = 100;
 const MAX_OVERRIDES: usize = 10_000;
+/// Mur gardé de chaque côté d'une fenêtre, et au-dessus.
+const MIN_JAMB_M: f64 = 0.1;
 
 pub fn schema(version: u32) -> Result {
     ensure(version == SCHEMA, "schema_version", || {
@@ -266,6 +268,7 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
                     "désigne une travée absente".into()
                 })?;
             }
+            bando_options(p, path)?;
             building_inside(content, size, &at("xy_m"))
         }
         LayerContent::Interior(p) => {
@@ -303,6 +306,67 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
             bounded("radius_m", p.radius_m)
         }
     }
+}
+
+/// Options vides par défaut d'un bâtiment abandonné.
+fn bando_options(p: &BandoParams, path: &str) -> Result {
+    let at = |field: String| format!("{path}.{field}");
+    for (i, height) in p.floor_heights_m.iter().enumerate() {
+        let field = format!("floor_heights_m[{i}]");
+        bounded("building.bando", &field, *height, &format!("{path}."))?;
+    }
+    let count = p.floor_heights_m.len();
+    ensure(
+        count == 0 || count == p.floors as usize,
+        &at("floor_heights_m".into()),
+        || format!("compte {count} hauteurs pour {} étages", p.floors),
+    )?;
+
+    at_most(p.windows.len(), 8, &at("windows".into()))?;
+    let clear = bando::lowest_wall(p);
+    for (i, w) in p.windows.iter().enumerate() {
+        let parent = at(format!("windows[{i}]."));
+        for (field, value) in [
+            ("width_m", w.width_m),
+            ("height_m", w.height_m),
+            ("bottom_m", w.bottom_m),
+            ("share", w.share),
+        ] {
+            bounded("building.bando.windows", field, value, &parent)?;
+        }
+        let widest = bando::wall_length(p) - 2.0 * MIN_JAMB_M;
+        within(
+            w.width_m,
+            MIN_WINDOW_M..=widest,
+            &format!("{parent}width_m"),
+        )?;
+        let highest = clear - MIN_JAMB_M - w.bottom_m;
+        within(
+            w.height_m,
+            MIN_WINDOW_M..=highest,
+            &format!("{parent}height_m"),
+        )?;
+    }
+
+    at_most(p.shafts.len(), 16, &at("shafts".into()))?;
+    for (i, s) in p.shafts.iter().enumerate() {
+        ensure(
+            (0..2).all(|k| s.bay[k] < p.bays[k]),
+            &at(format!("shafts[{i}].bay")),
+            || "désigne une travée absente".into(),
+        )?;
+        ensure(
+            s.slabs[0] <= s.slabs[1] && s.slabs[1] < p.floors,
+            &at(format!("shafts[{i}].slabs")),
+            || {
+                format!(
+                    "doit aller du bas vers le haut, entre 0 et {}",
+                    p.floors - 1
+                )
+            },
+        )?;
+    }
+    Ok(())
 }
 
 fn building_inside(content: &LayerContent, size: [f64; 2], path: &str) -> Result {

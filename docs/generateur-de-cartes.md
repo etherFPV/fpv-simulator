@@ -44,6 +44,25 @@ Une carte sans parcours le déclare par zéro tour et une liste de passages vide
 
 Le contrôle porte alors sur le départ, et signale par un avertissement un portique trop petit, enterré, ou plusieurs portiques sans passage ; la carte est dite « contrôlée pour le vol libre », sans promettre de parcours. Une liste de passages vide avec un nombre de tours est un oubli : la carte est refusée au contrôle.
 
+## Bâtiment abandonné moins régulier
+
+Trois options de `building.bando`, vides par défaut. Une carte qui ne les utilise pas ne change pas.
+
+```json
+"windows": [
+  { "width_m": 2.4, "height_m": 1.6, "bottom_m": 0.9, "share": 50 },
+  { "width_m": 1.25, "height_m": 1.25, "bottom_m": 1.0, "share": 15 }
+],
+"shafts": [{ "bay": [4, 2], "slabs": [0, 3] }],
+"floor_heights_m": [6.75, 3.5, 3.5, 3.5]
+```
+
+- `windows` : tailles des fenêtres de façade. `share` est un poids dans le tirage, pas un pourcentage. Il reste au moins 10 cm de mur de chaque côté et au-dessus.
+- `shafts` : dalles trouées d'une même travée, de la première à la dernière. La dalle 0 est le plafond du rez-de-chaussée.
+- `floor_heights_m` : une hauteur par étage, de bas en haut.
+
+Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôle dit si un parcours est volable.
+
 ## Ce que vaut un rapport de contrôle
 
 - **Pour un drone** : le verdict ne vaut que pour le drone nommé dans le rapport. Le jeu affiche « non contrôlée » tant qu'il ne compare pas ce drone à celui du joueur.
