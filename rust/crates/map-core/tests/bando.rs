@@ -1146,7 +1146,7 @@ fn a_brick_wall_keeps_its_friction_in_the_file() {
     let rank = read.meshes[wall.mesh as usize].triangle_materials[0];
     let material = &read.materials[rank as usize];
     assert_eq!((rank, material.id), (15, 15));
-    assert!((f64::from(material.friction) - 0.6).abs() < 1e-6);
+    assert!((material.friction - 0.6).abs() < 1e-6);
 }
 
 /// La carte livrée dans le jeu, refaite aujourd'hui : les mêmes obstacles, à l'octet près.
