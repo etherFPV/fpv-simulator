@@ -256,49 +256,49 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/weather/brise.toml"
-bytes = 486
-blake3 = "b3:a2e06d8d0a4766afd2ab3c58c2de10905ae75c8951e40a44ed8f45bd5cf2aeb4"
+bytes = 420
+blake3 = "b3:8057e887aa2112399d8a384bf6f4bb1e6564a5a93d51bc8fa9d25d244869311b"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]
 path = "data/weather/brume.toml"
-bytes = 485
-blake3 = "b3:eace14b65286cfc724880b87b8c7d6ff0b7516c87f1e681fcdbe5c165a3afdad"
+bytes = 419
+blake3 = "b3:774aac50ce44cf8c7c393c72ebe752960921d8223d1af04e313c87bc7a664334"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]
 path = "data/weather/calme.toml"
-bytes = 486
-blake3 = "b3:5a8f73eaf70c115c046a7ab25eeb461a9690a432caee2cd40f8ee78ea6bee70c"
+bytes = 420
+blake3 = "b3:c2dcf82f87ba9b4ad3003cb248a357e7f0c8dc2ab8d5574e25740ee0643da896"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]
 path = "data/weather/canicule.toml"
-bytes = 548
-blake3 = "b3:1731330861691c9aca7db7710d378f85c118bfc6ebe313ba72a60f786dc3434a"
+bytes = 482
+blake3 = "b3:42e25e50261fd5176443cf8a9ffc71939ac7c5f5ba4ac293f4c27cd177cb83b2"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]
 path = "data/weather/hiver.toml"
-bytes = 545
-blake3 = "b3:8e7f925e8cede5f25a76de7dda8be42197ee18e916590783b654a13caa7da53a"
+bytes = 479
+blake3 = "b3:5316a2500fb3fed187e0531e1083a7250e080310a61c37d53905e175f8d9a2e3"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]
 path = "data/weather/rafales.toml"
-bytes = 489
-blake3 = "b3:440b9fc639cf36b79e7da3d04395b2c87b07f17421915d071e9e262ef9d677aa"
+bytes = 423
+blake3 = "b3:184a681824ff45cfb1a6d51f79a5184f0c991bfdeb056871de214987e8213726"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]
 path = "data/weather/venteux.toml"
-bytes = 488
-blake3 = "b3:e5a355d85910e4dd8f5bf71841f52f0d2226ef6ffe85d2b570735467480a2f90"
+bytes = 422
+blake3 = "b3:973ef1b3bd257234f40524935fdf7dd91c42d31b494cad8bf20f60a3cd600d79"
 origin = "création etherFPV"
 license = "CC-BY-4.0"

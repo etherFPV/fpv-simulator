@@ -341,6 +341,7 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	Game->InitializeStandalone();
 	UWorld* World = Game->GetWorld();
 	auto* Sim = Game->GetSubsystem<UDroneSimSubsystem>();
+	World->SpawnActor<ADroneGeneratedMap>()->Load(TEXT("anneau-10"), Sim->GetCatalog());
 	Sim->StartFlight(DroneSim::DefaultDrone);
 	auto Run = [&](double Seconds, TFunctionRef<bool()> Done)
 	{
@@ -365,10 +366,10 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 			const FTCHARToUTF8 Toml(*FString::Printf(TEXT("schema = 1\nid = \"essai\"\nseed = 1\nmode = \"fixed\"\nturbulence_height_m = 3.0\nsun = { elevation_deg = 30.0, azimuth_deg = %.1f }\n[[step]]\nt_s = 0.0\nwind_mps = 6.0\nwind_from_deg = %.1f\ngust_mps = 9.0\ngust_interval_s = 20.0\ngust_length_m = 40.0\nturbulence = 0.0\nroughness_m = 0.03\nvisibility_m = 20000.0\ncloud_cover = 0.2\n"), C.From, C.From));
 			DsWeather W = {};
 			TestEqual(TEXT("météo"), DroneSim::Api()->set_weather(Sim->Session, reinterpret_cast<const uint8*>(Toml.Get()), Toml.Length(), nullptr, 0), int32(DS_OK));
-			TestEqual(TEXT("lecture"), DroneSim::Api()->get_weather(Sim->Session, &W), int32(DS_OK));
 			// La boucle prend la nouvelle météo, puis la pose affichée la suit.
 			const double Until = FPlatformTime::Seconds() + 0.3;
 			Run(1, [&] { return FPlatformTime::Seconds() > Until; });
+			TestEqual(TEXT("lecture"), DroneSim::Api()->get_weather(Sim->Session, &W), int32(DS_OK));
 			auto* Sun = World->SpawnActor<ADirectionalLight>();
 			Sun->SetMobility(EComponentMobility::Movable);
 			auto* Shown = World->SpawnActor<ADroneWeather>();
@@ -402,6 +403,14 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 			Sun->Destroy();
 		}
 	}
+	// Une météo du jeu n'écrit pas de soleil : celui de la carte ne bouge pas.
+	DsWeather Shipped = {};
+	TestTrue(TEXT("venteux lu, sans soleil ni nuages"), Sim->ReadWeather(TEXT("venteux"), Shipped) && !Shipped.has_sun && !Shipped.has_cloud_cover);
+	auto* MapSun = World->SpawnActor<ADirectionalLight>();
+	MapSun->SetMobility(EComponentMobility::Movable);
+	MapSun->SetActorRotation(FRotator(-38, 30, 0));
+	World->SpawnActor<ADroneWeather>()->Show(Shipped, *MapSun, false);
+	TestTrue(TEXT("soleil de la carte gardé"), MapSun->GetActorRotation().Equals(FRotator(-38, 30, 0), 1e-3));
 	Sim->StopFlight();
 	Game->Shutdown();
 	GEngine->DestroyWorldContext(World);

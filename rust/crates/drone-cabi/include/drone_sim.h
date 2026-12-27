@@ -601,6 +601,9 @@ typedef struct DsWeather {
    */
   double rho;
   double sound_speed;
+  /*
+   Soleil : à lire seulement si `has_sun` vaut 1.
+   */
   double sun_elevation_deg;
   /*
    Depuis le nord, sens horaire.
@@ -608,7 +611,7 @@ typedef struct DsWeather {
   double sun_azimuth_deg;
   double visibility_m;
   /*
-   De 0 à 1.
+   De 0 à 1 ; à lire seulement si `has_cloud_cover` vaut 1.
    */
   double cloud_cover;
   /*
@@ -619,6 +622,14 @@ typedef struct DsWeather {
    0 : à l'air libre ; 1 : aucun vent.
    */
   double shelter;
+  /*
+   1 si la météo écrit son soleil. 0 : garder celui de la carte.
+   */
+  uint32_t has_sun;
+  /*
+   1 si la météo écrit ses nuages. 0 : garder le ciel de la carte.
+   */
+  uint32_t has_cloud_cover;
 } DsWeather;
 
 /*

@@ -27,7 +27,8 @@ pub struct Scenario {
     pub seed: u64,
     /// Hauteur qui fixe la taille des tourbillons.
     pub turbulence_height_m: f64,
-    pub sun: Sun,
+    /// `None` : soleil de la carte. Image seulement, comme la visibilité et les nuages.
+    pub sun: Option<Sun>,
     /// Vent hors rafale : la moyenne réelle est plus forte.
     pub wind_mps: f64,
     /// D'où vient le vent, depuis le nord, sens horaire.
@@ -42,7 +43,8 @@ pub struct Scenario {
     /// `None` : air de base du monde.
     pub air: Option<AirSample>,
     pub visibility_m: f64,
-    pub cloud_cover: f64,
+    /// De 0 à 1. `None` : ciel de la carte.
+    pub cloud_cover: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -172,8 +174,10 @@ impl Scenario {
             return Err(ScenarioError::Range("seed"));
         }
         within("turbulence_height_m", self.turbulence_height_m, 3.0..=50.0)?;
-        within("elevation_deg", self.sun.elevation_deg, -18.0..=90.0)?;
-        within("azimuth_deg", self.sun.azimuth_deg, 0.0..360.0)?;
+        if let Some(sun) = &self.sun {
+            within("elevation_deg", sun.elevation_deg, -18.0..=90.0)?;
+            within("azimuth_deg", sun.azimuth_deg, 0.0..360.0)?;
+        }
         within("wind_mps", self.wind_mps, 0.0..=15.0)?;
         within("wind_from_deg", self.wind_from_deg, 0.0..360.0)?;
         within("gust_mps", self.gust_mps, 0.0..=20.0)?;
@@ -187,7 +191,9 @@ impl Scenario {
             within("humidity", air.humidity, 0.0..=1.0)?;
         }
         within("visibility_m", self.visibility_m, 100.0..=50_000.0)?;
-        within("cloud_cover", self.cloud_cover, 0.0..=1.0)?;
+        if let Some(cover) = self.cloud_cover {
+            within("cloud_cover", cover, 0.0..=1.0)?;
+        }
         let spacing = self.wind_mps * self.gust_interval_s;
         if self.gust_mps < self.wind_mps
             || self.gust_mps > self.wind_mps
@@ -231,7 +237,8 @@ struct File {
     seed: u64,
     mode: String,
     turbulence_height_m: f64,
-    sun: Sun,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sun: Option<Sun>,
     step: Vec<Step>,
 }
 
@@ -253,5 +260,6 @@ struct Step {
     #[serde(skip_serializing_if = "Option::is_none")]
     humidity: Option<f64>,
     visibility_m: f64,
-    cloud_cover: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cloud_cover: Option<f64>,
 }

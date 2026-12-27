@@ -152,16 +152,21 @@ pub struct DsWeather {
     /// Air du vol : celui de la météo, ou celui du milieu.
     pub rho: f64,
     pub sound_speed: f64,
+    /// Soleil : à lire seulement si `has_sun` vaut 1.
     pub sun_elevation_deg: f64,
     /// Depuis le nord, sens horaire.
     pub sun_azimuth_deg: f64,
     pub visibility_m: f64,
-    /// De 0 à 1.
+    /// De 0 à 1 ; à lire seulement si `has_cloud_cover` vaut 1.
     pub cloud_cover: f64,
     /// Facteur sur la turbulence théorique : constantes publiées, non calée.
     pub turbulence: f64,
     /// 0 : à l'air libre ; 1 : aucun vent.
     pub shelter: f64,
+    /// 1 si la météo écrit son soleil. 0 : garder celui de la carte.
+    pub has_sun: u32,
+    /// 1 si la météo écrit ses nuages. 0 : garder le ciel de la carte.
+    pub has_cloud_cover: u32,
 }
 
 /// Points lus en un appel de `sample_wind`.
@@ -429,7 +434,7 @@ const _: () = {
     assert!(offset_of!(DsSeatState, battery_v) == 136);
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
-    assert!(size_of::<DsWeather>() == 96);
+    assert!(size_of::<DsWeather>() == 104);
     assert!(size_of::<DsEvent>() == 344);
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);

@@ -290,12 +290,14 @@ impl DsSession {
             gust_mps: s.gust_mps * (1.0 - shelter),
             rho,
             sound_speed,
-            sun_elevation_deg: s.sun.elevation_deg,
-            sun_azimuth_deg: s.sun.azimuth_deg,
+            sun_elevation_deg: s.sun.map_or(0.0, |sun| sun.elevation_deg),
+            sun_azimuth_deg: s.sun.map_or(0.0, |sun| sun.azimuth_deg),
             visibility_m: s.visibility_m,
-            cloud_cover: s.cloud_cover,
+            cloud_cover: s.cloud_cover.unwrap_or(0.0),
             turbulence: s.turbulence,
             shelter: *shelter,
+            has_sun: s.sun.is_some().into(),
+            has_cloud_cover: s.cloud_cover.is_some().into(),
         })
     }
 

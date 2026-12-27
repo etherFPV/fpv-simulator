@@ -18,7 +18,7 @@ _Static_assert(offsetof(DsSeatState, position_m) == 24, "position_m");
 _Static_assert(offsetof(DsSeatState, battery_v) == 136, "battery_v");
 _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
-_Static_assert(sizeof(DsWeather) == 96, "DsWeather");
+_Static_assert(sizeof(DsWeather) == 104, "DsWeather");
 _Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
 _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
@@ -384,7 +384,10 @@ static void meteo(const char *base) {
   refuse_meteo(api->sample_wind(s, p, 1, 0, p), DS_ERROR_STATE, "pas commencé");
   VERIFIER(api->set_weather(s, (const uint8_t *)TOML, sizeof TOML - 1, NULL, 0) == DS_OK);
   VERIFIER(api->get_weather(s, &w) == DS_OK && w.seed == 5 && proche(w.visibility_m, 900) && proche(w.cloud_cover, 0.5));
-  VERIFIER(proche(w.rho, 1.225) && proche(w.sun_azimuth_deg, 90));
+  VERIFIER(proche(w.rho, 1.225) && w.has_sun == 1 && w.has_cloud_cover == 1 && proche(w.sun_azimuth_deg, 90));
+  /* Les météos du jeu laissent soleil et nuages à la carte. */
+  VERIFIER(api->load_weather(s, c, "venteux", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK);
+  VERIFIER(w.has_sun == 0 && w.has_cloud_cover == 0);
   /* Le milieu donné ensuite retire la météo ; donné avant, il garde son air. */
   DsEnvironment mars = {3.71, 0.02, 240.0, 1.0, 1.0, {0, 0, 0}};
   VERIFIER(api->set_environment(s, &mars) == DS_OK && api->get_weather(s, &w) == DS_ERROR_STATE);

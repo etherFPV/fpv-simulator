@@ -28,10 +28,7 @@ fn wind_allocates_nothing() {
         id: "venteux".into(),
         seed: 1,
         turbulence_height_m: 3.0,
-        sun: Sun {
-            elevation_deg: 35.0,
-            azimuth_deg: 150.0,
-        },
+        sun: None,
         wind_mps: 6.0,
         wind_from_deg: 240.0,
         gust_mps: 9.0,
@@ -41,7 +38,7 @@ fn wind_allocates_nothing() {
         roughness_m: 0.03,
         air: None,
         visibility_m: 20_000.0,
-        cloud_cover: 0.2,
+        cloud_cover: None,
     };
     let w = Weather::new(Setup {
         scenario,

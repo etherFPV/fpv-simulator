@@ -4,7 +4,7 @@ use drone_params::DroneParams;
 use drone_runtime::{ARM_CHANNEL, Level, Phase, Pose, Sim, SimConfig, TickInput, Weather};
 use glam::{DQuat, DVec3, dvec3};
 use std::sync::Arc;
-use weather::{Scenario, Setup};
+use weather::{Scenario, Setup, Sun};
 
 fn scenario(id: &str) -> Scenario {
     let dir = concat!(
@@ -47,6 +47,30 @@ fn input(command: f32) -> TickInput {
         rc: Some([1000; 16]),
         estimated_tilt: None,
     }
+}
+
+/// Soleil et nuages ne sont que de l'image.
+#[test]
+fn sun_and_clouds_never_change_the_flight() {
+    let fly = |s: Scenario| {
+        let mut sim = sim(Level::Simplified);
+        sim.set_weather(weather(s)).unwrap();
+        let start = State::new(sim.params(), 5.0 * DVec3::Z, DQuat::from_rotation_x(0.3));
+        sim.set_state(start);
+        for _ in 0..3_000 {
+            sim.advance(&input(0.3));
+        }
+        (*sim.state(), *sim.wind())
+    };
+    let without = scenario("rafales");
+    assert!(without.sun.is_none() && without.cloud_cover.is_none());
+    let mut with = without.clone();
+    with.sun = Some(Sun {
+        elevation_deg: 5.0,
+        azimuth_deg: 270.0,
+    });
+    with.cloud_cover = Some(1.0);
+    assert_eq!(fly(with), fly(without));
 }
 
 /// Dix secondes de rebonds, hélices abîmées comprises.

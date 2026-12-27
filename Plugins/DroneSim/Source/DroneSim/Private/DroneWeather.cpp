@@ -84,7 +84,11 @@ void ADroneWeather::Show(const DsWeather& Weather, ADirectionalLight& Sun, bool 
 	{
 		return;
 	}
-	Sun.SetActorRotation(DroneSim::SunTurn(Weather.sun_elevation_deg, Weather.sun_azimuth_deg));
+	// Sinon, le soleil de la carte reste.
+	if (Weather.has_sun)
+	{
+		Sun.SetActorRotation(DroneSim::SunTurn(Weather.sun_elevation_deg, Weather.sun_azimuth_deg));
+	}
 	if (Weather.visibility_m < ClearMetres && CVarFog.GetValueOnGameThread())
 	{
 		UExponentialHeightFogComponent* Fog = GetWorld()->SpawnActor<AExponentialHeightFog>()->GetComponent();

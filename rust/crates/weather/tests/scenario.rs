@@ -37,11 +37,23 @@ fn every_field_survives_a_round_trip() {
     let mut s = Scenario::from_toml(TEXT).unwrap();
     assert_eq!((s.id.as_str(), s.seed, s.gust_mps), ("brise", 48213, 5.0));
     assert_eq!(s.air.unwrap().humidity, 0.6);
-    s.cloud_cover = 0.1 + 0.2;
-    for air in [s.air, None] {
-        s.air = air;
+    s.cloud_cover = Some(0.1 + 0.2);
+    for (air, sun, cover) in [(s.air, s.sun, s.cloud_cover), (None, None, None)] {
+        (s.air, s.sun, s.cloud_cover) = (air, sun, cover);
         assert_eq!(Scenario::from_toml(&s.to_toml()), Ok(s.clone()));
     }
+}
+
+/// Soleil et nuages : écrits en entier, ou laissés à la carte.
+#[test]
+fn sun_and_clouds_may_be_left_out() {
+    let sun = "[sun]\nelevation_deg = 35.0\nazimuth_deg = 150.0\n";
+    let full = Scenario::from_toml(TEXT).unwrap();
+    assert!(full.sun.is_some() && full.cloud_cover == Some(0.2));
+    assert_eq!(with(sun, "").unwrap().sun, None);
+    assert_eq!(with("cloud_cover = 0.2\n", "").unwrap().cloud_cover, None);
+    let half = with("azimuth_deg = 150.0\n", "");
+    assert!(matches!(half, Err(ScenarioError::Syntax(_))), "{half:?}");
 }
 
 #[test]

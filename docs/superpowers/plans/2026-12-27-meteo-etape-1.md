@@ -422,6 +422,8 @@ Limite : les textes en vol sont seulement en français, comme le reste de l'affi
 
 Écarts : sans option, **aucune** météo au lieu de `calme` ; le vent annoncé, les repères et la brume se posent avant le vol. `essai-meteo` vole deux tours complets, `rafales` et `brume`, avec dix portiques et sans choc.
 
+**Soleil et nuages facultatifs** (27/12/2026, avant publication du catalogue) : `[sun]` et `cloud_cover` peuvent manquer, et les sept météos ne les écrivent plus. Le jeu garde alors le soleil et le ciel de la carte ; écrits, ceux de la météo gagnent. `DsWeather` le dit par `has_sun` et `has_cloud_cover`, et passe à 104 octets. Aucun effet sur le vol : `sun_and_clouds_never_change_the_flight`.
+
 ### Tâche B6 : menu
 Fichiers : `DroneUiBackend.h`, `DroneUiFakeBackend.*`, `DroneUiModel.cpp`, `Resources/Textes/{fr,en}.json`, `DroneUiModelTests.cpp`.
 - `virtual const TArray<FDroneUiWeather>& Weathers() const = 0;` avec `{ FString Id; FString Name; double Wind; double Gust; bool bRanked; }`. La ligne « Météo » lit cette liste au lieu du seul texte « Calme ».
