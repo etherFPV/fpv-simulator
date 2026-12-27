@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 pub const MAX_FILE: u64 = 64 << 20;
 /// Triangles d'un fichier. Valeur supposée.
 const MAX_TRIANGLES: usize = 200_000;
+/// Points lus en tout : un petit texte peut citer mille fois les mêmes.
+const MAX_POINTS: usize = 3 * MAX_TRIANGLES;
 /// Écart permis entre ce que l'on voit et ce que l'on touche.
 pub const MAX_GAP_M: f64 = 0.05;
 const LICENCES: [&str; 4] = ["CC0-1.0", "CC-BY-4.0", "MIT", "Apache-2.0"];
@@ -118,6 +120,7 @@ pub fn read(bytes: &[u8]) -> std::result::Result<Vec<Triangle>, String> {
     let mut waiting: Vec<(gltf::Node, Matrix)> = scene.nodes().map(|n| (n, one)).collect();
     let mut seen = HashSet::new();
     let mut triangles = vec![];
+    let mut points = 0;
     while let Some((node, parent)) = waiting.pop() {
         // Un nœud vu deux fois : boucle, ou copie permise nulle part dans le format.
         if !seen.insert(node.index()) {
@@ -127,7 +130,7 @@ pub fn read(bytes: &[u8]) -> std::result::Result<Vec<Triangle>, String> {
         let place = times(&parent, &own);
         if let Some(mesh) = node.mesh() {
             for part in mesh.primitives() {
-                add(&part, &place, blob, &mut triangles)?;
+                add(&part, &place, blob, &mut points, &mut triangles)?;
             }
         }
         waiting.extend(node.children().map(|n| (n, place)));
@@ -156,6 +159,7 @@ fn add(
     part: &gltf::Primitive,
     place: &Matrix,
     blob: &[u8],
+    points_read: &mut usize,
     triangles: &mut Vec<Triangle>,
 ) -> std::result::Result<(), String> {
     if part.mode() != Mode::Triangles || part.morph_targets().len() > 0 {
@@ -165,8 +169,12 @@ fn add(
         .get(&gltf::Semantic::Positions)
         .ok_or("maillage sans position")?;
     let right = points.data_type() == DataType::F32 && points.dimensions() == Dimensions::Vec3;
-    let sound = |a: &gltf::Accessor| fits(a, blob);
-    if !right || !sound(&points) || part.indices().is_some_and(|i| !sound(&i)) {
+    // La bibliothèque s'arrête net devant des indices d'un autre type.
+    let indices = |a: gltf::Accessor| {
+        let whole = matches!(a.data_type(), DataType::U8 | DataType::U16 | DataType::U32);
+        whole && a.dimensions() == Dimensions::Scalar && fits(&a, blob)
+    };
+    if !right || !fits(&points, blob) || !part.indices().is_none_or(indices) {
         return Err("données du maillage incohérentes".into());
     }
     let corners = part.indices().map_or(points.count(), |i| i.count());
@@ -175,6 +183,10 @@ fn add(
     }
     if triangles.len() + corners / 3 > MAX_TRIANGLES {
         return Err(format!("plus de {MAX_TRIANGLES} triangles"));
+    }
+    *points_read = points_read.saturating_add(points.count());
+    if *points_read > MAX_POINTS {
+        return Err(format!("plus de {MAX_POINTS} points"));
     }
     let reader = part.reader(|_| Some(blob));
     let points = reader.read_positions().ok_or("maillage sans position")?;
@@ -500,6 +512,15 @@ mod tests {
             let e = read(&witness(change)).unwrap_err();
             assert!(e.contains(wanted), "{wanted} : {e}");
         }
+        // Indices d'un type que le format interdit.
+        for (component, shape) in [(5126, "SCALAR"), (5120, "SCALAR"), (5123, "VEC3")] {
+            let e = read(&witness(|d| {
+                d["accessors"][1] = json!({ "bufferView": 0, "componentType": component,
+                    "count": 3, "type": shape });
+            }))
+            .unwrap_err();
+            assert!(e.contains("incohérentes"), "{component} {shape} : {e}");
+        }
         let missing = read(&glb(&WITNESS, &[0, 1, 9], |_| {})).unwrap_err();
         assert!(missing.contains("sommet absent"), "{missing}");
         let endless = read(&glb(&[[f32::NAN; 3]; 3], &[0, 1, 2], |d| {
@@ -512,6 +533,18 @@ mod tests {
         for end in 0..whole.len() {
             assert!(read(&whole[..end]).is_err(), "coupé à {end}");
         }
+    }
+
+    /// Un petit texte qui cite mille fois les mêmes points ne donne pas un long travail.
+    #[test]
+    fn repeated_points_are_counted() {
+        let points = vec![[0.0; 3]; 1_000];
+        let many = glb(&points, &[0, 1, 2], |d| {
+            let part = d["meshes"][0]["primitives"][0].clone();
+            d["meshes"][0]["primitives"] = json!(vec![part; 1_000]);
+        });
+        let e = read(&many).unwrap_err();
+        assert!(e.contains("points"), "{e}");
     }
 
     #[test]
