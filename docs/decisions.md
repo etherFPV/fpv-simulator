@@ -34,3 +34,6 @@ Le 27/12/2026, l'utilisateur a demandé d'implémenter toutes les étapes, de fu
 | 21 | 27/12 | Couper le réseau pendant un duel compte comme un abandon | sinon un perdant annule la partie | une vraie panne fait perdre |
 | 22 | 27/12 | Poursuite : dégâts réels, 3, 1 ou 0 reprises, repère quand un arbre cache le drone sauf en expert ; premier essai sur le bando | « un choc et c'est perdu » découragerait | difficulté à régler |
 | 23 | 27/12 | Terrain école avant les formes en ruine ; plaine lointaine sans collision hors de la zone de vol | les leçons attendent leur carte | ruines plus tard |
+| 24 | 27/12 | Jeu installable : version Shipping seule, aucun rapport de plantage envoyé, sauvegardes dans le dossier personnel | simple et respectueux de la vie privée | pannes plus difficiles à étudier |
+| 25 | 27/12 | Un record est gardé même si son fantôme ne peut pas être écrit ; deux fantômes au plus par record | perdre un temps serait pire que perdre son image | aucune |
+| 26 | 27/12 | Le profil s'enregistre même dans un dossier personnel suivi par git | il ne contient rien de personnel | aucune |
