@@ -56,7 +56,9 @@ Ce que le serveur garantit lui-même :
 }
 ```
 
-Elles ne sont pas infranchissables : elles comparent le texte des commandes, et un script ou un autre programme les contourne. Pour une vraie séparation, lancer l'agent sans terminal ni outil d'écriture, comme le fait `essais/agents/essai.sh`.
+Ces règles ne sont pas infranchissables : elles comparent le texte des commandes, et un script ou un autre programme les contourne. Pour une vraie séparation, lancer l'agent sans terminal ni outil d'écriture, comme le fait `essais/agents/essai.sh`.
+
+Le serveur ne protège pas non plus contre un programme local qui échangerait un dossier contre un lien juste entre le contrôle et l'écriture : ce programme a déjà les droits de l'utilisateur.
 
 ## Essai avec un agent réel
 
