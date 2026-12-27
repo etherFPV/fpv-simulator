@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 8;
+pub const DS_API_VERSION: u32 = 9;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -50,7 +50,8 @@ pub const DS_EVENT_RADIO: u32 = 12;
 /// Hélice abîmée. `object` : rang du rotor ; `data` : fraction manquante de la pale avant et
 /// après, énergie du choc en joules, point dans le corps, vitesse d'approche, rang de la pale.
 pub const DS_EVENT_DAMAGE: u32 = 13;
-/// Le drone a armé ou bougé juste après `set_damage` ou `repair` : demande ignorée.
+/// Le drone a armé ou bougé juste après `set_damage`, `repair` ou une demande de météo : demande
+/// ignorée.
 pub const DS_EVENT_REFUSED: u32 = 14;
 
 /// Les chocs n'abîment rien.
@@ -133,7 +134,38 @@ pub struct DsSeatState {
     pub channels: [u16; 16],
     /// 0 : la simulation s'est arrêtée.
     pub running: u32,
+    /// Temps vécu par la météo : il ne passe qu'en vol. 0 sans météo.
+    pub weather_time_s: f64,
 }
+
+/// Météo du vol en cours, ou choisie avant `start`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsWeather {
+    pub seed: u64,
+    /// À 10 m de haut, hors rafale, abri compris.
+    pub wind_mps: f64,
+    /// D'où vient le vent, depuis le nord, sens horaire.
+    pub wind_from_deg: f64,
+    /// Vent et rafale ensemble, abri compris.
+    pub gust_mps: f64,
+    /// Air du vol : celui de la météo, ou celui du milieu.
+    pub rho: f64,
+    pub sound_speed: f64,
+    pub sun_elevation_deg: f64,
+    /// Depuis le nord, sens horaire.
+    pub sun_azimuth_deg: f64,
+    pub visibility_m: f64,
+    /// De 0 à 1.
+    pub cloud_cover: f64,
+    /// Facteur sur la turbulence théorique : constantes publiées, non calée.
+    pub turbulence: f64,
+    /// 0 : à l'air libre ; 1 : aucun vent.
+    pub shelter: f64,
+}
+
+/// Points lus en un appel de `sample_wind`.
+pub const DS_MAX_WIND_POINTS: u32 = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -356,7 +388,7 @@ pub const DS_CONTENT_REFUSED: u32 = 2;
 pub struct DsContent {
     /// Identifiant complet : « extension/nom ».
     pub id: *const c_char,
-    /// « drone » ou « map ». Ignorer un genre inconnu.
+    /// « drone », « map » ou « weather ». Ignorer un genre inconnu.
     pub kind: *const c_char,
     pub title_fr: *const c_char,
     pub title_en: *const c_char,
@@ -390,10 +422,12 @@ const _: () = {
     assert!(size_of::<DsGate>() == 72);
     assert!(size_of::<DsMap>() == 112);
     assert!(size_of::<DsEnvironment>() == 64);
-    assert!(size_of::<DsSeatState>() == 224);
+    assert!(size_of::<DsSeatState>() == 232);
     assert!(offset_of!(DsSeatState, position_m) == 24);
     assert!(offset_of!(DsSeatState, battery_v) == 136);
     assert!(offset_of!(DsSeatState, channels) == 188);
+    assert!(offset_of!(DsSeatState, weather_time_s) == 224);
+    assert!(size_of::<DsWeather>() == 96);
     assert!(size_of::<DsEvent>() == 344);
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);

@@ -4,6 +4,7 @@ use drone_params::DroneParams;
 use drone_runtime::*;
 use glam::{DVec3, dvec3};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 const WORLD_ID: [u8; 32] = [7; 32];
 const WORLD: World = World::flat(0.0);
@@ -190,4 +191,82 @@ fn a_flight_with_damage_is_replayed() {
     old[7] = 1;
     let e = Replay::new(&old, WORLD, WORLD_ID).err();
     assert_eq!(e, Some(ReplayError::OtherVersion));
+}
+
+fn gusty(seed: u64) -> Arc<Weather> {
+    Arc::new(
+        Weather::new(weather::Setup {
+            scenario: weather::Scenario::from_toml(GUSTY).unwrap(),
+            seed,
+            shelter: 0.0,
+            ground_z_m: 0.0,
+        })
+        .unwrap(),
+    )
+}
+
+const GUSTY: &str = r#"
+schema = 1
+id = "rafales"
+seed = 1
+mode = "fixed"
+turbulence_height_m = 3.0
+sun = { elevation_deg = 35.0, azimuth_deg = 150.0 }
+[[step]]
+t_s = 0.0
+wind_mps = 7.0
+wind_from_deg = 240.0
+gust_mps = 13.0
+gust_interval_s = 20.0
+gust_length_m = 40.0
+turbulence = 1.0
+roughness_m = 0.03
+visibility_m = 20000.0
+cloud_cover = 0.2
+"#;
+
+/// Journal commencé en vol, sous une météo déjà là ; puis une autre, puis plus aucune.
+#[test]
+fn a_windy_flight_replays_bit_for_bit() {
+    let path = Dir::new("vent").0.join("vol.dsr");
+    let _ = std::fs::remove_file(&path);
+    let mut sim = Sim::new(config());
+    // Au-delà de 2^53 : la graine passe par du texte.
+    sim.set_weather(Some(gusty(u64::MAX - 1))).unwrap();
+    let mut recorder = None;
+    for k in 0..6_000 {
+        if k == 700 {
+            assert!(sim.maybe_armed());
+            let header = Header::new(sim.config(), WORLD_ID);
+            recorder = Some(Recorder::create(&path, &header).unwrap());
+        }
+        let command = match k {
+            2_000 => Some(SimCommand::Weather(None)), // refusée : drone armé
+            3_500 => Some(SimCommand::Weather(Some(gusty(3)))),
+            5_000 => Some(SimCommand::Weather(None)),
+            _ => None,
+        };
+        let flying = (500..3_000).contains(&k);
+        let mut rc = [1000; 16];
+        rc[ARM_CHANNEL] = if flying { 2000 } else { 1000 };
+        let input = TickInput {
+            motors: Some([if flying { 0.35 } else { 0.0 }; 4]),
+            rc: Some(rc),
+            estimated_tilt: None,
+        };
+        if let Some((r, _)) = &mut recorder {
+            command.iter().for_each(|c| r.command(c));
+            command.into_iter().for_each(|c| sim.apply(c));
+            r.tick(&mut sim, &input);
+        }
+        sim.advance(&input);
+        assert_eq!(sim.weather().is_some(), k < 5_000, "pas {k}");
+    }
+    let (r, w) = recorder.unwrap();
+    drop(r);
+    w.finish().unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let mut replay = Replay::new(&bytes, WORLD, WORLD_ID).unwrap();
+    assert_eq!(replay.run_to_end(), Ok(5_300));
+    assert!(replay.sim().checkpoint() == sim.checkpoint());
 }

@@ -15,6 +15,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use weather::Scenario;
 
 const MANIFEST: &str = "extension.toml";
 const SCHEMA: u32 = 1;
@@ -28,17 +29,20 @@ const MAX_MANIFEST: u64 = 4 << 20;
 const MAX_PATH: usize = 200;
 /// Fiche ou réglages d'un drone.
 const MAX_DRONE_FILE: u64 = 1 << 20;
+const MAX_WEATHER_FILE: u64 = 64 << 10;
 const MAX_TITLE: usize = 64;
 
 type Check = fn(&ContentCatalog, &ContentId) -> Result<(), CatalogError>;
 
 /// Tous les genres connus, avec leur contrôle complet.
-const KINDS: [(&str, Check); 2] = [
+const KINDS: [(&str, Check); 3] = [
     (DRONE, |c, id| c.drone(id).map(drop)),
     (MAP, |c, id| c.map(id).map(drop)),
+    (WEATHER, |c, id| c.weather(id).map(drop)),
 ];
 const DRONE: &str = "drone";
 const MAP: &str = "map";
+const WEATHER: &str = "weather";
 /// Dans l'ordre alphabétique.
 const DRONE_FILES: [&str; 2] = ["betaflight.txt", "physics.toml"];
 
@@ -443,6 +447,24 @@ impl ContentCatalog {
             return Err(refused(format!("{path} contient {inside} {version}")));
         }
         Ok(package)
+    }
+
+    pub fn weather(&self, id: &ContentId) -> Result<Scenario, CatalogError> {
+        let path = self.find(id, WEATHER)?;
+        let refused = |reason: String| CatalogError::Content {
+            id: id.to_string(),
+            reason,
+        };
+        // Un dossier n'a pas de taille ici : il est refusé aussi.
+        if self.files.get(path).is_none_or(|f| f.0 > MAX_WEATHER_FILE) {
+            return Err(refused("un seul fichier de 64 Kio au plus attendu".into()));
+        }
+        let text = String::from_utf8(self.read(path)?).map_err(|e| refused(e.to_string()))?;
+        let scenario = Scenario::from_toml(&text).map_err(|e| refused(e.to_string()))?;
+        if scenario.id != id.name() {
+            return Err(refused(format!("le fichier décrit {}", scenario.id)));
+        }
+        Ok(scenario)
     }
 
     /// Lit et contrôle tout : pour les essais et la commande.

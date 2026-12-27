@@ -13,10 +13,13 @@
 #include <unistd.h>
 
 /* Mêmes valeurs que dans src/types.rs. */
-_Static_assert(sizeof(DsSeatState) == 224, "DsSeatState");
+_Static_assert(sizeof(DsSeatState) == 232, "DsSeatState");
 _Static_assert(offsetof(DsSeatState, position_m) == 24, "position_m");
 _Static_assert(offsetof(DsSeatState, battery_v) == 136, "battery_v");
 _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
+_Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
+_Static_assert(sizeof(DsWeather) == 96, "DsWeather");
+_Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
 _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
 _Static_assert(sizeof(DsStats) == 104, "DsStats");
@@ -279,10 +282,11 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(api->open_catalog(base, &c, erreur, sizeof erreur) == DS_OK && c && !erreur[0]);
   VERIFIER(api->catalog_view(NULL, &v) == DS_ERROR_ARGUMENT);
   VERIFIER(api->catalog_view(c, NULL) == DS_ERROR_ARGUMENT);
-  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 6);
+  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 13);
   VERIFIER(!strcmp(v.contents[0].id, "etherfpv.base/5inch-6s") && !strcmp(v.contents[0].kind, "drone"));
   VERIFIER(!strcmp(v.contents[0].title_fr, "5 pouces 6S") && !strcmp(v.contents[0].title_en, "5-inch 6S"));
-  VERIFIER(!strcmp(v.contents[5].kind, "map"));
+  VERIFIER(!strcmp(v.contents[5].kind, "map") && !strcmp(v.contents[6].kind, "weather"));
+  VERIFIER(!strcmp(v.contents[12].id, "etherfpv.base/canicule") && !strcmp(v.contents[12].title_fr, "Canicule"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
     VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.0.0"));
@@ -340,6 +344,53 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(api->set_vehicle(s, 0, (const uint8_t *)toml, n) == DS_OK);
   VERIFIER(api->start(s, "/absent.elf", NULL, "/tmp", 1) == DS_ERROR_ARGUMENT);
   VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+}
+
+static void refuse_meteo(int32_t code, int32_t attendu, const char *mot) {
+  DsWeather w;
+  char m[512];
+  VERIFIER(code == attendu);
+  api->last_error(s, m, sizeof m);
+  VERIFIER(strstr(m, mot));
+  VERIFIER(api->get_weather(s, &w) == DS_OK && w.seed == 77 && proche(w.wind_mps, 4.5)); /* la précédente reste */
+}
+
+/* Météo choisie avant le départ. */
+static void meteo(const char *base) {
+  static const char TOML[] = "schema = 1\nid = \"vent\"\nseed = 5\nmode = \"fixed\"\nturbulence_height_m = 3.0\n"
+      "sun = { elevation_deg = 20.0, azimuth_deg = 90.0 }\n[[step]]\nt_s = 0.0\nwind_mps = 2.0\nwind_from_deg = 90.0\n"
+      "gust_mps = 2.0\ngust_interval_s = 20.0\ngust_length_m = 40.0\nturbulence = 0.0\nroughness_m = 0.03\n"
+      "visibility_m = 900.0\ncloud_cover = 0.5\n";
+  const uint64_t graine = 77;
+  DsCatalog *c;
+  DsWeather w;
+  double p[3] = {0, 0, 2};
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->get_weather(s, &w) == DS_ERROR_STATE && api->get_weather(NULL, &w) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->load_weather(s, c, "hiver", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK);
+  VERIFIER(w.seed == 48213 && proche(w.wind_mps, 3) && proche(w.wind_from_deg, 240) && proche(w.gust_mps, 5));
+  VERIFIER(w.rho > 1.30 && w.rho < 1.33 && w.sound_speed > 327 && w.sound_speed < 330 && proche(w.visibility_m, 20000));
+  VERIFIER(api->load_weather(s, c, "etherfpv.base/venteux", &graine, 0.25) == DS_OK);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && proche(w.shelter, 0.25) && proche(w.gust_mps, 6.75));
+  refuse_meteo(api->load_weather(s, c, "absent", NULL, 0), DS_ERROR_FAILED, "etherfpv.base/absent");
+  refuse_meteo(api->load_weather(s, c, "bando", NULL, 0), DS_ERROR_FAILED, "etherfpv.base/bando");
+  refuse_meteo(api->load_weather(s, c, "brise", NULL, 2), DS_ERROR_FAILED, "shelter");
+  refuse_meteo(api->load_weather(s, c, "brise", NULL, __builtin_nan("")), DS_ERROR_FAILED, "shelter");
+  refuse_meteo(api->load_weather(s, NULL, "brise", NULL, 0), DS_ERROR_ARGUMENT, "Catalogue");
+  refuse_meteo(api->load_weather(s, c, NULL, NULL, 0), DS_ERROR_ARGUMENT, "Identifiant");
+  refuse_meteo(api->set_weather(s, (const uint8_t *)TOML, 40, NULL, 0), DS_ERROR_FAILED, "");
+  refuse_meteo(api->get_weather(s, NULL), DS_ERROR_ARGUMENT, "Destination");
+  refuse_meteo(api->sample_wind(s, p, 1, 0, p), DS_ERROR_STATE, "pas commencé");
+  VERIFIER(api->set_weather(s, (const uint8_t *)TOML, sizeof TOML - 1, NULL, 0) == DS_OK);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && w.seed == 5 && proche(w.visibility_m, 900) && proche(w.cloud_cover, 0.5));
+  VERIFIER(proche(w.rho, 1.225) && proche(w.sun_azimuth_deg, 90));
+  /* Le milieu donné ensuite retire la météo ; donné avant, il garde son air. */
+  DsEnvironment mars = {3.71, 0.02, 240.0, 1.0, 1.0, {0, 0, 0}};
+  VERIFIER(api->set_environment(s, &mars) == DS_OK && api->get_weather(s, &w) == DS_ERROR_STATE);
+  VERIFIER(api->load_weather(s, c, "hiver", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK && proche(w.rho, 0.02));
+  VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_ERROR_STATE);
+  VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
 }
 
@@ -418,10 +469,10 @@ static void vol(const char *base, char **a) {
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->set_damage(s, DS_DAMAGE_SIMPLIFIED) == DS_OK);
+  VERIFIER(api->load_weather(s, c, "brise", NULL, 0) == DS_OK);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_ERROR_STATE);
   VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_ERROR_STATE);
-  VERIFIER(api->close_catalog(c) == DS_OK);
   double debut = maintenant();
   do {
     dormir(0.02), evenements();
@@ -446,6 +497,7 @@ static void vol(const char *base, char **a) {
   printf("Portique : x %.2f m, hauteur %.2f m, %.1f V, %.1f A\n", e.position_m[0], e.position_m[2],
          e.battery_v, e.current_a);
   VERIFIER(VU(DS_EVENT_GATE));
+  VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_ERROR_FAILED); /* armé */
   /* Piqué vers le sol : les hélices avant touchent. */
   for (debut = maintenant(); maintenant() - debut < 5 && !VU(DS_EVENT_DAMAGE); dormir(0.01))
     voies(1500, 2000, 1250, 1), evenements();
@@ -460,6 +512,29 @@ static void vol(const char *base, char **a) {
   VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
   VERIFIER(!e.armed && e.position_m[0] < 0.2 && e.position_m[2] < 0.2);
   VERIFIER(api->get_damage(s, 0, &d) == DS_OK && manquant(&d) == 0);
+  /* Même vent qu'au départ, puis un autre, drone au sol ; puis plus aucun. */
+  double p[2][3] = {{0, 0, 3}, {0, 0, 10}}, v1[2][3], tableau[257 * 3] = {0};
+  DsWeather w;
+  VERIFIER(e.weather_time_s > 1 && api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 3));
+  VERIFIER(api->sample_wind(s, p[0], 2, 0.016, v1[0]) == DS_OK);
+  VERIFIER(v1[1][0] > 0.5 && v1[1][1] > 0 && v1[1][0] != v1[0][0]); /* vers l'est-nord-est */
+  VERIFIER(api->sample_wind(s, tableau, 256, 0, tableau) == DS_OK);
+  VERIFIER(api->sample_wind(s, tableau, 257, 0, tableau) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->sample_wind(s, NULL, 1, 0, tableau) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->sample_wind(s, tableau, 1, 0, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->sample_wind(s, p[0], 2, -1, v1[0]) == DS_ERROR_ARGUMENT);
+  p[1][1] = __builtin_nan("");
+  VERIFIER(api->sample_wind(s, p[0], 2, 0, v1[0]) == DS_ERROR_ARGUMENT);
+  p[1][1] = __builtin_inf();
+  VERIFIER(api->sample_wind(s, p[0], 2, 0, v1[0]) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->load_weather(s, c, "rafales", NULL, 0) == DS_OK);
+  dormir(0.1);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 7));
+  VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && e.weather_time_s < 1);
+  VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK);
+  dormir(0.1);
+  VERIFIER(api->get_weather(s, &w) == DS_ERROR_STATE && api->sample_wind(s, p[0], 1, 0, v1[0]) == DS_OK && v1[0][0] == 0);
+  VERIFIER(api->close_catalog(c) == DS_OK);
   DsStats m;
   VERIFIER(api->get_stats(s, &m) == DS_OK && m.steps > 1000);
   debut = maintenant();
@@ -494,7 +569,7 @@ int main(int argc, char **argv) {
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
   *(void **)&get = dlsym(lib, "ds_get_api");
-  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(6) && !get(0));
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(8) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
   char raisons[128];
@@ -512,6 +587,7 @@ int main(int argc, char **argv) {
   paquet(toml, n, getenv("DRONE_PAQUET"));
   catalogue(toml, n, getenv("DRONE_BASE"));
   catalogue_abime(getenv("DRONE_BASE"));
+  meteo(getenv("DRONE_BASE"));
   if (argc == 7) {
     vol(getenv("DRONE_BASE"), argv + 4);
     cycles(toml, n, argv + 4);

@@ -24,6 +24,7 @@ pub use sim::{
 };
 pub use stats::Stats;
 pub use watch::FcReport;
+pub use weather::Weather;
 
 /// Indice de la voie d'armement (AUX1).
 pub const ARM_CHANNEL: usize = 4;

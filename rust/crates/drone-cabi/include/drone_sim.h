@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 8
+#define DS_API_VERSION 9
 
 #define DS_OK 0
 
@@ -109,7 +109,8 @@
 #define DS_EVENT_DAMAGE 13
 
 /*
- Le drone a armé ou bougé juste après `set_damage` ou `repair` : demande ignorée.
+ Le drone a armé ou bougé juste après `set_damage`, `repair` ou une demande de météo : demande
+ ignorée.
  */
 #define DS_EVENT_REFUSED 14
 
@@ -178,6 +179,11 @@
 #define DS_ARM_SWITCH_LOW_FIRST 2
 
 #define DS_ARM_THROTTLE_NOT_LOW 3
+
+/*
+ Points lus en un appel de `sample_wind`.
+ */
+#define DS_MAX_WIND_POINTS 256
 
 #define DS_GATE 0
 
@@ -285,6 +291,10 @@ typedef struct DsSeatState {
    0 : la simulation s'est arrêtée.
    */
   uint32_t running;
+  /*
+   Temps vécu par la météo : il ne passe qu'en vol. 0 sans météo.
+   */
+  double weather_time_s;
 } DsSeatState;
 
 typedef struct DsEvent {
@@ -533,7 +543,7 @@ typedef struct DsContent {
    */
   const char *id;
   /*
-   « drone » ou « map ». Ignorer un genre inconnu.
+   « drone », « map » ou « weather ». Ignorer un genre inconnu.
    */
   const char *kind;
   const char *title_fr;
@@ -564,6 +574,48 @@ typedef struct DsCatalogView {
   uint32_t count;
   uint32_t reserved;
 } DsCatalogView;
+
+/*
+ Météo du vol en cours, ou choisie avant `start`.
+ */
+typedef struct DsWeather {
+  uint64_t seed;
+  /*
+   À 10 m de haut, hors rafale, abri compris.
+   */
+  double wind_mps;
+  /*
+   D'où vient le vent, depuis le nord, sens horaire.
+   */
+  double wind_from_deg;
+  /*
+   Vent et rafale ensemble, abri compris.
+   */
+  double gust_mps;
+  /*
+   Air du vol : celui de la météo, ou celui du milieu.
+   */
+  double rho;
+  double sound_speed;
+  double sun_elevation_deg;
+  /*
+   Depuis le nord, sens horaire.
+   */
+  double sun_azimuth_deg;
+  double visibility_m;
+  /*
+   De 0 à 1.
+   */
+  double cloud_cover;
+  /*
+   Facteur sur la turbulence théorique : constantes publiées, non calée.
+   */
+  double turbulence;
+  /*
+   0 : à l'air libre ; 1 : aucun vent.
+   */
+  double shelter;
+} DsWeather;
 
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
@@ -606,7 +658,7 @@ typedef struct DsApi {
                       const uint8_t *expected_hash,
                       uint32_t *request);
   /*
-   En vol, ignoré si le drone est armé.
+   Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé.
    */
   int32_t (*set_environment)(struct DsSession *s, const struct DsEnvironment *e);
   /*
@@ -717,6 +769,38 @@ typedef struct DsApi {
                       struct DsPackage **out,
                       char *error,
                       uintptr_t error_len);
+  /*
+   Météo du catalogue, avant `start` ou en vol. `seed` NULL : graine de la météo. `shelter` :
+   0 à l'air libre, 1 sans aucun vent. En cas de refus, la météo précédente reste ; refusé si
+   l'interrupteur est levé. Attend le disque.
+   */
+  int32_t (*load_weather)(struct DsSession *s,
+                          const struct DsCatalog *c,
+                          const char *id,
+                          const uint64_t *seed,
+                          double shelter);
+  /*
+   Comme `load_weather`, depuis un texte TOML. `toml` NULL : plus de météo, retour au vent de
+   `set_environment`.
+   */
+  int32_t (*set_weather)(struct DsSession *s,
+                         const uint8_t *toml,
+                         uintptr_t len,
+                         const uint64_t *seed,
+                         double shelter);
+  /*
+   `DS_ERROR_STATE` sans météo. En vol : celle que le drone subit vraiment.
+   */
+  int32_t (*get_weather)(struct DsSession *s, struct DsWeather *out);
+  /*
+   Vent en `count` points (au plus `DS_MAX_WIND_POINTS`), au même instant que `sample` avec ce
+   retard. `points` et `winds` : x, y, z de chaque point, ENU, en m puis en m/s.
+   */
+  int32_t (*sample_wind)(struct DsSession *s,
+                         const double *points,
+                         uint32_t count,
+                         double delay_s,
+                         double *winds);
 } DsApi;
 
 #ifdef __cplusplus

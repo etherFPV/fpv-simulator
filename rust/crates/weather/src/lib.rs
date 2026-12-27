@@ -10,6 +10,7 @@ use field::{Field, spread};
 use glam::DVec3;
 use gust::Gusts;
 use mean::{friction, profile};
+use std::fmt;
 
 pub use air::{AirSample, air};
 pub use scenario::{Scenario, ScenarioError, Sun, wind_vector};
@@ -39,6 +40,18 @@ pub struct Weather {
     friction: f64,
     gusts: Option<Gusts>,
     field: Field,
+}
+
+impl PartialEq for Weather {
+    fn eq(&self, other: &Self) -> bool {
+        self.setup == other.setup
+    }
+}
+
+impl fmt::Debug for Weather {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.setup.fmt(f)
+    }
 }
 
 impl Weather {

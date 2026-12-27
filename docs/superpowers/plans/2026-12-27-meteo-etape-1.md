@@ -305,10 +305,15 @@ Si la mesure dépasse 10 µs : remplacer `cos` par un polynôme sur les tableaux
 
 ### Tâche B0 : revérifier après les fusions
 Attendre dans `main` : `cadence-betaflight` (session et boucle), puis `extensions-base` jusqu'à l'API C version 7 et Unreal.
-- [ ] `DS_API_VERSION` vaut 7 ; sinon, prendre le numéro suivant partout ci-dessous.
-- [ ] Relire `Sim::simulate`, `Session`, `KINDS`, `base_is_intact`. Noter ici les écarts avec ce plan avant de coder.
-- [ ] Noter les états finaux de `drone-runtime/tests/version.rs` : ils ne doivent pas bouger.
-- [ ] Mots utilisés dans un point de reprise (`Fields::used`) : il en reste au moins un sur 256.
+- [x] Fait le 27/12/2026, sur `main` 6fee5cc. Écarts avec ce plan, qui passent avant le texte ci-dessous :
+  - l'API C vaut 8 (menus) : la météo prend la **9** ; l'ancienne refusée par `essai.c` est la 8 ;
+  - journal : 24 est pris par les dégâts réalistes. `WEATHER = 25`, sans `FIRST_WEATHER` : au début d'un rejeu, le drone n'est jamais armé, la demande ordinaire suffit ;
+  - `SimConfig` ne reçoit **aucun champ** : la météo se donne par `Sim::set_weather` ou `Session::start_in`. Les nombreux `SimConfig { … }` des autres branches restent valables ;
+  - `Snapshot` publie avec chaque pose le numéro de la météo et son temps ;
+  - `set_environment` retire la météo, aussi avant le départ : la donner après ;
+  - une position non finie ne demande aucun vent (`Sim::blow`), et `sample_wind` la refuse.
+- [x] États finaux de `drone-core/tests/version.rs` et `drone-runtime/tests/version.rs` : inchangés. Empreinte des pas du journal d'essai, relevée avant la tâche puis après : `65791d24…`, 116 469 octets, identique.
+- [x] Point de reprise : un seul mot de plus, et seulement avec une météo. La branche des dégâts ajoute les siens avant.
 
 ### Tâche B1 : `Sim`
 Fichiers : `rust/Cargo.toml`, `drone-runtime/{Cargo.toml, src/sim.rs, src/lib.rs, tests/weather.rs}`, `drone-core/src/lib.rs`, et `weather: None` partout où `SimConfig` est écrit (`git grep -n 'SimConfig {'`).
@@ -337,13 +342,13 @@ impl Sim {
 - `PHYSICS_VERSION` passe à `1.1.0` : ajout neutre par défaut.
 
 Essais :
-- [ ] `no_weather_changes_nothing` : `version.rs` réussit sans toucher ses valeurs ; `checkpoint()` identique mot à mot à celui noté avant la tâche.
-- [ ] `calm_weather_flies_like_none` : même vol de 10 s avec chocs, avec `calme` et sans météo : `State` égaux au bit près.
-- [ ] `each_hub_gets_the_wind_at_its_place` : drone incliné de 40° et tourné ; chaque vent égale `Weather::wind` calculé à part à la position du moyeu. Au moins deux moyeux diffèrent de 1 cm/s.
-- [ ] `drag_follows_the_formula` : ni gravité, ni turbulence, ni rafale, rotors arrêtés, départ à 10 m, vent de 6 m/s selon x. Écart entre le vent et la vitesse du drone égal à `U/(1 + ρ·CdA·U·t/(2m))`, à 0,1 % après 5 s (seuil de la conception).
-- [ ] `weather_time_only_runs_in_flight` : pause de 1 s, gel de 1 s et réapparition ; compteur égal au nombre de pas en `Flying` ; aucun saut de vent à la reprise.
-- [ ] `armed_refusal`, `uniform_wind_comes_back` (après `Weather(None)`), `cold_air_needs_more_rotor_speed` : le régime de stationnaire suit 1/√ρ entre 35 °C et −10 °C, à 1 % près.
-- [ ] `no_alloc.rs` : vol avec `venteux`, aucune allocation.
+- [x] `no_weather_changes_nothing` : `version.rs` réussit sans toucher ses valeurs ; `checkpoint()` identique mot à mot à celui noté avant la tâche.
+- [x] `calm_weather_flies_like_none` : même vol de 10 s avec chocs, avec `calme` et sans météo : `State` égaux au bit près.
+- [x] `each_hub_gets_the_wind_at_its_place` : drone incliné de 40° et tourné ; chaque vent égale `Weather::wind` calculé à part à la position du moyeu. Au moins deux moyeux diffèrent de 1 cm/s.
+- [x] `drag_follows_the_formula` : ni gravité, ni turbulence, ni rafale, rotors arrêtés, départ à 10 m, vent de 6 m/s selon x. Écart entre le vent et la vitesse du drone égal à `U/(1 + ρ·CdA·U·t/(2m))`, à 0,1 % après 5 s (seuil de la conception).
+- [x] `weather_time_only_runs_in_flight` : pause de 1 s, gel de 1 s et réapparition ; compteur égal au nombre de pas en `Flying` ; aucun saut de vent à la reprise.
+- [x] `armed_refusal`, `uniform_wind_comes_back` (après `Weather(None)`), `cold_air_needs_more_rotor_speed` : le régime de stationnaire suit 1/√ρ entre 35 °C et −10 °C, à 1 % près.
+- [x] `no_alloc.rs` : vol avec `venteux`, aucune allocation.
 
 ### Tâche B2 : journal et rejeu
 Fichiers : `drone-runtime/src/journal.rs`, `tests/journal.rs`.
@@ -351,9 +356,9 @@ Fichiers : `drone-runtime/src/journal.rs`, `tests/journal.rs`.
 - `MAGIC` ne change pas : un journal sans météo garde les mêmes octets, et les anciens se lisent toujours.
 - Météo illisible au rejeu : `Err(ReplayError::OtherVersion)`, jamais une fin de journal silencieuse.
 
-- [ ] `a_windy_flight_replays_bit_for_bit` : le vol agité actuel, plus `rafales`, un changement de météo désarmé et un enregistrement commencé en vol.
-- [ ] `a_flight_without_weather_writes_the_same_bytes` : empreinte du fichier égale à celle notée avant la tâche. `an_old_journal_still_replays` : journal écrit avant la tâche.
-- [ ] `a_forged_weather_is_refused` : vent de 300 m/s, scénario coupé, `shelter = 2`. Refus, sans panique.
+- [x] `a_windy_flight_replays_bit_for_bit` : le vol agité actuel, plus `rafales`, un changement de météo désarmé et un enregistrement commencé en vol.
+- [x] `a_flight_without_weather_writes_the_same_bytes` : empreinte du fichier égale à celle notée avant la tâche. `an_old_journal_still_replays` : journal écrit avant la tâche.
+- [x] `a_forged_weather_is_refused` : vent de 300 m/s, scénario coupé, `shelter = 2`. Refus, sans panique.
 - [ ] Rejeu identique avec un affichage à 30, 60 et 144 images/s : la lecture de la pose et du vent ne change rien au vol.
 
 ### Tâche B3 : contenu
@@ -371,8 +376,8 @@ Fichiers : `drone-runtime/src/catalog.rs` et `tests/catalog.rs`, `extensions/eth
 | `hiver` | Hiver, Winter | 3 / 5 | 20 s | −5 °C, 101 325 Pa, 0,6 |
 | `canicule` | Canicule, Heatwave | 2 / 4 | 30 s | 35 °C, 101 325 Pa, 0,6 |
 
-- [ ] `base_is_intact` : liste précédente plus ces sept contenus. Tous s'ouvrent et font une `Weather`. Les empreintes des drones et des cartes ne bougent pas.
-- [ ] Identifiant intérieur faux : `Content`. Météo demandée comme drone : `NotFound`.
+- [x] `base_is_intact` : liste précédente plus ces sept contenus. Tous s'ouvrent et font une `Weather`. Les empreintes des drones et des cartes ne bougent pas.
+- [x] Identifiant intérieur faux : `Content`. Météo demandée comme drone : `NotFound`.
 
 ### Tâche B4 : session et API C, version 8
 Fichiers : `drone-runtime/src/{session.rs, pose.rs}`, `drone-cabi/src/{lib.rs, session.rs, types.rs}`, `include/drone_sim.h`, `tests/essai.c`.
@@ -397,8 +402,8 @@ typedef struct DsWeather {           /* 96 octets */
 - Chaque météo porte un numéro. `PoseSample` publie le numéro et le compteur : le jeu garde la météo en vigueur et celle en attente, et `sample_wind` utilise celle de la pose lue. Une demande arrivée trop tard, refusée par la boucle, ne s'affiche donc jamais. Elle donne un événement de refus.
 - L'ancienne `Weather` est libérée par le thread du jeu, pas par la boucle.
 
-- [ ] `essai.c` : tailles, `ds_get_api(7)` rend NULL, identifiant absent ou d'un autre genre refusé en le citant, et la météo précédente reste ; refus drone armé ; `count = 257`, `shelter = 2` et un point NaN ou infini refusés.
-- [ ] `the_shown_wind_is_the_felt_wind` : vent rendu à la position d'un moyeu, au même pas : égal à celui du vol à 1 cm/s près (seuil de la conception).
+- [x] `essai.c` : tailles, `ds_get_api(7)` rend NULL, identifiant absent ou d'un autre genre refusé en le citant, et la météo précédente reste ; refus drone armé ; `count = 257`, `shelter = 2` et un point NaN ou infini refusés.
+- [x] `the_shown_wind_is_the_felt_wind` : vent rendu à la position d'un moyeu, au même pas : égal au bit près à celui du pas suivant (la conception demandait 1 cm/s).
 - [ ] Avec le vrai Betaflight (`#[ignore]`) : stationnaire de 30 s dans `venteux`, puis rejeu exact. Dérive notée, sans seuil.
 
 ### Tâche B5 : Unreal, image et son

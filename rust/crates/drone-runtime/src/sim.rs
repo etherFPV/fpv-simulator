@@ -8,6 +8,8 @@ use drone_damage::{Change, Damage, Level};
 use drone_params::DroneParams;
 use glam::{DQuat, DVec3};
 use std::fmt;
+use std::sync::Arc;
+use weather::Weather;
 
 const SUBSTEPS: usize = 4;
 const STEP_NS: u64 = 1_000_000;
@@ -115,6 +117,8 @@ pub enum SimCommand {
     Restarted,
     /// Milieu et vent. Ignoré si le drone est armé, ou si une valeur est impossible.
     Environment(Box<(Environment, DVec3)>),
+    /// Voir [`Sim::set_weather`]. Ignoré si le drone est armé.
+    Weather(Option<Arc<Weather>>),
     /// Voir [`Sim::set_damage`]. Ignoré si c'est refusé.
     Damage(Level),
     /// Voir [`Sim::repair`]. Ignoré si c'est refusé.
@@ -167,6 +171,11 @@ impl std::error::Error for DamageRefused {}
 pub struct Sim {
     /// Avec les paramètres du drone neuf.
     config: SimConfig,
+    /// Milieu et vent uniforme demandés, sans la météo.
+    base: (Environment, DVec3),
+    weather: Option<Arc<Weather>>,
+    /// Pas de vol vécus par la météo.
+    weather_steps: u64,
     /// Ceux du drone dans son état actuel.
     worn: DroneParams,
     damage: Damage,
@@ -217,6 +226,9 @@ impl Sim {
             damage: Damage::new(&config.params, config.damage, config.seed),
             worn: config.params.clone(),
             next_level: config.damage,
+            base: (config.env.clone(), config.wind),
+            weather: None,
+            weather_steps: 0,
             touches: Touches::default(),
             state,
             sensors,
@@ -272,9 +284,23 @@ impl Sim {
         &self.config
     }
 
-    /// Milieu et vent en cours.
+    /// Milieu et vent uniforme demandés. La météo, s'il y en a une, passe avant.
     pub fn environment(&self) -> (&Environment, DVec3) {
-        (&self.inputs.env, self.inputs.wind[0])
+        (&self.base.0, self.base.1)
+    }
+
+    pub fn weather(&self) -> Option<&Arc<Weather>> {
+        self.weather.as_ref()
+    }
+
+    /// Vent du dernier pas, à chaque hélice puis sur le châssis.
+    pub fn wind(&self) -> &[DVec3; 5] {
+        &self.inputs.wind
+    }
+
+    /// Temps de la météo, en pas : il ne passe qu'en vol.
+    pub fn weather_steps(&self) -> u64 {
+        self.weather_steps
     }
 
     pub fn apply(&mut self, command: SimCommand) {
@@ -284,6 +310,9 @@ impl Sim {
             SimCommand::Restarted => self.flight_controller_restarted(),
             SimCommand::Environment(e) => {
                 let _ = self.set_environment(e.0, e.1);
+            }
+            SimCommand::Weather(w) => {
+                let _ = self.set_weather(w);
             }
             // `Session` annonce ces refus, voir `refusal`.
             SimCommand::Damage(level) => {
@@ -341,6 +370,10 @@ impl Sim {
         let mut level = self.next_level as u64;
         f.u64(&mut level);
         self.next_level = Level::from_index(level).unwrap_or_default();
+        // En dernier : sans météo, les mots ne changent pas.
+        if self.weather.is_some() {
+            f.u64(&mut self.weather_steps);
+        }
     }
 
     pub fn damage(&self) -> &Damage {
@@ -453,7 +486,49 @@ impl Sim {
 
     /// Sans contrôle de l'armement : au début d'un rejeu seulement.
     pub(crate) fn impose_environment(&mut self, env: Environment, wind: DVec3) {
-        (self.inputs.env, self.inputs.wind) = (env, [wind; 5]);
+        self.base = (env, wind);
+        self.impose_weather(None);
+    }
+
+    /// Change de météo et remet son temps à zéro. `None` : retour au vent uniforme.
+    pub fn set_weather(&mut self, w: Option<Arc<Weather>>) -> Result<(), EnvironmentRefused> {
+        if self.maybe_armed() {
+            return Err(EnvironmentRefused::Armed);
+        }
+        self.impose_weather(w);
+        Ok(())
+    }
+
+    /// Sans contrôle de l'armement : au départ.
+    pub(crate) fn impose_weather(&mut self, w: Option<Arc<Weather>>) {
+        let (env, wind) = &self.base;
+        self.inputs.env.clone_from(env);
+        self.inputs.wind = [*wind; 5];
+        // Un autre monde garde son air.
+        if let Some((rho, sound_speed)) = w.as_ref().and_then(|w| w.air())
+            && *env == Environment::default()
+        {
+            (self.inputs.env.rho, self.inputs.env.sound_speed) = (rho, sound_speed);
+        }
+        (self.weather, self.weather_steps) = (w, 0);
+    }
+
+    /// Vent de la météo à chaque hélice et sur le châssis, gardé pendant tout le pas.
+    fn blow(&mut self) {
+        // Position illisible : aucun vent à lire, et le noyau arrête ce pas.
+        let Some(w) = self.weather.as_ref().filter(|_| self.state.is_finite()) else {
+            return;
+        };
+        let (s, p) = (&self.state, &self.worn);
+        let rotor = |i: usize| p.rotors[i].pos_m;
+        let places = [rotor(0), rotor(1), rotor(2), rotor(3), p.body.cop_m];
+        self.inputs.wind = places.map(|r| {
+            let at = s.position + s.attitude * DVec3::from_array(r);
+            w.wind(self.weather_steps, at)
+        });
+        if self.phase == Phase::Flying {
+            self.weather_steps += 1;
+        }
     }
 
     /// Un pas de 1 ms.
@@ -534,6 +609,7 @@ impl Sim {
 
     /// `None` dès que l'état n'est plus fait de nombres finis.
     fn simulate(&mut self) -> Option<Shocks> {
+        self.blow();
         let mut shocks = Shocks::default();
         let fragile = self.damage.is_on();
         let c = &self.config;

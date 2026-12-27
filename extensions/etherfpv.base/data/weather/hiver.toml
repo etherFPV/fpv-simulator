@@ -1,0 +1,26 @@
+# Valeurs supposées : aucune n'est tirée d'un relevé. Turbulence : constantes publiées, non calée.
+schema = 1
+id = "hiver"
+seed = 48213
+mode = "fixed"
+turbulence_height_m = 3.0
+
+[sun]
+elevation_deg = 35.0
+azimuth_deg = 150.0
+
+[[step]]
+t_s = 0.0
+# À 10 m de haut, hors rafale ; puis vent et rafale ensemble.
+wind_mps = 3.0
+wind_from_deg = 240.0
+gust_mps = 5.0
+gust_interval_s = 20.0
+gust_length_m = 40.0
+turbulence = 1.0
+roughness_m = 0.03
+temperature_c = -5.0
+pressure_pa = 101325.0
+humidity = 0.6
+visibility_m = 20000.0
+cloud_cover = 0.2

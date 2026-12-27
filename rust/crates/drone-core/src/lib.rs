@@ -35,4 +35,4 @@ pub const SUBSTEP_S: f64 = 2.5e-4;
 ///
 /// Elle couvre aussi `drone-power`, `drone-damage` et l'ordre des calculs de `drone-runtime`.
 /// Une fiche modifiée ne la change pas : elle a sa propre empreinte.
-pub const PHYSICS_VERSION: &str = "1.0.0";
+pub const PHYSICS_VERSION: &str = "1.1.0";
