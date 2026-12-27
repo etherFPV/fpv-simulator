@@ -385,6 +385,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "map-cli"
+version = "0.1.0"
+dependencies = [
+ "doc-store",
+ "map-core",
+ "map-format",
+ "serde_json",
+]
+
+[[package]]
 name = "map-core"
 version = "0.1.0"
 dependencies = [
@@ -392,6 +402,18 @@ dependencies = [
  "drone-course",
  "dscol",
  "libm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "map-format"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "drone-course",
+ "dscol",
+ "libc",
  "serde",
  "serde_json",
 ]

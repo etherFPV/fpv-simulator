@@ -1,0 +1,148 @@
+//! Commande `drone-map`.
+mod workspace;
+
+use map_core::Quality;
+use map_format::{Package, Status};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use workspace::{Refusal, Workspace};
+
+const HELP: &str = "\
+drone-map <commande>
+
+  create ID [FICHIER]                nouvelle carte, vide ou copiée d'un document
+  list                               cartes et dernière révision
+  get ID [--rev N]                   affiche le document
+  put ID FICHIER --base N            remplace le document, si N est toujours la dernière révision
+  engine-update ID --base N          passe la carte au générateur installé
+  generate ID [--rev N] [--apercu]   affiche l'identifiant et le dossier de la carte générée
+  publish ID VERSION --build B       publie la dernière révision, déjà générée en version finale
+  verify DOSSIER                     contrôle un paquet
+
+  --workspace DOSSIER    ~/.local/share/drone-simul ; refusé dans un dépôt git relié à un serveur
+  --motif TEXTE          raison de la modification, notée dans le journal";
+
+#[derive(Default)]
+struct Args {
+    words: Vec<String>,
+    rev: Option<u32>,
+    base: Option<u32>,
+    build: Option<String>,
+    workspace: Option<PathBuf>,
+    why: String,
+    preview: bool,
+}
+
+fn usage(message: impl Into<String>) -> Refusal {
+    Refusal::new("USAGE", message)
+}
+
+fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
+    let mut a = Args::default();
+    while let Some(word) = list.next() {
+        if word == "--apercu" {
+            a.preview = true;
+            continue;
+        }
+        if !word.starts_with("--") {
+            a.words.push(word);
+            continue;
+        }
+        let missing = || usage(format!("{word} : valeur absente"));
+        let value = list.next().ok_or_else(missing)?;
+        let number = || {
+            let bad = |_| usage(format!("{word} : numéro de révision attendu"));
+            value.parse().map_err(bad)
+        };
+        match word.as_str() {
+            "--rev" => a.rev = Some(number()?),
+            "--base" => a.base = Some(number()?),
+            "--build" => a.build = Some(value),
+            "--workspace" => a.workspace = Some(value.into()),
+            "--motif" => a.why = value,
+            _ => return Err(usage(format!("option inconnue : {word}"))),
+        }
+    }
+    Ok(a)
+}
+
+fn default_folder() -> Result<PathBuf, Refusal> {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let data = set("XDG_DATA_HOME").map(PathBuf::from);
+    let data = data.or_else(|| set("HOME").map(|h| Path::new(&h).join(".local/share")));
+    let data = data.ok_or_else(|| usage("--workspace : obligatoire, aucun dossier personnel"))?;
+    Ok(data.join("drone-simul"))
+}
+
+fn text(path: &str) -> Result<String, Refusal> {
+    std::fs::read_to_string(path).map_err(|e| Refusal::new("IO", format!("{path} : {e}")))
+}
+
+/// Rend le texte à afficher.
+fn run(a: &Args) -> Result<String, Refusal> {
+    let words: Vec<_> = a.words.iter().map(String::as_str).collect();
+    if let ["verify", dir] = words[..] {
+        let p = Package::read(Path::new(dir))?;
+        let status = match p.status {
+            Status::NotValidated => "parcours non contrôlé",
+        };
+        let version = p.origin.version.as_deref().unwrap_or("non publiée");
+        return Ok(format!(
+            "{} {version} : paquet intact, {} objets, {} portiques, {status}\n",
+            p.origin.content_id,
+            p.objects.len(),
+            p.course.gates.len()
+        ));
+    }
+    let open = || Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?);
+    let base = || {
+        a.base
+            .ok_or_else(|| usage("--base N : révision de départ obligatoire"))
+    };
+    Ok(match words[..] {
+        ["create", id] => format!("{}\n", open()?.create(id, None, &a.why)?),
+        ["create", id, file] => format!("{}\n", open()?.create(id, Some(&text(file)?), &a.why)?),
+        ["list"] => {
+            let maps = open()?.list()?;
+            maps.iter()
+                .map(|(id, rev)| format!("{id}\t{rev}\n"))
+                .collect()
+        }
+        ["get", id] => open()?.get(id, a.rev)?.1.to_json()?,
+        ["put", id, file] => format!("{}\n", open()?.put(id, base()?, &text(file)?, &a.why)?),
+        ["engine-update", id] => format!("{}\n", open()?.engine_update(id, base()?, &a.why)?),
+        ["generate", id] => {
+            let quality = if a.preview {
+                Quality::Preview
+            } else {
+                Quality::Final
+            };
+            let (build, dir) = open()?.generate(id, a.rev, quality)?;
+            format!("{build}\t{}\n", dir.display())
+        }
+        ["publish", id, version] => {
+            let build = a.build.as_deref();
+            let build = build.ok_or_else(|| usage("--build B : résultat de generate"))?;
+            format!("{}\n", open()?.publish(id, build, version)?.display())
+        }
+        [] | ["help"] => format!("{HELP}\n"),
+        _ => {
+            return Err(usage(
+                "commande inconnue ou incomplète : voir drone-map help",
+            ));
+        }
+    })
+}
+
+fn main() -> ExitCode {
+    match args(std::env::args().skip(1)).and_then(|a| run(&a)) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}

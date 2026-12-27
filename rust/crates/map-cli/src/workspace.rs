@@ -1,0 +1,218 @@
+//! Dossier de travail : cartes, paquets publiés, cartes générées.
+use doc_store::{Store, StoreError};
+use map_core::{Build, Code, Document, ENGINE, MapError, Profile, Quality, build};
+use map_format::{Origin, Package, PackageError};
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+/// Refus, avec un code stable pour les programmes.
+#[derive(Debug)]
+pub struct Refusal {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl Refusal {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} : {}", self.code, self.message)
+    }
+}
+
+impl From<StoreError> for Refusal {
+    fn from(e: StoreError) -> Self {
+        let code = match e {
+            StoreError::BadId(_) | StoreError::Exists(_) => "INVALID_OP",
+            StoreError::NotFound(_) => "NOT_FOUND",
+            StoreError::Conflict { .. } => "REV_CONFLICT",
+            StoreError::Busy => "BUSY",
+            StoreError::Unsafe(_) | StoreError::Published(_) => "UNSAFE_FOLDER",
+            StoreError::Io(..) => "IO",
+        };
+        Self::new(code, e.to_string())
+    }
+}
+
+impl From<MapError> for Refusal {
+    fn from(e: MapError) -> Self {
+        let code = match e.code {
+            Code::InvalidOp => "INVALID_OP",
+            Code::EngineMismatch => "ENGINE_MISMATCH",
+            Code::IdCollision => "ID_COLLISION",
+            Code::TooDense => "TOO_DENSE",
+            Code::LimitExceeded => "LIMIT_EXCEEDED",
+        };
+        Self::new(code, format!("{} {}", e.path, e.message).trim())
+    }
+}
+
+impl From<PackageError> for Refusal {
+    fn from(e: PackageError) -> Self {
+        let code = match e {
+            PackageError::VersionExists(_) => "VERSION_EXISTS",
+            PackageError::Io(..) => "IO",
+            _ => "BAD_PACKAGE",
+        };
+        Self::new(code, e.to_string())
+    }
+}
+
+type Result<T> = std::result::Result<T, Refusal>;
+
+pub struct Workspace {
+    maps: PathBuf,
+    store: Store,
+}
+
+impl Workspace {
+    pub fn open(root: &Path) -> Result<Self> {
+        let maps = root.join("maps");
+        let store = Store::open(&maps)?;
+        Ok(Self { maps, store })
+    }
+
+    /// Carte vide, ou copie de `source` sous ce nouvel identifiant.
+    pub fn create(&self, id: &str, source: Option<&str>, why: &str) -> Result<u32> {
+        let mut document = match source {
+            Some(text) => Document::from_json(text)?,
+            None => empty(id),
+        };
+        document.id = id.into();
+        Ok(self.store.create(id, document.to_json()?.as_bytes(), why)?)
+    }
+
+    pub fn list(&self) -> Result<Vec<(String, u32)>> {
+        let ids = self.store.list()?.into_iter();
+        ids.map(|id| {
+            let head = self.store.head(&id)?;
+            Ok((id, head))
+        })
+        .collect()
+    }
+
+    /// Révision demandée, ou la dernière.
+    pub fn get(&self, id: &str, rev: Option<u32>) -> Result<(u32, Document)> {
+        let rev = rev.map_or_else(|| self.store.head(id), Ok)?;
+        let bytes = self.store.read(id, rev)?;
+        let text = String::from_utf8(bytes).map_err(|e| Refusal::new("IO", e.to_string()))?;
+        Ok((rev, Document::from_json(&text)?))
+    }
+
+    pub fn put(&self, id: &str, base: u32, text: &str, why: &str) -> Result<u32> {
+        let document = Document::from_json(text)?;
+        if document.id != id {
+            let message = format!("le document décrit la carte {}, pas {id}", document.id);
+            return Err(Refusal::new("INVALID_OP", message));
+        }
+        self.commit(&document, base, why)
+    }
+
+    /// Passe la carte au générateur installé. Le décor peut alors changer.
+    pub fn engine_update(&self, id: &str, base: u32, why: &str) -> Result<u32> {
+        let (_, mut document) = self.get(id, Some(base))?;
+        document.engine = ENGINE.into();
+        self.commit(&document, base, why)
+    }
+
+    fn commit(&self, document: &Document, base: u32, why: &str) -> Result<u32> {
+        let text = document.to_json()?;
+        Ok(self
+            .store
+            .commit(&document.id, base, text.as_bytes(), why)?)
+    }
+
+    /// Génère une révision et rend l'identifiant et le dossier de la carte générée.
+    pub fn generate(
+        &self,
+        id: &str,
+        rev: Option<u32>,
+        quality: Quality,
+    ) -> Result<(String, PathBuf)> {
+        let (_, document) = self.get(id, rev)?;
+        let build = build(&document, quality)?;
+        let dir = self.maps.join(".cache").join(format!("{}.dsmap", build.id));
+        package(&document, &build, None)?.write(&dir)?;
+        Ok((build.id, dir))
+    }
+
+    /// Publie la dernière révision, si `build_id` est bien sa génération finale.
+    pub fn publish(&self, id: &str, build_id: &str, version: &str) -> Result<PathBuf> {
+        let parts: Vec<_> = version.split('.').collect();
+        let number = |p: &str| p == "0" || (p.parse::<u16>().is_ok() && !p.starts_with(['0', '+']));
+        if parts.len() != 3 || !parts.into_iter().all(number) {
+            let message = format!("version {version:?} : trois nombres attendus, comme 1.0.0");
+            return Err(Refusal::new("INVALID_OP", message));
+        }
+        let (rev, document) = self.get(id, None)?;
+        let last = build(&document, Quality::Final)?;
+        if build_id != last.id {
+            if build(&document, Quality::Preview)?.id == build_id {
+                let message = "ceci est un aperçu : générer la carte finale d'abord";
+                return Err(Refusal::new("NOT_FINAL", message));
+            }
+            let message = format!("ne vient pas de la révision {rev}, la dernière : la générer");
+            return Err(Refusal::new("STALE_BUILD", message));
+        }
+        let dir = self.maps.join(id).join("published");
+        let dir = dir.join(format!("{version}.dsmap"));
+        package(&document, &last, Some(version))?.write(&dir)?;
+        Ok(dir)
+    }
+}
+
+fn package(d: &Document, b: &Build, version: Option<&str>) -> Result<Package> {
+    let origin = Origin {
+        content_id: format!("local/{}", d.id),
+        version: version.map(Into::into),
+        name: d.name.clone(),
+        build_id: b.id.clone(),
+        quality: b.quality.name().into(),
+        engine: d.engine.clone(),
+        profile: match d.profile {
+            Profile::Standard => "standard",
+            Profile::Expert => "expert",
+        }
+        .into(),
+        seed: d.seed,
+    };
+    Ok(Package::new(origin, &b.scene, &b.course, &b.objects)?)
+}
+
+/// Terrain plat, sans portique.
+fn empty(id: &str) -> Document {
+    use map_core::{Generator, Layer, Params, StartDoc, Track};
+    Document {
+        schema_version: 1,
+        id: id.into(),
+        name: id.into(),
+        seed: 1,
+        engine: ENGINE.into(),
+        size_m: [80.0, 60.0],
+        profile: Profile::Standard,
+        layers: vec![Layer {
+            id: "sol".into(),
+            generator: Generator::TerrainFlat,
+            params: Params::default(),
+        }],
+        course: Track {
+            laps: 3,
+            target_lap_s: 30.0,
+            v_max_mps: 18.0,
+            start: StartDoc {
+                xy_m: [10.0, 10.0],
+                yaw_deg: 0.0,
+            },
+            elements: vec![],
+            passes: vec![],
+            finish: 0,
+        },
+    }
+}

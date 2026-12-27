@@ -48,8 +48,8 @@ Révisions en fichiers jamais modifiés, verrou `flock` (5 s puis `Busy`), écri
 ### Tâche 4 : `map-format` et `drone-map`
 Paquet : `manifest.json`, `decor.dscol`, `objects.json`, `course.json`, `validation.json` (`not_validated`), `ATTRIBUTIONS.json`. `Package::{read, write}` vérifie toutes les empreintes.
 Commande : `create`, `list`, `get`, `put`, `engine-update`, `generate`, `publish`, `verify`.
-- [ ] Publier deux fois le même contenu réussit ; un autre contenu donne `VERSION_EXISTS` ; un aperçu donne `NOT_FINAL`.
-- [ ] Un octet changé, un fichier en trop ou absent : `verify` refuse.
+- [x] Publier deux fois le même contenu réussit ; un autre contenu donne `VERSION_EXISTS` ; un aperçu donne `NOT_FINAL`.
+- [x] Un octet changé, un fichier en trop ou absent : `verify` refuse.
 
 ### Tâche 5 : API C et plugin
 API v4 : `load_map` reçoit l'empreinte attendue ; `open_package`, `package_view`, `close_package`. Acteur `ADroneGeneratedMap`, option `-DroneCarte=<paquet>`, « carte non contrôlée » à l'écran.
