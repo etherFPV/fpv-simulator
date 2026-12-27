@@ -47,12 +47,19 @@ pub struct EepromVersion { /* … */ pub note: Option<(u64, VersionReason)> }   
 Ordre d'`apply` : bornes ; fichier inchangé depuis la lecture ; version gardée ; lignes changées appliquées sur une **copie** ; Betaflight relancé **sur cette copie** ; chaque valeur et les réglages requis relus ; enfin seulement, remplacement d'un coup.
 - [x] `one_step_beyond_each_bound_is_refused` : chaque type, chaque borne, un de plus : refus avant tout envoi.
 - [x] `betaflight_shaves_exactly_at_our_bounds` (vrai Betaflight) : 255 partout, ce que Betaflight garde est notre table. Vu échouer avec 210 au lieu de 200.
-- [x] `rates_are_kept_and_followed_in_every_type` (vrai Betaflight) : valeurs aux bornes relues après relance ; vitesse demandée par Betaflight à 2 °/s près de notre courbe, cinq positions du manche. A trouvé deux erreurs dans nos formules (Raceflight et Quick).
+- [x] `rates_are_kept_and_followed_in_every_type` (vrai Betaflight) : valeurs aux bornes relues après relance ; vitesse demandée par Betaflight à 2 °/s près de notre courbe, cinq positions du manche, signe compris (lacet à l'envers dans Betaflight). A trouvé deux erreurs dans nos formules (Raceflight et Quick).
 - [x] `limits_angle_and_throttle_change_the_flight` (vrai Betaflight, armé) : vitesse maximale, angle, force d'Angle, interrupteur déplacé, limite des gaz : chacun change les moteurs ou la consigne.
 - [x] `a_failed_change_leaves_the_settings_untouched` (vrai Betaflight) : arrêt pendant l'écriture, arrêt pendant la relance, réglage requis manquant, fichier changé entre-temps : eeprom d'avant au bit près. Le fichier est aussi comparé à chaque instant de l'application. Vu échouer en remplaçant avant la relecture.
 - [x] `a_line_refused_by_betaflight_changes_nothing` ; `numbers_never_survive_a_change_of_rates_type` ; `the_angle_switch_never_takes_the_place_of_arming`.
 - [x] `a_version_says_when_and_why_and_old_ones_stay_readable`.
 - [x] `a_preset_feels_the_same_in_every_type` : trois forces, à 2 % près d'un type à l'autre.
+
+Après relecture, chacun vu échouer d'abord :
+- [x] `two_changes_at_once_never_mix` (vrai Betaflight) : un seul gagne, l'autre lit « déjà en cours ». Verrou `reglages.verrou` dans le dossier du drone.
+- [x] `a_file_changed_during_the_check_is_not_overwritten` (vrai Betaflight) : fichier relu juste avant son remplacement.
+- [x] `same_numbers_are_fine_when_the_response_is_the_same` : de Betaflight à Kiss à force égale ; avec de l'expo, refus.
+- [x] `a_linked_mode_keeps_its_place` ; `angle_already_on_the_arm_channel_blocks_nothing_else` : `angle_moved_off_arm()` donne la plage à proposer, sur AUX2.
+- [x] `a_restore_already_done_is_never_an_error` ; `a_repair_already_done_is_never_an_error` : `Ok(Some(…))`, un avertissement.
 
 # Lot B : radio, `drone-radio`
 Fichiers : `src/{calibration,mapper,wizard,device,shared,thread}.rs`, leurs essais ; `drone-headless/src/radio.rs` (débranchement).
@@ -76,6 +83,12 @@ pub fn choose_device<'a>(devices: &'a [DeviceInfo], wanted: Option<&DeviceId>) -
 - [x] `the_replaced_calibration_stays_readable` : l'ancien reste sous `.precedent.toml` ; un étalonnage refusé ne touche à rien.
 - [x] `a_file_from_before_the_new_fields_is_still_read_and_unchanged` : fichier écrit par le code d'avant.
 - [x] `pause_and_respawn_switches_command_the_game_and_never_the_drone` ; `a_dead_zone_hides_small_errors_and_keeps_both_ends` ; `game_switches_and_dead_zone_are_checked` ; `the_device_is_never_changed_in_silence`.
+
+Après relecture, chacun vu échouer d'abord (le dernier, en cassant la règle) :
+- [x] `the_last_clear_gesture_chooses_the_arm_switch` : deux commandes bougées ou rien de tenu : on redemande.
+- [x] `rolling_left_for_long_skips_a_single_step` : retour au centre exigé entre deux étapes passées.
+- [x] `after_unplugging_a_paused_flight_the_sticks_must_be_read_again_centered_and_low`.
+- [x] `lowering_the_arm_switch_while_paused_is_announced` : `RadioStatus::resume_disarms`, à afficher par le lot E avant le décompte.
 
 **Limite connue** : `Mapper::set_owner` ne refuse encore que les gaz. Un refus de plus dans `OwnerRefusal` demande un code dans `drone-cabi`, réservé à la météo aujourd'hui. Tant que le lot D n'est pas fait, **le jeu reprend comme avant**.
 
