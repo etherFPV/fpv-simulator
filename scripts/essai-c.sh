@@ -28,8 +28,8 @@ export DRONE_PAQUET
 gcc -std=c11 -Wall -Wextra -Werror -O1 "-I$CRATE/include" "$CRATE/tests/essai.c" -o "$SORTIE/essai" -ldl
 if [ "$MODE" = vol ]; then
   rm -rf "$SORTIE/sitl"
-  scripts/isoler.sh "$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" config/drones/5inch-6s.toml \
+  scripts/isoler.sh "$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" config/drones/{5inch-6s,whoop-65-1s}.toml \
     "$PWD/external/betaflight/obj/main/betaflight_SITL.elf" "$PWD/config/betaflight/5inch-6s.txt" "$SORTIE/sitl"
   exit
 fi
-"$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" config/drones/5inch-6s.toml
+"$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" config/drones/{5inch-6s,whoop-65-1s}.toml

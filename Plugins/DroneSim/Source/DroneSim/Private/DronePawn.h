@@ -24,13 +24,10 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	/** Inclinaison de la caméra vers le haut, en degrés. */
-	UPROPERTY(EditAnywhere, Category = "FPV", meta = (ClampMin = 0, ClampMax = 60))
-	float CameraTilt = 25;
+	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
-	/** Champ horizontal, en degrés. */
-	UPROPERTY(EditAnywhere, Category = "FPV", meta = (ClampMin = 90, ClampMax = 130))
-	float FieldOfView = 120;
+	/** Rien n'est dessiné plus près. Assez petit pour ne jamais voir derrière un mur touché. */
+	static constexpr float NearPlaneCm = 0.5f;
 
 private:
 	void ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds);
@@ -47,6 +44,8 @@ private:
 	bool bArmed = false;
 	bool bDemo = false;
 	double DemoTime = 0;
+	/** Gaz ajoutés peu à peu pour tenir l'altitude avec n'importe quel drone. */
+	double DemoTrim = 0;
 	bool bCaptured = false;
 	double DemoEnd = 0;
 	/** Présent avec l'option -DroneLatence. */

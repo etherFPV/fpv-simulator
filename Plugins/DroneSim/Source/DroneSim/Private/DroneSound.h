@@ -19,8 +19,11 @@ public:
 
 	explicit FRotorSound(float InSampleRate) : SampleRate(InSampleRate) {}
 
-	/** Ordre Betaflight, en rad/s. Appelable depuis un autre fil que celui du son. */
-	void SetSpeeds(const double (&RadPerSecond)[4]);
+	/**
+	 * Ordre Betaflight, en rad/s. Appelable depuis un autre fil que celui du son.
+	 * `Hover` : régime de stationnaire. Tous les drones ont le même niveau en stationnaire.
+	 */
+	void SetSpeeds(const double (&RadPerSecond)[4], double Hover = 1063);
 	virtual int32 OnGenerateAudio(float* Out, int32 NumSamples) override;
 
 	/** Pour les mesures : durée produite, en secondes, et plus forte valeur. */
@@ -38,6 +41,8 @@ private:
 		float Hiss = 0;
 	};
 	FRotor Rotors[4];
+	/** Régime où le son atteint son plein niveau. */
+	std::atomic<float> Full = 1;
 	const float SampleRate;
 	uint32 Noise = 1;
 	std::atomic<int64> Frames = 0;
@@ -53,7 +58,7 @@ class UDroneSoundComponent : public USynthComponent
 public:
 	UDroneSoundComponent(const FObjectInitializer& Initializer);
 	/** Une fois par image. Silence en pause ou si la simulation est arrêtée. */
-	void Follow(const DsSeatState& State);
+	void Follow(const DsSeatState& State, double Hover);
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 protected:

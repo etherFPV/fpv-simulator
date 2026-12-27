@@ -22,6 +22,8 @@ public:
 
 	bool IsFlying() const { return Session && bHasState; }
 	const DsSeatState& GetState() const { return State; }
+	/** Drone choisi, connu dès le lancement du vol ; diamètre nul avant. */
+	const DsVehicle& GetVehicle() const { return Vehicle; }
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
@@ -54,6 +56,9 @@ private:
 
 	DsSession* Session = nullptr;
 	DsSeatState State = {};
+	DsVehicle Vehicle = {};
+	/** Nom de la fiche et des réglages, sans extension. */
+	FString Model;
 	DsRadioState Radio = {};
 	bool bHasState = false;
 	int32 Gates = 0;

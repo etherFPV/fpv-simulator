@@ -2,6 +2,7 @@
 #include "DronePawn.h"
 
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -39,7 +40,7 @@ ADronePawn::ADronePawn()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Corps"));
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("CameraFpv"));
 	Camera->SetupAttachment(RootComponent);
-	Camera->SetRelativeLocation(FVector(5, 0, 3));
+	Camera->SetFieldOfView(120); // celui de la fiche au départ du vol
 	Camera->bUsePawnControlRotation = false;
 	Sound = CreateDefaultSubobject<UDroneSoundComponent>(TEXT("Son"));
 	Sound->SetupAttachment(RootComponent);
@@ -49,8 +50,6 @@ ADronePawn::ADronePawn()
 void ADronePawn::BeginPlay()
 {
 	Super::BeginPlay();
-	Camera->SetRelativeRotation(FRotator(CameraTilt, 0, 0));
-	Camera->SetFieldOfView(FieldOfView);
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneDemo"));
 	if (FParse::Param(FCommandLine::Get(), TEXT("DroneLatence")))
 	{
@@ -59,8 +58,14 @@ void ADronePawn::BeginPlay()
 	if (FParse::Param(FCommandLine::Get(), TEXT("DroneRendu")))
 	{
 		RenderTest = MakeUnique<FDroneRenderTest>();
-		Camera->SetRelativeRotation(FRotator::ZeroRotator);
 	}
+}
+
+/** Un plan proche par caméra : celui du moteur ne descend pas sous 1 cm. */
+void ADronePawn::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);
+	OutResult.PerspectiveNearClipPlane = NearPlaneCm;
 }
 
 void ADronePawn::Tick(float DeltaSeconds)
@@ -90,6 +95,12 @@ void ADronePawn::Tick(float DeltaSeconds)
 	if (Frames <= StartFrame && ++Frames == StartFrame)
 	{
 		Sim->StartFlight();
+		if (const DsVehicle& V = Sim->GetVehicle(); V.diameter_m > 0)
+		{
+			Camera->SetRelativeLocation(DroneSim::ToUnreal(V.camera_pos_m));
+			Camera->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(V.camera_tilt_rad), 0, 0));
+			Camera->SetFieldOfView(FMath::RadiansToDegrees(V.camera_fov_rad));
+		}
 	}
 	Sim->Update();
 	if (Latency)
@@ -108,7 +119,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 	{
 		const DsSeatState& S = Sim->GetState();
 		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
-		Sound->Follow(S);
+		Sound->Follow(S, Sim->GetVehicle().hover_rad_s);
 	}
 }
 
@@ -171,7 +182,8 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
 	const bool bClimb = S.armed && Elapsed > 0.5;
 	const double Climb = 1.5 * (Sim.GetFirstGateHeight() - S.position_m[2]) - S.velocity_mps[2];
-	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + 120 * Climb, 1050, 1600)) : 1000;
+	DemoTrim = bClimb ? FMath::Clamp(DemoTrim + 60 * GetWorld()->GetDeltaSeconds() * Climb, -100.0, 150.0) : 0;
+	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + DemoTrim + 120 * Climb, 1050, 1600)) : 1000;
 	const uint16 Channels[16] = { 1500, Stick(Elapsed > 4 && !Latency ? 0.35 : 0), Gas, 1500, uint16(DemoTime > 0 ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
 	Sim.SetKeyboard(Channels);
@@ -189,6 +201,10 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	{
 		bCaptured = true;
 		FScreenshotRequest::RequestScreenshot(Capture, true, false);
+		// Vue vraiment utilisée pour l'image, pas les réglages demandés.
+		const FMinimalViewInfo& View = GetWorld()->GetFirstPlayerController()->PlayerCameraManager->GetCameraCacheView();
+		const FVector At = GetActorTransform().InverseTransformPosition(View.Location);
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CAMERA proche_cm=%.2f champ=%.1f x_cm=%.1f z_cm=%.1f"), View.GetFinalPerspectiveNearClipPlane(), View.FOV, At.X, At.Z);
 	}
 	if (Sim.GetGates() > 0 && Sim.GetImpacts() > 0 && DemoEnd == 0)
 	{

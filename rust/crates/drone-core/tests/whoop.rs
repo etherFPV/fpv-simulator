@@ -17,12 +17,18 @@ fn it_fits_in_its_control_sphere() {
     let p = whoop();
     let reach = contact_points(&p).map(|r| r.length()).fold(0.0, f64::max);
     assert!(reach < 0.06, "{reach}");
-    // La caméra est au moins à 1,1 cm sous chaque face d'une boîte.
-    let c = DVec3::from_array(p.camera.pos_m);
-    assert!(p.boxes.iter().any(|b| {
-        let away = (c - DVec3::from_array(b.pos_m)).abs();
-        (DVec3::from_array(b.half_m) - away).min_element() >= 0.011
-    }));
+}
+
+/// L'image ne montre alors jamais l'autre côté d'un mur touché, voir `DroneSim.Vue`.
+#[test]
+fn every_camera_is_deep_inside_its_drone() {
+    for p in [params(), whoop()] {
+        let c = DVec3::from_array(p.camera.pos_m);
+        assert!(p.boxes.iter().any(|b| {
+            let away = (c - DVec3::from_array(b.pos_m)).abs();
+            (DVec3::from_array(b.half_m) - away).min_element() >= 0.012 - 1e-9
+        }));
+    }
 }
 
 #[test]

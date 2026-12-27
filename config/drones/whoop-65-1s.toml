@@ -83,7 +83,7 @@ motor = "a"
 prop = "a"
 j_rotor_kg_m2 = 3.0e-8
 
-# Châssis, batterie dessous et caméra dedans : à plus de 1,1 cm de chaque face, elle ne voit
+# Châssis, batterie dessous et caméra dedans : à 1,2 cm au moins de chaque face, elle ne voit
 # jamais derrière un mur.
 [[box]]
 pos_m = [0.0, 0.0, 0.005]

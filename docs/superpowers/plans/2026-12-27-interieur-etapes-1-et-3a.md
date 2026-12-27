@@ -46,9 +46,14 @@ Cadence, 16 mesures de 20 s, seules ou à douze en même temps : 0,986 à 0,9998
 
 ### Tâche 3 : choix du drone et caméra
 `get_vehicle(session, seat, DsVehicle *)` : position, angle et champ de la caméra, diamètre du drone, dégâts possibles ou non. Unreal lit la caméra et règle son plan proche à 0,5 cm.
-- [ ] `essai.c` : tailles, refus sans drone choisi, valeurs des deux fiches.
-- [ ] Unreal : whoop collé à un mur, 8 directions, on ne voit jamais derrière.
-- [ ] Le 5 pouces vole comme avant avec `scripts/unreal.sh essai`.
+- [x] `essai.c` : tailles, refus sans drone choisi, valeurs des deux fiches.
+- [x] Unreal : whoop collé à un mur, 8 directions, on ne voit jamais derrière.
+- [x] Le 5 pouces vole comme avant avec `scripts/unreal.sh essai`.
+
+Faits (27/12/2026) :
+- `DsVehicle` donne aussi le régime de stationnaire : sans lui, le petit drone s'entendait 3,5 fois plus fort que le 5 pouces. `scripts/unreal.sh essai-petit` refait ce vol.
+- Vue derrière un mur : prouvée par la géométrie, pour toutes les directions. Le coin du plan proche est à 1,19 cm au plus de la caméra, elle-même à 1,2 cm au moins sous la surface du drone (`DroneSim.Vue`, `every_camera_is_deep_inside_its_drone`). Aucune image collée à un mur n'a été regardée ; à faire dans la pièce, tâche 5.
+- Pales par hélice : le son compte toujours trois pales.
 
 ### Tâche 4 : couche `building.interior`, première pièce
 Une ou deux pièces, plafond de 2,2 à 8 m, murs de 25 cm, cloison de 7 cm, porte de 83 × 204 cm, table, chaise, étagère. Matériaux : plâtre, parquet, carrelage, tissu, verre.

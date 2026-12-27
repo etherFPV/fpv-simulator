@@ -1,5 +1,5 @@
 /* Essai de la bibliothèque depuis un vrai programme C.
- * Usage : essai BIBLIOTHEQUE DRONE.toml [BETAFLIGHT REGLAGES DOSSIER]
+ * Usage : essai BIBLIOTHEQUE DRONE.toml PETIT.toml [BETAFLIGHT REGLAGES DOSSIER]
  * Sans Betaflight : contrat et erreurs. Avec : un vol, puis 20 ouvertures et fermetures. */
 #define _GNU_SOURCE
 #include "drone_sim.h"
@@ -20,6 +20,7 @@ _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
 _Static_assert(sizeof(DsStats) == 104, "DsStats");
 _Static_assert(sizeof(DsDamage) == 136, "DsDamage");
+_Static_assert(sizeof(DsVehicle) == 64, "DsVehicle");
 _Static_assert(sizeof(DsEnvironment) == 64, "DsEnvironment");
 _Static_assert(sizeof(DsMesh) == 40, "DsMesh");
 _Static_assert(sizeof(DsInstance) == 80, "DsInstance");
@@ -123,6 +124,30 @@ static void contrat(const char *toml, size_t n) {
   VERIFIER(api->destroy(s) == DS_OK);
   s = NULL;
   VERIFIER(api->destroy(NULL) == DS_OK);
+}
+
+static int proche(double a, double b) { return a - b < 1e-9 && b - a < 1e-9; }
+
+/* Fiche lue par le jeu : caméra, taille, dégâts possibles. */
+static void drones(const char *toml, size_t n, const char *petit, size_t m) {
+  DsVehicle v;
+  VERIFIER(api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->get_vehicle(s, 0, &v) == DS_ERROR_STATE);
+  VERIFIER(api->set_vehicle(s, 0, (const uint8_t *)toml, n) == DS_OK);
+  VERIFIER(api->get_vehicle(s, 1, &v) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->get_vehicle(s, 0, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->get_vehicle(s, 0, &v) == DS_OK);
+  VERIFIER(proche(v.camera_pos_m[0], 0.07) && proche(v.camera_pos_m[2], 0.01));
+  VERIFIER(proche(v.camera_tilt_rad, 0.436) && proche(v.camera_fov_rad, 2.09));
+  VERIFIER(v.diameter_m > 0.30 && v.diameter_m < 0.40 && v.can_be_damaged == 1);
+  VERIFIER(v.hover_rad_s > 1050 && v.hover_rad_s < 1075);
+  VERIFIER(api->set_vehicle(s, 0, (const uint8_t *)petit, m) == DS_OK);
+  VERIFIER(api->get_vehicle(s, 0, &v) == DS_OK);
+  VERIFIER(proche(v.camera_pos_m[0], 0.018) && proche(v.camera_pos_m[2], 0.012));
+  VERIFIER(v.diameter_m > 0.08 && v.diameter_m < 0.12 && v.can_be_damaged == 0);
+  VERIFIER(v.hover_rad_s > 3350 && v.hover_rad_s < 3420);
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
 }
 
 /* Carré de `n` × `n` cases de `pas` mètres. */
@@ -299,7 +324,7 @@ static void cycles(const char *toml, size_t n, char **a) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 3 && argc != 6) return 2;
+  if (argc != 4 && argc != 7) return 2;
   void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
@@ -313,12 +338,16 @@ int main(int argc, char **argv) {
   VERIFIER(!strcmp(raisons, "gaz non bas, drone trop incliné"));
   size_t n;
   char *toml = lire(argv[2], &n);
+  size_t m;
+  char *petit = lire(argv[3], &m);
   contrat(toml, n);
+  drones(toml, n, petit, m);
+  free(petit);
   carte(toml, n);
   paquet(toml, n, getenv("DRONE_PAQUET"));
-  if (argc == 6) {
-    vol(toml, n, argv + 3);
-    cycles(toml, n, argv + 3);
+  if (argc == 7) {
+    vol(toml, n, argv + 4);
+    cycles(toml, n, argv + 4);
   }
   free(toml);
   puts("OK");

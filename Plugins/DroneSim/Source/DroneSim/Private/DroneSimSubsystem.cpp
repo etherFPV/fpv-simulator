@@ -8,13 +8,16 @@
 #include "EngineUtils.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
 namespace
 {
 /** Petit retard : la pose tombe toujours entre deux pas calculés, le mouvement reste fluide. */
 constexpr double SampleDelay = 0.002;
+const TCHAR* const DefaultModel = TEXT("5inch-6s");
 
 FString InProject(const TCHAR* Path)
 {
@@ -62,15 +65,17 @@ void UDroneSimSubsystem::StartFlight()
 		Say(TEXT("Le simulateur n'a pas pu s'ouvrir"), 1e9);
 		return;
 	}
-	const FString Drone = InProject(TEXT("config/drones/5inch-6s.toml"));
-	TArray<uint8> Vehicle;
-	if (!FFileHelper::LoadFileToArray(Vehicle, *Drone))
+	Model = DefaultModel;
+	FParse::Value(FCommandLine::Get(), TEXT("DroneModele="), Model);
+	const FString Drone = InProject(TEXT("config/drones")) / Model + TEXT(".toml");
+	TArray<uint8> Sheet;
+	if (FPaths::GetCleanFilename(Model) != Model || !FFileHelper::LoadFileToArray(Sheet, *Drone))
 	{
 		Say(FString::Printf(TEXT("Drone introuvable : %s"), *Drone), 1e9);
 		return;
 	}
 	// La suite dans HandleEvent, quand le décor est prêt.
-	if (Check(Api->set_vehicle(Session, 0, Vehicle.GetData(), Vehicle.Num())))
+	if (Check(Api->set_vehicle(Session, 0, Sheet.GetData(), Sheet.Num())) && Check(Api->get_vehicle(Session, 0, &Vehicle)))
 	{
 		LoadLevel();
 	}
@@ -115,11 +120,13 @@ bool UDroneSimSubsystem::LoadLevel()
 void UDroneSimSubsystem::Launch()
 {
 	const DsApi* Api = DroneSim::Api();
+	// Chaque drone garde ses propres réglages Betaflight.
+	const FString Workdir = InProject(TEXT("Saved/DroneSim/betaflight")) + (Model == DefaultModel ? FString() : TEXT("-") + Model);
 	const bool bStarted = Check(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
-		&& Check(Api->set_damage(Session, DS_DAMAGE_SIMPLIFIED)) // vol libre
+		&& Check(Api->set_damage(Session, Vehicle.can_be_damaged ? DS_DAMAGE_SIMPLIFIED : DS_DAMAGE_OFF)) // vol libre
 		&& Check(Api->start(Session, TCHAR_TO_UTF8(*InProject(TEXT("external/betaflight/obj/main/betaflight_SITL.elf"))),
-			TCHAR_TO_UTF8(*InProject(TEXT("config/betaflight/5inch-6s.txt"))),
-			TCHAR_TO_UTF8(*InProject(TEXT("Saved/DroneSim/betaflight"))), 1));
+			TCHAR_TO_UTF8(*(InProject(TEXT("config/betaflight")) / Model + TEXT(".txt"))),
+			TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{
 		Source = DS_INPUT_RADIO;
