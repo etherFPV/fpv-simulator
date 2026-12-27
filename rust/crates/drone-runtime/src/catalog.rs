@@ -8,16 +8,25 @@ use content_id::{ContentId, check_extension, check_part};
 use drone_params::DroneParams;
 use map_format::{Package, is_version};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Read};
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = "extension.toml";
 const SCHEMA: u32 = 1;
-const MAX_FILE: u64 = 512 * 1024 * 1024;
+/// Nom pendant l'écriture, avant de prendre la place du manifeste.
+const PART: &str = ".extension.toml.part";
+/// Limites de la conception, section 5. Celles du manifeste et des chemins bornent la mémoire.
+const MAX_FILES: usize = 20_000;
+const MAX_TOTAL: u64 = 4 << 30;
+const MAX_FILE: u64 = 512 << 20;
+const MAX_MANIFEST: u64 = 4 << 20;
+const MAX_PATH: usize = 200;
+/// Fiche ou réglages d'un drone.
+const MAX_DRONE_FILE: u64 = 1 << 20;
 const MAX_TITLE: usize = 64;
 
 type Check = fn(&ContentCatalog, &ContentId) -> Result<(), CatalogError>;
@@ -29,6 +38,8 @@ const KINDS: [(&str, Check); 2] = [
 ];
 const DRONE: &str = "drone";
 const MAP: &str = "map";
+/// Dans l'ordre alphabétique.
+const DRONE_FILES: [&str; 2] = ["betaflight.txt", "physics.toml"];
 
 /// Octets contrôlés, par chemin relatif au contenu.
 type Files = BTreeMap<String, Vec<u8>>;
@@ -94,7 +105,8 @@ impl fmt::Display for CatalogError {
 impl std::error::Error for CatalogError {}
 
 fn bad(reason: impl ToString) -> CatalogError {
-    CatalogError::Manifest(reason.to_string())
+    // L'erreur de lecture cite la ligne fautive, parfois énorme.
+    CatalogError::Manifest(reason.to_string().chars().take(500).collect())
 }
 
 fn io(path: &Path) -> impl Fn(std::io::Error) -> CatalogError {
@@ -166,13 +178,22 @@ impl Manifest {
         filled(&self.author, "author")?;
         filled(&self.license, "license")?;
 
+        if self.file.len() > MAX_FILES {
+            return Err(bad(format!("plus de {MAX_FILES} fichiers")));
+        }
+        let total = self
+            .file
+            .iter()
+            .fold(0, |t: u64, f| t.saturating_add(f.bytes));
+        if total > MAX_TOTAL {
+            return Err(bad("plus de 4 Gio en tout"));
+        }
         let mut files = BTreeMap::new();
-        let mut names = BTreeSet::from([MANIFEST.to_owned()]);
+        let mut names = Names::default();
+        names.add(MANIFEST)?;
         for f in self.file {
             check_path(&f.path)?;
-            if !names.insert(f.path.to_ascii_lowercase()) {
-                return Err(bad(format!("{} : fichier listé deux fois", f.path)));
-            }
+            names.add(&f.path)?;
             filled(&f.origin, &format!("{} : origin", f.path))?;
             filled(&f.license, &format!("{} : license", f.path))?;
             if f.bytes > MAX_FILE {
@@ -188,7 +209,7 @@ impl Manifest {
             dir: dir.into(),
             files,
             entries: vec![],
-            paths: BTreeMap::new(),
+            places: BTreeMap::new(),
         };
         for c in self.content {
             check_part(&c.id).map_err(bad)?;
@@ -200,7 +221,8 @@ impl Manifest {
             if catalog.inside(&c.path).next().is_none() {
                 return Err(bad(format!("{id} : aucun fichier dans {}", c.path)));
             }
-            if catalog.paths.insert(id.clone(), c.path).is_some() {
+            let place = (kind.0, c.path);
+            if catalog.places.insert(id.clone(), place).is_some() {
                 return Err(bad(format!("{id} : identifiant répété")));
             }
             catalog.entries.push(Entry {
@@ -223,7 +245,7 @@ fn filled(value: &str, field: &str) -> Result<(), CatalogError> {
 fn check_title(t: &Title, of: &str) -> Result<(), CatalogError> {
     for text in [&t.fr, &t.en] {
         filled(text, &format!("{of} : title"))?;
-        if text.chars().count() > MAX_TITLE || text.chars().any(char::is_control) {
+        if text.chars().count() > MAX_TITLE || text.chars().any(hidden) {
             let message = format!("{of} : titre de {MAX_TITLE} caractères affichables au plus");
             return Err(bad(message));
         }
@@ -231,14 +253,54 @@ fn check_title(t: &Title, of: &str) -> Result<(), CatalogError> {
     Ok(())
 }
 
-/// Chemin ASCII, relatif, sans détour.
+/// Caractère de contrôle, invisible, ou qui change le sens de lecture (Unicode :
+/// `Default_Ignorable_Code_Point`, séparateurs de ligne et annotations).
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}'
+            | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Chemin ASCII, relatif, sans détour, que Windows accepte aussi.
 fn check_path(path: &str) -> Result<(), CatalogError> {
-    let allowed = |b: u8| (b.is_ascii_graphic() || b == b' ') && b != b'\\';
-    let plain = |part: &str| !matches!(part, "" | "." | "..");
-    if path.bytes().all(allowed) && path.split('/').all(plain) {
+    let allowed = |b: u8| (b.is_ascii_graphic() || b == b' ') && !br#"\<>:"|?*"#.contains(&b);
+    // Refuse aussi « . » et « .. ».
+    let plain = |part: &str| !part.is_empty() && !part.ends_with(['.', ' ']) && !reserved(part);
+    if path.len() <= MAX_PATH && path.bytes().all(allowed) && path.split('/').all(plain) {
         return Ok(());
     }
     Err(bad(format!("chemin « {path} » refusé")))
+}
+
+/// Nom d'appareil de Windows, même suivi d'une extension.
+fn reserved(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or(part).trim_end();
+    let stem = stem.to_ascii_lowercase();
+    let port = stem.strip_prefix("com").or(stem.strip_prefix("lpt"));
+    matches!(&*stem, "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
+        || port.is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+}
+
+/// Fichiers et dossiers déjà vus : en minuscules, le vrai nom et « est un dossier ».
+#[derive(Default)]
+struct Names(BTreeMap<String, (String, bool)>);
+
+impl Names {
+    /// Refuse un nom déjà pris, même avec d'autres majuscules.
+    fn add(&mut self, path: &str) -> Result<(), CatalogError> {
+        let folders = path.match_indices('/').map(|(end, _)| (&path[..end], true));
+        for (name, folder) in folders.chain([(path, false)]) {
+            let new = (name.to_owned(), folder);
+            let old = self.0.insert(name.to_ascii_lowercase(), new.clone());
+            if old.is_some_and(|old| old != new || !folder) {
+                return Err(bad(format!("{path} : nom déjà pris, aux majuscules près")));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Extension ouverte. Ne change plus ensuite.
@@ -249,7 +311,8 @@ pub struct ContentCatalog {
     files: BTreeMap<String, (u64, blake3::Hash)>,
     /// Dans l'ordre du manifeste.
     entries: Vec<Entry>,
-    paths: BTreeMap<ContentId, String>,
+    /// Genre et chemin.
+    places: BTreeMap<ContentId, (&'static str, String)>,
 }
 
 impl ContentCatalog {
@@ -275,20 +338,25 @@ impl ContentCatalog {
     }
 
     pub fn drone(&self, id: &ContentId) -> Result<DroneContent, CatalogError> {
-        let (_, mut files) = self.load(id, DRONE)?;
+        let path = self.find(id, DRONE)?;
         let refused = |reason: String| CatalogError::Content {
             id: id.to_string(),
             reason,
         };
-        let mut text = |name: &str| {
-            let bytes = files.remove(name);
-            let bytes = bytes.ok_or_else(|| refused(format!("{name} manque")))?;
+        // Avant toute lecture.
+        let mut inside = self.inside(path);
+        let small = inside.all(|(_, full)| self.files[full].0 <= MAX_DRONE_FILE);
+        if !small || !self.inside(path).map(|(name, _)| name).eq(DRONE_FILES) {
+            let [a, b] = DRONE_FILES;
+            let message = format!("{a} et {b} attendus, seuls, de 1 Mio au plus");
+            return Err(refused(message));
+        }
+        let text = |name: &str| {
+            let bytes = self.read(&format!("{path}/{name}"))?;
             String::from_utf8(bytes).map_err(|e| refused(format!("{name} : {e}")))
         };
-        let (sheet, settings) = (text("physics.toml")?, text("betaflight.txt")?);
-        if let Some(name) = files.keys().next() {
-            return Err(refused(format!("{name} n'a rien à y faire")));
-        }
+        let [settings, sheet] = DRONE_FILES.map(text);
+        let (settings, sheet) = (settings?, sheet?);
         let params = DroneParams::from_toml(&sheet).map_err(|e| refused(e.to_string()))?;
         let inside = &params.identity.drone_id;
         if inside != id.as_str() {
@@ -298,7 +366,11 @@ impl ContentCatalog {
     }
 
     pub fn map(&self, id: &ContentId) -> Result<Package, CatalogError> {
-        let (path, files) = self.load(id, MAP)?;
+        let path = self.find(id, MAP)?;
+        let files = self
+            .inside(path)
+            .map(|(name, full)| Ok((name.to_owned(), self.read(full)?)));
+        let files = files.collect::<Result<Files, CatalogError>>()?;
         let refused = |reason: String| CatalogError::Content {
             id: id.to_string(),
             reason,
@@ -326,43 +398,34 @@ impl ContentCatalog {
         Ok(())
     }
 
-    /// Chemin et fichiers d'un contenu.
-    fn load(&self, id: &ContentId, kind: &'static str) -> Result<(&str, Files), CatalogError> {
-        let entry = self.entries.iter().find(|e| e.id == *id && e.kind == kind);
-        let entry = entry.ok_or_else(|| CatalogError::NotFound {
-            id: id.to_string(),
-            kind,
-        })?;
-        let path = &self.paths[&entry.id];
-        let files = self
-            .inside(path)
-            .map(|(name, full)| Ok((name.to_owned(), self.read(full)?)));
-        Ok((path, files.collect::<Result<_, _>>()?))
+    /// Chemin d'un contenu.
+    fn find(&self, id: &ContentId, kind: &'static str) -> Result<&str, CatalogError> {
+        match self.places.get(id) {
+            Some((k, path)) if *k == kind => Ok(path),
+            _ => Err(CatalogError::NotFound {
+                id: id.to_string(),
+                kind,
+            }),
+        }
     }
 
     /// Nom dans le contenu et chemin complet, pour un fichier seul ou un dossier.
-    fn inside<'a>(&'a self, path: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
-        self.files.keys().filter_map(move |full| {
-            let rest = full.strip_prefix(path)?;
-            let alone = || path.rsplit('/').next().unwrap_or(path);
-            let name = if rest.is_empty() {
-                alone()
-            } else {
-                rest.strip_prefix('/')?
-            };
-            Some((name, full.as_str()))
-        })
+    fn inside(&self, path: &str) -> impl Iterator<Item = (&str, &str)> {
+        let alone = self.files.get_key_value(path).map(|(full, _)| {
+            let name = full.rsplit('/').next().unwrap_or(full);
+            (name, full.as_str())
+        });
+        // « 0 » suit « / » : tout ce qui commence par « path/ », sans parcourir le reste.
+        let start = path.len() + 1;
+        let folder = self.files.range(format!("{path}/")..format!("{path}0"));
+        let folder = folder.map(move |(full, _)| (&full[start..], full.as_str()));
+        alone.into_iter().chain(folder)
     }
 
     /// Lit un fichier une seule fois : les octets rendus sont ceux contrôlés.
     fn read(&self, path: &str) -> Result<Vec<u8>, CatalogError> {
         let (size, hash) = self.files[path];
-        let bytes = read_file(&self.dir.join(path), size).map_err(|e| match e {
-            CatalogError::Io(_, e) if e.kind() == ErrorKind::NotFound => {
-                CatalogError::Missing(path.into())
-            }
-            e => e,
-        })?;
+        let bytes = read_file(&self.dir, path, size)?;
         if bytes.len() as u64 != size || blake3::hash(&bytes) != hash {
             return Err(CatalogError::Changed(path.into()));
         }
@@ -370,20 +433,34 @@ impl ContentCatalog {
     }
 }
 
-/// Lit `max` octets, et un de plus s'il y en a. Ne suit pas de lien.
-fn read_file(path: &Path, max: u64) -> Result<Vec<u8>, CatalogError> {
+/// Lit `max` octets, et un de plus s'il y en a, dans un fichier ordinaire seulement.
+fn read_file(dir: &Path, name: &str, max: u64) -> Result<Vec<u8>, CatalogError> {
+    let path = dir.join(name);
     let mut options = OpenOptions::new();
-    options.read(true).custom_flags(libc::O_NOFOLLOW);
-    let file = options.open(path).map_err(io(path))?;
+    // Ni suivre un lien, ni attendre l'autre bout d'un tube.
+    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let file = options.read(true).custom_flags(flags).open(&path);
+    let file = file.map_err(|e| match e.raw_os_error() {
+        Some(libc::ENOENT) => CatalogError::Missing(name.into()),
+        Some(libc::ELOOP) => CatalogError::Unlisted(name.into()),
+        _ => CatalogError::Io(path.clone(), e),
+    })?;
+    // Sur le fichier ouvert : son nom peut désigner autre chose entre-temps.
+    if !file.metadata().map_err(io(&path))?.is_file() {
+        return Err(CatalogError::Unlisted(name.into()));
+    }
     let mut bytes = Vec::new();
     file.take(max + 1)
         .read_to_end(&mut bytes)
-        .map_err(io(path))?;
+        .map_err(io(&path))?;
     Ok(bytes)
 }
 
 fn read_manifest(dir: &Path) -> Result<String, CatalogError> {
-    let bytes = read_file(&dir.join(MANIFEST), MAX_FILE)?;
+    let bytes = read_file(dir, MANIFEST, MAX_MANIFEST)?;
+    if bytes.len() as u64 > MAX_MANIFEST {
+        return Err(bad("plus de 4 Mio"));
+    }
     String::from_utf8(bytes).map_err(bad)
 }
 
@@ -393,9 +470,16 @@ fn walk(dir: &Path) -> Result<BTreeMap<String, u64>, CatalogError> {
     // Le premier par ordre alphabétique : l'ordre du disque varie.
     let mut refused: Option<String> = None;
     let mut folders = vec![(dir.to_path_buf(), String::new())];
+    let mut seen = 0;
     while let Some((folder, prefix)) = folders.pop() {
         for entry in fs::read_dir(&folder).map_err(io(&folder))? {
             let entry = entry.map_err(io(&folder))?;
+            seen += 1;
+            if seen > 2 * MAX_FILES {
+                return Err(bad(format!(
+                    "bien plus de {MAX_FILES} fichiers sur le disque"
+                )));
+            }
             let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
             let path = entry.path();
             // Ne suit pas les liens.
@@ -420,6 +504,12 @@ pub fn seal(dir: &Path, origin: Option<&str>) -> Result<(), CatalogError> {
     struct Tail {
         file: Vec<Listed>,
     }
+    let part = dir.join(PART);
+    // Reste possible d'un programme mort.
+    match fs::remove_file(&part) {
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(io(&part)(e)),
+        _ => {}
+    }
     let text = read_manifest(dir)?;
     let old = Manifest::parse(&text)?;
     let mut known: BTreeMap<_, _> = old.file.into_iter().map(|f| (f.path.clone(), f)).collect();
@@ -430,7 +520,7 @@ pub fn seal(dir: &Path, origin: Option<&str>) -> Result<(), CatalogError> {
             (None, Some(origin)) => (origin.into(), old.license.clone()),
             (None, None) => return Err(CatalogError::Unlisted(path)),
         };
-        let bytes = read_file(&dir.join(&path), size.min(MAX_FILE))?;
+        let bytes = read_file(dir, &path, size.min(MAX_FILE))?;
         file.push(Listed {
             path,
             bytes: bytes.len() as u64,
@@ -449,6 +539,12 @@ pub fn seal(dir: &Path, origin: Option<&str>) -> Result<(), CatalogError> {
         return Err(bad("les [[file]] doivent venir après tous les [[content]]"));
     }
     new.check(dir)?;
-    let path = dir.join(MANIFEST);
-    fs::write(&path, sealed).map_err(io(&path))
+    // Remplacé d'un coup : jamais un manifeste à moitié écrit.
+    let written = File::create_new(&part)
+        .and_then(|mut f| f.write_all(sealed.as_bytes()).and_then(|()| f.sync_all()))
+        .and_then(|()| fs::rename(&part, dir.join(MANIFEST)));
+    written.map_err(|e| {
+        let _ = fs::remove_file(&part);
+        io(&part)(e)
+    })
 }

@@ -237,6 +237,92 @@ fn a_damaged_folder_is_refused_when_opened() {
     }
 }
 
+fn fifo(path: &Path) {
+    let done = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(done.unwrap().success());
+}
+
+/// Un tube nommé bloquerait la lecture sans fin ; un lien mènerait hors du dossier.
+#[test]
+fn only_ordinary_files_are_ever_read() {
+    let f = Folder::new("special");
+    f.write("vide.md", "");
+    seal(&f.0, Some("essai")).unwrap();
+    let opened = f.open().unwrap();
+    let unlisted = |error: CatalogError, wanted: &str| {
+        assert!(
+            matches!(&error, CatalogError::Unlisted(p) if p == wanted),
+            "{error:?}"
+        );
+    };
+    let empty = f.0.join("vide.md");
+    fs::remove_file(&empty).unwrap();
+    fifo(&empty);
+    // Listé, et de la bonne taille.
+    unlisted(f.open().unwrap_err(), "vide.md");
+    unlisted(opened.check_all().unwrap_err(), "vide.md");
+    fs::remove_file(&empty).unwrap();
+    f.write("vide.md", "");
+
+    // Fichier remplacé après l'ouverture par un lien vers les mêmes octets.
+    let copy = f.0.with_extension("copie");
+    fs::rename(f.0.join(SHEET_PATH), &copy).unwrap();
+    symlink(copy, f.0.join(SHEET_PATH)).unwrap();
+    unlisted(opened.drone(&id("moyen")).unwrap_err(), SHEET_PATH);
+
+    fs::remove_file(f.0.join("extension.toml")).unwrap();
+    fifo(&f.0.join("extension.toml"));
+    unlisted(f.open().unwrap_err(), "extension.toml");
+}
+
+/// Rien n'est lu si les noms ou les tailles ne conviennent pas.
+#[test]
+fn a_drone_holds_two_small_files() {
+    let f = Folder::new("drone");
+    let refused = |f: &Folder| {
+        seal(&f.0, Some("essai")).unwrap();
+        let error = f.open().unwrap().drone(&id("moyen")).unwrap_err();
+        assert!(matches!(error, CatalogError::Content { .. }), "{error:?}");
+    };
+    f.write("data/drones/moyen/notes.md", "");
+    refused(&f);
+    fs::remove_file(f.0.join("data/drones/moyen/notes.md")).unwrap();
+    f.write("data/drones/moyen/betaflight.txt", &"#\n".repeat(600_000));
+    refused(&f);
+    fs::remove_file(f.0.join("data/drones/moyen/betaflight.txt")).unwrap();
+    refused(&f);
+}
+
+#[test]
+fn an_oversized_extension_is_refused_when_opened() {
+    let f = Folder::new("enorme");
+    let good = f.read("extension.toml");
+    let listed = |count: usize, bytes: u64| {
+        let one = |k| {
+            let zeros = "0".repeat(64);
+            format!(
+                "\n[[file]]\npath=\"x{k}\"\nbytes={bytes}\nblake3=\"b3:{zeros}\"\norigin=\"e\"\nlicense=\"e\"\n"
+            )
+        };
+        good.clone() + &(0..count).map(one).collect::<String>()
+    };
+    for (name, text) in [
+        ("fichiers", listed(20_000, 0)),
+        ("octets", listed(9, 500 << 20)),
+        ("manifeste", good.clone() + &"#\n".repeat(5 << 20)),
+    ] {
+        f.write("extension.toml", &text);
+        let error = f.open().expect_err(name);
+        assert!(
+            matches!(error, CatalogError::Manifest(_)),
+            "{name} : {error:?}"
+        );
+    }
+    // Juste en dessous, seul le disque est en cause.
+    f.write("extension.toml", &listed(19_000, 0));
+    assert!(matches!(f.open(), Err(CatalogError::Missing(_))));
+}
+
 #[test]
 fn a_bad_manifest_is_refused_when_opened() {
     let f = Folder::new("manifeste");
@@ -257,6 +343,24 @@ fn a_bad_manifest_is_refused_when_opened() {
         ("absolu", good.clone() + &file("/x")),
         ("barre inversée", good.clone() + &file("a\\\\b")),
         ("accent", good.clone() + &file("é")),
+        (
+            "dossiers, casse",
+            good.clone() + &file("b/x") + &file("B/y"),
+        ),
+        (
+            "fichier et dossier",
+            good.clone() + &file("b") + &file("B/y"),
+        ),
+        ("deux-points", good.clone() + &file("a:b")),
+        ("étoile", good.clone() + &file("a*")),
+        ("point final", good.clone() + &file("a./b")),
+        ("espace final", good.clone() + &file("a ")),
+        ("nom réservé", good.clone() + &file("a/Con.txt")),
+        ("port réservé", good.clone() + &file("lpt1/a")),
+        (
+            "chemin long",
+            good.clone() + &file(&("a/".repeat(120) + "a")),
+        ),
         ("casse", good.clone() + &file("a.toml") + &file("A.toml")),
         (
             "le manifeste lui-même",
@@ -283,6 +387,9 @@ fn a_bad_manifest_is_refused_when_opened() {
         ("titre absent", edit(", en = \"Medium\"", "")),
         ("titre vide", edit("en = \"Medium\"", "en = \"\"")),
         ("titre long", edit("Medium", &"é".repeat(65))),
+        ("titre invisible", edit("Medium", "Med\u{200b}ium")),
+        ("titre à l'envers", edit("Medium", "Med\u{202e}ium")),
+        ("titre vide à l'œil", edit("Medium", "\u{3164}")),
         ("titre sur deux lignes", edit("Medium", "a\\nb")),
         (
             "contenu sans fichier",
@@ -356,6 +463,18 @@ fn sealing_is_repeatable_and_asks_where_a_new_file_comes_from() {
     let text = f.read("extension.toml");
     assert_eq!(text.matches("création etherFPV").count(), 12);
     f.open().unwrap().check_all().unwrap();
+
+    // Le manifeste est remplacé d'un coup : qui le lisait garde l'ancien, entier. Le reste d'un
+    // programme mort ne gêne pas.
+    let mut reader = fs::File::open(f.0.join("extension.toml")).unwrap();
+    f.write("notes.md", "plus long");
+    f.write(".extension.toml.part", "reste");
+    seal(&f.0, None).unwrap();
+    let mut old = String::new();
+    std::io::Read::read_to_string(&mut reader, &mut old).unwrap();
+    assert_eq!(old, text);
+    f.open().unwrap().check_all().unwrap();
+    let text = f.read("extension.toml");
 
     // Un contenu écrit après les fichiers serait perdu : refus, sans rien écrire.
     let last = HEAD[HEAD.rfind("[[content]]").unwrap()..].replace("\"autre\"", "\"tard\"");
