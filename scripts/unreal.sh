@@ -3,6 +3,7 @@
 # Usage : scripts/unreal.sh compiler
 #         scripts/unreal.sh voler [options Unreal]   radio, manette ou clavier
 #         scripts/unreal.sh essai [options Unreal]   vol automatique, isolé, avec image et mesures
+#         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UE_ROOT="${UE_ROOT:-$HOME/UnrealEngine/5.9}"
@@ -49,5 +50,17 @@ case "${1:-}" in
       awk '{ sub(/.*ecart_cm=/, ""); n++; if ($0 + 0 > 1) mauvais++ } END { exit !(n && !mauvais) }' ||
       { echo "ÉCHEC : voir $J" >&2; exit 1; }
     ;;
-  *) sed -n 2,5p "$0" >&2; exit 2 ;;
+  latence)
+    J="$RACINE/travail/unreal"
+    mkdir -p "$J"
+    ISOLER=("$RACINE/scripts/isoler.sh")
+    # L'un après l'autre : deux rendus à la fois fausseraient la mesure. VSync n'est lu qu'au lancement.
+    for v in 0 1; do
+      SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -fullscreen -ResX=1920 -ResY=1080 -DroneDemo -DroneLatence \
+        "-ini:Engine:[SystemSettings]:r.VSync=$v" -unattended -nosplash -stdout -FullStdOutLogOutput \
+        '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$J/ddc" -abslog="$J/latence-ue.txt" >"$J/latence-$v.txt" 2>&1 || true
+      grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
+    done
+    ;;
+  *) sed -n 2,6p "$0" >&2; exit 2 ;;
 esac

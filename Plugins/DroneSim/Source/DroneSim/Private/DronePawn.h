@@ -1,6 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #pragma once
 
+#include "DroneLatency.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
@@ -47,6 +48,8 @@ private:
 	double DemoTime = 0;
 	bool bCaptured = false;
 	double DemoEnd = 0;
+	/** Présent avec l'option -DroneLatence. */
+	TUniquePtr<FDroneLatency> Latency;
 };
 
 /** Informations de vol dessinées sur l'image. */
