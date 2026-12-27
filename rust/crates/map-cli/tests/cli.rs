@@ -138,3 +138,69 @@ fn an_old_map_is_updated_on_request() {
     assert_eq!(w.run(&["engine-update", "a", "--base", "2"]).unwrap(), "3");
     w.generate(&[]);
 }
+
+/// Un dossier copié à la main garde l'ancien nom dans son document.
+#[test]
+fn a_copied_folder_never_changes_the_original() {
+    let w = Work::new("copie");
+    w.run(&["create", "a"]).unwrap();
+    let maps = w.0.join("maps");
+    fs::create_dir_all(maps.join("b/rev")).unwrap();
+    fs::copy(
+        maps.join("a/rev/000001.json"),
+        maps.join("b/rev/000001.json"),
+    )
+    .unwrap();
+    w.refused(&["engine-update", "b", "--base", "1"], "INVALID_OP");
+    w.refused(&["generate", "b"], "INVALID_OP");
+    assert_eq!(w.run(&["list"]).unwrap(), "a\t1\nb\t1");
+}
+
+/// Une carte générée se refait ; une carte publiée, jamais.
+#[test]
+fn a_damaged_build_is_made_again() {
+    let w = Work::new("abime");
+    w.run(&["create", "a", RING]).unwrap();
+    let (build, dir) = w.generate(&[]);
+    let good = files(&dir);
+    fs::write(dir.join("course.json"), "{}").unwrap();
+    assert_eq!(w.generate(&[]), (build.clone(), dir.clone()));
+    assert_eq!(files(&dir), good);
+
+    let publish = ["publish", "a", "1.0.0", "--build", &build];
+    let published = w.run(&publish).unwrap();
+    fs::write(Path::new(&published).join("course.json"), "{}").unwrap();
+    w.refused(&publish, "VERSION_EXISTS");
+}
+
+/// Un lien enverrait les cartes hors du dossier de travail, peut-être dans un dépôt publié.
+#[test]
+fn linked_folders_are_refused() {
+    let (w, outside) = (Work::new("lien"), Work::new("dehors"));
+    w.run(&["create", "a", RING]).unwrap();
+    let (build, _) = w.generate(&[]);
+    let cache = w.0.join("maps/.cache");
+    fs::remove_dir_all(&cache).unwrap();
+    for (link, args) in [
+        (cache, vec!["generate", "a"]),
+        (
+            w.0.join("maps/a/published"),
+            vec!["publish", "a", "1.0.0", "--build", &build],
+        ),
+    ] {
+        std::os::unix::fs::symlink(&outside.0, link).unwrap();
+        w.refused(&args, "UNSAFE_FOLDER");
+    }
+    assert_eq!(files(&outside.0), []);
+}
+
+#[test]
+fn an_option_without_effect_is_refused() {
+    let w = Work::new("options");
+    w.run(&["create", "a", RING]).unwrap();
+    let (build, _) = w.generate(&[]);
+    w.refused(&["list", "--rev", "1"], "USAGE");
+    w.refused(&["get", "a", "--base", "1"], "USAGE");
+    let publish = ["publish", "a", "1.0.0", "--build", &build, "--rev", "1"];
+    w.refused(&publish, "USAGE");
+}

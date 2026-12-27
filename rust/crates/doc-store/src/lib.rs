@@ -22,11 +22,14 @@ pub struct Store {
 impl Store {
     /// Ouvre le dossier, créé au besoin. Refusé dans un dépôt git relié à un serveur.
     pub fn open(root: &Path) -> Result<Self, StoreError> {
+        // Contrôlé avant de créer quoi que ce soit, puis sur le chemin réel.
+        let absolute = std::path::absolute(root).map_err(io(root))?;
+        if let Some(there) = absolute.ancestors().find_map(|d| d.canonicalize().ok()) {
+            unpublished(&there)?;
+        }
         fs::create_dir_all(root).map_err(io(root))?;
         let root = root.canonicalize().map_err(io(root))?;
-        if let Some(repository) = root.ancestors().find(|d| published(d)) {
-            return Err(StoreError::Published(repository.to_path_buf()));
-        }
+        unpublished(&root)?;
         Ok(Self {
             root,
             patience: Duration::from_secs(5),
@@ -63,7 +66,9 @@ impl Store {
         if head != base {
             return Err(StoreError::Conflict { head });
         }
-        self.add(id, &dir, head + 1, bytes, why)
+        let next = head.checked_add(1);
+        let next = next.ok_or_else(|| StoreError::Unsafe(rev_path(&dir, head)))?;
+        self.add(id, &dir, next, bytes, why)
     }
 
     /// Numéro de la dernière révision.
@@ -225,13 +230,23 @@ fn names(dir: &Path) -> Result<Vec<String>, StoreError> {
         .map_err(io(dir))
 }
 
-/// Dans le doute (copie de travail secondaire, réglages illisibles), la réponse est oui.
+fn unpublished(dir: &Path) -> Result<(), StoreError> {
+    match dir.ancestors().find(|d| published(d)) {
+        Some(repository) => Err(StoreError::Published(repository.into())),
+        None => Ok(()),
+    }
+}
+
+/// Dans le doute (copie de travail secondaire, réglages illisibles ou pris dans un autre fichier), la réponse est oui.
 fn published(dir: &Path) -> bool {
     let git = dir.join(".git");
     match fs::metadata(&git) {
         Err(_) => false,
         Ok(m) if m.is_dir() => fs::read_to_string(git.join("config")).map_or(true, |c| {
-            c.lines().any(|l| l.trim_start().starts_with("[remote"))
+            // Git ne distingue pas les majuscules dans un nom de section.
+            c.lines()
+                .map(|l| l.trim_start().to_ascii_lowercase())
+                .any(|l| l.starts_with("[remote") || l.starts_with("[include"))
         }),
         Ok(_) => true,
     }

@@ -1,13 +1,12 @@
 use crate::document::SCHEMA;
 use crate::{Code, Document, Element, Kind, MapError};
+use drone_course::{MAX_GATES, MAX_PASSES};
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
 type Result = std::result::Result<(), MapError>;
 
 const MAX_LAYERS: usize = 100;
-const MAX_ELEMENTS: usize = 1_000;
-const MAX_PASSES: usize = 10_000;
 
 pub fn schema(version: u32) -> Result {
     ensure(version == SCHEMA, "schema_version", || {
@@ -85,7 +84,7 @@ pub fn document(d: &Document) -> Result {
     inside(c.start.xy_m, d.size_m, "course.start.xy_m")?;
     within(c.start.yaw_deg, -360.0..=360.0, "course.start.yaw_deg")?;
 
-    at_most(c.elements.len(), MAX_ELEMENTS, "course.elements")?;
+    at_most(c.elements.len(), MAX_GATES, "course.elements")?;
     let mut kinds = HashMap::new();
     for (i, e) in c.elements.iter().enumerate() {
         let path = format!("course.elements[{i}]");

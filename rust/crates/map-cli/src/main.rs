@@ -24,6 +24,8 @@ drone-map <commande>
 
 #[derive(Default)]
 struct Args {
+    /// Options données, dans l'ordre.
+    options: Vec<String>,
     words: Vec<String>,
     rev: Option<u32>,
     base: Option<u32>,
@@ -42,6 +44,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
     while let Some(word) = list.next() {
         if word == "--apercu" {
             a.preview = true;
+            a.options.push(word);
             continue;
         }
         if !word.starts_with("--") {
@@ -62,6 +65,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
             "--motif" => a.why = value,
             _ => return Err(usage(format!("option inconnue : {word}"))),
         }
+        a.options.push(word);
     }
     Ok(a)
 }
@@ -78,8 +82,27 @@ fn text(path: &str) -> Result<String, Refusal> {
     std::fs::read_to_string(path).map_err(|e| Refusal::new("IO", format!("{path} : {e}")))
 }
 
+/// Une option ignorée en silence ferait croire qu'elle a servi.
+fn check_options(a: &Args) -> Result<(), Refusal> {
+    let command = a.words.first().map_or("", String::as_str);
+    let allowed: &[_] = match command {
+        "create" => &["--motif"],
+        "get" => &["--rev"],
+        "put" | "engine-update" => &["--base", "--motif"],
+        "generate" => &["--rev", "--apercu"],
+        "publish" => &["--build"],
+        _ => &[],
+    };
+    let useless = |o: &&String| *o != "--workspace" && !allowed.contains(&o.as_str());
+    match a.options.iter().find(useless) {
+        Some(o) => Err(usage(format!("{o} : sans effet avec {command:?}"))),
+        None => Ok(()),
+    }
+}
+
 /// Rend le texte à afficher.
 fn run(a: &Args) -> Result<String, Refusal> {
+    check_options(a)?;
     let words: Vec<_> = a.words.iter().map(String::as_str).collect();
     if let ["verify", dir] = words[..] {
         let p = Package::read(Path::new(dir))?;

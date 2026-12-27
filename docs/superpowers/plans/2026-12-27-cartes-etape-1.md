@@ -56,3 +56,10 @@ API v4 : `load_map` reçoit l'empreinte attendue ; `open_package`, `package_view
 - [x] Empreinte fausse refusée depuis le C.
 - [x] `scripts/unreal.sh carte <paquet>` et `essai-carte` : carte créée, générée deux fois à l'identique, premier portique franchi, choc à moins de 1 cm de la surface visible.
 - [x] Acteur solide ajouté à la main : vol refusé, avec son nom.
+
+### Suites de la relecture
+- [x] Paquet reçu d'ailleurs : 1 000 portiques et 10 000 passages au plus, objets à moins de 10 km ; ouverture sans recherche répétée.
+- [x] Une commande refuse un dossier dont le document porte le nom d'une autre carte.
+- [x] Carte générée abîmée : refaite. Carte publiée : jamais remplacée. Liens symboliques refusés.
+- [x] Options sans effet refusées ; dépôt relié à un serveur mieux reconnu, avant toute création de dossier.
+- [ ] **À régler à l'étape 2** : la limite de finesse ne compte que les petits triangles. 1 000 haies de 50 m superposées passent, alors qu'un pas de vol prend alors 9 ms au lieu de 1 ms. Borner aussi les grands triangles qui coupent une même case.

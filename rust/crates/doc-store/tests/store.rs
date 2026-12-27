@@ -144,11 +144,34 @@ fn a_folder_that_could_be_published_is_refused() {
     fs::create_dir_all(dir.join(".git")).unwrap();
     fs::write(dir.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
     assert!(Store::open(&work).is_ok());
-    fs::write(dir.join(".git/config"), "[remote \"origin\"]\n\turl = x\n").unwrap();
-    assert!(matches!(Store::open(&work), Err(StoreError::Published(_))));
+    let new = dir.join("nouveau");
+    for config in [
+        "[remote \"origin\"]\n\turl = x\n",
+        "[REMOTE \"origin\"]\n\turl = x\n",
+        "[include]\n\tpath = ailleurs\n",
+        "[includeIf \"gitdir:/\"]\n\tpath = ailleurs\n",
+    ] {
+        fs::write(dir.join(".git/config"), config).unwrap();
+        for folder in [&work, &new.join("maps")] {
+            let e = Store::open(folder).unwrap_err();
+            assert!(matches!(e, StoreError::Published(_)), "{config} : {e}");
+        }
+        assert!(!new.exists(), "dossier créé malgré le refus");
+    }
     // Copie de travail secondaire : `.git` est un fichier.
     fs::remove_dir_all(dir.join(".git")).unwrap();
     fs::write(dir.join(".git"), "gitdir: /ailleurs\n").unwrap();
     assert!(matches!(Store::open(&work), Err(StoreError::Published(_))));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_last_possible_revision_is_kept() {
+    let dir = folder("dernier");
+    let store = Store::open(&dir).unwrap();
+    store.create("a", b"un", "").unwrap();
+    fs::write(dir.join(format!("a/rev/{}.json", u32::MAX)), "fin").unwrap();
+    assert!(store.commit("a", u32::MAX, b"suite", "").is_err());
+    assert_eq!(store.head("a").unwrap(), u32::MAX);
     fs::remove_dir_all(dir).unwrap();
 }
