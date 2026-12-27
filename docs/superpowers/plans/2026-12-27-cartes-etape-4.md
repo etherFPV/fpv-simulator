@@ -87,3 +87,9 @@
 - `map_validate` et `map_render` prennent aussi `drone`, facultatif : le contrôle et le tracé en dépendent.
 - Les restes d'une écriture interrompue (`.part-*`) ne sont pas retirés ici : c'est le travail de la branche sur la solidité des cartes.
 - La fin de session laisse 5 s aux appels en cours, règle de `rmcp`. L'essai qui le mesure n'est lancé que par le contrôle complet.
+- Une retouche fait construire la carte avant d'écrire la révision, dans une place de calcul lourd : un appel arrêté par une limite n'a rien écrit.
+
+## À la fusion avec la branche sur la solidité des cartes
+- Le nom des dossiers temporaires est déjà le même ; son nettoyage est le seul, `trim` ignore `.part-*`.
+- `Workspace::list` y rend un résultat par carte : `map_catalog` doit montrer une carte illisible sans échouer.
+- Son aide liste les codes : ajouter `LOCKED`, remplacer `CONFLICT` par `OVERRIDE_CONFLICT`.

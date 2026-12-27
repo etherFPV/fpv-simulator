@@ -429,9 +429,6 @@ fn create(w: &Workspace, a: Create) -> Result<Value> {
         (None, template) => from_template(template.unwrap_or(Template::Terrain), a.size_m),
     };
     document.name = a.name.unwrap_or_else(|| a.map_id.clone());
-    if document.name.chars().count() > 64 {
-        document.name = document.name.chars().take(64).collect();
-    }
     document.id = a.map_id.clone();
     if let Some(seed) = a.seed {
         document.seed = seed;
@@ -521,7 +518,11 @@ fn get(w: &Workspace, a: Get) -> Result<Value> {
         View::History => {
             let notes = w.history(id)?.into_iter().rev();
             notes
-                .map(|n| json!({ "rev": n.rev, "unix_s": n.unix_s, "free_text": n.why }))
+                .map(|n| {
+                    // Le journal a pu être modifié à la main.
+                    let why: String = n.why.chars().take(MAX_WHY).collect();
+                    json!({ "rev": n.rev, "unix_s": n.unix_s, "free_text": why })
+                })
                 .collect()
         }
         View::Diff => {
@@ -582,33 +583,36 @@ fn edit(w: &Workspace, a: Edit) -> Result<Value> {
         alerts.push("profil expert : seuils assouplis, à dire à l'utilisateur".into());
     }
     for e in before.course.elements.iter().filter(|e| e.locked) {
-        let still = after
-            .course
-            .elements
-            .iter()
-            .any(|n| n.id == e.id && n.locked);
-        if !still {
-            alerts.push(format!(
-                "{} n'est plus verrouillé : à dire à l'utilisateur",
-                e.id
-            ));
-        }
+        let what = match after.course.elements.iter().find(|n| n.id == e.id) {
+            Some(n) if n == e => continue,
+            Some(n)
+                if *n
+                    == (Element {
+                        locked: false,
+                        ..e.clone()
+                    }) =>
+            {
+                "n'est plus verrouillé"
+            }
+            Some(_) => "a changé",
+            None => "est retiré",
+        };
+        let id = &e.id;
+        alerts.push(format!(
+            "{id} {what}, alors qu'il était verrouillé : à dire à l'utilisateur"
+        ));
     }
     let mut out = json!({ "map_id": a.map_id, "rev": done.rev, "dry_run": a.dry_run,
         "alerts": alerts, "changes": page(differences(before, after), None) });
-    // La révision est déjà écrite : un décor impossible se dit, sans faire croire à un échec.
-    if !after.overrides.is_empty() {
-        match (
-            map_core::list_objects(after),
-            map_core::build(after, Quality::Final),
-        ) {
-            (Ok(list), Ok(build)) => {
-                let placed = list.iter().filter(|o| touched.contains(&o.key));
-                out["placed"] = page(placed.map(|o| json!(o)).collect(), None);
-                out["conflicts"] = conflicts(&build.conflicts);
-            }
-            (_, Err(e)) | (Err(e), _) => out["build_problem"] = refusal(&e.into()),
+    // La révision est écrite : un décor impossible se dit, sans faire croire à un échec.
+    match done.decor {
+        Some(Ok((list, build))) => {
+            let placed = list.iter().filter(|o| touched.contains(&o.key));
+            out["placed"] = page(placed.map(|o| json!(o)).collect(), None);
+            out["conflicts"] = conflicts(&build.conflicts);
         }
+        Some(Err(e)) => out["build_problem"] = refusal(&e.into()),
+        None => {}
     }
     Ok(out)
 }
@@ -665,10 +669,18 @@ fn publish(w: &Workspace, a: Publish) -> Result<Value> {
         alerts.push("aucun passage : rien à parcourir");
     }
     // Entre apostrophes : le chemin peut contenir une espace.
-    let folder = w.root().display().to_string().replace('\'', r"'\''");
+    let quoted = |path: &str| format!("'{}'", path.replace('\'', r"'\''"));
+    let program = std::env::current_exe().map_err(|e| Refusal::new("IO", e.to_string()))?;
+    let program = program.display().to_string();
+    // Ce que Linux ajoute quand le programme a été recompilé depuis.
+    let program = program.strip_suffix(" (deleted)").unwrap_or(&program);
     let command = format!(
-        "drone-map publish {} {} --build {} --workspace '{folder}'",
-        a.map_id, a.version, ready.build.id
+        "{} publish {} {} --build {} --workspace {}",
+        quoted(program),
+        a.map_id,
+        a.version,
+        ready.build.id,
+        quoted(&w.root().display().to_string())
     );
     Ok(
         json!({ "published": published.is_some(), "ref": format!("{}@{}", a.map_id, ready.rev),

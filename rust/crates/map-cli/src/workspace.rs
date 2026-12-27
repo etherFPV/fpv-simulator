@@ -119,6 +119,8 @@ pub struct Edited {
     pub rev: u32,
     pub before: Document,
     pub after: Document,
+    /// Décor et ses objets, ou ce qui l'empêche ; calculé seulement s'il a des retouches.
+    pub decor: Option<std::result::Result<(Vec<Listed>, Build), MapError>>,
 }
 
 /// Dernière révision, construite et sans retouche en conflit.
@@ -201,13 +203,23 @@ impl Workspace {
         } else if let Err(problems) = map_core::apply(&mut after, ops) {
             Refusal::all(&after, problems)?;
         }
+        // Avant d'écrire : un appel arrêté par une limite n'a alors rien écrit.
+        let heavy = !after.overrides.is_empty();
+        let _place = heavy.then(|| self.heavy_place()).transpose()?;
         accept(&mut after, why)?;
+        let decor = || Ok((list_objects(&after)?, build(&after, Quality::Final)?));
+        let decor = heavy.then(decor);
         let rev = if dry_run {
             base
         } else {
             self.commit(&after, base, why)?
         };
-        Ok(Edited { rev, before, after })
+        Ok(Edited {
+            rev,
+            before,
+            after,
+            decor,
+        })
     }
 
     pub fn root(&self) -> &Path {

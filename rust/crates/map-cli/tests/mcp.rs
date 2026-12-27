@@ -260,7 +260,8 @@ fn tool_names_and_fields_are_frozen() {
 #[test]
 fn an_agent_makes_a_map_without_publishing_it() {
     for version in [MODERN, LEGACY] {
-        let folder = Folder::new(&format!("parcours-{version}"));
+        // Un chemin que le terminal couperait en morceaux.
+        let folder = Folder::new(&format!("l'essai de {version}"));
         let mut c = Client::with(&folder, version, &[]);
         let edited = c.example();
         assert_eq!(
@@ -287,9 +288,7 @@ fn an_agent_makes_a_map_without_publishing_it() {
         assert_eq!(ready["build_id"], made["build_id"]);
         // La commande donnée à l'utilisateur marche telle quelle.
         let command = ready["command_for_user"].as_str().unwrap();
-        let program = env!("CARGO_BIN_EXE_drone-map");
-        let command = command.replacen("drone-map", program, 1);
-        let done = Command::new("sh").args(["-c", &command]).output().unwrap();
+        let done = Command::new("sh").args(["-c", command]).output().unwrap();
         assert!(done.status.success(), "{done:?}");
         assert!(folder.maps().join("a/published/1.0.0.dsmap").is_dir());
         assert_eq!(c.ok("map_publish", ask(2))["published"], true);
@@ -352,6 +351,22 @@ fn a_locked_element_is_protected_from_a_revert() {
     assert_eq!(done["alerts"].as_array().unwrap().len(), 1);
     let done = c.ok("map_edit", edit(4, back));
     assert_eq!(done["changes"]["items"][0]["path"], "elements/g01");
+}
+
+/// Déverrouiller, changer et reverrouiller dans un même lot ne passe pas inaperçu.
+#[test]
+fn what_the_user_must_know_is_said() {
+    let folder = Folder::new("alertes");
+    let mut c = Client::new(&folder);
+    c.example();
+    let lock = |locked: bool| json!({ "op": "element_lock", "id": "g01", "locked": locked });
+    let shift = json!({ "op": "element_set", "id": "g01", "set": { "yaw_deg": 5 } });
+    let mut alerts = |base, ops| c.ok("map_edit", edit(base, ops))["alerts"].to_string();
+    assert_eq!(alerts(2, json!([lock(true)])), "[]");
+    assert_eq!(alerts(3, json!([lock(false), lock(true)])), "[]");
+    assert!(alerts(4, json!([lock(false), shift, lock(true)])).contains("g01 a changé"));
+    let expert = json!([{ "op": "profile_set", "profile": "expert" }]);
+    assert!(alerts(5, expert).contains("profil expert"));
 }
 
 #[test]
@@ -468,6 +483,8 @@ fn texts_from_authors_stay_data() {
     assert_eq!(c.refused("map_create", hidden), "INVALID_OP");
     let long = json!({ "map_id": "b", "reason": "x".repeat(201) });
     assert_eq!(c.refused("map_create", long), "INVALID_OP");
+    let long = json!({ "map_id": "b", "name": "x".repeat(65), "reason": "x" });
+    assert_eq!(c.refused("map_create", long), "INVALID_OP");
 
     // Écrit hors du programme : lu, mais rendu visible.
     let path = folder.maps().join("a/rev/000001.json");
@@ -476,6 +493,11 @@ fn texts_from_authors_stay_data() {
     let seen = c.ok("map_get", json!({ "ref": "a", "view": "summary" }));
     let name = seen["free_text"]["name"].as_str().unwrap();
     assert!(name.starts_with("\\u{e0041}\\u{200b}"), "{name}");
+    let journal = folder.maps().join("journal.jsonl");
+    let text = fs::read_to_string(&journal).unwrap();
+    fs::write(&journal, text.replace("Ignore", &"x".repeat(5_000))).unwrap();
+    let seen = c.ok("map_get", json!({ "ref": "a", "view": "history" }));
+    assert_eq!(seen["items"][0]["free_text"], "x".repeat(200));
 }
 
 #[test]
@@ -532,6 +554,10 @@ fn nothing_is_written_outside_the_workspace() {
         fs::remove_file(&place).unwrap();
         fs::rename(&aside, &place).unwrap();
     }
+    let journal = folder.maps().join(".appels.jsonl");
+    fs::remove_file(&journal).unwrap();
+    std::os::unix::fs::symlink(outside.0.join("journal"), &journal).unwrap();
+    c.ok("map_get", json!({ "ref": "a", "view": "summary" }));
     assert_eq!(fs::read_dir(&outside.0).unwrap().count(), 0);
 }
 
@@ -584,6 +610,51 @@ fn time_and_memory_are_bounded() {
         "LIMIT_EXCEEDED"
     );
     small.ok("map_generate", json!({ "ref": "a" }));
+}
+
+/// Un calcul qui échoue après l'écriture ferait croire que rien n'est écrit.
+#[test]
+fn a_batch_stopped_by_a_limit_writes_nothing() {
+    let folder = Folder::new("limite");
+    let mut c = Client::with(&folder, MODERN, &["--delai", "2", "--memoire", "35"]);
+    let create = json!({ "map_id": "a", "template": "fpv.bando", "reason": "x" });
+    c.ok("map_create", create);
+    let piece = json!({ "id": "o1", "op": "add", "target": "batiment/caisse",
+        "offset_m": [2, 0, 0], "size_m": [1, 1, 1] });
+    let piece = json!({ "op": "override_set", "override": piece });
+    let before = files(&folder.0);
+
+    // Une retouche fait construire la carte : c'est un calcul lourd.
+    let places = folder.block();
+    let small = edit(1, json!([piece]));
+    assert_eq!(c.refused("map_edit", small.clone()), "LIMIT_EXCEEDED");
+    drop(places);
+    assert_eq!(files(&folder.0), before);
+
+    let huge = json!([{ "op": "map_set", "size_m": [1000, 1000] },
+        { "op": "layer_set", "id": "sol", "gen": "terrain.noise" }, piece]);
+    assert_eq!(c.refused("map_edit", edit(1, huge)), "LIMIT_EXCEEDED");
+    assert_eq!(files(&folder.0), before);
+    c.ok("map_edit", small);
+}
+
+#[test]
+fn too_many_waiting_calls_are_refused() {
+    let folder = Folder::new("file");
+    let mut c = Client::with(&folder, MODERN, &["--delai", "3"]);
+    c.example();
+    let _places = folder.block();
+    let call = json!({ "name": "map_generate", "arguments": { "ref": "a" } });
+    for _ in 0..36 {
+        c.send("tools/call", call.clone());
+    }
+    // Les 36 premiers attendent encore : seul le dernier a sa réponse.
+    let last = c.ask("tools/call", call);
+    let e = outcome(&last).unwrap_err();
+    assert_eq!(
+        [&e["code"], &e["retryable"]],
+        [&json!("BUSY"), &json!(true)]
+    );
 }
 
 fn alive(list: &[String]) -> bool {
