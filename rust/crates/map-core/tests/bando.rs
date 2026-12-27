@@ -1110,3 +1110,52 @@ fn broken_pieces_are_uneven_and_leave_room() {
     assert!(!through(46.0, 2.0), "passage");
     assert!(through(46.0, 0.05), "pied");
 }
+
+/// Une matière ajoutée à la fin de la table n'entre que dans les cartes qui s'en servent.
+#[test]
+fn new_materials_are_written_only_when_used() {
+    let ranks = |params: Value| {
+        let scene = made(&map(flat(), &[hangar(params)])).scene;
+        let ids = scene.materials.iter().map(|m| m.id).collect::<Vec<_>>();
+        assert!(
+            ids.iter().enumerate().all(|(k, id)| *id == k as u32),
+            "{ids:?}"
+        );
+        let of = |rank: u32| {
+            scene
+                .meshes
+                .iter()
+                .filter(move |m| m.triangle_materials.contains(&rank))
+                .count()
+        };
+        (ids.len(), of(3), of(15))
+    };
+    let (count, plaster, brick) = ranks(json!({ "broken": 0.5 }));
+    assert!(count == 15 && plaster > 0 && brick == 0, "{count}");
+    let (count, plaster, brick) = ranks(json!({ "broken": 0.5, "walls": "brick" }));
+    assert!(count == 16 && plaster == 0 && brick > 0, "{count}");
+}
+
+/// Une carte en brique s'écrit, se relit, et le mur garde son frottement.
+#[test]
+fn a_brick_wall_keeps_its_friction_in_the_file() {
+    let b = made(&map(flat(), &[hangar(json!({ "walls": "brick" }))]));
+    let read = dscol::Scene::from_bytes(&b.scene.to_bytes()).unwrap();
+    let (id, _) = b.objects.iter().find(|(_, k)| k.ends_with("/sud")).unwrap();
+    let wall = read.instances.iter().find(|i| i.object_id == *id).unwrap();
+    let rank = read.meshes[wall.mesh as usize].triangle_materials[0];
+    let material = &read.materials[rank as usize];
+    assert_eq!((rank, material.id), (15, 15));
+    assert!((material.friction - 0.6).abs() < 1e-6);
+}
+
+/// La carte livrée dans le jeu, refaite aujourd'hui : les mêmes obstacles, à l'octet près.
+#[test]
+fn a_published_map_keeps_its_bytes() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
+    let text = std::fs::read_to_string(format!("{root}maps/base/bando.json")).unwrap();
+    let package = "extensions/etherfpv.base/data/maps/bando/1.1.0.dsmap/decor.dscol";
+    let published = std::fs::read(format!("{root}{package}")).unwrap();
+    let b = build(&Document::from_json(&text).unwrap(), Quality::Final).unwrap();
+    assert!(b.scene.to_bytes() == published, "les octets ont changé");
+}

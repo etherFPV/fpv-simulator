@@ -2,9 +2,9 @@
 //!
 //! L'origine est l'angle sud-ouest de la trame. Une travée ou un étage de plus ne change donc
 //! ni la place, ni la clé, ni le tirage des autres objets.
-use crate::document::{BandoParams, Corner};
+use crate::document::{BandoParams, Corner, Walls};
 use crate::layout::{
-    BLUE_BARREL, CONCRETE, Object, PIPE, RED_BARREL, TYRE, WALL, draw, mm, turned,
+    BLUE_BARREL, BRICK, CONCRETE, Object, PIPE, RED_BARREL, TYRE, WALL, draw, mm, turned,
 };
 use crate::shape::{self, Opening};
 use crate::terrain::Rect;
@@ -126,6 +126,10 @@ pub fn footprint(p: &BandoParams) -> Rect {
 pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Object> {
     let mut all = BTreeMap::new();
     let bay = p.bay_m;
+    let walls = match p.walls {
+        Walls::Plaster => WALL,
+        Walls::Brick => BRICK,
+    };
     let slab = shape::block([bay, bay, SLAB_M], CONCRETE);
     let ring = shape::ring([bay, bay, SLAB_M], EDGE_M, CONCRETE);
 
@@ -134,7 +138,7 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
         let clear = height - SLAB_M;
         let column = shape::block([COLUMN_M, COLUMN_M, height], CONCRETE);
         let size = [wall_length(p), WALL_M, clear];
-        let wall = |opening: Option<&Opening>| shape::wall(size, opening, WALL);
+        let wall = |opening: Option<&Opening>| shape::wall(size, opening, walls);
         let key = |what: String| format!("{layer}/e{floor}/{what}");
         for x in 0..=p.bays[0] {
             for y in 0..=p.bays[1] {
@@ -216,7 +220,7 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
                         continue;
                     }
                     if outside && !open && draw(seed, &name, "casse") < p.broken {
-                        let mesh = shape::broken_wall(size, slices(seed, &name, clear), WALL);
+                        let mesh = shape::broken_wall(size, slices(seed, &name, clear), walls);
                         all.insert(name, Object::mesh(mesh, [at[0], at[1], z], yaw));
                         continue;
                     }
