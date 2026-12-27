@@ -1,7 +1,7 @@
 use crate::MAX_WIND_MPS;
 use crate::air::AirSample;
-use crate::field::{INTENSITY_M, dryden};
-use crate::mean::{REFERENCE_M, profile};
+use crate::field::NEUTRAL;
+use crate::mean::friction;
 use content_id::IdError;
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -90,7 +90,9 @@ impl Scenario {
         struct Probe {
             schema: u32,
         }
-        let bad = |e: toml::de::Error| ScenarioError::Syntax(e.to_string());
+        // Le message recopie la ligne fautive, qui peut être immense.
+        let bad =
+            |e: toml::de::Error| ScenarioError::Syntax(e.to_string().chars().take(200).collect());
         let probe: Probe = toml::from_str(text).map_err(bad)?;
         if probe.schema != SCHEMA {
             return Err(ScenarioError::Schema(probe.schema));
@@ -193,16 +195,12 @@ impl Scenario {
         {
             return Err(ScenarioError::Gusts);
         }
-        let sigma = self.sigma_w() * dryden(REFERENCE_M).2;
+        // Vent à 10 m ; intensité la plus forte, celle du sol.
+        let sigma = self.turbulence * NEUTRAL.x * friction(self.wind_mps, self.roughness_m);
         if self.gust_mps + 3.0 * sigma >= MAX_WIND_MPS {
             return Err(ScenarioError::TooStrong);
         }
         Ok(())
-    }
-
-    /// Écart type du vent vertical, le même à toute hauteur : 10 % du vent à 20 pieds.
-    pub(crate) fn sigma_w(&self) -> f64 {
-        self.turbulence * 0.1 * self.wind_mps * profile(INTENSITY_M, self.roughness_m)
     }
 }
 

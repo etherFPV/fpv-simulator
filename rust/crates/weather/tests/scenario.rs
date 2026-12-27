@@ -119,14 +119,30 @@ fn traps_are_refused() {
 
 #[test]
 fn too_strong_is_refused() {
-    let set = |wind: &str, gust: &str| {
-        let text = TEXT.replace("\nwind_mps = 3.0", &format!("\nwind_mps = {wind}"));
-        Scenario::from_toml(&text.replace("gust_mps = 5.0", &format!("gust_mps = {gust}")))
+    let set = |wind: f64, gust: f64, roughness: f64| {
+        let mut s = Scenario::from_toml(TEXT).unwrap();
+        (s.wind_mps, s.gust_mps, s.roughness_m) = (wind, gust, roughness);
+        Scenario::from_toml(&s.to_toml()).map(drop)
     };
-    // Pointes : 24,74 puis 25,04 et 27,77 m/s.
-    assert!(set("13.0", "18.0").is_ok());
-    assert_eq!(set("13.0", "18.3"), Err(ScenarioError::TooStrong));
-    assert_eq!(set("15.0", "20.0"), Err(ScenarioError::TooStrong));
+    let refused = Err(ScenarioError::TooStrong);
+    // Pointes : 24,92 puis 25,02 et 27,41 m/s.
+    assert_eq!(set(13.0, 18.5, 0.03), Ok(()));
+    assert_eq!(set(13.0, 18.6, 0.03), refused);
+    assert_eq!(set(15.0, 20.0, 0.03), refused);
+    // En ville, 11 m/s passent, mais presque sans rafale : 24,70 puis 25,10 m/s.
+    assert_eq!(set(11.0, 11.0, 1.0), Ok(()));
+    assert_eq!(set(11.0, 11.4, 1.0), refused);
+}
+
+#[test]
+fn a_huge_line_gives_a_short_error() {
+    let text = format!("schema = 1\né = \"{}", "é".repeat(100_000));
+    let error = Scenario::from_toml(&text).unwrap_err().to_string();
+    assert!(
+        error.chars().count() < 300,
+        "{} signes",
+        error.chars().count()
+    );
 }
 
 #[test]

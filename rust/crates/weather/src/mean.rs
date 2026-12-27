@@ -1,7 +1,7 @@
 /// Hauteur où les vents d'un scénario sont donnés.
 pub(crate) const REFERENCE_M: f64 = 10.0;
 /// En dessous, le vent ne change plus.
-const LOWEST_M: f64 = 1.0;
+pub(crate) const LOWEST_M: f64 = 1.0;
 
 /// Vent moyen à cette hauteur, divisé par celui à 10 m. Nul sous la rugosité.
 pub(crate) fn profile(height_m: f64, roughness_m: f64) -> f64 {
@@ -10,6 +10,12 @@ pub(crate) fn profile(height_m: f64, roughness_m: f64) -> f64 {
         return 0.0;
     }
     (height / roughness_m).ln() / (REFERENCE_M / roughness_m).ln()
+}
+
+/// Vitesse de frottement au sol, en air neutre, pour ce vent à 10 m.
+pub(crate) fn friction(wind_mps: f64, roughness_m: f64) -> f64 {
+    const KARMAN: f64 = 0.4;
+    KARMAN * wind_mps / (REFERENCE_M / roughness_m).ln()
 }
 
 #[cfg(test)]

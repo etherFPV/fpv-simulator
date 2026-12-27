@@ -32,7 +32,7 @@ Hors du dépôt. Adresse, taille, empreinte BLAKE3 ou SHA-256 et licence écrite
 
 ---
 
-## Résultat
+## Résultat de la première version, formules de la norme
 **Le modèle est trop fort face à la source principale** : de 19 à 71 % au-dessus des mesures sur 100 s, et une seule des six lignes sous 25 %. **Il est proche de la source de recoupement**, sur des durées de 30 minutes : 22 % au plus. Il n'est donc pas calé pour ce que sent un pilote pendant une à deux minutes.
 
 ### Source principale, 100 s
@@ -79,15 +79,11 @@ Calculs ajoutés **après** les résultats, donc sans verdict. Dans les période
 
 - **De travers, l'écart est réel** : la norme pose σv = σu. Les deux sources mesurent σv plus petit, de 10 à 25 %, et l'écart grandit sur les durées courtes.
 - **Sur 100 s, l'air réel perd ses mouvements les plus lents.** Le modèle n'en a presque pas : ses échelles, de 23 à 39 m pour u et v, passent en quelques secondes.
-- **Une part de l'écart vient peut-être de z0.** Tiré de u* au lieu du profil, il vaut 0,012 m à 2,5 m et 0,008 m à 5,3 m, contre 0,022 m. Deux tiers des périodes neutres n'ont pas de z0 possible : le profil entre deux mâts est fragile.
+- **Le z0 tiré du profil est surtout du bruit.** Dans 76 570 périodes neutres sur 187 492, soit 41 %, il y a moins de vent en haut qu'en bas : le calcul n'a alors pas de sens. Tiré de u*, z0 vaut 0,012 m à 2,5 m et 0,008 m à 5,3 m, contre 0,022 m. Une part de l'écart sur σ/U vient donc de z0.
 - [arXiv 2411.02756](https://arxiv.org/pdf/2411.02756) trouve aussi un σw/u* d'environ 1,17 à 1,20, sous le 1,33 du modèle.
 
-## Proposition, à décider avant le branchement
-Rien n'est changé ici. Deux choix :
-1. garder la norme, et dire dans le jeu que la turbulence n'est pas calée ;
-2. régler σu, σv et σw sur les mesures de 100 s, avec une règle écrite avant et une partie des données gardée pour le contrôle.
-
-Le second réduit un écart avec le réel : recommandé. Baisser seulement `turbulence` ne suffit pas, car les trois axes n'ont pas le même écart.
+## Proposition
+La première rédaction proposait de régler σu, σv et σw sur ces mesures. **C'était une mauvaise idée** : un réglage unique par rapport au vent effacerait l'effet du terrain. À 2,5 m, σw/U médian va de 0,066 en janvier à 0,206 en septembre, quand les cultures sont hautes ; σw/u* reste entre 1,11 et 1,19. C'est donc u* qu'il faut suivre : voir la seconde version.
 
 ## Limites
 Terrain dégagé et plat, air presque neutre, 1,5 à 10 m de haut. Seules les intensités sont comparées : ni les spectres, ni les rafales, ni l'écart de vent entre deux hélices.
@@ -133,3 +129,42 @@ Prédictions, calculées à la main depuis les médianes déjà publiées plus h
 | Tous | −14 % | −23 % | 0 % |
 
 Zenodo doit donc devenir **moins bon** le long du vent et de travers. Écarts types attendus dans `venteux` à 3 m : 0,985, 0,792 et 0,516 m/s, au lieu de 1,077, 1,077 et 0,549.
+
+## Résultat
+**Les prédictions sont tenues à un point près.** Ce n'est pas une validation : elles venaient des mêmes données.
+
+### Purdue, 100 s
+| Grandeur | Mesure, médiane | Modèle | Écart | Première version | Verdict |
+|---|---|---|---|---|---|
+| σu/U à 2,5 m | 0,188 | 0,193 | +3 % | +19 % | proche |
+| σv/U à 2,5 m | 0,140 | 0,162 | +16 % | +67 % | proche |
+| σw/U à 2,5 m | 0,085 | 0,106 | +24 % | +40 % | proche |
+| σu/U à 5,3 m | 0,151 | 0,167 | +11 % | +26 % | proche |
+| σv/U à 5,3 m | 0,116 | 0,140 | +21 % | +71 % | proche |
+| σw/U à 5,3 m | 0,072 | 0,091 | +26 % | +42 % | **écart** |
+
+Toujours trop fort, surtout à la verticale.
+
+### Zenodo, 30 min, air instable : écart, et entre parenthèses la première version
+| Site | σu/u* | σv/u* | σw/u* |
+|---|---|---|---|
+| AHATS | −5 % (+4) | −10 % (+22) | +10 % (+17) |
+| Cabauw | −15 % (−8) | −25 % (+2) | −2 % (+4) |
+| CASES-99 | −7 % (0) | −12 % (+18) | +12 % (+19) |
+| **Tous** | −14 % (−6) | −23 % (+5) | 0 % (+7) |
+
+Tous « proches » au sens de la règle, mais **moins bons qu'avant** le long du vent et de travers. Cabauw de travers est à la limite : −24,8 %.
+
+### Zenodo, 1 min, air stable : donné, non comparé
+| Site | σu/u* | σv/u* | σw/u* |
+|---|---|---|---|
+| AHATS | +13 % | +10 % | 0 % |
+| Cabauw | +10 % | −5 % | −8 % |
+| CASES-99 | +13 % | +8 % | +2 % |
+| **Tous** | +11 % | 0 % | −6 % |
+
+## Lecture
+- Sur 30 minutes, l'air réel a des mouvements lents que le modèle n'a pas : il est trop faible. Sur 100 s, il est trop fort. Un seul nombre ne peut pas convenir aux deux durées.
+- Le tableau 2 de Huynh et autres donne 2,20, 1,84 et 1,27 sur cinq mâts en ville, de 2,5 à 10 m : proche des constantes, sur des mesures que nous n'avons pas retraitées.
+- La comparaison ignore la baisse avec la hauteur, sous 1 % à ces hauteurs. Au-dessus de 10 m, rien n'est comparé.
+- Le vent final n'est plus sans divergence : les intensités le long du vent et de travers diffèrent.

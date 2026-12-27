@@ -25,7 +25,9 @@
 | Valeur | Origine | État |
 |---|---|---|
 | `Lu = Lv = h/(0,177 + 0,000823·h)^1,2`, h et L en pieds, **10 < h < 1 000** | [1], 3.7.3.4, figure 10 | Vérifié |
-| `σw = 0,1·W`, W à 20 pieds (6,096 m) ; `σu = σv = σw/(0,177 + 0,000823·h)^0,4` | [1], 3.7.3.4, figure 11 | Vérifié |
+| `u* = 0,4·U10/ln(10/z0)` ; écarts types le long du vent, de travers et vertical : 2,39, 1,92 et 1,25 fois u* | [13], tableau 2, qui cite Panofsky et Dutton 1984 | Vérifié, source secondaire. **Constantes publiées, non calée** |
+| Baisse avec la hauteur : `exp(−3·f·z/u*)` le long du vent, `exp(−2·f·z/u*)` pour les deux autres | [14], équations 26 et 27, qui cite Hanna 1982 | Vérifié, source secondaire. Employée avec d'autres constantes que les siennes : supposé |
+| `f = 10⁻⁴ s⁻¹` | Latitude moyenne | Supposé |
 | `Lw = h` | [1], figure 39 (figure 10 de la norme), droite relue sur l'image ; formule écrite dans [11] | Vérifié |
 | Spectres `Φu = σu²·(2Lu/π)/(1 + (LuΩ)²)` et `Φw = σw²·(Lw/π)·(1 + 3(LwΩ)²)/(1 + (LwΩ)²)²` | [1], 3.7.1.2 ; [3] | Vérifié |
 | Profil en logarithme | [1], 3.7.3.2, avec z0 = 0,15 pied (4,6 cm) à l'atterrissage, 2 pieds sinon | Vérifié |
@@ -50,6 +52,10 @@ Sources :
 10. [arXiv 2411.02756](https://arxiv.org/pdf/2411.02756), et [Wilson 2008](https://www.eas.ualberta.ca/jdwilson/jdw_blm08.pdf) : `σw/u*`. Le premier, relu en partie : `(σw/u*)²` moyen de 1,37 à 1,45, donc `σw/u*` d'environ 1,17 à 1,20, et non 1,25 à 1,3 comme écrit d'abord d'après un résumé. Wilson 2008 : page introuvable (404), non relu.
 11. [arXiv 2403.12378](https://arxiv.org/pdf/2403.12378), équations E.2 et E.3.
 12. [Équation CIPM-2007](https://www.nist.gov/sites/default/files/documents/calibrations/CIPM-2007.pdf) de la masse volumique de l'air humide.
+13. Huynh et autres, [turbulence en ville, Oklahoma City](https://ams.confex.com/ams/pdfpapers/101146.pdf). Mesure 2,20, 1,84 et 1,27 sur cinq mâts, de 2,5 à 10 m.
+14. Stohl et autres, [FLEXPART, ACP 5, 2461, 2005](https://acp.copernicus.org/articles/5/2461/2005/acp-5-2461-2005.pdf).
+
+**Domaine de la turbulence** : terrain dégagé, et ville au-dessus des toits. Ni forêt, ni sous les toits. Vents vertical et horizontal sans lien, alors que l'air réel a `u'w' < 0`.
 
 Relecture du 27/12/2026 : [4] refusé par le serveur (403), non relu ; z0 reste « source secondaire ».
 
@@ -60,8 +66,8 @@ Relecture du 27/12/2026 : [4] refusé par le serveur (403), non relu ; z0 reste 
 | N° | Constat | Choix de ce plan |
 |---|---|---|
 | 1 | `turbulence_height_m` descend à 3 m, mais la formule commence à 10 pieds, soit 3,048 m | h borné de 10 à 1 000 pieds. À 3 m : Lu = 23,05 m, Lw = 3,048 m |
-| 2 | Rien n'est dit au-delà de 1 000 pieds | Même borne : échelles et intensités de 305 m au-dessus |
-| 3 | `roughness_m` ne change que le profil. En air neutre, `σw ≈ 1,25·u*` [10] : la turbulence réelle monte avec la rugosité. À W égal, la formule sous-estime σw 2 fois pour z0 = 0,5 m et 4,5 fois pour 2 m, et la surestime 2 fois sur l'eau. À 0,03 m, l'accord est bon : 0,100 contre 0,094 | Formule gardée. Seul 0,03 m est utilisé par les préréglages. Au-delà de 0,1 m, le facteur `turbulence` reste au choix de l'auteur |
+| 2 | Rien n'est dit au-delà de 1 000 pieds | Même borne : échelles de 305 m au-dessus ; les intensités, elles, continuent de baisser |
+| 3 | `roughness_m` ne changeait que le profil, et la formule de la norme sous-estimait σw 2 fois pour z0 = 0,5 m et 4,5 fois pour 2 m | **Formule de la norme remplacée** après la relecture : intensités en air neutre, proportionnelles à u*, donc à la rugosité. Les échelles de longueur restent celles de la norme [supposé] |
 | 4 | `wind_mps` est dit « moyenne », mais les rafales ne font qu'ajouter du vent : la vraie moyenne vaut `U + (G − U)·longueur/(2·espacement)`. Brise : 3,67 m/s au lieu de 3 ; Rafales : 7,86 au lieu de 7 | `wind_mps` est le vent **hors rafale**. L'interface écrit « vent 3 m/s, rafales vers 5 », jamais « moyenne » |
 | 5 | Couper à 0,5 m sans dire que faire des ondes plus courtes : 3,9 % de l'énergie de w, 0,5 % de celle de u | Répartir les 64 parts sur `[0 ; F(k_max)]` : variance exacte. L'énergie perdue se répartit sur toutes les ondes |
 | 6 | Cette coupure réduit l'écart de w entre deux moyeux à 15,6 cm : 0,26·σw, contre 0,39·σw selon Dryden. Un tiers des secousses en roulis manque | Valeur approuvée gardée, écart écrit. L'étude de la tâche B7 donne aussi le résultat avec 0,25 m (0,33·σw), sans choisir seule |
@@ -116,7 +122,7 @@ pub enum ScenarioError {
     Id(IdError),                     // règle de `content-id`
     Range(&'static str),             // nom du champ hors bornes ou non fini
     Gusts,                           // rafales impossibles, voir A4
-    TooStrong,                       // rafale + 3σu à 10 m ≥ 25 m/s
+    TooStrong,                       // rafale + 3 écarts types le long du vent, au sol ≥ 25 m/s
 }
 /// Vecteur du vent dans ENU : d'où il vient, depuis le nord, en degrés.
 pub fn wind_vector(speed_mps: f64, from_deg: f64) -> DVec3;
@@ -130,7 +136,8 @@ Essais :
 - [x] `wind_comes_from_where_it_says`, à 1e-12 : 3 m/s de 240° → (2,598076211353315 ; 1,5 ; 0) ; de 0° → (0 ; −3 ; 0) ; de 90° → (−3 ; 0 ; 0).
 - [x] `each_bound_is_refused_by_name` : pour chaque champ, juste sous et juste au-dessus de ses bornes, puis NaN et infini, `Range` avec son nom ; les bornes exactes passent.
 - [x] `traps_are_refused` : champ inconnu, `schema = 2`, `mode = "random"`, deux étapes, température sans pression, `id = "../x"`, texte vide. Aucune panique.
-- [x] `too_strong_is_refused` : turbulence 1, z0 0,03 m, vent 13 et rafale 18 acceptés (pointe de 24,74 m/s) ; vent 15 et rafale 20 refusés (27,77 m/s).
+- [x] `too_strong_is_refused` : turbulence 1, z0 0,03 m, vent 13 et rafale 18,5 acceptés (pointe de 24,92 m/s) ; 18,6 refusée (25,02) ; vent 15 et rafale 20 refusés (27,41 m/s). **Limite en ville**, z0 = 1 m : 11 m/s sans rafale passent (24,70), 11 et 11,4 m/s sont refusés (25,10). La borne de 25 m/s n'est pas relevée pour l'éviter.
+- [x] `a_huge_line_gives_a_short_error` : l'erreur garde 200 signes du texte fautif au plus.
 
 Écarts : le refus des rafales est essayé ici (`accepted_and_refused_gusts`), et `dryden` est écrite dès cette tâche, car `TooStrong` en a besoin. Un identifiant mal écrit a sa variante, `Id`. La bibliothèque TOML accepte une graine au-delà de 2⁶³ − 1 : `Range("seed")` la refuse.
 
@@ -162,8 +169,10 @@ Ces valeurs, comme tous les « Prototype » de ce plan, viennent d’un calcul s
 Fichier : `src/field.rs`.
 
 ```rust
-/// Échelles Lu et Lw, en mètres, puis σu/σw. h borné de 10 à 1 000 pieds.
-pub(crate) fn dryden(height_m: f64) -> (f64, f64, f64);
+/// Échelles Lu et Lw, en mètres. h borné de 10 à 1 000 pieds.
+fn dryden(height_m: f64) -> (f64, f64);
+/// Écarts types à cette hauteur : le long du vent, de travers, vertical.
+pub(crate) fn spread(height_m: f64, friction_mps: f64) -> DVec3;
 pub(crate) struct Waves { kx: [f64; 64], ky: [f64; 64], phase: [f64; 64], /* direction unitaire */ }
 impl Waves { pub(crate) fn draw(scale_m: f64, rng: &mut ChaCha8Rng) -> Self; }
 pub(crate) struct Field { horizontal: Waves, vertical: Waves }
@@ -179,9 +188,9 @@ Règles fixes :
 2. Onde n : `p = (n + u)/64·F(2π·L/0,5)`, `F = 1 − 1,5·s + 0,5·s³`. Trouver s par 60 dichotomies sur [0 ; 1] ; `k = √(1/s² − 1)/L`.
 3. Directions : `θₙ = π·(n + u)/64`, u commun à la famille, puis mélange de Fisher-Yates (i de 63 à 1, j = ⌊u·(i + 1)⌋). Sur π et non 2π : deux ondes opposées seraient sur le même axe.
 4. Horizontale : amplitude `2/√64`, direction (−sin θ, cos θ). Verticale : amplitude `√(2/64)`. Phase : `2π·u`.
-5. Vent turbulent : `σu(z)` sur x et y, `σw` sur z. `σw = turbulence·0,1·U10·profile(6,096)`, `σu(z) = σw·dryden(z).2`.
+5. Vent turbulent : `turbulence·spread(z, u*)`, dans les axes du vent et non ceux du monde. Le long et de travers n'ayant plus la même intensité, le vent final n'est plus sans divergence.
 
-- [x] `dryden_values`, à 1e-9 en relatif : à 3 m, 23,05480061160221 m, 3,048 m et 1,9629781673305167 ; à 10 m, 67,365951224315 m, 10 m et 1,888629702262482 ; à 400 m, mêmes valeurs qu'à 304,8 m, dont un rapport de 1.
+- [x] `dryden_values`, à 1e-9 en relatif : à 3 m, 23,05480061160221 m et 3,048 m ; à 10 m, 67,365951224315 m et 10 m ; à 400 m, mêmes valeurs qu'à 304,8 m.
 - [x] `variance_matches` : 100 graines, 1 000 positions tirées dans un carré de 10 km. Moyenne des variances de chaque axe à 5 % de 1. Prototype : 0,989 à 0,999, erreur type 0,4 %.
 - [x] `coherence_along_the_wind` : 100 graines, corrélation moyenne entre deux points séparés le long de x, à 0,05 près. u : `e^(−r/Lu)` à 1, 5 et 20 m, soit 0,958, 0,805 et 0,420. w : `e^(−r/Lw)·(1 − r/(2Lw))` à 1, 5 et 10 m, soit 0,602, 0,035 et −0,024. Tolérance : écart dû à la coupure (0,025 au plus) et trois erreurs types (0,024).
 - [x] `spectrum_by_octave` : part de variance entre 0,25, 0,5, 1, 2, 4 et 8 fois 1/L, moyenne sur 400 graines, calculée depuis la liste des ondes. À 10 % de la théorie, seuil de la conception. u, cumul `(2/π)·atan x` : 0,139, 0,205, 0,205, 0,139 et 0,077. w, cumul `(2·atan x − x/(1 + x²))/π` : 0,087, 0,173, 0,237, 0,192 et 0,113. Prototype : 5 % d'écart au plus.
@@ -248,9 +257,11 @@ impl Weather {
 - [x] `golden_wind` : 5 valeurs écrites, pour `venteux` et la graine 48213, à 1e-9 en relatif. L'échec dit d'augmenter `PHYSICS_VERSION`.
 - [x] `wind_allocates_nothing` : compteur d'allocations, comme `drone-runtime/tests/no_alloc.rs`.
 
-Ajouts : `a_gust_adds_its_strength_along_the_wind` (6 puis 9 m/s à 10 m), `shelter_and_start_height`, `many_seeds_give_the_expected_mean_and_spread` (4,76 m/s à 3 m ; écarts types de 1,077 et 0,549 m/s, à 5 %). `Weather::new` refuse aussi un scénario impossible construit sans passer par un texte. A3, A4 et A5 vont dans un seul commit : seules, les deux premières seraient du code inutilisé.
+Ajouts : `a_gust_adds_its_strength_along_the_wind` (6 puis 9 m/s à 10 m, 79 % de ces valeurs à 3 m), `shelter_and_start_height`, `many_seeds_give_the_expected_mean_and_spread` (vent oblique de 240°, à 3 et 300 m ; à 3 m, 4,76 m/s, écarts types de 0,985, 0,792 et 0,516 m/s, à 5 % ; aucun lien entre les axes). `Weather::new` refuse aussi un scénario impossible construit sans passer par un texte. A3, A4 et A5 vont dans un seul commit : seules, les deux premières seraient du code inutilisé.
 
-25 règles cassées une par une : chacune est maintenant vue par au moins un essai. Au premier passage, le rapport σu/σw n'était vu que par `golden_wind` : essai ajouté. Une autre, vue par aucun essai, a montré un calcul en double (hauteur minimale), retiré. Une seule, les directions sur 2π, n'est vue que par `golden_wind`.
+25 règles cassées une par une sur la première version. **L'affirmation d'origine était fausse** : elle disait que seules les directions sur 2π n'étaient vues que par `golden_wind`. La relecture a trouvé d'autres cas : rafale sans profil de hauteur, intensité prise à hauteur fixe, mêmes tirages pour u et w. Essais complétés. 11 règles cassées sur la seconde version, dont ces trois et les axes du monde au lieu de ceux du vent : toutes vues. Parmi ces 11, seules les directions sur 2π ne sont vues que par `golden_wind`.
+
+Position NaN ou infinie : `wind` rend un vent NaN. C'est écrit dans la crate ; le refus revient à l'appelant (B1, B4).
 
 ### Tâche A6 : comparaison à du vent réel
 Fichiers : `examples/comparer.rs` et `docs/etudes/2026-12-27-meteo-turbulence.md`. Les données restent hors du dépôt ; adresse, taille et empreinte sont écrites dans l'étude.
@@ -262,14 +273,16 @@ Fichiers : `examples/comparer.rs` et `docs/etudes/2026-12-27-meteo-turbulence.md
 | Mesure | Variances et covariances sur 100 s, à 2,5 et 5,3 m, terrain agricole plat | σu/u*, σv/u* et σw/u* selon la stabilité et la hauteur |
 | Tri | Air presque neutre : `abs(z/L) < 0,05` ; vent de 2 à 8 m/s à 2,5 m | Air presque neutre ; terrains plats ; moins de 10 m de haut |
 | Comparé | Médianes de σu/U, σv/U et σw/U, chaque hauteur | Médianes des trois rapports |
-| Côté modèle | Même durée de 100 s, même vent, z0 tiré du profil entre les deux hauteurs | `σw/u* = 0,25·ln(6,096/z0)`, soit 1,33 pour 0,03 m ; σu/u* = 2,61 à 3 m |
+| Côté modèle (première version) | Même durée de 100 s, même vent, z0 tiré du profil entre les deux hauteurs | `σw/u* = 0,25·ln(6,096/z0)`, soit 1,33 pour 0,03 m ; σu/u* = 2,61 à 3 m |
 | Verdict | « Proche » si l'écart est de 25 % au plus [supposé], sinon « écart » | Idem |
 
 - [x] Lire d'abord le dictionnaire de données de [7]. S'il manque le vent moyen ou une covariance, le dire et n'utiliser que [8]. Ne rien deviner.
 - [x] Repère avant mesure, sans la perte due aux 100 s : à 2,5 m et z0 = 0,03 m, le modèle donne σw/U = 0,120 et σu/U = 0,236.
 - [x] L'étude donne tous les écarts, même mauvais. Aucune valeur n'est changée ici. Un écart de plus de 25 % est rapporté avec une proposition.
 
-**Résultat** : source principale, un seul écart sur six sous 25 % ; le modèle est trop fort de 19 à 71 %. Source de recoupement : les trois rapports sous 25 %, sur chaque site. Précisions ajoutées à la règle après lecture des données : voir l'étude.
+**Seconde version**, constantes d'air neutre : 5 écarts sur 6 sous 25 % chez Purdue, le dernier à +26 % ; Zenodo tout juste sous 25 %, mais moins bon qu'avant le long du vent et de travers. Voie choisie après avoir vu ces données : **elles ne la valident pas**, il en faudra de neuves.
+
+**Première version** : source principale, un seul écart sur six sous 25 % ; le modèle est trop fort de 19 à 71 %. Source de recoupement : les trois rapports sous 25 %, sur chaque site. Précisions ajoutées à la règle après lecture des données : voir l'étude.
 
 ### Tâche A7 : coût, fin du lot
 Fichier : `examples/cout.rs`. 100 000 pas de cinq points, `venteux`, drone à 20 m/s ; médiane, p99 et maximum. `cout budget` échoue si le p99 atteint 10 µs, ou s'il n'est pas un nombre.
@@ -318,6 +331,7 @@ impl Sim {
 - Air : si `weather.air()` existe **et** si `base.0 == Environment::default()`, ρ et vitesse du son viennent de la météo. Sinon, ceux de `base`, sans formule.
 - `set_environment` remplace `base` et retire la météo.
 - Dans `simulate`, avant les sous-pas : si une météo existe, `inputs.wind[i] = w.wind(steps, position + attitude·rᵢ)`, avec les quatre moyeux puis `cop_m`. Vent constant pendant les 4 sous-pas. Place fixe et commentée.
+- Position non finie : ne pas appeler `wind`. Le noyau arrête déjà un vol dont l'état n'est plus fini ; vérifier que cet arrêt passe avant, sinon refuser ici.
 - `weather_steps` avance de 1 par pas calculé en phase `Flying`, et seulement là. Pause, gel, démarrage et réapparition le laissent en place. `reset` aussi.
 - `visit` : `weather_steps` en **dernier**, seulement si une météo existe. Sans elle, les 256 mots ne changent pas.
 - `PHYSICS_VERSION` passe à `1.1.0` : ajout neutre par défaut.
@@ -383,7 +397,7 @@ typedef struct DsWeather {           /* 96 octets */
 - Chaque météo porte un numéro. `PoseSample` publie le numéro et le compteur : le jeu garde la météo en vigueur et celle en attente, et `sample_wind` utilise celle de la pose lue. Une demande arrivée trop tard, refusée par la boucle, ne s'affiche donc jamais. Elle donne un événement de refus.
 - L'ancienne `Weather` est libérée par le thread du jeu, pas par la boucle.
 
-- [ ] `essai.c` : tailles, `ds_get_api(7)` rend NULL, identifiant absent ou d'un autre genre refusé en le citant, et la météo précédente reste ; refus drone armé ; `count = 257` et `shelter = 2` refusés.
+- [ ] `essai.c` : tailles, `ds_get_api(7)` rend NULL, identifiant absent ou d'un autre genre refusé en le citant, et la météo précédente reste ; refus drone armé ; `count = 257`, `shelter = 2` et un point NaN ou infini refusés.
 - [ ] `the_shown_wind_is_the_felt_wind` : vent rendu à la position d'un moyeu, au même pas : égal à celui du vol à 1 cm/s près (seuil de la conception).
 - [ ] Avec le vrai Betaflight (`#[ignore]`) : stationnaire de 30 s dans `venteux`, puis rejeu exact. Dérive notée, sans seuil.
 
@@ -402,7 +416,7 @@ Fichiers nouveaux : `Plugins/DroneSim/Source/DroneSim/Private/{DroneWeather.h, D
 ### Tâche B6 : menu
 Fichiers : `DroneUiBackend.h`, `DroneUiFakeBackend.*`, `DroneUiModel.cpp`, `Resources/Textes/{fr,en}.json`, `DroneUiModelTests.cpp`.
 - `virtual const TArray<FDroneUiWeather>& Weathers() const = 0;` avec `{ FString Id; FString Name; double Wind; double Gust; bool bRanked; }`. La ligne « Météo » lit cette liste au lieu du seul texte « Calme ».
-- Autre que `calme` : « record personnel seulement ». Mention permanente : « turbulence non calée ».
+- Autre que `calme` : « record personnel seulement ». Mention permanente : « turbulence : constantes publiées, non calée ».
 - La liaison des menus au vrai jeu suit le plan de l'interface ; elle enregistrera l'identifiant, pas le rang.
 - [ ] Sept choix, dans l'ordre du catalogue ; liste vide supportée ; textes français et anglais complets ; verdict non classé pour `brise`.
 
@@ -438,7 +452,7 @@ Fichiers : `drone-headless/src/hover.rs` ou un exemple voisin, `docs/etudes/2026
 
 ## Ce que sentira le pilote
 - **Brise** : le drone glisse lentement ; il faut l'incliner un peu pour tenir sa place.
-- **Venteux** : vent de 4,8 m/s à hauteur de portique, avec des écarts typiques de 1,1 m/s. Nez dans le vent, il faut plus de gaz ; vent dans le dos, les virages s'élargissent. Les hélices voisines reçoivent un air un peu différent, environ 0,14 m/s de vent vertical : de petites secousses, que Betaflight corrige.
+- **Venteux** : vent de 4,8 m/s à hauteur de portique, avec des écarts typiques de 1,0 m/s le long du vent et 0,8 m/s de travers. Nez dans le vent, il faut plus de gaz ; vent dans le dos, les virages s'élargissent. Les hélices voisines reçoivent un air un peu différent, environ 0,13 m/s de vent vertical : de petites secousses, que Betaflight corrige.
 - **Rafales** : une poussée qui monte puis retombe en 6 s environ, sans mur invisible.
 - **Près du sol**, moins de vent ; plus haut, davantage. **Hiver** : air 7 % plus dense, le drone porte mieux. **Canicule** : 8 % de moins, il faut plus de gaz.
 - Derrière un mur ou un arbre, **aucun abri** : c'est la livraison 2, et l'écran le dit.
@@ -446,7 +460,7 @@ Fichiers : `drone-headless/src/hover.rs` ou un exemple voisin, `docs/etudes/2026
 ## Non calé à la fin de cette étape
 - Écart de vent entre hélices, et turbulence sous 3 m : aucune donnée trouvée.
 - Rafales : forme publiée, mais longueur, fréquence et force supposées.
-- Turbulence en ville, en forêt, par forte chaleur ou de nuit : la formule vaut pour un terrain dégagé.
+- Turbulence : constantes publiées, jamais comparées à des données neuves. Hors domaine en forêt, sous les toits, par forte chaleur ou de nuit.
 - Dérive : elle dépend de la traînée des fiches, elle-même supposée.
 - Secousses en rotation : aucun vol réel dans un vent mesuré à cette échelle. Neural-Fly est réservé à un usage personnel et éducatif : ni intégré, ni utilisé comme critère.
 

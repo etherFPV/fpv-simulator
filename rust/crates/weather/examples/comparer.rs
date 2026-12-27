@@ -13,14 +13,10 @@ use weather::*;
 const HEIGHTS_M: [f64; 2] = [2.5, 5.3];
 const KARMAN: f64 = 0.4;
 const NEUTRAL: f64 = 0.05;
-/// Supposé pour les sites de la seconde source.
-const PRAIRIE_M: f64 = 0.03;
 
-/// La formule de la norme, réécrite ici : σw/W, puis σu/σw.
-fn standard(height_m: f64) -> (f64, f64) {
-    let feet = (height_m / 0.3048).clamp(10.0, 1000.0);
-    (0.1, (0.177 + 0.000823 * feet).powf(-0.4))
-}
+/// Air neutre, réécrit ici : écarts types divisés par u*, le long du vent, de travers, vertical.
+/// La baisse avec la hauteur est ignorée : moins de 1 % sous 10 m, à ces vents.
+const MODEL: [f64; 3] = [2.39, 1.92, 1.25];
 
 /// Une période de 100 s, axes tournés le long du vent moyen.
 #[derive(Clone, Copy)]
@@ -214,6 +210,7 @@ fn main_source(dir: &Path) -> Result<(), Box<dyn Error>> {
     );
     let [ln_low, ln_high] = HEIGHTS_M.map(f64::ln);
     let (mut both, mut windy, mut neutral, mut kept) = (0, 0, 0, vec![]);
+    let (mut weaker_above, mut months) = (0, vec![vec![]; 12]);
     for (at, low) in &masts[0] {
         // Les deux mâts n'ont pas la même horloge : la période la plus proche, à 50 s au plus.
         let near = masts[1]
@@ -229,6 +226,10 @@ fn main_source(dir: &Path) -> Result<(), Box<dyn Error>> {
             continue;
         }
         neutral += 1;
+        weaker_above += u32::from(high.speed < low.speed);
+        // Mois d'environ 30,4 jours, comptés depuis le 1er mars.
+        let month = (*at as f64 / 86_400.0).rem_euclid(365.25) / 30.4375;
+        months[month as usize].push([low.sigma[2] / low.speed, low.sigma[2] / low.friction]);
         let ln_z0 = (high.speed * ln_low - low.speed * ln_high) / (high.speed - low.speed);
         if (0.0002..=0.5).contains(&ln_z0.exp()) {
             kept.push(([*low, *high], ln_z0.exp()));
@@ -238,6 +239,16 @@ fn main_source(dir: &Path) -> Result<(), Box<dyn Error>> {
         "Aux deux hauteurs : {both} ; vent de 2 à 8 m/s : {windy} ; presque neutres : {neutral} ; z0 possible : {}",
         kept.len()
     );
+    println!("Hors règle : moins de vent en haut qu'en bas dans {weaker_above} périodes neutres");
+    for (n, month) in months.iter().enumerate() {
+        let [by_wind, by_friction] =
+            [0, 1].map(|i| spread(month.iter().map(|m| m[i]).collect())[1]);
+        println!(
+            "Hors règle, mois {} à 2,5 m : {} périodes, σw/U {by_wind:.3}, σw/u* {by_friction:.2}",
+            (n + 2) % 12 + 1,
+            month.len()
+        );
+    }
     let roughness = spread(kept.iter().map(|k| k.1).collect());
     println!("z0, quartiles : {roughness:.4?} m");
     println!(
@@ -246,13 +257,11 @@ fn main_source(dir: &Path) -> Result<(), Box<dyn Error>> {
     for (i, z) in HEIGHTS_M.into_iter().enumerate() {
         let speed = spread(kept.iter().map(|k| k.0[i].speed).collect())[1];
         let part = kept_in_100_s(speed, z, roughness[1]);
-        let (vertical, ratio) = standard(z);
         for (axis, name) in ["σu/U", "σv/U", "σw/U"].into_iter().enumerate() {
             let measured = kept.iter().map(|(p, _)| p[i].sigma[axis] / p[i].speed);
-            let model = kept.iter().map(|(_, z0)| {
-                let steady = (6.096 / z0).ln() / (z / z0).ln();
-                vertical * steady * if axis < 2 { ratio } else { 1.0 } * part[axis]
-            });
+            let model = kept
+                .iter()
+                .map(|(_, z0)| MODEL[axis] * KARMAN / (z / z0).ln() * part[axis]);
             let model = spread(model.collect())[1];
             line(&format!("{name} à {z} m"), measured.collect(), model);
         }
@@ -305,12 +314,13 @@ fn second_source(dir: &Path) -> Result<(), Box<dyn Error>> {
         for (site, kept) in &sites {
             let kept: Vec<_> = kept.iter().filter(|k| (k[0] < 0.0) == unstable).collect();
             let height = spread(kept.iter().map(|k| k[1]).collect())[1];
-            let (vertical, ratio) = standard(height);
-            let vertical = vertical / KARMAN * (6.096 / PRAIRIE_M).ln();
             for (axis, name) in ["σu/u*", "σv/u*", "σw/u*"].into_iter().enumerate() {
-                let model = vertical * if axis < 2 { ratio } else { 1.0 };
                 let name = format!("{site}, {name}, {} périodes, {height} m", kept.len());
-                line(&name, kept.iter().map(|k| k[2 + axis]).collect(), model);
+                line(
+                    &name,
+                    kept.iter().map(|k| k[2 + axis]).collect(),
+                    MODEL[axis],
+                );
             }
         }
     }

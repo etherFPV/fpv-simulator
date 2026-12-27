@@ -109,23 +109,23 @@ fn field_moves_with_the_wind() {
     }
 }
 
+/// Sans turbulence : du vent seul à la rafale entière, les deux plus faibles près du sol.
 #[test]
 fn a_gust_adds_its_strength_along_the_wind() {
-    // Sans turbulence, à 10 m : du vent seul à la rafale entière.
     let mut s = setup(6.0, 9.0, 48213);
     s.scenario.turbulence = 0.0;
     let w = Weather::new(s).unwrap();
-    let (mut low, mut high) = (f64::MAX, 0.0f64);
-    // Deux espacements entiers, soit deux rafales.
-    for k in 0..40_000 {
-        let v = w.wind(k, 10.0 * DVec3::Z);
-        assert!(v.y.abs() < 1e-12 && v.z == 0.0);
-        (low, high) = (low.min(v.x), high.max(v.x));
+    for (height, part) in [(10.0, 1.0), (3.0, 0.7927451938550316)] {
+        let (mut low, mut high) = (f64::MAX, 0.0f64);
+        // Deux espacements entiers, soit deux rafales.
+        for k in 0..40_000 {
+            let v = w.wind(k, height * DVec3::Z);
+            assert!(v.y.abs() < 1e-12 && v.z == 0.0);
+            (low, high) = (low.min(v.x), high.max(v.x));
+        }
+        let ok = (low - 6.0 * part).abs() < 1e-9 && (high - 9.0 * part).abs() < 1e-6;
+        assert!(ok, "{height} m : {low} {high}");
     }
-    assert!(
-        (low - 6.0).abs() < 1e-9 && (high - 9.0).abs() < 1e-6,
-        "{low} {high}"
-    );
 }
 
 /// Écart efficace entre deux moyeux d'un drone immobile, pendant la minute qui suit `start`.
@@ -175,11 +175,11 @@ fn golden_wind() {
     ]
     .map(|(step, at)| w.wind(step, at).to_array());
     let written = [
-        [3.494217295640992, 0.13561560782585455, 1.1408819291677152],
-        [4.12625715283777, -1.7224934652200454, 0.4575376206772892],
-        [9.413344866274961, 0.814789968713924, -0.14487901813329113],
-        [11.712778108394444, 1.1501079945961106, 0.3257767412935757],
-        [10.080464297205243, 0.38826373135779463, -0.3254158908879635],
+        [3.504959644543024, 0.09979483152280157, 1.0729100895234143],
+        [4.180172966109991, -1.2662967075403593, 0.4298619037440814],
+        [9.331826712512736, 0.6263814039792943, -0.13552377279409178],
+        [11.796480357832404, 1.0181604013326604, 0.29918577995565476],
+        [10.173877661751563, 0.4623330598916533, -0.25227584334346764],
     ];
     let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
     assert!(
@@ -192,21 +192,46 @@ fn golden_wind() {
     );
 }
 
-/// Venteux, à hauteur de portique : vent moyen de 4,76 m/s, écarts types de Dryden.
+/// Venteux, vent oblique, à hauteur de portique puis très haut : vent moyen, puis écarts types le
+/// long du vent, de travers et vertical.
 #[test]
 fn many_seeds_give_the_expected_mean_and_spread() {
-    let winds: Vec<_> = (0..2_000)
-        .map(|seed| weather(6.0, 6.0, seed).wind(0, 3.0 * DVec3::Z))
-        .collect();
-    let mean = winds.iter().sum::<DVec3>() / 2e3;
-    // Trois erreurs types : 3 × 1,077 / √2000.
-    assert!(
-        (mean - 4.75647116313019 * DVec3::X).length() < 0.1,
-        "{mean}"
-    );
-    let square = |w: &DVec3| (w - mean) * (w - mean);
-    let spread = (winds.iter().map(square).sum::<DVec3>() / 2e3).to_array();
-    for (got, expected) in spread.into_iter().zip([1.0774, 1.0774, 0.5489]) {
-        assert!((got.sqrt() / expected - 1.0).abs() < 0.05, "{spread:?}");
+    for (height, speed, expected) in [
+        (3.0, 4.75647116313019, [0.9853, 0.7921, 0.5157]),
+        (300.0, 9.513, [0.7941, 0.6860, 0.4466]),
+    ] {
+        let winds: Vec<_> = (0..2_000)
+            .map(|seed| {
+                let mut s = setup(6.0, 6.0, seed);
+                s.scenario.wind_from_deg = 240.0;
+                // Repère du vent : le long, à gauche, en haut.
+                let (along, left) = (
+                    dvec3(0.75f64.sqrt(), 0.5, 0.0),
+                    dvec3(-0.5, 0.75f64.sqrt(), 0.0),
+                );
+                let w = Weather::new(s).unwrap().wind(0, height * DVec3::Z);
+                dvec3(w.dot(along), w.dot(left), w.z)
+            })
+            .collect();
+        let mean = winds.iter().sum::<DVec3>() / 2e3;
+        // Quatre erreurs types au plus.
+        assert!(
+            (mean - speed * DVec3::X).length() < 0.1,
+            "{height} m : {mean}"
+        );
+        let average =
+            |f: &dyn Fn(DVec3) -> f64| winds.iter().map(|w| f(w - mean)).sum::<f64>() / 2e3;
+        let spread = [0, 1, 2].map(|i| average(&|w| w[i] * w[i]).sqrt());
+        for (got, expected) in spread.into_iter().zip(expected) {
+            assert!(
+                (got / expected - 1.0).abs() < 0.05,
+                "{height} m : {spread:?}"
+            );
+        }
+        // Tirages séparés : aucun lien entre les trois axes.
+        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+            let link = average(&|w| w[i] * w[j]) / (spread[i] * spread[j]);
+            assert!(link.abs() < 0.1, "{height} m, axes {i} et {j} : {link}");
+        }
     }
 }

@@ -1,9 +1,12 @@
-//! Turbulence : échelles et intensités de Dryden à basse altitude (MIL-F-8785C, 3.7.3.4), dans un
-//! champ d'ondes horizontales. Il donne le vent partout, donc à chaque hélice.
+//! Turbulence : échelles de Dryden à basse altitude (MIL-F-8785C, 3.7.3.4), intensités publiées de
+//! l'air neutre, dans un champ d'ondes horizontales. Il donne le vent partout, donc à chaque hélice.
+//! Constantes publiées, non calée. Terrain dégagé, ou ville au-dessus des toits ; ni forêt, ni rue.
 //!
 //! Limites acceptées : même vent à toute hauteur, intensité à part ; la composante perpendiculaire
 //! au trajet a moins d'énergie que Dryden aux basses fréquences ; sans les ondes de moins de 0,5 m,
-//! l'écart de vent vertical entre deux hélices de 5 pouces est un tiers trop faible.
+//! l'écart de vent vertical entre deux hélices de 5 pouces est un tiers trop faible ; vents vertical
+//! et horizontal sans lien, alors que l'air réel qui descend va plus vite (u'w' < 0).
+use crate::mean::LOWEST_M;
 use glam::{DVec2, DVec3};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{Rng, SeedableRng};
@@ -15,18 +18,25 @@ const WAVES: usize = 64;
 const SHORTEST_M: f64 = 0.5;
 const FOOT_M: f64 = 0.3048;
 
-/// Hauteur où la norme lit le vent qui fixe l'intensité : 20 pieds.
-pub(crate) const INTENSITY_M: f64 = 20.0 * FOOT_M;
+/// Écarts types près du sol, divisés par la vitesse de frottement : le long du vent, de travers,
+/// vertical. Panofsky et Dutton (1984), air neutre.
+pub(crate) const NEUTRAL: DVec3 = DVec3::new(2.39, 1.92, 1.25);
+/// Rotation de la Terre à une latitude moyenne, en 1/s [supposé].
+const CORIOLIS: f64 = 1e-4;
 
-/// Échelles Lu et Lw, en mètres, puis σu/σw. La norme ne vaut que de 10 à 1 000 pieds.
-pub(crate) fn dryden(height_m: f64) -> (f64, f64, f64) {
+/// Écarts types à cette hauteur. Décroissance de Hanna (1982), prévue pour d'autres constantes :
+/// l'assemblage est supposé.
+pub(crate) fn spread(height_m: f64, friction_mps: f64) -> DVec3 {
+    let fall = CORIOLIS * height_m.max(LOWEST_M) / friction_mps;
+    let (along, other) = ((-3.0 * fall).exp(), (-2.0 * fall).exp());
+    NEUTRAL * friction_mps * DVec3::new(along, other, other)
+}
+
+/// Échelles Lu et Lw, en mètres. La norme ne vaut que de 10 à 1 000 pieds.
+fn dryden(height_m: f64) -> (f64, f64) {
     let feet = (height_m / FOOT_M).clamp(10.0, 1000.0);
     let base = 0.177 + 0.000823 * feet;
-    (
-        feet / base.powf(1.2) * FOOT_M,
-        feet * FOOT_M,
-        base.powf(-0.4),
-    )
+    (feet / base.powf(1.2) * FOOT_M, feet * FOOT_M)
 }
 
 /// Tirage dans [0 ; 1[ : 53 bits, tout ce qu'un `f64` garde exactement.
@@ -99,7 +109,7 @@ pub(crate) struct Field {
 impl Field {
     pub(crate) fn new(seed: u64, reference_height_m: f64) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let (lu, lw, _) = dryden(reference_height_m);
+        let (lu, lw) = dryden(reference_height_m);
         Self {
             horizontal: Waves::draw(lu, &mut rng),
             vertical: Waves::draw(lw, &mut rng),
@@ -113,7 +123,8 @@ impl Field {
             across += self.horizontal.way[n] * self.horizontal.cos(n, at);
             up += self.vertical.cos(n, at);
         }
-        // Vent horizontal perpendiculaire à chaque onde : l'air ne s'accumule nulle part.
+        // Vent perpendiculaire à chaque onde : sans divergence, tant que les deux axes horizontaux
+        // gardent la même intensité. Ce n'est plus vrai du vent final.
         let across = across.perp() * 2.0 / (WAVES as f64).sqrt();
         across.extend(up * (2.0 / WAVES as f64).sqrt())
     }
@@ -229,12 +240,12 @@ mod tests {
     #[test]
     fn dryden_values() {
         for (height, expected) in [
-            (3.0, [23.05480061160221, 3.048, 1.9629781673305167]),
-            (10.0, [67.365951224315, 10.0, 1.888629702262482]),
-            (400.0, [304.8, 304.8, 1.0]),
+            (3.0, [23.05480061160221, 3.048]),
+            (10.0, [67.365951224315, 10.0]),
+            (400.0, [304.8, 304.8]),
         ] {
-            let (lu, lw, ratio) = dryden(height);
-            for (got, expected) in [lu, lw, ratio].into_iter().zip(expected) {
+            let (lu, lw) = dryden(height);
+            for (got, expected) in [lu, lw].into_iter().zip(expected) {
                 assert!((got / expected - 1.0).abs() < 1e-9, "{height} m : {got}");
             }
         }

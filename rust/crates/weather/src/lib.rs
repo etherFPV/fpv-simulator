@@ -6,10 +6,10 @@ mod gust;
 mod mean;
 mod scenario;
 
-use field::{Field, dryden};
+use field::{Field, spread};
 use glam::DVec3;
 use gust::Gusts;
-use mean::profile;
+use mean::{friction, profile};
 
 pub use air::{AirSample, air};
 pub use scenario::{Scenario, ScenarioError, Sun, wind_vector};
@@ -35,7 +35,8 @@ pub struct Weather {
     setup: Setup,
     /// Vent moyen à 10 m.
     wind: DVec3,
-    sigma_w: f64,
+    /// Vitesse de frottement.
+    friction: f64,
     gusts: Option<Gusts>,
     field: Field,
 }
@@ -53,7 +54,7 @@ impl Weather {
         let gusty = s.gust_mps > s.wind_mps;
         Ok(Self {
             wind: wind_vector(s.wind_mps, s.wind_from_deg),
-            sigma_w: s.sigma_w(),
+            friction: friction(s.wind_mps, s.roughness_m),
             gusts: gusty
                 .then(|| Gusts::new(setup.seed, s.wind_mps * s.gust_interval_s, s.gust_length_m)),
             field: Field::new(setup.seed, s.turbulence_height_m),
@@ -71,7 +72,8 @@ impl Weather {
         self.setup.scenario.wind_mps == 0.0 || self.setup.shelter == 1.0
     }
 
-    /// Vent dans le monde, après `steps` pas de 1 ms de temps météo.
+    /// Vent dans le monde, après `steps` pas de 1 ms de temps météo. `at` doit être finie : une
+    /// position NaN ou infinie donne un vent NaN. À refuser par l'appelant.
     pub fn wind(&self, steps: u64, at: DVec3) -> DVec3 {
         if self.is_calm() {
             // Aucun calcul : un zéro négatif changerait un bit du vol.
@@ -81,13 +83,19 @@ impl Weather {
         let height = at.z - self.setup.ground_z_m;
         // Le champ avance avec le vent à 10 m, à toute hauteur : sinon il se déchirerait.
         let place = (at - self.wind * (steps as f64 * 1e-3)).truncate();
+        // Sens du vent.
+        let ahead = self.wind.truncate() / s.wind_mps;
         let gust = self.gusts.as_ref().map_or(0.0, |g| {
-            let along = place.dot(self.wind.truncate()) / s.wind_mps;
+            let along = place.dot(ahead);
             (s.gust_mps / s.wind_mps - 1.0) * g.shape(along)
         });
         let steady = self.wind * (profile(height, s.roughness_m) * (1.0 + gust));
-        let sigma_u = self.sigma_w * dryden(height).2;
-        let swirl = self.field.unit(place) * DVec3::new(sigma_u, sigma_u, self.sigma_w);
+        // Le long du vent et de travers n'ont pas la même intensité : on passe par les axes du vent.
+        let unit = self.field.unit(place);
+        let sigma = s.turbulence * spread(height, self.friction);
+        let across = ahead * (sigma.x * unit.truncate().dot(ahead))
+            + ahead.perp() * (sigma.y * unit.truncate().dot(ahead.perp()));
+        let swirl = across.extend(sigma.z * unit.z);
         ((steady + swirl) * (1.0 - self.setup.shelter)).clamp_length_max(MAX_WIND_MPS)
     }
 
