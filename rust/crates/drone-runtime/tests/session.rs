@@ -54,6 +54,7 @@ impl Flight {
                         yaw: 0.3,
                     },
                     seed: 1,
+                    damage: Level::Off,
                 },
                 world_id: [0; 32],
                 gates: Vec::new(),

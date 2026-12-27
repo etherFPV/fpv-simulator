@@ -15,6 +15,8 @@ use glam::{DMat3, DQuat, DVec3, dvec3};
 pub struct StepReport {
     /// Choc ou appui le plus fort.
     pub impact: Option<Impact>,
+    /// Somme des impulsions normales, N·s.
+    pub impulse: f64,
     pub battery_collapsed: bool,
 }
 
@@ -104,6 +106,7 @@ fn advance(
 
     let mut report = StepReport {
         impact: None,
+        impulse: 0.0,
         battery_collapsed: bus.collapsed,
     };
     let w = inv_inertia * (to_body * l_mid - rotor_momentum(p, &omega_mid));
@@ -113,8 +116,10 @@ fn advance(
             spin: s.attitude * w,
         };
         let before = s.velocity;
-        if let Some(impact) = collide::advance(s, p, fixed, free, dt, touches.as_deref_mut()) {
-            report.impact = impact;
+        if let Some((impact, impulse)) =
+            collide::advance(s, p, fixed, free, dt, touches.as_deref_mut())
+        {
+            (report.impact, report.impulse) = (impact, impulse);
             s.specific_force += to_body * (s.velocity - before) / dt;
             s.angular_accel = (s.omega_body(p) - w0) / dt;
             return report;
@@ -147,6 +152,7 @@ fn advance(
             dt,
             listener,
         );
+        report.impulse = impact.map_or(0.0, |i| i.impulse);
         report.impact = impact.map(|i| Impact {
             point: s.position + i.point,
             ..i

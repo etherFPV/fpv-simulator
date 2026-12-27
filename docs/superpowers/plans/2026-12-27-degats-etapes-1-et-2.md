@@ -38,27 +38,29 @@
 
 ### Tâche 2 : section `[damage]`
 `drone-params` : section facultative, exclue de `physics_hash`, avec sa propre empreinte `damage_hash`. Zones contrôlées, valeurs du document écrites dans `config/drones/5inch-6s.toml`.
-- [ ] L'empreinte du 5 pouces ne change pas ; celle des dégâts change avec un seuil.
-- [ ] Refus : E1 ≤ E0, zone hors d'une boîte ou impossible à toucher à plat, masses des zones supérieures à celle du drone, champ inconnu.
+- [x] L'empreinte du 5 pouces ne change pas ; celle des dégâts change avec un seuil.
+- [x] Refus : E1 ≤ E0, zone hors d'une boîte ou impossible à toucher à plat, masses des zones supérieures à celle du drone, champ inconnu.
 
 ### Tâche 3 : crate `drone-damage`
 `Damage::new(&DroneParams, Level, seed, respawn)`, `absorb(&Touches)` à chaque sous-pas, `finish_step() -> changement`, `apply(&base, &mut effective)`, `visit(&mut Fields)`, `zone_of`.
-- [ ] Deux chocs moyens donnent un dégât cumulé ; mille petits, séparés de 20 ms, rien.
-- [ ] Un choc coupé en morceaux donne le même dégât qu'en une fois.
-- [ ] Poussée jamais sous 45 % en simplifié, même après cent chocs.
-- [ ] Bonne zone pour un mur plat, un sol plat, un câble et un coin.
+- [x] Deux chocs moyens donnent un dégât cumulé ; mille petits, séparés de 20 ms, rien.
+- [x] Un choc coupé en morceaux donne le même dégât qu'en une fois.
+- [x] Poussée jamais sous 45 % en simplifié, même après cent chocs.
+- [x] Bonne zone pour un mur plat, un sol plat, un câble et un coin.
 
 ### Tâche 4 : simulation et journal
 `Sim` garde les paramètres d'origine et une copie effective. Demandes `Damage(Level)` et `Repair`. Point de reprise de 256 mots, version du journal augmentée. Somme des impulsions du pas dans `TickOutput`.
-- [ ] Désactivé : vol avec chocs identique au bit près avec et sans section `[damage]`.
-- [ ] Mur à 10 m/s : le stationnaire demande ensuite plus de régime ; après réapparition, drone neuf.
-- [ ] Rejeu et reprise au milieu d'un choc identiques ; ancien journal refusé avec un message.
-- [ ] Réglage et réparation refusés drone armé. Aucune allocation en vol.
+- [x] Désactivé : vol avec chocs identique au bit près avec et sans section `[damage]`.
+- [x] Mur à 10 m/s : le stationnaire demande ensuite plus de régime ; après réapparition, drone neuf.
+- [x] Rejeu et reprise au milieu d'un choc identiques ; ancien journal refusé avec un message.
+- [x] Réglage et réparation refusés drone armé. Aucune allocation en vol.
 
 ### Tâche 5 : API C version 5 et Unreal
 `set_damage`, `repair`, `get_damage`, `DS_EVENT_DAMAGE`. Dans Unreal : réglage simplifié par défaut en vol libre, message après un choc, pale perdue cachée.
-- [ ] `tests/essai.c` : tailles, refus, événement reçu après un choc.
+- [x] `tests/essai.c` : tailles, refus, événement reçu après un choc.
 - [ ] `scripts/unreal.sh essai` : choc, pale cachée, puis réapparition à neuf.
+
+Décision : le jeu ne montre pas encore de modèle 3D du drone, seulement la vue du pilote. Il n'y a donc pas de pale à cacher ; ce point attend ce modèle. `get_damage` donne déjà l'état de chaque pale.
 
 ### Fin
 - [ ] Coût mesuré, `scripts/verifier.sh complet`, une relecture indépendante, demande de fusion.

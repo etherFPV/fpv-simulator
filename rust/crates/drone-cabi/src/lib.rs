@@ -108,6 +108,12 @@ pub struct DsApi {
     pub package_view: unsafe extern "C" fn(p: *const DsPackage, out: *mut DsPackageView) -> i32,
     /// NULL accepté.
     pub close_package: unsafe extern "C" fn(p: *mut DsPackage) -> i32,
+    /// `DS_DAMAGE_OFF` au départ. En vol : refusé si le drone est armé, puis suivi à la
+    /// prochaine réapparition, qui rend toujours un drone neuf.
+    pub set_damage: unsafe extern "C" fn(s: *mut DsSession, level: u32) -> i32,
+    /// Remet le drone à neuf sur place. Refusé si le drone est armé ou bouge.
+    pub repair: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
+    pub get_damage: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -137,6 +143,9 @@ static API: DsApi = DsApi {
     open_package,
     package_view,
     close_package,
+    set_damage,
+    repair,
+    get_damage,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -387,6 +396,21 @@ unsafe extern "C" fn set_paused(s: *mut DsSession, paused: u32) -> i32 {
 unsafe extern "C" fn reset(s: *mut DsSession, seat: u32) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, seat, |s| s.order(|f| f.reset())) }
+}
+
+unsafe extern "C" fn set_damage(s: *mut DsSession, level: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.set_damage(level)) }
+}
+
+unsafe extern "C" fn repair(s: *mut DsSession, seat: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| s.repair()) }
+}
+
+unsafe extern "C" fn get_damage(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| put(out, s.damage()?)) }
 }
 
 unsafe extern "C" fn relaunch(s: *mut DsSession, seat: u32) -> i32 {

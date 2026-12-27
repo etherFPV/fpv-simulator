@@ -11,6 +11,7 @@ use drone_bf_link::{
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
+use drone_damage::{Change, Level, MAX_BLADES};
 use drone_power::BatteryAlert;
 use glam::DVec3;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -64,6 +65,8 @@ pub enum EventKind {
     Phase(Phase),
     /// Choc ; les répétitions rapprochées sont omises, sauf un choc deux fois plus fort.
     Impact(Impact),
+    /// Hélice qui s'abîme : début, puis chaque dixième, et la perte d'une pale.
+    Damage(Change),
     Battery(BatteryAlert),
     /// Portique franchi, désigné par son rang.
     Gate {
@@ -102,6 +105,9 @@ pub struct Snapshot {
     pub current_a: f64,
     pub used_mah: f64,
     pub alert: BatteryAlert,
+    pub damage_level: Level,
+    /// Fraction manquante de chaque pale, par rotor ; 0 pour une pale qui n'existe pas.
+    pub blades: [[f64; MAX_BLADES]; 4],
     pub channels: Option<[u16; 16]>,
     pub fc: FcReport,
     /// Moment où cette mesure a été prise.
@@ -155,6 +161,8 @@ impl Session {
             current_a: 0.0,
             used_mah: 0.0,
             alert: BatteryAlert::None,
+            damage_level: Level::Off,
+            blades: [[0.0; MAX_BLADES]; 4],
             channels: None,
             fc: FcReport::default(),
             at: Instant::now(),
@@ -271,6 +279,17 @@ impl Session {
 
     pub fn stop_recording(&mut self) -> bool {
         self.commands.push(Command::StopRecording).is_ok()
+    }
+
+    /// Suivi à la prochaine réapparition. Ignoré si le drone est armé.
+    pub fn set_damage(&mut self, level: Level) -> bool {
+        let command = SimCommand::Damage(level);
+        self.commands.push(Command::Sim(command)).is_ok()
+    }
+
+    /// Répare sur place. Ignoré si le drone est armé ou bouge.
+    pub fn repair(&mut self) -> bool {
+        self.commands.push(Command::Sim(SimCommand::Repair)).is_ok()
     }
 
     /// Ignoré si le drone est armé.
@@ -498,6 +517,12 @@ impl Worker {
                     self.emit(EventKind::Impact(i));
                 }
             }
+            for c in out.damage.into_iter().flatten() {
+                let tenth = |x: f64| (10.0 * x).floor();
+                if c.before == 0.0 || tenth(c.after) > tenth(c.before) {
+                    self.emit(EventKind::Damage(c));
+                }
+            }
             self.publish(channels, report);
 
             let total = link.stats().motors_received;
@@ -560,6 +585,11 @@ impl Worker {
         v.battery_v = s.battery.vb;
         v.current_a = s.current;
         v.used_mah = (1.0 - s.battery.soc) * capacity.capacity_c / 3.6;
+        v.damage_level = sim.damage().level();
+        for (rotor, to) in v.blades.iter_mut().enumerate() {
+            let from = sim.damage().blades(rotor);
+            to[..from.len()].copy_from_slice(from);
+        }
         v.channels = channels;
         v.fc = fc;
         v.at = Instant::now();

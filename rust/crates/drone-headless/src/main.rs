@@ -6,7 +6,7 @@ mod scenario;
 use drone_bf_link::SitlPaths;
 use drone_core::{Environment, World};
 use drone_params::DroneParams;
-use drone_runtime::{Pose, Replay, Session, SessionConfig, SimConfig};
+use drone_runtime::{Level, Pose, Replay, Session, SessionConfig, SimConfig};
 use glam::DVec3;
 use pilot::Orders;
 use scenario::Flight;
@@ -85,6 +85,7 @@ fn start(o: Options) -> Result<Flight, String> {
                 yaw: 0.3,
             },
             seed: 1,
+            damage: Level::Off,
         },
         world_id: [0; 32],
         gates: Vec::new(),

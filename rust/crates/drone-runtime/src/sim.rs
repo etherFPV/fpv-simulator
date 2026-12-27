@@ -2,8 +2,9 @@ use crate::ARM_CHANNEL;
 use drone_bf_link::Fdm;
 use drone_core::{
     Environment, Fields, Impact, Inputs, SUBSTEP_S, SensorFrame, SensorNoise, Sensors, State,
-    World, step,
+    Touches, World, step, step_touching,
 };
+use drone_damage::{Change, Damage, Level};
 use drone_params::DroneParams;
 use glam::{DQuat, DVec3};
 use std::fmt;
@@ -24,6 +25,9 @@ const TURN_STEPS: u32 = 200;
 const SETTLE_LIMIT_STEPS: u32 = TURN_STEPS + 2_000;
 /// Une estimation reçue plus tôt pourrait dater d'avant la réapparition.
 const FRESH_AFTER_STEPS: u32 = TURN_STEPS + 150;
+/// Un drone posé tremble moins que cela.
+pub const STILL_MPS: f64 = 0.05;
+const STILL_RAD_S: f64 = 0.5;
 const LEVEL_RAD: f64 = 3.0 * std::f64::consts::PI / 180.0;
 
 /// Point de départ : drone posé à plat.
@@ -43,6 +47,7 @@ pub struct SimConfig {
     pub wind: DVec3,
     pub start: Pose,
     pub seed: u64,
+    pub damage: Level,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +90,10 @@ pub struct TickOutput {
     pub rc: Option<[u16; 16]>,
     /// Choc le plus fort du pas.
     pub impact: Option<Impact>,
+    /// Somme des impulsions normales du pas, N·s.
+    pub impulse: f64,
+    /// Hélices abîmées pendant ce pas.
+    pub damage: [Option<Change>; 4],
 }
 
 /// Manches au repos, interrupteurs en bas.
@@ -104,10 +113,14 @@ pub enum SimCommand {
     Restarted,
     /// Milieu et vent. Ignoré si le drone est armé, ou si une valeur est impossible.
     Environment(Box<(Environment, DVec3)>),
+    /// Voir [`Sim::set_damage`]. Ignoré si c'est refusé.
+    Damage(Level),
+    /// Voir [`Sim::repair`]. Ignoré si c'est refusé.
+    Repair,
 }
 
 /// Mots d'un point de reprise.
-pub const CHECKPOINT_WORDS: usize = 160;
+pub const CHECKPOINT_WORDS: usize = 256;
 pub type Checkpoint = [u64; CHECKPOINT_WORDS];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,9 +141,36 @@ impl fmt::Display for EnvironmentRefused {
 
 impl std::error::Error for EnvironmentRefused {}
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DamageRefused {
+    Armed,
+    Moving,
+    /// Le fichier du drone ne décrit pas sa solidité.
+    Undescribed,
+}
+
+impl fmt::Display for DamageRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Armed => "Désarmez le drone avant de changer ou de réparer ses dégâts",
+            Self::Moving => "Le drone doit être immobile pour être réparé",
+            Self::Undescribed => "Ce drone n'a pas de données de solidité : dégâts impossibles",
+        })
+    }
+}
+
+impl std::error::Error for DamageRefused {}
+
 #[derive(Clone, Debug)]
 pub struct Sim {
+    /// Avec les paramètres du drone neuf.
     config: SimConfig,
+    /// Ceux du drone dans son état actuel.
+    worn: DroneParams,
+    damage: Damage,
+    /// Réglage de la prochaine réapparition.
+    next_level: Level,
+    touches: Touches,
     state: State,
     sensors: Sensors,
     phase: Phase,
@@ -150,6 +190,14 @@ pub struct Sim {
     respawn: Respawn,
 }
 
+/// Chocs d'un pas.
+#[derive(Default)]
+struct Shocks {
+    strongest: Option<Impact>,
+    impulse: f64,
+    damage: [Option<Change>; 4],
+}
+
 /// Rotation montrée à Betaflight, de l'ancienne attitude vers le départ.
 #[derive(Clone, Copy, Debug)]
 struct Respawn {
@@ -164,6 +212,10 @@ impl Sim {
         let mut sensors = Sensors::new(config.seed, SensorNoise::default());
         let frame = sensors.sample(&state, config.env.gravity);
         Self {
+            damage: Damage::new(&config.params, config.damage, config.seed),
+            worn: config.params.clone(),
+            next_level: config.damage,
+            touches: Touches::default(),
             state,
             sensors,
             phase: Phase::Starting,
@@ -231,6 +283,12 @@ impl Sim {
             SimCommand::Environment(e) => {
                 let _ = self.set_environment(e.0, e.1);
             }
+            SimCommand::Damage(level) => {
+                let _ = self.set_damage(level);
+            }
+            SimCommand::Repair => {
+                let _ = self.repair();
+            }
         }
     }
 
@@ -245,6 +303,7 @@ impl Sim {
     pub fn restore(&mut self, checkpoint: &Checkpoint) {
         let mut words = *checkpoint;
         self.visit(&mut Fields::load(&mut words));
+        self.damage.apply(&self.config.params, &mut self.worn);
     }
 
     fn visit(&mut self, f: &mut Fields) {
@@ -275,6 +334,46 @@ impl Sim {
         f.u32(&mut self.respawn.step);
         f.quat(&mut self.respawn.from);
         f.vec(&mut self.respawn.turn);
+        self.damage.visit(f, &self.config.params);
+        let mut level = self.next_level as u64;
+        f.u64(&mut level);
+        self.next_level = Level::from_index(level).unwrap_or_default();
+    }
+
+    pub fn damage(&self) -> &Damage {
+        &self.damage
+    }
+
+    /// Nouveau réglage, suivi à la prochaine réapparition.
+    pub fn set_damage(&mut self, level: Level) -> Result<(), DamageRefused> {
+        if self.maybe_armed() {
+            return Err(DamageRefused::Armed);
+        }
+        if level != Level::Off && self.config.params.damage.is_none() {
+            return Err(DamageRefused::Undescribed);
+        }
+        self.next_level = level;
+        Ok(())
+    }
+
+    /// Remet le drone à neuf sur place.
+    pub fn repair(&mut self) -> Result<(), DamageRefused> {
+        if self.maybe_armed() {
+            return Err(DamageRefused::Armed);
+        }
+        let s = &self.state;
+        if s.velocity.length() > STILL_MPS
+            || s.omega_body(&self.config.params).length() > STILL_RAD_S
+        {
+            return Err(DamageRefused::Moving);
+        }
+        self.renew(self.damage.level());
+        Ok(())
+    }
+
+    fn renew(&mut self, level: Level) {
+        self.damage.renew(&self.config.params, level);
+        self.damage.apply(&self.config.params, &mut self.worn);
     }
 
     /// Prudent : vrai dès qu'un moteur tourne ou que l'interrupteur est levé.
@@ -293,8 +392,9 @@ impl Sim {
         }
     }
 
-    /// Repose le drone au départ, batterie pleine. Met fin à une pause.
+    /// Repose le drone au départ, neuf et batterie pleine. Met fin à une pause.
     pub fn reset(&mut self) {
+        self.renew(self.next_level);
         let start = self.config.start;
         let [w, x, y, z] = self.last_fdm.attitude_wxyz;
         let from = DQuat::from_xyzw(x, y, z, w);
@@ -345,7 +445,7 @@ impl Sim {
     pub fn advance(&mut self, input: &TickInput) -> TickOutput {
         self.steps += 1;
         self.receive(input);
-        let mut impact = None;
+        let mut shocks = Shocks::default();
         match self.phase {
             Phase::Paused | Phase::Frozen => {
                 let probe = self.phase == Phase::Frozen && self.steps.is_multiple_of(PROBE_STEPS);
@@ -358,7 +458,7 @@ impl Sim {
             }
             _ => {
                 self.time_ns += STEP_NS;
-                impact = self.simulate();
+                shocks = self.simulate();
                 let frame = self.sensors.sample(&self.state, self.inputs.env.gravity);
                 self.last_fdm = to_fdm(&frame, self.time_ns);
             }
@@ -366,7 +466,9 @@ impl Sim {
         TickOutput {
             fdm: self.last_fdm,
             rc: self.channels(input),
-            impact,
+            impact: shocks.strongest,
+            impulse: shocks.impulse,
+            damage: shocks.damage,
         }
     }
 
@@ -404,25 +506,35 @@ impl Sim {
         }
     }
 
-    fn simulate(&mut self) -> Option<Impact> {
-        let mut strongest: Option<Impact> = None;
+    fn simulate(&mut self) -> Shocks {
+        let mut shocks = Shocks::default();
+        let fragile = self.damage.is_on();
         let c = &self.config;
         for _ in 0..SUBSTEPS {
-            let report = step(
-                &mut self.state,
-                &c.params,
-                &self.inputs,
-                &c.world,
-                SUBSTEP_S,
-            );
+            let (s, i, dt) = (&mut self.state, &self.inputs, SUBSTEP_S);
+            let report = if fragile {
+                let touches = &mut self.touches;
+                let report = step_touching(s, &self.worn, i, &c.world, dt, touches);
+                self.damage.absorb(&c.params, touches);
+                report
+            } else {
+                step(s, &self.worn, i, &c.world, dt)
+            };
+            shocks.impulse += report.impulse;
             self.sensors.accumulate(&c.params, &self.state, SUBSTEP_S);
             if let Some(i) = report.impact
-                && strongest.is_none_or(|s| i.impulse > s.impulse)
+                && shocks.strongest.is_none_or(|s| i.impulse > s.impulse)
             {
-                strongest = Some(i);
+                shocks.strongest = Some(i);
             }
         }
-        strongest
+        if fragile {
+            shocks.damage = self.damage.finish_step(&c.params);
+            if shocks.damage.iter().any(Option::is_some) {
+                self.damage.apply(&c.params, &mut self.worn);
+            }
+        }
+        shocks
     }
 
     /// Capteurs d'un drone qui tourne sur place vers sa position de départ.

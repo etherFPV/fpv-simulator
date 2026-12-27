@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 4;
+pub const DS_API_VERSION: u32 = 5;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -47,6 +47,14 @@ pub const DS_EVENT_REQUEST_DONE: u32 = 10;
 pub const DS_EVENT_REQUEST_FAILED: u32 = 11;
 /// Radio trouvée, ou problème de radio.
 pub const DS_EVENT_RADIO: u32 = 12;
+/// Hélice abîmée. `object` : rang du rotor ; `data` : fraction manquante de la pale avant et
+/// après, énergie du choc en joules, point dans le corps, vitesse d'approche, rang de la pale.
+pub const DS_EVENT_DAMAGE: u32 = 13;
+
+/// Les chocs n'abîment rien.
+pub const DS_DAMAGE_OFF: u32 = 0;
+/// Hélices seulement, et toujours de quoi rentrer.
+pub const DS_DAMAGE_SIMPLIFIED: u32 = 1;
 
 pub const DS_BATTERY_OK: u32 = 0;
 pub const DS_BATTERY_LOW: u32 = 1;
@@ -134,6 +142,17 @@ pub struct DsEvent {
     pub data: [f64; 8],
     /// Message à montrer, en français, UTF-8.
     pub text: [u8; 256],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsDamage {
+    /// Réglage du vol en cours.
+    pub level: u32,
+    /// Pales par hélice.
+    pub blade_count: u32,
+    /// Fraction manquante par rotor, puis par pale. 1 : pale perdue.
+    pub blade_missing: [[f64; 4]; 4],
 }
 
 /// Depuis le départ, pauses exclues.
@@ -314,5 +333,6 @@ const _: () = {
     assert!(size_of::<DsEvent>() == 344);
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);
+    assert!(size_of::<DsDamage>() == 136);
     assert!(size_of::<DsRadioState>() == 452);
 };

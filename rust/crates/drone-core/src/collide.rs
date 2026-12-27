@@ -18,7 +18,8 @@ const MAX_STOPS: usize = 6;
 const MAX_EXITS: usize = 8;
 
 /// Rend `None` sans rien changer si aucun obstacle n'est à portée. `free` est le mouvement
-/// moyen du sous-pas sans contact, dans le monde.
+/// moyen du sous-pas sans contact, dans le monde. Sinon, le choc le plus fort et la somme des
+/// impulsions normales.
 pub(crate) fn advance(
     s: &mut State,
     p: &DroneParams,
@@ -26,7 +27,7 @@ pub(crate) fn advance(
     free: Motion,
     dt: f64,
     mut touches: Option<&mut Touches>,
-) -> Option<Option<Impact>> {
+) -> Option<(Option<Impact>, f64)> {
     // Marge pour le trajet et pour l'arc décrit par le bout du drone.
     let swing = free.spin.length() * part::reach(p);
     let room = 2.0 * SKIN + (free.velocity.length() + swing) * dt;
@@ -40,6 +41,7 @@ pub(crate) fn advance(
     }
     let inv_inertia = inertia(p).inverse();
     let mut strongest: Option<Impact> = None;
+    let mut impulse = 0.0;
     let mut motion = free;
     let mut left = dt;
     for _ in 0..MAX_STOPS {
@@ -61,6 +63,7 @@ pub(crate) fn advance(
             });
             (impact, push) =
                 contact::solve(&mut motion, &found, inv_mass, world_inertia, left, listener);
+            impulse += impact.map_or(0.0, |i| i.impulse);
             s.velocity = motion.velocity;
             s.set_omega_body(p, s.attitude.inverse() * motion.spin);
             motion.spin = middle_spin(s, p, motion.spin, left);
@@ -86,7 +89,7 @@ pub(crate) fn advance(
             break;
         }
     }
-    Some(strongest)
+    Some((strongest, impulse))
 }
 
 /// Rotation au milieu du trajet, à moment cinétique constant : sans elle, un drone qui

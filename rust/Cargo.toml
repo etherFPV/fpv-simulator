@@ -29,6 +29,7 @@ serde_json = "1"
 toml = "1"
 drone-bf-link = { path = "crates/drone-bf-link" }
 drone-core = { path = "crates/drone-core" }
+drone-damage = { path = "crates/drone-damage" }
 drone-course = { path = "crates/drone-course" }
 drone-params = { path = "crates/drone-params" }
 drone-radio = { path = "crates/drone-radio" }

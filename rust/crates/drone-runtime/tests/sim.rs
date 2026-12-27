@@ -1,7 +1,9 @@
 //! Règles de la boucle (section 6), sans Betaflight ni horloge.
 use drone_core::{Environment, State, World};
 use drone_params::DroneParams;
-use drone_runtime::{ARM_CHANNEL, Phase, Pose, Sim, SimConfig, TickInput, TickOutput};
+use drone_runtime::{
+    ARM_CHANNEL, DamageRefused, Level, Phase, Pose, Sim, SimConfig, TickInput, TickOutput,
+};
 use glam::{DQuat, DVec3, dvec3};
 
 fn config() -> SimConfig {
@@ -16,6 +18,7 @@ fn config() -> SimConfig {
             yaw: 0.5,
         },
         seed: 42,
+        damage: Level::Off,
     }
 }
 fn sticks(armed: bool) -> [u16; 16] {
@@ -243,4 +246,133 @@ fn an_impossible_environment_is_refused() {
             .is_err()
     );
     assert!(sim.set_environment(earth(), DVec3::X).is_ok());
+}
+
+/// Tombe sur le côté, à 10 m/s, moteurs arrêtés : deux hélices touchent.
+fn crash(sim: &mut Sim) {
+    let mut s = State::new(
+        sim.params(),
+        dvec3(0.0, 0.0, 1.0),
+        DQuat::from_rotation_x(std::f64::consts::FRAC_PI_2),
+    );
+    s.velocity = DVec3::NEG_Z * 10.0;
+    sim.set_state(s);
+    run(sim, &input(Some(0.0), false), 400);
+}
+/// Montée gagnée en 100 ms, gaz fixes, depuis un même état.
+fn climb(sim: &mut Sim) -> f64 {
+    let mut s = State::new(sim.params(), DVec3::Z * 50.0, DQuat::IDENTITY);
+    s.omega = [1500.0; 4];
+    sim.set_state(s);
+    run(sim, &input(Some(0.4), true), 100);
+    let v = sim.state().velocity.z;
+    run(sim, &input(Some(0.0), false), 1);
+    v
+}
+fn fragile(level: Level) -> Sim {
+    let mut c = config();
+    c.damage = level;
+    Sim::new(c)
+}
+
+#[test]
+fn a_crash_costs_thrust_until_the_next_respawn() {
+    let mut sim = fragile(Level::Simplified);
+    let whole = climb(&mut sim);
+    crash(&mut sim);
+    let left: Vec<f64> = (0..4).map(|r| sim.damage().thrust_left(r)).collect();
+    assert_eq!(left.iter().filter(|x| **x < 0.9).count(), 2, "{left:?}");
+    assert!(climb(&mut sim) < whole - 0.1);
+    sim.reset();
+    assert!((0..4).all(|r| sim.damage().thrust_left(r) == 1.0));
+    run(&mut sim, &input(Some(0.0), false), 3_000); // fin de la réapparition
+    assert_eq!(climb(&mut sim), whole);
+}
+
+/// Éteint, le module ne change rien, que le drone soit décrit ou non.
+#[test]
+fn without_damage_a_crash_changes_nothing() {
+    let mut sim = fragile(Level::Off);
+    let mut bare = config();
+    bare.params.damage = None;
+    let mut bare = Sim::new(bare);
+    for s in [&mut sim, &mut bare] {
+        crash(s);
+        climb(s);
+        assert!((0..4).all(|r| s.damage().thrust_left(r) == 1.0));
+    }
+    assert!(sim.checkpoint() == bare.checkpoint());
+}
+
+/// Reprise à n'importe quel pas d'un choc : la suite est la même.
+#[test]
+fn a_shock_survives_a_checkpoint() {
+    let mut sim = fragile(Level::Simplified);
+    let quiet = input(Some(0.0), false);
+    let mut s = State::new(sim.params(), DVec3::Z * 0.2, DQuat::from_rotation_x(1.4));
+    s.velocity = DVec3::NEG_Z * 6.0;
+    sim.set_state(s);
+    let mut points = vec![];
+    for _ in 0..60 {
+        points.push(sim.checkpoint());
+        run(&mut sim, &quiet, 1);
+    }
+    assert!((0..4).any(|r| sim.damage().thrust_left(r) < 1.0));
+    let end = sim.checkpoint();
+    for (k, point) in points.iter().enumerate() {
+        let mut again = fragile(Level::Off);
+        again.restore(point);
+        run(&mut again, &quiet, 60 - k);
+        assert!(again.checkpoint() == end, "reprise au pas {k}");
+    }
+}
+
+#[test]
+fn damage_orders_wait_for_a_safe_moment() {
+    let mut sim = fragile(Level::Simplified);
+    crash(&mut sim);
+    let hurt = sim.damage().thrust_left(0) + sim.damage().thrust_left(1);
+    assert!(hurt < 2.0);
+    run(&mut sim, &input(Some(0.0), true), 1);
+    assert_eq!(sim.set_damage(Level::Off), Err(DamageRefused::Armed));
+    assert_eq!(sim.repair(), Err(DamageRefused::Armed));
+    let mut s = *sim.state();
+    s.velocity = DVec3::X;
+    sim.set_state(s);
+    run(&mut sim, &input(Some(0.0), false), 1);
+    assert_eq!(sim.repair(), Err(DamageRefused::Moving));
+    run(&mut sim, &input(Some(0.0), false), 4_000);
+    // Le nouveau réglage attend la réapparition ; la réparation, non.
+    sim.set_damage(Level::Off).unwrap();
+    assert!(sim.damage().is_on());
+    sim.repair().unwrap();
+    assert_eq!(sim.damage().thrust_left(0), 1.0);
+    assert!(sim.damage().is_on());
+    sim.reset();
+    assert!(!sim.damage().is_on());
+
+    let mut c = config();
+    c.params.damage = None;
+    let mut bare = Sim::new(c);
+    assert_eq!(
+        bare.set_damage(Level::Simplified),
+        Err(DamageRefused::Undescribed)
+    );
+}
+
+/// Les modes de jeu comptent tout le choc, pas seulement son point le plus fort.
+#[test]
+fn the_step_reports_the_whole_impulse() {
+    let mut sim = fragile(Level::Off);
+    let mut s = State::new(sim.params(), DVec3::Z * 0.1, DQuat::IDENTITY);
+    s.velocity = DVec3::NEG_Z * 3.0;
+    sim.set_state(s);
+    let quiet = input(Some(0.0), false);
+    let total: f64 = (0..60).map(|_| sim.advance(&quiet).impulse).sum();
+    // Arrêt, rebond de 0,3 et poids pendant l'essai.
+    let expected = 0.7 * 3.0 * 1.3;
+    assert!(
+        (total / expected - 1.0).abs() < 0.15,
+        "{total} pour {expected}"
+    );
 }

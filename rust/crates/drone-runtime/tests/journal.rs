@@ -20,6 +20,7 @@ fn config() -> SimConfig {
             yaw: 0.1 + 0.2,
         },
         seed: 9,
+        damage: Level::Off,
     }
 }
 
@@ -141,4 +142,51 @@ fn a_different_physics_is_detected() {
     let moved = World::flat(-0.5);
     let mut r = Replay::new(&bytes, moved, WORLD_ID).unwrap();
     assert!(matches!(r.run_to_end(), Err(ReplayError::Diverged { .. })));
+}
+
+/// Les dégâts ne sont pas écrits : le rejeu les recalcule. Les demandes, si.
+#[test]
+fn a_flight_with_damage_is_replayed() {
+    let path = Dir::new("degats").0.join("vol.dsr");
+    let _ = std::fs::remove_file(&path);
+    let mut c = config();
+    c.damage = Level::Simplified;
+    let mut sim = Sim::new(c);
+    let turn = glam::DQuat::from_rotation_x(1.4);
+    sim.set_state(drone_core::State::new(sim.params(), DVec3::Z * 3.0, turn));
+    let (mut r, w) = Recorder::create(&path, &Header::new(sim.config(), WORLD_ID)).unwrap();
+    let mut worst = 1.0f64;
+    for k in 0..4_500 {
+        let command = match k {
+            2_500 => Some(SimCommand::Repair),
+            3_000 => Some(SimCommand::Damage(Level::Off)),
+            3_500 => Some(SimCommand::Reset),
+            _ => None,
+        };
+        if let Some(c) = command {
+            r.command(&c);
+            sim.apply(c);
+        }
+        let input = TickInput {
+            motors: Some([0.0; 4]),
+            rc: Some([1000; 16]),
+            estimated_tilt: None,
+        };
+        r.tick(&mut sim, &input);
+        sim.advance(&input);
+        worst = (0..4).fold(worst, |w, i| w.min(sim.damage().thrust_left(i)));
+    }
+    assert!(worst < 0.95, "{worst}");
+    assert!(!sim.damage().is_on());
+    drop(r);
+    w.finish().unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let mut replay = Replay::new(&bytes, WORLD, WORLD_ID).unwrap();
+    assert_eq!(replay.run_to_end(), Ok(4_500));
+    assert!(replay.sim().checkpoint() == sim.checkpoint());
+
+    let mut old = bytes;
+    old[7] = 1;
+    let e = Replay::new(&old, WORLD, WORLD_ID).err();
+    assert_eq!(e, Some(ReplayError::OtherVersion));
 }

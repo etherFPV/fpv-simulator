@@ -6,6 +6,7 @@
 use crate::sim::{CHECKPOINT_WORDS, Checkpoint, Pose, Sim, SimCommand, SimConfig};
 use crate::{TickInput, TickOutput};
 use drone_core::{Environment, MachCurve, World};
+use drone_damage::Level;
 use drone_params::{DroneParams, Table};
 use glam::DVec3;
 use serde_json::{Value, json};
@@ -18,7 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::thread::{JoinHandle, sleep};
 use std::time::Duration;
 
-const MAGIC: &[u8; 8] = b"DSVOL\0\0\x01";
+/// Version 2 : dégâts du drone, point de reprise de 256 mots.
+const MAGIC: &[u8; 8] = b"DSVOL\0\0\x02";
 const HEADER: u32 = 1;
 const TICKS: u32 = 2;
 const CHECKPOINT: u32 = 3;
@@ -43,6 +45,8 @@ const RESTARTED: u8 = 19;
 const ENVIRONMENT: u8 = 20;
 /// Milieu en cours au début du journal, imposé même drone armé.
 const FIRST_ENVIRONMENT: u8 = 21;
+const DAMAGE: u8 = 22;
+const REPAIR: u8 = 23;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
@@ -57,6 +61,7 @@ impl Header {
             // Texte : un nombre JSON perdrait des chiffres au-delà de 2^53.
             "seed": c.seed.to_string(),
             "world": world_id,
+            "damage": c.damage as u64,
         });
         Self(v.to_string().into_bytes())
     }
@@ -74,6 +79,7 @@ impl Header {
                 yaw: v["start"]["yaw"].as_f64()?,
             },
             seed: v["seed"].as_str()?.parse().ok()?,
+            damage: Level::from_index(v["damage"].as_u64()?)?,
         };
         Some((config, id.try_into().ok()?))
     }
@@ -319,6 +325,8 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
         SimCommand::Reset => out.push(RESET),
         SimCommand::Restarted => out.push(RESTARTED),
         SimCommand::Environment(e) => encode_environment(out, ENVIRONMENT, e),
+        SimCommand::Damage(level) => out.extend([DAMAGE, *level as u8]),
+        SimCommand::Repair => out.push(REPAIR),
     }
 }
 
@@ -332,6 +340,8 @@ fn encode_environment(out: &mut Vec<u8>, tag: u8, e: &(Environment, DVec3)) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReplayError {
     NotAReplay,
+    /// Écrit par une autre version du jeu.
+    OtherVersion,
     /// En-tête abîmé, ou écrit par une version incompatible.
     BadHeader,
     /// Ce vol a eu lieu dans un autre décor.
@@ -346,6 +356,10 @@ impl fmt::Display for ReplayError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotAReplay => write!(f, "Ce fichier n'est pas un journal de vol"),
+            Self::OtherVersion => write!(
+                f,
+                "Ce vol a été enregistré par une autre version du jeu : il ne peut plus être rejoué"
+            ),
             Self::BadHeader => write!(f, "Journal de vol illisible par cette version"),
             Self::OtherWorld => write!(f, "Ce vol a été enregistré dans un autre décor"),
             Self::Diverged { step } => write!(
@@ -369,7 +383,11 @@ pub struct Replay<'a> {
 
 impl<'a> Replay<'a> {
     pub fn new(bytes: &'a [u8], world: World, world_id: [u8; 32]) -> Result<Self, ReplayError> {
-        let mut blocks = bytes.strip_prefix(MAGIC).ok_or(ReplayError::NotAReplay)?;
+        let (name, version) = MAGIC.split_at(7);
+        let mut blocks = bytes.strip_prefix(name).ok_or(ReplayError::NotAReplay)?;
+        blocks = blocks
+            .strip_prefix(version)
+            .ok_or(ReplayError::OtherVersion)?;
         let Some((HEADER, header)) = next_block(&mut blocks) else {
             return Err(ReplayError::BadHeader);
         };
@@ -477,6 +495,11 @@ impl<'a> Replay<'a> {
             RESUME => SimCommand::Pause(false),
             RESET => SimCommand::Reset,
             RESTARTED => SimCommand::Restarted,
+            DAMAGE => {
+                let [level] = take(&mut self.ticks)?;
+                SimCommand::Damage(Level::from_index(level.into())?)
+            }
+            REPAIR => SimCommand::Repair,
             ENVIRONMENT | FIRST_ENVIRONMENT => {
                 let len = u32::from_le_bytes(take(&mut self.ticks)?) as usize;
                 let (text, rest) = self.ticks.split_at_checked(len)?;
@@ -532,6 +555,7 @@ mod tests {
                 yaw: 0.0,
             },
             seed: 1,
+            damage: Level::Off,
         })
     }
 
