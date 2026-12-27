@@ -151,3 +151,136 @@ fn a_map_reaching_too_far_is_refused() {
     triangle.instances[0].scale = 1e25;
     refused(triangle);
 }
+
+/// Change un fichier et refait les empreintes, comme quelqu'un qui connaît le format.
+fn forge(dir: &Path, name: &str, bytes: &[u8]) {
+    let hash = |bytes: &[u8]| blake3::hash(bytes).to_hex().to_string();
+    let read = |name: &str| fs::read(dir.join(name)).unwrap();
+    let map = || {
+        let hash = drone_course::map_hash(&read("decor.dscol"), &read("course.json"));
+        blake3::Hash::from_bytes(hash).to_hex().to_string()
+    };
+    let (old, old_map) = (hash(&read(name)), map());
+    fs::write(dir.join(name), bytes).unwrap();
+    edit_manifest(dir, &old, &hash(bytes));
+    if old_map != map() {
+        edit_manifest(dir, &old_map, &map());
+    }
+}
+
+fn edit_manifest(dir: &Path, from: &str, to: &str) {
+    let path = dir.join("manifest.json");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains(from), "{from}");
+    fs::write(&path, text.replace(from, to)).unwrap();
+}
+
+/// Des objets sans fin débordaient la pile pendant la recherche des zones trop denses.
+#[test]
+fn an_endless_decor_is_refused_without_a_crash() {
+    let dir = folder("sans-fin").join("a.dsmap");
+    package("a").write(&dir).unwrap();
+    let mut endless = scene();
+    endless.capsules.clear();
+    endless.meshes = vec![dscol::Mesh {
+        vertices: vec![[-1e38; 3], [1e38, 0.0, 1e38], [0.0, 1e38, 0.0]],
+        triangles: vec![[0, 1, 2]; 200],
+        triangle_materials: vec![0; 200],
+    }];
+    endless.instances = vec![dscol::Instance {
+        mesh: 0,
+        object_id: 5,
+        position: [0.0; 3],
+        rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+        scale: 1e300,
+    }];
+    forge(&dir, "decor.dscol", &endless.to_bytes());
+    let e = Package::read(&dir).unwrap_err().to_string();
+    assert!(e.contains("decor.dscol"), "{e}");
+}
+
+/// Ce que les empreintes des fichiers ne disent pas.
+#[test]
+fn a_well_signed_but_inconsistent_package_is_refused() {
+    let root = folder("incoherent");
+    type Break = fn(&Path);
+    let cases: [(&str, &str, Break); 6] = [
+        ("format", "format 2", |d| {
+            edit_manifest(d, "\"format\": 1", "\"format\": 2")
+        }),
+        ("carte", "empreinte de carte", |d| {
+            edit_manifest(d, "\"map_hash\": \"b3:", "\"map_hash\": \"b3:0")
+        }),
+        ("objets", "objects.json", |d| {
+            forge(d, "objects.json", br#"{"0000000000000006":"cable"}"#)
+        }),
+        ("version", "version", |d| {
+            edit_manifest(d, "\"1.0.0\",\n    \"name\"", "\"1.0\",\n    \"name\"")
+        }),
+        ("profil", "profil", |d| {
+            edit_manifest(d, "standard", "facile")
+        }),
+        ("apercu", "aperçu", |d| {
+            edit_manifest(d, "final", "preview")
+        }),
+    ];
+    for (name, word, break_it) in cases {
+        let dir = root.join(name);
+        package("a").write(&dir).unwrap();
+        break_it(&dir);
+        let e = Package::read(&dir).expect_err(name).to_string();
+        assert!(e.contains(word), "{name} : {e}");
+    }
+}
+
+#[test]
+fn a_giant_file_is_refused_before_reading() {
+    let dir = folder("geant").join("a.dsmap");
+    package("a").write(&dir).unwrap();
+    // Un fichier creux : rien n'est écrit sur le disque.
+    let giant = fs::File::create(dir.join("course.json")).unwrap();
+    giant.set_len(33 << 20).unwrap();
+    assert!(matches!(Package::read(&dir), Err(PackageError::TooBig(_))));
+}
+
+/// Le jeu peut lire pendant qu'un autre programme publie.
+#[test]
+fn a_reader_never_sees_half_a_package() {
+    let root = folder("moitie");
+    let package = package("a");
+    std::thread::scope(|s| {
+        let writer = s.spawn(|| {
+            for k in 0..20 {
+                package.write(&root.join(k.to_string())).unwrap();
+            }
+        });
+        let mut k = 0;
+        while !writer.is_finished() {
+            let dir = root.join(k.to_string());
+            if dir.exists() {
+                Package::read(&dir).unwrap();
+                k += 1;
+            }
+        }
+    });
+}
+
+#[test]
+fn leftovers_are_swept_but_never_a_write_in_progress() {
+    let root = folder("restes");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7_200);
+    let part = |name: &str| {
+        let dir = root.join(format!(".part-{name}"));
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("course.json"), "{}").unwrap();
+        fs::File::open(dir).unwrap()
+    };
+    part("mort").set_modified(old).unwrap();
+    part("recent");
+    let slow = part("lent");
+    slow.set_modified(old).unwrap();
+    slow.lock().unwrap();
+    package("a").write(&root.join("a.dsmap")).unwrap();
+    let left = |name: &str| root.join(format!(".part-{name}")).exists();
+    assert_eq!(["mort", "recent", "lent"].map(left), [false, true, true]);
+}
