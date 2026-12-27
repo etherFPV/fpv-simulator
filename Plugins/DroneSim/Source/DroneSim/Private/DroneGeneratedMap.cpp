@@ -268,26 +268,37 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	Shapes.Add(Component);
 }
 
-/** Un cylindre par segment. Les bouts arrondis du simulateur dépassent d'un rayon au plus. */
+/** Un cylindre par segment, et une boule aux bouts : le simulateur les arrondit. */
 void ADroneGeneratedMap::AddCables(const DsMap& Map)
 {
-	TMap<uint32, UInstancedStaticMeshComponent*> ByMaterial;
+	TMap<uint32, UInstancedStaticMeshComponent*> ByMaterial[2];
+	auto Find = [&](uint32 Material, bool bBall)
+	{
+		UInstancedStaticMeshComponent*& Rods = ByMaterial[bBall].FindOrAdd(Material);
+		if (!Rods)
+		{
+			Rods = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("%s%u"), bBall ? TEXT("Bouts") : TEXT("Cables"), Material));
+			Rods->SetupAttachment(RootComponent);
+			Rods->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, bBall ? TEXT("/Engine/BasicShapes/Sphere.Sphere") : TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+			Rods->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Dress(*Rods, Material);
+			Rods->RegisterComponent();
+			(bBall ? Balls : Cylinders).Add(Rods);
+		}
+		return Rods;
+	};
 	for (uint32 i = 0; i < Map.capsule_count; ++i)
 	{
 		const DsCapsule& One = Map.capsules[i];
-		UInstancedStaticMeshComponent*& Rods = ByMaterial.FindOrAdd(One.material);
-		if (!Rods)
-		{
-			Rods = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Cables%u"), One.material));
-			Rods->SetupAttachment(RootComponent);
-			Rods->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
-			Rods->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-			Dress(*Rods, One.material);
-			Rods->RegisterComponent();
-		}
 		const FVector A = DroneSim::ToUnreal(One.ends_m[0]), B = DroneSim::ToUnreal(One.ends_m[1]);
 		const FQuat Turn = FQuat::FindBetweenVectors(FVector::UpVector, B - A);
-		Rods->AddInstance(FTransform(Turn, (A + B) / 2, FVector(2 * One.radius_m, 2 * One.radius_m, (B - A).Size() / 100)), true);
+		Find(One.material, false)->AddInstance(FTransform(Turn, (A + B) / 2, FVector(2 * One.radius_m, 2 * One.radius_m, (B - A).Size() / 100)), true);
+		// Un câble de moins de 2 cm de rayon dépasse trop peu pour que cela se voie.
+		if (One.radius_m > 0.02)
+		{
+			Find(One.material, true)->AddInstance(FTransform(FQuat::Identity, A, FVector(2 * One.radius_m)), true);
+			Find(One.material, true)->AddInstance(FTransform(FQuat::Identity, B, FVector(2 * One.radius_m)), true);
+		}
 		Scenery += A;
 		Scenery += B;
 	}
@@ -432,11 +443,21 @@ double ADroneGeneratedMap::DistanceToSurface(const FVector& Point) const
 			Best = FMath::Min(Best, FVector::Dist(Point, Nearest));
 		}
 	}
-	for (uint32 i = 0; Package && i < View.map.capsule_count; ++i)
+	// Ce qui est affiché, et non la capsule du simulateur : formes de base de 1 m, étirées par leur échelle.
+	for (const TArray<TObjectPtr<UInstancedStaticMeshComponent>>* Kind : { &Cylinders, &Balls })
 	{
-		const DsCapsule& One = View.map.capsules[i];
-		const double ToAxis = FMath::PointDistToSegment(Point, DroneSim::ToUnreal(One.ends_m[0]), DroneSim::ToUnreal(One.ends_m[1]));
-		Best = FMath::Min(Best, FMath::Abs(ToAxis - 100 * One.radius_m));
+		for (const UInstancedStaticMeshComponent* Rods : *Kind)
+		{
+			for (int32 i = 0; i < Rods->GetInstanceCount(); ++i)
+			{
+				FTransform Place;
+				Rods->GetInstanceTransform(i, Place, true);
+				const FVector Local = Place.InverseTransformPositionNoScale(Point), Half = 50 * Place.GetScale3D();
+				const double Side = Local.Size2D() - Half.X, End = FMath::Abs(Local.Z) - Half.Z;
+				const double Out = Kind == &Balls ? Local.Size() - Half.X : FMath::Max(Side, End) > 0 ? FVector2D(FMath::Max(Side, 0.0), FMath::Max(End, 0.0)).Size() : FMath::Max(Side, End);
+				Best = FMath::Min(Best, FMath::Abs(Out));
+			}
+		}
 	}
 	return Best;
 }

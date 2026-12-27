@@ -147,6 +147,13 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
 			Map->Load(One.Id, Catalog);
 			TestTrue(*(One.Id + Map->GetError()), Map->GetView() && One.Id == UTF8_TO_TCHAR(Map->GetView()->content_id));
+			// Le bout arrondi d'un poteau, touché par le simulateur, se voit aussi.
+			for (uint32 i = 0; Map->GetView() && i < Map->GetView()->map.capsule_count; ++i)
+			{
+				const DsCapsule& Rod = Map->GetView()->map.capsules[i];
+				const double Gap = Map->DistanceToSurface(DroneSim::ToUnreal(Rod.ends_m[0]) + FVector(0, 0, 100 * Rod.radius_m));
+				TestTrue(FString::Printf(TEXT("%s, bout %u invisible à %.1f cm"), *One.Id, i, Gap), Gap <= 5);
+			}
 			Map->Destroy();
 		}
 	}
