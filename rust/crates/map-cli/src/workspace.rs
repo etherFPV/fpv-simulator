@@ -1,10 +1,13 @@
 //! Dossier de travail : cartes, paquets publiés, cartes générées.
 use doc_store::{Store, StoreError};
+use drone_params::DroneParams;
+use map_check::{Checked, Drone, check};
 use map_core::{
     Build, Code, Conflict, Document, ENGINE, Listed, MapError, Profile, Quality, build,
     confirm_overrides, list_objects,
 };
-use map_format::{Origin, Package, PackageError, is_version};
+use map_format::{Level, Origin, Package, PackageError, Report, is_version};
+use map_render::{default_views, sheet};
 use std::path::{Path, PathBuf};
 use std::{fmt, fs};
 
@@ -147,6 +150,28 @@ impl Workspace {
         Ok(list_objects(&self.get(id, rev)?.1)?)
     }
 
+    /// Contrôle le parcours d'une révision pour ce drone.
+    pub fn check(
+        &self,
+        id: &str,
+        rev: Option<u32>,
+        drone: &DroneParams,
+    ) -> Result<(u32, Document, Build, Checked)> {
+        let (rev, document) = self.get(id, rev)?;
+        let build = build(&document, Quality::Final)?;
+        let checked = judged(&document, &build, drone)?;
+        Ok((rev, document, build, checked))
+    }
+
+    /// Planche PNG : plan, coupe, vue inclinée et vue du pilote.
+    pub fn render(&self, id: &str, rev: Option<u32>, drone: &DroneParams) -> Result<Vec<u8>> {
+        let (rev, document, build, checked) = self.check(id, rev, drone)?;
+        let title = format!("{id}@{rev} {}", build.id);
+        let views = default_views(&build, &checked);
+        let image = sheet(&document, &build, &checked, &views, &title);
+        image.map_err(|e| Refusal::new("INVALID_OP", e.to_string()))
+    }
+
     /// Génère une révision.
     pub fn generate(&self, id: &str, rev: Option<u32>, quality: Quality) -> Result<Generated> {
         let (_, document) = self.get(id, rev)?;
@@ -154,7 +179,7 @@ impl Workspace {
         let build = build(&document, quality)?;
         let cache = own_folder(self.maps.join(".cache"))?;
         let dir = cache.join(format!("{}.dsmap", build.id));
-        let package = package(&document, &build, None, None)?;
+        let package = package(&document, &build, None, None, None)?;
         match package.write(&dir) {
             // Même identifiant, donc même contenu attendu : celui-ci est abîmé, on le refait.
             Err(PackageError::VersionExists(_)) => {
@@ -171,13 +196,15 @@ impl Workspace {
     }
 
     /// Publie la dernière révision, si `build_id` est bien sa génération finale. Avec une
-    /// extension, le paquet porte son nom, au lieu de `local`.
+    /// extension, le paquet porte son nom, au lieu de `local`. Avec un drone, le parcours est
+    /// contrôlé et une erreur arrête tout ; sans, le paquet se dit « non contrôlé ».
     pub fn publish(
         &self,
         id: &str,
         build_id: &str,
         version: &str,
         extension: Option<&str>,
+        drone: Option<&DroneParams>,
     ) -> Result<PathBuf> {
         if let Some(name) = extension {
             content_id::check_extension(name)
@@ -202,9 +229,14 @@ impl Workspace {
             let message = format!("retouche {} : {} : {}", c.id, c.target, c.reason);
             return Err(Refusal::new("CONFLICT", message));
         }
+        let report = drone.map(|p| judged(&document, &last, p)).transpose()?;
+        let report = report.map(|c| c.report);
+        if let Some(r) = report.as_ref().filter(|r| !r.passed()) {
+            return Err(Refusal::new("VALIDATION_FAILED", errors(r)));
+        }
         let dir = own_folder(self.maps.join(id).join("published"))?;
         let dir = dir.join(format!("{version}.dsmap"));
-        package(&document, &last, Some(version), extension)?.write(&dir)?;
+        package(&document, &last, Some(version), extension, report)?.write(&dir)?;
         Ok(dir)
     }
 }
@@ -238,6 +270,7 @@ fn package(
     b: &Build,
     version: Option<&str>,
     extension: Option<&str>,
+    report: Option<Report>,
 ) -> Result<Package> {
     let extension = extension.unwrap_or(content_id::LOCAL);
     let origin = Origin {
@@ -254,7 +287,27 @@ fn package(
         .into(),
         seed: d.seed,
     };
-    Ok(Package::new(origin, &b.scene, &b.course, &b.objects)?)
+    Ok(match report {
+        Some(r) => Package::validated(origin, &b.scene, &b.course, &b.objects, r)?,
+        None => Package::new(origin, &b.scene, &b.course, &b.objects)?,
+    })
+}
+
+fn judged(document: &Document, build: &Build, drone: &DroneParams) -> Result<Checked> {
+    let drone = Drone::new(drone).map_err(|e| Refusal::new("INVALID_OP", e.to_string()))?;
+    Ok(check(document, build, &drone))
+}
+
+/// Une erreur par ligne : objet, endroit, valeur mesurée et permise.
+fn errors(report: &Report) -> String {
+    let errors = report.problems.iter().filter(|p| p.level == Level::Error);
+    let line = |p: &map_format::Problem| {
+        let ([x, y, z], unit) = (p.position_m, &p.unit);
+        let (measured, allowed) = (p.measured, p.allowed);
+        let (object, message) = (&p.object, &p.message);
+        format!("\n  {object} en {x} {y} {z} : {measured} {unit} pour {allowed} : {message}")
+    };
+    format!("parcours refusé{}", errors.map(line).collect::<String>())
 }
 
 /// Terrain plat, sans portique.

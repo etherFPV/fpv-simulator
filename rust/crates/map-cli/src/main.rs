@@ -1,6 +1,7 @@
 //! Commande `drone-map`.
 mod workspace;
 
+use drone_params::DroneParams;
 use map_core::Quality;
 use map_format::{Package, Status};
 use std::path::{Path, PathBuf};
@@ -17,8 +18,15 @@ drone-map <commande>
   objects ID [--rev N]               objets du décor à retoucher : clé, empreinte, position
   engine-update ID --base N          passe la carte au générateur installé
   generate ID [--rev N] [--apercu]   affiche l'identifiant et le dossier de la carte générée
-  publish ID VERSION --build B [--extension E]
+  check ID --drone FICHIER [--rev N]
+                                     contrôle le parcours pour ce drone (physics.toml) et affiche le
+                                     rapport ; en échec si le parcours est refusé
+  render ID SORTIE.png --drone FICHIER [--rev N]
+                                     dessine le plan, une coupe et deux vues, avec le tracé et les
+                                     problèmes
+  publish ID VERSION --build B [--drone FICHIER] [--extension E]
                                      publie la dernière révision, déjà générée en version finale ;
+                                     contrôlée pour ce drone, sinon marquée « non contrôlée » ;
                                      pour l'extension E, sinon pour cette machine (local)
   verify DOSSIER                     contrôle un paquet
 
@@ -34,6 +42,7 @@ struct Args {
     base: Option<u32>,
     build: Option<String>,
     extension: Option<String>,
+    drone: Option<PathBuf>,
     workspace: Option<PathBuf>,
     why: String,
     preview: bool,
@@ -66,6 +75,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
             "--base" => a.base = Some(number()?),
             "--build" => a.build = Some(value),
             "--extension" => a.extension = Some(value),
+            "--drone" => a.drone = Some(value.into()),
             "--workspace" => a.workspace = Some(value.into()),
             "--motif" => a.why = value,
             _ => return Err(usage(format!("option inconnue : {word}"))),
@@ -87,6 +97,12 @@ fn text(path: &str) -> Result<String, Refusal> {
     std::fs::read_to_string(path).map_err(|e| Refusal::new("IO", format!("{path} : {e}")))
 }
 
+fn drone(path: &Path) -> Result<DroneParams, Refusal> {
+    let bad = |e: String| Refusal::new("INVALID_OP", format!("{} : {e}", path.display()));
+    let text = std::fs::read_to_string(path).map_err(|e| bad(e.to_string()))?;
+    DroneParams::from_toml(&text).map_err(|e| bad(e.to_string()))
+}
+
 /// Une option ignorée en silence ferait croire qu'elle a servi.
 fn check_options(a: &Args) -> Result<(), Refusal> {
     let command = a.words.first().map_or("", String::as_str);
@@ -95,7 +111,8 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "get" | "objects" => &["--rev"],
         "put" | "engine-update" => &["--base", "--motif"],
         "generate" => &["--rev", "--apercu"],
-        "publish" => &["--build", "--extension"],
+        "check" | "render" => &["--rev", "--drone"],
+        "publish" => &["--build", "--extension", "--drone"],
         _ => &[],
     };
     let useless = |o: &&String| *o != "--workspace" && !allowed.contains(&o.as_str());
@@ -105,28 +122,40 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
     }
 }
 
+fn status(p: &Package) -> String {
+    match (p.status, &p.report) {
+        (Status::Validated, Some(r)) => {
+            let warnings = r.problems.len();
+            let drone = &r.drone.id;
+            format!("parcours contrôlé pour {drone}, drone non calé, {warnings} avertissements")
+        }
+        _ => "parcours non contrôlé".into(),
+    }
+}
+
 /// Rend le texte à afficher.
 fn run(a: &Args) -> Result<String, Refusal> {
     check_options(a)?;
     let words: Vec<_> = a.words.iter().map(String::as_str).collect();
     if let ["verify", dir] = words[..] {
         let p = Package::read(Path::new(dir))?;
-        let status = match (p.status, &p.report) {
-            (Status::Validated, Some(r)) => format!("parcours contrôlé pour {}", r.drone.id),
-            _ => "parcours non contrôlé".into(),
-        };
         let version = p.origin.version.as_deref().unwrap_or("non publiée");
         return Ok(format!(
-            "{} {version} : paquet intact, {} objets, {} passages par tour, {status}\n",
+            "{} {version} : paquet intact, {} objets, {} passages par tour, {}\n",
             p.origin.content_id,
             p.objects.len(),
-            p.course.passes.len()
+            p.course.passes.len(),
+            status(&p)
         ));
     }
     let open = || Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?);
     let base = || {
         a.base
             .ok_or_else(|| usage("--base N : révision de départ obligatoire"))
+    };
+    let wanted = || {
+        let missing = || usage("--drone FICHIER : fiche du drone obligatoire");
+        drone(a.drone.as_deref().ok_or_else(missing)?)
     };
     Ok(match words[..] {
         ["create", id] => format!("{}\n", open()?.create(id, None, &a.why)?),
@@ -160,13 +189,32 @@ fn run(a: &Args) -> Result<String, Refusal> {
                     c.id, c.target, c.reason
                 );
             }
+            eprintln!("parcours non contrôlé : voir drone-map check");
             format!("{}\t{}\n", made.id, made.dir.display())
+        }
+        ["check", id] => {
+            let report = open()?.check(id, a.rev, &wanted()?)?.3.report;
+            let text = serde_json::to_string_pretty(&report);
+            let text = text.map_err(|e| Refusal::new("IO", e.to_string()))?;
+            if !report.passed() {
+                // Le rapport d'abord : l'échec ne doit pas le cacher.
+                println!("{text}");
+                return Err(Refusal::new("VALIDATION_FAILED", "parcours refusé"));
+            }
+            format!("{text}\n")
+        }
+        ["render", id, file] => {
+            let image = open()?.render(id, a.rev, &wanted()?)?;
+            std::fs::write(file, image).map_err(|e| Refusal::new("IO", format!("{file} : {e}")))?;
+            format!("{file}\n")
         }
         ["publish", id, version] => {
             let build = a.build.as_deref();
             let build = build.ok_or_else(|| usage("--build B : résultat de generate"))?;
             let extension = a.extension.as_deref();
-            let dir = open()?.publish(id, build, version, extension)?;
+            let drone = a.drone.as_deref().map(drone).transpose()?;
+            let dir = open()?.publish(id, build, version, extension, drone.as_ref())?;
+            eprintln!("{}", status(&Package::read(&dir)?));
             format!("{}\n", dir.display())
         }
         [] | ["help"] => format!("{HELP}\n"),
