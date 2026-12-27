@@ -81,6 +81,7 @@ case "${1:-}" in
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
+    grep -aq 'DRONESIM_DEGAT' "$J/journal.txt" || { echo "ÉCHEC : le mur n'a rien abîmé, voir $J" >&2; exit 1; }
     ;;
   essai-carte)
     J="$RACINE/travail/unreal-carte"

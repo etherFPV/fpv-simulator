@@ -58,9 +58,10 @@
 ### Tâche 5 : API C version 5 et Unreal
 `set_damage`, `repair`, `get_damage`, `DS_EVENT_DAMAGE`. Dans Unreal : réglage simplifié par défaut en vol libre, message après un choc, pale perdue cachée.
 - [x] `tests/essai.c` : tailles, refus, événement reçu après un choc.
-- [ ] `scripts/unreal.sh essai` : choc, pale cachée, puis réapparition à neuf.
+- [x] `scripts/unreal.sh essai` : le mur touché à 4,8 m/s abîme les deux hélices avant. La réapparition à neuf est vérifiée par `essai.c vol`.
 
 Décision : le jeu ne montre pas encore de modèle 3D du drone, seulement la vue du pilote. Il n'y a donc pas de pale à cacher ; ce point attend ce modèle. `get_damage` donne déjà l'état de chaque pale.
 
 ### Fin
-- [ ] Coût mesuré, `scripts/verifier.sh complet`, une relecture indépendante, demande de fusion.
+- [x] Coût mesuré, `Sim::advance` en version optimisée, 600 chutes avec et sans dégâts : moins de 0,1 µs d'écart, dans le bruit de la mesure (médiane 1,7 µs, p99 4,7 µs pendant les chocs).
+- [ ] `scripts/verifier.sh complet`, une relecture indépendante, demande de fusion.
