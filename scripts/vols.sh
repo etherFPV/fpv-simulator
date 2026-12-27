@@ -22,7 +22,20 @@ parcours() {
   timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --dossier "$DOSSIER/$nom" \
     >"$DOSSIER/$nom.txt" 2>&1
 }
+# Drone composé par l'atelier : deux vols à la suite, donc plus long. Son dossier de travail est
+# refusé dans un dépôt.
+atelier() {
+  local dossier code=0
+  dossier="$(mktemp -d)"
+  local hangar=("$(dirname "$PROGRAMME")/drone-hangar" --workspace "$dossier")
+  { "${hangar[@]}" create essai --from generic-5in &&
+    timeout 200 "${hangar[@]}" validate essai --headless "$PROGRAMME"; } \
+    >"$DOSSIER/atelier.txt" 2>&1 || code=$?
+  rm -rf "$dossier"
+  return "$code"
+}
 declare -A PID
+atelier & PID[atelier]=$!
 parcours anneau maps/tests/anneau-10.json & PID[anneau]=$!
 parcours maison maps/tests/maison-controle.json --drone "$DRONES"/whoop-65-1s/physics.toml \
   --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[maison]=$!

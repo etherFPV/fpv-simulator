@@ -95,8 +95,67 @@ impl Flight {
         );
     }
 
+    /// Une seconde de plein gaz, manches au centre, puis arrêt en stationnaire.
+    pub fn full_throttle(&mut self) {
+        let low = self.start + DVec3::Z * 5.0;
+        self.orders.set(Order::Hold(low));
+        self.wait(30.0, |s| {
+            s.poses[7].position.distance(low) < 0.3 && s.poses[7].velocity.length() < 0.2
+        });
+        self.orders.set(Order::Acro {
+            sticks: [0.0; 3],
+            throttle: 1.0,
+        });
+        let mut tilt: f64 = 0.0;
+        let end = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < end {
+            sleep(Duration::from_millis(1));
+            let up = self.last().poses[7].attitude * DVec3::Z;
+            tilt = tilt.max(up.z.clamp(-1.0, 1.0).acos().to_degrees());
+        }
+        let released = Instant::now();
+        // Lancé vers le haut, il monte encore : le point à tenir est celui où il cesse de monter.
+        self.orders.set(Order::Acro {
+            sticks: [0.0; 3],
+            throttle: 0.0,
+        });
+        let stopped = self.wait(10.0, |s| s.poses[7].velocity.z < 0.5);
+        let target = self.last().poses[7].position;
+        self.orders.set(Order::Hold(target));
+        let left = 10.0 - released.elapsed().as_secs_f64();
+        let held = self.wait(left, |s| {
+            s.poses[7].position.distance(target) < 0.3 && s.poses[7].velocity.length() < 0.2
+        });
+        let climbed = target.z - low.z;
+        self.check(
+            "Plein gaz, 1 s",
+            tilt < 15.0 && stopped.is_some() && held.is_some(),
+            format!(
+                "inclinaison {tilt:.1}° au plus, monté de {climbed:.0} m, tenu {:.1} s après",
+                released.elapsed().as_secs_f64()
+            ),
+        );
+    }
+
+    /// Stationnaire de 5 s, batterie entamée.
+    pub fn hold_on_low_battery(&mut self) {
+        let ok = self.take_off(5.0);
+        let target = self.start + DVec3::Z * 5.0;
+        let mut worst: f64 = 0.0;
+        let end = Instant::now() + Duration::from_secs(5);
+        while ok && Instant::now() < end {
+            sleep(Duration::from_millis(5));
+            worst = worst.max(self.last().poses[7].position.distance(target));
+        }
+        self.check(
+            "Stationnaire de 5 s, batterie à 25 %",
+            ok && worst < 0.3,
+            format!("écart {worst:.2} m au plus"),
+        );
+    }
+
     /// Taux de rotation obtenu, en Acro, sur chaque axe et dans chaque sens.
-    pub fn rates(&mut self) {
+    pub fn rates(&mut self, tolerance: f64) {
         let high = self.start + DVec3::Z * 40.0;
         self.orders.set(Order::Hold(high));
         self.wait(20.0, |s| s.poses[7].position.distance(high) < 1.0);
@@ -119,7 +178,7 @@ impl Flight {
                 let wanted = self.rates.requested(k, stick);
                 self.check(
                     &format!("{name} {stick:+}"),
-                    (rate / wanted - 1.0).abs() < 0.05,
+                    (rate / wanted - 1.0).abs() < tolerance,
                     format!("{rate:.0} °/s pour {wanted:.0} demandés"),
                 );
                 self.orders.set(Order::Hold(high));

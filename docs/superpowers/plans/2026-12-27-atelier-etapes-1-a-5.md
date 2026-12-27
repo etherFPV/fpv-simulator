@@ -215,9 +215,9 @@ Limites de la section 7, sans changement.
 ### Tâche C1 : réglages Betaflight de départ
 `drone-calc/src/betaflight.rs` : `pub fn settings(a: &Assembly, p: &Physics) -> String;`
 - Bloc requis identique à celui des fiches livrées, puis PID : valeurs d'usine de Betaflight 2026.12.2, lues avec `get` et notées avec leur source, multipliées par l'autorité du 5 pouces livré sur celle du montage (`poussée max × bras / inertie`, par axe), borné entre 0,7 et 1,3. Référence et règle : `suppose`. Ralenti d'usine, filtres d'usine : SITL n'a ni filtre RPM ni notch dynamique.
-- [ ] `required_block_is_shared` : bloc requis égal, ligne à ligne, à celui des trois `betaflight.txt` livrés. Échoue si l'un évolue seul.
-- [ ] `gains_stay_in_bounds` : autorité divisée par 10 puis multipliée par 10 → facteurs 1,3 et 0,7. Autorité égale → valeurs d'usine.
-- [ ] `yaw_direction` : sens des hélices inversé → `yaw_motors_reversed` et `spin` changent ensemble.
+- [x] `required_block_is_shared` : bloc requis égal, ligne à ligne, à celui des trois `betaflight.txt` livrés. Échoue si l'un évolue seul.
+- [x] `gains_stay_in_bounds` : autorité divisée par 10 puis multipliée par 10 → facteurs 1,3 et 0,7. Autorité égale → valeurs d'usine.
+- [x] `yaw_direction` : sens des hélices inversé → `yaw_motors_reversed` et `spin` changent ensemble.
 ### Tâche C2 : `drone-hangar build ID`
 Écrit `built/<id>/{physics.toml, betaflight.txt, report.json}` : dossier temporaire, puis renommage. Refus : l'ancien dossier reste intact, code 1.
 ```json
@@ -226,10 +226,10 @@ Limites de la section 7, sans changement.
   "mass_kg": {"v":0,"src":"…","sigma":0}, "cells": 6, "thrust_to_weight": {}, "max_current_a": {}, "hover_throttle": {},
   "endurance_s": {"hover":{"p05":0,"p50":0,"p95":0}}, "refusals": [], "warnings": [], "fields": [], "constants": [] }
 ```
-- [ ] `same_sheet_same_bytes` : deux productions, trois fichiers identiques à l'octet.
-- [ ] `built_file_is_accepted` : `DroneParams::from_toml` lit le fichier ; un chiffre changé à la main → refus d'empreinte.
-- [ ] `refused_build_keeps_the_last_one` : hélices trop petites → ancien dossier inchangé.
-- [ ] `never_calibrated` : aucun montage, même avec toutes ses valeurs publiées, ne donne `calibrated: true`.
+- [x] `same_sheet_same_bytes` : deux productions, trois fichiers identiques à l'octet.
+- [x] `built_file_is_accepted` : `DroneParams::from_toml` lit le fichier ; un chiffre changé à la main → refus d'empreinte.
+- [x] `refused_build_keeps_the_last_one` : hélices trop petites → ancien dossier inchangé.
+- [x] `never_calibrated` : aucun montage, même avec toutes ses valeurs publiées, ne donne `calibrated: true`.
 ### Tâche C3 : vol automatique
 `drone-headless complet --drone F --reglages F --dossier D` : `vol`, puis plein gaz, puis batterie faible. `drone-hangar validate ID [--headless PROGRAMME]` produit, lance cette commande par `scripts/isoler.sh`, et écrit `validation.json` avec les empreintes de la fiche et des réglages.
 
@@ -240,11 +240,12 @@ Limites de la section 7, sans changement.
 | Batterie à 25 % de charge | Stationnaire de 5 s à 0,3 m, taux à 10 % [Supposé] |
 
 Batterie entamée sans toucher `drone-runtime` : capacité × 0,25 et tension à vide `E'(s) = E(0,25·s)`, exactement équivalentes.
-- [ ] `quarter_battery_is_equivalent` : même tension et même courant qu'une batterie complète à `soc` 0,25, à 10⁻⁹ près, pendant 30 s.
-- [ ] `stale_validation` : pièce changée après la validation → `level` revient à `calcule`. Échoue si l'étiquette survit.
-- [ ] `failed_flight` : faux `drone-headless` qui rend 1 → pas de `validation.json`, code 1.
-- [ ] `scripts/vols.sh` : un vol `complet` de `generic-5in`, dans un dossier de travail temporaire.
+- [x] `quarter_battery_is_equivalent` : même tension et même courant qu'une batterie complète à `soc` 0,25, à 10⁻⁹ près, pendant 30 s.
+- [x] `stale_validation` : pièce changée après la validation → `level` revient à `calcule`. Échoue si l'étiquette survit.
+- [x] `failed_flight` : faux `drone-headless` qui rend 1 → pas de `validation.json`, code 1.
+- [x] `scripts/vols.sh` : un vol `complet` de `generic-5in`, dans un dossier de travail temporaire.
 - **Fin du lot** : `scripts/verifier.sh complet` sous 300 s, avec la ligne « ✔ atelier ». Hors budget : retirer du doublon dans `vols.sh`, pas de seuil changé.
+- **Choix faits en codant** : `settings(&DroneParams)`. Bloc requis lu dans le `betaflight.txt` du 5 pouces livré, donc jamais recopié. Tous les gains suivent le même facteur (P, I, D, D max, anticipation), réglages simplifiés coupés ; en lacet, couple des hélices à la place de poussée × bras. `report.json` : le même rapport que `report --json`, avec sa partie `flight`, et non la forme à plat ci-dessus. `level` : `calcule` ou `verifie_simulation` ; la preuve cite aussi la version du noyau, et un vol raté retire la précédente. Un dossier `built/<id>` est remplacé par deux renommages : un arrêt brutal entre les deux laisse l'ancien sous `built/<id>.old.*`. **Plein gaz** : après 1 s, le drone lancé monte encore ; le point à tenir est celui où il cesse de monter, et les 10 s partent de la fin du plein gaz. `vols.sh` : vol `atelier` de 134 s, en parallèle des autres.
 ## Lot D : deux premiers modèles (étape 4)
 - [ ] **D1, drone TII, public** : `tii-5in`, pièces dans `hangar-cli/catalog/`, source citée, `NOTICE` complété. Masse 870 g, moteurs 33,8 g, batterie 222 g, diagonale 215 mm publiés ; ordinateur, caméras et cage en charges `suppose`.
 - [ ] **D2, 5 pouces du commerce, local** : fiche et pièces au nom réel dans le catalogue local. 436 g sans batterie. Côté public, `generic-5in` reste rond et `suppose`, sans nom ni source nommée.
