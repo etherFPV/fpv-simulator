@@ -71,6 +71,9 @@ Pour une ruine, deux options de plus :
 - `broken` : part des dalles trouées et des murs pleins de façade qui ont un bord irrégulier. L'escalier et les puits gardent un trou net.
 - `collapses` : angles effondrés, 4 au plus. `corner` vaut `south_west`, `south_east`, `north_west` ou `north_east`, avant rotation du bâtiment. La travée d'angle perd l'étage `floor` et ceux du dessus, puis un étage de moins par travée en s'éloignant. Un pan de dalle incliné repose sur chaque terrasse pleine.
 
+  Une cloison appartient à la travée de l'ouest ou du sud et tombe avec elle : après un effondrement à l'ouest ou au sud, l'intérieur des travées voisines est à découvert ; à l'est ou au nord, leurs cloisons restent.
+- `walls` : `plaster` (enduit, par défaut) ou `brick`.
+
 Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôle dit si un parcours est volable.
 
 ## Ce que vaut un rapport de contrôle
