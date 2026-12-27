@@ -74,6 +74,7 @@ pub fn ranges(subject: &str) -> &'static [Range] {
                     r("openings", 0.0, 1.0),
                     r("holes", 0.0, 1.0),
                     r("partitions", 0.0, 1.0),
+                    r("broken", 0.0, 1.0),
                     r("props", 0.0, 1.0),
                 ]
             }

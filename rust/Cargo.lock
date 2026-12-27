@@ -285,6 +285,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "drone-profile"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "content-id",
+ "doc-store",
+ "glam",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "drone-radio"
 version = "0.1.0"
 dependencies = [

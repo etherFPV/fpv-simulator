@@ -1,5 +1,7 @@
 # Erreur de rotation face aux vrais vols : enquête
 
+Suite : `2026-12-27-separation-des-causes.md` (soufflerie, essai des causes une par une).
+
 **En bref**
 - **Établi** : l'erreur est surtout lente. Sous 2 Hz se trouvent 70 % de l'erreur au carré en roulis, 66 % en tangage, 50 % en lacet. Le modèle prévoit des couples presque constants que le vrai drone n'a pas.
 - **Établi en tangage, sur les vols de calage** : le moment qui manque au modèle dépend de l'avance de l'hélice. Rapporté à ΣΩ·v, il est divisé par trois environ quand l'air traverse vite l'hélice, et il monte quand le drone descend ou glisse à plat. Notre kM est constant.
