@@ -6,10 +6,12 @@ Suite de `2026-12-27-erreur-de-rotation.md`. Plan : `docs/superpowers/plans/2026
 
 ## En bref
 - **Aucune cause n'est confirmée selon la règle fixée d'avance. Aucune loi n'est donc essayée, et la physique ne change pas.**
-- **Soufflerie** (NASA, trois drones) : sur un quadrimoteur, l'hélice seule donne 59 à 76 % du moment qui cabre, l'assemblage 34 à 42 %. Le châssis seul n'est pas la cause principale : **réfuté**.
-- **Vols de calage** : ni la direction du vol, ni la force axiale ne montrent la gêne attendue des hélices arrière. Sous cette forme, elle est **réfutée** sur ces vols ; sa part en soufflerie reste **non tranchée**.
+- **Soufflerie** (NASA, trois drones) : sur un quadrimoteur, l'hélice seule donne 59 à 76 % du moment qui cabre, l'assemblage 34 à 42 %. Le châssis seul n'est pas la cause principale en vol ordinaire : **réfuté**. En piqué rapide, son moment égale presque celui des hélices.
+- **Gêne des hélices arrière** : **non tranchée**, en soufflerie comme en vol. Les vols réfutent seulement une transposition directe de l'effet de direction mesuré en soufflerie.
 - **Sens des hélices** : même signe sur les deux montages pilotés, mais valeur 2 à 8 fois celle de la soufflerie et différente de 35 % entre montages : **non tranché**. C'est la piste la plus utile à poursuivre.
-- **Inertie** : la mesure dépasse le calcul par les pièces de 38 à 46 % : **accord réfuté**. **Traînée λ** : **non tranché**.
+- **Inertie** : la mesure dépasse de 9 à 16 % le **haut** de la fourchette calculée par les pièces, et de 38 à 46 % son milieu. **Traînée λ** : **non tranché**.
+
+**Corrigé le 28/12/2026 après une relecture indépendante** : force axiale, direction, inertie et châssis. Les mesures, les seuils et la décision de ne rien corriger n'ont pas changé.
 
 ## Protocole, écrit et enregistré avant toute mesure
 Vols : les 24 vols de **calage** TII seulement, dans un dossier de liens qui ne contient pas les autres. `--control` n'est pas lancé.
@@ -113,7 +115,7 @@ Part médiane du moment de tangage, vent de face, en %, avec l'incertitude à 95
 |---|---|---|
 | 1. Gêne | **Non tranché** | 50 % dépassés sur le seul drone à huit hélices ; entre 20 et 50 % sur les deux quadrimoteurs |
 | 2. Moment propre de l'hélice | **Non tranché** | La règle demande le jeu B, inaccessible. Dans A, il n'est pas négligeable et baisse avec J, mais sur trois hélices et avec une grande incertitude |
-| 3. Châssis | **Réfuté** comme cause principale | Moins de 20 % sur les trois drones, et de signe opposé. Exception : le DAx8 à −20°, 12 m/s, où il domine |
+| 3. Châssis | **Réfuté** comme cause principale | Moins de 20 % sur les trois drones, et de signe opposé. **Ne vaut pas en piqué** : SOLO à −40° et 12 m/s, −154 mN·m pour 164 à 197 aux hélices, soit 79 à 94 %, en sens opposé ; DAx8 à −20° et 12 m/s, il domine |
 
 **Deux causes à la fois** : sur un quadrimoteur, l'hélice seule donne environ deux tiers du moment, le reste vient de l'assemblage. Aucune des deux ne suffit.
 
@@ -158,24 +160,38 @@ Commande : `signatures.py`. Prédictions et seuils ci-dessus, inchangés. Entre 
 
 | Signature | Montage 2 | Montage 3 | Verdict |
 |---|---|---|---|
-| Direction, diagonale / face | 1,06 [1,04 à 1,08] | 1,09 [1,08 à 1,09] | **Réfutée** : pas de baisse en diagonale, contre 0,6 à 0,9 attendu |
+| Direction, diagonale / face | 1,06 [1,04 à 1,08] | 1,09 [1,08 à 1,09] | **Transposition directe de la soufflerie réfutée** (0,6 à 0,9). La gêne elle-même n'est **pas** réfutée : voir l'essai ci-dessous |
 | Quart de tour, côté / face | 0,95 [0,91 à 1,01] | 1,20 [1,19 à 1,22] | **Non tranchée** : sens attendu, effet bien plus faible que 0,7 et 1,3 |
-| Force axiale, N par N·m | +4,1 [2,9 à 5,0] | +2,4 [1,9 à 3,0] | **Réfutée** : signe opposé à −13 |
+| Force axiale, N par N·m | +4,1 [2,9 à 5,0] | +2,4 [1,9 à 3,0] | **Non tranché** : seuil de réfutation atteint, mais l'essai ci-dessous montre que cette mesure ne peut pas voir une gêne |
 | Sens, kR en 10⁻⁶ N·s², kM ajusté aussi | 7,5 [5,3 à 8,7] | 4,9 [4,5 à 5,2] | **Non tranchée** : même signe, mais 35 % d'écart pour 30 permis |
 
 - **Autres montages** (autonomes, hors règle) : diagonale / face 0,90 [0,88 à 1,01] et 0,77 [0,75 à 0,80], avec 14 et 10 s de diagonale ; pente axiale −4,0 et +1,0 ; kR 1,0 et 2,1·10⁻⁶. Le vol autonome ressemble donc plus à la soufflerie que le vol piloté. Raison inconnue.
-- **Force axiale** : essai plus faible que prévu, car la soufflerie suggère un déplacement de poussée sans perte. Il réfute une **perte** à l'arrière, pas un simple déplacement.
 - **Sens** : la soufflerie donne kR de 0,9 à 2,0·10⁻⁶ pour une hélice seule. Les vols pilotés en demandent 4,9 à 7,5. Le terme absorbe donc autre chose. Essai croisé, erreur lente : ajusté sur 2 et testé sur 3, 150 → 139 mN·m ; l'inverse, 44 → 41. Gain de 7 % seulement. Avec kM de la fiche, kR vaudrait 10,4 et 8,7 : l'écart tomberait à 16 %, mais loin de la soufflerie. Choix vu après coup : il ne change pas le verdict.
+
+### Ces signatures verraient-elles une vraie gêne ? (ajouté après la relecture)
+`signatures.py injecte` ajoute aux vols la gêne du lot 1 (g = 0,2), perte de poussée comprise. Puis il réajuste ce que le calage de la fiche avait réglé sur la force axiale.
+
+| Pente axiale trouvée, N par N·m | Montage 2 | Montage 3 |
+|---|---|---|
+| Gêne seule, sans réajuster | −9,5 | −11,7 |
+| kh, traînée verticale, commande et masse réajustés | −4,4 | −3,4 |
+| Et kf, ct(J) | −1,7 | −1,8 |
+
+- La règle demandait −26 à −6,6 pour confirmer, et réfutait au-dessus de −2,6. Une gêne **réelle**, une fois absorbée par le calage, ne serait donc jamais confirmée et pourrait être « réfutée ». Une méthode qui ne peut pas confirmer ne peut pas réfuter.
+- La pente mesurée (+4,1 et +2,4) reste de signe opposé à toutes ces valeurs. C'est un indice contre une forte perte à l'arrière, pas une preuve.
+- **Direction** : si la gêne porte un tiers du moment et l'hélice deux tiers, cette même forme donne une diagonale / face de **0,94** (montage 2) et **1,00** (montage 3). La mesure, 1,06 et 1,09, n'est qu'à 0,1 de là : elle ne permet pas de l'exclure. Côté / face : 1,09 et 0,88, à l'inverse de la mesure (0,95 et 1,20) ; cette forme n'explique donc pas le quart de tour.
+- L'erreur venait de la prédiction : l'effet de direction de la soufflerie avait été transposé tel quel, sans l'essayer sur nos vols.
 
 **Inertie**, 3 à 15 Hz, montage 1 :
 
 | | Roulis | Tangage |
 |---|---|---|
 | Mesurée, commandes à 100 Hz, puis 500 Hz (10⁻³ kg·m²) | 3,1 puis 3,0 | 3,7 puis 3,6 |
-| Calcul par les pièces, milieu de plage | 2,15 | 2,6 |
-| Écart | +46 puis +40 % | +41 puis +38 % |
+| Calcul par les pièces, selon la répartition des masses | 1,6 à 2,7 | 1,9 à 3,3 |
+| Écart avec le haut de la fourchette | +16 puis +12 % | +11 puis +9 % |
+| Écart avec le milieu (2,15 et 2,6), la valeur retenue par la règle | +46 puis +40 % | +41 puis +38 % |
 
-Accord **réfuté** (limite : 15 %). L'excès de 3 à 7 % de la méthode n'explique pas l'écart. Le calcul repose sur des masses en partie supposées, la mesure sur kf et le bras de levier : on ne sait pas lequel des deux est faux. L'inertie du drone de référence, 3,05 et 3,65, reste « à caler ». Lacet : toujours « supposé ».
+Avec le milieu, la limite de 15 % est dépassée : critère **raté**. Mais ce n'est **pas une prédiction neuve** : l'étude du drone de référence avait déjà publié cet écart. Et la fourchette compte plus que son milieu : la mesure n'en dépasse le haut que d'environ 10 %, dont 3 à 7 % peuvent venir de la méthode. Le calcul repose sur des masses en partie supposées, la mesure sur kf et le bras de levier : on ne sait pas lequel des deux est faux. L'inertie du drone de référence, 3,05 et 3,65, reste « à caler ». Lacet : toujours « supposé ».
 
 ### Essai d'une correction (tâche 6) : aucun
 La règle n'admet que des lois issues de causes **confirmées**. Il n'y en a pas : rien n'est essayé dans `drone-compare`, et le lot 5 n'a pas lieu. Ajuster quand même une loi sur ces 24 vols, après avoir vu ces chiffres, serait choisir la règle d'après le résultat.
@@ -211,3 +227,4 @@ La règle n'admet que des lois issues de causes **confirmées**. Il n'y en a pas
 1. `soufflerie.py --essai`, puis `soufflerie.py <texte>` et `soufflerie.py <texte> helices`. Texte : `pdftotext -raw` du rapport NASA.
 2. `drone-compare "$TII" config/calage/tii-racing.toml --set duty=0.029 --weights 1,1,3,.4,.4,.2 --fit cg,delay,load --dump "$TRAVAIL/dump"`, puis `mkrecon.py` et la même commande sur `tii500`, vers `dump500`.
 3. `separer.py fabriques`, puis `signatures.py`.
+4. Même commande qu'à l'étape 2 sur `tii500`, réglages ajustés figés par `--set`, avec `duty=0.034`, vers `dump500d` ; puis `signatures.py injecte`. L'essai échoue si la gêne injectée ne perd pas de poussée.

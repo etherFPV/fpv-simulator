@@ -1,6 +1,9 @@
 """Signatures des causes sur les vols de calage, prédictions écrites d'avance (lot 3).
 
 SCRIPTS et TRAVAIL comme les autres scripts ; lit dump500.
+signatures.py          mesures sur les vols
+signatures.py injecte  une gêne connue, puis le calage : les signatures la verraient-elles ? Lit aussi dump500d,
+                       le même rejeu avec 0,005 de plus en décalage de commande.
 Protocole : docs/etudes/2026-12-27-separation-des-causes.md
 """
 import os
@@ -151,6 +154,60 @@ def main():
         print(f"  {name:8} bornes {a * 1e3} {b * 1e3}, moyenne {mid * 1e3}, écart {100 * (mid / PARTS - 1)} %")
 
 
+def axial_columns(d, moved, rev):
+    """Effet sur la force axiale (N) de chaque réglage du calage : colonnes de base, puis kf et ct(J)."""
+    r, v = rotors(d, rev), d["v"]
+    lift = (r["lift"] / KH).sum(1)
+    drag = -0.5 * 1.19 * np.linalg.norm(v, axis=1) * v[:, 2]
+    duty = known(moved, rev)[1] - r["T"].sum(1)
+    static = RHO * KF * r["W"] ** 2
+    more = [static.sum(1), (static * np.maximum(r["J"], 0)).sum(1), (static * np.minimum(r["J"], 0)).sum(1)]
+    return np.stack([lift, drag, duty], 1), np.stack(more, 1)
+
+
+def absorb(target, columns):
+    """Retire de chaque vol ce que le calage absorbe ; coefficients communs, chaque vol compte autant."""
+    m = sum(gram(np.column_stack([c, t]) / np.sqrt(len(t))) for t, c in zip(target, columns))
+    d = np.sqrt(np.diag(m)) + 1e-30
+    c = least([m / d / d[:, None]]) * d[-1] / d[:-1]
+    return [t - x @ c for t, x in zip(target, columns)]
+
+
+def injected():
+    """Gêne g = 0,2 dans les vols, avec sa perte de poussée ; puis le calage la masque en partie."""
+    raw, moved = load("dump500"), load("dump500d")
+    names = list(raw)
+    data = prepare(raw)
+    rigs = [f["rig"] for f in data]
+    lost, turn, base, more = [], [], [], []
+    for n, g in zip(names, rigs):
+        d, rev = raw[n], g == 3
+        u, r = d["used"], rotors(d, rev)
+        lost.append(lp(-0.2 * (wake_loss(d, r) * r["T"]).sum(1), 2)[u])
+        turn.append(lp(0.2 * signatures(d, rev)["gene"], 2)[u])
+        a, b = (lp(x, 2)[u] for x in axial_columns(d, moved[n], rev))
+        mass = lp(r["T"].sum(1), 2)[u]
+        a = np.column_stack([a, *[mass * (g == h) for h in range(4)]])
+        base.append(a), more.append(np.column_stack([a, b]))
+    out = {}
+    for name, columns in (("sans calage", None), ("kh, traînée, commande, masse", base), ("et kf, ct(J)", more)):
+        axial = absorb(lost, columns) if columns else lost
+        rows = [dict(f, y=t + f["hub"], axial=x) for f, t, x in zip(data, turn, axial)]
+        slopes = [slope_end([slope_part(f) for f in rows if f["rig"] == g])[0] for g in range(4)]
+        out[name] = slopes
+        print(f"pente axiale, {name:30}: montages 0 à 3", np.round(slopes, 1))
+    # Gêne dosée pour porter un tiers du moment de face, l'hélice seule deux tiers.
+    for g in range(4):
+        rows = [dict(f, y=t) for f, t in zip(data, turn) if f["rig"] == g]
+        wake = least([sector_part(f) for f in rows])[2:]
+        # L'hélice seule vaut 1 dans toutes les directions.
+        mix = (2 + wake / wake[0]) / 3
+        side = f"{mix[2]:.2f}" if any((f["sector"][f["fast"]] == 2).any() for f in rows) else "sans donnée"
+        print(f"montage {g}, un tiers de gêne : diagonale/face {mix[1]:.2f}, côté/face {side}")
+    # Sans calage, la règle doit reconnaître une perte à l'arrière.
+    assert all(-26 < x < -6.6 for x in out["sans calage"][2:]), "la pente ne voit pas une gêne injectée"
+
+
 if __name__ == "__main__":
     np.set_printoptions(precision=2, suppress=True, linewidth=200)
-    main()
+    injected() if sys.argv[1:] == ["injecte"] else main()
