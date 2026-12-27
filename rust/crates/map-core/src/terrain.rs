@@ -4,6 +4,8 @@ use crate::layout::{GROUND, draw, mm};
 use crate::overrides::layer_of;
 use crate::{Code, MapError, bando, interior, shape};
 use dscol::Mesh;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// Le sol continue autour de la carte : le drone ne tombe pas au bord.
 const MARGIN_M: f64 = 50.0;
@@ -103,6 +105,8 @@ pub struct Ground {
     floors: Vec<Rect>,
     size: [f64; 2],
     margin: f64,
+    /// Sommets déjà calculés : un long câble relit souvent les mêmes.
+    known: RefCell<HashMap<[i64; 2], f64>>,
 }
 
 impl Ground {
@@ -124,6 +128,7 @@ impl Ground {
             floors: vec![],
             size: d.size_m,
             margin: if closed_in(d) { 0.0 } else { MARGIN_M },
+            known: RefCell::default(),
         };
         let raw = |rect: Rect| Pad {
             height: ground.raw(rect.center[0], rect.center[1]),
@@ -183,6 +188,15 @@ impl Ground {
 
     /// Sommet de la nappe, aplani.
     fn vertex(&self, i: i64, j: i64) -> f64 {
+        if let Some(z) = self.known.borrow().get(&[i, j]) {
+            return *z;
+        }
+        let z = self.flattened(i, j);
+        self.known.borrow_mut().insert([i, j], z);
+        z
+    }
+
+    fn flattened(&self, i: i64, j: i64) -> f64 {
         let (x, y) = (i as f64 * STEP_M, j as f64 * STEP_M);
         let (mut sum, mut total) = (self.raw(x, y), 1.0);
         for pad in &self.pads {
