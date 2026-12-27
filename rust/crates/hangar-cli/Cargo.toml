@@ -16,6 +16,7 @@ path = "src/main.rs"
 content-id.workspace = true
 doc-store.workspace = true
 drone-calc.workspace = true
+drone-power.workspace = true
 drone-spec.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -5,6 +5,7 @@ kind = "frame"
 
 [params]
 mass_kg = { v = 0.130, src = "suppose", sigma = 0.2 }
+mount_mm = { v = 16, src = "suppose", sigma = 0 }
 
 [shape]
 kind = "box"

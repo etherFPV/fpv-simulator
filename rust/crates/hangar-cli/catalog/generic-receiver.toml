@@ -5,6 +5,7 @@ kind = "receiver"
 
 [params]
 mass_kg = { v = 0.003, src = "suppose", sigma = 0.3 }
+power_w = { v = 0.5, src = "suppose", sigma = 0.3 }
 
 [shape]
 kind = "box"

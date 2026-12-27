@@ -24,9 +24,13 @@ Ce plan range et contrôle un modèle. Son emploi dans une carte vient après : 
 ## Demande à simu-dev : l'écart de 5 cm
 ```rust
 /// Triangles en mètres, ENU. Les deux sens : tout point du visuel est à 5 cm au plus du proxy, et l'inverse.
-pub fn module_gap(visual: &[[DVec3; 3]], proxy: &[[DVec3; 3]]) -> Gap;
+pub fn module_gap(visual: &[[DVec3; 3]], proxy: &[[DVec3; 3]]) -> Result<Gap, GapRefused>;
 pub struct Gap { pub visual_to_proxy_m: f64, pub proxy_to_visual_m: f64, pub worst_at: DVec3 }
 ```
+`GapRefused { why, in_proxy, at }` dit la raison (vide, plus de 200 000 triangles, triangle plat, valeur non finie, trop compliqué), le fichier et le lieu.
+
+L'écart rendu n'est jamais sous le vrai tant qu'il est accepté : il le dépasse de 1 mm au plus, ou reste sous 1 cm. Un module un peu sous 5 cm peut être refusé, jamais l'inverse. Une très grande face, à quelques centimètres d'un maillage découpé finement, est refusée comme trop compliquée [Mesuré : façade de 20 × 10 m à 3 cm].
+
 Il faut échantillonner les faces, pas seulement les sommets : un grand triangle peut cacher un trou en son milieu.
 
 Trois exemples, sur un mur de 4 × 3 × 0,2 m percé d'une fenêtre de 1,5 m :
