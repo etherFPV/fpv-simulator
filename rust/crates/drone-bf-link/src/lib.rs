@@ -3,6 +3,7 @@
 //! - [`SitlProcess`] : lancer, surveiller, relancer et arrêter le programme.
 //! - [`SitlLink`] : échanges UDP à 1 kHz, sans attente ni allocation.
 //! - [`MspClient`] : état, blocages d'armement et réglages, hors du thread de simulation.
+//! - [`TuningState`] : lire et appliquer les réglages du pilote, sans vol en cours.
 //!
 //! Protocole : section 9 de la conception du noyau de vol.
 
@@ -15,17 +16,21 @@ mod packets;
 mod priority;
 mod process;
 mod quiet_start;
+mod rates;
 mod required;
 mod status;
+mod tuning;
 
-pub use eeprom::{EepromDefect, EepromStore, EepromVersion, KEPT_VERSIONS};
+pub use eeprom::{EepromDefect, EepromStore, EepromVersion, KEPT_VERSIONS, VersionReason};
 pub use error::{LinkError, MspError};
 pub use link::{LinkStats, SitlLink};
 pub use msp::{CONFIGURATOR_PORT, GAME_PORT, MspClient};
 pub use priority::{Priority, priority_of, raise_current_thread};
 pub use process::{SitlPaths, SitlProcess, SitlState};
+pub use rates::{AxisRates, Preset, Rates, RatesType};
 pub use required::{Required, SettingProblem};
 pub use status::{ArmingBlocks, Attitude, FcStatus, ModeRange, mode};
+pub use tuning::{AngleSwitch, ThrottleLimit, Tuning, TuningError, TuningState};
 
 /// Mesures simulées, en repère corps FLU et monde ENU, unités SI.
 #[derive(Clone, Copy, Debug, PartialEq)]

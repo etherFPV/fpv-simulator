@@ -1,0 +1,476 @@
+//! Réglages Betaflight que le jeu sait changer, et leur application sans risque.
+//!
+//! Rien n'est écrit dans le fichier du pilote avant que Betaflight, relancé sur une copie, ait
+//! relu chaque valeur. Un arrêt en route, même brutal, laisse donc le fichier d'avant.
+use crate::eeprom::{VersionReason, fingerprint};
+use crate::msp::{GAME_PORT, MspClient};
+use crate::process::{MSP_LIMIT, configure, prepare};
+use crate::{
+    AxisRates, EepromStore, LinkError, MspError, Rates, RatesType, Required, SitlPaths,
+    SitlProcess, mode,
+};
+use std::fmt;
+use std::ops::RangeInclusive;
+
+const AXES: [&str; 3] = ["roll", "pitch", "yaw"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThrottleLimit {
+    Off,
+    /// Toute la course des gaz, réduite.
+    Scale,
+    /// Gaz coupés au-dessus de la limite.
+    Clip,
+}
+
+/// Plage d'une voie auxiliaire qui met le mode Angle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AngleSwitch {
+    /// 2 pour AUX2.
+    pub aux: u8,
+    pub min_us: u16,
+    pub max_us: u16,
+}
+
+/// Réglages de la première version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tuning {
+    pub rates: Rates,
+    /// Inclinaison maximale en mode Angle, °.
+    pub angle_limit: u16,
+    /// Force du mode Angle.
+    pub angle_p_gain: u16,
+    pub throttle_limit: ThrottleLimit,
+    pub throttle_percent: u16,
+    /// `None` : toujours en Acro.
+    pub angle_switch: Option<AngleSwitch>,
+}
+
+/// Réglages refusés avant tout envoi à Betaflight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TuningError {
+    OutOfRange {
+        name: String,
+        value: u16,
+        min: u16,
+        max: u16,
+    },
+    /// Le type de rates change, mais pas ses nombres, qui n'ont plus le même sens.
+    RatesOfAnotherType,
+    /// Voie AUX2 à AUX12, plage croissante de 900 à 2100 µs, par pas de 25.
+    AngleSwitch,
+    /// Betaflight n'a plus de place pour la plage du mode Angle.
+    NoFreeRange,
+}
+
+impl fmt::Display for TuningError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OutOfRange {
+                name,
+                value,
+                min,
+                max,
+            } => write!(f, "{name} = {value} : il faut de {min} à {max}"),
+            Self::RatesOfAnotherType => write!(
+                f,
+                "le type de rates change le sens des nombres : partir d'un préréglage de ce type"
+            ),
+            Self::AngleSwitch => write!(
+                f,
+                "interrupteur Angle : voie AUX2 à AUX12, plage de 900 à 2100 µs par pas de 25"
+            ),
+            Self::NoFreeRange => write!(f, "Betaflight n'a plus de plage libre pour le mode Angle"),
+        }
+    }
+}
+
+impl std::error::Error for TuningError {}
+
+/// Plage de Betaflight : numéro, mode, voie depuis AUX1, début, fin, puis logique et mode lié.
+type Slot = [u16; 7];
+
+/// Réglages lus, et l'état exact du fichier dont ils viennent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TuningState {
+    pub tuning: Tuning,
+    eeprom: String,
+    /// Lignes qui choisissent les profils actifs.
+    profiles: [String; 2],
+    slots: Vec<Slot>,
+}
+
+impl ThrottleLimit {
+    const ALL: [Self; 3] = [Self::Off, Self::Scale, Self::Clip];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Off => "OFF",
+            Self::Scale => "SCALE",
+            Self::Clip => "CLIP",
+        }
+    }
+}
+
+impl AngleSwitch {
+    fn is_valid(self) -> bool {
+        let step = |us: u16| (900..=2100).contains(&us) && us.is_multiple_of(25);
+        (2..=12).contains(&self.aux)
+            && step(self.min_us)
+            && step(self.max_us)
+            && self.min_us < self.max_us
+    }
+}
+
+impl Tuning {
+    /// Refuse ce que Betaflight raboterait ou n'accepterait pas.
+    pub fn validate(&self) -> Result<(), TuningError> {
+        let check = |name: String, value, range: RangeInclusive<u16>| {
+            if range.contains(&value) {
+                return Ok(());
+            }
+            let (min, max) = range.into_inner();
+            Err(TuningError::OutOfRange {
+                name,
+                value,
+                min,
+                max,
+            })
+        };
+        let [rc_rate, srate, expo] = self.rates.kind.limits();
+        for (axis, r) in AXES.iter().zip(self.rates.axes) {
+            check(format!("{axis}_rc_rate"), r.rc_rate, 1..=rc_rate)?;
+            check(format!("{axis}_srate"), r.srate, 0..=srate)?;
+            check(format!("{axis}_expo"), r.expo, 0..=expo)?;
+            check(format!("{axis}_rate_limit"), r.limit, 200..=1998)?;
+        }
+        check("angle_limit".into(), self.angle_limit, 10..=80)?;
+        check("angle_p_gain".into(), self.angle_p_gain, 0..=200)?;
+        let percent = self.throttle_percent;
+        check("throttle_limit_percent".into(), percent, 25..=100)?;
+        match self.angle_switch {
+            Some(switch) if !switch.is_valid() => Err(TuningError::AngleSwitch),
+            _ => Ok(()),
+        }
+    }
+
+    /// Noms et valeurs pour Betaflight, le type de rates en premier.
+    fn settings(&self) -> Vec<(String, String)> {
+        let mut all = vec![("rates_type".into(), self.rates.kind.name().into())];
+        for (axis, r) in AXES.iter().zip(self.rates.axes) {
+            for (what, value) in [
+                ("rc_rate", r.rc_rate),
+                ("srate", r.srate),
+                ("expo", r.expo),
+                ("rate_limit", r.limit),
+            ] {
+                all.push((format!("{axis}_{what}"), value.to_string()));
+            }
+        }
+        let limit = self.throttle_limit.name().into();
+        all.push(("throttle_limit_type".into(), limit));
+        for (name, value) in [
+            ("throttle_limit_percent", self.throttle_percent),
+            ("angle_limit", self.angle_limit),
+            ("angle_p_gain", self.angle_p_gain),
+        ] {
+            all.push((name.into(), value.to_string()));
+        }
+        all
+    }
+}
+
+impl TuningState {
+    /// Lance Betaflight le temps de lire ses réglages. Aucun vol ne doit être en cours.
+    pub fn read(paths: &SitlPaths, cancelled: &dyn Fn() -> bool) -> Result<Self, LinkError> {
+        let process = SitlProcess::launch(paths, cancelled)?;
+        let mut msp = MspClient::connect(GAME_PORT, MSP_LIMIT)?;
+        Self::observe(process.eeprom(), &mut msp)
+    }
+
+    /// Applique `wanted` et rend les réglages relus. En cas d'erreur, le fichier du pilote reste
+    /// celui d'avant.
+    pub fn apply(
+        &self,
+        paths: &SitlPaths,
+        required: &Required,
+        wanted: &Tuning,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, LinkError> {
+        let lines = self.lines(wanted)?;
+        let paths = prepare(paths)?;
+        let store = EepromStore::new(&paths.workdir);
+        let before = store.read_valid()?;
+        if fingerprint(&before) != self.eeprom {
+            return Err(LinkError::SettingsChanged);
+        }
+        store.record()?;
+        let (copy, bytes) = configure(&paths, Some(&before), &lines, cancelled)?;
+
+        // Betaflight ne garde pas toujours ce qu'il a accepté : seule la relance le dit.
+        let copy = SitlPaths {
+            workdir: copy,
+            ..paths
+        };
+        let process = SitlProcess::launch(&copy, cancelled)?;
+        let mut msp = MspClient::connect(GAME_PORT, MSP_LIMIT)?;
+        let state = Self::observe(process.eeprom(), &mut msp)?;
+        let found = state.tuning.settings();
+        let lost = wanted.settings().into_iter().zip(found);
+        if let Some(((name, expected), (_, found))) = lost.into_iter().find(|(w, f)| w != f) {
+            return Err(LinkError::SettingNotKept {
+                name,
+                expected,
+                found,
+            });
+        }
+        if state.tuning != *wanted || state.eeprom != fingerprint(&bytes) {
+            return Err(LinkError::SettingsChanged);
+        }
+        let problems = required.problems(&mut msp)?;
+        if !problems.is_empty() {
+            return Err(LinkError::Required(problems));
+        }
+        let text = msp.cli("diff all")?;
+        drop(process);
+
+        store.replace(&bytes)?;
+        // Les réglages sont en place ; sans ce résumé, le prochain lancement garde la version.
+        let _ = store.record_as(VersionReason::Tuning, Some(&text));
+        Ok(state)
+    }
+
+    fn observe(store: &EepromStore, msp: &mut MspClient) -> Result<Self, LinkError> {
+        // Prise d'abord : un changement pendant la lecture fera refuser l'application.
+        let eeprom = fingerprint(&store.read_valid()?);
+        let profiles = [profile(msp, "profile")?, profile(msp, "rateprofile")?];
+        let slots = parse_slots(&msp.cli("aux")?);
+        let kind = choice(msp, "rates_type", &RatesType::ALL, RatesType::name)?;
+        let mut axes = [AxisRates {
+            rc_rate: 0,
+            srate: 0,
+            expo: 0,
+            limit: 0,
+        }; 3];
+        for (axis, r) in AXES.iter().zip(&mut axes) {
+            r.rc_rate = number(msp, &format!("{axis}_rc_rate"))?;
+            r.srate = number(msp, &format!("{axis}_srate"))?;
+            r.expo = number(msp, &format!("{axis}_expo"))?;
+            r.limit = number(msp, &format!("{axis}_rate_limit"))?;
+        }
+        let limits = &ThrottleLimit::ALL;
+        let tuning = Tuning {
+            rates: Rates { kind, axes },
+            angle_limit: number(msp, "angle_limit")?,
+            angle_p_gain: number(msp, "angle_p_gain")?,
+            throttle_limit: choice(msp, "throttle_limit_type", limits, ThrottleLimit::name)?,
+            throttle_percent: number(msp, "throttle_limit_percent")?,
+            angle_switch: slots.iter().find(|s| is_angle(s)).map(|s| AngleSwitch {
+                aux: s[2] as u8 + 1,
+                min_us: s[3],
+                max_us: s[4],
+            }),
+        };
+        Ok(Self {
+            tuning,
+            eeprom,
+            profiles,
+            slots,
+        })
+    }
+
+    /// Lignes de commande des seuls réglages changés.
+    fn lines(&self, wanted: &Tuning) -> Result<String, TuningError> {
+        wanted.validate()?;
+        let (old, new) = (&self.tuning.rates, &wanted.rates);
+        let numbers = |r: &Rates| r.axes.map(|a| [a.rc_rate, a.srate, a.expo]);
+        if old.kind != new.kind && numbers(old) == numbers(new) {
+            return Err(TuningError::RatesOfAnotherType);
+        }
+        let mut lines = self.profiles.join("\n") + "\n";
+        let before = self.tuning.settings();
+        for (setting, old) in wanted.settings().iter().zip(&before) {
+            if setting != old {
+                lines += &format!("set {} = {}\n", setting.0, setting.1);
+            }
+        }
+        if wanted.angle_switch != self.tuning.angle_switch {
+            // Une seule plage Angle reste : les autres sont effacées.
+            for s in self.slots.iter().filter(|s| is_angle(s)) {
+                lines += &format!("aux {} 0 0 900 900 0 0\n", s[0]);
+            }
+            if let Some(switch) = wanted.angle_switch {
+                let free = self.slots.iter().find(|s| is_angle(s) || !is_used(s));
+                let slot = free.ok_or(TuningError::NoFreeRange)?[0];
+                lines += &format!(
+                    "aux {slot} {} {} {} {} 0 0\n",
+                    mode::ANGLE,
+                    switch.aux - 1,
+                    switch.min_us,
+                    switch.max_us
+                );
+            }
+        }
+        Ok(lines)
+    }
+}
+
+fn is_used(slot: &Slot) -> bool {
+    slot[3] < slot[4]
+}
+
+fn is_angle(slot: &Slot) -> bool {
+    slot[1] == u16::from(mode::ANGLE) && is_used(slot)
+}
+
+fn parse_slots(text: &str) -> Vec<Slot> {
+    let slot = |line: &str| {
+        let numbers = line.trim().strip_prefix("aux ")?.split_whitespace();
+        let numbers: Result<Vec<u16>, _> = numbers.map(str::parse).collect();
+        numbers.ok()?.try_into().ok()
+    };
+    text.lines().filter_map(slot).collect()
+}
+
+/// Ligne qui reprend le profil actif, comme « profile 0 ».
+fn profile(msp: &mut MspClient, command: &str) -> Result<String, MspError> {
+    let text = msp.cli(command)?;
+    let active = text.lines().map(str::trim).find(|l| {
+        let number = l.strip_prefix(command).map(str::trim);
+        number.is_some_and(|n| n.parse::<u8>().is_ok())
+    });
+    active
+        .map(str::to_owned)
+        .ok_or(MspError::BadFrame("profil actif absent"))
+}
+
+fn number(msp: &mut MspClient, name: &str) -> Result<u16, MspError> {
+    let value = msp.setting(name)?.parse();
+    value.map_err(|_| MspError::BadFrame("nombre attendu"))
+}
+
+fn choice<T: Copy>(
+    msp: &mut MspClient,
+    name: &str,
+    all: &[T],
+    text: fn(T) -> &'static str,
+) -> Result<T, MspError> {
+    let value = msp.setting(name)?;
+    let found = all.iter().copied().find(|c| text(*c) == value);
+    found.ok_or(MspError::BadFrame("choix inconnu"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Preset;
+
+    fn state() -> TuningState {
+        TuningState {
+            tuning: Tuning {
+                rates: Rates::preset(RatesType::Actual, Preset::Normal),
+                angle_limit: 60,
+                angle_p_gain: 50,
+                throttle_limit: ThrottleLimit::Off,
+                throttle_percent: 100,
+                angle_switch: Some(AngleSwitch {
+                    aux: 2,
+                    min_us: 1700,
+                    max_us: 2100,
+                }),
+            },
+            eeprom: String::new(),
+            profiles: ["profile 1".into(), "rateprofile 2".into()],
+            slots: parse_slots(
+                "aux 0 0 0 1700 2100 0 0\naux 1 1 1 1700 2100 0 0\naux 2 0 0 900 900 0 0\n",
+            ),
+        }
+    }
+
+    #[test]
+    fn only_changed_settings_are_sent_to_the_active_profiles() {
+        let state = state();
+        let mut wanted = state.tuning.clone();
+        let profiles = "profile 1\nrateprofile 2\n";
+        assert_eq!(state.lines(&wanted).unwrap(), profiles);
+        wanted.rates.axes[2].srate = 80;
+        wanted.angle_limit = 45;
+        assert_eq!(
+            state.lines(&wanted).unwrap(),
+            format!("{profiles}set yaw_srate = 80\nset angle_limit = 45\n")
+        );
+    }
+
+    #[test]
+    fn the_angle_switch_never_takes_the_place_of_arming() {
+        let state = state();
+        let mut wanted = state.tuning.clone();
+        wanted.angle_switch.as_mut().unwrap().aux = 4;
+        let lines = state.lines(&wanted).unwrap();
+        assert!(lines.ends_with("aux 1 0 0 900 900 0 0\naux 1 1 3 1700 2100 0 0\n"));
+        wanted.angle_switch = None;
+        let lines = state.lines(&wanted).unwrap();
+        assert!(lines.ends_with("rateprofile 2\naux 1 0 0 900 900 0 0\n"));
+
+        let mut full = state.clone();
+        full.slots.truncate(1);
+        full.tuning.angle_switch = None;
+        assert_eq!(full.lines(&state.tuning), Err(TuningError::NoFreeRange));
+    }
+
+    #[test]
+    fn one_step_beyond_each_bound_is_refused() {
+        for kind in RatesType::ALL {
+            let mut top = state().tuning;
+            top.rates = Rates::preset(kind, Preset::Normal);
+            let [rc_rate, srate, expo] = kind.limits();
+            top.rates.axes = [AxisRates {
+                rc_rate,
+                srate,
+                expo,
+                limit: 1998,
+            }; 3];
+            assert_eq!(top.validate(), Ok(()));
+            let changes: [fn(&mut AxisRates); 6] = [
+                |a| a.rc_rate += 1,
+                |a| a.rc_rate = 0,
+                |a| a.srate += 1,
+                |a| a.expo += 1,
+                |a| a.limit += 1,
+                |a| a.limit = 199,
+            ];
+            for (i, change) in changes.iter().enumerate() {
+                let mut bad = top.clone();
+                change(&mut bad.rates.axes[i % 3]);
+                assert!(bad.validate().is_err(), "{kind:?}, changement {i}");
+            }
+        }
+        let changes: [fn(&mut Tuning); 8] = [
+            |t| t.angle_limit = 9,
+            |t| t.angle_limit = 81,
+            |t| t.angle_p_gain = 201,
+            |t| t.throttle_percent = 24,
+            |t| t.throttle_percent = 101,
+            // AUX1 arme.
+            |t| t.angle_switch.as_mut().unwrap().aux = 1,
+            |t| t.angle_switch.as_mut().unwrap().min_us = 1710,
+            |t| t.angle_switch.as_mut().unwrap().max_us = 1700,
+        ];
+        for (i, change) in changes.iter().enumerate() {
+            let mut bad = state().tuning;
+            change(&mut bad);
+            assert!(bad.validate().is_err(), "changement {i}");
+        }
+    }
+
+    #[test]
+    fn numbers_never_survive_a_change_of_rates_type() {
+        let state = state();
+        let mut wanted = state.tuning.clone();
+        wanted.rates.kind = RatesType::Quick;
+        let refused = Err(TuningError::RatesOfAnotherType);
+        assert_eq!(state.lines(&wanted), refused);
+        wanted.rates = Rates::preset(RatesType::Quick, Preset::Normal);
+        assert!(state.lines(&wanted).is_ok());
+    }
+}
