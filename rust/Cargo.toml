@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 arrayvec = { version = "0.7", default-features = false }
 blake3 = "1.8"
+content-id = { path = "crates/content-id" }
 doc-store = { path = "crates/doc-store" }
 dscol = { path = "crates/dscol" }
 evdev = "0.13"

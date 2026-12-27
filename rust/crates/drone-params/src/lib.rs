@@ -88,6 +88,17 @@ pub struct DroneParams {
 
 impl DroneParams {
     pub fn from_toml(text: &str) -> Result<Self, ParamsError> {
+        let p = Self::from_recorded(text)?;
+        content_id::ContentId::new(&p.identity.drone_id).map_err(|e| ParamsError::Field {
+            field: "identity.drone_id".into(),
+            reason: e.to_string(),
+        })?;
+        Ok(p)
+    }
+
+    /// Fiche écrite dans un vieux journal : même contrôle, sauf la règle d'identifiant, plus
+    /// récente que lui.
+    pub fn from_recorded(text: &str) -> Result<Self, ParamsError> {
         let f: File = toml::from_str(text).map_err(|e| ParamsError::Syntax(e.to_string()))?;
         check::file(&f)?;
         let p = Self::from_file(f);

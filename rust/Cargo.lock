@@ -104,6 +104,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "content-id"
+version = "0.1.0"
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -216,6 +220,7 @@ name = "drone-params"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "content-id",
  "serde",
  "toml",
 ]
@@ -242,15 +247,21 @@ name = "drone-runtime"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "content-id",
  "drone-bf-link",
  "drone-core",
  "drone-course",
  "drone-damage",
  "drone-params",
  "drone-power",
+ "dscol",
  "glam",
+ "libc",
+ "map-format",
  "rtrb",
+ "serde",
  "serde_json",
+ "toml",
  "triple_buffer",
 ]
 
@@ -421,6 +432,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "map-cli"
 version = "0.1.0"
 dependencies = [
+ "content-id",
  "doc-store",
  "map-core",
  "map-format",
@@ -444,6 +456,7 @@ name = "map-format"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "content-id",
  "drone-course",
  "dscol",
  "libc",
