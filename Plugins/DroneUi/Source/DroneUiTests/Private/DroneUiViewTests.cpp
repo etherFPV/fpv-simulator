@@ -101,7 +101,7 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeMaps[0].bKnown = F.FakeMaps[0].bValidated = false;
 		F.FakeMaps[0].Version = TEXT("1.0.0");
 		F.FakeMaps[0].State = EDroneUiContent::Missing;
-		F.FakeMaps[0].Problem = FString::ChrN(20, TEXT('m')) + TEXT(" ") + FString::ChrN(20, TEXT('m')) + TEXT(" data/maps/anneau/1.0.0.dsmap/decor.dscol manque");
+		F.FakeMaps[0].Problem = FString::ChrN(20, TEXT('m')) + TEXT(" ") + FString::ChrN(20, TEXT('m')) + TEXT(" data/maps/anneau/1.0.0.dsmap/decor.dscol manque, et la suite du message prend toute la longueur permise à une raison du simulateur");
 		F.FakeDrones[0].Name = TEXT("Petit drone caréné de 65 mm et plus");
 		F.FakeDrones[0].Mass = 0;
 		F.FakeDrones[0].State = EDroneUiContent::Refused;

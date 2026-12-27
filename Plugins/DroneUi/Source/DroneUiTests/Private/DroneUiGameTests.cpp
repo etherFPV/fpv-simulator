@@ -7,6 +7,10 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "ImageUtils.h"
+#include "HAL/FileManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "SDroneUi.h"
 
@@ -86,9 +90,9 @@ int32 Sceneries()
 	return Count;
 }
 
-void Key(const FKey& Which, bool bDown)
+void Key(const FKey& Which, bool bDown, bool bRepeat = false)
 {
-	const FKeyEvent Event(Which, FModifierKeysState(), 0, false, 0, 0);
+	const FKeyEvent Event(Which, FModifierKeysState(), 0, bRepeat, 0, 0);
 	if (bDown)
 	{
 		FSlateApplication::Get().ProcessKeyDownEvent(Event);
@@ -98,6 +102,16 @@ void Key(const FKey& Which, bool bDown)
 		FSlateApplication::Get().ProcessKeyUpEvent(Event);
 	}
 }
+
+/** La même manette virtuelle pour Unreal et pour le simulateur : `manette`, de drone-radio. */
+void Pad(const TCHAR* Kind, int32 Code, int32 Value)
+{
+	FString File;
+	FParse::Value(FCommandLine::Get(), TEXT("DroneManette="), File);
+	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s %d %d\n"), Kind, Code, Value), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+// Codes Linux d'une DualSense. Gaz : 0 en haut, 128 au repos.
+constexpr int32 Cross = 0x130, Circle = 0x131, Triangle = 0x133, Options = 0x13b, ThrottleAxis = 1, HatY = 17;
 
 struct FScript
 {
@@ -126,6 +140,45 @@ struct FScript
 			// Relâchée à une image suivante, comme un doigt.
 			Steps.Add({ TEXT("relâche"), [Which] { Key(Which, false); } });
 		}
+	}
+	void Tap(std::initializer_list<int32> Buttons)
+	{
+		for (const int32 Button : Buttons)
+		{
+			Steps.Add({ TEXT("bouton"), [Button] { Pad(TEXT("bouton"), Button, 1); } });
+			Wait(0.1);
+			Steps.Add({ TEXT("relâche"), [Button] { Pad(TEXT("bouton"), Button, 0); } });
+			Wait(0.1);
+		}
+	}
+	void Axis(int32 Code, int32 Value)
+	{
+		Steps.Add({ TEXT("axe"), [Code, Value] { Pad(TEXT("axe"), Code, Value); } });
+		Wait(0.1);
+	}
+	void Down(int32 Times)
+	{
+		for (int32 i = 0; i < Times; ++i)
+		{
+			Axis(HatY, 1);
+			Axis(HatY, 0);
+		}
+	}
+	/** Le drone ne bouge pas pendant ce temps. */
+	void Still(const TCHAR* What, double Seconds)
+	{
+		const TSharedRef<FVector> At = MakeShared<FVector>();
+		Steps.Add({ TEXT("place"), [At] { *At = Place(); } });
+		Wait(Seconds);
+		Steps.Add({ What, [this_ = &Test, At, What = FString(What)] { this_->TestEqual(What, Place(), *At, 1.0); } });
+	}
+	/** Le drone est monté d'autant après ce temps. */
+	void Rises(const TCHAR* What, double Seconds, double Centimetres)
+	{
+		const TSharedRef<FVector> At = MakeShared<FVector>();
+		Steps.Add({ TEXT("place"), [At] { *At = Place(); } });
+		Wait(Seconds);
+		Steps.Add({ What, [this_ = &Test, At, Centimetres, What = FString(What)] { this_->TestTrue(FString::Printf(TEXT("%s : %.0f cm"), *What, Place().Z - At->Z), Place().Z - At->Z > Centimetres); } });
 	}
 	void Check(const TCHAR* What, TFunction<bool(const FDroneUiModel&)> Right)
 	{
@@ -262,9 +315,16 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Down, EKeys::Up });
 	S.Photo(TEXT("pause-nuit"));
 	S.Steps.Add({ TEXT("drone arrêté pendant la pause"), [this, Held] { TestEqual(TEXT("place pendant la pause"), Place(), *Held, 0.1); } });
-	S.Press({ EKeys::Enter });
+	// Entrée tenue sur « Reprendre » : elle se répète, sans couper les moteurs.
+	S.Steps.Add({ TEXT("Entrée tenue"), [] { Key(EKeys::Enter, true); } });
 	S.Reach(TEXT("reprise"), EDroneUiScreen::Flight);
-	S.Steps.Add({ TEXT("le vol continue"), nullptr, [Held] { return FVector::Dist(Place(), *Held) > 5; } });
+	for (int32 i = 0; i < 5; ++i)
+	{
+		S.Wait(0.05);
+		S.Steps.Add({ TEXT("répétition"), [] { Key(EKeys::Enter, true, true); } });
+	}
+	S.Rises(TEXT("moteurs toujours en marche"), 1.5, 200);
+	S.Steps.Add({ TEXT("relâche"), [] { Key(EKeys::Enter, false); } });
 	S.Leave();
 
 	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
@@ -326,6 +386,61 @@ bool FDroneUiGameCrashTest::RunTest(const FString&)
 	S.Press({ EKeys::Enter });
 	S.Flight(TEXT("nouveau vol"), 50);
 	S.Leave();
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGamePadTest, "DroneUiJeu.Manette")
+
+/** Tout à la manette, lue à la fois par Unreal et par le simulateur : menus, vol, pause, reprise, réapparition, retour. */
+bool FDroneUiGamePadTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	S.Open();
+	S.Tap({ Cross });
+	S.Reach(TEXT("avant-vol à la manette"), EDroneUiScreen::PreFlight);
+	S.Down(6);
+	S.Tap({ Cross });
+	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
+	// Betaflight refuse d'armer avant d'être prêt.
+	S.Wait(9);
+	S.Tap({ Triangle });
+	S.Axis(ThrottleAxis, 70);
+	S.Rises(TEXT("décollage à la manette"), 2, 50);
+	S.Tap({ Options });
+	S.Reach(TEXT("pause par Options"), EDroneUiScreen::Pause);
+	S.Axis(ThrottleAxis, 128);
+	S.Steps.Add({ TEXT("Croix tenue"), [] { Pad(TEXT("bouton"), Cross, 1); } });
+	S.Reach(TEXT("reprise demandée"), EDroneUiScreen::Flight);
+	S.Still(TEXT("arrêté tant que les gaz ne sont pas remis"), 1.5);
+	S.Photo(TEXT("reprise-gaz-nuit"));
+	S.Steps.Add({ TEXT("relâche"), [] { Pad(TEXT("bouton"), Cross, 0); } });
+	S.Tap({ Options });
+	S.Reach(TEXT("Options pendant la reprise"), EDroneUiScreen::Pause);
+	S.Tap({ Circle });
+	S.Reach(TEXT("Rond reprend"), EDroneUiScreen::Flight);
+	S.Axis(ThrottleAxis, 70);
+	S.Wait(0.4);
+	S.Rises(TEXT("le vol continue, toujours armé"), 1, 50);
+
+	S.Tap({ Options });
+	S.Reach(TEXT("seconde pause"), EDroneUiScreen::Pause);
+	S.Axis(ThrottleAxis, 128);
+	S.Down(1);
+	S.Tap({ Cross });
+	S.Reach(TEXT("réapparaître"), EDroneUiScreen::Flight);
+	S.Wait(4);
+	S.Axis(ThrottleAxis, 70);
+	S.Still(TEXT("désarmé au départ"), 1.5);
+	S.Axis(ThrottleAxis, 128);
+	S.Tap({ Triangle });
+	S.Axis(ThrottleAxis, 70);
+	S.Rises(TEXT("réarmé par Triangle"), 2, 50);
+	S.Tap({ Options });
+	S.Reach(TEXT("dernière pause"), EDroneUiScreen::Pause);
+	S.Down(2);
+	S.Tap({ Cross });
+	S.Reach(TEXT("retour au menu"), EDroneUiScreen::PreFlight);
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }

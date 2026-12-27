@@ -333,7 +333,7 @@ void SDroneUi::Rebuild()
 	const TSharedRef<SWidget> Head = SNew(SVerticalBox)
 		// Le titre est déjà grand : il ne suit pas la taille du texte.
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[SNew(STextBlock).Text(FText::FromString(Model->Title())).Font(Font(TitleText, true)).ColorAndOpacity(FLinearColor(T.Ink))]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[Text(Model->Subtitle(), BodyText, T.Ink)];
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[Text(Model->Subtitle(), BodyText, T.Ink, false, Width - 2 * Margin - (bPause ? 2 * PanelPadX : 0))];
 	// Sur l'image du vol, aucun texte n'est lisible sans fond.
 	Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, bPause ? HeadTop - PanelPadY : HeadTop, 0, 0)[bPause ? Panel(Head) : Head];
 

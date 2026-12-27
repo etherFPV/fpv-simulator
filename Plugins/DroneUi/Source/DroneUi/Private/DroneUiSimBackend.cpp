@@ -52,7 +52,7 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice&) const
 	using EKind = FDroneUiVerdict::EKind;
 	if (!Sim.GetCatalogError().IsEmpty())
 	{
-		return { EKind::Refused, 0, { TEXT("refus.texte"), { { TEXT("texte"), Sim.GetCatalogError().Left(160) } } } };
+		return { EKind::Refused, 0, { TEXT("refus.texte"), { { TEXT("texte"), Sim.GetCatalogError() } } } };
 	}
 	if (!SimMaps.Num() || !SimDrones.Num())
 	{
@@ -103,7 +103,7 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 			ReadContents();
 			return FDroneUiFlightEvent{ EKind::Flying };
 		}
-		// Options n'arrive ici que si le simulateur n'a pas réservé la manette.
+		// Une radio est réservée au vol, pas une manette : Options arrive toujours ici.
 		const APlayerController* Player = FirstPlayer();
 		const bool bAsked = Owner == EOwner::Flight && Player && (Player->WasInputKeyJustPressed(EKeys::Escape) || Player->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right));
 		return FDroneUiFlightEvent{ bAsked ? EKind::PauseAsked : EKind::Flying };
@@ -111,7 +111,7 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 	case EDroneFlightStep::Failed:
 		Owner = EOwner::Menu;
 		ReadContents();
-		return FDroneUiFlightEvent{ EKind::Ended, 1, { TEXT("refus.texte"), { { TEXT("texte"), Sim.GetFailure().Left(160) } } } };
+		return FDroneUiFlightEvent{ EKind::Ended, 1, { TEXT("refus.texte"), { { TEXT("texte"), Sim.GetFailure() } } } };
 	default:
 		Owner = EOwner::Menu;
 		return FDroneUiFlightEvent{ EKind::Ended };

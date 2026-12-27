@@ -54,7 +54,7 @@ Projet indépendant, sans lien avec Epic Games ni avec l'équipe Betaflight, et 
 
 ## Voler dans Unreal (en cours)
 
-Le jeu s'ouvre sur ses menus : choisir un drone et une carte, voler, revenir au menu et recommencer. Dans un vol, Échap met en pause et permet de quitter. Le thème, la langue et le dernier choix sont gardés.
+Le jeu s'ouvre sur ses menus : choisir un drone et une carte, voler, revenir au menu et recommencer. Dans un vol, Échap ou Options (manette) met en pause et permet de quitter. Pour reprendre à la radio ou à la manette, remettre d'abord les gaz au repère affiché. Le thème, la langue et le dernier choix sont gardés.
 
 Une option passe devant les menus : `-DroneCarte=bando` ou `-DroneModele=whoop-65-1s`. Sans carte, c'est un terrain de test avec quatre portiques, des murs, des poteaux et des câbles. `scripts/unreal.sh essai` fait un vol automatique : il passe un portique, touche un mur et vérifie l'endroit du choc.
 

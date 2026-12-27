@@ -3,6 +3,8 @@
 
 	"accueil.titre": "Prêt au départ",
 	"accueil.voler": "Voler",
+	"commun.non_controlee": "{nom} (non contrôlée)",
+	"commun.non_cale": "{nom} (non calé)",
 	"accueil.voler.detail": "{carte}, {drone}, {meteo}",
 	"accueil.lecons": "Leçons",
 	"accueil.lecons.detail": "5 leçons, du stationnaire aux portiques larges",

@@ -556,7 +556,9 @@ FString FDroneUiModel::Subtitle() const
 	{
 		if (const FDroneUiContent* One = Find(Row))
 		{
-			return NameOf(*One);
+			const bool bUnproven = Row == EDroneUiRow::Drone ? !static_cast<const FDroneUiDrone*>(One)->bCalibrated : !static_cast<const FDroneUiMap*>(One)->bValidated;
+			const FString Name = Row == EDroneUiRow::Map && Current == EDroneUiScreen::Home && !Map().Description.IsEmpty() ? ShortName(Map().Description) : NameOf(*One);
+			return bUnproven ? Texts.Get(Row == EDroneUiRow::Drone ? TEXT("commun.non_cale") : TEXT("commun.non_controlee"), { { TEXT("nom"), Name } }) : Name;
 		}
 		return ChosenId(Row).IsEmpty() ? Texts.Get(TEXT("commun.vide")) : ShortName(ChosenId(Row));
 	};
@@ -582,8 +584,7 @@ FString FDroneUiModel::Subtitle() const
 	{
 		return Texts.Get(Key);
 	}
-	const FString& Description = Map().Description;
-	return Texts.Get(Key, { { TEXT("carte"), Description.IsEmpty() ? NameOr(EDroneUiRow::Map) : ShortName(Description) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) },
+	return Texts.Get(Key, { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) },
 								{ TEXT("meteo"), Texts.Get(TEXT("vol.meteo.phrase")) } });
 }
 
@@ -721,15 +722,17 @@ FDroneUiModel::FPair FDroneUiModel::Verdict() const
 		}
 		return { Texts.Get(TEXT("verdict.chargement")), Texts.Get(TEXT("verdict.chargement.detail"), { { TEXT("pourcent"), Number(Progress * 100, 0) } }) };
 	}
+	// Une raison peut venir du simulateur, donc de plusieurs lignes d'un journal.
+	auto OneLine = [this](const FString& Key, const auto& Values) { return ShortName(Texts.Get(Key, Values), 200); };
 	if (Notice)
 	{
-		return { Texts.Get(bStopped ? TEXT("verdict.arret") : TEXT("verdict.refus")), Texts.Get(Notice->Key, Notice->Values) };
+		return { Texts.Get(bStopped ? TEXT("verdict.arret") : TEXT("verdict.refus")), OneLine(Notice->Key, Notice->Values) };
 	}
 	const FDroneUiVerdict Verdict = Judge();
 	switch (Verdict.Kind)
 	{
 	case FDroneUiVerdict::EKind::Refused:
-		return { Texts.Get(TEXT("verdict.refus")), Texts.Get(Verdict.Reason.Key, Verdict.Reason.Values) };
+		return { Texts.Get(TEXT("verdict.refus")), OneLine(Verdict.Reason.Key, Verdict.Reason.Values) };
 	case FDroneUiVerdict::EKind::Free:
 		return { Texts.Get(TEXT("verdict.libre")), Texts.Get(TEXT("verdict.libre.detail")) };
 	case FDroneUiVerdict::EKind::Unranked:

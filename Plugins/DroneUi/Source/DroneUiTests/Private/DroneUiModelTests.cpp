@@ -364,6 +364,23 @@ bool FDroneUiCatalogTest::RunTest(const FString&)
 	M->Hover((int32)EDroneUiRow::Map);
 	TestFalse(TEXT("carte pas lue"), M->Effect().Contains(TEXT("portique")));
 
+	// Les mentions suivent les noms hors de la liste aussi.
+	Fake->FakeDrones[0].bCalibrated = false;
+	auto Tagged = [](const FDroneUiModel& Now) { return Now.Subtitle().Contains(TEXT("(non calé)")) && Now.Subtitle().Contains(TEXT("(non contrôlée)")); };
+	TestTrue(TEXT("mentions à l'accueil"), Tagged(FDroneUiModel(Fake, DroneUiLoadTexts(TEXT("fr")), Prefs)));
+	Fake->bFlies = Fake->bAskPause = true;
+	Fake->FakeBetaflight = EDroneUiBetaflight::Ready;
+	const TSharedPtr<FDroneUiModel> Paused = Open();
+	Paused->Click((int32)EDroneUiRow::Go);
+	for (int32 i = 0; i < 200 && Paused->Screen() != EDroneUiScreen::Pause; ++i)
+	{
+		Paused->Tick(i);
+	}
+	TestTrue(TEXT("mentions en pause"), Paused->Screen() == EDroneUiScreen::Pause && Tagged(*Paused));
+	Fake->bFlies = Fake->bAskPause = Fake->bFlying = Fake->bPaused = false;
+	Fake->Flights = 0;
+	Fake->FakeBetaflight = EDroneUiBetaflight::Installed;
+
 	Fake->FakeDrones[0].State = EDroneUiContent::Refused;
 	Fake->FakeDrones[0].Problem = TEXT("fiche abîmée");
 	M->Tick(0);
@@ -426,9 +443,9 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	Play({ Accept });
 	Wait();
 	TestTrue(TEXT("second vol"), M.Screen() == EDroneUiScreen::Flight && Fake->Flights == 2);
-	Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("Betaflight a planté") } } };
+	Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("Betaflight a planté\nligne 2") } } };
 	M.Tick(0);
-	TestTrue(TEXT("arrêt expliqué"), M.Screen() == EDroneUiScreen::PreFlight && M.Verdict().Detail == TEXT("Betaflight a planté"));
+	TestTrue(TEXT("arrêt expliqué"), M.Screen() == EDroneUiScreen::PreFlight && M.Verdict().Detail == TEXT("Betaflight a planté ligne 2"));
 	const FString Stopped = M.Verdict().Name;
 	Fake->bTooHeavy = true;
 	Play({ Up });

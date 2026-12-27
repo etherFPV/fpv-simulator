@@ -46,7 +46,8 @@ Suite des plans de l'interface (étapes 0 et 1) et des extensions (étape 1). Au
 ## Points ouverts
 - Le drone qui ne peut pas s'abîmer n'est connu qu'au départ : un message le dit alors, pas les menus.
 - Les raisons d'un refus viennent du simulateur, en français seulement.
-- Vraie manette : essayée seulement par des touches simulées. Le simulateur la prend au départ et la rend au retour.
+- Vraie DualSense : pas essayée. Prouvé avec une manette virtuelle, lue par evdev, comme une DualSense sous Linux : réservée, Unreal ne reçoit plus Options ; partagée, tout marche. Une vraie manette peut passer par hidraw, qu'une réservation evdev ne coupe sans doute pas : non prouvé, mais sans effet puisqu'elle n'est plus réservée.
 - Radio dans les menus : l'API ne donne aucune position étalonnée tant que les manches sont au menu. Clavier, souris et manette suffisent d'ici là.
-- Manette en vol : le simulateur la réserve, Unreal ne la voit plus. Mettre en pause demande le clavier.
+- Radio en vol : elle est réservée, mettre en pause demande le clavier.
+- Reprise : le décompte prévu par le document du noyau n'est pas fait. Le vol repart dès que les gaz sont au repère.
 - Contre-la-montre, records, leçons, atelier : non reliés, donc absents.

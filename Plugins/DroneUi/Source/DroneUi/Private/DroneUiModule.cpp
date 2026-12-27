@@ -5,6 +5,8 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CommandLine.h"
@@ -14,6 +16,17 @@
 #include "SDroneUi.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDroneUi, Log, All);
+
+/** Une touche encore tenue quand les commandes changent de main n'agit pas : ni sur le vol, ni sur le menu. Unreal prend sinon sa répétition pour un appui. */
+class FDroneUiNoRepeat : public IInputProcessor
+{
+	virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override
+	{
+		static const FKey Once[] = { EKeys::Enter, EKeys::Escape, EKeys::P, EKeys::BackSpace, EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_FaceButton_Right, EKeys::Gamepad_Special_Right };
+		return Event.IsRepeat() && MakeArrayView(Once).Contains(Event.GetKey());
+	}
+	virtual void Tick(const float, FSlateApplication&, TSharedRef<ICursor>) override {}
+};
 
 /** Ouvre les menus au lancement du jeu, sauf si une option demande un vol direct. `-DroneUiDemo` : avec le faux simulateur. */
 class FDroneUiModule : public IModuleInterface
@@ -100,6 +113,7 @@ class FDroneUiModule : public IModuleInterface
 		if (Real)
 		{
 			Real->ShareInput(Ui);
+			FSlateApplication::Get().RegisterInputPreProcessor(MakeShared<FDroneUiNoRepeat>());
 			Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Weak = TWeakPtr<SDroneUi>(Ui)](float)
 				{
 					const TSharedPtr<SDroneUi> Shown = Weak.Pin();

@@ -3,6 +3,8 @@
 
 	"accueil.titre": "Ready to go",
 	"accueil.voler": "Fly",
+	"commun.non_controlee": "{nom} (not checked)",
+	"commun.non_cale": "{nom} (not calibrated)",
 	"accueil.voler.detail": "{carte}, {drone}, {meteo}",
 	"accueil.lecons": "Lessons",
 	"accueil.lecons.detail": "5 lessons, from hovering to wide gates",

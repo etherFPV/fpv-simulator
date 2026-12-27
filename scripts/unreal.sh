@@ -10,7 +10,7 @@
 #         scripts/unreal.sh essai-carte              crée, génère deux fois et vole la carte d'essai
 #         scripts/unreal.sh essai-base               vole une carte du catalogue, et refuse des contenus inconnus
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
-#         scripts/unreal.sh essai-menus              deux vols choisis dans les menus, par de vraies touches, et captures
+#         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
 set -euo pipefail
@@ -222,21 +222,34 @@ case "${1:-}" in
     rm -rf "$J/config"
     REGLAGES="$J/config/drone-simul/interface.toml"
     menus() {
-      XDG_CONFIG_HOME="$J/config" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
-        "-ExecCmds=Automation RunTests DroneUiJeu.$1;Quit" -abslog="$J/$1-ue.txt" >"$J/$1.txt" 2>&1 || true
+      XDG_CONFIG_HOME="$J/config" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${@:2}" -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
+        "-DroneManette=$J/ordres" "-ExecCmds=Automation RunTests DroneUiJeu.$1;Quit" -abslog="$J/$1-ue.txt" >"$J/$1.txt" 2>&1 || true
       grep -ahoE 'DRONEUI_.*|DRONESIM_(DRONE|CARTE|CHARGEMENT|ECHEC|DECOR).*|Carte générée.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
       grep -aq "Result={Success}.*{$1}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
     }
-    menus Vols
+    menus Vols -RenderOffscreen
     # Ce qui a volé est bien ce qui était choisi, dans l'ordre.
     vols="$(grep -aoE 'Carte générée [^ ]+|DRONESIM_DRONE choix=[^ ]+' "$J/Vols.txt" | awk '{ print $NF }' | paste -sd ' ')"
     [ "$vols" = "etherfpv.base/bando choix=etherfpv.base/reference-5inch-6s etherfpv.base/piece choix=etherfpv.base/whoop-65-1s" ] ||
       { echo "ÉCHEC : vols inattendus : $vols" >&2; exit 1; }
     grep -q 'map = "etherfpv.base/piece"' "$REGLAGES" && grep -q 'theme = "night"' "$REGLAGES" || { echo "ÉCHEC : choix non gardés, voir $REGLAGES" >&2; exit 1; }
     ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
-    menus Panne
+    menus Panne -RenderOffscreen
+    # Manette virtuelle, lue par Unreal et par le simulateur. Sans fenêtre, Unreal ne lit aucune manette ; SDL ignore aussi les manettes d'une fenêtre à l'arrière-plan.
+    if [ -w /dev/uinput ]; then
+      (cd rust && cargo build -q --release -p drone-radio --example manette)
+      : >"$J/ordres"
+      "${CARGO_TARGET_DIR:-$RACINE/rust/target}/release/examples/manette" "$J/ordres" >"$J/manette.txt" &
+      trap 'rm -f "$J/ordres"' EXIT
+      sleep 1
+      export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+      menus Manette
+      rm "$J/ordres"
+    else
+      echo "NON FAIT : essai Manette, sans accès à /dev/uinput" >&2
+    fi
     sed -i 's|base/piece|base/disparue|' "$REGLAGES"
-    menus Manquant
+    menus Manquant -RenderOffscreen
     grep -q 'base/disparue' "$REGLAGES" || { echo "ÉCHEC : choix disparu remplacé" >&2; exit 1; }
     ;;
   rendu | rendu-interieur)
