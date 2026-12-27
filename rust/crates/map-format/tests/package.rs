@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::Relaxed;
 
 fn folder(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("paquet-{name}"));
@@ -424,9 +425,11 @@ fn a_pipe_named_like_a_leftover_does_not_block() {
 fn a_write_in_progress_holds_its_folder() {
     let root = folder("tenu");
     let package = package("a");
+    // Vu une fois suffit : 200 écritures forcées sur un disque occupé dépassent le délai d'un essai.
+    let seen = std::sync::atomic::AtomicBool::new(false);
     let held = std::thread::scope(|s| {
         let writer = s.spawn(|| {
-            for k in 0..200 {
+            for k in (0..200).take_while(|_| !seen.load(Relaxed)) {
                 package.write(&root.join(format!("{k}.dsmap"))).unwrap();
             }
         });
@@ -438,6 +441,7 @@ fn a_write_in_progress_holds_its_folder() {
                 .filter_map(|e| fs::File::open(e.path()).ok())
                 .any(|f| matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock)));
         }
+        seen.store(true, Relaxed);
         held
     });
     assert!(held);
