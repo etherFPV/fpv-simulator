@@ -21,10 +21,14 @@ pub const TILES: u32 = 11;
 pub const FABRIC: u32 = 12;
 /// Le jeu allume une lumière sous chaque objet de ce matériau.
 pub const LAMP: u32 = 14;
+pub const BRICK: u32 = 15;
 /// Rebond, puis frottement. Valeurs supposées.
-/// L'avant-dernière ligne est le verre, pas encore posé : ajouté en même temps pour ne changer les
+/// Les [`ALWAYS`] premières lignes sont dans toutes les cartes, les suivantes seulement jusqu'à la
+/// dernière dont la carte se sert : ajouter une ligne à la fin ne change aucune carte existante.
+/// Dans l'ordre, après la lampe : brique, bois, roche, sable, glace très froide de Titan.
+/// Le rang 13 est le verre, pas encore posé : ajouté en même temps pour ne changer les
 /// octets des cartes qu'une fois.
-pub const MATERIALS: [(f64, f64); 15] = [
+pub const MATERIALS: [(f64, f64); 20] = [
     (0.2, 0.7),
     (0.3, 0.5),
     (0.2, 0.7),
@@ -40,7 +44,13 @@ pub const MATERIALS: [(f64, f64); 15] = [
     (0.1, 0.8),
     (0.3, 0.4),
     (0.2, 0.4),
+    (0.2, 0.6),
+    (0.3, 0.5),
+    (0.2, 0.7),
+    (0.05, 0.6),
+    (0.2, 0.4),
 ];
+pub const ALWAYS: usize = 15;
 
 /// Arrondi au millimètre, sans zéro négatif.
 pub fn mm(value: f64) -> f64 {

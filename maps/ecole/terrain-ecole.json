@@ -1,0 +1,416 @@
+{
+  "schema_version": 1,
+  "id": "terrain-ecole",
+  "name": "Terrain d'école",
+  "seed": 1,
+  "engine": "1.2.0",
+  "size_m": [
+    150.0,
+    150.0
+  ],
+  "profile": "standard",
+  "layers": [
+    {
+      "id": "sol",
+      "gen": "terrain.flat",
+      "params": {
+        "height_m": 0.0
+      }
+    },
+    {
+      "id": "preau",
+      "gen": "building.bando",
+      "params": {
+        "bay_m": 5.0,
+        "bays": [
+          3,
+          1
+        ],
+        "floor_height_m": 3.5,
+        "floors": 1,
+        "holes": 0.0,
+        "openings": 0.0,
+        "partitions": 0.0,
+        "props": 0.0,
+        "stairs": null,
+        "xy_m": [
+          20.0,
+          8.0
+        ],
+        "yaw_deg": 0.0
+      }
+    }
+  ],
+  "course": {
+    "laps": 1,
+    "target_lap_s": 25.0,
+    "v_max_mps": 10.0,
+    "start": {
+      "xy_m": [
+        65.0,
+        15.0
+      ],
+      "yaw_deg": 90.0
+    },
+    "elements": [
+      {
+        "id": "g1",
+        "kind": "gate",
+        "xy_m": [
+          90.0,
+          50.0
+        ],
+        "center_height_m": 1.5,
+        "width_m": 4.0,
+        "opening_height_m": 3.0,
+        "yaw_deg": 90.0,
+        "locked": false
+      },
+      {
+        "id": "g2",
+        "kind": "gate",
+        "xy_m": [
+          90.0,
+          65.0
+        ],
+        "center_height_m": 1.5,
+        "width_m": 4.0,
+        "opening_height_m": 3.0,
+        "yaw_deg": 90.0,
+        "locked": false
+      },
+      {
+        "id": "g3",
+        "kind": "gate",
+        "xy_m": [
+          90.0,
+          80.0
+        ],
+        "center_height_m": 1.5,
+        "width_m": 4.0,
+        "opening_height_m": 3.0,
+        "yaw_deg": 90.0,
+        "locked": false
+      },
+      {
+        "id": "g4",
+        "kind": "gate",
+        "xy_m": [
+          90.0,
+          95.0
+        ],
+        "center_height_m": 1.5,
+        "width_m": 4.0,
+        "opening_height_m": 3.0,
+        "yaw_deg": 90.0,
+        "locked": false
+      },
+      {
+        "id": "g5",
+        "kind": "gate",
+        "xy_m": [
+          90.0,
+          110.0
+        ],
+        "center_height_m": 1.5,
+        "width_m": 4.0,
+        "opening_height_m": 3.0,
+        "yaw_deg": 90.0,
+        "locked": false
+      },
+      {
+        "id": "r1",
+        "kind": "waypoint",
+        "xy_m": [
+          100.0,
+          126.0
+        ],
+        "center_height_m": 2.0,
+        "locked": false
+      },
+      {
+        "id": "r2",
+        "kind": "waypoint",
+        "xy_m": [
+          118.0,
+          122.0
+        ],
+        "center_height_m": 2.0,
+        "locked": false
+      },
+      {
+        "id": "r3",
+        "kind": "waypoint",
+        "xy_m": [
+          124.0,
+          80.0
+        ],
+        "center_height_m": 2.0,
+        "locked": false
+      },
+      {
+        "id": "r4",
+        "kind": "waypoint",
+        "xy_m": [
+          118.0,
+          38.0
+        ],
+        "center_height_m": 2.0,
+        "locked": false
+      },
+      {
+        "id": "r5",
+        "kind": "waypoint",
+        "xy_m": [
+          100.0,
+          30.0
+        ],
+        "center_height_m": 2.0,
+        "locked": false
+      }
+    ],
+    "passes": [
+      {
+        "use": "g1",
+        "direction": "forward"
+      },
+      {
+        "use": "g2",
+        "direction": "forward"
+      },
+      {
+        "use": "g3",
+        "direction": "forward"
+      },
+      {
+        "use": "g4",
+        "direction": "forward"
+      },
+      {
+        "use": "g5",
+        "direction": "forward"
+      },
+      {
+        "use": "r1",
+        "direction": "forward"
+      },
+      {
+        "use": "r2",
+        "direction": "forward"
+      },
+      {
+        "use": "r3",
+        "direction": "forward"
+      },
+      {
+        "use": "r4",
+        "direction": "forward"
+      },
+      {
+        "use": "r5",
+        "direction": "forward"
+      }
+    ],
+    "finish": 4
+  },
+  "overrides": [
+    {
+      "id": "bo20",
+      "op": "add",
+      "target": "preau/borne-o20",
+      "offset_m": [
+        35.0,
+        27.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "be20",
+      "op": "add",
+      "target": "preau/borne-e20",
+      "offset_m": [
+        55.0,
+        27.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "bo40",
+      "op": "add",
+      "target": "preau/borne-o40",
+      "offset_m": [
+        35.0,
+        47.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "be40",
+      "op": "add",
+      "target": "preau/borne-e40",
+      "offset_m": [
+        55.0,
+        47.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "bo60",
+      "op": "add",
+      "target": "preau/borne-o60",
+      "offset_m": [
+        35.0,
+        67.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "be60",
+      "op": "add",
+      "target": "preau/borne-e60",
+      "offset_m": [
+        55.0,
+        67.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "bo80",
+      "op": "add",
+      "target": "preau/borne-o80",
+      "offset_m": [
+        35.0,
+        87.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "be80",
+      "op": "add",
+      "target": "preau/borne-e80",
+      "offset_m": [
+        55.0,
+        87.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "bo100",
+      "op": "add",
+      "target": "preau/borne-o100",
+      "offset_m": [
+        35.0,
+        107.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "be100",
+      "op": "add",
+      "target": "preau/borne-e100",
+      "offset_m": [
+        55.0,
+        107.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "bo120",
+      "op": "add",
+      "target": "preau/borne-o120",
+      "offset_m": [
+        35.0,
+        127.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "be120",
+      "op": "add",
+      "target": "preau/borne-e120",
+      "offset_m": [
+        55.0,
+        127.0,
+        0.0
+      ],
+      "size_m": [
+        0.3,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "id": "ouvre0",
+      "op": "remove",
+      "target": "preau/e0/t0_0/nord",
+      "expect": "b3:e2871aaa22237c8ccace714e3147d92b"
+    },
+    {
+      "id": "ouvre1",
+      "op": "remove",
+      "target": "preau/e0/t1_0/nord",
+      "expect": "b3:82f01840adc1ed79dd931d1103dbaaae"
+    },
+    {
+      "id": "ouvre2",
+      "op": "remove",
+      "target": "preau/e0/t2_0/nord",
+      "expect": "b3:3e3fec82762ac754ff02c01ba6de912b"
+    }
+  ]
+}

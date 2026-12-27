@@ -1,0 +1,12 @@
+# Pièce générique : aucune mesure derrière ces valeurs.
+schema = 1
+id = "prop/generic"
+kind = "prop"
+
+[params]
+mass_kg = { v = 0.004, src = "suppose", sigma = 0.15 }
+
+[shape]
+kind = "cylinder"
+radius_m = 0.0635
+height_m = 0.008

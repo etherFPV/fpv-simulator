@@ -573,6 +573,13 @@ fn a_large_ordinary_map_is_accepted() {
     made(&d);
 }
 
+/// Temps processeur de ce fil, en secondes : une machine chargée ne l'allonge presque pas.
+fn cpu_s() -> f64 {
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    let nanoseconds = stat.split_whitespace().next().unwrap();
+    nanoseconds.parse::<f64>().unwrap() * 1e-9
+}
+
 /// Chaque champ est dans ses bornes, mais le tout ne tiendrait pas : refus rapide.
 #[test]
 fn a_huge_document_is_refused_quickly() {
@@ -584,14 +591,16 @@ fn a_huge_document_is_refused_quickly() {
     let mut d = map(flat(), &(0..49).map(building).collect::<Vec<_>>());
     d["size_m"] = json!([1000.0, 1000.0]);
     let d = document(&d).unwrap();
-    let start = std::time::Instant::now();
+    let start = cpu_s();
     for e in [
         build(&d, Quality::Final).err().unwrap(),
         list_objects(&d).err().unwrap(),
     ] {
         assert_eq!(e.code, Code::LimitExceeded, "{e}");
     }
-    assert!(start.elapsed().as_secs_f64() < 4.0, "{:?}", start.elapsed());
+    let cpu = cpu_s() - start;
+    println!("refus : processeur {cpu:.2} s");
+    assert!(cpu < 4.0, "{cpu} s");
 }
 
 #[test]
@@ -725,4 +734,428 @@ fn too_many_cable_segments_are_refused_at_the_layer_in_excess() {
     d["layers"][1]["params"]["sag_m"] = json!(20.5);
     let e = document(&d).unwrap_err();
     assert_eq!(e.path, "layers[1].params.sag_m");
+}
+
+/// Sans les options, le document s'écrit comme avant : les paquets publiés gardent leur empreinte.
+#[test]
+fn unused_options_stay_out_of_the_document() {
+    let text = serde_json::to_string(&document(&map(flat(), &[hangar(json!({}))])).unwrap());
+    let text = text.unwrap();
+    for option in [
+        "windows",
+        "shafts",
+        "floor_heights_m",
+        "collapses",
+        "broken",
+    ] {
+        assert!(!text.contains(option), "{option}");
+    }
+}
+
+/// Largeur du trou d'un mur de façade, à 1,7 m de son pied ; `None` s'il est plein ou percé d'une porte.
+fn window_width(b: &Build, key: &str) -> Option<f64> {
+    let o = b.objects.values().any(|k| k == key);
+    assert!(o, "{key} absent");
+    let i = b
+        .scene
+        .instances
+        .iter()
+        .find(|i| b.objects.get(&i.object_id).is_some_and(|k| k == key))?;
+    let v = &b.scene.meshes[i.mesh as usize].vertices;
+    // L'allège d'une fenêtre : le bloc le plus bas qui n'atteint aucun bout du mur.
+    let edge = v.iter().map(|v| f64::from(v[0])).fold(0.0, f64::max);
+    let xs = v
+        .iter()
+        .map(|v| f64::from(v[0]))
+        .filter(|x| *x > 1e-3 && *x < edge - 1e-3);
+    let half = xs.fold(f64::INFINITY, f64::min);
+    let sill = v
+        .iter()
+        .any(|v| v[2] > 1e-3 && f64::from(v[2]) < 1.0 && f64::from(v[0]).abs() < half + 1e-3);
+    (half.is_finite() && sill).then_some(2.0 * half)
+}
+
+/// Les tailles demandées, et elles seules, à peu près dans les parts demandées.
+#[test]
+fn windows_follow_their_shares() {
+    let sizes = json!([
+        { "width_m": 1.8, "height_m": 1.5, "bottom_m": 0.8, "share": 3 },
+        { "width_m": 1.25, "height_m": 1.25, "bottom_m": 0.9, "share": 1 }
+    ]);
+    let params = json!({ "xy_m": [5, 5], "yaw_deg": 0, "bays": [14, 10], "floors": 4, "openings": 1, "partitions": 0, "props": 0, "holes": 0, "windows": sizes });
+    let mut d = map(flat(), &[hangar(params)]);
+    // Loin du bâtiment, qui couvre 84 × 60 m.
+    d["course"]["start"]["xy_m"] = json!([110, 70]);
+    let b = made(&d);
+    let mut seen = [0, 0];
+    for key in b
+        .objects
+        .values()
+        .filter(|k| k.ends_with("/sud") || k.ends_with("/nord"))
+    {
+        match window_width(&b, key) {
+            Some(w) if (w - 1.8).abs() < 1e-3 => seen[0] += 1,
+            Some(w) if (w - 1.25).abs() < 1e-3 => seen[1] += 1,
+            Some(w) => panic!("{key} : {w} m"),
+            None => {}
+        }
+    }
+    let share = f64::from(seen[1]) / f64::from(seen[0] + seen[1]);
+    assert!(seen[0] + seen[1] > 30, "{seen:?}");
+    assert!((0.1..0.4).contains(&share), "{seen:?}");
+}
+
+/// Un puits se traverse de haut en bas ; la dalle qui n'en fait pas partie arrête.
+#[test]
+fn a_shaft_goes_through_its_slabs_only() {
+    let params = json!({ "floors": 4, "holes": 0, "props": 0, "stairs": null,
+        "shafts": [{ "bay": [1, 1], "slabs": [1, 3] }] });
+    let b = made(&map(flat(), &[hangar(params)]));
+    let all = triangles(&b);
+    let [x, y] = inside(9.0, 9.0);
+    for (floor, open) in [(0, false), (1, true), (2, true), (3, true)] {
+        let slab = &all[format!("hangar/e{floor}/t1_1/dalle").as_str()];
+        assert_eq!(
+            !hit(slab, [x, y, 20.0], [x, y, -1.0]),
+            open,
+            "dalle {floor}"
+        );
+    }
+    let beside = &all["hangar/e2/t2_1/dalle"];
+    let [x, y] = inside(15.0, 9.0);
+    assert!(hit(beside, [x, y, 20.0], [x, y, -1.0]));
+}
+
+/// Chaque étage commence où finit celui du dessous, et un étage de plus ne déplace rien.
+#[test]
+fn floors_of_different_heights_stack_up() {
+    let with = |heights: Value| {
+        let floors = heights.as_array().unwrap().len();
+        made(&map(
+            flat(),
+            &[hangar(
+                json!({ "floors": floors, "floor_heights_m": heights }),
+            )],
+        ))
+    };
+    let b = with(json!([6.75, 3.5, 4.2]));
+    let all = triangles(&b);
+    let span = |key: &str| {
+        let z = all[key].iter().flatten().map(|v| v[2]);
+        [
+            z.clone().fold(f64::INFINITY, f64::min),
+            z.fold(f64::NEG_INFINITY, f64::max),
+        ]
+    };
+    for (floor, [low, high]) in [[0.0, 6.75], [6.75, 10.25], [10.25, 14.45]]
+        .iter()
+        .enumerate()
+    {
+        let [a, b] = span(&format!("hangar/e{floor}/p0_0"));
+        assert!(
+            (a - low).abs() < 1e-3 && (b - high).abs() < 1e-3,
+            "étage {floor} : {a} à {b}"
+        );
+        let [a, b] = span(&format!("hangar/e{floor}/t2_1/dalle"));
+        assert!(
+            (a - high + 0.25).abs() < 1e-3 && (b - high).abs() < 1e-3,
+            "dalle {floor}"
+        );
+    }
+    let taller = with(json!([6.75, 3.5, 4.2, 3.0]));
+    let above = triangles(&taller);
+    for (key, mesh) in &all {
+        assert_eq!(above.get(key), Some(mesh), "{key}");
+    }
+}
+
+#[test]
+fn impossible_options_are_refused_at_their_place() {
+    let window = |w: f64, h: f64, bottom: f64, share: f64| json!({ "windows": [{ "width_m": w, "height_m": h, "bottom_m": bottom, "share": share }] });
+    let cases = [
+        (window(5.6, 1.5, 0.8, 1.0), "windows[0].width_m"),
+        (window(0.5, 1.5, 0.8, 1.0), "windows[0].width_m"),
+        // 3,5 m d'étage moins 25 cm de dalle : pas de place pour un linteau.
+        (window(1.5, 2.4, 0.9, 1.0), "windows[0].height_m"),
+        (window(1.5, 1.5, 0.8, 0.0), "windows[0].share"),
+        // Trop haut pour toute fenêtre : c'est le bord bas qui est en cause.
+        (window(1.5, 1.5, 6.0, 1.0), "windows[0].bottom_m"),
+        (
+            json!({ "shafts": [{ "bay": [4, 0], "slabs": [0, 1] }] }),
+            "shafts[0].bay",
+        ),
+        (
+            json!({ "shafts": [{ "bay": [0, 0], "slabs": [1, 0] }] }),
+            "shafts[0].slabs",
+        ),
+        (
+            json!({ "shafts": [{ "bay": [0, 0], "slabs": [0, 2] }] }),
+            "shafts[0].slabs",
+        ),
+        (json!({ "floor_heights_m": [3.5] }), "floor_heights_m"),
+        (
+            json!({ "collapses": [{ "corner": "south_west", "bays": [5, 1], "floor": 1 }] }),
+            "collapses[0].bays",
+        ),
+        (
+            json!({ "collapses": [{ "corner": "south_west", "bays": [0, 1], "floor": 1 }] }),
+            "collapses[0].bays",
+        ),
+        (
+            json!({ "collapses": [{ "corner": "south_west", "bays": [1, 1], "floor": 2 }] }),
+            "collapses[0].floor",
+        ),
+        (json!({ "broken": 1.5 }), "broken"),
+        (
+            json!({ "floor_heights_m": [3.5, 2.0] }),
+            "floor_heights_m[1]",
+        ),
+    ];
+    for (params, place) in cases {
+        let e = document(&map(flat(), &[hangar(params)])).unwrap_err();
+        assert!(
+            e.to_string().contains(&format!("layers[1].params.{place}")),
+            "{place} : {e}"
+        );
+    }
+}
+
+/// Rien ne flotte dans un puits, à aucun de ses étages.
+#[test]
+fn nothing_stands_over_a_shaft() {
+    let params = json!({ "floors": 4, "holes": 0, "props": 1, "stairs": null,
+        "shafts": [{ "bay": [1, 1], "slabs": [0, 2] }] });
+    let b = made(&map(flat(), &[hangar(params)]));
+    let props = |bay: &str| {
+        let on = |k: &&String| {
+            ["fut", "pneu", "tuyau"]
+                .iter()
+                .any(|p| k.contains(&format!("{bay}/{p}")))
+        };
+        b.objects.values().filter(on).count()
+    };
+    assert!(props("e0/t1_1") > 0, "le sol du puits porte des objets");
+    for floor in 1..4 {
+        assert_eq!(props(&format!("e{floor}/t1_1")), 0, "étage {floor}");
+        assert!(
+            props(&format!("e{floor}/t2_1")) > 0,
+            "étage {floor}, à côté"
+        );
+    }
+}
+
+/// Escaliers et objets suivent la hauteur choisie pour leur étage.
+#[test]
+fn stairs_and_props_follow_the_chosen_heights() {
+    let heights = [5.0, 3.2, 4.4];
+    let params = json!({ "floors": 3, "holes": 0, "props": 1, "floor_heights_m": heights });
+    let b = made(&map(flat(), &[hangar(params)]));
+    let all = triangles(&b);
+    let mut foot = 0.0;
+    for (floor, height) in heights.into_iter().enumerate() {
+        let near = |got: f64, wanted: f64, what: &str| {
+            assert!(
+                (got - wanted).abs() < 2e-3,
+                "{what}, étage {floor} : {got} au lieu de {wanted}"
+            );
+        };
+        let span = |key: String| {
+            let z = all[key.as_str()].iter().flatten().map(|v| v[2]);
+            [
+                z.clone().fold(f64::MAX, f64::min),
+                z.fold(f64::MIN, f64::max),
+            ]
+        };
+        let [low, high] = span(format!("hangar/e{floor}/t0_0/escalier"));
+        near(low, foot, "pied de l'escalier");
+        near(high, foot + height, "haut de l'escalier");
+        near(span(format!("hangar/e{floor}/t2_1/fut0"))[0], foot, "fût");
+        // La conduite pend 5 cm sous la dalle.
+        let line = format!("hangar/e{floor}/conduite");
+        let mut hung = all.keys().filter(|k| k.starts_with(&line)).peekable();
+        assert!(hung.peek().is_some(), "aucune conduite à l'étage {floor}");
+        for key in hung {
+            near(span((*key).into())[1], foot + height - 0.25 - 0.05, key);
+        }
+        foot += height;
+    }
+}
+
+/// Angle nord-est effondré : [travée, premier étage perdu].
+const FALLEN: [([u32; 2], u32); 4] = [([3, 2], 1), ([2, 2], 2), ([3, 1], 2), ([2, 1], 2)];
+
+fn ruin(collapses: Value) -> Build {
+    let params = json!({ "yaw_deg": 0, "floors": 4, "holes": 0, "props": 1, "partitions": 1,
+        "openings": 0.5, "collapses": collapses });
+    made(&map(flat(), &[hangar(params)]))
+}
+
+/// La travée d'angle tombe la première ; rien ne reste en l'air, et le reste ne bouge pas.
+#[test]
+fn a_collapsed_corner_leaves_nothing_floating() {
+    let whole = ruin(json!([]));
+    let b = ruin(json!([{ "corner": "north_east", "bays": [2, 2], "floor": 1 }]));
+    let (before, after) = (triangles(&whole), triangles(&b));
+    for ([x, y], lost) in FALLEN {
+        let low = [40.0 + 6.0 * f64::from(x), 30.0 + 6.0 * f64::from(y)];
+        let terrace = 3.5 * f64::from(lost);
+        for (key, mesh) in &after {
+            if key.ends_with("/pan") {
+                continue;
+            }
+            // À 30 cm des bords : les poteaux et murs des travées voisines restent.
+            let over = mesh.iter().flatten().any(|p| {
+                (0..2).all(|k| p[k] > low[k] + 0.3 && p[k] < low[k] + 5.7) && p[2] > terrace + 1e-3
+            });
+            assert!(!over, "{key} au-dessus de la travée {x}, {y}");
+        }
+        let [cx, cy] = low.map(|c| c + 0.6);
+        let slab = &after[format!("hangar/e{}/t{x}_{y}/dalle", lost - 1).as_str()];
+        assert!(
+            hit(slab, [cx, cy, terrace + 1.0], [cx, cy, terrace - 0.1]),
+            "terrasse {x}, {y}"
+        );
+    }
+    // Poteau d'angle : tombé avec sa travée ; celui que partage une travée debout reste.
+    assert!(!after.contains_key("hangar/e1/p4_3") && after.contains_key("hangar/e0/p4_3"));
+    assert!(after.contains_key("hangar/e3/p2_2"));
+    for (key, mesh) in &after {
+        if !key.ends_with("/pan") {
+            assert_eq!(before.get(key), Some(mesh), "{key}");
+        }
+    }
+}
+
+/// Un pan par travée tombée, posé sur sa terrasse, incliné, sans dépasser de la travée.
+#[test]
+fn a_fallen_panel_rests_on_its_floor() {
+    let b = ruin(json!([{ "corner": "north_east", "bays": [2, 2], "floor": 1 }]));
+    let all = triangles(&b);
+    for ([x, y], lost) in FALLEN {
+        let panel = &all[format!("hangar/e{lost}/t{x}_{y}/pan").as_str()];
+        let on = |k: usize| {
+            let list = panel.iter().flatten().map(move |p| p[k]);
+            [
+                list.clone().fold(f64::MAX, f64::min),
+                list.fold(f64::MIN, f64::max),
+            ]
+        };
+        let [low, high] = on(2);
+        assert!(
+            (low - 3.5 * f64::from(lost)).abs() < 2e-3,
+            "{x}, {y} : pied à {low}"
+        );
+        assert!(
+            (0.6..2.5).contains(&(high - low)),
+            "{x}, {y} : {} m de haut",
+            high - low
+        );
+        for (k, bay) in [x, y].into_iter().enumerate() {
+            let corner = [40.0, 30.0][k] + 6.0 * f64::from(bay);
+            let [a, b] = on(k);
+            assert!(a > corner + 0.3 && b < corner + 5.7, "{x}, {y} déborde");
+        }
+    }
+    assert_eq!(
+        all.keys().filter(|k| k.ends_with("/pan")).count(),
+        FALLEN.len()
+    );
+    // Terrasse trouée par l'escalier : rien pour porter un pan.
+    let params = json!({ "floors": 4, "holes": 0, "stairs": [3, 2],
+        "collapses": [{ "corner": "north_east", "bays": [1, 1], "floor": 1 }] });
+    let b = made(&map(flat(), &[hangar(params)]));
+    assert!(!b.objects.values().any(|k| k.ends_with("/pan")));
+}
+
+/// Dalles et murs cassés : bord irrégulier, passage libre au milieu, attaches gardées.
+#[test]
+fn broken_pieces_are_uneven_and_leave_room() {
+    let params = json!({ "yaw_deg": 0, "bay_m": 4, "floors": 3, "holes": 1, "openings": 0, "partitions": 0,
+        "props": 0, "stairs": [0, 0], "shafts": [{ "bay": [1, 1], "slabs": [0, 0] }], "broken": 1 });
+    let b = made(&map(flat(), &[hangar(params)]));
+    let all = triangles(&b);
+    let depth = |key: &str, mesh: &Vec<Triangle>, z: f64, side: f64| {
+        let bay = |c: char, end: char| -> f64 {
+            let part = key.split(c).nth(1).unwrap();
+            part.split(end).next().unwrap().parse().unwrap()
+        };
+        let [x, y] = [40.0 + 4.0 * bay('t', '_'), 30.0 + 4.0 * bay('_', '/')];
+        // Jusqu'où avance le bord sud, à `side` du milieu.
+        (0..200).map(|k| 0.01 * f64::from(k)).find(|d| {
+            let at = [x + 2.0 + side, y + d];
+            !hit(mesh, [at[0], at[1], z + 1.0], [at[0], at[1], z - 1.0])
+        })
+    };
+    let mut uneven = 0;
+    for (key, mesh) in all.iter().filter(|(k, _)| k.ends_with("/dalle")) {
+        let floor = f64::from(key.as_bytes()["hangar/e".len()] - b'0');
+        let z = 3.5 * (floor + 1.0) - 0.125;
+        let edge = [-0.85, -0.3, 0.3, 0.85].map(|s| depth(key, mesh, z, s).unwrap());
+        assert!(
+            edge.iter().all(|d| (0.39..=1.11).contains(d)),
+            "{key} : {edge:?}"
+        );
+        let clean = edge.iter().all(|d| (d - edge[0]).abs() < 0.02);
+        if key.contains("/t0_0/") || *key == "hangar/e0/t1_1/dalle" {
+            assert!(clean && edge[0] < 0.42, "{key} doit rester net : {edge:?}");
+        } else {
+            uneven += u32::from(!clean);
+        }
+    }
+    assert!(uneven > 25, "{uneven} dalles irrégulières");
+    // Mur sud d'une travée : plein aux deux bouts, ouvert en haut au milieu, un reste en bas.
+    let wall = &all["hangar/e0/t1_0/sud"];
+    let through = |x: f64, z: f64| hit(wall, [x, 29.0, z], [x, 31.0, z]);
+    assert!(through(44.25, 2.9) && through(47.75, 2.9), "attaches");
+    assert!(!through(46.0, 2.0), "passage");
+    assert!(through(46.0, 0.05), "pied");
+}
+
+/// Une matière ajoutée à la fin de la table n'entre que dans les cartes qui s'en servent.
+#[test]
+fn new_materials_are_written_only_when_used() {
+    let ranks = |params: Value| {
+        let scene = made(&map(flat(), &[hangar(params)])).scene;
+        let ids = scene.materials.iter().map(|m| m.id).collect::<Vec<_>>();
+        assert!(
+            ids.iter().enumerate().all(|(k, id)| *id == k as u32),
+            "{ids:?}"
+        );
+        let of = |rank: u32| {
+            scene
+                .meshes
+                .iter()
+                .filter(move |m| m.triangle_materials.contains(&rank))
+                .count()
+        };
+        (ids.len(), of(3), of(15))
+    };
+    let (count, plaster, brick) = ranks(json!({ "broken": 0.5 }));
+    assert!(count == 15 && plaster > 0 && brick == 0, "{count}");
+    let (count, plaster, brick) = ranks(json!({ "broken": 0.5, "walls": "brick" }));
+    assert!(count == 16 && plaster == 0 && brick > 0, "{count}");
+}
+
+/// Une carte en brique s'écrit, se relit, et le mur garde son frottement.
+#[test]
+fn a_brick_wall_keeps_its_friction_in_the_file() {
+    let b = made(&map(flat(), &[hangar(json!({ "walls": "brick" }))]));
+    let read = dscol::Scene::from_bytes(&b.scene.to_bytes()).unwrap();
+    let (id, _) = b.objects.iter().find(|(_, k)| k.ends_with("/sud")).unwrap();
+    let wall = read.instances.iter().find(|i| i.object_id == *id).unwrap();
+    let rank = read.meshes[wall.mesh as usize].triangle_materials[0];
+    let material = &read.materials[rank as usize];
+    assert_eq!((rank, material.id), (15, 15));
+    assert!((material.friction - 0.6).abs() < 1e-6);
+}
+
+/// La carte livrée dans le jeu, refaite aujourd'hui : les mêmes obstacles, à l'octet près.
+#[test]
+fn a_published_map_keeps_its_bytes() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
+    let text = std::fs::read_to_string(format!("{root}maps/base/bando.json")).unwrap();
+    let package = "extensions/etherfpv.base/data/maps/bando/1.1.0.dsmap/decor.dscol";
+    let published = std::fs::read(format!("{root}{package}")).unwrap();
+    let b = build(&Document::from_json(&text).unwrap(), Quality::Final).unwrap();
+    assert!(b.scene.to_bytes() == published, "les octets ont changé");
 }
