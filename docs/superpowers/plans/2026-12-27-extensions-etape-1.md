@@ -57,6 +57,7 @@ license = "CC-BY-4.0"
 |---|---|---|
 | `drone`, `5inch-6s` | 5 pouces 6S | 5-inch 6S |
 | `drone`, `whoop-65-1s` | Petit drone caréné 65 mm | 65 mm ducted micro drone |
+| `drone`, à nommer | Drone de référence, choisi par la branche `drone-reference` | à écrire avec sa fiche |
 | `map`, `anneau-10` | Anneau de 10 portiques | 10-gate ring |
 | `map`, `bando` | Bando | Bando |
 | `map`, `piece` | Première pièce | First room |
@@ -101,7 +102,7 @@ license = "CC-BY-4.0"
 | Carte de travail avec majuscules | `list`, `get` et `put` marchent. `generate` et `publish` refusent et donnent la solution : `create` sous un nom en minuscules, à partir du document |
 | Paquet déjà publié avec majuscules | Toujours lu et volé par son dossier, jamais réécrit |
 | Carte passée de `local/` à `etherfpv.base/` | Seul `manifest.json` change ; `map_hash`, donc les records, non |
-| Réglages Betaflight du pilote | Gardés : les dossiers de `Saved/DroneSim` ne changent pas pour les deux drones de base |
+| Réglages Betaflight du pilote | Gardés : les dossiers de `Saved/DroneSim` ne changent pas pour les deux drones actuels |
 
 ## Points à surveiller
 1. Fiche modifiée sans refaire le manifeste : l'essai rapide échoue, nomme le fichier et donne la commande.
@@ -112,11 +113,27 @@ license = "CC-BY-4.0"
 6. Les trois cartes portent « parcours non contrôlé », et le jeu l'affiche. Une version contrôlée sera publiée en `1.1.0` ; à décor et parcours égaux, `map_hash` et records restent.
 
 ### Tâche 0 : revérifier après les fusions
-- [ ] `DS_API_VERSION` vaut 6 et finit par `get_vehicle`. Sinon, cette étape prend le numéro suivant.
-- [ ] `ENGINE` et `engine` de `maps/tests/*.json` concordent ; `piece.json` est dans sa forme finale.
-- [ ] Liste des fiches de `config/drones/` et de leurs lecteurs, dont l'outil du calage : `git grep -n 'config/\(drones\|betaflight\)'`. Une fiche de mesure, comme celle du drone de référence du calage, n'entre pas dans la base.
-- [ ] Noter le `params_blake3` de chaque fiche et les `map_hash` de `anneau-10`, `bando` et `piece` : ce sont les valeurs attendues des tâches 1 et 4.
-- [ ] `IDroneUiBackend` choisit encore par rang dans une liste : la liaison des menus devra convertir ce rang en identifiant, et enregistrer l'identifiant. Un identifiant enregistré mais absent s'affichera « manquant », au lieu de revenir au premier de la liste.
+- [x] `DS_API_VERSION` vaut 6 et finit par `get_vehicle`. Sinon, cette étape prend le numéro suivant.
+- [x] `ENGINE` et `engine` de `maps/tests/*.json` concordent ; `piece.json` est dans sa forme finale.
+- [x] Liste des fiches de `config/drones/` et de leurs lecteurs, dont l'outil du calage : `git grep -n 'config/\(drones\|betaflight\)'`. Une fiche de mesure, comme celle du drone de référence du calage, n'entre pas dans la base.
+- [x] Noter le `params_blake3` de chaque fiche et les `map_hash` de `anneau-10`, `bando` et `piece` : ce sont les valeurs attendues des tâches 1 et 4.
+- [x] `IDroneUiBackend` choisit encore par rang dans une liste : la liaison des menus devra convertir ce rang en identifiant, et enregistrer l'identifiant. Un identifiant enregistré mais absent s'affichera « manquant », au lieu de revenir au premier de la liste.
+
+Relevé du 27/12/2026, `main` à `c1f0941` :
+
+| Contenu | Empreinte attendue |
+|---|---|
+| `config/drones/5inch-6s.toml`, `params_blake3` | `637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8` |
+| `config/drones/whoop-65-1s.toml`, `params_blake3` | `ca105060aaa6af4ef04e8979255cf983b1fbaf168f46010a8545c1c4ed6350d0` |
+| `anneau-10`, `map_hash` | `b3:cfa3db3f15c65713d9bf583d6219ec80d66d9cf9d6b5b8997a85abc7af874b0d` |
+| `bando`, `map_hash` | `b3:11013664bd4909fa2d1de8777d22d1dce771bb090d736c964c32eb781961eba2` |
+| `piece`, `map_hash` | `b3:f31f4cbbb0ca702eeb7d7e90bd8d89b31627e22255629229e3a520f43f9abfde` |
+
+- API 6, terminée par `get_vehicle`. Générateur `1.2.0` dans le code et dans les quatre documents.
+- Lecteurs des fiches : essais de `drone-core`, `drone-damage`, `drone-params`, `drone-power`, `drone-runtime`, `drone-bf-link` et `drone-cabi` ; `drone-headless` ; `scripts/essai-c.sh` et `scripts/vols.sh` ; `DroneSimSubsystem.cpp` et `DroneSimTests.cpp`.
+- `config/calage/tii-racing.toml` est la fiche de mesure, lue par `drone-compare` : elle reste à sa place, hors de la base. Donc `config/` ne disparaît pas entièrement à la tâche 4.
+- La branche `drone-reference` ajoute un troisième drone au jeu : la base aura six contenus, et non cinq. Rien dans le code du catalogue ne dépend de ce nombre.
+- `IDroneUiBackend` rend toujours des listes (`Maps()`, `Drones()`) et un choix par rang : la remarque ci-dessus reste à traiter à la liaison des menus.
 
 ### Tâche 1 : `content-id`, règle unique
 `rust/crates/content-id/src/lib.rs` :
@@ -203,16 +220,16 @@ pub enum CatalogError {
 - [ ] `seal` deux fois de suite : mêmes octets. Il garde le texte qui précède le premier `[[file]]`. Fichier nouveau sans origine : refus qui le nomme.
 
 ### Tâche 4 : `etherfpv.base`
-1. `git mv` des fiches et des réglages, puis chemins des essais, de `scripts/essai-c.sh`, `scripts/vols.sh` et `drone-headless`. `config/` disparaît.
+1. `git mv` des fiches et des réglages, puis chemins des essais, de `scripts/essai-c.sh`, `scripts/vols.sh` et `drone-headless`. Seul `config/calage` reste.
 2. `drone-map publish … --extension etherfpv.base` : le paquet porte cet identifiant ; `local` sans l'option. Publier les trois cartes en `1.0.0`, puis les copier dans la base.
 3. `drone-headless contenu DOSSIER [--sceller] [--origine TEXTE]` : liste identifiants, genres, titres et version de la physique après `check_all` ; avec `--sceller`, refait d'abord les empreintes.
 4. `SitlPaths.config: PathBuf` devient `settings: String` : les réglages contrôlés servent sans relire le disque.
 5. `NOTICE`, `README.md` et `.gitattributes`.
-- [ ] Essai rapide `base_is_intact` : `check_all` réussit et la base liste exactement les cinq contenus du tableau.
+- [ ] Essai rapide `base_is_intact` : `check_all` réussit et la base liste exactement les six contenus du tableau.
 - [ ] `params_blake3` et `map_hash` égaux aux valeurs notées à la tâche 0.
 - [ ] `publish --extension local` et `--extension Mars` : `INVALID_OP`.
 - [ ] Une valeur changée dans une fiche fait échouer `base_is_intact`, qui nomme le fichier et la commande.
-- [ ] `scripts/verifier.sh complet` : vols réussis avec les deux drones.
+- [ ] `scripts/verifier.sh complet` : vols réussis avec les trois drones.
 
 ### Tâche 5 : API C, version 7
 ```c
@@ -235,7 +252,7 @@ int32_t (*open_map)(const DsCatalog *c, const char *id, DsPackage **out, char *e
 - `start` : `settings` à NULL prend les réglages du drone choisi par `choose_vehicle`. Un chemin reste accepté. `set_vehicle` et `open_package` restent pour les créations locales et les essais.
 - `tests/essai.c` reçoit le dossier de base par `DRONE_BASE`, comme `DRONE_PAQUET`.
 - [ ] Tailles : `DsContent` 32, `DsCatalogView` 16, autres structures inchangées. `ds_get_api(6)` rend NULL.
-- [ ] Vue : 5 contenus ; le premier est `etherfpv.base/5inch-6s`, « 5 pouces 6S », « 5-inch 6S ».
+- [ ] Vue : 6 contenus ; le premier est `etherfpv.base/5inch-6s`, « 5 pouces 6S », « 5-inch 6S ».
 - [ ] `choose_vehicle` avec `whoop-65-1s`, puis avec l'identifiant complet : même `get_vehicle`. `"absent"`, `"anneau-10"` et `"../x"` : `DS_ERROR_FAILED`, message qui cite l'identifiant, et le drone précédent reste choisi.
 - [ ] `open_map("anneau-10")` : `content_id` complet, version `1.0.0`, 10 passages. La carte se lit encore après `close_catalog`.
 - [ ] `start` sans réglages après un simple `set_vehicle` : `DS_ERROR_ARGUMENT`. Avec Betaflight : vol complet par `choose_vehicle` et `settings` NULL.
@@ -245,7 +262,7 @@ int32_t (*open_map)(const DsCatalog *c, const char *id, DsPackage **out, char *e
 - `-DroneModele=` et `-DroneCarte=` prennent un identifiant, court ou complet. `-DroneCarte=` suivi d'un chemin absolu ouvre un paquet local, comme aujourd'hui : un identifiant ne commence jamais par `/`. Sans option : `5inch-6s` et le terrain d'essai.
 - `ADroneGeneratedMap::Load(const FString& Choice, const DsCatalog* Catalog)`. Plus aucun chemin de fiche ni de réglages en C++.
 - Dossier Betaflight : la règle actuelle, avec l'identifiant privé de `etherfpv.base/`. Une autre extension aura `betaflight-<extension>/<nom>`, sans collision possible.
-- [ ] Essai `DroneSim.Contenus` : 5 contenus, « Première pièce » lu avec son accent, chaque carte s'ouvre et chaque drone est accepté.
+- [ ] Essai `DroneSim.Contenus` : 6 contenus, « Première pièce » lu avec son accent, chaque carte s'ouvre et chaque drone est accepté.
 - [ ] `DroneSim.Vue` parcourt les drones du catalogue, au lieu de deux noms écrits dans l'essai.
 - [ ] `scripts/unreal.sh essai-base` : `-DroneModele=etherfpv.base/5inch-6s -DroneCarte=etherfpv.base/anneau-10`. Journal « Carte générée etherfpv.base/anneau-10 », puis mêmes contrôles que `essai-carte`.
 - [ ] `essai`, `essai-petit`, `essai-carte` et `essai-interieur` réussissent comme avant. `-DroneModele=absent` : message, aucun Betaflight lancé.
