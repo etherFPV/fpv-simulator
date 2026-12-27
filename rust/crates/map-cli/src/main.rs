@@ -111,8 +111,9 @@ fn run(a: &Args) -> Result<String, Refusal> {
     let words: Vec<_> = a.words.iter().map(String::as_str).collect();
     if let ["verify", dir] = words[..] {
         let p = Package::read(Path::new(dir))?;
-        let status = match p.status {
-            Status::NotValidated => "parcours non contrôlé",
+        let status = match (p.status, &p.report) {
+            (Status::Validated, Some(r)) => format!("parcours contrôlé pour {}", r.drone.id),
+            _ => "parcours non contrôlé".into(),
         };
         let version = p.origin.version.as_deref().unwrap_or("non publiée");
         return Ok(format!(

@@ -136,6 +136,7 @@ impl DsPackage {
             version: text(1),
             validated: match self.package.status {
                 Status::NotValidated => 0,
+                Status::Validated => 1,
             },
             reserved: 0,
         }

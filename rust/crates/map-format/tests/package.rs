@@ -1,5 +1,7 @@
 use drone_course::Course;
-use map_format::{Origin, Package, PackageError};
+use map_format::{
+    Check, CheckedDrone, Level, Origin, Package, PackageError, Problem, Report, Status,
+};
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -41,7 +43,12 @@ fn course() -> Course {
 }
 
 fn try_package(name: &str, scene: dscol::Scene) -> Result<Package, PackageError> {
-    let origin = Origin {
+    let objects = BTreeMap::from([(5, "cable".into())]);
+    Package::new(origin(name), &scene, &course(), &objects)
+}
+
+fn origin(name: &str) -> Origin {
+    Origin {
         content_id: "local/a".into(),
         version: Some("1.0.0".into()),
         name: name.into(),
@@ -50,9 +57,73 @@ fn try_package(name: &str, scene: dscol::Scene) -> Result<Package, PackageError>
         engine: "1.0.0".into(),
         profile: "standard".into(),
         seed: 1,
+    }
+}
+
+fn report(level: Level) -> Report {
+    Report {
+        rules: "1".into(),
+        profile: "standard".into(),
+        drone: CheckedDrone {
+            id: "etherfpv.base/a".into(),
+            class: "5in".into(),
+            params_blake3: String::new(),
+            radius_m: 0.17,
+            felt_max_g: 2.0,
+            speed_max_mps: 18.0,
+            calibrated: false,
+        },
+        conditions: "Terre, sans vent".into(),
+        lap_m: 100.0,
+        lap_s: 10.0,
+        problems: vec![Problem {
+            check: Check::Cable,
+            level,
+            object: "cable".into(),
+            position_m: [0.0, 0.0, 1.0],
+            measured: 2.0,
+            allowed: 3.0,
+            unit: "m".into(),
+            message: String::new(),
+        }],
+        omitted: 0,
+    }
+}
+
+#[test]
+fn only_a_course_without_error_is_called_validated() {
+    let make = |report| {
+        let objects = BTreeMap::from([(5, "cable".into())]);
+        Package::validated(origin("a"), &scene(), &course(), &objects, report)
     };
-    let objects = BTreeMap::from([(5, "cable".into())]);
-    Package::new(origin, &scene, &course(), &objects)
+    let dir = folder("controle").join("1.0.0.dsmap");
+    let p = make(report(Level::Warning)).unwrap();
+    p.write(&dir).unwrap();
+    let read = Package::read(&dir).unwrap();
+    assert_eq!(read.status, Status::Validated);
+    assert_eq!(read.report, Some(report(Level::Warning)));
+    assert_eq!(package("a").status, Status::NotValidated);
+
+    let other = Report {
+        profile: "expert".into(),
+        ..report(Level::Warning)
+    };
+    for bad in [report(Level::Error), other] {
+        let e = make(bad).unwrap_err().to_string();
+        assert!(e.contains("validation.json"), "{e}");
+    }
+}
+
+/// Les cartes déjà livrées se lisent, et se réécriraient à l'identique.
+#[test]
+fn shipped_maps_keep_their_bytes() {
+    let maps = "../../../extensions/etherfpv.base/data/maps";
+    let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join(maps);
+    for name in ["anneau-10", "bando", "piece"] {
+        let p = Package::read(&maps.join(name).join("1.0.0.dsmap")).unwrap();
+        let again = Package::new(p.origin.clone(), &p.scene, &p.course, &p.objects);
+        assert_eq!(again.unwrap(), p);
+    }
 }
 
 #[test]
