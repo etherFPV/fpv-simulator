@@ -1,4 +1,5 @@
 //! La session vue par l'appelant : préparation, vol, événements.
+use crate::catalog::DsCatalog;
 use crate::input::Input;
 use crate::types::*;
 use drone_bf_link::{Priority, SitlPaths};
@@ -45,6 +46,8 @@ pub struct DsSession {
     flight: Option<Session>,
     input: Input,
     vehicle: Option<DroneParams>,
+    /// Réglages Betaflight livrés avec le drone, s'il vient d'un catalogue.
+    settings: Option<String>,
     env: Environment,
     wind: DVec3,
     damage: Level,
@@ -75,6 +78,7 @@ impl DsSession {
             flight: None,
             input: Input::new(calibrations),
             vehicle: None,
+            settings: None,
             env: Environment::default(),
             wind: DVec3::ZERO,
             damage: Level::Off,
@@ -115,6 +119,15 @@ impl DsSession {
         let text = str::from_utf8(toml).map_err(|e| Failure::Failed(e.to_string()))?;
         let params = DroneParams::from_toml(text).map_err(|e| Failure::Failed(e.to_string()))?;
         self.vehicle = Some(params);
+        self.settings = None;
+        Ok(())
+    }
+
+    pub fn choose_vehicle(&mut self, catalog: &DsCatalog, id: &[u8]) -> Result<(), Failure> {
+        self.preparing()?;
+        let drone = catalog.drone(id)?;
+        self.vehicle = Some(drone.params);
+        self.settings = Some(drone.settings);
         Ok(())
     }
 
@@ -161,7 +174,7 @@ impl DsSession {
     pub fn start(
         &mut self,
         elf: PathBuf,
-        settings: PathBuf,
+        settings: Option<PathBuf>,
         workdir: PathBuf,
         seed: u64,
     ) -> Result<(), Failure> {
@@ -173,8 +186,13 @@ impl DsSession {
         if self.damage != Level::Off && params.damage.is_none() {
             return Err(Failure::Failed(DamageRefused::Undescribed.to_string()));
         }
-        let text = std::fs::read_to_string(&settings)
-            .map_err(|e| Failure::Failed(format!("{} : {e}", settings.display())))?;
+        let settings = match settings {
+            Some(path) => std::fs::read_to_string(&path)
+                .map_err(|e| Failure::Failed(format!("{} : {e}", path.display())))?,
+            None => self.settings.clone().ok_or(Failure::Argument(
+                "Réglages manquants : ce drone ne vient pas d'un catalogue",
+            ))?,
+        };
         let course = self.map.course.as_ref();
         let start = course.map_or(
             Pose {
@@ -200,7 +218,7 @@ impl DsSession {
             gates: course.map(|c| c.gates.clone()).unwrap_or_default(),
             betaflight: SitlPaths {
                 elf,
-                settings: text,
+                settings,
                 workdir,
             },
         };
@@ -590,5 +608,24 @@ mod tests {
     #[test]
     fn long_text_is_cut_between_characters() {
         assert_eq!(&text::<8>("ééééé"), "ééé\0\0".as_bytes());
+    }
+
+    /// Chaque choix remplace aussi les réglages : ceux du premier drone ne passent pas au second.
+    #[test]
+    fn each_choice_brings_its_own_settings() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base) else {
+            panic!("catalogue de base refusé")
+        };
+        let mut s = DsSession::new(None);
+        let mut seen = vec![];
+        for name in ["5inch-6s", "whoop-65-1s"] {
+            assert!(s.choose_vehicle(&catalog, name.as_bytes()).is_ok());
+            let file = base.join("data/drones").join(name).join("betaflight.txt");
+            let expected = std::fs::read_to_string(file).unwrap();
+            assert!(s.settings.as_ref() == Some(&expected), "réglages de {name}");
+            seen.push(expected);
+        }
+        assert_ne!(seen[0], seen[1]);
     }
 }

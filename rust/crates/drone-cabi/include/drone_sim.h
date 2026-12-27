@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 6
+#define DS_API_VERSION 7
 
 #define DS_OK 0
 
@@ -195,6 +195,27 @@
 #define DS_SIDE_LEFT 1
 
 #define DS_SIDE_RIGHT 2
+
+/*
+ Fichiers présents, de la bonne taille. Les empreintes ne sont pas encore contrôlées : elles
+ le sont par `choose_vehicle` et `open_map`, qui peuvent donc refuser ce contenu.
+ */
+#define DS_CONTENT_AVAILABLE 0
+
+/*
+ Il manque un fichier.
+ */
+#define DS_CONTENT_MISSING 1
+
+/*
+ Un fichier est en trop, d'une autre taille, ou n'est pas un fichier ordinaire.
+ */
+#define DS_CONTENT_REFUSED 2
+
+/*
+ Extension ouverte. Ne change plus ensuite.
+ */
+typedef struct DsCatalog DsCatalog;
 
 /*
  Les tableaux montrés pointent dans `package`, qui ne change plus.
@@ -495,7 +516,53 @@ typedef struct DsVehicle {
 } DsVehicle;
 
 /*
+ Un contenu d'une extension.
+ */
+typedef struct DsContent {
+  /*
+   Identifiant complet : « extension/nom ».
+   */
+  const char *id;
+  /*
+   « drone » ou « map ». Ignorer un genre inconnu.
+   */
+  const char *kind;
+  const char *title_fr;
+  const char *title_en;
+  /*
+   Version de l'extension.
+   */
+  const char *version;
+  /*
+   Explication de `state`, vide pour un contenu disponible.
+   */
+  const char *problem;
+  /*
+   `DS_CONTENT_*`, vu à l'ouverture du catalogue.
+   */
+  uint32_t state;
+  /*
+   1 si l'extension déclare le drone comparé à de vrais vols. 0 : « non calé ».
+   */
+  uint32_t calibrated;
+} DsContent;
+
+/*
+ Contenus d'une extension, dans son ordre, valables jusqu'à `close_catalog`.
+ */
+typedef struct DsCatalogView {
+  const struct DsContent *contents;
+  uint32_t count;
+  uint32_t reserved;
+} DsCatalogView;
+
+/*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
+
+ Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
+ `choose_vehicle`. Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
+ s'appeler depuis un autre thread, même en même temps. L'appelant n'appelle `close_catalog` et
+ `close_package` qu'une fois finis tous les appels et toutes les lectures de l'objet.
  */
 typedef struct DsApi {
   uint32_t version;
@@ -534,7 +601,9 @@ typedef struct DsApi {
   int32_t (*set_environment)(struct DsSession *s, const struct DsEnvironment *e);
   /*
    Lance Betaflight et le vol. Un fichier `settings` absent ou illisible est refusé ici ;
-   un échec du lancement arrive par `DS_EVENT_FAILED`.
+   un échec du lancement arrive par `DS_EVENT_FAILED`. NULL : réglages du drone choisi par
+   `choose_vehicle`. Un `workdir` par drone : les réglages ne servent qu'à le créer, et un
+   `workdir` existant garde les siens.
    */
   int32_t (*start)(struct DsSession *s,
                    const char *betaflight,
@@ -608,9 +677,36 @@ typedef struct DsApi {
   int32_t (*repair)(struct DsSession *s, uint32_t seat);
   int32_t (*get_damage)(struct DsSession *s, uint32_t seat, struct DsDamage *out);
   /*
-   Dès que `set_vehicle` a réussi.
+   Dès que `set_vehicle` ou `choose_vehicle` a réussi.
    */
   int32_t (*get_vehicle)(struct DsSession *s, uint32_t seat, struct DsVehicle *out);
+  /*
+   Ouvre le dossier d'une extension : noms et tailles contrôlés ici, empreintes au
+   chargement. Un contenu incomplet reste dans la liste, avec son état ; les autres servent.
+   Extension refusée : `error` reçoit l'explication et `out` vaut NULL. Attend le disque.
+   */
+  int32_t (*open_catalog)(const char *dir, struct DsCatalog **out, char *error, uintptr_t error_len);
+  int32_t (*catalog_view)(const struct DsCatalog *c, struct DsCatalogView *out);
+  /*
+   Les cartes ouvertes et les drones choisis restent valables. NULL accepté.
+   */
+  int32_t (*close_catalog)(struct DsCatalog *c);
+  /*
+   Drone et réglages Betaflight du catalogue. Un `id` sans « / » vise `etherfpv.base`. En cas
+   de refus, le drone précédent reste choisi. Avant `start`. Attend le disque.
+   */
+  int32_t (*choose_vehicle)(struct DsSession *s,
+                            uint32_t seat,
+                            const struct DsCatalog *c,
+                            const char *id);
+  /*
+   Comme `open_package`, pour une carte du catalogue. À rendre par `close_package`.
+   */
+  int32_t (*open_map)(const struct DsCatalog *c,
+                      const char *id,
+                      struct DsPackage **out,
+                      char *error,
+                      uintptr_t error_len);
 } DsApi;
 
 #ifdef __cplusplus

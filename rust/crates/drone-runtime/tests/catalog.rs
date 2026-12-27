@@ -196,8 +196,9 @@ fn a_file_outside_any_content_is_checked_too() {
     );
 }
 
+/// La liste reste lisible : elle dit quel contenu a un problème, et les autres servent.
 #[test]
-fn a_damaged_folder_is_refused_when_opened() {
+fn a_damaged_content_is_listed_with_its_problem() {
     type Case = (&'static str, fn(&Folder), fn(&CatalogError) -> bool);
     let cases: [Case; 5] = [
         (
@@ -215,9 +216,14 @@ fn a_damaged_folder_is_refused_when_opened() {
             |e| matches!(e, CatalogError::Unlisted(p) if p == SHEET_PATH),
         ),
         (
-            "lien vers un dossier",
-            |f| symlink("data", f.0.join("autre")).unwrap(),
-            |e| matches!(e, CatalogError::Unlisted(p) if p == "autre"),
+            "dossier du contenu remplacé par un lien",
+            |f| {
+                let (old, new) = (f.0.join("data/drones/moyen"), f.0.with_extension("dossier"));
+                let _ = fs::remove_dir_all(&new);
+                fs::rename(&old, &new).unwrap();
+                symlink(new, old).unwrap();
+            },
+            |e| matches!(e, CatalogError::Unlisted(p) if p == "data/drones/moyen"),
         ),
         (
             "absent",
@@ -233,9 +239,44 @@ fn a_damaged_folder_is_refused_when_opened() {
     for (name, damage, expected) in cases {
         let f = Folder::new("dossier");
         damage(&f);
-        let error = f.open().expect_err(name);
+        let c = f.open().expect(name);
+        let problems: Vec<_> = c.entries().iter().filter_map(|e| c.problem(e)).collect();
+        assert!(
+            problems.len() == 1 && expected(&problems[0]),
+            "{name} : {problems:?}"
+        );
+        let hurt = if name == "taille" { "grand" } else { "moyen" };
+        let error = c.drone(&id(hurt)).expect_err(name);
         assert!(expected(&error), "{name} : {error:?}");
+        assert!(c.check_all().is_err(), "{name}");
+        c.drone(&id("autre")).unwrap();
+        c.map(&id("essai")).unwrap();
     }
+}
+
+/// Hors de tout contenu, rien ne dit à quoi sert le fichier : toute l'extension est refusée.
+#[test]
+fn a_stray_file_refuses_the_whole_extension() {
+    let f = Folder::new("egare");
+    f.write("notes.md", "");
+    assert!(matches!(f.open(), Err(CatalogError::Unlisted(p)) if p == "notes.md"));
+    fs::remove_file(f.0.join("notes.md")).unwrap();
+    symlink("data", f.0.join("autre")).unwrap();
+    assert!(matches!(f.open(), Err(CatalogError::Unlisted(p)) if p == "autre"));
+}
+
+#[test]
+fn a_drone_is_not_calibrated_unless_the_extension_says_so() {
+    let f = Folder::new("cale");
+    f.edit(
+        "extension.toml",
+        "path = \"data/drones/grand\"",
+        "path = \"data/drones/grand\"\ncalibrated = true",
+    );
+    let c = f.open().unwrap();
+    let seen: Vec<_> = c.entries().iter().map(|e| e.calibrated).collect();
+    assert_eq!(seen, [false, false, true, false]);
+    assert_eq!(c.version(), "1.0.0");
 }
 
 fn fifo(path: &Path) {
@@ -376,6 +417,10 @@ fn a_bad_manifest_is_refused_when_opened() {
             edit("id = \"moyen\"", "id = \"etherfpv.essai/moyen\""),
         ),
         ("genre", edit("kind = \"map\"", "kind = \"weather\"")),
+        (
+            "carte calée",
+            edit("kind = \"map\"", "kind = \"map\"\ncalibrated = true"),
+        ),
         ("champ", edit("author", "category = \"drone\"\nauthor")),
         ("format", edit("drone-extension", "autre")),
         ("version", edit("version = \"1.0.0\"", "version = \"1\"")),

@@ -6,17 +6,53 @@
 
 #include "DroneSimSubsystem.generated.h"
 
-/** Propriétaire de la session de vol, du lancement de la partie à sa fermeture. */
+/** Un contenu du catalogue, prêt pour un menu. */
+struct FDroneContent
+{
+	/** Identifiant complet : c'est lui qui se choisit et s'enregistre, jamais le rang dans la liste. */
+	FString Id;
+	/** « drone » ou « map ». */
+	FString Kind;
+	FString TitleFr, TitleEn;
+	/** Version de l'extension. */
+	FString Version;
+	/** `DS_CONTENT_*`. Disponible : présent. Une empreinte fausse n'est vue qu'au choix, et l'état change alors ici. */
+	uint32 State = DS_CONTENT_AVAILABLE;
+	/** Explique un contenu manquant ou refusé. */
+	FString Problem;
+	/** Drone comparé à de vrais vols ; sinon, afficher « non calé ». */
+	bool bCalibrated = false;
+};
+
+namespace DroneSim
+{
+constexpr const TCHAR* DefaultDrone = TEXT("etherfpv.base/5inch-6s");
+/** Dossier de l'extension livrée avec le jeu. */
+FString BaseFolder();
+/** Copie la liste d'un catalogue ouvert. */
+TArray<FDroneContent> ReadContents(const DsCatalog& Catalog);
+}
+
+/** Propriétaire du catalogue et de la session de vol, du lancement de la partie à sa fermeture. */
 UCLASS()
 class UDroneSimSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
 
 public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	/** Exporte le niveau, le charge, puis lance Betaflight. Un échec se lit dans GetMessage. */
-	void StartFlight();
+	/** Nul si le contenu de base est absent ou refusé : GetCatalogError l'explique, et le vol est refusé. */
+	const DsCatalog* GetCatalog() const { return Catalog; }
+	const FString& GetCatalogError() const { return CatalogError; }
+	/** Liste déjà en mémoire, dans l'ordre de l'extension. */
+	TConstArrayView<FDroneContent> GetContents() const { return Contents; }
+	/** Contenu refusé au moment de servir : la liste le montre ensuite. */
+	void MarkRefused(const TCHAR* Kind, const FString& Id, const FString& Why);
+
+	/** Prend le drone, court ou complet, exporte le niveau, le charge, puis lance Betaflight. Un échec se lit dans GetMessage. */
+	void StartFlight(const FString& Drone);
 	/** Une fois par image, avant le reste : événements, propriétaire des manches, état du drone. */
 	void Update();
 
@@ -53,13 +89,17 @@ private:
 	bool LoadLevel();
 	void Launch();
 	void HandleEvent(const DsEvent& Event);
-	bool Check(int32 Code);
+	/** En cas d'échec, montre l'explication pendant ce temps. */
+	bool Check(int32 Code, double Seconds = 10);
 	void Say(const FString& Text, double Seconds);
 
+	DsCatalog* Catalog = nullptr;
+	FString CatalogError;
+	TArray<FDroneContent> Contents;
 	DsSession* Session = nullptr;
 	DsSeatState State = {};
 	DsVehicle Vehicle = {};
-	/** Nom de la fiche et des réglages, sans extension. */
+	/** Identifiant du drone, sans « etherfpv.base/ » : nomme son dossier Betaflight. */
 	FString Model;
 	DsRadioState Radio = {};
 	bool bHasState = false;

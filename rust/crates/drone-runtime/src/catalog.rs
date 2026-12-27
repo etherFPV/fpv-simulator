@@ -2,7 +2,8 @@
 //!
 //! Une extension est un dossier : `extension.toml` y liste chaque contenu et chaque fichier, avec
 //! sa taille, son empreinte, son origine et sa licence. L'ouverture contrôle la liste, les noms et
-//! les tailles ; l'empreinte se vérifie au chargement, sur les octets mêmes qui servent ensuite.
+//! les tailles : un problème dans un contenu ne touche que lui, ailleurs il refuse l'extension.
+//! L'empreinte se vérifie au chargement, sur les octets mêmes qui servent ensuite.
 //! À résoudre avant le vol : rien n'est lu pendant.
 use content_id::{ContentId, check_extension, check_part};
 use drone_params::DroneParams;
@@ -56,6 +57,8 @@ pub struct Entry {
     pub id: ContentId,
     pub kind: &'static str,
     pub title: Title,
+    /// Drone comparé à de vrais vols. Faux si l'extension n'en dit rien.
+    pub calibrated: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -138,6 +141,8 @@ struct Declared {
     title: Title,
     /// Un fichier, ou un dossier entier.
     path: String,
+    #[serde(default)]
+    calibrated: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -210,6 +215,8 @@ impl Manifest {
             files,
             entries: vec![],
             places: BTreeMap::new(),
+            version: self.version,
+            faults: BTreeMap::new(),
         };
         for c in self.content {
             check_part(&c.id).map_err(bad)?;
@@ -221,6 +228,10 @@ impl Manifest {
             if catalog.inside(&c.path).next().is_none() {
                 return Err(bad(format!("{id} : aucun fichier dans {}", c.path)));
             }
+            if c.calibrated && kind.0 != DRONE {
+                return Err(bad(format!("{id} : « calibrated » est réservé aux drones")));
+            }
+            catalog.faults.insert(c.path.clone(), None);
             let place = (kind.0, c.path);
             if catalog.places.insert(id.clone(), place).is_some() {
                 return Err(bad(format!("{id} : identifiant répété")));
@@ -229,6 +240,7 @@ impl Manifest {
                 id,
                 kind: kind.0,
                 title: c.title,
+                calibrated: c.calibrated,
             });
         }
         Ok(catalog)
@@ -313,24 +325,64 @@ pub struct ContentCatalog {
     entries: Vec<Entry>,
     /// Genre et chemin.
     places: BTreeMap<ContentId, (&'static str, String)>,
+    version: String,
+    /// Premier problème vu à l'ouverture, par chemin de contenu.
+    faults: BTreeMap<String, Option<Fault>>,
 }
 
+/// Genre du refus et fichier en cause.
+type Fault = (fn(String) -> CatalogError, String);
+
 impl ContentCatalog {
-    /// Contrôle le manifeste, puis la présence et la taille de chaque fichier.
+    /// Contrôle le manifeste, puis la présence et la taille de chaque fichier. Un contenu
+    /// incomplet reste dans la liste : voir [`Self::problem`].
     pub fn open(dir: &Path) -> Result<Self, CatalogError> {
-        let catalog = Manifest::parse(&read_manifest(dir)?)?.check(dir)?;
+        let mut catalog = Manifest::parse(&read_manifest(dir)?)?.check(dir)?;
         let found = walk(dir)?;
-        if let Some(path) = found.keys().find(|p| !catalog.files.contains_key(*p)) {
-            return Err(CatalogError::Unlisted(path.clone()));
+        let mut faults: Vec<Fault> = vec![];
+        for (path, size) in &found {
+            if size.is_none() || !catalog.files.contains_key(path) {
+                faults.push((CatalogError::Unlisted, path.clone()));
+            }
         }
         for (path, (bytes, _)) in &catalog.files {
             match found.get(path) {
-                None => return Err(CatalogError::Missing(path.clone())),
-                Some(size) if size != bytes => return Err(CatalogError::Changed(path.clone())),
+                None => faults.push((CatalogError::Missing, path.clone())),
+                Some(Some(size)) if size != bytes => {
+                    faults.push((CatalogError::Changed, path.clone()));
+                }
                 Some(_) => {}
             }
         }
+        for (error, path) in faults {
+            let folders = path.match_indices('/').map(|(end, _)| &path[..end]);
+            let mut inside = false;
+            for part in folders.chain([&*path]) {
+                if let Some(first) = catalog.faults.get_mut(part) {
+                    first.get_or_insert_with(|| (error, path.clone()));
+                    inside = true;
+                }
+            }
+            if !inside {
+                return Err(error(path));
+            }
+        }
         Ok(catalog)
+    }
+
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    /// Problème vu à l'ouverture. `None` ne dit rien des empreintes, contrôlées au chargement.
+    pub fn problem(&self, entry: &Entry) -> Option<CatalogError> {
+        let (_, path) = self.places.get(&entry.id)?;
+        self.fault(path)
+    }
+
+    fn fault(&self, path: &str) -> Option<CatalogError> {
+        let (error, file) = self.faults.get(path)?.as_ref()?;
+        Some(error(file.clone()))
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -401,7 +453,7 @@ impl ContentCatalog {
     /// Chemin d'un contenu.
     fn find(&self, id: &ContentId, kind: &'static str) -> Result<&str, CatalogError> {
         match self.places.get(id) {
-            Some((k, path)) if *k == kind => Ok(path),
+            Some((k, path)) if *k == kind => self.fault(path).map_or(Ok(path), Err),
             _ => Err(CatalogError::NotFound {
                 id: id.to_string(),
                 kind,
@@ -464,11 +516,9 @@ fn read_manifest(dir: &Path) -> Result<String, CatalogError> {
     String::from_utf8(bytes).map_err(bad)
 }
 
-/// Taille de chaque fichier, manifeste exclu. Un lien ou un fichier spécial est refusé.
-fn walk(dir: &Path) -> Result<BTreeMap<String, u64>, CatalogError> {
+/// Taille de chaque fichier, manifeste exclu. `None` pour un lien ou un fichier spécial.
+fn walk(dir: &Path) -> Result<BTreeMap<String, Option<u64>>, CatalogError> {
     let mut found = BTreeMap::new();
-    // Le premier par ordre alphabétique : l'ordre du disque varie.
-    let mut refused: Option<String> = None;
     let mut folders = vec![(dir.to_path_buf(), String::new())];
     let mut seen = 0;
     while let Some((folder, prefix)) = folders.pop() {
@@ -486,14 +536,12 @@ fn walk(dir: &Path) -> Result<BTreeMap<String, u64>, CatalogError> {
             let about = entry.metadata().map_err(io(&path))?;
             if about.is_dir() {
                 folders.push((path, name + "/"));
-            } else if !about.is_file() {
-                refused = Some(refused.map_or(name.clone(), |r| r.min(name)));
             } else if name != MANIFEST {
-                found.insert(name, about.len());
+                found.insert(name, about.is_file().then_some(about.len()));
             }
         }
     }
-    refused.map_or(Ok(found), |name| Err(CatalogError::Unlisted(name)))
+    Ok(found)
 }
 
 /// Refait les `[[file]]` du manifeste, sans toucher au texte qui les précède. Un fichier connu
@@ -515,6 +563,9 @@ pub fn seal(dir: &Path, origin: Option<&str>) -> Result<(), CatalogError> {
     let mut known: BTreeMap<_, _> = old.file.into_iter().map(|f| (f.path.clone(), f)).collect();
     let mut file = Vec::new();
     for (path, size) in walk(dir)? {
+        let Some(size) = size else {
+            return Err(CatalogError::Unlisted(path));
+        };
         let (origin, license) = match (known.remove(&path), origin) {
             (Some(f), _) => (f.origin, f.license),
             (None, Some(origin)) => (origin.into(), old.license.clone()),

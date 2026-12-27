@@ -1,16 +1,18 @@
 //! API C du simulateur. Un seul symbole exporté : [`ds_get_api`].
 //!
-//! Une `DsSession` s'utilise depuis un seul thread, celui du jeu. Aucun appel n'attend la
-//! simulation, sauf `destroy`. Rust ne garde aucun pointeur reçu. Aucune erreur ne traverse
-//! la frontière : chaque fonction rend un code, et `last_error` l'explique.
+//! Règle des threads : voir [`DsApi`]. Aucun appel n'attend la simulation, sauf `destroy`. Rust
+//! ne garde aucun pointeur reçu. Aucune erreur ne traverse la frontière : chaque fonction rend un
+//! code, et `last_error` l'explique.
 #![allow(clippy::missing_safety_doc)] // le contrat ci-dessus vaut pour toutes les fonctions
 
+mod catalog;
 mod input;
 mod map;
 mod package;
 mod session;
 mod types;
 
+pub use catalog::DsCatalog;
 pub use package::DsPackage;
 pub use session::DsSession;
 use session::{Failure, attempt};
@@ -21,6 +23,11 @@ use std::path::PathBuf;
 pub use types::*;
 
 /// Table des fonctions. `seat` vaut toujours 0 dans cette version.
+///
+/// Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
+/// `choose_vehicle`. Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
+/// s'appeler depuis un autre thread, même en même temps. L'appelant n'appelle `close_catalog` et
+/// `close_package` qu'une fois finis tous les appels et toutes les lectures de l'objet.
 #[repr(C)]
 pub struct DsApi {
     pub version: u32,
@@ -50,7 +57,9 @@ pub struct DsApi {
     /// En vol, ignoré si le drone est armé.
     pub set_environment: unsafe extern "C" fn(s: *mut DsSession, e: *const DsEnvironment) -> i32,
     /// Lance Betaflight et le vol. Un fichier `settings` absent ou illisible est refusé ici ;
-    /// un échec du lancement arrive par `DS_EVENT_FAILED`.
+    /// un échec du lancement arrive par `DS_EVENT_FAILED`. NULL : réglages du drone choisi par
+    /// `choose_vehicle`. Un `workdir` par drone : les réglages ne servent qu'à le créer, et un
+    /// `workdir` existant garde les siens.
     pub start: unsafe extern "C" fn(
         s: *mut DsSession,
         betaflight: *const c_char,
@@ -115,8 +124,36 @@ pub struct DsApi {
     /// Remet le drone à neuf sur place. Refusé si l'interrupteur est levé ou si le drone bouge.
     pub repair: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
     pub get_damage: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32,
-    /// Dès que `set_vehicle` a réussi.
+    /// Dès que `set_vehicle` ou `choose_vehicle` a réussi.
     pub get_vehicle: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsVehicle) -> i32,
+    /// Ouvre le dossier d'une extension : noms et tailles contrôlés ici, empreintes au
+    /// chargement. Un contenu incomplet reste dans la liste, avec son état ; les autres servent.
+    /// Extension refusée : `error` reçoit l'explication et `out` vaut NULL. Attend le disque.
+    pub open_catalog: unsafe extern "C" fn(
+        dir: *const c_char,
+        out: *mut *mut DsCatalog,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    pub catalog_view: unsafe extern "C" fn(c: *const DsCatalog, out: *mut DsCatalogView) -> i32,
+    /// Les cartes ouvertes et les drones choisis restent valables. NULL accepté.
+    pub close_catalog: unsafe extern "C" fn(c: *mut DsCatalog) -> i32,
+    /// Drone et réglages Betaflight du catalogue. Un `id` sans « / » vise `etherfpv.base`. En cas
+    /// de refus, le drone précédent reste choisi. Avant `start`. Attend le disque.
+    pub choose_vehicle: unsafe extern "C" fn(
+        s: *mut DsSession,
+        seat: u32,
+        c: *const DsCatalog,
+        id: *const c_char,
+    ) -> i32,
+    /// Comme `open_package`, pour une carte du catalogue. À rendre par `close_package`.
+    pub open_map: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        id: *const c_char,
+        out: *mut *mut DsPackage,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -150,6 +187,11 @@ static API: DsApi = DsApi {
     repair,
     get_damage,
     get_vehicle,
+    open_catalog,
+    catalog_view,
+    close_catalog,
+    choose_vehicle,
+    open_map,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -297,34 +339,118 @@ unsafe extern "C" fn write_map(
     code
 }
 
+/// Rend l'objet ouvert par `f`, ou NULL et l'explication.
+///
+/// # Safety
+/// `out` est nul ou modifiable ; `error` est nul ou désigne `error_len` octets modifiables.
+unsafe fn open<T>(
+    out: *mut *mut T,
+    error: *mut c_char,
+    error_len: usize,
+    f: impl FnOnce() -> Result<T, Failure>,
+) -> i32 {
+    if out.is_null() {
+        return DS_ERROR_ARGUMENT;
+    }
+    let (code, text, made) = match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(made)) => (DS_OK, String::new(), Box::into_raw(Box::new(made))),
+        Ok(Err(f)) => {
+            let (code, text) = f.explain();
+            (code, text, std::ptr::null_mut())
+        }
+        Err(_) => {
+            let text = "Erreur interne pendant la lecture".into();
+            (DS_ERROR_INTERNAL, text, std::ptr::null_mut())
+        }
+    };
+    // SAFETY: `out` est non nul ; le reste vient du contrat de la fonction.
+    unsafe {
+        out.write(made);
+        copy_text(&text, error, error_len);
+    }
+    code
+}
+
+/// # Safety
+/// `c` est nul ou vient de `open_catalog` ; `id` est nul ou désigne une chaîne C.
+unsafe fn wanted<'a>(
+    c: *const DsCatalog,
+    id: *const c_char,
+) -> Result<(&'a DsCatalog, &'a [u8]), Failure> {
+    // SAFETY: contrat de la fonction.
+    let c = unsafe { c.as_ref() }.ok_or(Failure::Argument("Catalogue manquant"))?;
+    if id.is_null() {
+        return Err(Failure::Argument("Identifiant manquant"));
+    }
+    // SAFETY: contrat de la fonction.
+    Ok((c, unsafe { CStr::from_ptr(id) }.to_bytes()))
+}
+
+unsafe extern "C" fn open_catalog(
+    dir: *const c_char,
+    out: *mut *mut DsCatalog,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { open(out, error, error_len, || DsCatalog::open(&path(dir)?)) }
+}
+
+unsafe extern "C" fn catalog_view(c: *const DsCatalog, out: *mut DsCatalogView) -> i32 {
+    // SAFETY: `c` est nul ou vient de `open_catalog` ; `out` est nul ou modifiable.
+    match unsafe { c.as_ref() }.map(|c| unsafe { put(out, c.view()) }) {
+        Some(Ok(())) => DS_OK,
+        _ => DS_ERROR_ARGUMENT,
+    }
+}
+
+unsafe extern "C" fn close_catalog(c: *mut DsCatalog) -> i32 {
+    if !c.is_null() {
+        // SAFETY: vient de `open_catalog`, et l'appelant ne s'en sert plus.
+        drop(unsafe { Box::from_raw(c) });
+    }
+    DS_OK
+}
+
+unsafe extern "C" fn choose_vehicle(
+    s: *mut DsSession,
+    seat: u32,
+    c: *const DsCatalog,
+    id: *const c_char,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, seat, |s| {
+            let (c, id) = wanted(c, id)?;
+            s.choose_vehicle(c, id)
+        })
+    }
+}
+
+unsafe extern "C" fn open_map(
+    c: *const DsCatalog,
+    id: *const c_char,
+    out: *mut *mut DsPackage,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        open(out, error, error_len, || {
+            let (c, id) = wanted(c, id)?;
+            c.map(id)
+        })
+    }
+}
+
 unsafe extern "C" fn open_package(
     dir: *const c_char,
     out: *mut *mut DsPackage,
     error: *mut c_char,
     error_len: usize,
 ) -> i32 {
-    if out.is_null() {
-        return DS_ERROR_ARGUMENT;
-    }
     // SAFETY: contrat de l'API.
-    let done = catch_unwind(|| unsafe { DsPackage::open(&path(dir)?) });
-    let (code, text, package) = match done {
-        Ok(Ok(p)) => (DS_OK, String::new(), Box::into_raw(Box::new(p))),
-        Ok(Err(f)) => {
-            let (code, text) = f.explain();
-            (code, text, std::ptr::null_mut())
-        }
-        Err(_) => {
-            let text = "Erreur interne pendant la lecture de la carte".into();
-            (DS_ERROR_INTERNAL, text, std::ptr::null_mut())
-        }
-    };
-    // SAFETY: non nul, et modifiable selon le contrat de l'API.
-    unsafe {
-        out.write(package);
-        copy_text(&text, error, error_len);
-    }
-    code
+    unsafe { open(out, error, error_len, || DsPackage::open(&path(dir)?)) }
 }
 
 unsafe extern "C" fn package_view(p: *const DsPackage, out: *mut DsPackageView) -> i32 {
@@ -387,7 +513,8 @@ unsafe extern "C" fn start(
     // SAFETY: contrat de l'API.
     unsafe {
         with(s, 0, |s| {
-            s.start(path(betaflight)?, path(settings)?, path(workdir)?, seed)
+            let settings = (!settings.is_null()).then(|| path(settings)).transpose()?;
+            s.start(path(betaflight)?, settings, path(workdir)?, seed)
         })
     }
 }

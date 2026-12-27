@@ -8,16 +8,14 @@
 #include "EngineUtils.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
 namespace
 {
 /** Petit retard : la pose tombe toujours entre deux pas calculés, le mouvement reste fluide. */
 constexpr double SampleDelay = 0.002;
-const TCHAR* const DefaultModel = TEXT("5inch-6s");
+const TCHAR* const BasePrefix = TEXT("etherfpv.base/");
 
 FString InProject(const TCHAR* Path)
 {
@@ -36,6 +34,61 @@ FString CalibrationFolder()
 }
 }
 
+FString DroneSim::BaseFolder()
+{
+	return InProject(TEXT("extensions/etherfpv.base"));
+}
+
+TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
+{
+	TArray<FDroneContent> Contents;
+	DsCatalogView View = {};
+	Api()->catalog_view(&Catalog, &View);
+	for (const DsContent& One : MakeArrayView(View.contents, View.count))
+	{
+		Contents.Add({ UTF8_TO_TCHAR(One.id), UTF8_TO_TCHAR(One.kind), UTF8_TO_TCHAR(One.title_fr), UTF8_TO_TCHAR(One.title_en),
+			UTF8_TO_TCHAR(One.version), One.state, UTF8_TO_TCHAR(One.problem), One.calibrated != 0 });
+	}
+	return Contents;
+}
+
+void UDroneSimSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	const DsApi* Api = DroneSim::Api();
+	if (!Api)
+	{
+		CatalogError = DroneSim::LoadError();
+		return;
+	}
+	const double Start = FPlatformTime::Seconds();
+	char Why[512] = {};
+	if (Api->open_catalog(TCHAR_TO_UTF8(*DroneSim::BaseFolder()), &Catalog, Why, sizeof(Why)) != DS_OK)
+	{
+		CatalogError = FString::Printf(TEXT("Contenu du jeu refusé : %s"), UTF8_TO_TCHAR(Why));
+		UE_LOG(LogDroneSim, Error, TEXT("%s"), *CatalogError);
+		return;
+	}
+	Contents = DroneSim::ReadContents(*Catalog);
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CATALOGUE contenus=%d ms=%.2f"), Contents.Num(), 1000 * (FPlatformTime::Seconds() - Start));
+	for (const FDroneContent& One : Contents)
+	{
+		UE_CLOG(One.State != DS_CONTENT_AVAILABLE, LogDroneSim, Warning, TEXT("%s : %s"), *One.Id, *One.Problem);
+	}
+}
+
+void UDroneSimSubsystem::MarkRefused(const TCHAR* Kind, const FString& Id, const FString& Why)
+{
+	const FString Full = Id.Contains(TEXT("/")) ? Id : BasePrefix + Id;
+	FDroneContent* One = Contents.FindByPredicate([&](const FDroneContent& C) { return C.Id == Full && C.Kind == Kind; });
+	if (One && One->State == DS_CONTENT_AVAILABLE)
+	{
+		One->State = DS_CONTENT_REFUSED;
+		One->Problem = Why;
+		UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_REFUS %s : %s"), *Full, *Why);
+	}
+}
+
 void UDroneSimSubsystem::Deinitialize()
 {
 	if (Session)
@@ -44,15 +97,20 @@ void UDroneSimSubsystem::Deinitialize()
 		DroneSim::Api()->destroy(Session);
 		Session = nullptr;
 	}
+	if (Catalog)
+	{
+		DroneSim::Api()->close_catalog(Catalog);
+		Catalog = nullptr;
+	}
 	Super::Deinitialize();
 }
 
-void UDroneSimSubsystem::StartFlight()
+void UDroneSimSubsystem::StartFlight(const FString& Drone)
 {
 	const DsApi* Api = DroneSim::Api();
-	if (!Api)
+	if (!Catalog)
 	{
-		Say(DroneSim::LoadError(), 1e9);
+		Say(CatalogError, 1e9);
 		return;
 	}
 	if (Session)
@@ -65,20 +123,22 @@ void UDroneSimSubsystem::StartFlight()
 		Say(TEXT("Le simulateur n'a pas pu s'ouvrir"), 1e9);
 		return;
 	}
-	Model = DefaultModel;
-	FParse::Value(FCommandLine::Get(), TEXT("DroneModele="), Model);
-	const FString Drone = InProject(TEXT("extensions/etherfpv.base/data/drones")) / Model / TEXT("physics.toml");
-	TArray<uint8> Sheet;
-	if (FPaths::GetCleanFilename(Model) != Model || !FFileHelper::LoadFileToArray(Sheet, *Drone))
+	const double Start = FPlatformTime::Seconds();
+	const int32 Code = Api->choose_vehicle(Session, 0, Catalog, TCHAR_TO_UTF8(*Drone));
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DRONE choix=%s ms=%.2f"), *Drone, 1000 * (FPlatformTime::Seconds() - Start));
+	if (!Check(Code, 1e9))
 	{
-		Say(FString::Printf(TEXT("Drone introuvable : %s"), *Drone), 1e9);
+		MarkRefused(TEXT("drone"), Drone, Message);
+		return;
+	}
+	if (!Check(Api->get_vehicle(Session, 0, &Vehicle), 1e9))
+	{
 		return;
 	}
 	// La suite dans HandleEvent, quand le décor est prêt.
-	if (Check(Api->set_vehicle(Session, 0, Sheet.GetData(), Sheet.Num())) && Check(Api->get_vehicle(Session, 0, &Vehicle)))
-	{
-		LoadLevel();
-	}
+	Model = Drone;
+	Model.RemoveFromStart(BasePrefix, ESearchCase::CaseSensitive);
+	LoadLevel();
 }
 
 bool UDroneSimSubsystem::LoadLevel()
@@ -121,12 +181,11 @@ void UDroneSimSubsystem::Launch()
 {
 	const DsApi* Api = DroneSim::Api();
 	// Chaque drone garde ses propres réglages Betaflight.
-	const FString Workdir = InProject(TEXT("Saved/DroneSim/betaflight")) + (Model == DefaultModel ? FString() : TEXT("-") + Model);
+	const FString Workdir = InProject(TEXT("Saved/DroneSim/betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
 	const bool bStarted = Check(Api->set_input_source(Session, 0, DS_INPUT_RADIO))
 		&& Check(Api->set_damage(Session, Vehicle.can_be_damaged ? DS_DAMAGE_SIMPLIFIED : DS_DAMAGE_OFF)) // vol libre
 		&& Check(Api->start(Session, TCHAR_TO_UTF8(*InProject(TEXT("external/betaflight/obj/main/betaflight_SITL.elf"))),
-			TCHAR_TO_UTF8(*(InProject(TEXT("extensions/etherfpv.base/data/drones")) / Model / TEXT("betaflight.txt"))),
-			TCHAR_TO_UTF8(*Workdir), 1));
+			nullptr, TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{
 		Source = DS_INPUT_RADIO;
@@ -258,7 +317,7 @@ void UDroneSimSubsystem::LogStats() const
 	}
 }
 
-bool UDroneSimSubsystem::Check(int32 Code)
+bool UDroneSimSubsystem::Check(int32 Code, double Seconds)
 {
 	if (Code == DS_OK)
 	{
@@ -266,7 +325,7 @@ bool UDroneSimSubsystem::Check(int32 Code)
 	}
 	char Text[512] = {};
 	DroneSim::Api()->last_error(Session, Text, sizeof(Text));
-	Say(UTF8_TO_TCHAR(Text), 10);
+	Say(UTF8_TO_TCHAR(Text), Seconds);
 	return false;
 }
 

@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include "drone_sim.h"
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,8 @@ _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 452, "DsRadioState");
+_Static_assert(sizeof(DsContent) == 56, "DsContent");
+_Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 
 static const DsApi *api;
 static DsSession *s;
@@ -239,6 +242,150 @@ static void paquet(const char *toml, size_t n, const char *dossier) {
   VERIFIER(api->close_package(p) == DS_OK && api->close_package(NULL) == DS_OK);
 }
 
+/* Demande refusée : le message cite `mot`, et le drone choisi avant reste. */
+static void refuse_drone(const DsCatalog *c, const char *id, const char *mot) {
+  DsVehicle avant, apres;
+  char m[512];
+  VERIFIER(api->get_vehicle(s, 0, &avant) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, id) == DS_ERROR_FAILED);
+  api->last_error(s, m, sizeof m);
+  VERIFIER(strstr(m, mot));
+  VERIFIER(api->get_vehicle(s, 0, &apres) == DS_OK && !memcmp(&avant, &apres, sizeof avant));
+}
+
+static void refuse_carte(const DsCatalog *c, const char *id, const char *mot) {
+  DsPackage *p = (DsPackage *)&p; /* doit revenir à NULL */
+  char m[512] = "";
+  VERIFIER(api->open_map(c, id, &p, m, sizeof m) == DS_ERROR_FAILED && !p && strstr(m, mot));
+}
+
+static void *ouvrir_anneau(void *c) {
+  DsPackage *p = NULL;
+  return api->open_map(c, "anneau-10", &p, NULL, 0) == DS_OK ? p : NULL;
+}
+
+static void catalogue(const char *toml, size_t n, const char *base) {
+  DsCatalog *c = (DsCatalog *)&c;
+  DsCatalogView v;
+  DsVehicle court, complet;
+  DsPackage *p = NULL;
+  DsPackageView carte;
+  char erreur[512] = "", petit[8];
+  VERIFIER(api->open_catalog("/absent", &c, erreur, sizeof erreur) == DS_ERROR_FAILED && !c);
+  VERIFIER(strstr(erreur, "/absent"));
+  VERIFIER(api->open_catalog("/absent", &c, petit, sizeof petit) == DS_ERROR_FAILED && strlen(petit) <= 7);
+  VERIFIER(api->open_catalog(NULL, &c, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_catalog(base, NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_catalog(base, &c, erreur, sizeof erreur) == DS_OK && c && !erreur[0]);
+  VERIFIER(api->catalog_view(NULL, &v) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->catalog_view(c, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 6);
+  VERIFIER(!strcmp(v.contents[0].id, "etherfpv.base/5inch-6s") && !strcmp(v.contents[0].kind, "drone"));
+  VERIFIER(!strcmp(v.contents[0].title_fr, "5 pouces 6S") && !strcmp(v.contents[0].title_en, "5-inch 6S"));
+  VERIFIER(!strcmp(v.contents[5].kind, "map"));
+  for (uint32_t k = 0; k < v.count; k++) {
+    const DsContent *un = &v.contents[k];
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.0.0"));
+  }
+
+  VERIFIER(api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->choose_vehicle(NULL, 0, c, "5inch-6s") == DS_ERROR_ARGUMENT);
+  VERIFIER(api->choose_vehicle(s, 1, c, "5inch-6s") == DS_ERROR_ARGUMENT);
+  VERIFIER(api->choose_vehicle(s, 0, NULL, "5inch-6s") == DS_ERROR_ARGUMENT);
+  VERIFIER(api->choose_vehicle(s, 0, c, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->get_vehicle(s, 0, &court) == DS_ERROR_STATE);
+  VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK && api->get_vehicle(s, 0, &court) == DS_OK);
+  /* Un autre drone entre les deux, pour que le second choix compte. */
+  VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK && api->get_vehicle(s, 0, &complet) == DS_OK);
+  VERIFIER(memcmp(&court, &complet, sizeof court));
+  VERIFIER(api->choose_vehicle(s, 0, c, "etherfpv.base/whoop-65-1s") == DS_OK);
+  VERIFIER(api->get_vehicle(s, 0, &complet) == DS_OK && !memcmp(&court, &complet, sizeof court));
+  char enorme[100001];
+  memset(enorme, 'a', sizeof enorme - 1);
+  enorme[sizeof enorme - 1] = 0;
+  const char *refus[][2] = {{"absent", "etherfpv.base/absent"}, {"../x", "../x"}, {"", "Identifiant"},
+                            {"autre.extension/5inch-6s", "autre.extension/5inch-6s"},
+                            {"\xff", "Identifiant"}, {enorme, "trop long"}};
+  for (size_t k = 0; k < sizeof refus / sizeof *refus; k++) {
+    refuse_drone(c, refus[k][0], refus[k][1]);
+    refuse_carte(c, refus[k][0], refus[k][1]);
+  }
+  /* Le bon nom, mais pas le bon genre. */
+  refuse_drone(c, "anneau-10", "etherfpv.base/anneau-10");
+  refuse_carte(c, "5inch-6s", "etherfpv.base/5inch-6s");
+  VERIFIER(api->open_map(NULL, "bando", &p, erreur, sizeof erreur) == DS_ERROR_ARGUMENT && !p);
+  VERIFIER(api->open_map(c, NULL, &p, erreur, sizeof erreur) == DS_ERROR_ARGUMENT && !p);
+  VERIFIER(api->open_map(c, "bando", NULL, erreur, sizeof erreur) == DS_ERROR_ARGUMENT);
+
+  /* Carte ouverte sur un autre fil pendant que la session choisit son drone. */
+  pthread_t fil;
+  VERIFIER(!pthread_create(&fil, NULL, ouvrir_anneau, c));
+  for (int k = 0; k < 20; k++) VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK);
+  VERIFIER(!pthread_join(fil, (void **)&p) && p);
+  /* Catalogue rendu : la carte et le drone servent encore. */
+  VERIFIER(api->close_catalog(c) == DS_OK && api->close_catalog(NULL) == DS_OK);
+  VERIFIER(api->package_view(p, &carte) == DS_OK);
+  VERIFIER(!strcmp(carte.content_id, "etherfpv.base/anneau-10") && !strcmp(carte.version, "1.0.0"));
+  VERIFIER(carte.map.pass_count == 10);
+  VERIFIER(api->get_vehicle(s, 0, &complet) == DS_OK && !memcmp(&court, &complet, sizeof court));
+  uint32_t demande;
+  VERIFIER(api->load_map(s, carte.dscol, carte.dscol_len, carte.course, carte.course_len, carte.map_hash,
+                         &demande) == DS_OK);
+  VERIFIER(api->close_package(p) == DS_OK); /* pendant le chargement : `load_map` a copié */
+  for (vus = 0; !VU(DS_EVENT_REQUEST_DONE); dormir(0.01)) {
+    evenements();
+    VERIFIER(!VU(DS_EVENT_REQUEST_FAILED));
+  }
+  /* Les réglages du catalogue ne suivent pas un drone donné par sa fiche. */
+  VERIFIER(api->set_vehicle(s, 0, (const uint8_t *)toml, n) == DS_OK);
+  VERIFIER(api->start(s, "/absent.elf", NULL, "/tmp", 1) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+}
+
+/* Copie de la base, abîmée après puis avant l'ouverture. */
+static void catalogue_abime(const char *base) {
+  char dossier[] = "/tmp/essai-base-XXXXXX", ici[128], ordre[1024];
+  DsCatalog *c;
+  DsPackage *p;
+  char erreur[512];
+  VERIFIER(mkdtemp(dossier));
+  snprintf(ici, sizeof ici, "%s/base", dossier);
+  snprintf(ordre, sizeof ordre, "cp -r '%s' '%s'", base, ici);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_OK);
+  VERIFIER(api->create(NULL, &s) == DS_OK && api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
+  snprintf(ordre, sizeof ordre,
+           "cd '%s/data' && printf X | dd of=maps/bando/1.0.0.dsmap/decor.dscol bs=1 seek=200 conv=notrunc status=none "
+           "&& rm drones/whoop-65-1s/betaflight.txt", ici);
+  VERIFIER(system(ordre) == 0);
+  refuse_carte(c, "bando", "bando/1.0.0.dsmap/decor.dscol");
+  refuse_drone(c, "whoop-65-1s", "whoop-65-1s/betaflight.txt");
+  /* Le reste sert encore. */
+  VERIFIER(api->open_map(c, "piece", &p, erreur, sizeof erreur) == DS_OK && api->close_package(p) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, "reference-5inch-6s") == DS_OK);
+  VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
+  s = NULL;
+  /* À la réouverture, la liste dit ce qui manque ou ce qui a changé de taille. Une empreinte fausse
+   * à taille égale (bando) ne se voit qu'au choix. */
+  snprintf(ordre, sizeof ordre, "printf X >> '%s/data/drones/5inch-6s/physics.toml'", ici);
+  VERIFIER(system(ordre) == 0);
+  DsCatalogView v;
+  VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_OK && api->catalog_view(c, &v) == DS_OK);
+  const uint32_t etats[6] = {DS_CONTENT_REFUSED, DS_CONTENT_AVAILABLE, DS_CONTENT_MISSING,
+                             DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE};
+  for (uint32_t k = 0; k < 6; k++) VERIFIER(v.contents[k].state == etats[k] && !v.contents[k].problem[0] == !etats[k]);
+  VERIFIER(strstr(v.contents[2].problem, "whoop-65-1s/betaflight.txt"));
+  refuse_carte(c, "bando", "bando/1.0.0.dsmap/decor.dscol");
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  /* Un fichier hors de tout contenu refuse l'extension. */
+  snprintf(ordre, sizeof ordre, "touch '%s/notes.md'", ici);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_ERROR_FAILED && !c && strstr(erreur, "notes.md"));
+  snprintf(ordre, sizeof ordre, "rm -r '%s'", dossier);
+  VERIFIER(system(ordre) == 0);
+}
+
 static void voies(uint16_t roulis, uint16_t tangage, uint16_t gaz, int arme) {
   uint16_t c[16] = {roulis, tangage, gaz, 1500, arme ? 2000 : 1000, 2000};
   for (int i = 6; i < 16; i++) c[i] = 1000;
@@ -251,17 +398,23 @@ static double manquant(const DsDamage *d) {
   return total;
 }
 
-static void vol(const char *toml, size_t n, char **a) {
+/* Drone et réglages du catalogue, rendu avant le départ. */
+static void vol(const char *base, char **a) {
   DsSeatState e;
   uint32_t demande;
-  ouvrir(toml, n);
+  DsCatalog *c;
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, "absent") == DS_ERROR_FAILED);
   VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)PARCOURS, strlen(PARCOURS), NULL, &demande) == DS_OK);
   for (vus = 0; !VU(DS_EVENT_REQUEST_DONE);) evenements(), dormir(0.01);
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->set_damage(s, DS_DAMAGE_SIMPLIFIED) == DS_OK);
-  VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_OK);
-  VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_ERROR_STATE);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_ERROR_STATE);
+  VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_ERROR_STATE);
+  VERIFIER(api->close_catalog(c) == DS_OK);
   double debut = maintenant();
   do {
     dormir(0.02), evenements();
@@ -334,7 +487,7 @@ int main(int argc, char **argv) {
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
   *(void **)&get = dlsym(lib, "ds_get_api");
-  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(0));
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(6) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
   char raisons[128];
@@ -350,8 +503,10 @@ int main(int argc, char **argv) {
   free(petit);
   carte(toml, n);
   paquet(toml, n, getenv("DRONE_PAQUET"));
+  catalogue(toml, n, getenv("DRONE_BASE"));
+  catalogue_abime(getenv("DRONE_BASE"));
   if (argc == 7) {
-    vol(toml, n, argv + 4);
+    vol(getenv("DRONE_BASE"), argv + 4);
     cycles(toml, n, argv + 4);
   }
   free(toml);

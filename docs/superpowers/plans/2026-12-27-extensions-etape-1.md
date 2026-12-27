@@ -288,21 +288,43 @@ int32_t (*open_map)(const DsCatalog *c, const char *id, DsPackage **out, char *e
 - Un `id` sans `/` vise `etherfpv.base`. `open_map` rend le même `DsPackage` que `open_package` : `package_view`, `load_map` et `close_package` ne changent pas.
 - `start` : `settings` à NULL prend les réglages du drone choisi par `choose_vehicle`. Un chemin reste accepté. `set_vehicle` et `open_package` restent pour les créations locales et les essais.
 - `tests/essai.c` reçoit le dossier de base par `DRONE_BASE`, comme `DRONE_PAQUET`.
-- [ ] Tailles : `DsContent` 32, `DsCatalogView` 16, autres structures inchangées. `ds_get_api(6)` rend NULL.
-- [ ] Vue : 6 contenus ; le premier est `etherfpv.base/5inch-6s`, « 5 pouces 6S », « 5-inch 6S ».
-- [ ] `choose_vehicle` avec `whoop-65-1s`, puis avec l'identifiant complet : même `get_vehicle`. `"absent"`, `"anneau-10"` et `"../x"` : `DS_ERROR_FAILED`, message qui cite l'identifiant, et le drone précédent reste choisi.
-- [ ] `open_map("anneau-10")` : `content_id` complet, version `1.0.0`, 10 passages. La carte se lit encore après `close_catalog`.
-- [ ] `start` sans réglages après un simple `set_vehicle` : `DS_ERROR_ARGUMENT`. Avec Betaflight : vol complet par `choose_vehicle` et `settings` NULL.
+- [x] Tailles : `DsContent` 56 (32 avant les ajouts ci-dessous), `DsCatalogView` 16, autres structures inchangées. `ds_get_api(6)` rend NULL.
+- [x] Vue : 6 contenus ; le premier est `etherfpv.base/5inch-6s`, « 5 pouces 6S », « 5-inch 6S ».
+- [x] `choose_vehicle` avec `whoop-65-1s`, puis avec l'identifiant complet : même `get_vehicle`. `"absent"`, `"anneau-10"` et `"../x"` : `DS_ERROR_FAILED`, message qui cite l'identifiant, et le drone précédent reste choisi.
+- [x] `open_map("anneau-10")` : `content_id` complet, version `1.0.0`, 10 passages. La carte se lit encore après `close_catalog`.
+- [x] `start` sans réglages après un simple `set_vehicle` : `DS_ERROR_ARGUMENT`. Avec Betaflight : vol complet par `choose_vehicle` et `settings` NULL.
+
+Précisions :
+- `close_catalog` ne touche ni aux cartes ouvertes, ni au drone choisi : chacun garde ses données.
+- `set_vehicle` oublie les réglages du catalogue : ils ne suivent jamais un autre drone.
+- `open_catalog` contrôle les noms et les tailles, et le chargement contrôle les empreintes : un contenu abîmé bloque seul, les autres servent encore. Un fichier absent ou d'une autre taille ne bloque que son contenu.
+- Un identifiant de plus de 200 octets est refusé, et le message n'en cite que le début.
+- `choose_vehicle` et `open_map` lisent le disque avant de rendre la main : à appeler hors du vol. Le temps de lecture sur le Game Thread se mesure à la tâche 6.
+- Unreal compile avec la version 7, sans encore appeler ces fonctions.
+
+Ajouts après relecture, pour les menus :
+- `DsContent` porte aussi `version` (de l'extension), `state` (`DS_CONTENT_AVAILABLE`, `_MISSING`, `_REFUSED`), `problem` (le texte) et `calibrated` : 56 octets au lieu de 32.
+- `open_catalog` garde dans la liste un contenu incomplet, avec son problème ; les autres servent. Un fichier en trop hors de tout contenu, ou un manifeste faux, refuse toujours l'extension.
+- La liste ne lit que le manifeste et les tailles. Une empreinte fausse à taille égale se voit au choix, jamais avant : « disponible » veut dire « présent », pas « contrôlé ».
+- `calibrated = true` est un champ facultatif de `[[content]]`, réservé aux drones. Absent : « non calé ». Il est dans le manifeste, pas dans la fiche, pour que la liste n'ouvre aucune fiche ; les six empreintes ne changent pas. Aucun drone de la base ne le porte.
 
 ### Tâche 6 : Unreal
 - `UDroneSimSubsystem::Initialize` ouvre `extensions/etherfpv.base` une fois par partie ; `Deinitialize` ferme la session, puis le catalogue. Accès : `const DsCatalog* GetCatalog() const` et `TConstArrayView<DsContent> GetContents() const`. Dossier absent ou abîmé : le jeu s'ouvre, le message l'explique et le vol est refusé.
 - `-DroneModele=` et `-DroneCarte=` prennent un identifiant, court ou complet. `-DroneCarte=` suivi d'un chemin absolu ouvre un paquet local, comme aujourd'hui : un identifiant ne commence jamais par `/`. Sans option : `5inch-6s` et le terrain d'essai.
 - `ADroneGeneratedMap::Load(const FString& Choice, const DsCatalog* Catalog)`. Plus aucun chemin de fiche ni de réglages en C++.
 - Dossier Betaflight : la règle actuelle, avec l'identifiant privé de `etherfpv.base/`. Une autre extension aura `betaflight-<extension>/<nom>`, sans collision possible.
-- [ ] Essai `DroneSim.Contenus` : 6 contenus, « Première pièce » lu avec son accent, chaque carte s'ouvre et chaque drone est accepté.
-- [ ] `DroneSim.Vue` parcourt les drones du catalogue, au lieu de deux noms écrits dans l'essai.
-- [ ] `scripts/unreal.sh essai-base` : `-DroneModele=etherfpv.base/5inch-6s -DroneCarte=etherfpv.base/anneau-10`. Journal « Carte générée etherfpv.base/anneau-10 », puis mêmes contrôles que `essai-carte`.
-- [ ] `essai`, `essai-petit`, `essai-carte` et `essai-interieur` réussissent comme avant. `-DroneModele=absent` : message, aucun Betaflight lancé.
+- [x] Essai `DroneSim.Contenus` : 6 contenus, « Première pièce » lu avec son accent, chaque carte s'ouvre et chaque drone est accepté.
+- [x] `DroneSim.Vue` parcourt les drones du catalogue, au lieu de deux noms écrits dans l'essai.
+- [x] `scripts/unreal.sh essai-base` : `-DroneModele=etherfpv.base/5inch-6s -DroneCarte=etherfpv.base/anneau-10`. Journal « Carte générée etherfpv.base/anneau-10 », puis mêmes contrôles que `essai-carte`.
+- [x] `essai`, `essai-petit`, `essai-reference`, `essai-carte` et `essai-interieur` réussissent comme avant. `-DroneModele=absent` : message, aucun Betaflight lancé.
+
+Précisions :
+- `GetContents()` rend des `FDroneContent`, copie en texte Unreal de `DsContent`. Un contenu refusé au choix change alors d'état dans cette liste (`MarkRefused`), avec son explication.
+- `StartFlight(Drone)` reçoit l'identifiant ; seul `ADronePawn` lit la ligne de commande.
+- Mesuré dans le jeu : liste 0,3 à 0,5 ms, choix d'un drone 0,4 à 0,6 ms, lecture de `anneau-10` et `piece` moins de 1 ms, de `bando` 30 ms. La carte se lit au chargement du niveau, avant le vol.
+- `essai-base` vérifie aussi `-DroneModele=absent` et `-DroneCarte=absente` : refus nommé, aucun Betaflight.
+- `essai-bando` échoue, 4 fois sur 4 avec ce travail et 4 fois sur 4 sans (`a5d9d72`) : à 12,40 m de haut, le drone traverse parfois le câble de 24 mm sans le toucher, puis touche le mur. Cause probable : le contact se calcule sur des points (coins et bords d'hélices), et un câble fin passe entre eux. À traiter dans le noyau, pas en déplaçant le câble.
+- Pas encore donné aux menus : masse, nombre d'éléments, description et longueur d'une carte.
 
 ### Fin
 - [ ] Recette « genre de contenu » recopiée en tête de `catalog.rs`, contrat « module de vol » en tête de `sim.rs`.
