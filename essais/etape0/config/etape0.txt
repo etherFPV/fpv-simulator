@@ -1,0 +1,9 @@
+set mag_calibration = 1,1,1
+set acc_calibration = 0,0,0,1
+set motor_pwm_protocol = PWM
+feature -GPS
+serial UART2 1 115200 57600 0 115200
+set mag_declination = 20
+set pid_process_denom = 1
+set min_command = 1000
+set max_aux_channels = 14

@@ -38,7 +38,8 @@ Tout le code est dans ce dépôt : un changement de format et ses effets se vér
 ## Où en est le projet
 
 - [Conception du noyau de vol](docs/superpowers/specs/2026-12-27-noyau-de-vol-design.md), approuvée.
-- [Étape 0](docs/superpowers/plans/2026-12-27-etape-0-essai-unreal.md), en cours : essai jetable réunissant Unreal, Rust et Betaflight.
+- [Étape 0](docs/superpowers/plans/2026-12-27-etape-0-essai-unreal.md), essai jetable réunissant Unreal, Rust et Betaflight : [résultats](docs/etudes/2026-12-27-etape-0-resultats.md).
+- [Règles et budget des tests](docs/tests.md).
 
 ## Participer
 

@@ -1,6 +1,6 @@
 # Noyau de vol du simulateur de drones FPV : conception
 
-Date : 27/12/2026. État : **approuvé le 27/12/2026**, après dix audits. Aucun code n'est écrit.
+Date : 27/12/2026. État : **approuvé le 27/12/2026**, après dix audits. Seul l'essai jetable de l'étape 0 est écrit.
 
 Légende : **[Décidé]** par l'utilisateur ; **[Proposé]** choix du concepteur, corrigeable ; **[Mesuré]** vérifié avec le vrai firmware ; **[À caler]** ordre de grandeur non validé.
 
@@ -372,7 +372,7 @@ Le script officiel `sitl_harness.py` ne sert pas de référence : son cap est fa
 
 ## 13. Étapes
 
-0. **Essai Unreal** : lancement sous `steam-run`, plugin minimal chargeant une bibliothèque Rust, Betaflight lancé, cadence de 1 kHz mesurée avec l'éditeur en charge, essai graphique sur la Radeon 890M.
+0. **Essai Unreal** : lancement sous `steam-run`, plugin minimal chargeant une bibliothèque Rust, Betaflight lancé, cadence de 1 kHz mesurée avec l'éditeur en charge, essai graphique sur la Radeon 890M. [Mesuré] Réussi le 27/12/2026, sauf la tenue sous charge avec priorité, à mesurer : [résultats](../../etudes/2026-12-27-etape-0-resultats.md).
 1. `drone-params`, `drone-power`, environnement réglable, corps rigide, moteurs, batterie, aérodynamique et contact avec un sol plan, avec tests.
 2. Codec, superviseur et boucle 1 kHz : premier vol scripté avec Betaflight, mesures sous charge.
 3. Radio, étalonnage, réapparition et Configurator, puis **première image** : session minimale, sol plat et caméra dans Unreal, pour juger la sensation de vol au plus tôt.
