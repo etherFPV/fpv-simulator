@@ -7,6 +7,8 @@
 - **Établi, mais petit** : les commandes ne sont notées qu'à 100 Hz.
 - **Non expliqué** : le roulis et le lacet des vols pilotés du grand circuit, le mécanisme dans l'air, et une bonne part du tangage.
 
+- **Correction simple `kM·f(J)` essayée et rejetée** : l'erreur moyenne baisse, mais la règle fixée d'avance n'est pas respectée.
+
 Rien n'est changé dans la physique ni dans les fiches du jeu.
 
 ## Méthode
@@ -134,17 +136,79 @@ Sur le calage, le même écart apparaît : tangage 100 % sans le terme, 83 % ave
 
 Une réussite sur le calage ne suffirait pas : il faudrait encore des vols neufs.
 
+## Essai de la correction simple : résultat
+**Verdict : rejet.** Montage mis de côté, 24 vols de calage, erreur en % puis en rad/s² (m/s² pour les forces) :
+
+| Inertie | Forme | Roulis | Tangage | Lacet | Axe | Horizontale |
+|---|---|---|---|---|---|---|
+| Ajustée | kM constant | 91 (21,0) | 87 (8,0) | 93 (5,7) | 9 (1,49) | 64 (1,73) |
+| | **kM·f(J)** | 85 (19,5) | 82 (7,5) | 94 (5,7) | 9 (1,48) | 64 (1,72) |
+| | kM·ct(J) | 86 (19,8) | 82 (7,5) | 95 (5,7) | 9 (1,49) | 64 (1,73) |
+| | Table complète | 80 (18,4) | 80 (7,4) | 94 (5,7) | 9 (1,48) | 64 (1,73) |
+| 3,1 et 3,6·10⁻³ | kM constant | 132 (30,3) | 127 (11,7) | 73 (4,4) | 9 (1,53) | 65 (1,75) |
+| | **kM·f(J)** | 102 (23,4) | 105 (9,6) | 74 (4,5) | 9 (1,48) | 64 (1,73) |
+| | kM·ct(J) | 111 (25,5) | 106 (9,7) | 73 (4,5) | 9 (1,50) | 64 (1,74) |
+| | Table complète | 91 (20,8) | 95 (8,7) | 74 (4,5) | 9 (1,48) | 64 (1,73) |
+
+Par bande, rad/s², kM constant → kM·f(J) :
+
+| Inertie | Roulis < 2 Hz | Roulis > 2 Hz | Tangage < 2 Hz | Tangage > 2 Hz |
+|---|---|---|---|---|
+| Ajustée | 16,5 → 15,5 | 11,6 → 10,5 | 4,8 → 4,3 | 6,0 → 5,7 |
+| Mesurée | 28,0 → 20,8 | 8,5 → 8,3 | 9,7 → 6,8 | 5,4 → 5,5 |
+
+La bande haute va de 2 Hz à la coupure de 20 Hz, comme dans l'outil.
+
+| Règle | Inertie ajustée | Inertie mesurée |
+|---|---|---|
+| Erreur moyenne en baisse, 5 % au moins | Oui, 6 à 7 % | Oui, 18 à 23 % |
+| 16 vols sur 24 en progrès | **Non** : roulis 12, tangage 15 | **Non** : roulis 14 ; tangage 24 |
+| Aucun régime pire de plus de 2 points | **Non** : lacet +17 et tangage +7 à plein gaz ; stationnaire, lacet +10 et tangage +4 | **Non** : lacet +5 à plein gaz |
+
+**Ce qui bloque** : le roulis du montage 2 empire sur ses 8 vols, avec les deux inerties (105 → 135 % avec l'inertie mesurée). La table complète l'y dégrade encore plus : 245 %. Aucune loi en J et vitesse de côté, commune aux deux axes, ne convient donc à tous les vols. Il manque une variable : le sens des hélices reste la meilleure piste.
+
+**Ce qui tient** : la baisse avec J améliore le tangage des 24 vols quand l'inertie n'est pas libre de la masquer. Elle est réelle, mais insuffisante.
+
+**Valeurs trouvées, pour mémoire** : sur les 24 vols, kM = 7,0 à 7,2·10⁻⁶ N·s² et J₀ = 0,62 à 0,69. Selon le montage laissé dehors : kM de 6,3 à 7,7·10⁻⁶, J₀ de 0,59 à 0,80. `f(J)` et `ct(J)` ne se départagent pas nettement.
+
+**Correction de mon premier résultat** : la table annoncée plus haut (41 et 65 %) avait une version par sens d'hélices, et chaque montage gardait des vols dans l'ajustement. Avec un montage entier dehors, le gain est bien plus petit. Le roulis des hélices inversées ne vient que du montage 3 : sa table ne peut pas être validée sur un autre.
+
+### Base physique
+- **[Lu]** X. Fei, [The Causes of Propeller Pitching Moment and the Conditions for Its Significance](https://ntrs.nasa.gov/citations/20210013619), thèse, Georgia Tech, 2021. Calcul par tourbillons, comparé à des calculs fins. Le sillage penché réduit la vitesse induite sur la moitié au vent, qui porte plus. Rapporté à la poussée et au diamètre, le moment croît avec J sous 0,3 environ, puis décroît aux grandes incidences : le sillage s'étire et s'éloigne du disque. J y est pris sur la vitesse totale. L'interaction entre deux hélices n'y est pas traitée.
+- **[Lu]** Moreira, Herzog, Breitsamter, [Aerospace 2024, 11, 274](https://doi.org/10.3390/aerospace11040274) : soufflerie, hélices de 457 mm. L'élément de pale simple y rend mal les efforts variables en incidence. Pas de courbe du moment de tangage selon J.
+- **[Supposé]** À vitesse de côté égale, plus d'air axial redresse et étire le sillage : le moment baisse. Le sens concorde avec nos vols. La droite `1 − J/J₀` reste une forme choisie, sans source.
+
+### Comportement hors des données, si une loi est adoptée un jour
+- J sous 0 : `f` bornée à 1. Les vols suggèrent davantage, mais cela n'est pas repris.
+- J au-dessus de J₀ : 0. Entre 0,45 et J₀, la valeur est extrapolée.
+- Rotor arrêté : le moment garde son facteur Ω et la vitesse de côté bornée à 0,25·Ω·D. Il tend vers 0 sans saut, même si J change vite.
+- **[Calculé]** Énergie : à état donné, la puissance est linéaire en `f` pour chaque hélice, donc comprise entre celles de `f = 0` et `f = 1`. Si ces deux cas ne créent pas d'énergie, aucun `f` entre 0 et 1 n'en crée. Le cas `f = 1` est couvert par la mesure du noyau de vol pour kM = 7·10⁻⁶ ; `f = 0` n'a pas été mesuré à part.
+
+## Vols neufs pour le contrôle
+Seuls les listes de fichiers, les en-têtes et la présence de valeurs ont été regardés.
+
+| Jeu | Contenu | Licence | Convient à la rotation ? |
+|---|---|---|---|
+| TII Racing, versions 1, 2 et 3 | Aucun vol hors des 36 : listes comparées | CC BY 4.0 | Non |
+| Time-Optimal Planning, déjà téléchargé | Pose, vitesses, accélérations ; ni commande ni moteur | CC0 | Non, traînée seulement |
+| [Reaching the limit in autonomous racing](https://doi.org/10.5061/dryad.3tx95x6md) | 5 enregistrements réels de 40 à 58 s, drone 6S : états, rotation, tension. Colonnes moteurs **vides** ; poussée totale demandée sur un seul | CC0 | Non ; utile pour les forces |
+| [Champion-level drone racing](https://doi.org/10.5281/zenodo.7955278) | Pose des drones, d'après sa notice | CC BY 4.0 | Non |
+| [Blackbird](https://github.com/mit-aera/Blackbird-Dataset) | Régime des 4 moteurs à 190 Hz, centrale à 100 Hz, capture à 360 Hz ; 7 m/s au plus | MIT sur le dépôt ; rien de précisé pour les données | **Le meilleur candidat**, sous réserve : licence à confirmer, serveur sans réponse le 27/12/2026, J sans doute trop faible pour juger `f(J)` |
+| NeuroBEM | Régimes moteur, capture, vols rapides | Aucune trouvée | Techniquement le meilleur ; inutilisable sans accord des auteurs |
+
+**Aucun jeu trouvé ne convient aujourd'hui** pour un contrôle final à grande vitesse sous licence claire.
+
 ## Ce qui reste inconnu
 - Roulis à forte glissade du montage 3 : moment environ deux fois plus grand qu'en tangage.
 - Lacet du montage 3 : 165 % d'erreur, presque toute lente. La diagonale avant droit et arrière gauche porte 52 à 55 % de la poussée sur tous les vols. Des moteurs plus faibles sur cette diagonale ont le bon signe, mais ne corrigent que 299 → 235 %.
 - Reste du tangage, surtout en vol piloté calme.
 - Air brassé de la salle et déformation du châssis : non testés.
 
-## Correction proposée
-1. Remplacer kM constant par `kM·f(J)`, décroissante, de 1 en J = 0 à environ 0,4 en J = 0,4. Au-delà de 0,45 : aucune donnée. Ne pas ajouter le sens des hélices tant qu'il n'est que probable.
+## Suite proposée
+1. **Ne pas changer kM** : ni kM·f(J), ni kM·ct(J), ni une table. kM reste « à caler ».
 2. Prendre l'inertie de la géométrie ou des hautes fréquences, jamais d'un ajustement sur toute la bande.
-3. **Gain attendu** : l'erreur lente de tangage divisée par 1,4 à 2,4 selon le montage. Le gain avec `f(J)` seule n'a pas été mesuré.
-4. **Vérifier** : règles du plan inchangées (terme nouveau, énergie jamais créée, aucun régime qui empire), sur des vols jamais lus. Les 12 vols de contrôle sont usés. Chercher des journaux à 500 Hz ou plus, avec régime moteur mesuré.
+3. Demander aux auteurs de NeuroBEM et de Blackbird la licence de leurs données. Des régimes moteur mesurés lèveraient aussi le doute sur kf et R_eff.
+4. Ensuite seulement, tester une loi avec le sens des hélices, avec la même règle.
 
 ## Pour le pilote du jeu
 - Betaflight corrige ces couples lents. Le pilote ne les verrait pas comme une rotation fausse, mais comme une mauvaise répartition entre moteurs avant et arrière.
@@ -155,4 +219,5 @@ Une réussite sur le calage ne suffirait pas : il faudrait encore des vols neufs
 Scripts : `essais/rotation/` (Python, numpy et scipy). Variables : `SCRIPTS` (ce dossier), `TII` (CSV publiés), `TRAVAIL` (hors du dépôt).
 1. `drone-compare … --dump "$TRAVAIL/dump"`.
 2. `mkrecon.py` écrit les commandes à 500 Hz dans `tii500` ; relancer 1 dessus, vers `dump500`.
-3. `bande`, `bilan` : fréquences, parts, vol fabriqué, retard. `km`, `km2`, `swap` : moment de translation. `hf`, `echelle` : inertie. `recon` : repliement. `diag` : lacet. `horloge` : gyro et capture.
+3. `loro.sh libre|hf const j ct table`, puis `regle.py` : essai de `kM·f(J)` et règle de décision (option `--hub` de `drone-compare`).
+4. `bande`, `bilan` : fréquences, parts, vol fabriqué, retard. `km`, `km2`, `swap` : moment de translation. `hf`, `echelle` : inertie. `recon` : repliement. `diag` : lacet. `horloge` : gyro et capture.

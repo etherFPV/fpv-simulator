@@ -11,4 +11,5 @@ publish.workspace = true
 [dependencies]
 drone-core.workspace = true
 drone-params.workspace = true
+drone-power.workspace = true
 glam.workspace = true
