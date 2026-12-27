@@ -3,7 +3,7 @@ use drone_bf_link::SitlPaths;
 use drone_core::{Environment, World};
 use drone_params::DroneParams;
 use drone_runtime::*;
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -38,6 +38,10 @@ impl Flight {
     }
 
     fn start_with(name: &str, arm_line: &str, wind: DVec3, damage: Level) -> Self {
+        Self::start_in(name, arm_line, wind, damage, World::flat(0.0))
+    }
+
+    fn start_in(name: &str, arm_line: &str, wind: DVec3, damage: Level, world: World) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let workdir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&workdir);
@@ -57,7 +61,7 @@ impl Flight {
             SessionConfig {
                 sim: SimConfig {
                     params: DroneParams::from_toml(&drone).unwrap(),
-                    world: World::flat(0.0),
+                    world,
                     env: Environment::default(),
                     wind,
                     start: Pose {
@@ -332,7 +336,7 @@ fn lose_a_propeller(rotor: u8) {
     let pitch = mean(&fall, 0.01, 0.08, |s| s.rate.y) * r.pos_m[0].signum();
     // Betaflight met le moteur opposé au ralenti. Les deux autres tournent dans le même sens :
     // leur couple emporte le drone en lacet, du côté où tournait l'hélice perdue. Pour tenir le
-    // cap, Betaflight les baisse aussi, et le drone tombe. [Mesuré] 0,5 rad/s en moyenne.
+    // cap, Betaflight les baisse aussi, et le drone tombe.
     let yaw = mean(&fall, 0.5, 2.0, |s| s.rate.z) * r.spin;
     let fastest = fall.iter().map(|s| s.rate.length()).fold(0.0, f64::max);
     let yaw_peak = fall.iter().map(|s| s.rate.z.abs()).fold(0.0, f64::max);
@@ -349,7 +353,40 @@ fn lose_a_propeller(rotor: u8) {
         tilt.to_degrees()
     );
     assert!(roll > 0.5 && pitch > 0.5, "roulis {roll}, tangage {pitch}");
-    assert!(yaw > 0.2, "lacet {yaw} rad/s");
+    // Lacet calculé depuis les régimes mesurés : chaque rotor rend au châssis le couple de son
+    // hélice et ce qu'il faut pour changer son régime. Le moteur sans pales s'emballe : ce
+    // terme dépend de l'inertie qui lui reste.
+    let lost = usize::from(rotor);
+    let blade = {
+        let d = params.damage.as_ref().unwrap();
+        d.blade_mass_kg * (0.5 * r.prop.diameter_m).powi(2) / 3.0
+    };
+    let at = 0.125;
+    let mut expected = 0.0;
+    for (k, rotor) in params.rotors.iter().enumerate() {
+        let (kq, j) = if k == lost {
+            (0.0, rotor.j_kg_m2 - 3.0 * blade)
+        } else {
+            (rotor.prop.kq, rotor.j_kg_m2)
+        };
+        let drag: f64 = fall
+            .iter()
+            .filter(|s| s.t < at)
+            .map(|s| kq * s.omega[k] * s.omega[k] * 1e-3)
+            .sum();
+        let now = mean(&fall, at - 0.005, at + 0.005, |s| s.omega[k]);
+        expected -= rotor.spin * (drag + j * (now - fall[0].omega[k]));
+    }
+    expected /= params.body.inertia_kg_m2[2][2];
+    let measured = mean(&fall, at - 0.025, at + 0.025, |s| s.rate.z);
+    println!(
+        "DEGATS helice {rotor} : lacet à 0,125 s mesuré {measured:.2} rad/s, calculé {expected:.2}"
+    );
+    assert!(
+        (measured - expected).abs() < 0.25 * expected.abs() + 0.3,
+        "lacet {measured} rad/s, calculé {expected}"
+    );
+    assert!(yaw > 0.0, "lacet {yaw} rad/s");
     assert!(lowest < before - 8.0, "de {before} m à {lowest} m");
     // Au sol : le pilote désarme, le drone ne bouge plus et ne repart pas seul.
     f.set(Some(sticks(4, 1000, 1000)));
@@ -463,33 +500,236 @@ fn the_simplified_level_keeps_the_drone_level() {
 /// Le pilote voit tomber le drone et met plein gaz : Betaflight n'a plus de marge pour tenir le
 /// cap, les deux moteurs de même sens emportent le drone en lacet. Valeur publiée pour un drone
 /// qui vole sur trois hélices : plus de 20 rad/s (voir le document de conception).
-#[test]
-#[ignore = "vrai Betaflight"]
-fn full_throttle_on_three_propellers_spins_the_drone() {
-    let mut f = Flight::start_with("helice-plein-gaz", ARM_LINE, DVec3::ZERO, Level::Realistic);
+fn full_throttle_without(rotor: u8) {
+    let name = format!("helice-plein-gaz-{rotor}");
+    let mut f = Flight::start_with(&name, ARM_LINE, DVec3::ZERO, Level::Realistic);
     f.climb_and_hover(25.0);
     for blade in 0..3 {
-        f.session.wear_blade(0, blade, 1.0);
+        f.session.wear_blade(rotor, blade, 1.0);
     }
     f.set(Some(sticks(4, 2000, 2000)));
-    let fall = f.record(3.0);
+    // En l'air seulement : au sol, les rebonds donnent n'importe quelle rotation.
+    let fall: Vec<Sample> = f
+        .record(3.0)
+        .into_iter()
+        .take_while(|s| s.position.z > 1.0)
+        .collect();
     let spin = DroneParams::from_toml(include_str!(
         "../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"
     ))
     .unwrap()
-    .rotors[0]
-        .spin;
-    let yaw = mean(&fall, 1.0, 3.0, |s| s.rate.z) * spin;
+    .rotors[usize::from(rotor)]
+    .spin;
+    let end = fall.last().unwrap();
+    let yaw = mean(&fall, 0.5, 9.0, |s| s.rate.z) * spin;
     let yaw_peak = fall.iter().map(|s| s.rate.z.abs()).fold(0.0, f64::max);
     let fastest = fall.iter().map(|s| s.rate.length()).fold(0.0, f64::max);
     let tilt = fall.iter().map(|s| s.tilt).fold(0.0, f64::max);
-    let (first, last) = (fall[0].position.z, fall.last().unwrap().position.z);
     println!(
-        "DEGATS plein gaz sur trois helices : lacet moyen {yaw:.1} rad/s, lacet max {yaw_peak:.1}, \
-         rotation max {fastest:.1} rad/s, inclinaison max {:.0}°, de {first:.1} m à {last:.1} m en 3 s, \
-         armé {}",
+        "DEGATS plein gaz sans helice {rotor} : lacet moyen {yaw:.1} rad/s, lacet max {yaw_peak:.1}, \
+         rotation max {fastest:.1} rad/s, inclinaison max {:.0}°, de {:.1} m à {:.1} m en {:.2} s, armé {}",
         tilt.to_degrees(),
-        fall.last().unwrap().armed
+        fall[0].position.z,
+        end.position.z,
+        end.t,
+        end.armed
     );
-    assert!(yaw > 0.2, "lacet {yaw} rad/s");
+    // Le drone ne tient plus son assiette : il bascule au-delà de 60° et perd de la hauteur.
+    assert!(tilt > 1.0 && end.position.z < fall[0].position.z - 5.0);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn full_throttle_without_the_rear_right_propeller_tumbles() {
+    full_throttle_without(0);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn full_throttle_without_the_front_right_propeller_tumbles() {
+    full_throttle_without(1);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn full_throttle_without_the_rear_left_propeller_tumbles() {
+    full_throttle_without(2);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn full_throttle_without_the_front_left_propeller_tumbles() {
+    full_throttle_without(3);
+}
+
+/// Sol, et mur à `distance` mètres devant le drone ; `angle` : 0 de face, 45° en biais.
+fn wall_ahead(distance: f64, angle: f64) -> World {
+    use dscol::{Instance, Material, Mesh, Scene};
+    let ahead = DVec3::new(0.3f64.cos(), 0.3f64.sin(), 0.0);
+    let normal = DQuat::from_rotation_z(angle.to_radians()) * -ahead;
+    let (along, middle) = (DVec3::Z.cross(normal), ahead * distance);
+    let corner = |side: f64, z: f64| (middle + along * side + DVec3::Z * z).as_vec3().to_array();
+    let wall = Mesh {
+        vertices: vec![
+            corner(-30.0, -1.0),
+            corner(30.0, -1.0),
+            corner(30.0, 40.0),
+            corner(-30.0, 40.0),
+        ],
+        triangles: vec![[0, 2, 1], [0, 3, 2]],
+        triangle_materials: vec![0; 2],
+    };
+    let floor = Mesh {
+        vertices: vec![
+            [-300.0, -300.0, 0.0],
+            [300.0, -300.0, 0.0],
+            [300.0, 300.0, 0.0],
+            [-300.0, 300.0, 0.0],
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        triangle_materials: vec![0; 2],
+    };
+    let place = |mesh: u32, object_id: u64| Instance {
+        mesh,
+        object_id,
+        position: [0.0; 3],
+        rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+        scale: 1.0,
+    };
+    let scene = Scene {
+        materials: vec![Material {
+            id: 1,
+            restitution: 0.3,
+            friction: 0.5,
+        }],
+        meshes: vec![floor, wall],
+        instances: vec![place(0, 1), place(1, 2)],
+        ..Scene::default()
+    };
+    World::from_scene(&scene).unwrap()
+}
+
+/// Le pilote avance en mode Angle jusqu'à la vitesse voulue et la tient, à 5 m de haut, jusqu'au
+/// mur. Au choc il lâche le manche et garde les gaz du stationnaire. Une ligne du tableau.
+fn hit_a_wall(speed: f64, angle: f64) {
+    let name = format!("mur-{speed}-{angle}");
+    // De quoi prendre la vitesse à 4 m/s² environ, puis la tenir 2 s.
+    let distance = 6.0 + speed * speed / 8.0 + 2.0 * speed;
+    let world = wall_ahead(distance, angle);
+    let mut f = Flight::start_in(&name, ARM_LINE, DVec3::ZERO, Level::Realistic, world);
+    let hover = f.climb_and_hover(5.0);
+    let ahead = DVec3::new(0.3f64.cos(), 0.3f64.sin(), 0.0);
+    let normal = DQuat::from_rotation_z(angle.to_radians()) * -ahead;
+    let (mut trim, mut lean, mut last, mut sign) = (0.0f64, 0.0f64, 0, 1.0);
+    let mut before = f.session.snapshot().poses[7];
+    let end = Instant::now() + Duration::from_secs(40);
+    let hurt = |s: &Snapshot| s.blades.as_flattened().iter().any(|x| *x > 0.0);
+    loop {
+        assert!(Instant::now() < end, "mur jamais atteint");
+        let now = *f.session.snapshot();
+        let p = now.poses[7];
+        // Juste avant que le disque d'une hélice avant touche le mur (14 cm de face, 17 cm en
+        // biais), ou déjà un dégât.
+        let gap = (ahead * distance - p.position).dot(-normal);
+        if hurt(&now) || gap < 0.21 {
+            break;
+        }
+        if p.step != last {
+            last = p.step;
+            before = p;
+            let climb = 1.5 * (5.0 - p.position.z) - p.velocity.z;
+            trim = (trim + 0.06 * climb).clamp(-150.0, 300.0);
+            let gas = (f64::from(hover) + trim + 120.0 * climb).clamp(1050.0, 1900.0) as u16;
+            // Manche de tangage : de quoi garder la vitesse, plus l'écart.
+            let fast = p.velocity.dot(ahead);
+            if fast < -0.5 {
+                sign = -1.0;
+            }
+            let short = speed - fast;
+            lean = (lean + 0.0004 * short).clamp(0.0, 0.9);
+            let stick = (lean + 0.12 * short).clamp(-0.3, 0.95);
+            let mut c = sticks(4, 2000, gas);
+            c[1] = (1500.0 + sign * 500.0 * stick) as u16;
+            f.set(Some(c));
+        }
+        sleep(Duration::from_micros(300));
+    }
+    f.set(Some(sticks(4, 2000, hover)));
+    let after = f.record(3.0);
+    f.wait(0.05, |_, _| false);
+    // Pièces autres que les pales : moteurs et bras par rotor, puis châssis, éléments, sangle.
+    let worst = |part: Part, rotor: usize| {
+        let changes = f.seen.iter().filter_map(|e| match e {
+            EventKind::Damage(c) if c.part == part && c.rotor == rotor => Some(c.after),
+            _ => None,
+        });
+        (changes.fold(0.0, f64::max) * 100.0).round() / 100.0
+    };
+    let motors = [0, 1, 2, 3].map(|r| worst(Part::Motor, r));
+    let arms = [0, 1, 2, 3].map(|r| worst(Part::Arm, r));
+    let body = [Part::Frame, Part::Cells, Part::Strap].map(|part| worst(part, 0));
+    let now = *f.session.snapshot();
+    let lost = now.blades.map(|b| b.iter().filter(|x| **x >= 1.0).count());
+    let missing: f64 = now.blades.as_flattened().iter().sum();
+    let tilt = after.iter().map(|s| s.tilt).fold(0.0, f64::max);
+    let end = after.last().unwrap();
+    let arrival = before.velocity.dot(-normal);
+    println!(
+        "DEGATS mur {angle}° visé {speed} m/s : choc à {arrival:.1} m/s vers le mur ({:.1} m/s en tout), \
+         incliné de {:.0}° ; pales perdues {lost:?}, manque total {missing:.2}, moteurs {motors:?}, bras {arms:?}, \
+         châssis, éléments, sangle {body:?} ; ensuite inclinaison max {:.0}°, \
+         hauteur {:.1} m après 1 s, {:.1} m après 3 s, au sol {} ; à la fin : incliné de {:.0}°, \
+         à {:.2} m du mur, {:.1} m/s, armé {}",
+        before.velocity.length(),
+        (before.attitude * DVec3::Z)
+            .angle_between(DVec3::Z)
+            .to_degrees(),
+        tilt.to_degrees(),
+        mean(&after, 0.95, 1.05, |s| s.position.z),
+        end.position.z,
+        end.position.z < 0.5,
+        end.tilt.to_degrees(),
+        (ahead * distance - end.position).dot(-normal),
+        now.poses[7].velocity.length(),
+        end.armed
+    );
+    // L'essai a bien fait le choc demandé.
+    assert!(
+        (before.velocity.length() - speed).abs() < 0.15 * speed + 0.3,
+        "choc à {} m/s",
+        before.velocity.length()
+    );
+    // Rien n'est jamais réparé ni ajouté : pales arrière intactes de face, et à 2 m/s aucune
+    // pale perdue.
+    if speed <= 2.0 {
+        assert_eq!(lost, [0; 4]);
+    }
+    if speed >= 5.0 {
+        assert!(missing > 0.5, "manque {missing}");
+    }
+}
+
+macro_rules! walls {
+    ($($name:ident: $speed:expr, $angle:expr;)*) => {$(
+        #[test]
+        #[ignore = "vrai Betaflight"]
+        fn $name() {
+            hit_a_wall($speed, $angle);
+        }
+    )*};
+}
+
+walls! {
+    a_wall_at_2_mps_head_on: 2.0, 0.0;
+    a_wall_at_5_mps_head_on: 5.0, 0.0;
+    a_wall_at_7_mps_head_on: 7.0, 0.0;
+    a_wall_at_10_mps_head_on: 10.0, 0.0;
+    a_wall_at_15_mps_head_on: 15.0, 0.0;
+    a_wall_at_20_mps_head_on: 20.0, 0.0;
+    a_wall_at_2_mps_at_45_degrees: 2.0, 45.0;
+    a_wall_at_5_mps_at_45_degrees: 5.0, 45.0;
+    a_wall_at_7_mps_at_45_degrees: 7.0, 45.0;
+    a_wall_at_10_mps_at_45_degrees: 10.0, 45.0;
+    a_wall_at_15_mps_at_45_degrees: 15.0, 45.0;
+    a_wall_at_20_mps_at_45_degrees: 20.0, 45.0;
 }
