@@ -355,6 +355,9 @@ bool FDroneUiCatalogTest::RunTest(const FString&)
 	Fake->FakeDrones[0].bCalibrated = true;
 	TestFalse(TEXT("calé"), M->Rows()[2].Value.Contains(TEXT("non calé")));
 	TestTrue(TEXT("seul mode livré : vol libre"), M->Choice().Mode == EDroneUiMode::Free && M->Rows()[4].Count.IsEmpty() && M->Choice().Damage == EDroneUiDamage::Simplified);
+	TestEqual(TEXT("parcours contrôlé"), M->Rows()[1].Value, FString(TEXT("Bando")));
+	Fake->FakeMaps[0].bValidated = FDroneUiMap().bValidated;
+	TestEqual(TEXT("sans information : non contrôlée"), M->Rows()[1].Value, FString(TEXT("Bando, non contrôlée")));
 	// Rien dans le catalogue ne donne ces valeurs : ni « 0 g », ni « 0 portique ».
 	M->Hover((int32)EDroneUiRow::Drone);
 	TestFalse(TEXT("masse inconnue"), M->Effect().Contains(TEXT("0 g")));

@@ -98,7 +98,7 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeDevice = EDroneUiDevice::AtFlight;
 		F.FakeBetaflight = EDroneUiBetaflight::Installed;
 		F.FakeEntries = { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Quit };
-		F.FakeMaps[0].bKnown = false;
+		F.FakeMaps[0].bKnown = F.FakeMaps[0].bValidated = false;
 		F.FakeMaps[0].Version = TEXT("1.0.0");
 		F.FakeMaps[0].State = EDroneUiContent::Missing;
 		F.FakeMaps[0].Problem = FString::ChrN(20, TEXT('m')) + TEXT(" ") + FString::ChrN(20, TEXT('m')) + TEXT(" data/maps/anneau/1.0.0.dsmap/decor.dscol manque");

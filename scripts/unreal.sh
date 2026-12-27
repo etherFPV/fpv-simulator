@@ -234,6 +234,7 @@ case "${1:-}" in
       { echo "ÉCHEC : vols inattendus : $vols" >&2; exit 1; }
     grep -q 'map = "etherfpv.base/piece"' "$REGLAGES" && grep -q 'theme = "night"' "$REGLAGES" || { echo "ÉCHEC : choix non gardés, voir $REGLAGES" >&2; exit 1; }
     ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
+    menus Panne
     sed -i 's|base/piece|base/disparue|' "$REGLAGES"
     menus Manquant
     grep -q 'base/disparue' "$REGLAGES" || { echo "ÉCHEC : choix disparu remplacé" >&2; exit 1; }

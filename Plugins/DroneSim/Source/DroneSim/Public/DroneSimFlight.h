@@ -24,6 +24,8 @@ struct FDroneContent
 	FString Problem;
 	/** Drone comparé à de vrais vols ; sinon, afficher « non calé ». */
 	bool bCalibrated = false;
+	/** Carte au parcours contrôlé. Seul le paquet le dit : faux tant qu'il n'a pas été lu. */
+	bool bValidated = false;
 };
 
 /** Suite d'un vol demandé. */

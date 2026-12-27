@@ -7,6 +7,7 @@ Suite des plans de l'interface (étapes 0 et 1) et des extensions (étape 1). Au
 - Un contenu refusé reste dans la liste, avec sa raison.
 - « non calé » suit le nom de chaque drone tant que le catalogue le dit.
 - Aucune valeur inventée : masse, éléments, taille et tour d'une carte ne sont pas dans le catalogue, donc ne s'affichent pas.
+- « non contrôlée » suit le nom de chaque carte tant que son paquet ne dit pas le contraire. Seul le paquet le dit, donc rien n'est connu avant sa première lecture.
 - Une carte se lit pendant le chargement, sur un autre fil ; jamais au survol.
 - Toute option de vol direct (`-DroneCarte=`, `-DroneModele=`, `-DroneDemo`, `-DroneRendu`, `-DroneLatence`) passe devant les menus : les essais actuels ne changent pas.
 

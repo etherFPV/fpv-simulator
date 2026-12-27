@@ -193,6 +193,10 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 			{
 				Name = Texts.Get(One->State == EDroneUiContent::Missing ? TEXT("vol.manquant") : TEXT("vol.refuse"), { { TEXT("nom"), Name } });
 			}
+			if ((EDroneUiRow)Row == EDroneUiRow::Map && !static_cast<const FDroneUiMap*>(One)->bValidated)
+			{
+				Name = Texts.Get(TEXT("vol.non_controlee"), { { TEXT("nom"), Name } });
+			}
 			if ((EDroneUiRow)Row == EDroneUiRow::Drone && !static_cast<const FDroneUiDrone*>(One)->bCalibrated)
 			{
 				Name = Texts.Get(TEXT("vol.non_cale"), { { TEXT("nom"), Name } });
@@ -661,7 +665,7 @@ FString FDroneUiModel::Effect() const
 		}
 		if (!Map().bKnown)
 		{
-			return Texts.Get(TEXT("effet.contenu"), { { TEXT("id"), ShortName(One->Id, 60) }, { TEXT("version"), ShortName(One->Version) } });
+			return Texts.Get(Map().bValidated ? TEXT("effet.contenu") : TEXT("effet.contenu.non_controle"), { { TEXT("id"), ShortName(One->Id, 60) }, { TEXT("version"), ShortName(One->Version) } });
 		}
 		const FString Gates = LexToString(Map().Gates.Num());
 		return Map().LapLength > 0

@@ -34,7 +34,9 @@ void FDroneUiSimBackend::ReadContents()
 		};
 		if (One.Kind == TEXT("map"))
 		{
-			Fill(SimMaps.AddDefaulted_GetRef());
+			FDroneUiMap& Map = SimMaps.AddDefaulted_GetRef();
+			Fill(Map);
+			Map.bValidated = One.bValidated;
 		}
 		else if (One.Kind == TEXT("drone"))
 		{
@@ -97,6 +99,8 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 		if (Owner == EOwner::Menu)
 		{
 			Owner = EOwner::Flight;
+			// La carte vient d'être lue : son contrôle est connu.
+			ReadContents();
 			return FDroneUiFlightEvent{ EKind::Flying };
 		}
 		// Options n'arrive ici que si le simulateur n'a pas réservé la manette.

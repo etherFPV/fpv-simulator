@@ -8,7 +8,7 @@ FDroneUiFakeBackend::FDroneUiFakeBackend()
 
 	FDroneUiMap& Ring = FakeMaps.AddDefaulted_GetRef();
 	Ring.Id = TEXT("etherfpv.demo/anneau");
-	Ring.bKnown = true;
+	Ring.bKnown = Ring.bValidated = true;
 	Ring.Name = TEXT("Anneau, 10 portiques");
 	Ring.Description = TEXT("Anneau de 10 portiques");
 	Ring.Size = FVector2D(80, 60);
@@ -19,7 +19,7 @@ FDroneUiFakeBackend::FDroneUiFakeBackend()
 
 	FDroneUiMap& Bando = FakeMaps.AddDefaulted_GetRef();
 	Bando.Id = TEXT("etherfpv.demo/bando");
-	Bando.bKnown = true;
+	Bando.bKnown = Bando.bValidated = true;
 	Bando.Name = TEXT("Bando");
 	Bando.Size = FVector2D(140, 100);
 	Bando.Start = FVector2D(16, 48);

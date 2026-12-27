@@ -234,7 +234,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Right, EKeys::Down });
 	S.Press({ EKeys::Gamepad_DPad_Right });
 	S.Check(TEXT("autre carte au clavier, autre drone à la manette"), [](const FDroneUiModel& M) { return M.Choice().Map == TEXT("etherfpv.base/bando") && M.Choice().Drone == TEXT("etherfpv.base/reference-5inch-6s"); });
-	S.Check(TEXT("non calé"), [](const FDroneUiModel& M) { return M.Rows()[2].Value.Contains(TEXT("non calé")); });
+	S.Check(TEXT("non calé, non contrôlée"), [](const FDroneUiModel& M) { return M.Rows()[2].Value.Contains(TEXT("non calé")) && M.Rows()[1].Value.Contains(TEXT("non contrôlée")); });
 	S.Photo(TEXT("drone-nuit"));
 	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down });
 	S.Photo(TEXT("avant-vol-nuit"));
@@ -289,6 +289,43 @@ bool FDroneUiGameMissingTest::RunTest(const FString&)
 	S.Photo(TEXT("carte-manquante-nuit"));
 	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Check(TEXT("aucun vol"), [](const FDroneUiModel& M) { return !M.IsLoading() && M.Screen() == EDroneUiScreen::PreFlight && M.Verdict().Detail.Contains(TEXT("etherfpv.base/disparue")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGameCrashTest, "DroneUiJeu.Panne")
+
+/** Betaflight meurt en vol : retour au menu avec la raison, puis un nouveau vol. */
+bool FDroneUiGameCrashTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	S.Open();
+	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
+	S.Wait(3);
+	S.Steps.Add({ TEXT("Betaflight tué"), [this]
+		{
+			int32 Killed = 0;
+			FPlatformProcess::FProcEnumerator All;
+			while (All.MoveNext())
+			{
+				// Seulement celui de ce jeu : d'autres peuvent voler sur la machine.
+				const FPlatformProcess::FProcEnumInfo One = All.GetCurrent();
+				if (One.GetParentPID() == FPlatformProcess::GetCurrentProcessId() && One.GetName().StartsWith(TEXT("betaflight")))
+				{
+					FProcHandle Handle = FPlatformProcess::OpenProcess(One.GetPID());
+					FPlatformProcess::TerminateProc(Handle);
+					++Killed;
+				}
+			}
+			TestEqual(TEXT("un seul Betaflight"), Killed, 1);
+		} });
+	S.Reach(TEXT("retour au menu"), EDroneUiScreen::PreFlight, 10);
+	S.Check(TEXT("raison montrée"), [](const FDroneUiModel& M) { return M.Verdict().Detail.Contains(TEXT("Betaflight")); });
+	S.Photo(TEXT("vol-arrete-nuit"));
+	S.Press({ EKeys::Enter });
+	S.Flight(TEXT("nouveau vol"), 50);
+	S.Leave();
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }

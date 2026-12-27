@@ -196,8 +196,12 @@ SDroneUi::FColumns SDroneUi::Columns() const
 	}
 	// Un nom long suivi de ses mentions, en grands textes : le réduire plutôt que le couper.
 	const double Room = MaxMenuWidth - Out.Label - Out.Count - 2 * PanelPadX - 2 * PanelGap;
-	Out.Shrink = FMath::Min(1.0, Room / FMath::Max(1.0, Out.Value));
-	Out.Value *= Out.Shrink;
+	if (Out.Value > Room)
+	{
+		// Plus les lettres sont petites, plus l'arrondi au pixel compte : 10 % de marge.
+		Out.Shrink = 0.9 * Room / Out.Value;
+		Out.Value = Room;
+	}
 	return Out;
 }
 

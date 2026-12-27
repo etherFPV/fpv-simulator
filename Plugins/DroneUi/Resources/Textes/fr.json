@@ -108,9 +108,11 @@
 
 	"vol.manquant": "{nom}, manquant",
 	"vol.refuse": "{nom}, refusé",
+	"vol.non_controlee": "{nom}, non contrôlée",
 	"vol.non_cale": "{nom}, non calé",
 
 	"effet.contenu": "{id}, version {version}",
+	"effet.contenu.non_controle": "{id}, version {version}. Parcours non contrôlé",
 	"effet.drone.cale_seul": "Comparé à de vrais vols",
 	"effet.drone.non_cale_seul": "Non calé sur un vrai vol",
 

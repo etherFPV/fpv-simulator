@@ -201,6 +201,12 @@ EDroneFlightStep UDroneSimSubsystem::Advance()
 		Wanted.Read = Reading.Consume();
 		if (Wanted.Read.Package)
 		{
+			DsPackageView View = {};
+			FDroneContent* Map = Contents.FindByPredicate([&](const FDroneContent& C) { return C.Id.Equals(Wanted.Map, ESearchCase::CaseSensitive); });
+			if (Map && DroneSim::Api()->package_view(Wanted.Read.Package, &View) == DS_OK)
+			{
+				Map->bValidated = View.validated != 0;
+			}
 			Step = EDroneFlightStep::Building;
 			OpenLevel();
 		}
@@ -398,8 +404,11 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 	}
 	switch (Event.kind)
 	{
-	case DS_EVENT_FAILED:
 	case DS_EVENT_FC_CRASHED:
+		// Le noyau donne la fin du programme, sans dire lequel.
+		Fail(TEXT("Betaflight s'est arrêté en vol : ") + Text);
+		break;
+	case DS_EVENT_FAILED:
 	case DS_EVENT_SETTINGS:
 	case DS_EVENT_REQUEST_FAILED:
 		Fail(Text.IsEmpty() ? FString(TEXT("Le vol s'est arrêté")) : Text);

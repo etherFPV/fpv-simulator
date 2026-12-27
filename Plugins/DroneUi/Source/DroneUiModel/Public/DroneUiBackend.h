@@ -48,6 +48,8 @@ struct FDroneUiMap : FDroneUiContent
 	FString Description;
 	/** Faux : ni taille, ni portiques, ni tour avant d'avoir lu la carte. Rien n'en est montré. */
 	bool bKnown = false;
+	/** Parcours contrôlé. Faux aussi quand rien ne le dit. */
+	bool bValidated = false;
 	FVector2D Size = FVector2D::ZeroVector;
 	FVector2D Start = FVector2D::ZeroVector;
 	TArray<FVector> Gates;

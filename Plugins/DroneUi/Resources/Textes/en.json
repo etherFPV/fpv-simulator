@@ -108,9 +108,11 @@
 
 	"vol.manquant": "{nom}, missing",
 	"vol.refuse": "{nom}, refused",
+	"vol.non_controlee": "{nom}, not checked",
 	"vol.non_cale": "{nom}, not calibrated",
 
 	"effet.contenu": "{id}, version {version}",
+	"effet.contenu.non_controle": "{id}, version {version}. Course not checked",
 	"effet.drone.cale_seul": "Compared with real flights",
 	"effet.drone.non_cale_seul": "Not calibrated against a real flight",
 
