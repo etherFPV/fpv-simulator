@@ -27,15 +27,16 @@ etape() {
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
   noter "$nom" "$((SECONDS - t))"
 }
-for m in essais/etape0/rust; do
+for m in rust; do
   pushd "$m" >/dev/null
   # Les mesures restent à la racine du dépôt.
-  CSV_ABS="$OLDPWD/travail/mesures.csv"; CSV="$CSV_ABS"
+  CSV="$OLDPWD/travail/mesures.csv"
   etape format cargo fmt --check
   etape clippy cargo clippy -q --all-targets -- -D warnings
   etape tests cargo nextest run --cargo-quiet --status-level slow
   if [ "$NIVEAU" = complet ]; then
-    etape sitl env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$PWD/isoler.sh" \
+    etape licences cargo deny --log-level error check licenses bans sources
+    etape sitl env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$OLDPWD/scripts/isoler.sh" \
       cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only
   fi
   popd >/dev/null

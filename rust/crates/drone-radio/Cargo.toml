@@ -1,0 +1,14 @@
+[package]
+name = "drone-radio"
+description = "Lecture d'une radio USB ou d'une manette, étalonnage et voies"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+evdev.workspace = true
+serde.workspace = true
+toml.workspace = true
