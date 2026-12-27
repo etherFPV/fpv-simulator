@@ -216,6 +216,7 @@ dependencies = [
  "drone-radio",
  "drone-runtime",
  "glam",
+ "weather",
 ]
 
 [[package]]
