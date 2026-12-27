@@ -659,3 +659,25 @@ fn free_flight_has_no_pass() {
     let e = with(0, json!([{ "use": "g" }])).unwrap_err();
     assert!(e.to_string().contains("course.laps"), "{e}");
 }
+
+/// Un câble compte autant d'objets que de segments : inutile de tous les calculer pour refuser.
+#[test]
+fn too_many_cable_segments_are_refused_at_the_layer_in_excess() {
+    let cable = |k: usize| {
+        let y = 5.0 + 10.0 * k as f64;
+        let points: Vec<_> = (0..100)
+            .map(|i| json!([3.0 + 9.9 * f64::from(i), y, 100.0]))
+            .collect();
+        let params = json!({"points": points, "sag_m": 20.0, "poles": false});
+        json!({"id": format!("c{k}"), "gen": "cable.span", "params": params})
+    };
+    let mut d = map(flat(), &(0..99).map(cable).collect::<Vec<_>>());
+    d["size_m"] = json!([1000.0, 1000.0]);
+    let e = build(&document(&d).unwrap(), Quality::Final).unwrap_err();
+    // 99 portées de 64 segments par couche.
+    let expected = (Code::LimitExceeded, "layers[16]");
+    assert_eq!((e.code, e.path.as_str()), expected, "{e}");
+    d["layers"][1]["params"]["sag_m"] = json!(20.5);
+    let e = document(&d).unwrap_err();
+    assert_eq!(e.path, "layers[1].params.sag_m");
+}

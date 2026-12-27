@@ -172,9 +172,9 @@ impl Package {
             return Err(PackageError::UnknownFormat(probe.format));
         }
         let manifest: Manifest = parse(&files, MANIFEST)?;
-        let mut contents = files.clone();
-        contents.remove(MANIFEST);
-        let actual = hashes(&contents);
+        plausible(&manifest.origin)?;
+        let mut actual = hashes(&files);
+        actual.remove(MANIFEST);
         if let Some((name, _)) = actual
             .iter()
             .find(|(n, h)| manifest.files.get(*n) != Some(h))
@@ -245,6 +245,30 @@ impl Package {
 pub fn is_version(text: &str) -> bool {
     let number = |p: &str| p == "0" || (p.parse::<u16>().is_ok() && !p.starts_with(['0', '+']));
     text.split('.').count() == 3 && text.split('.').all(number)
+}
+
+/// Aucune empreinte ne protège l'origine : au moins, ses valeurs doivent exister.
+fn plausible(o: &Origin) -> Result<(), PackageError> {
+    let published = o.version.is_some();
+    for (ok, reason) in [
+        (
+            o.version.as_deref().is_none_or(is_version),
+            "version mal écrite",
+        ),
+        (
+            ["standard", "expert"].contains(&o.profile.as_str()),
+            "profil inconnu",
+        ),
+        (
+            o.quality == "final" || o.quality == "preview" && !published,
+            "qualité inconnue, ou aperçu publié",
+        ),
+    ] {
+        if !ok {
+            return Err(PackageError::bad(MANIFEST, reason));
+        }
+    }
+    Ok(())
 }
 
 /// Refuse un décor qui dépasse [`MAX_DISTANCE_M`], quelle que soit l'orientation des objets.
