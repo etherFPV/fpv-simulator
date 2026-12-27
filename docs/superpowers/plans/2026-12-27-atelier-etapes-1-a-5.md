@@ -68,10 +68,10 @@
 
 ## Lot 0 : sources figées (aucun code)
 Fichiers : catalogue local `sources/`, et `docs/etudes/2026-12-27-atelier-sources.md`.
-- [ ] Relever à la main au moins **trois bancs moteur-hélice** publiés, de 5 pouces, dont deux avec régime. Deux sont déjà cités dans `docs/etudes/2026-12-27-calage-vols-reels.md`. Pour chacun : tension par ligne, gaz, courant et de quel côté il est pris, poussée, régime, date, licence.
-- [ ] Mettre de côté, **avant tout calcul**, un couple « même moteur, autre hélice ». Si aucun n'est trouvé, l'écrire : le critère « 15 % sur un couple non utilisé » reste « non vérifié », et les écrans ne parlent que d'ajustement.
-- [ ] Relever les durées de vol publiées du 5 pouces du commerce de la conception (section 11) : version exacte, capacité à 5 % près, façon de voler.
-- [ ] Valeurs dans le catalogue local. Dans l'étude : nombre de bancs, couple mis de côté désigné par un numéro, licences, et empreinte BLAKE3 du dossier de sources. Une empreinte différente plus tard veut dire que les sources ont changé.
+- [x] Relever à la main au moins **trois bancs moteur-hélice** publiés, de 5 pouces, dont deux avec régime. Deux sont déjà cités dans `docs/etudes/2026-12-27-calage-vols-reels.md`. Pour chacun : tension par ligne, gaz, courant et de quel côté il est pris, poussée, régime, date, licence.
+- [x] Mettre de côté, **avant tout calcul**, un couple « même moteur, autre hélice ». Si aucun n'est trouvé, l'écrire : le critère « 15 % sur un couple non utilisé » reste « non vérifié », et les écrans ne parlent que d'ajustement.
+- [x] Relever les durées de vol publiées du 5 pouces du commerce de la conception (section 11) : version exacte, capacité à 5 % près, façon de voler.
+- [x] Valeurs dans le catalogue local. Dans l'étude : nombre de bancs, couple mis de côté désigné par un numéro, licences, et empreinte BLAKE3 du dossier de sources. Une empreinte différente plus tard veut dire que les sources ont changé.
 - **Terminé quand** : empreinte écrite et enregistrée avant le premier commit du lot B.
 ## Lot A : fiches, masse, inertie (étape 1)
 ### Tâche A1 : construire une fiche physique
