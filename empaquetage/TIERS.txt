@@ -1,0 +1,9 @@
+Éléments d'autres auteurs livrés avec le jeu
+
+Code du jeu            Apache-2.0           LICENSE et NOTICE
+Contenu de base        CC BY 4.0            NOTICE et extensions/etherfpv.base/extension.toml
+Police B612            SIL OFL 1.1          OFL-B612.txt
+Betaflight             GPL-3.0              Betaflight/LICENSE et Betaflight/LISEZMOI.txt
+Bibliothèques Rust     MIT, Apache, etc.    RUST.txt, avec l'adresse des sources
+Images et modèles      CC0                  Poly Haven, https://polyhaven.com/license
+Unreal Engine          contrat d'Epic       https://www.unrealengine.com/eula

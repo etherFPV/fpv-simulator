@@ -5,6 +5,8 @@ pkgs.mkShell {
   packages = with pkgs; [
     clang-tools # clangd, pour le plugin C++
     cargo-deny # contrôle des licences
+    cargo-about # licences des bibliothèques livrées
+    patchelf # programmes livrés sans chemin de cette machine
     cargo-nextest # tests
     rust-cbindgen # en-tête C de drone-ffi
     gcc

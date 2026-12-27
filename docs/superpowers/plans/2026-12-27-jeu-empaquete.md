@@ -126,16 +126,16 @@ Usage : `scripts/empaqueter.sh [Shipping|Development]`, sur un commit propre. So
 - [ ] Copie du projet par `git archive` puis `rsync -c` vers `travail/paquet/projet/` : ni `Config/`, ni fichier non suivi, ni `.git`. Y ajouter `empaquetage/Config/` et `Content/Decor/` (échec clair si `scripts/decors.sh` n'a pas été lancé).
 - [ ] `empaquetage/Config/DefaultEngine.ini` : carte `/Engine/Maps/Entry`, mode `DroneGameMode`, TAA, sans nuages volumétriques. `DefaultGame.ini` : `/Engine/BasicShapes` et `/Game/Decor` toujours préparés, carte `Entry`, cultures `fr` et `en`. `DefaultInput.ini` : seulement ce que le jeu utilise. Les noms de réglages manquants se cherchent sans afficher de valeur ; aucun fichier de `Config/` n'est copié.
 - [ ] **Chemins neutres** : dans un espace de montage privé (`unshare`, comme `isoler.sh`), le moteur devient `/mnt/moteur`, le projet `/mnt/jeu`, les sources Rust `/mnt/cargo`. Rien ne change hors de ce processus.
-- [ ] Rust : dossier de compilation à part, `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, `--remap-path-prefix` pour le dépôt et `~/.cargo`. Attendu : `strings libdrone_cabi.so | grep -c /home/` rend 0, contre 1 020 [Mesuré]. `scripts/essai-c.sh` réussit avec elle.
-- [ ] Bibliothèque et Betaflight : `patchelf` (0.15.2, à ajouter à `shell.nix`) retire les chemins `/nix/store` **des copies**. Sinon le ramasse-miettes de Nix peut casser le paquet. Ils exigent encore la glibc 2.43 [Mesuré] : les autres Linux restent un préalable séparé.
+- [x] Rust (`scripts/composants.sh`) : dossier de compilation à part, `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, `--remap-path-prefix` pour le dépôt et `~/.cargo`. Attendu : `strings libdrone_cabi.so | grep -c /home/` rend 0, contre 1 020 [Mesuré] ; bibliothèque de 3,9 Mo au lieu de 29,7. `scripts/essai-c.sh vol` réussit avec elle.
+- [x] Bibliothèque et Betaflight : `patchelf` retire les chemins `/nix/store` **des copies**. Sinon le ramasse-miettes de Nix peut casser le paquet. `patchelf` laisse l'ancien chemin dans le fichier : le script le recouvre. Les deux volent sous `steam-run`. Ils exigent encore la glibc 2.43 [Mesuré] : les autres Linux restent un préalable séparé.
 - [ ] Lanceur `jouer.sh`, dans le paquet : `steam-run` sous NixOS, sinon lancement direct « non essayé ».
 
 ## Tâche 9 : Betaflight et licences
 Betaflight reste un **programme séparé**, lancé par le jeu et joint par le réseau local. Il n'est ni lié, ni dans un `.pak`, ni signé, ni protégé. Le joueur peut le remplacer.
-- [ ] Dans `Betaflight/` : programme, `LICENSE` (GPL-3.0), `LISEZMOI.txt` : version 2026.12.2, commit f2dcc029b, aucune modification du code, adresse d'origine, nom de l'archive des sources, façon de recompiler.
-- [ ] À côté du paquet : `betaflight-2026.12.2-sources.tar.zst`. Contenu : sources exactes, sous-modules utilisés (`libcanard`, `mavlink`, `src/config`), `build-betaflight.sh`, `shell.nix` avec version de nixpkgs figée, option `TARGET=SITL`, commande `patchelf`. Sans `obj/`, ni journaux git (`.git/logs` contient le nom de l'utilisateur). Taille sans `.git` : 13,3 Mo [Mesuré].
-- [ ] Essai `sources-betaflight` : dossier vide, réseau coupé, extraire, compiler ; le programme obtenu réussit un vol de `drone-headless`. Le `Makefile` lit la version dans git : si besoin, garder un `.git` réduit.
-- [ ] Dossier `LICENCES/`, dont l'absence d'un fichier fait échouer l'empaquetage :
+- [x] Dans `Betaflight/` : programme, `LICENSE` (GPL-3.0), `LISEZMOI.txt` : version 2026.12.2, commit f2dcc029b, aucune modification du code, adresse d'origine, nom de l'archive des sources, façon de recompiler.
+- [x] À côté du paquet : `betaflight-2026.12.2-sources.tar.gz`. Contenu : sources exactes, sous-modules utilisés (`libcanard`, `mavlink`, `src/config`), `build-betaflight.sh`, `shell.nix`, version de gcc, commande de compilation, commande `patchelf`. Sans `obj/`, ni journaux git (`.git/logs` contient le nom de l'utilisateur). Taille : 24 Mo [Mesuré].
+- [x] `scripts/composants.sh essai` : dossier vide, réseau coupé, extraire, compiler ; le programme obtenu est **identique à l'octet près** à celui livré, qui vole. Le `Makefile` lit sa version dans git : elle est donnée sur la ligne de commande.
+- [x] Dossier `LICENCES/` (textes d'Unreal ajoutés au lot C), dont l'absence d'un fichier fait échouer l'empaquetage :
 
 | Élément | Licence | Fichier |
 |---|---|---|
@@ -143,7 +143,7 @@ Betaflight reste un **programme séparé**, lancé par le jeu et joint par le r�
 | Contenu de base, drone de référence (TII Racing) | CC BY 4.0 | `NOTICE`, `extension.toml` |
 | Police B612 | OFL 1.1 | `OFL.txt` |
 | Betaflight et ses sous-modules | GPL-3.0 et les leurs | `Betaflight/LICENSE`, archive |
-| Bibliothèques Rust | MIT, BSD, Apache, MPL-2.0, etc. | `RUST.html`, par `cargo-about` (0.9.0, à ajouter à `shell.nix`) ; MPL : adresse des sources |
+| Bibliothèques Rust | MIT, BSD, Apache, MPL-2.0, etc. | `RUST.txt`, par `cargo-about`, avec l'adresse des sources |
 | Images et modèles Poly Haven | CC0 | mention, non obligatoire |
 | Unreal Engine et ses bibliothèques | contrat d'Epic | mention demandée par le contrat, textes de `Engine/Source/ThirdParty/Licenses` des éléments livrés |
 
