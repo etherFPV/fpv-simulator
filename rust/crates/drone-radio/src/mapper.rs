@@ -186,6 +186,16 @@ impl Mapper {
         }
     }
 
+    /// Gaz du pilote en ce moment, quel que soit le destinataire.
+    pub fn throttle(&self) -> Option<u16> {
+        self.pilot.map(|p| p[THROTTLE])
+    }
+
+    /// Où remettre les gaz avant une reprise. `None` : rien à réaligner.
+    pub fn held_throttle(&self) -> Option<u16> {
+        self.held.map(|h| h[THROTTLE])
+    }
+
     /// Change le destinataire. Aller au menu réussit toujours. En cas de refus, rien ne change.
     ///
     /// Le décompte de reprise revient à l'appelant : rester au menu pendant ce temps, puis

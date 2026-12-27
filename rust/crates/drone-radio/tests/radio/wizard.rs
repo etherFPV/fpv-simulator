@@ -100,16 +100,16 @@ fn recalibrating_keeps_the_other_switches() {
     previous.aux = vec![
         Aux {
             number: 2,
-            source: button(0x121),
+            source: button(0x131),
         },
         Aux {
             number: 3,
-            source: button(0x122),
+            source: button(0x132),
         },
         // Pris par l'armement pendant le nouvel étalonnage.
         Aux {
             number: 4,
-            source: button(0x123),
+            source: button(0x133),
         },
     ];
     let rest = odd_radio_rest();
@@ -120,7 +120,7 @@ fn recalibrating_keeps_the_other_switches() {
         wizard.confirm().unwrap();
     }
     let mut raw = rest;
-    raw.set_button(0x123, true);
+    raw.set_button(0x133, true);
     wizard.observe(&raw);
     wizard.confirm().unwrap();
     assert_eq!(wizard.confirm().unwrap(), WizardStep::Done);
@@ -145,6 +145,11 @@ fn gamepad_wizard_finds_the_default_layout() {
         wizard.confirm().unwrap();
     }
     let mut raw = rest;
+    // Options ouvre la pause : elle ne s'apprend pas.
+    raw.set_button(0x13b, true);
+    wizard.observe(&raw);
+    assert_eq!(wizard.confirm(), Err(WizardError::NoMovement));
+    raw.set_button(0x13b, false);
     raw.set_button(TRIANGLE, true);
     wizard.observe(&raw);
     wizard.confirm().unwrap();

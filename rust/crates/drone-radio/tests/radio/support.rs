@@ -47,6 +47,8 @@ pub fn dualsense_rest() -> RawState {
     raw
 }
 
+/// Descripteur USB d'EdgeTX et d'OpenTX : « Game Pad » à 24 boutons, que Linux compte depuis
+/// `BTN_GAMEPAD` puis `BTN_TRIGGER_HAPPY`. Huit axes, sans croix.
 pub fn radio() -> DeviceInfo {
     let mut info = device(
         "OpenTX Radio Joystick",
@@ -55,6 +57,6 @@ pub fn radio() -> DeviceInfo {
         &[0, 1, 2, 3, 4, 5, 6, 7],
         2047,
     );
-    info.buttons = (0x120..0x130).collect();
+    info.buttons = (0x130..0x140).chain(0x2c0..0x2c8).collect();
     info
 }

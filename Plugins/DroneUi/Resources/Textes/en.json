@@ -3,6 +3,8 @@
 
 	"accueil.titre": "Ready to go",
 	"accueil.voler": "Fly",
+	"commun.non_controlee": "{nom} (not checked)",
+	"commun.non_cale": "{nom} (not calibrated)",
 	"accueil.voler.detail": "{carte}, {drone}, {meteo}",
 	"accueil.lecons": "Lessons",
 	"accueil.lecons.detail": "5 lessons, from hovering to wide gates",
@@ -11,7 +13,7 @@
 	"accueil.formation": "Training",
 	"accueil.formation.detail": "Prepare for the A1/A3 pilot exam",
 	"accueil.reglages": "Settings",
-	"accueil.reglages.detail": "Radio, Betaflight, video, sound, OSD, accessibility",
+	"accueil.reglages.detail": "Theme and language",
 	"accueil.quitter": "Quit",
 	"accueil.quitter.detail": "Also stops Betaflight",
 	"accueil.absent": "This screen is not ready yet. Choose “Fly”.",
@@ -100,6 +102,50 @@
 	"aide.souris.valider": "Click",
 	"aide.souris.changer": "Wheel",
 	"aide.souris.retour": "←",
+
+	"etat.au_vol": "Radio or gamepad",
+	"etat.au_vol.detail": "looked for at takeoff, otherwise keyboard",
+	"etat.betaflight.installe": "installed, checked at takeoff",
+	"etat.betaflight.absent": "not installed",
+
+	"vol.manquant": "{nom}, missing",
+	"vol.refuse": "{nom}, refused",
+	"vol.non_controlee": "{nom}, not checked",
+	"vol.non_cale": "{nom}, not calibrated",
+
+	"effet.contenu": "{id}, version {version}",
+	"effet.contenu.non_controle": "{id}, version {version}. Course not checked",
+	"effet.drone.cale_seul": "Compared with real flights",
+	"effet.drone.non_cale_seul": "Not calibrated against a real flight",
+
+	"verdict.arret": "Flight stopped",
+	"verdict.chargement.etape": "{etape} Back to cancel.",
+
+	"chargement.carte": "Reading the map.",
+	"chargement.decor": "Building the scenery.",
+	"chargement.betaflight": "Betaflight is starting.",
+
+	"refus.manquant": "Missing content: {nom}. Choose another one.",
+	"refus.texte": "{texte}",
+	"refus.betaflight.absent": "Betaflight is not installed.",
+
+	"pause.titre": "Paused",
+	"pause.sous_titre": "{carte}, {drone}",
+	"pause.manette": "Controller unplugged: Respawn or Leave",
+	"pause.reprendre": "Resume",
+	"pause.reapparaitre": "Respawn",
+	"pause.quitter": "Leave the flight",
+
+	"reglages.titre": "Settings",
+	"reglages.sous_titre": "Kept for the next launches.",
+	"reglages.theme": "Theme",
+	"reglages.theme.nuit": "Night",
+	"reglages.theme.jour": "Day",
+	"reglages.langue": "Language",
+	"reglages.langue.fr": "Français",
+	"reglages.langue.en": "English",
+	"reglages.abime": "Unreadable settings, set aside: interface.toml",
+	"reglages.bloque": "Unreadable settings: nothing will be saved",
 
 	"commun.vide": "none",
 	"commun.demo": "Demo"

@@ -3,8 +3,8 @@ use content_id::ContentId;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, seal};
 use map_format::{Origin, Package};
 use std::collections::BTreeMap;
-use std::fs;
-use std::os::unix::fs::symlink;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 const SHEET: &str =
@@ -249,6 +249,38 @@ fn a_damaged_content_is_listed_with_its_problem() {
         let error = c.drone(&id(hurt)).expect_err(name);
         assert!(expected(&error), "{name} : {error:?}");
         assert!(c.check_all().is_err(), "{name}");
+        c.drone(&id("autre")).unwrap();
+        c.map(&id("essai")).unwrap();
+    }
+}
+
+#[test]
+fn an_unreadable_folder_blocks_only_its_content() {
+    // 0 : dossier fermé ; 4 : noms lisibles, fichiers non.
+    for mode in [0o000, 0o400] {
+        let f = Folder::new("ferme");
+        let folder = f.0.join("data/drones/moyen");
+        let allow = |mode| fs::set_permissions(&folder, Permissions::from_mode(mode)).unwrap();
+        allow(mode);
+        let opened = f.open();
+        let sealed = seal(&f.0, None);
+        allow(0o755);
+        let c = opened.unwrap();
+        let hurt: Vec<_> = c
+            .entries()
+            .iter()
+            .filter(|e| c.problem(e).is_some())
+            .collect();
+        assert!(
+            hurt.len() == 1 && hurt[0].id == id("moyen"),
+            "{mode:o} : {hurt:?}"
+        );
+        let error = c.drone(&id("moyen")).unwrap_err();
+        assert!(
+            matches!(&error, CatalogError::Unreadable(p) if p.starts_with("data/drones/moyen")),
+            "{mode:o} : {error:?}"
+        );
+        assert!(sealed.is_err());
         c.drone(&id("autre")).unwrap();
         c.map(&id("essai")).unwrap();
     }
