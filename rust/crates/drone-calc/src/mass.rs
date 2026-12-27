@@ -1,7 +1,7 @@
 use crate::CalcError;
 use crate::solid::{Matrix, Piece, balance};
 use drone_params::BoxShape;
-use drone_spec::{Assembly, Kind, Part, PartId, Quantity, Src};
+use drone_spec::{Assembly, Kind, Misc, MiscPart, Part, PartId, Quantity, Src};
 use std::collections::BTreeMap;
 
 /// Écart dû aux volumes simples, pleins et homogènes. [Supposé]
@@ -39,24 +39,25 @@ pub fn part_mass(p: &Part) -> Result<Quantity, CalcError> {
     }
 }
 
-/// Somme des pièces, sans « câbles et divers ».
-fn parts_mass(a: &Assembly) -> Result<Quantity, CalcError> {
-    // Quatre moteurs identiques ont la même erreur : elle s'ajoute, elle ne se compense pas.
+/// Masse par modèle de pièce. Quatre moteurs identiques ont la même erreur : elle s'ajoute,
+/// elle ne se compense pas.
+fn by_part(a: &Assembly) -> Result<BTreeMap<&PartId, Quantity>, CalcError> {
     let mut same: BTreeMap<&PartId, Quantity> = BTreeMap::new();
     for (_, part) in a.placed() {
         let m = part_mass(part)?;
         same.entry(&part.id).and_modify(|q| q.v += m.v).or_insert(m);
     }
-    Ok(Quantity::sum(same.into_values()))
+    Ok(same)
 }
 
 /// « Câbles et divers » d'un modèle : masse publiée moins somme des pièces. À calculer une
 /// fois, à la création du drone, puis à garder dans sa fiche.
-pub fn misc(a: &Assembly) -> Result<f64, CalcError> {
+pub fn misc(a: &Assembly) -> Result<Option<Misc>, CalcError> {
     let Some(published) = &a.sheet().published_mass else {
-        return Ok(0.0);
+        return Ok(None);
     };
-    let parts = parts_mass(a)?.v;
+    let same = by_part(a)?;
+    let parts: f64 = same.values().map(|q| q.v).sum();
     if parts > published.v {
         return Err(CalcError {
             what: "masse publiée".into(),
@@ -66,34 +67,60 @@ pub fn misc(a: &Assembly) -> Result<f64, CalcError> {
             ),
         });
     }
-    Ok(published.v - parts)
+    let line = |(id, q): (&PartId, Quantity)| MiscPart {
+        part: id.clone(),
+        error_kg: q.v * q.sigma,
+    };
+    Ok(Some(Misc {
+        mass_kg: published.v - parts,
+        parts: same.into_iter().map(line).collect(),
+    }))
+}
+
+fn norm(errors: impl IntoIterator<Item = f64>) -> f64 {
+    errors.into_iter().map(|e| e * e).sum::<f64>().sqrt()
+}
+
+/// Masse totale, et « câbles et divers » qu'elle comprend.
+fn total(a: &Assembly) -> Result<(Quantity, Option<Quantity>), CalcError> {
+    let same = by_part(a)?;
+    let sheet = a.sheet();
+    let (Some(misc), Some(published)) = (&sheet.misc, &sheet.published_mass) else {
+        return Ok((Quantity::sum(same.into_values()), None));
+    };
+    let published = published.v * published.sigma;
+    let line = Quantity {
+        v: misc.mass_kg,
+        src: Src::Suppose,
+        sigma: norm(misc.parts.iter().map(|p| p.error_kg).chain([published]))
+            / misc.mass_kg.max(f64::MIN_POSITIVE),
+    };
+    // Total = masse publiée + pièces montées − pièces d'origine : une pièce restée en place ne
+    // compte plus, seules les pièces changées ajoutent leur erreur.
+    let mut errors: BTreeMap<&PartId, f64> = BTreeMap::new();
+    for (id, q) in &same {
+        errors.insert(id, q.v * q.sigma);
+    }
+    for p in &misc.parts {
+        *errors.entry(&p.part).or_default() -= p.error_kg;
+    }
+    let v = same.values().map(|q| q.v).sum::<f64>() + misc.mass_kg;
+    let total = Quantity {
+        v,
+        src: Src::Suppose,
+        sigma: norm(errors.into_values().chain([published])) / v,
+    };
+    Ok((total, Some(line)))
 }
 
 /// Masse, centre de gravité et inertie. « Câbles et divers » est réparti sur le châssis.
 pub fn mass(a: &Assembly) -> Result<MassProps, CalcError> {
-    let sheet = a.sheet();
-    let mut total = parts_mass(a)?;
-    let mut misc = None;
-    if let Some(published) = sheet
-        .published_mass
-        .as_ref()
-        .filter(|_| sheet.misc_kg > 0.0)
-    {
-        let error = (published.v * published.sigma).hypot(total.v * total.sigma);
-        let q = Quantity {
-            v: sheet.misc_kg,
-            src: Src::Suppose,
-            sigma: error / sheet.misc_kg,
-        };
-        total = Quantity::sum([total, q]);
-        misc = Some(q);
-    }
+    let (total, misc) = total(a)?;
     let mut pieces = vec![];
     for (placed, part) in a.placed() {
-        let extra = if part.kind == Kind::Frame {
-            sheet.misc_kg
-        } else {
-            0.0
+        let extra = match part.kind {
+            Kind::Frame => misc.map_or(0.0, |m| m.v),
+            _ => 0.0,
         };
         pieces.push(Piece {
             mass_kg: part_mass(part)?.v + extra,

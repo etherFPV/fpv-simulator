@@ -37,8 +37,25 @@ impl Assembly {
         for slot in ["frame", "battery", "esc", "fc", "camera"] {
             a.need(slot)?;
         }
+        let mut middle = [0.0; 2];
         for corner in CORNERS {
             let motor = a.need(&format!("motor.{corner}"))?.pos_m;
+            middle = std::array::from_fn(|k| middle[k] + motor[k] / 4.0);
+        }
+        for corner in CORNERS {
+            let slot = format!("motor.{corner}");
+            let motor = a.need(&slot)?.pos_m;
+            // Un côté inversé ferait un drone qui se retourne au décollage.
+            let front = motor[0] > middle[0];
+            let left = motor[1] > middle[1];
+            let level = motor[0] == middle[0] || motor[1] == middle[1];
+            if level || front != corner.starts_with("front") || left != corner.ends_with("left") {
+                return Err(SpecError::new(
+                    slot,
+                    "pos_m",
+                    "position contraire au nom du coin",
+                ));
+            }
             let slot = format!("prop.{corner}");
             let prop = a.need(&slot)?.pos_m;
             if (0..2).any(|k| (motor[k] - prop[k]).abs() > AXIS_M) {

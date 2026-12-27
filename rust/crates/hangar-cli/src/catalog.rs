@@ -32,15 +32,21 @@ pub struct Entry {
     pub file: Option<PathBuf>,
 }
 
-pub struct Catalog(BTreeMap<PartId, Entry>);
+#[derive(Default)]
+pub struct Catalog {
+    parts: BTreeMap<PartId, Entry>,
+    /// Fiches locales ignorées : ce que dit leur `id`, et pourquoi.
+    broken: Vec<(String, String)>,
+}
 
 impl Catalog {
     /// `local` : dossier des pièces de cette machine, absent ou non.
     pub fn load(local: &Path) -> Result<Self, Refusal> {
-        let mut all = Self(BTreeMap::new());
+        let mut all = Self::default();
         for (name, text) in PARTS {
-            all.add(text, None)
-                .map_err(|e| Refusal::Refused(format!("{name} : {e}")))?;
+            let bad = |e: String| Refusal::Refused(format!("{name} : {e}"));
+            let part = Part::from_toml(text).map_err(|e| bad(e.to_string()))?;
+            all.add(part, None).map_err(bad)?;
         }
         let bad = |path: &Path, e: &dyn std::fmt::Display| {
             Refusal::Refused(format!("{} : {e}", path.display()))
@@ -58,31 +64,49 @@ impl Catalog {
         files.retain(|f| f.extension().is_some_and(|e| e == "toml"));
         files.sort_unstable();
         for file in files {
-            let text = read(&file).map_err(|e| bad(&file, &e))?;
-            all.add(&text, Some(&file)).map_err(|e| bad(&file, &e))?;
+            // Une fiche abîmée n'empêche pas d'utiliser les autres.
+            let why = |e: &dyn std::fmt::Display| format!("{} : {e}", file.display());
+            let part = match read(&file) {
+                Err(e) => Err((String::new(), why(&e))),
+                Ok(text) => Part::from_toml(&text).map_err(|e| (e.what.clone(), why(&e))),
+            };
+            match part {
+                Ok(part) => all.add(part, Some(&file)).map_err(|e| bad(&file, &e))?,
+                Err(broken) => all.broken.push(broken),
+            }
         }
         Ok(all)
     }
 
     /// Aucune pièce n'en cache une autre.
-    fn add(&mut self, text: &str, file: Option<&Path>) -> Result<(), String> {
-        let part = Part::from_toml(text).map_err(|e| e.to_string())?;
-        if let Some(known) = self.0.get(&part.id) {
+    fn add(&mut self, part: Part, file: Option<&Path>) -> Result<(), String> {
+        if let Some(known) = self.parts.get(&part.id) {
             let place = known.file.as_ref().map(|f| f.display().to_string());
             let place = place.unwrap_or_else(|| "le catalogue du programme".into());
             return Err(format!("« {} » existe déjà dans {place}", part.id));
         }
         let file = file.map(Path::to_owned);
-        self.0.insert(part.id.clone(), Entry { part, file });
+        self.parts.insert(part.id.clone(), Entry { part, file });
         Ok(())
     }
 
     pub fn find(&self, id: &PartId) -> Option<Part> {
-        self.0.get(id).map(|e| e.part.clone())
+        self.parts.get(id).map(|e| e.part.clone())
+    }
+
+    /// Raison pour laquelle la fiche de cette pièce est ignorée.
+    pub fn broken(&self, id: &PartId) -> Option<&str> {
+        let found = self.broken.iter().find(|b| b.0 == id.as_str());
+        found.map(|b| b.1.as_str())
+    }
+
+    /// Une phrase par fiche ignorée.
+    pub fn warnings(&self) -> impl Iterator<Item = &str> {
+        self.broken.iter().map(|b| b.1.as_str())
     }
 
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
-        self.0.values()
+        self.parts.values()
     }
 }
 

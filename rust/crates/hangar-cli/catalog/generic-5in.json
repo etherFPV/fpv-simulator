@@ -20,6 +20,6 @@
     { "slot": "prop.front_left", "part": "prop/generic", "pos_m": [0.078, 0.078, 0.026], "rot_deg": [0, 0, 0] }
   ],
   "published_mass": null,
-  "misc_kg": 0.0,
+  "misc": null,
   "yaw_motors_reversed": false
 }

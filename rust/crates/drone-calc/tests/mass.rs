@@ -1,4 +1,4 @@
-use drone_calc::{Piece, balance, boxes, mass, misc, part_mass};
+use drone_calc::{MassProps, Piece, balance, boxes, mass, misc, part_mass};
 use drone_spec::{Assembly, CORNERS, Part, PartId, Placed, Shape, Sheet, Src, Value};
 
 const BOX: Shape = Shape::Box {
@@ -93,6 +93,7 @@ fn catalog(id: &PartId) -> Option<Part> {
         "motor/heavy" => 32.0,
         "prop/a" => 4.0,
         "battery/a" => 150.0,
+        "battery/big" => 200.0,
         "esc/a" => 12.0,
         "fc/a" => 7.0,
         "camera/a" => 10.0,
@@ -143,7 +144,7 @@ fn sheet(published_kg: Option<f64>) -> Sheet {
             sigma: 0.01,
             source: Some("s".into()),
         }),
-        misc_kg: 0.0,
+        misc: None,
         yaw_motors_reversed: false,
     }
 }
@@ -166,27 +167,65 @@ fn battery_mass_rule() {
     assert!(e.to_string().contains("esc/a"), "{e}");
 }
 
+/// Fiche dont « câbles et divers » est calculé, comme à la création.
+fn created(published_kg: f64) -> Sheet {
+    let mut s = sheet(Some(published_kg));
+    s.misc = misc(&Assembly::new(s.clone(), catalog).unwrap()).unwrap();
+    s
+}
+
+fn swap(s: &mut Sheet, kind: &str, part: &str) {
+    for p in s.placed.iter_mut().filter(|p| p.slot.starts_with(kind)) {
+        p.part = PartId::new(part).unwrap();
+    }
+}
+
+fn weigh(s: &Sheet) -> MassProps {
+    mass(&Assembly::new(s.clone(), catalog).unwrap()).unwrap()
+}
+
 #[test]
 fn misc_survives_a_swap() {
-    let mut s = sheet(Some(0.436));
-    s.misc_kg = misc(&Assembly::new(s.clone(), catalog).unwrap()).unwrap();
-    assert!((s.misc_kg - 0.036).abs() < 1e-12, "{}", s.misc_kg);
-    let before = mass(&Assembly::new(s.clone(), catalog).unwrap()).unwrap();
+    let mut s = created(0.436);
+    let before = weigh(&s);
+    assert!((before.misc.unwrap().v - 0.036).abs() < 1e-12);
     close(before.mass.v, 0.436);
     assert_eq!(before.mass.src, Src::Suppose);
     // Les 36 g suivent le châssis, plus bas que le reste : ils comptent dans l'équilibre.
-    let mut none = s.clone();
-    none.misc_kg = 0.0;
-    let bare = mass(&Assembly::new(none, catalog).unwrap()).unwrap();
+    let bare = weigh(&sheet(None));
     close(before.cg_m[2], bare.cg_m[2] * 0.400 / 0.436);
 
-    for p in s.placed.iter_mut().filter(|p| p.slot.starts_with("motor.")) {
-        p.part = PartId::new("motor/heavy").unwrap();
-    }
+    swap(&mut s, "motor.", "motor/heavy");
+    close(weigh(&s).mass.v, 0.444);
+}
+
+/// Total publié à 1 % près : les pièces et « divers » sont liés, leurs erreurs se compensent.
+#[test]
+fn misc_error_is_tied_to_the_parts() {
+    let mut s = created(0.700);
+    let new = weigh(&s);
+    close(new.mass.v, 0.700);
+    close(new.mass.sigma, 0.01);
+    close(new.inertia_sigma, 0.3_f64.hypot(0.01));
+    // « Divers » seul : 7 g d'erreur du total, et celle de chaque pièce, 2 %.
+    let terms = [85.0, 120.0, 16.0, 150.0, 12.0, 7.0, 10.0];
+    let parts: f64 = terms.iter().map(|g| (g * 0.02_f64).powi(2)).sum();
+    let misc = new.misc.unwrap();
+    close(misc.sigma * misc.v, (49.0 + parts).sqrt() / 1000.0);
+
+    // Autre batterie, 200 g au lieu de 150 : « divers » ne change pas ; le total prend
+    // l'erreur de l'ancienne, 3 g, et celle de la nouvelle, 4 g, rien d'autre.
+    swap(&mut s, "battery", "battery/big");
+    let swapped = weigh(&s);
+    assert_eq!(swapped.misc, new.misc);
+    close(swapped.mass.v, 0.750);
     close(
-        mass(&Assembly::new(s, catalog).unwrap()).unwrap().mass.v,
-        0.444,
+        swapped.mass.sigma * 0.750,
+        (49.0_f64 + 9.0 + 16.0).sqrt() / 1000.0,
     );
+    // L'ancienne remise : comme au départ.
+    swap(&mut s, "battery", "battery/a");
+    assert_eq!(weigh(&s), new);
 }
 
 #[test]
@@ -205,6 +244,7 @@ fn negative_misc() {
         .sum::<f64>()
         .sqrt();
     close(m.mass.sigma, error / 400.0);
+    close(m.inertia_sigma, 0.3_f64.hypot(m.mass.sigma));
 }
 
 #[test]

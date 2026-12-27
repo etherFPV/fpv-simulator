@@ -126,6 +126,10 @@ pub struct Bench {
     pub prop: PartId,
     pub current: Side,
     pub rho_kg_m3: Option<f64>,
+    /// Provenance de la poussée, du courant et du régime.
+    pub src: Src,
+    /// Clé de `sources`, obligatoire.
+    pub source: String,
     /// Provenance de la tension, quand elle n'est pas publiée.
     pub volt_src: Option<Src>,
     pub rows: Vec<Row>,
@@ -181,6 +185,9 @@ struct BenchFile {
     motor: Option<PartId>,
     prop: PartId,
     current: Side,
+    src: Src,
+    #[serde(rename = "ref")]
+    source: String,
     rho_kg_m3: Option<f64>,
     volt_src: Option<Src>,
     #[serde(default)]
@@ -211,7 +218,7 @@ impl Part {
             let field = format!("sources.{key}");
             let s: Source = read(v).map_err(|e| bad(&field, e))?;
             for text in [&s.url, &s.date, &s.license] {
-                if text.is_empty() || !content_id::is_line(text, MAX_TEXT) {
+                if text.trim().is_empty() || !content_id::is_line(text, MAX_TEXT) {
                     let reason = format!("une ligne de 1 à {MAX_TEXT} caractères attendue");
                     return Err(bad(&field, reason));
                 }
@@ -256,7 +263,14 @@ impl Part {
                 ));
             }
             let b = read(v).and_then(|b| self::bench(b, &id));
-            bench.push(b.map_err(|e| bad(&field, e))?);
+            let b = b.map_err(|e| bad(&field, e))?;
+            if !sources.contains_key(&b.source) {
+                return Err(bad(
+                    &field,
+                    format!("ref : source « {} » non décrite", b.source),
+                ));
+            }
+            bench.push(b);
         }
         Ok(Self {
             id,
@@ -335,6 +349,8 @@ fn bench(f: BenchFile, owner: &PartId) -> std::result::Result<Bench, String> {
         motor,
         prop: f.prop,
         current: f.current,
+        src: f.src,
+        source: f.source,
         rho_kg_m3: f.rho_kg_m3,
         volt_src: f.volt_src,
         rows,

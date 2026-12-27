@@ -64,7 +64,7 @@ impl Workspace {
     pub fn create(&self, id: &str, from: &str) -> Result<u32, Refusal> {
         check_id(id).map_err(Refusal::Refused)?;
         let mut sheet = model(from)?;
-        sheet.misc_kg = misc(&self.assemble(sheet.clone())?)?;
+        sheet.misc = misc(&self.assemble(sheet.clone())?)?;
         self.report_of(id, 0, sheet.clone())?;
         let why = format!("create --from {from}");
         Ok(self.drones.create(id, &sheet.to_json(), &why)?)
@@ -144,6 +144,14 @@ impl Workspace {
     }
 
     fn assemble(&self, sheet: Sheet) -> Result<Assembly, Refusal> {
+        for p in &sheet.placed {
+            if let Some(why) = self.catalog.broken(&p.part) {
+                return Err(Refusal::Refused(format!(
+                    "{} : pièce abîmée, {why}",
+                    p.slot
+                )));
+            }
+        }
         Ok(Assembly::new(sheet, |id| self.catalog.find(id))?)
     }
 

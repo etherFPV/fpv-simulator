@@ -157,7 +157,14 @@ fn run(a: &Args) -> Result<String, Refusal> {
     if let ["help"] = words[..] {
         return Ok(HELP.into());
     }
-    let open = || Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?);
+    let open = || {
+        let w = Workspace::open(&a.workspace.clone().map_or_else(default_folder, Ok)?)?;
+        for broken in w.catalog.warnings() {
+            let text = content_id::visible(broken);
+            let _ = writeln!(std::io::stderr(), "Pièce ignorée : {text}");
+        }
+        Ok::<_, Refusal>(w)
+    };
     match words[..] {
         ["parts"] => {
             let w = open()?;

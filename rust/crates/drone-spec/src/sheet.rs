@@ -1,7 +1,7 @@
 use crate::{PartId, Result, SpecError, Value};
 use serde::{Deserialize, Serialize};
 
-/// Ordre de Betaflight, avec le côté de chaque moteur (avant, gauche).
+/// Ordre de Betaflight.
 pub const CORNERS: [&str; 4] = ["rear_right", "front_right", "rear_left", "front_left"];
 /// Longueur du nom montré au joueur.
 const MAX_NAME: usize = 64;
@@ -18,6 +18,24 @@ pub struct Placed {
     pub rot_deg: [f64; 3],
 }
 
+/// « Câbles et divers » : masse publiée moins les pièces d'origine, gardée ensuite.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Misc {
+    pub mass_kg: f64,
+    /// Pièces déduites. Leur erreur est liée à celle de `mass_kg` : elle se compense tant
+    /// qu'elles restent montées.
+    pub parts: Vec<MiscPart>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MiscPart {
+    pub part: PartId,
+    /// Écart-type de la masse de toutes les pièces de ce modèle.
+    pub error_kg: f64,
+}
+
 /// Fiche de drone : les pièces et leur place.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,8 +47,7 @@ pub struct Sheet {
     pub placed: Vec<Placed>,
     /// Masse publiée du modèle d'origine, batterie comprise. Ne change pas avec les pièces.
     pub published_mass: Option<Value>,
-    /// « Câbles et divers » : masse publiée moins les pièces d'origine, gardée ensuite.
-    pub misc_kg: f64,
+    pub misc: Option<Misc>,
     pub yaw_motors_reversed: bool,
 }
 
@@ -69,11 +86,14 @@ impl Sheet {
                 return bad("published_mass", "ref : une ligne attendue".into());
             }
         }
-        if !(0.0..=50.0).contains(&self.misc_kg) {
-            return bad("misc_kg", format!("{} hors de [0 ; 50]", self.misc_kg));
-        }
-        if self.misc_kg > 0.0 && self.published_mass.is_none() {
-            return bad("misc_kg", "sans masse publiée, rien ne le justifie".into());
+        if let Some(m) = &self.misc {
+            let errors = m.parts.iter().map(|p| p.error_kg);
+            if !errors.chain([m.mass_kg]).all(|v| (0.0..=50.0).contains(&v)) {
+                return bad("misc", "masse ou erreur hors de [0 ; 50] kg".into());
+            }
+            if self.published_mass.is_none() {
+                return bad("misc", "sans masse publiée, rien ne le justifie".into());
+            }
         }
         if self.placed.len() > MAX_PLACED {
             return bad("placed", format!("plus de {MAX_PLACED} pièces"));

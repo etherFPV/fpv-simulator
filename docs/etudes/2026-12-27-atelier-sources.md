@@ -39,10 +39,12 @@ H2 est l'hélice que le laboratoire conseille pour comparer des moteurs. **Crit�
 **Limite** : c'est une vraie prédiction, mais dans un seul laboratoire. Elle ne détecte pas une erreur commune à ses mesures.
 
 ## Durées de vol du 5 pouces du commerce
-| N° | Version | Batterie | Durée | Usage |
-|---|---|---|---|---|
-| D1 | V2 analogique, 644 g batterie comprise | 6S 1400 mAh | environ 7,5 min en stationnaire, valeur d'un vendeur | **Critère d'autonomie** |
-| D2 | V2 à châssis DeadCat, 610 g | non écrite | environ 8 min en stationnaire | Aucun : batterie inconnue |
-| D3 | V2 numérique, 695 g | 6S 1480 mAh | vue seulement dans un extrait de recherche | Aucun : page illisible |
+Versions, masses, batteries et durées sont dans le catalogue local (`durees.toml`, compris dans l'empreinte ci-dessus), pas ici.
+
+| N° | Nature | Usage |
+|---|---|---|
+| D1 | Page d'un vendeur ; version, masse et capacité écrites, masse confirmée par le fabricant | **Critère d'autonomie**, en stationnaire |
+| D2 | Page d'un vendeur ; capacité non écrite | Aucun : batterie inconnue |
+| D3 | Extrait de recherche seulement | Aucun : page illisible |
 
 Aucune mesure indépendante, et aucune durée publiée de croisière, de freestyle ou de course pour cette version : seul le stationnaire sera comparé. Une durée unique et arrondie est un contrôle faible.

@@ -14,6 +14,8 @@ height_m = 0.02
 [[bench]]
 prop = "prop/essai"
 current = "bus"
+src = "fabricant"
+ref = "s1"
 volt_src = "suppose"
 columns = ["throttle", "volt", "amp", "thrust_n", "rpm"]
 rows = [[0.5, 25.0, 7.02, 5.53, nan], [1.0, 24.95, 35.46, 16.46, 30000]]
@@ -69,6 +71,35 @@ fn unknown_source_is_refused() {
     // « Fabricant » sans dire lequel ne vaut rien.
     let e = refused(", ref = \"s1\"", "");
     names(&e, ["params.mass_kg", "source"]);
+    // Des blancs ne disent rien non plus, ni dans une pièce ni dans une fiche de drone.
+    for blank in ["", "  "] {
+        let to = format!("sigma = 0.05, ref = \"{blank}\"");
+        names(&refused("sigma = 0.05", &to), ["params.kv_rpm_v", "ref"]);
+        let mass = format!(
+            r#""published_mass":{{"v":0.7,"src":"fabricant","sigma":0.01,"ref":"{blank}"}}"#
+        );
+        let json = sheet_json("\"Essai\"").replace(r#""published_mass":null"#, &mass);
+        let e = Sheet::from_json(json.as_bytes()).unwrap_err().to_string();
+        names(&e, ["published_mass", "ref"]);
+    }
+    let e = refused("license = \"aucune indiquée\"", "license = \" \"");
+    names(&e, ["sources.s1", "ligne"]);
+}
+
+/// Poussée, courant et régime d'un banc viennent de quelque part.
+#[test]
+fn bench_needs_a_source() {
+    let b = &Part::from_toml(MOTOR).unwrap().bench[0];
+    assert_eq!((b.src, b.source.as_str()), (Src::Fabricant, "s1"));
+    let both = "src = \"fabricant\"\nref = \"s1\"\n";
+    for (to, word) in [
+        ("ref = \"s1\"\n", "src"),
+        ("src = \"suppose\"\n", "ref"),
+        ("src = \"fabricant\"\nref = \"s2\"\n", "s2"),
+        ("src = \"fabricant\"\nref = \" \"\n", "ref"),
+    ] {
+        names(&refused(both, to), ["bench[0]", word]);
+    }
 }
 
 #[test]
@@ -125,7 +156,7 @@ fn sheet_json(name: &str) -> String {
     }
     let placed = placed.join(",");
     format!(
-        r#"{{"schema":1,"name":{name},"from":null,"placed":[{placed}],"published_mass":null,"misc_kg":0,"yaw_motors_reversed":false}}"#
+        r#"{{"schema":1,"name":{name},"from":null,"placed":[{placed}],"published_mass":null,"misc":null,"yaw_motors_reversed":false}}"#
     )
 }
 
@@ -185,13 +216,31 @@ fn bad_assemblies() {
         ["prop.front_left", "pos_m"],
     );
     names(
-        &refused(r#""misc_kg":0"#, r#""misc_kg":0.02"#),
-        ["misc_kg", "masse"],
+        &refused(r#""misc":null"#, r#""misc":{"mass_kg":0.02,"parts":[]}"#),
+        ["misc", "masse"],
     );
     let e = assembly(&json, |id| {
         part(id.as_str()).filter(|p| p.id.as_str() != "esc/a")
     });
     names(&e.unwrap_err(), ["esc", "esc/a"]);
+}
+
+#[test]
+fn swapped_corners_are_refused() {
+    let json = sheet_json("\"Essai\"");
+    for (one, two) in [("front_left", "front_right"), ("front_left", "rear_left")] {
+        let swapped = json
+            .replace(one, "tmp")
+            .replace(two, one)
+            .replace("tmp", two);
+        let e = assembly(&swapped, |id| part(id.as_str())).unwrap_err();
+        names(&e, ["motor.", "pos_m"]);
+    }
+    // Tout le drone posé plus loin du châssis : ce sont toujours les mêmes coins.
+    let far = json
+        .replace("[0.08,", "[0.28,")
+        .replace("[-0.08,", "[0.12,");
+    assembly(&far, |id| part(id.as_str())).unwrap();
 }
 
 #[test]

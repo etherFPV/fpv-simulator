@@ -178,6 +178,32 @@ fn local_part_cannot_shadow() {
 }
 
 #[test]
+fn a_broken_part_does_not_hide_the_others() {
+    let w = Work::with_drone("broken");
+    w.json(&["edit", "essai", "--base-rev", "1", "battery=battery/grosse"]);
+    w.json(&["create", "sain", "--from", "generic-5in"]);
+    // Valeur devenue impossible, puis fichier illisible.
+    w.battery("grosse.toml", "battery/grosse", -1.0);
+    fs::write(w.0.join("catalog/vide.toml"), "???").unwrap();
+    let (code, out, warning) = w.run(&["parts"]);
+    assert_eq!(code, 0, "{warning}");
+    assert!(
+        out.contains("battery/generic") && !out.contains("battery/grosse"),
+        "{out}"
+    );
+    for word in ["grosse.toml", "battery/grosse", "mass_kg", "vide.toml"] {
+        assert!(warning.contains(word), "{word} : {warning}");
+    }
+    w.json(&["report", "sain"]);
+    let e = w.refused(&["report", "essai"]);
+    let last = e.lines().last().unwrap();
+    assert!(
+        last.contains("battery/grosse") && last.contains("abîmée"),
+        "{e}"
+    );
+}
+
+#[test]
 fn bad_ids() {
     let w = Work::new("ids");
     let long = "a".repeat(65);

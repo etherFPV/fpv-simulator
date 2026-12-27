@@ -10,7 +10,7 @@ mod sheet;
 pub use assembly::Assembly;
 pub use part::{Bench, Kind, Part, PartId, Row, Shape, Side, Source};
 pub use quantity::{Quantity, Src, Value};
-pub use sheet::{CORNERS, Placed, Sheet, check_id};
+pub use sheet::{CORNERS, Misc, MiscPart, Placed, Sheet, check_id};
 
 use std::fmt;
 

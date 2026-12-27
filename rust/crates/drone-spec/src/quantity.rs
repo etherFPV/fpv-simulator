@@ -80,6 +80,9 @@ impl Value {
         if !(0.0..=10.0).contains(&self.sigma) {
             return Err(format!("sigma {} hors de [0 ; 10]", self.sigma));
         }
+        if self.source.as_ref().is_some_and(|s| s.trim().is_empty()) {
+            return Err("ref vide".into());
+        }
         if self.source.is_none() && self.src <= Src::Fabricant {
             return Err(format!("« {} » demande une source, ref", self.src.name()));
         }
