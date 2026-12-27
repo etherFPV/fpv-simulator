@@ -8,7 +8,7 @@ origin = "cg"
 rho_ref_kg_m3 = 1.225
 
 [identity]
-drone_id = "drone/whoop-65-1s"
+drone_id = "etherfpv.base/whoop-65-1s"
 drone_rev = 1
 generator = "drone-calc 0.1.0"
 sheet_blake3 = ""

@@ -109,6 +109,20 @@ fn any_alteration_is_detected() {
     ));
 }
 
+/// Les paquets publiés avant la règle d'identifiant se lisent encore ; on n'en écrit plus.
+#[test]
+fn an_old_identifier_is_read_but_never_written() {
+    let dir = folder("ancien").join("a.dsmap");
+    package("a").write(&dir).unwrap();
+    let path = dir.join("manifest.json");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replace("local/a", "local/Bando")).unwrap();
+    let old = Package::read(&dir).unwrap();
+    assert_eq!(old.origin.content_id, "local/Bando");
+    let again = Package::new(old.origin, &old.scene, &old.course, &old.objects);
+    assert!(matches!(again, Err(PackageError::Invalid { .. })));
+}
+
 /// Un paquet reçu d'ailleurs ne doit pas emmener le jeu à l'infini.
 #[test]
 fn a_map_reaching_too_far_is_refused() {
