@@ -1,0 +1,22 @@
+{
+  "status": "validated",
+  "report": {
+    "rules": "1.0.0",
+    "map_hash": "b3:f31f4cbbb0ca702eeb7d7e90bd8d89b31627e22255629229e3a520f43f9abfde",
+    "profile": "standard",
+    "drone": {
+      "id": "etherfpv.base/whoop-65-1s",
+      "class": "whoop65",
+      "params_blake3": "ca105060aaa6af4ef04e8979255cf983b1fbaf168f46010a8545c1c4ed6350d0",
+      "radius_m": 0.051,
+      "felt_max_g": 2.0,
+      "speed_max_mps": 5.0,
+      "calibrated": false
+    },
+    "conditions": "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée : le pilote automatique des essais vole à 70 % de cette vitesse",
+    "lap_m": 16.074,
+    "lap_s": 5.486,
+    "problems": [],
+    "omitted": 0
+  }
+}

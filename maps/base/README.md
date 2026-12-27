@@ -1,6 +1,6 @@
 # Cartes de base, versions corrigées
 
-Destinées aux prochaines versions de `bando` et `piece` dans `etherfpv.base`. Le décor est celui de `maps/tests/`, gardé tel quel pour les essais ; seuls le départ et le parcours changent. Jamais volées.
+Documents des versions 1.1.0 de `bando` et `piece` dans `etherfpv.base`. Les bâtiments et les meubles sont ceux de `maps/tests/`, gardé tel quel pour les essais. `bando` : portiques, départ et sol aplani au départ changent. `piece` : rien ne change en jeu, les points de contournement ne servent qu'au contrôle. Volées sans choc avec le vrai Betaflight, à 70 % de la vitesse estimée : `bando` 23,1 s, `piece` 8,4 s.
 
 | Carte | Correction | Contrôle, règles 1.0.0 |
 |---|---|---|
