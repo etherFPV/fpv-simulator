@@ -121,8 +121,13 @@ fn announced_ranges_are_the_ones_enforced() {
         "terrain.flat",
         "terrain.noise",
         "building.bando",
+        "building.bando.windows",
         "building.interior",
     ] {
+        // Les bornes d'une fenêtre, dans un bâtiment assez grand pour les atteindre toutes.
+        let window = generator == "building.bando.windows";
+        let subject = generator;
+        let generator = generator.trim_end_matches(".windows");
         let terrain = generator.starts_with("terrain");
         let mut d = ring();
         d.size_m = [1000.0; 2];
@@ -134,7 +139,7 @@ fn announced_ranges_are_the_ones_enforced() {
                 "params": { "xy_m": [500, 500] } } });
             apply(&mut d, ops(json!([layer]))).unwrap();
         }
-        for r in ranges(generator) {
+        for r in ranges(subject) {
             for (value, ok) in [(r.min, true), (r.max, true), (r.max + 1.0, false)] {
                 let whole = ["bays", "floors"].contains(&r.field);
                 let number = if whole {
@@ -142,7 +147,7 @@ fn announced_ranges_are_the_ones_enforced() {
                 } else {
                     json!(value)
                 };
-                let pair = ["bays", "size_m"].contains(&r.field);
+                let pair = ["bays", "size_m", "floor_heights_m"].contains(&r.field);
                 let number = if pair {
                     json!([number, number])
                 } else {
@@ -152,18 +157,25 @@ fn announced_ranges_are_the_ones_enforced() {
                 if generator == "building.bando" {
                     params["stairs"] = Value::Null;
                 }
+                if window {
+                    let mut one =
+                        json!({ "width_m": 1, "height_m": 0.9, "bottom_m": 0, "share": 1 });
+                    one[r.field] = json!(value);
+                    params = json!({ "bay_m": 10, "floor_height_m": 8, "windows": [one] });
+                }
                 let op =
                     json!([{ "op": "layer_set", "id": id, "gen": generator, "params": params }]);
                 let done = apply(&mut d.clone(), ops(op));
                 // Une petite maison n'a pas la place de ses deux pièces : autre règle.
-                let own = |e: &MapError| e.path.contains(&format!(".params.{}", r.field));
+                let place = if window { "windows[0]." } else { "" };
+                let own = |e: &MapError| e.path.contains(&format!(".params.{place}{}", r.field));
                 let hit = done.err().is_some_and(|list| list.iter().any(own));
-                assert_eq!(hit, !ok, "{generator} {} = {value}", r.field);
+                assert_eq!(hit, !ok, "{subject} {} = {value}", r.field);
                 count += 1;
             }
         }
     }
-    assert_eq!(count, 3 * 17);
+    assert_eq!(count, 3 * 22);
 }
 
 /// Le trou annoncé, donné tel quel à un portique, tombe dans le mur et au bon endroit.

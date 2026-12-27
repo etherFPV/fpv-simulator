@@ -43,8 +43,15 @@ impl Store {
         fs::create_dir_all(root).map_err(io(root))?;
         let root = root.canonicalize().map_err(io(root))?;
         unpublished(&root)?;
+        Self::open_even_published(&root)
+    }
+
+    /// Comme [`Self::open`], même dans un dépôt git relié à un serveur : seulement pour un contenu
+    /// qui peut être publié sans gêne.
+    pub fn open_even_published(root: &Path) -> Result<Self, StoreError> {
+        fs::create_dir_all(root).map_err(io(root))?;
         Ok(Self {
-            root,
+            root: root.canonicalize().map_err(io(root))?,
             patience: Duration::from_secs(5),
         })
     }

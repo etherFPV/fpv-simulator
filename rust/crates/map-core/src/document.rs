@@ -186,6 +186,36 @@ pub struct BandoParams {
     pub props: f64,
     /// Travée de l'escalier ; `null` pour aucun.
     pub stairs: Option<[u32; 2]>,
+    /// Tailles des fenêtres de façade, tirées selon leur part, 8 au plus. Vide : 2,4 × 1,6 m.
+    /// `bottom_m` + `height_m` : au plus l'étage le plus bas moins 0,35 m.
+    /// `width_m` : au plus `bay_m` moins 0,6 m.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<WindowSize>,
+    /// Puits : travées ouvertes sur plusieurs étages, 16 au plus.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shafts: Vec<Shaft>,
+    /// Hauteur de chaque étage, de bas en haut. Vide : `floor_height_m` partout.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub floor_heights_m: Vec<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WindowSize {
+    pub width_m: f64,
+    pub height_m: f64,
+    /// Hauteur du bord bas, depuis le pied du mur.
+    pub bottom_m: f64,
+    /// Poids dans le tirage : 3 sort trois fois plus souvent que 1.
+    pub share: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Shaft {
+    pub bay: [u32; 2],
+    /// Première et dernière dalle trouées, comprises. La dalle 0 est le plafond du rez-de-chaussée.
+    pub slabs: [u32; 2],
 }
 
 impl Default for BandoParams {
@@ -202,6 +232,9 @@ impl Default for BandoParams {
             partitions: 0.2,
             props: 0.5,
             stairs: Some([0, 0]),
+            windows: vec![],
+            shafts: vec![],
+            floor_heights_m: vec![],
         }
     }
 }

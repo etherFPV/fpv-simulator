@@ -1,0 +1,11 @@
+# Pièce générique : aucune mesure derrière ces valeurs.
+schema = 1
+id = "fc/generic"
+kind = "fc"
+
+[params]
+mass_kg = { v = 0.010, src = "suppose", sigma = 0.2 }
+
+[shape]
+kind = "box"
+size_m = [0.036, 0.036, 0.007]
