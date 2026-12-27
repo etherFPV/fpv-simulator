@@ -27,3 +27,10 @@ Le 27/12/2026, l'utilisateur a demandé d'implémenter toutes les étapes, de fu
 | 14 | 27/12 | Contre-la-montre jouable dans toutes les météos, mais seul `calme` compte pour les records | sinon le vent rendrait les temps incomparables | classement par météo à ajouter |
 | 15 | 27/12 | Un record note le réglage des dégâts et les aides au pilotage | deux vols aidés autrement ne se comparent pas | listes de records plus nombreuses |
 | 16 | 27/12 | Documents seuls : contrôle rapide et GitHub suffisent pour fusionner | aucun code n'est touché | aucune |
+| 17 | 27/12 | Duel laser : les chocs restent réalistes ; caméra jusqu'à 20° après un essai jouable | un duel sans risque de choc serait artificiel | duel trop dur pour un débutant |
+| 18 | 27/12 | Duel laser : un drone désarmé peut être touché ; le temps s'arrête pendant la protection, 8 minutes au plus | sinon le meneur s'écrase exprès pour rester intouchable | parties un peu plus longues |
+| 19 | 27/12 | Réseau : bibliothèque `quinn`, réseau local seulement, invitation à copier-coller, livré « expérimental » | jamais essayé entre deux vrais ordinateurs | à refaire avec une autre bibliothèque |
+| 20 | 27/12 | Réseau : pas de code avant l'isolation de Betaflight et une réponse à la faille connue de `quinn-proto` | Betaflight écoute sans protection | réseau plus tardif |
+| 21 | 27/12 | Couper le réseau pendant un duel compte comme un abandon | sinon un perdant annule la partie | une vraie panne fait perdre |
+| 22 | 27/12 | Poursuite : dégâts réels, 3, 1 ou 0 reprises, repère quand un arbre cache le drone sauf en expert ; premier essai sur le bando | « un choc et c'est perdu » découragerait | difficulté à régler |
+| 23 | 27/12 | Terrain école avant les formes en ruine ; plaine lointaine sans collision hors de la zone de vol | les leçons attendent leur carte | ruines plus tard |
