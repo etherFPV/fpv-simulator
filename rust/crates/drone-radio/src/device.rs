@@ -16,6 +16,10 @@ const WORD_BITS: usize = usize::BITS as usize;
 const KEY_A: u16 = 30;
 const BTN_MOUSE: std::ops::Range<u16> = 0x110..0x118;
 const BTN_SOUTH: u16 = 0x130;
+const BTN_DPAD: std::ops::Range<u16> = 0x220..0x224;
+const ABS_HAT0X: u16 = 16;
+/// EdgeTX et OpenTX en manche USB, quel que soit le modèle de radio (pid.codes).
+const OPENTX: (u16, u16) = (0x1209, 0x4f54);
 const BTN_DIGITIZER: std::ops::Range<u16> = 0x140..0x150;
 /// Options sur une DualSense : ouvre la pause, donc ne pilote jamais.
 pub(crate) const BTN_START: u16 = 0x13b;
@@ -55,8 +59,13 @@ pub struct DeviceInfo {
 
 impl DeviceInfo {
     /// Manette de jeu plutôt que radio : manches courts et gaz recentrés, à signaler au pilote.
+    ///
+    /// `BTN_SOUTH` ne suffit pas : une radio EdgeTX ou OpenTX s'annonce aussi « Game Pad ».
+    /// Une manette a en plus une croix directionnelle. Faux si `axes` n'est pas rempli.
     pub fn is_gamepad(&self) -> bool {
-        self.buttons.contains(&BTN_SOUTH)
+        let cross = self.axes.iter().any(|a| a.code == ABS_HAT0X)
+            || self.buttons.iter().any(|b| BTN_DPAD.contains(b));
+        self.buttons.contains(&BTN_SOUTH) && cross && (self.id.vendor, self.id.product) != OPENTX
     }
 }
 

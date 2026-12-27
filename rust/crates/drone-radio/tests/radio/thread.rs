@@ -47,9 +47,11 @@ fn missing_device_gives_no_channels_and_stops_fast() {
     assert!(start.elapsed() < Duration::from_millis(200));
 }
 
+/// Boutons d'une radio EdgeTX, qui s'annonce comme une manette. Identifiants inconnus :
+/// elle se reconnaît à l'absence de croix.
 fn virtual_radio(name: &str) -> VirtualDevice {
-    let mut keys = AttributeSet::<KeyCode>::new();
-    keys.insert(KeyCode::BTN_TRIGGER);
+    let codes = (0x130..0x140).chain(0x2c0..0x2c8);
+    let keys: AttributeSet<KeyCode> = codes.map(KeyCode::new).collect();
     let mut builder = VirtualDevice::builder()
         .unwrap()
         .name(name)
@@ -101,9 +103,13 @@ fn virtual_pad() -> VirtualDevice {
         .input_id(InputId::new(evdev::BusType::BUS_VIRTUAL, 0xfffd, 0xfffc, 1))
         .with_keys(&keys)
         .unwrap();
-    for code in 0..6 {
-        let rest = if code == 2 || code == 5 { 0 } else { 128 };
-        let info = AbsInfo::new(rest, 0, 255, 0, 0, 0);
+    for code in [0, 1, 2, 3, 4, 5, 16, 17] {
+        let (rest, min, max) = match code {
+            2 | 5 => (0, 0, 255),
+            16 | 17 => (0, -1, 1),
+            _ => (128, 0, 255),
+        };
+        let info = AbsInfo::new(rest, min, max, 0, 0, 0);
         builder = builder
             .with_absolute_axis(&UinputAbsSetup::new(AbsoluteAxisCode(code), info))
             .unwrap();

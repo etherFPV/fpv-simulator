@@ -3,7 +3,7 @@
 use crate::ARM_CHANNEL;
 use crate::assembler::{Assembler, Feed};
 use crate::calibration::Calibration;
-use crate::device::{DeviceId, DeviceInfo, scan};
+use crate::device::{DeviceId, scan};
 use crate::link::Link;
 use crate::mapper::{Mapper, Owner};
 use crate::shared::{Ack, RadioStatus, Shared};
@@ -155,8 +155,12 @@ impl Worker {
 
     fn connect(&mut self) -> Option<Link> {
         let device = scan().ok()?.into_iter().find(|d| d.id == self.id);
-        self.gamepad = device.as_ref().is_some_and(DeviceInfo::is_gamepad);
-        let opened = device.map(|d| Link::open(&d.path));
+        let opened: Option<io::Result<Link>> = device.map(|mut d| {
+            let link = Link::open(&d.path)?;
+            d.axes = link.axes()?;
+            self.gamepad = d.is_gamepad();
+            Ok(link)
+        });
         self.status.access_denied = matches!(
             &opened,
             Some(Err(e)) if e.kind() == io::ErrorKind::PermissionDenied
