@@ -22,7 +22,9 @@ fn it_fits_in_its_control_sphere() {
 /// L'image ne montre alors jamais l'autre côté d'un mur touché, voir `DroneSim.Vue`.
 #[test]
 fn every_camera_is_deep_inside_its_drone() {
-    for p in [params(), whoop()] {
+    let reference = include_str!("../../../../config/drones/reference-5inch-6s.toml");
+    let reference = DroneParams::from_toml(reference).unwrap();
+    for p in [params(), whoop(), reference] {
         let c = DVec3::from_array(p.camera.pos_m);
         assert!(p.boxes.iter().any(|b| {
             let away = (c - DVec3::from_array(b.pos_m)).abs();

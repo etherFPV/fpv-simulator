@@ -2,6 +2,7 @@
 mod hover;
 mod pilot;
 mod radio;
+mod rates;
 mod scenario;
 
 use drone_bf_link::{Priority, SitlPaths};
@@ -29,9 +30,9 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --journal FICHIER      enregistre le vol
   --secondes N           durée de la mesure (60)
   --serie N              attitudes de départ des réapparitions, de 0 à 4 (0)
-  --drone FICHIER        config/drones/5inch-6s.toml
+  --drone FICHIER        config/drones/5inch-6s.toml ; aussi reference-5inch-6s, whoop-65-1s
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
-  --reglages FICHIER     config/betaflight/5inch-6s.txt
+  --reglages FICHIER     config/betaflight/5inch-6s.txt ; prendre celui du drone
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
 struct Options {
@@ -75,6 +76,10 @@ fn start(o: Options) -> Result<Flight, String> {
         std::fs::read_to_string(&o.drone).map_err(|e| format!("{} : {e}", o.drone.display()))?;
     let params = DroneParams::from_toml(&text).map_err(|e| e.to_string())?;
     let steady = hover::hover(&params).ok_or("Ce drone est trop lourd pour ses moteurs")?;
+    let settings = &o.betaflight.config;
+    let settings =
+        std::fs::read_to_string(settings).map_err(|e| format!("{} : {e}", settings.display()))?;
+    let rates = rates::Rates::read(&settings)?;
     let orders = Orders::new();
     let config = SessionConfig {
         sim: SimConfig {
@@ -106,6 +111,7 @@ fn start(o: Options) -> Result<Flight, String> {
         failures: 0,
         start: DVec3::ZERO,
         steady,
+        rates,
     })
 }
 

@@ -18,6 +18,8 @@ declare -A PID
 lancer vol vol & PID[vol]=$!
 lancer petit-drone vol --drone config/drones/whoop-65-1s.toml \
   --reglages config/betaflight/whoop-65-1s.txt & PID[petit-drone]=$!
+lancer reference vol --drone config/drones/reference-5inch-6s.toml \
+  --reglages config/betaflight/reference-5inch-6s.txt & PID[reference]=$!
 lancer pannes pannes & PID[pannes]=$!
 for i in 0 1 2 3 4; do
   lancer "reapparitions-$i" reapparitions --serie "$i" & PID[reapparitions-$i]=$!

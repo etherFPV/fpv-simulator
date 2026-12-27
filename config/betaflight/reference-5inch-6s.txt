@@ -1,0 +1,52 @@
+# Réglages Betaflight du premier lancement : 5 pouces de référence, 6S, Betaflight 2026.12.2 SITL.
+# Ensuite, seul le fichier de réglages du pilote compte.
+
+# Requis par la simulation (voir drone-bf-link, required.rs)
+set msp_2_uart = UART2
+set motor_pwm_protocol = PWM
+set pid_process_denom = 1
+set min_command = 1000
+set max_aux_channels = 14
+set mag_calibration = 1,1,1
+set mag_declination = 20
+set yaw_motors_reversed = OFF
+mixer QUADX
+feature RX_UDP
+
+# Capteurs simulés parfaits : accéléromètre déjà étalonné, GPS inutile pour armer
+set acc_calibration = 0,0,0,1
+feature -GPS
+
+# AUX1 haut : armer. AUX2 haut : mode Angle, sinon Acro.
+aux 0 0 0 1700 2100 0 0
+aux 1 1 1 1700 2100 0 0
+
+# Valeurs publiées avec les vols TII Racing (Bosello et al., 2024, CC BY 4.0), pour Betaflight 4.3.1 :
+# github.com/tii-racing/drone-racing-dataset, quadrotor/BTFL_cli_backup.txt. Adaptées, non reprises en bloc.
+# Ce qui n'a pas pu être repris : docs/etudes/2026-12-27-drone-de-reference.md.
+set simplified_pids_mode = OFF
+set p_roll = 63
+set i_roll = 67
+set d_roll = 46
+set f_roll = 0
+set p_pitch = 75
+set i_pitch = 81
+set d_pitch = 47
+set f_pitch = 0
+set p_yaw = 63
+set i_yaw = 67
+set f_yaw = 0
+# Ancien d_min, égal à D : D reste constant.
+set d_max_roll = 46
+set d_max_pitch = 47
+set thrust_linear = 30
+set rc_smoothing_auto_factor = 25
+set rc_smoothing_auto_factor_throttle = 25
+# Profil de rotation 0 : 160 °/s au centre, 533 au maximum
+set rates_type = BETAFLIGHT
+set roll_rc_rate = 80
+set pitch_rc_rate = 80
+set yaw_rc_rate = 80
+set roll_srate = 70
+set pitch_srate = 70
+set yaw_srate = 70

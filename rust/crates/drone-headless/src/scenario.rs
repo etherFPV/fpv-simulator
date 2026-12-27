@@ -1,6 +1,7 @@
 //! Premier vol scripté : critères de la section 12 du document, avec le vrai Betaflight.
 use crate::hover::Hover;
 use crate::pilot::{Order, Orders};
+use crate::rates::Rates;
 use drone_runtime::{EventKind, Phase, Session, Snapshot, Stats};
 use glam::DVec3;
 use std::thread::sleep;
@@ -13,12 +14,7 @@ pub struct Flight {
     pub start: DVec3,
     /// Stationnaire attendu.
     pub steady: Hover,
-}
-
-/// Vitesse de rotation demandée par les réglages d'usine de Betaflight (« actual rates » :
-/// 70 °/s au centre, 670 au maximum, sans expo).
-fn requested_rate(stick: f64) -> f64 {
-    70.0 * stick + 600.0 * stick * stick.abs()
+    pub rates: Rates,
 }
 
 impl Flight {
@@ -120,7 +116,7 @@ impl Flight {
                 });
                 sleep(Duration::from_millis(300));
                 let rate = self.mean_rate(axis, 0.2);
-                let wanted = requested_rate(stick);
+                let wanted = self.rates.requested(k, stick);
                 self.check(
                     &format!("{name} {stick:+}"),
                     (rate / wanted - 1.0).abs() < 0.05,
