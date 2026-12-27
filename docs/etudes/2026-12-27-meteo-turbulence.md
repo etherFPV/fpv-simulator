@@ -36,7 +36,7 @@ Hors du dépôt. Adresse, taille, empreinte BLAKE3 ou SHA-256 et licence écrite
 **Le modèle est trop fort face à la source principale** : de 19 à 71 % au-dessus des mesures sur 100 s, et une seule des six lignes sous 25 %. **Il est proche de la source de recoupement**, sur des durées de 30 minutes : 22 % au plus. Il n'est donc pas calé pour ce que sent un pilote pendant une à deux minutes.
 
 ### Source principale, 100 s
-59 482 périodes gardées, d'octobre 2017 au plus tôt. z0 médian : 0,022 m (quartiles 0,003 et 0,100). Vent médian : 4,1 m/s à 2,5 m et 4,9 m/s à 5,3 m.
+59 482 périodes gardées, entre octobre 2017 et avril 2020. z0 médian : 0,022 m (quartiles 0,003 et 0,100). Vent médian : 4,1 m/s à 2,5 m et 4,9 m/s à 5,3 m.
 
 | Grandeur | Mesure, médiane | Quartiles | Modèle | Écart | Verdict |
 |---|---|---|---|---|---|
@@ -70,7 +70,7 @@ Tous « proches ». Cabauw pèse 81 % du total. Modèle : 2,61, 2,61 et 1,33 (2,
 ## Précisions absentes de la règle
 Écrites avec le programme, avant de voir un résultat :
 - au moins 90 % des mesures valides dans la période, vent d'au moins 0,1 m/s, température au-dessus de 200 K ;
-- les deux mâts n'ont pas la même horloge : on associe les périodes distantes de 50 s au plus. Les données hautes vont de 2017 à 2020 : 2013 à 2016 et 2021 ne servent donc pas.
+- les deux mâts n'ont pas la même horloge : on associe les périodes distantes de 50 s au plus. Les données hautes vont du 18 octobre 2017 au 9 avril 2020 : le reste des données basses ne sert donc pas.
 
 Vérifié ensuite : sans le filtre des 90 %, 79 680 périodes et des écarts de +21, +70, +41, +29, +75 et +42 %. Mêmes verdicts.
 
@@ -78,7 +78,7 @@ Vérifié ensuite : sans le filtre des 90 %, 79 680 périodes et des écarts de 
 Calculs ajoutés **après** les résultats, donc sans verdict. Dans les périodes gardées, σu/u*, σv/u* et σw/u* mesurés valent 2,40, 1,81 et 1,14 à 2,5 m ; 2,39, 1,86 et 1,19 à 5,3 m.
 
 - **De travers, l'écart est réel** : la norme pose σv = σu. Les deux sources mesurent σv plus petit, de 10 à 25 %, et l'écart grandit sur les durées courtes.
-- **Sur 100 s, l'air réel perd ses mouvements les plus lents.** Le modèle n'en a presque pas : ses échelles, de 20 à 30 m, passent en quelques secondes.
+- **Sur 100 s, l'air réel perd ses mouvements les plus lents.** Le modèle n'en a presque pas : ses échelles, de 23 à 39 m pour u et v, passent en quelques secondes.
 - **Une part de l'écart vient peut-être de z0.** Tiré de u* au lieu du profil, il vaut 0,012 m à 2,5 m et 0,008 m à 5,3 m, contre 0,022 m. Deux tiers des périodes neutres n'ont pas de z0 possible : le profil entre deux mâts est fragile.
 - [arXiv 2411.02756](https://arxiv.org/pdf/2411.02756) trouve aussi un σw/u* d'environ 1,17 à 1,20, sous le 1,33 du modèle.
 
