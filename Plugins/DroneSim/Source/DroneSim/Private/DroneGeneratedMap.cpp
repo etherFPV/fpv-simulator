@@ -1,7 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneGeneratedMap.h"
 
-#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "Engine/CollisionProfile.h"
@@ -13,11 +13,17 @@
 
 namespace
 {
-/** Aspect par rang de matériau, dans l'ordre de map-core. Sans l'image, la couleur unie. */
+/** Aspect par rang de matériau, dans l'ordre de map-core. Sans l'image ou le modèle, la couleur unie. */
 struct FLook
 {
 	const TCHAR* Name;
 	FLinearColor Color;
+	/** Vrai : modèle 3D affiché à la place de sa forme simple, à moins de 5 cm d'elle. */
+	bool bModel = false;
+	/** Rotation du modèle vers le repère de la forme simple. */
+	FRotator Turn = FRotator::ZeroRotator;
+	/** Milieu du modèle dans son fichier, en cm. */
+	FVector Middle = FVector::ZeroVector;
 };
 const FLook Looks[] = {
 	{ TEXT("Sol"), FLinearColor(0.10f, 0.16f, 0.07f) },
@@ -25,14 +31,45 @@ const FLook Looks[] = {
 	{ TEXT("Beton"), FLinearColor(0.35f, 0.33f, 0.30f) },
 	{ TEXT("Enduit"), FLinearColor(0.50f, 0.46f, 0.40f) },
 	{ nullptr, FLinearColor(0.06f, 0.06f, 0.07f) },
+	{ TEXT("FutRouge"), FLinearColor(0.35f, 0.05f, 0.03f), true },
+	{ TEXT("FutBleu"), FLinearColor(0.04f, 0.10f, 0.25f), true },
+	{ TEXT("Pneu"), FLinearColor(0.02f, 0.02f, 0.02f), true, FRotator(0, 0, 90), FVector(0, 8.25, 0) },
+	{ TEXT("Tuyau"), FLinearColor(0.25f, 0.12f, 0.06f), true, FRotator(90, 0, 0), FVector(-60, -2.5, -2.5) },
 };
 constexpr uint32 GroundRank = 0;
+
+const FLook& LookOf(uint32 Rank)
+{
+	return Looks[FMath::Min<uint32>(Rank, UE_ARRAY_COUNT(Looks) - 1)];
+}
+
+/** Du repère du modèle à celui de sa forme simple. */
+FTransform ModelPlace(uint32 Rank)
+{
+	return FTransform(-LookOf(Rank).Middle) * FTransform(LookOf(Rank).Turn);
+}
+
+/** Nul si la forme n'a pas de modèle, ou s'il n'est pas installé. */
+UStaticMesh* FindModel(uint32 Rank)
+{
+	const FString Path = FString::Printf(TEXT("/Game/Decor/SM_%s"), LookOf(Rank).Name);
+	return LookOf(Rank).bModel && FPackageName::DoesPackageExist(Path) ? LoadObject<UStaticMesh>(nullptr, *Path) : nullptr;
+}
+
+/** Le visuel ne doit pas s'écarter de l'obstacle de plus de 5 cm. */
+bool Fits(const UStaticMesh& Model, uint32 Rank, const FBox& Simple)
+{
+	const FBox Seen = Model.GetBoundingBox().TransformBy(ModelPlace(Rank));
+	const double Gap = FMath::Max((Seen.Min - Simple.Min).GetAbsMax(), (Seen.Max - Simple.Max).GetAbsMax());
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_MODELE %s ecart_cm=%.1f"), LookOf(Rank).Name, Gap);
+	return Gap <= 5;
+}
 
 /** Vrai si la surface a une image, installée par scripts/decors.sh. */
 bool Dress(UMeshComponent& Component, uint32 Rank)
 {
-	const FLook& Look = Looks[FMath::Min<uint32>(Rank, UE_ARRAY_COUNT(Looks) - 1)];
-	if (Look.Name)
+	const FLook& Look = LookOf(Rank);
+	if (Look.Name && !Look.bModel)
 	{
 		const FString Path = FString::Printf(TEXT("/Game/Decor/MI_%s"), Look.Name);
 		UMaterialInterface* Material = FPackageName::DoesPackageExist(Path) ? LoadObject<UMaterialInterface>(nullptr, *Path) : nullptr;
@@ -98,7 +135,7 @@ void ADroneGeneratedMap::Load(const FString& Folder)
 	{
 		const DsInstance& One = Map.instances[i];
 		const FTransform Place(DroneSim::ToUnreal(One.rotation_wxyz), DroneSim::ToUnreal(One.position_m), FVector(One.scale));
-		Shapes[One.mesh]->AddInstance(Place, true);
+		Shapes[One.mesh]->AddInstance(Models[One.mesh] ? ModelPlace(Map.meshes[One.mesh].material) * Place : Place, true);
 		const FBox Box = FBox(Corners[One.mesh]).TransformBy(Place);
 		const DsMesh& Mesh = Map.meshes[One.mesh];
 		if (Mesh.material != GroundRank)
@@ -111,8 +148,8 @@ void ADroneGeneratedMap::Load(const FString& Folder)
 		}
 	}
 	AddCables(Map);
-	UE_LOG(LogDroneSim, Display, TEXT("Carte générée %s : %u maillages, %u objets, %u segments de câble, %u portiques, sol %s"), UTF8_TO_TCHAR(View.content_id), Map.mesh_count,
-		Map.instance_count, Map.capsule_count, Map.gate_count, bPlainGround ? TEXT("uni") : TEXT("avec image"));
+	UE_LOG(LogDroneSim, Display, TEXT("Carte générée %s : %u maillages, %u objets, %u segments de câble, %u portiques, %d modèles, sol %s"), UTF8_TO_TCHAR(View.content_id), Map.mesh_count,
+		Map.instance_count, Map.capsule_count, Map.gate_count, Models.FilterByPredicate([](bool bModel) { return bModel; }).Num(), bPlainGround ? TEXT("uni") : TEXT("avec image"));
 }
 
 void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
@@ -171,6 +208,12 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 		}
 		Description.CreatePolygon(Group, Triangle);
 	}
+	UStaticMesh* Model = FindModel(Mesh.material);
+	if (Model && !Fits(*Model, Mesh.material, FBox(Points)))
+	{
+		Model = nullptr;
+	}
+	Models.Add(Model != nullptr);
 	UStaticMesh* Asset = NewObject<UStaticMesh>(this);
 	Asset->GetStaticMaterials().Add(FStaticMaterial(nullptr, Slot, Slot));
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
@@ -179,12 +222,19 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	Params.bFastBuild = true;
 	Asset->BuildFromMeshDescriptions({ &Description }, Params);
 
-	auto* Component = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Forme%u"), Rank));
+	// Un modèle détaillé a des versions allégées : seule la variante hiérarchique choisit par objet.
+	UClass* Kind = Model ? UHierarchicalInstancedStaticMeshComponent::StaticClass() : UInstancedStaticMeshComponent::StaticClass();
+	auto* Component = NewObject<UInstancedStaticMeshComponent>(this, Kind, *FString::Printf(TEXT("Forme%u"), Rank));
 	Component->SetupAttachment(RootComponent);
-	Component->SetStaticMesh(Asset);
+	Component->SetStaticMesh(Model ? Model : Asset);
 	Component->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	const bool bImage = Dress(*Component, Mesh.material);
+	const bool bImage = Model || Dress(*Component, Mesh.material);
 	bPlainGround &= Mesh.material != GroundRank || !bImage;
+	if (Model)
+	{
+		// Plus loin, ces objets font moins de dix pixels.
+		Component->SetCullDistances(8000, 10000);
+	}
 	Component->RegisterComponent();
 	Shapes.Add(Component);
 }
@@ -245,18 +295,15 @@ void ADroneGeneratedMap::AddSpeedLines(const FBox& Ground)
 double ADroneGeneratedMap::DistanceToSurface(const FVector& Point) const
 {
 	double Best = UE_DOUBLE_BIG_NUMBER;
-	for (int32 i = 0; i < Shapes.Num(); ++i)
+	for (uint32 i = 0; Package && i < View.map.instance_count; ++i)
 	{
-		for (int32 k = 0; k < Shapes[i]->GetInstanceCount(); ++k)
+		const DsInstance& One = View.map.instances[i];
+		const FTransform Place(DroneSim::ToUnreal(One.rotation_wxyz), DroneSim::ToUnreal(One.position_m), FVector(One.scale));
+		const TArray<FVector>& P = Corners[One.mesh];
+		for (int32 t = 0; t < P.Num(); t += 3)
 		{
-			FTransform Place;
-			Shapes[i]->GetInstanceTransform(k, Place, true);
-			for (int32 t = 0; t < Corners[i].Num(); t += 3)
-			{
-				const FVector Nearest = FMath::ClosestPointOnTriangleToPoint(Point, Place.TransformPosition(Corners[i][t]),
-					Place.TransformPosition(Corners[i][t + 1]), Place.TransformPosition(Corners[i][t + 2]));
-				Best = FMath::Min(Best, FVector::Dist(Point, Nearest));
-			}
+			const FVector Nearest = FMath::ClosestPointOnTriangleToPoint(Point, Place.TransformPosition(P[t]), Place.TransformPosition(P[t + 1]), Place.TransformPosition(P[t + 2]));
+			Best = FMath::Min(Best, FVector::Dist(Point, Nearest));
 		}
 	}
 	for (uint32 i = 0; Package && i < View.map.capsule_count; ++i)

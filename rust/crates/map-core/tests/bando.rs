@@ -468,3 +468,81 @@ fn a_pierced_slab_keeps_its_edges() {
         }
     }
 }
+
+/// Fûts, pneus et tuyaux tombés reposent sur un sol plein, sans entrer dans un mur ou un poteau.
+#[test]
+fn props_stand_on_a_floor_and_touch_no_wall() {
+    let params = json!({ "props": 1, "holes": 0.4, "partitions": 0.5, "openings": 0.5, "floors": 3, "yaw_deg": 20 });
+    let b = made(&map(flat(), &[hangar(params)]));
+    let all = triangles(&b);
+    let named = |part: &str| {
+        let list = all.iter().filter(|(k, _)| k.contains(part));
+        list.map(|(k, t)| (*k, t)).collect::<Vec<_>>()
+    };
+    let bounds = |t: &[Triangle]| {
+        let on = |k: usize| t.iter().flatten().map(move |p| p[k]);
+        [0, 1, 2].map(|k| {
+            (
+                on(k).fold(f64::MAX, f64::min),
+                on(k).fold(f64::MIN, f64::max),
+            )
+        })
+    };
+    let (mut fallen, mut hung) = (0, 0);
+    for part in ["/fut", "/pneu", "/tuyau"] {
+        assert!(named(part).len() > 3, "{part} : {}", named(part).len());
+        for (key, shape) in named(part) {
+            let [x, y, z] = bounds(shape);
+            let floor = f64::from(key.as_bytes()["hangar/e".len()] - b'0') * 3.5;
+            if part == "/tuyau" && z.0 > floor + 1.0 {
+                hung += 1;
+                assert!(z.0 > floor + 2.5, "{key} barre une fenêtre");
+                continue;
+            }
+            fallen += u32::from(part == "/tuyau");
+            let middle = [(x.0 + x.1) / 2.0, (y.0 + y.1) / 2.0];
+            let [px, py] = middle;
+            // Les pneus s'empilent : seul le premier touche le sol.
+            assert!(z.0 >= floor - 1e-3 && z.0 < floor + 0.5, "{key} à {}", z.0);
+            let under = |t: &Vec<Triangle>| hit(t, [px, py, floor + 0.05], [px, py, floor - 0.05]);
+            let slabs = named("/dalle");
+            let grounded = under(&all["sol"]) || slabs.iter().any(|(_, t)| under(t));
+            assert!(grounded, "{key} au-dessus d'un trou");
+        }
+    }
+    assert!(
+        fallen > 0 && hung > fallen,
+        "{fallen} tombés, {hung} en place"
+    );
+    // Contour de chaque objet posé contre murs, poteaux et escaliers, à mi-hauteur.
+    let solid = |k: &str| {
+        ["/p", "/sud", "/nord", "/est", "/ouest", "/escalier"]
+            .iter()
+            .any(|s| {
+                if *s == "/p" {
+                    k.rsplit('/').next().unwrap().starts_with('p') && !k.contains("/pneu")
+                } else {
+                    k.ends_with(s)
+                }
+            })
+    };
+    for part in ["/fut", "/pneu"] {
+        for (key, shape) in named(part) {
+            let [_, _, z] = bounds(shape);
+            let height = (z.0 + z.1) / 2.0;
+            for [a, b, _] in shape {
+                let (from, to) = ([a[0], a[1], height], [b[0], b[1], height]);
+                for (other, t) in all.iter().filter(|(k, _)| solid(k)) {
+                    assert!(!hit(t, from, to), "{key} entre dans {other}");
+                }
+            }
+        }
+    }
+    let bare = made(&map(flat(), &[hangar(json!({ "props": 0 }))]));
+    assert!(
+        !bare
+            .objects
+            .values()
+            .any(|k| k.contains("/fut") || k.contains("/pneu") || k.contains("/tuyau"))
+    );
+}

@@ -71,4 +71,9 @@ Première partie, les matériaux. Tous viennent de Poly Haven, sous licence CC0.
 - [x] Sans ces fichiers, les couleurs unies restent et la carte se vole pareil.
 - [x] Essai : le haut d'une image reste en haut d'un mur, sur ses deux faces.
 
-Seconde partie, les objets : choix dans `docs/etudes/2026-12-27-realisme-du-bando.md`. À détailler avec les recherches sur les bandos des autres simulateurs et les modèles de lieux entiers.
+Seconde partie, les objets : fûts, pneus et tuyaux, demandés par l'utilisateur le 27/12/2026.
+- [x] Réglage `props` de `building.bando` : part des travées meublées. Objets posés sur un sol plein, hors des murs et du milieu des ouvertures ; conduites sous plafond, avec des tronçons tombés.
+- [x] Modèle 3D affiché à la place de la forme simple, choisi par le rang du matériau. Au-delà de 5 cm d'écart entre les boîtes, la forme simple reste affichée.
+- [x] Mesuré : 4 677 objets, 1080p, p99 7,7 ms.
+
+Suite possible : liste classée dans `docs/etudes/2026-12-27-realisme-du-bando.md`.

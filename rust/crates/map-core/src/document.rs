@@ -134,6 +134,8 @@ pub struct BandoParams {
     pub holes: f64,
     /// Part des cloisons présentes entre deux travées.
     pub partitions: f64,
+    /// Part des travées meublées : fûts, pneus, tuyaux.
+    pub props: f64,
     /// Travée de l'escalier ; `null` pour aucun.
     pub stairs: Option<[u32; 2]>,
 }
@@ -150,6 +152,7 @@ impl Default for BandoParams {
             openings: 0.6,
             holes: 0.15,
             partitions: 0.2,
+            props: 0.5,
             stairs: Some([0, 0]),
         }
     }

@@ -107,6 +107,8 @@ case "${1:-}" in
         vol_essai "-DroneCarte=$(generer "$k" "$CARTES/$k.json")"
         echo "$k"
         grep -ahoE 'DRONESIM_CHOC.*|Carte générée.*|Carte refusée.*' "$J/journal.txt" || true
+        grep -ao 'DRONESIM_MODELE.*' "$J/journal.txt" | awk '{ sub(/.*ecart_cm=/, ""); if ($0 + 0 > 5) mauvais++ } END { exit mauvais > 0 }' ||
+          { echo "ÉCHEC : modèle écarté de son obstacle, voir $J" >&2; exit 1; }
         premier="$(grep -ao 'DRONESIM_CHOC.*' "$J/journal.txt" | head -1)"
         case "$k:$premier" in
           cable:*cable=1*|sans-piege:*cable=0*) ;;

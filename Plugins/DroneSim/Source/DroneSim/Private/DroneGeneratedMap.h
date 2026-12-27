@@ -6,7 +6,7 @@
 
 #include "DroneGeneratedMap.generated.h"
 
-/** Carte écrite par drone-map. Montre exactement la géométrie que le drone peut toucher. */
+/** Carte écrite par drone-map. Montre la géométrie que le drone peut toucher ; un modèle 3D la remplace à moins de 5 cm. */
 UCLASS()
 class ADroneGeneratedMap : public AActor
 {
@@ -22,7 +22,7 @@ public:
 	/** Nul si le chargement a échoué. */
 	const DsPackageView* GetView() const { return Package ? &View : nullptr; }
 
-	/** Distance, en cm, entre un point et la surface affichée la plus proche, câbles compris. */
+	/** Distance, en cm, entre un point et la surface la plus proche, câbles compris. Pour un modèle 3D : sa forme simple. */
 	double DistanceToSurface(const FVector& Point) const;
 	bool IsCable(uint64 ObjectId) const;
 	/** Boîte du décor et du parcours, sans le sol. */
@@ -42,7 +42,9 @@ private:
 	/** Un par maillage du paquet, avec toutes ses copies. */
 	UPROPERTY()
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Shapes;
-	/** Sommets affichés, trois par triangle, dans le repère de chaque maillage. */
+	/** Vrai pour les maillages affichés par un modèle 3D. */
+	TArray<bool> Models;
+	/** Sommets de la forme simple, trois par triangle, dans le repère de chaque maillage. */
 	TArray<TArray<FVector>> Corners;
 };
 

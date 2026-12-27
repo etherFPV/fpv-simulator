@@ -50,10 +50,10 @@ bool FDroneRenderTest::Tick(AActor& Eye, const FBox& Scenery)
 	{
 		// Puis une traversée, à hauteur d'homme.
 		const double Along = 2 * (Share - Around) / (1 - Around) - 1;
-		Eye.SetActorLocationAndRotation(FVector(Middle.X + Half.X * Along, Middle.Y + 100, Scenery.Min.Z + 330), FRotator::ZeroRotator);
+		Eye.SetActorLocationAndRotation(FVector(Middle.X + Half.X * Along, Middle.Y + 100, Scenery.Min.Z + 170), FRotator::ZeroRotator);
 	}
 	FString Capture;
-	const double Moments[] = { 0.08, 0.8 };
+	const double Moments[] = { 0.08, 0.76 };
 	for (int32 i = 0; i < 2; ++i)
 	{
 		if (!bCaptured[i] && Elapsed < Warm && Share > Moments[i] && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))

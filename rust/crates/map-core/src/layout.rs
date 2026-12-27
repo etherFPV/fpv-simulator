@@ -8,8 +8,23 @@ pub const COURSE: u32 = 1;
 pub const CONCRETE: u32 = 2;
 pub const WALL: u32 = 3;
 pub const STEEL: u32 = 4;
-/// Restitution et frottement, par rang de matériau.
-pub const MATERIALS: [(f64, f64); 5] = [(0.2, 0.7), (0.3, 0.5), (0.2, 0.7), (0.2, 0.6), (0.3, 0.4)];
+/// Restitution et frottement, par rang de matériau. L'affichage choisit l'aspect, ou le modèle
+/// 3D, d'après ce même rang.
+pub const RED_BARREL: u32 = 5;
+pub const BLUE_BARREL: u32 = 6;
+pub const TYRE: u32 = 7;
+pub const PIPE: u32 = 8;
+pub const MATERIALS: [(f64, f64); 9] = [
+    (0.2, 0.7),
+    (0.3, 0.5),
+    (0.2, 0.7),
+    (0.2, 0.6),
+    (0.3, 0.4),
+    (0.3, 0.4),
+    (0.3, 0.4),
+    (0.5, 0.9),
+    (0.3, 0.4),
+];
 
 /// Arrondi au millimètre, sans zéro négatif.
 pub fn mm(value: f64) -> f64 {

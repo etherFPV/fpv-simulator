@@ -20,24 +20,101 @@ actifs = unreal.EditorAssetLibrary
 
 
 def images(nom):
-    taches = []
-    for sorte in ("Couleur", "Relief", "Matiere"):
-        tache = unreal.AssetImportTask()
-        tache.filename = f"{SOURCE}/T_{nom}_{sorte}.jpg"
-        tache.destination_path = DOSSIER
-        tache.automated = tache.replace_existing = tache.save = True
-        taches.append(tache)
-    outils.import_asset_tasks(taches)
     resultat = {}
     for sorte in ("Couleur", "Relief", "Matiere"):
-        image = unreal.load_asset(f"{DOSSIER}/T_{nom}_{sorte}")
-        reglage = unreal.TextureCompressionSettings
-        image.set_editor_property("srgb", sorte == "Couleur")
-        image.set_editor_property("compression_settings", {
-            "Couleur": reglage.TC_DEFAULT, "Relief": reglage.TC_NORMALMAP, "Matiere": reglage.TC_MASKS}[sorte])
-        actifs.save_loaded_asset(image)
-        resultat[sorte] = image
+        importer(f"{SOURCE}/T_{nom}_{sorte}.jpg", DOSSIER)
+        resultat[sorte] = unreal.load_asset(f"{DOSSIER}/T_{nom}_{sorte}")
+        regler(resultat[sorte], sorte)
     return resultat
+
+
+# Modèle : fichier, maillage, images, puis boîte attendue en cm (x, y, z). L'axe y du fichier devient
+# l'axe z d'Unreal. Une boîte fausse mettrait le visuel à côté de l'obstacle : arrêt.
+OBJETS = {
+    "FutRouge": ("Barrel_01", "Barrel_01", "Barrel_01_explosive", (56.4, 56.4, 88.0), (0, 0, 43.3)),
+    "FutBleu": ("barrel_03", "barrel_03", "barrel_03", (63.4, 63.8, 93.0), (0, 0, 46.5)),
+    "Pneu": ("old_tyre", "old_tyre", "old_tyre", (60.0, 16.5, 60.0), (0, 0, 0)),
+    "Tuyau": ("modular_industrial_pipes_01", "modular_industrial_pipes_01_pipe02",
+              "modular_industrial_pipes_01_group01", (20.8, 20.6, 195.4), (-60, -2.5, -2.5)),
+}
+
+
+def importer(fichier, dossier, nom=None):
+    tache = unreal.AssetImportTask()
+    tache.filename = fichier
+    tache.destination_path = dossier
+    if nom:
+        tache.destination_name = nom
+    tache.automated = tache.replace_existing = tache.save = True
+    outils.import_asset_tasks([tache])
+
+
+def regler(image, sorte, vert_inverse=False):
+    reglage = unreal.TextureCompressionSettings
+    image.set_editor_property("srgb", sorte == "Couleur")
+    image.set_editor_property("compression_settings", {
+        "Couleur": reglage.TC_DEFAULT, "Relief": reglage.TC_NORMALMAP, "Matiere": reglage.TC_MASKS}[sorte])
+    image.set_editor_property("flip_green_channel", vert_inverse)
+    actifs.save_loaded_asset(image)
+
+
+def objet(nom, base):
+    modele, maillage, prefixe, taille, centre = OBJETS[nom]
+    source, dossier = f"{SOURCE}/modeles/{modele}", f"{DOSSIER}/Import/{modele}"
+    importer(f"{source}/{modele}_1k.gltf", dossier)
+    formes = [a for a in actifs.list_assets(dossier) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
+    # Un maillage seul prend le nom du fichier.
+    trouves = formes if len(formes) == 1 else [a for a in formes if a.rsplit(".", 1)[-1] == maillage]
+    if len(trouves) != 1:
+        raise RuntimeError(f"{nom} : maillage {maillage} introuvable dans {formes}")
+    chemin = f"{DOSSIER}/SM_{nom}"
+    if actifs.does_asset_exist(chemin):
+        actifs.delete_asset(chemin)
+    forme = actifs.duplicate_asset(trouves[0], chemin)
+    boite = forme.get_bounding_box()
+    for axe, attendu, milieu in zip("xyz", taille, centre):
+        bas, haut = getattr(boite.min, axe), getattr(boite.max, axe)
+        if abs(haut - bas - attendu) > 1 or abs((haut + bas) / 2 - milieu) > 1:
+            raise RuntimeError(f"{nom} : boîte inattendue, {boite}")
+    mi = instance(nom, base)
+    for sorte, suffixe in (("Couleur", "diff"), ("Relief", "nor_gl"), ("Matiere", "arm")):
+        importer(f"{source}/textures/{prefixe}_{suffixe}_1k.jpg", DOSSIER, f"T_{nom}_{sorte}")
+        image = unreal.load_asset(f"{DOSSIER}/T_{nom}_{sorte}")
+        # Relief au format OpenGL : le vert est inversé pour Unreal.
+        regler(image, sorte, vert_inverse=sorte == "Relief")
+        graphe.set_material_instance_texture_parameter_value(mi, sorte, image)
+    # Coordonnées propres au modèle : ni échelle, ni décalage, ni taches.
+    for cle, valeur in (("Taille", 1.0), ("Decalage", 0.0), ("Melange", 0.0)):
+        graphe.set_material_instance_scalar_parameter_value(mi, cle, valeur)
+    graphe.update_material_instance(mi)
+    actifs.save_loaded_asset(mi)
+    forme.set_material(0, mi)
+    # L'import active Nanite : son coût fixe est trop lourd pour une carte graphique intégrée.
+    nanite = forme.get_editor_property("nanite_settings")
+    unreal.log(f"DRONESIM_NANITE {nom} {nanite.get_editor_property('enabled')}")
+    nanite.set_editor_property("enabled", False)
+    forme.set_editor_property("nanite_settings", nanite)
+    # De loin, un dixième des triangles suffit : des milliers d'objets sont posés.
+    options = unreal.StaticMeshReductionOptions()
+    options.auto_compute_lod_screen_size = False
+    options.reduction_settings = [
+        unreal.StaticMeshReductionSettings(percent_triangles=part, screen_size=taille)
+        for part, taille in ((1.0, 1.0), (0.35, 0.2), (0.1, 0.07))]
+    # Sans fenêtre, l'éditeur ne crée pas ce service : son objet par défaut suffit.
+    outil = unreal.get_default_object(unreal.StaticMeshEditorSubsystem)
+    if outil.set_lods(forme, options) != 3:
+        raise RuntimeError(f"{nom} : versions allégées refusées")
+    unreal.log(f"DRONESIM_LOD {nom} " + " ".join(str(forme.get_num_triangles(k)) for k in range(3)))
+    actifs.save_loaded_asset(forme)
+
+
+def instance(nom, base):
+    chemin = f"{DOSSIER}/MI_{nom}"
+    if actifs.does_asset_exist(chemin):
+        actifs.delete_asset(chemin)
+    mi = outils.create_asset(f"MI_{nom}", DOSSIER, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    graphe.set_material_instance_parent(mi, base)
+    return mi
 
 
 def materiau(modele):
@@ -131,11 +208,7 @@ def materiau(modele):
 toutes = {nom: images(nom) for nom in SURFACES}
 base = materiau(toutes["Beton"])
 for nom, (taille, decalage, teinte, autre, melange) in SURFACES.items():
-    chemin = f"{DOSSIER}/MI_{nom}"
-    if actifs.does_asset_exist(chemin):
-        actifs.delete_asset(chemin)
-    mi = outils.create_asset(f"MI_{nom}", DOSSIER, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-    graphe.set_material_instance_parent(mi, base)
+    mi = instance(nom, base)
     for sorte, image in toutes[nom].items():
         graphe.set_material_instance_texture_parameter_value(mi, sorte, image)
     graphe.set_material_instance_texture_parameter_value(mi, "Autre", toutes[autre]["Couleur"])
@@ -146,4 +219,7 @@ for nom, (taille, decalage, teinte, autre, melange) in SURFACES.items():
     graphe.set_material_instance_vector_parameter_value(mi, "Teinte", unreal.LinearColor(*teinte, 1))
     graphe.update_material_instance(mi)
     actifs.save_loaded_asset(mi)
-unreal.log("DRONESIM_DECORS " + " ".join(sorted(toutes)))
+for nom in OBJETS:
+    objet(nom, base)
+actifs.delete_directory(f"{DOSSIER}/Import")
+unreal.log("DRONESIM_DECORS " + " ".join([*toutes, *OBJETS]))

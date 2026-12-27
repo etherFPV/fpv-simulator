@@ -201,6 +201,7 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
             within(p.openings, 0.0..=1.0, &at("openings"))?;
             within(p.holes, 0.0..=1.0, &at("holes"))?;
             within(p.partitions, 0.0..=1.0, &at("partitions"))?;
+            within(p.props, 0.0..=1.0, &at("props"))?;
             if let Some(stairs) = p.stairs {
                 ensure((0..2).all(|k| stairs[k] < p.bays[k]), &at("stairs"), || {
                     "désigne une travée absente".into()

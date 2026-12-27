@@ -3,7 +3,9 @@
 //! L'origine est l'angle sud-ouest de la trame. Une travée ou un étage de plus ne change donc
 //! ni la place, ni la clé, ni le tirage des autres objets.
 use crate::document::BandoParams;
-use crate::layout::{CONCRETE, Object, WALL, draw, turned};
+use crate::layout::{
+    BLUE_BARREL, CONCRETE, Object, PIPE, RED_BARREL, TYRE, WALL, draw, mm, turned,
+};
 use crate::shape::{self, Opening};
 use crate::terrain::Rect;
 use std::collections::BTreeMap;
@@ -64,8 +66,11 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
                 let corner = [f64::from(x) * bay, f64::from(y) * bay];
                 let middle = corner.map(|c| c + bay / 2.0);
                 let name = key(format!("t{x}_{y}/dalle"));
-                let pierced = stairs || draw(seed, &name, "trou") < p.holes;
-                let mesh = if pierced { &ring } else { &slab };
+                let mesh = if pierced(layer, seed, p, floor, [x, y]) {
+                    &ring
+                } else {
+                    &slab
+                };
                 let at = [middle[0], middle[1], z + clear];
                 all.insert(name, Object::mesh(mesh.clone(), at, 0.0));
                 if stairs {
@@ -118,8 +123,105 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
                 }
             }
         }
+        furnish(&mut all, layer, seed, p, floor);
     }
     all
+}
+
+/// Dalle du dessus trouée, au hasard ou par l'escalier.
+fn pierced(layer: &str, seed: u64, p: &BandoParams, floor: u32, [x, y]: [u32; 2]) -> bool {
+    let name = format!("{layer}/e{floor}/t{x}_{y}/dalle");
+    p.stairs == Some([x, y]) || draw(seed, &name, "trou") < p.holes
+}
+
+/// Fûts, pneus et tuyaux d'un étage. Dimensions des modèles CC0 affichés à leur place
+/// [Mesuré : 3,5 cm d'écart au plus, voir `docs/etudes/2026-12-27-realisme-du-bando.md`].
+fn furnish(
+    all: &mut BTreeMap<String, Object>,
+    layer: &str,
+    seed: u64,
+    p: &BandoParams,
+    floor: u32,
+) {
+    const BARRELS: [(f64, f64, u32); 2] = [(0.282, 0.873, RED_BARREL), (0.317, 0.93, BLUE_BARREL)];
+    const TYRE_HEIGHT_M: f64 = 0.165;
+    const PIPE_RADIUS_M: f64 = 0.104;
+    const PIPE_LENGTH_M: f64 = 1.954;
+
+    let (bay, z) = (p.bay_m, f64::from(floor) * p.floor_height_m);
+    let has_floor = |at: [u32; 2]| {
+        p.stairs != Some(at) && (floor == 0 || !pierced(layer, seed, p, floor - 1, at))
+    };
+    let barrels = BARRELS.map(|(radius, height, m)| shape::tube([radius, 0.0], [0.0, height], m));
+    let tyre = shape::tube([0.3, 0.165], [0.0, TYRE_HEIGHT_M], TYRE);
+    for x in 0..p.bays[0] {
+        for y in 0..p.bays[1] {
+            if !has_floor([x, y]) {
+                continue;
+            }
+            let corner = [f64::from(x) * bay, f64::from(y) * bay];
+            let key = |what: &str, k: u32| format!("{layer}/e{floor}/t{x}_{y}/{what}{k}");
+            // Dans les angles : le milieu des murs, donc les ouvertures, reste libre.
+            for k in 0..if bay >= 5.5 { 2 } else { 1 } {
+                let name = key("fut", k);
+                if draw(seed, &name, "presence") < p.props {
+                    let color = usize::from(draw(seed, &name, "couleur") < 0.5);
+                    let along = 0.6 + 0.7 * f64::from(k);
+                    let at = [corner[0] + along, corner[1] + 0.6, z];
+                    let yaw = mm(360.0 * draw(seed, &name, "sens"));
+                    all.insert(name, Object::mesh(barrels[color].clone(), at, yaw));
+                }
+            }
+            for k in 0..3 {
+                let name = key("pneu", k);
+                // Une pile sans trou : le premier absent arrête tout.
+                if draw(seed, &name, "presence") >= p.props {
+                    break;
+                }
+                let shift = |usage| mm(0.1 * draw(seed, &name, usage) - 0.05);
+                let at = [
+                    corner[0] + bay - 0.65 + shift("est"),
+                    corner[1] + bay - 0.65 + shift("nord"),
+                    z + f64::from(k) * TYRE_HEIGHT_M,
+                ];
+                let yaw = mm(360.0 * draw(seed, &name, "sens"));
+                all.insert(name, Object::mesh(tyre.clone(), at, yaw));
+            }
+        }
+    }
+    // Une conduite par rangée, sous le bord des dalles, le long du mur nord.
+    let half = PIPE_LENGTH_M / 2.0;
+    let pipe = shape::lying(shape::tube([PIPE_RADIUS_M, 0.0], [-half, half], PIPE));
+    for y in 0..p.bays[1] {
+        let line = format!("{layer}/e{floor}/conduite{y}");
+        if draw(seed, &line, "presence") >= p.props {
+            continue;
+        }
+        let count = (f64::from(p.bays[0]) * bay / PIPE_LENGTH_M) as u32;
+        for k in 0..count {
+            let name = format!("{line}/tuyau{k}");
+            let along = (f64::from(k) + 0.5) * PIPE_LENGTH_M;
+            let north = f64::from(y) * bay;
+            if draw(seed, &name, "tombe") >= 0.2 {
+                let under = z + p.floor_height_m - SLAB_M - PIPE_RADIUS_M - 0.05;
+                let at = [along, north + bay - 0.35, under];
+                all.insert(name, Object::mesh(pipe.clone(), at, 0.0));
+                continue;
+            }
+            // Tombé au milieu de la travée, s'il y a un sol pour le recevoir.
+            let x = (along / bay) as u32;
+            if has_floor([x, y]) {
+                let at = [
+                    (f64::from(x) + 0.5) * bay,
+                    north + bay / 2.0,
+                    z + PIPE_RADIUS_M,
+                ];
+                let yaw = mm(180.0 * draw(seed, &name, "sens"));
+                all.entry(format!("{layer}/e{floor}/t{x}_{y}/tuyau"))
+                    .or_insert_with(|| Object::mesh(pipe.clone(), at, yaw));
+            }
+        }
+    }
 }
 
 /// Volée droite vers x, marches de 18 cm au plus.

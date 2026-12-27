@@ -39,3 +39,24 @@ Bords de murs cassés, fers à béton, morceaux de béton : aucune bonne source 
 - Coordonnées de texture en mètres, calculées par face selon l'axe dominant : une seule lecture par image.
 - Une plante traversable ne passe pas le contrôle d'écart de 5 cm : elle se pose comme décor sans collision.
 - Poly Haven demande de passer par son API ou ses liens de téléchargement, jamais par aspiration du site.
+
+## Fûts, pneus et tuyaux : installés [Mesuré, 27/12/2026]
+- Écart entre les boîtes du modèle et de l'obstacle : 0,7 cm au plus. Entre le corps du tuyau et son cylindre : 3,5 cm, car le cylindre suit les brides.
+- L'import d'Unreal active Nanite. Sur Radeon 890M, 4 677 objets : p99 à 15,8 ms avec, 7,7 ms sans, avec trois niveaux de détail et rien au-delà de 100 m. Nanite reste donc coupé.
+
+## Cartes de bandos des autres simulateurs
+- Les cartes du Workshop de Steam (Uncrashed, Liftoff) ne sont pas réutilisables : usage personnel, ni copie ni œuvre dérivée [Vérifié, accord d'abonné, 2 et 6]. On s'inspire d'idées générales, sans reproduire une carte.
+- Seule carte trouvée avec une licence écrite : « Bando » de sorki, CC-BY-SA 4.0, à garder hors de ce dépôt.
+- Ce que les pilotes aiment : plongées le long d'un château d'eau ou d'une cheminée, ouvertures de tailles variées, trous entre étages, toits effondrés. Ce qu'ils critiquent : trop d'arbres, grands vides, lenteur.
+- Portes MultiGP : 1,52 × 1,52 m et 2,13 × 1,83 m [Vérifié].
+
+À ajouter au générateur, dans l'ordre (dimensions estimées) : tour ou cheminée à plonger (25 à 60 m, Ø 3 à 6 m) ; trous de dalles alignés sur 2 à 4 étages ; ouvertures en trois tailles (2,4, 1,25 et 0,76 m) ; toit effondré relié à un trou ; château d'eau sur pieds.
+
+## Lieux entiers
+Aucun grand bando complet, volable dedans et sous licence admise n'a été trouvé. Les scans libres sont surtout des coques. À générer plutôt, avec des dimensions publiées [Vérifié] :
+- Parking : module de 15,6 m, poteaux tous les 4,8, 7,2 ou 9,6 m, hauteur libre 2,1 m au moins, rampe de 1:6 à 1:10.
+- Hall d'usine : portée 15 à 50 m, portiques tous les 5 à 8 m, pente 5 à 10°.
+- Silos de Beyrouth : 3 rangées de cylindres de 8,5 m de diamètre intérieur et 48 m de haut, dalle basse à 3,45 m.
+- Tour de refroidissement : 131 m de haut, 109 m de diamètre au sol, environ 65 m au col.
+
+En réserve, CC-BY 4.0 sur Zenodo : tunnels de Braithwaite Street (10316044) et de Leake Street (10294999). Les graffitis peints dessus gardent peut-être leurs propres droits.

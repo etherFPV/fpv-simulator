@@ -69,6 +69,55 @@ pub fn ring([x, y, z]: [f64; 3], edge: f64, material: u32) -> Mesh {
     blocks(&parts, material)
 }
 
+/// Cylindre d'axe z, percé d'un trou de rayon `inner` s'il n'est pas nul.
+pub fn tube([outer, inner]: [f64; 2], [low, high]: [f64; 2], material: u32) -> Mesh {
+    /// Écart de 3,4 % du rayon entre le cercle et le milieu d'un côté.
+    const SIDES: u32 = 12;
+    let ring = |radius: f64, z: f64| {
+        (0..SIDES).map(move |k| {
+            let (s, c) = libm::sincos(f64::from(k) * std::f64::consts::TAU / f64::from(SIDES));
+            [(radius * c) as f32, (radius * s) as f32, z as f32]
+        })
+    };
+    let hollow = inner > 0.0;
+    let mut vertices: Vec<_> = ring(outer, low).chain(ring(outer, high)).collect();
+    if hollow {
+        vertices.extend(ring(inner, low).chain(ring(inner, high)));
+    } else {
+        vertices.extend([[0.0, 0.0, low as f32], [0.0, 0.0, high as f32]]);
+    }
+    let mut triangles = vec![];
+    for k in 0..SIDES {
+        let n = (k + 1) % SIDES;
+        let [a, b, c, d] = [k, n, n + SIDES, k + SIDES];
+        triangles.extend([[a, b, c], [a, c, d]]);
+        if hollow {
+            let [e, f, g, h] = [a, b, c, d].map(|v| v + 2 * SIDES);
+            triangles.extend([
+                [e, g, f],
+                [e, h, g],
+                [d, c, g],
+                [d, g, h],
+                [a, f, b],
+                [a, e, f],
+            ]);
+        } else {
+            triangles.extend([[2 * SIDES, b, a], [2 * SIDES + 1, d, c]]);
+        }
+    }
+    Mesh {
+        triangle_materials: vec![material; triangles.len()],
+        vertices,
+        triangles,
+    }
+}
+
+/// Le même objet, dont l'axe z devient l'axe x.
+pub fn lying(mut mesh: Mesh) -> Mesh {
+    mesh.vertices.iter_mut().for_each(|v| v.rotate_right(1));
+    mesh
+}
+
 /// Mur le long de x, posé sur z = 0. Taille : longueur, épaisseur, hauteur.
 pub fn wall(size: [f64; 3], opening: Option<&Opening>, material: u32) -> Mesh {
     let Some(o) = opening else {
