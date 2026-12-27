@@ -62,6 +62,17 @@ generer() {
   "$RACINE/rust/target/release/drone-map" generate essai --workspace "$CARTES/$1" | cut -f2
 }
 ISOLER=()
+# Un seul essai ou une seule compilation à la fois, toutes copies réunies : `essai-menus` crée une
+# manette virtuelle, qui prendrait les commandes d'un autre vol automatique.
+case "${1:-}" in
+  compiler | essai* | rendu* | latence)
+    if [ -z "${UNREAL_SEUL:-}" ]; then
+      # -o : les programmes lancés n'héritent pas du verrou. Code 3 : rien n'a été lancé.
+      UNREAL_SEUL=1 exec flock -o -w 1200 -E 3 \
+        "$(git -C "$RACINE" rev-parse --path-format=absolute --git-common-dir)/unreal.verrou" "$RACINE/scripts/unreal.sh" "$@"
+    fi
+    ;;
+esac
 case "${1:-}" in
   compiler)
     (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build --release -p drone-cabi)
