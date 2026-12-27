@@ -94,7 +94,16 @@ Erreur sur la bande entière, étapes dans cet ordre ; un autre ordre donnerait 
 
 **Contrôle, une lecture** : fiche 77 et 93 % ; kM constant réajusté 68 et 80 % ; kM variable **43 et 64 %**. Le roulis passe sous 100 % sur les 12 vols. Le tangage reste au-dessus sur 4 vols pilotés (107 à 141 %) et y empire parfois : **le critère du plan reste raté**.
 
-Écart à élucider : avec le même centrage, l'étude de calage donnait 79 % en tangage. La fiche actuelle donne ici 93 %, et je n'ai pas retrouvé pourquoi.
+### L'écart 79 % contre 93 % : résolu
+Le tableau final de l'étude de calage (roulis 76 %, tangage 79 %) a été produit par un exécutable qui contenait le terme **kM × ct(j)**, celui que cette étude dit avoir rejeté. Preuve, sans relire le contrôle : on refait sur les vols de calage l'ajustement du centrage.
+
+| Fichier de résultats du calage | Exécutable avec ct(j) | Exécutable sans, égal au code enregistré |
+|---|---|---|
+| « Après », 2ᵉ lecture | 20 valeurs sur 20 identiques à six chiffres | Différent (cg vertical 11,3 mm au lieu de 5,4) |
+| « Avant », 2ᵉ lecture | 20 sur 20 identiques | Différent |
+| « Sans kh ni kM », 2ᵉ lecture | Identique | Identique : le terme n'agit pas |
+
+Sur le calage, le même écart apparaît : tangage 100 % sans le terme, 83 % avec. Fiche, filtre, moyenne et poids sont les mêmes. **La bonne chaîne pour la physique enregistrée est celle sans ct(j)** : sa première lecture de contrôle donnait 78 / 91 / 74 %. Mes 93 % combinent le centrage ajusté avec ct(j) et un modèle sans ct(j) : ce mélange est à écarter aussi. L'axe ne change pas (8,6 %).
 
 ## Causes écartées
 | Piste | Raison |
@@ -109,6 +118,21 @@ Erreur sur la bande entière, étapes dans cet ordre ; un autre ordre donnerait 
 | Moteurs inclinés comme cause du lacet | Il faudrait un biais de signe opposé entre hélices normales et inversées |
 
 **Commandes** : d'après la configuration publiée (Betaflight 4.3.1, `thrust_linear = 30`, `vbat_sag_compensation = 100`), la valeur notée est **probablement** la sortie finale vers l'ESC. La bonne poussée totale va dans ce sens ; le code n'a pas été relu.
+
+## Essai de la correction simple : protocole écrit avant la mesure
+**Forme.** Pour chaque hélice, `τ = s·kM·f(J)·Ω·(v⊥y ; −v⊥x)`, avec `f(J) = 1 − J/J₀`, bornée entre 0 et 1, et `J = 2π·Vax/(Ω·D)`. Deux paramètres, kM et J₀, communs à tous les montages et aux deux sens d'hélices. J₀ n'est pas fixé d'après les tableaux ci-dessus : il est ajusté.
+
+**Comparés** : kM constant ; `kM·f(J)` ; `kM·ct(J)` ; table complète J × vitesse de côté (borne haute). Pour chacun : kM et inertie ajustés ensemble, puis une seconde fois avec l'inertie imposée à 3,1 et 3,6·10⁻³ (mesurée entre 3 et 15 Hz). Mêmes poids que le calage, `duty` 0,029, commandes d'origine à 100 Hz.
+
+**Validation.** Un montage est laissé de côté. Les paramètres communs viennent des trois autres ; seuls son centrage, son retard et sa masse sont ajustés sur lui. Les quatre montages mis de côté forment le résultat. Vols de calage seulement.
+
+**Règle.** Face à kM constant, réajusté de la même façon, `kM·f(J)` n'est adopté que si, dans la validation et avec les **deux** choix d'inertie :
+1. en roulis **et** en tangage, l'erreur moyenne baisse, d'au moins 5 % en relatif pour leur moyenne ;
+2. en roulis **et** en tangage, au moins 16 vols sur 24 progressent ;
+3. sur les cinq grandeurs, aucun régime n'empire de plus de 2 points ;
+4. aucune énergie n'est créée.
+
+Une réussite sur le calage ne suffirait pas : il faudrait encore des vols neufs.
 
 ## Ce qui reste inconnu
 - Roulis à forte glissade du montage 3 : moment environ deux fois plus grand qu'en tangage.
