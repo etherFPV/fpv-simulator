@@ -1,6 +1,6 @@
 //! Avance le drone d'un sous-pas dans un décor complet : contacts, impulsions, puis trajet
 //! limité au premier obstacle, et de même pour le temps restant.
-use crate::contact::{self, Impact, Motion};
+use crate::contact::{self, Impact, Listener, Motion, Touches};
 use crate::nearby::Nearby;
 use crate::part;
 use crate::state::{State, inertia};
@@ -25,6 +25,7 @@ pub(crate) fn advance(
     world: &Fixed,
     free: Motion,
     dt: f64,
+    mut touches: Option<&mut Touches>,
 ) -> Option<Option<Impact>> {
     // Marge pour le trajet et pour l'arc décrit par le bout du drone.
     let swing = free.spin.length() * part::reach(p);
@@ -54,7 +55,12 @@ pub(crate) fn advance(
             let world_inertia = r * inv_inertia * r.transpose();
             let inv_mass = 1.0 / p.body.mass_kg;
             let impact;
-            (impact, push) = contact::solve(&mut motion, &found, inv_mass, world_inertia, left);
+            let listener = touches.as_deref_mut().map(|touches| Listener {
+                touches,
+                attitude: s.attitude,
+            });
+            (impact, push) =
+                contact::solve(&mut motion, &found, inv_mass, world_inertia, left, listener);
             s.velocity = motion.velocity;
             s.set_omega_body(p, s.attitude.inverse() * motion.spin);
             motion.spin = middle_spin(s, p, motion.spin, left);

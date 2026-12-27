@@ -1,6 +1,7 @@
 use crate::collide;
 use crate::contact::{
-    self, Contact, Contacts, FRICTION, Impact, Motion, RESTITUTION, contact_points,
+    self, Contact, Contacts, FRICTION, Impact, Listener, Motion, POINTS_PER_PART, RESTITUTION,
+    Touches, contact_points,
 };
 use crate::part::reach;
 use crate::state::{DELAY_SLOTS, Inputs, State, inertia, rotor_momentum};
@@ -22,6 +23,30 @@ pub struct StepReport {
 /// Point milieu en rotation, semi-implicite en translation. Le retard de l'ESC est
 /// arrondi à un nombre entier de sous-pas.
 pub fn step(s: &mut State, p: &DroneParams, input: &Inputs, world: &World, dt: f64) -> StepReport {
+    advance(s, p, input, world, dt, None)
+}
+
+/// Comme [`step`], au bit près, et remplit `touches` avec les chocs de ce sous-pas.
+pub fn step_touching(
+    s: &mut State,
+    p: &DroneParams,
+    input: &Inputs,
+    world: &World,
+    dt: f64,
+    touches: &mut Touches,
+) -> StepReport {
+    touches.clear();
+    advance(s, p, input, world, dt, Some(touches))
+}
+
+fn advance(
+    s: &mut State,
+    p: &DroneParams,
+    input: &Inputs,
+    world: &World,
+    dt: f64,
+    mut touches: Option<&mut Touches>,
+) -> StepReport {
     let env = &input.env;
     let air = Air {
         density_ratio: env.rho / p.rho_ref,
@@ -88,7 +113,7 @@ pub fn step(s: &mut State, p: &DroneParams, input: &Inputs, world: &World, dt: f
             spin: s.attitude * w,
         };
         let before = s.velocity;
-        if let Some(impact) = collide::advance(s, p, fixed, free, dt) {
+        if let Some(impact) = collide::advance(s, p, fixed, free, dt, touches.as_deref_mut()) {
             report.impact = impact;
             s.specific_force += to_body * (s.velocity - before) / dt;
             s.angular_accel = (s.omega_body(p) - w0) / dt;
@@ -110,12 +135,17 @@ pub fn step(s: &mut State, p: &DroneParams, input: &Inputs, world: &World, dt: f
             velocity: s.velocity,
             spin,
         };
+        let listener = touches.map(|touches| Listener {
+            touches,
+            attitude: s.attitude,
+        });
         let (impact, push) = contact::solve(
             &mut m,
             &contacts,
             1.0 / p.body.mass_kg,
             r * inv_inertia * r.transpose(),
             dt,
+            listener,
         );
         report.impact = impact.map(|i| Impact {
             point: s.position + i.point,
@@ -139,7 +169,7 @@ fn near_ground(s: &State, p: &DroneParams, ground: f64, dt: f64) -> Contacts {
         return near;
     }
     let spin = s.attitude * s.omega_body(p);
-    for r in contact_points(p) {
+    for (k, r) in contact_points(p).enumerate() {
         let arm = s.attitude * r;
         let gap = height + arm.z;
         if gap < (s.velocity + spin.cross(arm)).length() * dt + 1e-3 {
@@ -150,6 +180,7 @@ fn near_ground(s: &State, p: &DroneParams, ground: f64, dt: f64) -> Contacts {
                 restitution: RESTITUTION,
                 friction: FRICTION,
                 object_id: 0,
+                part: k / POINTS_PER_PART,
             });
         }
     }

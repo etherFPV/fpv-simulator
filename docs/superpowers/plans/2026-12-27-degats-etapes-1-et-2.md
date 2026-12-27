@@ -31,10 +31,10 @@
 
 ### Tâche 1 : touches
 `drone-core` : `Touch { part, point, normal, speed, impulse, energy, object_id }`, `point` dans le corps ; `Touches`, taille fixe, une entrée par pièce et par normale ; `step_touching(..., &mut Touches)`. `part` : boîtes dans l'ordre du fichier, puis rotors. Tous les passages d'un sous-pas dans un décor comptent.
-- [ ] Chute à plat dans le vide, moteurs arrêtés : énergie totale égale à `m·g·h` à 1 % près, avec un rebond de 0 comme de 0,8.
-- [ ] Bonne pièce pour les 6 faces de la boîte et les 4 hélices, sur sol plan et dans un décor.
-- [ ] Posé 10 s : aucune touche au-dessus de 0,3 m/s.
-- [ ] `step` et `step_touching` donnent les mêmes états au bit près.
+- [x] Chute à plat dans le vide, moteurs arrêtés : énergie totale égale à `m·g·h` à 1 % près, avec un rebond de 0 comme de 0,8.
+- [x] Bonne pièce pour les 6 faces de la boîte et les 4 hélices, sur sol plan et dans un décor.
+- [x] Posé 10 s : aucune touche au-dessus de 0,3 m/s.
+- [x] `step` et `step_touching` donnent les mêmes états au bit près.
 
 ### Tâche 2 : section `[damage]`
 `drone-params` : section facultative, exclue de `physics_hash`, avec sa propre empreinte `damage_hash`. Zones contrôlées, valeurs du document écrites dans `config/drones/5inch-6s.toml`.
