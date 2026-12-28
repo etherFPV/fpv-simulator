@@ -5,6 +5,8 @@ kind = "camera"
 
 [params]
 mass_kg = { v = 0.040, src = "suppose", sigma = 0.3 }
+power_w = { v = 7.0, src = "suppose", sigma = 0.3 }
+fov_h_rad = { v = 2.09, src = "suppose", sigma = 0.05 }
 
 [shape]
 kind = "box"

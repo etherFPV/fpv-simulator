@@ -197,6 +197,61 @@ pub struct BandoParams {
     /// Hauteur de chaque étage, de bas en haut. Vide : `floor_height_m` partout.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub floor_heights_m: Vec<f64>,
+    /// Angles effondrés, 4 au plus.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub collapses: Vec<Collapse>,
+    /// Part des dalles trouées et des murs pleins de façade cassés de façon irrégulière.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub broken: f64,
+    /// Matière des murs.
+    #[serde(skip_serializing_if = "Walls::is_plaster")]
+    pub walls: Walls,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Walls {
+    #[default]
+    Plaster,
+    Brick,
+}
+
+impl Walls {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "signature voulue par serde"
+    )]
+    fn is_plaster(&self) -> bool {
+        *self == Self::Plaster
+    }
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "signature voulue par serde"
+)]
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// La travée d'angle perd l'étage `floor` et ceux du dessus ; plus on s'en éloigne, plus le
+/// bâtiment est resté haut, d'un étage par travée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Collapse {
+    pub corner: Corner,
+    /// Travées touchées, vers l'est ou l'ouest, puis vers le nord ou le sud.
+    pub bays: [u32; 2],
+    pub floor: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Corner {
+    SouthWest,
+    SouthEast,
+    NorthWest,
+    NorthEast,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -235,6 +290,9 @@ impl Default for BandoParams {
             windows: vec![],
             shafts: vec![],
             floor_heights_m: vec![],
+            collapses: vec![],
+            broken: 0.0,
+            walls: Walls::Plaster,
         }
     }
 }

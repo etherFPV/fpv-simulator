@@ -72,7 +72,12 @@ const TRAPS: &[Trap] = &[
     (
         "portiques opposés à 1 m",
         |m| m["course"]["elements"][2] = gate("g3", 61.0, 15.0, 180.0),
-        &[(Check::Turn, "course/g3")],
+        &[
+            // Face à face : la ligne prend chacun aussi à l'envers.
+            (Check::Unplanned, "course/g2"),
+            (Check::Unplanned, "course/g3"),
+            (Check::Turn, "course/g3"),
+        ],
     ),
     (
         "demi-tour sur 20 cm",
@@ -82,6 +87,8 @@ const TRAPS: &[Trap] = &[
             (Check::PassageClearance, "course/g3"),
             (Check::Overlap, "course/g2"),
             (Check::Overlap, "course/g3"),
+            (Check::Unplanned, "course/g2"),
+            (Check::Unplanned, "course/g3"),
             (Check::Turn, "course/g3"),
         ],
     ),

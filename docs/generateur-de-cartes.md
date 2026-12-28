@@ -46,7 +46,7 @@ Le contrôle porte alors sur le départ, et signale par un avertissement un port
 
 ## Bâtiment abandonné moins régulier
 
-Trois options de `building.bando`, vides par défaut. Une carte qui ne les utilise pas ne change pas.
+Options de `building.bando`, vides par défaut. Une carte qui ne les utilise pas ne change pas.
 
 ```json
 "windows": [
@@ -61,13 +61,27 @@ Trois options de `building.bando`, vides par défaut. Une carte qui ne les utili
 - `shafts` : dalles trouées d'une même travée, de la première à la dernière. La dalle 0 est le plafond du rez-de-chaussée.
 - `floor_heights_m` : une hauteur par étage, de bas en haut.
 
+Pour une ruine, deux options de plus :
+
+```json
+"broken": 0.7,
+"collapses": [{ "corner": "south_east", "bays": [3, 3], "floor": 1 }]
+```
+
+- `broken` : part des dalles trouées et des murs pleins de façade qui ont un bord irrégulier. L'escalier et les puits gardent un trou net.
+- `collapses` : angles effondrés, 4 au plus. `corner` vaut `south_west`, `south_east`, `north_west` ou `north_east`, avant rotation du bâtiment. La travée d'angle perd l'étage `floor` et ceux du dessus, puis un étage de moins par travée en s'éloignant. Un pan de dalle incliné repose sur chaque terrasse pleine.
+
+  Une cloison appartient à la travée de l'ouest ou du sud et tombe avec elle : après un effondrement à l'ouest ou au sud, l'intérieur des travées voisines est à découvert ; à l'est ou au nord, leurs cloisons restent.
+- `walls` : `plaster` (enduit, par défaut) ou `brick`.
+
 Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôle dit si un parcours est volable.
 
 ## Ce que vaut un rapport de contrôle
 
 - **Pour un drone** : le verdict ne vaut que pour le drone nommé dans le rapport. Le jeu affiche « non contrôlée » tant qu'il ne compare pas ce drone à celui du joueur.
 - **Pour une carte** : le rapport porte l'empreinte de la carte ; celui d'une autre carte est refusé à la lecture. Cela évite une erreur, pas une fraude : sans signature, un faux rapport complet reste possible.
-- **Durée du tour** : c'est une estimation, non prouvée. Le vol d'essai automatique suit le tracé à 70 % de la vitesse estimée.
+- **Durée du tour** : c'est une estimation, non prouvée pour chaque carte. Le vol d'essai automatique sait suivre un tracé à 100 % de cette vitesse.
+- **Limite connue** : le contrôle suppose que le drone se retourne aussitôt. Quand la poussée doit s'inverser en un dixième de seconde, le vol s'écarte plus que la marge et peut toucher : voir `maps/freestyle/essais-tour/README.md`.
 
 ## Sécurité
 

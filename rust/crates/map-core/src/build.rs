@@ -1,5 +1,5 @@
 use crate::document::{Layer, LayerContent, Op};
-use crate::layout::{COURSE, MATERIALS, Object, Placed, mm, pose, turned};
+use crate::layout::{ALWAYS, COURSE, MATERIALS, Object, Placed, mm, pose, turned};
 use crate::objects::{Objects, object_id, register};
 use crate::overrides::{self, Conflict, layer_of};
 use crate::terrain::Ground;
@@ -43,10 +43,7 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
         return Err(MapError::new(Code::EngineMismatch, "engine", message));
     }
     let mut objects = Objects::new();
-    let mut scene = Scene {
-        materials: (0..).zip(MATERIALS).map(material).collect(),
-        ..Scene::default()
-    };
+    let mut scene = Scene { ..Scene::default() };
     let ground = Ground::new(document)?;
     let terrain = &document.layers[0].id;
     for (key, at, mesh) in ground.pieces(terrain) {
@@ -81,6 +78,11 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
         pose(&mut scene, mesh, id, gate.center_m, rotation(&gate));
         gates.push(gate);
     }
+    let used = scene.meshes.iter().flat_map(|m| &m.triangle_materials);
+    let used = used.chain(scene.capsules.iter().map(|c| &c.material));
+    let count = used.max().map_or(0, |last| *last as usize + 1).max(ALWAYS);
+    let list = MATERIALS.into_iter().take(count);
+    scene.materials = (0..).zip(list).map(material).collect();
     let course = course(document, gates, &ground);
     // Un parcours refusé ici serait une erreur du générateur : le document a été contrôlé.
     course
