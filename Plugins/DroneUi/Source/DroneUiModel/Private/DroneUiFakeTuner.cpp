@@ -26,6 +26,11 @@ FDroneUiTuning FDroneUiFakeBackend::TuningPreset(int32 Type, int32 Preset, const
 	return Out;
 }
 
+double FDroneUiFakeBackend::FullStick(const FDroneUiTuning& Tuning, int32 Axis) const
+{
+	return FMath::Min(10 * Tuning[Axes + 4 * Axis + 1], Tuning[Axes + 4 * Axis + 3]);
+}
+
 void FDroneUiFakeBackend::TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const
 {
 	for (int32 Axis = 0; Axis < 3; ++Axis)

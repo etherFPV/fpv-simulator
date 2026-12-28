@@ -8,6 +8,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogDroneUiControls, Log, All);
+
 static_assert((int32)EDroneUiControl::DeadZone == (int32)FDroneSimControls::EAction::DeadZone && (int32)EDroneUiCalibration::Calibrated == (int32)FDroneSimControls::EState::Calibrated);
 
 FDroneUiSimBackend::~FDroneUiSimBackend() = default;
@@ -19,6 +21,7 @@ void FDroneUiSimBackend::KeepControls(bool bKeep, const FString& Device)
 	if (bKeep)
 	{
 		Reader = FDroneSimControls::Open(Sim.GetSettingsFolder(), Device, ReaderError);
+		UE_CLOG(!Reader, LogDroneUiControls, Warning, TEXT("DRONEUI_COMMANDES %s"), *ReaderError);
 	}
 }
 
@@ -43,7 +46,8 @@ FDroneUiControls FDroneUiSimBackend::Controls() const
 	FDroneUiControls Out;
 	if (!Reader)
 	{
-		Out.Note = ReaderError;
+		// La bibliothèque manque ou refuse : aucun appareil ne se lit.
+		Out.Note = ReaderError.IsEmpty() ? 0 : 9;
 		return Out;
 	}
 	const FDroneSimControls::FView View = Reader->Read();

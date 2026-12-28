@@ -11,13 +11,13 @@
 namespace
 {
 /** Celle du fichier d'Unreal au premier lancement. */
-constexpr int32 FirstWidth = 1280;
+const FIntPoint FirstSize(1280, 720);
 
-/** Laisse le temps à la fenêtre de changer, puis compare sa largeur à celle du premier lancement. */
-class FCheckWidth : public IAutomationLatentCommand
+/** Laisse le temps à la fenêtre de changer, puis compare sa taille à celle du premier lancement. */
+class FCheckSize : public IAutomationLatentCommand
 {
 public:
-	FCheckWidth(FAutomationTestBase& InTest, bool bInSame) : Test(InTest), bSame(bInSame) {}
+	FCheckSize(FAutomationTestBase& InTest, bool bInSame) : Test(InTest), bSame(bInSame) {}
 	virtual bool Update() override
 	{
 		if (FPlatformTime::Seconds() - Start < 3)
@@ -25,7 +25,7 @@ public:
 			return false;
 		}
 		UE_LOG(LogTemp, Display, TEXT("DRONEUI_FENETRE %dx%d"), GSystemResolution.ResX, GSystemResolution.ResY);
-		Test.TestEqual(TEXT("largeur du premier lancement"), GSystemResolution.ResX == FirstWidth, bSame);
+		Test.TestEqual(TEXT("taille du premier lancement"), FIntPoint(GSystemResolution.ResX, GSystemResolution.ResY) == FirstSize, bSame);
 		if (!bSame)
 		{
 			// Ce que fait Unreal quand le jeu se ferme ; l'arrêt des essais automatiques, lui, coupe avant.
@@ -70,7 +70,7 @@ bool FDroneUiWindowLeftTest::RunTest(const FString&)
 	Press(EKeys::Right);
 	Press(EKeys::Down);
 	Press(EKeys::Enter);
-	ADD_LATENT_AUTOMATION_COMMAND(FCheckWidth(*this, false));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckSize(*this, false));
 	return true;
 }
 
@@ -78,7 +78,7 @@ DRONEUI_TEST(FDroneUiWindowBackTest, "DroneUiJeu.FenetreRevenue")
 
 bool FDroneUiWindowBackTest::RunTest(const FString&)
 {
-	ADD_LATENT_AUTOMATION_COMMAND(FCheckWidth(*this, true));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckSize(*this, true));
 	return true;
 }
 #endif

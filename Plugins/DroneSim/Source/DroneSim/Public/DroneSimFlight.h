@@ -87,6 +87,12 @@ struct FDroneRecords
 /** Suite d'un vol demandé. */
 enum class EDroneFlightStep : uint8 { Idle, Reading, Building, Starting, Flying, Failed };
 
+namespace DroneSim
+{
+/** Remplace un fichier du pilote d'un coup, et crée son dossier : le jeu tué au milieu laisse l'ancien ou le nouveau, entiers. */
+DRONESIM_API bool SaveFile(const FString& File, const FString& Text);
+}
+
 /** Ce qu'un menu peut demander au simulateur. Thread du jeu seulement ; aucun appel n'attend. */
 class DRONESIM_API IDroneSimFlight
 {

@@ -335,7 +335,7 @@ void SDroneUi::Rebuild()
 
 	const TArray<FDroneUiModel::FRow> Rows = Model->Rows();
 	const int32 Selected = Model->Selected();
-	const double Top = bHome ? HomeTop : FlightTop, RowHeight = !bHome ? FlightRow : !Model->Note().IsEmpty() || (Model->Screen() == EDroneUiScreen::Home && Rows.Num() > 6) ? HomeSmallRow : HomeRow, Wide = MenuWidth();
+	const double Top = bHome ? HomeTop : FlightTop, RowHeight = !bHome ? FlightRow : !Model->Note().IsEmpty() || Rows.Num() > (Model->Screen() == EDroneUiScreen::Home ? 6 : 7) ? HomeSmallRow : HomeRow, Wide = MenuWidth();
 	const double MenuRight = (Margin + Wide) / Unit;
 	const bool bGo = !bHome && Selected == Rows.Num() - 1;
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;

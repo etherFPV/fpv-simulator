@@ -100,7 +100,12 @@ bool FDroneUiPrefs::ReadMore(const FString& Key, const FString& Value)
 				Best = FMath::Abs((int64)One - Wanted) < FMath::Abs((int64)Best - Wanted) ? One : Best;
 			}
 			Options.Values[i] = Best;
+			return true;
 		}
+	}
+	if (Key != TEXT("device") && Key != TEXT("window"))
+	{
+		Unknown.Add(Key, Value);
 	}
 	return true;
 }

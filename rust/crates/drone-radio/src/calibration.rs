@@ -173,7 +173,8 @@ impl Calibration {
     }
 
     /// Enregistre dans `dir`, créé au besoin. Une coupure ne laisse jamais un fichier à moitié écrit.
-    /// L'étalonnage remplacé reste à côté, sous `.precedent.toml`.
+    /// L'étalonnage remplacé reste à côté, sous `.precedent.toml` ; abîmé, sous `.abime.toml`, et
+    /// le dernier lisible reste en place.
     pub fn save(&self, dir: &Path) -> Result<PathBuf, CalibrationError> {
         self.write(dir, false)
     }
@@ -194,11 +195,14 @@ impl Calibration {
             file.write_all(self.to_toml().as_bytes())?;
             file.sync_all()?;
             // Le même texte enregistré deux fois ne doit pas effacer le vrai précédent.
-            if std::fs::read(&path).is_ok_and(|old| old != self.to_toml().as_bytes()) {
-                let previous = path.with_extension("precedent.toml");
+            let old = std::fs::read(&path).ok();
+            if let Some(old) = old.filter(|old| old != self.to_toml().as_bytes()) {
+                let good = Self::from_toml(&String::from_utf8_lossy(&old)).is_ok();
+                let previous =
+                    path.with_extension(if good { "precedent.toml" } else { "abime.toml" });
                 let kept = std::fs::read_to_string(&previous).ok();
                 let kept = kept.and_then(|t| Self::from_toml(&t).ok());
-                if !(adjustment && kept.is_some_and(|k| k.learned() == self.learned())) {
+                if !(good && adjustment && kept.is_some_and(|k| k.learned() == self.learned())) {
                     let copy = path.with_extension("precedent.tmp");
                     std::fs::copy(&path, &copy)?;
                     std::fs::rename(&copy, previous)?;

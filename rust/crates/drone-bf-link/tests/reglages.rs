@@ -348,7 +348,10 @@ fn a_change_betaflight_cannot_read_back_never_happened() {
         yaw_motors_reversed: true,
     };
     for (name, e) in [
-        ("reprise", TuningState::restore(&mute, &versions[1], &never)),
+        (
+            "reprise",
+            TuningState::restore(&mute, &REQUIRED, &versions[1], &never),
+        ),
         ("réparation", TuningState::repair(&mute, &reversed, &never)),
         ("origine", TuningState::reset(&mute, &REQUIRED, &never)),
     ] {
@@ -358,10 +361,35 @@ fn a_change_betaflight_cannot_read_back_never_happened() {
         assert_eq!(store.versions().unwrap(), versions, "{name}");
     }
     // Témoin : avec le vrai, la reprise marche.
-    let back = TuningState::restore(&paths, &versions[1], &never).unwrap();
+    let back = TuningState::restore(&paths, &REQUIRED, &versions[1], &never).unwrap();
     assert_eq!(back.tuning, first.tuning);
     assert_ne!(back.tuning, now.tuning);
     assert_eq!(TuningState::read(&paths, &never).unwrap(), back);
+}
+
+/// Une version sans un réglage requis ne se reprend pas : le drone ne volerait plus juste.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_version_unfit_to_fly_is_never_restored() {
+    let paths = paths("reprise-requise");
+    TuningState::read(&paths, &never).unwrap();
+    let reversed = Required {
+        yaw_motors_reversed: true,
+    };
+    TuningState::repair(&paths, &reversed, &never).unwrap();
+    let store = EepromStore::new(&paths.workdir);
+    let unfit = store.versions().unwrap()[0].clone();
+    TuningState::repair(&paths, &REQUIRED, &never).unwrap();
+    let (before, versions) = (eeprom(&paths), store.versions().unwrap());
+    let e = TuningState::restore(&paths, &REQUIRED, &unfit, &never).unwrap_err();
+    let LinkError::Required(problems) = e else {
+        panic!("{e}")
+    };
+    assert_eq!(problems[0].name, "yaw_motors_reversed");
+    assert!(eeprom(&paths) == before);
+    assert_eq!(store.versions().unwrap(), versions);
+    // Témoin : la même, là où elle convient.
+    TuningState::restore(&paths, &reversed, &unfit, &never).unwrap();
 }
 
 /// Réparés, les réglages le restent même si leur version ne peut pas être gardée.

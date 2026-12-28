@@ -86,6 +86,17 @@ FDroneSimTuner::FNumbers FDroneSimTuner::Preset(int32 Type, int32 Preset, const 
 	return Api && Api->tuning_preset((uint32)Type, (uint32)Preset, &Out) == DS_OK ? FromRust(Out) : From;
 }
 
+double FDroneSimTuner::FullStick(const FNumbers& Tuning, int32 Axis)
+{
+	const DsTuning Numbers = ToRust(Tuning);
+	double Speeds[3] = {};
+	if (const DsApi* Api = DroneSim::Api())
+	{
+		Api->tuning_full_stick(&Numbers, &Speeds);
+	}
+	return Speeds[Axis];
+}
+
 void FDroneSimTuner::Bounds(int32 Type, FNumbers& OutLow, FNumbers& OutHigh)
 {
 	DsTuning Low = {}, High = {};

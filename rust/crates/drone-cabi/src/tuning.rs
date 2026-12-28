@@ -135,8 +135,19 @@ fn run(mut bench: Bench, shared: &Shared, orders: &Receiver<Order>) {
                 ..
             }
         );
+        let restoring = matches!(
+            order,
+            Order::Do {
+                action: DS_TUNER_RESTORE,
+                ..
+            }
+        );
         let result = bench.obey(order, &stop);
         let mut next = bench.view(result.as_ref().err());
+        // « Réparer » n'y ferait rien : c'est la version qui ne convient pas.
+        if restoring && [DS_TUNING_REQUIRED, DS_TUNING_ARM].contains(&next.problem) {
+            next.problem = DS_TUNING_UNFIT_VERSION;
+        }
         let mut view = lock(&shared.view);
         next.done = view.done + u32::from(changes && result.is_ok());
         *view = next;
@@ -185,6 +196,7 @@ impl Bench {
         let version = versions.iter().find(|v| v.number == number);
         TuningState::restore(
             &self.paths,
+            &self.required,
             version.ok_or(LinkError::SettingsChanged)?,
             stop,
         )
@@ -286,6 +298,12 @@ pub fn preset(rates_type: u32, preset: u32, mut out: DsTuning) -> Result<DsTunin
     out.rates_type = rates_type;
     out.axes = axes_to_c(&Rates::preset(kind(rates_type)?, preset));
     Ok(out)
+}
+
+/// Vitesse demandée manche à fond, limite comprise.
+pub fn full_stick(t: &DsTuning) -> Result<[f64; 3], Failure> {
+    let rates = from_c(t)?.rates;
+    Ok([0, 1, 2].map(|axis| rates.deg_s(axis, 1.0)))
 }
 
 pub fn bounds(rates_type: u32) -> Result<[DsTuning; 2], Failure> {
@@ -412,7 +430,7 @@ mod tests {
     /// Le nom du fichier abîmé ne sort jamais d'ici.
     #[test]
     fn a_machine_path_never_reaches_the_menus() {
-        let secret = PathBuf::from("/home/quelqu-un/eeprom.bin");
+        let secret = PathBuf::from("/ailleurs/quelqu-un/eeprom.bin");
         let errors = [
             LinkError::Io {
                 what: format!("Lecture de {}", secret.display()),

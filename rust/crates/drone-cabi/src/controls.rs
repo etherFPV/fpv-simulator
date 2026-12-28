@@ -31,13 +31,34 @@ pub fn key(id: &DeviceId) -> String {
     format!("{:04x}:{:04x}:{name}", id.vendor, id.product)
 }
 
+/// Ce que le joueur doit savoir (`DS_NOTE_*`), et le détail en français pour le journal.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Note {
+    code: u32,
+    detail: String,
+}
+
+fn note(code: u32, detail: impl ToString) -> Note {
+    let detail = detail.to_string();
+    Note { code, detail }
+}
+
+impl From<Note> for String {
+    fn from(note: Note) -> Self {
+        note.detail
+    }
+}
+
 /// Appareil à lire. `Ok(None)` : rien n'est branché. Jamais un autre que celui du joueur.
 pub fn pick<'a>(
     devices: &'a [DeviceInfo],
     wanted: Option<&str>,
-) -> Result<Option<&'a DeviceInfo>, String> {
+) -> Result<Option<&'a DeviceInfo>, Note> {
     let absent = || {
-        Err("Ton appareil habituel n'est pas branché : branche-le, ou choisis-en un autre dans Réglages, Commandes".into())
+        Err(note(
+            DS_NOTE_ABSENT,
+            "Ton appareil habituel n'est pas branché : branche-le, ou choisis-en un autre dans Réglages, Commandes",
+        ))
     };
     let id = match wanted {
         Some(wanted) => match devices.iter().find(|d| key(&d.id) == wanted) {
@@ -58,11 +79,18 @@ pub fn pick<'a>(
         DeviceChoice::Ready(d) => Ok(Some(d)),
         DeviceChoice::Nothing => Ok(None),
         DeviceChoice::Absent => absent(),
-        DeviceChoice::Several => {
-            Err("Plusieurs appareils branchés : choisis-en un dans Réglages, Commandes".into())
-        }
-        DeviceChoice::Twins => Err("Deux appareils du même modèle : débranches-en un".into()),
-        DeviceChoice::Unreadable(d) => Err(d.problem.clone().unwrap_or_default()),
+        DeviceChoice::Several => Err(note(
+            DS_NOTE_SEVERAL,
+            "Plusieurs appareils branchés : choisis-en un dans Réglages, Commandes",
+        )),
+        DeviceChoice::Twins => Err(note(
+            DS_NOTE_TWINS,
+            "Deux appareils du même modèle : débranches-en un",
+        )),
+        DeviceChoice::Unreadable(d) => Err(note(
+            DS_NOTE_UNREADABLE,
+            d.problem.as_deref().unwrap_or_default(),
+        )),
     }
 }
 
@@ -150,7 +178,7 @@ fn run(mut desk: Desk, shared: &Shared, orders: &Receiver<Order>) {
             searched = Some(Instant::now());
             match list_devices() {
                 Ok(devices) => desk.found(devices),
-                Err(e) => desk.note = e.to_string(),
+                Err(e) => desk.note = note(DS_NOTE_SEARCH, e),
             }
         }
         for order in orders.try_iter() {
@@ -188,8 +216,7 @@ struct Desk {
     error: u32,
     connected: bool,
     saves: u32,
-    /// Ce que le joueur doit savoir ; vide si tout va bien.
-    note: String,
+    note: Note,
 }
 
 impl Desk {
@@ -203,7 +230,7 @@ impl Desk {
             error: DS_GESTURE_OK,
             connected: false,
             saves: 0,
-            note: String::new(),
+            note: Note::default(),
         }
     }
 
@@ -224,6 +251,9 @@ impl Desk {
                 })
                 .collect();
             self.settle();
+        } else if self.note.code == DS_NOTE_SEARCH {
+            // Une recherche ratée puis réussie : la note d'avant revient.
+            self.settle();
         }
     }
 
@@ -232,7 +262,7 @@ impl Desk {
         if self.wizard.is_some() {
             return;
         }
-        self.note.clear();
+        self.note = Note::default();
         self.using = None;
         let devices: Vec<_> = self.devices.iter().map(|(d, _)| d.clone()).collect();
         let device = match pick(&devices, self.wanted.as_deref()) {
@@ -244,7 +274,7 @@ impl Desk {
             }
         };
         let saved = Calibration::load(&self.dir, device).unwrap_or_else(|e| {
-            self.note = e.to_string();
+            self.note = note(DS_NOTE_BAD_CALIBRATION, e);
             None
         });
         let is_saved = saved.is_some();
@@ -256,7 +286,7 @@ impl Desk {
                     saved: is_saved,
                 });
             }
-            Err(e) => self.note = e.to_string(),
+            Err(e) => self.note = note(DS_NOTE_NO_STICKS, e),
         }
     }
 
@@ -278,7 +308,7 @@ impl Desk {
                 // Sans appareil lu, la note dit pourquoi : elle reste.
                 if let Some(u) = &self.using {
                     self.wizard = Some(CalibrationWizard::new(&u.device, &u.calibration));
-                    self.note.clear();
+                    self.note = Note::default();
                 }
                 return;
             }
@@ -318,7 +348,7 @@ impl Desk {
     fn change(&mut self, f: impl FnOnce(&mut Calibration)) {
         let Some(using) = &self.using else { return };
         if !using.saved && !using.device.is_gamepad() {
-            self.note = "Étalonne d'abord cette radio : ses axes ne sont pas encore connus".into();
+            self.note = note(DS_NOTE_CALIBRATE_FIRST, "Radio jamais étalonnée");
             return;
         }
         let mut calibration = using.calibration.clone();
@@ -334,7 +364,7 @@ impl Desk {
         write: fn(&Calibration, &Path) -> Result<PathBuf, CalibrationError>,
     ) -> bool {
         if let Err(e) = write(calibration, &self.dir) {
-            self.note = e.to_string();
+            self.note = note(DS_NOTE_NOT_SAVED, e);
             return false;
         }
         self.saves += 1;
@@ -387,7 +417,8 @@ impl Desk {
             wizard_optional: 0,
             wizard_error: self.error,
             saves: self.saves,
-            note: text(&self.note),
+            note: self.note.code,
+            detail: text(&self.note.detail),
         };
         for (i, (place, (d, state))) in out.devices.iter_mut().zip(&self.devices).enumerate() {
             *place = DsDevice {
@@ -581,7 +612,7 @@ mod tests {
         act(&mut desk, DS_CONTROL_SAVE, 0);
         let view = desk.view(&RadioStatus::default());
         assert_eq!((view.wizard_active, view.saves), (1, 0));
-        assert_ne!(view.note[0], 0);
+        assert_eq!(view.note, DS_NOTE_NOT_SAVED);
         std::fs::remove_file(&dir).unwrap();
         act(&mut desk, DS_CONTROL_SAVE, 0);
         assert_eq!(desk.view(&RadioStatus::default()).saves, 1);
@@ -594,12 +625,12 @@ mod tests {
         desk.found(vec![radio("Radio")]);
         act(&mut desk, DS_CONTROL_INVERT, 1);
         assert!(files(&dir).is_empty());
-        assert!(desk.note.contains("Étalonne"));
+        assert_eq!(desk.note.code, DS_NOTE_CALIBRATE_FIRST);
         learned(&mut desk);
         act(&mut desk, DS_CONTROL_SAVE, 0);
         act(&mut desk, DS_CONTROL_INVERT, 1);
         let view = desk.view(&RadioStatus::default());
-        assert_eq!((view.inverted, desk.note.as_str()), ([1, 1, 0, 0], ""));
+        assert_eq!((view.inverted, view.note), ([1, 1, 0, 0], DS_NOTE_NONE));
         // Un autre axe, puis le premier remis à l'endroit : l'étalonnage d'origine reste à côté.
         act(&mut desk, DS_CONTROL_INVERT, 3);
         act(&mut desk, DS_CONTROL_INVERT, 1);
@@ -613,7 +644,7 @@ mod tests {
         let before = files(&dir);
         act(&mut desk, DS_CONTROL_DEADZONE, 200);
         assert_eq!(files(&dir), before);
-        assert_ne!(desk.note, "");
+        assert_eq!(desk.note.code, DS_NOTE_NOT_SAVED);
     }
 
     #[test]
@@ -621,7 +652,7 @@ mod tests {
         let mut desk = Desk::new(folder("absente"), Some("0000:0000:absent".into()));
         desk.found(vec![radio("Radio")]);
         let why = desk.note.clone();
-        assert_ne!(why, "");
+        assert_eq!(why.code, DS_NOTE_ABSENT);
         act(&mut desk, DS_CONTROL_START, 0);
         assert_eq!((desk.wizard.is_none(), &desk.note), (true, &why));
     }
@@ -667,6 +698,9 @@ mod tests {
         let mut closed = a.clone();
         closed.problem = Some("accès refusé".into());
         assert_eq!(pick(&[closed.clone(), b.clone()], None), Ok(Some(&b)));
-        assert_eq!(pick(&[closed], None), Err("accès refusé".into()));
+        assert_eq!(
+            pick(&[closed], None),
+            Err(note(DS_NOTE_UNREADABLE, "accès refusé"))
+        );
     }
 }

@@ -203,6 +203,8 @@ private:
 	void Back();
 	void Open(EDroneUiScreen Screen);
 	FString Number(double Value, int32 Decimals) const;
+	/** Un nombre des rates, comme Betaflight Configurator l'écrit pour le type choisi. */
+	FString RateText(int32 Which, int32 Raw) const;
 	/** Records à battre, ou pourquoi il n'y en a pas ; vide si le verdict n'en parle pas. */
 	FString RecordText(const FDroneUiVerdict& Verdict) const;
 

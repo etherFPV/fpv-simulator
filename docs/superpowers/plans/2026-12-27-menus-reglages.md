@@ -227,3 +227,11 @@ Fichiers : `DroneUi` (dessin et choix), `DroneSim` (données), textes.
 - `quickrates_rc_expo` n'est ni montré ni changé : notre courbe Quick suppose OFF, sa valeur d'origine.
 - Configurator ouvert pendant un réglage (10.4) : avertissement à l'étape 4, avec l'écran réel. D'ici là, un changement fait entre lecture et application est refusé.
 - Vraie radio et vraie manette : jamais essayées.
+
+## Après relecture (28/12/2026)
+- `interface.toml` passe par `save_file` de l'API, la même écriture que les cartes : à côté, vidée sur le disque, puis renommée d'un coup. Il finit par `# fin` : un `.part` sans cette ligne a été coupé et ne sert pas.
+- Un étalonnage abîmé qui est remplacé reste sous `.abime.toml` ; `.precedent.toml` garde le dernier lisible.
+- `DsControlsView.note` est un code ; le détail, qui peut porter un chemin, va au journal.
+- Reprendre une version sans un réglage requis est refusé (`DS_TUNING_UNFIT_VERSION`).
+- Rates : noms et unités de Betaflight Configurator pour chaque type ; `rate_limit` s'appelle « Limite » ; la vitesse demandée manche à fond vient de notre courbe, comparée à Betaflight par `rates_are_kept_and_followed_in_every_type`.
+- Essai `fenetre` : sous `-RenderOffscreen`, la fausse fenêtre d'Unreal se dit toujours en plein écran, et aucune taille n'est gardée. Il lui faut une vraie fenêtre, dans l'écran virtuel.

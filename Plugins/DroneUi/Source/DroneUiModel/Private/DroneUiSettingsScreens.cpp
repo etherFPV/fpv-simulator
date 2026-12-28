@@ -482,9 +482,9 @@ FString FDroneUiModel::MoreSubtitle() const
 	switch (Current)
 	{
 	case EDroneUiScreen::Controls:
-		return Live.Note.IsEmpty() ? Texts.Get(TEXT("commandes.sous_titre")) : DroneUiShortName(Live.Note, 120);
+		return Texts.Get(Live.Note ? FString::Printf(TEXT("commandes.note.%d"), Live.Note) : FString(TEXT("commandes.sous_titre")));
 	case EDroneUiScreen::Wizard:
-		return !Live.Note.IsEmpty() ? DroneUiShortName(Live.Note, 120)
+		return Live.Note			? Texts.Get(FString::Printf(TEXT("commandes.note.%d"), Live.Note))
 			: Live.Gesture			? Texts.Get(FString::Printf(TEXT("geste.%d"), Live.Gesture))
 									: Texts.Get(FString::Printf(TEXT("etape.%d.detail"), (int32)Live.Step));
 	case EDroneUiScreen::Image:
