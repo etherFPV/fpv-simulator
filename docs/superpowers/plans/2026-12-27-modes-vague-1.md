@@ -381,7 +381,7 @@ Tous ces seuils portent « supposé » dans leur fichier.
   `every_failure_is_explained` : sur les cinq leçons, chaque fin ratée a une phrase (`Lesson::explain`). Sortie de la carte : fin à part, `LeftMap`. Moteurs coupés plus de 5 s [supposé] après le décollage : l'essai s'arrête et le dit, sauf pendant une étape qui demande de se poser. Remplace « désarmement hors de la dernière étape » de la conception, section 6.
 - [x] `contenu extensions/etherfpv.base` réussit ; empreintes des anciens contenus inchangées.
 - [ ] `vols.sh` : leçons 1 à 3 par `drone-pilot` avec le vrai Betaflight, réussies chacune une fois, en parallèle des autres vols. Total de `complet` sous 5 min ; sinon, une seule leçon par contrôle est gardée.
-  Écrit : `drone-headless lecon` vole la leçon, puis la juge en rejouant son journal. Un vol fautif aussi pour les leçons 1 et 3 ; celui de la 2 durerait 90 s et reste une trajectoire fabriquée. À mesurer : la durée de `complet`.
+  Écrit : `drone-headless lecon` vole la leçon, puis la juge en rejouant son journal. Un vol fautif aussi pour les leçons 1, 3, 4 et 5. **La faute de la leçon 2 est simulée, pas volée** : elle durerait 90 s ; `drone-rules/tests/lessons.rs` la juge sur une trajectoire fabriquée. À mesurer : la durée de `complet`.
 ## Tâche 11 : progression et API
 Fichiers : `drone-profile/src/progress.rs`, `drone-cabi`, `essai.c`.
 ```rust
