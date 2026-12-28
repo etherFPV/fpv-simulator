@@ -12,7 +12,8 @@
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
 #         scripts/unreal.sh essai-meteo              un tour de portiques dans les rafales, puis dans la brume
 #         scripts/unreal.sh essai-chrono             deux tours classés : temps et écart affichés sont ceux du simulateur
-#         scripts/unreal.sh essai-lecon              leçon 2 réussie, puis recommencée gaz agités : bilan, conseil et trace, en français et en anglais
+#         scripts/unreal.sh essai-lecon              les cinq leçons réussies ; la 2 recommencée gaz agités : bilan, conseil et trace, en français et en anglais
+#         scripts/unreal.sh essai-trace              coût de la trace d'un essai, 4 000 points ; machine calme
 #         scripts/unreal.sh essai-records            record et fantôme gardés d'un lancement du jeu à l'autre, et séparés par la météo
 #         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
@@ -342,6 +343,42 @@ case "${1:-}" in
       vols+=($!)
     done
     for v in "${vols[@]}"; do wait "$v" || exit 1; done
+    vols=()
+    # Les autres : volées jusqu'au bilan, réussies. La 3 et la 5 en anglais.
+    for n in 1 3 4 5; do
+      (
+        J="$RACINE/travail/unreal-lecon-$n"
+        preparer
+        rm -rf "$J/profil"
+        OPTION=() BON="Essai réussi"
+        case "$n" in 3 | 5) OPTION=(-DroneAnglais) BON="Try passed" ;; esac
+        vol_essai "-DroneMode=lecon-$n" -DroneMeteo=calme -DroneCarte=terrain-ecole -DroneEssaiClasse "-DroneProfil=$J/profil" "${OPTION[@]}"
+        grep -ahoE 'DRONESIM_(LECON|ECHEC|CHOC|DEMO vol).*' "$J/journal.txt" | sed "s/^/leçon $n : /" || true
+        # Toutes les étapes, dans l'ordre, puis une réussite comptée.
+        ETAPES="$(grep -c '^\[\[step\]\]' "$RACINE/extensions/etherfpv.base/data/lessons/lecon-$n.toml")"
+        [ "$(grep -aoE 'DRONESIM_LECON etape=[0-9]+' "$J/journal.txt" | cut -d= -f2 | tr '\n' ' ')" = "$(seq -s ' ' 0 $((ETAPES - 1))) " ] ||
+          { echo "ÉCHEC : étapes de la leçon $n, voir $J" >&2; exit 1; }
+        grep -aq 'DRONESIM_LECON fin=0 ' "$J/journal.txt" && grep -aq 'DRONESIM_LECON reussites=1/1 total=1 terminee=0' "$J/journal.txt" ||
+          { echo "ÉCHEC : leçon $n non réussie, voir $J" >&2; exit 1; }
+        for photo in reussite trace; do
+          [ -s "$J/vol-$photo.png" ] && grep -a "DRONESIM_LECON_ECRAN photo=$photo trace=[1-9]" "$J/journal.txt" | grep -qF "$BON" ||
+            { echo "ÉCHEC : écran « $photo » de la leçon $n, voir $J" >&2; exit 1; }
+        done
+      ) &
+      vols+=($!)
+    done
+    for v in "${vols[@]}"; do wait "$v" || exit 1; done
+    ;;
+  essai-trace)
+    # Coût de la trace la plus longue, 4 000 points : tranches de 5 s avec et sans, dans le même vol. Machine calme. Mesure, sans seuil.
+    J="$RACINE/travail/unreal-trace"
+    preparer
+    LIMITE=(timeout -k 10 300)
+    SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -DroneDemo -DroneMode=lecon-2 -DroneMeteo=calme -DroneCarte=terrain-ecole -DroneEssaiClasse \
+      -DroneTracePoints=4000 "-DroneDossier=$J/jeu" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    grep -aoE 'DRONESIM_TRACE.*' "$J/journal.txt" || true
+    [ "$(grep -acE 'DRONESIM_TRACE_COUT avec=[01] images=[1-9]' "$J/journal.txt")" = 2 ] && [ "$(grep -ac 'DRONESIM_TRACE_DESSIN points=4000' "$J/journal.txt")" -ge 6 ] ||
+      { echo "ÉCHEC : mesure absente, voir $J" >&2; exit 1; }
     ;;
   essai-records)
     J="$RACINE/travail/unreal-records"
@@ -563,5 +600,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,25p "$0" >&2; exit 2 ;;
+  *) sed -n 2,27p "$0" >&2; exit 2 ;;
 esac

@@ -4,6 +4,7 @@
 #include "DroneSimLibrary.h"
 #include "DroneSimSubsystem.h"
 #include "DroneTestOptions.h"
+#include "RHI.h"
 #include "UnrealClient.h"
 
 double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
@@ -14,10 +15,16 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 	if (LessonTime == 0)
 	{
 		LessonTime = Now;
-		// Deux fois le même point : `FollowRoute` y tient le drone.
-		const double(&Center)[3] = Lesson.GetZone().center_m;
-		Route.Init(FVector(Center[0], Center[1], Center[2]), 2);
-		RouteSpeed = 1.2;
+		FString Mode;
+		FParse::Value(FCommandLine::Get(), TEXT("DroneMode="), Mode, /*bShouldStopOnSeparator=*/false);
+		LessonNumber = Mode.IsEmpty() ? 2 : FCString::Atoi(*Mode.Right(1));
+		if (LessonNumber == 2)
+		{
+			// Deux fois le même point : `FollowRoute` y tient le drone.
+			const double(&Center)[3] = Lesson.GetZone().center_m;
+			Route.Init(FVector(Center[0], Center[1], Center[2]), 2);
+			RouteSpeed = 1.2;
+		}
 	}
 	const double Since = Now - LessonTime;
 	auto Next = [&](ELessonDemo To)
@@ -69,7 +76,21 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 		}
 		if (bBack && Since > 2)
 		{
-			Next(ELessonDemo::Second);
+			if (FString Points; DRONE_TEST_VALUE("DroneTracePoints=", Points))
+			{
+				if (MeasureTrace(Sim, Since - 2))
+				{
+					FPlatformMisc::RequestExit(false);
+				}
+			}
+			else if (LessonNumber != 2)
+			{
+				FPlatformMisc::RequestExit(false);
+			}
+			else
+			{
+				Next(ELessonDemo::Second);
+			}
 		}
 		break;
 	case ELessonDemo::Second:
@@ -101,4 +122,75 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 		break;
 	}
 	return 0;
+}
+
+void ADronePawn::SteerLesson(const UDroneSimSubsystem& Sim, uint16 (&Channels)[16])
+{
+	const DsGameState* Game = Sim.GetGame();
+	if (LessonNumber == 2)
+	{
+		return;
+	}
+	if (!Game || Route.Num() < 2)
+	{
+		// Rien à suivre : ne pas armer, l'essai échoue par sa durée.
+		Channels[4] = 1000;
+		return;
+	}
+	auto At = [this](int32 i, double (&Out)[3])
+	{
+		Out[0] = Route[i].X;
+		Out[1] = Route[i].Y;
+		Out[2] = Route[i].Z;
+	};
+	double Start[3], Gate[3], Last[3];
+	At(0, Start);
+	At(1, Gate);
+	At(Route.Num() - 1, Last);
+	uint16 Flown[16];
+	LessonPilot.Fly(LessonNumber, Game->lesson_step, Sim.GetState(), Start, Gate, Last, Flown);
+	// Le mode de vol est choisi avant d'armer ; l'interrupteur d'armement reste celui du vol d'essai.
+	Flown[4] = Channels[4];
+	if (Channels[4] < 1500)
+	{
+		Flown[2] = 1000;
+	}
+	FMemory::Memcpy(Channels, Flown, sizeof(Flown));
+}
+
+bool ADronePawn::MeasureTrace(UDroneSimSubsystem& Sim, double Since)
+{
+	/** Douze tranches alternées ; la première seconde de chacune, avec le dessin, n'est pas comptée. */
+	constexpr double Length = 5;
+	constexpr int32 Windows = 12;
+	const int32 Window = int32(Since / Length);
+	if (Window >= Windows)
+	{
+		for (const bool bWith : { false, true })
+		{
+			auto Text = [](TArray<double>& All)
+			{
+				All.Sort();
+				return All.IsEmpty() ? FString(TEXT("aucune")) : FString::Printf(TEXT("%.3f/%.3f"), All[All.Num() / 2], All[All.Num() * 99 / 100]);
+			};
+			const int32 Count = TraceFrames[bWith].Num();
+			UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_TRACE_COUT avec=%d images=%d image_ms=%s gpu_ms=%s (médiane/p99)"), bWith, Count, *Text(TraceFrames[bWith]), *Text(TraceGpu[bWith]));
+		}
+		return true;
+	}
+	const bool bWith = Window % 2 == 1;
+	if (Window != TraceWindow)
+	{
+		TraceWindow = Window;
+		int32 Count = 0;
+		DRONE_TEST_VALUE("DroneTracePoints=", Count);
+		// 30 m devant le départ : toute la spirale est dans l'image.
+		Sim.FillTrace(bWith ? Count : 0, GetActorLocation() + 3000 * GetActorForwardVector());
+	}
+	if (Since - Window * Length > 1)
+	{
+		TraceFrames[bWith].Add(1000 * FApp::GetDeltaTime());
+		TraceGpu[bWith].Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+	}
+	return false;
 }

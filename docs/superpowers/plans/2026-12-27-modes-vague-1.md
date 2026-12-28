@@ -431,7 +431,9 @@ Reste :
 - [x] Compiler et essayer dans Unreal ; leçon 2 volée jusqu'au bilan, réussie puis ratée, en français et en anglais ; images du vol regardées.
 - [x] Captures des menus des leçons (`lecons-essais`, `lecons-conseil`) regardées, jour et nuit.
 - [x] Trace du dernier essai, montrée entre deux essais, un point tous les 25 cm [supposé] ; consignes, conseils et résultats en anglais si le jeu l'est. Sans gaz agités puis vraie chute, pas de conseil : baisser l'interrupteur n'est pas une faute de pilotage.
-- [ ] Le reste de l'écran de vol est encore en français.
+- [ ] `essai-lecon` : leçons 1, 3, 4 et 5 volées jusqu'au bilan, réussies. Écrit, pas encore lancé dans Unreal. Le même pilote (`DroneLessonPilot.h`) réussit les quatre avec la bibliothèque seule et le vrai Betaflight, à 60 et à 20 images par seconde.
+- [ ] `essai-trace` : coût de la trace à 4 000 points, avec et sans en alternance. Écrit, à lancer machine au calme. Mesure, sans seuil.
+- [ ] Groupe 6 : le reste de l'écran de vol en anglais. Il touche `DronePawn.cpp` (`DrawHUD`), `DroneRaceOsd.cpp`, `DroneVersus.cpp` et les messages de `DroneSimSubsystem.cpp`, que d'autres branches modifient : à faire une fois ces branches réunies.
 
 ## Fin de vague
 - [ ] `scripts/productivite.sh` ; conception corrigée selon le tableau « Contradictions relevées » ; registre et `suite-des-travaux.md` à jour.

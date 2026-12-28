@@ -101,6 +101,8 @@ public:
 	bool IsLesson() const { return bHasGame && Game.kind == DS_MODE_LESSON; }
 	/** Consigne, conseil et zone de la leçon en vol. */
 	const FDroneLessonFlight& GetLesson() const { return Lesson; }
+	/** Seulement pour mesurer son coût. */
+	void FillTrace(int32 Count, const FVector& Middle) { Lesson.FillTrace(Count, Middle); }
 	/** Course contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
 	const DsRace* GetRace() const { return bHasRace ? &Race : nullptr; }
 	/** Dernière nouvelle de la course, vide après quelques secondes. */

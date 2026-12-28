@@ -77,11 +77,12 @@ TStaticArray<FVector2D, 2> DroneSim::StickPlaces(const uint16 (&Channels)[16])
 	return Out;
 }
 
+/** Un point tous les 25 cm, sur 1 km au plus [supposé]. */
+static constexpr double Gap = 25;
+static constexpr int32 Max = 4000;
+
 void FDroneLessonTrace::Add(bool bInFlying, const FVector& Place)
 {
-	/** Un point tous les 25 cm, sur 1 km au plus [supposé]. */
-	constexpr double Gap = 25;
-	constexpr int32 Max = 4000;
 	if (bInFlying && !bFlying)
 	{
 		Points.Reset();
@@ -90,6 +91,16 @@ void FDroneLessonTrace::Add(bool bInFlying, const FVector& Place)
 	if (bFlying && Points.Num() < Max && (Points.IsEmpty() || FVector::Dist(Points.Last(), Place) >= Gap))
 	{
 		Points.Add(Place);
+	}
+}
+
+void FDroneLessonTrace::Fill(int32 Count, const FVector& Middle)
+{
+	Points.Reset();
+	constexpr double Radius = 2000, Step = Gap / Radius;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		Points.Add(Middle + FVector(Radius * FMath::Cos(i * Step), Radius * FMath::Sin(i * Step), 0.25 * i));
 	}
 }
 
@@ -174,12 +185,12 @@ TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused, bool 
 {
 	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	/** Tient dans l'image à la taille des consignes [supposé]. */
-	constexpr int32 Max = 56;
+	constexpr int32 Letters = 56;
 	constexpr float Top = 0.17f, Space = 0.045f;
 	TArray<FDroneLessonLine> Out;
 	auto Say = [&](const FString& Text, const FColor& Color, float Size = 0.8f)
 	{
-		for (const FString& Line : DroneSim::WrapText(Text, Max))
+		for (const FString& Line : DroneSim::WrapText(Text, Letters))
 		{
 			Out.Add({ Line, Top + Space * Out.Num(), Color, Size });
 		}
@@ -258,6 +269,7 @@ void ADroneLessonZone::Follow(const FDroneLessonFlight& Lesson, const FVector& E
 	{
 		return;
 	}
+	const double Began = FPlatformTime::Seconds();
 	Drawn.Reset();
 	TraceLines->Flush();
 	for (int32 i = 1; i < Trace.Num(); ++i)
@@ -265,6 +277,10 @@ void ADroneLessonZone::Follow(const FDroneLessonFlight& Lesson, const FVector& E
 		Draw(Trace[i - 1], Trace[i], FLinearColor(1, 0.6f, 0));
 	}
 	TraceLines->DrawLines(Drawn);
+	if (Trace.Num() >= Max)
+	{
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_TRACE_DESSIN points=%d us=%.0f"), Trace.Num(), 1e6 * (FPlatformTime::Seconds() - Began));
+	}
 }
 
 void ADroneOsd::DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game)

@@ -34,6 +34,8 @@ class FDroneLessonTrace
 public:
 	/** À chaque image. Un décollage efface l'essai d'avant. */
 	void Add(bool bInFlying, const FVector& Place);
+	/** Mesure de son coût : ce nombre de points, 25 cm entre deux, sur une spirale autour de `Middle`. */
+	void Fill(int32 Count, const FVector& Middle);
 	/** Vide pendant un essai : elle gênerait le pilote. */
 	TConstArrayView<FVector> Shown() const { return bFlying ? TConstArrayView<FVector>() : Points; }
 
@@ -63,6 +65,7 @@ public:
 
 	const FDroneLessonEnd* GetEnd() const { return End ? &*End : nullptr; }
 	const DsLessonZone& GetZone() const { return Zone; }
+	void FillTrace(int32 Count, const FVector& Middle) { Trace.Fill(Count, Middle); }
 	TConstArrayView<FVector> GetTrace() const { return Trace.Shown(); }
 	/** Lignes centrées, de haut en bas. `Refused` : texte de `lesson_refused`, ou vide. */
 	TArray<FDroneLessonLine> Lines(const FString& Refused, bool bEnglish) const;
