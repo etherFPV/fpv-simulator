@@ -116,6 +116,8 @@ private:
 	/** Consigne ou résultat, prochain portique et manches ; ni temps ni records. */
 	void DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game);
 	void DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race);
+	/** Classement final déjà écrit au journal. */
+	bool bRaceLogged = false;
 	/** Dernier record écrit au journal. */
 	uint64 LoggedRecord = 0;
 	/** Dernier geste demandé, écrit au journal. */

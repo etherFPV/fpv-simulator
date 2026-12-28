@@ -16,7 +16,8 @@ enum class EDroneUiDevice : uint8 { None, Radio, Gamepad, AtFlight };
 /** État vérifié au dernier contrôle. Installed : présent, ses réglages ne sont vus qu'au départ d'un vol. */
 enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting, Installed, Missing };
 enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems, Extensions };
-enum class EDroneUiMode : uint8 { TimeTrial, Free };
+/** Versus : course contre l'ordinateur. */
+enum class EDroneUiMode : uint8 { TimeTrial, Free, Versus };
 /** Mêmes valeurs que `DS_DAMAGE_*`. */
 enum class EDroneUiDamage : uint8 { Off, Simplified, Realistic };
 enum class EDroneUiContent : uint8 { Available, Missing, Refused };
@@ -27,6 +28,8 @@ struct FDroneUiChoice
 	/** Vides tant que rien n'est choisi. */
 	FString Map, Drone, Weather;
 	EDroneUiMode Mode = EDroneUiMode::TimeTrial;
+	/** Course : 1 à 3 adversaires, tous de même niveau (les valeurs `DS_LEVEL_*`). */
+	int32 Rivals = 1, Level = 0;
 	EDroneUiDamage Damage = EDroneUiDamage::Off;
 
 	bool operator==(const FDroneUiChoice&) const = default;
@@ -113,7 +116,7 @@ struct FDroneUiRecord
 
 struct FDroneUiVerdict
 {
-	enum class EKind : uint8 { Ranked, Unranked, Free, Refused };
+	enum class EKind : uint8 { Ranked, Unranked, Free, Versus, Refused };
 	EKind Kind = EKind::Ranked;
 	/** Raison d'un refus, avec le geste qui le règle ; ou d'un vol non classé ; ou précision sur un vol classé. */
 	FDroneUiMessage Reason;
@@ -171,6 +174,8 @@ public:
 	virtual const TArray<FDroneUiWeather>& Weathers() const = 0;
 	/** Le contre-la-montre existe. */
 	virtual bool HasTimeTrial() const = 0;
+	/** La course contre l'ordinateur existe, avec le programme des adversaires. */
+	virtual bool HasVersus() const = 0;
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
 

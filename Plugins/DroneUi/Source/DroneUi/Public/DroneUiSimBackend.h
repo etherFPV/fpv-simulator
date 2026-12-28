@@ -32,6 +32,7 @@ public:
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return SimDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return SimWeathers; }
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
+	virtual bool HasVersus() const override { return bVersus; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual void EndFlight() override;
@@ -82,7 +83,7 @@ private:
 	FString ReaderError;
 	TUniquePtr<FDroneSimTuner> Bench;
 	bool bBetaflight = false;
-	bool bTimeTrial = false;
+	bool bTimeTrial = false, bVersus = false;
 	EOwner Owner = EOwner::Menu;
 	/** Décor posé, Betaflight démarre : la scène se dessine déjà sous le menu, sinon le vol s'ouvre sur un ciel noir. */
 	bool bStarting = false;

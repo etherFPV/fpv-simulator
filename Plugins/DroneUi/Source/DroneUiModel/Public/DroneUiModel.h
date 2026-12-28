@@ -197,6 +197,10 @@ private:
 	/** Phrase d'une ligne dont le contenu n'est pas dans la liste. */
 	FString Unlisted(EDroneUiRow Row) const;
 	void Resume();
+	/** Demande le vol choisi, sauf refus. */
+	void Launch();
+	/** Avant la première course dans la liste des modes. */
+	int32 PlainModes() const { return Backend->HasTimeTrial() ? 2 : 1; }
 	void SetLanguage(const FString& Language);
 	/** Valeurs possibles d'une ligne de l'écran. */
 	TArray<FString> Options(int32 Row) const;

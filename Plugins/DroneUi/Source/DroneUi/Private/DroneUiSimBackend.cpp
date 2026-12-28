@@ -12,6 +12,7 @@
 #include "Widgets/SWidget.h"
 
 static const TCHAR* const TimeTrialId = TEXT("etherfpv.base/contre-la-montre");
+static const TCHAR* const VersusId = TEXT("etherfpv.base/course-ordinateur");
 static const TCHAR* const FreeId = TEXT("etherfpv.base/vol-libre");
 static const TCHAR* const CalmId = TEXT("etherfpv.base/calme");
 
@@ -31,7 +32,7 @@ void FDroneUiSimBackend::ReadContents()
 	SimMaps.Reset();
 	SimDrones.Reset();
 	SimWeathers.Reset();
-	bTimeTrial = false;
+	bTimeTrial = bVersus = false;
 	for (const FDroneContent& One : Sim.GetContents())
 	{
 		auto Fill = [&](FDroneUiContent& Out)
@@ -71,6 +72,10 @@ void FDroneUiSimBackend::ReadContents()
 		{
 			bTimeTrial = One.State == EDroneContentState::Available;
 		}
+		else if (One.Kind == TEXT("mode") && One.Id == VersusId)
+		{
+			bVersus = One.State == EDroneContentState::Available && Sim.HasRivals();
+		}
 	}
 }
 
@@ -94,7 +99,14 @@ TSharedPtr<IDroneUiExtensions> FDroneUiSimBackend::Extensions()
 
 static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)
 {
-	return { Choice.Drone, Choice.Map, Choice.Weather, Choice.Mode == EDroneUiMode::TimeTrial ? TimeTrialId : FreeId, (int32)Choice.Damage };
+	FDroneFlightChoice Out{ Choice.Drone, Choice.Map, Choice.Weather, Choice.Mode == EDroneUiMode::TimeTrial ? TimeTrialId : FreeId, (int32)Choice.Damage };
+	if (Choice.Mode == EDroneUiMode::Versus)
+	{
+		Out.Mode = VersusId;
+		Out.Rivals = Choice.Rivals;
+		Out.Level = Choice.Level;
+	}
+	return Out;
 }
 
 FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
@@ -119,8 +131,14 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Free };
 	}
+	// Une course n'a pas de record : la même lecture ne sert qu'à savoir si la carte a un parcours.
+	FDroneUiChoice Asked = Choice;
+	if (Choice.Mode == EDroneUiMode::Versus)
+	{
+		Asked.Mode = EDroneUiMode::TimeTrial;
+	}
 	// Nul tant que la carte et les records se lisent : le menu redemande à chaque image.
-	const FDroneRecords* Found = Sim.ReadRecords(ForSim(Choice));
+	const FDroneRecords* Found = Sim.ReadRecords(ForSim(Asked));
 	using EWalls = FDroneUiVerdict::EWalls;
 	const EWalls Walls = !bWindy ? EWalls::Hidden : !Found ? EWalls::Reading : Found->bWallWind ? EWalls::Felt : Found->Error.IsEmpty() ? EWalls::Open : EWalls::Hidden;
 	if (bFree)
@@ -132,6 +150,12 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	if (Found && !Found->bHasCourse)
 	{
 		return { EKind::Refused, { TEXT("refus.parcours"), {} } };
+	}
+	if (Choice.Mode == EDroneUiMode::Versus)
+	{
+		FDroneUiVerdict Out{ EKind::Versus };
+		Out.Walls = Walls;
+		return Out;
 	}
 	// Mêmes règles que `Referee::judge`, qui décide pendant le vol. L'appareil n'est pas encore connu ici :
 	// le texte ne promet rien.
