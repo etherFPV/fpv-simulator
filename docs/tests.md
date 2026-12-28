@@ -47,4 +47,6 @@ Le script affiche la durée de chaque étape et la compare au budget, puis garde
 
 `scripts/productivite.sh` réunit les historiques de toutes les copies de travail et signale les étapes qui ralentissent. À lancer en fin d'étape du projet.
 
+Quand l'étape `tests` échoue, le nom de chaque essai raté est noté dans `travail/echecs.csv`, avec la date, le commit et la charge. `scripts/productivite.sh` montre ceux qui reviennent : défaut réel ou essai fragile, il se corrige. `scripts/essai-verifier.sh` essaie ces deux scripts, avec un faux `cargo` ; à lancer quand ils changent.
+
 Une seule relecture complète par étape du projet, pas à chaque commit.
