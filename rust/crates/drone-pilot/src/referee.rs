@@ -66,6 +66,7 @@ pub struct Referee {
     pose: Option<message::Pose>,
     shape: Shape,
     last_step: u64,
+    paused: bool,
     /// Les deux drones ont volé : plus aucun refus.
     begun: bool,
     /// Touches envoyées, avec leur date et le total attendu, puis leur délai d'arrivée.
@@ -91,6 +92,7 @@ impl Referee {
             pose: None,
             shape: Shape::default(),
             last_step: 0,
+            paused: false,
             begun: false,
             sent: vec![],
             delays_ns: vec![],
@@ -116,6 +118,13 @@ impl Referee {
                 Message::Abandoned(_) => gone = true,
                 _ => {}
             }
+        }
+        // Le joueur s'arrête : l'autre aussi, sinon il viserait un drone immobile.
+        let paused = s.phase == Phase::Paused;
+        if paused != self.paused {
+            self.paused = paused;
+            self.rival
+                .tell(if paused { &Told::Pause } else { &Told::Resume });
         }
         self.fit(session, &s, me)?;
         self.arrived();

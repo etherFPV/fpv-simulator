@@ -239,6 +239,47 @@ fn a_rival_without_betaflight_is_lost() {
     m.ends_without_result();
 }
 
+/// Quarante secondes de pause en plein duel : personne n'est perdu, rien ne bouge, rien n'est compté ;
+/// ensuite, le duel reprend.
+#[test]
+#[ignore = "Betaflight"]
+fn a_long_pause_changes_nothing() {
+    let mut m = Match::new("pause", "moyen", &[]);
+    m.until(60, "en jeu", |v| v.seats.iter().all(|s| !s.protected));
+    m.seat.pause(true);
+    // Le temps que l'ordre arrive des deux côtés.
+    let asked = Instant::now();
+    while asked.elapsed() < Duration::from_millis(200) {
+        assert_eq!(m.step().unwrap(), Outcome::Running);
+    }
+    let before = (m.referee.view(), m.news.len());
+    let mine = m.seat.session.snapshot().poses[HISTORY - 1].position;
+    let rival = m.referee.rival().unwrap();
+    let begin = Instant::now();
+    while begin.elapsed() < Duration::from_secs(40) {
+        assert_eq!(
+            m.step().unwrap(),
+            Outcome::Running,
+            "perdu pendant la pause"
+        );
+    }
+    assert_eq!((m.referee.view(), m.news.len()), before);
+    let still = m.seat.session.snapshot().poses[HISTORY - 1].position;
+    let (now, moved) = (m.referee.rival().unwrap(), "il a bougé pendant la pause");
+    assert!(still == mine && now.position == rival.position, "{moved}");
+    assert!(now.at_ns > rival.at_ns + 39_000_000_000, "poses arrêtées");
+
+    m.seat.pause(false);
+    m.until(10, "reprise", |v| {
+        v.left_ns + 3_000_000_000 < before.0.left_ns
+    });
+    let now = m.referee.rival().unwrap();
+    assert!(
+        now.position.distance(rival.position) > 0.5,
+        "il ne repart pas"
+    );
+}
+
 /// Décision 53 : pas de duel, une raison claire, et aucun point.
 #[test]
 #[ignore = "Betaflight"]

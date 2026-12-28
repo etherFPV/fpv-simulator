@@ -80,6 +80,8 @@ fn fly(o: &Options, rules: &Path, workdir: PathBuf) -> Result<End, End> {
                 Ok(Told::Pose(p)) => other = Some(p.position),
                 Ok(Told::Laser { rotor, hits }) => seat.laser(rotor, hits),
                 Ok(Told::Shot(from)) => shot = Some((from, time_s)),
+                Ok(Told::Pause) => seat.pause(true),
+                Ok(Told::Resume) => seat.pause(false),
                 Ok(Told::Respawn(start)) => seat.respawn(start).map_err(lost)?,
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return Ok(End::Closed),

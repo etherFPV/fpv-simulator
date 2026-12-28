@@ -31,7 +31,8 @@ fn duelist(world: &World, mode: &DuelMode, level: &str, seed: u64) -> Duelist {
     let above = mode.starts[0].ground + DVec3::Z * 2.5;
     let routes = Routes::new(world, area(mode), above);
     let eyes = Eyes::named(level).unwrap();
-    Duelist::new(&eyes, 5.0, camera(), world.clone(), routes, seed)
+    let stands = mode.stands.map(|s| s.center_m.into());
+    Duelist::new(&eyes, 5.0, camera(), world.clone(), routes, stands, seed)
 }
 
 /// Un drone parfait, qui suit la consigne à la lettre.
@@ -49,6 +50,9 @@ impl Ghost {
             velocity: DVec3::ZERO,
             other: None,
             shot_from: None,
+            laser: [0; 4],
+            contact: false,
+            crashed: false,
         };
         Self { at, pace: 5.0 }
     }
@@ -59,6 +63,10 @@ impl Ghost {
         if let Order::Go { to, look, .. } = order {
             let gap = to - self.at.position;
             self.at.velocity = (gap / 0.01).clamp_length_max(self.pace);
+            // Le sol arrête la descente.
+            if self.at.contact && gap.z < 0.0 {
+                self.at.velocity = DVec3::ZERO;
+            }
             let ahead = (look - self.at.position).with_z(0.0);
             if ahead.length() > 0.1 {
                 self.at.attitude = DQuat::from_rotation_z(ahead.y.atan2(ahead.x));
@@ -195,6 +203,43 @@ fn a_shot_sends_him_behind_cover() {
     let fled_s = fled_s.expect("reste sur place");
     assert!((0.5..0.7).contains(&fled_s), "{fled_s}");
     assert!(world.ray(shooter, me.at.position).is_some());
+}
+
+/// Deux hélices bien bridées : il va au stand, s'y pose et y reste ; réparé, il repart. Un stand qui ne
+/// répare pas est quitté pour l'autre.
+#[test]
+fn worn_propellers_send_him_to_a_stand() {
+    let (world, mode) = bando();
+    let mut mind = duelist(&world, &mode, "moyen", 1);
+    let mut me = Ghost::new(mode.starts[0].ground + DVec3::Z * 2.5);
+    me.at.laser = [2, 1, 1, 0];
+    let mut landed = vec![];
+    for k in 0..12_000 {
+        if k == 1_000 {
+            assert!(landed.is_empty(), "une seule hélice à 0,65");
+            me.at.laser = [2, 0, 3, 0];
+        }
+        me.at.contact = !world.is_clear(me.at.position, 0.15);
+        if me.step(&mut mind) == Order::Armed {
+            let at = me.at.position;
+            let on = |s: &drone_rules::Stand| at.distance(s.center_m.into()) < s.radius_m;
+            let stand = mode.stands.iter().position(on).expect("posé ailleurs");
+            if landed.last() != Some(&stand) {
+                landed.push(stand);
+            }
+            if landed.len() == 2 {
+                break;
+            }
+        }
+    }
+    assert_eq!(landed.len(), 2, "{landed:?} {}", mind.doing());
+    me.at.laser = [0; 4];
+    // Une décision tous les dixièmes de seconde, puis il monte.
+    for k in 0..300 {
+        me.at.contact = !world.is_clear(me.at.position, 0.15);
+        assert!(me.step(&mut mind) != Order::Armed || k < 15);
+    }
+    assert!(me.at.position.z > mode.stands[landed[1]].center_m[2] + 1.0);
 }
 
 /// Cent secondes de ronde et de poursuite : jamais plus près du décor que prévu.

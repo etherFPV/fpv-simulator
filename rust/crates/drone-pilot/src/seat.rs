@@ -131,7 +131,7 @@ pub struct Seat {
     watcher: Watcher,
     start: usize,
     stage: Stage,
-    /// En jeu, dernière fois où il volait librement.
+    /// Dernière fois où il volait librement, ou n'essayait pas.
     free_s: f64,
     /// Chocs, avec leur vitesse, et silences de Betaflight.
     pub shocks: Vec<f64>,
@@ -157,7 +157,8 @@ impl Seat {
             return Err("départ trop près du décor".into());
         }
         let world = o.world.clone();
-        let duelist = Duelist::new(&eyes, pace, camera, world.clone(), routes, o.seed);
+        let stands = o.mode.stands.map(|s| s.center_m.into());
+        let duelist = Duelist::new(&eyes, pace, camera, world.clone(), routes, stands, o.seed);
         let orders = Orders::default();
         let gravity = env.gravity;
         let pilot = orders.pilot(
@@ -236,8 +237,9 @@ impl Seat {
         }
         let s = *self.session.snapshot();
         let mut shape = self.watcher.shape(&s, &self.world);
-        let blocked = shape.contact && shape.speed_mps < DOWN_MPS && self.stage == Stage::Play;
-        if !blocked {
+        let blocked = shape.contact && shape.speed_mps < DOWN_MPS && !self.duelist.repairs();
+        let trying = matches!(self.stage, Stage::Climb | Stage::Play);
+        if !(blocked && trying) {
             self.free_s = s.time_s;
         } else if s.time_s - self.free_s > STUCK_S {
             self.watcher.crashed = true;
@@ -274,6 +276,9 @@ impl Seat {
                 velocity: now.velocity,
                 other,
                 shot_from: shot,
+                laser: s.laser,
+                contact: shape.contact,
+                crashed: shape.crashed,
             })),
             Stage::Down => {}
         }
@@ -292,6 +297,11 @@ impl Seat {
             Stage::Play => self.duelist.doing(),
             stage => format!("{stage:?}"),
         }
+    }
+
+    /// Le jeu est en pause : rien ne bouge, le temps de ce vol s'arrête.
+    pub fn pause(&mut self, paused: bool) {
+        self.session.set_paused(paused);
     }
 
     /// L'arbitre bride ou débride une hélice.

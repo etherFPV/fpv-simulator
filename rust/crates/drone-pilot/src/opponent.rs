@@ -4,8 +4,9 @@ use crate::message::{MAX_LINE, Message, Told, VERSION, now_ns};
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
 use std::marker::PhantomData;
-use std::os::fd::AsRawFd;
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
 use std::thread::{Builder, sleep};
 use std::time::Duration;
 
@@ -135,8 +136,9 @@ impl Reader {
 pub struct Opponent {
     /// Absent une fois confié au fil qui attend sa fin.
     child: Option<Child>,
-    /// Sa fermeture lui demande de s'arrêter.
-    input: Option<ChildStdin>,
+    /// Sa fermeture lui demande de s'arrêter. Une prise, pas un tube : écrire à un programme mort
+    /// donne une erreur, sans le signal qui tuerait le jeu.
+    input: Option<UnixStream>,
     /// Lignes qui n'ont pas encore pu partir.
     waiting: VecDeque<String>,
     output: ChildStdout,
@@ -150,14 +152,18 @@ pub struct Opponent {
 impl Opponent {
     /// `command` : le programme et ses options.
     pub fn launch(mut command: Command) -> io::Result<Self> {
-        command.stdin(Stdio::piped());
+        let (input, theirs) = UnixStream::pair()?;
+        input.set_nonblocking(true)?;
+        command.stdin(OwnedFd::from(theirs));
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = command.spawn()?;
+        // Gardée ici, l'autre bout de la prise cacherait la mort du programme.
+        drop(command);
         let missing = || io::Error::other("tube absent");
         let output = child.stdout.take().ok_or_else(missing)?;
         let errors = child.stderr.take().ok_or_else(missing)?;
         let opponent = Self {
-            input: child.stdin.take(),
+            input: Some(input),
             waiting: VecDeque::new(),
             child: Some(child),
             output,
@@ -167,9 +173,7 @@ impl Opponent {
             lost: None,
             _same_thread: PhantomData,
         };
-        let input = opponent.input.as_ref().map(AsRawFd::as_raw_fd);
-        let tubes = [opponent.output.as_raw_fd(), opponent.errors.as_raw_fd()];
-        for fd in tubes.into_iter().chain(input) {
+        for fd in [opponent.output.as_raw_fd(), opponent.errors.as_raw_fd()] {
             // SAFETY: le descripteur est ouvert ; ce bout du tube n'est qu'à nous.
             if unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) } != 0 {
                 return Err(io::Error::last_os_error());
@@ -258,8 +262,8 @@ impl Opponent {
     }
 }
 
-/// Une ligne courte entre entière dans un tube, ou pas du tout.
-fn send(input: &mut Option<ChildStdin>, line: &str) -> bool {
+/// Une ligne courte entre entière dans la prise, ou pas du tout.
+fn send(input: &mut Option<UnixStream>, line: &str) -> bool {
     let sent = input.as_mut().map(|i| i.write(line.as_bytes()));
     matches!(sent, Some(Ok(n)) if n == line.len())
 }
@@ -341,6 +345,8 @@ mod tests {
             Told::Laser { rotor: 3, hits: 2 },
             Told::Shot(glam::DVec3::new(-1.5, 2.0, 3.25)),
             Told::Respawn(1),
+            Told::Pause,
+            Told::Resume,
         ] {
             assert_eq!(Told::read(&told.to_string()), Some(told));
         }
@@ -350,6 +356,7 @@ mod tests {
             "TIR 0 NaN 0",
             "TIR 0 0",
             "DEPART -1",
+            "PAUSE 1",
             "X 1",
         ] {
             assert_eq!(Told::read(line), None, "{line}");

@@ -34,6 +34,16 @@ const REACHED_M: f64 = 0.1;
 const MOVED_M: f64 = 4.0;
 /// En ronde, il va au moins aussi loin que cela.
 const ROAM_M: f64 = 15.0;
+/// Il va au stand dès que deux hélices ont reçu ce nombre de touches, 0,65 ou moins de poussée.
+const WORN: u8 = 2;
+/// Il descend sur le stand depuis cette hauteur, à cette vitesse, sans s'éloigner de son centre.
+const ABOVE_M: f64 = 1.5;
+const LAND_MPS: f64 = 0.5;
+const SETTLED_MPS: f64 = 0.1;
+const NEAR_STAND_M: f64 = 2.5;
+const CENTRED_M: f64 = 0.3;
+/// Posé plus longtemps que cela sans être réparé : le stand sert à peine d'être utilisé [supposé].
+const GIVE_UP_S: f64 = 8.0;
 
 /// Allure d'approche, en m/s [supposé].
 pub fn pace(level: &str) -> Option<f64> {
@@ -56,6 +66,11 @@ pub struct Around {
     pub other: Option<DVec3>,
     /// D'où est venu le tir reçu, montré pendant une seconde.
     pub shot_from: Option<DVec3>,
+    /// Touches de chaque hélice, montrées au joueur aussi.
+    pub laser: [u8; 4],
+    pub contact: bool,
+    /// Il a subi un vrai choc : s'arrêter compterait comme une chute.
+    pub crashed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,6 +80,10 @@ enum Goal {
     Aim,
     /// Caché de ce tireur, jusqu'à cette date.
     Flee(f64),
+    /// Se pose à ce stand. Date où il y touche le sol.
+    Repair(usize, Option<f64>),
+    /// Redécolle du stand, droit vers le haut.
+    Leave,
     Roam,
 }
 
@@ -82,6 +101,9 @@ pub struct Duelist {
     /// D'où il croit que vient le tir reçu, et sa date : il ne réagit qu'après son retard.
     shot: Option<(DVec3, f64)>,
     shown: bool,
+    stands: [DVec3; 2],
+    /// Dernier stand qui n'a pas réparé.
+    refused: Option<usize>,
 }
 
 impl Duelist {
@@ -91,6 +113,7 @@ impl Duelist {
         camera: Camera,
         world: World,
         routes: Routes,
+        stands: [DVec3; 2],
         seed: u64,
     ) -> Self {
         Self {
@@ -106,14 +129,21 @@ impl Duelist {
             decided_s: f64::NEG_INFINITY,
             shot: None,
             shown: false,
+            stands,
+            refused: None,
         }
     }
 
     /// Nouveau vol : il ne sait plus où est l'autre.
     pub fn restart(&mut self) {
         self.watch.forget();
-        (self.goal, self.shot) = (Goal::Roam, None);
+        (self.goal, self.shot, self.refused) = (Goal::Roam, None, None);
         self.path.clear();
+    }
+
+    /// Posé exprès : ne pas bouger est alors normal.
+    pub fn repairs(&self) -> bool {
+        matches!(self.goal, Goal::Repair(_, Some(_)))
     }
 
     /// Consigne du moment ; à appeler quelques centaines de fois par seconde.
@@ -139,6 +169,12 @@ impl Duelist {
                 range_m: RANGE_M,
                 floor_m: a.position.z - down.unwrap_or(0.0) + SAFE_M + ROOM_M,
             };
+        }
+        if let Goal::Repair(k, landed) = self.goal
+            && self.path.len() <= 1
+            && (landed.is_some() || (a.position - self.stands[k]).with_z(0.0).length() < CENTRED_M)
+        {
+            return self.land(a, k);
         }
         while self.path.len() > 1 {
             let gap = a.position.distance(self.path[0]);
@@ -166,6 +202,62 @@ impl Duelist {
         last.is_none_or(|p| self.path.len() == 1 && a.position.distance(*p) < PASSED_M)
     }
 
+    /// Descend droit sur le stand, puis attend, moteurs au ralenti.
+    fn land(&mut self, a: &Around, stand: usize) -> Order {
+        // « Contact » se voit déjà à quelques centimètres : couper là le ferait tomber.
+        if self.repairs() || a.contact && a.velocity.length() < SETTLED_MPS {
+            if !self.repairs() {
+                self.goal = Goal::Repair(stand, Some(a.time_s));
+            }
+            return Order::Armed;
+        }
+        // Plus bas que le sol : il descend jusqu'à toucher.
+        let to = self.stands[stand] - DVec3::Z;
+        Order::Go {
+            to,
+            pace_mps: LAND_MPS,
+            look: to,
+        }
+    }
+
+    /// Vrai s'il s'occupe de son stand, et de rien d'autre.
+    fn mend(&mut self, a: &Around) -> bool {
+        let worn = a.laser.iter().filter(|n| **n >= WORN).count() >= 2;
+        match self.goal {
+            Goal::Leave => return !self.arrived(a),
+            Goal::Repair(k, landed) => {
+                let late = landed.is_some_and(|t| a.time_s - t > GIVE_UP_S);
+                if worn && !late {
+                    return true;
+                }
+                self.refused = late.then_some(k);
+                self.goal = Goal::Leave;
+                self.path = [self.stands[k] + DVec3::Z * ABOVE_M].into();
+                return true;
+            }
+            _ => {}
+        }
+        if !worn || a.crashed {
+            return false;
+        }
+        // Le plus proche, sauf s'il vient de ne pas réparer.
+        let far = |k: &usize| self.stands[*k].distance(a.position);
+        let open = [0, 1].into_iter().filter(|k| Some(*k) != self.refused);
+        let Some(stand) = open.min_by(|x, y| far(x).total_cmp(&far(y))) else {
+            return false;
+        };
+        let above = self.stands[stand] + DVec3::Z * ABOVE_M;
+        let near =
+            |p: DVec3| p.distance(above) < NEAR_STAND_M && free(&self.world, p, above, ROOM_M);
+        let mut path = self.routes.path(&self.world, a.position, near);
+        if path.is_empty() {
+            return false;
+        }
+        path.push(above);
+        (self.goal, self.path) = (Goal::Repair(stand, None), path.into());
+        true
+    }
+
     fn safe(&self, a: &Around) -> bool {
         free(
             &self.world,
@@ -188,6 +280,9 @@ impl Duelist {
         if let Goal::Flee(until) = self.goal
             && a.time_s < until
         {
+            return;
+        }
+        if self.mend(a) {
             return;
         }
         let Some(seen) = known else {

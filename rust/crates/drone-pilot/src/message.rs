@@ -61,11 +61,17 @@ pub enum Told {
     /// Le drone du joueur.
     Pose(Pose),
     /// Une hélice de l'adversaire porte maintenant ce nombre de touches.
-    Laser { rotor: u8, hits: u8 },
+    Laser {
+        rotor: u8,
+        hits: u8,
+    },
     /// D'où est venu le tir qu'il vient de recevoir.
     Shot(DVec3),
     /// Se poser au départ de ce rang.
     Respawn(usize),
+    /// Tout s'arrête, puis repart. Il continue de donner sa pose : muet, il serait perdu.
+    Pause,
+    Resume,
 }
 
 impl fmt::Display for Told {
@@ -75,14 +81,18 @@ impl fmt::Display for Told {
             Self::Laser { rotor, hits } => write!(f, "HELICE {rotor} {hits}"),
             Self::Shot(from) => write!(f, "TIR {:.3} {:.3} {:.3}", from.x, from.y, from.z),
             Self::Respawn(start) => write!(f, "DEPART {start}"),
+            Self::Pause => write!(f, "PAUSE"),
+            Self::Resume => write!(f, "REPRISE"),
         }
     }
 }
 
 impl Told {
     pub fn read(line: &str) -> Option<Self> {
-        let (name, rest) = line.split_once(' ')?;
+        let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
         Some(match name {
+            "PAUSE" if rest.is_empty() => Self::Pause,
+            "REPRISE" if rest.is_empty() => Self::Resume,
             "POSE" => Self::Pose(Pose::read(rest)?),
             "HELICE" => {
                 let (rotor, hits) = rest.split_once(' ')?;
