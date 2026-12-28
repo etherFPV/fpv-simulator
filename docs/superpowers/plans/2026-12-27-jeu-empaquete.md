@@ -47,7 +47,7 @@ Une seule fonction, `DroneSim::GameFile(EGameFile)`, rend le chemin du dépôt s
 | `Resources/Polices/*.ttf` | `DroneUiStyle.cpp:64` | même chemin, dans le `.pak`, à déclarer dans `DroneUi.Build.cs` |
 | `Resources/Textes/{fr,en}.json` | `DroneUiModule.cpp:49` | idem |
 | `/Engine/BasicShapes/*` | `DroneMap.cpp:28,34`, `DroneGeneratedMap.cpp:304,437`, et `DroneWeather.cpp` quand la météo sera fusionnée | à préparer de force : le nom est du texte, Unreal ne le voit pas |
-| `/Game/Decor/SM_*`, `MI_*` | `DroneGeneratedMap.cpp:71,90` | idem ; sans eux, le jeu vole avec des formes simples, sans erreur visible |
+| `/Game/Decor/SM_*`, `MI_*` | `DroneGeneratedMap.cpp:71,90` | idem, choisis par `scripts/decors-du-jeu.py` : un décor créé mais non relié n'est pas emporté ; sans eux, le jeu vole avec des formes simples |
 | `/Engine/Maps/Entry` et `ADroneGameMode` | `DroneSimSubsystem.cpp:313`, `scripts/unreal.sh` | carte et mode de départ dans `empaquetage/Config/DefaultEngine.ini` |
 | `~/.config/drone-simul` (réglages, radio) | `CalibrationFolder` | inchangé |
 
@@ -104,18 +104,20 @@ Clé d'essai jetable : `RunUAT.sh CryptoKeys -project=… -updatesigningkey`. **
 - [x] Effacer les clés d'essai. Résultats dans `docs/etudes/2026-12-27-jeu-empaquete.md`.
 
 # Lot B1 : le jeu trouve ses fichiers (touche `Plugins/`)
-À ajouter, trouvé par le premier empaquetage : `DroneGeneratedMap.cpp:269`, `FStaticMaterial(nullptr, Slot, Slot)` ne compile qu'avec l'éditeur. Mettre `ImportedMaterialSlotName` sous `WITH_EDITORONLY_DATA`.
+À ajouter, trouvé par le premier empaquetage : `DroneGeneratedMap.cpp:269`, `FStaticMaterial(nullptr, Slot, Slot)` ne compile qu'avec l'éditeur. Fait dans le lot B1.
 
 ## Tâche 5 : `GameFile`
 Fichiers : `DroneSimLibrary.h`, `DroneSimModule.cpp`, `DroneSimSubsystem.cpp`, `DroneSimTests.cpp`.
-- [ ] Refaire la recherche des chemins et compléter le tableau : `grep -rnE 'ProjectDir|InProject|/Engine/|/Game/|GetBaseDir' Plugins`.
+- [x] Refaire la recherche des chemins et compléter le tableau : `grep -rnE 'ProjectDir|InProject|/Engine/|/Game/|GetBaseDir' Plugins`.
 - [ ] Essai Unreal `Chemins` : dans l'éditeur, les trois chemins du dépôt sont ceux d'aujourd'hui et existent.
 - [ ] Message d'erreur du paquet : « Fichier du jeu absent : … », sans parler de `scripts/unreal.sh`.
 - [ ] `scripts/unreal.sh essai`, `essai-base`, `essai-menus` : réussis, comme avant.
 
-## Tâche 6 : bilan lisible en Shipping
-- [ ] `DroneSim::Report` écrit la ligne au journal et, avec `-DroneBilan=<fichier>`, dans ce fichier. Lignes : `CATALOGUE`, `CHOC`, `PARCOURS`, `MODELE`, `ECLAIRAGE`, `RENDU`, `ECHEC`, vol non lancé. Sans l'option, aucun fichier.
-- [ ] `essai-interieur` avec cette option : le bilan contient les mêmes lignes que le journal.
+## Tâche 6 : aucune option d'essai dans le programme Shipping
+Remplace « bilan lisible en Shipping » (`-DroneBilan`), abandonné : ce serait une option d'essai de plus dans le jeu livré.
+- [x] `DroneTestOptions.h` : `DRONE_TEST_FLAG` et `DRONE_TEST_VALUE` pour les options d'essai. En Shipping, leur nom n'est pas compilé. Restent les options du joueur : `-DroneCarte=`, `-DroneModele=`, `-DroneMeteo=`, `-DroneMode=`, et l'affichage `-DroneUiJour`, `-DroneUiLangue=`, `-DroneUiTexte=`.
+- [x] `controler-paquet.sh` lit la liste des options dans le code et les cherche dans le programme ; il échoue s'il ne sait pas lire ses textes.
+- [ ] Vu sur un vrai programme Shipping.
 
 ## Tâche 7 : ce que Unreal emporte
 Fichiers : `DroneSim.Build.cs`, `DroneUi.Build.cs`, `DroneSimul.uproject`.
@@ -126,7 +128,7 @@ Fichiers : `DroneSim.Build.cs`, `DroneUi.Build.cs`, `DroneSimul.uproject`.
 ## Tâche 8 : `scripts/empaqueter.sh`
 Usage : `scripts/empaqueter.sh [Shipping|Development]`, sur un commit propre. Sortie : `travail/paquet/sortie/`.
 - [x] Copie du projet par `git archive` puis `rsync -c` vers `travail/paquet/projet/` : ni `Config/`, ni fichier non suivi, ni `.git`. Y ajouter `empaquetage/Config/` et `Content/Decor/` (échec clair si `scripts/decors.sh` n'a pas été lancé).
-- [x] `empaquetage/Config/DefaultEngine.ini` : carte `/Engine/Maps/Entry`, mode `DroneGameMode` (TAA et nuages sont réglés par le code). `DefaultGame.ini` : `/Engine/BasicShapes` et `/Game/Decor` toujours préparés, carte `Entry`, cultures `fr` et `en`. Pas de `DefaultInput.ini` : le jeu lit les touches directement. Les noms de réglages manquants se cherchent sans afficher de valeur ; aucun fichier de `Config/` n'est copié.
+- [x] `empaquetage/Config/DefaultEngine.ini` : carte `/Engine/Maps/Entry`, mode `DroneGameMode` (TAA et nuages sont réglés par le code). `DefaultGame.ini` : `/Engine/BasicShapes` toujours préparé, décors reliés seulement, carte `Entry`, cultures `fr` et `en`. Pas de `DefaultInput.ini` : le jeu lit les touches directement. Les noms de réglages manquants se cherchent sans afficher de valeur ; aucun fichier de `Config/` n'est copié.
 - [x] **Chemins neutres** : dans un espace de montage privé (`unshare`, comme `isoler.sh`), le moteur devient `/mnt/moteur`, le projet `/mnt/jeu`, les sources Rust `/mnt/cargo`. Rien ne change hors de ce processus.
 - [x] Rust (`scripts/composants.sh`) : dossier de compilation à part, `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, `--remap-path-prefix` pour le dépôt et `~/.cargo`. Attendu : `strings libdrone_cabi.so | grep -c /home/` rend 0, contre 1 020 [Mesuré] ; bibliothèque de 3,0 Mo au lieu de 29,7. `scripts/essai-c.sh vol` réussit avec elle.
 - [x] Autres Linux : Unreal exige la glibc 2.28 [Mesuré], c'est la base. La bibliothèque est liée pour elle par `cargo zigbuild` (2.39 avant). Betaflight est lié en statique (2.43 avant) ; les chemins `/nix/store` qui restent dans son texte sont recouverts. Les deux volent sous `steam-run`. Le jeu n'a été essayé sur aucun autre Linux.
@@ -163,8 +165,9 @@ Fichier : `scripts/controler-paquet.sh <dossier>`, lancé à la fin de `empaquet
 - [ ] Au lancement : `ss -ltnup` dans le réseau isolé ne montre que les ports de Betaflight.
 
 ## Tâche 11 : le jeu empaqueté vole et finit un parcours
+Les vols automatiques se font avec le paquet `Development`, même contenu et mêmes chemins, bilan au journal. Le paquet Shipping, sans option d'essai, est contrôlé au démarrage et au menu.
 Fichier : `scripts/empaqueter.sh essai`. Paquet déplacé hors du dépôt, en lecture seule, `HOME` vide, `isoler.sh`, son factice, délai de 300 s.
-- [ ] Essai `paquet-parcours` : `-DroneDemo -DroneModele=whoop-65-1s -DroneCarte=etherfpv.base/piece -DroneBilan=…`. Attendu : `DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0`, comme dans l'éditeur, et clarté de l'image entre 0,1 et 0,8. Échoue si `extensions/` manque.
+- [ ] Essai `paquet-parcours` : `-DroneDemo -DroneModele=whoop-65-1s -DroneCarte=etherfpv.base/piece`. Attendu : `DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0`, comme dans l'éditeur, et clarté de l'image entre 0,1 et 0,8. Échoue si `extensions/` manque.
 - [ ] Essai `paquet-bando` : carte `bando` ; au moins une ligne `DRONESIM_MODELE`, écart sous 5 cm. Prouve que les décors sont dans le paquet. Échoue si `/Game/Decor` n'est pas préparé.
 - [ ] Essai `paquet-menu` : lancé sans option, une image du menu avec la police et les textes français ; comparée à l'œil à celle de l'éditeur.
 - [ ] Essai `paquet-sans-betaflight` : programme retiré, refus expliqué, pas de plantage.
