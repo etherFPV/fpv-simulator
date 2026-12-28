@@ -13,16 +13,14 @@ name = "drone-hangar"
 path = "src/main.rs"
 
 [dependencies]
-blake3.workspace = true
 content-id.workspace = true
-doc-store.workspace = true
 drone-calc.workspace = true
-drone-core.workspace = true
-drone-params.workspace = true
-drone-power.workspace = true
 drone-spec.workspace = true
-libc.workspace = true
+hangar-core.workspace = true
 mcp-stdio.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+drone-params.workspace = true

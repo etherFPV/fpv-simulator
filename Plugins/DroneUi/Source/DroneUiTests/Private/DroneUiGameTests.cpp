@@ -333,7 +333,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 6 && M.Prefs().bNight; });
+	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 7 && M.Prefs().bNight; });
 	S.Photo(TEXT("accueil-nuit"));
 	S.Press({ EKeys::Enter, EKeys::Down });
 	S.Photo(TEXT("carte-nuit"));
@@ -704,6 +704,59 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	S.Press({ EKeys::Escape, EKeys::Escape, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("problèmes"), EDroneUiScreen::Problems);
 	S.Photo(TEXT("problemes-nuit"));
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGameWorkshopTest, "DroneUiJeu.Atelier")
+
+/** Batterie changée et gardée, vol ; une autre, second vol : sans relancer le jeu. Les masses volées sont lues par scripts/unreal.sh essai-atelier. */
+bool FDroneUiGameWorkshopTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	auto Until = [&](const TCHAR* What, TFunction<bool(const FDroneUiModel&)> Right)
+	{
+		S.Steps.Add({ What, nullptr, [Ui = S.Ui, Right] { return Right(*(*Ui)->GetModel()); }, 20 });
+	};
+	enum { BatteryRow = 3, KeepRow = 4, FlyRow = 8 };
+	auto AtRow = [&](int32 Row)
+	{
+		S.Steps.Add({ TEXT("ligne de l'atelier"), nullptr, [Ui = S.Ui, Row]
+			{
+				const int32 At = (*Ui)->GetModel()->Selected();
+				if (At != Row)
+				{
+					const FKey Which = At < Row ? EKeys::Down : EKeys::Up;
+					Key(Which, true);
+					Key(Which, false);
+				}
+				return At == Row;
+			} });
+	};
+	S.Open();
+	for (const TCHAR* Name : { TEXT("atelier-premier"), TEXT("atelier-second") })
+	{
+		S.AtHome(TEXT("Atelier"));
+		S.Press({ EKeys::Enter });
+		S.Reach(TEXT("atelier"), EDroneUiScreen::Workshop);
+		Until(TEXT("drones et pièces lus"), [](const FDroneUiModel& M) { return M.Rows()[BatteryRow].Value.Contains(TEXT("mAh")) && !M.Subtitle().Contains(TEXT("…")); });
+		AtRow(BatteryRow);
+		S.Press({ EKeys::Right });
+		Until(TEXT("avant et après"), [](const FDroneUiModel& M) { return M.Subtitle().Contains(TEXT("→")) && !M.Subtitle().Contains(TEXT("…")); });
+		S.Photo(Name);
+		AtRow(KeepRow);
+		S.Press({ EKeys::Enter });
+		Until(TEXT("gardé"), [](const FDroneUiModel& M) { return M.Rows()[KeepRow].Value == TEXT("Rien à garder"); });
+		AtRow(FlyRow);
+		S.Press({ EKeys::Enter });
+		S.Reach(TEXT("avant le vol"), EDroneUiScreen::PreFlight);
+		S.Check(TEXT("son drone, permis tout de suite"), [](const FDroneUiModel& M) { return M.Choice().Drone.StartsWith(TEXT("local/")) && M.Verdict().Name != TEXT("Vol impossible"); });
+		AtRow(DroneUiChoiceRows);
+		S.Press({ EKeys::Enter });
+		S.Flight(Name, 100);
+		S.Leave();
+		S.Press({ EKeys::Escape });
+	}
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }

@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 24
+#define DS_API_VERSION 25
 
 #define DS_OK 0
 
@@ -904,6 +904,205 @@
 #define DS_TUNING_UNFIT_VERSION 15
 
 /*
+ Montage jamais vérifié en vol automatique.
+ */
+#define DS_CHECK_NEVER 0
+
+/*
+ Il vole avec Betaflight, en simulation. Ne dit rien d'un vrai drone.
+ */
+#define DS_CHECK_FLOWN 1
+
+/*
+ Dernière vérification ratée : il peut mal voler.
+ */
+#define DS_CHECK_FAILED 2
+
+/*
+ Garde le brouillon, puis fabrique ses fichiers. Refusé si le montage est impossible.
+ */
+#define DS_WORKSHOP_KEEP 0
+
+/*
+ Fait voler le montage gardé par Betaflight, une à deux minutes.
+ */
+#define DS_WORKSHOP_VALIDATE 1
+
+/*
+ Arrête ce vol. Accepté pendant une demande ; sans vol, sans effet.
+ */
+#define DS_WORKSHOP_STOP 2
+
+#define DS_WORKSHOP_OK 0
+
+/*
+ Montage impossible : voir `findings`. Rien n'est écrit.
+ */
+#define DS_WORKSHOP_IMPOSSIBLE 1
+
+/*
+ Fiche changée hors du jeu : la voici, le brouillon est perdu.
+ */
+#define DS_WORKSHOP_CONFLICT 2
+
+/*
+ À garder d'abord.
+ */
+#define DS_WORKSHOP_NOT_KEPT 3
+
+/*
+ Vol automatique raté : voir `failed`.
+ */
+#define DS_WORKSHOP_FAILED 4
+
+/*
+ Le système ne permet pas d'isoler le vol automatique.
+ */
+#define DS_WORKSHOP_NO_ISOLATION 5
+
+/*
+ Betaflight ou le programme de vol est absent, ou ne démarre pas.
+ */
+#define DS_WORKSHOP_NO_PROGRAM 6
+
+/*
+ Arrêté sur demande ; le résultat d'avant reste.
+ */
+#define DS_WORKSHOP_STOPPED 7
+
+/*
+ Trop long, arrêté ; le résultat d'avant reste.
+ */
+#define DS_WORKSHOP_TIMEOUT 8
+
+/*
+ Un autre programme se sert de l'atelier.
+ */
+#define DS_WORKSHOP_BUSY 9
+
+/*
+ Trop de drones, ou trop de révisions de celui-ci.
+ */
+#define DS_WORKSHOP_LIMIT 10
+
+/*
+ Pièce ou fiche absente, abîmée ou incomplète.
+ */
+#define DS_WORKSHOP_PART 11
+
+/*
+ Fichier ou dossier que le système refuse.
+ */
+#define DS_WORKSHOP_FILES 12
+
+/*
+ Erreur interne ; la demande suivante repart.
+ */
+#define DS_WORKSHOP_INTERNAL 13
+
+/*
+ Hélices, moteurs, batterie : ordre de `parts` et de `part_counts`.
+ */
+#define DS_WORKSHOP_PROP 0
+
+#define DS_WORKSHOP_MOTOR 1
+
+#define DS_WORKSHOP_BATTERY 2
+
+/*
+ Pièce laissée comme elle est, ou inconnue : mélange, ou fiche absente.
+ */
+#define DS_WORKSHOP_SAME UINT32_MAX
+
+/*
+ Hélices qui se touchent, en mm. `value` puis `limit` sont dans l'unité dite ici.
+ */
+#define DS_FINDING_PROPS_TOUCH 1
+
+/*
+ Hélice qui touche une pièce, en mm.
+ */
+#define DS_FINDING_PROP_HITS 2
+
+/*
+ Fixation différente de celle du châssis, en mm.
+ */
+#define DS_FINDING_MOUNT 3
+
+/*
+ Trop d'éléments de batterie.
+ */
+#define DS_FINDING_VOLTAGE 4
+
+/*
+ Moteur incliné, en degrés.
+ */
+#define DS_FINDING_TILTED 5
+
+/*
+ Poussée trop faible, en fois le poids.
+ */
+#define DS_FINDING_THRUST 6
+
+/*
+ Trop de gaz pour tenir en l'air, en %.
+ */
+#define DS_FINDING_HOVER 7
+
+/*
+ Masse de batterie douteuse, en g par élément et par Ah.
+ */
+#define DS_FINDING_BATTERY_MASS 8
+
+/*
+ Trop de courant, en A.
+ */
+#define DS_FINDING_MOTOR_CURRENT 9
+
+#define DS_FINDING_ESC_CURRENT 10
+
+#define DS_FINDING_BATTERY_CURRENT 11
+
+/*
+ Équilibre décalé, en mm.
+ */
+#define DS_FINDING_BALANCE 12
+
+/*
+ Bout de pale trop rapide, en Mach.
+ */
+#define DS_FINDING_MACH 13
+
+/*
+ Hélice sans essai, déduite d'une voisine. Sans valeur.
+ */
+#define DS_FINDING_PROP_UNTESTED 14
+
+/*
+ Drone caréné, effet de l'anneau non calculé. Sans valeur.
+ */
+#define DS_FINDING_DUCTED 15
+
+/*
+ Deux pièces qui se traversent, en mm.
+ */
+#define DS_FINDING_PARTS_CROSS 16
+
+/*
+ Hélice sans essai, ni voisine assez proche : rien n'est calculé. Sans valeur.
+ */
+#define DS_FINDING_NO_BENCH 17
+
+/*
+ Provenance la plus faible des valeurs employées.
+ */
+#define DS_SOURCE_SUPPOSED 0
+
+#define DS_SOURCE_TO_CALIBRATE 1
+
+#define DS_SOURCE_COMPUTED 2
+
+/*
  Base et extensions ouvertes. Ne change plus ensuite.
  */
 typedef struct DsCatalog DsCatalog;
@@ -926,6 +1125,8 @@ typedef struct DsPackage DsPackage;
 typedef struct DsSession DsSession;
 
 typedef struct DsTuner DsTuner;
+
+typedef struct DsWorkshop DsWorkshop;
 
 typedef struct DsEnvironment {
   double gravity;
@@ -1237,7 +1438,11 @@ typedef struct DsVehicle {
    0 : la fiche ne décrit pas la solidité, `set_damage` reste à `DS_DAMAGE_OFF`.
    */
   uint32_t can_be_damaged;
-  uint32_t reserved;
+  uint32_t cells;
+  /*
+   Batterie comprise.
+   */
+  double mass_kg;
 } DsVehicle;
 
 /*
@@ -1280,10 +1485,17 @@ typedef struct DsContent {
    1 si personne n'a vérifié son extension : à dire partout où le contenu se choisit.
    */
   uint32_t community;
+  /*
+   `DS_CHECK_*` d'un drone « local/ », vu à l'ouverture. `DS_CHECK_FAILED` : à rappeler avant
+   le vol.
+   */
+  uint32_t check;
+  uint32_t reserved;
 } DsContent;
 
 /*
- Contenus de la base, puis de chaque extension du joueur, dans leur ordre. Valables jusqu'à `close_catalog`.
+ Contenus de la base, puis de chaque extension du joueur, dans leur ordre, puis les drones de
+ l'atelier, « local/nom » : même titre dans les deux langues, version vide. Valables jusqu'à `close_catalog`.
  */
 typedef struct DsCatalogView {
   const struct DsContent *contents;
@@ -1923,6 +2135,147 @@ typedef struct DsWorld {
 } DsWorld;
 
 /*
+ Ce qu'un montage sait faire, sur Terre. Jamais comparé à un vrai vol.
+ */
+typedef struct DsWorkshopReport {
+  double mass_kg;
+  /*
+   Fois le poids.
+   */
+  double thrust;
+  double max_current_a;
+  /*
+   Gaz en stationnaire, 0 à 1 : bas et haut de la fourchette. 0 : ne tient pas en l'air.
+   */
+  double hover[2];
+  /*
+   Stationnaire, promenade, freestyle, course : fourchette en secondes. 0 : trop lourd.
+   */
+  double endurance_s[4][2];
+  uint32_t cells;
+  /*
+   `DS_SOURCE_*`, pour toutes ces valeurs.
+   */
+  uint32_t source;
+} DsWorkshopReport;
+
+/*
+ Une raison par genre. Les refus d'abord, puis les avertissements.
+ */
+typedef struct DsWorkshopFinding {
+  double value;
+  double limit;
+  /*
+   `DS_FINDING_*`
+   */
+  uint32_t code;
+  /*
+   1 : le montage est impossible. 0 : simple avertissement.
+   */
+  uint32_t refusal;
+  /*
+   Genre et rang de la pièce à essayer, ou `DS_WORKSHOP_SAME`.
+   */
+  uint32_t try_slot;
+  uint32_t try_part;
+} DsWorkshopFinding;
+
+/*
+ Le brouillon et la dernière demande.
+ */
+typedef struct DsWorkshopView {
+  /*
+   Une demande est en cours : la suivante est refusée, sauf `DS_WORKSHOP_STOP`.
+   */
+  uint32_t busy;
+  /*
+   Demandes finies, réussies ou non.
+   */
+  uint32_t done;
+  /*
+   `DS_WORKSHOP_*`, jamais de phrase : elle pourrait porter un chemin de la machine.
+   */
+  uint32_t problem;
+  /*
+   Après `DS_WORKSHOP_FAILED` : 1 batterie pleine, 2 faible, 3 les deux.
+   */
+  uint32_t failed;
+  /*
+   Vol automatique en cours, depuis `elapsed_s`.
+   */
+  uint32_t flying;
+  uint32_t drone_count;
+  uint32_t part_counts[3];
+  /*
+   Rang du drone choisi, et pièces demandées.
+   */
+  uint32_t drone;
+  uint32_t parts[3];
+  /*
+   1 : rien à garder, le drone est prêt à voler.
+   */
+  uint32_t kept;
+  /*
+   0 : `before` ou `after` n'a pas pu être calculé.
+   */
+  uint32_t has_before;
+  uint32_t has_after;
+  uint32_t finding_count;
+  uint32_t reserved;
+  double elapsed_s;
+  /*
+   Le drone tel qu'il est gardé, et le brouillon.
+   */
+  struct DsWorkshopReport before;
+  struct DsWorkshopReport after;
+  struct DsWorkshopFinding findings[16];
+} DsWorkshopView;
+
+/*
+ Une ligne de la liste des drones : les modèles d'abord.
+ */
+typedef struct DsWorkshopDrone {
+  /*
+   « local/nom », à donner à `choose_vehicle` ; vide pour un modèle.
+   */
+  uint8_t id[80];
+  /*
+   Coupé au besoin.
+   */
+  uint8_t name[128];
+  /*
+   Rang de ses pièces, ou `DS_WORKSHOP_SAME`.
+   */
+  uint32_t parts[3];
+  /*
+   1 : le garder en fait une copie.
+   */
+  uint32_t model;
+  /*
+   1 : gardé, prêt à voler.
+   */
+  uint32_t ready;
+  /*
+   `DS_CHECK_*`
+   */
+  uint32_t check;
+} DsWorkshopDrone;
+
+typedef struct DsWorkshopPart {
+  uint8_t id[80];
+  /*
+   1 : fiche de cette machine, dont le nom peut aider.
+   */
+  uint32_t local;
+  uint32_t reserved;
+  double mass_kg;
+  /*
+   Hélice : diamètre et pas en m, pales. Moteur : KV. Batterie : éléments, Ah. 0 : inconnu.
+   */
+  double values[3];
+} DsWorkshopPart;
+
+/*
  Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
@@ -2384,6 +2737,54 @@ typedef struct DsApi {
                            double step_m,
                            const uint32_t *count,
                            float *out);
+  /*
+   Atelier : change hélices, moteurs et batterie d'un drone, sans session. `data` : dossier du
+   joueur, créé au besoin ; rien n'est écrit ailleurs. `headless` et `betaflight` : programmes
+   du vol automatique, qui peuvent manquer. N'attend rien : `busy`, puis le premier modèle
+   choisi et les listes remplies, ou `DS_WORKSHOP_FILES` si le dossier est illisible.
+   */
+  int32_t (*open_workshop)(const char *data,
+                           const char *headless,
+                           const char *betaflight,
+                           struct DsWorkshop **out,
+                           char *error,
+                           uintptr_t error_len);
+  int32_t (*workshop_view)(const struct DsWorkshop *w, struct DsWorkshopView *out);
+  /*
+   Rang dans la liste, moins de `drone_count`. Relire après chaque `done`.
+   */
+  int32_t (*workshop_drone)(const struct DsWorkshop *w, uint32_t index, struct DsWorkshopDrone *out);
+  /*
+   `slot` : `DS_WORKSHOP_PROP`, `MOTOR` ou `BATTERY`. Ne change plus après l'ouverture.
+   */
+  int32_t (*workshop_part)(const struct DsWorkshop *w,
+                           uint32_t slot,
+                           uint32_t index,
+                           struct DsWorkshopPart *out);
+  /*
+   Essai à blanc de ces trois pièces sur ce drone : devient le brouillon, rien n'est écrit.
+   */
+  int32_t (*workshop_try)(struct DsWorkshop *w, uint32_t drone, const uint32_t (*parts)[3]);
+  /*
+   `DS_WORKSHOP_KEEP`, `VALIDATE` ou `STOP`. La suite se lit dans `workshop_view`.
+   */
+  int32_t (*workshop_do)(struct DsWorkshop *w, uint32_t action);
+  /*
+   Abandonne le brouillon. NULL accepté. Attend la demande en cours : pour ne rien figer,
+   demander `DS_WORKSHOP_STOP`, puis fermer quand `busy` vaut 0.
+   */
+  int32_t (*close_workshop)(struct DsWorkshop *w);
+  /*
+   `open_library`, plus les drones « local/nom » de l'atelier. `player` : le `data` de
+   `open_workshop`, ou NULL. `choose_vehicle` les relit, mais la liste date de l'ouverture :
+   rouvrir après l'atelier. Relit chaque drone : hors du fil du jeu s'il y en a beaucoup.
+   */
+  int32_t (*open_player_library)(const char *base,
+                                 const char *extensions,
+                                 const char *player,
+                                 struct DsCatalog **out,
+                                 char *error,
+                                 uintptr_t error_len);
 } DsApi;
 
 #ifdef __cplusplus

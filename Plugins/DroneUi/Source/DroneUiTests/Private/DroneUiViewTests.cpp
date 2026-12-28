@@ -225,6 +225,26 @@ static TArray<FDroneUiCase> Cases()
 	Screen(TEXT("osd"), 4, {});
 	Screen(TEXT("acces"), 5, {});
 	Screen(TEXT("acces-distinct"), 5, { Right, Right, Right, Right, Right, Down, Right, Down, Right });
+	auto Shop = [&](const TCHAR* Name, std::initializer_list<EDroneUiAction> More, void (*Setup)(FDroneUiFakeBackend&) = nullptr)
+	{
+		TArray<EDroneUiAction> Full = { Down, Down, Accept };
+		Full.Append(More);
+		Out.Add({ Name, Full, EDroneUiDevice::Radio, false, Keys, Setup });
+	};
+	const auto Long = [](FDroneUiFakeBackend& F) { F.bLongCheck = true; };
+	Shop(TEXT("atelier"), {});
+	Shop(TEXT("atelier-effet"), { Down, Down, Down, Right, Right });
+	Shop(TEXT("atelier-refus"), { Down, Left });
+	Shop(TEXT("atelier-refus-garder"), { Down, Left, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-garde"), { Down, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-origine"), { Down, Right, Down, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-vol"), { Down, Down, Down, Down, Accept, Down, Down, Down, Accept }, Long);
+	Shop(TEXT("atelier-rate"), { Down, Down, Down, Down, Accept, Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.CheckFails = 3; });
+	Shop(TEXT("atelier-rate-voler"), { Down, Down, Down, Down, Accept, Down, Down, Down, Accept, Down, Accept }, [](FDroneUiFakeBackend& F) { F.CheckFails = 1; });
+	Shop(TEXT("atelier-brouillon"), { Down, Down, Right, Back });
+	Shop(TEXT("atelier-details"), { Down, Down, Down, Right, Right, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-controles"), { Down, Left, Down, Down, Left, Down, Down, Down, Accept, Down, Down, Down, Down, Down, Down, Down });
+	Shop(TEXT("atelier-ferme"), {}, [](FDroneUiFakeBackend& F) { F.FakeWorkshop.Problem = 12; });
 	const TArray<EDroneUiAction> Problems = { Down, Down, Down, Down, Down, Accept };
 	Out.Add({ TEXT("problemes-aucun"), Problems, EDroneUiDevice::Radio, false, Keys });
 	const auto All = [](FDroneUiFakeBackend& F)
@@ -413,6 +433,8 @@ DRONEUI_TEST(FDroneUiLayoutTest, "DroneUi.Place")
 bool FDroneUiLayoutTest::RunTest(const FString&)
 {
 	int32 Seen = 0;
+	// Largeur de « 1900 KV, 32 g », sous une hélice au nom très long, par taille de texte.
+	TMap<double, double> Motor;
 	auto Check = [&](const FString& Name, const TSharedRef<FDroneUiModel>& Model, double Scale, const FVector2D& Size)
 	{
 		FDroneUiSettings Settings;
@@ -440,6 +462,10 @@ bool FDroneUiLayoutTest::RunTest(const FString&)
 					const FVector2D Wanted(Widget->GetDesiredSize()), Given(Geometry.GetLocalSize());
 					TestTrue(FString::Printf(TEXT("%s : « %s » demande %s, reçoit %s"), *Name, *Content, *Wanted.ToString(), *Given.ToString()), Wanted.X <= Given.X + 1 && Wanted.Y <= Given.Y + 1);
 					Texts.Add({ Content, Geometry.GetLayoutBoundingRect() });
+					if (Content == TEXT("1900 KV, 32 g") && Name.StartsWith(TEXT("atelier-refus fr 1")) && Size.Y == 1080)
+					{
+						Motor.Add(Scale, Wanted.X);
+					}
 				}
 			}
 			FArrangedChildren Children(EVisibility::Visible);
@@ -491,6 +517,7 @@ bool FDroneUiLayoutTest::RunTest(const FString&)
 			}
 		}
 	}
+	TestTrue(TEXT("une ligne trop longue ne rapetisse qu'elle"), Motor.Num() == 2 && Motor[1.5] > 1.4 * Motor[1.0]);
 	UE_LOG(LogTemp, Display, TEXT("DRONEUI_PLACE %d textes contrôlés"), Seen);
 	return true;
 }
@@ -544,10 +571,14 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	// Les écrans des réglages, par leur nom dans Cases().
 	for (const FDroneUiCase& Case : Cases())
 	{
-		static const TCHAR* Wanted[] = { TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0") };
+		static const TCHAR* Wanted[] = { TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler") };
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
+		}
+		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("atelier-details"))
+		{
+			Shots.Add({ Case.Name + TEXT("-grand"), {}, TEXT("fr"), 1.5, EDroneUiDevice::Radio, Case });
 		}
 	}
 	for (const FShot& Shot : Shots)

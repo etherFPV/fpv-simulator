@@ -6,6 +6,7 @@
 #include "DroneLessons.h"
 #include "DronePilotOptions.h"
 #include "DroneSimTuner.h"
+#include "DroneSimWorkshop.h"
 
 class UGameInstance;
 
@@ -61,6 +62,11 @@ struct FDroneContent
 	bool bCommunity = false;
 	/** Drone : pourquoi il ne part pas de la Terre, par exemple s'il est fait pour un autre air, ou vide. */
 	FString EarthProblem;
+	/** Drone : masse au décollage en kg et éléments de batterie, ou 0. */
+	double Mass = 0;
+	int32 Cells = 0;
+	/** Drone de l'atelier : la dernière vérification de ce montage a raté. */
+	bool bCheckFailed = false;
 	/** Monde seulement. */
 	FDroneWorld World;
 };
@@ -160,6 +166,13 @@ public:
 
 	/** Réglages Betaflight d'un drone sur un monde, vide pour la Terre, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) = 0;
+
+	/** Atelier du joueur. Nul sans erreur : le précédent, ou un vol, se ferme encore ; à redemander. */
+	virtual TUniquePtr<FDroneSimWorkshop> OpenWorkshop(FString& OutError) = 0;
+	/** Annule sa demande, puis le ferme et relit la liste hors du thread du jeu. */
+	virtual void CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop) = 0;
+	/** À chaque image : prend la liste relue, si rien ne se sert de l'ancienne. Rend un nombre qui change avec elle. */
+	virtual int32 TakeContents() = 0;
 
 	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;

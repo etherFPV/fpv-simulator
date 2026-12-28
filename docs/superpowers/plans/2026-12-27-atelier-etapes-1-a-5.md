@@ -278,6 +278,7 @@ Batterie entamée sans toucher `drone-runtime` : capacité × 0,25 et tension à
 - [ ] `grep -riE` des noms du catalogue local sur les fichiers suivis hors `docs/` : aucun résultat. La liste des noms est lue dans le catalogue local, jamais écrite dans le script.
 - **Fin du lot** : `docs/atelier-de-drones.md` ne dit plus « ni code ni version utilisable » et donne les commandes.
 ## Lot E1 : drone composé pilotable (étape 5, `Plugins/`)
+**Remplacé par `2026-12-28-atelier-ecran.md`** ; gardé pour mémoire.
 Fichiers : `DroneSimFlight.h`, `DroneSimSubsystem.{h,cpp}`, `DroneUiSimBackend.cpp`, `scripts/unreal.sh`. `drone-hangar` est construit et copié avec la bibliothèque Rust.
 ```cpp
 /** Ajouts à FDroneContent. 0 : inconnu, donc pas affiché. */
@@ -294,6 +295,7 @@ virtual void RefreshLocalDrones() = 0;
 - [ ] Dégâts demandés : vol sans dégâts, avec le message existant.
 - [ ] `essai`, `essai-petit`, `essai-reference` et `essai-menus` : mêmes résultats qu'avant.
 ## Lot E2 : écran Atelier (étape 5, `Plugins/DroneUi`)
+**Remplacé par `2026-12-28-atelier-ecran.md`** ; gardé pour mémoire.
 Fichiers : `DroneUiBackend.h`, `DroneUiModel.{h,cpp}`, `DroneUiFakeBackend`, `SDroneUi.cpp`, `fr.json`, `en.json`, essais du plugin. L'entrée `Workshop` existe déjà.
 ```cpp
 struct FDroneUiFigure { FString Key, Text, Source; };           // valeur mise en forme, avec son étiquette

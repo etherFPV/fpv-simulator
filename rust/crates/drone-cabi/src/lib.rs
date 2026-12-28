@@ -17,10 +17,12 @@ mod session;
 mod tuning;
 mod types;
 mod wind;
+mod workshop;
 
 pub use catalog::{DsCatalog, DsOffers};
 pub use controls::DsControls;
 use glam::DVec2;
+use hangar_core::workspace::Programs;
 pub use package::DsPackage;
 pub use session::DsSession;
 use session::{Failure, attempt};
@@ -30,6 +32,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 pub use tuning::DsTuner;
 pub use types::*;
+pub use workshop::DsWorkshop;
 
 // `destroy` depuis un autre thread.
 const _: () = {
@@ -441,6 +444,48 @@ pub struct DsApi {
         count: *const u32,
         out: *mut f32,
     ) -> i32,
+    /// Atelier : change hélices, moteurs et batterie d'un drone, sans session. `data` : dossier du
+    /// joueur, créé au besoin ; rien n'est écrit ailleurs. `headless` et `betaflight` : programmes
+    /// du vol automatique, qui peuvent manquer. N'attend rien : `busy`, puis le premier modèle
+    /// choisi et les listes remplies, ou `DS_WORKSHOP_FILES` si le dossier est illisible.
+    pub open_workshop: unsafe extern "C" fn(
+        data: *const c_char,
+        headless: *const c_char,
+        betaflight: *const c_char,
+        out: *mut *mut DsWorkshop,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    pub workshop_view: unsafe extern "C" fn(w: *const DsWorkshop, out: *mut DsWorkshopView) -> i32,
+    /// Rang dans la liste, moins de `drone_count`. Relire après chaque `done`.
+    pub workshop_drone:
+        unsafe extern "C" fn(w: *const DsWorkshop, index: u32, out: *mut DsWorkshopDrone) -> i32,
+    /// `slot` : `DS_WORKSHOP_PROP`, `MOTOR` ou `BATTERY`. Ne change plus après l'ouverture.
+    pub workshop_part: unsafe extern "C" fn(
+        w: *const DsWorkshop,
+        slot: u32,
+        index: u32,
+        out: *mut DsWorkshopPart,
+    ) -> i32,
+    /// Essai à blanc de ces trois pièces sur ce drone : devient le brouillon, rien n'est écrit.
+    pub workshop_try:
+        unsafe extern "C" fn(w: *mut DsWorkshop, drone: u32, parts: *const [u32; 3]) -> i32,
+    /// `DS_WORKSHOP_KEEP`, `VALIDATE` ou `STOP`. La suite se lit dans `workshop_view`.
+    pub workshop_do: unsafe extern "C" fn(w: *mut DsWorkshop, action: u32) -> i32,
+    /// Abandonne le brouillon. NULL accepté. Attend la demande en cours : pour ne rien figer,
+    /// demander `DS_WORKSHOP_STOP`, puis fermer quand `busy` vaut 0.
+    pub close_workshop: unsafe extern "C" fn(w: *mut DsWorkshop) -> i32,
+    /// `open_library`, plus les drones « local/nom » de l'atelier. `player` : le `data` de
+    /// `open_workshop`, ou NULL. `choose_vehicle` les relit, mais la liste date de l'ouverture :
+    /// rouvrir après l'atelier. Relit chaque drone : hors du fil du jeu s'il y en a beaucoup.
+    pub open_player_library: unsafe extern "C" fn(
+        base: *const c_char,
+        extensions: *const c_char,
+        player: *const c_char,
+        out: *mut *mut DsCatalog,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -527,6 +572,14 @@ static API: DsApi = DsApi {
     reset_world_settings,
     rivals_fly,
     package_roofs,
+    open_workshop,
+    workshop_view,
+    workshop_drone,
+    workshop_part,
+    workshop_try,
+    workshop_do,
+    close_workshop,
+    open_player_library,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -932,7 +985,7 @@ unsafe extern "C" fn open_controls(
 }
 
 /// # Safety
-/// `c` est nul, ou vient de `open_controls` ou de `open_tuner`.
+/// `c` est nul, ou vient de `open_controls`, de `open_tuner` ou de `open_workshop`.
 unsafe fn control<T>(c: *const T, f: impl FnOnce(&T) -> Result<(), Failure>) -> i32 {
     // SAFETY: contrat de la fonction.
     let Some(c) = (unsafe { c.as_ref() }) else {
@@ -1018,6 +1071,75 @@ unsafe extern "C" fn close_tuner(t: *mut DsTuner) -> i32 {
     if !t.is_null() {
         // SAFETY: vient de `open_tuner`, et l'appelant ne s'en sert plus.
         drop(unsafe { Box::from_raw(t) });
+    }
+    DS_OK
+}
+
+unsafe extern "C" fn open_workshop(
+    data: *const c_char,
+    headless: *const c_char,
+    betaflight: *const c_char,
+    out: *mut *mut DsWorkshop,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        open(out, error, error_len, || {
+            let programs = Programs {
+                headless: path(headless)?,
+                betaflight: path(betaflight)?,
+            };
+            DsWorkshop::open(&profiles(data)?, programs)
+        })
+    }
+}
+
+unsafe extern "C" fn workshop_view(w: *const DsWorkshop, out: *mut DsWorkshopView) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(w, |w| put(out, w.view())) }
+}
+
+unsafe extern "C" fn workshop_drone(
+    w: *const DsWorkshop,
+    index: u32,
+    out: *mut DsWorkshopDrone,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(w, |w| put(out, w.drone(index)?)) }
+}
+
+unsafe extern "C" fn workshop_part(
+    w: *const DsWorkshop,
+    slot: u32,
+    index: u32,
+    out: *mut DsWorkshopPart,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(w, |w| put(out, w.part(slot, index)?)) }
+}
+
+unsafe extern "C" fn workshop_try(w: *mut DsWorkshop, drone: u32, parts: *const [u32; 3]) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        control(w, |w| {
+            let parts = parts
+                .as_ref()
+                .ok_or(Failure::Argument("Pièces manquantes"))?;
+            w.attempt(drone, *parts)
+        })
+    }
+}
+
+unsafe extern "C" fn workshop_do(w: *mut DsWorkshop, action: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(w, |w| w.act(action)) }
+}
+
+unsafe extern "C" fn close_workshop(w: *mut DsWorkshop) -> i32 {
+    if !w.is_null() {
+        // SAFETY: vient de `open_workshop`, et l'appelant ne s'en sert plus.
+        drop(unsafe { Box::from_raw(w) });
     }
     DS_OK
 }
@@ -1237,7 +1359,11 @@ unsafe extern "C" fn open_catalog(
     error_len: usize,
 ) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { open(out, error, error_len, || DsCatalog::open(&path(dir)?, None)) }
+    unsafe {
+        open(out, error, error_len, || {
+            DsCatalog::open(&path(dir)?, None, None)
+        })
+    }
 }
 
 unsafe extern "C" fn open_library(
@@ -1247,11 +1373,23 @@ unsafe extern "C" fn open_library(
     error: *mut c_char,
     error_len: usize,
 ) -> i32 {
-    // SAFETY: contrat de l'API ; nul accepté pour `extensions`.
+    // SAFETY: contrat de l'API.
+    unsafe { open_player_library(base, extensions, std::ptr::null(), out, error, error_len) }
+}
+
+unsafe extern "C" fn open_player_library(
+    base: *const c_char,
+    extensions: *const c_char,
+    player: *const c_char,
+    out: *mut *mut DsCatalog,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API ; nul accepté pour `extensions` et `player`.
     unsafe {
         open(out, error, error_len, || {
-            let root = path(extensions).ok();
-            DsCatalog::open(&path(base)?, root.as_deref())
+            let (root, player) = (path(extensions).ok(), path(player).ok());
+            DsCatalog::open(&path(base)?, root.as_deref(), player.as_deref())
         })
     }
 }

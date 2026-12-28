@@ -916,7 +916,8 @@ impl DsSession {
             diameter_m: 2.0 * reach,
             hover_rad_s: (p.body.mass_kg * gravity / (kf * air)).sqrt(),
             can_be_damaged: p.damage.is_some().into(),
-            reserved: 0,
+            cells: p.battery.cells,
+            mass_kg: p.body.mass_kg,
         })
     }
 
@@ -1643,7 +1644,7 @@ mod tests {
     #[test]
     fn each_choice_brings_its_own_settings() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         let mut s = DsSession::new(None);
@@ -1682,7 +1683,7 @@ mod tests {
     #[test]
     fn rivals_feel_the_wind_around_the_same_walls() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         let theirs = drone_runtime::catalog::ContentCatalog::open(&base).unwrap();
@@ -1736,7 +1737,7 @@ mod tests {
     #[test]
     fn the_wind_of_a_map_replaces_the_asked_shelter() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         let load = |s: &mut DsSession, decor: &[u8]| {

@@ -18,6 +18,7 @@
 #         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
+#         scripts/unreal.sh essai-atelier            drone composé dans les menus, volé, batterie changée, revolé ; dossier de joueur d'essai
 #         scripts/unreal.sh essai-mondes             un vol sur Mars puis un sur Titan, choisis dans les menus, et captures
 #         scripts/unreal.sh essai-course             trois adversaires choisis dans le menu, trois tours, classement, revanche ; environ 3 min
 #         scripts/unreal.sh essai-arrivee            le drone d'essai finit une course contre l'ordinateur : place et temps affichés
@@ -118,7 +119,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   compiler)
-    (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build --release -p drone-cabi -p drone-pilot)
+    (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build --release -p drone-cabi -p drone-pilot -p drone-headless)
     # -NoHotReloadFromIDE : sinon échec si un éditeur est ouvert. -NoUBA : pas d'écoute réseau.
     exec steam-run "$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh" DroneSimulEditor Linux Development \
       "-Project=$PROJET" -WaitMutex -NoHotReloadFromIDE -NoUBA
@@ -449,6 +450,31 @@ case "${1:-}" in
     [ "$(roses 1)" = 0 ] && [ "$(roses 2)" -gt 20 ] || { echo "ÉCHEC : fantôme invisible, voir $J/second/vol-2.png" >&2; exit 1; }
     tour troisieme rafales 3
     [ -z "$(venu_d_ailleurs troisieme)" ] || { echo "ÉCHEC : le record du temps calme sert dans les rafales" >&2; exit 1; }
+    ;;
+  essai-atelier)
+    J="$RACINE/travail/unreal-atelier"
+    preparer
+    mkdir -p "$RACINE/travail/captures"
+    rm -rf "$J/config"
+    # Hors du dépôt, sinon l'atelier refuse ; la marque dit aux essais que ce n'est pas le joueur.
+    mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+    HORS="$(mktemp -d -p "${XDG_CACHE_HOME:-$HOME/.cache}" drone-simul.XXXXXX)"
+    trap 'rm -rf "$HORS"' EXIT
+    mkdir "$HORS/donnees"
+    touch "$HORS/donnees/.essai-drone-simul"
+    # atelier ESSAI [options] : sans réglage ni drone du pilote, ni lus ni changés.
+    atelier() {
+      XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$HORS/donnees" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${COMMUN[@]}" "${@:2}" \
+        "-ExecCmds=Automation RunTests $1;Quit" -abslog="$J/$1-ue.txt" >"$J/$1.txt" 2>&1 || true
+      grep -ahoE 'DRONESIM_(ATELIER|DRONE|MASSE|ECHEC|CATALOGUE).*|DRONEUI_ATELIER.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
+      grep -aq "Result={Success}.*{${1#*.}}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
+    }
+    atelier DroneAtelier.Montage -nosound -nullrhi "-DroneProfil=$HORS/profil"
+    atelier DroneUiJeu.Atelier -RenderOffscreen -windowed -ResX=1920 -ResY=1080
+    # Le même drone deux fois, jamais le premier montage au second vol.
+    grep -ao 'DRONESIM_DRONE choix=[^ ]*' "$J/DroneUiJeu.Atelier.txt" | sort | uniq -c | awk '{ n = $1; id = $3 } END { exit !(NR == 1 && n == 2 && id ~ /=local\//) }' &&
+      grep -aoE 'DRONESIM_MASSE g=[0-9]+' "$J/DroneUiJeu.Atelier.txt" | awk -F= '{ m[NR] = $2 } END { exit !(NR == 2 && m[1] != m[2]) }' ||
+      { echo "ÉCHEC : le second vol n'a pas le second montage, voir $J/DroneUiJeu.Atelier.txt" >&2; exit 1; }
     ;;
   essai-recommencer)
     J="$RACINE/travail/unreal-recommencer"

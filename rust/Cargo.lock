@@ -248,8 +248,10 @@ dependencies = [
  "drone-radio",
  "drone-rules",
  "drone-runtime",
+ "drone-spec",
  "dscol",
  "glam",
+ "hangar-core",
  "map-format",
  "weather",
 ]
@@ -765,6 +767,21 @@ dependencies = [
 name = "hangar-cli"
 version = "0.1.0"
 dependencies = [
+ "content-id",
+ "drone-calc",
+ "drone-params",
+ "drone-spec",
+ "hangar-core",
+ "mcp-stdio",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "hangar-core"
+version = "0.1.0"
+dependencies = [
  "blake3",
  "content-id",
  "doc-store",
@@ -774,8 +791,6 @@ dependencies = [
  "drone-power",
  "drone-spec",
  "libc",
- "mcp-stdio",
- "schemars",
  "serde",
  "serde_json",
 ]

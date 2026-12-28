@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn records_are_asked_with_the_wind_of_the_map() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         for (map, weather, expected) in [
@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn a_closed_room_has_no_wind_and_a_ruin_has_some() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         for (id, windy) in [("piece", false), ("bando", true)] {

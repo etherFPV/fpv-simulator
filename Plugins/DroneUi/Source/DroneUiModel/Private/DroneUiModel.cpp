@@ -89,6 +89,8 @@ void FDroneUiModel::Refresh()
 		const FDroneUiContent* One = Find(Row);
 		Lists.Append({ All.Num(), All.IndexOfByKey(One), One ? (int32)One->State : -1 });
 	}
+	// Relu après l'atelier : même drone, autre montage.
+	Lists.Append({ FMath::RoundToInt32(1000 * Drone().Mass), Drone().Cells, (int32)Drone().bCheckFailed });
 	if (Lists != Seen)
 	{
 		Seen = MoveTemp(Lists);
@@ -619,6 +621,9 @@ void FDroneUiModel::Accept()
 		case EDroneUiEntry::Extensions:
 			OpenExtensions();
 			break;
+		case EDroneUiEntry::Workshop:
+			OpenMore(EDroneUiScreen::Workshop);
+			break;
 		case EDroneUiEntry::Quit:
 			Backend->Quit();
 			break;
@@ -731,6 +736,11 @@ void FDroneUiModel::Back()
 			Wanted = BeforeWanted;
 			Axis = BeforeAxis;
 		}
+		else if (Current == EDroneUiScreen::Workshop)
+		{
+			bShopAsk |= !(Drawn == BeforeDrawn);
+			Drawn = BeforeDrawn;
+		}
 	}
 	else if (IsMore())
 	{
@@ -761,6 +771,7 @@ void FDroneUiModel::Open(EDroneUiScreen Screen)
 	}
 	Release();
 	KeepTuner(IsDeep() && Screen != EDroneUiScreen::Problems);
+	KeepShop(IsShop());
 	if (Screen == EDroneUiScreen::Pause || Screen == EDroneUiScreen::Settings)
 	{
 		Chosen[(int32)Screen] = 0;
@@ -991,7 +1002,13 @@ FString FDroneUiModel::Title() const
 
 FString FDroneUiModel::Banner() const
 {
-	return bUnsaved ? Texts.Get(TEXT("reglages.perdus")) : Backend->IsDemo() ? Texts.Get(TEXT("commun.demo")) : FString();
+	const FString Demo = Backend->IsDemo() ? Texts.Get(TEXT("commun.demo")) : FString();
+	if (IsShop())
+	{
+		// Aucun état de l'atelier ne cache cette mention, pas même « vérifié ».
+		return Texts.Get(TEXT("atelier.non_cale")) + (Demo.IsEmpty() ? FString() : TEXT(" · ") + Demo);
+	}
+	return bUnsaved ? Texts.Get(TEXT("reglages.perdus")) : Demo;
 }
 
 FString FDroneUiModel::Subtitle() const
@@ -1027,7 +1044,7 @@ FString FDroneUiModel::Subtitle() const
 	}
 	if (Current == EDroneUiScreen::PreFlight)
 	{
-		return Texts.Get(TEXT("vol.sous_titre"));
+		return Texts.Get(Drone().bCheckFailed ? TEXT("vol.verification_ratee") : TEXT("vol.sous_titre"));
 	}
 	if (Current == EDroneUiScreen::Settings)
 	{
@@ -1094,7 +1111,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 		if (!All.Num() && !bContent)
 		{
 			Row.Value = Current == EDroneUiScreen::PreFlight ? FString() : MoreValue(i);
-			Row.Count = HoldEnd && i == Selected() ? Texts.Get(TEXT("commun.tenu")) : FString();
+			Row.Count = HoldEnd && i == Selected() ? Texts.Get(TEXT("commun.tenu")) : Current == EDroneUiScreen::Details && i < RowCount() - 1 ? ShopSource() : FString();
 			continue;
 		}
 		const int32 At = Rank(i);
@@ -1104,7 +1121,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 		}
 		else if (IsMore())
 		{
-			Row.Value = Texts.Get(IsDeep() ? TEXT("rates.force.perso") : TEXT("commandes.absent"));
+			Row.Value = Texts.Get(IsDeep() ? TEXT("rates.force.perso") : IsShop() ? TEXT("atelier.piece.inconnue") : TEXT("commandes.absent"));
 		}
 		else
 		{
@@ -1139,6 +1156,10 @@ TArray<FDroneUiModel::FPair> FDroneUiModel::Status() const
 
 FString FDroneUiModel::Effect() const
 {
+	if (IsShop())
+	{
+		return ShopEffect();
+	}
 	if (Current != EDroneUiScreen::PreFlight)
 	{
 		return {};
