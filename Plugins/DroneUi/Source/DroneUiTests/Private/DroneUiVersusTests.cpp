@@ -33,6 +33,19 @@ bool FDroneUiVersusTest::RunTest(const FString&)
 	Play({ Right });
 	TestTrue(TEXT("sans record, et dit"), M.Rows()[4].Value.Contains(TEXT("2 × bon")) && M.Verdict().Name == TEXT("Course"));
 
+	// Dit avant le vol, avec les cartes ou les drones qui conviennent ; les autres modes restent possibles.
+	Fake->Untraced = { M.Choice().Map };
+	TestTrue(TEXT("carte sans tracé"), M.Verdict().Detail == TEXT("L’ordinateur ne connaît pas cette carte. Choisis : Bando."));
+	Fake->Untraced = { M.Choice().Drone };
+	const FDroneUiDrone First = Fake->FakeDrones[0];
+	FDroneUiDrone& Other = Fake->FakeDrones.Add_GetRef(First);
+	Other.Id = TEXT("etherfpv.demo/autre");
+	Other.Name = TEXT("Autre");
+	TestTrue(TEXT("drone sans tracé"), M.Verdict().Detail == TEXT("L’ordinateur ne vole pas avec ce drone. Choisis : Autre."));
+	Fake->Untraced = { Fake->FakeMaps[0].Id, Fake->FakeMaps[1].Id };
+	TestTrue(TEXT("aucun tracé"), M.Verdict().Detail.Contains(TEXT("aucune carte")));
+	Fake->Untraced.Reset();
+
 	FDroneUiPrefs Read;
 	TestTrue(TEXT("retrouvé au lancement suivant"), Read.Read(M.Prefs().Write()) && Read.Choice == M.Choice());
 	for (const TCHAR* Bad : { TEXT("rivals = \"4\""), TEXT("rivals = \"0\""), TEXT("level = \"expert\"") })
@@ -56,6 +69,10 @@ bool FDroneUiVersusTest::RunTest(const FString&)
 	Fake->bAskPause = true;
 	M.Tick(300);
 	TestTrue(TEXT("pause"), M.Screen() == EDroneUiScreen::Pause && M.Rows()[1].Label == TEXT("Revanche"));
+	Fake->Stuck = FDroneUiMessage{ TEXT("pause.manette"), {} };
+	M.Tick(301);
+	TestTrue(TEXT("même mot que le bouton"), M.Subtitle().Contains(TEXT("Manette débranchée : Revanche ou Quitter")));
+	Fake->Stuck.Reset();
 	Play({ Down, Accept });
 	TestTrue(TEXT("revanche demandée"), M.IsLoading() && Fake->Flights == 2 && Fake->Flown == M.Choice() && Fake->Flown.Rivals == 2);
 	Load();

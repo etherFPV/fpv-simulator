@@ -65,7 +65,7 @@ struct FDroneFlightView
 	FString Look;
 	/** Style manga ; sinon, réaliste. */
 	bool bManga = false;
-	/** Leçon : consignes et conseils en anglais ; sinon, en français. */
+	/** Leçon et course : textes en anglais ; sinon, en français. */
 	bool bEnglish = false;
 };
 
@@ -119,6 +119,8 @@ public:
 	virtual bool HasBetaflight() const = 0;
 	/** Le programme des adversaires est présent. */
 	virtual bool HasRivals() const { return false; }
+	/** L'ordinateur a un tracé de cette carte pour ce drone. Ne lit rien sur le disque. */
+	virtual bool RivalsFly(const FString& Map, const FString& Drone) const { return false; }
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
 	/** Records et extensions du joueur. */

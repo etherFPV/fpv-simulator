@@ -188,6 +188,8 @@ private:
 	/** Problème du contenu choisi, ou vide. */
 	TOptional<FDroneUiMessage> Problem(EDroneUiRow Row) const;
 	FDroneUiVerdict Judge() const;
+	/** Pourquoi l'ordinateur ne peut pas voler ces choix, avec ceux qui conviennent. */
+	TOptional<FDroneUiMessage> NoRivals() const;
 	/** Rang de la valeur choisie, ou INDEX_NONE. */
 	int32 Rank(int32 Row) const;
 	void SetRank(int32 Row, int32 Rank);

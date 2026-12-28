@@ -568,6 +568,20 @@ impl ContentCatalog {
             .map_err(|e| refused(id, e))
     }
 
+    /// Vrai si le manifeste cite un tracé de cette carte pour ce drone. Ne lit aucun fichier :
+    /// [`Self::trace`] contrôle le tracé au départ.
+    pub fn lists_trace(&self, id: &ContentId, drone: &ContentId) -> bool {
+        let Ok(path) = self.find(id, MAP) else {
+            return false;
+        };
+        let Some(stem) = path.strip_suffix(".dsmap") else {
+            return false;
+        };
+        let (folder, version) = stem.rsplit_once('/').unwrap_or(("", stem));
+        let name = Trace::file_name(version, drone);
+        self.files.contains_key(&format!("{folder}/{name}"))
+    }
+
     pub fn weather(&self, id: &ContentId) -> Result<Scenario, CatalogError> {
         let text = self.small_file(id, WEATHER)?;
         let scenario = Scenario::from_toml(&text).map_err(|e| refused(id, e))?;

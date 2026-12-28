@@ -206,7 +206,43 @@ FDroneUiVerdict FDroneUiModel::Judge() const
 			return { FDroneUiVerdict::EKind::Refused, *Why };
 		}
 	}
-	return Backend->Check(Pilot.Choice);
+	const FDroneUiVerdict Verdict = Backend->Check(Pilot.Choice);
+	if (Verdict.Kind == FDroneUiVerdict::EKind::Versus)
+	{
+		if (const TOptional<FDroneUiMessage> Why = NoRivals())
+		{
+			return { FDroneUiVerdict::EKind::Refused, *Why };
+		}
+	}
+	return Verdict;
+}
+
+TOptional<FDroneUiMessage> FDroneUiModel::NoRivals() const
+{
+	const FDroneUiChoice& Choice = Pilot.Choice;
+	if (Backend->RivalsFly(Choice.Map, Choice.Drone))
+	{
+		return {};
+	}
+	auto Known = [this](EDroneUiRow Row, auto Fits)
+	{
+		TArray<FString> Names;
+		for (const FDroneUiContent* One : Contents(Row))
+		{
+			if (One->State == EDroneUiContent::Available && Fits(One->Id))
+			{
+				Names.Add(NameOf(*One));
+			}
+		}
+		return FString::Join(Names, TEXT(", "));
+	};
+	auto MapsFor = [&](const FString& Drone) { return Known(EDroneUiRow::Map, [&](const FString& Map) { return Backend->RivalsFly(Map, Drone); }); };
+	if (const FString Maps = MapsFor(Choice.Drone); !Maps.IsEmpty())
+	{
+		return FDroneUiMessage{ TEXT("refus.course.carte"), { { TEXT("cartes"), Maps } } };
+	}
+	const FString Drones = Known(EDroneUiRow::Drone, [&](const FString& Drone) { return !MapsFor(Drone).IsEmpty(); });
+	return Drones.IsEmpty() ? FDroneUiMessage{ TEXT("refus.course.aucun"), {} } : FDroneUiMessage{ TEXT("refus.course.drone"), { { TEXT("drones"), Drones } } };
 }
 
 int32 FDroneUiModel::RowCount() const
@@ -937,7 +973,9 @@ FString FDroneUiModel::Subtitle() const
 	}
 	if (Current == EDroneUiScreen::Pause)
 	{
-		const FString Why = Stuck ? Texts.Get(Stuck->Key, Stuck->Values) + TEXT("\n") : FString();
+		// Le même mot que le bouton du dessous.
+		const bool bRematch = Stuck && Stuck->Key == TEXT("pause.manette") && Pilot.Choice.Mode == EDroneUiMode::Versus;
+		const FString Why = Stuck ? Texts.Get(bRematch ? FString(TEXT("pause.manette.revanche")) : Stuck->Key, Stuck->Values) + TEXT("\n") : FString();
 		return Why + Texts.Get(TEXT("pause.sous_titre"), { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) }, { TEXT("meteo"), NameOr(EDroneUiRow::Weather) } });
 	}
 	if (Notice)

@@ -115,6 +115,9 @@
 	"refus.reglage": "Un réglage de Betaflight empêche le vol.",
 	"refus.portiques": "Cette carte n’a pas de portique : choisis le vol libre.",
 	"refus.parcours": "Cette carte n’a pas de parcours à chronométrer : choisis le vol libre.",
+	"refus.course.carte": "L’ordinateur ne connaît pas cette carte. Choisis : {cartes}.",
+	"refus.course.drone": "L’ordinateur ne vole pas avec ce drone. Choisis : {drones}.",
+	"refus.course.aucun": "L’ordinateur ne connaît aucune carte : choisis un autre mode.",
 	"refus.liste": "Il manque une carte ou un drone.",
 
 	"demo.fin": "Le vol n’est pas encore relié aux menus.",
@@ -170,6 +173,7 @@
 	"pause.titre": "Pause",
 	"pause.sous_titre": "{carte}, {drone}, météo : {meteo}",
 	"pause.manette": "Manette débranchée : Réapparaître ou Quitter",
+	"pause.manette.revanche": "Manette débranchée : Revanche ou Quitter",
 	"pause.reprendre": "Reprendre",
 	"pause.reapparaitre": "Réapparaître",
 	"pause.revanche": "Revanche",
