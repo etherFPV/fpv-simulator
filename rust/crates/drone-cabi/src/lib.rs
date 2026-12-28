@@ -211,7 +211,7 @@ pub struct DsApi {
     pub open_profile:
         unsafe extern "C" fn(s: *mut DsSession, root: *const c_char, id: *const c_char) -> i32,
     /// Records à battre pour ces choix : quatre au plus, un par pilotage qui en a. Sans session,
-    /// depuis tout thread, même pendant un vol. Relit la carte et tout le profil : attend le
+    /// depuis tout thread, même pendant un vol. Ne crée aucun dossier. Relit la carte et tout le profil : attend le
     /// disque. Avec `DS_OK`, `error` reçoit les notes du profil, comme une fiche illisible.
     pub records_get: unsafe extern "C" fn(
         c: *const DsCatalog,
@@ -412,6 +412,19 @@ unsafe fn word<'a>(p: *const c_char, missing: &'static str) -> Result<&'a [u8], 
     Ok(unsafe { CStr::from_ptr(p) }.to_bytes())
 }
 
+/// Dossier des profils. Vide, il désignerait le dossier de travail du jeu.
+///
+/// # Safety
+/// `p` est nul ou désigne une chaîne C.
+unsafe fn profiles(p: *const c_char) -> Result<PathBuf, Failure> {
+    // SAFETY: contrat de la fonction.
+    let root = unsafe { path(p) }?;
+    if root.as_os_str().is_empty() {
+        return Err(Failure::Argument("Chemin vide"));
+    }
+    Ok(root)
+}
+
 unsafe extern "C" fn open_profile(
     s: *mut DsSession,
     root: *const c_char,
@@ -420,7 +433,7 @@ unsafe extern "C" fn open_profile(
     // SAFETY: contrat de l'API.
     unsafe {
         with(s, 0, |s| {
-            s.open_profile(path(root)?, word(id, "Profil manquant")?)
+            s.open_profile(profiles(root)?, word(id, "Profil manquant")?)
         })
     }
 }
@@ -445,7 +458,7 @@ unsafe extern "C" fn records_get(
             let q = query
                 .as_ref()
                 .ok_or(Failure::Argument("Question manquante"))?;
-            let root = path(root)?;
+            let root = profiles(root)?;
             let id = String::from_utf8_lossy(word(id, "Profil manquant")?);
             let query = records::Query {
                 mode: word(q.mode, "Mode manquant")?,

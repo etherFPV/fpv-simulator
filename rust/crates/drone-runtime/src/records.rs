@@ -53,6 +53,8 @@ pub enum Saving {
 #[derive(Clone, Debug, Default)]
 pub struct RecordView {
     pub saving: Saving,
+    /// Départ et pilotage du tour auquel répondent les champs suivants.
+    pub flown: Option<(u64, Flight, Device)>,
     pub lap: Option<Arc<Record>>,
     pub three_laps: Option<Arc<Record>>,
     pub ghost: Option<Arc<Ghost>>,
@@ -96,6 +98,10 @@ pub fn best_times(
     id: &str,
     choice: Choice,
 ) -> Result<(Vec<BestTimes>, Vec<String>), ProfileError> {
+    // Lire ne crée rien.
+    if !Profile::exists(root, id)? {
+        return Ok((vec![], vec![]));
+    }
     let (profile, notices) = Profile::open(root, id)?;
     let keys = Keys::new(&choice.map, choice.mode.rules_blake3(), choice.params);
     let set = Set {
@@ -603,6 +609,7 @@ impl Keeper {
         self.shown = name;
         let mut why = None;
         let mut view = lock(&self.shared.view);
+        view.flown = Some((lap.at_ns, lap.flight, lap.device));
         (view.lap, view.three_laps) = (one, three_laps);
         if let Some(read) = read {
             view.ghost = read.unwrap_or_else(|e| {

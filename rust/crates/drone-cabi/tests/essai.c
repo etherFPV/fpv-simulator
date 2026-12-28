@@ -448,6 +448,7 @@ static void modes(const char *base) {
   refuse_mode(api->game_command(s, DS_COMMAND_RESTART), DS_ERROR_STATE, "pas commencé");
   refuse_mode(api->game_command(s, 2), DS_ERROR_ARGUMENT, "inconnue");
   refuse_mode(api->open_profile(s, NULL, "essai"), DS_ERROR_ARGUMENT, "Chemin");
+  refuse_mode(api->open_profile(s, "", "essai"), DS_ERROR_ARGUMENT, "Chemin");
   refuse_mode(api->open_profile(s, "/tmp", NULL), DS_ERROR_ARGUMENT, "Profil");
   refuse_mode(api->open_profile(s, "/tmp", "../ailleurs"), DS_ERROR_FAILED, "ailleurs");
   VERIFIER(api->unranked_reasons(0, raisons, sizeof raisons) == 0 && !raisons[0]);
@@ -479,16 +480,19 @@ static const DsRecordQuery ALLER_RETOUR = {
     .mode = "contre-la-montre", .map = "anneau-10", .drone = "5inch-6s", .weather = "calme"};
 
 static void records_absents(const char *base) {
-  char racine[] = "/tmp/essai-profil-XXXXXX", ordre[64];
+  char racine[] = "/tmp/essai-profil-XXXXXX";
   DsCatalog *c;
   DsRecord r[4];
   uint32_t n;
   VERIFIER(mkdtemp(racine) && api->open_catalog(base, &c, NULL, 0) == DS_OK);
   DsRecordQuery q = ALLER_RETOUR;
   VERIFIER(records(c, racine, &q, r) == 0);
+  VERIFIER(rmdir(racine) == 0); /* lire n'a rien créé */
+  VERIFIER(records(c, racine, &q, r) == 0 && access(racine, F_OK) != 0);
   refuse_records(NULL, racine, &q, DS_ERROR_ARGUMENT, "Catalogue");
   refuse_records(c, NULL, &q, DS_ERROR_ARGUMENT, "Chemin");
-  refuse_records(c, "/proc/absent", &q, DS_ERROR_FAILED, "/proc/absent");
+  refuse_records(c, "", &q, DS_ERROR_ARGUMENT, "Chemin");
+  refuse_records(c, "/dev/null", &q, DS_ERROR_FAILED, "/dev/null");
   refuse_records(c, racine, NULL, DS_ERROR_ARGUMENT, "Question");
   VERIFIER(api->records_get(c, racine, "essai", &q, NULL, &n, NULL, 0) == DS_ERROR_ARGUMENT);
   VERIFIER(api->records_get(c, racine, "essai", &q, r, NULL, NULL, 0) == DS_ERROR_ARGUMENT);
@@ -499,8 +503,6 @@ static void records_absents(const char *base) {
   q = ALLER_RETOUR, q.weather = "brise", q.shelter = 2;
   refuse_records(c, racine, &q, DS_ERROR_FAILED, "shelter");
   VERIFIER(api->close_catalog(c) == DS_OK);
-  snprintf(ordre, sizeof ordre, "rm -r '%s'", racine);
-  VERIFIER(system(ordre) == 0);
 }
 
 /* Copie de la base, abîmée après puis avant l'ouverture. */
@@ -673,6 +675,7 @@ static void vol(const char *base, char **a) {
 
 static uint32_t dernier_record; /* bits 1 et 2 : tour, trois tours */
 static double temps_record;
+static int vent; /* vol dans la brise, graine 77, abri 0,5 : non classé */
 static int fantomes; /* poses vues au dernier vol */
 static void evenements_records(void) {
   DsEvent e[8];
@@ -686,7 +689,7 @@ static void evenements_records(void) {
       VERIFIER(e[i].object != DS_RECORD_NOTE);
       dernier_record |= 1u << e[i].object;
       if (e[i].object == DS_RECORD_LAP) temps_record = e[i].data[0];
-      VERIFIER(e[i].data[1] == 1); /* classé */
+      VERIFIER(e[i].data[1] == !vent); /* classé */
     }
   } while (n == 8);
 }
@@ -706,6 +709,8 @@ static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine,
   for (vus = 0; !VU(DS_EVENT_REQUEST_DONE); dormir(0.01)) evenements_records();
   VERIFIER(api->load_mode(s, c, "contre-la-montre") == DS_OK);
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_TEST_RADIO) == DS_OK);
+  const uint64_t graine = 77;
+  if (vent) VERIFIER(api->load_weather(s, c, "brise", &graine, 0.5) == DS_OK);
   if (racine) VERIFIER(api->open_profile(s, racine, "essai") == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
@@ -799,6 +804,20 @@ static void profil_rouvert(const char *base, char **a) {
   VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 1);
   VERIFIER(r[0].lap_ns == (g.last_lap_ns < avant ? g.last_lap_ns : avant) && r[0].three_ns == trois);
   VERIFIER(g.delta_ns == (int64_t)(g.last_lap_ns - avant));
+
+  /* La graine et l'abri de la météo séparent les records. */
+  vent = 1;
+  g = voler_tours(c, a, racine, 1);
+  vent = 0;
+  const uint64_t graine = 77, autre = 78;
+  q = ALLER_RETOUR, q.weather = "brise", q.seed = &graine, q.shelter = 0.5;
+  VERIFIER(records(c, racine, &q, r) == 1 && r[0].lap_ns == g.last_lap_ns && !r[0].ranked);
+  q.seed = &autre;
+  VERIFIER(records(c, racine, &q, r) == 0);
+  q.seed = NULL;
+  VERIFIER(records(c, racine, &q, r) == 0);
+  q.seed = &graine, q.shelter = 0;
+  VERIFIER(records(c, racine, &q, r) == 0);
   VERIFIER(api->close_catalog(c) == DS_OK);
   snprintf(ordre, sizeof ordre, "rm -r '%s'", racine);
   VERIFIER(system(ordre) == 0);

@@ -302,7 +302,7 @@ int32_t (*records_get)(const DsCatalog *c, const char *root, const char *id, con
 
 **Fait** : le thread `profil` est dans `drone-runtime/src/records.rs` ; `drone-cabi/src/records.rs` ne fait que lire hors session. API C 11.
 - `DsRecordQuery` porte aussi la graine et l'abri : ils séparent les records, et le jeu met l'abri à 1 dans une carte d'intérieur.
-- L'écart à chaque portique se compare au plus rapide du record et du meilleur tour de la session, choisi au premier portique du tour.
+- L'écart à chaque portique se compare au plus rapide du record et du meilleur tour de la session, volé de la même façon. Si le pilotage change en plein tour, l'écart montré est vidé jusqu'au portique suivant, puis vise le record du nouveau pilotage.
 - L'essai boucle un aller-retour de 4 m (`tests/aller-retour.json`) mis dans une copie du catalogue.
 - Limite : `load_map` ne reçoit pas le nom de la carte ; il manque dans les étiquettes du record, son empreinte y est.
 Commande : `scripts/verifier.sh complet`, coût et cadence compris.

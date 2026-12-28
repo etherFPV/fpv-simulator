@@ -1166,7 +1166,7 @@ typedef struct DsApi {
   int32_t (*open_profile)(struct DsSession *s, const char *root, const char *id);
   /*
    Records à battre pour ces choix : quatre au plus, un par pilotage qui en a. Sans session,
-   depuis tout thread, même pendant un vol. Relit la carte et tout le profil : attend le
+   depuis tout thread, même pendant un vol. Ne crée aucun dossier. Relit la carte et tout le profil : attend le
    disque. Avec `DS_OK`, `error` reçoit les notes du profil, comme une fiche illisible.
    */
   int32_t (*records_get)(const struct DsCatalog *c,

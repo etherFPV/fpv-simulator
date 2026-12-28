@@ -1,6 +1,6 @@
 //! La session vue par l'appelant : préparation, vol, événements.
 use crate::catalog::{self, DsCatalog};
-use crate::game::{Board, describe};
+use crate::game::{Aim, Board, describe};
 use crate::input::Input;
 use crate::types::*;
 use drone_bf_link::{Priority, SitlPaths};
@@ -596,7 +596,15 @@ impl DsSession {
         self.events.extend(radio);
         if let Some(f) = &mut self.flight {
             let board = &mut self.board;
-            board.known(f.records().and_then(|r| r.lap));
+            let records = f.records().unwrap_or_default();
+            let record = records.flown.zip(records.lap);
+            let record = record.map(|((at_ns, flight, device), r)| {
+                let style = (flight, device);
+                (Aim { at_ns, style }, r)
+            });
+            let now = f.snapshot().game;
+            let now = now.and_then(|v| v.lap_start_ns.zip(v.lap_flown));
+            board.known(now.map(|(at_ns, style)| Aim { at_ns, style }), record);
             let new = f.poll_events();
             let lost = std::mem::replace(&mut self.events_lost, f.stats().events_lost);
             let lost = lost != self.events_lost;
@@ -613,7 +621,8 @@ impl DsSession {
             if lost {
                 board.lost();
             }
-            self.events.extend(f.poll_records().into_iter().map(record));
+            self.events
+                .extend(f.poll_records().into_iter().map(announce));
         }
         let n = max.min(self.events.len());
         self.events.drain(..n)
@@ -760,7 +769,7 @@ pub fn damage_level(level: u32) -> Result<Level, Failure> {
 }
 
 /// Le dernier record battu arrive par l'état du jeu ; ici, pour l'annoncer.
-fn record(news: RecordNews) -> DsEvent {
+fn announce(news: RecordNews) -> DsEvent {
     match news {
         RecordNews::Note(why) => event(0, DS_EVENT_RECORD, DS_RECORD_NOTE.into(), &why),
         RecordNews::Beaten { what, ns, ranked } => {

@@ -72,6 +72,14 @@ impl Loaded {
 }
 
 impl Profile {
+    /// Faux seulement si rien n'est là : un dossier illisible existe.
+    pub fn exists(root: &Path, id: &str) -> Result<bool, ProfileError> {
+        content_id::check_part(id).map_err(ProfileError::Id)?;
+        let dir = root.join("profiles").join(id);
+        let found = fs::symlink_metadata(dir);
+        Ok(!found.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound))
+    }
+
     /// Ouvre `<root>/profiles/<id>/`, créé au besoin. Une fiche illisible n'empêche pas de lire
     /// les autres : les notes disent lesquelles, et leurs fichiers restent en place.
     pub fn open(root: &Path, id: &str) -> Result<(Self, Vec<Notice>), ProfileError> {
