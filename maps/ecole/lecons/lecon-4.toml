@@ -10,7 +10,7 @@ id = "lecon-4"
 kind = "lesson"
 ranked = false
 requires = ["lecon-3"]
-text = { fr = "Vole sur 100 m sans monter ni descendre.", en = "Fly 100 m without climbing or sinking." }
+text = { fr = "Vole tout droit sur 100 m en restant près de 3 m de haut.", en = "Fly straight for 100 m, staying close to 3 m high." }
 
 [setup]
 world = "etherfpv.base/terre"
@@ -41,12 +41,12 @@ text = { fr = "Monte à 3 m et restes-y une seconde.", en = "Climb to 3 m and st
 success = [{ measure = "height_m", min = 2.5, max = 3.5, for_s = 1.0 }]   # supposé
 
 [[step]]
-text = { fr = "Avance de 50 m et reviens à 3 m de haut.", en = "Fly 50 m forward and come back to 3 m high." }
+text = { fr = "Avance tout droit de 50 m et reviens à 3 m de haut.", en = "Fly 50 m straight ahead and come back to 3 m high." }
 success = [{ measure = "inside", target = "moitie" }]   # supposé
 fail = [{ measure = "height_m", max = 1.5 }, { measure = "height_m", min = 4.5 }]   # supposé
 
 [[step]]
-text = { fr = "Va jusqu'à 100 m, entre 2 et 4 m de haut.", en = "Go on to 100 m, between 2 and 4 m high." }
+text = { fr = "Va tout droit jusqu'à 100 m, entre 2 et 4 m de haut.", en = "Go straight on to 100 m, between 2 and 4 m high." }
 success = [{ measure = "inside", target = "arrivee" }]   # supposé
 fail = [{ measure = "height_m", max = 2.0 }, { measure = "height_m", min = 4.0 }]   # supposé
 

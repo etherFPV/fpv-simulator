@@ -7,6 +7,10 @@ use serde_json::Value;
 
 /// Rend le code de sortie.
 pub fn run(o: Options) -> Result<u8, String> {
+    if o.weather.is_some() {
+        // Le vent penche le drone : un drone sain y serait refusé.
+        return Err("complet : se vole sans vent, retirer --meteo".into());
+    }
     let p = params(&o)?;
     println!("Batterie : {}", o.part);
     let failures = match o.part.as_str() {
