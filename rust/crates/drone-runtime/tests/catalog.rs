@@ -407,7 +407,7 @@ fn an_oversized_extension_is_refused_when_opened() {
         let one = |k| {
             let zeros = "0".repeat(64);
             format!(
-                "\n[[file]]\npath=\"x{k}\"\nbytes={bytes}\nblake3=\"b3:{zeros}\"\norigin=\"e\"\nlicense=\"e\"\n"
+                "\n[[file]]\npath=\"x{k}.txt\"\nbytes={bytes}\nblake3=\"b3:{zeros}\"\norigin=\"e\"\nlicense=\"e\"\n"
             )
         };
         good.clone() + &(0..count).map(one).collect::<String>()

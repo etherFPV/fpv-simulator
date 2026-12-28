@@ -1,6 +1,6 @@
 //! Commande `extension` : fait une archive, l'installe ou la retire, comme le fera le menu.
 use drone_install::{
-    Keys, Library, Outcome, Status, clean, install, message, pack, remove, restore,
+    Keys, Library, Outcome, Status, clean, inspect, install, message, pack, remove, restore,
 };
 use std::fs;
 use std::io::Write;
@@ -29,7 +29,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
         }
         ["faire", dir, out] => pack(Path::new(dir), Path::new(out)),
         ["installer", archive, root] => {
-            install(Path::new(archive), Path::new(root), &keys).map(|done| match done {
+            let archive = Path::new(archive);
+            let shown = inspect(archive, &keys);
+            let done = shown.and_then(|o| install(archive, Path::new(root), &keys, o.manifest));
+            done.map(|done| match done {
                 Outcome::Installed(id, version) => println!("{id} {version} installée"),
                 Outcome::Already => println!("Déjà installée"),
             })

@@ -65,6 +65,10 @@ impl Keys {
 
     /// Réussit si une clé connue et non révoquée a signé ce manifeste.
     pub(crate) fn check(&self, manifest: &[u8], signature: &[u8]) -> Result<(), InstallError> {
+        if self.0.is_empty() {
+            let why = "ce jeu a été compilé sans clé, il n'accepte aucune extension signée";
+            return Err(InstallError::Untrusted(why.into()));
+        }
         let bytes: &[u8; SIGNATURE_LEN] = signature
             .try_into()
             .map_err(|_| InstallError::Untrusted(format!("{SIGNATURE_LEN} octets attendus")))?;

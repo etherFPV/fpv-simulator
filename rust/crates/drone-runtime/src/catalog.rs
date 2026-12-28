@@ -30,6 +30,11 @@ const MAX_TOTAL: u64 = 4 << 30;
 const MAX_FILE: u64 = 512 << 20;
 const MAX_MANIFEST: u64 = 4 << 20;
 const MAX_PATH: usize = 200;
+/// Un manifeste de quelques Mio ne doit pas faire créer des millions de dossiers.
+const MAX_DEPTH: usize = 8;
+const MAX_FOLDERS: usize = 2_000;
+/// Des données seulement, même signées : ni programme, ni contenu d'Unreal.
+const FILE_TYPES: [&str; 5] = [".toml", ".json", ".txt", ".md", ".dscol"];
 /// Fiche ou réglages d'un drone.
 const MAX_DRONE_FILE: u64 = 1 << 20;
 /// Météo, mode de jeu ou monde : un seul fichier.
@@ -127,8 +132,7 @@ impl fmt::Display for CatalogError {
 impl std::error::Error for CatalogError {}
 
 fn bad(reason: impl ToString) -> CatalogError {
-    // L'erreur de lecture cite la ligne fautive, parfois énorme.
-    CatalogError::Manifest(reason.to_string().chars().take(500).collect())
+    CatalogError::Manifest(content_id::excerpt(reason.to_string(), 500))
 }
 
 fn io(path: &Path) -> impl Fn(std::io::Error) -> CatalogError {
@@ -236,6 +240,10 @@ impl Manifest {
         names.add(SIGNATURE)?;
         for f in self.file {
             check_path(&f.path)?;
+            if !FILE_TYPES.iter().any(|end| f.path.ends_with(end)) {
+                let types = FILE_TYPES.join(", ");
+                return Err(bad(format!("{} : seuls {types} sont permis", f.path)));
+            }
             names.add(&f.path)?;
             filled(&f.origin, &format!("{} : origin", f.path))?;
             filled(&f.license, &format!("{} : license", f.path))?;
@@ -332,7 +340,8 @@ fn check_path(path: &str) -> Result<(), CatalogError> {
     let allowed = |b: u8| (b.is_ascii_graphic() || b == b' ') && !br#"\<>:"|?*"#.contains(&b);
     // Refuse aussi « . » et « .. ».
     let plain = |part: &str| !part.is_empty() && !part.ends_with(['.', ' ']) && !reserved(part);
-    if path.len() <= MAX_PATH && path.bytes().all(allowed) && path.split('/').all(plain) {
+    let short = path.len() <= MAX_PATH && path.split('/').count() <= MAX_DEPTH;
+    if short && path.bytes().all(allowed) && path.split('/').all(plain) {
         return Ok(());
     }
     Err(bad(format!("chemin « {path} » refusé")))
@@ -349,7 +358,10 @@ fn reserved(part: &str) -> bool {
 
 /// Fichiers et dossiers déjà vus : en minuscules, le vrai nom et « est un dossier ».
 #[derive(Default)]
-struct Names(BTreeMap<String, (String, bool)>);
+struct Names {
+    seen: BTreeMap<String, (String, bool)>,
+    folders: usize,
+}
 
 impl Names {
     /// Refuse un nom déjà pris, même avec d'autres majuscules.
@@ -357,7 +369,11 @@ impl Names {
         let folders = path.match_indices('/').map(|(end, _)| (&path[..end], true));
         for (name, folder) in folders.chain([(path, false)]) {
             let new = (name.to_owned(), folder);
-            let old = self.0.insert(name.to_ascii_lowercase(), new.clone());
+            let old = self.seen.insert(name.to_ascii_lowercase(), new.clone());
+            self.folders += usize::from(folder && old.is_none());
+            if self.folders > MAX_FOLDERS {
+                return Err(bad(format!("plus de {MAX_FOLDERS} dossiers")));
+            }
             if old.is_some_and(|old| old != new || !folder) {
                 return Err(bad(format!("{path} : nom déjà pris, aux majuscules près")));
             }

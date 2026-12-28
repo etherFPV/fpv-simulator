@@ -3,7 +3,7 @@
 use crate::archive::Opened;
 use crate::install::{is_folder, read_state};
 use crate::keys::SIGNATURE_LEN;
-use crate::trust::judge;
+use crate::trust::{judge, vouch};
 use crate::{EXTENSION, InstallError, Keys, Status, io_at};
 use content_id::{ContentId, check_extension};
 use drone_runtime::catalog::{ContentCatalog, Title, read_manifest, read_signature};
@@ -99,13 +99,14 @@ pub fn open_version(
 ) -> Result<(ContentCatalog, Status), InstallError> {
     let manifest = read_manifest(dir)?;
     let signature = read_signature(dir, SIGNATURE_LEN as u64)?;
+    let signed = vouch(manifest.as_bytes(), signature.as_deref(), keys)?;
     let catalog = ContentCatalog::declared(dir, &manifest)?;
     if catalog.id() != id || catalog.version() != version {
         let found = format!("{} {}", catalog.id(), catalog.version());
         let why = format!("le dossier de {id} {version} contient {found}");
         return Err(InstallError::Refused(why));
     }
-    let status = judge(&catalog, &manifest, signature.as_deref(), keys)?;
+    let status = judge(&catalog, signed)?;
     Ok((catalog.compare()?, status))
 }
 
@@ -119,13 +120,16 @@ pub struct Offer {
     /// Place prise une fois installée, sans le manifeste.
     pub bytes: u64,
     pub status: Status,
+    /// Empreinte du manifeste montré, à redonner à [`crate::install()`].
+    pub manifest: blake3::Hash,
 }
 
 /// Lit et juge une archive. N'écrit rien, et ne dit rien des fichiers, contrôlés à l'installation.
 pub fn inspect(archive: &Path, keys: &Keys) -> Result<Offer, InstallError> {
-    let a = Opened::open(archive)?;
+    let a = Opened::open(archive, keys)?;
     Ok(Offer {
-        status: judge(&a.catalog, &a.manifest, a.signature.as_deref(), keys)?,
+        status: judge(&a.catalog, a.signed)?,
+        manifest: a.hash(),
         id: a.catalog.id().into(),
         version: a.catalog.version().into(),
         title: a.catalog.title().clone(),

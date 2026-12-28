@@ -21,10 +21,14 @@ impl fmt::Display for IdError {
         match self {
             Self::Part(p) => write!(
                 f,
-                "« {p} » : 1 à {MAX_PART} caractères attendus parmi a-z, 0-9, « - », « _ » et « . », \
-                 en commençant par une lettre ou un chiffre"
+                "« {} » : 1 à {MAX_PART} caractères attendus parmi a-z, 0-9, « - », « _ » et « . », \
+                 en commençant par une lettre ou un chiffre",
+                excerpt(p, MAX_PART)
             ),
-            Self::Shape(t) => write!(f, "« {t} » : <extension>/<nom> attendu"),
+            Self::Shape(t) => {
+                let t = excerpt(t, 2 * MAX_PART);
+                write!(f, "« {t} » : <extension>/<nom> attendu")
+            }
             Self::Reserved => write!(f, "« {LOCAL} » est réservé aux créations de cette machine"),
         }
     }
@@ -102,6 +106,12 @@ pub fn check_extension(text: &str) -> Result<(), IdError> {
 /// Texte d'une ligne, de `max` caractères au plus, tous affichables.
 pub fn is_line(text: &str, max: usize) -> bool {
     text.chars().count() <= max && !text.chars().any(hidden)
+}
+
+/// Début d'une phrase d'erreur, sans caractère caché : elle cite souvent un fichier écrit par un
+/// inconnu, dont une ligne peut être immense.
+pub fn excerpt(text: impl fmt::Display, max: usize) -> String {
+    visible(&text.to_string()).chars().take(max).collect()
 }
 
 /// Remplace chaque caractère caché, sauf la fin de ligne, par son numéro.
