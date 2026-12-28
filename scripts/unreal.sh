@@ -315,11 +315,12 @@ case "${1:-}" in
     preparer
     rm -rf "$J/profil" "$J/config"
     mkdir -p "$J/config/drone-simul" "$RACINE/travail/captures"
+    # Sans fenêtre : weston plante quand plusieurs jeux s'y suivent.
     # tour NOM METEO VITESSE : un lancement du jeu, un tour chronométré, toujours le même profil.
     tour() {
       local d="$J/$1"
       (J="$d" && preparer &&
-        vol_essai -DroneMode=contre-la-montre "-DroneMeteo=$2" "-DroneVitesse=$3" -DroneCarte=anneau-10 -DroneTours=1 -DroneEssaiClasse "-DroneProfil=$J/../profil")
+        vol_essai -RenderOffscreen -DroneMode=contre-la-montre "-DroneMeteo=$2" "-DroneVitesse=$3" -DroneCarte=anneau-10 -DroneTours=1 -DroneEssaiClasse "-DroneProfil=$J/../profil")
       grep -ahoE 'DRONESIM_(TOUR|RECORD|RECORDS|FANTOME|PARCOURS|ECHEC|CHOC).*' "$d/journal.txt" | sed "s/^/$1 : /" || true
       grep -aq 'DRONESIM_TOUR numero=1' "$d/journal.txt" || { echo "ÉCHEC : tour manqué ($1), voir $d" >&2; exit 1; }
       ! grep -aq 'DRONESIM_TOUR .*raisons=.*simulation' "$d/journal.txt" ||
@@ -437,11 +438,11 @@ case "${1:-}" in
     grep -aq 'DRONESIM_RENDU images=' "$J/journal.txt" || { echo "ÉCHEC : voir $J" >&2; exit 1; }
     ;;
   essai-fantome)
-    # Aspect et coût du fantôme : trois devant la caméra, à 5, 20 et 60 m, sur l'écran virtuel. Sans, puis aux couleurs des deux thèmes. Machine calme.
+    # Aspect et coût du fantôme : trois devant la caméra, à 5, 20 et 60 m, sans fenêtre : weston plante quand plusieurs jeux s'y suivent. Aucun, puis aux couleurs des deux thèmes. Machine calme.
     for k in sans nuit jour; do
       J="$RACINE/travail/unreal-fantome/$k"
       preparer
-      SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1920 -ResY=1080 -DroneRendu -DroneCarte=etherfpv.base/anneau-10 $([ "$k" = sans ] || echo "-DroneFantomes=$k") \
+      SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -DroneRendu -DroneCarte=etherfpv.base/anneau-10 $([ "$k" = sans ] || echo "-DroneFantomes=$k") \
         "-DroneCapture=$J/rendu.png" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
       grep -aoE 'DRONESIM_RENDU.*' "$J/journal.txt" | sed "s/^/$k : /" || true
       grep -aq 'DRONESIM_RENDU images=' "$J/journal.txt" && [ -s "$J/rendu-dehors.png" ] || { echo "ÉCHEC : voir $J" >&2; exit 1; }
