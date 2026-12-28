@@ -6,13 +6,27 @@
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause };
-constexpr int32 DroneUiScreens = 5;
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Controls, Image, Sound, Wizard };
+constexpr int32 DroneUiScreens = 9;
 enum class EDroneUiSetting : uint8 { Theme, Language, Ghost };
 constexpr int32 DroneUiSettings = 3;
+/** Puis trois écrans : commandes, image et son. */
+constexpr int32 DroneUiMoreScreens = 3;
 enum class EDroneUiPause : uint8 { Resume, Respawn, Leave };
 /** Dernier appareil utilisé : il décide de la ligne d'aide. */
 enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };
+
+/** Un nom vient d'un fichier ou d'un appareil : une seule ligne, coupée à une longueur fixe. */
+DRONEUIMODEL_API FString DroneUiShortName(const FString& Name, int32 Max = 28);
+
+/** Nouvelle fenêtre à l'essai. */
+struct FDroneUiTrial
+{
+	FDroneUiWindow Before;
+	/** 0 avant la première image. */
+	double End = 0;
+	int32 Left = 15;
+};
 
 /** Écrans, choix et textes, sans aucun affichage. Quatre actions suffisent partout : haut, bas, valider, retour. */
 class DRONEUIMODEL_API FDroneUiModel
@@ -45,6 +59,8 @@ public:
 	void PadStick(const FVector2D& Stick, double Now);
 	/** Faux avec une radio : Unreal peut la voir comme une manette, et le geste compterait deux fois. */
 	bool UsesPad() const { return LastDevice != EDroneUiDevice::Radio; }
+	/** Pendant l'étalonnage, les gestes d'une manette ne vont pas aux menus : son bouton Options abandonne. Faux sur un autre écran. */
+	bool CancelWizard();
 	/** À chaque image : lit la radio et l'avancement d'un vol demandé. */
 	void Tick(double Now);
 
@@ -77,6 +93,33 @@ public:
 
 private:
 	int32 RowCount() const;
+
+	/** Commandes, étalonnage, image et son : DroneUiSettingsScreens.cpp. */
+	bool IsMore() const { return Current >= EDroneUiScreen::Controls; }
+	int32 MoreCount() const;
+	TArray<FString> MoreOptions(int32 Row) const;
+	int32 MoreRank(int32 Row) const;
+	void SetMoreRank(int32 Row, int32 Rank);
+	void OpenMore(EDroneUiScreen Screen);
+	void MoreAccept();
+	void MoreBack();
+	/** Passe les réglages au jeu, et relit les appareils. */
+	void SyncMore();
+	FString MoreLabel(int32 Row) const;
+	/** Valeur d'une ligne sans choix. */
+	FString MoreValue(int32 Row) const;
+	/** Position lue d'un manche, ou vide. */
+	FString StickText(int32 Row) const;
+	FString MoreTitle() const;
+	FString MoreSubtitle() const;
+	/** Définitions proposées, avec celle en cours. */
+	TArray<FIntPoint> Sizes() const;
+	void TickTrial(double Now);
+	/** Revient à l'image d'avant l'essai. */
+	void EndTrial();
+	/** Ce geste est pour l'étalonnage, pas pour les menus. */
+	bool IsForWizard(EDroneUiInput From) const { return Current == EDroneUiScreen::Wizard && Live.Step != EDroneUiStep::Done && (From == EDroneUiInput::Radio || From == EDroneUiInput::Gamepad); }
+
 	/** Prêt à voler : appareil étalonné, et Betaflight en ordre. */
 	bool IsReady() const { return LastDevice != EDroneUiDevice::None && bLastCalibrated && (LastBetaflight == EDroneUiBetaflight::Ready || LastBetaflight == EDroneUiBetaflight::Installed); }
 	/** Relit l'état du jeu. Un premier choix, vide, devient le premier de sa liste ; un choix disparu reste tel quel. */
@@ -129,6 +172,14 @@ private:
 	bool bUnsaved = false;
 	/** Ce qu'il y avait avant la modification en cours. */
 	TOptional<FDroneUiPrefs> BeforeEdit;
+	/** Derniers appareils lus, et ce que le jeu a déjà reçu. */
+	FDroneUiControls Live;
+	FString ChosenDevice;
+	bool bControls = false;
+	FDroneUiOptions Applied;
+	/** Fenêtre composée à l'écran, pas encore essayée. */
+	FDroneUiWindow Draft, BeforeDraft;
+	TOptional<FDroneUiTrial> Trial;
 	/** Ce que montraient les listes : un contenu peut disparaître ou être refusé. */
 	TArray<int32> Seen;
 	/** Dernier verdict montré : un record finit de se lire sans aucun geste. */

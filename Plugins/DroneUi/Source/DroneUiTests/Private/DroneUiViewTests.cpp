@@ -117,6 +117,42 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("reglages"), { Down, Down, Down, Down, Accept } });
 	Out.Add({ TEXT("reglages-change"), { Down, Down, Down, Down, Accept, Down, Accept } });
 	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
+	// Les gestes d'une radio sont pour l'étalonnage : ces écrans se parcourent au clavier.
+	const auto Keys = EDroneUiInput::Keyboard;
+	const TArray<EDroneUiAction> Settings = { Down, Down, Down, Down, Accept, Down, Down, Down };
+	auto Screen = [&](const TCHAR* Name, int32 Row, std::initializer_list<EDroneUiAction> More, void (*Setup)(FDroneUiFakeBackend&) = nullptr)
+	{
+		TArray<EDroneUiAction> Full = Settings;
+		for (int32 i = 0; i < Row; ++i)
+		{
+			Full.Add(Down);
+		}
+		Full.Add(Accept);
+		Full.Append(More);
+		Out.Add({ Name, Full, EDroneUiDevice::Radio, false, Keys, Setup });
+	};
+	const auto Two = [](FDroneUiFakeBackend& F)
+	{
+		F.FakeControls.Devices.Insert({ TEXT("0000:0002:manette"), TEXT("Manette sans fil au nom vraiment très long"), true }, 0);
+		F.FakeControls.Sticks[0] = -100;
+	};
+	Screen(TEXT("commandes"), 0, {});
+	Screen(TEXT("commandes-deux"), 0, {}, Two);
+	Screen(TEXT("commandes-manette"), 0, { Right, Down, Down }, Two);
+	Screen(TEXT("commandes-aucun"), 0, {}, [](FDroneUiFakeBackend& F) { F.FakeControls.Devices.Reset(); });
+	for (int32 i = 0; i <= (int32)EDroneUiStep::Done; ++i)
+	{
+		Screen(*FString::Printf(TEXT("etalonnage-%d"), i), 0, { Down, Accept });
+		for (int32 k = 0; k < i; ++k)
+		{
+			Out.Last().Path.Add(Accept);
+		}
+	}
+	Screen(TEXT("etalonnage-refuse"), 0, { Down, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept }, [](FDroneUiFakeBackend& F) { F.bSaveRefused = true; });
+	Screen(TEXT("image"), 1, {});
+	Screen(TEXT("image-champ"), 1, { Down, Down, Down, Down, Down, Down, Accept, Down });
+	Screen(TEXT("image-essai"), 1, { Right, Down, Down, Accept });
+	Screen(TEXT("son"), 2, {});
 	Out.Add({ TEXT("vol-sans-drone"), { Accept, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones.Reset(); } });
 	return Out;
 }
@@ -175,6 +211,20 @@ bool FDroneUiTextsTest::RunTest(const FString&)
 	for (const auto& [Key, Text] : French.Table)
 	{
 		TestEqual(Key, Values(English.Table.FindRef(Key)), Values(Text));
+	}
+	// Clés composées à l'exécution : étapes, gestes refusés et valeurs nommées.
+	for (int32 i = 0; i <= (int32)EDroneUiStep::Done; ++i)
+	{
+		TestTrue(FString::Printf(TEXT("étape %d"), i), French.Table.Contains(FString::Printf(TEXT("etape.%d"), i)) && French.Table.Contains(FString::Printf(TEXT("etape.%d.detail"), i)) && (i == 0 || i > 7 || French.Table.Contains(FString::Printf(TEXT("geste.%d"), i))));
+	}
+	for (int32 i = 0; i < DroneUiOptionCount; ++i)
+	{
+		const FDroneUiOptionInfo& Info = DroneUiOption((EDroneUiOption)i);
+		for (const int32 Value : Info.Values)
+		{
+			TestTrue(FString(Info.Text), French.Table.Contains(Info.Named.Contains(Value) ? FString::Printf(TEXT("%s.%d"), Info.Text, Value) : FString(Info.Unit)));
+		}
+		TestTrue(TEXT("défaut proposé"), Info.Values.Contains(Info.Default));
 	}
 	// Une clé demandée par un écran mais absente écrit une erreur au journal, qui fait échouer l'essai.
 	for (const FDroneUiTexts& Texts : { French, English })

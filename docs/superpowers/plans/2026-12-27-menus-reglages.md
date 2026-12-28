@@ -122,6 +122,13 @@ virtual TOptional<FDroneUiProblem> Problem() const = 0;         // texte, ce qui
 - [ ] Étendre `Reglages` : anciens `interface.toml` lus ; abîmé : défauts, message, original conservé. `Place` et `Style` sur chaque nouvel écran, à 150 % et +30 %.
 - [ ] Captures jour et nuit de chaque écran, regardées. `scripts/ui.sh essai` et `captures`.
 
+**Écrit le 28/12/2026, ni compilé ni essayé** : commandes, étalonnage, image et son (essais `Options`, `ImageRevient`, `Commandes`, `Assistant`, et `Navigation`, `Reglages`, `Place`, `Textes` étendus). Restent : Betaflight, OSD, accessibilité, Problèmes. Choix faits :
+- La limite d'images est « sans limite » par défaut, comme pour le délai mesuré ; 60 et 120 se choisissent. VSync reste éteint et n'est pas proposé.
+- Le champ et l'angle de la caméra sont « celui du drone » tant que le pilote ne choisit pas.
+- Fenêtre et définition s'essaient ensemble, 15 s. Elles vont dans `interface.toml`, pas dans les fichiers d'Unreal.
+- Un axe se lit et s'inverse à l'écran ; inversion et zone morte s'enregistrent aussitôt dans l'étalonnage. Une radio s'étalonne d'abord : rien n'est supposé de son modèle.
+- Pas de volume pour les chocs et les alertes : ces sons n'existent pas encore.
+
 # Lot D : étape 3a, API C, une version
 Fichiers : `drone-radio/src/{mapper,shared}.rs`, `drone-cabi/src/{input,session,types,lib}.rs`, `include/drone_sim.h`, `essai.c`, `Plugins/DroneSim` (liaison seulement).
 ```c
@@ -140,6 +147,7 @@ int32_t (*wizard_start)(struct DsSession *s);
 int32_t (*wizard_do)(struct DsSession *s, uint32_t action);   /* CONFIRM, SKIP, SAVE, CANCEL */
 int32_t (*wizard_get)(struct DsSession *s, struct DsWizard *out);
 ```
+**Écrit le 28/12/2026, ni compilé ni essayé**, avec une différence : étalonnage et liste d'appareils sont dans un objet à part, sans session (`open_controls`, `controls_view`, `controls_do`, `controls_choose`, `close_controls`, dans `controls.rs`). Une radio est ainsi rendue avant chaque vol. `choose_device` prend la clé gardée dans `interface.toml`. La reprise après une pause était déjà faite.
 - L'automate tourne dans le thread de recherche de `input.rs` ; l'affichage ne fait que lire. Une session sans vol suffit : lister et étalonner marchent avant `start`.
 - `set_owner` refuse alors les manches hors du centre ; `find()` passe par `choose_device` au lieu du premier trouvé.
 - [ ] `menu_actions_never_reach_the_drone` (radio et manette virtuelles) : chaque geste est visible dans `pilot`, `channels` reste neutre. Échoue si `pilot` est copié dans `channels`.

@@ -1,0 +1,53 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#pragma once
+
+#include "CoreMinimal.h"
+
+struct DsControls;
+
+/** Radios et manettes vues hors d'un vol : choix, étalonnage guidé, axes. Une radio est réservée tant que cet objet vit : le détruire avant un vol. Aucun appel n'attend, sauf la destruction, le temps de rendre l'appareil. */
+class DRONESIM_API FDroneSimControls
+{
+public:
+	/** Mêmes valeurs que `DS_DEVICE_*`, `DS_CONTROL_*`. */
+	enum class EState : uint8 { Unreadable, Default, Calibrated };
+	enum class EAction : uint8 { Start, Confirm, Skip, Save, Cancel, Invert, DeadZone };
+	struct FDevice
+	{
+		FString Key, Name;
+		bool bGamepad = false;
+		EState State = EState::Unreadable;
+	};
+	struct FView
+	{
+		TArray<FDevice> Devices;
+		/** Appareil lu, ou INDEX_NONE. */
+		int32 Used = INDEX_NONE;
+		/** Roulis, tangage, gaz, lacet, en millièmes ; à lire si bHasSticks. */
+		int32 Sticks[4] = {};
+		bool bInverted[4] = {};
+		bool bHasSticks = false;
+		int32 DeadZone = 0;
+		bool bWizard = false, bOptional = false;
+		/** `DS_STEP_*` et `DS_GESTURE_*`. */
+		int32 Step = 0, Gesture = 0;
+		/** Étalonnages enregistrés depuis l'ouverture. */
+		int32 Saves = 0;
+		/** Problème à montrer, ou vide. */
+		FString Note;
+	};
+
+	/** `Folder` : IDroneSimFlight::GetSettingsFolder. Nul en cas d'échec, expliqué dans OutError. */
+	static TUniquePtr<FDroneSimControls> Open(const FString& Folder, const FString& Device, FString& OutError);
+	~FDroneSimControls();
+	FDroneSimControls(const FDroneSimControls&) = delete;
+	FDroneSimControls& operator=(const FDroneSimControls&) = delete;
+
+	void Choose(const FString& Device);
+	void Do(EAction Action, int32 Value);
+	FView Read() const;
+
+private:
+	explicit FDroneSimControls(DsControls* In) : Controls(In) {}
+	DsControls* Controls;
+};

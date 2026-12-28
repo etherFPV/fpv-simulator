@@ -350,6 +350,20 @@ bool FDroneSimSoundTest::RunTest(const FString&)
 	Storm.SetAir(100);
 	Render(Storm, 1);
 	TestTrue(FString::Printf(TEXT("moteurs et vent : %.2f"), Storm.GetPeak()), Storm.GetPeak() < 1);
+	// Chaque volume ne règle que son bruit.
+	auto Peak = [&](double Speed, double AirSpeed, float Motors, float Wind)
+	{
+		FRotorSound One(Rate);
+		One.SetVolumes(Motors, Wind);
+		One.SetSpeeds({ Speed, Speed, Speed, Speed });
+		One.SetAir(AirSpeed);
+		Render(One, 1);
+		return One.GetPeak();
+	};
+	TestEqual(TEXT("moteurs à moitié"), Peak(1063, 0, 0.5f, 1), 0.5f * Peak(1063, 0, 1, 1), 0.001f);
+	TestEqual(TEXT("vent à moitié"), Peak(0, 18, 1, 0.5f), 0.5f * Peak(0, 18, 1, 1), 0.001f);
+	TestEqual(TEXT("moteurs coupés, vent intact"), Peak(1063, 18, 0, 1), Peak(0, 18, 1, 1), 0.001f);
+	TestEqual(TEXT("vent coupé"), Peak(0, 18, 1, 0), 0.0f);
 	return true;
 }
 

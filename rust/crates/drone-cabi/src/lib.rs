@@ -6,6 +6,7 @@
 #![allow(clippy::missing_safety_doc)] // le contrat ci-dessus vaut pour toutes les fonctions
 
 mod catalog;
+mod controls;
 mod game;
 mod input;
 mod map;
@@ -15,6 +16,7 @@ mod session;
 mod types;
 
 pub use catalog::DsCatalog;
+pub use controls::DsControls;
 pub use package::DsPackage;
 pub use session::DsSession;
 use session::{Failure, attempt};
@@ -223,6 +225,25 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Clé de `DsDevice`, avant le premier `set_input_source`. NULL : le seul appareil branché.
+    /// Absent, il n'est jamais remplacé par un autre : `DS_EVENT_RADIO` le dit.
+    pub choose_device: unsafe extern "C" fn(s: *mut DsSession, key: *const c_char) -> i32,
+    /// Lit les appareils pour les menus, sans session. `calibrations` : même dossier que `create`.
+    /// `key` : comme `choose_device`. Une radio est alors réservée : fermer avant un vol.
+    pub open_controls: unsafe extern "C" fn(
+        calibrations: *const c_char,
+        key: *const c_char,
+        out: *mut *mut DsControls,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    pub controls_view: unsafe extern "C" fn(c: *const DsControls, out: *mut DsControlsView) -> i32,
+    /// Change d'appareil. Abandonne l'étalonnage en cours.
+    pub controls_choose: unsafe extern "C" fn(c: *mut DsControls, key: *const c_char) -> i32,
+    /// `DS_CONTROL_*`. La suite se lit dans `controls_view`.
+    pub controls_do: unsafe extern "C" fn(c: *mut DsControls, action: u32, value: u32) -> i32,
+    /// Rend l'appareil. NULL accepté.
+    pub close_controls: unsafe extern "C" fn(c: *mut DsControls) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -271,6 +292,12 @@ static API: DsApi = DsApi {
     unranked_reasons,
     open_profile,
     records_get,
+    choose_device,
+    open_controls,
+    controls_view,
+    controls_choose,
+    controls_do,
+    close_controls,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -496,6 +523,73 @@ unsafe extern "C" fn records_get(
         copy_text(&text, error, error_len);
     }
     code
+}
+
+/// Clé d'un appareil ; NULL ou vide : aucune.
+///
+/// # Safety
+/// `p` est nul ou désigne une chaîne C.
+unsafe fn device_key(p: *const c_char) -> Option<String> {
+    // SAFETY: contrat de la fonction.
+    let key = unsafe { word(p, "") }.ok()?;
+    (!key.is_empty()).then(|| String::from_utf8_lossy(key).into_owned())
+}
+
+unsafe extern "C" fn choose_device(s: *mut DsSession, key: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.choose_device(device_key(key))) }
+}
+
+unsafe extern "C" fn open_controls(
+    calibrations: *const c_char,
+    key: *const c_char,
+    out: *mut *mut DsControls,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        open(out, error, error_len, || {
+            DsControls::open(profiles(calibrations)?, device_key(key))
+        })
+    }
+}
+
+/// # Safety
+/// `c` est nul, ou vient de `open_controls`.
+unsafe fn control(c: *const DsControls, f: impl FnOnce(&DsControls) -> Result<(), Failure>) -> i32 {
+    // SAFETY: contrat de la fonction.
+    let Some(c) = (unsafe { c.as_ref() }) else {
+        return DS_ERROR_ARGUMENT;
+    };
+    match catch_unwind(AssertUnwindSafe(|| f(c))) {
+        Ok(Ok(())) => DS_OK,
+        Ok(Err(failure)) => failure.explain().0,
+        Err(_) => DS_ERROR_INTERNAL,
+    }
+}
+
+unsafe extern "C" fn controls_view(c: *const DsControls, out: *mut DsControlsView) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(c, |c| put(out, c.view())) }
+}
+
+unsafe extern "C" fn controls_choose(c: *mut DsControls, key: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(c, |c| c.choose(device_key(key))) }
+}
+
+unsafe extern "C" fn controls_do(c: *mut DsControls, action: u32, value: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(c, |c| c.act(action, value)) }
+}
+
+unsafe extern "C" fn close_controls(c: *mut DsControls) -> i32 {
+    if !c.is_null() {
+        // SAFETY: vient de `open_controls`, et l'appelant ne s'en sert plus.
+        drop(unsafe { Box::from_raw(c) });
+    }
+    DS_OK
 }
 
 unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {

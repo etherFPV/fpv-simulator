@@ -3,6 +3,7 @@
 
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
+#include "DronePilotOptions.h"
 
 class UGameInstance;
 
@@ -88,6 +89,8 @@ public:
 
 	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;
+	/** Pour les vols suivants. */
+	virtual void SetOptions(const FDronePilotOptions& Options) = 0;
 	/** Lit la carte, construit le décor, puis lance le drone. Sans effet pendant un vol. `Ghost` : couleur du fantôme, vide pour ne pas le montrer. */
 	virtual void Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost) = 0;
 	/** Annule la demande ou quitte le vol : plus de drone, plus de décor. */

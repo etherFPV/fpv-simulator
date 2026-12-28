@@ -741,7 +741,8 @@ void UDroneSimSubsystem::Launch()
 	// Vol libre sans menu : dégâts réalistes.
 	const uint32 Damage = IsMenu() ? (uint32)Wanted.Choice.Damage : CallerSource() == DS_INPUT_TEST_RADIO ? DS_DAMAGE_OFF : DS_DAMAGE_REALISTIC;
 	const uint32 First = FliesAlone() ? CallerSource() : DS_INPUT_RADIO;
-	const bool bStarted = Require(Api->set_input_source(Session, 0, First))
+	const bool bStarted = Require(Api->choose_device(Session, TCHAR_TO_UTF8(*Options.Device)))
+		&& Require(Api->set_input_source(Session, 0, First))
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
 		&& LoadMode()

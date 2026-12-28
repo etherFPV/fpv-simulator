@@ -2,6 +2,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DroneUiControls.h"
+#include "DroneUiOptions.h"
 
 /** Lignes d'« Avant le vol », dans l'ordre de l'écran. */
 enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Go };
@@ -155,7 +157,24 @@ public:
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
 
-	/** Choix du pilote, et ce que le vol prend de ses réglages : fantôme et sa couleur. */
+	/** Vrai : lire les appareils pour l'écran Commandes, à partir de celui du pilote. Faux : les rendre. */
+	virtual void KeepControls(bool bKeep, const FString& Device) = 0;
+	virtual void ChooseDevice(const FString& Device) = 0;
+	/** La suite se lit dans Controls. */
+	virtual void Control(EDroneUiControl Action, int32 Value = 0) = 0;
+	virtual FDroneUiControls Controls() const = 0;
+
+	/** Fenêtre en ce moment. */
+	virtual FDroneUiWindow Window() const = 0;
+	/** De la plus petite à la plus grande. */
+	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const = 0;
+	virtual void SetWindow(const FDroneUiWindow& Window) = 0;
+	/** Au lancement : la fenêtre gardée par le pilote, si elle peut encore s'afficher. */
+	virtual void RestoreWindow(const FDroneUiWindow& Window) = 0;
+	/** Qualité, limite d'images et son hors de la fenêtre, tout de suite. La caméra et les volumes sont pris au départ d'un vol. */
+	virtual void ApplyOptions(const FDroneUiOptions& Options) = 0;
+
+	/** Choix du pilote, et ce que le vol prend de ses réglages : fantôme et sa couleur, appareil, caméra et volumes. */
 	virtual void StartFlight(const FDroneUiPrefs& Prefs) = 0;
 	/** Annule la demande, ou quitte le vol. */
 	virtual void EndFlight() = 0;

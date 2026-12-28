@@ -5,6 +5,7 @@
 #include "DroneUiBackend.h"
 
 class APlayerController;
+class FDroneSimControls;
 class SWidget;
 
 /** Le vrai simulateur, vu par les menus. */
@@ -13,6 +14,7 @@ class DRONEUI_API FDroneUiSimBackend : public IDroneUiBackend
 public:
 	/** `Sim` vit aussi longtemps que la partie. */
 	explicit FDroneUiSimBackend(IDroneSimFlight& InSim);
+	virtual ~FDroneUiSimBackend() override;
 
 	/** À chaque image : donne clavier et souris aux menus ou au vol, même après un changement de niveau. */
 	void ShareInput(const TSharedRef<SWidget>& Ui);
@@ -37,6 +39,19 @@ public:
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { FPlatformMisc::RequestExit(false); }
 
+	/** DroneUiSimSettings.cpp */
+	virtual void KeepControls(bool bKeep, const FString& Device) override;
+	virtual void ChooseDevice(const FString& Device) override;
+	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
+	virtual FDroneUiControls Controls() const override;
+	virtual FDroneUiWindow Window() const override;
+	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const override;
+	virtual void SetWindow(const FDroneUiWindow& Wanted) override;
+	virtual void RestoreWindow(const FDroneUiWindow& Saved) override;
+	virtual void ApplyOptions(const FDroneUiOptions& Options) override;
+	/** Ce que le vol prend des réglages. */
+	static FDronePilotOptions ForFlight(const FDroneUiPrefs& Prefs);
+
 private:
 	void ReadContents();
 
@@ -45,6 +60,8 @@ private:
 	TArray<FDroneUiMap> SimMaps;
 	TArray<FDroneUiDrone> SimDrones;
 	TArray<FDroneUiWeather> SimWeathers;
+	TUniquePtr<FDroneSimControls> Reader;
+	FString ReaderError;
 	bool bBetaflight = false;
 	bool bTimeTrial = false;
 	EOwner Owner = EOwner::Menu;

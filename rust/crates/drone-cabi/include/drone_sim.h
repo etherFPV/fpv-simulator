@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 11
+#define DS_API_VERSION 12
 
 #define DS_OK 0
 
@@ -303,7 +303,7 @@
 #define DS_INPUT_NONE 0
 
 /*
- Première radio ou manette trouvée. Une radio est réservée au jeu dès ce moment ; une
+ Radio ou manette choisie par `choose_device`, sinon la seule branchée. Une radio est réservée au jeu dès ce moment ; une
  manette reste lisible, car elle sert aussi aux menus.
  */
 #define DS_INPUT_RADIO 1
@@ -365,6 +365,88 @@
 #define DS_RESUME_STICKS 4
 
 /*
+ Branché, mais le système refuse son ouverture.
+ */
+#define DS_DEVICE_UNREADABLE 0
+
+/*
+ Lu avec un réglage par défaut : à étalonner si c'est une radio.
+ */
+#define DS_DEVICE_DEFAULT 1
+
+#define DS_DEVICE_CALIBRATED 2
+
+/*
+ Commence l'étalonnage de l'appareil lu.
+ */
+#define DS_CONTROL_START 0
+
+#define DS_CONTROL_CONFIRM 1
+
+/*
+ Étape facultative seulement.
+ */
+#define DS_CONTROL_SKIP 2
+
+/*
+ À `DS_STEP_DONE` : rien n'est écrit avant.
+ */
+#define DS_CONTROL_SAVE 3
+
+#define DS_CONTROL_CANCEL 4
+
+/*
+ `value` : 0 roulis, 1 tangage, 2 gaz, 3 lacet. Enregistré aussitôt.
+ */
+#define DS_CONTROL_INVERT 5
+
+/*
+ `value` : zone morte d'une manette, en %. Enregistrée aussitôt.
+ */
+#define DS_CONTROL_DEADZONE 6
+
+#define DS_STEP_REST 0
+
+#define DS_STEP_EXTREMES 1
+
+#define DS_STEP_THROTTLE 2
+
+#define DS_STEP_YAW 3
+
+#define DS_STEP_PITCH 4
+
+#define DS_STEP_ROLL 5
+
+#define DS_STEP_ARM 6
+
+#define DS_STEP_ANGLE 7
+
+#define DS_STEP_PAUSE 8
+
+#define DS_STEP_RESPAWN 9
+
+#define DS_STEP_DONE 10
+
+/*
+ Dernier geste refusé.
+ */
+#define DS_GESTURE_OK 0
+
+#define DS_GESTURE_NOTHING 1
+
+#define DS_GESTURE_TRAVEL 2
+
+#define DS_GESTURE_NONE 3
+
+#define DS_GESTURE_SEVERAL 4
+
+#define DS_GESTURE_NOT_BACK 5
+
+#define DS_GESTURE_OFF_CENTER 6
+
+#define DS_GESTURE_ARM_HIGH 7
+
+/*
  Points lus en un appel de `sample_wind`.
  */
 #define DS_MAX_WIND_POINTS 256
@@ -407,6 +489,8 @@
  Extension ouverte. Ne change plus ensuite.
  */
 typedef struct DsCatalog DsCatalog;
+
+typedef struct DsControls DsControls;
 
 /*
  Les tableaux montrés pointent dans `package`, qui ne change plus.
@@ -957,6 +1041,56 @@ typedef struct DsRecord {
   uint32_t has_ghost;
 } DsRecord;
 
+typedef struct DsDevice {
+  /*
+   À garder dans les réglages du joueur, et à rendre à `choose_device`.
+   */
+  uint8_t key[176];
+  uint8_t name[128];
+  uint32_t gamepad;
+  /*
+   `DS_DEVICE_UNREADABLE`, `_DEFAULT` ou `_CALIBRATED`.
+   */
+  uint32_t state;
+} DsDevice;
+
+typedef struct DsControlsView {
+  /*
+   Les huit premiers.
+   */
+  struct DsDevice devices[8];
+  uint32_t device_count;
+  /*
+   Rang de l'appareil lu ; `UINT32_MAX` : aucun, `note` dit pourquoi si un appareil est là.
+   */
+  uint32_t used;
+  uint32_t has_sticks;
+  /*
+   Roulis, tangage, gaz, lacet, étalonnés, en millièmes : -1000 à 1000, gaz de 0 à 1000.
+   */
+  int32_t sticks[4];
+  uint32_t inverted[4];
+  uint32_t deadzone_percent;
+  uint32_t wizard_active;
+  /*
+   `DS_STEP_*`
+   */
+  uint32_t wizard_step;
+  uint32_t wizard_optional;
+  /*
+   `DS_GESTURE_*`
+   */
+  uint32_t wizard_error;
+  /*
+   Enregistrements réussis depuis l'ouverture.
+   */
+  uint32_t saves;
+  /*
+   Problème à montrer, en français ; vide si tout va bien.
+   */
+  uint8_t note[256];
+} DsControlsView;
+
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
 
@@ -1178,6 +1312,33 @@ typedef struct DsApi {
                          uint32_t *count,
                          char *error,
                          uintptr_t error_len);
+  /*
+   Clé de `DsDevice`, avant le premier `set_input_source`. NULL : le seul appareil branché.
+   Absent, il n'est jamais remplacé par un autre : `DS_EVENT_RADIO` le dit.
+   */
+  int32_t (*choose_device)(struct DsSession *s, const char *key);
+  /*
+   Lit les appareils pour les menus, sans session. `calibrations` : même dossier que `create`.
+   `key` : comme `choose_device`. Une radio est alors réservée : fermer avant un vol.
+   */
+  int32_t (*open_controls)(const char *calibrations,
+                           const char *key,
+                           struct DsControls **out,
+                           char *error,
+                           uintptr_t error_len);
+  int32_t (*controls_view)(const struct DsControls *c, struct DsControlsView *out);
+  /*
+   Change d'appareil. Abandonne l'étalonnage en cours.
+   */
+  int32_t (*controls_choose)(struct DsControls *c, const char *key);
+  /*
+   `DS_CONTROL_*`. La suite se lit dans `controls_view`.
+   */
+  int32_t (*controls_do)(struct DsControls *c, uint32_t action, uint32_t value);
+  /*
+   Rend l'appareil. NULL accepté.
+   */
+  int32_t (*close_controls)(struct DsControls *c);
 } DsApi;
 
 #ifdef __cplusplus

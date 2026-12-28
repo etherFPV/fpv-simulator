@@ -470,6 +470,10 @@ void SDroneUi::Tick(const FGeometry&, const double Now, const float)
 FReply SDroneUi::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
+	if (Key == EKeys::Gamepad_Special_Right && Model->CancelWizard())
+	{
+		return FReply::Handled();
+	}
 	const TOptional<EDroneUiAction> Action = DroneUiKeyAction(Key);
 	const bool bOnce = Action == EDroneUiAction::Accept || Action == EDroneUiAction::Back;
 	if (Action && !(bOnce && Event.IsRepeat()) && (!Key.IsGamepadKey() || Model->UsesPad()))

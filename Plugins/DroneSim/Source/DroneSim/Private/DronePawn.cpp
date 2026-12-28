@@ -159,8 +159,10 @@ void ADronePawn::Tick(float DeltaSeconds)
 		if (const DsVehicle& V = Sim->GetVehicle(); V.diameter_m > 0)
 		{
 			Camera->SetRelativeLocation(DroneSim::ToUnreal(V.camera_pos_m));
-			Camera->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(V.camera_tilt_rad), 0, 0));
-			Camera->SetFieldOfView(FMath::RadiansToDegrees(V.camera_fov_rad));
+			const FDronePilotOptions& Pilot = Sim->GetOptions();
+			Camera->SetRelativeRotation(FRotator(Pilot.CameraTilt.Get(FMath::RadiansToDegrees(V.camera_tilt_rad)), 0, 0));
+			Camera->SetFieldOfView(Pilot.FieldOfView.Get(FMath::RadiansToDegrees(V.camera_fov_rad)));
+			Sound->SetVolumes(Pilot.MotorVolume, Pilot.WindVolume);
 		}
 	}
 	Sim->Update();

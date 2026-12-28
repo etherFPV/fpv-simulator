@@ -691,6 +691,14 @@ impl DsSession {
         })
     }
 
+    pub fn choose_device(&mut self, key: Option<String>) -> Result<(), Failure> {
+        if self.input.choose(key) {
+            Ok(())
+        } else {
+            Err(Failure::State("La radio est déjà cherchée"))
+        }
+    }
+
     pub fn set_input_source(&mut self, source: u32) -> Result<(), Failure> {
         if source > DS_INPUT_TEST_RADIO {
             return Err(Failure::Argument("Source de voies inconnue"));
@@ -881,7 +889,7 @@ fn alert(a: BatteryAlert) -> u32 {
 }
 
 /// Texte terminé par un zéro, coupé entre deux caractères s'il est trop long.
-fn text<const N: usize>(t: &str) -> [u8; N] {
+pub fn text<const N: usize>(t: &str) -> [u8; N] {
     let n = t.floor_char_boundary(N - 1);
     let mut out = [0; N];
     out[..n].copy_from_slice(&t.as_bytes()[..n]);

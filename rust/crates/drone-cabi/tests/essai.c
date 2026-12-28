@@ -39,6 +39,9 @@ _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
+_Static_assert(sizeof(DsDevice) == 312, "DsDevice");
+_Static_assert(sizeof(DsControlsView) == 2820, "DsControlsView");
+_Static_assert(offsetof(DsControlsView, note) == 2564, "note");
 _Static_assert(sizeof(DsContent) == 56, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 
@@ -904,13 +907,51 @@ static void cycles(const char *toml, size_t n, char **a) {
   VERIFIER(system(c) != 0);
 }
 
+/* Commandes des menus, sans supposer quel appareil est branché sur la machine. */
+static void commandes(const char *toml, size_t n) {
+  static DsControlsView vue;
+  char dossier[] = "/tmp/commandes-XXXXXX", pourquoi[256] = "";
+  DsControls *c = (DsControls *)1;
+  VERIFIER(mkdtemp(dossier));
+  VERIFIER(api->open_controls(dossier, NULL, NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_controls(NULL, NULL, &c, pourquoi, sizeof pourquoi) == DS_ERROR_ARGUMENT);
+  VERIFIER(!c && pourquoi[0]);
+  VERIFIER(api->controls_view(NULL, &vue) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_choose(NULL, "x") == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_do(NULL, DS_CONTROL_START, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->close_controls(NULL) == DS_OK);
+
+  VERIFIER(api->open_controls(dossier, "0000:0000:absent", &c, NULL, 0) == DS_OK && c);
+  VERIFIER(api->controls_view(c, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_do(c, DS_CONTROL_DEADZONE + 1, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_do(c, DS_CONTROL_INVERT, 4) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_do(c, DS_CONTROL_START, 0) == DS_OK);
+  dormir(0.3);
+  VERIFIER(api->controls_view(c, &vue) == DS_OK && vue.device_count <= 8);
+  /* L'appareil choisi est absent : aucun autre n'est pris, rien ne s'étalonne. */
+  VERIFIER(vue.used == UINT32_MAX && !vue.wizard_active && !vue.has_sticks && !vue.saves);
+  VERIFIER(!vue.device_count || vue.note[0]);
+  VERIFIER(api->controls_choose(c, NULL) == DS_OK);
+  const double debut = maintenant();
+  VERIFIER(api->close_controls(c) == DS_OK && maintenant() - debut < 1);
+  VERIFIER(rmdir(dossier) == 0); /* rien d'écrit */
+
+  ouvrir(toml, n);
+  VERIFIER(api->choose_device(NULL, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->choose_device(s, "0000:0000:absent") == DS_OK);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_RADIO) == DS_OK);
+  VERIFIER(api->choose_device(s, NULL) == DS_ERROR_STATE);
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+}
+
 int main(int argc, char **argv) {
   if (argc != 4 && argc != 7) return 2;
   void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
   *(void **)&get = dlsym(lib, "ds_get_api");
-  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(10) && !get(0));
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(11) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
   char raisons[128];
@@ -922,6 +963,7 @@ int main(int argc, char **argv) {
   size_t m;
   char *petit = lire(argv[3], &m);
   contrat(toml, n);
+  commandes(toml, n);
   drones(toml, n, petit, m);
   free(petit);
   carte(toml, n);

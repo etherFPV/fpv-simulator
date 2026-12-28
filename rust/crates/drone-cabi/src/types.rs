@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 11;
+pub const DS_API_VERSION: u32 = 12;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -150,7 +150,7 @@ pub const DS_PRIORITY_REALTIME: u32 = 2;
 
 /// Au départ : comme une radio débranchée.
 pub const DS_INPUT_NONE: u32 = 0;
-/// Première radio ou manette trouvée. Une radio est réservée au jeu dès ce moment ; une
+/// Radio ou manette choisie par `choose_device`, sinon la seule branchée. Une radio est réservée au jeu dès ce moment ; une
 /// manette reste lisible, car elle sert aussi aux menus.
 pub const DS_INPUT_RADIO: u32 = 1;
 /// Voies données par `set_channels` : clavier ou essai.
@@ -182,6 +182,83 @@ pub const DS_RESUME_THROTTLE: u32 = 2;
 pub const DS_RESUME_ARM_SWITCH: u32 = 3;
 /// Remettre roulis, tangage et lacet au centre.
 pub const DS_RESUME_STICKS: u32 = 4;
+
+/// Branché, mais le système refuse son ouverture.
+pub const DS_DEVICE_UNREADABLE: u32 = 0;
+/// Lu avec un réglage par défaut : à étalonner si c'est une radio.
+pub const DS_DEVICE_DEFAULT: u32 = 1;
+pub const DS_DEVICE_CALIBRATED: u32 = 2;
+
+/// Commence l'étalonnage de l'appareil lu.
+pub const DS_CONTROL_START: u32 = 0;
+pub const DS_CONTROL_CONFIRM: u32 = 1;
+/// Étape facultative seulement.
+pub const DS_CONTROL_SKIP: u32 = 2;
+/// À `DS_STEP_DONE` : rien n'est écrit avant.
+pub const DS_CONTROL_SAVE: u32 = 3;
+pub const DS_CONTROL_CANCEL: u32 = 4;
+/// `value` : 0 roulis, 1 tangage, 2 gaz, 3 lacet. Enregistré aussitôt.
+pub const DS_CONTROL_INVERT: u32 = 5;
+/// `value` : zone morte d'une manette, en %. Enregistrée aussitôt.
+pub const DS_CONTROL_DEADZONE: u32 = 6;
+
+pub const DS_STEP_REST: u32 = 0;
+pub const DS_STEP_EXTREMES: u32 = 1;
+pub const DS_STEP_THROTTLE: u32 = 2;
+pub const DS_STEP_YAW: u32 = 3;
+pub const DS_STEP_PITCH: u32 = 4;
+pub const DS_STEP_ROLL: u32 = 5;
+pub const DS_STEP_ARM: u32 = 6;
+pub const DS_STEP_ANGLE: u32 = 7;
+pub const DS_STEP_PAUSE: u32 = 8;
+pub const DS_STEP_RESPAWN: u32 = 9;
+pub const DS_STEP_DONE: u32 = 10;
+
+/// Dernier geste refusé.
+pub const DS_GESTURE_OK: u32 = 0;
+pub const DS_GESTURE_NOTHING: u32 = 1;
+pub const DS_GESTURE_TRAVEL: u32 = 2;
+pub const DS_GESTURE_NONE: u32 = 3;
+pub const DS_GESTURE_SEVERAL: u32 = 4;
+pub const DS_GESTURE_NOT_BACK: u32 = 5;
+pub const DS_GESTURE_OFF_CENTER: u32 = 6;
+pub const DS_GESTURE_ARM_HIGH: u32 = 7;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsDevice {
+    /// À garder dans les réglages du joueur, et à rendre à `choose_device`.
+    pub key: [u8; 176],
+    pub name: [u8; 128],
+    pub gamepad: u32,
+    /// `DS_DEVICE_UNREADABLE`, `_DEFAULT` ou `_CALIBRATED`.
+    pub state: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsControlsView {
+    /// Les huit premiers.
+    pub devices: [DsDevice; 8],
+    pub device_count: u32,
+    /// Rang de l'appareil lu ; `UINT32_MAX` : aucun, `note` dit pourquoi si un appareil est là.
+    pub used: u32,
+    pub has_sticks: u32,
+    /// Roulis, tangage, gaz, lacet, étalonnés, en millièmes : -1000 à 1000, gaz de 0 à 1000.
+    pub sticks: [i32; 4],
+    pub inverted: [u32; 4],
+    pub deadzone_percent: u32,
+    pub wizard_active: u32,
+    /// `DS_STEP_*`
+    pub wizard_step: u32,
+    pub wizard_optional: u32,
+    /// `DS_GESTURE_*`
+    pub wizard_error: u32,
+    /// Enregistrements réussis depuis l'ouverture.
+    pub saves: u32,
+    /// Problème à montrer, en français ; vide si tout va bien.
+    pub note: [u8; 256],
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

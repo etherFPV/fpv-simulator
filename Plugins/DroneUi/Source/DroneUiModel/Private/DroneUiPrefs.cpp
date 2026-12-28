@@ -93,6 +93,10 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		{
 			Choice.Weather = Value;
 		}
+		else if (!ReadMore(Key, Value))
+		{
+			return false;
+		}
 	}
 	return true;
 }
@@ -119,6 +123,10 @@ FString FDroneUiPrefs::Write() const
 	if (bDamageChosen)
 	{
 		Add(TEXT("damage"), Choice.Damage == EDroneUiDamage::Off ? TEXT("off") : Choice.Damage == EDroneUiDamage::Simplified ? TEXT("simplified") : TEXT("realistic"));
+	}
+	for (const auto& [Key, Value] : WriteMore())
+	{
+		Add(*Key, Value);
 	}
 	return Out;
 }

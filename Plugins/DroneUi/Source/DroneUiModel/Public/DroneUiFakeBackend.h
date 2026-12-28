@@ -30,6 +30,22 @@ public:
 	}
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
+	virtual void KeepControls(bool bKeep, const FString& Device) override;
+	virtual void ChooseDevice(const FString& Device) override;
+	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
+	virtual FDroneUiControls Controls() const override { return bControlsKept ? FakeControls : FDroneUiControls(); }
+	virtual FDroneUiWindow Window() const override { return FakeWindow; }
+	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const override { return bFullscreen ? TArray<FIntPoint>{ { 1280, 720 }, { 1920, 1080 } } : TArray<FIntPoint>{ { 1280, 720 }, { 1600, 900 } }; }
+	virtual void SetWindow(const FDroneUiWindow& In) override { FakeWindow = In; }
+	virtual void RestoreWindow(const FDroneUiWindow& In) override { FakeWindow = In.IsChosen() ? In : FakeWindow; }
+	virtual void ApplyOptions(const FDroneUiOptions& In) override { FakeOptions = In; }
+
+	/** Une radio jamais étalonnée. */
+	FDroneUiControls FakeControls;
+	bool bControlsKept = false;
+	bool bSaveRefused = false;
+	FDroneUiWindow FakeWindow{ true, { 1920, 1080 } };
+	FDroneUiOptions FakeOptions;
 
 	TArray<EDroneUiEntry> FakeEntries;
 	EDroneUiDevice FakeDevice = EDroneUiDevice::Radio;

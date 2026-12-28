@@ -2,6 +2,7 @@
 #pragma once
 
 #include "DroneUiBackend.h"
+#include "DroneUiOptions.h"
 
 /** Ce que le pilote retrouve au lancement suivant. */
 struct DRONEUIMODEL_API FDroneUiPrefs
@@ -14,6 +15,10 @@ struct DRONEUIMODEL_API FDroneUiPrefs
 	FDroneUiChoice Choice;
 	/** Tant que le pilote n'a pas choisi les dégâts, ils suivent le mode. */
 	bool bDamageChosen = false;
+	/** Radio ou manette choisie ; vide : la seule branchée. */
+	FString Device;
+	FDroneUiWindow Window;
+	FDroneUiOptions Options;
 
 	bool operator==(const FDroneUiPrefs&) const = default;
 
@@ -26,4 +31,9 @@ struct DRONEUIMODEL_API FDroneUiPrefs
 	EFile Load(const FString& File);
 	/** Remplace le fichier d'un coup. */
 	bool Save(const FString& File) const;
+
+private:
+	/** Commandes, image et son : DroneUiOptions.cpp. Faux si la valeur est abîmée. */
+	bool ReadMore(const FString& Key, const FString& Value);
+	TArray<TPair<FString, FString>> WriteMore() const;
 };

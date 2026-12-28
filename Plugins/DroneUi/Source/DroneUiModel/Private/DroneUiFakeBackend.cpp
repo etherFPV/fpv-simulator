@@ -6,6 +6,9 @@ FDroneUiFakeBackend::FDroneUiFakeBackend()
 	using enum EDroneUiEntry;
 	FakeEntries = { Fly, Lessons, Workshop, Training, Settings, Quit };
 
+	FakeControls.Devices.Add({ TEXT("0000:0001:radio"), TEXT("Radio de démonstration") });
+	FakeControls.Sticks[0] = -35;
+
 	FDroneUiMap& Ring = FakeMaps.AddDefaulted_GetRef();
 	Ring.Id = TEXT("etherfpv.demo/anneau");
 	Ring.bKnown = Ring.bValidated = true;
