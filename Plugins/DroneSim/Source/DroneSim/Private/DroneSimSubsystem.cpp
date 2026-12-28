@@ -410,6 +410,7 @@ void UDroneSimSubsystem::StopFlight()
 	Wind = FVector::ZeroVector;
 	bResuming = bStickLost = false;
 	FirstGateHeight = 1.5;
+	StartHeight = 0;
 }
 
 void UDroneSimSubsystem::StartFlight(const FString& Drone)
@@ -468,6 +469,7 @@ bool UDroneSimSubsystem::LoadLevel()
 			return Fail(FString::Printf(TEXT("Vol refusé : %s a été ajouté à une carte générée"), *Added->GetName()));
 		}
 		MapNotice = View->validated ? FString() : FString(TEXT("Carte non contrôlée"));
+		StartHeight = View->map.start_m[2];
 		if (View->map.pass_count > 0)
 		{
 			FirstGateHeight = View->map.gates[View->map.passes[0].gate].center_m[2];

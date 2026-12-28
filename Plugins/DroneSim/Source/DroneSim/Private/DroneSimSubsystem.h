@@ -128,6 +128,8 @@ public:
 	/** Ce qui n'est pas contrôlé ou calé dans ce vol, ou vide. Toujours visible. */
 	FString GetNotice() const;
 	/** Altitude du premier portique, en mètres : hauteur du vol d'essai. */
+	/** Hauteur au-dessus du départ, comme un vrai OSD. Le sol d'une carte n'est pas à zéro. */
+	double GetHeight() const { return State.position_m[2] - StartHeight; }
 	double GetFirstGateHeight() const { return FirstGateHeight; }
 
 private:
@@ -181,7 +183,7 @@ private:
 	bool bCalibrated = false;
 	bool bResuming = false;
 	bool bStickLost = false;
-	double FirstGateHeight = 1.5;
+	double FirstGateHeight = 1.5, StartHeight = 0;
 	FString Message;
 	double MessageEnd = 0;
 	FString Failure;

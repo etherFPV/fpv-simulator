@@ -446,7 +446,7 @@ static void modes(const char *base) {
   refuse_mode(api->game_command(s, 2), DS_ERROR_ARGUMENT, "inconnue");
   VERIFIER(api->unranked_reasons(0, raisons, sizeof raisons) == 0 && !raisons[0]);
   api->unranked_reasons(DS_UNRANKED_DAMAGE | DS_UNRANKED_WEATHER | DS_UNRANKED_PHYSICS, raisons, sizeof raisons);
-  VERIFIER(!strcmp(raisons, "dégâts activés, météo autre que calme, drone modifié ou non livré avec le jeu"));
+  VERIFIER(!strcmp(raisons, "dégâts activés ; météo ; drone modifié ou non livré avec le jeu"));
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
 }

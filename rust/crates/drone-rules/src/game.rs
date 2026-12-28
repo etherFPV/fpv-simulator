@@ -95,9 +95,9 @@ impl Reasons {
             "simulation ralentie",
             "simulation gelée",
             "dégâts activés",
-            "météo autre que calme",
-            "autre monde que la Terre",
-            "ni radio, ni manette, ou changement d'appareil",
+            "météo",
+            "autre monde",
+            "appareil non reconnu ou changé",
             "mode non classé",
             "drone modifié ou non livré avec le jeu",
         ];

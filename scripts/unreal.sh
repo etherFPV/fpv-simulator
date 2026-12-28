@@ -56,6 +56,10 @@ controler_vol() {
     grep -ao 'DRONESIM_CHOC.*' "$J/journal.txt" |
     awk '{ sub(/.*ecart_cm=/, ""); n++; if ($0 + 0 > 1) mauvais++ } END { exit !(n && !mauvais) }' ||
     { echo "ÉCHEC : voir $J" >&2; exit 1; }
+  # Posé au départ, la hauteur affichée est nulle, même sur une carte dont le sol est à 10 m.
+  grep -ao 'DRONESIM_DEMO t=.*hauteur=.*' "$J/journal.txt" | head -1 |
+    awk '{ sub(/.*hauteur=/, ""); juste = $0 < 0.1 && $0 > -0.1 } END { exit !juste }' ||
+    { echo "ÉCHEC : hauteur au départ, voir $J" >&2; exit 1; }
 }
 # Dossier de cartes vide, effacé à la fin. Hors du dépôt, sinon drone-map refuse ; hors de /tmp,
 # que steam-run ne partage pas.
@@ -292,7 +296,7 @@ case "${1:-}" in
     # Un seul tour ; le temps dessiné est celui de l'événement, au millième ; vol sans radio : non classé.
     grep -ao 'DRONESIM_TOUR .*' "$J/journal.txt" | awk '
       { n++; ns = $3; sub(/ns=/, "", ns); t = $4; sub(/affiche=/, "", t); k = split(t, p, ":"); s = k > 1 ? p[1] * 60 + p[2] : p[1]
-        if ($2 != "numero=1" || t !~ /\.[0-9][0-9][0-9]$/ || s < 10 || int(ns / 1e6) != int(s * 1000 + 0.5) || !/raisons=.*ni radio/) mauvais++ }
+        if ($2 != "numero=1" || t !~ /\.[0-9][0-9][0-9]$/ || s < 10 || int(ns / 1e6) != int(s * 1000 + 0.5) || !/raisons=.*appareil/) mauvais++ }
       END { exit !(n == 1 && !mauvais) }' || { echo "ÉCHEC : temps affiché différent de celui du simulateur, voir $J" >&2; exit 1; }
     ;;
   essai-recommencer)
