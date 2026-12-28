@@ -44,6 +44,7 @@ public:
 	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
 	virtual const FString& GetCatalogError() const override { return CatalogError; }
 	virtual bool HasBetaflight() const override;
+	virtual bool HasRivals() const override;
 	virtual FString GetSettingsFolder() const override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
 	virtual void Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost) override;

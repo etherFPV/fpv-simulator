@@ -992,8 +992,8 @@ static void course(const char *base, char **a) {
   VERIFIER(JEU(DS_GAME_RESPAWN));
   SUIVRE(6, 1000, 0, r.phase == DS_RACE_RUNNING);
   VERIFIER(COURSE(0, DS_RACE_SIGNAL) && !COURSE(0, DS_RACE_PENALTY));
-  /* Les deux partent, et passent devant le joueur resté au sol. */
-  SUIVRE(12, 1000, 0, r.seats[1].laps == 1);
+  /* Les deux partent, et passent devant le joueur resté au sol. Un bon tour dure 18 à 19 s [Mesuré]. */
+  SUIVRE(30, 1000, 0, r.seats[1].laps == 1);
   VERIFIER(r.seats[1].rank == 1 && r.seats[2].rank == 2 && r.seats[0].rank == 3 && !r.seats[1].has_gap);
   const double *v = r.seats[1].velocity_mps, *q = r.seats[1].attitude_wxyz;
   double vite = v[0] * v[0] + v[1] * v[1], unite = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];

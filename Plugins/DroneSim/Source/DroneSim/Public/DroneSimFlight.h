@@ -85,6 +85,8 @@ public:
 	/** Pourquoi la liste est vide. */
 	virtual const FString& GetCatalogError() const = 0;
 	virtual bool HasBetaflight() const = 0;
+	/** Le programme des adversaires est présent. */
+	virtual bool HasRivals() const { return false; }
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
 

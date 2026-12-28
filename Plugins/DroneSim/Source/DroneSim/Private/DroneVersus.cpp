@@ -14,6 +14,12 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Guid.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
+
+bool UDroneSimSubsystem::HasRivals() const
+{
+	return FPaths::FileExists(DroneSim::GameFile(DroneSim::EGameFile::Rival));
+}
 
 bool UDroneSimSubsystem::AddRivals(const FString& Folder)
 {
