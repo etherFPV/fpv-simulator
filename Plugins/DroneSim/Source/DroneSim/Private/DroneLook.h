@@ -28,7 +28,7 @@ struct FDroneLook
 	FColor Bands[3];
 	/** Clarté de la brume, de la pluie et de la neige : 1 en plein jour. */
 	float Haze = 1;
-	/** Bornes d'exposition, comme dans une maison ; égales : aucune. Sans elles, la caméra changerait la nuit en jour. */
+	/** Bornes d'exposition, en luminance et non en EV, comme dans une maison ; égales : aucune. Sans elles, la caméra changerait la nuit en jour. */
 	float Darkest = 0, Brightest = 0;
 };
 
