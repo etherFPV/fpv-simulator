@@ -11,7 +11,7 @@ CSV="$D/travail/echecs.csv"
 mkdir -p "$D/scripts" "$D/rust" "$D/Plugins/X/Source" "$D/Source" "$E/bin"
 cp "$RACINE"/scripts/{verifier,productivite,charge}.sh "$D/scripts/"
 printf '#!/bin/sh\n' >"$D/scripts/essai-c.sh"
-: >"$D/scripts/essai-decors.py"
+: | tee "$D/scripts/essai-decors.py" >"$D/scripts/textes-vol.py"
 # Vols factices : lents, pour voir si le contrôle les attend. Mesures factices : réussies.
 printf '#!/bin/sh\n[ "$1" = vol ] || exit 0\nsleep 1; echo api-c >>"%s/finis"; exit "$(cat "%s/api-c" 2>/dev/null || echo 0)"\n' "$E" "$E" >"$D/scripts/essai-c.sh"
 printf '#!/bin/sh\nsleep 1; echo vols >>"%s/finis"; exit "$(cat "%s/vols" 2>/dev/null || echo 0)"\n' "$E" "$E" >"$D/scripts/vols.sh"
