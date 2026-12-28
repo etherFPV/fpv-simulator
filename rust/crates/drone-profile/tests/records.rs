@@ -645,6 +645,46 @@ fn a_modified_drone_never_beats_an_older_ranked_time() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Écrite le 28/12/2026 par le jeu d'avant la note du style et de l'ambiance, à ne jamais refaire.
+const BEFORE_LOOKS: &str = include_str!("fiche-v2-classee.json");
+
+/// Relue sans perte, puis réécrite au schéma d'aujourd'hui : tous ses autres records restent.
+#[test]
+fn an_older_sheet_keeps_all_its_records() {
+    for (name, text) in [("fiche-v1", BEFORE_PHYSICS), ("fiche-v2", BEFORE_LOOKS)] {
+        let root = with_sheet(name, text);
+        let c = conditions();
+        let (mut profile, notices) = Profile::open(&root, "pilote").unwrap();
+        assert!(
+            !notices.iter().any(|n| matches!(n, Notice::Damaged { .. })),
+            "{name} : {notices:?}"
+        );
+        let all = |p: &Profile| {
+            [
+                (Best::Lap, true),
+                (Best::ThreeLaps, true),
+                (Best::Lap, false),
+            ]
+            .map(|(what, ranked)| p.best(&c, what, ranked).cloned())
+        };
+        let before = all(&profile);
+        assert_eq!(before[0].as_ref().unwrap().ns, 20_000, "{name}");
+        assert_eq!(before[1].as_ref().unwrap().ns, 61_000, "{name}");
+        assert!(before[2].is_some(), "{name}");
+        let mut seen = record(50_000);
+        seen.labels.look = Some("evening".into());
+        assert!(kept(&mut profile, &c, Best::ThreeLaps, seen.clone(), None));
+        for p in [&profile, &open(&root)] {
+            let after = all(p);
+            assert_eq!([&after[0], &after[2]], [&before[0], &before[2]], "{name}");
+            assert_eq!(after[1].as_ref().unwrap().labels, seen.labels, "{name}");
+        }
+        let written = fs::read_to_string(revision(&root, 2)).unwrap();
+        assert!(written.starts_with(r#"{"schema":3,"#), "{written}");
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
 /// Sceau correct, raison jamais vue : la fiche est mise de côté et signalée.
 #[test]
 fn an_unknown_reason_is_never_a_ranked_time() {
