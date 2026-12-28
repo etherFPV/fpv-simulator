@@ -201,8 +201,18 @@ pub const DS_DUEL_RESPAWN: u64 = 1;
 pub const DS_DUEL_REPAIRED: u64 = 2;
 /// `DsDuel.result` est connu.
 pub const DS_DUEL_OVER: u64 = 3;
-/// Le duel ne peut pas se jouer ici : `text` dit pourquoi. Le vol continue, sans duel.
+/// Le duel ne peut pas se jouer ici : `text` dit pourquoi, `data[0]` aussi (`DS_REFUSED_*`). Le vol
+/// continue, sans duel.
 pub const DS_DUEL_REFUSED: u64 = 4;
+/// `data[0]` de `DS_DUEL_REFUSED`, pour dire la raison dans une autre langue que `text`.
+/// L'adversaire n'a pas démarré, ou n'est pas prêt après une minute.
+pub const DS_REFUSED_RIVAL: u32 = 0;
+/// Le système ne donne pas la priorité temps réel.
+pub const DS_REFUSED_PRIORITY: u32 = 1;
+/// Machine trop lente pour deux drones.
+pub const DS_REFUSED_BUSY: u32 = 2;
+/// Le drone du joueur n'est pas prêt après une minute.
+pub const DS_REFUSED_PLAYER: u32 = 3;
 
 /// `DsDuel.result`
 pub const DS_RESULT_NONE: u32 = 0;
@@ -239,7 +249,7 @@ pub struct DsDuelSeat {
     pub sees: u32,
     /// 1 : ne peut ni tirer, ni être touchée.
     pub is_protected: u32,
-    /// 1 : tombée. Le joueur demande à repartir par `game_command`.
+    /// 1 : tombée. Le joueur demande à repartir en baissant l'interrupteur, ou par `game_command`.
     pub fallen: u32,
     /// 1 : touchée depuis moins d'une seconde.
     pub shot: u32,

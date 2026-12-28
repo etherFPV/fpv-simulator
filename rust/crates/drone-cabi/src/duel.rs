@@ -5,7 +5,7 @@ use crate::types::*;
 use drone_core::World;
 use drone_params::Camera;
 use drone_pilot::message::now_ns;
-use drone_pilot::referee::{LOST, Outcome, PLAYER, RIVAL, Referee};
+use drone_pilot::referee::{LOST, Outcome, PLAYER, RIVAL, Referee, Refusal};
 use drone_rules::{Cone, DuelEnd, DuelEvent, DuelMode, RELOAD_NS, REPAIR_NS, TOUCHES};
 use drone_runtime::{Level, PoseSample, Session};
 use glam::{DQuat, DVec3};
@@ -79,12 +79,18 @@ impl Match {
         }
         let mut news = vec![];
         let outcome = self.referee.step(f, &mut news);
+        // Interrupteur baissé après une chute : comme dans les autres modes, c'est demander à repartir.
+        if self.referee.view().seats[PLAYER].fallen && !f.snapshot().maybe_armed {
+            self.referee.ask();
+        }
         let sent_back = |e: &DuelEvent| matches!(e, DuelEvent::Respawn { seat: PLAYER, .. });
         out.extend(news.iter().map(announce));
         match outcome {
             Err(refusal) => {
                 self.result = DS_RESULT_REFUSED;
-                out.push(say(PLAYER, DS_DUEL_REFUSED, &refusal.to_string()));
+                let mut e = say(PLAYER, DS_DUEL_REFUSED, &refusal.to_string());
+                e.data[0] = f64::from(why(&refusal));
+                out.push(e);
             }
             Ok(Outcome::Ended(end)) => self.result = result(end),
             Ok(Outcome::Running) => {}
@@ -162,6 +168,15 @@ fn result(end: DuelEnd) -> u32 {
     }
 }
 
+fn why(refusal: &Refusal) -> u32 {
+    match refusal {
+        Refusal::Priority => DS_REFUSED_PRIORITY,
+        Refusal::Busy => DS_REFUSED_BUSY,
+        Refusal::NotReady(PLAYER) => DS_REFUSED_PLAYER,
+        Refusal::NotReady(_) | Refusal::Rival(_) => DS_REFUSED_RIVAL,
+    }
+}
+
 fn say(seat: usize, what: u64, text: &str) -> DsEvent {
     DsEvent {
         seat: seat as u32,
@@ -171,7 +186,7 @@ fn say(seat: usize, what: u64, text: &str) -> DsEvent {
 
 fn announce(e: &DuelEvent) -> DsEvent {
     match *e {
-        DuelEvent::Hit { seat: PLAYER, .. } => say(PLAYER, DS_DUEL_HIT, "Touché !"),
+        DuelEvent::Hit { seat: PLAYER, .. } => say(PLAYER, DS_DUEL_HIT, "Tu es touché"),
         DuelEvent::Hit { seat, .. } => say(seat, DS_DUEL_HIT, "Adversaire touché"),
         DuelEvent::Respawn { seat: PLAYER, .. } => {
             let text = "Nouveau drone. Baisser puis relever l'interrupteur pour armer";

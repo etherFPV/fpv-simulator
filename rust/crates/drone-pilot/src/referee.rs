@@ -214,6 +214,10 @@ impl Umpire for Bench {
             me,
             begun: self.court.begun,
         });
+        // Fini : l'adversaire et son Betaflight s'arrêtent, même si le jeu ne lit plus rien.
+        if self.court.duel.view().end.is_some() {
+            self.shared.stop.store(true, Relaxed);
+        }
     }
 }
 
@@ -273,7 +277,10 @@ impl Bench {
                 }));
             }
             DuelEvent::Respawn { start, .. } => self.tell(Told::Respawn(start)),
-            DuelEvent::End(_) => {}
+            // Le vol libre reprend avec un drone normal.
+            DuelEvent::End(_) => {
+                orders.extend((0..4).map(|rotor| SimCommand::Laser { rotor, hits: 0 }))
+            }
         }
     }
 

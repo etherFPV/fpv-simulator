@@ -175,9 +175,25 @@ fn the_rhythm_of_the_images_changes_nothing() {
                 Outcome::Running => {}
             }
         };
+        let over_s = m.session.snapshot().time_s;
+        // Fini : l'adversaire s'arrête et le joueur retrouve ses hélices, sans rien demander.
+        let rival = format!("/proc/{}", m.referee.rival_pid().unwrap());
+        m.wait(1.0);
+        assert!(!Path::new(&rival).exists(), "l'adversaire tourne encore");
+        let hit = |e: &DuelEvent| {
+            matches!(
+                e,
+                DuelEvent::Hit {
+                    seat: PLAYER,
+                    rotor: Some(_)
+                }
+            )
+        };
+        assert!(m.news.iter().any(hit), "aucune hélice touchée");
+        assert_eq!(m.session.snapshot().laser, [0; 4], "hélices encore bridées");
         let left_ms = m.referee.view().left_ns / 1_000_000;
         // De la première touche à la dernière, en temps de vol.
-        let lasted_s = m.session.snapshot().time_s - first_s.unwrap_or(0.0);
+        let lasted_s = over_s - first_s.unwrap_or(0.0);
         println!(
             "{name} : {end:?}, reste {left_ms} ms, {lasted_s:.3} s, {:?}",
             m.news

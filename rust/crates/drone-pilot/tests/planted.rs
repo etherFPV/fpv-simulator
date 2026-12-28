@@ -165,7 +165,6 @@ impl Match {
             news.iter().filter(hit).count()
         };
         let before = hits(&self.news);
-        let laser = self.seat.session.snapshot().laser;
         self.seat.session.clear_stats();
         let stopped = Instant::now();
         while self.step().unwrap() != Outcome::Ended(DuelEnd::Lost) {
@@ -189,7 +188,7 @@ impl Match {
         assert!(lasted > 2.9, "le temps du joueur a ralenti : {lasted} s");
         assert!(s.poses[HISTORY - 1].position.is_finite());
         assert_eq!(hits(&self.news), before, "touche après la mort");
-        assert_eq!(s.laser, laser, "hélice changée après la mort");
+        assert_eq!(s.laser, [0; 4], "hélices encore bridées");
         assert_eq!(self.news.last(), Some(&DuelEvent::End(DuelEnd::Lost)));
         let stats = self.seat.session.stats();
         let share = stats.replies as f64 / stats.steps as f64;

@@ -1455,6 +1455,7 @@ static void course(const char *base, char **a) {
 
 static uint32_t duel_vu[2]; /* DS_DUEL_* vus, par place */
 static char duel_dit[256];
+static double duel_raison = -1; /* DS_REFUSED_* */
 static void evenements_duel(void) {
   DsEvent e[8];
   uint32_t n;
@@ -1465,6 +1466,7 @@ static void evenements_duel(void) {
       if (e[i].kind != DS_EVENT_DUEL) continue;
       VERIFIER(e[i].seat < 2);
       duel_vu[e[i].seat] |= 1u << e[i].object;
+      if (e[i].object == DS_DUEL_REFUSED) duel_raison = e[i].data[0];
       if (e[i].text[0]) snprintf(duel_dit, sizeof duel_dit, "%s", (const char *)e[i].text);
       printf("  place %u : %s\n", e[i].seat, e[i].text);
     }
@@ -1495,12 +1497,30 @@ static void ouvrir_duel(const char *base, char **a, const char *programme) {
     voies(1500, 1500, 1000, 0);                                                                    \
   }
 
-/* Un joueur resté au sol contre un bon adversaire : il est touché, la pause tient, puis l'autre tombe en panne. */
+/* Ce programme lancé à la place de l'adversaire : immobile 10 m au-dessus du joueur, il vise droit vers le bas,
+   cent fois par seconde. Le vrai met de 1 s à 3 min pour trouver un joueur resté au sol [Mesuré]. */
+static int reciter(void) {
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  for (puts("PILOTE 2"); !ferror(stdout); dormir(0.01)) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    /* L'axe du tir monte de 10 degrés dans le drone. */
+    printf("POSE %lld%09ld 7 22 10 0 0.766044 0 0.642788\n", (long long)t.tv_sec, t.tv_nsec);
+    puts("ETAT 0 1 0 0 0 1 0 0 0 0");
+  }
+  return 0;
+}
+
+/* Un joueur resté au sol : il est touché, la pause tient, puis l'autre tombe en panne. */
 static void duel(const char *base, char **a) {
   DsDuel d, d2;
   DsSeatState ici;
-  char ordre[1200];
-  ouvrir_duel(base, a, getenv("DRONE_PILOTE"));
+  char ordre[1200], moi[512] = "", recite[512];
+  VERIFIER(readlink("/proc/self/exe", moi, sizeof moi - 1) > 0);
+  snprintf(recite, sizeof recite, "%s/recite.sh", a[2]);
+  FILE *f = fopen(recite, "w");
+  VERIFIER(f && fprintf(f, "#!/bin/sh\nRECITER=1 exec '%s' \"$@\"\n", moi) > 0 && fclose(f) == 0 && chmod(recite, 0755) == 0);
+  ouvrir_duel(base, a, recite);
   SUIVRE_DUEL(25, d.seats[1].shown);
   VERIFIER(d.result == DS_RESULT_NONE && d.level == DS_LEVEL_GOOD && d.cone == DS_CONE_BEGINNER && d.touches == 5);
   VERIFIER(d.seats[0].is_protected && !d.seats[0].shown && d.stands[1].radius_m == 1);
@@ -1509,9 +1529,10 @@ static void duel(const char *base, char **a) {
   refuse_mode(api->game_command(s, DS_COMMAND_RESTART), DS_ERROR_STATE, "après une chute");
   refuse_mode(api->reset(s, 0), DS_ERROR_STATE, "après une chute");
   refuse_mode(api->repair(s, 0), DS_ERROR_STATE, "duel");
+  refuse_mode(api->relaunch(s, 0), DS_ERROR_STATE, "duel");
   refuse_mode(api->set_damage(s, DS_DAMAGE_OFF), DS_ERROR_STATE, "duel");
   VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_ERROR_STATE);
-  SUIVRE_DUEL(170, DUEL(0, DS_DUEL_HIT));
+  SUIVRE_DUEL(30, DUEL(0, DS_DUEL_HIT));
   uint32_t brides = 0;
   for (int k = 0; k < 4; k++) brides += d.seats[0].rotor_hits[k];
   VERIFIER(d.seats[1].score == 1 && brides == 1 && d.seats[0].shot && d.seats[1].reload > 0.8 && !d.seats[0].score);
@@ -1534,6 +1555,35 @@ static void duel(const char *base, char **a) {
   s = NULL;
 }
 
+/* Tombé puis interrupteur baissé : le joueur repart, sans autre demande. Fermé ensuite en plein duel : ni
+   l'adversaire, ni son Betaflight ne restent. */
+static void duel_quitte(const char *base, char **a) {
+  DsDuel d;
+  DsSeatState ici;
+  char ordre[1200];
+  ouvrir_duel(base, a, getenv("DRONE_PILOTE"));
+  SUIVRE_DUEL(25, d.seats[1].shown);
+  double t0 = maintenant();
+  for (; api->sample(s, 0, 0, &ici) == DS_OK && !ici.armed; dormir(0.02)) {
+    VERIFIER(maintenant() - t0 < 20);
+    voies(1500, 1500, 1000, ici.has_report && !ici.arming_blocks);
+    evenements_duel();
+  }
+  /* Monter assez longtemps pour ne plus être protégé, puis tout couper. */
+  for (t0 = maintenant(); maintenant() - t0 < 3; dormir(0.02)) voies(1500, 1500, 1450, 1), evenements_duel();
+  VERIFIER(api->get_duel(s, 0, &d) == DS_OK && !d.seats[0].is_protected && !DUEL(0, DS_DUEL_RESPAWN));
+  SUIVRE_DUEL(20, DUEL(0, DS_DUEL_RESPAWN));
+  VERIFIER(d.seats[0].respawns == 1);
+  /* Les nôtres : ceux qui travaillent dans le dossier de cet essai. */
+  snprintf(ordre, sizeof ordre, "pgrep -f -- '--dossier %s/[r]ival-duel' || for p in $(pgrep -x betaflight_SITL); do readlink /proc/$p/cwd; done | grep '^%s'", a[2], a[2]);
+  VERIFIER(d.result == DS_RESULT_NONE && system(ordre) == 0);
+  double debut = maintenant();
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  printf("Duel quitté en %.0f ms\n", 1e3 * (maintenant() - debut));
+  VERIFIER(maintenant() - debut < 3 && system(ordre) != 0);
+}
+
 /* Un programme adverse qui s'arrête aussitôt : une phrase au joueur, et il vole. */
 static void duel_sans_adversaire(const char *base, char **a) {
   DsDuel d;
@@ -1544,7 +1594,7 @@ static void duel_sans_adversaire(const char *base, char **a) {
   VERIFIER(f && fputs("#!/bin/sh\nexit 1\n", f) >= 0 && fclose(f) == 0 && chmod(panne, 0755) == 0);
   ouvrir_duel(base, a, panne);
   SUIVRE_DUEL(5, d.result);
-  VERIFIER(d.result == DS_RESULT_REFUSED && DUEL(0, DS_DUEL_REFUSED) && !DUEL(0, DS_DUEL_OVER));
+  VERIFIER(d.result == DS_RESULT_REFUSED && DUEL(0, DS_DUEL_REFUSED) && !DUEL(0, DS_DUEL_OVER) && duel_raison == DS_REFUSED_RIVAL);
   VERIFIER(strcmp(duel_dit, "Duel indisponible : l'adversaire n'a pas démarré") == 0);
   dormir(3);
   VERIFIER(api->sample(s, 0, 0, &ici) == DS_OK);
@@ -1735,6 +1785,7 @@ static void reglages_vrais(const char *base, char **a) {
 }
 
 int main(int argc, char **argv) {
+  if (getenv("RECITER")) return reciter();
   if (argc != 4 && argc != 7) return 2;
   void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
@@ -1777,6 +1828,7 @@ int main(int argc, char **argv) {
     lecon_volee(getenv("DRONE_BASE"), argv + 4);
     course(getenv("DRONE_BASE"), argv + 4);
     duel_sans_adversaire(getenv("DRONE_BASE"), argv + 4);
+    duel_quitte(getenv("DRONE_BASE"), argv + 4);
     duel(getenv("DRONE_BASE"), argv + 4);
     cycles(toml, n, argv + 4);
   }

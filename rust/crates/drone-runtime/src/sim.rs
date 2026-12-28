@@ -198,7 +198,7 @@ pub struct Sim {
     worn: DroneParams,
     damage: Damage,
     /// Touches laser de chaque hélice, au plus [`MAX_LASER`]. Ni une réapparition ni une
-    /// réparation ne les efface : le duel seul en décide.
+    /// réparation ne les efface : l'arbitre du duel seul en décide, et les efface à la fin.
     laser: [u8; 4],
     /// Réglage de la prochaine réapparition.
     next_level: Level,

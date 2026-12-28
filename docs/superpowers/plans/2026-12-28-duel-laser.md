@@ -268,9 +268,12 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 ## Lot J : duel jouable (`drone-cabi`, `Plugins/`)
 - [x] API C 26 : `load_mode` d'un duel, `add_opponent` avec son cône, `get_duel` (deux places, jauges, stands, direction du tir, résultat), événement 20. Unreal ne calcule aucun angle. Caméra à l'inclinaison du mode dans `get_vehicle`. Un duel impossible, ou un adversaire qui ne démarre pas, est dit en une phrase et le vol continue. Essai C avec le vrai Betaflight ; neuf règles cassées, neuf vues échouer.
 - [x] Contenu de base 1.9.0 : arène et mode `duel-ordinateur`.
-- [ ] Image : réticule central, jauge autour, contour de l'adversaire **seulement** s'il est visible, direction du tir pendant 1 s, quatre hélices « bridées », stands, temps, score. Couleur **et** forme.
-- [ ] Caméra à l'inclinaison du mode ; même valeur que l'arbitre, vérifiée par une image : la cible au centre est à 0,5° près sur l'axe.
-- [ ] Menu : niveau, cône, réglage des chocs (« Réaliste » par défaut). Raison claire si le duel est indisponible.
+- [ ] **Écrite, jamais compilée** (`DroneDuel.cpp`, essai `DroneSim.Duel`). Image : réticule central, jauge autour, contour de l'adversaire **seulement** s'il est visible, direction du tir pendant 1 s, quatre hélices « bridées », stands, temps, score. Couleur **et** forme. Français et anglais.
+  - Un tir manqué n'a pas d'événement : l'arc redescend, c'est tout. Faisceau, croix verte et phrase n'existent que pour une touche annoncée par Rust ; une touche subie montre un faisceau rouge et une flèche.
+  - Baisser l'interrupteur après une chute demande le nouveau drone, comme dans les autres modes ; l'arbitre accepte ou non.
+- [x] Relecture de la 125 : à la fin du duel, l'adversaire et son Betaflight s'arrêtent, et les hélices du joueur redeviennent normales ; `relaunch` refusé pendant un duel ; duel fermé en cours de partie sans programme oublié.
+- [ ] Caméra à l'inclinaison et au champ du drone, réglages du pilote ignorés pendant un duel (écrit, jamais compilé) ; même valeur que l'arbitre, vérifiée par une image : la cible au centre est à 0,5° près sur l'axe.
+- [ ] **Écrit, jamais compilé** (essai `DroneUi.Duel`). Menu : niveau, cône, réglage des chocs (« Réaliste » par défaut). Raison claire si le duel est indisponible (autre carte, météo, drone). Revanche dans la pause, comme pour la course.
 - [ ] Sons créés pour le projet ou CC0, origine écrite.
 - [ ] Acceptation : duel automatique entier dans Unreal, règle de cadence du lot M de la course tenue, images relues.
 - [ ] **Essai de l'utilisateur** : dix duels à la manette, en acro. Accepté si une touche arrive toutes les 15 à 60 s. Sinon, changer dans l'ordre : caméra jusqu'à 20°, cône, arène ; et l'écrire.

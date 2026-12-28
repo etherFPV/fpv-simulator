@@ -341,6 +341,15 @@ impl DsSession {
         }
     }
 
+    /// Relancer repose le drone : en duel, ce serait repartir sans attente ni réapparition comptée.
+    pub fn relaunch(&mut self) -> Result<(), Failure> {
+        if self.dueling() {
+            let why = "Betaflight ne se relance pas pendant un duel : quitte la partie";
+            return Err(Failure::State(why));
+        }
+        self.order(Session::relaunch)
+    }
+
     pub fn set_paused(&mut self, paused: bool) -> Result<(), Failure> {
         self.order(|f| f.set_paused(paused))?;
         if let Some(race) = &mut self.race {

@@ -426,9 +426,31 @@
 #define DS_DUEL_OVER 3
 
 /*
- Le duel ne peut pas se jouer ici : `text` dit pourquoi. Le vol continue, sans duel.
+ Le duel ne peut pas se jouer ici : `text` dit pourquoi, `data[0]` aussi (`DS_REFUSED_*`). Le vol
+ continue, sans duel.
  */
 #define DS_DUEL_REFUSED 4
+
+/*
+ `data[0]` de `DS_DUEL_REFUSED`, pour dire la raison dans une autre langue que `text`.
+ L'adversaire n'a pas démarré, ou n'est pas prêt après une minute.
+ */
+#define DS_REFUSED_RIVAL 0
+
+/*
+ Le système ne donne pas la priorité temps réel.
+ */
+#define DS_REFUSED_PRIORITY 1
+
+/*
+ Machine trop lente pour deux drones.
+ */
+#define DS_REFUSED_BUSY 2
+
+/*
+ Le drone du joueur n'est pas prêt après une minute.
+ */
+#define DS_REFUSED_PLAYER 3
 
 /*
  `DsDuel.result`
@@ -1941,7 +1963,7 @@ typedef struct DsDuelSeat {
    */
   uint32_t is_protected;
   /*
-   1 : tombée. Le joueur demande à repartir par `game_command`.
+   1 : tombée. Le joueur demande à repartir en baissant l'interrupteur, ou par `game_command`.
    */
   uint32_t fallen;
   /*

@@ -1514,7 +1514,7 @@ unsafe extern "C" fn get_vehicle(s: *mut DsSession, seat: u32, out: *mut DsVehic
 
 unsafe extern "C" fn relaunch(s: *mut DsSession, seat: u32) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { with(s, seat, |s| s.order(|f| f.relaunch())) }
+    unsafe { with(s, seat, DsSession::relaunch) }
 }
 
 unsafe extern "C" fn sample(
