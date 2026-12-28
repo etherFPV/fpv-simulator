@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Essaie un jeu empaqueté comme chez un joueur : copié hors du dépôt, en lecture seule, dossier personnel
 # vide, réseau isolé, son factice, écran virtuel.
-# Usage : scripts/essai-paquet.sh JEU     JEU : le dossier jeu/ de scripts/empaqueter.sh
+# Usage : scripts/essai-paquet.sh JEU [PARTIE...]     JEU : le dossier jeu/ de scripts/empaqueter.sh
 # Shipping, sans option d'essai : la manette virtuelle ouvre les menus et lance un vol, puis le même jeu
 #   sans Betaflight, sans contenu et sans simulateur doit dire ce qui manque.
-# Development : vols automatiques de la pièce, de la bando et de deux tours chronométrés, et images par seconde.
+# Development : vols automatiques de la pièce, de la bando et de deux tours chronométrés. La partie
+#   `rendu` mesure les images par seconde : à demander, machine calme.
 # Images et journaux : travail/essai-paquet/.
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,8 +20,9 @@ if [ -z "${UNREAL_SEUL:-}" ]; then
   trap 'chmod -R u+w "$COPIE"; rm -rf "$COPIE"' EXIT
   cp -r --reflink=auto "$(realpath "$1")" "$COPIE/jeu"
   chmod -R a-w "$COPIE/jeu"
-  parties=(piece bando chrono rendu)
+  parties=(piece bando chrono)
   [ ! -x "$COPIE/jeu/DroneSimul/Binaries/Linux/DroneSimul-Linux-Shipping" ] || parties=(vol sans-betaflight sans-contenu sans-simulateur)
+  [ $# = 1 ] || parties=("${@:2}")
   # Un écran par lancement : weston plante quand plusieurs jeux s'y suivent.
   # shellcheck disable=SC2016
   UNREAL_SEUL=1 flock -o -w 1200 -E 3 "$(git -C "$RACINE" rev-parse --path-format=absolute --git-common-dir)/unreal.verrou" \
