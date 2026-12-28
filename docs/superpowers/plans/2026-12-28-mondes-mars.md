@@ -111,7 +111,7 @@ Commande : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-ca
 - [x] `mars_ignores_weather_air` : scénario `hiver`, air inchangé, vent présent.
 - [x] `mars_drone_is_refused_on_earth`.
 - [x] `mars_journal_replays`, au bit près. Casse : gravité absente du journal.
-- [ ] `frozen.rs` inchangé et réussi.
+- [x] `frozen.rs` inchangé et réussi.
 
 ### Tâche 5 : essai décisif avec Betaflight
 `drone-headless monde --monde F --drone F --reglages F` ; `hover.rs` reçoit le milieu.
