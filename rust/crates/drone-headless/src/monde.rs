@@ -122,10 +122,15 @@ impl Flight {
             s.poses[7].position.z < ground.z + 0.05 && s.poses[7].velocity.length() < 0.05
         };
         // Le haut d'un rebond est lent, lui aussi : le drone doit rester posé.
-        let (mut landed, mut since) = (false, None);
+        let (mut landed, mut touched, mut since) = (false, false, None);
         while !landed && secs(start) < 30.0 && self.session.is_running() {
-            self.orders
-                .set(Order::HoldSoft(home - DVec3::Z * SINK_MPS * secs(start)));
+            // Le geste d'un pilote : au toucher, gaz en bas et manches au centre, jusqu'au bout.
+            touched |= self.last().poses[7].position.z < ground.z + 0.01;
+            self.orders.set(if touched {
+                Order::Sink
+            } else {
+                Order::HoldSoft(home - DVec3::Z * SINK_MPS * secs(start))
+            });
             sleep(Duration::from_millis(5));
             since = down(&self.last()).then(|| since.unwrap_or_else(Instant::now));
             landed = since.is_some_and(|t| secs(t) > STILL_S);

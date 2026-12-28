@@ -1,6 +1,6 @@
 # Mars, pas encore au catalogue : voir docs/superpowers/plans/2026-12-28-mondes-mars.md.
-# SANS VENT : le drone martien n'y a réussi ses essais que dans un air immobile. Dans un vent martien publié,
-# il a été emporté à 114 m, avec un pilote d'essai réglé pour la Terre.
+# Critère manqué : après 2 min, gyroscope dérivant de 0,05 °/s sur deux axes, 3,3° d'écart d'inclinaison pour
+# 3 permis. Le drone de 5 kg penche donc un peu tout seul ; le joueur en est prévenu.
 schema = 1
 id = "mars"
 label = "Mars"
@@ -12,7 +12,7 @@ gas_constant = 188.9
 temperature_k = 223.15
 sound_speed_mps = 233.1
 # Ce que le drone de 5 kg a tenu dans le simulateur (13,8 m/s, mars-vent.toml), arrondi ; rafales comprises.
-# Mars souffle plus fort : 25 m/s et plus. Au-delà de 14, rien n'est essayé, donc rien n'est proposé.
+# Mars souffle plus fort : 17 à 30 m/s en tempête de poussière (NASA). Au-delà de 14, rien n'est essayé, donc rien n'est proposé.
 wind_max_mps = 14.0
 sky = "mars"
 sources = [
