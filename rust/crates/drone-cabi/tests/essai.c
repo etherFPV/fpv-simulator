@@ -527,11 +527,11 @@ static void lecons(const char *base) {
     VERIFIER(i.flight_mode == (k < 4 ? DS_WANTED_ANGLE : DS_WANTED_ACRO));
     VERIFIER(i.needed && i.needed <= i.last && i.text.fr[0] && i.text.en[0]);
     VERIFIER(!strcmp((char *)i.map, "etherfpv.base/terrain-ecole") && !strcmp((char *)i.weather, "etherfpv.base/calme"));
-    VERIFIER(!strcmp((char *)i.drone, "etherfpv.base/5inch-6s") && !i.requires[0] == (k == 1));
+    VERIFIER(!strcmp((char *)i.drone, "etherfpv.base/5inch-6s") && !i.prerequisite[0] == (k == 1));
     VERIFIER(api->progress_get(c, racine, "essai", id, DS_DEVICE_RADIO, &p, m, sizeof m) == DS_OK && !m[0]);
     VERIFIER(!p.successes && !p.tries && !p.total && !p.done && !p.done_unix_s);
   }
-  VERIFIER(!strcmp((char *)i.requires, "etherfpv.base/lecon-4"));
+  VERIFIER(!strcmp((char *)i.prerequisite, "etherfpv.base/lecon-4"));
   VERIFIER(rmdir(racine) == 0); /* lire n'a rien créé */
   refuse_info(c, "absent", &i, DS_ERROR_FAILED, "etherfpv.base/absent");
   refuse_info(c, "bando", &i, DS_ERROR_FAILED, "etherfpv.base/bando");
