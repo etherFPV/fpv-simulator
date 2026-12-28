@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 10
+#define DS_API_VERSION 11
 
 #define DS_OK 0
 
@@ -141,6 +141,11 @@
  */
 #define DS_EVENT_GAME 15
 
+/*
+ `object` : `DS_RECORD_*`. Record battu : `data` = temps en s, puis 1 s'il est classé.
+ */
+#define DS_EVENT_RECORD 16
+
 #define DS_GAME_ARMED 0
 
 /*
@@ -190,6 +195,34 @@
 #define DS_MODE_FREE 0
 
 #define DS_MODE_RACE 1
+
+/*
+ Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
+ */
+#define DS_RECORD_NOTE 0
+
+#define DS_RECORD_LAP 1
+
+#define DS_RECORD_THREE_LAPS 2
+
+/*
+ Aucun profil, aucun tour, ou record non battu.
+ */
+#define DS_SAVED_NOTHING 0
+
+#define DS_SAVED_PENDING 1
+
+#define DS_SAVED_WRITTEN 2
+
+#define DS_SAVED_FAILED 3
+
+#define DS_FLIGHT_ACRO 0
+
+#define DS_FLIGHT_ASSISTED 1
+
+#define DS_DEVICE_RADIO 0
+
+#define DS_DEVICE_GAMEPAD 1
 
 /*
  Remet au départ, comme `reset`. Pour quitter un mode : une autre session.
@@ -857,7 +890,71 @@ typedef struct DsGameState {
    */
   double flight_s;
   double max_speed_mps;
+  /*
+   0 : aucun. Records du profil pour les conditions du tour en cours ou du dernier.
+   */
+  uint64_t record_lap_ns;
+  uint64_t record_three_ns;
+  /*
+   À lire seulement si `has_ghost` vaut 1, au même instant que `sample` avec ce retard.
+   */
+  double ghost_position_m[3];
+  double ghost_attitude_wxyz[4];
+  uint32_t has_ghost;
+  /*
+   `DS_SAVED_*` : écriture du dernier tour.
+   */
+  uint32_t saved;
 } DsGameState;
+
+/*
+ Choix du joueur, comme pour `load_mode`, `open_map`, `choose_vehicle`, `load_weather` et
+ `set_damage`. Monde : la Terre.
+ */
+typedef struct DsRecordQuery {
+  const char *mode;
+  const char *map;
+  const char *drone;
+  /*
+   NULL : aucune.
+   */
+  const char *weather;
+  /*
+   NULL : graine de la météo.
+   */
+  const uint64_t *seed;
+  double shelter;
+  /*
+   `DS_DAMAGE_*`
+   */
+  uint32_t damage;
+  uint32_t reserved;
+} DsRecordQuery;
+
+/*
+ Records d'un pilotage. Temps à 0 : aucun.
+ */
+typedef struct DsRecord {
+  uint64_t lap_ns;
+  uint64_t three_ns;
+  /*
+   Date du plus récent des deux, en secondes depuis 1970.
+   */
+  int64_t unix_s;
+  /*
+   `DS_FLIGHT_*`
+   */
+  uint32_t flight;
+  /*
+   `DS_DEVICE_*`
+   */
+  uint32_t device;
+  uint32_t ranked;
+  /*
+   Le meilleur tour a un fantôme.
+   */
+  uint32_t has_ghost;
+} DsRecord;
 
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
@@ -1061,6 +1158,25 @@ typedef struct DsApi {
    Explique `DS_UNRANKED_*` au pilote. Rend la longueur du texte complet, sans le zéro final.
    */
   uintptr_t (*unranked_reasons)(uint32_t bits, char *buf, uintptr_t len);
+  /*
+   Garde les tours du mode de jeu dans `<root>/profiles/<id>/`, créé au besoin. Avant `start` ;
+   facultatif. Un profil illisible n'empêche pas de voler : `DS_EVENT_RECORD` dit pourquoi.
+   `destroy` attend la dernière écriture.
+   */
+  int32_t (*open_profile)(struct DsSession *s, const char *root, const char *id);
+  /*
+   Records à battre pour ces choix : quatre au plus, un par pilotage qui en a. Sans session,
+   depuis tout thread, même pendant un vol. Ne crée aucun dossier. Relit la carte et tout le profil : attend le
+   disque. Avec `DS_OK`, `error` reçoit les notes du profil, comme une fiche illisible.
+   */
+  int32_t (*records_get)(const struct DsCatalog *c,
+                         const char *root,
+                         const char *id,
+                         const struct DsRecordQuery *query,
+                         struct DsRecord *out,
+                         uint32_t *count,
+                         char *error,
+                         uintptr_t error_len);
 } DsApi;
 
 #ifdef __cplusplus

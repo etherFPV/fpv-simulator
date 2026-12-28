@@ -207,6 +207,8 @@ pub struct GameView {
     pub place: Place,
     /// Temps de jeu au départ du tour en cours.
     pub lap_start_ns: Option<u64>,
+    /// Pilotage de ce tour, tel qu'il sera jugé à l'arrivée.
+    pub lap_flown: Option<(Flight, Device)>,
     /// Tours finis depuis la dernière réapparition.
     pub laps: u32,
     /// Rang du portique attendu, et sens.
@@ -522,6 +524,7 @@ impl Game {
             ready: self.flying && run.last.is_some() && !p.armed && !p.switch_up && p.blocks == 0,
             place: run.place,
             lap_start_ns: lap.map(|(start, _)| start),
+            lap_flown: race.and_then(Race::flown),
             laps: race.map_or(0, Race::laps),
             next: race.map(|r| r.next()).map(|(gate, f)| (gate as u32, f)),
             unranked,

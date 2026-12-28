@@ -100,6 +100,11 @@ impl Race {
         self.run.lap.map(|l| (l.start_ns, l.reasons()))
     }
 
+    /// Pilotage du tour en cours, tel qu'il sera jugé à l'arrivée.
+    pub fn flown(&self) -> Option<(Flight, Device)> {
+        self.run.lap.map(|l| (l.flight, l.device))
+    }
+
     /// Le pas va de `from` à `to` et commence à `ns`.
     pub fn step(&mut self, from: DVec3, to: DVec3, ns: u64, pilot: &Pilot, out: &mut Events) {
         if let Some(lap) = &mut self.run.lap {
