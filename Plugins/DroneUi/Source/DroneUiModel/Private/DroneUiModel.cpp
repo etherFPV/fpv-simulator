@@ -577,7 +577,7 @@ FString FDroneUiModel::RecordText(const FDroneUiVerdict& Verdict) const
 	}
 	if (Verdict.Records != ERecords::Read || !Verdict.Best.Num())
 	{
-		return Texts.Get(Verdict.Records == ERecords::Reading ? TEXT("verdict.record.lecture") : Verdict.Records == ERecords::Failed ? TEXT("verdict.record.illisible") : TEXT("verdict.record.aucun"));
+		return Texts.Get(Verdict.Records == ERecords::Reading ? TEXT("verdict.record.lecture") : Verdict.Records == ERecords::Failed ? TEXT("verdict.record.illisible") : TEXT("verdict.record.aucun"), { { TEXT("raison"), ShortName(Verdict.Problem, 120) } });
 	}
 	TArray<FString> All;
 	for (const FDroneUiRecord& One : Verdict.Best)

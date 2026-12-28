@@ -461,6 +461,8 @@ bool FDroneSimGhostTest::RunTest(const FString&)
 	TestTrue(TEXT("des traits entiers"), Ends.Num() > 0 && Ends.Num() % 2 == 0);
 	TestEqual(TEXT("taille du drone"), 2 * Far, 35.0, 0.5);
 	TestTrue(TEXT("nez à l'avant"), Box.Max.X > -Box.Min.X + 1 && FMath::IsNearlyEqual(Box.Max.Y, -Box.Min.Y, 1e-6));
+	TestEqual(TEXT("de près, un trait fin"), DroneSim::GhostLineWidth(100, 0.0018), 0.8, 1e-9);
+	TestEqual(TEXT("de loin, toujours visible"), DroneSim::GhostLineWidth(6000, 0.0018) / (6000 * 0.0018), DroneSim::GhostPixels, 1e-9);
 	const ADroneGhost* Ghost = GetDefault<ADroneGhost>();
 	const UPrimitiveComponent* Lines = Cast<UPrimitiveComponent>(Ghost->GetRootComponent());
 	TestTrue(TEXT("ni choc, ni ombre"), Lines && Lines->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Lines->CastShadow);

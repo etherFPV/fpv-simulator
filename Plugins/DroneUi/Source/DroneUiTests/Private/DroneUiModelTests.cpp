@@ -724,7 +724,7 @@ bool FDroneUiRecordsTest::RunTest(const FString&)
 	TestTrue(TEXT("coupé au millième, comme en vol"), Says(TEXT("24,318 s en acro, radio")));
 	TestTrue(TEXT("assisté à part, minutes"), Says(TEXT("1:05,004 assisté, manette")));
 	Flight.Found->Error = TEXT("cassé");
-	TestTrue(TEXT("illisibles : dit, le vol reste possible"), Says(TEXT("illisibles")) && M.Verdict().Name == TEXT("Peut être classé"));
+	TestTrue(TEXT("illisibles : dit, le vol reste possible"), Says(TEXT("illisibles : cassé")) && M.Verdict().Name == TEXT("Peut être classé"));
 	Flight.Found = FDroneRecords();
 	Flight.Found->bHasCourse = false;
 	TestTrue(TEXT("carte sans parcours : ne peut pas être classée"), M.Verdict().Name == TEXT("Vol impossible") && Says(TEXT("vol libre")));

@@ -317,7 +317,11 @@ Fichiers : `DroneSimSubsystem`, `DronePawn`, `DroneSim/Private/DroneGhost.{h,cpp
 - [ ] `essai-menus` : manche de roulis hors du centre pendant le décompte : le vol ne reprend pas.
 - [x] Ajouté : `DroneUi.Records` et `DroneSim.Fantome`, sans vol. Lecture dite, réponse montrée sans geste, un record par pilotage ; fantôme à la taille du drone, ni choc, ni ombre, ni son.
 
+- [ ] `essai-menus`, « Interrupteur » : radio à interrupteur, reposée au départ, interrupteur resté levé, puis pause et reprise : l'écran demande de le baisser, sans décompte bloqué.
+- [ ] `essai-fantome` : images à 5, 20 et 60 m aux couleurs des deux thèmes, et coût par image.
+
 **Écrit, pas encore volé.**
+- Un trait du fantôme ne descend jamais sous 1,5 pixel [supposé].
 - Fantôme en traits, de la couleur du thème ; caché à moins de 50 cm de la caméra. Son aspect reste à voir en image, et en Shipping, qui dessine les traits par un autre chemin.
 - Un vol automatique sans `-DroneProfil=` n'écrit aucun record. `essai-menus` et `essai-paquet.sh` ont leur propre `XDG_DATA_HOME` : les records du joueur ne sont jamais touchés.
 - L'abri d'une maison n'est connu qu'une fois le décor construit : les records se cherchent dehors, puis à l'abri.

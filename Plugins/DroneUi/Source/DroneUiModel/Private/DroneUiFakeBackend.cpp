@@ -84,7 +84,7 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
 	}
-	return { EKind::Ranked, {}, FakeRecords, Map == &FakeMaps[0] ? FakeBest : TArray<FDroneUiRecord>() };
+	return { EKind::Ranked, {}, FakeRecords, {}, Map == &FakeMaps[0] ? FakeBest : TArray<FDroneUiRecord>() };
 }
 
 void FDroneUiFakeBackend::StartFlight(const FDroneUiPrefs& Prefs)

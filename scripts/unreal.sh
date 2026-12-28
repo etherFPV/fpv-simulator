@@ -18,6 +18,7 @@
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh essai-rendu              la même mesure sur le bando du jeu, écran virtuel ; pour mesurer-adversaires.py
+#         scripts/unreal.sh essai-fantome            image et coût du fantôme, à 5, 20 et 60 m, aux couleurs des deux thèmes
 #         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -383,6 +384,17 @@ case "${1:-}" in
       sleep 1
       export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
       menus Manette
+      # Même appareil, étalonné comme une radio dont l'interrupteur arme : L1, tant qu'il est tenu.
+      rm -r "$J/config"
+      mkdir -p "$J/config/drone-simul"
+      sed -e 's/^name = .*/name = "DualSense virtuelle"/' -e '/^\[arm\]/,/^button/{s/"toggle"/"button"/;s/307/310/}' \
+        rust/crates/drone-radio/tests/radio/ancien.toml >"$J/config/drone-simul/radio-054c-0ce6-dualsense-virtuelle.toml"
+      menus Interrupteur
+      # Tant que l'interrupteur est levé, le geste demandé est de le baisser, jamais un décompte qui ne finit pas.
+      sed -n '/DRONEUI_JEU reprise, interrupteur resté levé/,/DRONEUI_JEU arrêté, interrupteur levé/p' "$J/Interrupteur.txt" >"$J/geste.txt"
+      grep -aoE 'DRONESIM_GESTE .*' "$J/Interrupteur.txt" || true
+      sed '/DRONEUI_JEU arrêté, interrupteur levé/,$d' "$J/Interrupteur.txt" | grep -a 'DRONESIM_GESTE' | tail -1 | grep -q "Baisse l'interrupteur" && ! grep -aq 'GESTE Reprise dans' "$J/geste.txt" ||
+        { echo "ÉCHEC : l'écran ne demande pas de baisser l'interrupteur, voir $J/Interrupteur.txt" >&2; exit 1; }
       rm -r "$J/ordres" "$J/config"
     else
       SANS_MANETTE=1
@@ -424,6 +436,18 @@ case "${1:-}" in
     grep -aoE 'DRONESIM_RENDU.*|Carte générée.*' "$J/journal.txt" || true
     grep -aq 'DRONESIM_RENDU images=' "$J/journal.txt" || { echo "ÉCHEC : voir $J" >&2; exit 1; }
     ;;
+  essai-fantome)
+    # Aspect et coût du fantôme : trois devant la caméra, à 5, 20 et 60 m, sur l'écran virtuel. Sans, puis aux couleurs des deux thèmes. Machine calme.
+    for k in sans nuit jour; do
+      J="$RACINE/travail/unreal-fantome/$k"
+      preparer
+      SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1920 -ResY=1080 -DroneRendu -DroneCarte=etherfpv.base/anneau-10 $([ "$k" = sans ] || echo "-DroneFantomes=$k") \
+        "-DroneCapture=$J/rendu.png" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+      grep -aoE 'DRONESIM_RENDU.*' "$J/journal.txt" | sed "s/^/$k : /" || true
+      grep -aq 'DRONESIM_RENDU images=' "$J/journal.txt" && [ -s "$J/rendu-dehors.png" ] || { echo "ÉCHEC : voir $J" >&2; exit 1; }
+      [ "$k" = sans ] || grep -aq 'DRONESIM_RENDU_FANTOMES' "$J/journal.txt" || { echo "ÉCHEC : aucun fantôme, voir $J" >&2; exit 1; }
+    done
+    ;;
   script)
     # Script Python dans l'éditeur, sans fenêtre. Un matériau ne se compile qu'avec la carte graphique. Usage interne : scripts/decors.sh.
     J="$RACINE/travail/unreal-script"
@@ -445,5 +469,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,21p "$0" >&2; exit 2 ;;
+  *) sed -n 2,22p "$0" >&2; exit 2 ;;
 esac

@@ -75,7 +75,7 @@
 	"verdict.record": "Record to beat: {records}.",
 	"verdict.record.lecture": "Reading records…",
 	"verdict.record.aucun": "No record for these choices.",
-	"verdict.record.illisible": "Records cannot be read.",
+	"verdict.record.illisible": "Records cannot be read: {raison}",
 	"verdict.record.acro.radio": "{temps} in acro, radio",
 	"verdict.record.acro.manette": "{temps} in acro, gamepad",
 	"verdict.record.assiste.radio": "{temps} assisted, radio",

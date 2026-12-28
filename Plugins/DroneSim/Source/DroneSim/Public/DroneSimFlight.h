@@ -60,7 +60,7 @@ struct FDroneRecords
 	bool bHasCourse = true;
 	/** Faux : la fiche du drone ne décrit pas sa solidité, il vole sans dégâts. */
 	bool bCanBeDamaged = true;
-	/** Records illisibles, ou vide. */
+	/** Pourquoi les records n'ont pas pu être lus, ou vide. */
 	FString Error;
 	/** Quatre au plus : acro ou assisté, radio ou manette. */
 	TArray<FDroneRecord> Best;

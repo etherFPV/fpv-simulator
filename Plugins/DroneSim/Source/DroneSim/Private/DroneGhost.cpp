@@ -1,13 +1,16 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneGhost.h"
 
+#include "Camera/CameraComponent.h"
 #include "Components/LineBatchComponent.h"
 #include "DroneSimConvert.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 
 /** Assez clair pour se voir sur l'herbe, assez pâle pour ne pas cacher un portique [supposé]. */
 static constexpr float Opacity = 0.7f;
-/** En cm. */
-static constexpr float LineWidth = 0.8f;
+/** De près, en cm. */
+static constexpr double LineWidth = 0.8;
 static constexpr double TooNearCm = 50;
 
 TArray<FVector> DroneSim::GhostLines(double DiameterCm)
@@ -31,6 +34,21 @@ TArray<FVector> DroneSim::GhostLines(double DiameterCm)
 	return Out;
 }
 
+double DroneSim::CmPerPixel(const UCameraComponent& Camera)
+{
+	FVector2D Size(1920, 1080);
+	if (GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->GetViewportSize(Size);
+	}
+	return 2 * FMath::Tan(FMath::DegreesToRadians(Camera.FieldOfView / 2)) / FMath::Max(Size.X, 1.0);
+}
+
+double DroneSim::GhostLineWidth(double DistanceCm, double CmPerPixel)
+{
+	return FMath::Max(LineWidth, GhostPixels * CmPerPixel * DistanceCm);
+}
+
 ADroneGhost::ADroneGhost()
 {
 	// Ce composant n'a ni collision ni ombre.
@@ -38,7 +56,7 @@ ADroneGhost::ADroneGhost()
 	Lines->SetCastShadow(false);
 }
 
-void ADroneGhost::Follow(const DsGameState& Game, double DiameterCm, const FColor& Color, const FVector& Eye)
+void ADroneGhost::Follow(const DsGameState& Game, double DiameterCm, const FColor& Color, const FVector& Eye, double CmPerPixel)
 {
 	Lines->Flush();
 	if (!Game.has_ghost)
@@ -47,17 +65,19 @@ void ADroneGhost::Follow(const DsGameState& Game, double DiameterCm, const FColo
 	}
 	const FTransform Place(DroneSim::ToUnreal(Game.ghost_attitude_wxyz), DroneSim::ToUnreal(Game.ghost_position_m));
 	SetActorTransform(Place);
-	if (FVector::Dist(Eye, Place.GetLocation()) < TooNearCm)
+	const double Distance = FVector::Dist(Eye, Place.GetLocation());
+	if (Distance < TooNearCm)
 	{
 		return;
 	}
 	const TArray<FVector> Ends = DroneSim::GhostLines(DiameterCm);
 	const FLinearColor Shade = FLinearColor(Color).CopyWithNewOpacity(Opacity);
+	const float Width = DroneSim::GhostLineWidth(Distance, CmPerPixel);
 	TArray<FBatchedLine> Drawn;
 	for (int32 i = 0; i < Ends.Num(); i += 2)
 	{
 		// Durée nulle : reste jusqu'à l'image suivante. Caché par les murs, comme un vrai drone.
-		Drawn.Emplace(Place.TransformPosition(Ends[i]), Place.TransformPosition(Ends[i + 1]), Shade, 0.f, LineWidth, SDPG_World);
+		Drawn.Emplace(Place.TransformPosition(Ends[i]), Place.TransformPosition(Ends[i + 1]), Shade, 0.f, Width, SDPG_World);
 	}
 	Lines->DrawLines(Drawn);
 }
