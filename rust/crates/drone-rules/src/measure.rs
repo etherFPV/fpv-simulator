@@ -6,7 +6,7 @@ use glam::{DQuat, DVec3};
 /// En contact : une impulsion depuis moins de tant de pas [Supposé].
 const CONTACT_STEPS: u32 = 20;
 /// Posé : sous cette vitesse, en contact, pendant tant de pas.
-const LANDED_MPS: f64 = 0.1;
+pub(crate) const LANDED_MPS: f64 = 0.1;
 pub(crate) const LANDED_STEPS: u32 = 500;
 /// Inversion des gaz : changement de sens de plus de 5 % de la course, compté sur 2 s [Supposé].
 const REVERSAL: f64 = 0.05;

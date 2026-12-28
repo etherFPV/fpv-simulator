@@ -75,11 +75,18 @@ mesure() {
     *) exit "$code" ;;
   esac
 }
+# Shipping ne compile pas les journaux : un appel dans la condition de UE_CLOG n'y est jamais fait.
+journaux() {
+  local code=0
+  git grep -nE 'UE_CLOG\([^,]*[A-Za-z0-9_]\(' "$@" -- ':/Plugins' ':/Source' || code=$?
+  [ "$code" = 1 ] || { echo "ÉCHEC : appel dans la condition d'un journal, absent de la version Shipping" >&2; return 1; }
+}
 for m in rust; do
   pushd "$m" >/dev/null
   verrou -s || { echo "Une mesure bloque les contrôles depuis 5 min" >&2; exit 1; }
   if [ "$NIVEAU" != mesures ]; then
     etape format cargo fmt --check
+    etape journaux journaux
     etape clippy cargo clippy -q --all-targets -- -D warnings
     etape tests cargo nextest run --cargo-quiet --status-level slow
     etape api-c "$OLDPWD/scripts/essai-c.sh"

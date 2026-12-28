@@ -12,6 +12,7 @@
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
 #include "DroneSound.h"
+#include "DroneTestOptions.h"
 #include "DroneWeather.h"
 #include "Engine/Canvas.h"
 #include "Engine/DirectionalLight.h"
@@ -54,7 +55,7 @@ ADronePawn::ADronePawn()
 void ADronePawn::BeginPlay()
 {
 	Super::BeginPlay();
-	bDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneDemo"));
+	bDemo = DRONE_TEST_FLAG("DroneDemo");
 	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map && Map->IsIndoors())
 	{
 		Route = Map->GetRoute();
@@ -71,7 +72,7 @@ void ADronePawn::BeginPlay()
 		// Tout droit, le vent sortirait le drone du portique.
 		Route = Map->GetRoute();
 		RouteSpeed = 3;
-		FParse::Value(FCommandLine::Get(), TEXT("DroneTours="), LapsDemo);
+		DRONE_TEST_VALUE("DroneTours=", LapsDemo);
 		if (const DsPackageView* View = Map->GetView(); LapsDemo > 0 && View)
 		{
 			// La route s'arrête au dernier passage : la prolonger jusqu'à repasser la ligne.
@@ -82,11 +83,11 @@ void ADronePawn::BeginPlay()
 			}
 		}
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("DroneLatence")))
+	if (DRONE_TEST_FLAG("DroneLatence"))
 	{
 		Latency = MakeUnique<FDroneLatency>();
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("DroneRendu")))
+	if (DRONE_TEST_FLAG("DroneRendu"))
 	{
 		RenderTest = MakeUnique<FDroneRenderTest>();
 	}
@@ -269,7 +270,7 @@ bool ADronePawn::PlayRestart(UDroneSimSubsystem& Sim)
 	}
 	else if (Restart == ERestart::Down && Sim.GetRespawns() > RestartsBefore && Sim.GetGame() && Sim.GetGame()->ready)
 	{
-		if (FString Capture; ReadyTime == 0 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+		if (FString Capture; ReadyTime == 0 && DRONE_TEST_VALUE("DroneCapture=", Capture))
 		{
 			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), TEXT("-pret.png")), true, false);
 		}
@@ -342,7 +343,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		DemoGround = S.position_m[2];
 		DemoTime = S.time_s;
 		// Avant d'armer : le vent annoncé, la manche à air et les drapeaux.
-		if (FString Before; !Sim.GetWeatherText().IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Before))
+		if (FString Before; !Sim.GetWeatherText().IsEmpty() && DRONE_TEST_VALUE("DroneCapture=", Before))
 		{
 			FScreenshotRequest::RequestScreenshot(Before.Replace(TEXT(".png"), TEXT("-0.png")), true, false);
 		}
@@ -351,7 +352,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	const bool bClimb = S.armed && Elapsed > 0.5;
 	// Option d'essai : manche de tangage, pour arriver plus vite sur le mur.
 	double Forward = 0.35;
-	FParse::Value(FCommandLine::Get(), TEXT("DroneDemoTangage="), Forward);
+	DRONE_TEST_VALUE("DroneDemoTangage=", Forward);
 	double Roll = 0, Pitch = Elapsed > 4 && !Latency ? Forward : 0, Height = Sim.GetFirstGateHeight();
 	if (Route.Num() > 1)
 	{
@@ -360,7 +361,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	const double Climb = 1.5 * (Height - S.position_m[2]) - S.velocity_mps[2];
 	DemoTrim = bClimb ? FMath::Clamp(DemoTrim + 60 * GetWorld()->GetDeltaSeconds() * Climb, -100.0, 150.0) : 0;
 	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + DemoTrim + 120 * Climb, 1050, 1600)) : 1000;
-	static const bool bRestart = FParse::Param(FCommandLine::Get(), TEXT("DroneRecommencer"));
+	static const bool bRestart = DRONE_TEST_FLAG("DroneRecommencer");
 	const bool bSwitch = DemoTime > 0 && (!bRestart || PlayRestart(Sim));
 	const uint16 Channels[16] = { Stick(Roll), Stick(Pitch), Restart == ERestart::Fly ? Gas : uint16(1000), 1500, uint16(bSwitch ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
@@ -375,7 +376,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	}
 	// Une image, puis la fin de l'essai.
 	FString Capture;
-	if (!bCaptured && Elapsed > 3.5 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+	if (!bCaptured && Elapsed > 3.5 && DRONE_TEST_VALUE("DroneCapture=", Capture))
 	{
 		bCaptured = true;
 		FScreenshotRequest::RequestScreenshot(Capture, true, false);
@@ -387,7 +388,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	if (Route.Num() > 1)
 	{
 		// Une image à chaque passage, et la fin après le dernier.
-		if (Photos < Sim.GetCrossings() && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+		if (Photos < Sim.GetCrossings() && DRONE_TEST_VALUE("DroneCapture=", Capture))
 		{
 			++Photos;
 			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *FString::Printf(TEXT("-%d.png"), Photos)), LapsDemo > 0, false);
@@ -396,7 +397,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		{
 			// Le résultat du tour doit avoir le temps de s'afficher.
 			DemoEnd = Elapsed + (LapsDemo > 0 ? 1 : 0.3);
-			if (LapsDemo > 0 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+			if (LapsDemo > 0 && DRONE_TEST_VALUE("DroneCapture=", Capture))
 			{
 				FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), TEXT("-tour.png")), true, false);
 			}
@@ -418,7 +419,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	{
 		// Option de mise au point : secondes de vol après le premier choc.
 		double After = 1;
-		FParse::Value(FCommandLine::Get(), TEXT("DroneApresChoc="), After);
+		DRONE_TEST_VALUE("DroneApresChoc=", After);
 		DemoEnd = Elapsed + (bRestart ? 15 : After);
 	}
 	if (bWallHit)

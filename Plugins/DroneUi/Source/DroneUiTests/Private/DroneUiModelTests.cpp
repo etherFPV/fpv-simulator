@@ -417,7 +417,7 @@ bool FDroneUiWeatherTest::RunTest(const FString&)
 	Fake->FakeWeathers[5].Density = 1.128;
 	FDroneUiPrefs Kept;
 	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
-	M.OnPrefs = [&](const FDroneUiPrefs& Now) { Kept = Now; };
+	M.OnPrefs = [&](const FDroneUiPrefs& Now) { Kept = Now; return true; };
 	auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
 	{
 		for (const EDroneUiAction Action : Actions)
@@ -539,7 +539,7 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 	{
 		FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
 		M.LoadTexts = [](const FString& Language) { return DroneUiLoadTexts(*Language); };
-		M.OnPrefs = [&](const FDroneUiPrefs& Now) { Saves += Now.Save(File); };
+		M.OnPrefs = [&](const FDroneUiPrefs& Now) { ++Saves; return Now.Save(File); };
 		auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
 		{
 			for (const EDroneUiAction Action : Actions)
@@ -564,6 +564,24 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 	TestEqual(TEXT("relu"), (int32)Read.Load(File), (int32)FDroneUiPrefs::EFile::Good);
 	TestTrue(TEXT("thème, langue, carte et dégâts"), !Read.bNight && Read.Language == TEXT("en") && Read.Choice.Map == Fake->FakeMaps[1].Id && Read.bDamageChosen && Read.Choice.Damage == EDroneUiDamage::Simplified);
 	TestTrue(TEXT("mode"), Read.Choice.Mode == EDroneUiMode::Free && FDroneUiPrefs().Choice.Mode == EDroneUiMode::TimeTrial);
+	{
+		// Enregistrement raté : dit au pilote, puis réessayé à l'action suivante.
+		FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+		const FString Usual = M.Banner();
+		bool bDisk = false;
+		int32 Tries = 0;
+		M.OnPrefs = [&](const FDroneUiPrefs&) { ++Tries; return bDisk; };
+		M.Do(Accept, EDroneUiInput::Keyboard);
+		M.Do(Down, EDroneUiInput::Keyboard);
+		M.Do(Right, EDroneUiInput::Keyboard);
+		TestTrue(TEXT("échec dit"), Tries > 0 && M.Banner() != Usual && M.Banner().Contains(TEXT("non enregistrés")));
+		bDisk = true;
+		Tries = 0;
+		M.Do(Down, EDroneUiInput::Keyboard);
+		TestTrue(TEXT("réessayé, puis plus rien à dire"), Tries == 1 && M.Banner() == Usual);
+		M.Do(Up, EDroneUiInput::Keyboard);
+		TestEqual(TEXT("enregistré une fois"), Tries, 1);
+	}
 	TestFalse(TEXT("aucun fichier de travail laissé"), IFileManager::Get().FileExists(*(File + TEXT(".part"))));
 
 	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"duel\""), TEXT("map = bando"), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
