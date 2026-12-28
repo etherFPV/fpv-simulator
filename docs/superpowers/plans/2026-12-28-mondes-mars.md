@@ -15,7 +15,7 @@
 | 3,71 m/s² ; 210 K ; 240 m/s | NASA : 3,73 et 214 K [1]. À 210 K, le CO₂ donne 226 m/s [C] | Jeu cohérent de la NASA : 716 Pa, 223,15 K, 0,017 kg/m³, 233,1 m/s [2], avec 3,73 |
 | Poussée réduite au-delà de Mach 0,7 | Pales ROAMX : aucune perte de Mach 0,74 à 0,80 [3] | `mach_curve` absente ; avertissement « hors du domaine mesuré » au-delà de 0,80 |
 | L'air fin réduit la poussée, pas le couple | À pas fixe, de 0,023 à 0,009 kg/m³ : poussée −8 à −16 %, puissance +3 à +16 % [3, G] | kf et kq du drone martien donnés pour Mars ; facteur 0,5 [S] gardé pour les drones terrestres |
-| 75 W mécaniques en stationnaire | 90 à 120 W avec les rendements mesurés [C] | Fiche refaite |
+| Drone de 1 kg, 75 W mécaniques | Son Reynolds sort du domaine essayé ; plutôt 110 à 120 W [C] | Drone de 5 kg (décision 45) |
 | Fiche faite par l'atelier | `drone-calc` impose l'air et la gravité terrestres | Fiche écrite à la main |
 | Terre décrite par un fichier | Un calcul changerait des bits | `terre` : nom réservé, égal à `Environment::default()` |
 
@@ -32,19 +32,29 @@
 **Restera « non calé »** : rotations, traînée, réponse des moteurs, souplesse des pales, vent, chaleur.
 
 ## Le drone martien
-1 kg, quatre hélices fixes de 0,60 m, à quatre pales de la forme d'Ingenuity : ce rotor a été essayé à pas fixe [3]. À 10,5° [G] :
+**5 kg, quatre hélices fixes de 1,21 m**, à quatre pales d'Ingenuity en taille réelle : ce rotor a été essayé à pas fixe [3].
 
-| Densité du banc | C_T | Rendement | Stationnaire [C] | Puissance [C] |
-|---|---|---|---|---|
-| 0,015 | 0,0139 | 0,42 | 3 760 tr/min, Mach 0,51 | 88 W |
-| 0,009 | 0,0131 | 0,36 | 3 870 tr/min, Mach 0,52 | 101 W |
-| **prolongé vers notre Reynolds** | 0,0117 [S] | 0,31 [S] | 4 100 tr/min, Mach 0,55 | 119 W |
+**Pourquoi 5 kg.** Pour des pales données, le Reynolds ne dépend que de la poussée par hélice, pas du diamètre. Reynolds sur le diamètre, `ρVD/μ`, en centaines de milliers [C] :
 
-La fiche prend la dernière ligne : kf ≈ 5,06e-6, kq ≈ 3,75e-7, `rho_ref = 0,017`.
+| | Rayon du banc 0,605 m | 0,723 m |
+|---|---|---|
+| Banc à 0,009, 0,015 et 0,023 kg/m³ | 1,55 ; 2,58 ; 3,96 | 1,85 ; 3,08 ; 4,73 |
+| 1 kg en stationnaire | 1,1 : **dehors** | 1,1 : **dehors** |
+| 5 kg en stationnaire | 2,4 | 2,4 |
+| 5 kg, de 0,6 à 1,8 fois le poids | 1,9 à 3,2 | 1,9 à 3,2 |
 
-**Principal risque de réalisme** : le Reynolds est environ 2,5 fois plus bas que le plus bas essayé. Il faudrait 4 à 6 kg pour rester dans le domaine mesuré [C]. Le rayon du banc n'est pas écrit ; déduit des courbes, il vaut 0,72 m et non 0,605.
+À 5 kg, le vol utile reste dans le domaine avec les deux rayons ; à 4 kg, il en sort sous 0,75 fois le poids. Le diamètre règle le Mach : 1,21 m le tient à 0,80 pour 1,9 fois le poids.
 
-Moteur, batterie, masses, inerties : [S]. kV choisi pour les marges de la tâche 3. La NASA juge le pilotage par le régime possible, mais incertain pour un grand engin [2] : l'essai avec Betaflight décide.
+**Correction** : la première version de ce plan disait « 2,5 fois plus bas » pour 1 kg. Elle oubliait la viscosité, plus faible dans le CO₂ froid (1,13e-5 contre 1,75e-5 Pa·s [2]). C'est 1,4 à 1,6 fois.
+
+**Rayon du banc** : l'article ne l'écrit pas. Ses courbes de poussée et de puissance donnent 0,723 m, et une vitesse du son de 336 m/s, normale pour de l'air ; 0,605 m demanderait de l'air vers −75 °C. La fiche prend 0,723. Effet, à 10,5° [G, C] :
+
+| Rayon | C_T | C_P | kf | kq | Stationnaire |
+|---|---|---|---|---|---|
+| 0,605 | 0,0138 | 0,00279 | 9,86e-5 | 1,21e-5 | 2 076 tr/min, 497 W |
+| **0,723** | 0,0135 | 0,00285 | 9,67e-5 | 1,23e-5 | 2 096 tr/min, 522 W |
+
+**Principal risque** : la réponse des moteurs. De si grandes hélices accélèrent lentement, et la NASA juge le pilotage par le régime incertain pour un grand engin [2]. Ni moteur, ni batterie, ni inertie ne viennent d'une source : [S], sauf la pale, 43 g [2]. L'essai avec Betaflight décide.
 
 ## Contrôle contre Ingenuity
 **Limite** : V1 à V3 ont été calculés à la main pour ce plan, avant d'écrire leur tolérance ; ils contrôlent les formules. Seul V4 est aveugle : ses figures n'ont pas été relevées.
@@ -85,8 +95,9 @@ Chaque essai est vu échouer en cassant la règle citée.
 - [ ] `hover_speed_of_ingenuity` (V3). Casse : gravité terrestre.
 
 ### Tâche 3 : fiches
-Fiche et `betaflight.txt` dans `drone-headless/essais/mars-1kg/`, **hors du catalogue** : sur Terre, elle pousserait 72 fois trop à régime égal.
+Fiche et `betaflight.txt` dans `drone-headless/essais/mars-5kg/`, **hors du catalogue** : sur Terre, elle pousserait 72 fois trop à régime égal.
 - [ ] `mars_drone_margins` : poussée/poids de 1,5 à 2,2, Mach ≤ 0,80 à plein gaz. Casse : `rho_ref = 1,225`.
+- [ ] `mars_drone_stays_in_the_measured_domain` : Reynolds de 0,6 à 1,8 fois le poids, pour les deux rayons du banc. Casse : masse de 1 kg.
 - [ ] `earth_drones_stay_on_mars_ground` : plein gaz 5 s avec `drone_core::step`, facteurs 0,5 et 1 : montée < 1 mm pour les trois drones, > 10 m sur Terre. Casse : densité terrestre.
 
 Commande : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-calc -p drone-headless"`, puis `scripts/verifier.sh`. **Relecture 1.**
@@ -106,7 +117,7 @@ Commande : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-ca
 - [ ] Posé, désarmement, réapparition armable. Contre-épreuve : le 5 pouces ne décolle pas.
 - [ ] `scripts/verifier.sh complet`. **Relecture 2.**
 
-Échec : hélices plus petites, puis drone plus lourd, puis abandon. Ni l'air ni un seuil ne changent.
+Échec : seconde fiche, drone de 1 kg à hélices de 0,60 m, coefficients prolongés sous le domaine mesuré et étiquetés [S]. Mêmes tolérances. S'il échoue aussi : pas de drone martien. Ni l'air ni un seuil ne changent.
 
 ### Tâche 6 : dans le jeu
 `load_world` dans l'API C, numéro libre suivant ; choix du monde ; étiquettes « calculé » et « non calé » ; message de poussée tiré de `full_throttle`. Mars et son drone entrent alors au catalogue.
