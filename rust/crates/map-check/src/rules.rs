@@ -3,7 +3,7 @@
 use map_core::Profile;
 
 /// Version des règles et des seuils, écrite dans chaque rapport.
-pub const RULES: &str = "1.2.0";
+pub const RULES: &str = "1.3.0";
 
 /// Catégorie de drone, d'après sa taille réelle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,10 @@ pub const SEEN_BEFORE_EXPERT_S: f64 = 0.6;
 pub const VIEW_COS: f64 = 0.5;
 pub const DURATION_SHARE: f64 = 0.1;
 pub const CABLE_M: f64 = 3.0;
+/// Demi-tour complet du drone, départ et arrêt compris : 533 °/s, réglages publiés du 5 pouces de
+/// référence, et 40 ms pour lancer puis arrêter la rotation, calculées avec les trois fiches.
+/// Le même pour tous les drones [supposé].
+pub const PIVOT_S: f64 = 0.38;
 /// Écart de hauteur admis sur le sol du départ [supposé].
 pub const FLAT_M: f64 = 0.05;
 

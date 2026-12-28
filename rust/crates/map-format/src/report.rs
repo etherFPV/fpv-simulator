@@ -48,6 +48,8 @@ pub enum Check {
     Cable,
     /// Tracé qui sort de la carte.
     OutsideMap,
+    /// Retournement trop bref pour ce drone, sans la place de s'écarter.
+    Pivot,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -7,6 +7,7 @@ mod drone;
 mod judge;
 mod line;
 mod module;
+mod pivot;
 mod rules;
 mod space;
 
