@@ -64,6 +64,8 @@ private:
 	FString Error;
 	/** Vrai tant qu'aucun sol n'a d'image. */
 	bool bPlainGround = true;
+	/** Un arbre au sommet de chaque tronc debout : une image, que rien ne touche. */
+	void AddTrees(const TArray<FTransform>& Trunks);
 	/** Des arbres : le sol est celui d'un sous-bois. */
 	bool bForest = false;
 	FBox Scenery = FBox(ForceInit);

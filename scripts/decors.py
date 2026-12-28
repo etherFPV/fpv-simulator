@@ -301,6 +301,61 @@ return lerp(Loin, Pres, v * v);""", 3, P=n("WorldPosition"), Oeil=n("CameraPosit
     return m.finir(BASE_COLOR=couleur_sol, EMISSIVE_COLOR=horizon, SPECULAR=n("Multiply", n("OneMinus", fondu), const_b=0.5), ROUGHNESS=n("ComponentMask", melange["Matiere"], r=False, g=True, b=False, a=False))
 
 
+# Arbres posés au sommet des troncs, préparés par scripts/arbres.py : feuilles, puis deux teintes entre
+# lesquelles chaque arbre tire la sienne.
+ARBRES = {
+    "Frene1": ("ash", (0.62, 0.74, 0.36), (0.95, 0.90, 0.42)), "Frene2": ("ash", (0.62, 0.74, 0.36), (0.95, 0.90, 0.42)),
+    "Chene1": ("oak", (0.62, 0.70, 0.34), (0.90, 0.86, 0.42)), "Chene2": ("oak", (0.62, 0.70, 0.34), (0.90, 0.86, 0.42)),
+    "Tremble": ("aspen", (0.42, 0.72, 0.40), (0.62, 0.85, 0.42)), "Pin": ("pine", (0.60, 0.72, 0.42), (0.80, 0.86, 0.48)),
+}
+
+
+def feuilles(essence, sombre, claire):
+    importer(f"{SOURCE}/arbres/T_Feuilles_{essence}.png", DOSSIER)
+    m = Matiere(f"M_Feuilles_{essence}")
+    for cle, valeur in (("blend_mode", unreal.BlendMode.BLEND_MASKED), ("two_sided", True), ("opacity_mask_clip_value", 0.4),
+                        ("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE), ("used_with_instanced_static_meshes", True)):
+        m.actif.set_editor_property(cle, valeur)
+    n = m.noeud
+    t = m.image("Feuilles", unreal.load_asset(f"{DOSSIER}/T_Feuilles_{essence}"), "Couleur", n("TextureCoordinate"))
+    teinte = n("LinearInterpolate", *(n("Constant3Vector", constant=unreal.LinearColor(*v, 1)) for v in (sombre, claire)), n("PerInstanceRandom"))
+    couleur = n("Multiply", (t, "RGB"), teinte)
+    return m.finir(BASE_COLOR=couleur, OPACITY_MASK=(t, "A"), ROUGHNESS=n("Constant", r=0.7), SUBSURFACE_COLOR=n("Multiply", couleur, const_b=0.5))
+
+
+def forme_simple(fichier, chemin):
+    """Un OBJ importé sous le nom voulu, sans Nanite."""
+    dossier, nom = chemin.rsplit("/", 1)
+    importer(fichier, dossier, nom)
+    forme = unreal.load_asset(chemin)
+    if not isinstance(forme, unreal.StaticMesh):
+        raise RuntimeError(f"maillage absent : {chemin}")
+    nanite = forme.get_editor_property("nanite_settings")
+    nanite.set_editor_property("enabled", False)
+    unreal.get_default_object(unreal.StaticMeshEditorSubsystem).set_nanite_settings(forme, nanite)
+    return forme
+
+
+def arbre(nom):
+    outil = unreal.get_default_object(unreal.StaticMeshEditorSubsystem)
+    niveaux = [forme_simple(f"{SOURCE}/arbres/Arbre_{nom}_{k}.obj", f"{DOSSIER}/Import/Arbre_{nom}_{k}" if k else f"{DOSSIER}/SM_Arbre_{nom}") for k in range(3)]
+    forme = niveaux[0]
+    for k in (1, 2):
+        if outil.set_lod_from_static_mesh(forme, k, niveaux[k], 0, True) != k:
+            raise RuntimeError(f"{nom} : niveau {k} refusé")
+    if not outil.set_lod_screen_sizes(forme, [1.0, 0.45, 0.2]):
+        raise RuntimeError(f"{nom} : tailles refusées")
+    matieres = [str(s.material_slot_name) for s in forme.static_materials]
+    if len(matieres) != 2:
+        raise RuntimeError(f"{nom} : matières {matieres}")
+    for i, une in enumerate(matieres):
+        forme.set_material(i, unreal.load_asset(f"{DOSSIER}/MI_Bois" if "Bois" in une else f"{DOSSIER}/M_Feuilles_{ARBRES[nom][0]}"))
+    simple = forme_simple(f"{SOURCE}/arbres/Ombre_{nom}.obj", f"{DOSSIER}/SM_Ombre_{nom}")
+    for une in (forme, simple):
+        actifs.save_loaded_asset(une)
+    unreal.log(f"DRONESIM_ARBRE {nom} {[forme.get_num_triangles(k) for k in range(3)]} ombre {simple.get_num_triangles(0)}")
+
+
 # Ciels peints sur un grand dôme, sans soleil ni nuages calculés : `d` est la direction du regard, `h` sa
 # hauteur, `a` et `b` deux tailles de nuages. Le jeu coupe les nuages volumétriques.
 CIELS = {
@@ -418,6 +473,10 @@ for nom in OBJETS:
     objet(nom, base)
 for nom in CIELS:
     ciel(nom, toutes)
+for essence, *teintes in {a[0]: a for a in ARBRES.values()}.values():
+    feuilles(essence, *teintes)
+for nom in ARBRES:
+    arbre(nom)
 plat = aplat(toutes)
 for nom, (peinture, dessous) in MANGA.items():
     mi = instance(nom, plat, f"{DOSSIER}/Manga")
@@ -432,4 +491,4 @@ for chemin in actifs.list_assets(DOSSIER):
     forme = unreal.load_asset(chemin)
     if isinstance(forme, unreal.StaticMesh) and forme.get_editor_property("nanite_settings").get_editor_property("enabled"):
         raise RuntimeError(f"Nanite actif : {chemin}")
-unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", "SousBoisLoin", *OBJETS, *CIELS, "Manga"]))
+unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", "SousBoisLoin", *OBJETS, *CIELS, *ARBRES, "Manga"]))
