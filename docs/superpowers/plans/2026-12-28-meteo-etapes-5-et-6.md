@@ -211,6 +211,138 @@ Cause de la fuite : la place d'un mur est la moyenne de ses surfaces. Avec un pl
 
 Le seuil de 0,25 m/s est donc tenu. Prix : contre le mur irrégulier d'une pièce fermée, le vent du dehors est affaibli sur le reste de la case, au plus 2 m [Supposé, non comparé à des mesures].
 
+#### Façades : vent trop faible contre une maison fermée
+
+**Défaut** [Mesuré par la relecture], « Maison », `venteux`, 6 m/s, vent venant de 15° :
+
+| Point | Avant la troisième correction | Après | Cases de 0,5 m |
+|---|---|---|---|
+| à 1,5 m du mur est | 2,2 m/s | **1,1 m/s** | 4,3 m/s |
+| à 0,5 m du toit | 5,3 m/s | **3,1 m/s** | |
+
+Un pilote qui longe une façade le sentirait.
+
+**Deux causes** [Lu dans le code, puis Mesuré] :
+1. Le bâtiment est pris comme un **rectangle dans l'axe du vent**. De biais, ce rectangle déborde des murs et le vent y est mis à zéro : à 15°, 1,15 m au milieu du mur est. C'est pourquoi le vent était déjà faible avant la troisième correction.
+2. Contre une pièce fermée, le vent monte sur tout le reste de la case, jusqu'à 2 m.
+
+**Critères, écrits avant la correction**
+
+| Contrôle | Seuil |
+|---|---|
+| À 1,5 m du mur est, 15° | à 25 % près de la valeur des cases de 0,5 m |
+| À 0,5 m du toit, même point | à 25 % près de 5,3 m/s |
+| « Maison » et boîte, dedans, 24 azimuts | exactement 0 |
+| Sauts, essai des cartes et balayage oblique | sous 0,25 m/s |
+| 75 vitesses du cube face au vent | à 0,02 près |
+| Flancs et toit d'un bloc mesuré (cas B de l'AIJ) | écart donné, sans seuil : le modèle n'a pas de zone décollée, et ce bloc est face au vent |
+
+**Corrections**
+1. Chaque bande du bâtiment, le long du vent, va de son premier à son dernier mur, et non d'un bord à l'autre du rectangle.
+2. Une case enterrée prend le vent de la case au-dessus. Elle comptait pour 0 : à 1,5 m du sol, un quart du vent manquait si le sol tombait au centre d'une case. Elle ne compte plus non plus comme mur de la pièce.
+3. Contre le mur irrégulier d'une pièce fermée, le vent monte sur 0,5 m [Supposé], et non plus sur 2 m.
+
+Les cases restent à 2 m : plus fines, elles n'étaient pas nécessaires, et 1 m en demanderait huit fois plus.
+
+**Résultat** [Mesuré], 28/12/2026 :
+
+| Contrôle | Avant | Après | Verdict |
+|---|---|---|---|
+| À 1,5 m du mur est, 15° | 1,07 m/s | 4,33 ; cases de 0,5 m : 4,11 | tenu |
+| À 0,5 m du toit, au milieu, 15° | 1,98 m/s | 4,17 ; cases de 0,5 m : 5,42 | tenu de peu (seuil : 3,98) |
+| Dedans, 24 azimuts | 0 | 0 | tenu |
+| Pire saut, 83 millions de pas obliques | 0,06 m/s | rien au-dessus de 0,03 | tenu |
+| 75 vitesses | | identiques | tenu |
+| Bloc du cas B de l'AIJ, 42 points à 25 % près | | modèle : 33 ; **vent libre, sans aucun bloc : 33 aussi** | **ne prouve presque rien** |
+| Dont à plus de 0,2 H du mur, 30 points | | modèle : 30, écart 0,06 ; sans bloc : 29, écart 0,09 | idem : le bloc n'y change presque pas le vent |
+| Dont les 9 points que le bloc change de plus de 25 % | | modèle : **2 sur 9**, écart 0,53 ; sans bloc : 0 sur 9, écart 0,56 | **manque du modèle** |
+
+Cette comparaison ne valide pas le modèle. La hauteur des mesures de flanc est déduite, le profil d'entrée n'avait pas été comparé, et les limites de 25 % et de 0,2 H ont été fixées après avoir vu les valeurs. Détail : `docs/etudes/2026-12-28-vent-obstacles.md`.
+
+Durée du calcul et de la lecture, machine chargée : pas de différence nette (« Bando freestyle » : 0,95 à 0,98 s avant, 0,98 à 1,05 s après). À refaire au calme.
+
+**Bandos contre des cases plus fines** [Mesuré], 6 m/s, vent moyen en m/s à 0,5 m et à 2 m des surfaces, points tirés selon l'aire. « Fin » : 1 m pour « Bando freestyle », 0,5 m pour « Bando ». Ce n'est pas une vérité, seulement le même modèle moins grossier.
+
+| Carte, vent | Où | 0,5 m : cases de 2 m / fin | écart médian ; 95 % | 2 m : cases de 2 m / fin | écart médian ; 95 % |
+|---|---|---|---|---|---|
+| Bando, 240° | mur | 0,73 / 0,88 | 0,29 ; 2,53 | 1,02 / 0,95 | 0,29 ; 2,43 |
+| | au-dessus d'un sol ou d'un toit | 3,07 / 3,29 | 0,53 ; 1,42 | 3,88 / 3,99 | 0,18 ; 0,40 |
+| | sous un plafond | 0,34 / 0,44 | 0,34 ; 0,85 | 0,26 / 0,45 | 0,33 ; 0,68 |
+| Bando, 310° | mur | 0,59 / 0,63 | 0,28 ; 1,57 | 0,78 / 0,73 | 0,30 ; 1,28 |
+| | au-dessus | 2,96 / 2,99 | 0,47 ; 1,33 | 3,51 / 3,59 | 0,17 ; 0,48 |
+| | sous un plafond | 0,43 / 0,59 | 0,30 ; 0,80 | 0,33 / 0,55 | 0,24 ; 0,86 |
+| Bando freestyle, 240° | mur | **1,61 / 0,61** | 1,23 ; 2,85 | **2,00 / 0,87** | 1,46 ; 3,95 |
+| | au-dessus | 3,24 / 2,69 | 0,87 ; 2,04 | 3,45 / 3,35 | 0,24 ; 2,16 |
+| | sous un plafond | **2,07 / 0,68** | 1,38 ; 2,76 | **2,30 / 0,80** | 1,40 ; 3,02 |
+| Bando freestyle, 310° | mur | 0,89 / 0,81 | 0,61 ; 2,33 | 1,55 / 1,04 | 0,98 ; 2,80 |
+| | au-dessus | 3,20 / 2,76 | 0,77 ; 1,56 | 3,41 / 3,39 | 0,19 ; 1,19 |
+| | sous un plafond | 1,21 / 0,89 | 0,68 ; 1,54 | 1,48 / 1,02 | 0,67 ; 1,44 |
+
+**Défaut trouvé, non corrigé** : dans « Bando freestyle », à 240°, le vent sous les plafonds et contre les murs est deux à trois fois plus fort qu'avec des cases de 1 m. Il existait avant cette branche (2,10 contre 0,47 sous un plafond). Six fois plus de passages du calcul n'y changent presque rien.
+
+**Cause** [Mesuré], 28/12/2026 : des constructions voisines sont soudées en un seul bâtiment, et cela dépend de la position de la grille autant que de sa finesse. Le vent reste calculé sur des cases de 2 m ; seule la grille qui reconnaît les bâtiments change, en taille ou en décalage (en part de case). « Bando freestyle », vent moyen sous les plafonds en m/s, points à 0,5 m et à 2 m réunis :
+
+| Vent | Grille des bâtiments | sans décalage | 0,25 | 0,5 | 0,75 |
+|---|---|---|---|---|---|
+| 240° | 2 m (jeu actuel : sans décalage) | **2,24** | 1,00 | 0,93 | 0,92 |
+| | 1,5 m | 0,93 | 1,15 | 0,80 | 0,77 |
+| | 1 m | 0,80 | 0,54 | **1,63** | 0,79 |
+| 310° | 2 m (jeu actuel : sans décalage) | **1,36** | 0,92 | 0,90 | 0,95 |
+| | 1,5 m | 0,94 | 0,93 | 0,86 | 0,76 |
+| | 1 m | 0,77 | 0,76 | 1,02 | 0,77 |
+
+À 240°, le plus grand bâtiment reconnu fait 69 × 100 × 36 m, fermé à 35 %, dans le cas à 2,24 ; 61 × 72 × 22 m, fermé à 63 %, dans le cas à 1,63 ; environ 60 × 55 × 22 m, fermé à 76 % ou plus, dans les autres. « Bando » ne change presque pas (plafond : 0,31 à 0,33 à 240°, 0,40 à 0,43 à 310°).
+
+Des cases de 1 m, partout ou autour des objets, ne corrigent donc pas le défaut : elles changent seulement les positions où il tombe. Décaler la grille de 2 m donnerait un bon chiffre sur cette carte, par chance. Coût d'une grille de 1 m pour les seuls bâtiments, machine chargée : 0,5 à 0,9 s de plus sur « Bando freestyle », pour un chargement de 1 s environ et une limite de 1 s.
+
+**Essai sans grille**, critères écrits avant toute mesure de vent, 28/12/2026. Un seul essai.
+
+- Règle : deux objets de la carte forment un même bâtiment s'ils se touchent, triangle contre triangle, directement ou par d'autres. Le terrain ne compte pas : tout le touche. Un espace réel, même étroit, sépare.
+- Tolérance : 1 mm, pour les arrondis seulement. Le générateur arrondit chaque position au millimètre (`mm`, dans `layout.rs`) : deux objets posés bord à bord s'écartent d'un millimètre au plus.
+- Essai principal : une caisse de 1 m de haut, donc sans sillage, posée au bord du décor de façon à le prolonger de 0,5 m puis de 1 m. Le vent du bando doit rester **exactement** le même. Décaler toute la carte ne prouverait rien : la grille part du bord du décor et la suit (0,002 m/s d'écart au plus avec le code actuel [Mesuré]).
+- Gardé seulement si tout est tenu :
+  1. plafonds de « Bando freestyle », à 0,5 et 2 m, à 240° et 310° : à 25 % près du calcul fin **d'avant** (tableau ci-dessus), et plus proches qu'avant. Comparer au seul calcul fin de la nouvelle règle ne prouverait rien : mêmes bâtiments, donc accord presque acquis ;
+  2. murs et plafonds des autres cartes : écart au calcul fin d'avant pas plus grand de 5 points ;
+  3. maison : 0 partout dedans ; pire saut sous 0,25 m/s ; essais existants tenus sans changer un seuil ;
+  4. chargement : pas plus de 10 % de plus, mesuré en alternance ; mémoire du vent pas plus grande de 10 %.
+- Sinon : l'état actuel est livré avec sa limite écrite.
+
+**Résultat de l'essai sans grille** [Mesuré], 28/12/2026 : **pas gardé**, quatre limites écrites d'avance sont dépassées. Le code reste dans la branche locale `essai-sans-grille`.
+
+Ce qui est tenu : la caisse ne change plus rien au vent (elle le changeait avant) ; « Bando freestyle » compte sept bâtiments, les mêmes avec des cases de 1 m ou de 2 m ; maison à 0 partout dedans ; pire saut 0,03 m/s ; chargement et mémoire en baisse.
+
+Vent moyen à 0,5 m / à 2 m des surfaces, en m/s. « Fin » : calcul fin d'avant, 0,5 m pour « Bando », 1 m pour les autres. Points tirés à nouveau, d'où de petits écarts avec le premier tableau.
+
+| Carte, vent | Où | Avant | Sans grille | Fin | Verdict |
+|---|---|---|---|---|---|
+| Bando freestyle, 240° | plafond | 2,14 / 2,34 | 0,70 / 0,77 | 0,75 / 0,79 | corrigé |
+| | mur | 1,67 / 2,13 | 0,73 / 0,99 | 0,69 / 0,92 | corrigé |
+| Bando freestyle, 310° | plafond | 1,21 / 1,52 | 0,69 / 0,75 | 0,91 / 1,04 | mieux, mais 28 % d'écart à 2 m pour 25 permis |
+| | mur | 0,89 / 1,59 | 0,77 / 0,94 | 0,82 / 0,98 | mieux |
+| Grand bando, 240° | plafond | 0,43 / 0,47 | 0,49 / 0,55 | 0,41 / 0,47 | **moins bon** : écart de 5 et 0 % à 19 et 17 % |
+| | mur | 0,49 / 0,66 | 0,54 / 0,71 | 0,43 / 0,61 | **moins bon** : 13 et 8 % à 25 et 17 % |
+| Grand bando, 310° | plafond | 0,34 / 0,41 | 0,40 / 0,49 | 0,36 / 0,47 | **moins bon** à 0,5 m : 5 à 11 % ; mieux à 2 m |
+| | mur | 0,41 / 0,62 | 0,45 / 0,67 | 0,32 / 0,63 | **moins bon** : 29 à 43 %, 1 à 6 % |
+| Bando, 240° | plafond | 0,33 / 0,29 | 0,33 / 0,29 | 0,44 / 0,47 | égal |
+| | mur | 0,74 / 0,87 | 0,62 / 0,80 | 0,82 / 0,79 | **moins bon** à 0,5 m : 10 à 24 % ; mieux à 2 m |
+| Bando, 310° | plafond | 0,43 / 0,38 | 0,46 / 0,37 | 0,58 / 0,59 | égal ou mieux |
+| | mur | 0,60 / 0,72 | 0,67 / 0,76 | 0,66 / 0,65 | mieux à 0,5 m ; 11 à 16 % à 2 m |
+| Boucle du club | mur | 3,36 / 3,31 | 3,36 / 3,31 | 3,22 / 3,23 | égal (240° ; 310° aussi) |
+| Maison | dedans | 0 | 0 | | égal |
+
+Hors de « Bando freestyle », les pertes vont jusqu'à 0,12 m/s. L'essai `a_house_does_not_shelter_the_air_beside_it` échoue de peu : 0,67 contre 0,91 à 0,5 m du toit, soit 26 % pour 25 permis. Cause lue pour la maison : la dalle de terrain ne compte plus dans la hauteur, donc les cases du vent sont décalées d'un mètre en hauteur ; l'accord d'avant tenait en partie à cette position. Pour « Grand bando », la même cause est possible, non vérifiée. L'essai `only_buildings_and_their_wakes_are_computed` échoue aussi : son grand sol n'est pas en matière « terrain ».
+
+| Carte | Calcul, médiane de 5, machine chargée | Mémoire du vent (40 octets par case) |
+|---|---|---|
+| Bando freestyle | 829 → 254 ms | 45,5 → 15,4 Mo |
+| Grand bando | 423 → 320 ms | 16,9 → 16,1 Mo |
+| Boucle du club | 83 → 62 ms | 4,6 → 4,6 Mo |
+| Maison | 5 → 4 ms | 0,3 → 0,3 Mo |
+
+**Limite de cette version** : dans « Bando freestyle », vent sous les plafonds et contre les murs jusqu'à trois fois trop fort par vent de 240°, par rapport au calcul fin ; et un objet ajouté au bord d'une carte peut changer le vent en son milieu.
+
+**Reste** : tout près d'un flanc ou d'un toit, l'air réel décolle et ralentit ; le modèle y met trop de vent. La source URock constate le même défaut chez elle. Aucune mesure trouvée pour un vent de biais : la première correction n'est vérifiée que contre des cases plus fines.
+
 Vol scripté, vrai Betaflight, 5 pouces, 8 m/s avec 10 m/s de vent arrière, à 0,6 m d'un cube de 10 m (`drone-headless toit`, sans rafale ni turbulence) :
 
 | Passage | Lecture | Inclinaison | Rotation la plus rapide | Écart au tracé |

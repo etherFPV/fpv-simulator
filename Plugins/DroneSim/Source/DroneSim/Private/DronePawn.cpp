@@ -36,6 +36,8 @@ static TAutoConsoleVariable<bool> CVarHorizon(TEXT("DroneSim.Horizon"), false, T
 
 /** Bornes d'exposition dans une maison : pièce sombre, puis pièce bien éclairée. */
 static constexpr float IndoorExposure[2] = { 2, 8 };
+/** Sous les arbres, l'exposition automatique éclaircit jusqu'à délaver l'image. Réglé à l'œil, supposé. */
+static constexpr float ForestExposure = -0.6f;
 
 static UDroneSimSubsystem* GetSim(const AActor& Actor)
 {
@@ -61,6 +63,11 @@ void ADronePawn::BeginPlay()
 {
 	Super::BeginPlay();
 	bDemo = DRONE_TEST_FLAG("DroneDemo");
+	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map && Map->IsForest())
+	{
+		Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
+		Camera->PostProcessSettings.AutoExposureBias = ForestExposure;
+	}
 	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map && Map->IsIndoors())
 	{
 		Route = Map->GetRoute();
@@ -196,6 +203,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 			}
 			LessonZone->Follow(Sim->GetLesson(), Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 		}
+		ShowRivals(*Sim, Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 	}
 }
 
@@ -537,7 +545,7 @@ void ADroneOsd::DrawHUD()
 		Write((Shows(EDroneOsdItem::Speed) ? FString::Printf(TEXT("%.0f %s   "), Speed, Unit) : FString()) + FString::Printf(TEXT("%.1f m"), Sim->GetHeight()), 0.95f, 0.90f);
 	}
 	const DsGameState* Game = Sim->GetGame();
-	const bool bRace = Game && Game->kind == DS_MODE_RACE;
+	const bool bRace = Game && (Game->kind == DS_MODE_RACE || Game->kind == DS_MODE_VERSUS);
 	const int32 Flown = Game ? int32(Game->flight_s) : 0;
 	if (Shows(EDroneOsdItem::Clock))
 	{
@@ -546,6 +554,10 @@ void ADroneOsd::DrawHUD()
 	if (bRace)
 	{
 		DrawRace(*Sim, *Game);
+		if (const DsRace* Versus = Sim->GetRace())
+		{
+			DrawVersus(*Sim, *Versus);
+		}
 	}
 	else if (Sim->IsLesson())
 	{

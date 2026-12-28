@@ -4,7 +4,7 @@ use crate::session::{Failure, build};
 use dscol::Scene;
 use std::sync::Arc;
 use std::thread::{Builder, JoinHandle};
-use weather::{CELL_M, Setup, Weather, WindMap};
+use weather::{Setup, Weather};
 
 #[derive(Default)]
 pub struct Wind {
@@ -28,7 +28,7 @@ impl Wind {
             (Some(setup), Some(scene)) => {
                 let thread = Builder::new()
                     .name("vent".into())
-                    .spawn(move || around(setup, &scene))
+                    .spawn(move || Weather::around(setup, &scene))
                     .map_err(|e| Failure::Failed(e.to_string()))?;
                 self.threads.push(thread);
                 None
@@ -43,6 +43,10 @@ impl Wind {
     pub fn moved(&mut self, ground_z_m: f64, scene: Option<&Arc<Scene>>) -> Result<(), Failure> {
         let asked = self.asked.clone();
         self.ask(asked.map(|s| Setup { ground_z_m, ..s }), scene)
+    }
+
+    pub fn asked(&self) -> Option<&Setup> {
+        self.asked.as_ref()
     }
 
     pub fn is_pending(&self) -> bool {
@@ -79,22 +83,6 @@ impl Drop for Wind {
         for t in self.threads.drain(..) {
             let _ = t.join();
         }
-    }
-}
-
-/// `None` : rien ne gêne le vent, ou carte trop grande.
-fn around(setup: Setup, scene: &Scene) -> Option<Weather> {
-    let map = WindMap::new(scene, &setup.scenario, setup.ground_z_m, CELL_M);
-    let map = map.ok().flatten()?;
-    let made = Weather::new(sheltered_by_map(setup)).ok()?;
-    Some(made.with_map(Arc::new(map)))
-}
-
-/// Les murs de la carte abritent déjà : un abri en plus compterait deux fois.
-pub fn sheltered_by_map(setup: Setup) -> Setup {
-    Setup {
-        shelter: 0.0,
-        ..setup
     }
 }
 

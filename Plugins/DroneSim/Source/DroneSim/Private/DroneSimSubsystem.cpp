@@ -431,6 +431,7 @@ EDroneFlightStep UDroneSimSubsystem::Advance()
 	else if (Step == EDroneFlightStep::Starting && IsFlying())
 	{
 		Step = EDroneFlightStep::Flying;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_VENT drone=%.1f"), Wind.Size());
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CHARGEMENT image_figee_ms=%.0f"), 1000 * LongestFreeze);
 	}
 	return Step;
@@ -571,7 +572,8 @@ void UDroneSimSubsystem::StopFlight()
 	State = {};
 	Vehicle = {};
 	Radio = {};
-	bHasState = bHasGame = false;
+	bHasState = bHasGame = bHasRace = false;
+	RaceNewsEnd = 0;
 	Game = {};
 	Lap = {};
 	Respawns = 0;
@@ -754,7 +756,9 @@ bool UDroneSimSubsystem::ReadWind()
 		return true;
 	}
 	bWallWind = Weather.obstacles == DS_OBSTACLES_FELT;
-	WeatherText = DroneSim::WindText(Weather);
+	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
+	// Le vent annoncé est celui du dehors : les murs d'une maison l'arrêtent.
+	WeatherText = (bWallWind && Map && Map->IsIndoors() ? TEXT("Dehors. ") : TEXT("")) + DroneSim::WindText(Weather);
 	bTurbulent = Weather.gust_mps > 0 && Weather.turbulence > 0;
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f murs=%d"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter, bWallWind);
 	return true;
@@ -835,6 +839,7 @@ void UDroneSimSubsystem::Launch()
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
 		&& LoadMode()
+		&& AddRivals(FlightFolder(TEXT("adversaire")))
 		&& OpenProfile();
 	if (bReady)
 	{
@@ -880,7 +885,7 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		{
 			++Gates;
 			const FString Passed = FString::Printf(TEXT("Portique %llu"), Event.object + 1);
-			if (bHasGame && Game.kind == DS_MODE_RACE)
+			if (bHasGame && (Game.kind == DS_MODE_RACE || Game.kind == DS_MODE_VERSUS))
 			{
 				// En course, l'écran montre déjà le suivant.
 				UE_LOG(LogDroneSim, Display, TEXT("%s"), *Passed);
@@ -900,6 +905,9 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 			Event.object, Map && Map->IsCable(Event.object), Event.data[6], At[0], At[1], At[2], DroneSim::DistanceToSurface(*GetWorld(), DroneSim::ToUnreal(At)));
 		break;
 	}
+	case DS_EVENT_RACE:
+		HandleRace(Event, Text);
+		break;
 	case DS_EVENT_GAME:
 		HandleGame(Event);
 		break;
@@ -977,6 +985,7 @@ void UDroneSimSubsystem::Update()
 	{
 		Lesson.Update(Session, Game, State);
 	}
+	bHasRace = Api->get_race(Session, SampleDelay, &Race) == DS_OK;
 	const TArray<FVector> Here = bHasState ? SampleWind({ DroneSim::ToUnreal(State.position_m) }) : TArray<FVector>();
 	Wind = Here.Num() ? Here[0] : FVector::ZeroVector;
 

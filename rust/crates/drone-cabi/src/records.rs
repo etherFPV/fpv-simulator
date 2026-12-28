@@ -2,7 +2,6 @@
 use crate::catalog::{DsCatalog, resolve};
 use crate::session::{Failure, both, build, damage_level, text};
 use crate::types::*;
-use crate::wind::sheltered_by_map;
 use drone_runtime::{
     BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times,
     has_other_map, progress,
@@ -76,7 +75,7 @@ fn choose<T>(catalog: &DsCatalog, q: &Query, then: impl FnOnce(Choice) -> T) -> 
         // L'abri demandé doit rester possible, même s'il ne compte pas.
         let open = build(setup.clone())?;
         if obstacles {
-            build(sheltered_by_map(setup))
+            build(setup.sheltered_by_map())
         } else {
             Ok(open)
         }
@@ -182,6 +181,7 @@ fn convert(b: &BestTimes) -> DsRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use weather::Weather;
 
     /// Avec des murs, le vol suit leur vent et oublie l'abri : la question aussi.
     #[test]
@@ -207,6 +207,32 @@ mod tests {
                 (c.obstacles, c.weather.unwrap().setup().shelter)
             });
             assert_eq!(seen.ok(), Some(expected), "{map}, {weather}");
+        }
+    }
+
+    /// Le vent de la carte remplace l'abri demandé : il doit s'arrêter seul dans une maison.
+    #[test]
+    fn a_closed_room_has_no_wind_and_a_ruin_has_some() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base, None) else {
+            panic!("catalogue de base refusé")
+        };
+        for (id, windy) in [("piece", false), ("bando", true)] {
+            let p = catalog.package(id.as_bytes()).ok().unwrap();
+            let scenario = catalog.weather(b"venteux").ok().unwrap();
+            let [x, y, z] = p.course.start.position_m;
+            let map = WindMap::new(&p.scene, &scenario, z, CELL_M).unwrap();
+            let setup = Setup {
+                seed: scenario.seed,
+                scenario,
+                shelter: 0.0,
+                ground_z_m: z,
+            };
+            let weather = Weather::new(setup).unwrap().with_map(map.unwrap().into());
+            for up in [0.3, 1.0, 2.0] {
+                let wind = weather.wind(1_000, [x, y, z + up].into());
+                assert_eq!(wind.length() > 0.0, windy, "{id}, à {up} m : {wind}");
+            }
         }
     }
 }

@@ -1,5 +1,5 @@
 use crate::MAX_WIND_MPS;
-use crate::scenario::{ScenarioError as Error, within};
+use crate::scenario::{Scenario, ScenarioError as Error, within};
 use serde::Deserialize;
 
 const SCHEMA: u32 = 1;
@@ -30,6 +30,7 @@ pub struct Planet {
     /// Calculée : `p / (R·T)`. Nulle sans atmosphère.
     pub rho_kg_m3: f64,
     pub sound_speed_mps: f64,
+    /// Rafales comprises, hors turbulence : voir [`Planet::check_wind`].
     pub wind_max_mps: f64,
     /// Ciel à afficher, sans effet sur le vol.
     pub sky: String,
@@ -102,6 +103,22 @@ impl Planet {
             sky: f.sky,
             sources: f.sources,
         })
+    }
+
+    /// Refuse une météo trop forte pour ce monde, plutôt que de la réduire sans le dire.
+    pub fn check_wind(&self, scenario: &Scenario) -> Result<(), Error> {
+        // Un scénario fait par du code n'est pas passé par ses bornes : `max` y cacherait un NaN.
+        within("wind_mps", scenario.wind_mps, 0.0..)?;
+        within("gust_mps", scenario.gust_mps, 0.0..)?;
+        let wind = scenario.wind_mps.max(scenario.gust_mps);
+        if wind > self.wind_max_mps {
+            return Err(Error::WorldWind {
+                world: self.label.clone(),
+                wind,
+                max: self.wind_max_mps,
+            });
+        }
+        Ok(())
     }
 }
 

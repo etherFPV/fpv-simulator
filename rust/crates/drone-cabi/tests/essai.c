@@ -54,6 +54,9 @@ _Static_assert(sizeof(DsContent) == 72, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 _Static_assert(sizeof(DsExtension) == 136, "DsExtension");
 _Static_assert(sizeof(DsExtensionsView) == 16, "DsExtensionsView");
+_Static_assert(sizeof(DsOpponent) == 48, "DsOpponent");
+_Static_assert(sizeof(DsRaceSeat) == 128, "DsRaceSeat");
+_Static_assert(sizeof(DsRace) == 24 + 4 * 128, "DsRace");
 
 static const DsApi *api;
 static DsSession *s;
@@ -306,14 +309,14 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(api->open_catalog(base, &c, erreur, sizeof erreur) == DS_OK && c && !erreur[0]);
   VERIFIER(api->catalog_view(NULL, &v) == DS_ERROR_ARGUMENT);
   VERIFIER(api->catalog_view(c, NULL) == DS_ERROR_ARGUMENT);
-  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 21);
+  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 22);
   VERIFIER(!strcmp(v.contents[0].id, "etherfpv.base/5inch-6s") && !strcmp(v.contents[0].kind, "drone"));
   VERIFIER(!strcmp(v.contents[0].title_fr, "5 pouces 6S") && !strcmp(v.contents[0].title_en, "5-inch 6S"));
   VERIFIER(!strcmp(v.contents[5].kind, "map") && !strcmp(v.contents[6].kind, "weather"));
   VERIFIER(!strcmp(v.contents[12].id, "etherfpv.base/canicule") && !strcmp(v.contents[12].title_fr, "Canicule"));
-  VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[14].kind, "mode"));
-  VERIFIER(!strcmp(v.contents[15].id, "etherfpv.base/terrain-ecole"));
-  for (int k = 16; k < 21; k++) VERIFIER(!strcmp(v.contents[k].kind, "lesson"));
+  VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[14].id, "etherfpv.base/course-ordinateur"));
+  VERIFIER(!strcmp(v.contents[16].id, "etherfpv.base/terrain-ecole"));
+  for (int k = 17; k < 22; k++) VERIFIER(!strcmp(v.contents[k].kind, "lesson"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
     VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.6.0"));
@@ -563,6 +566,56 @@ static void lecons(const char *base) {
   VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK);
   refuse_mode(api->start(s, "/absent.elf", NULL, "/tmp", 1), DS_ERROR_FAILED, "etherfpv.base/5inch-6s");
   VERIFIER(api->close_package(q) == DS_OK && api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
+}
+
+static void charger_du_catalogue(const DsCatalog *c, const char *id) {
+  DsPackage *p;
+  DsPackageView carte;
+  uint32_t demande;
+  VERIFIER(api->open_map(c, id, &p, NULL, 0) == DS_OK && api->package_view(p, &carte) == DS_OK);
+  VERIFIER(api->load_map(s, carte.dscol, carte.dscol_len, carte.course, carte.course_len, carte.map_hash,
+                         &demande) == DS_OK && api->close_package(p) == DS_OK);
+  for (vus = 0; !VU(DS_EVENT_REQUEST_DONE); dormir(0.01)) evenements();
+}
+
+/* Adversaires choisis avant le départ : tout refus arrive ici, avec sa raison. */
+static void adversaires(const char *base) {
+  DsCatalog *c;
+  DsRace course;
+  char fichier[512]; /* n'importe quel fichier : rien n'est lancé ici */
+  snprintf(fichier, sizeof fichier, "%s/extension.toml", base);
+  DsOpponent un = {fichier, base, "anneau-10", "/tmp/inutile", 1, DS_LEVEL_GOOD, 0};
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
+  charger_du_catalogue(c, "anneau-10");
+  refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_STATE, "avant les adversaires");
+  VERIFIER(api->load_mode(s, c, "contre-la-montre") == DS_OK);
+  refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_STATE, "avant les adversaires");
+  VERIFIER(api->load_mode(s, c, "course-ordinateur") == DS_OK);
+  refuse_mode(api->start(s, "/absent", NULL, "/tmp/inutile", 1), DS_ERROR_STATE, "Aucun adversaire");
+  refuse_mode(api->add_opponent(s, c, NULL), DS_ERROR_ARGUMENT, "manquant");
+  DsOpponent faux = un;
+  faux.level = 3;
+  refuse_mode(api->add_opponent(s, c, &faux), DS_ERROR_ARGUMENT, "Niveau");
+  faux = un, faux.program = "/absent";
+  refuse_mode(api->add_opponent(s, c, &faux), DS_ERROR_FAILED, "/absent");
+  faux = un, faux.map = "bando";
+  refuse_mode(api->add_opponent(s, c, &faux), DS_ERROR_ARGUMENT, "autre carte");
+  for (int k = 0; k < 3; k++) VERIFIER(api->add_opponent(s, c, &un) == DS_OK);
+  refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_ARGUMENT, "Trois");
+  refuse_mode(api->get_race(s, 0, &course), DS_ERROR_STATE, "Aucune course");
+  /* Une météo que les adversaires ne peuvent pas relire : refusée, jamais remplacée par un air calme. */
+  const char *vent = "schema = 1\nid = \"x\"\nseed = 1\nmode = \"fixed\"\nturbulence_height_m = 3.0\n[[step]]\nt_s = 0.0\n"
+                     "wind_mps = 3.0\nwind_from_deg = 0.0\ngust_mps = 5.0\ngust_interval_s = 20.0\ngust_length_m = 40.0\n"
+                     "turbulence = 1.0\nroughness_m = 0.03\nvisibility_m = 20000.0\n";
+  VERIFIER(api->set_weather(s, (const uint8_t *)vent, strlen(vent), NULL, 0) == DS_OK);
+  refuse_mode(api->start(s, "/absent", NULL, "/tmp/inutile", 1), DS_ERROR_STATE, "météo du jeu");
+  VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK);
+  /* Un autre drone, sans tracé : les adversaires choisis ne valent plus rien. */
+  VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK);
+  refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_FAILED, "aucun tracé");
+  refuse_mode(api->start(s, "/absent", NULL, "/tmp/inutile", 1), DS_ERROR_STATE, "Aucun adversaire");
+  VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
 }
 
@@ -689,7 +742,7 @@ static DsCatalog *ouvrir_tout(const char *base, const char *racine, uint32_t con
   if (api->open_library(base, racine, &c, m, sizeof m) != DS_OK) fprintf(stderr, "%s\n", m);
   VERIFIER(c && api->catalog_view(c, &v) == DS_OK && api->catalog_extensions(c, x) == DS_OK);
   VERIFIER(v.count == contenus);
-  for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 21));
+  for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 22));
   return c;
 }
 
@@ -706,8 +759,8 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->clean_extensions(racine, m, sizeof m) == DS_OK && !m[0]);
   VERIFIER(api->list_offers(dossier_vide, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && !x.count);
   VERIFIER(api->close_offers(o) == DS_OK && api->close_offers(NULL) == DS_OK);
-  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 21, &x)) == DS_OK && !x.count && access(racine, F_OK));
-  VERIFIER(api->close_catalog(ouvrir_tout(base, NULL, 21, &x)) == DS_OK && !x.count);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 22, &x)) == DS_OK && !x.count && access(racine, F_OK));
+  VERIFIER(api->close_catalog(ouvrir_tout(base, NULL, 22, &x)) == DS_OK && !x.count);
 
   /* Ce qui est montré avant de confirmer. */
   VERIFIER(api->list_offers(archives, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && x.count == 3);
@@ -730,13 +783,13 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(!strcmp(m, "/absent.dext : fichier ou dossier absent (erreur système 2)"));
   VERIFIER(api->install_extension(piege->archive, racine, piege->shown, 0, m, sizeof m) == DS_ERROR_FAILED && m[0]);
   VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.meteo"));
-  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 21, &x)) == DS_OK && !x.count);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 22, &x)) == DS_OK && !x.count);
 
   VERIFIER(api->offers_view(o, &x) == DS_OK);
   VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_OK && !m[0]);
   VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_OK);
   DsExtensionsView y;
-  DsCatalog *avant = ouvrir_tout(base, racine, 22, &y);
+  DsCatalog *avant = ouvrir_tout(base, racine, 23, &y);
   VERIFIER(y.count == 1 && !strcmp(y.extensions[0].id, "ami.meteo") && !strcmp(y.extensions[0].title_fr, "Vents d'ami"));
   VERIFIER(!strcmp(y.extensions[0].author, "Ami") && y.extensions[0].bytes == un->bytes && !y.extensions[0].backup[0]);
   VERIFIER(y.extensions[0].status == DS_EXTENSION_COMMUNITY && y.extensions[0].content_count == 1);
@@ -747,7 +800,7 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->install_extension(deux->archive, racine, deux->shown, 0, m, sizeof m) == DS_OK);
   VERIFIER(!strcmp(y.extensions[0].version, "1.0.0") && api->load_weather(s, avant, "ami.meteo/doux", NULL, 0) == DS_OK);
   VERIFIER(api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 3.5) && api->close_catalog(avant) == DS_OK);
-  DsCatalog *c = ouvrir_tout(base, racine, 22, &y);
+  DsCatalog *c = ouvrir_tout(base, racine, 23, &y);
   VERIFIER(!strcmp(y.extensions[0].version, "1.1.0") && !strcmp(y.extensions[0].backup, "1.0.0"));
   VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 4));
   VERIFIER(api->close_catalog(c) == DS_OK);
@@ -760,7 +813,7 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->install_extension(deux->archive, racine, deux->shown, 0, m, sizeof m) == DS_OK);
   VERIFIER(api->restore_extension(racine, "ami.meteo", m, sizeof m) == DS_OK);
   VERIFIER(api->restore_extension(racine, "ami.autre", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.autre"));
-  c = ouvrir_tout(base, racine, 22, &y);
+  c = ouvrir_tout(base, racine, 23, &y);
   VERIFIER(!strcmp(y.extensions[0].version, "1.0.0") && !strcmp(y.extensions[0].backup, "1.1.0") && api->close_catalog(c) == DS_OK);
 
   /* Abîmée, puis un reste impossible à effacer : dits, et la base sert. */
@@ -768,13 +821,13 @@ static void extensions(const char *base, const char *archives) {
            "mkdir .retire-autre.ici && touch .retire-autre.ici/a && chmod 500 .retire-autre.ici", racine);
   VERIFIER(system(ordre) == 0);
   VERIFIER(api->clean_extensions(racine, m, sizeof m) == DS_OK && strstr(m, ".retire-autre.ici"));
-  c = ouvrir_tout(base, racine, 22, &y);
+  c = ouvrir_tout(base, racine, 23, &y);
   VERIFIER(y.count == 1 && y.extensions[0].state == DS_CONTENT_DAMAGED && strstr(y.extensions[0].problem, "doux.toml"));
   VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_ERROR_FAILED);
   VERIFIER(api->load_weather(s, c, "brise", NULL, 0) == DS_OK && api->close_catalog(c) == DS_OK);
   snprintf(ordre, sizeof ordre, "printf X >>'%s/ami.meteo/1.0.0/extension.toml'", racine);
   VERIFIER(system(ordre) == 0);
-  c = ouvrir_tout(base, racine, 21, &y);
+  c = ouvrir_tout(base, racine, 22, &y);
   VERIFIER(y.count == 1 && y.extensions[0].state == DS_CONTENT_REFUSED && !y.extensions[0].title_fr[0]);
   VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_ERROR_FAILED);
   api->last_error(s, m, sizeof m);
@@ -783,7 +836,7 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->remove_extension(racine, NULL, m, sizeof m) == DS_ERROR_ARGUMENT);
   VERIFIER(api->remove_extension(racine, "../extensions", m, sizeof m) == DS_ERROR_FAILED);
   VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_OK && !m[0]);
-  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 21, &y)) == DS_OK && !y.count);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 22, &y)) == DS_OK && !y.count);
   VERIFIER(api->close_offers(o) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
   snprintf(ordre, sizeof ordre, "chmod -R u+w '%s' && rm -r '%s'", dossier, dossier);
@@ -965,7 +1018,11 @@ static void evenements_records(void) {
       if (e[i].text[0]) printf("  %s\n", e[i].text);
       if (e[i].kind == DS_EVENT_GAME && e[i].object == DS_GAME_LAP) raisons_tour = (uint32_t)e[i].data[2];
       if (e[i].kind != DS_EVENT_RECORD) continue;
-      VERIFIER(e[i].object != DS_RECORD_NOTE);
+      if (e[i].object == DS_RECORD_NOTE) {
+        /* Machine chargée : la série de trois tours est refusée, et c'est dit. */
+        VERIFIER(strstr((const char *)e[i].text, "simulation ralentie dans l'un d'eux"));
+        continue;
+      }
       dernier_record |= 1u << e[i].object;
       if (e[i].object == DS_RECORD_LAP) temps_record = e[i].data[0];
       VERIFIER(e[i].data[1] == !vent); /* classé */
@@ -1006,15 +1063,19 @@ static DsSeatState armer(const DsCatalog *c, char **a, const char *racine, const
   return e;
 }
 
-/* Aller-retour à travers le portique, en mode Angle. Rend l'état du jeu après `tours` tours, puis ferme. */
-static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine, uint32_t tours) {
+#define TOUR (1u << DS_RECORD_LAP)
+#define TROIS_TOURS (1u << DS_RECORD_THREE_LAPS)
+/* Aller-retour à travers le portique, en mode Angle, jusqu'à un temps valable pour `tours` tours, 1 ou 3 : une
+   simulation ralentie par la machine n'en donne pas, et le vol continue. Attend les records `attendus`, rend
+   l'état du jeu, puis ferme. */
+static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine, uint32_t tours, uint32_t attendus) {
   DsSeatState e = armer(c, a, racine, "anneau-10", "contre-la-montre");
   DsGameState g = {0};
   double debut;
   const double x0 = e.position_m[0], y0 = e.position_m[1];
   double but = 0, ecart_max = 0;
   fantomes = 0;
-  for (debut = maintenant(); g.laps < tours; dormir(0.01)) {
+  for (debut = maintenant(); !(tours == 3 ? g.best_three_ns : g.best_lap_ns); dormir(0.01)) {
     VERIFIER(maintenant() - debut < 60);
     VERIFIER(api->sample(s, 0, 0.016, &e) == DS_OK && api->get_game_state(s, 0.016, &g) == DS_OK);
     const double x = e.position_m[0] - x0, y = e.position_m[1] - y0;
@@ -1043,13 +1104,12 @@ static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine,
   debut = maintenant();
   do {
     dormir(0.2), evenements_records();
-    VERIFIER(maintenant() - debut < 5 && api->get_game_state(s, 0, &g) == DS_OK);
-  } while (g.saved == DS_SAVED_PENDING);
-  char meilleur[160] = "aucun temps gardé : ";
-  const size_t debut_raison = strlen(meilleur);
-  if (g.best_lap_ns) snprintf(meilleur, sizeof meilleur, "meilleur %.3f s", 1e-9 * g.best_lap_ns);
-  else api->unranked_reasons(raisons_tour, meilleur + debut_raison, sizeof meilleur - debut_raison);
-  printf("%u tours, %s, %d poses de fantôme à %.1f m² au plus\n", g.laps, meilleur, fantomes, ecart_max);
+    VERIFIER(api->get_game_state(s, 0, &g) == DS_OK);
+  } while ((g.saved == DS_SAVED_PENDING || (attendus & ~dernier_record)) && maintenant() - debut < 5);
+  if (g.saved == DS_SAVED_PENDING || dernier_record != attendus)
+    printf("écriture %u, records %u pour %u attendus, raisons du dernier tour %u\n", g.saved, dernier_record, attendus, raisons_tour);
+  VERIFIER(g.saved != DS_SAVED_PENDING && dernier_record == attendus);
+  printf("%u tours, meilleur %.3f s, %d poses de fantôme à %.1f m² au plus\n", g.laps, 1e-9 * g.best_lap_ns, fantomes, ecart_max);
   /* Les deux vols suivent la même consigne : le fantôme reste sur le même aller-retour de 4 m. */
   VERIFIER(ecart_max < 36 && (racine || !fantomes));
   VERIFIER(api->destroy(s) == DS_OK);
@@ -1063,12 +1123,12 @@ static void profil_rouvert(const char *base, char **a) {
   DsCatalog *c;
   DsRecord r[4], r2[4];
   VERIFIER(mkdtemp(racine) && api->open_catalog(base, &c, NULL, 0) == DS_OK);
-  DsGameState g = voler_tours(c, a, NULL, 1);
-  VERIFIER(g.saved == DS_SAVED_NOTHING && !g.record_lap_ns && !g.has_ghost && !dernier_record);
+  DsGameState g = voler_tours(c, a, NULL, 1, 0);
+  VERIFIER(g.saved == DS_SAVED_NOTHING && !g.record_lap_ns && !g.has_ghost);
   VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 0);
 
-  g = voler_tours(c, a, racine, 3);
-  VERIFIER(g.saved == DS_SAVED_WRITTEN && dernier_record == (1u << DS_RECORD_LAP | 1u << DS_RECORD_THREE_LAPS));
+  g = voler_tours(c, a, racine, 3, TOUR | TROIS_TOURS);
+  VERIFIER(g.saved == DS_SAVED_WRITTEN);
   VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 1);
   VERIFIER(r[0].lap_ns == g.best_lap_ns && r[0].three_ns == g.best_three_ns && g.best_three_ns);
   VERIFIER((uint64_t)(1e9 * temps_record + 0.5) == r[0].lap_ns);
@@ -1099,9 +1159,10 @@ static void profil_rouvert(const char *base, char **a) {
   q = ALLER_RETOUR, q.drone = "reference-5inch-6s";
   VERIFIER(autre_carte(jeu, racine, &q) == 0 && api->close_catalog(jeu) == DS_OK);
 
-  /* Second lancement : le record du premier est à battre dès le premier tour, fantôme compris. */
+  /* Second lancement : le record du premier est à battre dès le premier tour, fantôme compris.
+     Son premier tour part du sol, bien plus lent : il ne bat rien. */
   const uint64_t avant = r[0].lap_ns, trois = r[0].three_ns;
-  g = voler_tours(c, a, racine, 1);
+  g = voler_tours(c, a, racine, 1, 0);
   VERIFIER(g.has_delta && fantomes > 100);
   VERIFIER(g.record_three_ns == trois);
   VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 1);
@@ -1110,7 +1171,7 @@ static void profil_rouvert(const char *base, char **a) {
 
   /* La graine et l'abri de la météo séparent les records. */
   vent = 1;
-  g = voler_tours(c, a, racine, 1);
+  g = voler_tours(c, a, racine, 1, TOUR);
   vent = 0;
   const uint64_t graine = 77, autre = 78;
   q = ALLER_RETOUR, q.weather = "brise", q.seed = &graine, q.shelter = 0.5;
@@ -1238,6 +1299,107 @@ static void lecon_volee(const char *base, char **a) {
   VERIFIER(api->close_catalog(c) == DS_OK);
   snprintf(ordre, sizeof ordre, "rm -r '%s'", racine);
   VERIFIER(system(ordre) == 0);
+}
+
+static uint32_t course_vue[4]; /* DS_RACE_* vus, par place */
+static void evenements_course(void) {
+  DsEvent e[8];
+  uint32_t n;
+  do {
+    VERIFIER(api->poll_events(s, e, 8, &n) == DS_OK);
+    for (uint32_t i = 0; i < n; i++) {
+      VERIFIER(e[i].kind != DS_EVENT_FAILED);
+      if (e[i].kind == DS_EVENT_GAME) jeu |= 1u << e[i].object;
+      if (e[i].kind != DS_EVENT_RACE) continue;
+      VERIFIER(e[i].seat < 4 && e[i].text[0]);
+      course_vue[e[i].seat] |= 1u << e[i].object;
+      printf("  place %u : %s\n", e[i].seat, e[i].text);
+    }
+  } while (n == 8);
+}
+#define COURSE(place, quoi) (course_vue[place] >> (quoi) & 1)
+
+/* Suit la course jusqu'à `fini`, manches tenus. */
+#define SUIVRE(limite, gaz, arme, fini)                                                            \
+  for (double t0 = maintenant(); evenements_course(), api->get_race(s, 0, &r) == DS_OK && !(fini); dormir(0.01)) { \
+    VERIFIER(maintenant() - t0 < (limite));                                                        \
+    voies(1500, 1500, gaz, arme);                                                                  \
+  }
+
+/* Un joueur resté au sol contre deux adversaires : faux départ, signal, pause, panne, fermeture. */
+static void course(const char *base, char **a) {
+  DsCatalog *c;
+  DsRace r, r2;
+  char dossiers[2][512], profil[512], ordre[1200];
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
+  charger_du_catalogue(c, "anneau-10");
+  VERIFIER(api->load_mode(s, c, "course-ordinateur") == DS_OK);
+  snprintf(profil, sizeof profil, "%s/profil-course", a[2]);
+  VERIFIER(api->open_profile(s, profil, "essai") == DS_OK);
+  for (int k = 0; k < 2; k++) {
+    snprintf(dossiers[k], sizeof dossiers[k], "%s/rival-%d", a[2], k + 1);
+    DsOpponent un = {getenv("DRONE_PILOTE"), base, "anneau-10", dossiers[k], 5 + k, k ? DS_LEVEL_BEGINNER : DS_LEVEL_GOOD, 0};
+    VERIFIER(api->add_opponent(s, c, &un) == DS_OK);
+  }
+  const uint64_t graine = 7;
+  /* Rafales où le « bon » finit trop rarement : refus, puis la même course par un temps qu'il tient. */
+  VERIFIER(api->load_weather(s, c, "venteux", &graine, 0) == DS_OK);
+  refuse_mode(api->start(s, a[0], NULL, a[2], 1), DS_ERROR_FAILED, "Trop de vent pour un adversaire bon");
+  VERIFIER(api->load_weather(s, c, "brise", &graine, 0) == DS_OK);
+  VERIFIER(api->close_catalog(c) == DS_OK && api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_ERROR_STATE);
+  jeu = 0;
+  SUIVRE(25, 1000, 0, r.phase == DS_RACE_COUNTDOWN);
+  /* Le vent repart de zéro avec le décompte, comme chez les adversaires. */
+  dormir(0.3), evenements_course();
+  DsSeatState ici;
+  VERIFIER(api->sample(s, 0, 0, &ici) == DS_OK);
+  printf("Vent relancé depuis %.2f s, vol depuis %.2f s\n", ici.weather_time_s, ici.time_s);
+  VERIFIER(ici.weather_time_s < 1 && ici.time_s > 2);
+  VERIFIER(api->get_race(s, 0, &r) == DS_OK);
+  VERIFIER(r.seat_count == 3 && r.laps == 3 && r.countdown_s >= 2 && !r.time_ns && r.seats[1].shown && !r.seats[3].shown);
+  VERIFIER(r.seats[1].level == DS_LEVEL_GOOD && r.seats[2].level == DS_LEVEL_BEGINNER);
+  /* Gaz pendant le décompte. */
+  SUIVRE(3, 1000, 1, JEU(DS_GAME_ARMED));
+  SUIVRE(3, 1500, 1, COURSE(0, DS_RACE_FALSE_START));
+  VERIFIER(r.phase == DS_RACE_WAITING);
+  SUIVRE(10, 1000, 0, r.phase == DS_RACE_COUNTDOWN);
+  VERIFIER(JEU(DS_GAME_RESPAWN));
+  SUIVRE(6, 1000, 0, r.phase == DS_RACE_RUNNING);
+  VERIFIER(COURSE(0, DS_RACE_SIGNAL) && !COURSE(0, DS_RACE_PENALTY));
+  /* Les deux partent, et passent devant le joueur resté au sol. Un bon tour dure 18 à 19 s [Mesuré]. */
+  SUIVRE(30, 1000, 0, r.seats[1].laps == 1);
+  VERIFIER(r.seats[1].rank == 1 && r.seats[2].rank == 2 && r.seats[0].rank == 3 && !r.seats[1].has_gap);
+  const double *v = r.seats[1].velocity_mps, *q = r.seats[1].attitude_wxyz;
+  double vite = v[0] * v[0] + v[1] * v[1], unite = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+  printf("Un tour en %.2f s, bon adversaire à %.1f m²/s²\n", 1e-9 * r.time_ns, vite);
+  VERIFIER(vite > 9 && unite > 0.99 && unite < 1.01);
+  VERIFIER(api->set_paused(s, 1) == DS_OK);
+  dormir(0.2), evenements_course();
+  VERIFIER(api->get_race(s, 0, &r) == DS_OK);
+  dormir(1), evenements_course();
+  VERIFIER(api->get_race(s, 0, &r2) == DS_OK && r2.time_ns == r.time_ns && r2.seats[1].shown);
+  for (int k = 0; k < 3; k++) {
+    const double d = r2.seats[1].position_m[k] - r.seats[1].position_m[k];
+    VERIFIER(d < 0.01 && d > -0.01);
+  }
+  VERIFIER(api->set_paused(s, 0) == DS_OK);
+  /* Les crochets : la commande ne se trouve pas elle-même. */
+  snprintf(ordre, sizeof ordre, "pkill -KILL -f -- '--dossier %s/[r]ival-2'", a[2]);
+  VERIFIER(system(ordre) == 0);
+  SUIVRE(3, 1000, 0, COURSE(2, DS_RACE_OUT));
+  VERIFIER(r.seats[2].state == DS_SEAT_OUT && !r.seats[2].shown && r.seats[1].state == DS_SEAT_RACING);
+  VERIFIER(!COURSE(0, DS_RACE_LATE) && !COURSE(1, DS_RACE_LATE));
+  double debut = maintenant();
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  printf("Course fermée en %.0f ms\n", 1e3 * (maintenant() - debut));
+  VERIFIER(maintenant() - debut < 3 && access(profil, F_OK) != 0);
+  snprintf(ordre, sizeof ordre, "pgrep -f -- '--dossier %s/[r]ival-'", a[2]);
+  VERIFIER(system(ordre) != 0);
 }
 
 static void cycles(const char *toml, size_t n, char **a) {
@@ -1451,6 +1613,7 @@ int main(int argc, char **argv) {
   meteo(getenv("DRONE_BASE"));
   modes(getenv("DRONE_BASE"));
   lecons(getenv("DRONE_BASE"));
+  adversaires(getenv("DRONE_BASE"));
   records_absents(getenv("DRONE_BASE"));
   if (argc == 7) {
     reglages_vrais(getenv("DRONE_BASE"), argv + 4);
@@ -1459,6 +1622,7 @@ int main(int argc, char **argv) {
     profil_rouvert(getenv("DRONE_BASE_COURTE"), argv + 4);
     sortir(getenv("DRONE_BASE_COURTE"), argv + 4);
     lecon_volee(getenv("DRONE_BASE"), argv + 4);
+    course(getenv("DRONE_BASE"), argv + 4);
     cycles(toml, n, argv + 4);
   }
   free(toml);

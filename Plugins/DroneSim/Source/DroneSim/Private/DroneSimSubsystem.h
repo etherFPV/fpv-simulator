@@ -45,6 +45,7 @@ public:
 	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
 	virtual const FString& GetCatalogError() const override { return CatalogError; }
 	virtual bool HasBetaflight() const override;
+	virtual bool HasRivals() const override;
 	virtual FString GetSettingsFolder() const override;
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
@@ -94,6 +95,10 @@ public:
 	bool IsLesson() const { return bHasGame && Game.kind == DS_MODE_LESSON; }
 	/** Consigne, conseil et zone de la leçon en vol. */
 	const FDroneLessonFlight& GetLesson() const { return Lesson; }
+	/** Course contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
+	const DsRace* GetRace() const { return bHasRace ? &Race : nullptr; }
+	/** Dernière nouvelle de la course, vide après quelques secondes. */
+	FString GetRaceNews() const;
 	/** Couleur du fantôme de ce vol ; vide : ne pas le montrer. */
 	const TOptional<FColor>& GetGhost() const { return Wanted.View.Ghost; }
 	/** Style et ambiance : du menu, ou des options d'essai -DroneAmbiance= et -DroneManga. */
@@ -168,6 +173,9 @@ private:
 	bool LoadMode();
 	/** Toujours vrai : un vol part même sans records. */
 	bool OpenProfile();
+	/** Dans DroneVersus.cpp. `Folder` : début du dossier de travail de chaque adversaire. */
+	bool AddRivals(const FString& Folder);
+	void HandleRace(const DsEvent& Event, const FString& Text);
 	void HandleGame(const DsEvent& Event);
 	void HandleEvent(const DsEvent& Event);
 	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
@@ -196,6 +204,10 @@ private:
 	DsGameState Game = {};
 	bool bHasGame = false;
 	FDroneLessonFlight Lesson;
+	DsRace Race = {};
+	bool bHasRace = false;
+	FString RaceNews;
+	double RaceNewsEnd = 0;
 	FDroneLap Lap;
 	int32 Respawns = 0;
 	int32 Gates = 0;

@@ -123,7 +123,7 @@ Pour une carte livrée dans une extension : `create` avec son document (`maps/te
   "params": { "density_per_ha": 400, "corridor_m": 2.2, "fallen_trunks": 2 } }
 ```
 
-Poser d'abord les portiques et les points de contournement : les arbres se sèment autour de la ligne de vol, jamais dessus. Déplacer un portique ne ressème que les arbres proches de l'ancien et du nouveau tracé. Des troncs nus seulement, sans feuillage pour l'instant.
+Poser d'abord les portiques et les points de contournement : les arbres se sèment autour de la ligne de vol, jamais dessus. Déplacer un portique ne ressème que les arbres proches de l'ancien et du nouveau tracé. La carte ne contient que les troncs. Le jeu pose un arbre au sommet de chacun, comme décor : le drone traverse ses branches et ses feuilles, et le contrôle de la carte n'en tient pas compte, même s'il cache un portique vu de haut.
 
 - `corridor_m` : largeur libre de tronc à tronc, 1,16 à 10 m, 2,2 sinon. Pour un 5 pouces, le contrôle en demande 1,96 en profil standard et 1,16 en expert.
 - `density_per_ha` : 0 à 1 000 arbres par hectare, 400 sinon ; deux fois plus serrés à moins de 3 m du couloir. De gros troncs en permettent moins, 462 pour 0,8 m de rayon : au-delà, la carte est refusée et le message donne le maximum.

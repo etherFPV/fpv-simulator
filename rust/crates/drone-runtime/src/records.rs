@@ -231,6 +231,8 @@ enum Fact {
         set: Set,
         pilot: Pilot,
         ranked: bool,
+        /// Le tour d'avant s'est perdu dans la file.
+        after_loss: bool,
     },
     Pose {
         ns: u64,
@@ -262,6 +264,8 @@ pub(crate) struct Tap {
     to: rtrb::Producer<Fact>,
     /// Un fait du tour a été perdu : plus rien jusqu'au prochain départ.
     lost: bool,
+    /// Un tour perdu n'a pas encore été dit.
+    untold: bool,
     whole: bool,
     /// Appareil au début de l'essai en cours.
     device: Device,
@@ -280,7 +284,9 @@ impl Tap {
                 }
                 GameEvent::LapStart { at_ns } => {
                     (self.lost, self.whole) = (false, true);
+                    let after_loss = std::mem::take(&mut self.untold);
                     self.send(Fact::Start {
+                        after_loss,
                         at_ns: *at_ns,
                         set: Set::of(sim),
                         pilot: *pilot,
@@ -331,7 +337,9 @@ impl Tap {
     }
 
     fn send(&mut self, fact: Fact) {
-        self.lost = self.lost || self.to.push(fact).is_err();
+        if !self.lost && self.to.push(fact).is_err() {
+            (self.lost, self.untold) = (true, true);
+        }
     }
 }
 
@@ -393,6 +401,7 @@ impl Records {
         let tap = Tap {
             to,
             lost: true,
+            untold: false,
             whole: false,
             device: Device::Other,
             mixed: false,
@@ -570,7 +579,11 @@ impl Keeper {
                 set,
                 pilot,
                 ranked,
+                after_loss,
             } => {
+                if after_loss {
+                    self.refused("Tour non gardé : disque trop lent");
+                }
                 let mut lap = Current {
                     at_ns,
                     set,
@@ -656,10 +669,16 @@ impl Keeper {
         }
         // Un départ perdu a pu cacher un tour : les passages ne font alors plus le temps annoncé.
         let splits = in_a_row(&self.series);
-        if let Some(three) = three
-            && splits.last() == Some(&three.ns)
-        {
-            saving = saving.max(self.save(Best::ThreeLaps, three, set, &splits, None));
+        if let Some(three) = three {
+            if splits.last() == Some(&three.ns) {
+                saving = saving.max(self.save(Best::ThreeLaps, three, set, &splits, None));
+            } else {
+                self.refused("Trois tours non gardés : un tour s'est perdu, disque trop lent");
+            }
+            // Le tour, lui, compte : rien d'autre ne le dirait.
+            if slowed(three) && !slowed(lap) {
+                self.refused("Trois tours non gardés : simulation ralentie dans l'un d'eux");
+            }
         }
         lock(&self.shared.view).saving = saving;
     }
@@ -746,6 +765,11 @@ impl Keeper {
         }
     }
 
+    /// Un temps écarté : dit chaque fois.
+    fn refused(&self, text: &str) {
+        lock(&self.shared.news).push(RecordNews::Note(text.into()));
+    }
+
     /// La même note de suite n'est dite qu'une fois.
     fn note(&mut self, text: String) {
         if self.said != text {
@@ -753,6 +777,11 @@ impl Keeper {
             lock(&self.shared.news).push(RecordNews::Note(text));
         }
     }
+}
+
+/// Une simulation ralentie ou gelée fausse le temps : le profil le refuse.
+fn slowed(t: &Timed) -> bool {
+    t.unranked.contains(Reasons::SLOWED) || t.unranked.contains(Reasons::FROZEN)
 }
 
 /// Passages de ces tours, comptés depuis le départ du premier.
@@ -859,6 +888,8 @@ pub(crate) mod tests {
         records: Option<Records>,
         tap: Option<Tap>,
         pilot: Pilot,
+        /// Retard à annoncer aux règles, une fois.
+        late_ns: u64,
         k: u32,
         /// Temps de jeu et pose de chaque pas.
         path: Vec<(u64, DVec3, DQuat)>,
@@ -892,6 +923,7 @@ pub(crate) mod tests {
                 records: Some(records),
                 tap: Some(tap),
                 pilot: PILOT,
+                late_ns: 0,
                 k: 0,
                 path: vec![],
                 laps: vec![],
@@ -924,8 +956,9 @@ pub(crate) mod tests {
                 estimated_tilt: None,
             });
             let mut events = Events::new();
+            let late_ns = std::mem::take(&mut self.late_ns);
             self.referee
-                .step(&self.sim, &done, &self.pilot, 0, &mut events);
+                .step(&self.sim, &done, &self.pilot, late_ns, &mut events);
             let tap = self.tap.as_mut().unwrap();
             tap.step(&self.sim, &self.referee, &self.pilot, &events);
             self.ended(&events);
@@ -1437,12 +1470,33 @@ pub(crate) mod tests {
         f.fly(4_000, 2.0);
         let laps = f.laps.clone();
         let (_, news) = f.close();
+        let lost = [
+            "Tour non gardé : disque trop lent",
+            "Trois tours non gardés : un tour s'est perdu, disque trop lent",
+        ];
+        assert_eq!(notes(&news), lost);
         let told = beaten(&news);
         assert!(!told.is_empty());
         for (what, ns) in told {
             assert_eq!(what, Best::Lap);
             assert!(laps.iter().any(|l| l.1 == ns), "{ns}");
         }
+    }
+
+    /// Machine chargée pendant le premier tour : la série est refusée, et le joueur le sait.
+    #[test]
+    fn three_laps_refused_for_a_slowed_one_are_told() {
+        let root = folder("ralenti");
+        let mut f = Loop::new(&root, 1);
+        f.fly(1_300, 2.0);
+        f.late_ns = 21_000_000;
+        f.fly(5_300, 2.0);
+        assert_eq!(f.laps.iter().filter(|l| l.1 > 0).count(), 3);
+        let (view, news) = f.close();
+        assert_eq!(view.saving, Saving::Written, "le dernier tour compte");
+        assert!(beaten(&news).iter().all(|b| b.0 == Best::Lap));
+        let told = ["Trois tours non gardés : simulation ralentie dans l'un d'eux"];
+        assert_eq!(notes(&news), told);
     }
 
     /// Un seul passage perdu : ce tour n'est pas gardé avec un temps de passage en moins.
