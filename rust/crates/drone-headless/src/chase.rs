@@ -144,6 +144,7 @@ pub fn run(map: &str, mut o: Options) -> Result<u8, String> {
         track
     })?;
 
+    println!("  Joueur : part {:.2} s en retard", player.late_s);
     let (mut spot, mut falls, mut held, mut silences) = (start, 0, 0, 0);
     let mut gaps: Vec<f64> = vec![];
     let begin = f.last().time_s;
