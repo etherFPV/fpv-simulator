@@ -196,24 +196,31 @@ Une correction avant ces séries, trouvée par calcul : l'anticipation comptait 
 - le duel s'arrête en 5 s au plus, « Adversaire perdu, duel sans résultat », et le vol libre continue ;
 - aucun processus ne reste.
 
-**Fait** : `tests/planted.rs`, cinq essais avec deux vrais Betaflight : tué à l'abri du départ, tué à 250 ms de jauge, figé, Betaflight seul figé, sans temps réel. La mort pendant les 5 s d'attente d'une réapparition est essayée sur l'arbitre seul.
+**À refaire** : volés une fois, journaux perdus. `tests/planted.rs`, cinq essais avec deux vrais Betaflight : tué à l'abri du départ, tué à 250 ms de jauge, figé, Betaflight seul figé, sans temps réel. La mort pendant les 5 s d'attente d'une réapparition est essayée sur l'arbitre seul.
 
 Échoue si l'arbitre attend une réponse, ou garde la dernière pose comme cible.
 
-**Suite, 28/12 (branche `duel-suite`)**, avec le vrai Betaflight, chaque essai vu échouer en cassant sa règle :
+**Suite, 28/12 (branche `duel-suite`)**, avec le vrai Betaflight. **À refaire** : les trois essais ci-dessous ont été volés, puis cassés exprès, mais leurs journaux sont perdus. Ils ne comptent pas comme preuve avant un nouveau vol, journaux gardés :
 - **Stand** : il s'y pose, attend 5 s, ses hélices reviennent à 1, il repart. Rare en 5 touches, car il faut deux hélices touchées deux fois. Un stand qui ne répare pas en 8 s est quitté pour l'autre.
 - **Pause** : 40 s sans perdre l'adversaire, qui continue d'envoyer sa place ; temps, jauges et hélices ne changent pas.
-- **Drone coincé** : cas provoqué (hélices sans effet), déclaré tombé après 3 s, il réapparaît et revole. Sans la règle, il ne repart jamais. Le blocage d'origine (graine 16) a été revolé trois fois : il ne s'est pas reproduit, les duels ne se rejouant pas à l'identique.
+- **Drone coincé** : cas provoqué (hélices sans effet), déclaré tombé après 3 s, il réapparaît et revole. Sans la règle, il ne repart jamais. Le blocage d'origine (graine 16) ne s'est pas reproduit en trois vols, journaux perdus aussi.
 
 Dix duels moyens sur le bando, graines 1 à 10 :
 
 | Version | Victoires (place 0 à place 1) | Touches | Durée | Hors de 2 à 8 touches | Drones ayant touché le décor |
 |---|---|---|---|---|---|
 | Avant | 5 à 5 | 29 à 34 | 20 à 71 s | 2 | non relevé ici |
-| Coincé corrigé | 6 à 4 | 45 à 28 (62 %) | 18 à 71 s | 3 | 0 |
+| Coincé corrigé, **journaux perdus, à refaire** | 6 à 4 | 45 à 28 (62 %) | 18 à 71 s | 3 | 0 |
 | Avec stands et pause | 5 à 5 | 43 à 34 (56 %) | 21 à 109 s | 3 | 3 |
 
 **Le critère des 8 touches reste manqué**, sans changement du critère ni du seuil. Dix duels ne montrent pas de différence nette entre versions. Machine chargée pendant ces vols ; aucun silence de Betaflight.
+
+**Duel qui ne commençait pas**, trouvé à la relecture, corrigé, **essais à lancer** :
+- Cause : la protection ne finissait que si l'arbitre avait vu le drone à moins de 2 m de son départ. L'arbitre ne regarde rien avant la première pose adverse ; un joueur déjà parti restait protégé sans fin.
+- Un duel normal a fini à 0 à 0, 0 s jouée, après 8 minutes. Une place protégée tout ce temps n'a jamais été vue prête au départ : toute autre protection finit seule, en 10 s au plus. La pose adverse tardive l'explique, mais n'est **pas prouvée** pour ce duel. Une pose de plus de 200 ms pendant tout le décollage aurait le même effet, corrigé aussi.
+- Règle : au début, un drone prêt compte où qu'il soit. Après une réapparition, on attend 20 s au plus de le voir au départ [supposé]. Si les deux drones ne sont pas en jeu après 60 s hors pause [supposé], le duel s'arrête et dit lequel manque.
+
+**Délai d'une touche** : 24 ms vus à la relecture, machine au repos, pour 20 permis. Seuil inchangé ; à mesurer de nouveau, avec le délai médian.
 
 ## Lot J : duel jouable (`drone-cabi`, `Plugins/`)
 - [ ] API, prochain numéro libre : lancer le duel, état des deux places, jauges, événements. Unreal ne calcule aucun angle.
