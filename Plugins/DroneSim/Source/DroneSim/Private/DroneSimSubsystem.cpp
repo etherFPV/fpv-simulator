@@ -22,6 +22,10 @@ namespace
 {
 /** Petit retard : la pose tombe toujours entre deux pas calculés, le mouvement reste fluide. */
 constexpr double SampleDelay = 0.002;
+/** Décompte avant la reprise d'un vol, en secondes [supposé]. */
+constexpr double ResumeDelay = 3;
+/** Un seul joueur par compte. */
+constexpr const char* PlayerProfile = "joueur";
 const TCHAR* const BasePrefix = TEXT("etherfpv.base/");
 
 FString BetaflightProgram()
@@ -63,6 +67,86 @@ bool FliesAtOnce()
 		}
 	}
 	return FliesAlone();
+}
+
+/** Records et fantômes du joueur. Vide pour un vol automatique qui n'en donne pas : un essai n'écrit jamais dans les siens. */
+FString ProfileFolder()
+{
+	FString Own;
+	if (DRONE_TEST_VALUE("DroneProfil=", Own) || FliesAlone())
+	{
+		return Own;
+	}
+	Own = FPlatformMisc::GetEnvironmentVariable(TEXT("XDG_DATA_HOME"));
+	return (Own.IsEmpty() ? FPlatformMisc::GetEnvironmentVariable(TEXT("HOME")) / TEXT(".local/share") : Own) / TEXT("drone-simul");
+}
+
+/** Attend le disque. Tout thread, tant que le catalogue reste ouvert. */
+FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FDroneFlightChoice& Choice)
+{
+	const DsApi* Api = DroneSim::Api();
+	FDroneRecords Out;
+	FDroneReadMap Read = FDroneReadMap::Read(Choice.Map, Catalog);
+	DsPackageView View = {};
+	if (!Read.Package || Api->package_view(Read.Package, &View) != DS_OK)
+	{
+		// Le vol dira pourquoi au pilote : ici, la cause va au journal.
+		UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_RECORDS carte refusée, %s : %s"), *Choice.Map, *Read.Error);
+		Out.Error = TEXT("carte refusée");
+		Read.Close();
+		return Out;
+	}
+	Out.bHasCourse = View.map.laps > 0 && View.map.pass_count > 1;
+	Read.Close();
+	const FTCHARToUTF8 Drone(*Choice.Drone), Map(*Choice.Map), Weather(*Choice.Weather), Mode(*Choice.Mode), Root(*Folder);
+	DsVehicle Vehicle = {};
+	if (DsSession* Reader = nullptr; Api->create(nullptr, &Reader) == DS_OK)
+	{
+		if (Api->choose_vehicle(Reader, 0, Catalog, (const char*)Drone.Get()) == DS_OK && Api->get_vehicle(Reader, 0, &Vehicle) == DS_OK)
+		{
+			Out.bCanBeDamaged = Vehicle.can_be_damaged != 0;
+		}
+		Api->destroy(Reader);
+	}
+	if (!Out.bHasCourse || Folder.IsEmpty())
+	{
+		return Out;
+	}
+	DsRecordQuery Query = {};
+	Query.mode = (const char*)Mode.Get();
+	Query.map = (const char*)Map.Get();
+	Query.drone = (const char*)Drone.Get();
+	Query.weather = Choice.Weather.IsEmpty() ? nullptr : (const char*)Weather.Get();
+	Query.damage = Out.bCanBeDamaged ? Choice.Damage : DS_DAMAGE_OFF;
+	// Une maison abrite du vent, et seul le décor construit le sait. La carte est la même :
+	// ses records n'existent que d'un côté.
+	for (const double Shelter : { 0.0, 1.0 })
+	{
+		Query.shelter = Shelter;
+		DsRecord Found[4] = {};
+		uint32_t Count = 0;
+		char Why[512] = {};
+		const bool bRead = Api->records_get(Catalog, (const char*)Root.Get(), PlayerProfile, &Query, Found, &Count, Why, sizeof(Why)) == DS_OK;
+		// Sans échec, ce sont des notes : une fiche mise de côté, par exemple.
+		UE_CLOG(Why[0] != 0, LogDroneSim, Warning, TEXT("DRONESIM_RECORDS %s"), UTF8_TO_TCHAR(Why));
+		if (!bRead)
+		{
+			Out.Error = UTF8_TO_TCHAR(Why);
+			return Out;
+		}
+		for (uint32 i = 0; i < Count; ++i)
+		{
+			if (Found[i].lap_ns > 0)
+			{
+				Out.Best.Add({ Found[i].lap_ns, Found[i].flight == DS_FLIGHT_ASSISTED, Found[i].device == DS_DEVICE_GAMEPAD });
+			}
+		}
+		if (Count > 0)
+		{
+			break;
+		}
+	}
+	return Out;
 }
 
 /** Même dossier que `drone-headless radio`. */
@@ -173,6 +257,11 @@ void UDroneSimSubsystem::Deinitialize()
 	bMenu = false;
 	Leave();
 	WaitClosed();
+	if (ReadingRecords.IsValid())
+	{
+		// Elle lit encore le catalogue.
+		ReadingRecords.Wait();
+	}
 	if (Catalog)
 	{
 		DroneSim::Api()->close_catalog(Catalog);
@@ -191,17 +280,44 @@ FString UDroneSimSubsystem::GetSettingsFolder() const
 	return CalibrationFolder();
 }
 
-void UDroneSimSubsystem::Fly(const FString& Drone, const FString& Map, const FString& Weather, const FString& Mode, int32 Damage)
+const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& Choice)
+{
+	if (!Catalog)
+	{
+		return nullptr;
+	}
+	if (ReadingRecords.IsValid() && ReadingRecords.IsReady())
+	{
+		Records = ReadingRecords.Consume();
+	}
+	if (ReadingRecords.IsValid())
+	{
+		return nullptr;
+	}
+	if (RecordsFor == Choice)
+	{
+		return &Records;
+	}
+	// Un vol qui se ferme écrit encore son dernier tour.
+	if (!Closing.IsValid() || Closing.IsReady())
+	{
+		RecordsFor = Choice;
+		ReadingRecords = Async(EAsyncExecution::Thread, [Choice, Read = Catalog, Folder = ProfileFolder()] { return ReadBest(Read, Folder, Choice); });
+	}
+	return nullptr;
+}
+
+void UDroneSimSubsystem::Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost)
 {
 	if (!Catalog || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
 	{
 		return;
 	}
 	Failure.Reset();
-	Wanted = { Drone, Map, Weather, Mode, Damage };
+	Wanted = { Choice, Ghost };
 	Step = EDroneFlightStep::Reading;
 	LastAdvance = LongestFreeze = 0;
-	Reading = Async(EAsyncExecution::Thread, [Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
+	Reading = Async(EAsyncExecution::Thread, [Map = Choice.Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
 }
 
 void UDroneSimSubsystem::Leave()
@@ -248,7 +364,7 @@ EDroneFlightStep UDroneSimSubsystem::Advance()
 		if (Wanted.Read.Package)
 		{
 			DsPackageView View = {};
-			FDroneContent* Map = Contents.FindByPredicate([&](const FDroneContent& C) { return C.Id.Equals(Wanted.Map, ESearchCase::CaseSensitive); });
+			FDroneContent* Map = Contents.FindByPredicate([&](const FDroneContent& C) { return C.Id.Equals(Wanted.Choice.Map, ESearchCase::CaseSensitive); });
 			if (Map && DroneSim::Api()->package_view(Wanted.Read.Package, &View) == DS_OK)
 			{
 				Map->bValidated = View.validated != 0;
@@ -258,7 +374,7 @@ EDroneFlightStep UDroneSimSubsystem::Advance()
 		}
 		else
 		{
-			MarkRefused(TEXT("map"), Wanted.Map, Wanted.Read.Error);
+			MarkRefused(TEXT("map"), Wanted.Choice.Map, Wanted.Read.Error);
 			Fail(Wanted.Read.Error);
 			Step = EDroneFlightStep::Failed;
 		}
@@ -283,7 +399,7 @@ void UDroneSimSubsystem::StartChosen()
 	if (Step == EDroneFlightStep::Building)
 	{
 		Step = EDroneFlightStep::Starting;
-		StartFlight(Wanted.Drone);
+		StartFlight(Wanted.Choice.Drone);
 	}
 }
 
@@ -304,6 +420,10 @@ FString UDroneSimSubsystem::GetStickHint() const
 	{
 		// Le menu de pause, s'il existe, le dit lui-même.
 		return IsMenu() ? FString() : FString(TEXT("Manette débranchée : Réapparaître ou Quitter"));
+	}
+	if (ResumeAt > 0)
+	{
+		return FString::Printf(TEXT("Reprise dans %d"), FMath::Max(1, FMath::CeilToInt32(ResumeAt - FPlatformTime::Seconds())));
 	}
 	if (!Session || !Radio.connected || Radio.owner == DS_OWNER_DRONE || (IsPaused() && !bResuming))
 	{
@@ -400,6 +520,7 @@ void UDroneSimSubsystem::StopFlight()
 			DroneSim::Api()->destroy(Old);
 		});
 	Session = nullptr;
+	RecordsFor.Reset();
 	State = {};
 	Vehicle = {};
 	Radio = {};
@@ -415,6 +536,7 @@ void UDroneSimSubsystem::StopFlight()
 	bTurbulent = false;
 	Wind = FVector::ZeroVector;
 	bResuming = bStickLost = false;
+	ResumeAt = 0;
 	FirstGateHeight = 1.5;
 	StartHeight = 0;
 }
@@ -501,7 +623,7 @@ bool UDroneSimSubsystem::LoadLevel()
 
 FString UDroneSimSubsystem::GetWeatherChoice() const
 {
-	FString Id = Wanted.Weather;
+	FString Id = Wanted.Choice.Weather;
 	if (!IsMenu())
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("DroneMeteo="), Id, /*bShouldStopOnSeparator=*/false);
@@ -553,9 +675,20 @@ bool UDroneSimSubsystem::LoadWeather()
 	return true;
 }
 
+bool UDroneSimSubsystem::OpenProfile()
+{
+	const FString Folder = ProfileFolder();
+	if (!Folder.IsEmpty())
+	{
+		// Refusé : expliqué au pilote, et le vol part sans records.
+		Check(DroneSim::Api()->open_profile(Session, TCHAR_TO_UTF8(*Folder), PlayerProfile));
+	}
+	return true;
+}
+
 bool UDroneSimSubsystem::LoadMode()
 {
-	FString Id = Wanted.Mode;
+	FString Id = Wanted.Choice.Mode;
 	if (!IsMenu())
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("DroneMode="), Id, /*bShouldStopOnSeparator=*/false);
@@ -607,12 +740,13 @@ void UDroneSimSubsystem::Launch()
 	// Chaque drone garde ses propres réglages Betaflight.
 	const FString Workdir = FlightFolder(TEXT("betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
 	// Vol libre sans menu : dégâts réalistes.
-	const uint32 Damage = IsMenu() ? (uint32)Wanted.Damage : CallerSource() == DS_INPUT_TEST_RADIO ? DS_DAMAGE_OFF : DS_DAMAGE_REALISTIC;
+	const uint32 Damage = IsMenu() ? (uint32)Wanted.Choice.Damage : CallerSource() == DS_INPUT_TEST_RADIO ? DS_DAMAGE_OFF : DS_DAMAGE_REALISTIC;
 	const uint32 First = FliesAlone() ? CallerSource() : DS_INPUT_RADIO;
 	const bool bStarted = Require(Api->set_input_source(Session, 0, First))
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
 		&& LoadMode()
+		&& OpenProfile()
 		&& Require(Api->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{
@@ -746,16 +880,25 @@ void UDroneSimSubsystem::Update()
 		bStickLost = true;
 	}
 	bResuming &= !bStickLost;
-	// Les manches vont au drone en vol, au menu pendant une pause.
-	const uint32 Owner = IsPaused() && !bResuming ? DS_OWNER_MENU : DS_OWNER_DRONE;
-	if (bResuming && (!Radio.connected || (Radio.owner == DS_OWNER_DRONE && !Radio.owner_pending)) && Check(Api->set_paused(Session, false)))
+	const double Now = FPlatformTime::Seconds();
+	// Le noyau ne contrôle que les gaz : manches penchées ou moteurs qui se couperaient, attendre aussi. Tout écart recommence le décompte.
+	const bool bBlocked = Radio.connected && (Radio.resume_block != DS_RESUME_NONE || Radio.resume_disarms);
+	if (!bResuming || !IsPaused() || bBlocked)
+	{
+		ResumeAt = 0;
+	}
+	else if (ResumeAt == 0)
+	{
+		ResumeAt = Now + ResumeDelay;
+	}
+	const bool bReady = bResuming && (!IsPaused() || (ResumeAt > 0 && Now >= ResumeAt));
+	// Les manches vont au drone en vol, au menu pendant une pause et son décompte.
+	const uint32 Owner = IsPaused() && !bReady ? DS_OWNER_MENU : DS_OWNER_DRONE;
+	if (bReady && (!Radio.connected || (Radio.owner == DS_OWNER_DRONE && !Radio.owner_pending)) && Check(Api->set_paused(Session, false)))
 	{
 		bResuming = false;
 	}
-	const double Now = FPlatformTime::Seconds();
-	// Le noyau ne contrôle que les gaz : manches penchées ou moteurs qui se couperaient, attendre aussi.
-	const bool bBlocked = bResuming && IsPaused() && (Radio.resume_block != DS_RESUME_NONE || Radio.resume_disarms);
-	if (Radio.connected && !bBlocked && Radio.owner != Owner && !Radio.owner_pending && Now > NextOwnerRequest)
+	if (Radio.connected && Radio.owner != Owner && !Radio.owner_pending && Now > NextOwnerRequest)
 	{
 		Api->set_input_owner(Session, Owner);
 		NextOwnerRequest = Now + 0.25;

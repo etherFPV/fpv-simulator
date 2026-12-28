@@ -178,7 +178,7 @@ pub const DS_RESUME_NONE: u32 = 0;
 pub const DS_RESUME_NO_DEVICE: u32 = 1;
 /// Remettre les gaz où ils étaient avant la pause.
 pub const DS_RESUME_THROTTLE: u32 = 2;
-/// Après un débranchement : baisser l'interrupteur d'armement.
+/// Drone désarmé par le jeu ou un débranchement : baisser l'interrupteur d'armement.
 pub const DS_RESUME_ARM_SWITCH: u32 = 3;
 /// Remettre roulis, tangage et lacet au centre.
 pub const DS_RESUME_STICKS: u32 = 4;

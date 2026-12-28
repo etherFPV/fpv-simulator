@@ -355,7 +355,7 @@
 #define DS_RESUME_THROTTLE 2
 
 /*
- Après un débranchement : baisser l'interrupteur d'armement.
+ Drone désarmé par le jeu ou un débranchement : baisser l'interrupteur d'armement.
  */
 #define DS_RESUME_ARM_SWITCH 3
 
