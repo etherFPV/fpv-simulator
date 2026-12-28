@@ -6,7 +6,7 @@ import unreal
 DOSSIER = "/Game/Decor"
 SOURCE = os.environ["DRONE_DECORS"]
 # Images prises chez Poly Haven, voir decors.liste.
-IMAGES = ("Beton", "Mur", "Enduit", "Crepi", "Brique", "Sol", "Pre", "Ecorce")
+IMAGES = ("Beton", "Mur", "Enduit", "Crepi", "Brique", "Sol", "Pre", "Ecorce", "Feuilles", "Mousse")
 # Deux images mêlées par taches : la seconde, sa part, la taille de chaque motif en mètres, la teinte.
 # « salete » : coulures sous le haut de la pièce et terre à son pied. « nuance » : écart de clarté d'une
 # pièce à l'autre. « monde » : le sol est fait de tuiles jointives, tout décalage montrerait les joints.
@@ -16,11 +16,13 @@ SURFACES = {
     "Enduit": dict(images=("Enduit", "Crepi"), part=0.85, tailles=(1.85, 3.2), teinte=(0.80, 0.79, 0.75), salete=1, nuance=1),
     "Brique": dict(images=("Brique", "Enduit"), part=0.6, tailles=(2.0, 1.85), teinte=(0.8, 0.76, 0.7), salete=1, nuance=1),
     "Sol": dict(images=("Pre", "Sol"), part=0.6, tailles=(2.0, 3.1), teinte=(0.95, 1.05, 0.8), monde=True),
+    # Sous les arbres : feuilles tombées, herbe et brindilles par taches. Tailles des motifs : celles de la source.
+    "SousBois": dict(images=("Feuilles", "Mousse"), part=0.5, tailles=(2.3, 2.0), teinte=(0.95, 0.85, 0.7), monde=True),
     "Bois": dict(images=("Ecorce", "Ecorce"), part=0, tailles=(2.0, 2.0), teinte=(0.9, 0.85, 0.8), nuance=1),
 }
 # Style manga, palette « été » : peinture claire et peinture dessous, là où elle s'écaille.
 MANGA = {
-    "Sol": ("86c06a", "a5d37c"), "Beton": ("c9ccd6", "b7bccb"), "Enduit": ("f6e3bd", "efc99a"),
+    "Sol": ("86c06a", "a5d37c"), "SousBois": ("6fa257", "a98a5c"), "Beton": ("c9ccd6", "b7bccb"), "Enduit": ("f6e3bd", "efc99a"),
     "Brique": ("e98a6d", "f2a98a"), "Bois": ("9a6b4f", "87593f"), "FutRouge": ("e23b3b", "e23b3b"),
     "FutBleu": ("2f7fd6", "2f7fd6"), "Pneu": ("33343f", "33343f"), "Tuyau": ("d9572f", "b9441f"),
 }
@@ -270,13 +272,13 @@ def surface(images):
         AMBIENT_OCCLUSION=canal("r"), ROUGHNESS=canal("g"), METALLIC=canal("b"))
 
 
-def sol_loin(images):
+def sol_loin(images, sol, nom):
     """Sol au-delà de 200 m : couleur moyenne des deux images du sol, mêmes taches, ni relief ni détail.
 
     Il se fond dans la couleur du bas du ciel, « Horizon », et « HorizonSoleil » du côté du soleil : une brume sur
     tout l'écran coûte 0,13 ms. Rien avant 500 m, donc pas de couture avec le sol proche. « Fondu » à 0 quand la
     météo a sa brume : les deux ne s'ajoutent pas."""
-    m, s = Matiere("M_SolLoin"), SURFACES["Sol"]
+    m, s = Matiere(nom), SURFACES[sol]
     n, ici = m.noeud, m.noeud("Constant2Vector", r=0.5, g=0.5)
 
     def moyenne(image, sorte):
@@ -297,6 +299,92 @@ return lerp(Loin, Pres, v * v);""", 3, P=n("WorldPosition"), Oeil=n("CameraPosit
                   Loin=m.teinte("Horizon", (0.74, 0.80, 0.83)), Pres=m.teinte("HorizonSoleil", (0.74, 0.80, 0.83)))
     horizon = n("Multiply", vers, fondu)
     return m.finir(BASE_COLOR=couleur_sol, EMISSIVE_COLOR=horizon, SPECULAR=n("Multiply", n("OneMinus", fondu), const_b=0.5), ROUGHNESS=n("ComponentMask", melange["Matiere"], r=False, g=True, b=False, a=False))
+
+
+# Arbres posés au sommet des troncs, préparés par scripts/arbres.py : feuilles, puis deux teintes entre
+# lesquelles chaque arbre tire la sienne.
+ARBRES = {
+    "Frene1": ("ash", (0.62, 0.74, 0.36), (0.95, 0.90, 0.42)), "Frene2": ("ash", (0.62, 0.74, 0.36), (0.95, 0.90, 0.42)),
+    "Chene1": ("oak", (0.62, 0.70, 0.34), (0.90, 0.86, 0.42)), "Chene2": ("oak", (0.62, 0.70, 0.34), (0.90, 0.86, 0.42)),
+    "Tremble": ("aspen", (0.42, 0.72, 0.40), (0.62, 0.85, 0.42)), "Pin": ("pine", (0.60, 0.72, 0.42), (0.80, 0.86, 0.48)),
+}
+
+
+def feuilles(essence, sombre, claire):
+    importer(f"{SOURCE}/arbres/T_Feuilles_{essence}.png", DOSSIER)
+    m = Matiere(f"M_Feuilles_{essence}")
+    for cle, valeur in (("blend_mode", unreal.BlendMode.BLEND_MASKED), ("two_sided", True), ("opacity_mask_clip_value", 0.4),
+                        ("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE), ("used_with_instanced_static_meshes", True)):
+        m.actif.set_editor_property(cle, valeur)
+    n = m.noeud
+    t = m.image("Feuilles", unreal.load_asset(f"{DOSSIER}/T_Feuilles_{essence}"), "Couleur", n("TextureCoordinate"))
+    teinte = n("LinearInterpolate", *(n("Constant3Vector", constant=unreal.LinearColor(*v, 1)) for v in (sombre, claire)), n("PerInstanceRandom"))
+    couleur = n("Multiply", (t, "RGB"), teinte)
+    return m.finir(BASE_COLOR=couleur, OPACITY_MASK=(t, "A"), ROUGHNESS=n("Constant", r=0.7), SUBSURFACE_COLOR=n("Multiply", couleur, const_b=0.5))
+
+
+def forme_simple(fichier, chemin):
+    """Un OBJ importé sous le nom voulu, sans Nanite."""
+    dossier, nom = chemin.rsplit("/", 1)
+    importer(fichier, dossier, nom)
+    forme = unreal.load_asset(chemin)
+    if not isinstance(forme, unreal.StaticMesh):
+        raise RuntimeError(f"maillage absent : {chemin}")
+    nanite = forme.get_editor_property("nanite_settings")
+    nanite.set_editor_property("enabled", False)
+    unreal.get_default_object(unreal.StaticMeshEditorSubsystem).set_nanite_settings(forme, nanite)
+    return forme
+
+
+def arbre(nom):
+    outil = unreal.get_default_object(unreal.StaticMeshEditorSubsystem)
+    niveaux = [forme_simple(f"{SOURCE}/arbres/Arbre_{nom}_{k}.obj", f"{DOSSIER}/Import/Arbre_{nom}_{k}" if k else f"{DOSSIER}/SM_Arbre_{nom}") for k in range(3)]
+    forme = niveaux[0]
+    # Avant de réunir les niveaux : Unreal y reconnaît les parties à leur matière, sinon les feuilles prennent l'écorce.
+    for un in niveaux:
+        matieres = [str(s.material_slot_name) for s in un.static_materials]
+        if len(matieres) != 2:
+            raise RuntimeError(f"{nom} : matières {matieres}")
+        for i, une in enumerate(matieres):
+            un.set_material(i, unreal.load_asset(f"{DOSSIER}/MI_Bois" if "Bois" in une else f"{DOSSIER}/M_Feuilles_{ARBRES[nom][0]}"))
+    for k in (1, 2):
+        if outil.set_lod_from_static_mesh(forme, k, niveaux[k], 0, True) != k:
+            raise RuntimeError(f"{nom} : niveau {k} refusé")
+    if len(forme.static_materials) != 2 or any({outil.get_lod_material_slot(forme, k, s) for s in (0, 1)} != {0, 1} for k in range(3)):
+        raise RuntimeError(f"{nom} : un niveau n'a pas ses deux matières")
+    if not outil.set_lod_screen_sizes(forme, [1.0, 0.45, 0.2]):
+        raise RuntimeError(f"{nom} : tailles refusées")
+    simple = forme_simple(f"{SOURCE}/arbres/Ombre_{nom}.obj", f"{DOSSIER}/SM_Ombre_{nom}")
+    for une in (forme, simple):
+        actifs.save_loaded_asset(une)
+    unreal.log(f"DRONESIM_ARBRE {nom} {[forme.get_num_triangles(k) for k in range(3)]} ombre {simple.get_num_triangles(0)}")
+
+
+def lisiere():
+    """Arbres du lointain, autour des forêts : images de scripts/lisiere.py sur deux plans croisés."""
+    importer(f"{SOURCE}/arbres/T_Lisiere.png", DOSSIER)
+    image = unreal.load_asset(f"{DOSSIER}/T_Lisiere")
+    # Sans cela, un feuillage découpé maigrit à chaque niveau de détail de l'image.
+    image.set_editor_property("alpha_coverage_thresholds", unreal.Vector4(0, 0, 0, 0.4))
+    regler(image, "Couleur")
+    m = Matiere("M_Lisiere")
+    for cle, valeur in (("blend_mode", unreal.BlendMode.BLEND_MASKED), ("two_sided", True), ("opacity_mask_clip_value", 0.4),
+                        ("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE), ("tangent_space_normal", False), ("used_with_instanced_static_meshes", True)):
+        m.actif.set_editor_property(cle, valeur)
+    n = m.noeud
+    t = m.image("Arbres", image, "Couleur", n("TextureCoordinate"))
+    nuance = n("LinearInterpolate", n("Constant", r=0.7), n("Constant", r=1.1), n("PerInstanceRandom"))
+    # Éclairé comme un sol, des deux côtés : deux plans croisés de clarté différente se verraient.
+    haut = n("Multiply", n("Constant3Vector", constant=unreal.LinearColor(0, 0, 1, 1)), n("TwoSidedSign"))
+    # Moins cru, pour rejoindre les arbres de la carte, réglé à l'œil.
+    couleur = n("Multiply", n("Desaturation", (t, "RGB"), n("Constant", r=0.25)), nuance)
+    matiere = m.finir(BASE_COLOR=couleur, SUBSURFACE_COLOR=couleur, OPACITY_MASK=(t, "A"), ROUGHNESS=n("Constant", r=1), SPECULAR=n("Constant", r=0), NORMAL=haut)
+    for nom in ARBRES:
+        forme = forme_simple(f"{SOURCE}/arbres/Lisiere_{nom}.obj", f"{DOSSIER}/SM_Lisiere_{nom}")
+        if forme.get_num_triangles(0) != 4:
+            raise RuntimeError(f"lisière {nom} : {forme.get_num_triangles(0)} triangles")
+        forme.set_material(0, matiere)
+        actifs.save_loaded_asset(forme)
 
 
 # Ciels peints sur un grand dôme, sans soleil ni nuages calculés : `d` est la direction du regard, `h` sa
@@ -410,11 +498,17 @@ for nom, s in SURFACES.items():
     graphe.set_material_instance_vector_parameter_value(mi, "Teinte", unreal.LinearColor(*s["teinte"], 1))
     graphe.update_material_instance(mi)
     actifs.save_loaded_asset(mi)
-sol_loin(toutes)
+sol_loin(toutes, "Sol", "M_SolLoin")
+sol_loin(toutes, "SousBois", "M_SousBoisLoin")
 for nom in OBJETS:
     objet(nom, base)
 for nom in CIELS:
     ciel(nom, toutes)
+for essence, *teintes in {a[0]: a for a in ARBRES.values()}.values():
+    feuilles(essence, *teintes)
+for nom in ARBRES:
+    arbre(nom)
+lisiere()
 plat = aplat(toutes)
 for nom, (peinture, dessous) in MANGA.items():
     mi = instance(nom, plat, f"{DOSSIER}/Manga")
@@ -429,4 +523,4 @@ for chemin in actifs.list_assets(DOSSIER):
     forme = unreal.load_asset(chemin)
     if isinstance(forme, unreal.StaticMesh) and forme.get_editor_property("nanite_settings").get_editor_property("enabled"):
         raise RuntimeError(f"Nanite actif : {chemin}")
-unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", *OBJETS, *CIELS, "Manga"]))
+unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", "SousBoisLoin", *OBJETS, *CIELS, *ARBRES, "Manga"]))

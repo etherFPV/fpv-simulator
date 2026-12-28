@@ -4,7 +4,21 @@
 FDroneUiFakeBackend::FDroneUiFakeBackend()
 {
 	using enum EDroneUiEntry;
-	FakeEntries = { Fly, Lessons, Workshop, Training, Settings, Quit };
+	FakeEntries = { Fly, Lessons, Workshop, Training, Settings, Problems, Quit };
+
+	FakeControls.Devices.Add({ TEXT("0000:0001:radio"), TEXT("Radio de démonstration") });
+	FakeControls.Sticks[0] = -35;
+
+	FakeTuner.bHasTuning = true;
+	FakeTuner.Now = TuningPreset(3, 1, {});
+	FakeTuner.Now[DroneUiTune::AngleLimit] = 60;
+	FakeTuner.Now[DroneUiTune::AngleGain] = 50;
+	FakeTuner.Now[DroneUiTune::ThrottlePercent] = 100;
+	FakeTuner.Now[DroneUiTune::AngleAux] = 2;
+	FakeTuner.Now[DroneUiTune::AngleMin] = 1700;
+	FakeTuner.Now[DroneUiTune::AngleMax] = 2100;
+	// 28/12/2026, puis une date inconnue.
+	FakeTuner.Versions = { { 2, 2, 1798459200 }, { 1, 0, 0 } };
 
 	FDroneUiMap& Ring = FakeMaps.AddDefaulted_GetRef();
 	Ring.Id = TEXT("etherfpv.demo/anneau");
@@ -71,20 +85,28 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, { TEXT("refus.poids"), {} } };
 	}
+	const FDroneUiWeather* Weather = FakeWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
+	const bool bWindy = Weather && !Weather->IsCalm();
+	FDroneUiVerdict Out;
 	if (Choice.Mode == EDroneUiMode::Free)
 	{
-		return { EKind::Free };
+		Out = { EKind::Free };
 	}
-	if (Choice.Damage != EDroneUiDamage::Off)
+	else if (Choice.Damage != EDroneUiDamage::Off)
 	{
-		return { EKind::Unranked };
+		Out = { EKind::Unranked };
 	}
-	const FDroneUiWeather* Weather = FakeWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
-	if (Weather && !Weather->IsCalm())
+	else if (bWindy)
 	{
-		return { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
+		Out = { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
 	}
-	return { EKind::Ranked, {}, FakeRecords, {}, Map == &FakeMaps[0] ? FakeBest : TArray<FDroneUiRecord>() };
+	else
+	{
+		Out = { EKind::Ranked, {}, FakeRecords, {}, Map == &FakeMaps[0] ? FakeBest : TArray<FDroneUiRecord>() };
+		Out.bOtherMap = bFakeOtherMap;
+	}
+	Out.Walls = bWindy ? FakeWalls : FDroneUiVerdict::EWalls::Hidden;
+	return Out;
 }
 
 void FDroneUiFakeBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
