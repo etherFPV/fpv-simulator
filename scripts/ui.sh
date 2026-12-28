@@ -4,7 +4,7 @@
 #         scripts/ui.sh essai      essais sans affichage
 #         scripts/ui.sh captures   essais avec image, et captures dans travail/captures-ui
 #         scripts/ui.sh fenetre    vrai jeu quitté pendant l'essai d'une taille de fenêtre, puis relancé
-#         scripts/ui.sh betaflight vrai Betaflight : un réglage choisi, appliqué et relu par les menus
+#         scripts/ui.sh betaflight vrai Betaflight : port de Configurator en vol, réglage choisi, appliqué, relu, refusé, sans image figée
 #         scripts/ui.sh extensions vraies archives : une abîmée refusée, installer, version plus ancienne, version de secours, retirer sans perdre un record
 #         scripts/ui.sh demo       ouvre les menus dans une fenêtre ; -DroneUiJour, -DroneUiLangue=en, -DroneUiTexte=1.5
 set -euo pipefail

@@ -17,8 +17,6 @@ FString SeatName(int32 Seat, uint32 Level, bool bEnglish);
 FString SeatLine(const DsRace& Race, int32 Seat, bool bEnglish);
 /** Nouvelle de course, courte : le journal garde le texte entier du simulateur. */
 FString RaceNews(const DsEvent& Event, bool bEnglish);
-/** Pourquoi la course est refusée, d'après `DS_ERROR_RACE_*` ; vide pour un autre code. */
-FString RaceRefusal(int32 Code, bool bEnglish);
 /** Places dans l'ordre du classement. */
 TArray<int32> SeatOrder(const DsRace& Race);
 }

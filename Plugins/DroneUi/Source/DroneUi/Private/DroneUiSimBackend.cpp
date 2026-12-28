@@ -194,6 +194,10 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		Out = { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
 	}
+	else if (const FDroneUiWorld* World = SimWorlds.FindByPredicate([&](const FDroneUiWorld& W) { return W.Id == Choice.World; }); World && World->bCommunity)
+	{
+		Out = { EKind::Unranked, { TEXT("verdict.non_classe.monde"), {} } };
+	}
 	Out.Walls = Walls;
 	using ERecords = FDroneUiVerdict::ERecords;
 	Out.Records = !Found ? ERecords::Reading : Found->Error.IsEmpty() ? ERecords::Read : ERecords::Failed;
@@ -212,7 +216,7 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
 {
 	Sim.SetOptions(ForFlight(Prefs));
-	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>(), Look, Prefs.bManga });
+	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>(), Look, Prefs.bManga, Prefs.Language == TEXT("en") });
 }
 
 void FDroneUiSimBackend::EndFlight()
@@ -258,7 +262,8 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 		// Une radio est réservée au vol, pas une manette : Options arrive toujours ici.
 		const APlayerController* Player = FirstPlayer();
 		auto Pressed = [Player](const FKey& Key) { return Player->WasInputKeyJustPressed(Key); };
-		const bool bAsked = Owner == EOwner::Flight && Player && (Pressed(EKeys::Escape) || Pressed(EKeys::P) || Pressed(EKeys::Gamepad_Special_Right));
+		const bool bSwitch = Sim.TakePauseAsked();
+		const bool bAsked = Owner == EOwner::Flight && (bSwitch || (Player && (Pressed(EKeys::Escape) || Pressed(EKeys::P) || Pressed(EKeys::Gamepad_Special_Right))));
 		return FDroneUiFlightEvent{ bAsked ? EKind::PauseAsked : EKind::Flying };
 	}
 	case EDroneFlightStep::Failed:

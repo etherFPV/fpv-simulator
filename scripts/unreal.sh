@@ -527,6 +527,8 @@ case "${1:-}" in
       mkdir -p "$J/config/drone-simul"
       sed -e 's/^name = .*/name = "DualSense virtuelle"/' -e '/^\[arm\]/,/^button/{s/"toggle"/"button"/;s/307/310/}' \
         rust/crates/drone-radio/tests/radio/ancien.toml >"$J/config/drone-simul/radio-054c-0ce6-dualsense-virtuelle.toml"
+      # Pause sur R1, réapparition sur L3.
+      printf '\n[%s]\nkind = "button"\nbutton = %s\n' pause 311 respawn 317 >>"$J/config/drone-simul/radio-054c-0ce6-dualsense-virtuelle.toml"
       menus Interrupteur
       # Tant que l'interrupteur est levé, le geste demandé est de le baisser, jamais un décompte qui ne finit pas.
       sed -n '/DRONEUI_JEU reprise, interrupteur resté levé/,/DRONEUI_JEU arrêté, interrupteur levé/p' "$J/Interrupteur.txt" >"$J/geste.txt"

@@ -519,7 +519,10 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	Play({ Down, Accept, Back });
 	TestTrue(TEXT("les menus n'écoutent rien en vol"), M.Screen() == EDroneUiScreen::Flight && Fake->bFlying && !Fake->bPaused);
 	AskPause();
-	TestTrue(TEXT("pause"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Rows().Num() == 3);
+	TestTrue(TEXT("pause"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Rows().Num() == 4);
+	TestTrue(TEXT("Betaflight : ligne grisée, seule"), M.Rows()[3].bOff && !M.Rows()[2].bOff && M.Rows()[3].Label.Contains(TEXT("Betaflight")));
+	Play({ Down, Down, Down, Accept });
+	TestTrue(TEXT("dit où régler, sans rien faire"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Subtitle().Contains(TEXT("PID et filtres")));
 	Play({ Back });
 	TestTrue(TEXT("retour reprend"), M.Screen() == EDroneUiScreen::Flight && !Fake->bPaused);
 	AskPause();
@@ -539,8 +542,8 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	TestTrue(TEXT("second vol"), M.Screen() == EDroneUiScreen::Flight && Fake->Flights == 2);
 	Fake->bSettingsKept = true;
 	AskPause();
-	TestTrue(TEXT("préréglage d'un monde proposé"), M.Rows().Num() == 4 && M.Rows()[3].Label == TEXT("Reprendre le préréglage"));
-	Play({ Down, Down, Down, Accept });
+	TestTrue(TEXT("préréglage d'un monde proposé"), M.Rows().Num() == 5 && M.Rows()[4].Label == TEXT("Reprendre le préréglage"));
+	Play({ Down, Down, Down, Down, Accept });
 	M.Tick(300);
 	M.Release();
 	M.Tick(302);
@@ -714,7 +717,7 @@ struct FFakeFlight : IDroneSimFlight
 	}
 	virtual bool IsMenu() const override { return true; }
 	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
-	virtual const FString& GetCatalogError() const override { return None; }
+	virtual FString GetCatalogError() const override { return None; }
 	virtual bool HasBetaflight() const override { return true; }
 	virtual FString GetSettingsFolder() const override { return {}; }
 	virtual FString GetPlayerFolder() const override { return {}; }
@@ -759,6 +762,8 @@ struct FFakeFlight : IDroneSimFlight
 	virtual const FString& GetFailure() const override { return None; }
 	virtual void SetPaused(bool) override {}
 	virtual bool IsStickLost() const override { return false; }
+	bool bPauseAsked = false;
+	virtual bool TakePauseAsked() override { const bool bAsked = bPauseAsked; bPauseAsked = false; return bAsked; }
 	virtual void Respawn() override {}
 	bool bSettingsKept = false, bSettingsReset = false;
 	virtual bool AreWorldSettingsKept() const override { return bSettingsKept; }
@@ -792,6 +797,9 @@ bool FDroneUiLessonLinkTest::RunTest(const FString&)
 		Prefs.Choice.World = TEXT("etherfpv.base/titan");
 		Real.StartLesson((*Found)[0], Prefs);
 		TestEqual(TEXT("langue du jeu"), Flight.Flown.bEnglish, bEnglish);
+		Real.StartFlight(Prefs, FString());
+		TestEqual(TEXT("langue d'un vol sans leçon"), Flight.Flown.bEnglish, bEnglish);
+		Real.StartLesson((*Found)[0], Prefs);
 	}
 	TestTrue(TEXT("choix de la leçon"), Flight.FlownChoice == FDroneFlightChoice{ One.Drone, One.Map, One.Weather, One.Id, 0 });
 	TestFalse(TEXT("sans fantôme"), Flight.Flown.Ghost.IsSet());
@@ -872,6 +880,26 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	Race.bManga = true;
 	Real->StartFlight(Race, TEXT("clear"));
 	TestTrue(TEXT("liaison : manga"), Flight.Flown.Look == TEXT("clear") && Flight.Flown.bManga);
+	// Le monde d'un inconnu n'est jamais classé en vol : le menu ne promet pas le contraire.
+	FDroneContent World;
+	World.Kind = TEXT("world");
+	World.Id = TEXT("ami.monde/ailleurs");
+	World.bCommunity = true;
+	Flight.Contents.Add(World);
+	FDroneUiChoice Away = FDroneUiPrefs().Choice;
+	Away.Mode = EDroneUiMode::TimeTrial;
+	Away.World = World.Id;
+	const FDroneUiVerdict Verdict = FDroneUiSimBackend(Flight).Check(Away);
+	TestTrue(TEXT("monde d'un inconnu : non classé, avec sa raison"), Verdict.Kind == FDroneUiVerdict::EKind::Unranked && Verdict.Reason.Key == TEXT("verdict.non_classe.monde"));
+	// Interrupteur de la radio : il ouvre la pause, une seule fois.
+	Flight.Step = EDroneFlightStep::Flying;
+	FDroneUiSimBackend Flying(Flight);
+	Flying.Poll();
+	auto Asked = [&] { return Flying.Poll()->Kind == FDroneUiFlightEvent::EKind::PauseAsked; };
+	TestFalse(TEXT("pas de pause demandée"), Asked());
+	Flight.bPauseAsked = true;
+	TestTrue(TEXT("pause par la radio"), Asked());
+	TestFalse(TEXT("une seule fois"), Asked());
 	// Jeu sans ce mode : le vol libre reste seul.
 	Flight.Contents.RemoveAt(4);
 	TestFalse(TEXT("mode absent du catalogue"), FDroneUiSimBackend(Flight).HasTimeTrial());

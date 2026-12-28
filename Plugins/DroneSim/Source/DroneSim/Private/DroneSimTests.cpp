@@ -10,8 +10,10 @@
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTuner.h"
 #include "DroneSound.h"
 #include "DroneWeather.h"
+#include "Async/Async.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -328,6 +330,24 @@ bool FDroneSimPathsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimPressesTest, "DroneSim.Interrupteurs",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Un appui de la radio compte une fois ; ni le premier regard, ni un rebranchement n'en font un. */
+bool FDroneSimPressesTest::RunTest(const FString&)
+{
+	FDronePresses One;
+	TestFalse(TEXT("appuis d'avant le vol"), One.Update(true, 3));
+	TestFalse(TEXT("rien de neuf"), One.Update(true, 3));
+	TestTrue(TEXT("appui"), One.Update(true, 4));
+	TestFalse(TEXT("une seule fois"), One.Update(true, 4));
+	TestFalse(TEXT("débranchée"), One.Update(false, 0));
+	TestFalse(TEXT("rebranchée"), One.Update(true, 9));
+	TestFalse(TEXT("rebranchée entre deux images"), One.Update(true, 0));
+	TestTrue(TEXT("nouvel appui"), One.Update(true, 1));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimStopTest, "DroneSim.Arret",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -352,7 +372,31 @@ bool FDroneSimStopTest::RunTest(const FString&)
 	Sim->StartFlight(TEXT("whoop-65-1s"));
 	TestTrue(TEXT("vol possible après deux refus"), !Sim->HasFailed() && Sim->GetVehicle().diameter_m > 0);
 	const double Small = Sim->GetVehicle().diameter_m;
+	// Un tour avant et un après une réapparition : le noyau dit deux fois « 1 ».
+	DsEvent Lap = {};
+	Lap.object = DS_GAME_LAP;
+	Lap.data[0] = 1;
+	Sim->HandleGame(Lap);
+	Sim->HandleGame(Lap);
+	TestEqual(TEXT("deuxième tour du vol"), Sim->GetLap().Number, 2u);
 	Sim->StopFlight();
+	TestEqual(TEXT("plus de tour"), Sim->GetLap().Number, 0u);
+	// Un vol met une seconde à se fermer : ouvrir puis quitter les réglages n'attend pas. Drone absent : aucun Betaflight, aucun fichier.
+	Sim->Closing = Async(EAsyncExecution::Thread, [Before = Sim->Closing]
+		{
+			if (Before.IsValid())
+			{
+				Before.Wait();
+			}
+			FPlatformProcess::Sleep(1);
+		}).Share();
+	FString Error;
+	const double Asked = FPlatformTime::Seconds();
+	TUniquePtr<FDroneSimTuner> Tuner = Sim->OpenTuner(TEXT("absent"), {}, Error);
+	const bool bBusy = Tuner && Tuner->Read().bBusy;
+	Tuner.Reset();
+	const double Took = FPlatformTime::Seconds() - Asked;
+	TestTrue(FString::Printf(TEXT("réglages ouverts et quittés sans attendre : %.2f s"), Took), bBusy && Took < 0.3);
 	TestEqual(TEXT("plus de drone"), Sim->GetVehicle().diameter_m, 0.0);
 	Sim->StartFlight(DroneSim::DefaultDrone);
 	TestTrue(TEXT("autre drone"), Sim->GetVehicle().diameter_m > 2 * Small);
@@ -858,7 +902,8 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 			TestTrue(TEXT("soleil"), Light.GetSafeNormal2D().Dot(C.Goes) > Close && FMath::IsNearlyEqual(Light.Z, -0.5, 1e-4));
 			if (C.From == 240)
 			{
-				TestEqual(TEXT("texte"), DroneSim::WindText(W), FString(TEXT("Vent supposé : 6 m/s de l'ouest-sud-ouest, rafales vers 9, à 10 m")));
+				TestEqual(TEXT("texte"), DroneSim::WindText(W, false), FString(TEXT("Vent supposé : 6 m/s de l'ouest-sud-ouest, rafales vers 9, à 10 m")));
+				TestEqual(TEXT("texte anglais"), DroneSim::WindText(W, true), FString(TEXT("Assumed wind: 6 m/s from the west-southwest, gusts to 9, at 10 m")));
 			}
 			Shown->Destroy();
 			Sun->Destroy();
@@ -879,7 +924,7 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	TestTrue(TEXT("sans vent, elle pend"), DroneSim::WindTurn(FVector(6, 0, 0), 82).Vector().Z < -0.98);
 	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
 	DsWeather Calm = {};
-	TestEqual(TEXT("calme"), DroneSim::WindText(Calm), FString(TEXT("Aucun vent")));
+	TestEqual(TEXT("calme"), DroneSim::WindText(Calm, false), FString(TEXT("Aucun vent")));
 	return true;
 }
 

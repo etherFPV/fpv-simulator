@@ -19,6 +19,21 @@ FString BaseFolder();
 TArray<FDroneContent> ReadContents(const DsCatalog& Catalog);
 }
 
+/** Appuis sur un interrupteur de la radio, d'après le compteur de `DsRadioState`. */
+struct FDronePresses
+{
+	/** Vrai à un nouvel appui. Le compteur repart de zéro au branchement : ce n'est pas un appui. */
+	bool Update(bool bConnected, uint32 Count)
+	{
+		const bool bPressed = bConnected && Last && Count > *Last;
+		Last = bConnected ? TOptional<uint32>(Count) : TOptional<uint32>();
+		return bPressed;
+	}
+
+private:
+	TOptional<uint32> Last;
+};
+
 /** Dernier tour fini, à montrer quelques secondes. */
 struct FDroneLap
 {
@@ -43,7 +58,7 @@ public:
 
 	virtual bool IsMenu() const override { return bMenu && bOurLevel; }
 	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
-	virtual const FString& GetCatalogError() const override { return CatalogError; }
+	virtual FString GetCatalogError() const override;
 	virtual bool HasBetaflight() const override;
 	virtual bool HasRivals() const override;
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
@@ -67,6 +82,7 @@ public:
 	virtual const FString& GetFailure() const override { return Failure; }
 	virtual void SetPaused(bool bPaused) override;
 	virtual bool IsStickLost() const override { return bStickLost; }
+	virtual bool TakePauseAsked() override { const bool bAsked = bPauseAsked; bPauseAsked = false; return bAsked; }
 	virtual void Respawn() override;
 	virtual bool AreWorldSettingsKept() const override { return bWorldSettingsKept; }
 	virtual void ResetWorldSettings() override { bNewWorldSettings = true; }
@@ -176,6 +192,7 @@ public:
 private:
 	/** L'essai donne sa propre météo au vol. */
 	friend class FDroneSimWeatherTest;
+	friend class FDroneSimStopTest;
 	/** Décor du niveau fait à la main, ou de la carte générée s'il y en a une. */
 	bool LoadLevel();
 	void Launch();
@@ -193,10 +210,15 @@ private:
 	void HandleRace(const DsEvent& Event, const FString& Text);
 	void HandleGame(const DsEvent& Event);
 	void HandleEvent(const DsEvent& Event);
-	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
-	bool Check(int32 Code);
+	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. `Key` : ce qui est refusé, si le code n'en dit pas plus. */
+	bool Check(int32 Code, const TCHAR* Key = TEXT("refus.action"));
 	/** En cas d'erreur, le vol échoue. */
-	bool Require(int32 Code);
+	bool Require(int32 Code, const TCHAR* Key = TEXT("refus.vol"), const FString& Id = FString());
+	/** Texte de `Key` dans la langue du vol. */
+	FString Said(const TCHAR* Key, const TMap<FString, FString>& Values = {}) const;
+	FString TitleOf(const FDroneContent& Content) const;
+	/** Le dernier refus dans la langue du vol. Le détail du simulateur va au journal. */
+	FString Refusal(int32 Code, const TCHAR* Key, const FString& Id = FString()) const;
 	/** Garde la première raison. Toujours faux. */
 	bool Fail(const FString& Why);
 	FString LastError() const;
@@ -215,7 +237,9 @@ private:
 	void Say(const FString& Text, double Seconds);
 
 	DsCatalog* Catalog = nullptr;
-	FString CatalogError, Leftover;
+	/** La base du jeu est refusée. */
+	bool bBadCatalog = false;
+	FString Leftover;
 	TArray<FDroneContent> Contents;
 	/** Change avec la liste. */
 	int32 ContentsNumber = 0;
@@ -242,6 +266,8 @@ private:
 	int32 Impacts = 0;
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
+	FDronePresses PausePresses, RespawnPresses;
+	bool bPauseAsked = false;
 	FString MapNotice;
 	FString WeatherText, FallText;
 	FString ShownLook = TEXT("clear");
@@ -282,7 +308,9 @@ private:
 	/** Lit le catalogue : libéré avant lui. */
 	TUniquePtr<FDroneLessonReader> LessonReader = MakeUnique<FDroneLessonReader>();
 	/** Vols et cartes qui se ferment, hors du thread du jeu. */
-	TFuture<void> Closing;
+	TSharedFuture<void> Closing;
+	/** Réglages Betaflight qui s'ouvrent : ce fil lit le catalogue. */
+	TSharedFuture<DsTuner*> Tuning;
 	/** Plus longue attente entre deux images pendant le chargement. */
 	double LastAdvance = 0;
 	double LongestFreeze = 0;

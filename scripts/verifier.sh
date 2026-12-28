@@ -113,6 +113,7 @@ for m in rust; do
   pushd "$m" >/dev/null
   verrou -s || { echo "Une mesure bloque les contrôles depuis 5 min" >&2; exit 1; }
   [ "$NIVEAU" = mesures ] || etape journaux journaux
+  [ "$NIVEAU" = mesures ] || etape textes-vol python3 "$OLDPWD/scripts/textes-vol.py"
   if [ "$NIVEAU" = rapide ] && [ "$(cat "$DEJA_VU" 2>/dev/null)" = "$EMPREINTE" ]; then
     echo "Rust déjà contrôlé : seul le C++ du jeu a changé depuis"
   elif [ "$NIVEAU" != mesures ]; then

@@ -62,6 +62,23 @@ pub struct RecordView {
     pub ghost: Option<Arc<Ghost>>,
 }
 
+/// Genre d'une note : le jeu le traduit, le texte va au journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// Fichier du profil illisible, remplacé ou mis de côté.
+    File,
+    /// Record ou essai impossible à écrire.
+    Unsaved,
+    /// Temps écarté : disque trop lent.
+    SlowDisk,
+    /// Temps écarté : simulation ralentie.
+    Slowed,
+    /// Record gardé sans son fantôme.
+    NoGhost,
+    /// Radio ou manette changée pendant l'essai.
+    Device,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum RecordNews {
     Beaten {
@@ -72,7 +89,7 @@ pub enum RecordNews {
     /// Essai d'une leçon écrit dans la progression.
     Try(Tries),
     /// À montrer au joueur : profil, record ou fantôme illisible ou impossible à écrire.
-    Note(String),
+    Note(Note, String),
 }
 
 /// Choix du joueur avant un vol.
@@ -554,11 +571,11 @@ impl Keeper {
             Ok((profile, notices)) => {
                 self.profile = Some(profile);
                 for n in notices {
-                    self.note(n.to_string());
+                    self.note(Note::File, n.to_string());
                 }
             }
             Err(e) => {
-                self.note(format!("Records indisponibles : {e}"));
+                self.note(Note::File, format!("Records indisponibles : {e}"));
                 lock(&self.shared.view).saving = Saving::Failed;
             }
         }
@@ -588,7 +605,7 @@ impl Keeper {
                 after_loss,
             } => {
                 if after_loss {
-                    self.refused("Tour non gardé : disque trop lent");
+                    self.refused(Note::SlowDisk, "Tour non gardé : disque trop lent");
                 }
                 let mut lap = Current {
                     at_ns,
@@ -629,7 +646,7 @@ impl Keeper {
             } => self.finish(&lap, three.as_ref(), &set, whole),
             Fact::Try { mixed: true, .. } => {
                 let text = "Radio ou manette changée pendant l'essai : il n'est pas gardé";
-                lock(&self.shared.news).push(RecordNews::Note(text.into()));
+                lock(&self.shared.news).push(RecordNews::Note(Note::Device, text.into()));
             }
             Fact::Try { ok, device, .. } => self.keep_try(ok, device),
         }
@@ -644,12 +661,12 @@ impl Keeper {
             Ok((tries, notice)) => {
                 lock(&self.shared.news).push(RecordNews::Try(tries));
                 if let Some(n) = notice {
-                    self.note(n.to_string());
+                    self.note(Note::File, n.to_string());
                 }
             }
             // Au clavier.
             Err(ProfileError::Refused(_)) => {}
-            Err(e) => self.note(format!("Essai non enregistré : {e}")),
+            Err(e) => self.note(Note::Unsaved, format!("Essai non enregistré : {e}")),
         }
     }
 
@@ -667,7 +684,7 @@ impl Keeper {
         let mut saving = self.save(Best::Lap, lap, set, &flown.splits_ns, ghost);
         if saving == Saving::Written && !whole {
             let text = "Tour gardé sans son fantôme : disque trop lent";
-            lock(&self.shared.news).push(RecordNews::Note(text.into()));
+            lock(&self.shared.news).push(RecordNews::Note(Note::NoGhost, text.into()));
         }
         self.series.push(flown.splits_ns);
         if self.series.len() > 3 {
@@ -679,11 +696,17 @@ impl Keeper {
             if splits.last() == Some(&three.ns) {
                 saving = saving.max(self.save(Best::ThreeLaps, three, set, &splits, None));
             } else {
-                self.refused("Trois tours non gardés : un tour s'est perdu, disque trop lent");
+                self.refused(
+                    Note::SlowDisk,
+                    "Trois tours non gardés : un tour s'est perdu, disque trop lent",
+                );
             }
             // Le tour, lui, compte : rien d'autre ne le dirait.
             if slowed(three) && !slowed(lap) {
-                self.refused("Trois tours non gardés : simulation ralentie dans l'un d'eux");
+                self.refused(
+                    Note::Slowed,
+                    "Trois tours non gardés : simulation ralentie dans l'un d'eux",
+                );
             }
         }
         lock(&self.shared.view).saving = saving;
@@ -722,7 +745,7 @@ impl Keeper {
         match profile.submit(&c, what, record, ghost) {
             Ok(saved) => {
                 for n in saved.notices {
-                    self.note(n.to_string());
+                    self.note(Note::File, n.to_string());
                 }
                 if !saved.beaten {
                     return Saving::Nothing;
@@ -735,7 +758,7 @@ impl Keeper {
             // Ralenti, gelé ou au clavier : le tour dit déjà pourquoi il n'est pas classé.
             Err(ProfileError::Refused(_)) => Saving::Nothing,
             Err(e) => {
-                self.note(format!("Record non enregistré : {e}"));
+                self.note(Note::Unsaved, format!("Record non enregistré : {e}"));
                 Saving::Failed
             }
         }
@@ -767,20 +790,20 @@ impl Keeper {
         }
         drop(view);
         if let Some(e) = why {
-            self.note(format!("Record sans son fantôme : {e}"));
+            self.note(Note::NoGhost, format!("Record sans son fantôme : {e}"));
         }
     }
 
     /// Un temps écarté : dit chaque fois.
-    fn refused(&self, text: &str) {
-        lock(&self.shared.news).push(RecordNews::Note(text.into()));
+    fn refused(&self, note: Note, text: &str) {
+        lock(&self.shared.news).push(RecordNews::Note(note, text.into()));
     }
 
     /// La même note de suite n'est dite qu'une fois.
-    fn note(&mut self, text: String) {
+    fn note(&mut self, note: Note, text: String) {
         if self.said != text {
             self.said.clone_from(&text);
-            lock(&self.shared.news).push(RecordNews::Note(text));
+            lock(&self.shared.news).push(RecordNews::Note(note, text));
         }
     }
 }
@@ -1023,7 +1046,7 @@ pub(crate) mod tests {
                 assert!(ranked);
                 Some((*what, *ns))
             }
-            RecordNews::Note(_) | RecordNews::Try(_) => None,
+            RecordNews::Note(..) | RecordNews::Try(_) => None,
         };
         news.iter().filter_map(beaten).collect()
     }
@@ -1031,7 +1054,7 @@ pub(crate) mod tests {
     fn notes(news: &[RecordNews]) -> Vec<&str> {
         let mut all = vec![];
         for n in news {
-            if let RecordNews::Note(text) = n {
+            if let RecordNews::Note(_, text) = n {
                 all.push(text.as_str());
             }
         }

@@ -7,14 +7,14 @@
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems, Workshop, Details };
-constexpr int32 DroneUiScreens = 19;
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems, Workshop, Details, Configurator };
+constexpr int32 DroneUiScreens = 20;
 enum class EDroneUiSetting : uint8 { Theme, Language };
 constexpr int32 DroneUiSettings = 2;
 /** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
 constexpr int32 DroneUiMoreScreens = 6;
-/** Preset : seulement si le vol garde des réglages qui ne suivent plus le préréglage de son monde. */
-enum class EDroneUiPause : uint8 { Resume, Respawn, Leave, Preset };
+/** Tuning ne fait rien : il dit où régler Betaflight. Preset : seulement si le vol garde des réglages qui ne suivent plus le préréglage de son monde. */
+enum class EDroneUiPause : uint8 { Resume, Respawn, Leave, Tuning, Preset };
 /** Dernier appareil utilisé : il décide de la ligne d'aide. */
 enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };
 
@@ -39,6 +39,8 @@ public:
 	struct FRow
 	{
 		FString Label, Value, Count;
+		/** Grisée : à lire, rien à choisir. */
+		bool bOff = false;
 	};
 	struct FPair
 	{

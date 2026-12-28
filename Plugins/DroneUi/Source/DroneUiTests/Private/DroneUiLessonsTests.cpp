@@ -93,7 +93,16 @@ bool FDroneUiLessonsListTest::RunTest(const FString&)
 	S.Tick();
 	S.Do({ Accept });
 	TestTrue(TEXT("refusée : raison dite, aucun vol"), S.Fake->Flights == 1 && M.Subtitle() == TEXT("fichier abîmé") && M.Rows()[2].Value == TEXT("refusée"));
-	S.Do({ Up });
+	S.Fake->FakeDevice = EDroneUiDevice::None;
+	All[2].Problem.Reset();
+	S.Tick();
+	S.Do({ Accept });
+	TestTrue(TEXT("message montré"), M.Subtitle().Contains(TEXT("Branche une radio")));
+	M.Hover(1);
+	TestFalse(TEXT("il part avec la souris"), M.Subtitle().Contains(TEXT("Branche une radio")));
+	S.Fake->FakeDevice = EDroneUiDevice::Radio;
+	All[2].Problem = TEXT("fichier abîmé");
+	S.Tick();
 	TestTrue(TEXT("note du profil dite"), M.Note().Contains(TEXT("Progression abîmée")) && M.Note().Contains(TEXT("Radio : 1/3")));
 	S.Do({ Back });
 	TestTrue(TEXT("retour à l'accueil, sur Leçons"), M.Screen() == EDroneUiScreen::Home && M.Selected() == 1);

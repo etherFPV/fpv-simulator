@@ -228,6 +228,16 @@ fn an_unsigned_extension_only_brings_small_text_data() {
     seal(&drone, Some("essai")).unwrap();
     refused(&drone, &Keys::default());
 
+    // Aucun menu ne propose le mode d'un inconnu : il ne servirait jamais.
+    let mode = at.join("mode");
+    let text = fs::read(base.join("data/modes/vol-libre.toml")).unwrap();
+    write(mode.join("data/vol-libre.toml"), &text);
+    let sheet = head("ami.mode", "1.0.0").replace("\"weather\"", "\"mode\"");
+    let sheet = sheet.replace("calme", "vol-libre");
+    write(mode.join("extension.toml"), sheet.as_bytes());
+    seal(&mode, Some("essai")).unwrap();
+    refused(&mode, &Keys::default());
+
     let extra = source(&at, "ami.binaire", "1.0.0", 7);
     write(extra.join("data/note.txt"), b"texte");
     seal(&extra, Some("essai")).unwrap();

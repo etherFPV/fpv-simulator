@@ -20,7 +20,7 @@ _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
 _Static_assert(sizeof(DsWeather) == 120, "DsWeather");
 _Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
-_Static_assert(sizeof(DsGameState) == 200, "DsGameState");
+_Static_assert(sizeof(DsGameState) == 208, "DsGameState");
 _Static_assert(offsetof(DsGameState, has_delta) == 56, "has_delta");
 _Static_assert(offsetof(DsGameState, flight_s) == 88, "flight_s");
 _Static_assert(offsetof(DsGameState, ghost_position_m) == 120, "ghost_position_m");
@@ -44,7 +44,7 @@ _Static_assert(sizeof(DsCapsule) == 72, "DsCapsule");
 _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
-_Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
+_Static_assert(sizeof(DsRadioState) == 476, "DsRadioState");
 _Static_assert(sizeof(DsOutlook) == 8, "DsOutlook");
 _Static_assert(sizeof(DsDevice) == 312, "DsDevice");
 _Static_assert(sizeof(DsControlsView) == 2824, "DsControlsView");
@@ -167,7 +167,7 @@ static void contrat(const char *toml, size_t n) {
   VERIFIER(strstr(refus, "/absent.txt"));
   DsRadioState radio;
   VERIFIER(api->get_radio_state(s, &radio) == DS_OK);
-  VERIFIER(radio.resume_block == DS_RESUME_NONE && !radio.resume_disarms);
+  VERIFIER(radio.resume_block == DS_RESUME_NONE && !radio.resume_disarms && !radio.pause_presses && !radio.respawn_presses);
   VERIFIER(api->destroy(s) == DS_OK);
   s = NULL;
   VERIFIER(api->destroy(NULL) == DS_OK);
@@ -588,7 +588,7 @@ static void lecons(const char *base) {
   refuse_progres(c, "", "lecon-1", DS_DEVICE_GAMEPAD, DS_ERROR_ARGUMENT, "Chemin");
   refuse_progres(c, "/dev/null", "lecon-1", DS_DEVICE_GAMEPAD, DS_ERROR_FAILED, "/dev/null");
   charger(PARCOURS);
-  refuse_mode(api->load_mode(s, c, "lecon-1"), DS_ERROR_FAILED, "etherfpv.base/terrain-ecole");
+  refuse_mode(api->load_mode(s, c, "lecon-1"), DS_ERROR_LESSON, "etherfpv.base/terrain-ecole");
   VERIFIER(api->open_map(c, "terrain-ecole", &q, NULL, 0) == DS_OK && api->package_view(q, &v) == DS_OK);
   VERIFIER(api->load_map(s, v.dscol, v.dscol_len, v.course, v.course_len, v.map_hash, &demande) == DS_OK);
   for (vus = 0; !VU(DS_EVENT_REQUEST_DONE); dormir(0.01)) {
@@ -600,7 +600,7 @@ static void lecons(const char *base) {
   refuse_mode(api->get_lesson_zone(s, &z), DS_ERROR_STATE, "pas commencé");
   refuse_mode(api->get_game_text(s, 2, &t), DS_ERROR_ARGUMENT, "inconnu");
   VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK);
-  refuse_mode(api->start(s, "/absent.elf", NULL, "/tmp", 1), DS_ERROR_FAILED, "etherfpv.base/5inch-6s");
+  refuse_mode(api->start(s, "/absent.elf", NULL, "/tmp", 1), DS_ERROR_LESSON, "etherfpv.base/5inch-6s");
   VERIFIER(api->close_package(q) == DS_OK && api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
 }
 
@@ -750,7 +750,7 @@ static void mondes(const char *base) {
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
   refuse_monde(api->get_world(s, &w), DS_ERROR_STATE, "Terre");
   VERIFIER(api->load_world(s, NULL, NULL) == DS_OK);
-  refuse_monde(api->choose_vehicle(s, 0, c, "mars-5kg"), DS_ERROR_FAILED, "0.017");
+  refuse_monde(api->choose_vehicle(s, 0, c, "mars-5kg"), DS_ERROR_AIR, "0.017");
   refuse_monde(api->load_world(s, c, "absent"), DS_ERROR_FAILED, "etherfpv.base/absent");
   refuse_monde(api->load_world(s, c, "calme"), DS_ERROR_FAILED, "etherfpv.base/calme");
   refuse_monde(api->load_world(s, NULL, "mars"), DS_ERROR_ARGUMENT, "Catalogue");
@@ -766,11 +766,11 @@ static void mondes(const char *base) {
   VERIFIER(api->load_weather(s, c, "rafales", NULL, 0) == DS_OK);
 
   /* La météo d'abord : le monde est refusé, et le précédent reste. */
-  refuse_monde(api->load_world(s, c, "titan"), DS_ERROR_FAILED, "Titan");
+  refuse_monde(api->load_world(s, c, "titan"), DS_ERROR_WIND, "Titan");
   VERIFIER(api->get_world(s, &w) == DS_OK && w.wind_max_mps == 14);
   /* Le monde d'abord : la météo est refusée. */
   VERIFIER(api->load_weather(s, c, "calme", NULL, 0) == DS_OK && api->load_world(s, c, "titan") == DS_OK);
-  refuse_monde(api->load_weather(s, c, "rafales", NULL, 0), DS_ERROR_FAILED, "Titan");
+  refuse_monde(api->load_weather(s, c, "rafales", NULL, 0), DS_ERROR_WIND, "Titan");
   VERIFIER(api->get_world(s, &w) == DS_OK && w.wind_max_mps == 3 && w.rho > 5 && w.gravity == 1.35);
   VERIFIER(!strcmp((char *)w.sky, "titan") && w.start_height_m == 0);
   VERIFIER(api->get_vehicle(s, 0, &v) == DS_OK && v.hover_rad_s > 185 && v.hover_rad_s < 191);
@@ -792,11 +792,11 @@ static void mondes(const char *base) {
   VERIFIER(api->load_world(s, c, "titan") == DS_OK && api->load_mode(s, c, "contre-la-montre") == DS_OK);
   refuse_monde(api->load_mode(s, c, "course-ordinateur"), DS_ERROR_FAILED, "sur Terre");
   charger_du_catalogue(c, "terrain-ecole");
-  refuse_monde(api->load_mode(s, c, "lecon-1"), DS_ERROR_FAILED, "sur Terre");
+  refuse_monde(api->load_mode(s, c, "lecon-1"), DS_ERROR_LESSON, "sur Terre");
   VERIFIER(api->load_world(s, NULL, NULL) == DS_OK);
   for (int k = 0; k < 2; k++) {
     VERIFIER(api->load_mode(s, c, k ? "course-ordinateur" : "lecon-1") == DS_OK);
-    refuse_monde(api->load_world(s, c, "titan"), DS_ERROR_FAILED, "sur Terre");
+    refuse_monde(api->load_world(s, c, "titan"), k ? DS_ERROR_FAILED : DS_ERROR_LESSON, "sur Terre");
   }
   VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK);
 
@@ -821,7 +821,7 @@ static void mondes(const char *base) {
   const DsEnvironment mars = {3.73, 0.017, 233.1, 1.0, 1.0, {0, 0, 0}};
   VERIFIER(api->set_environment(s, &mars) == DS_OK && api->choose_vehicle(s, 0, c, "mars-5kg") == DS_OK);
   VERIFIER(api->set_environment(s, &terre) == DS_OK);
-  refuse_monde(api->start(s, "/absent.elf", NULL, "/tmp", 1), DS_ERROR_FAILED, "fait pour un air de 0.017");
+  refuse_monde(api->start(s, "/absent.elf", NULL, "/tmp", 1), DS_ERROR_AIR, "fait pour un air de 0.017");
 
   refuse_monde(api->reset_world_settings(s), DS_ERROR_STATE, "Terre");
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
@@ -1170,7 +1170,7 @@ static void evenements_records(void) {
       if (e[i].kind != DS_EVENT_RECORD) continue;
       if (e[i].object == DS_RECORD_NOTE) {
         /* Machine chargée : la série de trois tours est refusée, et c'est dit. */
-        VERIFIER(strstr((const char *)e[i].text, "simulation ralentie dans l'un d'eux"));
+        VERIFIER(e[i].data[0] == DS_NOTE_SLOWED && strstr((const char *)e[i].text, "simulation ralentie dans l'un d'eux"));
         continue;
       }
       dernier_record |= 1u << e[i].object;
@@ -1384,7 +1384,7 @@ static void sortir(const char *base, char **a) {
         } else if (strstr((const char *)v[i].text, "revenu au départ")) {
           /* Après la réapparition, qui efface le message affiché ; dit aussi quoi faire. */
           VERIFIER(retours == 1 && strstr((const char *)v[i].text, "interrupteur"));
-          VERIFIER(v[i].kind == DS_EVENT_PHASE && v[i].object == DS_PHASE_RESPAWNING);
+          VERIFIER(v[i].kind == DS_EVENT_PHASE && v[i].object == DS_PHASE_RESPAWNING && v[i].data[0] == DS_RETURN_FELL);
           VERIFIER(loin && tour && !sorties++);
           fin = maintenant() + 3;
         }
@@ -1410,7 +1410,7 @@ static void lecon_volee(const char *base, char **a) {
   DsSeatState e = armer(c, a, racine, "terrain-ecole", "lecon-1");
   const double z0 = e.position_m[2];
   VERIFIER(api->get_game_state(s, 0, &g) == DS_OK && g.kind == DS_MODE_LESSON && g.lesson_steps == 8);
-  VERIFIER(g.lesson_step == UINT32_MAX && !g.wrong_flight && !g.lesson_refused);
+  VERIFIER(g.lesson_step == UINT32_MAX && !g.wrong_flight && !g.lesson_refused && !g.lesson_land);
   VERIFIER(api->get_game_text(s, DS_TEXT_STEP, &debut_texte) == DS_OK && strstr((char *)debut_texte.fr, "Monte"));
   VERIFIER(api->get_game_text(s, DS_TEXT_ADVICE, &texte) == DS_OK && !texte.fr[0]);
   int etapes = 0, finis = 0, gardes = 0, redemande = 0;
@@ -1676,7 +1676,7 @@ static void mondes_voles(const char *base, char **a) {
     dormir(0.002), evenements();
     VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && maintenant() - debut < 25 && !VU(DS_EVENT_FAILED));
   } while (e.phase != DS_PHASE_FLYING);
-  refuse_monde(api->set_environment(s, &terre), DS_ERROR_FAILED, "fait pour un air de 0.017");
+  refuse_monde(api->set_environment(s, &terre), DS_ERROR_AIR, "fait pour un air de 0.017");
   VERIFIER(api->get_weather(s, &w) == DS_OK && w.rho == 0.017);
   VERIFIER(api->destroy(s) == DS_OK && api->close_catalog(c) == DS_OK);
   s = NULL;
