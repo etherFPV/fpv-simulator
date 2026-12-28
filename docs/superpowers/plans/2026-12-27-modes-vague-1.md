@@ -312,11 +312,16 @@ Fichiers : `DroneSimSubsystem`, `DronePawn`, `DroneSim/Private/DroneGhost.{h,cpp
 - Avant le vol : record à battre pour ces choix, lu hors du thread du jeu ; en attendant, « lecture ». Acro et assisté affichés à part, avec radio ou manette.
 - Fantôme : même maillage, translucide, sans collision ni ombre ni son. Sans matériau translucide utilisable dans le moteur, drone en traits. Réglage « Fantôme » oui ou non.
 - Reprise après pause : roulis, tangage et lacet au centre et gaz au repère, puis décompte de 3 s ; tout écart le recommence. C'est le décompte prévu par la conception et noté absent par le plan des menus. « Tours non enregistrés » ne reste qu'en cas d'échec d'écriture.
-- [ ] `essai-records` : deux lancements du jeu sur `anneau-10`, même profil temporaire. Le second affiche le record du premier avant le vol, montre le fantôme (image et `DRONESIM_FANTOME ecart_cm=…`) et un écart au premier portique. Troisième vol, en rafales : ni fantôme, ni record à battre. Échoue si la clé dépend du lancement.
-- [ ] `essai-menus` : manche de roulis hors du centre pendant le décompte : le vol ne reprend pas.
+- Carte sans parcours : le menu ne dit plus « Peut être classé ». Le nombre de passages n'est connu qu'une fois le paquet lu (`DsPackageView.map.pass_count`) : la lecture faite pour les records le donne aussi ; en attendant, « lecture ». Un choix changé pendant la lecture jette la réponse de l'ancien.
+- [x] `essai-records` : deux lancements du jeu sur `anneau-10`, même profil temporaire. Le second affiche le record du premier avant le vol, montre le fantôme (image et `DRONESIM_FANTOME ecart_cm=…`) et un écart au premier portique. Troisième vol, en rafales : ni fantôme, ni record à battre. Échoue si la clé dépend du lancement.
+- [x] `essai-menus` : manche de roulis hors du centre pendant le décompte : le vol ne reprend pas.
 - [x] Ajouté : `DroneUi.Records` et `DroneSim.Fantome`, sans vol. Lecture dite, réponse montrée sans geste, un record par pilotage ; fantôme à la taille du drone, ni choc, ni ombre, ni son.
 
+- [x] `essai-menus`, « Interrupteur » : radio à interrupteur, reposée au départ, interrupteur resté levé, puis pause et reprise : l'écran demande de le baisser, sans décompte bloqué.
+- [ ] `essai-fantome` : images à 5, 20 et 60 m aux couleurs des deux thèmes, et coût par image. Images vues ; coût à mesurer machine au repos.
+
 **Écrit, pas encore volé.**
+- Un trait du fantôme ne descend jamais sous 1,5 pixel [supposé].
 - Fantôme en traits, de la couleur du thème ; caché à moins de 50 cm de la caméra. Son aspect reste à voir en image, et en Shipping, qui dessine les traits par un autre chemin.
 - Un vol automatique sans `-DroneProfil=` n'écrit aucun record. `essai-menus` et `essai-paquet.sh` ont leur propre `XDG_DATA_HOME` : les records du joueur ne sont jamais touchés.
 - L'abri d'une maison n'est connu qu'une fois le décor construit : les records se cherchent dehors, puis à l'abri.
@@ -344,6 +349,7 @@ pub enum Outcome { Success, Crash, TimeUp, Failed, Respawned, ModeChanged, Disar
 - [x] `advice_order_and_count` : deux conseils vrais : le premier du fichier ; « 4 fois sur 5 » : absent au troisième échec.
 - [x] `format` complété jusqu'à 100 fichiers faux, tous refusés. `no_alloc` et `cout` avec 64 zones et 64 règles : p99 < 10 µs.
 - [x] Ajouté : un vrai `Sim` posé 5 s n'est jamais « décollé » (`drone-runtime`).
+- [x] Ajouté : `lessons_that_teach_nothing_are_refused`. Refus à la lecture d'une étape réussie sans rien faire (vraie au décollage, ou déjà donnée par l'étape d'avant) et d'une étape jamais réussie : posé contre une vitesse, lieux sans point commun, échecs qui couvrent toutes les valeurs. Limite, à voir en vol : trois lieux qui se touchent deux à deux, `distance_m min` contre une zone, échec par zones ou par nombre de portiques, étape d'avant qui rend la suite seulement probable, et tout ce qui dépend de la carte ou du drone.
 
 **Écarts avec ce plan, à raccorder en tâche 11**
 - `Kind::Lesson` et les événements `Step` et `TryEnd` dans `GameEvent` ne compilent pas sans changer `drone-cabi`. En attendant : `Lesson::from_toml`, `Game::teach`, `Game::lesson_event` et `GameView::lesson`. `Mode::from_toml` refuse encore une leçon.
@@ -369,8 +375,10 @@ Fichiers : `extensions/etherfpv.base/data/{drones/ecole-5p, maps/terrain-ecole, 
 
 Tous ces seuils portent « supposé » dans leur fichier.
 - [ ] `lessons` (`drone-rules/tests`) : pour chaque leçon livrée, une trajectoire bonne réussit et une fautive échoue avec **le** conseil attendu. Échoue si l'ordre des conseils change.
+  Fait pour les leçons 1 à 3, dans `maps/ecole/lecons/` en attendant que le catalogue accepte une leçon (tâche 11) et que `terrain-ecole` et `ecole-5p` y soient. Restent les leçons 4 et 5.
 - [ ] `contenu extensions/etherfpv.base` réussit ; empreintes des anciens contenus inchangées.
 - [ ] `vols.sh` : leçons 1 à 3 par `drone-pilot` avec le vrai Betaflight, réussies chacune une fois, en parallèle des autres vols. Total de `complet` sous 5 min ; sinon, une seule leçon par contrôle est gardée.
+  Écrit : `drone-headless lecon` vole la leçon, puis la juge en rejouant son journal. Un vol fautif aussi pour les leçons 1 et 3 ; celui de la 2 durerait 90 s et reste une trajectoire fabriquée. À mesurer : la durée de `complet`.
 ## Tâche 11 : progression et API
 Fichiers : `drone-profile/src/progress.rs`, `drone-cabi`, `essai.c`.
 ```rust

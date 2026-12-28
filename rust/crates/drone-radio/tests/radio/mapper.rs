@@ -444,6 +444,30 @@ fn after_unplugging_a_paused_flight_the_sticks_must_be_read_again_centered_and_l
     );
 }
 
+/// Réapparition, interrupteur resté levé, puis pause : la reprise serait refusée. Le dire tout de suite.
+#[test]
+fn a_switch_left_up_after_a_respawn_blocks_the_resume() {
+    let (mut mapper, mut raw) = tx();
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Drone).unwrap();
+    raw.set_axis(4, 2047);
+    mapper.channels(&raw);
+    mapper.force_disarm(true);
+    mapper.force_disarm(false);
+    assert_eq!(mapper.channels(&raw)[4], 1000, "reposé au départ, désarmé");
+    assert_eq!(mapper.resume_block(), None, "pas en pause");
+    mapper.set_owner(Owner::Menu).unwrap();
+    assert_eq!(mapper.resume_block(), Some(ResumeBlock::ArmSwitch));
+    assert_eq!(
+        mapper.set_owner(Owner::Drone),
+        Err(OwnerRefusal::ArmSwitchNotLow)
+    );
+    raw.set_axis(4, 0);
+    mapper.channels(&raw);
+    assert_eq!(mapper.resume_block(), None);
+    mapper.set_owner(Owner::Drone).unwrap();
+}
+
 /// Baisser l'interrupteur pendant la pause coupera les moteurs à la reprise : le dire avant.
 #[test]
 fn lowering_the_arm_switch_while_paused_is_announced() {

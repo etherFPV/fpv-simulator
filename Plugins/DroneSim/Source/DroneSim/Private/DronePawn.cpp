@@ -130,7 +130,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 		{
 			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_RENDU sans carte : %s"), Map ? *Map->GetError() : TEXT("option -DroneCarte absente"));
 		}
-		if (!Map || !Map->GetView() || RenderTest->Tick(*this, Map->GetSceneryBox(), Route))
+		if (!Map || !Map->GetView() || RenderTest->Tick(*this, *Camera, Map->GetSceneryBox(), Route))
 		{
 			FPlatformMisc::RequestExit(false);
 		}
@@ -198,7 +198,7 @@ void ADronePawn::ShowGhost(UDroneSimSubsystem& Sim)
 	{
 		Ghost = GetWorld()->SpawnActor<ADroneGhost>();
 	}
-	Ghost->Follow(*Game, 100 * Sim.GetVehicle().diameter_m, *Sim.GetGhost(), Camera->GetComponentLocation());
+	Ghost->Follow(*Game, 100 * Sim.GetVehicle().diameter_m, *Sim.GetGhost(), Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 	if (Game->has_ghost && Game->has_delta && Game->next_gate != GhostGate)
 	{
 		// À chaque portique : la distance entre les deux drones montrés, et l'écart de temps du simulateur. L'essai les compare.
@@ -553,7 +553,13 @@ void ADroneOsd::DrawHUD()
 		: S.armed ? TEXT("")
 		: Game && Game->ready ? TEXT("PRÊT") : TEXT("PAS PRÊT");
 	Write(Status, 0.5f, 0.75f);
-	Write(Sim->GetStickHint(), 0.5f, 0.35f, FColor::Yellow);
+	const FString Hint = Sim->GetStickHint();
+	Write(Hint, 0.5f, 0.35f, FColor::Yellow);
+	if (Hint != LoggedHint)
+	{
+		LoggedHint = Hint;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_GESTE %s"), *Hint);
+	}
 	if (const DsRadioState& Radio = Sim->GetRadio(); Sim->IsResuming() && Radio.held_throttle_us > 0)
 	{
 		// Manche des gaz : le trait blanc est le pilote, la bande jaune l'endroit à rejoindre.

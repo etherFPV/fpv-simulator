@@ -90,8 +90,9 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 	DsPackageView View = {};
 	if (!Read.Package || Api->package_view(Read.Package, &View) != DS_OK)
 	{
-		// Le vol dira pourquoi la carte est refusée.
-		Out.Error = Read.Error.IsEmpty() ? TEXT("Carte illisible") : Read.Error;
+		// Le vol dira pourquoi au pilote : ici, la cause va au journal.
+		UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_RECORDS carte refusée, %s : %s"), *Choice.Map, *Read.Error);
+		Out.Error = TEXT("carte refusée");
 		Read.Close();
 		return Out;
 	}

@@ -3,9 +3,11 @@ mod complete;
 mod contents;
 mod course;
 mod game;
+mod lesson;
 mod monde;
 mod radio;
 mod scenario;
+mod settings;
 mod wind;
 
 use drone_bf_link::{Priority, SitlPaths};
@@ -43,6 +45,9 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          au sol à plein gaz
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
                          bon sens, sans aucun choc
+  lecon LECON.toml CARTE.json
+                         vole une leçon connue de src/lesson.rs, bien puis mal, et contrôle ce
+                         qu'elle en dit ; --journal obligatoire
   mesure                 cadence de la boucle en stationnaire
   rejeu FICHIER          rejoue un journal et vérifie qu'il redonne le même vol
     --carte CARTE.json   sur cette carte ; sinon, sur un sol plat
@@ -85,6 +90,8 @@ struct Options {
     journal: Option<PathBuf>,
     elf: PathBuf,
     settings: PathBuf,
+    /// `--reglages` donné : le texte doit vraiment servir.
+    settings_asked: bool,
     workdir: PathBuf,
     part: String,
     report: PathBuf,
@@ -106,6 +113,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         drone: "extensions/etherfpv.base/data/drones/5inch-6s/physics.toml".into(),
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
         settings: "extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt".into(),
+        settings_asked: false,
         workdir: "travail/headless".into(),
         part: String::new(),
         report: PathBuf::new(),
@@ -132,7 +140,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--drone" => o.drone = value.into(),
             "--betaflight" => o.elf = value.into(),
-            "--reglages" => o.settings = value.into(),
+            "--reglages" => {
+                o.settings = value.into();
+                o.settings_asked = true;
+            }
             "--partie" => o.part = value,
             "--rapport" => o.report = value.into(),
             "--dossier" => o.workdir = value.into(),
@@ -204,6 +215,7 @@ fn start_at(
     };
     let gravity = env.gravity;
     let settings = read(&o.settings)?;
+    settings::check(&o.workdir, &settings, o.settings_asked)?;
     let weather = match &o.weather {
         Some(path) => {
             let scenario = Scenario::from_toml(&read(path)?).map_err(|e| e.to_string())?;
@@ -341,6 +353,11 @@ fn run() -> Result<u8, String> {
         "parcours" => {
             let map = args.next().ok_or("parcours : fichier de carte attendu")?;
             course::run(&map, options(args)?)
+        }
+        "lecon" => {
+            let file = args.next().ok_or("lecon : fichier de leçon attendu")?;
+            let map = args.next().ok_or("lecon : fichier de carte attendu")?;
+            lesson::run(&file, &map, options(args)?)
         }
         "complet" => complete::run(options(args)?),
         "mesure" => {

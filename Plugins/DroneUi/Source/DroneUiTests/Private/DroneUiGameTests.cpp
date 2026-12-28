@@ -111,7 +111,7 @@ void Pad(const TCHAR* Kind, int32 Code, int32 Value)
 	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s %d %d\n"), Kind, Code, Value), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
 // Codes Linux d'une DualSense. Gaz : 0 en haut, 128 au repos.
-constexpr int32 Cross = 0x130, Circle = 0x131, Triangle = 0x133, Options = 0x13b, ThrottleAxis = 1, RollAxis = 3, HatY = 17;
+constexpr int32 Cross = 0x130, Circle = 0x131, Triangle = 0x133, Shoulder = 0x136, Options = 0x13b, ThrottleAxis = 1, RollAxis = 3, HatY = 17;
 /** Décompte de 3 s avant la reprise, et un peu de marge pour la vérifier des deux côtés. */
 constexpr double Countdown = 3, Early = 2.2;
 
@@ -124,6 +124,8 @@ struct FScript
 
 	void Open()
 	{
+		// Tapé dans la console d'un jeu déjà ouvert, l'essai changerait les réglages du joueur : il s'arrête là.
+		Steps.Add({ TEXT("dossiers d'essai, pas ceux du joueur"), nullptr, [] { return DroneUiIsIsolated(); }, 0 });
 		Steps.Add({ TEXT("menus ouverts, au clavier"), nullptr, [Ui = Ui]
 			{
 				const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget();
@@ -519,6 +521,48 @@ bool FDroneUiGamePadTest::RunTest(const FString&)
 	S.Down(2);
 	S.Tap({ Cross });
 	S.Reach(TEXT("retour au menu"), EDroneUiScreen::PreFlight);
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGameSwitchTest, "DroneUiJeu.Interrupteur")
+
+/** Radio à interrupteur : la manette virtuelle, étalonnée pour armer tant que L1 est tenu. Reposé au départ, interrupteur resté levé,
+ * puis pause et reprise. Le script lit le geste demandé avant la fin de « arrêté, interrupteur levé ». */
+bool FDroneUiGameSwitchTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	auto Switch = [&](bool bUp) { S.Steps.Add({ bUp ? TEXT("interrupteur levé") : TEXT("interrupteur baissé"), [bUp] { Pad(TEXT("bouton"), Shoulder, bUp); } }); };
+	S.Open();
+	S.Tap({ Cross });
+	S.Reach(TEXT("avant-vol"), EDroneUiScreen::PreFlight);
+	S.Down(6);
+	S.Tap({ Cross });
+	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
+	S.Wait(9);
+	Switch(true);
+	S.Wait(0.5);
+	S.Axis(ThrottleAxis, 70);
+	S.Rises(TEXT("décollage à l'interrupteur"), 2, 50);
+	S.Axis(ThrottleAxis, 128);
+	S.Press({ EKeys::BackSpace });
+	S.Wait(4);
+	S.Still(TEXT("reposé, désarmé"), 1);
+	S.Tap({ Options });
+	S.Reach(TEXT("pause"), EDroneUiScreen::Pause);
+	S.Tap({ Cross });
+	S.Reach(TEXT("reprise, interrupteur resté levé"), EDroneUiScreen::Flight);
+	S.Still(TEXT("arrêté, interrupteur levé"), Countdown + 1);
+	S.Photo(TEXT("reprise-interrupteur-nuit"));
+	Switch(false);
+	S.Wait(Countdown + 1);
+	Switch(true);
+	S.Wait(0.5);
+	S.Axis(ThrottleAxis, 70);
+	S.Rises(TEXT("reparti après la reprise"), 2, 50);
+	S.Axis(ThrottleAxis, 128);
+	Switch(false);
+	S.Leave();
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }

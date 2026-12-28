@@ -114,6 +114,7 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	Out.Records = !Found ? ERecords::Reading : Found->Error.IsEmpty() ? ERecords::Read : ERecords::Failed;
 	if (Found)
 	{
+		Out.Problem = Found->Error;
 		for (const FDroneRecord& One : Found->Best)
 		{
 			Out.Best.Add({ double(One.Ns / 1000000) / 1000, One.bAssisted, One.bGamepad });

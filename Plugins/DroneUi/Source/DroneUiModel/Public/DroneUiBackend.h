@@ -112,6 +112,8 @@ struct FDroneUiVerdict
 	/** Reading : la réponse viendra d'elle-même, à un appel suivant. */
 	enum class ERecords : uint8 { Hidden, Reading, Read, Failed };
 	ERecords Records = ERecords::Hidden;
+	/** Failed : la cause, déjà en français. */
+	FString Problem;
 	/** Un par pilotage qui a un record sur ces choix. */
 	TArray<FDroneUiRecord> Best;
 };

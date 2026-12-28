@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.4.0"
+version = "1.5.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"
@@ -37,6 +37,7 @@ kind = "map"
 id = "bando"
 title = { fr = "Bando", en = "Bando" }
 path = "data/maps/bando/1.2.0.dsmap"
+looks = ["overcast", "evening"]
 
 [[content]]
 kind = "map"

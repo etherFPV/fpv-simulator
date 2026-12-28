@@ -42,7 +42,7 @@ _Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
 _Static_assert(sizeof(DsDevice) == 312, "DsDevice");
 _Static_assert(sizeof(DsControlsView) == 2820, "DsControlsView");
 _Static_assert(offsetof(DsControlsView, note) == 2564, "note");
-_Static_assert(sizeof(DsContent) == 56, "DsContent");
+_Static_assert(sizeof(DsContent) == 72, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 
 static const DsApi *api;
@@ -304,8 +304,13 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[14].kind, "mode"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.4.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.5.0"));
+    /* Seul le bando propose des ambiances ; la première est celle par défaut. */
+    VERIFIER(un->look_count == (k == 4 ? 2 : 0));
   }
+
+  VERIFIER(!strcmp(v.contents[4].id, "etherfpv.base/bando"));
+  VERIFIER(!strcmp(v.contents[4].looks[0], "overcast") && !strcmp(v.contents[4].looks[1], "evening"));
 
   VERIFIER(api->create(NULL, &s) == DS_OK);
   VERIFIER(api->choose_vehicle(NULL, 0, c, "5inch-6s") == DS_ERROR_ARGUMENT);

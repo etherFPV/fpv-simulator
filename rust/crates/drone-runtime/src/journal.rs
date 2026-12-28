@@ -10,7 +10,7 @@ use drone_core::{Environment, MachCurve, World};
 use drone_course::Course;
 use drone_damage::Level;
 use drone_params::{DroneParams, Table};
-use drone_rules::{Device, Events, GameEvent, Mode, Pilot, Zone};
+use drone_rules::{Device, Events, GameEvent, Mode, Pilot, Tick, Zone};
 use glam::DVec3;
 use serde_json::{Value, json};
 use std::fmt;
@@ -609,6 +609,12 @@ impl<'a> Replay<'a> {
 
     pub fn sim(&mut self) -> &mut Sim {
         &mut self.sim
+    }
+
+    /// Pas rendu par [`Self::advance`], tel que d'autres règles le verraient. Le pilote n'est connu
+    /// que d'un vol fait avec un mode de jeu.
+    pub fn tick(&self, done: &TickOutput) -> Tick<'_> {
+        game::tick(&self.sim, done, &self.pilot)
     }
 
     /// Événements du jeu depuis le dernier appel, avec leur pas : ceux du vol, à la nanoseconde.

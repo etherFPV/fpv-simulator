@@ -75,7 +75,7 @@
 	"verdict.record": "Record à battre : {records}.",
 	"verdict.record.lecture": "Lecture des records…",
 	"verdict.record.aucun": "Aucun record pour ces choix.",
-	"verdict.record.illisible": "Records illisibles.",
+	"verdict.record.illisible": "Records illisibles : {raison}",
 	"verdict.record.acro.radio": "{temps} en acro, radio",
 	"verdict.record.acro.manette": "{temps} en acro, manette",
 	"verdict.record.assiste.radio": "{temps} assisté, radio",
