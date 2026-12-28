@@ -3,6 +3,7 @@
 //! temps de jeu en nanosecondes.
 mod attempt;
 mod game;
+mod lead;
 mod lesson;
 mod measure;
 mod mode;
@@ -14,6 +15,7 @@ pub use game::{
     Body, Device, Events, Flight, Game, GameError, GameEvent, GameView, Pilot, Reasons, Request,
     Tick, Timed,
 };
+pub use lead::{Dot, Lead, Motion, Route};
 pub use lesson::{
     Advice, Condition, FlightMode, Lesson, LessonStep, LessonZone, Measure, Shape, Text,
 };

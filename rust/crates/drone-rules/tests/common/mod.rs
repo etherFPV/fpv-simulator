@@ -2,7 +2,8 @@
 #![allow(dead_code)] // chaque essai n'en utilise qu'une partie
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Start};
 use drone_rules::*;
-use glam::{DQuat, DVec3};
+use glam::{DQuat, DVec3, dvec3};
+use std::f64::consts::PI;
 use std::sync::Arc;
 
 const RACE: &str =
@@ -244,4 +245,45 @@ impl Flying {
 /// Autant de zones et de conditions que permis : une première étape courte, une seconde sans fin.
 pub fn heavy_lesson() -> String {
     include_str!("lecon-pleine.toml").into()
+}
+
+/// Approche de 20 m vers l'est, puis un stade : deux droites de `straight` m, deux virages.
+pub fn line(straight: f64, radius: f64) -> (Vec<Dot>, Vec<Dot>) {
+    let dot = |at, direction, curvature| Dot {
+        at,
+        direction,
+        curvature,
+    };
+    let approach: Vec<_> = (0..=200)
+        .map(|k| {
+            dot(
+                dvec3(0.1 * f64::from(k) - 20.0, 0.0, 2.0),
+                DVec3::X,
+                DVec3::ZERO,
+            )
+        })
+        .collect();
+    let mut lap = vec![];
+    let along = (straight / 0.1).round() as u32;
+    let bend = (PI * radius / 0.1).round() as u32;
+    for side in [0.0, 1.0] {
+        let way = 1.0 - 2.0 * side;
+        for k in 0..along {
+            let x = side * straight + way * 0.1 * f64::from(k);
+            let at = dvec3(x, side * 2.0 * radius, 2.0);
+            lap.push(dot(at, DVec3::X * way, DVec3::ZERO));
+        }
+        let center = dvec3((1.0 - side) * straight, radius, 2.0);
+        for k in 0..bend {
+            let angle = PI * (side + f64::from(k) / f64::from(bend)) - PI / 2.0;
+            let out = DQuat::from_rotation_z(angle) * DVec3::X;
+            lap.push(dot(
+                center + radius * out,
+                DVec3::Z.cross(out),
+                -out / radius,
+            ));
+        }
+    }
+    lap.push(lap[0]);
+    (approach, lap)
 }
