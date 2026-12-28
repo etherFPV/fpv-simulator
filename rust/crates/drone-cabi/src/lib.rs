@@ -70,12 +70,14 @@ pub struct DsApi {
         expected_hash: *const u8,
         request: *mut u32,
     ) -> i32,
-    /// Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé.
+    /// Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé. Refusé si un
+    /// monde est choisi.
     pub set_environment: unsafe extern "C" fn(s: *mut DsSession, e: *const DsEnvironment) -> i32,
     /// Lance Betaflight et le vol. Un fichier `settings` absent ou illisible est refusé ici ;
     /// un échec du lancement arrive par `DS_EVENT_FAILED`. NULL : réglages du drone choisi par
     /// `choose_vehicle`. Un `workdir` par drone : les réglages ne servent qu'à le créer, et un
-    /// `workdir` existant garde les siens.
+    /// `workdir` existant garde les siens. Hors de la Terre, le sous-dossier du monde sert à la
+    /// place : les réglages du pilote sur Terre ne changent jamais. `settings` y est refusé.
     pub start: unsafe extern "C" fn(
         s: *mut DsSession,
         betaflight: *const c_char,
@@ -155,7 +157,8 @@ pub struct DsApi {
     /// Les cartes ouvertes et les drones choisis restent valables. NULL accepté.
     pub close_catalog: unsafe extern "C" fn(c: *mut DsCatalog) -> i32,
     /// Drone et réglages Betaflight du catalogue. Un `id` sans « / » vise `etherfpv.base`. En cas
-    /// de refus, le drone précédent reste choisi. Avant `start`. Attend le disque.
+    /// de refus, le drone précédent reste choisi. Sur un monde, seul le sien est accepté. Avant
+    /// `start`. Attend le disque.
     pub choose_vehicle: unsafe extern "C" fn(
         s: *mut DsSession,
         seat: u32,
@@ -252,10 +255,12 @@ pub struct DsApi {
     /// Rend l'appareil. NULL accepté.
     pub close_controls: unsafe extern "C" fn(c: *mut DsControls) -> i32,
     /// Lit et change les réglages Betaflight d'un drone, sans session. `workdir` : celui de
-    /// `start`. Betaflight tourne le temps de chaque demande : fermer avant un vol.
+    /// `start`, le même pour tous les mondes. `world` : NULL pour la Terre ; sinon, seuls les
+    /// réglages de ce monde sont lus et écrits, et `drone` est celui qu'il impose. Betaflight tourne le temps de chaque demande : fermer avant un vol.
     pub open_tuner: unsafe extern "C" fn(
         c: *const DsCatalog,
         drone: *const c_char,
+        world: *const c_char,
         betaflight: *const c_char,
         workdir: *const c_char,
         out: *mut *mut DsTuner,
@@ -405,6 +410,18 @@ pub struct DsApi {
     /// Identifiant de la carte chargée, à noter avec chaque record : `outlook` s'en sert. Aucun
     /// effet sur le vol. Facultatif, après `load_map` et avant `start`.
     pub note_map: unsafe extern "C" fn(s: *mut DsSession, id: *const c_char) -> i32,
+    /// Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
+    /// Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau, et
+    /// l'air de `set_environment` oublié. Refusé si la météo ou le mode déjà choisis n'y sont pas
+    /// possibles ; le monde précédent reste alors.
+    /// Ensuite, tout autre drone et `set_environment` sont refusés. Attend le disque.
+    pub load_world:
+        unsafe extern "C" fn(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32,
+    /// `DS_ERROR_STATE` sur Terre.
+    pub get_world: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsWorld) -> i32,
+    /// Avant `start`, sur un monde choisi : il refera ses réglages Betaflight avec le préréglage du
+    /// monde. Les anciens restent parmi les versions gardées. `DS_ERROR_STATE` sur Terre.
+    pub reset_world_settings: unsafe extern "C" fn(s: *mut DsSession) -> i32,
     /// Altitude du point le plus haut du décor à chaque nœud d'une grille, en m : dessous, il ne
     /// pleut pas. `low_m` : x et y du premier nœud ; `count` : nœuds selon x puis y,
     /// `DS_MAX_ROOFS` au plus en tout ; `out` : autant de valeurs, x d'abord, `-inf` s'il n'y a
@@ -497,6 +514,9 @@ static API: DsApi = DsApi {
     save_file,
     outlook,
     note_map,
+    load_world,
+    get_world,
+    reset_world_settings,
     package_roofs,
 };
 
@@ -694,6 +714,7 @@ unsafe fn question(q: &DsRecordQuery) -> Result<records::Query<'_>, Failure> {
             seed: q.seed.as_ref().copied(),
             shelter: q.shelter,
             damage: q.damage,
+            world: word(q.world, "").ok(),
         })
     }
 }
@@ -925,6 +946,7 @@ unsafe extern "C" fn close_controls(c: *mut DsControls) -> i32 {
 unsafe extern "C" fn open_tuner(
     c: *const DsCatalog,
     drone: *const c_char,
+    world: *const c_char,
     betaflight: *const c_char,
     workdir: *const c_char,
     out: *mut *mut DsTuner,
@@ -935,7 +957,11 @@ unsafe extern "C" fn open_tuner(
     unsafe {
         open(out, error, error_len, || {
             let (c, id) = wanted(c, drone)?;
-            DsTuner::open(c.drone(id)?, path(betaflight)?, profiles(workdir)?)
+            let (elf, workdir) = (path(betaflight)?, profiles(workdir)?);
+            if world.is_null() {
+                return DsTuner::open(c.drone(id)?, elf, workdir);
+            }
+            DsTuner::open_on(c.world(wanted(c, world)?.1)?, id, elf, workdir)
         })
     }
 }
@@ -1020,6 +1046,19 @@ unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *cons
     }
 }
 
+unsafe extern "C" fn load_world(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            if id.is_null() {
+                return s.leave_world();
+            }
+            let (c, id) = wanted(c, id)?;
+            s.load_world(c, id)
+        })
+    }
+}
+
 unsafe extern "C" fn add_opponent(
     s: *mut DsSession,
     c: *const DsCatalog,
@@ -1042,6 +1081,16 @@ unsafe extern "C" fn add_opponent(
             s.add_opponent(c, choice)
         })
     }
+}
+
+unsafe extern "C" fn reset_world_settings(s: *mut DsSession) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.reset_world_settings()) }
+}
+
+unsafe extern "C" fn get_world(s: *mut DsSession, out: *mut DsWorld) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.world()?)) }
 }
 
 unsafe extern "C" fn get_race(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32 {

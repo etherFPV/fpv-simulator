@@ -14,7 +14,7 @@ use weather::{Planet, Scenario, Setup, Weather};
 const RACE: &str =
     include_str!("../../../../extensions/etherfpv.base/data/modes/contre-la-montre.toml");
 const WINTER: &str = include_str!("../../../../extensions/etherfpv.base/data/weather/hiver.toml");
-const MARS: &str = include_str!("../../drone-headless/essais/mars.toml");
+const MARS: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/mars.toml");
 const DRONE: &str =
     include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
 const GUSTS: &str = include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml");
@@ -185,7 +185,8 @@ fn extreme_worlds_still_fly() {
                 let text = format!(
                     "schema = 1\nid = \"coin\"\nlabel = \"Coin\"\nkind = \"custom\"\nsky = \"x\"\n\
                      gravity_mps2 = {gravity:?}\npressure_pa = {pressure:?}\ngas_constant = 250.0\n\
-                     temperature_k = 400.0\nsound_speed_mps = {sound:?}\nwind_max_mps = 0.0"
+                     temperature_k = 400.0\nsound_speed_mps = {sound:?}\nwind_max_mps = 0.0\n\
+                     drone = \"5inch-6s\"\n[about]\nfr = \"Coin\"\nen = \"Corner\""
                 );
                 let planet = Planet::from_toml(&text).unwrap();
                 let mut sim = Sim::new(SimConfig {

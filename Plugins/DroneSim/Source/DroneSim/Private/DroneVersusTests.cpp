@@ -35,6 +35,8 @@ bool FDroneSimVersusTest::RunTest(const FString&)
 	TestEqual(TEXT("arrivé, machine lente"), DroneSim::SeatLine(Race, 1), FString(TEXT("1  Ordinateur 1, bon  1:04.250  temps faussé")));
 	TestEqual(TEXT("abandon"), DroneSim::SeatLine(Race, 2), FString(TEXT("4  Ordinateur 2, débutant  abandon")));
 	TestEqual(TEXT("devant le joueur"), DroneSim::SeatLine(Race, 3), FString(TEXT("2  Ordinateur 3, moyen  tour 3/3  -1.500")));
+	Race.phase = DS_RACE_OVER;
+	TestEqual(TEXT("fin de course avant son arrivée"), DroneSim::SeatLine(Race, 0), FString(TEXT("3  Toi  pas arrivé")));
 
 	TestTrue(TEXT("transparent à moins de 3 m seulement"), DroneSim::RivalOpacity(299) < 0.5f && DroneSim::RivalOpacity(301) == 1.f);
 	const ADroneRivals* Rivals = GetDefault<ADroneRivals>();

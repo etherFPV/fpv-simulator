@@ -30,7 +30,7 @@ pub use drone_rules::{
 };
 pub use game::{GameSetup, Play, body};
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
-pub use planet::{WrongWorld, environment};
+pub use planet::{WrongWorld, check_air, environment};
 pub use pose::{HISTORY, PoseSample, interpolate};
 pub use records::{
     BestTimes, Choice, ProfileSetup, RecordNews, RecordView, Saving, best_times, has_other_map,

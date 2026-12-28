@@ -487,7 +487,12 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	Component->SetupAttachment(RootComponent);
 	Component->SetStaticMesh(Model ? Model : Asset);
 	Component->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	const bool bImage = Model || Dress(*Component, Mesh.material, bManga, bForest);
+	const bool bTinted = WorldGround && Mesh.material == GroundRank;
+	if (bTinted)
+	{
+		DroneSim::Paint(*Component, *WorldGround);
+	}
+	const bool bImage = Model || (!bTinted && Dress(*Component, Mesh.material, bManga, bForest));
 	bPlainGround &= Mesh.material != GroundRank || !bImage;
 	if (Model)
 	{

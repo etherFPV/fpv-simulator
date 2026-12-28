@@ -102,6 +102,10 @@ class FDroneUiModule : public IModuleInterface
 			UE_LOG(LogDroneUi, Warning, TEXT("DRONEUI_REGLAGES illisibles : %s"), *File);
 			Model->Notify({ Found == FDroneUiPrefs::EFile::SetAside ? TEXT("reglages.abime") : TEXT("reglages.bloque"), {} });
 		}
+		if (!bDemo && !Sim->GetLeftover().IsEmpty())
+		{
+			Model->Notify({ TEXT("refus.texte"), { { TEXT("texte"), DroneUiShortName(Sim->GetLeftover(), 160) } } });
+		}
 		if (!bDemo && Found != FDroneUiPrefs::EFile::Locked)
 		{
 			Model->OnPrefs = [File](const FDroneUiPrefs& Now)

@@ -1,7 +1,8 @@
 //! Records à battre, leçons et leur progression, lus sans session.
 use crate::catalog::{DsCatalog, resolve};
-use crate::session::{Failure, both, build, damage_level, text};
+use crate::session::{Failure, both, build, check_drone, damage_level, text};
 use crate::types::*;
+use drone_core::Environment;
 use drone_runtime::{
     BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times,
     has_other_map, progress,
@@ -18,6 +19,7 @@ pub struct Query<'a> {
     pub seed: Option<u64>,
     pub shelter: f64,
     pub damage: u32,
+    pub world: Option<&'a [u8]>,
 }
 
 /// Les records, et les notes du profil.
@@ -80,12 +82,21 @@ fn choose<T>(catalog: &DsCatalog, q: &Query, then: impl FnOnce(Choice) -> T) -> 
             Ok(open)
         }
     });
+    let (params, env) = match q.world {
+        None => (catalog.drone(q.drone)?.params, Environment::default()),
+        Some(id) => {
+            let world = catalog.world(id)?;
+            check_drone(&world, q.drone)?;
+            (world.drone.params, world.env)
+        }
+    };
     Ok(then(Choice {
         damage: damage_level(q.damage)?,
         weather: weather.transpose()?,
         obstacles,
         mode: &catalog.mode(q.mode)?,
-        params: &catalog.drone(q.drone)?.params,
+        params: &params,
+        env,
         map: package.map_hash,
     }))
 }
@@ -198,6 +209,7 @@ mod tests {
                 mode: b"contre-la-montre",
                 map: map.as_bytes(),
                 drone: b"5inch-6s",
+                world: None,
                 weather: Some(weather.as_bytes()),
                 seed: None,
                 shelter: 0.5,

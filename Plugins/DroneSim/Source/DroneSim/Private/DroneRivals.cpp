@@ -40,6 +40,10 @@ FString DroneSim::SeatLine(const DsRace& Race, int32 Seat)
 	{
 		Line += LapText(S.time_ns);
 	}
+	else if (Race.phase == DS_RACE_OVER)
+	{
+		Line += TEXT("pas arrivé");
+	}
 	else
 	{
 		Line += FString::Printf(TEXT("tour %u/%u"), FMath::Min(S.laps + 1, Race.laps), Race.laps);

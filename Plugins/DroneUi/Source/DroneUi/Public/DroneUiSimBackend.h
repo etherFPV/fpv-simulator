@@ -21,7 +21,7 @@ public:
 	void ShareInput(const TSharedRef<SWidget>& Ui);
 
 	/** Seulement les menus qui marchent. */
-	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Quit }; }
+	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Lessons, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Extensions, EDroneUiEntry::Quit }; }
 	virtual bool IsDemo() const override { return false; }
 	virtual EDroneUiDevice Device() const override { return EDroneUiDevice::AtFlight; }
 	virtual bool IsCalibrated() const override { return true; }
@@ -31,14 +31,24 @@ public:
 	virtual const TArray<FDroneUiMap>& Maps() const override { return SimMaps; }
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return SimDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return SimWeathers; }
+	virtual const TArray<FDroneUiWorld>& Worlds() const override { return SimWorlds; }
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
+	virtual bool HasVersus() const override { return bVersus; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override;
 	virtual void Respawn() override { Sim.Respawn(); }
+	virtual bool AreWorldSettingsKept() const override { return Sim.AreWorldSettingsKept(); }
+	virtual void ResetWorldSettings() override { Sim.ResetWorldSettings(); }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { FPlatformMisc::RequestExit(false); }
+	virtual TSharedPtr<IDroneUiExtensions> Extensions() override;
+
+	/** DroneUiSimLessons.cpp */
+	virtual const TArray<FDroneUiLesson>* Lessons() override;
+	virtual void StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs) override;
+	virtual TOptional<FDroneUiTryEnd> LastTry() const override;
 
 	/** DroneUiSimSettings.cpp */
 	virtual void KeepControls(bool bKeep, const FString& Device) override;
@@ -46,7 +56,7 @@ public:
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
 	virtual FDroneUiControls Controls() const override;
 	/** DroneUiSimTuner.cpp */
-	virtual void KeepTuner(bool bKeep, const FString& Drone) override;
+	virtual void KeepTuner(bool bKeep, const FString& Drone, const FString& World) override;
 	virtual FDroneUiTuner Tuner() const override;
 	virtual void ApplyTuning(const FDroneUiTuning& Wanted) override;
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;
@@ -70,11 +80,14 @@ private:
 	TArray<FDroneUiMap> SimMaps;
 	TArray<FDroneUiDrone> SimDrones;
 	TArray<FDroneUiWeather> SimWeathers;
+	TArray<FDroneUiWorld> SimWorlds;
+	TSharedPtr<IDroneUiExtensions> Library;
+	TArray<FDroneUiLesson> SimLessons;
 	TUniquePtr<FDroneSimControls> Reader;
 	FString ReaderError;
 	TUniquePtr<FDroneSimTuner> Bench;
 	bool bBetaflight = false;
-	bool bTimeTrial = false;
+	bool bTimeTrial = false, bVersus = false;
 	EOwner Owner = EOwner::Menu;
 	/** Décor posé, Betaflight démarre : la scène se dessine déjà sous le menu, sinon le vol s'ouvre sur un ciel noir. */
 	bool bStarting = false;

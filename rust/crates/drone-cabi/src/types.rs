@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 22;
+pub const DS_API_VERSION: u32 = 24;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -70,6 +70,13 @@ pub const DS_EVENT_GAME: u32 = 15;
 pub const DS_EVENT_RECORD: u32 = 16;
 /// La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
 pub const DS_EVENT_WEATHER: u32 = 17;
+/// Monde choisi. `object` : `DS_WORLD_*` ; `text` : à montrer.
+pub const DS_EVENT_WORLD: u32 = 19;
+/// Au départ et à chaque retour au départ, sans air : aucune hélice ne peut pousser.
+pub const DS_WORLD_NO_AIR: u64 = 0;
+/// Le préréglage du monde a changé, mais les réglages du joueur sont gardés. Pour les remplacer :
+/// `reset_world_settings`, avant un autre `start`.
+pub const DS_WORLD_SETTINGS_KEPT: u64 = 1;
 /// Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
 /// grande.
 pub const DS_OBSTACLES_IGNORED: u32 = 0;
@@ -107,6 +114,11 @@ pub const DS_GAME_LESSON_STEP: u64 = 11;
 /// Essai d'une leçon fini. `data` : `DS_OUTCOME_*`, puis 1 si un conseil est donné, vu dans tant
 /// de tant de derniers essais. `DS_TEXT_ADVICE` a le texte.
 pub const DS_GAME_LESSON_END: u64 = 12;
+/// Petit drone sur le dos, désarmé : le jeu l'a remis à l'endroit sur place. `data` : secondes
+/// ajoutées au tour en cours, 0 s'il n'y en a pas.
+pub const DS_GAME_UPRIGHT: u64 = 13;
+/// Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
+pub const DS_GAME_NO_ROOM: u64 = 14;
 
 pub const DS_OUTCOME_SUCCESS: u32 = 0;
 pub const DS_OUTCOME_CRASH: u32 = 1;
@@ -662,7 +674,7 @@ pub struct DsProgress {
 }
 
 /// Choix du joueur, comme pour `load_mode`, `open_map`, `choose_vehicle`, `load_weather` et
-/// `set_damage`. Monde : la Terre.
+/// `set_damage`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct DsRecordQuery {
@@ -677,6 +689,29 @@ pub struct DsRecordQuery {
     /// `DS_DAMAGE_*`
     pub damage: u32,
     pub reserved: u32,
+    /// NULL : la Terre. Sinon, `drone` est celui que ce monde impose.
+    pub world: *const c_char,
+}
+
+/// Monde choisi par `load_world`. Textes terminés par un zéro.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsWorld {
+    pub gravity: f64,
+    /// kg/m³ ; 0 sans air : aucune hélice ne pousse, et aucun son ne porte.
+    pub rho: f64,
+    pub sound_speed: f64,
+    /// Une météo plus forte est refusée, rafales comprises.
+    pub wind_max_mps: f64,
+    /// Hauteur du départ au-dessus de celui de la carte.
+    pub start_height_m: f64,
+    /// Identifiant complet du drone imposé.
+    pub drone: [u8; 208],
+    /// Nom du ciel à montrer.
+    pub sky: [u8; 72],
+    /// Ce qui est réaliste, supposé et limité : à montrer avant le vol.
+    pub about_fr: [u8; 1200],
+    pub about_en: [u8; 1200],
 }
 
 /// Ce que donneront des choix de vol, dit avant de voler.
@@ -1111,7 +1146,9 @@ const _: () = {
     assert!(size_of::<DsWeather>() == 120);
     assert!(size_of::<DsGameState>() == 200);
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
-    assert!(size_of::<DsRecordQuery>() == 56);
+    assert!(size_of::<DsRecordQuery>() == 64);
+    assert!(size_of::<DsWorld>() == 2720);
+    assert!(offset_of!(DsWorld, about_fr) == 320);
     assert!(size_of::<DsRecord>() == 40);
     assert!(size_of::<DsOutlook>() == 8);
     assert!(size_of::<DsModeInfo>() == 1072);

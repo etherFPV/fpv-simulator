@@ -160,6 +160,30 @@ id = "lecon-5"
 title = { fr = "Leçon 5 : portiques larges", en = "Lesson 5: wide gates" }
 path = "data/lessons/lecon-5.toml"
 
+[[content]]
+kind = "drone"
+id = "mars-5kg"
+title = { fr = "Drone martien 5 kg", en = "5 kg Mars drone" }
+path = "data/drones/mars-5kg"
+
+[[content]]
+kind = "world"
+id = "mars"
+title = { fr = "Mars", en = "Mars" }
+path = "data/worlds/mars.toml"
+
+[[content]]
+kind = "world"
+id = "titan"
+title = { fr = "Titan", en = "Titan" }
+path = "data/worlds/titan.toml"
+
+[[content]]
+kind = "world"
+id = "lune"
+title = { fr = "Lune", en = "Moon" }
+path = "data/worlds/lune.toml"
+
 [[file]]
 path = "data/drones/5inch-6s/betaflight.txt"
 bytes = 688
@@ -172,6 +196,20 @@ path = "data/drones/5inch-6s/physics.toml"
 bytes = 3892
 blake3 = "b3:8607c6a8a482ef52de794b58385825e9a977ef607505e79bb974bce9594cee95"
 origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/drones/mars-5kg/betaflight.txt"
+bytes = 1728
+blake3 = "b3:fdb4c0f417c658435ee780bc0d7af035397cb2e91b52727eaa3b84461e239f71"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/drones/mars-5kg/physics.toml"
+bytes = 3782
+blake3 = "b3:01a9b50892c23f10af644c29f9d0d9ca55c2b853b3342d4d89c3ad3876796c2b"
+origin = "création etherFPV ; hélices d'après un essai publié par la NASA (Perez Perez, SciTech 2026)"
 license = "CC-BY-4.0"
 
 [[file]]
@@ -197,8 +235,8 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/drones/whoop-65-1s/physics.toml"
-bytes = 3699
-blake3 = "b3:450a11bd8fa856f3ccdfb0af0b6879a52e91245f2a080d33b9d48f0892791a49"
+bytes = 3954
+blake3 = "b3:521113daa0ad9d44cf34898a01cf30cb42016d561e27f7fb494e04082b3355a1"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
@@ -507,5 +545,26 @@ license = "CC-BY-4.0"
 path = "data/weather/venteux.toml"
 bytes = 422
 blake3 = "b3:973ef1b3bd257234f40524935fdf7dd91c42d31b494cad8bf20f60a3cd600d79"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/worlds/lune.toml"
+bytes = 840
+blake3 = "b3:57543594ade48ff7dbefa0142947616e814907064f4115a63907c5fb802ee461"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/worlds/mars.toml"
+bytes = 1976
+blake3 = "b3:11cfd0ac389a7fd16f533047ac2363bb616e3f3dc3694d9751e9738ec96bc27a"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/worlds/titan.toml"
+bytes = 2407
+blake3 = "b3:d34fce49f0c98d70ec7ce017968c52461ba26dac91d2d4a62c32b167e3eaeba2"
 origin = "création etherFPV"
 license = "CC-BY-4.0"

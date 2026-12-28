@@ -24,7 +24,7 @@ use dscol::Scene;
 
 pub use air::{AirSample, air};
 pub use obstacles::{CELL_M, WindMap, WindMapError};
-pub use planet::{Kind, Planet};
+pub use planet::{About, Kind, Planet, Preset};
 pub use roofs::roofs;
 pub use scenario::{Fall, Precipitation, Scenario, ScenarioError, Sun, wind_vector};
 
