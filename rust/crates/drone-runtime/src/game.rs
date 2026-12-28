@@ -7,7 +7,7 @@ use drone_course::Course;
 use drone_params::DroneParams;
 use drone_rules::{
     Body, Events, Game, GameError, GameEvent, GameView, Lesson, Mode, Pilot, Reasons, Request,
-    Tick, Zone,
+    Return, Tick, Zone,
 };
 use glam::DVec3;
 use std::sync::Arc;
@@ -134,7 +134,7 @@ impl Referee {
         out: &mut Events,
     ) -> Option<Request> {
         if done.unstable {
-            self.respawned(sim, out);
+            self.respawned(sim, Return::Unstable, out);
             return None;
         }
         let flying = sim.phase() == Phase::Flying;
@@ -152,9 +152,9 @@ impl Referee {
         out.extend(self.game.lesson_event().map(GameEvent::Lesson));
     }
 
-    fn respawned(&mut self, sim: &Sim, out: &mut Events) {
+    fn respawned(&mut self, sim: &Sim, why: Return, out: &mut Events) {
         let mut respawn = Events::new();
-        self.game.respawned(&mut respawn);
+        self.game.respawned(why, &mut respawn);
         // La fin de l'essai interrompu, puis le retour au départ.
         self.taught(out);
         out.extend(respawn);
@@ -197,17 +197,21 @@ impl Referee {
 
 /// Suit une demande et prévient les règles.
 pub(crate) fn apply(sim: &mut Sim, referee: Option<&mut Referee>, c: SimCommand, out: &mut Events) {
-    let respawn = matches!(c, SimCommand::Reset | SimCommand::Restarted);
+    let respawn = match c {
+        SimCommand::Restarted => Some(Return::Betaflight),
+        SimCommand::Reset if sim.is_frozen() => Some(Return::Betaflight),
+        SimCommand::Reset => Some(Return::Asked),
+        _ => None,
+    };
     let changes = matches!(c, SimCommand::Environment(_) | SimCommand::Weather(_));
     let accepted = changes && !sim.maybe_armed();
     sim.apply(c);
-    match referee {
-        Some(r) if respawn => r.respawned(sim, out),
-        Some(r) if accepted => {
-            r.judge(sim);
-            r.taught(out);
-        }
-        _ => {}
+    let Some(r) = referee else { return };
+    if let Some(why) = respawn {
+        r.respawned(sim, why, out);
+    } else if accepted {
+        r.judge(sim);
+        r.taught(out);
     }
 }
 

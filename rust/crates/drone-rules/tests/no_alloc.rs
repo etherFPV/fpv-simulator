@@ -61,7 +61,7 @@ fn laps_crashes_and_respawns_allocate_nothing() {
         out.clear();
         std::hint::black_box(game.view());
     }
-    game.respawned(&mut out);
+    game.respawned(Return::Asked, &mut out);
     let after = COUNT.with(Cell::get);
     assert_eq!((laps, after), (9, before));
 }
@@ -98,7 +98,7 @@ fn a_full_lesson_allocates_nothing() {
         };
         ends += usize::from(f.game.lesson_event().as_ref().is_some_and(end));
         if k == 950 {
-            f.game.respawned(&mut out);
+            f.game.respawned(Return::Asked, &mut out);
         }
         out.clear();
         std::hint::black_box(f.game.view());

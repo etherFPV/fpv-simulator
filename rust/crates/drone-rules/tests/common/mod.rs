@@ -133,8 +133,12 @@ impl Flying {
     }
 
     pub fn respawn(&mut self) -> &mut Self {
+        self.back(Return::Asked)
+    }
+
+    pub fn back(&mut self, why: Return) -> &mut Self {
         let mut out = Events::new();
-        self.game.respawned(&mut out);
+        self.game.respawned(why, &mut out);
         self.seen.extend(out);
         self.told
             .extend(self.game.lesson_event().map(|e| (self.steps, e)));

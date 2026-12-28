@@ -642,7 +642,7 @@ impl<'a> Replay<'a> {
             if self.quiet {
                 continue;
             }
-            let end = matches!(e, GameEvent::Lesson(LessonEvent::TryEnd { .. }));
+            let end = matches!(e, GameEvent::Lesson(LessonEvent::TryEnd { outcome, .. }) if outcome.counts());
             if end && self.unsure > 0 {
                 self.unsure -= 1;
                 continue;

@@ -312,13 +312,19 @@ fn causes_other_than_flying_come_first() {
     );
 
     type Act = fn(&mut Flying);
-    let causes: [(&str, Act); 3] = [
+    let causes: [(&str, Act); 5] = [
         ("Le mode de vol a changé", |f| {
             f.pilot.assisted ^= true;
             f.stay(1, HOME);
         }),
         ("Retour au départ", |f| {
             f.respawn();
+        }),
+        ("Betaflight s'est arrêté", |f| {
+            f.back(Return::Betaflight);
+        }),
+        ("Le calcul du vol", |f| {
+            f.back(Return::Unstable);
         }),
         ("La météo ou les dégâts", |f| {
             f.game.conditions(Reasons::WEATHER);
@@ -351,11 +357,38 @@ fn causes_other_than_flying_come_first() {
     }
 }
 
+/// Une panne du jeu n'entre pas dans « vu dans tant de tes derniers essais ».
+#[test]
+fn a_failure_of_the_game_is_not_a_try() {
+    for (why, tries) in [
+        (Return::Asked, 4),
+        (Return::Betaflight, 3),
+        (Return::Unstable, 3),
+    ] {
+        let mut f = begin(5);
+        for k in 0..3 {
+            if k == 2 {
+                f.back(why);
+                f.take_off();
+            }
+            through(&mut f, 0.0, -1.2);
+            if k < 2 {
+                f.respawn();
+                f.take_off();
+            }
+        }
+        let Some((_, LessonEvent::TryEnd { seen, of, .. })) = f.told.last() else {
+            panic!("{why:?} : {:?}", f.told);
+        };
+        assert_eq!((*seen, *of), (3, tries), "{why:?}");
+    }
+}
+
 /// Un élève n'échoue jamais sans explication : toutes les leçons, toutes les fins.
 #[test]
 fn every_failure_is_explained() {
     type Act = fn(&mut Flying);
-    let ways: [(Outcome, Act); 7] = [
+    let ways: [(Outcome, Act); 9] = [
         (Outcome::Crash, |f| {
             f.impulse = 10.0;
             f.fly([HOME]);
@@ -368,6 +401,12 @@ fn every_failure_is_explained() {
         }),
         (Outcome::Respawned, |f| {
             f.respawn();
+        }),
+        (Outcome::Betaflight, |f| {
+            f.back(Return::Betaflight);
+        }),
+        (Outcome::Unstable, |f| {
+            f.back(Return::Unstable);
         }),
         (Outcome::ModeChanged, |f| {
             f.pilot.assisted ^= true;

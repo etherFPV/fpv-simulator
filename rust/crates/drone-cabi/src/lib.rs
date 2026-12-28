@@ -238,7 +238,7 @@ pub struct DsApi {
     ) -> i32,
     /// Progression d'une leçon avec un `DS_DEVICE_*`, à part des records. Sans session, depuis
     /// tout thread, même pendant un vol. Ne crée aucun dossier. Attend le disque. Avec `DS_OK`,
-    /// `error` reçoit les notes du profil.
+    /// `error` reçoit une note si elle est abîmée ; celles des records viennent de `records_get`.
     pub progress_get: unsafe extern "C" fn(
         c: *const DsCatalog,
         root: *const c_char,

@@ -470,14 +470,14 @@ impl Game {
     }
 
     /// Le drone est revenu au départ : oublie sa position, annule le tour et la série.
-    pub fn respawned(&mut self, out: &mut Events) {
+    pub fn respawned(&mut self, why: Return, out: &mut Events) {
         self.run = Run::default();
         self.flying = false;
         if let Some(race) = &mut self.race {
             race.restart();
         }
         if let Some(class) = &mut self.class {
-            class.respawned();
+            class.respawned(why);
         }
         out.push(GameEvent::Respawn);
     }

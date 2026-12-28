@@ -228,6 +228,8 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
                 Outcome::ModeChanged => DS_OUTCOME_MODE_CHANGED,
                 Outcome::Disarmed => DS_OUTCOME_DISARMED,
                 Outcome::Refused => DS_OUTCOME_REFUSED,
+                Outcome::Betaflight => DS_OUTCOME_BETAFLIGHT,
+                Outcome::Unstable => DS_OUTCOME_UNSTABLE,
             };
             let values = vec![
                 f64::from(outcome),

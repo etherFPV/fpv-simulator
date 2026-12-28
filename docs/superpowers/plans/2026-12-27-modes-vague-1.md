@@ -404,6 +404,7 @@ int32_t (*get_game_text)(DsSession *s, uint32_t what, DsText *out);   /* DS_TEXT
 **Fait, API C 19, et écarts avec ce plan**
 - Une leçon est un contenu de genre `lesson`, pas `mode` : les menus qui ne connaissent pas les leçons l'ignorent. `load_mode` l'accepte, sur sa carte seulement ; `start` refuse un autre drone que le sien.
 - `progress_get` rend aussi une explication, comme `records_get`. Autre appareil ou autres règles : autre document. Un essai arrêté par la météo ou les dégâts ne compte pas.
+- Relecture : une panne du jeu (Betaflight arrêté ou muet, calcul impossible) n'est pas un essai de l'élève : ni gardée, ni comptée dans un conseil, cause dite (`DS_OUTCOME_BETAFLIGHT`, `DS_OUTCOME_UNSTABLE`). Appareil changé en route : essai non gardé, et dit. Progression abîmée : dit, avant le vol comme à l'essai suivant ; les fichiers restent.
 - Journal commencé en route : les premières fins d'essai sont tues, autant que le plus long historique d'un conseil.
 - Ajouté : `get_lesson_zone`, la zone de l'étape en cours. Sans elle, la bulle de la leçon 2 serait invisible.
 - Textes de 255 octets au plus, refusés au-delà : jamais coupés.

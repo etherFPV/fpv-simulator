@@ -816,6 +816,8 @@ impl Worker {
         while !self.shared.stop.load(Relaxed) {
             while let Ok(c) = self.commands.pop() {
                 match c {
+                    // Le joueur ne revient pas au départ de lui-même : Betaflight n'est plus là.
+                    Command::Sim(SimCommand::Reset) => self.obey(SimCommand::Restarted),
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => return true,

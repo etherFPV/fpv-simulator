@@ -21,9 +21,27 @@ pub enum Outcome {
     Disarmed,
     /// Météo ou dégâts changés pendant l'essai.
     Refused,
+    /// Betaflight arrêté ou muet.
+    Betaflight,
+    /// Calcul du vol impossible.
+    Unstable,
+}
+
+/// Pourquoi le drone revient au départ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Return {
+    /// Par le joueur, ou par les règles.
+    Asked,
+    Betaflight,
+    Unstable,
 }
 
 impl Outcome {
+    /// Faux : l'élève n'y est pour rien, l'essai n'est ni gardé, ni compté dans un conseil.
+    pub fn counts(self) -> bool {
+        !matches!(self, Self::Refused | Self::Betaflight | Self::Unstable)
+    }
+
     /// Le fait seul, quand aucun conseil ne va. `None` : réussite.
     fn fact(self) -> Option<[&'static str; 2]> {
         Some(match self {
@@ -59,6 +77,14 @@ impl Outcome {
             Self::Refused => [
                 "La météo ou les dégâts ont changé : cet essai ne compte pas.",
                 "Weather or damage changed: this try does not count.",
+            ],
+            Self::Betaflight => [
+                "Betaflight s'est arrêté : cet essai ne compte pas.",
+                "Betaflight stopped: this try does not count.",
+            ],
+            Self::Unstable => [
+                "Le calcul du vol a échoué : cet essai ne compte pas.",
+                "The flight could not be computed: this try does not count.",
             ],
         })
     }
@@ -193,7 +219,7 @@ impl Class {
         matches!(self.state, State::Done)
     }
 
-    /// Aucun essai fini.
+    /// Aucun essai compté.
     pub fn is_new(&self) -> bool {
         self.tries == 0
     }
@@ -280,9 +306,13 @@ impl Class {
         }
     }
 
-    pub fn respawned(&mut self) {
+    pub fn respawned(&mut self, why: Return) {
         if self.is_running() {
-            self.end(Outcome::Respawned);
+            self.end(match why {
+                Return::Asked => Outcome::Respawned,
+                Return::Betaflight => Outcome::Betaflight,
+                Return::Unstable => Outcome::Unstable,
+            });
         }
         self.state = State::Waiting;
     }
@@ -324,13 +354,15 @@ impl Class {
     /// 3. sinon le fait seul (voir [`Lesson::explain`]).
     fn end(&mut self, outcome: Outcome) {
         self.state = State::Done;
-        self.tries = self.tries.saturating_add(1);
         let (mut advice, mut seen, mut of) = (None, 0, 0);
+        let counted = outcome.counts();
+        self.tries = self.tries.saturating_add(counted.into());
         let advised = matches!(
             outcome,
             Outcome::Crash | Outcome::TimeUp | Outcome::Failed | Outcome::LeftMap
         );
-        for (k, (t, a)) in self.tips.iter_mut().zip(&self.lesson.advice).enumerate() {
+        let tips = self.tips.iter_mut().zip(&self.lesson.advice);
+        for (k, (t, a)) in tips.enumerate().filter(|_| counted) {
             t.past = t.past << 1 | u32::from(t.seen);
             let times = (t.past & ((1 << a.last) - 1)).count_ones() as u8;
             if advised && advice.is_none() && t.seen && times >= a.count {
