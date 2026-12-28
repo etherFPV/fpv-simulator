@@ -96,6 +96,11 @@ void FDroneExtensions::Ask(TUniqueFunction<FString()> Work)
 		}
 		Out.Problem = Work();
 		Fill(*Api, Root, Drop, Out);
+		if (!Out.Problem.IsEmpty())
+		{
+			// Avec le numéro de l'erreur du système, s'il y en a une.
+			UE_LOG(LogDroneSim, Warning, TEXT("Extensions : %s"), *Out.Problem);
+		}
 		return Out;
 	});
 }
@@ -105,13 +110,13 @@ void FDroneExtensions::Read()
 	Ask([] { return FString(); });
 }
 
-void FDroneExtensions::Install(const FDroneExtension& Offer)
+void FDroneExtensions::Install(const FDroneExtension& Offer, bool bOlderConfirmed)
 {
-	Ask([Root = Root, Archive = Offer.Archive, Shown = Offer.Shown, bOlder = !Offer.Newer.IsEmpty()]
+	Ask([Root = Root, Archive = Offer.Archive, Shown = Offer.Shown, bOlderConfirmed]
 	{
 		char Why[WhySize] = {};
 		const bool bRight = Shown.Num() == sizeof(DsExtension::shown);
-		DroneSim::Api()->install_extension(TCHAR_TO_UTF8(*Archive), TCHAR_TO_UTF8(*Root), bRight ? Shown.GetData() : nullptr, bOlder, Why, sizeof(Why));
+		DroneSim::Api()->install_extension(TCHAR_TO_UTF8(*Archive), TCHAR_TO_UTF8(*Root), bRight ? Shown.GetData() : nullptr, bOlderConfirmed, Why, sizeof(Why));
 		return FString(UTF8_TO_TCHAR(Why));
 	});
 }

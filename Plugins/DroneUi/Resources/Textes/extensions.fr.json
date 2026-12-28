@@ -52,5 +52,6 @@
 	"aide.retour": "Retour",
 	"aide.retour.detail": "revenir en arrière",
 	"aide.retour.continue": "quitter l’écran, le travail continue",
-	"installer.ancienne": "Attention : la version {version} est plus ancienne que la {recente}, déjà installée ici. Elle peut avoir des défauts corrigés depuis."
+	"installer.ancienne": "Attention : la version {version} est plus ancienne que la {recente}, déjà installée ici. Elle peut avoir des défauts corrigés depuis.",
+	"en_cours.suite": "Ça ne s’annule pas : si tu quittes le jeu, il finit d’abord."
 }

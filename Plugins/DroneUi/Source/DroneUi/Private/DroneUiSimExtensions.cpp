@@ -37,14 +37,13 @@ void FDroneUiSimExtensions::Read()
 	Sim.Read();
 }
 
-void FDroneUiSimExtensions::Install(const FDroneUiExtension& Offer)
+void FDroneUiSimExtensions::Install(const FDroneUiExtension& Offer, bool bOlderConfirmed)
 {
 	bChanges = true;
 	FDroneExtension Same;
 	Same.Archive = Offer.Archive;
 	Same.Shown = Offer.Shown;
-	Same.Newer = Offer.Newer;
-	Sim.Install(Same);
+	Sim.Install(Same, bOlderConfirmed);
 }
 
 void FDroneUiSimExtensions::Remove(const FString& Id)

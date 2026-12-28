@@ -207,6 +207,7 @@ bool FDroneUiExtensionsScreen::Accept()
 	if (Current == EStep::Sheet)
 	{
 		Wanted = Act;
+		bOlderWarned = Act == EDroneUiExtensionAct::Install && !Subject.Newer.IsEmpty();
 		Go(EStep::Confirm);
 	}
 	else
@@ -223,7 +224,7 @@ void FDroneUiExtensionsScreen::Start()
 	{
 		Doing = Say(TEXT("installer.en_cours"), Names);
 		Success = Say(TEXT("installer.fait"), Names);
-		Game->Install(Subject);
+		Game->Install(Subject, bOlderWarned);
 	}
 	else if (Wanted == EDroneUiExtensionAct::Restore)
 	{
@@ -258,13 +259,14 @@ FString FDroneUiExtensionsScreen::Subtitle() const
 {
 	if (Doing)
 	{
-		return *Doing;
+		// Une simple lecture n'a rien à dire de plus.
+		return Success.IsEmpty() ? *Doing : *Doing + TEXT(" ") + Say(TEXT("en_cours.suite"));
 	}
 	if (!Notice.IsEmpty())
 	{
 		return Notice;
 	}
-	if (Current == EStep::Confirm && Wanted == EDroneUiExtensionAct::Install && !Subject.Newer.IsEmpty())
+	if (Current == EStep::Confirm && bOlderWarned)
 	{
 		return Say(TEXT("installer.ancienne"), { { TEXT("version"), Line(Subject.Version, 20) }, { TEXT("recente"), Line(Subject.Newer, 20) } });
 	}

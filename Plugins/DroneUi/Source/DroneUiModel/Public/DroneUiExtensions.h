@@ -49,7 +49,8 @@ public:
 
 	/** Une seule demande à la fois. Chacune relit les listes, puis répond. */
 	virtual void Read() = 0;
-	virtual void Install(const FDroneUiExtension& Offer) = 0;
+	/** bOlderConfirmed : le joueur a validé la mise en garde « plus ancienne ». */
+	virtual void Install(const FDroneUiExtension& Offer, bool bOlderConfirmed) = 0;
 	virtual void Remove(const FString& Id) = 0;
 	virtual void Restore(const FString& Id) = 0;
 	/** Réponse, une seule fois : vide si tout va bien, sinon ce qui n'a pas marché. */
@@ -109,6 +110,8 @@ private:
 	/** Copie : ce qui est confirmé est ce qui a été montré, même si le dossier change entre-temps. */
 	FDroneUiExtension Subject;
 	EDroneUiExtensionAct Wanted = EDroneUiExtensionAct::Back;
+	/** La mise en garde « plus ancienne » est à l'écran de confirmation. */
+	bool bOlderWarned = false;
 	/** Ce que fait le jeu en ce moment. */
 	TOptional<FString> Doing;
 	/** Phrase montrée si tout va bien ; vide pour une simple lecture. */

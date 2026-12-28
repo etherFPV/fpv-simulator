@@ -23,7 +23,7 @@ public:
 	virtual const TArray<FDroneUiExtension>& Installed() const override { return Present; }
 	virtual bool CanChange() const override { return bCanChange; }
 	virtual void Read() override { bAsked = true; }
-	virtual void Install(const FDroneUiExtension& Offer) override { Ask(TEXT("installer ") + Offer.Archive + TEXT(" ") + LexToString(Offer.Shown[0])); }
+	virtual void Install(const FDroneUiExtension& Offer, bool bOlderConfirmed) override { Ask(TEXT("installer ") + Offer.Archive + TEXT(" ") + LexToString(Offer.Shown[0]) + (bOlderConfirmed ? TEXT(" ancienne") : TEXT(""))); }
 	virtual void Remove(const FString& Id) override { Ask(TEXT("retirer ") + Id); }
 	virtual void Restore(const FString& Id) override { Ask(TEXT("revenir ") + Id); }
 	virtual TOptional<FString> Poll() override
@@ -119,6 +119,7 @@ bool FDroneUiExtensionsInstallTest::RunTest(const FString&)
 	S.Play({ Accept });
 	TestEqual(TEXT("demande"), FString::Join(S.Game->Asked, TEXT("|")), FString(TEXT("installer /jeu/a-installer/ami.dext 7")));
 	TestTrue(TEXT("en cours"), S.Screen.IsBusy() && S.Screen.Subtitle().Contains(TEXT("Installation")));
+	TestTrue(TEXT("ne s'annule pas"), S.Screen.Subtitle().Contains(TEXT("ne s’annule pas")));
 	S.Play({ Accept, Down, Accept });
 	TestEqual(TEXT("une seule demande"), S.Game->Asked.Num(), 1);
 	S.Screen.Tick();
@@ -131,6 +132,8 @@ bool FDroneUiExtensionsInstallTest::RunTest(const FString&)
 	FStage Again({ Older });
 	Again.Play({ Accept, Accept });
 	TestTrue(TEXT("mise en garde, plus ancienne"), Again.Screen.Subtitle().Contains(TEXT("plus ancienne que la 1.10.0")));
+	Again.Play({ Down, Accept });
+	TestTrue(TEXT("confirmée"), Again.Game->Asked.Num() == 1 && Again.Game->Asked[0].EndsWith(TEXT("7 ancienne")));
 	return true;
 }
 

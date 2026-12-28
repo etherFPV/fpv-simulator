@@ -52,5 +52,6 @@
 	"aide.retour": "Back",
 	"aide.retour.detail": "go back",
 	"aide.retour.continue": "leave this screen, the work goes on",
-	"installer.ancienne": "Warning: version {version} is older than {recente}, already installed here. It may have flaws fixed since."
+	"installer.ancienne": "Warning: version {version} is older than {recente}, already installed here. It may have flaws fixed since.",
+	"en_cours.suite": "This cannot be cancelled: if you quit the game, it finishes first."
 }

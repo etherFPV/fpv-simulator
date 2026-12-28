@@ -13,7 +13,7 @@ enum class EDroneExtensionMaker : uint8 { Official, Community, Unknown };
 struct FDroneExtension
 {
 	FString Id, TitleFr, TitleEn, Author, Version, Backup, Problem;
-	/** Archive : version plus récente déjà installée ici, ou vide. Installer vaut alors confirmation : le joueur doit l'avoir lue. */
+	/** Archive : version plus récente déjà installée ici, ou vide. */
 	FString Newer;
 	/** Fichier de l'archive ; vide pour une extension installée. */
 	FString Archive;
@@ -42,7 +42,7 @@ class DRONESIM_API FDroneExtensions
 public:
 	/** Folder : données du joueur, celles des records. */
 	explicit FDroneExtensions(const FString& Folder) : Root(Folder / TEXT("extensions")), Drop(Folder / TEXT("a-installer")) {}
-	/** Attend la demande en cours. */
+	/** Attend la demande en cours, qui ne s'annule pas. */
 	~FDroneExtensions();
 
 	const FString& DropFolder() const { return Drop; }
@@ -50,7 +50,8 @@ public:
 
 	/** Une seule demande à la fois ; une autre est ignorée. */
 	void Read();
-	void Install(const FDroneExtension& Offer);
+	/** bOlderConfirmed : le joueur a lu que `Newer` est plus récente, et veut quand même celle-ci. Sinon, elle est refusée. */
+	void Install(const FDroneExtension& Offer, bool bOlderConfirmed);
 	void Remove(const FString& Id);
 	void Restore(const FString& Id);
 	/** Une seule fois par demande. */
