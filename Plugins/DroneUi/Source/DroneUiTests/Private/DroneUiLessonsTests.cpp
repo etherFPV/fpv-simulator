@@ -78,6 +78,10 @@ bool FDroneUiLessonsListTest::RunTest(const FString&)
 	S.Do({ Accept });
 	TestTrue(TEXT("sans appareil : dit, aucun vol"), S.Fake->Flights == 0 && M.Subtitle().Contains(TEXT("Branche une radio")));
 	S.Fake->FakeDevice = EDroneUiDevice::Radio;
+	S.Fake->FakeBetaflight = EDroneUiBetaflight::Missing;
+	S.Do({ Accept });
+	TestTrue(TEXT("sans Betaflight : dit, aucun vol"), S.Fake->Flights == 0 && M.Subtitle().Contains(TEXT("Betaflight manque")));
+	S.Fake->FakeBetaflight = EDroneUiBetaflight::Installed;
 	S.Do({ Accept });
 	TestTrue(TEXT("mais pas imposé"), S.Fake->FlownLesson == All[2].Id && M.Title() == All[2].Name);
 	S.Do({ Back });
@@ -85,11 +89,12 @@ bool FDroneUiLessonsListTest::RunTest(const FString&)
 
 	All[2].Problem = TEXT("fichier abîmé");
 	All[1].Note = TEXT("Progression abîmée");
+	All[1].Radio = { 1, 2, 2, false };
 	S.Tick();
 	S.Do({ Accept });
 	TestTrue(TEXT("refusée : raison dite, aucun vol"), S.Fake->Flights == 1 && M.Subtitle() == TEXT("fichier abîmé") && M.Rows()[2].Value == TEXT("refusée"));
 	S.Do({ Up });
-	TestTrue(TEXT("note du profil dite"), M.Note().Contains(TEXT("Progression abîmée")));
+	TestTrue(TEXT("note du profil dite"), M.Note().Contains(TEXT("Progression abîmée")) && M.Note().Contains(TEXT("Radio : 1/3")));
 	S.Do({ Back });
 	TestTrue(TEXT("retour à l'accueil, sur Leçons"), M.Screen() == EDroneUiScreen::Home && M.Selected() == 1);
 
@@ -154,6 +159,39 @@ bool FDroneUiLessonsFlightTest::RunTest(const FString&)
 	S.Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("Betaflight s'est arrêté") } } };
 	S.Tick();
 	TestTrue(TEXT("arrêt expliqué, dans la liste"), M.Screen() == EDroneUiScreen::Lessons && M.Subtitle().Contains(TEXT("Betaflight s'est arrêté")));
+	// Par le vrai écran, puis retour à la liste des leçons.
+	auto Told = [&]
+	{
+		S.Do({ Back });
+		auto Go = [&](const TCHAR* Entry)
+		{
+			while (M.Selected() > 0)
+			{
+				S.Do({ Up });
+			}
+			for (int32 i = 0; i + 1 < M.Rows().Num() && S.Label(M.Selected()) != Entry; ++i)
+			{
+				S.Do({ Down });
+			}
+			S.Do({ Accept });
+		};
+		Go(TEXT("Problèmes"));
+		TestTrue(TEXT("écran des problèmes"), M.Screen() == EDroneUiScreen::Problems);
+		const FString Flight = DroneUiLoadTexts(TEXT("fr")).Get(TEXT("probleme.vol"));
+		const bool bFound = M.Rows().ContainsByPredicate([&](const FDroneUiModel::FRow& Row) { return Row.Label == Flight; });
+		S.Do({ Back });
+		Go(TEXT("Leçons"));
+		return bFound;
+	};
+	TestTrue(TEXT("arrêt noté dans Problèmes"), Told());
+	S.Fake->Crash.Reset();
+	S.Do({ Accept });
+	S.Tick(200);
+	TestTrue(TEXT("reparti"), M.Screen() == EDroneUiScreen::Flight);
+	S.Pause();
+	S.Do({ Up, Accept });
+	TestTrue(TEXT("quitté"), M.Screen() == EDroneUiScreen::Lessons);
+	TestFalse(TEXT("oublié dès qu'un vol part"), Told());
 	return true;
 }
 

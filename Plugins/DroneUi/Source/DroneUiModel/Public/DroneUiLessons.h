@@ -27,6 +27,8 @@ public:
 	void Tick();
 
 	/** Change à chaque modification visible. */
+	/** Vrai si le dernier vol a fini par une panne, faux dès qu'un vol part ; vide avant. */
+	TOptional<bool> HasFailed() const { return Failed; }
 	uint32 Revision() const { return Changes; }
 	EDroneUiLessonScreen Screen() const { return Current; }
 	int32 Selected() const { return Chosen; }
@@ -76,5 +78,6 @@ private:
 	/** Ce que montrait la dernière image : une réponse arrive sans aucun geste. */
 	FString Seen;
 	bool bClosed = false;
+	TOptional<bool> Failed;
 	uint32 Changes = 0;
 };
