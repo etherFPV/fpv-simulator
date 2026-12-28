@@ -106,6 +106,10 @@ pub const DS_OUTCOME_MODE_CHANGED: u32 = 6;
 pub const DS_OUTCOME_DISARMED: u32 = 7;
 /// Météo ou dégâts changés : cet essai ne compte pas.
 pub const DS_OUTCOME_REFUSED: u32 = 8;
+/// Betaflight arrêté ou muet : cet essai ne compte pas.
+pub const DS_OUTCOME_BETAFLIGHT: u32 = 9;
+/// Calcul du vol impossible : cet essai ne compte pas.
+pub const DS_OUTCOME_UNSTABLE: u32 = 10;
 
 pub const DS_MODE_FREE: u32 = 0;
 pub const DS_MODE_RACE: u32 = 1;

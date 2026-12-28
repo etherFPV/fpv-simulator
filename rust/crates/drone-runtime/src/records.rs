@@ -135,8 +135,8 @@ pub fn best_times(
     Ok((all, notices.iter().map(ToString::to_string).collect()))
 }
 
-/// Progression d'un élève dans une leçon, sans session, et les notes du profil. Attend le disque ;
-/// un vol peut écrire dans le même profil.
+/// Progression d'un élève dans une leçon, sans session, et ses notes ; celles des records se lisent
+/// avec [`best_times`]. Attend le disque ; un vol peut écrire dans le même profil.
 pub fn progress(
     root: &Path,
     id: &str,
@@ -148,9 +148,9 @@ pub fn progress(
     if !Profile::exists(root, id)? {
         return Ok((Tries::default(), vec![]));
     }
-    let (profile, notices) = Profile::open(root, id)?;
-    let tries = profile.progress(lesson.id.as_str(), &lesson.rules_blake3(), name)?;
-    Ok((tries, notices.iter().map(ToString::to_string).collect()))
+    let (profile, _) = Profile::open(root, id)?;
+    let (tries, notice) = profile.progress(lesson.id.as_str(), &lesson.rules_blake3(), name)?;
+    Ok((tries, notice.iter().map(ToString::to_string).collect()))
 }
 
 /// Nom dans le profil.
@@ -220,6 +220,8 @@ enum Fact {
     Try {
         ok: bool,
         device: Device,
+        /// Appareil changé en route.
+        mixed: bool,
     },
 }
 
@@ -229,19 +231,21 @@ pub(crate) struct Tap {
     /// Un fait du tour a été perdu : plus rien jusqu'au prochain départ.
     lost: bool,
     whole: bool,
-    /// Appareil de tout l'essai en cours.
+    /// Appareil au début de l'essai en cours.
     device: Device,
+    /// Un autre a servi depuis.
+    mixed: bool,
 }
 
 impl Tap {
     /// Après chaque pas jugé par les règles.
     pub fn step(&mut self, sim: &Sim, referee: &Referee, pilot: &Pilot, events: &Events) {
-        if pilot.device != self.device {
-            self.device = Device::Other;
-        }
+        self.mixed |= pilot.device != self.device;
         for e in events {
             match e {
-                GameEvent::Lesson(LessonEvent::Step { index: 0 }) => self.device = pilot.device,
+                GameEvent::Lesson(LessonEvent::Step { index: 0 }) => {
+                    (self.device, self.mixed) = (pilot.device, false);
+                }
                 GameEvent::LapStart { at_ns } => {
                     (self.lost, self.whole) = (false, true);
                     self.send(Fact::Start {
@@ -282,11 +286,14 @@ impl Tap {
     pub fn tries(&mut self, events: &Events) {
         for e in events {
             if let GameEvent::Lesson(LessonEvent::TryEnd { outcome, .. }) = e
-                // Météo ou dégâts changés : l'élève lit que cet essai ne compte pas.
-                && *outcome != Outcome::Refused
+                // Sinon l'élève lit dans le conseil que cet essai ne compte pas.
+                && outcome.counts()
             {
-                let (ok, device) = (*outcome == Outcome::Success, self.device);
-                let _ = self.to.push(Fact::Try { ok, device });
+                let _ = self.to.push(Fact::Try {
+                    ok: *outcome == Outcome::Success,
+                    device: self.device,
+                    mixed: self.mixed,
+                });
             }
         }
     }
@@ -356,6 +363,7 @@ impl Records {
             lost: true,
             whole: false,
             device: Device::Other,
+            mixed: false,
         };
         Ok((records, tap))
     }
@@ -563,7 +571,11 @@ impl Keeper {
                 set,
                 whole,
             } => self.finish(&lap, three.as_ref(), &set, whole),
-            Fact::Try { ok, device } => self.keep_try(ok, device),
+            Fact::Try { mixed: true, .. } => {
+                let text = "Radio ou manette changée pendant l'essai : il n'est pas gardé";
+                lock(&self.shared.news).push(RecordNews::Note(text.into()));
+            }
+            Fact::Try { ok, device, .. } => self.keep_try(ok, device),
         }
     }
 
@@ -573,8 +585,13 @@ impl Keeper {
         };
         let (id, rules, device) = (l.id.as_str(), l.rules_blake3(), device_name(device));
         match profile.add_try(id, &rules, device, ok, l.needed, l.last) {
-            Ok(tries) => lock(&self.shared.news).push(RecordNews::Try(tries)),
-            // Au clavier, ou appareil changé pendant l'essai.
+            Ok((tries, notice)) => {
+                lock(&self.shared.news).push(RecordNews::Try(tries));
+                if let Some(n) = notice {
+                    self.note(n.to_string());
+                }
+            }
+            // Au clavier.
             Err(ProfileError::Refused(_)) => {}
             Err(e) => self.note(format!("Essai non enregistré : {e}")),
         }
@@ -733,7 +750,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::game::apply;
     use crate::game::tests::{drone, lesson_setup, setup, still_sim};
-    use crate::{GameSetup, SimCommand, TickInput};
+    use crate::{GameSetup, Phase, SimCommand, TickInput};
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
     use std::fs;
@@ -990,13 +1007,42 @@ pub(crate) mod tests {
             f.order(weather(BREEZE, 5, 1.0));
             f.order(SimCommand::Weather(None));
         };
-        for spoil in [swap, wind] {
+        // Betaflight relancé, ou muet quand l'élève recommence, même en pause ; calcul impossible.
+        let relaunched: fn(&mut Loop) = |f| f.order(SimCommand::Restarted);
+        let silent: fn(&mut Loop) = |f| {
+            for _ in 0..200 {
+                f.sim.advance(&TickInput {
+                    motors: None,
+                    rc: Some([1000; 16]),
+                    estimated_tilt: None,
+                });
+            }
+            assert_eq!(f.sim.phase(), Phase::Frozen);
+            f.order(SimCommand::Pause(true));
+            f.order(SimCommand::Reset);
+        };
+        let unstable: fn(&mut Loop) = |f| {
+            let mut s = *f.sim.state();
+            s.angular_momentum = DVec3::NAN;
+            f.sim.set_state(s);
+            f.fly(1, 5.0);
+        };
+        let mut total = 0;
+        for (spoil, end, said) in [
+            (swap, Outcome::Success, 1),
+            (wind, Outcome::Refused, 0),
+            (relaunched, Outcome::Betaflight, 0),
+            (silent, Outcome::Betaflight, 0),
+            (unstable, Outcome::Unstable, 0),
+        ] {
             let (ends, news) = four_tries(&root, Device::Gamepad, spoil);
-            let count = (ends.len(), kept(&news).len(), notes(&news).len());
-            assert_eq!(count, (4, 3, 0));
+            assert_eq!((ends[2], notes(&news).len()), (end, said));
+            // Seul l'essai gâché manque.
+            total += ends.len() - 1;
+            assert_eq!(kept(&news).len(), ends.len() - 1, "{ends:?}");
         }
         assert_eq!(read(Device::Radio), radio);
-        assert_eq!(read(Device::Gamepad).total, 6);
+        assert_eq!(read(Device::Gamepad).total as usize, total);
         // Au clavier, rien.
         let (ends, news) = four_tries(&root, Device::Other, |_| {});
         assert!(!ends.is_empty() && news.is_empty(), "{news:?}");

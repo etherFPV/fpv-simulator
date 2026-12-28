@@ -1,6 +1,6 @@
 //! Progression d'un élève : ses derniers essais d'une leçon. Rien ici ne touche aux records.
 use crate::record::{Damage, seal, unseal};
-use crate::{GAMEPAD, Profile, ProfileError, RADIO, load};
+use crate::{GAMEPAD, Loaded, Notice, Profile, ProfileError, RADIO, load};
 use doc_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -50,28 +50,40 @@ impl Page {
     }
 }
 
+/// À dire à l'élève quand la dernière page n'est pas bonne.
+fn notice(found: &Loaded<Page>, lesson: &str) -> Option<Notice> {
+    let lost = found.sheet.is_none();
+    let bad = !found.damaged.is_empty() || (lost && found.head > 0);
+    bad.then(|| Notice::Progress {
+        lesson: lesson.into(),
+        lost,
+    })
+}
+
 impl Profile {
     /// Essais gardés ; aucun si les règles de la leçon ont changé depuis. `device` : [`RADIO`] ou
-    /// [`GAMEPAD`]. Ne crée rien.
+    /// [`GAMEPAD`]. La note dit qu'une page est abîmée. Ne crée rien.
     pub fn progress(
         &self,
         lesson: &str,
         rules_blake3: &str,
         device: &str,
-    ) -> Result<Tries, ProfileError> {
+    ) -> Result<(Tries, Option<Notice>), ProfileError> {
         if let Err(e) = fs::symlink_metadata(&self.progress) {
             return match e.kind() {
-                ErrorKind::NotFound => Ok(Tries::default()),
+                ErrorKind::NotFound => Ok((Tries::default(), None)),
                 _ => Err(ProfileError::Io(self.progress.clone(), e)),
             };
         }
         let store = Store::open_even_published(&self.progress)?;
         let page = Page::new(lesson, rules_blake3, device);
         let found = load(&store, &page.key(), Page::from_bytes)?;
-        Ok(found.sheet.unwrap_or(page).tries)
+        let notice = notice(&found, lesson);
+        Ok((found.sheet.unwrap_or(page).tries, notice))
     }
 
-    /// Ajoute un essai. Leçon terminée : `needed` réussites sur les `last` derniers.
+    /// Ajoute un essai. Leçon terminée : `needed` réussites sur les `last` derniers. Une page abîmée
+    /// reste sur le disque, une saine la suit, et la note le dit.
     pub fn add_try(
         &mut self,
         lesson: &str,
@@ -80,7 +92,7 @@ impl Profile {
         ok: bool,
         needed: u8,
         last: u8,
-    ) -> Result<Tries, ProfileError> {
+    ) -> Result<(Tries, Option<Notice>), ProfileError> {
         if device != RADIO && device != GAMEPAD {
             return Err(ProfileError::Refused("ni radio, ni manette"));
         }
@@ -89,6 +101,7 @@ impl Profile {
             let page = Page::new(lesson, rules_blake3, device);
             let key = page.key();
             let found = load(&store, &key, Page::from_bytes)?;
+            let notice = notice(&found, lesson);
             let mut page = found.sheet.unwrap_or(page);
             let t = &mut page.tries;
             t.last.push(ok);
@@ -104,7 +117,7 @@ impl Profile {
                 head => store.commit(&key, head, &bytes, "essai"),
             };
             match written {
-                Ok(_) => return Ok(page.tries),
+                Ok(_) => return Ok((page.tries, notice)),
                 // Un autre jeu vient d'écrire : ajouter après lui.
                 Err(StoreError::Conflict { .. } | StoreError::Exists(_)) => {}
                 Err(e) => return Err(e.into()),

@@ -7,7 +7,7 @@ use drone_course::Course;
 use drone_params::DroneParams;
 use drone_rules::{
     Body, Events, Game, GameError, GameEvent, GameView, Lesson, Mode, Pilot, Reasons, Request,
-    Tick, Zone,
+    Return, Tick, Zone,
 };
 use glam::DVec3;
 use std::sync::Arc;
@@ -134,7 +134,7 @@ impl Referee {
         out: &mut Events,
     ) -> Option<Request> {
         if done.unstable {
-            self.respawned(sim, out);
+            self.respawned(sim, Return::Unstable, out);
             return None;
         }
         let flying = sim.phase() == Phase::Flying;
@@ -152,9 +152,9 @@ impl Referee {
         out.extend(self.game.lesson_event().map(GameEvent::Lesson));
     }
 
-    fn respawned(&mut self, sim: &Sim, out: &mut Events) {
+    fn respawned(&mut self, sim: &Sim, why: Return, out: &mut Events) {
         let mut respawn = Events::new();
-        self.game.respawned(&mut respawn);
+        self.game.respawned(why, &mut respawn);
         // La fin de l'essai interrompu, puis le retour au départ.
         self.taught(out);
         out.extend(respawn);
@@ -197,17 +197,21 @@ impl Referee {
 
 /// Suit une demande et prévient les règles.
 pub(crate) fn apply(sim: &mut Sim, referee: Option<&mut Referee>, c: SimCommand, out: &mut Events) {
-    let respawn = matches!(c, SimCommand::Reset | SimCommand::Restarted);
+    let respawn = match c {
+        SimCommand::Restarted => Some(Return::Betaflight),
+        SimCommand::Reset if sim.is_frozen() => Some(Return::Betaflight),
+        SimCommand::Reset => Some(Return::Asked),
+        _ => None,
+    };
     let changes = matches!(c, SimCommand::Environment(_) | SimCommand::Weather(_));
     let accepted = changes && !sim.maybe_armed();
     sim.apply(c);
-    match referee {
-        Some(r) if respawn => r.respawned(sim, out),
-        Some(r) if accepted => {
-            r.judge(sim);
-            r.taught(out);
-        }
-        _ => {}
+    let Some(r) = referee else { return };
+    if let Some(why) = respawn {
+        r.respawned(sim, why, out);
+    } else if accepted {
+        r.judge(sim);
+        r.taught(out);
     }
 }
 
@@ -267,14 +271,16 @@ pub(crate) mod tests {
     /// `record` : pas où commence le journal.
     fn fly(name: &str, with_game: bool, record: u32) -> (Told, Checkpoint, Vec<u8>) {
         let game = with_game.then(setup);
-        fly_with(name, game, &[11_000], Some(11_500), record)
+        fly_with(name, game, &[11_000], &[], Some(11_500), record)
     }
 
-    /// `resets` : retours au départ, suivis d'une seconde désarmé. `wind` : pas où la brise arrive.
+    /// `resets` : retours au départ, suivis d'une seconde désarmé ; ceux de `crashes` par une relance de
+    /// Betaflight. `wind` : pas où la brise arrive.
     fn fly_with(
         name: &str,
         game: Option<GameSetup>,
         resets: &[u32],
+        crashes: &[u32],
         wind: Option<u32>,
         record: u32,
     ) -> (Told, Checkpoint, Vec<u8>) {
@@ -317,6 +323,7 @@ pub(crate) mod tests {
             let command = match k {
                 4_000 => Some(SimCommand::Pause(true)),
                 4_700 => Some(SimCommand::Pause(false)),
+                _ if crashes.contains(&k) => Some(SimCommand::Restarted),
                 _ if resets.contains(&k) => Some(SimCommand::Reset),
                 _ if wind == Some(k) => Some(SimCommand::Weather(Some(breeze.clone()))),
                 _ => None,
@@ -521,7 +528,7 @@ last = 1
 
     #[test]
     fn the_replay_teaches_the_same_lesson_at_the_same_step() {
-        let (told, _, bytes) = fly_with("lecon", Some(lesson_setup()), &TRIES, None, 0);
+        let (told, _, bytes) = fly_with("lecon", Some(lesson_setup()), &TRIES, &[], None, 0);
         let all = ends(&told);
         println!("{all:?}");
         assert!(all.iter().any(|e| e.0 == Outcome::Success), "{all:?}");
@@ -536,7 +543,10 @@ last = 1
     fn a_journal_begun_after_some_tries_never_gives_another_advice() {
         for record in [3_700, 4_000, 5_500] {
             let name = format!("lecon-{record}");
-            let (told, _, bytes) = fly_with(&name, Some(lesson_setup()), &TRIES, None, record);
+            // Une panne ne compte dans aucun conseil : elle ne rapproche pas du premier conseil sûr.
+            let crash = [7_300, 9_300, 11_300]; // en plein essai
+            let setup = Some(lesson_setup());
+            let (told, _, bytes) = fly_with(&name, setup, &TRIES, &crash, None, record);
             let again = replay(&bytes);
             assert!(
                 again.iter().all(|e| told.contains(e)),
@@ -545,6 +555,8 @@ last = 1
             let (before, after) = (ends(&told), ends(&again));
             assert!(!after.is_empty() && after.len() + 4 <= before.len());
             assert!(before.ends_with(&after));
+            let failures = before.iter().filter(|e| e.0 == Outcome::Betaflight);
+            assert_eq!(failures.count(), 3, "{before:?}");
         }
     }
 

@@ -56,7 +56,7 @@ pub fn count(t: &Tries) -> DsProgress {
     }
 }
 
-/// La progression, et les notes du profil.
+/// La progression, et ses notes.
 pub fn lesson(
     catalog: &DsCatalog,
     root: &Path,
