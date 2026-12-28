@@ -36,7 +36,7 @@
 | Chute à plat, hélices arrêtées | 21 m/s | 3,7 m/s |
 | Vitesse atteinte à 15° d'inclinaison | 6,3 m/s | 1,1 m/s |
 
-**Drone adapté** : celui de la conception, soit le 5 pouces avec un **préréglage** accepté par le pilote : `motor_idle = 300`, `throttle_limit_type = SCALE`, `throttle_limit_percent = 25` (le minimum de Betaflight), et `imu_dcm_kp = 500`. Pas de nouvelle fiche.
+**Drone adapté** : celui de la conception, soit le 5 pouces avec un **préréglage** accepté par le pilote : `motor_idle = 300`, `throttle_limit_type = SCALE`, `throttle_limit_percent = 25` (le minimum de Betaflight), et `imu_dcm_kp = 350` (500 au départ, refusé en vol : tâche 4). Pas de nouvelle fiche.
 
 **Principal risque : la marge basse des moteurs.** En stationnaire, Betaflight ne peut les baisser que de 5,0 à 3,0 %. Le stationnaire tombe à 13 % du manche des gaz.
 
@@ -52,7 +52,7 @@
 |---|---|---|---|
 | 2500 (usine) | **6,7°** | 6,8° | 0,2° |
 | 1000 | 3,2° | 3,5° | 0,5° |
-| **500, retenu** | 1,8° | 2,1° | 1,1° |
+| 500, premier jeu, refusé en vol | 1,8° | 2,1° | 1,1° |
 | 250 (Mars) | 0,9° | 1,2° | 1,9° |
 
 Ce calcul simple, avec la coupure à 1,1 g, redonne à peu près Mars : 9,6° d'écart à la valeur d'usine pour 11 volés. Il ne remplace pas le vol. Il donne aussi 5,5° **sur Terre** à la valeur d'usine.
@@ -136,7 +136,7 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 | Contre-épreuve : `imu_dcm_kp` d'usine | écart à 15° au-delà de 3° ; sinon le calcul ci-dessus est faux, et la ligne sort du préréglage |
 
 - [ ] Commit des critères, puis vols : `drone-headless monde --monde titan.toml --drone 5inch-6s/physics.toml --reglages titan-5inch/betaflight.txt`, puis `--partie descente` et `--partie ralenti`, nouvelles ; le vent par `meteo --monde … --meteo titan-vent.toml --secondes 60`.
-- [ ] Dérive : programme modifié, non livré, comme pour Mars : 0,05 °/s en roulis, et 120 s sur place avant la consigne.
+- [x] Dérive : programme modifié, non livré, comme pour Mars : 0,05 °/s en roulis, et 120 s sur place avant la consigne.
 - [ ] Vent essayé **dès le premier jeu de réglages**, pas à la fin.
 - [ ] Trois jeux de réglages au plus. Tous les vols sont rapportés, réussis ou non.
 - [ ] Un vol dont Betaflight reste muet plus de 20 ms se refait, et cela s'écrit.
@@ -151,8 +151,26 @@ Si le vent échoue mais que `soft_pilot_holds_in_wind` réussit, la cause est du
 
 En chemin, l'essai a montré un défaut du pilote d'essai : sa correction de hauteur, en gaz bruts, faisait osciller le 5 pouces à 10 m/s. Elle est maintenant en m/s², et ne s'accumule qu'à moins de 1 m du but.
 
+**Résultats Titan (28/12)**, essais commités (ddf7c76) avant le premier vol, vrai Betaflight, graines 1, 2 et 3 sauf mention :
+
+| | Premier jeu, 500 | Deuxième jeu, **350** |
+|---|---|---|
+| Stationnaire de 30 s | réussi : 0,00 m de côté, 0,35 m en hauteur | à revoler |
+| 15° sans dérive | réussi : 2,1° | à revoler |
+| 15° avec dérive de +0,05 °/s | réussi : 2,3° au plus | à revoler |
+| 15° avec dérive de **−0,05 °/s** | **échec** : 3,0, 3,0 et 3,1° | réussi de justesse : 2,9° les trois fois |
+| Descente gaz en bas | réussi : 3,0 m/s, droit | à revoler |
+| Pose, réapparition | réussi | à revoler |
+| Vent, 60 s | réussi : 1,0 à 1,2 m, jusqu'à 52° d'inclinaison | à revoler |
+
+- **500 n'est pas gardé** : la condition de la décision 54 n'est pas tenue. Le premier signe essayé aidait la consigne à droite (1,1°) et cachait l'échec ; la consigne est jugée dans le pire des deux signes.
+- Contre-épreuves (un vol chacune) : ralenti d'usine, monté de 8,5 à 16,5 m gaz en bas ; `imu_dcm_kp` d'usine, 7,6° d'écart pour 6,7 calculés.
+- Le premier essai de descente est parti de 7,2 m au lieu de 20 : l'attente était trop courte. Essai corrigé et revolé, critère inchangé.
+- Marge faible à 350. Une dérive plus forte que 0,05 °/s sortirait des 3°.
+- **Mars** : à 250, un seul signe de dérive paraît avoir été essayé. L'autre reste à voler.
+
 ### Tâche 5 : vol sur la Lune et retour sur Mars
-- [ ] `monde --monde lune.toml --partie sol` : armé, plus de 1 000 rad/s, monté de moins de 1 cm (critère existant).
+- [x] `monde --monde lune.toml --partie sol` : armé, plus de 1 000 rad/s, monté de moins de 1 cm (critère existant). Réussi : 4 908 rad/s, monté de 0,0000 m.
 - [x] Mars, vent : `mars-vent.toml` revolé une fois par graine 1, 2 et 3 avec `HoldSoftInWind`, critère de 3 m inchangé. **Réussi (28/12)** : 1,1, 1,0 et 1,6 m au plus en 30 s, armé, 19 à 23° d'inclinaison. Résultat ajouté au plan de Mars, réussi ou non ; aucun réglage du drone martien ici.
 - [ ] `scripts/verifier.sh complet`. **Relecture 2.**
 
