@@ -4,18 +4,18 @@
     "content_id": "etherfpv.base/arene-duel",
     "version": "1.0.0",
     "name": "Arène du duel",
-    "build_id": "b_20a6d5958b2a9651ee5426f100869bde",
+    "build_id": "b_cab24d263153b226be34ac184d808b55",
     "quality": "final",
     "engine": "1.2.0",
     "profile": "standard",
     "seed": 1
   },
-  "map_hash": "b3:a1f54817f6e0758e5b9a1122e83170429e9a2e334fa6d394383ba64d227d3140",
+  "map_hash": "b3:4e4a72a67a392e2393087418887c8f1762e74ccbf56c77812cb20f96c3d90111",
   "files": {
     "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
     "course.json": "b3:15b5743c77407c556f0185b23505e8adf01a7ce56aa02fea408c2d39f8672198",
-    "decor.dscol": "b3:1f675f05427b451abecf866764c04b06343de43c32800ac72fb703dc3e0d8e74",
+    "decor.dscol": "b3:25beaa0bfd5ab5fc19ac0148e567ed7fb2471ff890881c266f786982bc275fb6",
     "objects.json": "b3:db480d12cdc68aca46406a5ccce3d42f6da99e980293b6be90ad7096beabe817",
-    "validation.json": "b3:7e38e6e1caacc50923c4bb4081b712c1a94056bc9c4d4693a99975b64d603b61"
+    "validation.json": "b3:f0ac51e7a01cad4fb8951764a4926acac61d72acfa464fb0af604fb24bcf6627"
   }
 }

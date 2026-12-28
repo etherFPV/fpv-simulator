@@ -747,7 +747,7 @@ fn base_is_intact() {
         ("piece", "map", "Première pièce", "First room",
             "f31f4cbbb0ca702eeb7d7e90bd8d89b31627e22255629229e3a520f43f9abfde"),
         ("arene-duel", "map", "Arène du duel", "Duel arena",
-            "a1f54817f6e0758e5b9a1122e83170429e9a2e334fa6d394383ba64d227d3140"),
+            "4e4a72a67a392e2393087418887c8f1762e74ccbf56c77812cb20f96c3d90111"),
         ("calme", "weather", "Calme", "Calm",
             "c13711b1e6603af27f51f7bf1feb5475a4d789b094ce25e1018b5a29dc5e3567"),
         ("brise", "weather", "Brise", "Breeze",

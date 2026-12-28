@@ -250,10 +250,24 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 - **Décidé par l'utilisateur, 28/12 (décision 81)** : le critère devient 2 à 9 touches. Les séries d'avant gardent leur résultat : ces quatre duels étaient hors du critère d'alors.
 - La série ci-dessus ne compte plus : elle date d'avant l'arbitre à chaque pas et d'avant le béton et le filet de l'arène. À refaire.
 
+**Série qui compte**, vingt duels moyens, 28/12, code d2be5f7 (arbitre à chaque pas), arène en béton et filet, empreinte `b3:4e4a72a67a39…`, graines 1 à 20 :
+
+| Mesure | Résultat |
+|---|---|
+| Touches par duel | 5 à 9 : **critère de 2 à 9 tenu** ; trois duels à 9 |
+| Part du meilleur camp | 77 touches sur 145, **53 %, pour 65 permis : tenu** |
+| Duels finis, victoires | 20 sur 20 ; 12 à 8 |
+| Durée de partie | 22 à 97 s, 33 s une fois sur deux |
+| Avant la première image de l'autre | 7,3 s une fois sur deux ; 24 et 53 s au pire |
+| Touche subie par l'autre programme | 14 ms au plus, pour 20 permis |
+| Chocs de plus de 2 m/s | un, à 2,9 m/s |
+| Silences de Betaflight | un dans chacun des duels 18, 19 et 20, pendant des compilations sur la même machine ; les trois duels sont comptés |
+
 **Délai d'une touche** : 24 ms vus à la relecture, machine au repos, pour 20 permis. Seuil inchangé ; à mesurer de nouveau, avec le délai médian.
 
 ## Lot J : duel jouable (`drone-cabi`, `Plugins/`)
-- [ ] API, prochain numéro libre : lancer le duel, état des deux places, jauges, événements. Unreal ne calcule aucun angle.
+- [x] API C 26 : `load_mode` d'un duel, `add_opponent` avec son cône, `get_duel` (deux places, jauges, stands, direction du tir, résultat), événement 20. Unreal ne calcule aucun angle. Caméra à l'inclinaison du mode dans `get_vehicle`. Un duel impossible, ou un adversaire qui ne démarre pas, est dit en une phrase et le vol continue. Essai C avec le vrai Betaflight ; neuf règles cassées, neuf vues échouer.
+- [x] Contenu de base 1.7.0 : arène et mode `duel-ordinateur`.
 - [ ] Image : réticule central, jauge autour, contour de l'adversaire **seulement** s'il est visible, direction du tir pendant 1 s, quatre hélices « bridées », stands, temps, score. Couleur **et** forme.
 - [ ] Caméra à l'inclinaison du mode ; même valeur que l'arbitre, vérifiée par une image : la cible au centre est à 0,5° près sur l'axe.
 - [ ] Menu : niveau, cône, réglage des chocs (« Réaliste » par défaut). Raison claire si le duel est indisponible.

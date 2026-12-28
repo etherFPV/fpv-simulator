@@ -295,15 +295,15 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/maps/arene-duel/1.0.0.dsmap/decor.dscol"
-bytes = 6384
-blake3 = "b3:1f675f05427b451abecf866764c04b06343de43c32800ac72fb703dc3e0d8e74"
+bytes = 9264
+blake3 = "b3:25beaa0bfd5ab5fc19ac0148e567ed7fb2471ff890881c266f786982bc275fb6"
 origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/duel/arene.json"
 license = "CC-BY-4.0"
 
 [[file]]
 path = "data/maps/arene-duel/1.0.0.dsmap/manifest.json"
 bytes = 842
-blake3 = "b3:44bd8ab2429eb6d8eacb6d94ca74499ce1de49a59b5a4c6fd5b6d1004077c973"
+blake3 = "b3:d3ba9a5e5cb9d813bba00a5a8c88e6564c6eb00830a320cd40eea66aa4bce3e3"
 origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/duel/arene.json"
 license = "CC-BY-4.0"
 
@@ -317,7 +317,7 @@ license = "CC-BY-4.0"
 [[file]]
 path = "data/maps/arene-duel/1.0.0.dsmap/validation.json"
 bytes = 682
-blake3 = "b3:7e38e6e1caacc50923c4bb4081b712c1a94056bc9c4d4693a99975b64d603b61"
+blake3 = "b3:f0ac51e7a01cad4fb8951764a4926acac61d72acfa464fb0af604fb24bcf6627"
 origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/duel/arene.json"
 license = "CC-BY-4.0"
 
