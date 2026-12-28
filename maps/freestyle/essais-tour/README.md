@@ -22,7 +22,7 @@ L'ancien pilote volait en mode Angle, limité à 60°. À 100 %, le tracé deman
 | b, `reference-5inch-6s` | 1 | 3 sur 3 | 38,4 s | 0,47 à 0,63 m |
 
 ## Limite connue : le trou de dalle
-Le contrôle accepte ce passage, et le pilote d'essai le rate parfois : 1 vol sur 30 à 100 % avec le 5 pouces, tracé a, choc sur `usine/e1/t4_1/dalle` à 4,8 m/s. D'autres réglages de ce pilote y ont aussi touché, jusqu'à 3 fois sur 12. L'écart au tracé dépasse souvent la marge contrôlée, 0,4 m en profil expert.
+Le contrôle accepte ce passage, et le pilote d'essai le rate parfois : 4 vols sur 60 à 100 % avec le 5 pouces, relecture indépendante comprise. Tracé a : `usine/e1/t4_1/dalle` à 4,8 m/s, puis 1 vol sur 6 à la relecture. Tracé b, celui de la carte livrée : 2 vols sur 24, `usine/e1/t4_2/dalle` à 3,0 et 4,6 m/s. D'autres réglages de ce pilote y ont aussi touché, jusqu'à 3 fois sur 12. L'écart au tracé dépasse souvent la marge contrôlée, 0,4 m en profil expert.
 
 Avant le trou, la poussée demandée passe vers le bas, 0,5 g, en tournant de 145° en un dixième de seconde ; une demi-seconde après, il faut 3,3 g vers le haut. Le contrôle suppose que la poussée se retourne aussitôt ; un vrai drone doit pivoter de 180°, et ses moteurs poussent pendant ce temps.
 
