@@ -15,6 +15,11 @@
   ],
   "course": {"laps": 0, "target_lap_s": 60, "v_max_mps": 18, "start": {"xy_m": [36, 65], "yaw_deg": 0}, "elements": [], "passes": [], "finish": 0},
   "overrides": [
+    {"id": "grand-trou-01", "op": "remove", "target": "usine/e1/t4_2/dalle", "expect": "b3:a85e6dad49dc88b7cd8835a14f861155"},
+    {"id": "grand-trou-02", "op": "remove", "target": "usine/e1/t4_3/dalle", "expect": "b3:9395b7f78cfb9f30bb5aeb98141b0f7e"},
+    {"id": "grand-trou-03", "op": "remove", "target": "usine/e1/conduite2/tuyau12", "expect": "b3:19959c9cae6988204e6e2b92e24349c4"},
+    {"id": "grand-trou-04", "op": "remove", "target": "usine/e1/conduite2/tuyau13", "expect": "b3:eee9033d6f4bd647b7ccbdb818c16025"},
+    {"id": "grand-trou-05", "op": "remove", "target": "usine/e1/conduite2/tuyau14", "expect": "b3:34971ef5389163556bc1471c31c672a0"},
     {"id": "moignon-01", "op": "replace", "target": "usine/e5/p0_0", "expect": "b3:da626f66e55eabe4ebe0dc9793fbbfab", "size_m": [0.4, 0.4, 1.2]},
     {"id": "moignon-02", "op": "replace", "target": "usine/e5/p1_0", "expect": "b3:d82343a81c960449fa676030ef2050ac", "size_m": [0.4, 0.4, 0.6]},
     {"id": "moignon-03", "op": "replace", "target": "usine/e5/p4_5", "expect": "b3:4bdab856ae04217a0f44e64936b43ef4", "size_m": [0.4, 0.4, 1.0]},
