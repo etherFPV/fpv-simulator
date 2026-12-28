@@ -109,15 +109,15 @@ Clé d'essai jetable : `RunUAT.sh CryptoKeys -project=… -updatesigningkey`. **
 ## Tâche 5 : `GameFile`
 Fichiers : `DroneSimLibrary.h`, `DroneSimModule.cpp`, `DroneSimSubsystem.cpp`, `DroneSimTests.cpp`.
 - [x] Refaire la recherche des chemins et compléter le tableau : `grep -rnE 'ProjectDir|InProject|/Engine/|/Game/|GetBaseDir' Plugins`.
-- [ ] Essai Unreal `Chemins` : dans l'éditeur, les trois chemins du dépôt sont ceux d'aujourd'hui et existent.
-- [ ] Message d'erreur du paquet : « Fichier du jeu absent : … », sans parler de `scripts/unreal.sh`.
+- [x] Essai Unreal `Chemins` : dans l'éditeur, les trois chemins du dépôt sont ceux d'aujourd'hui et existent.
+- [x] Message d'erreur du paquet : « Fichier du jeu absent : … », sans parler de `scripts/unreal.sh`.
 - [ ] `scripts/unreal.sh essai`, `essai-base`, `essai-menus` : réussis, comme avant.
 
 ## Tâche 6 : aucune option d'essai dans le programme Shipping
 Remplace « bilan lisible en Shipping » (`-DroneBilan`), abandonné : ce serait une option d'essai de plus dans le jeu livré.
 - [x] `DroneTestOptions.h` : `DRONE_TEST_FLAG` et `DRONE_TEST_VALUE` pour les options d'essai. En Shipping, leur nom n'est pas compilé. Restent les options du joueur : `-DroneCarte=`, `-DroneModele=`, `-DroneMeteo=`, `-DroneMode=`, et l'affichage `-DroneUiJour`, `-DroneUiLangue=`, `-DroneUiTexte=`.
 - [x] `controler-paquet.sh` lit la liste des options dans le code et les cherche dans le programme ; il échoue s'il ne sait pas lire ses textes.
-- [ ] Vu sur un vrai programme Shipping.
+- [x] Vu sur un vrai programme Shipping : aucune des options d'essai ; seules restent celles du joueur.
 
 ## Tâche 7 : ce que Unreal emporte
 Fichiers : `DroneSim.Build.cs`, `DroneUi.Build.cs`, `DroneSimul.uproject`.
@@ -167,11 +167,11 @@ Fichier : `scripts/controler-paquet.sh <dossier>`, lancé à la fin de `empaquet
 ## Tâche 11 : le jeu empaqueté vole et finit un parcours
 Les vols automatiques se font avec le paquet `Development`, même contenu et mêmes chemins, bilan au journal. Le paquet Shipping, sans option d'essai, est contrôlé au démarrage et au menu.
 Fichier : `scripts/empaqueter.sh essai`. Paquet déplacé hors du dépôt, en lecture seule, `HOME` vide, `isoler.sh`, son factice, délai de 300 s.
-- [ ] Essai `paquet-parcours` : `-DroneDemo -DroneModele=whoop-65-1s -DroneCarte=etherfpv.base/piece`. Attendu : `DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0`, comme dans l'éditeur, et clarté de l'image entre 0,1 et 0,8. Échoue si `extensions/` manque.
-- [ ] Essai `paquet-bando` : carte `bando` ; au moins une ligne `DRONESIM_MODELE`, écart sous 5 cm. Prouve que les décors sont dans le paquet. Échoue si `/Game/Decor` n'est pas préparé.
-- [ ] Essai `paquet-menu` : lancé sans option, une image du menu avec la police et les textes français ; comparée à l'œil à celle de l'éditeur.
-- [ ] Essai `paquet-sans-betaflight` : programme retiré, refus expliqué, pas de plantage.
-- [ ] Après chaque essai : aucun Betaflight ne tourne, et rien n'est écrit dans le dossier du jeu.
+Essai : `scripts/essai-paquet.sh JEU`, jeu copié hors du dépôt, en lecture seule, dossier personnel vide, réseau isolé, écran virtuel.
+- [x] Shipping, par la manette virtuelle : menu, autre drone choisi, vol en contre-la-montre, pause. Les choix sont relus dans le dossier du joueur ; le dossier du jeu ne change pas ; aucun Betaflight ne reste.
+- [x] Shipping sans Betaflight, sans contenu, sans simulateur : aucun vol, et le menu dit ce qui manque et quoi faire (textes relus sur les images).
+- [ ] Development : pièce (2 portiques, 4 traversées, 0 choc), bando et ses décors, deux tours classés.
+- [ ] Records dans le dossier du joueur : attend que le jeu utilise l'API C des records.
 - [ ] Mesurer sur machine calme : images par seconde (`-DroneRendu`) face à l'éditeur, première image, taille, durées. Remplacer les estimations ci-dessous.
 
 ## Tâche 12 : finir
