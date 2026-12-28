@@ -159,7 +159,7 @@ fn run(mut desk: Desk, shared: &Shared, orders: &Receiver<Order>) {
         let wanted = desk.using.as_ref().map(|u| &u.calibration);
         if reading.as_ref().map(|(c, _)| c) != wanted {
             // L'ancien rend l'appareil avant que le nouveau ne le prenne.
-            reading = None;
+            drop(reading.take());
             reading = wanted.and_then(|c| Some((c.clone(), RadioThread::spawn(c.clone()).ok()?)));
         }
         let status = reading.as_ref().map(|(_, r)| r.status());
