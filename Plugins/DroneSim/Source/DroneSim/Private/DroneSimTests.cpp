@@ -26,6 +26,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
@@ -858,7 +859,10 @@ bool FDroneSimFallTest::RunTest(const FString&)
 		}).Num();
 	};
 	TestEqual(TEXT("sec avant la pluie"), CountWet(), 0);
-	const int32 Wetted = Map->WetGround();
+	const int32 Wetted = Map->WetGround(Roofs);
+	FLinearColor Place;
+	const UTexture2D* Heights = Roofs.Draw(Place);
+	TestTrue(TEXT("toits donnés au sol"), Heights && Heights->GetSizeX() == Place.B && Heights->GetSizeY() == Place.A && Place.B > 10);
 	TestEqual(TEXT("le sol seul est mouillé"), CountWet(), Wetted);
 	const TCHAR* Soil = TEXT("/Game/Decor/MI_Sol");
 	float Unused = 0;

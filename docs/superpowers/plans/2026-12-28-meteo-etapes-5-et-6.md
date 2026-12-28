@@ -396,7 +396,7 @@ La lecture du champ seule doit rester sous **1 µs au p99 pour cinq points**. Au
 - Aucune lentille de caméra n'existe dans le code : les gouttes sont un passage à part, sans déformation d'objectif.
 - L'anneau propose aussi « couvert » : la pluie sous un ciel bleu surprend. La météo ne force pas l'ambiance choisie.
 - Réglages : une ligne « Pluie, neige » dans Réglages, Image, à quatre valeurs (masquée, dans l'air, sans gouttes, complète) : l'écran ne tient pas une ligne par effet. Un par un, pour mesurer : `DroneSim.Pluie`, `DroneSim.Gouttes`, `DroneSim.SolMouille` et `DroneSim.Nuit` dans la console.
-- Sol mouillé : plus sombre et plus lisse, le sol seulement. Limite : il est mouillé sous les toits aussi. Exposition, lune, ciel et lueur de nuit : valeurs supposées, jamais vues à l'écran.
+- Sol mouillé : plus sombre et plus lisse, le sol seulement, et sec sous les toits : la matière lit les hauteurs qui arrêtent déjà la pluie. Sous les arbres, il est mouillé. Exposition, lune, ciel et lueur de nuit : valeurs supposées, jamais vues à l'écran.
 - `scripts/decors.sh` est à relancer : sans `M_Pluie`, `M_Gouttes`, `M_Portique` et `M_CielNuit`, rien ne s'affiche.
 - La lumière des portiques à 30 m et la clarté du sol restent à mesurer sur des captures : aucun essai automatique ne le fait.
 

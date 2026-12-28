@@ -1,10 +1,16 @@
 """Crée les matériaux des cartes dans /Game/Decor. Lancé dans Unreal par scripts/decors.sh."""
+import ast
+import glob
+import hashlib
+import json
 import os
 
 import unreal
 
 DOSSIER = "/Game/Decor"
 SOURCE = os.environ["DRONE_DECORS"]
+# Ce qui est déjà importé, et avec quoi : voir `une_fois`. Hors du dépôt, à côté des décors.
+JOURNAL = os.path.join(SOURCE, "../../Content/Decor/imports.json")
 # Images prises chez Poly Haven, voir decors.liste.
 IMAGES = ("Beton", "Mur", "Enduit", "Crepi", "Brique", "Sol", "Pre", "Ecorce", "Feuilles", "Mousse")
 # Deux images mêlées par taches : la seconde, sa part, la taille de chaque motif en mètres, la teinte.
@@ -34,13 +40,57 @@ graphe = unreal.MaterialEditingLibrary
 actifs = unreal.EditorAssetLibrary
 
 
+with open(os.path.join(SOURCE, "../../scripts/decors.py"), encoding="utf-8") as script:
+    TEXTE = script.read()
+CODE = {d.name: ast.get_source_segment(TEXTE, d) for d in ast.parse(TEXTE).body if isinstance(d, (ast.FunctionDef, ast.ClassDef))}
+
+
+def empreinte(sources, faire, *reglages):
+    """Sources, réglages et code de l'import. Le code : la fonction `faire` et toutes celles qu'elle nomme."""
+    noms, reste = set(), [faire.__name__]
+    while reste:
+        nom = reste.pop()
+        if nom in CODE and nom not in noms:
+            noms.add(nom)
+            reste += [n.id for n in ast.walk(ast.parse(CODE[nom])) if isinstance(n, ast.Name)]
+    somme = hashlib.sha256(repr((reglages, [CODE[n] for n in sorted(noms)])).encode())
+    fichiers = [f for motif in sources for f in sorted(glob.glob(f"{SOURCE}/{motif}", recursive=True)) if os.path.isfile(f)]
+    if not fichiers:
+        raise RuntimeError(f"aucune source : {sources}")
+    for fichier in fichiers:
+        with open(fichier, "rb") as f:
+            somme.update(os.path.relpath(fichier, SOURCE).encode() + hashlib.sha256(f.read()).digest())
+    return somme.hexdigest()
+
+
+def une_fois(produits, sources, faire, *reglages):
+    """Appelle `faire(*reglages)`, sauf si ces produits existent et que rien n'a changé depuis."""
+    journal = {}
+    if os.path.exists(JOURNAL):
+        with open(JOURNAL, encoding="utf-8") as f:
+            journal = json.load(f)
+    cle, voulue = produits[0], empreinte(sources, faire, *reglages)
+    if journal.get(cle) == voulue and all(actifs.does_asset_exist(f"{DOSSIER}/{p}") for p in produits):
+        return
+    unreal.log(f"DRONESIM_IMPORT {cle}")
+    faire(*reglages)
+    # Écrit après chaque import réussi : un arrêt en route ne fait refaire que la suite.
+    with open(JOURNAL + ".part", "w", encoding="utf-8") as f:
+        json.dump({**journal, cle: voulue}, f, indent=1, sort_keys=True)
+    os.replace(JOURNAL + ".part", JOURNAL)
+
+
+def image_importee(nom, sorte):
+    importer(f"{SOURCE}/T_{nom}_{sorte}.jpg", DOSSIER)
+    regler(unreal.load_asset(f"{DOSSIER}/T_{nom}_{sorte}"), sorte)
+
+
 def images(nom):
     """Les trois images d'une surface, importées et réglées."""
     resultat = {}
     for sorte in ("Couleur", "Relief", "Matiere"):
-        importer(f"{SOURCE}/T_{nom}_{sorte}.jpg", DOSSIER)
+        une_fois([f"T_{nom}_{sorte}"], [f"T_{nom}_{sorte}.jpg"], image_importee, nom, sorte)
         resultat[sorte] = unreal.load_asset(f"{DOSSIER}/T_{nom}_{sorte}")
-        regler(resultat[sorte], sorte)
     return resultat
 
 
@@ -74,8 +124,8 @@ def regler(image, sorte, vert_inverse=False):
     actifs.save_loaded_asset(image)
 
 
-def objet(nom, base):
-    modele, maillage, prefixe, taille, centre = OBJETS[nom]
+def objet(nom, modele, maillage, prefixe, taille, centre):
+    base = unreal.load_asset(f"{DOSSIER}/M_Surface")
     source, dossier = f"{SOURCE}/modeles/{modele}", f"{DOSSIER}/Import/{modele}"
     importer(f"{source}/{modele}_1k.gltf", dossier)
     formes = [a for a in actifs.list_assets(dossier) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
@@ -222,6 +272,20 @@ def sombre(m, mouille):
     return m.noeud("LinearInterpolate", m.noeud("Constant", r=1), m.noeud("Constant", r=0.6), mouille)
 
 
+# Part à découvert, de 0 à 1 : le jeu donne le point le plus haut du décor tous les 50 cm, sa place et sa taille.
+# Un toit est à plus d'un mètre au-dessus du sol [Supposé] : une pente ou un muret ne s'abrite pas lui-même.
+DECOUVERT = """
+float2 q = float2(P.x, -P.y) / 50 - Place.xy * 2, c = floor(q), f = q - c;
+float s = 0;
+for (int k = 0; k < 4; k++) {
+  float2 o = float2(k & 1, k >> 1), n = c + o, w = lerp(1 - f, f, o);
+  bool dedans = all(n >= 0) && all(n < Place.zw);
+  s += w.x * w.y * (dedans && Toits.Load(int3(n, 0)).r * 100 > P.z + 100 ? 0 : 1);
+}
+return s * Mouille;
+"""
+
+
 def lisse(m, rugueux, mouille):
     """Sol mouillé : bien plus lisse, sans reflet calculé en plus [Supposé]."""
     return m.noeud("LinearInterpolate", rugueux, m.noeud("Multiply", rugueux, const_b=0.45), mouille)
@@ -276,8 +340,10 @@ def surface(images):
         return n("ComponentMask", matiere, **{k: k == c for k in "rgba"})
 
     m.actif.set_editor_property("used_with_instanced_static_meshes", True)
-    # Le jeu ne mouille que le sol : 0 partout ailleurs.
-    mouille = m.nombre("Mouille", 0)
+    # Le jeu ne mouille que le sol, lu dans le monde ; ailleurs, ce calcul n'existe pas.
+    toits = n("TextureObjectParameter", parameter_name="Toits", texture=beton["Matiere"], sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    mouille = m.code(DECOUVERT, 1, P=n("WorldPosition"), Toits=toits, Place=(m.teinte("Place"), "RGBA"), Mouille=m.nombre("Mouille", 0))
+    mouille = n("StaticSwitchParameter", mouille, n("Constant", r=0), parameter_name="Monde", default_value=False)
     return m.finir(
         BASE_COLOR=n("Multiply", n("Multiply", selon((seule["Couleur"], "RGB"), peint), m.teinte("Teinte")), sombre(m, mouille)),
         NORMAL=selon((seule["Relief"], "RGB"), meles["Relief"]),
@@ -349,7 +415,7 @@ def forme_simple(fichier, chemin):
     return forme
 
 
-def arbre(nom):
+def arbre(nom, essence):
     outil = unreal.get_default_object(unreal.StaticMeshEditorSubsystem)
     niveaux = [forme_simple(f"{SOURCE}/arbres/Arbre_{nom}_{k}.obj", f"{DOSSIER}/Import/Arbre_{nom}_{k}" if k else f"{DOSSIER}/SM_Arbre_{nom}") for k in range(3)]
     forme = niveaux[0]
@@ -359,7 +425,7 @@ def arbre(nom):
         if len(matieres) != 2:
             raise RuntimeError(f"{nom} : matières {matieres}")
         for i, une in enumerate(matieres):
-            un.set_material(i, unreal.load_asset(f"{DOSSIER}/MI_Bois" if "Bois" in une else f"{DOSSIER}/M_Feuilles_{ARBRES[nom][0]}"))
+            un.set_material(i, unreal.load_asset(f"{DOSSIER}/MI_Bois" if "Bois" in une else f"{DOSSIER}/M_Feuilles_{essence}"))
     for k in (1, 2):
         if outil.set_lod_from_static_mesh(forme, k, niveaux[k], 0, True) != k:
             raise RuntimeError(f"{nom} : niveau {k} refusé")
@@ -373,7 +439,7 @@ def arbre(nom):
     unreal.log(f"DRONESIM_ARBRE {nom} {[forme.get_num_triangles(k) for k in range(3)]} ombre {simple.get_num_triangles(0)}")
 
 
-def lisiere():
+def lisiere(*noms):
     """Arbres du lointain, autour des forêts : images de scripts/lisiere.py sur deux plans croisés."""
     importer(f"{SOURCE}/arbres/T_Lisiere.png", DOSSIER)
     image = unreal.load_asset(f"{DOSSIER}/T_Lisiere")
@@ -392,7 +458,7 @@ def lisiere():
     # Moins cru, pour rejoindre les arbres de la carte, réglé à l'œil.
     couleur = n("Multiply", n("Desaturation", (t, "RGB"), n("Constant", r=0.25)), nuance)
     matiere = m.finir(BASE_COLOR=couleur, SUBSURFACE_COLOR=couleur, OPACITY_MASK=(t, "A"), ROUGHNESS=n("Constant", r=1), SPECULAR=n("Constant", r=0), NORMAL=haut)
-    for nom in ARBRES:
+    for nom in noms:
         forme = forme_simple(f"{SOURCE}/arbres/Lisiere_{nom}.obj", f"{DOSSIER}/SM_Lisiere_{nom}")
         if forme.get_num_triangles(0) != 4:
             raise RuntimeError(f"lisière {nom} : {forme.get_num_triangles(0)} triangles")
@@ -570,14 +636,15 @@ for nom, s in SURFACES.items():
 sol_loin(toutes, "Sol", "M_SolLoin")
 sol_loin(toutes, "SousBois", "M_SousBoisLoin")
 for nom in OBJETS:
-    objet(nom, base)
+    une_fois([f"SM_{nom}", f"MI_{nom}", *(f"T_{nom}_{s}" for s in ("Couleur", "Relief", "Matiere"))],
+             [f"modeles/{OBJETS[nom][0]}/**"], objet, nom, *OBJETS[nom])
 for nom in CIELS:
     ciel(nom, toutes)
 for essence, *teintes in {a[0]: a for a in ARBRES.values()}.values():
-    feuilles(essence, *teintes)
+    une_fois([f"M_Feuilles_{essence}", f"T_Feuilles_{essence}"], [f"arbres/T_Feuilles_{essence}.png"], feuilles, essence, *teintes)
 for nom in ARBRES:
-    arbre(nom)
-lisiere()
+    une_fois([f"SM_Arbre_{nom}", f"SM_Ombre_{nom}"], [f"arbres/Arbre_{nom}_*.obj", f"arbres/Ombre_{nom}.obj"], arbre, nom, ARBRES[nom][0])
+une_fois(["M_Lisiere", "T_Lisiere", *(f"SM_Lisiere_{nom}" for nom in ARBRES)], ["arbres/T_Lisiere.png", "arbres/Lisiere_*.obj"], lisiere, *ARBRES)
 pluie()
 gouttes()
 portique()

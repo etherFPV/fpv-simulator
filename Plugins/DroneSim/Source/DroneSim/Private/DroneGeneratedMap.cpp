@@ -3,10 +3,12 @@
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "DroneFall.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -504,9 +506,11 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	}
 }
 
-int32 ADroneGeneratedMap::WetGround()
+int32 ADroneGeneratedMap::WetGround(const FDroneRoofs& Roofs)
 {
 	int32 Wet = 0;
+	FLinearColor Place;
+	UTexture2D* Heights = Roofs.Draw(Place);
 	for (UMeshComponent* Part : GroundParts)
 	{
 		UMaterialInterface* Dry = Part->GetMaterial(0);
@@ -518,6 +522,12 @@ int32 ADroneGeneratedMap::WetGround()
 			UMaterialInstanceDynamic* Own = Cast<UMaterialInstanceDynamic>(Dry);
 			Own = Own ? Own : UMaterialInstanceDynamic::Create(Dry, this);
 			Own->SetScalarParameterValue(TEXT("Mouille"), 1);
+			// Sans effet sur le lointain, qui n'a pas de toit.
+			if (Heights)
+			{
+				Own->SetTextureParameterValue(TEXT("Toits"), Heights);
+				Own->SetVectorParameterValue(TEXT("Place"), Place);
+			}
 			Part->SetMaterial(0, Own);
 			++Wet;
 		}

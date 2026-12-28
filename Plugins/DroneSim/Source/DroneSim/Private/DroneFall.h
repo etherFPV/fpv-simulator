@@ -10,6 +10,7 @@ class ADroneGeneratedMap;
 class APostProcessVolume;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
+class UTexture2D;
 
 /** Point le plus haut du décor, tous les 50 cm : dessous, il ne pleut pas. Vide : tout est à découvert. */
 struct FDroneRoofs
@@ -20,6 +21,8 @@ struct FDroneRoofs
 	bool Read(const ADroneGeneratedMap& Map);
 	/** Un seul des quatre nœuds voisins plus haut suffit : l'abri déborde de 50 cm au plus. */
 	bool Covers(const FVector& Point) const;
+	/** Les mêmes hauteurs, pour la matière du sol ; nulle sans décor. `Place` : premier nœud en mètres, puis taille. */
+	UTexture2D* Draw(FLinearColor& Place) const;
 
 private:
 	/** Premier nœud, en mètres, dans le repère du simulateur. */

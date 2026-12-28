@@ -11,6 +11,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -107,6 +108,21 @@ bool FDroneRoofs::Covers(const FVector& Point) const
 	return false;
 }
 
+UTexture2D* FDroneRoofs::Draw(FLinearColor& Place) const
+{
+	UTexture2D* Image = Top.Num() ? UTexture2D::CreateTransient(Count[0], Count[1], PF_R32_FLOAT) : nullptr;
+	if (Image)
+	{
+		Image->SRGB = false;
+		FTexture2DMipMap& Mip = Image->GetPlatformData()->Mips[0];
+		FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), Top.GetData(), Top.NumBytes());
+		Mip.BulkData.Unlock();
+		Image->UpdateResource();
+		Place = FLinearColor(Low[0], Low[1], Count[0], Count[1]);
+	}
+	return Image;
+}
+
 void FDroneFallField::Start(const DsWeather& Weather)
 {
 	const bool bSnow = Weather.precipitation == DS_PRECIPITATION_SNOW;
@@ -180,7 +196,7 @@ void ADroneFall::Show(const DsWeather& Weather, float Haze, int32 Detail)
 	Field.Start(Weather);
 	// La neige ne tient pas au sol et ne le mouille pas.
 	const bool bRain = Weather.precipitation == DS_PRECIPITATION_RAIN;
-	const int32 Wetted = Map && bRain && Detail >= 2 && CVarGround.GetValueOnGameThread() ? Map->WetGround() : 0;
+	const int32 Wetted = Map && bRain && Detail >= 2 && CVarGround.GetValueOnGameThread() ? Map->WetGround(Roofs) : 0;
 	UMaterialInstanceDynamic* Water = CVarFall.GetValueOnGameThread() ? Material(TEXT("/Game/Decor/M_Pluie"), *this) : nullptr;
 	if (Water)
 	{
