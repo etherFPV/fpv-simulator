@@ -25,7 +25,7 @@ const CRASH_MPS: f64 = 2.0;
 const DOWN_MPS: f64 = 0.5;
 /// Le décor est plus près que cela du centre du drone : contact.
 const TOUCH_M: f64 = 0.15;
-/// Il monte d'abord ici, au-dessus du départ.
+/// Il monte d'abord ici, au-dessus du départ [supposé].
 const CLIMB_M: f64 = 2.5;
 /// Sur le dos et immobile pendant ce temps : il ne repartira pas seul.
 const FLIPPED_S: f64 = 1.0;

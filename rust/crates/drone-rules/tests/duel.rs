@@ -229,6 +229,43 @@ fn an_old_state_does_not_spend_the_shelter() {
     assert!(!m.duel.view().seats[1].protected);
 }
 
+/// L'adversaire est lancé en retard : à sa première pose, l'autre vole déjà loin de son départ.
+#[test]
+fn a_drone_first_seen_far_from_its_start_still_plays() {
+    for seat in [0, 1] {
+        let mut m = Match::at_start(1);
+        m.fly(0);
+        m.fly(1);
+        m.put(seat, dvec3(0.0, 5.0, 3.0));
+        m.run(2_000);
+        assert!(m.duel.view().seats[seat].protected);
+        m.run(200);
+        assert!(!m.duel.view().seats[seat].protected);
+        let left = m.duel.view().left_ns;
+        m.run(1_000);
+        assert_eq!(m.duel.view().left_ns, left - 1_000 * MS);
+    }
+}
+
+/// Son passage au départ n'a jamais été vu : la protection finit quand même.
+#[test]
+fn a_respawn_never_seen_at_its_start_does_not_protect_forever() {
+    let mut m = Match::flying(1);
+    m.crash(1);
+    assert!(m.duel.ask(1));
+    m.fly(1);
+    m.run(5_000 + 19_000);
+    assert!(m.duel.view().seats[1].protected);
+    m.run(4_000);
+    assert!(!m.duel.view().seats[1].protected);
+}
+
+/// Un duel ne peut pas servir de mode de course : aucun record ne peut le nommer.
+#[test]
+fn a_duel_is_not_a_mode_with_records() {
+    assert!(Mode::from_toml(DUEL, "essai").is_err());
+}
+
 fn hurt(seat: usize) -> Match {
     let mut m = Match::flying(1);
     m.aim(1 - seat, 0.0);

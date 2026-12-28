@@ -18,6 +18,9 @@ pub const RIVAL: usize = 1;
 pub const FEWEST_REPLIES: f64 = 0.9;
 /// Mesurée sur tant de pas au moins.
 const MEASURED: u64 = 1_000;
+/// Du lancement au moment où les deux drones sont en jeu, hors pause. Au-delà, le duel est refusé
+/// [supposé].
+const START_NS: u64 = 60_000_000_000;
 
 pub const LOST: &str = "Adversaire perdu, duel sans résultat";
 
@@ -28,6 +31,8 @@ pub enum Refusal {
     Priority,
     /// Betaflight du joueur ne répond pas assez souvent.
     Busy,
+    /// Cette place n'est jamais entrée en jeu.
+    NotReady(usize),
     /// Raison donnée par l'adversaire.
     Rival(String),
 }
@@ -41,6 +46,8 @@ impl std::fmt::Display for Refusal {
                 "le système ne donne pas la priorité temps réel à ce programme"
             ),
             Self::Busy => write!(f, "l'ordinateur est trop chargé pour deux drones"),
+            Self::NotReady(PLAYER) => write!(f, "votre drone n'est pas prêt après une minute"),
+            Self::NotReady(_) => write!(f, "le drone adverse n'est pas prêt après une minute"),
             Self::Rival(why) => write!(f, "{why}"),
         }
     }
@@ -56,19 +63,77 @@ fn total(laser: &[u8; 4]) -> u32 {
     laser.iter().map(|n| u32::from(*n)).sum()
 }
 
-pub struct Referee {
-    duel: Duel,
+/// Les règles et le décor, sans les programmes.
+pub struct Court {
+    pub duel: Duel,
     mode: Arc<DuelMode>,
     world: World,
     /// Place de la caméra dans chaque drone : le même modèle pour les deux.
     camera: DVec3,
+    /// Les deux drones ont été en jeu : plus aucun refus.
+    begun: bool,
+    /// Dernier appel de [`Self::late`], et temps passé avant le début, hors pause.
+    clock_ns: Option<u64>,
+    waited_ns: u64,
+}
+
+impl Court {
+    pub fn new(mode: Arc<DuelMode>, cone: Cone, seed: u64, world: World, camera: DVec3) -> Self {
+        Self {
+            duel: Duel::new(mode.clone(), cone, seed),
+            mode,
+            world,
+            camera,
+            begun: false,
+            clock_ns: None,
+            waited_ns: 0,
+        }
+    }
+
+    /// Un pas du joueur, contre la dernière pose reçue de l'adversaire : un mur cache, une pose
+    /// ancienne ne sert plus.
+    pub fn step(
+        &mut self,
+        me: (&Shape, &message::Pose),
+        rival: (&Shape, &message::Pose),
+        out: &mut DuelEvents,
+    ) {
+        let drone = |(shape, at): (&Shape, &message::Pose)| {
+            shape.drone(&self.mode, self.camera, at.position, at.attitude)
+        };
+        let drones: [DuelDrone; SEATS] = [drone(me), drone(rival)];
+        let clear = |a, b| self.world.ray(a, b).is_none();
+        let age_ns = me.1.at_ns.saturating_sub(rival.1.at_ns);
+        self.duel.step(&drones, age_ns, clear, out);
+        self.begun |= self.duel.view().seats.iter().all(|s| !s.protected);
+    }
+
+    /// Un duel qui ne commence pas s'arrête, avec sa raison. À appeler à chaque image.
+    pub fn late(&mut self, now_ns: u64, paused: bool) -> Option<Refusal> {
+        if self.settled() {
+            return None;
+        }
+        let since = self.clock_ns.replace(now_ns).unwrap_or(now_ns);
+        if !paused {
+            self.waited_ns += now_ns.saturating_sub(since);
+        }
+        let missing = self.duel.view().seats.iter().position(|s| s.protected);
+        (self.waited_ns > START_NS).then(|| Refusal::NotReady(missing.unwrap_or(RIVAL)))
+    }
+
+    /// Commencé ou fini : il n'est plus temps de refuser.
+    fn settled(&self) -> bool {
+        self.begun || self.duel.end().is_some()
+    }
+}
+
+pub struct Referee {
+    court: Court,
     rival: Opponent,
     pose: Option<message::Pose>,
     shape: Shape,
     last_step: u64,
     paused: bool,
-    /// Les deux drones ont volé : plus aucun refus.
-    begun: bool,
     /// Touches envoyées, avec leur date et le total attendu, puis leur délai d'arrivée.
     sent: Vec<(u64, u32)>,
     pub delays_ns: Vec<u64>,
@@ -84,16 +149,12 @@ impl Referee {
         rival: Opponent,
     ) -> Self {
         Self {
-            duel: Duel::new(mode.clone(), cone, seed),
-            mode,
-            world,
-            camera,
+            court: Court::new(mode, cone, seed, world, camera),
             rival,
             pose: None,
             shape: Shape::default(),
             last_step: 0,
             paused: false,
-            begun: false,
             sent: vec![],
             delays_ns: vec![],
         }
@@ -130,12 +191,12 @@ impl Referee {
         self.arrived();
         let mut out = DuelEvents::new();
         if gone || self.rival.lost().is_some() {
-            self.duel.lose(&mut out);
+            self.court.duel.lose(&mut out);
         } else if s.phase == Phase::Flying || s.phase == Phase::Respawning {
             self.judge(&s, me, session, news);
         }
         news.extend(out);
-        Ok(match self.duel.end() {
+        Ok(match self.court.duel.end() {
             Some(end) => Outcome::Ended(end),
             None => Outcome::Running,
         })
@@ -143,8 +204,11 @@ impl Referee {
 
     /// Cette machine peut-elle tenir ce duel ? Jugé une fois, avant le premier tir possible.
     fn fit(&mut self, session: &Session, s: &Snapshot, me: &Shape) -> Result<(), Refusal> {
-        if self.begun {
+        if self.court.settled() {
             return Ok(());
+        }
+        if let Some(refusal) = self.court.late(now_ns(), self.paused) {
+            return Err(refusal);
         }
         if s.phase == Phase::Flying
             && session.priorities() != [drone_bf_link::Priority::Realtime; 2]
@@ -157,8 +221,6 @@ impl Referee {
             if share < FEWEST_REPLIES {
                 return Err(Refusal::Busy);
             }
-            // Le premier abri finit après les deux décollages.
-            self.begun = self.duel.view().seats.iter().any(|s| !s.protected);
         }
         Ok(())
     }
@@ -180,29 +242,23 @@ impl Referee {
             self.last_step = p.step;
             // Une pose par pas de 1 ms, la dernière étant d'à peu près maintenant.
             let at_ns = now.saturating_sub(1_000_000 * (count - 1 - k) as u64);
+            let mine = message::Pose {
+                at_ns,
+                position: p.position,
+                attitude: p.attitude,
+            };
             // Deux cents poses par seconde.
             if p.step.is_multiple_of(5) {
-                self.rival.tell(&Told::Pose(message::Pose {
-                    at_ns,
-                    position: p.position,
-                    attitude: p.attitude,
-                }));
+                self.rival.tell(&Told::Pose(mine));
             }
             let Some(rival) = self.pose else {
                 continue;
             };
-            let mine = me.drone(&self.mode, self.camera, p.position, p.attitude);
-            let drones: [DuelDrone; SEATS] = [
-                mine,
-                self.shape
-                    .drone(&self.mode, self.camera, rival.position, rival.attitude),
-            ];
             let mut out = DuelEvents::new();
-            let clear = |a, b| self.world.ray(a, b).is_none();
-            let age_ns = at_ns.saturating_sub(rival.at_ns);
-            self.duel.step(&drones, age_ns, clear, &mut out);
-            if self.duel.view().seats[RIVAL].fallen {
-                self.duel.ask(RIVAL);
+            self.court
+                .step((me, &mine), (&self.shape, &rival), &mut out);
+            if self.court.duel.view().seats[RIVAL].fallen {
+                self.court.duel.ask(RIVAL);
             }
             for e in out {
                 self.apply(&e, p.position, session);
@@ -240,7 +296,7 @@ impl Referee {
         }
         self.rival.tell(&Told::Laser { rotor, hits });
         self.sent
-            .push((now_ns(), total(&self.duel.view().seats[RIVAL].laser)));
+            .push((now_ns(), total(&self.court.duel.view().seats[RIVAL].laser)));
     }
 
     /// L'adversaire dit ses hélices : la touche est donc subie.
@@ -255,11 +311,11 @@ impl Referee {
 
     /// Une demande de réapparition du joueur.
     pub fn ask(&mut self) -> bool {
-        self.duel.ask(PLAYER)
+        self.court.duel.ask(PLAYER)
     }
 
     pub fn view(&self) -> DuelView {
-        self.duel.view()
+        self.court.duel.view()
     }
 
     pub fn rival(&self) -> Option<message::Pose> {

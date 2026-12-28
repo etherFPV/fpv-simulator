@@ -30,9 +30,9 @@ const HIDE_S: f64 = 3.0;
 /// tôt couperait le coin d'un mur.
 const PASSED_M: f64 = 0.5;
 const REACHED_M: f64 = 0.1;
-/// La cible a bougé : le chemin est à refaire.
+/// La cible a bougé d'autant : le chemin est à refaire [supposé].
 const MOVED_M: f64 = 4.0;
-/// En ronde, il va au moins aussi loin que cela.
+/// En ronde, il va au moins aussi loin que cela [supposé].
 const ROAM_M: f64 = 15.0;
 /// Il va au stand dès que deux hélices ont reçu ce nombre de touches, 0,65 ou moins de poussée.
 const WORN: u8 = 2;

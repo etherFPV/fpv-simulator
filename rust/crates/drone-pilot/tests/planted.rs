@@ -9,6 +9,7 @@ use drone_pilot::seat::{Seat, SeatSetup};
 use drone_rules::{Cone, DuelEnd, DuelEvent, DuelMode, DuelView};
 use drone_runtime::HISTORY;
 use drone_runtime::catalog::ContentCatalog;
+use glam::DVec3;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,11 +58,18 @@ struct Match {
     referee: Referee,
     news: Vec<DuelEvent>,
     dir: PathBuf,
+    /// Départ du joueur.
+    start: DVec3,
 }
 
 impl Match {
     /// `rival` : ce qui précède la commande de l'adversaire.
     fn new(name: &str, level: &str, rival: &[&str]) -> Self {
+        Self::late(name, level, rival, 0)
+    }
+
+    /// Le joueur est lancé seul, l'adversaire tant de secondes après.
+    fn late(name: &str, level: &str, rival: &[&str], late_s: u64) -> Self {
         let dir = folder(name);
         let base = repo().join("extensions/etherfpv.base");
         let rules = fs::read_to_string(repo().join(RULES)).unwrap();
@@ -79,7 +87,7 @@ impl Match {
             .args(["bando", "--duel", RULES, "--niveau", level, "--dossier"])
             .arg(dir.join("adversaire"))
             .current_dir(repo());
-        let seat = Seat::launch(SeatSetup {
+        let mut seat = Seat::launch(SeatSetup {
             params: drone.params,
             betaflight: SitlPaths {
                 elf: repo().join("external/betaflight/obj/main/betaflight_SITL.elf"),
@@ -94,13 +102,20 @@ impl Match {
             start: PLAYER,
         })
         .unwrap();
+        let begin = Instant::now();
+        while begin.elapsed() < Duration::from_secs(late_s) {
+            sleep(Duration::from_millis(2));
+            seat.tick(None, None).unwrap();
+        }
         let rival = Opponent::launch(command).unwrap();
+        let start = mode.starts[PLAYER].ground;
         let referee = Referee::new(mode, Cone::Normal, 1, world, camera, rival);
         Self {
             seat,
             referee,
             news: vec![],
             dir,
+            start,
         }
     }
 
@@ -278,6 +293,45 @@ fn a_long_pause_changes_nothing() {
         now.position.distance(rival.position) > 0.5,
         "il ne repart pas"
     );
+}
+
+/// L'adversaire arrive neuf secondes après : le joueur a quitté son départ, et le duel commence.
+#[test]
+#[ignore = "Betaflight"]
+fn a_late_rival_still_gets_a_duel() {
+    let mut m = Match::late("retard", "moyen", &[], 9);
+    let start = m.seat.session.snapshot().poses[HISTORY - 1].position;
+    let from = m.start;
+    assert!(start.distance(from) > 2.0, "encore au départ : {start}");
+    m.until(40, "en jeu", |v| v.seats.iter().all(|s| !s.protected));
+    let left = m.referee.view().left_ns;
+    m.until(10, "le temps passe", |v| v.left_ns + 1_000_000_000 < left);
+}
+
+/// Partie jamais classée : un duel entier ne laisse ni record, ni dossier de profil.
+#[test]
+#[ignore = "Betaflight"]
+fn a_whole_duel_writes_no_record() {
+    let mut m = Match::new("sans-record", "bon", &[]);
+    let limit = Instant::now() + Duration::from_secs(300);
+    while !matches!(
+        m.step().unwrap(),
+        Outcome::Ended(DuelEnd::Won(_) | DuelEnd::Draw)
+    ) {
+        assert!(Instant::now() < limit, "duel sans fin");
+    }
+    assert!(m.seat.session.records().is_none(), "un profil est ouvert");
+    assert!(m.seat.session.poll_records().is_empty());
+    let mut folders = vec![m.dir.clone()];
+    while let Some(dir) = folders.pop() {
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let name = entry.file_name();
+            assert!(name != "profiles" && name != "records", "{entry:?}");
+            if entry.file_type().unwrap().is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
 }
 
 /// Décision 53 : pas de duel, une raison claire, et aucun point.

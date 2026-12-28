@@ -124,10 +124,13 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
         .map(|v| (v * 10.0).round() / 10.0)
         .collect();
     println!("  Chocs du joueur, en m/s : {shocks:?}");
-    let slowest = referee.delays_ns.iter().max().copied().unwrap_or(0);
+    let mut delays = referee.delays_ns.clone();
+    delays.sort_unstable();
+    let ms = |ns: Option<&u64>| 1e-6 * ns.copied().unwrap_or(0) as f64;
     println!(
-        "  Touche subie par l'autre programme en {:.0} ms au plus",
-        1e-6 * slowest as f64
+        "  Touche subie par l'autre programme en {:.0} ms au plus, {:.0} ms une fois sur deux",
+        ms(delays.last()),
+        ms(delays.get(delays.len() / 2))
     );
     if seat.silences > 0 {
         println!("  Silences de Betaflight : {}", seat.silences);

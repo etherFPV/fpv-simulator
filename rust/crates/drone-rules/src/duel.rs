@@ -41,6 +41,9 @@ const STILL_MPS: f64 = 0.1;
 const DOWN: u32 = 1_000;
 /// Le drone est arrivé au départ demandé [Supposé].
 const AT_START_M: f64 = 2.0;
+/// Des états d'avant la réapparition arrivent pendant ce temps au plus [Supposé]. Ensuite, un drone
+/// prêt compte où qu'il soit : sans cela, une arrivée au départ non vue le protégerait sans fin.
+const LATE: u32 = 20_000;
 /// Limite permise d'un cône, en degrés.
 const WIDEST_DEG: f64 = 20.0;
 const STEEPEST_DEG: f64 = 10.0;
@@ -282,9 +285,10 @@ enum Life {
     Waiting {
         left: u32,
     },
-    /// Envoyé à ce départ. Pas depuis qu'il y est prêt, et depuis son décollage.
+    /// Envoyé à ce départ. Pas depuis cet envoi, depuis qu'il y est prêt, et depuis son décollage.
     Placed {
         start: usize,
+        sent: u32,
         ready: u32,
         flown: u32,
     },
@@ -314,6 +318,8 @@ impl Seat {
         Self {
             life: Life::Placed {
                 start,
+                // Au début, aucun état plus ancien : l'autre a pu décoller avant d'être vu.
+                sent: LATE,
                 ready: 0,
                 flown: 0,
             },
@@ -362,6 +368,7 @@ impl Seat {
                 if *left == 0 {
                     self.life = Life::Placed {
                         start: farthest,
+                        sent: 0,
                         ready: 0,
                         flown: 0,
                     };
@@ -370,12 +377,14 @@ impl Seat {
             }
             Life::Placed {
                 start,
+                sent,
                 ready,
                 flown,
             } => {
                 if *ready == 0 {
-                    // Un état d'avant la réapparition peut encore arriver.
-                    if !d.ready || d.position.distance(starts[*start].ground) > AT_START_M {
+                    *sent += 1;
+                    let away = d.position.distance(starts[*start].ground) > AT_START_M;
+                    if !d.ready || away && *sent <= LATE {
                         return None;
                     }
                     (self.free_steps, self.crashed) = (0, false);
