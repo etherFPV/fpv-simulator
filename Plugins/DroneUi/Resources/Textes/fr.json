@@ -66,7 +66,7 @@
 	"effet.meteo.air_leger": ", air moins dense de {pourcent} %",
 	"effet.meteo.non_calee": ". Turbulence non calée",
 	"effet.meteo.murs": ". Il suit les murs et les arbres",
-	"effet.meteo.murs.limite": ". Tout près d’un mur ou d’un toit, il peut être trop fort ou trop faible",
+	"effet.meteo.murs.limite": ". Contre un mur ou un toit, il peut être trop fort ou faible",
 	"effet.meteo.murs.sans": ". Murs et arbres n’abritent pas ici",
 	"effet.meteo.murs.calcul": ". Vent autour des murs : calcul en cours…",
 	"effet.ambiance": "Lumière et ciel, sans effet sur le vol",

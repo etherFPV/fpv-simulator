@@ -66,7 +66,7 @@
 	"effet.meteo.air_leger": ", air {pourcent}% thinner",
 	"effet.meteo.non_calee": ". Turbulence not calibrated",
 	"effet.meteo.murs": ". It follows walls and trees",
-	"effet.meteo.murs.limite": ". Very close to a wall or a roof, it may be too strong or too weak",
+	"effet.meteo.murs.limite": ". Close to a wall or a roof, it may be too strong or too weak",
 	"effet.meteo.murs.sans": ". Walls and trees give no shelter here",
 	"effet.meteo.murs.calcul": ". Wind around walls: computing…",
 	"effet.ambiance": "Light and sky, no effect on the flight",

@@ -910,7 +910,7 @@ bool FDroneUiWallsTest::RunTest(const FString&)
 		Flight.Found = FDroneRecords();
 		Flight.Found->bWallWind = true;
 		M.Tick(0);
-		TestTrue(TEXT("réponse montrée sans geste"), M.Revision() != Quiet && Says(TEXT("suit les murs et les arbres")) && Says(TEXT("trop fort ou trop faible")));
+		TestTrue(TEXT("réponse montrée sans geste"), M.Revision() != Quiet && Says(TEXT("suit les murs et les arbres")) && Says(TEXT("trop fort ou faible")));
 		Flight.Found->bWallWind = false;
 		TestTrue(TEXT("carte sans abri"), Says(TEXT("n’abritent pas ici")));
 		Flight.Found->Error = TEXT("cassé");
