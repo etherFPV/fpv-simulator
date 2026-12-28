@@ -1,5 +1,7 @@
 use crate::support::{dualsense, radio};
-use drone_radio::{Calibration, CalibrationError, default_calibration};
+use drone_radio::{
+    Calibration, CalibrationError, DeviceChoice, choose_device, default_calibration,
+};
 use std::fs;
 use std::path::PathBuf;
 
@@ -127,4 +129,89 @@ fn a_radio_that_calls_itself_a_gamepad_stays_a_radio() {
     buttons_for_cross.axes.truncate(6);
     buttons_for_cross.buttons.extend(0x220..0x224);
     assert!(buttons_for_cross.is_gamepad());
+}
+
+/// Un fichier d'avant ces ajouts, tel qu'il est chez le pilote.
+#[test]
+fn a_file_from_before_the_new_fields_is_still_read_and_unchanged() {
+    let old = include_str!("ancien.toml");
+    let cal = Calibration::from_toml(old).unwrap();
+    assert_eq!(cal, default_calibration(&dualsense()).unwrap());
+    assert_eq!(cal.to_toml(), old);
+}
+
+#[test]
+fn the_replaced_calibration_stays_readable() {
+    let dir = TempDir::new("precedent");
+    let pad = dualsense();
+    let first = default_calibration(&pad).unwrap();
+    let path = first.save(&dir.0).unwrap();
+    let previous = path.with_extension("precedent.toml");
+    assert!(!previous.exists());
+    let mut second = first.clone();
+    second.deadzone_percent = 5;
+    // Enregistrer deux fois la même chose ne doit pas perdre l'ancien.
+    for _ in 0..2 {
+        second.save(&dir.0).unwrap();
+    }
+    assert_eq!(
+        Calibration::load(&dir.0, &pad).unwrap(),
+        Some(second.clone())
+    );
+    let kept = Calibration::from_toml(&fs::read_to_string(previous).unwrap());
+    assert_eq!(kept.unwrap(), first);
+
+    // Un étalonnage refusé ne touche à rien.
+    let mut bad = second.clone();
+    bad.deadzone_percent = 21;
+    assert!(bad.save(&dir.0).is_err());
+    assert_eq!(Calibration::load(&dir.0, &pad).unwrap(), Some(second));
+}
+
+#[test]
+fn game_switches_and_dead_zone_are_checked() {
+    let dir = TempDir::new("jeu");
+    let tx = radio();
+    let good = default_calibration(&tx).unwrap();
+    for source in [good.arm, good.aux[0].source] {
+        let mut bad = good.clone();
+        bad.pause = Some(source);
+        assert!(bad.validate().is_err(), "{source:?} sert déjà");
+        (bad.pause, bad.respawn) = (None, Some(source));
+        assert!(bad.validate().is_err(), "{source:?} sert déjà");
+    }
+    let mut dead = good.clone();
+    dead.deadzone_percent = 5;
+    dead.save(&dir.0).unwrap();
+    assert!(Calibration::load(&dir.0, &tx).is_err(), "radio");
+}
+
+#[test]
+fn the_device_is_never_changed_in_silence() {
+    let (pad, tx) = (dualsense(), radio());
+    let mut locked = radio();
+    locked.problem = Some("accès refusé".into());
+    let both = [pad.clone(), tx.clone()];
+    let cases = [
+        (&[][..], None, DeviceChoice::Nothing),
+        (&both[..1], None, DeviceChoice::Ready(&pad)),
+        (&both[..], None, DeviceChoice::Several),
+        (&both[..], Some(&tx.id), DeviceChoice::Ready(&tx)),
+        (&both[..1], Some(&tx.id), DeviceChoice::Absent),
+        (&[], Some(&tx.id), DeviceChoice::Nothing),
+    ];
+    for (devices, wanted, expected) in cases {
+        assert_eq!(choose_device(devices, wanted), expected);
+    }
+    let twins = [tx.clone(), pad.clone(), tx.clone()];
+    assert_eq!(choose_device(&twins, Some(&tx.id)), DeviceChoice::Twins);
+    assert_eq!(
+        choose_device(&twins, Some(&pad.id)),
+        DeviceChoice::Ready(&pad)
+    );
+    let locked = [locked];
+    assert_eq!(
+        choose_device(&locked, None),
+        DeviceChoice::Unreadable(&locked[0])
+    );
 }

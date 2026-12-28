@@ -7,6 +7,7 @@ use std::fmt;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Nombre de versions gardées.
 pub const KEPT_VERSIONS: usize = 20;
@@ -37,11 +38,35 @@ impl fmt::Display for EepromDefect {
     }
 }
 
+/// Pourquoi une version a été gardée.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VersionReason {
+    /// Changée hors du jeu, vue à un lancement ou à un arrêt.
+    Seen,
+    Tuning,
+    Repair,
+    Restore,
+}
+
+impl VersionReason {
+    const NAMES: [(Self, &str); 4] = [
+        (Self::Seen, "vu"),
+        (Self::Tuning, "reglage"),
+        (Self::Repair, "reparation"),
+        (Self::Restore, "reprise"),
+    ];
+}
+
+/// Début du petit fichier d'une version. Une ligne ignorée par Betaflight, avant `diff all`.
+const NOTE: &str = "# drone-simul ";
+
 /// Une version gardée.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EepromVersion {
     pub number: u32,
     pub path: PathBuf,
+    /// Date (secondes Unix) et raison. `None` : version d'avant cette note.
+    pub note: Option<(u64, VersionReason)>,
 }
 
 /// Réglages d'un drone : `eeprom.bin` et le dossier `versions`.
@@ -110,7 +135,7 @@ fn read(path: &Path) -> Result<Vec<u8>, LinkError> {
 }
 
 /// Début de l'empreinte blake3, écrit dans le nom de chaque version.
-fn fingerprint(bytes: &[u8]) -> String {
+pub(crate) fn fingerprint(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex()[..16].to_owned()
 }
 
@@ -155,7 +180,9 @@ impl EepromStore {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 let number = name.strip_suffix(".bin").and_then(|n| n.split_once('-'));
                 if let Some(number) = number.and_then(|(n, _)| n.parse().ok()) {
-                    found.push(EepromVersion { number, path });
+                    let text = fs::read_to_string(path.with_extension("txt"));
+                    let note = text.ok().and_then(|t| parse_note(&t));
+                    found.push(EepromVersion { number, path, note });
                 }
             }
         }
@@ -166,6 +193,15 @@ impl EepromStore {
     /// Garde une copie du fichier actuel, sauf s'il est identique à la dernière. Refuse un
     /// fichier abîmé.
     pub fn record(&self) -> Result<(), LinkError> {
+        self.record_as(VersionReason::Seen, None)
+    }
+
+    /// Comme [`Self::record`], avec la raison et, s'il est connu, le texte `diff all`.
+    pub(crate) fn record_as(
+        &self,
+        reason: VersionReason,
+        text: Option<&str>,
+    ) -> Result<(), LinkError> {
         let bytes = self.read_valid()?;
         let versions = self.versions()?;
         let print = fingerprint(&bytes);
@@ -176,7 +212,11 @@ impl EepromStore {
         let number = last.map_or(1, |v| v.number + 1);
         let dir = self.workdir.join("versions");
         fs::create_dir_all(&dir).map_err(LinkError::io("Dossier des versions"))?;
-        write_atomic(&dir.join(format!("{number:06}-{print}.bin")), &bytes)?;
+        let path = dir.join(format!("{number:06}-{print}.bin"));
+        write_atomic(&path, &bytes)?;
+        let date = SystemTime::now().duration_since(UNIX_EPOCH);
+        let note = (date.map_or(0, |d| d.as_secs()), reason);
+        write_text(&path, Some(note), text.unwrap_or(""))?;
         for old in versions.iter().skip(KEPT_VERSIONS - 1) {
             let _ = fs::remove_file(&old.path);
             let _ = fs::remove_file(old.path.with_extension("txt"));
@@ -187,14 +227,18 @@ impl EepromStore {
     /// Ajoute à la dernière version le texte lisible de ses réglages (`diff all`).
     pub fn record_text(&self, text: &str) -> Result<(), LinkError> {
         match self.versions()?.first() {
-            Some(last) => write_atomic(&last.path.with_extension("txt"), text.as_bytes()),
+            Some(last) => write_text(&last.path, last.note, text),
             None => Ok(()),
         }
     }
 
     /// Reprend une version, sur demande de l'utilisateur, Betaflight arrêté. Le fichier remplacé
     /// est gardé : parmi les versions, ou sous `eeprom-abimee.bin`.
-    pub fn restore(&self, version: &EepromVersion) -> Result<(), LinkError> {
+    ///
+    /// Une erreur : rien n'a changé. `Some` : c'est repris, mais pas noté parmi les versions ; un
+    /// simple avertissement.
+    pub fn restore(&self, version: &EepromVersion) -> Result<Option<LinkError>, LinkError> {
+        let _lock = self.lock()?;
         let bytes = read(&version.path)?;
         verify(&bytes).map_err(|d| self.defect(d))?;
         if version.fingerprint() != Some(&fingerprint(&bytes)) {
@@ -210,12 +254,52 @@ impl EepromStore {
             Err(e) if self.file().exists() => return Err(e),
             _ => {}
         }
-        write_atomic(&self.file(), &bytes)
+        write_atomic(&self.file(), &bytes)?;
+        Ok(self.record_as(VersionReason::Restore, None).err())
     }
 
-    pub(crate) fn replace(&self, bytes: &[u8]) -> Result<(), LinkError> {
+    pub(crate) fn write(&self, bytes: &[u8]) -> Result<(), LinkError> {
         write_atomic(&self.file(), bytes)
     }
+
+    /// Remplace le fichier s'il contient encore `before` : un autre programme a pu l'écrire.
+    pub(crate) fn replace(&self, before: &[u8], bytes: &[u8]) -> Result<(), LinkError> {
+        if read(&self.file())? != before {
+            return Err(LinkError::SettingsChanged);
+        }
+        write_atomic(&self.file(), bytes)
+    }
+
+    /// Un seul changement ou lancement à la fois sur ce drone, tous jeux confondus. Le système
+    /// rend le verrou même si le jeu est tué.
+    pub(crate) fn lock(&self) -> Result<fs::File, LinkError> {
+        let failed = "Verrou des réglages";
+        let file = fs::File::create(self.workdir.join("reglages.verrou"));
+        let file = file.map_err(LinkError::io(failed))?;
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(fs::TryLockError::WouldBlock) => Err(LinkError::SettingsBusy),
+            Err(fs::TryLockError::Error(e)) => Err(LinkError::io(failed)(e)),
+        }
+    }
+}
+
+fn write_text(
+    version: &Path,
+    note: Option<(u64, VersionReason)>,
+    text: &str,
+) -> Result<(), LinkError> {
+    let head = note.map_or(String::new(), |(date, reason)| {
+        let name = VersionReason::NAMES.iter().find(|(r, _)| *r == reason);
+        format!("{NOTE}{date} {}\n", name.map_or("", |(_, n)| n))
+    });
+    write_atomic(&version.with_extension("txt"), (head + text).as_bytes())
+}
+
+fn parse_note(text: &str) -> Option<(u64, VersionReason)> {
+    let (date, name) = text.lines().next()?.strip_prefix(NOTE)?.split_once(' ')?;
+    let reason = VersionReason::NAMES.iter().find(|(_, n)| *n == name)?.0;
+    Some((date.parse().ok()?, reason))
 }
 
 impl EepromVersion {
@@ -337,5 +421,51 @@ mod tests {
             .map(|v| fs::read(&v.path).unwrap())
             .collect();
         assert!(kept.contains(&sample(3)));
+    }
+
+    /// Une fois le fichier remplacé, une erreur ferait croire que rien n'a changé.
+    #[test]
+    fn a_restore_already_done_is_never_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = store("reprise-notee");
+        let versions = s.workdir.join("versions");
+        let _ = fs::set_permissions(&versions, fs::Permissions::from_mode(0o755));
+        for i in 1..=2 {
+            fs::write(s.file(), sample(i)).unwrap();
+            s.record().unwrap();
+        }
+        let oldest = s.versions().unwrap().pop().unwrap();
+        fs::set_permissions(&versions, fs::Permissions::from_mode(0o555)).unwrap();
+        let restored = s.restore(&oldest);
+        fs::set_permissions(&versions, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(restored, Ok(Some(_))), "{restored:?}");
+        assert_eq!(fs::read(s.file()).unwrap(), sample(1));
+    }
+
+    #[test]
+    fn a_version_says_when_and_why_and_old_ones_stay_readable() {
+        let s = store("notes");
+        fs::write(s.file(), sample(1)).unwrap();
+        s.record().unwrap();
+        // Texte écrit avant l'arrivée des notes.
+        let old = s.versions().unwrap().remove(0);
+        fs::write(old.path.with_extension("txt"), "set roll_expo = 3\n").unwrap();
+        fs::write(s.file(), sample(2)).unwrap();
+        s.record_as(VersionReason::Tuning, None).unwrap();
+        s.record_text("set roll_expo = 4\n").unwrap();
+
+        let v = s.versions().unwrap();
+        assert_eq!(v[1].note, None);
+        let (date, reason) = v[0].note.unwrap();
+        assert!(date > 1_700_000_000 && reason == VersionReason::Tuning);
+        let text = fs::read_to_string(v[0].path.with_extension("txt")).unwrap();
+        assert!(text.ends_with("\nset roll_expo = 4\n"));
+
+        s.restore(&v[1]).unwrap();
+        let last = s.versions().unwrap().remove(0);
+        assert_eq!(
+            (last.number, last.note.unwrap().1),
+            (3, VersionReason::Restore)
+        );
     }
 }

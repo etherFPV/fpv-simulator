@@ -4,6 +4,7 @@ use drone_bf_link::*;
 use rig::*;
 use std::fs;
 use std::net::UdpSocket;
+use std::time::Duration;
 
 const REQUIRED: Required = Required {
     yaw_motors_reversed: false,
@@ -14,35 +15,57 @@ fn close(a: f64, b: f64, tolerance: f64) -> bool {
     gap.min(360.0 - gap) <= tolerance
 }
 
+/// Mesuré à 60 °/s : 1 à 2° d'erreur pour 82 ms d'arrêt, 4,5° pour 160 ms.
+const FREEZE: Duration = Duration::from_millis(50);
+
 /// Attitude estimée par Betaflight, donc sens du gyro, de l'accéléromètre et du compas.
 #[test]
 #[ignore = "vrai Betaflight"]
 fn estimated_attitude_follows_the_body() {
+    // Une machine figée pendant une rotation ne prouve rien, ni en bien ni en mal : on recommence.
+    for _ in 0..3 {
+        let (readings, late) = turned_body();
+        for (wanted, a) in &readings {
+            println!("attendu {wanted:?}, estimé {a:?}");
+        }
+        if late > FREEZE {
+            println!("machine figée {late:?} : essai à refaire");
+            continue;
+        }
+        for ([roll, pitch, heading], a) in readings {
+            assert!(close(a.roll_deg, roll, 3.0), "{a:?}");
+            assert!(close(a.pitch_deg, pitch, 3.0), "{a:?}");
+            assert!(close(a.heading_deg, heading, 3.0), "{a:?}");
+        }
+        return;
+    }
+    panic!("non mesurable : machine figée trois fois de suite");
+}
+
+/// Attitudes voulues et estimées, puis le plus long arrêt de la machine.
+fn turned_body() -> (Vec<([f64; 3], Attitude)>, Duration) {
     let mut rig = Rig::start(&paths("attitude"), 90.0);
     rig.run(6.0, [0.0; 3]);
-    let expect = |rig: &mut Rig, roll: f64, pitch: f64, heading: f64| {
-        let a = msp(GAME_PORT).attitude().unwrap();
-        println!("attendu {roll} {pitch} {heading}, estimé {a:?}");
-        assert!(close(a.roll_deg, roll, 3.0), "{a:?}");
-        assert!(close(a.pitch_deg, pitch, 3.0), "{a:?}");
-        assert!(close(a.heading_deg, heading, 3.0), "{a:?}");
-        // Trois secondes de plus : un accéléromètre ou un compas inversé ferait dériver.
+    let mut readings = vec![];
+    let mut read = |rig: &mut Rig, wanted: [f64; 3]| {
+        // La seconde lecture, trois secondes plus tard : un accéléromètre ou un compas inversé
+        // ferait dériver.
+        readings.push((wanted, msp(GAME_PORT).attitude().unwrap()));
         rig.run(3.0, [0.0; 3]);
+        readings.push((wanted, msp(GAME_PORT).attitude().unwrap()));
     };
-    expect(&mut rig, 0.0, 0.0, 90.0);
+    read(&mut rig, [0.0, 0.0, 90.0]);
     // Virage à droite de 110°.
     rig.run(1.0, [0.0, 0.0, -110.0]);
-    expect(&mut rig, 0.0, 0.0, 200.0);
-    expect(&mut rig, 0.0, 0.0, 200.0);
+    read(&mut rig, [0.0, 0.0, 200.0]);
     // Côté droit vers le bas.
     rig.run(0.5, [60.0, 0.0, 0.0]);
-    expect(&mut rig, 30.0, 0.0, 200.0);
-    expect(&mut rig, 30.0, 0.0, 200.0);
+    read(&mut rig, [30.0, 0.0, 200.0]);
     rig.run(0.5, [-60.0, 0.0, 0.0]);
     // Nez vers le bas.
     rig.run(0.5, [0.0, 60.0, 0.0]);
-    expect(&mut rig, 0.0, 30.0, 200.0);
-    expect(&mut rig, 0.0, 30.0, 200.0);
+    read(&mut rig, [0.0, 30.0, 200.0]);
+    (readings, rig.late)
 }
 
 /// Les moteurs s'opposent à une rotation subie et suivent les manches.
