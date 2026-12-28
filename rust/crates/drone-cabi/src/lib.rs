@@ -244,6 +244,10 @@ pub struct DsApi {
     pub controls_do: unsafe extern "C" fn(c: *mut DsControls, action: u32, value: u32) -> i32,
     /// Rend l'appareil. NULL accepté.
     pub close_controls: unsafe extern "C" fn(c: *mut DsControls) -> i32,
+    /// Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
+    /// sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
+    pub note_view:
+        unsafe extern "C" fn(s: *mut DsSession, style: *const c_char, look: *const c_char) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -298,6 +302,7 @@ static API: DsApi = DsApi {
     controls_choose,
     controls_do,
     close_controls,
+    note_view,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -461,6 +466,22 @@ unsafe extern "C" fn open_profile(
     unsafe {
         with(s, 0, |s| {
             s.open_profile(profiles(root)?, word(id, "Profil manquant")?)
+        })
+    }
+}
+
+unsafe extern "C" fn note_view(
+    s: *mut DsSession,
+    style: *const c_char,
+    look: *const c_char,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            s.note_view([
+                word(style, "Style manquant")?,
+                word(look, "Ambiance manquante")?,
+            ])
         })
     }
 }

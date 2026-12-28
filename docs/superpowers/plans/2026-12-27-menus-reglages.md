@@ -130,7 +130,10 @@ virtual TOptional<FDroneUiProblem> Problem() const = 0;         // texte, ce qui
 - Pas de volume pour les chocs et les alertes : ces sons n'existent pas encore.
 - Au premier essai d'une fenêtre, l'ancienne taille est écrite dans `interface.toml` : jeu quitté pendant les 15 s, elle revient au lancement, même si Unreal a gardé l'autre. Une taille abîmée repart seule à zéro.
 
+- Le style (réaliste, manga) est la dernière ligne d'Image, neuvième : les lignes d'un écran si long se resserrent pour rester au-dessus de l'aide.
+
 À lancer après la première compilation :
+- [ ] `scripts/essais-menus.sh` : toute la suite Unreal des menus, en 20 minutes au plus.
 - [ ] `scripts/ui.sh fenetre` : vrai jeu quitté pendant l'essai, puis relancé. Échoue sans l'écriture de l'ancienne taille.
 - [ ] `reversed_throttle_never_arms` (vrai Betaflight) : gaz inversés, manche en bas, interrupteur levé : pas armé ; gaz corrigés, interrupteur resté levé : pas armé non plus. `reversed_throttle_sends_full_throttle_at_rest` montre que la radio seule ne l'empêche pas.
 - [ ] `several_adjustments_keep_the_calibration_from_before_the_first` : `.precedent.toml` reste l'étalonnage d'avant le premier changement à la main.

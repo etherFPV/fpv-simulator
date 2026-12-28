@@ -1351,6 +1351,11 @@ typedef struct DsApi {
    Rend l'appareil. NULL accepté.
    */
   int32_t (*close_controls)(struct DsControls *c);
+  /*
+   Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
+   sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
+   */
+  int32_t (*note_view)(struct DsSession *s, const char *style, const char *look);
 } DsApi;
 
 #ifdef __cplusplus

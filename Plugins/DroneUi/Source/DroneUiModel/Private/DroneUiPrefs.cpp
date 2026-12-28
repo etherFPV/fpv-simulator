@@ -64,6 +64,15 @@ bool FDroneUiPrefs::Read(const FString& Text)
 			}
 			bGhost = Value == TEXT("on");
 		}
+		else if (Key == TEXT("style"))
+		{
+			// Un style que ce jeu ne connaît pas : réaliste, sans erreur.
+			bManga = Value == TEXT("manga");
+		}
+		else if (FString Map; Key.StartsWith(TEXT("look.")) && Unquote(Key.Mid(5), Map))
+		{
+			Looks.Add(Map, Value);
+		}
 		else if (Key == TEXT("mode"))
 		{
 			if (Value != TEXT("time_trial") && Value != TEXT("free"))
@@ -120,6 +129,17 @@ FString FDroneUiPrefs::Write() const
 	Add(TEXT("drone"), Choice.Drone);
 	Add(TEXT("weather"), Choice.Weather);
 	Add(TEXT("mode"), Choice.Mode == EDroneUiMode::Free ? TEXT("free") : TEXT("time_trial"));
+	Add(TEXT("style"), bManga ? TEXT("manga") : TEXT("realistic"));
+	TMap<FString, FString> Sorted = Looks;
+	Sorted.KeySort(TLess<FString>());
+	for (const auto& [Map, Look] : Sorted)
+	{
+		const FString Quoted = TEXT("\"") + Map + TEXT("\"");
+		if (FString Back; !Map.Contains(TEXT("=")) && Unquote(Quoted, Back))
+		{
+			Add(*(TEXT("look.") + Quoted), Look);
+		}
+	}
 	if (bDamageChosen)
 	{
 		Add(TEXT("damage"), Choice.Damage == EDroneUiDamage::Off ? TEXT("off") : Choice.Damage == EDroneUiDamage::Simplified ? TEXT("simplified") : TEXT("realistic"));

@@ -14,7 +14,7 @@ La partie dans `Plugins/` commence après la fusion des dégâts, puis de la mé
 - [ ] Essai d'abord : même vol au bit près sous les trois ambiances.
 - [ ] Table des ambiances dans `DroneSim` : clair, couvert, soir. Dôme peint pour couvert et soir, sans nuages volumétriques.
 - [ ] Couvert : aucun soleil direct ; une météo sans `[sun]` ne le rallume pas.
-- [ ] Soir : plafonds et étages assez clairs pour voir où l'on vole ; clarté d'une vue intérieure contrôlée par un essai, contre un nombre écrit dans l'essai avant de régler l'image.
+- [ ] Soir : plafonds et étages assez clairs pour voir où l'on vole ; clarté d'une vue intérieure contrôlée par un essai, contre un nombre écrit avant de régler l'image : tiers haut de la vue du dedans (`-DroneCapture=`, carte `bando`, 1080p), valeur médiane de clarté d'au moins 45 sur 255. Nombre supposé.
 - [ ] Champ facultatif `looks` d'une carte dans `extension.toml` (catalogue, API C) ; absent ou inconnu : clair.
 - [ ] Menu « Avant le vol » : choix gardé par carte ; grisé, avec « Ciel imposé par la météo », s'il ne sert à rien.
 - [ ] Le record note style et ambiance, hors de l'empreinte.
@@ -22,8 +22,9 @@ La partie dans `Plugins/` commence après la fusion des dégâts, puis de la mé
 ### 2. Matériaux réalistes
 - [x] `decors.liste` et `decors.py` : enduit usé, béton, sol, coulures, teinte propre à chaque panneau. Le style réaliste reste à la racine de `/Game/Decor`, là où le jeu le lit déjà ; le manga est dans `/Game/Decor/Manga`.
 - [x] Matières `MI_Brique` (rang 15) et `MI_Bois` (rang 16, écorce) créées ; à relier dans la table des surfaces.
-- [x] Ciels peints `M_CielCouvert` et `M_CielSoir` créés ; à poser sur un dôme avec la table des ambiances. Leur lumière met des centaines d'images à arriver dans l'éditeur : dans le jeu, l'attendre avant de montrer la carte, sinon le début est noir [Mesuré dans la maquette].
+- [x] Ciels peints `M_CielCouvert` et `M_CielSoir` créés ; à poser sur un dôme avec la table des ambiances. Leur lumière met des centaines d'images à arriver dans l'éditeur : dans le jeu, l'attendre avant de montrer la carte si le début est noir. Le moteur calcule toute la lumière du ciel à la première image affichée (`ReflectionEnvironmentRealTimeCapture.cpp`, [Lu]) : regarder d'abord les premières images du jeu, n'ajouter une attente que si elles sont sombres.
 - [ ] Herbe et petits débris en copies légères, seulement là où la règle le permet : essai sur leur place et leur hauteur.
+- [ ] Sol prolongé jusqu'à l'horizon, `DroneSim.Horizon`, coupé par défaut : +0,20 ms par image dans la maquette, limite 0,3 ms [Mesuré le 28/12/2026, 12 passages]. À confirmer dans le jeu.
 - [ ] Mesure dans le jeu, avec drone, affichage tête haute et météo la plus lourde, 1 000 images au moins : 16,7 ms au 99e centile. Sinon, alléger ombres, herbe, puis seconde texture, une fois pour toutes.
 
 - [ ] Brique de la halle : une matière de plus, ajoutée à la fin de la liste dans `map-core` sans déplacer les autres, puis dans la table des surfaces avec sa couleur de repli.

@@ -1,6 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneGeneratedMap.h"
 #include "DroneGhost.h"
+#include "DroneLook.h"
 #include "DroneMap.h"
 #include "DronePawn.h"
 #include "DroneRaceOsd.h"
@@ -15,9 +16,13 @@
 
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Engine/GameInstance.h"
+#include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Misc/PackageName.h"
 
 double DroneSimSignedVolume(const UStaticMesh& Mesh, const FVector& Scale);
 
@@ -146,13 +151,14 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 	const TArray<FDroneContent> Contents = DroneSim::ReadContents(*Catalog);
 	TestEqual(TEXT("contenus"), Contents.Num(), 15);
 	TestTrue(TEXT("vent d'une météo"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/venteux") && C.Kind == TEXT("weather") && C.Wind == 6 && C.Gust == 9 && C.Visibility == 20000; }));
+	TestTrue(TEXT("ambiances d'une carte, dans l'ordre"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/bando") && C.Looks == TArray<FString>{ TEXT("overcast"), TEXT("evening") }; }));
 	TestTrue(TEXT("mode que les menus proposent"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/contre-la-montre") && C.Kind == TEXT("mode"); }));
 	TestTrue(TEXT("drone par défaut"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == DroneSim::DefaultDrone && C.Kind == TEXT("drone"); }));
 	TestTrue(TEXT("accents"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.TitleFr == TEXT("Première pièce"); }));
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	for (const FDroneContent& One : Contents)
 	{
-		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.4.0") && !One.bCalibrated);
+		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.5.0") && !One.bCalibrated);
 		if (One.Kind == TEXT("map"))
 		{
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
@@ -455,6 +461,70 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
 	DsWeather Calm = {};
 	TestEqual(TEXT("calme"), DroneSim::WindText(Calm), FString(TEXT("Aucun vent")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLookTest, "DroneSim.Ambiance",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Style, ambiance et sol lointain sont une image : rien de solide ni de brumeux ne s'ajoute, et la météo garde le dernier mot sur le ciel. */
+bool FDroneSimLookTest::RunTest(const FString&)
+{
+	DsWeather Plain = {}, Sunny = {}, Cloudy = {};
+	Plain.visibility_m = Sunny.visibility_m = Cloudy.visibility_m = 20000;
+	Sunny.has_sun = 1;
+	Cloudy.has_cloud_cover = 1;
+	auto IdOf = [](const TCHAR* Id, const DsWeather* Weather) { return FString(DroneSim::ChooseLook(Id, Weather).Id); };
+	TestEqual(TEXT("inconnue : clair"), IdOf(TEXT("aurore"), nullptr), FString());
+	const bool bInstalled = FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_CielSoir"));
+	for (const TCHAR* Id : { TEXT("overcast"), TEXT("evening") })
+	{
+		TestEqual(TEXT("choisie, ou clair sans décor installé"), IdOf(Id, &Plain), FString(bInstalled ? Id : TEXT("")));
+		TestTrue(TEXT("la météo impose tout le ciel"), IdOf(Id, &Sunny).IsEmpty() && IdOf(Id, &Cloudy).IsEmpty());
+	}
+	UGameInstance* Game = NewObject<UGameInstance>(GEngine);
+	Game->InitializeStandalone();
+	UWorld* World = Game->GetWorld();
+	const DsCatalog* Catalog = Game->GetSubsystem<UDroneSimSubsystem>()->GetCatalog();
+	auto* Before = World->SpawnActor<ADroneGeneratedMap>();
+	Before->Load(TEXT("bando"), Catalog);
+	auto* After = World->SpawnActor<ADroneGeneratedMap>();
+	After->bManga = true;
+	After->Load(TEXT("bando"), Catalog);
+	After->AddHorizon();
+	auto* Sun = World->SpawnActor<ADirectionalLight>();
+	Sun->SetMobility(EComponentMobility::Movable);
+	DroneSim::ShowLook(DroneSim::ChooseLook(TEXT("evening"), nullptr), *Sun, *World->SpawnActor<ASkyLight>());
+	DroneSim::ShowInk(*World);
+	TestTrue(TEXT("aucune brume ajoutée"), !TActorIterator<AExponentialHeightFog>(World));
+	TestNull(TEXT("rien de solide ajouté"), DroneSim::FindAddedSolid(*World));
+	const FVector Middle = Before->GetSceneryBox().GetCenter(), Half = Before->GetSceneryBox().GetExtent();
+	TestTrue(TEXT("même boîte du décor"), Before->GetSceneryBox() == After->GetSceneryBox());
+	for (int32 i = 0; i < 20; ++i)
+	{
+		// Dedans, puis loin dehors, au-dessus du sol prolongé.
+		const FVector Point = Middle + (i < 15 ? 1.0 : 5.0) * Half * FVector(FMath::Cos(1.7 * i), FMath::Sin(2.3 * i), FMath::Cos(3.1 * i));
+		TestEqual(TEXT("même distance aux obstacles"), After->DistanceToSurface(Point), Before->DistanceToSurface(Point));
+	}
+	TArray<UPrimitiveComponent*> Parts;
+	After->GetComponents(Parts);
+	int32 Added = 0;
+	const FBox Soil = Before->GetComponentsBoundingBox(true);
+	for (const UPrimitiveComponent* Part : Parts)
+	{
+		TestTrue(TEXT("sans collision"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+		if (Part->GetName() == TEXT("Raccord") || Part->GetName() == TEXT("Lointain"))
+		{
+			++Added;
+			const FBox Box = Part->Bounds.GetBox();
+			const double Out = Part->GetName() == TEXT("Raccord") ? 20000 : 4000000;
+			TestTrue(FString::Printf(TEXT("%s dépasse de %.0f m"), *Part->GetName(), Out / 100), FMath::IsNearlyEqual(Box.Min.X, Soil.Min.X - Out, 200) && FMath::IsNearlyEqual(Box.Max.Y, Soil.Max.Y + Out, 200));
+		}
+	}
+	TestEqual(TEXT("raccord et lointain"), Added, FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_SolLoin")) ? 2 : 0);
+	Game->Shutdown();
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
 	return true;
 }
 
