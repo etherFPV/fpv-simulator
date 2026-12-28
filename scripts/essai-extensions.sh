@@ -96,7 +96,7 @@ for i in $(seq 30); do
   wait "$pid" 2>/dev/null || code=$?
   [ "$code" != 137 ] || tuees=$((tuees + 1))
   # Coupée pendant la copie : le cas qui compte le plus.
-  [ ! -e "$R/.en-cours" ] || ecriture=$((ecriture + 1))
+  [ ! -e "$R/.en-cours-0" ] || ecriture=$((ecriture + 1))
   vu="$(etat)"
   # shellcheck disable=SC2059
   case "$vu" in
@@ -106,7 +106,7 @@ for i in $(seq 30); do
   v="$(cut -f2 <<<"$vu")"
   [ "$v" = 1.0.0 ] || nouvelles=$((nouvelles + 1))
   diff -r "$E/v$v" "$R/etherfpv.essai/$v" >/dev/null || rate "coupure $i, graine $GRAINE : $v mélangée"
-  [ ! -e "$R/.en-cours" ] && [ ! -e "$R/.retire" ] || rate "coupure $i, graine $GRAINE : reste non effacé"
+  [ -z "$(find "$R" -maxdepth 1 -name ".en-cours*" -o -maxdepth 1 -name ".retire*")" ] || rate "coupure $i, graine $GRAINE : reste non effacé"
 done
 [ "$tuees" -ge 10 ] && [ "$ecriture" -ge 5 ] && [ "$nouvelles" -ge 1 ] ||
   rate "$tuees tuées, $ecriture pendant la copie, $nouvelles finies sur 30, graine $GRAINE : essai sans valeur"
@@ -153,4 +153,28 @@ unshare -rm bash -euo pipefail -c '
   # Quatre fichiers écrits, une page chacun : météo, manifeste, signature, état. Un refus pour chacun.
   [ "$pleins" -eq 4 ] && [ "$finies" -ge 1 ] || rate "$pleins refus, $finies réussites : essai sans valeur"
   echo "Disque plein : $pleins installations refusées, $finies finies, l ancienne version toujours intacte"
+'
+
+# Un dossier du joueur monté chez nous n'est jamais vidé, même s'il est sur le même disque.
+unshare -rm bash -euo pipefail -c '
+  R="$E/montee" J="$E/joueur"
+  ext() { "$DRONE_HEADLESS" extension "$@" --cles "$E/cles.toml"; }
+  rate() { echo "ÉCHEC, montage, $1" >&2; exit 1; }
+  for place in .vue-etherfpv.essai .en-cours-0 .retire-0 etherfpv.essai etherfpv.essai/0.9.0 etherfpv.essai/1.0.0/data; do
+    rm -rf "$R" "$J"
+    mkdir -p "$J/etherfpv.essai" "$J/1.0.0"
+    touch "$J/precieux.txt" "$J/etherfpv.essai/a" "$J/1.0.0/a"
+    ext installer "$E/1.0.0.dext" "$R" >/dev/null
+    rm -f "$R/.vue-etherfpv.essai"
+    mkdir -p "$R/$place"
+    mount --bind "$J" "$R/$place"
+    for geste in "installer $E/1.1.0.dext $R" "retirer etherfpv.essai $R" "revenir etherfpv.essai $R" "lister $BASE $R"; do
+      # shellcheck disable=SC2086
+      ! dit="$(ext $geste 2>&1)" || rate "$place : ${geste%% *} accepté"
+      grep -q "est monté dans" <<<"$dit" || rate "$place : $dit"
+    done
+    [ "$(find "$J" -type f | wc -l)" = 3 ] || rate "$place : fichiers du joueur perdus"
+    umount "$R/$place"
+  done
+  echo "Montage : six places refusées, aucun fichier du joueur effacé"
 '

@@ -5,7 +5,7 @@
 //! **refait** et on compare les 512 octets. Un lien, un chemin piégé, un doublon ou un en-tête
 //! étendu est différent, et refusé, sans jamais être interprété.
 use crate::keys::SIGNATURE_LEN;
-use crate::trust::vouch;
+use crate::trust::{read, vouch};
 use crate::{InstallError, Keys, io_at, open_plain};
 use drone_runtime::catalog::{ContentCatalog, MANIFEST, SIGNATURE, read_manifest, read_signature};
 use flate2::bufread::GzDecoder;
@@ -110,7 +110,7 @@ impl Opened {
         let signature = signature.transpose().map_err(&fail)?;
         let signed = vouch(manifest.as_bytes(), signature.as_deref(), keys)?;
         // Le dossier n'existe pas encore : ce catalogue ne sert qu'à lire la liste.
-        let catalog = ContentCatalog::declared(Path::new(""), &manifest)?;
+        let catalog = read(Path::new(""), &manifest)?;
 
         let total: u64 = catalog.files().map(|(_, bytes, _)| bytes).sum();
         if total > SMALL && total / MAX_RATIO > packed {

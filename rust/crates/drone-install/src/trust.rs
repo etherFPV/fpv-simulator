@@ -1,6 +1,9 @@
 //! Ce qu'une extension a le droit de contenir, selon qui l'a faite.
 use crate::{GAME_VERSION, InstallError, Keys};
 use drone_runtime::catalog::ContentCatalog;
+use map_format::is_version;
+use serde::Deserialize;
+use std::path::Path;
 
 /// Nom réservé à nos extensions, seul ou suivi d'un point.
 const OURS: &str = "etherfpv";
@@ -33,6 +36,29 @@ pub fn vouch(manifest: &[u8], signature: Option<&[u8]>, keys: &Keys) -> Result<b
         }
         None => Ok(false),
     }
+}
+
+/// Interprète le manifeste. Une extension faite pour un jeu plus récent peut avoir un format ou des
+/// champs inconnus d'ici : la version demandée passe alors avant la faute trouvée.
+pub fn read(dir: &Path, manifest: &str) -> Result<ContentCatalog, InstallError> {
+    #[derive(Deserialize)]
+    struct Probe {
+        requires: Requires,
+    }
+    #[derive(Deserialize)]
+    struct Requires {
+        game: String,
+    }
+    ContentCatalog::declared(dir, manifest).map_err(|fault| {
+        match toml::from_str::<Probe>(manifest).map(|p| p.requires.game) {
+            Ok(game) if is_version(&game) && too_new(&game) => InstallError::NeedsGame(game),
+            _ => fault.into(),
+        }
+    })
+}
+
+fn too_new(game: &str) -> bool {
+    numbers(game) > numbers(GAME_VERSION)
 }
 
 /// Le nom et la signature vont ensemble. `signed` vient de [`vouch`]. Rien n'est lu sur le disque.
@@ -74,9 +100,7 @@ pub fn judge(catalog: &ContentCatalog, signed: bool) -> Result<Status, InstallEr
         }
     };
     match catalog.needs_game() {
-        Some(game) if numbers(game) > numbers(GAME_VERSION) => {
-            Err(InstallError::NeedsGame(game.into()))
-        }
+        Some(game) if too_new(game) => Err(InstallError::NeedsGame(game.into())),
         _ => Ok(status),
     }
 }

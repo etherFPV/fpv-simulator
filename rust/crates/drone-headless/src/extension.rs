@@ -28,10 +28,20 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
             return written.map_err(|e| e.to_string());
         }
         ["faire", dir, out] => pack(Path::new(dir), Path::new(out)),
-        ["installer", archive, root] => {
+        ["installer", archive, root, ref older @ ..]
+            if matches!(older, [] | ["--plus-ancienne"]) =>
+        {
             let archive = Path::new(archive);
             let shown = inspect(archive, &keys);
-            let done = shown.and_then(|o| install(archive, Path::new(root), &keys, o.manifest));
+            let done = shown.and_then(|o| {
+                install(
+                    archive,
+                    Path::new(root),
+                    &keys,
+                    o.manifest,
+                    !older.is_empty(),
+                )
+            });
             done.map(|done| match done {
                 Outcome::Installed(id, version) => println!("{id} {version} installée"),
                 Outcome::Already => println!("Déjà installée"),
@@ -49,7 +59,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
 
 /// Nettoie, puis ouvre tout, comme au lancement du jeu.
 fn list(base: &Path, root: &Path, keys: &Keys) -> Result<(), drone_install::InstallError> {
-    clean(root)?;
+    for stuck in clean(root)? {
+        eprintln!("{stuck}");
+    }
     for i in Library::open(base, root, keys)?.installed() {
         let state = match &i.state {
             Ok((_, Status::Official)) => "officielle".into(),

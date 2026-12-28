@@ -1,6 +1,6 @@
 //! Une archive piégée n'écrit rien, une coupure n'abîme rien, et le jeu s'ouvre toujours.
 //! Les clés sont jetables : faites ici, jamais écrites.
-use crate::install::{install_at, read_state};
+use crate::install::{install_at, is_folder, read_state};
 use crate::*;
 use content_id::ContentId;
 use drone_runtime::catalog::{SIGNATURE, seal};
@@ -8,9 +8,9 @@ use ed25519_dalek::{Signer, SigningKey};
 use flate2::write::GzEncoder;
 use flate2::{Compression, read::GzDecoder};
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, Permissions};
 use std::io::{Read, Write};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use tar::{EntryType, Header};
@@ -94,7 +94,7 @@ fn sign(dir: &Path, key: &SigningKey) {
 /// Regarde puis installe, comme le menu.
 fn install(archive: &Path, root: &Path, keys: &Keys) -> Result<Outcome, InstallError> {
     let shown = inspect(archive, keys).map_or(blake3::hash(b""), |o| o.manifest);
-    crate::install(archive, root, keys, shown)
+    crate::install(archive, root, keys, shown, false)
 }
 
 /// Tous les fichiers sous `dir`, liens compris, sans le verrou.
@@ -139,6 +139,8 @@ fn a_community_extension_is_installed_read_removed_and_installed_again() {
 
     let offer = inspect(&archive, &none).unwrap();
     assert_eq!((&*offer.id, offer.status), ("ami.meteo", Status::Community));
+    let added = offer.contents.iter().map(|c| (c.kind, &*c.title.fr));
+    assert_eq!(added.collect::<Vec<_>>(), [("weather", "Calme")]);
     assert!(!root.exists(), "regarder n'écrit rien");
     assert!(seen(&root, "ami.meteo").is_err());
 
@@ -418,7 +420,21 @@ fn a_trapped_manifest_is_refused_before_writing() {
             "\n[requires]\ngame = \"999.0.0\"\n\n[[content]]",
         )
     };
-    assert!(matches!(with(&later, calm), InstallError::NeedsGame(_)));
+    let newer = "cette extension demande le jeu 999.0.0 ou plus récent, et celui-ci est en 0.1.0";
+    // Un jeu futur aura d'autres champs, d'autres genres, un autre format : même réponse.
+    for (from, to) in [
+        ("", ""),
+        ("license", "nouveau = 1\nlicense"),
+        ("\"weather\"", "\"nouveau\""),
+        ("schema = 1", "schema = 2"),
+    ] {
+        let e = with(&|t| later(t).replacen(from, to, 1), calm);
+        assert!(matches!(e, InstallError::NeedsGame(_)), "{to} : {e}");
+        assert!(e.to_string().starts_with(newer), "{e}");
+    }
+    // Sans version demandée trop récente, la faute se dit telle quelle.
+    let odd = with(&|t| t.replacen("license", "nouveau = 1\nlicense", 1), calm);
+    assert!(matches!(odd, InstallError::Content(_)), "{odd}");
 
     // Bombe : 64 Mio de zéros annoncés, quelques dizaines de Kio d'archive.
     let zeros = vec![0; 64 << 20];
@@ -470,7 +486,7 @@ fn a_cut_installation_leaves_the_old_version_or_the_new_one() {
             // Une panique ne nettoie rien, comme un programme tué.
             let mut met = false;
             let result = catch_unwind(AssertUnwindSafe(|| {
-                install_at(&new, &root, &none, shown, &mut |step| {
+                install_at(&new, &root, &none, shown, false, &mut |step| {
                     if step == cut {
                         met = true;
                         panic!("coupure voulue");
@@ -598,7 +614,7 @@ fn two_programs_never_install_together() {
     let archive = packed(&source(&at, "ami.meteo", "1.0.0", 7));
     let mut inside = None;
     let shown = inspect(&archive, &none).unwrap().manifest;
-    install_at(&archive, &root, &none, shown, &mut |step| {
+    install_at(&archive, &root, &none, shown, false, &mut |step| {
         if step == "extraite" {
             inside = Some((install(&archive, &root, &none), clean(&root)));
         }
@@ -725,8 +741,8 @@ fn leftovers_of_any_kind_never_block() {
         ("prise", &|p| drop(UnixListener::bind(p).unwrap())),
     ];
     let places = [
-        ".retire",
-        ".en-cours",
+        ".retire-0",
+        ".en-cours-0",
         "ami.meteo/1.0.0",
         "ami.meteo/0.9.0",
         "ami.meteo/etat.toml",
@@ -759,6 +775,165 @@ fn leftovers_of_any_kind_never_block() {
     }
 }
 
+/// Un reste que le système refuse d'effacer se dit, et ne gêne personne, pas même son extension.
+#[test]
+fn what_cannot_be_erased_is_told_and_blocks_nothing() {
+    let none = Keys::default();
+    for place in [".retire-0", ".en-cours-0", "ami.meteo/0.9.0"] {
+        // Un essai manqué laisse des dossiers fermés.
+        let old = Path::new(env!("OUT_DIR")).join("essais/bloque");
+        let mut open = std::process::Command::new("chmod");
+        let _ = open.args(["-Rf", "u+rwx"]).arg(old).status();
+        let at = fresh("bloque");
+        let root = at.join("racine");
+        let make = |id, version| packed(&source(&at, id, version, 7));
+        install(&make("ami.meteo", "1.0.0"), &root, &none).unwrap();
+        // Un dossier fermé à l'écriture garde ses fichiers.
+        let closed = root.join(place).join("ferme");
+        write(closed.join("x"), b"");
+        let right = |mode| fs::set_permissions(&closed, Permissions::from_mode(mode)).unwrap();
+        right(0o500);
+        for _ in 0..2 {
+            let told = clean(&root).unwrap();
+            let named = matches!(&told[..], [InstallError::Stuck(p)] if *p == root.join(place));
+            assert!(named, "{told:?}");
+        }
+        for (id, version) in [("ami.meteo", "1.1.0"), ("ami.autre", "1.0.0")] {
+            install(&make(id, version), &root, &none).unwrap();
+            assert_eq!(seen(&root, id), Ok((version.into(), 7)), "{place}");
+            remove(&root, id).unwrap();
+            assert!(!root.join(id).exists());
+        }
+        // Retirée avec son reste : il est maintenant ailleurs, et se dit toujours.
+        assert_eq!(clean(&root).unwrap().len(), 1, "{place}");
+        for entry in fs::read_dir(&root).unwrap() {
+            let closed = entry.unwrap().path().join("ferme");
+            let _ = fs::set_permissions(&closed, Permissions::from_mode(0o700));
+            let _ = fs::set_permissions(
+                closed.with_file_name("0.9.0").join("ferme"),
+                Permissions::from_mode(0o700),
+            );
+        }
+        assert!(clean(&root).unwrap().is_empty());
+        assert_eq!(tree(&root), BTreeMap::new());
+    }
+}
+
+/// Aucun dossier à nous n'est un lien : ce qu'il y a derrière appartient au joueur.
+#[test]
+fn a_link_in_place_of_our_folders_never_reaches_the_players_files() {
+    let key = throwaway(1);
+    let keys = known(&key, false);
+    let id = "etherfpv.essai";
+    for place in [
+        ".vues",
+        ".vue-etherfpv.essai",
+        ".retire-0",
+        ".en-cours-0",
+        "etherfpv.essai",
+        "etherfpv.essai/1.0.0",
+    ] {
+        let at = fresh("lien");
+        let root = at.join("racine");
+        let dir = source(&at, id, "1.0.0", 7);
+        sign(&dir, &key);
+        // Mêmes noms que les nôtres, au cas où le lien serait suivi.
+        let away = at.join("ailleurs");
+        for name in [id, "1.0.0", "0.9.0", ".etat.toml.part"] {
+            write(away.join(name).join("precieux.txt"), b"intact");
+        }
+        for entry in ["extension.toml", "extension.sig", "data/calme.toml"] {
+            write(away.join(entry), &fs::read(dir.join(entry)).unwrap());
+        }
+        let before = tree(&away);
+        let link = root.join(place);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&away, &link).unwrap();
+        clean(&root).unwrap();
+        assert_eq!(tree(&away), before, "{place}, nettoyer");
+        let done = install(&packed(&dir), &root, &keys);
+        if place == id {
+            assert!(matches!(done, Err(InstallError::Refused(_))), "{done:?}");
+        } else {
+            assert!(done.is_ok(), "{place} : {done:?}");
+            assert!(!root.join(id).join("1.0.0").is_symlink(), "{place}");
+            remove(&root, id).unwrap();
+        }
+        assert_eq!(tree(&away), before, "{place}, installer puis retirer");
+    }
+}
+
+/// Même avec un contenu exact : il changerait sans nous.
+#[test]
+fn an_installed_version_replaced_by_a_link_is_not_opened() {
+    let at = fresh("version-lien");
+    let root = at.join("racine");
+    let none = Keys::default();
+    let archive = packed(&source(&at, "ami.meteo", "1.0.0", 7));
+    install(&archive, &root, &none).unwrap();
+    let (version, away) = (root.join("ami.meteo/1.0.0"), at.join("ailleurs"));
+    fs::rename(&version, &away).unwrap();
+    symlink(&away, &version).unwrap();
+    let before = tree(&away);
+    assert!(
+        seen(&root, "ami.meteo")
+            .unwrap_err()
+            .contains("1.0.0/ manque")
+    );
+    install(&archive, &root, &none).unwrap();
+    assert!(is_folder(&version) && seen(&root, "ami.meteo").is_ok());
+    assert_eq!(tree(&away), before);
+}
+
+#[test]
+fn a_mount_below_the_root_is_found() {
+    let table = b"22 1 0:20 / / rw - ext4 a rw\n30 22 8:1 /x /jeu/ext rw - ext4 a rw\n\
+        31 22 8:1 /x /jeu/extra rw - ext4 a rw\n32 22 8:1 /x /jeu/un\\040\\134dossier/a rw - ext4 a rw\n";
+    let found = |root: &str| crate::install::mounted_below(table, Path::new(root));
+    // La racine elle-même peut être un disque du joueur.
+    assert_eq!(found("/jeu/ext"), None);
+    assert_eq!(
+        found("/jeu/un \\dossier"),
+        Some("/jeu/un \\dossier/a".into())
+    );
+    assert_eq!(found("/jeu"), Some("/jeu/ext".into()));
+}
+
+/// Un verrou qui n'est pas un fichier se dit, sans attendre ni rien toucher.
+#[test]
+fn a_lock_that_is_not_a_file_is_refused_at_once() {
+    let at = fresh("verrou");
+    let none = Keys::default();
+    let archive = packed(&source(&at, "ami.meteo", "1.0.0", 7));
+    type Make<'a> = &'a dyn Fn(&Path);
+    let away = at.join("ailleurs");
+    let kinds: [Make; 3] = [
+        &|p| fs::create_dir(p).unwrap(),
+        &|p| symlink(&away, p).unwrap(),
+        &|p| {
+            let made = std::process::Command::new("mkfifo").arg(p).status();
+            assert!(made.unwrap().success());
+        },
+    ];
+    for make in kinds {
+        let root = at.join("racine");
+        fs::create_dir(&root).unwrap();
+        make(&root.join(".verrou"));
+        for refused in [
+            install(&archive, &root, &none).map(drop),
+            clean(&root).map(drop),
+        ] {
+            let e = refused.unwrap_err();
+            assert!(
+                e.to_string().contains(".verrou n'est pas un fichier"),
+                "{e}"
+            );
+        }
+        assert!(!away.exists() && !root.join("ami.meteo").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
+
 /// Ce que le joueur a vu est ce qui s'installe.
 #[test]
 fn an_archive_swapped_after_being_shown_is_refused() {
@@ -768,7 +943,7 @@ fn an_archive_swapped_after_being_shown_is_refused() {
     let archive = packed(&source(&at, "ami.meteo", "1.0.0", 7));
     let shown = inspect(&archive, &none).unwrap().manifest;
     fs::copy(packed(&source(&at, "ami.meteo", "1.0.0", 8)), &archive).unwrap();
-    let refused = crate::install(&archive, &root, &none, shown);
+    let refused = crate::install(&archive, &root, &none, shown, true);
     assert!(
         matches!(refused, Err(InstallError::Archive(_))),
         "{refused:?}"
@@ -800,17 +975,37 @@ fn an_old_signed_version_never_comes_back_quietly() {
         ("état effacé", &|| fs::remove_file(&state).unwrap()),
         ("retirée", &|| remove(&root, "etherfpv.essai").unwrap()),
     ];
+    let shown = |archive: &Path| inspect(archive, &keys).unwrap().manifest;
     for (name, harm) in harms {
         install(&new, &root, &keys).unwrap();
         harm();
         clean(&root).unwrap();
+        assert_eq!(
+            newer(&root, "etherfpv.essai", "1.9.0").as_deref(),
+            Some("1.10.0")
+        );
         let refused = install(&old, &root, &keys);
         assert!(
             matches!(&refused, Err(InstallError::Older(v)) if v == "1.10.0"),
             "{name} : {refused:?}"
         );
+        // Le joueur confirme : il reste maître chez lui, et la question ne revient plus.
+        crate::install(&old, &root, &keys, shown(&old), true).unwrap();
+        remove(&root, "etherfpv.essai").unwrap();
+        install(&old, &root, &keys).unwrap();
         install(&new, &root, &keys).unwrap();
     }
+
+    // Revenu à l'ancienne, abîmée ensuite : la réparer ne demande rien.
+    assert_eq!(restore(&root, "etherfpv.essai", &keys).unwrap(), "1.9.0");
+    fs::write(root.join("etherfpv.essai/1.9.0/data/calme.toml"), "x").unwrap();
+    install(&old, &root, &keys).unwrap();
+    // Une fiche absurde ne bloque rien pour toujours.
+    remove(&root, "etherfpv.essai").unwrap();
+    let note = root.join(".vue-etherfpv.essai");
+    fs::write(&note, "65535.65535.65535").unwrap();
+    crate::install(&new, &root, &keys, shown(&new), true).unwrap();
+    assert_eq!(fs::read_to_string(&note).unwrap(), "1.10.0");
 }
 
 #[test]

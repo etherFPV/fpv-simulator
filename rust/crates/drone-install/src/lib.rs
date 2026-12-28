@@ -11,7 +11,7 @@ mod tests;
 mod trust;
 
 pub use archive::pack;
-pub use install::{Outcome, clean, install, remove, restore};
+pub use install::{Outcome, clean, install, newer, remove, restore};
 pub use keys::{Keys, message};
 pub use library::{Found, Installed, Library, Offer, inspect, offers};
 pub use trust::Status;
@@ -40,11 +40,13 @@ pub enum InstallError {
     Refused(String),
     /// Version du jeu demandée.
     NeedsGame(String),
-    /// Une version plus récente est ou a été installée.
+    /// Une version plus récente est ou a été installée : à confirmer par le joueur.
     Older(String),
     /// Un autre programme installe ou retire.
     Busy,
     NotInstalled(String),
+    /// Reste que le système refuse d'effacer. Ne gêne rien.
+    Stuck(PathBuf),
 }
 
 impl fmt::Display for InstallError {
@@ -58,12 +60,20 @@ impl fmt::Display for InstallError {
             Self::NeedsGame(v) => {
                 write!(
                     f,
-                    "cette extension demande le jeu {v} ; ici, {GAME_VERSION}"
+                    "cette extension demande le jeu {v} ou plus récent, et celui-ci est en {GAME_VERSION} : \
+                     mets le jeu à jour"
                 )
             }
-            Self::Older(v) => write!(f, "la version {v}, plus récente, a déjà été installée"),
+            Self::Older(v) => write!(
+                f,
+                "plus ancienne que la version {v}, déjà installée ici : à confirmer"
+            ),
             Self::Busy => f.write_str("une autre installation est en cours"),
             Self::NotInstalled(id) => write!(f, "extension absente : {id}"),
+            Self::Stuck(p) => {
+                let p = content_id::visible(&p.to_string_lossy());
+                write!(f, "un reste ne s'efface pas, à retirer à la main : {p}")
+            }
         }
     }
 }

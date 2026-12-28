@@ -3,12 +3,14 @@
 //!
 //! ```text
 //! <racine>/.verrou             un seul programme écrit à la fois
-//! <racine>/.en-cours/          copie pas encore contrôlée
-//! <racine>/.retire/            à effacer
-//! <racine>/.vues/<id>          plus haute version signée déjà installée
+//! <racine>/.en-cours-<n>/      copie pas encore contrôlée
+//! <racine>/.retire-<n>/        à effacer
+//! <racine>/.vue-<id>           dernière version signée installée, gardée après un retrait
 //! <racine>/<id>/etat.toml      version active et version de secours
 //! <racine>/<id>/<version>/     jamais modifiée ensuite
 //! ```
+//! Aucun lien n'est suivi, et un disque monté là-dedans fait tout refuser : effacer ne sort jamais
+//! de la racine.
 //! Seul le remplacement d'`etat.toml`, d'un coup, change ce que voit le jeu.
 use crate::archive::Opened;
 use crate::library::{extensions, open_version};
@@ -18,14 +20,17 @@ use content_id::check_extension;
 use drone_runtime::catalog::{ContentCatalog, read_manifest};
 use map_format::is_version;
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::fs::{self, File, TryLockError};
 use std::io::{ErrorKind, Read, Write};
-use std::path::Path;
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 
 const LOCK: &str = ".verrou";
-const PENDING: &str = ".en-cours";
-const DOOMED: &str = ".retire";
-const SEEN: &str = ".vues";
+const PENDING: &str = ".en-cours-";
+const DOOMED: &str = ".retire-";
+const SEEN: &str = ".vue-";
 const STATE: &str = "etat.toml";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,14 +49,16 @@ pub enum Outcome {
 }
 
 /// `shown` : empreinte du manifeste montré au joueur par [`crate::inspect`]. Une archive échangée
-/// depuis est refusée.
+/// depuis est refusée. `older` : le joueur a confirmé qu'il veut une version plus ancienne que
+/// [`newer`] ; sans cela, [`InstallError::Older`].
 pub fn install(
     archive: &Path,
     root: &Path,
     keys: &Keys,
     shown: blake3::Hash,
+    older: bool,
 ) -> Result<Outcome, InstallError> {
-    install_at(archive, root, keys, shown, &mut |_| {})
+    install_at(archive, root, keys, shown, older, &mut |_| {})
 }
 
 /// `reached` est appelé après chaque étape : les essais y coupent le programme.
@@ -60,6 +67,7 @@ pub(crate) fn install_at(
     root: &Path,
     keys: &Keys,
     shown: blake3::Hash,
+    older: bool,
     reached: &mut dyn FnMut(&str),
 ) -> Result<Outcome, InstallError> {
     let opened = Opened::open(archive, keys)?;
@@ -72,12 +80,15 @@ pub(crate) fn install_at(
     let opened = opened.checked(keys)?;
     fs::create_dir_all(root).map_err(io_at(root))?;
     let _lock = lock(root)?;
-    sweep(root)?;
-    let done = place(opened, status, root, keys, reached);
-    if done.is_err() {
-        // La raison du refus compte plus qu'un reste, effacé au prochain passage.
-        let _ = sweep(root);
+    let (id, version) = (opened.catalog.id(), opened.catalog.version());
+    if let Some(v) = newer(root, id, version)
+        && !older
+    {
+        return Err(InstallError::Older(v));
     }
+    let done = place(opened, status, root, keys, reached);
+    // Un reste ne change plus rien : `clean` le dira au lancement.
+    sweep(root);
     done
 }
 
@@ -97,17 +108,6 @@ fn place(
     }
     // Un état illisible n'empêche pas de réparer.
     let state = read_state(&dir).unwrap_or(None);
-    // Signée : la plus haute version survit au retrait et à un état abîmé, pour qu'une vieille
-    // version, à la faille connue, ne revienne pas sans bruit.
-    let official = status == Status::Official;
-    let seen = root.join(SEEN).join(&id);
-    let seen_version = if official { read_seen(&seen) } else { None };
-    let highest = state.iter().map(|s| &s.active).chain(&seen_version);
-    if let Some(v) = highest.max_by_key(|v| numbers(v))
-        && numbers(&version) < numbers(v)
-    {
-        return Err(InstallError::Older(v.clone()));
-    }
 
     let target = dir.join(&version);
     let intact = open_version(&target, &id, &version, keys)
@@ -122,7 +122,7 @@ fn place(
             return Ok(Outcome::Already);
         }
     } else {
-        let pending = root.join(PENDING);
+        let pending = free(root, PENDING);
         fs::create_dir(&pending).map_err(io_at(&pending))?;
         opened.extract(&pending)?;
         ContentCatalog::open(&pending)?.check_all()?;
@@ -132,7 +132,7 @@ fn place(
         sync(root)?;
         if fs::symlink_metadata(&target).is_ok() {
             // Abîmée : la remplacer ne perd rien.
-            rename(&target, &root.join(DOOMED))?;
+            rename(&target, &free(root, DOOMED))?;
             reached("ancienne écartée");
         }
         rename(&pending, &target)?;
@@ -154,15 +154,12 @@ fn place(
         backup,
     };
     write_state(&dir, &state)?;
-    if official {
+    if status == Status::Official {
         // Manqué, l'état garde encore la version active.
-        let _ = fs::create_dir_all(root.join(SEEN));
-        let _ = write_at_once(&seen, &version);
+        let _ = write_at_once(&seen(root, &id), &version);
     }
     reached("active");
-    // L'extension est installée : un reste ne change plus rien, et s'efface au lancement.
     let _ = prune(&dir, &state);
-    let _ = sweep(root);
     Ok(Outcome::Installed(id, version))
 }
 
@@ -176,11 +173,10 @@ pub fn remove(root: &Path, id: &str) -> Result<(), InstallError> {
         return Err(absent());
     }
     let _lock = lock(root)?;
-    sweep(root)?;
     // D'un coup : jamais une extension à moitié effacée.
-    rename(&dir, &root.join(DOOMED))?;
+    rename(&dir, &free(root, DOOMED))?;
     sync(root)?;
-    let _ = sweep(root);
+    sweep(root);
     Ok(())
 }
 
@@ -208,23 +204,24 @@ pub fn restore(root: &Path, id: &str, keys: &Keys) -> Result<String, InstallErro
     Ok(backup)
 }
 
-/// Efface ce qu'une coupure a laissé. À appeler au lancement, avant d'ouvrir les extensions.
-pub fn clean(root: &Path) -> Result<(), InstallError> {
+/// Efface ce qu'une coupure a laissé. À appeler au lancement, avant d'ouvrir les extensions. Rend
+/// ce qui ne s'efface pas, à dire au joueur : les extensions s'ouvrent quand même.
+pub fn clean(root: &Path) -> Result<Vec<InstallError>, InstallError> {
     if !is_folder(root) {
-        return Ok(());
+        return Ok(vec![]);
     }
     let _lock = lock(root)?;
-    sweep(root)?;
+    let mut stuck = sweep(root);
     for (_, dir) in extensions(root)? {
         match read_state(&dir) {
-            Ok(Some(state)) => prune(&dir, &state)?,
+            Ok(Some(state)) => stuck.extend(prune(&dir, &state).err()),
             // Première installation coupée : aucune version n'a jamais servi.
             Ok(None) => {
                 let none = State {
                     active: String::new(),
                     backup: None,
                 };
-                prune(&dir, &none)?;
+                stuck.extend(prune(&dir, &none).err());
                 // Échoue si le joueur y a posé autre chose : ce n'est pas à nous.
                 let _ = fs::remove_dir(&dir);
             }
@@ -232,7 +229,7 @@ pub fn clean(root: &Path) -> Result<(), InstallError> {
             Err(_) => {}
         }
     }
-    Ok(())
+    Ok(stuck)
 }
 
 /// Efface les versions que l'état ne cite pas. Laisse tout ce qui n'a pas un nom de version.
@@ -248,12 +245,39 @@ fn prune(dir: &Path, state: &State) -> Result<(), InstallError> {
     Ok(())
 }
 
-/// Efface la copie en cours et ce qui est retiré. Sous le verrou seulement.
-fn sweep(root: &Path) -> Result<(), InstallError> {
-    for name in [PENDING, DOOMED] {
-        erase(&root.join(name))?;
+/// Premier nom libre : un reste impossible à effacer ne gêne jamais la suite. Sous le verrou.
+fn free(root: &Path, prefix: &str) -> PathBuf {
+    let mut names = (0u32..).map(|n| root.join(format!("{prefix}{n}")));
+    let absent = |p: &PathBuf| fs::symlink_metadata(p).is_err();
+    names.find(absent).unwrap_or_default()
+}
+
+/// Efface les copies en cours et ce qui est retiré ; rend ce qui ne s'efface pas. Sous le verrou.
+fn sweep(root: &Path) -> Vec<InstallError> {
+    let entries = fs::read_dir(root).into_iter().flatten().flatten();
+    let ours = entries.filter(|e| {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        name.starts_with(PENDING) || name.starts_with(DOOMED)
+    });
+    ours.filter_map(|e| erase(&e.path()).err()).collect()
+}
+
+/// Version plus récente déjà installée, active ou vue ; `None` si `version` est celle qui sert.
+/// Vue : une vieille version signée, à la faille connue, ne revient pas sans bruit après un
+/// retrait ou un état abîmé.
+pub fn newer(root: &Path, id: &str, version: &str) -> Option<String> {
+    let active = read_state(&root.join(id)).unwrap_or(None).map(|s| s.active);
+    if active.as_deref() == Some(version) {
+        return None;
     }
-    Ok(())
+    let known = active.into_iter().chain(read_seen(&seen(root, id)));
+    let highest = known.max_by_key(|v| numbers(v))?;
+    (numbers(version) < numbers(&highest)).then_some(highest)
+}
+
+fn seen(root: &Path, id: &str) -> PathBuf {
+    root.join(format!("{SEEN}{id}"))
 }
 
 /// Efface un dossier, un fichier, un lien sans le suivre, un tube. Absent : rien à faire.
@@ -264,22 +288,64 @@ fn erase(path: &Path) -> Result<(), InstallError> {
         fs::remove_file(path)
     };
     match done {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(io_at(path)(e)),
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(InstallError::Stuck(path.into())),
         _ => Ok(()),
     }
 }
 
-/// Tenu jusqu'à la fermeture du fichier, même si le programme meurt.
+/// Tenu jusqu'à la fermeture du fichier, même si le programme meurt. Refuse une racine où effacer
+/// sortirait de chez nous.
 fn lock(root: &Path) -> Result<File, InstallError> {
     let path = root.join(LOCK);
+    // Sans suivre de lien, ni attendre l'autre bout d'un tube.
+    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
     let mut options = File::options();
-    let file = options.create(true).append(true).open(&path);
+    let file = options.create(true).append(true).custom_flags(flags);
+    let file = file.open(&path);
+    if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+        let why = format!(
+            "{} n'est pas un fichier, à retirer à la main",
+            path.display()
+        );
+        return Err(InstallError::Refused(why));
+    }
     let file = file.map_err(io_at(&path))?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(InstallError::Busy),
-        Err(TryLockError::Error(e)) => Err(io_at(&path)(e)),
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return Err(InstallError::Busy),
+        Err(TryLockError::Error(e)) => return Err(io_at(&path)(e)),
     }
+    let mounts = Path::new("/proc/self/mountinfo");
+    let table = fs::read(mounts).map_err(io_at(mounts))?;
+    let real = root.canonicalize().map_err(io_at(root))?;
+    match mounted_below(&table, &real) {
+        Some(place) => {
+            let why = format!("un autre disque est monté dans {}", place.display());
+            Err(InstallError::Refused(why))
+        }
+        None => Ok(file),
+    }
+}
+
+/// Premier montage sous `root`, racine non comprise. Compare les chemins et non les disques : un
+/// dossier du même disque peut être monté là aussi.
+pub(crate) fn mounted_below(table: &[u8], root: &Path) -> Option<PathBuf> {
+    let lines = table.split(|&b| b == b'\n');
+    let places = lines.filter_map(|l| l.split(|&b| b == b' ').nth(4));
+    let places = places.map(|raw| {
+        // Espace, tabulation, fin de ligne et barre inverse y sont écrits en octal.
+        let mut path = vec![];
+        let mut rest = raw;
+        while let Some((&b, after)) = rest.split_first() {
+            let code = after.first_chunk::<3>().filter(|_| b == b'\\');
+            let code = code.and_then(|c| u8::from_str_radix(str::from_utf8(c).ok()?, 8).ok());
+            path.push(code.unwrap_or(b));
+            rest = if code.is_some() { &after[3..] } else { after };
+        }
+        PathBuf::from(OsString::from_vec(path))
+    });
+    let mut below = places.filter(|p| p != root && p.starts_with(root));
+    below.next()
 }
 
 /// Un vrai dossier, pas un lien.

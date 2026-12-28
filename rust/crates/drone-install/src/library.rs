@@ -3,11 +3,14 @@
 use crate::archive::Opened;
 use crate::install::{is_folder, read_state};
 use crate::keys::SIGNATURE_LEN;
-use crate::trust::{judge, vouch};
+use crate::trust::{judge, read, vouch};
 use crate::{EXTENSION, InstallError, Keys, Status, io_at};
 use content_id::{ContentId, check_extension};
-use drone_runtime::catalog::{ContentCatalog, Title, read_manifest, read_signature};
+use drone_runtime::catalog::{
+    CatalogError, ContentCatalog, Entry, Title, read_manifest, read_signature,
+};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 pub struct Library {
@@ -26,9 +29,16 @@ pub struct Installed {
 }
 
 impl Library {
+    pub fn base_only(base: &Path) -> Result<Self, InstallError> {
+        Ok(Self {
+            base: ContentCatalog::open(base)?,
+            installed: vec![],
+        })
+    }
+
     /// Seule la base peut faire échouer l'ouverture. Dossier `root` absent : aucune extension.
     pub fn open(base: &Path, root: &Path, keys: &Keys) -> Result<Self, InstallError> {
-        let base = ContentCatalog::open(base)?;
+        let base = Self::base_only(base)?;
         let mut installed = vec![];
         for (id, dir) in extensions(root).unwrap_or_default() {
             let (version, backup, state) = match read_state(&dir) {
@@ -47,7 +57,7 @@ impl Library {
                 state,
             });
         }
-        Ok(Self { base, installed })
+        Ok(Self { installed, ..base })
     }
 
     pub fn base(&self) -> &ContentCatalog {
@@ -97,10 +107,14 @@ pub fn open_version(
     version: &str,
     keys: &Keys,
 ) -> Result<(ContentCatalog, Status), InstallError> {
+    // Un lien mènerait à des fichiers qui ne sont pas les nôtres.
+    if !is_folder(dir) {
+        return Err(CatalogError::Missing(format!("{version}/")).into());
+    }
     let manifest = read_manifest(dir)?;
     let signature = read_signature(dir, SIGNATURE_LEN as u64)?;
     let signed = vouch(manifest.as_bytes(), signature.as_deref(), keys)?;
-    let catalog = ContentCatalog::declared(dir, &manifest)?;
+    let catalog = read(dir, &manifest)?;
     if catalog.id() != id || catalog.version() != version {
         let found = format!("{} {}", catalog.id(), catalog.version());
         let why = format!("le dossier de {id} {version} contient {found}");
@@ -119,6 +133,8 @@ pub struct Offer {
     pub author: String,
     /// Place prise une fois installée, sans le manifeste.
     pub bytes: u64,
+    /// Ce qu'elle ajoute, dans son ordre.
+    pub contents: Vec<Entry>,
     pub status: Status,
     /// Empreinte du manifeste montré, à redonner à [`crate::install()`].
     pub manifest: blake3::Hash,
@@ -134,6 +150,7 @@ pub fn inspect(archive: &Path, keys: &Keys) -> Result<Offer, InstallError> {
         version: a.catalog.version().into(),
         title: a.catalog.title().clone(),
         author: a.catalog.author().into(),
+        contents: a.catalog.entries().to_vec(),
         bytes: a.catalog.files().map(|(_, bytes, _)| bytes).sum(),
     })
 }
@@ -141,9 +158,13 @@ pub fn inspect(archive: &Path, keys: &Keys) -> Result<Offer, InstallError> {
 /// Une archive trouvée, et ce qu'elle propose ou pourquoi elle est refusée.
 pub type Found = (PathBuf, Result<Offer, InstallError>);
 
-/// Archives posées par le joueur dans `folder`, bonnes ou non, dans l'ordre des noms.
+/// Archives posées par le joueur dans `folder`, bonnes ou non, dans l'ordre des noms. Dossier
+/// absent : aucune.
 pub fn offers(folder: &Path, keys: &Keys) -> Result<Vec<Found>, InstallError> {
-    let entries = fs::read_dir(folder).map_err(io_at(folder))?;
+    let entries = match fs::read_dir(folder) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
+        entries => entries.map_err(io_at(folder))?,
+    };
     let mut paths: Vec<PathBuf> = entries.filter_map(|e| Some(e.ok()?.path())).collect();
     paths.retain(|p| p.extension().is_some_and(|e| e == EXTENSION));
     paths.sort();

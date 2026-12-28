@@ -765,6 +765,8 @@ fn outdoor_extension_is_intact() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.plein-air");
     let ours = ContentCatalog::open(&dir).unwrap();
     ours.check_all().unwrap();
+    // Première version du jeu qui sait installer une extension.
+    assert_eq!(ours.needs_game(), Some("0.1.0"));
     let seen = ours.entries().iter().map(|e| {
         let hash = blake3::Hash::from_bytes(ours.map(&e.id).unwrap().map_hash);
         (e.id.name(), &*e.looks, hash.to_string())
