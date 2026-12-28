@@ -22,18 +22,37 @@ Suite de `2026-12-27-interieur-etapes-1-et-3a.md`. Conception : `2026-12-27-inte
 `style`, `doors`, `clutter`, `light` restent refusés : aucun n'a encore d'effet.
 
 ## Tâches
-- [ ] Essais d'abord, chacun vu échouer en cassant sa règle.
-- [ ] `corridor_m` (0,9 à 1,2 m) et pièces `bedroom`, `bath` ; refus nommé si une pièce fait moins de 2 m de côté.
-- [ ] 200 graines : pièces toutes reliées, une boucle au moins, portes libres, meubles séparés, volume fermé.
-- [ ] Les cinq nouveaux meubles ; en retirer un ne déplace pas les autres.
-- [ ] Fenêtres vitrées sur les murs extérieurs, jamais au droit d'une cloison ; la vitre arrête le drone.
-- [ ] `bar_m` : cadre fin, même passage compté.
-- [ ] `maps/interieur/maison.json` : course de 8 passages, acceptée par `drone-map check` avec la fiche du petit drone.
-- [ ] 20 graines de cette maison jouables. **À préciser en codant** : la course dépend de la place des portes ; chaque graine a donc un parcours calculé par l'essai depuis les portes.
-- [ ] Vol complet au pilote automatique avec le vrai Betaflight, puis dans Unreal quand le verrou est libre.
+- [x] Essais d'abord, chacun vu échouer en cassant sa règle.
+- [x] `corridor_m` (0,9 à 1,2 m) et pièces `bedroom`, `bath` ; refus nommé si une pièce fait moins de 2 m de côté.
+- [x] 200 graines : pièces toutes reliées, une boucle au moins, portes libres, meubles séparés, volume fermé.
+- [x] Les cinq nouveaux meubles ; en retirer un ne déplace pas les autres.
+- [x] Fenêtres vitrées sur les murs extérieurs, jamais au droit d'une cloison ; la vitre arrête le drone.
+- [x] `bar_m` : cadre fin, même passage compté.
+- [x] `maps/interieur/maison.json` : course de 8 passages, acceptée par `drone-map check` avec la fiche du petit drone.
+- [x] 20 graines de cette maison jouables : l'essai pose la course depuis les portes de chacune.
+- [x] Vol complet au pilote automatique avec le vrai Betaflight : 3 tours sans choc à 70 et 85 % de l'allure estimée ; choc à 100 %. Avec le pilote en Acro : trois vols sur trois sans choc à 100 %.
+- [ ] Même vol dans Unreal.
 - [ ] Cartes de `maps/` identiques ; `scripts/verifier.sh complet` ; demande en brouillon.
 
 ## Points à surveiller
 1. Porte du couloir face à une autre : la zone libre de 1 m de l'une ne doit pas interdire l'autre.
 2. Virage dans un couloir de 1 m : 2 à 3 m/s au plus sous 2 g [calculé dans la conception].
 3. Petite salle de bain : les meubles peuvent n'y pas tenir ; elle reste vide, sans refus.
+
+## Valeurs sans source publiée
+| Valeur | Étiquette |
+|---|---|
+| Lit 1,40 × 2,00 × 0,90 m, sommier plein | supposé |
+| Canapé 2,00 × 0,90 × 0,85 m | supposé |
+| Armoire 1,20 × 0,60 × 2,00 m | supposé |
+| Plan de cuisine 1,80 × 0,60 × 0,90 m | supposé |
+| Tabouret 0,35 × 0,35 × 0,45 m | supposé |
+| Fenêtre 1,20 × 1,20 m, appui à 0,90 m ; vitre de 1 cm | supposé (vitre : conception) |
+| Rien de plus haut que l'appui à moins de 0,30 m d'une fenêtre | supposé |
+| Couloir de 0,9 à 1,2 m | estimé dans la conception |
+
+## Faits
+- L'essai de l'espace joignable a trouvé une armoire posée devant une fenêtre, qui fermait l'embrasure : d'où la règle des meubles hauts.
+- Six règles cassées une par une (boucle, portes libres, vitres, meubles séparés, fenêtres dégagées, côté du couloir) : un essai échoue à chaque fois.
+- Hors essai, 40 graines sur 40 jouables ; les 0, 2 et 3 aussi volées, 3 tours sans choc à 70 %.
+- Le contrôle ne signale pas un portique retraversé sans être prévu : seul le vol l'a montré. Règle ajoutée depuis dans `map-check`.

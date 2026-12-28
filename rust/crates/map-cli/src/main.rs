@@ -1,6 +1,7 @@
 //! Commande `drone-map`.
 mod drones;
 mod mcp;
+mod module;
 mod tools;
 mod workspace;
 
@@ -33,6 +34,10 @@ drone-map <commande>
                                      contrôlée pour ce drone, sinon marquée « non contrôlée » ;
                                      pour l'extension E, sinon pour cette machine (local)
   verify DOSSIER                     contrôle un paquet
+  module add VISUEL.glb --proxy PROXY.glb --licence L --source ADRESSE [--auteur NOM]
+                                     range un modèle 3D et sa collision, à 5 cm près au plus ;
+                                     L : CC0-1.0, CC-BY-4.0, MIT ou Apache-2.0
+  module list                        modèles rangés
   mcp [--delai S] [--memoire MIO]    serveur pour un agent IA, par l'entrée et la sortie standard ;
                                      limites d'un appel : 600 s et 8192 Mio au départ
 
@@ -83,6 +88,10 @@ struct Args {
     build: Option<String>,
     extension: Option<String>,
     drone: Option<PathBuf>,
+    proxy: Option<String>,
+    licence: Option<String>,
+    source: Option<String>,
+    author: Option<String>,
     workspace: Option<PathBuf>,
     why: String,
     preview: bool,
@@ -121,6 +130,10 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
             "--base" => a.base = Some(number()?),
             "--build" => a.build = Some(value),
             "--extension" => a.extension = Some(value),
+            "--proxy" => a.proxy = Some(value),
+            "--licence" => a.licence = Some(value),
+            "--source" => a.source = Some(value),
+            "--auteur" => a.author = Some(value),
             "--drone" => a.drone = Some(value.into()),
             "--workspace" => a.workspace = Some(value.into()),
             "--delai" => a.limits.seconds = u64::from(number()?.max(1)),
@@ -142,6 +155,11 @@ fn default_folder() -> Result<PathBuf, Refusal> {
 }
 
 fn text(path: &str) -> Result<String, Refusal> {
+    String::from_utf8(bytes(path, MAX_DOCUMENT)?)
+        .map_err(|e| Refusal::new("INVALID_OP", format!("{path} : texte UTF-8 attendu : {e}")))
+}
+
+fn bytes(path: &str, max: u64) -> Result<Vec<u8>, Refusal> {
     let io = |e| Refusal::new("IO", format!("{path} : {e}"));
     let input: Box<dyn Read> = if path == "-" {
         Box::new(std::io::stdin())
@@ -155,14 +173,13 @@ fn text(path: &str) -> Result<String, Refusal> {
     };
     let mut bytes = vec![];
     // Un octet de plus que permis, sans jamais lire le reste.
-    let mut input = input.take(MAX_DOCUMENT + 1);
+    let mut input = input.take(max + 1);
     input.read_to_end(&mut bytes).map_err(io)?;
-    if bytes.len() as u64 > MAX_DOCUMENT {
-        let message = format!("{path} : plus de {} Mio", MAX_DOCUMENT >> 20);
+    if bytes.len() as u64 > max {
+        let message = format!("{path} : plus de {} Mio", max >> 20);
         return Err(Refusal::new("LIMIT_EXCEEDED", message));
     }
-    String::from_utf8(bytes)
-        .map_err(|e| Refusal::new("INVALID_OP", format!("{path} : texte UTF-8 attendu : {e}")))
+    Ok(bytes)
 }
 
 /// Texte venu d'un document ou d'un paquet : court, et sans effet sur le terminal.
@@ -202,6 +219,9 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "generate" => &["--rev", "--apercu"],
         "check" | "render" => &["--rev", "--drone"],
         "publish" => &["--build", "--extension", "--drone"],
+        "module" if a.words.get(1).is_some_and(|w| w == "add") => {
+            &["--proxy", "--licence", "--source", "--auteur"]
+        }
         "mcp" => &["--delai", "--memoire"],
         "mcp-appel" => &["--memoire"],
         _ => &[],
@@ -337,6 +357,36 @@ fn run(a: &Args) -> Result<String, Refusal> {
             format!("{}\n", dir.display())
         }
         ["mcp"] => mcp::serve(&folder()?, a.limits).map(|()| String::new())?,
+        ["module", "add", visual] => {
+            let given = |value: &Option<String>, name: &str| {
+                let missing = || usage(format!("{name} : obligatoire"));
+                value.clone().ok_or_else(missing)
+            };
+            let rights = module::Rights {
+                licence: given(&a.licence, "--licence")?,
+                source: given(&a.source, "--source")?,
+                author: a.author.clone(),
+            };
+            let proxy = given(&a.proxy, "--proxy")?;
+            let read = |path: &str| bytes(path, module::MAX_FILE);
+            let (visual, proxy) = (read(visual)?, read(&proxy)?);
+            let folder = open()?.modules()?;
+            let id = module::store(&folder, &visual, &proxy, rights, module::measured)?;
+            format!("{id}\n")
+        }
+        ["module", "list"] => {
+            let line = |(id, s): (String, module::Sheet)| {
+                let (n, r) = (s.proxy_triangles, s.rights);
+                shown(&format!(
+                    "{id}\t{}\t{n} triangles\t{}\n",
+                    r.licence, r.source
+                ))
+            };
+            module::list(&open()?.modules()?)?
+                .into_iter()
+                .map(line)
+                .collect()
+        }
         // Lancée par `mcp`, pour un seul appel.
         ["mcp-appel", tool] => mcp::one_call(tool, folder()?, a.limits)?,
         [] | ["help"] => format!("{HELP}\n"),

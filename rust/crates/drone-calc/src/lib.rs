@@ -1,5 +1,6 @@
 //! Calculs de l'atelier, à partir des fiches. Ni E/S, ni horloge, ni thread.
 //! Repère FLU, origine au châssis, unités SI.
+mod betaflight;
 mod check;
 mod drive;
 mod endurance;
@@ -7,6 +8,7 @@ mod mass;
 mod physics;
 mod solid;
 
+pub use betaflight::settings;
 pub use check::{Finding, Findings, check};
 pub use drive::{BenchError, Drive, Origin, RHO_REF, Settled, command_low, drive, replay, settle};
 pub use endurance::{

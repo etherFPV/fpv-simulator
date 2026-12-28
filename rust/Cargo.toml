@@ -19,6 +19,7 @@ doc-store = { path = "crates/doc-store" }
 dscol = { path = "crates/dscol" }
 evdev = "0.13"
 glam = "0.33"
+gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
 libc = "0.2"
 # Version figée : une autre pourrait changer les cartes générées.
 libm = "=0.2.16"

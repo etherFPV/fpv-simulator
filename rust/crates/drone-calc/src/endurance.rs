@@ -140,6 +140,8 @@ pub struct FullThrottle {
     pub bus_a: f64,
     /// Régime le plus haut.
     pub omega: f64,
+    /// Tension de la batterie.
+    pub volt: f64,
 }
 
 /// `limited` : courant borné par l'ESC, comme en vol. Sinon, ce que les moteurs demanderaient.
@@ -155,6 +157,7 @@ fn full_from(p: &DroneParams, air: &Air, limited: bool, source: f64) -> FullThro
             motor_a: 0.0,
             bus_a: p.battery.electronics_w / vb,
             omega: 0.0,
+            volt: vb,
         };
         for r in &p.rotors {
             let mut m = r.motor.clone();
