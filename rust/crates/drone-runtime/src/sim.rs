@@ -307,6 +307,12 @@ impl Sim {
         self.phase
     }
 
+    /// Betaflight ne répond plus, même si le joueur a mis en pause depuis.
+    pub(crate) fn is_frozen(&self) -> bool {
+        let paused = self.phase == Phase::Paused;
+        (if paused { self.resume } else { self.phase }) == Phase::Frozen
+    }
+
     /// Nombre de pas de 1 ms calculés, pauses comprises.
     pub fn steps(&self) -> u64 {
         self.steps
@@ -444,6 +450,11 @@ impl Sim {
             SimCommand::Repair if !self.is_still() => Some(DamageRefused::Moving),
             _ => None,
         }
+    }
+
+    /// Dernières commandes reçues, de 0 à 1.
+    pub fn motor_cmd(&self) -> [f64; 4] {
+        self.inputs.motor_cmd
     }
 
     pub fn is_still(&self) -> bool {

@@ -3,6 +3,8 @@
 
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
+#include "DronePilotOptions.h"
+#include "DroneSimTuner.h"
 
 class UGameInstance;
 
@@ -28,10 +30,73 @@ struct FDroneContent
 	bool bValidated = false;
 	/** Météo : vent hors rafale et avec, à 10 m de haut, en m/s ; visibilité en m ; densité de l'air en kg/m³. */
 	double Wind = 0, Gust = 0, Visibility = 0, Density = 0;
+	/** Météo : elle écrit son soleil ou ses nuages, donc impose tout le ciel. */
+	bool bOwnSky = false;
+	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
+	TArray<FString> Looks;
+};
+
+/** Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. */
+struct FDroneFlightChoice
+{
+	FString Drone, Map, Weather, Mode;
+	/** 0 désactivés, 1 simplifiés, 2 réalistes (les valeurs `DS_DAMAGE_*`). */
+	int32 Damage = 2;
+	/** Course contre l'ordinateur : 1 à 3 adversaires, tous de même niveau (les valeurs `DS_LEVEL_*`). */
+	int32 Rivals = 0, Level = 0;
+
+	/** Le catalogue distingue les majuscules, pas l'égalité de FString. */
+	bool operator==(const FDroneFlightChoice& O) const
+	{
+		auto Same = [](const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); };
+		return Same(Drone, O.Drone) && Same(Map, O.Map) && Same(Weather, O.Weather) && Same(Mode, O.Mode) && Damage == O.Damage && Rivals == O.Rivals && Level == O.Level;
+	}
+};
+
+/** Ce que le pilote voit pendant un vol, sans effet sur le vol ni sur les records. */
+struct FDroneFlightView
+{
+	/** Couleur du fantôme ; vide pour ne pas le montrer. Sans menu : celle du thème de nuit. */
+	TOptional<FColor> Ghost = FColor(0xff, 0x4f, 0xb0);
+	/** Ambiance : « overcast », « evening », ou vide pour « clair ». Une ambiance inconnue donne « clair ». */
+	FString Look;
+	/** Style manga ; sinon, réaliste. */
+	bool bManga = false;
+};
+
+/** Meilleur tour d'un pilotage. */
+struct FDroneRecord
+{
+	uint64 Ns = 0;
+	bool bAssisted = false;
+	bool bGamepad = false;
+};
+
+/** Ce qu'il faut savoir avant un contre-la-montre, lu sur le disque. */
+struct FDroneRecords
+{
+	/** Un passage seul ne se chronomètre pas. */
+	bool bHasCourse = true;
+	/** Faux : la fiche du drone ne décrit pas sa solidité, il vole sans dégâts. */
+	bool bCanBeDamaged = true;
+	/** Le vent choisi suivra les murs et les arbres de la carte. */
+	bool bWallWind = false;
+	/** Un record des mêmes choix existe, mais sur une autre version de la carte. */
+	bool bOtherMap = false;
+	/** Pourquoi les records n'ont pas pu être lus, ou vide. */
+	FString Error;
+	/** Quatre au plus : acro ou assisté, radio ou manette. */
+	TArray<FDroneRecord> Best;
 };
 
 /** Suite d'un vol demandé. */
 enum class EDroneFlightStep : uint8 { Idle, Reading, Building, Starting, Flying, Failed };
+
+namespace DroneSim
+{
+/** Remplace un fichier du pilote d'un coup, et crée son dossier : le jeu tué au milieu laisse l'ancien ou le nouveau, entiers. */
+DRONESIM_API bool SaveFile(const FString& File, const FString& Text);
+}
 
 /** Ce qu'un menu peut demander au simulateur. Thread du jeu seulement ; aucun appel n'attend. */
 class DRONESIM_API IDroneSimFlight
@@ -47,18 +112,26 @@ public:
 	/** Pourquoi la liste est vide. */
 	virtual const FString& GetCatalogError() const = 0;
 	virtual bool HasBetaflight() const = 0;
+	/** Le programme des adversaires est présent. */
+	virtual bool HasRivals() const { return false; }
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
 
-	/**
-	 * Lit la carte, construit le décor, puis lance le drone. Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. Sans effet pendant un vol.
-	 * `Damage` : 0 désactivés, 1 simplifiés, 2 réalistes (les valeurs `DS_DAMAGE_*`).
-	 */
-	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, const FString& Mode, int32 Damage) = 0;
+	/** Réglages Betaflight d'un drone, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
+	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) = 0;
+
+	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
+	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;
+	/** Pour les vols suivants. */
+	virtual void SetOptions(const FDronePilotOptions& Options) = 0;
+	/** Lit la carte, construit le décor, puis lance le drone. Sans effet pendant un vol. */
+	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) = 0;
 	/** Annule la demande ou quitte le vol : plus de drone, plus de décor. */
 	virtual void Leave() = 0;
 	/** À appeler à chaque image : fait avancer la demande. Après un échec, le vol est déjà arrêté. */
 	virtual EDroneFlightStep Advance() = 0;
+	/** Le vent autour des murs se calcule encore : Betaflight démarre juste après. */
+	virtual bool IsWindPending() const = 0;
 	/** Raison du dernier échec, pour le pilote. */
 	virtual const FString& GetFailure() const = 0;
 

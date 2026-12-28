@@ -22,3 +22,4 @@ libc.workspace = true
 libm.workspace = true
 map-format.workspace = true
 rand_chacha.workspace = true
+weather.workspace = true

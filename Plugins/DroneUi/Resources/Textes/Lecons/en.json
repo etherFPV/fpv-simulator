@@ -1,0 +1,23 @@
+{
+	"lecon.titre": "Lessons",
+	"lecon.lecture": "Reading the lessons.",
+	"lecon.aucune": "No lesson: reinstall the game.",
+	"lecon.limites": "Landings and descents are easier than in real life: no ground effect, no propeller wash.",
+	"lecon.angle": "Angle mode.",
+	"lecon.acro": "Acro mode.",
+	"lecon.avant": "Advice: finish “{nom}” first. You can start anyway.",
+	"lecon.a_faire": "to do",
+	"lecon.conseillee": "to do, advised",
+	"lecon.terminee": "finished",
+	"lecon.reussites": "successes: {n} out of {but} in the last {derniers} tries",
+	"lecon.radio": "Radio: {etat}",
+	"lecon.manette": "Gamepad: {etat}",
+	"lecon.refusee": "refused",
+	"lecon.illisible": "progress unreadable",
+	"lecon.reussie": "Try passed.",
+	"lecon.vu": "Seen in {n} of your last {sur} tries.",
+	"lecon.reprendre": "Resume",
+	"lecon.recommencer": "Try again",
+	"lecon.suivante": "Next lesson",
+	"lecon.quitter": "Back to the lessons"
+}

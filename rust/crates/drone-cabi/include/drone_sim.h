@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 11
+#define DS_API_VERSION 21
 
 #define DS_OK 0
 
@@ -147,6 +147,27 @@
  */
 #define DS_EVENT_RECORD 16
 
+/*
+ La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
+ */
+#define DS_EVENT_WEATHER 17
+
+/*
+ Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
+ grande.
+ */
+#define DS_OBSTACLES_IGNORED 0
+
+/*
+ Calcul en cours, moins de 1 s en général. En vol, l'ancienne météo souffle encore.
+ */
+#define DS_OBSTACLES_PENDING 1
+
+/*
+ Les murs abritent : `shelter` vaut 0, même si un autre a été demandé.
+ */
+#define DS_OBSTACLES_FELT 2
+
 #define DS_GAME_ARMED 0
 
 /*
@@ -193,9 +214,154 @@
  */
 #define DS_GAME_LEFT_MAP 10
 
+/*
+ Une étape de leçon commence. `data` : son rang ; la première commence au décollage.
+ */
+#define DS_GAME_LESSON_STEP 11
+
+/*
+ Essai d'une leçon fini. `data` : `DS_OUTCOME_*`, puis 1 si un conseil est donné, vu dans tant
+ de tant de derniers essais. `DS_TEXT_ADVICE` a le texte.
+ */
+#define DS_GAME_LESSON_END 12
+
+#define DS_OUTCOME_SUCCESS 0
+
+#define DS_OUTCOME_CRASH 1
+
+#define DS_OUTCOME_TIME_UP 2
+
+/*
+ Consigne manquée.
+ */
+#define DS_OUTCOME_FAILED 3
+
+#define DS_OUTCOME_LEFT_MAP 4
+
+#define DS_OUTCOME_RESPAWNED 5
+
+#define DS_OUTCOME_MODE_CHANGED 6
+
+#define DS_OUTCOME_DISARMED 7
+
+/*
+ Météo ou dégâts changés : cet essai ne compte pas.
+ */
+#define DS_OUTCOME_REFUSED 8
+
+/*
+ Betaflight arrêté ou muet : cet essai ne compte pas.
+ */
+#define DS_OUTCOME_BETAFLIGHT 9
+
+/*
+ Calcul du vol impossible : cet essai ne compte pas.
+ */
+#define DS_OUTCOME_UNSTABLE 10
+
 #define DS_MODE_FREE 0
 
 #define DS_MODE_RACE 1
+
+#define DS_MODE_LESSON 3
+
+/*
+ Mode de vol qu'une leçon attend. Le jeu ne le change jamais : l'essai attend le pilote.
+ */
+#define DS_WANTED_ANY 0
+
+#define DS_WANTED_ANGLE 1
+
+#define DS_WANTED_ACRO 2
+
+#define DS_SHAPE_NONE 0
+
+#define DS_SHAPE_SPHERE 1
+
+/*
+ Boîte posée le long des axes du monde.
+ */
+#define DS_SHAPE_BOX 2
+
+/*
+ Consigne de l'étape en cours, ou de la première avant le décollage.
+ */
+#define DS_TEXT_STEP 0
+
+/*
+ Conseil du dernier essai, ou ce qui l'a arrêté ; vide après une réussite.
+ */
+#define DS_TEXT_ADVICE 1
+
+/*
+ Course contre l'ordinateur : voir `add_opponent` et `get_race`. Aucun record.
+ */
+#define DS_MODE_VERSUS 2
+
+/*
+ Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
+ `DS_RACE_*` ci-dessous ; `text` : à montrer.
+ */
+#define DS_EVENT_RACE 18
+
+#define DS_RACE_SIGNAL 0
+
+/*
+ Le joueur est remis au départ, et le décompte refait.
+ */
+#define DS_RACE_FALSE_START 1
+
+/*
+ Second faux départ : le joueur continue et sera dernier.
+ */
+#define DS_RACE_PENALTY 2
+
+/*
+ Adversaire absent, en panne ou tombé : la course continue sans lui.
+ */
+#define DS_RACE_OUT 3
+
+/*
+ Machine trop lente : plus d'une seconde perdue par cette place.
+ */
+#define DS_RACE_LATE 4
+
+#define DS_RACE_FINISHED 5
+
+#define DS_RACE_OVER_NEWS 6
+
+/*
+ Décollage avant le décompte : le joueur est remis au départ, sans faute.
+ */
+#define DS_RACE_TOO_EARLY 7
+
+/*
+ `DsRace.phase`. Le joueur ou un adversaire n'est pas prêt.
+ */
+#define DS_RACE_WAITING 0
+
+#define DS_RACE_COUNTDOWN 1
+
+#define DS_RACE_RUNNING 2
+
+#define DS_RACE_OVER 3
+
+#define DS_SEAT_RACING 0
+
+#define DS_SEAT_FINISHED 1
+
+#define DS_SEAT_OUT 2
+
+#define DS_LEVEL_BEGINNER 0
+
+#define DS_LEVEL_MEDIUM 1
+
+#define DS_LEVEL_GOOD 2
+
+/*
+ Joueur compris.
+ */
+#define DS_MAX_RACE_SEATS 4
 
 /*
  Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
@@ -205,6 +371,12 @@
 #define DS_RECORD_LAP 1
 
 #define DS_RECORD_THREE_LAPS 2
+
+/*
+ Essai d'une leçon enregistré. `data` : réussites parmi les derniers essais, nombre de ces
+ essais, essais en tout, 1 si la leçon est terminée.
+ */
+#define DS_RECORD_TRY 3
 
 /*
  Aucun profil, aucun tour, ou record non battu.
@@ -303,7 +475,7 @@
 #define DS_INPUT_NONE 0
 
 /*
- Première radio ou manette trouvée. Une radio est réservée au jeu dès ce moment ; une
+ Radio ou manette choisie par `choose_device`, sinon la seule branchée. Une radio est réservée au jeu dès ce moment ; une
  manette reste lisible, car elle sert aussi aux menus.
  */
 #define DS_INPUT_RADIO 1
@@ -355,7 +527,7 @@
 #define DS_RESUME_THROTTLE 2
 
 /*
- Après un débranchement : baisser l'interrupteur d'armement.
+ Drone désarmé par le jeu ou un débranchement : baisser l'interrupteur d'armement.
  */
 #define DS_RESUME_ARM_SWITCH 3
 
@@ -363,6 +535,140 @@
  Remettre roulis, tangage et lacet au centre.
  */
 #define DS_RESUME_STICKS 4
+
+/*
+ Branché, mais le système refuse son ouverture.
+ */
+#define DS_DEVICE_UNREADABLE 0
+
+/*
+ Lu avec un réglage par défaut : à étalonner si c'est une radio.
+ */
+#define DS_DEVICE_DEFAULT 1
+
+#define DS_DEVICE_CALIBRATED 2
+
+/*
+ Commence l'étalonnage de l'appareil lu.
+ */
+#define DS_CONTROL_START 0
+
+#define DS_CONTROL_CONFIRM 1
+
+/*
+ Étape facultative seulement.
+ */
+#define DS_CONTROL_SKIP 2
+
+/*
+ À `DS_STEP_DONE` : rien n'est écrit avant.
+ */
+#define DS_CONTROL_SAVE 3
+
+#define DS_CONTROL_CANCEL 4
+
+/*
+ `value` : 0 roulis, 1 tangage, 2 gaz, 3 lacet. Enregistré aussitôt.
+ */
+#define DS_CONTROL_INVERT 5
+
+/*
+ `value` : zone morte d'une manette, en %. Enregistrée aussitôt.
+ */
+#define DS_CONTROL_DEADZONE 6
+
+#define DS_STEP_REST 0
+
+#define DS_STEP_EXTREMES 1
+
+#define DS_STEP_THROTTLE 2
+
+#define DS_STEP_YAW 3
+
+#define DS_STEP_PITCH 4
+
+#define DS_STEP_ROLL 5
+
+#define DS_STEP_ARM 6
+
+#define DS_STEP_ANGLE 7
+
+#define DS_STEP_PAUSE 8
+
+#define DS_STEP_RESPAWN 9
+
+#define DS_STEP_DONE 10
+
+/*
+ Dernier geste refusé.
+ */
+#define DS_GESTURE_OK 0
+
+#define DS_GESTURE_NOTHING 1
+
+#define DS_GESTURE_TRAVEL 2
+
+#define DS_GESTURE_NONE 3
+
+#define DS_GESTURE_SEVERAL 4
+
+#define DS_GESTURE_NOT_BACK 5
+
+#define DS_GESTURE_OFF_CENTER 6
+
+#define DS_GESTURE_ARM_HIGH 7
+
+/*
+ Appareil débranché : tout a repris au début.
+ */
+#define DS_GESTURE_UNPLUGGED 8
+
+#define DS_NOTE_NONE 0
+
+/*
+ L'appareil choisi n'est pas branché.
+ */
+#define DS_NOTE_ABSENT 1
+
+/*
+ Plusieurs appareils branchés, aucun choisi.
+ */
+#define DS_NOTE_SEVERAL 2
+
+/*
+ Deux appareils du même modèle.
+ */
+#define DS_NOTE_TWINS 3
+
+/*
+ Le système refuse la lecture de l'appareil.
+ */
+#define DS_NOTE_UNREADABLE 4
+
+/*
+ Étalonnage enregistré abîmé, ou d'un autre appareil.
+ */
+#define DS_NOTE_BAD_CALIBRATION 5
+
+/*
+ Moins de quatre axes de manches.
+ */
+#define DS_NOTE_NO_STICKS 6
+
+/*
+ Étalonnage non enregistré.
+ */
+#define DS_NOTE_NOT_SAVED 7
+
+/*
+ Radio jamais étalonnée : ses axes ne sont pas connus.
+ */
+#define DS_NOTE_CALIBRATE_FIRST 8
+
+/*
+ La liste des appareils ne se lit pas.
+ */
+#define DS_NOTE_SEARCH 9
 
 /*
  Points lus en un appel de `sample_wind`.
@@ -399,14 +705,138 @@
 #define DS_CONTENT_MISSING 1
 
 /*
- Un fichier est en trop, d'une autre taille, ou n'est pas un fichier ordinaire.
+ Mal écrit, mal signé, ou que ce jeu n'accepte pas. Réinstaller n'y change rien.
  */
 #define DS_CONTENT_REFUSED 2
 
 /*
- Extension ouverte. Ne change plus ensuite.
+ Un fichier a changé ou est en trop : à réinstaller.
+ */
+#define DS_CONTENT_DAMAGED 3
+
+/*
+ Signée par une clé du jeu.
+ */
+#define DS_EXTENSION_OFFICIAL 0
+
+/*
+ Personne ne l'a vérifiée.
+ */
+#define DS_EXTENSION_COMMUNITY 1
+
+/*
+ Refusée : rien ne dit qui l'a faite.
+ */
+#define DS_EXTENSION_UNKNOWN 2
+
+/*
+ Relit les réglages.
+ */
+#define DS_TUNER_READ 0
+
+/*
+ Réglages d'origine du drone. Marche aussi quand rien n'a pu être lu.
+ */
+#define DS_TUNER_RESET 1
+
+/*
+ `value` : numéro d'une version gardée.
+ */
+#define DS_TUNER_RESTORE 2
+
+/*
+ Remet les seuls réglages sans lesquels le drone ne vole pas juste.
+ */
+#define DS_TUNER_REPAIR 3
+
+/*
+ Dernière demande refusée : le fichier du pilote n'a pas changé.
+ */
+#define DS_TUNING_OK 0
+
+/*
+ `name` : `value`, au lieu de `min` à `max`.
+ */
+#define DS_TUNING_OUT_OF_RANGE 1
+
+/*
+ Le type de rates change, mais pas ses nombres.
+ */
+#define DS_TUNING_OTHER_TYPE 2
+
+#define DS_TUNING_ANGLE_SWITCH 3
+
+/*
+ Interrupteur Angle sur la voie qui arme.
+ */
+#define DS_TUNING_ANGLE_ON_ARM 4
+
+/*
+ Plus de place dans Betaflight pour l'interrupteur Angle.
+ */
+#define DS_TUNING_NO_FREE_RANGE 5
+
+/*
+ Fichier de réglages abîmé, ou d'une autre version de Betaflight.
+ */
+#define DS_TUNING_DAMAGED 6
+
+/*
+ Réglage requis à réparer : `DS_TUNER_REPAIR`.
+ */
+#define DS_TUNING_REQUIRED 7
+
+/*
+ L'armement n'est pas sur AUX1 en position haute : `DS_TUNER_RESET`.
+ */
+#define DS_TUNING_ARM 8
+
+/*
+ Réglages changés hors du jeu entre-temps, ou version disparue ; ils viennent d'être relus.
+ */
+#define DS_TUNING_CHANGED 9
+
+/*
+ Un autre jeu ou Betaflight est ouvert.
+ */
+#define DS_TUNING_IN_USE 10
+
+/*
+ Betaflight n'a pas gardé `name`.
+ */
+#define DS_TUNING_NOT_KEPT 11
+
+/*
+ Betaflight ne démarre pas, ne répond pas ou refuse la configuration.
+ */
+#define DS_TUNING_BETAFLIGHT 12
+
+/*
+ Fichier ou dossier illisible.
+ */
+#define DS_TUNING_FILES 13
+
+/*
+ Le programme Betaflight est absent.
+ */
+#define DS_TUNING_MISSING 14
+
+/*
+ Il manque à la version choisie un réglage nécessaire au vol ; les réglages en place sont bons.
+ */
+#define DS_TUNING_UNFIT_VERSION 15
+
+/*
+ Base et extensions ouvertes. Ne change plus ensuite.
  */
 typedef struct DsCatalog DsCatalog;
+
+typedef struct DsControls DsControls;
+
+/*
+ Archives trouvées dans un dossier. Ne change plus ensuite.
+ */
+typedef struct DsOffers DsOffers;
 
 /*
  Les tableaux montrés pointent dans `package`, qui ne change plus.
@@ -417,6 +847,8 @@ typedef struct DsPackage DsPackage;
  Une session de jeu, avec un seul drone dans cette version.
  */
 typedef struct DsSession DsSession;
+
+typedef struct DsTuner DsTuner;
 
 typedef struct DsEnvironment {
   double gravity;
@@ -740,7 +1172,7 @@ typedef struct DsContent {
    */
   const char *id;
   /*
-   « drone », « map », « weather » ou « mode ». Ignorer un genre inconnu.
+   « drone », « map », « weather », « mode » ou « lesson ». Ignorer un genre inconnu.
    */
   const char *kind;
   const char *title_fr;
@@ -761,10 +1193,20 @@ typedef struct DsContent {
    1 si l'extension déclare le drone comparé à de vrais vols. 0 : « non calé ».
    */
   uint32_t calibrated;
+  /*
+   Ambiances d'une carte : « clear », « overcast » ou « evening », la première par défaut.
+   Nul si `look_count` vaut 0 : temps clair. Ignorer un nom inconnu.
+   */
+  const char *const *looks;
+  uint32_t look_count;
+  /*
+   1 si personne n'a vérifié son extension : à dire partout où le contenu se choisit.
+   */
+  uint32_t community;
 } DsContent;
 
 /*
- Contenus d'une extension, dans son ordre, valables jusqu'à `close_catalog`.
+ Contenus de la base, puis de chaque extension du joueur, dans leur ordre. Valables jusqu'à `close_catalog`.
  */
 typedef struct DsCatalogView {
   const struct DsContent *contents;
@@ -823,6 +1265,11 @@ typedef struct DsWeather {
    1 si la météo écrit ses nuages. 0 : garder le ciel de la carte.
    */
   uint32_t has_cloud_cover;
+  /*
+   `DS_OBSTACLES_*`
+   */
+  uint32_t obstacles;
+  uint32_t reserved;
 } DsWeather;
 
 /*
@@ -906,6 +1353,23 @@ typedef struct DsGameState {
    `DS_SAVED_*` : écriture du dernier tour.
    */
   uint32_t saved;
+  /*
+   Rang de l'étape de l'essai en cours ; `UINT32_MAX` : pas décollé, essai fini, ou pas une
+   leçon.
+   */
+  uint32_t lesson_step;
+  /*
+   Étapes de la leçon ; 0 : ce n'en est pas une.
+   */
+  uint32_t lesson_steps;
+  /*
+   1 : aucun essai ne partira avant que le pilote change de mode de vol.
+   */
+  uint32_t wrong_flight;
+  /*
+   `DS_UNRANKED_*` refusées en leçon : aucun essai ne partira.
+   */
+  uint32_t lesson_refused;
 } DsGameState;
 
 /*
@@ -957,12 +1421,392 @@ typedef struct DsRecord {
   uint32_t has_ghost;
 } DsRecord;
 
+typedef struct DsDevice {
+  /*
+   À garder dans les réglages du joueur, et à rendre à `choose_device`.
+   */
+  uint8_t key[176];
+  uint8_t name[128];
+  uint32_t gamepad;
+  /*
+   `DS_DEVICE_UNREADABLE`, `_DEFAULT` ou `_CALIBRATED`.
+   */
+  uint32_t state;
+} DsDevice;
+
+typedef struct DsControlsView {
+  /*
+   Les huit premiers.
+   */
+  struct DsDevice devices[8];
+  uint32_t device_count;
+  /*
+   Rang de l'appareil lu ; `UINT32_MAX` : aucun, `note` dit pourquoi si un appareil est là.
+   */
+  uint32_t used;
+  uint32_t has_sticks;
+  /*
+   Roulis, tangage, gaz, lacet, étalonnés, en millièmes : -1000 à 1000, gaz de 0 à 1000.
+   */
+  int32_t sticks[4];
+  uint32_t inverted[4];
+  uint32_t deadzone_percent;
+  uint32_t wizard_active;
+  /*
+   `DS_STEP_*`
+   */
+  uint32_t wizard_step;
+  uint32_t wizard_optional;
+  /*
+   `DS_GESTURE_*`
+   */
+  uint32_t wizard_error;
+  /*
+   Enregistrements réussis depuis l'ouverture.
+   */
+  uint32_t saves;
+  /*
+   `DS_NOTE_*` : problème à dire au joueur, dans sa langue.
+   */
+  uint32_t note;
+  /*
+   Le même en détail, pour le journal seulement : il peut porter un chemin de la machine.
+   */
+  uint8_t detail[256];
+} DsControlsView;
+
+typedef struct DsTuningVersion {
+  /*
+   Date Unix en secondes, 0 si elle n'est pas connue.
+   */
+  uint64_t unix_s;
+  uint32_t number;
+  /*
+   0 inconnue, 1 changée hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine.
+   */
+  uint32_t reason;
+} DsTuningVersion;
+
 /*
- Table des fonctions. `seat` vaut toujours 0 dans cette version.
+ Réglages du pilote, dans les unités de Betaflight.
+ */
+typedef struct DsTuning {
+  /*
+   0 Betaflight, 1 Raceflight, 2 Kiss, 3 Actual, 4 Quick.
+   */
+  uint32_t rates_type;
+  /*
+   Roulis, tangage, lacet : RC rate, super rate, expo, et la limite en °/s, rarement
+   atteinte. Le sens des trois premiers dépend du type.
+   */
+  uint32_t axes[3][4];
+  /*
+   Inclinaison maximale en mode Angle, °.
+   */
+  uint32_t angle_limit;
+  uint32_t angle_gain;
+  /*
+   0 aucune limite de gaz, 1 course réduite, 2 coupée au-dessus.
+   */
+  uint32_t throttle_type;
+  uint32_t throttle_percent;
+  /*
+   2 pour AUX2 ; 0 : jamais en mode Angle.
+   */
+  uint32_t angle_aux;
+  uint32_t angle_min_us;
+  uint32_t angle_max_us;
+} DsTuning;
+
+typedef struct DsTunerView {
+  /*
+   Les plus récentes d'abord.
+   */
+  struct DsTuningVersion versions[8];
+  uint32_t version_count;
+  /*
+   Une demande est en cours : la suivante est refusée.
+   */
+  uint32_t busy;
+  uint32_t has_tuning;
+  struct DsTuning tuning;
+  /*
+   `DS_TUNING_*`, jamais de phrase : elle pourrait porter un chemin de la machine.
+   */
+  uint32_t problem;
+  uint32_t value;
+  uint32_t min;
+  uint32_t max;
+  /*
+   Changements réussis depuis l'ouverture.
+   */
+  uint32_t done;
+  /*
+   Nom d'un réglage dans Betaflight, ou vide.
+   */
+  uint8_t name[32];
+} DsTunerView;
+
+/*
+ Une extension du joueur, ou celle d'une archive trouvée. Refusée, elle n'a ni titre, ni auteur,
+ ni contenu. Titres et auteur viennent d'un inconnu : 80 caractères au plus, sans caractère
+ caché, à afficher sans mise en forme.
+ */
+typedef struct DsExtension {
+  /*
+   Vide pour une archive refusée.
+   */
+  const char *id;
+  const char *title_fr;
+  const char *title_en;
+  const char *author;
+  const char *version;
+  /*
+   Version où `restore_extension` peut revenir, ou vide.
+   */
+  const char *backup;
+  /*
+   Explication de `state`, ou vide.
+   */
+  const char *problem;
+  /*
+   Version plus récente déjà installée ici, ou vide. À dire nettement avant de confirmer, puis
+   `older` vaut 1.
+   */
+  const char *newer;
+  /*
+   Archive, à redonner à `install_extension`. Vide pour une extension installée.
+   */
+  const char *archive;
+  /*
+   Place prise, sans le manifeste.
+   */
+  uint64_t bytes;
+  /*
+   Ce qu'elle ajoute.
+   */
+  const struct DsContent *contents;
+  uint32_t content_count;
+  /*
+   `DS_CONTENT_*`.
+   */
+  uint32_t state;
+  /*
+   `DS_EXTENSION_*`.
+   */
+  uint32_t status;
+  uint32_t reserved;
+  /*
+   Empreinte de ce qui est montré, à redonner à `install_extension`.
+   */
+  uint8_t shown[32];
+} DsExtension;
+
+/*
+ Extensions dans l'ordre des noms, valables tant que l'objet est ouvert.
+ */
+typedef struct DsExtensionsView {
+  const struct DsExtension *extensions;
+  uint32_t count;
+  uint32_t reserved;
+} DsExtensionsView;
+
+/*
+ Un texte entier, en UTF-8, terminé par un zéro.
+ */
+typedef struct DsText {
+  uint8_t fr[256];
+  uint8_t en[256];
+} DsText;
+
+/*
+ Mode de jeu ou leçon, lu dans le catalogue. Un identifiant vide : au choix du joueur.
+ */
+typedef struct DsModeInfo {
+  /*
+   `DS_MODE_*`
+   */
+  uint32_t kind;
+  /*
+   `DS_WANTED_*`
+   */
+  uint32_t flight_mode;
+  /*
+   Leçon terminée : `needed` réussites sur les `last` derniers essais. 0 pour un mode.
+   */
+  uint32_t needed;
+  uint32_t last;
+  /*
+   But de la leçon ; vide pour un mode.
+   */
+  struct DsText text;
+  uint8_t map[136];
+  uint8_t drone[136];
+  uint8_t weather[136];
+  /*
+   Première leçon conseillée avant celle-ci, jamais imposée ; vide : aucune.
+   */
+  uint8_t prerequisite[136];
+} DsModeInfo;
+
+/*
+ Essais d'une leçon avec un appareil, pour ses règles d'aujourd'hui.
+ */
+typedef struct DsProgress {
+  /*
+   Réussites parmi les `last` derniers essais, et nombre de ces essais.
+   */
+  uint32_t successes;
+  uint32_t tries;
+  uint32_t total;
+  /*
+   1 : terminée. Le reste, même après des échecs.
+   */
+  uint32_t done;
+  /*
+   Date de fin, en secondes depuis 1970 ; 0 : pas terminée.
+   */
+  int64_t done_unix_s;
+} DsProgress;
+
+/*
+ Où l'étape demande d'aller, à montrer dans le décor.
+ */
+typedef struct DsLessonZone {
+  double center_m[3];
+  /*
+   Demi-côtés, ou trois fois le rayon.
+   */
+  double half_m[3];
+  /*
+   `DS_SHAPE_*`
+   */
+  uint32_t shape;
+} DsLessonZone;
+
+/*
+ Un adversaire, avec le drone du joueur. Textes copiés par `add_opponent`.
+ */
+typedef struct DsOpponent {
+  /*
+   Programme `drone-pilot`, livré à côté de cette bibliothèque.
+   */
+  const char *program;
+  /*
+   Dossier de l'extension ouverte par `open_catalog`.
+   */
+  const char *extension;
+  /*
+   La carte donnée à `load_map`.
+   */
+  const char *map;
+  /*
+   Un dossier par adversaire, créé au besoin.
+   */
+  const char *workdir;
+  /*
+   Ses défauts en sont tirés.
+   */
+  uint64_t seed;
+  /*
+   `DS_LEVEL_*`
+   */
+  uint32_t level;
+  uint32_t reserved;
+} DsOpponent;
+
+typedef struct DsRaceSeat {
+  /*
+   `DS_SEAT_*`
+   */
+  uint32_t state;
+  /*
+   Depuis 1 ; même rang pour deux arrivées à la même date.
+   */
+  uint32_t rank;
+  /*
+   Tours finis. Une réapparition en garde le compte et refait le tour en cours.
+   */
+  uint32_t laps;
+  /*
+   `DS_LEVEL_*`, sauf pour le joueur.
+   */
+  uint32_t level;
+  /*
+   Temps d'arrivée depuis le signal ; 0 : pas arrivé.
+   */
+  uint64_t time_ns;
+  /*
+   Sur le joueur, au dernier passage franchi par les deux ; négatif : devant lui. À lire
+   seulement si `has_gap` vaut 1.
+   */
+  int64_t gap_ns;
+  uint32_t has_gap;
+  /*
+   1 : la machine n'a pas suivi, son temps est faussé.
+   */
+  uint32_t late;
+  /*
+   0 : rien à dessiner, avant sa première pose, après son arrivée ou son abandon. Toujours 0
+   pour le joueur, que `sample` donne.
+   */
+  uint32_t shown;
+  uint32_t reserved;
+  /*
+   Comme dans `DsSeatState`, au même instant que `sample` avec ce retard.
+   */
+  double position_m[3];
+  double attitude_wxyz[4];
+  double velocity_mps[3];
+} DsRaceSeat;
+
+/*
+ Course contre l'ordinateur en cours.
+ */
+typedef struct DsRace {
+  /*
+   `DS_RACE_WAITING` à `DS_RACE_OVER`.
+   */
+  uint32_t phase;
+  /*
+   Pendant le décompte : 3, 2, 1, puis 0 pendant une attente tirée au sort.
+   */
+  uint32_t countdown_s;
+  /*
+   Tours à finir.
+   */
+  uint32_t laps;
+  uint32_t seat_count;
+  /*
+   Depuis le signal, pauses exclues.
+   */
+  uint64_t time_ns;
+  /*
+   Place 0 : le joueur.
+   */
+  struct DsRaceSeat seats[DS_MAX_RACE_SEATS];
+} DsRace;
+
+/*
+ Ce que donneront des choix de vol, dit avant de voler.
+ */
+typedef struct DsOutlook {
+  /*
+   `DS_OBSTACLES_FELT` ou `DS_OBSTACLES_IGNORED` : le vent suivra-t-il les murs et les arbres ?
+   */
+  uint32_t obstacles;
+  /*
+   1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
+   */
+  uint32_t other_map;
+} DsOutlook;
+
+/*
+ Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
  `choose_vehicle` ; seul `destroy` peut venir d'un autre, une fois tous les autres appels finis.
- Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
+ Un `DsCatalog` ouvert ne change plus : `catalog_view`, `catalog_extensions` et `open_map` peuvent
  s'appeler depuis un autre thread, même en même temps. L'appelant n'appelle `close_catalog` et
  `close_package` qu'une fois finis tous les appels et toutes les lectures de l'objet.
  */
@@ -1111,8 +1955,10 @@ typedef struct DsApi {
                       uintptr_t error_len);
   /*
    Météo du catalogue, avant `start` ou en vol. `seed` NULL : graine de la météo. `shelter` :
-   0 à l'air libre, 1 sans aucun vent. En cas de refus, la météo précédente reste ; refusé si
-   l'interrupteur est levé. Attend le disque.
+   0 à l'air libre, 1 sans aucun vent ; compté 0 si les murs de la carte abritent déjà. En cas
+   de refus, la météo précédente reste ; refusé si l'interrupteur est levé. Attend le disque.
+   Le vent autour des obstacles se calcule à part : `start` l'attend ; en vol, il souffle dès
+   qu'il est prêt et le drone désarmé (`DS_EVENT_WEATHER`), si `poll_events` est appelé.
    */
   int32_t (*load_weather)(struct DsSession *s,
                           const struct DsCatalog *c,
@@ -1178,6 +2024,207 @@ typedef struct DsApi {
                          uint32_t *count,
                          char *error,
                          uintptr_t error_len);
+  /*
+   Clé de `DsDevice`, avant le premier `set_input_source`. NULL : le seul appareil branché.
+   Absent, il n'est jamais remplacé par un autre : `DS_EVENT_RADIO` le dit.
+   */
+  int32_t (*choose_device)(struct DsSession *s, const char *key);
+  /*
+   Lit les appareils pour les menus, sans session. `calibrations` : même dossier que `create`.
+   `key` : comme `choose_device`. Une radio est alors réservée : fermer avant un vol.
+   */
+  int32_t (*open_controls)(const char *calibrations,
+                           const char *key,
+                           struct DsControls **out,
+                           char *error,
+                           uintptr_t error_len);
+  int32_t (*controls_view)(const struct DsControls *c, struct DsControlsView *out);
+  /*
+   Change d'appareil. Abandonne l'étalonnage en cours.
+   */
+  int32_t (*controls_choose)(struct DsControls *c, const char *key);
+  /*
+   `DS_CONTROL_*`. La suite se lit dans `controls_view`.
+   */
+  int32_t (*controls_do)(struct DsControls *c, uint32_t action, uint32_t value);
+  /*
+   Rend l'appareil. NULL accepté.
+   */
+  int32_t (*close_controls)(struct DsControls *c);
+  /*
+   Lit et change les réglages Betaflight d'un drone, sans session. `workdir` : celui de
+   `start`. Betaflight tourne le temps de chaque demande : fermer avant un vol.
+   */
+  int32_t (*open_tuner)(const struct DsCatalog *c,
+                        const char *drone,
+                        const char *betaflight,
+                        const char *workdir,
+                        struct DsTuner **out,
+                        char *error,
+                        uintptr_t error_len);
+  int32_t (*tuner_view)(const struct DsTuner *t, struct DsTunerView *out);
+  /*
+   Refusé en entier, ou appliqué en entier. La suite se lit dans `tuner_view`.
+   */
+  int32_t (*tuner_apply)(struct DsTuner *t, const struct DsTuning *wanted);
+  /*
+   `DS_TUNER_*`
+   */
+  int32_t (*tuner_do)(struct DsTuner *t, uint32_t action, uint32_t value);
+  /*
+   Annule la demande en cours. NULL accepté.
+   */
+  int32_t (*close_tuner)(struct DsTuner *t);
+  /*
+   Met dans `out` un type de rates et son préréglage : 0 doux, 1 normal, 2 vif. Le reste de
+   `out` ne change pas.
+   */
+  int32_t (*tuning_preset)(uint32_t rates_type, uint32_t preset, struct DsTuning *out);
+  /*
+   Plus petites et plus grandes valeurs permises pour ce type de rates.
+   */
+  int32_t (*tuning_bounds)(uint32_t rates_type, struct DsTuning *low, struct DsTuning *high);
+  /*
+   Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
+   sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
+   */
+  int32_t (*note_view)(struct DsSession *s, const char *style, const char *look);
+  /*
+   `open_catalog`, plus les extensions du joueur rangées dans `extensions`, qui peut manquer.
+   Une extension refusée ne touche qu'elle-même : `catalog_extensions` dit pourquoi, ses
+   contenus n'existent pas. NULL : la base seule.
+   */
+  int32_t (*open_library)(const char *base,
+                          const char *extensions,
+                          struct DsCatalog **out,
+                          char *error,
+                          uintptr_t error_len);
+  /*
+   Extensions du joueur, bonnes ou refusées, sans la base.
+   */
+  int32_t (*catalog_extensions)(const struct DsCatalog *c, struct DsExtensionsView *out);
+  /*
+   Efface ce qu'une coupure a laissé. Au lancement, avant `open_library`. Avec `DS_OK`,
+   `error` reçoit ce qui ne s'efface pas, une ligne chacun : à dire au joueur, puis continuer.
+   */
+  int32_t (*clean_extensions)(const char *extensions, char *error, uintptr_t error_len);
+  /*
+   Lit les archives `.dext` posées dans `folder`, sans rien écrire. Dossier absent : aucune.
+   `extensions` dit seulement quelles versions ont déjà été installées.
+   Comme les trois suivantes : attend le disque, depuis tout thread, sans session ; ne change
+   pas un catalogue ouvert, à fermer puis à rouvrir ensuite.
+   */
+  int32_t (*list_offers)(const char *folder,
+                         const char *extensions,
+                         struct DsOffers **out,
+                         char *error,
+                         uintptr_t error_len);
+  int32_t (*offers_view)(const struct DsOffers *o, struct DsExtensionsView *out);
+  /*
+   NULL accepté.
+   */
+  int32_t (*close_offers)(struct DsOffers *o);
+  /*
+   `shown` : 32 octets, ceux de l'offre montrée au joueur ; une autre archive est refusée.
+   `older` : 1 si le joueur a confirmé vouloir une version plus ancienne que `newer`. En
+   cas d'échec, l'ancienne version reste. Déjà installée : `DS_OK`.
+   */
+  int32_t (*install_extension)(const char *archive,
+                               const char *extensions,
+                               const uint8_t *shown,
+                               uint32_t older,
+                               char *error,
+                               uintptr_t error_len);
+  /*
+   Efface l'extension et sa version de secours. Les records restent.
+   */
+  int32_t (*remove_extension)(const char *extensions,
+                              const char *id,
+                              char *error,
+                              uintptr_t error_len);
+  /*
+   Revient à la version de secours ; l'autre prend sa place.
+   */
+  int32_t (*restore_extension)(const char *extensions,
+                               const char *id,
+                               char *error,
+                               uintptr_t error_len);
+  /*
+   Mode de jeu, ou leçon (contenu « lesson » du catalogue, choisie aussi par `load_mode`, avec
+   sa carte et son drone). Sans session, depuis tout thread. Attend le disque.
+   */
+  int32_t (*mode_info)(const struct DsCatalog *c,
+                       const char *id,
+                       struct DsModeInfo *out,
+                       char *error,
+                       uintptr_t error_len);
+  /*
+   Progression d'une leçon avec un `DS_DEVICE_*`, à part des records. Sans session, depuis
+   tout thread, même pendant un vol. Ne crée aucun dossier. Attend le disque. Avec `DS_OK`,
+   `error` reçoit une note si elle est abîmée ; celles des records viennent de `records_get`.
+   */
+  int32_t (*progress_get)(const struct DsCatalog *c,
+                          const char *root,
+                          const char *id,
+                          const char *lesson,
+                          uint32_t device,
+                          struct DsProgress *out,
+                          char *error,
+                          uintptr_t error_len);
+  /*
+   Texte `DS_TEXT_*` de la leçon en cours. Le conseil change pendant `poll_events`.
+   `DS_ERROR_STATE` avant `start`, ou hors d'une leçon.
+   */
+  int32_t (*get_game_text)(struct DsSession *s, uint32_t what, struct DsText *out);
+  /*
+   Zone de l'étape en cours, ou de la première avant le décollage. Mêmes erreurs que
+   `get_game_text`.
+   */
+  int32_t (*get_lesson_zone)(struct DsSession *s, struct DsLessonZone *out);
+  /*
+   Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
+   avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
+   carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
+   `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
+   arrête. Attend le disque.
+   */
+  int32_t (*add_opponent)(struct DsSession *s,
+                          const struct DsCatalog *c,
+                          const struct DsOpponent *opponent);
+  /*
+   `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
+   */
+  int32_t (*get_race)(struct DsSession *s, double delay_s, struct DsRace *out);
+  /*
+   Vitesse que Betaflight demande manche à fond, en °/s, limite comprise : roulis, tangage,
+   lacet.
+   */
+  int32_t (*tuning_full_stick)(const struct DsTuning *t, double (*out)[3]);
+  /*
+   Remplace un fichier du joueur d'un coup, et crée son dossier : une coupure laisse l'ancien ou
+   le nouveau, entiers. À côté, `<path>.part` sert le temps d'écrire.
+   */
+  int32_t (*save_file)(const char *path,
+                       const uint8_t *bytes,
+                       uintptr_t len,
+                       char *error,
+                       uintptr_t error_len);
+  /*
+   Ce que donneront ces choix. `root` NULL : sans profil, `other_map` vaut 0. Sans session,
+   depuis tout thread. Relit la carte et attend le disque.
+   */
+  int32_t (*outlook)(const struct DsCatalog *c,
+                     const char *root,
+                     const char *id,
+                     const struct DsRecordQuery *query,
+                     struct DsOutlook *out,
+                     char *error,
+                     uintptr_t error_len);
+  /*
+   Identifiant de la carte chargée, à noter avec chaque record : `outlook` s'en sert. Aucun
+   effet sur le vol. Facultatif, après `load_map` et avant `start`.
+   */
+  int32_t (*note_map)(struct DsSession *s, const char *id);
 } DsApi;
 
 #ifdef __cplusplus

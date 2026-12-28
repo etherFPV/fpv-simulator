@@ -107,7 +107,7 @@ impl Match {
             sleep(Duration::from_millis(2));
             seat.tick(None, None).unwrap();
         }
-        let rival = Opponent::launch(command).unwrap();
+        let rival = Opponent::launch(&mut command).unwrap();
         let start = mode.starts[PLAYER].ground;
         let referee = Referee::new(mode, Cone::Normal, 1, world, camera, rival);
         Self {

@@ -164,6 +164,9 @@ impl Store {
             .append(true)
             .open(&path)
             .map_err(io(&path))?;
+        if !file.metadata().map_err(io(&path))?.is_file() {
+            return Err(StoreError::Unsafe(path));
+        }
         let limit = Instant::now() + self.patience;
         loop {
             match file.try_lock() {
@@ -226,17 +229,17 @@ impl Store {
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> StoreError {
     let path = path.to_path_buf();
-    // `O_NOFOLLOW` répond ELOOP devant un lien.
+    // `O_NOFOLLOW` répond ELOOP devant un lien ; `O_NONBLOCK`, ENXIO devant un tube sans lecteur.
     move |e| match e.raw_os_error() {
-        Some(libc::ELOOP) => StoreError::Unsafe(path),
+        Some(libc::ELOOP | libc::ENXIO) => StoreError::Unsafe(path),
         _ => StoreError::Io(path, e),
     }
 }
 
-/// Ouvre sans suivre un lien symbolique.
+/// Ouvre sans suivre un lien symbolique, ni attendre au bout d'un tube.
 fn options() -> OpenOptions {
     let mut options = OpenOptions::new();
-    options.custom_flags(libc::O_NOFOLLOW);
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     options
 }
 

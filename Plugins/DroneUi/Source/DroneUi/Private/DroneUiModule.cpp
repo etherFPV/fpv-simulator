@@ -107,7 +107,7 @@ class FDroneUiModule : public IModuleInterface
 			Model->OnPrefs = [File](const FDroneUiPrefs& Now)
 			{
 				// Hors du journal : Shipping ne calcule pas ce qu'on y écrit.
-				const bool bSaved = Now.Save(File);
+				const bool bSaved = DroneSim::SaveFile(File, Now.Write());
 				UE_CLOG(!bSaved, LogDroneUi, Warning, TEXT("DRONEUI_REGLAGES non enregistrés : %s"), *File);
 				return bSaved;
 			};

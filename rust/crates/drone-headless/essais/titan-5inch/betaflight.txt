@@ -1,0 +1,36 @@
+# Préréglage de Titan pour le 5 pouces 6S, Betaflight 2026.12.2 SITL : réglages du drone, plus la fin du
+# fichier. Jamais appliqué sans l'accord du pilote.
+
+# Requis par la simulation (voir drone-bf-link, required.rs)
+set msp_2_uart = UART2
+set motor_pwm_protocol = PWM
+set pid_process_denom = 1
+set min_command = 1000
+set max_aux_channels = 14
+set mag_calibration = 1,1,1
+set mag_declination = 20
+set yaw_motors_reversed = OFF
+mixer QUADX
+feature RX_UDP
+
+# Capteurs simulés parfaits : accéléromètre déjà étalonné, GPS inutile pour armer
+set acc_calibration = 0,0,0,1
+feature -GPS
+
+# AUX1 haut : armer. AUX2 haut : mode Angle, sinon Acro.
+aux 0 0 0 1700 2100 0 0
+aux 1 1 1 1700 2100 0 0
+
+# Titan. Au ralenti d'usine (550), batterie pleine, ce drone y pousse 1,2 fois son poids : il monterait gaz
+# en bas. À 300 : 0,3 fois. Gaz au quart, le minimum de Betaflight : 19 fois encore. Calculé, non calé.
+set motor_idle = 300
+set throttle_limit_type = SCALE
+set throttle_limit_percent = 25
+# L'air freine ce drone lentement : son accéléromètre trompe l'horizon pendant l'accélération. 500 essayé et
+# refusé : 3,1° pour 3 permis quand le gyroscope dérive de 0,05 °/s dans le mauvais sens. À 350 :
+# 2,9° sur un axe, mais 4,2° sur deux axes : critère manqué.
+set imu_dcm_kp = 350
+# Au toucher, le choc faisait pousser les moteurs 9 fois trop fort : le drone rebondissait sans fin. Réglage de
+# Betaflight contre ces rebonds ; à 1 %, la correction ne peut pas soulever le drone (0,7 fois son poids). Calculé.
+set mixer_type = EZLANDING
+set ez_landing_limit = 1

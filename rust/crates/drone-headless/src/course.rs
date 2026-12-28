@@ -8,10 +8,11 @@ use drone_pilot::pilot::Order;
 use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::{
-    Best, EventKind, GameEvent, GameSetup, Phase, Pose, PoseSample, Reasons, RecordNews, Session,
+    Best, EventKind, GameEvent, GameSetup, Phase, Play, Pose, PoseSample, Reasons, RecordNews,
+    Session,
 };
 use glam::DVec3;
-use map_check::{Drone, Point, check};
+use map_check::{Drone, Line, Point, check};
 use map_core::{Build, Document, PassDirection, Quality, build};
 use map_format::TracePoint;
 use std::path::Path;
@@ -44,11 +45,39 @@ pub fn traced(p: &Point) -> TracePoint {
     }
 }
 
+/// Tracé contrôlé, arrivée et tours.
+pub fn whole_line(line: &Line, laps: usize) -> Vec<TracePoint> {
+    let [approach, lap] =
+        [&line.approach, &line.points].map(|points| points.iter().map(traced).collect::<Vec<_>>());
+    path(&approach, &lap, laps)
+}
+
 /// Décor et empreinte d'une carte, pour rejouer un vol.
-pub fn ground(map: &str) -> Result<(World, [u8; 32]), String> {
+pub fn ground(map: &str) -> Result<(World, [u8; 32], Build), String> {
     let (_, built) = open(map)?;
     let world = World::from_scene(&built.scene).map_err(|e| e.to_string())?;
-    Ok((world, identity(&built)?))
+    Ok((world, identity(&built)?, built))
+}
+
+/// Le parcours de `place`, dans le décor exact d'une carte publiée : prouve qu'une carte de vol
+/// libre se traverse.
+fn moved(place: Place, id: &str) -> Result<Place, String> {
+    let id = ContentId::new(id).map_err(|e| e.to_string())?;
+    let catalog = ContentCatalog::open(&Path::new("extensions").join(id.extension()));
+    let map = catalog
+        .and_then(|c| c.map(&id))
+        .map_err(|e| e.to_string())?;
+    let start = &map.course.start;
+    let same = DVec3::from_array(start.position_m) == place.start.ground
+        && start.azimuth_deg.to_radians() == place.start.yaw;
+    if !same {
+        return Err(format!("{id} : départ différent de celui du parcours"));
+    }
+    Ok(Place {
+        world: World::from_scene(&map.scene).map_err(|e| e.to_string())?,
+        id: map.map_hash,
+        ..place
+    })
 }
 
 fn game(name: &str, built: &Build) -> Result<GameSetup, String> {
@@ -57,7 +86,7 @@ fn game(name: &str, built: &Build) -> Result<GameSetup, String> {
     let mode = catalog.mode(&id).map_err(|e| e.to_string())?;
     let course = Arc::new(built.course.clone());
     Ok(GameSetup::new(
-        Arc::new(mode),
+        Play::Mode(Arc::new(mode)),
         course,
         built.scene.footprint(),
     ))
@@ -75,6 +104,7 @@ pub fn place(built: &Build, mode: Option<&str>) -> Result<Place, String> {
         },
         gates: course.gates.clone(),
         game: mode.map(|m| game(m, built)).transpose()?,
+        wind: None,
     })
 }
 
@@ -114,7 +144,10 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let line = checked.line;
     let course = &built.course;
     let ground = DVec3::from_array(course.start.position_m);
-    let place = place(&built, o.mode.as_deref())?;
+    let mut place = place(&built, o.mode.as_deref())?;
+    if let Some(id) = &o.inside {
+        place = moved(place, id)?;
+    }
     // Tous les passages de chaque tour, puis l'arrivée : le premier passage, encore.
     let lap = document.course.passes.iter().filter_map(|p| {
         let index = course.gates.iter().position(|g| g.id == p.element)?;
@@ -140,9 +173,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let throttle = hover::table(&params);
     let limit_s = 10.0 + 2.0 * (laps + 1) as f64 * report.lap_s / pace;
     let mut f = start_at(o, params, place, |rates| {
-        let [approach, lap] = [&line.approach, &line.points]
-            .map(|points| points.iter().map(traced).collect::<Vec<_>>());
-        Track::new(&path(&approach, &lap, laps), pace, throttle, rates.clone())
+        Track::new(&whole_line(&line, laps), pace, throttle, rates.clone())
     })?;
     if !f.take_off(height) {
         f.check("Décollage", false, format!("{height:.1} m non tenus"));

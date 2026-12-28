@@ -116,7 +116,7 @@ void ADroneOsd::DrawNextGate(const DsGameState& Game)
 }
 
 /** Chaque temps vient du simulateur : ici, rien n'est mesuré ni additionné. */
-void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
+void ADroneOsd::DrawLaps(const DsGameState& Game)
 {
 	Write(Game.lap_running ? DroneSim::LapText(Game.lap_ns) : FString(TEXT("Passe la ligne")), 0.05f, 0.05f, FColor::White, 1.5f);
 	if (Game.has_delta)
@@ -133,14 +133,37 @@ void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	Time(TEXT("Dernier  "), Game.last_lap_ns, 0.19f);
 	Time(TEXT("Meilleur  "), Game.best_lap_ns, 0.235f);
 	Time(TEXT("3 tours  "), Game.best_three_ns, 0.28f);
-	Write(TEXT("Tours non enregistrés"), 0.95f, 0.10f, FColor::White, 0.7f);
+	Time(TEXT("Record  "), Game.record_lap_ns, 0.325f);
+}
+
+void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
+{
+	const FDroneOsdOptions& Osd = Sim.GetOptions().Osd;
+	const bool bLaps = DroneSim::OsdShows(EDroneOsdItem::Laps, Osd);
+	if (bLaps)
+	{
+		DrawLaps(Game);
+	}
+	// Imposés : un temps perdu ou non classé se dit toujours.
+	if (Game.saved == DS_SAVED_FAILED)
+	{
+		Write(TEXT("Tours non enregistrés"), 0.95f, 0.13f, FColor::Yellow, 0.7f);
+	}
+	if (Game.record_lap_ns != LoggedRecord)
+	{
+		LoggedRecord = Game.record_lap_ns;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RECORD affiche=%s"), *DroneSim::LapText(LoggedRecord));
+	}
 	if (Game.unranked)
 	{
 		Write(TEXT("Non classé : ") + Sim.GetUnrankedText(Game.unranked), 0.5f, 0.955f, FColor::Yellow, 0.7f);
 	}
-	DrawNextGate(Game);
+	if (DroneSim::OsdShows(EDroneOsdItem::Gate, Osd))
+	{
+		DrawNextGate(Game);
+	}
 	FDroneLap& Lap = Sim.GetLap();
-	if (!Lap.Number || FPlatformTime::Seconds() > Lap.ShownUntil)
+	if (!bLaps || !Lap.Number || FPlatformTime::Seconds() > Lap.ShownUntil)
 	{
 		return;
 	}

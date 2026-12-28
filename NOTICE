@@ -7,6 +7,11 @@ Copyright 2026 etherFPV contributors, licence Creative Commons Attribution 4.0 I
 https://creativecommons.org/licenses/by/4.0/
 L'origine et la licence de chaque fichier sont dans extension.toml.
 
+Extension « Plein air » (extensions/etherfpv.plein-air), livrée à part du jeu
+Copyright 2026 etherFPV contributors, licence CC BY 4.0. Deux cartes faites par notre générateur, sans
+fichier d'un autre auteur. Les images et modèles qui les habillent sont dans le jeu, pas dans l'extension :
+Poly Haven, licence CC0, https://polyhaven.com/license, liste dans scripts/decors.liste.
+
 Drone « 5 pouces de référence » (extensions/etherfpv.base/data/drones/reference-5inch-6s)
 et fiche de mesure du calage (config/calage/tii-racing.toml)
 Adapté de « Race Against the Machine: A Fully-annotated, Open-design Dataset of Autonomous and

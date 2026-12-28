@@ -2,16 +2,19 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DroneUiControls.h"
+#include "DroneUiOptions.h"
+#include "DroneUiTuner.h"
 
 /** Lignes d'« Avant le vol », dans l'ordre de l'écran. */
-enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Go };
+enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Look, Go };
 constexpr int32 DroneUiChoiceRows = (int32)EDroneUiRow::Go;
 
 /** AtFlight : rien ne dit encore quel appareil est branché, le vol le cherchera ; à défaut, le clavier. */
 enum class EDroneUiDevice : uint8 { None, Radio, Gamepad, AtFlight };
 /** État vérifié au dernier contrôle. Installed : présent, ses réglages ne sont vus qu'au départ d'un vol. */
 enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting, Installed, Missing };
-enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit };
+enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems };
 enum class EDroneUiMode : uint8 { TimeTrial, Free };
 /** Mêmes valeurs que `DS_DAMAGE_*`. */
 enum class EDroneUiDamage : uint8 { Off, Simplified, Realistic };
@@ -58,6 +61,8 @@ struct FDroneUiMap : FDroneUiContent
 	double LapLength = 0;
 	/** Tours d'un contre-la-montre. */
 	int32 Laps = 3;
+	/** Ambiances proposées, « clear », « overcast » ou « evening » ; la première par défaut. Vide : clair seulement. */
+	TArray<FString> Looks;
 	/** Bâtiment : base et hauteur, vide s'il n'y en a pas. */
 	FBox Building{ ForceInit };
 
@@ -81,6 +86,8 @@ struct FDroneUiWeather : FDroneUiContent
 	double Visibility = 20000;
 	/** Densité de l'air, en kg/m³. */
 	double Density = 1.225;
+	/** Elle écrit son soleil ou ses nuages : le ciel n'est plus au choix. */
+	bool bOwnSky = false;
 
 	bool IsCalm() const { return Gust <= 0; }
 };
@@ -92,14 +99,33 @@ struct FDroneUiMessage
 	TMap<FString, FString> Values;
 };
 
+/** Meilleur tour d'un pilotage. */
+struct FDroneUiRecord
+{
+	/** Coupé au millième, comme pendant le vol. */
+	double Seconds = 0;
+	bool bAssisted = false;
+	bool bGamepad = false;
+};
+
 struct FDroneUiVerdict
 {
 	enum class EKind : uint8 { Ranked, Unranked, Free, Refused };
 	EKind Kind = EKind::Ranked;
-	/** 0 s'il n'y a pas de record. */
-	double Record = 0;
 	/** Raison d'un refus, avec le geste qui le règle ; ou d'un vol non classé ; ou précision sur un vol classé. */
 	FDroneUiMessage Reason;
+	/** Reading : la réponse viendra d'elle-même, à un appel suivant. */
+	enum class ERecords : uint8 { Hidden, Reading, Read, Failed };
+	ERecords Records = ERecords::Hidden;
+	/** Failed : la cause, déjà en français. */
+	FString Problem;
+	/** Un par pilotage qui a un record sur ces choix. */
+	TArray<FDroneUiRecord> Best;
+	/** Avec du vent : suivra-t-il les murs et les arbres de la carte ? Reading : comme pour les records. */
+	enum class EWalls : uint8 { Hidden, Reading, Open, Felt };
+	EWalls Walls = EWalls::Hidden;
+	/** Aucun record ici, mais un ancien sur une autre version de la carte. */
+	bool bOtherMap = false;
 };
 
 /** Suite d'un vol demandé. */
@@ -113,6 +139,8 @@ struct FDroneUiFlightEvent
 	/** Étape du chargement, ou raison d'un arrêt ou d'une pause forcée. */
 	FDroneUiMessage Message;
 };
+
+struct FDroneUiPrefs;
 
 /** Tout ce que l'interface demande au jeu. Aucun appel n'attend : une demande longue répond par `Poll`. */
 class IDroneUiBackend
@@ -141,7 +169,42 @@ public:
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
 
-	virtual void StartFlight(const FDroneUiChoice& Choice) = 0;
+	/** Vrai : lire les appareils pour l'écran Commandes, à partir de celui du pilote. Faux : les rendre. */
+	virtual void KeepControls(bool bKeep, const FString& Device) = 0;
+	virtual void ChooseDevice(const FString& Device) = 0;
+	/** La suite se lit dans Controls. */
+	virtual void Control(EDroneUiControl Action, int32 Value = 0) = 0;
+	virtual FDroneUiControls Controls() const = 0;
+
+	/** Vrai : lire les réglages Betaflight de ce drone. Faux : abandonner la demande en cours, et rendre Betaflight aux vols. */
+	virtual void KeepTuner(bool bKeep, const FString& Drone) = 0;
+	/** La suite d'une demande se lit ici. */
+	virtual FDroneUiTuner Tuner() const = 0;
+	/** Appliqué en entier, ou refusé en entier. */
+	virtual void ApplyTuning(const FDroneUiTuning& Wanted) = 0;
+	/** `Value` : numéro de la version à reprendre. */
+	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) = 0;
+	/** `From` avec ce type de rates et son préréglage : 0 doux, 1 normal, 2 vif. */
+	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const = 0;
+	/** Vitesse demandée manche à fond, °/s, limite comprise. `Axis` : roulis, tangage, lacet. */
+	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const = 0;
+	/** Valeurs permises avec ce type de rates. */
+	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const = 0;
+	/** Vers le presse-papiers. */
+	virtual void Copy(const FString& Text) = 0;
+
+	/** Fenêtre en ce moment. */
+	virtual FDroneUiWindow Window() const = 0;
+	/** De la plus petite à la plus grande. */
+	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const = 0;
+	virtual void SetWindow(const FDroneUiWindow& Window) = 0;
+	/** Au lancement : la fenêtre gardée par le pilote, si elle peut encore s'afficher. */
+	virtual void RestoreWindow(const FDroneUiWindow& Window) = 0;
+	/** Qualité, limite d'images et son hors de la fenêtre, tout de suite. La caméra et les volumes sont pris au départ d'un vol. */
+	virtual void ApplyOptions(const FDroneUiOptions& Options) = 0;
+
+	/** Choix du pilote, et ce que le vol prend de ses réglages : fantôme et sa couleur, style de l'image, appareil, caméra et volumes. `Look` : ambiance. */
+	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) = 0;
 	/** Annule la demande, ou quitte le vol. */
 	virtual void EndFlight() = 0;
 	virtual void SetPaused(bool bPaused) = 0;

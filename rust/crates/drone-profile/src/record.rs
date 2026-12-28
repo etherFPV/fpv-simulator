@@ -1,10 +1,11 @@
 //! Un record, ses conditions, et la fiche qui les garde.
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 
 /// À augmenter à chaque champ ou raison ajouté ou changé dans la fiche : un jeu plus ancien refuse alors de
 /// la réécrire au lieu de perdre ce champ.
-const SCHEMA: u32 = 2;
+const SCHEMA: u32 = 3;
 
 /// Valeurs de [`Conditions::device`] qui peuvent avoir un record.
 pub const RADIO: &str = "radio";
@@ -39,6 +40,9 @@ pub struct WeatherKey {
     pub seed: u64,
     /// De 0 à 1.
     pub shelter: f64,
+    /// Le vent suit les obstacles de la carte. Absent des clés d'avant : elles ne changent pas.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub obstacles: bool,
 }
 
 impl Conditions {
@@ -64,6 +68,14 @@ impl Conditions {
         }
     }
 
+    /// Seule la carte change.
+    pub(crate) fn only_map_differs(&self, other: &Self) -> bool {
+        let (here, mut there) = (self.normal(), other.normal());
+        let moved = here.map_hash != there.map_hash;
+        there.map_hash.clone_from(&here.map_hash);
+        moved && here == there
+    }
+
     pub(crate) fn normal(&self) -> Self {
         let mut c = self.clone();
         if c.damage == DAMAGE_OFF {
@@ -87,6 +99,11 @@ pub struct Labels {
     pub weather: String,
     pub throttle_limit: Option<String>,
     pub angle_limit: Option<String>,
+    /// Style et ambiance montrés pendant le vol : une image, donc jamais une condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
 }
 
 /// Pourquoi un temps n'est pas classé.
@@ -240,6 +257,12 @@ impl Sheet {
         }
     }
 
+    /// Un temps des mêmes choix, sur une autre version de la carte `map`.
+    pub fn is_other_map(&self, c: &Conditions, map: &str) -> bool {
+        let named = |s: &Slot| s.record.labels.map == map;
+        c.only_map_differs(&self.conditions) && self.slots().into_iter().flatten().any(named)
+    }
+
     pub fn uses(&self, ghost: &str) -> bool {
         self.slots().into_iter().flatten().any(|s| {
             s.record.ghost.as_deref() == Some(ghost) || s.previous_ghost.as_deref() == Some(ghost)
@@ -257,36 +280,45 @@ impl Sheet {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        let data = to_raw_value(self).expect("texte et nombres");
-        let document = Document {
-            schema: SCHEMA,
-            blake3: hash(&data),
-            data: &data,
-        };
-        serde_json::to_vec(&document).expect("texte et nombres")
+        seal(self)
     }
 
     pub fn from_bytes(bytes: &[u8], key: &str) -> Result<Self, Damage> {
-        // Lu avant le reste : un autre schéma peut avoir d'autres champs.
-        #[derive(Deserialize)]
-        struct Probe {
-            schema: u32,
-        }
-        let probe: Probe = serde_json::from_slice(bytes).map_err(|_| Damage::Damaged)?;
-        if probe.schema > SCHEMA {
-            return Err(Damage::Newer(probe.schema));
-        }
-        let document: Document = serde_json::from_slice(bytes).map_err(|_| Damage::Damaged)?;
-        // Les octets reçus, pas la fiche relue : un champ facultatif absent n'est pas un dégât.
-        if document.blake3 != hash(document.data) {
-            return Err(Damage::Damaged);
-        }
-        let sheet: Self = serde_json::from_str(document.data.get()).map_err(|_| Damage::Damaged)?;
+        let sheet: Self = unseal(bytes)?;
         if sheet.conditions.key() != key {
             return Err(Damage::Damaged);
         }
         Ok(sheet)
     }
+}
+
+/// Fiche avec son schéma et son empreinte.
+pub(crate) fn seal(sheet: &impl Serialize) -> Vec<u8> {
+    let data = to_raw_value(sheet).expect("texte et nombres");
+    let document = Document {
+        schema: SCHEMA,
+        blake3: hash(&data),
+        data: &data,
+    };
+    serde_json::to_vec(&document).expect("texte et nombres")
+}
+
+pub(crate) fn unseal<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Damage> {
+    // Lu avant le reste : un autre schéma peut avoir d'autres champs.
+    #[derive(Deserialize)]
+    struct Probe {
+        schema: u32,
+    }
+    let probe: Probe = serde_json::from_slice(bytes).map_err(|_| Damage::Damaged)?;
+    if probe.schema > SCHEMA {
+        return Err(Damage::Newer(probe.schema));
+    }
+    let document: Document = serde_json::from_slice(bytes).map_err(|_| Damage::Damaged)?;
+    // Les octets reçus, pas la fiche relue : un champ facultatif absent n'est pas un dégât.
+    if document.blake3 != hash(document.data) {
+        return Err(Damage::Damaged);
+    }
+    serde_json::from_str(document.data.get()).map_err(|_| Damage::Damaged)
 }
 
 fn hash(data: &RawValue) -> String {
@@ -310,6 +342,7 @@ mod tests {
                 scenario_blake3: "rafales".into(),
                 seed: 1,
                 shelter,
+                obstacles: false,
             }),
             damage: DAMAGE_OFF.into(),
             damage_hash: None,

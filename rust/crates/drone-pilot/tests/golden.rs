@@ -44,6 +44,6 @@ fn the_sticks_of_a_race_are_the_same_to_the_bit() {
             hash = hash.rotate_left(7) ^ x.to_bits();
         }
     }
-    // Écrit avant de séparer le choix de la force et la mise en attitude.
-    assert_eq!(hash, 4_513_556_299_399_573_830);
+    // Calculé avec le pilote de `main` (adc8f07), avant d'y réunir le duel.
+    assert_eq!(hash, 10_723_232_202_793_597_106);
 }

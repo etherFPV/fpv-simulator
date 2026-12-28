@@ -1,0 +1,36 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#pragma once
+
+#include "DroneSimLibrary.h"
+#include "GameFramework/Actor.h"
+
+#include "DroneRivals.generated.h"
+
+namespace DroneSim
+{
+/** À moins de 3 m, un adversaire laisse voir ce qu'il cache. */
+float RivalOpacity(double DistanceCm);
+FColor RivalColor(int32 Seat);
+/** « Toi », ou le genre d'adversaire, son numéro et son niveau. */
+FString SeatName(int32 Seat, uint32 Level);
+/** Ligne du classement : rang, nom, tour, puis écart ou temps ; un abandon et un temps faussé par la machine sont dits. */
+FString SeatLine(const DsRace& Race, int32 Seat);
+/** Places dans l'ordre du classement. */
+TArray<int32> SeatOrder(const DsRace& Race);
+}
+
+/** Drones adverses, en traits : ni choc, ni ombre, ni son. Le simulateur donne leurs places. */
+UCLASS()
+class ADroneRivals : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ADroneRivals();
+	/** À chaque image. Tous volent avec le drone du joueur, donc avec son diamètre. */
+	void Follow(const DsRace& Race, double DiameterCm, const FVector& Eye, double CmPerPixel);
+
+private:
+	UPROPERTY()
+	TObjectPtr<class ULineBatchComponent> Lines;
+};

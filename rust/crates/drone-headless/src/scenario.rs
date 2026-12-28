@@ -1,6 +1,6 @@
 //! Premier vol scripté : critères de la section 12 du document, avec le vrai Betaflight.
 use crate::game;
-use drone_pilot::hover::Hover;
+use drone_pilot::hover::{Hover, Throttle};
 use drone_pilot::pilot::{Order, Orders};
 use drone_pilot::rates::Rates;
 use drone_runtime::{Event, EventKind, GameEvent, Phase, Session, Snapshot, Stats};
@@ -15,13 +15,10 @@ pub struct Flight {
     pub start: DVec3,
     /// Stationnaire attendu.
     pub steady: Hover,
+    pub range: Throttle,
     pub rates: Rates,
     /// Événements du jeu déjà lus, avec leur pas.
     pub told: Vec<(u64, GameEvent)>,
-}
-
-pub fn verdict(name: &str, ok: bool, detail: &str) {
-    println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
 }
 
 /// Moyennes au début du plein gaz : moteurs lancés, drone encore lent.
@@ -31,6 +28,26 @@ pub struct Full {
     pub omega: f64,
     pub current_a: f64,
     pub voltage_v: f64,
+    /// Vitesse de montée à la fin de la seconde, m/s.
+    pub climb: f64,
+    /// Pris à la batterie avant la mise des gaz.
+    pub used_mah: f64,
+}
+
+/// Moyennes d'un stationnaire établi, juste avant le plein gaz.
+#[derive(Clone, Copy, Default)]
+pub struct Settled {
+    pub omega: [f64; 4],
+    pub command: [f64; 4],
+    pub voltage_v: f64,
+    /// mAh pris par seconde, en ampères.
+    pub current_a: f64,
+    /// Pris depuis le départ, au milieu de la mesure.
+    pub used_mah: f64,
+}
+
+pub fn verdict(name: &str, ok: bool, detail: &str) {
+    println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
 }
 
 impl Flight {
@@ -44,8 +61,8 @@ impl Flight {
         let all: Vec<_> = self.session.poll_events().into_iter().collect();
         for e in &all {
             if let EventKind::Game(g) = &e.kind {
-                self.told.push((e.step, *g));
                 println!("{}", game::line(e.step, g));
+                self.told.push((e.step, *g));
             }
         }
         all
@@ -106,6 +123,32 @@ impl Flight {
         true
     }
 
+    /// Monte en Acro, manches au centre, et tient cette hauteur 2 s : seuls les gaz corrigent.
+    pub fn climb(&mut self, height: f64) -> bool {
+        if !self.arm() {
+            return false;
+        }
+        let wanted = self.start.z + height;
+        let (begin, mut held) = (Instant::now(), Instant::now());
+        while held.elapsed().as_secs_f64() < 2.0 {
+            let p = self.last().poses[7];
+            let error = wanted - p.position.z;
+            if error.abs() > 0.3 {
+                held = Instant::now();
+            }
+            if begin.elapsed().as_secs_f64() > 12.0 {
+                return false;
+            }
+            let push = 0.06 * error.clamp(-4.0, 4.0) - 0.06 * p.velocity.z;
+            self.orders.set(Order::Acro {
+                sticks: [0.0; 3],
+                throttle: self.steady.throttle + push,
+            });
+            sleep(Duration::from_millis(5));
+        }
+        true
+    }
+
     pub fn lift(&mut self, height: f64, hold: fn(DVec3) -> Order) -> bool {
         if !self.arm() {
             return false;
@@ -149,6 +192,40 @@ impl Flight {
         sum / count
     }
 
+    /// Trois secondes sur place à 5 m, une fois `least_mah` pris à la batterie.
+    pub fn settled(&mut self, least_mah: f64) -> Settled {
+        let low = self.start + DVec3::Z * 5.0;
+        self.orders.set(Order::Hold(low));
+        self.wait(30.0, |s| {
+            s.poses[7].position.distance(low) < 0.3 && s.poses[7].velocity.length() < 0.2
+        });
+        // Deux constantes de temps de la chute lente.
+        sleep(Duration::from_secs(5));
+        self.wait(60.0, |s| s.used_mah >= least_mah);
+        let first = self.last();
+        let (mut sum, mut count) = (Settled::default(), 0.0);
+        let end = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < end {
+            sleep(Duration::from_millis(2));
+            let s = self.last();
+            for k in 0..4 {
+                sum.omega[k] += s.poses[7].omega[k];
+                sum.command[k] += s.motor_cmd[k];
+            }
+            sum.voltage_v += s.battery_v;
+            count += 1.0;
+        }
+        let last = self.last();
+        let seconds = (last.poses[7].step - first.poses[7].step) as f64 * 1e-3;
+        Settled {
+            omega: sum.omega.map(|v| v / count),
+            command: sum.command.map(|v| v / count),
+            voltage_v: sum.voltage_v / count,
+            current_a: (last.used_mah - first.used_mah) * 3.6 / seconds,
+            used_mah: 0.5 * (first.used_mah + last.used_mah),
+        }
+    }
+
     /// Une seconde de plein gaz, manches au centre, puis arrêt en stationnaire.
     pub fn full_throttle(&mut self) -> Full {
         let low = self.start + DVec3::Z * 5.0;
@@ -156,6 +233,7 @@ impl Flight {
         self.wait(30.0, |s| {
             s.poses[7].position.distance(low) < 0.3 && s.poses[7].velocity.length() < 0.2
         });
+        let used_mah = self.last().used_mah;
         self.orders.set(Order::Acro {
             sticks: [0.0; 3],
             throttle: 1.0,
@@ -178,6 +256,7 @@ impl Flight {
                 count += 1.0;
             }
         }
+        let climb = self.last().poses[7].velocity.z;
         let released = Instant::now();
         // Lancé vers le haut, il monte encore : le point à tenir est celui où il cesse de monter.
         self.orders.set(Order::Acro {
@@ -206,12 +285,16 @@ impl Flight {
             omega: omega.into_iter().fold(0.0, f64::max) / count,
             current_a: current_a / count,
             voltage_v: voltage_v / count,
+            climb,
+            used_mah,
         }
     }
 
     /// Stationnaire de 5 s, batterie entamée.
     pub fn hold_on_low_battery(&mut self) {
         let ok = self.take_off(5.0);
+        // Comme batterie pleine : l'arrivée au point finit d'osciller avant la mesure.
+        sleep(Duration::from_secs(3));
         let target = self.start + DVec3::Z * 5.0;
         let mut worst: f64 = 0.0;
         let end = Instant::now() + Duration::from_secs(5);
@@ -226,15 +309,15 @@ impl Flight {
         );
     }
 
-    /// Trente secondes sur place dans la météo du vol : Betaflight compense, le pilote tient le point.
-    pub fn hold_in_wind(&mut self) {
+    /// Sur place dans la météo du vol : Betaflight compense, le pilote tient le point.
+    pub fn hold_in_wind(&mut self, seconds: u64, hold: fn(DVec3) -> Order) {
         let home = self.start + DVec3::Z * 5.0;
         self.orders.set(Order::Disarmed);
         // Le vent bouscule : pas d'attente d'un point exact, seulement de la hauteur.
-        self.lift(5.0, Order::HoldInWind);
-        self.orders.set(Order::HoldInWind(home));
-        let end = Instant::now() + Duration::from_secs(30);
-        let (mut rates, mut far) = (Vec::new(), 0.0_f64);
+        self.lift(5.0, hold);
+        self.orders.set(hold(home));
+        let end = Instant::now() + Duration::from_secs(seconds);
+        let (mut rates, mut far, mut tilt) = (Vec::new(), 0.0_f64, 0.0_f64);
         let mut last = self.last().poses[7];
         while Instant::now() < end && self.session.is_running() {
             sleep(Duration::from_millis(5));
@@ -246,6 +329,8 @@ impl Flight {
             let seconds = (now.step - last.step) as f64 * 1e-3;
             rates.push((turned.length() / seconds).to_degrees());
             far = far.max(now.position.distance(home));
+            let up = now.attitude * DVec3::Z;
+            tilt = tilt.max(up.angle_between(DVec3::Z).to_degrees());
             last = now;
         }
         rates.sort_by(f64::total_cmp);
@@ -255,14 +340,18 @@ impl Flight {
             "aucune mesure".into()
         } else {
             format!(
-                "armé : {armed}, écart {far:.2} m au plus ; rotation médiane {:.1}, p95 {:.1}, max {:.1} °/s",
+                "armé : {armed}, écart {far:.2} m et inclinaison {tilt:.0}° au plus ; rotation médiane {:.1}, p95 {:.1}, max {:.1} °/s",
                 part(0.5),
                 part(0.95),
                 part(1.0)
             )
         };
         // Supposé : assez loin pour les rafales, assez près pour voir un drone emporté.
-        self.check("30 s dans le vent", armed && far < 3.0, detail);
+        self.check(
+            &format!("{seconds} s dans le vent"),
+            armed && far < 3.0,
+            detail,
+        );
     }
 
     /// Taux de rotation obtenu, en Acro, sur chaque axe et dans chaque sens.

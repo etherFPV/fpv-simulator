@@ -1,4 +1,4 @@
-use crate::attempt::{Class, Facts};
+use crate::attempt::{Class, Facts, Return};
 use crate::chase::{Chase, ChaseFacts};
 use crate::measure::Sight;
 use crate::race::Race;
@@ -19,6 +19,8 @@ const CRASH_MPS: f64 = 2.0;
 const CRASH_PAUSE_STEPS: u32 = 100;
 /// Décollage : tant de pas sans contact.
 const AIRBORNE_STEPS: u32 = 100;
+/// [`GameEvent::Takeoff`] arrive ce temps après avoir quitté le sol.
+pub const TAKEOFF_NS: u64 = AIRBORNE_STEPS as u64 * STEP_NS;
 const STILL_MPS: f64 = 0.1;
 const STILL_STEPS: u32 = 500;
 
@@ -168,6 +170,8 @@ pub enum GameEvent {
     },
     /// Sorti de la carte : tour et série annulés.
     LeftMap,
+    /// Étape ou fin d'essai d'une leçon.
+    Lesson(LessonEvent),
 }
 
 pub type Events = ArrayVec<GameEvent, 16>;
@@ -288,8 +292,8 @@ impl Game {
         mode.accepts(course.passes.len())?;
         let start = DVec3::from_array(course.start.position_m);
         let race = match mode.kind {
-            Kind::Race => Some(Race::new(course, body.radius_m, true)),
-            Kind::Free => None,
+            Kind::Race | Kind::Versus => Some(Race::new(course, body.radius_m, true)),
+            Kind::Free | Kind::Lesson => None,
         };
         Ok(Self {
             kind: mode.kind,
@@ -322,8 +326,7 @@ impl Game {
             (false, _) => None,
         };
         Ok(Self {
-            // L'API C ne connaît pas encore les leçons : `GameView::lesson` les distingue.
-            kind: Kind::Free,
+            kind: Kind::Lesson,
             ranked: false,
             race,
             class: Some(Class::new(lesson)),
@@ -379,9 +382,13 @@ impl Game {
         self.ns
     }
 
-    /// Aucun pas en vol depuis la dernière réapparition ; ou depuis le début d'une poursuite.
+    /// Un rejeu parti d'ici dira tout comme ce vol : aucun pas en vol depuis la dernière
+    /// réapparition, ou depuis le début d'une poursuite ; en leçon, aucun essai dont un conseil
+    /// se souvienne.
     pub fn is_fresh(&self) -> bool {
-        self.run.last.is_none() && self.chase.as_ref().is_none_or(Chase::is_fresh)
+        self.run.last.is_none()
+            && self.chase.as_ref().is_none_or(Chase::is_fresh)
+            && self.class.as_ref().is_none_or(Class::is_new)
     }
 
     /// Après chaque pas. Les événements s'ajoutent à `out`, à vider entre deux pas.
@@ -534,14 +541,14 @@ impl Game {
     }
 
     /// Le drone est revenu au départ : oublie sa position, annule le tour et la série.
-    pub fn respawned(&mut self, out: &mut Events) {
+    pub fn respawned(&mut self, why: Return, out: &mut Events) {
         self.run = Run::default();
         self.flying = false;
         if let Some(race) = &mut self.race {
             race.restart();
         }
         if let Some(class) = &mut self.class {
-            class.respawned();
+            class.respawned(why);
         }
         if let Some(chase) = &mut self.chase {
             chase.restart();

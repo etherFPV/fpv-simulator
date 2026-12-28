@@ -55,6 +55,21 @@ fn dualsense_sticks_give_mode_2_aetr() {
     assert_eq!(mapper.channels(&raw)[..4], [1000, 1000, 1000, 1250]);
 }
 
+/// Gaz inversés par erreur : manche en bas, le drone reçoit pleins gaz. L'interrupteur d'une radio
+/// n'est pas retenu ici : Betaflight refuse d'armer, `reversed_throttle_never_arms` le montre.
+#[test]
+fn reversed_throttle_sends_full_throttle_at_rest() {
+    let mut cal = default_calibration(&radio()).unwrap();
+    cal.throttle.inverted = !cal.throttle.inverted;
+    let mut mapper = Mapper::new(cal);
+    let (_, mut raw) = tx();
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Drone).unwrap();
+    raw.set_axis(4, 2047);
+    let channels = mapper.channels(&raw);
+    assert_eq!((channels[2], channels[4]), (2000, 2000));
+}
+
 /// Le ressort ramène le manche au milieu : relâché, il ne doit pas pousser le drone vers le haut.
 #[test]
 fn a_released_gamepad_stick_means_no_throttle() {
@@ -427,6 +442,30 @@ fn after_unplugging_a_paused_flight_the_sticks_must_be_read_again_centered_and_l
         (mapper.resume_block(), mapper.resume_disarms()),
         (None, false)
     );
+}
+
+/// Réapparition, interrupteur resté levé, puis pause : la reprise serait refusée. Le dire tout de suite.
+#[test]
+fn a_switch_left_up_after_a_respawn_blocks_the_resume() {
+    let (mut mapper, mut raw) = tx();
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Drone).unwrap();
+    raw.set_axis(4, 2047);
+    mapper.channels(&raw);
+    mapper.force_disarm(true);
+    mapper.force_disarm(false);
+    assert_eq!(mapper.channels(&raw)[4], 1000, "reposé au départ, désarmé");
+    assert_eq!(mapper.resume_block(), None, "pas en pause");
+    mapper.set_owner(Owner::Menu).unwrap();
+    assert_eq!(mapper.resume_block(), Some(ResumeBlock::ArmSwitch));
+    assert_eq!(
+        mapper.set_owner(Owner::Drone),
+        Err(OwnerRefusal::ArmSwitchNotLow)
+    );
+    raw.set_axis(4, 0);
+    mapper.channels(&raw);
+    assert_eq!(mapper.resume_block(), None);
+    mapper.set_owner(Owner::Drone).unwrap();
 }
 
 /// Baisser l'interrupteur pendant la pause coupera les moteurs à la reprise : le dire avant.

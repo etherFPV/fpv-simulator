@@ -18,6 +18,13 @@ const SWING_DEG: f64 = 1.0;
 /// La consigne est jugée de 3 à 6 s après avoir été donnée.
 const LEAN_S: [f64; 3] = [3.0, 4.0, 6.0];
 const SINK_MPS: f64 = 0.4;
+/// Supposé : posé, c'est immobile au sol pendant ce temps, moteurs armés.
+const STILL_S: f64 = 1.0;
+/// Descente gaz en bas, écrite avant le premier vol sur Titan : de haut en bas, vitesse à la fin.
+const FALL_M: [f64; 2] = [20.0, 5.0];
+const FALL_MPS: [f64; 2] = [2.0, 4.0];
+const FALL_TILT_DEG: f64 = 10.0;
+const IDLE_S: f64 = 10.0;
 
 fn secs(from: Instant) -> f64 {
     from.elapsed().as_secs_f64()
@@ -114,11 +121,19 @@ impl Flight {
         let down = |s: &drone_runtime::Snapshot| {
             s.poses[7].position.z < ground.z + 0.05 && s.poses[7].velocity.length() < 0.05
         };
-        let mut landed = false;
+        // Le haut d'un rebond est lent, lui aussi : le drone doit rester posé.
+        let (mut landed, mut touched, mut since) = (false, false, None);
         while !landed && secs(start) < 30.0 && self.session.is_running() {
-            self.orders
-                .set(Order::HoldSoft(home - DVec3::Z * SINK_MPS * secs(start)));
-            landed = self.wait(0.02, down).is_some();
+            // Le geste d'un pilote : au toucher, gaz en bas et manches au centre, jusqu'au bout.
+            touched |= self.last().poses[7].position.z < ground.z + 0.01;
+            self.orders.set(if touched {
+                Order::Sink
+            } else {
+                Order::HoldSoft(home - DVec3::Z * SINK_MPS * secs(start))
+            });
+            sleep(Duration::from_millis(5));
+            since = down(&self.last()).then(|| since.unwrap_or_else(Instant::now));
+            landed = since.is_some_and(|t| secs(t) > STILL_S);
         }
         self.orders.set(Order::Disarmed);
         let disarmed = self.wait(2.0, |s| !s.fc.armed).is_some();
@@ -144,6 +159,55 @@ impl Flight {
             "Réapparition armable",
             ready.is_some() && armed,
             format!("prêt après {ready:.2?} s, armé : {armed}"),
+        );
+    }
+
+    /// Gaz en bas : le drone redescend, droit et sans aller trop vite.
+    pub fn sink(&mut self) {
+        let low = self.start.z + FALL_M[1];
+        if !self.lift(FALL_M[0], Order::HoldSoft) {
+            // Le pilote monte lentement : la montée dépasse l'attente de `lift`.
+            let high = self.start + DVec3::Z * FALL_M[0];
+            self.wait(40.0, |s| {
+                s.poses[7].position.distance(high) < 0.3 && s.poses[7].velocity.length() < 0.2
+            });
+        }
+        let top = self.last().poses[7].position.z;
+        self.orders.set(Order::Sink);
+        let (mut tilt, start) = (0.0_f64, Instant::now());
+        let mut p = self.last().poses[7];
+        while p.position.z > low && secs(start) < 60.0 && self.session.is_running() {
+            sleep(Duration::from_millis(5));
+            p = self.last().poses[7];
+            tilt = tilt.max((p.attitude * DVec3::Z).angle_between(DVec3::Z).to_degrees());
+        }
+        let speed = -p.velocity.z;
+        self.check(
+            "Descente gaz en bas",
+            (top - self.start.z - FALL_M[0]).abs() < 1.0
+                && p.position.z <= low
+                && (FALL_MPS[0]..=FALL_MPS[1]).contains(&speed)
+                && tilt <= FALL_TILT_DEG,
+            format!(
+                "de {top:.1} à {:.1} m en {:.1} s, {speed:.1} m/s à la fin, incliné de {tilt:.1}° au plus",
+                p.position.z,
+                secs(start)
+            ),
+        );
+    }
+
+    /// Contre-épreuve : au ralenti d'usine, gaz en bas, ce drone ne doit pas redescendre.
+    pub fn stays_up(&mut self) {
+        self.lift(HEIGHT_M, Order::HoldSoft);
+        let before = self.last().poses[7].position.z;
+        self.orders.set(Order::Sink);
+        sleep(Duration::from_secs_f64(IDLE_S));
+        let s = self.last();
+        let after = s.poses[7].position.z;
+        self.check(
+            "Ne redescend pas",
+            s.fc.armed && before > self.start.z + 1.0 && after >= before,
+            format!("de {before:.1} à {after:.1} m en {IDLE_S} s, gaz en bas"),
         );
     }
 

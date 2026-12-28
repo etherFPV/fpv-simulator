@@ -5,6 +5,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
+/** Dernière ligne du fichier : un `.part` qui ne finit pas ainsi a été coupé. */
+static const TCHAR* const End = TEXT("# fin\n");
+
 /** Le seul TOML que ce fichier contient : `clé = "texte"`, sans échappement. */
 static bool Unquote(const FString& Raw, FString& Out)
 {
@@ -56,6 +59,23 @@ bool FDroneUiPrefs::Read(const FString& Text)
 			}
 			bNight = Value == TEXT("night");
 		}
+		else if (Key == TEXT("ghost"))
+		{
+			if (Value != TEXT("on") && Value != TEXT("off"))
+			{
+				return false;
+			}
+			bGhost = Value == TEXT("on");
+		}
+		else if (Key == TEXT("style"))
+		{
+			// Un style que ce jeu ne connaît pas : réaliste, sans erreur.
+			bManga = Value == TEXT("manga");
+		}
+		else if (FString Map; Key.StartsWith(TEXT("look.")) && Unquote(Key.Mid(5), Map))
+		{
+			Looks.Add(Map, Value);
+		}
 		else if (Key == TEXT("mode"))
 		{
 			if (Value != TEXT("time_trial") && Value != TEXT("free"))
@@ -85,6 +105,10 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		{
 			Choice.Weather = Value;
 		}
+		else if (!ReadMore(Key, Value))
+		{
+			return false;
+		}
 	}
 	return true;
 }
@@ -103,27 +127,53 @@ FString FDroneUiPrefs::Write() const
 	};
 	Add(TEXT("language"), Language);
 	Add(TEXT("theme"), bNight ? TEXT("night") : TEXT("day"));
+	Add(TEXT("ghost"), bGhost ? TEXT("on") : TEXT("off"));
 	Add(TEXT("map"), Choice.Map);
 	Add(TEXT("drone"), Choice.Drone);
 	Add(TEXT("weather"), Choice.Weather);
 	Add(TEXT("mode"), Choice.Mode == EDroneUiMode::Free ? TEXT("free") : TEXT("time_trial"));
+	Add(TEXT("style"), bManga ? TEXT("manga") : TEXT("realistic"));
+	TMap<FString, FString> Sorted = Looks;
+	Sorted.KeySort(TLess<FString>());
+	for (const auto& [Map, Look] : Sorted)
+	{
+		const FString Quoted = TEXT("\"") + Map + TEXT("\"");
+		if (FString Back; !Map.Contains(TEXT("=")) && Unquote(Quoted, Back))
+		{
+			Add(*(TEXT("look.") + Quoted), Look);
+		}
+	}
 	if (bDamageChosen)
 	{
 		Add(TEXT("damage"), Choice.Damage == EDroneUiDamage::Off ? TEXT("off") : Choice.Damage == EDroneUiDamage::Simplified ? TEXT("simplified") : TEXT("realistic"));
 	}
-	return Out;
+	for (const auto& [Key, Value] : WriteMore())
+	{
+		Add(*Key, Value);
+	}
+	for (const auto& [Key, Value] : Unknown)
+	{
+		Add(*Key, Value);
+	}
+	return Out + End;
 }
 
 FDroneUiPrefs::EFile FDroneUiPrefs::Load(const FString& File)
 {
 	*this = {};
 	IFileManager& Files = IFileManager::Get();
+	FString Text;
 	if (!Files.FileExists(*File))
 	{
+		const FString Part = File + TEXT(".part");
+		if (!Files.FileExists(*Part) || Files.FileSize(*Part) > 65536 || !FFileHelper::LoadFileToString(Text, *Part) || !Text.EndsWith(End) || !Read(Text))
+		{
+			*this = {};
+		}
 		return EFile::Good;
 	}
-	FString Text;
-	if (Files.FileSize(*File) <= 65536 && FFileHelper::LoadFileToString(Text, *File) && Read(Text))
+	// Vide : une panne l'a coupé, le jeu écrit toujours quelque chose.
+	if (Files.FileSize(*File) <= 65536 && FFileHelper::LoadFileToString(Text, *File) && !Text.TrimStartAndEnd().IsEmpty() && Read(Text))
 	{
 		return EFile::Good;
 	}
@@ -137,11 +187,4 @@ FDroneUiPrefs::EFile FDroneUiPrefs::Load(const FString& File)
 		}
 	}
 	return EFile::Locked;
-}
-
-bool FDroneUiPrefs::Save(const FString& File) const
-{
-	const FString Part = File + TEXT(".part");
-	return IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true) && FFileHelper::SaveStringToFile(Write(), *Part, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-		&& IFileManager::Get().Move(*File, *Part);
 }

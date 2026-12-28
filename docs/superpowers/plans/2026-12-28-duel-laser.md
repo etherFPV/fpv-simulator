@@ -196,11 +196,11 @@ Une correction avant ces séries, trouvée par calcul : l'anticipation comptait 
 - le duel s'arrête en 5 s au plus, « Adversaire perdu, duel sans résultat », et le vol libre continue ;
 - aucun processus ne reste.
 
-**À refaire** : volés une fois, journaux perdus. `tests/planted.rs`, cinq essais avec deux vrais Betaflight : tué à l'abri du départ, tué à 250 ms de jauge, figé, Betaflight seul figé, sans temps réel. La mort pendant les 5 s d'attente d'une réapparition est essayée sur l'arbitre seul.
+**Fait**, revolé le 28/12, journaux gardés : `tests/planted.rs`, cinq essais avec deux vrais Betaflight : tué à l'abri du départ, tué à 250 ms de jauge, figé, Betaflight seul figé, sans temps réel. La mort pendant les 5 s d'attente d'une réapparition est essayée sur l'arbitre seul.
 
 Échoue si l'arbitre attend une réponse, ou garde la dernière pose comme cible.
 
-**Suite, 28/12 (branche `duel-suite`)**, avec le vrai Betaflight. **À refaire** : les trois essais ci-dessous ont été volés, puis cassés exprès, mais leurs journaux sont perdus. Ils ne comptent pas comme preuve avant un nouveau vol, journaux gardés :
+**Suite, 28/12 (branche `duel-suite`)**, avec le vrai Betaflight, chaque essai revolé puis vu échouer en cassant sa règle, journaux gardés :
 - **Stand** : il s'y pose, attend 5 s, ses hélices reviennent à 1, il repart. Rare en 5 touches, car il faut deux hélices touchées deux fois. Un stand qui ne répare pas en 8 s est quitté pour l'autre.
 - **Pause** : 40 s sans perdre l'adversaire, qui continue d'envoyer sa place ; temps, jauges et hélices ne changent pas.
 - **Drone coincé** : cas provoqué (hélices sans effet), déclaré tombé après 3 s, il réapparaît et revole. Sans la règle, il ne repart jamais. Le blocage d'origine (graine 16) ne s'est pas reproduit en trois vols, journaux perdus aussi.
@@ -210,15 +210,37 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 | Version | Victoires (place 0 à place 1) | Touches | Durée | Hors de 2 à 8 touches | Drones ayant touché le décor |
 |---|---|---|---|---|---|
 | Avant | 5 à 5 | 29 à 34 | 20 à 71 s | 2 | non relevé ici |
-| Coincé corrigé, **journaux perdus, à refaire** | 6 à 4 | 45 à 28 (62 %) | 18 à 71 s | 3 | 0 |
+| Coincé corrigé, **journaux perdus : ne prouve rien** | 6 à 4 | 45 à 28 (62 %) | 18 à 71 s | 3 | 0 |
 | Avec stands et pause | 5 à 5 | 43 à 34 (56 %) | 21 à 109 s | 3 | 3 |
 
 **Le critère des 8 touches reste manqué**, sans changement du critère ni du seuil. Dix duels ne montrent pas de différence nette entre versions. Machine chargée pendant ces vols ; aucun silence de Betaflight.
 
-**Duel qui ne commençait pas**, trouvé à la relecture, corrigé, **essais à lancer** :
+**Duel qui ne commençait pas**, trouvé à la relecture, corrigé. Essais réussis, chacun vu échouer avec l'ancienne règle, dont un vol où l'adversaire arrive 9 s après :
 - Cause : la protection ne finissait que si l'arbitre avait vu le drone à moins de 2 m de son départ. L'arbitre ne regarde rien avant la première pose adverse ; un joueur déjà parti restait protégé sans fin.
 - Un duel normal a fini à 0 à 0, 0 s jouée, après 8 minutes. Une place protégée tout ce temps n'a jamais été vue prête au départ : toute autre protection finit seule, en 10 s au plus. La pose adverse tardive l'explique, mais n'est **pas prouvée** pour ce duel. Une pose de plus de 200 ms pendant tout le décollage aurait le même effet, corrigé aussi.
 - Règle : au début, un drone prêt compte où qu'il soit. Après une réapparition, on attend 20 s au plus de le voir au départ [supposé]. Si les deux drones ne sont pas en jeu après 60 s hors pause [supposé], le duel s'arrête et dit lequel manque.
+
+**Vingt duels moyens dans l'arène grise**, 28/12, code 534ee7b (avant la réunion avec `main`), arène c066ff5, empreinte du paquet `b3:a1f54817f6e0…`, règles `essais/duel-arene.toml` :
+
+| Mesure | Résultat |
+|---|---|
+| Duels finis | 20 sur 20, aucun à 0 s jouée, aucun silence de Betaflight |
+| Victoires, touches | 9 à 11, 67 à 74 (52 % au plus) |
+| Hors de 2 à 8 touches | **4, à 9 touches chacun : critère manqué**, seuil inchangé |
+| Durée de partie | 21 à 84 s, 32 s une fois sur deux |
+| Avant que l'un des deux ait l'autre dans son image | 7 s une fois sur deux ; 24 et 53 s dans les deux plus lents |
+| Chocs de plus de 2 m/s, réapparitions | aucun ; un seul contact avec le décor |
+
+- Les obstacles gardent leur hauteur : les baisser raccourcirait encore des duels déjà courts.
+- Une touche toutes les 5 s de partie en moyenne, pour 15 à 60 s visées avec un joueur (lot J).
+- Sur le bando, un duel dans chaque sens : le bon bat le débutant 5 à 1, puis 5 à 0.
+
+**Pourquoi 9 touches** : le compte est juste, c'est la limite qui est mal posée.
+- [Vérifié] Dans les vingt journaux, le score est le nombre de touches écrites, et deux touches du même tireur sont à 1,8 s l'une de l'autre au moins : recharge et jauge comprises, rien n'est compté deux fois.
+- Le duel s'arrête à 5 touches. Un duel fini à 5 contre 4 en compte donc 9 : la règle le permet, le critère le refuse. Les quatre duels hors critère sont tous à 5 contre 4.
+- [Calculé] Entre deux pilotes de même force, un duel qui va à 5 touches finit à 5 contre 4 dans 27 % des cas (70 sur 256), soit 5 ou 6 sur vingt ; vu : 4. Le critère ne peut presque jamais être tenu par vingt duels équilibrés joués jusqu'à 5 touches.
+- Il ne tiendrait que si les trois minutes arrêtaient souvent le duel avant : c'est sans doute ce qu'attendait la conception, avec des touches plus rares.
+- À décider, rien n'est changé : permettre 9 touches, et juger la lenteur à part, par la durée ou le temps entre deux touches.
 
 **Délai d'une touche** : 24 ms vus à la relecture, machine au repos, pour 20 permis. Seuil inchangé ; à mesurer de nouveau, avec le délai médian.
 

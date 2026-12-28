@@ -2,7 +2,7 @@
 use crate::aim::{Eyes, Gaze};
 use crate::duelist::{self, Around, Duelist};
 use crate::hands::Hands;
-use crate::hover;
+use crate::hover::{self, Throttle};
 use crate::pilot::{Order, Orders};
 use crate::rates::Rates;
 use crate::route::{Routes, area};
@@ -145,7 +145,9 @@ impl Seat {
         let eyes = Eyes::named(&o.level).ok_or_else(unknown)?;
         let pace = duelist::pace(&o.level).ok_or_else(unknown)?;
         let env = Environment::default();
-        let steady = hover::hover(&o.params, &env).ok_or("drone trop lourd pour ses moteurs")?;
+        let range = Throttle::read(&o.betaflight.settings)?;
+        let steady =
+            hover::hover(&o.params, &env, range).ok_or("drone trop lourd pour ses moteurs")?;
         let rates = Rates::read(&o.betaflight.settings)?;
         let c = &o.params.camera;
         let camera = Camera::new(c.pos_m.into(), o.mode.camera_deg, c.fov_h_rad);
@@ -162,7 +164,8 @@ impl Seat {
         let orders = Orders::default();
         let gravity = env.gravity;
         let pilot = orders.pilot(
-            steady.throttle,
+            steady,
+            range,
             Track::default(),
             rates,
             gravity,

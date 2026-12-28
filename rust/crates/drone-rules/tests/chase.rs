@@ -375,7 +375,7 @@ fn the_player_may_ask() {
     assert_eq!(h.game.view().next, Some((1, true)));
     h.place_m = 0.0;
     assert_eq!((h.view().again, h.game.again()), (0, None));
-    h.game.respawned(&mut Events::new());
+    h.game.respawned(Return::Asked, &mut Events::new());
     let v = h.view();
     assert_eq!((v.again, v.left_ns, v.start), (1, 90 * S, 0));
 }

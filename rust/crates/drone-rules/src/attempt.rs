@@ -1,22 +1,102 @@
 //! Essais d'une leçon : du décollage à la réussite ou à l'échec, puis un conseil.
 use crate::Reasons;
-use crate::lesson::{Condition, FlightMode, Lesson};
+use crate::lesson::{Condition, FlightMode, Lesson, Measure, Text};
 use crate::measure::{Crossed, Meter, Rule, Sight};
 use std::sync::Arc;
+
+/// Pas désarmés de suite permis pendant un essai [Supposé] : 5 s pour réarmer.
+const OFF_STEPS: u32 = 5_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Success,
     Crash,
     TimeUp,
-    /// Une condition d'échec de l'étape, ou sortie de la carte.
+    /// Une condition d'échec de l'étape.
     Failed,
+    LeftMap,
     Respawned,
     ModeChanged,
-    /// Désarmé avant la dernière étape.
+    /// Désarmé plus de 5 s, sauf pendant une étape qui demande de se poser.
     Disarmed,
     /// Météo ou dégâts changés pendant l'essai.
     Refused,
+    /// Betaflight arrêté ou muet.
+    Betaflight,
+    /// Calcul du vol impossible.
+    Unstable,
+}
+
+/// Pourquoi le drone revient au départ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Return {
+    /// Par le joueur, ou par les règles.
+    Asked,
+    Betaflight,
+    Unstable,
+}
+
+impl Outcome {
+    /// Faux : l'élève n'y est pour rien, l'essai n'est ni gardé, ni compté dans un conseil.
+    pub fn counts(self) -> bool {
+        !matches!(self, Self::Refused | Self::Betaflight | Self::Unstable)
+    }
+
+    /// Le fait seul, quand aucun conseil ne va. `None` : réussite.
+    fn fact(self) -> Option<[&'static str; 2]> {
+        Some(match self {
+            Self::Success => return None,
+            Self::Crash => [
+                "Choc trop fort : ralentis avant de toucher quelque chose.",
+                "Hard hit: slow down before you touch anything.",
+            ],
+            Self::TimeUp => [
+                "Le temps est fini avant la fin de la consigne : recommence.",
+                "Time ran out before the task was done: try again.",
+            ],
+            Self::Failed => [
+                "Consigne manquée : relis-la, puis recommence.",
+                "Task missed: read it again, then retry.",
+            ],
+            Self::LeftMap => [
+                "Tu es sorti du terrain : fais demi-tour plus tôt.",
+                "You left the field: turn back sooner.",
+            ],
+            Self::Respawned => [
+                "Retour au départ avant la fin : l'essai s'arrête là.",
+                "Back to the start before the end: this try stops there.",
+            ],
+            Self::ModeChanged => [
+                "Le mode de vol a changé : garde le même jusqu'à la fin.",
+                "The flight mode changed: keep the same one to the end.",
+            ],
+            Self::Disarmed => [
+                "Les moteurs sont coupés : arme et recommence.",
+                "The motors are off: arm and try again.",
+            ],
+            Self::Refused => [
+                "La météo ou les dégâts ont changé : cet essai ne compte pas.",
+                "Weather or damage changed: this try does not count.",
+            ],
+            Self::Betaflight => [
+                "Betaflight s'est arrêté : cet essai ne compte pas.",
+                "Betaflight stopped: this try does not count.",
+            ],
+            Self::Unstable => [
+                "Le calcul du vol a échoué : cet essai ne compte pas.",
+                "The flight could not be computed: this try does not count.",
+            ],
+        })
+    }
+}
+
+impl Lesson {
+    /// Ce qu'il faut dire à l'élève après un échec : le conseil, sinon ce qui a arrêté l'essai.
+    pub fn explain(&self, outcome: Outcome, advice: Option<u32>) -> Option<Text> {
+        let [fr, en] = outcome.fact()?.map(String::from);
+        let advice = advice.and_then(|k| self.advice.get(k as usize));
+        Some(advice.map_or(Text { fr, en }, |a| a.text.clone()))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +139,8 @@ enum State {
     Running {
         step: usize,
         steps: u32,
+        /// Pas désarmés de suite.
+        off_steps: u32,
         assisted: bool,
     },
     Done,
@@ -67,9 +149,13 @@ enum State {
 struct Stage {
     success: Vec<Rule>,
     fail: Vec<Rule>,
+    /// Demande de se poser : couper les moteurs y est normal.
+    landing: bool,
 }
 
 struct Tip {
+    /// Seule étape où il est regardé.
+    step: Option<usize>,
     when: Rule,
     /// Vrai à un moment de cet essai.
     seen: bool,
@@ -96,8 +182,10 @@ impl Class {
         let stages = lesson.steps.iter().map(|s| Stage {
             success: rules(&s.success),
             fail: rules(&s.fail),
+            landing: s.success.iter().any(|c| c.measure == Measure::Landed),
         });
         let tips = lesson.advice.iter().map(|a| Tip {
+            step: a.step.map(|n| n as usize - 1),
             when: Rule::new(&a.when, &lesson.zones),
             seen: false,
             past: 0,
@@ -131,6 +219,11 @@ impl Class {
         matches!(self.state, State::Done)
     }
 
+    /// Aucun essai compté.
+    pub fn is_new(&self) -> bool {
+        self.tries == 0
+    }
+
     pub fn take_event(&mut self) -> Option<LessonEvent> {
         self.event.take()
     }
@@ -160,6 +253,7 @@ impl Class {
         let State::Running {
             step,
             steps,
+            off_steps,
             assisted,
         } = &mut self.state
         else {
@@ -170,11 +264,15 @@ impl Class {
             return;
         };
         *steps += 1;
+        *off_steps = if f.armed { 0 } else { *off_steps + 1 };
+        let off = *off_steps > OFF_STEPS;
         let (index, late, changed) = (*step, *steps >= self.limit_steps, *assisted != f.assisted);
         let zones = &self.lesson.zones;
         self.meter.see(f.sight, gates);
         for t in &mut self.tips {
-            t.seen |= t.when.see(&self.meter, zones);
+            if t.step.is_none_or(|n| n == index) {
+                t.seen |= t.when.see(&self.meter, zones);
+            }
         }
         // Toutes suivies à chaque pas : leur durée en dépend.
         let count = |rules: &mut [Rule]| {
@@ -184,17 +282,23 @@ impl Class {
         let stage = &mut self.stages[index];
         let failed = count(&mut stage.fail) > 0;
         let done = count(&mut stage.success) == stage.success.len();
+        let landing = stage.landing;
         let last = index + 1 == self.stages.len();
-        if f.crashed {
-            self.end(Outcome::Crash);
-        } else if changed {
+        let cut = !f.armed && !landing;
+        // Moteurs coupés : la chute qui suit n'est pas une faute de pilotage.
+        let fallen = f.crashed || f.left_map || failed || late;
+        if changed {
             self.end(Outcome::ModeChanged);
-        } else if failed || f.left_map {
+        } else if cut && (off || fallen) {
+            self.end(Outcome::Disarmed);
+        } else if f.crashed {
+            self.end(Outcome::Crash);
+        } else if f.left_map {
+            self.end(Outcome::LeftMap);
+        } else if failed {
             self.end(Outcome::Failed);
         } else if done && last {
             self.end(Outcome::Success);
-        } else if !f.armed && !last {
-            self.end(Outcome::Disarmed);
         } else if late {
             self.end(Outcome::TimeUp);
         } else if done {
@@ -202,9 +306,13 @@ impl Class {
         }
     }
 
-    pub fn respawned(&mut self) {
+    pub fn respawned(&mut self, why: Return) {
         if self.is_running() {
-            self.end(Outcome::Respawned);
+            self.end(match why {
+                Return::Asked => Outcome::Respawned,
+                Return::Betaflight => Outcome::Betaflight,
+                Return::Unstable => Outcome::Unstable,
+            });
         }
         self.state = State::Waiting;
     }
@@ -213,6 +321,7 @@ impl Class {
         self.state = State::Running {
             step: 0,
             steps: 0,
+            off_steps: 0,
             assisted: self.assisted,
         };
         self.meter = Meter::new(now);
@@ -238,14 +347,25 @@ impl Class {
         });
     }
 
+    /// Une seule raison est donnée, la plus sûre d'abord :
+    /// 1. une cause hors pilotage (moteurs coupés, mode de vol, réapparition, conditions) ;
+    /// 2. sinon une faute vue dans cet essai, dans l'ordre du fichier ; une habitude (`count` de
+    ///    plus d'un essai) ne parle que si sa faute est encore dans cet essai ;
+    /// 3. sinon le fait seul (voir [`Lesson::explain`]).
     fn end(&mut self, outcome: Outcome) {
         self.state = State::Done;
-        self.tries = self.tries.saturating_add(1);
         let (mut advice, mut seen, mut of) = (None, 0, 0);
-        for (k, (t, a)) in self.tips.iter_mut().zip(&self.lesson.advice).enumerate() {
+        let counted = outcome.counts();
+        self.tries = self.tries.saturating_add(counted.into());
+        let advised = matches!(
+            outcome,
+            Outcome::Crash | Outcome::TimeUp | Outcome::Failed | Outcome::LeftMap
+        );
+        let tips = self.tips.iter_mut().zip(&self.lesson.advice);
+        for (k, (t, a)) in tips.enumerate().filter(|_| counted) {
             t.past = t.past << 1 | u32::from(t.seen);
             let times = (t.past & ((1 << a.last) - 1)).count_ones() as u8;
-            if outcome != Outcome::Success && advice.is_none() && times >= a.count {
+            if advised && advice.is_none() && t.seen && times >= a.count {
                 (advice, seen) = (Some(k as u32), times);
                 of = self.tries.min(a.last.into()) as u8;
             }

@@ -20,6 +20,10 @@ const PUSH_AHEAD_S: f64 = 0.06;
 const GRAVITY: f64 = 9.80665;
 /// Sous cette force voulue, la direction compte de moins en moins : elle peut s'inverser d'un coup.
 const FAINT: f64 = 0.2 * GRAVITY;
+/// Part de la mesure de l'air gardée à chaque pas de 1 ms, soit 30 ms de retard. Une manœuvre
+/// accélère les hélices, donc leur traînée ; prise sur l'instant, elle redresse la force voulue,
+/// ce qui demande une manœuvre plus forte : le drone se retournait au sommet d'une bosse. [supposé]
+const AIR: f64 = 1.0 / 30.0;
 
 struct Step {
     at: DVec3,
@@ -38,6 +42,8 @@ pub struct Track {
     /// Point du tracé le plus proche ; n'avance que vers la fin.
     next: usize,
     hands: Option<Hands>,
+    /// Force de l'air de côté, lissée.
+    air: DVec3,
     /// Part de la vitesse prévue, voir [`Track::set_pace`]. Rien : toute.
     pace: Option<f64>,
     /// Mains d'un joueur. Rien : parfaites.
@@ -78,8 +84,23 @@ impl Track {
             steps,
             next: 0,
             hands: Some(Hands::new(throttle, rates)),
+            air: DVec3::ZERO,
             pace: None,
             shake: None,
+        }
+    }
+
+    /// Reprend le tracé du début.
+    pub fn restart(&mut self) {
+        self.next = 0;
+        self.rest();
+    }
+
+    /// Oublie ce qu'il a appris en vol.
+    fn rest(&mut self) {
+        self.air = DVec3::ZERO;
+        if let Some(hands) = &mut self.hands {
+            hands.rest();
         }
     }
 
@@ -100,9 +121,7 @@ impl Track {
             left >= 0.0
         });
         self.next = gone.count();
-        if let Some(hands) = &mut self.hands {
-            hands.rest();
-        }
+        self.rest();
     }
 
     /// Manches et gaz. Appelée à 1 kHz : ni attente ni allocation.
@@ -125,7 +144,8 @@ impl Track {
         let up = s.attitude * DVec3::Z;
         let felt = s.attitude * s.specific_force;
         // L'air donne déjà cette part de la force, ou s'y oppose.
-        let air = felt - up * felt.dot(up);
+        self.air += AIR * (felt - up * felt.dot(up) - self.air);
+        let air = self.air;
         let speed2 = s.velocity.length_squared();
         let aim = self.planned(LEAN_AHEAD_S, speed2) + back - air;
         let force = self.planned(PUSH_AHEAD_S, speed2) + back - air;

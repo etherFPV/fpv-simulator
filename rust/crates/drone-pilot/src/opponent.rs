@@ -1,5 +1,6 @@
 //! Un adversaire vu du jeu. Rien de ce qu'il écrit n'est cru sans contrôle, et le jeu ne l'attend
 //! jamais : muet, trop bavard ou incohérent, il est perdu et la course continue sans lui.
+use crate::clock::Call;
 use crate::message::{MAX_LINE, Message, Told, VERSION, now_ns};
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
@@ -34,7 +35,9 @@ struct Reader {
     started_ns: u64,
     heard_ns: u64,
     greeted: bool,
+    ready: bool,
     flying: bool,
+    late: bool,
     /// Date de la dernière pose, 0 avant la première.
     pose_ns: u64,
     passes: u32,
@@ -51,7 +54,9 @@ impl Reader {
             started_ns: now,
             heard_ns: now,
             greeted: false,
+            ready: false,
             flying: false,
+            late: false,
             pose_ns: 0,
             passes: 0,
             time_s: 0.0,
@@ -101,6 +106,8 @@ impl Reader {
                 onward && p.at_ns <= now + AHEAD_NS
             }
             Message::Shape(_) => self.pose_ns > 0,
+            Message::Ready => !self.flying && !std::mem::replace(&mut self.ready, true),
+            Message::Late { .. } => self.flying && !std::mem::replace(&mut self.late, true),
             Message::Flying => !std::mem::replace(&mut self.flying, true),
             Message::Pass { count, time_s } => {
                 self.passes += 1;
@@ -150,15 +157,16 @@ pub struct Opponent {
 }
 
 impl Opponent {
-    /// `command` : le programme et ses options.
-    pub fn launch(mut command: Command) -> io::Result<Self> {
+    /// `command` : le programme et ses options. Peut resservir.
+    pub fn launch(command: &mut Command) -> io::Result<Self> {
         let (input, theirs) = UnixStream::pair()?;
         input.set_nonblocking(true)?;
         command.stdin(OwnedFd::from(theirs));
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command.spawn()?;
+        let child = command.spawn();
         // Gardée ici, l'autre bout de la prise cacherait la mort du programme.
-        drop(command);
+        command.stdin(Stdio::null());
+        let mut child = child?;
         let missing = || io::Error::other("tube absent");
         let output = child.stdout.take().ok_or_else(missing)?;
         let errors = child.stderr.take().ok_or_else(missing)?;
@@ -189,9 +197,7 @@ impl Opponent {
             && !self.reader.ended
             && let Err(why) = self.receive(&mut out)
         {
-            self.lost = Some(why);
-            // Même figé, et son Betaflight avec lui.
-            let _ = self.child.as_mut().map(Child::kill);
+            self.lose(why);
         }
         self.hear_errors();
         out
@@ -212,6 +218,40 @@ impl Opponent {
         if matches!(what, Told::Pose(_)) {
             send(&mut self.input, &format!("{what}\n"));
         }
+    }
+
+    /// Donne un ordre, sans jamais attendre. Un adversaire qui n'en lit plus est perdu.
+    pub fn call(&mut self, call: Call) {
+        let line = format!("{call}\n");
+        let sent = self.input.as_mut().map(|i| i.write(line.as_bytes()));
+        if self.lost.is_none()
+            && !self.reader.ended
+            && !matches!(sent, Some(Ok(n)) if n == line.len())
+        {
+            self.lose("ordre non reçu");
+        }
+    }
+
+    /// La course continue sans lui.
+    pub fn stop(&mut self) {
+        self.input = None;
+        if self.lost.is_none() && !self.reader.ended {
+            self.lose("arrêté par le jeu");
+        }
+    }
+
+    /// Attend sa fin, une demi-seconde au plus : après, aucun fil ne reste.
+    pub fn close(mut self) {
+        self.input = None;
+        if let Some(child) = self.child.take() {
+            end(child);
+        }
+    }
+
+    fn lose(&mut self, why: &'static str) {
+        self.lost = Some(why);
+        // Même figé, et son Betaflight avec lui.
+        let _ = self.child.as_mut().map(Child::kill);
     }
 
     /// Une lecture par appel : au-delà, c'est lui qui attend, pas le jeu.
@@ -273,22 +313,25 @@ impl Drop for Opponent {
     /// effacer son dossier, puis le tue.
     fn drop(&mut self) {
         self.input = None;
-        let Some(mut child) = self.child.take() else {
+        let Some(child) = self.child.take() else {
             return;
         };
-        let wait = move || {
-            for _ in 0..100 {
-                if !matches!(child.try_wait(), Ok(None)) {
-                    return;
-                }
-                sleep(Duration::from_millis(5));
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-        };
         // Sans fil disponible, il s'arrête quand même : son entrée est fermée.
-        let _ = Builder::new().name("adversaire-fin".into()).spawn(wait);
+        let thread = Builder::new().name("adversaire-fin".into());
+        let _ = thread.spawn(move || end(child));
     }
+}
+
+/// Son entrée est fermée : lui laisse une demi-seconde, puis le tue.
+fn end(mut child: Child) {
+    for _ in 0..100 {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        sleep(Duration::from_millis(5));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(test)]
@@ -303,16 +346,15 @@ mod tests {
     }
 
     fn after_hello(line: &str) -> Result<Vec<Message>, &'static str> {
-        all(format!("PILOTE 1\n{line}\n").as_bytes())
+        all(format!("PILOTE 2\n{line}\n").as_bytes())
     }
 
     #[test]
     fn a_flight_is_read_however_it_is_cut() {
-        let text =
-            "PILOTE 1\nPOSE 5 1 -2 3 0 0 0 1\nVOL\nPASSAGE 1 2.5\nARRIVEE 9.25\nn'importe quoi\n";
+        let text = "PILOTE 2\nPOSE 5 1 -2 3 0 0 0 1\nPRET\nVOL\nRETARD 1.5\nPASSAGE 1 2.5\nARRIVEE 9.25\nn'importe quoi\n";
         let whole = all(text.as_bytes()).unwrap();
-        assert_eq!(whole.len(), 5, "ce qui suit la fin est ignoré");
-        assert_eq!(whole[4], Message::Arrived { time_s: 9.25 });
+        assert_eq!(whole.len(), 7, "ce qui suit la fin est ignoré");
+        assert_eq!(whole[6], Message::Arrived { time_s: 9.25 });
         let (mut reader, mut out) = (Reader::new(T0), vec![]);
         for byte in text.as_bytes() {
             if !reader.ended {
@@ -393,7 +435,11 @@ mod tests {
             "POSE 5 0 0 0 0 0 0 1\nETAT 0 1 0 0 0 1 0 0 0",
             "VOL\nARRIVEE 1",
             "VOL\nVOL",
-            "PILOTE 1",
+            "PRET\nPRET",
+            "VOL\nPRET",
+            "RETARD 2",
+            "VOL\nRETARD 2\nRETARD 3",
+            "PILOTE 2",
             "ABANDON a\u{7}",
             "",
         ] {
@@ -401,8 +447,8 @@ mod tests {
         }
         assert!(after_hello("POSE 5 0 0 0 0 0 0 1").is_ok());
         assert!(all(b"VOL\n").is_err(), "sans version");
-        assert!(all(b"PILOTE 2\n").is_err());
-        assert!(all(b"PILOTE 1\nABANDON \xff\n").is_err());
+        assert!(all(b"PILOTE 1\n").is_err());
+        assert!(all(b"PILOTE 2\nABANDON \xff\n").is_err());
         let endless = vec![b'a'; MAX_LINE + 1];
         assert_eq!(all(&endless), Err("message trop long"));
     }
@@ -412,7 +458,7 @@ mod tests {
         let pose = |ns: u64| format!("POSE {ns} 1.2345 1.2345 1.2345 0 0 0 1.000000\n");
         // Cent poses par seconde pendant une heure, puis rien pendant 1,9 s : normal.
         let (mut reader, mut out) = (Reader::new(T0), vec![]);
-        reader.feed(b"PILOTE 1\n", T0, &mut out).unwrap();
+        reader.feed(b"PILOTE 2\n", T0, &mut out).unwrap();
         let mut now = T0;
         for _ in 0..360_000 {
             now += SECOND_NS / 100;
@@ -437,7 +483,7 @@ mod tests {
     fn loading_after_the_greeting_is_not_silence() {
         let (mut reader, mut out) = (Reader::new(T0), vec![]);
         let hello = T0 + SECOND_NS / 10;
-        reader.feed(b"PILOTE 1\n", hello, &mut out).unwrap();
+        reader.feed(b"PILOTE 2\n", hello, &mut out).unwrap();
         assert!(!reader.silent(T0 + 9 * SECOND_NS));
         assert!(reader.silent(T0 + 11 * SECOND_NS));
         // En vol, deux secondes seulement.
@@ -452,7 +498,7 @@ mod tests {
     #[test]
     fn a_long_pause_earns_no_more_than_one_burst() {
         let (mut reader, mut out) = (Reader::new(T0), vec![]);
-        reader.feed(b"PILOTE 1\n", T0, &mut out).unwrap();
+        reader.feed(b"PILOTE 2\n", T0, &mut out).unwrap();
         let now = T0 + 10 * 86_400 * SECOND_NS;
         reader.feed(b"", now, &mut out).unwrap();
         assert_eq!(reader.allowed, BURST);
@@ -463,7 +509,7 @@ mod tests {
     fn start(script: &str) -> Opponent {
         let mut sh = Command::new("sh");
         sh.args(["-c", script]);
-        Opponent::launch(sh).unwrap()
+        Opponent::launch(&mut sh).unwrap()
     }
 
     fn until(what: &str, mut ok: impl FnMut() -> bool) {
@@ -497,7 +543,7 @@ mod tests {
     /// fois chacune et dans l'ordre.
     #[test]
     fn a_full_pipe_loses_poses_but_no_order() {
-        let mut busy = start("echo PILOTE 1; sleep 0.5; grep -v POSE >&2");
+        let mut busy = start("echo PILOTE 2; sleep 0.5; grep -v POSE >&2");
         let pose = Told::Pose(crate::message::Pose {
             at_ns: 1,
             position: glam::DVec3::ZERO,
@@ -527,7 +573,7 @@ mod tests {
 
     #[test]
     fn its_error_output_is_bounded() {
-        let mut loud = start("echo PILOTE 1; while :; do echo aaaaaaaaaaaaaaaaaaaa >&2; done");
+        let mut loud = start("echo PILOTE 2; while :; do echo aaaaaaaaaaaaaaaaaaaa >&2; done");
         until("rien lu", || {
             loud.poll();
             loud.errors().len() == MAX_ERRORS
@@ -541,7 +587,7 @@ mod tests {
 
     #[test]
     fn closing_never_makes_the_game_wait() {
-        let mut gone = start("echo PILOTE 1");
+        let mut gone = start("echo PILOTE 2");
         until("fin non vue", || {
             gone.poll();
             gone.lost() == Some("programme arrêté")

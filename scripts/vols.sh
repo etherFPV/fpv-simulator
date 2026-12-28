@@ -29,7 +29,7 @@ parcours() {
 # Leçon volée bien, puis mal, et jugée au rejeu.
 lecon() {
   local nom="lecon-$1"
-  timeout 100 scripts/isoler.sh "$PROGRAMME" lecon "maps/ecole/lecons/$nom.toml" \
+  timeout 100 scripts/isoler.sh "$PROGRAMME" lecon "extensions/etherfpv.base/data/lessons/$nom.toml" \
     maps/ecole/terrain-ecole.json --dossier "$DOSSIER/$nom" --journal "$DOSSIER/$nom.dsvol" \
     >"$DOSSIER/$nom.txt" 2>&1
 }
@@ -75,7 +75,7 @@ lancer reference vol --drone "$DRONES"/reference-5inch-6s/physics.toml \
   --reglages "$DRONES"/reference-5inch-6s/betaflight.txt & PID[reference]=$!
 lancer venteux meteo --meteo extensions/etherfpv.base/data/weather/venteux.toml & PID[venteux]=$!
 lancer pannes pannes & PID[pannes]=$!
-for i in 1 2 3; do
+for i in 1 2 3 4 5; do
   lecon "$i" & PID[lecon-$i]=$!
 done
 for i in 0 1 2 3 4; do

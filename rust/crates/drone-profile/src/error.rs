@@ -55,6 +55,11 @@ pub enum Notice {
         key: String,
         why: ProfileError,
     },
+    /// Progression abîmée. `lost` : aucune page n'est lisible.
+    Progress {
+        lesson: String,
+        lost: bool,
+    },
     /// Fantômes refusés : le record est gardé sans le sien.
     NoGhost(ProfileError),
 }
@@ -67,6 +72,17 @@ impl fmt::Display for Notice {
                 "Record {key} : révision {rev} abîmée, mise de côté sans être effacée"
             ),
             Self::Unreadable { key, why } => write!(f, "Record {key} : {why}"),
+            Self::Progress { lesson, lost } => {
+                let then = if *lost {
+                    "elle repart de zéro"
+                } else {
+                    "la page d'avant sert"
+                };
+                write!(
+                    f,
+                    "Progression de {lesson} abîmée : {then}. Les fichiers abîmés sont gardés"
+                )
+            }
             Self::NoGhost(why) => write!(f, "Fantômes non enregistrés : {why}"),
         }
     }

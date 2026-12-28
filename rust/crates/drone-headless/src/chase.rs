@@ -12,9 +12,10 @@ use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::chase::prepare;
 use drone_runtime::{
-    ChaseEnd, ChaseLevel, ChaseView, EventKind, GameEvent, GameSetup, Phase, Pose, Replay,
+    ChaseEnd, ChaseLevel, ChaseView, EventKind, GameEvent, GameSetup, Phase, Play, Pose, Replay,
 };
 use map_check::{Drone, Line, check};
+use map_core::Build;
 use map_format::{TRACE_FORMAT, Trace, TracePass};
 use std::path::Path;
 use std::sync::Arc;
@@ -53,7 +54,7 @@ fn trace(line: &Line) -> Trace {
 /// La même partie, refaite depuis son journal : mêmes événements aux mêmes pas, même fin.
 fn replayed(
     journal: &Path,
-    (world, id): (World, [u8; 32]),
+    (world, id, _): (World, [u8; 32], Build),
     told: &[(u64, GameEvent)],
     end: Option<ChaseView>,
 ) -> Result<String, String> {
@@ -106,7 +107,7 @@ pub fn run(map: &str, mut o: Options) -> Result<u8, String> {
     let course = Arc::new(built.course.clone());
     let game = GameSetup {
         chase: Some(chase.clone()),
-        ..GameSetup::new(Arc::new(mode), course, built.scene.footprint())
+        ..GameSetup::new(Play::Mode(Arc::new(mode)), course, built.scene.footprint())
     };
     let start = chase.spots()[0];
     let place = Place {
@@ -118,6 +119,7 @@ pub fn run(map: &str, mut o: Options) -> Result<u8, String> {
         },
         gates: built.course.gates.clone(),
         game: Some(game),
+        wind: None,
     };
     let route = chase.lead().route();
     // Vitesse moyenne du tracé sur un tour : l'allure de croisière en découle.

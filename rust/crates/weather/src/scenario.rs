@@ -61,6 +61,12 @@ pub enum ScenarioError {
     Gusts,
     /// Rafale et turbulence pourraient dépasser le vent permis.
     TooStrong,
+    /// Vent ou rafale au-dessus de ce que ce monde admet, en m/s.
+    WorldWind {
+        world: String,
+        wind: f64,
+        max: f64,
+    },
 }
 
 impl fmt::Display for ScenarioError {
@@ -82,6 +88,16 @@ impl fmt::Display for ScenarioError {
             Self::TooStrong => {
                 write!(f, "Rafales et turbulence dépasseraient {MAX_WIND_MPS} m/s")
             }
+            Self::WorldWind { world, max, .. } if *max == 0.0 => {
+                write!(
+                    f,
+                    "Aucun vent possible sur ce monde ({world}) : choisir « Calme »"
+                )
+            }
+            Self::WorldWind { world, wind, max } => write!(
+                f,
+                "Vent trop fort pour ce monde : {wind} m/s, rafales comprises ; {world} en admet {max}"
+            ),
         }
     }
 }
@@ -95,9 +111,7 @@ impl Scenario {
         struct Probe {
             schema: u32,
         }
-        // Le message recopie la ligne fautive, qui peut être immense.
-        let bad =
-            |e: toml::de::Error| ScenarioError::Syntax(e.to_string().chars().take(200).collect());
+        let bad = |e: toml::de::Error| ScenarioError::Syntax(content_id::excerpt(e, 200));
         let probe: Probe = toml::from_str(text).map_err(bad)?;
         if probe.schema != SCHEMA {
             return Err(ScenarioError::Schema(probe.schema));

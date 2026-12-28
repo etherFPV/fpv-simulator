@@ -71,7 +71,7 @@ public:
 				Path.Add(P);
 			}
 		}
-		Route.Line(Path, 0.4, Theme(Input->bNight).Active);
+		Route.Line(Path, 0.4, Theme(Input->bNight, Input->bDistinct).Active);
 		TArray<FSlateVertex> RouteVertices;
 		TArray<SlateIndex> RouteIndexes;
 		Convert(Route, Transform, RouteVertices, RouteIndexes);
@@ -137,7 +137,7 @@ static const FSlateBrush* Plain()
 void SDroneUi::Construct(const FArguments& Args, TSharedRef<FDroneUiModel> InModel)
 {
 	Model = InModel;
-	Settings = Args._Settings;
+	Given = Args._Settings;
 	Scene = SNew(SDroneUiScene);
 	Rebuild();
 	// Débranchée manche poussé, une manette n'annonce jamais le retour au centre.
@@ -149,9 +149,15 @@ void SDroneUi::OnDeviceChange(EInputDeviceConnectionState, FPlatformUserId, FInp
 	PadStick = FVector2D::ZeroVector;
 }
 
+const FDroneUiTheme& SDroneUi::Colors() const
+{
+	return Theme(Model->Prefs().bNight, Model->Prefs().Options[EDroneUiOption::Colors] == 1);
+}
+
 void SDroneUi::OnFocusLost(const FFocusEvent&)
 {
 	PadStick = FVector2D::ZeroVector;
+	Model->Release();
 }
 
 FReply SDroneUi::Press(const FPointerEvent& Event, bool bDouble, TFunctionRef<void()> Action)
@@ -178,7 +184,7 @@ TSharedRef<STextBlock> SDroneUi::Text(const FString& Content, double Size, FColo
 
 TSharedRef<SWidget> SDroneUi::Panel(TSharedRef<SWidget> Content) const
 {
-	return SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(Theme(Model->Prefs().bNight).Panel)).Padding(FMargin(PanelPadX, PanelPadY))[Content];
+	return SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(Colors().Panel)).Padding(FMargin(PanelPadX, PanelPadY))[Content];
 }
 
 SDroneUi::FColumns SDroneUi::Columns() const
@@ -189,7 +195,7 @@ SDroneUi::FColumns SDroneUi::Columns() const
 		if (!R.Value.IsEmpty())
 		{
 			// Selon la taille de la fenêtre, les lettres sont arrondies au pixel : 3 % de marge.
-			Out.Label = FMath::Max(Out.Label, 1.03 * Measure(R.Label, BodyText, false));
+			Out.Label = FMath::Max(Out.Label, 1.05 * Measure(R.Label, BodyText, false));
 			Out.Value = FMath::Max(Out.Value, 1.03 * Measure(R.Value, ValueText, true));
 			Out.Count = FMath::Max(Out.Count, 1.03 * Measure(R.Count, BodyText, false));
 		}
@@ -222,7 +228,7 @@ double SDroneUi::MenuWidth() const
 
 TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Content, double RowWidth, double RowHeight)
 {
-	const FDroneUiTheme& T = Theme(Model->Prefs().bNight);
+	const FDroneUiTheme& T = Colors();
 	const bool bOn = Index == Model->Selected();
 	const bool bGo = Model->Screen() == EDroneUiScreen::PreFlight;
 	const FColor Ink = bOn ? T.OnActive : T.Ink;
@@ -269,7 +275,7 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 
 TSharedRef<SWidget> SDroneUi::Help()
 {
-	const FDroneUiTheme& T = Theme(Model->Prefs().bNight);
+	const FDroneUiTheme& T = Colors();
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
 	const TArray<FDroneUiModel::FPair> Gestures = Model->Help();
 	for (int32 i = 0; i < Gestures.Num(); ++i)
@@ -304,7 +310,11 @@ TSharedRef<SWidget> SDroneUi::Help()
 
 void SDroneUi::Rebuild()
 {
-	const FDroneUiTheme& T = Theme(Model->Prefs().bNight);
+	// Les réglages du pilote suivent tout de suite ; une option de lancement ne peut qu'en ajouter.
+	const FDroneUiOptions& Pilot = Model->Prefs().Options;
+	Settings.TextScale = FMath::Max(Given.TextScale, Pilot[EDroneUiOption::TextSize] / 100.0);
+	Settings.bReducedMotion = Given.bReducedMotion || Pilot[EDroneUiOption::Motion] == 1;
+	const FDroneUiTheme& T = Colors();
 	const bool bHome = Model->Screen() != EDroneUiScreen::PreFlight, bPause = Model->Screen() == EDroneUiScreen::Pause;
 	const bool bSameScreen = Shown != MAX_uint32 && ShownScreen == Model->Screen();
 	if (Shown != MAX_uint32 && !bSameScreen && !Settings.bReducedMotion)
@@ -325,13 +335,13 @@ void SDroneUi::Rebuild()
 
 	const TArray<FDroneUiModel::FRow> Rows = Model->Rows();
 	const int32 Selected = Model->Selected();
-	const double Top = bHome ? HomeTop : FlightTop, RowHeight = bHome ? HomeRow : FlightRow, Wide = MenuWidth();
+	const double Top = bHome ? HomeTop : FlightTop, RowHeight = !bHome ? FlightRow : Rows.Num() > (Model->Screen() == EDroneUiScreen::Home ? 6 : 7) ? HomeSmallRow : HomeRow, Wide = MenuWidth();
 	const double MenuRight = (Margin + Wide) / Unit;
 	const bool bGo = !bHome && Selected == Rows.Num() - 1;
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
 
 	const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
-	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, Rows.Num(), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom }, bSameScreen && !Settings.bReducedMotion);
+	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, Rows.Num(), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom, Pilot[EDroneUiOption::Colors] == 1 }, bSameScreen && !Settings.bReducedMotion);
 
 	const TSharedRef<SOverlay> Stage = SNew(SOverlay);
 	const TSharedRef<SWidget> Head = SNew(SVerticalBox)
@@ -372,7 +382,7 @@ void SDroneUi::Rebuild()
 	{
 		const FDroneUiModel::FPair Verdict = Model->Verdict();
 		// Une raison longue, en grands textes, reste au-dessus de l'aide : la réduire, jamais sous la taille normale.
-		const double Wrap = Wide - 2 * PanelPadX, VerdictTop = Top + 6 * FlightRow + GoRow + Stroke + PanelGap;
+		const double Wrap = Wide - 2 * PanelPadX, VerdictTop = Top + DroneUiChoiceRows * FlightRow + GoRow + Stroke + PanelGap;
 		const double Tall = Height - HelpHeight - VerdictTop - 2 * PanelPadY - 1.3 * ValueText * Settings.TextScale;
 		double Size = BodyText;
 		while (Size * Settings.TextScale > BodyText && FMath::CeilToDouble(1.1 * Measure(Verdict.Detail, Size, false) / Wrap) * 1.3 * Size * Settings.TextScale > Tall)
@@ -470,6 +480,10 @@ void SDroneUi::Tick(const FGeometry&, const double Now, const float)
 FReply SDroneUi::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
+	if (Key == EKeys::Gamepad_Special_Right && Model->CancelWizard())
+	{
+		return FReply::Handled();
+	}
 	const TOptional<EDroneUiAction> Action = DroneUiKeyAction(Key);
 	const bool bOnce = Action == EDroneUiAction::Accept || Action == EDroneUiAction::Back;
 	if (Action && !(bOnce && Event.IsRepeat()) && (!Key.IsGamepadKey() || Model->UsesPad()))
@@ -478,6 +492,32 @@ FReply SDroneUi::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	}
 	// Tabulation comprise : le menu garde toujours les touches.
 	return Action || Key == EKeys::Tab || Key.IsGamepadKey() ? FReply::Handled() : FReply::Unhandled();
+}
+
+FReply SDroneUi::OnKeyUp(const FGeometry&, const FKeyEvent& Event)
+{
+	if (DroneUiKeyAction(Event.GetKey()) != EDroneUiAction::Accept)
+	{
+		return FReply::Unhandled();
+	}
+	Model->Release();
+	return FReply::Handled();
+}
+
+FReply SDroneUi::OnMouseButtonUp(const FGeometry&, const FPointerEvent&)
+{
+	Model->Release();
+	return FReply::Handled();
+}
+
+void SDroneUi::OnMouseLeave(const FPointerEvent& Event)
+{
+	SCompoundWidget::OnMouseLeave(Event);
+	// Relâchée hors de la fenêtre, la souris ne le dirait pas. Clavier et manette ne sont pas concernés.
+	if (Event.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		Model->Release();
+	}
 }
 
 FReply SDroneUi::OnAnalogValueChanged(const FGeometry&, const FAnalogInputEvent& Event)

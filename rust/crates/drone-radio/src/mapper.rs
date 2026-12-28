@@ -48,7 +48,7 @@ pub enum OwnerRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResumeBlock {
     NoDevice,
-    /// Après un débranchement, l'interrupteur d'armement doit être baissé.
+    /// Drone désarmé par le jeu ou un débranchement : l'interrupteur d'armement doit être baissé.
     ArmSwitch,
     /// Gaz à remettre où ils étaient.
     Throttle,
@@ -265,7 +265,7 @@ impl Mapper {
         [self.pause.count, self.respawn.count]
     }
 
-    /// Ce qui manque pour reprendre un vol en pause. `None` aussi quand rien n'est en pause.
+    /// Ce qui manque pour reprendre un vol en pause. `None` aussi quand le drone a les manches.
     /// À surveiller pendant tout le décompte : [`Self::set_owner`] ne contrôle que les gaz, et
     /// rien après un débranchement.
     pub fn resume_block(&self) -> Option<ResumeBlock> {
@@ -274,7 +274,8 @@ impl Mapper {
         };
         let aligned = match self.held {
             Some(held) => held[THROTTLE].abs_diff(pilot[THROTTLE]) <= THROTTLE_ALIGN_US,
-            None if self.lost && pilot[ARM_CHANNEL] != 1000 => {
+            // Au menu sans vol armé, [`Self::set_owner`] refuserait lui aussi un interrupteur levé.
+            None if (self.lost || self.owner == Owner::Menu) && pilot[ARM_CHANNEL] != 1000 => {
                 return Some(ResumeBlock::ArmSwitch);
             }
             // Le débranchement a désarmé : les gaz d'avant n'ont plus de sens.

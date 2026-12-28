@@ -11,8 +11,8 @@ use crate::{
     ARM_CHANNEL, DamageRefused, Phase, Pose, Sim, SimCommand, SimConfig, TickInput, TickOutput,
 };
 use drone_bf_link::{
-    ArmingBlocks, FlightController, GAME_PORT, Priority, Required, SettingProblem, SitlLink,
-    SitlPaths, SitlProcess, SitlState, raise_current_thread,
+    ArmingBlocks, FlightController, GAME_PORT, Network, Priority, Required, SettingProblem,
+    SitlLink, SitlPaths, SitlProcess, SitlState, raise_current_thread,
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
@@ -133,6 +133,8 @@ pub struct Snapshot {
     pub battery_v: f64,
     pub current_a: f64,
     pub used_mah: f64,
+    /// Commandes des moteurs, de 0 à 1.
+    pub motor_cmd: [f64; 4],
     pub alert: BatteryAlert,
     pub damage_level: Level,
     /// Interrupteur levé ou moteurs commandés, même si Betaflight refuse d'armer.
@@ -207,11 +209,23 @@ impl Session {
     /// illisible n'empêche pas de voler : [`Self::poll_records`] le dit.
     pub fn start_with(
         config: SessionConfig,
-        Start { weather, game }: Start,
+        start: Start,
         profile: Option<ProfileSetup>,
         rc: Box<dyn RcSource>,
     ) -> std::io::Result<Self> {
-        let (mut session, worker) = Self::prepare(config, Start { weather, game }, profile, rc)?;
+        Self::start_on(Network::Shared, config, start, profile, rc)
+    }
+
+    /// `network` : où Betaflight ouvre ses ports. Une partie en réseau exige [`Network::Own`].
+    pub fn start_on(
+        network: Network,
+        config: SessionConfig,
+        start: Start,
+        profile: Option<ProfileSetup>,
+        rc: Box<dyn RcSource>,
+    ) -> std::io::Result<Self> {
+        let (mut session, mut worker) = Self::prepare(config, start, profile, rc)?;
+        worker.network = network;
         let thread = std::thread::Builder::new()
             .name("drone-sim".into())
             .spawn(move || worker.run())?;
@@ -234,8 +248,8 @@ impl Session {
         let header = Header::new(&config.sim, config.world_id);
         // Une poursuite n'a pas de tour : aucun record à garder.
         let profile = profile.filter(|_| game.as_ref().is_none_or(|g| g.chase.is_none()));
-        let keep = profile.zip(game.as_ref().map(|g| g.mode.rules_blake3()));
-        let keep = keep.map(|(p, rules)| Records::spawn(p, &config.sim, config.world_id, rules));
+        let keep = profile.zip(game.as_ref().map(|g| g.play.clone()));
+        let keep = keep.map(|(p, play)| Records::spawn(p, &config.sim, config.world_id, &play));
         let (records, tap) = keep.transpose()?.unzip();
         let chase = game.as_ref().and_then(|g| g.chase.clone());
         let mut sim = Sim::new(config.sim);
@@ -250,6 +264,7 @@ impl Session {
             battery_v: sim.state().battery.vb,
             current_a: 0.0,
             used_mah: 0.0,
+            motor_cmd: [0.0; 4],
             alert: BatteryAlert::None,
             damage_level: sim.damage().level(),
             maybe_armed: false,
@@ -270,6 +285,7 @@ impl Session {
             slow_events: slow_events.clone(),
             publish,
             view: first,
+            network: Network::Shared,
             paths: config.betaflight,
             rc,
             sim,
@@ -571,6 +587,7 @@ struct Worker {
     slow_events: Arc<Mutex<Vec<Event>>>,
     publish: Input<Snapshot>,
     view: Snapshot,
+    network: Network,
     paths: SitlPaths,
     rc: Box<dyn RcSource>,
     sim: Sim,
@@ -613,8 +630,8 @@ impl Worker {
     fn fly(&mut self) -> Result<(), String> {
         let shared = self.shared.clone();
         let stopped = || shared.stop.load(Relaxed);
-        let mut link = SitlLink::new().map_err(|e| e.to_string())?;
-        let mut sitl = match SitlProcess::launch(&self.paths, &stopped) {
+        let mut link = SitlLink::new(&self.network).map_err(|e| e.to_string())?;
+        let mut sitl = match SitlProcess::launch_in(&self.network, &self.paths, &stopped) {
             Err(_) if stopped() => return Ok(()),
             r => r.map_err(|e| e.to_string())?,
         };
@@ -623,10 +640,11 @@ impl Worker {
         };
         let (forbid, slow) = (self.shared.clone(), self.slow_events.clone());
         let to_records = self.limits.take();
-        let (watcher, mut fc) = Watcher::spawn(GAME_PORT, required, move |news| {
-            hear(news, &forbid, &slow, to_records.as_ref());
-        })
-        .map_err(|e| format!("Surveillance de Betaflight : {e}"))?;
+        let (watcher, mut fc) =
+            Watcher::spawn(self.network.clone(), GAME_PORT, required, move |news| {
+                hear(news, &forbid, &slow, to_records.as_ref());
+            })
+            .map_err(|e| format!("Surveillance de Betaflight : {e}"))?;
         // Après Watcher et Betaflight : seul ce thread garde la priorité obtenue ici.
         let own = raise_current_thread();
         self.shared.priorities[0].store(level(own), Relaxed);
@@ -800,6 +818,9 @@ impl Worker {
         }
         let mut events = Events::new();
         game::apply(&mut self.sim, self.referee.as_mut(), c, &mut events);
+        if let Some(t) = &mut self.tap {
+            t.tries(&events);
+        }
         self.tell(events);
     }
 
@@ -847,6 +868,8 @@ impl Worker {
         while !self.shared.stop.load(Relaxed) {
             while let Ok(c) = self.commands.pop() {
                 match c {
+                    // Le joueur ne revient pas au départ de lui-même : Betaflight n'est plus là.
+                    Command::Sim(SimCommand::Reset) => self.obey(SimCommand::Restarted),
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => return true,
@@ -873,6 +896,7 @@ impl Worker {
         v.battery_v = s.battery.vb;
         v.current_a = s.current;
         v.used_mah = (1.0 - s.battery.soc) * capacity.capacity_c / 3.6;
+        v.motor_cmd = sim.motor_cmd();
         v.damage_level = sim.damage().level();
         (v.maybe_armed, v.still) = (sim.maybe_armed(), sim.is_still());
         for (rotor, to) in v.blades.iter_mut().enumerate() {
@@ -1056,7 +1080,6 @@ mod tests {
         worker.obey(SimCommand::Reset);
         assert!(worker.sim.state().position.length() < 0.2);
         drop(session);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// Une session sans Betaflight : les pas sont faits à la main.
@@ -1079,7 +1102,7 @@ mod tests {
             game: Some(setup()),
         };
         let profile = ProfileSetup {
-            root: root.clone(),
+            root: root.to_path_buf(),
             id: "essai".into(),
             labels: Labels::default(),
         };
@@ -1152,6 +1175,5 @@ mod tests {
         drop(session);
         assert!(revisions() > before, "fermée avant la dernière écriture");
         free.join().unwrap();
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

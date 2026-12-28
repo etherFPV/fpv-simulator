@@ -60,7 +60,7 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
         seed: o.seed,
         start: PLAYER,
     })?;
-    let rival = Opponent::launch(command).map_err(|e| format!("drone-pilot : {e}"))?;
+    let rival = Opponent::launch(&mut command).map_err(|e| format!("drone-pilot : {e}"))?;
     let mut referee = Referee::new(mode.clone(), Cone::Normal, o.seed, world, camera, rival);
 
     let begin = Instant::now();

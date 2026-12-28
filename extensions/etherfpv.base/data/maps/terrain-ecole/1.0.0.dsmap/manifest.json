@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "etherfpv.base/terrain-ecole",
+    "version": "1.0.0",
+    "name": "Terrain d'école",
+    "build_id": "b_7d91db282f7eb089d14676e1b11d8b88",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 1
+  },
+  "map_hash": "b3:b8a55b5547bc67bcf7dd016048e733115a2e163aa20d07eb448bbb2332b50903",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:77329a0b5555c11c68ee05508d2b263667d4bb18f5f8948f689f88974cdc418c",
+    "decor.dscol": "b3:4da35f13dd5c40863588af9bec4a291b360f7750c1cd71756e7c83ddd54805a1",
+    "objects.json": "b3:cfccece9228592fbc1f1517dc0277cf2b59befe61ba458f01f29393319c44ddd",
+    "validation.json": "b3:d4f1d7eda55e433e640c78ad12e7732465caf64b757469880c4502591921299d"
+  }
+}
