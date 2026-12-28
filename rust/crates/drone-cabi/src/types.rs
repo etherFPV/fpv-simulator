@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 14;
+pub const DS_API_VERSION: u32 = 19;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -89,14 +89,51 @@ pub const DS_GAME_GATE_MISSED: u64 = 8;
 pub const DS_GAME_LAP: u64 = 9;
 /// Sorti de la carte : tour et série annulés.
 pub const DS_GAME_LEFT_MAP: u64 = 10;
+/// Une étape de leçon commence. `data` : son rang ; la première commence au décollage.
+pub const DS_GAME_LESSON_STEP: u64 = 11;
+/// Essai d'une leçon fini. `data` : `DS_OUTCOME_*`, puis 1 si un conseil est donné, vu dans tant
+/// de tant de derniers essais. `DS_TEXT_ADVICE` a le texte.
+pub const DS_GAME_LESSON_END: u64 = 12;
+
+pub const DS_OUTCOME_SUCCESS: u32 = 0;
+pub const DS_OUTCOME_CRASH: u32 = 1;
+pub const DS_OUTCOME_TIME_UP: u32 = 2;
+/// Consigne manquée.
+pub const DS_OUTCOME_FAILED: u32 = 3;
+pub const DS_OUTCOME_LEFT_MAP: u32 = 4;
+pub const DS_OUTCOME_RESPAWNED: u32 = 5;
+pub const DS_OUTCOME_MODE_CHANGED: u32 = 6;
+pub const DS_OUTCOME_DISARMED: u32 = 7;
+/// Météo ou dégâts changés : cet essai ne compte pas.
+pub const DS_OUTCOME_REFUSED: u32 = 8;
 
 pub const DS_MODE_FREE: u32 = 0;
 pub const DS_MODE_RACE: u32 = 1;
+/// 2 est pris par la course contre l'ordinateur.
+pub const DS_MODE_LESSON: u32 = 3;
+
+/// Mode de vol qu'une leçon attend. Le jeu ne le change jamais : l'essai attend le pilote.
+pub const DS_WANTED_ANY: u32 = 0;
+pub const DS_WANTED_ANGLE: u32 = 1;
+pub const DS_WANTED_ACRO: u32 = 2;
+
+pub const DS_SHAPE_NONE: u32 = 0;
+pub const DS_SHAPE_SPHERE: u32 = 1;
+/// Boîte posée le long des axes du monde.
+pub const DS_SHAPE_BOX: u32 = 2;
+
+/// Consigne de l'étape en cours, ou de la première avant le décollage.
+pub const DS_TEXT_STEP: u32 = 0;
+/// Conseil du dernier essai, ou ce qui l'a arrêté ; vide après une réussite.
+pub const DS_TEXT_ADVICE: u32 = 1;
 
 /// Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
 pub const DS_RECORD_NOTE: u32 = 0;
 pub const DS_RECORD_LAP: u32 = 1;
 pub const DS_RECORD_THREE_LAPS: u32 = 2;
+/// Essai d'une leçon enregistré. `data` : réussites parmi les derniers essais, nombre de ces
+/// essais, essais en tout, 1 si la leçon est terminée.
+pub const DS_RECORD_TRY: u32 = 3;
 
 /// Aucun profil, aucun tour, ou record non battu.
 pub const DS_SAVED_NOTHING: u32 = 0;
@@ -413,6 +450,68 @@ pub struct DsGameState {
     pub has_ghost: u32,
     /// `DS_SAVED_*` : écriture du dernier tour.
     pub saved: u32,
+    /// Rang de l'étape de l'essai en cours ; `UINT32_MAX` : pas décollé, essai fini, ou pas une
+    /// leçon.
+    pub lesson_step: u32,
+    /// Étapes de la leçon ; 0 : ce n'en est pas une.
+    pub lesson_steps: u32,
+    /// 1 : aucun essai ne partira avant que le pilote change de mode de vol.
+    pub wrong_flight: u32,
+    /// `DS_UNRANKED_*` refusées en leçon : aucun essai ne partira.
+    pub lesson_refused: u32,
+}
+
+/// Un texte entier, en UTF-8, terminé par un zéro.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsText {
+    pub fr: [u8; 256],
+    pub en: [u8; 256],
+}
+
+/// Mode de jeu ou leçon, lu dans le catalogue. Un identifiant vide : au choix du joueur.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsModeInfo {
+    /// `DS_MODE_*`
+    pub kind: u32,
+    /// `DS_WANTED_*`
+    pub flight_mode: u32,
+    /// Leçon terminée : `needed` réussites sur les `last` derniers essais. 0 pour un mode.
+    pub needed: u32,
+    pub last: u32,
+    /// But de la leçon ; vide pour un mode.
+    pub text: DsText,
+    pub map: [u8; 136],
+    pub drone: [u8; 136],
+    pub weather: [u8; 136],
+    /// Première leçon conseillée avant celle-ci, jamais imposée ; vide : aucune.
+    pub requires: [u8; 136],
+}
+
+/// Où l'étape demande d'aller, à montrer dans le décor.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsLessonZone {
+    pub center_m: [f64; 3],
+    /// Demi-côtés, ou trois fois le rayon.
+    pub half_m: [f64; 3],
+    /// `DS_SHAPE_*`
+    pub shape: u32,
+}
+
+/// Essais d'une leçon avec un appareil, pour ses règles d'aujourd'hui.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsProgress {
+    /// Réussites parmi les `last` derniers essais, et nombre de ces essais.
+    pub successes: u32,
+    pub tries: u32,
+    pub total: u32,
+    /// 1 : terminée. Le reste, même après des échecs.
+    pub done: u32,
+    /// Date de fin, en secondes depuis 1970 ; 0 : pas terminée.
+    pub done_unix_s: i64,
 }
 
 /// Choix du joueur, comme pour `load_mode`, `open_map`, `choose_vehicle`, `load_weather` et
@@ -655,7 +754,7 @@ pub const DS_CONTENT_REFUSED: u32 = 2;
 pub struct DsContent {
     /// Identifiant complet : « extension/nom ».
     pub id: *const c_char,
-    /// « drone », « map », « weather » ou « mode ». Ignorer un genre inconnu.
+    /// « drone », « map », « weather », « mode » ou « lesson ». Ignorer un genre inconnu.
     pub kind: *const c_char,
     pub title_fr: *const c_char,
     pub title_en: *const c_char,
@@ -794,10 +893,13 @@ const _: () = {
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
     assert!(size_of::<DsWeather>() == 104);
-    assert!(size_of::<DsGameState>() == 184);
+    assert!(size_of::<DsGameState>() == 200);
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 56);
     assert!(size_of::<DsRecord>() == 40);
+    assert!(size_of::<DsModeInfo>() == 1072);
+    assert!(size_of::<DsProgress>() == 24);
+    assert!(size_of::<DsLessonZone>() == 56);
     assert!(offset_of!(DsGameState, has_delta) == 56);
     assert!(offset_of!(DsGameState, flight_s) == 88);
     assert!(size_of::<DsEvent>() == 344);

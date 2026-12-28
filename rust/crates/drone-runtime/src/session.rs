@@ -229,8 +229,8 @@ impl Session {
         let (commands, command_rx) = rtrb::RingBuffer::new(32);
         let (event_tx, loop_events) = rtrb::RingBuffer::new(1024);
         let header = Header::new(&config.sim, config.world_id);
-        let keep = profile.zip(game.as_ref().map(|g| g.mode.rules_blake3()));
-        let keep = keep.map(|(p, rules)| Records::spawn(p, &config.sim, config.world_id, rules));
+        let keep = profile.zip(game.as_ref().map(|g| g.play.clone()));
+        let keep = keep.map(|(p, play)| Records::spawn(p, &config.sim, config.world_id, &play));
         let (records, tap) = keep.transpose()?.unzip();
         let mut sim = Sim::new(config.sim);
         sim.impose_weather(weather.clone());
@@ -768,6 +768,9 @@ impl Worker {
         }
         let mut events = Events::new();
         game::apply(&mut self.sim, self.referee.as_mut(), c, &mut events);
+        if let Some(t) = &mut self.tap {
+            t.tries(&events);
+        }
         self.tell(events);
     }
 

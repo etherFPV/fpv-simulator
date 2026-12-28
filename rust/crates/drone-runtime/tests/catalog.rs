@@ -712,6 +712,12 @@ fn base_is_intact() {
         let print = match e.kind {
             "drone" => base.drone(&e.id).unwrap().params.physics_hash(),
             "mode" => base.mode(&e.id).unwrap().rules_blake3(),
+            "lesson" => {
+                let lesson = base.lesson(&e.id).unwrap();
+                base.map(&lesson.map).unwrap();
+                base.drone(&lesson.drone).unwrap();
+                lesson.rules_blake3()
+            }
             "weather" => {
                 let scenario = base.weather(&e.id).unwrap();
                 blake3::hash(scenario.to_toml().as_bytes()).to_string()
@@ -754,6 +760,18 @@ fn base_is_intact() {
             "2a25bd653dab33cd3551e911d60af6bde7f86f5110d8341e433d98fa5b50163a"),
         ("vol-libre", "mode", "Vol libre", "Free flight",
             "6c5ea46500ff2dcfd23f3a409004c52409a07978ad6603bf79706342164b8835"),
+        ("terrain-ecole", "map", "Terrain d'école", "Training field",
+            "b8a55b5547bc67bcf7dd016048e733115a2e163aa20d07eb448bbb2332b50903"),
+        ("lecon-1", "lesson", "Leçon 1 : les commandes", "Lesson 1: the controls",
+            "c63110e163c758fddbaa77f3b0e128213dfb0ad266559c5649ac08f5d6509d13"),
+        ("lecon-2", "lesson", "Leçon 2 : tenir une place", "Lesson 2: holding a spot",
+            "25b3e8dcd9788e5d9afb18f340bc8d22985ade41615f4f010661b7c1e8ec495a"),
+        ("lecon-3", "lesson", "Leçon 3 : avancer et s'arrêter", "Lesson 3: moving and stopping",
+            "60d8d2260a3896c32360d7cfd76601ebdb38f21376db546bcba67fac30517d4a"),
+        ("lecon-4", "lesson", "Leçon 4 : tenir son altitude", "Lesson 4: holding altitude",
+            "0fd1847be2db4ed8b970dc9bcd349a21e9fb2131b6b8f81827af38531ba6ec7f"),
+        ("lecon-5", "lesson", "Leçon 5 : portiques larges", "Lesson 5: wide gates",
+            "884e62ff2f3c2778f18d9866530f749e893587816b4bed083b1657e5972c1d34"),
     ]
     .map(|(name, kind, fr, en, print)| (name, kind, fr, en, print.to_owned()));
     assert_eq!(seen, expected);
@@ -768,6 +786,7 @@ fn shipped_maps_end_where_expected() {
         ("anneau-10", [80.0, 60.0], 50.0),
         ("bando", [140.0, 100.0], 50.0),
         ("piece", [8.0, 5.0], 0.0),
+        ("terrain-ecole", [150.0, 150.0], 50.0),
     ] {
         let map = base.map(&ContentId::resolve(name, "etherfpv.base").unwrap());
         let [min, max] = map.unwrap().scene.footprint().unwrap();

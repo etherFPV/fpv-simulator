@@ -290,6 +290,7 @@ fn start_at(
         start: place.start.ground,
         steady,
         rates,
+        told: vec![],
     })
 }
 

@@ -3,14 +3,14 @@
 //! Fichier : 8 octets de signature, puis des blocs `nature (u32), longueur (u32), contenu,
 //! contrôle (8 octets de blake3)`, petit-boutistes. Un bloc de nature inconnue est ignoré. Un
 //! fichier coupé ou abîmé se lit jusqu'au dernier bloc sain, soit une seconde de perte au plus.
-use crate::game::{self, GameSetup, Referee};
+use crate::game::{self, GameSetup, Play, Referee};
 use crate::sim::{CHECKPOINT_WORDS, Checkpoint, Pose, Sim, SimCommand, SimConfig};
 use crate::{TickInput, TickOutput};
 use drone_core::{Environment, MachCurve, World};
 use drone_course::Course;
 use drone_damage::Level;
 use drone_params::{DroneParams, Table};
-use drone_rules::{Device, Events, GameEvent, Mode, Pilot, Tick, Zone};
+use drone_rules::{Device, Events, GameEvent, Lesson, LessonEvent, Mode, Pilot, Tick, Zone};
 use glam::DVec3;
 use serde_json::{Value, json};
 use std::fmt;
@@ -183,8 +183,12 @@ fn read_weather(bytes: &[u8]) -> Option<Option<Arc<Weather>>> {
 
 fn game_json(g: &GameStart) -> Vec<u8> {
     let course = g.setup.course.to_json();
+    let (kind, rules) = match &g.setup.play {
+        Play::Mode(m) => ("mode", m.to_toml()),
+        Play::Lesson(l) => ("lesson", l.to_toml()),
+    };
     let v = json!({
-        "mode": g.setup.mode.to_toml(),
+        kind: rules,
         // Contrôlé à son chargement : toujours écrit.
         "course": course.unwrap_or_default(),
         "zone": g.setup.zone,
@@ -196,11 +200,14 @@ fn game_json(g: &GameStart) -> Vec<u8> {
 
 fn read_game(bytes: &[u8]) -> Option<GameStart> {
     let v: Value = serde_json::from_slice(bytes).ok()?;
-    let mode = Mode::from_toml(v["mode"].as_str()?, "").ok()?;
+    let play = match v["lesson"].as_str() {
+        Some(text) => Play::Lesson(Arc::new(Lesson::from_toml(text, "").ok()?)),
+        None => Play::Mode(Arc::new(Mode::from_toml(v["mode"].as_str()?, "").ok()?)),
+    };
     let zone: Option<Zone> = serde_json::from_value(v["zone"].clone()).ok()?;
     Some(GameStart {
         setup: Arc::new(GameSetup {
-            mode: Arc::new(mode),
+            play,
             course: Arc::new(Course::from_json(v["course"].as_str()?).ok()?),
             zone,
         }),
@@ -213,7 +220,7 @@ fn read_game(bytes: &[u8]) -> Option<GameStart> {
 struct GameStart {
     setup: Arc<GameSetup>,
     ns: u64,
-    /// Aucun pas en vol avant : tout sera rejoué.
+    /// Voir `drone_rules::Game::is_fresh` : tout sera rejoué.
     fresh: bool,
 }
 
@@ -571,6 +578,8 @@ pub struct Replay<'a> {
     late_ns: u64,
     /// Journal commencé en plein essai : rien à dire avant la réapparition suivante.
     quiet: bool,
+    /// Fins d'essai à taire : leur conseil dépend d'essais que ce journal n'a pas.
+    unsure: u8,
     events: Vec<(u64, GameEvent)>,
 }
 
@@ -603,6 +612,7 @@ impl<'a> Replay<'a> {
             pilot: Pilot::default(),
             late_ns: 0,
             quiet: false,
+            unsure: 0,
             events: vec![],
         })
     }
@@ -618,7 +628,9 @@ impl<'a> Replay<'a> {
     }
 
     /// Événements du jeu depuis le dernier appel, avec leur pas : ceux du vol, à la nanoseconde.
-    /// Un journal commencé en plein essai n'en donne qu'à partir de la réapparition suivante.
+    /// Un journal commencé en plein essai n'en donne qu'à partir de la réapparition suivante. Une
+    /// leçon commencée avant lui tait les premières fins d'essai : le conseil du vol comptait des
+    /// essais absents d'ici.
     pub fn poll_game(&mut self) -> Vec<(u64, GameEvent)> {
         std::mem::take(&mut self.events)
     }
@@ -627,9 +639,15 @@ impl<'a> Replay<'a> {
         let step = self.sim.steps();
         for e in new {
             self.quiet &= *e != GameEvent::Respawn;
-            if !self.quiet {
-                self.events.push((step, *e));
+            if self.quiet {
+                continue;
             }
+            let end = matches!(e, GameEvent::Lesson(LessonEvent::TryEnd { .. }));
+            if end && self.unsure > 0 {
+                self.unsure -= 1;
+                continue;
+            }
+            self.events.push((step, *e));
         }
     }
 
@@ -729,6 +747,10 @@ impl<'a> Replay<'a> {
         let text = self.text()?;
         let start = read_game(text)?;
         self.quiet = !start.fresh;
+        self.unsure = match start.setup.play.lesson() {
+            Some(l) if !start.fresh => l.advice.iter().map(|a| a.last).max().unwrap_or(0),
+            _ => 0,
+        };
         self.referee = Some(Referee::new(start.setup, &self.sim, start.ns).ok()?);
         Some(())
     }

@@ -193,6 +193,11 @@ impl Class {
         matches!(self.state, State::Done)
     }
 
+    /// Aucun essai fini.
+    pub fn is_new(&self) -> bool {
+        self.tries == 0
+    }
+
     pub fn take_event(&mut self) -> Option<LessonEvent> {
         self.event.take()
     }

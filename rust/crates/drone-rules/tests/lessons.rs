@@ -7,11 +7,11 @@ use drone_rules::*;
 use glam::{DVec3, dvec3};
 
 const LESSONS: [&str; 5] = [
-    include_str!("../../../../maps/ecole/lecons/lecon-1.toml"),
-    include_str!("../../../../maps/ecole/lecons/lecon-2.toml"),
-    include_str!("../../../../maps/ecole/lecons/lecon-3.toml"),
-    include_str!("../../../../maps/ecole/lecons/lecon-4.toml"),
-    include_str!("../../../../maps/ecole/lecons/lecon-5.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-1.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-2.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-3.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-4.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-5.toml"),
 ];
 
 const FIELD: Zone = Zone {
@@ -427,4 +427,25 @@ fn motors_off_ends_the_try_after_five_seconds() {
         let told = lesson.explain(outcome, advice).unwrap().fr;
         assert_eq!(told, "Les moteurs sont coupés : arme et recommence.");
     }
+}
+
+/// Ce que le jeu montre dans le décor : la bulle, l'arrivée, ou rien.
+#[test]
+fn each_step_says_where_to_go() {
+    let aims = LESSONS.map(|text| {
+        let lesson = Lesson::from_toml(text, "etherfpv.base").unwrap();
+        let steps = lesson.steps.iter();
+        steps.map(|s| s.aim(&lesson.zones)).collect::<Vec<_>>()
+    });
+    assert_eq!(aims[0], [None; 8]);
+    let bubble = Some((dvec3(0.0, 5.0, 2.0), Shape::Sphere { radius_m: 1.0 }));
+    assert_eq!(aims[1], [bubble; 2]);
+    let point = Some((dvec3(0.0, 20.0, 2.0), Shape::Sphere { radius_m: 2.0 }));
+    assert_eq!(aims[2], [None, point]);
+    assert!(matches!(
+        aims[3][..],
+        [None, Some((_, Shape::Box { .. })), Some(_)]
+    ));
+    assert_ne!(aims[3][1], aims[3][2]);
+    assert_eq!(aims[4], [None]);
 }
