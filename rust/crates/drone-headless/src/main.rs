@@ -193,20 +193,26 @@ fn start_at(
         None => None,
     };
     let env = environment(planet.as_ref(), &params).map_err(|e| e.to_string())?;
-    let steady = match hover::hover(&params, &env) {
+    let settings = read(&o.settings)?;
+    let range = hover::Throttle::read(&settings)?;
+    let steady = match hover::hover(&params, &env, range) {
         Some(steady) => steady,
         // Contre-épreuve : c'est ce qui est attendu.
         None if o.part == GROUNDED => hover::Hover {
             omega: f64::NAN,
             throttle: 1.0,
+            command: 1.0,
         },
         None => return Err("Ce drone est trop lourd pour ses moteurs".into()),
     };
     let gravity = env.gravity;
-    let settings = read(&o.settings)?;
     let weather = match &o.weather {
         Some(path) => {
             let scenario = Scenario::from_toml(&read(path)?).map_err(|e| e.to_string())?;
+            // Sur Terre, le scénario a déjà ses propres bornes.
+            if let Some(planet) = &planet {
+                planet.check_wind(&scenario).map_err(|e| e.to_string())?;
+            }
             let seed = scenario.seed;
             let setup = Setup {
                 scenario,
@@ -257,13 +263,7 @@ fn start_at(
             game: place.game,
         },
         profile,
-        Box::new(orders.pilot(
-            steady.throttle,
-            track(&rates),
-            rates.clone(),
-            gravity,
-            device,
-        )),
+        Box::new(orders.pilot(steady, range, track(&rates), rates.clone(), gravity, device)),
     )
     .map_err(|e| e.to_string())?;
     if let Some(path) = &o.journal {
@@ -277,6 +277,7 @@ fn start_at(
         failures: 0,
         start: place.start.ground,
         steady,
+        range,
         rates,
     })
 }

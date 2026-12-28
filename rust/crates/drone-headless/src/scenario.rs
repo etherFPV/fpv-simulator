@@ -1,6 +1,6 @@
 //! Premier vol scripté : critères de la section 12 du document, avec le vrai Betaflight.
 use crate::game;
-use drone_pilot::hover::Hover;
+use drone_pilot::hover::{Hover, Throttle};
 use drone_pilot::pilot::{Order, Orders};
 use drone_pilot::rates::Rates;
 use drone_runtime::{Event, EventKind, Phase, Session, Snapshot, Stats};
@@ -15,6 +15,7 @@ pub struct Flight {
     pub start: DVec3,
     /// Stationnaire attendu.
     pub steady: Hover,
+    pub range: Throttle,
     pub rates: Rates,
 }
 

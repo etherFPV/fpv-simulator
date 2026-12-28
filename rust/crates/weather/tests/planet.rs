@@ -1,17 +1,10 @@
 //! Un monde se lit, et tout ce qui est impossible est refusé.
-use weather::{Kind, Planet, ScenarioError};
+use weather::{Kind, Planet, Scenario, ScenarioError};
 
 const MARS: &str = include_str!("../../drone-headless/essais/mars.toml");
-const MOON: &str = r#"
-schema = 1
-id = "lune"
-label = "Lune"
-kind = "custom"
-gravity_mps2 = 1.62
-pressure_pa = 0.0
-wind_max_mps = 0.0
-sky = "lune"
-"#;
+const MOON: &str = include_str!("../../drone-headless/essais/lune.toml");
+const TITAN: &str = include_str!("../../drone-headless/essais/titan.toml");
+const TITAN_WIND: &str = include_str!("../../drone-headless/essais/titan-vent.toml");
 
 /// Le texte avec une partie changée.
 fn with(text: &str, old: &str, new: &str) -> Result<Planet, ScenarioError> {
@@ -72,4 +65,58 @@ fn vacuum_needs_no_gas() {
     assert_eq!(p.rho_kg_m3, 0.0);
     assert!(p.sound_speed_mps > 0.0);
     assert!(with(MOON, "wind_max_mps = 0.0", "wind_max_mps = 1.0").is_err());
+}
+
+/// Lorenz et al., 2018 : 5,4 kg/m³.
+#[test]
+fn titan_air() {
+    let p = Planet::from_toml(TITAN).unwrap();
+    assert!((p.rho_kg_m3 / 5.4 - 1.0).abs() < 0.01, "{p:?}");
+    assert_eq!((p.gravity_mps2, p.sound_speed_mps), (1.35, 195.0));
+}
+
+fn earth_weather() -> [Scenario; 7] {
+    [
+        include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml"),
+        include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml"),
+        include_str!("../../../../extensions/etherfpv.base/data/weather/venteux.toml"),
+        include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml"),
+        include_str!("../../../../extensions/etherfpv.base/data/weather/hiver.toml"),
+        include_str!("../../../../extensions/etherfpv.base/data/weather/canicule.toml"),
+        include_str!("../../../../extensions/etherfpv.base/data/weather/brume.toml"),
+    ]
+    .map(|text| Scenario::from_toml(text).unwrap())
+}
+
+/// La borne suit la rafale, pas seulement le vent moyen, et elle est comprise.
+#[test]
+fn titan_refuses_a_stronger_wind() {
+    let titan = Planet::from_toml(TITAN).unwrap();
+    let mut s = Scenario::from_toml(TITAN_WIND).unwrap();
+    assert_eq!(s.gust_mps, titan.wind_max_mps);
+    titan.check_wind(&s).unwrap();
+    s.gust_mps += 0.1;
+    let why = titan.check_wind(&s).unwrap_err().to_string();
+    assert!(why.contains("Titan") && why.contains("3.1"), "{why}");
+}
+
+#[test]
+fn moon_accepts_only_calm() {
+    let moon = Planet::from_toml(MOON).unwrap();
+    let mut accepted = 0;
+    for s in earth_weather() {
+        let still = s.wind_mps == 0.0 && s.gust_mps == 0.0;
+        assert_eq!(moon.check_wind(&s).is_ok(), still, "{}", s.id);
+        accepted += u32::from(still);
+    }
+    assert!(accepted > 0);
+}
+
+/// Mars garde toutes les météos d'aujourd'hui.
+#[test]
+fn mars_accepts_every_weather() {
+    let mars = Planet::from_toml(MARS).unwrap();
+    for s in earth_weather() {
+        mars.check_wind(&s).unwrap();
+    }
 }

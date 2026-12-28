@@ -1,4 +1,5 @@
 //! Pilote automatique simple, pour les vols scriptés : il ne fait que bouger les manches.
+use crate::hover::{Hover, Throttle};
 use crate::rates::Rates;
 use crate::track::Track;
 use drone_runtime::{ARM_CHANNEL, Device, Phase, RcSource, RcView};
@@ -39,8 +40,10 @@ pub struct Orders(Arc<Mutex<Order>>);
 pub struct Pilot {
     orders: Orders,
     current: Order,
-    /// Gaz du stationnaire.
-    base: f64,
+    /// Stationnaire sans vent, batterie pleine.
+    steady: Hover,
+    /// Ce que Betaflight fait du manche des gaz.
+    range: Throttle,
     /// Gaz ajoutés peu à peu pour annuler l'erreur d'altitude, pour `Hold`.
     trim: f64,
     /// Même rôle pour `HoldSoft` et `Lean`, en m/s² : le même nombre de gaz ne pousse pas pareil d'un
@@ -62,7 +65,8 @@ impl Orders {
     /// `device` : `Other`, sauf pour essayer les records.
     pub fn pilot(
         &self,
-        base: f64,
+        steady: Hover,
+        range: Throttle,
         track: Track,
         rates: Rates,
         gravity: f64,
@@ -71,7 +75,8 @@ impl Orders {
         Pilot {
             orders: self.clone(),
             current: Order::Disarmed,
-            base,
+            steady,
+            range,
             trim: 0.0,
             lift_trim: 0.0,
             against: DVec3::ZERO,
@@ -159,7 +164,8 @@ impl Pilot {
         let wanted = (0.5 * climb - 1.2 * s.velocity.z).clamp(-1.0, 1.0);
         let up = (s.attitude * DVec3::Z).z.max(0.5);
         let push = (1.0 + (wanted + self.lift_trim) / self.gravity).max(0.0) / up;
-        (self.base * push.sqrt()).clamp(0.02, 0.95)
+        let command = self.steady.command * push.sqrt();
+        self.range.stick(command).clamp(0.02, 0.95)
     }
 
     fn hold_soft(&mut self, view: &RcView, target: DVec3) -> ([f64; 3], f64) {
@@ -194,7 +200,7 @@ impl Pilot {
             self.trim = (self.trim + 5e-5 * climb).clamp(-0.1, 0.1);
         }
         let up = (s.attitude * DVec3::Z).z.max(0.5);
-        let throttle = self.base + self.trim + 0.06 * climb - 0.06 * s.velocity.z;
+        let throttle = self.steady.throttle + self.trim + 0.06 * climb - 0.06 * s.velocity.z;
         (
             [-lean(left), lean(ahead), 0.0],
             (throttle / up).clamp(0.02, 0.9),

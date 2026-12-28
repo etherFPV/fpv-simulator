@@ -2,7 +2,7 @@
 use drone_bf_link::SitlPaths;
 use drone_core::{Environment, World};
 use drone_params::DroneParams;
-use drone_pilot::hover::hover;
+use drone_pilot::hover::{Throttle, hover};
 use drone_pilot::message::Message;
 use drone_pilot::opponent::Opponent;
 use drone_pilot::pilot::{Order, Orders};
@@ -105,9 +105,11 @@ fn player(dir: PathBuf) -> (Session, Orders) {
     let orders = Orders::default();
     let env = Environment::default();
     let rates = Rates::read(&text("betaflight.txt")).unwrap();
-    let throttle = hover(&params, &env).unwrap().throttle;
+    let range = Throttle::default();
+    let steady = hover(&params, &env, range).unwrap();
     let pilot = orders.pilot(
-        throttle,
+        steady,
+        range,
         Track::default(),
         rates,
         env.gravity,

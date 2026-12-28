@@ -1,11 +1,82 @@
 //! Stationnaire calculé depuis la fiche du drone, sans aucune valeur propre à un modèle.
+use crate::rates::setting;
 use drone_core::{Environment, Inputs, SUBSTEP_S, State, World, step};
 use drone_params::DroneParams;
 use glam::{DQuat, DVec3};
 
-/// Réglages d'usine de Betaflight : ralenti de 5,5 %, début de course des gaz à 1050 µs.
-const IDLE: f64 = 0.055;
+/// Début de course des gaz : 1050 µs, valeur d'usine de Betaflight.
 const MIN_CHECK: f64 = 0.05;
+
+/// Ce que Betaflight fait du manche des gaz, sans correction d'attitude.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Throttle {
+    /// Commande des moteurs, gaz en bas, de 0 à 1.
+    idle: f64,
+    limit: Limit,
+}
+
+/// `throttle_limit_type`, avec sa part de 0 à 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Limit {
+    Off,
+    /// Toute la course du manche, moins forte.
+    Scale(f64),
+    /// Coupée au-dessus.
+    Clip(f64),
+}
+
+impl Default for Throttle {
+    /// Réglages d'usine : ralenti de 5,5 %, aucune limite.
+    fn default() -> Self {
+        Self {
+            idle: 0.055,
+            limit: Limit::Off,
+        }
+    }
+}
+
+impl Throttle {
+    pub fn read(settings: &str) -> Result<Self, String> {
+        let number = |name: &str, unit: f64| {
+            setting(settings, name)
+                .map(|v| v.parse::<u16>().map(|x| f64::from(x) / unit))
+                .transpose()
+                .map_err(|_| format!("{name} : nombre attendu"))
+        };
+        let share = number("throttle_limit_percent", 100.0)?.unwrap_or(1.0);
+        let limit = match setting(settings, "throttle_limit_type") {
+            None | Some("OFF") => Limit::Off,
+            Some("SCALE") => Limit::Scale(share),
+            Some("CLIP") => Limit::Clip(share),
+            Some(other) => return Err(format!("throttle_limit_type {other} : inconnu")),
+        };
+        let idle = number("motor_idle", 10_000.0)?.unwrap_or(Self::default().idle);
+        Ok(Self { idle, limit })
+    }
+
+    /// Commande des moteurs pour ce manche.
+    pub fn command(self, stick: f64) -> f64 {
+        let asked = ((stick - MIN_CHECK) / (1.0 - MIN_CHECK)).max(0.0);
+        let kept = match self.limit {
+            Limit::Off => asked,
+            Limit::Scale(share) => asked * share,
+            Limit::Clip(share) => asked.min(share),
+        };
+        self.idle + (1.0 - self.idle) * kept
+    }
+
+    /// Manche pour cette commande. Plus d'un : hors de portée avec ces réglages.
+    pub fn stick(self, command: f64) -> f64 {
+        let kept = ((command - self.idle) / (1.0 - self.idle)).max(0.0);
+        let asked = match self.limit {
+            Limit::Off => kept,
+            Limit::Scale(share) => kept / share,
+            Limit::Clip(share) if kept > share => f64::INFINITY,
+            Limit::Clip(_) => kept,
+        };
+        MIN_CHECK + (1.0 - MIN_CHECK) * asked
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Hover {
@@ -13,20 +84,17 @@ pub struct Hover {
     pub omega: f64,
     /// Manche des gaz, de 0 à 1.
     pub throttle: f64,
-}
-
-/// Commande des moteurs que Betaflight tire du manche des gaz, sans correction d'attitude.
-pub fn command(throttle: f64) -> f64 {
-    IDLE + (1.0 - IDLE) * ((throttle - MIN_CHECK) / (1.0 - MIN_CHECK)).max(0.0)
+    /// Commande des moteurs, de 0 à 1.
+    pub command: f64,
 }
 
 /// Batterie pleine, loin du sol. `None` si le drone ne peut pas se porter.
-pub fn hover(p: &DroneParams, env: &Environment) -> Option<Hover> {
-    push(p, env, env.gravity)
+pub fn hover(p: &DroneParams, env: &Environment, range: Throttle) -> Option<Hover> {
+    push(p, env, range, env.gravity)
 }
 
 /// Gaz qui donnent cette poussée par kilo, en m/s², sur place. `None` : trop pour ce drone.
-pub fn push(p: &DroneParams, env: &Environment, wanted: f64) -> Option<Hover> {
+pub fn push(p: &DroneParams, env: &Environment, range: Throttle, wanted: f64) -> Option<Hover> {
     let world = World::flat(-1e6);
     // 0,5 s : les moteurs sont stabilisés, la batterie n'a presque pas baissé. Plus long, dix
     // constantes de temps, pour de grandes hélices.
@@ -46,7 +114,7 @@ pub fn push(p: &DroneParams, env: &Environment, wanted: f64) -> Option<Hover> {
         }
         s
     };
-    if settle(1.0).specific_force.z < wanted {
+    if settle(range.command(1.0)).specific_force.z < wanted {
         return None;
     }
     let (mut low, mut high) = (0.0, 1.0);
@@ -58,18 +126,20 @@ pub fn push(p: &DroneParams, env: &Environment, wanted: f64) -> Option<Hover> {
             high = middle;
         }
     }
-    let mixed = ((high - IDLE) / (1.0 - IDLE)).max(0.0);
     Some(Hover {
         omega: settle(high).omega[0],
-        throttle: MIN_CHECK + (1.0 - MIN_CHECK) * mixed,
+        throttle: range.stick(high),
+        command: high,
     })
 }
 
-/// Poussée par kilo et manche des gaz, croissants, jusqu'au plus fort que ce drone sait donner, sur Terre.
+/// Poussée par kilo et manche des gaz, croissants, jusqu'au plus fort que ce drone sait donner, sur
+/// Terre, au ralenti d'usine et sans limite de gaz.
 pub fn table(p: &DroneParams) -> Vec<[f64; 2]> {
     let pushes = (1..40).map(|k| 2.0 * f64::from(k));
+    let env = Environment::default();
     pushes
-        .map_while(|wanted| Some([wanted, push(p, &Environment::default(), wanted)?.throttle]))
+        .map_while(|wanted| Some([wanted, push(p, &env, Throttle::default(), wanted)?.throttle]))
         .collect()
 }
 
@@ -81,7 +151,38 @@ mod tests {
         hover(
             &DroneParams::from_toml(text).unwrap(),
             &Environment::default(),
+            Throttle::default(),
         )
+    }
+
+    /// Préréglage de Titan : commande de 5,0 % calculée pour ce drone.
+    #[test]
+    fn idle_and_limit_are_read() {
+        let text =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let p = DroneParams::from_toml(text).unwrap();
+        let env = Environment {
+            gravity: 1.35,
+            rho: 5.4,
+            sound_speed: 195.0,
+            ..Environment::default()
+        };
+        let settings = include_str!("../../drone-headless/essais/titan-5inch/betaflight.txt");
+        let range = Throttle::read(settings).unwrap();
+        let h = hover(&p, &env, range).unwrap();
+        assert!((h.command - 0.050).abs() < 0.002, "{h:?}");
+        assert!((h.throttle - 0.128).abs() < 0.01, "{h:?}");
+        assert!((range.command(h.throttle) - h.command).abs() < 1e-12);
+        assert!((range.command(1.0) - (0.03 + 0.97 * 0.25)).abs() < 1e-12);
+        // Au ralenti d'usine, le stationnaire est sous le bas du manche.
+        let factory = Throttle::read("").unwrap();
+        assert_eq!(factory, Throttle::default());
+        assert!(factory.command(0.0) > h.command);
+        let clip = "set throttle_limit_type = CLIP\nset throttle_limit_percent = 40";
+        let clip = Throttle::read(clip).unwrap();
+        assert!((clip.command(1.0) - (0.055 + 0.945 * 0.4)).abs() < 1e-12);
+        assert!(clip.stick(0.9) > 1.0);
+        assert!(Throttle::read("set motor_idle = beaucoup").is_err());
     }
 
     #[test]

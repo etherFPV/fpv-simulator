@@ -92,7 +92,7 @@ Chaque essai est vu échouer en cassant la règle citée.
 
 ### Tâche 1 : les deux mondes
 Créer `drone-headless/essais/{titan,lune}.toml` ; essais dans `weather/tests/planet.rs`, `drone-runtime/tests/planet.rs` et `drone-calc/tests/titan.rs` (nouveau).
-- [ ] `titan_air` : 5,4 kg/m³ à 1 %. Casse : constante de l'azote pur, 297.
+- [x] `titan_air` : 5,4 kg/m³ à 1 %. Casse : constante de l'azote pur, 297.
 - [ ] `free_fall_on_each_world` : hélices arrêtées, densité mise à zéro, ½·g·t² à 10⁻⁹ m sur 1 s, pour Titan et la Lune. Casse : gravité terrestre.
 - [ ] `moon_gives_no_thrust` : plein gaz 5 s, tous les états finis, poussée exactement nulle, montée < 1 mm. Casse : densité de 0,017.
 - [ ] `moon_keeps_angular_momentum` : lâché en l'air, moteurs à des commandes différentes ; moment cinétique total constant à 10⁻⁹ près, en relatif au plus grand moment d'un rotor. Casse : densité de Titan.
@@ -101,11 +101,11 @@ Créer `drone-headless/essais/{titan,lune}.toml` ; essais dans `weather/tests/pl
 - [ ] `titan_journal_replays`, au bit près. Casse : densité absente du journal.
 
 ### Tâche 2 : le vent du monde
-Le vent moyen et les rafales du scénario, hors turbulence, sont **refusés** au-dessus de `wind_max_mps`, avec un message, au chargement : `Planet::check_wind`, dans `weather/src/planet.rs`, appelé par `drone-headless/src/main.rs`, puis par `load_world`. Refuser plutôt que réduire en secret. La Terre n'a pas de borne nouvelle.
-- [ ] `titan_refuses_a_stronger_wind` : `titan-vent` accepté, rafale de 0,1 m/s de plus refusée. Casse : vent moyen seul comparé.
-- [ ] `moon_accepts_only_calm`. Casse : borne ignorée.
-- [ ] `mars_accepts_every_weather`. Casse : borne de Mars à 3 m/s.
-- [ ] Appel au chargement dans `main.rs`, essayé avec `venteux` sur Titan ; sur Terre, aucun appel.
+Le vent moyen et les rafales du scénario, hors turbulence, sont **refusés** au-dessus de `wind_max_mps`, avec un message, au chargement : `Planet::check_wind`, dans `weather/src/planet.rs`, appelé par `drone-headless/src/main.rs`. Dans l'API C, le choix de la météo ne connaît encore aucun monde : l'appel attend `load_world`, au lot jeu (tâche 6). Refuser plutôt que réduire en secret. La Terre n'a pas de borne nouvelle.
+- [x] `titan_refuses_a_stronger_wind` : `titan-vent` accepté, rafale de 0,1 m/s de plus refusée. Casse : vent moyen seul comparé.
+- [x] `moon_accepts_only_calm`. Casse : borne ignorée.
+- [x] `mars_accepts_every_weather`. Casse : borne de Mars à 3 m/s.
+- [x] Appel au chargement dans `main.rs`, essayé avec `venteux` sur Titan ; sur Terre, aucun appel.
 
 Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-calc -p drone-runtime -p drone-headless"`.
 
@@ -113,7 +113,7 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 - `drone-headless/essais/titan-5inch/betaflight.txt` : réglages du 5 pouces plus les quatre lignes du préréglage.
 - `hover.rs` : `command` et `hover` lisent `motor_idle`, `throttle_limit_type` et `throttle_limit_percent` dans les réglages ; absents, valeurs d'usine.
 - `pilot.rs` : `Order::HoldSoftInWind`. Comme `HoldSoft`, qui connaît déjà la gravité, avec en plus une accélération apprise contre le vent, en m/s², bornée à `g·tan(35°)`. `HoldInWind`, réglé pour la Terre, ne change pas.
-- [ ] `idle_and_limit_are_read` : manche de stationnaire à 12,8 % ± 1 point avec le préréglage. Casse : ralenti de 5,5 % en dur.
+- [x] `idle_and_limit_are_read` : manche de stationnaire à 12,8 % ± 1 point avec le préréglage. Casse : ralenti de 5,5 % en dur.
 - [ ] `earth_hover_is_unchanged` : mêmes nombres, au bit près, pour les drones du catalogue.
 - [ ] `factory_idle_climbs_on_titan` : gaz en bas, batterie pleine, 5,5 % : monte ; 3 % : descend entre 2 et 4 m/s après 10 s [S, calculé : 3,1]. Casse : les deux ralentis échangés.
 - [ ] `thrust_error_keeps_the_descent` : même résultat à 3 % avec kf à ±15 % [S].
@@ -160,6 +160,7 @@ En chemin, l'essai a montré un défaut du pilote d'essai : sa correction de hau
 Après la tâche 6 de Mars. Titan et Lune entrent au catalogue (`extensions/etherfpv.base/data/worlds/`).
 - [ ] Préréglage proposé avant le vol, jamais appliqué sans accord ; refusé, le jeu prévient que le drone ne redescendra pas batterie pleine. `drone-bf-link/src/tuning.rs` ne connaît ni `motor_idle` ni `imu_dcm_kp` : les y ajouter, et rendre les valeurs du pilote en quittant Titan. Essai : `titan_preset_is_undone`.
 - [ ] Lune : départ à 10 m du sol, chute de 3,5 s, arrivée à 5,7 m/s [C], message, puis essai libre au sol. Aucun parcours proposé.
+- [ ] `check_wind` appelé au choix de la météo **et** au choix du monde, dans `drone-cabi/src/session.rs` : l'ordre des deux choix est libre. Essai : `world_and_weather_must_agree`, dans les deux ordres.
 - [ ] Étiquettes « calculé » et « non calé » ; vent « supposé » ; temps non classés tant que les records ne sont pas séparés par monde.
 - [ ] Image : brume orange dense sur Titan, visibilité de 10 km au plus [1] ; ciel noir, ombres nettes et aucun son extérieur sur la Lune. Cartes par la session des cartes, relief inventé et dit comme tel.
 - [ ] Essai Unreal sur les deux mondes. **Relecture 3.**
