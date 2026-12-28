@@ -91,14 +91,14 @@ La Lune n'attend pas Titan : tâche 1, puis tâche 6.
 Chaque essai est vu échouer en cassant la règle citée.
 
 ### Tâche 1 : les deux mondes
-Créer `drone-headless/essais/{titan,lune}.toml` ; essais dans `weather/tests/planet.rs`, `drone-runtime/tests/planet.rs` et `drone-calc/tests/titan.rs` (nouveau).
+Créer `drone-headless/essais/{titan,lune}.toml` ; essais dans `weather/tests/planet.rs`, `drone-runtime/tests/planet.rs` et `drone-runtime/tests/titan_lune.rs` (nouveau).
 - [x] `titan_air` : 5,4 kg/m³ à 1 %. Casse : constante de l'azote pur, 297.
-- [ ] `free_fall_on_each_world` : hélices arrêtées, densité mise à zéro, ½·g·t² à 10⁻⁹ m sur 1 s, pour Titan et la Lune. Casse : gravité terrestre.
-- [ ] `moon_gives_no_thrust` : plein gaz 5 s, tous les états finis, poussée exactement nulle, montée < 1 mm. Casse : densité de 0,017.
-- [ ] `moon_keeps_angular_momentum` : lâché en l'air, moteurs à des commandes différentes ; moment cinétique total constant à 10⁻⁹ près, en relatif au plus grand moment d'un rotor. Casse : densité de Titan.
-- [ ] `titan_five_inch_table` : le tableau du 5 pouces ci-dessus, à 3 %. Un écart corrige le plan, pas l'essai. Casse : densité oubliée.
-- [ ] `mars_drone_is_refused_elsewhere` : Titan et Lune. Casse : `REACH` à 1000 (Titan).
-- [ ] `titan_journal_replays`, au bit près. Casse : densité absente du journal.
+- [x] `free_fall_on_each_world` : hélices arrêtées, densité mise à zéro, ½·g·t² à 10⁻⁹ m sur 1 s, pour Titan et la Lune. Casse : gravité terrestre.
+- [x] `moon_gives_no_thrust` : plein gaz 5 s, tous les états finis, poussée exactement nulle, montée < 1 mm. Casse : densité de 0,017.
+- [x] `moon_keeps_angular_momentum` : lâché en l'air, moteurs à des commandes différentes ; moment cinétique total constant à 10⁻⁹ près, en relatif au plus grand moment d'un rotor. Casse : densité de Titan.
+- [x] `titan_five_inch_table` : le tableau du 5 pouces ci-dessus, à 3 %. Un écart corrige le plan, pas l'essai. Casse : densité oubliée. **Résultat** : 2,4 % d'écart au pire, sur la vitesse à 15°. Non essayés : la chute à plat, et le ralenti de 3 % sur Terre.
+- [x] `mars_drone_is_refused_elsewhere` : Titan et Lune. Casse : `REACH` à 1000 (Titan).
+- [x] `titan_journal_replays`, au bit près. Casse : densité absente du journal.
 
 ### Tâche 2 : le vent du monde
 Le vent moyen et les rafales du scénario, hors turbulence, sont **refusés** au-dessus de `wind_max_mps`, avec un message, au chargement : `Planet::check_wind`, dans `weather/src/planet.rs`, appelé par `drone-headless/src/main.rs`. Dans l'API C, le choix de la météo ne connaît encore aucun monde : l'appel attend `load_world`, au lot jeu (tâche 6). Refuser plutôt que réduire en secret. La Terre n'a pas de borne nouvelle.
@@ -114,9 +114,9 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 - `hover.rs` : `command` et `hover` lisent `motor_idle`, `throttle_limit_type` et `throttle_limit_percent` dans les réglages ; absents, valeurs d'usine.
 - `pilot.rs` : `Order::HoldSoftInWind`. Comme `HoldSoft`, qui connaît déjà la gravité, avec en plus une accélération apprise contre le vent, en m/s², bornée à `g·tan(0,8 × angle_limit)`. `HoldInWind`, réglé pour la Terre, ne change pas.
 - [x] `idle_and_limit_are_read` : manche de stationnaire à 12,8 % ± 1 point avec le préréglage. Casse : ralenti de 5,5 % en dur.
-- [ ] `earth_hover_is_unchanged` : mêmes nombres, au bit près, pour les drones du catalogue.
-- [ ] `factory_idle_climbs_on_titan` : gaz en bas, batterie pleine, 5,5 % : monte ; 3 % : descend entre 2 et 4 m/s après 10 s [S, calculé : 3,1]. Casse : les deux ralentis échangés.
-- [ ] `thrust_error_keeps_the_descent` : même résultat à 3 % avec kf à ±15 % [S].
+- [x] `earth_hover_is_unchanged` : mêmes nombres qu'avant ce changement (27d2d5e), à 10⁻¹² près, pour les trois drones du catalogue. Pas au bit près : une autre machine peut arrondir autrement. Casse : ralenti d'usine à 3 %.
+- [x] `factory_idle_climbs_on_titan` : gaz en bas, batterie pleine, 5,5 % : monte ; 3 % : descend entre 2 et 4 m/s après 10 s [S, calculé : 3,1]. Casse : les deux ralentis échangés.
+- [x] `thrust_error_keeps_the_descent` : même résultat à 3 % avec kf à ±15 % [S]. **Résultat** : 3,15 et 2,91 m/s. Casse : ralenti de 5,5 %.
 - [x] `soft_pilot_holds_in_wind` : noyau seul, attitude parfaite, vent régulier de 1,8 m/s sur Titan : moins de 0,5 m d'écart après 60 s. Casse : accélération apprise mise à zéro.
 
 `scripts/verifier.sh`. **Relecture 1.**

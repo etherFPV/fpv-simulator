@@ -155,18 +155,87 @@ mod tests {
         )
     }
 
+    fn titan() -> Environment {
+        Environment {
+            gravity: 1.35,
+            rho: 5.4,
+            sound_speed: 195.0,
+            ..Environment::default()
+        }
+    }
+
+    /// Nombres du calcul d'avant les réglages lus (27d2d5e) : la Terre n'a pas bougé.
+    #[test]
+    fn earth_hover_is_unchanged() {
+        let five =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let reference = include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml"
+        );
+        let whoop = include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/whoop-65-1s/physics.toml"
+        );
+        for (text, omega, throttle) in [
+            (five, 1062.5733818264173, 0.24678530011858263),
+            (reference, 1094.6626572296375, 0.2522826018156829),
+            (whoop, 3384.6651288028665, 0.3578731698333901),
+        ] {
+            let h = of(text).unwrap();
+            // Pas au bit près : une autre machine peut arrondir autrement.
+            assert!((h.omega / omega - 1.0).abs() < 1e-12, "{h:?}");
+            assert!((h.throttle / throttle - 1.0).abs() < 1e-12, "{h:?}");
+        }
+    }
+
+    /// Vitesse vers le haut après 10 s sur Titan, gaz en bas, drone à plat, batterie pleine.
+    /// `lift` : part de la poussée de la fiche.
+    fn idling(settings: &str, lift: f64) -> f64 {
+        let text =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let mut p = DroneParams::from_toml(text).unwrap();
+        for r in &mut p.rotors {
+            r.prop.kf *= lift;
+        }
+        let input = Inputs {
+            motor_cmd: [Throttle::read(settings).unwrap().command(0.0); 4],
+            wind: [DVec3::ZERO; 5],
+            env: titan(),
+        };
+        let mut s = State::new(&p, DVec3::ZERO, DQuat::IDENTITY);
+        for _ in 0..(10.0 / SUBSTEP_S).round() as u32 {
+            step(&mut s, &p, &input, &World::flat(-1e6), SUBSTEP_S);
+        }
+        s.velocity.z
+    }
+
+    const TITAN_SETTINGS: &str =
+        include_str!("../../drone-headless/essais/titan-5inch/betaflight.txt");
+
+    #[test]
+    fn factory_idle_climbs_on_titan() {
+        let factory = idling("", 1.0);
+        assert!(factory > 0.1, "{factory}");
+        let preset = idling(TITAN_SETTINGS, 1.0);
+        assert!((-4.0..=-2.0).contains(&preset), "{preset}");
+    }
+
+    /// Supposé : poussée fausse de 15 % à cette densité, jamais essayée.
+    #[test]
+    fn thrust_error_keeps_the_descent() {
+        for lift in [0.85, 1.15] {
+            let speed = idling(TITAN_SETTINGS, lift);
+            println!("poussée x {lift} : {speed:.2} m/s");
+            assert!((-4.0..=-2.0).contains(&speed), "{speed}");
+        }
+    }
+
     /// Préréglage de Titan : commande de 5,0 % calculée pour ce drone.
     #[test]
     fn idle_and_limit_are_read() {
         let text =
             include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
         let p = DroneParams::from_toml(text).unwrap();
-        let env = Environment {
-            gravity: 1.35,
-            rho: 5.4,
-            sound_speed: 195.0,
-            ..Environment::default()
-        };
+        let env = titan();
         let settings = include_str!("../../drone-headless/essais/titan-5inch/betaflight.txt");
         let range = Throttle::read(settings).unwrap();
         let h = hover(&p, &env, range).unwrap();
