@@ -4,12 +4,12 @@ use crate::message::{MAX_LINE, Message, VERSION, now_ns};
 use std::io::{self, ErrorKind, Read};
 use std::marker::PhantomData;
 use std::os::fd::AsRawFd;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::thread::sleep;
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
+use std::thread::{Builder, sleep};
 use std::time::Duration;
 
 const SECOND_NS: u64 = 1_000_000_000;
-/// Sans premier message [supposé].
+/// Du lancement à la première pose, chargement compris [supposé].
 const START_NS: u64 = 10 * SECOND_NS;
 /// Ensuite. Il donne une pose tous les centièmes de seconde, dès le lancement [supposé].
 const SILENT_NS: u64 = 2 * SECOND_NS;
@@ -19,6 +19,8 @@ const RATE: u64 = 64 << 10;
 const BURST: u64 = 128 << 10;
 /// Une pose peut être datée un peu après la lecture de l'horloge, jamais plus.
 const AHEAD_NS: u64 = SECOND_NS / 100;
+/// Début gardé de ce qu'il écrit sur sa sortie d'erreur ; le reste est lu et jeté.
+const MAX_ERRORS: usize = 4 << 10;
 
 /// Messages contrôlés, à partir des octets reçus. Les heures viennent de [`now_ns`].
 struct Reader {
@@ -27,9 +29,11 @@ struct Reader {
     /// Octets encore permis.
     allowed: u64,
     refilled_ns: u64,
+    started_ns: u64,
     heard_ns: u64,
     greeted: bool,
     flying: bool,
+    /// Date de la dernière pose, 0 avant la première.
     pose_ns: u64,
     passes: u32,
     time_s: f64,
@@ -42,6 +46,7 @@ impl Reader {
             rest: vec![],
             allowed: BURST,
             refilled_ns: now,
+            started_ns: now,
             heard_ns: now,
             greeted: false,
             flying: false,
@@ -90,17 +95,19 @@ impl Reader {
             Message::Hello(_) => return Err("programme d'une autre version du jeu"),
             _ if !self.greeted => false,
             Message::Pose(p) => {
-                let ordered = p.at_ns >= std::mem::replace(&mut self.pose_ns, p.at_ns);
-                ordered && p.at_ns <= now + AHEAD_NS
+                let onward = p.at_ns > std::mem::replace(&mut self.pose_ns, p.at_ns);
+                onward && p.at_ns <= now + AHEAD_NS
             }
             Message::Flying => !std::mem::replace(&mut self.flying, true),
             Message::Pass { count, time_s } => {
                 self.passes += 1;
-                self.flying && *count == self.passes && self.later(*time_s)
+                let onward = *time_s > std::mem::replace(&mut self.time_s, *time_s);
+                self.flying && *count == self.passes && onward
             }
             Message::Arrived { time_s } => {
                 self.ended = true;
-                self.flying && self.passes > 0 && self.later(*time_s)
+                // Le dernier passage est l'arrivée : même temps.
+                self.flying && self.passes > 0 && *time_s >= self.time_s
             }
             Message::Abandoned(_) | Message::Impossible(_) => {
                 self.ended = true;
@@ -110,24 +117,27 @@ impl Reader {
         possible.then_some(()).ok_or("message inattendu")
     }
 
-    fn later(&mut self, time_s: f64) -> bool {
-        time_s >= std::mem::replace(&mut self.time_s, time_s)
-    }
-
     /// À appeler après avoir lu tout ce qui attendait : un jeu lent n'est pas un adversaire muet.
     fn silent(&self, now: u64) -> bool {
-        let limit = if self.greeted { SILENT_NS } else { START_NS };
-        !self.ended && now - self.heard_ns > limit
+        let late = if self.pose_ns == 0 {
+            now - self.started_ns > START_NS
+        } else {
+            now - self.heard_ns > SILENT_NS
+        };
+        late && !self.ended
     }
 }
 
 /// Un programme `drone-pilot` en marche. Tué quand le fil qui l'a lancé se termine, même si le jeu
 /// continue : le lancer depuis un fil qui dure ; ce type ne peut pas en changer.
 pub struct Opponent {
-    child: Child,
+    /// Absent une fois confié au fil qui attend sa fin.
+    child: Option<Child>,
     /// Sa fermeture lui demande de s'arrêter.
     input: Option<ChildStdin>,
     output: ChildStdout,
+    errors: ChildStderr,
+    error_text: Vec<u8>,
     reader: Reader,
     lost: Option<&'static str>,
     _same_thread: PhantomData<*const ()>,
@@ -136,25 +146,29 @@ pub struct Opponent {
 impl Opponent {
     /// `command` : le programme et ses options.
     pub fn launch(mut command: Command) -> io::Result<Self> {
-        let command = command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        command.stdin(Stdio::piped());
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = command.spawn()?;
         let missing = || io::Error::other("tube absent");
         let output = child.stdout.take().ok_or_else(missing)?;
-        // SAFETY: le descripteur est ouvert ; ce bout du tube n'est qu'à nous.
-        let done = unsafe { libc::fcntl(output.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
+        let errors = child.stderr.take().ok_or_else(missing)?;
         let opponent = Self {
             input: child.stdin.take(),
-            child,
+            child: Some(child),
             output,
+            errors,
+            error_text: vec![],
             reader: Reader::new(now_ns()),
             lost: None,
             _same_thread: PhantomData,
         };
-        if done == 0 {
-            Ok(opponent)
-        } else {
-            Err(io::Error::last_os_error())
+        for fd in [opponent.output.as_raw_fd(), opponent.errors.as_raw_fd()] {
+            // SAFETY: le descripteur est ouvert ; ce bout du tube n'est qu'à nous.
+            if unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
         }
+        Ok(opponent)
     }
 
     /// Messages arrivés, sans jamais attendre. À appeler à chaque image.
@@ -166,9 +180,19 @@ impl Opponent {
         {
             self.lost = Some(why);
             // Même figé, et son Betaflight avec lui.
-            let _ = self.child.kill();
+            let _ = self.child.as_mut().map(Child::kill);
         }
+        self.hear_errors();
         out
+    }
+
+    /// Une lecture par appel : au-delà, c'est lui qui attend, pas le jeu.
+    fn hear_errors(&mut self) {
+        let mut bytes = [0; MAX_ERRORS];
+        if let Ok(n) = self.errors.read(&mut bytes) {
+            let room = MAX_ERRORS - self.error_text.len();
+            self.error_text.extend_from_slice(&bytes[..n.min(room)]);
+        }
     }
 
     fn receive(&mut self, out: &mut Vec<Message>) -> Result<(), &'static str> {
@@ -198,23 +222,38 @@ impl Opponent {
         self.lost
     }
 
-    pub fn pid(&self) -> u32 {
-        self.child.id()
+    /// Début de sa sortie d'erreur, pour le journal du jeu.
+    pub fn errors(&self) -> String {
+        let text = String::from_utf8_lossy(&self.error_text);
+        let clean = |c: char| if c.is_control() && c != '\n' { ' ' } else { c };
+        text.chars().map(clean).collect()
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.child.as_ref().map(Child::id)
     }
 }
 
 impl Drop for Opponent {
-    /// Lui laisse une demi-seconde pour s'arrêter et effacer son dossier.
+    /// Ne fait jamais attendre le jeu : un autre fil lui laisse une demi-seconde pour s'arrêter et
+    /// effacer son dossier, puis le tue.
     fn drop(&mut self) {
         self.input = None;
-        for _ in 0..100 {
-            if !matches!(self.child.try_wait(), Ok(None)) {
-                return;
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        let wait = move || {
+            for _ in 0..100 {
+                if !matches!(child.try_wait(), Ok(None)) {
+                    return;
+                }
+                sleep(Duration::from_millis(5));
             }
-            sleep(Duration::from_millis(5));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+            let _ = child.kill();
+            let _ = child.wait();
+        };
+        // Sans fil disponible, il s'arrête quand même : son entrée est fermée.
+        let _ = Builder::new().name("adversaire-fin".into()).spawn(wait);
     }
 }
 
@@ -281,6 +320,10 @@ mod tests {
             "VOL\nPASSAGE 2 2",
             "VOL\nPASSAGE 1 NaN",
             "VOL\nPASSAGE 1 3\nPASSAGE 2 2",
+            "VOL\nPASSAGE 1 3\nPASSAGE 2 3",
+            "VOL\nPASSAGE 1 0",
+            "VOL\nPASSAGE 1 3\nARRIVEE 0",
+            "POSE 5 0 0 0 0 0 0 1\nPOSE 5 1 0 0 0 0 0 1",
             "VOL\nARRIVEE 1",
             "VOL\nVOL",
             "PILOTE 1",
@@ -324,26 +367,93 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_ends_or_ignores_us_never_holds_the_game() {
-        let start = |script: &str| {
-            let mut sh = Command::new("sh");
-            sh.args(["-c", script]);
-            Opponent::launch(sh).unwrap()
-        };
-        let mut gone = start("echo PILOTE 1");
-        while gone.lost().is_none() {
-            gone.poll();
+    fn loading_after_the_greeting_is_not_silence() {
+        let (mut reader, mut out) = (Reader::new(T0), vec![]);
+        let hello = T0 + SECOND_NS / 10;
+        reader.feed(b"PILOTE 1\n", hello, &mut out).unwrap();
+        assert!(!reader.silent(T0 + 9 * SECOND_NS));
+        assert!(reader.silent(T0 + 11 * SECOND_NS));
+        // En vol, deux secondes seulement.
+        let pose = T0 + 9 * SECOND_NS;
+        let line = format!("POSE {pose} 0 0 0 0 0 0 1\n");
+        reader.feed(line.as_bytes(), pose, &mut out).unwrap();
+        assert!(!reader.silent(pose + SECOND_NS));
+        assert!(reader.silent(pose + 3 * SECOND_NS));
+    }
+
+    /// Le jeu reste en pause dix jours : le calcul ne déborde pas, et rien ne s'accumule.
+    #[test]
+    fn a_long_pause_earns_no_more_than_one_burst() {
+        let (mut reader, mut out) = (Reader::new(T0), vec![]);
+        reader.feed(b"PILOTE 1\n", T0, &mut out).unwrap();
+        let now = T0 + 10 * 86_400 * SECOND_NS;
+        reader.feed(b"", now, &mut out).unwrap();
+        assert_eq!(reader.allowed, BURST);
+        let flood = vec![b'\n'; BURST as usize + 1];
+        assert_eq!(reader.feed(&flood, now, &mut out), Err("trop de messages"));
+    }
+
+    fn start(script: &str) -> Opponent {
+        let mut sh = Command::new("sh");
+        sh.args(["-c", script]);
+        Opponent::launch(sh).unwrap()
+    }
+
+    fn until(what: &str, mut ok: impl FnMut() -> bool) {
+        let limit = now_ns() + 3 * SECOND_NS;
+        while !ok() {
+            assert!(now_ns() < limit, "{what}");
             sleep(Duration::from_millis(1));
         }
-        assert_eq!(gone.lost(), Some("programme arrêté"));
+    }
 
-        let before = now_ns();
+    /// État donné par le système : `Z` pour un programme mort que personne n'a encore attendu.
+    fn state(pid: u32) -> Option<char> {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        stat.rsplit(") ").next()?.chars().next()
+    }
+
+    #[test]
+    fn a_lost_opponent_is_killed_at_once() {
+        let mut liar = start("echo POSE; exec sleep 60");
+        let pid = liar.pid().unwrap();
+        until("jamais perdu", || {
+            liar.poll();
+            liar.lost().is_some()
+        });
+        assert_eq!(liar.lost(), Some("message refusé"));
+        // Encore tenu par le jeu : c'est bien la perte qui l'arrête, pas la fermeture.
+        until("toujours en marche", || state(pid) == Some('Z'));
+    }
+
+    #[test]
+    fn its_error_output_is_bounded() {
+        let mut loud = start("echo PILOTE 1; while :; do echo aaaaaaaaaaaaaaaaaaaa >&2; done");
+        until("rien lu", || {
+            loud.poll();
+            loud.errors().len() == MAX_ERRORS
+        });
+        for _ in 0..100 {
+            loud.poll();
+        }
+        assert!(loud.error_text.capacity() <= 2 * MAX_ERRORS);
+        assert_eq!((loud.errors().len(), loud.lost()), (MAX_ERRORS, None));
+    }
+
+    #[test]
+    fn closing_never_makes_the_game_wait() {
+        let mut gone = start("echo PILOTE 1");
+        until("fin non vue", || {
+            gone.poll();
+            gone.lost() == Some("programme arrêté")
+        });
+
         let mut deaf = start("exec sleep 60");
         assert!(deaf.poll().is_empty());
-        let pid = deaf.pid();
+        let pid = deaf.pid().unwrap();
+        let before = now_ns();
         drop(deaf);
-        assert!(now_ns() - before < 3 * SECOND_NS);
-        let there = std::path::PathBuf::from(format!("/proc/{pid}"));
-        assert!(!there.exists());
+        assert!(now_ns() - before < SECOND_NS / 10);
+        until("sourd toujours en marche", || state(pid).is_none());
     }
 }

@@ -277,7 +277,9 @@ fn the_game_follows_a_race_and_drops_a_frozen_opponent() {
         }
         for m in frozen.poll() {
             if m == Message::Flying {
-                stop(frozen.pid() as i32);
+                // Betaflight d'abord : son pilote ne peut plus rien pour lui.
+                inside(&frozen_in).into_iter().for_each(stop);
+                stop(frozen.pid().unwrap() as i32);
                 stopped = Some(Instant::now());
             }
         }
