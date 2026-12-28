@@ -2,7 +2,7 @@ mod common;
 
 use common::Build;
 use drone_calc::{
-    Profile, endurance, flight_time, full_throttle, hover_range, level_throttle, pull, steady,
+    Profile, endurance, flight_time, full_throttle, held, hover_range, level_throttle, pull, steady,
 };
 use drone_core::{Environment, Inputs, State, World, step};
 use drone_params::DroneParams;
@@ -384,4 +384,41 @@ fn pull_matches_core_on_a_used_battery() {
         let braked = pull(&p, &air, CHARGE).unwrap().climb;
         assert!((slow / braked - 1.0).abs() < 0.15, "{slow} pour {braked}");
     }
+}
+
+/// Aux commandes calculées, un drone décalé dans le noyau tient sa hauteur sans tourner.
+#[test]
+fn held_balances_an_offset_drone_in_core() {
+    const CHARGE: f64 = 0.9;
+    let mut p = shipped!("5inch-6s");
+    for r in &mut p.rotors {
+        r.pos_m[0] -= 0.010;
+        r.pos_m[1] += 0.005;
+    }
+    let calc = held(&p, &Air::default(), CHARGE).unwrap();
+    let spread =
+        |v: [f64; 4]| v.into_iter().fold(0.0, f64::max) / v.into_iter().fold(9e9, f64::min);
+    assert!(spread(calc.omega) > 1.08, "{calc:?}");
+    let (mut s, world) = flying(&p);
+    for _ in 0..40_000 {
+        s.battery.soc = CHARGE;
+        s.velocity = DVec3::ZERO;
+        s.attitude = DQuat::IDENTITY;
+        s.angular_momentum = DVec3::ZERO;
+        let input = Inputs {
+            motor_cmd: calc.command,
+            wind: [DVec3::ZERO; 5],
+            env: Environment::default(),
+        };
+        step(&mut s, &p, &input, &world, DT);
+    }
+    let near = |v: f64, r: f64| assert!((v / r - 1.0).abs() < 5e-3, "{v} au lieu de {r}");
+    for (calc, core) in calc.omega.into_iter().zip(s.omega) {
+        near(calc, core);
+    }
+    near(calc.bus_a, s.current);
+    near(calc.volt, s.battery.vb);
+    near(s.specific_force.z, Environment::default().gravity);
+    // Un gramme de déséquilibre au bout d'un bras donne déjà environ 0,4 rad/s².
+    assert!(s.angular_accel.length() < 1.0, "{}", s.angular_accel);
 }

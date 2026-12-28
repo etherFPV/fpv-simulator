@@ -1,6 +1,6 @@
 //! Ce que le drone sait faire, sur Terre, et ce qui l'empêche de voler.
 use drone_calc::{
-    CalcError, Finding, Physics, Profile, check, command_low, endurance, full_throttle,
+    CalcError, Finding, Physics, Profile, check, command_low, endurance, full_throttle, held,
     hover_range, physics, pull, settings, steady,
 };
 use drone_params::Provenance;
@@ -45,6 +45,11 @@ const CHARGES: [f64; 4] = [1.0, 0.8, 0.5, 0.2];
 pub struct AtCharge {
     pub charge: f64,
     pub hover_command: f64,
+    pub hover_current_a: f64,
+    pub hover_voltage_v: f64,
+    /// Par rotor, dans l'ordre de `physics.toml`.
+    pub hover_motor_omega_rad_s: [f64; 4],
+    pub hover_motor_command: [f64; 4],
     /// Après 0,2 s de plein gaz.
     pub omega_rad_s: f64,
     pub current_a: f64,
@@ -71,6 +76,7 @@ pub struct Flight {
     /// Ce que le vol automatique doit retrouver, à la charge qu'il lui reste. Sans les charges où
     /// le drone ne tient plus en l'air.
     pub at_charge: Vec<AtCharge>,
+    pub capacity_mah: f64,
     pub refusals: Vec<Problem>,
     pub warnings: Vec<Problem>,
     pub cells: u32,
@@ -117,10 +123,17 @@ pub fn flight(
     let range = hover_range(&p.params, &air, 0.5, a.hash());
     let hover = |soc| steady(&p.params, &air, weight, soc).map(|s| s.command);
     let at_charge = |charge| {
-        let f = pull(&p.params, &air, charge)?;
+        let (h, f) = (
+            held(&p.params, &air, charge)?,
+            pull(&p.params, &air, charge)?,
+        );
         Some(AtCharge {
             charge,
             hover_command: hover(charge)?,
+            hover_current_a: h.bus_a,
+            hover_voltage_v: h.volt,
+            hover_motor_omega_rad_s: h.omega,
+            hover_motor_command: h.command,
             omega_rad_s: f.omega,
             current_a: f.bus_a,
             voltage_v: f.volt,
@@ -142,6 +155,7 @@ pub fn flight(
         hover_command_high: range.map(|r| r[1]),
         endurance_s: endurance_s(),
         at_charge: CHARGES.into_iter().filter_map(at_charge).collect(),
+        capacity_mah: p.params.battery.capacity_c / 3.6,
         refusals: problems(found.refusals),
         warnings: problems(found.warnings),
         cells: p.params.battery.cells,

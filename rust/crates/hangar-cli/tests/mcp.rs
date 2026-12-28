@@ -490,6 +490,22 @@ fn nothing_is_written_outside_the_workspace() {
         assert_eq!(fs::read_to_string(&target).unwrap(), "à garder");
         // Deux verrous ne partagent jamais un fichier.
         fs::remove_file(&place).unwrap();
+        // Un tube, sans lecteur puis avec : refusé tout de suite.
+        assert!(
+            Command::new("mkfifo")
+                .arg(&place)
+                .status()
+                .unwrap()
+                .success()
+        );
+        for reader in [false, true] {
+            let mut open = fs::OpenOptions::new();
+            open.read(true).write(true);
+            let _held = reader.then(|| open.open(&place).unwrap());
+            let e = c.refused("drone_validate", json!({ "drone_id": "a" }));
+            assert_eq!(e, "UNSAFE_FOLDER", "{place:?}, lecteur : {reader}");
+        }
+        fs::remove_file(&place).unwrap();
         c.ok("drone_validate", json!({ "drone_id": "a" }));
     }
     fs::remove_file(&target).unwrap();

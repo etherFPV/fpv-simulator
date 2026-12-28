@@ -169,18 +169,23 @@ pub fn own(dir: PathBuf) -> Result<PathBuf, Refusal> {
     }
 }
 
-/// Ouvre un verrou sans suivre un lien ni vider le fichier.
+/// Ouvre un verrou sans suivre un lien, ni vider le fichier, ni attendre au bout d'un tube.
 fn lock_file(path: &Path) -> Result<File, Refusal> {
     let mut options = OpenOptions::new();
     options.create(true).append(true);
-    let open = options.custom_flags(libc::O_NOFOLLOW).open(path);
-    open.map_err(|e| match e.raw_os_error() {
-        Some(libc::ELOOP) => {
-            let message = format!("{} : fichier attendu, sans lien", path.display());
-            Refusal::coded("UNSAFE_FOLDER", "", message)
-        }
-        _ => refused(path, &e),
-    })
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let open = options.open(path).and_then(|f| Ok((f.metadata()?, f)));
+    let strange = || {
+        let message = format!("{} : fichier attendu, ni lien, ni tube", path.display());
+        Refusal::coded("UNSAFE_FOLDER", "", message)
+    };
+    match open {
+        Ok((m, file)) if m.is_file() => Ok(file),
+        Ok(_) => Err(strange()),
+        // Un lien, ou un tube que personne ne lit.
+        Err(e) if matches!(e.raw_os_error(), Some(libc::ELOOP | libc::ENXIO)) => Err(strange()),
+        Err(e) => Err(refused(path, &e)),
+    }
 }
 
 fn refused(path: &Path, e: &io::Error) -> Refusal {

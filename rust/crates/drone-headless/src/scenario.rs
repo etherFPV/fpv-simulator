@@ -31,6 +31,18 @@ pub struct Full {
     pub used_mah: f64,
 }
 
+/// Moyennes d'un stationnaire établi, juste avant le plein gaz.
+#[derive(Clone, Copy, Default)]
+pub struct Settled {
+    pub omega: [f64; 4],
+    pub command: [f64; 4],
+    pub voltage_v: f64,
+    /// mAh pris par seconde, en ampères.
+    pub current_a: f64,
+    /// Pris depuis le départ, au milieu de la mesure.
+    pub used_mah: f64,
+}
+
 impl Flight {
     pub fn check(&mut self, name: &str, ok: bool, detail: String) {
         println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
@@ -136,6 +148,40 @@ impl Flight {
             }
         }
         sum / count
+    }
+
+    /// Trois secondes sur place à 5 m, une fois `least_mah` pris à la batterie.
+    pub fn settled(&mut self, least_mah: f64) -> Settled {
+        let low = self.start + DVec3::Z * 5.0;
+        self.orders.set(Order::Hold(low));
+        self.wait(30.0, |s| {
+            s.poses[7].position.distance(low) < 0.3 && s.poses[7].velocity.length() < 0.2
+        });
+        // Deux constantes de temps de la chute lente.
+        sleep(Duration::from_secs(5));
+        self.wait(60.0, |s| s.used_mah >= least_mah);
+        let first = self.last();
+        let (mut sum, mut count) = (Settled::default(), 0.0);
+        let end = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < end {
+            sleep(Duration::from_millis(2));
+            let s = self.last();
+            for k in 0..4 {
+                sum.omega[k] += s.poses[7].omega[k];
+                sum.command[k] += s.motor_cmd[k];
+            }
+            sum.voltage_v += s.battery_v;
+            count += 1.0;
+        }
+        let last = self.last();
+        let seconds = (last.poses[7].step - first.poses[7].step) as f64 * 1e-3;
+        Settled {
+            omega: sum.omega.map(|v| v / count),
+            command: sum.command.map(|v| v / count),
+            voltage_v: sum.voltage_v / count,
+            current_a: (last.used_mah - first.used_mah) * 3.6 / seconds,
+            used_mah: 0.5 * (first.used_mah + last.used_mah),
+        }
     }
 
     /// Une seconde de plein gaz, manches au centre, puis arrêt en stationnaire.

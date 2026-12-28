@@ -66,5 +66,27 @@ Vols réels [Mesuré, 28/12/2026], écart au calcul à la charge du moment. En g
 | résistance × 4, 1,0 kg | 81 % | **+50,6 %** | **−31,3 %** | **−45,1 %** | **+8,4 %** | **−58,0 %** | |
 | résistance × 6, 1,45 kg | | | | | | | **4,95 m** |
 
+## D. Après la deuxième relecture
+Lire la charge du moment (C1) cachait des erreurs : capacité moitié acceptée, un moteur à −15 % accepté, poussée −15 % acceptée de justesse (montée −14,1 % pour 15).
+
+Nouvelle mesure, juste avant le plein gaz : stationnaire à 5 m, 5 s d'attente (deux constantes de la chute lente), au moins 5 % de la capacité déjà pris (60 s d'attente au plus), puis 3 s de moyennes. La charge se lit avec la capacité du rapport, plus avec celle de la fiche qui vole.
+
+Seuils écrits le 28/12/2026 **avant tout vol**, par raisonnement seul [Supposé] :
+
+| Contrôle | Seuil | Raison |
+|---|---|---|
+| Consommation : mAh pris pendant les 3 s, comparés au courant calculé | 10 % | En stationnaire établi, le calcul suit le noyau à 0,5 % ; Betaflight corrige sans cesse, un peu. Une poussée −15 % demande un régime +8,5 % et une puissance d'environ +25 % |
+| Capacité : mAh pris depuis le départ, divisés par la charge perdue que donne la tension, comparés à la fiche | 15 % | À 5 % de charge perdue, 0,1 % d'erreur de tension fait environ 9 % d'erreur de capacité ; elle diminue ensuite. Capacité × 0,75 : −25 % |
+| Régime de chaque moteur | 4 % | Poussée −15 % d'un moteur : +6 % sur le sien, ±2 % sur les autres, une fois le lacet rééquilibré. Drone sain : calcul exact à 0,5 % |
+| Commande de chaque moteur | 8 % | Un KV −15 % ne change pas le régime, mais demande environ +15 % de commande |
+
+Le calcul de chaque moteur tient compte du centre de gravité déclaré : un drone décalé a quatre régimes attendus différents.
+
+- [ ] **D1** : consommation et capacité. Capacité × 0,5 et × 0,75 refusées.
+- [ ] **D2** : quatre moteurs. −15 % sur un seul refusé ; drone sain au centre de gravité décalé accepté.
+- [ ] **D3** : poussée −15 %, seuil de montée inchangé : vue ou non par D1 et D2.
+- [ ] **D4** : un tube nommé `built.lock` ou `vol.lock` est refusé tout de suite.
+- [ ] Vols réels : sains à 0,7, 1,0 et 1,45 kg, sain décalé, et les drones faux.
+
 ## Vérifications
 `scripts/verifier.sh`, puis `scripts/vols.sh` avec des programmes à jour. `verifier.sh complet` : par le coordinateur.

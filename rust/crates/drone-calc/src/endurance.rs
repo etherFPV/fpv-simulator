@@ -262,6 +262,34 @@ fn level_share(p: &DroneParams) -> Option<[f64; 4]> {
     share.iter().all(|s| *s > 0.0).then_some(share)
 }
 
+/// Stationnaire établi, tenu droit : les moteurs du côté lourd portent plus.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Held {
+    /// Par rotor, dans l'ordre de la fiche.
+    pub omega: [f64; 4],
+    pub command: [f64; 4],
+    pub bus_a: f64,
+    /// Tension de la batterie.
+    pub volt: f64,
+}
+
+/// `None` : ne tient pas en l'air, ou droit.
+pub fn held(p: &DroneParams, air: &Air, soc: f64) -> Option<Held> {
+    let (share, weight) = (level_share(p)?, p.body.mass_kg * G);
+    let motors: [_; 4] = std::array::from_fn(|i| motor_at(p, i, air, weight * share[i]));
+    let power = motors.iter().map(|(_, current, volt)| current * volt);
+    let power = p.battery.electronics_w + power.sum::<f64>();
+    let source = f64::from(p.battery.cells) * p.ocv.at(soc);
+    let volt = bus_volt(source, p.battery.r0_ohm + p.battery.r1_ohm, power)?;
+    let command = motors.map(|(_, _, wanted)| wanted / volt);
+    command.iter().all(|c| *c <= 1.0).then_some(Held {
+        omega: motors.map(|(omega, _, _)| omega),
+        command,
+        bus_a: power / volt,
+        volt,
+    })
+}
+
 /// Ce que le vol automatique mesure pendant une seconde de plein gaz.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pull {
@@ -278,7 +306,7 @@ pub struct Pull {
 pub fn pull(p: &DroneParams, air: &Air, mut soc: f64) -> Option<Pull> {
     const STEP_S: f64 = 0.02;
     let b = &p.battery;
-    let mut vp = b.r1_ohm * steady(p, air, p.body.mass_kg * G, soc)?.bus_a;
+    let mut vp = b.r1_ohm * held(p, air, soc)?.bus_a;
     let (mut speed, mut early) = (0.0, None);
     for step in 0..50 {
         let source = f64::from(b.cells) * p.ocv.at(soc) - vp;

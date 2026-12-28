@@ -1,4 +1,5 @@
 //! Vol automatique d'un drone composé, en deux parties : batterie pleine, puis presque vide.
+use crate::scenario::{Full, Settled};
 use crate::{Options, params, start_flat};
 use drone_params::{DroneParams, Table};
 use drone_pilot::hover;
@@ -11,31 +12,23 @@ pub fn run(o: Options) -> Result<u8, String> {
     let failures = match o.part.as_str() {
         "plein" => {
             let expected = Expected::read(&o, &p)?;
-            let capacity_mah = p.battery.capacity_c / 3.6;
             let mut f = start_flat(o, p)?;
             f.hover();
             if f.failures == 0 {
                 let command = hover::command(f.mean_throttle());
-                let used = f.last().used_mah;
+                let early_mah = f.last().used_mah;
                 f.rates(0.05);
+                let settled = f.settled(LEAST_USED * expected.capacity_mah);
                 let full = f.full_throttle();
-                // La batterie s'use pendant le vol : le calcul est lu à la charge du moment.
-                let [early, late] = [used, full.used_mah].map(|u| 1.0 - u / capacity_mah);
-                println!(
-                    "  Charge : {:.0} % au stationnaire, {:.0} % à plein gaz",
-                    early * 100.0,
-                    late * 100.0
-                );
-                let [_, hover, ..] = expected.at(early);
-                let [_, _, omega, current, voltage, climb] = expected.at(late);
-                let flown = [
+                let flown = Flown {
                     command,
-                    full.omega,
-                    full.current_a,
-                    full.voltage_v,
-                    full.climb,
-                ];
-                for (name, ok, detail) in compare(flown, [hover, omega, current, voltage, climb]) {
+                    early_mah,
+                    settled,
+                    full,
+                };
+                let charge = expected.charge(full.used_mah);
+                println!("  Charge à plein gaz : {:.0} %", charge * 100.0);
+                for (name, ok, detail) in expected.compare(&flown) {
                     f.check(name, ok, detail);
                 }
                 println!("  Comparé au calcul : contrôle de fabrication, pas de réalisme.");
@@ -53,19 +46,43 @@ pub fn run(o: Options) -> Result<u8, String> {
     Ok(u8::from(failures > 0))
 }
 
+/// Part de la capacité à prendre avant de juger la batterie : plus tôt, la tension en dit trop peu.
+const LEAST_USED: f64 = 0.05;
+
 /// Lus dans le rapport, pour chaque charge calculée. La charge d'abord.
-const FIELDS: [&str; 6] = [
+const FIELDS: [&str; 8] = [
     "charge",
     "hover_command",
+    "hover_current_a",
+    "hover_voltage_v",
     "omega_rad_s",
     "current_a",
     "voltage_v",
     "climb_m_s",
 ];
+/// Puis ceux-ci, une valeur par rotor.
+const PER_ROTOR: [&str; 2] = ["hover_motor_omega_rad_s", "hover_motor_command"];
+type Row = [f64; 16];
+
+/// Ce que le vol a mesuré.
+struct Flown {
+    command: f64,
+    early_mah: f64,
+    settled: Settled,
+    full: Full,
+}
 
 /// Calcul de l'atelier, fait avec `physics.toml` : une ligne par charge, de la plus haute à la
 /// plus basse.
-struct Expected(Vec<[f64; 6]>);
+struct Expected {
+    rows: Vec<Row>,
+    capacity_mah: f64,
+}
+
+/// Point `t` entre `a` et `b`.
+fn between(a: f64, b: f64, t: f64) -> f64 {
+    a + t * (b - a)
+}
 
 impl Expected {
     fn read(o: &Options, p: &DroneParams) -> Result<Self, String> {
@@ -79,42 +96,117 @@ impl Expected {
         let rows = flight["at_charge"].as_array();
         let rows = rows.ok_or_else(|| failed("at_charge absent".into()))?;
         // Une valeur absente devient NaN : jamais acceptée.
-        let row = |r: &Value| FIELDS.map(|name| r[name].as_f64().unwrap_or(f64::NAN));
-        Ok(Self(rows.iter().map(row).collect()))
-    }
-
-    /// Entre les deux charges qui l'entourent ; NaN hors du calcul.
-    fn at(&self, charge: f64) -> [f64; 6] {
-        let around = |w: &&[[f64; 6]]| (w[1][0]..=w[0][0]).contains(&charge);
-        self.0.windows(2).find(around).map_or([f64::NAN; 6], |w| {
-            let t = (charge - w[1][0]) / (w[0][0] - w[1][0]);
-            std::array::from_fn(|k| w[1][k] + t * (w[0][k] - w[1][k]))
+        let number = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+        let row = |r: &Value| {
+            std::array::from_fn(|k| match k.checked_sub(FIELDS.len()) {
+                None => number(&r[FIELDS[k]]),
+                Some(k) => number(&r[PER_ROTOR[k / 4]][k % 4]),
+            })
+        };
+        Ok(Self {
+            rows: rows.iter().map(row).collect(),
+            capacity_mah: number(&flight["capacity_mah"]),
         })
     }
-}
 
-/// Dans l'ordre de [`FIELDS`]. Tolérances et raisons : plans de l'atelier, tâche C3, puis B3
-/// pour la montée.
-fn compare(flown: [f64; 5], expected: [f64; 5]) -> [(&'static str, bool, String); 5] {
-    let rules = [
-        ("Commande de stationnaire", 100.0, "%", 0.10),
-        ("Régime à plein gaz", 1.0, "rad/s", 0.08),
-        ("Courant à plein gaz", 1.0, "A", 0.20),
-        ("Tension à plein gaz", 1.0, "V", 0.04),
-        ("Montée après 1 s de plein gaz", 1.0, "m/s", 0.15),
-    ];
-    std::array::from_fn(|k| {
-        let (name, factor, unit, tolerance) = rules[k];
-        let gap = flown[k] / expected[k] - 1.0;
-        let detail = format!(
-            "{:.1} {unit} pour {:.1} calculés, écart {:+.1} % ({:.0} % permis)",
-            flown[k] * factor,
-            expected[k] * factor,
-            gap * 100.0,
-            tolerance * 100.0
-        );
-        (name, gap.abs() < tolerance, detail)
-    })
+    /// Charge restante selon la capacité du rapport, pas celle de la fiche qui vole.
+    fn charge(&self, used_mah: f64) -> f64 {
+        1.0 - used_mah / self.capacity_mah
+    }
+
+    /// Ligne où la colonne `k`, qui décroît avec la charge, vaut `v` ; NaN hors du calcul.
+    fn at(&self, k: usize, v: f64) -> Row {
+        let around = |w: &&[Row]| (w[1][k]..=w[0][k]).contains(&v);
+        self.rows
+            .windows(2)
+            .find(around)
+            .map_or([f64::NAN; 16], |w| {
+                let t = (v - w[1][k]) / (w[0][k] - w[1][k]);
+                std::array::from_fn(|k| between(w[1][k], w[0][k], t))
+            })
+    }
+
+    /// Tolérances et raisons : plans de l'atelier, tâche C3 ; plan du serveur MCP, B3 pour la
+    /// montée, D pour la consommation, la capacité et chaque moteur.
+    fn compare(&self, flown: &Flown) -> [(&'static str, bool, String); 9] {
+        const VOLTAGE: usize = 3;
+        let (s, full) = (&flown.settled, &flown.full);
+        let hover_command = self.at(0, self.charge(flown.early_mah))[1];
+        let [_, _, hover_a, _, _, _, _, _, motors @ ..] = self.at(0, self.charge(s.used_mah));
+        let [_, _, _, _, omega, current, voltage, climb, ..] =
+            self.at(0, self.charge(full.used_mah));
+        // La tension donne la charge perdue ; les mAh pris donnent alors la capacité.
+        let lost = 1.0 - self.at(VOLTAGE, s.voltage_v)[0];
+        let capacity = s.used_mah / lost;
+        // Le moteur le plus loin du calcul. NaN passe devant tous les autres.
+        let worst = |flown: [f64; 4], expected: &[f64]| {
+            let pairs = flown.into_iter().zip(expected.iter().copied());
+            let gap = |(f, e): &(f64, f64)| (f / e - 1.0).abs();
+            let worst = pairs.max_by(|a, b| gap(a).total_cmp(&gap(b)));
+            worst.expect("quatre moteurs")
+        };
+        let (motor_omega, motor_omega_due) = worst(s.omega, &motors[..4]);
+        let (motor_command, motor_command_due) = worst(s.command, &motors[4..]);
+        [
+            (
+                "Commande de stationnaire",
+                flown.command,
+                hover_command,
+                "%",
+                0.10,
+            ),
+            (
+                "Consommation en stationnaire",
+                s.current_a,
+                hover_a,
+                "A",
+                0.10,
+            ),
+            (
+                "Capacité de la batterie",
+                capacity,
+                self.capacity_mah,
+                "mAh",
+                0.15,
+            ),
+            (
+                "Régime du moteur le plus loin du calcul",
+                motor_omega,
+                motor_omega_due,
+                "rad/s",
+                0.04,
+            ),
+            (
+                "Commande du moteur le plus loin du calcul",
+                motor_command,
+                motor_command_due,
+                "%",
+                0.08,
+            ),
+            ("Régime à plein gaz", full.omega, omega, "rad/s", 0.08),
+            ("Courant à plein gaz", full.current_a, current, "A", 0.20),
+            ("Tension à plein gaz", full.voltage_v, voltage, "V", 0.04),
+            (
+                "Montée après 1 s de plein gaz",
+                full.climb,
+                climb,
+                "m/s",
+                0.15,
+            ),
+        ]
+        .map(|(name, flown, expected, unit, tolerance)| {
+            let gap = flown / expected - 1.0;
+            let factor = if unit == "%" { 100.0 } else { 1.0 };
+            let detail = format!(
+                "{:.1} {unit} pour {:.1} calculés, écart {:+.1} % ({:.0} % permis)",
+                flown * factor,
+                expected * factor,
+                gap * 100.0,
+                tolerance * 100.0
+            );
+            (name, gap.abs() < tolerance, detail)
+        })
+    }
 }
 
 /// Même drone, batterie pleine à 25 % seulement : capacité × 0,25 et tension à vide
@@ -177,30 +269,100 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_gap_with_the_report_is_refused() {
-        let expected = [0.25, 2500.0, 100.0, 23.0, 40.0];
-        let judge = |scale: [f64; 5]| {
-            let flown = std::array::from_fn(|k| expected[k] * scale[k]);
-            compare(flown, expected).map(|(_, ok, _)| ok)
+    /// Batterie de 1000 mAh, 25 V pleine et 20 V vide ; moteurs tous différents.
+    fn expected() -> Expected {
+        let row = |charge: f64| {
+            let volt = 20.0 + 5.0 * charge;
+            [
+                charge,
+                0.25,
+                6.0,
+                volt,
+                2500.0,
+                100.0,
+                volt - 2.0,
+                40.0,
+                1000.0,
+                1050.0,
+                1100.0,
+                1150.0,
+                0.24,
+                0.25,
+                0.26,
+                0.27,
+            ]
         };
-        assert_eq!(judge([1.09, 0.93, 0.81, 0.97, 0.86]), [true; 5]);
-        assert_eq!(judge([1.11, 0.91, 0.79, 0.95, 0.84]), [false; 5]);
-        // Aucune mesure : jamais accepté.
-        assert_eq!(judge([f64::NAN; 5]), [false; 5]);
+        Expected {
+            rows: [1.0, 0.8, 0.5].map(row).into(),
+            capacity_mah: 1000.0,
+        }
+    }
+
+    /// Le vol que ce calcul attend, à 100 puis 120 mAh pris.
+    fn healthy() -> Flown {
+        Flown {
+            command: 0.25,
+            early_mah: 20.0,
+            settled: Settled {
+                omega: [1000.0, 1050.0, 1100.0, 1150.0],
+                command: [0.24, 0.25, 0.26, 0.27],
+                voltage_v: 24.5,
+                current_a: 6.0,
+                used_mah: 100.0,
+            },
+            full: Full {
+                omega: 2500.0,
+                current_a: 100.0,
+                voltage_v: 22.4,
+                climb: 40.0,
+                used_mah: 120.0,
+            },
+        }
+    }
+
+    fn judge(change: impl Fn(&mut Flown)) -> [bool; 9] {
+        let mut flown = healthy();
+        change(&mut flown);
+        expected().compare(&flown).map(|(_, ok, _)| ok)
+    }
+
+    #[test]
+    fn each_gap_with_the_report_is_refused() {
+        assert_eq!(judge(|_| ()), [true; 9]);
+        // Facteur accepté, puis refusé, pour chaque mesure dans l'ordre.
+        type Change = fn(&mut Flown, f64);
+        let cases: [(Change, f64, f64); 9] = [
+            (|f, k| f.command *= k, 1.09, 1.11),
+            (|f, k| f.settled.current_a *= k, 1.09, 1.11),
+            // Charge perdue multipliée par 1/k : 0,5 V de moins qu'à pleine charge.
+            (|f, k| f.settled.voltage_v = 25.0 - 0.5 / k, 0.87, 0.83),
+            (|f, k| f.settled.omega[2] *= k, 1.03, 1.05),
+            (|f, k| f.settled.command[1] *= k, 0.93, 0.91),
+            (|f, k| f.full.omega *= k, 0.93, 0.91),
+            (|f, k| f.full.current_a *= k, 0.81, 0.79),
+            (|f, k| f.full.voltage_v *= k, 0.97, 0.95),
+            (|f, k| f.full.climb *= k, 0.86, 0.84),
+        ];
+        for (k, (change, good, bad)) in cases.into_iter().enumerate() {
+            assert_eq!(judge(|f| change(f, good)), [true; 9], "mesure {k}");
+            let mut only = [true; 9];
+            only[k] = false;
+            assert_eq!(judge(|f| change(f, bad)), only, "mesure {k}");
+            // Aucune mesure : jamais accepté.
+            assert_eq!(judge(|f| change(f, f64::NAN)), only, "mesure {k}");
+        }
     }
 
     #[test]
     fn the_report_is_read_at_the_charge_left() {
-        let rows = [1.0, 0.8, 0.5].map(|c| [c, 1.0 - c, 0.0, 0.0, 20.0 + c, 0.0]);
-        let expected = Expected(rows.into());
+        let e = expected();
         for charge in [1.0, 0.87, 0.8, 0.6, 0.5] {
-            let row = expected.at(charge);
-            assert!((row[1] - (1.0 - charge)).abs() < 1e-12, "{row:?}");
-            assert!((row[4] - (20.0 + charge)).abs() < 1e-12, "{row:?}");
+            let row = e.at(0, charge);
+            assert!((row[3] - (20.0 + 5.0 * charge)).abs() < 1e-12, "{row:?}");
+            assert!((e.at(3, row[3])[0] - charge).abs() < 1e-12, "{row:?}");
         }
         // Hors du calcul : aucune valeur, donc rien d'accepté.
-        assert!(expected.at(0.4).iter().all(|v| v.is_nan()));
-        assert!(Expected(vec![]).at(1.0).iter().all(|v| v.is_nan()));
+        assert!(e.at(0, 0.4).iter().all(|v| v.is_nan()));
+        assert!(e.at(3, 25.1).iter().all(|v| v.is_nan()));
     }
 }
