@@ -762,7 +762,8 @@ void ADroneGameMode::StartPlay()
 	if (bWeather)
 	{
 		World->SpawnActor<ADroneWeather>()->Show(Weather, *Sun, bIndoors, Look.Haze);
-		if (!bIndoors)
+		// La météo est lue sans son monde : hors de la Terre, aucune eau ne tombe.
+		if (!bIndoors && !Other)
 		{
 			World->SpawnActor<ADroneFall>()->Show(Weather, Look.Haze, Sim->GetOptions().Rain);
 		}
