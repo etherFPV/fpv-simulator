@@ -42,6 +42,14 @@ impl Trunk {
         Some(Self { low, high, width })
     }
 
+    /// Ajoute la suite du tronc. Elle penche : l'arbre reste au pied de son tronc.
+    pub fn go_on(&mut self, top: &Self) {
+        let seen = |t: &Self| t.width * (t.high.z - t.low.z);
+        let whole = seen(self) + seen(top);
+        self.high.z = self.high.z.max(top.high.z);
+        self.width = whole / (self.high.z - self.low.z);
+    }
+
     /// Hauteurs d'arbre à garder derrière la forêt pour que le vent revienne.
     pub fn reach(&self) -> f64 {
         3.0 * RETURN * (self.high.z - self.low.z) + GAP_M

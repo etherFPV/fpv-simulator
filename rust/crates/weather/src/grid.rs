@@ -2,11 +2,17 @@
 use crate::forest::Trunk;
 use dscol::Scene;
 use glam::{DMat3, DQuat, DVec2, DVec3, dvec2, dvec3};
+use std::collections::HashMap;
+use std::ops::Range;
 
 /// Rayons par face de case, dans chaque sens.
 const RAYS: usize = 3;
-/// Bois, dans la table des matières des cartes : les troncs freinent autrement qu'un mur.
+/// Dans la table des matières des cartes. Bois : les troncs freinent autrement qu'un mur.
 const WOOD: u32 = 16;
+/// Suite d'un tronc : même effet que lui.
+const TREES: Range<u32> = 21..27;
+/// Un filet laisse passer la pluie, et le vent sans le freiner [supposé].
+const NET: u32 = 20;
 /// Plus bas, un objet ne fait pas de sillage utile à un drone [supposé].
 const LOWEST_BUILDING_M: f64 = 2.0;
 /// Une face plus fermée que cela appartient à un bâtiment [supposé].
@@ -75,14 +81,12 @@ pub(crate) struct Building {
     pub shut: f64,
 }
 
-/// Triangles du décor dans le monde : les murs et le sol, puis les troncs debout.
+/// Triangles du décor dans le monde : les murs et le sol, puis les arbres debout. Sans les filets.
 pub(crate) fn triangles(scene: &Scene, wind: DVec2) -> (Vec<Triangle>, Vec<Trunk>) {
-    let wood = |rank: u32| {
-        let found = scene.materials.get(rank as usize);
-        found.is_some_and(|m| m.id == WOOD)
-    };
-    let (mut all, mut trunks) = (Vec::new(), Vec::new());
-    let mut trunk = Vec::new();
+    let mut all = Vec::new();
+    // Un arbre est en un ou deux objets, au même endroit vu du ciel : son tronc et sa suite.
+    let (mut trunks, mut tops) = (Vec::new(), Vec::new());
+    let (mut trunk, mut top) = (Vec::new(), Vec::new());
     for i in &scene.instances {
         let mesh = &scene.meshes[i.mesh as usize];
         let [w, x, y, z] = i.rotation_wxyz;
@@ -92,13 +96,32 @@ pub(crate) fn triangles(scene: &Scene, wind: DVec2) -> (Vec<Triangle>, Vec<Trunk
             DVec3::from_array(i.position) + turn * (local * i.scale)
         };
         for (t, rank) in mesh.triangles.iter().zip(&mesh.triangle_materials) {
-            let part = if wood(*rank) { &mut trunk } else { &mut all };
+            let part = match scene.materials.get(*rank as usize).map(|m| m.id) {
+                Some(NET) => continue,
+                Some(WOOD) => &mut trunk,
+                Some(id) if TREES.contains(&id) => &mut top,
+                _ => &mut all,
+            };
             part.push(t.map(place));
         }
-        trunks.extend(Trunk::new(&trunk, wind));
-        trunk.clear();
+        let foot = [i.position[0], i.position[1]].map(f64::to_bits);
+        for (wood, found) in [(&mut trunk, &mut trunks), (&mut top, &mut tops)] {
+            found.extend(Trunk::new(wood, wind).map(|t| (foot, t)));
+            wood.clear();
+        }
     }
-    (all, trunks)
+    if tops.is_empty() {
+        return (all, trunks.into_iter().map(|(_, t)| t).collect());
+    }
+    let mut tops: HashMap<_, _> = tops.into_iter().collect();
+    let mut trees = Vec::new();
+    for (foot, mut trunk) in trunks {
+        if let Some(top) = tops.remove(&foot) {
+            trunk.go_on(&top);
+        }
+        trees.push(trunk);
+    }
+    (all, trees)
 }
 
 /// Boîte autour des triangles.

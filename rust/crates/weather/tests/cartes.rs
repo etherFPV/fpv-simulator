@@ -138,6 +138,7 @@ fn the_wind_never_jumps_on_the_maps() {
             "boucle-du-club",
             include_str!("../../../../maps/foret/boucle-du-club.json"),
         ),
+        ("club, hauts d'arbres durs", &solid_club()),
         ("maison", MAISON),
     ] {
         let (scene, walls) = decor(json);
@@ -188,6 +189,40 @@ fn no_wind_enters_the_closed_house() {
             let wind = map.at(*p);
             assert_eq!(wind, Some((DVec3::ZERO, DVec3::ZERO)), "{from}° {p:.2}");
         }
+    }
+}
+
+/// La carte du club, avec ses hauts d'arbres durs.
+fn solid_club() -> String {
+    let club = include_str!("../../../../maps/foret/boucle-du-club.json");
+    let open = "\"clear_trunk_m\": 7";
+    assert_eq!(club.matches(open).count(), 1);
+    club.replace(open, "\"clear_trunk_m\": 7, \"solid_branches\": \"trunk\"")
+}
+
+/// Les hauts d'arbres ne sont pas des murs : la forêt garde un vent de forêt, sans poche.
+#[test]
+fn solid_tops_do_not_wall_the_forest() {
+    let scene = decor(&solid_club()).0;
+    let scenario = windy(240.0);
+    let begin = std::time::Instant::now();
+    let map = WindMap::new(&scene, &scenario, 0.0, CELL_M).unwrap();
+    println!("{map:?} en {:.2?}", begin.elapsed());
+    let map = map.expect("une forêt");
+    let ahead = weather::wind_vector(1.0, 240.0);
+    for z in [2.0, 5.0, 9.0, 15.0] {
+        let points = (0..116).flat_map(|x| (0..76).map(move |y| (x, y)));
+        let speeds = points.map(|(x, y)| {
+            let p = dvec3(2.0 + f64::from(x), 2.0 + f64::from(y), z);
+            map.at(p).unwrap().0.dot(ahead)
+        });
+        let speeds: Vec<f64> = speeds.collect();
+        let least = speeds.iter().copied().fold(f64::INFINITY, f64::min);
+        let mean = speeds.iter().sum::<f64>() / speeds.len() as f64;
+        let free = (z / scenario.roughness_m).ln() / (10.0 / scenario.roughness_m).ln();
+        println!("{z} m : moyenne {mean:.2}, au moins {least:.2}, libre {free:.2}");
+        // Plancher de Lee et Black : 0,40 fois le vent au-dessus des arbres.
+        assert!(least > 0.35, "{z} m : {least:.2}");
     }
 }
 
