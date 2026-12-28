@@ -297,6 +297,11 @@ Dix duels moyens sur le bando, graines 1 à 10 :
   - Un tir manqué n'a pas d'événement : l'arc redescend, c'est tout. Faisceau, croix verte et phrase n'existent que pour une touche annoncée par Rust ; une touche subie montre un faisceau rouge et une flèche.
   - Baisser l'interrupteur après une chute demande le nouveau drone, comme dans les autres modes ; l'arbitre accepte ou non.
 - [x] Relecture de la 125 : à la fin du duel, l'adversaire et son Betaflight s'arrêtent, et les hélices du joueur redeviennent normales ; `relaunch` refusé pendant un duel ; duel fermé en cours de partie sans programme oublié.
+- [x] Relecture de 47ef435, chaque règle vue échouer :
+  - joueur ou ordinateur arrêté contre le décor, penché de plus de 25° (Betaflight refuse alors d'armer) : tombé après 3 s, même sans choc ; il repart comme après une chute ;
+  - le choc de l'ancien drone, tombé près du nouveau départ, n'est plus gardé par le nouveau ;
+  - toute fin de duel débride les hélices du joueur : gagné, refusé en pleine partie ou quitté ;
+  - la date de chaque silence de Betaflight est écrite dans le résultat, pour le joueur seul.
 - [ ] Caméra à l'inclinaison et au champ du drone, réglages du pilote ignorés pendant un duel (compilé, essayé) ; reste à mesurer : même valeur que l'arbitre, vérifiée par une image : la cible au centre est à 0,5° près sur l'axe.
 - [x] Compilé et essayé dans Unreal (essai `DroneUi.Duel`). Menu : niveau, cône, réglage des chocs (« Réaliste » par défaut). Raison claire si le duel est indisponible (autre carte, météo, drone). Revanche dans la pause, comme pour la course.
 - [ ] Sons créés pour le projet ou CC0, origine écrite.

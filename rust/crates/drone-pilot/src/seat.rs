@@ -29,8 +29,11 @@ const TOUCH_M: f64 = 0.15;
 const CLIMB_M: f64 = 2.5;
 /// Sur le dos et immobile pendant ce temps : il ne repartira pas seul.
 const FLIPPED_S: f64 = 1.0;
-/// Coincé contre le décor en voulant voler : l'ordinateur ne se pose jamais exprès [supposé].
+/// Coincé contre le décor, compté comme une chute : trop penché pour s'armer, ou, pour l'ordinateur qui
+/// ne se pose jamais exprès, sans pouvoir voler [supposé].
 const STUCK_S: f64 = 3.0;
+/// Betaflight refuse de s'armer plus penché que cela : `small_angle`, valeur d'usine.
+const ARM_DEG: f64 = 25.0;
 
 /// Ce que l'arbitre a besoin de savoir d'un drone, en plus de sa pose.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -66,6 +69,7 @@ impl Shape {
 pub struct Watcher {
     crashed: bool,
     flipped_s: Option<f64>,
+    tilted_s: Option<f64>,
 }
 
 impl Watcher {
@@ -83,14 +87,24 @@ impl Watcher {
         *self = Self::default();
     }
 
+    /// Arrêté contre le décor sans pouvoir repartir : une chute, même sans choc. `up` : hauteur de son
+    /// dessus, 1 à plat.
+    fn lies(&mut self, stopped: bool, up: f64, time_s: f64) {
+        let mut lasts = |since: &mut Option<f64>, there: bool, limit_s| {
+            *since = there.then(|| since.unwrap_or(time_s));
+            self.crashed |= since.is_some_and(|t| time_s - t > limit_s);
+        };
+        lasts(&mut self.flipped_s, stopped && up < 0.0, FLIPPED_S);
+        let leans = up < ARM_DEG.to_radians().cos();
+        lasts(&mut self.tilted_s, stopped && leans, STUCK_S);
+    }
+
     pub fn shape(&mut self, s: &Snapshot, world: &World) -> Shape {
         let now = &s.poses[HISTORY - 1];
         let speed_mps = now.velocity.length();
         let contact = !world.is_clear(now.position, TOUCH_M);
-        let flipped = contact && speed_mps < DOWN_MPS && (now.attitude * DVec3::Z).z < 0.0;
-        let since = flipped.then(|| self.flipped_s.unwrap_or(s.time_s));
-        self.flipped_s = since;
-        self.crashed |= since.is_some_and(|t| s.time_s - t > FLIPPED_S);
+        let stopped = contact && speed_mps < DOWN_MPS;
+        self.lies(stopped, (now.attitude * DVec3::Z).z, s.time_s);
         Shape {
             speed_mps,
             armed: s.fc.armed,
@@ -139,9 +153,9 @@ pub struct Seat {
     stage: Stage,
     /// Dernière fois où il volait librement, ou n'essayait pas.
     free_s: f64,
-    /// Chocs, avec leur vitesse, et silences de Betaflight.
+    /// Chocs, avec leur vitesse, et silences de Betaflight, avec leur date.
     pub shocks: Vec<f64>,
-    pub silences: u32,
+    pub silences_s: Vec<f64>,
 }
 
 impl Seat {
@@ -207,7 +221,7 @@ impl Seat {
             stage: Stage::Ground(0.0),
             free_s: 0.0,
             shocks: vec![],
-            silences: 0,
+            silences_s: vec![],
         })
     }
 
@@ -239,7 +253,9 @@ impl Seat {
                     self.watcher.shock(i.speed);
                     self.shocks.push(i.speed);
                 }
-                EventKind::Phase(Phase::Frozen) => self.silences += 1,
+                EventKind::Phase(Phase::Frozen) => {
+                    self.silences_s.push(e.step as f64 * 1e-3);
+                }
                 EventKind::Unstable(_)
                 | EventKind::Settings(_)
                 | EventKind::FlightControllerCrashed(_)
@@ -322,5 +338,34 @@ impl Seat {
     /// L'arbitre bride ou débride une hélice.
     pub fn laser(&mut self, rotor: u8, hits: u8) {
         self.session.set_laser(rotor, hits);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Penché contre un mur, arrêté là sans choc : tombé après trois secondes, pas avant. À plat, jamais.
+    #[test]
+    fn leaning_on_a_wall_without_a_shock_is_a_fall() {
+        let after = |lean_deg: f64, stopped: bool, seconds: f64| {
+            let mut w = Watcher::default();
+            for ms in 0..=(seconds * 1e3) as u32 {
+                w.lies(stopped, lean_deg.to_radians().cos(), f64::from(ms) * 1e-3);
+            }
+            w.crashed
+        };
+        assert!(!after(30.0, true, 2.9));
+        assert!(after(30.0, true, 3.1));
+        assert!(!after(20.0, true, 60.0), "posé : il peut s'armer");
+        assert!(!after(30.0, false, 60.0), "en vol");
+        assert!(after(170.0, true, 1.1), "sur le dos");
+
+        // Il s'est redressé entre-temps : le compte repart.
+        let mut w = Watcher::default();
+        for (time_s, up) in [(0.0, 0.8), (2.0, 1.0), (2.1, 0.8), (5.0, 0.8)] {
+            w.lies(true, up, time_s);
+        }
+        assert!(!w.crashed);
     }
 }

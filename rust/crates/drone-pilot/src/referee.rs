@@ -174,11 +174,17 @@ struct Bench {
     news: rtrb::Producer<DuelEvent>,
     seen: triple_buffer::Input<Seen>,
     shared: Arc<Shared>,
+    /// Fini, et les hélices du joueur déjà débridées.
+    freed: bool,
 }
 
 impl Umpire for Bench {
     fn step(&mut self, now: &Snapshot, out: &TickOutput, orders: &mut Orders) {
         if self.shared.stop.load(Relaxed) {
+            // Gagné, refusé ou quitté : le vol libre reprend avec un drone normal.
+            if !std::mem::replace(&mut self.freed, true) {
+                orders.extend((0..4).map(|rotor| SimCommand::Laser { rotor, hits: 0 }));
+            }
             return;
         }
         let before = std::mem::replace(&mut self.phase, now.phase);
@@ -277,12 +283,8 @@ impl Bench {
                 }));
             }
             DuelEvent::Respawn { start, .. } => self.tell(Told::Respawn(start)),
-            // Un point ne change rien aux drones.
-            DuelEvent::Idle { .. } => {}
-            // Le vol libre reprend avec un drone normal.
-            DuelEvent::End(_) => {
-                orders.extend((0..4).map(|rotor| SimCommand::Laser { rotor, hits: 0 }))
-            }
+            // Un point ne change rien aux drones ; la fin les débride au pas suivant.
+            DuelEvent::Idle { .. } | DuelEvent::End(_) => {}
         }
     }
 
@@ -447,6 +449,7 @@ impl Referee {
             news: news_tx,
             seen: seen_tx,
             shared,
+            freed: false,
         };
         if !session.set_umpire(Box::new(bench)) {
             referee.stop();

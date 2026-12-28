@@ -440,7 +440,8 @@ impl Seat {
                 if *ready == 0 {
                     *sent += 1;
                     let away = d.position.distance(starts[*start].ground) > AT_START_M;
-                    if !d.ready || away && *sent <= LATE {
+                    // Le choc d'avant se voit encore : c'est l'ancien drone, même tombé près d'ici.
+                    if !d.ready || (away || d.crashed) && *sent <= LATE {
                         return None;
                     }
                     (self.free_steps, self.crashed) = (0, false);

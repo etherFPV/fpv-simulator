@@ -229,6 +229,28 @@ fn an_old_state_does_not_spend_the_shelter() {
     assert!(!m.duel.view().seats[1].protected);
 }
 
+/// Tombé à côté de son nouveau départ, vu encore un instant avec son choc : le nouveau drone n'en garde
+/// rien, et se pose au stand sans être dit tombé.
+#[test]
+fn the_crash_of_the_old_drone_is_not_kept() {
+    let mut m = Match::flying(1);
+    m.crash(1);
+    let next = m.duel.mode().starts[1].ground;
+    m.put(1, next);
+    m.drones[1].crashed = true;
+    assert!(m.duel.ask(1));
+    m.run(5_000 + 14);
+    m.drones[1].crashed = false;
+    m.fly(1);
+    m.run(3_000);
+    let seat = |m: &Match| m.duel.view().seats[1];
+    assert!(!seat(&m).protected);
+    let d = &mut m.drones[1];
+    (d.contact, d.speed_mps) = (true, 0.0);
+    m.run(2_000);
+    assert!(!seat(&m).fallen);
+}
+
 /// L'adversaire est lancé en retard : à sa première pose, l'autre vole déjà loin de son départ.
 #[test]
 fn a_drone_first_seen_far_from_its_start_still_plays() {

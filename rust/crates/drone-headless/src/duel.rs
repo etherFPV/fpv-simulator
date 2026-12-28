@@ -181,8 +181,9 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
         "  Points d'inactivité : {} à {}",
         view.seats[PLAYER].idle_points, view.seats[RIVAL].idle_points
     );
-    if seat.silences > 0 {
-        println!("  Silences de Betaflight : {}", seat.silences);
+    if !seat.silences_s.is_empty() {
+        let (count, dates) = (seat.silences_s.len(), &seat.silences_s);
+        println!("  Silences de Betaflight : {count}, à {dates:.1?} s");
     }
     let [a, b] = [PLAYER, RIVAL].map(|k| view.seats[k].score);
     match end {

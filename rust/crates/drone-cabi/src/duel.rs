@@ -65,7 +65,8 @@ impl Match {
     /// Le joueur demande à repartir. Refusé tant qu'il n'est pas tombé.
     pub fn ask(&mut self) -> Result<(), Failure> {
         if !self.referee.view().seats[PLAYER].fallen {
-            let why = "En duel, on ne repart qu'après une chute, drone arrêté";
+            let why =
+                "En duel, on ne repart qu'après une chute, drone arrêté, ou coincé trois secondes";
             return Err(Failure::State(why));
         }
         self.referee.ask();
