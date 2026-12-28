@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Vols scriptés avec le vrai Betaflight, tous en même temps, chacun dans son réseau isolé.
 # Usage : scripts/vols.sh [programme drone-headless]
+# Code 3 : seuls des silences de Betaflight ont échoué ; à refaire au calme, ce n'est pas une réussite.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PROGRAMME="${1:-rust/target/release/drone-headless}"
@@ -70,12 +71,18 @@ lancer pannes pannes & PID[pannes]=$!
 for i in 0 1 2 3 4; do
   lancer "reapparitions-$i" reapparitions --serie "$i" & PID[reapparitions-$i]=$!
 done
+# Vrai si le vol n'a raté que la règle des silences, sensible à la charge de la machine.
+silence_seul() {
+  local rates
+  rates="$(grep -aE '^ *✘' "$1" || true)"
+  [ -n "$rates" ] && ! grep -qv '✘ Silences' <<<"$rates"
+}
 ECHEC=0
 for nom in "${!PID[@]}"; do
   if wait "${PID[$nom]}"; then
     echo "✔ $nom : $(tail -1 "$DOSSIER/$nom.txt")"
   else
-    ECHEC=1
+    if [ "$ECHEC" != 1 ] && silence_seul "$DOSSIER/$nom.txt"; then ECHEC=3; else ECHEC=1; fi
     echo "✘ $nom" && cat "$DOSSIER/$nom.txt"
   fi
 done

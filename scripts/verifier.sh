@@ -20,6 +20,7 @@ if ! command -v cargo-nextest >/dev/null; then
   export VERIFIER_NIX=1
   exec nix-shell --run "scripts/verifier.sh $NIVEAU"
 fi
+source scripts/charge.sh
 mkdir -p travail
 CSV=travail/mesures.csv
 CSV="$PWD/$CSV"
@@ -37,7 +38,7 @@ etape() {
   shift
   "$@" 8>&- 9>&- || code=$?
   # 3 veut dire « non mesurable » : réservé aux mesures.
-  case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence) ;; 3:*) code=1 ;; esac
+  case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence | 3:vols) ;; 3:*) code=1 ;; esac
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
   case "$code" in
     0) noter "$nom" "$((SECONDS - t))" ok ;;
@@ -104,6 +105,7 @@ for m in rust; do
   fi
   if [ "$NIVEAU" = complet ]; then
     verrou -s || { echo "Une mesure bloque les contrôles depuis 5 min" >&2; exit 1; }
+    AVANT="$(compter)"
     # Ensemble : ces essais attendent surtout Betaflight, qui tourne en temps réel.
     etape vols "$OLDPWD/scripts/vols.sh" "$BINAIRES/drone-headless" &
     VOLS=$!
@@ -112,8 +114,17 @@ for m in rust; do
     etape sitl env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$OLDPWD/scripts/isoler.sh" \
       cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only \
       -E 'not binary_id(dscol::cost)'
-    wait "$VOLS"
     wait "$API"
+    CODE=0
+    wait "$VOLS" || CODE=$?
+    AUTRES="$(autres "$AVANT" "$(compter)")"
+    # Un silence de Betaflight sur une machine chargée ne prouve rien : seuls, les vols décident.
+    if [ "$CODE" = 3 ] && trop "$AUTRES" && verrou -x; then
+      echo "Silence de Betaflight, $AUTRES cœurs pris par d'autres programmes : vols refaits seuls"
+      CODE=0
+      etape vols-seuls env VERROU_TENU=1 "$OLDPWD/scripts/mesurer.sh" "$OLDPWD/scripts/vols.sh" "$BINAIRES/drone-headless" || CODE=$?
+    fi
+    [ "$CODE" = 0 ] || exit 1
   fi
   popd >/dev/null
 done
