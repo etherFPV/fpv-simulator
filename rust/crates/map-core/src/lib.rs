@@ -8,6 +8,7 @@ mod bando;
 mod build;
 mod cable;
 mod check;
+pub mod curve;
 mod document;
 mod edit;
 mod entries;
