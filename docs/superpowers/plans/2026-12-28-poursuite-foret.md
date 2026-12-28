@@ -132,9 +132,20 @@ Cause : à 14 m/s, le tour de l'expert prend le temps prévu par le tracé en fo
 
 **Changement 2, départ, écrit avant de revoler** : le drone de tête part à la ligne, 2 m après la place de départ, ou après 10 s (lot T). Le retard du joueur ne coûte donc plus rien. Le pilote d'essai peut aussi dépasser de 10 % la vitesse du tracé pour se rattraper [supposé], la même valeur aux trois niveaux : à 100 %, il ne pouvait que perdre du terrain sur l'expert. Critères inchangés : facile, 18 victoires sur 20 au moins ; expert, moins souvent gagné que le facile, et au moins une fois sur chaque carte. Chaque partie est aussi rejouée depuis son journal : mêmes événements, aux mêmes pas, même résultat.
 
-**Mesuré avec le changement 2** : expert gagné 20 fois sur 20 au bando, écart de 11,6 m au pire neuf fois sur dix. Critère **manqué** : toute la difficulté venait bien du retard au départ. Série de la forêt arrêtée, le critère étant déjà manqué.
+**Mesuré avec le changement 2** : expert gagné 20 fois sur 20 sur les deux cartes (une partie de la forêt avec un silence de Betaflight, sans valeur). Critère **manqué** : la difficulté venait du retard au départ, et de la pointe du pilote.
 
 **Changement 3, vitesse, écrit avant de revoler** : en expert, le drone de tête peut dépasser de 10 % la plus grande vitesse du tracé, 25 m/s au plus : 16,5 m/s au bando, 15,4 m/s en forêt. C'est la pointe du pilote d'essai : ce qu'il perd dans un virage trop large, il ne le regagne pas en ligne droite. Les virages restent à 70 % de la limite de 5 g. Facile et normal inchangés, mêmes critères.
+
+**Mesuré avec le changement 3** (20 parties par case, chacune rejouée à l'identique depuis son journal) :
+
+| Victoires | Facile | Normal | Expert |
+|---|---|---|---|
+| Bando | 20 | 20 | 10 |
+| Forêt | 20 | 20 | 12, dont 4 parties perdues par chute |
+
+Critère **tenu** sur les deux cartes. Le retard au départ ne décide plus : les dix graines les plus rapides et les dix plus lentes gagnent autant (5 et 5, puis 6 et 6). En forêt, 3 parties expert et 4 faciles ont eu un silence de Betaflight, sur machine chargée : sans valeur seules ; sans elles, l'expert gagne 11 fois sur 17.
+
+**Contrôle des graines corrigé** : il comparait un résumé arrondi à 10 cm, et disait « pareilles » des parties faciles qui diffèrent. Il compare maintenant la marge à chaque portique, au centimètre. Contre-épreuve : quatre vols de même graine donnent la même signature. Seuil inchangé, la moitié au moins : 14 à 20 parties différentes sur 20.
 
 **La difficulté pour une personne n'est pas établie.** Ces victoires sont celles d'un pilote automatique aux fautes supposées : elles classent les niveaux entre eux, rien de plus. Seules les parties du lot F le diront.
 
