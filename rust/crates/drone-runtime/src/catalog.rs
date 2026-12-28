@@ -60,7 +60,7 @@ const MODE: &str = "mode";
 const LESSON: &str = "lesson";
 const WORLD: &str = "world";
 /// Ambiances que le jeu sait montrer.
-const LOOKS: [&str; 3] = ["clear", "overcast", "evening"];
+const LOOKS: [&str; 4] = ["clear", "overcast", "evening", "night"];
 /// Dans l'ordre alphabétique.
 const DRONE_FILES: [&str; 2] = ["betaflight.txt", "physics.toml"];
 
@@ -583,6 +583,20 @@ impl ContentCatalog {
         let map_hash = map_format::tagged(&package.map_hash);
         Trace::from_json(&self.read(&full)?, &map_hash, &drone.physics_hash())
             .map_err(|e| refused(id, e))
+    }
+
+    /// Vrai si le manifeste cite un tracé de cette carte pour ce drone. Ne lit aucun fichier :
+    /// [`Self::trace`] contrôle le tracé au départ.
+    pub fn lists_trace(&self, id: &ContentId, drone: &ContentId) -> bool {
+        let Ok(path) = self.find(id, MAP) else {
+            return false;
+        };
+        let Some(stem) = path.strip_suffix(".dsmap") else {
+            return false;
+        };
+        let (folder, version) = stem.rsplit_once('/').unwrap_or(("", stem));
+        let name = Trace::file_name(version, drone);
+        self.files.contains_key(&format!("{folder}/{name}"))
     }
 
     pub fn weather(&self, id: &ContentId) -> Result<Scenario, CatalogError> {

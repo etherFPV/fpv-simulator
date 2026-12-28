@@ -4,6 +4,7 @@
 #include "DroneSimControls.h"
 #include "DroneSimTuner.h"
 #include "DroneUiPrefs.h"
+#include "DroneUiSimExtensions.h"
 #include "DroneUiStyle.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -11,6 +12,7 @@
 #include "Widgets/SWidget.h"
 
 static const TCHAR* const TimeTrialId = TEXT("etherfpv.base/contre-la-montre");
+static const TCHAR* const VersusId = TEXT("etherfpv.base/course-ordinateur");
 static const TCHAR* const FreeId = TEXT("etherfpv.base/vol-libre");
 static const TCHAR* const CalmId = TEXT("etherfpv.base/calme");
 
@@ -30,7 +32,8 @@ void FDroneUiSimBackend::ReadContents()
 	SimMaps.Reset();
 	SimDrones.Reset();
 	SimWeathers.Reset();
-	bTimeTrial = false;
+	SimWorlds.Reset();
+	bTimeTrial = bVersus = false;
 	for (const FDroneContent& One : Sim.GetContents())
 	{
 		auto Fill = [&](FDroneUiContent& Out)
@@ -41,6 +44,7 @@ void FDroneUiSimBackend::ReadContents()
 			Out.Version = One.Version;
 			Out.State = One.State == EDroneContentState::Available ? EDroneUiContent::Available : One.State == EDroneContentState::Missing ? EDroneUiContent::Missing : EDroneUiContent::Refused;
 			Out.Problem = One.Problem;
+			Out.bCommunity = One.bCommunity;
 		};
 		if (One.Kind == TEXT("map"))
 		{
@@ -55,6 +59,7 @@ void FDroneUiSimBackend::ReadContents()
 			FDroneUiDrone& Drone = SimDrones.AddDefaulted_GetRef();
 			Fill(Drone);
 			Drone.bCalibrated = One.bCalibrated;
+			Drone.EarthProblem = One.EarthProblem;
 		}
 		else if (One.Kind == TEXT("weather"))
 		{
@@ -65,17 +70,65 @@ void FDroneUiSimBackend::ReadContents()
 			Weather.Visibility = One.Visibility;
 			Weather.Density = One.Density;
 			Weather.bOwnSky = One.bOwnSky;
+			Weather.Fall = One.Precipitation == 1 ? FDroneUiWeather::EFall::Rain : One.Precipitation == 2 ? FDroneUiWeather::EFall::Snow : FDroneUiWeather::EFall::None;
+			Weather.FallRate = One.PrecipitationRate;
+		}
+		else if (One.Kind == TEXT("world"))
+		{
+			FDroneUiWorld& World = SimWorlds.AddDefaulted_GetRef();
+			Fill(World);
+			World.Drone = One.World.Drone;
+			World.AboutFr = One.World.AboutFr;
+			World.AboutEn = One.World.AboutEn;
+			World.Gravity = One.World.Gravity;
+			World.WindMax = One.World.WindMax;
+			World.bAir = One.World.Density > 0;
 		}
 		else if (One.Kind == TEXT("mode") && One.Id == TimeTrialId)
 		{
 			bTimeTrial = One.State == EDroneContentState::Available;
 		}
+		else if (One.Kind == TEXT("mode") && One.Id == VersusId)
+		{
+			bVersus = One.State == EDroneContentState::Available && Sim.HasRivals();
+		}
 	}
+}
+
+TSharedPtr<IDroneUiExtensions> FDroneUiSimBackend::Extensions()
+{
+	if (!Library)
+	{
+		// Le modèle garde cette page et ce pont ensemble : `this` vit au moins aussi longtemps qu'elle.
+		Library = MakeShared<FDroneUiSimExtensions>(Sim.GetPlayerFolder(), [this] { return Owner == EOwner::Menu && !bStarting; }, [this]
+			{
+				if (!Sim.ReopenContents())
+				{
+					return false;
+				}
+				ReadContents();
+				return true;
+			});
+	}
+	return Library;
 }
 
 static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)
 {
-	return { Choice.Drone, Choice.Map, Choice.Weather, Choice.Mode == EDroneUiMode::TimeTrial ? TimeTrialId : FreeId, (int32)Choice.Damage };
+	FDroneFlightChoice Out{ Choice.Drone, Choice.Map, Choice.Weather, Choice.Mode == EDroneUiMode::TimeTrial ? TimeTrialId : FreeId, (int32)Choice.Damage };
+	if (Choice.Mode == EDroneUiMode::Versus)
+	{
+		Out.Mode = VersusId;
+		Out.Rivals = Choice.Rivals;
+		Out.Level = Choice.Level;
+	}
+	Out.World = Choice.World;
+	return Out;
+}
+
+bool FDroneUiSimBackend::RivalsFly(const FString& Map, const FString& Drone) const
+{
+	return Sim.RivalsFly(Map, Drone);
 }
 
 FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
@@ -100,13 +153,26 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Free };
 	}
+	// Une course n'a pas de record : la même lecture ne sert qu'au vent des murs.
+	FDroneUiChoice Asked = Choice;
+	if (Choice.Mode == EDroneUiMode::Versus)
+	{
+		Asked.Mode = EDroneUiMode::TimeTrial;
+	}
 	// Nul tant que la carte et les records se lisent : le menu redemande à chaque image.
-	const FDroneRecords* Found = Sim.ReadRecords(ForSim(Choice));
+	const FDroneRecords* Found = Sim.ReadRecords(ForSim(Asked));
 	using EWalls = FDroneUiVerdict::EWalls;
 	const EWalls Walls = !bWindy ? EWalls::Hidden : !Found ? EWalls::Reading : Found->bWallWind ? EWalls::Felt : Found->Error.IsEmpty() ? EWalls::Open : EWalls::Hidden;
 	if (bFree)
 	{
 		FDroneUiVerdict Out{ EKind::Free };
+		Out.Walls = Walls;
+		return Out;
+	}
+	if (Choice.Mode == EDroneUiMode::Versus)
+	{
+		// Le menu refuse lui-même les cartes sans tracé, donc sans parcours, et nomme les autres.
+		FDroneUiVerdict Out{ EKind::Versus };
 		Out.Walls = Walls;
 		return Out;
 	}

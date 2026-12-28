@@ -34,6 +34,8 @@ public:
 
 private:
 	void Rebuild();
+	/** Met `Content`, de 1920 × 1080, à la taille de la fenêtre. */
+	void Show(const TSharedRef<SWidget>& Content, bool bPause);
 	const FDroneUiTheme& Colors() const;
 	/** Clic sur un élément : bouton gauche seulement. */
 	FReply Press(const FPointerEvent& Event, bool bDouble, TFunctionRef<void()> Action);

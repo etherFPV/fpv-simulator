@@ -1,6 +1,6 @@
 //! Règles de jeu branchées sur la simulation, de la même façon en vol et au rejeu. Elles lisent
 //! [`Sim`] sans jamais y écrire.
-use crate::{Phase, Pose, Sim, SimCommand, TickOutput};
+use crate::{Phase, Pose, Sim, SimCommand, TickOutput, environment};
 use content_id::ContentId;
 use drone_core::{Environment, contact_points};
 use drone_course::Course;
@@ -11,16 +11,25 @@ use drone_rules::{
 };
 use glam::DVec3;
 use std::sync::Arc;
-use weather::Scenario;
+use weather::{Planet, Scenario};
 
 /// Seule météo classée, comparée par son contenu : même vol que sans météo, vent compris.
 const CALM: &str = include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml");
 
 /// `params_blake3` des drones livrés avec le jeu, seuls classés. Un essai les compare au catalogue.
-const DRONES: [&str; 3] = [
+const DRONES: [&str; 4] = [
     "637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8",
     "84cddb45825ad8ca35d422ad2f72505ee04355d50efa4f1b1da13009a9ac7021",
     "27ab4259d38dc6b3475008cccbb59e6cc15bc9f29d4469f5199731881f22f7bb",
+    "ac55c0e520b07ea021eaf1decdfb024a547aeade6b612d5d3380dd323e56c43a",
+];
+
+const BASE: &str = "etherfpv.base";
+/// Mondes livrés avec le jeu, classés chacun avec le drone qu'il impose.
+const WORLDS: [&str; 3] = [
+    include_str!("../../../../extensions/etherfpv.base/data/worlds/mars.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/worlds/titan.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/worlds/lune.toml"),
 ];
 
 /// Ce qui se joue.
@@ -82,6 +91,21 @@ pub(crate) fn calm() -> Option<Scenario> {
     Scenario::from_toml(CALM).ok()
 }
 
+fn worlds(p: &DroneParams) -> Vec<Environment> {
+    let of = |text: &&str| {
+        let planet = Planet::from_toml(text).ok()?;
+        let drone = ContentId::resolve(&planet.drone, BASE).ok()?;
+        (drone.as_str() == p.identity.drone_id)
+            .then(|| environment(Some(&planet), p).ok())
+            .flatten()
+    };
+    let shipped = WORLDS.iter().filter_map(of);
+    [Environment::default()]
+        .into_iter()
+        .chain(shipped)
+        .collect()
+}
+
 /// Ce que les règles savent du drone.
 pub fn body(p: &DroneParams) -> Body {
     Body {
@@ -111,6 +135,8 @@ pub(crate) struct Referee {
     calm: Option<Scenario>,
     /// Le drone est livré avec le jeu.
     shipped: bool,
+    /// La Terre, et les mondes livrés qui imposent ce drone.
+    worlds: Vec<Environment>,
 }
 
 impl Referee {
@@ -127,6 +153,7 @@ impl Referee {
             game,
             calm: calm(),
             shipped: DRONES.contains(&&*p.physics_hash()),
+            worlds: worlds(p),
         };
         referee.judge(sim);
         Ok(referee)
@@ -181,7 +208,7 @@ impl Referee {
         if wind != DVec3::ZERO || scenario.is_some_and(|s| Some(s) != self.calm.as_ref()) {
             all |= Reasons::WEATHER;
         }
-        if *env != Environment::default() {
+        if !self.worlds.contains(env) {
             all |= Reasons::WORLD;
         }
         if !self.shipped {
@@ -987,7 +1014,35 @@ last = 1
             assert_eq!(at_start(&sim(&mine)), Reasons::PHYSICS, "{}", e.id);
             count += 1;
         }
-        assert_eq!(count, 3);
+        assert_eq!(count, 4);
+    }
+
+    /// Chaque monde livré classe son drone, et lui seul ; retouché, plus rien n'y est classé.
+    #[test]
+    fn a_shipped_world_is_ranked_with_its_own_drone() {
+        const DRONES: [&str; 2] = [
+            include_str!("../../../../extensions/etherfpv.base/data/drones/mars-5kg/physics.toml"),
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"),
+        ];
+        const OTHER: &str = include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml"
+        );
+        for (text, own, other) in [
+            (WORLDS[0], DRONES[0], DRONES[1]),
+            (WORLDS[1], DRONES[1], OTHER),
+            (WORLDS[2], DRONES[1], OTHER),
+        ] {
+            let planet = Planet::from_toml(text).unwrap();
+            let reasons = |drone: &str, gravity: f64| {
+                let p = DroneParams::from_toml(drone).unwrap();
+                let mut env = environment(Some(&planet), &p).unwrap();
+                env.gravity += gravity;
+                at_start(&still_sim(drone, env, DVec3::ZERO))
+            };
+            assert_eq!(reasons(own, 0.0), Reasons::default(), "{}", planet.id);
+            assert_eq!(reasons(own, 0.01), Reasons::WORLD, "{}", planet.id);
+            assert_eq!(reasons(other, 0.0), Reasons::WORLD, "{}", planet.id);
+        }
     }
 
     #[test]

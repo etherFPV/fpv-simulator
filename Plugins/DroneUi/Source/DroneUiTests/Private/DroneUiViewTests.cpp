@@ -73,7 +73,7 @@ static TArray<FDroneUiCase> Cases()
 		Out.Add({ FString::Printf(TEXT("accueil-%d"), i), Path, i % 2 ? EDroneUiDevice::None : EDroneUiDevice::Radio });
 		Path.Add(Down);
 	}
-	Out.Add({ TEXT("accueil-absent"), { Down, Accept }, EDroneUiDevice::Gamepad, false, EDroneUiInput::Gamepad });
+	Out.Add({ TEXT("accueil-absent"), { Down, Down, Accept }, EDroneUiDevice::Gamepad, false, EDroneUiInput::Gamepad });
 	Path = { Accept };
 	for (int32 i = 0; i < 8; ++i)
 	{
@@ -96,6 +96,11 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("vol-sans-portique"), { Accept, Down, Down, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps[0].Gates.Reset(); } });
 	Out.Add({ TEXT("vol-ancien-record"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBest.Reset(); F.bFakeOtherMap = true; } });
 	Out.Add({ TEXT("vol-vent"), { Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio });
+	const auto Worlds = [](FDroneUiFakeBackend& F) { DroneUiAddWorlds(F); };
+	Out.Add({ TEXT("vol-mars"), { Accept, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("vol-mars-vent"), { Accept, Right, Down, Down, Right, Down, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("vol-lune"), { Accept, Right, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("accueil-mars"), { Accept, Right, Back }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
 	Out.Add({ TEXT("vol-vent-calcul"), { Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, [](FDroneUiFakeBackend& F) { F.FakeWalls = FDroneUiVerdict::EWalls::Reading; } });
 	Out.Add({ TEXT("vol-sans-carte"), { Accept, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps.Reset(); } });
 	// Ce que montre le vrai catalogue, avec les mentions les plus longues.
@@ -115,6 +120,8 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeWeathers.RemoveAt(0);
 		F.FakeWeathers[0].Visibility = 1500;
 		F.FakeWeathers[0].Density = 1.314;
+		F.FakeWeathers[0].Fall = FDroneUiWeather::EFall::Snow;
+		F.FakeWeathers[0].FallRate = 20;
 	};
 	Out.Add({ TEXT("catalogue-accueil"), {}, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
 	Out.Add({ TEXT("catalogue-carte"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
@@ -124,6 +131,26 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("reglages"), { Down, Down, Down, Down, Accept } });
 	Out.Add({ TEXT("reglages-change"), { Down, Down, Down, Down, Accept, Down, Accept } });
 	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
+	Out.Add({ TEXT("pause-prereglage"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = F.bSettingsKept = true; } });
+	// Les plus longs états d'une leçon : deux appareils, puis tout ce qu'un conseil peut dire.
+	const auto Tried = [](FDroneUiFakeBackend& F)
+	{
+		F.FakeLessons[0].Radio = { 1, 5, 12, false };
+		F.FakeLessons[0].Gamepad = { 2, 5, 9, false };
+		F.FakeLessons[0].Note = TEXT("Progression abîmée : les essais lisibles ont été gardés, les autres sont perdus");
+		F.FakeLessons[3].Problem = TEXT("data/lessons/lecon-4.toml manque");
+	};
+	Out.Add({ TEXT("lecons"), { Down, Accept } });
+	Out.Add({ TEXT("lecons-avant"), { Down, Accept, Down } });
+	Out.Add({ TEXT("lecons-essais"), { Down, Accept }, EDroneUiDevice::Radio, false, Radio, Tried });
+	Out.Add({ TEXT("lecons-refusee"), { Down, Accept, Down, Down, Down }, EDroneUiDevice::Radio, false, Radio, Tried });
+	Out.Add({ TEXT("lecons-lecture"), { Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bLessonsRead = false; } });
+	Out.Add({ TEXT("lecons-chargement"), { Down, Accept, Accept } });
+	Out.Add({ TEXT("lecons-pause"), { Down, Accept, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
+	Out.Add({ TEXT("lecons-conseil"), { Down, Accept, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F)
+		{
+			F.bFlies = F.bAskPause = F.bTries = true;
+		} });
 	// Les gestes d'une radio sont pour l'étalonnage : ces écrans se parcourent au clavier.
 	const auto Keys = EDroneUiInput::Keyboard;
 	const TArray<EDroneUiAction> Settings = { Down, Down, Down, Down, Accept, Down, Down };
@@ -517,7 +544,7 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	// Les écrans des réglages, par leur nom dans Cases().
 	for (const FDroneUiCase& Case : Cases())
 	{
-		static const TCHAR* Wanted[] = { TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0") };
+		static const TCHAR* Wanted[] = { TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0") };
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });

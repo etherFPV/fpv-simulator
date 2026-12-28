@@ -484,7 +484,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let base = root.join("../../../extensions/etherfpv.base/data");
         let mut o = options(std::iter::empty()).unwrap();
-        o.world = Some(root.join("essais/titan.toml"));
+        o.world = Some(base.join("worlds/titan.toml"));
         o.weather = Some(base.join("weather/rafales.toml"));
         o.drone = base.join("drones/5inch-6s/physics.toml");
         o.settings = base.join("drones/5inch-6s/betaflight.txt");

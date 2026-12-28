@@ -20,6 +20,7 @@ fn setup(wind_mps: f64, gust_mps: f64, seed: u64) -> Setup {
             air: None,
             visibility_m: 20_000.0,
             cloud_cover: None,
+            precipitation: None,
         },
         seed,
         shelter: 0.0,

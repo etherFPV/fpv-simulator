@@ -682,7 +682,7 @@ fn a_weather_is_one_file_with_its_own_name() {
 /// Un monde : un fichier, qui porte le nom du contenu.
 #[test]
 fn a_world_is_one_file_named_like_its_content() {
-    const MARS: &str = include_str!("../../drone-headless/essais/mars.toml");
+    const MARS: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/mars.toml");
     let f = Folder::new("monde");
     let entry = "[[content]]\nkind = \"world\"\nid = \"rouge\"\n\
         title = { fr = \"Rouge\", en = \"Red\" }\npath = \"data/worlds/rouge.toml\"\n\n[[file]]";
@@ -755,6 +755,8 @@ fn base_is_intact() {
                 let scenario = base.weather(&e.id).unwrap();
                 blake3::hash(scenario.to_toml().as_bytes()).to_string()
             }
+            // Son empreinte vient du milieu, qui dépend aussi du drone.
+            "world" => base.world(&e.id).unwrap().drone,
             _ => blake3::Hash::from_bytes(base.map(&e.id).unwrap().map_hash).to_string(),
         };
         (e.id.name(), e.kind, &*e.title.fr, &*e.title.en, print)
@@ -789,6 +791,12 @@ fn base_is_intact() {
             "00930f83ce7bd276bb0bb0744e414466f5f3625969867af21958b89a856b4453"),
         ("canicule", "weather", "Canicule", "Heatwave",
             "d201d88d376c3ed57ac56e3500ca393f7ff6cdbe0287a6939e983093d24cf195"),
+        ("pluie", "weather", "Pluie", "Rain",
+            "e42bf6e00b7cdae8ba3041f8533e8bf46608bf46738688f54f58e47df6be9820"),
+        ("averse", "weather", "Averse", "Downpour",
+            "1ec8d3289f8d575ecc99de234794d92ab2dd21a9f150312266ac4d88d214d82b"),
+        ("neige", "weather", "Neige", "Snow",
+            "4ae848aa5aedd2cda1ffe698feaf5adb083db621ece682eb6c81fc056032bd3f"),
         ("contre-la-montre", "mode", "Contre-la-montre", "Time trial",
             "2a25bd653dab33cd3551e911d60af6bde7f86f5110d8341e433d98fa5b50163a"),
         ("course-ordinateur", "mode", "Course contre l'ordinateur", "Race against the computer",
@@ -807,11 +815,40 @@ fn base_is_intact() {
             "0fd1847be2db4ed8b970dc9bcd349a21e9fb2131b6b8f81827af38531ba6ec7f"),
         ("lecon-5", "lesson", "Leçon 5 : portiques larges", "Lesson 5: wide gates",
             "884e62ff2f3c2778f18d9866530f749e893587816b4bed083b1657e5972c1d34"),
+        ("mars-5kg", "drone", "Drone martien 5 kg", "5 kg Mars drone",
+            "ac55c0e520b07ea021eaf1decdfb024a547aeade6b612d5d3380dd323e56c43a"),
+        ("mars", "world", "Mars", "Mars", "mars-5kg"),
+        ("titan", "world", "Titan", "Titan", "5inch-6s"),
+        ("lune", "world", "Lune", "Moon", "5inch-6s"),
         ("maison", "map", "Maison", "House",
             "c776b4a3a9877ea03156fe3a8ac84a06a768bf17ab553f8efbbd78244d3a3102"),
     ]
     .map(|(name, kind, fr, en, print)| (name, kind, fr, en, print.to_owned()));
     assert_eq!(seen, expected);
+}
+
+/// Un monde livré vole avec le drone qu'il impose : présent, et fait pour cet air.
+#[test]
+fn each_shipped_world_flies_its_own_drone() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+    let base = ContentCatalog::open(&dir).unwrap();
+    let id = |name: &str| ContentId::resolve(name, "etherfpv.base").unwrap();
+    for (world, thrust) in [("mars", true), ("titan", true), ("lune", false)] {
+        let planet = base.world(&id(world)).unwrap();
+        let drone = base.drone(&id(&planet.drone)).unwrap().params;
+        let env = drone_runtime::environment(Some(&planet), &drone).unwrap();
+        assert_eq!(
+            env.thin_air_factor == 1.0 && env.rho > 0.0,
+            thrust,
+            "{world}"
+        );
+        assert_eq!(planet.preset.is_some(), world == "titan");
+        assert_eq!(planet.start_height_m > 0.0, world == "lune");
+        // Le jeu ne simule aucune dérive du gyroscope : ne pas en annoncer les effets.
+        let about = &planet.about;
+        assert!(!about.fr.contains("tout seul"), "{world}");
+        assert!(!about.en.contains("by itself"), "{world}");
+    }
 }
 
 /// Extension gratuite, livrée à part : complète, et inchangée depuis ses derniers contrôles en vol.

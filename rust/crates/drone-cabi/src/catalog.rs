@@ -3,17 +3,18 @@ use crate::package::DsPackage;
 use crate::session::Failure;
 use crate::types::*;
 use content_id::ContentId;
+use drone_core::Environment;
 use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
 use drone_params::DroneParams;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
-use drone_runtime::{Lesson, Play, SMALL_M, body};
+use drone_runtime::{Lesson, Play, SMALL_M, body, environment};
 use map_format::Package;
 use std::ffi::{CString, c_char};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::null;
 use std::sync::Arc;
-use weather::Scenario;
+use weather::{Planet, Scenario};
 
 /// Extension visée par un identifiant sans « / ».
 const BASE: &str = "etherfpv.base";
@@ -256,6 +257,15 @@ pub struct DsCatalog {
     shown: Shown,
 }
 
+/// Un monde et ce qu'il impose.
+pub struct World {
+    pub planet: Planet,
+    pub drone_id: ContentId,
+    /// Réglages : ceux du drone, puis ceux du monde.
+    pub drone: DroneContent,
+    pub env: Environment,
+}
+
 impl DsCatalog {
     /// `root` : dossier des extensions du joueur ; sans lui, la base seule.
     pub fn open(base: &Path, root: Option<&Path>) -> Result<Self, Failure> {
@@ -333,6 +343,25 @@ impl DsCatalog {
         catalog.mode(&id).map_err(failed)
     }
 
+    pub fn world(&self, id: &[u8]) -> Result<World, Failure> {
+        let (catalog, id) = self.find(id)?;
+        let planet = catalog.world(&id).map_err(failed)?;
+        let drone_id = ContentId::resolve(&planet.drone, id.extension()).map_err(failed)?;
+        let mut drone = self.drone(drone_id.as_str().as_bytes())?;
+        let env = environment(Some(&planet), &drone.params).map_err(failed)?;
+        if let Some(preset) = &planet.preset {
+            // Après les réglages du drone : la dernière ligne l'emporte.
+            drone.settings += "\n";
+            drone.settings += &preset.lines();
+        }
+        Ok(World {
+            planet,
+            drone_id,
+            drone,
+            env,
+        })
+    }
+
     /// Empreinte du décor et du parcours. Relit toute la carte.
     pub fn map_hash(&self, id: &[u8]) -> Result<[u8; 32], Failure> {
         Ok(self.package(id)?.map_hash)
@@ -368,7 +397,16 @@ impl DsCatalog {
     /// L'ordinateur sait voler cette carte avec ce drone. Relit toute la carte.
     pub fn has_trace(&self, id: &[u8], drone: &DroneParams) -> Result<(), Failure> {
         let (catalog, id) = self.find(id)?;
-        catalog.trace(&id, drone).map(drop).map_err(failed)
+        catalog.trace(&id, drone).map(drop).map_err(no_trace)
+    }
+
+    /// Les adversaires ont-ils un tracé pour ces choix ? Sans rien lire sur le disque.
+    pub fn rivals_fly(&self, map: &[u8], drone: &[u8]) -> Result<bool, Failure> {
+        if known_to_rivals(map).is_err() || known_to_rivals(drone).is_err() {
+            return Ok(false);
+        }
+        let (catalog, map) = self.find(map)?;
+        Ok(catalog.lists_trace(&map, &resolve(drone)?))
     }
 
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {
@@ -380,13 +418,17 @@ pub fn failed(e: impl ToString) -> Failure {
     Failure::Failed(e.to_string())
 }
 
+fn no_trace(e: impl ToString) -> Failure {
+    Failure::Race(DS_ERROR_RACE_CONTENT, e.to_string())
+}
+
 /// Un adversaire ouvre seulement l'extension de base : le reste, il ne le trouverait pas.
 pub fn known_to_rivals(id: &[u8]) -> Result<(), Failure> {
     let id = resolve(id)?;
     if id.extension() == BASE {
         return Ok(());
     }
-    Err(failed(format!(
+    Err(no_trace(format!(
         "Course impossible : les adversaires ne connaissent que les contenus du jeu, pas {id}"
     )))
 }

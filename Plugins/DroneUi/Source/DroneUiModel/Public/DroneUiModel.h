@@ -1,23 +1,27 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #pragma once
 
+#include "DroneUiLessons.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiStick.h"
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems };
-constexpr int32 DroneUiScreens = 16;
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems };
+constexpr int32 DroneUiScreens = 17;
 enum class EDroneUiSetting : uint8 { Theme, Language };
 constexpr int32 DroneUiSettings = 2;
 /** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
 constexpr int32 DroneUiMoreScreens = 6;
-enum class EDroneUiPause : uint8 { Resume, Respawn, Leave };
+/** Preset : seulement si le vol garde des réglages qui ne suivent plus le préréglage de son monde. */
+enum class EDroneUiPause : uint8 { Resume, Respawn, Leave, Preset };
 /** Dernier appareil utilisé : il décide de la ligne d'aide. */
 enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };
 
 /** Un nom vient d'un fichier ou d'un appareil : une seule ligne, coupée à une longueur fixe. */
 DRONEUIMODEL_API FString DroneUiShortName(const FString& Name, int32 Max = 28);
+
+class FDroneUiExtensionsScreen;
 
 /** Nouvelle fenêtre à l'essai. */
 struct FDroneUiTrial
@@ -69,9 +73,11 @@ public:
 	/** Change à chaque modification visible, sauf l'avancement d'un chargement, à relire dans `Verdict`. */
 	uint32 Revision() const { return Changes; }
 	EDroneUiScreen Screen() const { return Current; }
-	int32 Selected() const { return Chosen[(int32)Current]; }
+	int32 Selected() const { return School ? School->Selected() : Chosen[(int32)Current]; }
 	bool IsEditing() const { return BeforeEdit.IsSet(); }
 	bool IsLoading() const { return bLoading; }
+	/** Page « Extensions », ouverte par-dessus l'accueil ; nulle sinon. Les gestes passent toujours par ce modèle. */
+	TSharedPtr<FDroneUiExtensionsScreen> Extensions() const { return bExtensions ? Page : nullptr; }
 	const FDroneUiPrefs& Prefs() const { return Pilot; }
 	const FDroneUiChoice& Choice() const { return Pilot.Choice; }
 	/** Contenus choisis ; vides s'ils ne sont pas dans la liste. */
@@ -86,6 +92,8 @@ public:
 	FString Banner() const;
 	FString Subtitle() const;
 	TArray<FRow> Rows() const;
+	/** Leçons : progression, limites du simulateur, puis conseil après un essai ; ou vide. */
+	FString Note() const { return School ? School->Note() : FString(); }
 	/** Accueil : état de l'appareil et de Betaflight. */
 	TArray<FPair> Status() const;
 	/** Avant le vol : ce que change la ligne choisie. */
@@ -97,6 +105,8 @@ public:
 
 private:
 	int32 RowCount() const;
+	/** Suit l'écran des leçons ouvert, ou revient à l'accueil. */
+	void SyncSchool();
 
 	/** Ouverts depuis les réglages : DroneUiSettingsScreens.cpp. */
 	bool IsMore() const { return Current >= EDroneUiScreen::Controls; }
@@ -141,7 +151,7 @@ private:
 	TArray<int32> Numbers(int32 Row) const;
 	/** Voies proposées pour le mode Angle, 0 pour aucune. */
 	TArray<int32> Switches() const;
-	/** Réparer, restaurer, revenir à l'origine : à tenir une seconde. */
+	/** Réparer, restaurer, revenir à l'origine ou au préréglage d'un monde : à tenir une seconde. */
 	bool IsRisky(int32 Row) const;
 	bool IsDraft() const { return Tuner.bHasTuning && !(Wanted == Tuner.Now); }
 	void KeepTuner(bool bKeep);
@@ -167,18 +177,24 @@ private:
 	bool IsReady() const { return LastDevice != EDroneUiDevice::None && bLastCalibrated && (LastBetaflight == EDroneUiBetaflight::Ready || LastBetaflight == EDroneUiBetaflight::Installed); }
 	/** Relit l'état du jeu. Un premier choix, vide, devient le premier de sa liste ; un choix disparu reste tel quel. */
 	void Refresh();
-	/** Contenus d'une ligne : cartes, drones ou météos. */
+	/** Contenus d'une ligne : mondes sans la Terre, cartes, drones ou météos. */
 	TArray<const FDroneUiContent*> Contents(EDroneUiRow Row) const;
-	FString& ChosenId(EDroneUiRow Row) { return Row == EDroneUiRow::Map ? Pilot.Choice.Map : Row == EDroneUiRow::Drone ? Pilot.Choice.Drone : Pilot.Choice.Weather; }
+	FString& ChosenId(EDroneUiRow Row) { return Row == EDroneUiRow::Map ? Pilot.Choice.Map : Row == EDroneUiRow::Drone ? Pilot.Choice.Drone : Row == EDroneUiRow::World ? Pilot.Choice.World : Pilot.Choice.Weather; }
 	const FString& ChosenId(EDroneUiRow Row) const { return const_cast<FDroneUiModel*>(this)->ChosenId(Row); }
 	/** Contenu choisi ; nul s'il a disparu. */
 	const FDroneUiContent* Find(EDroneUiRow Row) const;
+	/** Monde choisi ; nul : la Terre, ou un monde disparu. */
+	const FDroneUiWorld* OtherWorld() const { return static_cast<const FDroneUiWorld*>(Find(EDroneUiRow::World)); }
+	/** Ce qui ne convient pas au monde choisi, avec quoi prendre à la place, ou vide. */
+	TOptional<FDroneUiMessage> Unfit() const;
 	/** Ambiances possibles avec cette carte et cette météo, jamais vide. */
 	TArray<FString> Looks() const;
 	FString NameOf(const FDroneUiContent& Content) const;
 	/** Problème du contenu choisi, ou vide. */
 	TOptional<FDroneUiMessage> Problem(EDroneUiRow Row) const;
 	FDroneUiVerdict Judge() const;
+	/** Pourquoi l'ordinateur ne peut pas voler ces choix, avec ceux qui conviennent. */
+	TOptional<FDroneUiMessage> NoRivals() const;
 	/** Rang de la valeur choisie, ou INDEX_NONE. */
 	int32 Rank(int32 Row) const;
 	void SetRank(int32 Row, int32 Rank);
@@ -190,6 +206,10 @@ private:
 	/** Phrase d'une ligne dont le contenu n'est pas dans la liste. */
 	FString Unlisted(EDroneUiRow Row) const;
 	void Resume();
+	/** Demande le vol choisi, sauf refus. */
+	void Launch();
+	/** Avant la première course dans la liste des modes. */
+	int32 PlainModes() const { return Backend->HasTimeTrial() ? 2 : 1; }
 	void SetLanguage(const FString& Language);
 	/** Valeurs possibles d'une ligne de l'écran. */
 	TArray<FString> Options(int32 Row) const;
@@ -199,6 +219,9 @@ private:
 	void Accept();
 	void Back();
 	void Open(EDroneUiScreen Screen);
+	void OpenExtensions();
+	/** `bStays` faux : le pilote quitte la page. */
+	void StayOnPage(bool bStays);
 	FString Number(double Value, int32 Decimals) const;
 	/** Un nombre des rates, comme Betaflight Configurator l'écrit pour le type choisi. */
 	FString RateText(int32 Which, int32 Raw) const;
@@ -215,6 +238,10 @@ private:
 	bool bLastCalibrated = false;
 	EDroneUiBetaflight LastBetaflight = EDroneUiBetaflight::Stopped;
 	EDroneUiScreen Current = EDroneUiScreen::Home;
+	/** Leçons ouvertes : elles répondent à la place des autres menus, vol et pause compris. */
+	TSharedPtr<FDroneUiLessonsModel> School;
+	EDroneUiLessonScreen SchoolAt = EDroneUiLessonScreen::List;
+	uint32 SchoolSeen = 0;
 	/** Ligne choisie de chaque écran. */
 	int32 Chosen[DroneUiScreens] = {};
 
@@ -251,6 +278,11 @@ private:
 	/** `Changes` au dernier verdict, et s'il attendait encore les records. */
 	uint32 JudgedAt = MAX_uint32;
 	bool bReading = false;
+
+	/** Gardée une fois quittée : une installation continue. */
+	TSharedPtr<FDroneUiExtensionsScreen> Page;
+	FString PageLanguage;
+	bool bExtensions = false;
 
 	bool bLoading = false;
 	double Progress = 0;

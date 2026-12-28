@@ -50,12 +50,18 @@ pub fn environment(
             ..earth.clone()
         },
     };
-    let near = |rho: f64| (drone.rho_ref / REACH..=drone.rho_ref * REACH).contains(&rho);
-    if !near(earth.rho) && !near(env.rho) {
-        return Err(WrongWorld {
-            made_for: drone.rho_ref,
-            here: env.rho,
-        });
-    }
+    check_air(drone, &env)?;
     Ok(env)
+}
+
+/// Un drone de la Terre s'essaie partout ; celui d'un autre monde, seulement dans son air.
+pub fn check_air(drone: &DroneParams, env: &Environment) -> Result<(), WrongWorld> {
+    let near = |rho: f64| (drone.rho_ref / REACH..=drone.rho_ref * REACH).contains(&rho);
+    if near(Environment::default().rho) || near(env.rho) {
+        return Ok(());
+    }
+    Err(WrongWorld {
+        made_for: drone.rho_ref,
+        here: env.rho,
+    })
 }

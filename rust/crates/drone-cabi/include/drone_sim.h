@@ -30,6 +30,27 @@
  */
 #define DS_ERROR_INTERNAL 4
 
+/*
+ Course refusée, une raison par code : le jeu la dit dans la langue du pilote.
+ Trop de vent pour un adversaire.
+ */
+#define DS_ERROR_RACE_WIND 5
+
+/*
+ Carte ou drone que l'ordinateur ne sait pas voler.
+ */
+#define DS_ERROR_RACE_CONTENT 6
+
+/*
+ Météo ou monde que les adversaires ne connaissent pas.
+ */
+#define DS_ERROR_RACE_WEATHER 7
+
+/*
+ Programme des adversaires absent ou non lancé.
+ */
+#define DS_ERROR_RACE_PROGRAM 8
+
 #define DS_PHASE_STARTING 0
 
 #define DS_PHASE_FLYING 1
@@ -153,6 +174,22 @@
 #define DS_EVENT_WEATHER 17
 
 /*
+ Monde choisi. `object` : `DS_WORLD_*` ; `text` : à montrer.
+ */
+#define DS_EVENT_WORLD 19
+
+/*
+ Au départ et à chaque retour au départ, sans air : aucune hélice ne peut pousser.
+ */
+#define DS_WORLD_NO_AIR 0
+
+/*
+ Le préréglage du monde a changé, mais les réglages du joueur sont gardés. Pour les remplacer :
+ `reset_world_settings`, avant un autre `start`.
+ */
+#define DS_WORLD_SETTINGS_KEPT 1
+
+/*
  Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
  grande.
  */
@@ -167,6 +204,15 @@
  Les murs abritent : `shelter` vaut 0, même si un autre a été demandé.
  */
 #define DS_OBSTACLES_FELT 2
+
+/*
+ Temps sec, ou autre monde que la Terre.
+ */
+#define DS_PRECIPITATION_NONE 0
+
+#define DS_PRECIPITATION_RAIN 1
+
+#define DS_PRECIPITATION_SNOW 2
 
 #define DS_GAME_ARMED 0
 
@@ -338,6 +384,21 @@
  Adversaire absent, en panne ou tombé : la course continue sans lui.
  */
 #define DS_RACE_OUT 3
+
+/*
+ `data[0]` de `DS_RACE_OUT`, pour dire la raison dans une autre langue que `text`.
+ */
+#define DS_OUT_OTHER 0
+
+/*
+ Tombé après un choc.
+ */
+#define DS_OUT_CRASHED 1
+
+/*
+ Absent au départ : pas prêt à temps, en panne ou refusé par la machine.
+ */
+#define DS_OUT_NOT_READY 2
 
 /*
  Machine trop lente : plus d'une seconde perdue par cette place.
@@ -687,6 +748,11 @@
  La liste des appareils ne se lit pas.
  */
 #define DS_NOTE_SEARCH 9
+
+/*
+ Nœuds rendus en un appel de `package_roofs`.
+ */
+#define DS_MAX_ROOFS 4000000
 
 /*
  Points lus en un appel de `sample_wind`.
@@ -1212,7 +1278,7 @@ typedef struct DsContent {
    */
   uint32_t calibrated;
   /*
-   Ambiances d'une carte : « clear », « overcast » ou « evening », la première par défaut.
+   Ambiances d'une carte : « clear », « overcast », « evening » ou « night », la première par défaut.
    Nul si `look_count` vaut 0 : temps clair. Ignorer un nom inconnu.
    */
   const char *const *looks;
@@ -1280,6 +1346,10 @@ typedef struct DsWeather {
    */
   double shelter;
   /*
+   Équivalent en eau, en mm/h. Image seulement : la pluie ne change pas le vol.
+   */
+  double precipitation_mm_h;
+  /*
    1 si la météo écrit son soleil. 0 : garder celui de la carte.
    */
   uint32_t has_sun;
@@ -1291,7 +1361,10 @@ typedef struct DsWeather {
    `DS_OBSTACLES_*`
    */
   uint32_t obstacles;
-  uint32_t reserved;
+  /*
+   `DS_PRECIPITATION_*`
+   */
+  uint32_t precipitation;
 } DsWeather;
 
 /*
@@ -1396,7 +1469,7 @@ typedef struct DsGameState {
 
 /*
  Choix du joueur, comme pour `load_mode`, `open_map`, `choose_vehicle`, `load_weather` et
- `set_damage`. Monde : la Terre.
+ `set_damage`.
  */
 typedef struct DsRecordQuery {
   const char *mode;
@@ -1416,6 +1489,10 @@ typedef struct DsRecordQuery {
    */
   uint32_t damage;
   uint32_t reserved;
+  /*
+   NULL : la Terre. Sinon, `drone` est celui que ce monde impose.
+   */
+  const char *world;
 } DsRecordQuery;
 
 /*
@@ -1829,6 +1906,39 @@ typedef struct DsOutlook {
 } DsOutlook;
 
 /*
+ Monde choisi par `load_world`. Textes terminés par un zéro.
+ */
+typedef struct DsWorld {
+  double gravity;
+  /*
+   kg/m³ ; 0 sans air : aucune hélice ne pousse, et aucun son ne porte.
+   */
+  double rho;
+  double sound_speed;
+  /*
+   Une météo plus forte est refusée, rafales comprises.
+   */
+  double wind_max_mps;
+  /*
+   Hauteur du départ au-dessus de celui de la carte.
+   */
+  double start_height_m;
+  /*
+   Identifiant complet du drone imposé.
+   */
+  uint8_t drone[208];
+  /*
+   Nom du ciel à montrer.
+   */
+  uint8_t sky[72];
+  /*
+   Ce qui est réaliste, supposé et limité : à montrer avant le vol.
+   */
+  uint8_t about_fr[1200];
+  uint8_t about_en[1200];
+} DsWorld;
+
+/*
  Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
@@ -1869,14 +1979,16 @@ typedef struct DsApi {
                       const uint8_t *expected_hash,
                       uint32_t *request);
   /*
-   Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé.
+   Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé. Refusé si un
+   monde est choisi.
    */
   int32_t (*set_environment)(struct DsSession *s, const struct DsEnvironment *e);
   /*
    Lance Betaflight et le vol. Un fichier `settings` absent ou illisible est refusé ici ;
    un échec du lancement arrive par `DS_EVENT_FAILED`. NULL : réglages du drone choisi par
    `choose_vehicle`. Un `workdir` par drone : les réglages ne servent qu'à le créer, et un
-   `workdir` existant garde les siens.
+   `workdir` existant garde les siens. Hors de la Terre, le sous-dossier du monde sert à la
+   place : les réglages du pilote sur Terre ne changent jamais. `settings` y est refusé.
    */
   int32_t (*start)(struct DsSession *s,
                    const char *betaflight,
@@ -1966,7 +2078,8 @@ typedef struct DsApi {
   int32_t (*close_catalog)(struct DsCatalog *c);
   /*
    Drone et réglages Betaflight du catalogue. Un `id` sans « / » vise `etherfpv.base`. En cas
-   de refus, le drone précédent reste choisi. Avant `start`. Attend le disque.
+   de refus, le drone précédent reste choisi. Sur un monde, seul le sien est accepté. Avant
+   `start`. Attend le disque.
    */
   int32_t (*choose_vehicle)(struct DsSession *s,
                             uint32_t seat,
@@ -2080,10 +2193,12 @@ typedef struct DsApi {
   int32_t (*close_controls)(struct DsControls *c);
   /*
    Lit et change les réglages Betaflight d'un drone, sans session. `workdir` : celui de
-   `start`. Betaflight tourne le temps de chaque demande : fermer avant un vol.
+   `start`, le même pour tous les mondes. `world` : NULL pour la Terre ; sinon, seuls les
+   réglages de ce monde sont lus et écrits, et `drone` est celui qu'il impose. Betaflight tourne le temps de chaque demande : fermer avant un vol.
    */
   int32_t (*open_tuner)(const struct DsCatalog *c,
                         const char *drone,
+                        const char *world,
                         const char *betaflight,
                         const char *workdir,
                         struct DsTuner **out,
@@ -2252,6 +2367,39 @@ typedef struct DsApi {
    effet sur le vol. Facultatif, après `load_map` et avant `start`.
    */
   int32_t (*note_map)(struct DsSession *s, const char *id);
+  /*
+   Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
+   Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau, et
+   l'air de `set_environment` oublié. Refusé si la météo ou le mode déjà choisis n'y sont pas
+   possibles ; le monde précédent reste alors.
+   Ensuite, tout autre drone et `set_environment` sont refusés. Attend le disque.
+   */
+  int32_t (*load_world)(struct DsSession *s, const struct DsCatalog *c, const char *id);
+  /*
+   `DS_ERROR_STATE` sur Terre.
+   */
+  int32_t (*get_world)(struct DsSession *s, struct DsWorld *out);
+  /*
+   Avant `start`, sur un monde choisi : il refera ses réglages Betaflight avec le préréglage du
+   monde. Les anciens restent parmi les versions gardées. `DS_ERROR_STATE` sur Terre.
+   */
+  int32_t (*reset_world_settings)(struct DsSession *s);
+  /*
+   `out` vaut 1 si l'ordinateur a un tracé de cette carte pour ce drone, donc peut y faire la
+   course ; 0 sinon, contenu inconnu compris. N'attend pas le disque. Depuis tout thread.
+   */
+  int32_t (*rivals_fly)(const struct DsCatalog *c, const char *map, const char *drone, uint32_t *out);
+  /*
+   Altitude du point le plus haut du décor à chaque nœud d'une grille, en m : dessous, il ne
+   pleut pas. `low_m` : x et y du premier nœud ; `count` : nœuds selon x puis y,
+   `DS_MAX_ROOFS` au plus en tout ; `out` : autant de valeurs, x d'abord, `-inf` s'il n'y a
+   rien. Les arbres n'abritent pas. Depuis tout thread.
+   */
+  int32_t (*package_roofs)(const struct DsPackage *p,
+                           const double *low_m,
+                           double step_m,
+                           const uint32_t *count,
+                           float *out);
 } DsApi;
 
 #ifdef __cplusplus
