@@ -48,6 +48,9 @@ public:
 	/** Départ, puis portiques dans l'ordre du parcours, en mètres. */
 	TArray<FVector> GetRoute() const;
 
+	/** Vrai si la carte a des arbres. */
+	bool IsForest() const { return bForest; }
+
 private:
 	void AddShape(const DsMesh& Mesh, uint32 Rank);
 	/** Forme d'un maillage. `Points` : ses coins, trois par triangle. `Normals` : une par sommet, ou vide pour des arêtes franches. */

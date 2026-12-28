@@ -12,4 +12,5 @@ Bibliothèque standard  MIT, Apache, etc.    RUST-STD.html
 libunwind, de LLVM     Apache-2.0 avec      LIBUNWIND.txt ; liée dans libdrone_cabi.so
                        exception LLVM
 Images et modèles      CC0                  Poly Haven, https://polyhaven.com/license
+Arbres et feuilles     MIT                  EZ-TREE.txt ; modèles faits avec ez-tree, de Daniel Greenheck
 Unreal Engine          contrat d'Epic       https://www.unrealengine.com/eula

@@ -64,6 +64,7 @@ rm -rf "${S:?}/$NOM" "$S/make.txt"
 # Licences. Chaque fichier manquant arrête le script.
 cp LICENSE NOTICE empaquetage/TIERS.txt "$S/LICENCES/"
 cp Plugins/DroneUi/Resources/Polices/OFL.txt "$S/LICENCES/OFL-B612.txt"
+cp empaquetage/EZ-TREE.txt "$S/LICENCES/EZ-TREE.txt"
 cp "$(cd rust && rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$S/LICENCES/RUST-STD.html"
 # Liée dans la bibliothèque par zig.
 cp --no-preserve=mode "$(dirname "$(readlink -f "$(command -v zig)")")/../lib/zig/libunwind/LICENSE.TXT" "$S/LICENCES/LIBUNWIND.txt"

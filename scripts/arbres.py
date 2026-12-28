@@ -58,7 +58,7 @@ def ecrire(sortie, points, images, normales, faces, bas):
 
 
 def ombre(sortie, points, faces, bas):
-    """Un octaèdre par case de feuillage : 8 triangles, de la taille de la case."""
+    """Un octaèdre par case de feuillage : 8 triangles, un peu moins grand que la case, pour des taches de soleil."""
     cases = collections.defaultdict(float)
     for m, f in faces:
         if m == "Feuilles":
@@ -68,7 +68,7 @@ def ombre(sortie, points, faces, bas):
             cases[tuple(math.floor(sum(p[k] for p in (a, b, c)) / 3 / CASE) for k in range(3))] += math.hypot(*n) / 2
     # Feuilles plus grandes que la moitié d'une face de la case, vues de côté comme de dessus.
     pleines = sorted(c for c, aire in cases.items() if aire > CASE * CASE / 2)
-    r, triangles = CASE * 0.62, 0
+    r, triangles = CASE * 0.5, 0
     with open(sortie, "w") as o:
         for k, c in enumerate(pleines):
             x, y, z = ((v + 0.5) * CASE for v in c)

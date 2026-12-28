@@ -184,26 +184,26 @@ static double TopRadius(const TArray<FVector>& Points)
 
 void ADroneGeneratedMap::AddTrees(const TArray<FTransform>& Trunks)
 {
-	static const TCHAR* Models[][2] = {
+	static const TCHAR* Trees[][2] = {
 		{ TEXT("/Game/Decor/SM_Arbre_Frene1"), TEXT("/Game/Decor/SM_Ombre_Frene1") }, { TEXT("/Game/Decor/SM_Arbre_Frene2"), TEXT("/Game/Decor/SM_Ombre_Frene2") },
 		{ TEXT("/Game/Decor/SM_Arbre_Chene1"), TEXT("/Game/Decor/SM_Ombre_Chene1") }, { TEXT("/Game/Decor/SM_Arbre_Chene2"), TEXT("/Game/Decor/SM_Ombre_Chene2") },
 		{ TEXT("/Game/Decor/SM_Arbre_Tremble"), TEXT("/Game/Decor/SM_Ombre_Tremble") }, { TEXT("/Game/Decor/SM_Arbre_Pin"), TEXT("/Game/Decor/SM_Ombre_Pin") } };
-	TArray<FTransform> Places[UE_ARRAY_COUNT(Models)];
+	TArray<FTransform> Places[UE_ARRAY_COUNT(Trees)];
 	for (const FTransform& Trunk : Trunks)
 	{
 		// Tiré de sa place : le même arbre à chaque vol.
 		FRandomStream Luck(GetTypeHash(FIntPoint(FMath::RoundToInt32(Trunk.GetLocation().X), FMath::RoundToInt32(Trunk.GetLocation().Y))));
-		const int32 Kind = Luck.RandHelper(UE_ARRAY_COUNT(Models));
+		const int32 Kind = Luck.RandHelper(UE_ARRAY_COUNT(Trees));
 		Places[Kind].Add(FTransform(FRotator(0, Luck.FRandRange(0.f, 360.f), 0), Trunk.GetLocation(), Trunk.GetScale3D()));
 	}
 	const int32 Detail = CVarTrees.GetValueOnGameThread();
 	int32 Shown = 0;
-	for (int32 k = 0; k < UE_ARRAY_COUNT(Models); ++k)
+	for (int32 k = 0; k < UE_ARRAY_COUNT(Trees); ++k)
 	{
 		// L'arbre sans son ombre, puis l'ombre d'une forme simple qu'on ne voit pas : celle des feuilles coûte trop.
 		for (int32 i = 0; i < FMath::Min(Detail, 2); ++i)
 		{
-			UStaticMesh* Mesh = Places[k].Num() && FPackageName::DoesPackageExist(Models[k][i]) ? LoadObject<UStaticMesh>(nullptr, Models[k][i]) : nullptr;
+			UStaticMesh* Mesh = Places[k].Num() && FPackageName::DoesPackageExist(Trees[k][i]) ? LoadObject<UStaticMesh>(nullptr, Trees[k][i]) : nullptr;
 			if (!Mesh)
 			{
 				continue;

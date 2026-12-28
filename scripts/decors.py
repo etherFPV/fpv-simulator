@@ -340,16 +340,20 @@ def arbre(nom):
     outil = unreal.get_default_object(unreal.StaticMeshEditorSubsystem)
     niveaux = [forme_simple(f"{SOURCE}/arbres/Arbre_{nom}_{k}.obj", f"{DOSSIER}/Import/Arbre_{nom}_{k}" if k else f"{DOSSIER}/SM_Arbre_{nom}") for k in range(3)]
     forme = niveaux[0]
+    # Avant de réunir les niveaux : Unreal y reconnaît les parties à leur matière, sinon les feuilles prennent l'écorce.
+    for un in niveaux:
+        matieres = [str(s.material_slot_name) for s in un.static_materials]
+        if len(matieres) != 2:
+            raise RuntimeError(f"{nom} : matières {matieres}")
+        for i, une in enumerate(matieres):
+            un.set_material(i, unreal.load_asset(f"{DOSSIER}/MI_Bois" if "Bois" in une else f"{DOSSIER}/M_Feuilles_{ARBRES[nom][0]}"))
     for k in (1, 2):
         if outil.set_lod_from_static_mesh(forme, k, niveaux[k], 0, True) != k:
             raise RuntimeError(f"{nom} : niveau {k} refusé")
+    if len(forme.static_materials) != 2 or any({outil.get_lod_material_slot(forme, k, s) for s in (0, 1)} != {0, 1} for k in range(3)):
+        raise RuntimeError(f"{nom} : un niveau n'a pas ses deux matières")
     if not outil.set_lod_screen_sizes(forme, [1.0, 0.45, 0.2]):
         raise RuntimeError(f"{nom} : tailles refusées")
-    matieres = [str(s.material_slot_name) for s in forme.static_materials]
-    if len(matieres) != 2:
-        raise RuntimeError(f"{nom} : matières {matieres}")
-    for i, une in enumerate(matieres):
-        forme.set_material(i, unreal.load_asset(f"{DOSSIER}/MI_Bois" if "Bois" in une else f"{DOSSIER}/M_Feuilles_{ARBRES[nom][0]}"))
     simple = forme_simple(f"{SOURCE}/arbres/Ombre_{nom}.obj", f"{DOSSIER}/SM_Ombre_{nom}")
     for une in (forme, simple):
         actifs.save_loaded_asset(une)

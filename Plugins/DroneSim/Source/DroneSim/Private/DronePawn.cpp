@@ -35,6 +35,8 @@ static TAutoConsoleVariable<bool> CVarHorizon(TEXT("DroneSim.Horizon"), false, T
 
 /** Bornes d'exposition dans une maison : pièce sombre, puis pièce bien éclairée. */
 static constexpr float IndoorExposure[2] = { 2, 8 };
+/** Sous les arbres, l'exposition automatique éclaircit jusqu'à délaver l'image. Réglé à l'œil, supposé. */
+static constexpr float ForestExposure = -0.6f;
 
 static UDroneSimSubsystem* GetSim(const AActor& Actor)
 {
@@ -60,6 +62,11 @@ void ADronePawn::BeginPlay()
 {
 	Super::BeginPlay();
 	bDemo = DRONE_TEST_FLAG("DroneDemo");
+	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map && Map->IsForest())
+	{
+		Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
+		Camera->PostProcessSettings.AutoExposureBias = ForestExposure;
+	}
 	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map && Map->IsIndoors())
 	{
 		Route = Map->GetRoute();
