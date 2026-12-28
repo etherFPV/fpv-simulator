@@ -1,0 +1,142 @@
+# Course contre l'ordinateur, plan
+
+**But** : le joueur court contre des drones pilotés par l'ordinateur, sur trois niveaux. Étapes 1 à 3 de `2026-12-27-multijoueur-ia-design.md`. **Hors sujet** : réseau (décision 20), duel, vrai agent IA (payant, accord de l'utilisateur).
+
+Lu dans `main` e58d0b1, `modes-chronometre` et `modes-records`. Rien n'a été mesuré pour ce plan.
+
+## Ce qui sert tel quel
+- `drone_runtime::Session` : un drone complet avec son Betaflight.
+- `scripts/isoler.sh` : `vols.sh` lance déjà plus de dix vols isolés à la fois, ports habituels.
+- Pilote Acro et suivi de tracé de `drone-headless`, allure de 0,1 à 1.
+- `drone-rules::Game` (branche) : passages, tours et chocs de **chaque** drone.
+- Fantôme (branche, Rust) : poses datées, secours sans Betaflight.
+
+## Contradictions avec la conception
+| Conception | Code | Correction la plus petite |
+|---|---|---|
+| Sockets de Betaflight isolés puis transmis au jeu | Rien ; ports fixes | **Un programme par adversaire** |
+| `drone-pilot` déjà prévue | N'existe pas | La tirer de `drone-headless` |
+| Classement dans la session | — | Dans `drone-rules` ; `drone-session` transmet |
+| Réaction de 0,25 à 0,5 s | Pilote corrigé à chaque pas : ce retard risque de le faire tomber | Retard sur les décisions, jamais sur la stabilisation |
+| Le pilote suit le parcours | Tracé calculé depuis le document ; `.dsmap` ne l'a pas et refuse tout fichier de plus | Fichier de tracé à côté du paquet |
+| Trois tours | `Mode` refuse un nombre imposé ; `Game` oublie ses tours à la réapparition | Le classement compte les tours |
+| Départ au signal | Chronomètre lancé à la ligne | Temps de course séparé |
+| API prête pour plusieurs places | Place autre que 0 refusée | Lot J |
+
+## Solution retenue
+`drone-adversaire` isole son réseau **au démarrage, avant tout thread**, puis ouvre une `Session` ordinaire. Il échange ordres, poses et événements avec le jeu par une paire de sockets Unix héritée. Le drone du joueur ne change pas et garde Configurator.
+
+- `drone-bf-link` reste intact ; un adversaire planté ne touche pas le joueur.
+- Prix : un programme de plus à livrer.
+- L'isolation du drone du joueur reste exigée avant tout réseau.
+- **Secours** si le système refuse l'isolation (Ubuntu 24.04) : vols enregistrés, affichés « Enregistrement ».
+
+**Déterminisme** : même graine et mêmes mesures donnent les mêmes manches et fautes. Le vol entier peut varier, car Betaflight tourne en temps réel : aucun essai ne promet deux vols identiques.
+
+## Lots
+| Lot | Contenu | `Plugins/` ou `drone-cabi` | Attend |
+|---|---|---|---|
+| **M** | Coût par adversaire | non | **rien** |
+| **T** | Tracé | non | **rien** ; accord de simu-card (`map-cli`) |
+| **P** | `drone-pilot`, niveaux | non | T, chronomètre fusionné |
+| **R** | Départ, classement | non | chronomètre fusionné ; pas pendant les leçons |
+| **S** | Assemblage | non | M, P, R |
+| **J** | Course jouable | **oui** | S, branche libre |
+| **A** | Endurance, agent factice | non | S |
+| **K** | Leur écran | **oui** | J, A |
+
+Une branche et une copie par lot. En parallèle : M et T, puis P et R, puis J et A. Les mesures de M passent seules, machine calme.
+
+## Lot M : combien d'adversaires ?
+Mesuré à l'audit, sans Unreal : 1,5 % d'un thread et 3,5 Mo par Betaflight. L'attente active ajoute environ 10 % par simulation (lu, non mesuré). Soit environ **12 % d'un thread par adversaire** [calculé]. Sous `steam-run`, quatre Betaflight n'ont tenu que 0,87 à 0,89 réponse par paquet, cause inconnue : **c'est le vrai risque**.
+
+- [ ] Script : 0, 1, 2, 3, 5 puis 7 vols isolés à côté du vol mesuré, 60 s, trois séries dans un ordre mélangé. Noter processeur (simulation et Betaflight séparés), mémoire, réponses, pire seconde, priorité.
+- [ ] Conditions : seul ; sous `steam-run` ; jeu actuel ouvert sur le bando ; limité à 8 threads.
+- [ ] Sous 0,99 avec `steam-run` : chercher la cause avant S.
+
+**Règle écrite avant la mesure.** N est le plus grand nombre qui, dans les trois séries, jeu ouvert, garde :
+1. au moins 0,99 réponse par paquet pour chaque drone ;
+2. la pire seconde du joueur à 0,02 au plus sous celle sans adversaire [supposé] ;
+3. un temps d'image médian allongé de 5 % au plus [supposé].
+
+Le jeu propose min(N, 3). N = 0 : vols enregistrés, décision à reprendre avant S.
+
+## Lot T : tracé
+- [ ] `drone-map trace` écrit `<version>.trace.json` : points, vitesses, passages, empreintes de la carte et du drone. Il appelle `map_check::check` : compatible avec le plan « ligne partagée ».
+- [ ] Fichiers pour `anneau-10` et `bando` ; vérifier que le catalogue les accepte.
+- [ ] Essai : autre carte ou autre drone, refus. Échoue si l'empreinte n'est pas comparée.
+
+Une carte sans tracé n'offre pas la course et dit pourquoi.
+
+## Lot P : pilote et niveaux
+- [ ] Déplacer `pilot`, `track` et `rates`, sans autre changement ; `vols.sh` : mêmes réussites. C'est le lot P de la vague 1, à ne faire qu'une fois.
+- [ ] Lire le fichier de tracé.
+- [ ] Niveaux [supposé] :
+
+| Niveau | Allure | Réaction | Écart latéral lent | Fautes par tour |
+|---|---|---|---|---|
+| Débutant | 0,45 | 0,5 s | 0,30 m | 1 |
+| Moyen | 0,65 | 0,35 s | 0,20 m | 0,5 |
+| Bon | 0,85 | 0,25 s | 0,10 m | 0,2 |
+
+Une faute est un ralentissement ou un virage large, jamais un choc voulu. L'écart est borné par la place au portique. Le niveau ne dépend **jamais** de la place du joueur.
+
+- [ ] `same_seed_same_sticks` : mêmes mesures, mêmes voies ; une autre graine les change. Échoue si l'horloge sert de hasard.
+- [ ] `levels_finish_in_order` : 20 départs par niveau, au moins 18 arrivées, médianes dans l'ordre. Sinon, corriger le pilote ou écrire la limite, sans bouger le seuil. Commande à part : le contrôle complet approche déjà 5 min.
+
+## Lot R : règles, dans `drone-rules`
+`Contest`, sans horloge ni fichier, reçoit les événements datés de chaque `Game`.
+
+- [ ] **Grille** : rangées de 4 à 1,5 m derrière le départ, tirage avec graine ; place sans sol ou dans un obstacle, refus.
+- [ ] **Départ** : décompte, puis 0,5 à 2 s. Départ anticipé : on recommence ; au second, dernière place.
+- [ ] **Course** : 3 tours ; réapparition, tour perdu ; fin 60 s après le premier, autres classés aux passages.
+- [ ] **Temps** : temps de jeu depuis le signal, plus retards et gels ; au-delà de 1 s, « perturbé ». La pause arrête tous les drones.
+- [ ] **Mode** : genre `versus`, `laps = 3`, `ranked = false`.
+
+Essais :
+- arrivées reçues dans le désordre : classées par date ; échoue si l'ordre de réception compte ;
+- gel de 500 ms : 500 ms pour ce drone, 0 pour les autres ;
+- réapparition au tour 3 : deux tours gardés ;
+- même date : même rang.
+
+## Lot S : assemblage
+- [ ] `drone-adversaire` : isolation, `Session`, pilote. Il s'arrête avec le jeu, et son Betaflight avec lui.
+- [ ] `drone-session` : lance N programmes, donne un instant de départ commun, nourrit `Contest`. Aucune règle ici.
+- [ ] Messages bornés, avec version, lus sans attente. Une file pleine perd des poses, jamais un événement.
+- [ ] Adversaire absent après 10 s : course sans lui, annoncée. Planté : abandon.
+- [ ] Un journal par place.
+
+Essais avec Betaflight (`#[ignore]`) : un tour à 3 drones sans Unreal ; un adversaire tué, les autres finissent ; jeu tué, aucun processus restant ; ordres différents, aucun échange croisé. Budget : 45 s en parallèle des vols, sinon commande à part.
+
+## Lot J : course jouable
+- [ ] API, numéro libre à la réunion : `add_seat(genre, niveau, graine)` avant `start` ; poses, mesures et événements par place ; état de course. Place 0 seule : rien ne change.
+- [ ] Drones adverses sans collision, semi-transparents à moins de 3 m, type toujours écrit.
+- [ ] Écran : décompte, rang, tour, écart, résultats. Menu : nombre, niveau, revanche.
+- [ ] Livrer `drone-adversaire` ; l'ajouter à `composants.sh`.
+- [ ] Acceptation : joueur automatique et N adversaires, 10 min, règle du lot M tenue, images relues.
+
+**Première version jouable : fin de J.**
+
+## Lots A et K : endurance, agent factice
+- [ ] Endurance : une batterie, atterrissage obligatoire (ordre `Land`), réapparition éliminatoire.
+- [ ] Ordres `pace` (0,5 à 1), `line`, `save_battery` ; jamais les manches.
+- [ ] `drone-agent-mcp` : `match_join`, `match_rules`, `match_wait`, `match_order`, `match_result`. Socket local 0600, même utilisateur, code à usage unique, limites de la conception. Aucun port, aucun appel sortant.
+- [ ] Agent **factice** : lent, muet 30 s (retour à l'automatique), bavard, ordres invalides, nom piégé jamais transmis. La course finit toujours.
+- [ ] K : écran d'endurance ; « Agent IA » caché tant qu'aucun essai réel n'a eu lieu.
+
+## Relectures
+Une indépendante après P et R, S, J, puis A et K. Pour S : d'abord isolation et processus restants.
+
+## Risques
+| Risque | Réponse |
+|---|---|
+| Cadence perdue sous `steam-run` | M en premier ; vols enregistrés |
+| Niveaux mal réglés | À caler après essai du joueur |
+| Le bon pilote rate le bando | Commencer par `anneau-10` ; limite écrite |
+
+## Décisions, acceptées le 28/12/2026 (n° 44)
+1. Un programme par adversaire, au lieu des sockets transmis.
+2. Vols enregistrés en secours, au lieu d'un contrôleur de vol en Rust.
+3. Tracé à côté du paquet, format `.dsmap` inchangé.
+4. Course jamais classée dans les records.
+5. Trois adversaires au plus, même si la machine en tient davantage.
