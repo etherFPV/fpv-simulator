@@ -146,6 +146,110 @@ fn a_different_physics_is_detected() {
     assert!(matches!(r.run_to_end(), Err(ReplayError::Diverged { .. })));
 }
 
+/// Mur de 20 m de large et 8 m de haut, juste au vent du départ.
+fn wall() -> dscol::Scene {
+    let corner = |k: u32| {
+        [
+            -6.0 + 0.2 * (k & 1) as f32,
+            20.0 * (k >> 1 & 1) as f32 - 10.0,
+            8.0 * (k >> 2) as f32,
+        ]
+    };
+    let quads = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    dscol::Scene {
+        materials: vec![dscol::Material {
+            id: 2,
+            restitution: 0.3,
+            friction: 0.5,
+        }],
+        meshes: vec![dscol::Mesh {
+            vertices: (0..8).map(corner).collect(),
+            triangles: quads
+                .into_iter()
+                .flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d]])
+                .collect(),
+            triangle_materials: vec![0; 12],
+        }],
+        instances: vec![dscol::Instance {
+            mesh: 0,
+            object_id: 1,
+            position: [0.0; 3],
+            rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+            scale: 1.0,
+        }],
+        ..Default::default()
+    }
+}
+
+/// Le journal ne contient pas le vent de la carte : le rejeu le refait depuis le décor.
+#[test]
+fn a_flight_behind_a_wall_is_replayed_from_its_scene() {
+    let scene = wall();
+    let text = include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml");
+    let mut scenario = weather::Scenario::from_toml(text).unwrap();
+    scenario.wind_from_deg = 270.0;
+    let map = weather::WindMap::new(&scene, &scenario, 0.0, weather::CELL_M);
+    let map = Arc::new(map.unwrap().expect("un mur"));
+    let open = || {
+        let setup = weather::Setup {
+            scenario: scenario.clone(),
+            seed: 3,
+            shelter: 0.0,
+            ground_z_m: 0.0,
+        };
+        Weather::new(setup).unwrap()
+    };
+    let fly = |name: &str, w: Weather| {
+        let path = Dir::new(name).0.join("vol.dsr");
+        let _ = std::fs::remove_file(&path);
+        let mut sim = Sim::new(config());
+        sim.set_weather(Some(Arc::new(w))).unwrap();
+        sim.set_state(drone_core::State::new(
+            sim.params(),
+            DVec3::Z * 3.0,
+            glam::DQuat::IDENTITY,
+        ));
+        let (mut r, writer) =
+            Recorder::create(&path, &Header::new(sim.config(), WORLD_ID)).unwrap();
+        for _ in 0..2_500 {
+            let input = TickInput {
+                motors: Some([0.3; 4]),
+                rc: Some([1000; 16]),
+                estimated_tilt: None,
+            };
+            r.tick(&mut sim, &input);
+            sim.advance(&input);
+        }
+        drop(r);
+        writer.finish().unwrap();
+        (std::fs::read(&path).unwrap(), sim.checkpoint())
+    };
+    let (bytes, end) = fly("mur", open().with_map(map));
+    let (without, other) = fly("sans-mur", open());
+    assert!(end != other, "le mur ne change rien au vol");
+
+    let mut replay = Replay::new(&bytes, WORLD, WORLD_ID)
+        .unwrap()
+        .with_scene(&scene);
+    assert_eq!(replay.run_to_end(), Ok(2_500));
+    assert!(replay.sim().checkpoint() == end, "état final différent");
+    let mut blind = Replay::new(&bytes, WORLD, WORLD_ID).unwrap();
+    assert_eq!(blind.run_to_end(), Err(ReplayError::NoScene));
+    // Un vol dans un vent ouvert ne prend pas le décor en compte, même s'il est donné.
+    let mut replay = Replay::new(&without, WORLD, WORLD_ID)
+        .unwrap()
+        .with_scene(&scene);
+    assert_eq!(replay.run_to_end(), Ok(2_500));
+    assert!(replay.sim().checkpoint() == other);
+}
+
 /// Les dégâts ne sont pas écrits : le rejeu les recalcule. Les demandes, si.
 #[test]
 fn a_flight_with_damage_is_replayed() {

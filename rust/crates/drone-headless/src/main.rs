@@ -370,13 +370,19 @@ fn run() -> Result<u8, String> {
         "rejeu" => {
             let path = args.next().ok_or("rejeu : fichier attendu")?;
             let bytes = std::fs::read(&path).map_err(|e| format!("{path} : {e}"))?;
-            let (world, id) = match (args.next().as_deref(), args.next()) {
-                (None, _) => (World::flat(0.0), [0; 32]),
-                (Some("--carte"), Some(map)) => course::ground(&map)?,
+            let (world, id, built) = match (args.next().as_deref(), args.next()) {
+                (None, _) => (World::flat(0.0), [0; 32], None),
+                (Some("--carte"), Some(map)) => {
+                    let (world, id, built) = course::ground(&map)?;
+                    (world, id, Some(built))
+                }
                 _ => return Err("rejeu FICHIER [--carte CARTE.json]".into()),
             };
             let start = Instant::now();
             let mut replay = Replay::new(&bytes, world, id).map_err(|e| e.to_string())?;
+            if let Some(b) = &built {
+                replay = replay.with_scene(&b.scene);
+            }
             let steps = replay.run_to_end().map_err(|e| e.to_string())?;
             for (step, e) in replay.poll_game() {
                 println!("{}", game::line(step, &e));

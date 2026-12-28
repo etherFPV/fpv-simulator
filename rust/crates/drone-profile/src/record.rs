@@ -39,6 +39,9 @@ pub struct WeatherKey {
     pub seed: u64,
     /// De 0 à 1.
     pub shelter: f64,
+    /// Le vent suit les obstacles de la carte. Absent des clés d'avant : elles ne changent pas.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub obstacles: bool,
 }
 
 impl Conditions {
@@ -310,6 +313,7 @@ mod tests {
                 scenario_blake3: "rafales".into(),
                 seed: 1,
                 shelter,
+                obstacles: false,
             }),
             damage: DAMAGE_OFF.into(),
             damage_hash: None,

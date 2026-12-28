@@ -12,11 +12,13 @@ use std::hint::black_box;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
-use weather::{Scenario, Setup};
+use weather::{CELL_M, Scenario, Setup, WindMap};
 
 /// Part de la météo, puis pas entier sans contact (noyau de vol, section 12), en µs.
 const WIND_BUDGET: f64 = 10.0;
 const STEP_BUDGET: f64 = 60.0;
+/// Lecture du vent de la carte en cinq points.
+const MAP_BUDGET: f64 = 1.0;
 /// Pas entier avec contact, même source.
 const TOUCHING_BUDGET: f64 = 150.0;
 
@@ -33,12 +35,12 @@ fn report(name: &str, mut times: Vec<f64>) -> f64 {
     p99
 }
 
-/// Pas entier d'un drone en l'air, avec ou sans météo.
-fn steps(weather: Option<Arc<Weather>>) -> Vec<f64> {
+/// Pas entier d'un drone en l'air, lâché de `from`, avec ou sans météo.
+fn steps(weather: Option<Arc<Weather>>, from: DVec3) -> Vec<f64> {
     let text =
         include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
     let params = DroneParams::from_toml(text).expect("drone d'exemple");
-    let start = State::new(&params, 100.0 * DVec3::Z, DQuat::IDENTITY);
+    let start = State::new(&params, from, DQuat::IDENTITY);
     let mut sim = Sim::new(SimConfig {
         params,
         world: World::flat(0.0),
@@ -158,6 +160,16 @@ fn crashes(weather: Arc<Weather>) -> [Vec<f64>; 2] {
     all
 }
 
+/// Vent du bando livré, dans cette météo.
+fn bando(weather: &Weather) -> Arc<WindMap> {
+    let scene = Scene::from_bytes(include_bytes!(
+        "../../../../extensions/etherfpv.base/data/maps/bando/1.2.0.dsmap/decor.dscol"
+    ));
+    let scene = scene.expect("décor livré");
+    let map = WindMap::new(&scene, &weather.setup().scenario, 0.0, CELL_M);
+    Arc::new(map.expect("carte assez petite").expect("des murs"))
+}
+
 fn shipped(text: &str) -> Arc<Weather> {
     let scenario = Scenario::from_toml(text).expect("scénario livré");
     let setup = Setup {
@@ -185,24 +197,63 @@ fn main() -> ExitCode {
         (0.0, 0.0),
     ]
     .map(|(x, y)| dvec3(x, y, 0.0));
-    let wind = (0..100_000u32)
-        .map(|k| {
-            let at = dvec3(0.02 * f64::from(k), 0.0, 3.0);
+    // `read` : lecture en un point, au pas donné.
+    let five = |start: DVec3, read: &dyn Fn(u64, DVec3)| {
+        let times = (0..100_000u32).map(|k| {
+            // Aller-retour de 50 m.
+            let along = (0.02 * f64::from(k) + 25.0).rem_euclid(100.0) - 50.0;
+            let at = start + along.abs() * DVec3::X;
             let clock = Instant::now();
-            let winds: [DVec3; 5] = arms.map(|arm| weather.wind(u64::from(k), black_box(at + arm)));
-            black_box(winds);
+            for arm in arms {
+                read(u64::from(k), black_box(at + arm));
+            }
             clock.elapsed().as_secs_f64() * 1e6
-        })
-        .collect();
-    let wind = report("vent, cinq points", wind);
-    report("pas entier, sans météo", steps(None));
-    let step = report("pas entier, venteux", steps(Some(weather)));
+        });
+        times.collect::<Vec<f64>>()
+    };
+    let low = 3.0 * DVec3::Z;
+    let wind = report(
+        "vent, cinq points",
+        five(low, &|k, at| {
+            black_box(weather.wind(k, at));
+        }),
+    );
+    let map = bando(&weather);
+    // Au milieu du bando : la lecture vaut quelque chose seulement dans la grille.
+    let inside = dvec3(95.0, 100.0, 3.0);
+    let far = inside + 50.0 * DVec3::X;
+    assert!(map.at(inside).is_some() && map.at(far).is_some());
+    let read = report(
+        "vent de la carte seul, cinq points",
+        five(inside, &|_, at| {
+            black_box(map.at(at));
+        }),
+    );
+    let walled = shipped(include_str!(
+        "../../../../extensions/etherfpv.base/data/weather/venteux.toml"
+    ));
+    let walled = Arc::into_inner(walled).expect("seul propriétaire");
+    let walled = Arc::new(walled.with_map(map));
+    let behind = report(
+        "vent avec la carte, cinq points",
+        five(inside, &|k, at| {
+            black_box(walled.wind(k, at));
+        }),
+    );
+    let high = 100.0 * DVec3::Z;
+    report("pas entier, sans météo", steps(None, high));
+    let step = report("pas entier, venteux", steps(Some(weather), high));
+    let around = report(
+        "pas entier, venteux, carte",
+        steps(Some(walled), inside + 17.0 * DVec3::Z),
+    );
     let [free, touching] = crashes(gusts);
     let free = report("rafales, dégâts réalistes, sans contact", free);
     let touching = report("rafales, dégâts réalistes, avec contact", touching);
     // Écrit pour qu'un NaN échoue.
-    let ok = wind < WIND_BUDGET
-        && step < STEP_BUDGET
+    let ok = wind.max(behind) < WIND_BUDGET
+        && read < MAP_BUDGET
+        && step.max(around) < STEP_BUDGET
         && free < STEP_BUDGET
         && touching < TOUCHING_BUDGET;
     println!(

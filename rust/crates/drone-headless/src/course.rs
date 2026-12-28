@@ -45,10 +45,10 @@ fn traced(p: &Point) -> TracePoint {
 }
 
 /// Décor et empreinte d'une carte, pour rejouer un vol.
-pub fn ground(map: &str) -> Result<(World, [u8; 32]), String> {
+pub fn ground(map: &str) -> Result<(World, [u8; 32], Build), String> {
     let (_, built) = open(map)?;
     let world = World::from_scene(&built.scene).map_err(|e| e.to_string())?;
-    Ok((world, identity(&built)?))
+    Ok((world, identity(&built)?, built))
 }
 
 fn game(name: &str, built: &Build) -> Result<GameSetup, String> {

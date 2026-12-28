@@ -398,14 +398,19 @@ impl Keys {
         if let Some(world) = set.world {
             c.world = world.to_hex().to_string();
         }
-        let weather = set.weather.as_ref().map(|w| w.setup());
-        let weather = weather.filter(|w| Some(&w.scenario) != self.calm.as_ref());
-        c.weather = weather.map(|w| WeatherKey {
-            scenario_blake3: blake3::hash(w.scenario.to_toml().as_bytes())
-                .to_hex()
-                .to_string(),
-            seed: w.seed,
-            shelter: w.shelter,
+        let calm = self.calm.as_ref();
+        let weather = set.weather.as_ref();
+        let weather = weather.filter(|w| Some(&w.setup().scenario) != calm);
+        c.weather = weather.map(|w| {
+            let s = w.setup();
+            WeatherKey {
+                scenario_blake3: blake3::hash(s.scenario.to_toml().as_bytes())
+                    .to_hex()
+                    .to_string(),
+                seed: s.seed,
+                shelter: s.shelter,
+                obstacles: w.has_map(),
+            }
         });
         c.damage = match set.damage {
             Level::Off => DAMAGE_OFF,
@@ -959,6 +964,40 @@ pub(crate) mod tests {
     const BREEZE: &str =
         include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml");
 
+    /// La brise, déviée par un mur loin du parcours : seule la clé du record en dépend.
+    fn walled() -> SimCommand {
+        let SimCommand::Weather(Some(open)) = weather(BREEZE, 5, 1.0) else {
+            unreachable!()
+        };
+        let scene = dscol::Scene {
+            materials: vec![dscol::Material {
+                id: 2,
+                restitution: 0.3,
+                friction: 0.5,
+            }],
+            meshes: vec![dscol::Mesh {
+                vertices: vec![[500.0, 0.0, 0.0], [500.0, 16.0, 0.0], [500.0, 0.0, 9.0]],
+                triangles: vec![[0, 1, 2]],
+                triangle_materials: vec![0],
+            }],
+            instances: vec![dscol::Instance {
+                mesh: 0,
+                object_id: 1,
+                position: [0.0; 3],
+                rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+                scale: 1.0,
+            }],
+            ..Default::default()
+        };
+        // Même abri que le vol d'avant ; à 1, la brise ignorerait la carte.
+        let mut setup = open.setup().clone();
+        setup.shelter = 0.5;
+        let map = weather::WindMap::new(&scene, &setup.scenario, 0.0, weather::CELL_M);
+        let map = map.unwrap().expect("un mur");
+        let made = Weather::new(setup).unwrap().with_map(Arc::new(map));
+        SimCommand::Weather(Some(Arc::new(made)))
+    }
+
     fn weather(text: &str, seed: u64, shelter: f64) -> SimCommand {
         let made = Weather::new(weather::Setup {
             scenario: Scenario::from_toml(text).unwrap(),
@@ -983,6 +1022,7 @@ pub(crate) mod tests {
             (vec![breeze()], 1),
             (vec![weather(BREEZE, 6, 1.0)], 1),
             (vec![weather(BREEZE, 5, 0.5)], 1),
+            (vec![walled()], 1),
             (vec![breeze(), SimCommand::Damage(Level::Simplified)], 1),
             (vec![breeze(), SimCommand::Damage(Level::Realistic)], 1),
             (vec![breeze()], 0),
@@ -1015,7 +1055,7 @@ pub(crate) mod tests {
             let read = found
                 .iter()
                 .map(|b| (b.flight, b.device, b.ranked, b.lap.as_ref().unwrap().ns));
-            let holder = [0, 0, 2, 3, 4, 5, 6, 2][k as usize];
+            let holder = [0, 0, 2, 3, 4, 5, 6, 7, 2][k as usize];
             let expected = (Flight::Acro, Device::Radio, k < 2, times[holder]);
             assert_eq!(
                 (read.collect::<Vec<_>>(), said),
