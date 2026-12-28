@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "id": "boucle-du-club",
+  "name": "Boucle du club",
+  "seed": 1,
+  "engine": "1.2.0",
+  "size_m": [
+    120,
+    80
+  ],
+  "profile": "standard",
+  "layers": [
+    {
+      "id": "sol",
+      "gen": "terrain.noise",
+      "params": {
+        "height_m": 0,
+        "amp_m": 1.0,
+        "scale_m": 60
+      }
+    },
+    {
+      "id": "bois",
+      "gen": "vegetation.forest",
+      "params": {
+        "density_per_ha": 400,
+        "corridor_m": 2.2,
+        "trunk_radius_m": 0.35,
+        "clear_trunk_m": 7,
+        "fallen_trunks": 2
+      }
+    }
+  ],
+  "course": {
+    "laps": 3,
+    "target_lap_s": 14,
+    "v_max_mps": 14,
+    "start": {
+      "xy_m": [
+        34,
+        18.8
+      ],
+      "yaw_deg": 0
+    },
+    "elements": [
+      {
+        "id": "p1-depart",
+        "kind": "gate",
+        "xy_m": [
+          43.4,
+          18.8
+        ],
+        "center_height_m": 2.0,
+        "width_m": 2.5,
+        "opening_height_m": 2.0,
+        "yaw_deg": 0
+      },
+      {
+        "id": "s1",
+        "kind": "waypoint",
+        "xy_m": [
+          56.3,
+          21.1
+        ],
+        "center_height_m": 2.0
+      },
+      {
+        "id": "s2",
+        "kind": "waypoint",
+        "xy_m": [
+          68.3,
+          18.3
+        ],
+        "center_height_m": 2.0
+      },
+      {
+        "id": "p2-lisiere",
+        "kind": "gate",
+        "xy_m": [
+          80.2,
+          20.6
+        ],
+        "center_height_m": 2.0,
+        "width_m": 2.5,
+        "opening_height_m": 2.0,
+        "yaw_deg": 10
+      },
+      {
+        "id": "v1",
+        "kind": "waypoint",
+        "xy_m": [
+          95.0,
+          30.7
+        ],
+        "center_height_m": 2.0
+      },
+      {
+        "id": "p3-est",
+        "kind": "gate",
+        "xy_m": [
+          95.9,
+          44.5
+        ],
+        "center_height_m": 2.2,
+        "width_m": 2.5,
+        "opening_height_m": 2.0,
+        "yaw_deg": 110
+      },
+      {
+        "id": "v2",
+        "kind": "waypoint",
+        "xy_m": [
+          85.8,
+          56.5
+        ],
+        "center_height_m": 2.0
+      },
+      {
+        "id": "p4-nord",
+        "kind": "gate",
+        "xy_m": [
+          71.0,
+          59.2
+        ],
+        "center_height_m": 2.2,
+        "width_m": 2.5,
+        "opening_height_m": 2.0,
+        "yaw_deg": 185
+      },
+      {
+        "id": "s3",
+        "kind": "waypoint",
+        "xy_m": [
+          58.2,
+          56.5
+        ],
+        "center_height_m": 2.0
+      },
+      {
+        "id": "s4",
+        "kind": "waypoint",
+        "xy_m": [
+          46.2,
+          59.2
+        ],
+        "center_height_m": 2.0
+      },
+      {
+        "id": "v3",
+        "kind": "waypoint",
+        "xy_m": [
+          29.6,
+          54.6
+        ],
+        "center_height_m": 2.0
+      },
+      {
+        "id": "p5-ouest",
+        "kind": "gate",
+        "xy_m": [
+          22.3,
+          41.8
+        ],
+        "center_height_m": 2.0,
+        "width_m": 2.5,
+        "opening_height_m": 2.0,
+        "yaw_deg": 265
+      },
+      {
+        "id": "v4",
+        "kind": "waypoint",
+        "xy_m": [
+          28.7,
+          23.4
+        ],
+        "center_height_m": 2.0
+      }
+    ],
+    "passes": [
+      {
+        "use": "p1-depart"
+      },
+      {
+        "use": "s1"
+      },
+      {
+        "use": "s2"
+      },
+      {
+        "use": "p2-lisiere"
+      },
+      {
+        "use": "v1"
+      },
+      {
+        "use": "p3-est"
+      },
+      {
+        "use": "v2"
+      },
+      {
+        "use": "p4-nord"
+      },
+      {
+        "use": "s3"
+      },
+      {
+        "use": "s4"
+      },
+      {
+        "use": "v3"
+      },
+      {
+        "use": "p5-ouest"
+      },
+      {
+        "use": "v4"
+      }
+    ],
+    "finish": 0
+  }
+}

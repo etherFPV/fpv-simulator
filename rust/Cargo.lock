@@ -208,6 +208,7 @@ dependencies = [
  "drone-spec",
  "glam",
  "rand_chacha",
+ "serde",
  "toml",
 ]
 
@@ -823,6 +824,7 @@ dependencies = [
  "content-id",
  "drone-course",
  "dscol",
+ "glam",
  "libm",
  "schemars",
  "serde",

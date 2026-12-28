@@ -6,7 +6,10 @@ use map_core::{
     Build, Document, ENGINE, EditOp, Listed, MapError, Profile, Quality, build, check_locks,
     confirm_overrides, list_objects, named_path,
 };
-use map_format::{Level, Origin, Package, PackageError, Report, is_version};
+use map_format::{
+    Level, Origin, Package, PackageError, Report, TRACE_FORMAT, Trace, TracePass, TracePoint,
+    is_version, tagged,
+};
 use map_render::{default_views, sheet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -450,6 +453,99 @@ impl Workspace {
         let dir = dir.join(format!("{version}.dsmap"));
         package(&document, &last, Some(version), extension, report)?.write(&dir)?;
         Ok(dir)
+    }
+
+    /// Écrit le tracé que suivra un drone piloté par l'ordinateur, à côté du paquet `dir`. Le
+    /// document doit encore donner exactement la carte de ce paquet.
+    pub fn trace(
+        &self,
+        id: &str,
+        rev: Option<u32>,
+        dir: &Path,
+        drone: &DroneParams,
+    ) -> Result<PathBuf> {
+        let package = Package::read(dir)?;
+        let Some(version) = package.origin.version.clone() else {
+            let message = "paquet non publié : le tracé se range à côté d'une version publiée";
+            return Err(Refusal::new("INVALID_OP", message));
+        };
+        let (_, _, _, Checked { report, line }) = self.check(id, rev, drone)?;
+        if report.map_hash != tagged(&package.map_hash) {
+            let message = format!(
+                "la révision de {id} ne donne pas la carte de {} {version} : choisir la bonne avec --rev",
+                package.origin.content_id
+            );
+            return Err(Refusal::new("STALE_BUILD", message));
+        }
+        must_pass(&report)?;
+        if report.free_flight {
+            let message = "vol libre : aucun parcours, donc aucun tracé";
+            return Err(Refusal::new("INVALID_OP", message));
+        }
+        let trace = Trace {
+            format: TRACE_FORMAT,
+            rules: report.rules,
+            content_id: package.origin.content_id,
+            version: version.clone(),
+            map_hash: report.map_hash,
+            drone_id: report.drone.id,
+            params_blake3: report.drone.params_blake3,
+            approach: line.approach.iter().map(traced).collect(),
+            points: line.points.iter().map(traced).collect(),
+            passes: line
+                .passes
+                .into_iter()
+                .map(|p| TracePass {
+                    point: p.point,
+                    element: p.element,
+                    counted: p.counted,
+                })
+                .collect(),
+        };
+        let text = trace.to_json();
+        let text = text.map_err(|e| Refusal::new("INTERNAL", e.to_string()))?;
+        // Chemin réel : `.` n'a pas de dossier parent.
+        let real = fs::canonicalize(dir).map_err(|e| PackageError::Io(dir.into(), e))?;
+        let path = real.with_file_name(format!("{version}.trace.json"));
+        put_once(&path, text.as_bytes())?;
+        Ok(path)
+    }
+}
+
+/// Au millionième : bien plus fin que ce qu'un drone suit, et un fichier deux fois plus petit.
+fn traced(p: &map_check::Point) -> TracePoint {
+    let short = |n: f64| (n * 1e6).round() / 1e6 + 0.0;
+    TracePoint {
+        position_m: p.position_m.to_array().map(short),
+        direction: p.direction.to_array().map(short),
+        curvature: p.curvature.to_array().map(short),
+        along_m: short(p.along_m),
+        speed_mps: short(p.speed_mps),
+        time_s: short(p.time_s),
+    }
+}
+
+/// Écrit le fichier entier, ou rien. Réussit aussi s'il est déjà là, identique.
+fn put_once(path: &Path, bytes: &[u8]) -> Result<()> {
+    let io = |e| Refusal::from(PackageError::Io(path.into(), e));
+    let part = path.with_extension(format!("part-{}", std::process::id()));
+    let written = File::create_new(&part)
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+        // Un lien dur n'écrase jamais, à la différence d'un changement de nom.
+        .and_then(|()| fs::hard_link(&part, path));
+    let _ = fs::remove_file(&part);
+    match written {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let there = fs::symlink_metadata(path).map_err(io)?;
+            let same = there.is_file()
+                && there.len() == bytes.len() as u64
+                && fs::read(path).map_err(io)? == bytes;
+            if same {
+                return Ok(());
+            }
+            Err(PackageError::VersionExists(path.into()).into())
+        }
+        written => written.map_err(io),
     }
 }
 
