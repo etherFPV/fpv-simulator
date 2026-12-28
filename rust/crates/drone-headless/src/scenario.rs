@@ -77,7 +77,8 @@ impl Flight {
         self.lift(height, Order::Hold)
     }
 
-    pub fn lift(&mut self, height: f64, hold: fn(DVec3) -> Order) -> bool {
+    /// Attend que Betaflight soit prêt, puis arme.
+    pub fn arm(&mut self) -> bool {
         self.orders.set(Order::Disarmed);
         let ready = self.wait(15.0, |s| {
             s.phase == Phase::Flying && s.fc.seq > 0 && s.fc.blocks.is_empty()
@@ -93,6 +94,13 @@ impl Flight {
         if self.wait(1.0, |s| s.fc.armed).is_none() {
             let fc = self.last().fc;
             self.check("Armement", false, format!("{fc:?}"));
+            return false;
+        }
+        true
+    }
+
+    pub fn lift(&mut self, height: f64, hold: fn(DVec3) -> Order) -> bool {
+        if !self.arm() {
             return false;
         }
         let target = self.start + DVec3::Z * height;

@@ -1,4 +1,5 @@
 //! Vols scriptés, mesures et étalonnage, sans affichage.
+mod chase;
 mod complete;
 mod contents;
 mod course;
@@ -43,6 +44,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          au sol à plein gaz
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
                          bon sens, sans aucun choc
+  poursuite CARTE.json   partie entière contre le drone de tête, avec --niveau et --graine
   mesure                 cadence de la boucle en stationnaire
   rejeu FICHIER          rejoue un journal et vérifie qu'il redonne le même vol
     --carte CARTE.json   sur cette carte ; sinon, sur un sol plat
@@ -59,6 +61,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --mode NOM             parcours : mode de extensions/etherfpv.base, chronomètre contrôlé (aucun)
   --profil DOSSIER       parcours avec --mode : y garde les records, comme volés à la manette ; doit
                          être nouveau, pour ne jamais toucher à ceux d'un joueur (aucun)
+  --niveau NOM           poursuite : facile, normal ou expert (normal)
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --monde FICHIER        monde où voler (la Terre)
@@ -76,12 +79,13 @@ struct Options {
     mode: Option<String>,
     profile: Option<PathBuf>,
     until: Option<String>,
+    level: String,
+    seed: u64,
     seconds: u64,
     series: usize,
     drone: PathBuf,
     weather: Option<PathBuf>,
     world: Option<PathBuf>,
-    seed: u64,
     journal: Option<PathBuf>,
     elf: PathBuf,
     settings: PathBuf,
@@ -97,12 +101,13 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         mode: None,
         profile: None,
         until: None,
+        level: "normal".into(),
+        seed: 1,
         seconds: 60,
         series: 0,
         journal: None,
         weather: None,
         world: None,
-        seed: 1,
         drone: "extensions/etherfpv.base/data/drones/5inch-6s/physics.toml".into(),
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
         settings: "extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt".into(),
@@ -125,11 +130,12 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             }
             "--mode" => o.mode = Some(value),
             "--profil" => o.profile = Some(value.into()),
+            "--niveau" => o.level = value,
+            "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--jusqu-a" => o.until = Some(value),
             "--journal" => o.journal = Some(value.into()),
             "--meteo" => o.weather = Some(value.into()),
             "--monde" => o.world = Some(value.into()),
-            "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--drone" => o.drone = value.into(),
             "--betaflight" => o.elf = value.into(),
             "--reglages" => o.settings = value.into(),
@@ -341,6 +347,10 @@ fn run() -> Result<u8, String> {
         "parcours" => {
             let map = args.next().ok_or("parcours : fichier de carte attendu")?;
             course::run(&map, options(args)?)
+        }
+        "poursuite" => {
+            let map = args.next().ok_or("poursuite : fichier de carte attendu")?;
+            chase::run(&map, options(args)?)
         }
         "complet" => complete::run(options(args)?),
         "mesure" => {
