@@ -607,6 +607,8 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->install_extension(un->archive, "", un->shown, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
   VERIFIER(api->install_extension(un->archive, racine, NULL, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
   VERIFIER(api->install_extension(un->archive, racine, deux->shown, 0, m, sizeof m) == DS_ERROR_FAILED && m[0]);
+  VERIFIER(api->install_extension("/absent.dext", racine, un->shown, 0, m, sizeof m) == DS_ERROR_FAILED);
+  VERIFIER(!strcmp(m, "/absent.dext : fichier ou dossier absent (erreur système 2)"));
   VERIFIER(api->install_extension(piege->archive, racine, piege->shown, 0, m, sizeof m) == DS_ERROR_FAILED && m[0]);
   VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.meteo"));
   VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 15, &x)) == DS_OK && !x.count);

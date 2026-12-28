@@ -116,7 +116,7 @@ pub enum CatalogError {
 impl fmt::Display for CatalogError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io(p, e) => write!(f, "{} : {e}", p.display()),
+            Self::Io(p, e) => write!(f, "{} : {}", p.display(), content_id::system(e)),
             Self::Manifest(reason) => write!(f, "extension refusée : {MANIFEST} : {reason}"),
             Self::UnknownSchema(v) => write!(f, "extension au format {v}, inconnu de ce jeu"),
             Self::Unlisted(p) => write!(f, "extension refusée : {p} n'est pas dans {MANIFEST}"),

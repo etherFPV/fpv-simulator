@@ -190,7 +190,7 @@ Identifiant `etherfpv.plein-air`, version `1.0.0`, CC BY 4.0, sources dans `exte
 - `terrain-ecole` : sert aux leçons, donc au jeu de base.
 - Aucun nouveau drone : les cartes utilisent le 5 pouces du jeu, « non calé ».
 
-La forêt est aujourd'hui sans feuillage. Son plan range le feuillage dans le jeu, pas dans la carte : il arrivera sans changer la carte, ni ses records. Ne montrer la forêt au public qu'avec lui.
+La forêt est aujourd'hui sans feuillage. Son plan range le feuillage dans le jeu, pas dans la carte : il arrivera sans changer la carte, ni ses records. **Décidé le 28/12/2026 : « Boucle du club » ne sort pas avant ce feuillage ; d'ici là, « Plein air » n'est qu'un contenu d'essai.**
 
 ## Tâche E1 : fabriquer (Rust et données)
 - [x] `DroneSimul.Build.cs` : seule `etherfpv.base` entre dans le jeu. `controler-paquet.sh` refuse toute autre extension dans le paquet, avec son cas d'essai. À faire **avant** de créer le dossier.

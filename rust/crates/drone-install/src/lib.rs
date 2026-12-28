@@ -52,7 +52,10 @@ pub enum InstallError {
 impl fmt::Display for InstallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io(p, e) => write!(f, "{} : {e}", content_id::visible(&p.to_string_lossy())),
+            Self::Io(p, e) => {
+                let p = content_id::visible(&p.to_string_lossy());
+                write!(f, "{p} : {}", content_id::system(e))
+            }
             Self::Archive(reason) => write!(f, "archive refusée : {reason}"),
             Self::Untrusted(reason) => write!(f, "signature refusée : {reason}"),
             Self::Content(e) => e.fmt(f),

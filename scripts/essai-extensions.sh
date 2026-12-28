@@ -138,7 +138,7 @@ unshare -rm bash -euo pipefail -c '
     truncate -s "-$((pages * 4096))" "$D/plein"
     voulue=1.1.0
     if ! dit="$(ext installer "$E/p1.1.0.dext" "$D/r" 2>&1)"; then
-      grep -q "os error 28" <<<"$dit" || rate "$pages pages : $dit"
+      grep -q "plus de place sur le disque (erreur système 28)" <<<"$dit" || rate "$pages pages : $dit"
       pleins=$((pleins + 1)) voulue=1.0.0
     else
       finies=$((finies + 1))

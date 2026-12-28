@@ -269,7 +269,7 @@ fn broken(path: &Path) -> impl Fn(io::Error) -> InstallError + use<> {
     move |e| match e.kind() {
         ErrorKind::UnexpectedEof => InstallError::Archive("elle est coupée".into()),
         ErrorKind::InvalidData | ErrorKind::InvalidInput => {
-            InstallError::Archive(format!("elle est abîmée ({e})"))
+            InstallError::Archive("elle est abîmée".into())
         }
         _ => InstallError::Io(path.clone(), e),
     }

@@ -1,6 +1,7 @@
 //! Identifiant d'un contenu : `<extension>/<nom>`, et textes montrés aux joueurs. Seul endroit où
 //! ces règles sont écrites.
 use std::fmt;
+use std::io::{self, ErrorKind};
 
 /// Extension des créations de la machine.
 pub const LOCAL: &str = "local";
@@ -112,6 +113,29 @@ pub fn is_line(text: &str, max: usize) -> bool {
 /// inconnu, dont une ligne peut être immense.
 pub fn excerpt(text: impl fmt::Display, max: usize) -> String {
     visible(&text.to_string()).chars().take(max).collect()
+}
+
+/// Erreur du système en une phrase française, avec son numéro, qui suffit pour en retrouver le détail.
+pub fn system(e: &io::Error) -> String {
+    let what = match e.kind() {
+        ErrorKind::NotFound => "fichier ou dossier absent",
+        ErrorKind::PermissionDenied => "accès refusé",
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "plus de place sur le disque",
+        ErrorKind::ReadOnlyFilesystem => "disque en lecture seule",
+        ErrorKind::AlreadyExists => "ce nom est déjà pris",
+        ErrorKind::IsADirectory => "c'est un dossier, pas un fichier",
+        ErrorKind::NotADirectory => "ce n'est pas un dossier",
+        ErrorKind::ResourceBusy => "utilisé par un autre programme",
+        ErrorKind::InvalidData => "contenu illisible",
+        ErrorKind::UnexpectedEof => "fichier coupé",
+        // Écrite par nous.
+        ErrorKind::Other if e.raw_os_error().is_none() => return e.to_string(),
+        _ => "le système refuse",
+    };
+    match e.raw_os_error() {
+        Some(code) => format!("{what} (erreur système {code})"),
+        None => what.into(),
+    }
 }
 
 /// Remplace chaque caractère caché, sauf la fin de ligne, par son numéro.
