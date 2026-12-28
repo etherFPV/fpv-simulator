@@ -84,6 +84,8 @@ public:
 	/** Règles et chronomètre, au même instant que GetState. Nul avant le vol. */
 	const DsGameState* GetGame() const { return bHasGame ? &Game : nullptr; }
 	FDroneLap& GetLap() { return Lap; }
+	/** Retours au départ depuis le début du vol. */
+	int32 GetRespawns() const { return Respawns; }
 	/** Pourquoi un temps n'est pas classé, d'après `DS_UNRANKED_*`. */
 	FString GetUnrankedText(uint32 Bits) const;
 	/** Drone choisi, connu dès le lancement du vol ; diamètre nul avant. */
@@ -165,6 +167,7 @@ private:
 	DsGameState Game = {};
 	bool bHasGame = false;
 	FDroneLap Lap;
+	int32 Respawns = 0;
 	int32 Gates = 0;
 	int32 Crossings = 0;
 	int32 Impacts = 0;

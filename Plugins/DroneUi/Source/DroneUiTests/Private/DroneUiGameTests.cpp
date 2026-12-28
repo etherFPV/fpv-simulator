@@ -352,13 +352,13 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	}
 	S.Rises(TEXT("moteurs toujours en marche"), 1.5, 200);
 	S.Steps.Add({ TEXT("relâche"), [] { Key(EKeys::Enter, false); } });
-	// « Réapparaître » : l'interrupteur du vol d'essai reste levé, le drone doit rester désarmé.
+	// « Réapparaître » au clavier baisse aussi l'interrupteur. Levé, voir `essai-recommencer`.
 	S.Press({ EKeys::P });
 	S.Reach(TEXT("pause avant de réapparaître"), EDroneUiScreen::Pause);
 	S.Press({ EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("réapparaître"), EDroneUiScreen::Flight);
 	S.Wait(4);
-	S.Still(TEXT("désarmé au départ, interrupteur resté levé"), 3);
+	S.Still(TEXT("désarmé au départ"), 3);
 	S.Photo(TEXT("reapparu-nuit"));
 	S.Leave();
 

@@ -400,6 +400,7 @@ void UDroneSimSubsystem::StopFlight()
 	bHasState = bHasGame = false;
 	Game = {};
 	Lap = {};
+	Respawns = 0;
 	Gates = Crossings = Impacts = 0;
 	Source = DS_INPUT_NONE;
 	NextOwnerRequest = 0;
@@ -681,6 +682,9 @@ void UDroneSimSubsystem::HandleGame(const DsEvent& Event)
 		Lap = { uint32(Event.data[0]), uint64(FMath::RoundToDouble(1e9 * Event.data[1])), uint32(Event.data[2]), FPlatformTime::Seconds() + 4 };
 		break;
 	case DS_GAME_RESPAWN:
+		++Respawns;
+		// Un dégât annoncé avant le retour est déjà réparé.
+		MessageEnd = 0;
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_REAPPARITION"));
 		break;
 	default:

@@ -256,7 +256,7 @@ void ADronePawn::FollowRoute(const DsSeatState& S, double& Roll, double& Pitch, 
 	Roll = -Lean(Left);
 }
 
-bool ADronePawn::PlayRestart(const UDroneSimSubsystem& Sim)
+bool ADronePawn::PlayRestart(UDroneSimSubsystem& Sim)
 {
 	const double Now = FPlatformTime::Seconds();
 	const DsSeatState& S = Sim.GetState();
@@ -264,8 +264,9 @@ bool ADronePawn::PlayRestart(const UDroneSimSubsystem& Sim)
 	{
 		Restart = ERestart::Down;
 		RestartTime = Now;
+		RestartsBefore = Sim.GetRespawns();
 	}
-	else if (Restart == ERestart::Down && Sim.GetGame() && Sim.GetGame()->ready)
+	else if (Restart == ERestart::Down && Sim.GetRespawns() > RestartsBefore && Sim.GetGame() && Sim.GetGame()->ready)
 	{
 		if (FString Capture; ReadyTime == 0 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
 		{
@@ -281,7 +282,32 @@ bool ADronePawn::PlayRestart(const UDroneSimSubsystem& Sim)
 	else if (Restart == ERestart::Up && S.armed)
 	{
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RECOMMENCER secondes=%.2f pret=%.2f x=%.2f y=%.2f z=%.2f"), Now - RestartTime, ReadyTime - RestartTime, S.position_m[0], S.position_m[1], S.position_m[2]);
-		FPlatformMisc::RequestExit(false);
+		if (bButton)
+		{
+			FPlatformMisc::RequestExit(false);
+			return true;
+		}
+		// Ce qu'appelle le bouton du menu de pause.
+		bButton = true;
+		Restart = ERestart::Held;
+		RestartTime = Now;
+		RestartsBefore = Sim.GetRespawns();
+		Sim.Respawn();
+	}
+	else if (Restart == ERestart::Held)
+	{
+		const bool bBack = Sim.GetRespawns() > RestartsBefore;
+		// Betaflight met quelques images à désarmer ; ensuite, plus rien ne doit changer.
+		bDisarmed |= bBack && !S.armed;
+		bArmedAlone |= bDisarmed && (S.armed || !Sim.GetGame() || Sim.GetGame()->ready);
+		if (Now - RestartTime > 4)
+		{
+			UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_BOUTON revenu=%d arme_seul=%d"), bBack, bArmedAlone || !bDisarmed);
+			Restart = ERestart::Down;
+			RestartTime = Now;
+			RestartsBefore = Sim.GetRespawns() - 1;
+			ReadyTime = 0;
+		}
 	}
 	return Restart != ERestart::Down;
 }

@@ -299,12 +299,14 @@ case "${1:-}" in
     J="$RACINE/travail/unreal-recommencer"
     preparer
     vol_essai -DroneRecommencer
-    grep -ahoE 'DRONESIM_(MUR|DEGAT|REAPPARITION|RECOMMENCER|ECHEC).*' "$J/journal.txt" || true
-    # Reposé au départ par l'interrupteur seul, puis armé. Le vol d'essai n'appuie sur aucune touche.
-    grep -aq 'DRONESIM_REAPPARITION' "$J/journal.txt" && [ -s "$J/vol-pret.png" ] &&
+    grep -ahoE 'DRONESIM_(MUR|DEGAT|REAPPARITION|RECOMMENCER|BOUTON|ECHEC).*' "$J/journal.txt" || true
+    # Reposé au départ par l'interrupteur seul, puis armé, sans touche. Ensuite le bouton « Réapparaître »,
+    # interrupteur resté levé : désarmé tant qu'il n'est pas rebaissé, puis armé.
+    grep -aq 'DRONESIM_BOUTON revenu=1 arme_seul=0' "$J/journal.txt" &&
+      grep -aq 'DRONESIM_REAPPARITION' "$J/journal.txt" && [ -s "$J/vol-pret.png" ] &&
       grep -ao 'DRONESIM_RECOMMENCER .*' "$J/journal.txt" | awk '
-        { sub(/.*secondes=/, ""); ok = $1 < 5 } END { exit !(NR == 1 && ok) }' ||
-      { echo "ÉCHEC : pas reparti en moins de 5 s, voir $J" >&2; exit 1; }
+        { sub(/.*secondes=/, ""); mauvais += $1 >= 5 } END { exit !(NR == 2 && !mauvais) }' ||
+      { echo "ÉCHEC : pas reparti en moins de 5 s, ou réarmé seul, voir $J" >&2; exit 1; }
     ;;
   essai-menus)
     J="$RACINE/travail/unreal-menus"

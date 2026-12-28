@@ -38,7 +38,7 @@ private:
 	void ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds);
 	void FlyDemo(UDroneSimSubsystem& Sim);
 	/** Vrai si l'interrupteur doit être levé. */
-	bool PlayRestart(const UDroneSimSubsystem& Sim);
+	bool PlayRestart(UDroneSimSubsystem& Sim);
 	/** Manches vers le prochain point du parcours, dans une maison ou contre le vent. */
 	void FollowRoute(const DsSeatState& State, double& Roll, double& Pitch, double& Height);
 
@@ -71,9 +71,11 @@ private:
 	bool bWallHit = false;
 	/** Essai -DroneTour : finir un tour chronométré. */
 	bool bLapDemo = false;
-	/** Essai -DroneRecommencer : interrupteur baissé après le choc, puis relevé dès que le jeu dit « PRÊT ». */
-	enum class ERestart : uint8 { Fly, Down, Up } Restart = ERestart::Fly;
+	/** Essai -DroneRecommencer : interrupteur baissé après le choc, puis relevé dès que le drone reposé au départ est « PRÊT » ; puis le bouton « Réapparaître », interrupteur resté levé. */
+	enum class ERestart : uint8 { Fly, Down, Up, Held } Restart = ERestart::Fly;
 	double RestartTime = 0, ReadyTime = 0;
+	int32 RestartsBefore = 0;
+	bool bButton = false, bDisarmed = false, bArmedAlone = false;
 	/** Présent avec l'option -DroneLatence. */
 	TUniquePtr<FDroneLatency> Latency;
 	/** Présent avec l'option -DroneRendu. */

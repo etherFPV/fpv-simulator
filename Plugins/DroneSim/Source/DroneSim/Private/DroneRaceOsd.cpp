@@ -95,9 +95,11 @@ void ADroneOsd::DrawNextGate(const DsGameState& Game)
 		if (bWhole)
 		{
 			const double Low = FMath::Max(FMath::Max(Seen[0].Y, Seen[1].Y), FMath::Max(Seen[2].Y, Seen[3].Y));
+			const double High = FMath::Min(FMath::Min(Seen[0].Y, Seen[1].Y), FMath::Min(Seen[2].Y, Seen[3].Y));
+			const double Under = Low / Canvas->ClipY + 0.01;
 			const bool bAround = DroneSim::IsBehindGate(Gate, Game.next_forward != 0, Eye.Location);
 			Write(bAround ? FString(TEXT("Fais le tour")) : FString::Printf(TEXT("%.0f m"), FVector::Dist(Eye.Location, Center) / 100),
-				Middle.X / Canvas->ClipX, FMath::Min(Low / Canvas->ClipY + 0.01, 0.7), FColor::Cyan, 0.7f);
+				Middle.X / Canvas->ClipX, Under < 0.7 ? Under : FMath::Max(0.2, High / Canvas->ClipY - 0.045), FColor::Cyan, 0.7f);
 		}
 		return;
 	}
