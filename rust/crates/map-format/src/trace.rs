@@ -1,5 +1,6 @@
-//! Tracé d'un tour, dans `<version>.trace.json`, à côté du paquet : ce que suit un drone piloté
+//! Tracé d'un tour, dans le fichier [`Trace::file_name`], à côté du paquet : ce que suit un drone piloté
 //! par l'ordinateur. Le paquet `.dsmap` ne le contient pas et ne change pas.
+use content_id::ContentId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs::OpenOptions;
@@ -10,8 +11,19 @@ use std::path::Path;
 pub const TRACE_FORMAT: u32 = 1;
 /// Taille du fichier. Un tour de 200 m pour un 5 pouces en fait moins d'un centième.
 pub const MAX_TRACE: u64 = 32 << 20;
-/// Écart admis entre les deux bouts du tour.
+/// Écart admis entre les deux bouts du tour, et entre une distance écrite et la place des points.
 const CLOSED_M: f64 = 1e-3;
+// Bornes larges : elles écartent un fichier absurde, pas un tour difficile.
+/// Distance à l'origine, sur chaque axe [supposé].
+const MAX_PLACE_M: f64 = 10_000.0;
+/// D'un point au suivant [supposé] ; un 5 pouces a un point tous les 9 cm.
+const MAX_STEP_M: f64 = 1.0;
+/// Virage de 1 cm de rayon [supposé].
+const MAX_CURVATURE: f64 = 100.0;
+/// Bien plus que tout drone de course [supposé].
+const MAX_SPEED_MPS: f64 = 200.0;
+/// Plus lent, le drone n'avance plus [supposé]. Seul le départ est arrêté.
+const MIN_SPEED_MPS: f64 = 0.1;
 
 /// Un point du tracé. Dans le fichier, une ligne de douze nombres : place, direction, courbure,
 /// distance, vitesse, durée.
@@ -171,6 +183,12 @@ impl Trace {
         Ok(trace)
     }
 
+    /// Nom du fichier : un par version de carte et par drone. `+` n'existe dans aucun identifiant.
+    pub fn file_name(version: &str, drone: &ContentId) -> String {
+        let (extension, name) = (drone.extension(), drone.name());
+        format!("{version}.{extension}+{name}.trace.json")
+    }
+
     /// Le fichier, contrôlé comme à la lecture.
     pub fn to_json(&self) -> Result<String, TraceRefused> {
         self.sound()?;
@@ -193,16 +211,34 @@ impl Trace {
                 let [x, y, z] = p.direction;
                 let unit = (x * x + y * y + z * z - 1.0).abs() < 1e-3;
                 must(unit, "direction qui n'est pas unitaire")?;
-                must(p.speed_mps >= 0.0, "vitesse négative")?;
+                let near = p.position_m.iter().all(|n| n.abs() <= MAX_PLACE_M);
+                must(near, "point trop loin")?;
+                let [x, y, z] = p.curvature;
+                let bend = (x * x + y * y + z * z).sqrt();
+                must(bend <= MAX_CURVATURE, "virage trop serré")?;
+                let speed = (0.0..=MAX_SPEED_MPS).contains(&p.speed_mps);
+                must(speed, "vitesse impossible")?;
             }
-            let forward =
-                |w: &[TracePoint]| w[0].along_m <= w[1].along_m && w[0].time_s <= w[1].time_s;
-            must(list.windows(2).all(forward), "distance ou durée qui recule")?;
+            let zero = list[0].along_m == 0.0 && list[0].time_s == 0.0;
+            must(zero, "distance ou durée qui ne part pas de zéro")?;
+            for w in list.windows(2) {
+                let (along, time) = (w[1].along_m - w[0].along_m, w[1].time_s - w[0].time_s);
+                must(along >= 0.0 && time >= 0.0, "distance ou durée qui recule")?;
+                let gap = apart(&w[0], &w[1]);
+                must(gap <= MAX_STEP_M, "saut entre deux points")?;
+                // Un arc entre deux points voisins est à peine plus long que sa corde.
+                let true_length = along >= gap - CLOSED_M && along <= 2.0 * gap + CLOSED_M;
+                must(true_length, "distance fausse")?;
+                must(w[1].speed_mps >= MIN_SPEED_MPS, "drone arrêté")?;
+                let slowest = (along + CLOSED_M) / MIN_SPEED_MPS;
+                must(time <= slowest, "durée fausse")?;
+            }
         }
         let (first, last) = (self.points[0], self.points[self.points.len() - 1]);
-        let gap = [0, 1, 2].map(|k| last.position_m[k] - first.position_m[k]);
-        let gap = gap.iter().map(|d| d * d).sum::<f64>().sqrt();
-        must(gap <= CLOSED_M, "tour non fermé")?;
+        must(apart(&first, &last) <= CLOSED_M, "tour non fermé")?;
+        must(first.speed_mps >= MIN_SPEED_MPS, "drone arrêté")?;
+        let end = &self.approach[self.approach.len() - 1];
+        must(apart(end, &first) <= MAX_STEP_M, "arrivée loin du tour")?;
         must(
             self.passes.iter().any(|p| p.counted),
             "aucun passage compté",
@@ -213,4 +249,10 @@ impl Trace {
         let inside = |p: &TracePass| p.point < self.points.len() - 1;
         must(self.passes.iter().all(inside), "passage hors du tour")
     }
+}
+
+/// En ligne droite, en mètres.
+fn apart(a: &TracePoint, b: &TracePoint) -> f64 {
+    let gap = [0, 1, 2].map(|k| b.position_m[k] - a.position_m[k]);
+    gap.iter().map(|d| d * d).sum::<f64>().sqrt()
 }

@@ -823,6 +823,7 @@ dependencies = [
  "drone-course",
  "dscol",
  "libc",
+ "libm",
  "serde",
  "serde_json",
 ]
