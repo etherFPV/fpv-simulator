@@ -23,14 +23,14 @@ parcours() {
   timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --allure 1 \
     --dossier "$DOSSIER/$nom" >"$DOSSIER/$nom.txt" 2>&1
 }
-# Drone composé par l'atelier : deux vols à la suite, donc plus long. Son dossier de travail est
+# Drone composé par l'atelier : deux vols en même temps. Son dossier de travail est
 # refusé dans un dépôt.
 atelier() {
   local dossier code=0
   dossier="$(mktemp -d)"
   local hangar=("$(dirname "$PROGRAMME")/drone-hangar" --workspace "$dossier")
   { "${hangar[@]}" create essai --from generic-5in &&
-    timeout 200 "${hangar[@]}" validate essai --headless "$PROGRAMME"; } \
+    timeout 120 "${hangar[@]}" validate essai --headless "$PROGRAMME"; } \
     >"$DOSSIER/atelier.txt" 2>&1 || code=$?
   rm -rf "$dossier"
   return "$code"

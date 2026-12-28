@@ -27,7 +27,8 @@ const HELP: &str = "\
 drone-headless <commande> [options], depuis la racine du dépôt
 
   vol                    vol scripté : stationnaire et rotations sur trois axes
-  complet                vol, puis plein gaz, puis batterie à 25 % : contrôle d'un drone composé
+  complet                contrôle d'un drone composé, avec --partie et --rapport :
+                         « plein » : vol, plein gaz, comparaison au calcul ; « faible » : à 25 %
   pannes                 pause de 10 s, radio perdue
   reapparitions          4 réapparitions depuis des attitudes variées
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
@@ -48,9 +49,10 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
+  --partie PARTIE        complet : plein ou faible, la batterie
+  --rapport FICHIER      complet : report.json produit avec physics.toml
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
-#[derive(Clone)]
 struct Options {
     pace: f64,
     laps: usize,
@@ -62,6 +64,8 @@ struct Options {
     elf: PathBuf,
     settings: PathBuf,
     workdir: PathBuf,
+    part: String,
+    report: PathBuf,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -76,6 +80,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
         settings: "extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt".into(),
         workdir: "travail/headless".into(),
+        part: String::new(),
+        report: PathBuf::new(),
     };
     while let Some(name) = args.next() {
         let value = args.next().ok_or(format!("{name} : valeur absente"))?;
@@ -95,6 +101,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--drone" => o.drone = value.into(),
             "--betaflight" => o.elf = value.into(),
             "--reglages" => o.settings = value.into(),
+            "--partie" => o.part = value,
+            "--rapport" => o.report = value.into(),
             "--dossier" => o.workdir = value.into(),
             _ => return Err(format!("Option inconnue : {name}")),
         }

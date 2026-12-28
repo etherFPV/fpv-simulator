@@ -297,7 +297,7 @@ fn show(r: &Report, as_json: bool) -> Result<String, Refusal> {
         r.name,
         r.id,
         if r.flown() {
-            " Vol simulé réussi."
+            " Vol simulé réussi : fabrication vérifiée, pas le réalisme."
         } else {
             ""
         }

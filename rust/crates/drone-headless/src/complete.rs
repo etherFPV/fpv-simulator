@@ -1,37 +1,106 @@
-//! Vol automatique d'un drone composé : `vol`, plein gaz, puis batterie presque vide.
-use crate::scenario::Flight;
-use crate::{Options, params, start_flat};
+//! Vol automatique d'un drone composé, en deux parties : batterie pleine, puis presque vide.
+use crate::scenario::Full;
+use crate::{Options, hover, params, start_flat};
 use drone_params::{DroneParams, Table};
+use serde_json::Value;
 
-/// Rend le code de sortie. S'arrête à la première partie ratée.
+/// Rend le code de sortie.
 pub fn run(o: Options) -> Result<u8, String> {
     let p = params(&o)?;
-    type Part = (&'static str, DroneParams, fn(&mut Flight));
-    let parts: [Part; 2] = [
-        ("plein", p.clone(), |f| {
+    println!("Batterie : {}", o.part);
+    let failures = match o.part.as_str() {
+        "plein" => {
+            let expected = Expected::read(&o, &p)?;
+            let mut f = start_flat(o, p)?;
             f.hover();
             if f.failures == 0 {
+                let command = hover::command(f.mean_throttle());
                 f.rates(0.05);
-                f.full_throttle();
+                let full = f.full_throttle();
+                for (name, ok, detail) in expected.compare(command, &full) {
+                    f.check(name, ok, detail);
+                }
+                println!("  Comparé au calcul : contrôle de fabrication, pas de réalisme.");
             }
-        }),
-        ("faible", quarter(&p), |f| {
+            f.failures
+        }
+        "faible" => {
+            let mut f = start_flat(o, quarter(&p))?;
             f.hold_on_low_battery();
             f.rates(0.10);
-        }),
-    ];
-    for (name, p, fly) in parts {
-        println!("Batterie : {name}");
-        let mut o = o.clone();
-        o.workdir.push(name);
-        o.journal = None;
-        let mut f = start_flat(o, p)?;
-        fly(&mut f);
-        if f.failures > 0 {
-            return Ok(1);
+            f.failures
         }
+        _ => return Err("complet : --partie plein ou faible".into()),
+    };
+    Ok(u8::from(failures > 0))
+}
+
+/// Calcul de l'atelier, fait avec `physics.toml`, batterie pleine.
+struct Expected {
+    hover_command: f64,
+    full: Full,
+}
+
+impl Expected {
+    fn read(o: &Options, p: &DroneParams) -> Result<Self, String> {
+        let failed = |e: String| format!("--rapport {} : {e}", o.report.display());
+        let text = std::fs::read(&o.report).map_err(|e| failed(e.to_string()))?;
+        let report: Value = serde_json::from_slice(&text).map_err(|e| failed(e.to_string()))?;
+        let flight = &report["flight"];
+        if flight["params_blake3"] != p.identity.params_blake3.as_str() {
+            return Err(failed("fait pour une autre fiche".into()));
+        }
+        let number = |name: &str| {
+            let v = flight["full_battery"][name].as_f64();
+            v.ok_or_else(|| failed(format!("{name} absent")))
+        };
+        Ok(Self {
+            hover_command: number("hover_command")?,
+            full: Full {
+                omega: number("omega_rad_s")?,
+                current_a: number("current_a")?,
+                voltage_v: number("voltage_v")?,
+            },
+        })
     }
-    Ok(0)
+
+    /// Tolérances et raisons : plan de l'atelier, tâche C3.
+    fn compare(&self, command: f64, flown: &Full) -> [(&'static str, bool, String); 4] {
+        let (percent, full) = (100.0, &self.full);
+        [
+            (
+                "Commande de stationnaire",
+                command * percent,
+                self.hover_command * percent,
+                0.10,
+                "%",
+            ),
+            ("Régime à plein gaz", flown.omega, full.omega, 0.08, "rad/s"),
+            (
+                "Courant à plein gaz",
+                flown.current_a,
+                full.current_a,
+                0.20,
+                "A",
+            ),
+            (
+                "Tension à plein gaz",
+                flown.voltage_v,
+                full.voltage_v,
+                0.04,
+                "V",
+            ),
+        ]
+        .map(|(name, flown, expected, tolerance, unit)| {
+            let gap = flown / expected - 1.0;
+            let detail = format!(
+                "{flown:.1} {unit} pour {expected:.1} calculés, écart {:+.1} % ({:.0} % permis)",
+                gap * percent,
+                tolerance * percent
+            );
+            (name, gap.abs() < tolerance, detail)
+        })
+    }
 }
 
 /// Même drone, batterie pleine à 25 % seulement : capacité × 0,25 et tension à vide
@@ -92,5 +161,31 @@ mod tests {
             }
             assert!((a.battery.soc - 0.25 * b.battery.soc).abs() < 1e-9 && a.battery.soc < 0.24);
         }
+    }
+
+    #[test]
+    fn a_gap_with_the_report_is_refused() {
+        let expected = Expected {
+            hover_command: 0.25,
+            full: Full {
+                omega: 2500.0,
+                current_a: 100.0,
+                voltage_v: 23.0,
+            },
+        };
+        let judge = |scale: [f64; 4]| {
+            let flown = Full {
+                omega: 2500.0 * scale[1],
+                current_a: 100.0 * scale[2],
+                voltage_v: 23.0 * scale[3],
+            };
+            expected
+                .compare(0.25 * scale[0], &flown)
+                .map(|(_, ok, _)| ok)
+        };
+        assert_eq!(judge([1.09, 0.93, 0.81, 0.97]), [true; 4]);
+        assert_eq!(judge([1.11, 0.91, 0.79, 0.95]), [false; 4]);
+        // Aucune mesure : jamais accepté.
+        assert_eq!(judge([f64::NAN; 4]), [false; 4]);
     }
 }

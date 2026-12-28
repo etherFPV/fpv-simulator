@@ -68,7 +68,19 @@ impl Work {
     /// Fausse simulation : garde ses arguments, puis rend ce code.
     fn headless(&self, code: u8) -> String {
         let path = self.0.join("headless");
-        script(&path, &format!("echo \"$@\" > arguments\nexit {code}"));
+        script(&path, &format!("echo \"$@\" >> arguments\nexit {code}"));
+        path.to_str().unwrap().to_owned()
+    }
+
+    /// Fausse simulation qui lance `drone-hangar` pendant la première partie du vol.
+    fn meanwhile(&self, commands: &str) -> String {
+        let path = self.0.join("headless");
+        let bin = env!("CARGO_BIN_EXE_drone-hangar");
+        let text = format!(
+            "case \"$*\" in *faible*) exit 0;; esac\nh() {{ {bin} \"$@\" --workspace {}; }}\n{commands}",
+            self.0.display()
+        );
+        script(&path, &text);
         path.to_str().unwrap().to_owned()
     }
 
@@ -192,7 +204,7 @@ fn never_calibrated() {
     w.ok(&args);
     w.ok(&["build", "essai"]);
     w.ok(&["validate", "essai", "--headless", &w.headless(0)]);
-    let report: Value = serde_json::from_slice(&fs::read(w.built("report.json")).unwrap()).unwrap();
+    let report: Value = serde_json::from_str(&w.ok(&["report", "essai", "--json"])).unwrap();
     assert_eq!(report["calibrated"], false);
     assert_eq!(report["level"], "verifie_simulation");
 }
@@ -203,11 +215,18 @@ fn stale_validation() {
     assert_eq!(w.level(), "calcule");
     w.ok(&["validate", "essai", "--headless", &w.headless(0)]);
     let arguments = fs::read_to_string(w.0.join("arguments")).unwrap();
-    assert!(arguments.starts_with("complet --drone "), "{arguments}");
-    assert!(
-        arguments.contains("built/essai/betaflight.txt"),
-        "{arguments}"
-    );
+    // Les deux parties, chacune dans son dossier.
+    assert_eq!(arguments.lines().count(), 2);
+    for part in ["plein", "faible"] {
+        let start = format!("complet --partie {part} --drone ");
+        let line = arguments.lines().find(|l| l.starts_with(&start)).unwrap();
+        assert!(line.contains("built/essai/betaflight.txt"), "{line}");
+        assert!(line.contains("built/essai/report.json"), "{line}");
+        assert!(
+            line.ends_with(&format!("validation/essai/{part}")),
+            "{line}"
+        );
+    }
     assert_eq!(w.level(), "verifie_simulation");
     assert!(w.ok(&["report", "essai"]).contains("Vol simulé réussi"));
     // Même fiche refaite : le vol reste valable.
@@ -242,4 +261,87 @@ fn failed_flight() {
         1
     );
     assert_eq!(w.level(), "calcule");
+}
+
+/// Comme le vrai : Betaflight garde les réglages qu'il trouve dans son dossier.
+#[test]
+fn new_settings_are_flown() {
+    let w = Work::new("reglages");
+    let path = w.0.join("headless");
+    script(
+        &path,
+        "while [ $# -gt 0 ]; do case $1 in --reglages) r=$2;; --dossier) d=$2;; esac; shift; done\n\
+         mkdir -p \"$d\"; [ -e \"$d/eeprom.bin\" ] || cp \"$r\" \"$d/eeprom.bin\"",
+    );
+    let fly = || {
+        w.ok(&["validate", "essai", "--headless", path.to_str().unwrap()]);
+        ["plein", "faible"]
+            .map(|part| fs::read(w.0.join("validation/essai").join(part).join("eeprom.bin")))
+            .map(Result::unwrap)
+    };
+    let first = fly();
+    w.part(
+        "battery/autre",
+        "battery",
+        "mass_kg = { v = 0.210",
+        "mass_kg = { v = 0.300",
+    );
+    w.ok(&["edit", "essai", "--base-rev", "1", "battery=battery/autre"]);
+    let second = fly();
+    let settings = fs::read(w.built("betaflight.txt")).unwrap();
+    assert_eq!(second, [settings.clone(), settings]);
+    assert_ne!(first, second);
+}
+
+#[test]
+fn rebuilt_during_the_flight() {
+    let w = Work::new("pendant");
+    // Même fiche refaite : c'est bien elle qui a volé.
+    w.ok(&[
+        "validate",
+        "essai",
+        "--headless",
+        &w.meanwhile("h build essai"),
+    ]);
+    assert_eq!(w.level(), "verifie_simulation");
+    // Autre fiche : rien n'est écrit par-dessus, aucune étiquette.
+    w.part(
+        "battery/autre",
+        "battery",
+        "capacity_ah = { v = 1.3",
+        "capacity_ah = { v = 1.5",
+    );
+    let change = "h edit essai --base-rev 1 battery=battery/autre && h build essai";
+    let (code, _, e) = w.run(&["validate", "essai", "--headless", &w.meanwhile(change)]);
+    assert!(code == 1 && e.contains("refait pendant le vol"), "{e}");
+    assert!(!w.built("validation.json").exists());
+    assert_eq!(w.level(), "calcule");
+    let report: Value = serde_json::from_slice(&fs::read(w.built("report.json")).unwrap()).unwrap();
+    assert_eq!(report["rev"], 2);
+}
+
+/// Deux vols du même drone partageraient leur dossier.
+#[test]
+fn one_flight_at_a_time() {
+    let w = Work::new("double");
+    let again = "h validate essai --headless true; echo $? > second";
+    w.ok(&["validate", "essai", "--headless", &w.meanwhile(again)]);
+    assert_eq!(fs::read_to_string(w.0.join("second")).unwrap(), "1\n");
+    assert_eq!(w.level(), "verifie_simulation");
+}
+
+#[test]
+fn interrupted_build_is_cleaned() {
+    let w = Work::new("reste");
+    w.ok(&["build", "essai"]);
+    let first = w.files();
+    // Arrêt entre les deux renommages.
+    let all = w.0.join("built");
+    fs::rename(all.join("essai"), all.join("essai.old")).unwrap();
+    fs::create_dir(all.join("essai.new")).unwrap();
+    fs::write(all.join("essai.new/reste.txt"), "coupé").unwrap();
+    w.ok(&["build", "essai"]);
+    assert_eq!(first, w.files());
+    assert!(!w.built("reste.txt").exists());
+    assert_eq!(fs::read_dir(all).unwrap().count(), 1);
 }

@@ -37,6 +37,15 @@ pub struct Problem {
     pub suggest: Option<String>,
 }
 
+/// Batterie pleine : stationnaire, puis plein gaz sans avancer.
+#[derive(Serialize)]
+pub struct FullBattery {
+    pub hover_command: Option<f64>,
+    pub omega_rad_s: f64,
+    pub current_a: f64,
+    pub voltage_v: f64,
+}
+
 #[derive(Serialize)]
 pub struct Flight {
     /// Provenance la plus faible des valeurs employées.
@@ -52,6 +61,8 @@ pub struct Flight {
     pub hover_command_high: Option<f64>,
     /// `None` : trop lourd pour voler.
     pub endurance_s: Option<Endurance>,
+    /// Ce que le vol automatique doit retrouver.
+    pub full_battery: FullBattery,
     pub refusals: Vec<Problem>,
     pub warnings: Vec<Problem>,
     pub cells: u32,
@@ -96,7 +107,7 @@ pub fn flight(
         })
     };
     let range = hover_range(&p.params, &air, 0.5, a.hash());
-    let hover = steady(&p.params, &air, weight, 0.5).map(|s| s.command);
+    let hover = |soc| steady(&p.params, &air, weight, soc).map(|s| s.command);
     let found = check(a, &p, &air, parts)?;
     let problems = |list: Vec<Finding>| list.into_iter().map(problem).collect();
     let files = Files {
@@ -107,10 +118,16 @@ pub fn flight(
         src: weakest(&p),
         thrust_to_weight: full.thrust_n / weight,
         max_current_a: full.bus_a,
-        hover_command: hover,
+        hover_command: hover(0.5),
         hover_command_low: range.map(|r| command_low(r[0])),
         hover_command_high: range.map(|r| r[1]),
         endurance_s: endurance_s(),
+        full_battery: FullBattery {
+            hover_command: hover(1.0),
+            omega_rad_s: full.omega,
+            current_a: full.bus_a,
+            voltage_v: full.volt,
+        },
         refusals: problems(found.refusals),
         warnings: problems(found.warnings),
         cells: p.params.battery.cells,

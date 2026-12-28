@@ -17,6 +17,15 @@ pub struct Flight {
     pub rates: Rates,
 }
 
+/// Moyennes au début du plein gaz : moteurs lancés, drone encore lent.
+#[derive(Clone, Copy, Default)]
+pub struct Full {
+    /// Moteur le plus rapide, rad/s.
+    pub omega: f64,
+    pub current_a: f64,
+    pub voltage_v: f64,
+}
+
 impl Flight {
     pub fn check(&mut self, name: &str, ok: bool, detail: String) {
         println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
@@ -95,8 +104,22 @@ impl Flight {
         );
     }
 
+    /// Manche des gaz, de 0 à 1, moyenné sur 2 s.
+    pub fn mean_throttle(&mut self) -> f64 {
+        let (mut sum, mut count) = (0.0, 0.0);
+        let end = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < end {
+            sleep(Duration::from_millis(5));
+            if let Some(c) = self.last().channels {
+                sum += (f64::from(c[2]) - 1000.0) / 1000.0;
+                count += 1.0;
+            }
+        }
+        sum / count
+    }
+
     /// Une seconde de plein gaz, manches au centre, puis arrêt en stationnaire.
-    pub fn full_throttle(&mut self) {
+    pub fn full_throttle(&mut self) -> Full {
         let low = self.start + DVec3::Z * 5.0;
         self.orders.set(Order::Hold(low));
         self.wait(30.0, |s| {
@@ -107,11 +130,22 @@ impl Flight {
             throttle: 1.0,
         });
         let mut tilt: f64 = 0.0;
+        let (mut omega, mut current_a, mut voltage_v, mut count) = ([0.0; 4], 0.0, 0.0, 0.0);
+        let first = self.last().poses[7].step;
         let end = Instant::now() + Duration::from_secs(1);
         while Instant::now() < end {
             sleep(Duration::from_millis(1));
-            let up = self.last().poses[7].attitude * DVec3::Z;
+            let s = self.last();
+            let up = s.poses[7].attitude * DVec3::Z;
             tilt = tilt.max(up.z.clamp(-1.0, 1.0).acos().to_degrees());
+            if (150..250).contains(&(s.poses[7].step - first)) {
+                for (sum, w) in omega.iter_mut().zip(s.poses[7].omega) {
+                    *sum += w;
+                }
+                current_a += s.current_a;
+                voltage_v += s.battery_v;
+                count += 1.0;
+            }
         }
         let released = Instant::now();
         // Lancé vers le haut, il monte encore : le point à tenir est celui où il cesse de monter.
@@ -127,14 +161,21 @@ impl Flight {
             s.poses[7].position.distance(target) < 0.3 && s.poses[7].velocity.length() < 0.2
         });
         let climbed = target.z - low.z;
+        let aside = (target - low).truncate().length();
         self.check(
             "Plein gaz, 1 s",
             tilt < 15.0 && stopped.is_some() && held.is_some(),
             format!(
-                "inclinaison {tilt:.1}° au plus, monté de {climbed:.0} m, tenu {:.1} s après",
+                "inclinaison {tilt:.1}° au plus, monté de {climbed:.0} m, tenu {:.1} s après, \
+                 dérive de côté {aside:.1} m (non jugée)",
                 released.elapsed().as_secs_f64()
             ),
         );
+        Full {
+            omega: omega.into_iter().fold(0.0, f64::max) / count,
+            current_a: current_a / count,
+            voltage_v: voltage_v / count,
+        }
     }
 
     /// Stationnaire de 5 s, batterie entamée.

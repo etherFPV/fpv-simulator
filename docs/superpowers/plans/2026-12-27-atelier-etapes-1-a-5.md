@@ -231,7 +231,7 @@ Limites de la section 7, sans changement.
 - [x] `refused_build_keeps_the_last_one` : hélices trop petites → ancien dossier inchangé.
 - [x] `never_calibrated` : aucun montage, même avec toutes ses valeurs publiées, ne donne `calibrated: true`.
 ### Tâche C3 : vol automatique
-`drone-headless complet --drone F --reglages F --dossier D` : `vol`, puis plein gaz, puis batterie faible. `drone-hangar validate ID [--headless PROGRAMME]` produit, lance cette commande par `scripts/isoler.sh`, et écrit `validation.json` avec les empreintes de la fiche et des réglages.
+`drone-headless complet --partie plein|faible --drone F --reglages F --rapport F --dossier D` : « plein », `vol`, plein gaz et comparaison au calcul ; « faible », batterie entamée. Les deux volent en même temps, chacune dans son réseau isolé. `drone-hangar validate ID [--headless PROGRAMME]` produit, lance cette commande par `scripts/isoler.sh`, et écrit `validation.json` avec les empreintes de la fiche et des réglages.
 
 | Phase | Critère |
 |---|---|
@@ -250,13 +250,25 @@ Limites de la section 7, sans changement.
 
 Ce contrôle vérifie la fabrication et la relecture : le calcul et le vol partent des mêmes données et de la même physique. Il ne dit rien de la justesse face à un vrai drone.
 
+[Mesuré] le 28/12/2026, `generic-5in`, vrai Betaflight, tolérances inchangées ensuite : commande +0,2 %, régime +0,4 %, courant −14,1 %, tension −0,9 %. L'écart de courant est expliqué : centre de gravité 6 mm en avant, donc Betaflight ralentit les moteurs arrière (2 792 rad/s contre 3 010), environ −9 points ; montée à 10 m/s, −3 à −4 ; charge déjà prise, −1. Le calcul suppose les quatre moteurs à fond.
+
+Drones faussés exprès, fiche et rapport remis d'accord sur l'empreinte (sinon le vol est refusé d'emblée), une seule série de vols :
+
+| Défaut | Vu ? | Pourquoi |
+|---|---|---|
+| Poussée × 0,6 | oui | Commande de stationnaire +34 % |
+| Résistance × 4 | oui | Les quatre grandeurs sortent, commande +45 %, courant −54 % |
+| Traînée × 20 | **non** | Presque nulle pendant la fenêtre de mesure, à 10 m/s ; la montée tombe de 57 à 15 m, affichée mais non jugée |
+| `kh` × 5 | **non** | Agit surtout en vol rapide de côté, que `complet` ne fait pas |
+| Gains × 2, × 3, × 5 | **non** | Taux tenus. Tremblement en stationnaire, deux vols sains : 0,10 et 0,13 °/s ; gains × 3 : 0,14, × 5 : 0,14. Rien ne les sépare : mesure non gardée |
+
 Batterie entamée sans toucher `drone-runtime` : capacité × 0,25 et tension à vide `E'(s) = E(0,25·s)`, exactement équivalentes.
 - [x] `quarter_battery_is_equivalent` : même tension et même courant qu'une batterie complète à `soc` 0,25, à 10⁻⁹ près, pendant 30 s.
 - [x] `stale_validation` : pièce changée après la validation → `level` revient à `calcule`. Échoue si l'étiquette survit.
 - [x] `failed_flight` : faux `drone-headless` qui rend 1 → pas de `validation.json`, code 1.
 - [x] `scripts/vols.sh` : un vol `complet` de `generic-5in`, dans un dossier de travail temporaire.
 - **Fin du lot** : `scripts/verifier.sh complet` sous 300 s, avec la ligne « ✔ atelier ». Hors budget : retirer du doublon dans `vols.sh`, pas de seuil changé.
-- **Choix faits en codant** : `settings(&DroneParams)`. Bloc requis lu dans le `betaflight.txt` du 5 pouces livré, donc jamais recopié. Tous les gains suivent le même facteur (P, I, D, D max, anticipation), réglages simplifiés coupés ; en lacet, couple des hélices à la place de poussée × bras. `report.json` : le même rapport que `report --json`, avec sa partie `flight`, et non la forme à plat ci-dessus. `level` : `calcule` ou `verifie_simulation` ; la preuve cite aussi la version du noyau, et un vol raté retire la précédente. Un dossier `built/<id>` est remplacé par deux renommages : un arrêt brutal entre les deux laisse l'ancien sous `built/<id>.old.*`. **Plein gaz** : après 1 s, le drone lancé monte encore ; le point à tenir est celui où il cesse de monter, et les 10 s partent de la fin du plein gaz. `vols.sh` : vol `atelier` de 134 s, en parallèle des autres.
+- **Choix faits en codant** : `settings(&DroneParams)`. Bloc requis lu dans le `betaflight.txt` du 5 pouces livré, donc jamais recopié. Tous les gains suivent le même facteur (P, I, D, D max, anticipation), réglages simplifiés coupés ; en lacet, couple des hélices à la place de poussée × bras. `report.json` : le même rapport que `report --json`, avec sa partie `flight`, et non la forme à plat ci-dessus. `level` : `calcule` ou `verifie_simulation` ; la preuve cite aussi la version du noyau, et un vol raté retire la précédente. Un dossier `built/<id>` est remplacé par deux renommages sous verrou ; coupé entre les deux, l'ancien reste sous `built/<id>.old` et le `build` suivant nettoie. **Plein gaz** : après 1 s, le drone lancé monte encore ; le point à tenir est celui où il cesse de monter, et les 10 s partent de la fin du plein gaz. `vols.sh` : vol `atelier` de 75 s, en parallèle des autres. **Preuve** : `validation.json` seul ; `report.json` dit toujours `calcule`, et `drone-hangar report` donne l'étiquette. Elle n'est écrite que si les fichiers produits sont encore, à l'octet, ceux qui ont volé. Dossier de vol vidé avant chaque validation, un seul vol à la fois par drone. **Batterie dans Betaflight** : ni nombre d'éléments ni alarmes dans `betaflight.txt`. [Mesuré] SITL lit 0 V et `battery_meter = NONE` : ces réglages n'auraient aucun effet. Tension et alertes viennent de la batterie simulée, dont la fiche donne les éléments. À ajouter si un correctif de SITL active un jour la batterie.
 ## Lot D : deux premiers modèles (étape 4)
 - [ ] **D1, drone TII, public** : `tii-5in`, pièces dans `hangar-cli/catalog/`, source citée, `NOTICE` complété. Masse 870 g, moteurs 33,8 g, batterie 222 g, diagonale 215 mm publiés ; ordinateur, caméras et cage en charges `suppose`.
 - [ ] **D2, 5 pouces du commerce, local** : fiche et pièces au nom réel dans le catalogue local. 436 g sans batterie. Côté public, `generic-5in` reste rond et `suppose`, sans nom ni source nommée.

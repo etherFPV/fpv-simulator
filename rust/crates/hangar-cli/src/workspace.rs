@@ -7,8 +7,13 @@ use doc_store::Store;
 use drone_calc::{mass, misc, part_mass};
 use drone_spec::{Assembly, PartId, Quantity, Sheet, Src, check_id};
 use serde::Serialize;
+use std::fs::{self, File};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+
+/// Fichiers d'un drone produit.
+type Produced = Vec<(&'static str, Vec<u8>)>;
 
 pub struct Workspace {
     pub catalog: Catalog,
@@ -126,76 +131,89 @@ impl Workspace {
 
     /// Écrit les fichiers du jeu, ou rien : l'ancien dossier reste alors intact.
     pub fn build(&self, id: &str) -> Result<PathBuf, Refusal> {
-        let (report, files) = self.produce(id)?;
-        let kept = self.built.validation(id);
-        self.publish(
-            id,
-            &report,
-            &files,
-            kept.filter(|v| *v == validation(&report)),
-        )
+        let lock = self.built.lock()?;
+        let (proof, mut files) = self.produce(id)?;
+        if self.built.validation(id).is_some_and(|v| v == proof) {
+            files.push(("validation.json", serde_json::to_vec_pretty(&proof)?));
+        }
+        self.built.publish(&lock, id, &files)
     }
 
     /// Produit le drone et le fait voler par `headless`, depuis la racine du dépôt.
     pub fn validate(&self, id: &str, headless: &Path) -> Result<PathBuf, Refusal> {
-        let (mut report, files) = self.produce(id)?;
-        report.level = CALCULATED;
-        let dir = self.publish(id, &report, &files, None)?;
+        let (proof, files) = self.produce(id)?;
+        let (flights, _reserved) = self.built.flights(id)?;
+        let dir = {
+            let lock = self.built.lock()?;
+            self.built.publish(&lock, id, &files)?
+        };
         let failed = |why: String| Refusal::Refused(format!("vol automatique : {why}"));
-        let status = Command::new("scripts/isoler.sh")
-            .arg(headless)
-            .arg("complet")
-            .arg("--drone")
-            .arg(dir.join("physics.toml"))
-            .arg("--reglages")
-            .arg(dir.join("betaflight.txt"))
-            .arg("--dossier")
-            .arg(self.built.flights(id))
-            // Le déroulé du vol ne se mélange pas au résultat.
-            .stdout(Stdio::from(std::io::stderr()))
-            .status()
-            .map_err(|e| {
-                failed(format!(
-                    "scripts/isoler.sh, depuis la racine du dépôt : {e}"
-                ))
-            })?;
-        if !status.success() {
-            return Err(failed(format!("raté ({status})")));
+        // En même temps, chaque partie dans son réseau isolé.
+        let started = ["plein", "faible"].map(|part| {
+            let log = flights.join(format!("{part}.txt"));
+            let out = File::create(&log)?;
+            let child = Command::new("scripts/isoler.sh")
+                .arg(headless)
+                .args(["complet", "--partie", part, "--drone"])
+                .arg(dir.join("physics.toml"))
+                .arg("--reglages")
+                .arg(dir.join("betaflight.txt"))
+                .arg("--rapport")
+                .arg(dir.join("report.json"))
+                .arg("--dossier")
+                .arg(flights.join(part))
+                .stderr(out.try_clone()?)
+                .stdout(out)
+                .spawn()?;
+            Ok((part, log, child))
+        });
+        let mut reasons = vec![];
+        for flight in started {
+            let ended = flight.and_then(|(part, log, mut child)| {
+                let status = child.wait()?;
+                // Le déroulé du vol ne se mélange pas au résultat.
+                std::io::stderr().write_all(&fs::read(log)?)?;
+                Ok((part, status))
+            });
+            match ended {
+                Ok((_, status)) if status.success() => {}
+                Ok((part, status)) => reasons.push(format!("batterie {part}, raté ({status})")),
+                Err(e) => {
+                    let e: std::io::Error = e;
+                    reasons.push(format!(
+                        "scripts/isoler.sh, depuis la racine du dépôt : {e}"
+                    ));
+                }
+            }
         }
-        report.level = FLOWN;
-        let proof = validation(&report);
-        self.publish(id, &report, &files, Some(proof))
+        if !reasons.is_empty() {
+            return Err(failed(reasons.join(" ; ")));
+        }
+        self.built.prove(id, &files, &proof)?;
+        Ok(dir)
     }
 
-    fn produce(&self, id: &str) -> Result<(Report, Files), Refusal> {
+    /// Fichiers du jeu, et ce qu'un vol réussi prouverait. Leur rapport dit toujours
+    /// `calcule` : seule `validation.json`, à côté, prouve un vol.
+    fn produce(&self, id: &str) -> Result<(Validation, Produced), Refusal> {
         let rev = self.head(id)?;
-        let (report, files) = self.compute(id, rev, self.sheet(id, rev)?)?;
+        let (mut report, files) = self.compute(id, rev, self.sheet(id, rev)?)?;
+        report.level = CALCULATED;
         let refusal = report
             .flight
             .as_ref()
             .map_or(report.no_flight.clone(), Flight::refusal);
         match (files, refusal) {
-            (Some(files), None) => Ok((report, files)),
+            (Some(files), None) => Ok((
+                validation(&report),
+                vec![
+                    ("physics.toml", files.physics.into_bytes()),
+                    ("betaflight.txt", files.settings.into_bytes()),
+                    ("report.json", serde_json::to_vec_pretty(&report)?),
+                ],
+            )),
             (_, why) => Err(Refusal::Refused(why.unwrap_or_default())),
         }
-    }
-
-    fn publish(
-        &self,
-        id: &str,
-        report: &Report,
-        files: &Files,
-        proof: Option<Validation>,
-    ) -> Result<PathBuf, Refusal> {
-        let mut all = vec![
-            ("physics.toml", files.physics.clone().into_bytes()),
-            ("betaflight.txt", files.settings.clone().into_bytes()),
-            ("report.json", serde_json::to_vec_pretty(report)?),
-        ];
-        if let Some(v) = proof {
-            all.push(("validation.json", serde_json::to_vec_pretty(&v)?));
-        }
-        self.built.publish(id, &all)
     }
 
     /// Un drone illisible reste dans la liste, avec la raison.
