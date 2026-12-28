@@ -328,9 +328,12 @@ case "${1:-}" in
     }
     # Ce qui est montré avant la fin du premier tour : ensuite, ce tour est lui-même un record.
     avant_tour() { sed '/DRONESIM_TOUR numero=1/,$d' "$J/$1/journal.txt" | grep -aoE "$2" || true; }
+    # Record ou fantôme venu d'un autre vol. Le tour fini est lui-même un record, parfois écrit au journal juste avant lui, à la même image.
+    venu_d_ailleurs() { avant_tour "$1" 'DRONESIM_(RECORD affiche|FANTOME).*' | grep -vFx "DRONESIM_RECORD affiche=$(temps_de "$1")" || true; }
+    temps_de() { grep -aoE 'DRONESIM_TOUR .*' "$J/$1/journal.txt" | sed -E 's/.*affiche=([^ ]+).*/\1/'; }
     tour premier calme 3
-    temps="$(grep -aoE 'DRONESIM_TOUR .*' "$J/premier/journal.txt" | sed -E 's/.*affiche=([^ ]+).*/\1/')"
-    [ -z "$(avant_tour premier 'DRONESIM_(RECORD affiche|FANTOME).*')" ] || { echo "ÉCHEC : un record avant le premier vol" >&2; exit 1; }
+    temps="$(temps_de premier)"
+    [ -z "$(venu_d_ailleurs premier)" ] || { echo "ÉCHEC : un record avant le premier vol" >&2; exit 1; }
     # Les menus d'un autre lancement montrent ce temps avant le vol.
     printf 'map = "etherfpv.base/anneau-10"\ndrone = "etherfpv.base/5inch-6s"\nweather = "etherfpv.base/calme"\nmode = "time_trial"\n' >"$J/config/drone-simul/interface.toml"
     XDG_CONFIG_HOME="$J/config" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
@@ -346,9 +349,11 @@ case "${1:-}" in
       { sub(/.*ecart_cm=/, ""); d = $1; sub(/.*delta_ms=/, ""); a = $1 * 0.3 }
       END { exit !(NR == 1 && a > 0 && d < 1.5 * a + 150 && d > 0.5 * a - 150 && d > 10) }' ||
       { echo "ÉCHEC : fantôme absent ou loin de sa place, voir $J/second" >&2; exit 1; }
-    [ -s "$J/second/vol-3.png" ] || { echo "ÉCHEC : pas d'image du fantôme, voir $J/second" >&2; exit 1; }
+    # Il se voit : sa couleur, qu'aucun décor n'a, est dans l'image du second portique et pas dans celle de la ligne de départ.
+    roses() { nix-shell "$RACINE/shell.nix" --run "magick '$J/second/vol-$1.png' -alpha off -fx '(r>0.7&&g<0.45&&b>g)?1:0' -colorspace gray -format '%[fx:round(w*h*mean)]' info:"; }
+    [ "$(roses 1)" = 0 ] && [ "$(roses 2)" -gt 20 ] || { echo "ÉCHEC : fantôme invisible, voir $J/second/vol-2.png" >&2; exit 1; }
     tour troisieme rafales 3
-    [ -z "$(avant_tour troisieme 'DRONESIM_(RECORD affiche|FANTOME).*')" ] || { echo "ÉCHEC : le record du temps calme sert dans les rafales" >&2; exit 1; }
+    [ -z "$(venu_d_ailleurs troisieme)" ] || { echo "ÉCHEC : le record du temps calme sert dans les rafales" >&2; exit 1; }
     ;;
   essai-recommencer)
     J="$RACINE/travail/unreal-recommencer"
