@@ -4,9 +4,9 @@ use content_id::ContentId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-const SCHEMA: u32 = 1;
+pub(crate) const SCHEMA: u32 = 1;
 const MAX_BYTES: usize = 64 << 10;
-const ANY: &str = "any";
+pub(crate) const ANY: &str = "any";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -58,9 +58,26 @@ impl fmt::Display for ModeError {
 
 impl std::error::Error for ModeError {}
 
-fn bad(e: impl fmt::Display) -> ModeError {
+pub(crate) fn bad(e: impl fmt::Display) -> ModeError {
     // Une erreur de lecture cite la ligne fautive, parfois énorme.
     ModeError::Bad(e.to_string().chars().take(500).collect())
+}
+
+/// Genre du fichier. Il se lit d'abord, avec la version : un format futur aura d'autres champs.
+pub(crate) fn probe(text: &str) -> Result<String, ModeError> {
+    #[derive(Deserialize)]
+    struct Probe {
+        schema: u32,
+        kind: String,
+    }
+    if text.len() > MAX_BYTES {
+        return Err(ModeError::TooBig);
+    }
+    let probe: Probe = toml::from_str(text).map_err(bad)?;
+    if probe.schema > SCHEMA {
+        return Err(ModeError::Newer(format!("schéma {}", probe.schema)));
+    }
+    Ok(probe.kind)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -108,21 +125,10 @@ impl Mode {
 
     /// `extension` : celle d'un identifiant écrit sans « / ».
     pub fn from_toml(text: &str, extension: &str) -> Result<Self, ModeError> {
-        #[derive(Deserialize)]
-        struct Probe {
-            schema: u32,
-            kind: String,
-        }
-        if text.len() > MAX_BYTES {
-            return Err(ModeError::TooBig);
-        }
-        // La version et le genre d'abord : un format futur aura d'autres champs.
-        let probe: Probe = toml::from_str(text).map_err(bad)?;
-        if probe.schema > SCHEMA {
-            return Err(ModeError::Newer(format!("schéma {}", probe.schema)));
-        }
-        if ["lesson", "challenge"].contains(&&*probe.kind) {
-            return Err(ModeError::Newer(format!("genre « {} »", probe.kind)));
+        let kind = probe(text)?;
+        // Une leçon se lit par `Lesson::from_toml`.
+        if ["lesson", "challenge"].contains(&&*kind) {
+            return Err(ModeError::Newer(format!("genre « {kind} »")));
         }
         let file: File = toml::from_str(text).map_err(bad)?;
         if file.schema != SCHEMA {

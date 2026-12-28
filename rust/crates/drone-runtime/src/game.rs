@@ -97,6 +97,10 @@ impl Referee {
             flying,
             position: sim.state().position,
             velocity: sim.state().velocity,
+            attitude: sim.state().attitude,
+            sticks: done
+                .rc
+                .map(|c| std::array::from_fn(|k| (f64::from(c[k]) - 1500.0) / 500.0)),
             impulse: done.impulse,
             pilot,
         };
@@ -391,6 +395,39 @@ pub(crate) mod tests {
         let events = go(&mut sim, f64::NAN, true, &mut r);
         assert_eq!(events.as_slice(), [GameEvent::Respawn]);
         assert_eq!(r.view().lap_start_ns, None);
+    }
+
+    /// Un drone posé touche le sol assez souvent pour que les règles le croient posé : jamais
+    /// décollé, même armé.
+    #[test]
+    fn a_resting_drone_never_takes_off() {
+        let mut sim = still_sim(&drone(), Environment::default(), DVec3::ZERO);
+        let mut r = Referee::new(Arc::new(setup()), &sim, 0).unwrap();
+        let pilot = Pilot {
+            armed: true,
+            switch_up: true,
+            device: Device::Radio,
+            ..Pilot::default()
+        };
+        let (mut free, mut longest) = (0, 0);
+        for k in 0..5_000 {
+            let input = TickInput {
+                motors: Some([0.0; 4]),
+                rc: Some([1000; 16]),
+                estimated_tilt: None,
+            };
+            let done = sim.advance(&input);
+            free = if done.impulse > 0.0 { 0 } else { free + 1 };
+            // La première seconde, le drone se tasse sur ses pieds.
+            if k > 1_000 {
+                longest = longest.max(free);
+            }
+            let mut events = Events::new();
+            r.step(&sim, &done, &pilot, 0, &mut events);
+            assert!(!events.contains(&GameEvent::Takeoff), "pas {k}");
+        }
+        // `CONTACT_STEPS` des leçons.
+        assert!(longest < 20, "{longest} pas sans contact au repos");
     }
 
     pub fn drone() -> String {

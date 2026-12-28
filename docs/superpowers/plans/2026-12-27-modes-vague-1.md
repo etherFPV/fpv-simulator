@@ -325,11 +325,20 @@ pub enum Outcome { Success, Crash, TimeUp, Failed, Respawned, ModeChanged, Disar
 - Contact : une impulsion depuis moins de 20 ms [Supposé]. Décollage, posé, inversion des gaz : définitions de la conception, section 5.
 - Un essai commence au décollage et finit une seule fois. Un conseil seulement après un échec. Baisser l'interrupteur demande alors la réapparition.
 - `count` et `last` regardent les derniers essais de la session de jeu. Validation : cible absente, `min > max`, étape sans `success`, leçon sans durée, `needed > last`, plus de 64 zones ou règles : refus.
-- [ ] `measure` : une trajectoire fabriquée par mesure, valeur connue à 1e-6 près ; `ThrottleReversalsPerS` ignore un tremblement de 4 % et compte un aller-retour de 6 %.
-- [ ] `for_s_restarts_when_broken` : 9,9 s dans la bulle, sortie d'un pas, 9,9 s : pas de réussite.
-- [ ] `soft_landing_does_not_end_the_try`, `mode_change_ends_it`, `steps_reset_measures`.
-- [ ] `advice_order_and_count` : deux conseils vrais : le premier du fichier ; « 4 fois sur 5 » : absent au troisième échec.
-- [ ] `format` complété jusqu'à 100 fichiers faux, tous refusés. `no_alloc` et `cout` avec 64 zones et 64 règles : p99 < 10 µs.
+- [x] `measure` : une trajectoire fabriquée par mesure, valeur connue à 1e-6 près ; `ThrottleReversalsPerS` ignore un tremblement de 4 % et compte un aller-retour de 6 %.
+- [x] `for_s_restarts_when_broken` : 9,9 s dans la bulle, sortie d'un pas, 9,9 s : pas de réussite.
+- [x] `soft_landing_does_not_end_the_try`, `mode_change_ends_it`, `steps_reset_measures`.
+- [x] `advice_order_and_count` : deux conseils vrais : le premier du fichier ; « 4 fois sur 5 » : absent au troisième échec.
+- [x] `format` complété jusqu'à 100 fichiers faux, tous refusés. `no_alloc` et `cout` avec 64 zones et 64 règles : p99 < 10 µs.
+- [x] Ajouté : un vrai `Sim` posé 5 s n'est jamais « décollé » (`drone-runtime`).
+
+**Écarts avec ce plan, à raccorder en tâche 11**
+- `Kind::Lesson` et les événements `Step` et `TryEnd` dans `GameEvent` ne compilent pas sans changer `drone-cabi`. En attendant : `Lesson::from_toml`, `Game::teach`, `Game::lesson_event` et `GameView::lesson`. `Mode::from_toml` refuse encore une leçon.
+- Une leçon part du premier passage du parcours, pas de la ligne : sur `terrain-ecole`, la ligne est au cinquième portique.
+- Dégâts, météo, autre monde ou drone modifié : aucun essai ne part, et `LessonView::refused` dit pourquoi.
+- Sortie de la carte : essai raté (`Failed`). « Angle » accepte toute assistance, car le pilote transmis ne les distingue pas.
+- À tenir en tâche 10 : aucun texte ne promet de savoir piloter un vrai drone ; `ecole-5p` est annoncé « non calé ».
+
 Commande : `scripts/verifier.sh`. Fusion possible seule.
 # Lot E : leçons jouables
 ## Tâche 10 : contenu école
