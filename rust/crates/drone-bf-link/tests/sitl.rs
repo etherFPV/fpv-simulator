@@ -283,3 +283,62 @@ fn crash_dead_thread_and_busy_port() {
     println!("{e}");
     assert!(matches!(e, LinkError::PortBusy { port: 9003, .. }));
 }
+
+/// Pendant la configuration, le lancement, le vol et la relance.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn an_isolated_betaflight_never_shows_on_the_machine() {
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let watch = scope.spawn(|| {
+            let mut looks = 0;
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                assert_eq!(exposed_ports().unwrap(), []);
+                looks += 1;
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            looks
+        });
+        let network = Network::own().unwrap();
+        let paths = paths("isole");
+        let mut rig = Rig::start_in(&network, &paths, 0.0);
+        rig.run(2.0, [0.0; 3]);
+        let s = rig.link.stats();
+        assert!(
+            s.motors_received as f64 >= 0.99 * s.fdm_sent as f64,
+            "{s:?}"
+        );
+        drop(rig);
+        let mut process = SitlProcess::launch_in(&network, &paths, &never).unwrap();
+        process.relaunch(&never).unwrap();
+        drop(process);
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(watch.join().unwrap() > 1000);
+    });
+
+    // Le même regard voit bien un Betaflight ordinaire.
+    let shown = SitlProcess::launch(&paths("visible"), &never).unwrap();
+    assert_eq!(exposed_ports().unwrap(), [9003, 9004, 5761, 5762]);
+    let hidden = SitlProcess::launch_in(&Network::own().unwrap(), &paths("cache"), &never);
+    let e = hidden.err().unwrap();
+    assert!(matches!(e, LinkError::PortBusy { port: 9003, .. }), "{e}");
+    drop(shown);
+}
+
+/// Entrer dans un espace efface le lien avec le thread qui lance : il doit être remis.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn an_isolated_betaflight_dies_with_its_thread() {
+    let paths = paths("isole-thread");
+    let launch = move || {
+        let network = Network::own().unwrap();
+        let process = SitlProcess::launch_in(&network, &paths, &never).unwrap();
+        let pid = process.pid();
+        std::mem::forget(process);
+        pid
+    };
+    let pid = std::thread::spawn(launch).join().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    assert!(state.is_empty() || state.contains(") Z "), "{state}");
+}

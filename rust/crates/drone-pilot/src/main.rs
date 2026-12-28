@@ -1,7 +1,6 @@
 //! Un drone adverse : son réseau, son Betaflight et sa simulation, dans un programme à part. Il peut
 //! planter ou être tué sans toucher au vol du joueur.
 mod folder;
-mod isolate;
 
 use crate::folder::Folder;
 use content_id::ContentId;
@@ -218,7 +217,7 @@ fn follow_to_death(parent: libc::pid_t) -> std::io::Result<()> {
 }
 
 fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
-    isolate::isolate()
+    drone_bf_link::isolate()
         .map_err(|e| End::Impossible(format!("réseau isolé refusé par le système : {e}")))?;
     follow_to_death(parent).map_err(lost)?;
     let parent_gone = Arc::new(AtomicBool::new(false));

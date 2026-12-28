@@ -9,7 +9,7 @@ mod radio;
 mod scenario;
 mod wind;
 
-use drone_bf_link::{Priority, SitlPaths};
+use drone_bf_link::{Network, Priority, SitlPaths};
 use drone_core::World;
 use drone_course::Gate;
 use drone_params::DroneParams;
@@ -72,6 +72,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
   --partie PARTIE        complet : plein ou faible, la batterie
   --rapport FICHIER      complet : report.json produit avec physics.toml
+  --reseau isole         Betaflight dans un réseau à part, comme en partie à plusieurs
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
 struct Options {
@@ -92,6 +93,7 @@ struct Options {
     workdir: PathBuf,
     part: String,
     report: PathBuf,
+    network: Network,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -113,6 +115,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         workdir: "travail/headless".into(),
         part: String::new(),
         report: PathBuf::new(),
+        network: Network::Shared,
     };
     while let Some(name) = args.next() {
         let value = args.next().ok_or(format!("{name} : valeur absente"))?;
@@ -138,6 +141,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--betaflight" => o.elf = value.into(),
             "--reglages" => o.settings = value.into(),
             "--partie" => o.part = value,
+            "--reseau" if value == "isole" => {
+                let own = Network::own();
+                o.network = own.map_err(|e| format!("Réseau isolé refusé par le système : {e}"))?;
+            }
             "--rapport" => o.report = value.into(),
             "--dossier" => o.workdir = value.into(),
             _ => return Err(format!("Option inconnue : {name}")),
@@ -254,7 +261,8 @@ fn start_at(
         id: "essai".into(),
         labels: Labels::default(),
     });
-    let mut session = Session::start_with(
+    let mut session = Session::start_on(
+        o.network,
         config,
         Start {
             weather,

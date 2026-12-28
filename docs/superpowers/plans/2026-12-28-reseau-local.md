@@ -45,13 +45,13 @@ Lu dans `groupe-2` (3695672). Aucun code n'est écrit. **[Essayé]** : petit ess
 
 Le jeu a trop de threads pour s'isoler lui-même : le système refuse. **Solution** :
 
-- petit programme `drone-espace`, dans `drone-bf-link` : il s'isole au démarrage (`isolate.rs`, déplacé de `drone-pilot`), puis donne au jeu des prises créées dans cet espace. Il ne fait rien d'autre ;
+- pas de programme de plus. `isoler.sh` et `drone-pilot` isolent un programme entier : le jeu y perdrait le réseau local dont la partie a besoin. Le même code sert donc dans un enfant du jeu (`fork`), qui crée l'espace, y ouvre des prises, les transmet et finit aussitôt ;
 - chaque Betaflight, configuration et relances comprises, rejoint l'espace juste avant de démarrer. Tout passe déjà par `Running::spawn` ;
-- `SitlLink::with` accepte déjà une prise toute faite ; `MspClient` en demandera une par connexion.
+- `SitlLink::with` accepte déjà une prise toute faite ; `MspClient` en prend une par connexion, dans une réserve de 64.
 
-[Essayé] En Python, avec un parent à deux threads : UDP et TCP passent entre le parent et un programme isolé ; ses ports 9003 et 5762 sont invisibles dans les tables de la machine et lisibles par `/proc/<pid>/net` ; l'espace survit à la mort de l'aide. **Non essayé** : sous `steam-run`, depuis Unreal, cadence à 1 kHz.
+[Essayé] En Python, avec un parent à deux threads : UDP et TCP passent entre le parent et un programme isolé ; ses ports 9003 et 5762 sont invisibles dans les tables de la machine et lisibles par `/proc/<pid>/net` ; l'espace survit à la mort du programme qui l'a créé. **Non essayé** : sous `steam-run`, depuis Unreal, cadence à 1 kHz.
 
-- [ ] `Network::Shared` (aujourd'hui, avec Configurator) ou `Network::Own`, choisi à l'ouverture de la session.
+- [ ] `Network::Shared` (aujourd'hui, avec Configurator) ou `Network::Own`, choisi par `Session::start_on`. L'écran des réglages Betaflight garde `Shared` : le fermer pendant une partie (N5).
 - [ ] `exposed_ports()` : lit `tcp`, `tcp6`, `udp` et `udp6` de la machine. 9002, 9003, 9004, 5761 ou 5762 présent : partie refusée, avec le port. Relu à chaque relance de Betaflight.
 - [ ] Isolation refusée par le système (Ubuntu 24.04) : partie refusée, avec la raison. Jamais de contournement.
 
@@ -61,11 +61,15 @@ Le jeu a trop de threads pour s'isoler lui-même : le système refuse. **Solutio
 | Aucun port de Betaflight dans les quatre tables, au lancement, pendant la configuration, après une relance | un seul lancement oublie l'espace |
 | Un autre programme tient 9003 en UDP sur IPv6 : partie refusée | on ne relit que `tcp` |
 | Isolation rendue impossible : refus, aucun port ouvert | on continue sans isolation |
-| Jeu tué, aide figée : aucun processus restant après 3 s | l'aide ne suit pas le jeu |
+| Thread de vol mort : son Betaflight isolé aussi | entrer dans l'espace a effacé ce lien |
+
+**Condition (décision 57)** : aucun code n'ouvre de partie tant que `Network::Own` n'est pas prouvé dans Unreal, sous `steam-run`, à 1 kHz. Cet essai demande une ligne dans `drone-cabi`.
 
 **Relecture indépendante obligatoire** avant N2. Les vols en solo gardent `Shared` : rien ne change pour eux.
 
 ## Lot N2 : `drone-net`, sans jeu
+
+**Avant la première prise réseau (décision 57)** : les trois verrous de `quinn` existent et ont été vus échouer.
 
 Un thread, à priorité normale, avec `tokio`. Il échange avec la session par deux files bornées, sans jamais attendre : poses pleines, la plus ancienne est jetée ; événements pleins, le pair est exclu. S'il s'arrête ou plante, la partie en réseau finit et le vol continue.
 
@@ -144,7 +148,7 @@ Attend N4, le lot J (course jouable) et une branche libre sur `Plugins/`. **Seul
 - [ ] Écrans : « Ouvrir une partie » (adresse, port à autoriser, places), « Rejoindre » (coller l'invitation), salon, résultats. Refus en français, avec quoi faire.
 - [ ] Toujours affiché : les adresses sont visibles entre l'hôte et ses invités ; Configurator indisponible ; **« expérimental, jamais essayé entre deux ordinateurs »**.
 - [ ] Absent dans l'éditeur d'Unreal, à cause de son serveur sans mot de passe.
-- [ ] Livrer `drone-espace` ; licences ajoutées à la liste du jeu.
+- [ ] Licences ajoutées à la liste du jeu.
 - [ ] Acceptation : le jeu et un vol automatique dans deux espaces réseau, 10 min ; ports de la machine : exactement un de plus, en UDP, puis zéro.
 
 **Première version jouable : fin de N5.**
@@ -175,10 +179,10 @@ N1 sert même sans réseau : il permet plusieurs jeux sur une machine. Pendant N
 | Wi-Fi réel, pare-feu, autre Linux | **Non prouvé** : écrit à l'écran jusqu'au premier essai réel |
 | Machine hostile du même réseau | Peut gêner les entrées, pas les joueurs déjà entrés ; saturer le réseau reste possible |
 
-## Décisions à enregistrer
+## Décisions, acceptées le 28/12/2026 (n° 57)
 
 1. `quinn` gardé malgré l'absence de version corrigée, avec les trois verrous.
-2. Prises transmises par un petit programme isolé, au lieu d'un processus séparé pour tout le vol du joueur.
+2. Prises transmises depuis un espace isolé, au lieu d'un processus séparé pour tout le vol du joueur.
 3. Passages datés à l'heure de l'hôte.
 4. Pas de place « ordinateur » dans une partie en réseau, au début.
 5. Résultats en réseau tenus à part, jamais dans les records solo.
