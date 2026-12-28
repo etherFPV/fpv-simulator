@@ -1,7 +1,10 @@
 mod common;
 
 use common::Build;
-use drone_calc::{Profile, endurance, flight_time, full_throttle, hover_range, steady};
+use drone_calc::{
+    Profile, climb_speed, endurance, flight_time, full_throttle, hover_range, level_throttle,
+    steady,
+};
 use drone_core::{Environment, Inputs, State, World, step};
 use drone_params::DroneParams;
 use drone_power::Air;
@@ -287,4 +290,70 @@ fn the_flight_stops_when_hover_fails() {
     let current = steady(&p, &air, weight, 1.0).unwrap().bus_a;
     let used = seconds(&p, Profile::Hover) * current / p.battery.capacity_c;
     assert!((0.05..0.55).contains(&used), "{used} de la batterie");
+}
+
+/// Plein gaz de `seconds` dans le noyau, corps tenu droit ; le contrôleur, ici, cherche les
+/// commandes qui annulent les couples. Rend l'état final.
+fn climb(p: &DroneParams, seconds: f64) -> State {
+    let (mut s, world) = flying(p);
+    let mut cmd = [1.0; 4];
+    for _ in 0..(seconds / DT) as usize {
+        s.attitude = DQuat::IDENTITY;
+        s.angular_momentum = DVec3::ZERO;
+        let input = Inputs {
+            motor_cmd: cmd,
+            wind: [DVec3::ZERO; 5],
+            env: Environment::default(),
+        };
+        step(&mut s, p, &input, &world, DT);
+        let turn = s.angular_accel;
+        for (c, r) in cmd.iter_mut().zip(&p.rotors) {
+            let [x, y, _] = r.pos_m;
+            // Pousser plus tourne vers +y·x̂, −x·ŷ et, par réaction, −spin·ẑ.
+            *c -= 2e-6 * (turn.x * y.signum() - turn.y * x.signum() - turn.z * r.spin);
+        }
+        let most = cmd.iter().copied().fold(0.0, f64::max);
+        cmd = cmd.map(|c| (c / most).clamp(0.0, 1.0));
+    }
+    s
+}
+
+#[test]
+fn an_offset_load_slows_the_light_side() {
+    let mut p = shipped!("5inch-6s");
+    let air = Air::default();
+    let even = level_throttle(&p, &air, 0.0).unwrap();
+    let full = full_throttle(&p, &air, true);
+    assert!((even.bus_a / full.bus_a - 1.0).abs() < 1e-6, "{even:?}");
+    // Centre de gravité 8 mm en avant.
+    for r in &mut p.rotors {
+        r.pos_m[0] -= 0.008;
+    }
+    let level = level_throttle(&p, &air, 0.0).unwrap();
+    assert!(level.bus_a < 0.93 * full.bus_a, "{level:?} contre {full:?}");
+    // Le noyau, 0,3 s après : même courant, à la montée près.
+    let s = climb(&p, 0.3);
+    let moving = level_throttle(&p, &air, s.velocity.z).unwrap();
+    let gap = moving.bus_a / s.current - 1.0;
+    assert!(gap.abs() < 0.04, "{moving:?} contre {} A", s.current);
+    assert!(s.omega[0] < 0.96 * s.omega[1], "{:?}", s.omega);
+    // Hors des quatre rotors, rien ne l'équilibre.
+    for r in &mut p.rotors {
+        r.pos_m[0] -= 0.1;
+    }
+    assert_eq!(level_throttle(&p, &air, 0.0), None);
+}
+
+/// L'écart permis est celui du plan : 15 %, mise en régime comprise.
+#[test]
+fn climb_speed_matches_core_and_sees_drag() {
+    let mut p = shipped!("5inch-6s");
+    let speed = |p: &DroneParams| climb_speed(p, &Air::default(), 1.0).unwrap();
+    let clean = speed(&p);
+    let core = climb(&p, 1.0).velocity.z;
+    assert!((core / clean - 1.0).abs() < 0.15, "{clean} contre {core}");
+    p.body.cda_m2 = p.body.cda_m2.map(|c| 20.0 * c);
+    let (slow, core) = (speed(&p), climb(&p, 1.0).velocity.z);
+    assert!((core / slow - 1.0).abs() < 0.15, "{slow} contre {core}");
+    assert!(slow < 0.6 * clean, "{slow} contre {clean}");
 }

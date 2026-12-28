@@ -1,7 +1,7 @@
 //! Ce que le drone sait faire, sur Terre, et ce qui l'empêche de voler.
 use drone_calc::{
-    CalcError, Finding, Physics, Profile, check, command_low, endurance, full_throttle,
-    hover_range, physics, settings, steady,
+    CalcError, Finding, Physics, Profile, check, climb_speed, command_low, endurance,
+    full_throttle, hover_range, level_throttle, physics, settings, steady,
 };
 use drone_params::Provenance;
 use drone_power::Air;
@@ -37,13 +37,15 @@ pub struct Problem {
     pub suggest: Option<String>,
 }
 
-/// Batterie pleine : stationnaire, puis plein gaz sans avancer.
+/// Batterie pleine : stationnaire, puis plein gaz tenu droit, sans avancer.
 #[derive(Serialize)]
 pub struct FullBattery {
     pub hover_command: Option<f64>,
     pub omega_rad_s: f64,
     pub current_a: f64,
     pub voltage_v: f64,
+    /// Après 1 s de plein gaz.
+    pub climb_m_s: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -106,6 +108,8 @@ pub fn flight(
             race: time(Profile::Race)?,
         })
     };
+    // Un drone impossible à équilibrer ne vole pas : le rapport garde le calcul simple.
+    let level = level_throttle(&p.params, &air, 0.0).unwrap_or(full);
     let range = hover_range(&p.params, &air, 0.5, a.hash());
     let hover = |soc| steady(&p.params, &air, weight, soc).map(|s| s.command);
     let found = check(a, &p, &air, parts)?;
@@ -124,9 +128,10 @@ pub fn flight(
         endurance_s: endurance_s(),
         full_battery: FullBattery {
             hover_command: hover(1.0),
-            omega_rad_s: full.omega,
-            current_a: full.bus_a,
-            voltage_v: full.volt,
+            omega_rad_s: level.omega,
+            current_a: level.bus_a,
+            voltage_v: level.volt,
+            climb_m_s: climb_speed(&p.params, &air, 1.0),
         },
         refusals: problems(found.refusals),
         warnings: problems(found.warnings),

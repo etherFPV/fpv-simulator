@@ -61,12 +61,13 @@ impl Expected {
                 omega: number("omega_rad_s")?,
                 current_a: number("current_a")?,
                 voltage_v: number("voltage_v")?,
+                climb: number("climb_m_s")?,
             },
         })
     }
 
-    /// Tolérances et raisons : plan de l'atelier, tâche C3.
-    fn compare(&self, command: f64, flown: &Full) -> [(&'static str, bool, String); 4] {
+    /// Tolérances et raisons : plans de l'atelier, tâche C3, puis B3 pour la montée.
+    fn compare(&self, command: f64, flown: &Full) -> [(&'static str, bool, String); 5] {
         let (percent, full) = (100.0, &self.full);
         [
             (
@@ -90,6 +91,13 @@ impl Expected {
                 full.voltage_v,
                 0.04,
                 "V",
+            ),
+            (
+                "Montée après 1 s de plein gaz",
+                flown.climb,
+                full.climb,
+                0.15,
+                "m/s",
             ),
         ]
         .map(|(name, flown, expected, tolerance, unit)| {
@@ -172,21 +180,23 @@ mod tests {
                 omega: 2500.0,
                 current_a: 100.0,
                 voltage_v: 23.0,
+                climb: 40.0,
             },
         };
-        let judge = |scale: [f64; 4]| {
+        let judge = |scale: [f64; 5]| {
             let flown = Full {
                 omega: 2500.0 * scale[1],
                 current_a: 100.0 * scale[2],
                 voltage_v: 23.0 * scale[3],
+                climb: 40.0 * scale[4],
             };
             expected
                 .compare(0.25 * scale[0], &flown)
                 .map(|(_, ok, _)| ok)
         };
-        assert_eq!(judge([1.09, 0.93, 0.81, 0.97]), [true; 4]);
-        assert_eq!(judge([1.11, 0.91, 0.79, 0.95]), [false; 4]);
+        assert_eq!(judge([1.09, 0.93, 0.81, 0.97, 0.86]), [true; 5]);
+        assert_eq!(judge([1.11, 0.91, 0.79, 0.95, 0.84]), [false; 5]);
         // Aucune mesure : jamais accepté.
-        assert_eq!(judge([f64::NAN; 4]), [false; 4]);
+        assert_eq!(judge([f64::NAN; 5]), [false; 5]);
     }
 }

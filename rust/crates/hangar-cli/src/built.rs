@@ -37,22 +37,50 @@ impl Built {
     }
 
     /// Dossier neuf pour le vol automatique : Betaflight y garderait ses anciens réglages.
-    /// Réservé à ce vol tant que le fichier rendu existe.
+    /// Réservé à ce vol tant que le fichier rendu existe : un vol prend deux simulations en temps
+    /// réel, il n'y en a donc qu'un à la fois.
     pub fn flights(&self, id: &str) -> Result<(PathBuf, File), Refusal> {
-        let all = self.root.join("validation");
+        let all = own(self.root.join("validation"))?;
         let dir = all.join(id);
         // Un identifiant ne contient jamais de point.
-        let path = all.join(format!("{id}.lock"));
+        let path = all.join("vol.lock");
         let open = fs::create_dir_all(&all).and_then(|()| File::create(&path));
         let lock = open.map_err(|e| refused(&path, &e))?;
         lock.try_lock().map_err(|e| match e {
-            TryLockError::WouldBlock => Refusal::Refused(format!("{id} : vol déjà en cours")),
+            TryLockError::WouldBlock => {
+                Refusal::coded("BUSY", "", "un vol automatique est déjà en cours")
+            }
             TryLockError::Error(e) => refused(&path, &e),
         })?;
         remove(&dir)
             .and_then(|()| fs::create_dir(&dir))
             .map_err(|e| refused(&dir, &e))?;
         Ok((dir, lock))
+    }
+
+    pub fn version(&self, id: &str, version: &str) -> Result<PathBuf, Refusal> {
+        let all = own(self.root.join("published"))?;
+        Ok(own(all.join(id))?.join(version))
+    }
+
+    /// Verrou pris. Écrit une version publiée, entière ou pas du tout.
+    pub fn release(
+        &self,
+        _lock: &Lock,
+        dir: &Path,
+        files: &[(&str, Vec<u8>)],
+    ) -> Result<(), Refusal> {
+        // Une version ne commence jamais par un point.
+        let part = dir.with_file_name(".part");
+        let write = || -> io::Result<()> {
+            remove(&part)?;
+            fs::create_dir_all(&part)?;
+            for (name, bytes) in files {
+                fs::write(part.join(name), bytes)?;
+            }
+            fs::rename(&part, dir)
+        };
+        write().map_err(|e| refused(dir, &e))
     }
 
     /// Absente ou illisible : aucune preuve.
@@ -69,13 +97,12 @@ impl Built {
         proof: &Validation,
     ) -> Result<(), Refusal> {
         let _lock = self.lock()?;
-        let dir = self.root.join("built").join(id);
-        let same =
-            |(name, bytes): &(&str, Vec<u8>)| fs::read(dir.join(name)).ok().as_ref() == Some(bytes);
-        if !flown.iter().all(same) {
-            return Err(Refusal::Refused(format!(
+        let dir = own(self.root.join("built"))?.join(id);
+        if same_files(&dir, flown) != Some(true) {
+            let message = format!(
                 "{id} : refait pendant le vol, aucune étiquette écrite ; à valider de nouveau"
-            )));
+            );
+            return Err(Refusal::coded("REV_CONFLICT", "", message));
         }
         let path = dir.join("validation.json");
         fs::write(&path, serde_json::to_vec_pretty(proof)?).map_err(|e| refused(&path, &e))
@@ -88,7 +115,7 @@ impl Built {
         id: &str,
         files: &[(&str, Vec<u8>)],
     ) -> Result<PathBuf, Refusal> {
-        let all = self.root.join("built");
+        let all = own(self.root.join("built"))?;
         let target = all.join(id);
         let [new, old] = ["new", "old"].map(|n| all.join(format!("{id}.{n}")));
         let write = || -> io::Result<()> {
@@ -122,8 +149,26 @@ impl Built {
     }
 }
 
+/// Ce dossier contient-il ces fichiers, à l'octet ? `None` : il n'existe pas.
+pub fn same_files(dir: &Path, files: &[(&str, Vec<u8>)]) -> Option<bool> {
+    let same =
+        |(name, bytes): &(&str, Vec<u8>)| fs::read(dir.join(name)).ok().as_ref() == Some(bytes);
+    dir.exists().then(|| files.iter().all(same))
+}
+
+/// Dossier du programme, jamais remplacé par un lien.
+pub fn own(dir: PathBuf) -> Result<PathBuf, Refusal> {
+    match fs::symlink_metadata(&dir) {
+        Ok(m) if !m.is_dir() => {
+            let message = format!("{} : dossier attendu, sans lien", dir.display());
+            Err(Refusal::coded("UNSAFE_FOLDER", "", message))
+        }
+        _ => Ok(dir),
+    }
+}
+
 fn refused(path: &Path, e: &io::Error) -> Refusal {
-    Refusal::Refused(format!("{} : {e}", path.display()))
+    Refusal::coded("IO", "", format!("{} : {e}", path.display()))
 }
 
 /// Un dossier déjà absent convient.

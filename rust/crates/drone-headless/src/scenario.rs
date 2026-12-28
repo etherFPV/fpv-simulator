@@ -25,6 +25,8 @@ pub struct Full {
     pub omega: f64,
     pub current_a: f64,
     pub voltage_v: f64,
+    /// Vitesse de montée à la fin de la seconde, m/s.
+    pub climb: f64,
 }
 
 impl Flight {
@@ -163,6 +165,7 @@ impl Flight {
                 count += 1.0;
             }
         }
+        let climb = self.last().poses[7].velocity.z;
         let released = Instant::now();
         // Lancé vers le haut, il monte encore : le point à tenir est celui où il cesse de monter.
         self.orders.set(Order::Acro {
@@ -191,6 +194,7 @@ impl Flight {
             omega: omega.into_iter().fold(0.0, f64::max) / count,
             current_a: current_a / count,
             voltage_v: voltage_v / count,
+            climb,
         }
     }
 

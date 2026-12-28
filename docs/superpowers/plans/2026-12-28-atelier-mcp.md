@@ -1,0 +1,50 @@
+# Plan : serveur MCP de l'atelier, et trois défauts
+
+Conception : `docs/superpowers/specs/2026-12-27-atelier-de-drones-design.md`, section 10 (approuvée ; décision 10). Suite de `2026-12-27-atelier-etapes-1-a-5.md`.
+
+## A. Serveur `drone-hangar mcp`
+- [x] **A1, crate `mcp-stdio`** : le serveur de `drone-map`, sorti tel quel de `map-cli` pour servir aux deux. Entrée et sortie standard, aucun port. Un programme par appel, tué à l'annulation, au délai ou avec le serveur ; 1 Mio par demande, 16 Mio par réponse, mémoire bornée, 4 appels en cours et 32 en attente ; journal des appels sans suivre un lien. Les essais de `drone-map` ne changent pas : ils prouvent que rien n'a bougé. Preuve [Vérifié] : l'arrêt à la mort du serveur retiré de `mcp-stdio`, `no_work_outlives_a_killed_server` échoue ; la limite de mémoire retirée, `time_and_memory_are_bounded` et `a_batch_stopped_by_a_limit_writes_nothing` échouent. `map-cli/tests/mcp.rs` n'a pas une ligne changée.
+- [x] **A2, sept outils** de la conception :
+
+| Outil | Précision |
+|---|---|
+| `drone_catalog` | `parts`, `models`, `drones`, par pages. `fits` : un emplacement d'un drone, chaque pièce est essayée à blanc et dit ce qui la refuserait |
+| `drone_create` | depuis un modèle, ou copie d'une révision |
+| `drone_get` | `report`, `sheet`, `provenance`, `history`, `diff` |
+| `drone_edit` | pièces, position, rotation ; toutes ou aucune ; `dry_run` |
+| `drone_compare` | deux montages, mêmes écarts que `drone-hangar compare` |
+| `drone_validate` | vol automatique de la dernière révision ; `passed` et mesures du vol |
+| `drone_publish` | n'écrit rien : rend la commande `drone-hangar publish` à donner à l'utilisateur |
+
+- [x] **A3, `drone-hangar publish ID VERSION --base-rev N`** : copie les fichiers produits dans `published/<id>/<version>`, seulement si cette révision a réussi son vol. Une version ne change jamais.
+
+Règles : un champ inconnu est refusé ; ni chemin, ni URL, ni commande dans les arguments ; les textes d'auteurs sont sous `free_text` ; refus avec `code`, `path`, `message`, `fix`, `retryable`. Le programme de vol se donne au lancement du serveur (`--headless`), jamais par un outil. Déroulé du vol : 16 Kio de fin par partie [Supposé], avec une ligne s'il est coupé. Serveur lancé hors du dépôt : `drone_validate` répond `WRONG_FOLDER`. Un seul vol automatique à la fois par dossier de travail : il prend deux simulations en temps réel. Les fiches de pièces ne se modifient pas.
+
+Essais, sans agent réel : noms et champs figés ; parcours entier dans les deux versions du protocole ; lot refusé ou à blanc, rien d'écrit ; chemins piégés ; dossier remplacé par un lien ; textes hostiles ; deux serveurs sur la même révision ; annulation, délai, serveur tué : aucun vol ne reste.
+
+## B. Trois défauts
+- [x] **B1, processus laissés** : `drone-hangar` tué laissait voler ses deux simulations. Après l'isolation, qui efface ce réglage, `setpriv --pdeathsig KILL` tue le vol avec son parent ; un parent déjà mort est vu au départ. Betaflight suit déjà `drone-headless`. `isoler.sh` ne change pas : ses autres usages non plus.
+- [x] **B2, courant avec une charge décentrée** : le calcul supposait quatre moteurs à fond. En vol, Betaflight garde le drone droit et ralentit les moteurs du côté léger. Nouveau calcul, seulement pour ce que le vol compare : couples de roulis, tangage et lacet nuls, moteur le plus chargé à fond. Le courant maximal et les contrôles de l'ESC et de la batterie gardent quatre moteurs à fond : c'est le pire cas.
+- [x] **B3, traînée × 20 non vue** : vitesse de montée après 1 s de plein gaz, comparée au calcul.
+
+Tolérance de B3, fixée le 28/12/2026 avant tout calcul et tout vol, par raisonnement seul [Supposé] : **15 %**. Le calcul ignore la mise en régime (50 ms perdues sur 1 s, 5 %), la chute lente de la batterie (2 à 3 % de tension, 3 % de vitesse) et l'inclinaison (3 % au plus). Traînée × 20 : la vitesse limite d'un 5 pouces tombe vers 14 m/s, au lieu de plus de 30. Les quatre autres tolérances ne changent pas.
+
+Restent non vus : `kh` × 5 et les gains trop forts.
+- [x] Vols réels : drone sain, traînée × 20, poussée × 0,6, résistance × 4, une seule série.
+
+Résultats [Mesuré, 28/12/2026, machine chargée, un vol par drone] : écart au calcul, à batterie pleine. En gras, refusé.
+
+| Drone | Commande (10 %) | Régime (8 %) | Courant (20 %) | Tension (4 %) | Montée (15 %) |
+|---|---|---|---|---|---|
+| sain, par `drone_validate` | +0,2 % | −1,0 % | −5,7 % | −2,6 % | −8,2 % |
+| traînée × 20 | +0,2 % | −1,0 % | −6,0 % | −2,4 % | **−65,1 %** |
+| poussée × 0,6 | **+33,9 %** | −2,7 % | −7,0 % | **−4,0 %** | **−40,9 %** |
+| résistance × 4 | **+45,1 %** | **−32,3 %** | **−49,2 %** | **+5,2 %** | **−52,8 %** |
+
+- Courant du drone sain : −14,1 % avant B2. La tension s'écarte un peu plus : −0,9 % avant.
+- La traînée × 20 n'est vue que par la montée.
+- `drone-hangar` tué net pendant un vrai vol : aucun `drone-headless` ni Betaflight ne reste.
+- L'essai de B3 contre le noyau a trouvé une erreur du calcul avant les vols : au-delà de 15 m/s, la recherche du régime décrochait. Corrigé dans le calcul, tolérance inchangée.
+
+## Vérifications
+`scripts/verifier.sh`, puis `scripts/vols.sh` avec des programmes à jour. `verifier.sh complet` : par le coordinateur.

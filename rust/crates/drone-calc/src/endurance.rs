@@ -1,5 +1,5 @@
 //! Régime établi et autonomie.
-use crate::drive::settle;
+use crate::drive::{RHO_REF, settle, settle_at};
 use drone_params::DroneParams;
 use drone_power::{Air, loads};
 use rand_chacha::ChaCha8Rng;
@@ -172,6 +172,11 @@ fn full_from(p: &DroneParams, air: &Air, limited: bool, source: f64) -> FullThro
         }
         f
     };
+    sagged(p, source, at)
+}
+
+/// Régime à la tension que la batterie tient sous son propre courant.
+fn sagged(p: &DroneParams, source: f64, at: impl Fn(f64) -> FullThrottle) -> FullThrottle {
     let (mut lo, mut hi) = (0.0, source);
     for _ in 0..40 {
         let vb = 0.5 * (lo + hi);
@@ -182,6 +187,92 @@ fn full_from(p: &DroneParams, air: &Air, limited: bool, source: f64) -> FullThro
         }
     }
     at(0.5 * (lo + hi))
+}
+
+/// Plein gaz tenu droit, comme en vol : le moteur le plus chargé est à fond, le contrôleur
+/// ralentit les autres. `speed` : montée, en m/s. `None` : aucun partage n'équilibre ce drone.
+pub fn level_throttle(p: &DroneParams, air: &Air, speed: f64) -> Option<FullThrottle> {
+    let share = level_share(p)?;
+    let source = f64::from(p.battery.cells) * p.ocv.at(1.0);
+    let moving = [0.0, 0.0, speed];
+    let at = |vb: f64| {
+        let full = p
+            .rotors
+            .each_ref()
+            .map(|r| settle_at(&r.motor, &r.prop, air, 1.0, vb, speed));
+        let thrust = full.iter().zip(&share).map(|(s, share)| s.thrust_n / share);
+        let mut f = FullThrottle {
+            thrust_n: thrust.fold(f64::INFINITY, f64::min),
+            motor_a: 0.0,
+            bus_a: p.battery.electronics_w / vb,
+            omega: 0.0,
+            volt: vb,
+        };
+        // Tension trop basse pour pousser à cette vitesse : seule l'électronique consomme.
+        if f.thrust_n <= 0.0 {
+            return f;
+        }
+        for ((r, full), share) in p.rotors.iter().zip(&full).zip(&share) {
+            // La poussée croît avec le régime, tant qu'elle est positive.
+            let (mut lo, mut hi) = (0.0, full.omega);
+            for _ in 0..60 {
+                let w = 0.5 * (lo + hi);
+                if loads(&r.prop, air, w, moving).thrust < f.thrust_n * share {
+                    lo = w;
+                } else {
+                    hi = w;
+                }
+            }
+            let k = 1.0 / r.motor.kv_rad_s_v;
+            let current = r.motor.i0_a + loads(&r.prop, air, hi, moving).torque / k;
+            f.bus_a += current * (hi * k + r.motor.r_eff_ohm * current) / vb;
+            f.motor_a = f.motor_a.max(current);
+            f.omega = f.omega.max(hi);
+        }
+        f
+    };
+    Some(sagged(p, source, at))
+}
+
+/// Part de la poussée portée par chaque rotor pour ne tourner sur aucun axe, hélices de même
+/// rapport entre couple et poussée.
+fn level_share(p: &DroneParams) -> Option<[f64; 4]> {
+    let mut m = [[0.0; 5]; 4];
+    m[0] = [1.0; 5];
+    for (i, r) in p.rotors.iter().enumerate() {
+        (m[1][i], m[2][i], m[3][i]) = (r.pos_m[0], r.pos_m[1], r.spin);
+    }
+    // Pivot de Gauss sur [poussée totale ; tangage ; roulis ; lacet].
+    for k in 0..4 {
+        let best = (k..4).max_by(|a, b| m[*a][k].abs().total_cmp(&m[*b][k].abs()))?;
+        m.swap(k, best);
+        if m[k][k].abs() < 1e-9 {
+            return None;
+        }
+        let pivot = m[k].map(|v| v / m[k][k]);
+        for (i, row) in m.iter_mut().enumerate() {
+            let factor = row[k];
+            if i != k {
+                *row = std::array::from_fn(|j| row[j] - factor * pivot[j]);
+            }
+        }
+        m[k] = pivot;
+    }
+    let share = m.map(|row| row[4]);
+    share.iter().all(|s| *s > 0.0).then_some(share)
+}
+
+/// Vitesse de montée après `seconds` de plein gaz, départ arrêté, moteurs déjà lancés.
+pub fn climb_speed(p: &DroneParams, air: &Air, seconds: f64) -> Option<f64> {
+    const STEP_S: f64 = 0.01;
+    let mut speed = 0.0;
+    for _ in 0..(seconds / STEP_S).round() as usize {
+        let thrust = level_throttle(p, air, speed)?.thrust_n;
+        let density = air.density_ratio * RHO_REF;
+        let drag = 0.5 * density * p.body.cda_m2[2] * speed * speed.abs();
+        speed += STEP_S * ((thrust - drag) / p.body.mass_kg - G);
+    }
+    Some(speed)
 }
 
 /// Durée jusqu'à l'arrêt : 80 % de la capacité, ou tension basse. En secondes. `None` : trop
