@@ -17,6 +17,7 @@ use drone_runtime::{
 use dscol::Scene;
 use glam::DVec3;
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -385,9 +386,10 @@ impl DsSession {
         });
         let start = Start { weather, game };
         // Pour l'essai de l'isolation dans Unreal, avant toute partie à plusieurs.
-        let network = match std::env::var("DRONE_RESEAU").as_deref() {
-            Ok("isole") => Network::own().map_err(|e| Failure::Failed(e.to_string()))?,
-            _ => Network::Shared,
+        let network = if isolated(std::env::var_os("DRONE_RESEAU").as_deref())? {
+            Network::own().map_err(|e| Failure::Failed(e.to_string()))?
+        } else {
+            Network::Shared
         };
         let input = self.input.reader();
         let flight = Session::start_on(network, config, start, profile, input);
@@ -804,6 +806,17 @@ fn check_delay(delay_s: f64) -> Result<(), Failure> {
     }
 }
 
+/// Une valeur mal écrite est refusée : le vol ne serait pas isolé, et personne ne le saurait.
+fn isolated(asked: Option<&OsStr>) -> Result<bool, Failure> {
+    match asked.map(OsStr::as_encoded_bytes) {
+        None | Some(b"") => Ok(false),
+        Some(b"isole") => Ok(true),
+        Some(_) => Err(Failure::Argument(
+            "DRONE_RESEAU mal écrit : « isole », ou rien",
+        )),
+    }
+}
+
 pub fn read_weather(toml: &[u8]) -> Result<Scenario, Failure> {
     let text = str::from_utf8(toml).map_err(|e| Failure::Failed(e.to_string()))?;
     Scenario::from_toml(text).map_err(|e| Failure::Failed(e.to_string()))
@@ -992,6 +1005,19 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::ffi::OsStrExt;
+
+    #[test]
+    fn a_misspelled_isolation_never_flies_in_the_open() {
+        let read = |text: &[u8]| isolated(Some(OsStr::from_bytes(text)));
+        assert!(matches!(isolated(None), Ok(false)));
+        assert!(matches!(read(b""), Ok(false)));
+        assert!(matches!(read(b"isole"), Ok(true)));
+        for bad in ["isolé", "Isole", " isole", "isole ", "1", "non"].map(str::as_bytes) {
+            assert!(read(bad).is_err(), "{bad:?}");
+        }
+        assert!(read(b"isole\xff").is_err(), "texte non UTF-8");
+    }
 
     #[test]
     fn a_panic_becomes_an_error_code_and_the_session_survives() {
