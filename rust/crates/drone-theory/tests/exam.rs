@@ -177,6 +177,50 @@ fn two_variants_never_meet_and_no_promised_exam_is_lost() {
     }
 }
 
+/// Trois familles ont une question en réserve et trois en révision. Le premier examen, de réserve
+/// seule, doit prendre les trois : sinon il manque une question au troisième.
+#[test]
+fn a_family_in_both_pools_never_meets_itself_and_no_promised_exam_is_lost() {
+    let mut text = a2_with(21, 12);
+    for f in 0..3 {
+        let open = (1..=3).map(|i| format!("performances-revision-{}", 3 * f + i));
+        let all = open.chain([format!("performances-reserve-{}", 22 + f)]);
+        text = related(&text, &format!("f{f}"), all);
+    }
+    let (bank, today) = (read(&text), day(noon()));
+    for seed in 0..50 {
+        let (mut c, mut shown) = (Course::default(), BTreeSet::new());
+        for n in 0..5 {
+            assert_eq!(
+                c.new_exams(&bank, today),
+                3_usize.saturating_sub(n),
+                "{seed}"
+            );
+            assert_eq!(c.fresh_exams(&bank, today), 1_usize.saturating_sub(n));
+            c.start(&bank, seed + 100 * n as u64, noon(), today)
+                .unwrap();
+            assert_eq!(c.running().unwrap().seen() == 0, n == 0);
+            let list = c.running().unwrap().questions(&bank).unwrap();
+            let families: Vec<_> = list.iter().filter_map(|q| q.family.as_ref()).collect();
+            let different: BTreeSet<_> = families.iter().collect();
+            assert_eq!(families.len(), different.len(), "tirage {seed}, examen {n}");
+            let copy = ids(&c);
+            assert!(n >= 3 || copy.is_disjoint(&shown), "tirage {seed}, {n}");
+            shown.extend(copy);
+            c.submit(&bank, today).unwrap();
+        }
+    }
+}
+
+/// Quinze de réserve et quinze de révision par thème : trois examens nouveaux, dont un mêlé.
+#[test]
+fn an_exam_mixing_reserve_and_review_is_still_new() {
+    let bank = read(&a2_with(15, 15));
+    let c = Course::default();
+    assert_eq!(c.new_exams(&bank, day(noon())), 3);
+    assert_eq!(c.fresh_exams(&bank, day(noon())), 1);
+}
+
 /// 30 questions de réserve, mais 12 variantes d'une seule : deux examens, pas trois.
 #[test]
 fn variants_do_not_swell_the_number_of_new_exams() {

@@ -211,9 +211,8 @@ fn a_topic_may_have_several_sheets_but_not_none() {
     );
 }
 
-/// Une variante en révision donnerait la réponse d'une question de réserve.
 #[test]
-fn a_family_stays_in_one_topic_and_one_pool() {
+fn a_family_stays_in_one_topic() {
     let pair = |a: &str, b: &str| {
         let name = |text: String, id: &str| {
             let line = format!("id = \"{id}\"\n");
@@ -223,8 +222,9 @@ fn a_family_stays_in_one_topic_and_one_pool() {
         load(&name(name(a2(), a), b)).map(|_| ())
     };
     pair("performances-reserve-21", "performances-reserve-22").unwrap();
-    pair("performances-reserve-21", "performances-revision-1").unwrap_err();
-    pair("performances-reserve-21", "risque-sol-reserve-21").unwrap_err();
+    pair("performances-reserve-21", "performances-revision-1").unwrap();
+    let why = pair("performances-reserve-21", "risque-sol-reserve-21").unwrap_err();
+    assert!(why.contains("famille f dans deux thèmes"), "{why}");
 }
 
 #[test]

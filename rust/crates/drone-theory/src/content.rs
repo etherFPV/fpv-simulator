@@ -337,16 +337,12 @@ impl Bank {
                 return Err(ContentError(what));
             }
         }
-        // Une variante en révision donnerait la réponse d'une question de réserve.
+        // Le tirage écarte les variantes thème par thème.
         let mut families = BTreeMap::new();
         for q in &questions {
             let Some(family) = &q.family else { continue };
-            let place = (q.meta.topic, q.pool);
-            if *families.entry(family).or_insert(place) != place {
-                let what = format!(
-                    "{} : famille {family} dans deux thèmes ou réserves",
-                    q.meta.id
-                );
+            if *families.entry(family).or_insert(q.meta.topic) != q.meta.topic {
+                let what = format!("{} : famille {family} dans deux thèmes", q.meta.id);
                 return Err(ContentError(what));
             }
         }
