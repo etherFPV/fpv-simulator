@@ -4,7 +4,7 @@ Course d'intérieur pour un petit drone caréné de 65 mm. Maison générée de 
 
 Un tour : salon, porte vers la cuisine, sortie de la cuisine, couloir, demi-tour dans la salle de bain, couloir en sens inverse, demi-tour dans la chambre. Neuf passages, dont le portique du couloir dans les deux sens. Portiques de 80 × 120 cm, barres de 2 cm.
 
-`drone-map check` avec `whoop-65-1s` (non calé), règles 1.1.0 : accepté. Avertissements : des portiques se voient moins d'une seconde avant le passage, à cause des murs et des virages. Tour estimé : 26 m, 9,2 s.
+`drone-map check` avec `whoop-65-1s` (non calé), règles 1.2.0 : accepté. Avertissements : des portiques se voient moins d'une seconde avant le passage, à cause des murs et des virages. Tour estimé : 26 m, 9,2 s.
 
 Vols du 28/12/2026, `drone-headless parcours` avec le vrai Betaflight, trois tours chacun :
 

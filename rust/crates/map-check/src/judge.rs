@@ -1,12 +1,13 @@
 //! Contrôle de jouabilité : départ, tracé, marges, virages, visibilité.
 use crate::drone::Drone;
-use crate::line::{Line, NoLine, Point, axes, fastest, line};
+use crate::line::{Line, NoLine, Point, fastest, line};
 use crate::rules::{
     CABLE_M, DURATION_SHARE, FLAT_M, Limits, RULES, SEEN_BEFORE_EXPERT_S, SEEN_BEFORE_S, VIEW_COS,
 };
 use crate::space::{Hit, Kind, Space};
 use drone_course::{Crossing, Gate, GateKind};
 use glam::DVec3;
+use map_core::curve::axes;
 use map_core::{Build, Document, Profile};
 use map_format::{Check, CheckedDrone, Level, Problem, Report};
 use std::collections::BTreeMap;
