@@ -60,6 +60,11 @@ fn a_package_with_too_many_lamps_is_refused() {
     add(&mut b, 193);
     let e = packed(&b).unwrap_err().to_string();
     assert!(e.contains("257 lampes"), "{e}");
+
+    // La table des matières ne peut pas mentir non plus : le jeu n'en lit que le rang.
+    b.scene.materials[14].id = 99;
+    let e = packed(&b).unwrap_err().to_string();
+    assert!(e.contains("rang"), "{e}");
 }
 
 /// Des maisons d'une pièce : un plafonnier par carré de 6 m entamé.
