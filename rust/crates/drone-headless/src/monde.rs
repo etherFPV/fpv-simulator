@@ -97,12 +97,14 @@ impl Flight {
                 (low, high) = (low.min(now), high.max(now));
             }
         }
-        let armed = self.last().fc.armed;
+        let fc = self.last().fc;
         self.check(
             &format!("{LEAN_DEG}° {name}"),
-            armed && worst <= LEAN_ERROR_DEG && high - low <= SWING_DEG,
+            fc.armed && worst <= LEAN_ERROR_DEG && high - low <= SWING_DEG,
             format!(
-                "écart {worst:.1}° au plus, de {low:.1} à {high:.1}° sur les deux dernières secondes"
+                "écart {worst:.1}° au plus, de {low:.1} à {high:.1}° sur les deux dernières secondes, \
+                 {:.1}° selon Betaflight",
+                fc.estimated_tilt.to_degrees()
             ),
         );
     }

@@ -1,5 +1,6 @@
 # Réglages Betaflight de départ : drone martien de 5 kg, Betaflight 2026.12.2 SITL.
-# Gains supposés, JAMAIS ESSAYÉS : l'essai avec le vrai Betaflight (tâche 5 du plan) les règle.
+# Gains supposés, essayés avec le vrai Betaflight dans le simulateur seulement, sans vent (tâche 5 du
+# plan) : `drone-headless monde`.
 
 # Requis par la simulation (voir drone-bf-link, required.rs)
 set msp_2_uart = UART2
@@ -39,3 +40,9 @@ set i_yaw = 30
 set f_yaw = 0
 set angle_p_gain = 20
 set angle_limit = 25
+
+# Un drone qui penche accélère, et son accéléromètre croit alors qu'il est à plat. Sur Terre, l'air le
+# freine vite ; sur Mars, presque pas. À la valeur d'usine (2500), Betaflight lisait 13° pour 26° réels
+# après 6 s de consigne à 15°. À 100, il suit surtout le gyroscope : environ 1° d'erreur dans ce cas.
+# Limite : le gyroscope simulé n'a pas de dérive lente ; un vrai demanderait un compromis.
+set imu_dcm_kp = 100

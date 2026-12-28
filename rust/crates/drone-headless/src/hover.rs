@@ -28,6 +28,11 @@ pub fn hover(p: &DroneParams, env: &Environment) -> Option<Hover> {
 /// Gaz qui donnent cette poussée par kilo, en m/s², sur place. `None` : trop pour ce drone.
 pub fn push(p: &DroneParams, env: &Environment, wanted: f64) -> Option<Hover> {
     let world = World::flat(-1e6);
+    // 0,5 s : les moteurs sont stabilisés, la batterie n'a presque pas baissé. Plus long, dix
+    // constantes de temps, pour de grandes hélices.
+    let r = &p.rotors[0];
+    let lag_s = r.j_kg_m2 * r.motor.r_eff_ohm * r.motor.kv_rad_s_v.powi(2);
+    let steps = (0.5_f64.max(10.0 * lag_s) / SUBSTEP_S).round() as usize;
     let settle = |command: f64| {
         let mut s = State::new(p, DVec3::ZERO, DQuat::IDENTITY);
         let input = Inputs {
@@ -35,8 +40,7 @@ pub fn push(p: &DroneParams, env: &Environment, wanted: f64) -> Option<Hover> {
             wind: [DVec3::ZERO; 5],
             env: env.clone(),
         };
-        // 0,5 s : les moteurs sont stabilisés, la batterie n'a presque pas baissé.
-        for _ in 0..2_000 {
+        for _ in 0..steps {
             s.velocity = DVec3::ZERO;
             step(&mut s, p, &input, &world, SUBSTEP_S);
         }
