@@ -137,3 +137,35 @@ fn a_brief_push_of_the_air_does_not_flip_the_drone() {
         "manches déplacés de {moved} : {calm:?}, {pushed:?}"
     );
 }
+
+/// Poussé vers le haut entre les portiques 7 et 8 d'`anneau-10`, là où le tracé est plat : pour
+/// redescendre, le pilote ne met pas les hélices vers le sol. Position et vitesse d'un vol qui se
+/// retournait.
+#[test]
+fn going_back_down_never_points_the_rotors_at_the_ground() {
+    let (catalog, params, settings) = open();
+    let trace = catalog.trace(&id("anneau-10"), &params).unwrap();
+    let points = path(&trace.approach, &trace.points, 1);
+    let place = DVec3::new(18.2, 42.4, 0.76);
+    let far = |k: &usize| place.distance(points[*k].position_m.into());
+    let near = (0..points.len())
+        .min_by(|a, b| far(a).total_cmp(&far(b)))
+        .unwrap();
+    let p = &points[near];
+    let mut s = State::new(&params, p.position_m.into(), DQuat::IDENTITY);
+    s.position.z += 0.24;
+    s.velocity = 0.85 * p.speed_mps * DVec3::from(p.direction) + 0.9 * DVec3::Z;
+    let rates = Rates::read(&settings).unwrap();
+    let mut track = Track::new(&points, 0.85, hover::table(&params), rates);
+    let steps = points[..=near].windows(2);
+    let along = steps.map(|w| DVec3::from(w[0].position_m).distance(w[1].position_m.into()));
+    track.seek(along.sum());
+    for _ in 0..2000 {
+        let [roll, pitch, _] = track.steer(&s).0;
+        let turn = DVec3::new(roll, pitch, 0.0);
+        s.attitude = (s.attitude * DQuat::from_scaled_axis(0.02 * turn)).normalize();
+    }
+    let up = s.attitude * DVec3::Z;
+    println!("hélices vers {up:.2}");
+    assert!(up.z > 0.0, "hélices vers le sol : {up:.2}");
+}

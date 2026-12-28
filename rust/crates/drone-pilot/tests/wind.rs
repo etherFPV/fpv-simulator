@@ -10,10 +10,11 @@ use std::process::{Command, Stdio};
 const SEED: &str = "117863840733165105";
 /// Décompte et attente tirés de cette course, en ns : le vent dépend de l'heure du départ.
 const COUNTDOWN_NS: u64 = 4_319_565_500;
-/// Au même endroit, sans ce défaut : 80° au plus, et 100° au plus sur tout le tour.
-const FLIPPED_DEG: f64 = 110.0;
+/// Entre les portiques 7 et 8, sur 32 vols sans correction : 37° au plus dans 9 vols, 113° au moins
+/// dans les 23 autres. Ailleurs, le tracé demande lui-même 95°.
+const FLIPPED_DEG: f64 = 75.0;
 
-/// Inclinaison la plus forte et, après le portique 8, `true`.
+/// Inclinaison la plus forte entre les portiques 7 et 8, puis `true` si le 8 est passé.
 fn fly(k: usize) -> (f64, bool) {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("vent-{k}"));
     let _ = fs::remove_dir_all(&dir);
@@ -37,20 +38,20 @@ fn fly(k: usize) -> (f64, bool) {
         .spawn()
         .unwrap();
     let mut orders = pilot.stdin.take().unwrap();
-    let (mut start, mut worst, mut passed) = (u64::MAX, 0.0_f64, false);
+    let (mut watched, mut worst, mut passed) = (false, 0.0_f64, false);
     for line in BufReader::new(pilot.stdout.take().unwrap()).lines() {
         let line = line.unwrap();
         let words: Vec<&str> = line.split(' ').collect();
         match words[0] {
             "PRET" => {
-                start = now_ns() + COUNTDOWN_NS;
-                writeln!(orders, "DEPART {start}").unwrap();
+                writeln!(orders, "DEPART {}", now_ns() + COUNTDOWN_NS).unwrap();
             }
-            "POSE" if words[1].parse::<u64>().unwrap() > start => {
+            "POSE" if watched => {
                 let q: Vec<f64> = words[5..9].iter().map(|x| x.parse().unwrap()).collect();
                 let up = DQuat::from_xyzw(q[0], q[1], q[2], q[3]) * DVec3::Z;
                 worst = worst.max(up.angle_between(DVec3::Z).to_degrees());
             }
+            "PASSAGE" if words[1] == "7" => watched = true,
             "PASSAGE" if words[1] == "8" => {
                 passed = true;
                 break;
@@ -65,7 +66,8 @@ fn fly(k: usize) -> (f64, bool) {
 }
 
 /// Repoussé vers le haut, gaz au minimum, le pilote visait le sol pour redescendre : il se
-/// retournait à 1 m du sol avant le portique 8. Le vol change un peu à chaque essai, d'où trois vols.
+/// retournait à 1 m du sol avant le portique 8. Le vol change un peu à chaque essai, d'où trois
+/// vols ; la règle elle-même est contrôlée à coup sûr dans `level.rs`.
 #[test]
 #[ignore = "Betaflight"]
 fn a_push_upward_does_not_flip_it_near_the_ground() {
