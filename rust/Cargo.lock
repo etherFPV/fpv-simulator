@@ -821,6 +821,7 @@ dependencies = [
  "content-id",
  "drone-course",
  "dscol",
+ "glam",
  "libm",
  "schemars",
  "serde",

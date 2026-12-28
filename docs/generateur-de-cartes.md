@@ -105,6 +105,16 @@ Pour qu'un modèle passe : sur les grandes faces planes, collision confondue ave
 - Les portes sont dans `<couche>/e0/p<pièce>/cloison` et `<couche>/e0/cloison0` : `drone-map objects` donne le milieu de chaque seuil, pour y poser un portique.
 - `bar_m`, sur un portique : barres de 0,02 à 0,2 m d'épaisseur, 0,1 sinon.
 
+## Le tracé pour les adversaires
+
+```
+drone-map trace ma-carte …/published/1.0.0.dsmap --drone 5inch-6s
+```
+
+Écrit `1.0.0.trace.json` à côté du paquet, qui ne change pas : points, vitesses et passages d'un tour, pour les drones pilotés par l'ordinateur. Il ne vaut que pour cette carte et ce drone ; la lecture refuse tout autre. Le document doit redonner exactement la carte du paquet, et le parcours être accepté par le contrôle. Un vol libre n'a pas de tracé.
+
+Pour une carte livrée dans une extension : `create` avec son document (`maps/tests/anneau-10.json`, `maps/base/bando.json`), puis `trace` avec son paquet. Le fichier est une nouvelle pièce de l'extension : elle est à sceller de nouveau.
+
 ## Ce que vaut un rapport de contrôle
 
 - **Pour un drone** : le verdict ne vaut que pour le drone nommé dans le rapport. Le jeu affiche « non contrôlée » tant qu'il ne compare pas ce drone à celui du joueur.
