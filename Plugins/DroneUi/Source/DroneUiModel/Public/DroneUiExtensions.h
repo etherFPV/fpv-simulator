@@ -76,6 +76,8 @@ public:
 	/** Change à chaque modification visible. */
 	uint32 Revision() const { return Changes; }
 	bool IsBusy() const { return Doing.IsSet(); }
+	/** Des fichiers changent, pas une simple lecture : aucun vol ne doit partir. */
+	bool IsChanging() const { return Doing.IsSet() && !Success.IsEmpty(); }
 	int32 Selected() const { return Chosen[(int32)Current]; }
 	FString Title() const;
 	FString Subtitle() const;

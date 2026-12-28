@@ -48,7 +48,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
-  essai) essais DroneUi. "Ambiance Appareils Assistant Brouillon Catalogue Commandes Decor EnVol Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Listes Manche Meteo Modes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
+  essai) essais DroneUi. "Ambiance Appareils Assistant Brouillon Catalogue Commandes Decor EnVol Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Isolement Listes Manche Meteo Modes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
   captures)
     IMAGE=(-RenderOffscreen -windowed -ResX=1920 -ResY=1080)
     essais DroneUiImage.Captures Captures "${IMAGE[@]}"
@@ -76,6 +76,14 @@ case "${1:-}" in
     mkdir -p "$RACINE/travail/captures" "$J/config/drone-simul" "$XDG_DATA_HOME"
     (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build -q --release -p drone-headless)
     HEADLESS="$RACINE/rust/target/release/drone-headless"
+    # D'abord le refus : avec un profil hors du projet, le jeu s'arrête avant de l'ouvrir. Un reste d'installation y servirait de preuve : le jeu l'effacerait.
+    HORS="$(mktemp -d -p "$HOME/.cache" drone-simul.XXXXXX)"
+    trap 'rm -rf "$HORS"' EXIT
+    mkdir -p "$HORS/extensions/.retire-temoin"
+    LIMITE=(timeout -k 10 120)
+    ! lancer -unattended -stdout -FullStdOutLogOutput -RenderOffscreen "-DroneProfil=$HORS" "-ExecCmds=Automation RunTests DroneUiJeu.Extensions;Quit" >"$J/isolement.txt" 2>&1 || { echo "ÉCHEC : essai accepté hors du projet, voir $J/isolement.txt" >&2; exit 1; }
+    grep -aq 'DRONEUI_ISOLEMENT refusé' "$J/isolement.txt" && ! grep -aqE 'DRONESIM_CATALOGUE|Test Started' "$J/isolement.txt" && [ "$(find "$HORS" | wc -l)" = 3 ] ||
+      { echo "ÉCHEC : refus trop tard ou absent, voir $J/isolement.txt" >&2; exit 1; }
     # Un vrai record, volé pour cet essai dans son dossier : retirer une extension ne doit pas y toucher.
     PROFILS="$XDG_DATA_HOME/drone-simul/profiles"
     timeout 100 "$RACINE/scripts/isoler.sh" "$HEADLESS" parcours "$RACINE/maps/tests/anneau-10.json" --mode contre-la-montre --tours 2 --profil "$XDG_DATA_HOME/drone-simul" \

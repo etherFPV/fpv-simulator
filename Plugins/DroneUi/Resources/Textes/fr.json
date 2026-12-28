@@ -155,6 +155,7 @@
 	"chargement.betaflight": "Betaflight démarre.",
 
 	"refus.manquant": "Contenu manquant : {nom}. Choisis-en un autre.",
+	"refus.extensions": "Une extension s’installe ou se retire. Attends la fin.",
 	"refus.texte": "{texte}",
 	"refus.betaflight.absent": "Betaflight manque dans le dossier du jeu. Réinstalle le jeu.",
 

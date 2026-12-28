@@ -2,6 +2,11 @@
 /** Écran « Extensions », avec un faux simulateur : installer, échec, retirer, revenir. */
 #include "DroneUiExtensions.h"
 #include "DroneUiTestTools.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/Paths.h"
+
+#include <filesystem>
 
 #if WITH_DEV_AUTOMATION_TESTS
 namespace
@@ -258,15 +263,50 @@ bool FDroneUiExtensionsHomeTest::RunTest(const FString&)
 	TestEqual(TEXT("l'accueil n'a pas bougé"), M.Selected(), 0);
 	M.Do(Back, Keys);
 	TestTrue(TEXT("page quittée"), !M.Extensions() && M.Screen() == EDroneUiScreen::Home);
-	Game->Present.Reset();
 	Game->After = { Friend(TEXT("1.0.0")) };
-	M.Tick(2);
-	TestEqual(TEXT("finie sans la page"), Game->Present.Num(), 1);
+	// Les fichiers changent encore : aucun vol ne part.
 	M.Do(Down, Keys);
 	M.Do(Accept, Keys);
+	for (int32 i = 0; i < DroneUiChoiceRows; ++i)
+	{
+		M.Do(Down, Keys);
+	}
+	TestTrue(TEXT("dit pourquoi"), M.Verdict().Detail.Contains(TEXT("Attends la fin")));
+	M.Do(Accept, Keys);
+	TestTrue(TEXT("aucun départ pendant l'installation"), Fake->Flights == 0 && !M.IsLoading());
+	const uint32 Before = M.Revision();
+	M.Tick(2);
+	TestEqual(TEXT("finie sans la page"), Game->Present.Num(), 1);
+	TestTrue(TEXT("l'écran se redessine"), M.Revision() != Before && !M.Verdict().Detail.Contains(TEXT("Attends la fin")));
 	const TArray<FDroneUiModel::FRow> Rows = M.Rows();
 	TestTrue(TEXT("communauté, avant le vol"), Rows[(int32)EDroneUiRow::Map].Value.Contains(TEXT("communauté")));
 	TestFalse(TEXT("rien de plus sur les autres"), Rows[(int32)EDroneUiRow::Drone].Value.Contains(TEXT("communauté")));
+	M.Do(Accept, Keys);
+	TestEqual(TEXT("le vol part ensuite"), Fake->Flights, 1);
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiIsolationTest, "DroneUi.Isolement")
+
+/** Un essai du vrai jeu ne part que si tous ses dossiers sont dans celui du projet. */
+bool FDroneUiIsolationTest::RunTest(const FString&)
+{
+	const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	const FString Player = FPlatformMisc::GetEnvironmentVariable(TEXT("HOME")) / TEXT(".local/share/drone-simul");
+	auto Right = [](const FString& Folder) { return DroneUiIsIsolated(*(TEXT("jeu -DroneProfil=\"") + Folder + TEXT("\" -game"))); };
+	TestTrue(TEXT("sans l'option : dossiers donnés par scripts/ui.sh"), DroneUiIsIsolated(TEXT("jeu -game")));
+	TestTrue(TEXT("dans le projet"), Right(Project / TEXT("travail/ui/profil")));
+	TestFalse(TEXT("profil du joueur"), Right(Player));
+	TestFalse(TEXT("sorti du projet par « .. »"), Right(Project / TEXT("travail/../../profil")));
+	TestFalse(TEXT("dossier voisin au nom proche"), Right(Project.LeftChop(1) + TEXT("-autre/profil")));
+	// Un lien du projet qui mène chez le joueur.
+	const FString Link = Project / TEXT("travail/ui/lien");
+	IFileManager::Get().Delete(*Link);
+	std::error_code Error;
+	std::filesystem::create_directory_symlink(TCHAR_TO_UTF8(*FPaths::GetPath(Player)), TCHAR_TO_UTF8(*Link), Error);
+	TestTrue(TEXT("lien posé"), !Error);
+	TestFalse(TEXT("lien vers le joueur"), Right(Link / TEXT("drone-simul")));
+	std::filesystem::remove(TCHAR_TO_UTF8(*Link), Error);
 	return true;
 }
 #endif

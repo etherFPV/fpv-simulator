@@ -126,7 +126,7 @@ struct FScript
 	void Open()
 	{
 		// Tapé dans la console d'un jeu déjà ouvert, l'essai changerait les réglages du joueur : il s'arrête là.
-		Steps.Add({ TEXT("dossiers d'essai, pas ceux du joueur"), nullptr, [] { return DroneUiIsIsolated(); }, 0 });
+		Steps.Add({ TEXT("dossiers d'essai, pas ceux du joueur"), nullptr, [] { return DroneUiIsIsolated(FCommandLine::Get()); }, 0 });
 		Steps.Add({ TEXT("menus ouverts, au clavier"), nullptr, [Ui = Ui]
 			{
 				const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget();

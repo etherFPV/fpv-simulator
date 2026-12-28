@@ -686,6 +686,9 @@ struct FFakeFlight : IDroneSimFlight
 	virtual const FString& GetCatalogError() const override { return None; }
 	virtual bool HasBetaflight() const override { return true; }
 	virtual FString GetSettingsFolder() const override { return {}; }
+	virtual FString GetPlayerFolder() const override { return {}; }
+	virtual const FString& GetLeftover() const override { return None; }
+	virtual bool ReopenContents() override { return true; }
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override
 	{
 		Asked = Choice;

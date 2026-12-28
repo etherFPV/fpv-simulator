@@ -194,6 +194,11 @@ TOptional<FDroneUiMessage> FDroneUiModel::Problem(EDroneUiRow Row) const
 
 FDroneUiVerdict FDroneUiModel::Judge() const
 {
+	// Avant toute question au jeu, qui lirait des fichiers en train de changer.
+	if (Page && Page->IsChanging())
+	{
+		return { FDroneUiVerdict::EKind::Refused, { TEXT("refus.extensions"), {} } };
+	}
 	for (const EDroneUiRow Row : ContentRows)
 	{
 		if (const TOptional<FDroneUiMessage> Why = Problem(Row))
@@ -681,7 +686,10 @@ void FDroneUiModel::Tick(double Now)
 {
 	if (Page)
 	{
+		const bool bBefore = Page->IsChanging();
 		Page->Tick();
+		// Le refus de voler ne vaut plus.
+		Changes += bBefore && !Page->IsChanging();
 	}
 	if (const TOptional<FVector2D> Stick = Current == EDroneUiScreen::Controls ? TOptional<FVector2D>() : Backend->Stick())
 	{

@@ -155,6 +155,7 @@
 	"chargement.betaflight": "Betaflight is starting.",
 
 	"refus.manquant": "Missing content: {nom}. Choose another one.",
+	"refus.extensions": "An extension is being installed or removed. Wait until it is done.",
 	"refus.texte": "{texte}",
 	"refus.betaflight.absent": "Betaflight is missing from the game folder. Reinstall the game.",
 
