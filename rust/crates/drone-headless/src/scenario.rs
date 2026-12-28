@@ -62,6 +62,10 @@ impl Flight {
     }
 
     pub fn take_off(&mut self, height: f64) -> bool {
+        self.lift(height, Order::Hold)
+    }
+
+    fn lift(&mut self, height: f64, hold: fn(DVec3) -> Order) -> bool {
         self.orders.set(Order::Disarmed);
         let ready = self.wait(15.0, |s| {
             s.phase == Phase::Flying && s.fc.seq > 0 && s.fc.blocks.is_empty()
@@ -80,7 +84,7 @@ impl Flight {
             return false;
         }
         let target = self.start + DVec3::Z * height;
-        self.orders.set(Order::Hold(target));
+        self.orders.set(hold(target));
         self.wait(12.0, |s| {
             s.poses[7].position.distance(target) < 0.3 && s.poses[7].velocity.length() < 0.2
         })
@@ -200,8 +204,8 @@ impl Flight {
         let home = self.start + DVec3::Z * 5.0;
         self.orders.set(Order::Disarmed);
         // Le vent bouscule : pas d'attente d'un point exact, seulement de la hauteur.
-        self.take_off(5.0);
-        self.orders.set(Order::Hold(home));
+        self.lift(5.0, Order::HoldInWind);
+        self.orders.set(Order::HoldInWind(home));
         let end = Instant::now() + Duration::from_secs(30);
         let (mut rates, mut far) = (Vec::new(), 0.0_f64);
         let mut last = self.last().poses[7];
