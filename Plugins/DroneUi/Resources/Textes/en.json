@@ -239,7 +239,7 @@
 	"geste.8": "Device unplugged: plug it back in. Calibration starts again.",
 	"aide.geste": "Move held",
 	"aide.manette.pause": "Options",
-	"image.sous_titre": "Window and resolution are tried first. The rest applies at once, the camera and style on the next flight.",
+	"image.sous_titre": "Window and resolution are tried first. The rest applies at once, the camera on the next flight.",
 	"image.fenetre": "Mode",
 	"image.fenetre.non": "Window",
 	"image.fenetre.plein": "Full screen",

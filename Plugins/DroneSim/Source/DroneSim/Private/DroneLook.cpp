@@ -18,10 +18,10 @@
 
 static const FDroneLook AllLooks[] = {
 	// Clair : les valeurs d'avant les ambiances. Le soleil éclaire l'ouest et le nord.
-	{ TEXT(""), FRotator(-38, 30, 0), 10, 0, FLinearColor(0.16f, 0.155f, 0.14f), nullptr, FLinearColor(0.74f, 0.80f, 0.83f), FLinearColor(0.74f, 0.80f, 0.83f), 0, 1, 1, 0, 0 },
+	{ TEXT(""), FRotator(-38, 30, 0), 10, 0, FLinearColor(0.16f, 0.155f, 0.14f), nullptr, FLinearColor(0.74f, 0.80f, 0.83f), FLinearColor(0.74f, 0.80f, 0.83f), 0, 1, 1, 0, 0, { FColor(0xd8, 0xf1, 0xfb), FColor(0x8f, 0xd0, 0xf5), FColor(0x4d, 0x9f, 0xe6) } },
 	// Couvert : aucun soleil direct, la lumière vient de tout le ciel.
-	{ TEXT("overcast"), FRotator(-55, 30, 0), 0, 0, FLinearColor(0.34f, 0.33f, 0.31f), TEXT("/Game/Decor/M_CielCouvert"), FLinearColor(1.28f, 1.312f, 1.344f), FLinearColor(1.28f, 1.312f, 1.344f), 0, 0.85f, 1.05f, 1, 250 },
-	{ TEXT("evening"), FRotator(-15, 38, 0), 7, 4300, FLinearColor(0.20f, 0.15f, 0.10f), TEXT("/Game/Decor/M_CielSoir"), FLinearColor(0.336f, 0.32f, 0.368f), FLinearColor(0.84f, 0.496f, 0.256f), -0.3f, 0.98f, 1.05f, 0.8f, 120 },
+	{ TEXT("overcast"), FRotator(-55, 30, 0), 0, 0, FLinearColor(0.34f, 0.33f, 0.31f), TEXT("/Game/Decor/M_CielCouvert"), FLinearColor(1.28f, 1.312f, 1.344f), FLinearColor(1.28f, 1.312f, 1.344f), 0, 0.85f, 1.05f, 1, 250, { FColor(0xee, 0xf1, 0xf6), FColor(0xcd, 0xd5, 0xe2), FColor(0xaa, 0xb6, 0xcb) } },
+	{ TEXT("evening"), FRotator(-15, 38, 0), 7, 4300, FLinearColor(0.20f, 0.15f, 0.10f), TEXT("/Game/Decor/M_CielSoir"), FLinearColor(0.336f, 0.32f, 0.368f), FLinearColor(0.84f, 0.496f, 0.256f), -0.3f, 0.98f, 1.05f, 0.8f, 120, { FColor(0xff, 0xe3, 0xb0), FColor(0xf9, 0xb3, 0x8a), FColor(0x8f, 0x7f, 0xc0) } },
 };
 
 const FDroneLook& DroneSim::ChooseLook(const FString& Id, const DsWeather* Weather)
@@ -80,12 +80,23 @@ void DroneSim::ShowLook(const FDroneLook& Look, ADirectionalLight& Sun, ASkyLigh
 	Image.AmbientOcclusionRadius = Look.CreaseRadius;
 }
 
-void DroneSim::ShowInk(UWorld& World)
+void DroneSim::ShowInk(UWorld& World, const FDroneLook& Look)
 {
 	const TCHAR* Path = TEXT("/Game/Decor/Manga/M_Encre");
 	if (UMaterialInterface* Ink = FPackageName::DoesPackageExist(Path) ? LoadObject<UMaterialInterface>(nullptr, Path) : nullptr)
 	{
-		AddImage(World).Settings.AddBlendable(Ink, 1);
+		auto* Mine = UMaterialInstanceDynamic::Create(Ink, &World);
+		const TCHAR* Names[] = { TEXT("CielBas"), TEXT("CielMilieu"), TEXT("CielHaut") };
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Names); ++i)
+		{
+			// Couleurs d'écran : FLinearColor(FColor) les assombrirait.
+			Mine->SetVectorParameterValue(Names[i], Look.Bands[i].ReinterpretAsLinear());
+		}
+		FPostProcessSettings& Image = AddImage(World).Settings;
+		// Un bord d'image assombri passerait pour de l'ombre : une tache ronde qui suit le regard.
+		Image.bOverride_VignetteIntensity = Image.bOverride_AmbientOcclusionIntensity = true;
+		Image.VignetteIntensity = Image.AmbientOcclusionIntensity = 0;
+		Image.AddBlendable(Mine, 1);
 	}
 }
 

@@ -149,7 +149,7 @@ Choix faits pour les commandes, l'image et le son :
 - Pas de volume pour les chocs et les alertes : ces sons n'existent pas encore.
 - Au premier essai d'une fenêtre, l'ancienne taille est écrite dans `interface.toml` : jeu quitté pendant les 15 s, elle revient au lancement, même si Unreal a gardé l'autre. Une taille abîmée repart seule à zéro.
 
-- Le style (réaliste, manga) est la dernière ligne d'Image, neuvième : les lignes d'un écran si long se resserrent pour rester au-dessus de l'aide.
+- Le style (réaliste, manga) reste caché tant que le manga n'est pas fini ; `interface.toml` l'accepte. Sa ligne dans Image existe dans l'historique (`fa2f191`) : neuvième, elle demande de resserrer les lignes.
 
 À lancer après la première compilation :
 - [ ] `scripts/essais-menus.sh` : toute la suite Unreal des menus, en 30 minutes au plus, écrans Betaflight, affichage en vol, accessibilité et Problèmes compris.

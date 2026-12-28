@@ -24,6 +24,8 @@ struct FDroneLook
 	FLinearColor Horizon, HorizonSun;
 	/** Image : exposition, saturation, contraste, ombre des creux et son rayon en cm. Sans ciel peint, rien n'est changé. */
 	float Exposure, Saturation, Contrast, Creases, CreaseRadius;
+	/** Manga : les trois bandes du ciel, du bas vers le haut, en couleurs d'écran. */
+	FColor Bands[3];
 };
 
 namespace DroneSim
@@ -32,8 +34,8 @@ namespace DroneSim
 const FDroneLook& ChooseLook(const FString& Id, const DsWeather* Weather);
 /** Soleil, ciel et image d'une ambiance, dehors. */
 void ShowLook(const FDroneLook& Look, ADirectionalLight& Sun, ASkyLight& Sky);
-/** Contours et ombres en tons nets du style manga. Sans effet si le décor n'est pas installé. */
-void ShowInk(UWorld& World);
+/** Contours, ombres en tons nets et ciel en bandes du style manga. Sans effet si le décor n'est pas installé. */
+void ShowInk(UWorld& World, const FDroneLook& Look);
 /** Le sol lointain se fond dans ce ciel, ou dans la brume de la météo, jamais dans les deux. */
 void TintHorizon(UMaterialInstanceDynamic& Ground, const FDroneLook& Look, const DsWeather* Weather);
 }

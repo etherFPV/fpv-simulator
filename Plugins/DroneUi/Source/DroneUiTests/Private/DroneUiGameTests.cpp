@@ -339,6 +339,8 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Enter, EKeys::Left, EKeys::Escape, EKeys::Up, EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Check(TEXT("chargement"), [](const FDroneUiModel& M) { return M.IsLoading() || M.Screen() == EDroneUiScreen::Flight; });
 
+	S.Reach(TEXT("premières images"), EDroneUiScreen::Flight, 30);
+	S.Photo(TEXT("premieres-images"));
 	S.Flight(TEXT("premier vol"), 100);
 	S.Press({ EKeys::P });
 	S.Reach(TEXT("pause par P"), EDroneUiScreen::Pause);
@@ -445,7 +447,7 @@ bool FDroneUiGamePadTest::RunTest(const FString&)
 	S.Open();
 	S.Tap({ Cross });
 	S.Reach(TEXT("avant-vol à la manette"), EDroneUiScreen::PreFlight);
-	S.Down(6);
+	S.Down(DroneUiChoiceRows);
 	S.Tap({ Cross });
 	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
 	// Betaflight refuse d'armer avant d'être prêt.
@@ -539,7 +541,7 @@ bool FDroneUiGameSwitchTest::RunTest(const FString&)
 	S.Open();
 	S.Tap({ Cross });
 	S.Reach(TEXT("avant-vol"), EDroneUiScreen::PreFlight);
-	S.Down(6);
+	S.Down(DroneUiChoiceRows);
 	S.Tap({ Cross });
 	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
 	S.Wait(9);

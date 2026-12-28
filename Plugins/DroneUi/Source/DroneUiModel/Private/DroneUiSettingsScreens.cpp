@@ -10,8 +10,6 @@ namespace
 enum EControlsRow { DeviceRow, WizardRow, FirstStickRow, DeadZoneRow = FirstStickRow + 4 };
 enum EImageRow { WindowRow, SizeRow, ApplyRow, FirstImageOption };
 constexpr int32 ImageOptions = (int32)EDroneUiOption::General;
-/** Le style, gardé à part dans les réglages, vient en dernier. */
-constexpr int32 StyleRow = FirstImageOption + ImageOptions;
 
 /** Le fantôme, gardé à part dans les réglages, vient avant les éléments. */
 constexpr int32 GhostRow = 0;
@@ -38,7 +36,7 @@ int32 FDroneUiModel::MoreCount() const
 	case EDroneUiScreen::Wizard:
 		return Live.bOptional ? 3 : 2;
 	case EDroneUiScreen::Image:
-		return Trial ? 2 : StyleRow + 1;
+		return Trial ? 2 : FirstImageOption + ImageOptions;
 	case EDroneUiScreen::Sound:
 		return (int32)EDroneUiOption::Osd - ImageOptions;
 	case EDroneUiScreen::Osd:
@@ -105,10 +103,6 @@ TArray<FString> FDroneUiModel::MoreOptions(int32 Row) const
 		}
 		return Out;
 	}
-	if (Current == EDroneUiScreen::Image && Row == StyleRow)
-	{
-		return { Texts.Get(TEXT("reglages.style.realiste")), Texts.Get(TEXT("reglages.style.manga")) };
-	}
 	const FDroneUiOptionInfo& Info = DroneUiOption(OptionOf(Current, Row));
 	for (const int32 Value : Info.Values)
 	{
@@ -142,10 +136,6 @@ int32 FDroneUiModel::MoreRank(int32 Row) const
 	if (Current == EDroneUiScreen::Image && Row < FirstImageOption)
 	{
 		return Row == WindowRow ? Draft.bFullscreen : Row == SizeRow ? Sizes().IndexOfByKey(Draft.Size) : 0;
-	}
-	if (Current == EDroneUiScreen::Image && Row == StyleRow)
-	{
-		return Pilot.bManga;
 	}
 	const EDroneUiOption Option = OptionOf(Current, Row);
 	return DroneUiOption(Option).Values.IndexOfByKey(Pilot.Options[Option]);
@@ -189,10 +179,6 @@ void FDroneUiModel::SetMoreRank(int32 Row, int32 To)
 	else if (Current == EDroneUiScreen::Image && Row == SizeRow)
 	{
 		Draft.Size = Sizes()[To];
-	}
-	else if (Current == EDroneUiScreen::Image && Row == StyleRow)
-	{
-		Pilot.bManga = To == 1;
 	}
 	else
 	{
@@ -421,10 +407,6 @@ FString FDroneUiModel::MoreLabel(int32 Row) const
 		if (Row < FirstImageOption)
 		{
 			return Texts.Get(Image[Row]);
-		}
-		if (Row == StyleRow)
-		{
-			return Texts.Get(TEXT("reglages.style"));
 		}
 		[[fallthrough]];
 	default:

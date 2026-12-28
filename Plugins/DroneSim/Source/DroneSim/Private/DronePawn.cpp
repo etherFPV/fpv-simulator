@@ -701,7 +701,7 @@ void ADroneGameMode::StartPlay()
 	}
 	if (View.bManga)
 	{
-		DroneSim::ShowInk(*World);
+		DroneSim::ShowInk(*World, Look);
 	}
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_AMBIANCE %s style=%s"), *Look.Id ? Look.Id : TEXT("clair"), View.bManga ? TEXT("manga") : TEXT("realiste"));
 	// Sans météo demandée, rien ne change à l'image.

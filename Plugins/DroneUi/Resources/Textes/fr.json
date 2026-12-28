@@ -239,7 +239,7 @@
 	"geste.8": "Appareil débranché : rebranche-le. L’étalonnage reprend au début.",
 	"aide.geste": "Geste tenu",
 	"aide.manette.pause": "Options",
-	"image.sous_titre": "Fenêtre et définition s’essaient d’abord. Le reste est pris tout de suite, la caméra et le style au prochain vol.",
+	"image.sous_titre": "Fenêtre et définition s’essaient d’abord. Le reste est pris tout de suite, la caméra au prochain vol.",
 	"image.fenetre": "Affichage",
 	"image.fenetre.non": "Fenêtre",
 	"image.fenetre.plein": "Plein écran",
