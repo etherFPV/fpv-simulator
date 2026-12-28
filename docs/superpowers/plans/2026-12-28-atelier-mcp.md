@@ -82,11 +82,31 @@ Seuils écrits le 28/12/2026 **avant tout vol**, par raisonnement seul [Supposé
 
 Le calcul de chaque moteur tient compte du centre de gravité déclaré : un drone décalé a quatre régimes attendus différents.
 
-- [ ] **D1** : consommation et capacité. Capacité × 0,5 et × 0,75 refusées.
-- [ ] **D2** : quatre moteurs. −15 % sur un seul refusé ; drone sain au centre de gravité décalé accepté.
-- [ ] **D3** : poussée −15 %, seuil de montée inchangé : vue ou non par D1 et D2.
-- [ ] **D4** : un tube nommé `built.lock` ou `vol.lock` est refusé tout de suite.
-- [ ] Vols réels : sains à 0,7, 1,0 et 1,45 kg, sain décalé, et les drones faux.
+- [x] **D1** : consommation et capacité. Capacité × 0,5 et × 0,75 refusées.
+- [x] **D2** : quatre moteurs. −15 % sur un seul refusé ; drone sain au centre de gravité décalé accepté.
+- [x] **D3** : poussée −15 %, seuil de montée inchangé : vue ou non par D1 et D2.
+- [x] **D4** : un tube nommé `built.lock` ou `vol.lock` est refusé tout de suite.
+- [x] Vols réels : sains à 0,7, 1,0 et 1,45 kg, sain décalé, et les drones faux.
+
+Vols réels [Mesuré, 28/12/2026], seuils inchangés depuis leur écriture. En gras, refusé.
+
+| Drone | Consommation (10 %) | Capacité (15 %) | Régime d'un moteur (4 %) | Commande d'un moteur (8 %) | Tension (4 %) | Montée (15 %) |
+|---|---|---|---|---|---|---|
+| sain, 0,7 kg | −0,2 % | +0,1 % | −0,1 % | −0,2 % | −0,6 % | −3,3 % |
+| sain, 1,0 kg | −0,2 % | +0,1 % | −0,1 % | −0,2 % | −0,4 % | −4,2 % |
+| sain, 1,45 kg | +0,1 % | 0,0 % | +0,1 % | +0,1 % | −0,3 % | −4,4 % |
+| sain, 0,8 kg, charge en avant et à gauche | −0,1 % | 0,0 % | −0,1 % | −0,2 % | −0,5 % | −3,2 % |
+| capacité × 0,75, 0,7 / 1,0 / 1,45 kg | +0,6 à +2,0 % | **−24,9 à −25,0 %** | ±0,1 % | +0,8 à +1,9 % | −1,4 à −1,9 % | −4,5 à −7,8 % |
+| capacité × 0,5, 0,7 / 1,45 kg | +2,2 / +5,8 % | **−50,0 %** | −0,1 / +0,2 % | +2,4 / +5,8 % | −2,9 / **−5,0 %** | −6,5 / −13,9 % |
+| poussée × 0,85, 0,7 / 1,0 / 1,45 kg | **+22,5 à +27,4 %** | −8,6 à −12,0 % | **+8,5 à +8,7 %** | **+9,4 à +10,8 %** | −0,6 à −0,8 % | −14,1 / **−18,3** / **−22,9 %** |
+| un moteur, poussée × 0,85, trois masses et décalé | +3,6 à +6,6 % | −1,7 à −3,7 % | **+6,1 à +6,2 %** | +6,6 à +7,3 % | −1,6 à +1,3 % | −2,5 à −14,5 % |
+| un moteur, KV × 0,85, 0,7 / 1,45 kg | 0,0 / −0,5 % | 0,0 / +0,4 % | ±0,1 % | **+13,2 / +12,2 %** | +2,1 / +2,8 % | −10,3 / −13,7 % |
+| traînée × 20, 0,7 / 1,45 kg | −0,1 / 0,0 % | +0,1 % | 0,0 / +0,1 % | ±0,1 % | −0,9 / −0,3 % | **−62,7 / −40,7 %** |
+
+- **D3** : la poussée −15 % est vue par la consommation et par les régimes, même quand la montée passe à −14,1 %.
+- Un moteur faible n'est vu que par le stationnaire : à 1,45 kg, la montée passe encore, à −14,5 %.
+- Limite : un défaut d'un seul moteur est vu à partir d'environ −10 % de poussée ou −10 % de KV ; en dessous, il passe. Estimé par proportion, non volé.
+- Limite : le stationnaire juge la consommation pendant 3 s, pas pendant les montées et rotations, que le calcul ne prévoit pas. Les mAh de tout le vol servent à la capacité.
 
 ## Vérifications
 `scripts/verifier.sh`, puis `scripts/vols.sh` avec des programmes à jour. `verifier.sh complet` : par le coordinateur.
