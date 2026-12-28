@@ -90,7 +90,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
   --partie PARTIE        complet : plein ou faible, la batterie
   --rapport FICHIER      complet : report.json produit avec physics.toml
-  --reseau isole         Betaflight dans un réseau à part, comme en partie à plusieurs
+  --reseau isole         Betaflight dans un réseau à part, comme en partie à plusieurs ; code 4 si le
+                         système refuse
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
 #[derive(Clone)]
@@ -173,8 +174,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             }
             "--partie" => o.part = value,
             "--reseau" if value == "isole" => {
-                let own = Network::own();
-                o.network = own.map_err(|e| format!("Réseau isolé refusé par le système : {e}"))?;
+                o.network = Network::own().unwrap_or_else(|e| {
+                    eprintln!("Réseau isolé refusé par le système : {e}");
+                    std::process::exit(NO_NETWORK)
+                });
             }
             "--rapport" => o.report = value.into(),
             "--dossier" => o.workdir = value.into(),
@@ -337,6 +340,8 @@ fn start_at(
 
 /// Mesure sans valeur, faute de priorité temps réel ; attendu par `scripts/mesurer.sh`.
 const NOT_MEASURABLE: u8 = 3;
+/// Le système refuse un réseau à part : rien n'a volé. Lu par `hangar-core`.
+const NO_NETWORK: i32 = 4;
 
 /// Rend le code de sortie.
 fn run() -> Result<u8, String> {

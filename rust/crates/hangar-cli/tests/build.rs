@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 
 const FILES: [&str; 3] = ["physics.toml", "betaflight.txt", "report.json"];
 
-/// Dossier de travail, et dossier courant avec un faux `scripts/isoler.sh`.
+/// Où `drone-hangar` cherche Betaflight sans `--betaflight`.
+const BETAFLIGHT: &str = "external/betaflight/obj/main/betaflight_SITL.elf";
+
+/// Dossier de travail, et dossier courant avec un faux Betaflight.
 struct Work(PathBuf);
 
 fn script(path: &Path, text: &str) {
@@ -21,15 +24,20 @@ impl Work {
         let w = Self(std::env::temp_dir().join(format!("hangar-{}-{name}", std::process::id())));
         let _ = fs::remove_dir_all(&w.0);
         fs::create_dir_all(w.0.join("catalog")).unwrap();
-        fs::create_dir_all(w.0.join("scripts")).unwrap();
-        script(&w.0.join("scripts/isoler.sh"), "exec \"$@\"");
+        let betaflight = w.0.join(BETAFLIGHT);
+        fs::create_dir_all(betaflight.parent().unwrap()).unwrap();
+        fs::write(betaflight, "").unwrap();
         w.ok(&["create", "essai", "--from", "generic-5in"]);
         w
     }
 
     fn run(&self, args: &[&str]) -> (i32, String, String) {
+        self.run_from(&self.0, args)
+    }
+
+    fn run_from(&self, folder: &Path, args: &[&str]) -> (i32, String, String) {
         let out = Command::new(env!("CARGO_BIN_EXE_drone-hangar"))
-            .current_dir(&self.0)
+            .current_dir(folder)
             .args(args)
             .arg("--workspace")
             .arg(&self.0)
@@ -87,7 +95,8 @@ impl Work {
 
     fn part(&self, id: &str, of: &str, from: &str, to: &str) {
         let text = fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("catalog/generic-{of}.toml")),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../hangar-core/catalog/generic-{of}.toml")),
         )
         .unwrap();
         assert!(text.contains(from));
@@ -185,7 +194,8 @@ fn never_calibrated() {
     for of in [
         "battery", "camera", "esc", "fc", "frame", "motor", "payload", "prop", "receiver",
     ] {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("catalog/generic-{of}.toml"));
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../hangar-core/catalog/generic-{of}.toml"));
         let mut text = fs::read_to_string(path).unwrap();
         text = text.replace(
             "src = \"suppose\", sigma",
@@ -262,6 +272,42 @@ fn failed_flight() {
         1
     );
     assert_eq!(w.level(), "calcule");
+}
+
+/// Comme dans le jeu empaqueté : aucun dépôt autour.
+#[test]
+fn validate_works_from_anywhere() {
+    let w = Work::new("ailleurs");
+    let (empty, elf) = (w.0.join("vide"), w.0.join(BETAFLIGHT));
+    fs::create_dir(&empty).unwrap();
+    // La fausse simulation écrit dans le dossier courant.
+    let headless = w.headless(0);
+    let args = ["validate", "essai", "--headless", &headless];
+    let (code, _, e) = w.run_from(&empty, &args);
+    assert!(code == 1 && e.contains("Betaflight introuvable"), "{e}");
+    assert!(!empty.join("arguments").exists(), "parti sans Betaflight");
+    let elf = elf.to_str().unwrap();
+    let (code, _, e) = w.run_from(&empty, &[&args[..], &["--betaflight", elf]].concat());
+    assert_eq!(code, 0, "{e}");
+    let arguments = fs::read_to_string(empty.join("arguments")).unwrap();
+    let wanted = format!("--betaflight {elf} --reseau isole");
+    assert_eq!(arguments.matches(&wanted).count(), 2, "{arguments}");
+    assert_eq!(w.level(), "verifie_simulation");
+}
+
+/// Rien n'a volé : ce n'est ni une réussite, ni un échec du drone.
+#[test]
+fn a_system_without_isolation_proves_nothing() {
+    let w = Work::new("isolation");
+    let refused = || {
+        let (code, _, e) = w.run(&["validate", "essai", "--headless", &w.headless(4)]);
+        assert!(code == 1 && e.contains("ne permet pas"), "{e}");
+    };
+    refused();
+    assert_eq!(w.level(), "calcule");
+    w.ok(&["validate", "essai", "--headless", &w.headless(0)]);
+    refused();
+    assert_eq!(w.level(), "verifie_simulation");
 }
 
 /// Comme le vrai : Betaflight garde les réglages qu'il trouve dans son dossier.

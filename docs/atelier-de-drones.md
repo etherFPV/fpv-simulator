@@ -15,7 +15,7 @@ Composer un quadrimoteur pièce par pièce et voir l'effet sur le poids, la puis
 cd rust && cargo build --release -p hangar-cli -p drone-headless && cd ..
 rust/target/release/drone-hangar create essai --from generic-5in
 rust/target/release/drone-hangar report essai
-rust/target/release/drone-hangar validate essai    # vol automatique avec Betaflight, depuis la racine du dépôt
+rust/target/release/drone-hangar validate essai    # vol automatique avec Betaflight ; ailleurs qu'à la racine du dépôt, ajouter --betaflight
 ```
 
 `drone-hangar --help` donne toutes les commandes. Un vol réussi vérifie la fabrication du drone, pas son réalisme.

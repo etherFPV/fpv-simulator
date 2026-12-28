@@ -11,16 +11,17 @@ use std::time::{Duration, Instant};
 const MODERN: &str = "2026-07-28";
 const LEGACY: &str = "2025-11-25";
 
-/// Dossier de travail, avec un faux `scripts/isoler.sh` et un faux programme de vol.
+/// Dossier de travail, avec un faux Betaflight et un faux programme de vol.
 struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("hangar-mcp-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("scripts")).unwrap();
+        let betaflight = dir.join("external/betaflight/obj/main");
+        fs::create_dir_all(&betaflight).unwrap();
+        fs::write(betaflight.join("betaflight_SITL.elf"), "").unwrap();
         let folder = Self(dir);
-        folder.script("scripts/isoler.sh", "exec \"$@\"");
         folder.script("headless", "echo \"$3 : mesures du vol\"");
         folder
     }
@@ -320,19 +321,20 @@ fn a_talkative_flight_gives_a_short_answer() {
     assert_eq!(seen["level"], "verifie_simulation");
 }
 
-/// Lancé hors du dépôt, le vol est impossible : le dire, sans perdre la preuve d'avant.
+/// Sans Betaflight, ou sur un système qui refuse l'isolation : le dire, sans perdre la preuve d'avant.
 #[test]
-fn a_server_started_elsewhere_says_so() {
+fn an_impossible_flight_is_explained() {
     let folder = Folder::new("ailleurs");
     let mut c = Client::new(&folder);
     c.drone();
     c.ok("drone_validate", json!({ "drone_id": "a" }));
-    fs::rename(folder.0.join("scripts"), folder.0.join("scripts-ailleurs")).unwrap();
-    let e = c
-        .call("drone_validate", json!({ "drone_id": "a" }))
-        .unwrap_err();
-    assert_eq!(e["code"], "WRONG_FOLDER");
-    assert!(e["message"].as_str().unwrap().contains("racine du dépôt"));
+    folder.script("headless", "exit 4");
+    let ask = || json!({ "drone_id": "a" });
+    assert_eq!(c.refused("drone_validate", ask()), "NO_ISOLATION");
+    fs::rename(folder.0.join("external"), folder.0.join("ailleurs")).unwrap();
+    let e = c.call("drone_validate", ask()).unwrap_err();
+    assert_eq!(e["code"], "NO_PROGRAM");
+    assert!(e["fix"].as_str().unwrap().contains("racine du dépôt"));
     let seen = c.ok("drone_get", json!({ "ref": "a", "view": "report" }));
     assert_eq!(seen["level"], "verifie_simulation");
 }
@@ -385,7 +387,7 @@ fn parts_are_tried_on_a_drone() {
     let folder = Folder::new("compatible");
     let mut c = Client::new(&folder);
     // Moteur prévu pour 4 éléments sous une batterie de 6.
-    let text = include_str!("../catalog/generic-motor.toml");
+    let text = include_str!("../../hangar-core/catalog/generic-motor.toml");
     let text = text
         .replace("motor/generic", "motor/quatre")
         .replace("max_cells = { v = 6", "max_cells = { v = 4");
@@ -406,8 +408,14 @@ fn parts_are_tried_on_a_drone() {
             )
         })
         .collect();
-    assert_eq!(tried, [("motor/generic", true), ("motor/quatre", false)]);
-    assert_eq!(list["items"][1]["fits"]["refusals"][0]["code"], "VOLTAGE");
+    let wanted = [
+        ("motor/generic", true),
+        ("motor/generic-1700", true),
+        ("motor/generic-2000", true),
+        ("motor/quatre", false),
+    ];
+    assert_eq!(tried, wanted);
+    assert_eq!(list["items"][3]["fits"]["refusals"][0]["code"], "VOLTAGE");
     assert_eq!(folder.files(), before);
 }
 

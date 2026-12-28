@@ -11,14 +11,21 @@ macro_rules! public {
     };
 }
 
-const PARTS: [(&str, &str); 9] = public![
+const PARTS: [(&str, &str); 16] = public![
+    "generic-battery-1100.toml",
+    "generic-battery-1480.toml",
+    "generic-battery-2200.toml",
     "generic-battery.toml",
     "generic-camera.toml",
     "generic-esc.toml",
     "generic-fc.toml",
     "generic-frame.toml",
+    "generic-motor-1700.toml",
+    "generic-motor-2000.toml",
     "generic-motor.toml",
     "generic-payload.toml",
+    "generic-prop-94.toml",
+    "generic-prop-122.toml",
     "generic-prop.toml",
     "generic-receiver.toml",
 ];

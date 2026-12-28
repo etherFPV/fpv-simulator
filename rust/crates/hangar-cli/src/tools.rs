@@ -1,12 +1,11 @@
 //! Outils proposés aux agents. Chaque appel tourne dans son propre programme : voir `mcp-stdio`.
 use crate::Refusal;
 use crate::catalog::models;
-use crate::workspace::{Change, MAX_WHY, Report, Workspace, gap};
+use crate::workspace::{Change, MAX_WHY, Programs, Report, Workspace, gap};
 use drone_spec::{Kind, Sheet};
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 type Result<T> = std::result::Result<T, Refusal>;
 
@@ -14,10 +13,10 @@ type Result<T> = std::result::Result<T, Refusal>;
 const PAGE: usize = 20_000;
 const MAX_CHANGES: usize = 100;
 
-/// Dossier de travail, et programme de vol donné au lancement du serveur.
+/// Dossier de travail, et programmes de vol donnés au lancement du serveur.
 pub struct Bench {
     pub workspace: Workspace,
-    pub headless: PathBuf,
+    pub programs: Programs,
 }
 
 pub struct Tool {
@@ -443,7 +442,7 @@ fn compare(w: &Workspace, a: &Compare) -> Result<Value> {
 }
 
 fn validate(b: &Bench, a: &Validate) -> Result<Value> {
-    let flown = b.workspace.validate(&a.drone_id, &b.headless)?;
+    let flown = b.workspace.validate(&a.drone_id, &b.programs)?;
     let passed = flown.reasons.is_empty();
     let verdict = if passed {
         "vol simulé réussi : fabrication vérifiée, pas le réalisme ; non calé"
@@ -490,8 +489,11 @@ fn fix(code: &str) -> &'static str {
         "VERSION_EXISTS" => "choisir un numéro de version plus grand",
         "LIMIT_EXCEEDED" => "réduire la demande",
         "BUSY" => "réessayer dans une à deux minutes",
-        "WRONG_FOLDER" => {
-            "prévenir l'utilisateur : le serveur doit être lancé depuis la racine du dépôt"
+        "NO_PROGRAM" => {
+            "prévenir l'utilisateur : lancer le serveur depuis la racine du dépôt, ou avec --betaflight"
+        }
+        "NO_ISOLATION" => {
+            "ne pas insister : dire à l'utilisateur que son système ne permet pas ce vol"
         }
         "IO" | "UNSAFE_FOLDER" | "INTERNAL" => "ne pas insister : prévenir l'utilisateur",
         _ => "corriger la partie citée, d'après drone_catalog et drone_get, vue sheet",

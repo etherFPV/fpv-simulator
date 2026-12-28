@@ -30,9 +30,9 @@ mkdir -p "$S/Simulateur" "$S/Betaflight" "$S/LICENCES" "$S/$NOM/glibc"
 # options feraient tout recompiler dans le dossier habituel. Séparateur \x1f : un chemin peut avoir des espaces.
 (cd rust && CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$CARGO=/cargo"$'\x1f'"--remap-path-prefix=$RACINE=/jeu" \
   CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_TARGET_DIR="$RACINE/travail/composants-rust" \
-  cargo zigbuild -q --release --locked -p drone-cabi -p drone-pilot --target "$CIBLE.$GLIBC")
-# `drone-pilot` : le programme des adversaires, un par drone.
-cp "travail/composants-rust/$CIBLE/release/"{libdrone_cabi.so,drone-pilot} "$S/Simulateur/"
+  cargo zigbuild -q --release --locked -p drone-cabi -p drone-pilot -p drone-headless --target "$CIBLE.$GLIBC")
+# `drone-pilot` : le programme des adversaires, un par drone. `drone-headless` : le vol automatique de l'atelier.
+cp "travail/composants-rust/$CIBLE/release/"{libdrone_cabi.so,drone-pilot,drone-headless} "$S/Simulateur/"
 
 # Sources exactes de Betaflight, par `git archive` : ni fichier compilé, ni journal git, qui contient un nom.
 git -C "$BF" archive "$COMMIT" | tar -x -C "$S/$NOM"
@@ -71,12 +71,12 @@ cp --no-preserve=mode "$(dirname "$(readlink -f "$(command -v zig)")")/../lib/zi
 for f in COPYING.LESSERv2 LICENSES; do
   tar -xOf "$S/$ARCHIVE" "$NOM/glibc/$GLIBC_BF.tar.xz" | tar -xJO "$GLIBC_BF/$f" >"$S/LICENCES/GLIBC-$f"
 done
-(cd rust/crates/drone-cabi && cargo about generate --locked --fail -c "$RACINE/empaquetage/about.toml" "$RACINE/empaquetage/about.hbs" -o "$S/LICENCES/RUST.txt")
+(cd rust && cargo about generate --workspace --locked --fail -c "$RACINE/empaquetage/about.toml" "$RACINE/empaquetage/about.hbs" -o "$S/LICENCES/RUST.txt")
 
 # Contrôle des licences : chaque bibliothèque liée est citée, aucun modèle n'est resté à remplir.
 # `[yyyy] [name of copyright owner]` n'est pas cherché : c'est le mode d'emploi, dans le texte officiel d'Apache.
 # Même raison pour le texte officiel de la LGPL, seul fichier écarté.
-crates="$(cd rust && cargo tree -p drone-cabi -p drone-pilot -e normal --prefix none --locked --target "$CIBLE" | awk '!/\(proc-macro\)|\(\// { print $1, $2 }' | sort -u)"
+crates="$(cd rust && cargo tree -p drone-cabi -p drone-pilot -p drone-headless -e normal --prefix none --locked --target "$CIBLE" | awk '!/\(proc-macro\)|\(\// { print $1, $2 }' | sort -u)"
 grep -q '^blake3 ' <<<"$crates" || echec "liste des bibliothèques Rust illisible"
 while read -r nom version; do
   grep -qF "  $nom ${version#v} " "$S/LICENCES/RUST.txt" || echec "licence absente : $nom $version"
@@ -93,7 +93,7 @@ done
 V="$S/verif"
 mkdir -p "$V/ouverts"
 cp -r "$S/Simulateur" "$S/Betaflight" "$S/LICENCES" "$V/"
-for f in libdrone_cabi.so drone-pilot; do objcopy --decompress-debug-sections "$V/Simulateur/$f" "$V/ouverts/$f"; done
+for f in libdrone_cabi.so drone-pilot drone-headless; do objcopy --decompress-debug-sections "$V/Simulateur/$f" "$V/ouverts/$f"; done
 objcopy --decompress-debug-sections "$V/Betaflight/betaflight_SITL.elf" "$V/ouverts/betaflight_SITL.elf"
 mkdir "$V/sources"
 tar -xf "$S/$ARCHIVE" -C "$V/sources"
@@ -119,7 +119,7 @@ chercher "$V" /home/ /nix/store
 rm -rf "$V" "$S/textes.txt"
 
 # Autres Linux.
-demande="$(readelf --dyn-syms -W "$S"/Simulateur/{libdrone_cabi.so,drone-pilot} | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
+demande="$(readelf --dyn-syms -W "$S"/Simulateur/{libdrone_cabi.so,drone-pilot,drone-headless} | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
 [ "$(printf '%s\n' "$demande" "GLIBC_$GLIBC" | sort -V | tail -1)" = "GLIBC_$GLIBC" ] || echec "le simulateur demande $demande"
 entetes="$(readelf -lW "$S/Betaflight/betaflight_SITL.elf")"
 ! grep -q INTERP <<<"$entetes" || echec "Betaflight n'est pas statique"
@@ -138,6 +138,16 @@ if [ "${1:-}" = essai ]; then
   # TMPDIR : steam-run ne partage pas /tmp.
   TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}" DRONE_LIB="$S/Simulateur/libdrone_cabi.so" DRONE_PILOTE="$S/Simulateur/drone-pilot" DRONE_ELF="$S/Betaflight/betaflight_SITL.elf" DRONE_LANCEUR=steam-run \
     timeout 300 scripts/essai-c.sh vol || echec "vol avec les fichiers livrés"
+  # Atelier : vol automatique avec ces mêmes fichiers, lancé hors du dépôt.
+  (cd rust && cargo build -q --release -p hangar-cli)
+  HANGAR="${CARGO_TARGET_DIR:-$RACINE/rust/target}/release/drone-hangar"
+  ATELIER="$(mktemp -d -p "${XDG_CACHE_HOME:-$HOME/.cache}")"
+  trap 'rm -rf "$ATELIER"' EXIT
+  "$HANGAR" create essai --from generic-5in --workspace "$ATELIER" >/dev/null
+  (cd "$ATELIER" && timeout 240 steam-run "$HANGAR" validate essai --workspace "$ATELIER" \
+    --headless "$S/Simulateur/drone-headless" --betaflight "$S/Betaflight/betaflight_SITL.elf") >"$S/atelier.txt" 2>&1 ||
+    { tail -20 "$S/atelier.txt" >&2; echec "vol automatique hors du dépôt"; }
+  rm "$S/atelier.txt"
   echo "Composants : recette fidèle, vol réussi"
 fi
 rm -rf travail/composants

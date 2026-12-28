@@ -219,7 +219,7 @@ fn bad_ids() {
 /// Banc du moteur générique présenté comme publié ; un second banc du même couple, dont la
 /// poussée à plein gaz est multipliée par `wrong`.
 fn published(w: &Work, wrong: f64) {
-    let text = include_str!("../catalog/generic-motor.toml");
+    let text = include_str!("../../hangar-core/catalog/generic-motor.toml");
     let text = text.replace("motor/generic", "motor/essai");
     let (head, rest) = text.split_once("[[bench]]").unwrap();
     let (bench, source) = rest.split_once("[sources.invente]").unwrap();
@@ -289,7 +289,7 @@ fn report_tells_how_it_flies() {
     assert_eq!(r["refusals"], serde_json::json!([]));
 
     // Quatre moteurs à 4 éléments sous une batterie de 6 : refus nommé, avec une solution.
-    let text = include_str!("../catalog/generic-motor.toml");
+    let text = include_str!("../../hangar-core/catalog/generic-motor.toml");
     let text = text
         .replace("motor/generic", "motor/quatre")
         .replace("max_cells = { v = 6", "max_cells = { v = 4");
@@ -313,7 +313,7 @@ fn report_tells_how_it_flies() {
 #[test]
 fn too_heavy_has_no_duration() {
     let w = Work::with_drone("lourd");
-    let text = include_str!("../catalog/generic-payload.toml");
+    let text = include_str!("../../hangar-core/catalog/generic-payload.toml");
     let text = text.replace("payload/generic", "payload/lourde");
     let text = text.replace("mass_kg = { v = 0.120", "mass_kg = { v = 12");
     fs::write(w.0.join("catalog/lourde.toml"), text).unwrap();
@@ -324,4 +324,56 @@ fn too_heavy_has_no_duration() {
     );
     let (_, out, _) = w.run(&["report", "essai"]);
     assert!(out.contains("aucune durée, trop lourd pour voler"), "{out}");
+}
+
+/// Chaque pièce de rechange se monte sur le modèle livré, et se sent dans le bon sens.
+#[test]
+fn each_spare_has_an_effect() {
+    let w = Work::new("rechange");
+    w.json(&["create", "essai", "--from", "generic-5in"]);
+    let of = |r: &Value| {
+        let f = &r["flight"];
+        let hover = f["endurance_s"]["hover"]["p50"].as_f64().unwrap();
+        (mass(r), f["thrust_to_weight"].as_f64().unwrap(), hover)
+    };
+    let (kg, thrust, hover) = of(&w.json(&["report", "essai"]));
+    let tried = |change: &str| {
+        let r = w.json(&["edit", "essai", "--base-rev", "1", change, "--dry-run"]);
+        assert_eq!(r["flight"]["refusals"], serde_json::json!([]), "{change}");
+        of(&r)
+    };
+    for (size, more) in [("1100", false), ("1480", true), ("2200", true)] {
+        let t = tried(&format!("battery=battery/generic-{size}"));
+        assert!(
+            (t.0 > kg) == more && (t.2 > hover) == more,
+            "{size} : {t:?}"
+        );
+    }
+    for (change, more) in [
+        ("motor=motor/generic-1700", false),
+        ("motor=motor/generic-2000", true),
+        ("prop=prop/generic-94", false),
+        ("prop=prop/generic-122", true),
+    ] {
+        // Un vrai écart, pas un arrondi.
+        let ratio = tried(change).1 / thrust;
+        let seen = if more { ratio > 1.01 } else { ratio < 0.99 };
+        assert!(seen, "{change} : {ratio}");
+    }
+}
+
+/// Aucune mesure derrière les pièces livrées : aucune ne doit le laisser croire.
+#[test]
+fn every_public_part_is_supposed() {
+    let parts = Work::new("suppose").json(&["parts"]);
+    let parts = parts.as_array().unwrap();
+    assert!(parts.len() > 10);
+    for p in parts {
+        let (part, id) = (&p["part"], &p["part"]["id"]);
+        let params = part["params"].as_object().unwrap().values();
+        let benches = part["bench"].as_array().into_iter().flatten();
+        for v in params.chain(benches) {
+            assert_eq!(v["src"], "suppose", "{id} : {v}");
+        }
+    }
 }

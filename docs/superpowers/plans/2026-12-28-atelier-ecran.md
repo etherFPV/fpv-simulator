@@ -1,6 +1,6 @@
 # Plan : écran de l'atelier
 
-Date : 28/12/2026. Conception : `2026-12-27-atelier-de-drones-design.md` (approuvée), et section 4.3 de l'interface. Remplace les lots E1 et E2 de `2026-12-27-atelier-etapes-1-a-5.md`, et fait sa case « Pièces de rechange ».
+Date : 28/12/2026. **Approuvé le 28/12/2026 par délégation, décision 75**, avec deux précisions, reprises plus bas. Conception : `2026-12-27-atelier-de-drones-design.md` (approuvée), et section 4.3 de l'interface. Remplace les lots E1 et E2 de `2026-12-27-atelier-etapes-1-a-5.md`, et fait sa case « Pièces de rechange ».
 
 But : depuis l'accueil et sans terminal, choisir un modèle, changer un composant, voir l'effet, garder, vérifier en vol, voler.
 
@@ -39,6 +39,7 @@ DÉTAILS                                            NON CALÉ : estimation, jama
 ```
 Nombres des croquis : exemples. Une pièce est décrite par ses mesures ; le nom d'une fiche locale s'y ajoute, coupé à 28 caractères.
 
+- **Effet** : la ligne du haut garde toujours les deux valeurs, avant → après, tant que le montage n'est pas gardé.
 - **Drone** : les modèles livrés, puis les drones du joueur. Changer une pièce d'un modèle prépare une copie, nommée « 5 pouces générique 2 » : rien à taper à la manette.
 - **Hélices, Moteurs, Batterie** : les quatre hélices ou moteurs à la fois. Chaque choix relance l'essai à blanc ; rien n'est écrit.
 - **Garder** : tout le brouillon en une révision, puis fabrication. Interdit tant qu'il y a un refus : un drone gardé par l'écran peut toujours voler.
@@ -57,6 +58,7 @@ Nombres des croquis : exemples. Une pièce est décrite par ses mesures ; le nom
 | Pendant | En vol : {minutes} min {secondes} s, sur 1 à 2 minutes. Retour pour arrêter. | Flying: {minutes} min {secondes} s, out of 1 to 2 minutes. Back to stop. |
 | Réussi | Vérifié en simulation : il vole avec Betaflight. Cela ne dit pas qu'il est fidèle à un vrai drone. | Checked in simulation: it flies with Betaflight. This does not make it true to a real drone. |
 | Raté | Vérification ratée, batterie {pleine ou faible}. Tu peux quand même voler. Recommence machine au calme : une autre charge peut fausser l'essai. | Check failed, {full or low} battery. You can still fly. Try again with nothing else running. |
+| « Avant le vol », après un échec sur ce montage | Vérification ratée : ce drone peut mal voler. | Check failed: this drone may fly badly. |
 | Système qui refuse l'isolation | Ton système ne permet pas la vérification. Tu peux quand même voler. | Your system does not allow the check. You can still fly. |
 | Réglages du pilote plus anciens que la pièce | Tes réglages Betaflight n'ont pas changé. Pour ceux de ce montage : Réglages, Betaflight, D'origine. | Your Betaflight settings are unchanged. For this build's own: Settings, Betaflight, Defaults. |
 | Fiche changée ailleurs | Ce drone a changé hors du jeu : le voici. Refais ton changement. | This drone changed outside the game: here it is. Redo your change. |
@@ -93,6 +95,7 @@ int32_t (*close_workshop)(struct DsWorkshop *w);
 ```
 - `DsWorkshopView` : occupé, compteur de demandes finies, problème, nombre de drones et de pièces, rapport avant et après, refus et avertissements (code, emplacement, valeur, limite, rang de la pièce proposée), niveau, état du vol, secondes écoulées, partie ratée.
 - `open_library` reçoit un dossier de plus, celui des données du joueur, NULL accepté. Un `local/<id>` s'ouvre alors par le **même** chemin que les autres : `choose_vehicle`, réglages, records et liste n'ont rien d'autre à apprendre.
+- Un échec est gardé à côté des fichiers fabriqués, pour ce montage exact ; une nouvelle pièce ou une réussite l'efface. « Avant le vol » le lit.
 - `DsVehicle` gagne `mass_kg` et `cells`, pour tous les drones.
 
 Le calcul est appelé dans la bibliothèque, sans programme à part ni JSON à relire en C++. La conception disait « l'écran lance l'outil » : voir décision 1.
@@ -103,14 +106,18 @@ Chacune se livre seule, dans l'ordre. Chaque essai est écrit d'abord et vu éch
 ### 1. Pièces de rechange (Rust, données)
 Dans `hangar-cli/catalog/` : deux hélices, deux moteurs et trois batteries (1100, 1480, 2200 mAh) de plus, génériques, toutes « supposé », valeurs rondes, sans nom de marque.
 - [ ] `each_spare_has_an_effect` : chaque pièce, montée sur `generic-5in`, n'est pas refusée et change la masse ou la poussée dans le bon sens. Vu échouer : pièce de rechange identique à l'actuelle.
-- [ ] `every_spare_is_supposed` : aucune valeur publique ne se dit publiée. Vu échouer : une source changée.
+- [ ] `every_public_part_is_supposed` : aucune valeur publique ne se dit publiée. Vu échouer : une source changée.
+
+**Écrit le 28/12/2026, ni compilé ni essayé.** Pas des hélices : 94 et 122 mm, 109 aujourd'hui. Moteurs : 1700 et 2000 KV, 1900 aujourd'hui. Batteries dessinées à la même longueur, donc trop hautes : plus longues, elles toucheraient les hélices du modèle, et l'atelier les refuserait. Une hélice de rechange n'a pas d'essai : l'avertissement « déduite d'une voisine » s'affiche, et c'est juste.
 - [ ] Les noms du catalogue local, lus sur la machine, sont absents des fichiers suivis hors `docs/`.
 
 ### 2. Vol automatique hors du dépôt (Rust, `composants.sh`)
-Le code de `hangar-cli` sans ligne de commande ni MCP devient une crate, `hangar-core`. `drone-headless` s'isole lui-même avec `isolate()` et `follow_to_death()`, déjà écrits dans `drone-pilot`. `WRONG_FOLDER` disparaît. `drone-headless` rejoint les composants du jeu, avec ses licences.
+**Écrit le 28/12/2026, ni compilé ni essayé.** Le code de `hangar-cli` sans ligne de commande ni MCP devient une crate, `hangar-core`. Plus de `isoler.sh` : `drone-headless --reseau isole` existe déjà et met Betaflight dans son réseau. Le programme de vol meurt avec le thread qui l'a lancé. `--betaflight` dit où il est ; absent, le refus est `NO_PROGRAM`, à la place de `WRONG_FOLDER`. Système qui refuse l'isolation : `NO_ISOLATION`. `drone-headless` rejoint les composants du jeu, avec ses licences.
+
+À savoir pour l'étape 5 : `--reseau isole` refuse de voler si un autre Betaflight est visible sur la machine. L'écran des réglages Betaflight doit donc être fermé avant « Vérifier ».
 - [ ] `validate_works_from_anywhere` : lancé d'un dossier vide, avec un faux programme. Vu échouer : code d'aujourd'hui.
-- [ ] Isolation refusée : code à part, et la preuve d'un vol précédent reste. Vu échouer : rendu comme un vol raté.
-- [ ] `drone-hangar` tué net en vol : ni `drone-headless` ni Betaflight ne reste. Vu échouer : sans `follow_to_death`.
+- [ ] `a_system_without_isolation_proves_nothing` : code à part, et la preuve d'un vol précédent reste. Vu échouer : rendu comme un vol raté.
+- [ ] `no_flight_outlives_a_killed_program`, existant : vu échouer sans `follow`. Puis une fois avec le vrai Betaflight.
 - [ ] `composants.sh essai` : `validate` réussit avec les fichiers livrés, hors du dépôt.
 
 ### 3. API C (Rust, `essai.c`)
@@ -123,6 +130,8 @@ Le code de `hangar-cli` sans ligne de commande ni MCP devient une crate, `hangar
 ### 4. Écrans (Unreal, modèle et faux jeu)
 Fichiers : `DroneUiWorkshop.h`, `DroneUiWorkshopScreens.cpp`, interface et faux jeu, textes, essais. L'interface du jeu gagne `KeepWorkshop`, `Workshop`, `TryParts`, `WorkshopDo`.
 - [ ] `Atelier` : parcours entier avec quatre actions, sans impasse. Vu échouer : une ligne sans retour.
+- [ ] `AtelierEffet` : les valeurs d'avant et d'après sont visibles ensemble avant « Garder ». Vu échouer : l'ancienne valeur remplacée.
+- [ ] `AtelierRate` : après un échec, « Voler » marche et « Avant le vol » le rappelle en une ligne ; pièce changée, la ligne disparaît.
 - [ ] `AtelierRefus` : pièce, valeur, limite et solution visibles ; « Garder » et « Voler » ne font rien, et disent pourquoi.
 - [ ] `AtelierEtiquettes` : « NON CALÉ » sur les deux écrans, dans les deux langues, même après « Vérifié » ; chaque valeur a sa provenance ; chaque autonomie est une fourchette. Vu échouer : bandeau caché après « Vérifié ».
 - [ ] `AtelierDuree` : le temps écoulé avance, aucun pourcentage ; Retour arrête le vol.
@@ -141,7 +150,7 @@ Trois genres de pièces seulement ; châssis, ESC et positions restent à la com
 
 Des 21 cases ouvertes de l'ancien plan, celui-ci couvre les 10 des lots E1 et E2, et 2 du lot D (pièces de rechange, noms locaux). Restent là-bas le drone TII, le modèle local, leurs vols et W2. Un seul modèle est donc livré tant que le drone TII n'est pas fait.
 
-## Décisions à confirmer
+## Décisions, confirmées (décision 75)
 | N° | Choix proposé | Raison | Si c'est faux |
 |---|---|---|---|
 | 1 | Calcul dans la bibliothèque, au lieu de lancer `drone-hangar` (écart avec la conception, section 4) | même forme que les réglages Betaflight ; un programme de moins à livrer | garder `hangar-core` et relire `report --json` |

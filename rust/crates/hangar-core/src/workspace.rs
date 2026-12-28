@@ -8,29 +8,44 @@ use drone_calc::{mass, misc, part_mass};
 use drone_spec::{Assembly, PartId, Placed, Quantity, Sheet, Src, check_id};
 use serde::Serialize;
 use std::fs::File;
-use std::io::{Read as _, Seek as _, SeekFrom};
+use std::io::{self, Read as _, Seek as _, SeekFrom};
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Après l'isolation, qui efface ce réglage : le vol meurt avec le programme qui l'a lancé, même
-/// tué net. Le premier argument est ce programme ; mort juste avant, le signal ne viendrait pas.
-const FOLLOW: [&str; 6] = [
-    "setpriv",
-    "--pdeathsig",
-    "KILL",
-    "sh",
-    "-c",
-    r#"[ "$PPID" = "$0" ] || exit 1; exec "$@""#,
-];
+/// Code de `drone-headless` quand le système refuse un réseau à part.
+const NO_NETWORK: i32 = 4;
 
-/// Cherché depuis le dossier courant.
-const ISOLATE: &str = "scripts/isoler.sh";
+/// Programmes du vol automatique.
+pub struct Programs {
+    /// `drone-headless`.
+    pub headless: PathBuf,
+    pub betaflight: PathBuf,
+}
+
+/// Le vol meurt avec le thread qui l'a lancé, même si son programme est tué net.
+fn follow(command: &mut Command) {
+    let parent = std::process::id() as i32;
+    // SAFETY: entre `fork` et `exec`, seulement des appels système, sans allocation.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // Mort juste avant l'appel précédent : le signal ne viendrait pas.
+            if libc::getppid() != parent {
+                return Err(io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+}
 
 /// Fin gardée du déroulé d'une partie. Un vol normal en écrit 2 Kio. [Supposé]
 const MAX_LOG: u64 = 16 * 1024;
 
 /// Fin d'un déroulé, avec une ligne qui le dit s'il est coupé.
-fn end_of(log: &Path) -> std::io::Result<Vec<String>> {
+fn end_of(log: &Path) -> io::Result<Vec<String>> {
     let mut file = File::open(log)?;
     let size = file.metadata()?.len();
     let skipped = size.saturating_sub(MAX_LOG);
@@ -327,43 +342,42 @@ impl Workspace {
         self.built.publish(&lock, id, &files)
     }
 
-    /// Produit le drone et le fait voler par `headless`, depuis la racine du dépôt.
-    pub fn validate(&self, id: &str, headless: &Path) -> Result<Validated, Refusal> {
+    /// Produit le drone et le fait voler, chaque partie dans son réseau.
+    pub fn validate(&self, id: &str, programs: &Programs) -> Result<Validated, Refusal> {
         // Avant tout : un vol impossible ne retire pas la preuve du précédent.
-        if !Path::new(ISOLATE).is_file() {
-            let message =
-                format!("{ISOLATE} introuvable : lancer drone-hangar depuis la racine du dépôt");
-            return Err(Refusal::coded("WRONG_FOLDER", "", message));
+        if !programs.betaflight.is_file() {
+            let message = format!("Betaflight introuvable : {}", programs.betaflight.display());
+            return Err(Refusal::coded("NO_PROGRAM", "", message));
         }
         let made = self.produce(id)?;
         let (flights, _reserved) = self.built.flights(id)?;
-        let dir = {
+        let (dir, flown_before) = {
             let lock = self.built.lock()?;
-            self.built.publish(&lock, id, &made.files)?
+            let before = self.built.validation(id).is_some_and(|v| v == made.proof);
+            (self.built.publish(&lock, id, &made.files)?, before)
         };
-        // En même temps, chaque partie dans son réseau isolé.
         let started = ["plein", "faible"].map(|part| {
             let log = flights.join(format!("{part}.txt"));
             let out = File::create(&log)?;
-            let child = Command::new(ISOLATE)
-                .args(FOLLOW)
-                .arg(std::process::id().to_string())
-                .arg(headless)
+            let mut command = Command::new(&programs.headless);
+            command
                 .args(["complet", "--partie", part, "--drone"])
                 .arg(dir.join("physics.toml"))
                 .arg("--reglages")
                 .arg(dir.join("betaflight.txt"))
                 .arg("--rapport")
                 .arg(dir.join("report.json"))
-                .arg("--dossier")
+                .arg("--betaflight")
+                .arg(&programs.betaflight)
+                .args(["--reseau", "isole", "--dossier"])
                 .arg(flights.join(part))
                 .stdin(Stdio::null())
                 .stderr(out.try_clone()?)
-                .stdout(out)
-                .spawn()?;
-            Ok((part, log, child))
+                .stdout(out);
+            follow(&mut command);
+            Ok((part, log, command.spawn()?))
         });
-        let (mut lines, mut reasons) = (vec![], vec![]);
+        let (mut lines, mut reasons, mut isolated) = (vec![], vec![], true);
         for flight in started {
             let ended = flight.and_then(|(part, log, mut child)| {
                 let status = child.wait()?;
@@ -372,15 +386,25 @@ impl Workspace {
             });
             match ended {
                 Ok((_, status)) if status.success() => {}
+                Ok((_, status)) if status.code() == Some(NO_NETWORK) => isolated = false,
                 Ok((part, status)) => reasons.push(format!("batterie {part}, raté ({status})")),
                 Err(e) => {
-                    let e: std::io::Error = e;
+                    let e: io::Error = e;
                     reasons.push(format!("vol impossible à lancer ou à lire : {e}"));
                 }
             }
         }
+        let prove = || self.built.prove(id, &made.files, &made.proof);
+        if !isolated {
+            // Rien n'a volé : la preuve d'avant vaut toujours.
+            if flown_before {
+                prove()?;
+            }
+            let message = "ce système ne permet pas d'isoler le vol automatique du réseau";
+            return Err(Refusal::coded("NO_ISOLATION", "", message));
+        }
         if reasons.is_empty() {
-            self.built.prove(id, &made.files, &made.proof)?;
+            prove()?;
         }
         Ok(Validated {
             rev: made.rev,
