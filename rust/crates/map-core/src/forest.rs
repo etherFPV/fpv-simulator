@@ -20,21 +20,30 @@ const CELL_M: f64 = 2.0;
 /// Jusqu'à cette distance du couloir, les arbres sont deux fois plus serrés [à caler].
 const EDGE_M: f64 = 3.0;
 const EDGE_DENSITY: f64 = 2.0;
-/// Écart gardé avec un portique ou un bâtiment.
+/// Écart gardé avec un portique ou un bâtiment [supposé].
 const APART_M: f64 = 0.3;
-/// Autour du départ.
+/// Autour du départ [supposé].
 const START_M: f64 = 2.0;
-/// Le tronc continue sous le sol, qui peut être en pente.
+/// Le tronc continue sous le sol, qui peut être en pente [supposé].
 const ROOT_M: f64 = 1.0;
 /// Rayons des troncs, en part du rayon demandé, et rayon en haut d'un tronc [à caler].
 const SIZES: [f64; 5] = [0.6, 0.7, 0.8, 0.9, 1.0];
 const TOP: f64 = 0.75;
 /// Marge du profil standard et rayon d'un 5 pouces, entre le tracé et un tronc couché.
 const OVER_M: f64 = 1.0;
-/// Un tronc couché dépasse d'autant de chaque côté du couloir.
+/// Un tronc couché dépasse d'autant de chaque côté du couloir [supposé].
 const LOG_PAST_M: f64 = 1.5;
-/// Un arbre dans l'axe d'un virage n'est pas cherché plus loin.
+/// Un arbre dans l'axe d'un virage n'est pas cherché plus loin [supposé].
 const AHEAD_M: f64 = 30.0;
+/// Hauteur de l'axe d'un tronc couché, en rayons, sur le sol le plus bas sous lui. Son bout le plus
+/// mince fait `TOP` rayon : il s'enfonce un peu, et ne flotte nulle part.
+const SUNK: f64 = 0.7;
+/// Relief admis sous un tronc couché, en rayons : au-delà, il disparaîtrait dans la bosse [supposé].
+const UNEVEN: f64 = 0.5;
+/// Part de la place que des arbres semés au hasard peuvent remplir en gardant leur écart.
+const FULL: f64 = 0.9;
+/// Écart entre deux arbres, en rayons du plus gros tronc [supposé].
+const SPREAD: f64 = 2.2;
 
 /// Trait au sol dont aucun tronc n'approche à moins de `clear`.
 struct Line {
@@ -49,6 +58,25 @@ impl Line {
         let t = (p - a).dot(along) / along.length_squared().max(1e-12);
         p.distance(a + along * t.clamp(0.0, 1.0)) - self.clear
     }
+}
+
+/// Distance entre deux traits au sol, nulle s'ils se croisent.
+fn between(a: [DVec2; 2], b: [DVec2; 2]) -> f64 {
+    let side = |[a, b]: [DVec2; 2], p: DVec2| (b - a).perp_dot(p - a);
+    let crossed = side(a, b[0]) * side(a, b[1]) < 0.0 && side(b, a[0]) * side(b, a[1]) < 0.0;
+    if crossed {
+        return 0.0;
+    }
+    let from = |ends, points: [DVec2; 2]| points.map(|p| Line { ends, clear: 0.0 }.distance(p));
+    let [w, x] = from(a, b);
+    let [y, z] = from(b, a);
+    w.min(x).min(y).min(z)
+}
+
+/// Densité la plus forte, loin du couloir, que ces troncs permettent : au bord, elle double.
+pub fn densest(trunk_radius_m: f64) -> f64 {
+    let spacing = SPREAD * trunk_radius_m;
+    10_000.0 * FULL / (EDGE_DENSITY * PI * spacing * spacing)
 }
 
 /// Le couloir, rangé par cases : seuls les traits proches comptent.
@@ -87,6 +115,8 @@ impl Corridor {
 struct Clearing {
     corridor: Corridor,
     lines: Vec<Line>,
+    /// Du départ au premier portique ; un tronc couché peut s'y trouver.
+    sight: Option<Line>,
     buildings: Vec<Rect>,
     size: DVec2,
 }
@@ -98,7 +128,11 @@ impl Clearing {
         let far = self.corridor.distance(p) - radius;
         let free = inside
             && far >= 0.0
-            && self.lines.iter().all(|l| l.distance(p) >= radius)
+            && self
+                .lines
+                .iter()
+                .chain(&self.sight)
+                .all(|l| l.distance(p) >= radius)
             && self.apart(p, radius);
         free.then_some(far)
     }
@@ -183,12 +217,10 @@ pub fn placed(
         clear: START_M,
     }];
     // Le premier portique se voit depuis le départ.
-    if let Some(end) = flight.ends.first() {
-        lines.push(Line {
-            ends: [start, end.at.truncate()],
-            clear: half,
-        });
-    }
+    let sight = flight.ends.first().map(|end| Line {
+        ends: [start, end.at.truncate()],
+        clear: half,
+    });
     let frames = course.0.iter().map(|g| {
         let (s, c) = libm::sincos(g.azimuth_deg.to_radians());
         let (center, side) = (DVec3::from_array(g.center_m).truncate(), DVec2::new(-s, c));
@@ -202,6 +234,7 @@ pub fn placed(
     let mut clearing = Clearing {
         corridor: Corridor::new(&whole, half, widest),
         lines,
+        sight,
         buildings: d
             .layers
             .iter()
@@ -277,6 +310,7 @@ impl Forest<'_> {
         let radius = SIZES[0] * self.params.trunk_radius_m;
         let half = self.params.corridor_m / 2.0 + LOG_PAST_M;
         let mut found = vec![];
+        let (mut blocked, mut uneven, mut low) = (0, 0, 0);
         for (i, from) in flight.starts.iter().enumerate() {
             let key = format!("{}/couche/{i}", self.layer);
             let to = flight.starts.get(i + 1).copied();
@@ -285,41 +319,48 @@ impl Forest<'_> {
             let dot = flight.lap[from + ((to - from) as f64 * part) as usize];
             let center = dot.position_m.truncate();
             let Some(ahead) = dot.direction.truncate().try_normalize() else {
+                // À la verticale : rien ne se met en travers.
+                low += 1;
                 continue;
             };
             let side = ahead.perp() * half;
             let ends = [center - side, center + side];
-            let floor = |p: DVec2| self.ground.height(p.x, p.y);
-            let z = floor(center) + 0.9 * radius;
-            let axis = ends.map(|p| p.extend(z));
-            let level = ends
-                .iter()
-                .all(|p| (floor(*p) - floor(center)).abs() < 0.5 * radius);
             let inside = ends
                 .iter()
                 .all(|p| p.cmpge(DVec2::ZERO).all() && p.cmple(clearing.size).all());
-            let clear = clearing
-                .lines
-                .iter()
-                .filter(|l| l.ends[0] == l.ends[1] || l.clear == APART_M)
-                .all(|l| {
-                    ends.iter()
-                        .chain([&center])
-                        .all(|p| l.distance(*p) > radius)
-                });
-            let over = whole
-                .iter()
-                .all(|w| along(axis, w.position_m) >= radius + OVER_M);
-            if level && inside && clear && over && clearing.apart(center, half) {
-                let yaw = mm(libm::atan2(side.y, side.x).to_degrees());
-                found.push((self.draw(&key, "rang"), key, center.extend(z), yaw, ends));
+            let mut lines = clearing.lines.iter();
+            let clear = lines.all(|l| between(ends, l.ends) - l.clear > radius);
+            if !inside || !clear || !clearing.apart(center, half) {
+                blocked += 1;
+                continue;
             }
+            let steps = (2.0 * half / STEP_M).ceil() as u32;
+            let along_it =
+                (0..=steps).map(|k| ends[0].lerp(ends[1], f64::from(k) / f64::from(steps)));
+            let floor = along_it.map(|p| self.ground.height(p.x, p.y));
+            let (foot, top) = floor.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), z| {
+                (a.min(z), b.max(z))
+            });
+            if top - foot > UNEVEN * radius {
+                uneven += 1;
+                continue;
+            }
+            let z = foot + SUNK * radius;
+            let axis = ends.map(|p| p.extend(z));
+            let over = |w: &Dot| along(axis, w.position_m) >= radius + OVER_M;
+            if !whole.iter().all(over) {
+                low += 1;
+                continue;
+            }
+            let yaw = mm(libm::atan2(side.y, side.x).to_degrees());
+            found.push((self.draw(&key, "rang"), key, center.extend(z), yaw, ends));
         }
         if found.len() < asked {
             let message = format!(
-                "vaut {asked}, mais le tracé ne survole d'assez haut que {} places : en demander moins, ou relever le tracé à {:.1} m du sol",
+                "vaut {asked}, mais {} places conviennent, sur {} passages. Tracé trop bas : {low} (il faut {:.1} m du sol au moins) ; sol en pente : {uneven} ; portique, départ, bâtiment ou bord trop près : {blocked}. En demander moins, ou corriger ces places",
                 found.len(),
-                1.9 * radius + OVER_M
+                flight.starts.len(),
+                (SUNK + 1.0 + UNEVEN) * radius + OVER_M
             );
             let path = format!("{path}.params.fallen_trunks");
             return Err(MapError::new(Code::InvalidOp, path, message));
@@ -374,7 +415,7 @@ impl Forest<'_> {
     /// Écart le plus petit entre deux arbres semés.
     fn spacing(&self) -> f64 {
         let edge = EDGE_DENSITY * self.params.density_per_ha / 10_000.0;
-        let wide = 2.2 * self.params.trunk_radius_m;
+        let wide = SPREAD * self.params.trunk_radius_m;
         (0.4 / edge.sqrt()).max(wide).min(CELL_M)
     }
 
@@ -388,7 +429,7 @@ impl Forest<'_> {
         let spacing = self.spacing();
         let disc = PI * spacing * spacing;
         // Candidats qu'il faut, par m², pour qu'il en reste `density` une fois écartés.
-        let needed = |density: f64| -libm::log(1.0 - (density * disc).min(0.9)) / disc;
+        let needed = |density: f64| -libm::log(1.0 - (density * disc).min(FULL)) / disc;
         // Plusieurs places par arbre : le nombre d'une case à l'autre varie comme au hasard.
         let slots = (4.0 * needed(EDGE_DENSITY * density) * CELL_M * CELL_M).ceil();
         let count = [clearing.size.x, clearing.size.y].map(|s| (s / CELL_M).ceil() as i64);
