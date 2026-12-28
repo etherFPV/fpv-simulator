@@ -5,6 +5,7 @@ use content_id::ContentId;
 use drone_core::World;
 use drone_pilot::hover;
 use drone_pilot::pilot::Order;
+use drone_pilot::player::Player;
 use drone_pilot::pursuit::Pursuit;
 use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
@@ -47,7 +48,16 @@ fn trace(line: &Line) -> Trace {
 }
 
 pub fn run(map: &str, o: Options) -> Result<u8, String> {
-    let level = ChaseLevel::named(&o.level).ok_or("--niveau : facile, normal ou expert")?;
+    // Une reprise demandée à chaque place, sans faute : seule la réapparition est jugée.
+    let visit = o.level == "places";
+    let level = if visit {
+        ChaseLevel {
+            again: u32::MAX,
+            ..ChaseLevel::named("facile").ok_or("niveau facile absent")?
+        }
+    } else {
+        ChaseLevel::named(&o.level).ok_or("--niveau : facile, normal, expert ou places")?
+    };
     let (document, built) = open(map)?;
     if built.course.is_free_flight() {
         return Err("Carte de vol libre : aucun tracé à suivre".into());
@@ -91,9 +101,17 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     // Assez de tours pour 90 s à toute vitesse.
     let laps = (90.0 * mean / route.lap_m()).ceil() as usize + 1;
     let throttle = hover::table(&params);
+    let mut player = Player::new(o.seed);
     let mut f = start_at(o, params, place, |rates| {
-        let points = path(&trace.approach, &trace.points, laps);
-        Track::new(&points, 1.0, throttle, rates.clone())
+        let mut points = path(&trace.approach, &trace.points, laps);
+        if !visit {
+            player.spoil(&mut points, route.lap_m(), chase.gates());
+        }
+        let mut track = Track::new(&points, 1.0, throttle, rates.clone());
+        if !visit {
+            track.shake(player.shake());
+        }
+        track
     })?;
 
     let (mut spot, mut falls, mut held) = (start, 0, 0);
@@ -106,7 +124,9 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         }
         let join = route.dot(spot.along_m).at;
         f.orders.set(Order::Hold(join));
-        let (mut pursuit, mut joined, mut hurt) = (Pursuit::new(cruise), false, false);
+        let (mut pursuit, mut joined, mut hurt) =
+            (Pursuit::new(cruise, player.reaction_s), None, false);
+        let mut asked_again = false;
         loop {
             let s = f.last();
             if s.time_s - begin > LIMIT_S || !f.session.is_running() {
@@ -121,11 +141,16 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
                         let wait = s.time_s - asked;
                         f.check("Reprise", wait < 5.0, format!("en vol en {wait:.1} s"));
                     }
-                    EventKind::Impact(i) => println!(
-                        "  Choc : {} à {:.1} m/s",
-                        built.objects.get(&i.object_id).map_or("sol", |k| k),
-                        i.speed
-                    ),
+                    EventKind::Impact(i) => {
+                        let what = built.objects.get(&i.object_id).map_or("sol", |k| k);
+                        let detail = format!("{what} à {:.1} m/s", i.speed);
+                        // Une place de reprise laisse décoller sans rien toucher.
+                        if visit {
+                            f.check("Aucun choc", false, detail);
+                        } else {
+                            println!("  Choc : {detail}");
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -147,9 +172,25 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
             let now = s.poses[7];
             if hurt && now.velocity.length() < DOWN_MPS {
                 f.orders.set(Order::Disarmed);
-            } else if joined || now.position.distance(join) < JOINED_M {
-                joined = true;
+            } else if joined.is_some() || now.position.distance(join) < JOINED_M {
+                // Il part en retard, sans que cela dépende du niveau.
+                let since = s.time_s - *joined.get_or_insert(s.time_s);
+                if since < player.late_s {
+                    sleep(Duration::from_millis(2));
+                    continue;
+                }
                 gaps.push(view.gap_m);
+                let time_s = view
+                    .go_ns
+                    .map_or(0.0, |go| (now.game_ns - go) as f64 * 1e-9);
+                let place_m = chase.lead().motion(view.start as usize, time_s).along_m - view.gap_m;
+                match chase.spots().get(view.start as usize + 1) {
+                    None if visit => break 'game Some(ChaseEnd::Won),
+                    Some(next) if visit && !asked_again && place_m > next.along_m + 1.0 => {
+                        asked_again = f.session.reset();
+                    }
+                    _ => {}
+                }
                 let pace = pursuit.pace(s.time_s, view.gap_m);
                 f.orders.set(Order::Pursue {
                     pace,
@@ -175,6 +216,10 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         Some(ChaseEnd::Fallen) => "Chute",
         None => "Partie interrompue",
     };
+    if visit {
+        let all = falls + 1 == places.len();
+        f.check("Places", all, format!("{falls} reprises, {places:?}"));
+    }
     f.check(
         "Partie finie",
         end.is_some(),

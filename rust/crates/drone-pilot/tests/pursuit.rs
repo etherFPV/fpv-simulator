@@ -9,8 +9,8 @@ use map_format::TracePoint;
 
 /// Écart après une minute, et écart le plus grand des 40 dernières secondes. Le drone de tête va à
 /// `lead`, le tracé permet `top`.
-fn chase(lead: f64, top: f64, start: f64) -> (f64, f64) {
-    let mut pilot = Pursuit::new(lead / top);
+fn chase(lead: f64, top: f64, start: f64, reaction_s: f64) -> (f64, f64) {
+    let mut pilot = Pursuit::new(lead / top, reaction_s);
     let (mut gap, mut speed, mut worst) = (start, 0.0, 0.0f64);
     for k in 0..6_000 {
         let time = 0.01 * f64::from(k);
@@ -29,9 +29,12 @@ fn chase(lead: f64, top: f64, start: f64) -> (f64, f64) {
 fn it_settles_behind_the_lead() {
     for (lead, top) in [(8.0, 14.0), (11.0, 16.0), (6.0, 20.0)] {
         for start in [10.0, 35.0] {
-            let (gap, worst) = chase(lead, top, start);
-            assert!((gap - 8.0).abs() < 0.5, "{lead} sur {top} : {gap}");
-            assert!(worst < 12.0, "{lead} sur {top} depuis {start} : {worst}");
+            // Du joueur le plus vif au plus lent.
+            for reaction_s in [0.25, 0.6] {
+                let (gap, worst) = chase(lead, top, start, reaction_s);
+                assert!((gap - 8.0).abs() < 0.5, "{lead} sur {top} : {gap}");
+                assert!(worst < 12.0, "{lead} sur {top} depuis {start} : {worst}");
+            }
         }
     }
 }
@@ -39,7 +42,7 @@ fn it_settles_behind_the_lead() {
 /// Il ne réagit à rien de ce qui vient de se passer.
 #[test]
 fn it_sees_late() {
-    let mut pilot = Pursuit::new(0.5);
+    let mut pilot = Pursuit::new(0.5, 0.35);
     let pace: Vec<_> = (0..200)
         .map(|k| pilot.pace(0.01 * f64::from(k), if k < 100 { 8.0 } else { 20.0 }))
         .collect();

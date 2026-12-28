@@ -61,11 +61,12 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --mode NOM             parcours : mode de extensions/etherfpv.base, chronomètre contrôlé (aucun)
   --profil DOSSIER       parcours avec --mode : y garde les records, comme volés à la manette ; doit
                          être nouveau, pour ne jamais toucher à ceux d'un joueur (aucun)
-  --niveau NOM           poursuite : facile, normal ou expert (normal)
+  --niveau NOM           poursuite : facile, normal ou expert (normal) ; ou « places » : demande une
+                         reprise à chaque place
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --monde FICHIER        monde où voler (la Terre)
-  --graine N             graine du bruit des capteurs (1)
+  --graine N             graine du bruit des capteurs, et des fautes du joueur en poursuite (1)
   --meteo FICHIER        fichier de extensions/etherfpv.base/data/weather (aucune)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone

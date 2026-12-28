@@ -25,6 +25,10 @@ wait
 for ((n = 1; n <= PARTIES; n++)); do
   echo "$n : $(grep -a '  Écart' "$DOSSIER/$n.txt" || true) $(tail -1 "$DOSSIER/$n.txt")"
 done
+# Des parties toutes pareilles n'en valent qu'une : la graine doit changer le vol.
+DIVERS="$(cat "$DOSSIER"/*.txt | grep -a '  Écart' | sort -u | wc -l)"
+echo "$DIVERS parties différentes sur $PARTIES"
+[ "$PARTIES" = 1 ] || [ "$((2 * DIVERS))" -ge "$PARTIES" ] || { echo "✘ la graine ne change rien" >&2; exit 1; }
 VICTOIRES="$(cat "$DOSSIER"/*.txt | grep -ac ' : Victoire' || true)"
 echo "$VICTOIRES victoires sur $PARTIES, $NIVEAU, $CARTE"
 ! grep -aq '✘' "$DOSSIER"/*.txt && [ "$VICTOIRES" -ge "$EXIGEES" ]

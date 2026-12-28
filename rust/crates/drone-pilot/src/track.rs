@@ -1,5 +1,6 @@
 //! Suivi d'un tracé au manche, en mode Acro : le vrai Betaflight et les vrais moteurs font le reste.
 //! Le mode Angle s'arrête à 60° : il ne sait ni pousser vers le bas, ni freiner une plongée de côté.
+use crate::player::Shake;
 use crate::rates::Rates;
 use drone_core::State;
 use glam::DVec3;
@@ -45,6 +46,8 @@ pub struct Track {
     trim: f64,
     /// Part de la vitesse prévue, voir [`Track::set_pace`]. Rien : toute.
     pace: Option<f64>,
+    /// Mains d'un joueur. Rien : parfaites.
+    shake: Option<Shake>,
 }
 
 /// Arrivée depuis le départ, puis `laps` tours et un de plus pour finir lancé.
@@ -84,7 +87,12 @@ impl Track {
             rates: Some(rates),
             trim: 0.0,
             pace: None,
+            shake: None,
         }
+    }
+
+    pub fn shake(&mut self, shake: Shake) {
+        self.shake = Some(shake);
     }
 
     /// Part, de 0 à 1, de la vitesse prévue au départ. Le chemin ne change pas.
@@ -145,7 +153,12 @@ impl Track {
             let trim = self.trim + TRIM * (push - s.specific_force.z);
             self.trim = trim.clamp(-GRAVITY, GRAVITY);
         }
-        (sticks, self.throttle(push + self.trim))
+        let throttle = self.throttle(push + self.trim);
+        let Some([roll, pitch, lift]) = self.shake.as_mut().map(Shake::step) else {
+            return (sticks, throttle);
+        };
+        let sticks = [sticks[0] + roll, sticks[1] + pitch, sticks[2]];
+        (sticks, (throttle + lift).clamp(0.0, 1.0))
     }
 
     /// Accélération moyenne du tracé sur ces prochaines secondes, à la vitesse réelle.

@@ -195,6 +195,11 @@ impl ChaseSetup {
         &self.lead
     }
 
+    /// Distance de chaque passage au premier tour, depuis le début du tracé.
+    pub fn gates(&self) -> &[f64] {
+        &self.gates
+    }
+
     pub fn spots(&self) -> &[Spot] {
         &self.spots
     }

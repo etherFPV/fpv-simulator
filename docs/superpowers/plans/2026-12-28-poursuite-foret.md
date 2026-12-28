@@ -45,11 +45,11 @@ T et C en parallèle, une branche chacun.
 ## Lot T : drone de tête (`drone-rules/src/lead.rs`)
 Une pose, sans physique : fonction pure du temps de jeu écoulé depuis son départ. Le nombre d'images ne peut donc rien y changer.
 
-- [ ] **Limite en virage** : la force ressentie reste sous `f` (2 g en standard, 5 g en expert). Avec `κ` la courbure, `κz` sa part verticale : `v² = (−g·κz + √(g²·κz² + |κ|²·(f²−1)·g²)) / |κ|²`. Contrôle : 11,5 m de rayon donnent 14 m/s en standard, 4,1 m en expert.
-- [ ] **Vitesse** : la plus petite entre celle du niveau et 70 % de cette limite ; puis 4 m/s² au plus, freinage anticipé.
-- [ ] **Place** : distance le long de l'approche puis de la boucle, calculée d'avance dans une table.
-- [ ] **Attitude** : le haut suit accélération plus gravité, le nez suit le tracé, moyenne sur 0,1 s.
-- [ ] **Départ** : immobile 10 m devant ; il part au décollage du joueur, ou à celui d'une reprise.
+- [x] **Limite en virage** : la force ressentie reste sous `f` (2 g en standard, 5 g en expert). Avec `κ` la courbure, `κz` sa part verticale : `v² = (−g·κz + √(g²·κz² + |κ|²·(f²−1)·g²)) / |κ|²`. Contrôle : 11,5 m de rayon donnent 14 m/s en standard, 4,1 m en expert.
+- [x] **Vitesse** : la plus petite entre celle du niveau et 70 % de cette limite ; puis 4 m/s² au plus, freinage anticipé.
+- [x] **Place** : distance le long de l'approche puis de la boucle, calculée d'avance dans une table.
+- [x] **Attitude** : le haut suit accélération plus gravité, le nez suit le tracé, moyenne sur 0,1 s.
+- [x] **Départ** : immobile 10 m devant ; il part au décollage du joueur, ou à celui d'une reprise.
 
 Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standard, 1 ; expert 14 m/s, expert, 0.
 
@@ -61,9 +61,9 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 | Vue depuis 10 m derrière, sur `boucle-du-club` (après C) | visible 60 % du temps au moins, jamais caché plus de 1,5 s | — ; manqué : l'écrire et revoir la carte, pas le seuil |
 
 ## Lot C : pièces communes avec le duel
-- [ ] `World::ray(depuis, vers) -> Option<distance>` : premier obstacle, câbles et sol plan compris, sans allocation.
-- [ ] `SimCommand::ResetTo(Pose)` : même suite que `Reset`, autre place. État devenu impossible : toujours le départ de la carte.
-- [ ] Journal : nouvel enregistrement ; un ancien journal se rejoue sans changement.
+- [x] `World::ray(depuis, vers) -> Option<distance>` : premier obstacle, câbles et sol plan compris, sans allocation.
+- [x] `SimCommand::ResetTo(Pose)` : même suite que `Reset`, autre place. État devenu impossible : toujours le départ de la carte.
+- [x] Journal : nouvel enregistrement ; un ancien journal se rejoue sans changement.
 
 | Essai | Seuil |
 |---|---|
@@ -75,14 +75,14 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 ## Lot R : règles (`drone-rules/src/chase.rs`)
 `Chase` vit dans `Game`, comme une leçon : `GameView::chase` le montre, le genre reste « vol libre » pour l'API C actuelle.
 
-- [ ] **Place du joueur** : cherchée de proche en proche sur les segments du tracé ; elle bouge au plus de 3 fois son déplacement. À plus de 5 m, elle se fige jusqu'au retour près de ce point.
-- [ ] **Écart** : distance le long du tracé, tours additionnés ; négatif devant le drone de tête.
-- [ ] **Victoire** : 20 s entre 0 et 15 m. Au-delà, retour à zéro ; devant ou hors du tracé, simple arrêt. Rien ne compte avant que le drone de tête atteigne sa première vitesse prévue.
-- [ ] **Défaite** : plus de 40 m pendant 5 s, 90 s de vol, ou chute sans reprise. Victoire et choc au même pas : victoire.
-- [ ] **Portiques** : dans l'ordre, comme en course. Un portique manqué arrête le compteur de victoire jusqu'à son passage [supposé].
-- [ ] **Chute** : après un choc, désarmé, ou en contact sous 0,1 m/s pendant 1 s ; ou demande du joueur.
-- [ ] **Reprise** : `Request::RespawnAt`, dernière place franchie, drone de tête 10 m devant, compteur à zéro. Les 90 s s'arrêtent de la chute au décollage.
-- [ ] **Places de reprise** (`drone-runtime`, au chargement) : une tous les 30 m environ, sol plat et libre sur 1 m, à 5 m du tracé au plus. Sol non convenable : omise. Le départ en est toujours une.
+- [x] **Place du joueur** : cherchée de proche en proche sur les segments du tracé ; elle bouge au plus de 3 fois son déplacement. À plus de 5 m, elle se fige jusqu'au retour près de ce point.
+- [x] **Écart** : distance le long du tracé, tours additionnés ; négatif devant le drone de tête.
+- [x] **Victoire** : 20 s entre 0 et 15 m. Au-delà, retour à zéro ; devant ou hors du tracé, simple arrêt. Rien ne compte avant que le drone de tête atteigne sa première vitesse prévue.
+- [x] **Défaite** : plus de 40 m pendant 5 s, 90 s de vol, ou chute sans reprise. Victoire et choc au même pas : victoire.
+- [x] **Portiques** : dans l'ordre, comme en course. Un portique manqué arrête le compteur de victoire jusqu'à son passage [supposé].
+- [x] **Chute** : après un choc, désarmé, ou en contact sous 0,1 m/s pendant 1 s ; ou demande du joueur.
+- [x] **Reprise** : `Request::RespawnAt`, dernière place franchie, drone de tête 10 m devant, compteur à zéro. Les 90 s s'arrêtent de la chute au décollage.
+- [x] **Places de reprise** (`drone-runtime`, au chargement) : une tous les 30 m environ, sol plat et libre sur 1 m, à 5 m du tracé au plus. Sol non convenable : omise. Le départ en est toujours une.
 - [ ] **Mode** : fichier de genre `chase`, valeurs de la partie dedans. Carte sans tracé : mode refusé, raison donnée.
 
 | Essai | Seuil |
@@ -97,14 +97,28 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 | Rejeu d'une partie avec une reprise | mêmes événements, mêmes dates |
 
 ## Lot V : pilote qui poursuit
-- [ ] `Track::set_pace` : multiplie vitesse prévue et accélération le long du tracé (au carré), sans refaire le chemin. Allure constante : manches identiques au bit près à aujourd'hui.
-- [ ] Poursuivant : vise 8 m d'écart, corrige l'allure entre 0,3 et 1 ; il voit l'écart avec 0,35 s de retard. Ce retard ne touche jamais la stabilisation [supposé].
+- [x] `Track::set_pace` : multiplie vitesse prévue et accélération le long du tracé (au carré), sans refaire le chemin. Allure constante : manches identiques au bit près à aujourd'hui.
+- [x] Poursuivant : vise 8 m d'écart, corrige l'allure entre 0,3 et 1 ; il voit l'écart avec le retard de réaction du joueur. Ce retard ne touche jamais la stabilisation [supposé].
 - [ ] `drone-headless poursuite CARTE.json --niveau N --graine N` : partie entière, vrai Betaflight, drone `5inch-6s` non calé. Reprises et résultat affichés.
-- [ ] `scripts/poursuites.sh`, commande à part, 6 vols au plus ensemble.
+- [x] `scripts/poursuites.sh`, commande à part, 6 vols au plus ensemble.
+
+- [ ] Fautes d'un joueur (`drone-pilot/src/player.rs`), tirées de la graine et **communes aux trois niveaux** : seul le niveau change. `--niveau places` demande une reprise à chaque place, sans faute.
+
+| Faute [supposé], fixée avant les vols | Valeur |
+|---|---|
+| Réaction | 0,25 à 0,6 s |
+| Départ après le décollage | 0,2 à 1,5 s plus tard |
+| Tremblement des manches et des gaz | 3 % de la course au plus, de 0,7 à 3 Hz |
+| Virage trop large, 7 tours sur 10 | 0,5 à 2 m vers l'extérieur sur 20 m, 40 % de vitesse en moins ; entre deux portiques |
+
+**Mesuré le 28/12, pilote sans faute, bando** : 20 victoires sur 20 à chaque niveau, écart médian 7,9 à 8,0 m. Les 20 vols étaient presque les mêmes (0,03 mm d'écart entre deux graines) : cela vaut une partie par niveau. Critère « expert moins souvent gagné » : **manqué**.
+
+**Si l'expert reste aussi facile avec ces fautes** : durcir le drone de tête, jamais les fautes ni le critère. Un seul changement à la fois, écrit ici avec sa valeur avant de revoler : d'abord la vitesse, puis la distance de perte (40 m), puis le temps permis (90 s).
 
 | Essai, bando puis `boucle-du-club` | Seuil |
 |---|---|
-| 20 parties par niveau | facile : 18 victoires au moins ; expert : moins qu'en facile |
+| Deux graines | deux vols différents ; `poursuites.sh` échoue si moins de la moitié des parties diffèrent |
+| 20 parties par niveau, mêmes graines | facile : 18 victoires au moins ; expert : moins qu'en facile |
 | Frôlement, puis hélice perdue | le vol continue ; chute reconnue, reprise |
 | Chaque place de reprise | décollage sans contact, en vol moins de 5 s après la demande |
 
