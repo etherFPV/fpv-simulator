@@ -370,7 +370,8 @@ fn the_player_may_ask() {
     }
     assert_eq!(h.game.again().map(|s| s.along_m), Some(70.0));
     h.resume();
-    // Le premier portique est derrière la reprise.
+    // Le premier portique est derrière la reprise, même quand les conditions du vol sont relues.
+    h.game.conditions(Reasons::default());
     assert_eq!(h.game.view().next, Some((1, true)));
     h.place_m = 0.0;
     assert_eq!((h.view().again, h.game.again()), (0, None));

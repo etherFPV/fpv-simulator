@@ -573,7 +573,10 @@ impl Game {
             unranked |= Reasons::MODE;
         }
         self.conditions = unranked;
-        if let Some(race) = &mut self.race {
+        // Une poursuite n'a pas de tour à annuler, et sa reprise attend un autre passage.
+        if self.chase.is_none()
+            && let Some(race) = &mut self.race
+        {
             race.cancel();
         }
     }
