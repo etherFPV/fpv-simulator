@@ -139,6 +139,11 @@ void UDroneSimSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	if (Api->open_catalog(TCHAR_TO_UTF8(*DroneSim::BaseFolder()), &Catalog, Why, sizeof(Why)) != DS_OK)
 	{
 		CatalogError = FString::Printf(TEXT("Contenu du jeu refusé : %s"), UTF8_TO_TCHAR(Why));
+#if !WITH_EDITOR
+		// Le joueur n'a que faire du chemin, qui cache la raison sur l'écran.
+		CatalogError.ReplaceInline(*(DroneSim::BaseFolder() + TEXT(" : ")), TEXT(""));
+		CatalogError += TEXT(". Réinstalle le jeu.");
+#endif
 		UE_LOG(LogDroneSim, Error, TEXT("%s"), *CatalogError);
 		return;
 	}

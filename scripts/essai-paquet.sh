@@ -74,7 +74,7 @@ if [ -x "$JEU/DroneSimul/Binaries/Linux/DroneSimul-Linux-Shipping" ]; then
   photo avant-vol
   bas 6
   appuyer $CROIX
-  for i in $(seq 30); do ! betaflight || break; sleep 1; done
+  for _ in $(seq 30); do ! betaflight || break; sleep 1; done
   betaflight || { photo echec; rate "aucun vol lancé depuis le menu"; }
   # Betaflight refuse d'armer avant d'être prêt.
   sleep 12

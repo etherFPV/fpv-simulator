@@ -61,11 +61,11 @@ public:
 		const FString Source = DroneSim::GameFile(DroneSim::EGameFile::Library);
 		if (!FPaths::FileExists(Source))
 		{
-			Fail(FString::Printf(TEXT("Fichier du jeu absent : %s"), *Source));
+			Fail(FString::Printf(TEXT("Le simulateur manque dans le dossier du jeu : %s. Réinstalle le jeu."), *FPaths::GetCleanFilename(Source)));
 			return;
 		}
 		Handle = FPlatformProcess::GetDllHandle(*Source);
-		const TCHAR* const Advice = TEXT("Réinstaller le jeu");
+		const TCHAR* const Advice = TEXT("Réinstalle le jeu.");
 #endif
 		auto Get = Handle ? reinterpret_cast<const DsApi* (*)(uint32)>(FPlatformProcess::GetDllExport(Handle, TEXT("ds_get_api"))) : nullptr;
 		GApi = Get ? Get(DS_API_VERSION) : nullptr;
