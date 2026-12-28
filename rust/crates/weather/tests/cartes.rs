@@ -190,3 +190,19 @@ fn no_wind_enters_the_closed_house() {
         }
     }
 }
+
+/// Le long d'un mur et au-dessus du toit, de biais : autant de vent qu'avec des cases de 0,5 m.
+#[test]
+fn a_house_does_not_shelter_the_air_beside_it() {
+    let (scene, _) = decor(MAISON);
+    let read = |cell: f64, p: DVec3| {
+        let map = WindMap::new(&scene, &windy(15.0), 0.0, cell).unwrap();
+        map.expect("des obstacles").at(p).unwrap().0.length()
+    };
+    // Murs jusqu'à x = 12 m, toit à 2,9 m.
+    for p in [dvec3(13.5, 4.3, 1.5), dvec3(6.0, 4.3, 3.4)] {
+        let (coarse, fine) = (read(CELL_M, p), read(0.5, p));
+        println!("{p} : {coarse:.2} contre {fine:.2}");
+        assert!((coarse - fine).abs() < 0.25 * fine, "{p}");
+    }
+}

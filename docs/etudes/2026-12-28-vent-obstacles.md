@@ -77,6 +77,34 @@ L'essai reste dans le contrôle comme simple garde contre une régression. Il ne
 
 **Après le jugement**, la lecture du vent près des arêtes a changé : elle sautait de 11 m/s en 1 cm (plan, V1.7). Écart permis écrit d'avance : 0,02 par vitesse. Les 75 vitesses, relues avant et après, sont identiques à 0,0001 près : aucune n'est assez près d'un mur pour changer. Ces mesures ne disent donc **rien** du vent au ras des arêtes, et cette comparaison n'est **plus un jugement indépendant**.
 
+## Flancs et toit : cas B de l'AIJ
+
+Bloc plein de 50 × 200 × 200 mm (long, travers, haut), face au vent. Mesures de l'Architectural Institute of Japan, relues sur les graphiques de la [page de comparaison 009301 de Dlubal](https://www.dlubal.com/en/downloads-and-information/examples-and-tutorials/verification-examples/009301), sans licence indiquée : valeurs citées, figures non recopiées. Précision de lecture estimée : 0,02 m/s.
+
+Autres sources essayées : [le site de l'AIJ](https://www.aij.or.jp/jpn/publish/cfdguide/index_e.htm) rend une page vide à un programme ; les données de Martinuzzi et Tropea (Virginia Tech) sont refusées (403). Non contournés.
+
+x : depuis le milieu du bloc, le long du vent. H = 200 mm. Vent libre à H : 5,13 m/s.
+
+**À côté du flanc**, m/s, selon la distance au mur. Hauteur non donnée par la page : prise à 12,5 mm, d'après le vent mesuré loin du bloc [Déduit].
+
+| x | 0,05 H | 0,125 H | 0,25 H | 0,375 H | 0,5 H | 0,75 H | 1 H | 1,25 H |
+|---|---|---|---|---|---|---|---|---|
+| −25 mm | 4,30 | 4,51 | 4,18 | 3,78 | 3,53 | 3,38 | 3,45 | 3,36 |
+| 0 | 0,14 | 2,91 | 3,65 | 3,49 | 3,39 | 3,39 | 3,42 | 3,44 |
+| 25 mm | 0,41 | 1,39 | 3,45 | 3,67 | 3,54 | 3,49 | 3,45 | 3,46 |
+
+**Au-dessus du toit**, dans l'axe, m/s :
+
+| x | 0,05 H | 0,125 H | 0,25 H | 0,375 H | 0,5 H | 0,75 H |
+|---|---|---|---|---|---|---|
+| −25 mm | 4,22 | 4,53 | 4,99 | 5,29 | 5,57 | 5,88 |
+| 0 | 0,37 | 5,45 | 6,06 | 6,08 | 6,14 | 6,35 |
+| 25 mm | 1,11 | 1,89 | 5,54 | 5,73 | 5,83 | 6,00 |
+
+Comparé au modèle, bloc de 10 m, cases de 2 m : au-delà de 0,2 H, 30 points sur 30 à 25 % près, écart quadratique de 0,06 fois le vent libre au toit. Plus près, 3 sur 12, écart de 0,47 : l'air y décolle, et le modèle ne le sait pas. Des cases de 0,5 m n'y changent rien (0,59). Aucun réglage n'a été fait sur ces points, mais ils étaient connus avant la correction : ce n'est pas un jugement à l'aveugle.
+
+[URock](https://gmd.copernicus.org/articles/16/5703/2023/gmd-16-5703-2023.pdf), section 4.3, constate le même excès juste à côté du bloc, faute de zone prévue à cet endroit.
+
 ## Durée au chargement
 
 Machine **chargée** (charge moyenne de 10 à 14), un cœur, météo `venteux` : à refaire au calme.
@@ -90,6 +118,6 @@ Champ gardé en mémoire : 36 octets par case, soit 41 Mo pour la plus grande (l
 
 ## Limites
 - Étiquettes à garder partout : **« comparé à un cube plein »** pour les sillages, **« [supposé], non comparé »** pour les ouvertures des ruines.
-- Un cube plein, vent de face : ni ouverture, ni vent de biais, ni côtés, ni toit.
+- Un cube plein, vent de face : ni ouverture, ni vent de biais ; côtés et toit : section « cas B de l'AIJ ».
 - Les mêmes mesures ont servi aux auteurs à juger leurs formules : ce contrôle vérifie surtout notre calcul, pas un cas nouveau.
 - Aucune turbulence dans ces figures.

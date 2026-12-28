@@ -237,6 +237,29 @@ Un pilote qui longe une façade le sentirait.
 | 75 vitesses du cube face au vent | à 0,02 près |
 | Flancs et toit d'un bloc mesuré (cas B de l'AIJ) | écart donné, sans seuil : le modèle n'a pas de zone décollée, et ce bloc est face au vent |
 
+**Corrections**
+1. Chaque bande du bâtiment, le long du vent, va de son premier à son dernier mur, et non d'un bord à l'autre du rectangle.
+2. Une case enterrée prend le vent de la case au-dessus. Elle comptait pour 0 : à 1,5 m du sol, un quart du vent manquait si le sol tombait au centre d'une case. Elle ne compte plus non plus comme mur de la pièce.
+3. Contre le mur irrégulier d'une pièce fermée, le vent monte sur 0,5 m [Supposé], et non plus sur 2 m.
+
+Les cases restent à 2 m : plus fines, elles n'étaient pas nécessaires, et 1 m en demanderait huit fois plus.
+
+**Résultat** [Mesuré], 28/12/2026 :
+
+| Contrôle | Avant | Après | Verdict |
+|---|---|---|---|
+| À 1,5 m du mur est, 15° | 1,07 m/s | 4,33 ; cases de 0,5 m : 4,11 | tenu |
+| À 0,5 m du toit, au milieu, 15° | 1,98 m/s | 4,17 ; cases de 0,5 m : 5,42 | tenu de peu (seuil : 3,98) |
+| Dedans, 24 azimuts | 0 | 0 | tenu |
+| Pire saut, 83 millions de pas obliques | 0,06 m/s | rien au-dessus de 0,03 | tenu |
+| 75 vitesses | | identiques | tenu |
+| Bloc du cas B de l'AIJ, à plus de 0,2 H du mur | | 30 points sur 30 à 25 % près, plein ou creux | pour information |
+| Le même, à moins de 0,2 H | | **3 points sur 12** : au milieu et à l'arrière, en part du vent libre au toit, flanc à 0,53–0,75 contre 0,03–0,57 mesuré, toit à 0,86–1,16 contre 0,07–1,06 | **manque du modèle** |
+
+Durée du calcul et de la lecture, machine chargée : pas de différence nette (« Bando freestyle » : 0,95 à 0,98 s avant, 0,98 à 1,05 s après). À refaire au calme.
+
+**Reste** : tout près d'un flanc ou d'un toit, l'air réel décolle et ralentit ; le modèle y met trop de vent. Pour un immeuble de 30 m, cela couvre 6 m. La source URock constate le même défaut chez elle. Aucune mesure trouvée pour un vent de biais : la première correction n'est vérifiée que contre des cases plus fines.
+
 Vol scripté, vrai Betaflight, 5 pouces, 8 m/s avec 10 m/s de vent arrière, à 0,6 m d'un cube de 10 m (`drone-headless toit`, sans rafale ni turbulence) :
 
 | Passage | Lecture | Inclinaison | Rotation la plus rapide | Écart au tracé |
