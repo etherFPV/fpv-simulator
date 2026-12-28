@@ -129,7 +129,9 @@ fn a_killed_opponent_changes_nothing_for_the_player() {
         !alive_in(&killed_in)
     });
     wait(5, "adversaire privé du jeu", || {
-        left.try_wait().unwrap().is_some()
+        let end = left.try_wait().unwrap();
+        // Un abandon propre, pas une panique : plus personne ne lit ce qu'il écrit.
+        end.is_some_and(|e| e.code() == Some(1))
     });
     assert!(!alive_in(&left_in));
     let until = me.snapshot().time_s + 3.0;

@@ -17,7 +17,7 @@ use drone_runtime::{
 };
 use glam::DVec3;
 use std::fmt::Display;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -48,6 +48,11 @@ enum End {
 
 fn lost(e: impl Display) -> End {
     End::Abandoned(e.to_string())
+}
+
+/// Le jeu a pu disparaître : plus personne ne lit, et ce n'est pas une erreur.
+fn say(line: &str) {
+    let _ = writeln!(std::io::stdout(), "{line}");
 }
 
 struct Options {
@@ -219,7 +224,7 @@ fn run(o: Options) -> Result<f64, End> {
     };
     f.take_off(DVec3::from(points[0].position_m))?;
 
-    println!("VOL");
+    say("VOL");
     let start_s = f.session.snapshot().time_s;
     let limit_s = 10.0 + 3.0 * (o.laps + 1) as f64 * lap.time_s / o.level.pace;
     let mut done = 0;
@@ -254,18 +259,11 @@ fn main() -> ExitCode {
         eprintln!("{HELP}");
         return ExitCode::from(2);
     };
-    match run(o) {
-        Ok(seconds) => {
-            println!("ARRIVEE {seconds:.3}");
-            ExitCode::SUCCESS
-        }
-        Err(End::Abandoned(why)) => {
-            println!("ABANDON {why}");
-            ExitCode::from(1)
-        }
-        Err(End::Impossible(why)) => {
-            println!("IMPOSSIBLE {why}");
-            ExitCode::from(3)
-        }
-    }
+    let (text, code) = match run(o) {
+        Ok(seconds) => (format!("ARRIVEE {seconds:.3}"), 0),
+        Err(End::Abandoned(why)) => (format!("ABANDON {why}"), 1),
+        Err(End::Impossible(why)) => (format!("IMPOSSIBLE {why}"), 3),
+    };
+    say(&text);
+    ExitCode::from(code)
 }

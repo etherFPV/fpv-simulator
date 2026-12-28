@@ -84,9 +84,11 @@ Le jeu propose min(N, 3). N = 0 : vols enregistrés, décision à reprendre avan
 Une carte sans tracé n'offre pas la course et dit pourquoi.
 
 ## Lot P : pilote et niveaux
-- [ ] Déplacer `pilot`, `track` et `rates`, sans autre changement ; `vols.sh` : mêmes réussites. C'est le lot P de la vague 1, à ne faire qu'une fois.
-- [ ] Lire le fichier de tracé.
-- [ ] Niveaux [supposé] :
+- [x] Déplacer `pilot`, `track`, `rates` et `hover`, sans autre changement ; `vols.sh` : mêmes réussites. C'est le lot P de la vague 1, à ne faire qu'une fois.
+- [x] Lire le fichier de tracé scellé : `ContentCatalog::trace`.
+- [x] Programme `drone-pilot`, un par adversaire (`drone-adversaire` dans ce plan) : il isole son réseau, vole, et s'arrête quand son entrée se ferme. Code 3 sans isolation ou sans temps réel (décision 47).
+- [x] `a_killed_opponent_changes_nothing_for_the_player` : un adversaire tué, un autre privé du jeu ; le joueur garde sa cadence et sa place, aucun Betaflight ne reste.
+- [x] Niveaux [supposé] :
 
 | Niveau | Allure | Réaction | Écart latéral lent | Fautes par tour |
 |---|---|---|---|---|
@@ -94,10 +96,10 @@ Une carte sans tracé n'offre pas la course et dit pourquoi.
 | Moyen | 0,65 | 0,35 s | 0,20 m | 0,5 |
 | Bon | 0,85 | 0,25 s | 0,10 m | 0,2 |
 
-Une faute est un ralentissement ou un virage large, jamais un choc voulu. L'écart est borné par la place au portique. Le niveau ne dépend **jamais** de la place du joueur.
+Une faute est un ralentissement, jamais un choc voulu ; le virage large attend un besoin. L'écart prend au plus un tiers de la place au portique. Le niveau ne dépend **jamais** de la place du joueur.
 
-- [ ] `same_seed_same_sticks` : mêmes mesures, mêmes voies ; une autre graine les change. Échoue si l'horloge sert de hasard.
-- [ ] `levels_finish_in_order` : 20 départs par niveau, au moins 18 arrivées, médianes dans l'ordre. Sinon, corriger le pilote ou écrire la limite, sans bouger le seuil. Commande à part : le contrôle complet approche déjà 5 min.
+- [x] `same_seed_same_sticks` : mêmes mesures, mêmes voies ; une autre graine les change. Échoue si l'horloge sert de hasard.
+- [x] `scripts/niveaux.sh` : 20 départs par niveau, au moins 18 arrivées, médianes dans l'ordre. 28/12/2026 : 120 arrivées sur 120, un tour ; médianes de 23,9, 16,7 et 12,5 s sur `anneau-10`, de 37,7, 26,2 et 19,7 s sur `bando`. Sinon, corriger le pilote ou écrire la limite, sans bouger le seuil. Commande à part : le contrôle complet approche déjà 5 min.
 
 ## Lot R : règles, dans `drone-rules`
 `Contest`, sans horloge ni fichier, reçoit les événements datés de chaque `Game`.
