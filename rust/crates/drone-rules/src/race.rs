@@ -67,6 +67,13 @@ impl Race {
         self.run.next = if self.timed { self.course.finish } else { 0 };
     }
 
+    /// Reprend au passage de ce rang.
+    pub fn resume(&mut self, next: usize) {
+        self.restart();
+        self.crossed.clear();
+        self.run.next = next;
+    }
+
     /// Annule le tour et la série ; le prochain tour part à la ligne.
     pub fn cancel(&mut self) {
         let laps = self.run.laps;

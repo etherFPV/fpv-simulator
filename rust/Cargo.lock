@@ -342,6 +342,7 @@ dependencies = [
  "content-id",
  "drone-course",
  "glam",
+ "libm",
  "serde",
  "toml",
 ]
@@ -363,6 +364,7 @@ dependencies = [
  "dscol",
  "glam",
  "libc",
+ "libm",
  "map-format",
  "rtrb",
  "serde",
@@ -810,6 +812,7 @@ dependencies = [
  "map-core",
  "map-format",
  "parry3d-f64",
+ "rand_chacha",
  "serde_json",
 ]
 

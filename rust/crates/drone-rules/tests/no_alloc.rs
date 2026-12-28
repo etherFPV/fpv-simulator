@@ -106,3 +106,21 @@ fn a_full_lesson_allocates_nothing() {
     let after = COUNT.with(Cell::get);
     assert_eq!((ends, after), (10, before));
 }
+
+/// Une poursuite entière, chute et reprise comprises, et la pose du drone de tête.
+#[test]
+fn a_chase_allocates_nothing() {
+    let mut h = Hunt::new("normal");
+    let setup = h.setup.clone();
+    let before = COUNT.with(Cell::get);
+    h.follow_for(9_000, 8.0);
+    h.crash();
+    let spot = h.asked.expect("reprise");
+    h.resume();
+    h.place_m = spot.along_m;
+    h.follow_for(9_000, 8.0);
+    let view = h.view();
+    std::hint::black_box(setup.lead_pose(&view, h.ns));
+    let after = COUNT.with(Cell::get);
+    assert_eq!((view.again, after), (0, before));
+}

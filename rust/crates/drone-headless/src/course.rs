@@ -28,12 +28,12 @@ pub fn open(map: &str) -> Result<(Document, Build), String> {
     Ok((document, built))
 }
 
-fn identity(built: &Build) -> Result<[u8; 32], String> {
+pub fn identity(built: &Build) -> Result<[u8; 32], String> {
     let json = built.course.to_json().map_err(|e| e.to_string())?;
     Ok(map_hash(&built.scene.to_bytes(), json.as_bytes()))
 }
 
-fn traced(p: &Point) -> TracePoint {
+pub fn traced(p: &Point) -> TracePoint {
     TracePoint {
         position_m: p.position_m.into(),
         direction: p.direction.into(),

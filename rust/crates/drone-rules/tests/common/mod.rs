@@ -2,7 +2,8 @@
 #![allow(dead_code)] // chaque essai n'en utilise qu'une partie
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Start};
 use drone_rules::*;
-use glam::{DQuat, DVec3};
+use glam::{DQuat, DVec3, dvec3};
+use std::f64::consts::PI;
 use std::sync::Arc;
 
 const RACE: &str =
@@ -244,4 +245,184 @@ impl Flying {
 /// Autant de zones et de conditions que permis : une première étape courte, une seconde sans fin.
 pub fn heavy_lesson() -> String {
     include_str!("lecon-pleine.toml").into()
+}
+
+/// Approche de 20 m vers l'est, puis un stade : deux droites de `straight` m, deux virages.
+pub fn line(straight: f64, radius: f64) -> (Vec<Dot>, Vec<Dot>) {
+    let dot = |at, direction, curvature| Dot {
+        at,
+        direction,
+        curvature,
+    };
+    let approach: Vec<_> = (0..=200)
+        .map(|k| {
+            dot(
+                dvec3(0.1 * f64::from(k) - 20.0, 0.0, 2.0),
+                DVec3::X,
+                DVec3::ZERO,
+            )
+        })
+        .collect();
+    let mut lap = vec![];
+    let along = (straight / 0.1).round() as u32;
+    let bend = (PI * radius / 0.1).round() as u32;
+    for side in [0.0, 1.0] {
+        let way = 1.0 - 2.0 * side;
+        for k in 0..along {
+            let x = side * straight + way * 0.1 * f64::from(k);
+            let at = dvec3(x, side * 2.0 * radius, 2.0);
+            lap.push(dot(at, DVec3::X * way, DVec3::ZERO));
+        }
+        let center = dvec3((1.0 - side) * straight, radius, 2.0);
+        for k in 0..bend {
+            let angle = PI * (side + f64::from(k) / f64::from(bend)) - PI / 2.0;
+            let out = DQuat::from_rotation_z(angle) * DVec3::X;
+            lap.push(dot(
+                center + radius * out,
+                DVec3::Z.cross(out),
+                -out / radius,
+            ));
+        }
+    }
+    lap.push(lap[0]);
+    (approach, lap)
+}
+
+/// Poursuite sur un stade de 192 m, un portique au milieu de chaque droite.
+pub struct Hunt {
+    pub setup: Arc<ChaseSetup>,
+    pub game: Game,
+    pub ns: u64,
+    pub armed: bool,
+    pub impulse: f64,
+    pub speed: f64,
+    pub asked: Option<Spot>,
+    /// Où le joueur vole sur le tracé.
+    pub place_m: f64,
+}
+
+pub const STRAIGHT: f64 = 60.0;
+pub const RADIUS: f64 = 11.5;
+/// Distances des portiques et des places de reprise depuis le début de l'approche.
+pub const GATES: [f64; 2] = [50.0, 80.0 + PI * RADIUS + 30.0];
+pub const SPOTS: [f64; 4] = [0.0, 30.0, 70.0, 130.0];
+
+/// `at` : le tracé à cette distance.
+pub fn chase_course(at: impl Fn(f64) -> Dot) -> Course {
+    let gates = GATES.iter().zip(["a", "b"]).map(|(m, id)| {
+        let d = at(*m);
+        gate(id, d.at, if d.direction.x > 0.0 { 0.0 } else { 180.0 })
+    });
+    let mut c = course(gates.collect());
+    c.start.position_m = [-20.0, 0.0, 0.0];
+    c
+}
+
+pub fn chase_setup(level: ChaseLevel) -> ChaseSetup {
+    let (approach, lap) = line(STRAIGHT, RADIUS);
+    let route = Route::new(&approach, &lap).unwrap();
+    let spot = |along_m: f64| {
+        let d = route.dot(along_m);
+        Spot {
+            ground: d.at - DVec3::Z * 2.0,
+            yaw: 0.0,
+            along_m,
+        }
+    };
+    let spots = SPOTS.map(spot).to_vec();
+    ChaseSetup::new(level, &approach, &lap, GATES.to_vec(), spots).unwrap()
+}
+
+impl Hunt {
+    pub fn new(level: &str) -> Self {
+        let setup = Arc::new(chase_setup(ChaseLevel::named(level).unwrap()));
+        let course = chase_course(|m| setup.lead().route().dot(m));
+        let body = Body {
+            mass_kg: 0.5,
+            radius_m: 0.2,
+        };
+        let game = Game::chase(setup.clone(), Arc::new(course), None, body, 0).unwrap();
+        Self {
+            setup,
+            game,
+            ns: 0,
+            armed: true,
+            impulse: 0.0,
+            speed: 10.0,
+            asked: None,
+            place_m: 0.0,
+        }
+    }
+
+    pub fn view(&self) -> ChaseView {
+        self.game.view().chase.unwrap()
+    }
+
+    pub fn step(&mut self, flying: bool, position: DVec3) {
+        let pilot = Pilot {
+            armed: self.armed,
+            switch_up: self.armed,
+            ..Pilot::default()
+        };
+        let tick = Tick {
+            flying,
+            position,
+            velocity: DVec3::X * self.speed,
+            attitude: DQuat::IDENTITY,
+            sticks: None,
+            impulse: self.impulse,
+            pilot: &pilot,
+        };
+        let mut out = Events::new();
+        if let Some(Request::Again(spot)) = self.game.step(&tick, &mut out) {
+            assert!(self.asked.is_none(), "demandée deux fois");
+            self.asked = Some(spot);
+        }
+        self.ns = self.game.ns();
+    }
+
+    /// Point du tracé, écarté vers la gauche.
+    pub fn at(&self, along: f64, left_m: f64) -> DVec3 {
+        let d = self.setup.lead().route().dot(along);
+        d.at + DVec3::Z.cross(d.direction) * left_m
+    }
+
+    /// Distance du drone de tête, tours compris.
+    pub fn lead_m(&self) -> f64 {
+        let v = self.view();
+        let time_s = v.go_ns.map_or(-1.0, |go| (self.ns - go) as f64 * 1e-9);
+        self.setup.lead().motion(v.start as usize, time_s).along_m
+    }
+
+    /// Vole un pas à `gap` mètres derrière le drone de tête, écarté de `left_m`. Avance d'abord à
+    /// 10 m/s, jusqu'à la ligne qui le fait partir.
+    pub fn follow(&mut self, gap: f64, left_m: f64) {
+        if self.view().go_ns.is_none() {
+            self.place_m += 0.01;
+        }
+        self.place_m = self.place_m.max(self.lead_m() - gap);
+        let to = self.at(self.place_m, left_m);
+        self.step(true, to);
+    }
+
+    pub fn follow_for(&mut self, steps: usize, gap: f64) {
+        for _ in 0..steps {
+            self.follow(gap, 0.0);
+        }
+    }
+
+    /// Choc, puis moteurs coupés, sur place.
+    pub fn crash(&mut self) {
+        let at = self.at(self.place_m, 0.0);
+        self.impulse = 1.5;
+        self.step(true, at);
+        (self.impulse, self.armed) = (0.0, false);
+        self.step(true, at);
+        self.step(true, at);
+    }
+
+    pub fn resume(&mut self) {
+        self.game.resumed(&mut Events::new());
+        (self.armed, self.asked) = (true, None);
+    }
 }
