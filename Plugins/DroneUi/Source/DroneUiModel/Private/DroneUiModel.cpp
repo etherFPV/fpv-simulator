@@ -342,10 +342,10 @@ void FDroneUiModel::Do(EDroneUiAction Action, EDroneUiInput From)
 	Refresh();
 	if (!IsEditing() && !(Pilot == Saved))
 	{
-		Saved = Pilot;
-		if (OnPrefs)
+		bUnsaved = OnPrefs && !OnPrefs(Pilot);
+		if (!bUnsaved)
 		{
-			OnPrefs(Pilot);
+			Saved = Pilot;
 		}
 	}
 }
@@ -575,7 +575,7 @@ FString FDroneUiModel::Title() const
 
 FString FDroneUiModel::Banner() const
 {
-	return Backend->IsDemo() ? Texts.Get(TEXT("commun.demo")) : FString();
+	return bUnsaved ? Texts.Get(TEXT("reglages.perdus")) : Backend->IsDemo() ? Texts.Get(TEXT("commun.demo")) : FString();
 }
 
 FString FDroneUiModel::Subtitle() const

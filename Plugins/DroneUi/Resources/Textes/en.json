@@ -155,6 +155,7 @@
 	"reglages.langue.fr": "Français",
 	"reglages.langue.en": "English",
 	"reglages.abime": "Unreadable settings, set aside: interface.toml",
+	"reglages.perdus": "Choices not saved: your home folder refuses writing",
 	"reglages.bloque": "Unreadable settings: nothing will be saved",
 
 	"commun.vide": "unavailable",

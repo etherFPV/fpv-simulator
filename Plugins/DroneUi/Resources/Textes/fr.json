@@ -155,6 +155,7 @@
 	"reglages.langue.fr": "Français",
 	"reglages.langue.en": "English",
 	"reglages.abime": "Réglages illisibles, mis de côté : interface.toml",
+	"reglages.perdus": "Choix non enregistrés : ton dossier personnel refuse l’écriture",
 	"reglages.bloque": "Réglages illisibles : rien ne sera enregistré",
 
 	"commun.vide": "indisponible",

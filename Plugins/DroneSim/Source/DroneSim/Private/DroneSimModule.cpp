@@ -67,7 +67,12 @@ public:
 		Handle = FPlatformProcess::GetDllHandle(*Source);
 		const TCHAR* const Advice = TEXT("Réinstalle le jeu.");
 #endif
-		auto Get = Handle ? reinterpret_cast<const DsApi* (*)(uint32)>(FPlatformProcess::GetDllExport(Handle, TEXT("ds_get_api"))) : nullptr;
+		if (!Handle)
+		{
+			Fail(FString::Printf(TEXT("Le simulateur ne s'ouvre pas : %s est abîmé, ou ne convient pas à ce système. %s"), *FPaths::GetCleanFilename(Source), Advice));
+			return;
+		}
+		auto Get = reinterpret_cast<const DsApi* (*)(uint32)>(FPlatformProcess::GetDllExport(Handle, TEXT("ds_get_api")));
 		GApi = Get ? Get(DS_API_VERSION) : nullptr;
 		if (!GApi || GApi->size != sizeof(DsApi))
 		{
