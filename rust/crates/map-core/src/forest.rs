@@ -1,9 +1,10 @@
 //! Forêt de troncs autour de la ligne de vol : le tracé d'abord, les arbres ensuite.
 use crate::curve::{Dot, End, ends, first, nodes, trace};
-use crate::document::ForestParams;
-use crate::layout::{Object, Placed, WOOD, draw, mm};
-use crate::shape::{lying, tapered};
+use crate::document::{ForestParams, SolidBranches};
+use crate::layout::{Object, Placed, TREES, WOOD, draw, mm};
+use crate::shape::{bent, lying, tapered};
 use crate::terrain::{Ground, Rect, footprint};
+use crate::tops::{JOINT_M, TOPS};
 use crate::{Code, Document, MapError};
 use drone_course::Gate;
 use glam::{DVec2, DVec3};
@@ -291,6 +292,15 @@ impl Forest<'_> {
         let trunk = tapered(radius, TOP, [-ROOT_M, self.params.clear_trunk_m], WOOD);
         let yaw = mm(360.0 * self.draw(&key, "tour"));
         let at = [at.x, at.y, mm(self.ground.height(at.x, at.y))];
+        if self.params.solid_branches == SolidBranches::Trunk {
+            let model =
+                ((self.draw(&key, "modele") * TOPS.len() as f64) as usize).min(TOPS.len() - 1);
+            let top = bent(TOPS[model], TREES.start + model as u32);
+            let yaw = mm(360.0 * self.draw(&key, "cime"));
+            let at = [at[0], at[1], mm(at[2] + self.params.clear_trunk_m)];
+            let top = Object::mesh(top, at, yaw).scaled(TOP * radius / JOINT_M);
+            self.objects.insert(format!("{key}/cime"), top);
+        }
         self.objects.insert(key, Object::mesh(trunk, at, yaw));
     }
 

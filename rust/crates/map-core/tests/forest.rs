@@ -592,3 +592,73 @@ fn a_bad_forest_is_refused_and_says_where() {
     .unwrap_err();
     assert_eq!(e.path, "course.passes[1]");
 }
+
+fn tops(b: &Build) -> BTreeMap<String, (dscol::Instance, u32)> {
+    let list = b.scene.instances.iter();
+    let list = list.filter_map(|i| {
+        let trunk = b.objects[&i.object_id].strip_suffix("/cime")?;
+        let kind = b.scene.meshes[i.mesh as usize].triangle_materials[0];
+        Some((trunk.to_owned(), (i.clone(), kind)))
+    });
+    list.collect()
+}
+
+#[test]
+fn a_solid_top_stands_on_every_standing_trunk() {
+    let (bare, solid) = (json!({}), json!({ "solid_branches": "trunk" }));
+    let none = made(&wood(5, json!({ "solid_branches": "none" })));
+    assert_eq!(none.scene, made(&wood(5, bare.clone())).scene);
+    assert!(tops(&none).is_empty());
+
+    let b = made(&wood(5, solid));
+    let wooden = trunks(&b, |k| !k.ends_with("/cime"));
+    // Les troncs, debout ou couchés, ne changent ni de place ni de nom.
+    let before = trunks(&none, |_| true);
+    assert!(wooden.keys().eq(before.keys()));
+    let tops = tops(&b);
+    assert!(tops.keys().eq(wooden.keys().filter(|k| standing(k))));
+    let mut kinds = [0; 6];
+    for (key, (i, kind)) in &tops {
+        let trunk = &wooden[key];
+        assert_eq!(trunk.at, before[key].at);
+        let foot = DVec3::from_array(i.position) - trunk.at;
+        assert!((foot - DVec3::Z * trunk.high).length() < 2e-3, "{key}");
+        assert!(TREES.contains(kind));
+        kinds[(kind - TREES.start) as usize] += 1;
+        // Le modèle prolonge le haut du tronc, qui fait les trois quarts de sa base.
+        assert!((i.scale - 0.75 * trunk.radius / 0.33).abs() < 1e-3, "{key}");
+    }
+    // Six modèles, à peu près aussi nombreux, et six maillages en tout.
+    let fair = tops.len() / 12..tops.len() / 3;
+    assert!(kinds.iter().all(|n| fair.contains(n)), "{kinds:?}");
+    let meshes: std::collections::BTreeSet<_> = tops.values().map(|(i, _)| i.mesh).collect();
+    assert_eq!(meshes.len(), 6);
+    // Fermés, faces vers dehors : le volume, signé, est celui d'un tronc de 10 à 15 m.
+    for rank in meshes {
+        let m = &b.scene.meshes[rank as usize];
+        let corner = |v: u32| DVec3::from_array(m.vertices[v as usize].map(f64::from));
+        let volume = |t: &[u32; 3]| corner(t[0]).dot(corner(t[1]).cross(corner(t[2]))) / 6.0;
+        let whole: f64 = m.triangles.iter().map(volume).sum();
+        assert!((0.8..4.0).contains(&whole), "{whole}");
+    }
+}
+
+#[test]
+fn moving_a_gate_keeps_distant_tops() {
+    let mut d = wood(5, json!({ "solid_branches": "trunk" }));
+    let before = tops(&made(&d));
+    d["course"]["elements"][0]["xy_m"] = json!([36.0, 14.0]);
+    let after = tops(&made(&d));
+    let far = |i: &dscol::Instance| i.position[1] > 45.0;
+    let mut same = 0;
+    for (key, (i, kind)) in before.iter().filter(|(_, (i, _))| far(i)) {
+        if let Some((now, k)) = after.get(key) {
+            assert_eq!(
+                (now.position, now.rotation_wxyz, now.scale, k),
+                (i.position, i.rotation_wxyz, i.scale, kind)
+            );
+            same += 1;
+        }
+    }
+    assert!(same > 50, "{same}");
+}

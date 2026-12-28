@@ -409,6 +409,25 @@ pub struct ForestParams {
     /// Troncs couchés en travers du couloir, un au plus entre deux passages. Sans effet en vol
     /// libre.
     pub fallen_trunks: u32,
+    /// Ce qui est solide au-dessus de `clear_trunk_m`.
+    #[serde(skip_serializing_if = "SolidBranches::is_none")]
+    pub solid_branches: SolidBranches,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SolidBranches {
+    /// Rien : l'arbre du jeu est une image, que le drone traverse.
+    #[default]
+    None,
+    /// La suite du tronc, jusqu'à 5 cm de diamètre. Branches et feuilles se traversent.
+    Trunk,
+}
+
+impl SolidBranches {
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 impl Default for ForestParams {
@@ -419,6 +438,7 @@ impl Default for ForestParams {
             trunk_radius_m: 0.35,
             clear_trunk_m: 7.0,
             fallen_trunks: 2,
+            solid_branches: SolidBranches::None,
         }
     }
 }
