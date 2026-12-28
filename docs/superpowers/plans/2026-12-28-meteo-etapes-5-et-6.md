@@ -369,7 +369,7 @@ Haut de la grille : sans raccord, le saut serait de 0,015 m/s au plus à 10 m/s,
 - [ ] V2.7 Vols automatiques sur le bando, `venteux` et `rafales`, avec et sans champ : noter les chocs et l'écart au tracé.
 - [ ] V2.8 Étiquettes dans le contenu, le jour où le champ sert vraiment : en-tête des fichiers `data/weather` et texte de l'écran météo. « Vent derrière les murs : comparé à un cube plein ; ouvertures des ruines : [supposé], non comparé ».
 
-- [x] V2.9 Temps de la météo remis à zéro à tout retour au départ : demande du joueur, choc, panne de Betaflight. Reprise de poursuite et remise à l'endroit sur place : il continue, car l'épreuve continue. L'en-tête du journal le note (`weather_restarts`) : un vol plus ancien se rejoue avec l'ancienne règle. Limite : le temps avance aussi pendant l'attente au départ, moteurs éteints, donc les rafales ne tombent au même instant du tour que si l'attente est la même.
+- [x] V2.9 Temps de la météo remis à zéro à tout retour au départ : demande du joueur, choc, panne de Betaflight. Course contre l'ordinateur, duel, reprise de poursuite et remise à l'endroit sur place : il continue, car l'épreuve continue (décision 89). L'en-tête du journal le note (`weather_restarts`) : un vol plus ancien se rejoue avec l'ancienne règle. Limite : le temps avance aussi pendant l'attente au départ, moteurs éteints, donc les rafales ne tombent au même instant du tour que si l'attente est la même.
 
 **Budget par pas** : il ne bouge pas.
 

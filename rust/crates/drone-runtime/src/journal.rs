@@ -4,7 +4,7 @@
 //! contrôle (8 octets de blake3)`, petit-boutistes. Un bloc de nature inconnue est ignoré. Un
 //! fichier coupé ou abîmé se lit jusqu'au dernier bloc sain, soit une seconde de perte au plus.
 use crate::game::{self, GameSetup, Play, Referee};
-use crate::sim::{CHECKPOINT_WORDS, Checkpoint, Pose, Sim, SimCommand, SimConfig};
+use crate::sim::{CHECKPOINT_WORDS, Checkpoint, Pose, Sim, SimCommand, SimConfig, WeatherTime};
 use crate::{TickInput, TickOutput};
 use drone_core::{Environment, MachCurve, World};
 use drone_course::Course;
@@ -644,7 +644,9 @@ impl<'a> Replay<'a> {
             return Err(ReplayError::OtherWorld);
         }
         let mut sim = Sim::new(config);
-        sim.weather_restarts = Header::weather_restarts(header);
+        if !Header::weather_restarts(header) {
+            sim.weather_time = WeatherTime::Old;
+        }
         Ok(Self {
             sim,
             scene: None,
@@ -825,6 +827,7 @@ impl<'a> Replay<'a> {
             Some(l) if !start.fresh => l.advice.iter().map(|a| a.last).max().unwrap_or(0),
             _ => 0,
         };
+        self.sim.follow_rivals(Some(&start.setup));
         self.referee = Some(Referee::new(start.setup, &self.sim, start.ns).ok()?);
         Some(())
     }
