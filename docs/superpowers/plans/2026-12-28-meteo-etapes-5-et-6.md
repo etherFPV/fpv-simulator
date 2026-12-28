@@ -1,0 +1,223 @@
+# Météo, étapes 5 et 6 : vent selon la carte, pluie, neige, nuit
+
+**But** : un bâtiment abrite, une forêt freine, et le pilote voit la pluie, la neige et la nuit. Sans décor ou par temps calme, le vol reste identique au bit près.
+
+**Document** : conception `2026-12-27-meteo-design.md`, sections 7, 8 et 10, approuvée le 27/12/2026. Suite de `2026-12-27-meteo-etape-1.md`. Essais : `docs/tests.md`.
+
+Étiquettes : **[Mesuré]** ici ; **[Lu]** dans une source ; **[Calculé]** ; **[Estimé]** sans mesure ; **[Supposé]** ; **[À valider]** choix à confirmer avant de coder.
+
+## Lots
+
+| Lot | Contenu | `Plugins/` | Attend |
+|---|---|---|---|
+| **V1** | Données de soufflerie, champ de vent autour des bâtiments, forêt | non | rien |
+| **V2** | Vent de la carte dans la simulation, journal, records, budget de temps | non ; touche `drone-runtime` et `drone-cabi` | V1 ; branche `mondes-mars-vol` fusionnée (mêmes fichiers) |
+| **V3** | Marges de vent dans le contrôle des parcours | non ; touche `map-check`, `map-cli` | V1 ; aucune autre branche ouverte sur `map-cli` |
+| **P1** | Champs pluie et neige du scénario, carte des toits | non | V2 (mêmes fichiers) |
+| **P0** | Maquette de coût à l'image | **oui** | `jeu-chemins` fusionnée |
+| **P2** | Pluie, neige, gouttes | **oui** | P0, P1 |
+| **N** | Nuit | **oui** | P0 ; table des ambiances du plan `2026-12-27-aspect-cartes.md` |
+
+En parallèle : V1 avec P0. Une branche, une copie et une relecture par lot.
+
+**Hors de ce plan** : modes `timeline` et `random` (le vent y change de direction : voir « Choix à valider », n° 1) ; batterie froide (la conception demande 1 partout sans source publiée, et c'est déjà le cas).
+
+## Ce que le code impose
+
+| Constat [Lu] | Conséquence |
+|---|---|
+| `Weather::wind` ne connaît que la hauteur au-dessus du départ et un `shelter` unique | Ajouter un champ facultatif ; absent, aucun calcul ne change |
+| Le mode `fixed` garde une seule direction pendant tout le vol | Une seule direction à calculer, et non 8 |
+| `drone-cabi` lit déjà le `.dscol` dans un thread de chargement | Le calcul peut s'y faire, sans figer le jeu |
+| Un paquet `.dsmap` contient cinq fichiers fixes et refuse tout autre | `wind.bin` obligerait à changer le format et à republier les cartes |
+| `.dscol` ne dit pas ce qui est un bâtiment ou un arbre | Reconnaître les formes ; le bois est le matériau de rang 16 |
+| Un paquet contient des murs fins, des fenêtres et des ruines ouvertes, pas des blocs pleins | L'abri dépend de la part de façade fermée |
+| Le vent affiché vient de `sample_wind`, donc de la physique | Manche à air et drapeaux suivront sans changement |
+
+## Valeurs et sources
+
+| Valeur | Origine | État |
+|---|---|---|
+| Longueur de la poche derrière un bâtiment : `Lr/H = 1,8·(W/H) / ((L/H)^0,3·(1 + 0,24·W/H))` ; cube : 1,45 H | Röckle 1990, cité par [1] ; aussi [2], annexe A | Vérifié, source secondaire |
+| Vent inversé dans la poche : `−(1 − D/d)²` fois le vent au toit ; derrière, jusqu'à 3 Lr : `1 − (d/D)^1,5` | [1] et [2], annexe B | Vérifié |
+| Devant le bâtiment : `1,5·(W/H)/(1 + 0,8·W/H)` fois H, vent multiplié par `0,4·(z/H)^0,16` | [3] | Vérifié |
+| Limite : vent trop fort au-dessus du toit et le long des côtés | [2], cas AIJ A | Vérifié |
+| Correction pour conserver l'air | [2] | Méthode vérifiée |
+| Forêt, 575 arbres/ha, élaguée à 6 m, haute de 16,7 m : vent à 2 m égal à 0,40 fois celui à 23 m ; 0,25 à 10 m | [4] | Vérifié |
+| Même forêt, à 2 m : écarts types divisés par le vent local de 0,80, 0,86 et 0,30 (long, travers, vertical) | [4] | Vérifié |
+| Profil exponentiel dans un feuillage : **faux** si le dessous est dégagé | [5] | Vérifié : non employé |
+| Effet de lisière encore sensible à 9 hauteurs d'arbre ; zone d'adaptation de plus de 10 à 15 | [6], résumé seul | Vérifié |
+| Freinage de troncs nus : `exp(−½·Cd·a·x)`, x étant la distance parcourue sous les arbres, a la surface de troncs par m³ | Bilan de quantité de mouvement, sans apport d'air par le haut | [Calculé] ; `Cd = 1,2` [Supposé] |
+| Turbulence ajoutée dans un sillage : 0,3 fois le vent perdu | Aucune source retenue | [Supposé] |
+| Visibilité sous la pluie : `13,0·R^−0,58` km (R en mm/h) | [7], site de Juriquilla ; l'autre site donne `19,5·R^−0,77` | Vérifié ; choix du site [Supposé] |
+| Pluie faible jusqu'à 2,5 mm/h, modérée jusqu'à 7,6, forte au-delà | Manuel fédéral américain FMH-1, extrait lu | Vérifié par extrait |
+| Neige faible : visibilité de 1 km ou plus ; modérée : 0,5 à 1 km ; forte : moins de 0,5 km | Glossaire de l'AMS, extrait lu | Vérifié par extrait |
+| Chute d'une goutte de D mm : `9,65 − 10,3·e^(−0,6·D)` m/s, soit 6,5 à 2 mm | Atlas 1973, cité par [8] ; coefficient mal imprimé dans [8] (« 1030 ») | À revérifier avant P2 |
+| Chute d'un flocon : 0,4 à 1,2 m/s | Locatelli et Hobbs 1974, par extrait | À revérifier avant P2 |
+| Fin du crépuscule civil : soleil à −6°, 3,4 lux ; pleine lune : 0,05 à 0,3 lux | Tables publiques, extraits lus | Source secondaire |
+| Poussée perdue sous la pluie | Cherchée, rien de chiffré trouvé pour un multirotor | **Aucun effet en vol**, écrit à l'écran |
+
+Sources : 1. [AMS 74015](https://ams.confex.com/ams/pdfpapers/74015.pdf). 2. [URock 2023a, GMD 16, 5703](https://gmd.copernicus.org/articles/16/5703/2023/gmd-16-5703-2023.pdf). 3. [Bagal 2004, AMS 74016](https://ams.confex.com/ams/pdfpapers/74016.pdf). 4. [Lee et Black 1993](https://resources.environment.yale.edu/xlee-downloads/files/douglasfir1.pdf). 5. [Stull, Practical Meteorology, 17.11](https://geo.libretexts.org/Bookshelves/Meteorology_and_Climate_Science/Practical_Meteorology_(Stull)/17%3A_Regional_Winds/17.11%3A_Canopy_Flows). 6. [Dupont et autres, forêt de pins](https://ams.confex.com/ams/19Ag19BLT9Urban/webprogram/Paper173112.html). 7. [Atmósfera 39, 53491](https://www.scielo.org.mx/pdf/atm/v39/0187-6236-atm-39-53491.pdf). 8. [arXiv 1707.05225](https://arxiv.org/pdf/1707.05225). 9. [Cube avec ouvertures en soufflerie, TWEET-IE](https://zenodo.org/records/10019002), CC BY 4.0, 27,5 ko de vitesses, fiche lue, données non encore ouvertes.
+
+---
+
+# Partie 1 : Rust seul
+
+## Lot V1 : le champ de vent
+
+Fichiers neufs dans `rust/crates/weather/src` : `grid.rs` (décor vers cases), `wake.rs` (sillages), `solve.rs` (conservation de l'air), `obstacles.rs` (lecture en vol). Dépendance ajoutée : `dscol`. Toujours ni fichier, ni horloge, ni thread.
+
+```rust
+/// Vent autour des obstacles, pour une direction et une rugosité. Proportionnel au vent à 10 m.
+pub struct WindMap { /* cases de 2 m ; vent, turbulence, faces ouvertes */ }
+impl WindMap {
+    pub fn new(scene: &Scene, scenario: &Scenario, ground_z_m: f64) -> Result<Self, WindMapError>;
+    /// Vent pour 1 m/s à 10 m, et facteurs de turbulence (long, travers, vertical).
+    pub fn at(&self, p: DVec3) -> Option<(DVec3, DVec3)>; // None : hors de la grille
+}
+pub enum WindMapError { TooLarge }
+```
+
+**Méthode**
+1. Grille de 2 m sur l'emprise du décor, plus 3 Lr sous le vent et 10 m ailleurs, haute de deux fois l'obstacle le plus haut. 2 millions de cases au plus [Supposé] ; au-delà, repli sur `shelter`, et l'interface le dit.
+2. Chaque face entre deux cases garde sa part ouverte, mesurée par 9 rayons. Un mur fin compte donc, une fenêtre aussi.
+3. Bâtiments : objets qui se touchent, de plus de 2 m de haut [Supposé]. Longueur, largeur et hauteur sont prises dans l'axe du vent. L'effet est multiplié par la part de façade fermée [Supposé].
+4. Troncs (bois, plus hauts que larges) : freinage selon la distance parcourue sous les arbres, jamais sous 0,40. Turbulence de [4] à proportion du freinage. Les troncs ne forment pas de bâtiment.
+5. Conservation de l'air : itérations en nombre fixe, seulement `+ − × ÷` et racine carrée dans cette étape.
+
+**Tâches**
+- [ ] V1.1 Lire les données [9] et leur notice ; noter dimensions, ouvertures, repère et vitesse de référence dans `docs/etudes/2026-12-28-vent-obstacles.md`. Si les points ne permettent pas la comparaison ci-dessous, s'arrêter et le dire.
+- [ ] V1.2 Essais d'abord, puis grille et faces ouvertes.
+- [ ] V1.3 Sillages, puis conservation de l'air.
+- [ ] V1.4 Forêt.
+- [ ] V1.5 Comparaison à la soufflerie avec des cases de 1 m et de 2 m, à l'échelle réelle. Garder 2 m, sauf si 1 m seul passe.
+
+**Critères, écrits avant les essais**
+
+| Essai | Seuil |
+|---|---|
+| Décor vide | même vent qu'aujourd'hui, au bit près : le champ n'est pas créé |
+| Pièce fermée, vent de 15 m/s | exactement 0 à l'intérieur |
+| Air conservé, faces des cases d'air | écart restant ≤ 1 % du flux d'entrée d'une case |
+| Cube plein de 10 m | vent inversé derrière, au ras du sol ; longueur de la poche à 25 % de 1,45 H |
+| Mur percé, même mur plein | plus de vent derrière le mur percé |
+| Soufflerie [9], composante dans l'axe | au moins 50 % des points à 25 % près ou à 0,08 fois la référence [Supposé] ; erreur quadratique au plus moitié de celle du vent sans obstacle |
+| Forêt de [4], refaite avec ses troncs, à plus de 9 hauteurs de la lisière | 0,40 ± 0,10 à 2 m |
+| Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent |
+| Deux calculs | mêmes octets |
+| Temps, `bando-freestyle` (160 × 125 m) | ≤ 1 s sur un cœur ; ≤ 50 Mo |
+
+Tolérances de 25 % et 0,08 : celles citées pour un cas de la norme VDI 3783-9 par un éditeur de logiciel ; la norme n'a pas été lue. Le seuil de 50 % est le nôtre. S'il échoue, le vent autour des bâtiments reste livré « non calé », avec l'écart écrit : aucun réglage pour le faire passer.
+
+Coût de calcul attendu : la conception donne 1,1 s pour 524 000 cases et une direction [Calculé]. `bando-freestyle` en demande environ 150 000, soit 0,3 s [Estimé].
+
+**Limites à écrire dans la crate** : pas de tourbillon qui se détache, terrain traité comme plat, rafale non déformée par l'obstacle, vent trop fort au ras des toits, feuillage absent.
+
+## Lot V2 : dans la simulation
+
+- [ ] V2.1 `Weather::new` reçoit un `Option<Arc<WindMap>>`. Vent = `champ × vent à 10 m × (1 + rafale)`, puis turbulence du champ. Hors de la grille : formule actuelle, raccordée sur 4 m.
+- [ ] V2.2 Hauteur mesurée depuis le sol de la case, et non plus depuis le départ, quand le champ existe.
+- [ ] V2.3 `Session` calcule le champ dans le thread qui charge la carte ou la météo. Armement refusé tant qu'il n'est pas prêt. Changer de météo garde la grille et refait seulement le vent.
+- [ ] V2.4 Journal : il note que le vent vient de la carte, et l'empreinte du décor. Le rejeu refait le champ depuis ce décor ; décor absent ou différent : refus clair. Les anciens journaux se relisent sans champ.
+- [ ] V2.5 Records : un vent de carte et un vent ouvert ne se comparent pas. `calme` ne change pas.
+- [ ] V2.6 `cout_meteo` : ajouter le champ de `bando-freestyle` aux scènes actuelles, sans retirer les anciennes.
+- [ ] V2.7 Vols automatiques sur le bando, `venteux` et `rafales`, avec et sans champ : noter les chocs et l'écart au tracé.
+
+**Budget par pas** : il ne bouge pas.
+
+| Mesure (p99, machine calme) | Aujourd'hui [Mesuré] | Attendu [Estimé] | Limite |
+|---|---|---|---|
+| Vent, cinq points | 8,1 à 8,3 µs | + 0,3 µs | 10 µs |
+| Pas entier, rafales, sans contact | 49,7 µs | + 0,3 µs | 60 µs |
+| Pas entier, avec contact | 108 à 114 µs avant la réduction du coût | + 0,3 µs | 150 µs |
+
+La lecture du champ seule doit rester sous **1 µs au p99 pour cinq points**. Aucune allocation en vol (`no_alloc`). Si la limite de 10 µs casse, réduire le coût ; ni seuil, ni nombre d'ondes ne changent.
+
+**Autres critères** : `calme`, `shelter = 1` et sol plat donnent les mêmes empreintes de vol qu'aujourd'hui ; le rejeu d'un vol avec champ est identique au bit près ; le vent affiché est le vent subi ; `PHYSICS_VERSION` augmente seulement si un vol sans champ change, ce qui serait une erreur.
+
+## Lot V3 : marges de vent des parcours
+
+- [ ] Avertissement par passage, jamais une erreur. Écart entre pointe (rafale + 3σ) et vent moyen, avec le drone de référence de la catégorie, nommé dans le rapport.
+- [ ] « Jouable à N m/s » seulement après des vols automatiques réussis : 8 directions, 5 graines. Lancés à la demande, hors de `verifier.sh`.
+- [ ] Critère : une carte sans avertissement de vent garde un rapport identique ; les paquets existants restent valides.
+
+## Lot P1 : pluie et neige en données
+
+```toml
+[precipitation]      # facultatif : absent, temps sec
+kind = "rain"        # rain ou snow
+rate_mm_h = 5.0      # 0.1 à 50, équivalent en eau
+```
+
+- [ ] Champ lu, borné, réécrit à l'identique. Refus : neige au-dessus de 3 °C [Supposé] ; hors de la Terre, champ ignoré et masqué.
+- [ ] Visibilité : le scénario la donne toujours. Refus si elle dépasse de plus de 50 % celle de la formule pour la pluie, ou 1,5 fois la classe annoncée pour la neige [Supposé].
+- [ ] Météos ajoutées [Supposé] : `pluie` (5 mm/h, vent 4, rafales 7, 5 000 m), `averse` (20 mm/h, 6/10, 2 300 m), `neige` (1 mm/h, 2/4, 800 m, −3 °C).
+- [ ] Carte des toits, calcul pur depuis le `.dscol` : altitude du point le plus haut par carré de 0,5 m, donnée à Unreal par une fonction ajoutée à la fin de l'API C.
+- [ ] Critères : sous une dalle, abri ; sous une fenêtre de toit, pluie ; `bando-freestyle` en moins de 100 ms ; même vol au bit près avec et sans `[precipitation]`, à vent égal.
+
+---
+
+# Partie 2 : attend `Plugins/`
+
+## Lot P0 : maquette de coût, avant tout dessin
+
+Aucune source publiée ne donne ces coûts pour une Radeon 890M : les valeurs « attendues » sont des estimations, à remplacer ici.
+
+Départ connu [Mesuré, 1080p, 890M] : `grand-bando` en matières réalistes, 8,6 ms par image au p99, dont 7,4 ms de carte graphique, sans drone ni affichage tête haute. Intérieur avec lampes : 7,1 ms de carte graphique au p99.
+
+| Effet | Moyen | Attendu [Estimé] | Limite |
+|---|---|---|---|
+| Pluie | 4 000 traits au plus autour de la caméra ; environ 0,3 écran de surface dessinée [Calculé : 150 pixels par trait] | 0,3 à 0,6 ms | 0,8 ms |
+| Neige | 4 000 points plus lents | 0,3 à 0,6 ms | 0,8 ms |
+| Gouttes sur l'objectif | Un seul passage sur l'image, 20 gouttes au plus | 0,1 à 0,3 ms | 0,3 ms |
+| Sol mouillé | Matière plus sombre et plus lisse, sans reflet calculé | moins de 0,1 ms | 0,2 ms |
+| Nuit | La lune remplace le soleil, une seule ombre ; 8 lampes proches sans ombre | 0,3 à 0,8 ms | 1,0 ms |
+| **Tout ensemble**, `averse` de nuit | | 0,8 à 1,5 ms | **1,5 ms** (conception) |
+
+- [ ] Version brute de chaque effet, sur `grand-bando`, avec drone et affichage tête haute.
+- [ ] Mesure par `scripts/unreal.sh rendu`, machine calme, même trajet de caméra, effet coupé puis mis, trois paires. Le surcoût est la différence des médianes de temps de carte graphique.
+- [ ] Image entière : p99 ≤ 16,7 ms, 1 000 images au moins.
+- [ ] Effet hors limite : réduire le nombre de traits ou de lampes, puis remesurer. S'il reste hors limite, il est livré coupé par défaut.
+
+## Lot P2 : pluie et neige à l'image
+
+- [ ] Chute vue depuis le drone : vitesse de la goutte + vent de la physique − vitesse du drone. À 20 m/s, la pluie vient de face.
+- [ ] Rien sous un toit, d'après la carte des toits, ni dans une maison. Limite écrite : la pluie inclinée n'entre pas par les fenêtres.
+- [ ] Gouttes sur l'objectif : réglage séparé, coupable. Aucune sous abri.
+- [ ] Texte « La pluie ne change pas le vol » dans le menu.
+- [ ] Effets arrêtés en pause ; un réglage par effet.
+- [ ] Neige : flocons seulement. Pas de neige au sol.
+- [ ] Critères : même vol au bit près avec et sans image ; aucune goutte dessinée sous la dalle du bando sur 100 points ; angle de la pluie à 5° de l'angle calculé ; captures regardées. Son de pluie : seulement avec un enregistrement à licence claire.
+
+## Lot N : nuit
+
+- [ ] La nuit est une **ambiance** de la carte, à côté de clair, couvert et soir ; une météo avec `[sun]` garde la priorité.
+- [ ] Lune : lumière directionnelle faible, une ombre. Ciel sombre peint. Exposition bornée : la caméra ne transforme pas la nuit en jour.
+- [ ] Portiques lumineux et bandes au départ, sans changer la carte ni les collisions. Lampes placées dans les cartes : plus tard, avec le générateur.
+- [ ] Sans portique (vol libre) : lampes au départ, et la lune seule ailleurs.
+- [ ] Critères : même vol au bit près ; prochain portique au moins trois fois plus lumineux que ce qui l'entoure [Supposé], à 30 m, sur tous les passages de `anneau-10` ; sol visible à 10 m, soit une clarté moyenne de 0,05 à 0,25 dans la zone centrale [Supposé] ; surcoût sous la limite de P0.
+- [ ] Texte du menu : l'ambiance de nuit est un choix d'image, pas une autorisation de voler de nuit.
+
+---
+
+## Choix à valider
+
+| N° | Choix | Écart avec la conception | Si c'est non |
+|---|---|---|---|
+| 1 | Vent de carte **calculé au chargement**, pour la seule direction du scénario | Elle prévoit un fichier `wind.bin` pour 8 directions | Format de paquet à changer, cartes à republier, 34 Mo pour un cube de 20 m. À revoir de toute façon avec le vent qui tourne |
+| 2 | Forêt freinée par ses troncs, avec 0,40 pour plancher | Elle prévoit un simple coefficient | Un coefficient unique, 0,40, sous tous les arbres |
+| 3 | Pluie, neige et nuit : image seule | Conforme | — |
+| 4 | Nuit rangée dans les ambiances, pas dans les météos | Elle la met dans la météo | Une météo `nuit` avec `[sun]`, qui impose alors tout le ciel |
+| 5 | Batterie froide et météo évolutive reportées | Elles sont à l'étape 5 | Un lot de plus après V2 |
+
+## Risques
+
+| Risque | Réponse |
+|---|---|
+| La ruine ouverte ne ressemble pas aux blocs pleins des formules | Étiquette « non calé », faces ouvertes, comparaison à un cube **avec ouvertures** |
+| Un vent qui change vite près d'un mur rend un parcours injouable | V2.7 avant toute mise par défaut ; `calme` reste la météo de départ |
+| Le chargement s'allonge | 1 s au plus, dans le thread de chargement |
+| Trop d'effets à la fois | Limite commune de 1,5 ms, chaque effet se coupe |
+
+## Fin de chaque lot
+- [ ] `scripts/verifier.sh complet`, relecture indépendante, demande en brouillon, registre et `docs/decisions.md` à jour.
