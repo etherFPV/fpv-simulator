@@ -493,7 +493,8 @@ void FDroneUiModel::SetRank(int32 Row, int32 To)
 void FDroneUiModel::ChooseMap(const FString& Id)
 {
 	FString& Mine = Pilot.Choice.Drone;
-	if (Mine != Map().Drone)
+	// Carte partie avec son extension : ce drone était peut-être le sien, pas celui du pilote.
+	if (Find(EDroneUiRow::Map) && Mine != Map().Drone)
 	{
 		Pilot.OwnDrone = Mine;
 	}

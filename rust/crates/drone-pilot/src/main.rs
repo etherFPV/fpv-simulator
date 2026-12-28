@@ -14,7 +14,7 @@ use drone_pilot::message::{self, Message};
 use drone_pilot::pilot::{Order, Orders};
 use drone_pilot::rates::Rates;
 use drone_pilot::track::{Track, path};
-use drone_pilot::wind::wind;
+use drone_pilot::wind::{is_closed, wind};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::{
     Device, EventKind, Level as Damage, Phase, Pose, Session, SessionConfig, SimConfig, Start,
@@ -173,6 +173,8 @@ struct Flight {
     heard_step: u64,
     shown_ns: u64,
     weather: Option<Arc<Weather>>,
+    /// Voir [`is_closed`].
+    closed: bool,
 }
 
 impl Flight {
@@ -269,9 +271,9 @@ impl Flight {
 
     /// Monte au-dessus de sa place, puis rejoint le début du tracé et s'y tient.
     fn take_off(&mut self, ground: DVec3, target: DVec3) -> Result<(), End> {
-        // Le jeu envoie toujours une météo. Sans vent, apprendre à le contrer ferait dépasser le
-        // départ de 2 m, puis toucher la porte d'une maison.
-        let windy = self.weather.as_ref().is_some_and(|w| !w.is_calm());
+        // Apprendre à contrer le vent fait dépasser le départ de 2 m : dans une maison, il
+        // toucherait la première porte, pour un vent qui n'y entre jamais.
+        let windy = self.weather.is_some() && !self.closed;
         let hold = if windy {
             Order::HoldInWind
         } else {
@@ -367,7 +369,7 @@ fn run(
         wind(&catalog, &id(&name)?, (seed, shelter), &package).map_err(lost)
     });
     let weather = weather.transpose()?;
-    let (course, params) = (package.course, drone.params);
+    let (course, params) = (package.course.clone(), drone.params);
 
     let env = Environment::default();
     let gravity = env.gravity;
@@ -392,6 +394,9 @@ fn run(
         yaw: course.start.azimuth_deg.to_radians(),
     };
     let start = slot(start, o.place);
+    let above = DVec3::from(points[0].position_m);
+    let sky = weather.as_ref();
+    let closed = sky.is_some_and(|w| is_closed(w, &package, above));
     let expected = passes(&course, o.laps);
     let config = SessionConfig {
         sim: SimConfig {
@@ -431,10 +436,10 @@ fn run(
         heard_step: 0,
         shown_ns: 0,
         weather,
+        closed,
     };
     let mut fly = || {
         f.get_ready()?;
-        let above = DVec3::from(points[0].position_m);
         let race = o.place.is_some();
         if race {
             f.wait_signal()?;

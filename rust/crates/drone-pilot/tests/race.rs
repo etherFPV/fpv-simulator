@@ -201,15 +201,13 @@ fn three_rivals_race_and_one_is_killed() {
     }
 }
 
-/// Dans la maison, par la météo « calme » que le jeu envoie toujours : la première porte est à 0,8 m
-/// du départ, et l'adversaire parti à 3 m sur le côté doit la passer sans toucher son montant.
-#[test]
-#[ignore = "Betaflight"]
-fn three_rivals_finish_a_lap_of_the_house() {
-    let dir = folder("maison");
+/// Dans la maison, la première porte est à 0,8 m du départ : l'adversaire parti à 3 m sur le côté doit
+/// la passer sans toucher son montant, quelle que soit la météo du menu.
+fn house(sky: &str) {
+    let dir = folder(&format!("maison-{sky}"));
     let rivals = [1, 2, 3].map(|k| {
         let mut c = rival_on("maison", &dir, k);
-        c.args(["--drone", "whoop-65-1s", "--meteo", "calme", "1", "1"]);
+        c.args(["--drone", "whoop-65-1s", "--meteo", sky, "1", "0"]);
         c
     });
     let mut v = Versus::launch(rivals.into(), 9, 1, 1).unwrap();
@@ -221,4 +219,16 @@ fn three_rivals_finish_a_lap_of_the_house() {
         sleep(Duration::from_millis(10));
     }
     assert!(!news.iter().any(|n| matches!(n, News::Out(..))), "{news:?}");
+}
+
+#[test]
+#[ignore = "Betaflight"]
+fn three_rivals_finish_a_lap_of_the_house() {
+    house("calme");
+}
+
+#[test]
+#[ignore = "Betaflight"]
+fn three_rivals_finish_a_lap_of_the_house_under_gusts() {
+    house("rafales");
 }

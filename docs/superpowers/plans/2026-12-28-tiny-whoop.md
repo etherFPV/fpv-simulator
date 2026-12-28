@@ -94,8 +94,12 @@ Fichiers : `extensions/etherfpv.base`, `scripts/unreal.sh`. Les cartes appartien
 - [x] Contre-la-montre et course refusés, sur une carte faite pour un drone, à un drone plus grand que lui et de plus de 6 cm de rayon ; vol libre permis, averti. Le moteur refuse au départ, et la question d'avant le vol le dit au menu. Essais vus échouer.
 - [x] Refus au menu, drone du joueur gardé d'un lancement à l'autre, phrases de remise à l'endroit en deux langues : compilés, essais réussis. Refus vu à l'écran.
 - [x] Drone d'un autre monde sur une carte d'intérieur : le menu conseille le drone de la carte.
-- [x] Course par temps calme : l'ordinateur 3 touchait la première porte à chaque départ. Le jeu envoie toujours une météo, et le pilote croyait devoir contrer un vent : il dépassait le départ de 1,9 m. Corrigé, essai vu échouer (`tests/race.rs`).
-- [ ] Course dans le vent : même choc, l'ordinateur 3 abandonne avec « venteux » et « rafales ». Apprendre le vent seulement à l'arrêt ? Cela change toutes les courses dans le vent, à remesurer.
+- [x] Course dans la maison : l'ordinateur 3 touchait la première porte à chaque départ. Le jeu envoie toujours une météo, et le pilote croyait devoir contrer un vent : il dépassait le départ de 1,9 m. Il ne le fait plus dans une maison fermée. Dehors, rien ne change, même par temps calme. Essais `tests/race.rs`, vus échouer.
+- [x] Carte d'intérieur retirée avec son extension : le pilote retrouve son drone, et non le petit.
+
+Reporté au groupe 7 :
+- [ ] Plafond trop blanc près d'une lampe ; fenêtres grises et plates.
+- [ ] « Drone trop grand » dit en français seulement si le joueur part avant la fin de la lecture des records (`session.rs`). Attendre `menus-justes`, qui traduit les refus selon leur code.
 
 | Critère, fixé avant les vols | Limite |
 |---|---|

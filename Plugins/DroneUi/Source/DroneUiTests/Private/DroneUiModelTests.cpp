@@ -1085,6 +1085,16 @@ bool FDroneUiAdviceTest::RunTest(const FString&)
 	Next.Do(Left, EDroneUiInput::Keyboard);
 	TestTrue(TEXT("relancé, dehors : le sien"), Next.Choice().Map == Fake->FakeMaps[0].Id && Next.Choice().Drone == Big);
 
+	// L'extension de la carte d'intérieur est retirée : le pilote retrouve quand même le sien.
+	const TSharedRef<FDroneUiFakeBackend> Less = MakeShared<FDroneUiFakeBackend>();
+	Less->FakeDrones.Add(Small);
+	Less->FakeMaps.RemoveAt(1);
+	FDroneUiModel Gone(Less, DroneUiLoadTexts(TEXT("fr")), Again);
+	Gone.Do(Accept, EDroneUiInput::Keyboard);
+	Gone.Hover((int32)EDroneUiRow::Map);
+	Gone.Do(Right, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("carte retirée : le sien"), Gone.Choice().Map != Again.Choice.Map && Gone.Choice().Drone == Big);
+
 	// Drone d'un autre monde, dedans : le menu conseille celui de la carte, pas le premier de la liste.
 	FDroneUiDrone Martian = Small;
 	Martian.Id = TEXT("etherfpv.demo/martien");
