@@ -185,9 +185,31 @@ Les 0,061 m/s du cube sont une pente, non un saut : le vent passe de libre à nu
 | Mur vu par les neuf rayons, mais fini avant le bord de la case | bord de dalle, jusqu'à 33 cm | l'effet s'éteint au dernier rayon |
 | Case sous le terrain prise pour une pièce fermée | sol du « Grand bando » | elle compte comme le sol |
 
-Prix : près d'un mur irrégulier, le vent des deux côtés se mélange sur une case. Une pièce fermée reste à 0 exactement.
+Prix : près d'un mur irrégulier, le vent des deux côtés se mélange sur une case.
 
-**Reste** : 0,42 m/s en (108,05 ; 76,70 ; 23,74), à 5 cm d'un mur irrégulier, contre une poche fermée large d'une case. L'essai `the_wind_never_jumps_on_the_maps` (niveau complet, 27 s) balaie les trois cartes et la maison, une ligne tous les 2 m, et refuse plus de 0,5 m/s ; avec l'ancienne lecture, il échoue à 3,3 m/s. La règle « une case solide ne coupe pas le vent » est devenue inutile et a été retirée.
+**Relecture indépendante, deux erreurs.** 55 millions de pas obliques, trois azimuts, cinq cartes :
+
+- « Une pièce fermée reste à 0 exactement » était **faux** : l'essai ne voyait qu'une boîte simple, à un seul azimut. Dans la « Maison », fenêtres fermées, la seconde correction laissait entrer jusqu'à 2,85 m/s à 240°, sous le plafond près des murs, avec un saut de 2,3 m/s en (1,10 ; 8,12 ; 2,59). Avant elle : 0 au même endroit.
+- Le seuil de 0,5 m/s de l'essai des cartes avait été **fixé après avoir mesuré 0,42**. Le balayage indépendant trouve pire dans « Bando freestyle » : 0,67 m/s à 310° en (95,79 ; 68,23 ; 21,30).
+
+Cause de la fuite : la place d'un mur est la moyenne de ses surfaces. Avec un plafond et un haut de mur dans la même case, elle tombe dans la pièce, et le point est lu dehors.
+
+**Troisième correction** : une pièce sans ouverture, murs compris, garde 0 jusqu'à la dernière surface de son mur ; au-delà, le vent monte peu à peu sur le reste de la case, ou d'un coup devant un mur plein.
+
+**Nouveau seuil, fixé par une raison avant toute nouvelle mesure** : 0,25 m/s. C'est ce que la turbulence ordinaire de `venteux` change déjà, en écart type vertical, d'un bout à l'autre d'un 5 pouces de 0,25 m (échelles de Dryden, à 3 m du sol). Qu'un saut plus petit ne se sente pas reste [Supposé]. Les 0,42 et 0,67 m/s de la seconde correction le **manquent**.
+
+**Résultat de la troisième correction** [Mesuré], 28/12/2026 :
+
+| Contrôle | Avant elle | Après |
+|---|---|---|
+| Boîte simple, 24 azimuts | 0 | 0 |
+| « Maison », air intérieur, 24 azimuts | échoue dès le premier | exactement 0 |
+| Balayage oblique du relecteur, 83 millions de pas, trois azimuts, cinq cartes | 0,67 m/s dans les bandos, 2,3 dans la maison | 0,06 m/s, en un point de « Bando freestyle » (108,39 ; 81,38 ; 9,87) ; ailleurs, rien au-dessus de 0,03 |
+| Essai des cartes, trois azimuts | échoue : 1,31 m/s à 310° | rien au-dessus de 0,02 |
+| Cube, 10 m/s | 0,061 m/s par cm | 0,059 : critère de 0,05 **toujours manqué** |
+| 75 vitesses | | identiques |
+
+Le seuil de 0,25 m/s est donc tenu. Prix : contre le mur irrégulier d'une pièce fermée, le vent du dehors est affaibli sur le reste de la case, au plus 2 m [Supposé, non comparé à des mesures].
 
 Vol scripté, vrai Betaflight, 5 pouces, 8 m/s avec 10 m/s de vent arrière, à 0,6 m d'un cube de 10 m (`drone-headless toit`, sans rafale ni turbulence) :
 

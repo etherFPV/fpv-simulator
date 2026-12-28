@@ -314,23 +314,40 @@ fn damaged_document() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Un autre style ou une autre ambiance : le même record à battre, et la note dit comment il a été vu.
+#[test]
+fn style_and_look_are_only_a_note() {
+    let root = folder("ambiance");
+    let c = conditions();
+    let mut seen = record(20_000);
+    seen.labels.style = Some("manga".into());
+    seen.labels.look = Some("evening".into());
+    let mut profile = open(&root);
+    assert!(kept(&mut profile, &c, Best::Lap, seen.clone(), None));
+    // Plus lent, sans ambiance : c'est le même record, il n'est pas battu.
+    assert!(!kept(&mut profile, &c, Best::Lap, record(30_000), None));
+    let again = open(&root);
+    assert_eq!(again.best(&c, Best::Lap, true).unwrap().labels, seen.labels);
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_newer_document_is_left_alone() {
     let root = folder("recent");
     let c = conditions();
     let mut profile = open(&root);
     assert!(kept(&mut profile, &c, Best::Lap, record(20_000), None));
-    let newer = r#"{"schema":3,"inconnu":true}"#;
+    let newer = r#"{"schema":4,"inconnu":true}"#;
     fs::write(revision(&root, 2), newer).unwrap();
 
     let answer = profile.submit(&c, Best::Lap, record(10_000), None);
-    assert!(matches!(answer, Err(ProfileError::Newer(3))), "{answer:?}");
+    assert!(matches!(answer, Err(ProfileError::Newer(4))), "{answer:?}");
     let (mut profile, notices) = Profile::open(&root, "pilote").unwrap();
     assert!(
         matches!(
             notices[..],
             [Notice::Unreadable {
-                why: ProfileError::Newer(3),
+                why: ProfileError::Newer(4),
                 ..
             }]
         ),
@@ -629,12 +646,52 @@ fn a_modified_drone_never_beats_an_older_ranked_time() {
     }
     // Le jeu d'avant ne connaît pas cette raison : il doit laisser la fiche, pas la croire abîmée.
     let written = fs::read_to_string(revision(&root, 2)).unwrap();
-    assert!(written.starts_with(r#"{"schema":2,"#), "{written}");
+    assert!(written.starts_with(r#"{"schema":3,"#), "{written}");
     assert_eq!(
         fs::read_to_string(revision(&root, 1)).unwrap(),
         BEFORE_PHYSICS
     );
     fs::remove_dir_all(root).unwrap();
+}
+
+/// Écrite le 28/12/2026 par le jeu d'avant la note du style et de l'ambiance, à ne jamais refaire.
+const BEFORE_LOOKS: &str = include_str!("fiche-v2-classee.json");
+
+/// Relue sans perte, puis réécrite au schéma d'aujourd'hui : tous ses autres records restent.
+#[test]
+fn an_older_sheet_keeps_all_its_records() {
+    for (name, text) in [("fiche-v1", BEFORE_PHYSICS), ("fiche-v2", BEFORE_LOOKS)] {
+        let root = with_sheet(name, text);
+        let c = conditions();
+        let (mut profile, notices) = Profile::open(&root, "pilote").unwrap();
+        assert!(
+            !notices.iter().any(|n| matches!(n, Notice::Damaged { .. })),
+            "{name} : {notices:?}"
+        );
+        let all = |p: &Profile| {
+            [
+                (Best::Lap, true),
+                (Best::ThreeLaps, true),
+                (Best::Lap, false),
+            ]
+            .map(|(what, ranked)| p.best(&c, what, ranked).cloned())
+        };
+        let before = all(&profile);
+        assert_eq!(before[0].as_ref().unwrap().ns, 20_000, "{name}");
+        assert_eq!(before[1].as_ref().unwrap().ns, 61_000, "{name}");
+        assert!(before[2].is_some(), "{name}");
+        let mut seen = record(50_000);
+        seen.labels.look = Some("evening".into());
+        assert!(kept(&mut profile, &c, Best::ThreeLaps, seen.clone(), None));
+        for p in [&profile, &open(&root)] {
+            let after = all(p);
+            assert_eq!([&after[0], &after[2]], [&before[0], &before[2]], "{name}");
+            assert_eq!(after[1].as_ref().unwrap().labels, seen.labels, "{name}");
+        }
+        let written = fs::read_to_string(revision(&root, 2)).unwrap();
+        assert!(written.starts_with(r#"{"schema":3,"#), "{written}");
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 /// Sceau correct, raison jamais vue : la fiche est mise de côté et signalée.
@@ -863,7 +920,7 @@ fn an_unreadable_sheet_stops_the_cleaning() {
     let (root, _) = after_a_crash("restes-illisibles");
     let mut before = names(&root);
     before.retain(|n| n != ".4321-7.part");
-    for text in ["abîmé", r#"{"schema":3}"#] {
+    for text in ["abîmé", r#"{"schema":4}"#] {
         fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
         fs::write(revision(&root, 2), text).unwrap();
         let (_, notices) = Profile::open(&root, "pilote").unwrap();

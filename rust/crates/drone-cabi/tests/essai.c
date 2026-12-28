@@ -39,7 +39,7 @@ _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
-_Static_assert(sizeof(DsContent) == 56, "DsContent");
+_Static_assert(sizeof(DsContent) == 72, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 
 static const DsApi *api;
@@ -301,8 +301,13 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[14].kind, "mode"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.4.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.5.0"));
+    /* Seul le bando propose des ambiances ; la première est celle par défaut. */
+    VERIFIER(un->look_count == (k == 4 ? 2 : 0));
   }
+
+  VERIFIER(!strcmp(v.contents[4].id, "etherfpv.base/bando"));
+  VERIFIER(!strcmp(v.contents[4].looks[0], "overcast") && !strcmp(v.contents[4].looks[1], "evening"));
 
   VERIFIER(api->create(NULL, &s) == DS_OK);
   VERIFIER(api->choose_vehicle(NULL, 0, c, "5inch-6s") == DS_ERROR_ARGUMENT);
@@ -472,6 +477,8 @@ static void modes(const char *base) {
   refuse_mode(api->open_profile(s, "", "essai"), DS_ERROR_ARGUMENT, "Chemin");
   refuse_mode(api->open_profile(s, "/tmp", NULL), DS_ERROR_ARGUMENT, "Profil");
   refuse_mode(api->open_profile(s, "/tmp", "../ailleurs"), DS_ERROR_FAILED, "ailleurs");
+  refuse_mode(api->note_view(s, NULL, "evening"), DS_ERROR_ARGUMENT, "Style");
+  refuse_mode(api->note_view(s, "manga", "un soir"), DS_ERROR_FAILED, "un soir");
   VERIFIER(api->unranked_reasons(0, raisons, sizeof raisons) == 0 && !raisons[0]);
   api->unranked_reasons(DS_UNRANKED_DAMAGE | DS_UNRANKED_WEATHER | DS_UNRANKED_PHYSICS, raisons, sizeof raisons);
   VERIFIER(!strcmp(raisons, "dégâts activés ; météo ; drone modifié ou non livré avec le jeu"));
@@ -776,8 +783,10 @@ static DsSeatState armer(const DsCatalog *c, char **a, const char *racine) {
   const uint64_t graine = 77;
   if (vent) VERIFIER(api->load_weather(s, c, "brise", &graine, 0.5) == DS_OK);
   if (racine) VERIFIER(api->open_profile(s, racine, "essai") == DS_OK);
+  VERIFIER(api->note_view(s, "manga", "evening") == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  VERIFIER(api->note_view(s, "manga", "evening") == DS_ERROR_STATE);
   VERIFIER(api->open_profile(s, "/tmp", "essai") == DS_ERROR_STATE);
   double debut = maintenant();
   do {
@@ -858,6 +867,10 @@ static void profil_rouvert(const char *base, char **a) {
   VERIFIER((uint64_t)(1e9 * temps_record + 0.5) == r[0].lap_ns);
   VERIFIER(r[0].flight == DS_FLIGHT_ASSISTED && r[0].device == DS_DEVICE_RADIO && r[0].ranked && r[0].has_ghost);
   VERIFIER(r[0].unix_s > 1700000000 && r[0].unix_s <= time(NULL));
+  /* Style et ambiance montrés, dans la fiche elle-même. */
+  char chercher[128];
+  snprintf(chercher, sizeof chercher, "grep -rqF '\"style\":\"manga\",\"look\":\"evening\"' '%s/profiles/essai/records'", racine);
+  VERIFIER(system(chercher) == 0);
   /* `calme` et aucune météo : le même vol. Autres choix : aucun record. */
   DsRecordQuery q = ALLER_RETOUR;
   q.weather = NULL;
@@ -973,7 +986,7 @@ int main(int argc, char **argv) {
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
   *(void **)&get = dlsym(lib, "ds_get_api");
-  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(10) && !get(0));
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(12) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
   char raisons[128];

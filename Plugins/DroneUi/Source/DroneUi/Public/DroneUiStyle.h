@@ -36,7 +36,7 @@ namespace DroneUiStyle
 
 	constexpr double HeadTop = 58;
 	constexpr double HomeTop = 248, HomeRow = 96, HomeWidth = 544;
-	constexpr double FlightTop = 192, FlightRow = 86, GoRow = 104, FlightWidth = 672, LabelWidth = 128;
+	constexpr double FlightTop = 192, FlightRow = 76, GoRow = 88, FlightWidth = 672, LabelWidth = 128;
 	/** Le menu s'élargit pour les grands textes, jusqu'ici. */
 	constexpr double MaxMenuWidth = 1020;
 	constexpr double PanelPadX = 26, PanelPadY = 12, PanelGap = 24;

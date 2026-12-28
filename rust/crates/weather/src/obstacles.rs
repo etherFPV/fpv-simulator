@@ -40,8 +40,8 @@ struct Cell {
     wind: [f32; 3],
     swirl: [f32; 3],
     walls: [Wall; 3],
-    /// Pièce sans ouverture : aucun vent, exactement. Ni mur, ni sol.
-    room: bool,
+    /// Pièce sans ouverture, ou mur d'une telle pièce : aucun vent, exactement.
+    closed: bool,
 }
 
 /// Vent pour 1 m/s à 10 m : il se multiplie par celui du scénario.
@@ -184,6 +184,7 @@ impl WindMap {
             })
             .collect();
         let winds = conserve(&grid, &wanted);
+        let closed = grid.closed();
         let cells = grid.cells().enumerate().map(|(n, at)| {
             let swirl = if grid.still[n] {
                 DVec3::ZERO
@@ -197,7 +198,7 @@ impl WindMap {
                 wind: winds[n].as_vec3().to_array(),
                 swirl: swirl.as_vec3().to_array(),
                 walls: grid.walls[n],
-                room: grid.still[n] && !grid.solid[n],
+                closed: closed[n],
             }
         });
         let cells = cells.collect();
@@ -249,14 +250,11 @@ impl WindMap {
                 usize::from(between[axis] >= place) << axis
             })
             .sum();
-        if self.cells[rank(own)].room {
-            return Some((DVec3::ZERO, DVec3::ZERO));
-        }
         // Part de la case suivante selon chaque axe. Un mur mince et plein entre deux airs la fait
         // passer d'un coup à 0 ou 1, mais seulement devant lui : cet effet s'éteint avant son bout,
         // et avant un mur placé ailleurs, sinon le vent sauterait dans l'air libre. Une couche
         // entre deux vents a donc au moins l'épaisseur d'une case.
-        let next: [f64; 3] = std::array::from_fn(|axis| {
+        let steps: [f64; 3] = std::array::from_fn(|axis| {
             let [one, two] = others(axis);
             // Loin du coin `c` selon cet axe : 1 au coin d'en face, 0 dès le dernier rayon qui a vu le
             // mur, à un tiers de case de ce coin.
@@ -278,8 +276,50 @@ impl WindMap {
                     }
                 }
             }
+            step
+        });
+        // Part du vent qui reste près d'une pièce fermée : 0 jusqu'à la dernière surface de son mur,
+        // puis de plus en plus jusqu'à la case suivante, ou tout de suite devant un mur plein.
+        // La place moyenne du mur ne suffit pas : elle peut tomber dans la pièce.
+        let kept = |c: usize| {
+            let past = |axis: usize| {
+                let up = c >> axis & 1 == 1;
+                let far = if up {
+                    1.0 - between[axis]
+                } else {
+                    between[axis]
+                };
+                let wall = wall(axis, c & !(1 << axis));
+                let [first, last] = wall.ends.map(|e| f64::from(e) / 255.0);
+                let end = match (first > last, up) {
+                    (true, _) => 0.5,
+                    (_, true) => 1.0 - first,
+                    (_, false) => last,
+                };
+                // Deux cases fermées se partagent au moins le chemin.
+                let shared = self.cells[rank(c ^ 1 << axis)].closed;
+                let end = if shared { end.max(0.5) } else { end };
+                if far <= end {
+                    return 0.0;
+                }
+                let rise = (far - end) / (1.0 - end);
+                let step = if wall.full && !shared {
+                    steps[axis]
+                } else {
+                    0.0
+                };
+                rise + step * (1.0 - rise)
+            };
+            (0..3).map(past).fold(0.0, f64::max)
+        };
+        let closed = (0..8).filter(|c| self.cells[rank(*c)].closed);
+        let kept = closed.map(kept).fold(1.0, f64::min);
+        if kept == 0.0 {
+            return Some((DVec3::ZERO, DVec3::ZERO));
+        }
+        let next: [f64; 3] = std::array::from_fn(|axis| {
             let beyond = (own >> axis & 1) as f64;
-            between[axis] + step * (beyond - between[axis])
+            between[axis] + steps[axis] * (beyond - between[axis])
         });
         let (mut wind, mut swirl) = (DVec3::ZERO, DVec3::ZERO);
         for c in 0..8 {
@@ -297,6 +337,6 @@ impl WindMap {
             let [x, y, z] = cell.swirl.map(f64::from);
             swirl += share * dvec3(x, y, z);
         }
-        Some((wind, swirl))
+        Some((kept * wind, kept * swirl))
     }
 }

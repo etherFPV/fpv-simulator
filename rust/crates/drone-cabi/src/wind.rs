@@ -97,3 +97,80 @@ pub fn sheltered_by_map(setup: Setup) -> Setup {
         ..setup
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{Sender, channel};
+    use weather::Scenario;
+
+    fn setup(seed: u64) -> Setup {
+        let text = include_str!("../../../../extensions/etherfpv.base/data/weather/venteux.toml");
+        Setup {
+            scenario: Scenario::from_toml(text).unwrap(),
+            seed,
+            shelter: 0.0,
+            ground_z_m: 0.0,
+        }
+    }
+
+    /// Calcul qui finit quand on le décide.
+    fn slow(wind: &mut Wind, seed: u64) -> Sender<()> {
+        let (end, ended) = channel();
+        wind.threads.push(std::thread::spawn(move || {
+            let _ = ended.recv();
+            Weather::new(setup(seed)).ok()
+        }));
+        end
+    }
+
+    /// Deux demandes : dans quelque ordre que les calculs finissent, la dernière gagne.
+    #[test]
+    fn only_the_last_computation_is_used() {
+        for old_first in [true, false] {
+            let mut wind = Wind::default();
+            wind.asked = Some(setup(2));
+            let (old, last) = (slow(&mut wind, 1), slow(&mut wind, 2));
+            if old_first {
+                old.send(()).unwrap();
+                while !wind.threads[0].is_finished() {
+                    std::thread::yield_now();
+                }
+                assert!(wind.poll().is_none(), "l'ancien calcul ne sert plus");
+            }
+            drop(last);
+            while !wind.threads.last().unwrap().is_finished() {
+                std::thread::yield_now();
+            }
+            assert_eq!(wind.poll().unwrap().setup().seed, 2);
+            // Le vent choisi ne change plus quand l'ancien calcul finit.
+            drop(old);
+            assert!(wind.poll().is_none());
+            assert_eq!(wind.wait().unwrap().setup().seed, 2);
+        }
+    }
+
+    /// Demandes en rafale, sans attendre : la dernière gagne, et aucun thread ne reste.
+    #[test]
+    fn a_burst_of_requests_keeps_the_last() {
+        let scene = Arc::new(Scene::default());
+        let mut wind = Wind::default();
+        for seed in 0..30 {
+            assert!(wind.ask(Some(setup(seed)), Some(&scene)).is_ok());
+        }
+        assert_eq!(wind.wait().unwrap().setup().seed, 29);
+        // Un calcul encore long au moment de fermer.
+        let held = scene.clone();
+        wind.threads.push(std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(held);
+            None
+        }));
+        drop(wind);
+        assert_eq!(
+            Arc::strong_count(&scene),
+            1,
+            "un calcul tient encore le décor"
+        );
+    }
+}

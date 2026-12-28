@@ -5,8 +5,9 @@ use crate::types::*;
 use content_id::ContentId;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent};
 use map_format::Package;
-use std::ffi::CString;
+use std::ffi::{CString, c_char};
 use std::path::Path;
+use std::ptr::null;
 use weather::Scenario;
 
 /// Extension visée par un identifiant sans « / ».
@@ -20,6 +21,8 @@ pub struct DsCatalog {
     contents: Vec<DsContent>,
     #[expect(dead_code, reason = "garde en vie les textes de `contents`")]
     texts: Vec<CString>,
+    #[expect(dead_code, reason = "garde en vie les listes de `contents`")]
+    looks: Vec<Vec<*const c_char>>,
 }
 
 impl DsCatalog {
@@ -34,8 +37,14 @@ impl DsCatalog {
             texts.push(text);
             Ok(start)
         };
+        let mut looks = vec![];
         let contents = catalog.entries().iter().map(|e| {
             let problem = catalog.problem(e);
+            let names = e.looks.iter().map(|l| text(l));
+            let names = names.collect::<Result<Vec<_>, Failure>>()?;
+            let (first, look_count) = (names.as_ptr(), names.len() as u32);
+            // La liste ne bouge pas quand `looks` grandit.
+            looks.push(names);
             Ok(DsContent {
                 id: text(e.id.as_str())?,
                 kind: text(e.kind)?,
@@ -49,6 +58,9 @@ impl DsCatalog {
                 },
                 problem: text(&problem.map_or(String::new(), |p| p.to_string()))?,
                 calibrated: u32::from(e.calibrated),
+                looks: if look_count == 0 { null() } else { first },
+                look_count,
+                reserved: 0,
             })
         });
         let contents = contents.collect::<Result<Vec<_>, Failure>>()?;
@@ -56,6 +68,7 @@ impl DsCatalog {
             catalog,
             contents,
             texts,
+            looks,
         })
     }
 

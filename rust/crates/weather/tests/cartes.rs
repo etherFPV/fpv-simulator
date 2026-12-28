@@ -1,4 +1,5 @@
 //! Le vent ne saute nulle part dans l'air des vraies cartes.
+use dscol::Scene;
 use glam::{DQuat, DVec3, dvec3};
 use map_core::{Document, Quality, build};
 use weather::{CELL_M, Scenario, WindMap};
@@ -6,13 +7,45 @@ use weather::{CELL_M, Scenario, WindMap};
 /// Écart entre deux lignes : pas un multiple des cases, pour les couper à toutes les places.
 const APART_M: f64 = 2.07;
 const STRIDE_M: f64 = 0.05;
-/// Reste connu : 0,42 m/s dans « Bando freestyle », à 5 cm d'un mur irrégulier, contre une poche
-/// d'air fermée large d'une case. Ailleurs, rien au-dessus de 0,02.
-const JUMP_MPS: f64 = 0.5;
+/// Ce que la turbulence ordinaire de la même météo change, en écart type, d'un bout à l'autre d'un
+/// 5 pouces : un saut plus petit s'y perd. Avec les échelles de Dryden, à 3 m du sol :
+/// 1,25 × 0,413 m/s × √(3 × 0,25 m / 3,05 m) = 0,25 [supposé : un tel saut ne se sent pas].
+const JUMP_MPS: f64 = 0.25;
+
+type Triangle = [DVec3; 3];
+
+const MAISON: &str = include_str!("../../../../maps/interieur/maison.json");
+
+/// Décor d'une carte, et ses triangles dans le monde.
+fn decor(json: &str) -> (Scene, Vec<Triangle>) {
+    let document = Document::from_json(json).unwrap();
+    let scene = build(&document, Quality::Final).unwrap().scene;
+    let mut walls = vec![];
+    for i in &scene.instances {
+        let mesh = &scene.meshes[i.mesh as usize];
+        let [w, x, y, z] = i.rotation_wxyz;
+        let turn = DQuat::from_xyzw(x, y, z, w).normalize();
+        let place = |v: u32| {
+            let local = DVec3::from_array(mesh.vertices[v as usize].map(f64::from));
+            DVec3::from_array(i.position) + turn * (local * i.scale)
+        };
+        walls.extend(mesh.triangles.iter().map(|t| t.map(place)));
+    }
+    (scene, walls)
+}
+
+fn windy(from_deg: f64) -> Scenario {
+    let weather = include_str!("../../../../extensions/etherfpv.base/data/weather/venteux.toml");
+    let scenario = Scenario::from_toml(weather).unwrap();
+    Scenario {
+        wind_from_deg: from_deg,
+        ..scenario
+    }
+}
 
 /// Surfaces traversées par un segment : nombre, et sorties moins entrées.
-fn crossed(walls: &[[DVec3; 3]], from: DVec3, way: DVec3) -> (i32, i32) {
-    let hit = |[a, b, c]: &[DVec3; 3]| -> i32 {
+fn crossed(walls: &[Triangle], from: DVec3, way: DVec3) -> (i32, i32) {
+    let hit = |[a, b, c]: &Triangle| -> i32 {
         let (u, v) = (*b - *a, *c - *a);
         let h = way.cross(v);
         let det = u.dot(h);
@@ -34,30 +67,16 @@ fn crossed(walls: &[[DVec3; 3]], from: DVec3, way: DVec3) -> (i32, i32) {
 }
 
 /// Cherche les sauts tous les deux mètres environ, dans les trois sens. Rend le pire et sa place.
-fn worst(json: &str) -> (f64, DVec3) {
-    let document = Document::from_json(json).unwrap();
-    let scene = build(&document, Quality::Final).unwrap().scene;
-    let weather = include_str!("../../../../extensions/etherfpv.base/data/weather/venteux.toml");
-    let scenario = Scenario::from_toml(weather).unwrap();
-    let map = WindMap::new(&scene, &scenario, 0.0, CELL_M).unwrap();
+fn worst(scene: &Scene, walls: &[Triangle], from_deg: f64) -> (f64, DVec3) {
+    let scenario = windy(from_deg);
+    let map = WindMap::new(scene, &scenario, 0.0, CELL_M).unwrap();
     let map = map.expect("des obstacles");
-    let mut walls = vec![];
-    for i in &scene.instances {
-        let mesh = &scene.meshes[i.mesh as usize];
-        let [w, x, y, z] = i.rotation_wxyz;
-        let turn = DQuat::from_xyzw(x, y, z, w).normalize();
-        let place = |v: u32| {
-            let local = DVec3::from_array(mesh.vertices[v as usize].map(f64::from));
-            DVec3::from_array(i.position) + turn * (local * i.scale)
-        };
-        walls.extend(mesh.triangles.iter().map(|t| t.map(place)));
-    }
     // Un drone n'est ni dans un mur, ni au-delà du bout du terrain, et peut toucher une surface.
     let up = dvec3(1.3, 0.7, 200.0);
     let flown = |p: DVec3, way: DVec3| {
-        crossed(&walls, p - 0.025 * way, 0.05 * way).0 == 0
-            && crossed(&walls, p, up).1 <= 0
-            && crossed(&walls, p, -up).0 > 0
+        crossed(walls, p - 0.025 * way, 0.05 * way).0 == 0
+            && crossed(walls, p, up).1 <= 0
+            && crossed(walls, p, -up).0 > 0
     };
     let [low, high] = scene.footprint().unwrap();
     let low = [low[0], low[1], -1.0];
@@ -119,13 +138,55 @@ fn the_wind_never_jumps_on_the_maps() {
             "boucle-du-club",
             include_str!("../../../../maps/foret/boucle-du-club.json"),
         ),
-        (
-            "maison",
-            include_str!("../../../../maps/interieur/maison.json"),
-        ),
+        ("maison", MAISON),
     ] {
-        let (jump, at) = worst(json);
-        println!("{name} : pire saut {jump:.2} m/s en {at:.2}");
-        assert!(jump < JUMP_MPS, "{name} : {jump:.2} m/s en {at:.2}");
+        let (scene, walls) = decor(json);
+        let found = std::thread::scope(|s| {
+            let sweep = |from| (from, worst(&scene, &walls, from));
+            let all = [240.0, 85.0, 310.0].map(|from| s.spawn(move || sweep(from)));
+            all.map(|t| t.join().unwrap())
+        });
+        for (from, (jump, at)) in found {
+            println!("{name}, {from}° : pire saut {jump:.2} m/s en {at:.2}");
+        }
+        let (from, (jump, at)) = found
+            .into_iter()
+            .max_by(|a, b| a.1.0.total_cmp(&b.1.0))
+            .unwrap();
+        assert!(
+            jump < JUMP_MPS,
+            "{name}, {from}° : {jump:.2} m/s en {at:.2}"
+        );
+    }
+}
+
+/// Fenêtres vitrées : le vent n'entre nulle part, d'où qu'il vienne.
+#[test]
+fn no_wind_enters_the_closed_house() {
+    let (scene, walls) = decor(MAISON);
+    let up = dvec3(0.013, 0.007, 30.0);
+    // Entre les murs, du sol au plafond, hors des meubles et des cloisons.
+    let steps = |low: f64, high: f64| {
+        let count = ((high - low) / 0.19) as u32;
+        (0..=count).map(move |n| low + (high - low) * f64::from(n) / f64::from(count))
+    };
+    let mut inside = vec![];
+    for x in steps(0.27, 11.73) {
+        for (y, z) in steps(0.27, 8.33).flat_map(|y| steps(0.12, 2.68).map(move |z| (y, z))) {
+            let p = dvec3(x, y, z);
+            let (roofs, solid) = crossed(&walls, p, up);
+            if roofs > 0 && solid == 0 {
+                inside.push(p);
+            }
+        }
+    }
+    assert!(inside.len() > 10_000, "{}", inside.len());
+    for from in (0..360).step_by(15) {
+        let map = WindMap::new(&scene, &windy(f64::from(from)), 0.0, CELL_M).unwrap();
+        let map = map.expect("des obstacles");
+        for p in &inside {
+            let wind = map.at(*p);
+            assert_eq!(wind, Some((DVec3::ZERO, DVec3::ZERO)), "{from}° {p:.2}");
+        }
     }
 }
