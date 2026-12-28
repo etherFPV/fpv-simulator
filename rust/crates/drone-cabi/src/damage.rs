@@ -10,6 +10,16 @@ const ROTORS: [(&str, &str); 4] = [
     ("avant gauche", "front left"),
 ];
 
+/// Au-delà, Betaflight refuse d'armer : son réglage `small_angle`, 25° par défaut (page
+/// « Arming Sequence & Safety » de sa documentation). Un autre réglage du joueur n'est pas lu.
+pub const SMALL_ANGLE: f64 = 25.0 * std::f64::consts::PI / 180.0;
+
+/// Le drone est tombé et ne repartira pas ainsi : posé, arrêté, désarmé, trop penché. En vol,
+/// une inclinaison de 25° est ordinaire et ne dit rien.
+pub fn lying(tilt: f64, still: bool, armed: bool) -> bool {
+    still && !armed && tilt > SMALL_ANGLE
+}
+
 /// Toutes les causes à la fois : un dégât n'en cache pas un autre. Vide si le drone est intact
 /// et à l'endroit.
 pub fn state(d: &DsDamage) -> Text {
@@ -109,10 +119,11 @@ pub fn state(d: &DsDamage) -> Text {
         }
         all
     };
+    // Le geste d'abord : si la liste est longue, c'est elle qui est coupée.
     let join = |list: String, act: &str| match (list.is_empty(), act.is_empty()) {
         (true, _) => act.to_string(),
         (false, true) => format!("{list}."),
-        (false, false) => format!("{list}. {act}"),
+        (false, false) => format!("{act} {list}."),
     };
     Text {
         fr: join(list(|c| &c.0), fr),
@@ -145,35 +156,48 @@ mod tests {
         assert_eq!((t.fr.as_str(), t.en.as_str()), ("", ""));
     }
 
-    /// Chaque dégât est dit, le plus grave d'abord, puis un seul geste.
+    /// En vol, penché à 60° ou sur le dos en pleine figure : rien à dire.
     #[test]
-    fn every_damage_is_told_then_one_thing_to_do() {
+    fn a_flying_drone_is_never_told_it_lies_on_the_ground() {
+        let steep = 60f64.to_radians();
+        assert!(lying(steep, true, false));
+        assert!(!lying(steep, false, false), "en mouvement");
+        assert!(!lying(steep, true, true), "armé");
+        assert!(!lying(20f64.to_radians(), true, false));
+        assert!(!lying(std::f64::consts::PI, false, true));
+    }
+
+    /// Le geste d'abord, puis chaque dégât, le plus grave en premier.
+    #[test]
+    fn one_thing_to_do_then_every_damage() {
         let mut d = intact();
         d.blade_missing[1][0] = 0.2;
         d.arm[2] = 0.5;
         let t = state(&d);
         assert_eq!(
             t.fr,
-            "Hélice avant droite ébréchée, bras arrière gauche fendu. Il peut repartir, mais il \
-             vole moins bien."
+            "Il peut repartir, mais il vole moins bien. Hélice avant droite ébréchée, bras \
+             arrière gauche fendu."
         );
         assert_eq!(
             t.en,
-            "Front right propeller chipped, rear left arm cracked. It can fly again, but not as \
-             well."
+            "It can fly again, but not as well. Front right propeller chipped, rear left arm \
+             cracked."
         );
         (d.strap, d.verdict, d.overturned) = (1.0, DS_VERDICT_FIELD, 1);
         let t = state(&d);
         assert_eq!(
             t.fr,
-            "Batterie éjectée, hélice avant droite ébréchée, bras arrière gauche fendu. \
-             Désarmer, retourner le drone, puis réparer sur place."
+            "Désarmer, retourner le drone, puis réparer sur place. Batterie éjectée, hélice \
+             avant droite ébréchée, bras arrière gauche fendu."
         );
         (d.motor[0], d.verdict) = (1.0, DS_VERDICT_GROUNDED);
         let t = state(&d);
-        assert!(t.fr.starts_with("Moteur arrière droite bloqué, batterie éjectée, "));
-        assert!(t.fr.ends_with("Ce drone ne revolera pas : recommencer."));
-        assert!(t.en.ends_with("This drone will not fly again: restart."));
+        assert!(t.fr.starts_with(
+            "Ce drone ne revolera pas : recommencer. Moteur arrière droite bloqué, batterie \
+             éjectée, "
+        ));
+        assert!(t.en.starts_with("This drone will not fly again: restart. Rear right motor"));
     }
 
     /// Sur le dos sans dégât : la cause est le refus de Betaflight.
@@ -188,21 +212,27 @@ mod tests {
         );
         d.blade_missing[3] = [1.0, 1.0, 1.0, 0.0];
         d.verdict = DS_VERDICT_FIELD;
-        assert!(
-            state(&d)
-                .en
-                .starts_with("Front left propeller has no blade left. Disarm, turn")
-        );
+        let en = state(&d).en;
+        assert!(en.starts_with("Disarm, turn the drone over, then repair on site. Front left"));
     }
 
-    /// Le pire cas tient dans le texte rendu au jeu.
+    /// Tout est abîmé : le texte dépasse la place. Le geste reste entier, la liste est coupée
+    /// entre deux caractères.
     #[test]
-    fn the_longest_state_is_cut_cleanly() {
+    fn the_longest_state_keeps_what_to_do() {
         let mut d = intact();
-        (d.motor, d.arm, d.frame, d.cells) = ([0.5; 4], [0.5; 4], 0.5, 0.5);
+        (d.motor, d.arm, d.frame, d.cells, d.strap) = ([0.5; 4], [0.5; 4], 0.5, 0.5, 0.5);
         d.blade_missing = [[0.5; 4]; 4];
-        let t = crate::session::both(&state(&d));
-        assert!(std::str::from_utf8(&t.fr[..255]).is_ok() || t.fr[255] == 0);
-        assert_eq!(t.fr[255], 0);
+        d.overturned = 1;
+        let whole = state(&d);
+        assert!(whole.fr.len() > 300, "{} octets", whole.fr.len());
+        let t = crate::session::both(&whole);
+        let fr = "Trop penché : Betaflight refuse d'armer. Désarmer, puis retourner le drone.";
+        let en = "Tilted too far: Betaflight refuses to arm. Disarm, then turn the drone over.";
+        for (cut, act) in [(&t.fr[..], fr), (&t.en[..], en)] {
+            let end = cut.iter().position(|b| *b == 0).expect("zéro final");
+            let said = std::str::from_utf8(&cut[..end]).expect("caractère coupé");
+            assert!(end >= 250 && said.starts_with(act), "{said}");
+        }
     }
 }

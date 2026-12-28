@@ -49,19 +49,28 @@ impl Flight {
         world: World,
         game: Option<GameSetup>,
     ) -> Self {
+        Self::start_of("5inch-6s", name, arm_line, wind, damage, world, game)
+    }
+
+    /// Avec un autre drone livré que le 5 pouces.
+    fn start_of(
+        drone: &str,
+        name: &str,
+        arm_line: &str,
+        wind: DVec3,
+        damage: Level,
+        world: World,
+        game: Option<GameSetup>,
+    ) -> Self {
+        let folder = format!("extensions/etherfpv.base/data/drones/{drone}");
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let workdir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&workdir);
         std::fs::create_dir_all(&workdir).unwrap();
-        let settings = std::fs::read_to_string(
-            root.join("extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt"),
-        );
+        let settings = std::fs::read_to_string(root.join(&folder).join("betaflight.txt"));
         let settings = settings.unwrap();
         assert!(settings.contains(ARM_LINE));
-        let drone = std::fs::read_to_string(
-            root.join("extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"),
-        )
-        .unwrap();
+        let drone = std::fs::read_to_string(root.join(&folder).join("physics.toml")).unwrap();
         let rc = Arc::new(Mutex::new(Some(sticks(4, 1000, 1000))));
         let source = rc.clone();
         let session = Session::start_in(
@@ -405,7 +414,15 @@ fn mean(samples: &[Sample], from: f64, to: f64, of: impl Fn(&Sample) -> f64) -> 
 #[test]
 #[ignore = "vrai Betaflight"]
 fn an_armed_betaflight_never_commands_zero() {
-    let mut f = Flight::start_with("ralenti", ARM_LINE, DVec3::ZERO, Level::Off);
+    for drone in ["5inch-6s", "whoop-65-1s", "reference-5inch-6s"] {
+        idle_of(drone);
+    }
+}
+
+fn idle_of(drone: &str) {
+    let name = format!("ralenti-{drone}");
+    let world = World::flat(0.0);
+    let mut f = Flight::start_of(drone, &name, ARM_LINE, DVec3::ZERO, Level::Off, world, None);
     assert!(f.wait(20.0, |s, _| s.fc.seq > 0 && s.fc.blocks.is_empty()));
     f.set(Some(sticks(4, 2000, 1000)));
     assert!(f.wait(3.0, |s, _| s.fc.armed));
@@ -430,7 +447,7 @@ fn an_armed_betaflight_never_commands_zero() {
     f.set(Some(sticks(4, 2000, 1000)));
     let cut = lowest(&mut f, 0.8);
     println!(
-        "RALENTI armé : au sol {ground:.4}, en montée {climb:.4}, gaz coupés en l'air {cut:.4}"
+        "RALENTI {drone} armé : au sol {ground:.4}, en montée {climb:.4}, gaz coupés en l'air {cut:.4}"
     );
     assert!(ground > 0.02 && climb > 0.02 && cut > 0.02);
     // Désarmé en l'air : commande nulle, hélices en roue libre.
@@ -440,13 +457,18 @@ fn an_armed_betaflight_never_commands_zero() {
     let free = f.record(0.7);
     let at = |t: f64| free.iter().find(|s| s.t >= t).unwrap().omega[0];
     println!(
-        "RALENTI désarmé : {:.0} rad/s, puis {:.0} à 0,05 s, {:.0} à 0,25 s, {:.0} à 0,6 s",
+        "RALENTI {drone} désarmé : {:.0} rad/s, puis {:.0} à 0,05 s, {:.0} à 0,25 s, {:.0} à 0,6 s",
         before[0],
         at(0.05),
         at(0.25),
         at(0.6)
     );
-    assert!(at(0.05) > 0.5 * before[0] && at(0.6) < 0.1 * before[0]);
+    // Roue libre, pas un freinage : l'ancien frein arrêtait l'hélice du 5 pouces en 0,05 s. Une
+    // petite hélice s'arrête d'elle-même bien plus vite : seule sa fin est contrôlée.
+    assert!(at(0.6) < 0.1 * before[0]);
+    if drone == "5inch-6s" {
+        assert!(at(0.05) > 0.5 * before[0]);
+    }
 }
 
 /// Stationnaire, puis une hélice entière part. Betaflight n'en sait rien : il garde ses trois
@@ -981,6 +1003,17 @@ fn break_in_hover(name: &str, part: Part, rotor: u8) {
     let fastest = air.iter().map(|s| s.rate.length()).fold(0.0, f64::max);
     let tilt = air.iter().map(|s| s.tilt).fold(0.0, f64::max);
     let at = |t: f64| fall.iter().find(|s| s.t >= t).unwrap();
+    let yaw_at = |t: f64| at(t).rate.z;
+    println!(
+        "REPRISE {name}, lacet : {:.2} rad/s à 5 ms, {:.2} à 20 ms, {:.2} à 50 ms, {:.2} à 0,1 s, \
+         {:.2} à 0,3 s, {:.2} à 1 s",
+        yaw_at(0.005),
+        yaw_at(0.02),
+        yaw_at(0.05),
+        yaw_at(0.1),
+        yaw_at(0.3),
+        yaw_at(1.0)
+    );
     let s = *f.session.snapshot();
     println!(
         "REPRISE {name}, gaz {gas} µs : lacet {kick:.2} rad/s à 0,1 s, {yaw:.1} en moyenne ; rotation max \

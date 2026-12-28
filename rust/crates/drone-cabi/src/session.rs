@@ -1,5 +1,6 @@
 //! La session vue par l'appelant : préparation, vol, événements.
 use crate::catalog::{self, DsCatalog, World as OtherWorld};
+use crate::damage::{self, SMALL_ANGLE};
 use crate::game::{Aim, Board, describe};
 use crate::input::Input;
 use crate::race::{Choice, Rivals, Wind};
@@ -26,10 +27,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use weather::{Fall, Planet, Scenario, Setup, Weather};
-
-/// Au-delà, Betaflight refuse d'armer : son réglage `small_angle`, 25° par défaut (page
-/// « Arming Sequence & Safety » de sa documentation). Un autre réglage du joueur n'est pas lu.
-const SMALL_ANGLE: f64 = 25.0 * std::f64::consts::PI / 180.0;
 
 pub enum Failure {
     Argument(&'static str),
@@ -875,33 +872,43 @@ impl DsSession {
         self.order(|f| f.repair())
     }
 
+    /// Hors du vol libre, un drone abîmé se remplace au départ : pas de réparation en course,
+    /// en leçon ni en duel.
     pub fn mend(&mut self) -> Result<(), Failure> {
         self.at_rest()?;
+        self.free_flight("Réparer sur place : en vol libre seulement")?;
         self.order(|f| f.mend())
     }
 
     /// Le pilote va retourner son drone : en vol libre seulement, où rien n'est chronométré.
     pub fn upright(&mut self) -> Result<(), Failure> {
         self.at_rest()?;
+        self.free_flight("Retourner le drone : en vol libre seulement")?;
         let now = self.flight()?.snapshot();
-        let free = now
-            .game
-            .is_none_or(|g| g.kind == Kind::Free && g.lesson.is_none() && g.chase.is_none());
-        if !free {
-            return Err(Failure::State(
-                "Retourner le drone : en vol libre seulement",
-            ));
-        }
         if now.tilt <= SMALL_ANGLE {
             return Err(Failure::Failed("Le drone est déjà à l'endroit".into()));
         }
         self.order(|f| f.upright())
     }
 
+    /// Vol libre : ni chronomètre, ni leçon, ni adversaire.
+    fn free_flight(&mut self, why: &'static str) -> Result<(), Failure> {
+        let game = self.flight()?.snapshot().game;
+        let free =
+            game.is_none_or(|g| g.kind == Kind::Free && g.lesson.is_none() && g.chase.is_none());
+        if free {
+            Ok(())
+        } else {
+            Err(Failure::State(why))
+        }
+    }
+
     /// Désarmé et immobile : le pilote peut s'approcher du drone.
     fn at_rest(&mut self) -> Result<(), Failure> {
         let now = self.flight()?.snapshot();
-        let refused = if now.maybe_armed {
+        let refused = if now.phase != Phase::Flying {
+            DamageRefused::Paused
+        } else if now.maybe_armed {
             DamageRefused::Armed
         } else if !now.still {
             DamageRefused::Moving
@@ -933,7 +940,7 @@ impl DsSession {
                 Verdict::Field => DS_VERDICT_FIELD,
                 Verdict::Grounded => DS_VERDICT_GROUNDED,
             },
-            overturned: (v.tilt > SMALL_ANGLE).into(),
+            overturned: damage::lying(v.tilt, v.still, v.fc.armed).into(),
         })
     }
 

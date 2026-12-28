@@ -90,7 +90,9 @@ impl RotorFault {
 ///
 /// L'obstacle est immobile : il arrête au plus la pale par rapport à lui, jamais il ne la
 /// renvoie. Une pale lente dont le moyeu recule plus vite qu'elle n'avance ne reçoit donc rien,
-/// et l'énergie totale ne monte jamais.
+/// et l'énergie totale ne monte jamais. C'est exact dans la convention du noyau, où le régime
+/// d'un rotor est compté dans le monde ; compté par rapport au châssis, le bilan diffère de
+/// `J·Ω·Δw_z`, 2 mJ au plus pour un lacet de 30 rad/s.
 pub fn brake_rotor(s: &mut State, p: &DroneParams, rotor: usize, energy: f64, point: DVec3) -> f64 {
     let r = &p.rotors[rotor];
     let hub = DVec3::from_array(r.pos_m);

@@ -313,13 +313,13 @@ pub const DS_UNRANKED_MODE: u32 = 64;
 /// Drone modifié, ou non livré avec le jeu.
 pub const DS_UNRANKED_PHYSICS: u32 = 128;
 
-/// Les chocs n'abîment rien.
 /// Intact ou diminué : le drone peut repartir tel quel.
 pub const DS_VERDICT_FIT: u32 = 0;
 /// Hélice sans pale ou batterie éjectée : `mend` suffit.
 pub const DS_VERDICT_FIELD: u32 = 1;
 /// Bras rompu, moteur bloqué, châssis cassé ou batterie détruite : il ne revolera pas.
 pub const DS_VERDICT_GROUNDED: u32 = 2;
+/// Les chocs n'abîment rien.
 pub const DS_DAMAGE_OFF: u32 = 0;
 /// Hélices seulement, et toujours de quoi rentrer.
 pub const DS_DAMAGE_SIMPLIFIED: u32 = 1;
@@ -594,7 +594,8 @@ pub struct DsDamage {
     pub strap: f64,
     /// `DS_VERDICT_*`.
     pub verdict: u32,
-    /// 1 : penché de plus de 25°, où Betaflight refuse d'armer avec son réglage par défaut.
+    /// 1 : posé, arrêté, désarmé et penché de plus de 25°, où Betaflight refuse d'armer avec
+    /// son réglage par défaut. Jamais en vol.
     pub overturned: u32,
 }
 

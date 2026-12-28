@@ -144,14 +144,16 @@ pub struct DsApi {
     pub repair: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
     pub get_damage: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32,
     /// Réparation de terrain, sur place : hélices changées, batterie remise si elle n'est pas
-    /// détruite. Le reste garde ses dégâts, la charge ne change pas. Mêmes refus que `repair`.
+    /// détruite. Le reste garde ses dégâts, la charge ne change pas. Mêmes refus que `repair`,
+    /// et en pause. Vol libre seulement : `DS_ERROR_STATE` en course, en leçon et en duel.
     pub mend: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
     /// Le pilote va retourner son drone à la main : remis à plat sur place, mêmes dégâts, même
     /// batterie. Une aide du jeu, pas le mode tortue de Betaflight. Vol libre seulement ; refusé
-    /// si l'interrupteur est levé, si le drone bouge ou s'il n'est pas penché. Sans la place de
-    /// le poser, il revient au départ : `DS_GAME_NO_ROOM`.
+    /// en pause, si l'interrupteur est levé, si le drone bouge ou s'il n'est pas penché. Posé à
+    /// côté, à un mètre au plus, s'il n'a pas la place là où il est ; sinon rien ne bouge et
+    /// un événement de refus le dit : revenir au départ reste le choix du joueur.
     pub upright: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
-    /// État du drone à montrer tant qu'il dure : toutes les causes, puis le geste utile. Vide
+    /// État du drone à montrer tant qu'il dure : le geste utile, puis toutes les causes. Vide
     /// si le drone est intact et à l'endroit.
     pub get_damage_text:
         unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsText) -> i32,

@@ -960,7 +960,10 @@ impl Damage {
                 w.lean[rotor] * (CRACKED_ARM_RAD * w.arms[rotor])
             },
             seized: w.motors[rotor] >= 1.0,
-            cut: w.frame >= 1.0 || w.cells >= 1.0 || w.strap >= 1.0,
+            // Bras rompu : les trois fils du moteur, qui courent le long du bras, partent avec lui
+            // [Supposé]. L'autre lecture, un moteur resté branché qui tourne à vide, donnait
+            // 4 900 rad/s à une hélice pourtant encore en place.
+            cut: broken || w.frame >= 1.0 || w.cells >= 1.0 || w.strap >= 1.0,
         }
     }
 

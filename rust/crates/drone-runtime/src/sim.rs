@@ -32,6 +32,10 @@ const STILL_MPS: f64 = 0.05;
 const STILL_RAD_S: f64 = 0.5;
 /// Jeu sous le drone cherché pour le remettre à l'endroit : un sol penché de 20° passe encore.
 const ROOM_M: f64 = 0.005;
+/// Jusqu'où le pilote pose son drone quand il n'y a pas la place là où il est tombé [Supposé :
+/// un pas].
+const NEAR_M: f64 = 1.0;
+const NEAR_STEPS: [f64; 4] = [0.25, 0.5, 0.75, NEAR_M];
 const LEVEL_RAD: f64 = 3.0 * std::f64::consts::PI / 180.0;
 
 /// Point de départ : drone posé à plat.
@@ -173,6 +177,10 @@ pub enum DamageRefused {
     Moving,
     /// Le fichier du drone ne décrit pas sa solidité.
     Undescribed,
+    /// En pause, ou drone en cours de remise en place.
+    Paused,
+    /// Nulle part où poser le drone à plat à un mètre à la ronde.
+    NoRoom,
 }
 
 impl fmt::Display for DamageRefused {
@@ -181,6 +189,10 @@ impl fmt::Display for DamageRefused {
             Self::Armed => "Désarmez le drone avant de changer ou de réparer ses dégâts",
             Self::Moving => "Le drone doit être immobile pour être réparé",
             Self::Undescribed => "Ce drone n'a pas de données de solidité : dégâts impossibles",
+            Self::Paused => "Le vol est en pause : reprendre d'abord",
+            Self::NoRoom => {
+                "Pas la place de poser le drone ici : « Recommencer » le ramène au départ"
+            }
         })
     }
 }
@@ -595,7 +607,23 @@ impl Sim {
         true
     }
 
-    /// Sol sous le drone, s'il peut s'y poser à plat sans rien toucher d'autre.
+    /// Pourquoi le drone ne peut pas être retourné maintenant. `None` : [`Sim::upright`] réussira.
+    pub fn upright_refusal(&self) -> Option<DamageRefused> {
+        if self.phase != Phase::Flying {
+            Some(DamageRefused::Paused)
+        } else if self.maybe_armed() {
+            Some(DamageRefused::Armed)
+        } else if !self.is_still() {
+            Some(DamageRefused::Moving)
+        } else if self.room().is_none() {
+            Some(DamageRefused::NoRoom)
+        } else {
+            None
+        }
+    }
+
+    /// Où poser le drone à plat sans rien toucher : sous lui d'abord, sinon à côté, à un mètre
+    /// au plus, comme le pilote qui le ramasse. Jamais derrière un obstacle.
     fn room(&self) -> Option<Pose> {
         if self.phase != Phase::Flying || self.maybe_armed() || !self.is_still() {
             return None;
@@ -603,15 +631,29 @@ impl Sim {
         let points = contact_points(&self.worn).map(DVec3::length);
         let radius = points.fold(0.0, f64::max);
         let (world, center) = (&self.config.world, self.state.position);
-        let down = world.ray(center, center - DVec3::Z * (radius + ROOM_M))?;
-        let ground = center - DVec3::Z * down;
-        // La sphère du drone, posée là : large, donc prudente.
-        let sphere = ground + DVec3::Z * (radius + ROOM_M);
         let ahead = self.state.attitude * DVec3::X;
-        world.is_clear(sphere, radius).then(|| Pose {
-            ground,
-            yaw: ahead.y.atan2(ahead.x),
-        })
+        let yaw = ahead.y.atan2(ahead.x);
+        // Vu du centre du drone : ni à travers un mur, ni au-dessus d'une étagère.
+        let spot = |aside: DVec3| {
+            let from = center + aside;
+            if aside != DVec3::ZERO && world.ray(center, from).is_some() {
+                return None;
+            }
+            let down = world.ray(from, from - DVec3::Z * (radius + ROOM_M))?;
+            let ground = from - DVec3::Z * down;
+            // La sphère du drone, posée là : large, donc prudente.
+            let sphere = ground + DVec3::Z * (radius + ROOM_M);
+            world
+                .is_clear(sphere, radius)
+                .then_some(Pose { ground, yaw })
+        };
+        let around = NEAR_STEPS.iter().flat_map(|far| {
+            (0..8).map(move |k| {
+                let turn = yaw + std::f64::consts::FRAC_PI_4 * f64::from(k);
+                DVec3::new(turn.cos(), turn.sin(), 0.0) * *far
+            })
+        });
+        std::iter::once(DVec3::ZERO).chain(around).find_map(spot)
     }
 
     /// Montre à Betaflight la rotation vers cet état, puis attend son estimation.

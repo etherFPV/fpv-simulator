@@ -382,3 +382,29 @@ fn a_still_obstacle_never_gives_energy_through_a_blade() {
         }
     }
 }
+
+/// Même règle quand le drone tourne sur lui-même, dans un sens puis dans l'autre : le lacet
+/// déplace le moyeu, et l'obstacle ne doit toujours rien donner.
+#[test]
+fn a_still_obstacle_gives_nothing_to_a_yawing_drone() {
+    let p = params();
+    for yaw in [-30.0, -5.0, 5.0, 30.0] {
+        for (spin, asked) in [(20.0, 10.0), (300.0, 0.2), (HOVER, 0.8), (HOVER, 50.0)] {
+            for rotor in 0..4 {
+                let r = &p.rotors[rotor];
+                let lever = DVec3::new(0.6, 0.8, 0.0) * 0.0635;
+                let point = DVec3::from_array(r.pos_m) + lever;
+                let mut s = State::new(&p, DVec3::Z * 5.0, DQuat::IDENTITY);
+                s.omega = [spin; 4];
+                s.set_omega_body(&p, DVec3::new(0.3, -0.2, yaw));
+                let before = total_energy(&s, &p);
+                let taken = brake_rotor(&mut s, &p, rotor, asked, point);
+                let after = total_energy(&s, &p);
+                assert!(
+                    after <= before + 1e-12 && taken >= 0.0,
+                    "rotor {rotor}, {spin} rad/s, lacet {yaw} rad/s : {before} → {after} J"
+                );
+            }
+        }
+    }
+}

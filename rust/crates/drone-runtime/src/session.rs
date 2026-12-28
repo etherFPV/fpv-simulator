@@ -697,6 +697,7 @@ impl Worker {
             let mut relaunch = false;
             while let Ok(c) = self.commands.pop() {
                 match c {
+                    Command::Sim(SimCommand::Upright) => self.turn_over(),
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => relaunch = true,
@@ -845,6 +846,15 @@ impl Worker {
         self.tell(events);
     }
 
+    /// Le joueur demande à retourner son drone. Refusé, rien ne bouge et il sait pourquoi :
+    /// revenir au départ reste son choix.
+    fn turn_over(&mut self) {
+        match self.sim.upright_refusal() {
+            Some(why) => self.emit(EventKind::Refused(why)),
+            None => self.obey(SimCommand::Upright),
+        }
+    }
+
     fn tell(&mut self, events: Events) {
         for e in events {
             self.emit(EventKind::Game(e));
@@ -892,6 +902,8 @@ impl Worker {
                 match c {
                     // Le joueur ne revient pas au départ de lui-même : Betaflight n'est plus là.
                     Command::Sim(SimCommand::Reset) => self.obey(SimCommand::Restarted),
+                    // Betaflight n'est plus là : personne à qui montrer le drone retourné.
+                    Command::Sim(SimCommand::Upright) => {}
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => return true,

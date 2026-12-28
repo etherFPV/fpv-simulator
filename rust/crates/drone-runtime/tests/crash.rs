@@ -69,8 +69,10 @@ fn lose_propeller(sim: &mut Sim, rotor: usize) {
     (0..3).for_each(|blade| sim.wear_blade(rotor, blade, 1.0));
 }
 
-/// Énergie du drone, rotors compris. Un rotor tourne à `spin·Ω + w.z` vu du monde : le terme
-/// croisé `J·spin·Ω·w.z` compte dès que les quatre régimes ne se compensent plus.
+/// Énergie du drone, rotors compris. Convention du noyau : le régime d'un rotor est compté dans
+/// le monde, le moment cinétique total vaut `I·w + Σ J·spin·Ω`, donc sans terme croisé entre le
+/// lacet et les régimes [Simplification : un vrai moteur tourne par rapport au châssis, écart de
+/// `w.z/Ω`, 3 % à 30 rad/s de lacet].
 fn energy(sim: &Sim) -> f64 {
     let (s, p) = (sim.state(), sim.worn());
     let w = s.omega_body(p);
@@ -78,9 +80,7 @@ fn energy(sim: &Sim) -> f64 {
     let rotors = p.rotors.iter().zip(&s.omega);
     p.body.mass_kg * (0.5 * s.velocity.length_squared() + G * s.position.z)
         + 0.5 * w.dot(i * w)
-        + rotors
-            .map(|(r, o)| r.j_kg_m2 * o * (0.5 * o + r.spin * w.z))
-            .sum::<f64>()
+        + rotors.map(|(r, o)| 0.5 * r.j_kg_m2 * o * o).sum::<f64>()
         + energie::unbalance_energy(sim, DVec3::ZERO)
 }
 
@@ -518,4 +518,206 @@ fn a_wall_takes_the_blades_one_after_the_other() {
     assert!(seen[4].2 && seen[5].2, "{seen:?}");
     // Jamais moins de dégâts aux pales quand le choc est plus fort, jusqu'à 10 m/s.
     assert!(seen[..4].windows(2).all(|w| w[0].1 <= w[1].1), "{seen:?}");
+}
+
+/// Bras rompu : les fils du moteur partent avec lui [Supposé]. Plus de courant dans ce moteur,
+/// qui ralentit au lieu de s'emballer à vide, et la batterie ne paie que les trois autres.
+#[test]
+fn a_broken_arm_takes_the_motor_wires_with_it() {
+    let fly = |broken: bool| {
+        let mut sim = sim(Level::Realistic, Environment::default());
+        let mut s = State::new(sim.params(), DVec3::Z * 50.0, DQuat::IDENTITY);
+        s.omega = [1063.0; 4];
+        sim.set_state(s);
+        // Même vol jusqu'à la rupture : au pas suivant, seul le courant du moteur diffère.
+        run(&mut sim, 0.6, 300);
+        let before = sim.state().omega[3];
+        if broken {
+            sim.wear_part(Part::Arm, 3, 1.0);
+        }
+        run(&mut sim, 0.6, 1);
+        let amps = sim.state().current;
+        let mut fastest = 0.0f64;
+        for _ in 0..500 {
+            run(&mut sim, 0.6, 1);
+            fastest = fastest.max(sim.state().omega[3]);
+        }
+        (before, amps, fastest, sim.state().omega)
+    };
+    let (_, whole_a, ..) = fly(false);
+    let (before, amps, fastest, omega) = fly(true);
+    let mut sim = sim(Level::Realistic, Environment::default());
+    sim.wear_part(Part::Arm, 3, 1.0);
+    let cut = sim.damage().faults().rotors.map(|f| f.cut);
+    assert_eq!(cut, [false, false, false, true]);
+    assert!(
+        fastest <= before,
+        "le moteur du bras rompu accélère : {fastest} rad/s"
+    );
+    assert!(omega[3] < 0.9 * before && omega[0] > 1500.0, "{omega:?}");
+    // Trois moteurs au lieu de quatre. Un peu plus des trois quarts : la batterie, moins
+    // chargée, tient mieux sa tension et chaque moteur restant tire davantage.
+    assert!(
+        amps / whole_a > 0.75 && amps / whole_a < 0.82,
+        "{amps} A contre {whole_a} A"
+    );
+}
+
+/// Sol, mur en x = 0, et plafond bas si demandé.
+fn room_with_a_wall(ceiling: Option<f32>) -> World {
+    use dscol::{Instance, Material, Mesh, Scene};
+    let quad = |v: [[f32; 3]; 4]| Mesh {
+        vertices: v.to_vec(),
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        triangle_materials: vec![0; 2],
+    };
+    let flat = |z: f32| {
+        quad([
+            [-9.0, -9.0, z],
+            [9.0, -9.0, z],
+            [9.0, 9.0, z],
+            [-9.0, 9.0, z],
+        ])
+    };
+    let wall = quad([
+        [0.0, -9.0, -1.0],
+        [0.0, -9.0, 9.0],
+        [0.0, 9.0, 9.0],
+        [0.0, 9.0, -1.0],
+    ]);
+    let mut meshes = vec![flat(0.0), wall];
+    meshes.extend(ceiling.map(flat));
+    let instances = (0..meshes.len() as u32).map(|mesh| Instance {
+        mesh,
+        object_id: u64::from(mesh) + 1,
+        position: [0.0; 3],
+        rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+        scale: 1.0,
+    });
+    let scene = Scene {
+        materials: vec![Material {
+            id: 1,
+            restitution: 0.0,
+            friction: 0.8,
+        }],
+        instances: instances.collect(),
+        meshes,
+        ..Scene::default()
+    };
+    World::from_scene(&scene).unwrap()
+}
+
+/// Drone sur le dos, au repos, à 5 cm d'un mur.
+fn on_its_back_by_the_wall(ceiling: Option<f32>) -> Sim {
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+    let mut sim = Sim::new(SimConfig {
+        params: DroneParams::from_toml(text).unwrap(),
+        world: room_with_a_wall(ceiling),
+        env: Environment::default(),
+        wind: DVec3::ZERO,
+        start: Pose {
+            ground: dvec3(-5.0, 0.0, 0.0),
+            yaw: 0.0,
+        },
+        seed: 7,
+        damage: Level::Realistic,
+    });
+    sim.advance(&input(0.0));
+    let back = DQuat::from_rotation_x(std::f64::consts::PI);
+    sim.set_state(State::new(sim.params(), dvec3(-0.05, 0.0, 0.06), back));
+    run(&mut sim, 0.0, 3_000);
+    assert!(sim.is_still() && (sim.state().attitude * DVec3::Z).z < -0.9);
+    sim
+}
+
+/// Contre un mur, le pilote pose son drone à côté : à un mètre au plus, du même côté du mur,
+/// jamais au départ.
+#[test]
+fn by_a_wall_the_drone_is_put_upright_next_to_it() {
+    let mut sim = on_its_back_by_the_wall(None);
+    let from = sim.state().position;
+    assert_eq!(sim.upright_refusal(), None);
+    assert!(sim.upright());
+    run(&mut sim, 0.0, 3_000);
+    let s = sim.state();
+    assert!((s.attitude * DVec3::Z).z > 0.99);
+    let moved = (s.position - from).truncate().length();
+    assert!(moved > 0.05 && moved <= 1.0 + 1e-9, "{moved} m");
+    assert!(s.position.x < -0.1, "à travers le mur : {}", s.position);
+    assert!(sim.is_still());
+}
+
+/// Nulle part où le poser à un mètre à la ronde : refusé, et rien ne bouge. Le retour au
+/// départ reste un choix du joueur.
+#[test]
+fn with_no_room_within_a_metre_nothing_moves() {
+    let mut sim = on_its_back_by_the_wall(Some(0.09));
+    let before = sim.checkpoint();
+    assert_eq!(
+        sim.upright_refusal(),
+        Some(drone_runtime::DamageRefused::NoRoom)
+    );
+    assert!(!sim.upright());
+    assert!(sim.checkpoint() == before);
+}
+
+/// En pause, armé ou en mouvement : le geste ne fait rien, et dit pourquoi.
+#[test]
+fn turning_the_drone_over_is_refused_in_pause_armed_or_moving() {
+    use drone_runtime::DamageRefused::{Armed, Moving, Paused};
+    let mut sim = on_its_back_by_the_wall(None);
+    sim.set_paused(true);
+    assert_eq!(sim.upright_refusal(), Some(Paused));
+    assert!(!sim.upright());
+    sim.set_paused(false);
+    sim.advance(&TickInput {
+        motors: Some([0.0; 4]),
+        rc: Some([
+            1500, 1500, 1000, 1500, 2000, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]),
+        estimated_tilt: None,
+    });
+    assert_eq!(sim.upright_refusal(), Some(Armed));
+    let mut falling = sim_of(Level::Realistic, Environment::default(), |_| {});
+    falling.set_state(State::new(
+        falling.params(),
+        DVec3::Z * 5.0,
+        DQuat::IDENTITY,
+    ));
+    run(&mut falling, 0.0, 10);
+    assert_eq!(falling.upright_refusal(), Some(Moving));
+}
+
+/// Moteur bloqué en stationnaire, commandes inchangées, sans Betaflight : le rotor donne son
+/// moment cinétique au châssis, un coup de lacet de `J·Ω/Izz`, 1,7 rad/s. La suite n'est plus un
+/// lacet régulier : le drone bascule, et sa rotation autour de son axe vertical change de signe.
+#[test]
+fn a_seized_motor_gives_its_spin_to_the_frame() {
+    let mut sim = sim(Level::Realistic, Environment::default());
+    let mut s = State::new(sim.params(), DVec3::Z * 50.0, DQuat::IDENTITY);
+    s.omega = [1063.0; 4];
+    sim.set_state(s);
+    run(&mut sim, 0.249, 200);
+    let p = sim.params().clone();
+    let (spin, before) = (sim.state().omega[3], sim.state().omega_body(&p).z);
+    sim.wear_part(Part::Motor, 3, 1.0);
+    run(&mut sim, 0.249, 1);
+    let kick = sim.state().omega_body(sim.worn()).z - before;
+    let rotor = &p.rotors[3];
+    let expected = rotor.spin * rotor.j_kg_m2 * spin / p.body.inertia_kg_m2[2][2];
+    let mut later = vec![];
+    for _ in 0..3 {
+        run(&mut sim, 0.249, 100);
+        later.push(sim.state().omega_body(sim.worn()).z - before);
+    }
+    println!(
+        "LACET moteur bloqué, sans Betaflight : coup {kick:.2} rad/s (calculé {expected:.2}), \
+         puis {:.2} à 0,1 s, {:.2} à 0,2 s, {:.2} à 0,3 s",
+        later[0], later[1], later[2]
+    );
+    assert!(
+        (kick - expected).abs() < 0.05 * expected.abs(),
+        "{kick} contre {expected}"
+    );
 }

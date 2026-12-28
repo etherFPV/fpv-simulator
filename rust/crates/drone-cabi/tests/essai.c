@@ -1074,8 +1074,8 @@ static void vol(const char *base, char **a) {
   VERIFIER(api->get_damage(s, 0, &d) == DS_OK && manquant(&d) == 0);
   VERIFIER(d.verdict == DS_VERDICT_FIT && !d.overturned);
   VERIFIER(api->get_damage_text(s, 0, &etat) == DS_OK && !etat.fr[0] && !etat.en[0]);
-  /* Posé, désarmé : la réparation de terrain passe ; en course, on ne retourne pas le drone. */
-  VERIFIER(api->mend(s, 0) == DS_OK && api->upright(s, 0) == DS_ERROR_STATE);
+  /* En course, ni réparation de terrain ni drone retourné : le drone abîmé se remplace au départ. */
+  VERIFIER(api->mend(s, 0) == DS_ERROR_STATE && api->upright(s, 0) == DS_ERROR_STATE);
   /* Même vent qu'au départ, puis un autre, drone au sol ; puis plus aucun. */
   double p[2][3] = {{0, 0, 3}, {0, 0, 10}}, v1[2][3], tableau[257 * 3] = {0};
   DsWeather w;
