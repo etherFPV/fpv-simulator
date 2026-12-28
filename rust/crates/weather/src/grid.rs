@@ -17,7 +17,7 @@ const FLAT_M: f64 = 0.02;
 pub(crate) type Triangle = [DVec3; 3];
 
 /// Entre le centre d'une case et celui de la suivante.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Wall {
     /// Rayons arrêtés, sur 9.
     pub shut: u8,
@@ -26,6 +26,19 @@ pub(crate) struct Wall {
     /// Un seul mur plat coupe les neuf rayons : il va jusqu'au bord de la case, au moins, et sa
     /// place est dans son épaisseur.
     pub full: bool,
+    /// Première et dernière surface, de 0 à 255. Aucune surface : la première est après la dernière.
+    pub ends: [u8; 2],
+}
+
+impl Default for Wall {
+    fn default() -> Self {
+        Self {
+            shut: 0,
+            place: 0,
+            full: false,
+            ends: [255, 0],
+        }
+    }
 }
 
 impl Wall {
@@ -290,10 +303,15 @@ impl Grid {
                 } else {
                     sum / surfaces as f32
                 };
+                // Arrondies vers l'intérieur du mur : le vent n'y change jamais dans l'air.
+                let last = (255.0 * enter[1].max(leave[1])) as u8;
+                let first = (255.0 * enter[0].min(leave[0])).ceil() as u8;
+                let first = if surfaces == 0 { 255 } else { first.min(last) };
                 grid.walls[n][axis] = Wall {
                     full: flat == [true; 2] && enter[0] <= leave[1] && fine.crossed(at, axis),
                     shut: fine.stopped(at, axis),
                     place: (255.0 * place) as u8,
+                    ends: [first, last],
                 };
             }
         }
@@ -382,6 +400,24 @@ impl Grid {
             }
         }
         self.still = reached.iter().map(|r| !r).collect();
+    }
+
+    /// Pièces sans ouverture, et les murs autour : aucun vent n'y entre.
+    pub fn closed(&self) -> Vec<bool> {
+        let mut closed = vec![false; self.still.len()];
+        for (n, at) in self.cells().enumerate() {
+            if !self.still[n] || self.solid[n] {
+                continue;
+            }
+            let near = |a: usize| at[a].saturating_sub(1)..(at[a] + 2).min(self.size[a]);
+            for k in near(2) {
+                for (i, j) in near(1).flat_map(|j| near(0).map(move |i| (i, j))) {
+                    let other = self.index([i, j, k]);
+                    closed[other] = self.still[other];
+                }
+            }
+        }
+        closed
     }
 
     /// Bâtiment de chaque colonne : colonnes à murs qui se touchent, même par un coin.

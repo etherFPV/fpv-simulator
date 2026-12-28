@@ -116,18 +116,20 @@ fn an_empty_map_and_a_huge_one_have_no_wind_map() {
 #[test]
 fn no_air_moves_in_a_closed_room() {
     // Un bloc au loin décale la grille : un mur peut alors couper une case en deux.
-    for shift in [0.0, 0.4, 0.8, 1.2, 1.6] {
+    for (n, from_deg) in (0..360).step_by(15).enumerate() {
+        let shift = 0.4 * (n % 5) as f64;
         let far = dvec3(-20.0 - shift, -20.0 - shift, 0.0);
         let mut blocks = room();
         blocks.push((far, far + 3.0));
-        let map = map(&blocks, 213.0, CELL_M);
+        let map = map(&blocks, f64::from(from_deg), CELL_M);
         let steps =
             |low: f64, high: f64| (0..=20).map(move |n| low + (high - low) * f64::from(n) / 20.0);
         for x in steps(-5.7, 5.7) {
             for y in steps(-5.7, 5.7) {
                 for z in steps(0.3, 5.7) {
                     let at = dvec3(x, y, z);
-                    assert_eq!(map.at(at), Some((DVec3::ZERO, DVec3::ZERO)), "{at}");
+                    let wind = map.at(at);
+                    assert_eq!(wind, Some((DVec3::ZERO, DVec3::ZERO)), "{from_deg}° {at}");
                 }
             }
         }
