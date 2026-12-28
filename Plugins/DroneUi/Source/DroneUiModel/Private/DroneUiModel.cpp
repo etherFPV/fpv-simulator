@@ -2,6 +2,7 @@
 #include "DroneUiModel.h"
 
 #include "Algo/Transform.h"
+#include "DroneUiWorlds.h"
 #include "Misc/Paths.h"
 
 static const TCHAR* EntryKey(EDroneUiEntry Entry)
@@ -11,7 +12,7 @@ static const TCHAR* EntryKey(EDroneUiEntry Entry)
 }
 
 /** Lignes qui choisissent un contenu du catalogue. */
-static constexpr EDroneUiRow ContentRows[] = { EDroneUiRow::Map, EDroneUiRow::Drone, EDroneUiRow::Weather };
+static constexpr EDroneUiRow ContentRows[] = { EDroneUiRow::World, EDroneUiRow::Map, EDroneUiRow::Drone, EDroneUiRow::Weather };
 
 FString DroneUiShortName(const FString& Name, int32 Max)
 {
@@ -79,7 +80,8 @@ void FDroneUiModel::Refresh()
 	{
 		const TArray<const FDroneUiContent*> All = Contents(Row);
 		FString& Id = ChosenId(Row);
-		if (Id.IsEmpty() && All.Num())
+		// Aucun monde choisi : la Terre.
+		if (Id.IsEmpty() && All.Num() && Row != EDroneUiRow::World)
 		{
 			Id = All[0]->Id;
 		}
@@ -113,6 +115,10 @@ TArray<const FDroneUiContent*> FDroneUiModel::Contents(EDroneUiRow Row) const
 	if (Row == EDroneUiRow::Map)
 	{
 		Algo::Transform(Backend->Maps(), Out, [](const FDroneUiMap& M) { return &M; });
+	}
+	else if (Row == EDroneUiRow::World)
+	{
+		Algo::Transform(Backend->Worlds(), Out, [](const FDroneUiWorld& W) { return &W; });
 	}
 	else if (Row == EDroneUiRow::Weather)
 	{
@@ -156,7 +162,8 @@ const FDroneUiWeather& FDroneUiModel::Weather() const
 TArray<FString> FDroneUiModel::Looks() const
 {
 	TArray<FString> Out;
-	if (!Weather().bOwnSky)
+	// Un autre monde a son propre ciel.
+	if (!Weather().bOwnSky && Pilot.Choice.World.IsEmpty())
 	{
 		// Une ambiance plus récente que ce jeu n'est pas proposée.
 		Out = Map().Looks.FilterByPredicate([](const FString& One) { return One == TEXT("clear") || One == TEXT("overcast") || One == TEXT("evening"); });
@@ -200,7 +207,31 @@ FDroneUiVerdict FDroneUiModel::Judge() const
 			return { FDroneUiVerdict::EKind::Refused, *Why };
 		}
 	}
+	if (const TOptional<FDroneUiMessage> Why = Unfit())
+	{
+		return { FDroneUiVerdict::EKind::Refused, *Why };
+	}
 	return Backend->Check(Pilot.Choice);
+}
+
+TOptional<FDroneUiMessage> FDroneUiModel::Unfit() const
+{
+	const FDroneUiWorld* World = OtherWorld();
+	const FString Name = World ? NameOf(*World) : Texts.Get(TEXT("vol.monde.terre"));
+	if (Find(EDroneUiRow::Drone) && !DroneUiWorlds::Allows(World, Drone()))
+	{
+		const FDroneUiDrone* Better = Backend->Drones().FindByPredicate([&](const FDroneUiDrone& D) { return D.State == EDroneUiContent::Available && DroneUiWorlds::Allows(World, D); });
+		return FDroneUiMessage{ TEXT("refus.monde.drone"), { { TEXT("monde"), Name }, { TEXT("conseil"), Better ? NameOf(*Better) : World ? DroneUiShortName(World->Drone, 60) : Texts.Get(TEXT("commun.vide")) } } };
+	}
+	if (!DroneUiWorlds::Allows(World, Pilot.Choice.Mode))
+	{
+		return FDroneUiMessage{ TEXT("refus.monde.air"), {} };
+	}
+	if (!DroneUiWorlds::Allows(World, Weather()))
+	{
+		return FDroneUiMessage{ TEXT("refus.monde.meteo"), { { TEXT("monde"), Name }, { TEXT("vent"), Number(World->WindMax, 0) } } };
+	}
+	return {};
 }
 
 int32 FDroneUiModel::RowCount() const
@@ -246,12 +277,15 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 	switch ((EDroneUiRow)Row)
 	{
 	case EDroneUiRow::World:
-		return { Texts.Get(TEXT("vol.monde.terre")) };
 	case EDroneUiRow::Map:
 	case EDroneUiRow::Drone:
 	case EDroneUiRow::Weather:
 	{
 		TArray<FString> Out;
+		if ((EDroneUiRow)Row == EDroneUiRow::World)
+		{
+			Out.Add(Texts.Get(TEXT("vol.monde.terre")));
+		}
 		for (const FDroneUiContent* One : Contents((EDroneUiRow)Row))
 		{
 			FString Name = NameOf(*One);
@@ -262,6 +296,10 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 			if ((EDroneUiRow)Row == EDroneUiRow::Map && !static_cast<const FDroneUiMap*>(One)->bValidated)
 			{
 				Name = Texts.Get(TEXT("vol.non_controlee"), { { TEXT("nom"), Name } });
+			}
+			if ((EDroneUiRow)Row == EDroneUiRow::World)
+			{
+				Name = Texts.Get(TEXT("vol.non_cale"), { { TEXT("nom"), Name } });
 			}
 			if ((EDroneUiRow)Row == EDroneUiRow::Drone && !static_cast<const FDroneUiDrone*>(One)->bCalibrated)
 			{
@@ -302,6 +340,12 @@ int32 FDroneUiModel::Rank(int32 Row) const
 	}
 	switch ((EDroneUiRow)Row)
 	{
+	case EDroneUiRow::World:
+	{
+		// La Terre d'abord, puis les mondes du catalogue.
+		const int32 At = Contents(EDroneUiRow::World).IndexOfByKey(Find(EDroneUiRow::World));
+		return Pilot.Choice.World.IsEmpty() ? 0 : At == INDEX_NONE ? INDEX_NONE : At + 1;
+	}
 	case EDroneUiRow::Map:
 	case EDroneUiRow::Drone:
 	case EDroneUiRow::Weather:
@@ -338,6 +382,9 @@ void FDroneUiModel::SetRank(int32 Row, int32 To)
 	}
 	switch ((EDroneUiRow)Row)
 	{
+	case EDroneUiRow::World:
+		Pilot.Choice.World = To == 0 ? FString() : Contents(EDroneUiRow::World)[To - 1]->Id;
+		break;
 	case EDroneUiRow::Map:
 	case EDroneUiRow::Drone:
 	case EDroneUiRow::Weather:
@@ -758,6 +805,17 @@ FString FDroneUiModel::Subtitle() const
 		}
 		return ChosenId(Row).IsEmpty() ? Texts.Get(TEXT("commun.vide")) : DroneUiShortName(ChosenId(Row));
 	};
+	// Hors de la Terre, le monde et sa mention passent devant, à l'accueil comme en pause.
+	auto Where = [&](const FString& Rest)
+	{
+		if (Pilot.Choice.World.IsEmpty())
+		{
+			return Rest;
+		}
+		const FDroneUiWorld* World = OtherWorld();
+		const FString Name = World ? Texts.Get(TEXT("commun.non_cale"), { { TEXT("nom"), NameOf(*World) } }) : DroneUiShortName(Pilot.Choice.World);
+		return Texts.Get(TEXT("commun.monde"), { { TEXT("monde"), Name }, { TEXT("suite"), Rest } });
+	};
 	if (IsMore())
 	{
 		return MoreSubtitle();
@@ -777,7 +835,7 @@ FString FDroneUiModel::Subtitle() const
 			return Texts.Get(TEXT("pause.prereglage.detail"));
 		}
 		const FString Why = Stuck ? Texts.Get(Stuck->Key, Stuck->Values) + TEXT("\n") : FString();
-		return Why + Texts.Get(TEXT("pause.sous_titre"), { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) }, { TEXT("meteo"), NameOr(EDroneUiRow::Weather) } });
+		return Why + Where(Texts.Get(TEXT("pause.sous_titre"), { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) }, { TEXT("meteo"), NameOr(EDroneUiRow::Weather) } }));
 	}
 	if (Notice)
 	{
@@ -789,8 +847,8 @@ FString FDroneUiModel::Subtitle() const
 	{
 		return Texts.Get(Key);
 	}
-	return Texts.Get(Key, { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) },
-								{ TEXT("meteo"), NameOr(EDroneUiRow::Weather) } });
+	return Where(Texts.Get(Key, { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) },
+								{ TEXT("meteo"), NameOr(EDroneUiRow::Weather) } }));
 }
 
 TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
@@ -876,7 +934,18 @@ FString FDroneUiModel::Effect() const
 	switch ((EDroneUiRow)Selected())
 	{
 	case EDroneUiRow::World:
-		return Texts.Get(TEXT("effet.monde"));
+	{
+		if (Pilot.Choice.World.IsEmpty())
+		{
+			return Texts.Get(TEXT("effet.monde"));
+		}
+		const FDroneUiWorld* World = OtherWorld();
+		if (!World || World->State != EDroneUiContent::Available)
+		{
+			return Unlisted(EDroneUiRow::World);
+		}
+		return Texts.Get(World->bAir ? TEXT("effet.monde.autre") : TEXT("effet.monde.sans_air"), { { TEXT("gravite"), Number(World->Gravity, 2) }, { TEXT("vent"), Number(World->WindMax, 0) }, { TEXT("phrase"), Pilot.Language == TEXT("en") ? World->AboutEn : World->AboutFr } });
+	}
 	case EDroneUiRow::Map:
 	{
 		const FDroneUiContent* One = Find(EDroneUiRow::Map);
@@ -884,14 +953,17 @@ FString FDroneUiModel::Effect() const
 		{
 			return Unlisted(EDroneUiRow::Map);
 		}
+		// Les vols de contrôle ont eu lieu sur Terre.
+		const FString Elsewhere = Map().bValidated && !Pilot.Choice.World.IsEmpty() ? Texts.Get(TEXT("effet.carte.monde")) : FString();
 		if (!Map().bKnown)
 		{
-			return Texts.Get(Map().bValidated ? TEXT("effet.contenu") : TEXT("effet.contenu.non_controle"), { { TEXT("id"), DroneUiShortName(One->Id, 60) }, { TEXT("version"), DroneUiShortName(One->Version) } });
+			return Texts.Get(Map().bValidated ? TEXT("effet.contenu") : TEXT("effet.contenu.non_controle"), { { TEXT("id"), DroneUiShortName(One->Id, 60) }, { TEXT("version"), DroneUiShortName(One->Version) } }) + Elsewhere;
 		}
 		const FString Gates = LexToString(Map().Gates.Num());
-		return Map().LapLength > 0
+		const FString Out = Map().LapLength > 0
 			? Texts.Get(TEXT("effet.carte.tour"), { { TEXT("longueur"), Number(Map().LapLength, 0) }, { TEXT("portiques"), Gates } })
 			: Texts.Get(TEXT("effet.carte.taille"), { { TEXT("x"), Number(Map().Size.X, 0) }, { TEXT("y"), Number(Map().Size.Y, 0) }, { TEXT("portiques"), Gates } });
+		return Out + Elsewhere;
 	}
 	case EDroneUiRow::Drone:
 	{
@@ -918,7 +990,8 @@ FString FDroneUiModel::Effect() const
 			Out += Texts.Get(TEXT("effet.meteo.brume"), { { TEXT("distance"), Number(Now.Visibility / 1000, 1) } });
 		}
 		// L'air normal est celui de 15 °C, au niveau de la mer.
-		if (const double More = 100 * (Now.Density / 1.225 - 1); FMath::Abs(More) >= 1)
+		// Ailleurs, l'air vient du monde, pas de la météo.
+		if (const double More = 100 * (Now.Density / 1.225 - 1); FMath::Abs(More) >= 1 && Pilot.Choice.World.IsEmpty())
 		{
 			Out += Texts.Get(More > 0 ? TEXT("effet.meteo.air_dense") : TEXT("effet.meteo.air_leger"), { { TEXT("pourcent"), Number(FMath::Abs(More), 0) } });
 		}
@@ -936,7 +1009,7 @@ FString FDroneUiModel::Effect() const
 		return Blown == FDroneUiVerdict::EWalls::Felt ? Out + Texts.Get(TEXT("effet.meteo.murs.limite")) : Out;
 	}
 	case EDroneUiRow::Look:
-		return Texts.Get(Weather().bOwnSky ? TEXT("effet.ambiance.meteo") : TEXT("effet.ambiance"));
+		return Texts.Get(!Pilot.Choice.World.IsEmpty() ? TEXT("effet.ambiance.monde") : Weather().bOwnSky ? TEXT("effet.ambiance.meteo") : TEXT("effet.ambiance"));
 	case EDroneUiRow::Mode:
 	{
 		const FString Mode = Pilot.Choice.Mode == EDroneUiMode::Free ? Texts.Get(TEXT("effet.mode.libre"))

@@ -7,6 +7,7 @@
 #include "DroneSimConvert.h"
 #include "DroneTestOptions.h"
 #include "DroneWeather.h"
+#include "DroneWorld.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -105,11 +106,12 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 	}
 	Out.bHasCourse = View.map.laps > 0 && View.map.pass_count > 1;
 	Read.Close();
-	const FTCHARToUTF8 Drone(*Choice.Drone), Map(*Choice.Map), Weather(*Choice.Weather), Mode(*Choice.Mode), Root(*Folder);
+	const FTCHARToUTF8 Drone(*Choice.Drone), Map(*Choice.Map), Weather(*Choice.Weather), Mode(*Choice.Mode), World(*Choice.World), Root(*Folder);
+	const char* Planet = Choice.World.IsEmpty() ? nullptr : (const char*)World.Get();
 	DsVehicle Vehicle = {};
 	if (DsSession* Reader = nullptr; Api->create(nullptr, &Reader) == DS_OK)
 	{
-		if (Api->choose_vehicle(Reader, 0, Catalog, (const char*)Drone.Get()) == DS_OK && Api->get_vehicle(Reader, 0, &Vehicle) == DS_OK)
+		if ((!Planet || Api->load_world(Reader, Catalog, Planet) == DS_OK) && Api->choose_vehicle(Reader, 0, Catalog, (const char*)Drone.Get()) == DS_OK && Api->get_vehicle(Reader, 0, &Vehicle) == DS_OK)
 		{
 			Out.bCanBeDamaged = Vehicle.can_be_damaged != 0;
 		}
@@ -120,6 +122,7 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 	Query.map = (const char*)Map.Get();
 	Query.drone = (const char*)Drone.Get();
 	Query.weather = Choice.Weather.IsEmpty() ? nullptr : (const char*)Weather.Get();
+	Query.world = Planet;
 	Query.damage = Out.bCanBeDamaged ? Choice.Damage : DS_DAMAGE_OFF;
 	auto Ask = [&](const char* Where)
 	{
@@ -227,6 +230,21 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 		}
 	}
 	Api()->destroy(Reader);
+	for (FDroneContent& One : Contents)
+	{
+		if (One.Kind != TEXT("world") || One.State != EDroneContentState::Available)
+		{
+			continue;
+		}
+		if (!ReadWorld(Catalog, One.Id, One.World, One.Problem))
+		{
+			One.State = EDroneContentState::Refused;
+		}
+		else if (FDroneContent* Drone = Contents.FindByPredicate([&](const FDroneContent& C) { return C.Kind == TEXT("drone") && C.Id.Equals(One.World.Drone, ESearchCase::CaseSensitive); }))
+		{
+			Drone->bFliesOnEarth = FliesOnEarth(Catalog, Drone->Id);
+		}
+	}
 	return Contents;
 }
 
@@ -501,6 +519,10 @@ FString UDroneSimSubsystem::GetNotice() const
 	{
 		All.Add(MapNotice);
 	}
+	if (const FDroneContent* World = FindOtherWorld())
+	{
+		All.Add(World->TitleFr + TEXT(" : calculé, non calé"));
+	}
 	if (!bCalibrated)
 	{
 		All.Add(TEXT("Drone non calé"));
@@ -601,9 +623,20 @@ void UDroneSimSubsystem::StartFlight(const FString& Drone)
 		return;
 	}
 	const double Start = FPlatformTime::Seconds();
-	const int32 Code = Api->choose_vehicle(Session, 0, Catalog, TCHAR_TO_UTF8(*Drone));
-	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DRONE choix=%s ms=%.2f"), *Drone, 1000 * (FPlatformTime::Seconds() - Start));
+	const FString& World = Wanted.Choice.World;
+	int32 Code = World.IsEmpty() ? DS_OK : Api->load_world(Session, Catalog, TCHAR_TO_UTF8(*World));
 	if (Code != DS_OK)
+	{
+		MarkRefused(TEXT("world"), World, LastError());
+	}
+	else
+	{
+		// Hors de la Terre, la bibliothèque refuse tout autre drone que celui du monde.
+		Code = Api->choose_vehicle(Session, 0, Catalog, TCHAR_TO_UTF8(*Drone));
+	}
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DRONE choix=%s monde=%s ms=%.2f"), *Drone, World.IsEmpty() ? TEXT("terre") : *World, 1000 * (FPlatformTime::Seconds() - Start));
+	// Refusé par un monde, il vole encore sur Terre.
+	if (Code != DS_OK && World.IsEmpty())
 	{
 		MarkRefused(TEXT("drone"), Drone, LastError());
 	}
@@ -679,6 +712,12 @@ FString UDroneSimSubsystem::GetMapChoice() const
 	return Id;
 }
 
+const FDroneContent* UDroneSimSubsystem::FindOtherWorld() const
+{
+	const FString& Id = Wanted.Choice.World;
+	return Id.IsEmpty() ? nullptr : Contents.FindByPredicate([&](const FDroneContent& C) { return C.Kind == TEXT("world") && C.Id.Equals(Id, ESearchCase::CaseSensitive); });
+}
+
 FDroneFlightView UDroneSimSubsystem::GetFlightView() const
 {
 	FDroneFlightView View = Wanted.View;
@@ -687,6 +726,8 @@ FDroneFlightView UDroneSimSubsystem::GetFlightView() const
 		DRONE_TEST_VALUE("DroneAmbiance=", View.Look);
 		View.bManga |= DRONE_TEST_FLAG("DroneManga");
 	}
+	// Le style manga peint le ciel de la Terre.
+	View.bManga &= !FindOtherWorld();
 	return View;
 }
 

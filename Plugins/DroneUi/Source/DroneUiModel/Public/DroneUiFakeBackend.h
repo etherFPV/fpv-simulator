@@ -18,6 +18,7 @@ public:
 	virtual const TArray<FDroneUiMap>& Maps() const override { return FakeMaps; }
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return FakeDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return FakeWeathers; }
+	virtual const TArray<FDroneUiWorld>& Worlds() const override { return FakeWorlds; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
@@ -71,6 +72,8 @@ public:
 	TArray<FDroneUiMap> FakeMaps;
 	TArray<FDroneUiDrone> FakeDrones;
 	TArray<FDroneUiWeather> FakeWeathers;
+	/** Vide : la Terre seule. */
+	TArray<FDroneUiWorld> FakeWorlds;
 	/** Records de la première carte ; les autres n'en ont pas. */
 	FDroneUiVerdict::ERecords FakeRecords = FDroneUiVerdict::ERecords::Read;
 	TArray<FDroneUiRecord> FakeBest = { { 24.318 } };

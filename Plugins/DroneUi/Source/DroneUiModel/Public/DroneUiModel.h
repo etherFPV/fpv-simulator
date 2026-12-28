@@ -168,12 +168,16 @@ private:
 	bool IsReady() const { return LastDevice != EDroneUiDevice::None && bLastCalibrated && (LastBetaflight == EDroneUiBetaflight::Ready || LastBetaflight == EDroneUiBetaflight::Installed); }
 	/** Relit l'état du jeu. Un premier choix, vide, devient le premier de sa liste ; un choix disparu reste tel quel. */
 	void Refresh();
-	/** Contenus d'une ligne : cartes, drones ou météos. */
+	/** Contenus d'une ligne : mondes sans la Terre, cartes, drones ou météos. */
 	TArray<const FDroneUiContent*> Contents(EDroneUiRow Row) const;
-	FString& ChosenId(EDroneUiRow Row) { return Row == EDroneUiRow::Map ? Pilot.Choice.Map : Row == EDroneUiRow::Drone ? Pilot.Choice.Drone : Pilot.Choice.Weather; }
+	FString& ChosenId(EDroneUiRow Row) { return Row == EDroneUiRow::Map ? Pilot.Choice.Map : Row == EDroneUiRow::Drone ? Pilot.Choice.Drone : Row == EDroneUiRow::World ? Pilot.Choice.World : Pilot.Choice.Weather; }
 	const FString& ChosenId(EDroneUiRow Row) const { return const_cast<FDroneUiModel*>(this)->ChosenId(Row); }
 	/** Contenu choisi ; nul s'il a disparu. */
 	const FDroneUiContent* Find(EDroneUiRow Row) const;
+	/** Monde choisi ; nul : la Terre, ou un monde disparu. */
+	const FDroneUiWorld* OtherWorld() const { return static_cast<const FDroneUiWorld*>(Find(EDroneUiRow::World)); }
+	/** Ce qui ne convient pas au monde choisi, avec quoi prendre à la place, ou vide. */
+	TOptional<FDroneUiMessage> Unfit() const;
 	/** Ambiances possibles avec cette carte et cette météo, jamais vide. */
 	TArray<FString> Looks() const;
 	FString NameOf(const FDroneUiContent& Content) const;

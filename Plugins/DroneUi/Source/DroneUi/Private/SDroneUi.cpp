@@ -381,15 +381,19 @@ void SDroneUi::Rebuild()
 	else if (!bHome)
 	{
 		const FDroneUiModel::FPair Verdict = Model->Verdict();
-		// Une raison longue, en grands textes, reste au-dessus de l'aide : la réduire, jamais sous la taille normale.
+		// Un texte long, en grands textes, reste au-dessus de l'aide : le réduire, jamais sous la taille normale.
+		auto Fit = [&](const FString& Long, double Wrap, double Tall)
+		{
+			double Size = BodyText;
+			while (Size * Settings.TextScale > BodyText && FMath::CeilToDouble(1.1 * Measure(Long, Size, false) / Wrap) * 1.3 * Size * Settings.TextScale > Tall)
+			{
+				Size -= 1;
+			}
+			return Size;
+		};
 		const double Wrap = Wide - 2 * PanelPadX, VerdictTop = Top + DroneUiChoiceRows * FlightRow + GoRow + Stroke + PanelGap;
 		const double Tall = Height - HelpHeight - VerdictTop - 2 * PanelPadY - 1.3 * ValueText * Settings.TextScale;
-		double Size = BodyText;
-		while (Size * Settings.TextScale > BodyText && FMath::CeilToDouble(1.1 * Measure(Verdict.Detail, Size, false) / Wrap) * 1.3 * Size * Settings.TextScale > Tall)
-		{
-			Size -= 1;
-		}
-		const TSharedRef<STextBlock> Detail = Text(Verdict.Detail, Size, T.Ink, false, Wrap);
+		const TSharedRef<STextBlock> Detail = Text(Verdict.Detail, Fit(Verdict.Detail, Wrap, Tall), T.Ink, false, Wrap);
 		VerdictDetail = Detail;
 		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, VerdictTop, 0, 0)
 		[
@@ -416,7 +420,7 @@ void SDroneUi::Rebuild()
 				Right = bBefore ? Before : Right;
 			}
 			const double Room = Right - Left - 2 * PanelPadX;
-			const TSharedRef<SWidget> Label = Panel(Text(Effect, BodyText, T.Ink, false, Room));
+			const TSharedRef<SWidget> Label = Panel(Text(Effect, Layout.bLabelInSky ? Fit(Effect, Room, Height - HelpHeight - Layout.LabelY * Unit - 2 * PanelPadY) : BodyText, T.Ink, false, Room));
 			Stage->AddSlot().HAlign(HAlign_Left).VAlign(Layout.bLabelInSky ? VAlign_Top : VAlign_Bottom)
 				.Padding(Layout.bLabelInSky ? FMargin(Left, Layout.LabelY * Unit, 0, 0) : FMargin(Left, 0, 0, Height - Layout.LabelY * Unit))[Label];
 		}

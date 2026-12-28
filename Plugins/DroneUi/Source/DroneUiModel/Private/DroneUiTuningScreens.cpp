@@ -505,7 +505,7 @@ TArray<FDroneUiModel::FProblem> FDroneUiModel::Problems() const
 		Out.Add({ LastBetaflight == EDroneUiBetaflight::Stopped ? TEXT("arrete") : TEXT("reglage"), EDroneUiScreen::Betaflight });
 	}
 	bool bContent = false, bList = !Backend->Maps().Num() || !Backend->Drones().Num();
-	for (const EDroneUiRow Row : { EDroneUiRow::Map, EDroneUiRow::Drone, EDroneUiRow::Weather })
+	for (const EDroneUiRow Row : { EDroneUiRow::World, EDroneUiRow::Map, EDroneUiRow::Drone, EDroneUiRow::Weather })
 	{
 		bContent |= Problem(Row).IsSet() || Contents(Row).ContainsByPredicate([](const FDroneUiContent* C) { return C->State != EDroneUiContent::Available; });
 	}

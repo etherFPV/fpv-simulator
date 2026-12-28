@@ -96,6 +96,11 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("vol-sans-portique"), { Accept, Down, Down, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps[0].Gates.Reset(); } });
 	Out.Add({ TEXT("vol-ancien-record"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBest.Reset(); F.bFakeOtherMap = true; } });
 	Out.Add({ TEXT("vol-vent"), { Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio });
+	const auto Worlds = [](FDroneUiFakeBackend& F) { DroneUiAddWorlds(F); };
+	Out.Add({ TEXT("vol-mars"), { Accept, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("vol-mars-vent"), { Accept, Right, Down, Down, Right, Down, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("vol-lune"), { Accept, Right, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("accueil-mars"), { Accept, Right, Back }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
 	Out.Add({ TEXT("vol-vent-calcul"), { Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, [](FDroneUiFakeBackend& F) { F.FakeWalls = FDroneUiVerdict::EWalls::Reading; } });
 	Out.Add({ TEXT("vol-sans-carte"), { Accept, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps.Reset(); } });
 	// Ce que montre le vrai catalogue, avec les mentions les plus longues.

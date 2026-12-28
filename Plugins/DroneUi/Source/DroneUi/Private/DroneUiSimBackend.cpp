@@ -30,6 +30,7 @@ void FDroneUiSimBackend::ReadContents()
 	SimMaps.Reset();
 	SimDrones.Reset();
 	SimWeathers.Reset();
+	SimWorlds.Reset();
 	bTimeTrial = false;
 	for (const FDroneContent& One : Sim.GetContents())
 	{
@@ -54,6 +55,7 @@ void FDroneUiSimBackend::ReadContents()
 			FDroneUiDrone& Drone = SimDrones.AddDefaulted_GetRef();
 			Fill(Drone);
 			Drone.bCalibrated = One.bCalibrated;
+			Drone.bFliesOnEarth = One.bFliesOnEarth;
 		}
 		else if (One.Kind == TEXT("weather"))
 		{
@@ -65,6 +67,17 @@ void FDroneUiSimBackend::ReadContents()
 			Weather.Density = One.Density;
 			Weather.bOwnSky = One.bOwnSky;
 		}
+		else if (One.Kind == TEXT("world"))
+		{
+			FDroneUiWorld& World = SimWorlds.AddDefaulted_GetRef();
+			Fill(World);
+			World.Drone = One.World.Drone;
+			World.AboutFr = One.World.AboutFr;
+			World.AboutEn = One.World.AboutEn;
+			World.Gravity = One.World.Gravity;
+			World.WindMax = One.World.WindMax;
+			World.bAir = One.World.Density > 0;
+		}
 		else if (One.Kind == TEXT("mode") && One.Id == TimeTrialId)
 		{
 			bTimeTrial = One.State == EDroneContentState::Available;
@@ -74,7 +87,9 @@ void FDroneUiSimBackend::ReadContents()
 
 static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)
 {
-	return { Choice.Drone, Choice.Map, Choice.Weather, Choice.Mode == EDroneUiMode::TimeTrial ? TimeTrialId : FreeId, (int32)Choice.Damage };
+	FDroneFlightChoice Out = { Choice.Drone, Choice.Map, Choice.Weather, Choice.Mode == EDroneUiMode::TimeTrial ? TimeTrialId : FreeId, (int32)Choice.Damage };
+	Out.World = Choice.World;
+	return Out;
 }
 
 FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const

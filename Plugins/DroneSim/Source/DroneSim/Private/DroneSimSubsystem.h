@@ -112,6 +112,8 @@ public:
 	FString GetWeatherChoice() const;
 	/** Carte générée de ce vol : choisie dans les menus, ou option -DroneCarte. */
 	FString GetMapChoice() const;
+	/** Monde choisi dans les menus ; nul : la Terre. */
+	const FDroneContent* FindOtherWorld() const;
 	/** Lit une météo du catalogue, sans vol. Faux si elle est refusée : le vol le dira. */
 	bool ReadWeather(const FString& Id, DsWeather& Out) const;
 	/** Vent aux points donnés, à l'instant de la pose affichée. Points en cm, repère d'Unreal ; vents ENU, en m/s. Vide sans vol. */

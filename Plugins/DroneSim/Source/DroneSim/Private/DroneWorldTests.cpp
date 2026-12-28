@@ -25,17 +25,23 @@ bool FDroneSimWorldTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	const TArray<FDroneWorld> Worlds = DroneSim::ReadWorlds(*Catalog);
+	const TArray<FDroneContent> Contents = DroneSim::ReadContents(*Catalog);
+	const TArray<FDroneContent> Worlds = Contents.FilterByPredicate([](const FDroneContent& C) { return C.Kind == TEXT("world"); });
 	TestEqual(TEXT("mondes"), Worlds.Num(), 3);
-	for (const FDroneWorld& One : Worlds)
+	for (const FDroneContent& Content : Worlds)
 	{
-		TestEqual(*One.Id, One.Problem, FString());
+		const FDroneWorld& One = Content.World;
+		TestEqual(*Content.Id, Content.Problem, FString());
 		TestTrue(TEXT("phrase dans les deux langues"), !One.AboutFr.IsEmpty() && !One.AboutEn.IsEmpty());
 		TestTrue(TEXT("ciel connu"), DroneSim::GroundColor(One.Sky).IsSet());
-		TestEqual(TEXT("drone de la Terre"), DroneSim::FliesOnEarth(*Catalog, One.Drone), One.Sky != TEXT("mars"));
+		const FDroneContent* Drone = Contents.FindByPredicate([&](const FDroneContent& C) { return C.Id == One.Drone; });
+		TestTrue(TEXT("drone de la Terre"), Drone && Drone->bFliesOnEarth == (One.Sky != TEXT("mars")));
 		const float Sound = DroneSim::SoundLevel(One.Density, One.SoundSpeed);
 		TestTrue(TEXT("son"), One.Sky == TEXT("lune") ? Sound == 0 : One.Sky == TEXT("mars") ? Sound > 0.05f && Sound < 0.15f : Sound == 1);
 	}
+	FDroneWorld None;
+	FString Refusal;
+	TestTrue(TEXT("monde inconnu : refusé avec sa raison"), !DroneSim::ReadWorld(*Catalog, TEXT("etherfpv.base/absent"), None, Refusal) && !Refusal.IsEmpty());
 	DroneSim::Api()->close_catalog(Catalog);
 
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);

@@ -679,7 +679,7 @@ namespace
 struct FFakeFlight : IDroneSimFlight
 {
 	TArray<FDroneContent> Contents;
-	FString None, FlownMode;
+	FString None, FlownMode, FlownWorld;
 	FDroneFlightView Flown;
 	/** Ce qui a été demandé en dernier, et la réponse ; vide : encore en lecture. */
 	FDroneFlightChoice Asked;
@@ -711,6 +711,7 @@ struct FFakeFlight : IDroneSimFlight
 	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override
 	{
 		FlownMode = Choice.Mode;
+		FlownWorld = Choice.World;
 		Flown = View;
 	}
 	FDronePilotOptions Options;
@@ -803,6 +804,109 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	// Jeu sans ce mode : le vol libre reste seul.
 	Flight.Contents.RemoveAt(4);
 	TestFalse(TEXT("mode absent du catalogue"), FDroneUiSimBackend(Flight).HasTimeTrial());
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiWorldsTest, "DroneUi.Mondes")
+
+/** Terre par défaut ; un drone, un mode ou une météo inadaptés sont annoncés avant le vol, avec quoi prendre ; « non calé » reste visible ; choix gardé. */
+bool FDroneUiWorldsTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	constexpr int32 World = (int32)EDroneUiRow::World;
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	const FString Mars = TEXT("etherfpv.demo/mars"), Martian = TEXT("etherfpv.demo/martien");
+	{
+		FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+		M.Do(Accept, EDroneUiInput::Keyboard);
+		TestTrue(TEXT("aucun autre monde : la Terre, sans choix"), M.Rows()[World].Value == TEXT("Terre") && M.Rows()[World].Count.IsEmpty());
+	}
+	DroneUiAddWorlds(*Fake);
+	FDroneUiPrefs Kept;
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	M.OnPrefs = [&](const FDroneUiPrefs& Now) { Kept = Now; return true; };
+	auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
+	{
+		for (const EDroneUiAction Action : Actions)
+		{
+			M.Do(Action, EDroneUiInput::Keyboard);
+		}
+	};
+	auto Says = [&](const TCHAR* What) { return M.Verdict().Detail.Contains(What); };
+	Play({ Accept });
+	TestTrue(TEXT("Terre par défaut"), M.Choice().World.IsEmpty() && M.Rows()[World].Value == TEXT("Terre") && M.Rows()[World].Count == TEXT("1 sur 3"));
+	M.Hover((int32)EDroneUiRow::Drone);
+	Play({ Right });
+	TestTrue(TEXT("drone martien sur Terre : dit, avec un autre drone"), M.Choice().Drone == Martian && Says(TEXT("Terre")) && Says(TEXT("5 pouces 6S")));
+	Play({ Left });
+	TestNotEqual(TEXT("drone de la Terre : rien à dire"), M.Verdict().Name, FString(TEXT("Vol impossible")));
+
+	M.Hover(World);
+	Play({ Right });
+	TestTrue(TEXT("Mars, non calé"), M.Choice().World == Mars && M.Rows()[World].Value == TEXT("Mars, non calé"));
+	TestTrue(*M.Effect(), M.Effect().Contains(TEXT("3,73")) && M.Effect().Contains(TEXT("7 m/s au plus")) && M.Effect().Contains(TEXT("Calculé, non calé")) && M.Effect().Contains(TEXT("Phrase de Mars")));
+	TestTrue(TEXT("drone inadapté : dit, avec le drone conseillé"), M.Choice().Drone == Fake->FakeDrones[0].Id && Says(TEXT("Mars")) && Says(TEXT("Drone martien")));
+	M.Click((int32)EDroneUiRow::Go);
+	TestEqual(TEXT("et le vol ne part pas"), Fake->Flights, 0);
+	M.Hover((int32)EDroneUiRow::Map);
+	TestTrue(TEXT("parcours contrôlé sur Terre"), M.Effect().Contains(TEXT("pour la Terre seulement")));
+	M.Hover((int32)EDroneUiRow::Look);
+	TestEqual(TEXT("ciel du monde"), M.Effect(), FString(TEXT("Ciel imposé par le monde")));
+	M.Hover((int32)EDroneUiRow::Drone);
+	Play({ Right });
+	M.Hover((int32)EDroneUiRow::Weather);
+	Play({ Right });
+	TestTrue(TEXT("rafales trop fortes : dites, avec la limite"), Says(TEXT("Trop de vent")) && Says(TEXT("7 m/s au plus")));
+	Play({ Left });
+	M.Click((int32)EDroneUiRow::Go);
+	TestTrue(TEXT("monde et drone partent ensemble"), Fake->Flights == 1 && Fake->Flown.World == Mars && Fake->Flown.Drone == Martian);
+	Play({ Back, Back });
+	TestTrue(TEXT("mention à l'accueil"), M.Subtitle().StartsWith(TEXT("Mars (non calé) : ")));
+	FDroneUiPrefs Read;
+	TestTrue(TEXT("gardé, sans perdre une clé inconnue"), Read.Read(Kept.Write() + TEXT("volume = \"3\"\n")) && Read.Choice.World == Mars && Read.Write().Contains(TEXT("volume = \"3\"")));
+	TestFalse(TEXT("Terre : rien d'écrit"), FDroneUiPrefs().Write().Contains(TEXT("world")));
+
+	Play({ Accept });
+	M.Hover((int32)EDroneUiRow::Drone);
+	Play({ Left });
+	M.Hover(World);
+	Play({ Right });
+	TestTrue(TEXT("Lune : pas d'air, donc vol libre"), M.Effect().Contains(TEXT("aucun air")) && Says(TEXT("vol libre")));
+	M.Hover((int32)EDroneUiRow::Mode);
+	Play({ Right });
+	TestEqual(TEXT("vol libre accepté"), M.Verdict().Name, FString(TEXT("Vol libre")));
+	Fake->FakeWorlds.Reset();
+	M.Tick(0);
+	TestTrue(TEXT("monde disparu : montré, jamais remplacé par la Terre"), M.Rows()[World].Value == TEXT("lune, manquant") && Says(TEXT("etherfpv.demo/lune")));
+	M.Hover(World);
+	Play({ Right });
+	TestTrue(TEXT("retour sur Terre"), M.Choice().World.IsEmpty() && M.Rows()[World].Value == TEXT("Terre"));
+
+	// La vraie liaison.
+	FFakeFlight Flight;
+	FDroneContent One;
+	One.Id = TEXT("etherfpv.base/lune");
+	One.Kind = TEXT("world");
+	One.TitleFr = TEXT("Lune");
+	One.World.Drone = Flight.Contents[1].Id;
+	One.World.Gravity = 1.62;
+	Flight.Contents.Add(One);
+	One.Id = TEXT("etherfpv.base/titan");
+	One.World.Density = 5.4;
+	One.World.WindMax = 3;
+	Flight.Contents.Add(One);
+	Flight.Contents[1].bFliesOnEarth = false;
+	FDroneUiSimBackend Real(Flight);
+	TestTrue(TEXT("liaison : mondes lus"), Real.Worlds().Num() == 2 && !Real.Worlds()[0].bAir && Real.Worlds()[1].bAir && Real.Worlds()[1].WindMax == 3 && Real.Worlds()[1].Drone == Flight.Contents[1].Id && !Real.Drones()[0].bFliesOnEarth);
+	FDroneUiPrefs Trip;
+	Trip.Choice.World = One.Id;
+	Real.Check(Trip.Choice);
+	TestEqual(TEXT("liaison : records de ce monde"), Flight.Asked.World, One.Id);
+	Real.StartFlight(Trip, TEXT("clear"));
+	TestEqual(TEXT("liaison : vol sur ce monde"), Flight.FlownWorld, One.Id);
+	FDroneFlightChoice Earth = Flight.Asked;
+	Earth.World.Reset();
+	TestFalse(TEXT("deux mondes : deux choix"), Earth == Flight.Asked);
 	return true;
 }
 

@@ -11,12 +11,31 @@ class UGameInstance;
 /** Disponible : présent. Une empreinte fausse n'est vue qu'au choix, et le contenu devient alors refusé. */
 enum class EDroneContentState : uint8 { Available, Missing, Refused };
 
+/** Ce qu'un monde impose. La Terre n'en est pas un : aucun monde choisi. */
+struct FDroneWorld
+{
+	/** Identifiant complet du seul drone permis. */
+	FString Drone;
+	/** Nom du ciel, pour `ShowWorld`. */
+	FString Sky;
+	/** Ce qui est réaliste, supposé et limité. */
+	FString AboutFr, AboutEn;
+	double Gravity = 0;
+	/** En kg/m³ ; 0 : aucun air, donc vol libre seulement. */
+	double Density = 0;
+	double SoundSpeed = 0;
+	/** Une météo plus forte est refusée, rafales comprises, en m/s. */
+	double WindMax = 0;
+	/** Hauteur du départ au-dessus de celui de la carte, en mètres. */
+	double StartHeight = 0;
+};
+
 /** Un contenu du catalogue, prêt pour un menu. */
 struct FDroneContent
 {
 	/** Identifiant complet : c'est lui qui se choisit et s'enregistre, jamais le rang dans la liste. */
 	FString Id;
-	/** « drone », « map », « weather » ou « mode ». */
+	/** « drone », « map », « weather », « world » ou « mode ». */
 	FString Kind;
 	FString TitleFr, TitleEn;
 	/** Version de l'extension. */
@@ -34,6 +53,10 @@ struct FDroneContent
 	bool bOwnSky = false;
 	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
 	TArray<FString> Looks;
+	/** Drone : faux s'il est fait pour l'air d'un autre monde. */
+	bool bFliesOnEarth = true;
+	/** Monde seulement. */
+	FDroneWorld World;
 };
 
 /** Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. */
@@ -44,12 +67,14 @@ struct FDroneFlightChoice
 	int32 Damage = 2;
 	/** Course contre l'ordinateur : 1 à 3 adversaires, tous de même niveau (les valeurs `DS_LEVEL_*`). */
 	int32 Rivals = 0, Level = 0;
+	/** Vide : la Terre. */
+	FString World;
 
 	/** Le catalogue distingue les majuscules, pas l'égalité de FString. */
 	bool operator==(const FDroneFlightChoice& O) const
 	{
 		auto Same = [](const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); };
-		return Same(Drone, O.Drone) && Same(Map, O.Map) && Same(Weather, O.Weather) && Same(Mode, O.Mode) && Damage == O.Damage && Rivals == O.Rivals && Level == O.Level;
+		return Same(Drone, O.Drone) && Same(Map, O.Map) && Same(Weather, O.Weather) && Same(Mode, O.Mode) && Damage == O.Damage && Rivals == O.Rivals && Level == O.Level && Same(World, O.World);
 	}
 };
 

@@ -56,46 +56,29 @@ FString Text(const uint8 (&Field)[N])
 }
 }
 
-TArray<FDroneWorld> DroneSim::ReadWorlds(const DsCatalog& Catalog)
+bool DroneSim::ReadWorld(const DsCatalog& Catalog, const FString& Id, FDroneWorld& Out, FString& OutWhy)
 {
-	TArray<FDroneWorld> Worlds;
 	const DsApi* Api = DroneSim::Api();
-	DsCatalogView View = {};
 	DsSession* Reader = nullptr;
-	if (Api->catalog_view(&Catalog, &View) != DS_OK || Api->create(nullptr, &Reader) != DS_OK)
+	if (Api->create(nullptr, &Reader) != DS_OK)
 	{
-		return Worlds;
+		OutWhy = TEXT("Le simulateur n'a pas pu s'ouvrir");
+		return false;
 	}
-	for (const DsContent& One : MakeArrayView(View.contents, View.count))
+	DsWorld Read = {};
+	const bool bRead = Api->load_world(Reader, &Catalog, TCHAR_TO_UTF8(*Id)) == DS_OK && Api->get_world(Reader, &Read) == DS_OK;
+	if (bRead)
 	{
-		if (FCStringAnsi::Strcmp(One.kind, "world") != 0)
-		{
-			continue;
-		}
-		FDroneWorld& New = Worlds.AddDefaulted_GetRef();
-		New.Id = UTF8_TO_TCHAR(One.id);
-		New.TitleFr = UTF8_TO_TCHAR(One.title_fr);
-		New.TitleEn = UTF8_TO_TCHAR(One.title_en);
-		DsWorld Read = {};
-		if (Api->load_world(Reader, &Catalog, One.id) != DS_OK || Api->get_world(Reader, &Read) != DS_OK)
-		{
-			char Why[512] = {};
-			Api->last_error(Reader, Why, sizeof(Why));
-			New.Problem = UTF8_TO_TCHAR(Why);
-			continue;
-		}
-		New.Drone = Text(Read.drone);
-		New.Sky = Text(Read.sky);
-		New.AboutFr = Text(Read.about_fr);
-		New.AboutEn = Text(Read.about_en);
-		New.Gravity = Read.gravity;
-		New.Density = Read.rho;
-		New.SoundSpeed = Read.sound_speed;
-		New.WindMax = Read.wind_max_mps;
-		New.StartHeight = Read.start_height_m;
+		Out = { Text(Read.drone), Text(Read.sky), Text(Read.about_fr), Text(Read.about_en), Read.gravity, Read.rho, Read.sound_speed, Read.wind_max_mps, Read.start_height_m };
+	}
+	else
+	{
+		char Why[512] = {};
+		Api->last_error(Reader, Why, sizeof(Why));
+		OutWhy = UTF8_TO_TCHAR(Why);
 	}
 	Api->destroy(Reader);
-	return Worlds;
+	return bRead;
 }
 
 bool DroneSim::FliesOnEarth(const DsCatalog& Catalog, const FString& Drone)

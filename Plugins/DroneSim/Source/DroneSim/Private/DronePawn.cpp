@@ -4,6 +4,7 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DroneGeneratedMap.h"
@@ -15,6 +16,7 @@
 #include "DroneSound.h"
 #include "DroneTestOptions.h"
 #include "DroneWeather.h"
+#include "DroneWorld.h"
 #include "Engine/Canvas.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -172,7 +174,9 @@ void ADronePawn::Tick(float DeltaSeconds)
 			const FDronePilotOptions& Pilot = Sim->GetOptions();
 			Camera->SetRelativeRotation(FRotator(Pilot.CameraTilt.Get(FMath::RadiansToDegrees(V.camera_tilt_rad)), 0, 0));
 			Camera->SetFieldOfView(Pilot.FieldOfView.Get(FMath::RadiansToDegrees(V.camera_fov_rad)));
-			Sound->SetVolumes(Pilot.MotorVolume, Pilot.WindVolume);
+			const FDroneContent* Other = Sim->FindOtherWorld();
+			const float Carried = Other ? DroneSim::SoundLevel(Other->World.Density, Other->World.SoundSpeed) : 1;
+			Sound->SetVolumes(Carried * Pilot.MotorVolume, Carried * Pilot.WindVolume);
 		}
 	}
 	Sim->Update();
@@ -672,10 +676,16 @@ void ADroneGameMode::StartPlay()
 	const bool bMenu = Sim->IsMenu();
 	bool bIndoors = false;
 	UMaterialInstanceDynamic* Far = nullptr;
+	const FDroneContent* Other = Sim->FindOtherWorld();
+	double Lowest = 0;
 	if (bMenu || FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Choice, /*bShouldStopOnSeparator=*/false))
 	{
 		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
 		Map->bManga = View.bManga;
+		if (Other)
+		{
+			Map->WorldGround = DroneSim::GroundColor(Other->World.Sky);
+		}
 		// Pendant le chargement du niveau, avant tout vol : lire une grande carte prend des dizaines de ms.
 		if (bMenu)
 		{
@@ -691,14 +701,16 @@ void ADroneGameMode::StartPlay()
 		}
 		bIndoors = Map->IsIndoors();
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ECLAIRAGE %s"), bIndoors ? TEXT("lampes") : TEXT("soleil"));
-		Far = bIndoors || !CVarHorizon.GetValueOnGameThread() ? nullptr : Map->AddHorizon();
+		Lowest = Map->GetComponentsBoundingBox(/*bNonColliding=*/true).Min.Z;
+		// Un autre monde a son propre sol lointain.
+		Far = bIndoors || Other || !CVarHorizon.GetValueOnGameThread() ? nullptr : Map->AddHorizon();
 	}
 	else
 	{
 		DroneSim::BuildTestField(*World);
 	}
 	// Dans une maison, aucune ambiance : ni ciel, ni soleil, ni image modifiée.
-	const FDroneLook& Look = DroneSim::ChooseLook(bIndoors ? FString() : View.Look, bWeather ? &Weather : nullptr);
+	const FDroneLook& Look = DroneSim::ChooseLook(bIndoors || Other ? FString() : View.Look, bWeather && !Other ? &Weather : nullptr);
 	DroneSim::ShowLook(Look, *Sun, *Sky);
 	Sim->SetShownLook(Look.Id);
 	if (bIndoors)
@@ -720,6 +732,10 @@ void ADroneGameMode::StartPlay()
 	if (bWeather)
 	{
 		World->SpawnActor<ADroneWeather>()->Show(Weather, *Sun, bIndoors);
+	}
+	if (const TActorIterator<ASkyAtmosphere> Air(World); Other && !bIndoors && Air)
+	{
+		DroneSim::ShowWorld(*World, Other->World.Sky, Lowest - 1, *Sun, *Sky, **Air);
 	}
 	// Choix mesurés : TAA, sans nuages volumétriques, sans flou de mouvement (une caméra FPV en a peu), et aucune image préparée d'avance (17 ms gagnées).
 	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0), TPair<const TCHAR*, int32>(TEXT("r.MotionBlurQuality"), 0), TPair<const TCHAR*, int32>(TEXT("r.OneFrameThreadLag"), 0) })

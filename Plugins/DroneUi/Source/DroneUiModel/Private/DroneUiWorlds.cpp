@@ -1,9 +1,9 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneUiWorlds.h"
 
-bool DroneUiWorlds::Allows(const FDroneUiWorld* World, const FDroneUiDrone& Drone, bool bFliesOnEarth)
+bool DroneUiWorlds::Allows(const FDroneUiWorld* World, const FDroneUiDrone& Drone)
 {
-	return World ? Drone.Id.Equals(World->Drone, ESearchCase::CaseSensitive) : bFliesOnEarth;
+	return World ? Drone.Id.Equals(World->Drone, ESearchCase::CaseSensitive) : Drone.bFliesOnEarth;
 }
 
 bool DroneUiWorlds::Allows(const FDroneUiWorld* World, const FDroneUiWeather& Weather)

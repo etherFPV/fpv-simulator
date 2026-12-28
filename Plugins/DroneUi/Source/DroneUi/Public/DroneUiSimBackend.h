@@ -31,6 +31,7 @@ public:
 	virtual const TArray<FDroneUiMap>& Maps() const override { return SimMaps; }
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return SimDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return SimWeathers; }
+	virtual const TArray<FDroneUiWorld>& Worlds() const override { return SimWorlds; }
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
@@ -72,6 +73,7 @@ private:
 	TArray<FDroneUiMap> SimMaps;
 	TArray<FDroneUiDrone> SimDrones;
 	TArray<FDroneUiWeather> SimWeathers;
+	TArray<FDroneUiWorld> SimWorlds;
 	TUniquePtr<FDroneSimControls> Reader;
 	FString ReaderError;
 	TUniquePtr<FDroneSimTuner> Bench;

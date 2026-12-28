@@ -27,6 +27,8 @@ struct FDroneUiChoice
 	FString Map, Drone, Weather;
 	EDroneUiMode Mode = EDroneUiMode::TimeTrial;
 	EDroneUiDamage Damage = EDroneUiDamage::Off;
+	/** Vide : la Terre. */
+	FString World;
 
 	bool operator==(const FDroneUiChoice&) const = default;
 };
@@ -76,6 +78,23 @@ struct FDroneUiDrone : FDroneUiContent
 	int32 Cells = 0;
 	/** Comparé à un vrai vol. */
 	bool bCalibrated = false;
+	/** Faux : fait pour l'air d'un autre monde. */
+	bool bFliesOnEarth = true;
+};
+
+/** Un autre monde que la Terre. */
+struct FDroneUiWorld : FDroneUiContent
+{
+	/** Seul drone permis. */
+	FString Drone;
+	/** Ce qui est réaliste, supposé et limité. */
+	FString AboutFr, AboutEn;
+	/** En m/s². */
+	double Gravity = 0;
+	/** Une météo plus forte est refusée, rafales comprises, en m/s. */
+	double WindMax = 0;
+	/** Faux : vol libre seulement. */
+	bool bAir = true;
 };
 
 struct FDroneUiWeather : FDroneUiContent
@@ -164,6 +183,8 @@ public:
 	virtual const TArray<FDroneUiDrone>& Drones() const = 0;
 	/** Dans l'ordre du catalogue. Vide : vol sans vent. */
 	virtual const TArray<FDroneUiWeather>& Weathers() const = 0;
+	/** Dans l'ordre du catalogue, sans la Terre. */
+	virtual const TArray<FDroneUiWorld>& Worlds() const = 0;
 	/** Le contre-la-montre existe. */
 	virtual bool HasTimeTrial() const = 0;
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */

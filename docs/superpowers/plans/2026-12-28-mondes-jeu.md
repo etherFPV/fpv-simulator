@@ -21,27 +21,25 @@
 - [x] **2. Records par monde.** `Choice.env`. Essais : `a_shipped_world_is_ranked_with_its_own_drone`, `records_of_two_worlds_never_meet`.
 - [x] **3. API C 23.** `load_world`, `get_world`, `DsRecordQuery.world`. Essais en C : `mondes` (contrat) et `mondes_voles` (vrai Betaflight : chute sur la Lune, Titan gaz en bas).
 - [x] **4. `Plugins/`, fichiers neufs, écrits sans compiler.** `DroneWorld.h/.cpp` : lecture des mondes, ciel, sol, son.
-- [ ] **5. Branchement**, quand `Plugins/` est libre : liste ci-dessous, compilation, essai Unreal. **Relecture.**
+- [ ] **5. Branchement** : écrit, liste ci-dessous. Restent la compilation et l'essai Unreal. **Relecture.**
 
 ## Phrases
-Ligne courte, la même partout : « Calculé, non calé ». La phrase entière, `about`, s'ouvre avec « En savoir plus ». Celle de Titan change d'une ligne : le préréglage n'est plus proposé mais appliqué, et les réglages de la Terre restent intacts. Aucune n'annonce de dérive : le jeu n'en simule pas, les 3,3 et 4,2° mesurés viennent d'un gyroscope faussé exprès. Titan dit comment se poser.
-
-Textes à ajouter à `fr.json` et `en.json` : `monde.court` « Calculé, non calé » / “Calculated, not calibrated” ; `monde.plus` « En savoir plus » / “Learn more” ; `monde.impose` « Drone et réglages choisis par le monde » / “Drone and settings set by the world” ; `monde.sans_air` « Pas d'air : aucune hélice ne peut pousser. » / “No air: no propeller can push.” ; `effet.monde.autre` « {gravite} m/s², vent {vent} m/s au plus » / “{gravite} m/s², wind {vent} m/s at most”.
+Ligne courte, la même partout : « Calculé, non calé ». La phrase entière, `about`, la suit. Celle de Titan change d'une ligne : le préréglage n'est plus proposé mais appliqué, et les réglages de la Terre restent intacts. Aucune n'annonce de dérive : le jeu n'en simule pas, les 3,3 et 4,2° mesurés viennent d'un gyroscope faussé exprès. Titan dit comment se poser.
 
 ## Branchement (tâche 5)
-Rien de ceci n'est fait : aucun fichier existant de `Plugins/` n'est modifié, et les fichiers neufs n'ont jamais été compilés.
-1. `FDroneFlightChoice` et `FDroneUiChoice` : un champ `World`, vide pour la Terre, compris dans l'égalité et les préférences.
-2. `DroneUiModel` : ligne « Monde » à valeurs ; drones, météos et modes filtrés par `DroneUiWorlds::Allows` ; drone affiché mais non modifiable hors de la Terre ; ligne courte, puis la phrase entière.
-3. `UDroneSimSubsystem::StartFlight` : hors de la Terre, `load_world` à la place de `choose_vehicle`. Le dossier Betaflight ne change pas : la bibliothèque ajoute celui du monde.
-4. `ReadBest` : `Query.world`, et `load_world` pour `can_be_damaged`.
-5. `ADroneGameMode::StartPlay` : `ShowWorld` après le décor ; `ADroneGeneratedMap` : `GroundColor` à la place de la teinte « Sol ».
-6. `UDroneSoundComponent` : `SetVolumeMultiplier(SoundLevel(...))`.
-7. Étiquette permanente « Calculé, non calé » hors de la Terre dans `GetNotice` ; `monde.sans_air` sur la Lune.
-8. `DroneSim.Contenus` compte les contenus : 26 désormais.
-9. Fait, jamais compilé : « Reprendre le préréglage » dans le menu de pause, à tenir une seconde, après `DS_WORLD_SETTINGS_KEPT`. Il quitte le vol ; le suivant appelle `reset_world_settings`. Le texte de l'événement et « Pas d'air » s'affichent déjà : `HandleEvent` montre tout texte reçu.
+Écrit, **jamais compilé** :
+1. `World` dans `FDroneFlightChoice` et `FDroneUiChoice` : vide pour la Terre, compris dans l'égalité. Préférences : clé `world`, absente sur Terre.
+2. Ligne « Monde » d'« Avant le vol », à sa place d'origine, la première : Terre, puis les mondes du catalogue, « non calé ». Choisie, elle montre gravité, vent permis et la phrase entière : ni écran ni bouton « En savoir plus ».
+3. Changer de monde ne change ni le drone, ni la météo, ni le mode. Ce qui ne convient pas est refusé avant le vol, avec le drone conseillé, la limite de vent ou le mode à prendre. Le drone martien reste dans la liste, refusé de la même façon sur Terre.
+4. `StartFlight` : `load_world`, puis `choose_vehicle` avec le drone du menu ; la bibliothèque refuse un autre drone. Records : `Query.world`.
+5. Image : `ShowWorld` après le décor, `GroundColor` pour le sol, ni ambiance ni style manga hors de la Terre. Son : `SoundLevel`.
+6. En vol, « Mars : calculé, non calé » reste affiché. À l'accueil et en pause, le monde passe devant. « Pas d'air » vient de l'événement.
+7. « Reprendre le préréglage » dans la pause, à tenir une seconde, après `DS_WORLD_SETTINGS_KEPT` ; le vol suivant appelle `reset_world_settings`.
+
+Essais : `DroneUi.Mondes`, `DroneUi.Place` (textes longs), `DroneSim.Mondes`.
+
+**Reste** : compiler, lancer ces essais. L'écran Betaflight règle encore le dossier de la Terre, même avec un autre monde choisi.
 
 **Réglages gardés.** `prereglage.txt`, à côté de `eeprom.bin`, garde l'empreinte du préréglage et celle du fichier qu'il a créé. Préréglage changé et fichier intact : il est refait. Fichier modifié, ou dossier d'avant ces empreintes : il est gardé et le jeu le dit. Les anciens réglages restent parmi les versions.
-
-**Avant ce branchement**, le menu montre le drone martien parmi ceux de la Terre. Le choisir est refusé avec sa raison ; le masquer demande le point 2.
 
 Décor réel de chaque monde : session des cartes, plus tard. Teintes et ciels d'ici : supposés.

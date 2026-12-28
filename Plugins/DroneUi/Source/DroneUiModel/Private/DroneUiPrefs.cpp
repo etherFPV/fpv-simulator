@@ -105,6 +105,10 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		{
 			Choice.Weather = Value;
 		}
+		else if (Key == TEXT("world"))
+		{
+			Choice.World = Value;
+		}
 		else if (!ReadMore(Key, Value))
 		{
 			return false;
@@ -131,6 +135,8 @@ FString FDroneUiPrefs::Write() const
 	Add(TEXT("map"), Choice.Map);
 	Add(TEXT("drone"), Choice.Drone);
 	Add(TEXT("weather"), Choice.Weather);
+	// Vide sur Terre : rien n'est écrit.
+	Add(TEXT("world"), Choice.World);
 	Add(TEXT("mode"), Choice.Mode == EDroneUiMode::Free ? TEXT("free") : TEXT("time_trial"));
 	Add(TEXT("style"), bManga ? TEXT("manga") : TEXT("realistic"));
 	TMap<FString, FString> Sorted = Looks;

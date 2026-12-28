@@ -31,6 +31,8 @@ public:
 	void Build(const FDroneReadMap& Read);
 	/** Matières en aplats, à choisir avant Build. Sans elles, les matières réalistes. */
 	bool bManga = false;
+	/** Teinte du sol d'un autre monde, à choisir avant Build. Vide : celle de la carte. */
+	TOptional<FLinearColor> WorldGround;
 	void Load(const FString& Choice, const DsCatalog* Catalog) { Build(FDroneReadMap::Read(Choice, Catalog)); }
 	const FString& GetError() const { return Error; }
 	/** Nul si le chargement a échoué. */
