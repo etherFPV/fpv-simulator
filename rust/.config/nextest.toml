@@ -11,5 +11,10 @@ threads-required = "num-test-threads"
 # Essais avec le vrai Betaflight, chacun dans son réseau isolé (isoler.sh).
 [profile.sitl]
 slow-timeout = { period = "60s", terminate-after = 2 }
-test-threads = 8
+test-threads = 12
 fail-fast = false
+
+# Les plus longs d'abord (jusqu'à 76 s) : partis en dernier, ils faisaient attendre tout le contrôle.
+[[profile.sitl.overrides]]
+filter = "binary_id(drone-pilot::race) | binary_id(drone-pilot::killed) | binary_id(drone-bf-link::reglages)"
+priority = 100

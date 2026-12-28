@@ -102,16 +102,26 @@ journaux() {
   git grep -nE 'UE_CLOG\([^,]*[A-Za-z0-9_]\(' "$@" -- ':/Plugins' ':/Source' || code=$?
   [ "$code" = 1 ] || { echo "ÉCHEC : appel dans la condition d'un journal, absent de la version Shipping" >&2; return 1; }
 }
+# Tout ce que lisent les essais Rust, fichiers nouveaux compris : le dépôt, sauf le C++ du jeu.
+hors_cpp() {
+  { git ls-files -z --cached --others --exclude-standard -- . ':!Source' ':!Plugins/*/Source' | xargs -0 sha256sum
+    command -v cargo-nextest gcc; } 2>&1 | sha256sum
+}
+DEJA_VU="$PWD/travail/rust-reussi.txt"
+EMPREINTE="$(hors_cpp)"
 for m in rust; do
   pushd "$m" >/dev/null
   verrou -s || { echo "Une mesure bloque les contrôles depuis 5 min" >&2; exit 1; }
-  if [ "$NIVEAU" != mesures ]; then
+  [ "$NIVEAU" = mesures ] || etape journaux journaux
+  if [ "$NIVEAU" = rapide ] && [ "$(cat "$DEJA_VU" 2>/dev/null)" = "$EMPREINTE" ]; then
+    echo "Rust déjà contrôlé : seul le C++ du jeu a changé depuis"
+  elif [ "$NIVEAU" != mesures ]; then
     etape format cargo fmt --check
-    etape journaux journaux
     etape clippy cargo clippy -q --all-targets -- -D warnings
     etape tests essais cargo nextest run --cargo-quiet --status-level slow
     etape api-c "$OLDPWD/scripts/essai-c.sh"
     etape decors python3 "$OLDPWD/scripts/essai-decors.py"
+    [ "$(cd "$OLDPWD" && hors_cpp)" != "$EMPREINTE" ] || echo "$EMPREINTE" >"$DEJA_VU"
   fi
   if [ "$NIVEAU" = complet ]; then
     etape licences cargo deny --log-level error check licenses bans sources
@@ -124,6 +134,7 @@ for m in rust; do
     "${COUT_CARTES[@]}" --no-run
     # Compilés avant les mesures : compiler pendant les vols les fausserait.
     [ "$NIVEAU" != complet ] || cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only --no-run
+    [ "$NIVEAU" != complet ] || cargo build -q -p drone-cabi -p map-cli -p drone-headless -p drone-pilot
     BINAIRES="${CARGO_TARGET_DIR:-$PWD/target}/release"
     if verrou -x; then
       mesure cout chrt -f 10 "$BINAIRES/examples/cout" budget
@@ -145,11 +156,12 @@ for m in rust; do
     VOLS=$!
     etape api-c-vol "$OLDPWD/scripts/essai-c.sh" vol &
     API=$!
+    SITL_CODE=0 API_CODE=0 CODE=0
     etape sitl env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$OLDPWD/scripts/isoler.sh" \
       cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only \
-      -E 'not binary_id(dscol::cost)'
-    wait "$API"
-    CODE=0
+      -E 'not binary_id(dscol::cost)' || SITL_CODE=$?
+    # Tous finis avant de juger : sinon des vols continuent après l'échec, sans verrou, et leur résultat est perdu.
+    wait "$API" || API_CODE=$?
     wait "$VOLS" || CODE=$?
     AUTRES="$(autres "$AVANT" "$(compter)")"
     # Un silence de Betaflight sur une machine chargée ne prouve rien : seuls, les vols décident.
@@ -159,7 +171,7 @@ for m in rust; do
       CODE=0
       etape vols-seuls env VERROU_TENU=1 "$OLDPWD/scripts/mesurer.sh" "$OLDPWD/scripts/vols.sh" "$BINAIRES/drone-headless" || CODE=$?
     fi
-    [ "$CODE" = 0 ] || exit 1
+    [ "$CODE$SITL_CODE$API_CODE" = 000 ] || exit 1
   fi
   popd >/dev/null
 done

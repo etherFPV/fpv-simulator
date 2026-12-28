@@ -11,19 +11,27 @@ CSV="$D/travail/echecs.csv"
 mkdir -p "$D/scripts" "$D/rust" "$D/Plugins" "$D/Source" "$E/bin"
 cp "$RACINE"/scripts/{verifier,productivite,charge}.sh "$D/scripts/"
 printf '#!/bin/sh\n' >"$D/scripts/essai-c.sh"
+: >"$D/scripts/essai-decors.py"
+# Vols factices : lents, pour voir si le contrôle les attend. Mesures factices : réussies.
+printf '#!/bin/sh\n[ "$1" = vol ] || exit 0\nsleep 1; echo api-c >>"%s/finis"; exit "$(cat "%s/api-c" 2>/dev/null || echo 0)"\n' "$E" "$E" >"$D/scripts/essai-c.sh"
+printf '#!/bin/sh\nsleep 1; echo vols >>"%s/finis"; exit "$(cat "%s/vols" 2>/dev/null || echo 0)"\n' "$E" "$E" >"$D/scripts/vols.sh"
+printf '#!/bin/sh\n' | tee "$D/scripts/mesurer.sh" >"$D/scripts/isoler.sh"
+mkdir -p "$D/external/betaflight/obj/main"
+: >"$D/external/betaflight/obj/main/betaflight_SITL.elf"
 touch "$D/rust/a" "$D/Plugins/a" "$D/Source/a"
 printf 'travail/\n' >"$D/.gitignore"
 printf '#!/bin/sh\n[ "$1" != nextest ] || . "%s/nextest"\n' "$E" >"$E/bin/cargo"
 printf '#!/bin/sh\n' >"$E/bin/cargo-nextest"
-chmod +x "$D/scripts/essai-c.sh" "$E"/bin/*
+chmod +x "$D"/scripts/*.sh "$D/external/betaflight/obj/main/betaflight_SITL.elf" "$E"/bin/*
 git -C "$D" init -q
 git -C "$D" add .
 git -C "$D" -c user.name=essai -c user.email=essai@example.org -c commit.gpgsign=false commit -qm essai
 export PATH="$E/bin:$PATH"
-controle() { echo "$1" >"$E/nextest"; "$D/scripts/verifier.sh" >"$E/dit.txt" 2>&1; }
+controle() { echo "$1" >"$E/nextest"; "$D/scripts/verifier.sh" ${2:-} >"$E/dit.txt" 2>&1; }
 
 controle 'echo "     Summary [ 1s] 2 tests run: 2 passed"' || rate "contrôle réussi refusé"
 [ ! -e "$CSV" ] || rate "réussite notée comme un échec"
+rm "$D/travail/rust-reussi.txt" # les essais suivants ne changent aucun fichier
 # Comme nextest : chaque raté est dit deux fois, sur la sortie d'erreur.
 RATES='for i in 1 2; do echo "        FAIL [   0.106s] ( 41/170) crate-a mod::un"; echo "     TIMEOUT [  15.001s] (4/170) crate-b::fichier deux"; done >&2; exit 100'
 controle "$RATES" && rate "essai raté accepté"
@@ -36,4 +44,27 @@ tail -1 "$CSV" | grep -q 'aucun nom' || rate "échec sans nom non noté"
 controle 'echo "        FAIL [   0.1s] (1/2) crate-a mod::un"; exit 100' && rate "essai raté accepté"
 [ "$("$D/scripts/productivite.sh" | grep -c 'REVIENT 2 fois : crate-a mod::un ')" = 1 ] || rate "retour non montré"
 [ "$("$D/scripts/productivite.sh" | grep -c REVIENT)" = 1 ] || rate "retour montré à tort"
+
+# Seul le C++ du jeu change après une réussite : Rust n'est pas refait. Autre fichier, ou aucune réussite : il l'est.
+RATE='exit 100'
+controle "$RATE" && rate "échec oublié : Rust doit être refait"
+controle true || rate "contrôle réussi refusé"
+echo "// $RANDOM" >>"$D/Source/a"
+controle "$RATE" || rate "seul le C++ a changé : Rust refait"
+echo 'UE_CLOG(Lire(), LogDroneSim, Display, TEXT("a"));' >"$D/Source/a"
+controle "$RATE" && rate "C++ non contrôlé"
+: >"$D/Source/a"
+echo x >"$D/rust/nouveau"
+controle "$RATE" && rate "fichier Rust nouveau non contrôlé"
+rm "$D/rust/nouveau"
+controle true || rate "contrôle réussi refusé"
+# Complet : les trois séries sont attendues, et chacune fait échouer.
+controle true complet || rate "contrôle complet réussi refusé"
+for serie in sitl api-c vols; do
+  rm -f "$E"/{finis,api-c,vols}
+  commande=true
+  if [ "$serie" = sitl ]; then commande='case "$*" in *"not binary_id"*) exit 100 ;; esac'; else echo 1 >"$E/$serie"; fi
+  controle "$commande" complet && rate "échec accepté : $serie"
+  [ "$(sort "$E/finis" | tr '\n' ' ')" = "api-c vols " ] || rate "vols laissés en route : $serie"
+done
 echo OK

@@ -17,6 +17,10 @@ But : attraper les vraies erreurs sans ralentir le développement.
 | Complet : `scripts/verifier.sh complet` | fin de tâche, avec le vrai Betaflight | 5 min |
 | Mesures : `scripts/verifier.sh mesures` | après un « complet » INCOMPLET, sur le même commit | 2 min |
 
+Si seul le C++ du jeu a changé depuis un contrôle réussi dans la même copie, le niveau rapide ne refait pas Rust. Le niveau complet refait toujours tout.
+
+Au niveau complet, les vols de `api-c-vol` tournent ensemble, un programme et un réseau isolé par vol, et le script dit lequel a échoué.
+
 Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'est lancé qu'au niveau complet.
 
 `scripts/composants.sh essai` (environ 1 min) contrôle ce qui accompagne le jeu empaqueté : ni chemin ni nom de la machine, licences complètes, glibc 2.28 au plus, recette de Betaflight suivie à la lettre, vol avec les fichiers livrés. À lancer avant un empaquetage ou quand une dépendance change.
@@ -49,6 +53,8 @@ Le script affiche la durée de chaque étape et la compare au budget, puis garde
 
 `scripts/productivite.sh` réunit les historiques de toutes les copies de travail et signale les étapes qui ralentissent. À lancer en fin d'étape du projet.
 
-Quand l'étape `tests` échoue, le nom de chaque essai raté est noté dans `travail/echecs.csv`, avec la date, le commit et la charge. `scripts/productivite.sh` montre ceux qui reviennent : défaut réel ou essai fragile, il se corrige. `scripts/essai-verifier.sh` essaie ces deux scripts, avec un faux `cargo` ; à lancer quand ils changent.
+Quand l'étape `tests` échoue, le nom de chaque essai raté est noté dans `travail/echecs.csv`, avec la date, le commit et la charge. `scripts/productivite.sh` montre ceux qui reviennent : défaut réel ou essai fragile, il se corrige. `scripts/essai-verifier.sh` essaie ces deux scripts, avec un faux `cargo` ; GitHub le lance à chaque demande.
+
+`scripts/essai-unreal.sh` (environ 10 s, sans Unreal) essaie `scripts/unreal.sh` avec un faux jeu : planté, figé, sorti en erreur, essai raté, absent ou coupé. À lancer quand ce script change.
 
 Une seule relecture complète par étape du projet, pas à chaque commit.

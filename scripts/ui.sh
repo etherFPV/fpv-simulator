@@ -69,7 +69,9 @@ case "${1:-}" in
     ;;
   betaflight)
     mkdir -p "$RACINE/travail/captures"
-    essais DroneUiJeu.Betaflight Betaflight -RenderOffscreen -windowed -ResX=1920 -ResY=1080
+    # Dossier à part : cet essai change des réglages, que les vols suivants de cette copie reprendraient.
+    rm -rf "$J/jeu"
+    essais DroneUiJeu.Betaflight Betaflight "-DroneDossier=$J/jeu" -RenderOffscreen -windowed -ResX=1920 -ResY=1080
     ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
     ;;
   extensions)
