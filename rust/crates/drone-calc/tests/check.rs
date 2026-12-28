@@ -1,7 +1,7 @@
 mod common;
 
 use common::Build;
-use drone_calc::{Finding, Findings, check, full_throttle, steady};
+use drone_calc::{Finding, Findings, check, full_throttle, seat, steady};
 use drone_power::Air;
 use drone_spec::{Part, PartId, Shape};
 
@@ -57,6 +57,57 @@ fn load_for(target: f64, measure: impl Fn(&Build) -> f64) -> Build {
 fn generic_has_nothing_to_report() {
     let f = checked(&Build::generic());
     assert_eq!((codes(&f.refusals), codes(&f.warnings)), (vec![], vec![]));
+}
+
+/// Bas et haut d'une pièce droite.
+fn span(b: &Build, slot: &str) -> [f64; 2] {
+    let p = b.sheet.placed.iter().find(|p| p.slot == slot).unwrap();
+    let part = b.parts.iter().find(|q| q.id == p.part).unwrap();
+    let Shape::Box { size_m } = part.shape else {
+        panic!("{slot} : boîte attendue")
+    };
+    [-0.5, 0.5].map(|side| p.pos_m[2] + side * size_m[2])
+}
+
+#[test]
+fn two_parts_never_share_a_place() {
+    let sink = |slot: &str, m: f64| {
+        let mut b = Build::generic();
+        // La batterie est livrée 1 mm au-dessus du châssis.
+        let i = place(&mut b, slot);
+        b.sheet.placed[i].pos_m[2] -= m;
+        b
+    };
+    accepted(&sink("battery", 0.0029));
+    let f = refused(&sink("battery", 0.0031), "PARTS_CROSS");
+    assert_eq!((&*f.slot, f.limit), ("battery", 0.002));
+    assert!((f.value - 0.0021).abs() < 1e-9, "{f:?}");
+    // Électronique l'une dans l'autre ; dans le châssis, elle est chez elle.
+    assert_eq!(refused(&sink("fc", 0.006), "PARTS_CROSS").slot, "fc");
+}
+
+/// Une batterie plus haute monte ; sous le châssis, elle descend.
+#[test]
+fn a_battery_stays_on_its_side_of_the_frame() {
+    for side in [1.0, -1.0] {
+        let mut b = Build::generic();
+        let i = place(&mut b, "battery");
+        b.sheet.placed[i].pos_m[2] *= side;
+        let start = b.sheet.placed[i].clone();
+        let old = b.part("battery/generic").clone();
+        let mut new = old.clone();
+        new.id = PartId::new("battery/haute").unwrap();
+        new.shape = Shape::Box {
+            size_m: [0.075, 0.036, 0.062],
+        };
+        b.parts.push(new.clone());
+        let contact = |b: &Build| span(b, "battery")[usize::from(side < 0.0)];
+        let before = contact(&b);
+        seat(&mut b.sheet.placed[i], &old, &new);
+        assert!((contact(&b) - before).abs() < 1e-9, "{side}");
+        seat(&mut b.sheet.placed[i], &new, &old);
+        assert_eq!(b.sheet.placed[i], start);
+    }
 }
 
 #[test]
@@ -197,6 +248,8 @@ fn warnings_do_not_refuse() {
         // `frame_origin_m` : origine du châssis vue du centre de gravité.
         let now = -p.body.frame_origin_m[0];
         b.sheet.placed[i].pos_m[0] -= (to + now) * p.body.mass_kg / kg;
+        // Au-dessus de la batterie, qu'elle traverserait.
+        b.sheet.placed[i].pos_m[2] += 0.03;
         b
     };
     let f = warned(&shifted(0.011), "BALANCE");

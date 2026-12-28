@@ -1,0 +1,16 @@
+# Pièce générique : aucune mesure derrière ces valeurs.
+schema = 1
+id = "battery/generic-2200"
+kind = "battery"
+
+[params]
+mass_kg = { v = 0.330, src = "suppose", sigma = 0.1 }
+cells = { v = 6, src = "suppose", sigma = 0 }
+capacity_ah = { v = 2.2, src = "suppose", sigma = 0.05 }
+charge_cell_v = { v = 4.2, src = "suppose", sigma = 0.005 }
+i_max_a = { v = 220, src = "suppose", sigma = 0.2 }
+
+# Même longueur que la pièce de départ : plus longue, elle toucherait les hélices du modèle.
+[shape]
+kind = "box"
+size_m = [0.075, 0.036, 0.062]

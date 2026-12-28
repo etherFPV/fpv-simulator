@@ -274,6 +274,7 @@ impl Session {
         let chase = game.as_ref().and_then(|g| g.chase.clone());
         let mut sim = Sim::new(config.sim);
         sim.impose_weather(weather.clone());
+        sim.follow_rivals(game.as_ref());
         let referee = game.map(|g| Referee::new(Arc::new(g), &sim, 0));
         let referee = referee.transpose();
         let referee = referee.map_err(|e| std::io::Error::other(e.to_string()))?;

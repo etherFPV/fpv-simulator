@@ -173,9 +173,9 @@ FReply SDroneUi::Press(const FPointerEvent& Event, bool bDouble, TFunctionRef<vo
 	return FReply::Handled().SetUserFocus(AsShared());
 }
 
-double SDroneUi::Measure(const FString& Content, double Size, bool bBold) const
+double SDroneUi::Measure(const FString& Content, double Size, bool bBold, double Scale) const
 {
-	return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Content, Font(Size * Settings.TextScale, bBold)).X;
+	return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Content, Font(Size * Settings.TextScale, bBold), Scale).X / Scale;
 }
 
 TSharedRef<STextBlock> SDroneUi::Text(const FString& Content, double Size, FColor Color, bool bBold, double WrapAt) const
@@ -201,30 +201,22 @@ SDroneUi::FColumns SDroneUi::Columns() const
 			Out.Count = FMath::Max(Out.Count, 1.03 * Measure(R.Count, BodyText, false));
 		}
 	}
-	// Un nom long suivi de ses mentions, en grands textes : le réduire plutôt que le couper.
-	const double Room = MaxMenuWidth - Out.Label - Out.Count - 2 * PanelPadX - 2 * PanelGap;
-	if (Out.Value > Room)
-	{
-		// Plus les lettres sont petites, plus l'arrondi au pixel compte : 10 % de marge.
-		Out.Shrink = 0.9 * Room / Out.Value;
-		Out.Value = Room;
-	}
+	Out.Value = FMath::Min(Out.Value, MaxMenuWidth - Out.Label - Out.Count - 2 * PanelPadX - 2 * PanelGap);
 	return Out;
 }
 
 double SDroneUi::MenuWidth() const
 {
 	const FColumns C = Columns();
-	if (C.Value == 0)
+	double Out = C.Value == 0 ? HomeWidth : FMath::Clamp(C.Label + C.Value + C.Count + 2 * PanelPadX + 2 * PanelGap, FlightWidth, MaxMenuWidth);
+	for (const FDroneUiModel::FRow& R : Model->Rows())
 	{
-		double Out = HomeWidth;
-		for (const FDroneUiModel::FRow& R : Model->Rows())
+		if (R.Value.IsEmpty())
 		{
 			Out = FMath::Max(Out, 1.03 * Measure(R.Label, EntryText, true) + 2 * PanelPadX);
 		}
-		return Out;
 	}
-	return FMath::Clamp(C.Label + C.Value + C.Count + 2 * PanelPadX + 2 * PanelGap, FlightWidth, MaxMenuWidth);
+	return Out;
 }
 
 TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Content, double RowWidth, double RowHeight)
@@ -232,7 +224,8 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 	const FDroneUiTheme& T = Colors();
 	const bool bOn = Index == Model->Selected();
 	const bool bGo = Model->Screen() == EDroneUiScreen::PreFlight;
-	const FColor Ink = bOn ? T.OnActive : T.Ink;
+	// À mi-chemin du fond : encore lisible.
+	const FColor Ink = bOn ? T.OnActive : Content.bOff ? FMath::Lerp(FLinearColor(T.Panel), FLinearColor(T.Ink), 0.5f).ToFColor(true) : T.Ink;
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
 	if (Content.Value.IsEmpty())
 	{
@@ -242,7 +235,14 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 	{
 		const FColumns C = Columns();
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, PanelGap, 0)[SNew(SBox).WidthOverride(C.Label)[Text(Content.Label, BodyText, Ink)]];
-		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Value, ValueText * C.Shrink, Ink, true)];
+		// Un nom long suivi de ses mentions, en grands textes : le réduire plutôt que le couper, sans toucher aux autres lignes.
+		// Mesuré aussi dans une fenêtre de 720 lignes, où l'arrondi au pixel élargit les petites lettres.
+		double Size = ValueText;
+		while (Size > 1 && FMath::Max(Measure(Content.Value, Size, true), Measure(Content.Value, Size, true, 2.0 / 3)) > C.Value)
+		{
+			Size -= 0.5;
+		}
+		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Value, Size, Ink, true)];
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(PanelGap, 0, 0, 0)[Text(Content.Count, BodyText, Ink)];
 	}
 	static const FSlateRoundedBoxBrush DayEdit(FLinearColor::Transparent, 0.f, FLinearColor(Theme(false).Ink), 6.f), NightEdit(FLinearColor::Transparent, 0.f, FLinearColor(Theme(true).Ink), 6.f);
@@ -279,11 +279,18 @@ TSharedRef<SWidget> SDroneUi::Help()
 	const FDroneUiTheme& T = Colors();
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
 	const TArray<FDroneUiModel::FPair> Gestures = Model->Help();
+	double Letters = 0;
+	for (const FDroneUiModel::FPair& G : Gestures)
+	{
+		Letters += Measure(G.Name, BodyText, true) + Measure(G.Detail, BodyText, false);
+	}
+	// Quatre gestes en grands textes : les réduire plutôt que perdre le retour, avec 5 % de marge pour l'arrondi au pixel.
+	const double Room = Width - 2 * Margin - Gestures.Num() * (HelpGap + 11), Size = BodyText * FMath::Min(1.0, 0.95 * Room / Letters);
 	for (int32 i = 0; i < Gestures.Num(); ++i)
 	{
 		const TSharedRef<SWidget> Pair = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 11, 0)[Text(Gestures[i].Name, BodyText, T.Ink, true)]
-			+ SHorizontalBox::Slot().AutoWidth()[Text(Gestures[i].Detail, BodyText, T.Ink)];
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 11, 0)[Text(Gestures[i].Name, Size, T.Ink, true)]
+			+ SHorizontalBox::Slot().AutoWidth()[Text(Gestures[i].Detail, Size, T.Ink)];
 		// Le retour reste visible et se clique, quel que soit l'appareil.
 		auto Click = [this, bBack = i == Gestures.Num() - 1]
 		{
@@ -359,7 +366,7 @@ void SDroneUi::Rebuild()
 
 	if (const FString Banner = Model->Banner(); !Banner.IsEmpty())
 	{
-		Stage->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0, PanelGap, Margin, 0)[Panel(Text(Banner, BodyText, T.Ink, true))];
+		Stage->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0, PanelGap, Margin, 0)[Panel(Text(Banner, BodyText, T.Ink, true, BannerWidth))];
 	}
 
 	const TSharedRef<SVerticalBox> Menu = SNew(SVerticalBox);
@@ -434,6 +441,12 @@ void SDroneUi::Rebuild()
 			Stage->AddSlot().HAlign(HAlign_Left).VAlign(Layout.bLabelInSky ? VAlign_Top : VAlign_Bottom)
 				.Padding(Layout.bLabelInSky ? FMargin(Left, Layout.LabelY * Unit, 0, 0) : FMargin(Left, 0, 0, Height - Layout.LabelY * Unit))[Label];
 		}
+	}
+	else if (const FString Message = Model->Effect(); !Message.IsEmpty())
+	{
+		// Atelier : à droite des lignes, où un refus long a toute la hauteur.
+		const double Left = Margin + Wide + PanelGap;
+		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Left, Top, 0, 0)[Panel(Text(Message, BodyText, T.Ink, false, Width - Margin - Left - 2 * PanelPadX))];
 	}
 	Stage->AddSlot().VAlign(VAlign_Bottom)[Help()];
 	Show(SNew(SOverlay) + SOverlay::Slot()[bPause ? SNullWidget::NullWidget : Scene.ToSharedRef()] + SOverlay::Slot()[Stage], bPause);

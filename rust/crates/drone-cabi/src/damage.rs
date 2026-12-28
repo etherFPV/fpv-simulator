@@ -95,13 +95,16 @@ pub fn state(d: &DsDamage) -> Text {
             "battery strap damaged".into(),
         );
     }
+    // Encore armé sur le dos : rien d'autre n'est possible avant, donc rien d'autre à lire. Les
+    // mots de l'écran pour le petit drone (`droit.desarme`) : la phrase n'y paraît qu'une fois.
+    if d.overturned == 2 {
+        return Text {
+            fr: "Désarme pour te remettre à l'endroit".into(),
+            en: "Disarm to be set upright".into(),
+        };
+    }
     let turned = d.overturned == 1;
     let (fr, en) = match (d.verdict, turned) {
-        // Encore armé : rien d'autre n'est possible avant.
-        _ if d.overturned == 2 => (
-            "Drone sur le dos : désarme pour le remettre à l'endroit.",
-            "Drone on its back: disarm to put it upright.",
-        ),
         (DS_VERDICT_GROUNDED, _) => (
             "Ce drone ne revolera pas : recommencer.",
             "This drone will not fly again: restart.",
@@ -249,13 +252,10 @@ mod tests {
         let mut d = intact();
         d.overturned = 2;
         let t = state(&d);
-        assert_eq!(
-            t.fr,
-            "Drone sur le dos : désarme pour le remettre à l'endroit."
-        );
-        assert_eq!(t.en, "Drone on its back: disarm to put it upright.");
+        assert_eq!(t.fr, "Désarme pour te remettre à l'endroit");
+        assert_eq!(t.en, "Disarm to be set upright");
         (d.strap, d.verdict) = (1.0, DS_VERDICT_FIELD);
-        assert!(state(&d).fr.starts_with("Drone sur le dos : désarme"));
+        assert_eq!(state(&d).fr, t.fr);
     }
 
     /// Tout est abîmé : le texte dépasse la place. Le geste reste entier, et la liste s'arrête

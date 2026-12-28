@@ -211,6 +211,7 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
         GameEvent::LeftMap => (DS_GAME_LEFT_MAP, vec![]),
         GameEvent::Upright { added_ns } => (DS_GAME_UPRIGHT, vec![s(*added_ns)]),
         GameEvent::NoRoom { home } => (DS_GAME_NO_ROOM, vec![flag(*home)]),
+        GameEvent::OnBack => (DS_GAME_ON_BACK, vec![]),
         GameEvent::Lesson(LessonEvent::Step { index }) => {
             (DS_GAME_LESSON_STEP, vec![f64::from(*index)])
         }
@@ -244,22 +245,11 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
     };
     let mut data = [0.0; 8];
     data[..values.len()].copy_from_slice(&values);
-    // Le jeu montre tout texte reçu. Même texte en course et en vol libre.
+    // Le jeu montre tout texte reçu. Même texte en course et en vol libre. Sans texte : l'écran
+    // écrit le sien, dans la langue du joueur, d'après `object` et `data`.
     let text = match e {
         GameEvent::LeftMap => {
             "Sorti de la carte : baisser l'interrupteur d'armement pour revenir au départ"
-        }
-        GameEvent::Upright { added_ns: 0 } => {
-            "Drone retourné à la main : aide du jeu, ce n'est pas le mode tortue"
-        }
-        GameEvent::Upright { .. } => {
-            "Drone retourné à la main : aide du jeu, ce n'est pas le mode tortue. +2 s"
-        }
-        GameEvent::NoRoom { home: true } => {
-            "Pas la place de remettre le drone à l'endroit : retour au départ"
-        }
-        GameEvent::NoRoom { home: false } => {
-            "Pas la place de remettre le drone à l'endroit ici : « Recommencer » le ramène au départ"
         }
         _ => "",
     };
@@ -270,6 +260,23 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
 mod tests {
     use super::*;
     use drone_runtime::Labels;
+
+    /// L'écran écrit sa phrase dans la langue du joueur : un texte d'ici s'y ajouterait.
+    #[test]
+    fn being_on_its_back_is_a_reason_without_text() {
+        let upright = GameEvent::Upright {
+            added_ns: 2_000_000_000,
+        };
+        for (event, reason, added_s) in [
+            (upright, DS_GAME_UPRIGHT, 2.0),
+            (GameEvent::NoRoom { home: true }, DS_GAME_NO_ROOM, 1.0),
+            (GameEvent::NoRoom { home: false }, DS_GAME_NO_ROOM, 0.0),
+            (GameEvent::OnBack, DS_GAME_ON_BACK, 0.0),
+        ] {
+            let (object, data, text) = describe(&event, &Board::default());
+            assert_eq!((object, data[0], text), (reason, added_s, ""));
+        }
+    }
 
     const PASSES: usize = 4;
     const FINISH: usize = 1;

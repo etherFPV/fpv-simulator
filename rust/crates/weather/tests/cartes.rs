@@ -210,3 +210,29 @@ fn a_house_does_not_shelter_the_air_beside_it() {
         assert!((coarse - fine).abs() < 0.25 * fine, "{p}");
     }
 }
+
+/// Suites de tronc solides ou simple image : le vent est le même, elles ne sont pas des murs.
+#[test]
+fn solid_tree_tops_leave_the_wind_alone() {
+    let (solid, _) = decor(include_str!("../../../../maps/tests/bois-solide.json"));
+    let mut bare = solid.clone();
+    let top = |mesh: u32| {
+        let rank = solid.meshes[mesh as usize].triangle_materials[0];
+        (21..27).contains(&solid.materials[rank as usize].id)
+    };
+    bare.instances.retain(|i| !top(i.mesh));
+    assert!(bare.instances.len() < solid.instances.len());
+    let [with, without] = [&solid, &bare].map(|s| {
+        WindMap::new(s, &windy(240.0), 0.0, CELL_M)
+            .unwrap()
+            .unwrap()
+    });
+    let [low, high] = solid.footprint().unwrap();
+    let steps = |k: usize| (0..((high[k] - low[k]) / 1.7) as u32).map(move |n| 1.7 * f64::from(n));
+    for (x, y) in steps(0).flat_map(|x| steps(1).map(move |y| (x, y))) {
+        for z in 0..14 {
+            let p = dvec3(low[0] + x, low[1] + y, 0.3 + 1.5 * f64::from(z));
+            assert_eq!(with.at(p), without.at(p), "en {p:.1}");
+        }
+    }
+}

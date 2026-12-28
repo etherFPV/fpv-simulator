@@ -366,6 +366,31 @@ fn no_help_where_the_clock_is_not_the_lap_alone() {
     }
 }
 
+/// Posé sur le dos et armé, il l'apprend une fois par chute ; en vol sur le dos, jamais.
+#[test]
+fn a_pilot_on_his_back_is_told_what_to_do_once() {
+    let mut f = small();
+    f.fly(east(0.0, 5.0, 5.0));
+    f.attitude = DQuat::from_rotation_x(PI);
+    f.stay(2_000, DVec3::X);
+    assert_eq!(f.count(GameEvent::OnBack), 0, "rien ne touche");
+    f.impulse = 0.005;
+    f.stay(499, DVec3::X);
+    assert_eq!(f.count(GameEvent::OnBack), 0);
+    f.stay(3_000, DVec3::X);
+    assert_eq!(f.count(GameEvent::OnBack), 1);
+    f.attitude = DQuat::IDENTITY;
+    f.stay(1_000, DVec3::X);
+    f.attitude = DQuat::from_rotation_x(PI);
+    f.stay(1_000, DVec3::X);
+    assert_eq!(f.count(GameEvent::OnBack), 2, "une autre chute");
+    // Un gros drone n'est jamais remis à l'endroit : ne rien promettre.
+    let mut big = Flying::new(two());
+    (big.attitude, big.impulse) = (f.attitude, 0.005);
+    big.stay(3_000, DVec3::X);
+    assert_eq!(big.count(GameEvent::OnBack), 0);
+}
+
 #[test]
 fn a_big_drone_on_its_back_goes_home() {
     let mut f = Flying::new(two());

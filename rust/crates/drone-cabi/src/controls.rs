@@ -16,6 +16,8 @@ use std::thread::{JoinHandle, park_timeout};
 use std::time::{Duration, Instant};
 
 const SEARCH_EVERY: Duration = Duration::from_secs(1);
+/// Un appareil branché répond avant [supposé].
+const SILENT_S: f64 = 2.0;
 const LOOK_EVERY: Duration = Duration::from_millis(10);
 
 /// Nom gardé dans les réglages du joueur : court, sans guillemet ni retour à la ligne.
@@ -215,6 +217,8 @@ struct Desk {
     /// `DS_GESTURE_*`
     error: u32,
     connected: bool,
+    /// Depuis quand l'appareil choisi ne répond pas.
+    silent_since: Option<f64>,
     saves: u32,
     note: Note,
 }
@@ -229,6 +233,7 @@ impl Desk {
             wizard: None,
             error: DS_GESTURE_OK,
             connected: false,
+            silent_since: None,
             saves: 0,
             note: Note::default(),
         }
@@ -268,6 +273,7 @@ impl Desk {
             return;
         }
         self.note = Note::default();
+        self.silent_since = None;
         self.using = None;
         let devices: Vec<_> = self.devices.iter().map(|(d, _)| d.clone()).collect();
         let device = match pick(&devices, self.wanted.as_deref()) {
@@ -381,11 +387,25 @@ impl Desk {
         true
     }
 
+    /// Appareil dans la liste, mais impossible à ouvrir : le dire, jusqu'à ce qu'il réponde.
+    fn listen(&mut self, connected: bool, time_s: f64) {
+        if connected || self.using.is_none() {
+            if connected && self.note.code == DS_NOTE_UNREADABLE {
+                self.note = Note::default();
+            }
+            self.silent_since = None;
+        } else if self.note.code == DS_NOTE_NONE
+            && time_s - *self.silent_since.get_or_insert(time_s) > SILENT_S
+        {
+            self.note = note(DS_NOTE_UNREADABLE, "appareil branché, mais muet");
+        }
+    }
+
     /// Fait avancer l'étalonnage avec la position lue.
     fn look(&mut self, status: &RadioStatus, time_s: f64) {
         let was = std::mem::replace(&mut self.connected, status.connected);
         let Some(wizard) = &mut self.wizard else {
-            return;
+            return self.listen(status.connected, time_s);
         };
         if !status.connected {
             if was {
@@ -650,6 +670,26 @@ mod tests {
         act(&mut desk, DS_CONTROL_DEADZONE, 200);
         assert_eq!(files(&dir), before);
         assert_eq!(desk.note.code, DS_NOTE_NOT_SAVED);
+    }
+
+    /// Branché mais muet : le joueur le sait, et la note part dès que l'appareil répond.
+    #[test]
+    fn a_device_that_never_answers_is_told() {
+        let mut desk = Desk::new(folder("muette"), None);
+        desk.found(vec![radio("Radio")]);
+        let silent = RadioStatus::default();
+        desk.look(&silent, 10.0);
+        desk.look(&silent, 11.0);
+        assert_eq!(desk.note.code, DS_NOTE_NONE, "le temps de l'ouvrir");
+        desk.look(&silent, 12.5);
+        assert_eq!(desk.note.code, DS_NOTE_UNREADABLE);
+        show(&mut desk, &[]);
+        assert_eq!(desk.note.code, DS_NOTE_NONE);
+        // Rien de branché : ce n'est pas une panne.
+        desk.found(vec![]);
+        desk.look(&silent, 20.0);
+        desk.look(&silent, 30.0);
+        assert_eq!(desk.note.code, DS_NOTE_NONE);
     }
 
     #[test]

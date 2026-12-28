@@ -16,6 +16,7 @@
 #include "DroneNight.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "DroneSound.h"
 #include "DroneTestOptions.h"
 #include "DroneWeather.h"
@@ -620,7 +621,8 @@ void ADroneOsd::DrawHUD()
 	{
 		return;
 	}
-	if (!Sim->GetDamageText().IsEmpty())
+	// Petit drone armé sur le dos : les règles viennent de dire la même phrase, une fois suffit.
+	if (!Sim->GetDamageText().IsEmpty() && Sim->GetDamageText() != Message)
 	{
 		// Sous le dernier message, qui ne le cache pas. Le geste vient d'abord ; la liste des dégâts,
 		// longue, passe à la ligne entre deux mots au lieu de sortir de l'écran.
@@ -643,6 +645,7 @@ void ADroneOsd::DrawHUD()
 	const DsSeatState& S = Sim->GetState();
 	const FDroneOsdOptions& Osd = Sim->GetOptions().Osd;
 	auto Shows = [&](EDroneOsdItem Item) { return DroneSim::OsdShows(Item, Osd); };
+	auto Said = [bEnglish = Sim->GetFlightView().bEnglish](const TCHAR* Key, const DroneSim::FTextValues& Values = {}) { return DroneSim::Said(Key, bEnglish, Values); };
 	const bool bMetres = Osd.Speed == 2;
 	const TCHAR* const Unit = bMetres ? TEXT("m/s") : TEXT("km/h");
 	const double PerMetre = bMetres ? 1 : 3.6;
@@ -675,20 +678,23 @@ void ADroneOsd::DrawHUD()
 	{
 		if (Shows(EDroneOsdItem::Speed))
 		{
-			Write(FString::Printf(TEXT("Vitesse max %.0f %s"), PerMetre * Game->max_speed_mps, Unit), 0.05f, 0.05f);
+			Write(Said(TEXT("vol.vitesse_max"), { { TEXT("vitesse"), FString::Printf(TEXT("%.0f"), PerMetre * Game->max_speed_mps) }, { TEXT("unite"), Unit } }), 0.05f, 0.05f);
 		}
 		if (Shows(EDroneOsdItem::Laps))
 		{
-			Write(FString::Printf(TEXT("Portiques %d"), Sim->GetGates()), 0.05f, 0.11f);
+			Write(Said(TEXT("vol.portiques"), { { TEXT("nombre"), FString::FromInt(Sim->GetGates()) } }), 0.05f, 0.11f);
 		}
 	}
 	// Dans l'ordre de EDroneAlert. Betaflight et la batterie ne sont connus qu'une fois lancés.
-	static const TCHAR* Alerts[] = { TEXT(""), TEXT("BORD DE LA CARTE"), TEXT("BATTERIE FAIBLE"), TEXT("POSEZ-VOUS"), TEXT("BATTERIE VIDE"), TEXT("HORS DE LA CARTE"), TEXT("BETAFLIGHT NE RÉPOND PLUS") };
+	static const TCHAR* const Alerts[] = { nullptr, TEXT("alerte.bord"), TEXT("alerte.batterie_faible"), TEXT("alerte.poser"), TEXT("alerte.batterie_vide"), TEXT("alerte.dehors"), TEXT("alerte.betaflight") };
 	const EDroneAlert Alert = DroneSim::WorstAlert(S.running && S.phase == DS_PHASE_FROZEN, S.running ? S.battery_alert : 0, Game ? Game->place : DS_PLACE_INSIDE);
-	Write(Alerts[(int32)Alert], 0.5f, 0.42f, Alert == EDroneAlert::Edge ? FColor::Yellow : FColor::Red);
+	if (const TCHAR* Key = Alerts[(int32)Alert])
+	{
+		Write(Said(Key), 0.5f, 0.42f, Alert == EDroneAlert::Edge ? FColor::Yellow : FColor::Red);
+	}
 	if (Alert == EDroneAlert::Outside)
 	{
-		Write(TEXT("Baisse l'interrupteur d'armement : retour au départ"), 0.5f, 0.48f, FColor::Yellow);
+		Write(Said(TEXT("geste.retour")), 0.5f, 0.48f, FColor::Yellow);
 	}
 	// Le menu de pause dit la même chose, au même endroit.
 	if (!Sim->IsMenu() || !Sim->IsPaused() || Sim->IsResuming())
@@ -700,7 +706,7 @@ void ADroneOsd::DrawHUD()
 		Write(Sim->GetWeatherText(), 0.5f, 0.10f);
 		if (Sim->GetWind().Size() > 0)
 		{
-			Write(Sim->HasWallWind() ? TEXT("Le vent suit les murs et les arbres, effet supposé") : TEXT("Murs et arbres n'abritent pas du vent sur cette carte"), 0.5f, 0.15f);
+			Write(Said(Sim->HasWallWind() ? TEXT("meteo.murs") : TEXT("meteo.sans_abri")), 0.5f, 0.15f);
 		}
 		Write(Sim->GetFallText(), 0.5f, 0.20f);
 	}
@@ -708,12 +714,15 @@ void ADroneOsd::DrawHUD()
 	{
 		return;
 	}
-	const TCHAR* Status = S.phase == DS_PHASE_PAUSED ? TEXT("PAUSE")
-		: S.phase == DS_PHASE_FROZEN ? TEXT("")
-		: !S.has_report ? TEXT("DÉMARRAGE")
-		: S.armed ? TEXT("")
-		: Game && Game->ready ? TEXT("PRÊT") : TEXT("PAS PRÊT");
-	Write(Status, 0.5f, 0.75f);
+	const TCHAR* Status = S.phase == DS_PHASE_PAUSED ? TEXT("vol.pause")
+		: S.phase == DS_PHASE_FROZEN ? nullptr
+		: !S.has_report ? TEXT("vol.demarrage")
+		: S.armed ? nullptr
+		: Game && Game->ready ? TEXT("vol.pret") : TEXT("vol.pas_pret");
+	if (Status)
+	{
+		Write(Said(Status), 0.5f, 0.75f);
+	}
 	const FString Hint = Sim->GetStickHint();
 	Write(Hint, 0.5f, 0.35f, FColor::Yellow);
 	if (Hint != LoggedHint)
@@ -739,16 +748,19 @@ void ADroneOsd::DrawHUD()
 	}
 	if (S.has_report)
 	{
-		Write(FString::Printf(TEXT("%s   %s%s"), S.armed ? TEXT("ARMÉ") : TEXT("DÉSARMÉ"), S.angle_mode ? TEXT("ANGLE") : TEXT("ACRO"), Game && Game->assisted ? TEXT("   ASSISTÉ") : TEXT("")), 0.5f, 0.90f);
+		TArray<FString> Modes = { Said(S.armed ? TEXT("vol.arme") : TEXT("vol.desarme")), Said(S.angle_mode ? TEXT("vol.angle") : TEXT("vol.acro")) };
+		if (Game && Game->assisted)
+		{
+			Modes.Add(Said(TEXT("vol.assiste")));
+		}
+		Write(FString::Join(Modes, TEXT("   ")), 0.5f, 0.90f);
 		if (!S.armed && S.arming_blocks)
 		{
-			char Why[512] = {};
-			DroneSim::Api()->arming_reasons(S.arming_blocks, Why, sizeof(Why));
-			Write(UTF8_TO_TCHAR(Why), 0.5f, 0.81f);
+			Write(DroneSim::ArmingText(S.arming_blocks, Sim->GetFlightView().bEnglish), 0.5f, 0.81f);
 		}
 		else if (!S.armed && Game && !Game->ready && S.phase == DS_PHASE_FLYING)
 		{
-			Write(TEXT("Baisse l'interrupteur d'armement"), 0.5f, 0.81f);
+			Write(Said(TEXT("geste.baisser")), 0.5f, 0.81f);
 		}
 	}
 }

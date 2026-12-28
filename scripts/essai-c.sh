@@ -3,6 +3,7 @@
 # Usage : scripts/essai-c.sh [vol]   (vol : avec le vrai Betaflight, environ 2 min)
 #         scripts/essai-c.sh entete  (réécrit l'en-tête)
 # DRONE_LIB, DRONE_ELF et DRONE_LANCEUR : essayer d'autres fichiers, comme ceux de scripts/composants.sh.
+# DRONE_HEADLESS : en plus, le vol automatique de l'atelier, 90 s de vol sur une machine calme.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 CRATE=rust/crates/drone-cabi

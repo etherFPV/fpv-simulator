@@ -235,3 +235,15 @@ Fichiers : `DroneUi` (dessin et choix), `DroneSim` (données), textes.
 - Reprendre une version sans un réglage requis est refusé (`DS_TUNING_UNFIT_VERSION`).
 - Rates : noms et unités de Betaflight Configurator pour chaque type ; `rate_limit` s'appelle « Limite » ; la vitesse demandée manche à fond vient de notre courbe, comparée à Betaflight par `rates_are_kept_and_followed_in_every_type`.
 - Essai `fenetre` : sous `-RenderOffscreen`, la fausse fenêtre d'Unreal se dit toujours en plein écran, et aucune taille n'est gardée. Il lui faut une vraie fenêtre, dans l'écran virtuel.
+
+## Corrections après audit (28/12/2026, branche `menus-justes`, API 31)
+- [x] Interrupteurs Pause et Réapparition de la radio : deux compteurs d'appuis dans `DsRadioState`. Pendant la pause, ils ne font rien : la reprise se demande au menu. Rebonds et curseur qui tremble : relâché sous 1600 µs et 50 ms de repos avant un nouvel appui [supposé].
+- [x] Betaflight s'ouvre et se ferme hors du thread du jeu (`FDroneSimTuner`) ; un vol, les records et les extensions attendent cette fermeture comme celle d'un vol.
+- [x] Pause : ligne grisée « Quitte le vol pour régler Betaflight ». Réglages, Betaflight : page « PID et filtres », avec la connexion de Configurator et ce qui n'agit pas ici.
+- [x] Changer de fenêtre ne met pas le jeu en pause (`bPauseOnLossOfFocus=false`, valeur d'Unreal) : Configurator reste utilisable. Contrôlé par `ui.sh betaflight`.
+- [x] La version égale aux réglages écrits par le jeu s'appelle « Réglages d'origine » ; « Hors du jeu » reste pour les autres.
+- [x] Appareil branché mais muet plus de 2 s [supposé] : dit par la note 4 de l'écran Commandes, quelle qu'en soit la cause.
+- [x] Numéro d'un tour : compté sur tout le vol à l'écran. Le noyau, lui, repart de zéro à chaque réapparition, pour que le rejeu dise la même chose.
+- [x] Aide de Configurator, ligne « Réseau local » : pendant un vol, Betaflight écoute sur `0.0.0.0`, ports 5761 et 5762 en TCP, 9003 et 9004 en UDP [Mesuré : `ss -ltun`, 28/12/2026].
+- [ ] Groupe 7, proposé : limiter ces ports à la machine sans modifier Betaflight. Lancer aussi le vol en solo dans `Network::own()`, qui existe déjà ; le jeu écoute sur `127.0.0.1:5761` et recopie les octets vers cet espace. Là où le système refuse un tel espace (Ubuntu 24.04 sans réglage), garder l'aide actuelle.
+- Une ligne refusée par Betaflight lui-même ne peut pas venir des menus, dont les bornes sont les siennes : essayée en Rust (`sitl.rs`). Le menu est essayé avec un fichier changé hors du jeu.

@@ -11,7 +11,9 @@ static constexpr double HoldSeconds = 1;
 
 namespace
 {
-enum EBetaflightRow { RatesRow, AngleRow, SendRow, VersionsRow, RepairRow, ResetRow, BetaflightRows };
+enum EBetaflightRow { RatesRow, AngleRow, SendRow, VersionsRow, RepairRow, ResetRow, ConfiguratorRow, BetaflightRows };
+/** Aide de Betaflight Configurator : se connecter, réseau, ce qui agit, puis ce que le simulateur n'a pas. */
+constexpr int32 ConfiguratorRows = 9;
 enum ERatesRow { TypeRow, PresetRow, AxisRow, FirstNumberRow, RatesRows = FirstNumberRow + 4 };
 enum EAngleRow { LimitRow, GainRow, SwitchRow, ThrottleRow, PercentRow, AngleRows };
 /** Position haute d'un interrupteur, la plage des réglages d'origine. */
@@ -67,6 +69,8 @@ int32 FDroneUiModel::DeepCount() const
 		return AngleRows;
 	case EDroneUiScreen::Versions:
 		return FMath::Max(1, Tuner.Versions.Num());
+	case EDroneUiScreen::Configurator:
+		return ConfiguratorRows;
 	default:
 		return Problems().Num() + 1;
 	}
@@ -210,7 +214,7 @@ void FDroneUiModel::SetDeepRank(int32 Row, int32 To)
 
 FString FDroneUiModel::DeepLabel(int32 Row) const
 {
-	static const TCHAR* Main[] = { TEXT("betaflight.rates"), TEXT("betaflight.angle"), TEXT("betaflight.appliquer"), TEXT("betaflight.versions"), TEXT("betaflight.reparer"), TEXT("betaflight.origine") };
+	static const TCHAR* Main[] = { TEXT("betaflight.rates"), TEXT("betaflight.angle"), TEXT("betaflight.appliquer"), TEXT("betaflight.versions"), TEXT("betaflight.reparer"), TEXT("betaflight.origine"), TEXT("betaflight.configurator") };
 	static const TCHAR* Rates[] = { TEXT("rates.type"), TEXT("rates.force"), TEXT("rates.axe") };
 	static const TCHAR* Angle[] = { TEXT("angle.limite"), TEXT("angle.gain"), TEXT("angle.interrupteur"), TEXT("angle.gaz"), TEXT("angle.pourcent") };
 	switch (Current)
@@ -222,6 +226,8 @@ FString FDroneUiModel::DeepLabel(int32 Row) const
 		return Texts.Get(Row < FirstNumberRow ? FString(Rates[Row]) : Row == RatesRows - 1 ? FString(TEXT("rates.limite")) : FString::Printf(TEXT("rates.nombre.%d.%d"), Wanted[Type], Row - FirstNumberRow));
 	case EDroneUiScreen::Angle:
 		return Texts.Get(Angle[Row]);
+	case EDroneUiScreen::Configurator:
+		return Texts.Get(FString::Printf(TEXT("configurator.%d"), Row));
 	case EDroneUiScreen::Versions:
 	{
 		if (!Tuner.Versions.IsValidIndex(Row))
@@ -247,12 +253,16 @@ FString FDroneUiModel::DeepValue(int32 Row) const
 	{
 		return Texts.Get(Row == SendRow ? (IsDraft() ? TEXT("betaflight.a_faire") : TEXT("betaflight.rien"))
 			: IsRisky(Row) ? TEXT("commun.maintenir")
-			: Row != VersionsRow && !Tuner.bHasTuning ? TEXT("commun.vide")
+			: Row < SendRow && !Tuner.bHasTuning ? TEXT("commun.vide")
 														: TEXT("reglages.ouvrir"));
 	}
 	if (Current == EDroneUiScreen::Versions)
 	{
 		return Tuner.Versions.IsValidIndex(Row) ? Texts.Get(FString::Printf(TEXT("versions.raison.%d"), Tuner.Versions[Row].Reason)) : FString();
+	}
+	if (Current == EDroneUiScreen::Configurator)
+	{
+		return Texts.Get(Row == 0 ? TEXT("configurator.port") : Row == 1 ? TEXT("configurator.reseau") : Row == 2 ? TEXT("configurator.agit") : TEXT("configurator.absent"));
 	}
 	if (Current == EDroneUiScreen::Problems)
 	{
@@ -272,6 +282,8 @@ FString FDroneUiModel::DeepTitle() const
 		return Texts.Get(TEXT("betaflight.angle"));
 	case EDroneUiScreen::Versions:
 		return Texts.Get(TEXT("betaflight.versions"));
+	case EDroneUiScreen::Configurator:
+		return Texts.Get(TEXT("betaflight.configurator"));
 	case EDroneUiScreen::Problems:
 		return Texts.Get(TEXT("accueil.problemes"));
 	default:
@@ -285,6 +297,10 @@ FString FDroneUiModel::DeepSubtitle() const
 	{
 		const TArray<FProblem> All = Problems();
 		return Texts.Get(All.IsValidIndex(Selected()) ? TEXT("probleme.") + All[Selected()].Key + TEXT(".detail") : FString(All.Num() ? TEXT("probleme.copier.detail") : TEXT("probleme.aucun")));
+	}
+	if (Current == EDroneUiScreen::Configurator)
+	{
+		return Texts.Get(FString::Printf(TEXT("configurator.%d.detail"), Selected()));
 	}
 	if (Tuner.bBusy)
 	{
@@ -350,6 +366,11 @@ void FDroneUiModel::DeepAccept()
 			BeforeWanted = Wanted;
 			BeforeAxis = Axis;
 		}
+		return;
+	}
+	if (Current == EDroneUiScreen::Betaflight && Row == ConfiguratorRow)
+	{
+		OpenMore(EDroneUiScreen::Configurator);
 		return;
 	}
 	if (Tuner.bBusy)
@@ -435,6 +456,12 @@ void FDroneUiModel::TickHold(double Now)
 		else if (Current == EDroneUiScreen::Betaflight)
 		{
 			Backend->TunerDo(Row == RepairRow ? EDroneUiTunerAction::Repair : EDroneUiTunerAction::Reset);
+		}
+		else if (Current == EDroneUiScreen::Workshop)
+		{
+			TakeDrone(ShopModel());
+			SyncShop();
+			Notify({ TEXT("atelier.origine.fait"), {} });
 		}
 		SyncTuner();
 	}

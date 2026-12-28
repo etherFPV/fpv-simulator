@@ -1,6 +1,9 @@
 //! Voies du drone : la radio choisie, ou la seule branchée, ou celles données par l'appelant.
 use crate::controls::pick;
-use crate::types::{DS_INPUT_CALLER, DS_INPUT_NONE, DS_INPUT_RADIO, DS_INPUT_TEST_RADIO};
+use crate::types::{
+    DS_INPUT_CALLER, DS_INPUT_NONE, DS_INPUT_RADIO, DS_INPUT_TEST_RADIO, DS_RADIO_CALIBRATED,
+    DS_RADIO_DEFAULT, DS_RADIO_PROBLEM,
+};
 use drone_radio::{Calibration, DeviceInfo, RadioThread, default_calibration, list_devices};
 use drone_runtime::{Device, RcSource, RcView};
 use std::path::PathBuf;
@@ -28,6 +31,9 @@ struct Shared {
     caller: [AtomicU64; 4],
 }
 
+/// `DS_RADIO_*`, et le détail pour le journal.
+type News = (u64, String);
+
 /// Sur demande, cherche une radio jusqu'à en trouver une ; ensuite, `RadioThread` gère le débranchement.
 pub struct Input {
     shared: Arc<Shared>,
@@ -35,8 +41,8 @@ pub struct Input {
     /// Clé de l'appareil choisi par le joueur.
     wanted: Option<String>,
     search: Option<JoinHandle<()>>,
-    tell: Sender<String>,
-    news: Receiver<String>,
+    tell: Sender<News>,
+    news: Receiver<News>,
 }
 
 impl Input {
@@ -52,7 +58,7 @@ impl Input {
         }
     }
 
-    pub fn news(&self) -> impl Iterator<Item = String> + '_ {
+    pub fn news(&self) -> impl Iterator<Item = News> + '_ {
         self.news.try_iter()
     }
 
@@ -165,7 +171,7 @@ fn search(
     shared: &Shared,
     calibrations: Option<PathBuf>,
     wanted: Option<&str>,
-    tell: &Sender<String>,
+    tell: &Sender<News>,
 ) {
     let mut said = String::new();
     while !shared.stop.load(Relaxed) {
@@ -177,7 +183,7 @@ fn search(
             }
             Ok(None) => {}
             Err(problem) if problem != said => {
-                let _ = tell.send(problem.clone());
+                let _ = tell.send((DS_RADIO_PROBLEM, problem.clone()));
                 said = problem;
             }
             Err(_) => {}
@@ -189,14 +195,17 @@ fn search(
 fn find(
     calibrations: Option<&PathBuf>,
     wanted: Option<&str>,
-) -> Result<Option<(Radio, String)>, String> {
+) -> Result<Option<(Radio, News)>, String> {
     let devices = list_devices().map_err(|e| e.to_string())?;
     let Some(device) = pick(&devices, wanted)? else {
         return Ok(None);
     };
     let name = &device.id.name;
     let (calibration, message) = match saved(calibrations, device) {
-        Ok(Some(c)) => (c, format!("{name} : étalonnage chargé")),
+        Ok(Some(c)) => {
+            let text = format!("{name} : étalonnage chargé");
+            (c, (DS_RADIO_CALIBRATED, text))
+        }
         other => {
             let why = match other {
                 Err(e) => format!(" ({e})"),
@@ -204,7 +213,7 @@ fn find(
             };
             let c = default_calibration(device).map_err(|e| e.to_string())?;
             let text = format!("{name} : pas encore étalonnée{why}, réglage par défaut");
-            (c, text)
+            (c, (DS_RADIO_DEFAULT, text))
         }
     };
     let radio = Radio {

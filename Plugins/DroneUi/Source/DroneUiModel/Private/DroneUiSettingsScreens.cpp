@@ -29,6 +29,10 @@ int32 FDroneUiModel::MoreCount() const
 	{
 		return DeepCount();
 	}
+	if (IsShop())
+	{
+		return ShopCount();
+	}
 	switch (Current)
 	{
 	case EDroneUiScreen::Controls:
@@ -59,6 +63,10 @@ TArray<FString> FDroneUiModel::MoreOptions(int32 Row) const
 	if (IsDeep())
 	{
 		return DeepOptions(Row);
+	}
+	if (IsShop())
+	{
+		return ShopOptions(Row);
 	}
 	TArray<FString> Out;
 	if (Current == EDroneUiScreen::Osd && Row == GhostRow)
@@ -118,6 +126,10 @@ int32 FDroneUiModel::MoreRank(int32 Row) const
 	{
 		return DeepRank(Row);
 	}
+	if (IsShop())
+	{
+		return ShopRank(Row);
+	}
 	if (Current == EDroneUiScreen::Osd && Row == GhostRow)
 	{
 		return !Pilot.bGhost;
@@ -146,6 +158,10 @@ void FDroneUiModel::SetMoreRank(int32 Row, int32 To)
 	if (IsDeep())
 	{
 		SetDeepRank(Row, To);
+	}
+	else if (IsShop())
+	{
+		SetShopRank(Row, To);
 	}
 	else if (Current == EDroneUiScreen::Osd && Row == GhostRow)
 	{
@@ -200,6 +216,10 @@ void FDroneUiModel::MoreAccept()
 	if (IsDeep())
 	{
 		DeepAccept();
+	}
+	else if (IsShop())
+	{
+		ShopAccept();
 	}
 	else if (IsEditing())
 	{
@@ -277,6 +297,10 @@ void FDroneUiModel::MoreBack()
 	{
 		DeepBack();
 	}
+	else if (IsShop())
+	{
+		ShopBack();
+	}
 	else if (Current == EDroneUiScreen::Wizard)
 	{
 		Backend->Control(EDroneUiControl::Cancel);
@@ -325,6 +349,7 @@ void FDroneUiModel::SyncMore()
 		Backend->ApplyOptions(Applied);
 	}
 	SyncTuner();
+	SyncShop();
 	if (Current != EDroneUiScreen::Controls && Current != EDroneUiScreen::Wizard)
 	{
 		return;
@@ -391,6 +416,10 @@ FString FDroneUiModel::MoreLabel(int32 Row) const
 	{
 		return DeepLabel(Row);
 	}
+	if (IsShop())
+	{
+		return ShopLabel(Row);
+	}
 	switch (Current)
 	{
 	case EDroneUiScreen::Osd:
@@ -419,6 +448,10 @@ FString FDroneUiModel::MoreValue(int32 Row) const
 	if (IsDeep())
 	{
 		return DeepValue(Row);
+	}
+	if (IsShop())
+	{
+		return ShopValue(Row);
 	}
 	if (Current == EDroneUiScreen::Settings)
 	{
@@ -452,6 +485,10 @@ FString FDroneUiModel::MoreTitle() const
 	{
 		return DeepTitle();
 	}
+	if (IsShop())
+	{
+		return Texts.Get(Current == EDroneUiScreen::Workshop ? TEXT("accueil.atelier") : TEXT("atelier.details"));
+	}
 	switch (Current)
 	{
 	case EDroneUiScreen::Controls:
@@ -471,6 +508,11 @@ FString FDroneUiModel::MoreTitle() const
 
 FString FDroneUiModel::MoreSubtitle() const
 {
+	// Avant et après restent lisibles : un message se met à côté des lignes.
+	if (IsShop())
+	{
+		return ShopSubtitle();
+	}
 	if (Notice)
 	{
 		return Texts.Get(Notice->Key, Notice->Values);

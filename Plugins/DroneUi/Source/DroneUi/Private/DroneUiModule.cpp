@@ -46,6 +46,8 @@ class FDroneUiModule : public IModuleInterface
 
 	static FDroneUiTexts LoadTexts(const FString& Language)
 	{
+		// Ici passe tout choix de langue, au démarrage comme dans les réglages. Aussi « extensions.en ».
+		DroneSim::SetEnglish(Language.EndsWith(TEXT("en")));
 		FDroneUiTexts Texts;
 		Texts.Load(IPluginManager::Get().FindPlugin(TEXT("DroneUi"))->GetBaseDir() / TEXT("Resources/Textes") / Language + TEXT(".json"));
 		return Texts;

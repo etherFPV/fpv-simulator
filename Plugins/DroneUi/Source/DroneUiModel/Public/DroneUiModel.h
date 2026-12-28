@@ -7,15 +7,14 @@
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems };
-constexpr int32 DroneUiScreens = 17;
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems, Configurator, Workshop, Details };
+constexpr int32 DroneUiScreens = 20;
 enum class EDroneUiSetting : uint8 { Theme, Language };
 constexpr int32 DroneUiSettings = 2;
 /** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
 constexpr int32 DroneUiMoreScreens = 6;
-/** Preset : seulement si le vol garde des réglages qui ne suivent plus le préréglage de son monde. */
-/** Lignes de la pause. Les trois premières toujours ; les autres selon le vol, voir `PauseRows`. */
-enum class EDroneUiPause : uint8 { Resume, Respawn, Leave, Preset, TurnOver, Mend };
+/** Lignes de la pause. Les quatre premières toujours ; les autres selon le vol, voir `PauseRows`. Tuning ne fait rien : il dit où régler Betaflight. Preset : seulement si le vol garde des réglages qui ne suivent plus le préréglage de son monde. */
+enum class EDroneUiPause : uint8 { Resume, Respawn, Leave, Tuning, Preset, TurnOver, Mend };
 /** Dernier appareil utilisé : il décide de la ligne d'aide. */
 enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };
 
@@ -40,6 +39,8 @@ public:
 	struct FRow
 	{
 		FString Label, Value, Count;
+		/** Grisée : à lire, rien à choisir. */
+		bool bOff = false;
 	};
 	struct FPair
 	{
@@ -97,7 +98,7 @@ public:
 	FString Note() const { return School ? School->Note() : FString(); }
 	/** Accueil : état de l'appareil et de Betaflight. */
 	TArray<FPair> Status() const;
-	/** Avant le vol : ce que change la ligne choisie. */
+	/** Avant le vol : ce que change la ligne choisie. Atelier : message, refus ou explication, à côté des lignes. */
 	FString Effect() const;
 	/** Avant le vol : classement et record, refus, ou chargement. */
 	FPair Verdict() const;
@@ -109,7 +110,7 @@ private:
 	/** Suit l'écran des leçons ouvert, ou revient à l'accueil. */
 	void SyncSchool();
 
-	/** Ouverts depuis les réglages : DroneUiSettingsScreens.cpp. */
+	/** Ouverts depuis les réglages ou l'accueil : DroneUiSettingsScreens.cpp. */
 	bool IsMore() const { return Current >= EDroneUiScreen::Controls; }
 	int32 MoreCount() const;
 	TArray<FString> MoreOptions(int32 Row) const;
@@ -135,7 +136,7 @@ private:
 	/** Revient à l'image d'avant l'essai. */
 	void EndTrial();
 	/** Betaflight et Problèmes : DroneUiTuningScreens.cpp. */
-	bool IsDeep() const { return Current == EDroneUiScreen::Betaflight || Current >= EDroneUiScreen::Rates; }
+	bool IsDeep() const { return Current == EDroneUiScreen::Betaflight || (Current >= EDroneUiScreen::Rates && Current <= EDroneUiScreen::Configurator); }
 	int32 DeepCount() const;
 	TArray<FString> DeepOptions(int32 Row) const;
 	int32 DeepRank(int32 Row) const;
@@ -163,6 +164,38 @@ private:
 	void TickHold(double Now);
 	/** Manche d'une radio ou d'une manette, qui valide aussi ou relâche un geste tenu. */
 	void Steer(FDroneUiStick& Stick, const FVector2D& At, double Now, EDroneUiInput From);
+	/** Atelier et ses détails : DroneUiWorkshopScreens.cpp. */
+	bool IsShop() const { return Current >= EDroneUiScreen::Workshop; }
+	int32 ShopCount() const;
+	TArray<FString> ShopOptions(int32 Row) const;
+	int32 ShopRank(int32 Row) const;
+	void SetShopRank(int32 Row, int32 Rank);
+	FString ShopLabel(int32 Row) const;
+	FString ShopValue(int32 Row) const;
+	FString ShopSubtitle() const;
+	FString ShopEffect() const;
+	void ShopAccept();
+	void ShopBack();
+	void KeepShop(bool bKeep);
+	void SyncShop();
+	/** Une pièce n'est plus celle du drone gardé. */
+	bool IsShopDraft() const;
+	/** Le montage affiché n'est pas encore calculé. */
+	bool IsShopLate() const { return bShopAsk || (Shop.bBusy && !Shop.bFlying); }
+	/** Montre ce drone tel qu'il est gardé, et demande son calcul. */
+	void TakeDrone(int32 Drone);
+	/** Drone livré que « D'origine » reprend. */
+	int32 ShopModel() const;
+	bool IsShopOriginal() const;
+	const FDroneUiFinding* ShopRefusal() const;
+	/** « 706 → 732 » tant que le montage n'est pas gardé, sinon « 706 ». */
+	FString ShopPair(TFunctionRef<FString(const FDroneUiReport&)> Text) const;
+	FString ShopSource() const;
+	/** « 7 à 13 » : toujours deux nombres différents. */
+	FString ShopRange(const FVector2D& Range, double Factor) const;
+	FString PartText(int32 Slot, int32 Part) const;
+	FString FindingText(const FDroneUiFinding& Finding) const;
+
 	struct FProblem
 	{
 		/** Textes « probleme.Key » et « probleme.Key.detail ». */
@@ -202,6 +235,8 @@ private:
 	/** Rang de la valeur choisie, ou INDEX_NONE. */
 	int32 Rank(int32 Row) const;
 	void SetRank(int32 Row, int32 Rank);
+	/** Prend la carte et le drone fait pour elle ; sans conseil, rend au pilote le sien. */
+	void ChooseMap(const FString& Id);
 	/** Le mode décide des dégâts tant que le pilote ne les a pas choisis. */
 	void Follow();
 	bool HasGates() const { return Map().Gates.Num() > 0; }
@@ -265,6 +300,15 @@ private:
 	FDroneUiTuner Tuner;
 	FDroneUiTuning Wanted, BeforeWanted;
 	int32 Axis = 0, BeforeAxis = 0;
+	/** Atelier lu, et montage affiché : il part dès que l'atelier est libre. */
+	bool bShop = false, bShopAsk = false, bShopOpened = false;
+	FDroneUiWorkshop Shop;
+	FDroneUiDraft Drawn, BeforeDrawn;
+	/** Refus ou avertissement montré dans les détails. */
+	int32 ShopFinding = 0;
+	/** Demande dont le résultat est à dire ; `bShopCopy` : elle fait une copie d'un modèle. */
+	TOptional<EDroneUiWorkshopAction> ShopAsked;
+	bool bShopCopy = false;
 	/** Quitter avec un brouillon demande un second retour. */
 	bool bLeaveDraft = false;
 	/** Fin d'un geste tenu ; 0 avant la première image. */

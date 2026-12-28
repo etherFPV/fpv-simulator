@@ -12,11 +12,12 @@ use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
 use drone_pilot::versus::MAX_RIVALS;
 use drone_power::BatteryAlert;
-use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
+use drone_radio::{ArmBlock, Owner, OwnerRefusal, RadioStatus, ResumeBlock};
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
-    Lesson, LessonEvent, LessonStep, Level, Part, Phase, Place, Play, Pose, ProfileSetup, Record,
-    RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, Verdict, check_air,
+    Lesson, LessonEvent, LessonStep, Level, Note, Part, Phase, Place, Play, Pose, ProfileSetup,
+    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, Verdict,
+    body, check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -34,6 +35,8 @@ pub enum Failure {
     Failed(String),
     /// Course refusée, avec son code `DS_ERROR_RACE_*`.
     Race(i32, String),
+    /// Autre refus que le jeu traduit d'après son code.
+    Known(i32, String),
 }
 
 impl Failure {
@@ -42,7 +45,7 @@ impl Failure {
             Self::Argument(t) => (DS_ERROR_ARGUMENT, t.into()),
             Self::State(t) => (DS_ERROR_STATE, t.into()),
             Self::Failed(t) => (DS_ERROR_FAILED, t),
-            Self::Race(code, t) => (code, t),
+            Self::Race(code, t) | Self::Known(code, t) => (code, t),
         }
     }
 }
@@ -114,6 +117,8 @@ pub struct DsSession {
     /// Retour au départ demandé, pas encore vu.
     returning: bool,
     play: Option<Play>,
+    /// Plus grand rayon permis par ce mode, sur une carte faite pour un drone.
+    limit_m: Option<f64>,
     /// À dire à l'élève après son dernier essai.
     advice: Option<Text>,
     board: Board,
@@ -170,6 +175,7 @@ impl DsSession {
             map_loaded: false,
             returning: false,
             play: None,
+            limit_m: None,
             advice: None,
             board: Board::default(),
             opponents: vec![],
@@ -325,16 +331,18 @@ impl DsSession {
             }
             // Ses distances partent du départ de sa carte.
             Play::Lesson(l) if catalog.map_hash(l.map.as_str().as_bytes())? != self.map.id => {
-                return Err(Failure::Failed(format!(
-                    "Cette leçon se vole sur {}",
-                    l.map
-                )));
+                let why = format!("Cette leçon se vole sur {}", l.map);
+                return Err(Failure::Known(DS_ERROR_LESSON, why));
             }
             Play::Lesson(_) => {}
         }
         if let Some(planet) = &self.planet {
             check_play(planet, &play)?;
         }
+        self.limit_m = match &play {
+            Play::Mode(m) if m.kind != Kind::Free => catalog.race_limit_of(&self.map.id),
+            _ => None,
+        };
         self.board = Board::new(passes, finish);
         self.play = Some(play);
         self.advice = None;
@@ -506,6 +514,8 @@ impl DsSession {
             lesson_steps,
             wrong_flight: v.lesson.is_some_and(|l| l.wrong_flight).into(),
             lesson_refused: v.lesson.map_or(0, |l| l.refused.0),
+            lesson_land: v.lesson.is_some_and(|l| l.land_first).into(),
+            reserved: 0,
         })
     }
 
@@ -534,6 +544,22 @@ impl DsSession {
     pub fn lesson_zone(&mut self) -> Result<DsLessonZone, Failure> {
         let (lesson, step) = self.lesson_step()?;
         let aim = step.aim(&lesson.zones);
+        let course = self.map.course.as_ref();
+        let start = course.map_or(DVec3::ZERO, |c| c.start.position_m.into());
+        Ok(zone_on_map(aim, start))
+    }
+
+    pub fn lesson_person(&mut self) -> Result<DsLessonZone, Failure> {
+        let (lesson, _) = self.lesson_step()?;
+        // Un point : demi-côtés nuls.
+        let aim = lesson.person_m.map(|p| {
+            (
+                p,
+                Shape::Box {
+                    half_m: DVec3::ZERO,
+                },
+            )
+        });
         let course = self.map.course.as_ref();
         let start = course.map_or(DVec3::ZERO, |c| c.start.position_m.into());
         Ok(zone_on_map(aim, start))
@@ -612,10 +638,12 @@ impl DsSession {
         if let Some(l) = self.play.as_ref().and_then(Play::lesson)
             && self.drone_id != l.drone.as_str()
         {
-            return Err(Failure::Failed(format!(
-                "Cette leçon se vole avec {}",
-                l.drone
-            )));
+            let why = format!("Cette leçon se vole avec {}", l.drone);
+            return Err(Failure::Known(DS_ERROR_LESSON, why));
+        }
+        if self.play.is_some() && self.limit_m.is_some_and(|m| body(&params).radius_m > m) {
+            let why = "Drone trop grand pour courir sur cette carte : choisir le vol libre, ou un petit drone";
+            return Err(Failure::Failed(why.into()));
         }
         let settings = match settings {
             Some(path) => std::fs::read_to_string(&path)
@@ -883,7 +911,7 @@ impl DsSession {
     /// Le pilote va retourner son drone : en vol libre seulement, où rien n'est chronométré.
     pub fn upright(&mut self) -> Result<(), Failure> {
         if self.flight()?.snapshot().fc.armed {
-            let why = "Désarme pour remettre le drone à l'endroit";
+            let why = "Désarme pour te remettre à l'endroit";
             return Err(Failure::Failed(why.into()));
         }
         self.at_rest()?;
@@ -969,7 +997,8 @@ impl DsSession {
             diameter_m: 2.0 * reach,
             hover_rad_s: (p.body.mass_kg * gravity / (kf * air)).sqrt(),
             can_be_damaged: p.damage.is_some().into(),
-            reserved: 0,
+            cells: p.battery.cells,
+            mass_kg: p.body.mass_kg,
         })
     }
 
@@ -1056,7 +1085,10 @@ impl DsSession {
             };
             self.events.push_back(event(0, kind, id.into(), &text));
         }
-        let radio = self.input.news().map(|t| event(0, DS_EVENT_RADIO, 0, &t));
+        let radio = self
+            .input
+            .news()
+            .map(|(what, t)| event(0, DS_EVENT_RADIO, what, &t));
         self.events.extend(radio);
         self.change_wind();
         // Lu avant les événements, et annoncé après : `DS_GAME_RESPAWN` efface le message affiché.
@@ -1133,8 +1165,9 @@ impl DsSession {
         }
         if returned {
             let respawning = phase(Phase::Respawning).into();
-            self.events
-                .push_back(event(0, DS_EVENT_PHASE, respawning, RETURNED));
+            let mut news = event(0, DS_EVENT_PHASE, respawning, RETURNED);
+            news.data[0] = DS_RETURN_FELL.into();
+            self.events.push_back(news);
         }
         let n = max.min(self.events.len());
         self.events.drain(..n)
@@ -1235,46 +1268,52 @@ impl DsSession {
     }
 
     pub fn radio_state(&self) -> DsRadioState {
-        let radio = self.input.radio();
-        let status = radio.as_ref().map(|r| r.thread.status());
-        let status = status.unwrap_or_default();
-        DsRadioState {
-            connected: status.connected.into(),
-            access_denied: status.access_denied.into(),
-            grabbed: status.grabbed.into(),
-            gamepad: radio.as_ref().is_some_and(|r| r.gamepad).into(),
-            owner: match status.owner {
-                Owner::Menu => DS_OWNER_MENU,
-                Owner::Drone => DS_OWNER_DRONE,
-            },
-            owner_pending: status.owner_pending.into(),
-            owner_refusal: match status.owner_refusal {
-                None => DS_REFUSAL_NONE,
-                Some(OwnerRefusal::NoDevice) => DS_REFUSAL_NO_DEVICE,
-                Some(OwnerRefusal::ArmSwitchNotLow) => DS_REFUSAL_ARM_SWITCH,
-                Some(OwnerRefusal::ThrottleNotAligned { .. }) => DS_REFUSAL_THROTTLE,
-            },
-            arm_block: match status.arm_block {
-                None => DS_ARM_FREE,
-                Some(ArmBlock::Forced) => DS_ARM_FORCED_OFF,
-                Some(ArmBlock::SwitchMustGoLow) => DS_ARM_SWITCH_LOW_FIRST,
-                Some(ArmBlock::ThrottleNotLow) => DS_ARM_THROTTLE_NOT_LOW,
-            },
-            has_channels: status.channels.is_some().into(),
-            channels: status.channels.unwrap_or_default(),
-            throttle_us: status.throttle_us.into(),
-            held_throttle_us: status.held_throttle_us.into(),
-            name: text(radio.as_ref().map_or("", |r| &r.name)),
-            raw_axes: std::array::from_fn(|i| status.raw.axis(i as u16)),
-            resume_block: match status.resume_block {
-                None => DS_RESUME_NONE,
-                Some(ResumeBlock::NoDevice) => DS_RESUME_NO_DEVICE,
-                Some(ResumeBlock::Throttle) => DS_RESUME_THROTTLE,
-                Some(ResumeBlock::ArmSwitch) => DS_RESUME_ARM_SWITCH,
-                Some(ResumeBlock::Sticks) => DS_RESUME_STICKS,
-            },
-            resume_disarms: status.resume_disarms.into(),
+        match &*self.input.radio() {
+            Some(r) => radio_view(&r.thread.status(), r.gamepad, &r.name),
+            None => radio_view(&RadioStatus::default(), false, ""),
         }
+    }
+}
+
+fn radio_view(status: &RadioStatus, gamepad: bool, name: &str) -> DsRadioState {
+    DsRadioState {
+        connected: status.connected.into(),
+        access_denied: status.access_denied.into(),
+        grabbed: status.grabbed.into(),
+        gamepad: gamepad.into(),
+        owner: match status.owner {
+            Owner::Menu => DS_OWNER_MENU,
+            Owner::Drone => DS_OWNER_DRONE,
+        },
+        owner_pending: status.owner_pending.into(),
+        owner_refusal: match status.owner_refusal {
+            None => DS_REFUSAL_NONE,
+            Some(OwnerRefusal::NoDevice) => DS_REFUSAL_NO_DEVICE,
+            Some(OwnerRefusal::ArmSwitchNotLow) => DS_REFUSAL_ARM_SWITCH,
+            Some(OwnerRefusal::ThrottleNotAligned { .. }) => DS_REFUSAL_THROTTLE,
+        },
+        arm_block: match status.arm_block {
+            None => DS_ARM_FREE,
+            Some(ArmBlock::Forced) => DS_ARM_FORCED_OFF,
+            Some(ArmBlock::SwitchMustGoLow) => DS_ARM_SWITCH_LOW_FIRST,
+            Some(ArmBlock::ThrottleNotLow) => DS_ARM_THROTTLE_NOT_LOW,
+        },
+        has_channels: status.channels.is_some().into(),
+        channels: status.channels.unwrap_or_default(),
+        throttle_us: status.throttle_us.into(),
+        held_throttle_us: status.held_throttle_us.into(),
+        name: text(name),
+        raw_axes: std::array::from_fn(|i| status.raw.axis(i as u16)),
+        resume_block: match status.resume_block {
+            None => DS_RESUME_NONE,
+            Some(ResumeBlock::NoDevice) => DS_RESUME_NO_DEVICE,
+            Some(ResumeBlock::Throttle) => DS_RESUME_THROTTLE,
+            Some(ResumeBlock::ArmSwitch) => DS_RESUME_ARM_SWITCH,
+            Some(ResumeBlock::Sticks) => DS_RESUME_STICKS,
+        },
+        resume_disarms: status.resume_disarms.into(),
+        pause_presses: status.pause_presses,
+        respawn_presses: status.respawn_presses,
     }
 }
 
@@ -1295,18 +1334,21 @@ const NO_MODE: Failure = Failure::State("Aucun mode de jeu choisi");
 const NO_AIR: &str = "Pas d'air : aucune hélice ne peut pousser";
 
 fn fits(drone: &DroneParams, env: &Environment) -> Result<(), Failure> {
-    check_air(drone, env).map_err(|e| Failure::Failed(e.to_string()))
+    check_air(drone, env).map_err(|e| Failure::Known(DS_ERROR_AIR, e.to_string()))
 }
 
 fn check_wind(planet: &Planet, scenario: &Scenario) -> Result<(), Failure> {
     let checked = planet.check_wind(scenario);
-    checked.map_err(|e| Failure::Failed(e.to_string()))
+    checked.map_err(|e| Failure::Known(DS_ERROR_WIND, e.to_string()))
 }
 
 /// Les adversaires volent toujours dans l'air de la Terre, et les leçons sont écrites pour elle.
 fn check_play(planet: &Planet, play: &Play) -> Result<(), Failure> {
     let why = match play {
-        Play::Lesson(_) => "Les leçons se volent sur Terre".into(),
+        Play::Lesson(_) => {
+            let why = "Les leçons se volent sur Terre".into();
+            return Err(Failure::Known(DS_ERROR_LESSON, why));
+        }
         Play::Mode(m) if m.kind == Kind::Versus => "Les adversaires ne volent que sur Terre".into(),
         Play::Mode(m) if m.kind == Kind::Race && planet.rho_kg_m3 == 0.0 => {
             format!("{NO_AIR}. Choisir le vol libre")
@@ -1380,7 +1422,18 @@ pub fn damage_level(level: u32) -> Result<Level, Failure> {
 /// Le dernier record battu arrive par l'état du jeu ; ici, pour l'annoncer.
 fn announce(news: RecordNews) -> DsEvent {
     match news {
-        RecordNews::Note(why) => event(0, DS_EVENT_RECORD, DS_RECORD_NOTE.into(), &why),
+        RecordNews::Note(note, why) => {
+            let mut out = event(0, DS_EVENT_RECORD, DS_RECORD_NOTE.into(), &why);
+            out.data[0] = f64::from(match note {
+                Note::File => DS_NOTE_FILE,
+                Note::Unsaved => DS_NOTE_UNSAVED,
+                Note::SlowDisk => DS_NOTE_SLOW_DISK,
+                Note::Slowed => DS_NOTE_SLOWED,
+                Note::NoGhost => DS_NOTE_NO_GHOST,
+                Note::Device => DS_NOTE_DEVICE,
+            });
+            out
+        }
         RecordNews::Beaten { what, ns, ranked } => {
             let what = match what {
                 Best::Lap => DS_RECORD_LAP,
@@ -1486,7 +1539,9 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
         EventKind::Phase(p) => make(DS_EVENT_PHASE, phase(*p).into(), ""),
         EventKind::Unstable(p) => {
             let why = "Calcul du vol impossible (valeur infinie) : drone remis au départ";
-            make(DS_EVENT_PHASE, phase(*p).into(), why)
+            let mut out = make(DS_EVENT_PHASE, phase(*p).into(), why);
+            out.data[0] = DS_RETURN_UNSTABLE.into();
+            out
         }
         EventKind::Impact(i) => {
             let (p, n) = (i.point, i.normal);
@@ -1644,6 +1699,7 @@ mod tests {
         };
         let e = convert(&e, &Board::default());
         assert_eq!((e.kind, e.object), (DS_EVENT_PHASE, 4));
+        assert_eq!(e.data[0], f64::from(DS_RETURN_UNSTABLE));
         assert!(e.text.starts_with("Calcul du vol impossible".as_bytes()));
     }
 
@@ -1687,6 +1743,18 @@ mod tests {
         assert_eq!(flat.bottom_z, f64::NEG_INFINITY);
     }
 
+    /// Les interrupteurs Pause et Réapparition de la radio arrivent jusqu'au jeu.
+    #[test]
+    fn the_radio_switches_reach_the_game() {
+        let status = RadioStatus {
+            pause_presses: 3,
+            respawn_presses: 5,
+            ..Default::default()
+        };
+        let seen = radio_view(&status, false, "");
+        assert_eq!((seen.pause_presses, seen.respawn_presses), (3, 5));
+    }
+
     #[test]
     fn long_text_is_cut_between_characters() {
         assert_eq!(&text::<8>("ééééé"), "ééé\0\0".as_bytes());
@@ -1696,7 +1764,7 @@ mod tests {
     #[test]
     fn each_choice_brings_its_own_settings() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         let mut s = DsSession::new(None);
@@ -1735,7 +1803,7 @@ mod tests {
     #[test]
     fn rivals_feel_the_wind_around_the_same_walls() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         let theirs = drone_runtime::catalog::ContentCatalog::open(&base).unwrap();
@@ -1789,7 +1857,7 @@ mod tests {
     #[test]
     fn the_wind_of_a_map_replaces_the_asked_shelter() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         let load = |s: &mut DsSession, decor: &[u8]| {

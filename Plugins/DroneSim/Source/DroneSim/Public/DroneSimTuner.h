@@ -1,13 +1,14 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #pragma once
 
+#include "Async/Future.h"
 #include "Containers/StaticArray.h"
 #include "CoreMinimal.h"
 
 struct DsCatalog;
 struct DsTuner;
 
-/** Réglages Betaflight d'un drone, hors d'un vol. Betaflight, programme séparé, tourne le temps de chaque demande : détruire cet objet avant un vol. Aucun appel n'attend, sauf la destruction, le temps d'arrêter Betaflight. */
+/** Réglages Betaflight d'un drone, hors d'un vol. Betaflight, programme séparé, tourne le temps de chaque demande : détruire cet objet avant un vol. Aucun appel n'attend. */
 class DRONESIM_API FDroneSimTuner
 {
 public:
@@ -23,7 +24,8 @@ public:
 	};
 	struct FView
 	{
-		bool bBusy = false, bHasTuning = false;
+		/** `bFailed` : rien ne s'ouvre, la raison est au journal. */
+		bool bBusy = false, bHasTuning = false, bFailed = false;
 		FNumbers Now{ InPlace, 0 };
 		/** `DS_TUNING_*` : 0 si tout va bien. */
 		int32 Problem = 0, Value = 0, Min = 0, Max = 0;
@@ -34,8 +36,9 @@ public:
 		TArray<FVersion> Versions;
 	};
 
-	/** Nul en cas d'échec, expliqué dans OutError. */
-	static TUniquePtr<FDroneSimTuner> Open(const DsCatalog* Catalog, const FString& Drone, const FString& World, const FString& Betaflight, const FString& Workdir, FString& OutError);
+	/** S'ouvre dans un autre fil, après Before. À la destruction, OnClose reçoit la fin de l'arrêt de Betaflight. */
+	static TUniquePtr<FDroneSimTuner> Open(const DsCatalog* Catalog, const FString& Drone, const FString& World, const FString& Betaflight, const FString& Workdir, const TSharedFuture<void>& Before, TFunction<void(const TSharedFuture<void>&)> OnClose);
+	const TSharedFuture<DsTuner*>& GetOpening() const { return Opening; }
 	~FDroneSimTuner();
 	FDroneSimTuner(const FDroneSimTuner&) = delete;
 	FDroneSimTuner& operator=(const FDroneSimTuner&) = delete;
@@ -51,6 +54,9 @@ public:
 	static void Bounds(int32 Type, FNumbers& OutLow, FNumbers& OutHigh);
 
 private:
-	explicit FDroneSimTuner(DsTuner* In) : Tuner(In) {}
-	DsTuner* Tuner;
+	FDroneSimTuner() = default;
+	/** Nul tant que rien n'est ouvert, ou après un échec. */
+	DsTuner* Tuner() const { return Opening.IsReady() ? Opening.Get() : nullptr; }
+	TSharedFuture<DsTuner*> Opening;
+	TFunction<void(const TSharedFuture<void>&)> OnClose;
 };

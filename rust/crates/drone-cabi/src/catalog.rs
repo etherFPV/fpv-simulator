@@ -2,12 +2,13 @@
 use crate::package::DsPackage;
 use crate::session::Failure;
 use crate::types::*;
-use content_id::ContentId;
+use content_id::{ContentId, LOCAL};
 use drone_core::Environment;
 use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
 use drone_params::DroneParams;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
-use drone_runtime::{Lesson, Play, environment};
+use drone_runtime::{Lesson, Play, SMALL_M, body, environment};
+use hangar_core::workspace::{Check, Workspace};
 use map_format::Package;
 use std::ffi::{CString, c_char};
 use std::os::unix::ffi::OsStrExt;
@@ -63,7 +64,35 @@ impl Shown {
             calibrated: u32::from(e.calibrated),
             looks,
             look_count,
+            drone: self.text(e.drone.as_ref().map_or("", |d| d.as_str()))?,
             community: u32::from(status == Status::Community),
+            check: DS_CHECK_NEVER,
+            reserved: 0,
+        })
+    }
+
+    /// Drone de l'atelier. Jamais gardé ou changé depuis : dans la liste, mais refusé.
+    fn local(&mut self, w: &Workspace, id: &str, name: &str) -> Result<DsContent, Failure> {
+        let (state, check, problem) = match w.playable(id) {
+            Ok(p) => (DS_CONTENT_AVAILABLE, check_code(p.check), String::new()),
+            Err(e) => (DS_CONTENT_REFUSED, DS_CHECK_NEVER, e.to_string()),
+        };
+        let title = self.text(name)?;
+        Ok(DsContent {
+            id: self.text(&format!("{LOCAL}/{id}"))?,
+            kind: self.text("drone")?,
+            title_fr: title,
+            title_en: title,
+            version: self.text("")?,
+            problem: self.text(&problem)?,
+            state,
+            calibrated: 0,
+            looks: null(),
+            look_count: 0,
+            drone: self.text("")?,
+            community: 0,
+            check,
+            reserved: 0,
         })
     }
 
@@ -204,6 +233,20 @@ fn state(e: &CatalogError) -> u32 {
     }
 }
 
+pub fn check_code(check: Check) -> u32 {
+    match check {
+        Check::Never => DS_CHECK_NEVER,
+        Check::Flown => DS_CHECK_FLOWN,
+        Check::Failed(_) => DS_CHECK_FAILED,
+    }
+}
+
+/// Drones de l'atelier, sans rien créer. Un atelier illisible n'empêche pas de jouer.
+fn workshop(player: &Path) -> Option<Workspace> {
+    let there = player.join("drones").is_dir();
+    there.then(|| Workspace::open(player).ok()).flatten()
+}
+
 fn shown_status(status: Status) -> u32 {
     match status {
         Status::Official => DS_EXTENSION_OFFICIAL,
@@ -250,6 +293,8 @@ pub fn keys() -> Result<Keys, Failure> {
 /// Base et extensions ouvertes. Ne change plus ensuite.
 pub struct DsCatalog {
     library: Library,
+    /// Drones de l'atelier.
+    local: Option<Workspace>,
     contents: Vec<DsContent>,
     extensions: Vec<DsExtension>,
     #[expect(dead_code, reason = "garde en vie ce que montrent les deux listes")]
@@ -266,8 +311,9 @@ pub struct World {
 }
 
 impl DsCatalog {
-    /// `root` : dossier des extensions du joueur ; sans lui, la base seule.
-    pub fn open(base: &Path, root: Option<&Path>) -> Result<Self, Failure> {
+    /// `root` : dossier des extensions du joueur ; sans lui, la base seule. `player` : dossier de
+    /// l'atelier ; sans lui, aucun drone « local/ ».
+    pub fn open(base: &Path, root: Option<&Path>, player: Option<&Path>) -> Result<Self, Failure> {
         let library = match root {
             Some(root) => Library::open(base, root, &keys()?),
             None => Library::base_only(base),
@@ -280,10 +326,17 @@ impl DsCatalog {
                 contents.extend(shown.contents(catalog, *status)?);
             }
         }
+        let local = player.and_then(workshop);
+        if let Some(w) = &local {
+            for d in w.list().unwrap_or_default() {
+                contents.push(shown.local(w, &d.id, d.name.as_deref().unwrap_or(&d.id))?);
+            }
+        }
         let extensions = library.installed().iter().map(|i| shown.installed(i));
         let extensions = extensions.collect::<Result<_, _>>()?;
         Ok(Self {
             library,
+            local,
             contents,
             extensions,
             shown,
@@ -310,8 +363,26 @@ impl DsCatalog {
     }
 
     pub fn drone(&self, id: &[u8]) -> Result<DroneContent, Failure> {
-        let (catalog, id) = self.find(id)?;
+        let id = resolve(id)?;
+        if id.extension() == LOCAL {
+            return self.local(&id);
+        }
+        let catalog = self.library.of(&id);
+        let catalog = catalog.map_err(|e| failed(format!("{id} : {e}")))?;
         catalog.drone(&id).map_err(failed)
+    }
+
+    /// Relu à chaque fois : jamais un ancien montage à la place du dernier gardé.
+    fn local(&self, id: &ContentId) -> Result<DroneContent, Failure> {
+        let refused = |e: String| failed(format!("Drone {id} refusé : {e}"));
+        let w = self.local.as_ref();
+        let w = w.ok_or_else(|| refused("absent de l'atelier".into()))?;
+        let p = w.playable(id.name()).map_err(|e| refused(e.to_string()))?;
+        let params = DroneParams::from_toml(&p.physics).map_err(|e| refused(e.to_string()))?;
+        Ok(DroneContent {
+            params,
+            settings: p.settings,
+        })
     }
 
     pub fn weather(&self, id: &[u8]) -> Result<Scenario, Failure> {
@@ -370,6 +441,27 @@ impl DsCatalog {
     pub fn package(&self, id: &[u8]) -> Result<Package, Failure> {
         let (catalog, id) = self.find(id)?;
         catalog.map(&id).map_err(failed)
+    }
+
+    /// Plus grand rayon permis en course, sur une carte faite pour un drone : le sien, ou celui
+    /// d'un petit drone. `None` : aucune limite, ou ce drone n'est pas installé.
+    pub fn race_limit_m(&self, map: &ContentId) -> Option<f64> {
+        let catalog = self.library.of(map).ok()?;
+        let entry = catalog.entries().iter().find(|e| e.id == *map)?;
+        let drone = self.drone(entry.drone.as_ref()?.as_str().as_bytes()).ok()?;
+        Some(body(&drone.params).radius_m.max(SMALL_M))
+    }
+
+    /// La même limite, pour un décor déjà chargé. Relit les cartes faites pour un drone.
+    pub fn race_limit_of(&self, hash: &[u8; 32]) -> Option<f64> {
+        let catalogs = self.library.installed().iter();
+        let catalogs = catalogs.filter_map(|i| i.state.as_ref().ok().map(|(c, _)| c));
+        std::iter::once(self.library.base())
+            .chain(catalogs)
+            .flat_map(|c| c.entries().iter().map(move |e| (c, e)))
+            .filter(|(_, e)| e.drone.is_some())
+            .find(|(c, e)| c.map(&e.id).is_ok_and(|p| p.map_hash == *hash))
+            .and_then(|(_, e)| self.race_limit_m(&e.id))
     }
 
     /// L'ordinateur sait voler cette carte avec ce drone. Relit toute la carte.

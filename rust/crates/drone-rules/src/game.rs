@@ -18,7 +18,7 @@ const CRASH_MPS: f64 = 2.0;
 /// Un petit drone caréné rebondit sans mal à 2 m/s [Supposé].
 const SMALL_CRASH_MPS: f64 = 4.0;
 /// Petit drone : rayon au plus, celui du contrôle des cartes d'intérieur.
-const SMALL_M: f64 = 0.06;
+pub const SMALL_M: f64 = 0.06;
 /// Sur le dos : le haut du drone penche de plus de 60° [Supposé].
 const OVERTURNED_COS: f64 = 0.5;
 /// Ajouté au tour d'un drone remis à l'endroit [Supposé].
@@ -184,6 +184,8 @@ pub enum GameEvent {
     Upright {
         added_ns: u64,
     },
+    /// Petit drone posé sur le dos, encore armé : désarmé, le jeu l'aidera. Une fois par chute.
+    OnBack,
     /// Pas la place de le remettre à l'endroit. `home` : il est revenu au départ, et ceci suit
     /// [`Self::Respawn`]. Sinon, en vol libre, il reste où il est : au pilote de demander le
     /// retour.
@@ -274,6 +276,8 @@ struct Run {
     /// Pas de suite sans contact, puis immobile et désarmé.
     free_steps: u32,
     still_steps: u32,
+    /// Pas de suite sur le dos contre le décor, encore armé.
+    back_steps: u32,
     airborne: bool,
     /// Pas restants avant qu'un choc compte de nouveau.
     crash_pause: u32,
@@ -456,7 +460,30 @@ impl Game {
         }
         self.teach_step(tick, left, out);
         self.chase_step(tick, left, out);
+        self.on_back(tick, out);
         self.request(tick)
+    }
+
+    /// Petit drone que le jeu sait remettre à l'endroit. Leçon, poursuite et course contre
+    /// l'ordinateur ont une horloge qui ne connaît pas la pénalité.
+    fn helpless(&self, tick: &Tick) -> bool {
+        let alone = self.class.is_none() && self.chase.is_none() && self.kind != Kind::Versus;
+        let overturned = (tick.attitude * DVec3::Z).z < OVERTURNED_COS;
+        self.small && alone && overturned && self.run.place != Place::Outside
+    }
+
+    /// Dit au pilote encore armé quoi faire. En vol sur le dos, rien ne touche : rien n'est dit.
+    fn on_back(&mut self, tick: &Tick, out: &mut Events) {
+        let helpless = self.helpless(tick) && self.run.free_steps < AIRBORNE_STEPS;
+        let run = &mut self.run;
+        if !helpless {
+            run.back_steps = 0;
+        } else if tick.pilot.armed || tick.pilot.switch_up {
+            run.back_steps = run.back_steps.saturating_add(1);
+            if run.back_steps == STILL_STEPS {
+                out.push(GameEvent::OnBack);
+            }
+        }
     }
 
     fn teach_step(&mut self, tick: &Tick, left_map: bool, out: &Events) {
@@ -557,12 +584,12 @@ impl Game {
         if let Some(chase) = self.chase.as_mut().filter(|c| !c.is_over()) {
             return chase.request().map(Request::Again);
         }
+        let helpless = self.helpless(tick);
+        let alone = self.class.is_none() && self.chase.is_none() && self.kind != Kind::Versus;
         let run = &mut self.run;
         let outside = run.place == Place::Outside;
         let low = !tick.pilot.armed && !tick.pilot.switch_up;
-        let alone = self.class.is_none() && self.chase.is_none() && self.kind != Kind::Versus;
-        let overturned = (tick.attitude * DVec3::Z).z < OVERTURNED_COS;
-        if self.small && alone && overturned && !outside {
+        if helpless {
             // Même sans choc compté : sur le dos, il ne repartira pas seul.
             if run.asked || !low || run.still_steps < STILL_STEPS {
                 return None;

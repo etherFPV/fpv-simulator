@@ -84,8 +84,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Problèmes : sa première ligne. Leçons : cinq lignes.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0) + (Menu.Contains(EDroneUiEntry::Lessons) ? 5 : 0));
+			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Atelier et Problèmes : leur première ligne. Leçons : cinq lignes.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0) + Menu.Contains(EDroneUiEntry::Workshop) + (Menu.Contains(EDroneUiEntry::Lessons) ? 5 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;
@@ -438,7 +438,7 @@ bool FDroneUiWeatherTest::RunTest(const FString&)
 	Play({ Accept, Down, Down, Down });
 	TestTrue(TEXT("calme d'abord, sans mention"), M.Rows()[3].Value == TEXT("Calme") && M.Effect() == TEXT("Aucun vent") && M.Rows()[3].Count == TEXT("1 sur 7"));
 	const FString Ranked = M.Verdict().Name;
-	const TCHAR* Extra[] = { TEXT("rafales 9"), TEXT("rafales 9"), TEXT("visibilité 1,5 km"), TEXT("plus dense de 7 %"), TEXT("moins dense de 8 %"), TEXT("rafales 9") };
+	const TCHAR* Extra[] = { TEXT("rafales 9"), TEXT("rafales 9"), TEXT("visibilité 1,5 km"), TEXT("plus dense de 7 %. Batterie froide non simulée"), TEXT("moins dense de 8 %"), TEXT("rafales 9") };
 	for (int32 i = 1; i < 7; ++i)
 	{
 		Play({ Right });
@@ -519,7 +519,10 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	Play({ Down, Accept, Back });
 	TestTrue(TEXT("les menus n'écoutent rien en vol"), M.Screen() == EDroneUiScreen::Flight && Fake->bFlying && !Fake->bPaused);
 	AskPause();
-	TestTrue(TEXT("pause"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Rows().Num() == 3);
+	TestTrue(TEXT("pause"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Rows().Num() == 4);
+	TestTrue(TEXT("Betaflight : ligne grisée, seule"), M.Rows()[3].bOff && !M.Rows()[2].bOff && M.Rows()[3].Label.Contains(TEXT("Betaflight")));
+	Play({ Down, Down, Down, Accept });
+	TestTrue(TEXT("dit où régler, sans rien faire"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Subtitle().Contains(TEXT("PID et filtres")));
 	Play({ Back });
 	TestTrue(TEXT("retour reprend"), M.Screen() == EDroneUiScreen::Flight && !Fake->bPaused);
 	AskPause();
@@ -539,8 +542,8 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	TestTrue(TEXT("second vol"), M.Screen() == EDroneUiScreen::Flight && Fake->Flights == 2);
 	Fake->bSettingsKept = true;
 	AskPause();
-	TestTrue(TEXT("préréglage d'un monde proposé"), M.Rows().Num() == 4 && M.Rows()[3].Label == TEXT("Reprendre le préréglage"));
-	Play({ Down, Down, Down, Accept });
+	TestTrue(TEXT("préréglage d'un monde proposé"), M.Rows().Num() == 5 && M.Rows()[4].Label == TEXT("Reprendre le préréglage"));
+	Play({ Down, Down, Down, Down, Accept });
 	M.Tick(300);
 	M.Release();
 	M.Tick(302);
@@ -554,19 +557,19 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	Play({ Accept });
 	Wait();
 	AskPause();
-	TestTrue(TEXT("drone intact : rien de plus en pause"), M.Rows().Num() == 3);
+	TestTrue(TEXT("drone intact : rien de plus en pause"), M.Rows().Num() == 4);
 	Play({ Back });
 	Fake->bOverturned = Fake->bWorn = true;
 	AskPause();
-	TestTrue(TEXT("drone tombé : retourner et réparer proposés"), M.Rows().Num() == 5 && M.Rows()[3].Label == TEXT("Retourner le drone") && M.Rows()[4].Label == TEXT("Réparer sur place"));
-	Play({ Down, Down, Down });
+	TestTrue(TEXT("drone tombé : retourner et réparer proposés"), M.Rows().Num() == 6 && M.Rows()[4].Label == TEXT("Retourner le drone") && M.Rows()[5].Label == TEXT("Réparer sur place"));
+	Play({ Down, Down, Down, Down });
 	TestTrue(TEXT("retourner : dit comme une aide du jeu"), M.Subtitle().Contains(TEXT("pas le mode tortue")));
 	Play({ Accept });
 	TestTrue(TEXT("retourner reprend le vol"), M.Screen() == EDroneUiScreen::Flight && !Fake->bPaused && Fake->TurnOvers == 1 && Fake->Mends == 0 && Fake->Respawns == 2);
 	Fake->bOverturned = false;
 	AskPause();
-	TestTrue(TEXT("à l'endroit : il reste à réparer"), M.Rows().Num() == 4 && M.Rows()[3].Label == TEXT("Réparer sur place"));
-	Play({ Down, Down, Down, Accept });
+	TestTrue(TEXT("à l'endroit : il reste à réparer"), M.Rows().Num() == 5 && M.Rows()[4].Label == TEXT("Réparer sur place"));
+	Play({ Down, Down, Down, Down, Accept });
 	TestTrue(TEXT("réparer reprend le vol"), M.Screen() == EDroneUiScreen::Flight && !Fake->bPaused && Fake->Mends == 1 && Fake->TurnOvers == 1);
 	Fake->bWorn = false;
 	TestTrue(TEXT("troisième vol"), M.Screen() == EDroneUiScreen::Flight && Fake->Flights == 3);
@@ -731,7 +734,7 @@ struct FFakeFlight : IDroneSimFlight
 	}
 	virtual bool IsMenu() const override { return true; }
 	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
-	virtual const FString& GetCatalogError() const override { return None; }
+	virtual FString GetCatalogError() const override { return None; }
 	virtual bool HasBetaflight() const override { return true; }
 	virtual FString GetSettingsFolder() const override { return {}; }
 	virtual FString GetPlayerFolder() const override { return {}; }
@@ -756,6 +759,18 @@ struct FFakeFlight : IDroneSimFlight
 		OutError = TEXT("aucun");
 		return nullptr;
 	}
+	/** Le vrai atelier s'essaie dans DroneSim.Atelier : ici, seulement ce qui l'entoure. */
+	int32 ShopAsks = 0;
+	bool bShopClosing = false;
+	virtual TUniquePtr<FDroneSimWorkshop> OpenWorkshop(FString& OutError) override
+	{
+		++ShopAsks;
+		OutError = bShopClosing ? TEXT("") : TEXT("aucun");
+		return nullptr;
+	}
+	virtual void CloseWorkshop(TUniquePtr<FDroneSimWorkshop>) override {}
+	int32 Taken = 0;
+	virtual int32 TakeContents() override { return Taken; }
 	virtual void Leave() override {}
 	EDroneFlightStep Step = EDroneFlightStep::Reading;
 	virtual EDroneFlightStep Advance() override { return Step; }
@@ -764,6 +779,8 @@ struct FFakeFlight : IDroneSimFlight
 	virtual const FString& GetFailure() const override { return None; }
 	virtual void SetPaused(bool) override {}
 	virtual bool IsStickLost() const override { return false; }
+	bool bPauseAsked = false;
+	virtual bool TakePauseAsked() override { const bool bAsked = bPauseAsked; bPauseAsked = false; return bAsked; }
 	virtual void Respawn() override {}
 	bool bSettingsKept = false, bSettingsReset = false;
 	virtual bool AreWorldSettingsKept() const override { return bSettingsKept; }
@@ -797,6 +814,9 @@ bool FDroneUiLessonLinkTest::RunTest(const FString&)
 		Prefs.Choice.World = TEXT("etherfpv.base/titan");
 		Real.StartLesson((*Found)[0], Prefs);
 		TestEqual(TEXT("langue du jeu"), Flight.Flown.bEnglish, bEnglish);
+		Real.StartFlight(Prefs, FString());
+		TestEqual(TEXT("langue d'un vol sans leçon"), Flight.Flown.bEnglish, bEnglish);
+		Real.StartLesson((*Found)[0], Prefs);
 	}
 	TestTrue(TEXT("choix de la leçon"), Flight.FlownChoice == FDroneFlightChoice{ One.Drone, One.Map, One.Weather, One.Id, 0 });
 	TestFalse(TEXT("sans fantôme"), Flight.Flown.Ghost.IsSet());
@@ -812,6 +832,13 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	FFakeFlight Flight;
 	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
 	const TSharedRef<FDroneUiSimBackend> Real = MakeShared<FDroneUiSimBackend>(Flight);
+	// Atelier : l'ancien se ferme encore, on redemande sans rien figer ; refusé, on ne redemande plus.
+	Flight.bShopClosing = true;
+	Real->KeepWorkshop(true);
+	TestTrue(TEXT("atelier attendu"), Real->Workshop().bBusy && Real->Workshop().bBusy && Flight.ShopAsks == 2);
+	Flight.bShopClosing = false;
+	TestTrue(TEXT("atelier refusé, et dit"), Real->Workshop().Problem == 12 && !Real->Workshop().bBusy && Flight.ShopAsks == 3);
+	Real->KeepWorkshop(false);
 	for (const TSharedRef<IDroneUiBackend>& Backend : { TSharedRef<IDroneUiBackend>(Fake), TSharedRef<IDroneUiBackend>(Real) })
 	{
 		const FString Who = Backend->IsDemo() ? TEXT("faux : ") : TEXT("liaison : ");
@@ -866,10 +893,30 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	Race.bGhost = false;
 	Real->StartFlight(Race, TEXT("evening"));
 	TestFalse(TEXT("liaison : fantôme masqué"), Flight.Flown.Ghost.IsSet());
-	TestTrue(TEXT("liaison : ambiance, style réaliste par défaut"), Flight.Flown.Look == TEXT("evening") && !Flight.Flown.bManga);
+	TestTrue(TEXT("liaison : ambiance, style réaliste par défaut"), Flight.Flown.Look == TEXT("evening") && !Flight.Flown.bManga && !Flight.Flown.bEnglish);
 	Race.bManga = true;
 	Real->StartFlight(Race, TEXT("clear"));
 	TestTrue(TEXT("liaison : manga"), Flight.Flown.Look == TEXT("clear") && Flight.Flown.bManga);
+	// Le monde d'un inconnu n'est jamais classé en vol : le menu ne promet pas le contraire.
+	FDroneContent World;
+	World.Kind = TEXT("world");
+	World.Id = TEXT("ami.monde/ailleurs");
+	World.bCommunity = true;
+	Flight.Contents.Add(World);
+	FDroneUiChoice Away = FDroneUiPrefs().Choice;
+	Away.Mode = EDroneUiMode::TimeTrial;
+	Away.World = World.Id;
+	const FDroneUiVerdict Verdict = FDroneUiSimBackend(Flight).Check(Away);
+	TestTrue(TEXT("monde d'un inconnu : non classé, avec sa raison"), Verdict.Kind == FDroneUiVerdict::EKind::Unranked && Verdict.Reason.Key == TEXT("verdict.non_classe.monde"));
+	// Interrupteur de la radio : il ouvre la pause, une seule fois.
+	Flight.Step = EDroneFlightStep::Flying;
+	FDroneUiSimBackend Flying(Flight);
+	Flying.Poll();
+	auto Asked = [&] { return Flying.Poll()->Kind == FDroneUiFlightEvent::EKind::PauseAsked; };
+	TestFalse(TEXT("pas de pause demandée"), Asked());
+	Flight.bPauseAsked = true;
+	TestTrue(TEXT("pause par la radio"), Asked());
+	TestFalse(TEXT("une seule fois"), Asked());
 	// Jeu sans ce mode : le vol libre reste seul.
 	Flight.Contents.RemoveAt(4);
 	TestFalse(TEXT("mode absent du catalogue"), FDroneUiSimBackend(Flight).HasTimeTrial());
@@ -1055,6 +1102,78 @@ bool FDroneUiLookTest::RunTest(const FString&)
 	return true;
 }
 
+DRONEUI_TEST(FDroneUiAdviceTest, "DroneUi.DroneConseille")
+
+/** Une carte d'intérieur amène son petit drone ; le pilote peut en changer, averti, et retrouve le sien dehors. */
+bool FDroneUiAdviceTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	FDroneUiDrone Small;
+	Small.Id = TEXT("etherfpv.demo/petit");
+	Small.Name = TEXT("Petit drone");
+	Fake->FakeDrones.Add(Small);
+	// 0 : dehors, 1 : dedans, 2 : dedans, pour un drone qui n'est pas installé.
+	Fake->FakeMaps[1].Drone = Small.Id;
+	FDroneUiMap Third = Fake->FakeMaps[1];
+	Third.Id = TEXT("etherfpv.demo/autre");
+	Third.Drone = TEXT("ailleurs.dlc/absent");
+	Fake->FakeMaps.Add(Third);
+	const FString Big = Fake->FakeDrones[0].Id;
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	M.Do(Accept, EDroneUiInput::Keyboard);
+	auto Press = [&](EDroneUiRow Row, EDroneUiAction Action) { M.Hover((int32)Row); M.Do(Action, EDroneUiInput::Keyboard); };
+	TestEqual(TEXT("dehors, le sien"), M.Choice().Drone, Big);
+	Press(EDroneUiRow::Map, Right);
+	TestEqual(TEXT("dedans, le petit"), M.Choice().Drone, Small.Id);
+	Press(EDroneUiRow::Map, Left);
+	TestEqual(TEXT("dehors, le sien revient"), M.Choice().Drone, Big);
+	Press(EDroneUiRow::Map, Right);
+	Press(EDroneUiRow::Drone, Right);
+	TestTrue(TEXT("un autre reste permis, averti"), M.Choice().Drone == Big && M.Effect().Contains(TEXT("Petit drone")));
+	Press(EDroneUiRow::Drone, Right);
+	TestFalse(TEXT("le bon : aucun avertissement"), M.Effect().Contains(TEXT("Carte faite pour")));
+	Press(EDroneUiRow::Map, Right);
+	TestEqual(TEXT("drone conseillé absent : le sien"), M.Choice().Drone, Big);
+
+	// Quitter sur la carte d'intérieur, relancer, choisir l'autre : le pilote retrouve le sien.
+	FDroneUiPrefs Kept, Again;
+	M.OnPrefs = [&](const FDroneUiPrefs& Now) { Kept = Now; return true; };
+	Press(EDroneUiRow::Map, Left);
+	TestEqual(TEXT("quitté dedans"), M.Choice().Drone, Small.Id);
+	M.Do(Back, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("relu"), Again.Read(Kept.Write()) && Again == Kept && Again.Choice.Drone == Small.Id);
+	FDroneUiModel Next(Fake, DroneUiLoadTexts(TEXT("fr")), Again);
+	Next.Do(Accept, EDroneUiInput::Keyboard);
+	Next.Hover((int32)EDroneUiRow::Map);
+	Next.Do(Left, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("relancé, dehors : le sien"), Next.Choice().Map == Fake->FakeMaps[0].Id && Next.Choice().Drone == Big);
+
+	// L'extension de la carte d'intérieur est retirée : le pilote retrouve quand même le sien.
+	const TSharedRef<FDroneUiFakeBackend> Less = MakeShared<FDroneUiFakeBackend>();
+	Less->FakeDrones.Add(Small);
+	Less->FakeMaps.RemoveAt(1);
+	FDroneUiModel Gone(Less, DroneUiLoadTexts(TEXT("fr")), Again);
+	Gone.Do(Accept, EDroneUiInput::Keyboard);
+	Gone.Hover((int32)EDroneUiRow::Map);
+	Gone.Do(Right, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("carte retirée : le sien"), Gone.Choice().Map != Again.Choice.Map && Gone.Choice().Drone == Big);
+
+	// Drone d'un autre monde, dedans : le menu conseille celui de la carte, pas le premier de la liste.
+	FDroneUiDrone Martian = Small;
+	Martian.Id = TEXT("etherfpv.demo/martien");
+	Martian.EarthProblem = TEXT("autre air");
+	Fake->FakeDrones.Add(Martian);
+	FDroneUiPrefs Lost;
+	Lost.Choice.Map = Fake->FakeMaps[1].Id;
+	Lost.Choice.Drone = Martian.Id;
+	FDroneUiModel Inside(Fake, DroneUiLoadTexts(TEXT("fr")), Lost);
+	Inside.Do(Accept, EDroneUiInput::Keyboard);
+	const FString Refusal = Inside.Verdict().Detail;
+	TestTrue(Refusal, Refusal.Contains(TEXT("autre air")) && Refusal.Contains(TEXT("Petit drone")));
+	return true;
+}
+
 DRONEUI_TEST(FDroneUiRecordsTest, "DroneUi.Records")
 
 /** Record à battre avant le vol : lu sans geste du pilote, un par pilotage, jamais celui d'autres choix. */
@@ -1093,6 +1212,9 @@ bool FDroneUiRecordsTest::RunTest(const FString&)
 	Flight.Found->bHasCourse = false;
 	TestTrue(TEXT("carte sans parcours : ne peut pas être classée"), M.Verdict().Name == TEXT("Vol impossible") && Says(TEXT("vol libre")));
 	Flight.Found->bHasCourse = true;
+	Flight.Found->bTooBig = true;
+	TestTrue(TEXT("drone trop grand : pas de course"), M.Verdict().Name == TEXT("Vol impossible") && Says(TEXT("trop grand")));
+	Flight.Found->bTooBig = false;
 	Flight.Found->Best = { { 30000000000, false, false } };
 	for (int32 i = 0; i < 3; ++i)
 	{

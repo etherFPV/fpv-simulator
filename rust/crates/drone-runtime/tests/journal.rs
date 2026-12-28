@@ -430,7 +430,8 @@ visibility_m = 20000.0
 cloud_cover = 0.2
 "#;
 
-/// Journal commencé en vol, sous une météo déjà là ; puis une autre, puis plus aucune.
+/// Journal commencé en vol, sous une météo déjà là ; puis une autre, un retour au départ, puis
+/// plus aucune.
 #[test]
 fn a_windy_flight_replays_bit_for_bit() {
     let path = Dir::new("vent").0.join("vol.dsr");
@@ -448,6 +449,7 @@ fn a_windy_flight_replays_bit_for_bit() {
         let command = match k {
             2_000 => Some(SimCommand::Weather(None)), // refusée : drone armé
             3_500 => Some(SimCommand::Weather(Some(gusty(3)))),
+            4_200 => Some(SimCommand::Reset),
             5_000 => Some(SimCommand::Weather(None)),
             _ => None,
         };

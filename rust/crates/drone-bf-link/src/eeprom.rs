@@ -192,6 +192,17 @@ impl EepromStore {
                 }
             }
         }
+        // Réglages écrits par le jeu lui-même : ils ne viennent pas d'ailleurs.
+        let prints = fs::read_to_string(self.workdir.join(PRESET)).unwrap_or_default();
+        let made = prints.split_once('\n').map(|(_, made)| made);
+        for v in &mut found {
+            let original = made.is_some() && v.fingerprint() == made;
+            if let Some((_, why @ VersionReason::Seen)) = &mut v.note
+                && original
+            {
+                *why = VersionReason::Reset;
+            }
+        }
         found.sort_by_key(|v| std::cmp::Reverse(v.number));
         Ok(found)
     }
@@ -450,6 +461,21 @@ mod tests {
         fs::write(&v[0].path, sample(2)).unwrap();
         assert!(s.restore(&v[0]).is_err());
         assert_eq!(fs::read(s.file()).unwrap(), sample(1));
+    }
+
+    /// Les réglages du jeu ne viennent pas d'ailleurs, même notés avant qu'on le sache.
+    #[test]
+    fn the_first_version_is_the_original_one() {
+        let s = store("origine");
+        s.create("a", &sample(1)).unwrap();
+        s.record().unwrap();
+        fs::write(s.file(), sample(2)).unwrap();
+        s.record().unwrap();
+        let why = s.versions().unwrap().into_iter().map(|v| v.note.unwrap().1);
+        assert_eq!(
+            why.collect::<Vec<_>>(),
+            [VersionReason::Seen, VersionReason::Reset]
+        );
     }
 
     /// Un préréglage qui change refait ses réglages, jamais ceux du pilote.

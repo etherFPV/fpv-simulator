@@ -6,6 +6,7 @@
 #include "DroneLessons.h"
 #include "DronePilotOptions.h"
 #include "DroneSimTuner.h"
+#include "DroneSimWorkshop.h"
 
 class UGameInstance;
 
@@ -57,10 +58,17 @@ struct FDroneContent
 	bool bOwnSky = false;
 	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
 	TArray<FString> Looks;
+	/** Carte : identifiant complet du drone conseillé. Vide : aucun. Il peut manquer au catalogue. */
+	FString Drone;
 	/** Personne n'a vérifié son extension. */
 	bool bCommunity = false;
 	/** Drone : pourquoi il ne part pas de la Terre, par exemple s'il est fait pour un autre air, ou vide. */
 	FString EarthProblem;
+	/** Drone : masse au décollage en kg et éléments de batterie, ou 0. */
+	double Mass = 0;
+	int32 Cells = 0;
+	/** Drone de l'atelier : la dernière vérification de ce montage a raté. */
+	bool bCheckFailed = false;
 	/** Monde seulement. */
 	FDroneWorld World;
 };
@@ -93,7 +101,7 @@ struct FDroneFlightView
 	FString Look;
 	/** Style manga ; sinon, réaliste. */
 	bool bManga = false;
-	/** Leçon et course : textes en anglais ; sinon, en français. */
+	/** Langue du joueur, pour tous les textes du vol ; sinon, français. */
 	bool bEnglish = false;
 };
 
@@ -116,6 +124,8 @@ struct FDroneRecords
 	bool bWallWind = false;
 	/** Un record des mêmes choix existe, mais sur une autre version de la carte. */
 	bool bOtherMap = false;
+	/** Carte faite pour un plus petit drone : pas de course avec celui-ci. */
+	bool bTooBig = false;
 	/** Pourquoi les records n'ont pas pu être lus, ou vide. */
 	FString Error;
 	/** Quatre au plus : acro ou assisté, radio ou manette. */
@@ -129,6 +139,8 @@ namespace DroneSim
 {
 /** Remplace un fichier du pilote d'un coup, et crée son dossier : le jeu tué au milieu laisse l'ancien ou le nouveau, entiers. */
 DRONESIM_API bool SaveFile(const FString& File, const FString& Text);
+/** Langue de ce qui se dit hors d'un vol ; en vol, c'est celle de FDroneFlightView. */
+DRONESIM_API void SetEnglish(bool bEnglish);
 }
 
 /** Ce qu'un menu peut demander au simulateur. Thread du jeu seulement ; aucun appel n'attend. */
@@ -143,7 +155,7 @@ public:
 	/** Liste déjà en mémoire, dans l'ordre de l'extension. */
 	virtual TConstArrayView<FDroneContent> GetContents() const = 0;
 	/** Pourquoi la liste est vide. */
-	virtual const FString& GetCatalogError() const = 0;
+	virtual FString GetCatalogError() const = 0;
 	virtual bool HasBetaflight() const = 0;
 	/** Le programme des adversaires est présent. */
 	virtual bool HasRivals() const { return false; }
@@ -160,6 +172,13 @@ public:
 
 	/** Réglages Betaflight d'un drone sur un monde, vide pour la Terre, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) = 0;
+
+	/** Atelier du joueur. Nul sans erreur : le précédent, ou un vol, se ferme encore ; à redemander. */
+	virtual TUniquePtr<FDroneSimWorkshop> OpenWorkshop(FString& OutError) = 0;
+	/** Annule sa demande, puis le ferme et relit la liste hors du thread du jeu. */
+	virtual void CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop) = 0;
+	/** À chaque image : prend la liste relue, si rien ne se sert de l'ancienne. Rend un nombre qui change avec elle. */
+	virtual int32 TakeContents() = 0;
 
 	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;
@@ -184,6 +203,8 @@ public:
 	virtual void SetPaused(bool bPaused) = 0;
 	/** Radio ou manette perdue pendant la pause : le vol ne reprend plus, même rebranchée. Il reste à réapparaître ou à quitter. */
 	virtual bool IsStickLost() const = 0;
+	/** Interrupteur Pause de la radio actionné depuis la dernière question. */
+	virtual bool TakePauseAsked() { return false; }
 	/** Remet le drone au départ, désarmé jusqu'à ce que l'interrupteur soit baissé puis relevé. */
 	virtual void Respawn() = 0;
 	/** Vol libre, drone tombé et trop penché pour que Betaflight arme : le pilote peut aller le retourner. */

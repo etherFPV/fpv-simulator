@@ -28,11 +28,13 @@ static const FDroneLook AllLooks[] = {
 
 const FDroneLook& DroneSim::ChooseLook(const FString& Id, const DsWeather* Weather)
 {
+	FString Wanted = Id;
 	if (Weather && (Weather->has_sun || Weather->has_cloud_cover))
 	{
-		return AllLooks[0];
+		// Le jeu ne dessine que deux ciels : à partir de cinq huitièmes de nuages, le couvert. Seuil supposé.
+		Wanted = Weather->has_cloud_cover && Weather->cloud_cover >= 0.625 ? TEXT("overcast") : TEXT("");
 	}
-	const FDroneLook* Found = Algo::FindByPredicate(AllLooks, [&Id](const FDroneLook& One) { return Id.Equals(One.Id, ESearchCase::CaseSensitive); });
+	const FDroneLook* Found = Algo::FindByPredicate(AllLooks, [&Wanted](const FDroneLook& One) { return Wanted.Equals(One.Id, ESearchCase::CaseSensitive); });
 	// Sans ciel peint installé, l'ambiance serait un ciel noir.
 	return Found && (!Found->Dome || FPackageName::DoesPackageExist(Found->Dome)) ? *Found : AllLooks[0];
 }
