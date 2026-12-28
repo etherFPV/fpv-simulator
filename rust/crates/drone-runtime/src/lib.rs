@@ -3,7 +3,7 @@
 //! - [`Sim`] calcule un pas de 1 ms sans thread ni horloge : ses entrées suffisent à tout rejouer.
 //! - [`Recorder`] écrit ces entrées, [`Replay`] les rejoue à l'identique.
 //! - [`catalog`] transforme un identifiant en contenu contrôlé, avant le vol.
-//! - [`GameSetup`] choisit un mode de jeu ; ses règles suivent chaque pas sans toucher au vol.
+//! - [`GameSetup`] choisit un mode de jeu ou une leçon ; ses règles suivent chaque pas sans toucher au vol.
 //! - [`ProfileSetup`] dit où garder les records ; un thread à part les écrit.
 //! - [`Session`] l'exécute en temps réel avec Betaflight.
 
@@ -20,15 +20,18 @@ mod stats;
 mod watch;
 
 pub use drone_damage::{Change, Level, MAX_CHANGES, Part};
-pub use drone_profile::{Best, Ghost, Labels, ProfileError, Record};
+pub use drone_profile::{Best, Ghost, Labels, ProfileError, Record, Tries};
 pub use drone_rules::{
-    Device, Flight, GameError, GameEvent, GameView, Kind, Mode, Pilot, Place, Reasons, Timed, Zone,
+    Device, Flight, FlightMode, GameError, GameEvent, GameView, Kind, Lesson, LessonEvent,
+    LessonStep, LessonView, Mode, Outcome, Pilot, Place, Reasons, Shape, Text, Timed, Zone,
 };
-pub use game::{GameSetup, body};
+pub use game::{GameSetup, Play, body};
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
 pub use planet::{WrongWorld, environment};
 pub use pose::{HISTORY, PoseSample, interpolate};
-pub use records::{BestTimes, Choice, ProfileSetup, RecordNews, RecordView, Saving, best_times};
+pub use records::{
+    BestTimes, Choice, ProfileSetup, RecordNews, RecordView, Saving, best_times, progress,
+};
 pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot, Start};
 pub use sim::{
     CHECKPOINT_WORDS, Checkpoint, DamageRefused, EnvironmentRefused, Phase, Pose, Sim, SimCommand,

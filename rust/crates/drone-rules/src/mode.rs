@@ -15,6 +15,8 @@ pub enum Kind {
     Race,
     /// Ni note, ni chronomètre.
     Free,
+    /// Essais suivis de conseils : voir [`crate::Lesson`], qui a son propre fichier.
+    Lesson,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -164,6 +166,8 @@ impl Mode {
             (Kind::Race, None) => return Err(bad("[course] manque")),
             (Kind::Free, Some(_)) => return Err(bad("[course] : réservé aux courses")),
             (Kind::Free, None) => {}
+            // Refusé plus haut.
+            (Kind::Lesson, _) => return Err(bad("kind : « lesson » n'est pas un mode")),
         }
         Ok(Self {
             id: ContentId::resolve(&file.id, extension).map_err(bad)?,

@@ -90,6 +90,22 @@ impl Measure {
     }
 }
 
+impl LessonStep {
+    /// Où aller, depuis le départ : la zone de la première réussite qui en demande une.
+    pub fn aim(&self, zones: &[LessonZone]) -> Option<(DVec3, Shape)> {
+        self.success.iter().find_map(|c| {
+            let zone = zones.iter().find(|z| Some(&z.id) == c.target.as_ref());
+            match c.measure {
+                Measure::Inside => zone.map(|z| (z.center_m, z.shape)),
+                Measure::DistanceM => zone
+                    .zip(c.max)
+                    .map(|(z, radius_m)| (z.center_m, Shape::Sphere { radius_m })),
+                _ => None,
+            }
+        })
+    }
+}
+
 /// Vraie quand la mesure est entre ses bornes, comprises, pendant `for_s` sans interruption.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -313,6 +329,8 @@ const CALM: &str = "etherfpv.base/calme";
 const MAX_ZONES: usize = 64;
 const MAX_RULES: usize = 64;
 const MAX_CHARS: usize = 200;
+/// L'affichage reçoit le texte entier dans 256 octets, zéro final compris.
+const MAX_TEXT_BYTES: usize = 255;
 /// Une heure [Supposé].
 const MAX_S: f64 = 3_600.0;
 /// Plus loin qu'aucune carte [Supposé].
@@ -441,8 +459,10 @@ impl Lesson {
         let texts = self.steps.iter().map(|s| &s.text);
         let texts = texts.chain(self.advice.iter().map(|a| &a.text));
         for t in texts.chain([&self.text]).flat_map(|t| [&t.fr, &t.en]) {
-            if !is_line(t, MAX_CHARS) || t.trim().is_empty() {
-                return Err(bad("text : une ligne de 1 à 200 caractères en fr et en en"));
+            if !is_line(t, MAX_CHARS) || t.len() > MAX_TEXT_BYTES || t.trim().is_empty() {
+                return Err(bad(
+                    "text : une ligne de 1 à 200 caractères et 255 octets en fr et en en",
+                ));
             }
         }
         let steps = 1..=self.steps.len() as u32;

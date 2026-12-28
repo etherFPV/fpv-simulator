@@ -1,16 +1,13 @@
-//! Leçons volées avec le vrai Betaflight. Le jeu ne les branche pas encore sur la boucle de vol :
-//! elles sont jugées en rejouant le journal, pas à pas, comme la boucle le ferait.
+//! Leçons volées avec le vrai Betaflight, jugées par la boucle de vol. Le rejeu du journal doit
+//! redire les mêmes étapes, les mêmes fins et les mêmes conseils, au pas près.
 use crate::scenario::Flight;
 use crate::{Options, course, params, start_at};
-use drone_params::DroneParams;
 use drone_pilot::hover;
 use drone_pilot::pilot::Order;
 use drone_pilot::track::Track;
-use drone_rules::{Events, FlightMode, Game, GameEvent, Lesson, LessonEvent, Outcome};
-use drone_runtime::{Replay, body};
+use drone_runtime::{FlightMode, GameEvent, GameSetup, Lesson, LessonEvent, Outcome, Play, Replay};
 use glam::{DVec3, dvec3};
 use map_check::{Drone, check};
-use map_core::Build;
 use map_format::TracePoint;
 use std::sync::Arc;
 use std::thread::sleep;
@@ -163,35 +160,6 @@ fn tries(lesson: &str) -> Option<Vec<Try>> {
     })
 }
 
-/// Ce que la leçon dit de ce vol, avec le pas.
-fn judge(
-    lesson: &Arc<Lesson>,
-    built: &Build,
-    params: &DroneParams,
-    mut replay: Replay,
-) -> Result<Vec<(u64, LessonEvent)>, String> {
-    let course = Arc::new(built.course.clone());
-    let game = Game::teach(lesson.clone(), course, None, body(params), 0);
-    let mut game = game.map_err(|e| e.to_string())?;
-    let mut told = vec![];
-    while let Some(done) = replay.advance().map_err(|e| e.to_string())? {
-        let step = replay.sim().steps();
-        let mut out = Events::new();
-        if replay
-            .poll_game()
-            .iter()
-            .any(|(_, e)| *e == GameEvent::Respawn)
-        {
-            game.respawned(&mut out);
-            told.extend(game.lesson_event().map(|e| (step, e)));
-            out.clear();
-        }
-        let _ = game.step(&replay.tick(&done), &mut out);
-        told.extend(game.lesson_event().map(|e| (step, e)));
-    }
-    Ok(told)
-}
-
 pub fn run(file: &str, map: &str, o: Options) -> Result<u8, String> {
     let text = std::fs::read_to_string(file).map_err(|e| format!("{file} : {e}"))?;
     let lesson = Lesson::from_toml(&text, "etherfpv.base").map_err(|e| e.to_string())?;
@@ -202,8 +170,12 @@ pub fn run(file: &str, map: &str, o: Options) -> Result<u8, String> {
     let tries = tries(lesson.id.name()).ok_or("Leçon inconnue du pilote d'essai")?;
     let journal = o.journal.clone().ok_or("lecon : --journal manque")?;
     let params = params(&o)?;
-    // Le vol libre fait noter au journal ce que le pilote reçoit.
-    let place = course::place(&built, Some("vol-libre"))?;
+    let mut place = course::place(&built, None)?;
+    place.game = Some(GameSetup::new(
+        Play::Lesson(Arc::new(lesson.clone())),
+        Arc::new(built.course.clone()),
+        built.scene.footprint(),
+    ));
     let (world, id) = (place.world.clone(), place.id);
     let acro = lesson.flight == FlightMode::Acro;
     let points = match lesson.id.name() {
@@ -240,23 +212,26 @@ pub fn run(file: &str, map: &str, o: Options) -> Result<u8, String> {
         f.orders.set(Order::Disarmed);
         wait(0.1);
     }
+    f.events();
+    let live = std::mem::take(&mut f.told);
     let failures = f.failures;
     // Fermer la session finit d'écrire le journal.
     drop(f);
     let bytes = std::fs::read(&journal).map_err(|e| format!("{} : {e}", journal.display()))?;
-    let replay = Replay::new(&bytes, world, id).map_err(|e| e.to_string())?;
-    let told = judge(&Arc::new(lesson.clone()), &built, &params, replay)?;
-    for (step, e) in &told {
-        println!("  leçon {step} {e:?}");
-    }
-    let ends = told.iter().filter_map(|(_, e)| match e {
-        LessonEvent::TryEnd {
+    let mut replay = Replay::new(&bytes, world, id).map_err(|e| e.to_string())?;
+    replay.run_to_end().map_err(|e| e.to_string())?;
+    let told = replay.poll_game();
+    // Le vol s'arrête de lire avant la fin du journal : le rejeu peut en dire plus.
+    let same = told.starts_with(&live);
+    println!("{} rejeu identique", if same { "✔" } else { "✘" });
+    let ends = live.iter().filter_map(|(_, e)| match e {
+        GameEvent::Lesson(LessonEvent::TryEnd {
             outcome, advice, ..
-        } => Some((*outcome, *advice)),
-        LessonEvent::Step { .. } => None,
+        }) => Some((*outcome, *advice)),
+        _ => None,
     });
     let ends: Vec<_> = ends.collect();
-    let ok = failures == 0 && ends.iter().eq(tries.iter().map(|t| &t.end));
+    let ok = same && failures == 0 && ends.iter().eq(tries.iter().map(|t| &t.end));
     println!(
         "{} {} : {}",
         if ok { "✔" } else { "✘" },

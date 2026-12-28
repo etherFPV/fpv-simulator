@@ -165,6 +165,8 @@ pub enum GameEvent {
     },
     /// Sorti de la carte : tour et série annulés.
     LeftMap,
+    /// Étape ou fin d'essai d'une leçon.
+    Lesson(LessonEvent),
 }
 
 pub type Events = ArrayVec<GameEvent, 16>;
@@ -276,7 +278,7 @@ impl Game {
         let start = DVec3::from_array(course.start.position_m);
         let race = match mode.kind {
             Kind::Race => Some(Race::new(course, body.radius_m, true)),
-            Kind::Free => None,
+            Kind::Free | Kind::Lesson => None,
         };
         Ok(Self {
             kind: mode.kind,
@@ -308,8 +310,7 @@ impl Game {
             (false, _) => None,
         };
         Ok(Self {
-            // L'API C ne connaît pas encore les leçons : `GameView::lesson` les distingue.
-            kind: Kind::Free,
+            kind: Kind::Lesson,
             ranked: false,
             race,
             class: Some(Class::new(lesson)),
@@ -333,9 +334,10 @@ impl Game {
         self.ns
     }
 
-    /// Aucun pas en vol depuis la dernière réapparition.
+    /// Un rejeu parti d'ici dira tout comme ce vol : aucun pas en vol depuis la dernière
+    /// réapparition et, en leçon, aucun essai dont un conseil se souvienne.
     pub fn is_fresh(&self) -> bool {
-        self.run.last.is_none()
+        self.run.last.is_none() && self.class.as_ref().is_none_or(Class::is_new)
     }
 
     /// Après chaque pas. Les événements s'ajoutent à `out`, à vider entre deux pas.

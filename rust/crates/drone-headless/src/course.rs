@@ -8,7 +8,8 @@ use drone_pilot::pilot::Order;
 use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::{
-    Best, EventKind, GameEvent, GameSetup, Phase, Pose, PoseSample, Reasons, RecordNews, Session,
+    Best, EventKind, GameEvent, GameSetup, Phase, Play, Pose, PoseSample, Reasons, RecordNews,
+    Session,
 };
 use glam::DVec3;
 use map_check::{Drone, Line, Point, check};
@@ -64,7 +65,7 @@ fn game(name: &str, built: &Build) -> Result<GameSetup, String> {
     let mode = catalog.mode(&id).map_err(|e| e.to_string())?;
     let course = Arc::new(built.course.clone());
     Ok(GameSetup::new(
-        Arc::new(mode),
+        Play::Mode(Arc::new(mode)),
         course,
         built.scene.footprint(),
     ))

@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.5.0"
+version = "1.6.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"
@@ -99,6 +99,42 @@ id = "vol-libre"
 title = { fr = "Vol libre", en = "Free flight" }
 path = "data/modes/vol-libre.toml"
 
+[[content]]
+kind = "map"
+id = "terrain-ecole"
+title = { fr = "Terrain d'école", en = "Training field" }
+path = "data/maps/terrain-ecole/1.0.0.dsmap"
+
+[[content]]
+kind = "lesson"
+id = "lecon-1"
+title = { fr = "Leçon 1 : les commandes", en = "Lesson 1: the controls" }
+path = "data/lessons/lecon-1.toml"
+
+[[content]]
+kind = "lesson"
+id = "lecon-2"
+title = { fr = "Leçon 2 : tenir une place", en = "Lesson 2: holding a spot" }
+path = "data/lessons/lecon-2.toml"
+
+[[content]]
+kind = "lesson"
+id = "lecon-3"
+title = { fr = "Leçon 3 : avancer et s'arrêter", en = "Lesson 3: moving and stopping" }
+path = "data/lessons/lecon-3.toml"
+
+[[content]]
+kind = "lesson"
+id = "lecon-4"
+title = { fr = "Leçon 4 : tenir son altitude", en = "Lesson 4: holding altitude" }
+path = "data/lessons/lecon-4.toml"
+
+[[content]]
+kind = "lesson"
+id = "lecon-5"
+title = { fr = "Leçon 5 : portiques larges", en = "Lesson 5: wide gates" }
+path = "data/lessons/lecon-5.toml"
+
 [[file]]
 path = "data/drones/5inch-6s/betaflight.txt"
 bytes = 688
@@ -138,6 +174,41 @@ license = "CC-BY-4.0"
 path = "data/drones/whoop-65-1s/physics.toml"
 bytes = 3699
 blake3 = "b3:450a11bd8fa856f3ccdfb0af0b6879a52e91245f2a080d33b9d48f0892791a49"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/lecon-1.toml"
+bytes = 2157
+blake3 = "b3:d0d22dee35fb63c7c378346fadd8589b73c49e077f2a1ee0696584ca1abb38fb"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/lecon-2.toml"
+bytes = 1375
+blake3 = "b3:624866f47d894b918c55530b0ba77debb0be9abea0c9f59c2530c6fcbb519904"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/lecon-3.toml"
+bytes = 1690
+blake3 = "b3:e1ce424205ec420bb256bd0d988eee2bb189f18b690fa7037bf3a735622f0e0b"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/lecon-4.toml"
+bytes = 2996
+blake3 = "b3:4cd85d8328a8f57efa1087f1fa3468207c0573360276c9a0fa0fdb3be4ccfee8"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/lecon-5.toml"
+bytes = 2240
+blake3 = "b3:c72b63caf7e22af5dbb6378b3c11bbd3d57aafdae9dd1987c941bbfb9d9522d0"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
@@ -279,6 +350,48 @@ path = "data/maps/piece/1.1.0.dsmap/validation.json"
 bytes = 714
 blake3 = "b3:354c6693bee8b312b1991d185a6de621563840b99d0c42499360115a871b327b"
 origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/piece.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/terrain-ecole/1.0.0.dsmap/ATTRIBUTIONS.json"
+bytes = 3
+blake3 = "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/ecole/terrain-ecole.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/terrain-ecole/1.0.0.dsmap/course.json"
+bytes = 1543
+blake3 = "b3:77329a0b5555c11c68ee05508d2b263667d4bb18f5f8948f689f88974cdc418c"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/ecole/terrain-ecole.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/terrain-ecole/1.0.0.dsmap/decor.dscol"
+bytes = 5560
+blake3 = "b3:4da35f13dd5c40863588af9bec4a291b360f7750c1cd71756e7c83ddd54805a1"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/ecole/terrain-ecole.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/terrain-ecole/1.0.0.dsmap/manifest.json"
+bytes = 847
+blake3 = "b3:60b3b49e68322b89a4b5c25ab099abc62088e993535828eea10ca448bfe9b039"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/ecole/terrain-ecole.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/terrain-ecole/1.0.0.dsmap/objects.json"
+bytes = 1367
+blake3 = "b3:cfccece9228592fbc1f1517dc0277cf2b59befe61ba458f01f29393319c44ddd"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/ecole/terrain-ecole.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/terrain-ecole/1.0.0.dsmap/validation.json"
+bytes = 664
+blake3 = "b3:d4f1d7eda55e433e640c78ad12e7732465caf64b757469880c4502591921299d"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/ecole/terrain-ecole.json"
 license = "CC-BY-4.0"
 
 [[file]]
