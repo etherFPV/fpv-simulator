@@ -1,7 +1,8 @@
 # Petit drone caréné de 65 mm, 1S : fiche générique et provisoire.
 # Toutes les valeurs sont supposées, même celles que [provenance] ne cite pas ; aucune n'est calée.
 # Poussée et couple : d'après le banc publié d'un moteur voisin. L'écart, moins de 15 %, ne vaut qu'à
-# plein gaz : rien n'est comparé en dessous. Ce banc ne donne pas le régime : la poussée par tour dépend de la résistance supposée du moteur.
+# plein gaz : rien n'est comparé en dessous. Ce banc ne donne pas le régime : la poussée par tour
+# dépend de la résistance supposée du moteur.
 # Écart gardé : autonomie calculée de 3 min à 4 min 7 s, pour 4 min 30 publiées.
 format = "drone-physics"
 schema = 1
