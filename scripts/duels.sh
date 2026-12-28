@@ -27,9 +27,10 @@ wait
 grep -H '^[✔✘]' "$DOSSIER"/*.txt | sed 's|.*/||' | sort -V
 FINIS="$(cat "$DOSSIER"/*.txt | grep -c '^✔ Duel fini' || true)"
 echo "$A contre $B : $FINIS duels finis sur $DUELS ; $(cat "$DOSSIER"/*.txt | grep -c Silences || true) avec un silence de Betaflight"
-cat "$DOSSIER"/*.txt | sed -n 's/^✔ Duel fini : \(.*\), \([0-9]*\) à \([0-9]*\) en .*/\2 \3/p' |
+echo "points d'inactivité, hors des touches : $(cat "$DOSSIER"/*.txt | awk '/Points d.inactivité/ { a += $(NF-2); b += $NF } END { printf "%d à %d", a, b }')"
+cat "$DOSSIER"/*.txt | sed -n 's/^✔ Duel fini : \(place \)*\([^ ,]*\).*, \([0-9]*\) à \([0-9]*\) en .*/\3 \4 \2/p' |
   awk -v pareils="$([ "$A" = "$B" ] && echo 1)" '
-    { a += $1; b += $2; if ($1 > $2) g++; if ($1 < $2) p++; t = $1 + $2; if (t < 2 || t > 9) hors++ }
+    { a += $1; b += $2; if ($3 == "0") g++; if ($3 == "1") p++; t = $1 + $2; if (t < 2 || t > 9) hors++ }
     END {
       part = a + b ? 100 * (a > b ? a : b) / (a + b) : 100
       printf "touches %d à %d, %.0f %% pour le meilleur camp ; gagnés %d, perdus %d ; hors de 2 à 9 touches : %d\n", a, b, part, g, p, hors

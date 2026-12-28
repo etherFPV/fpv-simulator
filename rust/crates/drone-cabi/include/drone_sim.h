@@ -468,6 +468,11 @@
 #define DS_DUEL_REFUSED 4
 
 /*
+ Cette place est restée posée trop longtemps : l'autre marque un point, sans touche.
+ */
+#define DS_DUEL_IDLE 5
+
+/*
  `data[0]` de `DS_DUEL_REFUSED`, pour dire la raison dans une autre langue que `text`.
  L'adversaire n'a pas démarré, ou n'est pas prêt après une minute.
  */
@@ -2018,6 +2023,15 @@ typedef struct DsDuelSeat {
    Touches réussies.
    */
   uint32_t score;
+  /*
+   Points dus à l'inactivité de l'autre. Ils comptent avec `score` pour gagner, sans être des
+   touches.
+   */
+  uint32_t idle_points;
+  /*
+   Les deux réunis : ce qui fait gagner.
+   */
+  uint32_t points;
   uint32_t respawns;
   /*
    Touches reçues par chaque hélice, de 0 à 3 : elle pousse moins à chacune.
@@ -2039,6 +2053,11 @@ typedef struct DsDuelSeat {
    Avant la réapparition demandée ; 0 : aucune.
    */
   uint64_t respawn_ns;
+  /*
+   Posée trop longtemps : avant de donner un point à l'autre ; 0 : rien à dire. Redécoller, et
+   rester en vol une seconde, efface ce compte.
+   */
+  uint64_t idle_ns;
   /*
    1 : l'autre drone n'est caché par rien. Seulement alors, montrer son contour.
    */
@@ -2102,7 +2121,7 @@ typedef struct DsDuel {
    */
   uint32_t cone;
   /*
-   Touches pour gagner avant la fin du temps.
+   `points` pour gagner avant la fin du temps.
    */
   uint32_t touches;
   /*

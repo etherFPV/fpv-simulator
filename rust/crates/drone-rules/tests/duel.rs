@@ -266,6 +266,152 @@ fn a_duel_is_not_a_mode_with_records() {
     assert!(Mode::from_toml(DUEL, "essai").is_err());
 }
 
+/// Pose cette place ailleurs qu'au stand.
+fn settle(m: &mut Match, seat: usize) {
+    let d = &mut m.drones[seat];
+    (d.contact, d.speed_mps) = (true, 0.0);
+}
+
+/// Pas où cette place a donné un point.
+fn idles(m: &Match, seat: usize) -> Vec<u32> {
+    let idle = |(k, e): &(u32, DuelEvent)| (*e == DuelEvent::Idle { seat }).then_some(*k);
+    m.news.iter().filter_map(idle).collect()
+}
+
+/// Prévenu à 5 s, un point à l'autre à 10 s puis toutes les 10 s, sans hélice bridée, et le temps
+/// continue. Cinq points finissent le duel, pour les deux places de la même façon.
+#[test]
+fn staying_down_gives_points_to_the_other() {
+    for seat in [0, 1] {
+        let mut m = Match::flying(1);
+        settle(&mut m, seat);
+        let (from, left) = (m.steps, m.duel.view().left_ns);
+        m.run(4_999);
+        assert_eq!(m.duel.view().seats[seat].idle_left_ns, None);
+        m.step();
+        assert_eq!(m.duel.view().seats[seat].idle_left_ns, Some(5_000 * MS));
+        m.run(4_999);
+        assert!(idles(&m, seat).is_empty());
+        m.step();
+        let v = m.duel.view();
+        assert_eq!(
+            (v.seats[1 - seat].idle_points, v.seats[1 - seat].score),
+            (1, 0)
+        );
+        assert_eq!(
+            (v.seats[seat].laser, v.left_ns),
+            ([0; 4], left - 10_000 * MS)
+        );
+        assert!(!v.seats[seat].protected);
+        m.run(60_000);
+        assert_eq!(idles(&m, seat), [1, 2, 3, 4, 5].map(|k| from + 10_000 * k));
+        assert!(idles(&m, 1 - seat).is_empty());
+        assert_eq!(m.duel.end(), Some(DuelEnd::Won(1 - seat)));
+    }
+}
+
+/// Posé : contact, ou un sol, un toit ou un obstacle à moins de 0,5 m dessous ; et moins de 0,5 m/s.
+#[test]
+fn down_means_slow_and_on_or_near_anything() {
+    let counted = |contact, height: f64, speed| {
+        let mut m = Match::flying(1);
+        m.roof_m = 6.0;
+        m.put(0, dvec3(0.0, 0.0, 6.0 + height));
+        m.put(1, dvec3(10.0, 0.0, 9.0));
+        (m.drones[0].contact, m.drones[0].speed_mps) = (contact, speed);
+        m.run(10_000);
+        !idles(&m, 0).is_empty()
+    };
+    assert!(counted(true, 2.0, 0.0), "contre un obstacle");
+    assert!(counted(false, 0.49, 0.49), "au ras d'un toit");
+    assert!(!counted(false, 0.51, 0.0), "vol sur place");
+    assert!(!counted(true, 0.0, 0.51), "il glisse");
+}
+
+/// Un petit saut arrête le compte sans l'effacer ; une seconde en vol l'efface.
+#[test]
+fn a_short_hop_does_not_clear_the_count() {
+    for (hop, wait) in [(999, 1_000), (1_000, 10_000)] {
+        let mut m = Match::flying(1);
+        settle(&mut m, 0);
+        m.run(9_000);
+        m.fly(0);
+        m.run(hop);
+        assert!(idles(&m, 0).is_empty(), "puni en vol");
+        settle(&mut m, 0);
+        m.run(wait - 1);
+        assert!(idles(&m, 0).is_empty(), "saut de {hop} ms");
+        m.step();
+        assert_eq!(idles(&m, 0).len(), 1, "saut de {hop} ms");
+    }
+}
+
+/// Ni la protection, ni un silence de Betaflight, ni un adversaire muet ne font avancer le compte.
+#[test]
+fn a_shelter_or_a_silence_does_not_count() {
+    let mut m = Match::at_start(1);
+    m.fly(1);
+    m.run(10_000);
+    assert!(!m.duel.view().seats[0].protected);
+    m.run(9_990);
+    assert!(idles(&m, 0).is_empty(), "protection comptée");
+    m.run(20);
+    assert_eq!(idles(&m, 0).len(), 1);
+
+    let mut m = Match::flying(1);
+    settle(&mut m, 0);
+    m.run(9_000);
+    m.drones[0].ready = false;
+    m.run(5_000);
+    m.drones[0].ready = true;
+    m.age_ns = 200 * MS + 1;
+    m.run(5_000);
+    m.age_ns = 0;
+    m.run(999);
+    assert!(idles(&m, 0).is_empty());
+    m.step();
+    assert_eq!(idles(&m, 0).len(), 1);
+}
+
+/// Le temps d'une réparation n'est pas de l'inactivité ; un stand qui ne répare rien n'est pas un abri.
+#[test]
+fn only_a_repair_excuses_staying_down() {
+    let stand = dvec3(15.0, -10.0, 0.0);
+    let first = |mut m: Match| {
+        m.put(0, stand);
+        settle(&mut m, 0);
+        let from = m.steps;
+        m.run(16_000);
+        idles(&m, 0)[0] - from
+    };
+    assert_eq!(first(Match::flying(1)), 10_000);
+    let repaired = first(hurt(0));
+    assert!((14_990..=15_010).contains(&repaired), "{repaired}");
+}
+
+/// À points égaux, les vraies touches décident ; un duel à 4 et 1 finit comme à 5.
+#[test]
+fn a_real_touch_weighs_more_than_an_idle_point() {
+    let mut m = Match::flying(1);
+    m.aim(0, 0.0);
+    m.run(300);
+    m.look_away(0);
+    settle(&mut m, 0);
+    m.run(10_000);
+    m.fly(0);
+    let points = |m: &Match| m.duel.view().seats.map(|s| (s.score, s.idle_points));
+    assert_eq!(points(&m), [(1, 0), (0, 1)]);
+    let mut fifth = m.clone();
+    while m.duel.end().is_none() {
+        m.step();
+    }
+    assert_eq!(m.duel.end(), Some(DuelEnd::Won(0)));
+    fifth.aim(1, 0.0);
+    fifth.run(4 * 1_800);
+    assert_eq!(points(&fifth), [(1, 0), (4, 1)]);
+    assert_eq!(fifth.duel.end(), Some(DuelEnd::Won(1)));
+}
+
 fn hurt(seat: usize) -> Match {
     let mut m = Match::flying(1);
     m.aim(1 - seat, 0.0);
@@ -301,7 +447,12 @@ fn a_stand_repairs_after_five_seconds_at_rest() {
     m.run(1_800);
     m.look_away(1);
     assert_eq!(m.hits(0).len(), 3);
-    m.run(20_000 - 1_800 + 4_998);
+    // Il attend en vol, et revient se poser.
+    m.fly(0);
+    m.run(18_000 - 1_800);
+    let d = &mut m.drones[0];
+    (d.contact, d.speed_mps) = (true, 0.0);
+    m.run(2_000 + 4_998);
     assert_ne!(m.duel.view().seats[0].laser, [0; 4]);
     m.run(2);
     assert_eq!(m.duel.view().seats[0].laser, [0; 4]);
@@ -437,6 +588,7 @@ fn no_seat_is_favoured() {
             DuelEvent::Hit { seat, .. } => (0, to(seat)),
             DuelEvent::Respawn { seat, start } => (1 + start, to(seat)),
             DuelEvent::Repaired { seat, stand } => (10 + stand, to(seat)),
+            DuelEvent::Idle { seat } => (15, to(seat)),
             DuelEvent::End(DuelEnd::Won(seat)) => (20, to(seat)),
             DuelEvent::End(_) => (21, 0),
         }
@@ -472,6 +624,12 @@ fn an_impossible_file_is_refused() {
     refused("[25.0, 0.0, 0.0]", "[-24.0, 0.0, 0.0]");
     refused("[25.0, 0.0, 0.0]", "[inf, 0.0, 0.0]");
     refused("radius_m = 1.0", "radius_m = 0.0");
+    refused("warn_s = 5.0", "warn_s = 10.1");
+    refused("point_s = 10.0", "point_s = 0.0");
+    refused("hop_s = 1.0", "hop_s = nan");
+    refused("height_m = 0.5", "height_m = -0.1");
+    refused("speed_mps = 0.5", "speed_mps = inf");
+    refused("[idle]", "[autre]");
     refused("kind = \"duel\"", "kind = \"free\"");
     refused("kind = \"duel\"", "kind = \"duel\"\nautre = 1");
     refused("schema = 1", "schema = 0");

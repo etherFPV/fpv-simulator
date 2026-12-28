@@ -117,12 +117,15 @@ impl Match {
             });
             DsDuelSeat {
                 score: s.score,
+                idle_points: s.idle_points,
+                points: s.points(),
                 respawns: s.respawns,
                 rotor_hits: s.laser.map(u32::from),
                 gauge: s.gauge,
                 reload: s.reload_ns as f64 / RELOAD_NS as f64,
                 repair: s.repair_ns as f64 / REPAIR_NS as f64,
                 respawn_ns: s.wait_ns,
+                idle_ns: s.idle_left_ns.unwrap_or(0),
                 sees: s.sees.into(),
                 is_protected: s.protected.into(),
                 fallen: s.fallen.into(),
@@ -197,6 +200,14 @@ fn announce(e: &DuelEvent) -> DsEvent {
             say(PLAYER, DS_DUEL_REPAIRED, "Hélices réparées")
         }
         DuelEvent::Repaired { seat, .. } => say(seat, DS_DUEL_REPAIRED, "Adversaire réparé"),
+        DuelEvent::Idle { seat: PLAYER } => {
+            say(PLAYER, DS_DUEL_IDLE, "Resté posé : un point à l'adversaire")
+        }
+        DuelEvent::Idle { seat } => say(
+            seat,
+            DS_DUEL_IDLE,
+            "Adversaire resté posé : un point pour toi",
+        ),
         DuelEvent::End(end) => {
             let text = match end {
                 DuelEnd::Won(PLAYER) => "Duel gagné !",

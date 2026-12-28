@@ -469,6 +469,13 @@ radius_m = 1.0
 [[stand]]
 center_m = [15.0, -10.0, 0.0]
 radius_m = 1.0
+
+[idle]
+warn_s = 5.0
+point_s = 10.0
+hop_s = 1.0
+height_m = 0.5
+speed_mps = 0.5
 "#;
 
 /// Deux drones posés à la main dans une arène sans obstacle.
@@ -477,6 +484,8 @@ pub struct Match {
     pub duel: Duel,
     pub drones: [DuelDrone; SEATS],
     pub clear: bool,
+    /// Hauteur d'un toit sous les drones. Au début, aucun.
+    pub roof_m: f64,
     pub age_ns: u64,
     /// Tout ce qui est arrivé, avec son pas.
     pub news: Vec<(u32, DuelEvent)>,
@@ -505,6 +514,7 @@ impl Match {
             drones: [drone(0), drone(1)],
             duel: Duel::new(mode, Cone::Normal, seed),
             clear: true,
+            roof_m: f64::NEG_INFINITY,
             age_ns: 0,
             news: vec![],
             steps: 0,
@@ -548,9 +558,9 @@ impl Match {
 
     pub fn step(&mut self) {
         let mut out = DuelEvents::new();
-        let clear = self.clear;
-        self.duel
-            .step(&self.drones, self.age_ns, |_, _| clear, &mut out);
+        let (clear, roof) = (self.clear, self.roof_m);
+        let clear = |a: DVec3, b: DVec3| clear && (a.z > roof) == (b.z > roof);
+        self.duel.step(&self.drones, self.age_ns, clear, &mut out);
         self.steps += 1;
         self.news.extend(out.into_iter().map(|e| (self.steps, e)));
     }

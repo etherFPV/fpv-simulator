@@ -14,3 +14,12 @@ stand = [
   { center_m = [68.0, 26.0, 9.975], radius_m = 1.0 },
   { center_m = [68.0, 68.0, 10.591], radius_m = 1.0 },
 ]
+
+# Rester posé n'est pas un abri : prévenu à `warn_s`, l'autre marque un point à `point_s`, puis un par
+# durée égale. Un saut plus court que `hop_s` n'efface pas le compte. Toutes ces valeurs : [supposé].
+[idle]
+warn_s = 5.0
+point_s = 10.0
+hop_s = 1.0
+height_m = 0.5
+speed_mps = 0.5

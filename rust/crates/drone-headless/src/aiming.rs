@@ -29,6 +29,7 @@ stand = [
   { center_m = [0.0, 50.0, 0.0], radius_m = 1.0 },
   { center_m = [0.0, -50.0, 0.0], radius_m = 1.0 },
 ]
+idle = { warn_s = 5.0, point_s = 10.0, hop_s = 1.0, height_m = 0.5, speed_mps = 0.5 }
 "#;
 pub const TILT_DEG: f64 = 10.0;
 const RANGE_M: f64 = 10.0;

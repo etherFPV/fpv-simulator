@@ -60,8 +60,8 @@ _Static_assert(sizeof(DsExtensionsView) == 16, "DsExtensionsView");
 _Static_assert(sizeof(DsOpponent) == 48, "DsOpponent");
 _Static_assert(sizeof(DsRaceSeat) == 128, "DsRaceSeat");
 _Static_assert(sizeof(DsRace) == 24 + 4 * 128, "DsRace");
-_Static_assert(sizeof(DsDuelSeat) == 168, "DsDuelSeat");
-_Static_assert(sizeof(DsDuel) == 32 + 2 * 168 + 2 * 40, "DsDuel");
+_Static_assert(sizeof(DsDuelSeat) == 184, "DsDuelSeat");
+_Static_assert(sizeof(DsDuel) == 32 + 2 * 184 + 2 * 40, "DsDuel");
 
 static const DsApi *api;
 static DsSession *s;
@@ -1495,6 +1495,7 @@ static void evenements_course(void) {
   do {
     VERIFIER(api->poll_events(s, e, 8, &n) == DS_OK);
     for (uint32_t i = 0; i < n; i++) {
+      if (e[i].kind == DS_EVENT_FAILED) printf("  vol arrêté : %s\n", e[i].text);
       VERIFIER(e[i].kind != DS_EVENT_FAILED);
       if (e[i].kind == DS_EVENT_GAME) jeu |= 1u << e[i].object;
       if (e[i].kind != DS_EVENT_RACE) continue;
@@ -1595,6 +1596,7 @@ static void evenements_duel(void) {
   do {
     VERIFIER(api->poll_events(s, e, 8, &n) == DS_OK);
     for (uint32_t i = 0; i < n; i++) {
+      if (e[i].kind == DS_EVENT_FAILED) printf("  vol arrêté : %s\n", e[i].text);
       VERIFIER(e[i].kind != DS_EVENT_FAILED);
       if (e[i].kind != DS_EVENT_DUEL) continue;
       VERIFIER(e[i].seat < 2);
@@ -1637,23 +1639,48 @@ static int reciter(void) {
   for (puts("PILOTE 2"); !ferror(stdout); dormir(0.01)) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
-    /* L'axe du tir monte de 10 degrés dans le drone. */
-    printf("POSE %lld%09ld 7 22 10 0 0.766044 0 0.642788\n", (long long)t.tv_sec, t.tv_nsec);
+    /* L'axe du tir monte de 10 degrés dans le drone. RECITER=2 : il ne vise rien. */
+    const char *tourne = *getenv("RECITER") == '2' ? "1 0 0 0" : "0 0.766044 0 0.642788";
+    printf("POSE %lld%09ld 7 22 10 %s\n", (long long)t.tv_sec, t.tv_nsec, tourne);
     puts("ETAT 0 1 0 0 0 1 0 0 0 0");
   }
   return 0;
+}
+
+static void ouvrir_recite(const char *base, char **a, int role) {
+  char moi[512] = "", recite[512];
+  VERIFIER(readlink("/proc/self/exe", moi, sizeof moi - 1) > 0);
+  snprintf(recite, sizeof recite, "%s/recite.sh", a[2]);
+  FILE *f = fopen(recite, "w");
+  VERIFIER(f && fprintf(f, "#!/bin/sh\nRECITER=%d exec '%s' \"$@\"\n", role, moi) > 0 && fclose(f) == 0 && chmod(recite, 0755) == 0);
+  ouvrir_duel(base, a, recite);
+}
+
+/* Un joueur resté au sol, que personne ne vise : prévenu, il perd un point qui n'est pas une touche. La pause
+   arrête ce compte. */
+static void duel_pose(const char *base, char **a) {
+  DsDuel d, d2;
+  ouvrir_recite(base, a, 2);
+  SUIVRE_DUEL(45, d.seats[0].idle_ns);
+  VERIFIER(d.seats[0].idle_ns <= 5000000000 && d.seats[0].idle_ns > 4500000000 && !d.seats[0].is_protected);
+  VERIFIER(api->set_paused(s, 1) == DS_OK);
+  dormir(0.3), evenements_duel();
+  VERIFIER(api->get_duel(s, 0, &d) == DS_OK);
+  dormir(1), evenements_duel();
+  VERIFIER(api->get_duel(s, 0, &d2) == DS_OK && d2.seats[0].idle_ns == d.seats[0].idle_ns && api->set_paused(s, 0) == DS_OK);
+  SUIVRE_DUEL(8, DUEL(0, DS_DUEL_IDLE));
+  VERIFIER(d.seats[1].idle_points == 1 && d.seats[1].points == 1 && !d.seats[1].score && !DUEL(0, DS_DUEL_HIT));
+  VERIFIER(!d.seats[0].points && !d.seats[1].idle_ns && !DUEL(1, DS_DUEL_IDLE) && d.seats[0].idle_ns);
+  VERIFIER(d.result == DS_RESULT_NONE && api->destroy(s) == DS_OK);
+  s = NULL;
 }
 
 /* Un joueur resté au sol : il est touché, la pause tient, puis l'autre tombe en panne. */
 static void duel(const char *base, char **a) {
   DsDuel d, d2;
   DsSeatState ici;
-  char ordre[1200], moi[512] = "", recite[512];
-  VERIFIER(readlink("/proc/self/exe", moi, sizeof moi - 1) > 0);
-  snprintf(recite, sizeof recite, "%s/recite.sh", a[2]);
-  FILE *f = fopen(recite, "w");
-  VERIFIER(f && fprintf(f, "#!/bin/sh\nRECITER=1 exec '%s' \"$@\"\n", moi) > 0 && fclose(f) == 0 && chmod(recite, 0755) == 0);
-  ouvrir_duel(base, a, recite);
+  char ordre[1200];
+  ouvrir_recite(base, a, 1);
   SUIVRE_DUEL(25, d.seats[1].shown);
   VERIFIER(d.result == DS_RESULT_NONE && d.level == DS_LEVEL_GOOD && d.cone == DS_CONE_BEGINNER && d.touches == 5);
   VERIFIER(d.seats[0].is_protected && !d.seats[0].shown && d.stands[1].radius_m == 1);
@@ -2085,6 +2112,7 @@ int main(int argc, char **argv) {
     course(getenv("DRONE_BASE"), argv + 4);
     duel_sans_adversaire(getenv("DRONE_BASE"), argv + 4);
     duel_quitte(getenv("DRONE_BASE"), argv + 4);
+    duel_pose(getenv("DRONE_BASE"), argv + 4);
     duel(getenv("DRONE_BASE"), argv + 4);
     cycles(toml, n, argv + 4);
   }

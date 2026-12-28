@@ -277,6 +277,8 @@ impl Bench {
                 }));
             }
             DuelEvent::Respawn { start, .. } => self.tell(Told::Respawn(start)),
+            // Un point ne change rien aux drones.
+            DuelEvent::Idle { .. } => {}
             // Le vol libre reprend avec un drone normal.
             DuelEvent::End(_) => {
                 orders.extend((0..4).map(|rotor| SimCommand::Laser { rotor, hits: 0 }))

@@ -25,7 +25,13 @@ EDroneAim DroneSim::AimOf(const DsDuel& Duel)
 
 FString DroneSim::DuelScore(const DsDuel& Duel, bool bEnglish)
 {
-	return FString::Printf(TEXT("%s %u - %u %s"), *SeatName(0, 0, bEnglish), Duel.seats[0].score, Duel.seats[1].score, *RivalName(Duel.level, bEnglish));
+	// Un point dû à l'inactivité de l'autre se distingue d'une touche.
+	auto Points = [bEnglish](const DsDuelSeat& Seat)
+	{
+		const FString All = FString::FromInt(Seat.points);
+		return Seat.idle_points ? All + FString::Printf(TEXT(" (%s %u)"), bEnglish ? TEXT("idle") : TEXT("inactivité"), Seat.idle_points) : All;
+	};
+	return FString::Printf(TEXT("%s %s - %s %s"), *SeatName(0, 0, bEnglish), *Points(Duel.seats[0]), *Points(Duel.seats[1]), *RivalName(Duel.level, bEnglish));
 }
 
 FString DroneSim::DuelClock(uint64 Nanoseconds)
@@ -46,6 +52,8 @@ FString DroneSim::DuelNews(const DsEvent& Event, bool bEnglish)
 		return bMe ? Said(TEXT("Nouveau drone. Baisse puis lève l'interrupteur"), TEXT("New drone. Lower the switch, then raise it")) : Said(TEXT("L'ordinateur repart avec un nouveau drone"), TEXT("The computer restarts with a new drone"));
 	case DS_DUEL_REPAIRED:
 		return bMe ? Said(TEXT("Hélices réparées"), TEXT("Propellers repaired")) : Said(TEXT("L'ordinateur a réparé ses hélices"), TEXT("The computer repaired its propellers"));
+	case DS_DUEL_IDLE:
+		return bMe ? Said(TEXT("Point perdu : tu es resté posé"), TEXT("Point lost: you stayed on the ground")) : Said(TEXT("Point pour toi : l'ordinateur est resté posé"), TEXT("Point for you: the computer stayed on the ground"));
 	case DS_DUEL_OVER:
 		return Said(TEXT("Duel fini"), TEXT("Duel over"));
 	case DS_DUEL_REFUSED:
@@ -93,9 +101,15 @@ FString DroneSim::DuelReturn(const DsDuel& Duel, bool bEnglish)
 	{
 		return Said(TEXT("Nouveau drone dans "), TEXT("New drone in ")) + DuelClock(Me.respawn_ns);
 	}
+	// Le simulateur dit quand prévenir, et combien de temps il reste.
+	const FString Late = Me.idle_ns > 0 ? Said(TEXT("un point perdu dans "), TEXT("one point lost in ")) + DuelClock(Me.idle_ns) : FString();
 	if (Me.fallen)
 	{
-		return Said(TEXT("Baisse l'interrupteur d'armement : nouveau drone"), TEXT("Lower the arm switch: new drone"));
+		return Said(TEXT("Baisse l'interrupteur d'armement : nouveau drone"), TEXT("Lower the arm switch: new drone")) + (Late.IsEmpty() ? Late : TEXT(", ") + Late);
+	}
+	if (!Late.IsEmpty())
+	{
+		return Said(TEXT("Décolle : "), TEXT("Take off: ")) + Late;
 	}
 	return Me.is_protected ? Said(TEXT("Protégé : ni tir ni touche"), TEXT("Protected: no shot, no hit")) : FString();
 }
@@ -234,7 +248,7 @@ void ADroneOsd::DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel)
 	if (bOver && !bRaceLogged)
 	{
 		// Les points du simulateur et la ligne dessinée : l'essai les compare.
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DUEL_FIN resultat=%u points=%u/%u ligne=%s"), Duel.result, Me.score, Rival.score, *Score);
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DUEL_FIN resultat=%u touches=%u/%u inactivite=%u/%u ligne=%s"), Duel.result, Me.score, Rival.score, Me.idle_points, Rival.idle_points, *Score);
 	}
 	// Remis à zéro pour la revanche.
 	bRaceLogged = bOver;
@@ -247,7 +261,7 @@ void ADroneOsd::DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel)
 		}
 		return;
 	}
-	Write(FString::Printf(TEXT("%s   %u %s"), *DroneSim::DuelClock(Duel.left_ns), Duel.touches, Said(TEXT("touches pour gagner"), TEXT("hits to win"))), 0.5f, 0.15f, FColor::White, 0.7f);
+	Write(FString::Printf(TEXT("%s   %u %s"), *DroneSim::DuelClock(Duel.left_ns), Duel.touches, Said(TEXT("points pour gagner"), TEXT("points to win"))), 0.5f, 0.15f, FColor::White, 0.7f);
 
 	// Hélices vues de dessus, nez en haut, dans l'ordre de Betaflight : arrière droite, avant droite, arrière gauche, avant gauche.
 	static const FVector2D Places[] = { { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } };

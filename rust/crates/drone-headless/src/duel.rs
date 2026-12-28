@@ -100,6 +100,9 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
                     seat.respawned(start);
                 }
                 DuelEvent::Respawn { .. } => println!("  {time_s:6.1} s : place 1 repart"),
+                DuelEvent::Idle { seat } => {
+                    println!("  {time_s:6.1} s : place {seat} restée posée, un point à l'autre")
+                }
                 DuelEvent::Repaired { .. } | DuelEvent::End(_) => {}
             }
         }
@@ -165,6 +168,11 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
         "  Touche subie par l'autre programme en {:.0} ms au plus, {:.0} ms une fois sur deux",
         ms(delays.last()),
         ms(delays.get(delays.len() / 2))
+    );
+    // À part des touches : le critère de 2 à 9 ne compte qu'elles.
+    println!(
+        "  Points d'inactivité : {} à {}",
+        view.seats[PLAYER].idle_points, view.seats[RIVAL].idle_points
     );
     if seat.silences > 0 {
         println!("  Silences de Betaflight : {}", seat.silences);

@@ -29,7 +29,7 @@ pub const REPAIR_NS: u64 = REPAIR as u64 * STEP_NS;
 const STAND_REST: u32 = 20_000;
 /// Fin de toute façon, protections comprises [Supposé].
 const LONGEST: u32 = 480_000;
-/// Pour gagner avant la fin du temps.
+/// Points, touches et inactivité de l'autre réunies, pour gagner avant la fin du temps.
 pub const TOUCHES: u32 = 5;
 /// Une hélice touchée tant de fois est au plus bas et sort du tirage.
 const LOWEST: u8 = 3;
@@ -78,6 +78,22 @@ pub struct Stand {
     pub radius_m: f64,
 }
 
+/// Rester posé n'est pas un abri : règle d'inactivité, la même pour les deux places.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Idle {
+    /// Posé depuis ce temps : le jeu prévient.
+    pub warn_s: f64,
+    /// Puis l'autre place marque un point, et un autre après chaque durée égale.
+    pub point_s: f64,
+    /// Un saut plus court arrête le compte ; dès cette durée, il repart de zéro.
+    pub hop_s: f64,
+    /// Posé : touche le décor, ou en a sous lui à moins de cette hauteur...
+    pub height_m: f64,
+    /// ... et va moins vite que cela.
+    pub speed_mps: f64,
+}
+
 /// Fichier d'un duel. Une partie n'est jamais classée.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DuelMode {
@@ -91,6 +107,7 @@ pub struct DuelMode {
     /// Les deux premiers sont ceux du début, dans l'ordre des places.
     pub starts: Vec<Spot>,
     pub stands: [Stand; STANDS],
+    pub idle: Idle,
 }
 
 #[derive(Deserialize)]
@@ -106,6 +123,7 @@ struct File {
     duration_s: u32,
     start: Vec<Start>,
     stand: [Stand; STANDS],
+    idle: Idle,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +160,10 @@ impl DuelMode {
             DVec3::from(a.ground_m).distance(b.ground_m.into()) > 2.0 * AT_START_M
         };
         let apart = |k: usize| f.start[..k].iter().all(|a| far(a, &f.start[k]));
+        let i = f.idle;
+        let counted = (1.0..=60.0).contains(&i.point_s)
+            && (0.0..=i.point_s).contains(&i.warn_s)
+            && (0.001..=10.0).contains(&i.hop_s);
         for (sound, what) in [
             (
                 cones_deg.iter().all(|c| (0.5..=WIDEST_DEG).contains(c)),
@@ -165,6 +187,14 @@ impl DuelMode {
                 f.stand.iter().all(round),
                 "stand : place ou rayon impossible",
             ),
+            (
+                counted,
+                "idle : point_s de 1 à 60, warn_s au plus autant, hop_s de 0,001 à 10",
+            ),
+            (
+                (0.0..=5.0).contains(&i.height_m) && (0.0..=5.0).contains(&i.speed_mps),
+                "idle : height_m et speed_mps de 0 à 5",
+            ),
         ] {
             if !sound {
                 return Err(bad(what));
@@ -183,6 +213,7 @@ impl DuelMode {
             duration_s: f.duration_s,
             starts: starts.collect(),
             stands: f.stand,
+            idle: f.idle,
         })
     }
 
@@ -244,15 +275,24 @@ pub enum DuelEvent {
         seat: usize,
         stand: usize,
     },
+    /// Cette place est restée posée : l'autre marque un point, qui n'est pas une touche.
+    Idle {
+        seat: usize,
+    },
     End(DuelEnd),
 }
 
+/// Au plus deux par place, puis la fin.
 pub type DuelEvents = ArrayVec<DuelEvent, 8>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SeatView {
     /// Touches réussies.
     pub score: u32,
+    /// Points dus à l'inactivité de l'autre : ils comptent pour gagner, mais ne sont pas des touches.
+    pub idle_points: u32,
+    /// Posé trop longtemps : temps avant de donner un point. `None` : rien à dire.
+    pub idle_left_ns: Option<u64>,
     pub respawns: u32,
     /// De 0 à 1 : touche.
     pub gauge: f64,
@@ -270,6 +310,12 @@ pub struct SeatView {
     pub repair_ns: u64,
     /// D'où venait le dernier tir reçu, pendant une seconde.
     pub shot_from: Option<DVec3>,
+}
+
+impl SeatView {
+    pub fn points(&self) -> u32 {
+        self.score + self.idle_points
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -301,6 +347,10 @@ enum Life {
 struct Seat {
     life: Life,
     score: u32,
+    idle_points: u32,
+    /// Pas passés posé, sans protection, et pas depuis qu'il ne l'est plus.
+    idle: u32,
+    moving: u32,
     /// Numéro de la dernière touche reçue.
     taken: u32,
     respawns: u32,
@@ -327,6 +377,9 @@ impl Seat {
                 flown: 0,
             },
             score: 0,
+            idle_points: 0,
+            idle: 0,
+            moving: 0,
             taken: 0,
             respawns: 0,
             gauge: 0,
@@ -404,6 +457,29 @@ impl Seat {
         None
     }
 
+    fn points(&self) -> u32 {
+        self.score + self.idle_points
+    }
+
+    /// Un pas de plus ; `rests` : posé. Vrai : l'autre marque un point.
+    fn idles(&mut self, rests: bool, hop: u32, point: u32) -> bool {
+        // Réparer sert à quelque chose, et la protection est comptée à part.
+        if !self.exposed() || self.repair > 0 {
+            (self.idle, self.moving) = (0, 0);
+            return false;
+        }
+        if rests {
+            self.moving = 0;
+            self.idle += 1;
+            return self.idle.is_multiple_of(point);
+        }
+        self.moving += 1;
+        if self.moving >= hop {
+            self.idle = 0;
+        }
+        false
+    }
+
     fn hit(&mut self, seed: u64, seat: usize, from: DVec3) -> Option<(u8, u8)> {
         self.taken += 1;
         self.repair = 0;
@@ -420,6 +496,10 @@ impl Seat {
         self.laser[rotor] += 1;
         Some((rotor as u8, self.laser[rotor]))
     }
+}
+
+fn steps(seconds: f64) -> u32 {
+    (seconds * 1e9 / STEP_NS as f64).round() as u32
 }
 
 /// Une partie. Copiable : la copie donne la même suite.
@@ -472,8 +552,9 @@ impl Duel {
             seat.observe(d);
         }
         let open = self.seats.iter().all(Seat::exposed);
-        self.shoot(drones, open && age_ns <= OLD_NS, clear, out);
+        self.shoot(drones, open && age_ns <= OLD_NS, &clear, out);
         self.repair(drones, out);
+        self.idle(drones, clear, out);
         for k in 0..SEATS {
             let far = self.farthest(drones[1 - k].position);
             if let Some(start) = self.seats[k].live(&drones[k], far, &self.mode.starts) {
@@ -540,6 +621,29 @@ impl Duel {
         }
     }
 
+    /// Après [`Self::repair`], qui dit si une réparation est en cours. Le point d'un même pas compte
+    /// pour les deux places.
+    fn idle(
+        &mut self,
+        drones: &[DuelDrone; SEATS],
+        clear: impl Fn(DVec3, DVec3) -> bool,
+        out: &mut DuelEvents,
+    ) {
+        let rule = self.mode.idle;
+        for (k, d) in drones.iter().enumerate() {
+            // Un drone dont Betaflight se tait n'a pas choisi de rester là.
+            if !d.ready {
+                continue;
+            }
+            let near = || d.contact || !clear(d.position, d.position - DVec3::Z * rule.height_m);
+            let rests = d.speed_mps < rule.speed_mps && near();
+            if self.seats[k].idles(rests, steps(rule.hop_s), steps(rule.point_s)) {
+                self.seats[1 - k].idle_points += 1;
+                out.push(DuelEvent::Idle { seat: k });
+            }
+        }
+    }
+
     fn farthest(&self, from: DVec3) -> usize {
         let gap = |k: &usize| self.mode.starts[*k].ground.distance(from);
         let all = 0..self.mode.starts.len();
@@ -548,12 +652,14 @@ impl Duel {
 
     fn finish(&mut self, out: &mut DuelEvents) {
         let [a, b] = &self.seats;
-        let won = a.score.max(b.score) >= TOUCHES;
+        let won = a.points().max(b.points()) >= TOUCHES;
         if !won && self.played < self.mode.duration_s * 1000 && self.total < LONGEST {
             return;
         }
-        // Le plus de touches, puis le moins de réapparitions.
-        let better = |x: &Seat, y: &Seat| (x.score, y.respawns).cmp(&(y.score, x.respawns));
+        // Le plus de points, puis de vraies touches, puis le moins de réapparitions.
+        let better = |x: &Seat, y: &Seat| {
+            (x.points(), x.score, y.respawns).cmp(&(y.points(), y.score, x.respawns))
+        };
         let end = match better(a, b) {
             std::cmp::Ordering::Greater => DuelEnd::Won(0),
             std::cmp::Ordering::Less => DuelEnd::Won(1),
@@ -597,8 +703,11 @@ impl Duel {
 
     pub fn view(&self) -> DuelView {
         let ns = |steps: u32| u64::from(steps) * STEP_NS;
+        let [warn, point] = [self.mode.idle.warn_s, self.mode.idle.point_s].map(steps);
         let seat = |s: &Seat| SeatView {
             score: s.score,
+            idle_points: s.idle_points,
+            idle_left_ns: (s.idle > 0 && s.idle >= warn).then(|| ns(point - s.idle % point)),
             respawns: s.respawns,
             gauge: f64::from(s.gauge) / f64::from(GAUGE),
             reload_ns: ns(s.reload),

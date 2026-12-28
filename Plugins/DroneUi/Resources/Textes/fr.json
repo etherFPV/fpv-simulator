@@ -119,7 +119,7 @@
 	"verdict.course.detail": "Contre l’ordinateur, sans record.",
 	"verdict.course.vent": "Contre l’ordinateur, sans record. Même vent et mêmes rafales pour tous.",
 	"verdict.duel": "Duel laser",
-	"verdict.duel.detail": "Contre l’ordinateur, sans record. Premier à 5 touches, ou le meilleur après 3 minutes.",
+	"verdict.duel.detail": "Contre l’ordinateur, sans record. Premier à 5 points, ou le meilleur après 3 minutes. Rester posé en fait perdre.",
 	"verdict.refus": "Vol impossible",
 	"verdict.chargement": "Chargement",
 	"verdict.chargement.detail": "{pourcent} %. Retour pour annuler.",

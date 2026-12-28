@@ -119,7 +119,7 @@
 	"verdict.course.detail": "Against the computer, no record.",
 	"verdict.course.vent": "Against the computer, no record. Same wind and gusts for everyone.",
 	"verdict.duel": "Laser duel",
-	"verdict.duel.detail": "Against the computer, no record. First to 5 hits, or the best after 3 minutes.",
+	"verdict.duel.detail": "Against the computer, no record. First to 5 points, or the best after 3 minutes. Staying on the ground costs points.",
 	"verdict.refus": "Cannot fly",
 	"verdict.chargement": "Loading",
 	"verdict.chargement.detail": "{pourcent}%. Go back to cancel.",

@@ -220,6 +220,8 @@ pub const DS_DUEL_OVER: u64 = 3;
 /// Le duel ne peut pas se jouer ici : `text` dit pourquoi, `data[0]` aussi (`DS_REFUSED_*`). Le vol
 /// continue, sans duel.
 pub const DS_DUEL_REFUSED: u64 = 4;
+/// Cette place est restée posée trop longtemps : l'autre marque un point, sans touche.
+pub const DS_DUEL_IDLE: u64 = 5;
 /// `data[0]` de `DS_DUEL_REFUSED`, pour dire la raison dans une autre langue que `text`.
 /// L'adversaire n'a pas démarré, ou n'est pas prêt après une minute.
 pub const DS_REFUSED_RIVAL: u32 = 0;
@@ -250,6 +252,11 @@ pub const DS_CONE_EXPERT: u32 = 2;
 pub struct DsDuelSeat {
     /// Touches réussies.
     pub score: u32,
+    /// Points dus à l'inactivité de l'autre. Ils comptent avec `score` pour gagner, sans être des
+    /// touches.
+    pub idle_points: u32,
+    /// Les deux réunis : ce qui fait gagner.
+    pub points: u32,
     pub respawns: u32,
     /// Touches reçues par chaque hélice, de 0 à 3 : elle pousse moins à chacune.
     pub rotor_hits: [u32; 4],
@@ -261,6 +268,9 @@ pub struct DsDuelSeat {
     pub repair: f64,
     /// Avant la réapparition demandée ; 0 : aucune.
     pub respawn_ns: u64,
+    /// Posée trop longtemps : avant de donner un point à l'autre ; 0 : rien à dire. Redécoller, et
+    /// rester en vol une seconde, efface ce compte.
+    pub idle_ns: u64,
     /// 1 : l'autre drone n'est caché par rien. Seulement alors, montrer son contour.
     pub sees: u32,
     /// 1 : ne peut ni tirer, ni être touchée.
@@ -301,7 +311,7 @@ pub struct DsDuel {
     pub level: u32,
     /// `DS_CONE_*`
     pub cone: u32,
-    /// Touches pour gagner avant la fin du temps.
+    /// `points` pour gagner avant la fin du temps.
     pub touches: u32,
     /// Temps de jeu restant. Il s'arrête pendant une protection.
     pub left_ns: u64,

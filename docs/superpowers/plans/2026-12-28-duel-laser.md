@@ -268,6 +268,14 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 ## Lot J : duel jouable (`drone-cabi`, `Plugins/`)
 - [x] API C 26 : `load_mode` d'un duel, `add_opponent` avec son cône, `get_duel` (deux places, jauges, stands, direction du tir, résultat), événement 20. Unreal ne calcule aucun angle. Caméra à l'inclinaison du mode dans `get_vehicle`. Un duel impossible, ou un adversaire qui ne démarre pas, est dit en une phrase et le vol continue. Essai C avec le vrai Betaflight ; neuf règles cassées, neuf vues échouer.
 - [x] Contenu de base 1.9.0 : arène et mode `duel-ordinateur`.
+- [x] **Rester posé n'est plus un abri** (décision 84), règle de `drone-rules`, la même pour les deux places :
+  - posé = contact, ou décor à moins de 0,5 m dessous, et moins de 0,5 m/s ; toit et obstacle compris ;
+  - prévenu à 5 s ; à 10 s un point à l'autre, puis un toutes les 10 s ; aucune hélice bridée, le temps continue. Durées et seuils dans le fichier du mode, table `[idle]`, tous [supposé] ;
+  - un saut de moins de 1 s arrête le compte sans l'effacer ; dès 1 s en vol, il repart de zéro. Aucun point n'est donc perdu en l'air ;
+  - protection, réparation en cours, pause, silence de Betaflight et adversaire muet n'y comptent pas ;
+  - points d'inactivité comptés à part des touches (`idle_points`). La fin à 5 réunit les deux ; à égalité, les vraies touches décident, puis les réapparitions. Le critère « 2 à 9 touches » ne compte que les touches.
+  - Treize règles cassées une à une, treize vues échouer. **Reste** : la série de vingt duels à refaire avec cette règle, mêmes seuils ; dire si le pilote est pénalisé.
+- Pourquoi le vrai adversaire touche peu un joueur posé : il patrouille au hasard et le départ est abrité ; sa caméra est relevée de 10° et il reste à 1,8 m du sol au moins, donc il ne vise le sol qu'en avançant, par passages courts [lu dans le code et une trace].
 - [ ] **Écrite, jamais compilée** (`DroneDuel.cpp`, essai `DroneSim.Duel`). Image : réticule central, jauge autour, contour de l'adversaire **seulement** s'il est visible, direction du tir pendant 1 s, quatre hélices « bridées », stands, temps, score. Couleur **et** forme. Français et anglais.
   - Un tir manqué n'a pas d'événement : l'arc redescend, c'est tout. Faisceau, croix verte et phrase n'existent que pour une touche annoncée par Rust ; une touche subie montre un faisceau rouge et une flèche.
   - Baisser l'interrupteur après une chute demande le nouveau drone, comme dans les autres modes ; l'arbitre accepte ou non.

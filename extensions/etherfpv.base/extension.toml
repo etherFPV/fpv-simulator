@@ -527,8 +527,8 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/modes/duel-ordinateur.toml"
-bytes = 485
-blake3 = "b3:ea8219b1dbb645cb8de2afc8ba4b6faaa142e734ab42e1e97f9e6b4254b889c9"
+bytes = 776
+blake3 = "b3:3519107b285c379028d213899d28974c27934e27d0b91dea5de6be2243734c3d"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 

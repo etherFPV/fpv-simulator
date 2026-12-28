@@ -25,16 +25,23 @@ bool FDroneSimDuelTest::RunTest(const FString&)
 	Me.is_protected = 1;
 	TestTrue(TEXT("protégé"), DroneSim::AimOf(Duel) == EDroneAim::Off);
 
-	Me.score = 2;
-	Duel.seats[1].score = 1;
+	Me.score = Me.points = 2;
+	Duel.seats[1].score = Duel.seats[1].points = 1;
 	TestEqual(TEXT("points"), DroneSim::DuelScore(Duel, false), FString(TEXT("Toi 2 - 1 Ordinateur, moyen")));
+	Duel.seats[1].idle_points = 2;
+	Duel.seats[1].points = 3;
+	TestEqual(TEXT("points d'inactivité, à part des touches"), DroneSim::DuelScore(Duel, false), FString(TEXT("Toi 2 - 3 (inactivité 2) Ordinateur, moyen")));
 	TestEqual(TEXT("temps plein"), DroneSim::DuelClock(180000000000), FString(TEXT("3:00")));
 	TestEqual(TEXT("dernière seconde"), DroneSim::DuelClock(1), FString(TEXT("0:01")));
 	TestEqual(TEXT("fini"), DroneSim::DuelClock(0), FString(TEXT("0:00")));
 
 	Me.is_protected = 0;
 	TestTrue(TEXT("en jeu"), DroneSim::DuelReturn(Duel, false).IsEmpty());
+	Me.idle_ns = 4100000000;
+	TestEqual(TEXT("posé : prévenu"), DroneSim::DuelReturn(Duel, false), FString(TEXT("Décolle : un point perdu dans 0:05")));
 	Me.fallen = 1;
+	TestTrue(TEXT("tombé et posé : le geste et le délai"), DroneSim::DuelReturn(Duel, false).Contains(TEXT("interrupteur")) && DroneSim::DuelReturn(Duel, false).EndsWith(TEXT("dans 0:05")));
+	Me.idle_ns = 0;
 	TestTrue(TEXT("tombé : le geste est dit"), DroneSim::DuelReturn(Duel, false).Contains(TEXT("interrupteur")));
 	Me.fallen = 0;
 	Me.is_protected = 1;
@@ -50,7 +57,7 @@ bool FDroneSimDuelTest::RunTest(const FString&)
 	};
 	for (uint32 Seat = 0; Seat < 2; ++Seat)
 	{
-		for (const uint64 What : { DS_DUEL_HIT, DS_DUEL_RESPAWN, DS_DUEL_REPAIRED })
+		for (const uint64 What : { DS_DUEL_HIT, DS_DUEL_RESPAWN, DS_DUEL_REPAIRED, DS_DUEL_IDLE })
 		{
 			News.seat = Seat;
 			News.object = What;
@@ -67,7 +74,7 @@ bool FDroneSimDuelTest::RunTest(const FString&)
 	{
 		Both(DroneSim::DuelResult(Result, false), DroneSim::DuelResult(Result, true));
 	}
-	TestEqual(TEXT("aucune phrase en double : donnée et subie ne se confondent pas"), All.Num(), 6 + 4 + 5);
+	TestEqual(TEXT("aucune phrase en double : donnée et subie ne se confondent pas"), All.Num(), 8 + 4 + 5);
 	TestTrue(TEXT("aucun titre pendant le duel"), DroneSim::DuelResult(DS_RESULT_NONE, false).IsEmpty());
 
 	const FVector2D Middle(100, 100);
