@@ -71,12 +71,14 @@ pub enum RecordNews {
     Note(String),
 }
 
-/// Choix du joueur avant un vol, sur Terre.
+/// Choix du joueur avant un vol.
 pub struct Choice<'a> {
     /// Voir `drone_course::map_hash`.
     pub map: [u8; 32],
     pub mode: &'a Mode,
     pub params: &'a DroneParams,
+    /// Voir [`crate::environment`].
+    pub env: Environment,
     pub weather: Option<Arc<Weather>>,
     pub damage: Level,
 }
@@ -106,7 +108,7 @@ pub fn best_times(
     let keys = Keys::new(&choice.map, choice.mode.rules_blake3(), choice.params);
     let set = Set {
         weather: choice.weather,
-        world: None,
+        world: world_key(&choice.env, DVec3::ZERO),
         damage: choice.damage,
     };
     let mut all = vec![];
@@ -139,24 +141,28 @@ struct Set {
     damage: Level,
 }
 
+/// Sans allouer : la boucle de vol s'en sert.
+fn world_key(env: &Environment, wind: DVec3) -> Option<blake3::Hash> {
+    struct Hashed(blake3::Hasher);
+    impl Write for Hashed {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            self.0.update(s.as_bytes());
+            Ok(())
+        }
+    }
+    (*env != Environment::default() || wind != DVec3::ZERO).then(|| {
+        let mut h = Hashed(blake3::Hasher::new());
+        write!(h, "{env:?} {wind:?}").expect("une empreinte accepte tout");
+        h.0.finalize()
+    })
+}
+
 impl Set {
     fn of(sim: &Sim) -> Self {
-        struct Hashed(blake3::Hasher);
-        impl Write for Hashed {
-            fn write_str(&mut self, s: &str) -> fmt::Result {
-                self.0.update(s.as_bytes());
-                Ok(())
-            }
-        }
         let (env, wind) = sim.environment();
-        let world = (*env != Environment::default() || wind != DVec3::ZERO).then(|| {
-            let mut h = Hashed(blake3::Hasher::new());
-            write!(h, "{env:?} {wind:?}").expect("une empreinte accepte tout");
-            h.0.finalize()
-        });
         Self {
             weather: sim.weather().cloned(),
-            world,
+            world: world_key(env, wind),
             damage: sim.damage().level(),
         }
     }
@@ -1002,6 +1008,7 @@ pub(crate) mod tests {
                 map: [1; 32],
                 mode: &setup().mode,
                 params: &f.sim.params().clone(),
+                env: f.sim.environment().0.clone(),
                 weather: f.sim.weather().cloned(),
                 damage: f.sim.damage().level(),
             };
@@ -1022,6 +1029,45 @@ pub(crate) mod tests {
                 (vec![expected], vec![]),
                 "vol {k}"
             );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Un tour sur Titan, puis un tour plus rapide sur Terre : chacun garde son record, classé.
+    #[test]
+    fn records_of_two_worlds_never_meet() {
+        const TITAN: &str =
+            include_str!("../../../../extensions/etherfpv.base/data/worlds/titan.toml");
+        let root = folder("mondes");
+        let planet = weather::Planet::from_toml(TITAN).unwrap();
+        let params = Loop::new(&root, 1).sim.params().clone();
+        let titan = crate::environment(Some(&planet), &params).unwrap();
+        let mut times = vec![];
+        for (env, period_s) in [(titan, 2.2), (Environment::default(), 2.0)] {
+            let mut f = Loop::new(&root, 1);
+            f.order(SimCommand::Environment(Box::new((
+                env.clone(),
+                DVec3::ZERO,
+            ))));
+            f.order(SimCommand::Reset);
+            f.fly((1_250.0 * period_s) as u32, period_s);
+            times.push((env, f.laps[0].1));
+            f.close();
+        }
+        assert!(times[1].1 < times[0].1);
+        for (env, ns) in times {
+            let choice = Choice {
+                map: [1; 32],
+                mode: &setup().mode,
+                params: &params,
+                env,
+                weather: None,
+                damage: Level::Off,
+            };
+            let (found, said) = best_times(&root, "essai", choice).unwrap();
+            assert_eq!((found.len(), said.len()), (1, 0));
+            assert!(found[0].ranked);
+            assert_eq!(found[0].lap.as_ref().unwrap().ns, ns);
         }
         fs::remove_dir_all(root).unwrap();
     }
