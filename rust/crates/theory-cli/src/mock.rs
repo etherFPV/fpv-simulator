@@ -122,7 +122,7 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
     };
     println!(
         "\n{} : {} questions en 1 h, {PASS} bonnes réponses pour réussir. Ni document, ni \
-         calculatrice.\nLe temps continue si vous quittez.",
+         prise de notes, ni calculatrice.\nLe temps continue si vous quittez.",
         if resumed {
             "Examen repris"
         } else {
@@ -272,6 +272,23 @@ pub fn summary(bank: &Bank, student: &Student, today: Date) {
     }
     for a in course.exams() {
         println!("{}", line(a));
+    }
+    // Deux erreurs dans la même famille : un seul passage.
+    let mut passages: Vec<_> = Vec::new();
+    for (sheet, text) in bank
+        .missed(&course.progress)
+        .filter_map(|q| bank.passage(q))
+    {
+        let place = (&sheet.meta.id, text.lines().next().unwrap_or_default());
+        if !passages.contains(&place) {
+            passages.push(place);
+        }
+    }
+    if !passages.is_empty() {
+        println!("À relire, d'après vos dernières erreurs :");
+    }
+    for (id, heading) in passages {
+        println!("  a2 fiche {id} : « {heading} »");
     }
     println!("Pour la suite : {}", new_exams(bank, student, today));
     println!(

@@ -176,6 +176,12 @@ impl Progress {
 }
 
 impl Bank {
+    /// Questions en service dont la dernière réponse était fausse.
+    pub fn missed(&self, progress: &Progress) -> impl Iterator<Item = &Question> {
+        let wrong = |q: &&Question| progress.memory(q).is_some_and(|m| !m.right);
+        self.asked(progress).filter(wrong)
+    }
+
     /// Questions en service, sauf la réserve que l'élève n'a pas encore vue.
     fn asked(&self, progress: &Progress) -> impl Iterator<Item = &Question> {
         let all = self.questions().iter();

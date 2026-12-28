@@ -2,9 +2,11 @@
 mod mock;
 mod student;
 
-use drone_theory::{Bank, Date, Draw, Exam, Level, Meta, Pool, Question, Status, Topic, draw};
+use drone_theory::{
+    Bank, Date, Draw, Exam, Level, Meta, Pool, Question, Sheet, Status, Topic, draw,
+};
 use jiff::{Timestamp, tz::TimeZone};
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::io::{BufRead, stdin};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -15,7 +17,7 @@ const HELP: &str = "\
 theory-cli <commande>
 
   diagnostic         18 questions, 2 par thème, pour savoir par où commencer
-  fiche THEME        affiche une fiche
+  fiche THEME        affiche les fiches d'un thème, ou une seule par son nom
   reviser [THEME]    questions à revoir aujourd'hui, avec leur correction
   controler          contrôle les fiches et les questions, et les compte
 
@@ -56,6 +58,8 @@ Le brevet est valable 5 ans. Pour le renouveler, le guide demande de refaire la 
 l'examen A1/A3, puis l'examen A2 ; le règlement européen admet aussi une remise à niveau avant la
 fin : à vérifier le moment venu. Format lu le 28/12/2026 dans le guide du candidat, version 1.4 :
 l'examen réel peut avoir changé.
+
+Avant le premier examen blanc, lisez toutes les fiches de chaque thème : a2 fiche THEME.
 
 Pour commencer : a2 diagnostic, puis a2 fiche THEME, a2 reviser, a2 examen, a2 bilan.
 Gardez l'examen blanc pour la fin : les questions jamais vues sont en nombre limité.";
@@ -178,11 +182,22 @@ fn source(m: &Meta, today: Date) {
     );
 }
 
-fn show_sheet(bank: &Bank, t: Topic, today: Date) {
-    for sheet in bank.sheets(t) {
+/// Les fiches d'un thème, ou celle qui porte ce nom.
+fn show_sheets(bank: &Bank, name: &str, today: Date) -> Result<()> {
+    let all = bank.exam().topics().iter().flat_map(|&t| bank.sheets(t));
+    let wanted = |s: &&Sheet| s.meta.id == name || s.meta.topic.name() == name;
+    let mut found = all.filter(wanted).peekable();
+    if found.peek().is_none() {
+        return Err(format!(
+            "fiche inconnue : {name}. Thèmes : {}",
+            topics(bank.exam())
+        ));
+    }
+    for sheet in found {
         println!("\n{}\n\n{}\n", sheet.title, sheet.text.trim());
         source(&sheet.meta, today);
     }
+    Ok(())
 }
 
 /// Une ligne tapée ; rien à la fin de l'entrée.
@@ -270,6 +285,9 @@ fn review(
             None => println!("Juste."),
             Some(why) => {
                 println!("Faux. {why}\nBonne réponse : {}", d.choices()[d.right()]);
+                if let Some((sheet, text)) = bank.passage(q) {
+                    println!("À relire, fiche « {} » :\n{text}\n", sheet.title);
+                }
                 // Reposée en fin de séance, choix mélangés à nouveau.
                 queue.push_back((q, seed.wrapping_add(1)));
             }
@@ -395,13 +413,30 @@ fn control(bank: &Bank, today: Date) -> Result<()> {
     let missing = bank.uncovered(today);
     if missing.is_empty() {
         println!("Programme de l'EASA : une question à jour au moins pour chaque ligne.");
-        return Ok(());
+        return passages(bank);
     }
     let list: Vec<_> = missing.iter().map(|(c, n)| format!("{c} {n}")).collect();
     Err(format!(
         "Programme de l'EASA, sans question à jour : {}",
         list.join(" ; ")
     ))
+}
+
+/// Échoue si une question d'examen A2 n'a aucun passage de fiche à relire.
+fn passages(bank: &Bank) -> Result<()> {
+    if bank.exam() == Exam::A1A3 {
+        return Ok(());
+    }
+    let used = bank.questions().iter();
+    let used = used.filter(|q| q.meta.status != Status::Withdrawn);
+    let lost = used.filter(|q| bank.passage(q).is_none());
+    let lost: BTreeSet<_> = lost.map(Question::family).collect();
+    if lost.is_empty() {
+        println!("Chaque famille de questions renvoie à un passage de fiche.");
+        return Ok(());
+    }
+    let lost: Vec<_> = lost.into_iter().collect();
+    Err(format!("Sans passage de fiche : {}", lost.join(", ")))
 }
 
 fn run(a: &Args) -> Result<()> {
@@ -416,6 +451,7 @@ fn run(a: &Args) -> Result<()> {
     };
     // Contrôlée avant d'afficher quoi que ce soit.
     let only = match (exam, words) {
+        (_, ["fiche", name]) if name.starts_with("fiche-") => None,
         (_, ["fiche", name] | ["reviser", name]) => Some(topic(exam, name)?),
         (_, ["diagnostic" | "reviser" | "controler"]) => None,
         (Exam::A2, [] | ["examen" | "bilan"]) => None,
@@ -447,7 +483,7 @@ fn run(a: &Args) -> Result<()> {
     welcome(&bank, today);
     match (words, only) {
         ([], _) => println!("{A2}"),
-        (["fiche", _], Some(t)) => show_sheet(&bank, t, today),
+        (["fiche", name], _) => show_sheets(&bank, name, today)?,
         (["diagnostic"], _) => diagnostic(&bank, &mut free()?, seed, today)?,
         (["reviser", ..], _) => review(&bank, &mut free()?, only, seed, today)?,
         (["examen"], _) => mock::exam(&bank, &mut student()?, seed)?,
