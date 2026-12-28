@@ -121,6 +121,7 @@ for m in rust; do
     # Un silence de Betaflight sur une machine chargée ne prouve rien : seuls, les vols décident.
     if [ "$CODE" = 3 ] && trop "$AUTRES" && verrou -x; then
       echo "Silence de Betaflight, $AUTRES cœurs pris par d'autres programmes : vols refaits seuls"
+      rm -rf "$OLDPWD/travail/vols-charge" && mv "$OLDPWD/travail/vols" "$OLDPWD/travail/vols-charge"
       CODE=0
       etape vols-seuls env VERROU_TENU=1 "$OLDPWD/scripts/mesurer.sh" "$OLDPWD/scripts/vols.sh" "$BINAIRES/drone-headless" || CODE=$?
     fi

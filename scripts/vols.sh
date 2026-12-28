@@ -31,7 +31,7 @@ parcours() {
 chrono() {
   local carte="$1" t="$DOSSIER/chrono" passages tours
   parcours chrono "$carte" --mode contre-la-montre --tours 2 --journal "$t.dsvol" \
-    --profil "$t-profil" || return 1
+    --profil "$t-profil" || return
   "$PROGRAMME" rejeu "$t.dsvol" --carte "$carte" >"$t-rejeu.txt" 2>&1 || { cat "$t-rejeu.txt" >>"$t.txt"; return 1; }
   # Le vol s'arrête de lire avant la fin du journal : le rejeu peut en dire plus, jamais autre chose.
   grep '^  jeu ' "$t.txt" >"$t.a"
@@ -79,10 +79,13 @@ silence_seul() {
 }
 ECHEC=0
 for nom in "${!PID[@]}"; do
-  if wait "${PID[$nom]}"; then
+  CODE=0
+  wait "${PID[$nom]}" || CODE=$?
+  if [ "$CODE" = 0 ]; then
     echo "✔ $nom : $(tail -1 "$DOSSIER/$nom.txt")"
   else
-    if [ "$ECHEC" != 1 ] && silence_seul "$DOSSIER/$nom.txt"; then ECHEC=3; else ECHEC=1; fi
+    # Code 1 : le vol est allé au bout. Un plantage ou un délai dépassé reste un échec.
+    if [ "$CODE" = 1 ] && [ "$ECHEC" != 1 ] && silence_seul "$DOSSIER/$nom.txt"; then ECHEC=3; else ECHEC=1; fi
     echo "✘ $nom" && cat "$DOSSIER/$nom.txt"
   fi
 done
