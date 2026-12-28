@@ -10,6 +10,7 @@ mod game;
 mod input;
 mod map;
 mod package;
+mod records;
 mod session;
 mod types;
 
@@ -204,6 +205,24 @@ pub struct DsApi {
         unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsGameState) -> i32,
     /// Explique `DS_UNRANKED_*` au pilote. Rend la longueur du texte complet, sans le zéro final.
     pub unranked_reasons: unsafe extern "C" fn(bits: u32, buf: *mut c_char, len: usize) -> usize,
+    /// Garde les tours du mode de jeu dans `<root>/profiles/<id>/`, créé au besoin. Avant `start` ;
+    /// facultatif. Un profil illisible n'empêche pas de voler : `DS_EVENT_RECORD` dit pourquoi.
+    /// `destroy` attend la dernière écriture.
+    pub open_profile:
+        unsafe extern "C" fn(s: *mut DsSession, root: *const c_char, id: *const c_char) -> i32,
+    /// Records à battre pour ces choix : quatre au plus, un par pilotage qui en a. Sans session,
+    /// depuis tout thread, même pendant un vol. Ne crée aucun dossier. Relit la carte et tout le profil : attend le
+    /// disque. Avec `DS_OK`, `error` reçoit les notes du profil, comme une fiche illisible.
+    pub records_get: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        root: *const c_char,
+        id: *const c_char,
+        query: *const DsRecordQuery,
+        out: *mut DsRecord,
+        count: *mut u32,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -250,6 +269,8 @@ static API: DsApi = DsApi {
     game_command,
     get_game_state,
     unranked_reasons,
+    open_profile,
+    records_get,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -378,7 +399,103 @@ unsafe extern "C" fn arming_reasons(blocks: u32, buf: *mut c_char, len: usize) -
 unsafe extern "C" fn unranked_reasons(bits: u32, buf: *mut c_char, len: usize) -> usize {
     let reasons: Vec<_> = drone_runtime::Reasons(bits).texts().collect();
     // SAFETY: contrat de l'API.
-    unsafe { copy_text(&reasons.join(", "), buf, len) }
+    unsafe { copy_text(&reasons.join(" ; "), buf, len) }
+}
+
+/// # Safety
+/// `p` est nul ou désigne une chaîne C.
+unsafe fn word<'a>(p: *const c_char, missing: &'static str) -> Result<&'a [u8], Failure> {
+    if p.is_null() {
+        return Err(Failure::Argument(missing));
+    }
+    // SAFETY: contrat de la fonction.
+    Ok(unsafe { CStr::from_ptr(p) }.to_bytes())
+}
+
+/// Dossier des profils. Vide, il désignerait le dossier de travail du jeu.
+///
+/// # Safety
+/// `p` est nul ou désigne une chaîne C.
+unsafe fn profiles(p: *const c_char) -> Result<PathBuf, Failure> {
+    // SAFETY: contrat de la fonction.
+    let root = unsafe { path(p) }?;
+    if root.as_os_str().is_empty() {
+        return Err(Failure::Argument("Chemin vide"));
+    }
+    Ok(root)
+}
+
+unsafe extern "C" fn open_profile(
+    s: *mut DsSession,
+    root: *const c_char,
+    id: *const c_char,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            s.open_profile(profiles(root)?, word(id, "Profil manquant")?)
+        })
+    }
+}
+
+unsafe extern "C" fn records_get(
+    c: *const DsCatalog,
+    root: *const c_char,
+    id: *const c_char,
+    query: *const DsRecordQuery,
+    out: *mut DsRecord,
+    count: *mut u32,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    let read = || {
+        if out.is_null() || count.is_null() {
+            return Err(Failure::Argument("Destination manquante"));
+        }
+        // SAFETY: pointeurs nuls ou valables selon le contrat de l'API.
+        unsafe {
+            let c = c.as_ref().ok_or(Failure::Argument("Catalogue manquant"))?;
+            let q = query
+                .as_ref()
+                .ok_or(Failure::Argument("Question manquante"))?;
+            let root = profiles(root)?;
+            let id = String::from_utf8_lossy(word(id, "Profil manquant")?);
+            let query = records::Query {
+                mode: word(q.mode, "Mode manquant")?,
+                map: word(q.map, "Carte manquante")?,
+                drone: word(q.drone, "Drone manquant")?,
+                weather: word(q.weather, "").ok(),
+                seed: q.seed.as_ref().copied(),
+                shelter: q.shelter,
+                damage: q.damage,
+            };
+            records::read(c, &root, &id, &query)
+        }
+    };
+    let (code, found, text) = match catch_unwind(AssertUnwindSafe(read)) {
+        Ok(Ok((found, notes))) => (DS_OK, found, notes),
+        Ok(Err(failure)) => {
+            let (code, text) = failure.explain();
+            (code, vec![], text)
+        }
+        Err(_) => (
+            DS_ERROR_INTERNAL,
+            vec![],
+            "Erreur interne pendant la lecture des records".into(),
+        ),
+    };
+    // SAFETY: `out` a quatre places et `best_times` rend quatre pilotages au plus ; rien n'y est
+    // écrit s'il est nul, car la liste est alors vide.
+    unsafe {
+        if !found.is_empty() {
+            out.copy_from_nonoverlapping(found.as_ptr(), found.len());
+        }
+        if !count.is_null() {
+            count.write(found.len() as u32);
+        }
+        copy_text(&text, error, error_len);
+    }
+    code
 }
 
 unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {

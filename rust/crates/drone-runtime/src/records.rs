@@ -4,14 +4,15 @@ use crate::game::{Referee, calm};
 use crate::session::lock;
 use crate::{Level, PoseSample, Sim, SimConfig};
 use drone_core::{Environment, PHYSICS_VERSION};
+use drone_params::DroneParams;
 use drone_profile::{
     Best, Conditions, DAMAGE_OFF, GAMEPAD, Ghost, Labels, Profile, ProfileError, RADIO, Reason,
     Record, WeatherKey,
 };
-use drone_rules::{Device, Events, Flight, GameEvent, Pilot, Reasons, Timed};
+use drone_rules::{Device, Events, Flight, GameEvent, Mode, Pilot, Reasons, Timed};
 use glam::{DQuat, DVec3};
 use std::fmt::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, sleep};
 use std::time::{Duration, SystemTime};
@@ -52,6 +53,8 @@ pub enum Saving {
 #[derive(Clone, Debug, Default)]
 pub struct RecordView {
     pub saving: Saving,
+    /// Départ et pilotage du tour auquel répondent les champs suivants.
+    pub flown: Option<(u64, Flight, Device)>,
     pub lap: Option<Arc<Record>>,
     pub three_laps: Option<Arc<Record>>,
     pub ghost: Option<Arc<Ghost>>,
@@ -66,6 +69,66 @@ pub enum RecordNews {
     },
     /// À montrer au joueur : profil, record ou fantôme illisible ou impossible à écrire.
     Note(String),
+}
+
+/// Choix du joueur avant un vol, sur Terre.
+pub struct Choice<'a> {
+    /// Voir `drone_course::map_hash`.
+    pub map: [u8; 32],
+    pub mode: &'a Mode,
+    pub params: &'a DroneParams,
+    pub weather: Option<Arc<Weather>>,
+    pub damage: Level,
+}
+
+/// Records d'un pilotage. Au moins un des deux existe.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BestTimes {
+    pub flight: Flight,
+    pub device: Device,
+    pub ranked: bool,
+    pub lap: Option<Record>,
+    pub three_laps: Option<Record>,
+}
+
+/// Records à battre avant un vol, sans session, et les notes du profil. Quatre au plus : Acro ou
+/// assisté, radio ou manette. Attend le disque ; un vol peut écrire dans le même profil.
+pub fn best_times(
+    root: &Path,
+    id: &str,
+    choice: Choice,
+) -> Result<(Vec<BestTimes>, Vec<String>), ProfileError> {
+    // Lire ne crée rien.
+    if !Profile::exists(root, id)? {
+        return Ok((vec![], vec![]));
+    }
+    let (profile, notices) = Profile::open(root, id)?;
+    let keys = Keys::new(&choice.map, choice.mode.rules_blake3(), choice.params);
+    let set = Set {
+        weather: choice.weather,
+        world: None,
+        damage: choice.damage,
+    };
+    let mut all = vec![];
+    for flight in [Flight::Acro, Flight::Assisted] {
+        for device in [Device::Radio, Device::Gamepad] {
+            let c = keys.of(&set, flight, device);
+            // Les conditions décident du classement : l'autre sorte vient d'une version plus
+            // ancienne du jeu.
+            all.extend([true, false].into_iter().find_map(|ranked| {
+                let best = |what| profile.best(&c, what, ranked).cloned();
+                let (lap, three_laps) = (best(Best::Lap), best(Best::ThreeLaps));
+                (lap.is_some() || three_laps.is_some()).then_some(BestTimes {
+                    flight,
+                    device,
+                    ranked,
+                    lap,
+                    three_laps,
+                })
+            }));
+        }
+    }
+    Ok((all, notices.iter().map(ToString::to_string).collect()))
 }
 
 /// Ce que le profil doit savoir des conditions, pris dans la boucle sans allouer.
@@ -213,20 +276,8 @@ impl Records {
         let shared = Arc::new(Shared::default());
         let start = config.start.ground;
         let keeper = Keeper {
-            fixed: Conditions {
-                map_hash: map_format::tagged(&world_id),
-                rules_blake3,
-                params_blake3: config.params.physics_hash(),
-                physics_version: PHYSICS_VERSION.into(),
-                flight: String::new(),
-                device: String::new(),
-                world: "etherfpv.base/terre".into(),
-                weather: None,
-                damage: DAMAGE_OFF.into(),
-                damage_hash: config.params.damage_hash(),
-            },
+            keys: Keys::new(&world_id, rules_blake3, &config.params),
             labels: setup.labels.clone(),
-            calm: calm(),
             start,
             shared: shared.clone(),
             profile: None,
@@ -304,11 +355,71 @@ impl Current {
     }
 }
 
-struct Keeper {
+/// Conditions d'un temps : la même clé pendant le vol et avant.
+struct Keys {
     /// Ce qui ne change pas pendant la session.
     fixed: Conditions,
-    labels: Labels,
     calm: Option<Scenario>,
+}
+
+impl Keys {
+    fn new(map: &[u8; 32], rules_blake3: String, params: &DroneParams) -> Self {
+        let fixed = Conditions {
+            map_hash: map_format::tagged(map),
+            rules_blake3,
+            params_blake3: params.physics_hash(),
+            physics_version: PHYSICS_VERSION.into(),
+            flight: String::new(),
+            device: String::new(),
+            world: "etherfpv.base/terre".into(),
+            weather: None,
+            damage: DAMAGE_OFF.into(),
+            damage_hash: params.damage_hash(),
+        };
+        Self {
+            fixed,
+            calm: calm(),
+        }
+    }
+
+    fn of(&self, set: &Set, flight: Flight, device: Device) -> Conditions {
+        let mut c = self.fixed.clone();
+        c.flight = match flight {
+            Flight::Acro => "acro",
+            Flight::Assisted => "assisted",
+        }
+        .into();
+        c.device = match device {
+            Device::Radio => RADIO,
+            Device::Gamepad => GAMEPAD,
+            Device::Other => "other",
+        }
+        .into();
+        if let Some(world) = set.world {
+            c.world = world.to_hex().to_string();
+        }
+        let weather = set.weather.as_ref().map(|w| w.setup());
+        let weather = weather.filter(|w| Some(&w.scenario) != self.calm.as_ref());
+        c.weather = weather.map(|w| WeatherKey {
+            scenario_blake3: blake3::hash(w.scenario.to_toml().as_bytes())
+                .to_hex()
+                .to_string(),
+            seed: w.seed,
+            shelter: w.shelter,
+        });
+        c.damage = match set.damage {
+            Level::Off => DAMAGE_OFF,
+            Level::Simplified => "simplified",
+            Level::Realistic => "realistic",
+        }
+        .into();
+        c
+    }
+}
+
+struct Keeper {
+    keys: Keys,
+    labels: Labels,
     start: DVec3,
     shared: Arc<Shared>,
     /// `None` : illisible, le vol continue sans records.
@@ -404,7 +515,7 @@ impl Keeper {
         let Some(flown) = self.lap.take() else {
             return;
         };
-        let at = |set| self.conditions(set, lap.flight, lap.device);
+        let at = |set| self.keys.of(set, lap.flight, lap.device);
         if at(&flown.set) != at(set) {
             self.series.clear();
             return;
@@ -438,7 +549,7 @@ impl Keeper {
         splits_ns: &[u64],
         ghost: Option<&Ghost>,
     ) -> Saving {
-        let c = self.conditions(set, t.flight, t.device);
+        let c = self.keys.of(set, t.flight, t.device);
         let (Some(profile), Some(unranked)) = (&mut self.profile, reasons(t.unranked)) else {
             return Saving::Failed;
         };
@@ -487,7 +598,7 @@ impl Keeper {
         let (Some(profile), Some(lap)) = (&self.profile, &self.lap) else {
             return;
         };
-        let c = self.conditions(&lap.set, lap.flight, lap.device);
+        let c = self.keys.of(&lap.set, lap.flight, lap.device);
         let best = |what| profile.best(&c, what, lap.ranked).cloned().map(Arc::new);
         let (one, three_laps) = (best(Best::Lap), best(Best::ThreeLaps));
         let name = one.as_ref().and_then(|r| r.ghost.clone());
@@ -498,6 +609,7 @@ impl Keeper {
         self.shown = name;
         let mut why = None;
         let mut view = lock(&self.shared.view);
+        view.flown = Some((lap.at_ns, lap.flight, lap.device));
         (view.lap, view.three_laps) = (one, three_laps);
         if let Some(read) = read {
             view.ghost = read.unwrap_or_else(|e| {
@@ -509,40 +621,6 @@ impl Keeper {
         if let Some(e) = why {
             self.note(format!("Record sans son fantôme : {e}"));
         }
-    }
-
-    fn conditions(&self, set: &Set, flight: Flight, device: Device) -> Conditions {
-        let mut c = self.fixed.clone();
-        c.flight = match flight {
-            Flight::Acro => "acro",
-            Flight::Assisted => "assisted",
-        }
-        .into();
-        c.device = match device {
-            Device::Radio => RADIO,
-            Device::Gamepad => GAMEPAD,
-            Device::Other => "other",
-        }
-        .into();
-        if let Some(world) = set.world {
-            c.world = world.to_hex().to_string();
-        }
-        let weather = set.weather.as_ref().map(|w| w.setup());
-        let weather = weather.filter(|w| Some(&w.scenario) != self.calm.as_ref());
-        c.weather = weather.map(|w| WeatherKey {
-            scenario_blake3: blake3::hash(w.scenario.to_toml().as_bytes())
-                .to_hex()
-                .to_string(),
-            seed: w.seed,
-            shelter: w.shelter,
-        });
-        c.damage = match set.damage {
-            Level::Off => DAMAGE_OFF,
-            Level::Simplified => "simplified",
-            Level::Realistic => "realistic",
-        }
-        .into();
-        c
     }
 
     /// La même note de suite n'est dite qu'une fois.
@@ -591,7 +669,6 @@ pub(crate) mod tests {
     use std::cell::Cell;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
-    use std::path::Path;
     use std::time::Instant;
 
     thread_local!(static ALLOCATED: Cell<usize> = const { Cell::new(0) });
@@ -892,7 +969,8 @@ pub(crate) mod tests {
         SimCommand::Weather(Some(Arc::new(made.unwrap())))
     }
 
-    /// Chaque vol est plus lent que le précédent : il ne bat un record que s'il a le sien.
+    /// Chaque vol est plus lent que le précédent : il ne bat un record que s'il a le sien. Lu
+    /// ensuite sans session, avec les mêmes choix, c'est bien ce record.
     #[test]
     fn each_weather_and_damage_level_has_its_own_record() {
         let calm = include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml");
@@ -909,6 +987,7 @@ pub(crate) mod tests {
             (vec![breeze(), SimCommand::Damage(Level::Realistic)], 1),
             (vec![breeze()], 0),
         ];
+        let mut times = vec![];
         for (k, (orders, beaten)) in (0u32..).zip(flights) {
             let mut f = Loop::new(&root, 1);
             for c in orders {
@@ -918,10 +997,29 @@ pub(crate) mod tests {
             let period_s = 2.0 + 0.1 * f64::from(k);
             f.fly((1_250.0 * period_s) as u32, period_s);
             assert_eq!(f.laps.iter().filter(|l| l.1 > 0).count(), 1, "vol {k}");
+            times.push(f.laps[0].1);
+            let choice = Choice {
+                map: [1; 32],
+                mode: &setup().mode,
+                params: &f.sim.params().clone(),
+                weather: f.sim.weather().cloned(),
+                damage: f.sim.damage().level(),
+            };
             let (_, news) = f.close();
             assert_eq!(
                 (best_laps(&news), notes(&news).len()),
                 (beaten, 0),
+                "vol {k}"
+            );
+            let (found, said) = best_times(&root, "essai", choice).unwrap();
+            let read = found
+                .iter()
+                .map(|b| (b.flight, b.device, b.ranked, b.lap.as_ref().unwrap().ns));
+            let holder = [0, 0, 2, 3, 4, 5, 6, 2][k as usize];
+            let expected = (Flight::Acro, Device::Radio, k < 2, times[holder]);
+            assert_eq!(
+                (read.collect::<Vec<_>>(), said),
+                (vec![expected], vec![]),
                 "vol {k}"
             );
         }

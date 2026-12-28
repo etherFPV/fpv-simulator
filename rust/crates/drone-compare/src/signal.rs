@@ -43,6 +43,27 @@ pub fn resample(t: &[f64], x: &[f64], start: f64, dt: f64, n: usize) -> Vec<f64>
         .collect()
 }
 
+/// Comme [`resample`], mais par une courbe du troisième degré sur quatre mesures voisines : la
+/// ligne droite adoucit ce qui dépasse le dixième de la cadence.
+pub fn resample_smooth(t: &[f64], x: &[f64], start: f64, dt: f64, n: usize) -> Vec<f64> {
+    let mut i = 1;
+    (0..n)
+        .map(|k| {
+            let at = start + k as f64 * dt;
+            while i + 3 < t.len() && t[i + 1] < at {
+                i += 1;
+            }
+            let at = at.clamp(t[i - 1], t[i + 2]);
+            (i - 1..i + 3)
+                .map(|j| {
+                    let others = (i - 1..i + 3).filter(|m| *m != j);
+                    x[j] * others.map(|m| (at - t[m]) / (t[j] - t[m])).product::<f64>()
+                })
+                .sum()
+        })
+        .collect()
+}
+
 /// Dérivée centrée.
 pub fn slope(x: &[f64], dt: f64) -> Vec<f64> {
     let last = x.len() - 1;
@@ -52,4 +73,26 @@ pub fn slope(x: &[f64], dt: f64) -> Vec<f64> {
             (x[b] - x[a]) / ((b - a) as f64 * dt)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 60 Hz noté à 500 Hz, dates irrégulières comprises.
+    #[test]
+    fn the_smooth_curve_keeps_a_fast_signal() {
+        let wave = |t: f64| (2.0 * PI * 60.0 * t).sin();
+        let t: Vec<f64> = (0..500)
+            .map(|k| 2e-3 * f64::from(k) + 1e-4 * f64::from(k % 3))
+            .collect();
+        let x: Vec<f64> = t.iter().map(|t| wave(*t)).collect();
+        let worst = |y: Vec<f64>| {
+            (10..980)
+                .map(|k| (y[k] - wave(k as f64 * 1e-3)).abs())
+                .fold(0.0, f64::max)
+        };
+        assert!(worst(resample_smooth(&t, &x, 0.0, 1e-3, 990)) < 0.03);
+        assert!(worst(resample(&t, &x, 0.0, 1e-3, 990)) > 0.05);
+    }
 }

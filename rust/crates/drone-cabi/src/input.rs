@@ -1,5 +1,5 @@
 //! Voies du drone : la première radio trouvée, ou celles données par l'appelant.
-use crate::types::{DS_INPUT_CALLER, DS_INPUT_NONE, DS_INPUT_RADIO};
+use crate::types::{DS_INPUT_CALLER, DS_INPUT_NONE, DS_INPUT_RADIO, DS_INPUT_TEST_RADIO};
 use drone_radio::{Calibration, DeviceInfo, RadioThread, default_calibration, list_devices};
 use drone_runtime::{Device, RcSource, RcView};
 use std::path::PathBuf;
@@ -124,12 +124,13 @@ impl RcSource for Reader {
         let s = &self.shared;
         let source = s.source.load(Relaxed);
         if source != DS_INPUT_RADIO {
-            self.device = Device::Other;
+            let test = source == DS_INPUT_TEST_RADIO;
+            self.device = if test { Device::Radio } else { Device::Other };
         }
         if source == DS_INPUT_NONE {
             return None;
         }
-        if source == DS_INPUT_CALLER {
+        if matches!(source, DS_INPUT_CALLER | DS_INPUT_TEST_RADIO) {
             return s.caller_connected.load(Relaxed).then(|| {
                 std::array::from_fn(|i| (s.caller[i / 4].load(Relaxed) >> (16 * (i % 4))) as u16)
             });
@@ -236,16 +237,18 @@ mod tests {
                 state: &state,
                 fc: &drone_runtime::FcReport::default(),
             });
-            // Clavier, essai ou rien : jamais classé.
-            assert_eq!(r.device(), Device::Other);
-            channels
+            (channels, r.device())
         };
         let channels = std::array::from_fn(|i| 1000 + 50 * i as u16);
         input.set_caller(Some(channels));
-        assert_eq!(read(), None, "aucune source au départ");
+        assert_eq!(read(), (None, Device::Other), "aucune source au départ");
         input.set_source(DS_INPUT_CALLER).unwrap();
-        assert_eq!(read(), Some(channels));
+        // Clavier ou vol d'essai : jamais classé, sauf demande expresse.
+        assert_eq!(read(), (Some(channels), Device::Other));
+        input.set_source(DS_INPUT_TEST_RADIO).unwrap();
+        assert_eq!(read(), (Some(channels), Device::Radio));
+        input.set_source(DS_INPUT_CALLER).unwrap();
         input.set_caller(None);
-        assert_eq!(read(), None);
+        assert_eq!(read(), (None, Device::Other));
     }
 }

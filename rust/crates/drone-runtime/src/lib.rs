@@ -20,7 +20,7 @@ mod stats;
 mod watch;
 
 pub use drone_damage::{Change, Level, MAX_CHANGES, Part};
-pub use drone_profile::{Best, Ghost, Labels, Record};
+pub use drone_profile::{Best, Ghost, Labels, ProfileError, Record};
 pub use drone_rules::{
     Device, Flight, GameError, GameEvent, GameView, Kind, Mode, Pilot, Place, Reasons, Timed, Zone,
 };
@@ -28,7 +28,7 @@ pub use game::GameSetup;
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
 pub use planet::{WrongWorld, environment};
 pub use pose::{HISTORY, PoseSample, interpolate};
-pub use records::{ProfileSetup, RecordNews, RecordView, Saving};
+pub use records::{BestTimes, Choice, ProfileSetup, RecordNews, RecordView, Saving, best_times};
 pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot, Start};
 pub use sim::{
     CHECKPOINT_WORDS, Checkpoint, DamageRefused, EnvironmentRefused, Phase, Pose, Sim, SimCommand,

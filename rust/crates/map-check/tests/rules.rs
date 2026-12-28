@@ -409,3 +409,70 @@ fn a_planned_pass_is_never_a_fault() {
         assert_eq!(unplanned(&c), [], "{turn} {}", listed(&c));
     }
 }
+
+/// Hangar vide de 24 × 18 m autour du départ et du premier passage, avec ou sans dalle.
+fn paved(slab: bool, height: f64) -> Checked {
+    five(|m| {
+        m["layers"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "hangar", "gen": "building.bando",
+            "params": { "xy_m": [15, 6], "bays": [4, 3], "floors": 1, "floor_height_m": 6,
+                "openings": 1, "holes": 1, "partitions": 0, "props": 0, "stairs": null,
+                "ground_slab": slab } }));
+        // Au milieu d'une travée, face aux ouvertures ; puis 12 m tout droit, à la hauteur donnée.
+        m["course"]["start"]["xy_m"] = json!([18, 15]);
+        for (rank, x) in [24, 36].into_iter().enumerate() {
+            let id = format!("bas{rank}");
+            let low =
+                json!({ "id": id, "kind": "waypoint", "xy_m": [x, 15], "center_height_m": height });
+            m["course"]["elements"].as_array_mut().unwrap().push(low);
+            let passes = m["course"]["passes"].as_array_mut().unwrap();
+            passes.insert(rank, json!({ "use": id }));
+        }
+        m["course"]["elements"][0]["xy_m"] = json!([48, 15]);
+        m["course"]["finish"] = 2.into();
+    })
+}
+
+/// La dalle du rez-de-chaussée est un sol : on y part, et on la survole d'aussi près que l'herbe.
+#[test]
+fn a_ground_slab_is_a_floor() {
+    let about = |c: &Checked, what: &str| -> Vec<_> {
+        let all = errors(c)
+            .into_iter()
+            .map(|(check, on)| (check, on.to_owned()));
+        all.filter(|(_, on)| on == what || on == "start").collect()
+    };
+    for height in [0.8, 1.2] {
+        let c = paved(true, height);
+        assert_eq!(about(&c, "hangar/sol"), [], "{height} {}", listed(&c));
+        assert_eq!(errors(&c), errors(&paved(false, height)), "{}", listed(&c));
+    }
+    // Trop bas : la règle est celle du sol, pas celle d'un obstacle.
+    let c = paved(true, 0.4);
+    let low = (Check::GroundClearance, "hangar/sol".to_owned());
+    assert_eq!(about(&c, "hangar/sol"), [low], "{}", listed(&c));
+}
+
+/// Une pièce posée par une retouche ne devient pas un sol en prenant son nom.
+#[test]
+fn a_piece_named_like_the_slab_is_an_obstacle() {
+    for name in ["hangar/sol", "hangar/sol/t0_0", "hangar/e0/sol"] {
+        let c = five(|m| {
+            m["layers"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "id": "hangar", "gen": "building.bando",
+                "params": { "xy_m": [2, 45], "bays": [1, 1], "floors": 1 } }));
+            // À 60 cm du drone : trop près d'un obstacle, assez loin d'un sol.
+            m["overrides"] = json!([{ "id": "o", "op": "add", "target": name,
+                "offset_m": [45, -29.15, 0], "size_m": [0.1, 0.1, 4.0] }]);
+        });
+        assert!(
+            has(&c, Level::Error, Check::Clearance, name),
+            "{name} {}",
+            listed(&c)
+        );
+    }
+}

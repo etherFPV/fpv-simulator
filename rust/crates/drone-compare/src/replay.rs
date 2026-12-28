@@ -342,6 +342,41 @@ pub fn replay(f: &Flight, setup: &Setup) -> Replay {
     Replay { six, omega }
 }
 
+/// Vol en boucle fermée : rotation et commandes du modèle.
+pub struct Flown {
+    pub rate: Vec<DVec3>,
+    pub command: Vec<[f64; 4]>,
+}
+
+/// Rejoue le vol avec un contrôleur dans la boucle. Position, vitesse et attitude sont imposées ;
+/// la rotation est libre en l'air. `control` reçoit l'instant et la rotation, rend les commandes.
+pub fn fly(
+    f: &Flight,
+    setup: &Setup,
+    mut control: impl FnMut(usize, DVec3) -> Result<[f64; 4], String>,
+) -> Result<Flown, String> {
+    let (p, cg) = (setup.prepared(f), setup.cg[f.rig]);
+    let mut input = setup.inputs();
+    let mut s = State::new(&p, f.position[0], f.attitude[0]);
+    let (mut rate, mut command) = (Vec::new(), Vec::new());
+    for k in 0..f.position.len() {
+        let w = if f.used[k] {
+            s.omega_body(&p)
+        } else {
+            f.rate[k]
+        };
+        let u = control(k, w)?;
+        place(&mut s, &p, f, cg, k);
+        s.set_omega_body(&p, w);
+        impose_voltage(&mut s, &p, f.voltage[k]);
+        input.motor_cmd = setup.duties(u);
+        step(&mut s, &p, &input, &World::empty(), DT);
+        rate.push(w);
+        command.push(u);
+    }
+    Ok(Flown { rate, command })
+}
+
 /// Écarts en fin de fenêtre : modèle, puis prédiction triviale.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Drift {

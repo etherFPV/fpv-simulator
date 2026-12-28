@@ -131,7 +131,7 @@ fn only_a_course_without_error_is_called_validated() {
 fn shipped_maps_keep_their_bytes() {
     let maps = "../../../extensions/etherfpv.base/data/maps";
     let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join(maps);
-    for name in ["anneau-10/1.0.0", "bando/1.1.0", "piece/1.1.0"] {
+    for name in ["anneau-10/1.0.0", "bando/1.2.0", "piece/1.1.0"] {
         let p = Package::read(&maps.join(format!("{name}.dsmap"))).unwrap();
         // Ces deux parcours ont été corrigés pour passer le contrôle.
         assert_eq!(p.report.is_some(), !name.starts_with("anneau"), "{name}");

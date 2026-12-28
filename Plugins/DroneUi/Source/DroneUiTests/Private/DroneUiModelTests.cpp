@@ -634,7 +634,7 @@ bool FDroneUiModesTest::RunTest(const FString&)
 			}
 		};
 		Play({ Accept, Down, Down, Down });
-		TestEqual(Who + TEXT("calme, sans dégâts"), M.Verdict().Name, FString(TEXT("Vol classé")));
+		TestEqual(Who + TEXT("calme, sans dégâts"), M.Verdict().Name, FString(TEXT("Peut être classé")));
 		Play({ Right });
 		TestTrue(Who + TEXT("raison du vent"), M.Verdict().Name == TEXT("Non classé") && M.Verdict().Detail.Contains(TEXT("vent")));
 		Play({ Left, Down });
@@ -647,6 +647,9 @@ bool FDroneUiModesTest::RunTest(const FString&)
 		Play({ Down, Down, Accept });
 		TestTrue(Who + TEXT("le vol part"), M.IsLoading());
 	}
+	FDroneUiModel Menu(Real, DroneUiLoadTexts(TEXT("fr")));
+	Menu.Do(Accept, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("liaison : l'appareil reste à voir, et le menu le dit"), Menu.Verdict().Name == TEXT("Peut être classé") && Menu.Verdict().Detail.Contains(TEXT("radio ou une manette")));
 	TestTrue(TEXT("faux : mode demandé"), Fake->Flown.Mode == EDroneUiMode::Free);
 	TestEqual(TEXT("liaison : mode demandé"), Flight.FlownMode, FString(TEXT("etherfpv.base/vol-libre")));
 	FDroneUiChoice Race;

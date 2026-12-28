@@ -102,7 +102,7 @@ pub struct Ground {
     relief: Relief,
     pads: Vec<Pad>,
     /// Maisons, dont le sol fini est au-dessus du terrain.
-    floors: Vec<Rect>,
+    floors: Vec<(Rect, f64)>,
     size: [f64; 2],
     margin: f64,
     /// Sommets déjà calculés : un long câble relit souvent les mêmes.
@@ -156,9 +156,15 @@ impl Ground {
             rect: start,
         });
         ground.pads = pads;
-        let houses = d.layers.iter();
-        let houses = houses.filter(|l| matches!(l.content, LayerContent::Interior(_)));
-        ground.floors = houses.filter_map(|l| footprint(&l.content)).collect();
+        let floors = d.layers.iter().filter_map(|l| {
+            let height = match &l.content {
+                LayerContent::Interior(_) => interior::FLOOR_M,
+                LayerContent::Bando(p) => bando::floor_m(p),
+                _ => 0.0,
+            };
+            Some((footprint(&l.content)?, height)).filter(|f| f.1 > 0.0)
+        });
+        ground.floors = floors.collect();
         Ok(ground)
     }
 
@@ -213,10 +219,11 @@ impl Ground {
         mm(sum / total)
     }
 
-    /// Altitude du sol fini : le terrain, ou le sol d'une maison.
+    /// Altitude du sol fini : le terrain, ou le sol d'un bâtiment.
     pub fn height(&self, x: f64, y: f64) -> f64 {
-        let indoors = self.floors.iter().any(|r| r.distance(x, y) == 0.0);
-        self.soil(x, y) + if indoors { interior::FLOOR_M } else { 0.0 }
+        let mut floors = self.floors.iter();
+        let floor = floors.find(|(rect, _)| rect.distance(x, y) == 0.0);
+        self.soil(x, y) + floor.map_or(0.0, |(_, height)| *height)
     }
 
     /// Altitude exacte de la surface, sur le triangle qui porte ce point.
