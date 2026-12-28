@@ -93,6 +93,8 @@ for m in rust; do
     cargo build -q --release -p drone-runtime --example cout_meteo
     COUT_CARTES=(cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only -p dscol --test cost)
     "${COUT_CARTES[@]}" --no-run
+    # Compilés avant les mesures : compiler pendant les vols les fausserait.
+    [ "$NIVEAU" != complet ] || cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only --no-run
     BINAIRES="${CARGO_TARGET_DIR:-$PWD/target}/release"
     if verrou -x; then
       mesure cout chrt -f 10 "$BINAIRES/examples/cout" budget
