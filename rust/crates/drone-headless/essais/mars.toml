@@ -1,0 +1,18 @@
+# Mars, pas encore au catalogue : voir docs/superpowers/plans/2026-12-28-mondes-mars.md.
+schema = 1
+id = "mars"
+label = "Mars"
+kind = "real"
+gravity_mps2 = 3.73          # NASA, fiche de Mars : moyenne à la surface
+# Air : un seul jeu cohérent, celui des calculs de la NASA pour Ingenuity (« Mars Condition 2 »).
+pressure_pa = 716.0
+gas_constant = 188.9
+temperature_k = 223.15
+sound_speed_mps = 233.1
+wind_max_mps = 25.0          # borne de notre champ de vent, supposé
+sky = "mars"
+sources = [
+  "https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html",
+  "https://rotorcraft.arc.nasa.gov/Publications/files/MSH_WJohnson_TM2020rev.pdf",
+  "https://ntrs.nasa.gov/api/citations/20210026235/downloads/1529_Dull_123021.pdf",
+]
