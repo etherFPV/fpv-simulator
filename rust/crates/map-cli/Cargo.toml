@@ -26,10 +26,8 @@ map-check.workspace = true
 map-core.workspace = true
 map-format.workspace = true
 map-render.workspace = true
-nix.workspace = true
-rmcp.workspace = true
+mcp-stdio.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
 

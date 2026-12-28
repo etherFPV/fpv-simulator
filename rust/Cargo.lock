@@ -655,6 +655,8 @@ dependencies = [
  "drone-params",
  "drone-power",
  "drone-spec",
+ "mcp-stdio",
+ "schemars",
  "serde",
  "serde_json",
 ]
@@ -826,12 +828,10 @@ dependencies = [
  "map-core",
  "map-format",
  "map-render",
- "nix",
- "rmcp",
+ "mcp-stdio",
  "schemars",
  "serde",
  "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -875,6 +875,19 @@ dependencies = [
  "map-format",
  "png",
  "serde_json",
+]
+
+[[package]]
+name = "mcp-stdio"
+version = "0.1.0"
+dependencies = [
+ "content-id",
+ "libc",
+ "nix",
+ "rmcp",
+ "schemars",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

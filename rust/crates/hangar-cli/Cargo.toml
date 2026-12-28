@@ -21,5 +21,7 @@ drone-core.workspace = true
 drone-params.workspace = true
 drone-power.workspace = true
 drone-spec.workspace = true
+mcp-stdio.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
