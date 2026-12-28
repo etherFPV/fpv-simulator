@@ -6,6 +6,7 @@
 #![allow(clippy::missing_safety_doc)] // le contrat ci-dessus vaut pour toutes les fonctions
 
 mod catalog;
+mod game;
 mod input;
 mod map;
 mod package;
@@ -191,6 +192,18 @@ pub struct DsApi {
         delay_s: f64,
         winds: *mut f64,
     ) -> i32,
+    /// Mode de jeu du catalogue, après la fin de `load_map` et avant `start` ; un nouveau
+    /// `load_map` le retire. Une course sur une carte sans parcours est refusée. Sans mode : ni
+    /// règles, ni chronomètre. Attend le disque.
+    pub load_mode:
+        unsafe extern "C" fn(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32,
+    /// `DS_COMMAND_*`. `DS_ERROR_STATE` sans mode.
+    pub game_command: unsafe extern "C" fn(s: *mut DsSession, command: u32) -> i32,
+    /// `DS_ERROR_STATE` sans mode, ou avant `start`.
+    pub get_game_state:
+        unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsGameState) -> i32,
+    /// Explique `DS_UNRANKED_*` au pilote. Rend la longueur du texte complet, sans le zéro final.
+    pub unranked_reasons: unsafe extern "C" fn(bits: u32, buf: *mut c_char, len: usize) -> usize,
 }
 
 static API: DsApi = DsApi {
@@ -233,6 +246,10 @@ static API: DsApi = DsApi {
     set_weather,
     get_weather,
     sample_wind,
+    load_mode,
+    game_command,
+    get_game_state,
+    unranked_reasons,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -356,6 +373,32 @@ unsafe extern "C" fn arming_reasons(blocks: u32, buf: *mut c_char, len: usize) -
     let reasons: Vec<_> = drone_bf_link::ArmingBlocks(blocks).reasons().collect();
     // SAFETY: contrat de l'API.
     unsafe { copy_text(&reasons.join(", "), buf, len) }
+}
+
+unsafe extern "C" fn unranked_reasons(bits: u32, buf: *mut c_char, len: usize) -> usize {
+    let reasons: Vec<_> = drone_runtime::Reasons(bits).texts().collect();
+    // SAFETY: contrat de l'API.
+    unsafe { copy_text(&reasons.join(" ; "), buf, len) }
+}
+
+unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            let (c, id) = wanted(c, id)?;
+            s.load_mode(c, id)
+        })
+    }
+}
+
+unsafe extern "C" fn game_command(s: *mut DsSession, command: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.game_command(command)) }
+}
+
+unsafe extern "C" fn get_game_state(s: *mut DsSession, delay_s: f64, out: *mut DsGameState) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.game(delay_s)?)) }
 }
 
 unsafe extern "C" fn write_map(

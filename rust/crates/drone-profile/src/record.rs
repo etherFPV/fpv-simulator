@@ -2,9 +2,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 
-/// À augmenter à chaque champ ajouté ou changé dans la fiche : un jeu plus ancien refuse alors de
+/// À augmenter à chaque champ ou raison ajouté ou changé dans la fiche : un jeu plus ancien refuse alors de
 /// la réécrire au lieu de perdre ce champ.
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
 
 /// Valeurs de [`Conditions::device`] qui peuvent avoir un record.
 pub const RADIO: &str = "radio";
@@ -50,7 +50,21 @@ impl Conditions {
         blake3::hash(&json).to_hex().to_string()
     }
 
-    fn normal(&self) -> Self {
+    /// Pourquoi un fantôme volé dans les conditions `ghost` ne se montre pas ici.
+    pub(crate) fn refusal(&self, ghost: &Self) -> Option<&'static str> {
+        let (here, there) = (self.normal(), ghost.normal());
+        if here.map_hash != there.map_hash {
+            Some("autre carte, ou autre version de cette carte")
+        } else if here.params_blake3 != there.params_blake3 {
+            Some("autre drone")
+        } else if here.physics_version != there.physics_version {
+            Some("autre version de la physique")
+        } else {
+            (here != there).then_some("autres conditions de vol")
+        }
+    }
+
+    pub(crate) fn normal(&self) -> Self {
         let mut c = self.clone();
         if c.damage == DAMAGE_OFF {
             c.damage_hash = None;
@@ -86,6 +100,8 @@ pub enum Reason {
     World,
     Device,
     Mode,
+    /// Drone modifié, ou non livré avec le jeu.
+    Physics,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

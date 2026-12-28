@@ -3,11 +3,14 @@
 //! Fichier : 8 octets de signature, puis des blocs `nature (u32), longueur (u32), contenu,
 //! contrôle (8 octets de blake3)`, petit-boutistes. Un bloc de nature inconnue est ignoré. Un
 //! fichier coupé ou abîmé se lit jusqu'au dernier bloc sain, soit une seconde de perte au plus.
+use crate::game::{self, GameSetup, Referee};
 use crate::sim::{CHECKPOINT_WORDS, Checkpoint, Pose, Sim, SimCommand, SimConfig};
 use crate::{TickInput, TickOutput};
 use drone_core::{Environment, MachCurve, World};
+use drone_course::Course;
 use drone_damage::Level;
 use drone_params::{DroneParams, Table};
+use drone_rules::{Device, Events, GameEvent, Mode, Pilot, Zone};
 use glam::DVec3;
 use serde_json::{Value, json};
 use std::fmt;
@@ -55,6 +58,12 @@ const REPAIR: u8 = 23;
 const WEAR_BLADE: u8 = 24;
 /// Demande, ou météo en cours au début du journal.
 const WEATHER: u8 = 25;
+/// Mode de jeu, au début du journal.
+const GAME: u8 = 26;
+/// État du pilote, écrit seulement s'il change.
+const PILOT: u8 = 27;
+/// Retard abandonné avant ce pas, en ns.
+const LATE: u8 = 28;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
@@ -172,8 +181,54 @@ fn read_weather(bytes: &[u8]) -> Option<Option<Arc<Weather>>> {
     Some(Some(Arc::new(Weather::new(setup).ok()?)))
 }
 
+fn game_json(g: &GameStart) -> Vec<u8> {
+    let course = g.setup.course.to_json();
+    let v = json!({
+        "mode": g.setup.mode.to_toml(),
+        // Contrôlé à son chargement : toujours écrit.
+        "course": course.unwrap_or_default(),
+        "zone": g.setup.zone,
+        "ns": g.ns,
+        "fresh": g.fresh,
+    });
+    v.to_string().into_bytes()
+}
+
+fn read_game(bytes: &[u8]) -> Option<GameStart> {
+    let v: Value = serde_json::from_slice(bytes).ok()?;
+    let mode = Mode::from_toml(v["mode"].as_str()?, "").ok()?;
+    let zone: Option<Zone> = serde_json::from_value(v["zone"].clone()).ok()?;
+    Some(GameStart {
+        setup: Arc::new(GameSetup {
+            mode: Arc::new(mode),
+            course: Arc::new(Course::from_json(v["course"].as_str()?).ok()?),
+            zone,
+        }),
+        ns: v["ns"].as_u64().filter(|ns| *ns < MAX_STEPS)?,
+        fresh: v["fresh"].as_bool()?,
+    })
+}
+
+/// Le jeu tel qu'il est au premier pas du journal.
+struct GameStart {
+    setup: Arc<GameSetup>,
+    ns: u64,
+    /// Aucun pas en vol avant : tout sera rejoué.
+    fresh: bool,
+}
+
+/// Ce que les règles lisent en plus pendant un pas.
+pub(crate) struct GameInput<'a> {
+    pub referee: &'a Referee,
+    pub pilot: Pilot,
+    pub late_ns: u64,
+}
+
 enum Record {
     Tick(TickInput),
+    Game(GameStart),
+    Pilot(Pilot),
+    Late(u64),
     Command(SimCommand),
     FirstEnvironment(Box<(Environment, DVec3)>),
     FirstWeather(Arc<Weather>),
@@ -186,6 +241,8 @@ pub struct Recorder {
     records: rtrb::Producer<Record>,
     checkpoints: rtrb::Producer<Checkpoint>,
     ticks: u32,
+    /// Dernier état du pilote écrit.
+    pilot: Option<Pilot>,
     /// File pleine : un journal troué ne se rejoue pas, il s'arrête donc là.
     overflow: Arc<AtomicBool>,
 }
@@ -234,6 +291,7 @@ impl Recorder {
             records,
             checkpoints,
             ticks: 0,
+            pilot: None,
             overflow,
         };
         Ok((recorder, Writer(thread)))
@@ -242,6 +300,14 @@ impl Recorder {
     /// `false` : le journal s'est arrêté ; [`Writer::finish`] dit pourquoi.
     pub fn is_healthy(&self) -> bool {
         !self.overflow.load(Relaxed) && !self.records.is_abandoned()
+    }
+
+    /// Un essai va plus vite que le temps réel : laisse le disque suivre.
+    #[cfg(test)]
+    pub(crate) fn wait_for_disk(&self) {
+        while self.records.slots() < RING / 2 && self.is_healthy() {
+            sleep(Duration::from_millis(1));
+        }
     }
 
     fn overflow(&self) {
@@ -258,6 +324,15 @@ impl Recorder {
 
     /// À appeler avant [`Sim::advance`], avec la même entrée.
     pub fn tick(&mut self, sim: &mut Sim, input: &TickInput) {
+        self.tick_in_game(sim, input, None);
+    }
+
+    pub(crate) fn tick_in_game(
+        &mut self,
+        sim: &mut Sim,
+        input: &TickInput,
+        game: Option<GameInput>,
+    ) {
         if self.ticks == 0 {
             let (env, wind) = sim.environment();
             let first = Box::new((env.clone(), wind));
@@ -271,6 +346,22 @@ impl Recorder {
                 self.overflow();
             }
             self.push(Record::Checkpoint);
+        }
+        if let Some(g) = game {
+            if self.ticks == 0 {
+                self.push(Record::Game(GameStart {
+                    setup: g.referee.setup.clone(),
+                    ns: g.referee.ns(),
+                    fresh: g.referee.is_fresh(),
+                }));
+            }
+            if self.pilot != Some(g.pilot) {
+                self.pilot = Some(g.pilot);
+                self.push(Record::Pilot(g.pilot));
+            }
+            if g.late_ns > 0 {
+                self.push(Record::Late(g.late_ns));
+            }
         }
         self.push(Record::Tick(*input));
         self.ticks += 1;
@@ -297,6 +388,12 @@ fn write_all(
             match r {
                 Record::Tick(t) => encode_tick(&mut block, &t, &mut rc),
                 Record::Command(c) => encode_command(&mut block, &c),
+                Record::Game(g) => encode_text(&mut block, GAME, &game_json(&g)),
+                Record::Pilot(p) => encode_pilot(&mut block, &p),
+                Record::Late(ns) => {
+                    block.push(LATE);
+                    block.extend(ns.to_le_bytes());
+                }
                 Record::FirstEnvironment(e) => {
                     encode_environment(&mut block, FIRST_ENVIRONMENT, &e);
                 }
@@ -389,6 +486,27 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
     }
 }
 
+fn encode_pilot(out: &mut Vec<u8>, p: &Pilot) {
+    let flags = u8::from(p.armed) | u8::from(p.assisted) << 1 | u8::from(p.switch_up) << 2;
+    out.extend([PILOT, flags, p.device as u8]);
+    out.extend(p.blocks.to_le_bytes());
+}
+
+fn read_pilot(from: &mut &[u8]) -> Option<Pilot> {
+    let [flags, device] = take(from)?;
+    Some(Pilot {
+        armed: flags & 1 != 0,
+        assisted: flags & 2 != 0,
+        switch_up: flags & 4 != 0,
+        device: match device {
+            1 => Device::Radio,
+            2 => Device::Gamepad,
+            _ => Device::Other,
+        },
+        blocks: u32::from_le_bytes(take(from)?),
+    })
+}
+
 fn encode_environment(out: &mut Vec<u8>, tag: u8, e: &(Environment, DVec3)) {
     encode_text(out, tag, &environment_json(&e.0, e.1));
 }
@@ -448,6 +566,12 @@ pub struct Replay<'a> {
     ticks: &'a [u8],
     rc: Option<[u16; 16]>,
     started: bool,
+    referee: Option<Referee>,
+    pilot: Pilot,
+    late_ns: u64,
+    /// Journal commencé en plein essai : rien à dire avant la réapparition suivante.
+    quiet: bool,
+    events: Vec<(u64, GameEvent)>,
 }
 
 impl<'a> Replay<'a> {
@@ -475,11 +599,50 @@ impl<'a> Replay<'a> {
             ticks: &[],
             rc: None,
             started: false,
+            referee: None,
+            pilot: Pilot::default(),
+            late_ns: 0,
+            quiet: false,
+            events: vec![],
         })
     }
 
     pub fn sim(&mut self) -> &mut Sim {
         &mut self.sim
+    }
+
+    /// Événements du jeu depuis le dernier appel, avec leur pas : ceux du vol, à la nanoseconde.
+    /// Un journal commencé en plein essai n'en donne qu'à partir de la réapparition suivante.
+    pub fn poll_game(&mut self) -> Vec<(u64, GameEvent)> {
+        std::mem::take(&mut self.events)
+    }
+
+    fn tell(&mut self, new: &Events) {
+        let step = self.sim.steps();
+        for e in new {
+            self.quiet &= *e != GameEvent::Respawn;
+            if !self.quiet {
+                self.events.push((step, *e));
+            }
+        }
+    }
+
+    fn apply(&mut self, c: SimCommand) {
+        let mut new = Events::new();
+        game::apply(&mut self.sim, self.referee.as_mut(), c, &mut new);
+        self.tell(&new);
+    }
+
+    fn play(&mut self, input: &TickInput) -> TickOutput {
+        let done = self.sim.advance(input);
+        let late_ns = std::mem::take(&mut self.late_ns);
+        if let Some(r) = &mut self.referee {
+            let mut new = Events::new();
+            // La réapparition demandée ici est déjà dans le journal.
+            let _ = r.step(&self.sim, &done, &self.pilot, late_ns, &mut new);
+            self.tell(&new);
+        }
+        done
     }
 
     /// Joue un pas. `None` : fin du journal, ou début d'un passage abîmé.
@@ -499,9 +662,13 @@ impl<'a> Replay<'a> {
                 self.weather().ok_or(ReplayError::OtherVersion)?;
                 continue;
             }
+            if self.ticks[0] == GAME {
+                self.game().ok_or(ReplayError::OtherVersion)?;
+                continue;
+            }
             match self.entry() {
                 None => return Ok(None),
-                Some(Some(input)) => return Ok(Some(self.sim.advance(&input))),
+                Some(Some(input)) => return Ok(Some(self.play(&input))),
                 Some(None) => {}
             }
         }
@@ -547,7 +714,16 @@ impl<'a> Replay<'a> {
     fn weather(&mut self) -> Option<()> {
         self.ticks = &self.ticks[1..];
         let w = read_weather(self.text()?)?;
-        self.sim.apply(SimCommand::Weather(w));
+        self.apply(SimCommand::Weather(w));
+        Some(())
+    }
+
+    fn game(&mut self) -> Option<()> {
+        self.ticks = &self.ticks[1..];
+        let text = self.text()?;
+        let start = read_game(text)?;
+        self.quiet = !start.fresh;
+        self.referee = Some(Referee::new(start.setup, &self.sim, start.ns).ok()?);
         Some(())
     }
 
@@ -617,9 +793,17 @@ impl<'a> Replay<'a> {
                 }
                 SimCommand::Environment(Box::new((env, wind)))
             }
+            PILOT => {
+                self.pilot = read_pilot(&mut self.ticks)?;
+                return Some(None);
+            }
+            LATE => {
+                self.late_ns = u64::from_le_bytes(take(&mut self.ticks)?);
+                return Some(None);
+            }
             _ => return None,
         };
-        self.sim.apply(command);
+        self.apply(command);
         Some(None)
     }
 }

@@ -37,6 +37,8 @@ public:
 private:
 	void ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds);
 	void FlyDemo(UDroneSimSubsystem& Sim);
+	/** Vrai si l'interrupteur doit être levé. */
+	bool PlayRestart(UDroneSimSubsystem& Sim);
 	/** Manches vers le prochain point du parcours, dans une maison ou contre le vent. */
 	void FollowRoute(const DsSeatState& State, double& Roll, double& Pitch, double& Height);
 
@@ -67,6 +69,13 @@ private:
 	double DemoGround = 0;
 	int32 SeenImpacts = 0;
 	bool bWallHit = false;
+	/** Essai -DroneTours= : tours chronométrés à finir. */
+	int32 LapsDemo = 0;
+	/** Essai -DroneRecommencer : interrupteur baissé après le choc, puis relevé dès que le drone reposé au départ est « PRÊT » ; puis le bouton « Réapparaître », interrupteur resté levé. */
+	enum class ERestart : uint8 { Fly, Down, Up, Held } Restart = ERestart::Fly;
+	double RestartTime = 0, ReadyTime = 0;
+	int32 RestartsBefore = 0;
+	bool bButton = false, bDisarmed = false, bArmedAlone = false;
 	/** Présent avec l'option -DroneLatence. */
 	TUniquePtr<FDroneLatency> Latency;
 	/** Présent avec l'option -DroneRendu. */
@@ -81,6 +90,13 @@ class ADroneOsd : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+
+private:
+	/** X et Y : part de l'image ; le texte s'aligne à gauche, au centre ou à droite selon X. */
+	void Write(const FString& Text, float X, float Y, const FColor& Color = FColor::White, float Size = 1);
+	void DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game);
+	/** Cadre autour du portique attendu, ou flèche au bord de l'image. */
+	void DrawNextGate(const DsGameState& Game);
 };
 
 /** Partie de vol : carte choisie, terrain de test, ou rien derrière les menus. */

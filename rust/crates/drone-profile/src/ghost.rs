@@ -1,12 +1,14 @@
 //! Trajectoire d'un tour, pour la rejouer en transparence.
 //!
-//! Fichier, petit-boutiste : `DSGH`, version `u32`, puis 24 octets par pose : temps depuis la
-//! ligne en µs `u32`, position `3 × f32`, attitude `4 × i16` (w, x, y, z).
+//! Fichier, petit-boutiste : `DSGH`, version `u32`, taille `u32` des conditions du vol, ces
+//! conditions en JSON, puis 24 octets par pose : temps depuis la ligne en µs `u32`, position
+//! `3 × f32`, attitude `4 × i16` (w, x, y, z). Dix minutes : 1,44 Mo.
+use crate::Conditions;
 use glam::{DQuat, DVec3, Vec3};
 
 const MAGIC: &[u8; 4] = b"DSGH";
-const VERSION: u32 = 1;
-const HEADER: usize = 8;
+const VERSION: u32 = 2;
+const HEADER: usize = 12;
 const POSE: usize = 24;
 /// 100 poses par seconde.
 const PERIOD_US: u32 = 10_000;
@@ -14,6 +16,8 @@ const PERIOD_US: u32 = 10_000;
 const JITTER_US: u32 = 10;
 /// Une heure. Au-delà, le fantôme s'arrête.
 const MAX_POSES: usize = 360_000;
+/// Fichier : une heure de poses, et de la place pour les conditions du vol. 8,7 Mo.
+pub(crate) const MAX_BYTES: usize = HEADER + (64 << 10) + POSE * MAX_POSES;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {
@@ -81,10 +85,13 @@ impl Ghost {
         ))
     }
 
-    pub(crate) fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(HEADER + POSE * self.poses.len());
+    pub(crate) fn to_bytes(&self, c: &Conditions) -> Vec<u8> {
+        let flown = serde_json::to_vec(&c.normal()).expect("texte et nombres");
+        let mut out = Vec::with_capacity(HEADER + flown.len() + POSE * self.poses.len());
         out.extend(MAGIC);
         out.extend(VERSION.to_le_bytes());
+        out.extend((flown.len() as u32).to_le_bytes());
+        out.extend(flown);
         for p in &self.poses {
             out.extend(p.us.to_le_bytes());
             out.extend(p.position.to_array().iter().flat_map(|v| v.to_le_bytes()));
@@ -93,13 +100,21 @@ impl Ghost {
         out
     }
 
-    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
+    pub(crate) fn from_bytes(bytes: &[u8], c: &Conditions) -> Result<Self, &'static str> {
         let (header, body) = bytes.split_at_checked(HEADER).ok_or("fichier trop court")?;
         if &header[..4] != MAGIC {
             return Err("ce n'est pas un fantôme");
         }
-        if header[4..] != VERSION.to_le_bytes() {
+        if header[4..8] != VERSION.to_le_bytes() {
             return Err("écrit par une autre version du jeu");
+        }
+        let size = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
+        let (flown, body) = body
+            .split_at_checked(size as usize)
+            .ok_or("fichier trop court")?;
+        let flown = serde_json::from_slice(flown).map_err(|_| "conditions illisibles")?;
+        if let Some(why) = c.refusal(&flown) {
+            return Err(why);
         }
         let (poses, rest) = body.as_chunks::<POSE>();
         if !rest.is_empty() || poses.len() > MAX_POSES {
@@ -127,14 +142,31 @@ impl Ghost {
 mod tests {
     use super::*;
 
+    fn conditions() -> Conditions {
+        Conditions {
+            map_hash: "carte".into(),
+            rules_blake3: "règles".into(),
+            params_blake3: "drone".into(),
+            physics_version: "1.0.0".into(),
+            flight: "acro".into(),
+            device: crate::RADIO.into(),
+            world: "etherfpv.base/terre".into(),
+            weather: None,
+            damage: crate::DAMAGE_OFF.into(),
+            damage_hash: None,
+        }
+    }
+
     #[test]
     fn impossible_files_are_refused() {
         let mut ghost = Ghost::default();
         for k in 0..3 {
             ghost.push(k * 10_000_000, DVec3::X, DQuat::IDENTITY);
         }
-        let good = ghost.to_bytes();
-        assert_eq!(Ghost::from_bytes(&good), Ok(ghost));
+        let c = conditions();
+        let good = ghost.to_bytes(&c);
+        assert_eq!(Ghost::from_bytes(&good, &c), Ok(ghost));
+        let first = good.len() - 3 * POSE;
         let changed = |at: usize, with: &[u8]| {
             let mut bytes = good.clone();
             bytes[at..at + with.len()].copy_from_slice(with);
@@ -144,14 +176,17 @@ mod tests {
             vec![],
             good[..good.len() - 1].to_vec(),
             changed(0, b"X"),
-            changed(4, &2u32.to_le_bytes()),
+            changed(4, &1u32.to_le_bytes()),
+            // Conditions plus longues que le fichier, puis illisibles.
+            changed(8, &u32::MAX.to_le_bytes()),
+            changed(HEADER, b"]"),
             // Position NaN, attitude nulle, temps qui recule.
-            changed(HEADER + 4, &f32::NAN.to_le_bytes()),
-            changed(HEADER + 16, &[0; 8]),
-            changed(HEADER, &u32::MAX.to_le_bytes()),
+            changed(first + 4, &f32::NAN.to_le_bytes()),
+            changed(first + 16, &[0; 8]),
+            changed(first, &u32::MAX.to_le_bytes()),
         ];
         for (n, bytes) in bad.iter().enumerate() {
-            assert!(Ghost::from_bytes(bytes).is_err(), "cas {n}");
+            assert!(Ghost::from_bytes(bytes, &c).is_err(), "cas {n}");
         }
     }
 }

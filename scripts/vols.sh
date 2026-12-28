@@ -25,6 +25,22 @@ parcours() {
   timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --allure 1 \
     --dossier "$DOSSIER/$nom" >"$DOSSIER/$nom.txt" 2>&1
 }
+# Contre-la-montre : le rejeu redonne chaque événement du jeu, à la nanoseconde. Le fantôme du
+# premier tour, relu pendant le second, est à 1 cm du vol.
+chrono() {
+  local carte="$1" t="$DOSSIER/chrono" passages tours
+  parcours chrono "$carte" --mode contre-la-montre --tours 2 --journal "$t.dsvol" \
+    --profil "$t-profil" || return 1
+  "$PROGRAMME" rejeu "$t.dsvol" --carte "$carte" >"$t-rejeu.txt" 2>&1 || { cat "$t-rejeu.txt" >>"$t.txt"; return 1; }
+  # Le vol s'arrête de lire avant la fin du journal : le rejeu peut en dire plus, jamais autre chose.
+  grep '^  jeu ' "$t.txt" >"$t.a"
+  grep '^  jeu ' "$t-rejeu.txt" | head -n "$(wc -l <"$t.a")" >"$t.b"
+  diff "$t.a" "$t.b" >>"$t.txt" || return 1
+  passages="$(grep -c ' Gate {' "$t.a")"
+  tours="$(grep -c ' Lap {' "$t.a")"
+  echo "$passages passages, $tours tours, rejeu identique" >>"$t.txt"
+  [ "$passages" = 21 ] && [ "$tours" = 2 ]
+}
 # Drone composé par l'atelier : deux vols en même temps. Son dossier de travail est
 # refusé dans un dépôt.
 atelier() {
@@ -39,9 +55,9 @@ atelier() {
 }
 declare -A PID
 atelier & PID[atelier]=$!
+chrono maps/tests/anneau-10.json & PID[chrono]=$!
 # La plongée seule : la suite passe un trou de dalle, limite connue (maps/freestyle/README.md).
 parcours tour maps/freestyle/bando-freestyle-course.json --jusqu-a p04-pied-de-tour & PID[tour]=$!
-parcours anneau maps/tests/anneau-10.json & PID[anneau]=$!
 parcours maison maps/tests/maison-controle.json --drone "$DRONES"/whoop-65-1s/physics.toml \
   --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[maison]=$!
 lancer vol vol & PID[vol]=$!

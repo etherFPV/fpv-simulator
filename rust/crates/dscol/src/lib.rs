@@ -119,6 +119,25 @@ impl Scene {
         Ok(scene)
     }
 
+    /// Rectangle qui contient tout le décor vu de dessus : plus petits x et y, puis plus grands.
+    /// `None` pour un décor vide.
+    pub fn footprint(&self) -> Option<[[f64; 2]; 2]> {
+        let placed = self.instances.iter().flat_map(|i| {
+            let mesh = &self.meshes[i.mesh as usize];
+            mesh.vertices.iter().map(move |v| i.place(v.map(f64::from)))
+        });
+        let ends = self.capsules.iter().flat_map(|c| {
+            let around =
+                |[x, y, _]: [f64; 3]| [[x - c.radius, y - c.radius], [x + c.radius, y + c.radius]];
+            c.ends.into_iter().flat_map(around)
+        });
+        placed.chain(ends).fold(None, |all, p| {
+            let [low, high] = all.unwrap_or([p; 2]);
+            let pick = |f: fn(f64, f64) -> f64, a: [f64; 2]| [f(a[0], p[0]), f(a[1], p[1])];
+            Some([pick(f64::min, low), pick(f64::max, high)])
+        })
+    }
+
     /// Contrôle valeurs, références et longueurs.
     pub fn validate(&self) -> Result<(), DscolError> {
         validate::validate(self)
@@ -128,5 +147,22 @@ impl Scene {
     /// [`Scene::validate`] et avant toute écriture ; la lecture le fait d'elle-même.
     pub fn check_cost(&self) -> Result<(), DscolError> {
         cost::check(self)
+    }
+}
+
+impl Instance {
+    /// Où tombe, vu de dessus, un point du maillage.
+    fn place(&self, v: [f64; 3]) -> [f64; 2] {
+        let ([w, x, y, z], [a, b, c]) = (self.rotation_wxyz, v);
+        // Deux premières lignes de la matrice de rotation.
+        let turned = [
+            (1.0 - 2.0 * (y * y + z * z)) * a
+                + 2.0 * (x * y - w * z) * b
+                + 2.0 * (x * z + w * y) * c,
+            2.0 * (x * y + w * z) * a
+                + (1.0 - 2.0 * (x * x + z * z)) * b
+                + 2.0 * (y * z - w * x) * c,
+        ];
+        [0, 1].map(|k| self.position[k] + self.scale * turned[k])
     }
 }

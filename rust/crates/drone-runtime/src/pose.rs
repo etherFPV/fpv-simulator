@@ -17,6 +17,8 @@ pub struct PoseSample {
     pub omega: [f64; 4],
     /// Numéro de la météo qui soufflait, 0 sans météo, et son temps en pas.
     pub weather: (u32, u64),
+    /// Temps de jeu, 0 sans mode. Ne recule jamais.
+    pub game_ns: u64,
 }
 
 impl Default for PoseSample {
@@ -28,6 +30,7 @@ impl Default for PoseSample {
             velocity: DVec3::ZERO,
             omega: [0.0; 4],
             weather: (0, 0),
+            game_ns: 0,
         }
     }
 }
@@ -54,6 +57,7 @@ pub fn interpolate(poses: &[PoseSample; HISTORY], at: f64) -> PoseSample {
         velocity: a.velocity.lerp(b.velocity, t),
         omega: std::array::from_fn(|k| a.omega[k] + t * (b.omega[k] - a.omega[k])),
         weather: a.weather,
+        game_ns: a.game_ns + (t * (b.game_ns - a.game_ns) as f64).round() as u64,
     }
 }
 
@@ -66,6 +70,7 @@ mod tests {
             step: 100 + k as u64,
             position: DVec3::X * k as f64 * 0.1,
             attitude: DQuat::from_rotation_z(k as f64 * 0.02),
+            game_ns: 5_000_000 + k as u64 * 1_000_000,
             ..PoseSample::default()
         })
     }
@@ -75,6 +80,8 @@ mod tests {
         let p = interpolate(&line(), 103.25);
         assert!((p.position.x - 0.325).abs() < 1e-12);
         assert!((p.attitude.to_scaled_axis().z - 0.065).abs() < 1e-9);
+        // Le temps affiché est celui de la pose affichée, pas le plus récent.
+        assert_eq!(p.game_ns, 8_250_000);
         assert_eq!(interpolate(&line(), 1.0).step, 100);
         assert_eq!(interpolate(&line(), 1e9).step, 107);
     }
@@ -83,6 +90,18 @@ mod tests {
     fn a_teleport_is_not_smoothed() {
         let mut p = line();
         p[7].position = DVec3::X * 50.0;
-        assert_eq!(interpolate(&p, 106.5).position.x, 50.0);
+        let shown = interpolate(&p, 106.5);
+        assert_eq!((shown.position.x, shown.game_ns), (50.0, 12_000_000));
+    }
+
+    #[test]
+    fn game_time_stands_still_in_a_pause() {
+        let paused = line().map(|p| PoseSample {
+            game_ns: 5_000_000,
+            ..p
+        });
+        for at in [100.4, 103.9, 107.0] {
+            assert_eq!(interpolate(&paused, at).game_ns, 5_000_000);
+        }
     }
 }
