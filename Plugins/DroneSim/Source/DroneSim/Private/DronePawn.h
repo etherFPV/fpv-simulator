@@ -53,6 +53,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<class ADroneGhost> Ghost;
 
+	/** Seulement pendant une leçon. */
+	UPROPERTY()
+	TObjectPtr<class ADroneLessonZone> LessonZone;
+
 	/** Portique attendu quand l'écart avec le fantôme a été noté. */
 	uint32 GhostGate = MAX_uint32;
 	int32 Frames = 0;
@@ -103,6 +107,8 @@ private:
 	void Write(const FString& Text, float X, float Y, const FColor& Color = FColor::White, float Size = 1);
 	void DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game);
 	void DrawLaps(const DsGameState& Game);
+	/** Consigne ou résultat, prochain portique et manches ; ni temps ni records. */
+	void DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game);
 	/** Dernier record écrit au journal. */
 	uint64 LoggedRecord = 0;
 	/** Dernier geste demandé, écrit au journal. */

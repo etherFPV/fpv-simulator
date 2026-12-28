@@ -3,7 +3,10 @@
 
 #include "Components/LineBatchComponent.h"
 #include "DroneGhost.h"
+#include "DronePawn.h"
 #include "DroneSimConvert.h"
+#include "DroneSimSubsystem.h"
+#include "Engine/Canvas.h"
 
 TArray<FString> DroneSim::WrapText(const FString& Text, int32 Max)
 {
@@ -62,6 +65,15 @@ TArray<FVector> DroneSim::ZoneLines(const DsLessonZone& Zone)
 			}
 		}
 	}
+	return Out;
+}
+
+TStaticArray<FVector2D, 2> DroneSim::StickPlaces(const uint16 (&Channels)[16])
+{
+	auto Part = [&](int32 i) { return FMath::Clamp((double(Channels[i]) - 1500) / 500, -1.0, 1.0); };
+	TStaticArray<FVector2D, 2> Out;
+	Out[0] = FVector2D(Part(3), Part(2));
+	Out[1] = FVector2D(Part(0), Part(1));
 	return Out;
 }
 
@@ -182,4 +194,38 @@ void ADroneLessonZone::Follow(const DsLessonZone& Zone, const FVector& Eye, doub
 		Drawn.Emplace(Ends[i], Ends[i + 1], FLinearColor(0, 0.9f, 1), 0.f, Width, SDPG_World);
 	}
 	Lines->DrawLines(Drawn);
+}
+
+void ADroneOsd::DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game)
+{
+	// Le menu de pause dit la même chose, au même endroit.
+	if (Sim.IsMenu() && Sim.IsPaused() && !Sim.IsResuming())
+	{
+		return;
+	}
+	const FString Refused = Game.lesson_refused ? Sim.GetUnrankedText(Game.lesson_refused) : FString();
+	for (const FDroneLessonLine& Line : Sim.GetLesson().Lines(Refused))
+	{
+		Write(Line.Text, 0.5f, Line.Y, Line.Color, Line.Size);
+	}
+	DrawNextGate(Game);
+	const DsSeatState& S = Sim.GetState();
+	if (!S.has_channels)
+	{
+		return;
+	}
+	// Au-dessus des lignes du bas, une manche de chaque côté, comme dans les mains.
+	const float Side = 0.14f * Canvas->ClipY, Top = 0.72f * Canvas->ClipY, Dot = 0.012f * Canvas->ClipY, Thin = FMath::Max(1.f, Canvas->ClipY / 600);
+	const TStaticArray<FVector2D, 2> Places = DroneSim::StickPlaces(S.channels);
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const float Left = i ? 0.95f * Canvas->ClipX - Side : 0.05f * Canvas->ClipX;
+		const float X = Left + Side * (0.5f + 0.5f * Places[i].X), Y = Top + Side * (0.5f - 0.5f * Places[i].Y);
+		DrawRect(FLinearColor(0.01f, 0.02f, 0.05f, 0.5f), Left, Top, Side, Side);
+		DrawRect(FLinearColor(1, 1, 1, 0.5f), Left, Top + (Side - Thin) / 2, Side, Thin);
+		DrawRect(FLinearColor(1, 1, 1, 0.5f), Left + (Side - Thin) / 2, Top, Thin, Side);
+		// Bord noir : visible aussi sur le blanc.
+		DrawRect(FLinearColor::Black, X - Dot - Thin, Y - Dot - Thin, 2 * (Dot + Thin), 2 * (Dot + Thin));
+		DrawRect(FLinearColor::White, X - Dot, Y - Dot, 2 * Dot, 2 * Dot);
+	}
 }

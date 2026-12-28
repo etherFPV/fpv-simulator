@@ -30,6 +30,9 @@ public:
 	}
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
+	virtual const TArray<FDroneUiLesson>* Lessons() override { return bLessonsRead ? &FakeLessons : nullptr; }
+	virtual void StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs) override;
+	virtual TOptional<FDroneUiTryEnd> LastTry() const override { return FakeTry; }
 	virtual void KeepControls(bool bKeep, const FString& Device) override;
 	virtual void ChooseDevice(const FString& Device) override;
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
@@ -47,6 +50,14 @@ public:
 	virtual void SetWindow(const FDroneUiWindow& In) override { FakeWindow = In; }
 	virtual void RestoreWindow(const FDroneUiWindow& In) override { FakeWindow = In.IsChosen() ? In : FakeWindow; }
 	virtual void ApplyOptions(const FDroneUiOptions& In) override { FakeOptions = In; }
+
+	TArray<FDroneUiLesson> FakeLessons;
+	bool bLessonsRead = true;
+	/** Dernière leçon demandée. */
+	FString FlownLesson;
+	TOptional<FDroneUiTryEnd> FakeTry;
+	/** Chaque leçon demandée a déjà un essai manqué, avec son conseil. */
+	bool bTries = false;
 
 	/** Une radio jamais étalonnée. */
 	FDroneUiControls FakeControls;

@@ -59,8 +59,12 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					// Les écrans des réglages ont trop de valeurs pour essayer toutes leurs combinaisons : DroneUi.Options les parcourt.
 					const bool bMore = M.Screen() >= EDroneUiScreen::Controls;
 					States.Add(Key, { Path, {}, M.Screen() == EDroneUiScreen::Home });
-					const FDroneUiModel::FRow Row = M.Rows()[M.Selected()];
-					Items.Add(FString::Printf(TEXT("%d %s %s"), (int32)M.Screen(), *Row.Label, *Row.Value));
+					// Une leçon qui charge n'a aucune ligne.
+					if (const TArray<FDroneUiModel::FRow> Rows = M.Rows(); Rows.IsValidIndex(M.Selected()))
+					{
+						const FDroneUiModel::FRow& Row = Rows[M.Selected()];
+						Items.Add(FString::Printf(TEXT("%d %s %s"), (int32)M.Screen(), *Row.Label, *Row.Value));
+					}
 					for (const EDroneUiAction Action : bMore ? TArray<EDroneUiAction>{ Back } : TArray<EDroneUiAction>{ Up, Down, Accept, Back })
 					{
 						Queue.Add_GetRef(Path).Add(Action);
@@ -77,8 +81,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Problèmes : sa première ligne.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0));
+			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Problèmes : sa première ligne. Leçons : cinq lignes.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0) + (Menu.Contains(EDroneUiEntry::Lessons) ? 5 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;

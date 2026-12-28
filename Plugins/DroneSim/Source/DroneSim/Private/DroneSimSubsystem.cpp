@@ -274,6 +274,7 @@ void UDroneSimSubsystem::Deinitialize()
 		// Elle lit encore le catalogue.
 		ReadingRecords.Wait();
 	}
+	LessonReader.Reset();
 	if (Catalog)
 	{
 		DroneSim::Api()->close_catalog(Catalog);
@@ -329,6 +330,13 @@ const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& C
 		ReadingRecords = Async(EAsyncExecution::Thread, [Choice, Read = Catalog, Folder = ProfileFolder()] { return ReadBest(Read, Folder, Choice); });
 	}
 	return nullptr;
+}
+
+const TArray<FDroneLesson>* UDroneSimSubsystem::ReadLessons()
+{
+	// Un vol qui se ferme écrit encore son dernier essai.
+	const bool bBusy = Session || (Closing.IsValid() && !Closing.IsReady());
+	return Catalog && LessonReader && !bBusy ? LessonReader->Get(*Catalog, ProfileFolder(), PlayerProfile) : nullptr;
 }
 
 void UDroneSimSubsystem::Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View)
@@ -545,6 +553,11 @@ void UDroneSimSubsystem::StopFlight()
 		});
 	Session = nullptr;
 	RecordsFor.Reset();
+	Lesson = {};
+	if (LessonReader)
+	{
+		LessonReader->Forget();
+	}
 	State = {};
 	Vehicle = {};
 	Radio = {};
@@ -793,6 +806,7 @@ void UDroneSimSubsystem::Launch()
 
 void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 {
+	Lesson.Handle(Session, Event);
 	const FString Text = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Event.text));
 	if (!Text.IsEmpty())
 	{
@@ -907,6 +921,10 @@ void UDroneSimSubsystem::Update()
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
+	if (IsLesson())
+	{
+		Lesson.Update(Session, Game, State.angle_mode != 0);
+	}
 	const TArray<FVector> Here = bHasState ? SampleWind({ DroneSim::ToUnreal(State.position_m) }) : TArray<FVector>();
 	Wind = Here.Num() ? Here[0] : FVector::ZeroVector;
 

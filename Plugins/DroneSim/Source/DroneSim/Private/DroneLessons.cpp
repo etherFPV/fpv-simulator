@@ -68,6 +68,10 @@ TArray<FDroneLesson> ReadAll(const DsCatalog& Catalog, const FString& Folder, co
 				New.Unread = UTF8_TO_TCHAR(Why);
 				break;
 			}
+			if (Why[0])
+			{
+				New.Note = UTF8_TO_TCHAR(Why);
+			}
 			(Device == DS_DEVICE_RADIO ? New.Radio : New.Gamepad) = { int32(Found.successes), int32(Found.tries), int32(Found.total), Found.done != 0 };
 		}
 	}

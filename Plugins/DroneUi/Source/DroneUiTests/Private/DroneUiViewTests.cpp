@@ -73,7 +73,7 @@ static TArray<FDroneUiCase> Cases()
 		Out.Add({ FString::Printf(TEXT("accueil-%d"), i), Path, i % 2 ? EDroneUiDevice::None : EDroneUiDevice::Radio });
 		Path.Add(Down);
 	}
-	Out.Add({ TEXT("accueil-absent"), { Down, Accept }, EDroneUiDevice::Gamepad, false, EDroneUiInput::Gamepad });
+	Out.Add({ TEXT("accueil-absent"), { Down, Down, Accept }, EDroneUiDevice::Gamepad, false, EDroneUiInput::Gamepad });
 	Path = { Accept };
 	for (int32 i = 0; i < 8; ++i)
 	{
@@ -121,6 +121,24 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("reglages"), { Down, Down, Down, Down, Accept } });
 	Out.Add({ TEXT("reglages-change"), { Down, Down, Down, Down, Accept, Down, Accept } });
 	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
+	// Les plus longs états d'une leçon : deux appareils, puis tout ce qu'un conseil peut dire.
+	const auto Tried = [](FDroneUiFakeBackend& F)
+	{
+		F.FakeLessons[0].Radio = { 1, 5, 12, false };
+		F.FakeLessons[0].Gamepad = { 2, 5, 9, false };
+		F.FakeLessons[3].Problem = TEXT("data/lessons/lecon-4.toml manque");
+	};
+	Out.Add({ TEXT("lecons"), { Down, Accept } });
+	Out.Add({ TEXT("lecons-avant"), { Down, Accept, Down } });
+	Out.Add({ TEXT("lecons-essais"), { Down, Accept }, EDroneUiDevice::Radio, false, Radio, Tried });
+	Out.Add({ TEXT("lecons-refusee"), { Down, Accept, Down, Down, Down }, EDroneUiDevice::Radio, false, Radio, Tried });
+	Out.Add({ TEXT("lecons-lecture"), { Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bLessonsRead = false; } });
+	Out.Add({ TEXT("lecons-chargement"), { Down, Accept, Accept } });
+	Out.Add({ TEXT("lecons-pause"), { Down, Accept, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
+	Out.Add({ TEXT("lecons-conseil"), { Down, Accept, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F)
+		{
+			F.bFlies = F.bAskPause = F.bTries = true;
+		} });
 	// Les gestes d'une radio sont pour l'étalonnage : ces écrans se parcourent au clavier.
 	const auto Keys = EDroneUiInput::Keyboard;
 	const TArray<EDroneUiAction> Settings = { Down, Down, Down, Down, Accept, Down, Down };

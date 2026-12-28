@@ -1,28 +1,31 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
-#include "DroneUiSimLessons.h"
+#include "DroneUiPrefs.h"
+#include "DroneUiSimBackend.h"
 
 static FDroneUiTries ForUi(const FDroneLessonProgress& In)
 {
 	return { In.Successes, In.Seen, In.Total, In.bDone };
 }
 
-const TArray<FDroneUiLesson>* FDroneUiSimLessons::Lessons()
+const TArray<FDroneUiLesson>* FDroneUiSimBackend::Lessons()
 {
 	const TArray<FDroneLesson>* Found = Sim.ReadLessons();
 	if (!Found)
 	{
 		return nullptr;
 	}
-	Shown.Reset();
-	Choices.Reset();
+	SimLessons.Reset();
 	for (const FDroneLesson& One : *Found)
 	{
-		FDroneUiLesson& New = Shown.AddDefaulted_GetRef();
+		FDroneUiLesson& New = SimLessons.AddDefaulted_GetRef();
 		New.Id = One.Id;
 		New.Name = One.TitleFr;
 		New.NameEn = One.TitleEn;
 		New.Goal = One.GoalFr;
 		New.GoalEn = One.GoalEn;
+		New.Map = One.Map;
+		New.Drone = One.Drone;
+		New.Weather = One.Weather;
 		New.Requires = One.Requires;
 		New.Flight = One.Flight == EDroneLessonFlight::Angle ? EDroneUiFlight::Angle : One.Flight == EDroneLessonFlight::Acro ? EDroneUiFlight::Acro : EDroneUiFlight::Any;
 		New.Needed = One.Needed;
@@ -31,27 +34,19 @@ const TArray<FDroneUiLesson>* FDroneUiSimLessons::Lessons()
 		New.Gamepad = ForUi(One.Gamepad);
 		New.Problem = One.Problem;
 		New.Unread = One.Unread;
-		FDroneFlightChoice Choice;
-		Choice.Drone = One.Drone;
-		Choice.Map = One.Map;
-		Choice.Weather = One.Weather;
-		Choice.Mode = One.Id;
-		// Les règles refusent tout essai avec des dégâts.
-		Choice.Damage = 0;
-		Choices.Add(One.Id, Choice);
+		New.Note = One.Note;
 	}
-	return &Shown;
+	return &SimLessons;
 }
 
-void FDroneUiSimLessons::Fly(const FDroneUiLesson& Lesson)
+void FDroneUiSimBackend::StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs)
 {
-	if (const FDroneFlightChoice* Choice = Choices.Find(Lesson.Id))
-	{
-		StartFlight(*Choice);
-	}
+	Sim.SetOptions(ForFlight(Prefs));
+	// Sans dégâts : les règles refusent sinon tout essai. Ni fantôme, ni ambiance au choix.
+	Sim.Fly({ Lesson.Drone, Lesson.Map, Lesson.Weather, Lesson.Id, 0 }, { {}, {}, Prefs.bManga });
 }
 
-TOptional<FDroneUiTryEnd> FDroneUiSimLessons::LastTry() const
+TOptional<FDroneUiTryEnd> FDroneUiSimBackend::LastTry() const
 {
 	const FDroneLessonEnd* End = Sim.GetLessonEnd();
 	if (!End)

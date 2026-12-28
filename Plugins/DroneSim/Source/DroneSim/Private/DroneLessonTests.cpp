@@ -33,6 +33,23 @@ bool FDroneSimLessonZoneTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLessonSticksTest, "DroneSim.Lecon.Manches",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Mode 2 : gaz et lacet à gauche, tangage et roulis à droite. */
+bool FDroneSimLessonSticksTest::RunTest(const FString&)
+{
+	uint16 Channels[16] = { 2000, 1250, 1000, 1500 };
+	TStaticArray<FVector2D, 2> Places = DroneSim::StickPlaces(Channels);
+	TestTrue(TEXT("gaz en bas, lacet au centre"), Places[0].Equals(FVector2D(0, -1)));
+	TestTrue(TEXT("roulis à droite, tangage vers soi"), Places[1].Equals(FVector2D(1, -0.5)));
+	Channels[2] = 2100;
+	Channels[3] = 1000;
+	Places = DroneSim::StickPlaces(Channels);
+	TestTrue(TEXT("jamais hors du cadre"), Places[0].Equals(FVector2D(-1, 1)));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLessonTextTest, "DroneSim.Lecon.Textes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

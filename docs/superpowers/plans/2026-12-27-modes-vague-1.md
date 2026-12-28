@@ -418,17 +418,17 @@ Fichiers : `DroneUi` (modèle, vue, faux, liaison, textes), `DroneSim` (OSD, bul
 - [ ] `DroneUi` : liste, leçon terminée, leçon refusée par le catalogue, français et anglais, jour et nuit ; captures regardées.
 - [ ] `essai-lecon` : leçon 2 par les voies d'essai : consigne, réussite, réapparition par interrupteur, second essai ; puis gaz agités : échec et conseil des gaz. Échoue si le conseil vient du C++.
 - [ ] Tous les essais de `scripts/unreal.sh`, puis `scripts/verifier.sh complet`. **Relecture 4, fusion. Fin de la vague 1.**
-**État : écrit, jamais compilé dans Unreal.** Fichiers neufs seulement, prévus pour les menus et la course une fois fusionnés :
-`DroneSim` : `DroneLessons` (lecture hors du thread du jeu), `DroneLessonFlight` (consigne, conseil, zone en traits), `DroneLessonTests`. `DroneUi` : `DroneUiLessons` (écrans sans affichage), `SDroneUiLessons` (dessin, clavier, souris, manette), `DroneUiSimLessons` (liaison), `DroneUiLessonsTests`, `Resources/Textes/Lecons/{fr,en}.json`.
+**État : raccordé aux menus et au vol, jamais compilé dans Unreal.** Branche `lecons-menu`.
+`DroneSim` : `DroneLessons` (lecture hors du thread du jeu), `DroneLessonFlight` (consigne, conseil, zone, manches), `DroneLessonTests`. `DroneUi` : `DroneUiLesson.h` (données), `DroneUiLessons` (écrans sans affichage), `DroneUiSimLessons` (liaison), `DroneUiLessonsTests`.
 
-Choix : à la fin d'un essai, les manches restent au drone et l'écran montre le résultat ; « Recommencer » est l'interrupteur, ou la première ligne de la pause (Options), avant « Leçon suivante ». Radio et manette : deux états, jamais additionnés.
+Choix : à la fin d'un essai, les manches restent au drone et l'écran montre le résultat ; « Recommencer » est l'interrupteur, ou la première ligne de la pause (Options), avant « Leçon suivante ». Radio et manette : deux comptes, jamais additionnés.
+- Les leçons sont des écrans de `FDroneUiModel` : même décor, même aide, mêmes thèmes ; la fenêtre à part est retirée.
+- Accueil, « Leçons » : liste et ordre conseillé ; en bas, essais par appareil ou conseil d'ordre, limites du simulateur, et « Ce n'est pas encore un drone d'école ». Sans appareil, le départ est refusé et la raison dite.
+- En vol : consigne ou résultat, zone, prochain portique, manches en mode 2 ; ni temps ni records ; caché sous le menu de pause.
 
-Raccords à faire dans les fichiers existants :
-- [ ] `UDroneSimSubsystem` : hériter de `IDroneSimLessons`, avec un `FDroneLessonReader` détruit avant le catalogue et `Forget()` quand le vol est fermé ; ne pas lire pendant `Closing`. Un `FDroneLessonFlight` par vol : `Handle` pour chaque événement, `Update` après `get_game_state` si `kind == DS_MODE_LESSON`.
-- [ ] `ADroneOsd::DrawHUD` : pour `DS_MODE_LESSON`, ni chronomètre ni records ; dessiner `Lines()` et `DrawNextGate`. `GetUnrankedText(lesson_refused)` donne le texte d'un refus.
-- [ ] `ADronePawn` : `ADroneLessonZone::Follow` à chaque image, à côté du fantôme.
-- [ ] `FDroneUiSimBackend` : `EDroneUiEntry::Lessons` dans `Entries()`, et un départ avec un `FDroneFlightChoice` donné. `FDroneUiModule` : ouvrir `SDroneUiLessons` depuis l'accueil, textes des menus ajoutés à ceux des leçons, `ShareInput` vers l'écran ouvert.
-- [ ] Reste de cette tâche : manches à l'écran, trace du vol après l'essai, consigne en anglais pendant le vol (tout l'écran de vol est encore en français).
+Reste :
+- [ ] Compiler et essayer dans Unreal ; captures regardées, jour et nuit.
+- [ ] Trace du vol après l'essai ; consigne en anglais pendant le vol (tout l'écran de vol est encore en français).
 
 ## Fin de vague
 - [ ] `scripts/productivite.sh` ; conception corrigée selon le tableau « Contradictions relevées » ; registre et `suite-des-travaux.md` à jour.

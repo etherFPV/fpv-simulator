@@ -22,6 +22,8 @@ namespace DroneSim
 TArray<FString> WrapText(const FString& Text, int32 Max);
 /** Traits de la zone, en cm, repère d'Unreal : deux bouts par trait. Vide si l'étape n'en a pas. */
 TArray<FVector> ZoneLines(const DsLessonZone& Zone);
+/** Manches de gauche puis de droite en mode 2, de -1 à 1, droite et haut positifs. `Channels` : en µs, ordre AETR. */
+TStaticArray<FVector2D, 2> StickPlaces(const uint16 (&Channels)[16]);
 }
 
 /** Leçon en cours : étape, zone et fin d'essai, lues dans le simulateur. */
