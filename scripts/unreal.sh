@@ -82,11 +82,11 @@ LIMITE=()
 # Un seul essai ou une seule compilation à la fois, toutes copies réunies : `essai-menus` crée une
 # manette virtuelle, qui prendrait les commandes d'un autre vol automatique.
 case "${1:-}" in
-  compiler | essai* | rendu* | latence)
+  compiler | essai* | rendu* | latence | script)
     if [ -z "${UNREAL_SEUL:-}" ]; then
       # Essais dans un écran virtuel. `rendu` et `latence` mesurent le vrai affichage : écran branché exigé.
       ECRAN=()
-      case "$1" in essai*) ECRAN=("$RACINE/scripts/ecran-virtuel.sh") ;; esac
+      case "$1" in essai* | script) ECRAN=("$RACINE/scripts/ecran-virtuel.sh") ;; esac
       # -o : les programmes lancés n'héritent pas du verrou. Code 3 : rien n'a été lancé.
       UNREAL_SEUL=1 exec flock -o -w 1200 -E 3 \
         "$(git -C "$RACINE" rev-parse --path-format=absolute --git-common-dir)/unreal.verrou" "${ECRAN[@]}" "$RACINE/scripts/unreal.sh" "$@"
@@ -113,7 +113,7 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Son Meteo Ambiance Chrono Fantome OsdChoix OsdAlerte OsdTaille; do
+    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Arbres Lisiere Bois Son Meteo Ambiance Chrono Fantome OsdChoix OsdAlerte OsdTaille; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
@@ -410,10 +410,12 @@ case "${1:-}" in
     vols="$(grep -aoE 'Carte générée [^ ]+|DRONESIM_DRONE choix=[^ ]+' "$J/Vols.txt" | awk '{ print $NF }' | paste -sd ' ')"
     [ "$vols" = "etherfpv.base/bando choix=etherfpv.base/reference-5inch-6s etherfpv.base/piece choix=etherfpv.base/whoop-65-1s" ] ||
       { echo "ÉCHEC : vols inattendus : $vols" >&2; exit 1; }
-    # Même météo pour les deux vols : du vent dehors, aucun dans la maison.
-    meteos="$(grep -aoE 'DRONESIM_METEO .*' "$J/Vols.txt" | sed -E 's/.*choix=([^ ]+).*(abri=[0-9]).*/\1 \2/' | paste -sd ' ')"
-    [ "$meteos" = "etherfpv.base/venteux abri=0 etherfpv.base/venteux abri=1" ] ||
+    # Même météo pour les deux vols : du vent dehors, aucun sur le drone dans la maison.
+    meteos="$(grep -aoE 'DRONESIM_METEO .*' "$J/Vols.txt" | sed -E 's/.*choix=([^ ]+).*(murs=[0-9]).*/\1 \2/' | paste -sd ' ')"
+    [ "$meteos" = "etherfpv.base/venteux murs=1 etherfpv.base/venteux murs=1" ] ||
       { echo "ÉCHEC : météos inattendues : $meteos" >&2; exit 1; }
+    vents="$(grep -aoE 'DRONESIM_VENT drone=[0-9.]+' "$J/Vols.txt" | sed 's/.*=//' | paste -sd ' ')"
+    [[ "$vents" =~ ^[0-9.]+\ 0\.0$ && "$vents" != 0.0* ]] || { echo "ÉCHEC : vent sur le drone, dehors puis dans la maison : $vents" >&2; exit 1; }
     modes="$(grep -aoE 'DRONESIM_MODE choix=[^ ]+' "$J/Vols.txt" | sed 's/.*=//' | paste -sd ' ')"
     [ "$modes" = "etherfpv.base/vol-libre etherfpv.base/contre-la-montre" ] || { echo "ÉCHEC : modes inattendus : $modes" >&2; exit 1; }
     grep -q 'mode = "time_trial"' "$REGLAGES" && grep -q 'weather = "etherfpv.base/venteux"' "$REGLAGES" && grep -q 'map = "etherfpv.base/piece"' "$REGLAGES" && grep -q 'theme = "night"' "$REGLAGES" || { echo "ÉCHEC : choix non gardés, voir $REGLAGES" >&2; exit 1; }

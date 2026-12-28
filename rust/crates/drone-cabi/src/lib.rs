@@ -366,6 +366,18 @@ pub struct DsApi {
     /// Zone de l'étape en cours, ou de la première avant le décollage. Mêmes erreurs que
     /// `get_game_text`.
     pub get_lesson_zone: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsLessonZone) -> i32,
+    /// Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
+    /// avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
+    /// carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
+    /// `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
+    /// arrête. Attend le disque.
+    pub add_opponent: unsafe extern "C" fn(
+        s: *mut DsSession,
+        c: *const DsCatalog,
+        opponent: *const DsOpponent,
+    ) -> i32,
+    /// `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
+    pub get_race: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32,
     /// Vitesse que Betaflight demande manche à fond, en °/s, limite comprise : roulis, tangage,
     /// lacet.
     pub tuning_full_stick: unsafe extern "C" fn(t: *const DsTuning, out: *mut [f64; 3]) -> i32,
@@ -392,18 +404,6 @@ pub struct DsApi {
     /// Identifiant de la carte chargée, à noter avec chaque record : `outlook` s'en sert. Aucun
     /// effet sur le vol. Facultatif, après `load_map` et avant `start`.
     pub note_map: unsafe extern "C" fn(s: *mut DsSession, id: *const c_char) -> i32,
-    /// Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
-    /// avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
-    /// carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
-    /// `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
-    /// arrête. Attend le disque.
-    pub add_opponent: unsafe extern "C" fn(
-        s: *mut DsSession,
-        c: *const DsCatalog,
-        opponent: *const DsOpponent,
-    ) -> i32,
-    /// `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
-    pub get_race: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -479,12 +479,12 @@ static API: DsApi = DsApi {
     progress_get,
     get_game_text,
     get_lesson_zone,
+    add_opponent,
+    get_race,
     tuning_full_stick,
     save_file,
     outlook,
     note_map,
-    add_opponent,
-    get_race,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version

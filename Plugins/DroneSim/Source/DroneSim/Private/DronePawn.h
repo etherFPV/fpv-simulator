@@ -108,8 +108,8 @@ private:
 	/** X et Y : part de l'image ; le texte s'aligne à gauche, au centre ou à droite selon X. */
 	void Write(const FString& Text, float X, float Y, const FColor& Color = FColor::White, float Size = 1);
 	void DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game);
-	void DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race);
 	void DrawLaps(const DsGameState& Game);
+	void DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race);
 	/** Dernier record écrit au journal. */
 	uint64 LoggedRecord = 0;
 	/** Dernier geste demandé, écrit au journal. */

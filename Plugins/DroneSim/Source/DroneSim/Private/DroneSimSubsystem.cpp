@@ -423,6 +423,7 @@ EDroneFlightStep UDroneSimSubsystem::Advance()
 	else if (Step == EDroneFlightStep::Starting && IsFlying())
 	{
 		Step = EDroneFlightStep::Flying;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_VENT drone=%.1f"), Wind.Size());
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CHARGEMENT image_figee_ms=%.0f"), 1000 * LongestFreeze);
 	}
 	return Step;
@@ -742,7 +743,9 @@ bool UDroneSimSubsystem::ReadWind()
 		return true;
 	}
 	bWallWind = Weather.obstacles == DS_OBSTACLES_FELT;
-	WeatherText = DroneSim::WindText(Weather);
+	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
+	// Le vent annoncé est celui du dehors : les murs d'une maison l'arrêtent.
+	WeatherText = (bWallWind && Map && Map->IsIndoors() ? TEXT("Dehors. ") : TEXT("")) + DroneSim::WindText(Weather);
 	bTurbulent = Weather.gust_mps > 0 && Weather.turbulence > 0;
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f murs=%d"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter, bWallWind);
 	return true;

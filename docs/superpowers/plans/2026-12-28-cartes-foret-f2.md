@@ -19,6 +19,11 @@ Conception : `2026-12-27-carte-poursuite-foret-design.md`, sections 5 et 7. Suit
 - [Calculé] 400 frênes, tous de près : 8 millions de triangles ; tous au loin : 1 million. Les niveaux de détail et l'image plate ne sont donc pas une option.
 - Ses unités ne sont pas des mètres : un frêne moyen a 80 de haut pour 2 de rayon. À 0,35 m de rayon, il fait 14 m [Calculé].
 
+- [Mesuré, 28/12/2026] Maquette, 431 arbres, 1080p, 3 vols de 60 s par cas. Carte graphique au 99e centile : 8,8 ms sans ombre du feuillage, 20 ms avec ombres à 40 m, dont 10,9 ms de calcul des ombres. Image au 99e centile : 26 à 32 ms et 63 à 81 ms. Limite non tenue dans les deux cas : sans ombre, 5 % des images attendent sans que la carte graphique travaille plus, cause inconnue. **Chiffres faussés** : au loin, les feuilles portaient la matière de l'écorce, opaque et moins chère. À refaire dans le jeu.
+- [Mesuré] À 7 m, le bois d'un arbre fait 25 cm de rayon, 18 pour le tremble, contre 35 pour le tronc de la carte : arbre relevé de 2 à 2,5 m, tremble épaissi.
+- [Mesuré, 28/12/2026] **Dans le jeu**, commit 70479c8, boucle du club, 1080p, sans synchronisation d'écran, machine calme, trois vols de 60 s par cas. Image au 99e centile, pire des trois vols : troncs seuls 7,5 ms ; arbres 11,9 ; ombre simple en plus 11,2 ; lisière en plus 14,1 ; horizon et seconde ceinture en plus 15,6. Limite de 16,6 ms tenue. Caméra sur le tracé : ni drone, ni affichage de vol, ni météo, ni Betaflight. Des images isolées à 25 à 37 ms (une à 61) existent même avec les troncs seuls, cause inconnue.
+- [Mesuré] Pose de la carte au chargement : 60 à 94 ms selon la charge de la machine, dont 14 à 25 pour les arbres et 7 à 12 pour la lisière.
+
 ## Choix
 | Choix | Raison | Si c'est faux |
 |---|---|---|
@@ -30,11 +35,14 @@ Conception : `2026-12-27-carte-poursuite-foret-design.md`, sections 5 et 7. Suit
 
 ## Tâches
 - [ ] **Essai de cadence**, dans la maquette, hors du jeu : la boucle du club et ses 430 arbres, 1080p, sans VSync ni Lumen, vol de 60 s sur la ligne, machine calme. Cas : troncs seuls, arbres sans ombre des feuilles, arbres avec ombres proches.
+- [x] Mesure dans le jeu, ligne `DRONESIM_RENDU` : troncs seuls, arbres, arbres avec l'ombre d'une forme simple (700 à 1 150 triangles), puis lisière en plus. Trois vols par cas, machine calme.
 - [ ] Si p99 > 16,6 ms, réduire dans l'ordre de la conception : ombres du feuillage, feuilles, fougères, distance de vue. Noter chaque mesure, même mauvaise.
-- [ ] Image plate au loin, et passage sans saut visible entre niveaux.
-- [ ] Fabrication reproductible : commit figé, graines notées, empreinte des fichiers ; notice MIT et écorces dans les crédits.
-- [ ] Sol de forêt et brume légère, avec le sol prolongé jusqu'à l'horizon (décision 50).
-- [ ] Vue dans le jeu : `Plugins/`, quand simu-dev le rend. Le contrôle ne voit pas le feuillage : dire « feuillage non pris en compte » tant qu'il cache la vue sans être compté.
+- [x] Image plate au loin : lisière autour de la carte, deux plans croisés par arbre (`scripts/lisiere.py`), jusqu'à 45 m du bois, 120 m avec l'horizon.
+- [ ] Passage entre niveaux de détail sans saut visible : à regarder en vol.
+- [x] Fabrication reproductible (`scripts/arbres.sh`) : versions et empreintes figées, rejouée à l'identique ; notice MIT livrée. L'écorce est la nôtre, celle d'ez-tree ne sert pas.
+- [x] Sol de forêt, déduit des troncs (décision 61).
+- [ ] Brume légère, et sol prolongé jusqu'à l'horizon (décision 50) éteint par défaut : 1 ms de marge seulement (décision 76). À revoir avec une mesure du jeu complet.
+- [x] Vue dans le jeu : un arbre par tronc, réglage `DroneSim.Arbres`. Feuillage non pris en compte par le contrôle : écrit dans la fiche du générateur.
 - [ ] Aspect manga : mêmes arbres, aplats et contours.
 - [ ] `undergrowth` : fougères de 15 cm au plus, sans collision.
 - [ ] Image et vol dans le jeu ; `scripts/verifier.sh complet` ; demande en brouillon.

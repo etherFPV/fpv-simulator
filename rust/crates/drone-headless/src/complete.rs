@@ -2,7 +2,6 @@
 use crate::scenario::{Full, Settled};
 use crate::{Options, params, start_flat};
 use drone_params::{DroneParams, Table};
-use drone_pilot::hover;
 use serde_json::Value;
 
 /// Rend le code de sortie.
@@ -19,7 +18,8 @@ pub fn run(o: Options) -> Result<u8, String> {
             let mut f = start_flat(o, p)?;
             f.hover();
             if f.failures == 0 {
-                let command = hover::command(f.mean_throttle());
+                let stick = f.mean_throttle();
+                let command = f.range.command(stick);
                 let early_mah = f.last().used_mah;
                 f.rates(0.05);
                 let settled = f.settled(LEAST_USED * expected.capacity_mah);

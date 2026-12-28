@@ -957,12 +957,12 @@ FString FDroneUiModel::Effect() const
 			return Out;
 		}
 		Out += Texts.Get(TEXT("effet.meteo.non_calee"));
-		const FDroneUiVerdict::EWalls Seen = Judge().Walls;
-		if (const TCHAR* Wall = Walls[(int32)Seen])
+		const FDroneUiVerdict::EWalls Blown = Judge().Walls;
+		if (const TCHAR* Wall = Walls[(int32)Blown])
 		{
 			Out += Texts.Get(Wall);
 		}
-		return Seen == FDroneUiVerdict::EWalls::Felt ? Out + Texts.Get(TEXT("effet.meteo.murs.limite")) : Out;
+		return Blown == FDroneUiVerdict::EWalls::Felt ? Out + Texts.Get(TEXT("effet.meteo.murs.limite")) : Out;
 	}
 	case EDroneUiRow::Look:
 		return Texts.Get(Weather().bOwnSky ? TEXT("effet.ambiance.meteo") : TEXT("effet.ambiance"));

@@ -8,6 +8,8 @@
 //! vent trop fort au ras des toits et le long des côtés ; dans une fenêtre, moyenne sur toute la
 //! case, donc jet trop faible ; près d'une arête, vent étalé sur une case, plus que le réel.
 //! Le feuillage est ignoré : seuls les troncs freinent.
+//! Des bâtiments voisins peuvent être soudés en un seul selon la place de la grille : dans « Bando
+//! freestyle », vent jusqu'à trois fois trop fort sous les plafonds par 240°, contre un calcul fin.
 use crate::field::spread;
 use crate::forest::{Forest, Trunk};
 use crate::grid::{Building, Grid, Triangle, Wall, bounds, triangles};

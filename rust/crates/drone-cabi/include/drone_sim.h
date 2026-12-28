@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 22
+#define DS_API_VERSION 21
 
 #define DS_OK 0
 
@@ -302,7 +302,7 @@
  Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
  `DS_RACE_*` ci-dessous ; `text` : à montrer.
  */
-#define DS_EVENT_RACE 17
+#define DS_EVENT_RACE 18
 
 #define DS_RACE_SIGNAL 0
 
@@ -1685,20 +1685,6 @@ typedef struct DsLessonZone {
 } DsLessonZone;
 
 /*
- Ce que donneront des choix de vol, dit avant de voler.
- */
-typedef struct DsOutlook {
-  /*
-   `DS_OBSTACLES_FELT` ou `DS_OBSTACLES_IGNORED` : le vent suivra-t-il les murs et les arbres ?
-   */
-  uint32_t obstacles;
-  /*
-   1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
-   */
-  uint32_t other_map;
-} DsOutlook;
-
-/*
  Un adversaire, avec le drone du joueur. Textes copiés par `add_opponent`.
  */
 typedef struct DsOpponent {
@@ -1800,6 +1786,20 @@ typedef struct DsRace {
    */
   struct DsRaceSeat seats[DS_MAX_RACE_SEATS];
 } DsRace;
+
+/*
+ Ce que donneront des choix de vol, dit avant de voler.
+ */
+typedef struct DsOutlook {
+  /*
+   `DS_OBSTACLES_FELT` ou `DS_OBSTACLES_IGNORED` : le vent suivra-t-il les murs et les arbres ?
+   */
+  uint32_t obstacles;
+  /*
+   1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
+   */
+  uint32_t other_map;
+} DsOutlook;
 
 /*
  Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
@@ -2182,6 +2182,20 @@ typedef struct DsApi {
    */
   int32_t (*get_lesson_zone)(struct DsSession *s, struct DsLessonZone *out);
   /*
+   Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
+   avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
+   carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
+   `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
+   arrête. Attend le disque.
+   */
+  int32_t (*add_opponent)(struct DsSession *s,
+                          const struct DsCatalog *c,
+                          const struct DsOpponent *opponent);
+  /*
+   `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
+   */
+  int32_t (*get_race)(struct DsSession *s, double delay_s, struct DsRace *out);
+  /*
    Vitesse que Betaflight demande manche à fond, en °/s, limite comprise : roulis, tangage,
    lacet.
    */
@@ -2211,20 +2225,6 @@ typedef struct DsApi {
    effet sur le vol. Facultatif, après `load_map` et avant `start`.
    */
   int32_t (*note_map)(struct DsSession *s, const char *id);
-  /*
-   Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
-   avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
-   carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
-   `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
-   arrête. Attend le disque.
-   */
-  int32_t (*add_opponent)(struct DsSession *s,
-                          const struct DsCatalog *c,
-                          const struct DsOpponent *opponent);
-  /*
-   `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
-   */
-  int32_t (*get_race)(struct DsSession *s, double delay_s, struct DsRace *out);
 } DsApi;
 
 #ifdef __cplusplus
