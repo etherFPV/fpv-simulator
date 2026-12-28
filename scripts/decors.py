@@ -73,11 +73,26 @@ def une_fois(produits, sources, faire, *reglages):
     if journal.get(cle) == voulue and all(actifs.does_asset_exist(f"{DOSSIER}/{p}") for p in produits):
         return
     unreal.log(f"DRONESIM_IMPORT {cle}")
+
+    def noter():
+        with open(JOURNAL + ".part", "w", encoding="utf-8") as f:
+            json.dump(journal, f, indent=1, sort_keys=True)
+        os.replace(JOURNAL + ".part", JOURNAL)
+
+    def dates():
+        fichiers = [os.path.join(os.path.dirname(JOURNAL), p + ".uasset") for p in produits]
+        return {f: os.stat(f).st_mtime_ns if os.path.exists(f) else None for f in fichiers}
+
+    # Oublié avant, noté après : un import arrêté en route ou raté sera refait.
+    journal.pop(cle, None)
+    noter()
+    avant = dates()
     faire(*reglages)
-    # Écrit après chaque import réussi : un arrêt en route ne fait refaire que la suite.
-    with open(JOURNAL + ".part", "w", encoding="utf-8") as f:
-        json.dump({**journal, cle: voulue}, f, indent=1, sort_keys=True)
-    os.replace(JOURNAL + ".part", JOURNAL)
+    rates = [f for f, date in dates().items() if date in (None, avant[f])]
+    if rates:
+        raise RuntimeError(f"{cle} : rien de neuf dans {rates}")
+    journal[cle] = voulue
+    noter()
 
 
 def image_importee(nom, sorte):
@@ -113,6 +128,9 @@ def importer(fichier, dossier, nom=None):
         tache.destination_name = nom
     tache.automated = tache.replace_existing = tache.save = True
     outils.import_asset_tasks([tache])
+    # Unreal ne lève pas d'erreur, et un ancien décor de même nom ferait croire à une réussite.
+    if not tache.get_editor_property("imported_object_paths"):
+        raise RuntimeError(f"import raté : {fichier}")
 
 
 def regler(image, sorte, vert_inverse=False):
@@ -660,6 +678,11 @@ actifs.delete_directory(f"{DOSSIER}/Import")
 # Un seul modèle avec Nanite coûte des millisecondes d'ombres, même dans une scène presque vide.
 for chemin in actifs.list_assets(DOSSIER):
     forme = unreal.load_asset(chemin)
+    # Un décor sauté garde les matières refaites sous le même nom.
+    if isinstance(forme, unreal.StaticMesh) and any(m.material_interface is None for m in forme.static_materials):
+        raise RuntimeError(f"matière perdue : {chemin}")
+    if isinstance(forme, unreal.MaterialInstanceConstant) and forme.get_editor_property("parent") is None:
+        raise RuntimeError(f"matière sans modèle : {chemin}")
     if isinstance(forme, unreal.StaticMesh) and forme.get_editor_property("nanite_settings").get_editor_property("enabled"):
         raise RuntimeError(f"Nanite actif : {chemin}")
 unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", "SousBoisLoin", *OBJETS, *CIELS, *ARBRES, "Pluie", "Gouttes", "Portique", "Manga"]))

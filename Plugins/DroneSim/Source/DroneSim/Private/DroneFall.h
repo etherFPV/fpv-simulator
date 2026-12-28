@@ -81,5 +81,5 @@ private:
 namespace DroneSim
 {
 /** « Pluie supposée : 5 mm/h. La pluie ne change pas le vol » ; vide par temps sec. */
-FString FallText(const DsWeather& Weather);
+FString FallText(const DsWeather& Weather, bool bEnglish);
 }

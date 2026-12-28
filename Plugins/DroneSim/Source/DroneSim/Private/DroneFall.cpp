@@ -58,13 +58,18 @@ UMaterialInstanceDynamic* Material(const TCHAR* Path, UObject& Owner)
 }
 }
 
-FString DroneSim::FallText(const DsWeather& Weather)
+FString DroneSim::FallText(const DsWeather& Weather, bool bEnglish)
 {
 	if (Weather.precipitation == DS_PRECIPITATION_NONE)
 	{
 		return FString();
 	}
 	const bool bSnow = Weather.precipitation == DS_PRECIPITATION_SNOW;
+	if (bEnglish)
+	{
+		const TCHAR* Name = bSnow ? TEXT("Snow") : TEXT("Rain");
+		return FString::Printf(TEXT("%s (assumed): %.0f mm/h. %s does not change the flight"), Name, Weather.precipitation_mm_h, Name);
+	}
 	return FString::Printf(TEXT("%s : %.0f mm/h. %s ne change pas le vol"), bSnow ? TEXT("Neige supposée") : TEXT("Pluie supposée"), Weather.precipitation_mm_h, bSnow ? TEXT("La neige") : TEXT("La pluie"));
 }
 

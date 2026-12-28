@@ -767,8 +767,9 @@ bool FDroneSimFallTest::RunTest(const FString&)
 	Rain.precipitation_mm_h = 20;
 	Snow.precipitation = DS_PRECIPITATION_SNOW;
 	Snow.precipitation_mm_h = 1;
-	TestEqual(TEXT("dit au pilote"), DroneSim::FallText(Rain), FString(TEXT("Pluie supposée : 20 mm/h. La pluie ne change pas le vol")));
-	TestTrue(TEXT("rien par temps sec"), DroneSim::FallText(Dry).IsEmpty());
+	TestEqual(TEXT("dit au pilote"), DroneSim::FallText(Rain, false), FString(TEXT("Pluie supposée : 20 mm/h. La pluie ne change pas le vol")));
+	TestEqual(TEXT("et en anglais"), DroneSim::FallText(Snow, true), FString(TEXT("Snow (assumed): 1 mm/h. Snow does not change the flight")));
+	TestTrue(TEXT("rien par temps sec"), DroneSim::FallText(Dry, false).IsEmpty());
 	FDroneFallField Drops, Flakes;
 	Drops.Start(Rain);
 	Flakes.Start(Snow);
