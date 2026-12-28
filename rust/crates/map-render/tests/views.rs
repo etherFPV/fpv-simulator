@@ -207,3 +207,29 @@ fn a_section_shows_walls_whatever_their_foot() {
     assert!(above > 50, "{above}");
     assert_eq!([dark(0.0), dark(-0.5)], [above; 2]);
 }
+
+#[test]
+fn a_section_fills_crossed_walls() {
+    // La croix entière est la réunion de ses deux bras.
+    let dark = |arms: &[(&str, f64)]| {
+        let (d, b, c) = ring(|m| {
+            m["layers"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "id": "fil", "gen": "cable.span",
+                "params": { "points": [[5, 5, 1], [6, 5, 1]], "poles": false } }));
+            let arm = |(id, yaw): &(&str, f64)| {
+                json!({ "id": id, "op": "add", "target": format!("fil/{id}"),
+                    "offset_m": [4, 1, -1.5], "size_m": [10, 1, 6], "yaw_deg": yaw })
+            };
+            m["overrides"] = arms.iter().map(arm).collect();
+        });
+        let image = picture(&d, &b, &c, &View::Section { z_m: 2.0 }, [600, 600]).unwrap();
+        let dark = image.rgb.chunks(3).map(|p| p == [44, 48, 58]);
+        dark.collect::<Vec<_>>()
+    };
+    let arms = [("a", 20.0), ("b", 110.0)];
+    let (one, other, both) = (dark(&arms[..1]), dark(&arms[1..]), dark(&arms));
+    let wrong = (0..both.len()).filter(|k| both[*k] != (one[*k] || other[*k]));
+    assert_eq!(wrong.count(), 0);
+}
