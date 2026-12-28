@@ -16,7 +16,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use weather::Scenario;
+use weather::{Planet, Scenario};
 
 const MANIFEST: &str = "extension.toml";
 const SCHEMA: u32 = 1;
@@ -30,23 +30,25 @@ const MAX_MANIFEST: u64 = 4 << 20;
 const MAX_PATH: usize = 200;
 /// Fiche ou réglages d'un drone.
 const MAX_DRONE_FILE: u64 = 1 << 20;
-/// Météo ou mode de jeu : un seul fichier.
+/// Météo, mode de jeu ou monde : un seul fichier.
 const MAX_SMALL_FILE: u64 = 64 << 10;
 const MAX_TITLE: usize = 64;
 
 type Check = fn(&ContentCatalog, &ContentId) -> Result<(), CatalogError>;
 
 /// Tous les genres connus, avec leur contrôle complet.
-const KINDS: [(&str, Check); 4] = [
+const KINDS: [(&str, Check); 5] = [
     (DRONE, |c, id| c.drone(id).map(drop)),
     (MAP, |c, id| c.map(id).map(drop)),
     (WEATHER, |c, id| c.weather(id).map(drop)),
     (MODE, |c, id| c.mode(id).map(drop)),
+    (WORLD, |c, id| c.world(id).map(drop)),
 ];
 const DRONE: &str = "drone";
 const MAP: &str = "map";
 const WEATHER: &str = "weather";
 const MODE: &str = "mode";
+const WORLD: &str = "world";
 /// Dans l'ordre alphabétique.
 const DRONE_FILES: [&str; 2] = ["betaflight.txt", "physics.toml"];
 
@@ -459,6 +461,16 @@ impl ContentCatalog {
             return Err(refused(id, format!("le fichier décrit {}", mode.id)));
         }
         Ok(mode)
+    }
+
+    /// Gravité et air d'un autre monde. La Terre n'est pas un contenu.
+    pub fn world(&self, id: &ContentId) -> Result<Planet, CatalogError> {
+        let text = self.small_file(id, WORLD)?;
+        let planet = Planet::from_toml(&text).map_err(|e| refused(id, e))?;
+        if planet.id != id.name() {
+            return Err(refused(id, format!("le fichier décrit {}", planet.id)));
+        }
+        Ok(planet)
     }
 
     /// Texte d'un contenu fait d'un seul petit fichier.

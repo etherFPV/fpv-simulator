@@ -195,7 +195,7 @@ fn start_at(
         Some(path) => Some(Planet::from_toml(&read(path)?).map_err(|e| e.to_string())?),
         None => None,
     };
-    let env = environment(planet.as_ref(), &params);
+    let env = environment(planet.as_ref(), &params).map_err(|e| e.to_string())?;
     let steady = match hover::hover(&params, &env) {
         Some(steady) => steady,
         // Contre-épreuve : c'est ce qui est attendu.

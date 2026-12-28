@@ -106,11 +106,11 @@ Fiche et `betaflight.txt` dans `drone-headless/essais/mars-5kg/`, **hors du cata
 Commande : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-calc -p drone-headless"`, puis `scripts/verifier.sh`. **Relecture 1.**
 
 ### Tâche 4 : milieu et catalogue
-`drone-runtime/src/{catalog,planet}.rs` : genre `world`, `environment(Option<&Planet>, &DroneParams)`. Facteur 0,5 si la densité est sous la moitié de `rho_ref`, sinon 1.
-- [ ] `earth_is_exactly_default`, au bit près. Casse : 1,225 obtenu par formule.
-- [ ] `mars_ignores_weather_air` : scénario `hiver`, air inchangé, vent présent.
-- [ ] `mars_drone_is_refused_on_earth`.
-- [ ] `mars_journal_replays`, au bit près. Casse : gravité absente du journal.
+`drone-runtime/src/{catalog,planet}.rs` : genre `world`, `environment(Option<&Planet>, &DroneParams)`. Facteur 0,5 si la densité est sous la moitié de `rho_ref`, sinon 1. Une fiche faite pour l'air d'un autre monde est refusée à plus d'un facteur 2 de sa densité [S].
+- [x] `earth_is_exactly_default`, au bit près. Casse : 1,225 obtenu par formule.
+- [x] `mars_ignores_weather_air` : scénario `hiver`, air inchangé, vent présent.
+- [x] `mars_drone_is_refused_on_earth`.
+- [x] `mars_journal_replays`, au bit près. Casse : gravité absente du journal.
 - [ ] `frozen.rs` inchangé et réussi.
 
 ### Tâche 5 : essai décisif avec Betaflight
