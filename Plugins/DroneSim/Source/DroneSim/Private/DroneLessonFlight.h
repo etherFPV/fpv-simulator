@@ -18,6 +18,8 @@ struct FDroneLessonLine
 
 namespace DroneSim
 {
+/** Raisons `DS_UNRANKED_*` en anglais : le simulateur ne les dit qu'en français. */
+FString RefusedInEnglish(uint32 Bits);
 /** Coupe entre deux mots : une consigne peut avoir 200 caractères. */
 TArray<FString> WrapText(const FString& Text, int32 Max);
 /** Traits de la zone, en cm, repère d'Unreal : deux bouts par trait. Vide si l'étape n'en a pas. */
@@ -38,6 +40,16 @@ public:
 private:
 	TArray<FVector> Points;
 	bool bFlying = false;
+};
+
+/** Jusqu'à 4 000 traits : redessinés seulement si la trace ou la vue a changé. */
+struct FDroneTraceView
+{
+	int32 Points = 0;
+	FVector Eye = FVector::ZeroVector;
+	double CmPerPixel = 0;
+	/** Vrai s'il faut redessiner. L'épaisseur des traits suit la vue, à un mètre près. */
+	bool Update(int32 InPoints, const FVector& InEye, double InCmPerPixel);
 };
 
 /** Leçon en cours : étape, zone et fin d'essai, lues dans le simulateur. */
@@ -81,4 +93,7 @@ public:
 private:
 	UPROPERTY()
 	TObjectPtr<class ULineBatchComponent> Lines;
+	UPROPERTY()
+	TObjectPtr<class ULineBatchComponent> TraceLines;
+	FDroneTraceView View;
 };
