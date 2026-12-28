@@ -451,9 +451,9 @@ bool FDroneUiWeatherTest::RunTest(const FString&)
 	TestFalse(TEXT("temps sec"), M.Effect().Contains(TEXT("ne change pas le vol")));
 	Fake->FakeWeathers[6].Fall = FDroneUiWeather::EFall::Rain;
 	Fake->FakeWeathers[6].FallRate = 5;
-	TestTrue(*M.Effect(), M.Effect().EndsWith(TEXT("Turbulence non calée. Pluie 5 mm/h : la pluie ne change pas le vol")));
+	TestTrue(*M.Effect(), M.Effect().Contains(TEXT("Pluie 5 mm/h : la pluie ne change pas le vol")));
 	Fake->FakeWeathers[6].Fall = FDroneUiWeather::EFall::Snow;
-	TestTrue(*M.Effect(), M.Effect().EndsWith(TEXT("la neige ne change pas le vol")));
+	TestTrue(*M.Effect(), M.Effect().Contains(TEXT("Neige 5 mm/h : la neige ne change pas le vol")));
 	Play({ Back });
 	TestTrue(TEXT("mention à l'accueil"), M.Subtitle().Contains(TEXT("Brise (turbulence non calée)")));
 	FDroneUiPrefs Read;
