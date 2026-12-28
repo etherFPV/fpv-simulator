@@ -51,7 +51,9 @@ const FLook Looks[] = {
 	// Rang que ce jeu ne connaît pas encore : gris neutre.
 	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
 };
-constexpr uint32 GroundRank = 0;
+constexpr uint32 GroundRank = 0, BarkRank = 16;
+/** Le sol d'une carte qui a des arbres. */
+const FLook ForestGround = { TEXT("SousBois"), FLinearColor(0.09f, 0.08f, 0.04f) };
 constexpr uint32 PlasterRank = 9;
 constexpr uint32 LampRank = 14;
 /** Au-delà, une ombre par lampe coûterait trop cher : lumières sans ombre. */
@@ -87,9 +89,9 @@ bool Fits(const UStaticMesh& Model, uint32 Rank, const FBox& Simple)
 }
 
 /** Vrai si la surface a une image, installée par scripts/decors.sh. */
-bool Dress(UMeshComponent& Component, uint32 Rank, bool bManga)
+bool Dress(UMeshComponent& Component, uint32 Rank, bool bManga, bool bForest = false)
 {
-	const FLook& Look = LookOf(Rank);
+	const FLook& Look = bForest && Rank == GroundRank ? ForestGround : LookOf(Rank);
 	if (Look.Name && !Look.bModel)
 	{
 		const FString Flat = FString::Printf(TEXT("/Game/Decor/Manga/MI_%s"), Look.Name), Real = FString::Printf(TEXT("/Game/Decor/MI_%s"), Look.Name);
@@ -176,6 +178,10 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 	const double Start = FPlatformTime::Seconds();
 	DroneSim::Api()->package_view(Package, &View);
 	const DsMap& Map = View.map;
+	for (uint32 i = 0; i < Map.mesh_count; ++i)
+	{
+		bForest |= Map.meshes[i].material == BarkRank;
+	}
 	for (uint32 i = 0; i < Map.mesh_count; ++i)
 	{
 		AddShape(Map.meshes[i], i);
@@ -303,7 +309,7 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	Component->SetupAttachment(RootComponent);
 	Component->SetStaticMesh(Model ? Model : Asset);
 	Component->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	const bool bImage = Model || Dress(*Component, Mesh.material, bManga);
+	const bool bImage = Model || Dress(*Component, Mesh.material, bManga, bForest);
 	bPlainGround &= Mesh.material != GroundRank || !bImage;
 	if (Model)
 	{
@@ -347,14 +353,14 @@ UStaticMeshComponent* ADroneGeneratedMap::AddGround(const TCHAR* Name, const TAr
 	Ground->bAffectDynamicIndirectLighting = false;
 	Ground->bAffectDistanceFieldLighting = false;
 	Ground->SetReceivesDecals(false);
-	Dress(*Ground, GroundRank, bManga);
+	Dress(*Ground, GroundRank, bManga, bForest);
 	Ground->RegisterComponent();
 	return Ground;
 }
 
 UMaterialInstanceDynamic* ADroneGeneratedMap::AddHorizon()
 {
-	const TCHAR* FarPath = TEXT("/Game/Decor/M_SolLoin");
+	const TCHAR* FarPath = bForest ? TEXT("/Game/Decor/M_SousBoisLoin") : TEXT("/Game/Decor/M_SolLoin");
 	if (!Package || bPlainGround || !FPackageName::DoesPackageExist(FarPath))
 	{
 		return nullptr;

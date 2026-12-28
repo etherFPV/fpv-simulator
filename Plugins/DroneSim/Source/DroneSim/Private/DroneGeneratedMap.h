@@ -64,6 +64,8 @@ private:
 	FString Error;
 	/** Vrai tant qu'aucun sol n'a d'image. */
 	bool bPlainGround = true;
+	/** Des arbres : le sol est celui d'un sous-bois. */
+	bool bForest = false;
 	FBox Scenery = FBox(ForceInit);
 	/** Un point 20 cm sous chaque lampe. */
 	TArray<FVector> LampPoints;
