@@ -27,6 +27,8 @@ Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le
 
 Une machine déjà occupée est refusée en 2 s. Les contrôles de toutes les copies de travail partagent un verrou (`mesure.verrou`, dans le dossier git commun) : plusieurs peuvent compiler et essayer ensemble, une mesure passe seule. Cette attente ne compte pas dans le budget ; après 5 min, une mesure rend le code 3 et un autre contrôle échoue. Une compilation lancée à la main et Unreal n'ont pas ce verrou : la limite de 2 cœurs les voit.
 
+Un seul contrôle `complet` ou `mesures` à la fois (`complet.verrou`) : le suivant attend 20 min au plus, hors budget. Un contrôle réussi sur un commit propre est noté dans `controles.txt`, au même endroit.
+
 Unreal a le sien (`unreal.verrou`) : `scripts/unreal.sh` compile ou essaie pour une seule copie à la fois et attend son tour 20 min au plus, puis rend le code 3 sans rien lancer. `voler` n'attend jamais. Débrancher radio et manette avant un essai : le vol automatique leur obéirait.
 
 ## Surveillance
