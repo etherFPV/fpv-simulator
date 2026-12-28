@@ -1167,7 +1167,7 @@ fn a_brick_wall_keeps_its_friction_in_the_file() {
 fn a_published_map_keeps_its_bytes() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
     let text = std::fs::read_to_string(format!("{root}maps/base/bando.json")).unwrap();
-    let package = "extensions/etherfpv.base/data/maps/bando/1.1.0.dsmap/decor.dscol";
+    let package = "extensions/etherfpv.base/data/maps/bando/1.2.0.dsmap/decor.dscol";
     let published = std::fs::read(format!("{root}{package}")).unwrap();
     let b = build(&Document::from_json(&text).unwrap(), Quality::Final).unwrap();
     assert!(b.scene.to_bytes() == published, "les octets ont changé");
