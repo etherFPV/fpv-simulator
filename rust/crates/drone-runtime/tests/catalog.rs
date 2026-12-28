@@ -737,7 +737,7 @@ fn base_is_intact() {
         ("reference-5inch-6s", "drone", "5 pouces de référence", "Reference 5-inch",
             "84cddb45825ad8ca35d422ad2f72505ee04355d50efa4f1b1da13009a9ac7021"),
         ("whoop-65-1s", "drone", "Petit drone caréné 65 mm", "65 mm ducted micro drone",
-            "ca105060aaa6af4ef04e8979255cf983b1fbaf168f46010a8545c1c4ed6350d0"),
+            "27ab4259d38dc6b3475008cccbb59e6cc15bc9f29d4469f5199731881f22f7bb"),
         ("anneau-10", "map", "Anneau de 10 portiques", "10-gate ring",
             "cfa3db3f15c65713d9bf583d6219ec80d66d9cf9d6b5b8997a85abc7af874b0d"),
         ("bando", "map", "Bando", "Bando",

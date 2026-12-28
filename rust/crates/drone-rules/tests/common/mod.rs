@@ -52,11 +52,16 @@ pub const ZONE: Zone = Zone {
 };
 
 pub fn game(kind: Kind, course: Course, zone: Option<Zone>) -> Game {
+    sized(kind, course, zone, 0.2)
+}
+
+/// Drone de 0,5 kg et de ce rayon.
+pub fn sized(kind: Kind, course: Course, zone: Option<Zone>, radius_m: f64) -> Game {
     let text = if kind == Kind::Race { RACE } else { FREE };
     let mode = Mode::from_toml(text, "etherfpv.base").unwrap();
     let body = Body {
         mass_kg: 0.5,
-        radius_m: 0.2,
+        radius_m,
     };
     Game::new(Arc::new(mode), Arc::new(course), zone, body, 0).unwrap()
 }
@@ -71,6 +76,7 @@ pub struct Flying {
     /// Roulis, tangage, gaz, lacet, de -1 à 1.
     pub sticks: [f64; 4],
     pub requests: usize,
+    pub last_request: Option<Request>,
     pub seen: Vec<GameEvent>,
     /// Événements de leçon, avec le nombre de pas déjà faits.
     pub told: Vec<(usize, LessonEvent)>,
@@ -93,6 +99,7 @@ impl Flying {
             attitude: DQuat::IDENTITY,
             sticks: [0.0; 4],
             requests: 0,
+            last_request: None,
             seen: vec![],
             told: vec![],
             steps: 0,
@@ -110,7 +117,10 @@ impl Flying {
             impulse: self.impulse,
             pilot: &self.pilot,
         };
-        self.requests += usize::from(self.game.step(&tick, &mut out).is_some());
+        if let Some(r) = self.game.step(&tick, &mut out) {
+            self.requests += 1;
+            self.last_request = Some(r);
+        }
         self.seen.extend(out);
         self.steps += 1;
         self.told

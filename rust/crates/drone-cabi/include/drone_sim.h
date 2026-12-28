@@ -241,6 +241,17 @@
  */
 #define DS_GAME_LESSON_END 12
 
+/*
+ Petit drone sur le dos, désarmé : le jeu l'a remis à l'endroit sur place. `data` : secondes
+ ajoutées au tour en cours, 0 s'il n'y en a pas.
+ */
+#define DS_GAME_UPRIGHT 13
+
+/*
+ Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
+ */
+#define DS_GAME_NO_ROOM 14
+
 #define DS_OUTCOME_SUCCESS 0
 
 #define DS_OUTCOME_CRASH 1
