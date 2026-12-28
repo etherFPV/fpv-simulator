@@ -91,10 +91,30 @@ fn columns(path: &Path, wanted: &[&str]) -> Result<Vec<Vec<f64>>, String> {
     Ok(out)
 }
 
+const MOTORS: [&str; 5] = [
+    "timestamp",
+    "thrust[0]",
+    "thrust[1]",
+    "thrust[2]",
+    "thrust[3]",
+];
+
 /// Voies reçues ou envoyées, de 1000 à 2000 : roulis, tangage, gaz, lacet. Temps des fichiers, s.
 pub fn read_sticks(folder: &Path, name: &str) -> Result<(Vec<f64>, Vec<[f64; 4]>), String> {
     let wanted = ["timestamp", "roll", "pitch", "thrust", "yaw"];
-    let c = columns(&folder.join(format!("channels_flight-{name}.csv")), &wanted)?;
+    read_four(&folder.join(format!("channels_flight-{name}.csv")), &wanted)
+}
+
+/// Commandes notées, dans l'ordre Betaflight. Temps des fichiers, s.
+pub fn read_commands(folder: &Path, name: &str) -> Result<(Vec<f64>, Vec<[f64; 4]>), String> {
+    read_four(
+        &folder.join(format!("motors_thrust_flight-{name}.csv")),
+        &MOTORS,
+    )
+}
+
+fn read_four(path: &Path, wanted: &[&str; 5]) -> Result<(Vec<f64>, Vec<[f64; 4]>), String> {
+    let c = columns(path, wanted)?;
     let rows = (0..c[0].len()).map(|k| std::array::from_fn(|i| c[1 + i][k]));
     Ok((c[0].iter().map(|t| t * 1e-6).collect(), rows.collect()))
 }
@@ -118,14 +138,7 @@ impl Raw {
         wanted.extend(rot.iter().map(String::as_str));
         let pose = open("mocap", &wanted)?;
         let gyro = open("imu", &["timestamp", "gyro_x", "gyro_y", "gyro_z"])?;
-        let motors = [
-            "timestamp",
-            "thrust[0]",
-            "thrust[1]",
-            "thrust[2]",
-            "thrust[3]",
-        ];
-        let command = open("motors_thrust", &motors)?;
+        let command = open("motors_thrust", &MOTORS)?;
         let voltage = open("battery", &["timestamp", "vbat"])?;
         let zero = pose[0][0];
         // Microsecondes.

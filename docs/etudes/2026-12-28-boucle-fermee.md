@@ -73,8 +73,14 @@ Erreur médiane après recalage, 3 à 15 Hz. Aucun vol ne passe.
 **Ces chiffres ne jugent pas le contrôleur.** SITL a au moins un moteur en butée 39 à 99 % du temps, contre 0 à 13 % en vrai. Sans retour, son intégrale additionne sans fin le moindre écart lent entre ordre et gyro : 1 °/s suffit à la remplir en une vingtaine de secondes. Le vol fabriqué, sans défaut de gyro, ne pouvait pas le montrer.
 
 ### Correction de l'instrument, écrite avant la seconde mesure
-- L'écart entre ordre et gyro est ôté sous 0,5 Hz, par un filtre sans retard. Une vraie boucle l'annule de toute façon ; la bande jugée commence à 3 Hz.
-- L'ordre se calcule avec les rates publiés du montage : profil 1 aux montages 0, 1 et 3, profil 0 au montage 2.
+- Un biais lent du gyro ramène la moyenne des commandes de SITL vers celle du vol, comme le ferait la vraie boucle. Deux passe-bas à 0,5 Hz : à 3 Hz, il en reste moins de 4 %.
 - **Seuils, réglages et vols ne changent pas.** La correction est gardée quel que soit le résultat.
 - Essai préalable plus dur : le gyro du vol fabriqué reçoit une erreur de 1 °/s sur chaque axe. La première méthode doit échouer, la seconde retrouver la sortie à 5 % près, et le gain P changé de 30 % échouer encore.
+- Une première correction, ôter l'écart entre ordre et gyro sous 0,5 Hz, a échoué à cet essai (58 à 107 % sur 01a) : Betaflight gèle son intégrale en manœuvre forte. Elle est abandonnée sans avoir servi sur un vrai vol. La force du rappel est choisie sur les vols fabriqués seulement.
 
+| Vol fabriqué, gyro faussé de 1 °/s | Première méthode | Avec rappel | Avec rappel, gain P changé de 30 % |
+|---|---|---|---|
+| 01a : roulis, tangage, lacet | 72, 50, 64 % | **4, 3, 3 %** | 29, 28, 20 % |
+| 08p | 60, 60, 85 % | **4, 3, 2 %** | 43, 33, 20 % |
+
+**Essai réussi.** Les butées de SITL retombent au niveau du vol.

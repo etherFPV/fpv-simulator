@@ -1,9 +1,10 @@
 //! `drone-loop <étape> <dossier des CSV> <vol> <sortie.csv> [options]` : Betaflight 4.3.1 et un vol réel.
-use drone_compare::flight::{DT, Flight, Raw, is_control, read_sticks};
+use drone_compare::flight::{DT, Flight, Raw, is_control, read_commands, read_sticks};
 use drone_compare::replay::{Setup, fly};
-use drone_compare::signal::{lowpass, resample, resample_smooth};
+use drone_compare::signal::{resample, resample_smooth};
 use drone_compare::sitl::{Sitl, Sticks};
 use drone_params::DroneParams;
+use glam::DVec3;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,8 @@ const USAGE: &str = "Usage : drone-loop <étape> <dossier des CSV> <vol> <sortie
   suivre      Betaflight tient la rotation mesurée ; sortie : commandes réelles et du modèle
   --elf fichier       Betaflight SITL 4.3.1
   --reglages dossier  contient eeprom.bin
-  --rates a,b         rc_rate,srate des réglages : ôte l'écart lent entre ordre et gyro (ouverte)
+  --rappel oui        ramène la moyenne lente des commandes vers celle du vol (ouverte)
+  --inverse oui       hélices inversées, pour le rappel en lacet
   --fiche fichier     drone, pour fabriquer et suivre
   --set nom=valeur    change un réglage du modèle (répétable)";
 
@@ -55,27 +57,35 @@ fn save(path: &Path, text: &str) -> Result<(), String> {
     std::fs::write(path, text).map_err(|e| format!("{} : {e}", path.display()))
 }
 
-/// Rotation demandée par une voie, °/s, avec les rates de type Betaflight.
-fn asked(stick: f64, [rc_rate, srate]: [f64; 2]) -> f64 {
-    let x = (stick - 1500.0) / 500.0;
-    let rc = rc_rate / 100.0;
-    let rc = if rc > 2.0 {
-        rc + 14.54 * (rc - 2.0)
-    } else {
-        rc
-    };
-    200.0 * rc * x / (1.0 - (x.abs() * srate / 100.0).min(0.99))
+/// Sans retour, l'intégrale de Betaflight dérive au moindre écart lent, puis les moteurs butent.
+/// Un biais lent du gyro ramène donc ses commandes vers celles du vol, comme le ferait la vraie
+/// boucle. Deux passe-bas à [`RECALL_HZ`] le tiennent loin sous la bande jugée, qui part de 3 Hz.
+struct Recall {
+    /// Sens du lacet : −1 si les hélices sont inversées.
+    turn: f64,
+    slow: [DVec3; 2],
 }
 
-/// Sous cette fréquence, l'écart entre ordre et gyro est ôté avec `--rates`.
-const DRIFT_HZ: f64 = 0.5;
+const RECALL_HZ: f64 = 0.5;
+/// Biais du gyro pour un écart de commande, en rad/s : essayé sur des vols fabriqués seulement.
+const RECALL: f64 = 3.0;
 
-fn open(
-    folder: &Path,
-    name: &str,
-    rates: Option<[f64; 2]>,
-    launch: &Launch,
-) -> Result<String, String> {
+impl Recall {
+    fn bias(&mut self, sent: &[f64; 4], real: &[f64; 4]) -> DVec3 {
+        let e: [f64; 4] = std::array::from_fn(|i| (sent[i] - real[i]) / 4.0);
+        let gap = DVec3::new(
+            e[2] + e[3] - e[0] - e[1],
+            e[0] + e[2] - e[1] - e[3],
+            self.turn * (e[0] + e[3] - e[1] - e[2]),
+        );
+        let part = std::f64::consts::TAU * RECALL_HZ * DT;
+        self.slow[0] += (gap - self.slow[0]) * part;
+        self.slow[1] += (self.slow[0] - self.slow[1]) * part;
+        self.slow[1] * RECALL
+    }
+}
+
+fn open(folder: &Path, name: &str, recall: Option<f64>, launch: &Launch) -> Result<String, String> {
     let (t, w) = Raw::read_gyro(folder, name)?;
     let (times, rows) = read_sticks(folder, name)?;
     let mut feed = Feed {
@@ -85,34 +95,29 @@ fn open(
         sent_s: f64::NEG_INFINITY,
     };
     let n = ((t[t.len() - 1] - t[0]) / DT) as usize;
-    let mut rate: [Vec<f64>; 3] = std::array::from_fn(|i| {
+    let rate: [Vec<f64>; 3] = std::array::from_fn(|i| {
         let x: Vec<f64> = w.iter().map(|w| w[i]).collect();
         resample_smooth(&t, &x, t[0], DT, n)
     });
-    // Sans retour, l'intégrale de Betaflight dérive au moindre écart lent, puis les moteurs
-    // butent. Une vraie boucle annule cet écart : on l'ôte, loin sous la bande jugée.
-    if let Some(rates) = rates {
-        for (w, (i, sign)) in rate.iter_mut().zip([(0, 1.0), (1, 1.0), (3, -1.0)]) {
-            let ask: Vec<f64> = feed
-                .rows
-                .iter()
-                .map(|s| sign * asked(s[i], rates))
-                .collect();
-            let ask = resample(&feed.times, &ask, t[0], DT, n);
-            let mut gap: Vec<f64> = ask
-                .iter()
-                .zip(&*w)
-                .map(|(a, w)| a.to_radians() - w)
-                .collect();
-            lowpass(&mut gap, DT, DRIFT_HZ);
-            w.iter_mut().zip(gap).for_each(|(w, g)| *w += g);
-        }
-    }
+    let (tm, u) = read_commands(folder, name)?;
+    let real: [Vec<f64>; 4] = std::array::from_fn(|i| {
+        let x: Vec<f64> = u.iter().map(|u| u[i]).collect();
+        resample(&tm, &x, t[0], DT, n)
+    });
+    let mut recall = recall.map(|turn| Recall {
+        turn,
+        slow: [DVec3::ZERO; 2],
+    });
+    let mut bias = DVec3::ZERO;
     let mut out = String::from("timestamp,u0,u1,u2,u3\n");
     let mut sitl = launch()?;
     for k in 0..n {
         let now = t[0] + k as f64 * DT;
-        let u = sitl.step([rate[0][k], rate[1][k], rate[2][k]].into(), feed.at(now))?;
+        let w = DVec3::new(rate[0][k], rate[1][k], rate[2][k]);
+        let u = sitl.step(w + bias, feed.at(now))?;
+        if let Some(r) = &mut recall {
+            bias = r.bias(&u, &std::array::from_fn(|i| real[i][k]));
+        }
         let _ = writeln!(
             out,
             "{:.0},{:.3},{:.3},{:.3},{:.3}",
@@ -218,18 +223,15 @@ fn run() -> Result<(), String> {
         return Err(format!("{name} : vol de contrôle ou nom inconnu, refusé"));
     }
     let (mut elf, mut workdir, mut sheet) = (None, None, None);
-    let (mut sets, mut rates) = (Vec::new(), None);
+    let (mut sets, mut recall, mut turn) = (Vec::new(), false, 1.0);
     while let Some(a) = args.next() {
         let value = args.next().ok_or(format!("{a} : valeur absente"))?;
         match a.as_str() {
             "--elf" => elf = Some(PathBuf::from(value)),
             "--reglages" => workdir = Some(PathBuf::from(value)),
             "--fiche" => sheet = Some(value),
-            "--rates" => {
-                let (a, b) = value.split_once(',').ok_or(USAGE)?;
-                let number = |x: &str| x.parse::<f64>().map_err(|_| "--rates : deux nombres");
-                rates = Some([number(a)?, number(b)?]);
-            }
+            "--rappel" => recall = true,
+            "--inverse" => turn = -1.0,
             "--set" => sets.push(value),
             _ => return Err(format!("« {a} » inconnu\n{USAGE}")),
         }
@@ -238,7 +240,7 @@ fn run() -> Result<(), String> {
     // Appelé une fois tout lu : armé, Betaflight n'attend pas.
     let launch = || Sitl::launch(&elf, &workdir);
     if stage == "ouverte" {
-        save(&to, &open(&folder, &name, rates, &launch)?)?;
+        save(&to, &open(&folder, &name, recall.then_some(turn), &launch)?)?;
     } else {
         let text = std::fs::read_to_string(sheet.ok_or(USAGE)?).map_err(|e| e.to_string())?;
         let mut setup = Setup::new(DroneParams::from_toml(&text).map_err(|e| e.to_string())?);
@@ -268,11 +270,23 @@ fn main() {
 mod tests {
     use super::*;
 
-    /// Valeurs du configurateur Betaflight à fond de manche.
+    /// Trop de roulis à droite demandé : le gyro doit croire que le drone y tourne déjà. Et à 3 Hz
+    /// le rappel ne pèse presque plus.
     #[test]
-    fn published_rates_give_their_full_stick_speed() {
-        assert!((asked(2000.0, [202.0, 0.0]) - 462.0).abs() < 1.0);
-        assert!((asked(1000.0, [80.0, 70.0]) + 533.0).abs() < 1.0);
-        assert!((asked(2000.0, [220.0, 0.0]) - FULL_STICK_DEG_S).abs() < 1e-9);
+    fn the_recall_is_slow_and_opposes_the_drift() {
+        let level = |hz: f64| {
+            let mut r = Recall {
+                turn: 1.0,
+                slow: [DVec3::ZERO; 2],
+            };
+            (0..8000).fold(0.0, |most: f64, k| {
+                let x = 0.1 * (std::f64::consts::TAU * hz * f64::from(k) * DT).cos();
+                let b = r.bias(&[0.3 - x, 0.3 - x, 0.3 + x, 0.3 + x], &[0.3; 4]);
+                assert!(b.y.abs() + b.z.abs() < 1e-12);
+                if k > 6000 { most.max(b.x) } else { most }
+            })
+        };
+        assert!((level(0.0) - 0.1 * RECALL).abs() < 1e-3);
+        assert!(level(3.0) < 0.004 * RECALL);
     }
 }
