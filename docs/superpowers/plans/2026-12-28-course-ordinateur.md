@@ -137,7 +137,7 @@ Essais avec Betaflight (`#[ignore]`) : un tour à 3 drones sans Unreal ; un adve
 - [ ] Drones adverses sans collision, semi-transparents à moins de 3 m, genre et niveau toujours écrits (`DroneRivals`, `DroneVersus`). Écrit, pas compilé.
 - [ ] Écran : décompte, rang, tour, écart, résultats, abandon, temps faussé par une machine trop lente. Écrit, pas compilé.
 - [ ] Menu : nombre et niveau dans la ligne « Mode », car l'écran n'a pas la place d'une ligne de plus ; « Revanche » remplace « Réapparaître » dans la pause. Branche `course-menu`, posée sur les menus. Écrit, pas compilé.
-- [ ] `drone-pilot` livré à côté de la bibliothèque : ajouté à `composants.sh` et à `controler-paquet.sh`. `composants.sh essai` à lancer.
+- [x] `drone-pilot` livré à côté de la bibliothèque : `composants.sh essai` fait voler une course avec les fichiers livrés.
 - [ ] Acceptation : joueur automatique et N adversaires, 10 min, règle du lot M tenue, images relues.
 
 Limites de cette version : les adversaires volent sans la météo du joueur (dit à l'écran) ; aucun vol enregistré de secours, donc un adversaire en panne abandonne, et c'est annoncé ; un adversaire arrivé n'est plus montré ; aucun son.
