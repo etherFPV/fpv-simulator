@@ -21,6 +21,4 @@ weather.workspace = true
 libm.workspace = true
 map-check.workspace = true
 map-core.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true

@@ -48,7 +48,7 @@ pub(crate) struct Part {
 }
 
 /// Points les plus proches d'une pièce et d'un morceau de décor, dans le corps.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Separation {
     /// Du décor vers la pièce.
     pub normal: DVec3,
@@ -58,6 +58,7 @@ pub(crate) struct Separation {
     pub on_piece: DVec3,
 }
 
+#[derive(PartialEq)]
 pub(crate) enum Proximity {
     Far,
     Near(Separation),

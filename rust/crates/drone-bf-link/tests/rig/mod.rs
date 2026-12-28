@@ -50,6 +50,9 @@ pub struct Rig {
     pub fdm: Fdm,
     pub channels: [u16; 16],
     pub motors: [f32; 4],
+    /// Plus long retard d'un pas pendant une rotation. Betaflight règle son horloge sur le rythme
+    /// des pas : un arrêt de la machine fausse l'angle qu'il calcule.
+    pub late: Duration,
 }
 
 impl Rig {
@@ -72,6 +75,7 @@ impl Rig {
             },
             channels,
             motors: [0.0; 4],
+            late: Duration::ZERO,
         }
     }
 
@@ -105,6 +109,9 @@ impl Rig {
         for _ in 0..(seconds * 1000.0) as u32 {
             next += Duration::from_millis(1);
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            if gyro_deg != [0.0; 3] {
+                self.late = self.late.max(next.elapsed());
+            }
             self.step();
         }
         self.fdm.gyro = [0.0; 3];

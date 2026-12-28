@@ -2,6 +2,7 @@
 #include "DroneGeneratedMap.h"
 #include "DroneMap.h"
 #include "DronePawn.h"
+#include "DroneRaceOsd.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
 #include "DroneSound.h"
@@ -140,14 +141,15 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 		return false;
 	}
 	const TArray<FDroneContent> Contents = DroneSim::ReadContents(*Catalog);
-	TestEqual(TEXT("contenus"), Contents.Num(), 13);
+	TestEqual(TEXT("contenus"), Contents.Num(), 15);
 	TestTrue(TEXT("vent d'une météo"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/venteux") && C.Kind == TEXT("weather") && C.Wind == 6 && C.Gust == 9 && C.Visibility == 20000; }));
+	TestTrue(TEXT("mode que les menus proposent"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/contre-la-montre") && C.Kind == TEXT("mode"); }));
 	TestTrue(TEXT("drone par défaut"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == DroneSim::DefaultDrone && C.Kind == TEXT("drone"); }));
 	TestTrue(TEXT("accents"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.TitleFr == TEXT("Première pièce"); }));
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	for (const FDroneContent& One : Contents)
 	{
-		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.2.0") && !One.bCalibrated);
+		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.3.0") && !One.bCalibrated);
 		if (One.Kind == TEXT("map"))
 		{
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
@@ -419,6 +421,34 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
 	DsWeather Calm = {};
 	TestEqual(TEXT("calme"), DroneSim::WindText(Calm), FString(TEXT("Aucun vent")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimRaceTest, "DroneSim.Chrono",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Temps écrits sans arrondi flatteur, et cadre posé sur le portique, du bon côté. */
+bool FDroneSimRaceTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("millième, jamais arrondi vers le haut"), DroneSim::LapText(24318999999), FString(TEXT("24.318")));
+	TestEqual(TEXT("minutes"), DroneSim::LapText(64005000000), FString(TEXT("1:04.005")));
+	TestEqual(TEXT("retard"), DroneSim::DeltaText(213000000), FString(TEXT("+0.213")));
+	TestEqual(TEXT("avance"), DroneSim::DeltaText(-61002000000), FString(TEXT("-1:01.002")));
+	// Vers le nord : en haut à gauche, vu de l'arrière, c'est l'ouest.
+	DsGate Gate = {};
+	Gate.center_m[0] = 10;
+	Gate.center_m[2] = 2;
+	Gate.azimuth_deg = 90;
+	Gate.width_m = 2;
+	Gate.height_m = 1;
+	const TStaticArray<FVector, 4> Corners = DroneSim::GateCorners(Gate);
+	TestTrue(TEXT("haut gauche"), Corners[0].Equals(FVector(900, 0, 250), 1e-6));
+	TestTrue(TEXT("bas droite"), Corners[2].Equals(FVector(1100, 0, 150), 1e-6));
+	const FVector South(1000, 300, 200), North(1000, -300, 200);
+	TestTrue(TEXT("au sud, on arrive"), !DroneSim::IsBehindGate(Gate, true, South) && DroneSim::IsBehindGate(Gate, false, South));
+	TestTrue(TEXT("au nord, il faut faire le tour"), DroneSim::IsBehindGate(Gate, true, North) && !DroneSim::IsBehindGate(Gate, false, North));
+	Gate.tilt_deg = 90;
+	TestTrue(TEXT("couché : à plat"), DroneSim::GateCorners(Gate)[0].Equals(FVector(900, 50, 200), 1e-6));
 	return true;
 }
 #endif

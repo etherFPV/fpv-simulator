@@ -28,6 +28,8 @@ pub enum Check {
     GroundClearance,
     /// Portique qui en traverse un autre.
     Overlap,
+    /// Portique traversé par le tracé en dehors de ses passages prévus : une faute en vol.
+    Unplanned,
     /// Deux passages qui se suivent au même endroit.
     Spacing,
     /// Virage impossible sans trop ralentir.

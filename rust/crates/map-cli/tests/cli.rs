@@ -542,3 +542,24 @@ fn verify_compares_the_version_with_the_folder() {
         .unwrap();
     assert!(here.stderr.starts_with(b"BAD_PACKAGE : "), "{here:?}");
 }
+
+/// La commande lit ses options, et rien n'entre tant que l'écart ne se mesure pas.
+#[test]
+fn a_module_needs_its_proxy_and_its_rights() {
+    let w = Work::new("module");
+    let text = w.0.join("texte.glb");
+    fs::write(&text, "pas un modèle").unwrap();
+    let file = text.to_str().unwrap();
+    let rights = ["--licence", "MIT", "--source", "https://exemple.org/a"];
+    let add = ["module", "add", file];
+    w.refused(&[&add[..], &rights].concat(), "USAGE");
+    w.refused(&[&add[..], &["--proxy", file]].concat(), "USAGE");
+    w.refused(
+        &[&add[..], &["--proxy", file], &rights].concat(),
+        "INVALID_OP",
+    );
+    w.refused(&["module", "list", "--licence", "MIT"], "USAGE");
+    w.refused(&["list", "--proxy", file], "USAGE");
+    assert_eq!(w.run(&["module", "list"]).unwrap(), "");
+    assert!(!w.0.join("modules").exists());
+}

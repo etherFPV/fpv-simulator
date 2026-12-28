@@ -151,6 +151,15 @@ pub const DS_ARM_FORCED_OFF: u32 = 1;
 pub const DS_ARM_SWITCH_LOW_FIRST: u32 = 2;
 pub const DS_ARM_THROTTLE_NOT_LOW: u32 = 3;
 
+pub const DS_RESUME_NONE: u32 = 0;
+pub const DS_RESUME_NO_DEVICE: u32 = 1;
+/// Remettre les gaz où ils étaient avant la pause.
+pub const DS_RESUME_THROTTLE: u32 = 2;
+/// Après un débranchement : baisser l'interrupteur d'armement.
+pub const DS_RESUME_ARM_SWITCH: u32 = 3;
+/// Remettre roulis, tangage et lacet au centre.
+pub const DS_RESUME_STICKS: u32 = 4;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct DsEnvironment {
@@ -354,6 +363,11 @@ pub struct DsRadioState {
     pub name: [u8; 128],
     /// Valeurs brutes, par code d'axe Linux.
     pub raw_axes: [i32; 64],
+    /// `DS_RESUME_*` : ce qui manque pour reprendre un vol en pause. `set_input_owner` ne
+    /// contrôle que les gaz et l'interrupteur.
+    pub resume_block: u32,
+    /// 1 : reprendre maintenant couperait les moteurs en l'air.
+    pub resume_disarms: u32,
 }
 
 pub const DS_GATE: u32 = 0;
@@ -542,5 +556,5 @@ const _: () = {
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);
     assert!(size_of::<DsDamage>() == 136);
-    assert!(size_of::<DsRadioState>() == 460);
+    assert!(size_of::<DsRadioState>() == 468);
 };

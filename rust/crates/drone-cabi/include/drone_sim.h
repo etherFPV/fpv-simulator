@@ -305,6 +305,25 @@
 
 #define DS_ARM_THROTTLE_NOT_LOW 3
 
+#define DS_RESUME_NONE 0
+
+#define DS_RESUME_NO_DEVICE 1
+
+/*
+ Remettre les gaz où ils étaient avant la pause.
+ */
+#define DS_RESUME_THROTTLE 2
+
+/*
+ Après un débranchement : baisser l'interrupteur d'armement.
+ */
+#define DS_RESUME_ARM_SWITCH 3
+
+/*
+ Remettre roulis, tangage et lacet au centre.
+ */
+#define DS_RESUME_STICKS 4
+
 /*
  Points lus en un appel de `sample_wind`.
  */
@@ -483,6 +502,15 @@ typedef struct DsRadioState {
    Valeurs brutes, par code d'axe Linux.
    */
   int32_t raw_axes[64];
+  /*
+   `DS_RESUME_*` : ce qui manque pour reprendre un vol en pause. `set_input_owner` ne
+   contrôle que les gaz et l'interrupteur.
+   */
+  uint32_t resume_block;
+  /*
+   1 : reprendre maintenant couperait les moteurs en l'air.
+   */
+  uint32_t resume_disarms;
 } DsRadioState;
 
 typedef struct DsMaterial {

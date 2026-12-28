@@ -6,6 +6,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Widgets/SWidget.h"
 
+static const TCHAR* const TimeTrialId = TEXT("etherfpv.base/contre-la-montre");
+static const TCHAR* const FreeId = TEXT("etherfpv.base/vol-libre");
+static const TCHAR* const CalmId = TEXT("etherfpv.base/calme");
+
 static APlayerController* FirstPlayer()
 {
 	return GEngine && GEngine->GameViewport ? GEngine->GetFirstLocalPlayerController(GEngine->GameViewport->GetWorld()) : nullptr;
@@ -22,6 +26,7 @@ void FDroneUiSimBackend::ReadContents()
 	SimMaps.Reset();
 	SimDrones.Reset();
 	SimWeathers.Reset();
+	bTimeTrial = false;
 	for (const FDroneContent& One : Sim.GetContents())
 	{
 		auto Fill = [&](FDroneUiContent& Out)
@@ -54,10 +59,14 @@ void FDroneUiSimBackend::ReadContents()
 			Weather.Visibility = One.Visibility;
 			Weather.Density = One.Density;
 		}
+		else if (One.Kind == TEXT("mode") && One.Id == TimeTrialId)
+		{
+			bTimeTrial = One.State == EDroneContentState::Available;
+		}
 	}
 }
 
-FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice&) const
+FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 {
 	using EKind = FDroneUiVerdict::EKind;
 	if (!Sim.GetCatalogError().IsEmpty())
@@ -72,12 +81,25 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice&) const
 	{
 		return { EKind::Refused, 0, { TEXT("refus.betaflight.absent"), {} } };
 	}
-	return { EKind::Free };
+	if (Choice.Mode == EDroneUiMode::Free)
+	{
+		return { EKind::Free };
+	}
+	// Mêmes règles que `Referee::judge` : pendant le vol, c'est lui qui décide, et il voit aussi l'appareil.
+	if (Choice.Damage != EDroneUiDamage::Off)
+	{
+		return { EKind::Unranked };
+	}
+	if (!Choice.Weather.IsEmpty() && Choice.Weather != CalmId)
+	{
+		return { EKind::Unranked, 0, { TEXT("verdict.non_classe.meteo"), {} } };
+	}
+	return { EKind::Ranked, 0, { TEXT("verdict.classe.non_garde"), {} } };
 }
 
 void FDroneUiSimBackend::StartFlight(const FDroneUiChoice& Choice)
 {
-	Sim.Fly(Choice.Drone, Choice.Map, Choice.Weather, (int32)Choice.Damage);
+	Sim.Fly(Choice.Drone, Choice.Map, Choice.Weather, Choice.Mode == EDroneUiMode::TimeTrial ? TimeTrialId : FreeId, (int32)Choice.Damage);
 }
 
 void FDroneUiSimBackend::EndFlight()

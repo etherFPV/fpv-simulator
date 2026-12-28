@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PROGRAMME="${1:-rust/target/release/drone-headless}"
+# Lancé seul : compiler d'abord, sinon il ferait voler un ancien programme.
+[ -n "${1:-}" ] || (cd rust && env -u CARGO_TARGET_DIR cargo build -q --release -p drone-headless)
 DOSSIER="$PWD/travail/vols"
 DRONES=extensions/etherfpv.base/data/drones
 rm -rf "$DOSSIER"
@@ -15,12 +17,13 @@ lancer() {
     --journal "$DOSSIER/$nom.dsvol" >"$DOSSIER/$nom.txt" 2>&1 &&
     "$PROGRAMME" rejeu "$DOSSIER/$nom.dsvol" >>"$DOSSIER/$nom.txt" 2>&1
 }
-# Parcours contrôlés, à 70 % de la vitesse estimée.
+# Parcours contrôlés, à toute la vitesse estimée : ce que le contrôle accepte doit se voler.
+# Sans rejeu : `rejeu` ne connaît que le sol plat.
 parcours() {
   local nom="$1"
   shift
-  timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --dossier "$DOSSIER/$nom" \
-    >"$DOSSIER/$nom.txt" 2>&1
+  timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --allure 1 \
+    --dossier "$DOSSIER/$nom" >"$DOSSIER/$nom.txt" 2>&1
 }
 # Contre-la-montre : le rejeu redonne chaque événement du jeu, à la nanoseconde. Le fantôme du
 # premier tour, relu pendant le second, est à 1 cm du vol.
@@ -38,8 +41,23 @@ chrono() {
   echo "$passages passages, $tours tours, rejeu identique" >>"$t.txt"
   [ "$passages" = 21 ] && [ "$tours" = 2 ]
 }
+# Drone composé par l'atelier : deux vols en même temps. Son dossier de travail est
+# refusé dans un dépôt.
+atelier() {
+  local dossier code=0
+  dossier="$(mktemp -d)"
+  local hangar=("$(dirname "$PROGRAMME")/drone-hangar" --workspace "$dossier")
+  { "${hangar[@]}" create essai --from generic-5in &&
+    timeout 120 "${hangar[@]}" validate essai --headless "$PROGRAMME"; } \
+    >"$DOSSIER/atelier.txt" 2>&1 || code=$?
+  rm -rf "$dossier"
+  return "$code"
+}
 declare -A PID
+atelier & PID[atelier]=$!
 chrono maps/tests/anneau-10.json & PID[chrono]=$!
+# La plongée seule : la suite passe un trou de dalle, limite connue (maps/freestyle/README.md).
+parcours tour maps/freestyle/bando-freestyle-course.json --jusqu-a p04-pied-de-tour & PID[tour]=$!
 parcours maison maps/tests/maison-controle.json --drone "$DRONES"/whoop-65-1s/physics.toml \
   --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[maison]=$!
 lancer vol vol & PID[vol]=$!

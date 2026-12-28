@@ -12,6 +12,7 @@ mod document;
 mod edit;
 mod entries;
 mod error;
+mod furniture;
 mod interior;
 mod layout;
 mod objects;
