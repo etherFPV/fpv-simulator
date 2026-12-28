@@ -19,8 +19,13 @@ if [ -z "${UNREAL_SEUL:-}" ]; then
   trap 'chmod -R u+w "$COPIE"; rm -rf "$COPIE"' EXIT
   cp -r --reflink=auto "$(realpath "$1")" "$COPIE/jeu"
   chmod -R a-w "$COPIE/jeu"
+  parties=(piece bando chrono rendu)
+  [ ! -x "$COPIE/jeu/DroneSimul/Binaries/Linux/DroneSimul-Linux-Shipping" ] || parties=(vol sans-betaflight sans-contenu sans-simulateur)
+  # Un écran par lancement : weston plante quand plusieurs jeux s'y suivent.
+  # shellcheck disable=SC2016
   UNREAL_SEUL=1 flock -o -w 1200 -E 3 "$(git -C "$RACINE" rev-parse --path-format=absolute --git-common-dir)/unreal.verrou" \
-    "$RACINE/scripts/ecran-virtuel.sh" "$0" "$COPIE"
+    bash -c 'for p in "${@:4}"; do "$1" "$2" "$3" "$p" || exit; done' _ "$RACINE/scripts/ecran-virtuel.sh" "$0" "$COPIE" "${parties[@]}"
+  echo "Images et journaux : $S"
   exit
 fi
 COPIE="$1"
@@ -63,67 +68,84 @@ appuyer() { ordre bouton "$1" 1; ordre bouton "$1" 0; }
 bas() { for _ in $(seq "$1"); do ordre axe 17 1; ordre axe 17 0; done; }
 betaflight() { pgrep -f "$JEU/DroneSimul/Betaflight" >/dev/null; }
 
-if [ -x "$JEU/DroneSimul/Binaries/Linux/DroneSimul-Linux-Shipping" ]; then
-  CROIX=304 TRIANGLE=307 OPTIONS=315 # codes Linux d'une DualSense
+CROIX=304 TRIANGLE=307 OPTIONS=315 # codes Linux d'une DualSense
+manette() {
   : >"$COPIE/ordres"
   "$RACINE/rust/target/release/examples/manette" "$COPIE/ordres" >/dev/null &
-  demarrer vol
+}
+# sans CHEMIN : le même jeu, un fichier en moins ; l'image de l'avant-vol montre le texte.
+sans() {
+  local f="$JEU/DroneSimul/$1"
+  chmod u+w "$(dirname "$f")" "$f"
+  mv "$f" "$COPIE/retire"
+  manette
+  demarrer "$2"
   menu
   appuyer $CROIX
   sleep 1
-  photo avant-vol
   bas 6
+  photo avant-vol
   appuyer $CROIX
-  for _ in $(seq 30); do ! betaflight || break; sleep 1; done
-  betaflight || { photo echec; rate "aucun vol lancé depuis le menu"; }
-  # Betaflight refuse d'armer avant d'être prêt.
-  sleep 12
-  photo pret
-  appuyer $TRIANGLE
-  ordre axe 1 70
-  sleep 2
-  photo en-vol
-  appuyer $OPTIONS
-  sleep 1
-  photo pause
+  sleep 3
+  ! betaflight || rate "un vol part quand même"
   arreter
+  mv "$COPIE/retire" "$f"
+}
+# voler NOM ATTENDU [options]
+voler() {
+  local attendu="$2" nom="$1"
+  shift 2
+  demarrer "$nom" -unattended -stdout -FullStdOutLogOutput "-DroneDossier=$S/$nom/vol" "-DroneCapture=$S/$nom/vol.png" "$@"
+  wait "$PID" || true
+  PID=
+  grep -aoE 'DRONESIM_(MODELE|MUR|TOUR|PARCOURS|RENDU|ECHEC|REFUS).*' "$D/journal.txt" | sort | uniq -c || true
+  grep -aqE "$attendu" "$D/journal.txt" || rate "$nom : « $attendu » absent"
   ! betaflight || rate "Betaflight tourne encore"
   intact
-  [ -s "$D/maison/.config/drone-simul/interface.toml" ] || rate "réglages absents du dossier du joueur"
-  # sans NOM CHEMIN : le même jeu, un fichier en moins.
-  sans() {
-    chmod u+w "$JEU/DroneSimul" "$JEU/DroneSimul/$2" "$(dirname "$JEU/DroneSimul/$2")"
-    mv "$JEU/DroneSimul/$2" "$COPIE/retire"
-    : >"$COPIE/ordres"
-    "$RACINE/rust/target/release/examples/manette" "$COPIE/ordres" >/dev/null &
-    demarrer "sans-$1"
+}
+case "$2" in
+  vol)
+    manette
+    demarrer vol
     menu
     appuyer $CROIX
     sleep 1
-    bas 6
+    # Un autre drone : les réglages ne s'enregistrent que si un choix change.
+    bas 2
+    ordre axe 16 1
+    ordre axe 16 0
     photo avant-vol
+    bas 4
+    appuyer $CROIX
+    for _ in $(seq 30); do ! betaflight || break; sleep 1; done
+    betaflight || { photo echec; rate "aucun vol lancé depuis le menu"; }
+    # Betaflight refuse d'armer avant d'être prêt.
+    sleep 12
+    photo pret
+    appuyer $TRIANGLE
+    ordre axe 1 70
+    sleep 2
+    photo en-vol
+    appuyer $OPTIONS
+    sleep 1
+    photo pause
     arreter
-    mv "$COPIE/retire" "$JEU/DroneSimul/$2"
-  }
-  sans betaflight Betaflight/betaflight_SITL.elf
-  sans contenu extensions/etherfpv.base
-  sans simulateur Simulateur/libdrone_cabi.so
-  echo "Shipping : menus, vol lancé à la manette, dossier du jeu intact. Textes des pannes à relire sur les images de $S"
-else
-  # voler NOM ATTENDU [options]
-  voler() {
-    local attendu="$2" nom="$1"
-    shift 2
-    demarrer "$nom" -unattended -stdout -FullStdOutLogOutput "-DroneDossier=$S/$nom/vol" "-DroneCapture=$S/$nom/vol.png" "$@"
-    wait "$PID" || true
-    PID=
-    grep -aoE 'DRONESIM_(MODELE|TOUR|PARCOURS|RENDU|ECHEC|REFUS).*' "$D/journal.txt" | sort | uniq -c || true
-    grep -aqE "$attendu" "$D/journal.txt" || rate "$nom : « $attendu » absent"
     ! betaflight || rate "Betaflight tourne encore"
     intact
-  }
-  voler piece 'DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0' -DroneDemo -DroneModele=whoop-65-1s -DroneCarte=etherfpv.base/piece
-  voler bando 'DRONESIM_MODELE FutRouge ecart_cm=[0-4]\.' -DroneDemo -DroneCarte=etherfpv.base/bando
-  voler chrono 'DRONESIM_TOUR numero=2 .*ecart=[+-].* raisons=$' -DroneDemo -DroneMode=contre-la-montre -DroneMeteo=calme -DroneCarte=anneau-10 -DroneTours=2 -DroneEssaiClasse
-  voler rendu 'DRONESIM_RENDU images=' -DroneRendu -DroneCarte=etherfpv.base/bando '-ini:Engine:[SystemSettings]:r.VSync=0'
-fi
+    grep -q 'mode = "time_trial"' "$D/maison/.config/drone-simul/interface.toml" && grep -q 'reference-5inch-6s' "$D/maison/.config/drone-simul/interface.toml" ||
+      rate "choix absents du dossier du joueur"
+    # L'image change entre le sol et le vol.
+    ! cmp -s "$D/pret.png" "$D/en-vol.png" || rate "image figée"
+    echo "Shipping : menus et vol à la manette, choix gardés dans le dossier du joueur, dossier du jeu intact"
+    ;;
+  sans-betaflight) sans Betaflight/betaflight_SITL.elf "$2" ;;
+  sans-contenu) sans extensions/etherfpv.base "$2" ;;
+  sans-simulateur) sans Simulateur/libdrone_cabi.so "$2" ;;
+  piece) voler piece 'DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0' -DroneDemo -DroneModele=whoop-65-1s -DroneCarte=etherfpv.base/piece ;;
+  bando)
+    voler bando 'DRONESIM_MUR' -DroneDemo -DroneCarte=etherfpv.base/bando
+    grep -aqE 'DRONESIM_MODELE FutRouge ecart_cm=[0-4]\.' "$D/journal.txt" || rate "décors absents"
+    ;;
+  chrono) voler chrono 'DRONESIM_TOUR numero=2 .*ecart=[+-].* raisons=$' -DroneDemo -DroneMode=contre-la-montre -DroneMeteo=calme -DroneCarte=anneau-10 -DroneTours=2 -DroneEssaiClasse ;;
+  rendu) voler rendu 'DRONESIM_RENDU images=' -DroneRendu -DroneCarte=etherfpv.base/bando '-ini:Engine:[SystemSettings]:r.VSync=0' ;;
+esac
