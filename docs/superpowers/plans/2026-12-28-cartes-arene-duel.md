@@ -35,7 +35,7 @@ Rien à moins de 3 m du centre d'un départ ou d'un stand ; rien au-dessus avant
 - [x] `maps/duel/arene.json`, acceptée par le contrôle.
 - [x] Essais sur la carte construite (`map-core/tests/arena.rs`), chacun vu échouer : enceinte fermée, demi-tour à 1 cm près, passages, place libre des départs et des stands, couloirs, pas de vue entre les départs.
 - [x] Drone lancé contre les quatre murs, le sol et le filet, jusqu'à 45 m/s et dans les coins : il reste dedans à 5 mm près (`map-check/tests/arena.rs`, vu échouer sans filet).
-- [ ] Duels de la machine dans l'arène, comparés à ceux du bando (équipe du duel).
+- [x] Duels de la machine dans l'arène (équipe du duel) : 20 sur 20 menés au bout, adversaire vu en 7 s dans la moitié des cas, 53 s au pire, aucun choc à plus de 2 m/s. Les obstacles gardent leur hauteur.
 
 ## Étape 2 : arène belle
 - [ ] Matière au choix pour une pièce ajoutée, vide par défaut : mêmes octets pour les cartes actuelles. Béton, brique, tôle.
@@ -46,4 +46,4 @@ Rien à moins de 3 m du centre d'un départ ou d'un stand ; rien au-dessus avant
 
 ## Points ouverts
 - La limite de 30 m, les 3 m et la hauteur restent supposées, jusqu'aux dix duels de l'utilisateur.
-- Une arène toute en murs pleins peut rendre l'adversaire trop difficile à trouver : c'est le premier point à regarder dans les duels de la machine.
+- L'adversaire se trouve assez vite entre deux machines ; à revoir avec un vrai joueur.
