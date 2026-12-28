@@ -56,7 +56,7 @@ En parallèle : V1 avec P0. Une branche, une copie et une relecture par lot.
 | Fin du crépuscule civil : soleil à −6°, 3,4 lux ; pleine lune : 0,05 à 0,3 lux | Tables publiques, extraits lus | Source secondaire |
 | Poussée perdue sous la pluie | Cherchée, rien de chiffré trouvé pour un multirotor | **Aucun effet en vol**, écrit à l'écran |
 
-Sources : 1. [AMS 74015](https://ams.confex.com/ams/pdfpapers/74015.pdf). 2. [URock 2023a, GMD 16, 5703](https://gmd.copernicus.org/articles/16/5703/2023/gmd-16-5703-2023.pdf). 3. [Bagal 2004, AMS 74016](https://ams.confex.com/ams/pdfpapers/74016.pdf). 4. [Lee et Black 1993](https://resources.environment.yale.edu/xlee-downloads/files/douglasfir1.pdf). 5. [Stull, Practical Meteorology, 17.11](https://geo.libretexts.org/Bookshelves/Meteorology_and_Climate_Science/Practical_Meteorology_(Stull)/17%3A_Regional_Winds/17.11%3A_Canopy_Flows). 6. [Dupont et autres, forêt de pins](https://ams.confex.com/ams/19Ag19BLT9Urban/webprogram/Paper173112.html). 7. [Atmósfera 39, 53491](https://www.scielo.org.mx/pdf/atm/v39/0187-6236-atm-39-53491.pdf). 8. [arXiv 1707.05225](https://arxiv.org/pdf/1707.05225). 9. [Singh, Pardyjak et Brown, AMS 104607](https://ams.confex.com/ams/pdfpapers/104607.pdf) : vitesses de soufflerie derrière un cube plein, mesures de Snyder et Lawson 1994. 10. [Modèle AERMOD, PMC6145471](https://pmc.ncbi.nlm.nih.gov/articles/PMC6145471/).
+Sources : 1. [AMS 74015](https://ams.confex.com/ams/pdfpapers/74015.pdf). 2. [URock 2023a, GMD 16, 5703](https://gmd.copernicus.org/articles/16/5703/2023/gmd-16-5703-2023.pdf). 3. [Bagal 2004, AMS 74016](https://ams.confex.com/ams/pdfpapers/74016.pdf). 4. [Lee et Black 1993](https://resources.environment.yale.edu/xlee-downloads/files/douglasfir1.pdf). 5. [Stull, Practical Meteorology, 17.11](https://geo.libretexts.org/Bookshelves/Meteorology_and_Climate_Science/Practical_Meteorology_(Stull)/17%3A_Regional_Winds/17.11%3A_Canopy_Flows). 6. [Dupont et autres, forêt de pins](https://ams.confex.com/ams/19Ag19BLT9Urban/webprogram/Paper173112.html). 7. [Atmósfera 39, 53491](https://www.scielo.org.mx/pdf/atm/v39/0187-6236-atm-39-53491.pdf). 8. [arXiv 1707.05225](https://arxiv.org/pdf/1707.05225). 9. [Singh, Pardyjak et Brown, AMS 104607](https://ams.confex.com/ams/pdfpapers/104607.pdf) : vitesses de soufflerie derrière un cube plein, mesures de Snyder et Lawson 1994. 10. [Modèle AERMOD, PMC6145471](https://pmc.ncbi.nlm.nih.gov/articles/PMC6145471/). 11. [Wu, Meneveau et Mittal, arXiv 1908.10473](https://arxiv.org/abs/1908.10473), figure 16.
 
 Données ouvertes le 28/12/2026, refus compris, et points relevés : `docs/etudes/2026-12-28-vent-obstacles.md`.
 
@@ -106,7 +106,7 @@ pub enum WindMapError { TooLarge }
 | Mur percé, même mur plein | plus de vent derrière le mur percé |
 | Soufflerie [9], composante dans l'axe, les 25 points gardés pour juger (x = 1,5 H), chaque profil divisé par sa valeur au bord comme dans la source | au moins 50 % des points à 25 % près ou à 0,08 fois la référence [Supposé] ; erreur quadratique au plus moitié de celle du vent sans obstacle |
 | Forêt de [4], refaite avec ses troncs, à plus de 9 hauteurs de la lisière | 0,40 ± 0,10 à 2 m |
-| Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent. **Non tenu à moins d'une case (2 m) d'un mur ou d'une arête** : 0,14 mesuré au ras d'un toit, et un mur coupe le vent d'un coup, exprès, pour qu'il n'entre pas dans une pièce fermée. Tenu au bord et partout ailleurs dans les essais |
+| Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent. **Non tenu près des arêtes, défaut trouvé en relecture** : voir V1.7 |
 | Deux calculs | mêmes octets |
 | Temps, `bando-freestyle` (160 × 125 m) | ≤ 1 s sur un cœur ; ≤ 50 Mo |
 
@@ -131,11 +131,37 @@ Un gain qui dépasse un de ces écarts est abandonné, sans toucher aux écarts.
 - [x] Essai 1 : même calcul, une case sur deux dans chaque rangée, divisions faites une fois. Pire écart 0,0055, 99,9 % sous 0,0031 ; vitesses du cube à 0,0001 près. Durée à peu près divisée par deux ; à mesurer au calme.
 - [ ] Essai 2, seulement si l'essai 1 ne suffit pas, mesuré au calme : au-dessus du plus haut toit, 10 m d'air au lieu de sa hauteur.
 
+### V1.7 Vent près des arêtes, écrit avant de corriger
+
+Le chiffre de 0,14 m/s donné d'abord était **faux**. Mesuré le 28/12/2026, en 1 cm, sans traverser de mur :
+
+| Décor | Vent | Pire saut |
+|---|---|---|
+| Cube de 10 m, au ras du toit, 0,5 m derrière l'arête | 10 m/s | **11,4 m/s** |
+| Cube, 1,5 m derrière l'arête | 10 m/s | 3,9 m/s ; la relecture trouve 4 jusqu'à 2,5 m |
+| « Bando freestyle » | 6 m/s | 5,6 m/s |
+| « Grand bando » | 6 m/s | 8,0 m/s |
+
+Un drone sentirait un choc. **Cause** : la lecture prolonge le mur au-delà de son bout, jusqu'à la case suivante.
+
+**Épaisseur réelle** : entre deux vents, la couche grandit de `0,16·(Umax − Umin)/(Umax + Umin)` par mètre depuis l'arête ([11], simulation d'un décollement sur plaque ; pour une couche de mélange, 0,125 à 0,225 selon les essais, par extrait). Derrière le cube : environ 0,3 par mètre [Calculé], donc 2 m d'épaisseur à 7 m de l'arête. Plus près, la grille de 2 m est déjà plus épaisse que le réel : rien à étaler en plus.
+
+**Correction** : lire le vent sans saut, sauf en traversant un mur plein. Le champ calculé ne change pas.
+
+| Contrôle | Écart permis |
+|---|---|
+| Chacune des 75 vitesses, avant et après | 0,02, la précision de lecture des figures |
+| Seuils du jugement (50 %, moitié de l'erreur) | inchangés, toujours tenus |
+| Pièce fermée | exactement 0 |
+| Saut hors des murs, cube, 10 m/s | 0,05 m/s par cm, inchangé ; s'il reste un écart, il est écrit ici |
+
+Le modèle a déjà été jugé sur ces vitesses : ce contrôle n'est **plus un jugement indépendant**.
+
 ## Lot V2 : dans la simulation
 
 - [x] V2.1 `Weather::with_map` ajoute un `Arc<WindMap>` ; `Weather::new` ne change pas. Vent = `champ × vent à 10 m × (1 + rafale)`, puis turbulence du champ. Hors de la grille : formule actuelle, raccordée sur 4 m, ce qui tient aussi le critère de V1 au bord : 0,05 m/s par cm.
 - [x] V2.2 Hauteur mesurée depuis le sol de la case, et non plus depuis le départ, quand le champ existe. Le vent moyen du champ la contient déjà. Pour l'écart type, la hauteur du départ reste : 10 m d'erreur le changent de moins de 1 % [Calculé], donc aucun sol n'est gardé en mémoire.
-- [ ] V2.3 `Session` calcule le champ dans le thread qui charge la carte ou la météo. Armement refusé tant qu'il n'est pas prêt. Changer de météo garde la grille et refait seulement le vent.
+- [ ] V2.3 `Session` calcule le champ dans le thread qui charge la carte ou la météo. Armement refusé tant qu'il n'est pas prêt. Changer de météo garde la grille et refait seulement le vent. `shelter` vaut 0 quand la carte a son vent, sinon l'abri compterait deux fois.
 - [x] V2.4 Journal : il note que le vent vient de la carte ; l'en-tête porte déjà l'empreinte du décor. Le rejeu refait le champ depuis ce décor ; décor absent ou différent : refus clair. Les anciens journaux se relisent sans champ.
 - [x] V2.5 Records : un vent de carte et un vent ouvert ne se comparent pas. `calme` ne change pas.
 - [x] V2.6 `cout_meteo` : ajouter le champ du bando livré aux scènes actuelles (« Bando freestyle » n'est pas livré avec le jeu). Mesure au calme à faire, sans retirer les anciennes.
