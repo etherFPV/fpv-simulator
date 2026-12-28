@@ -34,6 +34,9 @@ drone-map <commande>
                                      contrôlée pour ce drone, sinon marquée « non contrôlée » ;
                                      pour l'extension E, sinon pour cette machine (local)
   verify DOSSIER                     contrôle un paquet
+  trace ID DOSSIER --drone DRONE [--rev N]
+                                     écrit à côté d'un paquet publié le tracé que suivront les
+                                     drones pilotés par l'ordinateur, pour ce drone seulement
   module add VISUEL.glb --proxy PROXY.glb --licence L --source ADRESSE [--auteur NOM]
                                      range un modèle 3D et sa collision, à 5 cm près au plus ;
                                      L : CC0-1.0, CC-BY-4.0, MIT ou Apache-2.0
@@ -217,7 +220,7 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "get" | "objects" => &["--rev"],
         "put" | "engine-update" => &["--base", "--motif"],
         "generate" => &["--rev", "--apercu"],
-        "check" | "render" => &["--rev", "--drone"],
+        "check" | "render" | "trace" => &["--rev", "--drone"],
         "publish" => &["--build", "--extension", "--drone"],
         "module" if a.words.get(1).is_some_and(|w| w == "add") => {
             &["--proxy", "--licence", "--source", "--auteur"]
@@ -355,6 +358,10 @@ fn run(a: &Args) -> Result<String, Refusal> {
             let dir = open()?.publish(id, build, version, extension, drone.as_ref())?;
             warn(&status(&Package::read(&dir)?));
             format!("{}\n", dir.display())
+        }
+        ["trace", id, dir] => {
+            let path = open()?.trace(id, a.rev, Path::new(dir), &wanted()?)?;
+            format!("{}\n", path.display())
         }
         ["mcp"] => mcp::serve(&folder()?, a.limits).map(|()| String::new())?,
         ["module", "add", visual] => {

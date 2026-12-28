@@ -11,9 +11,11 @@
 mod disk;
 mod error;
 mod report;
+mod trace;
 
 pub use error::PackageError;
 pub use report::{Check, CheckedDrone, Level, Problem, Report};
+pub use trace::{MAX_TRACE, TRACE_FORMAT, Trace, TracePass, TracePoint, TraceRefused};
 
 use content_id::ContentId;
 use drone_course::Course;
