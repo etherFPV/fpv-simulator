@@ -134,7 +134,7 @@ Une indépendante après P et R, S, J, puis A et K. Pour S : d'abord isolation e
 | Niveaux mal réglés | À caler après essai du joueur |
 | Le bon pilote rate le bando | Commencer par `anneau-10` ; limite écrite |
 
-## Décisions demandées
+## Décisions, acceptées le 28/12/2026 (n° 44)
 1. Un programme par adversaire, au lieu des sockets transmis.
 2. Vols enregistrés en secours, au lieu d'un contrôleur de vol en Rust.
 3. Tracé à côté du paquet, format `.dsmap` inchangé.
