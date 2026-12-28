@@ -12,6 +12,7 @@
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
 #         scripts/unreal.sh essai-meteo              un tour de portiques dans les rafales, puis dans la brume
 #         scripts/unreal.sh essai-chrono             deux tours classés : temps et écart affichés sont ceux du simulateur
+#         scripts/unreal.sh essai-lecon              leçon 2 réussie, puis recommencée gaz agités : bilan, conseil et trace, en français et en anglais
 #         scripts/unreal.sh essai-records            record et fantôme gardés d'un lancement du jeu à l'autre, et séparés par la météo
 #         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
@@ -115,7 +116,7 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Arbres Lisiere Bois Son Meteo Ambiance Chrono Fantome OsdChoix OsdAlerte OsdTaille; do
+    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Arbres Lisiere Bois Son Meteo Ambiance Chrono Fantome OsdChoix OsdAlerte OsdTaille Zone Manches Trace Langues Textes Liste; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
@@ -311,6 +312,35 @@ case "${1:-}" in
         if (n == 2) { d = signe * secondes(e) - (s - avant); if (v["ecart"] !~ /^[-+]/ || d * d > 0.0015 * 0.0015) mauvais++ }
         avant = s }
       END { exit !(n == 2 && !mauvais) }' || { echo "ÉCHEC : temps ou écart affiché différent de celui du simulateur, ou tour non classé, voir $J" >&2; exit 1; }
+    ;;
+  essai-lecon)
+    LECON="$RACINE/extensions/etherfpv.base/data/lessons/lecon-2.toml"
+    vols=()
+    for langue in fr en; do
+      (
+        J="$RACINE/travail/unreal-lecon-$langue"
+        preparer
+        rm -rf "$J/profil"
+        OPTION=()
+        [ "$langue" = fr ] || OPTION=(-DroneAnglais)
+        vol_essai -DroneMode=lecon-2 -DroneMeteo=calme -DroneCarte=terrain-ecole -DroneEssaiClasse "-DroneProfil=$J/profil" "${OPTION[@]}"
+        grep -ahoE 'DRONESIM_(LECON|ECHEC|CHOC|DEMO vol).*' "$J/journal.txt" | sed "s/^/$langue : /" || true
+        # Texte écrit dans la leçon : le jeu ne fait que l'afficher.
+        texte() { grep "^\[\[$1\]\]" -A3 "$LECON" | sed -n "s/^text = .*$langue = \"\([^\"]*\)\".*/\1/p" | sed -n "$2p"; }
+        dit() { [ -s "$J/vol-$1.png" ] && [ -n "$2" ] && grep -a "DRONESIM_LECON_ECRAN photo=$1 trace=$3 " "$J/journal.txt" | grep -qF -- "$2" ||
+          { echo "ÉCHEC : écran « $1 », « $2 » attendu, voir $J" >&2; exit 1; }; }
+        PLEIN='[0-9][0-9][0-9]*'
+        [ "$langue" = fr ] && BON="Essai réussi" || BON="Try passed"
+        dit reussite "$BON" "$PLEIN"
+        dit trace "$BON" "$PLEIN"
+        dit consigne "$(texte step 2)" 0
+        dit conseil "$(texte advice 1)" "$PLEIN"
+        grep -aq 'DRONESIM_LECON reussites=1/1 total=1 terminee=0' "$J/journal.txt" && grep -aq 'DRONESIM_LECON reussites=1/2 total=2 terminee=0' "$J/journal.txt" ||
+          { echo "ÉCHEC : essais mal comptés, voir $J" >&2; exit 1; }
+      ) &
+      vols+=($!)
+    done
+    for v in "${vols[@]}"; do wait "$v" || exit 1; done
     ;;
   essai-records)
     J="$RACINE/travail/unreal-records"
@@ -520,5 +550,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,24p "$0" >&2; exit 2 ;;
+  *) sed -n 2,25p "$0" >&2; exit 2 ;;
 esac
