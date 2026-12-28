@@ -2,11 +2,12 @@
 #include "DroneUiModel.h"
 
 #include "Algo/Transform.h"
+#include "DroneUiExtensions.h"
 #include "Misc/Paths.h"
 
 static const TCHAR* EntryKey(EDroneUiEntry Entry)
 {
-	static const TCHAR* Keys[] = { TEXT("accueil.voler"), TEXT("accueil.lecons"), TEXT("accueil.atelier"), TEXT("accueil.formation"), TEXT("accueil.reglages"), TEXT("accueil.quitter"), TEXT("accueil.problemes") };
+	static const TCHAR* Keys[] = { TEXT("accueil.voler"), TEXT("accueil.lecons"), TEXT("accueil.atelier"), TEXT("accueil.formation"), TEXT("accueil.reglages"), TEXT("accueil.quitter"), TEXT("accueil.problemes"), TEXT("accueil.extensions") };
 	return Keys[(int32)Entry];
 }
 
@@ -271,6 +272,10 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 			{
 				Name = Texts.Get(TEXT("vol.turbulence"), { { TEXT("nom"), Name } });
 			}
+			if (One->bCommunity)
+			{
+				Name = Texts.Get(TEXT("vol.communaute"), { { TEXT("nom"), Name } });
+			}
 			Out.Add(Name);
 		}
 		return Out;
@@ -381,6 +386,12 @@ void FDroneUiModel::Do(EDroneUiAction Action, EDroneUiInput From)
 	{
 		return;
 	}
+	if (bExtensions)
+	{
+		LastInput = From;
+		StayOnPage(Page->Do(Action));
+		return;
+	}
 	++Changes;
 	LastInput = From;
 	Notice.Reset();
@@ -467,6 +478,9 @@ void FDroneUiModel::Accept()
 			break;
 		case EDroneUiEntry::Problems:
 			OpenMore(EDroneUiScreen::Problems);
+			break;
+		case EDroneUiEntry::Extensions:
+			OpenExtensions();
 			break;
 		case EDroneUiEntry::Quit:
 			Backend->Quit();
@@ -580,8 +594,41 @@ void FDroneUiModel::Open(EDroneUiScreen Screen)
 	Pad.Reset();
 }
 
+void FDroneUiModel::OpenExtensions()
+{
+	const TSharedPtr<IDroneUiExtensions> Game = Backend->Extensions();
+	if (!Game)
+	{
+		Notify({ TEXT("accueil.absent"), {} });
+		return;
+	}
+	// Une installation en cours garde sa page, même si la langue a changé.
+	if (!Page || (!Page->IsBusy() && PageLanguage != Pilot.Language))
+	{
+		PageLanguage = Pilot.Language;
+		Page = MakeShared<FDroneUiExtensionsScreen>(Game.ToSharedRef(), LoadTexts ? LoadTexts(TEXT("extensions.") + PageLanguage) : FDroneUiTexts(), PageLanguage == TEXT("en"));
+	}
+	bExtensions = true;
+	Page->Open();
+	Open(EDroneUiScreen::Home);
+}
+
+void FDroneUiModel::StayOnPage(bool bStays)
+{
+	if (!bStays)
+	{
+		bExtensions = false;
+		Open(EDroneUiScreen::Home);
+	}
+}
+
 void FDroneUiModel::Hover(int32 Row)
 {
+	if (bExtensions)
+	{
+		Page->Hover(Row);
+		return;
+	}
 	if (bLoading || Row == Selected() || Row < 0 || Row >= RowCount())
 	{
 		return;
@@ -596,6 +643,11 @@ void FDroneUiModel::Hover(int32 Row)
 
 void FDroneUiModel::Click(int32 Row)
 {
+	if (bExtensions)
+	{
+		StayOnPage(Page->Click(Row));
+		return;
+	}
 	Hover(Row);
 	const bool bValue = Options(Selected()).Num() > 0;
 	Do(bValue ? EDroneUiAction::Right : EDroneUiAction::Accept, EDroneUiInput::Mouse);
@@ -627,6 +679,10 @@ void FDroneUiModel::Steer(FDroneUiStick& Stick, const FVector2D& At, double Now,
 
 void FDroneUiModel::Tick(double Now)
 {
+	if (Page)
+	{
+		Page->Tick();
+	}
 	if (const TOptional<FVector2D> Stick = Current == EDroneUiScreen::Controls ? TOptional<FVector2D>() : Backend->Stick())
 	{
 		Steer(Radio, *Stick, Now, EDroneUiInput::Radio);

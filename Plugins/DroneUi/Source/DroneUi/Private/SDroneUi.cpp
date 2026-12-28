@@ -9,6 +9,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/DrawElements.h"
+#include "SDroneUiExtensions.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
@@ -332,6 +333,11 @@ void SDroneUi::Rebuild()
 		return;
 	}
 	SetVisibility(EVisibility::Visible);
+	if (Model->Extensions())
+	{
+		Show(SNew(SDroneUiExtensions, Model.ToSharedRef()).Settings(Settings), false);
+		return;
+	}
 
 	const TArray<FDroneUiModel::FRow> Rows = Model->Rows();
 	const int32 Selected = Model->Selected();
@@ -422,12 +428,17 @@ void SDroneUi::Rebuild()
 		}
 	}
 	Stage->AddSlot().VAlign(VAlign_Bottom)[Help()];
+	Show(SNew(SOverlay) + SOverlay::Slot()[bPause ? SNullWidget::NullWidget : Scene.ToSharedRef()] + SOverlay::Slot()[Stage], bPause);
 	Front = Stage;
+}
 
+void SDroneUi::Show(const TSharedRef<SWidget>& Content, bool bPause)
+{
+	Front = Content;
 	// Scène 16:9 centrée : une fenêtre d'une autre forme garde des bandes à la couleur du fond.
 	ChildSlot
 	[
-		SNew(SBorder).BorderImage(bPause ? FCoreStyle::Get().GetBrush("NoBrush") : Plain()).BorderBackgroundColor(FLinearColor(T.Back)).Padding(0)
+		SNew(SBorder).BorderImage(bPause ? FCoreStyle::Get().GetBrush("NoBrush") : Plain()).BorderBackgroundColor(FLinearColor(Colors().Back)).Padding(0)
 		[
 			SNew(SDPIScaler).DPIScale_Lambda([this]
 				{
@@ -438,9 +449,7 @@ void SDroneUi::Rebuild()
 				SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
 				[
 					SNew(SBox).WidthOverride(Width).HeightOverride(Height)
-					[
-						SNew(SOverlay) + SOverlay::Slot()[bPause ? SNullWidget::NullWidget : Scene.ToSharedRef()] + SOverlay::Slot()[Stage]
-					]
+					[Content]
 				]
 			]
 		]

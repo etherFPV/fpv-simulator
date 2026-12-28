@@ -161,7 +161,7 @@ Indépendante du reste, à faire en premier. Vu dans le paquet Shipping : « Car
 - [ ] Après une installation ou un retrait : rouvrir le catalogue hors session, une fois finie toute lecture de carte en cours.
 
 ## Tâche P3 : écran « Extensions »
-Écrit, **jamais compilé** : `DroneSimExtensions`, `DroneUiExtensions` (modèle), `DroneUiSimExtensions`, `SDroneUiExtensions`, `DroneUiExtensionsTests`, textes `extensions.fr.json` et `extensions.en.json`. Fichiers neufs seulement. Reste à relier, après les menus : une entrée de l'accueil, `SDroneUi` qui montre la vue et lui passe la radio, `DroneSimSubsystem` qui nettoie puis rouvre le catalogue.
+Écrit et relié aux menus, avec P2, **jamais compilé ni essayé dans Unreal** : entrée « Extensions » de l'accueil, nettoyage au lancement, catalogue rouvert hors vol, mention « communauté » avant le vol. Reste : compiler, `scripts/ui.sh essai`, images relues, vrai jeu à la manette.
 
 - [ ] Contenu décrit plus haut, français et anglais, manette et clavier, thèmes nuit et jour.
 - [ ] Installation en arrière-plan : le menu reste vivant. Actions refusées pendant un vol ou une pause.

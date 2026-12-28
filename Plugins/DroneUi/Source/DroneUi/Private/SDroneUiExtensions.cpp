@@ -2,7 +2,6 @@
 #include "SDroneUiExtensions.h"
 
 #include "Brushes/SlateColorBrush.h"
-#include "DroneUiKeys.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -17,27 +16,23 @@ using namespace DroneUiStyle;
 static constexpr double ListWidth = 960, SheetWidth = Width - 2 * Margin - ListWidth - PanelGap;
 static constexpr double Bottom = HelpHeight + PanelGap;
 
-static const FSlateBrush* Plain()
+static const FSlateBrush* Flat()
 {
 	static const FSlateColorBrush Brush(FLinearColor::White);
 	return &Brush;
 }
 
-void SDroneUiExtensions::Construct(const FArguments& Args, TSharedRef<FDroneUiExtensionsScreen> InScreen)
+void SDroneUiExtensions::Construct(const FArguments& Args, TSharedRef<FDroneUiModel> InModel)
 {
-	Screen = InScreen;
+	Model = InModel;
+	Screen = Model->Extensions();
 	Settings = Args._Settings;
-	bNight = Args._Night;
-	OnLeave = Args._OnLeave;
 	Rebuild();
 }
 
-void SDroneUiExtensions::Leave(bool bStays)
+const FDroneUiTheme& SDroneUiExtensions::Colors() const
 {
-	if (!bStays)
-	{
-		OnLeave.ExecuteIfBound();
-	}
+	return Theme(Model->Prefs().bNight, Model->Prefs().Options[EDroneUiOption::Colors] == 1);
 }
 
 TSharedRef<SWidget> SDroneUiExtensions::Text(const FString& Content, double Size, FColor Color, bool bBold, double WrapAt) const
@@ -48,7 +43,7 @@ TSharedRef<SWidget> SDroneUiExtensions::Text(const FString& Content, double Size
 
 TSharedRef<SWidget> SDroneUiExtensions::Row(int32 Index, const FDroneUiModel::FRow& Content)
 {
-	const FDroneUiTheme& T = Theme(bNight);
+	const FDroneUiTheme& T = Colors();
 	const bool bOn = Index == Screen->Selected();
 	const FColor Ink = bOn ? T.OnActive : T.Ink;
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox)
@@ -57,9 +52,9 @@ TSharedRef<SWidget> SDroneUiExtensions::Row(int32 Index, const FDroneUiModel::FR
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(PanelGap, 0, 0, 0)[Text(Content.Count, BodyText, Ink)];
 	return SNew(SBox).WidthOverride(ListWidth).MinDesiredHeight(FlightRow)
 	[
-		SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(T.Line)).Padding(FMargin(0, Stroke, 0, 0))
+		SNew(SBorder).BorderImage(Flat()).BorderBackgroundColor(FLinearColor(T.Line)).Padding(FMargin(0, Stroke, 0, 0))
 		[
-			SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(bOn ? T.Active : T.Panel)).Padding(FMargin(PanelPadX, 0)).VAlign(VAlign_Center)
+			SNew(SBorder).BorderImage(Flat()).BorderBackgroundColor(FLinearColor(bOn ? T.Active : T.Panel)).Padding(FMargin(PanelPadX, 0)).VAlign(VAlign_Center)
 			.OnMouseMove_Lambda([this, Index](const FGeometry&, const FPointerEvent& Event)
 				{
 					// Comme dans SDroneUi : seul un vrai mouvement compte.
@@ -68,7 +63,7 @@ TSharedRef<SWidget> SDroneUiExtensions::Row(int32 Index, const FDroneUiModel::FR
 					MouseAt = At;
 					if (bMoved)
 					{
-						Screen->Hover(Index);
+						Model->Hover(Index);
 					}
 					return FReply::Handled();
 				})
@@ -77,9 +72,10 @@ TSharedRef<SWidget> SDroneUiExtensions::Row(int32 Index, const FDroneUiModel::FR
 				{
 					if (Event.GetEffectingButton() == EKeys::LeftMouseButton)
 					{
-						Leave(Screen->Click(Index));
+						Model->Click(Index);
 					}
-					return FReply::Handled().SetUserFocus(AsShared());
+					// SDroneUi reprend les touches.
+					return FReply::Unhandled();
 				})
 			.OnMouseDoubleClick_Lambda([](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); })
 			[Line]
@@ -89,7 +85,7 @@ TSharedRef<SWidget> SDroneUiExtensions::Row(int32 Index, const FDroneUiModel::FR
 
 void SDroneUiExtensions::Rebuild()
 {
-	const FDroneUiTheme& T = Theme(bNight);
+	const FDroneUiTheme& T = Colors();
 	Shown = Screen->Revision();
 
 	const TSharedRef<SScrollBox> List = SNew(SScrollBox);
@@ -124,7 +120,7 @@ void SDroneUiExtensions::Rebuild()
 	ChildSlot
 	[
 		SNew(SOverlay)
-		+ SOverlay::Slot()[SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(T.Back))]
+		+ SOverlay::Slot()[SNew(SBorder).BorderImage(Flat()).BorderBackgroundColor(FLinearColor(T.Back))]
 		+ SOverlay::Slot().Padding(Margin, HeadTop, Margin, Bottom)
 		[
 			SNew(SVerticalBox)
@@ -138,7 +134,7 @@ void SDroneUiExtensions::Rebuild()
 				[
 					SNew(SBox).WidthOverride(SheetWidth).Visibility(Details.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
 					[
-						SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(T.Panel)).Padding(FMargin(PanelPadX, PanelPadY))[Sheet]
+						SNew(SBorder).BorderImage(Flat()).BorderBackgroundColor(FLinearColor(T.Panel)).Padding(FMargin(PanelPadX, PanelPadY))[Sheet]
 					]
 				]
 			]
@@ -147,9 +143,9 @@ void SDroneUiExtensions::Rebuild()
 		[
 			SNew(SBox).HeightOverride(HelpHeight)
 			[
-				SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(T.Line)).Padding(FMargin(0, Stroke, 0, 0))
+				SNew(SBorder).BorderImage(Flat()).BorderBackgroundColor(FLinearColor(T.Line)).Padding(FMargin(0, Stroke, 0, 0))
 				[
-					SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(FLinearColor(T.Panel)).Padding(FMargin(Margin, 0)).VAlign(VAlign_Center)[Help]
+					SNew(SBorder).BorderImage(Flat()).BorderBackgroundColor(FLinearColor(T.Panel)).Padding(FMargin(Margin, 0)).VAlign(VAlign_Center)[Help]
 				]
 			]
 		]
@@ -158,22 +154,9 @@ void SDroneUiExtensions::Rebuild()
 
 void SDroneUiExtensions::Tick(const FGeometry&, const double, const float)
 {
-	Screen->Tick();
 	if (Shown != Screen->Revision())
 	{
 		Rebuild();
 		SlatePrepass(GetTickSpaceGeometry().Scale);
 	}
-}
-
-FReply SDroneUiExtensions::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
-{
-	const FKey Key = Event.GetKey();
-	const TOptional<EDroneUiAction> Action = DroneUiKeyAction(Key);
-	const bool bOnce = Action == EDroneUiAction::Accept || Action == EDroneUiAction::Back;
-	if (Action && !(bOnce && Event.IsRepeat()))
-	{
-		Do(*Action);
-	}
-	return Action || Key == EKeys::Tab || Key.IsGamepadKey() ? FReply::Handled() : FReply::Unhandled();
 }

@@ -30,6 +30,7 @@ public:
 	}
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
+	virtual TSharedPtr<IDroneUiExtensions> Extensions() override { return FakeExtensions; }
 	virtual void KeepControls(bool bKeep, const FString& Device) override;
 	virtual void ChooseDevice(const FString& Device) override;
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
@@ -64,6 +65,7 @@ public:
 	FDroneUiOptions FakeOptions;
 
 	TArray<EDroneUiEntry> FakeEntries;
+	TSharedPtr<IDroneUiExtensions> FakeExtensions;
 	EDroneUiDevice FakeDevice = EDroneUiDevice::Radio;
 	TOptional<FVector2D> FakeStick;
 	TArray<FDroneUiMap> FakeMaps;

@@ -4,6 +4,7 @@
 #include "DroneSimControls.h"
 #include "DroneSimTuner.h"
 #include "DroneUiPrefs.h"
+#include "DroneUiSimExtensions.h"
 #include "DroneUiStyle.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -41,6 +42,7 @@ void FDroneUiSimBackend::ReadContents()
 			Out.Version = One.Version;
 			Out.State = One.State == EDroneContentState::Available ? EDroneUiContent::Available : One.State == EDroneContentState::Missing ? EDroneUiContent::Missing : EDroneUiContent::Refused;
 			Out.Problem = One.Problem;
+			Out.bCommunity = One.bCommunity;
 		};
 		if (One.Kind == TEXT("map"))
 		{
@@ -70,6 +72,24 @@ void FDroneUiSimBackend::ReadContents()
 			bTimeTrial = One.State == EDroneContentState::Available;
 		}
 	}
+}
+
+TSharedPtr<IDroneUiExtensions> FDroneUiSimBackend::Extensions()
+{
+	if (!Library)
+	{
+		// Le modèle garde cette page et ce pont ensemble : `this` vit au moins aussi longtemps qu'elle.
+		Library = MakeShared<FDroneUiSimExtensions>(Sim.GetPlayerFolder(), [this] { return Owner == EOwner::Menu && !bStarting; }, [this]
+			{
+				if (!Sim.ReopenContents())
+				{
+					return false;
+				}
+				ReadContents();
+				return true;
+			});
+	}
+	return Library;
 }
 
 static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)

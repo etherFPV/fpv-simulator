@@ -34,6 +34,8 @@ struct FDroneContent
 	bool bOwnSky = false;
 	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
 	TArray<FString> Looks;
+	/** Personne n'a vérifié son extension. */
+	bool bCommunity = false;
 };
 
 /** Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. */
@@ -116,6 +118,12 @@ public:
 	virtual bool HasRivals() const { return false; }
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
+	/** Records et extensions du joueur. */
+	virtual FString GetPlayerFolder() const = 0;
+	/** Ce qu'une installation coupée a laissé et qui ne s'efface pas, ou vide. */
+	virtual const FString& GetLeftover() const = 0;
+	/** Relit les extensions du joueur. Faux tant qu'un vol ou une lecture se sert du catalogue : à redemander. */
+	virtual bool ReopenContents() = 0;
 
 	/** Réglages Betaflight d'un drone, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) = 0;

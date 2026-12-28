@@ -14,7 +14,7 @@ constexpr int32 DroneUiChoiceRows = (int32)EDroneUiRow::Go;
 enum class EDroneUiDevice : uint8 { None, Radio, Gamepad, AtFlight };
 /** État vérifié au dernier contrôle. Installed : présent, ses réglages ne sont vus qu'au départ d'un vol. */
 enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting, Installed, Missing };
-enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems };
+enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems, Extensions };
 enum class EDroneUiMode : uint8 { TimeTrial, Free };
 /** Mêmes valeurs que `DS_DAMAGE_*`. */
 enum class EDroneUiDamage : uint8 { Off, Simplified, Realistic };
@@ -41,6 +41,8 @@ struct FDroneUiContent
 	EDroneUiContent State = EDroneUiContent::Available;
 	/** Pourquoi il ne sert pas. */
 	FString Problem;
+	/** Personne n'a vérifié son extension : à dire partout où il se choisit. */
+	bool bCommunity = false;
 
 	bool operator==(const FDroneUiContent&) const = default;
 };
@@ -142,6 +144,8 @@ struct FDroneUiFlightEvent
 
 struct FDroneUiPrefs;
 
+class IDroneUiExtensions;
+
 /** Tout ce que l'interface demande au jeu. Aucun appel n'attend : une demande longue répond par `Poll`. */
 class IDroneUiBackend
 {
@@ -212,4 +216,7 @@ public:
 	/** À appeler à chaque image, de la demande à la fin du vol. */
 	virtual TOptional<FDroneUiFlightEvent> Poll() = 0;
 	virtual void Quit() = 0;
+
+	/** Extensions du joueur ; nul sans elles. */
+	virtual TSharedPtr<IDroneUiExtensions> Extensions() { return nullptr; }
 };

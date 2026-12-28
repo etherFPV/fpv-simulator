@@ -5,35 +5,26 @@
 #include "DroneUiStyle.h"
 #include "Widgets/SCompoundWidget.h"
 
-/** Dessine l'écran « Extensions » dans la scène de 1920 × 1080 de SDroneUi, qui lui donne la mise à l'échelle et la radio. */
+/** Dessine l'écran « Extensions » dans la scène de 1920 × 1080 de SDroneUi, qui garde les touches et donne la mise à l'échelle. */
 class DRONEUI_API SDroneUiExtensions : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SDroneUiExtensions) {}
 		SLATE_ARGUMENT(FDroneUiSettings, Settings)
-		SLATE_ARGUMENT(bool, Night)
-		/** Le pilote quitte l'écran. */
-		SLATE_EVENT(FSimpleDelegate, OnLeave)
 	SLATE_END_ARGS()
-	void Construct(const FArguments& Args, TSharedRef<FDroneUiExtensionsScreen> InScreen);
-
-	/** Clavier, manette ou radio. */
-	void Do(EDroneUiAction Action) { Leave(Screen->Do(Action)); }
-
-	virtual bool SupportsKeyboardFocus() const override { return true; }
-	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	void Construct(const FArguments& Args, TSharedRef<FDroneUiModel> InModel);
 	virtual void Tick(const FGeometry& Geometry, const double Now, const float Delta) override;
 
 private:
 	void Rebuild();
-	void Leave(bool bStays);
+	const FDroneUiTheme& Colors() const;
 	TSharedRef<SWidget> Text(const FString& Content, double Size, FColor Color, bool bBold = false, double WrapAt = 0) const;
 	TSharedRef<SWidget> Row(int32 Index, const FDroneUiModel::FRow& Content);
 
+	/** Les gestes passent par le modèle, qui sait quitter la page. */
+	TSharedPtr<FDroneUiModel> Model;
 	TSharedPtr<FDroneUiExtensionsScreen> Screen;
 	FDroneUiSettings Settings;
-	bool bNight = true;
-	FSimpleDelegate OnLeave;
 	uint32 Shown = MAX_uint32;
 	/** Dernière position de la souris sur une ligne ; vide tant qu'elle n'est pas connue. */
 	TOptional<FVector2D> MouseAt;

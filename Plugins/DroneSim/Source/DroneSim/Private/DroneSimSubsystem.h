@@ -46,6 +46,9 @@ public:
 	virtual bool HasBetaflight() const override;
 	virtual bool HasRivals() const override;
 	virtual FString GetSettingsFolder() const override;
+	virtual FString GetPlayerFolder() const override;
+	virtual const FString& GetLeftover() const override { return Leftover; }
+	virtual bool ReopenContents() override;
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
 	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override;
@@ -183,10 +186,12 @@ private:
 	void WaitClosed();
 	/** Recharge le niveau, vide ou avec le vol choisi. */
 	void OpenLevel();
+	/** Ferme le catalogue s'il est ouvert, puis ouvre la base et les extensions du joueur. */
+	void OpenCatalog();
 	void Say(const FString& Text, double Seconds);
 
 	DsCatalog* Catalog = nullptr;
-	FString CatalogError;
+	FString CatalogError, Leftover;
 	TArray<FDroneContent> Contents;
 	DsSession* Session = nullptr;
 	DsSeatState State = {};

@@ -19,6 +19,8 @@ enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };
 /** Un nom vient d'un fichier ou d'un appareil : une seule ligne, coupée à une longueur fixe. */
 DRONEUIMODEL_API FString DroneUiShortName(const FString& Name, int32 Max = 28);
 
+class FDroneUiExtensionsScreen;
+
 /** Nouvelle fenêtre à l'essai. */
 struct FDroneUiTrial
 {
@@ -72,6 +74,8 @@ public:
 	int32 Selected() const { return Chosen[(int32)Current]; }
 	bool IsEditing() const { return BeforeEdit.IsSet(); }
 	bool IsLoading() const { return bLoading; }
+	/** Page « Extensions », ouverte par-dessus l'accueil ; nulle sinon. Les gestes passent toujours par ce modèle. */
+	TSharedPtr<FDroneUiExtensionsScreen> Extensions() const { return bExtensions ? Page : nullptr; }
 	const FDroneUiPrefs& Prefs() const { return Pilot; }
 	const FDroneUiChoice& Choice() const { return Pilot.Choice; }
 	/** Contenus choisis ; vides s'ils ne sont pas dans la liste. */
@@ -197,6 +201,9 @@ private:
 	void Accept();
 	void Back();
 	void Open(EDroneUiScreen Screen);
+	void OpenExtensions();
+	/** `bStays` faux : le pilote quitte la page. */
+	void StayOnPage(bool bStays);
 	FString Number(double Value, int32 Decimals) const;
 	/** Un nombre des rates, comme Betaflight Configurator l'écrit pour le type choisi. */
 	FString RateText(int32 Which, int32 Raw) const;
@@ -249,6 +256,11 @@ private:
 	/** `Changes` au dernier verdict, et s'il attendait encore les records. */
 	uint32 JudgedAt = MAX_uint32;
 	bool bReading = false;
+
+	/** Gardée une fois quittée : une installation continue. */
+	TSharedPtr<FDroneUiExtensionsScreen> Page;
+	FString PageLanguage;
+	bool bExtensions = false;
 
 	bool bLoading = false;
 	double Progress = 0;

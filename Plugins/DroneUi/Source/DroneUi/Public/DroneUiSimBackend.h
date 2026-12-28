@@ -21,7 +21,7 @@ public:
 	void ShareInput(const TSharedRef<SWidget>& Ui);
 
 	/** Seulement les menus qui marchent. */
-	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Quit }; }
+	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Extensions, EDroneUiEntry::Quit }; }
 	virtual bool IsDemo() const override { return false; }
 	virtual EDroneUiDevice Device() const override { return EDroneUiDevice::AtFlight; }
 	virtual bool IsCalibrated() const override { return true; }
@@ -39,6 +39,7 @@ public:
 	virtual void Respawn() override { Sim.Respawn(); }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { FPlatformMisc::RequestExit(false); }
+	virtual TSharedPtr<IDroneUiExtensions> Extensions() override;
 
 	/** DroneUiSimSettings.cpp */
 	virtual void KeepControls(bool bKeep, const FString& Device) override;
@@ -70,6 +71,7 @@ private:
 	TArray<FDroneUiMap> SimMaps;
 	TArray<FDroneUiDrone> SimDrones;
 	TArray<FDroneUiWeather> SimWeathers;
+	TSharedPtr<IDroneUiExtensions> Library;
 	TUniquePtr<FDroneSimControls> Reader;
 	FString ReaderError;
 	TUniquePtr<FDroneSimTuner> Bench;

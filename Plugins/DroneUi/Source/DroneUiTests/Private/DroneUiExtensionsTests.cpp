@@ -226,4 +226,47 @@ bool FDroneUiExtensionsTextsTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+DRONEUI_TEST(FDroneUiExtensionsHomeTest, "DroneUi.ExtensionsAccueil")
+
+/** Depuis l'accueil : les gestes vont à la page, une installation quittée se finit, et le contenu reste annoncé « communauté ». */
+bool FDroneUiExtensionsHomeTest::RunTest(const FString&)
+{
+	const TSharedRef<FFakeExtensions> Game = MakeShared<FFakeExtensions>();
+	Game->Found = { Offer(TEXT("1.0.0")) };
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	Fake->FakeEntries = { EDroneUiEntry::Extensions, EDroneUiEntry::Fly };
+	Fake->FakeMaps[0].bCommunity = true;
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	M.LoadTexts = [](const FString& Language) { return DroneUiLoadTexts(*Language); };
+	const auto Keys = EDroneUiInput::Keyboard;
+	M.Do(Accept, Keys);
+	TestTrue(TEXT("sans extensions, l'accueil le dit"), !M.Extensions() && M.Subtitle().Contains(TEXT("pas encore prêt")));
+	Fake->FakeExtensions = Game;
+	M.Do(Accept, Keys);
+	M.Tick(1);
+	if (!TestTrue(TEXT("page ouverte"), M.Extensions().IsValid()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("textes lus"), M.Extensions()->Title().Contains(TEXT("xtension")));
+	for (const EDroneUiAction Action : { Accept, Accept, Down, Accept })
+	{
+		M.Do(Action, Keys);
+	}
+	TestEqual(TEXT("demande"), Game->Asked.Num(), 1);
+	TestEqual(TEXT("l'accueil n'a pas bougé"), M.Selected(), 0);
+	M.Do(Back, Keys);
+	TestTrue(TEXT("page quittée"), !M.Extensions() && M.Screen() == EDroneUiScreen::Home);
+	Game->Present.Reset();
+	Game->After = { Friend(TEXT("1.0.0")) };
+	M.Tick(2);
+	TestEqual(TEXT("finie sans la page"), Game->Present.Num(), 1);
+	M.Do(Down, Keys);
+	M.Do(Accept, Keys);
+	const TArray<FDroneUiModel::FRow> Rows = M.Rows();
+	TestTrue(TEXT("communauté, avant le vol"), Rows[(int32)EDroneUiRow::Map].Value.Contains(TEXT("communauté")));
+	TestFalse(TEXT("rien de plus sur les autres"), Rows[(int32)EDroneUiRow::Drone].Value.Contains(TEXT("communauté")));
+	return true;
+}
 #endif

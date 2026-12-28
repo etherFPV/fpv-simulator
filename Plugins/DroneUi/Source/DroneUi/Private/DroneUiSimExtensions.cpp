@@ -60,16 +60,17 @@ void FDroneUiSimExtensions::Restore(const FString& Id)
 
 TOptional<FString> FDroneUiSimExtensions::Poll()
 {
-	const TOptional<FDroneExtensionAnswer> Answer = Sim.Poll();
 	if (!Answer)
+	{
+		Answer = Sim.Poll();
+	}
+	if (!Answer || (bChanges && !Reopen()))
 	{
 		return {};
 	}
 	Found = Convert(Answer->Offers);
 	Present = Convert(Answer->Installed);
-	if (bChanges)
-	{
-		OnChange();
-	}
-	return Answer->Problem;
+	const FString Problem = Answer->Problem;
+	Answer.Reset();
+	return Problem;
 }

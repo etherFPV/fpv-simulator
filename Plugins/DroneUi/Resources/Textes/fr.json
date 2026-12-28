@@ -183,6 +183,9 @@
 	"reglages.perdus": "Choix non enregistrés : ton dossier personnel refuse l’écriture",
 	"reglages.bloque": "Réglages illisibles : rien ne sera enregistré",
 
+	"accueil.extensions": "Extensions",
+	"accueil.extensions.detail": "Installer ou retirer des cartes, des météos et des modes",
+	"vol.communaute": "{nom}, communauté",
 	"commun.vide": "indisponible",
 	"commun.demo": "Démonstration",
 
