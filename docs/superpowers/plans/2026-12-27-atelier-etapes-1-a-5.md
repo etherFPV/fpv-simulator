@@ -239,6 +239,17 @@ Limites de la section 7, sans changement.
 | Plein gaz, 1 s | Inclinaison sous 15°, puis retour à 0,3 m du point en 10 s [Supposé] |
 | Batterie à 25 % de charge | Stationnaire de 5 s à 0,3 m, taux à 10 % [Supposé] |
 
+**Vol comparé au calcul** : `report.json` donne, batterie pleine, la commande de stationnaire, puis le régime, le courant et la tension à plein gaz, immobile. Le vol doit les retrouver. Tolérances fixées le 28/12/2026 avant tout vol comparé, par raisonnement seul [Supposé] :
+
+| Grandeur | Mesure en vol | Tolérance | Raison |
+|---|---|---|---|
+| Commande de stationnaire | Moyenne de 2 s, déduite du manche des gaz | 10 % | Régime déjà jugé à 6 % ; la commande suit le régime et la chute de tension, un peu plus vite que lui |
+| Régime à plein gaz | Moteur le plus rapide, moyenne de 0,15 à 0,25 s après l'ordre | 8 % | Le drone monte déjà à 10 à 15 m/s : l'hélice, allégée de 10 à 15 % de son couple, tourne quelques % plus vite |
+| Courant à plein gaz | Même fenêtre | 20 % | Même cause, 5 à 10 % de courant en moins ; reste de la mise en régime |
+| Tension à plein gaz | Même fenêtre | 4 % | 20 % d'écart sur une chute de 5 à 10 %, plus la charge déjà prise et la chute lente, 1 à 2 % |
+
+Ce contrôle vérifie la fabrication et la relecture : le calcul et le vol partent des mêmes données et de la même physique. Il ne dit rien de la justesse face à un vrai drone.
+
 Batterie entamée sans toucher `drone-runtime` : capacité × 0,25 et tension à vide `E'(s) = E(0,25·s)`, exactement équivalentes.
 - [x] `quarter_battery_is_equivalent` : même tension et même courant qu'une batterie complète à `soc` 0,25, à 10⁻⁹ près, pendant 30 s.
 - [x] `stale_validation` : pièce changée après la validation → `level` revient à `calcule`. Échoue si l'étiquette survit.
