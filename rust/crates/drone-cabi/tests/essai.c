@@ -1136,6 +1136,8 @@ static void vol(const char *base, char **a) {
   VERIFIER(d.level == DS_DAMAGE_SIMPLIFIED && d.blade_count == 3 && manquant(&d) > 0);
   printf("Choc : %.2f pale en moins\n", manquant(&d));
   VERIFIER(api->repair(s, 0) == DS_ERROR_FAILED && api->set_damage(s, DS_DAMAGE_OFF) == DS_ERROR_FAILED);
+  VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
+  double meteo = e.weather_time_s;
   VERIFIER(api->game_command(s, DS_COMMAND_RESTART) == DS_OK);
   voies(1500, 1500, 1000, 0);
   dormir(1.0);
@@ -1144,10 +1146,10 @@ static void vol(const char *base, char **a) {
   VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
   VERIFIER(!e.armed && e.position_m[0] < 0.2 && e.position_m[2] < 0.2);
   VERIFIER(api->get_damage(s, 0, &d) == DS_OK && manquant(&d) == 0);
-  /* Même vent qu'au départ, puis un autre, drone au sol ; puis plus aucun. */
+  /* Même vent qu'au départ, dont le temps repart de zéro ; puis un autre, drone au sol ; puis plus aucun. */
   double p[2][3] = {{0, 0, 3}, {0, 0, 10}}, v1[2][3], tableau[257 * 3] = {0};
   DsWeather w;
-  VERIFIER(e.weather_time_s > 1 && api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 3));
+  VERIFIER(meteo > 1 && e.weather_time_s < meteo && api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 3));
   VERIFIER(api->sample_wind(s, p[0], 2, 0.016, v1[0]) == DS_OK);
   VERIFIER(v1[1][0] > 0.5 && v1[1][1] > 0 && v1[1][0] != v1[0][0]); /* vers l'est-nord-est */
   VERIFIER(api->sample_wind(s, tableau, 256, 0, tableau) == DS_OK);

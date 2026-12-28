@@ -7,7 +7,7 @@
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems, Workshop, Details, Configurator };
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems, Configurator, Workshop, Details };
 constexpr int32 DroneUiScreens = 20;
 enum class EDroneUiSetting : uint8 { Theme, Language };
 constexpr int32 DroneUiSettings = 2;
@@ -136,7 +136,7 @@ private:
 	/** Revient à l'image d'avant l'essai. */
 	void EndTrial();
 	/** Betaflight et Problèmes : DroneUiTuningScreens.cpp. */
-	bool IsDeep() const { return Current == EDroneUiScreen::Betaflight || (Current >= EDroneUiScreen::Rates && Current <= EDroneUiScreen::Problems); }
+	bool IsDeep() const { return Current == EDroneUiScreen::Betaflight || (Current >= EDroneUiScreen::Rates && Current <= EDroneUiScreen::Configurator); }
 	int32 DeepCount() const;
 	TArray<FString> DeepOptions(int32 Row) const;
 	int32 DeepRank(int32 Row) const;
