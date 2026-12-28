@@ -38,8 +38,8 @@ SITL reçoit le **gyro réel** et les **voies réelles** ; sa sortie est compar�
 
 ## Tâche 2 : écart de commande avant/arrière, sous 2 Hz
 Le vol réel impose vitesse et attitude ; la rotation du modèle est libre et Betaflight la tient sur la rotation mesurée. On compare `(avant − arrière)` et `(gauche − droite)` aux commandes notées, au-dessus de 4 m/s.
-- [ ] Essai : vol fabriqué, écart retrouvé à 5 % près. Contrôle : gains P et I changés de 30 %, l'écart doit bouger de moins de 10 %. Sinon, cette mesure dépend aussi du contrôleur et passe derrière la porte.
-- [ ] Centrage réajusté par montage, vol jugé laissé dehors. Références : commandes toujours égales, et modèle sans kM.
+- [x] Essai : vol fabriqué, écart retrouvé à 5 % près. Contrôle : gains P et I changés de 30 %, l'écart doit bouger de moins de 10 %. Sinon, cette mesure dépend aussi du contrôleur et passe derrière la porte.
+- [x] Centrage réajusté par montage, vol jugé laissé dehors. Références : commandes toujours égales, et modèle sans kM.
 
 | Verdict | Condition, par montage et par axe |
 |---|---|
@@ -49,23 +49,29 @@ Le vol réel impose vitesse et attitude ; la rotation du modèle est libre et Be
 
 **Attente** : cabrage trop fort à grande vitesse, donc moteurs arrière trop chargés. À confirmer ou réfuter.
 
+**Résultat, 28/12/2026 : aucun verdict.** Essai fabriqué raté (4 à 15 % au lieu de 5 %) ; contrôle des gains réussi, sauf gauche/droite du montage 1.
+
 ## Tâche 3 : réponse en rotation, seulement si la porte est ouverte
 Fenêtres de 1 s, après 2 s de mise en route où Betaflight reçoit le gyro réel. Ensuite, rotation et attitude du modèle libres ; vitesse imposée. On compare la réponse voie → rotation, de 1 à 15 Hz, là où la cohérence réelle atteint 0,8.
 - [ ] Essai : vol fabriqué retrouvé à 5 % ; inertie changée de 40 % : dire si la boucle la **cache**. Si oui, l'écrire : une bonne réponse ne prouve alors rien sur l'inertie.
 - [ ] **Bon** : gain à 20 % près et phase à 20° près sur toute la bande, sur trois vols sur quatre. **Mauvais** : gain faux de plus de 40 % ou phase de plus de 40°. Sinon, non tranché.
 - [ ] Lacet : affiché, sans verdict (inertie supposée).
 
+**Sans objet, 28/12/2026** : porte fermée, cases laissées vides.
+
 ## Tâche 4 : retard inexpliqué du montage 2, 8 à 14 ms
 Constat : l'ajustement donne −4 ms à ce montage, ce qu'aucun moteur ne peut faire, alors que le roulis rapide préfère environ +10 ms. Trois explications : horloge des commandes, moteur plus lent, filtre non modélisé.
-- [ ] Retard de 0 à 20 ms par pas de 1 ms. Choisi sur 7 vols, jugé sur le 8ᵉ, huit fois. Roulis, 3 à 15 Hz : phase et erreur entre modèle et mesure.
-- [ ] Même essai avec un moteur plus lent, à la place du retard : un retard pur garde l'amplitude et sa phase croît avec la fréquence ; un moteur lent réduit aussi l'amplitude.
-- [ ] La tâche 1 mesure à part le délai gyro → commande : elle dit si l'horloge est en cause.
+- [x] Retard de 0 à 20 ms par pas de 1 ms. Choisi sur 7 vols, jugé sur le 8ᵉ, huit fois. Roulis, 3 à 15 Hz : phase et erreur entre modèle et mesure.
+- [x] Même essai avec un moteur plus lent, à la place du retard : un retard pur garde l'amplitude et sa phase croît avec la fréquence ; un moteur lent réduit aussi l'amplitude.
+- [x] La tâche 1 mesure à part le délai gyro → commande : elle dit si l'horloge est en cause.
 
 **Retenu** si l'erreur de roulis baisse de 5 % au moins en relatif sur 7 vols laissés dehors sur 8, si la phase y reste à 10° près, si les huit valeurs tiennent en 3 ms, et si tangage et axe n'empirent pas de plus de 2 points. Sinon, **non tranché**. Un retard retenu sert à lire ces vols ; il n'entre **pas** dans le drone du jeu, sauf si un moteur plus lent est prouvé.
 
+**Résultat, 28/12/2026 : non tranché**, 0 vol sur 8. La tâche 1 ne départage pas l'horloge, porte fermée.
+
 ## Fin
-- [ ] Étude publiée, quel que soit le résultat. Aucun changement de physique ici : toute correction demande son propre plan.
-- [ ] Même réussi, le drone reste « non calé » en rotation : un seul drone, une salle, vols déjà utilisés.
+- [x] Étude publiée, quel que soit le résultat. Aucun changement de physique ici : toute correction demande son propre plan.
+- [x] Même réussi, le drone reste « non calé » en rotation : un seul drone, une salle, vols déjà utilisés.
 
 ## Risques
 1. Une boucle fermée pardonne les erreurs de physique : lire toujours les tâches 2 et 3 ensemble.

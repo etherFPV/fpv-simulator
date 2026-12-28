@@ -105,3 +105,56 @@ Avec les commandes reconstruites à 500 Hz : 115 et 125 %, 84 et 99 %, 185 et 15
 - **Limite** : SITL bute encore 28 à 34 % du temps sur les ellipses du montage 0, 37 % au montage 1, 60 à 98 % aux montages 2 et 3. Le rappel ne compense pas des rates faux. Les chiffres de ces montages disent « pas le bon contrôleur », rien de plus.
 - **Non retenu** : une régression semblait montrer que les journaux eux-mêmes empêchent d'atteindre 30 %. Elle laisse autant d'inexpliqué sur un vol fabriqué, donc elle ne prouve rien.
 
+## Tâche 2 : écarts avant/arrière et gauche/droite, aucun verdict
+**L'essai préalable ne passe pas.** Le plan demandait de retrouver l'écart d'un vol fabriqué à 5 % près. L'erreur est de :
+
+| Vol fabriqué | Avant/arrière | Gauche/droite | Moyenne avant/arrière, connue puis retrouvée |
+|---|---|---|---|
+| 01a, 6 s utiles | **15 %** | **9 %** | −0,058, puis −0,053 |
+| 08p, 47 s utiles | **6 %** | 4 % | −0,047, puis −0,047 |
+
+Les moteurs en butée n'expliquent pas ce reste : loin d'elles, 01a donne 19 et 12 %. La cause n'est pas trouvée. **Aucun « bon » ni « mauvais » n'est donc prononcé**, même là où les seuils seraient tenus. Faute d'ordre : cet essai a été fait après la première lecture des vrais vols, alors qu'il devait la précéder. Rien n'a été réglé entre les deux.
+
+Contrôle, gains P et I changés de 30 %, six vols : l'écart bouge de 0,3 à 3,6 %, donc il dépend peu du contrôleur. Exception : gauche/droite du montage 1, 11,3 %, au-delà des 10 % permis. Cette ligne passe derrière la porte, qui est fermée.
+
+Erreur en % de l'écart réel ; 100 % équivaut à des commandes égales. Biais : modèle moins réel ; négatif, les moteurs arrière du modèle sont trop chargés.
+
+| Montage | Avant/arrière | Sans kM | Biais 4 à 8 m/s | 8 à 12 | Plus de 12 | Gauche/droite | Sans kM |
+|---|---|---|---|---|---|---|---|
+| 0 | 41 % | 57 % | +0,008 | 8 s, trop court | **−0,034** | 46 % | 55 % |
+| 1 | 34 % | 60 % | +0,022 | +0,003 | −0,010 | 125 %, derrière la porte | 198 % |
+| 2 | 23 % | 24 % | +0,001 | 7 s, trop court | aucun vol | 22 % | 22 % |
+| 3 | 43 % | 32 % | −0,002 | −0,001 | −0,016 | 57 % | 86 % |
+
+Ce que ces chiffres suggèrent, sans le prouver :
+- **L'attente va dans le bon sens.** Aux trois montages rapides, le biais glisse vers l'arrière quand la vitesse monte. Il ne dépasse 0,02 au-delà de 12 m/s qu'au montage 0, sur 10 s de vol.
+- **kM** rapproche du réel aux montages 0 et 1, ne change rien au 2, éloigne au 3 en avant/arrière. Il n'est ni confirmé ni réfuté.
+- Le centrage est réajusté par montage : il peut absorber une partie du défaut moyen.
+- Rapportée à la seule variation autour de la moyenne, l'erreur avant/arrière est de 53 à 97 % : le modèle rend mieux le niveau moyen que ses variations.
+
+## Tâche 4 : le retard du montage 2 n'est pas confirmé
+Huit tours, un vol laissé dehors à chaque fois ; centrage et masse ajustés sur les sept autres. Valeurs du vol laissé dehors, de 3 à 15 Hz. Outil : `essais/boucle/retard.py`.
+
+| | Commandes à 100 Hz | Reconstruites à 500 Hz | Demandé |
+|---|---|---|---|
+| Retard choisi | 3 ms, huit fois | 3 à 4 ms | Huit valeurs en 3 ms : **oui** |
+| Erreur de roulis, sans puis avec | 63 à 73 %, puis 63 à 72 % | 57 à 65 %, puis 57 à 64 % | Baisse relative de 5 % : **non, 0 à 3 %** |
+| Phase du roulis, sans puis avec | −9 à 0°, puis −2 à +6° | −12 à −2°, puis −4 à +7° | 10° : oui |
+| Tangage et axe entiers | +1 point au plus | +2 points au plus | +2 au plus : oui |
+| Vols réussis | **0 sur 8** | **0 sur 8** | 7 sur 8 |
+
+Moteur plus lent (inertie du rotor de 1 à 5 fois celle de la fiche) : le choix est toujours 1, donc aucun ralentissement.
+
+**Non tranché** selon la règle, donc aucun retard n'est retenu. Fait utile : sans retard ajouté, la phase du roulis est déjà juste à 12° près. L'erreur de 57 à 73 % ne vient donc pas d'un décalage dans le temps.
+
+Délai gyro → commande : la tâche 1 ne peut pas dire si l'horloge est en cause, puisque sa porte est fermée.
+
+## Bilan
+| Question | Réponse |
+|---|---|
+| Le contrôleur réel est-il reproduit ? | Non, pour aucun montage |
+| Réponse en rotation (tâche 3) | Non mesurée, porte fermée |
+| Trop de charge à l'arrière à grande vitesse ? | Indice, pas de verdict |
+| Retard de 8 à 14 ms du montage 2 | Non tranché, aucun retard retenu |
+
+**Aucun changement de physique. Le drone reste « non calé » en rotation.** Avant de rejouer la tâche 2, trouver d'où vient le reste de 4 à 15 % du vol fabriqué.
