@@ -126,7 +126,8 @@ Commande : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-ca
 |---|---|---|---|
 | Premier jeu | 0,00 m de côté, 0,33 m en hauteur | **échec** : 26° réels | réussies |
 | `imu_dcm_kp` de 2500 à 100, graines 1, 2 et 3 | 0,03 m, 0,33 m | écart de 0,6° au plus | réussies |
-| **Retenu : 250**, gyroscope dérivant de 0,05 °/s, graines 1 et 2 | 0,28 m, 0,33 m | écart de 1,7° au plus | réussies |
+| **Retenu : 250**, gyroscope dérivant de 0,05 °/s, graines 1, 2 et 3 | 0,28 m, 0,33 m | écart de 1,7° au plus | réussies |
+| 250, sans dérive, graine 1 | 0,00 m, 0,33 m | écart de 0,8° au plus | réussies |
 
 À 100, graine 3 volée deux fois : la première avait un silence de Betaflight de 25 ms (20 permis), machine chargée. Le 5 pouces, à plein gaz 5 s, monte de 0,0000 m.
 
