@@ -919,7 +919,7 @@ int main(int argc, char **argv) {
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
   *(void **)&get = dlsym(lib, "ds_get_api");
-  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(11) && !get(0));
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(12) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
   char raisons[128];

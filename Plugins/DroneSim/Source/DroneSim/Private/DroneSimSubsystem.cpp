@@ -184,6 +184,10 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 		FDroneContent& New = Contents.Add_GetRef({ UTF8_TO_TCHAR(One.id), UTF8_TO_TCHAR(One.kind), UTF8_TO_TCHAR(One.title_fr), UTF8_TO_TCHAR(One.title_en),
 			UTF8_TO_TCHAR(One.version),
 			One.state == DS_CONTENT_AVAILABLE ? EDroneContentState::Available : One.state == DS_CONTENT_MISSING ? EDroneContentState::Missing : EDroneContentState::Refused, UTF8_TO_TCHAR(One.problem), One.calibrated != 0 });
+		for (uint32 k = 0; k < One.look_count; ++k)
+		{
+			New.Looks.Add(UTF8_TO_TCHAR(One.looks[k]));
+		}
 		if (New.Kind != TEXT("weather") || New.State != EDroneContentState::Available)
 		{
 			continue;

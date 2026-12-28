@@ -320,7 +320,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Right });
 	S.Check(TEXT("vol libre"), [](const FDroneUiModel& M) { return M.Choice().Mode == EDroneUiMode::Free && M.Verdict().Name == TEXT("Vol libre"); });
 	S.Press({ EKeys::Down, EKeys::Down });
-	S.Check(TEXT("ambiance : clair"), [](const FDroneUiModel& M) { return M.Selected() == (int32)EDroneUiRow::Look && M.Look() == TEXT("clear"); });
+	S.Check(TEXT("bando couvert par défaut, soir en variante"), [](const FDroneUiModel& M) { return M.Selected() == (int32)EDroneUiRow::Look && M.Look() == TEXT("overcast") && M.Rows()[M.Selected()].Count == TEXT("1 sur 2"); });
 	S.Photo(TEXT("ambiance-nuit"));
 	S.Press({ EKeys::Down });
 	S.Photo(TEXT("avant-vol-nuit"));
