@@ -38,7 +38,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   reapparitions          4 réapparitions depuis des attitudes variées
   meteo                  stationnaire de 30 s dans la météo donnée par --meteo
   vent                   inclinaison et dérive calculées dans un vent régulier
-  monde                  essai du drone sur le monde donné par --monde : stationnaire de 30 s, 15° en mode
+  monde                  essai du drone sur le monde donné par --monde, ou la Terre : 30 s sur place, 15° en mode
                          Angle, atterrissage, réapparition ; « --partie sol » : le drone doit rester
                          au sol à plein gaz
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
@@ -323,9 +323,6 @@ fn run() -> Result<u8, String> {
         }
         "monde" => {
             let o = options(args)?;
-            if o.world.is_none() {
-                return Err("monde : donner --monde FICHIER".into());
-            }
             let grounded = o.part == GROUNDED;
             let mut f = start(o)?;
             if grounded {

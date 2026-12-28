@@ -41,8 +41,11 @@ pub struct Pilot {
     current: Order,
     /// Gaz du stationnaire.
     base: f64,
-    /// Gaz ajoutés peu à peu pour annuler l'erreur d'altitude.
+    /// Gaz ajoutés peu à peu pour annuler l'erreur d'altitude, pour `Hold`.
     trim: f64,
+    /// Même rôle pour `HoldSoft` et `Lean`, en m/s² : le même nombre de gaz ne pousse pas pareil d'un
+    /// drone à l'autre.
+    lift_trim: f64,
     /// Manches ajoutés peu à peu contre le vent, dans le repère du monde.
     against: DVec3,
     track: Track,
@@ -70,6 +73,7 @@ impl Orders {
             current: Order::Disarmed,
             base,
             trim: 0.0,
+            lift_trim: 0.0,
             against: DVec3::ZERO,
             track,
             rates,
@@ -95,6 +99,7 @@ impl RcSource for Pilot {
             Order::Unplugged => return None,
             Order::Disarmed => {
                 self.trim = 0.0;
+                self.lift_trim = 0.0;
                 self.against = DVec3::ZERO;
                 return Some(c);
             }
@@ -146,13 +151,15 @@ impl Pilot {
     fn lift(&mut self, view: &RcView, error: f64) -> f64 {
         let s = view.state;
         let climb = error.clamp(-2.0, 2.0);
-        if view.phase == Phase::Flying {
-            self.trim = (self.trim + 2e-5 * climb).clamp(-0.1, 0.1);
+        // Près du but seulement : en montée, elle s'accumulerait et ferait dépasser.
+        if view.phase == Phase::Flying && error.abs() < 1.0 {
+            let most = 0.3 * self.gravity;
+            self.lift_trim = (self.lift_trim + 2e-4 * error).clamp(-most, most);
         }
         let wanted = (0.5 * climb - 1.2 * s.velocity.z).clamp(-1.0, 1.0);
         let up = (s.attitude * DVec3::Z).z.max(0.5);
-        let push = (1.0 + wanted / self.gravity) / up;
-        (self.base * push.sqrt() + self.trim).clamp(0.02, 0.95)
+        let push = (1.0 + (wanted + self.lift_trim) / self.gravity).max(0.0) / up;
+        (self.base * push.sqrt()).clamp(0.02, 0.95)
     }
 
     fn hold_soft(&mut self, view: &RcView, target: DVec3) -> ([f64; 3], f64) {

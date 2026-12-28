@@ -145,7 +145,11 @@ Si le vent échoue mais que `soft_pilot_holds_in_wind` réussit, la cause est du
 
 **Échec après trois jeux** : même drone avec une batterie 2S [S], seconde fiche hors du catalogue. Commande de stationnaire vers 15 %, poussée/poids d'environ 19 [C]. Mêmes critères. Second échec : Titan reste un monde sans drone conseillé. Ni l'air ni un seuil ne changent.
 
-- [ ] **Terre**, 5 pouces, réglages d'usine, même consigne de 15° sans vent. Prévu : 5,5° au pire entre 3 et 6 s, entre 4 et 7° accepté [S]. Contre-épreuve : même vol avec un accéléromètre qui donne la vraie verticale, écart ≤ 1°. Si la contre-épreuve garde l'écart, la cause n'est pas l'accélération du drone.
+- [x] **Terre**, 5 pouces, réglages d'usine, même consigne de 15° sans vent. Prévu : 5,5° au pire entre 3 et 6 s, entre 4 et 7° accepté [S]. Contre-épreuve : même vol avec un accéléromètre qui donne la vraie verticale, écart ≤ 1°. Si la contre-épreuve garde l'écart, la cause n'est pas l'accélération du drone.
+
+**Résultat Terre (28/12), un vol chacun, vrai Betaflight, graine 1** : écart de **5,9°** à droite comme en avant, prévu 5,5, dans les 4 à 7 permis. Betaflight croit tenir 15,2° ; le drone est encore à 20° entre 4 et 6 s. Avec la vraie verticale (programme modifié, non livré) : 0,1 et 0,2°. **La cause est donc l'accélération du drone, que l'accéléromètre ne peut pas distinguer d'une inclinaison**, et non un défaut du simulateur. Rien à corriger dans le jeu. Reste non prouvé : la valeur de 5,9° sur un vrai 5 pouces.
+
+En chemin, l'essai a montré un défaut du pilote d'essai : sa correction de hauteur, en gaz bruts, faisait osciller le 5 pouces à 10 m/s. Elle est maintenant en m/s², et ne s'accumule qu'à moins de 1 m du but.
 
 ### Tâche 5 : vol sur la Lune et retour sur Mars
 - [ ] `monde --monde lune.toml --partie sol` : armé, plus de 1 000 rad/s, monté de moins de 1 cm (critère existant).
