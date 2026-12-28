@@ -15,7 +15,7 @@ SURFACES = {
     "Beton": dict(images=("Mur", "Beton"), part=0.35, tailles=(2.7, 2.0), teinte=(0.72, 0.73, 0.75), salete=0.5, nuance=1),
     "Enduit": dict(images=("Enduit", "Crepi"), part=0.85, tailles=(1.85, 3.2), teinte=(0.80, 0.79, 0.75), salete=1, nuance=1),
     "Brique": dict(images=("Brique", "Enduit"), part=0.6, tailles=(2.0, 1.85), teinte=(0.8, 0.76, 0.7), salete=1, nuance=1),
-    "Sol": dict(images=("Pre", "Sol"), part=0.6, tailles=(2.0, 2.0), teinte=(0.95, 1.05, 0.8), monde=True),
+    "Sol": dict(images=("Pre", "Sol"), part=0.6, tailles=(2.0, 3.1), teinte=(0.95, 1.05, 0.8), monde=True),
     "Bois": dict(images=("Ecorce", "Ecorce"), part=0, tailles=(2.0, 2.0), teinte=(0.9, 0.85, 0.8), nuance=1),
 }
 # Style manga, palette « été » : peinture claire et peinture dessous, là où elle s'écaille.
@@ -200,11 +200,27 @@ float trace = saturate((Milieu - C) * 9 + 0.6);
 return saturate(exp(-haut / 0.7) * trace + 0.7 * exp(-bas / 0.3)) * saturate(1 - 2 * abs(N.z)) * Force;
 """
 
+# Bruit lissé, de 0 à 1 : une valeur tirée par case, deux tailles de case, chacune sur une grille tournée.
+TACHES_SOL = """
+float s = 0; float2 p = P.xy / 100;
+float3 taille = float3(43, 11, 2.7), poids = float3(.5, .3, .2);
+for (int k = 0; k < 3; k++) {
+  p = float2(.8 * p.x + .6 * p.y, .8 * p.y - .6 * p.x);
+  float2 q = p / taille[k] + 17 * k, c = floor(q), f = q - c; f = f * f * (3 - 2 * f);
+  float4 h = float4(dot(c, float2(127.1, 311.7)), dot(c + float2(1, 0), float2(127.1, 311.7)), dot(c + float2(0, 1), float2(127.1, 311.7)), dot(c + 1, float2(127.1, 311.7)));
+  h = frac(sin(fmod(h, 6283.185)) * 43758.5453);
+  s += poids[k] * lerp(lerp(h.x, h.y, f.x), lerp(h.z, h.w, f.x), f.y);
+}
+return saturate((s - .5) * 1.6 + .5);
+"""
+
 
 def surface(images):
     m = Matiere("M_Surface")
     n, beton = m.noeud, images["Beton"]
-    metres = n("TextureCoordinate")
+    # Sol : lu dans le monde, donc sans couture entre le terrain et le sol qui le prolonge jusqu'à l'horizon.
+    dessus = n("Multiply", n("ComponentMask", n("WorldPosition"), r=True, g=True, b=False, a=False), const_b=0.01)
+    metres = n("StaticSwitchParameter", dessus, n("TextureCoordinate"), parameter_name="Monde", default_value=False)
     ecart = n("Multiply", n("PerInstanceRandom"), m.nombre("Decalage", 1))
     # Un modèle 3D a une seule image, sans tache ni saleté : une version à part, bien moins chère.
     def selon(simple, riche):
@@ -214,6 +230,13 @@ def surface(images):
     place_autre = n("Add", n("Divide", metres, m.nombre("TailleAutre", 2)), ecart)
     seule = {s: m.image(s, beton[s], s, place) for s in ("Couleur", "Relief", "Matiere")}
     autre = {s: m.image(s + "Autre", beton[s], s, place_autre) for s in seule}
+    # Sol : l'image, répétée tous les 2 à 3 m, devient floue avec la distance ; son quadrillage se verrait en vol.
+    loin = m.code("return saturate((D / 100 - 8) / 50) * 6;", 1, D=n("PixelDepth"))
+    flou = n("StaticSwitchParameter", loin, n("Constant", r=0), parameter_name="Monde", default_value=False)
+    for lecture in (*seule.values(), *autre.values()):
+        lecture.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_BIAS)
+        if not graphe.connect_material_expressions(flou, "", lecture, "Bias"):
+            raise RuntimeError("flou refusé")
 
     milieu = m.nombre("Milieu", MILIEU)
 
@@ -222,11 +245,8 @@ def surface(images):
         t = m.image("Taches", beton["Matiere"], "Matiere", n("Divide", lieu, const_b=largeur))
         return n("Saturate", n("Add", n("Multiply", n("Subtract", (t, "G"), milieu), const_b=contraste), const_b=0.5))
 
-    # Sol : taches lues dans le monde, sur deux grilles tournées, pour ne montrer ni joints ni rangées.
-    ici = m.code("return float4(dot(P.xy, float2(.8, .6)), dot(P.xy, float2(-.6, .8)), dot(P.xy, float2(.39, -.92)), dot(P.xy, float2(.92, .39))) / 100;", 4, P=n("WorldPosition"))
-    un = n("ComponentMask", ici, r=True, g=True, b=False, a=False)
-    deux = n("ComponentMask", ici, r=False, g=False, b=True, a=True)
-    sol = n("Multiply", n("Add", tache(un, 19, 9), tache(deux, 47, 9)), const_b=0.5)
+    # Sol : taches calculées, de 43, 11 et 3 m, sans motif qui se répète vu d'en haut.
+    sol = m.code(TACHES_SOL, 1, P=n("WorldPosition"))
     piece = tache(n("Add", metres, n("Multiply", ecart, const_b=13)), 13, 12)
     masque = n("StaticSwitchParameter", sol, piece, parameter_name="Monde", default_value=False)
     masque = n("Multiply", masque, m.nombre("Melange", 0))
@@ -248,6 +268,24 @@ def surface(images):
         BASE_COLOR=n("Multiply", selon((seule["Couleur"], "RGB"), peint), m.teinte("Teinte")),
         NORMAL=selon((seule["Relief"], "RGB"), meles["Relief"]),
         AMBIENT_OCCLUSION=canal("r"), ROUGHNESS=canal("g"), METALLIC=canal("b"))
+
+
+def sol_loin(images):
+    """Sol au-delà de 200 m : couleur moyenne des deux images du sol, mêmes taches, ni relief ni détail."""
+    m, s = Matiere("M_SolLoin"), SURFACES["Sol"]
+    n, ici = m.noeud, m.noeud("Constant2Vector", r=0.5, g=0.5)
+
+    def moyenne(image, sorte):
+        # Le dernier niveau de détail d'une image tient en un point : sa moyenne.
+        t = m.image(sorte + image, images[image][sorte], sorte, ici)
+        t.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+        t.set_editor_property("const_mip_value", 15)
+        return t, "RGB"
+
+    masque = n("Multiply", m.code(TACHES_SOL, 1, P=n("WorldPosition")), const_b=s["part"])
+    teinte = n("Constant3Vector", constant=unreal.LinearColor(*s["teinte"], 1))
+    melange = {k: n("LinearInterpolate", *(moyenne(i, k) for i in s["images"]), masque) for k in ("Couleur", "Matiere")}
+    return m.finir(BASE_COLOR=n("Multiply", melange["Couleur"], teinte), ROUGHNESS=n("ComponentMask", melange["Matiere"], r=False, g=True, b=False, a=False))
 
 
 # Ciels peints sur un grand dôme, sans soleil ni nuages calculés : `d` est la direction du regard, `h` sa
@@ -347,6 +385,7 @@ for nom, s in SURFACES.items():
     graphe.set_material_instance_vector_parameter_value(mi, "Teinte", unreal.LinearColor(*s["teinte"], 1))
     graphe.update_material_instance(mi)
     actifs.save_loaded_asset(mi)
+sol_loin(toutes)
 for nom in OBJETS:
     objet(nom, base)
 for nom in CIELS:
@@ -360,4 +399,4 @@ for nom, (peinture, dessous) in MANGA.items():
     actifs.save_loaded_asset(mi)
 encre()
 actifs.delete_directory(f"{DOSSIER}/Import")
-unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, *OBJETS, *CIELS, "Manga"]))
+unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", *OBJETS, *CIELS, "Manga"]))
