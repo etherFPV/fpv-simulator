@@ -12,10 +12,9 @@ use std::collections::BTreeMap;
 
 const COLUMN_M: f64 = 0.4;
 const SLAB_M: f64 = 0.25;
-/// La dalle du rez-de-chaussée dépasse à peine : fûts et pneus y restent posés, à 2 cm près [supposé].
+/// Épaisseur visible de la dalle du rez-de-chaussée : assez pour ne pas se mêler au terrain
+/// [supposé].
 const GROUND_SLAB_M: f64 = 0.02;
-/// Partie enterrée : aucun jour dessous, et jamais deux surfaces à la même hauteur [supposé].
-const GROUND_SLAB_DEPTH_M: f64 = 0.1;
 /// Bord restant autour d'une dalle trouée : il porte les murs du dessus.
 const EDGE_M: f64 = 0.4;
 const WALL_M: f64 = 0.2;
@@ -117,6 +116,11 @@ fn window(seed: u64, name: &str, p: &BandoParams) -> Opening {
     })
 }
 
+/// Hauteur du sol fini au-dessus du terrain.
+pub fn floor_m(p: &BandoParams) -> f64 {
+    if p.ground_slab { GROUND_SLAB_M } else { 0.0 }
+}
+
 pub fn footprint(p: &BandoParams) -> Rect {
     let half = p.bays.map(|n| f64::from(n) * p.bay_m / 2.0);
     let middle = turned(half, p.yaw_deg);
@@ -138,15 +142,10 @@ pub fn objects(layer: &str, seed: u64, p: &BandoParams) -> BTreeMap<String, Obje
     let ring = shape::ring([bay, bay, SLAB_M], EDGE_M, CONCRETE);
 
     if p.ground_slab {
-        let slab = shape::block([bay, bay, GROUND_SLAB_DEPTH_M + GROUND_SLAB_M], CONCRETE);
-        for x in 0..p.bays[0] {
-            for y in 0..p.bays[1] {
-                let [east, north] = [x, y].map(|k| (f64::from(k) + 0.5) * bay);
-                let at = [east, north, -GROUND_SLAB_DEPTH_M];
-                let object = Object::mesh(slab.clone(), at, 0.0);
-                all.insert(format!("{layer}/sol/t{x}_{y}"), object);
-            }
-        }
+        let over = COLUMN_M / 2.0;
+        let far = p.bays.map(|n| f64::from(n) * bay + over);
+        let slab = shape::slab([-over; 2], far, CONCRETE);
+        all.insert(format!("{layer}/sol"), Object::mesh(slab, [0.0; 3], 0.0));
     }
     for floor in 0..p.floors {
         let (z, height) = level(p, floor);

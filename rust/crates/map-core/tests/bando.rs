@@ -1173,44 +1173,54 @@ fn a_published_map_keeps_its_bytes() {
     assert!(b.scene.to_bytes() == published, "les octets ont changé");
 }
 
-/// Dalle de rez-de-chaussée : du béton sous chaque travée, même effondrée, et rien d'autre ne change.
+/// Dalle de rez-de-chaussée : du béton sous toute l'emprise, et le bâtiment entier posé dessus.
 #[test]
-fn a_ground_slab_covers_every_bay_and_changes_nothing_else() {
-    let collapses = json!([{ "corner": "south_west", "bays": [2, 2], "floor": 0 }]);
+fn a_ground_slab_carries_the_whole_building() {
+    const HIGH: f64 = 0.02;
     let hangar = |slab: bool| {
-        let mut params = json!({ "collapses": collapses });
-        if slab {
-            params["ground_slab"] = json!(true);
-        }
-        made(&map(hills(), &[hangar(params)]))
+        let collapses = json!([{ "corner": "south_west", "bays": [2, 2], "floor": 0 }]);
+        let mut d = map(
+            hills(),
+            &[hangar(
+                json!({ "collapses": collapses, "ground_slab": slab }),
+            )],
+        );
+        // Au milieu du bâtiment, tourné de 20 degrés.
+        d["course"]["start"]["xy_m"] = json!([47, 42]);
+        made(&d)
     };
     let (bare, paved) = (hangar(false), hangar(true));
     let (before, mut after) = (triangles(&bare), triangles(&paved));
-    let floor: Vec<_> = (0..4)
-        .flat_map(|x| (0..3).map(move |y| format!("hangar/sol/t{x}_{y}")))
-        .map(|key| after.remove(key.as_str()).expect("une dalle par travée"))
-        .collect();
-    assert!(before == after, "un autre objet a changé");
-    let pad = before["hangar/e1/p3_3"].iter().flatten().map(|p| p[2]);
-    let pad = pad.fold(f64::INFINITY, f64::min) - 3.5;
+    let slab = after.remove("hangar/sol").expect("une dalle");
+    assert!(before.keys().eq(after.keys()));
+    for (key, old) in &before {
+        let raised = if key.starts_with("hangar/") {
+            HIGH
+        } else {
+            0.0
+        };
+        for (a, b) in old.iter().flatten().zip(after[key].iter().flatten()) {
+            let gap = [b[0] - a[0], b[1] - a[1], b[2] - a[2] - raised];
+            assert!(gap.iter().all(|g| g.abs() < 1e-3), "{key} {gap:?}");
+        }
+    }
+    let grass = bare.course.start.position_m[2];
+    assert!((paved.course.start.position_m[2] - grass - HIGH).abs() < 1e-3);
     let mut area = 0.0;
-    for slab in &floor {
-        let heights = || slab.iter().flatten().map(|p| p[2]);
-        let top = heights().fold(f64::NEG_INFINITY, f64::max);
-        let foot = heights().fold(f64::INFINITY, f64::min);
-        // Visible, mais plus basse qu'un pneu ; enfoncée, donc sans jour dessous.
-        assert!(
-            (top - pad - 0.02).abs() < 1e-3 && foot < pad - 0.05,
-            "{pad} {foot} {top}"
-        );
-        for [a, b, c] in slab.iter().filter(|t| t.iter().all(|p| p[2] > pad)) {
+    for t in &slab {
+        for p in t {
+            let (top, foot) = (grass + HIGH, grass - 0.5);
+            assert!((p[2] - top).abs() < 1e-3 || p[2] < foot, "{p:?}");
+        }
+        let [a, b, c] = t;
+        if t.iter().all(|p| p[2] > grass) {
             area += ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0;
         }
     }
-    // Quatre travées sur trois, de 6 m : sans vide ni recouvrement en surface totale.
-    assert!((area - 432.0).abs() < 0.1, "{area}");
+    // Quatre travées sur trois, de 6 m, et l'épaisseur des poteaux du bord.
+    assert!((area - 24.4 * 18.4).abs() < 0.1, "{area}");
     for i in &paved.scene.instances {
-        if paved.objects[&i.object_id].starts_with("hangar/sol/") {
+        if paved.objects[&i.object_id] == "hangar/sol" {
             let materials = &paved.scene.meshes[i.mesh as usize].triangle_materials;
             assert!(materials.iter().all(|m| *m == 2));
         }

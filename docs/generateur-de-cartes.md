@@ -73,7 +73,7 @@ Pour une ruine, deux options de plus :
 
   Une cloison appartient à la travée de l'ouest ou du sud et tombe avec elle : après un effondrement à l'ouest ou au sud, l'intérieur des travées voisines est à découvert ; à l'est ou au nord, leurs cloisons restent.
 - `walls` : `plaster` (enduit, par défaut) ou `brick`.
-- `ground_slab` : `true` pose une dalle de béton au rez-de-chaussée, qui dépasse du terrain de 2 cm. Sans elle, on y voit l'herbe. Une porte du rez-de-chaussée perd donc 2 cm de hauteur.
+- `ground_slab` : `true` pose une dalle de béton au rez-de-chaussée, `<couche>/sol`. Sans elle, on y voit l'herbe. Le bâtiment, et le départ ou les portiques placés dedans, reposent sur elle, 2 cm au-dessus du terrain.
 
 Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôle dit si un parcours est volable.
 

@@ -231,7 +231,12 @@ impl Trace {
                 must(true_length, "distance fausse")?;
                 must(w[1].speed_mps >= MIN_SPEED_MPS, "drone arrêté")?;
                 let slowest = (along + CLOSED_M) / MIN_SPEED_MPS;
-                must(time <= slowest, "durée fausse")?;
+                let fastest = (along - CLOSED_M) / MAX_SPEED_MPS;
+                must((fastest..=slowest).contains(&time), "durée fausse")?;
+                let ahead =
+                    |k: usize| w[0].direction[k] * (w[1].position_m[k] - w[0].position_m[k]);
+                let onward = ahead(0) + ahead(1) + ahead(2) > 0.0 || gap <= CLOSED_M;
+                must(onward, "direction à l'envers")?;
             }
         }
         let (first, last) = (self.points[0], self.points[self.points.len() - 1]);

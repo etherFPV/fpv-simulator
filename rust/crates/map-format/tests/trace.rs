@@ -71,7 +71,7 @@ fn a_trace_that_cannot_be_followed_is_refused() {
     let good = serde_json::to_value(circle()).unwrap();
     read(&good).unwrap();
     type Change = fn(&mut Value);
-    let cases: [(&str, Change); 27] = [
+    let cases: [(&str, Change); 29] = [
         ("arrivée absente", |t| t["approach"] = json!([])),
         ("tour absent", |t| t["points"] = json!([t["points"][0]])),
         ("unitaire", |t| t["points"][1][4] = json!(0.9)),
@@ -89,6 +89,12 @@ fn a_trace_that_cannot_be_followed_is_refused() {
         ("distance fausse", |t| t["points"][126][9] = json!(1000)),
         ("distance fausse", |t| t["points"][1][9] = json!(0.1)),
         ("durée fausse", |t| t["points"][126][11] = json!(1000)),
+        ("durée fausse", |t| {
+            for p in t["points"].as_array_mut().unwrap() {
+                p[11] = json!(0);
+            }
+        }),
+        ("à l'envers", |t| t["points"][0][4] = json!(-1)),
         ("drone arrêté", |t| t["points"][5][10] = json!(0)),
         ("drone arrêté", |t| t["points"][0][10] = json!(0)),
         ("drone arrêté", |t| t["approach"][1][10] = json!(0)),
