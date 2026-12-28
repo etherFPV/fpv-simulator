@@ -324,6 +324,46 @@ fn original_settings_come_back_even_from_a_damaged_file() {
     assert!(aside == "abîmé".as_bytes());
 }
 
+/// Betaflight démarre mal après le changement : le fichier du pilote est toujours celui d'avant, et
+/// aucune version ne prétend le contraire.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_change_betaflight_cannot_read_back_never_happened() {
+    let paths = paths("relecture");
+    let first = TuningState::read(&paths, &never).unwrap();
+    let mut wanted = first.tuning.clone();
+    wanted.angle_limit = 45;
+    let now = first.apply(&paths, &REQUIRED, &wanted, &never).unwrap();
+    let before = eeprom(&paths);
+    let store = EepromStore::new(&paths.workdir);
+    let versions = store.versions().unwrap();
+    // Le vrai Betaflight pour écrire, plus personne pour relire.
+    let real = paths.elf.display();
+    let body = format!("[ \"$1\" = --config ] && exec '{real}' \"$@\"\nexit 1");
+    let mute = SitlPaths {
+        elf: script(&paths.workdir, &body),
+        ..paths.clone()
+    };
+    let reversed = Required {
+        yaw_motors_reversed: true,
+    };
+    for (name, e) in [
+        ("reprise", TuningState::restore(&mute, &versions[1], &never)),
+        ("réparation", TuningState::repair(&mute, &reversed, &never)),
+        ("origine", TuningState::reset(&mute, &REQUIRED, &never)),
+    ] {
+        let e = e.unwrap_err();
+        assert!(matches!(e, LinkError::Crashed { .. }), "{name} : {e}");
+        assert!(eeprom(&paths) == before, "{name}");
+        assert_eq!(store.versions().unwrap(), versions, "{name}");
+    }
+    // Témoin : avec le vrai, la reprise marche.
+    let back = TuningState::restore(&paths, &versions[1], &never).unwrap();
+    assert_eq!(back.tuning, first.tuning);
+    assert_ne!(back.tuning, now.tuning);
+    assert_eq!(TuningState::read(&paths, &never).unwrap(), back);
+}
+
 /// Réparés, les réglages le restent même si leur version ne peut pas être gardée.
 #[test]
 #[ignore = "vrai Betaflight"]
@@ -337,9 +377,9 @@ fn a_repair_already_done_is_never_an_error() {
         yaw_motors_reversed: true,
     };
     fs::set_permissions(&versions, fs::Permissions::from_mode(0o555)).unwrap();
-    let repaired = SitlProcess::repair(&paths, &reversed, &never);
+    let repaired = TuningState::repair(&paths, &reversed, &never);
     fs::set_permissions(&versions, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(matches!(repaired, Ok(Some(_))), "{repaired:?}");
+    assert!(repaired.is_ok(), "{repaired:?}");
     assert!(eeprom(&paths) != before);
 }
 

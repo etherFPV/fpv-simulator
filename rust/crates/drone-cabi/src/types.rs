@@ -714,6 +714,8 @@ pub const DS_TUNING_NOT_KEPT: u32 = 11;
 pub const DS_TUNING_BETAFLIGHT: u32 = 12;
 /// Fichier ou dossier illisible.
 pub const DS_TUNING_FILES: u32 = 13;
+/// Le programme Betaflight est absent.
+pub const DS_TUNING_MISSING: u32 = 14;
 
 /// Réglages du pilote, dans les unités de Betaflight.
 #[repr(C)]

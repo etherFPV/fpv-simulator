@@ -578,6 +578,11 @@
 #define DS_TUNING_FILES 13
 
 /*
+ Le programme Betaflight est absent.
+ */
+#define DS_TUNING_MISSING 14
+
+/*
  Extension ouverte. Ne change plus ensuite.
  */
 typedef struct DsCatalog DsCatalog;

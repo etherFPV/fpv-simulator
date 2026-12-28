@@ -4,7 +4,7 @@ use crate::session::{Failure, text};
 use crate::types::*;
 use drone_bf_link::{
     AngleSwitch, AxisRates, EepromStore, LinkError, Preset, Rates, RatesType, Required, SitlPaths,
-    SitlProcess, ThrottleLimit, Tuning, TuningError, TuningState, VersionReason,
+    ThrottleLimit, Tuning, TuningError, TuningState, VersionReason,
 };
 use drone_runtime::catalog::DroneContent;
 use std::path::PathBuf;
@@ -160,8 +160,7 @@ impl Bench {
             Order::Do { action, value } => match action {
                 DS_TUNER_RESET => TuningState::reset(paths, required, stop),
                 DS_TUNER_RESTORE => self.restore(value, stop),
-                DS_TUNER_REPAIR => SitlProcess::repair(paths, required, stop)
-                    .and_then(|_| TuningState::read(paths, stop)),
+                DS_TUNER_REPAIR => TuningState::repair(paths, required, stop),
                 _ => TuningState::read(paths, stop),
             },
         };
@@ -170,13 +169,13 @@ impl Bench {
                 self.state = Some(state);
                 Ok(())
             }
-            Err(e) => {
-                if matches!(e, LinkError::SettingsChanged) {
-                    // L'écran montre alors les vraies valeurs, et le pilote peut recommencer.
-                    self.state = TuningState::read(paths, stop).ok();
-                }
-                Err(e)
+            // L'écran montre alors les vraies valeurs, et le pilote peut recommencer.
+            Err(LinkError::SettingsChanged) => {
+                self.state = None;
+                self.state = Some(TuningState::read(paths, stop)?);
+                Err(LinkError::SettingsChanged)
             }
+            Err(e) => Err(e),
         }
     }
 
@@ -184,8 +183,11 @@ impl Bench {
         let store = EepromStore::new(&self.paths.workdir);
         let versions = store.versions()?;
         let version = versions.iter().find(|v| v.number == number);
-        store.restore(version.ok_or(LinkError::SettingsChanged)?)?;
-        TuningState::read(&self.paths, stop)
+        TuningState::restore(
+            &self.paths,
+            version.ok_or(LinkError::SettingsChanged)?,
+            stop,
+        )
     }
 
     fn view(&self, error: Option<&LinkError>) -> DsTunerView {
@@ -206,6 +208,9 @@ impl Bench {
         }
         if let Some(e) = error {
             explain(e, &mut out);
+            if matches!(e, LinkError::Io { .. }) && !self.paths.elf.is_file() {
+                out.problem = DS_TUNING_MISSING;
+            }
         }
         out
     }
@@ -454,6 +459,6 @@ mod tests {
         };
         let e = bench.obey(read, &|| false).unwrap_err();
         let view = bench.view(Some(&e));
-        assert_eq!((view.problem, view.has_tuning), (DS_TUNING_FILES, 0));
+        assert_eq!((view.problem, view.has_tuning), (DS_TUNING_MISSING, 0));
     }
 }

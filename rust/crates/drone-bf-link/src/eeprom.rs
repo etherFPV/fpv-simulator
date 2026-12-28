@@ -235,6 +235,16 @@ impl EepromStore {
         }
     }
 
+    /// Contenu d'une version, s'il est utilisable.
+    pub(crate) fn load(&self, version: &EepromVersion) -> Result<Vec<u8>, LinkError> {
+        let bytes = read(&version.path)?;
+        verify(&bytes).map_err(|d| self.defect(d))?;
+        if version.fingerprint() != Some(&fingerprint(&bytes)) {
+            return Err(self.defect(EepromDefect::Corrupt));
+        }
+        Ok(bytes)
+    }
+
     /// Reprend une version, sur demande de l'utilisateur, Betaflight arrêté. Le fichier remplacé
     /// est gardé : parmi les versions, ou sous `eeprom-abimee.bin`.
     ///
@@ -242,11 +252,7 @@ impl EepromStore {
     /// simple avertissement.
     pub fn restore(&self, version: &EepromVersion) -> Result<Option<LinkError>, LinkError> {
         let _lock = self.lock()?;
-        let bytes = read(&version.path)?;
-        verify(&bytes).map_err(|d| self.defect(d))?;
-        if version.fingerprint() != Some(&fingerprint(&bytes)) {
-            return Err(self.defect(EepromDefect::Corrupt));
-        }
+        let bytes = self.load(version)?;
         self.keep_current()?;
         write_atomic(&self.file(), &bytes)?;
         Ok(self.record_as(VersionReason::Restore, None).err())

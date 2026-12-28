@@ -1,8 +1,8 @@
 //! Lancement, surveillance, relance et arrêt de Betaflight SITL.
-use crate::eeprom::{EepromStore, VersionReason, verify};
+use crate::eeprom::{EepromStore, verify};
 use crate::msp::{CONFIGURATOR_PORT, GAME_PORT, MspClient};
 use crate::priority::{Priority, priority_of, raise_current_thread};
-use crate::{LinkError, Required, orphan, quiet_start};
+use crate::{LinkError, orphan, quiet_start};
 use std::fs::{self, File};
 use std::io;
 use std::marker::PhantomData;
@@ -93,24 +93,6 @@ impl SitlProcess {
         self.child.stop();
         self.child = start(&self.paths, &self.store, cancelled)?;
         Ok(())
-    }
-
-    /// Remet les réglages requis, sur demande de l'utilisateur et Betaflight arrêté. Les autres
-    /// réglages restent, et l'ancien fichier est gardé parmi les versions. Résultat : comme
-    /// [`EepromStore::restore`].
-    pub fn repair(
-        paths: &SitlPaths,
-        required: &Required,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Option<LinkError>, LinkError> {
-        let (paths, _lock) = prepare(paths)?;
-        let store = EepromStore::new(&paths.workdir);
-        store.record()?;
-        let current = store.read_valid()?;
-        let lines = required.repair_lines();
-        let (_, repaired) = configure(&paths, Some(&current), &lines, cancelled)?;
-        store.replace(&current, &repaired)?;
-        Ok(store.record_as(VersionReason::Repair, None).err())
     }
 
     pub fn pid(&self) -> i32 {

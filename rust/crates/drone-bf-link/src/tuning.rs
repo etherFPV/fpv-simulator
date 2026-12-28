@@ -2,7 +2,7 @@
 //!
 //! Rien n'est écrit dans le fichier du pilote avant que Betaflight, relancé sur une copie, ait
 //! relu chaque valeur. Un arrêt en route, même brutal, laisse donc le fichier d'avant.
-use crate::eeprom::{VersionReason, fingerprint};
+use crate::eeprom::{EepromVersion, VersionReason, fingerprint};
 use crate::msp::{GAME_PORT, MspClient};
 use crate::process::{MSP_LIMIT, configure, prepare};
 use crate::{
@@ -131,7 +131,11 @@ impl AngleSwitch {
 impl Tuning {
     /// Plus petite et plus grande valeur de chaque nombre, pour ce type de rates.
     pub fn bounds(kind: RatesType) -> [Self; 2] {
-        let make = |[rc_rate, srate, expo], limit, angle_limit, angle_p_gain, throttle_percent| {
+        let make = |[rc_rate, srate, expo]: [u16; 3],
+                    limit,
+                    angle_limit,
+                    angle_p_gain,
+                    throttle_percent| {
             let axis = AxisRates {
                 rc_rate,
                 srate,
@@ -268,6 +272,48 @@ impl TuningState {
         store.keep_current()?;
         store.write(&bytes)?;
         let _ = store.record_as(VersionReason::Reset, Some(&text));
+        Ok(state)
+    }
+
+    /// Remet les réglages requis ; les autres restent, et l'ancien fichier est gardé parmi les
+    /// versions. En cas d'erreur, rien n'a changé.
+    pub fn repair(
+        paths: &SitlPaths,
+        required: &Required,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, LinkError> {
+        let (paths, _lock) = prepare(paths)?;
+        let store = EepromStore::new(&paths.workdir);
+        store.record()?;
+        let before = store.read_valid()?;
+        let lines = required.repair_lines();
+        let (copy, bytes) = configure(&paths, Some(&before), &lines, cancelled)?;
+        let (state, text) = Self::prove(paths, copy, &bytes, required, None, cancelled)?;
+        store.replace(&before, &bytes)?;
+        let _ = store.record_as(VersionReason::Repair, Some(&text));
+        Ok(state)
+    }
+
+    /// Reprend une version gardée, lue d'abord par Betaflight dans un dossier à part. En cas
+    /// d'erreur, rien n'a changé.
+    pub fn restore(
+        paths: &SitlPaths,
+        version: &EepromVersion,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, LinkError> {
+        let (paths, lock) = prepare(paths)?;
+        let store = EepromStore::new(&paths.workdir);
+        let copy = paths.workdir.join("reprise");
+        let _ = std::fs::remove_dir_all(&copy);
+        std::fs::create_dir_all(&copy).map_err(LinkError::io("Dossier de reprise"))?;
+        EepromStore::new(&copy).write(&store.load(version)?)?;
+        let copy = SitlPaths {
+            workdir: copy,
+            ..paths
+        };
+        let state = Self::read(&copy, cancelled)?;
+        drop(lock);
+        store.restore(version)?;
         Ok(state)
     }
 
