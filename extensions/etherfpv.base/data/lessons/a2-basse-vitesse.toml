@@ -24,6 +24,12 @@ time_limit_s = 90.0         # supposé
 needed = 3
 last = 5
 
+[[zone]]                    # supposé ; à 5 m du départ au plus : les 40 m se volent en entier
+id = "depart"
+shape = "box"
+center_m = [0.0, 0.0, 3.0]
+half_m = [5.0, 5.0, 3.0]
+
 [[zone]]                    # supposé ; de 40 à 50 m devant, jusqu'à 6 m de haut
 id = "arrivee"
 shape = "box"
@@ -31,8 +37,9 @@ center_m = [0.0, 45.0, 3.0]
 half_m = [10.0, 5.0, 3.0]
 
 [[step]]
-text = { fr = "Monte à 3 m et arrête-toi une seconde.", en = "Climb to 3 m and hold still for one second." }
+text = { fr = "Monte à 3 m au-dessus du départ et arrête-toi une seconde.", en = "Climb to 3 m above the start and hold still for one second." }
 success = [
+    { measure = "inside", target = "depart" },
     { measure = "height_m", min = 2.5, max = 4.0, for_s = 1.0 },
     { measure = "speed_mps", max = 1.0, for_s = 1.0 },
 ]   # supposé

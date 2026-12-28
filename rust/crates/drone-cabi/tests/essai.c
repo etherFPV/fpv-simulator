@@ -591,6 +591,7 @@ static void lecons(const char *base) {
   VERIFIER(api->load_mode(s, c, "lecon-1") == DS_OK);
   refuse_mode(api->get_game_text(s, DS_TEXT_STEP, &t), DS_ERROR_STATE, "pas commencé");
   refuse_mode(api->get_lesson_zone(s, &z), DS_ERROR_STATE, "pas commencé");
+  refuse_mode(api->get_lesson_person(s, &z), DS_ERROR_STATE, "pas commencé");
   refuse_mode(api->get_game_text(s, 2, &t), DS_ERROR_ARGUMENT, "inconnu");
   VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK);
   refuse_mode(api->start(s, "/absent.elf", NULL, "/tmp", 1), DS_ERROR_FAILED, "etherfpv.base/5inch-6s");
@@ -1433,6 +1434,15 @@ static void lecon_volee(const char *base, char **a) {
   VERIFIER(api->get_lesson_zone(s, &z) == DS_OK && z.shape == DS_SHAPE_SPHERE && z.half_m[0] == 1);
   const double loin[2] = {z.center_m[0] - e.position_m[0], z.center_m[1] - e.position_m[1] - 5};
   VERIFIER(loin[0] * loin[0] + loin[1] * loin[1] < 0.01);
+  /* Cette leçon ne parle de personne. */
+  VERIFIER(api->get_lesson_person(s, &z) == DS_OK && z.shape == DS_SHAPE_NONE);
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  /* La personne de « un pour un » : un point au sol, 37,5 m à l'ouest et 40 m au nord du départ. */
+  e = armer(c, a, NULL, "terrain-ecole", "a2-un-pour-un");
+  VERIFIER(api->get_lesson_person(s, &z) == DS_OK && z.shape == DS_SHAPE_BOX && z.half_m[0] == 0 && z.half_m[2] == 0);
+  const double ou[3] = {z.center_m[0] - e.position_m[0] + 37.5, z.center_m[1] - e.position_m[1] - 40, z.center_m[2]};
+  VERIFIER(ou[0] * ou[0] + ou[1] * ou[1] < 0.01 && ou[2] - e.position_m[2] < 0.5 && e.position_m[2] - ou[2] < 0.5);
   VERIFIER(api->destroy(s) == DS_OK);
   s = NULL;
   snprintf(chemin, sizeof chemin, "%s/profiles/essai/records", racine);

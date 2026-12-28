@@ -788,13 +788,13 @@ fn base_is_intact() {
         ("titan", "world", "Titan", "Titan", "5inch-6s"),
         ("lune", "world", "Lune", "Moon", "5inch-6s"),
         ("a2-un-pour-un", "lesson", "Préparation A2 : un pour un", "A2 practice: the 1:1 rule",
-            "c0c1ac2bb7bb9c277371721f6937858d9ceedd9ffcd7cd678d572fb35c42befe"),
+            "b0dc8f47a71234ae7077f2a928840ddca215d13da15ef4cd39a78aa72f2e2a3a"),
         ("a2-arret", "lesson", "Préparation A2 : s'arrêter à temps",
             "A2 practice: stopping in time",
-            "4b6d310d3f472bf910fe58da56d686e36fc050677e2cd1ac6dc3f4f7c4f340da"),
+            "6ecaf85a0573af978e043322ee58ce9f16d84fba92b4add6e5fceebd06dc3249"),
         ("a2-basse-vitesse", "lesson", "Préparation A2 : trois mètres par seconde",
             "A2 practice: three metres per second",
-            "119c004557e842e1d9d34a80ccd4fc9a3e9ce7d351be12c595ab0bb045b1d450"),
+            "8c3046b315de009b1b5b4bd7647463b01e99df9bc69f44ecf8aebcf20e585e17"),
     ]
     .map(|(name, kind, fr, en, print)| (name, kind, fr, en, print.to_owned()));
     assert_eq!(seen, expected);

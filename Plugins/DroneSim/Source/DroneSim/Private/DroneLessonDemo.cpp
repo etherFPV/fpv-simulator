@@ -36,6 +36,14 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 		}
 	}
 	const double Since = Now - LessonTime;
+	if (static double NextLine = 0; LessonNumber > 20 && Now > NextLine)
+	{
+		// Préparation A2 : où est le drone et à quelle vitesse, une fois par seconde.
+		NextLine = Now + 1;
+		const DsSeatState& S = Sim.GetState();
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_A2 etape=%d x=%.1f y=%.1f z=%.1f m_s=%.1f"), Game ? int32(Game->lesson_step) : -1, S.position_m[0], S.position_m[1], S.position_m[2],
+			FMath::Sqrt(FMath::Square(S.velocity_mps[0]) + FMath::Square(S.velocity_mps[1]) + FMath::Square(S.velocity_mps[2])));
+	}
 	auto Next = [&](ELessonDemo To)
 	{
 		LessonDemo = To;

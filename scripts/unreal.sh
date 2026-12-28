@@ -344,6 +344,16 @@ case "${1:-}" in
         CONSIGNE="$(grep '^\[\[step\]\]' -A1 "$A2" | sed -n "s/^text = .*$langue = \"\([^\"]*\)\".*/\1/p" | sed -n "${JUGEE}p")"
         [ -s "$J/vol-consigne.png" ] && [ -n "$CONSIGNE" ] && grep -a "DRONESIM_LECON_ECRAN photo=consigne " "$J/journal.txt" | grep -qF -- "$CONSIGNE" ||
           { echo "ÉCHEC : consigne de la leçon a2-$n, « $CONSIGNE » attendu, voir $J" >&2; exit 1; }
+        # La silhouette : posée là où la leçon le dit, depuis le départ de la carte en (65, 15), haute de
+        # 1,75 m ; aucune dans une leçon qui ne parle de personne. Elle se regarde sur `vol-0.png`.
+        PERSONNE="$(sed -n 's/^person_m = \[\(.*\)\]/\1/p' "$A2" | awk -F', *' '{ printf "x=%.2f y=%.2f", 65 + $1, 15 + $2 }')"
+        grep -ahoE 'DRONESIM_PERSONNE.*' "$J/journal.txt" | sed "s/^/a2-$n : /" || true
+        if [ -n "$PERSONNE" ]; then
+          grep -a 'DRONESIM_PERSONNE' "$J/journal.txt" | grep -F "$PERSONNE " | grep -q 'haut_cm=175 ' ||
+            { echo "ÉCHEC : silhouette de la leçon a2-$n, « $PERSONNE » attendu, voir $J" >&2; exit 1; }
+        else
+          ! grep -aq 'DRONESIM_PERSONNE' "$J/journal.txt" || { echo "ÉCHEC : une silhouette dans la leçon a2-$n, voir $J" >&2; exit 1; }
+        fi
       ) &
       vols+=($!)
     done

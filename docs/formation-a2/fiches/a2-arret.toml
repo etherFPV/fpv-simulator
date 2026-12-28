@@ -22,4 +22,5 @@ expires_on = 2027-06-28
 reaction_s = 1.0            # supposé
 braking_mps2 = 4.0          # supposé
 cases = [[8.0, 8.0, 8.0, 16.0], [10.0, 10.0, 12.5, 22.5], [16.0, 16.0, 32.0, 48.0]]   # vitesse, réaction, freinage, total
+entry_max_mps = 10.5       # plus grande vitesse d'élan où ce calcul tient dans la limite
 lesson_limit_m = 25.0      # supposé : la leçon laisse 2,5 m de plus que l'exemple à 10 m/s

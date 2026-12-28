@@ -441,6 +441,10 @@ pub struct DsApi {
         count: *const u32,
         out: *mut f32,
     ) -> i32,
+    /// Personne simulée de la leçon en cours : `center_m` est le point du sol où elle se tient,
+    /// celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Elle n'a
+    /// ni corps ni choc dans la physique. Mêmes erreurs que `get_game_text`.
+    pub get_lesson_person: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsLessonZone) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -527,6 +531,7 @@ static API: DsApi = DsApi {
     reset_world_settings,
     rivals_fly,
     package_roofs,
+    get_lesson_person,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -899,6 +904,11 @@ unsafe extern "C" fn get_game_text(s: *mut DsSession, what: u32, out: *mut DsTex
 unsafe extern "C" fn get_lesson_zone(s: *mut DsSession, out: *mut DsLessonZone) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, 0, |s| put(out, s.lesson_zone()?)) }
+}
+
+unsafe extern "C" fn get_lesson_person(s: *mut DsSession, out: *mut DsLessonZone) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.lesson_person()?)) }
 }
 
 /// Clé d'un appareil ; NULL ou vide : aucune.

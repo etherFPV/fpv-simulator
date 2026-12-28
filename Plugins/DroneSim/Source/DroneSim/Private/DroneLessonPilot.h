@@ -40,8 +40,8 @@ public:
 		}
 		// Départ, puis but de l'étape ; vitesse la plus grande, en m/s.
 		double Goal[3] = { Start[0], Start[1], Start[2] + 2.2 }, Most = 1.5;
-		// Plus grande accélération demandée, en m/s².
-		double Push = 3.5;
+		// Plus grande accélération demandée, en m/s², et accélération par m/s d'écart.
+		double Push = 3.5, Gain = 2;
 		const bool bFirst = Step == 0 || Step == UINT32_MAX;
 		if (Lesson == 1 && Step == 7)
 		{
@@ -70,8 +70,8 @@ public:
 		}
 		else if (Lesson == 21)
 		{
-			// Monter à 21 m, avancer jusqu'après la borne 60, puis monter à 60 m, dans le cadre.
-			Goal[1] += bFirst ? 0 : 65;
+			// Monter à 21 m, avancer jusqu'après la borne 100, puis monter à 60 m, dans le cadre.
+			Goal[1] += bFirst ? 0 : 105;
 			Goal[2] = Start[2] + (!bFirst && Step >= 2 ? 60 : 21);
 			Most = 6;
 		}
@@ -80,11 +80,13 @@ public:
 			Goal[2] = Start[2] + 3;
 			if (Step == 1)
 			{
-				// L'élan : la borne 40 se passe entre 8 et 12 m/s. Avec la limite ordinaire, l'étape n'était
-				// jamais réussie [vu dans le jeu ; cause supposée : le manche ne donne pas l'angle attendu].
+				// L'élan : la borne 40 se passe entre 8 et 10,5 m/s. Avec les réglages ordinaires, le
+				// drone restait trop lent [vu dans le jeu ; cause supposée : le manche ne donne pas
+				// l'angle attendu]. Manche à fond jusqu'à 8,6 m/s, relâché peu à peu jusqu'à 9,75.
 				Goal[1] += 70;
-				Most = 14;
+				Most = 9.75;
 				Push = 12;
+				Gain = 6;
 			}
 			else if (Step == 2)
 			{
@@ -102,7 +104,7 @@ public:
 		}
 		const double Dx = Goal[0] - S.position_m[0], Dy = Goal[1] - S.position_m[1], Far = std::hypot(Dx, Dy);
 		const double Speed = Far > 0 ? std::fmin(Far, Most) / Far : 0;
-		double Ax = 2 * (Dx * Speed - S.velocity_mps[0]), Ay = 2 * (Dy * Speed - S.velocity_mps[1]);
+		double Ax = Gain * (Dx * Speed - S.velocity_mps[0]), Ay = Gain * (Dy * Speed - S.velocity_mps[1]);
 		const double Hard = std::fmax(1, std::hypot(Ax, Ay) / Push);
 		Ax /= Hard;
 		Ay /= Hard;

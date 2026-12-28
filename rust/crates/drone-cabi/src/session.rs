@@ -538,6 +538,22 @@ impl DsSession {
         Ok(zone_on_map(aim, start))
     }
 
+    pub fn lesson_person(&mut self) -> Result<DsLessonZone, Failure> {
+        let (lesson, _) = self.lesson_step()?;
+        // Un point : demi-côtés nuls.
+        let aim = lesson.person_m.map(|p| {
+            (
+                p,
+                Shape::Box {
+                    half_m: DVec3::ZERO,
+                },
+            )
+        });
+        let course = self.map.course.as_ref();
+        let start = course.map_or(DVec3::ZERO, |c| c.start.position_m.into());
+        Ok(zone_on_map(aim, start))
+    }
+
     pub fn set_environment(&mut self, e: &DsEnvironment) -> Result<(), Failure> {
         if self.planet.is_some() {
             return Err(Failure::State("Le monde choisi impose son air"));

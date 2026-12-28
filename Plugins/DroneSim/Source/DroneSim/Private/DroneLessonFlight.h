@@ -26,6 +26,16 @@ TArray<FString> WrapText(const FString& Text, int32 Max);
 TArray<FVector> ZoneLines(const DsLessonZone& Zone);
 /** Manches de gauche puis de droite en mode 2, de -1 à 1, droite et haut positifs. `Channels` : en µs, ordre AETR. */
 TStaticArray<FVector2D, 2> StickPlaces(const uint16 (&Channels)[16]);
+/** Une forme simple d'une silhouette : centre depuis les pieds et taille, en cm. */
+struct FPersonPart
+{
+	const TCHAR* Shape;
+	FVector Center;
+	FVector Size;
+	FLinearColor Color;
+};
+/** Personne debout de 1,75 m, sans visage : jambes, buste, bras, tête. Couleurs neutres [supposé]. */
+TArray<FPersonPart> PersonParts();
 }
 
 /** Chemin du dernier essai, en cm, repère d'Unreal. */
@@ -65,6 +75,8 @@ public:
 
 	const FDroneLessonEnd* GetEnd() const { return End ? &*End : nullptr; }
 	const DsLessonZone& GetZone() const { return Zone; }
+	/** Personne simulée de la leçon : `center_m` est le point du sol où elle se tient. `DS_SHAPE_NONE` : aucune. */
+	const DsLessonZone& GetPerson() const { return Person; }
 	void FillTrace(int32 Count, const FVector& Middle) { Trace.Fill(Count, Middle); }
 	TConstArrayView<FVector> GetTrace() const { return Trace.Shown(); }
 	/** Lignes centrées, de haut en bas. `Refused` : texte de `lesson_refused`, ou vide. */
@@ -74,6 +86,7 @@ private:
 	friend class FDroneSimLessonLanguageTest;
 	TOptional<FDroneLessonEnd> End;
 	DsLessonZone Zone = {};
+	DsLessonZone Person = {};
 	FDroneLessonTrace Trace;
 	FString StepFr, StepEn;
 	/** Rang de l'étape dont le texte et `Zone` sont lus ; ils ne changent qu'avec elle. */
@@ -82,7 +95,10 @@ private:
 	bool bFlying = false, bWrongFlight = false, bAngleNow = false;
 };
 
-/** Bulle ou zone à atteindre, et chemin du dernier essai, en traits : ni choc, ni ombre, ni son. */
+/**
+ * Bulle ou zone à atteindre, et chemin du dernier essai, en traits : ni choc, ni ombre, ni son.
+ * Dans une leçon qui en déclare une, la silhouette d'une personne : elle se voit, mais le drone la traverse.
+ */
 UCLASS()
 class ADroneLessonZone : public AActor
 {
@@ -98,5 +114,7 @@ private:
 	TObjectPtr<class ULineBatchComponent> Lines;
 	UPROPERTY()
 	TObjectPtr<class ULineBatchComponent> TraceLines;
+	UPROPERTY()
+	TArray<TObjectPtr<class UStaticMeshComponent>> Body;
 	FDroneTraceView View;
 };

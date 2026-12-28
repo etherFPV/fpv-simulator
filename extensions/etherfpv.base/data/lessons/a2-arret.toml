@@ -3,9 +3,10 @@
 # Brouillon non relu par un télépilote formé. Ce vol ne remplace ni l'examen, ni l'autoformation
 # pratique avec un vrai drone. La distance mesurée ici n'est celle d'aucun vrai drone.
 # Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
-# 25 m : supposé, d'après le calcul de la fiche à 10 m/s (10 m pendant 1 s de réaction, puis
-# 12,5 m de freinage à 4 m/s², soit 22,5 m). L'élan est borné à 12 m/s : plus vite, 25 m ne
-# suffiraient plus au même pilote.
+# Calcul, valeurs supposées : 1 s de réaction, puis un freinage de 4 m/s². À la vitesse v, il faut
+# v + v²/8 mètres : 16 m à 8 m/s, 22,5 m à 10 m/s, 24,3 m à 10,5 m/s, 26,1 m à 11 m/s, 30 m à 12 m/s.
+# Limite : 25 m. Élan permis : de 8 à 10,5 m/s, la plus grande vitesse où ce calcul tient dans la
+# limite ; à toute vitesse permise, ce pilote-là réussit.
 # Aucun seuil n'a été essayé avec des débutants : tous sont supposés.
 schema = 1
 id = "a2-arret"
@@ -37,8 +38,8 @@ text = { fr = "Monte à 3 m.", en = "Climb to 3 m." }
 success = [{ measure = "height_m", min = 2.5 }]   # supposé
 
 [[step]]
-text = { fr = "Avance et passe la borne 40 entre 8 et 12 m/s (29 à 43 km/h), sous 6 m de haut.", en = "Fly ahead and pass the 40 marker at 8 to 12 m/s (29 to 43 km/h), below 6 m high." }
-success = [{ measure = "inside", target = "elan" }, { measure = "speed_mps", min = 8.0, max = 12.0 }]   # supposé
+text = { fr = "Avance et passe la borne 40 entre 8 et 10,5 m/s (29 à 38 km/h), sous 6 m de haut.", en = "Fly ahead and pass the 40 marker at 8 to 10.5 m/s (29 to 38 km/h), below 6 m high." }
+success = [{ measure = "inside", target = "elan" }, { measure = "speed_mps", min = 8.0, max = 10.5 }]   # supposé
 
 [[step]]
 text = { fr = "Arrête-toi maintenant, le plus court possible.", en = "Stop now, in as short a distance as you can." }

@@ -148,7 +148,7 @@ fn lean(f: &Flight, forward_deg: f64) {
 /// le temps de réagir, puis se cabre de tant de degrés.
 fn run_then_brake(f: &mut Flight, back_deg: f64) {
     // Penché de 20°, il passe la borne sous 5 m de haut.
-    lean(f, 20.0);
+    lean(f, 17.0);
     let line = f.start.y + 40.0;
     f.wait(10.0, |s| s.poses[7].position.y > line);
     let from = f.last().poses[7];
@@ -162,7 +162,7 @@ fn run_then_brake(f: &mut Flight, back_deg: f64) {
         here.y - from.position.y
     );
     f.orders.set(Order::Hold(here));
-    wait(2.5);
+    wait(6.0);
 }
 
 /// « Trois mètres par seconde » : 43 m devant, à cette vitesse, tenue par l'inclinaison.
@@ -242,13 +242,13 @@ fn tries(lesson: &str) -> Option<Vec<Try>> {
         ],
         "a2-un-pour-un" => vec![
             Try {
-                fly: |f| away_then_up(f, 65.0),
+                fly: |f| away_then_up(f, 105.0),
                 end: good,
             },
             Try {
                 // Monte au-dessus de 30 m avant la borne 60.
                 fly: |f| away_then_up(f, 40.0),
-                end: (Outcome::Failed, Some(4)),
+                end: (Outcome::Failed, Some(5)),
             },
         ],
         "a2-arret" => vec![
@@ -258,7 +258,7 @@ fn tries(lesson: &str) -> Option<Vec<Try>> {
             },
             Try {
                 // Freinage mou.
-                fly: |f| run_then_brake(f, 5.0),
+                fly: |f| run_then_brake(f, 2.0),
                 end: bad,
             },
         ],
