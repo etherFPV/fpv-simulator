@@ -144,6 +144,21 @@ Seuls des rapports sans dimension pourraient se transposer, entre hélices de fo
 | kh·D²/kf | 58 | 76 | Aucun ; 68 à 89 selon l'ajustement, sans gain mesuré |
 | kM/kf | 4,6 | 2,8 | Aucun ; 2,7 à 3,7 selon l'ajustement, roulis dégradé |
 
+**kM du drone du jeu, ce que l'on sait** (noté le 28/12/2026, valeur inchangée, toujours **à caler**) :
+
+| Source | kM, N·s² | kM/kf |
+|---|---|---|
+| Drone du jeu : audit de quatre vols publiés d'un autre drone (870 g, 2020 KV) | 7,0·10⁻⁶ | 4,6 |
+| Drone de référence : ajusté sur 24 vols TII | 5,05·10⁻⁶ | 2,8 |
+| Soufflerie de la NASA, trois hélices seules, plus grandes, air presque dans leur plan | | 1,5 à 2,0, puis 1,0 à 1,3 quand l'avance J monte |
+| Soufflerie, 19 hélices seules de 6 à 12 pouces, air dans leur plan ([Gill et D'Andrea, 2019](https://www.mdpi.com/2504-446X/3/4/77), CC BY 4.0) | | Médiane 0,45, de −0,1 à 1,6 |
+
+- Rapporté à kf, le drone du jeu est à 1,6 fois le drone de référence, et à 2,3 à 3 fois une hélice seule du banc de la NASA. La comparaison avec la soufflerie est imparfaite : sur un quadrimoteur, l'hélice seule donne environ deux tiers du moment (`docs/etudes/2026-12-27-separation-des-causes.md`).
+- **Banc de 2019** : rapport calculé par nous sur les mesures jointes à l'article, moment de tangage divisé par Ω·v⊥ puis par la poussée au repos sur Ω², air de 2 à 8 m/s à 85–93° de l'axe, v⊥/(Ω·R) sous 0,35. De 10 à 18 m/s, 12 hélices : 0,42. Le moment de roulis vaut 1,0, plus régulier, mais il change de signe avec le sens de rotation : il s'annule presque sur quatre hélices. La plus petite, 6 × 4 pouces, donne environ 0. Le tangage est la mesure la moins sûre de ce banc : l'article a dû retirer le bras entre le capteur et l'hélice.
+- Les deux souffleries ne s'accordent pas (0,45 et 1,5 à 2,0), mais **toutes deux sont loin sous 4,6**. Aucune n'a d'hélice de 5 pouces, et aucun banc publié n'en a été trouvé en vent de côté. Le reste du moment des vols vient peut-être de l'assemblage : ces bancs ne donnent donc pas le kM d'un drone complet.
+- **Effet en vol [Mesuré]** : pilote automatique, `anneau-10`, météo `venteux`, une seule graine, même endroit, neuf vols par valeur. Gaz au minimum vers 11 m/s, Betaflight ajoute de la poussée pour tenir l'attitude et le pilote retourne le drone : 5 vols sur 9 avec 7,0·10⁻⁶, aucun avec 5,05·10⁻⁶ (kM/kf 3,3), aucun avec 0. Cela montre que la valeur compte, pas laquelle est vraie.
+- Changer cette valeur est une décision à part, avec une source.
+
 **λ seul, face à la règle du plan.** Vols de calage, drone mesuré avec les anciens kh et kM, ancien λ → nouveau λ :
 
 | Grandeur | Erreur | Vols en progrès | Régimes | Règle |
