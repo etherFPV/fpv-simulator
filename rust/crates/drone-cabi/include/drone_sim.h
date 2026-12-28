@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 13
+#define DS_API_VERSION 14
 
 #define DS_OK 0
 
