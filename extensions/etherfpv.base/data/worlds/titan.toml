@@ -1,0 +1,33 @@
+# Titan. Raisons et essais : docs/superpowers/plans/2026-12-28-mondes-titan-lune.md. CALCULÉ, NON CALÉ.
+schema = 1
+id = "titan"
+label = "Titan"
+kind = "real"
+gravity_mps2 = 1.35          # 1,32 dans Schmitz et al., 2026
+pressure_pa = 147000.0
+gas_constant = 290.0         # valeur effective : elle redonne la densité publiée, 5,4 kg/m³
+temperature_k = 94.0
+sound_speed_mps = 195.0
+wind_max_mps = 3.0           # supposé, arrondi au-dessus des 1 à 2 m/s publiés ; rafales comprises
+sky = "titan"
+sources = [
+  "https://jhuapl.edu/sites/default/files/2024-09/34-03-Lorenz.pdf",
+  "https://rotorcraft.arc.nasa.gov/Publications/files/77-2021-0264_Cornelius.pdf",
+]
+drone = "5inch-6s"
+
+# Réglages Betaflight ajoutés à ceux du drone, dans un dossier à part : ceux de la Terre ne changent pas.
+[preset]
+# Au ralenti d'usine (550), batterie pleine, ce drone pousse 1,2 fois son poids : il monterait gaz en bas.
+motor_idle = 300
+throttle_limit_percent = 25  # le minimum de Betaflight : 19 fois le poids encore
+# L'air freine lentement : l'accéléromètre trompe l'horizon. 500 essayé et refusé. Critère manqué à 350 :
+# après 2 min, gyroscope dérivant de 0,05 °/s sur deux axes, 4,2° d'écart pour 3 permis.
+imu_dcm_kp = 350
+# Au toucher, le choc faisait pousser les moteurs 9 fois trop fort. À 1 %, la correction ne peut pas soulever
+# le drone (0,7 fois son poids, calculé) ; 15 à l'usine.
+ez_landing_limit = 1
+
+[about]
+fr = "Réaliste : la gravité et l'air, publiés par l'équipe de la mission Dragonfly. Supposé : la façon dont ce drone terrestre vole dans un air 4,4 fois plus dense, et une batterie gardée au chaud par −179 °C. Vent : 3 m/s au plus, rafales comprises ; il y pousse fort. Un préréglage réservé à Titan est appliqué : sans lui, le drone monte même gaz en bas, batterie pleine. Tes réglages sur Terre ne changent pas. Après quelques minutes, le drone penche un peu tout seul : corrige aux manches. Pour te poser, au toucher, gaz en bas et manches au centre, sinon il rebondit."
+en = "Realistic: gravity and air, published by the Dragonfly mission team. Assumed: how this Earth drone flies in air 4.4 times denser, and a battery kept warm at −179 °C. Wind: 3 m/s at most, gusts included; it pushes hard there. A preset used only on Titan is applied: without it, the drone climbs even at zero throttle on a full battery. Your settings on Earth do not change. After a few minutes, the drone leans a little by itself: correct with the sticks. To land, at touchdown, throttle down and sticks centered, or it bounces."

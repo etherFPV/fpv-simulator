@@ -14,7 +14,7 @@ use mean::{friction, profile};
 use std::fmt;
 
 pub use air::{AirSample, air};
-pub use planet::{Kind, Planet};
+pub use planet::{About, Kind, Planet, Preset};
 pub use scenario::{Scenario, ScenarioError, Sun, wind_vector};
 
 /// Vent météo le plus fort, en m/s [supposé]. Le noyau de vol accepte le double.

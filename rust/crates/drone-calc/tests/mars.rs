@@ -21,7 +21,8 @@ const BENCH_RADII: [f64; 2] = [0.605, 0.723];
 const COLLECTIVE: usize = 1;
 
 fn mars_drone() -> DroneParams {
-    let text = include_str!("../../drone-headless/essais/mars-5kg/physics.toml");
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/mars-5kg/physics.toml");
     DroneParams::from_toml(text).unwrap()
 }
 

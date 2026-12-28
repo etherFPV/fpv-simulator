@@ -1,6 +1,6 @@
 # Réglages Betaflight de départ : drone martien de 5 kg, Betaflight 2026.12.2 SITL.
-# Gains supposés, essayés avec le vrai Betaflight dans le simulateur seulement, sans vent (tâche 5 du
-# plan) : `drone-headless monde`.
+# Gains supposés, essayés avec le vrai Betaflight dans le simulateur seulement : `drone-headless
+# monde` et `meteo`.
 
 # Requis par la simulation (voir drone-bf-link, required.rs)
 set msp_2_uart = UART2
@@ -45,5 +45,5 @@ set angle_limit = 25
 # freine vite ; sur Mars, presque pas. À la valeur d'usine (2500), Betaflight lisait 13° pour 26° réels
 # après 6 s de consigne à 15°. À 250, il suit surtout le gyroscope : 1,7° d'écart au plus, dérive comprise.
 # Limites : une dérive du gyroscope de 0,05 °/s, absente du simulateur, fausse l'horizon de 2° à la
-# longue. Vent martien : échec avec le pilote d'essai. Détails : plan, tâche 5.
+# longue. Vent martien : emporté à 114 m avec le premier pilote d'essai, 1,6 m au pire avec le second.
 set imu_dcm_kp = 250
