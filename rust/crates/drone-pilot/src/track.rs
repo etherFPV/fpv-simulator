@@ -43,6 +43,8 @@ pub struct Track {
     rates: Option<Rates>,
     /// Poussée ajoutée peu à peu : la table des gaz est faite sur place, pas en vol rapide.
     trim: f64,
+    /// Part de la vitesse prévue, voir [`Track::set_pace`]. Rien : toute.
+    pace: Option<f64>,
 }
 
 /// Arrivée depuis le départ, puis `laps` tours et un de plus pour finir lancé.
@@ -81,7 +83,24 @@ impl Track {
             throttle,
             rates: Some(rates),
             trim: 0.0,
+            pace: None,
         }
+    }
+
+    /// Part, de 0 à 1, de la vitesse prévue au départ. Le chemin ne change pas.
+    pub fn set_pace(&mut self, pace: f64) {
+        self.pace = Some(pace.clamp(0.05, 1.0));
+    }
+
+    /// Reprend le tracé à cette distance de son début.
+    pub fn seek(&mut self, along_m: f64) {
+        let mut left = along_m;
+        let gone = self.steps.windows(2).take_while(|w| {
+            left -= w[0].at.distance(w[1].at);
+            left >= 0.0
+        });
+        self.next = gone.count();
+        self.trim = 0.0;
     }
 
     /// Manches et gaz. Appelée à 1 kHz : ni attente ni allocation.
@@ -95,10 +114,11 @@ impl Track {
             self.next += 1;
         }
         let here = &self.steps[self.next];
+        let pace = self.pace.unwrap_or(1.0);
         let direction = here.velocity.normalize();
         let gap = here.at - s.position;
         let gap = (gap - direction * gap.dot(direction)).clamp_length_max(1.0);
-        let back = PULL * gap + DAMP * (here.velocity - s.velocity) + DVec3::Z * GRAVITY;
+        let back = PULL * gap + DAMP * (here.velocity * pace - s.velocity) + DVec3::Z * GRAVITY;
 
         let up = s.attitude * DVec3::Z;
         let felt = s.attitude * s.specific_force;
@@ -130,12 +150,14 @@ impl Track {
 
     /// Accélération moyenne du tracé sur ces prochaines secondes, à la vitesse réelle.
     fn planned(&self, seconds: f64, speed2: f64) -> DVec3 {
+        let pace = self.pace.unwrap_or(1.0);
         let steps = &self.steps[self.next..];
-        let end = steps[0].time + seconds;
+        // Plus lent, il voit moins loin dans le même temps.
+        let end = steps[0].time + seconds * pace;
         let count = steps.partition_point(|k| k.time <= end);
         let sum: DVec3 = steps[..count]
             .iter()
-            .map(|k| k.curvature * speed2 + k.along)
+            .map(|k| k.curvature * speed2 + k.along * (pace * pace))
             .sum();
         sum / count as f64
     }
