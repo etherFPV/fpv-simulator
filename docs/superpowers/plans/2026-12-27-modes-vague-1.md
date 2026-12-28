@@ -313,8 +313,19 @@ Fichiers : `DroneSimSubsystem`, `DronePawn`, `DroneSim/Private/DroneGhost.{h,cpp
 - Fantôme : même maillage, translucide, sans collision ni ombre ni son. Sans matériau translucide utilisable dans le moteur, drone en traits. Réglage « Fantôme » oui ou non.
 - Reprise après pause : roulis, tangage et lacet au centre et gaz au repère, puis décompte de 3 s ; tout écart le recommence. C'est le décompte prévu par la conception et noté absent par le plan des menus. « Tours non enregistrés » ne reste qu'en cas d'échec d'écriture.
 - Carte sans parcours : le menu ne dit plus « Peut être classé ». Le nombre de passages n'est connu qu'une fois le paquet lu (`DsPackageView.map.pass_count`) : la lecture faite pour les records le donne aussi ; en attendant, « lecture ». Un choix changé pendant la lecture jette la réponse de l'ancien.
-- [ ] `essai-records` : deux lancements du jeu sur `anneau-10`, même profil temporaire. Le second affiche le record du premier avant le vol, montre le fantôme (image et `DRONESIM_FANTOME ecart_cm=…`) et un écart au premier portique. Troisième vol, en rafales : ni fantôme, ni record à battre. Échoue si la clé dépend du lancement.
-- [ ] `essai-menus` : manche de roulis hors du centre pendant le décompte : le vol ne reprend pas.
+- [x] `essai-records` : deux lancements du jeu sur `anneau-10`, même profil temporaire. Le second affiche le record du premier avant le vol, montre le fantôme (image et `DRONESIM_FANTOME ecart_cm=…`) et un écart au premier portique. Troisième vol, en rafales : ni fantôme, ni record à battre. Échoue si la clé dépend du lancement.
+- [x] `essai-menus` : manche de roulis hors du centre pendant le décompte : le vol ne reprend pas.
+- [x] Ajouté : `DroneUi.Records` et `DroneSim.Fantome`, sans vol. Lecture dite, réponse montrée sans geste, un record par pilotage ; fantôme à la taille du drone, ni choc, ni ombre, ni son.
+
+- [x] `essai-menus`, « Interrupteur » : radio à interrupteur, reposée au départ, interrupteur resté levé, puis pause et reprise : l'écran demande de le baisser, sans décompte bloqué.
+- [ ] `essai-fantome` : images à 5, 20 et 60 m aux couleurs des deux thèmes, et coût par image. Images vues ; coût à mesurer machine au repos.
+
+**Écrit, pas encore volé.**
+- Un trait du fantôme ne descend jamais sous 1,5 pixel [supposé].
+- Fantôme en traits, de la couleur du thème ; caché à moins de 50 cm de la caméra. Son aspect reste à voir en image, et en Shipping, qui dessine les traits par un autre chemin.
+- Un vol automatique sans `-DroneProfil=` n'écrit aucun record. `essai-menus` et `essai-paquet.sh` ont leur propre `XDG_DATA_HOME` : les records du joueur ne sont jamais touchés.
+- L'abri d'une maison n'est connu qu'une fois le décor construit : les records se cherchent dehors, puis à l'abri.
+- Une carte sans parcours est refusée en contre-la-montre avant le vol, dès qu'elle est lue.
 **Relecture 3, fusion.** Le jeu peut alors être jugé sur le critère de la conception : enchaîner 20 tours et avoir envie de recommencer.
 # Lot D : moteur de leçons
 ## Tâche 9 : leçons dans `drone-rules`
@@ -359,12 +370,15 @@ Fichiers : `extensions/etherfpv.base/data/{drones/ecole-5p, maps/terrain-ecole, 
 | 1, Angle | monter à 1,5 m ; roulis, tangage et lacet au-delà de 0,3 dans chaque sens ; posé | `touchdown_speed_mps` min 1 | « Descends plus doucement » |
 | 2, Angle | entrer dans la bulle de 1 m ; y rester 10 s | temps de 90 s | gaz : plus de 2 inversions/s pendant 3 s |
 | 3, Angle | monter à 2 m ; arrêt (< 0,5 m/s, 2 s) à 2 m du point placé à 20 m | zone « trop loin » | « Redresse plus tôt », si « trop loin » |
-| 4, Acro | 3 m de haut pendant 1 s ; 100 m parcourus | hauteur sous 2 m ou au-dessus de 4 m | « Ajoute un peu de gaz en t'inclinant », si sous 2 m |
-| 5, Acro | 5 portiques | marge sous 0,2 m, ou portique manqué | « Vise au-delà du portique » ; « Trop bas », 3 fois sur 5 |
+| 4, Acro | 3 m de haut pendant 1 s ; arriver à 50 m, puis à 100 m devant | plus de 1,5 m d'écart avec 3 m, puis plus de 1 m | trop bas : « Ajoute un peu de gaz en t'inclinant » ; trop haut : « Baisse un peu les gaz » |
+| 5, Acro | 5 portiques | marge sous 0,2 m, ou portique manqué | « Trop bas » ou « Trop haut », 3 fois sur 5 ; sinon « Vise au-delà du portique » |
 
 Tous ces seuils portent « supposé » dans leur fichier.
-- [ ] `lessons` (`drone-rules/tests`) : pour chaque leçon livrée, une trajectoire bonne réussit et une fautive échoue avec **le** conseil attendu. Échoue si l'ordre des conseils change.
-  Fait pour les leçons 1 à 3, dans `maps/ecole/lecons/` en attendant que le catalogue accepte une leçon (tâche 11) et que `terrain-ecole` et `ecole-5p` y soient. Restent les leçons 4 et 5.
+- [x] `lessons` (`drone-rules/tests`) : pour chaque leçon livrée, une trajectoire bonne réussit et une fautive échoue avec **le** conseil attendu. Échoue si l'ordre des conseils change.
+  Fait pour les leçons 1 à 3, dans `maps/ecole/lecons/` en attendant que le catalogue accepte une leçon (tâche 11) et que `terrain-ecole` et `ecole-5p` y soient. Leçons 4 et 5 : aussi volées par `drone-pilot` en Acro, un vol bon et un vol fautif chacune.
+  Leçon 4 : un conseil peut viser une étape (`step`, à partir de 1), car tout décollage passe sous 2 m ; second conseil ajouté pour « trop haut ». Leçon 5 : « trop bas, 3 fois sur 5 » est écrit avant « vise au-delà », sinon il ne serait jamais donné ; portiques contournés de très loin : conseil au temps limite.
+  Règle des conseils : d'abord une cause hors pilotage (moteurs coupés, mode de vol, réapparition, conditions), puis une faute vue dans l'essai en cours, puis les habitudes, dites seulement si leur faute est encore dans cet essai ; sinon le fait seul.
+  `every_failure_is_explained` : sur les cinq leçons, chaque fin ratée a une phrase (`Lesson::explain`). Sortie de la carte : fin à part, `LeftMap`. Moteurs coupés plus de 5 s [supposé] après le décollage : l'essai s'arrête et le dit, sauf pendant une étape qui demande de se poser. Remplace « désarmement hors de la dernière étape » de la conception, section 6.
 - [ ] `contenu extensions/etherfpv.base` réussit ; empreintes des anciens contenus inchangées.
 - [ ] `vols.sh` : leçons 1 à 3 par `drone-pilot` avec le vrai Betaflight, réussies chacune une fois, en parallèle des autres vols. Total de `complet` sous 5 min ; sinon, une seule leçon par contrôle est gardée.
   Écrit : `drone-headless lecon` vole la leçon, puis la juge en rejouant son journal. Un vol fautif aussi pour les leçons 1 et 3 ; celui de la 2 durerait 90 s et reste une trajectoire fabriquée. À mesurer : la durée de `complet`.
@@ -400,4 +414,4 @@ Fichiers : `DroneUi` (modèle, vue, faux, liaison, textes), `DroneSim` (OSD, bul
 ## Risques
 - Contact mal vu au repos : essai avec le vrai `Sim` posé 5 s, jamais « décollé ».
 - Terrain école en retard : les lots A à D n'en dépendent pas.
-- Leçons 4 et 5 en Acro : aucun pilote automatique ne les vole. Le dire dans le rapport, sans les dire « éprouvées ».
+- Leçons 4 et 5 en Acro : volées par le pilote automatique, jamais par un débutant.

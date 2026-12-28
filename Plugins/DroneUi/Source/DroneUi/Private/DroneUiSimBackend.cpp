@@ -1,6 +1,8 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneUiSimBackend.h"
 
+#include "DroneUiPrefs.h"
+#include "DroneUiStyle.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/PlayerController.h"
@@ -43,6 +45,7 @@ void FDroneUiSimBackend::ReadContents()
 			FDroneUiMap& Map = SimMaps.AddDefaulted_GetRef();
 			Fill(Map);
 			Map.bValidated = One.bValidated;
+			Map.Looks = One.Looks;
 		}
 		else if (One.Kind == TEXT("drone"))
 		{
@@ -58,6 +61,7 @@ void FDroneUiSimBackend::ReadContents()
 			Weather.Gust = One.Gust;
 			Weather.Visibility = One.Visibility;
 			Weather.Density = One.Density;
+			Weather.bOwnSky = One.bOwnSky;
 		}
 		else if (One.Kind == TEXT("mode") && One.Id == TimeTrialId)
 		{
@@ -66,46 +70,69 @@ void FDroneUiSimBackend::ReadContents()
 	}
 }
 
+static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)
+{
+	return { Choice.Drone, Choice.Map, Choice.Weather, Choice.Mode == EDroneUiMode::TimeTrial ? TimeTrialId : FreeId, (int32)Choice.Damage };
+}
+
 FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 {
 	using EKind = FDroneUiVerdict::EKind;
 	if (!Sim.GetCatalogError().IsEmpty())
 	{
-		return { EKind::Refused, 0, { TEXT("refus.texte"), { { TEXT("texte"), Sim.GetCatalogError() } } } };
+		return { EKind::Refused, { TEXT("refus.texte"), { { TEXT("texte"), Sim.GetCatalogError() } } } };
 	}
 	if (!SimMaps.Num() || !SimDrones.Num())
 	{
-		return { EKind::Refused, 0, { TEXT("refus.liste"), {} } };
+		return { EKind::Refused, { TEXT("refus.liste"), {} } };
 	}
 	if (!bBetaflight)
 	{
-		return { EKind::Refused, 0, { TEXT("refus.betaflight.absent"), {} } };
+		return { EKind::Refused, { TEXT("refus.betaflight.absent"), {} } };
 	}
 	if (Choice.Mode == EDroneUiMode::Free)
 	{
 		return { EKind::Free };
 	}
-	// Mêmes règles que `Referee::judge`, qui décide pendant le vol. Ni l'appareil ni le parcours ne sont encore
-	// connus ici : le texte ne promet rien. Un parcours d'un seul passage est refusé au lancement, avec sa raison.
-	if (Choice.Damage != EDroneUiDamage::Off)
+	// Nul tant que la carte et les records se lisent : le menu redemande à chaque image.
+	const FDroneRecords* Found = Sim.ReadRecords(ForSim(Choice));
+	if (Found && !Found->bHasCourse)
 	{
-		return { EKind::Unranked };
+		return { EKind::Refused, { TEXT("refus.parcours"), {} } };
 	}
-	if (!Choice.Weather.IsEmpty() && Choice.Weather != CalmId)
+	// Mêmes règles que `Referee::judge`, qui décide pendant le vol. L'appareil n'est pas encore connu ici :
+	// le texte ne promet rien.
+	FDroneUiVerdict Out{ EKind::Ranked, { TEXT("verdict.classe.appareil"), {} } };
+	if (Choice.Damage != EDroneUiDamage::Off && (!Found || Found->bCanBeDamaged))
 	{
-		return { EKind::Unranked, 0, { TEXT("verdict.non_classe.meteo"), {} } };
+		Out = { EKind::Unranked };
 	}
-	return { EKind::Ranked, 0, { TEXT("verdict.classe.non_garde"), {} } };
+	else if (!Choice.Weather.IsEmpty() && Choice.Weather != CalmId)
+	{
+		Out = { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
+	}
+	using ERecords = FDroneUiVerdict::ERecords;
+	Out.Records = !Found ? ERecords::Reading : Found->Error.IsEmpty() ? ERecords::Read : ERecords::Failed;
+	if (Found)
+	{
+		Out.Problem = Found->Error;
+		for (const FDroneRecord& One : Found->Best)
+		{
+			Out.Best.Add({ double(One.Ns / 1000000) / 1000, One.bAssisted, One.bGamepad });
+		}
+	}
+	return Out;
 }
 
-void FDroneUiSimBackend::StartFlight(const FDroneUiChoice& Choice)
+void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
 {
-	Sim.Fly(Choice.Drone, Choice.Map, Choice.Weather, Choice.Mode == EDroneUiMode::TimeTrial ? TimeTrialId : FreeId, (int32)Choice.Damage);
+	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight).Active : TOptional<FColor>(), Look, Prefs.bManga });
 }
 
 void FDroneUiSimBackend::EndFlight()
 {
 	Owner = EOwner::Menu;
+	bStarting = false;
 	Sim.Leave();
 }
 
@@ -119,7 +146,9 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 {
 	using EKind = FDroneUiFlightEvent::EKind;
 	auto Loading = [](const TCHAR* Key) { return FDroneUiFlightEvent{ EKind::Loading, -1, { Key, {} } }; };
-	switch (Sim.Advance())
+	const EDroneFlightStep Step = Sim.Advance();
+	bStarting = Step == EDroneFlightStep::Starting;
+	switch (Step)
 	{
 	case EDroneFlightStep::Reading:
 		return Loading(TEXT("chargement.carte"));
@@ -158,6 +187,8 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 
 void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 {
+	// Rien à voir derrière les menus, sauf le vol en pause.
+	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu && !bStarting;
 	APlayerController* Player = FirstPlayer();
 	if (!Player || (Given == Owner && GivenTo == Player))
 	{
@@ -176,6 +207,4 @@ void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 		Player->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Ui));
 	}
 	Player->bShowMouseCursor = Owner != EOwner::Flight;
-	// Rien à voir derrière les menus, sauf le vol en pause.
-	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu;
 }

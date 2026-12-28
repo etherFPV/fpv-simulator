@@ -75,6 +75,8 @@ pub struct DsSession {
     /// Identifiant du catalogue, s'il en vient.
     drone_id: String,
     profile: Option<(PathBuf, String)>,
+    /// Style et ambiance, notés avec un record.
+    view: [Option<String>; 2],
     env: Environment,
     wind: DVec3,
     /// Choisie avant le départ. Construite au départ, quand l'altitude du sol est connue.
@@ -116,6 +118,7 @@ impl DsSession {
             settings: None,
             drone_id: String::new(),
             profile: None,
+            view: [None, None],
             env: Environment::default(),
             wind: DVec3::ZERO,
             weather: None,
@@ -219,6 +222,38 @@ impl DsSession {
             .map_err(|e| Failure::Failed(format!("Profil « {id} » refusé : {e}")))?;
         self.profile = Some((root, id.into_owned()));
         Ok(())
+    }
+
+    pub fn note_view(&mut self, names: [&[u8]; 2]) -> Result<(), Failure> {
+        self.preparing()?;
+        let mut view = [None, None];
+        for (out, name) in view.iter_mut().zip(names) {
+            let name = String::from_utf8_lossy(name);
+            content_id::check_part(&name)
+                .map_err(|e| Failure::Failed(format!("Aspect « {name} » refusé : {e}")))?;
+            *out = Some(name.into_owned());
+        }
+        self.view = view;
+        Ok(())
+    }
+
+    /// Où garder les records de ce vol, et ce qui se note avec eux.
+    fn profile_setup(&self) -> Option<ProfileSetup> {
+        self.profile.clone().map(|(root, id)| ProfileSetup {
+            root,
+            id,
+            // `load_map` ne reçoit pas le nom de la carte : son empreinte la désigne.
+            labels: Labels {
+                mode: self
+                    .mode
+                    .as_ref()
+                    .map_or(String::new(), |m| m.id.to_string()),
+                drone: self.drone_id.clone(),
+                style: self.view[0].clone(),
+                look: self.view[1].clone(),
+                ..Labels::default()
+            },
+        })
     }
 
     pub fn game_command(&mut self, command: u32) -> Result<(), Failure> {
@@ -370,19 +405,7 @@ impl DsSession {
             let course = course.cloned().unwrap_or_else(|| no_course(start));
             GameSetup::new(mode, Arc::new(course), self.map.footprint)
         });
-        let profile = self.profile.clone().map(|(root, id)| ProfileSetup {
-            root,
-            id,
-            // `load_map` ne reçoit pas le nom de la carte : son empreinte la désigne.
-            labels: Labels {
-                mode: self
-                    .mode
-                    .as_ref()
-                    .map_or(String::new(), |m| m.id.to_string()),
-                drone: self.drone_id.clone(),
-                ..Labels::default()
-            },
-        });
+        let profile = self.profile_setup();
         let start = Start { weather, game };
         let flight = Session::start_with(config, start, profile, self.input.reader());
         self.flight = Some(flight.map_err(|e| Failure::Failed(e.to_string()))?);
@@ -993,6 +1016,22 @@ mod tests {
         assert_eq!(attempt(&mut s, |_| panic!("essai")), DS_ERROR_INTERNAL);
         assert!(s.error().contains("Erreur interne"));
         assert_eq!(attempt(&mut s, |_| Ok(())), DS_OK);
+    }
+
+    #[test]
+    fn the_shown_view_is_noted_with_the_records() {
+        let mut s = DsSession::new(None);
+        s.open_profile("profils".into(), b"essai").ok().unwrap();
+        let noted = |s: &DsSession| {
+            let labels = s.profile_setup().unwrap().labels;
+            [labels.style, labels.look]
+        };
+        assert_eq!(noted(&s), [None, None]);
+        s.note_view([b"manga", b"evening"]).ok().unwrap();
+        assert_eq!(noted(&s), [Some("manga".into()), Some("evening".into())]);
+        // Refusé : la note d'avant reste entière.
+        assert!(s.note_view([b"realistic", b"un soir"]).is_err());
+        assert_eq!(noted(&s), [Some("manga".into()), Some("evening".into())]);
     }
 
     /// Le jeu affiche tout texte reçu : la cause passe par un événement qui existe déjà.

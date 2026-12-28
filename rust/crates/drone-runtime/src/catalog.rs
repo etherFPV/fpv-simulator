@@ -49,6 +49,8 @@ const MAP: &str = "map";
 const WEATHER: &str = "weather";
 const MODE: &str = "mode";
 const WORLD: &str = "world";
+/// Ambiances que le jeu sait montrer.
+const LOOKS: [&str; 3] = ["clear", "overcast", "evening"];
 /// Dans l'ordre alphabétique.
 const DRONE_FILES: [&str; 2] = ["betaflight.txt", "physics.toml"];
 
@@ -69,6 +71,8 @@ pub struct Entry {
     pub title: Title,
     /// Drone comparé à de vrais vols. Faux si l'extension n'en dit rien.
     pub calibrated: bool,
+    /// Ambiances d'une carte, la première par défaut. Vide : temps clair.
+    pub looks: Vec<&'static str>,
 }
 
 #[derive(Clone, Debug)]
@@ -156,6 +160,8 @@ struct Declared {
     path: String,
     #[serde(default)]
     calibrated: bool,
+    #[serde(default)]
+    looks: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -244,6 +250,10 @@ impl Manifest {
             if c.calibrated && kind.0 != DRONE {
                 return Err(bad(format!("{id} : « calibrated » est réservé aux drones")));
             }
+            if !c.looks.is_empty() && kind.0 != MAP {
+                return Err(bad(format!("{id} : « looks » est réservé aux cartes")));
+            }
+            let looks = check_looks(&c.looks).map_err(|e| bad(format!("{id} : {e}")))?;
             catalog.faults.insert(c.path.clone(), None);
             let place = (kind.0, c.path);
             if catalog.places.insert(id.clone(), place).is_some() {
@@ -254,6 +264,7 @@ impl Manifest {
                 kind: kind.0,
                 title: c.title,
                 calibrated: c.calibrated,
+                looks,
             });
         }
         Ok(catalog)
@@ -276,6 +287,21 @@ fn check_title(t: &Title, of: &str) -> Result<(), CatalogError> {
         }
     }
     Ok(())
+}
+
+fn check_looks(names: &[String]) -> Result<Vec<&'static str>, String> {
+    let mut looks = vec![];
+    for name in names {
+        let Some(known) = LOOKS.into_iter().find(|l| l == name) else {
+            let all = LOOKS.join(", ");
+            return Err(format!("ambiance « {name} » inconnue ; possibles : {all}"));
+        };
+        if looks.contains(&known) {
+            return Err(format!("ambiance « {name} » répétée"));
+        }
+        looks.push(known);
+    }
+    Ok(looks)
 }
 
 /// Chemin ASCII, relatif, sans détour, que Windows accepte aussi.

@@ -1,7 +1,10 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneRenderTest.h"
 
+#include "Camera/CameraComponent.h"
+#include "DroneGhost.h"
 #include "DroneSimConvert.h"
+#include "Engine/World.h"
 #include "DroneSimLibrary.h"
 #include "DroneTestOptions.h"
 #include "GameFramework/Actor.h"
@@ -22,8 +25,72 @@ static FString Summary(TArray<double>& Values)
 	return FString::Printf(TEXT("%.2f/%.2f/%.2f"), At(0.5), At(0.99), Values.Last());
 }
 
-bool FDroneRenderTest::Tick(AActor& Eye, const FBox& Scenery, const TArray<FVector>& Route)
+void FDroneRenderTest::ShowGhosts(AActor& Eye, const UCameraComponent& Camera)
 {
+	FString Theme;
+	if (!DRONE_TEST_VALUE("DroneFantomes=", Theme))
+	{
+		return;
+	}
+	// Mêmes couleurs que « ligne choisie » dans DroneUiStyle.
+	const FColor Color = Theme == TEXT("jour") ? FColor(0xb8, 0x00, 0x6e) : FColor(0xff, 0x4f, 0xb0);
+	const double Metres[] = { 5, 20, 60 };
+	const double Before = FPlatformTime::Seconds();
+	for (int32 i = 0; i < 3; ++i)
+	{
+		if (Ghosts.Num() <= i)
+		{
+			Ghosts.Add(Eye.GetWorld()->SpawnActor<ADroneGhost>());
+		}
+		// Côte à côte et un peu haut, penchés comme en vol.
+		const FRotator Way(2, Eye.GetActorRotation().Yaw + 14 * (i - 1), 0);
+		DsGameState Game = {};
+		Game.has_ghost = 1;
+		DroneSim::ToMetres(Camera.GetComponentLocation() + 100 * Metres[i] * Way.Vector(), Game.ghost_position_m);
+		DroneSim::ToWxyz(FRotator(-25, Way.Yaw + 30, 10).Quaternion(), Game.ghost_attitude_wxyz);
+		// Taille d'un 5 pouces [supposé] : aucun drone n'est choisi ici.
+		Ghosts[i]->Follow(Game, 35, Color, Camera.GetComponentLocation(), DroneSim::CmPerPixel(Camera));
+	}
+	GhostTimes.Add(1e6 * (FPlatformTime::Seconds() - Before));
+}
+
+bool FDroneRenderTest::TakeViews(AActor& Eye, const FString& Views)
+{
+	constexpr int32 Early[] = { 2, 5, 15, 60 }, Settled = 240, Length = 250;
+	TArray<FString> All;
+	Views.ParseIntoArray(All, TEXT("/"));
+	const int32 k = Image / Length, At = Image % Length;
+	++Image;
+	FString Capture;
+	if (!All.IsValidIndex(k) || !DRONE_TEST_VALUE("DroneCapture=", Capture))
+	{
+		return true;
+	}
+	TArray<FString> N;
+	All[k].ParseIntoArray(N, TEXT("_"));
+	if (N.Num() != 5)
+	{
+		UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_VUE %s : x_y_z_cap_tangage attendu"), *All[k]);
+		return true;
+	}
+	const FRotator Way(FCString::Atod(*N[4]), -FCString::Atod(*N[3]), 0);
+	Eye.SetActorLocationAndRotation(DroneSim::ToUnreal({ FCString::Atod(*N[0]), FCString::Atod(*N[1]), FCString::Atod(*N[2]) }), Way);
+	const bool bEarly = k == 0 && MakeArrayView(Early).Contains(At);
+	if (bEarly || At == Settled)
+	{
+		const FString Name = bEarly ? FString::Printf(TEXT("-image%d.png"), At) : FString::Printf(TEXT("-vue%d.png"), k);
+		FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *Name), false, false);
+	}
+	return false;
+}
+
+bool FDroneRenderTest::Tick(AActor& Eye, const UCameraComponent& Camera, const FBox& Scenery, const TArray<FVector>& Route)
+{
+	FString Views;
+	if (DRONE_TEST_VALUE("DroneVues=", Views))
+	{
+		return TakeViews(Eye, Views);
+	}
 	constexpr double Warm = 10, Length = 60;
 	const double Now = FPlatformTime::Seconds();
 	if (Start == 0)
@@ -63,6 +130,7 @@ bool FDroneRenderTest::Tick(AActor& Eye, const FBox& Scenery, const TArray<FVect
 		const double Along = 2 * (Share - Around) / (1 - Around) - 1;
 		Eye.SetActorLocationAndRotation(FVector(Middle.X + Half.X * Along, Middle.Y + 100, Scenery.Min.Z + 170), FRotator::ZeroRotator);
 	}
+	ShowGhosts(Eye, Camera);
 	FString Capture;
 	const double Moments[] = { 0.08, 0.76 };
 	for (int32 i = 0; i < 2; ++i)
@@ -79,5 +147,9 @@ bool FDroneRenderTest::Tick(AActor& Eye, const FBox& Scenery, const TArray<FVect
 	}
 	const int32 Count = Frames.Num();
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RENDU images=%d image_ms=%s gpu_ms=%s (médiane/p99/max)"), Count, *Summary(Frames), *Summary(Gpu));
+	if (!GhostTimes.IsEmpty())
+	{
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RENDU_FANTOMES trois_us=%s (médiane/p99/max)"), *Summary(GhostTimes));
+	}
 	return true;
 }
