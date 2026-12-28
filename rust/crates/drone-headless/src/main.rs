@@ -56,7 +56,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
     --sceller            refait d'abord les empreintes de ses fichiers
     --origine TEXTE      avec --sceller : d'où viennent les fichiers nouveaux
   extension faire DOSSIER ARCHIVE.dext
-  extension installer ARCHIVE.dext RACINE
+  extension installer ARCHIVE.dext RACINE [--plus-ancienne]
   extension retirer|revenir ID RACINE
   extension lister BASE RACINE
                          extensions du joueur, comme dans le jeu ; BASE : extensions/etherfpv.base
@@ -71,6 +71,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --profil DOSSIER       parcours avec --mode : y garde les records, comme volés à la manette ; doit
                          être nouveau, pour ne jamais toucher à ceux d'un joueur (aucun)
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
+  --dans EXTENSION/CARTE parcours : vole dans le décor de cette carte publiée, même départ ; les
+                         portiques sont comptés, sans cadre
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --monde FICHIER        monde où voler (la Terre)
   --graine N             graine du bruit des capteurs (1)
@@ -87,6 +89,7 @@ struct Options {
     mode: Option<String>,
     profile: Option<PathBuf>,
     until: Option<String>,
+    inside: Option<String>,
     seconds: u64,
     series: usize,
     drone: PathBuf,
@@ -108,6 +111,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         mode: None,
         profile: None,
         until: None,
+        inside: None,
         seconds: 60,
         series: 0,
         journal: None,
@@ -137,6 +141,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--mode" => o.mode = Some(value),
             "--profil" => o.profile = Some(value.into()),
             "--jusqu-a" => o.until = Some(value),
+            "--dans" => o.inside = Some(value),
             "--journal" => o.journal = Some(value.into()),
             "--meteo" => o.weather = Some(value.into()),
             "--monde" => o.world = Some(value.into()),
