@@ -1343,9 +1343,6 @@ static void course(const char *base, char **a) {
     VERIFIER(api->add_opponent(s, c, &un) == DS_OK);
   }
   const uint64_t graine = 7;
-  /* Rafales où le « bon » finit trop rarement : refus, puis la même course par un temps qu'il tient. */
-  VERIFIER(api->load_weather(s, c, "venteux", &graine, 0) == DS_OK);
-  refuse_mode(api->start(s, a[0], NULL, a[2], 1), DS_ERROR_FAILED, "Trop de vent pour un adversaire bon");
   VERIFIER(api->load_weather(s, c, "brise", &graine, 0) == DS_OK);
   VERIFIER(api->close_catalog(c) == DS_OK && api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);

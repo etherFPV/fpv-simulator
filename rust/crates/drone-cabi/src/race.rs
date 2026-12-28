@@ -407,17 +407,14 @@ mod tests {
             shelter: 0.0,
             ground_z_m: 0.0,
         };
-        let allowed = [
-            (DS_LEVEL_BEGINNER, true),
-            (DS_LEVEL_MEDIUM, false),
-            (DS_LEVEL_GOOD, false),
-        ];
-        for (level, flies) in allowed {
+        for level in [DS_LEVEL_BEGINNER, DS_LEVEL_MEDIUM, DS_LEVEL_GOOD] {
             let one = choice(level);
-            match one.check_wind(&setup) {
-                Ok(()) => assert!(flies, "niveau {level}"),
-                Err(e) => assert!(!flies && e.explain().1.contains("Trop de vent")),
-            }
+            // La météo la plus dure du jeu a été volée ; au-delà, rien n'est prouvé.
+            setup.scenario.gust_mps = 13.0;
+            assert!(one.check_wind(&setup).is_ok(), "niveau {level}");
+            setup.scenario.gust_mps = 13.5;
+            let refused = one.check_wind(&setup).unwrap_err().explain().1;
+            assert!(refused.contains("Trop de vent"), "{refused}");
             // À l'abri, les mêmes rafales n'entrent pas.
             setup.shelter = 1.0;
             assert!(one.check_wind(&setup).is_ok());
