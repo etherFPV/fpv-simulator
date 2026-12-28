@@ -15,6 +15,8 @@ pub enum Kind {
     Race,
     /// Ni note, ni chronomètre.
     Free,
+    /// Course à plusieurs, départ commun, nombre de tours fixé. Jamais classée.
+    Versus,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -35,6 +37,8 @@ pub struct Mode {
     pub records: Vec<Best>,
     /// Le meilleur tour se revoit en fantôme.
     pub ghost: bool,
+    /// Tours à finir ; 0 : session libre.
+    pub laps: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,9 +110,10 @@ struct Setup {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Course {
-    /// 0 : session libre, seule valeur acceptée.
+    /// 0 en contre-la-montre : session libre. De 1 à 20 contre d'autres.
     laps: u32,
-    records: Vec<Best>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    records: Option<Vec<Best>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ghost: Option<Best>,
 }
@@ -117,8 +122,8 @@ impl Mode {
     /// Ce mode peut se jouer sur un parcours de `passes` passages.
     pub fn accepts(&self, passes: usize) -> Result<(), GameError> {
         match (self.kind, passes) {
-            (Kind::Race, 0) => Err(GameError::NoCourse),
-            (Kind::Race, 1) => Err(GameError::OnePass),
+            (Kind::Race | Kind::Versus, 0) => Err(GameError::NoCourse),
+            (Kind::Race | Kind::Versus, 1) => Err(GameError::OnePass),
             _ => Ok(()),
         }
     }
@@ -146,7 +151,7 @@ impl Mode {
                 return Err(ModeError::Newer(format!("setup.{name} imposé")));
             }
         }
-        let (mut records, mut ghost) = (vec![], false);
+        let (mut records, mut ghost, mut laps) = (vec![], false, 0);
         match (file.kind, file.course) {
             (Kind::Race, Some(c)) => {
                 if c.laps != 0 {
@@ -155,13 +160,23 @@ impl Mode {
                 if c.ghost == Some(Best::ThreeLaps) {
                     return Err(bad("course.ghost : best_lap attendu"));
                 }
-                (records, ghost) = (c.records, c.ghost.is_some());
+                ghost = c.ghost.is_some();
+                records = c.records.ok_or_else(|| bad("course.records manque"))?;
                 let twice = records.len() > 1 && records[1..].contains(&records[0]);
                 if twice || records.len() > 2 {
                     return Err(bad("course.records : valeur répétée"));
                 }
             }
-            (Kind::Race, None) => return Err(bad("[course] manque")),
+            (Kind::Versus, Some(c)) => {
+                if !(1..=20).contains(&c.laps) {
+                    return Err(bad("course.laps : de 1 à 20"));
+                }
+                if file.ranked || c.records.is_some() || c.ghost.is_some() {
+                    return Err(bad("versus : ni classement, ni records, ni fantôme"));
+                }
+                laps = c.laps;
+            }
+            (Kind::Race | Kind::Versus, None) => return Err(bad("[course] manque")),
             (Kind::Free, Some(_)) => return Err(bad("[course] : réservé aux courses")),
             (Kind::Free, None) => {}
         }
@@ -171,6 +186,7 @@ impl Mode {
             ranked: file.ranked,
             records,
             ghost,
+            laps,
         })
     }
 
@@ -189,9 +205,9 @@ impl Mode {
                 weather: any(),
                 flight_mode: any(),
             },
-            course: (self.kind == Kind::Race).then(|| Course {
-                laps: 0,
-                records: self.records.clone(),
+            course: (self.kind != Kind::Free).then(|| Course {
+                laps: self.laps,
+                records: (self.kind == Kind::Race).then(|| self.records.clone()),
                 ghost: self.ghost.then_some(Best::Lap),
             }),
         };

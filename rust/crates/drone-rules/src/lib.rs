@@ -2,6 +2,7 @@
 //! ni horloge, ni fichier, ni thread, ni allocation dans [`Game::step`]. Mètres, secondes, ENU ;
 //! temps de jeu en nanosecondes.
 mod attempt;
+mod contest;
 mod game;
 mod lesson;
 mod measure;
@@ -10,9 +11,10 @@ mod race;
 mod zone;
 
 pub use attempt::{LessonEvent, LessonView, Outcome};
+pub use contest::{Contest, LAST_CALL_NS, Standing};
 pub use game::{
     Body, Device, Events, Flight, Game, GameError, GameEvent, GameView, Pilot, Reasons, Request,
-    Tick, Timed,
+    TAKEOFF_NS, Tick, Timed,
 };
 pub use lesson::{
     Advice, Condition, FlightMode, Lesson, LessonStep, LessonZone, Measure, Shape, Text,

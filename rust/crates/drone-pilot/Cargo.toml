@@ -13,6 +13,7 @@ content-id.workspace = true
 drone-bf-link.workspace = true
 drone-core.workspace = true
 drone-params.workspace = true
+drone-rules.workspace = true
 drone-runtime.workspace = true
 drone-course.workspace = true
 glam.workspace = true

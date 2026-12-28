@@ -16,6 +16,8 @@ const CRASH_MPS: f64 = 2.0;
 const CRASH_PAUSE_STEPS: u32 = 100;
 /// Décollage : tant de pas sans contact.
 const AIRBORNE_STEPS: u32 = 100;
+/// [`GameEvent::Takeoff`] arrive ce temps après avoir quitté le sol.
+pub const TAKEOFF_NS: u64 = AIRBORNE_STEPS as u64 * STEP_NS;
 const STILL_MPS: f64 = 0.1;
 const STILL_STEPS: u32 = 500;
 
@@ -275,7 +277,7 @@ impl Game {
         mode.accepts(course.passes.len())?;
         let start = DVec3::from_array(course.start.position_m);
         let race = match mode.kind {
-            Kind::Race => Some(Race::new(course, body.radius_m, true)),
+            Kind::Race | Kind::Versus => Some(Race::new(course, body.radius_m, true)),
             Kind::Free => None,
         };
         Ok(Self {
