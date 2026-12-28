@@ -375,8 +375,9 @@ Fichiers : `extensions/etherfpv.base/data/{drones/ecole-5p, maps/terrain-ecole, 
 
 Tous ces seuils portent « supposé » dans leur fichier.
 - [x] `lessons` (`drone-rules/tests`) : pour chaque leçon livrée, une trajectoire bonne réussit et une fautive échoue avec **le** conseil attendu. Échoue si l'ordre des conseils change.
-  Fait pour les leçons 1 à 3, dans `maps/ecole/lecons/` en attendant que le catalogue accepte une leçon (tâche 11) et que `terrain-ecole` et `ecole-5p` y soient. Leçons 4 et 5 : trajectoires fabriquées seulement, jamais volées.
-  Leçon 4 : un conseil peut viser une étape (`step`, à partir de 1), car tout décollage passe sous 2 m ; second conseil ajouté pour « trop haut ». Leçon 5 : « trop bas, 3 fois sur 5 » est écrit avant « vise au-delà », sinon il ne serait jamais donné.
+  Fait pour les leçons 1 à 3, dans `maps/ecole/lecons/` en attendant que le catalogue accepte une leçon (tâche 11) et que `terrain-ecole` et `ecole-5p` y soient. Leçons 4 et 5 : aussi volées par `drone-pilot` en Acro, un vol bon et un vol fautif chacune.
+  Leçon 4 : un conseil peut viser une étape (`step`, à partir de 1), car tout décollage passe sous 2 m ; second conseil ajouté pour « trop haut ». Leçon 5 : « trop bas, 3 fois sur 5 » est écrit avant « vise au-delà », sinon il ne serait jamais donné ; portiques contournés de très loin : conseil au temps limite.
+  `every_failure_is_explained` : sur les cinq leçons, chaque fin ratée a une phrase (`Lesson::explain`). Sortie de la carte : fin à part, `LeftMap`. Reste : en leçon 5, à une seule étape, moteurs coupés, l'essai attend le temps limite (conception, section 6).
 - [ ] `contenu extensions/etherfpv.base` réussit ; empreintes des anciens contenus inchangées.
 - [ ] `vols.sh` : leçons 1 à 3 par `drone-pilot` avec le vrai Betaflight, réussies chacune une fois, en parallèle des autres vols. Total de `complet` sous 5 min ; sinon, une seule leçon par contrôle est gardée.
   Écrit : `drone-headless lecon` vole la leçon, puis la juge en rejouant son journal. Un vol fautif aussi pour les leçons 1 et 3 ; celui de la 2 durerait 90 s et reste une trajectoire fabriquée. À mesurer : la durée de `complet`.
@@ -412,4 +413,4 @@ Fichiers : `DroneUi` (modèle, vue, faux, liaison, textes), `DroneSim` (OSD, bul
 ## Risques
 - Contact mal vu au repos : essai avec le vrai `Sim` posé 5 s, jamais « décollé ».
 - Terrain école en retard : les lots A à D n'en dépendent pas.
-- Leçons 4 et 5 en Acro : aucun pilote automatique ne les vole. Le dire dans le rapport, sans les dire « éprouvées ».
+- Leçons 4 et 5 en Acro : volées par le pilote automatique, jamais par un débutant.

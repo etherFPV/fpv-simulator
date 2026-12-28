@@ -14,21 +14,24 @@ const LESSONS: [&str; 5] = [
     include_str!("../../../../maps/ecole/lecons/lecon-5.toml"),
 ];
 
+const FIELD: Zone = Zone {
+    min: [0.0, 0.0],
+    max: [300.0, 300.0],
+};
+
 fn begin(number: usize) -> Flying {
-    let mut f = teach(LESSONS[number - 1], vec![]);
-    f.pilot.assisted = true;
-    f.take_off();
-    f
+    begin_in(number, None)
 }
 
-/// En Acro, devant les portiques du terrain d'école : 4 m sur 3 m, tous les 15 m, posés au sol.
-fn begin_acro(number: usize) -> Flying {
+/// Devant les portiques du terrain d'école : 4 m sur 3 m, tous les 15 m, posés au sol.
+fn begin_in(number: usize, field: Option<Zone>) -> Flying {
     let gates = (0..5).map(|k| Gate {
         width_m: 4.0,
         height_m: 3.0,
         ..gate(&format!("g{}", k + 1), gate_center(k), 90.0)
     });
-    let mut f = teach(LESSONS[number - 1], gates.collect());
+    let mut f = teach_in(LESSONS[number - 1], gates.collect(), field);
+    f.pilot.assisted = number < 4;
     f.take_off();
     f
 }
@@ -169,13 +172,13 @@ fn lesson_4_hold_the_height() {
         (-1.2, Outcome::Failed, Some(more)),
         (1.2, Outcome::Failed, Some(less)),
     ] {
-        let mut f = begin_acro(4);
+        let mut f = begin(4);
         climb(&mut f);
         along(&mut f, 101.0, |y| 3.0 + change * y / 100.0);
         assert_eq!(end(&f, 4), (outcome, advice.map(Into::into)), "{change}");
     }
     // Un choc à bonne hauteur : le décollage n'est pas pris pour une descente.
-    let mut f = begin_acro(4);
+    let mut f = begin(4);
     climb(&mut f);
     along(&mut f, 50.0, |_| 3.0);
     f.impulse = 10.0;
@@ -206,12 +209,17 @@ fn lesson_5_through_the_gates() {
         (-1.7, Outcome::Failed, Some(beyond)),
         (2.5, Outcome::Failed, Some(beyond)),
     ] {
-        let mut f = begin_acro(5);
+        let mut f = begin(5);
         through(&mut f, right, 0.0);
         assert_eq!(end(&f, 5), (outcome, advice.map(Into::into)), "{right}");
     }
+    // Contournés de très loin : aucun n'est même vu comme manqué.
+    let mut f = begin(5);
+    f.fly((0..90_000).map(|k| gate_center(0) + dvec3(20.0, 0.001 * f64::from(k), 0.0)));
+    let light = "Le temps est fini : traverse le portique allumé, ne le contourne pas.";
+    assert_eq!(end(&f, 5), (Outcome::TimeUp, Some(light.into())));
     // Trop bas : dit au troisième essai, à la place du conseil général.
-    let mut f = begin_acro(5);
+    let mut f = begin(5);
     let mut told = vec![];
     for _ in 0..3 {
         through(&mut f, 0.0, -1.2);
@@ -219,5 +227,69 @@ fn lesson_5_through_the_gates() {
         f.respawn();
         f.take_off();
     }
-    assert_eq!(told, [Some(1), Some(1), Some(0)]);
+    assert_eq!(told, [Some(2), Some(2), Some(1)]);
+}
+
+/// Un élève n'échoue jamais sans explication : toutes les leçons, toutes les fins.
+#[test]
+fn every_failure_is_explained() {
+    type Act = fn(&mut Flying);
+    let ways: [(Outcome, Act); 7] = [
+        (Outcome::Crash, |f| {
+            f.impulse = 10.0;
+            f.fly([HOME]);
+        }),
+        (Outcome::TimeUp, |f| {
+            f.stay(120_000, up(0.5));
+        }),
+        (Outcome::LeftMap, |f| {
+            f.fly([HOME + DVec3::X * 500.0]);
+        }),
+        (Outcome::Respawned, |f| {
+            f.respawn();
+        }),
+        (Outcome::ModeChanged, |f| {
+            f.pilot.assisted ^= true;
+            f.stay(1, HOME);
+        }),
+        (Outcome::Disarmed, |f| {
+            f.pilot.armed = false;
+            f.stay(1, HOME);
+        }),
+        (Outcome::Refused, |f| {
+            f.game.conditions(Reasons::WEATHER);
+            f.stay(1, HOME);
+        }),
+    ];
+    for (k, text) in LESSONS.iter().enumerate() {
+        let lesson = Lesson::from_toml(text, "etherfpv.base").unwrap();
+        for (outcome, act) in ways {
+            let mut f = begin_in(k + 1, Some(FIELD));
+            act(&mut f);
+            // Conception, section 6 : désarmer n'arrête pas la dernière étape, le temps s'écoule.
+            let last = outcome == Outcome::Disarmed && lesson.steps.len() == 1;
+            let outcome = if last {
+                assert_eq!(f.ends(), []);
+                f.stay(120_000, HOME);
+                Outcome::TimeUp
+            } else {
+                outcome
+            };
+            let [(_, seen, advice)] = f.ends()[..] else {
+                panic!("{} {outcome:?} : {:?}", lesson.id, f.ends());
+            };
+            assert_eq!(seen, outcome, "{}", lesson.id);
+            let told = lesson.explain(seen, advice).unwrap();
+            assert!(!told.fr.is_empty() && !told.en.is_empty());
+        }
+        // Consigne manquée : la leçon dit elle-même pourquoi, sans phrase générale.
+        for fail in lesson.steps.iter().flat_map(|s| &s.fail) {
+            let known = lesson
+                .advice
+                .iter()
+                .any(|a| a.when == *fail && a.count == 1);
+            assert!(known, "{} : {fail:?} sans conseil", lesson.id);
+        }
+        assert_eq!(lesson.explain(Outcome::Success, None), None);
+    }
 }

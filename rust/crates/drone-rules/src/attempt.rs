@@ -1,6 +1,6 @@
 //! Essais d'une leçon : du décollage à la réussite ou à l'échec, puis un conseil.
 use crate::Reasons;
-use crate::lesson::{Condition, FlightMode, Lesson};
+use crate::lesson::{Condition, FlightMode, Lesson, Text};
 use crate::measure::{Crossed, Meter, Rule, Sight};
 use std::sync::Arc;
 
@@ -9,14 +9,65 @@ pub enum Outcome {
     Success,
     Crash,
     TimeUp,
-    /// Une condition d'échec de l'étape, ou sortie de la carte.
+    /// Une condition d'échec de l'étape.
     Failed,
+    LeftMap,
     Respawned,
     ModeChanged,
     /// Désarmé avant la dernière étape.
     Disarmed,
     /// Météo ou dégâts changés pendant l'essai.
     Refused,
+}
+
+impl Outcome {
+    /// Le fait seul, quand aucun conseil ne va. `None` : réussite.
+    fn fact(self) -> Option<[&'static str; 2]> {
+        Some(match self {
+            Self::Success => return None,
+            Self::Crash => [
+                "Choc trop fort : ralentis avant de toucher quelque chose.",
+                "Hard hit: slow down before you touch anything.",
+            ],
+            Self::TimeUp => [
+                "Le temps est fini avant la fin de la consigne : recommence.",
+                "Time ran out before the task was done: try again.",
+            ],
+            Self::Failed => [
+                "Consigne manquée : relis-la, puis recommence.",
+                "Task missed: read it again, then retry.",
+            ],
+            Self::LeftMap => [
+                "Tu es sorti du terrain : fais demi-tour plus tôt.",
+                "You left the field: turn back sooner.",
+            ],
+            Self::Respawned => [
+                "Retour au départ avant la fin : l'essai s'arrête là.",
+                "Back to the start before the end: this try stops there.",
+            ],
+            Self::ModeChanged => [
+                "Le mode de vol a changé : garde le même jusqu'à la fin.",
+                "The flight mode changed: keep the same one to the end.",
+            ],
+            Self::Disarmed => [
+                "Moteurs coupés avant la fin : laisse l'interrupteur levé.",
+                "Motors stopped before the end: leave the switch up.",
+            ],
+            Self::Refused => [
+                "La météo ou les dégâts ont changé : cet essai ne compte pas.",
+                "Weather or damage changed: this try does not count.",
+            ],
+        })
+    }
+}
+
+impl Lesson {
+    /// Ce qu'il faut dire à l'élève après un échec : le conseil, sinon ce qui a arrêté l'essai.
+    pub fn explain(&self, outcome: Outcome, advice: Option<u32>) -> Option<Text> {
+        let [fr, en] = outcome.fact()?.map(String::from);
+        let advice = advice.and_then(|k| self.advice.get(k as usize));
+        Some(advice.map_or(Text { fr, en }, |a| a.text.clone()))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,7 +245,9 @@ impl Class {
             self.end(Outcome::Crash);
         } else if changed {
             self.end(Outcome::ModeChanged);
-        } else if failed || f.left_map {
+        } else if f.left_map {
+            self.end(Outcome::LeftMap);
+        } else if failed {
             self.end(Outcome::Failed);
         } else if done && last {
             self.end(Outcome::Success);

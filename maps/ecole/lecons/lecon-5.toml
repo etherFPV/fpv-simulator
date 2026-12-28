@@ -24,7 +24,12 @@ text = { fr = "Passe les cinq portiques, par le milieu.", en = "Fly through the 
 success = [{ measure = "gates_passed", min = 5 }]   # supposé
 fail = [{ measure = "gate_margin_m", max = 0.2 }]   # supposé ; négative pour un portique manqué
 
-# D'abord la faute qui revient : le premier conseil vrai est le seul donné.
+# Vrai seulement si tout le temps a passé : aucun portique manqué n'a arrêté l'essai avant.
+[[advice]]
+when = { measure = "gates_passed", max = 4, for_s = 90.0 }
+text = { fr = "Le temps est fini : traverse le portique allumé, ne le contourne pas.", en = "Time is up: fly through the lit gate, not around it." }
+
+# Puis la faute qui revient : le premier conseil vrai est le seul donné.
 [[advice]]
 when = { measure = "gate_offset_up_m", max = -1.0 }   # supposé ; ouverture de 3 m
 count = 3

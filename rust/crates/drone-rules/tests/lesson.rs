@@ -434,7 +434,7 @@ fn leaving_the_map_fails_the_try() {
     let mut f = teach_in(&text, vec![], Some(ZONE_AROUND_HOME));
     f.take_off();
     f.fly([at(200.0, 0.0)]);
-    assert_eq!(outcomes(&f), [Outcome::Failed]);
+    assert_eq!(outcomes(&f), [Outcome::LeftMap]);
 }
 
 const ZONE_AROUND_HOME: Zone = Zone {
