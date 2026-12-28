@@ -422,6 +422,14 @@ pub struct DsApi {
     /// Avant `start`, sur un monde choisi : il refera ses réglages Betaflight avec le préréglage du
     /// monde. Les anciens restent parmi les versions gardées. `DS_ERROR_STATE` sur Terre.
     pub reset_world_settings: unsafe extern "C" fn(s: *mut DsSession) -> i32,
+    /// `out` vaut 1 si l'ordinateur a un tracé de cette carte pour ce drone, donc peut y faire la
+    /// course ; 0 sinon, contenu inconnu compris. N'attend pas le disque. Depuis tout thread.
+    pub rivals_fly: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        map: *const c_char,
+        drone: *const c_char,
+        out: *mut u32,
+    ) -> i32,
     /// Altitude du point le plus haut du décor à chaque nœud d'une grille, en m : dessous, il ne
     /// pleut pas. `low_m` : x et y du premier nœud ; `count` : nœuds selon x puis y,
     /// `DS_MAX_ROOFS` au plus en tout ; `out` : autant de valeurs, x d'abord, `-inf` s'il n'y a
@@ -517,6 +525,7 @@ static API: DsApi = DsApi {
     load_world,
     get_world,
     reset_world_settings,
+    rivals_fly,
     package_roofs,
 };
 
@@ -715,6 +724,22 @@ unsafe fn question(q: &DsRecordQuery) -> Result<records::Query<'_>, Failure> {
             shelter: q.shelter,
             damage: q.damage,
             world: word(q.world, "").ok(),
+        })
+    }
+}
+
+unsafe extern "C" fn rivals_fly(
+    c: *const DsCatalog,
+    map: *const c_char,
+    drone: *const c_char,
+    out: *mut u32,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        answer(out, std::ptr::null_mut(), 0, || {
+            let (c, map) = wanted(c, map)?;
+            let fly = c.rivals_fly(map, word(drone, "Drone manquant")?)?;
+            Ok((fly.into(), String::new()))
         })
     }
 }

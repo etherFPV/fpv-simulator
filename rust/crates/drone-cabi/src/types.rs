@@ -15,6 +15,15 @@ pub const DS_ERROR_STATE: i32 = 2;
 pub const DS_ERROR_FAILED: i32 = 3;
 /// Erreur interne : détruire la session.
 pub const DS_ERROR_INTERNAL: i32 = 4;
+/// Course refusée, une raison par code : le jeu la dit dans la langue du pilote.
+/// Trop de vent pour un adversaire.
+pub const DS_ERROR_RACE_WIND: i32 = 5;
+/// Carte ou drone que l'ordinateur ne sait pas voler.
+pub const DS_ERROR_RACE_CONTENT: i32 = 6;
+/// Météo ou monde que les adversaires ne connaissent pas.
+pub const DS_ERROR_RACE_WEATHER: i32 = 7;
+/// Programme des adversaires absent ou non lancé.
+pub const DS_ERROR_RACE_PROGRAM: i32 = 8;
 
 pub const DS_PHASE_STARTING: u32 = 0;
 pub const DS_PHASE_FLYING: u32 = 1;
@@ -167,6 +176,12 @@ pub const DS_RACE_FALSE_START: u64 = 1;
 pub const DS_RACE_PENALTY: u64 = 2;
 /// Adversaire absent, en panne ou tombé : la course continue sans lui.
 pub const DS_RACE_OUT: u64 = 3;
+/// `data[0]` de `DS_RACE_OUT`, pour dire la raison dans une autre langue que `text`.
+pub const DS_OUT_OTHER: u32 = 0;
+/// Tombé après un choc.
+pub const DS_OUT_CRASHED: u32 = 1;
+/// Absent au départ : pas prêt à temps, en panne ou refusé par la machine.
+pub const DS_OUT_NOT_READY: u32 = 2;
 /// Machine trop lente : plus d'une seconde perdue par cette place.
 pub const DS_RACE_LATE: u64 = 4;
 pub const DS_RACE_FINISHED: u64 = 5;
