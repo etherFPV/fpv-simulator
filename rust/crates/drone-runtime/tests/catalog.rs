@@ -311,6 +311,39 @@ fn a_drone_is_not_calibrated_unless_the_extension_says_so() {
     assert_eq!(c.version(), "1.0.0");
 }
 
+#[test]
+fn a_map_offers_its_looks_in_order() {
+    let offered = |looks: &str| {
+        let f = Folder::new("ambiances");
+        let path = format!("path = \"{MAP_PATH}\"");
+        f.edit("extension.toml", &path, &format!("{path}\n{looks}"));
+        f.open().map(|c| c.entries()[1].looks.clone())
+    };
+    let list = |looks: &str| offered(looks).unwrap();
+    assert_eq!(
+        list("looks = [\"overcast\", \"evening\"]"),
+        ["overcast", "evening"]
+    );
+    assert_eq!(
+        list("looks = [\"evening\", \"clear\"]"),
+        ["evening", "clear"]
+    );
+    assert!(list("").is_empty() && list("looks = []").is_empty());
+    for (looks, named) in [
+        ("[\"overcast\", \"storm\"]", "storm"),
+        ("[\"Clear\"]", "Clear"),
+        ("[\"evening\", \"clear\", \"evening\"]", "evening"),
+    ] {
+        let e = offered(&format!("looks = {looks}"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains(named) && e.contains("etherfpv.essai/essai"),
+            "{e}"
+        );
+    }
+}
+
 fn fifo(path: &Path) {
     let done = std::process::Command::new("mkfifo").arg(path).status();
     assert!(done.unwrap().success());
@@ -452,6 +485,13 @@ fn a_bad_manifest_is_refused_when_opened() {
         (
             "carte calée",
             edit("kind = \"map\"", "kind = \"map\"\ncalibrated = true"),
+        ),
+        (
+            "drone avec ambiance",
+            edit(
+                "path = \"data/drones/moyen\"",
+                "path = \"data/drones/moyen\"\nlooks = [\"clear\"]",
+            ),
         ),
         ("champ", edit("author", "category = \"drone\"\nauthor")),
         ("format", edit("drone-extension", "autre")),
