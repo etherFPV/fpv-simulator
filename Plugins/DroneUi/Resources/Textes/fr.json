@@ -72,6 +72,7 @@
 	"effet.meteo.vent": "Vent supposé {vent} m/s, rafales {rafale}",
 	"effet.meteo.brume": ", visibilité {distance} km",
 	"effet.meteo.air_dense": ", air plus dense de {pourcent} %",
+	"effet.meteo.batterie": ". Batterie froide non simulée",
 	"effet.meteo.air_leger": ", air moins dense de {pourcent} %",
 	"effet.meteo.non_calee": ". Turbulence non calée",
 	"effet.meteo.murs": ". Il suit les murs et les arbres",

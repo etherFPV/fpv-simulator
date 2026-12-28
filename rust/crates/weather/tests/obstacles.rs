@@ -433,6 +433,70 @@ fn two_close_buildings_shelter_without_adding_up() {
     }
 }
 
+/// Vent et turbulence devant, au-dessus, à côté et derrière un cube, vent oblique.
+#[test]
+fn golden_wind_around_a_wall() {
+    let map = cube(250.0, CELL_M);
+    let got = [
+        dvec3(-9.0, 1.0, 2.0),
+        dvec3(1.0, -1.0, 13.0),
+        dvec3(2.0, 9.0, 4.0),
+        dvec3(9.0, 2.0, 3.0),
+        dvec3(22.0, 6.0, 5.0),
+    ]
+    .map(|p| {
+        let (wind, gusts) = map.at(p).unwrap();
+        [wind.to_array(), gusts.to_array()]
+    });
+    let written = [
+        [
+            [
+                0.19638110316031443,
+                0.2255295436681121,
+                -0.011355147565190498,
+            ],
+            [1.5153831535879165, 1.7279198726210216, 2.3753665696804225],
+        ],
+        [
+            [1.034154770453166, 0.3819296923540023, 0.03037163787514635],
+            [1.0, 1.0, 1.0],
+        ],
+        [
+            [
+                0.8362986834656337,
+                0.27238377948056985,
+                0.010591102691146088,
+            ],
+            [1.0180367869880138, 1.0265914708368227, 1.056537932607522],
+        ],
+        [
+            [
+                -0.18592268087394012,
+                -0.08137408443784402,
+                0.012088015725785205,
+            ],
+            [2.761056127494607, 3.3427248231845956, 5.000247412376822],
+        ],
+        [
+            [
+                0.22793841988886399,
+                0.14290260023125134,
+                -0.051845923236459056,
+            ],
+            [1.8968602043172005, 2.2285605357095855, 3.2177819331244315],
+        ],
+    ];
+    let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
+    let pairs = got.as_flattened().as_flattened().iter();
+    assert!(
+        pairs
+            .zip(written.as_flattened().as_flattened())
+            .all(|(a, b)| same(*a, *b)),
+        "le vent autour des murs a changé : si c'est voulu, augmenter PHYSICS_VERSION \
+         (drone-core/src/lib.rs), puis écrire ici ces valeurs :\n{got:?}"
+    );
+}
+
 #[test]
 fn the_same_map_gives_the_same_wind() {
     assert!(cube(250.0, CELL_M) == cube(250.0, CELL_M));
