@@ -1,7 +1,8 @@
-//! Règles des modes de jeu : course, vol libre et leçons. Calcul pur, appelé après chaque pas de 1 ms :
+//! Règles des modes de jeu : course, vol libre, leçons et poursuite. Calcul pur, appelé après chaque pas de 1 ms :
 //! ni horloge, ni fichier, ni thread, ni allocation dans [`Game::step`]. Mètres, secondes, ENU ;
 //! temps de jeu en nanosecondes.
 mod attempt;
+mod chase;
 mod game;
 mod lead;
 mod lesson;
@@ -11,6 +12,7 @@ mod race;
 mod zone;
 
 pub use attempt::{LessonEvent, LessonView, Outcome};
+pub use chase::{BadChase, ChaseEnd, ChaseLevel, ChaseSetup, ChaseView, Spot};
 pub use game::{
     Body, Device, Events, Flight, Game, GameError, GameEvent, GameView, Pilot, Reasons, Request,
     Tick, Timed,
