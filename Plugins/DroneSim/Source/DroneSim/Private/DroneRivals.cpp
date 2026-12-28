@@ -18,6 +18,35 @@ FColor DroneSim::RivalColor(int32 Seat)
 	return Seat > 0 ? Colors[(Seat - 1) % UE_ARRAY_COUNT(Colors)] : FColor::White;
 }
 
+TArray<DroneSim::FRivalPart> DroneSim::RivalParts(double DiameterCm)
+{
+	// Proportions d'un 5 pouces courant [supposé] ; seul le diamètre vient du drone.
+	const double D = DiameterCm, Radius = 0.18 * D, Arm = D / 2 - Radius;
+	TArray<FRivalPart> Out;
+	for (int32 Rotor = 0; Rotor < 4; ++Rotor)
+	{
+		const FVector Hub = FRotator(0, 45 + 90 * Rotor, 0).Vector() * Arm, Top = Hub + FVector(0, 0, 0.08 * D);
+		Out.Add({ FVector::ZeroVector, Hub, 0.035 * D, 1 });
+		Out.Add({ Hub, Top, 0.075 * D, 1 });
+		constexpr int32 Sides = 12;
+		auto At = [&](int32 k) { return Top + FRotator(0, 360.0 * k / Sides, 0).Vector() * Radius; };
+		for (int32 i = 0; i < Sides; ++i)
+		{
+			Out.Add({ At(i), At(i + 1), 0.012 * D, 0 });
+		}
+	}
+	Out.Add({ FVector(-0.2 * D, 0, 0.03 * D), FVector(0.2 * D, 0, 0.03 * D), 0.12 * D, 0 });
+	Out.Add({ FVector(-0.13 * D, 0, 0.11 * D), FVector(0.1 * D, 0, 0.11 * D), 0.07 * D, 1 });
+	Out.Add({ FVector(0.2 * D, 0, 0.04 * D), FVector(0.25 * D, 0, 0.06 * D), 0.07 * D, 2 });
+	return Out;
+}
+
+FString DroneSim::NextStep(bool bGamepad, bool bEnglish)
+{
+	return bGamepad ? (bEnglish ? TEXT("Options button: Rematch or Leave the flight") : TEXT("Bouton Options : Revanche ou Quitter le vol"))
+					: (bEnglish ? TEXT("Esc key: Rematch or Leave the flight") : TEXT("Touche Échap : Revanche ou Quitter le vol"));
+}
+
 FString DroneSim::SeatName(int32 Seat, uint32 Level, bool bEnglish)
 {
 	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
@@ -133,16 +162,15 @@ ADroneRivals::ADroneRivals()
 
 void ADroneRivals::Add(TArray<FBatchedLine>& Out, int32 Seat, const FTransform& Place, double DiameterCm, const FVector& Eye, double CmPerPixel) const
 {
-	/** Plus épais que le fantôme : un adversaire est un vrai drone [supposé]. */
-	constexpr double Thicker = 2.5;
-	const TArray<FVector> Ends = DroneSim::GhostLines(DiameterCm);
 	const double Distance = FVector::Dist(Eye, Place.GetLocation());
-	const FLinearColor Shade = FLinearColor(DroneSim::RivalColor(Seat)).CopyWithNewOpacity(DroneSim::RivalOpacity(Distance));
-	const float Width = Thicker * DroneSim::GhostLineWidth(Distance, CmPerPixel);
-	for (int32 i = 0; i < Ends.Num(); i += 2)
+	const FLinearColor Shades[] = { FLinearColor(DroneSim::RivalColor(Seat)), FLinearColor(0.02f, 0.02f, 0.02f), FLinearColor::White };
+	for (const DroneSim::FRivalPart& Part : DroneSim::RivalParts(DiameterCm))
 	{
+		// De loin, chaque trait garde une largeur visible : le drone y devient une tache de sa couleur, donc sans ses parties sombres.
+		const double Least = DroneSim::GhostPixels * CmPerPixel * Distance;
+		const int32 Shade = Part.Shade == 1 && Least > Part.Wide ? 0 : Part.Shade;
 		// Durée nulle : reste jusqu'à l'image suivante. Caché par les murs, comme un vrai drone.
-		Out.Emplace(Place.TransformPosition(Ends[i]), Place.TransformPosition(Ends[i + 1]), Shade, 0.f, Width, SDPG_World);
+		Out.Emplace(Place.TransformPosition(Part.From), Place.TransformPosition(Part.To), Shades[Shade].CopyWithNewOpacity(DroneSim::RivalOpacity(Distance)), 0.f, FMath::Max(Part.Wide, Least), SDPG_World);
 	}
 }
 

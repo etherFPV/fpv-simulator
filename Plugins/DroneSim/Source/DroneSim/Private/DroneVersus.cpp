@@ -104,6 +104,17 @@ void ADronePawn::ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double 
 	}
 }
 
+void ADroneOsd::DrawNextStep(const UDroneSimSubsystem& Sim, float Y)
+{
+	// Sans les menus, ces boutons ne font rien ; l'essai du duel demande la ligne pour la montrer.
+	static const bool bAsked = DRONE_TEST_FLAG("DroneAideFin");
+	if ((Sim.IsMenu() || bAsked) && !Sim.IsPaused())
+	{
+		const DsRadioState& Radio = Sim.GetRadio();
+		Write(DroneSim::NextStep(Radio.connected && Radio.gamepad, Sim.GetFlightView().bEnglish), 0.5f, Y, FColor::White, 0.9f);
+	}
+}
+
 void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 {
 	const bool bEnglish = Sim.GetFlightView().bEnglish;
@@ -146,6 +157,10 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	}
 	// Remis à zéro pour la revanche.
 	bRaceLogged = bOver;
+	if (bOver)
+	{
+		DrawNextStep(Sim, Y + 0.02f);
+	}
 
 	// Sous le temps du tour fini, montré en même temps à l'arrivée.
 	Write(Sim.GetRaceNews(), 0.5f, 0.36f, FColor::Yellow);

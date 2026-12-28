@@ -138,6 +138,8 @@ private:
 	void DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race);
 	/** Dans DroneDuel.cpp. */
 	void DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel);
+	/** Fin d'un duel ou d'une course : comment rejouer ou partir. Dans DroneVersus.cpp. */
+	void DrawNextStep(const UDroneSimSubsystem& Sim, float Y);
 	/** Classement ou résultat final déjà écrit au journal. */
 	bool bRaceLogged = false;
 	/** Dernier record écrit au journal. */

@@ -11,6 +11,17 @@ namespace DroneSim
 /** À moins de 3 m, un adversaire laisse voir ce qu'il cache. */
 float RivalOpacity(double DistanceCm);
 FColor RivalColor(int32 Seat);
+/** Un morceau d'adversaire, en cm : un trait aussi large qu'il est épais. `Shade` : 0 couleur de la place, 1 sombre, 2 blanc. */
+struct FRivalPart
+{
+	FVector From, To;
+	double Wide;
+	int32 Shade;
+};
+/** Drone vu de tous les côtés : corps, batterie, caméra blanche à l'avant, bras, moteurs, hélices. Jamais plus large que `DiameterCm`. */
+TArray<FRivalPart> RivalParts(double DiameterCm);
+/** Fin de duel ou de course : le bouton du menu, puis ce qu'on y choisit. `bGamepad` : sinon, clavier. */
+FString NextStep(bool bGamepad, bool bEnglish);
 /** « Toi », ou le genre d'adversaire, son numéro et son niveau. */
 FString SeatName(int32 Seat, uint32 Level, bool bEnglish);
 /** Le niveau seul : « Ordinateur, moyen ». En duel, il n'y en a qu'un. */

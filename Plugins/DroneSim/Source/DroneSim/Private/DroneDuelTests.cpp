@@ -77,6 +77,11 @@ bool FDroneSimDuelTest::RunTest(const FString&)
 	TestEqual(TEXT("aucune phrase en double : donnée et subie ne se confondent pas"), All.Num(), 8 + 4 + 5);
 	TestTrue(TEXT("aucun titre pendant le duel"), DroneSim::DuelResult(DS_RESULT_NONE, false).IsEmpty());
 
+	const FVector Taken[] = { { 0.45, 0.57, 0.05 }, { 0.57, 0.63, 0.2 } };
+	TestEqual(TEXT("étiquette libre : à sa place"), DroneSim::ClearLabel(FVector2D(0.5, 0.4), Taken), 0.4, 1e-9);
+	TestEqual(TEXT("sous le viseur, puis sous la phrase"), DroneSim::ClearLabel(FVector2D(0.5, 0.5), Taken), 0.63, 1e-9);
+	TestEqual(TEXT("loin sur le côté : à sa place"), DroneSim::ClearLabel(FVector2D(0.8, 0.5), Taken), 0.5, 1e-9);
+
 	const FVector2D Middle(100, 100);
 	TestTrue(TEXT("devant : en haut"), DroneSim::OnCircle(Middle, 10, 0).Equals(FVector2D(100, 90), 1e-6));
 	TestTrue(TEXT("de la droite : à droite"), DroneSim::OnCircle(Middle, 10, UE_HALF_PI).Equals(FVector2D(110, 100), 1e-6));

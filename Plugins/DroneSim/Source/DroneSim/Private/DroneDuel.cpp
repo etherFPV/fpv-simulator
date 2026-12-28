@@ -114,6 +114,21 @@ FString DroneSim::DuelReturn(const DsDuel& Duel, bool bEnglish)
 	return Me.is_protected ? Said(TEXT("Protégé : ni tir ni touche"), TEXT("Protected: no shot, no hit")) : FString();
 }
 
+double DroneSim::ClearLabel(const FVector2D& At, TConstArrayView<FVector> Bands)
+{
+	/** Hauteur d'une étiquette, en part d'écran [supposé]. */
+	constexpr double Tall = 0.03;
+	double Y = At.Y;
+	for (const FVector& Band : Bands)
+	{
+		if (FMath::Abs(At.X - 0.5) < Band.Z && Y < Band.Y && Y + Tall > Band.X)
+		{
+			Y = Band.Y;
+		}
+	}
+	return Y;
+}
+
 FVector2D DroneSim::OnCircle(const FVector2D& Center, double Radius, double Bearing)
 {
 	return Center + Radius * FVector2D(FMath::Sin(Bearing), -FMath::Cos(Bearing));
@@ -169,6 +184,26 @@ void ADroneOsd::DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel)
 		}
 	};
 
+	const FVector2D Middle(Canvas->ClipX / 2, Canvas->ClipY / 2);
+	const double Aim = Duel.cone_in_image * Canvas->ClipX / 2, Gauge = Aim + 4 * Thick;
+	// Places prises au milieu de l'écran : nouvelle, viseur avec sa barre, consigne, réparation.
+	constexpr double Phrase = 0.2;
+	TArray<FVector> Bands;
+	const FString News = Sim.GetRaceNews(), Return = bOver || Sim.IsPaused() ? FString() : DroneSim::DuelReturn(Duel, bEnglish);
+	if (!News.IsEmpty())
+	{
+		Bands.Add(FVector(0.31, 0.365, Phrase));
+	}
+	Bands.Add(FVector(0.5 - (Gauge + 2 * Thick) / Canvas->ClipY, 0.5 + (Gauge + 10 * Thick) / Canvas->ClipY, Gauge / Canvas->ClipX + 0.03));
+	if (!Return.IsEmpty())
+	{
+		Bands.Add(FVector(0.57, 0.63, Phrase));
+	}
+	if (Me.repair > 0)
+	{
+		Bands.Add(FVector(0.645, 0.72, Phrase));
+	}
+
 	const APlayerController* Player = GetOwningPlayerController();
 	auto Seen = [&](const FVector& At, FVector& Out)
 	{
@@ -188,18 +223,20 @@ void ADroneOsd::DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel)
 			Line(Corner, Corner - FVector2D(0.5 * Half * Way.X, 0), DroneSim::RivalColor(1), Thick);
 			Line(Corner, Corner - FVector2D(0, 0.5 * Half * Way.Y), DroneSim::RivalColor(1), Thick);
 		}
-		Write(FString::Printf(TEXT("%.0f m"), FVector::Dist(Eye, Center) / 100), At.X / Canvas->ClipX, (At.Y + Half) / Canvas->ClipY + 0.005f, DroneSim::RivalColor(1), 0.6f);
+		const double Y = DroneSim::ClearLabel(FVector2D(At.X / Canvas->ClipX, (At.Y + Half) / Canvas->ClipY + 0.005), Bands);
+		Write(FString::Printf(TEXT("%.0f m"), FVector::Dist(Eye, Center) / 100), At.X / Canvas->ClipX, Y, DroneSim::RivalColor(1), 0.6f);
+		// Un stand s'écrit sous la distance, pas dessus.
+		Bands.Add(FVector(Y, Y + 0.035, FMath::Abs(At.X / Canvas->ClipX - 0.5) + 0.04));
+		Bands.Sort([](const FVector& A, const FVector& B) { return A.X < B.X; });
 	}
 	for (const DsStand& Stand : Duel.stands)
 	{
 		if (FVector At; !bOver && Seen(DroneSim::ToUnreal(Stand.center_m), At))
 		{
-			Write(FString(Said(TEXT("Stand"), TEXT("Repair pad"))) + (Stand.rest_ns ? TEXT("  ") + DroneSim::DuelClock(Stand.rest_ns) : FString()), At.X / Canvas->ClipX, At.Y / Canvas->ClipY, Stand.rest_ns ? FColor(170, 170, 170) : FColor::Cyan, 0.55f);
+			Write(FString(Said(TEXT("Stand"), TEXT("Repair pad"))) + (Stand.rest_ns ? TEXT("  ") + DroneSim::DuelClock(Stand.rest_ns) : FString()), At.X / Canvas->ClipX, DroneSim::ClearLabel(FVector2D(At.X, At.Y) / FVector2D(Canvas->ClipX, Canvas->ClipY), Bands), Stand.rest_ns ? FColor(170, 170, 170) : FColor::Cyan, 0.55f);
 		}
 	}
 
-	const FVector2D Middle(Canvas->ClipX / 2, Canvas->ClipY / 2);
-	const double Aim = Duel.cone_in_image * Canvas->ClipX / 2, Gauge = Aim + 4 * Thick;
 	if (!bOver)
 	{
 		const EDroneAim State = DroneSim::AimOf(Duel);
@@ -257,13 +294,10 @@ void ADroneOsd::DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel)
 	}
 	// Remis à zéro pour la revanche.
 	bRaceLogged = bOver;
-	Write(Sim.GetRaceNews(), 0.5f, 0.32f, Sim.IsBeaming(1) ? FColor::Green : Me.shot && !bOver ? FColor::Red : FColor::Yellow);
+	Write(News, 0.5f, 0.32f, Sim.IsBeaming(1) ? FColor::Green : Me.shot && !bOver ? FColor::Red : FColor::Yellow);
 	if (bOver)
 	{
-		if (Sim.IsMenu() && !Sim.IsPaused())
-		{
-			Write(Said(TEXT("Revanche : menu, Options ou Échap"), TEXT("Rematch: menu, Options or Esc")), 0.5f, 0.64f, FColor::White, 0.7f);
-		}
+		DrawNextStep(Sim, 0.66f);
 		return;
 	}
 	Write(FString::Printf(TEXT("%s   %u %s"), *DroneSim::DuelClock(Duel.left_ns), Duel.touches, Said(TEXT("points pour gagner"), TEXT("points to win"))), 0.5f, 0.15f, FColor::White, 0.7f);
@@ -289,8 +323,5 @@ void ADroneOsd::DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel)
 		Write(Said(TEXT("Réparation : reste posé"), TEXT("Repairing: stay on the pad")), 0.5f, 0.655f, FColor::Cyan, 0.8f);
 		Line(From, From + FVector2D(0.2 * Canvas->ClipX * Me.repair, 0), FColor::Cyan, 2 * Thick);
 	}
-	if (!Sim.IsPaused())
-	{
-		Write(DroneSim::DuelReturn(Duel, bEnglish), 0.5f, 0.58f, FColor::Yellow, 0.9f);
-	}
+	Write(Return, 0.5f, 0.58f, FColor::Yellow, 0.9f);
 }

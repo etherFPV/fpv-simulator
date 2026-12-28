@@ -30,6 +30,8 @@ FString DuelNews(const DsEvent& Event, bool bEnglish);
 FString DuelResult(uint32 Result, bool bEnglish);
 /** Ce que le joueur doit faire ou attendre pour revenir en jeu, ou vide. */
 FString DuelReturn(const DsDuel& Duel, bool bEnglish);
+/** Hauteur, en part d'écran, où une étiquette centrée en `At` ne touche aucune place prise. `Bands`, de haut en bas : haut, bas, demi-largeur autour du milieu. */
+double ClearLabel(const FVector2D& At, TConstArrayView<FVector> Bands);
 /** Bout d'une flèche au bord d'un cercle, vers l'angle donné par le simulateur : 0 en haut, positif à droite. */
 FVector2D OnCircle(const FVector2D& Center, double Radius, double Bearing);
 }
