@@ -140,8 +140,6 @@ pub struct Ready {
 const MAX_CACHE: u64 = 20 * 1024 * 1024 * 1024;
 /// Calculs lourds en même temps, tous programmes confondus.
 const HEAVY: usize = 2;
-/// Taille du journal des appels avant d'en ouvrir un autre ; un seul ancien est gardé.
-const MAX_CALLS: u64 = 10 * 1024 * 1024;
 const HEAVY_WAIT: Duration = Duration::from_secs(60);
 
 pub struct Workspace {
@@ -265,24 +263,6 @@ impl Workspace {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-    }
-
-    /// Note un appel d'agent. Un journal impossible à écrire ne bloque pas l'appel.
-    pub fn note_call(&self, call: &serde_json::Value) {
-        // Le dossier a pu être remplacé par un lien depuis l'ouverture.
-        let Ok(maps) = own_folder(self.maps.clone()) else {
-            return;
-        };
-        let path = maps.join(".appels.jsonl");
-        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        let line = serde_json::json!({ "unix_s": now.map_or(0, |d| d.as_secs()), "call": call });
-        let _ = appending(&path).and_then(|mut f| {
-            f.write_all(format!("{line}\n").as_bytes())?;
-            if f.metadata()?.len() > MAX_CALLS {
-                fs::rename(&path, maps.join(".appels-avant.jsonl"))?;
-            }
-            Ok(())
-        });
     }
 
     /// Dernière révision de chaque carte, ou ce qui empêche de la lire.

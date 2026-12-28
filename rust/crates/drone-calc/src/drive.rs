@@ -72,13 +72,19 @@ pub(crate) fn param(p: &Part, name: &str) -> Result<Quantity, CalcError> {
 
 /// Équilibre au point fixe, sans vitesse d'avance.
 pub fn settle(m: &Motor, p: &Prop, air: &Air, cmd: f64, vb: f64) -> Settled {
+    settle_at(m, p, air, cmd, vb, 0.0)
+}
+
+/// Équilibre d'une hélice qui avance à `axial` m/s selon son axe.
+pub(crate) fn settle_at(m: &Motor, p: &Prop, air: &Air, cmd: f64, vb: f64, axial: f64) -> Settled {
+    let moving = [0.0, 0.0, axial];
     let k = 1.0 / m.kv_rad_s_v;
     // Au-delà, même un moteur sans hélice freine.
     let (mut lo, mut hi) = (0.0, vb * m.kv_rad_s_v);
     for _ in 0..60 {
         let w = 0.5 * (lo + hi);
         let torque = k * (esc_current(m, cmd, vb, w) - m.i0_a);
-        if torque > loads(p, air, w, [0.0; 3]).torque {
+        if torque > loads(p, air, w, moving).torque {
             lo = w;
         } else {
             hi = w;
@@ -89,7 +95,7 @@ pub fn settle(m: &Motor, p: &Prop, air: &Air, cmd: f64, vb: f64) -> Settled {
         omega: lo,
         current,
         bus_a: (lo * k + m.r_eff_ohm * current) * current / vb,
-        thrust_n: loads(p, air, lo, [0.0; 3]).thrust,
+        thrust_n: loads(p, air, lo, moving).thrust,
     }
 }
 

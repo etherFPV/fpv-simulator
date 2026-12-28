@@ -47,7 +47,7 @@ public:
 	virtual bool HasRivals() const override;
 	virtual FString GetSettingsFolder() const override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
-	virtual void Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost) override;
+	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override;
 	virtual void Leave() override;
 	virtual EDroneFlightStep Advance() override;
 	virtual const FString& GetFailure() const override { return Failure; }
@@ -90,7 +90,11 @@ public:
 	/** Dernière nouvelle de la course, vide après quelques secondes. */
 	FString GetRaceNews() const;
 	/** Couleur du fantôme de ce vol ; vide : ne pas le montrer. */
-	const TOptional<FColor>& GetGhost() const { return Wanted.Ghost; }
+	const TOptional<FColor>& GetGhost() const { return Wanted.View.Ghost; }
+	/** Style et ambiance : du menu, ou des options d'essai -DroneAmbiance= et -DroneManga. */
+	FDroneFlightView GetFlightView() const;
+	/** Ambiance vraiment montrée, à noter avec un record : une météo peut avoir imposé le ciel. */
+	void SetShownLook(const TCHAR* Id) { ShownLook = *Id ? Id : TEXT("clear"); }
 	FDroneLap& GetLap() { return Lap; }
 	/** Retours au départ depuis le début du vol. */
 	int32 GetRespawns() const { return Respawns; }
@@ -194,6 +198,7 @@ private:
 	double NextOwnerRequest = 0;
 	FString MapNotice;
 	FString WeatherText;
+	FString ShownLook = TEXT("clear");
 	/** Le vent est turbulent : cette turbulence n'est pas calée. */
 	bool bTurbulent = false;
 	FVector Wind = FVector::ZeroVector;
@@ -214,8 +219,7 @@ private:
 	struct FWanted
 	{
 		FDroneFlightChoice Choice;
-		/** Sans menu : la couleur du thème de nuit. */
-		TOptional<FColor> Ghost = FColor(0xff, 0x4f, 0xb0);
+		FDroneFlightView View;
 		FDroneReadMap Read;
 	} Wanted;
 	TFuture<FDroneReadMap> Reading;

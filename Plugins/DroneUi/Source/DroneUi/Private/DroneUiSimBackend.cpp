@@ -45,6 +45,7 @@ void FDroneUiSimBackend::ReadContents()
 			FDroneUiMap& Map = SimMaps.AddDefaulted_GetRef();
 			Fill(Map);
 			Map.bValidated = One.bValidated;
+			Map.Looks = One.Looks;
 		}
 		else if (One.Kind == TEXT("drone"))
 		{
@@ -60,6 +61,7 @@ void FDroneUiSimBackend::ReadContents()
 			Weather.Gust = One.Gust;
 			Weather.Visibility = One.Visibility;
 			Weather.Density = One.Density;
+			Weather.bOwnSky = One.bOwnSky;
 		}
 		else if (One.Kind == TEXT("mode") && One.Id == TimeTrialId)
 		{
@@ -122,14 +124,15 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	return Out;
 }
 
-void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs)
+void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
 {
-	Sim.Fly(ForSim(Prefs.Choice), Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight).Active : TOptional<FColor>());
+	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight).Active : TOptional<FColor>(), Look, Prefs.bManga });
 }
 
 void FDroneUiSimBackend::EndFlight()
 {
 	Owner = EOwner::Menu;
+	bStarting = false;
 	Sim.Leave();
 }
 
@@ -143,7 +146,9 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 {
 	using EKind = FDroneUiFlightEvent::EKind;
 	auto Loading = [](const TCHAR* Key) { return FDroneUiFlightEvent{ EKind::Loading, -1, { Key, {} } }; };
-	switch (Sim.Advance())
+	const EDroneFlightStep Step = Sim.Advance();
+	bStarting = Step == EDroneFlightStep::Starting;
+	switch (Step)
 	{
 	case EDroneFlightStep::Reading:
 		return Loading(TEXT("chargement.carte"));
@@ -182,6 +187,8 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 
 void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 {
+	// Rien à voir derrière les menus, sauf le vol en pause.
+	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu && !bStarting;
 	APlayerController* Player = FirstPlayer();
 	if (!Player || (Given == Owner && GivenTo == Player))
 	{
@@ -200,6 +207,4 @@ void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 		Player->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Ui));
 	}
 	Player->bShowMouseCursor = Owner != EOwner::Flight;
-	// Rien à voir derrière les menus, sauf le vol en pause.
-	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu;
 }

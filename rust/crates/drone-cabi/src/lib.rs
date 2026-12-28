@@ -224,6 +224,10 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
+    /// sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
+    pub note_view:
+        unsafe extern "C" fn(s: *mut DsSession, style: *const c_char, look: *const c_char) -> i32,
     /// Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
     /// avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
     /// carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
@@ -284,6 +288,7 @@ static API: DsApi = DsApi {
     unranked_reasons,
     open_profile,
     records_get,
+    note_view,
     add_opponent,
     get_race,
 };
@@ -449,6 +454,22 @@ unsafe extern "C" fn open_profile(
     unsafe {
         with(s, 0, |s| {
             s.open_profile(profiles(root)?, word(id, "Profil manquant")?)
+        })
+    }
+}
+
+unsafe extern "C" fn note_view(
+    s: *mut DsSession,
+    style: *const c_char,
+    look: *const c_char,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            s.note_view([
+                word(style, "Style manquant")?,
+                word(look, "Ambiance manquante")?,
+            ])
         })
     }
 }

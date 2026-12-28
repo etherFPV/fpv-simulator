@@ -74,8 +74,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 3 lignes à deux valeurs.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 6 : 0));
+			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 3 lignes à deux valeurs.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 6 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;
@@ -205,7 +205,7 @@ bool FDroneUiFlightTest::RunTest(const FString&)
 	TestTrue(TEXT("dégâts choisis : le mode n'y touche plus"), M.Choice().Mode == EDroneUiMode::Free && M.Choice().Damage == EDroneUiDamage::Off);
 
 	Fake->bTooHeavy = true;
-	Play({ Down, Down, Accept });
+	Play({ Down, Down, Down, Accept });
 	TestTrue(TEXT("refus"), !M.IsLoading() && Fake->Flights == 0 && M.Verdict().Detail.Contains(TEXT("hélices")));
 	Fake->bTooHeavy = false;
 	Play({ Accept });
@@ -441,7 +441,7 @@ bool FDroneUiWeatherTest::RunTest(const FString&)
 	TestTrue(TEXT("mention à l'accueil"), M.Subtitle().Contains(TEXT("Brise (turbulence non calée)")));
 	FDroneUiPrefs Read;
 	TestTrue(TEXT("gardé par identifiant"), Read.Read(Kept.Write()) && Read.Choice.Weather == TEXT("etherfpv.demo/Brise"));
-	Play({ Accept, Down, Down, Down, Accept });
+	Play({ Accept, Down, Down, Down, Down, Accept });
 	TestEqual(TEXT("la météo choisie vole"), Fake->Flown.Weather, FString(TEXT("etherfpv.demo/Brise")));
 	Play({ Back });
 	Fake->Flights = 0;
@@ -489,7 +489,7 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 		Fake->bAskPause = true;
 		M.Tick(0);
 	};
-	Play({ Accept, Down, Down, Down, Down, Down, Down, Accept });
+	Play({ Accept, Down, Down, Down, Down, Down, Down, Down, Accept });
 	Wait();
 	TestTrue(TEXT("en vol"), M.Screen() == EDroneUiScreen::Flight && !M.IsLoading());
 	Play({ Down, Accept, Back });
@@ -605,7 +605,7 @@ struct FFakeFlight : IDroneSimFlight
 {
 	TArray<FDroneContent> Contents;
 	FString None, FlownMode;
-	TOptional<FColor> FlownGhost;
+	FDroneFlightView Flown;
 	/** Ce qui a été demandé en dernier, et la réponse ; vide : encore en lecture. */
 	FDroneFlightChoice Asked;
 	TOptional<FDroneRecords> Found = FDroneRecords();
@@ -631,10 +631,10 @@ struct FFakeFlight : IDroneSimFlight
 		Asked = Choice;
 		return Found.GetPtrOrNull();
 	}
-	virtual void Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost) override
+	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override
 	{
 		FlownMode = Choice.Mode;
-		FlownGhost = Ghost;
+		Flown = View;
 	}
 	virtual void Leave() override {}
 	virtual EDroneFlightStep Advance() override { return EDroneFlightStep::Reading; }
@@ -676,7 +676,7 @@ bool FDroneUiModesTest::RunTest(const FString&)
 		TestTrue(Who + TEXT("raison des dégâts"), M.Verdict().Name == TEXT("Non classé") && M.Verdict().Detail.Contains(TEXT("dégâts")));
 		Play({ Up, Right });
 		TestTrue(Who + TEXT("vol libre"), M.Verdict().Name == TEXT("Vol libre") && M.Verdict().Detail == TEXT("Ni note, ni chronomètre."));
-		Play({ Down, Down, Accept });
+		Play({ Down, Down, Down, Accept });
 		TestTrue(Who + TEXT("le vol part"), M.IsLoading());
 	}
 	FDroneUiModel Menu(Real, DroneUiLoadTexts(TEXT("fr")));
@@ -685,18 +685,66 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	TestTrue(TEXT("faux : mode demandé"), Fake->Flown.Mode == EDroneUiMode::Free);
 	TestEqual(TEXT("liaison : mode demandé"), Flight.FlownMode, FString(TEXT("etherfpv.base/vol-libre")));
 	FDroneUiPrefs Race;
-	Real->StartFlight(Race);
+	Real->StartFlight(Race, TEXT("evening"));
 	TestEqual(TEXT("liaison : contre-la-montre"), Flight.FlownMode, FString(TEXT("etherfpv.base/contre-la-montre")));
-	const TOptional<FColor> Night = Flight.FlownGhost;
+	const TOptional<FColor> Night = Flight.Flown.Ghost;
 	Race.bNight = false;
-	Real->StartFlight(Race);
-	TestTrue(TEXT("liaison : fantôme de la couleur du thème"), Night && Flight.FlownGhost && *Night != *Flight.FlownGhost);
+	Real->StartFlight(Race, TEXT("evening"));
+	TestTrue(TEXT("liaison : fantôme de la couleur du thème"), Night && Flight.Flown.Ghost && *Night != *Flight.Flown.Ghost);
 	Race.bGhost = false;
-	Real->StartFlight(Race);
-	TestFalse(TEXT("liaison : fantôme masqué"), Flight.FlownGhost.IsSet());
+	Real->StartFlight(Race, TEXT("evening"));
+	TestFalse(TEXT("liaison : fantôme masqué"), Flight.Flown.Ghost.IsSet());
+	TestTrue(TEXT("liaison : ambiance, style réaliste par défaut"), Flight.Flown.Look == TEXT("evening") && !Flight.Flown.bManga);
+	Race.bManga = true;
+	Real->StartFlight(Race, TEXT("clear"));
+	TestTrue(TEXT("liaison : manga"), Flight.Flown.Look == TEXT("clear") && Flight.Flown.bManga);
 	// Jeu sans ce mode : le vol libre reste seul.
 	Flight.Contents.RemoveAt(4);
 	TestFalse(TEXT("mode absent du catalogue"), FDroneUiSimBackend(Flight).HasTimeTrial());
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiLookTest, "DroneUi.Ambiance")
+
+/** Ambiance gardée par carte ; une météo qui a son ciel l'impose, sans effacer le choix. */
+bool FDroneUiLookTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	constexpr int32 Look = (int32)EDroneUiRow::Look;
+	FFakeFlight Flight;
+	FDroneContent Second = Flight.Contents[0];
+	Second.Id = TEXT("etherfpv.base/bando");
+	Second.Looks = { TEXT("overcast"), TEXT("evening"), TEXT("aurore") };
+	Flight.Contents.Insert(Second, 1);
+	FDroneUiPrefs Kept;
+	auto Open = [&](FDroneUiPrefs Prefs)
+	{
+		TSharedRef<FDroneUiModel> M = MakeShared<FDroneUiModel>(MakeShared<FDroneUiSimBackend>(Flight), DroneUiLoadTexts(TEXT("fr")), Prefs);
+		M->OnPrefs = [&](const FDroneUiPrefs& Now) { Kept = Now; return true; };
+		M->Do(Accept, EDroneUiInput::Keyboard);
+		return M;
+	};
+	TSharedRef<FDroneUiModel> M = Open({});
+	TestTrue(TEXT("carte sans ambiance : clair, sans choix"), M->Rows()[Look].Value == TEXT("Clair") && M->Rows()[Look].Count.IsEmpty() && M->Look() == TEXT("clear"));
+	FDroneUiPrefs Bando;
+	Bando.Choice.Map = Second.Id;
+	M = Open(Bando);
+	TestTrue(TEXT("la première par défaut, l'inconnue pas proposée"), M->Rows()[Look].Value == TEXT("Couvert") && M->Rows()[Look].Count == TEXT("1 sur 2"));
+	M->Hover(Look);
+	M->Do(Right, EDroneUiInput::Keyboard);
+	TestEqual(TEXT("soir choisi"), M->Look(), FString(TEXT("evening")));
+	FDroneUiPrefs Read;
+	TestTrue(TEXT("gardé dans le fichier"), Read.Read(Kept.Write()) && Read == Kept && Open(Read)->Look() == TEXT("evening"));
+	for (FDroneContent& One : Flight.Contents)
+	{
+		One.bOwnSky = One.Kind == TEXT("weather");
+	}
+	M = Open(Read);
+	M->Hover(Look);
+	TestTrue(TEXT("ciel de la météo : clair, dit"), M->Look() == TEXT("clear") && M->Rows()[Look].Count.IsEmpty() && M->Effect() == TEXT("Ciel imposé par la météo"));
+	M->Do(Right, EDroneUiInput::Keyboard);
+	TestEqual(TEXT("le choix du pilote reste"), M->Prefs().Looks.FindRef(Second.Id), FString(TEXT("evening")));
+	TestTrue(TEXT("style inconnu : réaliste, sans erreur"), Read.Read(TEXT("style = \"aquarelle\"")) && !Read.bManga && Read.Read(TEXT("style = \"manga\"")) && Read.bManga);
 	return true;
 }
 

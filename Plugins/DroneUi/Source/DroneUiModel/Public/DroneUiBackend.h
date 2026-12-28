@@ -4,7 +4,7 @@
 #include "CoreMinimal.h"
 
 /** Lignes d'« Avant le vol », dans l'ordre de l'écran. */
-enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Go };
+enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Look, Go };
 constexpr int32 DroneUiChoiceRows = (int32)EDroneUiRow::Go;
 
 /** AtFlight : rien ne dit encore quel appareil est branché, le vol le cherchera ; à défaut, le clavier. */
@@ -58,6 +58,8 @@ struct FDroneUiMap : FDroneUiContent
 	double LapLength = 0;
 	/** Tours d'un contre-la-montre. */
 	int32 Laps = 3;
+	/** Ambiances proposées, « clear », « overcast » ou « evening » ; la première par défaut. Vide : clair seulement. */
+	TArray<FString> Looks;
 	/** Bâtiment : base et hauteur, vide s'il n'y en a pas. */
 	FBox Building{ ForceInit };
 
@@ -81,6 +83,8 @@ struct FDroneUiWeather : FDroneUiContent
 	double Visibility = 20000;
 	/** Densité de l'air, en kg/m³. */
 	double Density = 1.225;
+	/** Elle écrit son soleil ou ses nuages : le ciel n'est plus au choix. */
+	bool bOwnSky = false;
 
 	bool IsCalm() const { return Gust <= 0; }
 };
@@ -157,8 +161,8 @@ public:
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
 
-	/** Choix du pilote, et ce que le vol prend de ses réglages : fantôme et sa couleur. */
-	virtual void StartFlight(const FDroneUiPrefs& Prefs) = 0;
+	/** Choix du pilote, et ce que le vol prend de ses réglages : fantôme et sa couleur, style de l'image. `Look` : ambiance. */
+	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) = 0;
 	/** Annule la demande, ou quitte le vol. */
 	virtual void EndFlight() = 0;
 	virtual void SetPaused(bool bPaused) = 0;
