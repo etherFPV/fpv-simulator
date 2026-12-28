@@ -1,3 +1,5 @@
 # Dossiers personnels des développeurs d'autres programmes, acceptés par scripts/controler-paquet.sh.
 # fichier du paquet|SHA-256 de « /home/… »|raison. L'empreinte évite de publier ces noms ; un autre
 # fichier ou un autre dossier reste refusé.
+DroneSimul/Binaries/Linux/DroneSimul-Linux-Shipping|1cff84202850a9cc9e576c89c868cf8679f9dd19aa8c603216e3232f9e102838|OpenEXR compilé par Epic ; déjà dans UnrealGame-Linux-Shipping
+DroneSimul/Binaries/Linux/DroneSimul-Linux-Shipping|21d8957b6f69658a5c31a077a80d1a8276d56cd3ab989e99f3198155d52ce5d2|MikkTSpace compilé par Epic ; déjà dans UnrealGame-Linux-Shipping
