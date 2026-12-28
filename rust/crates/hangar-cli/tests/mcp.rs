@@ -181,8 +181,9 @@ fn edit(base: u32, changes: Value) -> Value {
     json!({ "drone_id": "a", "base_rev": base, "changes": changes, "reason": "x" })
 }
 
+/// Au-dessus de la charge embarquée, qu'elle traverserait.
 fn forward(x: f64) -> Value {
-    json!([{ "slot": "battery", "pos_m": [x, 0, 0.036] }])
+    json!([{ "slot": "battery", "pos_m": [x, 0, 0.1] }])
 }
 
 fn wait(what: &str, mut done: impl FnMut() -> bool) {

@@ -1,17 +1,19 @@
 //! Drones composés de cette machine, et leur rapport.
 use crate::Refusal;
-use crate::built::{Built, Validation, own, same_files};
+use crate::built::{Built, FAILURE, FailedFlight, PROOF, Validation, own, same_files};
 use crate::catalog::{Catalog, model};
 use crate::flight::{Files, Flight, flight};
 use doc_store::{Note, Store};
-use drone_calc::{mass, misc, part_mass};
+use drone_calc::{mass, misc, part_mass, seat};
+use drone_params::DroneParams;
 use drone_spec::{Assembly, PartId, Placed, Quantity, Sheet, Src, check_id};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::Duration;
 
 /// Code de `drone-headless` quand le système refuse un réseau à part.
 const NO_NETWORK: i32 = 4;
@@ -38,6 +40,25 @@ fn follow(command: &mut Command) {
             }
             Ok(())
         });
+    }
+}
+
+/// Attend la fin d'un vol, ou le tue : Betaflight meurt avec lui.
+fn finish(
+    child: &mut Child,
+    stop: &dyn Fn() -> bool,
+    stopped: &mut bool,
+) -> io::Result<ExitStatus> {
+    loop {
+        *stopped |= stop();
+        if *stopped {
+            child.kill()?;
+            return child.wait();
+        }
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -74,6 +95,48 @@ pub struct Validated {
     /// Déroulé des deux parties.
     pub lines: Vec<String>,
     pub reasons: Vec<String>,
+    /// Batterie pleine, puis faible : parties qui ont volé et raté.
+    pub failed: [bool; 2],
+}
+
+/// Départ d'un montage.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Base {
+    /// Modèle du programme : le garder en fait une copie.
+    Model(&'static str),
+    /// Drone de cette machine, à cette révision.
+    Drone(String, u32),
+}
+
+/// Dernier vol automatique d'un montage exact.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Check {
+    Never,
+    Flown,
+    /// Batterie pleine, puis faible.
+    Failed([bool; 2]),
+}
+
+/// Drone produit, prêt à voler dans le jeu.
+#[derive(Debug)]
+pub struct Playable {
+    pub physics: String,
+    pub settings: String,
+    pub check: Check,
+}
+
+/// Ce que `report.json` dit de son montage.
+#[derive(Deserialize)]
+struct Recorded {
+    rev: u32,
+    sheet_blake3: String,
+    flight: RecordedFlight,
+}
+
+#[derive(Deserialize)]
+struct RecordedFlight {
+    params_blake3: String,
+    settings_blake3: String,
 }
 
 /// Version prête à publier.
@@ -156,6 +219,50 @@ fn is_version(text: &str) -> bool {
     text.split('.').count() == 3 && text.split('.').all(number)
 }
 
+/// Applique tous les changements, ou aucun.
+fn changed(mut sheet: Sheet, changes: &[Change], catalog: &Catalog) -> Result<Sheet, Refusal> {
+    for (k, change) in changes.iter().enumerate() {
+        let bad = |message: String| Refusal::coded("INVALID_OP", &format!("changes[{k}]"), message);
+        let slot = &change.slot;
+        let part = change.part.as_deref();
+        let part = part.map(|p| PartId::new(p).map_err(|e| bad(format!("{slot} : « {p} » : {e}"))));
+        let part = part.transpose()?;
+        let group = format!("{slot}.");
+        let here = |p: &&mut Placed| p.slot == *slot || p.slot.starts_with(&group);
+        let mut found: Vec<_> = sheet.placed.iter_mut().filter(here).collect();
+        let moved = change.pos_m.is_some() || change.rot_deg.is_some();
+        match found.len() {
+            0 => return Err(bad(format!("emplacement « {slot} » absent"))),
+            n if n > 1 && moved => {
+                return Err(bad(format!(
+                    "« {slot} » : une position vaut pour un seul emplacement"
+                )));
+            }
+            _ if part.is_none() && !moved => {
+                return Err(bad(format!("« {slot} » : rien à changer")));
+            }
+            _ => {}
+        }
+        for p in &mut found {
+            if let Some(new) = &part {
+                // Une pièce inconnue est refusée plus loin, avec sa raison.
+                match catalog.find(&p.part).zip(catalog.find(new)) {
+                    Some((old, new)) => seat(p, &old, &new),
+                    None => p.part = new.clone(),
+                }
+            }
+            p.pos_m = change.pos_m.unwrap_or(p.pos_m);
+            p.rot_deg = change.rot_deg.unwrap_or(p.rot_deg);
+        }
+    }
+    // Relue comme depuis le disque : mêmes bornes.
+    Ok(Sheet::from_json(&sheet.to_json())?)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub struct Workspace {
     root: PathBuf,
     pub catalog: Catalog,
@@ -228,9 +335,139 @@ impl Workspace {
     }
 
     pub fn create(&self, id: &str, from: &str, why: &str) -> Result<u32, Refusal> {
+        self.add(id, &self.model(from)?, why)
+    }
+
+    fn model(&self, from: &str) -> Result<Sheet, Refusal> {
         let mut sheet = model(from)?;
         sheet.misc = misc(&self.assemble(sheet.clone())?)?;
-        self.add(id, &sheet, why)
+        Ok(sheet)
+    }
+
+    /// Identifiant et fiche à garder, avec ces changements. Rien n'est écrit. Un modèle devient
+    /// déjà sa copie : le nom compte dans l'empreinte, donc dans le tirage des fourchettes.
+    fn draft(&self, base: &Base, changes: &[Change]) -> Result<(String, Sheet), Refusal> {
+        let (id, sheet) = match base {
+            Base::Model(name) => {
+                let mut sheet = self.model(name)?;
+                let taken = self.drones.list()?;
+                let free = (2..).map(|n| (n, format!("{name}-{n}")));
+                let mut free = free.filter(|(_, id)| !taken.contains(id));
+                let (n, id) = free.next().expect("il y a moins de drones que de nombres");
+                sheet.name = format!("{} {n}", sheet.name);
+                (id, sheet)
+            }
+            Base::Drone(id, rev) => {
+                self.is_head(id, *rev)?;
+                (id.clone(), self.sheet(id, *rev)?)
+            }
+        };
+        Ok((id, changed(sheet, changes, &self.catalog)?))
+    }
+
+    /// Refuse un drone changé depuis cette révision.
+    pub fn is_current(&self, base: &Base) -> Result<(), Refusal> {
+        match base {
+            Base::Model(_) => Ok(()),
+            Base::Drone(id, rev) => self.is_head(id, *rev),
+        }
+    }
+
+    /// Rapport d'un montage, sans rien écrire.
+    pub fn preview(&self, base: &Base, changes: &[Change]) -> Result<Report, Refusal> {
+        let (id, sheet) = self.draft(base, changes)?;
+        self.report_of(&id, 0, sheet)
+    }
+
+    /// Écrit un montage en une révision, puis ses fichiers du jeu. Impossible : rien n'est écrit.
+    /// Rend l'identifiant, nouveau si le départ est un modèle.
+    pub fn keep(&self, base: &Base, changes: &[Change], why: &str) -> Result<String, Refusal> {
+        let (id, sheet) = self.draft(base, changes)?;
+        let report = self.report_of(&id, 0, sheet.clone())?;
+        if let Some(why) = report.refusal() {
+            return Err(Refusal::coded("CHECK_FAILED", "", why));
+        }
+        match base {
+            Base::Model(_) => drop(self.add(&id, &sheet, why)?),
+            // Même montage : seuls ses fichiers sont peut-être à refaire.
+            Base::Drone(_, rev) if sheet != self.sheet(&id, *rev)? => {
+                self.commit(&id, *rev, &sheet, why)?;
+            }
+            Base::Drone(..) => {}
+        }
+        self.build(&id)?;
+        Ok(id)
+    }
+
+    fn commit(&self, id: &str, base: u32, sheet: &Sheet, why: &str) -> Result<u32, Refusal> {
+        check_why(why)?;
+        if base >= MAX_REVISIONS {
+            let message = format!("déjà {MAX_REVISIONS} révisions : copier ce drone");
+            return Err(Refusal::coded("LIMIT_EXCEEDED", "", message));
+        }
+        Ok(self.drones.commit(id, base, &sheet.to_json(), why)?)
+    }
+
+    /// Fichiers du jeu, seulement s'ils viennent de la dernière révision et des pièces
+    /// d'aujourd'hui. Les raisons sont courtes, sans chemin : le jeu les montre.
+    pub fn playable(&self, id: &str) -> Result<Playable, Refusal> {
+        let refused = |code, message: &str| Refusal::coded(code, "", message);
+        let damaged = || {
+            refused(
+                "DAMAGED",
+                "fichiers abîmés : à garder de nouveau dans l'atelier",
+            )
+        };
+        let current = self.head(id).and_then(|rev| {
+            let a = self.assemble(self.sheet(id, rev)?)?;
+            Ok((rev, hex(&a.hash())))
+        });
+        let current =
+            current.map_err(|_| refused("UNREADABLE", "fiche ou pièce absente ou illisible"))?;
+        let read = |name| self.built.read(id, name);
+        let recorded = match read("report.json") {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(refused("NOT_BUILT", "jamais gardé dans l'atelier"));
+            }
+            report => report.map_err(|_| damaged())?,
+        };
+        let recorded: Recorded = serde_json::from_slice(&recorded).map_err(|_| damaged())?;
+        if (recorded.rev, recorded.sheet_blake3) != current {
+            let message = "changé depuis : à garder de nouveau dans l'atelier";
+            return Err(refused("OUTDATED", message));
+        }
+        let text = |name| read(name).ok().and_then(|b| String::from_utf8(b).ok());
+        let (physics, settings) = text("physics.toml")
+            .zip(text("betaflight.txt"))
+            .ok_or_else(damaged)?;
+        let build = Validation {
+            schema: 1,
+            sheet_blake3: current.1,
+            params_blake3: recorded.flight.params_blake3,
+            settings_blake3: recorded.flight.settings_blake3,
+            physics_version: drone_core::PHYSICS_VERSION.into(),
+        };
+        let params = DroneParams::from_toml(&physics).map_err(|_| damaged())?;
+        let own_id = params.identity.drone_id == format!("{}/{id}", content_id::LOCAL);
+        if !own_id
+            || params.identity.params_blake3 != build.params_blake3
+            || blake3::hash(settings.as_bytes()).to_string() != build.settings_blake3
+        {
+            return Err(damaged());
+        }
+        Ok(Playable {
+            physics,
+            settings,
+            check: self.check(id, &build),
+        })
+    }
+
+    fn check(&self, id: &str, build: &Validation) -> Check {
+        if self.built.validation(id).is_some_and(|v| v == *build) {
+            return Check::Flown;
+        }
+        let failure = self.built.failure(id).filter(|f| f.build == *build);
+        failure.map_or(Check::Never, |f| Check::Failed([f.full, f.low]))
     }
 
     /// Nouveau drone, copie d'une révision d'un autre.
@@ -260,47 +497,10 @@ impl Workspace {
         dry_run: bool,
     ) -> Result<Report, Refusal> {
         self.is_head(id, base)?;
-        let mut sheet = self.sheet(id, base)?;
-        for (k, change) in changes.iter().enumerate() {
-            let bad =
-                |message: String| Refusal::coded("INVALID_OP", &format!("changes[{k}]"), message);
-            let slot = &change.slot;
-            let part = change.part.as_deref();
-            let part =
-                part.map(|p| PartId::new(p).map_err(|e| bad(format!("{slot} : « {p} » : {e}"))));
-            let part = part.transpose()?;
-            let group = format!("{slot}.");
-            let here = |p: &&mut Placed| p.slot == *slot || p.slot.starts_with(&group);
-            let mut found: Vec<_> = sheet.placed.iter_mut().filter(here).collect();
-            let moved = change.pos_m.is_some() || change.rot_deg.is_some();
-            match found.len() {
-                0 => return Err(bad(format!("emplacement « {slot} » absent"))),
-                n if n > 1 && moved => {
-                    return Err(bad(format!(
-                        "« {slot} » : une position vaut pour un seul emplacement"
-                    )));
-                }
-                _ if part.is_none() && !moved => {
-                    return Err(bad(format!("« {slot} » : rien à changer")));
-                }
-                _ => {}
-            }
-            for p in &mut found {
-                p.part = part.clone().unwrap_or_else(|| p.part.clone());
-                p.pos_m = change.pos_m.unwrap_or(p.pos_m);
-                p.rot_deg = change.rot_deg.unwrap_or(p.rot_deg);
-            }
-        }
-        // Relue comme depuis le disque : mêmes bornes.
-        let bytes = sheet.to_json();
-        let mut report = self.report_of(id, 0, Sheet::from_json(&bytes)?)?;
+        let sheet = changed(self.sheet(id, base)?, changes, &self.catalog)?;
+        let mut report = self.report_of(id, 0, sheet.clone())?;
         if !dry_run {
-            check_why(why)?;
-            if base >= MAX_REVISIONS {
-                let message = format!("déjà {MAX_REVISIONS} révisions : copier ce drone");
-                return Err(Refusal::coded("LIMIT_EXCEEDED", "", message));
-            }
-            report.rev = self.drones.commit(id, base, &bytes, why)?;
+            report.rev = self.commit(id, base, &sheet, why)?;
         }
         Ok(report)
     }
@@ -336,24 +536,33 @@ impl Workspace {
         let lock = self.built.lock()?;
         let made = self.produce(id)?;
         let mut files = made.files;
-        if self.built.validation(id).is_some_and(|v| v == made.proof) {
-            files.push(("validation.json", serde_json::to_vec_pretty(&made.proof)?));
-        }
+        files.extend(self.built.mark(id, &made.proof)?);
         self.built.publish(&lock, id, &files)
     }
 
     /// Produit le drone et le fait voler, chaque partie dans son réseau.
-    pub fn validate(&self, id: &str, programs: &Programs) -> Result<Validated, Refusal> {
+    /// `stop`, demandé sans cesse, arrête les vols ; le résultat du vol précédent reste.
+    pub fn validate(
+        &self,
+        id: &str,
+        programs: &Programs,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Validated, Refusal> {
         // Avant tout : un vol impossible ne retire pas la preuve du précédent.
-        if !programs.betaflight.is_file() {
-            let message = format!("Betaflight introuvable : {}", programs.betaflight.display());
-            return Err(Refusal::coded("NO_PROGRAM", "", message));
+        for (name, path) in [
+            ("Betaflight", &programs.betaflight),
+            ("programme de vol", &programs.headless),
+        ] {
+            if !path.is_file() {
+                let message = format!("{name} introuvable : {}", path.display());
+                return Err(Refusal::coded("NO_PROGRAM", "", message));
+            }
         }
         let made = self.produce(id)?;
         let (flights, _reserved) = self.built.flights(id)?;
-        let (dir, flown_before) = {
+        let (dir, before) = {
             let lock = self.built.lock()?;
-            let before = self.built.validation(id).is_some_and(|v| v == made.proof);
+            let before = self.built.mark(id, &made.proof)?;
             (self.built.publish(&lock, id, &made.files)?, before)
         };
         let started = ["plein", "faible"].map(|part| {
@@ -378,39 +587,69 @@ impl Workspace {
             Ok((part, log, command.spawn()?))
         });
         let (mut lines, mut reasons, mut isolated) = (vec![], vec![], true);
-        for flight in started {
-            let ended = flight.and_then(|(part, log, mut child)| {
-                let status = child.wait()?;
+        let (mut failed, mut launched, mut stopped) = ([false; 2], true, false);
+        // Les deux avant tout : une erreur ici ne laisse aucun vol derrière elle.
+        let started = started.map(|flight| {
+            flight.map(|(part, log, mut child)| {
+                let status = finish(&mut child, stop, &mut stopped);
+                (part, log, status)
+            })
+        });
+        for (k, flight) in started.into_iter().enumerate() {
+            let ended = flight.and_then(|(part, log, status)| {
+                let status = status?;
                 lines.extend(end_of(&log)?);
                 Ok((part, status))
             });
             match ended {
                 Ok((_, status)) if status.success() => {}
                 Ok((_, status)) if status.code() == Some(NO_NETWORK) => isolated = false,
-                Ok((part, status)) => reasons.push(format!("batterie {part}, raté ({status})")),
+                Ok((part, status)) => {
+                    failed[k] = true;
+                    reasons.push(format!("batterie {part}, raté ({status})"));
+                }
                 Err(e) => {
+                    launched = false;
                     let e: io::Error = e;
                     reasons.push(format!("vol impossible à lancer ou à lire : {e}"));
                 }
             }
         }
-        let prove = || self.built.prove(id, &made.files, &made.proof);
-        if !isolated {
-            // Rien n'a volé : la preuve d'avant vaut toujours.
-            if flown_before {
-                prove()?;
+        let note = |mark| self.built.note(id, &made.files, mark);
+        if stopped || !isolated || !launched {
+            // Aucun vol entier : le résultat d'avant vaut toujours.
+            if let Some(mark) = &before {
+                note(mark)?;
             }
+            failed = [false; 2];
+        }
+        if stopped {
+            return Err(Refusal::coded("STOPPED", "", "vol automatique arrêté"));
+        }
+        if !isolated {
             let message = "ce système ne permet pas d'isoler le vol automatique du réseau";
             return Err(Refusal::coded("NO_ISOLATION", "", message));
         }
         if reasons.is_empty() {
-            prove()?;
+            note(&(PROOF, serde_json::to_vec_pretty(&made.proof)?))?;
+        } else if launched {
+            let failure = FailedFlight {
+                build: made.proof,
+                full: failed[0],
+                low: failed[1],
+            };
+            let mark = (FAILURE, serde_json::to_vec_pretty(&failure)?);
+            // Refait pendant le vol : cet échec ne dit rien du nouveau montage.
+            if let Err(e) = self.built.note(id, &made.files, &mark) {
+                reasons.push(e.to_string());
+            }
         }
         Ok(Validated {
             rev: made.rev,
             dir,
             lines,
             reasons,
+            failed,
         })
     }
 
@@ -429,7 +668,7 @@ impl Workspace {
             let message = format!("{id} : cette révision n'a pas réussi son vol automatique");
             return Err(Refusal::coded("VALIDATION_FAILED", "", message));
         }
-        files.push(("validation.json", serde_json::to_vec_pretty(&proof)?));
+        files.push((PROOF, serde_json::to_vec_pretty(&proof)?));
         let dir = self.built.version(id, version)?;
         let published = match same_files(&dir, &files) {
             None => false,
@@ -461,10 +700,7 @@ impl Workspace {
         let rev = self.head(id)?;
         let (mut report, files) = self.compute(id, rev, self.sheet(id, rev)?)?;
         report.level = CALCULATED;
-        let refusal = report
-            .flight
-            .as_ref()
-            .map_or(report.no_flight.clone(), Flight::refusal);
+        let refusal = report.refusal();
         match (files, refusal) {
             (Some(files), None) => Ok(Produced {
                 rev,
@@ -541,7 +777,7 @@ impl Workspace {
                 mass_kg: part_mass(part)?,
             });
         }
-        let hash = a.hash().iter().map(|b| format!("{b:02x}")).collect();
+        let hash = hex(&a.hash());
         let full_id = format!("{}/{id}", content_id::LOCAL);
         let (flight, files, no_flight) = match flight(&a, &self.catalog.parts(), &full_id, rev) {
             Ok((flight, files)) => (Some(flight), Some(files), None),
@@ -584,6 +820,12 @@ impl Workspace {
 }
 
 impl Report {
+    /// Pourquoi ce montage ne peut pas voler.
+    pub fn refusal(&self) -> Option<String> {
+        let flight = self.flight.as_ref();
+        flight.map_or(self.no_flight.clone(), Flight::refusal)
+    }
+
     /// Ce montage exact a réussi son vol automatique.
     pub fn flown(&self) -> bool {
         self.level == FLOWN

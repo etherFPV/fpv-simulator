@@ -34,7 +34,7 @@ _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
 _Static_assert(sizeof(DsStats) == 104, "DsStats");
 _Static_assert(sizeof(DsDamage) == 136, "DsDamage");
-_Static_assert(sizeof(DsVehicle) == 64, "DsVehicle");
+_Static_assert(sizeof(DsVehicle) == 72, "DsVehicle");
 _Static_assert(sizeof(DsEnvironment) == 64, "DsEnvironment");
 _Static_assert(sizeof(DsMesh) == 40, "DsMesh");
 _Static_assert(sizeof(DsInstance) == 80, "DsInstance");
@@ -50,7 +50,12 @@ _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
 _Static_assert(sizeof(DsTuningVersion) == 16, "DsTuningVersion");
 _Static_assert(sizeof(DsTunerView) == 272, "DsTunerView");
 _Static_assert(offsetof(DsControlsView, note) == 2564 && offsetof(DsControlsView, detail) == 2568, "note");
-_Static_assert(sizeof(DsContent) == 72, "DsContent");
+_Static_assert(sizeof(DsContent) == 80, "DsContent");
+_Static_assert(sizeof(DsWorkshopReport) == 112, "DsWorkshopReport");
+_Static_assert(sizeof(DsWorkshopFinding) == 32, "DsWorkshopFinding");
+_Static_assert(sizeof(DsWorkshopDrone) == 232, "DsWorkshopDrone");
+_Static_assert(sizeof(DsWorkshopPart) == 120, "DsWorkshopPart");
+_Static_assert(sizeof(DsWorkshopView) == 816, "DsWorkshopView");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 _Static_assert(sizeof(DsExtension) == 136, "DsExtension");
 _Static_assert(sizeof(DsExtensionsView) == 16, "DsExtensionsView");
@@ -99,6 +104,8 @@ static char *lire(const char *chemin, size_t *n) {
 static const char PARCOURS[] = PORTIQUE ",{\"gate\":\"a\",\"direction\":-1}]}";
 static const char UN_PASSAGE[] = PORTIQUE "]}";
 
+static char joueur[] = "/tmp/essai-atelier-XXXXXX"; /* dossier du joueur, gardé pour les vols */
+#define COMPOSE "local/generic-5in-2"
 static uint32_t vus, jeu; /* genres d'événements, puis événements du jeu */
 static void evenements(void) {
   DsEvent e[8];
@@ -739,7 +746,7 @@ static DsCatalog *ouvrir_tout(const char *base, const char *racine, uint32_t con
   DsCatalog *c;
   DsCatalogView v;
   char m[512] = "";
-  if (api->open_library(base, racine, &c, m, sizeof m) != DS_OK) fprintf(stderr, "%s\n", m);
+  if (api->open_library(base, racine, NULL, &c, m, sizeof m) != DS_OK) fprintf(stderr, "%s\n", m);
   VERIFIER(c && api->catalog_view(c, &v) == DS_OK && api->catalog_extensions(c, x) == DS_OK);
   VERIFIER(v.count == contenus);
   for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 22));
@@ -1150,6 +1157,14 @@ static void profil_rouvert(const char *base, char **a) {
   VERIFIER(records(c, racine, &q, r2) == 0);
   q = ALLER_RETOUR, q.map = "piece";
   VERIFIER(records(c, racine, &q, r2) == 0);
+  /* Un drone composé a ses propres records. */
+  DsCatalog *tout;
+  char data[64];
+  snprintf(data, sizeof data, "%s/joueur", joueur);
+  VERIFIER(api->open_library(base, NULL, data, &tout, NULL, 0) == DS_OK);
+  q = ALLER_RETOUR, q.drone = COMPOSE;
+  VERIFIER(records(tout, racine, &q, r2) == 0 && records(tout, racine, &ALLER_RETOUR, r2) == 1);
+  VERIFIER(api->close_catalog(tout) == DS_OK);
 
   /* La même carte dans la version du jeu : aucun record, et la raison. Autre drone, ou même version : rien à dire. */
   DsCatalog *jeu;
@@ -1582,6 +1597,169 @@ static void reglages_vrais(const char *base, char **a) {
   VERIFIER(api->close_tuner(t) == DS_OK && maintenant() - debut < 3);
 }
 
+static DsWorkshopView finir(DsWorkshop *w) {
+  DsWorkshopView v;
+  const double debut = maintenant();
+  do {
+    dormir(0.01);
+    VERIFIER(maintenant() - debut < 250 && api->workshop_view(w, &v) == DS_OK);
+  } while (v.busy);
+  return v;
+}
+
+static DsWorkshopView demander(DsWorkshop *w, uint32_t action) {
+  VERIFIER(api->workshop_do(w, action) == DS_OK);
+  return finir(w);
+}
+
+static DsWorkshopView essayer(DsWorkshop *w, uint32_t drone, uint32_t genre, const char *piece) {
+  uint32_t p[3] = {DS_WORKSHOP_SAME, DS_WORKSHOP_SAME, DS_WORKSHOP_SAME};
+  DsWorkshopPart x;
+  for (p[genre] = 0; api->workshop_part(w, genre, p[genre], &x) == DS_OK; p[genre]++)
+    if (!strcmp((char *)x.id, piece)) break;
+  VERIFIER(!strcmp((char *)x.id, piece) && api->workshop_try(w, drone, &p) == DS_OK);
+  return finir(w);
+}
+
+/* Empreinte de tout ce qui n'appartient pas à l'atelier. */
+static void empreinte(char out[65]) {
+  char ordre[512];
+  snprintf(ordre, sizeof ordre, "cd '%s' && find . -path ./joueur/drones -prune -o -path ./joueur/built -prune -o "
+           "! -name built.lock -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum", joueur);
+  FILE *f = popen(ordre, "r");
+  VERIFIER(f && fscanf(f, "%64s", out) == 1 && pclose(f) == 0);
+}
+
+static double masse(const DsCatalog *c, const char *id) {
+  DsVehicle v;
+  VERIFIER(api->create(NULL, &s) == DS_OK && api->choose_vehicle(s, 0, c, id) == DS_OK);
+  VERIFIER(api->get_vehicle(s, 0, &v) == DS_OK && v.cells == 6 && api->destroy(s) == DS_OK);
+  s = NULL;
+  return v.mass_kg;
+}
+
+/* Composer un drone comme l'écran, puis le choisir comme les autres. */
+static void atelier(const char *base) {
+  char data[64], ordre[512], avant[65], apres[65], m[256] = "";
+  DsWorkshop *w = (DsWorkshop *)1;
+  DsWorkshopView v;
+  DsWorkshopDrone d;
+  DsWorkshopPart x;
+  DsCatalog *c;
+  DsCatalogView liste;
+  VERIFIER(mkdtemp(joueur));
+  snprintf(data, sizeof data, "%s/joueur", joueur);
+  /* Réglages Betaflight, profil, et un voisin du dossier : rien de cela n'est à l'atelier. */
+  snprintf(ordre, sizeof ordre, "cd '%s' && mkdir -p joueur/sitl joueur/profiles/essai && "
+           "for f in voisin joueur/sitl/eeprom.bin joueur/profiles/essai/controls.toml; do echo \"$f\" >\"$f\"; done", joueur);
+  VERIFIER(system(ordre) == 0);
+  empreinte(avant);
+
+  VERIFIER(api->open_workshop(NULL, "x", "x", &w, m, sizeof m) == DS_ERROR_ARGUMENT && !w && m[0]);
+  VERIFIER(api->open_workshop("", "x", "x", &w, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_workshop(data, "x", "x", NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->workshop_view(NULL, &v) == DS_ERROR_ARGUMENT && api->workshop_do(NULL, DS_WORKSHOP_KEEP) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->close_workshop(NULL) == DS_OK);
+
+  VERIFIER(api->open_workshop(data, "/absent", "/absent", &w, m, sizeof m) == DS_OK && !m[0]);
+  v = finir(w);
+  VERIFIER(!v.problem && v.done == 1 && v.drone_count == 1 && v.has_before && !v.kept && !v.finding_count);
+  VERIFIER(v.part_counts[DS_WORKSHOP_PROP] == 3 && v.part_counts[DS_WORKSHOP_MOTOR] == 3 && v.part_counts[DS_WORKSHOP_BATTERY] == 4);
+  VERIFIER(api->workshop_drone(w, 0, &d) == DS_OK && d.model && !d.id[0] && !d.ready);
+  VERIFIER(api->workshop_part(w, DS_WORKSHOP_BATTERY, v.parts[DS_WORKSHOP_BATTERY], &x) == DS_OK && !x.local);
+  VERIFIER(!strcmp((char *)x.id, "battery/generic") && x.values[0] == 6 && proche(x.values[1], 1.3));
+  VERIFIER(api->workshop_drone(w, 1, &d) == DS_ERROR_ARGUMENT && api->workshop_part(w, 3, 0, &x) == DS_ERROR_ARGUMENT);
+  const uint32_t faux[3] = {0, 3, 0};
+  VERIFIER(api->workshop_try(w, 0, &faux) == DS_ERROR_ARGUMENT && api->workshop_try(w, 0, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->workshop_do(w, DS_WORKSHOP_STOP + 1) == DS_ERROR_ARGUMENT && api->workshop_do(w, DS_WORKSHOP_STOP) == DS_OK);
+
+  v = essayer(w, 0, DS_WORKSHOP_BATTERY, "battery/generic-2200");
+  VERIFIER(v.after.mass_kg > v.before.mass_kg + 0.1 && v.after.endurance_s[0][0] > v.before.endurance_s[0][0]);
+  VERIFIER(v.after.source == DS_SOURCE_SUPPOSED && v.after.hover[0] > 0 && v.after.hover[0] < v.after.hover[1]);
+  v = demander(w, DS_WORKSHOP_KEEP);
+  VERIFIER(!v.problem && v.kept && v.drone == 1 && v.drone_count == 2);
+  VERIFIER(api->workshop_drone(w, 1, &d) == DS_OK && !strcmp((char *)d.id, COMPOSE) && d.ready);
+  VERIFIER(demander(w, DS_WORKSHOP_VALIDATE).problem == DS_WORKSHOP_NO_PROGRAM);
+
+  /* Dans la liste, et choisi comme un drone livré, qui ne change pas. */
+  VERIFIER(api->open_library(base, NULL, data, &c, m, sizeof m) == DS_OK && api->catalog_view(c, &liste) == DS_OK);
+  const DsContent *k = &liste.contents[22];
+  VERIFIER(liste.count == 23 && !strcmp(k->id, COMPOSE) && !strcmp(k->kind, "drone") && !strcmp(k->title_fr, "5 pouces générique 2"));
+  VERIFIER(k->state == DS_CONTENT_AVAILABLE && !k->calibrated && !k->community && k->check == DS_CHECK_NEVER);
+  const double livre = masse(c, "5inch-6s");
+  VERIFIER(proche(masse(c, COMPOSE), v.after.mass_kg) && !proche(livre, v.after.mass_kg));
+  /* Une autre pièce : le même catalogue donne la nouvelle masse. */
+  v = essayer(w, 1, DS_WORKSHOP_BATTERY, "battery/generic-1100");
+  VERIFIER(!proche(masse(c, COMPOSE), v.after.mass_kg)); /* rien n'est écrit avant de garder */
+  v = demander(w, DS_WORKSHOP_KEEP);
+  VERIFIER(!v.problem && v.drone == 1 && v.drone_count == 2 && proche(masse(c, COMPOSE), v.after.mass_kg));
+  VERIFIER(api->close_catalog(c) == DS_OK && api->close_workshop(w) == DS_OK);
+  empreinte(apres);
+  VERIFIER(!strcmp(avant, apres));
+
+  /* Un drone au nom d'un drone livré, avec les fichiers d'un autre : refusé, sans rien cacher. */
+  snprintf(ordre, sizeof ordre, "cd '%s' && for d in drones built; do cp -r $d/generic-5in-2 $d/5inch-6s; done", data);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->open_library(base, NULL, data, &c, m, sizeof m) == DS_OK && api->catalog_view(c, &liste) == DS_OK);
+  VERIFIER(liste.count == 24 && !strcmp(liste.contents[22].id, "local/5inch-6s") && liste.contents[22].state == DS_CONTENT_REFUSED);
+  VERIFIER(proche(masse(c, "5inch-6s"), livre));
+  VERIFIER(api->create(NULL, &s) == DS_OK && api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
+  refuse_drone(c, "local/5inch-6s", "abîmés");
+  refuse_drone(c, "local/absent", "absente");
+  /* Fiche changée après sa fabrication : jamais l'ancien montage en vol. */
+  snprintf(ordre, sizeof ordre, "cd '%s/drones/generic-5in-2/rev' && cp 000001.json 000003.json", data);
+  VERIFIER(system(ordre) == 0);
+  refuse_drone(c, COMPOSE, "garder de nouveau");
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  snprintf(ordre, sizeof ordre, "cd '%s' && rm -r drones/5inch-6s built/5inch-6s drones/generic-5in-2/rev/000003.json", data);
+  VERIFIER(system(ordre) == 0);
+
+  /* Sans dossier du joueur : aucun drone composé, et rien n'est créé. */
+  VERIFIER(api->open_library(base, NULL, "/tmp/essai-atelier-absent", &c, m, sizeof m) == DS_OK && api->catalog_view(c, &liste) == DS_OK);
+  VERIFIER(liste.count == 22 && access("/tmp/essai-atelier-absent", F_OK));
+  refuse_drone(c, COMPOSE, "absent de l'atelier");
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  VERIFIER(api->close_catalog(c) == DS_OK);
+}
+
+/* Le vrai vol automatique, si DRONE_HEADLESS est donné, puis le drone composé dans une session. */
+static void atelier_vole(const char *base, char **a) {
+  char data[64], dossier[512];
+  DsWorkshop *w;
+  DsWorkshopView v;
+  DsWorkshopDrone d;
+  DsCatalog *c;
+  DsSeatState e;
+  snprintf(data, sizeof data, "%s/joueur", joueur);
+  const char *headless = getenv("DRONE_HEADLESS");
+  VERIFIER(api->open_workshop(data, headless ? headless : "/absent", a[0], &w, NULL, 0) == DS_OK);
+  finir(w);
+  const uint32_t meme[3] = {DS_WORKSHOP_SAME, DS_WORKSHOP_SAME, DS_WORKSHOP_SAME};
+  VERIFIER(api->workshop_try(w, 1, &meme) == DS_OK && finir(w).kept);
+  if (headless) {
+    const double debut = maintenant();
+    v = demander(w, DS_WORKSHOP_VALIDATE);
+    printf("Drone composé : code %u, %.0f s\n", v.problem, maintenant() - debut);
+    VERIFIER(!v.problem && api->workshop_drone(w, 1, &d) == DS_OK && d.check == DS_CHECK_FLOWN);
+  }
+  VERIFIER(api->close_workshop(w) == DS_OK);
+  VERIFIER(api->open_library(base, NULL, data, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, COMPOSE) == DS_OK && api->close_catalog(c) == DS_OK);
+  charger(PARCOURS);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  snprintf(dossier, sizeof dossier, "%s-compose", a[2]);
+  VERIFIER(api->start(s, a[0], NULL, dossier, 1) == DS_OK);
+  const double depart = maintenant();
+  do {
+    dormir(0.02), evenements();
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && maintenant() - depart < 25 && !VU(DS_EVENT_FAILED));
+  } while (e.phase != DS_PHASE_FLYING || !e.has_report || e.arming_blocks);
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+}
+
 int main(int argc, char **argv) {
   if (argc != 4 && argc != 7) return 2;
   void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
@@ -1610,6 +1788,7 @@ int main(int argc, char **argv) {
   catalogue_abime(getenv("DRONE_BASE"));
   extensions(getenv("DRONE_BASE"), getenv("DRONE_ARCHIVES"));
   reglages(getenv("DRONE_BASE"));
+  atelier(getenv("DRONE_BASE"));
   meteo(getenv("DRONE_BASE"));
   modes(getenv("DRONE_BASE"));
   lecons(getenv("DRONE_BASE"));
@@ -1617,6 +1796,7 @@ int main(int argc, char **argv) {
   records_absents(getenv("DRONE_BASE"));
   if (argc == 7) {
     reglages_vrais(getenv("DRONE_BASE"), argv + 4);
+    atelier_vole(getenv("DRONE_BASE"), argv + 4);
     vol(getenv("DRONE_BASE"), argv + 4);
     vent_en_vol(getenv("DRONE_BASE"), argv + 4);
     profil_rouvert(getenv("DRONE_BASE_COURTE"), argv + 4);
@@ -1626,6 +1806,9 @@ int main(int argc, char **argv) {
     cycles(toml, n, argv + 4);
   }
   free(toml);
+  char ordre[64];
+  snprintf(ordre, sizeof ordre, "rm -r '%s'", joueur);
+  VERIFIER(system(ordre) == 0);
   puts("OK");
   return 0;
 }

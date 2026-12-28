@@ -241,7 +241,7 @@ fn answer(a: &Args) -> Result<String, Refusal> {
         ["report", id] => show(&open()?.report(id, a.rev)?, a.json),
         ["build", id] => written(&open()?.build(id)?, a.json),
         ["validate", id] => {
-            let flown = open()?.validate(id, &programs(a)?)?;
+            let flown = open()?.validate(id, &programs(a)?, &|| false)?;
             // Le déroulé du vol ne se mélange pas au résultat.
             for line in &flown.lines {
                 let _ = writeln!(std::io::stderr(), "{}", content_id::visible(line));

@@ -264,8 +264,25 @@ fn failed_flight() {
     assert_eq!(code, 1, "{e}");
     assert!(!w.built("validation.json").exists());
     assert_eq!(w.level(), "calcule");
-    // Un échec retire une validation plus ancienne.
+    assert!(w.built("failure.json").exists());
+    // Refait à l'identique : l'échec reste su.
+    w.ok(&["build", "essai"]);
+    assert!(w.built("failure.json").exists());
+    // Une réussite l'efface.
     w.ok(&["validate", "essai", "--headless", &w.headless(0)]);
+    assert!(!w.built("failure.json").exists());
+    // Programme absent, ou qui ne démarre pas : rien n'a volé, la preuve reste.
+    let dead = w.0.join("mort");
+    fs::write(&dead, "").unwrap();
+    fs::write(w.built("temoin"), "").unwrap();
+    for bad in ["/absent", dead.to_str().unwrap()] {
+        assert_eq!(w.run(&["validate", "essai", "--headless", bad]).0, 1);
+        assert_eq!(w.level(), "verifie_simulation", "{bad}");
+        // Absent : le dossier n'est même pas refait.
+        assert_eq!(w.built("temoin").exists(), bad == "/absent");
+        let _ = fs::write(w.built("temoin"), "");
+    }
+    // Un échec retire une validation plus ancienne.
     assert_eq!(
         w.run(&["validate", "essai", "--headless", &w.headless(1)])
             .0,
@@ -371,9 +388,10 @@ fn rebuilt_during_the_flight() {
 #[test]
 fn one_flight_at_a_time() {
     let w = Work::new("double");
-    let again = "h validate essai --headless true; echo $? > second";
+    let again = "h validate essai --headless \"$0\" 2> second; true";
     w.ok(&["validate", "essai", "--headless", &w.meanwhile(again)]);
-    assert_eq!(fs::read_to_string(w.0.join("second")).unwrap(), "1\n");
+    let second = fs::read_to_string(w.0.join("second")).unwrap();
+    assert!(second.contains("déjà en cours"), "{second}");
     assert_eq!(w.level(), "verifie_simulation");
 }
 

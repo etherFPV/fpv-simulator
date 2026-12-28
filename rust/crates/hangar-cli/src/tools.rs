@@ -442,7 +442,7 @@ fn compare(w: &Workspace, a: &Compare) -> Result<Value> {
 }
 
 fn validate(b: &Bench, a: &Validate) -> Result<Value> {
-    let flown = b.workspace.validate(&a.drone_id, &b.programs)?;
+    let flown = b.workspace.validate(&a.drone_id, &b.programs, &|| false)?;
     let passed = flown.reasons.is_empty();
     let verdict = if passed {
         "vol simulé réussi : fabrication vérifiée, pas le réalisme ; non calé"

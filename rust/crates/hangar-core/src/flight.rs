@@ -196,6 +196,7 @@ fn sentence(code: &str) -> (&'static str, f64, &'static str) {
     match code {
         "PROPS_TOUCH" => ("hélices qui se touchent", 1000.0, "mm"),
         "PROP_HITS" => ("hélice qui touche une pièce", 1000.0, "mm"),
+        "PARTS_CROSS" => ("deux pièces qui se traversent", 1000.0, "mm"),
         "MOUNT" => ("fixation différente de celle du châssis", 1.0, "mm"),
         "VOLTAGE" => ("trop d'éléments de batterie", 1.0, "éléments"),
         "TILTED" => ("moteur incliné", 1.0, "degrés"),
@@ -212,11 +213,17 @@ fn sentence(code: &str) -> (&'static str, f64, &'static str) {
 }
 
 impl Problem {
+    /// Valeur et limite dans l'unité montrée au joueur.
+    pub fn shown(&self) -> [f64; 2] {
+        let (_, factor, _) = sentence(self.code);
+        [self.value * factor, self.limit * factor]
+    }
+
     fn text(&self) -> String {
-        let (text, factor, unit) = sentence(self.code);
+        let (text, _, unit) = sentence(self.code);
         let mut out = format!("{} : {text}", self.slot);
         if !unit.is_empty() {
-            let (v, limit) = (self.value * factor, self.limit * factor);
+            let [v, limit] = self.shown();
             let _ = write!(out, ", {v:.1} {unit} pour {limit:.1}");
         }
         if let Some(s) = &self.suggest {

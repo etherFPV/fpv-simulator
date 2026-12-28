@@ -137,18 +137,8 @@ if [ "${1:-}" = essai ]; then
   rm -rf "$S/essai" "$S/make.txt"
   # Les fichiers livrés eux-mêmes volent, avec les bibliothèques système de steam-run.
   # TMPDIR : steam-run ne partage pas /tmp.
-  TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}" DRONE_LIB="$S/Simulateur/libdrone_cabi.so" DRONE_PILOTE="$S/Simulateur/drone-pilot" DRONE_ELF="$S/Betaflight/betaflight_SITL.elf" DRONE_LANCEUR=steam-run \
-    timeout 300 scripts/essai-c.sh vol || echec "vol avec les fichiers livrés"
-  # Atelier : vol automatique avec ces mêmes fichiers, lancé hors du dépôt.
-  (cd rust && cargo build -q --release -p hangar-cli)
-  HANGAR="${CARGO_TARGET_DIR:-$RACINE/rust/target}/release/drone-hangar"
-  ATELIER="$(mktemp -d -p "${XDG_CACHE_HOME:-$HOME/.cache}")"
-  trap 'rm -rf "$ATELIER"' EXIT
-  "$HANGAR" create essai --from generic-5in --workspace "$ATELIER" >/dev/null
-  (cd "$ATELIER" && timeout 240 steam-run "$HANGAR" validate essai --workspace "$ATELIER" \
-    --headless "$S/Simulateur/drone-headless" --betaflight "$S/Betaflight/betaflight_SITL.elf") >"$S/atelier.txt" 2>&1 ||
-    { tail -20 "$S/atelier.txt" >&2; echec "vol automatique hors du dépôt"; }
-  rm "$S/atelier.txt"
+  TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}" DRONE_LIB="$S/Simulateur/libdrone_cabi.so" DRONE_PILOTE="$S/Simulateur/drone-pilot" DRONE_HEADLESS="$S/Simulateur/drone-headless" DRONE_ELF="$S/Betaflight/betaflight_SITL.elf" DRONE_LANCEUR=steam-run \
+    timeout 420 scripts/essai-c.sh vol || echec "vol avec les fichiers livrés"
   echo "Composants : recette fidèle, vol réussi"
 fi
 rm -rf travail/composants

@@ -166,15 +166,26 @@ fn edit_is_atomic() {
 #[test]
 fn local_part_cannot_shadow() {
     let w = Work::with_drone("shadow");
+    let before = mass(&w.json(&["report", "essai"]));
+    // Un nom pris depuis par le programme : sa pièce reste, l'autre est signalée.
     w.battery("intrus.toml", "battery/generic", 0.001);
-    assert!(w.refused(&["parts"]).contains("intrus.toml"));
-    fs::remove_file(w.0.join("catalog/intrus.toml")).unwrap();
+    let (code, _, warning) = w.run(&["parts"]);
+    assert!(code == 0 && warning.contains("intrus.toml"), "{warning}");
+    assert_eq!(mass(&w.json(&["report", "essai"])), before);
+    // Deux pièces d'ici au même nom : ni l'une ni l'autre, et le reste marche.
     w.battery("double.toml", "battery/grosse", 0.001);
-    let e = w.refused(&["report", "essai"]);
+    w.battery("triple.toml", "battery/grosse", 0.001);
+    let (_, out, _) = w.run(&["parts"]);
+    assert!(
+        out.contains("battery/generic") && !out.contains("battery/grosse"),
+        "{out}"
+    );
+    let e = w.refused(&["edit", "essai", "--base-rev", "1", "battery=battery/grosse"]);
     assert!(
         e.contains("grosse.toml") && e.contains("double.toml"),
         "{e}"
     );
+    assert_eq!(mass(&w.json(&["report", "essai"])), before);
 }
 
 #[test]
@@ -344,10 +355,11 @@ fn each_spare_has_an_effect() {
     };
     for (size, more) in [("1100", false), ("1480", true), ("2200", true)] {
         let t = tried(&format!("battery=battery/generic-{size}"));
-        assert!(
-            (t.0 > kg) == more && (t.2 > hover) == more,
-            "{size} : {t:?}"
-        );
+        // Un vrai écart, pas un arrondi ni une pièce identique.
+        for ratio in [t.0 / kg, t.2 / hover] {
+            let seen = if more { ratio > 1.01 } else { ratio < 0.99 };
+            assert!(seen, "{size} : {ratio}, {t:?}");
+        }
     }
     for (change, more) in [
         ("motor=motor/generic-1700", false),

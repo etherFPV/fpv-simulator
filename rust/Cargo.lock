@@ -248,8 +248,10 @@ dependencies = [
  "drone-radio",
  "drone-rules",
  "drone-runtime",
+ "drone-spec",
  "dscol",
  "glam",
+ "hangar-core",
  "map-format",
  "weather",
 ]

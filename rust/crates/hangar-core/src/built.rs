@@ -16,6 +16,20 @@ pub struct Validation {
     pub physics_version: String,
 }
 
+/// Dernier vol automatique de ce montage exact, raté.
+#[derive(Serialize, Deserialize)]
+pub struct FailedFlight {
+    pub build: Validation,
+    pub full: bool,
+    pub low: bool,
+}
+
+pub const PROOF: &str = "validation.json";
+pub const FAILURE: &str = "failure.json";
+
+/// Nom et contenu d'un résultat de vol.
+pub type Mark = (&'static str, Vec<u8>);
+
 /// Droit de changer `built`, rendu quand le fichier se ferme.
 pub struct Lock(#[expect(dead_code)] File);
 
@@ -87,16 +101,34 @@ impl Built {
 
     /// Absente ou illisible : aucune preuve.
     pub fn validation(&self, id: &str) -> Option<Validation> {
-        let bytes = fs::read(self.root.join("built").join(id).join("validation.json")).ok()?;
-        serde_json::from_slice(&bytes).ok()
+        serde_json::from_slice(&self.read(id, PROOF).ok()?).ok()
     }
 
-    /// Ajoute la preuve à côté des fichiers qui ont volé ; refusé s'ils ont changé depuis.
-    pub fn prove(
+    pub fn failure(&self, id: &str) -> Option<FailedFlight> {
+        serde_json::from_slice(&self.read(id, FAILURE).ok()?).ok()
+    }
+
+    /// Fichier produit pour ce drone.
+    pub fn read(&self, id: &str, file: &str) -> io::Result<Vec<u8>> {
+        fs::read(self.root.join("built").join(id).join(file))
+    }
+
+    /// Preuve ou échec qui vaut encore pour ce montage.
+    pub fn mark(&self, id: &str, build: &Validation) -> Result<Option<Mark>, Refusal> {
+        if self.validation(id).is_some_and(|v| v == *build) {
+            return Ok(Some((PROOF, serde_json::to_vec_pretty(build)?)));
+        }
+        let failure = self.failure(id).filter(|f| f.build == *build);
+        let bytes = failure.map(|f| serde_json::to_vec_pretty(&f)).transpose()?;
+        Ok(bytes.map(|b| (FAILURE, b)))
+    }
+
+    /// Ajoute un résultat à côté des fichiers qui ont volé ; refusé s'ils ont changé depuis.
+    pub fn note(
         &self,
         id: &str,
         flown: &[(&str, Vec<u8>)],
-        proof: &Validation,
+        (name, bytes): &Mark,
     ) -> Result<(), Refusal> {
         let _lock = self.lock()?;
         let dir = own(self.root.join("built"))?.join(id);
@@ -106,8 +138,8 @@ impl Built {
             );
             return Err(Refusal::coded("REV_CONFLICT", "", message));
         }
-        let path = dir.join("validation.json");
-        fs::write(&path, serde_json::to_vec_pretty(proof)?).map_err(|e| refused(&path, &e))
+        let path = dir.join(name);
+        fs::write(&path, bytes).map_err(|e| refused(&path, &e))
     }
 
     /// Écrit à côté, puis renomme : un échec laisse l'ancien dossier.

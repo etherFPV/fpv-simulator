@@ -78,11 +78,31 @@ impl Catalog {
                 Ok(text) => Part::from_toml(&text).map_err(|e| (e.what.clone(), why(&e))),
             };
             match part {
-                Ok(part) => all.add(part, Some(&file)).map_err(|e| bad(&file, &e))?,
+                Ok(part) => all.add_local(part, &file),
                 Err(broken) => all.broken.push(broken),
             }
         }
         Ok(all)
+    }
+
+    /// Même identifiant qu'une autre : celle du programme reste ; entre deux pièces de cette
+    /// machine, aucune ne sert. Dit dans [`Self::warnings`], sans toucher au reste.
+    fn add_local(&mut self, part: Part, file: &Path) {
+        let id = part.id.clone();
+        if self.broken(&id).is_some() {
+            return;
+        }
+        let Err(e) = self.add(part, Some(file)) else {
+            return;
+        };
+        let why = format!("{} : {e}", file.display());
+        let public = self.parts[&id].file.is_none();
+        // Sans nom, la fiche ignorée ne bloque pas celle du programme.
+        let blocked = if public { "" } else { id.as_str() };
+        self.broken.push((blocked.into(), why));
+        if !public {
+            self.parts.remove(&id);
+        }
     }
 
     /// Aucune pièce n'en cache une autre.

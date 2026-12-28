@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 21;
+pub const DS_API_VERSION: u32 = 25;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -712,7 +712,9 @@ pub struct DsVehicle {
     pub hover_rad_s: f64,
     /// 0 : la fiche ne décrit pas la solidité, `set_damage` reste à `DS_DAMAGE_OFF`.
     pub can_be_damaged: u32,
-    pub reserved: u32,
+    pub cells: u32,
+    /// Batterie comprise.
+    pub mass_kg: f64,
 }
 
 /// Depuis le départ, pauses exclues.
@@ -922,9 +924,14 @@ pub struct DsContent {
     pub look_count: u32,
     /// 1 si personne n'a vérifié son extension : à dire partout où le contenu se choisit.
     pub community: u32,
+    /// `DS_CHECK_*` d'un drone « local/ », vu à l'ouverture. `DS_CHECK_FAILED` : à rappeler avant
+    /// le vol.
+    pub check: u32,
+    pub reserved: u32,
 }
 
-/// Contenus de la base, puis de chaque extension du joueur, dans leur ordre. Valables jusqu'à `close_catalog`.
+/// Contenus de la base, puis de chaque extension du joueur, dans leur ordre, puis les drones de
+/// l'atelier, « local/nom » : même titre dans les deux langues, version vide. Valables jusqu'à `close_catalog`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct DsCatalogView {
@@ -1077,15 +1084,199 @@ pub struct DsTunerView {
     pub name: [u8; 32],
 }
 
+/// Montage jamais vérifié en vol automatique.
+pub const DS_CHECK_NEVER: u32 = 0;
+/// Il vole avec Betaflight, en simulation. Ne dit rien d'un vrai drone.
+pub const DS_CHECK_FLOWN: u32 = 1;
+/// Dernière vérification ratée : il peut mal voler.
+pub const DS_CHECK_FAILED: u32 = 2;
+
+/// Garde le brouillon, puis fabrique ses fichiers. Refusé si le montage est impossible.
+pub const DS_WORKSHOP_KEEP: u32 = 0;
+/// Fait voler le montage gardé par Betaflight, une à deux minutes.
+pub const DS_WORKSHOP_VALIDATE: u32 = 1;
+/// Arrête ce vol. Accepté pendant une demande ; sans vol, sans effet.
+pub const DS_WORKSHOP_STOP: u32 = 2;
+
+pub const DS_WORKSHOP_OK: u32 = 0;
+/// Montage impossible : voir `findings`. Rien n'est écrit.
+pub const DS_WORKSHOP_IMPOSSIBLE: u32 = 1;
+/// Fiche changée hors du jeu : la voici, le brouillon est perdu.
+pub const DS_WORKSHOP_CONFLICT: u32 = 2;
+/// À garder d'abord.
+pub const DS_WORKSHOP_NOT_KEPT: u32 = 3;
+/// Vol automatique raté : voir `failed`.
+pub const DS_WORKSHOP_FAILED: u32 = 4;
+/// Le système ne permet pas d'isoler le vol automatique.
+pub const DS_WORKSHOP_NO_ISOLATION: u32 = 5;
+/// Betaflight ou le programme de vol est absent, ou ne démarre pas.
+pub const DS_WORKSHOP_NO_PROGRAM: u32 = 6;
+/// Arrêté sur demande ; le résultat d'avant reste.
+pub const DS_WORKSHOP_STOPPED: u32 = 7;
+/// Trop long, arrêté ; le résultat d'avant reste.
+pub const DS_WORKSHOP_TIMEOUT: u32 = 8;
+/// Un autre programme se sert de l'atelier.
+pub const DS_WORKSHOP_BUSY: u32 = 9;
+/// Trop de drones, ou trop de révisions de celui-ci.
+pub const DS_WORKSHOP_LIMIT: u32 = 10;
+/// Pièce ou fiche absente, abîmée ou incomplète.
+pub const DS_WORKSHOP_PART: u32 = 11;
+/// Fichier ou dossier que le système refuse.
+pub const DS_WORKSHOP_FILES: u32 = 12;
+
+/// Hélices, moteurs, batterie : ordre de `parts` et de `part_counts`.
+pub const DS_WORKSHOP_PROP: u32 = 0;
+pub const DS_WORKSHOP_MOTOR: u32 = 1;
+pub const DS_WORKSHOP_BATTERY: u32 = 2;
+/// Pièce laissée comme elle est, ou inconnue : mélange, ou fiche absente.
+pub const DS_WORKSHOP_SAME: u32 = u32::MAX;
+
+/// Hélices qui se touchent, en mm. `value` puis `limit` sont dans l'unité dite ici.
+pub const DS_FINDING_PROPS_TOUCH: u32 = 1;
+/// Hélice qui touche une pièce, en mm.
+pub const DS_FINDING_PROP_HITS: u32 = 2;
+/// Fixation différente de celle du châssis, en mm.
+pub const DS_FINDING_MOUNT: u32 = 3;
+/// Trop d'éléments de batterie.
+pub const DS_FINDING_VOLTAGE: u32 = 4;
+/// Moteur incliné, en degrés.
+pub const DS_FINDING_TILTED: u32 = 5;
+/// Poussée trop faible, en fois le poids.
+pub const DS_FINDING_THRUST: u32 = 6;
+/// Trop de gaz pour tenir en l'air, en %.
+pub const DS_FINDING_HOVER: u32 = 7;
+/// Masse de batterie douteuse, en g par élément et par Ah.
+pub const DS_FINDING_BATTERY_MASS: u32 = 8;
+/// Trop de courant, en A.
+pub const DS_FINDING_MOTOR_CURRENT: u32 = 9;
+pub const DS_FINDING_ESC_CURRENT: u32 = 10;
+pub const DS_FINDING_BATTERY_CURRENT: u32 = 11;
+/// Équilibre décalé, en mm.
+pub const DS_FINDING_BALANCE: u32 = 12;
+/// Bout de pale trop rapide, en Mach.
+pub const DS_FINDING_MACH: u32 = 13;
+/// Hélice sans essai, déduite d'une voisine. Sans valeur.
+pub const DS_FINDING_PROP_UNTESTED: u32 = 14;
+/// Drone caréné, effet de l'anneau non calculé. Sans valeur.
+pub const DS_FINDING_DUCTED: u32 = 15;
+/// Deux pièces qui se traversent, en mm.
+pub const DS_FINDING_PARTS_CROSS: u32 = 16;
+
+/// Provenance la plus faible des valeurs employées.
+pub const DS_SOURCE_SUPPOSED: u32 = 0;
+pub const DS_SOURCE_TO_CALIBRATE: u32 = 1;
+pub const DS_SOURCE_COMPUTED: u32 = 2;
+
+/// Ce qu'un montage sait faire, sur Terre. Jamais comparé à un vrai vol.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DsWorkshopReport {
+    pub mass_kg: f64,
+    /// Fois le poids.
+    pub thrust: f64,
+    pub max_current_a: f64,
+    /// Gaz en stationnaire, 0 à 1 : bas et haut de la fourchette. 0 : ne tient pas en l'air.
+    pub hover: [f64; 2],
+    /// Stationnaire, promenade, freestyle, course : fourchette en secondes. 0 : trop lourd.
+    pub endurance_s: [[f64; 2]; 4],
+    pub cells: u32,
+    /// `DS_SOURCE_*`, pour toutes ces valeurs.
+    pub source: u32,
+}
+
+/// Une raison par genre. Les refus d'abord, puis les avertissements.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DsWorkshopFinding {
+    pub value: f64,
+    pub limit: f64,
+    /// `DS_FINDING_*`
+    pub code: u32,
+    /// 1 : le montage est impossible. 0 : simple avertissement.
+    pub refusal: u32,
+    /// Genre et rang de la pièce à essayer, ou `DS_WORKSHOP_SAME`.
+    pub try_slot: u32,
+    pub try_part: u32,
+}
+
+/// Une ligne de la liste des drones : les modèles d'abord.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsWorkshopDrone {
+    /// « local/nom », à donner à `choose_vehicle` ; vide pour un modèle.
+    pub id: [u8; 80],
+    /// Coupé au besoin.
+    pub name: [u8; 128],
+    /// Rang de ses pièces, ou `DS_WORKSHOP_SAME`.
+    pub parts: [u32; 3],
+    /// 1 : le garder en fait une copie.
+    pub model: u32,
+    /// 1 : gardé, prêt à voler.
+    pub ready: u32,
+    /// `DS_CHECK_*`
+    pub check: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsWorkshopPart {
+    pub id: [u8; 80],
+    /// 1 : fiche de cette machine, dont le nom peut aider.
+    pub local: u32,
+    pub reserved: u32,
+    pub mass_kg: f64,
+    /// Hélice : diamètre et pas en m, pales. Moteur : KV. Batterie : éléments, Ah. 0 : inconnu.
+    pub values: [f64; 3],
+}
+
+/// Le brouillon et la dernière demande.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsWorkshopView {
+    /// Une demande est en cours : la suivante est refusée, sauf `DS_WORKSHOP_STOP`.
+    pub busy: u32,
+    /// Demandes finies, réussies ou non.
+    pub done: u32,
+    /// `DS_WORKSHOP_*`, jamais de phrase : elle pourrait porter un chemin de la machine.
+    pub problem: u32,
+    /// Après `DS_WORKSHOP_FAILED` : 1 batterie pleine, 2 faible, 3 les deux.
+    pub failed: u32,
+    /// Vol automatique en cours, depuis `elapsed_s`.
+    pub flying: u32,
+    pub drone_count: u32,
+    pub part_counts: [u32; 3],
+    /// Rang du drone choisi, et pièces demandées.
+    pub drone: u32,
+    pub parts: [u32; 3],
+    /// 1 : rien à garder, le drone est prêt à voler.
+    pub kept: u32,
+    /// 0 : `before` ou `after` n'a pas pu être calculé.
+    pub has_before: u32,
+    pub has_after: u32,
+    pub finding_count: u32,
+    pub reserved: u32,
+    pub elapsed_s: f64,
+    /// Le drone tel qu'il est gardé, et le brouillon.
+    pub before: DsWorkshopReport,
+    pub after: DsWorkshopReport,
+    pub findings: [DsWorkshopFinding; 16],
+}
+
 const _: () = {
     use std::mem::offset_of;
     assert!(size_of::<DsExtension>() == 136);
     assert!(size_of::<DsExtensionsView>() == 16);
     assert!(size_of::<DsTuning>() == 80);
+    assert!(size_of::<DsVehicle>() == 72);
+    assert!(size_of::<DsWorkshopReport>() == 112);
+    assert!(size_of::<DsWorkshopFinding>() == 32);
+    assert!(size_of::<DsWorkshopDrone>() == 232);
+    assert!(size_of::<DsWorkshopPart>() == 120);
+    assert!(size_of::<DsWorkshopView>() == 816);
     assert!(size_of::<DsTuningVersion>() == 16);
     assert!(size_of::<DsTunerView>() == 272);
     assert!(offset_of!(DsTuning, angle_limit) == 52);
-    assert!(size_of::<DsContent>() == 72);
+    assert!(size_of::<DsContent>() == 80);
     assert!(size_of::<DsCatalogView>() == 16);
     assert!(size_of::<DsPackageView>() == 200);
     assert!(size_of::<DsMesh>() == 40);

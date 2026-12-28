@@ -110,7 +110,7 @@ Dans `hangar-cli/catalog/` : deux hélices, deux moteurs et trois batteries (110
 
 **Écrit, compilé et essayé le 28/12/2026 ; chaque essai vu échouer.** Pas des hélices : 94 et 122 mm, 109 aujourd'hui. Moteurs : 1700 et 2000 KV, 1900 aujourd'hui. Batteries dessinées à la même longueur, donc trop hautes : plus longues, elles toucheraient les hélices du modèle, et l'atelier les refuserait. Une hélice de rechange n'a pas d'essai : l'avertissement « déduite d'une voisine » s'affiche, et c'est juste.
 Les sept pièces ont aussi réussi le vol automatique avec le vrai Betaflight, une par une, 82 à 88 s chacune [Mesuré, 28/12/2026].
-- [ ] Les noms du catalogue local, lus sur la machine, sont absents des fichiers suivis hors `docs/`.
+- [ ] Les noms du catalogue local, lus sur la machine, sont absents des fichiers suivis hors `docs/`. Contrôlé le 28/12/2026 : aucun dans cette branche. Il en reste un, plus ancien : la source citée du moteur de référence, dans `NOTICE` et `extensions/etherfpv.base/extension.toml`. À garder comme citation, ou à retirer.
 
 ### 2. Vol automatique hors du dépôt (Rust, `composants.sh`)
 **Écrit, compilé et essayé le 28/12/2026 ; chaque essai vu échouer.** Le code de `hangar-cli` sans ligne de commande ni MCP devient une crate, `hangar-core`. Plus de `isoler.sh` : `drone-headless --reseau isole` existe déjà et met Betaflight dans son réseau. Le programme de vol meurt avec le thread qui l'a lancé. `--betaflight` dit où il est ; absent, le refus est `NO_PROGRAM`, à la place de `WRONG_FOLDER`. Système qui refuse l'isolation : `NO_ISOLATION`. `drone-headless` rejoint les composants du jeu, avec ses licences.
@@ -119,14 +119,21 @@ Les sept pièces ont aussi réussi le vol automatique avec le vrai Betaflight, u
 - [x] `validate_works_from_anywhere` : lancé d'un dossier vide, avec un faux programme. Vu échouer : code d'aujourd'hui.
 - [x] `a_system_without_isolation_proves_nothing` : code à part, et la preuve d'un vol précédent reste. Vu échouer : rendu comme un vol raté.
 - [x] `no_flight_outlives_a_killed_program`, existant : vu échouer sans `follow`. Puis une fois avec le vrai Betaflight.
-- [x] `composants.sh essai` : `validate` réussit avec les fichiers livrés, hors du dépôt.
+- [x] `composants.sh essai` : `validate` réussit avec les fichiers livrés, hors du dépôt. Depuis l'étape 3, c'est la bibliothèque livrée qui le lance, par `essai-c.sh vol`. Pas dans `verifier.sh complet` : 90 s de plus, et la charge fausserait le vol.
 
 ### 3. API C (Rust, `essai.c`)
-- [ ] Parcours en C : ouvrir, essayer, garder, relire ; `choose_vehicle("local/…")` donne la nouvelle masse. Vu échouer : l'ancien montage est relu.
-- [ ] Essai refusé : rien d'écrit, brouillon et raison lisibles. Fiche changée ailleurs : `REV_CONFLICT`, rien d'écrasé.
-- [ ] Fiche plus récente que les fichiers fabriqués : drone « refusé », jamais l'ancien en vol. Vu échouer : sans comparer les révisions.
-- [ ] Vol automatique arrêté par STOP, par la fermeture, par le délai : aucun processus restant, preuve précédente gardée.
-- [ ] Réglages Betaflight du pilote inchangés, à l'octet, après « Garder ».
+**Écrit et essayé le 28/12/2026 ; chaque règle cassée, son essai vu échouer.** Précisions :
+- La liste du catalogue date de son ouverture : le rouvrir en quittant l'atelier. `choose_vehicle` relit toujours le disque.
+- Le rappel « Vérification ratée » se lit dans `DsContent.check`, `DS_CHECK_FAILED`.
+- Vol arrêté, trop long, ou programme absent : le résultat du vol précédent reste.
+- Refus nouveau, `PARTS_CROSS` : deux pièces qui se traversent de plus de 2 mm [supposé, mousse et sangle]. Hélices à part, électronique dans le châssis permise, châssis caréné écarté : sa forme enveloppe tout.
+- Une batterie changée garde sa face contre le châssis ; avant, celle de 2200 mAh s'y enfonçait de 10 mm.
+- Une pièce locale au nom d'une pièce livrée est ignorée et signalée ; un drone qui s'en servait doit être gardé de nouveau.
+- [x] Parcours en C : ouvrir, essayer, garder, relire ; `choose_vehicle("local/…")` donne la nouvelle masse. Vu échouer : l'ancien montage est relu.
+- [x] Essai refusé : rien d'écrit, brouillon et raison lisibles. Fiche changée ailleurs : `REV_CONFLICT`, rien d'écrasé.
+- [x] Fiche plus récente que les fichiers fabriqués : drone « refusé », jamais l'ancien en vol. Vu échouer : sans comparer les révisions.
+- [x] Vol automatique arrêté par STOP, par la fermeture, par le délai : aucun processus restant, preuve précédente gardée.
+- [x] Réglages Betaflight du pilote inchangés, à l'octet, après « Garder ».
 
 ### 4. Écrans (Unreal, modèle et faux jeu)
 Fichiers : `DroneUiWorkshop.h`, `DroneUiWorkshopScreens.cpp`, interface et faux jeu, textes, essais. L'interface du jeu gagne `KeepWorkshop`, `Workshop`, `TryParts`, `WorkshopDo`.
