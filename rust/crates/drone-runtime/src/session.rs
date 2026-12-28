@@ -1070,7 +1070,7 @@ mod tests {
             game: Some(setup()),
         };
         let profile = ProfileSetup {
-            root: root.clone(),
+            root: root.to_path_buf(),
             id: "essai".into(),
             labels: Labels::default(),
         };
@@ -1143,6 +1143,5 @@ mod tests {
         drop(session);
         assert!(revisions() > before, "fermée avant la dernière écriture");
         free.join().unwrap();
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -371,18 +371,7 @@ impl DsSession {
         let aim = step.aim(&lesson.zones);
         let course = self.map.course.as_ref();
         let start = course.map_or(DVec3::ZERO, |c| c.start.position_m.into());
-        let (center, half, shape) = match aim {
-            None => (DVec3::ZERO, DVec3::ZERO, DS_SHAPE_NONE),
-            Some((at, Shape::Sphere { radius_m })) => {
-                (start + at, DVec3::splat(radius_m), DS_SHAPE_SPHERE)
-            }
-            Some((at, Shape::Box { half_m })) => (start + at, half_m, DS_SHAPE_BOX),
-        };
-        Ok(DsLessonZone {
-            center_m: center.into(),
-            half_m: half.into(),
-            shape,
-        })
+        Ok(zone_on_map(aim, start))
     }
 
     pub fn set_environment(&mut self, e: &DsEnvironment) -> Result<(), Failure> {
@@ -1108,6 +1097,22 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
     }
 }
 
+/// La leçon compte depuis le départ ; le jeu dessine dans le repère de la carte.
+fn zone_on_map(aim: Option<(DVec3, Shape)>, start: DVec3) -> DsLessonZone {
+    let (center, half, shape) = match aim {
+        None => (DVec3::ZERO, DVec3::ZERO, DS_SHAPE_NONE),
+        Some((at, Shape::Sphere { radius_m })) => {
+            (start + at, DVec3::splat(radius_m), DS_SHAPE_SPHERE)
+        }
+        Some((at, Shape::Box { half_m })) => (start + at, half_m, DS_SHAPE_BOX),
+    };
+    DsLessonZone {
+        center_m: center.into(),
+        half_m: half.into(),
+        shape,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1210,5 +1215,25 @@ mod tests {
             seen.push(expected);
         }
         assert_ne!(seen[0], seen[1]);
+    }
+
+    /// Leçon 4 : des boîtes. Celle de la leçon 2, une bulle, est vue par `essai.c`.
+    #[test]
+    fn a_zone_is_drawn_from_the_start_of_the_map() {
+        let text = include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-4.toml");
+        let lesson = Lesson::from_toml(text, "etherfpv.base").unwrap();
+        let zones = lesson.steps.iter().map(|s| {
+            let z = zone_on_map(s.aim(&lesson.zones), DVec3::new(10.0, 20.0, 3.0));
+            (z.shape, z.center_m, z.half_m)
+        });
+        let boxes: Vec<_> = zones.filter(|z| z.0 == DS_SHAPE_BOX).collect();
+        let half = [[15.0, 42.0, 50.0], [15.0, 17.0, 50.0]];
+        assert_eq!(
+            boxes,
+            [
+                (DS_SHAPE_BOX, [10.0, 112.0, 3.0], half[0]),
+                (DS_SHAPE_BOX, [10.0, 137.0, 3.0], half[1]),
+            ]
+        );
     }
 }
