@@ -7,9 +7,11 @@ use drone_core::World;
 use drone_pilot::opponent::Opponent;
 use drone_pilot::referee::{LOST, Outcome, PLAYER, RIVAL, Referee};
 use drone_pilot::seat::{Seat, SeatSetup};
+use drone_pilot::sight::Camera;
 use drone_rules::{Cone, DuelEnd, DuelEvent, DuelMode};
 use drone_runtime::HISTORY;
 use drone_runtime::catalog::ContentCatalog;
+use map_format::Package;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -24,10 +26,15 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
     let text = read(Path::new(rules))?;
     let mode = Arc::new(DuelMode::from_toml(&text, "etherfpv.base").map_err(|e| e.to_string())?);
     let catalog = ContentCatalog::open(Path::new(BASE)).map_err(|e| e.to_string())?;
-    let package = catalog.map(&mode.map).map_err(|e| e.to_string())?;
+    let package = match &o.package {
+        Some(path) => Package::read(path).map_err(|e| e.to_string())?,
+        None => catalog.map(&mode.map).map_err(|e| e.to_string())?,
+    };
     let world = World::from_scene(&package.scene).map_err(|e| e.to_string())?;
     let params = params(&o)?;
     let camera = params.camera.pos_m.into();
+    let eye = Camera::new(camera, mode.camera_deg, params.camera.fov_h_rad);
+    let scenery = world.clone();
 
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut command = Command::new(program.with_file_name("drone-pilot"));
@@ -36,6 +43,9 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
         .args(["--duel", rules, "--niveau", &o.rival])
         .args(["--graine", &(o.seed + 1000).to_string(), "--dossier"])
         .arg(o.workdir.join("adversaire"));
+    if let Some(path) = &o.package {
+        command.arg("--paquet").arg(path);
+    }
     let mut seat = Seat::launch(SeatSetup {
         params,
         betaflight: SitlPaths {
@@ -57,6 +67,9 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
     let mut touches = [0u32; 2];
     // Part du temps où chacun voit l'autre, et contacts en vol, pour comprendre un résultat.
     let (mut steps, mut seen) = (0u32, [0u32; 2]);
+    // Temps de partie avant que chaque caméra montre l'autre drone, et chocs de plus de 2 m/s : un au
+    // plus par vie.
+    let (mut met, mut crashes, mut broken) = ([None; 2], [0u32; 2], [false; 2]);
     let (mut near, mut contacts) = ([true; 2], [0u32; 2]);
     let end = loop {
         sleep(Duration::from_millis(2));
@@ -98,6 +111,21 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
             contacts[k] += u32::from(touches && !near[k]);
             near[k] = shapes[k].contact;
         }
+        let played_s = f64::from(mode.duration_s) - 1e-9 * view.left_ns as f64;
+        let mine = seat.session.snapshot().poses[HISTORY - 1];
+        if let Some(r) = referee.rival().filter(|_| played_s > 0.0) {
+            let poses = [(mine.position, mine.attitude), (r.position, r.attitude)];
+            for k in [PLAYER, RIVAL] {
+                let (at, turn) = poses[k];
+                if met[k].is_none() && eye.sees(&scenery, at, turn, poses[1 - k].0) {
+                    met[k] = Some((played_s * 10.0).round() / 10.0);
+                }
+            }
+        }
+        for k in [PLAYER, RIVAL] {
+            crashes[k] += u32::from(shapes[k].crashed && !broken[k]);
+            broken[k] = shapes[k].crashed;
+        }
         for (n, s) in seen.iter_mut().zip(&view.seats) {
             *n += u32::from(s.sees);
         }
@@ -117,6 +145,8 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
     let share = seen.map(|n| 100 * n / steps.max(1));
     let respawns = view.seats.each_ref().map(|s| s.respawns);
     println!("  Contacts avec le décor : {contacts:?}");
+    println!("  Première image de l'autre, en s de partie : {met:?}");
+    println!("  Chutes ou chocs de plus de 2 m/s : {crashes:?}");
     println!("  Vue libre {share:?} % du temps ; réapparitions {respawns:?}");
     let shocks: Vec<_> = seat
         .shocks

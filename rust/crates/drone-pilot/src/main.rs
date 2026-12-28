@@ -37,6 +37,7 @@ drone-pilot CARTE [options], depuis la racine du dépôt : un drone adverse vole
   --graine N             défauts du pilote (1)
   --tours N              de 1 à 20 (3)
   --duel FICHIER         duel laser sur cette carte, avec ces règles ; écoute alors le jeu sur son entrée
+  --paquet DOSSIER       en duel, un paquet `.dsmap` hors du catalogue, à la place de la carte
   --extension DOSSIER    extensions/etherfpv.base
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --dossier DOSSIER      travail/adversaire : un dossier par vol, gardé si le vol échoue, cinq au plus
@@ -88,6 +89,7 @@ struct Options {
     laps: usize,
     /// Règles d'un duel : il ne suit alors aucun tracé.
     duel: Option<PathBuf>,
+    package: Option<PathBuf>,
     level_name: String,
     extension: PathBuf,
     elf: PathBuf,
@@ -102,6 +104,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
         seed: 1,
         laps: 3,
         duel: None,
+        package: None,
         level_name: "moyen".into(),
         extension: "extensions/etherfpv.base".into(),
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
@@ -116,6 +119,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
                 o.level_name = value;
             }
             "--duel" => o.duel = Some(value.into()),
+            "--paquet" => o.package = Some(value.into()),
             "--graine" => o.seed = value.parse().ok()?,
             "--tours" => o.laps = value.parse().ok().filter(|n| (1..=20).contains(n))?,
             "--extension" => o.extension = value.into(),

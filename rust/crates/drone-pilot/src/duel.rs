@@ -9,6 +9,7 @@ use drone_pilot::seat::{Seat, SeatSetup};
 use drone_rules::DuelMode;
 use drone_runtime::Phase;
 use drone_runtime::catalog::ContentCatalog;
+use map_format::Package;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -51,7 +52,10 @@ fn fly(o: &Options, rules: &Path, workdir: PathBuf) -> Result<End, End> {
     let catalog = ContentCatalog::open(&o.extension).map_err(lost)?;
     let id = |name: &str| ContentId::resolve(name, "etherfpv.base").map_err(lost);
     let drone = catalog.drone(&id(&o.drone)?).map_err(lost)?;
-    let package = catalog.map(&id(&o.map)?).map_err(lost)?;
+    let package = match &o.package {
+        Some(path) => Package::read(path).map_err(lost)?,
+        None => catalog.map(&id(&o.map)?).map_err(lost)?,
+    };
     let text = std::fs::read_to_string(rules).map_err(lost)?;
     let mode = Arc::new(DuelMode::from_toml(&text, "etherfpv.base").map_err(lost)?);
     let world = World::from_scene(&package.scene).map_err(lost)?;

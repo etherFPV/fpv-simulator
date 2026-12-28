@@ -86,6 +86,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
   --partie PARTIE        complet : plein ou faible, la batterie
   --rapport FICHIER      complet : report.json produit avec physics.toml
+  --paquet DOSSIER       duel : un paquet `.dsmap` hors du catalogue, à la place de la carte du mode
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
 struct Options {
@@ -110,6 +111,7 @@ struct Options {
     workdir: PathBuf,
     part: String,
     report: PathBuf,
+    package: Option<PathBuf>,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -134,6 +136,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         workdir: "travail/headless".into(),
         part: String::new(),
         report: PathBuf::new(),
+        package: None,
     };
     while let Some(name) = args.next() {
         let value = args.next().ok_or(format!("{name} : valeur absente"))?;
@@ -161,6 +164,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--betaflight" => o.elf = value.into(),
             "--reglages" => o.settings = value.into(),
             "--partie" => o.part = value,
+            "--paquet" => o.package = Some(value.into()),
             "--rapport" => o.report = value.into(),
             "--dossier" => o.workdir = value.into(),
             _ => return Err(format!("Option inconnue : {name}")),

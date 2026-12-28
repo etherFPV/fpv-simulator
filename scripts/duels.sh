@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # Série de duels entiers sans Unreal, deux vrais Betaflight chacun, trois duels à la fois au plus.
 # Usage : scripts/duels.sh [duels, 20] [niveau de la place 0, moyen] [niveau de la place 1, moyen]
+# REGLES=fichier : autres règles ; PAQUET=dossier.dsmap : carte hors du catalogue.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 DUELS="${1:-20}"
 A="${2:-moyen}"
 B="${3:-moyen}"
 ENSEMBLE="${ENSEMBLE:-3}"
-REGLES=rust/crates/drone-headless/essais/duel-bando.toml
+REGLES="${REGLES:-rust/crates/drone-headless/essais/duel-bando.toml}"
 (cd rust && env -u CARGO_TARGET_DIR cargo build -q --release -p drone-headless -p drone-pilot)
-DOSSIER="$PWD/travail/duels/$A-$B"
+DOSSIER="$PWD/travail/duels/$(basename "$REGLES" .toml)/$A-$B"
 rm -rf "$DOSSIER"
 mkdir -p "$DOSSIER"
 duel() {
   timeout 600 scripts/isoler.sh rust/target/release/drone-headless duel "$REGLES" \
-    --niveau "$A" --contre "$B" --graine "$1" --dossier "$DOSSIER/$1" >"$DOSSIER/$1.txt" 2>&1 ||
+    --niveau "$A" --contre "$B" --graine "$1" ${PAQUET:+--paquet "$PAQUET"} --dossier "$DOSSIER/$1" >"$DOSSIER/$1.txt" 2>&1 ||
     echo "✘ sans résultat (code $?)" >>"$DOSSIER/$1.txt"
 }
 for ((n = 1; n <= DUELS; n++)); do
