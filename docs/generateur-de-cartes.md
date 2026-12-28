@@ -105,6 +105,21 @@ Pour qu'un modèle passe : sur les grandes faces planes, collision confondue ave
 - Les portes sont dans `<couche>/e0/p<pièce>/cloison` et `<couche>/e0/cloison0` : `drone-map objects` donne le milieu de chaque seuil, pour y poser un portique.
 - `bar_m`, sur un portique : barres de 0,02 à 0,2 m d'épaisseur, 0,1 sinon.
 
+## Une forêt autour du parcours
+
+```json
+{ "id": "bois", "gen": "vegetation.forest",
+  "params": { "density_per_ha": 400, "corridor_m": 2.2, "fallen_trunks": 2 } }
+```
+
+Poser d'abord les portiques et les points de contournement : les arbres se sèment autour de la ligne de vol, jamais dessus. Déplacer un portique ne ressème que les arbres proches de l'ancien et du nouveau tracé. Des troncs nus seulement, sans feuillage pour l'instant.
+
+- `corridor_m` : largeur libre de tronc à tronc, 1,16 à 10 m, 2,2 sinon. Pour un 5 pouces, le contrôle en demande 1,96 en profil standard et 1,16 en expert.
+- `density_per_ha` : 0 à 1 000 arbres par hectare, 400 sinon ; deux fois plus serrés à moins de 3 m du couloir.
+- `trunk_radius_m` : rayon à la base des plus gros troncs, 0,1 à 0,8 m. `clear_trunk_m` : leur hauteur, 2 à 12 m.
+- `fallen_trunks` : troncs couchés en travers du couloir, 0 à 20, 2 sinon. Le tracé doit les survoler à 1 m au moins ; s'il est trop bas, la carte est refusée et le message dit à quelle hauteur le relever.
+- Clés : `<couche>/<case>/<candidat>` pour un arbre semé, `<couche>/virage/<passage>` pour celui qui se dresse devant un virage, `<couche>/couche/<passage>` pour un tronc couché. Une retouche peut en retirer un.
+
 ## Ce que vaut un rapport de contrôle
 
 - **Pour un drone** : le verdict ne vaut que pour le drone nommé dans le rapport. Le jeu affiche « non contrôlée » tant qu'il ne compare pas ce drone à celui du joueur.
