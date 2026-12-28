@@ -295,7 +295,7 @@ int32 FDroneUiModel::RowCount() const
 	case EDroneUiScreen::Settings:
 		return DroneUiSettings + DroneUiMoreScreens;
 	case EDroneUiScreen::Pause:
-		return Backend->AreWorldSettingsKept() ? 4 : 3;
+		return Backend->AreWorldSettingsKept() ? 5 : 4;
 	default:
 		return 0;
 	}
@@ -648,6 +648,8 @@ void FDroneUiModel::Accept()
 		case EDroneUiPause::Leave:
 			Backend->EndFlight();
 			Open(EDroneUiScreen::PreFlight);
+			break;
+		case EDroneUiPause::Tuning:
 			break;
 		case EDroneUiPause::Preset:
 			HoldEnd = 0;
@@ -1039,6 +1041,10 @@ FString FDroneUiModel::Subtitle() const
 		{
 			return Texts.Get(TEXT("pause.prereglage.detail"));
 		}
+		if (Selected() == (int32)EDroneUiPause::Tuning)
+		{
+			return Texts.Get(TEXT("pause.betaflight.detail"));
+		}
 		// Le même mot que le bouton du dessous.
 		const bool bRematch = Stuck && Stuck->Key == TEXT("pause.manette") && Pilot.Choice.Mode == EDroneUiMode::Versus;
 		const FString Why = Stuck ? Texts.Get(bRematch ? FString(TEXT("pause.manette.revanche")) : Stuck->Key, Stuck->Values) + TEXT("\n") : FString();
@@ -1076,7 +1082,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 	}
 	if (Current == EDroneUiScreen::Pause)
 	{
-		Out = { { Texts.Get(TEXT("pause.reprendre")) }, { Texts.Get(Pilot.Choice.Mode == EDroneUiMode::Versus ? TEXT("pause.revanche") : TEXT("pause.reapparaitre")) }, { Texts.Get(TEXT("pause.quitter")) } };
+		Out = { { Texts.Get(TEXT("pause.reprendre")) }, { Texts.Get(Pilot.Choice.Mode == EDroneUiMode::Versus ? TEXT("pause.revanche") : TEXT("pause.reapparaitre")) }, { Texts.Get(TEXT("pause.quitter")) }, { Texts.Get(TEXT("pause.betaflight")), {}, {}, true } };
 		if (RowCount() > Out.Num())
 		{
 			Out.Add({ Texts.Get(TEXT("pause.prereglage")), Texts.Get(TEXT("commun.maintenir")), HoldEnd ? Texts.Get(TEXT("commun.tenu")) : FString() });
@@ -1300,7 +1306,9 @@ TArray<FDroneUiModel::FPair> FDroneUiModel::Help() const
 	}
 	const bool bEdit = IsEditing();
 	TArray<FPair> Out = { Gesture(TEXT("choisir"), bEdit ? TEXT("changer") : TEXT("choisir")), Gesture(TEXT("valider"), bEdit ? TEXT("garder") : TEXT("valider")) };
-	if (LastInput == EDroneUiInput::Mouse && (Current == EDroneUiScreen::PreFlight || Current == EDroneUiScreen::Settings || (IsMore() && Options(Selected()).Num() > 1)))
+	// Au manche d'une radio, gauche et droite valident ou reviennent.
+	const bool bValues = Current == EDroneUiScreen::PreFlight || Current == EDroneUiScreen::Settings || IsMore();
+	if (LastInput != EDroneUiInput::Radio && !bEdit && bValues && Options(Selected()).Num() > 1)
 	{
 		Out.Add(Gesture(TEXT("changer"), TEXT("changer")));
 	}

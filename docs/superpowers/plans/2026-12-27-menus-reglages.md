@@ -235,3 +235,13 @@ Fichiers : `DroneUi` (dessin et choix), `DroneSim` (données), textes.
 - Reprendre une version sans un réglage requis est refusé (`DS_TUNING_UNFIT_VERSION`).
 - Rates : noms et unités de Betaflight Configurator pour chaque type ; `rate_limit` s'appelle « Limite » ; la vitesse demandée manche à fond vient de notre courbe, comparée à Betaflight par `rates_are_kept_and_followed_in_every_type`.
 - Essai `fenetre` : sous `-RenderOffscreen`, la fausse fenêtre d'Unreal se dit toujours en plein écran, et aucune taille n'est gardée. Il lui faut une vraie fenêtre, dans l'écran virtuel.
+
+## Corrections après audit (28/12/2026, branche `menus-justes`, API 31)
+- [x] Interrupteurs Pause et Réapparition de la radio : deux compteurs d'appuis dans `DsRadioState`. Pendant la pause, ils ne font rien : la reprise se demande au menu.
+- [x] Betaflight s'ouvre et se ferme hors du thread du jeu (`FDroneSimTuner`) ; un vol, les records et les extensions attendent cette fermeture comme celle d'un vol.
+- [x] Pause : ligne grisée « Quitte le vol pour régler Betaflight ». Réglages, Betaflight : page « PID et filtres », avec la connexion de Configurator et ce qui n'agit pas ici.
+- [x] Changer de fenêtre ne met pas le jeu en pause (`bPauseOnLossOfFocus=false`, valeur d'Unreal) : Configurator reste utilisable. Contrôlé par `ui.sh betaflight`.
+- [x] La version égale aux réglages écrits par le jeu s'appelle « Réglages d'origine » ; « Hors du jeu » reste pour les autres.
+- [x] Appareil branché mais muet plus de 2 s [supposé] : dit par la note 4 de l'écran Commandes, quelle qu'en soit la cause.
+- [x] Numéro d'un tour : compté sur tout le vol à l'écran. Le noyau, lui, repart de zéro à chaque réapparition, pour que le rejeu dise la même chose.
+- Une ligne refusée par Betaflight lui-même ne peut pas venir des menus, dont les bornes sont les siennes : essayée en Rust (`sitl.rs`). Le menu est essayé avec un fichier changé hors du jeu.

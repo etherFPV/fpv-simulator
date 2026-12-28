@@ -179,6 +179,7 @@ void FDroneUiLessonsModel::Hover(int32 Row)
 	if (Row != Chosen && Row >= 0 && Row < RowCount())
 	{
 		++Changes;
+		Notice.Reset();
 		Chosen = Row;
 	}
 }

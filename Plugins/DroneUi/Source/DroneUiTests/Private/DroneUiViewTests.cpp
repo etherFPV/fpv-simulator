@@ -196,7 +196,15 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeTuner.Min = 1000;
 		F.FakeTuner.Max = 1998;
 	};
-	for (int32 i = 0; i < 6; ++i)
+	for (int32 i = 0; i < 8; ++i)
+	{
+		Screen(*FString::Printf(TEXT("configurator-%d"), i), 3, { Down, Down, Down, Down, Down, Down, Accept });
+		for (int32 k = 0; k < i; ++k)
+		{
+			Out.Last().Path.Add(Down);
+		}
+	}
+	for (int32 i = 0; i < 7; ++i)
 	{
 		Screen(*FString::Printf(TEXT("betaflight-%d"), i), 3, {});
 		for (int32 k = 0; k < i; ++k)
@@ -692,6 +700,43 @@ bool FDroneUiInputTest::RunTest(const FString&)
 	TestEqual(TEXT("second clic rapide"), Model->Choice().Map, Fake->FakeMaps[0].Id);
 	Mouse(Damage, EKeys::RightMouseButton, false);
 	TestEqual(TEXT("le bouton droit ne change rien"), (int32)Model->Choice().Damage, 0);
+
+	// Écrans Betaflight : survoler, changer une valeur, tenir un geste risqué, puis lâcher.
+	auto At = [&](int32 Row) { return DroneUiStyle::HomeTop + (Row + 0.5) * (!Model->Note().IsEmpty() || Model->Rows().Num() > 7 ? DroneUiStyle::HomeSmallRow : DroneUiStyle::HomeRow); };
+	auto Open = [&](std::initializer_list<EDroneUiAction> Actions)
+	{
+		for (const EDroneUiAction Action : Actions)
+		{
+			Model->Do(Action, EDroneUiInput::Keyboard);
+		}
+		Wait(0.05);
+	};
+	using enum EDroneUiAction;
+	Open({ Back, Down, Down, Down, Down, Accept, Down, Down, Down, Down, Down, Accept });
+	TestTrue(TEXT("Betaflight"), Model->Screen() == EDroneUiScreen::Betaflight);
+	Mouse(At(0), EKeys::LeftMouseButton, false);
+	TestTrue(TEXT("clic : rates ouverts"), Model->Screen() == EDroneUiScreen::Rates);
+	const FString Kind = Model->Rows()[0].Value;
+	Mouse(At(0), EKeys::LeftMouseButton, false);
+	TestNotEqual(TEXT("clic : autre type"), Model->Rows()[0].Value, Kind);
+	Mouse(At(2), EKeys::RightMouseButton, false);
+	TestEqual(TEXT("bouton droit : rien"), Model->Selected(), 0);
+	Open({ Back });
+	Mouse(At(2), EKeys::LeftMouseButton, false);
+	TestEqual(TEXT("clic : appliqué"), Fake->FakeTuner.Done, 1);
+	Mouse(At(5), EKeys::LeftMouseButton, false);
+	Wait(1.2);
+	TestFalse(TEXT("clic bref sur un geste à tenir : rien"), Fake->TunerAsked.IsSet());
+	const FVector2D Held = FVector2D(Ui->GetTickSpaceGeometry().LocalToAbsolute(FVector2D(300, At(5))));
+	const FPointerEvent Hold(0, Held, Held, TSet<FKey>{ EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0, FModifierKeysState());
+	App.ProcessMouseButtonDownEvent(nullptr, Hold);
+	Wait(1.2);
+	App.ProcessMouseButtonUpEvent(Hold);
+	TestTrue(TEXT("clic tenu : réglages d'origine"), Fake->TunerAsked == EDroneUiTunerAction::Reset);
+	Mouse(At(6), EKeys::LeftMouseButton, false);
+	TestTrue(TEXT("clic : aide"), Model->Screen() == EDroneUiScreen::Configurator);
+	Open({ Back, Back, Back, Up, Up, Up, Up, Accept });
+	TestTrue(TEXT("revenu avant le vol"), Model->Screen() == EDroneUiScreen::PreFlight);
 
 	// Manche poussé vers le bas, puis perdu : la sélection ne bouge plus.
 	auto Lost = [&](const TCHAR* What, TFunctionRef<void()> Lose)

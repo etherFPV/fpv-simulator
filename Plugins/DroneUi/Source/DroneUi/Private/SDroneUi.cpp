@@ -215,16 +215,15 @@ SDroneUi::FColumns SDroneUi::Columns() const
 double SDroneUi::MenuWidth() const
 {
 	const FColumns C = Columns();
-	if (C.Value == 0)
+	double Out = C.Value == 0 ? HomeWidth : FMath::Clamp(C.Label + C.Value + C.Count + 2 * PanelPadX + 2 * PanelGap, FlightWidth, MaxMenuWidth);
+	for (const FDroneUiModel::FRow& R : Model->Rows())
 	{
-		double Out = HomeWidth;
-		for (const FDroneUiModel::FRow& R : Model->Rows())
+		if (R.Value.IsEmpty())
 		{
 			Out = FMath::Max(Out, 1.03 * Measure(R.Label, EntryText, true) + 2 * PanelPadX);
 		}
-		return Out;
 	}
-	return FMath::Clamp(C.Label + C.Value + C.Count + 2 * PanelPadX + 2 * PanelGap, FlightWidth, MaxMenuWidth);
+	return Out;
 }
 
 TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Content, double RowWidth, double RowHeight)
@@ -232,7 +231,8 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 	const FDroneUiTheme& T = Colors();
 	const bool bOn = Index == Model->Selected();
 	const bool bGo = Model->Screen() == EDroneUiScreen::PreFlight;
-	const FColor Ink = bOn ? T.OnActive : T.Ink;
+	// À mi-chemin du fond : encore lisible.
+	const FColor Ink = bOn ? T.OnActive : Content.bOff ? FMath::Lerp(FLinearColor(T.Panel), FLinearColor(T.Ink), 0.5f).ToFColor(true) : T.Ink;
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
 	if (Content.Value.IsEmpty())
 	{
@@ -279,11 +279,18 @@ TSharedRef<SWidget> SDroneUi::Help()
 	const FDroneUiTheme& T = Colors();
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
 	const TArray<FDroneUiModel::FPair> Gestures = Model->Help();
+	double Letters = 0;
+	for (const FDroneUiModel::FPair& G : Gestures)
+	{
+		Letters += Measure(G.Name, BodyText, true) + Measure(G.Detail, BodyText, false);
+	}
+	// Quatre gestes en grands textes : les réduire plutôt que perdre le retour, avec 5 % de marge pour l'arrondi au pixel.
+	const double Room = Width - 2 * Margin - Gestures.Num() * (HelpGap + 11), Size = BodyText * FMath::Min(1.0, 0.95 * Room / Letters);
 	for (int32 i = 0; i < Gestures.Num(); ++i)
 	{
 		const TSharedRef<SWidget> Pair = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 11, 0)[Text(Gestures[i].Name, BodyText, T.Ink, true)]
-			+ SHorizontalBox::Slot().AutoWidth()[Text(Gestures[i].Detail, BodyText, T.Ink)];
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 11, 0)[Text(Gestures[i].Name, Size, T.Ink, true)]
+			+ SHorizontalBox::Slot().AutoWidth()[Text(Gestures[i].Detail, Size, T.Ink)];
 		// Le retour reste visible et se clique, quel que soit l'appareil.
 		auto Click = [this, bBack = i == Gestures.Num() - 1]
 		{
