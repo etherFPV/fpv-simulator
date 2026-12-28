@@ -82,11 +82,11 @@ LIMITE=()
 # Un seul essai ou une seule compilation à la fois, toutes copies réunies : `essai-menus` crée une
 # manette virtuelle, qui prendrait les commandes d'un autre vol automatique.
 case "${1:-}" in
-  compiler | essai* | rendu* | latence)
+  compiler | essai* | rendu* | latence | script)
     if [ -z "${UNREAL_SEUL:-}" ]; then
       # Essais dans un écran virtuel. `rendu` et `latence` mesurent le vrai affichage : écran branché exigé.
       ECRAN=()
-      case "$1" in essai*) ECRAN=("$RACINE/scripts/ecran-virtuel.sh") ;; esac
+      case "$1" in essai* | script) ECRAN=("$RACINE/scripts/ecran-virtuel.sh") ;; esac
       # -o : les programmes lancés n'héritent pas du verrou. Code 3 : rien n'a été lancé.
       UNREAL_SEUL=1 exec flock -o -w 1200 -E 3 \
         "$(git -C "$RACINE" rev-parse --path-format=absolute --git-common-dir)/unreal.verrou" "${ECRAN[@]}" "$RACINE/scripts/unreal.sh" "$@"

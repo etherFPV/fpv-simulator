@@ -17,7 +17,7 @@ SURFACES = {
     "Brique": dict(images=("Brique", "Enduit"), part=0.6, tailles=(2.0, 1.85), teinte=(0.8, 0.76, 0.7), salete=1, nuance=1),
     "Sol": dict(images=("Pre", "Sol"), part=0.6, tailles=(2.0, 3.1), teinte=(0.95, 1.05, 0.8), monde=True),
     # Sous les arbres : feuilles tombées, herbe et brindilles par taches. Tailles des motifs : celles de la source.
-    "SousBois": dict(images=("Feuilles", "Mousse"), part=0.8, tailles=(2.3, 2.0), teinte=(1.0, 1.0, 0.9), monde=True),
+    "SousBois": dict(images=("Feuilles", "Mousse"), part=0.5, tailles=(2.3, 2.0), teinte=(0.95, 0.85, 0.7), monde=True),
     "Bois": dict(images=("Ecorce", "Ecorce"), part=0, tailles=(2.0, 2.0), teinte=(0.9, 0.85, 0.8), nuance=1),
 }
 # Style manga, palette « été » : peinture claire et peinture dessous, là où elle s'écaille.
