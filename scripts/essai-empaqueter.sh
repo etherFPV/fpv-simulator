@@ -27,9 +27,10 @@ attendre() {
 }
 libre() { flock -n "$VERROU" true; }
 
-mkdir -p "$D/scripts" "$D/.nix" "$(dirname "$UAT")" "$E/decors"
-echo a >"$E/decors/a.uasset"
-cp "$RACINE"/scripts/{empaqueter,moteur,controler-paquet}.sh "$RACINE/scripts/deplier.py" "$D/scripts/"
+mkdir -p "$D/scripts" "$D/.nix" "$D/Plugins" "$(dirname "$UAT")" "$E/decors"
+cp -r "$RACINE/Plugins/DroneSim" "$D/Plugins/"
+for f in SM_{FutRouge,FutBleu,Pneu,Tuyau} MI_{Sol,Beton,Enduit} MI_NonRelie; do echo a >"$E/decors/$f.uasset"; done
+cp "$RACINE"/scripts/{empaqueter,moteur,controler-paquet}.sh "$RACINE"/scripts/{deplier,decors-du-jeu}.py "$D/scripts/"
 cp -r "$RACINE/empaquetage" "$D/"
 [ ! -e "$RACINE/.nix/nss" ] || cp -P "$RACINE"/.nix/{nss,nspr} "$D/.nix/"
 printf '#!/bin/sh\nmkdir -p travail/composants/Simulateur travail/composants/Betaflight\n' >"$D/scripts/composants.sh"
@@ -42,10 +43,16 @@ moteur() { printf '#!/usr/bin/env bash\n%s\n' "$1" >"$UAT"; chmod +x "$UAT"; }
 export UE_ROOT="$E/moteur" DECORS="$E/decors"
 lancer() { (cd "$D" && scripts/empaqueter.sh) >"$E/dit.txt" 2>&1; }
 
-moteur 'echo rien de reconnu; exit 7'
+moteur 'echo "options : $*"; echo rien de reconnu; exit 7'
 code=0
 lancer || code=$?
 [ "$code" = 1 ] && grep -q 'rien de reconnu' "$E/dit.txt" && grep -q 'ÉCHEC : empaquetage (code 7)' "$E/dit.txt" || rate "échec muet, code $code"
+J="$D/travail/paquet/journal.txt"
+grep -q 'PACKAGE=[^ ]*SM_FutRouge' "$J" && ! grep -q NonRelie "$J" || rate "choix des décors"
+mv "$E/decors/MI_Sol.uasset" "$E/garde"
+lancer && rate "décor absent accepté"
+grep -q 'décor absent : MI_Sol' "$E/dit.txt" || rate "décor absent non dit"
+mv "$E/garde" "$E/decors/MI_Sol.uasset"
 moteur 'for i in $(seq 50); do echo "ligne $i"; done; echo "x error: cause"; exit 7'
 lancer && rate "échec accepté"
 grep -q 'x error: cause' "$E/dit.txt" && ! grep -q 'ligne 50' "$E/dit.txt" || rate "ligne d'erreur non montrée"
