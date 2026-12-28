@@ -19,10 +19,10 @@ const PUSH_AHEAD_S: f64 = 0.06;
 const GRAVITY: f64 = 9.80665;
 /// Sous cette force voulue, la direction compte de moins en moins : elle peut s'inverser d'un coup.
 const FAINT: f64 = 0.2 * GRAVITY;
-/// Pour redescendre, il laisse tomber le drone au lieu de le retourner : ses corrections gardent
-/// cette force vers le haut. Un tracé qui plonge plus fort est suivi. Gaz au minimum, Betaflight
-/// pousse encore pour tenir l'attitude ; dans le vent, le pilote visait alors le sol. [supposé]
-const LIFT: f64 = 0.5 * GRAVITY;
+/// Quand il corrige vers le bas, il tourne moins vite, jusqu'à cette part. Gaz au minimum, les
+/// moteurs n'ont presque plus de force pour tourner : Betaflight en ajoute, le drone monte, et le
+/// pilote visait le sol pour redescendre. Une plongée du tracé n'est pas ralentie. [supposé]
+const WEAK_TURN: f64 = 0.2;
 /// Moteurs presque au ralenti : la poussée ne descend plus, son écart ne s'accumule pas.
 const IDLE: f64 = 0.3 * GRAVITY;
 /// Correction de la poussée, à chaque pas de 1 ms.
@@ -151,9 +151,7 @@ impl Track {
         self.air += AIR * (felt - up * felt.dot(up) - self.air);
         let air = self.air;
         let speed2 = s.velocity.length_squared();
-        let planned = self.planned(LEAN_AHEAD_S, speed2);
-        let mut aim = planned + back - air;
-        aim.z = aim.z.max(LIFT.min(planned.z + GRAVITY));
+        let aim = self.planned(LEAN_AHEAD_S, speed2) + back - air;
         let force = self.planned(PUSH_AHEAD_S, speed2) + back - air;
 
         // Rotation la plus courte vers la force voulue, dans le repère du drone.
@@ -161,6 +159,7 @@ impl Track {
         let axis = DVec3::Z.cross(to);
         let angle = libm::atan2(axis.length(), to.z);
         let sure = (aim.length() / FAINT).min(1.0);
+        let sure = sure * ((back.z - air.z) / GRAVITY).clamp(WEAK_TURN, 1.0);
         let turn = axis.normalize_or(DVec3::Y) * (TURN * angle * sure).to_degrees();
         let stick = |axis, rate: f64| {
             let share = rate / rates.requested(axis, 1.0);

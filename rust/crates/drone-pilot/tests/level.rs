@@ -138,11 +138,11 @@ fn a_brief_push_of_the_air_does_not_flip_the_drone() {
     );
 }
 
-/// Poussé vers le haut entre les portiques 7 et 8 d'`anneau-10`, là où le tracé est plat : pour
-/// redescendre, le pilote ne met pas les hélices vers le sol. Position et vitesse d'un vol qui se
-/// retournait.
+/// Poussé vers le haut entre les portiques 7 et 8 d'`anneau-10`, gaz au minimum : le drone ne se
+/// jette pas vers le sol. Position et vitesse d'un vol qui se retournait. Sans la règle, le pilote
+/// demande la rotation la plus forte.
 #[test]
-fn going_back_down_never_points_the_rotors_at_the_ground() {
+fn without_thrust_it_turns_slowly() {
     let (catalog, params, settings) = open();
     let trace = catalog.trace(&id("anneau-10"), &params).unwrap();
     let points = path(&trace.approach, &trace.points, 1);
@@ -156,16 +156,13 @@ fn going_back_down_never_points_the_rotors_at_the_ground() {
     s.position.z += 0.24;
     s.velocity = 0.85 * p.speed_mps * DVec3::from(p.direction) + 0.9 * DVec3::Z;
     let rates = Rates::read(&settings).unwrap();
-    let mut track = Track::new(&points, 0.85, hover::table(&params), rates);
+    let mut track = Track::new(&points, 0.85, hover::table(&params), rates.clone());
     let steps = points[..=near].windows(2);
     let along = steps.map(|w| DVec3::from(w[0].position_m).distance(w[1].position_m.into()));
     track.seek(along.sum());
-    for _ in 0..2000 {
-        let [roll, pitch, _] = track.steer(&s).0;
-        let turn = DVec3::new(roll, pitch, 0.0);
-        s.attitude = (s.attitude * DQuat::from_scaled_axis(0.02 * turn)).normalize();
-    }
-    let up = s.attitude * DVec3::Z;
-    println!("hélices vers {up:.2}");
-    assert!(up.z > 0.0, "hélices vers le sol : {up:.2}");
+    let sticks = track.steer(&s).0;
+    let asked = [0, 1].map(|axis| rates.requested(axis, sticks[axis]));
+    let share = asked[0].hypot(asked[1]) / rates.requested(0, 1.0);
+    println!("part de la rotation la plus forte : {share:.2}");
+    assert!(share < 0.6, "{asked:.0?} °/s demandés");
 }
