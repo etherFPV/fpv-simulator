@@ -66,7 +66,7 @@ public:
 	virtual bool IsStickLost() const override { return bStickLost; }
 	virtual void Respawn() override;
 	virtual bool AreWorldSettingsKept() const override { return bWorldSettingsKept; }
-	virtual bool CanTurnDroneOver() const override { return bFreeFlight && Damage.overturned != 0; }
+	virtual bool CanTurnDroneOver() const override { return bFreeFlight && Wear.overturned != 0; }
 	virtual bool CanRepairOnSite() const override { return bFreeFlight && bWorn; }
 	/** Demandé depuis la pause : fait à la reprise. */
 	virtual void TurnDroneOver() override { bTurnAsked = true; }
@@ -256,7 +256,7 @@ private:
 	FString Message;
 	double MessageEnd = 0;
 	FString DamageText;
-	DsDamage Damage = {};
+	DsDamage Wear = {};
 	/** Ni course, ni leçon, ni duel : les gestes de reprise y sont permis. */
 	bool bFreeFlight = false;
 	/** Hélice abîmée ou batterie éjectée. */

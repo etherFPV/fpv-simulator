@@ -1106,13 +1106,13 @@ void UDroneSimSubsystem::Update()
 	const bool bTold = Api->get_damage_text(Session, 0, &Told) == DS_OK;
 	const uint8* const Said = GetFlightView().bEnglish ? Told.en : Told.fr;
 	DamageText = bTold ? FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Said))) : FString();
-	if (Api->get_damage(Session, 0, &Damage) != DS_OK)
+	if (Api->get_damage(Session, 0, &Wear) != DS_OK)
 	{
-		Damage = {};
+		Wear = {};
 	}
 	bFreeFlight = !bHasGame || (Game.kind == DS_MODE_FREE && !IsLesson());
-	bWorn = Damage.strap >= 1;
-	for (const auto& Blades : Damage.blade_missing)
+	bWorn = Wear.strap >= 1;
+	for (const auto& Blades : Wear.blade_missing)
 	{
 		for (const double Missing : Blades)
 		{
@@ -1122,15 +1122,24 @@ void UDroneSimSubsystem::Update()
 	// Demandés depuis la pause : faits une fois le vol repris. Un refus est dit au pilote.
 	if ((bTurnAsked || bRepairAsked) && bHasState && State.phase == DS_PHASE_FLYING)
 	{
+		// Un geste par image : retourné, le drone attend que Betaflight ait recalé son horizon, et la
+		// réparation se fait ensuite. Un geste devenu inutile entre-temps n'est pas un refus à dire.
 		if (bTurnAsked)
 		{
-			Check(Api->upright(Session, 0));
+			bTurnAsked = false;
+			if (CanTurnDroneOver())
+			{
+				Check(Api->upright(Session, 0));
+			}
 		}
-		if (bRepairAsked)
+		else
 		{
-			Check(Api->mend(Session, 0));
+			bRepairAsked = false;
+			if (CanRepairOnSite())
+			{
+				Check(Api->mend(Session, 0));
+			}
 		}
-		bTurnAsked = bRepairAsked = false;
 	}
 	if (IsLesson())
 	{

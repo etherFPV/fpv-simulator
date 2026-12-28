@@ -43,6 +43,8 @@ private:
 	void ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double CmPerPixel);
 	/** Vrai si l'interrupteur doit être levé. */
 	bool PlayRestart(UDroneSimSubsystem& Sim);
+	/** Essai de reprise : après la chute, désarmer, retourner, réparer, réarmer. Rend la position de l'interrupteur. */
+	bool PlayRecover(UDroneSimSubsystem& Sim);
 	/** Manches vers le prochain point du parcours, dans une maison ou contre le vent. */
 	void FollowRoute(const DsSeatState& State, double& Roll, double& Pitch, double& Height);
 
@@ -102,6 +104,10 @@ private:
 	double DemoGround = 0;
 	int32 SeenImpacts = 0;
 	bool bWallHit = false;
+	/** Essai « recommencer » : retour au départ demandé par le pilote, le drone étant resté sur place. */
+	bool bAskedBack = false;
+	enum class ERecover : uint8 { Fly, Down, Asked, Up, Flown } Recover = ERecover::Fly;
+	double RecoverTime = 0;
 	/** Essai -DroneTours= : tours chronométrés à finir. */
 	int32 LapsDemo = 0;
 	/** Essai -DroneRecommencer : interrupteur baissé après le choc, puis relevé dès que le drone reposé au départ est « PRÊT » ; puis le bouton « Réapparaître », interrupteur resté levé. */

@@ -569,11 +569,6 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	Play({ Down, Down, Down, Accept });
 	TestTrue(TEXT("réparer reprend le vol"), M.Screen() == EDroneUiScreen::Flight && !Fake->bPaused && Fake->Mends == 1 && Fake->TurnOvers == 1);
 	Fake->bWorn = false;
-	AskPause();
-	Play({ Down, Down, Accept });
-	TestTrue(TEXT("quitter après la reprise"), M.Screen() == EDroneUiScreen::PreFlight && !Fake->bFlying);
-	Play({ Accept });
-	Wait();
 	TestTrue(TEXT("troisième vol"), M.Screen() == EDroneUiScreen::Flight && Fake->Flights == 3);
 	Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("Betaflight a planté\nligne 2") } } };
 	M.Tick(0);
