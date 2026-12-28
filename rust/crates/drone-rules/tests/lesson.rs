@@ -217,6 +217,28 @@ fn the_wrong_flight_mode_never_starts() {
     }
 }
 
+/// Décoller en Acro puis basculer ne démarre rien : le jeu dit de se poser.
+#[test]
+fn the_right_mode_in_the_air_asks_to_land() {
+    let text = lesson_text(&format!("{BUBBLE}{}", step_text(IN, "")));
+    let mut f = teach(&text.replace("\"acro\"", "\"angle\""), vec![]);
+    let land = |f: &Flying| f.game.view().lesson.unwrap().land_first;
+    f.take_off();
+    assert!(!land(&f), "d'abord changer de mode");
+    f.pilot.assisted = true;
+    f.stay(1, at(0.0, 2.0));
+    assert!(land(&f));
+    assert_eq!(f.told, []);
+    f.pilot.armed = false;
+    f.stay(1, HOME);
+    assert!(!land(&f), "désarmé : prêt à redécoller");
+    f.pilot.armed = true;
+    f.take_off();
+    f.stay(1, at(0.0, 2.0));
+    assert!(!land(&f));
+    assert_eq!(outcomes(&f), [Outcome::Success]);
+}
+
 /// Dégâts, vent, autre monde : la leçon ne compte pas. Un appareil non classé n'y change rien.
 #[test]
 fn damage_and_wind_are_refused_in_a_lesson() {
