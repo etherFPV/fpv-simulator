@@ -1,0 +1,271 @@
+//! Un drone adverse : son réseau, son Betaflight et sa simulation, dans un programme à part. Il peut
+//! planter ou être tué sans toucher au vol du joueur.
+mod isolate;
+
+use content_id::ContentId;
+use drone_bf_link::{Priority, SitlPaths};
+use drone_core::{Environment, World, contact_points};
+use drone_course::{Course, Direction, GateKind};
+use drone_pilot::hover;
+use drone_pilot::level::Level;
+use drone_pilot::pilot::{Order, Orders};
+use drone_pilot::rates::Rates;
+use drone_pilot::track::{Track, path};
+use drone_runtime::catalog::ContentCatalog;
+use drone_runtime::{
+    Device, EventKind, Level as Damage, Phase, Pose, Session, SessionConfig, SimConfig,
+};
+use glam::DVec3;
+use std::fmt::Display;
+use std::io::Read;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::thread::{sleep, spawn};
+use std::time::Duration;
+
+const HELP: &str = "\
+drone-pilot CARTE [options], depuis la racine du dépôt : un drone adverse vole le tracé de la carte
+
+  --drone ID             5inch-6s
+  --niveau NIVEAU        debutant, moyen ou bon (moyen)
+  --graine N             défauts du pilote (1)
+  --tours N              de 1 à 20 (3)
+  --extension DOSSIER    extensions/etherfpv.base
+  --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
+  --dossier DOSSIER      travail/adversaire : réglages et journaux de Betaflight
+
+S'arrête quand son entrée se ferme, donc avec le programme qui l'a lancé.
+Écrit « VOL » au départ et « ARRIVEE secondes » à la fin.
+Code 0 : arrivé. 1 : abandon. 3 : impossible sur cette machine, prendre un vol enregistré.";
+
+enum End {
+    Abandoned(String),
+    /// Ni isolation, ni temps réel : voir la décision 47.
+    Impossible(String),
+}
+
+fn lost(e: impl Display) -> End {
+    End::Abandoned(e.to_string())
+}
+
+struct Options {
+    map: String,
+    drone: String,
+    level: Level,
+    seed: u64,
+    laps: usize,
+    extension: PathBuf,
+    elf: PathBuf,
+    workdir: PathBuf,
+}
+
+fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
+    let mut o = Options {
+        map: args.next()?,
+        drone: "5inch-6s".into(),
+        level: Level::named("moyen")?,
+        seed: 1,
+        laps: 3,
+        extension: "extensions/etherfpv.base".into(),
+        elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
+        workdir: "travail/adversaire".into(),
+    };
+    while let Some(name) = args.next() {
+        let value = args.next()?;
+        match name.as_str() {
+            "--drone" => o.drone = value,
+            "--niveau" => o.level = Level::named(&value)?,
+            "--graine" => o.seed = value.parse().ok()?,
+            "--tours" => o.laps = value.parse().ok().filter(|n| (1..=20).contains(n))?,
+            "--extension" => o.extension = value.into(),
+            "--betaflight" => o.elf = value.into(),
+            "--dossier" => o.workdir = value.into(),
+            _ => return None,
+        }
+    }
+    Some(o)
+}
+
+/// Rang du portique et sens de chaque passage, `laps` fois, puis le premier encore.
+fn passes(course: &Course, laps: usize) -> Vec<(usize, bool)> {
+    let one = course.passes.iter().filter_map(|p| {
+        let index = course.gates.iter().position(|g| g.id == p.gate)?;
+        Some((index, p.direction == Direction::Forward))
+    });
+    let one: Vec<_> = one.collect();
+    let count = laps * one.len() + 1;
+    one.into_iter().cycle().take(count).collect()
+}
+
+struct Flight {
+    session: Session,
+    orders: Orders,
+    parent_gone: Arc<AtomicBool>,
+}
+
+impl Flight {
+    /// Rend les événements de vol, ou la raison d'abandonner. Toutes les 2 ms.
+    fn events(&mut self) -> Result<Vec<(u64, EventKind)>, End> {
+        sleep(Duration::from_millis(2));
+        if self.parent_gone.load(Relaxed) {
+            return Err(lost("le jeu est fermé"));
+        }
+        let mut kept = vec![];
+        for e in self.session.poll_events() {
+            match e.kind {
+                EventKind::Impact(i) => {
+                    return Err(lost(format!("choc à {:.1} m/s en {:.1}", i.speed, i.point)));
+                }
+                EventKind::Unstable(_)
+                | EventKind::Settings(_)
+                | EventKind::FlightControllerCrashed(_)
+                | EventKind::Failed(_) => return Err(lost(format!("{:?}", e.kind))),
+                kind => kept.push((e.step, kind)),
+            }
+        }
+        Ok(kept)
+    }
+
+    /// Monte au-dessus du départ et s'y tient.
+    fn take_off(&mut self, target: DVec3) -> Result<(), End> {
+        let limit = 30_000 / 2;
+        for _ in 0..limit {
+            self.events()?;
+            let s = *self.session.snapshot();
+            if s.phase != Phase::Flying {
+                continue;
+            }
+            if self.session.priorities() != [Priority::Realtime; 2] {
+                return Err(End::Impossible("temps réel refusé par le système".into()));
+            }
+            let now = s.poses[s.poses.len() - 1];
+            if s.fc.armed {
+                self.orders.set(Order::Hold(target));
+            } else if s.fc.seq > 0 && s.fc.blocks.is_empty() {
+                self.orders.set(Order::Armed);
+            }
+            if now.position.distance(target) < 0.3 && now.velocity.length() < 0.2 {
+                return Ok(());
+            }
+        }
+        Err(lost("décollage manqué"))
+    }
+}
+
+fn run(o: Options) -> Result<f64, End> {
+    isolate::isolate()
+        .map_err(|e| End::Impossible(format!("réseau isolé refusé par le système : {e}")))?;
+    let parent_gone = Arc::new(AtomicBool::new(false));
+    let told = parent_gone.clone();
+    spawn(move || {
+        let mut input = std::io::stdin().lock();
+        while matches!(input.read(&mut [0; 64]), Ok(1..)) {}
+        told.store(true, Relaxed);
+    });
+
+    let catalog = ContentCatalog::open(&o.extension).map_err(lost)?;
+    let id = |name: &str| ContentId::resolve(name, "etherfpv.base").map_err(lost);
+    let drone = catalog.drone(&id(&o.drone)?).map_err(lost)?;
+    let map = id(&o.map)?;
+    let trace = catalog.trace(&map, &drone.params).map_err(lost)?;
+    let package = catalog.map(&map).map_err(lost)?;
+    let (course, params) = (package.course, drone.params);
+
+    let steady = hover::hover(&params).ok_or(lost("drone trop lourd pour ses moteurs"))?;
+    let radius_m = contact_points(&params)
+        .map(|r| r.length())
+        .fold(0.0, f64::max);
+    let holes = course.gates.iter().filter(|g| g.kind == GateKind::Gate);
+    let room_m = holes
+        .map(|g| g.width_m.min(g.height_m) / 2.0 - radius_m)
+        .fold(f64::INFINITY, f64::min);
+    let lap = trace.points[trace.points.len() - 1];
+    let mut points = path(&trace.approach, &trace.points, o.laps);
+    let delay_s = o.level.spoil(&mut points, lap.along_m, room_m, o.seed);
+    let rates = Rates::read(&drone.settings).map_err(lost)?;
+    let track = Track::new(&points, o.level.pace, hover::table(&params), rates);
+
+    let ground = DVec3::from(course.start.position_m);
+    let expected = passes(&course, o.laps);
+    let config = SessionConfig {
+        sim: SimConfig {
+            params,
+            world: World::from_scene(&package.scene).map_err(lost)?,
+            env: Environment::default(),
+            wind: DVec3::ZERO,
+            start: Pose {
+                ground,
+                yaw: course.start.azimuth_deg.to_radians(),
+            },
+            seed: o.seed,
+            damage: Damage::Off,
+        },
+        world_id: package.map_hash,
+        gates: course.gates.clone(),
+        betaflight: SitlPaths {
+            elf: o.elf,
+            settings: drone.settings,
+            workdir: o.workdir,
+        },
+    };
+    let orders = Orders::default();
+    let pilot = orders.pilot(steady.throttle, track, Device::Other);
+    let mut f = Flight {
+        session: Session::start(config, Box::new(pilot)).map_err(lost)?,
+        orders,
+        parent_gone,
+    };
+    f.take_off(DVec3::from(points[0].position_m))?;
+
+    println!("VOL");
+    let start_s = f.session.snapshot().time_s;
+    let limit_s = 10.0 + 3.0 * (o.laps + 1) as f64 * lap.time_s / o.level.pace;
+    let mut done = 0;
+    loop {
+        for (step, kind) in f.events()? {
+            let EventKind::Gate { index, crossing } = kind else {
+                continue;
+            };
+            if expected[done] == (index, crossing.forward) {
+                done += 1;
+                if done == expected.len() {
+                    f.orders.set(Order::Disarmed);
+                    return Ok(step as f64 * 1e-3 - start_s);
+                }
+            }
+        }
+        let flown_s = f.session.snapshot().time_s - start_s;
+        if flown_s > delay_s {
+            f.orders.set(Order::Follow);
+        }
+        if flown_s > limit_s {
+            return Err(lost(format!(
+                "{done} passages sur {} seulement",
+                expected.len()
+            )));
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let Some(o) = options(std::env::args().skip(1)) else {
+        eprintln!("{HELP}");
+        return ExitCode::from(2);
+    };
+    match run(o) {
+        Ok(seconds) => {
+            println!("ARRIVEE {seconds:.3}");
+            ExitCode::SUCCESS
+        }
+        Err(End::Abandoned(why)) => {
+            println!("ABANDON {why}");
+            ExitCode::from(1)
+        }
+        Err(End::Impossible(why)) => {
+            println!("IMPOSSIBLE {why}");
+            ExitCode::from(3)
+        }
+    }
+}

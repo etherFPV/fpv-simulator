@@ -5,14 +5,15 @@ use drone_core::World;
 use drone_course::{GateKind, map_hash};
 use drone_pilot::hover;
 use drone_pilot::pilot::Order;
-use drone_pilot::track::Track;
+use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::{
     Best, EventKind, GameEvent, GameSetup, Phase, Pose, PoseSample, Reasons, RecordNews, Session,
 };
 use glam::DVec3;
-use map_check::{Drone, check};
+use map_check::{Drone, Point, check};
 use map_core::{Build, Document, PassDirection, Quality, build};
+use map_format::TracePoint;
 use std::path::Path;
 use std::sync::Arc;
 use std::thread::sleep;
@@ -30,6 +31,17 @@ fn open(map: &str) -> Result<(Document, Build), String> {
 fn identity(built: &Build) -> Result<[u8; 32], String> {
     let json = built.course.to_json().map_err(|e| e.to_string())?;
     Ok(map_hash(&built.scene.to_bytes(), json.as_bytes()))
+}
+
+fn traced(p: &Point) -> TracePoint {
+    TracePoint {
+        position_m: p.position_m.into(),
+        direction: p.direction.into(),
+        curvature: p.curvature.into(),
+        along_m: p.along_m,
+        speed_mps: p.speed_mps,
+        time_s: p.time_s,
+    }
 }
 
 /// Décor et empreinte d'une carte, pour rejouer un vol.
@@ -119,15 +131,12 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let timed = o.mode.is_some();
     let kept = o.profile.is_some();
     let (laps, pace, height) = (o.laps, o.pace, line.approach[0].position_m.z - ground.z);
-    let throttle: Vec<_> = (1..40)
-        .map_while(|k| {
-            let push = 2.0 * f64::from(k);
-            Some([push, hover::push(&params, push)?.throttle])
-        })
-        .collect();
+    let throttle = hover::table(&params);
     let limit_s = 10.0 + 2.0 * (laps + 1) as f64 * report.lap_s / pace;
     let mut f = start_at(o, params, place, |rates| {
-        Track::new(&line, laps, pace, throttle, rates.clone())
+        let [approach, lap] = [&line.approach, &line.points]
+            .map(|points| points.iter().map(traced).collect::<Vec<_>>());
+        Track::new(&path(&approach, &lap, laps), pace, throttle, rates.clone())
     })?;
     if !f.take_off(height) {
         f.check("Décollage", false, format!("{height:.1} m non tenus"));
@@ -136,7 +145,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     f.events();
     f.orders.set(Order::Follow);
 
-    let path: Vec<_> = line
+    let route: Vec<_> = line
         .approach
         .iter()
         .chain(&line.points)
@@ -190,7 +199,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         let s = f.last();
         let now = s.poses[7];
         fastest = fastest.max(now.velocity.length());
-        let near = path.iter().map(|p| p.distance_squared(now.position));
+        let near = route.iter().map(|p| p.distance_squared(now.position));
         off = off.max(near.fold(f64::INFINITY, f64::min).sqrt());
         if !shocks.is_empty() {
             break;

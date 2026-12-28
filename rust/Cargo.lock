@@ -270,6 +270,7 @@ dependencies = [
  "glam",
  "map-check",
  "map-core",
+ "map-format",
  "serde_json",
  "weather",
 ]
@@ -288,12 +289,17 @@ dependencies = [
 name = "drone-pilot"
 version = "0.1.0"
 dependencies = [
+ "content-id",
+ "drone-bf-link",
  "drone-core",
+ "drone-course",
  "drone-params",
  "drone-runtime",
  "glam",
+ "libc",
  "libm",
- "map-check",
+ "map-format",
+ "rand_chacha",
 ]
 
 [[package]]

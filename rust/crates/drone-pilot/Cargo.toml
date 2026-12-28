@@ -9,9 +9,14 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+content-id.workspace = true
+drone-bf-link.workspace = true
 drone-core.workspace = true
 drone-params.workspace = true
 drone-runtime.workspace = true
+drone-course.workspace = true
 glam.workspace = true
+libc.workspace = true
 libm.workspace = true
-map-check.workspace = true
+map-format.workspace = true
+rand_chacha.workspace = true

@@ -8,7 +8,7 @@
 use content_id::{ContentId, check_extension, check_part};
 use drone_params::DroneParams;
 use drone_rules::Mode;
-use map_format::{Package, is_version};
+use map_format::{MAX_TRACE, Package, Trace, is_version};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -440,6 +440,25 @@ impl ContentCatalog {
             return Err(refused(format!("{path} contient {inside} {version}")));
         }
         Ok(package)
+    }
+
+    /// Tracé de cette carte pour ce drone, à côté du paquet. Absent : la carte n'offre pas de course
+    /// contre l'ordinateur avec ce drone.
+    pub fn trace(&self, id: &ContentId, drone: &DroneParams) -> Result<Trace, CatalogError> {
+        let package = self.map(id)?;
+        let path = self.find(id, MAP)?;
+        let drone_id = ContentId::new(&drone.identity.drone_id).map_err(|e| refused(id, e))?;
+        let version = package.origin.version.as_deref().unwrap_or_default();
+        let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let full = format!("{folder}/{}", Trace::file_name(version, &drone_id));
+        match self.files.get(&full) {
+            None => return Err(refused(id, format!("aucun tracé pour {drone_id}"))),
+            Some((size, _)) if *size > MAX_TRACE => return Err(refused(id, "tracé trop gros")),
+            Some(_) => {}
+        }
+        let map_hash = map_format::tagged(&package.map_hash);
+        Trace::from_json(&self.read(&full)?, &map_hash, &drone.physics_hash())
+            .map_err(|e| refused(id, e))
     }
 
     pub fn weather(&self, id: &ContentId) -> Result<Scenario, CatalogError> {
