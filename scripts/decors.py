@@ -271,7 +271,11 @@ def surface(images):
 
 
 def sol_loin(images):
-    """Sol au-delà de 200 m : couleur moyenne des deux images du sol, mêmes taches, ni relief ni détail."""
+    """Sol au-delà de 200 m : couleur moyenne des deux images du sol, mêmes taches, ni relief ni détail.
+
+    Il se fond dans la couleur du bas du ciel, « Horizon », et « HorizonSoleil » du côté du soleil : une brume sur
+    tout l'écran coûte 0,13 ms. Rien avant 500 m, donc pas de couture avec le sol proche. « Fondu » à 0 quand la
+    météo a sa brume : les deux ne s'ajoutent pas."""
     m, s = Matiere("M_SolLoin"), SURFACES["Sol"]
     n, ici = m.noeud, m.noeud("Constant2Vector", r=0.5, g=0.5)
 
@@ -285,7 +289,14 @@ def sol_loin(images):
     masque = n("Multiply", m.code(TACHES_SOL, 1, P=n("WorldPosition")), const_b=s["part"])
     teinte = n("Constant3Vector", constant=unreal.LinearColor(*s["teinte"], 1))
     melange = {k: n("LinearInterpolate", *(moyenne(i, k) for i in s["images"]), masque) for k in ("Couleur", "Matiere")}
-    return m.finir(BASE_COLOR=n("Multiply", melange["Couleur"], teinte), ROUGHNESS=n("ComponentMask", melange["Matiere"], r=False, g=True, b=False, a=False))
+    fondu = m.code("return (1 - exp(-max(D / 100 - 500, 0) / 1800)) * Part;", 1, D=n("PixelDepth"), Part=m.nombre("Fondu", 1))
+    couleur_sol = n("Multiply", n("Multiply", melange["Couleur"], teinte), n("OneMinus", fondu))
+    # Même calcul que le bas du ciel du soir.
+    vers = m.code("""float v = saturate(dot(normalize(P.xy - Oeil.xy), normalize(float3(Soleil.xy, .001)).xy) * .5 + .5);
+return lerp(Loin, Pres, v * v);""", 3, P=n("WorldPosition"), Oeil=n("CameraPositionWS"), Soleil=m.teinte("Soleil", (-0.761, -0.595, 0.259)),
+                  Loin=m.teinte("Horizon", (0.74, 0.80, 0.83)), Pres=m.teinte("HorizonSoleil", (0.74, 0.80, 0.83)))
+    horizon = n("Multiply", vers, fondu)
+    return m.finir(BASE_COLOR=couleur_sol, EMISSIVE_COLOR=horizon, SPECULAR=n("Multiply", n("OneMinus", fondu), const_b=0.5), ROUGHNESS=n("ComponentMask", melange["Matiere"], r=False, g=True, b=False, a=False))
 
 
 # Ciels peints sur un grand dôme, sans soleil ni nuages calculés : `d` est la direction du regard, `h` sa
@@ -399,4 +410,9 @@ for nom, (peinture, dessous) in MANGA.items():
     actifs.save_loaded_asset(mi)
 encre()
 actifs.delete_directory(f"{DOSSIER}/Import")
+# Un seul modèle avec Nanite coûte des millisecondes d'ombres, même dans une scène presque vide.
+for chemin in actifs.list_assets(DOSSIER):
+    forme = unreal.load_asset(chemin)
+    if isinstance(forme, unreal.StaticMesh) and forme.get_editor_property("nanite_settings").get_editor_property("enabled"):
+        raise RuntimeError(f"Nanite actif : {chemin}")
 unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", *OBJETS, *CIELS, "Manga"]))
