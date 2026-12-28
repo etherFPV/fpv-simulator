@@ -51,9 +51,9 @@ La conception impose « une seule carte par extension » à cause des conteneurs
 ```
 ~/.local/share/drone-simul/extensions/      ($XDG_DATA_HOME s'il est défini)
   .verrou                 un seul programme installe à la fois
-  .en-cours/              installation en cours ; effacé au prochain lancement
-  .retire/                à effacer
-  .vues/                  plus haute version signée déjà installée, gardée après un retrait
+  .en-cours-<n>/          installation en cours ; effacé au prochain lancement
+  .retire-<n>/            à effacer ; un reste qui ne s'efface pas est dit et ne gêne rien
+  .vue-<id>               dernière version signée installée, gardée après un retrait
   etherfpv.plein-air/
     etat.toml             version active, version de secours ; remplacé d'un coup
     1.0.0/                contenu contrôlé, jamais modifié ensuite
@@ -70,6 +70,8 @@ La conception impose « une seule carte par extension » à cause des conteneurs
 Arrêt avant l'étape 6 : l'ancienne version reste active. Au lancement suivant, le jeu efface `.en-cours`, `.retire` et les versions absentes de `etat.toml`, sous le verrou.
 
 **Retirer** : renommer le dossier de l'extension en `.retire`, d'un coup, puis l'effacer. Une coupure laisse un reste, effacé au lancement.
+
+**Version plus ancienne** que celle active ou déjà vue : jamais installée sans une confirmation à part. **Lien ou disque monté** à la place d'un de nos dossiers : le lien n'est pas suivi, le montage fait refuser, rien n'est effacé derrière.
 
 **Au lancement** : pour chaque extension, signature vérifiée de nouveau, manifeste, présence et taille des fichiers. L'empreinte de chaque fichier est contrôlée au chargement, avant usage (décision 39). Un problème ne touche que son extension : le jeu démarre et le dit.
 
@@ -119,7 +121,7 @@ Fichier : `drone-install/src/keys.rs`, crate nouvelle, pour ne pas alourdir `dro
 - [x] `DRONE_CLES_PUBLIQUES=<fichier>` à la compilation : nom, clé publique, révoquée ou non. Absent : liste vide. La liste est un argument des fonctions : les essais n'ont rien à recompiler.
 - [x] Fichier `extension.sig` présent mais refusé : l'extension est refusée, jamais rétrogradée en « communauté ».
 - [x] `scripts/signer-extension.sh DOSSIER CLE` : `openssl`, ajouté à `shell.nix`. Refuse une clé rangée dans un dépôt git ou lisible par d'autres. N'affiche jamais la clé.
-- [ ] Avec R4, quand le jeu contient cette crate : `scripts/controler-paquet.sh` refuse un paquet contenant une clé publique nommée `essai-…`, sauf demande explicite.
+- [x] `scripts/controler-paquet.sh` refuse un paquet contenant une clé publique nommée `essai…`, sauf `CLE_ESSAI_PERMISE=1`.
 - [x] Essai de bout en bout : clé jetable faite par `openssl` dans un dossier temporaire, signature, vérification, un octet changé, refus.
 
 ## Tâche R3 : archive et installation
@@ -137,10 +139,10 @@ Signatures : `drone-install/src/lib.rs`.
 
 ## Tâche R4 : API C
 Fichiers : `drone-cabi`, en-tête, `essai.c`. Prendre le numéro d'API suivant **au moment de la fusion** : d'autres branches l'augmentent aussi.
-- [ ] `open_catalog` reçoit aussi le dossier des extensions, nul pour la base seule. Les contenus de toutes les extensions sortent dans la même liste.
-- [ ] `catalog_extensions` : identifiant, titres, version, statut, état, raison, version de secours.
-- [ ] `list_offers`, `install_extension`, `remove_extension`, `restore_extension` : à appeler hors du fil du jeu ; elles ne touchent pas un catalogue ouvert.
-- [ ] Code à part pour « contenu abîmé » dans l'état d'un contenu, sans lire le texte du message.
+- [x] Version 15. `open_library` reçoit aussi le dossier des extensions, nul pour la base seule ; `open_catalog` ne change pas, donc le plugin non plus. Les contenus de toutes les extensions sortent dans la même liste.
+- [x] `catalog_extensions` : identifiant, titres, version, statut, état, raison, version de secours.
+- [x] `clean_extensions`, `list_offers`, `install_extension`, `remove_extension`, `restore_extension` : à appeler hors du fil du jeu ; elles ne touchent pas un catalogue ouvert.
+- [x] Code à part pour « contenu abîmé » dans l'état d'un contenu, sans lire le texte du message.
 - [ ] Cadence de 1 kHz mesurée : `drone-cabi` change (décision 27).
 
 # Étape 3, partie `Plugins/`
@@ -159,6 +161,8 @@ Indépendante du reste, à faire en premier. Vu dans le paquet Shipping : « Car
 - [ ] Après une installation ou un retrait : rouvrir le catalogue hors session, une fois finie toute lecture de carte en cours.
 
 ## Tâche P3 : écran « Extensions »
+Écrit, **jamais compilé** : `DroneSimExtensions`, `DroneUiExtensions` (modèle), `DroneUiSimExtensions`, `SDroneUiExtensions`, `DroneUiExtensionsTests`, textes `extensions.fr.json` et `extensions.en.json`. Fichiers neufs seulement. Reste à relier, après les menus : une entrée de l'accueil, `SDroneUi` qui montre la vue et lui passe la radio, `DroneSimSubsystem` qui nettoie puis rouvre le catalogue.
+
 - [ ] Contenu décrit plus haut, français et anglais, manette et clavier, thèmes nuit et jour.
 - [ ] Installation en arrière-plan : le menu reste vivant. Actions refusées pendant un vol ou une pause.
 - [ ] Titres et auteurs venus d'un inconnu : texte brut, longueur bornée, sans mise en forme.
@@ -181,7 +185,7 @@ Identifiant `etherfpv.plein-air`, version `1.0.0`, CC BY 4.0, sources dans `exte
 
 | Contenu | Pourquoi | État | Avant de l'accepter |
 |---|---|---|---|
-| Carte `bando-freestyle`, vol libre | grand terrain sans parcours : tour creuse, trous de dalle, halle | contrôle sans problème ; jamais volée en vol libre | départ, tour et trou volés dans Unreal ; images relues |
+| Carte `bando-freestyle`, vol libre | grand terrain sans parcours : tour creuse, trous de dalle, halle | contrôle sans problème ; volée sans affichage dans ce décor exact, sur le tracé de `bando-freestyle-course` : 24 graines à 100 % et 12 à 70 %, 12 ouvertures sur 12, aucun choc ; écart au tracé 0,85 m au plus | départ, tour et trou volés dans Unreal ; images relues |
 | Carte `boucle-du-club`, vol libre et contre-la-montre | sous-bois, 5 portiques, 3 tours | 24 vols sur 24 sans choc à 100 % ; jamais dans Unreal | 24 vols sur 24 sans choc |
 
 **Pas dedans** :
