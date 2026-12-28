@@ -154,6 +154,10 @@ fn walls_and_net_close_the_arena() {
     assert!((net.low - 15.0).abs() < 0.01);
     // Seul le filet laisse passer le jour.
     assert!(all.iter().all(|w| w.net == (w.key == "filet")));
+    // Les couloirs se mesurent vus de haut : cela ne vaut que si tout obstacle va du sol au filet.
+    for w in all.iter().filter(|w| w.key != "filet") {
+        assert!(w.low < 0.0 && w.high >= net.low, "{}", w.key);
+    }
 }
 
 #[test]

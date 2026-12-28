@@ -754,7 +754,7 @@ impl Judge<'_> {
             .any(|shift| {
                 let to = through + shift - from;
                 let far = to.length();
-                far < 1e-6 || self.space.ray_past(from, to / far, far, own).is_none()
+                far < 1e-6 || self.space.sight(from, to / far, far, own).is_none()
             })
     }
 
@@ -821,7 +821,7 @@ impl Judge<'_> {
     fn hider(&self, from: DVec3, to: DVec3, gate: &Gate) -> String {
         let far = from.distance(to).max(1e-9);
         let own = self.space.rank(&course_key(&gate.id));
-        let hit = self.space.ray_past(from, (to - from) / far, far, own);
+        let hit = self.space.sight(from, (to - from) / far, far, own);
         hit.map_or("un obstacle", |h| self.space.key(h.object))
             .to_owned()
     }
@@ -834,7 +834,7 @@ impl Judge<'_> {
         let far = to.length();
         if !self.sees(from, through, gate) {
             let own = self.space.rank(&object);
-            let hit = self.space.ray_past(from, to / far, far, own);
+            let hit = self.space.sight(from, to / far, far, own);
             let free = hit.map_or(0.0, |h| h.distance);
             let message = format!(
                 "premier passage caché au départ par {}",

@@ -131,6 +131,16 @@ const TRAPS: &[Trap] = &[
         &[(Check::Clearance, "fil/bloc"), (Check::Hidden, "course/g1")],
     ),
     (
+        // Le drone s'y arrête, le regard passe.
+        "filet entre le départ et le premier portique",
+        |m| {
+            m["course"]["start"]["xy_m"][0] = 12.into();
+            block(m, [17.0, 15.0, 0.0], [0.2, 8.0, 5.0], Value::Null);
+            m["overrides"][0]["material"] = "net".into();
+        },
+        &[(Check::Clearance, "fil/bloc")],
+    ),
+    (
         "départ dos au parcours",
         |m| m["course"]["start"]["yaw_deg"] = 180.into(),
         &[(Check::OutOfView, "course/g1")],
