@@ -72,6 +72,10 @@ Vols du 28/12/2026, `5inch-6s` non calé, un tour, par paires lancées ensemble 
 
 L'écart de l'ancien tracé est sous-estimé : il n'est plus mesuré après le choc, dans ses trois vols en échec. Le nouveau s'écarte moins dans 22 paires sur 24.
 
+**Où l'écart commence** : sur 12 vols enregistrés en plus, tous sans choc, le mouvement est le même jusqu'à 67 m au nord. Dans le pire vol, le drone se retourne alors sur le dos, accélère de 15 à 19 m/s et sort 0,5 m trop bas ; dans le meilleur, il reste incliné vers l'avant.
+
+**Une reprise essayée, pas gardée** : deux points de passage au lieu d'un, `c09-trou` à 63 m au nord et 7,63 m de haut, puis un second à 69 m et 6,68 m. La poussée la plus faible demandée passait de 0,45 à 0,62 g [calculé]. Série neuve de 24 vols, même critère : aucun choc, mais 9 vols au-dessus de 0,40 m, de 0,07 à 0,58 m, médiane 0,22 m. L'explication essayée, une direction visée qui devient instable quand peu de force est demandée, n'est donc pas démontrée : demander un peu plus de force n'a pas suffi. Reste à trouver si la limite vient du tracé ou du pilote d'essai.
+
 Les vols et la limite décrits plus haut datent de l'ancien trou.
 
 Le décor est recopié : toute retouche de `bando-freestyle` est à reporter ici.
