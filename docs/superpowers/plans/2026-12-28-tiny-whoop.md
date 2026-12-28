@@ -46,10 +46,10 @@ Même avec des sources, **la fiche reste étiquetée `suppose`** : le banc est c
 
 ## Étape 1 : fiche révisée
 Fichiers : `physics.toml` du drone, `extension.toml` (nouvelle version), essai dans `drone-calc`. Le banc et ses lignes vont dans le catalogue local.
-- [ ] Ajuster avec `drone-calc/tests/whoop.rs`, et non avec le calcul de ce plan : l'ajustement de l'atelier demande un régime, absent de ce banc. Le banc est lu dans `~/.local/share/drone-simul/bancs/moteur-31mm.toml`. Résistance du moteur fixée à 0,15 Ω avant l'ajustement, batterie à 60 mΩ, milieu de la fourchette.
-- [ ] Changer poussée, couple, résistance de batterie et provenance, puis l'empreinte, aussi dans la liste des drones livrés (`DRONES`, `drone-runtime/src/game.rs`) : sinon ses temps ne seraient plus classés. Mettre à jour le commentaire en tête de fiche.
-- [ ] Vérifier que l'ancienne fiche se lit encore dans les vieux journaux. Les records, eux, sont déjà rangés par empreinte de fiche : les anciens restent à part.
-- [ ] Refaire le contrôle de la pièce et de la maison avec la nouvelle fiche.
+- [x] Ajuster avec `drone-calc/tests/whoop.rs`, et non avec le calcul de ce plan : l'ajustement de l'atelier demande un régime, absent de ce banc. Le banc est lu dans `~/.local/share/drone-simul/bancs/moteur-31mm.toml`. Résistance du moteur fixée à 0,15 Ω avant l'ajustement, batterie à 60 mΩ, milieu de la fourchette.
+- [x] Changer poussée, couple, résistance de batterie et provenance, puis l'empreinte, aussi dans la liste des drones livrés (`DRONES`, `drone-runtime/src/game.rs`) : sinon ses temps ne seraient plus classés. Mettre à jour le commentaire en tête de fiche.
+- [x] Vérifier que l'ancienne fiche se lit encore dans les vieux journaux. Les records, eux, sont déjà rangés par empreinte de fiche : les anciens restent à part.
+- [x] Refaire le contrôle de la pièce et de la maison avec la nouvelle fiche.
 
 | Critère, fixé avant les vols | Limite | Origine de la limite |
 |---|---|---|
@@ -59,6 +59,19 @@ Fichiers : `physics.toml` du drone, `extension.toml` (nouvelle version), essai d
 | Durée, manche à 50 puis 60 %, sur place, jusqu'à 20 % de charge | 4 min 30 entre les deux durées calculées | S1 |
 | Vrai Betaflight : stationnaire ; six rotations | 0,3 m ; 5 % | conception §10 |
 | 5 pouces | fiche et vol identiques au bit près | règle du projet |
+
+**Résultats du 28/12/2026** : `kf` 4,2e-9, `kq` 2,3e-11, batterie 60 mΩ.
+
+| Critère | Mesuré | Tenu |
+|---|---|---|
+| Banc | poussée de -12,8 à +9,4 %, courant de -6,1 à +11,7 % | oui |
+| Commande au stationnaire | 43,2 % (39,5 ± 5) | oui |
+| Version à 27 000 | 36,5 % (34,9 ± 5) | oui |
+| Durée | 181 à 247 s, pour 270 s publiées ; l'ancienne fiche : 193 à 266 s | **non** |
+| Vrai Betaflight | 0,10 m ; rotations à 1,2 % au plus | oui |
+| 5 pouces | fiche inchangée | oui |
+
+Piste pour la durée, non vérifiée : le courant à mi-gaz, que le banc ne donne pas. Aussi : maison volée 3 fois 3 tours à l'allure 1, sans choc, 0,18 m d'écart au plus. L'essai « monte de plus de 10 m sur Terre » (`mars.rs`) n'est plus tenu par ce drone (9,6 m) : il pousse à fond sans Betaflight et bascule après 1 s, avec les deux fiches ; seuil gardé, écart inscrit dans l'essai.
 
 Critère manqué : écrit dans la fiche et ici ; ni la limite, ni une résistance choisie après coup ne le rattrape.
 
@@ -128,7 +141,7 @@ Drones de 75 et 80 mm, mode tortue de Betaflight, pièce « anneau » exacte, d�
 | Effet de sol | accepté, en dernier, coupé pour tous les autres drones (décision 74) |
 | Choc à 4 m/s, pénalité de 2 s | gardés, « supposé » |
 | Remise à l'endroit | sans bouton : le joueur désarme, le jeu redresse ; écart accepté avec la conception, qui prévoyait une commande |
-| Version de l'API C | 24 (21 menus, 22 course, 23 mondes) |
+| Version de l'API C | inchangée : deux numéros d'événement, aucune fonction |
 
 ## Sources
 1. Carter, Bouchard, Quinn, « Influence of the Ground, Ceiling, and Sidewall on Micro-Quadrotors », AIAA Journal 59(4), 2021, DOI 10.2514/1.J059787.

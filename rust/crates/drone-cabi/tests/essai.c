@@ -183,7 +183,7 @@ static void drones(const char *toml, size_t n, const char *petit, size_t m) {
   VERIFIER(api->get_vehicle(s, 0, &v) == DS_OK);
   VERIFIER(proche(v.camera_pos_m[0], 0.018) && proche(v.camera_pos_m[2], 0.012));
   VERIFIER(v.diameter_m > 0.08 && v.diameter_m < 0.12 && v.can_be_damaged == 0);
-  VERIFIER(v.hover_rad_s > 3350 && v.hover_rad_s < 3420);
+  VERIFIER(v.hover_rad_s > 3838 && v.hover_rad_s < 3908);
   VERIFIER(api->destroy(s) == DS_OK);
   s = NULL;
 }
@@ -319,7 +319,7 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   for (int k = 17; k < 22; k++) VERIFIER(!strcmp(v.contents[k].kind, "lesson"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.6.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.7.0"));
     /* Seul le bando propose des ambiances ; la première est celle par défaut. */
     VERIFIER(un->look_count == (k == 4 ? 2 : 0));
   }

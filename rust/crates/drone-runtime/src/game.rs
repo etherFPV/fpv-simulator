@@ -20,7 +20,7 @@ const CALM: &str = include_str!("../../../../extensions/etherfpv.base/data/weath
 const DRONES: [&str; 3] = [
     "637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8",
     "84cddb45825ad8ca35d422ad2f72505ee04355d50efa4f1b1da13009a9ac7021",
-    "ca105060aaa6af4ef04e8979255cf983b1fbaf168f46010a8545c1c4ed6350d0",
+    "27ab4259d38dc6b3475008cccbb59e6cc15bc9f29d4469f5199731881f22f7bb",
 ];
 
 /// Ce qui se joue.
