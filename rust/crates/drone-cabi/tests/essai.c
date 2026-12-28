@@ -41,6 +41,8 @@ _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
 _Static_assert(sizeof(DsContent) == 72, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
+_Static_assert(sizeof(DsExtension) == 136, "DsExtension");
+_Static_assert(sizeof(DsExtensionsView) == 16, "DsExtensionsView");
 
 static const DsApi *api;
 static DsSession *s;
@@ -539,7 +541,7 @@ static void catalogue_abime(const char *base) {
   VERIFIER(system(ordre) == 0);
   DsCatalogView v;
   VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_OK && api->catalog_view(c, &v) == DS_OK);
-  const uint32_t etats[6] = {DS_CONTENT_REFUSED, DS_CONTENT_AVAILABLE, DS_CONTENT_MISSING,
+  const uint32_t etats[6] = {DS_CONTENT_DAMAGED, DS_CONTENT_AVAILABLE, DS_CONTENT_MISSING,
                              DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE};
   for (uint32_t k = 0; k < 6; k++) VERIFIER(v.contents[k].state == etats[k] && !v.contents[k].problem[0] == !etats[k]);
   VERIFIER(strstr(v.contents[2].problem, "whoop-65-1s/betaflight.txt"));
@@ -557,6 +559,113 @@ static void catalogue_abime(const char *base) {
   VERIFIER(system(ordre) == 0);
   VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_ERROR_FAILED && !c && strstr(erreur, "notes.md"));
   snprintf(ordre, sizeof ordre, "rm -r '%s'", dossier);
+  VERIFIER(system(ordre) == 0);
+}
+
+/* Bibliothèque ouverte, avec ce nombre de contenus et d'extensions. */
+static DsCatalog *ouvrir_tout(const char *base, const char *racine, uint32_t contenus, DsExtensionsView *x) {
+  DsCatalog *c;
+  DsCatalogView v;
+  char m[512] = "";
+  if (api->open_library(base, racine, &c, m, sizeof m) != DS_OK) fprintf(stderr, "%s\n", m);
+  VERIFIER(c && api->catalog_view(c, &v) == DS_OK && api->catalog_extensions(c, x) == DS_OK);
+  VERIFIER(v.count == contenus);
+  for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 15));
+  return c;
+}
+
+/* Trouver, installer, voler, retirer, comme le menu. `archives` : ami.meteo 1.0.0 et 1.1.0, et une archive piégée. */
+static void extensions(const char *base, const char *archives) {
+  char dossier[] = "/tmp/essai-extensions-XXXXXX", racine[128], ordre[1024], m[1024];
+  DsExtensionsView x;
+  DsOffers *o = NULL, *vieux;
+  DsWeather w;
+  const char *dossier_vide = "/absent";
+  VERIFIER(archives && mkdtemp(dossier));
+  snprintf(racine, sizeof racine, "%s/extensions", dossier);
+  /* Rien d'installé, dossiers absents : la base seule, sans rien créer. */
+  VERIFIER(api->clean_extensions(racine, m, sizeof m) == DS_OK && !m[0]);
+  VERIFIER(api->list_offers(dossier_vide, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && !x.count);
+  VERIFIER(api->close_offers(o) == DS_OK && api->close_offers(NULL) == DS_OK);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 15, &x)) == DS_OK && !x.count && access(racine, F_OK));
+  VERIFIER(api->close_catalog(ouvrir_tout(base, NULL, 15, &x)) == DS_OK && !x.count);
+
+  /* Ce qui est montré avant de confirmer. */
+  VERIFIER(api->list_offers(archives, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && x.count == 3);
+  const DsExtension *un = &x.extensions[0], *deux = &x.extensions[1], *piege = &x.extensions[2];
+  VERIFIER(!strcmp(un->id, "ami.meteo") && !strcmp(un->title_fr, "Vents d'ami") && !strcmp(un->title_en, "Friend's winds"));
+  VERIFIER(!strcmp(un->author, "Ami") && !strcmp(un->version, "1.0.0") && !strcmp(deux->version, "1.1.0"));
+  VERIFIER(un->status == DS_EXTENSION_COMMUNITY && un->state == DS_CONTENT_AVAILABLE && un->bytes > 100);
+  VERIFIER(un->content_count == 1 && !strcmp(un->contents[0].id, "ami.meteo/doux"));
+  VERIFIER(!strcmp(un->contents[0].kind, "weather") && !strcmp(un->contents[0].title_fr, "Doux") && un->contents[0].community);
+  VERIFIER(piege->state == DS_CONTENT_REFUSED && piege->problem[0] && !piege->id[0] && !piege->contents);
+  VERIFIER(piege->status == DS_EXTENSION_UNKNOWN && strstr(piege->archive, "piege.dext"));
+
+  /* Refus : rien n'est écrit. */
+  VERIFIER(api->install_extension(NULL, racine, un->shown, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->install_extension(un->archive, NULL, un->shown, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->install_extension(un->archive, "", un->shown, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->install_extension(un->archive, racine, NULL, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->install_extension(un->archive, racine, deux->shown, 0, m, sizeof m) == DS_ERROR_FAILED && m[0]);
+  VERIFIER(api->install_extension(piege->archive, racine, piege->shown, 0, m, sizeof m) == DS_ERROR_FAILED && m[0]);
+  VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.meteo"));
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 15, &x)) == DS_OK && !x.count);
+
+  VERIFIER(api->offers_view(o, &x) == DS_OK);
+  VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_OK && !m[0]);
+  VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_OK);
+  DsExtensionsView y;
+  DsCatalog *avant = ouvrir_tout(base, racine, 16, &y);
+  VERIFIER(y.count == 1 && !strcmp(y.extensions[0].id, "ami.meteo") && !strcmp(y.extensions[0].title_fr, "Vents d'ami"));
+  VERIFIER(!strcmp(y.extensions[0].author, "Ami") && y.extensions[0].bytes == un->bytes && !y.extensions[0].backup[0]);
+  VERIFIER(y.extensions[0].status == DS_EXTENSION_COMMUNITY && y.extensions[0].content_count == 1);
+  VERIFIER(api->create(NULL, &s) == DS_OK && api->load_weather(s, avant, "ami.meteo/doux", NULL, 0) == DS_OK);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 3.5));
+
+  /* Une mise à jour ne change pas le catalogue déjà ouvert. */
+  VERIFIER(api->install_extension(deux->archive, racine, deux->shown, 0, m, sizeof m) == DS_OK);
+  VERIFIER(!strcmp(y.extensions[0].version, "1.0.0") && api->load_weather(s, avant, "ami.meteo/doux", NULL, 0) == DS_OK);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 3.5) && api->close_catalog(avant) == DS_OK);
+  DsCatalog *c = ouvrir_tout(base, racine, 16, &y);
+  VERIFIER(!strcmp(y.extensions[0].version, "1.1.0") && !strcmp(y.extensions[0].backup, "1.0.0"));
+  VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 4));
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  /* Plus ancienne : dit d'avance, refusé sans confirmation, permis avec. */
+  VERIFIER(api->list_offers(archives, racine, &vieux, m, sizeof m) == DS_OK && api->offers_view(vieux, &x) == DS_OK);
+  VERIFIER(!strcmp(x.extensions[0].newer, "1.1.0") && !x.extensions[1].newer[0] && !un->newer[0]);
+  VERIFIER(api->close_offers(vieux) == DS_OK);
+  VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_ERROR_FAILED && strstr(m, "plus ancienne"));
+  VERIFIER(api->install_extension(un->archive, racine, un->shown, 1, m, sizeof m) == DS_OK);
+  VERIFIER(api->install_extension(deux->archive, racine, deux->shown, 0, m, sizeof m) == DS_OK);
+  VERIFIER(api->restore_extension(racine, "ami.meteo", m, sizeof m) == DS_OK);
+  VERIFIER(api->restore_extension(racine, "ami.autre", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.autre"));
+  c = ouvrir_tout(base, racine, 16, &y);
+  VERIFIER(!strcmp(y.extensions[0].version, "1.0.0") && !strcmp(y.extensions[0].backup, "1.1.0") && api->close_catalog(c) == DS_OK);
+
+  /* Abîmée, puis un reste impossible à effacer : dits, et la base sert. */
+  snprintf(ordre, sizeof ordre, "cd '%s' && printf X >>ami.meteo/1.0.0/data/weather/doux.toml && "
+           "mkdir .retire-autre.ici && touch .retire-autre.ici/a && chmod 500 .retire-autre.ici", racine);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->clean_extensions(racine, m, sizeof m) == DS_OK && strstr(m, ".retire-autre.ici"));
+  c = ouvrir_tout(base, racine, 16, &y);
+  VERIFIER(y.count == 1 && y.extensions[0].state == DS_CONTENT_DAMAGED && strstr(y.extensions[0].problem, "doux.toml"));
+  VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_ERROR_FAILED);
+  VERIFIER(api->load_weather(s, c, "brise", NULL, 0) == DS_OK && api->close_catalog(c) == DS_OK);
+  snprintf(ordre, sizeof ordre, "printf X >>'%s/ami.meteo/1.0.0/extension.toml'", racine);
+  VERIFIER(system(ordre) == 0);
+  c = ouvrir_tout(base, racine, 15, &y);
+  VERIFIER(y.count == 1 && y.extensions[0].state == DS_CONTENT_REFUSED && !y.extensions[0].title_fr[0]);
+  VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_ERROR_FAILED);
+  api->last_error(s, m, sizeof m);
+  VERIFIER(strstr(m, "ami.meteo/doux") && api->close_catalog(c) == DS_OK);
+
+  VERIFIER(api->remove_extension(racine, NULL, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->remove_extension(racine, "../extensions", m, sizeof m) == DS_ERROR_FAILED);
+  VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_OK && !m[0]);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 15, &y)) == DS_OK && !y.count);
+  VERIFIER(api->close_offers(o) == DS_OK && api->destroy(s) == DS_OK);
+  s = NULL;
+  snprintf(ordre, sizeof ordre, "chmod -R u+w '%s' && rm -r '%s'", dossier, dossier);
   VERIFIER(system(ordre) == 0);
 }
 
@@ -915,7 +1024,7 @@ int main(int argc, char **argv) {
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
   *(void **)&get = dlsym(lib, "ds_get_api");
-  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(11) && !get(0));
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(DS_API_VERSION - 1) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
   char raisons[128];
@@ -933,6 +1042,7 @@ int main(int argc, char **argv) {
   paquet(toml, n, getenv("DRONE_PAQUET"));
   catalogue(toml, n, getenv("DRONE_BASE"));
   catalogue_abime(getenv("DRONE_BASE"));
+  extensions(getenv("DRONE_BASE"), getenv("DRONE_ARCHIVES"));
   meteo(getenv("DRONE_BASE"));
   modes(getenv("DRONE_BASE"));
   records_absents(getenv("DRONE_BASE"));

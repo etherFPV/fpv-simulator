@@ -241,6 +241,7 @@ dependencies = [
  "drone-bf-link",
  "drone-core",
  "drone-course",
+ "drone-install",
  "drone-params",
  "drone-power",
  "drone-radio",

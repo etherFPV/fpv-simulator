@@ -78,6 +78,10 @@ controler() (
   while read -r nom; do
     refus "$nom" "extension livrée avec le jeu"
   done < <(cd "$sortie" && find jeu/DroneSimul/extensions -mindepth 1 -maxdepth 1 ! -name etherfpv.base 2>/dev/null)
+  # Une clé d'essai est jetable : n'importe qui peut l'avoir gardée.
+  if [ -z "${CLE_ESSAI_PERMISE:-}" ] && grep -aqE 'name *= *["'"'"']essai' "$sortie/jeu/DroneSimul/Simulateur/libdrone_cabi.so" 2>/dev/null; then
+    refus DroneSimul/Simulateur/libdrone_cabi.so "clé publique d'essai"
+  fi
   for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/libdrone_cabi.so \
     DroneSimul/extensions/etherfpv.base/extension.toml \
     LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do
@@ -280,6 +284,7 @@ essai() {
   refuse "premier niveau du jeu" "jeu/notes.txt : inattendu" "echo a >notes.txt"
   refuse "premier niveau de la sortie" "essai.txt : inattendu" "echo a >../essai.txt"
   refuse "autre extension" "etherfpv.plein-air : extension livrée avec le jeu" "mkdir DroneSimul/extensions/etherfpv.plein-air"
+  refuse "clé d'essai" "libdrone_cabi.so : clé publique d'essai" "printf '[[key]]\nname = \"essai-1\"\n' >>DroneSimul/Simulateur/libdrone_cabi.so"
   refuse "licence absente" "LICENCES/RUST.txt : absent" "rm LICENCES/RUST.txt"
   refuse "licence vide" "LICENCES/GLIBC-LICENSES : absent" ": >LICENCES/GLIBC-LICENSES"
   refuse "licences d'Unreal" "LICENCES/UNREAL : absent" "rm LICENCES/UNREAL/*"

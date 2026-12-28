@@ -23,17 +23,28 @@ fi
 generer "$SORTIE/drone_sim.h"
 diff -u "$ENTETE" "$SORTIE/drone_sim.h" ||
   { echo "En-tête C périmé : lancer scripts/essai-c.sh entete" >&2; exit 1; }
-(cd rust && cargo build -q -p drone-cabi -p map-cli)
+(cd rust && cargo build -q -p drone-cabi -p map-cli -p drone-headless)
 # Hors du dépôt, sinon drone-map refuse.
 CARTES="$(mktemp -d)"
 trap 'rm -rf "$CARTES"' EXIT
 "$CIBLE/debug/drone-map" create essai maps/tests/anneau-10.json --workspace "$CARTES" >/dev/null
 DRONE_PAQUET="$("$CIBLE/debug/drone-map" generate essai --workspace "$CARTES" | cut -f2)"
 export DRONE_PAQUET
+# Deux versions d'une extension d'inconnu, et une archive piégée.
+export DRONE_ARCHIVES="$CARTES/archives"
+mkdir -p "$DRONE_ARCHIVES" "$CARTES/ami/data/weather"
+for V in 1.0.0:3.5 1.1.0:4.0; do
+  sed "s/^id = .*/id = \"doux\"/; s/^wind_mps = .*/wind_mps = ${V#*:}/" "$DRONE_BASE/data/weather/brise.toml" >"$CARTES/ami/data/weather/doux.toml"
+  printf '%s\n' 'format = "drone-extension"' 'schema = 1' 'id = "ami.meteo"' "version = \"${V%:*}\"" 'author = "Ami"' 'license = "CC-BY-4.0"' \
+    "title = { fr = \"Vents d'ami\", en = \"Friend's winds\" }" '[[content]]' 'id = "doux"' 'kind = "weather"' \
+    'path = "data/weather/doux.toml"' 'title = { fr = "Doux", en = "Gentle" }' >"$CARTES/ami/extension.toml"
+  "$CIBLE/debug/drone-headless" contenu "$CARTES/ami" --sceller --origine essai >/dev/null
+  "$CIBLE/debug/drone-headless" extension faire "$CARTES/ami" "$DRONE_ARCHIVES/ami-${V%:*}.dext"
+done
+echo piege >"$DRONE_ARCHIVES/piege.dext"
 gcc -std=c11 -Wall -Wextra -Werror -O1 "-I$CRATE/include" "$CRATE/tests/essai.c" -o "$SORTIE/essai" -ldl
 if [ "$MODE" = vol ]; then
   # Catalogue dont une carte se boucle en 5 s : un aller-retour à travers un portique.
-  (cd rust && cargo build -q -p drone-headless)
   carte() { "$CIBLE/debug/drone-map" "$@" --workspace "$CARTES" 2>/dev/null; }
   export DRONE_BASE_COURTE="$CARTES/base"
   cp -r "$DRONE_BASE" "$DRONE_BASE_COURTE"
