@@ -40,29 +40,35 @@ fn fluxes(grid: &Grid, wanted: &[DVec3]) -> Vec<[f32; 3]> {
             }
         }
     }
+    // Une case sur deux dans chaque rangée, puis les autres : aucune n'attend le résultat de sa
+    // voisine, et le processeur en mène plusieurs de front.
+    let [wide, deep, tall] = grid.size;
+    let rows = (0..tall).flat_map(|k| (0..deep).map(move |j| [j, k]));
+    let order = rows.flat_map(|[j, k]| {
+        let half = move |odd| (odd..wide).step_by(2).map(move |i| [i, j, k]);
+        (0..2).flat_map(half)
+    });
     // Une case du bord échange librement avec le dehors : elle n'est jamais corrigée.
-    let inner: Vec<_> = grid
-        .cells()
-        .enumerate()
-        .filter(|(n, at)| !grid.still[*n] && !grid.is_rim(*at))
-        .map(|(n, _)| n)
+    let inner: Vec<(usize, f32)> = order
+        .filter(|at| !grid.is_rim(*at) && !grid.still[grid.index(*at)])
+        .filter_map(|at| {
+            let n = grid.index(at);
+            let ways = (0..3).map(|a| open[n][a] + open[n - strides[a]][a]);
+            let ways: f32 = ways.sum();
+            (ways > 0.0).then_some((n, -PUSH / ways))
+        })
         .collect();
     for _ in 0..PASSES {
-        for &n in &inner {
-            let (mut leaving, mut ways) = (0.0, 0.0);
+        for &(n, gain) in &inner {
+            let back = strides.map(|s| n - s);
+            let mut leaving = 0.0;
             for axis in 0..3 {
-                let back = n - strides[axis];
-                leaving += faces[n][axis] - faces[back][axis];
-                ways += open[n][axis] + open[back][axis];
+                leaving += faces[n][axis] - faces[back[axis]][axis];
             }
-            if ways == 0.0 {
-                continue;
-            }
-            let push = -PUSH * leaving / ways;
+            let push = gain * leaving;
             for axis in 0..3 {
-                let back = n - strides[axis];
                 faces[n][axis] += push * open[n][axis];
-                faces[back][axis] -= push * open[back][axis];
+                faces[back[axis]][axis] -= push * open[back[axis]][axis];
             }
         }
     }

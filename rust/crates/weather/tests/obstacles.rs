@@ -1,6 +1,7 @@
 //! Vent derrière les bâtiments. Comparé à un cube plein ; ouvertures : [supposé], non comparé.
 use dscol::{Instance, Material, Mesh, Scene};
-use glam::{DVec3, dvec3};
+use glam::{DQuat, DVec3, dvec3};
+use std::sync::Arc;
 use weather::*;
 
 const Z0: f64 = 0.03;
@@ -196,6 +197,142 @@ fn only_buildings_and_their_wakes_are_computed() {
     assert_eq!(behind(100.0), None);
 }
 
+/// Vent vécu en vol, avec ou sans les obstacles.
+fn flown(scenario: Scenario, map: Option<WindMap>) -> Weather {
+    let open = Weather::new(Setup {
+        scenario,
+        seed: 5,
+        shelter: 0.0,
+        ground_z_m: 0.0,
+    });
+    let open = open.unwrap();
+    match map {
+        Some(map) => open.with_map(Arc::new(map)),
+        None => open,
+    }
+}
+
+/// 10 m/s de vent, sans turbulence : 0,05 m/s par centimètre au plus en entrant dans la grille,
+/// par chaque côté et par le haut. Dehors, le vent d'avant, au bit près.
+#[test]
+fn entering_the_grid_is_never_felt() {
+    let mut steady = scenario(270.0);
+    steady.turbulence = 0.0;
+    let map = cube(270.0, CELL_M);
+    let (with, open) = (
+        flown(steady.clone(), Some(map.clone())),
+        flown(steady, None),
+    );
+    let side = |way: DVec3, z: f64| (way * 150.0 + z * DVec3::Z, -way);
+    let mut paths = vec![
+        (dvec3(0.0, 0.0, 90.0), -DVec3::Z),
+        (dvec3(20.0, 0.0, 90.0), -DVec3::Z),
+    ];
+    for way in [DVec3::X, -DVec3::X, DVec3::Y, -DVec3::Y] {
+        paths.extend([side(way, 2.0), side(way, 10.0)]);
+    }
+    for (from, way) in paths {
+        let at = |n: u32| from + way * (0.01 * f64::from(n));
+        let edge = (0..15_000).find(|n| map.at(at(*n)).is_some()).unwrap();
+        for n in (0..edge).step_by(50) {
+            assert_eq!(with.wind(0, at(n)), open.wind(0, at(n)));
+        }
+        // Raccord fini, et encore à plus d'une case des murs.
+        for n in edge - 1..edge + 600 {
+            let jump = (with.wind(0, at(n + 1)) - with.wind(0, at(n))).length();
+            assert!(
+                jump <= 0.05,
+                "{from}, {} cm après le bord : {jump}",
+                n - edge
+            );
+        }
+    }
+}
+
+#[test]
+fn gusts_stay_outside_a_closed_room_and_calm_ignores_the_map() {
+    let mut gusty = scenario(270.0);
+    gusty.gust_mps = 15.0;
+    let room = map(&room(), 270.0, CELL_M);
+    let with = flown(gusty.clone(), Some(room.clone()));
+    let open = flown(gusty.clone(), None);
+    assert!(with != open);
+    let mut outside = 0.0f64;
+    for step in (0..60_000).step_by(100) {
+        assert_eq!(with.wind(step, dvec3(1.0, -2.0, 3.0)), DVec3::ZERO);
+        outside = outside.max(with.wind(step, dvec3(-9.0, 0.0, 8.0)).length());
+    }
+    assert!(outside > 8.0, "{outside}");
+    let mut calm = gusty;
+    (calm.wind_mps, calm.gust_mps, calm.turbulence) = (0.0, 0.0, 0.0);
+    let (with, open) = (flown(calm.clone(), Some(room)), flown(calm, None));
+    assert!(with == open && !with.has_map());
+}
+
+/// Bâtiment et vent tournés de 30° ensemble : les murs coupent les cases de biais, le vent doit
+/// rester le même. Seuil de la poche : celui du plan.
+#[test]
+fn a_turned_building_shelters_the_same() {
+    let half = 0.5 * H;
+    let mut turned = scene(&[(dvec3(-half, -half, 0.0), dvec3(half, half, H))]);
+    let turn = DQuat::from_rotation_z(30f64.to_radians());
+    turned.instances[0].rotation_wxyz = [turn.w, turn.x, turn.y, turn.z];
+    let map = WindMap::new(&turned, &scenario(240.0), 0.0, CELL_M);
+    let map = map.unwrap().expect("un bâtiment");
+    let straight = cube(270.0, CELL_M);
+    let ahead = turn * DVec3::X;
+    let along = |back: f64| {
+        map.at(turn * dvec3(half + back, 0.0, 0.1 * H))
+            .unwrap()
+            .0
+            .dot(ahead)
+    };
+    assert!(along(0.5 * H) < 0.0);
+    let end = (10..400)
+        .map(|n| 0.1 * f64::from(n))
+        .find(|b| along(*b) > 0.0);
+    let end = end.unwrap() / H;
+    assert!((end - 1.45).abs() < 0.25 * 1.45, "{end} H");
+    // Dans l'axe et bien à côté. Les bords du sillage, trop nets, tombent sur d'autres cases.
+    for p in [
+        dvec3(8.0, 0.0, 5.0),
+        dvec3(15.0, 0.0, 5.0),
+        dvec3(25.0, 0.0, 5.0),
+        dvec3(12.0, 12.0, 5.0),
+        dvec3(0.0, 0.0, 15.0),
+    ] {
+        let (a, b) = (straight.at(p).unwrap().0, map.at(turn * p).unwrap().0);
+        assert!(
+            (turn * a - b).length() < 0.15,
+            "{p} : {a} puis {}",
+            turn.inverse() * b
+        );
+    }
+}
+
+#[test]
+fn two_close_buildings_shelter_without_adding_up() {
+    let half = 0.5 * H;
+    let block = |x: f64, y: f64| (dvec3(x - half, y - half, 0.0), dvec3(x + half, y + half, H));
+    // Côte à côte, 12 m entre eux : le vent passe dans la rue, et s'inverse derrière chacun.
+    let street = map(&[block(0.0, -11.0), block(0.0, 11.0)], 270.0, CELL_M);
+    let speed = |m: &WindMap, x: f64, y: f64| m.at(dvec3(x, y, 3.0)).unwrap().0.x;
+    assert!(speed(&street, 0.0, 0.0) > 0.7);
+    for y in [-11.0, 11.0] {
+        assert!(speed(&street, 9.0, y) < 0.0);
+    }
+    // L'un derrière l'autre, 10 m entre eux : abrités tous deux, sans que les sillages s'ajoutent.
+    let row = map(&[block(0.0, 0.0), block(20.0, 0.0)], 270.0, CELL_M);
+    let alone = cube(270.0, CELL_M);
+    for x in [9.0, 29.0] {
+        let there = speed(&row, x, 0.0);
+        assert!(
+            there < 0.0 && there > speed(&alone, 9.0, 0.0) - 0.15,
+            "{x} m : {there}"
+        );
+    }
+}
+
 #[test]
 fn the_same_map_gives_the_same_wind() {
     assert!(cube(250.0, CELL_M) == cube(250.0, CELL_M));
@@ -217,12 +354,6 @@ fn the_wind_never_jumps_in_the_open() {
             assert!((here - before).length() * 10.0 < 0.05, "{from} + {n} cm");
             before = here;
         }
-    }
-    // Au bord de la grille : le vent sans obstacle, à la même hauteur.
-    for way in [DVec3::X, -DVec3::X, DVec3::Y, -DVec3::Y] {
-        let toward = |n: i32| map.at(way * (150.0 - 0.1 * f64::from(n)) + H * DVec3::Z);
-        let (rim, _) = (0..1500).find_map(toward).unwrap();
-        assert!((rim - DVec3::X).length() < 0.05, "{way} : {rim}");
     }
 }
 
@@ -278,7 +409,7 @@ fn compare(profiles: &[Profiles], cell: f64) -> (f64, f64, f64) {
         count += 1.0;
         ours += gap * gap;
         none += (open - measured).powi(2);
-        println!("  mesuré {measured:5.2}  calculé {got:5.2}");
+        println!("  mesuré {measured:5.2}  calculé {got:6.4}");
     };
     for (back, aside, up) in profiles {
         let wind = |y: f64, z: f64| {

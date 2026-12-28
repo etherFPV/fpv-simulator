@@ -1,5 +1,7 @@
 //! Durée du calcul du vent d'une carte et coût de sa lecture en cinq points.
 //! `vent_carte DECOR.dscol...`
+//!
+//! Avec `TEMOIN=dossier` : garde les vents lus, ou les compare à ceux déjà gardés.
 use glam::{DVec3, dvec3};
 use std::hint::black_box;
 use std::time::Instant;
@@ -23,6 +25,14 @@ fn main() {
             sides[0], sides[1]
         );
         let Ok(Some(map)) = map else { continue };
+        if let Ok(folder) = std::env::var("TEMOIN") {
+            witness(
+                &map,
+                [low, high],
+                scenario.roughness_m,
+                &format!("{folder}/{}", bytes.len()),
+            );
+        }
         let middle = dvec3(0.5 * (low[0] + high[0]), 0.5 * (low[1] + high[1]), 2.0);
         let mut times: Vec<f64> = (0..100_000)
             .map(|n| {
@@ -41,4 +51,49 @@ fn main() {
             times[50_000], times[99_000]
         );
     }
+}
+
+/// Vents tous les 3 m environ, écrits s'il n'y a rien à comparer.
+fn witness(map: &WindMap, [low, high]: [[f64; 2]; 2], roughness: f64, path: &str) {
+    let steps = |from: f64, to: f64| {
+        let count = ((to - from) / 3.1) as u32;
+        (0..count).map(move |n| from + 3.1 * f64::from(n))
+    };
+    let (mut old, mut gaps, mut lost) = (std::fs::read(path).ok(), vec![], 0);
+    let (mut out, mut n) = (vec![], 0);
+    for z in steps(-9.7, 110.0) {
+        for y in steps(low[1] - 80.0, high[1] + 80.0) {
+            for x in steps(low[0] - 80.0, high[0] + 80.0) {
+                let here = map.at(dvec3(x, y, z)).map(|w| w.0);
+                if let Some(old) = &mut old {
+                    let axis = |a: usize| {
+                        let at = 24 * n + 8 * a;
+                        f64::from_le_bytes(old[at..at + 8].try_into().expect("huit octets"))
+                    };
+                    let before = dvec3(axis(0), axis(1), axis(2));
+                    if !before.is_nan() {
+                        lost += u32::from(here.is_none());
+                        // Hors de la grille : le vent libre du scénario venteux.
+                        let free = (z.max(1.0) / roughness).ln() / (10.0 / roughness).ln();
+                        let free = free * weather::wind_vector(1.0, 240.0);
+                        gaps.push((here.unwrap_or(free) - before).length());
+                    }
+                } else {
+                    let kept = here.unwrap_or(DVec3::NAN);
+                    out.extend(kept.to_array().into_iter().flat_map(f64::to_le_bytes));
+                }
+                n += 1;
+            }
+        }
+    }
+    if old.is_none() {
+        std::fs::write(path, out).expect("témoin écrit");
+        return;
+    }
+    gaps.sort_by(f64::total_cmp);
+    let (most, worst) = (gaps[gaps.len() * 999 / 1000], gaps[gaps.len() - 1]);
+    println!(
+        "  témoin : {} points, 99,9 % sous {most:.4}, pire {worst:.4} ; {lost} hors de la grille",
+        gaps.len()
+    );
 }

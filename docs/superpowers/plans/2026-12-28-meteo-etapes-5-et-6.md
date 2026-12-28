@@ -106,7 +106,7 @@ pub enum WindMapError { TooLarge }
 | Mur percé, même mur plein | plus de vent derrière le mur percé |
 | Soufflerie [9], composante dans l'axe, les 25 points gardés pour juger (x = 1,5 H), chaque profil divisé par sa valeur au bord comme dans la source | au moins 50 % des points à 25 % près ou à 0,08 fois la référence [Supposé] ; erreur quadratique au plus moitié de celle du vent sans obstacle |
 | Forêt de [4], refaite avec ses troncs, à plus de 9 hauteurs de la lisière | 0,40 ± 0,10 à 2 m |
-| Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent |
+| Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent. **Non tenu à moins d'une case (2 m) d'un mur ou d'une arête** : 0,14 mesuré au ras d'un toit, et un mur coupe le vent d'un coup, exprès, pour qu'il n'entre pas dans une pièce fermée. Tenu au bord et partout ailleurs dans les essais |
 | Deux calculs | mêmes octets |
 | Temps, `bando-freestyle` (160 × 125 m) | ≤ 1 s sur un cœur ; ≤ 50 Mo |
 
@@ -128,8 +128,8 @@ Mesuré, machine chargée : « Bando freestyle » 1,1 à 2,0 s, dont environ neu
 
 Un gain qui dépasse un de ces écarts est abandonné, sans toucher aux écarts. Les 25 vitesses gardées ne servent pas à choisir.
 
-- [ ] Essai 1 : même calcul, une case sur deux dans chaque rangée, divisions faites une fois.
-- [ ] Essai 2, seulement si l'essai 1 ne suffit pas : au-dessus du plus haut toit, 10 m d'air au lieu de sa hauteur.
+- [x] Essai 1 : même calcul, une case sur deux dans chaque rangée, divisions faites une fois. Pire écart 0,0055, 99,9 % sous 0,0031 ; vitesses du cube à 0,0001 près. Durée à peu près divisée par deux ; à mesurer au calme.
+- [ ] Essai 2, seulement si l'essai 1 ne suffit pas, mesuré au calme : au-dessus du plus haut toit, 10 m d'air au lieu de sa hauteur.
 
 ## Lot V2 : dans la simulation
 

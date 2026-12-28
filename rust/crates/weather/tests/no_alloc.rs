@@ -40,13 +40,37 @@ fn wind_allocates_nothing() {
         visibility_m: 20_000.0,
         cloud_cover: None,
     };
+    // Un mur au milieu du trajet, dans la grille comme dehors.
+    let scene = dscol::Scene {
+        materials: vec![dscol::Material {
+            id: 2,
+            restitution: 0.3,
+            friction: 0.5,
+        }],
+        meshes: vec![dscol::Mesh {
+            vertices: vec![[8.0, 0.0, 0.0], [8.0, 16.0, 0.0], [8.0, 0.0, 9.0]],
+            triangles: vec![[0, 1, 2]],
+            triangle_materials: vec![0],
+        }],
+        instances: vec![dscol::Instance {
+            mesh: 0,
+            object_id: 1,
+            position: [0.0; 3],
+            rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+            scale: 1.0,
+        }],
+        ..Default::default()
+    };
+    let map = WindMap::new(&scene, &scenario, 0.0, CELL_M).unwrap();
+    let map = std::sync::Arc::new(map.expect("un mur"));
     let w = Weather::new(Setup {
         scenario,
         seed: 1,
         shelter: 0.0,
         ground_z_m: 0.0,
     })
-    .unwrap();
+    .unwrap()
+    .with_map(map);
     let before = COUNT.with(Cell::get);
     let sum: DVec3 = (0..10_000)
         .map(|step| w.wind(step, step as f64 * 0.02 * DVec3::ONE))

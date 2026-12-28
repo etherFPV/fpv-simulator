@@ -1,6 +1,7 @@
 //! Vent autour des obstacles d'une carte, calculé une fois pour une direction, puis lu en vol.
 //!
-//! **Comparé à un cube plein seulement** (docs/etudes/2026-12-28-vent-obstacles.md). Les
+//! **Comparé à un cube plein seulement** : formules publiées bien recopiées, proches d'une
+//! soufflerie, et non prédiction validée (docs/etudes/2026-12-28-vent-obstacles.md). Les
 //! ouvertures d'une ruine sont [supposé], non comparé.
 //!
 //! Limites : aucun tourbillon qui se détache ; terrain traité comme plat ; rafale non déformée ;
@@ -22,6 +23,8 @@ use std::fmt;
 pub const CELL_M: f64 = 2.0;
 /// Au-delà, le calcul durerait trop au chargement [supposé].
 const MAX_CELLS: f64 = 2e6;
+/// Au bord de la grille, le vent de la carte rejoint celui du scénario sur cette distance.
+const JOIN_M: f64 = 4.0;
 /// Air libre gardé autour du décor.
 const MARGIN_M: f64 = 10.0;
 /// Écart type ajouté par mètre par seconde de vent perdu. Contre un bâtiment, intensité verticale
@@ -68,8 +71,8 @@ impl fmt::Debug for WindMap {
 }
 
 impl WindMap {
-    /// `scene` doit être valide. Rien si aucun bâtiment ni aucun arbre ne gêne le vent. `cell_m` : [`CELL_M`], sauf
-    /// pour une étude.
+    /// `scene` doit être valide. Rien si aucun bâtiment ni aucun arbre ne gêne le vent.
+    /// `cell_m` : [`CELL_M`], sauf pour une étude.
     pub fn new(
         scene: &Scene,
         scenario: &Scenario,
@@ -156,10 +159,21 @@ impl WindMap {
         }))
     }
 
+    /// Part du vent de la carte en ce point : 0 au bord de la grille et dehors, 1 à 4 m du bord.
+    /// Le dessous n'est pas un bord : le sol y est.
+    pub(crate) fn share(&self, p: DVec3) -> f64 {
+        let low = self.low + 0.5 * self.cell;
+        let size = DVec3::from_array(self.size.map(|n| n as f64 - 1.0));
+        let (from, to) = (p - low, low + size * self.cell - p);
+        let edge = from.truncate().min_element().min(to.min_element());
+        (edge / JOIN_M).clamp(0.0, 1.0)
+    }
+
     /// Vent pour 1 m/s à 10 m, et facteurs de la turbulence : le long du vent, en travers,
-    /// vertical. Rien hors de la grille.
+    /// vertical. Rien hors de la grille ; dessous, comme dans sa couche la plus basse.
     pub fn at(&self, p: DVec3) -> Option<(DVec3, DVec3)> {
-        let q = (p - self.low) / self.cell - 0.5;
+        let mut q = (p - self.low) / self.cell - 0.5;
+        q.z = q.z.max(0.0);
         let last = DVec3::from_array(self.size.map(|n| n as f64 - 1.0));
         if !(q.cmpge(DVec3::ZERO).all() && q.cmplt(last).all()) {
             return None;
