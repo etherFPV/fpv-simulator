@@ -141,6 +141,8 @@ private:
 	/** Vrai aussi sans météo. */
 	bool LoadWeather();
 	bool LoadMode();
+	/** Toujours vrai : un vol part même sans records. */
+	bool OpenProfile();
 	void HandleGame(const DsEvent& Event);
 	void HandleEvent(const DsEvent& Event);
 	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
@@ -183,6 +185,8 @@ private:
 	bool bCalibrated = false;
 	bool bResuming = false;
 	bool bStickLost = false;
+	/** Fin du décompte de reprise ; 0 : pas commencé. */
+	double ResumeAt = 0;
 	double FirstGateHeight = 1.5, StartHeight = 0;
 	FString Message;
 	double MessageEnd = 0;

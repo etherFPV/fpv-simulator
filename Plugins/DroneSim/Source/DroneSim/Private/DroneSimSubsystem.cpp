@@ -22,6 +22,8 @@ namespace
 {
 /** Petit retard : la pose tombe toujours entre deux pas calculés, le mouvement reste fluide. */
 constexpr double SampleDelay = 0.002;
+/** Décompte avant la reprise d'un vol, en secondes [supposé]. */
+constexpr double ResumeDelay = 3;
 const TCHAR* const BasePrefix = TEXT("etherfpv.base/");
 
 FString BetaflightProgram()
@@ -63,6 +65,18 @@ bool FliesAtOnce()
 		}
 	}
 	return FliesAlone();
+}
+
+/** Records et fantômes du joueur. Vide pour un vol automatique qui n'en donne pas : un essai n'écrit jamais dans les siens. */
+FString ProfileFolder()
+{
+	FString Own;
+	if (DRONE_TEST_VALUE("DroneProfil=", Own) || FliesAlone())
+	{
+		return Own;
+	}
+	Own = FPlatformMisc::GetEnvironmentVariable(TEXT("XDG_DATA_HOME"));
+	return (Own.IsEmpty() ? FPlatformMisc::GetEnvironmentVariable(TEXT("HOME")) / TEXT(".local/share") : Own) / TEXT("drone-simul");
 }
 
 /** Même dossier que `drone-headless radio`. */
@@ -305,6 +319,10 @@ FString UDroneSimSubsystem::GetStickHint() const
 		// Le menu de pause, s'il existe, le dit lui-même.
 		return IsMenu() ? FString() : FString(TEXT("Manette débranchée : Réapparaître ou Quitter"));
 	}
+	if (ResumeAt > 0)
+	{
+		return FString::Printf(TEXT("Reprise dans %d"), FMath::Max(1, FMath::CeilToInt32(ResumeAt - FPlatformTime::Seconds())));
+	}
 	if (!Session || !Radio.connected || Radio.owner == DS_OWNER_DRONE || (IsPaused() && !bResuming))
 	{
 		return FString();
@@ -415,6 +433,7 @@ void UDroneSimSubsystem::StopFlight()
 	bTurbulent = false;
 	Wind = FVector::ZeroVector;
 	bResuming = bStickLost = false;
+	ResumeAt = 0;
 	FirstGateHeight = 1.5;
 	StartHeight = 0;
 }
@@ -553,6 +572,17 @@ bool UDroneSimSubsystem::LoadWeather()
 	return true;
 }
 
+bool UDroneSimSubsystem::OpenProfile()
+{
+	const FString Folder = ProfileFolder();
+	if (!Folder.IsEmpty())
+	{
+		// Refusé : expliqué au pilote, et le vol part sans records.
+		Check(DroneSim::Api()->open_profile(Session, TCHAR_TO_UTF8(*Folder), "joueur"));
+	}
+	return true;
+}
+
 bool UDroneSimSubsystem::LoadMode()
 {
 	FString Id = Wanted.Mode;
@@ -613,6 +643,7 @@ void UDroneSimSubsystem::Launch()
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
 		&& LoadMode()
+		&& OpenProfile()
 		&& Require(Api->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{
@@ -746,16 +777,25 @@ void UDroneSimSubsystem::Update()
 		bStickLost = true;
 	}
 	bResuming &= !bStickLost;
-	// Les manches vont au drone en vol, au menu pendant une pause.
-	const uint32 Owner = IsPaused() && !bResuming ? DS_OWNER_MENU : DS_OWNER_DRONE;
-	if (bResuming && (!Radio.connected || (Radio.owner == DS_OWNER_DRONE && !Radio.owner_pending)) && Check(Api->set_paused(Session, false)))
+	const double Now = FPlatformTime::Seconds();
+	// Le noyau ne contrôle que les gaz : manches penchées ou moteurs qui se couperaient, attendre aussi. Tout écart recommence le décompte.
+	const bool bBlocked = Radio.connected && (Radio.resume_block != DS_RESUME_NONE || Radio.resume_disarms);
+	if (!bResuming || !IsPaused() || bBlocked)
+	{
+		ResumeAt = 0;
+	}
+	else if (ResumeAt == 0)
+	{
+		ResumeAt = Now + ResumeDelay;
+	}
+	const bool bReady = bResuming && (!IsPaused() || (ResumeAt > 0 && Now >= ResumeAt));
+	// Les manches vont au drone en vol, au menu pendant une pause et son décompte.
+	const uint32 Owner = IsPaused() && !bReady ? DS_OWNER_MENU : DS_OWNER_DRONE;
+	if (bReady && (!Radio.connected || (Radio.owner == DS_OWNER_DRONE && !Radio.owner_pending)) && Check(Api->set_paused(Session, false)))
 	{
 		bResuming = false;
 	}
-	const double Now = FPlatformTime::Seconds();
-	// Le noyau ne contrôle que les gaz : manches penchées ou moteurs qui se couperaient, attendre aussi.
-	const bool bBlocked = bResuming && IsPaused() && (Radio.resume_block != DS_RESUME_NONE || Radio.resume_disarms);
-	if (Radio.connected && !bBlocked && Radio.owner != Owner && !Radio.owner_pending && Now > NextOwnerRequest)
+	if (Radio.connected && Radio.owner != Owner && !Radio.owner_pending && Now > NextOwnerRequest)
 	{
 		Api->set_input_owner(Session, Owner);
 		NextOwnerRequest = Now + 0.25;

@@ -133,7 +133,11 @@ void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	Time(TEXT("Dernier  "), Game.last_lap_ns, 0.19f);
 	Time(TEXT("Meilleur  "), Game.best_lap_ns, 0.235f);
 	Time(TEXT("3 tours  "), Game.best_three_ns, 0.28f);
-	Write(TEXT("Tours non enregistrés"), 0.95f, 0.10f, FColor::White, 0.7f);
+	if (Game.saved == DS_SAVED_FAILED)
+	{
+		Write(TEXT("Tours non enregistrés"), 0.95f, 0.10f, FColor::Yellow, 0.7f);
+	}
+	Time(TEXT("Record  "), Game.record_lap_ns, 0.325f);
 	if (Game.unranked)
 	{
 		Write(TEXT("Non classé : ") + Sim.GetUnrankedText(Game.unranked), 0.5f, 0.955f, FColor::Yellow, 0.7f);
