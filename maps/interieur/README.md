@@ -14,4 +14,6 @@ Vols du 28/12/2026, `drone-headless parcours` avec le vrai Betaflight, trois tou
 | 0,85 | 28 sur 28 | aucun | 11,7 s | 0,35 m |
 | 1 | 6 sur 28 | portique du couloir, à 2,8 m/s | — | — |
 
+**Limite** : le contrôle accepte la carte, mais le pilote d'essai touche le portique du couloir à pleine allure. Cause non établie : ce pilote est limité à 60° d'inclinaison (mode Angle). À revoler trois fois à 100 % avec le pilote en Acro.
+
 Pas encore volée dans Unreal. Dimensions des meubles et des fenêtres : supposées.
