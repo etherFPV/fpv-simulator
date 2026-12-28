@@ -459,7 +459,11 @@ impl Lesson {
         for (k, s) in self.steps.iter().enumerate() {
             let before = k.checked_sub(1).map(|k| &self.steps[k]);
             let refuse = |why: &str| Err(bad(format!("[[step]] numéro {} : {why}", k + 1)));
-            if s.success.iter().all(|c| c.is_given(before, &self.zones)) {
+            // Un échec donné, au plus aussi long, empêche de réussir sans rien faire.
+            let given = |c: &&Condition| c.is_given(before, &self.zones);
+            let last = s.success.iter().map(Condition::steps).max().unwrap_or(0);
+            let fails = s.fail.iter().filter(given).any(|f| f.steps() <= last);
+            if s.success.iter().all(|c| given(&c)) && !fails {
                 return refuse("réussie sans rien faire");
             }
             if self.never(s, k == 0) {

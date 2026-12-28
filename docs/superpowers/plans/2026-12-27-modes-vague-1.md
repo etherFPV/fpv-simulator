@@ -308,6 +308,7 @@ Fichiers : `DroneSimSubsystem`, `DronePawn`, `DroneSim/Private/DroneGhost.{h,cpp
 - Avant le vol : record à battre pour ces choix, lu hors du thread du jeu ; en attendant, « lecture ». Acro et assisté affichés à part, avec radio ou manette.
 - Fantôme : même maillage, translucide, sans collision ni ombre ni son. Sans matériau translucide utilisable dans le moteur, drone en traits. Réglage « Fantôme » oui ou non.
 - Reprise après pause : roulis, tangage et lacet au centre et gaz au repère, puis décompte de 3 s ; tout écart le recommence. C'est le décompte prévu par la conception et noté absent par le plan des menus. « Tours non enregistrés » ne reste qu'en cas d'échec d'écriture.
+- Carte sans parcours : le menu ne dit plus « Peut être classé ». Le nombre de passages n'est connu qu'une fois le paquet lu (`DsPackageView.map.pass_count`) : la lecture faite pour les records le donne aussi ; en attendant, « lecture ». Un choix changé pendant la lecture jette la réponse de l'ancien.
 - [ ] `essai-records` : deux lancements du jeu sur `anneau-10`, même profil temporaire. Le second affiche le record du premier avant le vol, montre le fantôme (image et `DRONESIM_FANTOME ecart_cm=…`) et un écart au premier portique. Troisième vol, en rafales : ni fantôme, ni record à battre. Échoue si la clé dépend du lancement.
 - [ ] `essai-menus` : manche de roulis hors du centre pendant le décompte : le vol ne reprend pas.
 **Relecture 3, fusion.** Le jeu peut alors être jugé sur le critère de la conception : enchaîner 20 tours et avoir envie de recommencer.
@@ -359,8 +360,10 @@ Fichiers : `extensions/etherfpv.base/data/{drones/ecole-5p, maps/terrain-ecole, 
 
 Tous ces seuils portent « supposé » dans leur fichier.
 - [ ] `lessons` (`drone-rules/tests`) : pour chaque leçon livrée, une trajectoire bonne réussit et une fautive échoue avec **le** conseil attendu. Échoue si l'ordre des conseils change.
+  Fait pour les leçons 1 à 3, dans `maps/ecole/lecons/` en attendant que le catalogue accepte une leçon (tâche 11) et que `terrain-ecole` et `ecole-5p` y soient. Restent les leçons 4 et 5.
 - [ ] `contenu extensions/etherfpv.base` réussit ; empreintes des anciens contenus inchangées.
 - [ ] `vols.sh` : leçons 1 à 3 par `drone-pilot` avec le vrai Betaflight, réussies chacune une fois, en parallèle des autres vols. Total de `complet` sous 5 min ; sinon, une seule leçon par contrôle est gardée.
+  Écrit : `drone-headless lecon` vole la leçon, puis la juge en rejouant son journal. Un vol fautif aussi pour les leçons 1 et 3 ; celui de la 2 durerait 90 s et reste une trajectoire fabriquée. À mesurer : la durée de `complet`.
 ## Tâche 11 : progression et API
 Fichiers : `drone-profile/src/progress.rs`, `drone-cabi`, `essai.c`.
 ```rust

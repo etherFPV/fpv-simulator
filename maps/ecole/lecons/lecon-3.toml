@@ -1,0 +1,49 @@
+# Leçon 3 : avancer et s'arrêter, en mode Angle.
+# Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
+# Aucun seuil n'a été essayé avec des débutants : tous sont supposés.
+schema = 1
+id = "lecon-3"
+kind = "lesson"
+ranked = false
+requires = ["lecon-2"]
+text = { fr = "Avance de 20 m, puis arrête-toi sur le point.", en = "Fly 20 m forward, then stop at the point." }
+
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain-ecole"
+drone = "5inch-6s"          # à remplacer par le drone école, « non calé » lui aussi
+weather = "calme"
+flight_mode = "angle"
+time_limit_s = 60.0          # supposé
+
+[repeat]                    # supposé
+needed = 3
+last = 5
+
+[[zone]]                    # supposé ; à hauteur de la première borne
+id = "point"
+shape = "sphere"
+center_m = [0.0, 20.0, 2.0]
+radius_m = 2.0
+
+[[zone]]                    # supposé ; de 24 à 124 m devant
+id = "trop-loin"
+shape = "box"
+center_m = [0.0, 74.0, 20.0]
+half_m = [60.0, 50.0, 30.0]
+
+[[step]]
+text = { fr = "Monte à 2 m.", en = "Climb to 2 m." }
+success = [{ measure = "height_m", min = 2.0 }]   # supposé
+
+[[step]]
+text = { fr = "Avance jusqu'au point et tiens-y deux secondes, arrêté.", en = "Fly to the point and hold still there for two seconds." }
+success = [
+    { measure = "inside", target = "point", for_s = 2.0 },
+    { measure = "speed_mps", max = 0.5, for_s = 2.0 },
+]   # supposé
+fail = [{ measure = "inside", target = "trop-loin" }]   # supposé
+
+[[advice]]
+when = { measure = "inside", target = "trop-loin" }   # supposé
+text = { fr = "Redresse plus tôt : le drone glisse encore après.", en = "Level out sooner: the drone keeps gliding afterwards." }

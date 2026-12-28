@@ -438,6 +438,12 @@ fn lessons_that_teach_nothing_are_refused() {
             "throttle_reversals_per_s max = 1",
             "landed",
         ),
+        // Rester au sol fait échouer avant la fin : il faut voler.
+        (
+            "sans rien faire",
+            "speed_mps max = 0.5, for_s = 5 ! height_m max = 1, for_s = 6",
+            "speed_mps max = 0.5, for_s = 5 ! height_m max = 1, for_s = 1",
+        ),
         // Plus tard : l'étape d'avant la donne déjà, ou la mesure repart de zéro.
         (
             "sans rien faire",

@@ -15,6 +15,7 @@ drone-core.workspace = true
 drone-course.workspace = true
 drone-params.workspace = true
 drone-radio.workspace = true
+drone-rules.workspace = true
 drone-runtime.workspace = true
 glam.workspace = true
 weather.workspace = true

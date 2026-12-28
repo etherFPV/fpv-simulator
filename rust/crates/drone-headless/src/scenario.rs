@@ -336,7 +336,7 @@ impl Flight {
     }
 
     /// Demande la réapparition et attend qu'elle ait commencé.
-    fn respawn(&mut self) {
+    pub fn respawn(&mut self) {
         self.session.reset();
         self.wait(1.0, |s| s.phase == Phase::Respawning);
     }

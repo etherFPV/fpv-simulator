@@ -25,6 +25,13 @@ parcours() {
   timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --allure 1 \
     --dossier "$DOSSIER/$nom" >"$DOSSIER/$nom.txt" 2>&1
 }
+# Leçon volée bien, puis mal, et jugée au rejeu.
+lecon() {
+  local nom="lecon-$1"
+  timeout 100 scripts/isoler.sh "$PROGRAMME" lecon "maps/ecole/lecons/$nom.toml" \
+    maps/ecole/terrain-ecole.json --dossier "$DOSSIER/$nom" --journal "$DOSSIER/$nom.dsvol" \
+    >"$DOSSIER/$nom.txt" 2>&1
+}
 # Contre-la-montre : le rejeu redonne chaque événement du jeu, à la nanoseconde. Le fantôme du
 # premier tour, relu pendant le second, est à 1 cm du vol.
 chrono() {
@@ -67,6 +74,9 @@ lancer reference vol --drone "$DRONES"/reference-5inch-6s/physics.toml \
   --reglages "$DRONES"/reference-5inch-6s/betaflight.txt & PID[reference]=$!
 lancer venteux meteo --meteo extensions/etherfpv.base/data/weather/venteux.toml & PID[venteux]=$!
 lancer pannes pannes & PID[pannes]=$!
+for i in 1 2 3; do
+  lecon "$i" & PID[lecon-$i]=$!
+done
 for i in 0 1 2 3 4; do
   lancer "reapparitions-$i" reapparitions --serie "$i" & PID[reapparitions-$i]=$!
 done

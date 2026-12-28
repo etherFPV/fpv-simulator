@@ -23,7 +23,7 @@ pub use drone_profile::{Best, Ghost, Labels, Record};
 pub use drone_rules::{
     Device, Flight, GameError, GameEvent, GameView, Kind, Mode, Pilot, Place, Reasons, Timed, Zone,
 };
-pub use game::GameSetup;
+pub use game::{GameSetup, body};
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
 pub use pose::{HISTORY, PoseSample, interpolate};
 pub use records::{ProfileSetup, RecordNews, RecordView, Saving};
