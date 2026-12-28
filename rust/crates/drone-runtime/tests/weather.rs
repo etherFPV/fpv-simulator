@@ -4,7 +4,7 @@ use drone_params::DroneParams;
 use drone_runtime::{ARM_CHANNEL, Level, Phase, Pose, Sim, SimConfig, TickInput, Weather};
 use glam::{DQuat, DVec3, dvec3};
 use std::sync::Arc;
-use weather::{Scenario, Setup, Sun};
+use weather::{Fall, Precipitation, Scenario, Setup, Sun};
 
 fn scenario(id: &str) -> Scenario {
     let dir = concat!(
@@ -49,7 +49,7 @@ fn input(command: f32) -> TickInput {
     }
 }
 
-/// Soleil et nuages ne sont que de l'image.
+/// Soleil, nuages et pluie ne sont que de l'image.
 #[test]
 fn sun_and_clouds_never_change_the_flight() {
     let fly = |s: Scenario| {
@@ -70,6 +70,11 @@ fn sun_and_clouds_never_change_the_flight() {
         azimuth_deg: 270.0,
     });
     with.cloud_cover = Some(1.0);
+    with.precipitation = Some(Precipitation {
+        kind: Fall::Rain,
+        rate_mm_h: 50.0,
+    });
+    with.visibility_m = 1_000.0;
     assert_eq!(fly(with), fly(without));
 }
 

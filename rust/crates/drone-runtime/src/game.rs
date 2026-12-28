@@ -1,6 +1,6 @@
 //! Règles de jeu branchées sur la simulation, de la même façon en vol et au rejeu. Elles lisent
 //! [`Sim`] sans jamais y écrire.
-use crate::{Phase, Pose, Sim, SimCommand, TickOutput};
+use crate::{Phase, Pose, Sim, SimCommand, TickOutput, environment};
 use content_id::ContentId;
 use drone_core::{Environment, contact_points};
 use drone_course::Course;
@@ -11,16 +11,25 @@ use drone_rules::{
 };
 use glam::DVec3;
 use std::sync::Arc;
-use weather::Scenario;
+use weather::{Planet, Scenario};
 
 /// Seule météo classée, comparée par son contenu : même vol que sans météo, vent compris.
 const CALM: &str = include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml");
 
 /// `params_blake3` des drones livrés avec le jeu, seuls classés. Un essai les compare au catalogue.
-const DRONES: [&str; 3] = [
+const DRONES: [&str; 4] = [
     "637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8",
     "84cddb45825ad8ca35d422ad2f72505ee04355d50efa4f1b1da13009a9ac7021",
-    "ca105060aaa6af4ef04e8979255cf983b1fbaf168f46010a8545c1c4ed6350d0",
+    "27ab4259d38dc6b3475008cccbb59e6cc15bc9f29d4469f5199731881f22f7bb",
+    "ac55c0e520b07ea021eaf1decdfb024a547aeade6b612d5d3380dd323e56c43a",
+];
+
+const BASE: &str = "etherfpv.base";
+/// Mondes livrés avec le jeu, classés chacun avec le drone qu'il impose.
+const WORLDS: [&str; 3] = [
+    include_str!("../../../../extensions/etherfpv.base/data/worlds/mars.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/worlds/titan.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/worlds/lune.toml"),
 ];
 
 /// Ce qui se joue.
@@ -82,6 +91,21 @@ pub(crate) fn calm() -> Option<Scenario> {
     Scenario::from_toml(CALM).ok()
 }
 
+fn worlds(p: &DroneParams) -> Vec<Environment> {
+    let of = |text: &&str| {
+        let planet = Planet::from_toml(text).ok()?;
+        let drone = ContentId::resolve(&planet.drone, BASE).ok()?;
+        (drone.as_str() == p.identity.drone_id)
+            .then(|| environment(Some(&planet), p).ok())
+            .flatten()
+    };
+    let shipped = WORLDS.iter().filter_map(of);
+    [Environment::default()]
+        .into_iter()
+        .chain(shipped)
+        .collect()
+}
+
 /// Ce que les règles savent du drone.
 pub fn body(p: &DroneParams) -> Body {
     Body {
@@ -111,6 +135,8 @@ pub(crate) struct Referee {
     calm: Option<Scenario>,
     /// Le drone est livré avec le jeu.
     shipped: bool,
+    /// La Terre, et les mondes livrés qui imposent ce drone.
+    worlds: Vec<Environment>,
 }
 
 impl Referee {
@@ -127,6 +153,7 @@ impl Referee {
             game,
             calm: calm(),
             shipped: DRONES.contains(&&*p.physics_hash()),
+            worlds: worlds(p),
         };
         referee.judge(sim);
         Ok(referee)
@@ -181,7 +208,7 @@ impl Referee {
         if wind != DVec3::ZERO || scenario.is_some_and(|s| Some(s) != self.calm.as_ref()) {
             all |= Reasons::WEATHER;
         }
-        if *env != Environment::default() {
+        if !self.worlds.contains(env) {
             all |= Reasons::WORLD;
         }
         if !self.shipped {
@@ -225,6 +252,20 @@ pub(crate) fn apply(sim: &mut Sim, referee: Option<&mut Referee>, c: SimCommand,
         _ => None,
     };
     let resumed = matches!(c, SimCommand::ResetTo(_));
+    if c == SimCommand::Upright {
+        let Some(r) = referee else {
+            return sim.apply(c);
+        };
+        if sim.upright() {
+            r.game.uprighted(sim.state().position, out);
+        } else {
+            sim.reset();
+            r.respawned(sim, Return::Asked, out);
+            // Après le retour, qui efface les messages d'avant.
+            out.push(GameEvent::NoRoom);
+        }
+        return;
+    }
     let changes = matches!(c, SimCommand::Environment(_) | SimCommand::Weather(_));
     let accepted = changes && !sim.maybe_armed();
     sim.apply(c);
@@ -249,6 +290,7 @@ pub(crate) mod tests {
     use drone_core::World;
     use drone_course::{Direction, Gate, GateKind, Pass, Start};
     use drone_rules::{Device, Flight, GameEvent, Lesson, LessonEvent, Outcome};
+    use glam::DQuat;
     use weather::{Setup, Weather};
 
     const RACE: &str =
@@ -414,6 +456,142 @@ pub(crate) mod tests {
         let mut replay = Replay::new(bytes, World::flat(0.0), [0; 32]).unwrap();
         assert!(replay.run_to_end().unwrap() > 1_000);
         replay.poll_game()
+    }
+
+    /// Sol, et une étagère à `shelf` mètres au-dessus.
+    fn under(shelf: f32) -> World {
+        use dscol::{Instance, Material, Mesh, Scene};
+        let plane = |z: f32| Mesh {
+            vertices: vec![
+                [-9.0, -9.0, z],
+                [9.0, -9.0, z],
+                [9.0, 9.0, z],
+                [-9.0, 9.0, z],
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+            triangle_materials: vec![0; 2],
+        };
+        let place = |mesh: u32| Instance {
+            mesh,
+            object_id: mesh.into(),
+            position: [0.0; 3],
+            rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+            scale: 1.0,
+        };
+        let scene = Scene {
+            materials: vec![Material {
+                id: 1,
+                restitution: 0.3,
+                friction: 0.5,
+            }],
+            meshes: vec![plane(0.0), plane(shelf)],
+            instances: vec![place(0), place(1)],
+            ..Scene::default()
+        };
+        World::from_scene(&scene).unwrap()
+    }
+
+    /// Petit drone sur le dos, désarmé, à 1 m du départ ; suivi comme dans la boucle de vol.
+    fn overturned(name: &str, world: World) -> (Told, Sim) {
+        let text = include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/whoop-65-1s/physics.toml"
+        );
+        let mut sim = Sim::new(SimConfig {
+            params: DroneParams::from_toml(text).unwrap(),
+            world: world.clone(),
+            env: Environment::default(),
+            wind: DVec3::ZERO,
+            start: Pose {
+                ground: DVec3::ZERO,
+                yaw: 0.0,
+            },
+            seed: 3,
+            damage: crate::Level::Off,
+        });
+        let input = TickInput {
+            motors: Some([0.0; 4]),
+            rc: Some([1000; 16]),
+            estimated_tilt: Some(0.0),
+        };
+        sim.advance(&input);
+        let mut state = *sim.state();
+        state.position = DVec3::new(1.0, 0.0, 0.03);
+        state.attitude = DQuat::from_rotation_z(0.7) * DQuat::from_rotation_x(3.1);
+        state.battery.soc = 0.5;
+        sim.set_state(state);
+
+        let mut referee = Referee::new(Arc::new(setup()), &sim, 0).unwrap();
+        let path = std::env::temp_dir().join(format!("{name}-{}.dsvol", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let header = Header::new(sim.config(), [0; 32]);
+        let (mut recorder, writer) = Recorder::create(&path, &header).unwrap();
+        let (mut told, pilot) = (vec![], Pilot::default());
+        for _ in 0..5_000 {
+            let game = GameInput {
+                referee: &referee,
+                pilot,
+                late_ns: 0,
+            };
+            recorder.tick_in_game(&mut sim, &input, Some(game));
+            recorder.wait_for_disk();
+            let done = sim.advance(&input);
+            let mut events = Events::new();
+            let request = referee.step(&sim, &done, &pilot, 0, &mut events);
+            if let Some(r) = request {
+                assert_eq!(r, Request::Upright);
+                recorder.command(&SimCommand::Upright);
+                apply(
+                    &mut sim,
+                    Some(&mut referee),
+                    SimCommand::Upright,
+                    &mut events,
+                );
+            }
+            let step = sim.steps();
+            told.extend(events.into_iter().map(|e| (step, e)));
+        }
+        drop(recorder);
+        writer.finish().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let mut replay = Replay::new(&bytes, world, [0; 32]).unwrap();
+        replay.run_to_end().unwrap();
+        assert_eq!(replay.poll_game(), told);
+        assert!(replay.sim().checkpoint() == sim.checkpoint());
+        (told, sim)
+    }
+
+    #[test]
+    fn an_overturned_small_drone_is_put_upright_where_it_lies() {
+        let (told, mut sim) = overturned("dos", under(1.0));
+        let events: Vec<_> = told.iter().map(|t| t.1).collect();
+        assert_eq!(events, [GameEvent::Upright { added_ns: 0 }]);
+        let s = sim.state();
+        assert_eq!(sim.phase(), Phase::Flying);
+        assert!((s.attitude * DVec3::Z).z > 0.99, "{}", s.attitude);
+        assert!(s.position.distance(DVec3::X) < 0.1, "{}", s.position);
+        let ahead = s.attitude * DVec3::X;
+        assert!((ahead.y.atan2(ahead.x) - 0.7).abs() < 0.2, "{ahead}");
+        assert!(s.battery.soc < 0.51, "la batterie est redevenue pleine");
+        // Moteurs au ralenti, encore immobile : le jeu n'y touche pas.
+        let mut input = TickInput {
+            motors: Some([0.05; 4]),
+            rc: Some([1000; 16]),
+            estimated_tilt: Some(0.0),
+        };
+        sim.advance(&input);
+        assert!(sim.is_still() && !sim.upright());
+        input.motors = Some([0.0; 4]);
+        sim.advance(&input);
+        assert!(sim.is_still() && sim.upright());
+    }
+
+    #[test]
+    fn under_a_low_shelf_it_goes_home_and_the_pilot_knows_why() {
+        let (told, sim) = overturned("etagere", under(0.07));
+        let events: Vec<_> = told.iter().map(|t| t.1).collect();
+        assert_eq!(events, [GameEvent::Respawn, GameEvent::NoRoom]);
+        assert!(sim.state().position.length() < 0.1);
     }
 
     #[test]
@@ -836,7 +1014,35 @@ last = 1
             assert_eq!(at_start(&sim(&mine)), Reasons::PHYSICS, "{}", e.id);
             count += 1;
         }
-        assert_eq!(count, 3);
+        assert_eq!(count, 4);
+    }
+
+    /// Chaque monde livré classe son drone, et lui seul ; retouché, plus rien n'y est classé.
+    #[test]
+    fn a_shipped_world_is_ranked_with_its_own_drone() {
+        const DRONES: [&str; 2] = [
+            include_str!("../../../../extensions/etherfpv.base/data/drones/mars-5kg/physics.toml"),
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml"),
+        ];
+        const OTHER: &str = include_str!(
+            "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml"
+        );
+        for (text, own, other) in [
+            (WORLDS[0], DRONES[0], DRONES[1]),
+            (WORLDS[1], DRONES[1], OTHER),
+            (WORLDS[2], DRONES[1], OTHER),
+        ] {
+            let planet = Planet::from_toml(text).unwrap();
+            let reasons = |drone: &str, gravity: f64| {
+                let p = DroneParams::from_toml(drone).unwrap();
+                let mut env = environment(Some(&planet), &p).unwrap();
+                env.gravity += gravity;
+                at_start(&still_sim(drone, env, DVec3::ZERO))
+            };
+            assert_eq!(reasons(own, 0.0), Reasons::default(), "{}", planet.id);
+            assert_eq!(reasons(own, 0.01), Reasons::WORLD, "{}", planet.id);
+            assert_eq!(reasons(other, 0.0), Reasons::WORLD, "{}", planet.id);
+        }
     }
 
     #[test]

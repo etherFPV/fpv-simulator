@@ -11,6 +11,8 @@ use std::ops::RangeBounds;
 const SCHEMA: u32 = 1;
 /// Seul mode possible pour l'instant : la même météo pendant tout le vol.
 const FIXED: &str = "fixed";
+/// [supposé]
+const WARMEST_SNOW_C: f64 = 3.0;
 
 /// Position du soleil, en degrés ; azimut depuis le nord, sens horaire.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -18,6 +20,23 @@ const FIXED: &str = "fixed";
 pub struct Sun {
     pub elevation_deg: f64,
     pub azimuth_deg: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fall {
+    Rain,
+    Snow,
+}
+
+/// Pluie ou neige : une image. Aucune source ne chiffre son effet sur un multirotor, le vol
+/// l'ignore donc.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Precipitation {
+    pub kind: Fall,
+    /// Équivalent en eau.
+    pub rate_mm_h: f64,
 }
 
 /// Une météo. Vents à 10 m de haut.
@@ -29,6 +48,8 @@ pub struct Scenario {
     pub turbulence_height_m: f64,
     /// `None` : soleil de la carte. Image seulement, comme la visibilité et les nuages.
     pub sun: Option<Sun>,
+    /// `None` : temps sec.
+    pub precipitation: Option<Precipitation>,
     /// Vent hors rafale : la moyenne réelle est plus forte.
     pub wind_mps: f64,
     /// D'où vient le vent, depuis le nord, sens horaire.
@@ -59,6 +80,12 @@ pub enum ScenarioError {
     Range(&'static str),
     /// Rafale plus faible que le vent, sans vent pour la porter, ou trop rapprochée.
     Gusts,
+    /// Neige sans température, ou au-dessus de [`WARMEST_SNOW_C`].
+    WarmSnow,
+    /// On ne voit pas aussi loin sous cette pluie.
+    ClearRain {
+        max_m: f64,
+    },
     /// Rafale et turbulence pourraient dépasser le vent permis.
     TooStrong,
     /// Vent ou rafale au-dessus de ce que ce monde admet, en m/s.
@@ -84,6 +111,11 @@ impl fmt::Display for ScenarioError {
                 f,
                 "Rafales impossibles : plus fortes que le vent, avec 1 m/s de vent au moins, et \
                  espacées d'au moins une fois et demie leur longueur"
+            ),
+            Self::WarmSnow => write!(f, "Neige : écrire l'air, avec {WARMEST_SNOW_C} °C au plus"),
+            Self::ClearRain { max_m } => write!(
+                f,
+                "visibility_m : {max_m:.0} m au plus sous une telle pluie"
             ),
             Self::TooStrong => {
                 write!(f, "Rafales et turbulence dépasseraient {MAX_WIND_MPS} m/s")
@@ -139,6 +171,7 @@ impl Scenario {
             seed: file.seed,
             turbulence_height_m: file.turbulence_height_m,
             sun: file.sun,
+            precipitation: file.precipitation,
             wind_mps: step.wind_mps,
             wind_from_deg: step.wind_from_deg,
             gust_mps: step.gust_mps,
@@ -163,6 +196,7 @@ impl Scenario {
             mode: FIXED.into(),
             turbulence_height_m: self.turbulence_height_m,
             sun: self.sun,
+            precipitation: self.precipitation,
             step: vec![Step {
                 t_s: 0.0,
                 wind_mps: self.wind_mps,
@@ -211,6 +245,22 @@ impl Scenario {
         if let Some(cover) = self.cloud_cover {
             within("cloud_cover", cover, 0.0..=1.0)?;
         }
+        if let Some(fall) = &self.precipitation {
+            within("rate_mm_h", fall.rate_mm_h, 0.1..=50.0)?;
+            match fall.kind {
+                Fall::Snow if self.air.is_none_or(|a| a.temperature_c > WARMEST_SNOW_C) => {
+                    return Err(ScenarioError::WarmSnow);
+                }
+                // Mesure publiée, à la moitié près [supposé] : Atmósfera 39, 53491, Juriquilla.
+                Fall::Rain => {
+                    let max_m = 1.5 * 13_000.0 * fall.rate_mm_h.powf(-0.58);
+                    if self.visibility_m > max_m {
+                        return Err(ScenarioError::ClearRain { max_m });
+                    }
+                }
+                Fall::Snow => {}
+            }
+        }
         let spacing = self.wind_mps * self.gust_interval_s;
         if self.gust_mps < self.wind_mps
             || self.gust_mps > self.wind_mps
@@ -256,6 +306,8 @@ struct File {
     turbulence_height_m: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     sun: Option<Sun>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    precipitation: Option<Precipitation>,
     step: Vec<Step>,
 }
 

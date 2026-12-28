@@ -15,6 +15,14 @@ use std::sync::Arc;
 pub(crate) const STEP_NS: u64 = 1_000_000;
 /// Choc : vitesse perdue en un pas, rebond compris [Supposé].
 const CRASH_MPS: f64 = 2.0;
+/// Un petit drone caréné rebondit sans mal à 2 m/s [Supposé].
+const SMALL_CRASH_MPS: f64 = 4.0;
+/// Petit drone : rayon au plus, celui du contrôle des cartes d'intérieur.
+const SMALL_M: f64 = 0.06;
+/// Sur le dos : le haut du drone penche de plus de 60° [Supposé].
+const OVERTURNED_COS: f64 = 0.5;
+/// Ajouté au tour d'un drone remis à l'endroit [Supposé].
+const UPRIGHT_NS: u64 = 2_000_000_000;
 /// Un choc étalé sur plusieurs pas compte une fois.
 const CRASH_PAUSE_STEPS: u32 = 100;
 /// Décollage : tant de pas sans contact.
@@ -170,6 +178,12 @@ pub enum GameEvent {
     },
     /// Sorti de la carte : tour et série annulés.
     LeftMap,
+    /// Remis à l'endroit sur place : temps ajouté au tour en cours, 0 s'il n'y en a pas.
+    Upright {
+        added_ns: u64,
+    },
+    /// Pas la place de le remettre à l'endroit : il est revenu au départ. Suit [`Self::Respawn`].
+    NoRoom,
     /// Étape ou fin d'essai d'une leçon.
     Lesson(LessonEvent),
 }
@@ -180,6 +194,8 @@ pub type Events = ArrayVec<GameEvent, 16>;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Request {
     Respawn,
+    /// Remettre à l'endroit sur place, puis [`Game::uprighted`] ; sans la place, au départ.
+    Upright,
     /// Reprendre une poursuite à cette place, puis [`Game::resumed`].
     Again(Spot),
 }
@@ -272,6 +288,7 @@ pub struct Game {
     start: DVec3,
     zone: Option<Zone>,
     mass_kg: f64,
+    small: bool,
     /// Raisons tirées des conditions du vol.
     conditions: Reasons,
     /// Temps de jeu : ne recule jamais, même après une réapparition.
@@ -304,6 +321,7 @@ impl Game {
             start,
             zone,
             mass_kg: body.mass_kg,
+            small: body.radius_m <= SMALL_M,
             conditions: Reasons::default(),
             ns,
             flying: false,
@@ -334,6 +352,7 @@ impl Game {
             start,
             zone,
             mass_kg: body.mass_kg,
+            small: body.radius_m <= SMALL_M,
             conditions: Reasons::default(),
             ns,
             flying: false,
@@ -365,6 +384,7 @@ impl Game {
             chase: Some(Chase::new(setup)),
             zone,
             mass_kg: body.mass_kg,
+            small: body.radius_m <= SMALL_M,
             conditions: Reasons::default(),
             ns,
             flying: false,
@@ -377,7 +397,7 @@ impl Game {
         self.class.as_mut()?.take_event()
     }
 
-    /// Temps de jeu : pas calculés en vol. Pause et gel n'y ajoutent rien.
+    /// Temps de jeu : pas calculés en vol, et pénalités. Pause et gel n'y ajoutent rien.
     pub fn ns(&self) -> u64 {
         self.ns
     }
@@ -505,7 +525,12 @@ impl Game {
         };
         run.crash_pause = run.crash_pause.saturating_sub(1);
         let speed_mps = tick.impulse / self.mass_kg;
-        if speed_mps > CRASH_MPS {
+        let limit = if self.small {
+            SMALL_CRASH_MPS
+        } else {
+            CRASH_MPS
+        };
+        if speed_mps > limit {
             if run.crash_pause == 0 {
                 run.crashes += 1;
                 run.may_respawn = true;
@@ -527,6 +552,16 @@ impl Game {
         let run = &mut self.run;
         let outside = run.place == Place::Outside;
         let low = !tick.pilot.armed && !tick.pilot.switch_up;
+        let alone = self.class.is_none() && self.chase.is_none() && self.kind != Kind::Versus;
+        let overturned = (tick.attitude * DVec3::Z).z < OVERTURNED_COS;
+        if self.small && alone && overturned && !outside {
+            // Même sans choc compté : sur le dos, il ne repartira pas seul.
+            if run.asked || !low || run.still_steps < STILL_STEPS {
+                return None;
+            }
+            run.asked = true;
+            return Some(Request::Upright);
+        }
         let ended = match &self.class {
             // Pendant un essai, la dernière étape peut finir désarmé.
             Some(class) if class.is_running() => false,
@@ -554,6 +589,21 @@ impl Game {
             chase.restart();
         }
         out.push(GameEvent::Respawn);
+    }
+
+    /// Le drone est à l'endroit, posé à `position` : le tour continue, plus long.
+    pub fn uprighted(&mut self, position: DVec3, out: &mut Events) {
+        let timed = self.race.as_ref().is_some_and(|r| r.lap().is_some());
+        let added_ns = if timed { UPRIGHT_NS } else { 0 };
+        self.ns += added_ns;
+        let run = &mut self.run;
+        // Le déplacement ne traverse aucun portique.
+        run.last = Some(position);
+        (run.asked, run.still_steps, run.free_steps) = (false, 0, 0);
+        // Désarmé et immobile, il attend le pilote au lieu de revenir au départ.
+        run.may_respawn = false;
+        self.flying = false;
+        out.push(GameEvent::Upright { added_ns });
     }
 
     /// Où reprendre une poursuite si le joueur le demande maintenant.

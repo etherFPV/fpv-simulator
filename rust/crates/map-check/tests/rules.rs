@@ -219,7 +219,7 @@ fn the_strength_of_each_drone_keeps_a_reserve() {
     for (name, felt, speed) in [
         ("5inch-6s", 6.30, 37.6),
         ("reference-5inch-6s", 5.35, 39.8),
-        ("whoop-65-1s", 4.46, 18.8),
+        ("whoop-65-1s", 2.68, 15.2),
     ] {
         let d = drone(name);
         assert!(

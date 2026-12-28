@@ -26,6 +26,8 @@ const FDroneUiOptionInfo& DroneUiOption(EDroneUiOption Option)
 		{ TEXT("fps"), TEXT("image.limite"), TEXT("commun.par_seconde"), { 0 }, { 0, 60, 120 }, 0 },
 		Range(TEXT("fov"), TEXT("image.champ"), Degrees, { 0 }, 90, 130, 5, 0),
 		Range(TEXT("tilt"), TEXT("image.angle"), Degrees, { -1 }, 0, 60, 5, -1),
+		// Une ligne pour les trois effets : l'écran n'en tient pas plus.
+		{ TEXT("rain"), TEXT("image.pluie"), nullptr, { 0, 1, 2, 3 }, { 0, 1, 2, 3 }, 3 },
 		Range(TEXT("sound"), TEXT("son.general"), Percent, {}, 0, 100, 10, 100),
 		Range(TEXT("motors"), TEXT("son.moteurs"), Percent, {}, 0, 100, 10, 100),
 		Range(TEXT("wind"), TEXT("son.vent"), Percent, {}, 0, 100, 10, 100),

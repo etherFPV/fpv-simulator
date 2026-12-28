@@ -1,9 +1,9 @@
 //! Un monde se lit, et tout ce qui est impossible est refusé.
 use weather::{Kind, Planet, Scenario, ScenarioError};
 
-const MARS: &str = include_str!("../../drone-headless/essais/mars.toml");
-const MOON: &str = include_str!("../../drone-headless/essais/lune.toml");
-const TITAN: &str = include_str!("../../drone-headless/essais/titan.toml");
+const MARS: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/mars.toml");
+const MOON: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/lune.toml");
+const TITAN: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/titan.toml");
 const TITAN_WIND: &str = include_str!("../../drone-headless/essais/titan-vent.toml");
 
 /// Le texte avec une partie changée.
@@ -51,12 +51,37 @@ fn trapped_planets_are_refused() {
         ("wind_max_mps = 14.0", "wind_max_mps = 26.0"),
         ("sky = \"mars\"", "sky = \"a/b\""),
         ("sources = [", "sources = []\nautres = ["),
+        ("drone = \"mars-5kg\"", ""),
+        ("drone = \"mars-5kg\"", "drone = \"../mars-5kg\""),
+        (
+            "drone = \"mars-5kg\"",
+            "drone = \"mars-5kg\"\nstart_height_m = 51.0",
+        ),
+        ("en = \"Realistic", "de = \"Realistic"),
+        ("fr = \"Réaliste", "fr = \"Réaliste\\n"),
     ] {
         assert!(with(MARS, old, new).is_err(), "{old} -> {new}");
     }
     // Un monde réel sans source.
-    let cut = MARS.split("sources").next().unwrap();
-    assert!(Planet::from_toml(cut).is_err());
+    let (head, tail) = MARS.split_once("sources = [").unwrap();
+    let tail = tail.split_once("\n]").unwrap().1;
+    let why = Planet::from_toml(&format!("{head}{tail}")).unwrap_err();
+    assert!(why.to_string().contains("cite ses sources"), "{why}");
+    for (old, new) in [
+        ("motor_idle = 300", "motor_idle = 2001"),
+        ("motor_idle = 300", "motor_idle = \"300\\nset x = 1\""),
+        ("motor_idle = 300", "mixer = 300"),
+        ("throttle_limit_percent = 25", "throttle_limit_percent = 24"),
+        (
+            "throttle_limit_percent = 25",
+            "throttle_limit_percent = 101",
+        ),
+        ("imu_dcm_kp = 350", "imu_dcm_kp = 32001"),
+        ("imu_dcm_kp = 350", ""),
+        ("ez_landing_limit = 1", "ez_landing_limit = 76"),
+    ] {
+        assert!(with(TITAN, old, new).is_err(), "{old} -> {new}");
+    }
 }
 
 #[test]
@@ -134,4 +159,34 @@ fn mars_accepts_every_weather() {
     for s in earth_weather() {
         mars.check_wind(&s).unwrap();
     }
+}
+
+/// La phrase montrée au joueur et la borne appliquée ne peuvent pas se contredire.
+#[test]
+fn the_sentence_gives_the_wind_limit() {
+    for text in [MARS, TITAN] {
+        let p = Planet::from_toml(text).unwrap();
+        let max = p.wind_max_mps;
+        let fr = format!("Vent : {max} m/s au plus, rafales comprises");
+        assert!(p.about.fr.contains(&fr), "{}", p.label);
+        let en = format!("Wind: {max} m/s at most, gusts included");
+        assert!(p.about.en.contains(&en), "{}", p.label);
+    }
+    let moon = Planet::from_toml(MOON).unwrap();
+    assert!(moon.about.fr.contains("Aucun vent") && moon.about.en.contains("No wind"));
+}
+
+/// Le jeu applique ce qui a volé, pas une copie qui aurait dérivé.
+#[test]
+fn the_titan_preset_is_the_one_that_flew() {
+    const FLOWN: &str = include_str!("../../drone-headless/essais/titan-5inch/betaflight.txt");
+    const DRONE: &str =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt");
+    let preset = Planet::from_toml(TITAN).unwrap().preset.unwrap().lines();
+    let commands = |text: &str| {
+        let lines = text.lines().map(str::trim);
+        let kept = lines.filter(|l| !l.is_empty() && !l.starts_with('#'));
+        kept.map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(commands(FLOWN), commands(&format!("{DRONE}\n{preset}")));
 }
