@@ -211,6 +211,32 @@ Cause de la fuite : la place d'un mur est la moyenne de ses surfaces. Avec un pl
 
 Le seuil de 0,25 m/s est donc tenu. Prix : contre le mur irrégulier d'une pièce fermée, le vent du dehors est affaibli sur le reste de la case, au plus 2 m [Supposé, non comparé à des mesures].
 
+#### Façades : vent trop faible contre une maison fermée
+
+**Défaut** [Mesuré par la relecture], « Maison », `venteux`, 6 m/s, vent venant de 15° :
+
+| Point | Avant la troisième correction | Après | Cases de 0,5 m |
+|---|---|---|---|
+| à 1,5 m du mur est | 2,2 m/s | **1,1 m/s** | 4,3 m/s |
+| à 0,5 m du toit | 5,3 m/s | **3,1 m/s** | |
+
+Un pilote qui longe une façade le sentirait.
+
+**Deux causes** [Lu dans le code, puis Mesuré] :
+1. Le bâtiment est pris comme un **rectangle dans l'axe du vent**. De biais, ce rectangle déborde des murs et le vent y est mis à zéro : à 15°, 1,15 m au milieu du mur est. C'est pourquoi le vent était déjà faible avant la troisième correction.
+2. Contre une pièce fermée, le vent monte sur tout le reste de la case, jusqu'à 2 m.
+
+**Critères, écrits avant la correction**
+
+| Contrôle | Seuil |
+|---|---|
+| À 1,5 m du mur est, 15° | à 25 % près de la valeur des cases de 0,5 m |
+| À 0,5 m du toit, même point | à 25 % près de 5,3 m/s |
+| « Maison » et boîte, dedans, 24 azimuts | exactement 0 |
+| Sauts, essai des cartes et balayage oblique | sous 0,25 m/s |
+| 75 vitesses du cube face au vent | à 0,02 près |
+| Flancs et toit d'un bloc mesuré (cas B de l'AIJ) | écart donné, sans seuil : le modèle n'a pas de zone décollée, et ce bloc est face au vent |
+
 Vol scripté, vrai Betaflight, 5 pouces, 8 m/s avec 10 m/s de vent arrière, à 0,6 m d'un cube de 10 m (`drone-headless toit`, sans rafale ni turbulence) :
 
 | Passage | Lecture | Inclinaison | Rotation la plus rapide | Écart au tracé |
