@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 20
+#define DS_API_VERSION 21
 
 #define DS_OK 0
 
@@ -302,7 +302,7 @@
  Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
  `DS_RACE_*` ci-dessous ; `text` : à montrer.
  */
-#define DS_EVENT_RACE 17
+#define DS_EVENT_RACE 18
 
 #define DS_RACE_SIGNAL 0
 
@@ -475,7 +475,7 @@
 #define DS_INPUT_NONE 0
 
 /*
- Première radio ou manette trouvée. Une radio est réservée au jeu dès ce moment ; une
+ Radio ou manette choisie par `choose_device`, sinon la seule branchée. Une radio est réservée au jeu dès ce moment ; une
  manette reste lisible, car elle sert aussi aux menus.
  */
 #define DS_INPUT_RADIO 1
@@ -537,6 +537,140 @@
 #define DS_RESUME_STICKS 4
 
 /*
+ Branché, mais le système refuse son ouverture.
+ */
+#define DS_DEVICE_UNREADABLE 0
+
+/*
+ Lu avec un réglage par défaut : à étalonner si c'est une radio.
+ */
+#define DS_DEVICE_DEFAULT 1
+
+#define DS_DEVICE_CALIBRATED 2
+
+/*
+ Commence l'étalonnage de l'appareil lu.
+ */
+#define DS_CONTROL_START 0
+
+#define DS_CONTROL_CONFIRM 1
+
+/*
+ Étape facultative seulement.
+ */
+#define DS_CONTROL_SKIP 2
+
+/*
+ À `DS_STEP_DONE` : rien n'est écrit avant.
+ */
+#define DS_CONTROL_SAVE 3
+
+#define DS_CONTROL_CANCEL 4
+
+/*
+ `value` : 0 roulis, 1 tangage, 2 gaz, 3 lacet. Enregistré aussitôt.
+ */
+#define DS_CONTROL_INVERT 5
+
+/*
+ `value` : zone morte d'une manette, en %. Enregistrée aussitôt.
+ */
+#define DS_CONTROL_DEADZONE 6
+
+#define DS_STEP_REST 0
+
+#define DS_STEP_EXTREMES 1
+
+#define DS_STEP_THROTTLE 2
+
+#define DS_STEP_YAW 3
+
+#define DS_STEP_PITCH 4
+
+#define DS_STEP_ROLL 5
+
+#define DS_STEP_ARM 6
+
+#define DS_STEP_ANGLE 7
+
+#define DS_STEP_PAUSE 8
+
+#define DS_STEP_RESPAWN 9
+
+#define DS_STEP_DONE 10
+
+/*
+ Dernier geste refusé.
+ */
+#define DS_GESTURE_OK 0
+
+#define DS_GESTURE_NOTHING 1
+
+#define DS_GESTURE_TRAVEL 2
+
+#define DS_GESTURE_NONE 3
+
+#define DS_GESTURE_SEVERAL 4
+
+#define DS_GESTURE_NOT_BACK 5
+
+#define DS_GESTURE_OFF_CENTER 6
+
+#define DS_GESTURE_ARM_HIGH 7
+
+/*
+ Appareil débranché : tout a repris au début.
+ */
+#define DS_GESTURE_UNPLUGGED 8
+
+#define DS_NOTE_NONE 0
+
+/*
+ L'appareil choisi n'est pas branché.
+ */
+#define DS_NOTE_ABSENT 1
+
+/*
+ Plusieurs appareils branchés, aucun choisi.
+ */
+#define DS_NOTE_SEVERAL 2
+
+/*
+ Deux appareils du même modèle.
+ */
+#define DS_NOTE_TWINS 3
+
+/*
+ Le système refuse la lecture de l'appareil.
+ */
+#define DS_NOTE_UNREADABLE 4
+
+/*
+ Étalonnage enregistré abîmé, ou d'un autre appareil.
+ */
+#define DS_NOTE_BAD_CALIBRATION 5
+
+/*
+ Moins de quatre axes de manches.
+ */
+#define DS_NOTE_NO_STICKS 6
+
+/*
+ Étalonnage non enregistré.
+ */
+#define DS_NOTE_NOT_SAVED 7
+
+/*
+ Radio jamais étalonnée : ses axes ne sont pas connus.
+ */
+#define DS_NOTE_CALIBRATE_FIRST 8
+
+/*
+ La liste des appareils ne se lit pas.
+ */
+#define DS_NOTE_SEARCH 9
+
+/*
  Points lus en un appel de `sample_wind`.
  */
 #define DS_MAX_WIND_POINTS 256
@@ -596,9 +730,108 @@
 #define DS_EXTENSION_UNKNOWN 2
 
 /*
+ Relit les réglages.
+ */
+#define DS_TUNER_READ 0
+
+/*
+ Réglages d'origine du drone. Marche aussi quand rien n'a pu être lu.
+ */
+#define DS_TUNER_RESET 1
+
+/*
+ `value` : numéro d'une version gardée.
+ */
+#define DS_TUNER_RESTORE 2
+
+/*
+ Remet les seuls réglages sans lesquels le drone ne vole pas juste.
+ */
+#define DS_TUNER_REPAIR 3
+
+/*
+ Dernière demande refusée : le fichier du pilote n'a pas changé.
+ */
+#define DS_TUNING_OK 0
+
+/*
+ `name` : `value`, au lieu de `min` à `max`.
+ */
+#define DS_TUNING_OUT_OF_RANGE 1
+
+/*
+ Le type de rates change, mais pas ses nombres.
+ */
+#define DS_TUNING_OTHER_TYPE 2
+
+#define DS_TUNING_ANGLE_SWITCH 3
+
+/*
+ Interrupteur Angle sur la voie qui arme.
+ */
+#define DS_TUNING_ANGLE_ON_ARM 4
+
+/*
+ Plus de place dans Betaflight pour l'interrupteur Angle.
+ */
+#define DS_TUNING_NO_FREE_RANGE 5
+
+/*
+ Fichier de réglages abîmé, ou d'une autre version de Betaflight.
+ */
+#define DS_TUNING_DAMAGED 6
+
+/*
+ Réglage requis à réparer : `DS_TUNER_REPAIR`.
+ */
+#define DS_TUNING_REQUIRED 7
+
+/*
+ L'armement n'est pas sur AUX1 en position haute : `DS_TUNER_RESET`.
+ */
+#define DS_TUNING_ARM 8
+
+/*
+ Réglages changés hors du jeu entre-temps, ou version disparue ; ils viennent d'être relus.
+ */
+#define DS_TUNING_CHANGED 9
+
+/*
+ Un autre jeu ou Betaflight est ouvert.
+ */
+#define DS_TUNING_IN_USE 10
+
+/*
+ Betaflight n'a pas gardé `name`.
+ */
+#define DS_TUNING_NOT_KEPT 11
+
+/*
+ Betaflight ne démarre pas, ne répond pas ou refuse la configuration.
+ */
+#define DS_TUNING_BETAFLIGHT 12
+
+/*
+ Fichier ou dossier illisible.
+ */
+#define DS_TUNING_FILES 13
+
+/*
+ Le programme Betaflight est absent.
+ */
+#define DS_TUNING_MISSING 14
+
+/*
+ Il manque à la version choisie un réglage nécessaire au vol ; les réglages en place sont bons.
+ */
+#define DS_TUNING_UNFIT_VERSION 15
+
+/*
  Base et extensions ouvertes. Ne change plus ensuite.
  */
 typedef struct DsCatalog DsCatalog;
+
+typedef struct DsControls DsControls;
 
 /*
  Archives trouvées dans un dossier. Ne change plus ensuite.
@@ -614,6 +847,8 @@ typedef struct DsPackage DsPackage;
  Une session de jeu, avec un seul drone dans cette version.
  */
 typedef struct DsSession DsSession;
+
+typedef struct DsTuner DsTuner;
 
 typedef struct DsEnvironment {
   double gravity;
@@ -1186,6 +1421,132 @@ typedef struct DsRecord {
   uint32_t has_ghost;
 } DsRecord;
 
+typedef struct DsDevice {
+  /*
+   À garder dans les réglages du joueur, et à rendre à `choose_device`.
+   */
+  uint8_t key[176];
+  uint8_t name[128];
+  uint32_t gamepad;
+  /*
+   `DS_DEVICE_UNREADABLE`, `_DEFAULT` ou `_CALIBRATED`.
+   */
+  uint32_t state;
+} DsDevice;
+
+typedef struct DsControlsView {
+  /*
+   Les huit premiers.
+   */
+  struct DsDevice devices[8];
+  uint32_t device_count;
+  /*
+   Rang de l'appareil lu ; `UINT32_MAX` : aucun, `note` dit pourquoi si un appareil est là.
+   */
+  uint32_t used;
+  uint32_t has_sticks;
+  /*
+   Roulis, tangage, gaz, lacet, étalonnés, en millièmes : -1000 à 1000, gaz de 0 à 1000.
+   */
+  int32_t sticks[4];
+  uint32_t inverted[4];
+  uint32_t deadzone_percent;
+  uint32_t wizard_active;
+  /*
+   `DS_STEP_*`
+   */
+  uint32_t wizard_step;
+  uint32_t wizard_optional;
+  /*
+   `DS_GESTURE_*`
+   */
+  uint32_t wizard_error;
+  /*
+   Enregistrements réussis depuis l'ouverture.
+   */
+  uint32_t saves;
+  /*
+   `DS_NOTE_*` : problème à dire au joueur, dans sa langue.
+   */
+  uint32_t note;
+  /*
+   Le même en détail, pour le journal seulement : il peut porter un chemin de la machine.
+   */
+  uint8_t detail[256];
+} DsControlsView;
+
+typedef struct DsTuningVersion {
+  /*
+   Date Unix en secondes, 0 si elle n'est pas connue.
+   */
+  uint64_t unix_s;
+  uint32_t number;
+  /*
+   0 inconnue, 1 changée hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine.
+   */
+  uint32_t reason;
+} DsTuningVersion;
+
+/*
+ Réglages du pilote, dans les unités de Betaflight.
+ */
+typedef struct DsTuning {
+  /*
+   0 Betaflight, 1 Raceflight, 2 Kiss, 3 Actual, 4 Quick.
+   */
+  uint32_t rates_type;
+  /*
+   Roulis, tangage, lacet : RC rate, super rate, expo, et la limite en °/s, rarement
+   atteinte. Le sens des trois premiers dépend du type.
+   */
+  uint32_t axes[3][4];
+  /*
+   Inclinaison maximale en mode Angle, °.
+   */
+  uint32_t angle_limit;
+  uint32_t angle_gain;
+  /*
+   0 aucune limite de gaz, 1 course réduite, 2 coupée au-dessus.
+   */
+  uint32_t throttle_type;
+  uint32_t throttle_percent;
+  /*
+   2 pour AUX2 ; 0 : jamais en mode Angle.
+   */
+  uint32_t angle_aux;
+  uint32_t angle_min_us;
+  uint32_t angle_max_us;
+} DsTuning;
+
+typedef struct DsTunerView {
+  /*
+   Les plus récentes d'abord.
+   */
+  struct DsTuningVersion versions[8];
+  uint32_t version_count;
+  /*
+   Une demande est en cours : la suivante est refusée.
+   */
+  uint32_t busy;
+  uint32_t has_tuning;
+  struct DsTuning tuning;
+  /*
+   `DS_TUNING_*`, jamais de phrase : elle pourrait porter un chemin de la machine.
+   */
+  uint32_t problem;
+  uint32_t value;
+  uint32_t min;
+  uint32_t max;
+  /*
+   Changements réussis depuis l'ouverture.
+   */
+  uint32_t done;
+  /*
+   Nom d'un réglage dans Betaflight, ou vide.
+   */
+  uint8_t name[32];
+} DsTunerView;
+
 /*
  Une extension du joueur, ou celle d'une archive trouvée. Refusée, elle n'a ni titre, ni auteur,
  ni contenu. Titres et auteur viennent d'un inconnu : 80 caractères au plus, sans caractère
@@ -1427,6 +1788,20 @@ typedef struct DsRace {
 } DsRace;
 
 /*
+ Ce que donneront des choix de vol, dit avant de voler.
+ */
+typedef struct DsOutlook {
+  /*
+   `DS_OBSTACLES_FELT` ou `DS_OBSTACLES_IGNORED` : le vent suivra-t-il les murs et les arbres ?
+   */
+  uint32_t obstacles;
+  /*
+   1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
+   */
+  uint32_t other_map;
+} DsOutlook;
+
+/*
  Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
@@ -1650,6 +2025,66 @@ typedef struct DsApi {
                          char *error,
                          uintptr_t error_len);
   /*
+   Clé de `DsDevice`, avant le premier `set_input_source`. NULL : le seul appareil branché.
+   Absent, il n'est jamais remplacé par un autre : `DS_EVENT_RADIO` le dit.
+   */
+  int32_t (*choose_device)(struct DsSession *s, const char *key);
+  /*
+   Lit les appareils pour les menus, sans session. `calibrations` : même dossier que `create`.
+   `key` : comme `choose_device`. Une radio est alors réservée : fermer avant un vol.
+   */
+  int32_t (*open_controls)(const char *calibrations,
+                           const char *key,
+                           struct DsControls **out,
+                           char *error,
+                           uintptr_t error_len);
+  int32_t (*controls_view)(const struct DsControls *c, struct DsControlsView *out);
+  /*
+   Change d'appareil. Abandonne l'étalonnage en cours.
+   */
+  int32_t (*controls_choose)(struct DsControls *c, const char *key);
+  /*
+   `DS_CONTROL_*`. La suite se lit dans `controls_view`.
+   */
+  int32_t (*controls_do)(struct DsControls *c, uint32_t action, uint32_t value);
+  /*
+   Rend l'appareil. NULL accepté.
+   */
+  int32_t (*close_controls)(struct DsControls *c);
+  /*
+   Lit et change les réglages Betaflight d'un drone, sans session. `workdir` : celui de
+   `start`. Betaflight tourne le temps de chaque demande : fermer avant un vol.
+   */
+  int32_t (*open_tuner)(const struct DsCatalog *c,
+                        const char *drone,
+                        const char *betaflight,
+                        const char *workdir,
+                        struct DsTuner **out,
+                        char *error,
+                        uintptr_t error_len);
+  int32_t (*tuner_view)(const struct DsTuner *t, struct DsTunerView *out);
+  /*
+   Refusé en entier, ou appliqué en entier. La suite se lit dans `tuner_view`.
+   */
+  int32_t (*tuner_apply)(struct DsTuner *t, const struct DsTuning *wanted);
+  /*
+   `DS_TUNER_*`
+   */
+  int32_t (*tuner_do)(struct DsTuner *t, uint32_t action, uint32_t value);
+  /*
+   Annule la demande en cours. NULL accepté.
+   */
+  int32_t (*close_tuner)(struct DsTuner *t);
+  /*
+   Met dans `out` un type de rates et son préréglage : 0 doux, 1 normal, 2 vif. Le reste de
+   `out` ne change pas.
+   */
+  int32_t (*tuning_preset)(uint32_t rates_type, uint32_t preset, struct DsTuning *out);
+  /*
+   Plus petites et plus grandes valeurs permises pour ce type de rates.
+   */
+  int32_t (*tuning_bounds)(uint32_t rates_type, struct DsTuning *low, struct DsTuning *high);
+  /*
    Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
    sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
    */
@@ -1760,6 +2195,36 @@ typedef struct DsApi {
    `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
    */
   int32_t (*get_race)(struct DsSession *s, double delay_s, struct DsRace *out);
+  /*
+   Vitesse que Betaflight demande manche à fond, en °/s, limite comprise : roulis, tangage,
+   lacet.
+   */
+  int32_t (*tuning_full_stick)(const struct DsTuning *t, double (*out)[3]);
+  /*
+   Remplace un fichier du joueur d'un coup, et crée son dossier : une coupure laisse l'ancien ou
+   le nouveau, entiers. À côté, `<path>.part` sert le temps d'écrire.
+   */
+  int32_t (*save_file)(const char *path,
+                       const uint8_t *bytes,
+                       uintptr_t len,
+                       char *error,
+                       uintptr_t error_len);
+  /*
+   Ce que donneront ces choix. `root` NULL : sans profil, `other_map` vaut 0. Sans session,
+   depuis tout thread. Relit la carte et attend le disque.
+   */
+  int32_t (*outlook)(const struct DsCatalog *c,
+                     const char *root,
+                     const char *id,
+                     const struct DsRecordQuery *query,
+                     struct DsOutlook *out,
+                     char *error,
+                     uintptr_t error_len);
+  /*
+   Identifiant de la carte chargée, à noter avec chaque record : `outlook` s'en sert. Aucun
+   effet sur le vol. Facultatif, après `load_map` et avant `start`.
+   */
+  int32_t (*note_map)(struct DsSession *s, const char *id);
 } DsApi;
 
 #ifdef __cplusplus

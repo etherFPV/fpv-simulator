@@ -29,7 +29,7 @@ pub struct AxisRates {
     pub rc_rate: u16,
     pub srate: u16,
     pub expo: u16,
-    /// Vitesse maximale, °/s.
+    /// Limite posée après la courbe, °/s : souvent bien plus que la vitesse demandée.
     pub limit: u16,
 }
 

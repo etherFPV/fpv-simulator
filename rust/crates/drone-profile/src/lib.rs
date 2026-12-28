@@ -143,6 +143,12 @@ impl Profile {
         self.sheets.get(&c.key())?.best(what, ranked)
     }
 
+    /// Un temps des mêmes choix existe, mais sur une autre version de la carte nommée `map`. Un
+    /// record sans nom de carte ne compte pas : il peut venir d'une autre carte.
+    pub fn has_other_map(&self, c: &Conditions, map: &str) -> bool {
+        self.sheets.values().any(|s| s.is_other_map(c, map))
+    }
+
     /// Propose un temps. Un temps égal garde le premier. `Record::ghost` est rempli ici ; un
     /// fantôme impossible à écrire donne un record sans fantôme et une note. Deux jeux ouverts
     /// ensemble : le meilleur des deux temps reste.

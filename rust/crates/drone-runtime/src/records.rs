@@ -87,6 +87,29 @@ pub struct Choice<'a> {
     pub damage: Level,
 }
 
+impl Choice<'_> {
+    /// Acro ou assisté, radio ou manette.
+    fn conditions(&self) -> Vec<(Flight, Device, Conditions)> {
+        let keys = Keys::new(&self.map, self.mode.rules_blake3(), self.params);
+        let set = Set {
+            weather: self.weather.clone(),
+            world: None,
+            damage: self.damage,
+        };
+        let mut all = vec![];
+        for flight in [Flight::Acro, Flight::Assisted] {
+            for device in [Device::Radio, Device::Gamepad] {
+                let mut c = keys.of(&set, flight, device);
+                if let Some(w) = &mut c.weather {
+                    w.obstacles |= self.obstacles;
+                }
+                all.push((flight, device, c));
+            }
+        }
+        all
+    }
+}
+
 /// Records d'un pilotage. Au moins un des deux existe.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BestTimes {
@@ -109,35 +132,39 @@ pub fn best_times(
         return Ok((vec![], vec![]));
     }
     let (profile, notices) = Profile::open(root, id)?;
-    let keys = Keys::new(&choice.map, choice.mode.rules_blake3(), choice.params);
-    let set = Set {
-        weather: choice.weather,
-        world: None,
-        damage: choice.damage,
-    };
     let mut all = vec![];
-    for flight in [Flight::Acro, Flight::Assisted] {
-        for device in [Device::Radio, Device::Gamepad] {
-            let mut c = keys.of(&set, flight, device);
-            if let Some(w) = &mut c.weather {
-                w.obstacles |= choice.obstacles;
-            }
-            // Les conditions décident du classement : l'autre sorte vient d'une version plus
-            // ancienne du jeu.
-            all.extend([true, false].into_iter().find_map(|ranked| {
-                let best = |what| profile.best(&c, what, ranked).cloned();
-                let (lap, three_laps) = (best(Best::Lap), best(Best::ThreeLaps));
-                (lap.is_some() || three_laps.is_some()).then_some(BestTimes {
-                    flight,
-                    device,
-                    ranked,
-                    lap,
-                    three_laps,
-                })
-            }));
-        }
+    for (flight, device, c) in choice.conditions() {
+        // Les conditions décident du classement : l'autre sorte vient d'une version plus
+        // ancienne du jeu.
+        all.extend([true, false].into_iter().find_map(|ranked| {
+            let best = |what| profile.best(&c, what, ranked).cloned();
+            let (lap, three_laps) = (best(Best::Lap), best(Best::ThreeLaps));
+            (lap.is_some() || three_laps.is_some()).then_some(BestTimes {
+                flight,
+                device,
+                ranked,
+                lap,
+                three_laps,
+            })
+        }));
     }
     Ok((all, notices.iter().map(ToString::to_string).collect()))
+}
+
+/// Un temps de ces choix existe sur une autre version de la carte `map`, identifiant complet.
+/// Attend le disque.
+pub fn has_other_map(
+    root: &Path,
+    id: &str,
+    choice: &Choice,
+    map: &str,
+) -> Result<bool, ProfileError> {
+    if !Profile::exists(root, id)? {
+        return Ok(false);
+    }
+    let (profile, _) = Profile::open(root, id)?;
+    let mut all = choice.conditions().into_iter();
+    Ok(all.any(|(_, _, c)| profile.has_other_map(&c, map)))
 }
 
 /// Progression d'un élève dans une leçon, sans session, et ses notes ; celles des records se lisent
