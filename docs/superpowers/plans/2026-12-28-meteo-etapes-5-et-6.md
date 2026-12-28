@@ -295,7 +295,17 @@ Durée du calcul et de la lecture, machine chargée : pas de différence nette (
 
 Des cases de 1 m, partout ou autour des objets, ne corrigent donc pas le défaut : elles changent seulement les positions où il tombe. Décaler la grille de 2 m donnerait un bon chiffre sur cette carte, par chance. Coût d'une grille de 1 m pour les seuls bâtiments, machine chargée : 0,5 à 0,9 s de plus sur « Bando freestyle », pour un chargement de 1 s environ et une limite de 1 s.
 
-**Piste, non essayée** : réunir les murs selon leur distance réelle, sans grille. Il faut alors choisir la distance qui sépare deux bâtiments, sur une source et avant toute mesure. Contrôle : le résultat ne change pas quand la grille se décale. **Non corrigé, à décider.**
+**Essai sans grille**, critères écrits avant toute mesure de vent, 28/12/2026. Un seul essai.
+
+- Règle : deux objets de la carte forment un même bâtiment s'ils se touchent, triangle contre triangle, directement ou par d'autres. Le terrain ne compte pas : tout le touche. Un espace réel, même étroit, sépare.
+- Tolérance : 1 mm, pour les arrondis seulement. Les sommets sont en `f32` (0,06 mm à 1 000 m), puis tournés et déplacés.
+- Essai principal : une caisse de 1 m de haut, donc sans sillage, posée au bord du décor de façon à le prolonger de 0,5 m puis de 1 m. Le vent du bando doit rester **exactement** le même. Décaler toute la carte ne prouverait rien : la grille part du bord du décor et la suit (0,002 m/s d'écart au plus avec le code actuel [Mesuré]).
+- Gardé seulement si tout est tenu :
+  1. plafonds de « Bando freestyle », à 0,5 et 2 m, à 240° et 310° : à 25 % près du calcul fin **d'avant** (tableau ci-dessus), et plus proches qu'avant. Comparer au seul calcul fin de la nouvelle règle ne prouverait rien : mêmes bâtiments, donc accord presque acquis ;
+  2. murs et plafonds des autres cartes : écart au calcul fin d'avant pas plus grand de 5 points ;
+  3. maison : 0 partout dedans ; pire saut sous 0,25 m/s ; essais existants tenus sans changer un seuil ;
+  4. chargement : pas plus de 10 % de plus, mesuré en alternance ; mémoire du vent pas plus grande de 10 %.
+- Sinon : l'état actuel est livré avec sa limite écrite.
 
 **Reste** : tout près d'un flanc ou d'un toit, l'air réel décolle et ralentit ; le modèle y met trop de vent. La source URock constate le même défaut chez elle. Aucune mesure trouvée pour un vent de biais : la première correction n'est vérifiée que contre des cases plus fines.
 
