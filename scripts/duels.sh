@@ -2,6 +2,7 @@
 # Série de duels entiers sans Unreal, deux vrais Betaflight chacun, trois duels à la fois au plus.
 # Usage : scripts/duels.sh [duels, 20] [niveau de la place 0, moyen] [niveau de la place 1, moyen]
 # Deux niveaux égaux : échoue hors de 2 à 9 touches par duel, ou si un camp a plus de 65 % des touches.
+# GRAINES="18 19 20" : ces graines-là, dans un dossier à part. ENSEMBLE=n : duels à la fois.
 # REGLES=fichier : autres règles ; PAQUET=dossier.dsmap : carte hors du catalogue.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -12,6 +13,9 @@ ENSEMBLE="${ENSEMBLE:-3}"
 REGLES="${REGLES:-rust/crates/drone-headless/essais/duel-bando.toml}"
 (cd rust && env -u CARGO_TARGET_DIR cargo build -q --release -p drone-headless -p drone-pilot)
 DOSSIER="$PWD/travail/duels/$(basename "$REGLES" .toml)/$A-$B"
+DOSSIER+="${GRAINES:+-graines}"
+GRAINES="${GRAINES:-$(seq -s " " "$DUELS")}"
+DUELS="$(wc -w <<<"$GRAINES")"
 rm -rf "$DOSSIER"
 mkdir -p "$DOSSIER"
 duel() {
@@ -19,7 +23,7 @@ duel() {
     --niveau "$A" --contre "$B" --graine "$1" ${PAQUET:+--paquet "$PAQUET"} --dossier "$DOSSIER/$1" >"$DOSSIER/$1.txt" 2>&1 ||
     echo "✘ sans résultat (code $?)" >>"$DOSSIER/$1.txt"
 }
-for ((n = 1; n <= DUELS; n++)); do
+for n in $GRAINES; do
   while [ "$(jobs -rp | wc -l)" -ge "$ENSEMBLE" ]; do wait -n || true; done
   duel "$n" &
 done

@@ -10,6 +10,7 @@ use drone_pilot::sight::Camera;
 use drone_rules::{Cone, DuelEnd, DuelEvent, DuelMode};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::{HISTORY, Level};
+use glam::DVec3;
 use map_format::Package;
 use std::path::Path;
 use std::process::Command;
@@ -71,6 +72,7 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
     // Temps de partie avant que chaque caméra montre l'autre drone, et chocs de plus de 2 m/s : un au
     // plus par vie.
     let (mut met, mut crashes, mut broken) = ([None; 2], [0u32; 2], [false; 2]);
+    let (mut upright, mut flips) = ([true; 2], [0u32; 2]);
     let (mut near, mut contacts) = ([true; 2], [0u32; 2]);
     let end = loop {
         sleep(Duration::from_millis(2));
@@ -124,6 +126,10 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
             let poses = [(mine.position, mine.attitude), (r.position, r.attitude)];
             for k in [PLAYER, RIVAL] {
                 let (at, turn) = poses[k];
+                // Renversé : le dessus sous l'horizon. Redressé à 60°, pour ne pas compter deux fois.
+                let up = (turn * DVec3::Z).z;
+                flips[k] += u32::from(upright[k] && up < 0.0);
+                upright[k] = up >= if upright[k] { 0.0 } else { 0.5 };
                 if met[k].is_none() && eye.sees(&scenery, at, turn, poses[1 - k].0) {
                     met[k] = Some((played_s * 10.0).round() / 10.0);
                 }
@@ -154,6 +160,7 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
     println!("  Contacts avec le décor : {contacts:?}");
     println!("  Première image de l'autre, en s de partie : {met:?}");
     println!("  Chutes ou chocs de plus de 2 m/s : {crashes:?}");
+    println!("  Renversements : {flips:?}");
     println!("  Vue libre {share:?} % du temps ; réapparitions {respawns:?}");
     let shocks: Vec<_> = seat
         .shocks

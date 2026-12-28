@@ -263,6 +263,23 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 | Chocs de plus de 2 m/s | un, à 2,9 m/s |
 | Silences de Betaflight | un dans chacun des duels 18, 19 et 20, pendant des compilations sur la même machine ; les trois duels sont comptés |
 
+**Règle du drone posé, et nouveau pilote**, 28/12, mode `duel-ordinateur` de l'arène, pilotes moyens, graines 1 à 20. « Seule » : `duel-jeu` 5a8c05b. « Pilote » : la même, réunie avec le pilote de `pilote-visee` (même code que 17a163e) (il tourne moins vite quand il corrige vers le bas) :
+
+| Mesure | Seule | Pilote |
+|---|---|---|
+| Duels finis, victoires | 20 sur 20 ; 13 à 7 | 20 sur 20 ; 12 à 8 |
+| Touches par duel | 6 à 9, 7 une fois sur deux : **tenu** | 5 à 9, 8 une fois sur deux : **tenu** |
+| Touches par joueur, meilleur camp | 79 à 67, 54 % : **tenu** | 87 à 71, 55 % : **tenu** |
+| Durée de partie | 26 à 130 s, 34,5 s une fois sur deux | 23 à 114 s, 37 s une fois sur deux |
+| Chocs de plus de 2 m/s | 0 | 1 |
+| Renversements, réapparitions, points d'inactivité | 0 | 0 |
+| Touche subie par l'autre programme | 14 ms au plus | 14 ms au plus |
+| Silences de Betaflight, joueur seul | 0 | 2 (graines 8 et 20), duels finis et comptés |
+| Charge de la machine, 24 cœurs | 11 puis 17 en moyenne | 22 en moyenne, 32 au plus |
+
+- Aucune différence qui dépasse le hasard : deux duels de même graine diffèrent déjà entre eux. Le nouveau pilote ne gêne pas le duel, et ne l'améliore pas de façon visible. Le pilote n'est jamais pénalisé par la règle du drone posé.
+- Graines 18, 19 et 20 rejouées, un duel à la fois : « seule » 2 à 5, 3 à 5, 4 à 5 ; « pilote » 5 à 0, 5 à 0, 0 à 5. Aucun silence, aucun choc. Côté « pilote », un camp a 67 % des touches pour 65 permis : le script le refuse, mais trois duels ne suffisent pas pour ce critère, écrit pour vingt.
+
 **Délai d'une touche** : 24 ms vus à la relecture, machine au repos, pour 20 permis. Seuil inchangé ; à mesurer de nouveau, avec le délai médian.
 
 ## Lot J : duel jouable (`drone-cabi`, `Plugins/`)
@@ -285,7 +302,7 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 - [ ] Sons créés pour le projet ou CC0, origine écrite.
 - [ ] Acceptation : duel automatique entier dans Unreal, règle de cadence du lot M de la course tenue, images relues.
   - Fait : `scripts/unreal.sh essai-duel`, deux duels entiers perdus 3 à 5 (touches 3 à 4, un point d'inactivité : le pilote d'essai se pose exprès), images relues. Corrigé d'après elles : faisceau qui couvrait le bas de l'écran, flèche rayée.
-  - Reste : la cadence n'est pas mesurée. Défaut mineur vu : l'étiquette d'un stand ou la distance de l'adversaire peut passer sous une phrase ou sous le viseur.
+  - Reste : la cadence n'est pas mesurée. Corrigé ensuite : étiquettes hors du viseur et des phrases, adversaire en volume (corps, bras, moteurs, hélices, caméra blanche à l'avant), bouton de la revanche écrit à la fin, en course aussi.
 - [ ] **Essai de l'utilisateur** : dix duels à la manette, en acro. Accepté si une touche arrive toutes les 15 à 60 s. Sinon, changer dans l'ordre : caméra jusqu'à 20°, cône, arène ; et l'écrire.
 
 ## Combien d'adversaires ?

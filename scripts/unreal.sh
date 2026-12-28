@@ -533,7 +533,7 @@ case "${1:-}" in
     J="$RACINE/travail/unreal-duel"
     preparer
     # Le pilote d'essai chasse 50 s, puis se pose et ne bouge plus : le duel finit toujours, par les points d'inactivité au plus tard.
-    vol_essai -RenderOffscreen -ResX=1920 -ResY=1080 -DroneMode=duel-ordinateur -DroneCarte=etherfpv.base/arene-duel -DroneAdversaires=1 -DroneNiveau=1 -DroneVisee=1 -DroneGraine=1 "${@:2}"
+    vol_essai -RenderOffscreen -ResX=1920 -ResY=1080 -DroneMode=duel-ordinateur -DroneCarte=etherfpv.base/arene-duel -DroneAdversaires=1 -DroneNiveau=1 -DroneVisee=1 -DroneGraine=1 -DroneAideFin "${@:2}"
     grep -ahoE 'DRONESIM_(DUEL|COURSE|ECHEC|DEMO vol|MODE).*' "$J/journal.txt" || true
     for photo in protege pose fin; do
       [ -s "$J/vol-$photo.png" ] || { echo "ÉCHEC : image « $photo » absente, voir $J" >&2; exit 1; }
