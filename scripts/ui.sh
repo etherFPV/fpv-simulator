@@ -5,6 +5,7 @@
 #         scripts/ui.sh captures   essais avec image, et captures dans travail/captures-ui
 #         scripts/ui.sh fenetre    vrai jeu quitté pendant l'essai d'une taille de fenêtre, puis relancé
 #         scripts/ui.sh betaflight vrai Betaflight : un réglage choisi, appliqué et relu par les menus
+#         scripts/ui.sh extensions vraies archives : une abîmée refusée, installer, version plus ancienne, version de secours, retirer sans perdre un record
 #         scripts/ui.sh demo       ouvre les menus dans une fenêtre ; -DroneUiJour, -DroneUiLangue=en, -DroneUiTexte=1.5
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,7 +26,7 @@ LIMITE=()
 ECRAN=()
 # Le vrai jeu demande son mode de jeu ; sans lui, aucun menu ne s'ouvre.
 NIVEAU=/Engine/Maps/Entry
-case "${1:-}" in fenetre|betaflight) NIVEAU="$NIVEAU?game=/Script/DroneSim.DroneGameMode" ;; esac
+case "${1:-}" in fenetre|betaflight|extensions) NIVEAU="$NIVEAU?game=/Script/DroneSim.DroneGameMode" ;; esac
 # essais PREFIXE "NOMS" [options] : un échec, un essai absent ou plus de 3 minutes font échouer.
 essais() {
   local sortie="$J/$1.txt" nom
@@ -40,7 +41,7 @@ essais() {
   grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$sortie" || { echo "ÉCHEC : voir $sortie" >&2; exit 1; }
 }
 case "${1:-}" in
-  essai|captures|fenetre|betaflight)
+  essai|captures|fenetre|betaflight|extensions)
     # Réglages et records d'essai, comme `unreal.sh essai-menus` : ceux du pilote ne sont ni lus ni changés.
     rm -rf "$J/config" "$J/donnees"
     export XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" ;;
@@ -71,6 +72,39 @@ case "${1:-}" in
     essais DroneUiJeu.Betaflight Betaflight -RenderOffscreen -windowed -ResX=1920 -ResY=1080
     ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
     ;;
+  extensions)
+    mkdir -p "$RACINE/travail/captures" "$J/config/drone-simul" "$XDG_DATA_HOME"
+    (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build -q --release -p drone-headless)
+    HEADLESS="$RACINE/rust/target/release/drone-headless"
+    # Un vrai record, volé pour cet essai dans son dossier : retirer une extension ne doit pas y toucher.
+    PROFILS="$XDG_DATA_HOME/drone-simul/profiles"
+    timeout 100 "$RACINE/scripts/isoler.sh" "$HEADLESS" parcours "$RACINE/maps/tests/anneau-10.json" --mode contre-la-montre --tours 2 --profil "$XDG_DATA_HOME/drone-simul" \
+      --betaflight "$RACINE/external/betaflight/obj/main/betaflight_SITL.elf" --dossier "$J/record" >"$J/record.txt" 2>&1 || { echo "ÉCHEC : record d'essai non volé, voir $J/record.txt" >&2; exit 1; }
+    mv "$PROFILS/essai" "$PROFILS/joueur"
+    printf 'map = "etherfpv.base/anneau-10"\ndrone = "etherfpv.base/5inch-6s"\nweather = "etherfpv.base/calme"\nmode = "time_trial"\n' >"$J/config/drone-simul/interface.toml"
+    empreintes() { (cd "$PROFILS" && find . -type f ! -name '.*lock' -exec sha256sum {} + | sort -k 2); }
+    empreintes >"$J/records-avant.txt"
+    [ -s "$J/records-avant.txt" ] || { echo "ÉCHEC : aucun record d'essai" >&2; exit 1; }
+    mkdir -p "$XDG_DATA_HOME/drone-simul/a-installer"
+    for v in 1.0.0 1.1.0; do
+      D="$J/archives/$v"
+      rm -rf "$D"
+      mkdir -p "$D/data"
+      sed 's/^id = .*/id = "doux"/' "$RACINE/extensions/etherfpv.base/data/weather/calme.toml" >"$D/data/doux.toml"
+      printf '%s\n' 'format = "drone-extension"' 'schema = 1' 'id = "ami.meteo"' "version = \"$v\"" 'author = "Ami"' 'license = "CC-BY-4.0"' \
+        'title = { fr = "Vents d’ami", en = "Friend’s winds" }' '' '[[content]]' 'kind = "weather"' 'id = "doux"' 'title = { fr = "Doux", en = "Gentle" }' 'path = "data/doux.toml"' >"$D/extension.toml"
+      "$HEADLESS" contenu "$D" --sceller --origine essai >/dev/null
+      "$HEADLESS" extension faire "$D" "$XDG_DATA_HOME/drone-simul/a-installer/meteo-$v.dext" >/dev/null
+    done
+    # Coupée au milieu, comme un téléchargement interrompu.
+    head -c 300 "$XDG_DATA_HOME/drone-simul/a-installer/meteo-1.0.0.dext" >"$XDG_DATA_HOME/drone-simul/a-installer/abimee.dext"
+    essais DroneUiJeu.Extensions Extensions -RenderOffscreen -windowed -ResX=1920 -ResY=1080
+    empreintes | diff "$J/records-avant.txt" - || { echo "ÉCHEC : les records ont changé" >&2; exit 1; }
+    # Le catalogue du jeu suit : base, installée, remplacée, version de secours, retirée.
+    suite="$(grep -aoE 'DRONESIM_CATALOGUE contenus=[0-9]+' "$J/DroneUiJeu.Extensions.txt" | sed 's/.*=//' | paste -sd ' ')"
+    base="${suite%% *}"
+    [ "$suite" = "$base $((base + 1)) $((base + 1)) $((base + 1)) $base" ] || { echo "ÉCHEC : contenus du jeu, l'un après l'autre : $suite" >&2; exit 1; }
+    ;;
   demo) lancer -DroneUiDemo -windowed -ResX=1920 -ResY=1080 "${@:2}" ;;
-  *) sed -n 3,8p "$0" >&2; exit 2 ;;
+  *) sed -n 3,9p "$0" >&2; exit 2 ;;
 esac

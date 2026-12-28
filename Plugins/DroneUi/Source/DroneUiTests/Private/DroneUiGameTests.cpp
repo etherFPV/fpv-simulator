@@ -1,4 +1,5 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DroneUiExtensions.h"
 #include "DroneUiTestTools.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -645,6 +646,151 @@ bool FDroneUiGameRecordsTest::RunTest(const FString&)
 	S.Photo(TEXT("record-a-battre-nuit"));
 	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Right });
 	S.Steps.Add({ TEXT("autre météo : aucun record"), nullptr, [Ui = S.Ui] { return (*Ui)->GetModel()->Verdict().Detail.Contains(TEXT("Aucun record")); }, 10 });
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGameExtensionsTest, "DroneUiJeu.Extensions")
+
+/** Vraies archives, préparées par scripts/ui.sh extensions : une abîmée, puis 1.1.0 et 1.0.0 de la même. */
+bool FDroneUiGameExtensionsTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	const auto Page = [Ui = S.Ui] { return (*Ui)->GetModel()->Extensions(); };
+	// Descend jusqu'à la ligne dans cet état dont la fiche contient ce texte.
+	auto Aim = [&](const TCHAR* State, const TCHAR* Part)
+	{
+		S.Steps.Add({ FString(TEXT("ligne ")) + State + TEXT(" ") + Part, nullptr, [Page, State = FString(State), Part = FString(Part)]
+			{
+				const TSharedPtr<FDroneUiExtensionsScreen> P = Page();
+				if (!P || P->IsBusy())
+				{
+					return false;
+				}
+				if (P->Rows()[P->Selected()].Value == State && FString::Join(P->Details(), TEXT("\n")).Contains(Part))
+				{
+					return true;
+				}
+				Key(EKeys::Down, true);
+				Key(EKeys::Down, false);
+				return false;
+			} });
+	};
+	auto Says = [&](const TCHAR* Part, double Seconds = 20)
+	{
+		S.Steps.Add({ Part, nullptr, [Page, Part = FString(Part)] { return Page() && !Page()->IsBusy() && Page()->Subtitle().Contains(Part); }, Seconds });
+	};
+	auto OpenPage = [&]
+	{
+		S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+		S.Steps.Add({ TEXT("page lue"), nullptr, [Page] { return Page() && !Page()->IsBusy(); }, 10 });
+	};
+	const int32 Weather = (int32)EDroneUiRow::Weather;
+	// L'écran garde sa ligne d'une visite à l'autre.
+	auto AtWeather = [&]
+	{
+		S.Steps.Add({ TEXT("ligne de la météo"), nullptr, [Ui = S.Ui, Weather]
+			{
+				const FDroneUiModel& M = *(*Ui)->GetModel();
+				if (M.Screen() != EDroneUiScreen::PreFlight || M.Selected() == Weather)
+				{
+					return M.Screen() == EDroneUiScreen::PreFlight;
+				}
+				const FKey Which = M.Selected() < Weather ? EKeys::Down : EKeys::Up;
+				Key(Which, true);
+				Key(Which, false);
+				return false;
+			} });
+	};
+	const TSharedRef<FString> Record = MakeShared<FString>();
+	auto ReadRecord = [&](const TCHAR* What, TFunction<void(const FString&)> Then)
+	{
+		S.Steps.Add({ What, nullptr, [Ui = S.Ui, Then]
+			{
+				const FString Detail = (*Ui)->GetModel()->Verdict().Detail;
+				const bool bRead = Detail.Contains(TEXT("Record à battre"));
+				if (bRead)
+				{
+					Then(Detail);
+				}
+				return bRead;
+			}, 10 });
+	};
+
+	S.Open();
+	S.Press({ EKeys::Enter });
+	ReadRecord(TEXT("record avant"), [Record](const FString& Detail) { *Record = Detail; });
+	S.Press({ EKeys::Escape });
+	OpenPage();
+	S.Photo(TEXT("extensions-liste"));
+	Aim(TEXT("refusée"), TEXT(""));
+	S.Press({ EKeys::Enter });
+	S.Steps.Add({ TEXT("abîmée : rien à installer"), nullptr, [Page] { return Page()->Rows().Num() == 1; } });
+	S.Photo(TEXT("extensions-refusee"));
+	S.Press({ EKeys::Escape });
+
+	Aim(TEXT("à installer"), TEXT("Version 1.1.0"));
+	S.Press({ EKeys::Enter, EKeys::Enter });
+	S.Photo(TEXT("extensions-confirmer"));
+	S.Press({ EKeys::Down, EKeys::Enter });
+	Says(TEXT("1.1.0 est installée"));
+
+	S.Press({ EKeys::Escape, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Enter });
+	AtWeather();
+	S.Steps.Add({ TEXT("sa météo se choisit, « communauté »"), nullptr, [Ui = S.Ui, Weather]
+		{
+			if ((*Ui)->GetModel()->Rows()[Weather].Value.Contains(TEXT("communauté")))
+			{
+				return true;
+			}
+			Key(EKeys::Right, true);
+			Key(EKeys::Right, false);
+			return false;
+		} });
+	S.Photo(TEXT("extensions-meteo"));
+
+	S.Press({ EKeys::Escape });
+	OpenPage();
+	Aim(TEXT("à installer"), TEXT("Version 1.0.0"));
+	S.Press({ EKeys::Enter, EKeys::Enter });
+	Says(TEXT("plus ancienne que la 1.1.0"));
+	S.Photo(TEXT("extensions-ancienne"));
+	// « Annuler » est choisi : la 1.1.0 reste.
+	S.Press({ EKeys::Enter, EKeys::Escape });
+	Aim(TEXT("installée"), TEXT("Version 1.1.0"));
+	Aim(TEXT("à installer"), TEXT("Version 1.0.0"));
+	S.Press({ EKeys::Enter, EKeys::Enter, EKeys::Down, EKeys::Enter });
+	Says(TEXT("1.0.0 est installée"));
+
+	// La version de secours redevient active, et l'autre reste en réserve.
+	Aim(TEXT("installée"), TEXT("Version 1.0.0"));
+	S.Press({ EKeys::Enter });
+	S.Steps.Add({ TEXT("secours proposé"), nullptr, [Page] { return Page()->Rows()[0].Label == TEXT("Revenir à la version 1.1.0"); } });
+	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Enter });
+	Says(TEXT("1.1.0 est active"));
+
+	Aim(TEXT("installée"), TEXT("Version 1.1.0"));
+	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Enter });
+	Says(TEXT("Tes records sont gardés"));
+	S.Press({ EKeys::Down, EKeys::Enter });
+	Says(TEXT("est retirée. Tes records sont gardés"));
+	S.Photo(TEXT("extensions-retiree"));
+	S.Press({ EKeys::Escape, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Enter });
+	S.Check(TEXT("sa météo a quitté le jeu, sans être remplacée"), [Weather](const FDroneUiModel& M) { return M.Choice().Weather == TEXT("ami.meteo/doux") && !M.Rows()[Weather].Value.Contains(TEXT("communauté")); });
+	S.Photo(TEXT("extensions-meteo-partie"));
+	// La phrase dit vrai : le record d'avant est toujours là, au temps près.
+	AtWeather();
+	S.Steps.Add({ TEXT("de nouveau temps calme"), nullptr, [Ui = S.Ui]
+		{
+			if ((*Ui)->GetModel()->Choice().Weather == TEXT("etherfpv.base/calme"))
+			{
+				return true;
+			}
+			Key(EKeys::Right, true);
+			Key(EKeys::Right, false);
+			return false;
+		} });
+	ReadRecord(TEXT("record après"), [this, Record](const FString& Detail) { TestEqual(TEXT("même record"), Detail, *Record); });
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }
