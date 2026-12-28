@@ -1172,3 +1172,55 @@ fn a_published_map_keeps_its_bytes() {
     let b = build(&Document::from_json(&text).unwrap(), Quality::Final).unwrap();
     assert!(b.scene.to_bytes() == published, "les octets ont changé");
 }
+
+/// Dalle de rez-de-chaussée : du béton sous chaque travée, même effondrée, et rien d'autre ne change.
+#[test]
+fn a_ground_slab_covers_every_bay_and_changes_nothing_else() {
+    let collapses = json!([{ "corner": "south_west", "bays": [2, 2], "floor": 0 }]);
+    let hangar = |slab: bool| {
+        let mut params = json!({ "collapses": collapses });
+        if slab {
+            params["ground_slab"] = json!(true);
+        }
+        made(&map(hills(), &[hangar(params)]))
+    };
+    let (bare, paved) = (hangar(false), hangar(true));
+    let (before, mut after) = (triangles(&bare), triangles(&paved));
+    let floor: Vec<_> = (0..4)
+        .flat_map(|x| (0..3).map(move |y| format!("hangar/sol/t{x}_{y}")))
+        .map(|key| after.remove(key.as_str()).expect("une dalle par travée"))
+        .collect();
+    assert!(before == after, "un autre objet a changé");
+    let pad = before["hangar/e1/p3_3"].iter().flatten().map(|p| p[2]);
+    let pad = pad.fold(f64::INFINITY, f64::min) - 3.5;
+    let mut area = 0.0;
+    for slab in &floor {
+        let heights = || slab.iter().flatten().map(|p| p[2]);
+        let top = heights().fold(f64::NEG_INFINITY, f64::max);
+        let foot = heights().fold(f64::INFINITY, f64::min);
+        // Visible, mais plus basse qu'un pneu ; enfoncée, donc sans jour dessous.
+        assert!(
+            (top - pad - 0.02).abs() < 1e-3 && foot < pad - 0.05,
+            "{pad} {foot} {top}"
+        );
+        for [a, b, c] in slab.iter().filter(|t| t.iter().all(|p| p[2] > pad)) {
+            area += ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0;
+        }
+    }
+    // Quatre travées sur trois, de 6 m : sans vide ni recouvrement en surface totale.
+    assert!((area - 432.0).abs() < 0.1, "{area}");
+    for i in &paved.scene.instances {
+        if paved.objects[&i.object_id].starts_with("hangar/sol/") {
+            let materials = &paved.scene.meshes[i.mesh as usize].triangle_materials;
+            assert!(materials.iter().all(|m| *m == 2));
+        }
+    }
+}
+
+/// Sans l'option, le document et la carte restent ceux d'avant.
+#[test]
+fn no_ground_slab_by_default() {
+    let text = document(&map(flat(), &[hangar(json!({}))])).unwrap();
+    let text = text.to_json().unwrap();
+    assert!(!text.contains("ground_slab"));
+}
