@@ -656,6 +656,7 @@ dependencies = [
  "drone-params",
  "drone-power",
  "drone-spec",
+ "libc",
  "mcp-stdio",
  "schemars",
  "serde",

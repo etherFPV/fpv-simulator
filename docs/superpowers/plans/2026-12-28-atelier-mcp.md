@@ -46,5 +46,25 @@ Résultats [Mesuré, 28/12/2026, machine chargée, un vol par drone] : écart au
 - `drone-hangar` tué net pendant un vrai vol : aucun `drone-headless` ni Betaflight ne reste.
 - L'essai de B3 contre le noyau a trouvé une erreur du calcul avant les vols : au-delà de 15 m/s, la recherche du régime décrochait. Corrigé dans le calcul, tolérance inchangée.
 
+## C. Après relecture
+- [x] **C1, drone sain mais lourd refusé** : à 1,45 kg, tension −6,1 % (4 permis) et montée −17,7 % (15 permis). Cause [Vérifié] : la batterie s'use avant la mesure (il reste 77 % de charge à 1,45 kg), alors que le calcul la supposait pleine. Dans le noyau, à 87 % de charge et 1,45 kg : calculée pleine, tension −2,8 % et montée −8,3 % ; à la vraie charge, −0,1 % et −3,2 %. Le rapport donne maintenant le calcul à 100, 80, 50 et 20 % de charge (`at_charge`) : chute lente du stationnaire comprise, régime, courant et tension après 0,2 s en montant. Le vol lit la ligne de la charge qu'il lui reste. Hors du calcul, refusé. Tolérances inchangées. Le vol ne vérifie donc plus combien de courant a été pris avant, seulement ce qu'il mesure à cette charge.
+- [x] Essais : 0,7, 1,0 et 1,45 kg acceptés, traînée × 20 refusée, contre le noyau puis en vol réel.
+- [x] **C2, verrous** : `vol.lock` et `built.lock` s'ouvrent sans suivre un lien ni vider le fichier ; un lien donne `UNSAFE_FOLDER`.
+- [x] **C3, départ de la mesure, batterie faible** : à 1,0 kg, un drone sain ratait « Stationnaire de 5 s » (0,33 m pour 0,30, quatre vols sur quatre). Cause [Mesuré] : la mesure commençait dès l'entrée dans les 0,3 m, pendant que l'arrivée finissait d'osciller en hauteur ; ensuite l'écart reste sous 0,09 m. La mesure attend maintenant 3 s, comme batterie pleine. Durée de 5 s et seuil de 0,3 m inchangés.
+
+Vols réels [Mesuré, 28/12/2026], écart au calcul à la charge du moment. En gras, refusé.
+
+| Drone | Charge | Commande (10 %) | Régime (8 %) | Courant (20 %) | Tension (4 %) | Montée (15 %) | Tenue à 25 % (0,3 m) |
+|---|---|---|---|---|---|---|---|
+| sain, 0,7 kg | 91 % | −0,1 % | −1,8 % | +2,8 % | −0,6 % | −3,4 % | 0,06 m |
+| sain, 1,0 kg | 86 % | −0,2 % | −1,3 % | +1,7 % | −0,4 % | −4,5 % | 0,08 m |
+| sain, 1,45 kg | 77 % | +0,2 % | −0,8 % | +0,8 % | −0,2 % | −5,2 % | 0,07 m |
+| traînée × 20, 0,7 kg | 92 % | −0,1 % | −2,0 % | +4,4 % | −0,9 % | **−62,7 %** | |
+| traînée × 20, 1,0 kg | 87 % | −0,2 % | −1,3 % | +2,3 % | −0,5 % | **−54,7 %** | |
+| traînée × 20, 1,45 kg | 77 % | −0,1 % | −0,8 % | +1,2 % | −0,3 % | **−41,0 %** | |
+| poussée × 0,6, 1,0 kg | 74 % | **+36,2 %** | −2,0 % | +1,2 % | −1,1 % | **−45,9 %** | |
+| résistance × 4, 1,0 kg | 81 % | **+50,6 %** | **−31,3 %** | **−45,1 %** | **+8,4 %** | **−58,0 %** | |
+| résistance × 6, 1,45 kg | | | | | | | **4,95 m** |
+
 ## Vérifications
 `scripts/verifier.sh`, puis `scripts/vols.sh` avec des programmes à jour. `verifier.sh complet` : par le coordinateur.

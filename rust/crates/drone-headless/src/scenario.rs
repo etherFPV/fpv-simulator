@@ -27,6 +27,8 @@ pub struct Full {
     pub voltage_v: f64,
     /// Vitesse de montée à la fin de la seconde, m/s.
     pub climb: f64,
+    /// Pris à la batterie avant la mise des gaz.
+    pub used_mah: f64,
 }
 
 impl Flight {
@@ -143,6 +145,7 @@ impl Flight {
         self.wait(30.0, |s| {
             s.poses[7].position.distance(low) < 0.3 && s.poses[7].velocity.length() < 0.2
         });
+        let used_mah = self.last().used_mah;
         self.orders.set(Order::Acro {
             sticks: [0.0; 3],
             throttle: 1.0,
@@ -195,12 +198,15 @@ impl Flight {
             current_a: current_a / count,
             voltage_v: voltage_v / count,
             climb,
+            used_mah,
         }
     }
 
     /// Stationnaire de 5 s, batterie entamée.
     pub fn hold_on_low_battery(&mut self) {
         let ok = self.take_off(5.0);
+        // Comme batterie pleine : l'arrivée au point finit d'osciller avant la mesure.
+        sleep(Duration::from_secs(3));
         let target = self.start + DVec3::Z * 5.0;
         let mut worst: f64 = 0.0;
         let end = Instant::now() + Duration::from_secs(5);

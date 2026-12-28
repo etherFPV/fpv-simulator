@@ -190,10 +190,10 @@ fn sagged(p: &DroneParams, source: f64, at: impl Fn(f64) -> FullThrottle) -> Ful
 }
 
 /// Plein gaz tenu droit, comme en vol : le moteur le plus chargé est à fond, le contrôleur
-/// ralentit les autres. `speed` : montée, en m/s. `None` : aucun partage n'équilibre ce drone.
-pub fn level_throttle(p: &DroneParams, air: &Air, speed: f64) -> Option<FullThrottle> {
+/// ralentit les autres. `source` : tension de la batterie avant la chute immédiate. `speed` :
+/// montée, en m/s. `None` : aucun partage n'équilibre ce drone.
+pub fn level_throttle(p: &DroneParams, air: &Air, source: f64, speed: f64) -> Option<FullThrottle> {
     let share = level_share(p)?;
-    let source = f64::from(p.battery.cells) * p.ocv.at(1.0);
     let moving = [0.0, 0.0, speed];
     let at = |vb: f64| {
         let full = p
@@ -262,17 +262,42 @@ fn level_share(p: &DroneParams) -> Option<[f64; 4]> {
     share.iter().all(|s| *s > 0.0).then_some(share)
 }
 
-/// Vitesse de montée après `seconds` de plein gaz, départ arrêté, moteurs déjà lancés.
-pub fn climb_speed(p: &DroneParams, air: &Air, seconds: f64) -> Option<f64> {
-    const STEP_S: f64 = 0.01;
-    let mut speed = 0.0;
-    for _ in 0..(seconds / STEP_S).round() as usize {
-        let thrust = level_throttle(p, air, speed)?.thrust_n;
+/// Ce que le vol automatique mesure pendant une seconde de plein gaz.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pull {
+    /// Après 0,2 s : moteurs lancés. Régime le plus haut, courant et tension de la batterie.
+    pub omega: f64,
+    pub bus_a: f64,
+    pub volt: f64,
+    /// Vitesse de montée après 1 s.
+    pub climb: f64,
+}
+
+/// Une seconde de plein gaz tenu droit, depuis un stationnaire établi, batterie à `soc`.
+/// Moteurs lancés d'un coup. `None` : ne tient pas en l'air, ou droit.
+pub fn pull(p: &DroneParams, air: &Air, mut soc: f64) -> Option<Pull> {
+    const STEP_S: f64 = 0.02;
+    let b = &p.battery;
+    let mut vp = b.r1_ohm * steady(p, air, p.body.mass_kg * G, soc)?.bus_a;
+    let (mut speed, mut early) = (0.0, None);
+    for step in 0..50 {
+        let source = f64::from(b.cells) * p.ocv.at(soc) - vp;
+        let f = level_throttle(p, air, source, speed)?;
+        if step == 10 {
+            early = Some(f);
+        }
         let density = air.density_ratio * RHO_REF;
         let drag = 0.5 * density * p.body.cda_m2[2] * speed * speed.abs();
-        speed += STEP_S * ((thrust - drag) / p.body.mass_kg - G);
+        speed += STEP_S * ((f.thrust_n - drag) / p.body.mass_kg - G);
+        soc -= f.bus_a * STEP_S / b.capacity_c;
+        vp += (b.r1_ohm * f.bus_a - vp) * -(-STEP_S / b.tau1_s).exp_m1();
     }
-    Some(speed)
+    early.map(|f| Pull {
+        omega: f.omega,
+        bus_a: f.bus_a,
+        volt: f.volt,
+        climb: speed,
+    })
 }
 
 /// Durée jusqu'à l'arrêt : 80 % de la capacité, ou tension basse. En secondes. `None` : trop

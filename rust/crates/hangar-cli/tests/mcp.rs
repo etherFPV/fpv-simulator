@@ -473,6 +473,26 @@ fn nothing_is_written_outside_the_workspace() {
             fs::rename(&aside, &place).unwrap();
         }
     }
+    // Un verrou remplacé par un lien : sa cible n'est jamais vidée.
+    let target = outside.0.join("lettre.txt");
+    fs::write(&target, "à garder").unwrap();
+    c.ok("drone_validate", json!({ "drone_id": "a" }));
+    for place in ["validation/vol.lock", "built.lock"] {
+        let place = folder.0.join(place);
+        fs::remove_file(&place).unwrap();
+        symlink(&target, &place).unwrap();
+        let e = c.refused("drone_validate", json!({ "drone_id": "a" }));
+        assert_eq!(e, "UNSAFE_FOLDER", "{place:?}");
+        fs::remove_file(&place).unwrap();
+        // Un lien dur ne se distingue pas d'un fichier : il est seulement gardé intact.
+        fs::hard_link(&target, &place).unwrap();
+        c.ok("drone_validate", json!({ "drone_id": "a" }));
+        assert_eq!(fs::read_to_string(&target).unwrap(), "à garder");
+        // Deux verrous ne partagent jamais un fichier.
+        fs::remove_file(&place).unwrap();
+        c.ok("drone_validate", json!({ "drone_id": "a" }));
+    }
+    fs::remove_file(&target).unwrap();
     assert_eq!(outside.files(), untouched);
 }
 

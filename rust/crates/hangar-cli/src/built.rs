@@ -1,7 +1,8 @@
 //! Fichiers produits pour le jeu : un dossier par drone, remplacé en entier.
 use crate::Refusal;
 use serde::{Deserialize, Serialize};
-use std::fs::{File, TryLockError};
+use std::fs::{File, OpenOptions, TryLockError};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -32,8 +33,9 @@ impl Built {
     /// Un seul programme à la fois change `built`.
     pub fn lock(&self) -> Result<Lock, Refusal> {
         let path = self.root.join("built.lock");
-        let open = File::create(&path).and_then(|f| f.lock().map(|()| f));
-        open.map(Lock).map_err(|e| refused(&path, &e))
+        let file = lock_file(&path)?;
+        file.lock().map_err(|e| refused(&path, &e))?;
+        Ok(Lock(file))
     }
 
     /// Dossier neuf pour le vol automatique : Betaflight y garderait ses anciens réglages.
@@ -44,8 +46,8 @@ impl Built {
         let dir = all.join(id);
         // Un identifiant ne contient jamais de point.
         let path = all.join("vol.lock");
-        let open = fs::create_dir_all(&all).and_then(|()| File::create(&path));
-        let lock = open.map_err(|e| refused(&path, &e))?;
+        fs::create_dir_all(&all).map_err(|e| refused(&all, &e))?;
+        let lock = lock_file(&path)?;
         lock.try_lock().map_err(|e| match e {
             TryLockError::WouldBlock => {
                 Refusal::coded("BUSY", "", "un vol automatique est déjà en cours")
@@ -165,6 +167,20 @@ pub fn own(dir: PathBuf) -> Result<PathBuf, Refusal> {
         }
         _ => Ok(dir),
     }
+}
+
+/// Ouvre un verrou sans suivre un lien ni vider le fichier.
+fn lock_file(path: &Path) -> Result<File, Refusal> {
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    let open = options.custom_flags(libc::O_NOFOLLOW).open(path);
+    open.map_err(|e| match e.raw_os_error() {
+        Some(libc::ELOOP) => {
+            let message = format!("{} : fichier attendu, sans lien", path.display());
+            Refusal::coded("UNSAFE_FOLDER", "", message)
+        }
+        _ => refused(path, &e),
+    })
 }
 
 fn refused(path: &Path, e: &io::Error) -> Refusal {

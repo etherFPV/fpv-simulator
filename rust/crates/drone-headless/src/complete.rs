@@ -1,5 +1,4 @@
 //! Vol automatique d'un drone composé, en deux parties : batterie pleine, puis presque vide.
-use crate::scenario::Full;
 use crate::{Options, params, start_flat};
 use drone_params::{DroneParams, Table};
 use drone_pilot::hover;
@@ -12,13 +11,31 @@ pub fn run(o: Options) -> Result<u8, String> {
     let failures = match o.part.as_str() {
         "plein" => {
             let expected = Expected::read(&o, &p)?;
+            let capacity_mah = p.battery.capacity_c / 3.6;
             let mut f = start_flat(o, p)?;
             f.hover();
             if f.failures == 0 {
                 let command = hover::command(f.mean_throttle());
+                let used = f.last().used_mah;
                 f.rates(0.05);
                 let full = f.full_throttle();
-                for (name, ok, detail) in expected.compare(command, &full) {
+                // La batterie s'use pendant le vol : le calcul est lu à la charge du moment.
+                let [early, late] = [used, full.used_mah].map(|u| 1.0 - u / capacity_mah);
+                println!(
+                    "  Charge : {:.0} % au stationnaire, {:.0} % à plein gaz",
+                    early * 100.0,
+                    late * 100.0
+                );
+                let [_, hover, ..] = expected.at(early);
+                let [_, _, omega, current, voltage, climb] = expected.at(late);
+                let flown = [
+                    command,
+                    full.omega,
+                    full.current_a,
+                    full.voltage_v,
+                    full.climb,
+                ];
+                for (name, ok, detail) in compare(flown, [hover, omega, current, voltage, climb]) {
                     f.check(name, ok, detail);
                 }
                 println!("  Comparé au calcul : contrôle de fabrication, pas de réalisme.");
@@ -36,11 +53,19 @@ pub fn run(o: Options) -> Result<u8, String> {
     Ok(u8::from(failures > 0))
 }
 
-/// Calcul de l'atelier, fait avec `physics.toml`, batterie pleine.
-struct Expected {
-    hover_command: f64,
-    full: Full,
-}
+/// Lus dans le rapport, pour chaque charge calculée. La charge d'abord.
+const FIELDS: [&str; 6] = [
+    "charge",
+    "hover_command",
+    "omega_rad_s",
+    "current_a",
+    "voltage_v",
+    "climb_m_s",
+];
+
+/// Calcul de l'atelier, fait avec `physics.toml` : une ligne par charge, de la plus haute à la
+/// plus basse.
+struct Expected(Vec<[f64; 6]>);
 
 impl Expected {
     fn read(o: &Options, p: &DroneParams) -> Result<Self, String> {
@@ -51,65 +76,45 @@ impl Expected {
         if flight["params_blake3"] != p.identity.params_blake3.as_str() {
             return Err(failed("fait pour une autre fiche".into()));
         }
-        let number = |name: &str| {
-            let v = flight["full_battery"][name].as_f64();
-            v.ok_or_else(|| failed(format!("{name} absent")))
-        };
-        Ok(Self {
-            hover_command: number("hover_command")?,
-            full: Full {
-                omega: number("omega_rad_s")?,
-                current_a: number("current_a")?,
-                voltage_v: number("voltage_v")?,
-                climb: number("climb_m_s")?,
-            },
-        })
+        let rows = flight["at_charge"].as_array();
+        let rows = rows.ok_or_else(|| failed("at_charge absent".into()))?;
+        // Une valeur absente devient NaN : jamais acceptée.
+        let row = |r: &Value| FIELDS.map(|name| r[name].as_f64().unwrap_or(f64::NAN));
+        Ok(Self(rows.iter().map(row).collect()))
     }
 
-    /// Tolérances et raisons : plans de l'atelier, tâche C3, puis B3 pour la montée.
-    fn compare(&self, command: f64, flown: &Full) -> [(&'static str, bool, String); 5] {
-        let (percent, full) = (100.0, &self.full);
-        [
-            (
-                "Commande de stationnaire",
-                command * percent,
-                self.hover_command * percent,
-                0.10,
-                "%",
-            ),
-            ("Régime à plein gaz", flown.omega, full.omega, 0.08, "rad/s"),
-            (
-                "Courant à plein gaz",
-                flown.current_a,
-                full.current_a,
-                0.20,
-                "A",
-            ),
-            (
-                "Tension à plein gaz",
-                flown.voltage_v,
-                full.voltage_v,
-                0.04,
-                "V",
-            ),
-            (
-                "Montée après 1 s de plein gaz",
-                flown.climb,
-                full.climb,
-                0.15,
-                "m/s",
-            ),
-        ]
-        .map(|(name, flown, expected, tolerance, unit)| {
-            let gap = flown / expected - 1.0;
-            let detail = format!(
-                "{flown:.1} {unit} pour {expected:.1} calculés, écart {:+.1} % ({:.0} % permis)",
-                gap * percent,
-                tolerance * percent
-            );
-            (name, gap.abs() < tolerance, detail)
+    /// Entre les deux charges qui l'entourent ; NaN hors du calcul.
+    fn at(&self, charge: f64) -> [f64; 6] {
+        let around = |w: &&[[f64; 6]]| (w[1][0]..=w[0][0]).contains(&charge);
+        self.0.windows(2).find(around).map_or([f64::NAN; 6], |w| {
+            let t = (charge - w[1][0]) / (w[0][0] - w[1][0]);
+            std::array::from_fn(|k| w[1][k] + t * (w[0][k] - w[1][k]))
         })
     }
+}
+
+/// Dans l'ordre de [`FIELDS`]. Tolérances et raisons : plans de l'atelier, tâche C3, puis B3
+/// pour la montée.
+fn compare(flown: [f64; 5], expected: [f64; 5]) -> [(&'static str, bool, String); 5] {
+    let rules = [
+        ("Commande de stationnaire", 100.0, "%", 0.10),
+        ("Régime à plein gaz", 1.0, "rad/s", 0.08),
+        ("Courant à plein gaz", 1.0, "A", 0.20),
+        ("Tension à plein gaz", 1.0, "V", 0.04),
+        ("Montée après 1 s de plein gaz", 1.0, "m/s", 0.15),
+    ];
+    std::array::from_fn(|k| {
+        let (name, factor, unit, tolerance) = rules[k];
+        let gap = flown[k] / expected[k] - 1.0;
+        let detail = format!(
+            "{:.1} {unit} pour {:.1} calculés, écart {:+.1} % ({:.0} % permis)",
+            flown[k] * factor,
+            expected[k] * factor,
+            gap * 100.0,
+            tolerance * 100.0
+        );
+        (name, gap.abs() < tolerance, detail)
+    })
 }
 
 /// Même drone, batterie pleine à 25 % seulement : capacité × 0,25 et tension à vide
@@ -174,29 +179,28 @@ mod tests {
 
     #[test]
     fn a_gap_with_the_report_is_refused() {
-        let expected = Expected {
-            hover_command: 0.25,
-            full: Full {
-                omega: 2500.0,
-                current_a: 100.0,
-                voltage_v: 23.0,
-                climb: 40.0,
-            },
-        };
+        let expected = [0.25, 2500.0, 100.0, 23.0, 40.0];
         let judge = |scale: [f64; 5]| {
-            let flown = Full {
-                omega: 2500.0 * scale[1],
-                current_a: 100.0 * scale[2],
-                voltage_v: 23.0 * scale[3],
-                climb: 40.0 * scale[4],
-            };
-            expected
-                .compare(0.25 * scale[0], &flown)
-                .map(|(_, ok, _)| ok)
+            let flown = std::array::from_fn(|k| expected[k] * scale[k]);
+            compare(flown, expected).map(|(_, ok, _)| ok)
         };
         assert_eq!(judge([1.09, 0.93, 0.81, 0.97, 0.86]), [true; 5]);
         assert_eq!(judge([1.11, 0.91, 0.79, 0.95, 0.84]), [false; 5]);
         // Aucune mesure : jamais accepté.
         assert_eq!(judge([f64::NAN; 5]), [false; 5]);
+    }
+
+    #[test]
+    fn the_report_is_read_at_the_charge_left() {
+        let rows = [1.0, 0.8, 0.5].map(|c| [c, 1.0 - c, 0.0, 0.0, 20.0 + c, 0.0]);
+        let expected = Expected(rows.into());
+        for charge in [1.0, 0.87, 0.8, 0.6, 0.5] {
+            let row = expected.at(charge);
+            assert!((row[1] - (1.0 - charge)).abs() < 1e-12, "{row:?}");
+            assert!((row[4] - (20.0 + charge)).abs() < 1e-12, "{row:?}");
+        }
+        // Hors du calcul : aucune valeur, donc rien d'accepté.
+        assert!(expected.at(0.4).iter().all(|v| v.is_nan()));
+        assert!(Expected(vec![]).at(1.0).iter().all(|v| v.is_nan()));
     }
 }

@@ -2,8 +2,7 @@ mod common;
 
 use common::Build;
 use drone_calc::{
-    Profile, climb_speed, endurance, flight_time, full_throttle, hover_range, level_throttle,
-    steady,
+    Profile, endurance, flight_time, full_throttle, hover_range, level_throttle, pull, steady,
 };
 use drone_core::{Environment, Inputs, State, World, step};
 use drone_params::DroneParams;
@@ -292,10 +291,10 @@ fn the_flight_stops_when_hover_fails() {
     assert!((0.05..0.55).contains(&used), "{used} de la batterie");
 }
 
-/// Plein gaz de `seconds` dans le noyau, corps tenu droit ; le contrôleur, ici, cherche les
+/// Plein gaz de `seconds` dans le noyau depuis l'état `s`, corps tenu droit ; le contrôleur, ici, cherche les
 /// commandes qui annulent les couples. Rend l'état final.
-fn climb(p: &DroneParams, seconds: f64) -> State {
-    let (mut s, world) = flying(p);
+fn climb(p: &DroneParams, mut s: State, seconds: f64) -> State {
+    let world = World::empty();
     let mut cmd = [1.0; 4];
     for _ in 0..(seconds / DT) as usize {
         s.attitude = DQuat::IDENTITY;
@@ -322,18 +321,19 @@ fn climb(p: &DroneParams, seconds: f64) -> State {
 fn an_offset_load_slows_the_light_side() {
     let mut p = shipped!("5inch-6s");
     let air = Air::default();
-    let even = level_throttle(&p, &air, 0.0).unwrap();
+    let source = f64::from(p.battery.cells) * p.ocv.at(1.0);
+    let even = level_throttle(&p, &air, source, 0.0).unwrap();
     let full = full_throttle(&p, &air, true);
     assert!((even.bus_a / full.bus_a - 1.0).abs() < 1e-6, "{even:?}");
     // Centre de gravité 8 mm en avant.
     for r in &mut p.rotors {
         r.pos_m[0] -= 0.008;
     }
-    let level = level_throttle(&p, &air, 0.0).unwrap();
+    let level = level_throttle(&p, &air, source, 0.0).unwrap();
     assert!(level.bus_a < 0.93 * full.bus_a, "{level:?} contre {full:?}");
     // Le noyau, 0,3 s après : même courant, à la montée près.
-    let s = climb(&p, 0.3);
-    let moving = level_throttle(&p, &air, s.velocity.z).unwrap();
+    let s = climb(&p, flying(&p).0, 0.3);
+    let moving = level_throttle(&p, &air, source, s.velocity.z).unwrap();
     let gap = moving.bus_a / s.current - 1.0;
     assert!(gap.abs() < 0.04, "{moving:?} contre {} A", s.current);
     assert!(s.omega[0] < 0.96 * s.omega[1], "{:?}", s.omega);
@@ -341,19 +341,47 @@ fn an_offset_load_slows_the_light_side() {
     for r in &mut p.rotors {
         r.pos_m[0] -= 0.1;
     }
-    assert_eq!(level_throttle(&p, &air, 0.0), None);
+    assert_eq!(level_throttle(&p, &air, source, 0.0), None);
 }
 
-/// L'écart permis est celui du plan : 15 %, mise en régime comprise.
+/// Batterie entamée par le début du vol, drone léger ou lourd : le calcul reste dans les écarts
+/// permis au vol automatique, et une traînée × 20 en sort.
 #[test]
-fn climb_speed_matches_core_and_sees_drag() {
-    let mut p = shipped!("5inch-6s");
-    let speed = |p: &DroneParams| climb_speed(p, &Air::default(), 1.0).unwrap();
-    let clean = speed(&p);
-    let core = climb(&p, 1.0).velocity.z;
-    assert!((core / clean - 1.0).abs() < 0.15, "{clean} contre {core}");
-    p.body.cda_m2 = p.body.cda_m2.map(|c| 20.0 * c);
-    let (slow, core) = (speed(&p), climb(&p, 1.0).velocity.z);
-    assert!((core / slow - 1.0).abs() < 0.15, "{slow} contre {core}");
-    assert!(slow < 0.6 * clean, "{slow} contre {clean}");
+fn pull_matches_core_on_a_used_battery() {
+    const CHARGE: f64 = 0.87;
+    let air = Air::default();
+    for mass in [0.7, 1.0, 1.45] {
+        let mut p = shipped!("5inch-6s");
+        p.body.mass_kg = mass;
+        let hover = steady(&p, &air, mass * 9.80665, CHARGE).unwrap().command;
+        let (mut s, world) = flying(&p);
+        s.battery.soc = CHARGE;
+        for _ in 0..20_000 {
+            s.battery.soc = CHARGE;
+            still(&mut s, &p, hover, &world);
+        }
+        let calc = pull(&p, &air, CHARGE).unwrap();
+        let (early, late) = (climb(&p, s, 0.2), climb(&p, s, 1.0));
+        for (name, core, calc, allowed) in [
+            ("régime", early.omega[0], calc.omega, 0.08),
+            ("courant", early.current, calc.bus_a, 0.20),
+            ("tension", early.battery.vb, calc.volt, 0.04),
+            ("montée", late.velocity.z, calc.climb, 0.15),
+        ] {
+            let gap = core / calc - 1.0;
+            println!(
+                "{mass} kg, {name} : {core:.2} pour {calc:.2}, {:+.1} %",
+                100.0 * gap
+            );
+            assert!(
+                gap.abs() < allowed,
+                "{mass} kg, {name} : {core} pour {calc}"
+            );
+        }
+        p.body.cda_m2 = p.body.cda_m2.map(|c| 20.0 * c);
+        let slow = climb(&p, s, 1.0).velocity.z;
+        assert!(slow < 0.85 * calc.climb, "{mass} kg, freiné : {slow}");
+        let braked = pull(&p, &air, CHARGE).unwrap().climb;
+        assert!((slow / braked - 1.0).abs() < 0.15, "{slow} pour {braked}");
+    }
 }

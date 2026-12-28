@@ -1,7 +1,7 @@
 //! Ce que le drone sait faire, sur Terre, et ce qui l'empêche de voler.
 use drone_calc::{
-    CalcError, Finding, Physics, Profile, check, climb_speed, command_low, endurance,
-    full_throttle, hover_range, level_throttle, physics, settings, steady,
+    CalcError, Finding, Physics, Profile, check, command_low, endurance, full_throttle,
+    hover_range, physics, pull, settings, steady,
 };
 use drone_params::Provenance;
 use drone_power::Air;
@@ -37,15 +37,20 @@ pub struct Problem {
     pub suggest: Option<String>,
 }
 
-/// Batterie pleine : stationnaire, puis plein gaz tenu droit, sans avancer.
+/// Charges calculées : les points de la table de tension. Entre eux, presque tout droit.
+const CHARGES: [f64; 4] = [1.0, 0.8, 0.5, 0.2];
+
+/// À cette charge : stationnaire, puis une seconde de plein gaz tenu droit.
 #[derive(Serialize)]
-pub struct FullBattery {
-    pub hover_command: Option<f64>,
+pub struct AtCharge {
+    pub charge: f64,
+    pub hover_command: f64,
+    /// Après 0,2 s de plein gaz.
     pub omega_rad_s: f64,
     pub current_a: f64,
     pub voltage_v: f64,
-    /// Après 1 s de plein gaz.
-    pub climb_m_s: Option<f64>,
+    /// Après 1 s.
+    pub climb_m_s: f64,
 }
 
 #[derive(Serialize)]
@@ -63,8 +68,9 @@ pub struct Flight {
     pub hover_command_high: Option<f64>,
     /// `None` : trop lourd pour voler.
     pub endurance_s: Option<Endurance>,
-    /// Ce que le vol automatique doit retrouver.
-    pub full_battery: FullBattery,
+    /// Ce que le vol automatique doit retrouver, à la charge qu'il lui reste. Sans les charges où
+    /// le drone ne tient plus en l'air.
+    pub at_charge: Vec<AtCharge>,
     pub refusals: Vec<Problem>,
     pub warnings: Vec<Problem>,
     pub cells: u32,
@@ -108,10 +114,19 @@ pub fn flight(
             race: time(Profile::Race)?,
         })
     };
-    // Un drone impossible à équilibrer ne vole pas : le rapport garde le calcul simple.
-    let level = level_throttle(&p.params, &air, 0.0).unwrap_or(full);
     let range = hover_range(&p.params, &air, 0.5, a.hash());
     let hover = |soc| steady(&p.params, &air, weight, soc).map(|s| s.command);
+    let at_charge = |charge| {
+        let f = pull(&p.params, &air, charge)?;
+        Some(AtCharge {
+            charge,
+            hover_command: hover(charge)?,
+            omega_rad_s: f.omega,
+            current_a: f.bus_a,
+            voltage_v: f.volt,
+            climb_m_s: f.climb,
+        })
+    };
     let found = check(a, &p, &air, parts)?;
     let problems = |list: Vec<Finding>| list.into_iter().map(problem).collect();
     let files = Files {
@@ -126,13 +141,7 @@ pub fn flight(
         hover_command_low: range.map(|r| command_low(r[0])),
         hover_command_high: range.map(|r| r[1]),
         endurance_s: endurance_s(),
-        full_battery: FullBattery {
-            hover_command: hover(1.0),
-            omega_rad_s: level.omega,
-            current_a: level.bus_a,
-            voltage_v: level.volt,
-            climb_m_s: climb_speed(&p.params, &air, 1.0),
-        },
+        at_charge: CHARGES.into_iter().filter_map(at_charge).collect(),
         refusals: problems(found.refusals),
         warnings: problems(found.warnings),
         cells: p.params.battery.cells,
