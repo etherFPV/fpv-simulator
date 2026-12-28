@@ -51,6 +51,8 @@ neutre() {
 mkdir -p .nix
 for p in nss nspr; do [ -e ".nix/$p" ] || nix build "nixpkgs#$p.out" --out-link ".nix/$p"; done
 UE_EXTRA_LIBS="$(realpath .nix/nss)/lib:$(realpath .nix/nspr)/lib"
+# L'éditeur prépare le contenu et charge aussi le simulateur : celui du paquet.
+export DRONE_SIM_LIB=/mnt/jeu/Simulateur/libdrone_cabi.so
 export UE_EXTRA_LIBS uebp_LogFolder=/mnt/jeu/Saved/Journaux DOTNET_CLI_TELEMETRY_OPTOUT=1
 unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
 J="$P/journal.txt"
