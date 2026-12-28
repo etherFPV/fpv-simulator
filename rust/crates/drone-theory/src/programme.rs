@@ -1,9 +1,9 @@
-//! Programme A1/A3 : AMC1 UAS.OPEN.020(4)(b) et UAS.OPEN.040(3) de l'EASA, révision de juin 2026.
-use crate::{Bank, Status};
+//! Programmes de l'EASA, révision de juin 2026. A1/A3 : AMC1 UAS.OPEN.020(4)(b) et
+//! UAS.OPEN.040(3). A2 : AMC1 UAS.OPEN.030(2)(c).
+use crate::{Bank, Date, Exam, Status};
 use std::collections::BTreeSet;
 
-/// Chaque ligne : son repère dans l'AMC, sans parenthèses, et son sujet résumé.
-pub const PROGRAMME: [(&str, &str); 69] = [
+const A1A3: [(&str, &str); 69] = [
     ("a1", "prudence et marchandises dangereuses"),
     ("a2", "commencer ou arrêter un vol"),
     ("a3i", "distances de sécurité"),
@@ -75,13 +75,51 @@ pub const PROGRAMME: [(&str, &str); 69] = [
     ("i3", "sûreté : règles de chaque pays"),
 ];
 
+/// La ligne (b)(2)(i) de l'AMC réunit trois sortes d'appareils : une entrée pour chacune.
+const A2: [(&str, &str); 23] = [
+    (
+        "a1",
+        "risques près des personnes ou avec un drone plus lourd",
+    ),
+    ("a2", "évaluer le risque au sol"),
+    ("a3", "préparer un vol et les situations imprévues"),
+    ("a4", "météo et performances du drone"),
+    ("b1iA", "vent, effets de la ville, turbulence"),
+    ("b1iB", "température"),
+    ("b1iC", "visibilité"),
+    ("b1iD", "densité de l'air"),
+    ("b1ii", "obtenir une prévision"),
+    ("b2i-rotor", "domaine de vol : voilure tournante"),
+    ("b2i-fixe", "domaine de vol : aile fixe"),
+    ("b2i-hybride", "domaine de vol : hybride"),
+    ("b2iiA", "équilibre avec nacelle ou charge"),
+    ("b2iiB", "charges différentes et stabilité"),
+    ("b2iiC", "centre de gravité de chaque modèle"),
+    ("b2iii", "fixer la charge"),
+    ("b2ivA", "énergie et situations dangereuses"),
+    ("b2ivB", "types de batteries"),
+    ("b2ivC", "vocabulaire des batteries"),
+    ("b2ivD", "charge, usage, danger, rangement"),
+    ("b3i", "mode basse vitesse"),
+    ("b3ii", "évaluer la distance aux personnes"),
+    ("b3iii", "règle 1 pour 1"),
+];
+
+/// Chaque ligne : son repère dans l'AMC, sans parenthèses, et son sujet résumé.
+pub fn programme(exam: Exam) -> &'static [(&'static str, &'static str)] {
+    match exam {
+        Exam::A1A3 => &A1A3,
+        Exam::A2 => &A2,
+    }
+}
+
 impl Bank {
-    /// Lignes du programme A1/A3 sans aucune question en service.
-    pub fn uncovered(&self) -> Vec<(&'static str, &'static str)> {
+    /// Lignes du programme sans aucune question en service et à jour.
+    pub fn uncovered(&self, today: Date) -> Vec<(&'static str, &'static str)> {
         let used = self.questions().iter();
-        let used = used.filter(|q| q.meta.status != Status::Withdrawn);
+        let used = used.filter(|q| q.meta.status != Status::Withdrawn && !q.meta.expired(today));
         let covered: BTreeSet<_> = used.flat_map(|q| &q.covers).map(String::as_str).collect();
-        let lines = PROGRAMME.into_iter();
+        let lines = programme(self.exam()).iter().copied();
         lines.filter(|(c, _)| !covered.contains(c)).collect()
     }
 }

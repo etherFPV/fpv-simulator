@@ -1,8 +1,8 @@
 //! Fiches et questions : lecture et contrôle.
-use crate::{Date, PROGRAMME};
+use crate::{Date, programme};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use toml::{Table, Value};
 
@@ -175,8 +175,10 @@ pub struct Question {
     pub meta: Meta,
     /// Ligne du programme couverte.
     pub objective: String,
-    /// Lignes du programme officiel A1/A3, par leur repère dans `PROGRAMME`.
+    /// Lignes du programme officiel, par leur repère dans `programme`.
     pub covers: Vec<String>,
+    /// Variantes d'une même question : jamais deux dans un examen.
+    pub family: Option<String>,
     pub pool: Pool,
     pub text: String,
     pub choices: Vec<String>,
@@ -197,6 +199,19 @@ impl Question {
         let others = others.filter(|(i, _)| *i != self.answer);
         let other = others.map(|(_, c)| length(c)).max()?;
         (right > other).then(|| (right - other) * 100 / other)
+    }
+
+    /// Deux choix commencent par le même mot et un autre non : la bonne réponse est-elle à
+    /// l'écart ? Trop fréquent, cela permet de deviner. Rien si les débuts n'opposent personne.
+    pub fn stands_alone(&self) -> Option<bool> {
+        let start = |c: &String| {
+            let word = c.split(|x: char| !x.is_alphanumeric()).next();
+            word.unwrap_or_default().to_lowercase()
+        };
+        let starts: Vec<_> = self.choices.iter().map(start).collect();
+        let same = |s: &String| starts.iter().filter(|o| *o == s).count();
+        let alone = starts.iter().filter(|s| same(s) == 1).count();
+        (0 < alone && alone < starts.len()).then(|| same(&starts[self.answer]) == 1)
     }
 }
 
@@ -223,6 +238,7 @@ struct QuestionBody {
     objective: String,
     #[serde(default)]
     covers: Vec<String>,
+    family: Option<String>,
     #[serde(default)]
     pool: Pool,
     text: String,
@@ -232,7 +248,7 @@ struct QuestionBody {
     why_wrong: Vec<String>,
 }
 
-/// Contenu contrôlé d'un examen : une fiche par thème, et des questions.
+/// Contenu contrôlé d'un examen : au moins une fiche par thème, et des questions.
 #[derive(Clone, Debug)]
 pub struct Bank {
     exam: Exam,
@@ -277,9 +293,21 @@ impl Bank {
             return Err(ContentError(what));
         }
         for &t in exam.topics() {
-            let n = sheets.iter().filter(|s: &&Sheet| s.meta.topic == t).count();
-            if n != 1 {
-                let what = format!("thème {} : {n} fiche, une attendue", t.name());
+            if !sheets.iter().any(|s: &Sheet| s.meta.topic == t) {
+                let what = format!("thème {} : aucune fiche", t.name());
+                return Err(ContentError(what));
+            }
+        }
+        // Une variante en révision donnerait la réponse d'une question de réserve.
+        let mut families = BTreeMap::new();
+        for q in &questions {
+            let Some(family) = &q.family else { continue };
+            let place = (q.meta.topic, q.pool);
+            if *families.entry(family).or_insert(place) != place {
+                let what = format!(
+                    "{} : famille {family} dans deux thèmes ou réserves",
+                    q.meta.id
+                );
                 return Err(ContentError(what));
             }
         }
@@ -294,10 +322,9 @@ impl Bank {
         self.exam
     }
 
-    /// `topic` : un thème de cet examen.
-    pub fn sheet(&self, topic: Topic) -> &Sheet {
-        let found = self.sheets.iter().find(|s| s.meta.topic == topic);
-        found.expect("une fiche par thème, contrôlé à la lecture")
+    /// Dans l'ordre des fichiers ; au moins une pour un thème de cet examen.
+    pub fn sheets(&self, topic: Topic) -> impl Iterator<Item = &Sheet> {
+        self.sheets.iter().filter(move |s| s.meta.topic == topic)
     }
 
     pub fn questions(&self) -> &[Question] {
@@ -387,9 +414,12 @@ fn question_from(table: Table) -> Result<Question, String> {
     if b.pool == Pool::Reserve && meta.exam != Exam::A2 {
         return Err("pool : pas de réserve en A1/A3".into());
     }
-    let known = |c: &String| meta.exam == Exam::A1A3 && PROGRAMME.iter().any(|(p, _)| p == c);
+    let known = |c: &String| programme(meta.exam).iter().any(|(p, _)| p == c);
     if let Some(c) = b.covers.iter().find(|c| !known(c)) {
-        return Err(format!("covers : {c:?} absent du programme A1/A3"));
+        return Err(format!("covers : {c:?} absent du programme"));
+    }
+    if let Some(f) = &b.family {
+        plain("family", f)?;
     }
     plain("objective", &b.objective)?;
     plain("text", &b.text)?;
@@ -415,6 +445,7 @@ fn question_from(table: Table) -> Result<Question, String> {
         meta,
         objective: b.objective,
         covers: b.covers,
+        family: b.family,
         pool: b.pool,
         text: b.text,
         choices: b.choices,

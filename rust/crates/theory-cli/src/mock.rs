@@ -12,8 +12,8 @@ const LETTERS: [&str; 4] = ["A", "B", "C", "D"];
 const FORMAT_A1A3: &str = "\
 Durée non limitée. Le règlement (UE) 2019/947 et le guide DSAC demandent 40 questions, mais une page
 de la DGAC en annonce 30 (textes lus le 28/12/2026) : l'examen réel peut différer.
-Les mêmes questions reviennent vite d'un examen blanc à l'autre : une bonne note ici ne prouve pas
-que vous réussirez l'examen réel.";
+Toutes les questions sont ouvertes à la révision : une bonne note ici ne prouve pas que vous
+réussirez l'examen réel.";
 
 /// Heure qui ne recule pas pendant l'examen, et qui compte aussi la mise en veille.
 struct Clock {
@@ -108,6 +108,7 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
     };
     let resumed = student.course.running().is_some();
     let now = clock.now();
+    let new = new_exams(bank, student, local_day(now)?);
     let started = student.course.start(bank, seed, now, local_day(now)?);
     started.map_err(closed)?;
     student.course.tick(clock.now());
@@ -139,6 +140,9 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
                 "Durée : 1 h. Ni document, ni calculatrice.\nLe temps continue si vous quittez.",
         }
     );
+    if !resumed {
+        println!("Avant celui-ci : {new}");
+    }
     let lines = keyboard();
     let mut n = 0;
     let mut confirm = false;
@@ -204,6 +208,24 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
     Ok(())
 }
 
+/// Ce qu'il reste de nouveau, dit sans embellir.
+fn new_exams(bank: &Bank, student: &Student, today: Date) -> String {
+    let (new, fresh) = (
+        student.course.new_exams(bank, today),
+        student.course.fresh_exams(bank, today),
+    );
+    let all = match new {
+        0 => "plus aucun examen entièrement nouveau, des questions déjà posées reviennent".into(),
+        n => format!("examens entièrement nouveaux restants : {n}"),
+    };
+    let proof = match fresh {
+        _ if bank.exam() == Exam::A1A3 => return format!("{all}."),
+        0 => "Réserve épuisée : la note ne prouve plus votre niveau".into(),
+        n => format!("Dont {n} sans question ouverte à la révision, seuls à prouver un niveau"),
+    };
+    format!("{all}.\n{proof}.")
+}
+
 fn correct(exam: Exam, report: &Report, today: Date) {
     for (q, shown) in &report.missed {
         let d = draw(q, report.seed);
@@ -232,15 +254,24 @@ fn correct(exam: Exam, report: &Report, today: Date) {
 
 fn line(exam: Exam, a: &Attempt) -> String {
     let result = if a.passed() { "réussi" } else { "non réussi" };
-    let fresh = match exam {
-        Exam::A1A3 => String::new(),
-        Exam::A2 => format!(", {} questions neuves", a.fresh()),
+    let total = exam.size();
+    let draft = if a.reviewed() {
+        ""
+    } else {
+        " sur un brouillon non relu"
+    };
+    let seen = match a.seen() {
+        0 if exam == Exam::A1A3 => "aucune question déjà posée à un examen".into(),
+        n if exam == Exam::A1A3 => format!("{n} questions sur {total} déjà posées à un examen"),
+        0 => "aucune question déjà vue".into(),
+        n => {
+            format!("{n} questions sur {total} déjà vues ou ouvertes à la révision, ne prouve rien")
+        }
     };
     format!(
-        "Examen blanc du {} : {}/{}, {result} ({} demandées){fresh}.",
+        "Examen blanc du {} : {}/{total}, {result}{draft} ({} demandées) ; {seen}.",
         a.day().french(),
         a.right(),
-        exam.size(),
         exam.pass()
     )
 }
@@ -265,6 +296,7 @@ pub fn summary(bank: &Bank, student: &Student, today: Date) {
         let fresh = course.fresh_exams(bank, today);
         println!("Examens possibles avec neuf questions neuves : {fresh}.");
     }
+    println!("Pour la suite : {}", new_exams(bank, student, today));
     println!(
         "{}",
         match course.readiness(bank, today) {
@@ -277,7 +309,7 @@ pub fn summary(bank: &Bank, student: &Student, today: Date) {
                  gratuit, et les essais ne sont pas limités.",
             Readiness::NotYet =>
                 "Pas encore prêt : il faut deux des trois derniers examens à 26 ou plus, sur deux \
-                 jours, avec des questions neuves et 7 sur 10 dans chaque thème.",
+                 jours, sans question déjà vue et 7 sur 10 dans chaque thème.",
             Readiness::Exhausted => "Plus de questions neuves : l'indicateur « prêt » s'arrête.",
             Readiness::Ready => "Prêt d'après nos questions. L'examen réel peut différer.",
         }

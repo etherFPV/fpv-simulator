@@ -12,4 +12,4 @@ pub use content::{Bank, ContentError, Country, Exam, Meta, Pool, Question, Sheet
 pub use date::Date;
 pub use exam::{Attempt, Closed, Course, Readiness, Report, Running};
 pub use learn::{Draw, Level, Progress, draw};
-pub use programme::PROGRAMME;
+pub use programme::programme;

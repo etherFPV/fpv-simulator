@@ -51,11 +51,16 @@ En France, dans cet ordre :
   1. avoir 14 ans, un compte AlphaTango et l'attestation A1/A3 encore valide ;
   2. s'entraîner avec un vrai drone, dans les conditions de l'A3, puis le déclarer.
      Voler ici ne permet pas de faire cette déclaration ;
-  3. réussir l'examen A2 : 30 questions, dix par thème, 1 h, 23 bonnes réponses, 30 € par essai.
-Le brevet est valable 5 ans. Format lu le 28/12/2026 dans le guide du candidat, version 1.4 :
+  3. s'inscrire sur AlphaTango, puis réussir l'examen A2, en ligne ou dans un centre d'examen :
+     30 questions, dix par thème, 1 h, 23 bonnes réponses, 30 € par essai. Il se passe dans les
+     deux mois après l'inscription, et avant la fin de validité de l'attestation A1/A3.
+Le brevet est valable 5 ans. Pour le renouveler, le guide demande de refaire la formation et
+l'examen A1/A3, puis l'examen A2 ; le règlement européen admet aussi une remise à niveau avant la
+fin : à vérifier le moment venu. Format lu le 28/12/2026 dans le guide du candidat, version 1.4 :
 l'examen réel peut avoir changé.
 
-Pour commencer : a2 diagnostic, puis a2 fiche THEME, a2 reviser, a2 examen, a2 bilan.";
+Pour commencer : a2 diagnostic, puis a2 fiche THEME, a2 reviser, a2 examen, a2 bilan.
+Gardez l'examen blanc pour la fin : les questions jamais vues sont en nombre limité.";
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -192,9 +197,10 @@ fn source(m: &Meta, today: Date) {
 }
 
 fn show_sheet(bank: &Bank, t: Topic, today: Date) {
-    let sheet = bank.sheet(t);
-    println!("\n{}\n\n{}\n", sheet.title, sheet.text.trim());
-    source(&sheet.meta, today);
+    for sheet in bank.sheets(t) {
+        println!("\n{}\n\n{}\n", sheet.title, sheet.text.trim());
+        source(&sheet.meta, today);
+    }
 }
 
 /// Une ligne tapée ; rien à la fin de l'entrée.
@@ -302,7 +308,7 @@ fn review(
     Ok(())
 }
 
-/// Compte le contenu. Échoue si une ligne du programme A1/A3 n'a aucune question.
+/// Compte le contenu. Échoue si une ligne du programme n'a aucune question à jour.
 fn control(bank: &Bank, today: Date) -> Result<()> {
     println!();
     for &t in bank.exam().topics() {
@@ -336,23 +342,39 @@ fn control(bank: &Bank, today: Date) -> Result<()> {
             far.join(", ")
         );
     }
+    // Au hasard, une bonne réponse sur trois serait à l'écart quand deux des trois choix se ressemblent.
+    let pairs = bank.questions().iter().filter(|q| q.choices.len() == 3);
+    let pairs = pairs.filter_map(|q| Some((q.meta.id.as_str(), q.stands_alone()?)));
+    let pairs: Vec<_> = pairs.collect();
+    let alone: Vec<_> = pairs
+        .iter()
+        .filter(|(_, a)| *a)
+        .map(|(id, _)| *id)
+        .collect();
+    if alone.len() * 3 > pairs.len() {
+        println!(
+            "AVERTISSEMENT : sur {} questions où deux choix commencent pareil, la bonne réponse est \
+             l'autre {} fois, {} attendues. {}",
+            pairs.len(),
+            alone.len(),
+            pairs.len() / 3,
+            alone.join(", ")
+        );
+    }
+    let sheets = bank.exam().topics().iter().flat_map(|&t| bank.sheets(t));
     println!(
         "Total : {} questions, {} fiches. Fichiers corrects.",
         bank.questions().len(),
-        bank.exam().topics().len()
+        sheets.count()
     );
-    if bank.exam() == Exam::A2 {
-        println!("Programme de l'EASA : contrôlé pour l'A1/A3 seulement.");
-        return Ok(());
-    }
-    let missing = bank.uncovered();
+    let missing = bank.uncovered(today);
     if missing.is_empty() {
-        println!("Programme de l'EASA : une question au moins pour chaque ligne.");
+        println!("Programme de l'EASA : une question à jour au moins pour chaque ligne.");
         return Ok(());
     }
     let list: Vec<_> = missing.iter().map(|(c, n)| format!("{c} {n}")).collect();
     Err(format!(
-        "Programme de l'EASA, sans question : {}",
+        "Programme de l'EASA, sans question à jour : {}",
         list.join(" ; ")
     ))
 }
