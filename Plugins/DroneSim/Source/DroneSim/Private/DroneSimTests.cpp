@@ -703,7 +703,8 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 			TestTrue(TEXT("soleil"), Light.GetSafeNormal2D().Dot(C.Goes) > Close && FMath::IsNearlyEqual(Light.Z, -0.5, 1e-4));
 			if (C.From == 240)
 			{
-				TestEqual(TEXT("texte"), DroneSim::WindText(W), FString(TEXT("Vent supposé : 6 m/s de l'ouest-sud-ouest, rafales vers 9, à 10 m")));
+				TestEqual(TEXT("texte"), DroneSim::WindText(W, false), FString(TEXT("Vent supposé : 6 m/s de l'ouest-sud-ouest, rafales vers 9, à 10 m")));
+				TestEqual(TEXT("texte anglais"), DroneSim::WindText(W, true), FString(TEXT("Assumed wind: 6 m/s from the west-southwest, gusts to 9, at 10 m")));
 			}
 			Shown->Destroy();
 			Sun->Destroy();
@@ -724,7 +725,7 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	TestTrue(TEXT("sans vent, elle pend"), DroneSim::WindTurn(FVector(6, 0, 0), 82).Vector().Z < -0.98);
 	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
 	DsWeather Calm = {};
-	TestEqual(TEXT("calme"), DroneSim::WindText(Calm), FString(TEXT("Aucun vent")));
+	TestEqual(TEXT("calme"), DroneSim::WindText(Calm, false), FString(TEXT("Aucun vent")));
 	return true;
 }
 

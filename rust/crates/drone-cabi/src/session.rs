@@ -14,8 +14,8 @@ use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
-    Lesson, LessonEvent, LessonStep, Level, Part, Phase, Place, Play, Pose, ProfileSetup, Record,
-    RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, check_air,
+    Lesson, LessonEvent, LessonStep, Level, Note, Part, Phase, Place, Play, Pose, ProfileSetup,
+    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -33,6 +33,8 @@ pub enum Failure {
     Failed(String),
     /// Course refusée, avec son code `DS_ERROR_RACE_*`.
     Race(i32, String),
+    /// Autre refus que le jeu traduit d'après son code.
+    Known(i32, String),
 }
 
 impl Failure {
@@ -41,7 +43,7 @@ impl Failure {
             Self::Argument(t) => (DS_ERROR_ARGUMENT, t.into()),
             Self::State(t) => (DS_ERROR_STATE, t.into()),
             Self::Failed(t) => (DS_ERROR_FAILED, t),
-            Self::Race(code, t) => (code, t),
+            Self::Race(code, t) | Self::Known(code, t) => (code, t),
         }
     }
 }
@@ -324,10 +326,8 @@ impl DsSession {
             }
             // Ses distances partent du départ de sa carte.
             Play::Lesson(l) if catalog.map_hash(l.map.as_str().as_bytes())? != self.map.id => {
-                return Err(Failure::Failed(format!(
-                    "Cette leçon se vole sur {}",
-                    l.map
-                )));
+                let why = format!("Cette leçon se vole sur {}", l.map);
+                return Err(Failure::Known(DS_ERROR_LESSON, why));
             }
             Play::Lesson(_) => {}
         }
@@ -611,10 +611,8 @@ impl DsSession {
         if let Some(l) = self.play.as_ref().and_then(Play::lesson)
             && self.drone_id != l.drone.as_str()
         {
-            return Err(Failure::Failed(format!(
-                "Cette leçon se vole avec {}",
-                l.drone
-            )));
+            let why = format!("Cette leçon se vole avec {}", l.drone);
+            return Err(Failure::Known(DS_ERROR_LESSON, why));
         }
         let settings = match settings {
             Some(path) => std::fs::read_to_string(&path)
@@ -1003,7 +1001,10 @@ impl DsSession {
             };
             self.events.push_back(event(0, kind, id.into(), &text));
         }
-        let radio = self.input.news().map(|t| event(0, DS_EVENT_RADIO, 0, &t));
+        let radio = self
+            .input
+            .news()
+            .map(|(what, t)| event(0, DS_EVENT_RADIO, what, &t));
         self.events.extend(radio);
         self.change_wind();
         // Lu avant les événements, et annoncé après : `DS_GAME_RESPAWN` efface le message affiché.
@@ -1080,8 +1081,9 @@ impl DsSession {
         }
         if returned {
             let respawning = phase(Phase::Respawning).into();
-            self.events
-                .push_back(event(0, DS_EVENT_PHASE, respawning, RETURNED));
+            let mut news = event(0, DS_EVENT_PHASE, respawning, RETURNED);
+            news.data[0] = DS_RETURN_FELL.into();
+            self.events.push_back(news);
         }
         let n = max.min(self.events.len());
         self.events.drain(..n)
@@ -1242,18 +1244,21 @@ const NO_MODE: Failure = Failure::State("Aucun mode de jeu choisi");
 const NO_AIR: &str = "Pas d'air : aucune hélice ne peut pousser";
 
 fn fits(drone: &DroneParams, env: &Environment) -> Result<(), Failure> {
-    check_air(drone, env).map_err(|e| Failure::Failed(e.to_string()))
+    check_air(drone, env).map_err(|e| Failure::Known(DS_ERROR_AIR, e.to_string()))
 }
 
 fn check_wind(planet: &Planet, scenario: &Scenario) -> Result<(), Failure> {
     let checked = planet.check_wind(scenario);
-    checked.map_err(|e| Failure::Failed(e.to_string()))
+    checked.map_err(|e| Failure::Known(DS_ERROR_WIND, e.to_string()))
 }
 
 /// Les adversaires volent toujours dans l'air de la Terre, et les leçons sont écrites pour elle.
 fn check_play(planet: &Planet, play: &Play) -> Result<(), Failure> {
     let why = match play {
-        Play::Lesson(_) => "Les leçons se volent sur Terre".into(),
+        Play::Lesson(_) => {
+            let why = "Les leçons se volent sur Terre".into();
+            return Err(Failure::Known(DS_ERROR_LESSON, why));
+        }
         Play::Mode(m) if m.kind == Kind::Versus => "Les adversaires ne volent que sur Terre".into(),
         Play::Mode(m) if m.kind == Kind::Race && planet.rho_kg_m3 == 0.0 => {
             format!("{NO_AIR}. Choisir le vol libre")
@@ -1327,7 +1332,18 @@ pub fn damage_level(level: u32) -> Result<Level, Failure> {
 /// Le dernier record battu arrive par l'état du jeu ; ici, pour l'annoncer.
 fn announce(news: RecordNews) -> DsEvent {
     match news {
-        RecordNews::Note(why) => event(0, DS_EVENT_RECORD, DS_RECORD_NOTE.into(), &why),
+        RecordNews::Note(note, why) => {
+            let mut out = event(0, DS_EVENT_RECORD, DS_RECORD_NOTE.into(), &why);
+            out.data[0] = f64::from(match note {
+                Note::File => DS_NOTE_FILE,
+                Note::Unsaved => DS_NOTE_UNSAVED,
+                Note::SlowDisk => DS_NOTE_SLOW_DISK,
+                Note::Slowed => DS_NOTE_SLOWED,
+                Note::NoGhost => DS_NOTE_NO_GHOST,
+                Note::Device => DS_NOTE_DEVICE,
+            });
+            out
+        }
         RecordNews::Beaten { what, ns, ranked } => {
             let what = match what {
                 Best::Lap => DS_RECORD_LAP,
@@ -1433,7 +1449,9 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
         EventKind::Phase(p) => make(DS_EVENT_PHASE, phase(*p).into(), ""),
         EventKind::Unstable(p) => {
             let why = "Calcul du vol impossible (valeur infinie) : drone remis au départ";
-            make(DS_EVENT_PHASE, phase(*p).into(), why)
+            let mut out = make(DS_EVENT_PHASE, phase(*p).into(), why);
+            out.data[0] = DS_RETURN_UNSTABLE.into();
+            out
         }
         EventKind::Impact(i) => {
             let (p, n) = (i.point, i.normal);
@@ -1591,6 +1609,7 @@ mod tests {
         };
         let e = convert(&e, &Board::default());
         assert_eq!((e.kind, e.object), (DS_EVENT_PHASE, 4));
+        assert_eq!(e.data[0], f64::from(DS_RETURN_UNSTABLE));
         assert!(e.text.starts_with("Calcul du vol impossible".as_bytes()));
     }
 

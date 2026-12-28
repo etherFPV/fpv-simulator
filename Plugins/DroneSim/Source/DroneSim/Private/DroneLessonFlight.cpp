@@ -6,6 +6,7 @@
 #include "DronePawn.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "Engine/Canvas.h"
 
 TArray<FString> DroneSim::WrapText(const FString& Text, int32 Max)
@@ -115,22 +116,6 @@ bool FDroneTraceView::Update(int32 InPoints, const FVector& InEye, double InCmPe
 	return true;
 }
 
-FString DroneSim::RefusedInEnglish(uint32 Bits)
-{
-	const TPair<uint32, const TCHAR*> All[] = { { DS_UNRANKED_SLOWED, TEXT("simulation slowed down") }, { DS_UNRANKED_FROZEN, TEXT("simulation frozen") }, { DS_UNRANKED_DAMAGE, TEXT("damage is on") },
-		{ DS_UNRANKED_WEATHER, TEXT("wrong weather") }, { DS_UNRANKED_WORLD, TEXT("wrong world") }, { DS_UNRANKED_DEVICE, TEXT("unknown or changed device") },
-		{ DS_UNRANKED_MODE, TEXT("unranked mode") }, { DS_UNRANKED_PHYSICS, TEXT("modified drone") } };
-	TArray<FString> Out;
-	for (const auto& [Bit, Text] : All)
-	{
-		if (Bits & Bit)
-		{
-			Out.Add(Text);
-		}
-	}
-	return FString::Join(Out, TEXT("; "));
-}
-
 void FDroneLessonFlight::Handle(DsSession* Session, const DsEvent& Event)
 {
 	if (Event.kind == DS_EVENT_GAME && Event.object == DS_GAME_LESSON_STEP)
@@ -183,7 +168,7 @@ void FDroneLessonFlight::Update(DsSession* Session, const DsGameState& Game, con
 
 TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused, bool bEnglish) const
 {
-	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
+	auto Said = [bEnglish](const TCHAR* Key, const DroneSim::FTextValues& Values = {}) { return DroneSim::Said(Key, bEnglish, Values); };
 	/** Tient dans l'image à la taille des consignes [supposé]. */
 	constexpr int32 Letters = 56;
 	constexpr float Top = 0.17f, Space = 0.045f;
@@ -199,41 +184,38 @@ TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused, bool 
 	{
 		if (End->bSuccess)
 		{
-			Say(Said(TEXT("Essai réussi"), TEXT("Try passed")), FColor::Green, 1);
+			Say(Said(TEXT("lecon.reussi")), FColor::Green, 1);
 		}
 		else
 		{
-			Say(Said(*End->AdviceFr, *End->AdviceEn), FColor::Yellow, 1);
+			Say(bEnglish ? End->AdviceEn : End->AdviceFr, FColor::Yellow, 1);
 			if (End->bAdvice && End->Of > 1)
 			{
-				Say(bEnglish ? FString::Printf(TEXT("Seen in %d of your last %d tries"), End->Seen, End->Of)
-							 : FString::Printf(TEXT("Vu dans %d de tes %d derniers essais"), End->Seen, End->Of),
-					FColor::White);
+				Say(Said(TEXT("lecon.vu"), { { TEXT("fois"), FString::FromInt(End->Seen) }, { TEXT("essais"), FString::FromInt(End->Of) } }), FColor::White);
 			}
 		}
 		if (End->Saved)
 		{
-			Say(End->Saved->bDone ? FString(Said(TEXT("Leçon terminée"), TEXT("Lesson finished")))
-					: bEnglish	  ? FString::Printf(TEXT("Successes in the last tries: %d/%d"), End->Saved->Successes, End->Saved->Seen)
-								  : FString::Printf(TEXT("Réussites aux derniers essais : %d/%d"), End->Saved->Successes, End->Saved->Seen),
+			Say(End->Saved->bDone ? Said(TEXT("lecon.terminee"))
+								  : Said(TEXT("lecon.reussites"), { { TEXT("fois"), FString::FromInt(End->Saved->Successes) }, { TEXT("essais"), FString::FromInt(End->Saved->Seen) } }),
 				FColor::White);
 		}
 		// Les manches restent au drone : le choix par défaut est le geste habituel.
-		Say(Said(TEXT("Recommencer : baisse puis relève l'interrupteur d'armement"), TEXT("Try again: lower the arming switch, then raise it")), FColor::White);
+		Say(Said(TEXT("lecon.recommencer")), FColor::White);
 	}
 	else
 	{
 		const uint32 Rank = bFlying ? Read.Get(0) + 1 : 1;
-		Say(bEnglish ? FString::Printf(TEXT("Step %u/%u: %s"), Rank, Steps, *StepEn) : FString::Printf(TEXT("Étape %u/%u : %s"), Rank, Steps, *StepFr), FColor::White, 1);
+		Say(Said(TEXT("lecon.etape"), { { TEXT("rang"), FString::FromInt(Rank) }, { TEXT("etapes"), FString::FromInt(Steps) }, { TEXT("consigne"), bEnglish ? StepEn : StepFr } }), FColor::White, 1);
 	}
 	// Rien ne partira avant : toujours dit.
 	if (!Refused.IsEmpty())
 	{
-		Say(Said(TEXT("Essai impossible : "), TEXT("Try impossible: ")) + Refused, FColor::Yellow);
+		Say(Said(TEXT("lecon.impossible"), { { TEXT("raison"), Refused } }), FColor::Yellow);
 	}
 	else if (bWrongFlight)
 	{
-		Say(bAngleNow ? Said(TEXT("Place ton interrupteur sur Acro"), TEXT("Set your switch to Acro")) : Said(TEXT("Place ton interrupteur sur Angle"), TEXT("Set your switch to Angle")), FColor::Yellow);
+		Say(Said(bAngleNow ? TEXT("lecon.acro") : TEXT("lecon.angle")), FColor::Yellow);
 	}
 	return Out;
 }
@@ -291,12 +273,11 @@ void ADroneOsd::DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game)
 		return;
 	}
 	const bool bEnglish = Sim.GetFlightView().bEnglish;
-	const FString Refused = bEnglish ? DroneSim::RefusedInEnglish(Game.lesson_refused) : Sim.GetUnrankedText(Game.lesson_refused);
-	for (const FDroneLessonLine& Line : Sim.GetLesson().Lines(Refused, bEnglish))
+	for (const FDroneLessonLine& Line : Sim.GetLesson().Lines(Sim.GetUnrankedText(Game.lesson_refused), bEnglish))
 	{
 		Write(Line.Text, 0.5f, Line.Y, Line.Color, Line.Size);
 	}
-	DrawNextGate(Game, Sim.GetFlightView().bEnglish);
+	DrawNextGate(Game, bEnglish);
 	const DsSeatState& S = Sim.GetState();
 	if (!S.has_channels)
 	{

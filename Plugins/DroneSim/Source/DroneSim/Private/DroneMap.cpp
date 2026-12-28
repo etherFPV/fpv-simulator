@@ -6,6 +6,7 @@
 #include "DroneGeneratedMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
+#include "DroneSimTexts.h"
 #include "DroneTestOptions.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -228,7 +229,7 @@ bool DroneSim::ExportMap(UWorld& World, const FString& Folder, FString& Error)
 	if (World.IsPartitionedWorld())
 	{
 		// Seules les cellules chargées seraient exportées : le drone traverserait les autres.
-		Error = TEXT("Niveau découpé en cellules : pas encore exportable");
+		Error = Said(TEXT("export.cellules"), IsEnglish());
 		return false;
 	}
 	TArray<FMeshData> Data;
@@ -298,7 +299,7 @@ bool DroneSim::ExportMap(UWorld& World, const FString& Folder, FString& Error)
 					New.Name = Utf8(FString::Printf(TEXT("%s (%s)"), *Actor.GetName(), *Mesh->GetName()));
 					if (!ReadMesh(*Mesh, Key.Value, New))
 					{
-						Error = FString::Printf(TEXT("%s : maillage source illisible"), *Mesh->GetPathName());
+						Error = Said(TEXT("export.maillage"), IsEnglish(), { { TEXT("nom"), Mesh->GetPathName() } });
 						return false;
 					}
 					Rank = &Known.Add(Key, Data.Num() - 1);
@@ -315,7 +316,7 @@ bool DroneSim::ExportMap(UWorld& World, const FString& Folder, FString& Error)
 	}
 	if (!Start)
 	{
-		Error = TEXT("Point de départ absent : ajouter un Player Start");
+		Error = Said(TEXT("export.depart"), IsEnglish());
 		return false;
 	}
 
@@ -367,7 +368,7 @@ bool DroneSim::ExportMap(UWorld& World, const FString& Folder, FString& Error)
 	FCollisionQueryParams Ignore(NAME_None, false, Start);
 	if (!World.LineTraceSingleByObjectType(Floor, Above, Above - FVector(0, 0, 1000), FCollisionObjectQueryParams::AllObjects, Ignore))
 	{
-		Error = TEXT("Aucun sol sous le Player Start");
+		Error = Said(TEXT("export.sol"), IsEnglish());
 		return false;
 	}
 	UE_LOG(LogDroneSim, Display, TEXT("Départ : %s, sur %s"), *Floor.ImpactPoint.ToString(), *GetNameSafe(Floor.GetActor()));
@@ -378,8 +379,11 @@ bool DroneSim::ExportMap(UWorld& World, const FString& Folder, FString& Error)
 	IFileManager::Get().MakeDirectory(*Folder, true);
 	char Why[512] = {};
 	const int32 Code = Simulator->write_map(&Map, TCHAR_TO_UTF8(*(Folder / TEXT("decor.dscol"))), TCHAR_TO_UTF8(*(Folder / TEXT("course.json"))), Why, sizeof(Why));
-	Error = UTF8_TO_TCHAR(Why);
-	UE_LOG(LogDroneSim, Display, TEXT("Carte : %d maillages, %d objets posés, %d câbles, %d portiques. %s"), Meshes.Num(), Instances.Num(), Capsules.Num(), OutGates.Num(), *Error);
+	UE_LOG(LogDroneSim, Display, TEXT("Carte : %d maillages, %d objets posés, %d câbles, %d portiques. %s"), Meshes.Num(), Instances.Num(), Capsules.Num(), OutGates.Num(), UTF8_TO_TCHAR(Why));
+	if (Code != DS_OK)
+	{
+		Error = Said(TEXT("export.simulateur"), IsEnglish());
+	}
 	return Code == DS_OK;
 }
 

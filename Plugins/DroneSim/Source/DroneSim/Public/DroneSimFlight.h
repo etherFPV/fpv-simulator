@@ -93,7 +93,7 @@ struct FDroneFlightView
 	FString Look;
 	/** Style manga ; sinon, réaliste. */
 	bool bManga = false;
-	/** Leçon et course : textes en anglais ; sinon, en français. */
+	/** Textes de vol en anglais ; sinon, en français. */
 	bool bEnglish = false;
 };
 
@@ -129,6 +129,8 @@ namespace DroneSim
 {
 /** Remplace un fichier du pilote d'un coup, et crée son dossier : le jeu tué au milieu laisse l'ancien ou le nouveau, entiers. */
 DRONESIM_API bool SaveFile(const FString& File, const FString& Text);
+/** Langue de ce qui se dit hors d'un vol ; en vol, c'est celle de FDroneFlightView. */
+DRONESIM_API void SetEnglish(bool bEnglish);
 }
 
 /** Ce qu'un menu peut demander au simulateur. Thread du jeu seulement ; aucun appel n'attend. */
@@ -143,7 +145,7 @@ public:
 	/** Liste déjà en mémoire, dans l'ordre de l'extension. */
 	virtual TConstArrayView<FDroneContent> GetContents() const = 0;
 	/** Pourquoi la liste est vide. */
-	virtual const FString& GetCatalogError() const = 0;
+	virtual FString GetCatalogError() const = 0;
 	virtual bool HasBetaflight() const = 0;
 	/** Le programme des adversaires est présent. */
 	virtual bool HasRivals() const { return false; }

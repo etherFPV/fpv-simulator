@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 24
+#define DS_API_VERSION 28
 
 #define DS_OK 0
 
@@ -51,6 +51,22 @@
  */
 #define DS_ERROR_RACE_PROGRAM 8
 
+/*
+ Autres refus que le jeu dit dans la langue du pilote ; `last_error` garde le détail.
+ Drone fait pour un autre air.
+ */
+#define DS_ERROR_AIR 9
+
+/*
+ Trop de vent pour ce monde.
+ */
+#define DS_ERROR_WIND 10
+
+/*
+ Leçon demandée sur une autre carte, avec un autre drone ou hors de la Terre.
+ */
+#define DS_ERROR_LESSON 11
+
 #define DS_PHASE_STARTING 0
 
 #define DS_PHASE_FLYING 1
@@ -63,6 +79,13 @@
 #define DS_PHASE_FROZEN 3
 
 #define DS_PHASE_RESPAWNING 4
+
+/*
+ `data` de `DS_EVENT_PHASE` : pourquoi le jeu a remis le drone au départ ; 0 : demandé.
+ */
+#define DS_RETURN_UNSTABLE 1
+
+#define DS_RETURN_FELL 2
 
 /*
  `object` : phase ; `text` : cause, si le simulateur a remis le drone au départ :
@@ -123,6 +146,21 @@
  Radio trouvée, ou problème de radio.
  */
 #define DS_EVENT_RADIO 12
+
+/*
+ `object` de `DS_EVENT_RADIO`. Étalonnage du pilote chargé.
+ */
+#define DS_RADIO_CALIBRATED 0
+
+/*
+ Trouvée, mais avec le réglage par défaut.
+ */
+#define DS_RADIO_DEFAULT 1
+
+/*
+ Appareil illisible, ou plusieurs branchés sans choix.
+ */
+#define DS_RADIO_PROBLEM 2
 
 /*
  Pièce abîmée. `object` : `DS_PART_*` plus le rang du rotor ; `data` : dégât avant et après
@@ -436,7 +474,7 @@
 #define DS_MAX_RACE_SEATS 4
 
 /*
- Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
+ Profil, record ou fantôme illisible ou impossible à écrire. `data` : `DS_NOTE_*`.
  */
 #define DS_RECORD_NOTE 0
 
@@ -449,6 +487,36 @@
  essais, essais en tout, 1 si la leçon est terminée.
  */
 #define DS_RECORD_TRY 3
+
+/*
+ Fichier du profil illisible, remplacé ou mis de côté.
+ */
+#define DS_NOTE_FILE 0
+
+/*
+ Record ou essai impossible à écrire.
+ */
+#define DS_NOTE_UNSAVED 1
+
+/*
+ Temps écarté : disque trop lent.
+ */
+#define DS_NOTE_SLOW_DISK 2
+
+/*
+ Trois tours écartés : simulation ralentie dans l'un d'eux.
+ */
+#define DS_NOTE_SLOWED 3
+
+/*
+ Record gardé, mais sans fantôme.
+ */
+#define DS_NOTE_NO_GHOST 4
+
+/*
+ Radio ou manette changée pendant l'essai d'une leçon.
+ */
+#define DS_NOTE_DEVICE 5
 
 /*
  Aucun profil, aucun tour, ou record non battu.

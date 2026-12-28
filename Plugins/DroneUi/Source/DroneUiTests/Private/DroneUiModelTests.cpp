@@ -714,7 +714,7 @@ struct FFakeFlight : IDroneSimFlight
 	}
 	virtual bool IsMenu() const override { return true; }
 	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
-	virtual const FString& GetCatalogError() const override { return None; }
+	virtual FString GetCatalogError() const override { return None; }
 	virtual bool HasBetaflight() const override { return true; }
 	virtual FString GetSettingsFolder() const override { return {}; }
 	virtual FString GetPlayerFolder() const override { return {}; }
@@ -780,6 +780,9 @@ bool FDroneUiLessonLinkTest::RunTest(const FString&)
 		Prefs.Choice.World = TEXT("etherfpv.base/titan");
 		Real.StartLesson((*Found)[0], Prefs);
 		TestEqual(TEXT("langue du jeu"), Flight.Flown.bEnglish, bEnglish);
+		Real.StartFlight(Prefs, FString());
+		TestEqual(TEXT("langue d'un vol sans leçon"), Flight.Flown.bEnglish, bEnglish);
+		Real.StartLesson((*Found)[0], Prefs);
 	}
 	TestTrue(TEXT("choix de la leçon"), Flight.FlownChoice == FDroneFlightChoice{ One.Drone, One.Map, One.Weather, One.Id, 0 });
 	TestFalse(TEXT("sans fantôme"), Flight.Flown.Ghost.IsSet());

@@ -104,16 +104,6 @@ bool FDroneSimLessonLanguageTest::RunTest(const FString&)
 	};
 	Compare(TEXT("consigne"), TEXT("Step 1/2: Climb."));
 	Compare(TEXT("refus"), TEXT("Try impossible"), TEXT("météo"));
-	TSet<FString> Seen;
-	for (uint32 Bit = 1; Bit <= DS_UNRANKED_PHYSICS; Bit <<= 1)
-	{
-		char French[256] = {};
-		DroneSim::Api()->unranked_reasons(Bit, French, sizeof(French));
-		const FString English = DroneSim::RefusedInEnglish(Bit);
-		TestTrue(FString(TEXT("raison propre : ")) + UTF8_TO_TCHAR(French), French[0] && !English.IsEmpty() && English != UTF8_TO_TCHAR(French) && !Seen.Contains(English));
-		Seen.Add(English);
-	}
-	TestTrue(TEXT("aucun refus"), DroneSim::RefusedInEnglish(0).IsEmpty());
 	Lesson.bWrongFlight = true;
 	Compare(TEXT("mauvais mode"), TEXT("Angle"));
 	Lesson.bAngleNow = true;

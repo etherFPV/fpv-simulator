@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 24;
+pub const DS_API_VERSION: u32 = 28;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -24,6 +24,13 @@ pub const DS_ERROR_RACE_CONTENT: i32 = 6;
 pub const DS_ERROR_RACE_WEATHER: i32 = 7;
 /// Programme des adversaires absent ou non lancé.
 pub const DS_ERROR_RACE_PROGRAM: i32 = 8;
+/// Autres refus que le jeu dit dans la langue du pilote ; `last_error` garde le détail.
+/// Drone fait pour un autre air.
+pub const DS_ERROR_AIR: i32 = 9;
+/// Trop de vent pour ce monde.
+pub const DS_ERROR_WIND: i32 = 10;
+/// Leçon demandée sur une autre carte, avec un autre drone ou hors de la Terre.
+pub const DS_ERROR_LESSON: i32 = 11;
 
 pub const DS_PHASE_STARTING: u32 = 0;
 pub const DS_PHASE_FLYING: u32 = 1;
@@ -31,6 +38,9 @@ pub const DS_PHASE_PAUSED: u32 = 2;
 /// Betaflight muet : tout est figé jusqu'à sa réponse.
 pub const DS_PHASE_FROZEN: u32 = 3;
 pub const DS_PHASE_RESPAWNING: u32 = 4;
+/// `data` de `DS_EVENT_PHASE` : pourquoi le jeu a remis le drone au départ ; 0 : demandé.
+pub const DS_RETURN_UNSTABLE: u32 = 1;
+pub const DS_RETURN_FELL: u32 = 2;
 
 /// `object` : phase ; `text` : cause, si le simulateur a remis le drone au départ :
 /// calcul impossible, ou chute hors de la carte.
@@ -57,6 +67,12 @@ pub const DS_EVENT_REQUEST_DONE: u32 = 10;
 pub const DS_EVENT_REQUEST_FAILED: u32 = 11;
 /// Radio trouvée, ou problème de radio.
 pub const DS_EVENT_RADIO: u32 = 12;
+/// `object` de `DS_EVENT_RADIO`. Étalonnage du pilote chargé.
+pub const DS_RADIO_CALIBRATED: u64 = 0;
+/// Trouvée, mais avec le réglage par défaut.
+pub const DS_RADIO_DEFAULT: u64 = 1;
+/// Appareil illisible, ou plusieurs branchés sans choix.
+pub const DS_RADIO_PROBLEM: u64 = 2;
 /// Pièce abîmée. `object` : `DS_PART_*` plus le rang du rotor ; `data` : dégât avant et après
 /// (pour une pale, fraction manquante), énergie du choc en joules (sangle : variation de
 /// vitesse en m/s), point dans le corps, vitesse d'approche, rang de la pale.
@@ -271,13 +287,26 @@ pub struct DsRace {
     pub seats: [DsRaceSeat; DS_MAX_RACE_SEATS],
 }
 
-/// Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
+/// Profil, record ou fantôme illisible ou impossible à écrire. `data` : `DS_NOTE_*`.
 pub const DS_RECORD_NOTE: u32 = 0;
 pub const DS_RECORD_LAP: u32 = 1;
 pub const DS_RECORD_THREE_LAPS: u32 = 2;
 /// Essai d'une leçon enregistré. `data` : réussites parmi les derniers essais, nombre de ces
 /// essais, essais en tout, 1 si la leçon est terminée.
 pub const DS_RECORD_TRY: u32 = 3;
+
+/// Fichier du profil illisible, remplacé ou mis de côté.
+pub const DS_NOTE_FILE: u32 = 0;
+/// Record ou essai impossible à écrire.
+pub const DS_NOTE_UNSAVED: u32 = 1;
+/// Temps écarté : disque trop lent.
+pub const DS_NOTE_SLOW_DISK: u32 = 2;
+/// Trois tours écartés : simulation ralentie dans l'un d'eux.
+pub const DS_NOTE_SLOWED: u32 = 3;
+/// Record gardé, mais sans fantôme.
+pub const DS_NOTE_NO_GHOST: u32 = 4;
+/// Radio ou manette changée pendant l'essai d'une leçon.
+pub const DS_NOTE_DEVICE: u32 = 5;
 
 /// Aucun profil, aucun tour, ou record non battu.
 pub const DS_SAVED_NOTHING: u32 = 0;

@@ -7,6 +7,7 @@
 #include "DroneRivals.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "DroneTestOptions.h"
 #include "Engine/Canvas.h"
 #include "GameFramework/PlayerController.h"
@@ -96,7 +97,6 @@ void ADronePawn::ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double 
 void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 {
 	const bool bEnglish = Sim.GetFlightView().bEnglish;
-	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	const APlayerController* Player = GetOwningPlayerController();
 	if (Player && Player->PlayerCameraManager)
 	{
@@ -120,7 +120,7 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	float Y = bOver ? 0.576f : 0.16f;
 	if (bOver)
 	{
-		Write(Said(TEXT("RÉSULTATS"), TEXT("RESULTS")), X, Y - 0.05f, FColor::White, 1.2f);
+		Write(DroneSim::Said(TEXT("course.resultats"), bEnglish), X, Y - 0.05f, FColor::White, 1.2f);
 	}
 	for (const int32 Seat : DroneSim::SeatOrder(Race))
 	{
@@ -146,15 +146,15 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	{
 		// Le vent repart de zéro avec le décompte : le simulateur attend que les moteurs soient arrêtés.
 		const bool bArmed = Sim.GetState().armed != 0;
-		Write(bArmed ? Said(TEXT("Baisse l'interrupteur d'armement : le départ t'attend"), TEXT("Lower the arm switch: the start is waiting for you")) : Said(TEXT("Tous se préparent"), TEXT("Everyone is getting ready")), 0.5f, 0.46f, bArmed ? FColor::Yellow : FColor::White);
+		Write(DroneSim::Said(bArmed ? TEXT("course.baisser") : TEXT("course.preparation"), bEnglish), 0.5f, 0.46f, bArmed ? FColor::Yellow : FColor::White);
 	}
 	else if (Race.phase == DS_RACE_COUNTDOWN)
 	{
 		// Puis une attente tirée au sort : rien ne permet de deviner le signal.
-		Write(Race.countdown_s ? FString::FromInt(Race.countdown_s) : FString(Said(TEXT("Attends le signal"), TEXT("Wait for the signal"))), 0.5f, 0.46f, FColor::Yellow, Race.countdown_s ? 3 : 1.5f);
+		Write(Race.countdown_s ? FString::FromInt(Race.countdown_s) : DroneSim::Said(TEXT("course.signal"), bEnglish), 0.5f, 0.46f, FColor::Yellow, Race.countdown_s ? 3 : 1.5f);
 	}
 	else if (Race.phase == DS_RACE_RUNNING && Race.time_ns < 1500000000)
 	{
-		Write(Said(TEXT("PARTEZ"), TEXT("GO")), 0.5f, 0.46f, FColor::Green, 2.5f);
+		Write(DroneSim::Said(TEXT("course.go"), bEnglish), 0.5f, 0.46f, FColor::Green, 2.5f);
 	}
 }

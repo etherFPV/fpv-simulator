@@ -7,6 +7,7 @@
 #include "DroneGhost.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/GameInstance.h"
 #include "Engine/PostProcessVolume.h"
@@ -64,13 +65,7 @@ FString DroneSim::FallText(const DsWeather& Weather, bool bEnglish)
 	{
 		return FString();
 	}
-	const bool bSnow = Weather.precipitation == DS_PRECIPITATION_SNOW;
-	if (bEnglish)
-	{
-		const TCHAR* Name = bSnow ? TEXT("Snow") : TEXT("Rain");
-		return FString::Printf(TEXT("%s (assumed): %.0f mm/h. %s does not change the flight"), Name, Weather.precipitation_mm_h, Name);
-	}
-	return FString::Printf(TEXT("%s : %.0f mm/h. %s ne change pas le vol"), bSnow ? TEXT("Neige supposée") : TEXT("Pluie supposée"), Weather.precipitation_mm_h, bSnow ? TEXT("La neige") : TEXT("La pluie"));
+	return Said(Weather.precipitation == DS_PRECIPITATION_SNOW ? TEXT("meteo.neige") : TEXT("meteo.pluie"), bEnglish, { { TEXT("debit"), FString::Printf(TEXT("%.0f"), Weather.precipitation_mm_h) } });
 }
 
 bool FDroneRoofs::Read(const ADroneGeneratedMap& Map)

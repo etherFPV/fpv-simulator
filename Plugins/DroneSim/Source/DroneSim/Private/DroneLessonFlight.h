@@ -18,8 +18,6 @@ struct FDroneLessonLine
 
 namespace DroneSim
 {
-/** Raisons `DS_UNRANKED_*` en anglais : le simulateur ne les dit qu'en français. */
-FString RefusedInEnglish(uint32 Bits);
 /** Coupe entre deux mots : une consigne peut avoir 200 caractères. */
 TArray<FString> WrapText(const FString& Text, int32 Max);
 /** Traits de la zone, en cm, repère d'Unreal : deux bouts par trait. Vide si l'étape n'en a pas. */

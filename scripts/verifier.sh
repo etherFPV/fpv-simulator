@@ -108,6 +108,7 @@ for m in rust; do
   if [ "$NIVEAU" != mesures ]; then
     etape format cargo fmt --check
     etape journaux journaux
+    etape textes-vol python3 "$OLDPWD/scripts/textes-vol.py"
     etape clippy cargo clippy -q --all-targets -- -D warnings
     etape tests essais cargo nextest run --cargo-quiet --status-level slow
     etape api-c "$OLDPWD/scripts/essai-c.sh"

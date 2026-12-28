@@ -6,6 +6,7 @@
 #include "DronePawn.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "Engine/Canvas.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -98,7 +99,7 @@ void ADroneOsd::DrawNextGate(const DsGameState& Game, bool bEnglish)
 			const double High = FMath::Min(FMath::Min(Seen[0].Y, Seen[1].Y), FMath::Min(Seen[2].Y, Seen[3].Y));
 			const double Under = Low / Canvas->ClipY + 0.01;
 			const bool bAround = DroneSim::IsBehindGate(Gate, Game.next_forward != 0, Eye.Location);
-			Write(bAround ? FString(bEnglish ? TEXT("Go around") : TEXT("Fais le tour")) : FString::Printf(TEXT("%.0f m"), FVector::Dist(Eye.Location, Center) / 100),
+			Write(bAround ? DroneSim::Said(TEXT("tour.contourner"), bEnglish) : FString::Printf(TEXT("%.0f m"), FVector::Dist(Eye.Location, Center) / 100),
 				Middle.X / Canvas->ClipX, Under < 0.7 ? Under : FMath::Max(0.2, High / Canvas->ClipY - 0.045), FColor::Cyan, 0.7f);
 		}
 		return;
@@ -118,30 +119,28 @@ void ADroneOsd::DrawNextGate(const DsGameState& Game, bool bEnglish)
 /** Chaque temps vient du simulateur : ici, rien n'est mesuré ni additionné. */
 void ADroneOsd::DrawLaps(const DsGameState& Game, bool bEnglish)
 {
-	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
-	Write(Game.lap_running ? DroneSim::LapText(Game.lap_ns) : FString(Said(TEXT("Passe la ligne"), TEXT("Cross the line"))), 0.05f, 0.05f, FColor::White, 1.5f);
+	Write(Game.lap_running ? DroneSim::LapText(Game.lap_ns) : DroneSim::Said(TEXT("tour.ligne"), bEnglish), 0.05f, 0.05f, FColor::White, 1.5f);
 	if (Game.has_delta)
 	{
 		Write(DroneSim::DeltaText(Game.delta_ns), 0.05f, 0.13f, Game.delta_ns < 0 ? FColor::Green : FColor::Orange);
 	}
-	auto Time = [&](const TCHAR* Name, uint64 Ns, float Y)
+	auto Time = [&](const TCHAR* Key, uint64 Ns, float Y)
 	{
 		if (Ns)
 		{
-			Write(FString(Name) + DroneSim::LapText(Ns), 0.05f, Y, FColor::White, 0.8f);
+			Write(DroneSim::Said(Key, bEnglish, { { TEXT("temps"), DroneSim::LapText(Ns) } }), 0.05f, Y, FColor::White, 0.8f);
 		}
 	};
-	Time(Said(TEXT("Dernier  "), TEXT("Last  ")), Game.last_lap_ns, 0.19f);
-	Time(Said(TEXT("Meilleur  "), TEXT("Best  ")), Game.best_lap_ns, 0.235f);
-	Time(Said(TEXT("3 tours  "), TEXT("3 laps  ")), Game.best_three_ns, 0.28f);
-	Time(TEXT("Record  "), Game.record_lap_ns, 0.325f);
+	Time(TEXT("tour.dernier"), Game.last_lap_ns, 0.19f);
+	Time(TEXT("tour.meilleur"), Game.best_lap_ns, 0.235f);
+	Time(TEXT("tour.trois"), Game.best_three_ns, 0.28f);
+	Time(TEXT("tour.record"), Game.record_lap_ns, 0.325f);
 }
 
 void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 {
 	const FDroneOsdOptions& Osd = Sim.GetOptions().Osd;
 	const bool bEnglish = Sim.GetFlightView().bEnglish;
-	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	const bool bLaps = DroneSim::OsdShows(EDroneOsdItem::Laps, Osd);
 	if (bLaps)
 	{
@@ -150,7 +149,7 @@ void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	// Imposés : un temps perdu ou non classé se dit toujours.
 	if (Game.saved == DS_SAVED_FAILED)
 	{
-		Write(Said(TEXT("Tours non enregistrés"), TEXT("Laps not saved")), 0.95f, 0.13f, FColor::Yellow, 0.7f);
+		Write(DroneSim::Said(TEXT("tour.non_enregistres"), bEnglish), 0.95f, 0.13f, FColor::Yellow, 0.7f);
 	}
 	if (Game.record_lap_ns != LoggedRecord)
 	{
@@ -161,7 +160,7 @@ void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	const bool bRanks = Game.kind != DS_MODE_VERSUS;
 	if (bRanks && Game.unranked)
 	{
-		Write(TEXT("Non classé : ") + Sim.GetUnrankedText(Game.unranked), 0.5f, 0.955f, FColor::Yellow, 0.7f);
+		Write(DroneSim::Said(TEXT("tour.non_classe_raison"), bEnglish, { { TEXT("raison"), Sim.GetUnrankedText(Game.unranked) } }), 0.5f, 0.955f, FColor::Yellow, 0.7f);
 	}
 	// Course finie : le cadre passerait sur le classement.
 	const DsRace* Race = Sim.GetRace();
@@ -175,18 +174,18 @@ void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 		return;
 	}
 	const FString Shown = DroneSim::LapText(Game.last_lap_ns);
-	Write(FString::Printf(TEXT("%s %u   %s"), Said(TEXT("Tour"), TEXT("Lap")), Lap.Number, *Shown), 0.5f, 0.19f, FColor::White, 1.5f);
+	Write(DroneSim::Said(TEXT("tour.fini"), bEnglish, { { TEXT("numero"), FString::FromInt(Lap.Number) }, { TEXT("temps"), Shown } }), 0.5f, 0.19f, FColor::White, 1.5f);
 	if (bRanks && Lap.Unranked)
 	{
-		Write(Said(TEXT("Non classé"), TEXT("Unranked")), 0.5f, 0.27f, FColor::Yellow, 0.8f);
+		Write(DroneSim::Said(TEXT("tour.non_classe"), bEnglish), 0.5f, 0.27f, FColor::Yellow, 0.8f);
 	}
 	else if (Game.best_lap_ns == Game.last_lap_ns)
 	{
-		Write(Said(TEXT("Meilleur tour"), TEXT("Best lap")), 0.5f, 0.27f, FColor::Green, 0.8f);
+		Write(DroneSim::Said(TEXT("tour.meilleur_tour"), bEnglish), 0.5f, 0.27f, FColor::Green, 0.8f);
 	}
 	if (Game.worst_pass != MAX_uint32)
 	{
-		Write(FString(Said(TEXT("Le plus de temps perdu : passage "), TEXT("Most time lost: gate "))) + FString::FromInt(Game.worst_pass + 1), 0.5f, 0.315f, FColor::White, 0.7f);
+		Write(DroneSim::Said(TEXT("tour.perdu"), bEnglish, { { TEXT("passage"), FString::FromInt(Game.worst_pass + 1) } }), 0.5f, 0.315f, FColor::White, 0.7f);
 	}
 	if (!Lap.bLogged)
 	{

@@ -51,5 +51,5 @@ double FogDensity(double VisibilityMetres);
 /** La météo montre une brume : visibilité courte, et brume non coupée. */
 bool HasFog(const DsWeather& Weather);
 /** « Vent 6 m/s de l'ouest-sud-ouest, rafales vers 9 ». */
-FString WindText(const DsWeather& Weather);
+FString WindText(const DsWeather& Weather, bool bEnglish);
 }

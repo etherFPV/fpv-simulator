@@ -43,7 +43,7 @@ public:
 
 	virtual bool IsMenu() const override { return bMenu && bOurLevel; }
 	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
-	virtual const FString& GetCatalogError() const override { return CatalogError; }
+	virtual FString GetCatalogError() const override;
 	virtual bool HasBetaflight() const override;
 	virtual bool HasRivals() const override;
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
@@ -190,10 +190,15 @@ private:
 	void HandleRace(const DsEvent& Event, const FString& Text);
 	void HandleGame(const DsEvent& Event);
 	void HandleEvent(const DsEvent& Event);
-	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
-	bool Check(int32 Code);
+	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. `Key` : ce qui est refusé, si le code n'en dit pas plus. */
+	bool Check(int32 Code, const TCHAR* Key = TEXT("refus.action"));
 	/** En cas d'erreur, le vol échoue. */
-	bool Require(int32 Code);
+	bool Require(int32 Code, const TCHAR* Key = TEXT("refus.vol"), const FString& Id = FString());
+	/** Texte de `Key` dans la langue du vol. */
+	FString Said(const TCHAR* Key, const TMap<FString, FString>& Values = {}) const;
+	FString TitleOf(const FDroneContent& Content) const;
+	/** Le dernier refus dans la langue du vol. Le détail du simulateur va au journal. */
+	FString Refusal(int32 Code, const TCHAR* Key, const FString& Id = FString()) const;
 	/** Garde la première raison. Toujours faux. */
 	bool Fail(const FString& Why);
 	FString LastError() const;
@@ -206,7 +211,9 @@ private:
 	void Say(const FString& Text, double Seconds);
 
 	DsCatalog* Catalog = nullptr;
-	FString CatalogError, Leftover;
+	/** La base du jeu est refusée. */
+	bool bBadCatalog = false;
+	FString Leftover;
 	TArray<FDroneContent> Contents;
 	DsSession* Session = nullptr;
 	DsSeatState State = {};
