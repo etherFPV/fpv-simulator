@@ -195,6 +195,7 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 			New.Gust = Weather.gust_mps;
 			New.Visibility = Weather.visibility_m;
 			New.Density = Weather.rho;
+			New.bOwnSky = Weather.has_sun || Weather.has_cloud_cover;
 		}
 		else
 		{
@@ -307,14 +308,14 @@ const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& C
 	return nullptr;
 }
 
-void UDroneSimSubsystem::Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost)
+void UDroneSimSubsystem::Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View)
 {
 	if (!Catalog || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
 	{
 		return;
 	}
 	Failure.Reset();
-	Wanted = { Choice, Ghost };
+	Wanted = { Choice, View };
 	Step = EDroneFlightStep::Reading;
 	LastAdvance = LongestFreeze = 0;
 	Reading = Async(EAsyncExecution::Thread, [Map = Choice.Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
@@ -629,6 +630,17 @@ FString UDroneSimSubsystem::GetWeatherChoice() const
 		FParse::Value(FCommandLine::Get(), TEXT("DroneMeteo="), Id, /*bShouldStopOnSeparator=*/false);
 	}
 	return Id;
+}
+
+FDroneFlightView UDroneSimSubsystem::GetFlightView() const
+{
+	FDroneFlightView View = Wanted.View;
+	if (!IsMenu())
+	{
+		DRONE_TEST_VALUE("DroneAmbiance=", View.Look);
+		View.bManga |= DRONE_TEST_FLAG("DroneManga");
+	}
+	return View;
 }
 
 bool UDroneSimSubsystem::ReadWeather(const FString& Id, DsWeather& Out) const

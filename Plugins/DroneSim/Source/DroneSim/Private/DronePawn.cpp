@@ -4,11 +4,11 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
-#include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DroneGeneratedMap.h"
 #include "DroneGhost.h"
+#include "DroneLook.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
@@ -26,9 +26,12 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "UnrealClient.h"
+
+static TAutoConsoleVariable<bool> CVarHorizon(TEXT("DroneSim.Horizon"), false, TEXT("Prolonge le sol jusqu'à l'horizon. Lu au début du vol. Coupé tant que son coût dépasse 0,3 ms."));
 
 /** Bornes d'exposition dans une maison : pièce sombre, puis pièce bien éclairée. */
 static constexpr float IndoorExposure[2] = { 2, 8 };
@@ -621,21 +624,22 @@ void ADroneGameMode::StartPlay()
 	}
 	auto* Sun = World->SpawnActor<ADirectionalLight>();
 	Sun->SetMobility(EComponentMobility::Movable);
-	// L'angle donné à la création s'ajoute à celui de l'objet : on le remplace. Le soleil éclaire l'ouest et le nord.
-	Sun->SetActorRotation(FRotator(-38, 30, 0));
 	Cast<UDirectionalLightComponent>(Sun->GetLightComponent())->SetAtmosphereSunLight(true);
-	World->SpawnActor<ASkyAtmosphere>();
 	auto* Sky = World->SpawnActor<ASkyLight>();
 	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 	Sky->GetLightComponent()->SetRealTimeCapture(true);
-	// Lumière renvoyée par le sol : sans elle, les plafonds sont noirs.
-	Sky->GetLightComponent()->SetLowerHemisphereColor(FLinearColor(0.16f, 0.155f, 0.14f));
+	DsWeather Weather = {};
+	const FString WeatherId = Sim->GetWeatherChoice();
+	const bool bWeather = !WeatherId.IsEmpty() && Sim->ReadWeather(WeatherId, Weather);
+	const FDroneFlightView View = Sim->GetFlightView();
 	FString Choice;
 	const bool bMenu = Sim->IsMenu();
 	bool bIndoors = false;
+	UMaterialInstanceDynamic* Far = nullptr;
 	if (bMenu || FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Choice, /*bShouldStopOnSeparator=*/false))
 	{
 		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+		Map->bManga = View.bManga;
 		// Pendant le chargement du niveau, avant tout vol : lire une grande carte prend des dizaines de ms.
 		if (bMenu)
 		{
@@ -651,20 +655,32 @@ void ADroneGameMode::StartPlay()
 		}
 		bIndoors = Map->IsIndoors();
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ECLAIRAGE %s"), bIndoors ? TEXT("lampes") : TEXT("soleil"));
-		if (bIndoors)
-		{
-			// Sans Lumen, la lumière du ciel traverserait les murs. Aucune fenêtre pour l'instant.
-			Sky->GetLightComponent()->SetVisibility(false);
-			Sun->GetLightComponent()->SetVisibility(false);
-		}
+		Far = bIndoors || !CVarHorizon.GetValueOnGameThread() ? nullptr : Map->AddHorizon();
 	}
 	else
 	{
 		DroneSim::BuildTestField(*World);
 	}
+	// Dans une maison, aucune ambiance : ni ciel, ni soleil, ni image modifiée.
+	const FDroneLook& Look = DroneSim::ChooseLook(bIndoors ? FString() : View.Look, bWeather ? &Weather : nullptr);
+	DroneSim::ShowLook(Look, *Sun, *Sky);
+	if (bIndoors)
+	{
+		// Sans Lumen, la lumière du ciel traverserait les murs. Aucune fenêtre pour l'instant.
+		Sky->GetLightComponent()->SetVisibility(false);
+		Sun->GetLightComponent()->SetVisibility(false);
+	}
+	if (Far)
+	{
+		DroneSim::TintHorizon(*Far, Look, bWeather ? &Weather : nullptr);
+	}
+	if (View.bManga)
+	{
+		DroneSim::ShowInk(*World);
+	}
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_AMBIANCE %s style=%s"), *Look.Id ? Look.Id : TEXT("clair"), View.bManga ? TEXT("manga") : TEXT("realiste"));
 	// Sans météo demandée, rien ne change à l'image.
-	DsWeather Weather = {};
-	if (const FString Id = Sim->GetWeatherChoice(); !Id.IsEmpty() && Sim->ReadWeather(Id, Weather))
+	if (bWeather)
 	{
 		World->SpawnActor<ADroneWeather>()->Show(Weather, *Sun, bIndoors);
 	}

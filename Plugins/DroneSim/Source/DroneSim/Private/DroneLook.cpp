@@ -1,0 +1,98 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DroneLook.h"
+
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DroneWeather.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/SkyLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
+
+static const FDroneLook AllLooks[] = {
+	// Clair : les valeurs d'avant les ambiances. Le soleil éclaire l'ouest et le nord.
+	{ TEXT(""), FRotator(-38, 30, 0), 10, 0, FLinearColor(0.16f, 0.155f, 0.14f), nullptr, FLinearColor(0.74f, 0.80f, 0.83f), FLinearColor(0.74f, 0.80f, 0.83f), 0, 1, 1, 0, 0 },
+	// Couvert : aucun soleil direct, la lumière vient de tout le ciel.
+	{ TEXT("overcast"), FRotator(-55, 30, 0), 0, 0, FLinearColor(0.34f, 0.33f, 0.31f), TEXT("/Game/Decor/M_CielCouvert"), FLinearColor(1.28f, 1.312f, 1.344f), FLinearColor(1.28f, 1.312f, 1.344f), 0, 0.85f, 1.05f, 1, 250 },
+	{ TEXT("evening"), FRotator(-15, 38, 0), 7, 4300, FLinearColor(0.20f, 0.15f, 0.10f), TEXT("/Game/Decor/M_CielSoir"), FLinearColor(0.336f, 0.32f, 0.368f), FLinearColor(0.84f, 0.496f, 0.256f), -0.3f, 0.98f, 1.05f, 0.8f, 120 },
+};
+
+const FDroneLook& DroneSim::ChooseLook(const FString& Id, const DsWeather* Weather)
+{
+	if (Weather && (Weather->has_sun || Weather->has_cloud_cover))
+	{
+		return AllLooks[0];
+	}
+	const FDroneLook* Found = Algo::FindByPredicate(AllLooks, [&Id](const FDroneLook& One) { return Id.Equals(One.Id, ESearchCase::CaseSensitive); });
+	// Sans ciel peint installé, l'ambiance serait un ciel noir.
+	return Found && (!Found->Dome || FPackageName::DoesPackageExist(Found->Dome)) ? *Found : AllLooks[0];
+}
+
+static APostProcessVolume& AddImage(UWorld& World)
+{
+	auto* Image = World.SpawnActor<APostProcessVolume>();
+	Image->bUnbound = true;
+	return *Image;
+}
+
+void DroneSim::ShowLook(const FDroneLook& Look, ADirectionalLight& Sun, ASkyLight& Sky)
+{
+	UWorld& World = *Sun.GetWorld();
+	auto* Light = Cast<UDirectionalLightComponent>(Sun.GetLightComponent());
+	// L'angle donné à la création s'ajoute à celui de l'objet : on le remplace.
+	Sun.SetActorRotation(Look.Sun);
+	Light->SetIntensity(Look.SunLight);
+	Light->SetVisibility(Look.SunLight > 0);
+	if (Look.SunKelvin > 0)
+	{
+		Light->SetUseTemperature(true);
+		Light->SetTemperature(Look.SunKelvin);
+	}
+	Sky.GetLightComponent()->SetLowerHemisphereColor(Look.Ground);
+	if (!Look.Dome)
+	{
+		World.SpawnActor<ASkyAtmosphere>();
+		return;
+	}
+	// 100 km de rayon : plus loin que le sol lointain.
+	auto* Dome = World.SpawnActor<AStaticMeshActor>();
+	Dome->SetMobility(EComponentMobility::Movable);
+	UStaticMeshComponent* Shape = Dome->GetStaticMeshComponent();
+	Shape->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+	Shape->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, Look.Dome));
+	Shape->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	Shape->SetCastShadow(false);
+	Dome->SetActorScale3D(FVector(200000));
+	FPostProcessSettings& Image = AddImage(World).Settings;
+	Image.bOverride_AutoExposureBias = Image.bOverride_ColorSaturation = Image.bOverride_ColorContrast = true;
+	Image.bOverride_AmbientOcclusionIntensity = Image.bOverride_AmbientOcclusionRadius = true;
+	Image.AutoExposureBias = Look.Exposure;
+	Image.ColorSaturation = FVector4(1, 1, 1, Look.Saturation);
+	Image.ColorContrast = FVector4(1, 1, 1, Look.Contrast);
+	Image.AmbientOcclusionIntensity = Look.Creases;
+	Image.AmbientOcclusionRadius = Look.CreaseRadius;
+}
+
+void DroneSim::ShowInk(UWorld& World)
+{
+	const TCHAR* Path = TEXT("/Game/Decor/Manga/M_Encre");
+	if (UMaterialInterface* Ink = FPackageName::DoesPackageExist(Path) ? LoadObject<UMaterialInterface>(nullptr, Path) : nullptr)
+	{
+		AddImage(World).Settings.AddBlendable(Ink, 1);
+	}
+}
+
+void DroneSim::TintHorizon(UMaterialInstanceDynamic& Ground, const FDroneLook& Look, const DsWeather* Weather)
+{
+	const bool bFog = Weather && HasFog(*Weather);
+	Ground.SetVectorParameterValue(TEXT("Horizon"), Look.Horizon);
+	Ground.SetVectorParameterValue(TEXT("HorizonSoleil"), Look.HorizonSun);
+	Ground.SetScalarParameterValue(TEXT("Fondu"), bFog ? 0 : 1);
+}
