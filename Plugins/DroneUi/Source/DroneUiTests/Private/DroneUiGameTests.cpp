@@ -307,7 +307,12 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Down, EKeys::Right, EKeys::Right });
 	S.Check(TEXT("sept météos, turbulence non calée"), [](const FDroneUiModel& M) { return M.Choice().Weather == TEXT("etherfpv.base/venteux") && M.Rows()[3].Count == TEXT("3 sur 7") && M.Rows()[3].Value.Contains(TEXT("non calée")); });
 	S.Photo(TEXT("meteo-nuit"));
-	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down });
+	S.Press({ EKeys::Down });
+	S.Check(TEXT("contre-la-montre d'abord, non classé dans le vent"), [](const FDroneUiModel& M) { return M.Choice().Mode == EDroneUiMode::TimeTrial && M.Verdict().Name == TEXT("Non classé") && M.Verdict().Detail.Contains(TEXT("vent")); });
+	S.Photo(TEXT("mode-chrono-nuit"));
+	S.Press({ EKeys::Right });
+	S.Check(TEXT("vol libre"), [](const FDroneUiModel& M) { return M.Choice().Mode == EDroneUiMode::Free && M.Verdict().Name == TEXT("Vol libre"); });
+	S.Press({ EKeys::Down, EKeys::Down });
 	S.Photo(TEXT("avant-vol-nuit"));
 	// Thème jour, par les réglages.
 	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Enter, EKeys::Right });
@@ -316,7 +321,9 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("accueil-jour"));
 	S.Press({ EKeys::Enter });
 	S.Photo(TEXT("avant-vol-jour"));
-	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up });
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Left });
+	S.Photo(TEXT("mode-chrono-jour"));
+	S.Press({ EKeys::Right, EKeys::Up });
 	S.Photo(TEXT("meteo-jour"));
 	S.Press({ EKeys::Up });
 	S.Photo(TEXT("drone-jour"));
@@ -345,10 +352,19 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	}
 	S.Rises(TEXT("moteurs toujours en marche"), 1.5, 200);
 	S.Steps.Add({ TEXT("relâche"), [] { Key(EKeys::Enter, false); } });
+	// « Réapparaître » au clavier baisse aussi l'interrupteur. Levé, voir `essai-recommencer`.
+	S.Press({ EKeys::P });
+	S.Reach(TEXT("pause avant de réapparaître"), EDroneUiScreen::Pause);
+	S.Press({ EKeys::Down, EKeys::Enter });
+	S.Reach(TEXT("réapparaître"), EDroneUiScreen::Flight);
+	S.Wait(4);
+	S.Still(TEXT("désarmé au départ"), 3);
+	S.Photo(TEXT("reapparu-nuit"));
 	S.Leave();
 
-	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
-	S.Flight(TEXT("second vol"), 30);
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Left, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Flight(TEXT("second vol, en contre-la-montre"), 30);
+	S.Photo(TEXT("vol-chrono"));
 	S.Leave();
 	S.Press({ EKeys::Escape });
 	S.Reach(TEXT("accueil"), EDroneUiScreen::Home);

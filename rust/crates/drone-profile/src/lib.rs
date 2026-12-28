@@ -4,6 +4,7 @@
 //! `<racine>/profiles/<id>/records/` : un document `doc-store` par [`Conditions`].
 //! `<racine>/profiles/<id>/ghosts/<empreinte>.dsghost` : un fichier par fantôme. Seuls restent
 //! celui de chaque record et celui du record d'avant.
+//! `<racine>/profiles/<id>/.ghosts.lock` : partagé pendant un enregistrement, seul pour le ménage.
 mod error;
 mod ghost;
 mod record;
@@ -15,17 +16,20 @@ pub use record::{
 };
 
 use blake3::Hash;
-use doc_store::{Store, StoreError};
+use doc_store::{JOURNAL, Store, StoreError};
 use record::{Damage, Sheet};
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub struct Profile {
     store: Store,
     ghosts: PathBuf,
+    /// Fichier du verrou des fantômes.
+    lock: PathBuf,
     /// Dernier état lu ou écrit. Un autre jeu a pu faire mieux depuis : `submit` relit.
     sheets: HashMap<String, Sheet>,
 }
@@ -55,6 +59,16 @@ impl Loaded {
         };
         self.damaged.iter().map(note).collect()
     }
+
+    /// Lue, et rien d'inconnu à côté de ses révisions : une révision renommée se voit.
+    fn is_whole(&self, dir: &Path) -> bool {
+        let part =
+            |e: &std::io::Result<fs::DirEntry>| e.as_ref().is_ok_and(|e| e.file_name() == ".part");
+        let count = fs::read_dir(dir.join("rev")).map(|d| d.filter(|e| !part(e)).count());
+        self.sheet.is_some()
+            && self.damaged.is_empty()
+            && count.is_ok_and(|n| n == self.head as usize)
+    }
 }
 
 impl Profile {
@@ -69,24 +83,42 @@ impl Profile {
         let mut profile = Self {
             store,
             ghosts: dir.join("ghosts"),
+            lock: dir.join(".ghosts.lock"),
             sheets: HashMap::new(),
         };
+        // Avant de lire les fiches : aucune ne change ensuite pendant le ménage. Occupé : il se
+        // fera une autre fois.
+        let alone = profile.lock().ok().filter(|f| f.try_lock().is_ok());
         let mut notices = vec![];
         notices.extend(profile.check_ghosts().err().map(Notice::NoGhost));
+        // Limite acceptée : une seule fiche retirée parmi d'autres ne se voit pas.
+        let mut whole = true;
         // Pas `Store::list` : elle tait les liens symboliques.
         let io = |e| ProfileError::Io(records.clone(), e);
         for entry in fs::read_dir(&records).map_err(io)? {
             let name = entry.map_err(io)?.file_name().into_string();
+            if name.as_ref().is_ok_and(|n| n == JOURNAL) {
+                continue;
+            }
             let Some(key) = name.ok().filter(|n| Hash::from_hex(n).is_ok()) else {
+                whole = false;
                 continue;
             };
             match load(&profile.store, &key) {
                 Ok(found) => {
+                    whole &= found.is_whole(&records.join(&key));
                     notices.extend(found.notices(&key));
                     profile.sheets.extend(found.sheet.map(|s| (key, s)));
                 }
-                Err(why) => notices.push(Notice::Unreadable { key, why }),
+                Err(why) => {
+                    whole = false;
+                    notices.push(Notice::Unreadable { key, why });
+                }
             }
+        }
+        if alone.is_some() && profile.check_ghosts().is_ok() {
+            // Une fiche illisible, déplacée ou absente peut citer n'importe quel fantôme.
+            profile.clean(whole && !profile.sheets.is_empty());
         }
         Ok((profile, notices))
     }
@@ -112,6 +144,15 @@ impl Profile {
         let key = c.key();
         let mut ghost = ghost;
         let mut ghost_notice = None;
+        // Jusqu'à la fin : un fantôme écrit mais pas encore cité ne doit pas être effacé.
+        let _sharing = match ghost.map(|_| self.lock().and_then(|f| f.lock_shared().map(|()| f))) {
+            Some(Err(e)) => {
+                ghost = None;
+                ghost_notice = Some(Notice::NoGhost(ProfileError::Io(self.lock.clone(), e)));
+                None
+            }
+            sharing => sharing,
+        };
         loop {
             let found = load(&self.store, &key)?;
             let mut notices = found.notices(&key);
@@ -127,7 +168,7 @@ impl Profile {
             if beaten {
                 // Le fantôme d'abord : un record ne nomme jamais un fichier absent.
                 if let Some(ghost) = ghost.take() {
-                    match self.write_ghost(ghost) {
+                    match self.write_ghost(ghost, c) {
                         Ok(name) => r.ghost = Some(name),
                         Err(why) => ghost_notice = Some(Notice::NoGhost(why)),
                     }
@@ -155,18 +196,35 @@ impl Profile {
         }
     }
 
-    pub fn ghost(&self, r: &Record) -> Result<Ghost, ProfileError> {
+    /// Refusé si le fichier est abîmé, ou s'il ne vient pas de ces conditions.
+    pub fn ghost(&self, c: &Conditions, r: &Record) -> Result<Ghost, ProfileError> {
         let name = r.ghost.as_deref().ok_or(ProfileError::NoGhost)?;
         // Une empreinte, jamais un chemin.
         let hash =
             Hash::from_hex(name).map_err(|_| ProfileError::Ghost("nom de fichier impossible"))?;
         self.check_ghosts()?;
         let path = self.ghost_path(&hash);
-        let bytes = fs::read(&path).map_err(|e| ProfileError::Io(path, e))?;
+        let io = |e| ProfileError::Io(path.clone(), e);
+        // Ni lien suivi, ni attente : ouvrir un tube bloquerait pour toujours.
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path)
+            .map_err(io)?;
+        if !file.metadata().map_err(io)?.is_file() {
+            return Err(ProfileError::Ghost("ce n'est pas un fichier"));
+        }
+        // Un octet de plus que permis : le fichier peut grossir pendant la lecture.
+        let mut bytes = vec![];
+        let limit = ghost::MAX_BYTES as u64 + 1;
+        file.take(limit).read_to_end(&mut bytes).map_err(io)?;
+        if bytes.len() > ghost::MAX_BYTES {
+            return Err(ProfileError::Ghost("fichier trop gros"));
+        }
         if blake3::hash(&bytes) != hash {
             return Err(ProfileError::Ghost("fichier abîmé"));
         }
-        Ghost::from_bytes(&bytes).map_err(ProfileError::Ghost)
+        Ghost::from_bytes(&bytes, c).map_err(ProfileError::Ghost)
     }
 
     fn ghost_path(&self, hash: &Hash) -> PathBuf {
@@ -184,6 +242,43 @@ impl Profile {
         }
     }
 
+    /// Ouvre le fichier du verrou. Le verrou se rend quand le fichier se ferme, même tué.
+    fn lock(&self) -> std::io::Result<File> {
+        File::options()
+            .create(true)
+            .append(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&self.lock)
+    }
+
+    /// Efface les restes d'un arrêt brutal : fichiers aux noms donnés par [`Self::write_ghost`],
+    /// que rien ne cite. `ghosts` : toutes les fiches sont lues, sinon seuls les `.part` partent.
+    /// Verrou pris. Un échec laisse un fichier de trop.
+    fn clean(&self, ghosts: bool) {
+        let Ok(entries) = fs::read_dir(&self.ghosts) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let is_file = e.file_type().is_ok_and(|t| t.is_file());
+            let name = e.file_name();
+            if is_file && name.to_str().is_some_and(|n| self.is_leftover(n, ghosts)) {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+
+    fn is_leftover(&self, name: &str, ghosts: bool) -> bool {
+        if let Some(ghost) = name.strip_suffix(".dsghost") {
+            // La même écriture, en minuscules.
+            let ours = Hash::from_hex(ghost).is_ok_and(|h| *h.to_hex() == *ghost);
+            return ghosts && ours && !self.sheets.values().any(|s| s.uses(ghost));
+        }
+        let part = name.strip_prefix('.').and_then(|n| n.strip_suffix(".part"));
+        let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        part.and_then(|n| n.split_once('-'))
+            .is_some_and(|(process, next)| number(process) && number(next))
+    }
+
     /// Efface un fantôme que plus aucune fiche ne nomme. Un échec laisse un fichier de trop.
     fn drop_ghost(&self, name: Option<String>) {
         let Some(name) = name.filter(|n| !self.sheets.values().any(|s| s.uses(n))) else {
@@ -197,7 +292,7 @@ impl Profile {
     }
 
     /// Le fichier est sur le disque, entier, quand cette fonction réussit. Rend son empreinte.
-    fn write_ghost(&self, ghost: &Ghost) -> Result<String, ProfileError> {
+    fn write_ghost(&self, ghost: &Ghost, c: &Conditions) -> Result<String, ProfileError> {
         self.check_ghosts()?;
         // Un nom par écriture : deux jeux ouverts ensemble ne partagent pas le fichier temporaire.
         static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -205,7 +300,7 @@ impl Profile {
         let part = self
             .ghosts
             .join(format!(".{}-{next}.part", std::process::id()));
-        let bytes = ghost.to_bytes();
+        let bytes = ghost.to_bytes(c);
         let hash = blake3::hash(&bytes);
         let write = || {
             fs::create_dir_all(&self.ghosts)?;

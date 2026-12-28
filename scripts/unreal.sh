@@ -11,6 +11,8 @@
 #         scripts/unreal.sh essai-base               vole une carte du catalogue, et refuse des contenus inconnus
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
 #         scripts/unreal.sh essai-meteo              un tour de portiques dans les rafales, puis dans la brume
+#         scripts/unreal.sh essai-chrono             un tour chronométré : le temps affiché est celui du simulateur
+#         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
@@ -104,7 +106,7 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Vue Contenus Arret Carte Son Meteo; do
+    for t in Conversions Triangles Surfaces Vue Contenus Arret Carte Son Meteo Chrono; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
@@ -280,6 +282,32 @@ case "${1:-}" in
     for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
     exit "$rate"
     ;;
+  essai-chrono)
+    J="$RACINE/travail/unreal-chrono"
+    preparer
+    vol_essai -DroneMode=contre-la-montre -DroneMeteo=calme -DroneCarte=anneau-10 -DroneTour
+    grep -ahoE 'DRONESIM_(TOUR|PARCOURS|MODE|ECHEC|CHOC).*' "$J/journal.txt" || true
+    grep -aq 'DRONESIM_PARCOURS portiques=11 traversees=11 chocs=0' "$J/journal.txt" && [ -s "$J/vol-tour.png" ] ||
+      { echo "ÉCHEC : tour manqué, voir $J" >&2; exit 1; }
+    # Un seul tour ; le temps dessiné est celui de l'événement, au millième ; vol sans radio : non classé.
+    grep -ao 'DRONESIM_TOUR .*' "$J/journal.txt" | awk '
+      { n++; ns = $3; sub(/ns=/, "", ns); t = $4; sub(/affiche=/, "", t); k = split(t, p, ":"); s = k > 1 ? p[1] * 60 + p[2] : p[1]
+        if ($2 != "numero=1" || t !~ /\.[0-9][0-9][0-9]$/ || s < 10 || int(ns / 1e6) != int(s * 1000 + 0.5) || !/raisons=.*ni radio/) mauvais++ }
+      END { exit !(n == 1 && !mauvais) }' || { echo "ÉCHEC : temps affiché différent de celui du simulateur, voir $J" >&2; exit 1; }
+    ;;
+  essai-recommencer)
+    J="$RACINE/travail/unreal-recommencer"
+    preparer
+    vol_essai -DroneRecommencer
+    grep -ahoE 'DRONESIM_(MUR|DEGAT|REAPPARITION|RECOMMENCER|BOUTON|ECHEC).*' "$J/journal.txt" || true
+    # Reposé au départ par l'interrupteur seul, puis armé, sans touche. Ensuite le bouton « Réapparaître »,
+    # interrupteur resté levé : désarmé tant qu'il n'est pas rebaissé, puis armé.
+    grep -aq 'DRONESIM_BOUTON revenu=1 arme_seul=0' "$J/journal.txt" &&
+      grep -aq 'DRONESIM_REAPPARITION' "$J/journal.txt" && [ -s "$J/vol-pret.png" ] &&
+      grep -ao 'DRONESIM_RECOMMENCER .*' "$J/journal.txt" | awk '
+        { sub(/.*secondes=/, ""); mauvais += $1 >= 5 } END { exit !(NR == 2 && !mauvais) }' ||
+      { echo "ÉCHEC : pas reparti en moins de 5 s, ou réarmé seul, voir $J" >&2; exit 1; }
+    ;;
   essai-menus)
     J="$RACINE/travail/unreal-menus"
     preparer
@@ -290,7 +318,7 @@ case "${1:-}" in
     menus() {
       XDG_CONFIG_HOME="$J/config" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${@:2}" -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
         "-DroneManette=$J/ordres" "-ExecCmds=Automation RunTests DroneUiJeu.$1;Quit" -abslog="$J/$1-ue.txt" >"$J/$1.txt" 2>&1 || true
-      grep -ahoE 'DRONEUI_.*|DRONESIM_(DRONE|METEO|CARTE|CHARGEMENT|ECHEC|DECOR).*|Carte générée.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
+      grep -ahoE 'DRONEUI_.*|DRONESIM_(DRONE|MODE|METEO|CARTE|CHARGEMENT|ECHEC|DECOR).*|Carte générée.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
       grep -aq "Result={Success}.*{$1}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
     }
     # Manette virtuelle, lue par Unreal et par le simulateur. Sans fenêtre, Unreal ne lit aucune manette ; SDL ignore aussi les manettes d'une fenêtre à l'arrière-plan.
@@ -315,7 +343,9 @@ case "${1:-}" in
     meteos="$(grep -aoE 'DRONESIM_METEO .*' "$J/Vols.txt" | sed -E 's/.*choix=([^ ]+).*(abri=[0-9]).*/\1 \2/' | paste -sd ' ')"
     [ "$meteos" = "etherfpv.base/venteux abri=0 etherfpv.base/venteux abri=1" ] ||
       { echo "ÉCHEC : météos inattendues : $meteos" >&2; exit 1; }
-    grep -q 'weather = "etherfpv.base/venteux"' "$REGLAGES" && grep -q 'map = "etherfpv.base/piece"' "$REGLAGES" && grep -q 'theme = "night"' "$REGLAGES" || { echo "ÉCHEC : choix non gardés, voir $REGLAGES" >&2; exit 1; }
+    modes="$(grep -aoE 'DRONESIM_MODE choix=[^ ]+' "$J/Vols.txt" | sed 's/.*=//' | paste -sd ' ')"
+    [ "$modes" = "etherfpv.base/vol-libre etherfpv.base/contre-la-montre" ] || { echo "ÉCHEC : modes inattendus : $modes" >&2; exit 1; }
+    grep -q 'mode = "time_trial"' "$REGLAGES" && grep -q 'weather = "etherfpv.base/venteux"' "$REGLAGES" && grep -q 'map = "etherfpv.base/piece"' "$REGLAGES" && grep -q 'theme = "night"' "$REGLAGES" || { echo "ÉCHEC : choix non gardés, voir $REGLAGES" >&2; exit 1; }
     ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
     menus Panne -RenderOffscreen
     sed -i 's|base/piece|base/disparue|' "$REGLAGES"
@@ -357,5 +387,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,16p "$0" >&2; exit 2 ;;
+  *) sed -n 2,20p "$0" >&2; exit 2 ;;
 esac

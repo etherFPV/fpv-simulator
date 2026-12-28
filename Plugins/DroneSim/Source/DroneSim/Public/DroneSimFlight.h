@@ -14,7 +14,7 @@ struct FDroneContent
 {
 	/** Identifiant complet : c'est lui qui se choisit et s'enregistre, jamais le rang dans la liste. */
 	FString Id;
-	/** « drone », « map » ou « weather ». */
+	/** « drone », « map », « weather » ou « mode ». */
 	FString Kind;
 	FString TitleFr, TitleEn;
 	/** Version de l'extension. */
@@ -51,10 +51,10 @@ public:
 	virtual FString GetSettingsFolder() const = 0;
 
 	/**
-	 * Lit la carte, construit le décor, puis lance le drone. Identifiants complets ; météo vide : aucun vent. Sans effet pendant un vol.
+	 * Lit la carte, construit le décor, puis lance le drone. Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. Sans effet pendant un vol.
 	 * `Damage` : 0 désactivés, 1 simplifiés, 2 réalistes (les valeurs `DS_DAMAGE_*`).
 	 */
-	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, int32 Damage) = 0;
+	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, const FString& Mode, int32 Damage) = 0;
 	/** Annule la demande ou quitte le vol : plus de drone, plus de décor. */
 	virtual void Leave() = 0;
 	/** À appeler à chaque image : fait avancer la demande. Après un échec, le vol est déjà arrêté. */
@@ -66,6 +66,6 @@ public:
 	virtual void SetPaused(bool bPaused) = 0;
 	/** Radio ou manette perdue pendant la pause : le vol ne reprend plus, même rebranchée. Il reste à réapparaître ou à quitter. */
 	virtual bool IsStickLost() const = 0;
-	/** Remet le drone au départ, désarmé. */
+	/** Remet le drone au départ, désarmé jusqu'à ce que l'interrupteur soit baissé puis relevé. */
 	virtual void Respawn() = 0;
 };

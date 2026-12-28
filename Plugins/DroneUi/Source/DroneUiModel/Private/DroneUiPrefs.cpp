@@ -56,6 +56,14 @@ bool FDroneUiPrefs::Read(const FString& Text)
 			}
 			bNight = Value == TEXT("night");
 		}
+		else if (Key == TEXT("mode"))
+		{
+			if (Value != TEXT("time_trial") && Value != TEXT("free"))
+			{
+				return false;
+			}
+			Choice.Mode = Value == TEXT("free") ? EDroneUiMode::Free : EDroneUiMode::TimeTrial;
+		}
 		else if (Key == TEXT("damage"))
 		{
 			if (Value != TEXT("off") && Value != TEXT("simplified") && Value != TEXT("realistic"))
@@ -98,6 +106,7 @@ FString FDroneUiPrefs::Write() const
 	Add(TEXT("map"), Choice.Map);
 	Add(TEXT("drone"), Choice.Drone);
 	Add(TEXT("weather"), Choice.Weather);
+	Add(TEXT("mode"), Choice.Mode == EDroneUiMode::Free ? TEXT("free") : TEXT("time_trial"));
 	if (bDamageChosen)
 	{
 		Add(TEXT("damage"), Choice.Damage == EDroneUiDamage::Off ? TEXT("off") : Choice.Damage == EDroneUiDamage::Simplified ? TEXT("simplified") : TEXT("realistic"));

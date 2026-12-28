@@ -20,6 +20,9 @@ _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
 _Static_assert(sizeof(DsWeather) == 104, "DsWeather");
 _Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
+_Static_assert(sizeof(DsGameState) == 104, "DsGameState");
+_Static_assert(offsetof(DsGameState, has_delta) == 56, "has_delta");
+_Static_assert(offsetof(DsGameState, flight_s) == 88, "flight_s");
 _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
 _Static_assert(sizeof(DsStats) == 104, "DsStats");
@@ -32,7 +35,7 @@ _Static_assert(sizeof(DsCapsule) == 72, "DsCapsule");
 _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
-_Static_assert(sizeof(DsRadioState) == 460, "DsRadioState");
+_Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
 _Static_assert(sizeof(DsContent) == 56, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 
@@ -69,14 +72,15 @@ static char *lire(const char *chemin, size_t *n) {
   return b;
 }
 
-/* Portique de 4 m, à 1 m du sol, 1 m devant le départ. Sens : vers l'est. */
-static const char PARCOURS[] =
-    "{\"schema\":1,\"start\":{\"position_m\":[0,0,0],\"azimuth_deg\":0},\"gates\":[{\"id\":\"a\","
-    "\"kind\":\"gate\",\"center_m\":[1,0,3],\"azimuth_deg\":0,\"tilt_deg\":0,\"width_m\":4,"
-    "\"height_m\":6}],\"passes\":[{\"gate\":\"a\",\"direction\":1}],\"finish\":0,"
-    "\"default_laps\":1}";
+/* Portique de 4 m, à 1 m du sol, 1 m devant le départ : vers l'est, puis en retour. */
+#define PORTIQUE                                                                                   \
+  "{\"schema\":1,\"start\":{\"position_m\":[0,0,0],\"azimuth_deg\":0},\"gates\":[{\"id\":\"a\","        \
+  "\"kind\":\"gate\",\"center_m\":[1,0,3],\"azimuth_deg\":0,\"tilt_deg\":0,\"width_m\":4,"              \
+  "\"height_m\":6}],\"finish\":0,\"default_laps\":1,\"passes\":[{\"gate\":\"a\",\"direction\":1}"
+static const char PARCOURS[] = PORTIQUE ",{\"gate\":\"a\",\"direction\":-1}]}";
+static const char UN_PASSAGE[] = PORTIQUE "]}";
 
-static uint32_t vus;
+static uint32_t vus, jeu; /* genres d'événements, puis événements du jeu */
 static void evenements(void) {
   DsEvent e[8];
   uint32_t n;
@@ -84,11 +88,13 @@ static void evenements(void) {
     VERIFIER(api->poll_events(s, e, 8, &n) == DS_OK);
     for (uint32_t i = 0; i < n; i++) {
       vus |= 1u << e[i].kind;
+      if (e[i].kind == DS_EVENT_GAME) jeu |= 1u << e[i].object;
       if (e[i].text[0]) printf("  pas %llu : %s\n", (unsigned long long)e[i].step, e[i].text);
     }
   } while (n == 8);
 }
 #define VU(kind) (vus >> (kind) & 1)
+#define JEU(event) (jeu >> (event) & 1)
 
 static void ouvrir(const char *toml, size_t n) {
   VERIFIER(api->create(NULL, &s) == DS_OK && s);
@@ -133,6 +139,7 @@ static void contrat(const char *toml, size_t n) {
   VERIFIER(strstr(refus, "/absent.txt"));
   DsRadioState radio;
   VERIFIER(api->get_radio_state(s, &radio) == DS_OK);
+  VERIFIER(radio.resume_block == DS_RESUME_NONE && !radio.resume_disarms);
   VERIFIER(api->destroy(s) == DS_OK);
   s = NULL;
   VERIFIER(api->destroy(NULL) == DS_OK);
@@ -283,14 +290,15 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(api->open_catalog(base, &c, erreur, sizeof erreur) == DS_OK && c && !erreur[0]);
   VERIFIER(api->catalog_view(NULL, &v) == DS_ERROR_ARGUMENT);
   VERIFIER(api->catalog_view(c, NULL) == DS_ERROR_ARGUMENT);
-  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 13);
+  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 15);
   VERIFIER(!strcmp(v.contents[0].id, "etherfpv.base/5inch-6s") && !strcmp(v.contents[0].kind, "drone"));
   VERIFIER(!strcmp(v.contents[0].title_fr, "5 pouces 6S") && !strcmp(v.contents[0].title_en, "5-inch 6S"));
   VERIFIER(!strcmp(v.contents[5].kind, "map") && !strcmp(v.contents[6].kind, "weather"));
   VERIFIER(!strcmp(v.contents[12].id, "etherfpv.base/canicule") && !strcmp(v.contents[12].title_fr, "Canicule"));
+  VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[14].kind, "mode"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.2.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.3.0"));
   }
 
   VERIFIER(api->create(NULL, &s) == DS_OK);
@@ -398,6 +406,51 @@ static void meteo(const char *base) {
   s = NULL;
 }
 
+static void refuse_mode(int32_t code, int32_t attendu, const char *mot) {
+  char m[512];
+  VERIFIER(code == attendu);
+  api->last_error(s, m, sizeof m);
+  VERIFIER(strstr(m, mot));
+}
+
+static void charger(const char *parcours) {
+  uint32_t demande;
+  VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)parcours, strlen(parcours), NULL, &demande) == DS_OK);
+  for (vus = 0; !VU(DS_EVENT_REQUEST_DONE); dormir(0.01)) {
+    evenements();
+    VERIFIER(!VU(DS_EVENT_REQUEST_FAILED));
+  }
+}
+
+/* Mode choisi après le décor, avant le départ. */
+static void modes(const char *base) {
+  DsCatalog *c;
+  DsGameState g;
+  char raisons[256];
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  refuse_mode(api->load_mode(s, c, "vol-libre"), DS_ERROR_STATE, "décor");
+  charger("");
+  VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK);
+  refuse_mode(api->load_mode(s, c, "contre-la-montre"), DS_ERROR_FAILED, "parcours");
+  charger(UN_PASSAGE);
+  refuse_mode(api->load_mode(s, c, "contre-la-montre"), DS_ERROR_FAILED, "un seul passage");
+  VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK);
+  charger(PARCOURS);
+  VERIFIER(api->load_mode(s, c, "etherfpv.base/contre-la-montre") == DS_OK);
+  refuse_mode(api->load_mode(s, c, "absent"), DS_ERROR_FAILED, "etherfpv.base/absent");
+  refuse_mode(api->load_mode(s, c, "bando"), DS_ERROR_FAILED, "etherfpv.base/bando");
+  refuse_mode(api->load_mode(s, NULL, "vol-libre"), DS_ERROR_ARGUMENT, "Catalogue");
+  refuse_mode(api->load_mode(s, c, NULL), DS_ERROR_ARGUMENT, "Identifiant");
+  refuse_mode(api->get_game_state(s, 0, &g), DS_ERROR_STATE, "pas commencé");
+  refuse_mode(api->game_command(s, DS_COMMAND_RESTART), DS_ERROR_STATE, "pas commencé");
+  refuse_mode(api->game_command(s, 2), DS_ERROR_ARGUMENT, "inconnue");
+  VERIFIER(api->unranked_reasons(0, raisons, sizeof raisons) == 0 && !raisons[0]);
+  api->unranked_reasons(DS_UNRANKED_DAMAGE | DS_UNRANKED_WEATHER | DS_UNRANKED_PHYSICS, raisons, sizeof raisons);
+  VERIFIER(!strcmp(raisons, "dégâts activés, météo autre que calme, drone modifié ou non livré avec le jeu"));
+  VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
+  s = NULL;
+}
+
 /* Copie de la base, abîmée après puis avant l'ouverture. */
 static void catalogue_abime(const char *base) {
   char dossier[] = "/tmp/essai-base-XXXXXX", ici[128], ordre[1024];
@@ -463,13 +516,13 @@ static double manquant(const DsDamage *d) {
 /* Drone et réglages du catalogue, rendu avant le départ. */
 static void vol(const char *base, char **a) {
   DsSeatState e;
-  uint32_t demande;
+  DsGameState g;
   DsCatalog *c;
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
   VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
   VERIFIER(api->choose_vehicle(s, 0, c, "absent") == DS_ERROR_FAILED);
-  VERIFIER(api->load_map(s, NULL, 0, (const uint8_t *)PARCOURS, strlen(PARCOURS), NULL, &demande) == DS_OK);
-  for (vus = 0; !VU(DS_EVENT_REQUEST_DONE);) evenements(), dormir(0.01);
+  charger(PARCOURS);
+  VERIFIER(api->load_mode(s, c, "contre-la-montre") == DS_OK);
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->set_damage(s, DS_DAMAGE_SIMPLIFIED) == DS_OK);
@@ -484,11 +537,14 @@ static void vol(const char *base, char **a) {
     VERIFIER(maintenant() - debut < 25 && !VU(DS_EVENT_FAILED));
   } while (e.phase != DS_PHASE_FLYING || !e.has_report || e.arming_blocks);
   printf("Prêt à armer en %.1f s\n", maintenant() - debut);
+  VERIFIER(api->get_game_state(s, 0, &g) == DS_OK && g.kind == DS_MODE_RACE && g.ready && !g.lap_running);
+  VERIFIER(g.next_gate == 0 && g.next_forward == 1 && g.place == DS_PLACE_INSIDE && g.worst_pass == UINT32_MAX);
   voies(1500, 1500, 1000, 1);
   for (debut = maintenant(); !e.armed; dormir(0.02)) {
     VERIFIER(maintenant() - debut < 3);
     api->sample(s, 0, 0.0, &e);
   }
+  VERIFIER(api->get_game_state(s, 0, &g) == DS_OK && !g.ready);
   /* Gaz réglés sur la vitesse verticale, puis penché vers l'avant à travers le portique. */
   for (debut = maintenant(); maintenant() - debut < 6 && !VU(DS_EVENT_GATE); dormir(0.01)) {
     VERIFIER(api->sample(s, 0, 0.016, &e) == DS_OK);
@@ -502,6 +558,19 @@ static void vol(const char *base, char **a) {
          e.battery_v, e.current_a);
   VERIFIER(VU(DS_EVENT_GATE));
   VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_ERROR_FAILED); /* armé */
+  /* Le portique est aussi la ligne : le temps part, s'arrête en pause, puis reprend. */
+  VERIFIER(JEU(DS_GAME_ARMED) && JEU(DS_GAME_TAKEOFF) && JEU(DS_GAME_GATE) && JEU(DS_GAME_LAP_START));
+  uint64_t temps[4];
+  for (int k = 0; k < 4; k++) {
+    if (k == 2) VERIFIER(api->set_paused(s, 1) == DS_OK);
+    dormir(0.1);
+    if (k == 3) dormir(0.2);
+    VERIFIER(api->get_game_state(s, 0.016, &g) == DS_OK && g.lap_running && !g.laps && !g.has_delta);
+    temps[k] = g.lap_ns;
+  }
+  VERIFIER(temps[1] > temps[0] + 50000000 && temps[3] == temps[2] && temps[2] >= temps[1]);
+  VERIFIER(g.unranked == (DS_UNRANKED_DAMAGE | DS_UNRANKED_WEATHER | DS_UNRANKED_DEVICE));
+  VERIFIER(api->set_paused(s, 0) == DS_OK);
   /* Piqué vers le sol : les hélices avant touchent. */
   for (debut = maintenant(); maintenant() - debut < 5 && !VU(DS_EVENT_DAMAGE); dormir(0.01))
     voies(1500, 2000, 1250, 1), evenements();
@@ -510,9 +579,11 @@ static void vol(const char *base, char **a) {
   VERIFIER(d.level == DS_DAMAGE_SIMPLIFIED && d.blade_count == 3 && manquant(&d) > 0);
   printf("Choc : %.2f pale en moins\n", manquant(&d));
   VERIFIER(api->repair(s, 0) == DS_ERROR_FAILED && api->set_damage(s, DS_DAMAGE_OFF) == DS_ERROR_FAILED);
-  VERIFIER(api->reset(s, 0) == DS_OK);
+  VERIFIER(api->game_command(s, DS_COMMAND_RESTART) == DS_OK);
   voies(1500, 1500, 1000, 0);
   dormir(1.0);
+  evenements();
+  VERIFIER(JEU(DS_GAME_RESPAWN) && api->get_game_state(s, 0, &g) == DS_OK && !g.lap_running);
   VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
   VERIFIER(!e.armed && e.position_m[0] < 0.2 && e.position_m[2] < 0.2);
   VERIFIER(api->get_damage(s, 0, &d) == DS_OK && manquant(&d) == 0);
@@ -573,7 +644,7 @@ int main(int argc, char **argv) {
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
   *(void **)&get = dlsym(lib, "ds_get_api");
-  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(8) && !get(0));
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(9) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
   char raisons[128];
@@ -592,6 +663,7 @@ int main(int argc, char **argv) {
   catalogue(toml, n, getenv("DRONE_BASE"));
   catalogue_abime(getenv("DRONE_BASE"));
   meteo(getenv("DRONE_BASE"));
+  modes(getenv("DRONE_BASE"));
   if (argc == 7) {
     vol(getenv("DRONE_BASE"), argv + 4);
     cycles(toml, n, argv + 4);

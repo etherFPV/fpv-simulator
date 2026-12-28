@@ -13,6 +13,8 @@ pub struct FcReport {
     pub seq: u64,
     pub armed: bool,
     pub angle_mode: bool,
+    /// Un mode d'assistance est actif, Angle compris.
+    pub assisted: bool,
     /// Ce qui empêche d'armer.
     pub blocks: ArmingBlocks,
     /// Écart à l'horizontale selon Betaflight, en radians.
@@ -22,6 +24,8 @@ pub struct FcReport {
 pub(crate) enum News {
     /// Réglages inadaptés, liste vide si tout est bon. Une fois par lancement de Betaflight.
     Settings(Vec<SettingProblem>),
+    /// `throttle_limit_percent` et `angle_limit`, à afficher avec un record. `None` : pas lu.
+    Limits([Option<String>; 2]),
     /// Betaflight calcule mais ne répond pas aux questions du jeu.
     Silent(String),
 }
@@ -113,6 +117,8 @@ fn watch(
                 Ok(problems) => {
                     (checked, attempts) = (Some(launch), 0);
                     on_news(News::Settings(problems));
+                    let limits = ["throttle_limit_percent", "angle_limit"];
+                    on_news(News::Limits(limits.map(|name| msp.setting(name).ok())));
                 }
                 Err(e) => count_failure(&mut attempts, &e.to_string(), &mut on_news),
             }
@@ -126,6 +132,7 @@ fn watch(
             seq: report.seq + 1,
             armed: status.armed(),
             angle_mode: status.active_modes.contains(&mode::ANGLE),
+            assisted: status.assisted(),
             blocks: status.blocks,
             estimated_tilt: attitude.tilt_deg().to_radians(),
         };

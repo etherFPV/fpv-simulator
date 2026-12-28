@@ -1,19 +1,23 @@
 //! Une session de vol : Betaflight, boucle à 1 kHz et publication vers l'affichage.
+use crate::game::{self, GameSetup, Referee};
 use crate::gates::GateWatch;
-use crate::journal::{Header, Recorder, Writer};
+use crate::journal::{GameInput, Header, Recorder, Writer};
 use crate::pose::{HISTORY, PoseSample, interpolate};
+use crate::records::{Limits, ProfileSetup, RecordNews, RecordView, Records, Tap};
+use crate::sim::ARMED_ABOVE_US;
 use crate::stats::{Meter, Stats};
 use crate::watch::{FcReport, News, Watcher};
-use crate::{DamageRefused, Phase, Sim, SimCommand, SimConfig, TickInput};
+use crate::{ARM_CHANNEL, DamageRefused, Phase, Sim, SimCommand, SimConfig, TickInput, TickOutput};
 use drone_bf_link::{
-    FlightController, GAME_PORT, Priority, Required, SettingProblem, SitlLink, SitlPaths,
-    SitlProcess, SitlState, raise_current_thread,
+    ArmingBlocks, FlightController, GAME_PORT, Priority, Required, SettingProblem, SitlLink,
+    SitlPaths, SitlProcess, SitlState, raise_current_thread,
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
 use drone_damage::{Change, Level, MAX_BLADES};
 use drone_power::BatteryAlert;
-use glam::DVec3;
+use drone_rules::{Device, Events, GameEvent, GameView, Pilot, Request};
+use glam::{DQuat, DVec3};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -45,6 +49,11 @@ pub struct RcView<'a> {
 pub trait RcSource: Send {
     /// Voies en µs, ordre AETR puis auxiliaires ; `None` : radio débranchée.
     fn channels(&mut self, view: &RcView) -> Option<[u16; 16]>;
+
+    /// Appareil d'où viennent ces voies. Un essai ou un clavier n'est jamais classé.
+    fn device(&self) -> Device {
+        Device::Other
+    }
 }
 
 impl<F: FnMut(&RcView) -> Option<[u16; 16]> + Send> RcSource for F {
@@ -60,6 +69,14 @@ pub struct SessionConfig {
     /// Portiques à surveiller.
     pub gates: Vec<Gate>,
     pub betaflight: SitlPaths,
+}
+
+/// Ce qui se choisit pour un vol, en plus du drone et du décor.
+#[derive(Clone, Default)]
+pub struct Start {
+    pub weather: Option<Arc<Weather>>,
+    /// Sans mode : ni règles, ni temps de jeu, ni événement de jeu.
+    pub game: Option<GameSetup>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +98,8 @@ pub enum EventKind {
         index: usize,
         crossing: Crossing,
     },
+    /// Règles du mode de jeu.
+    Game(GameEvent),
     /// Betaflight a enregistré ses réglages et redémarre.
     FlightControllerSaved,
     /// Betaflight s'est arrêté seul : `Session::relaunch` pour continuer.
@@ -121,6 +140,8 @@ pub struct Snapshot {
     pub blades: [[f64; MAX_BLADES]; 4],
     pub channels: Option<[u16; 16]>,
     pub fc: FcReport,
+    /// `None` sans mode de jeu.
+    pub game: Option<GameView>,
     /// Moment où cette mesure a été prise.
     at: Instant,
 }
@@ -154,6 +175,7 @@ pub struct Session {
     header: Header,
     /// Journaux dont l'écriture n'est peut-être pas finie.
     writers: Vec<Writer>,
+    records: Option<Records>,
     /// Météos demandées, par numéro croissant. Gardées ici tant qu'une pose peut les citer :
     /// la boucle ne libère donc jamais la dernière copie.
     weathers: Vec<(u32, Arc<Weather>)>,
@@ -163,27 +185,60 @@ pub struct Session {
 
 impl Session {
     pub fn start(config: SessionConfig, rc: Box<dyn RcSource>) -> std::io::Result<Self> {
-        Self::start_in(config, None, rc)
+        Self::start_in(config, Start::default(), rc)
     }
 
-    /// Rend la main tout de suite. Un échec du lancement arrive dans les événements.
+    /// Rend la main tout de suite. Un échec du lancement arrive dans les événements. Une course
+    /// sans parcours est refusée ici.
     pub fn start_in(
         config: SessionConfig,
-        weather: Option<Arc<Weather>>,
+        start: Start,
         rc: Box<dyn RcSource>,
     ) -> std::io::Result<Self> {
+        Self::start_with(config, start, None, rc)
+    }
+
+    /// `profile` : garde les tours du mode de jeu ; sans mode, il ne sert pas. Un profil
+    /// illisible n'empêche pas de voler : [`Self::poll_records`] le dit.
+    pub fn start_with(
+        config: SessionConfig,
+        Start { weather, game }: Start,
+        profile: Option<ProfileSetup>,
+        rc: Box<dyn RcSource>,
+    ) -> std::io::Result<Self> {
+        let (mut session, worker) = Self::prepare(config, Start { weather, game }, profile, rc)?;
+        let thread = std::thread::Builder::new()
+            .name("drone-sim".into())
+            .spawn(move || worker.run())?;
+        session.thread = Some(thread);
+        Ok(session)
+    }
+
+    /// Tout est branché, rien ne vole encore.
+    fn prepare(
+        config: SessionConfig,
+        Start { weather, game }: Start,
+        profile: Option<ProfileSetup>,
+        rc: Box<dyn RcSource>,
+    ) -> std::io::Result<(Self, Worker)> {
         let shared = Arc::new(Shared::default());
         let stats = Arc::new(Meter::new());
         let slow_events = Arc::new(Mutex::new(Vec::new()));
         let (commands, command_rx) = rtrb::RingBuffer::new(32);
         let (event_tx, loop_events) = rtrb::RingBuffer::new(1024);
         let header = Header::new(&config.sim, config.world_id);
+        let keep = profile.zip(game.as_ref().map(|g| g.mode.rules_blake3()));
+        let keep = keep.map(|(p, rules)| Records::spawn(p, &config.sim, config.world_id, rules));
+        let (records, tap) = keep.transpose()?.unzip();
         let mut sim = Sim::new(config.sim);
         sim.impose_weather(weather.clone());
+        let referee = game.map(|g| Referee::new(Arc::new(g), &sim, 0));
+        let referee = referee.transpose();
+        let referee = referee.map_err(|e| std::io::Error::other(e.to_string()))?;
         let first = Snapshot {
             phase: Phase::Starting,
             time_s: 0.0,
-            poses: [pose(&sim, 1); HISTORY],
+            poses: [pose(&sim, 1, 0); HISTORY],
             battery_v: sim.state().battery.vb,
             current_a: 0.0,
             used_mah: 0.0,
@@ -194,6 +249,7 @@ impl Session {
             blades: [[0.0; MAX_BLADES]; 4],
             channels: None,
             fc: FcReport::default(),
+            game: referee.as_ref().map(Referee::view),
             at: Instant::now(),
         };
         let (publish, snapshot) = triple_buffer(&first);
@@ -213,23 +269,26 @@ impl Session {
             gates: GateWatch::new(config.gates),
             recorder: None,
             weather: 1,
+            referee,
+            tap,
+            limits: records.as_ref().map(Records::limits),
+            old_report: 0,
         };
-        let thread = std::thread::Builder::new()
-            .name("drone-sim".into())
-            .spawn(move || worker.run())?;
-        Ok(Self {
+        let session = Self {
             shared,
             stats,
             commands,
             events: slow_events,
             loop_events,
             snapshot,
-            thread: Some(thread),
+            thread: None,
             header,
             writers: Vec::new(),
+            records,
             weathers: weather.map(|w| (1, w)).into_iter().collect(),
             asked: 1,
-        })
+        };
+        Ok((session, worker))
     }
 
     pub fn snapshot(&mut self) -> &Snapshot {
@@ -260,6 +319,23 @@ impl Session {
         all.extend(std::iter::from_fn(|| self.loop_events.pop().ok()));
         all.sort_by_key(|e| e.step);
         all
+    }
+
+    /// Records à battre pour le tour en cours. `None` : session sans profil.
+    pub fn records(&self) -> Option<RecordView> {
+        self.records.as_ref().map(Records::view)
+    }
+
+    /// Records battus et notes du profil, depuis le dernier appel.
+    pub fn poll_records(&mut self) -> Vec<RecordNews> {
+        self.records.as_ref().map_or(vec![], Records::poll)
+    }
+
+    /// Position et attitude du fantôme à l'instant de `p`, calé sur le passage de la ligne.
+    /// `None` : ni tour en cours, ni record avec fantôme, ou record plus court que ce temps.
+    pub fn ghost(&mut self, p: &PoseSample) -> Option<(DVec3, DQuat)> {
+        let start_ns = self.snapshot.read().game?.lap_start_ns?;
+        self.records.as_ref()?.ghost(p, start_ns)
     }
 
     pub fn stats(&self) -> Stats {
@@ -371,6 +447,10 @@ impl Drop for Session {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        // La boucle est finie : le profil écrit les derniers tours et s'arrête.
+        if let Some(r) = &mut self.records {
+            r.finish();
+        }
         // Les journaux en dernier. Une erreur de disque n'empêche pas de fermer le jeu.
         for w in self.writers.drain(..) {
             let _ = w.finish();
@@ -378,12 +458,33 @@ impl Drop for Session {
     }
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+/// Une nouvelle de Betaflight, reçue par le thread qui l'interroge.
+fn hear(news: News, shared: &Shared, slow: &Mutex<Vec<Event>>, records: Option<&Limits>) {
+    let kind = match news {
+        News::Settings(problems) => {
+            shared.flight_forbidden.store(!problems.is_empty(), Relaxed);
+            if problems.is_empty() {
+                return;
+            }
+            EventKind::Settings(problems)
+        }
+        News::Limits(limits) => {
+            if let Some(r) = records {
+                r.set(limits);
+            }
+            return;
+        }
+        News::Silent(why) => EventKind::FlightControllerSilent(why),
+    };
+    lock(slow).push(Event { step: 0, kind });
+}
+
+pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `weather` : numéro de la dernière météo suivie.
-fn pose(sim: &Sim, weather: u32) -> PoseSample {
+/// `weather` : numéro de la dernière météo suivie. `game_ns` : temps de jeu.
+fn pose(sim: &Sim, weather: u32, game_ns: u64) -> PoseSample {
     let s = sim.state();
     PoseSample {
         step: sim.steps(),
@@ -392,6 +493,7 @@ fn pose(sim: &Sim, weather: u32) -> PoseSample {
         velocity: s.velocity,
         omega: s.omega,
         weather: (sim.weather().map_or(0, |_| weather), sim.weather_steps()),
+        game_ns,
     }
 }
 
@@ -403,13 +505,31 @@ fn level(p: Priority) -> u32 {
     }
 }
 
-/// Moment du pas suivant, quand celui prévu à `due` commence à `start`. `true` : trop de
-/// retard, la simulation ralentit au lieu de rattraper.
-fn following(due: Instant, start: Instant) -> (Instant, bool) {
+/// Moment du pas suivant, quand celui prévu à `due` commence à `start`, et retard abandonné en
+/// ns : au-delà de `MAX_LAG`, la simulation ralentit au lieu de rattraper.
+fn following(due: Instant, start: Instant) -> (Instant, u64) {
     if start - due > MAX_LAG {
-        (start + STEP, true)
+        (start + STEP, (start - due).as_nanos() as u64)
     } else {
-        (due + STEP, false)
+        (due + STEP, 0)
+    }
+}
+
+/// Ce que les règles savent du pilote. `old` : dernier rapport d'avant la relance de Betaflight ;
+/// jusqu'au suivant, rien n'est sûr et l'armement est bloqué.
+fn pilot(channels: Option<[u16; 16]>, device: Device, fc: &FcReport, old: u64) -> Pilot {
+    let known = fc.seq > old;
+    let blocks = if known {
+        fc.blocks
+    } else {
+        ArmingBlocks::BOOT_GRACE_TIME
+    };
+    Pilot {
+        armed: known && fc.armed,
+        assisted: known && fc.assisted,
+        switch_up: channels.is_some_and(|c| c[ARM_CHANNEL] > ARMED_ABOVE_US),
+        device,
+        blocks: blocks.0,
     }
 }
 
@@ -433,6 +553,12 @@ struct Worker {
     recorder: Option<Recorder>,
     /// Numéro de la dernière météo suivie.
     weather: u32,
+    referee: Option<Referee>,
+    /// Vers le profil. `None` : aucun record gardé.
+    tap: Option<Tap>,
+    limits: Option<Limits>,
+    /// Dernier rapport d'avant la relance de Betaflight : il ne vaut plus rien.
+    old_report: u64,
 }
 
 impl Worker {
@@ -467,18 +593,9 @@ impl Worker {
             yaw_motors_reversed: self.sim.params().bf_required.yaw_motors_reversed,
         };
         let (forbid, slow) = (self.shared.clone(), self.slow_events.clone());
+        let to_records = self.limits.take();
         let (watcher, mut fc) = Watcher::spawn(GAME_PORT, required, move |news| {
-            let kind = match news {
-                News::Settings(problems) => {
-                    forbid.flight_forbidden.store(!problems.is_empty(), Relaxed);
-                    if problems.is_empty() {
-                        return;
-                    }
-                    EventKind::Settings(problems)
-                }
-                News::Silent(why) => EventKind::FlightControllerSilent(why),
-            };
-            lock(&slow).push(Event { step: 0, kind });
+            hear(news, &forbid, &slow, to_records.as_ref());
         })
         .map_err(|e| format!("Surveillance de Betaflight : {e}"))?;
         // Après Watcher et Betaflight : seul ce thread garde la priorité obtenue ici.
@@ -502,9 +619,9 @@ impl Worker {
             }
             let start = Instant::now();
             let wake = start - next;
-            let slowed;
-            (next, slowed) = following(next, start);
-            if slowed {
+            let late_ns;
+            (next, late_ns) = following(next, start);
+            if late_ns > 0 {
                 self.stats.slowed();
             }
 
@@ -540,6 +657,7 @@ impl Worker {
                 }
                 link.on_restart();
                 watcher.relaunched();
+                self.old_report = fc.read().seq;
                 self.obey(SimCommand::Restarted);
                 self.shared.priorities[1].store(level(sitl.priority()), Relaxed);
                 next = Instant::now() + STEP;
@@ -565,8 +683,14 @@ impl Worker {
                 rc: channels,
                 estimated_tilt: fresh.then_some(report.estimated_tilt),
             };
+            let pilot = pilot(channels, self.rc.device(), &report, self.old_report);
             if let Some(r) = &mut self.recorder {
-                r.tick(&mut self.sim, &input);
+                let game = self.referee.as_ref().map(|referee| GameInput {
+                    referee,
+                    pilot,
+                    late_ns,
+                });
+                r.tick_in_game(&mut self.sim, &input, game);
                 if !r.is_healthy() {
                     self.recorder = None; // `poll_events` dira pourquoi
                 }
@@ -610,6 +734,7 @@ impl Worker {
                     self.emit(EventKind::Damage(c));
                 }
             }
+            self.judge(&out, &pilot, late_ns);
             self.publish(channels, report);
 
             let total = link.stats().motors_received;
@@ -638,7 +763,29 @@ impl Worker {
         if let Some(why) = self.sim.refusal(&c) {
             self.emit(EventKind::Refused(why));
         }
-        self.sim.apply(c);
+        let mut events = Events::new();
+        game::apply(&mut self.sim, self.referee.as_mut(), c, &mut events);
+        self.tell(events);
+    }
+
+    fn tell(&mut self, events: Events) {
+        for e in events {
+            self.emit(EventKind::Game(e));
+        }
+    }
+
+    /// Les règles jugent le pas qui vient d'être calculé.
+    fn judge(&mut self, out: &TickOutput, pilot: &Pilot, late_ns: u64) {
+        let Some(r) = &mut self.referee else { return };
+        let mut events = Events::new();
+        let request = r.step(&self.sim, out, pilot, late_ns, &mut events);
+        if let Some(t) = &mut self.tap {
+            t.step(&self.sim, r, pilot, &events);
+        }
+        self.tell(events);
+        if request == Some(Request::Respawn) {
+            self.obey(SimCommand::Reset);
+        }
     }
 
     fn change_weather(&mut self, number: u32, w: Option<Arc<Weather>>) {
@@ -679,7 +826,11 @@ impl Worker {
         let s = sim.state();
         let capacity = &sim.params().battery;
         v.poses.rotate_left(1);
-        v.poses[HISTORY - 1] = pose(sim, self.weather);
+        v.poses[HISTORY - 1] = pose(
+            sim,
+            self.weather,
+            self.referee.as_ref().map_or(0, Referee::ns),
+        );
         v.phase = sim.phase();
         v.time_s = sim.time_s();
         v.battery_v = s.battery.vb;
@@ -693,6 +844,7 @@ impl Worker {
         }
         v.channels = channels;
         v.fc = fc;
+        v.game = self.referee.as_ref().map(Referee::view);
         v.at = Instant::now();
         let alert = s.battery.alert(sim.params());
         if alert != v.alert {
@@ -706,6 +858,9 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::tests::{drone, setup, still_sim};
+    use crate::records::tests::{PILOT, carry, folder};
+    use drone_profile::Labels;
 
     /// 3 ms de retard se rattrapent ; 50 ms ne lancent pas une rafale de pas.
     #[test]
@@ -717,18 +872,47 @@ mod tests {
             let (mut due, mut steps, mut slowed) = (zero, 0, 0);
             while due <= zero + late {
                 let (next, slow) = following(due, zero + late);
-                (due, steps, slowed) = (next, steps + 1, slowed + u32::from(slow));
+                (due, steps, slowed) = (next, steps + 1, slowed + slow);
             }
             (steps, slowed)
         };
         assert_eq!(burst(ms(3)), (4, 0));
-        assert_eq!(burst(ms(50)), (1, 1));
+        // Tout le retard compte pour le classement du tour.
+        assert_eq!(burst(ms(50)), (1, 50_000_000));
+    }
+
+    /// Le dernier rapport d'avant une relance dit « armé », et ne vaut plus rien.
+    #[test]
+    fn a_report_from_before_the_relaunch_is_ignored() {
+        let report = |seq| FcReport {
+            seq,
+            armed: true,
+            assisted: true,
+            ..FcReport::default()
+        };
+        let mut channels = [1000; 16];
+        channels[ARM_CHANNEL] = 2000;
+        let seen = |seq| pilot(Some(channels), Device::Radio, &report(seq), 7);
+        let old = Pilot {
+            armed: false,
+            assisted: false,
+            switch_up: true,
+            device: Device::Radio,
+            blocks: ArmingBlocks::BOOT_GRACE_TIME.0,
+        };
+        assert_eq!(seen(7), old);
+        let new = Pilot {
+            armed: true,
+            assisted: true,
+            blocks: 0,
+            ..old
+        };
+        assert_eq!(seen(8), new);
     }
 
     /// Le vent lu à une pose, à la place d'une hélice, est au bit près celui du pas suivant.
     #[test]
     fn the_shown_wind_is_the_felt_wind() {
-        use glam::DQuat;
         let toml =
             include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
         let gusty = include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml");
@@ -757,7 +941,7 @@ mod tests {
         start.velocity = DVec3::X * 15.0;
         sim.set_state(start);
         for _ in 0..1_000 {
-            let shown = pose(&sim, 4);
+            let shown = pose(&sim, 4, 0);
             assert_eq!(shown.weather.0, 4);
             sim.advance(&crate::TickInput {
                 motors: Some([0.0; 4]),
@@ -768,5 +952,101 @@ mod tests {
             let read = weather.wind(shown.weather.1, shown.position + shown.attitude * r);
             assert_eq!(read, sim.wind()[2]);
         }
+    }
+
+    /// Une session sans Betaflight : les pas sont faits à la main.
+    #[test]
+    fn the_flight_feeds_the_records_and_closing_waits_for_them() {
+        let root = folder("session");
+        let sim = still_sim(&drone(), Environment::default(), DVec3::ZERO);
+        let config = || SessionConfig {
+            sim: sim.config().clone(),
+            world_id: [1; 32],
+            gates: vec![],
+            betaflight: SitlPaths {
+                elf: "absent".into(),
+                settings: String::new(),
+                workdir: root.join("betaflight"),
+            },
+        };
+        let start = || Start {
+            weather: None,
+            game: Some(setup()),
+        };
+        let profile = ProfileSetup {
+            root: root.clone(),
+            id: "essai".into(),
+            labels: Labels::default(),
+        };
+        let rc = |_: &RcView| None;
+        let (session, _) = Session::prepare(config(), start(), None, Box::new(rc)).unwrap();
+        assert!(session.records().is_none());
+
+        let made = Session::prepare(config(), start(), Some(profile.clone()), Box::new(rc));
+        let (mut session, mut worker) = made.unwrap();
+        let limits = [Some("80".into()), Some("45".into())];
+        let to_records = worker.limits.take();
+        hear(
+            News::Limits(limits.clone()),
+            &worker.shared,
+            &worker.slow_events,
+            to_records.as_ref(),
+        );
+        drop(to_records);
+        let fly = |worker: &mut Worker, from: u32, to: u32| {
+            for k in from..to {
+                carry(&mut worker.sim, k, 2.0);
+                let out = worker.sim.advance(&TickInput {
+                    motors: Some([0.0; 4]),
+                    rc: Some([1000; 16]),
+                    estimated_tilt: None,
+                });
+                worker.judge(&out, &PILOT, 0);
+                worker.publish(None, FcReport::default());
+            }
+        };
+        fly(&mut worker, 1, 2_500);
+        let end = Instant::now() + Duration::from_secs(3);
+        while session.records().unwrap().ghost.is_none() {
+            assert!(Instant::now() < end, "aucun record");
+            sleep(Duration::from_millis(2));
+        }
+        let now = session.snapshot().poses[HISTORY - 1];
+        assert!(session.ghost(&now).is_some());
+        let beaten = |n: &RecordNews| matches!(n, RecordNews::Beaten { .. });
+        assert_eq!(
+            session.poll_records().iter().filter(|n| beaten(n)).count(),
+            1
+        );
+        let lap = session.records().unwrap().lap.unwrap();
+        assert_eq!(
+            [&lap.labels.throttle_limit, &lap.labels.angle_limit],
+            limits.each_ref()
+        );
+
+        // Trois tours à la suite, écrits seulement pendant la fermeture.
+        let lock = std::fs::File::options()
+            .append(true)
+            .open(root.join("profiles/essai/.ghosts.lock"))
+            .unwrap();
+        lock.lock().unwrap();
+        fly(&mut worker, 2_500, 6_500);
+        drop(worker);
+        let free = std::thread::spawn(move || {
+            sleep(Duration::from_millis(200));
+            drop(lock);
+        });
+        let sheets = std::fs::read_dir(root.join("profiles/essai/records")).unwrap();
+        let sheet = sheets.map(|e| e.unwrap().path()).find(|p| p.is_dir());
+        let revisions = || {
+            std::fs::read_dir(sheet.as_ref().unwrap().join("rev"))
+                .unwrap()
+                .count()
+        };
+        let before = revisions();
+        drop(session);
+        assert!(revisions() > before, "fermée avant la dernière écriture");
+        free.join().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -1,0 +1,449 @@
+use crate::race::Race;
+use crate::{Kind, Mode, Place, Zone};
+use arrayvec::ArrayVec;
+use drone_course::Course;
+use glam::DVec3;
+use std::fmt;
+use std::ops::BitOrAssign;
+use std::sync::Arc;
+
+pub(crate) const STEP_NS: u64 = 1_000_000;
+/// Choc : vitesse perdue en un pas, rebond compris [Supposé].
+const CRASH_MPS: f64 = 2.0;
+/// Un choc étalé sur plusieurs pas compte une fois.
+const CRASH_PAUSE_STEPS: u32 = 100;
+/// Décollage : tant de pas sans contact.
+const AIRBORNE_STEPS: u32 = 100;
+const STILL_MPS: f64 = 0.1;
+const STILL_STEPS: u32 = 500;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Device {
+    /// Clavier, essai ou mélange d'appareils : jamais classé.
+    #[default]
+    Other,
+    Radio,
+    Gamepad,
+}
+
+impl Device {
+    pub(crate) fn with(self, other: Self) -> Self {
+        if self == other { self } else { Self::Other }
+    }
+}
+
+/// Ce que la boucle a reçu du pilote et de Betaflight, tel qu'écrit au journal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pilot {
+    pub armed: bool,
+    /// Un mode d'assistance est actif.
+    pub assisted: bool,
+    pub switch_up: bool,
+    pub device: Device,
+    /// Ce qui empêche d'armer, en bits de Betaflight.
+    pub blocks: u32,
+}
+
+/// Un pas de 1 ms, une fois calculé.
+#[derive(Clone, Copy, Debug)]
+pub struct Tick<'a> {
+    /// Faux en pause, gelé ou en réapparition : le temps de jeu ne passe pas.
+    pub flying: bool,
+    pub position: DVec3,
+    pub velocity: DVec3,
+    /// Somme des impulsions de contact du pas, N·s.
+    pub impulse: f64,
+    pub pilot: &'a Pilot,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Body {
+    pub mass_kg: f64,
+    /// Point le plus éloigné du centre de gravité.
+    pub radius_m: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flight {
+    /// Aucun mode d'assistance vu actif.
+    Acro,
+    Assisted,
+}
+
+/// Pourquoi un temps n'est pas classé. Vide : classé.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reasons(pub u32);
+
+impl Reasons {
+    pub const SLOWED: Self = Self(1);
+    pub const FROZEN: Self = Self(1 << 1);
+    pub const DAMAGE: Self = Self(1 << 2);
+    pub const WEATHER: Self = Self(1 << 3);
+    pub const WORLD: Self = Self(1 << 4);
+    pub const DEVICE: Self = Self(1 << 5);
+    pub const MODE: Self = Self(1 << 6);
+    /// Fiche de drone qui n'est pas livrée avec le jeu.
+    pub const PHYSICS: Self = Self(1 << 7);
+
+    pub fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// À montrer au pilote.
+    pub fn texts(self) -> impl Iterator<Item = &'static str> {
+        const TEXTS: [&str; 8] = [
+            "simulation ralentie",
+            "simulation gelée",
+            "dégâts activés",
+            "météo autre que calme",
+            "autre monde que la Terre",
+            "ni radio, ni manette, ou changement d'appareil",
+            "mode non classé",
+            "drone modifié ou non livré avec le jeu",
+        ];
+        let set = move |bit: &usize| self.0 & (1 << bit) != 0;
+        (0..TEXTS.len()).filter(set).map(|bit| TEXTS[bit])
+    }
+}
+
+impl BitOrAssign for Reasons {
+    fn bitor_assign(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+}
+
+/// Un tour, ou trois tours qui se suivent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timed {
+    pub ns: u64,
+    pub flight: Flight,
+    pub device: Device,
+    pub unranked: Reasons,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GameEvent {
+    Armed,
+    /// Interrupteur levé, mais Betaflight refuse. Une fois par essai.
+    ArmBlocked(u32),
+    Disarmed,
+    Takeoff,
+    Crash {
+        speed_mps: f64,
+    },
+    /// Drone remis au départ : tour et série annulés.
+    Respawn,
+    LapStart {
+        /// Temps de jeu.
+        at_ns: u64,
+    },
+    /// Passage attendu franchi, désigné par son rang.
+    Gate {
+        pass: u32,
+        /// Depuis la ligne ; 0 au départ du premier tour.
+        lap_ns: u64,
+        /// Entre le bord de l'ouverture et le drone. `None` : drapeau ou haie.
+        margin_m: Option<f64>,
+    },
+    /// Passé à côté : ce passage reste attendu.
+    GateMissed {
+        pass: u32,
+        left_m: f64,
+        up_m: f64,
+    },
+    Lap {
+        /// Depuis la dernière réapparition.
+        number: u32,
+        lap: Timed,
+        /// Les trois derniers tours ensemble, avec les défauts de chacun.
+        three: Option<Timed>,
+    },
+    /// Sorti de la carte : tour et série annulés.
+    LeftMap,
+}
+
+pub type Events = ArrayVec<GameEvent, 16>;
+
+/// Ce que les règles demandent à la simulation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    Respawn,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GameError {
+    /// Course sur une carte sans passage.
+    NoCourse,
+    /// Un seul passage : osciller dans son plan donnerait des tours de 2 ms.
+    OnePass,
+}
+
+impl fmt::Display for GameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoCourse => {
+                "Cette carte n'a pas de parcours : choisir une autre carte ou le vol libre"
+            }
+            Self::OnePass => {
+                "Cette carte a un seul passage, trop peu pour un tour : choisir une autre carte ou le vol libre"
+            }
+        })
+    }
+}
+
+impl std::error::Error for GameError {}
+
+/// État à afficher.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GameView {
+    pub kind: Kind,
+    /// L'interrupteur peut être levé : Betaflight armera.
+    pub ready: bool,
+    pub place: Place,
+    /// Temps de jeu au départ du tour en cours.
+    pub lap_start_ns: Option<u64>,
+    /// Tours finis depuis la dernière réapparition.
+    pub laps: u32,
+    /// Rang du portique attendu, et sens.
+    pub next: Option<(u32, bool)>,
+    /// Pour le tour en cours, ou pour le prochain.
+    pub unranked: Reasons,
+    pub assisted: bool,
+    pub crashes: u32,
+    /// Armé, depuis le premier décollage.
+    pub flight_ns: u64,
+    pub max_speed_mps: f64,
+}
+
+/// Tout ce qu'une réapparition efface.
+#[derive(Clone, Copy, Default)]
+struct Run {
+    last: Option<DVec3>,
+    pilot: Pilot,
+    /// Refus d'armer déjà annoncé.
+    told: bool,
+    /// Pas de suite sans contact, puis immobile et désarmé.
+    free_steps: u32,
+    still_steps: u32,
+    airborne: bool,
+    /// Pas restants avant qu'un choc compte de nouveau.
+    crash_pause: u32,
+    crashes: u32,
+    /// Une réapparition a un sens : le drone a volé, ou, en vol libre, a heurté ou est sorti.
+    may_respawn: bool,
+    asked: bool,
+    place: Place,
+    flight_ns: u64,
+    max_speed: f64,
+}
+
+pub struct Game {
+    mode: Arc<Mode>,
+    race: Option<Race>,
+    zone: Option<Zone>,
+    mass_kg: f64,
+    /// Raisons tirées des conditions du vol.
+    conditions: Reasons,
+    /// Temps de jeu : ne recule jamais, même après une réapparition.
+    ns: u64,
+    flying: bool,
+    run: Run,
+}
+
+impl Game {
+    /// `ns` : temps de jeu au départ, 0 sauf pour un rejeu. `zone` : `None` sur un sol sans fin.
+    pub fn new(
+        mode: Arc<Mode>,
+        course: Arc<Course>,
+        zone: Option<Zone>,
+        body: Body,
+        ns: u64,
+    ) -> Result<Self, GameError> {
+        mode.accepts(course.passes.len())?;
+        let race = match mode.kind {
+            Kind::Race => Some(Race::new(course, body.radius_m)),
+            Kind::Free => None,
+        };
+        Ok(Self {
+            mode,
+            race,
+            zone,
+            mass_kg: body.mass_kg,
+            conditions: Reasons::default(),
+            ns,
+            flying: false,
+            run: Run::default(),
+        })
+    }
+
+    /// Temps de jeu : pas calculés en vol. Pause et gel n'y ajoutent rien.
+    pub fn ns(&self) -> u64 {
+        self.ns
+    }
+
+    /// Aucun pas en vol depuis la dernière réapparition.
+    pub fn is_fresh(&self) -> bool {
+        self.run.last.is_none()
+    }
+
+    /// Après chaque pas. Les événements s'ajoutent à `out`, à vider entre deux pas.
+    pub fn step(&mut self, tick: &Tick, out: &mut Events) -> Option<Request> {
+        self.flying = tick.flying;
+        if !tick.flying {
+            return None;
+        }
+        let start_ns = self.ns;
+        self.ns += STEP_NS;
+        self.pilot(tick.pilot, out);
+        self.contacts(tick, out);
+        let from = self.run.last.replace(tick.position);
+        let place = |z: &Zone| z.place(tick.position.x, tick.position.y);
+        let place = self.zone.as_ref().map_or(Place::Inside, place);
+        let left = place == Place::Outside && self.run.place != Place::Outside;
+        self.run.place = place;
+        if left {
+            out.push(GameEvent::LeftMap);
+        }
+        if let Some(race) = &mut self.race {
+            if place == Place::Outside {
+                race.cancel();
+            } else if let Some(from) = from {
+                race.step(from, tick.position, start_ns, tick.pilot, out);
+            }
+            for e in out.iter_mut() {
+                if let GameEvent::Lap { lap, three, .. } = e {
+                    for t in [Some(lap), three.as_mut()].into_iter().flatten() {
+                        t.unranked |= self.conditions;
+                    }
+                }
+            }
+        }
+        self.request(tick)
+    }
+
+    fn pilot(&mut self, pilot: &Pilot, out: &mut Events) {
+        let run = &mut self.run;
+        if pilot.armed && !run.pilot.armed {
+            out.push(GameEvent::Armed);
+            run.may_respawn = self.race.is_some();
+        }
+        if !pilot.armed && run.pilot.armed {
+            out.push(GameEvent::Disarmed);
+        }
+        run.told &= pilot.switch_up;
+        if pilot.switch_up && !pilot.armed && pilot.blocks != 0 && !run.told {
+            run.told = true;
+            out.push(GameEvent::ArmBlocked(pilot.blocks));
+        }
+        run.pilot = *pilot;
+    }
+
+    fn contacts(&mut self, tick: &Tick, out: &mut Events) {
+        let run = &mut self.run;
+        let speed = tick.velocity.length();
+        run.free_steps = if tick.impulse > 0.0 {
+            0
+        } else {
+            run.free_steps.saturating_add(1)
+        };
+        if !run.airborne && tick.pilot.armed && run.free_steps >= AIRBORNE_STEPS {
+            run.airborne = true;
+            out.push(GameEvent::Takeoff);
+        }
+        run.airborne &= tick.pilot.armed;
+        let still = !tick.pilot.armed && speed < STILL_MPS;
+        run.still_steps = if still {
+            run.still_steps.saturating_add(1)
+        } else {
+            0
+        };
+        run.crash_pause = run.crash_pause.saturating_sub(1);
+        let speed_mps = tick.impulse / self.mass_kg;
+        if speed_mps > CRASH_MPS {
+            if run.crash_pause == 0 {
+                run.crashes += 1;
+                run.may_respawn = true;
+                out.push(GameEvent::Crash { speed_mps });
+            }
+            run.crash_pause = CRASH_PAUSE_STEPS;
+        }
+        if tick.pilot.armed && (run.airborne || run.flight_ns > 0) {
+            run.flight_ns += STEP_NS;
+            run.max_speed = run.max_speed.max(speed);
+        }
+    }
+
+    /// Interrupteur baissé et drone arrêté, ou tombé hors de la carte, où il ne s'arrête jamais.
+    fn request(&mut self, tick: &Tick) -> Option<Request> {
+        let run = &mut self.run;
+        let outside = run.place == Place::Outside;
+        let low = !tick.pilot.armed && !tick.pilot.switch_up;
+        let ended = run.still_steps >= STILL_STEPS && run.may_respawn || outside;
+        if run.asked || !low || !ended {
+            return None;
+        }
+        run.asked = true;
+        Some(Request::Respawn)
+    }
+
+    /// Le drone est revenu au départ : oublie sa position, annule le tour et la série.
+    pub fn respawned(&mut self, out: &mut Events) {
+        self.run = Run::default();
+        self.flying = false;
+        if let Some(race) = &mut self.race {
+            race.restart();
+        }
+        out.push(GameEvent::Respawn);
+    }
+
+    /// Conditions du vol, au départ ou changées : le tour en cours est annulé.
+    pub fn conditions(&mut self, mut unranked: Reasons) {
+        if !self.mode.ranked {
+            unranked |= Reasons::MODE;
+        }
+        self.conditions = unranked;
+        if let Some(race) = &mut self.race {
+            race.cancel();
+        }
+    }
+
+    /// Retard que la simulation ne rattrapera pas.
+    pub fn lost(&mut self, late_ns: u64) {
+        if let Some(race) = &mut self.race {
+            race.lost(late_ns);
+        }
+    }
+
+    /// Betaflight muet en vol : tout a été figé.
+    pub fn frozen(&mut self) {
+        if let Some(race) = &mut self.race {
+            race.frozen();
+        }
+    }
+
+    pub fn view(&self) -> GameView {
+        let (race, run) = (self.race.as_ref(), &self.run);
+        let lap = race.and_then(Race::lap);
+        let mut unranked = self.conditions;
+        match lap {
+            Some((_, reasons)) => unranked |= reasons,
+            None if run.pilot.device == Device::Other => unranked |= Reasons::DEVICE,
+            None => {}
+        }
+        let p = &run.pilot;
+        GameView {
+            kind: self.mode.kind,
+            // Avant le premier pas en vol, l'état du pilote n'est pas connu.
+            ready: self.flying && run.last.is_some() && !p.armed && !p.switch_up && p.blocks == 0,
+            place: run.place,
+            lap_start_ns: lap.map(|(start, _)| start),
+            laps: race.map_or(0, Race::laps),
+            next: race.map(|r| r.next()).map(|(gate, f)| (gate as u32, f)),
+            unranked,
+            assisted: p.assisted,
+            crashes: run.crashes,
+            flight_ns: run.flight_ns,
+            max_speed_mps: run.max_speed,
+        }
+    }
+}

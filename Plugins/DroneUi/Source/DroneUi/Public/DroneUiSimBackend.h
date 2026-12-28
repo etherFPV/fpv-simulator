@@ -8,7 +8,7 @@ class APlayerController;
 class SWidget;
 
 /** Le vrai simulateur, vu par les menus. */
-class FDroneUiSimBackend : public IDroneUiBackend
+class DRONEUI_API FDroneUiSimBackend : public IDroneUiBackend
 {
 public:
 	/** `Sim` vit aussi longtemps que la partie. */
@@ -28,7 +28,7 @@ public:
 	virtual const TArray<FDroneUiMap>& Maps() const override { return SimMaps; }
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return SimDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return SimWeathers; }
-	virtual bool HasTimeTrial() const override { return false; }
+	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiChoice& Choice) override;
 	virtual void EndFlight() override;
@@ -46,6 +46,7 @@ private:
 	TArray<FDroneUiDrone> SimDrones;
 	TArray<FDroneUiWeather> SimWeathers;
 	bool bBetaflight = false;
+	bool bTimeTrial = false;
 	EOwner Owner = EOwner::Menu;
 	/** À qui les touches ont été données la dernière fois. */
 	TOptional<EOwner> Given;

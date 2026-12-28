@@ -1,0 +1,17 @@
+# Session libre : le chronomètre part au premier passage de la ligne.
+schema = 1
+id = "contre-la-montre"
+kind = "race"
+ranked = true
+
+[setup]
+world = "any"
+map = "any"
+drone = "any"
+weather = "any"   # une météo autre que calme n'est pas classée
+flight_mode = "any"
+
+[course]
+laps = 0
+records = ["best_lap", "best_3_laps"]
+ghost = "best_lap"

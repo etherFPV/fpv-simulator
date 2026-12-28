@@ -1,7 +1,7 @@
 //! Voies du drone : la première radio trouvée, ou celles données par l'appelant.
 use crate::types::{DS_INPUT_CALLER, DS_INPUT_NONE, DS_INPUT_RADIO};
 use drone_radio::{Calibration, DeviceInfo, RadioThread, default_calibration, list_devices};
-use drone_runtime::{RcSource, RcView};
+use drone_runtime::{Device, RcSource, RcView};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -88,6 +88,7 @@ impl Input {
         Box::new(Reader {
             shared: self.shared.clone(),
             last: None,
+            device: Device::Other,
         })
     }
 }
@@ -105,12 +106,26 @@ impl Drop for Input {
 struct Reader {
     shared: Arc<Shared>,
     last: Option<[u16; 16]>,
+    /// D'où viennent les dernières voies.
+    device: Device,
+}
+
+/// `gamepad` : `None` sans appareil.
+fn kind(gamepad: Option<bool>) -> Device {
+    match gamepad {
+        Some(true) => Device::Gamepad,
+        Some(false) => Device::Radio,
+        None => Device::Other,
+    }
 }
 
 impl RcSource for Reader {
     fn channels(&mut self, _: &RcView) -> Option<[u16; 16]> {
         let s = &self.shared;
         let source = s.source.load(Relaxed);
+        if source != DS_INPUT_RADIO {
+            self.device = Device::Other;
+        }
         if source == DS_INPUT_NONE {
             return None;
         }
@@ -121,9 +136,14 @@ impl RcSource for Reader {
         }
         // Verrou tenu un instant par l'affichage : garder les voies du pas précédent.
         if let Ok(radio) = s.radio.try_lock() {
+            self.device = kind(radio.as_ref().map(|r| r.gamepad));
             self.last = radio.as_ref().and_then(|r| r.thread.status().channels);
         }
         self.last
+    }
+
+    fn device(&self) -> Device {
+        self.device
     }
 }
 
@@ -186,6 +206,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_gamepad_is_not_a_radio() {
+        let seen = [Some(true), Some(false), None].map(kind);
+        assert_eq!(seen, [Device::Gamepad, Device::Radio, Device::Other]);
+    }
+
+    #[test]
     fn caller_channels_arrive_in_order_and_can_be_cut() {
         let mut input = Input::new(None);
         let shared = input.shared.clone();
@@ -193,6 +219,7 @@ mod tests {
             let mut r = Reader {
                 shared: shared.clone(),
                 last: None,
+                device: Device::Radio,
             };
             let state = drone_core::State::new(
                 &drone_params::DroneParams::from_toml(include_str!(
@@ -202,13 +229,16 @@ mod tests {
                 glam::DVec3::ZERO,
                 glam::DQuat::IDENTITY,
             );
-            r.channels(&RcView {
+            let channels = r.channels(&RcView {
                 step: 0,
                 time_s: 0.0,
                 phase: drone_runtime::Phase::Flying,
                 state: &state,
                 fc: &drone_runtime::FcReport::default(),
-            })
+            });
+            // Clavier, essai ou rien : jamais classé.
+            assert_eq!(r.device(), Device::Other);
+            channels
         };
         let channels = std::array::from_fn(|i| 1000 + 50 * i as u16);
         input.set_caller(Some(channels));

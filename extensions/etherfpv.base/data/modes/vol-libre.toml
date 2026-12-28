@@ -1,0 +1,12 @@
+# Ni note, ni chronomètre, ni limite de temps.
+schema = 1
+id = "vol-libre"
+kind = "free"
+ranked = false
+
+[setup]
+world = "any"
+map = "any"
+drone = "any"
+weather = "any"
+flight_mode = "any"

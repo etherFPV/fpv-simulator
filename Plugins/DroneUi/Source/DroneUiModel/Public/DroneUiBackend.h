@@ -98,7 +98,7 @@ struct FDroneUiVerdict
 	EKind Kind = EKind::Ranked;
 	/** 0 s'il n'y a pas de record. */
 	double Record = 0;
-	/** Raison d'un refus, avec le geste qui le règle ; ou d'un vol non classé. */
+	/** Raison d'un refus, avec le geste qui le règle ; ou d'un vol non classé ; ou précision sur un vol classé. */
 	FDroneUiMessage Reason;
 };
 

@@ -1,4 +1,4 @@
-use drone_course::{Gate, GateKind, Side};
+use drone_course::{Gate, GateKind, PlaneCrossing, Side};
 
 /// Portique de 2 m de large et 1 m de haut, franchi vers l'est en x = 0,
 /// centré à 5 m de haut.
@@ -129,4 +129,39 @@ fn hurdle_is_flown_over() {
     g.kind = GateKind::Hurdle; // bord haut à 5,5 m
     assert!(passes_at(&g, 0.0, 5.6) && passes_at(&g, 0.9, 30.0));
     assert!(!passes_at(&g, 0.0, 5.4) && !passes_at(&g, 1.1, 5.6));
+}
+
+/// Portique de 2 m : le plan est coupé à 1,5 m à gauche et 0,2 m en haut, donc à côté.
+#[test]
+fn plane_crossing_tells_where() {
+    let mut g = gate();
+    let near = |c: PlaneCrossing, forward: bool| {
+        assert_eq!((c.forward, c.inside), (forward, false));
+        assert!((c.t - 0.5).abs() < 1e-12);
+        assert!((c.left_m - 1.5).abs() < 1e-12 && (c.up_m - 0.2).abs() < 1e-12);
+    };
+    let (before, after) = ([-1.0, 1.5, 5.2], [1.0, 1.5, 5.2]);
+    assert!(g.crossed(before, after).is_none());
+    near(g.plane_crossed(before, after).unwrap(), true);
+    near(g.plane_crossed(after, before).unwrap(), false);
+    // Plongeon vers l'est : le haut de l'ouverture est à l'est, la gauche au nord.
+    g.tilt_deg = -90.0;
+    near(
+        g.plane_crossed([0.2, 1.5, 6.0], [0.2, 1.5, 4.0]).unwrap(),
+        true,
+    );
+    assert!(g.plane_crossed(before, after).is_none());
+}
+
+#[test]
+fn distance_to_the_edge_of_the_opening() {
+    let mut g = gate(); // 2 m × 1 m
+    let at = |g: &Gate, left, up| g.edge_distance(left, up).unwrap();
+    assert!((at(&g, 0.0, 0.0) - 0.5).abs() < 1e-12);
+    assert!((at(&g, -0.9, 0.1) - 0.1).abs() < 1e-12);
+    assert!((at(&g, 0.0, 0.7) + 0.2).abs() < 1e-12);
+    // Au-delà d'un coin : la distance au coin.
+    assert!((at(&g, 1.3, -0.9) + 0.5).abs() < 1e-12);
+    g.kind = GateKind::Hurdle;
+    assert_eq!(g.edge_distance(0.0, 0.0), None);
 }
