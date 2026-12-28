@@ -155,7 +155,13 @@ impl Flight {
     /// Gaz en bas : le drone redescend, droit et sans aller trop vite.
     pub fn sink(&mut self) {
         let low = self.start.z + FALL_M[1];
-        self.lift(FALL_M[0], Order::HoldSoft);
+        if !self.lift(FALL_M[0], Order::HoldSoft) {
+            // Le pilote monte lentement : la montée dépasse l'attente de `lift`.
+            let high = self.start + DVec3::Z * FALL_M[0];
+            self.wait(40.0, |s| {
+                s.poses[7].position.distance(high) < 0.3 && s.poses[7].velocity.length() < 0.2
+            });
+        }
         let top = self.last().poses[7].position.z;
         self.orders.set(Order::Sink);
         let (mut tilt, start) = (0.0_f64, Instant::now());
