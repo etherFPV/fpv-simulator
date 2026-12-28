@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex};
 /// Voie du mode Angle dans les réglages livrés avec chaque drone.
 const ANGLE_CHANNEL: usize = 5;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Order {
     /// Interrupteur en bas, gaz coupés.
+    #[default]
     Disarmed,
     /// Interrupteur levé, gaz coupés.
     Armed,
@@ -26,7 +27,7 @@ pub enum Order {
 }
 
 /// Consigne partagée entre le scénario et la boucle.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Orders(Arc<Mutex<Order>>);
 
 pub struct Pilot {
@@ -43,10 +44,6 @@ pub struct Pilot {
 }
 
 impl Orders {
-    pub fn new() -> Self {
-        Self(Arc::new(Mutex::new(Order::Disarmed)))
-    }
-
     pub fn set(&self, order: Order) {
         *self.0.lock().expect("consigne") = order;
     }

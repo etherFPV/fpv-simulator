@@ -1,10 +1,11 @@
 //! Un parcours contrôlé, volé en entier avec le vrai Betaflight et le vrai décor de la carte.
-use crate::pilot::Order;
-use crate::track::Track;
-use crate::{Options, Place, hover, params, start_at};
+use crate::{Options, Place, params, start_at};
 use content_id::ContentId;
 use drone_core::World;
 use drone_course::{GateKind, map_hash};
+use drone_pilot::hover;
+use drone_pilot::pilot::Order;
+use drone_pilot::track::Track;
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::{
     Best, EventKind, GameEvent, GameSetup, Phase, Pose, PoseSample, Reasons, RecordNews, Session,
