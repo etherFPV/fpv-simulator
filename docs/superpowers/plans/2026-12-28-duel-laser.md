@@ -86,7 +86,7 @@ Précisions du code [supposé] : un drone désarmé ne tire pas ; le début de p
 
 [Calculé] À 10 m, le cône normal a 0,70 m de rayon, soit 1,4 m de large. Une cible qui le traverse à 5 m/s y reste 0,28 s : il faut la suivre, attendre ne suffit pas.
 
-- [ ] **P0, décisif** : vrai Betaflight, arène vide, cible calculée.
+- [x] **P0, décisif** : vrai Betaflight, arène vide, cible calculée.
 
 | Cible, à 10 m | Seuil |
 |---|---|
@@ -95,7 +95,13 @@ Précisions du code [supposé] : un drone désarmé ne tire pas ; le début de p
 
 Seuils écrits avant l'essai [supposé]. Manqués après deux reprises : arrêter le lot, l'écrire, et proposer un cône ou une caméra différents avant d'aller plus loin.
 
-- [ ] **Commande** : séparer dans `Track` le choix de la force voulue et la mise en attitude ; ajouter le nez voulu. Les vols de course gardent leurs manches au bit près.
+**Mesuré le 28/12** (`scripts/viser.sh`, niveau moyen, même arbitre que la partie) : 20 touches sur 20 pour chaque cible, la première en moins de 0,5 s. Critère tenu : le lot continue. Ces vols s'arrêtaient à la première touche ; quatre autres par cible, laissés jusqu'au bout, donnent 5 touches en 7,6 s, demi-tours compris.
+
+**Le risque est maintenant l'inverse** : en espace ouvert, même le niveau débutant (un vol par cible) gagne 5 à 0 en moins de 10 s. Retard et erreur du tableau ne suffisent pas à faire un adversaire jouable. À régler avec les décisions du pilote et l'arène, sur les seuils du lot S (2 à 8 touches par duel), jamais d'après le score.
+
+- [x] **Commande** (`hands.rs`, `aim.rs`) : séparer dans `Track` le choix de la force voulue et la mise en attitude ; ajouter le nez voulu. Les vols de course gardent leurs manches au bit près.
+**Trouvé en l'écrivant** : le pilote peut viser sans avancer, s'il se place sous la cible, de l'angle de sa caméra (1,76 m plus bas à 10 m, pour 10°). Un peu plus haut, il avance ; plus bas, il recule. La hauteur règle donc la distance pendant qu'il vise. Limite : il lui faut cette hauteur libre sous la cible, sinon il doit alterner comme prévu.
+
 - [ ] **Aller quelque part** : points libres tous les 3 m sur deux hauteurs, liaisons gardées si une boîte de 1,2 m y passe sans rien toucher (`World::visit`) ; plus court chemin. Calcul au lancement, jamais en vol.
 - [ ] **Décisions**, 10 fois par seconde : *approcher* une place avec vue à 8 à 15 m ; *viser* 1,5 s au plus ; *fuir* derrière un obstacle s'il est visé ; *réparer* au stand dès que deux hélices sont à 0,65 ou moins.
 - [ ] **Il ne triche pas** : cible connue seulement si la vue est libre, sinon dernière place vue ; mêmes cône, jauge et recharge que le joueur.

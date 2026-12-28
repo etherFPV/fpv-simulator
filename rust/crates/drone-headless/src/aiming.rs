@@ -101,7 +101,8 @@ pub fn run(path: &str, mut o: Options) -> Result<u8, String> {
     };
     let (mut last_step, mut start_s) = (0, None);
     let (mut inside, mut steps, mut silences) = (0u32, 0u32, 0);
-    let touched = 'fly: loop {
+    let mut touches: Vec<f64> = vec![];
+    let end = 'fly: loop {
         sleep(Duration::from_millis(2));
         for e in f.events() {
             match e.kind {
@@ -155,11 +156,13 @@ pub fn run(path: &str, mut o: Options) -> Result<u8, String> {
                 let to = target - drone.camera;
                 inside += u32::from(drone.axis.angle_between(to) < 4f64.to_radians());
             }
-            if out
-                .iter()
-                .any(|e| matches!(e, DuelEvent::Hit { seat: 1, .. }))
-            {
-                break 'fly Some(time_s);
+            let hit = |e: &DuelEvent| matches!(e, DuelEvent::Hit { seat: 1, .. });
+            if out.iter().any(hit) {
+                touches.push(time_s);
+            }
+            // Une cible immobile n'apprend plus rien ; les autres font demi-tour et tournent.
+            if duel.end().is_some() || path == Path::Still && !touches.is_empty() {
+                break 'fly time_s;
             }
         }
         let ready = duel.view().seats.iter().all(|s| !s.protected);
@@ -173,7 +176,7 @@ pub fn run(path: &str, mut o: Options) -> Result<u8, String> {
             continue;
         };
         if s.time_s - start > limit {
-            break None;
+            break s.time_s;
         }
         // Il a vu la cible un peu plus tôt.
         let at_s = s.time_s - eyes.delay_s;
@@ -191,13 +194,16 @@ pub fn run(path: &str, mut o: Options) -> Result<u8, String> {
     if silences > 0 {
         println!("  Silences de Betaflight : {silences}");
     }
-    let detail = match touched {
-        Some(at) => format!("en {:.2} s", at - start_s.unwrap_or(at)),
-        None => format!("aucune en {limit} s"),
-    };
+    let begin = start_s.unwrap_or(end);
+    let first = touches.first().map_or(f64::NAN, |t| t - begin);
+    let count = touches.len();
+    let detail = format!(
+        "{count} en {:.1} s, la première après {first:.2} s",
+        end - begin
+    );
     f.check(
         "Touche",
-        touched.is_some(),
+        count > 0,
         format!("{detail} ; cible dans le cône {share:.0} % du temps"),
     );
     Ok(u8::from(f.failures > 0))
