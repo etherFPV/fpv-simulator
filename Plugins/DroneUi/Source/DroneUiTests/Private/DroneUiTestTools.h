@@ -24,7 +24,7 @@ inline void DroneUiAddWorlds(FDroneUiFakeBackend& Fake)
 	FDroneUiDrone& Drone = Fake.FakeDrones.AddDefaulted_GetRef();
 	Drone.Id = TEXT("etherfpv.demo/martien");
 	Drone.Name = TEXT("Drone martien");
-	Drone.bFliesOnEarth = false;
+	Drone.EarthProblem = TEXT("Drone fait pour un autre air");
 	FDroneUiWorld& Mars = Fake.FakeWorlds.AddDefaulted_GetRef();
 	Mars.Id = TEXT("etherfpv.demo/mars");
 	Mars.Name = TEXT("Mars");

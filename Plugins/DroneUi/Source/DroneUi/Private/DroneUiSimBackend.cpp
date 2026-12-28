@@ -55,7 +55,7 @@ void FDroneUiSimBackend::ReadContents()
 			FDroneUiDrone& Drone = SimDrones.AddDefaulted_GetRef();
 			Fill(Drone);
 			Drone.bCalibrated = One.bCalibrated;
-			Drone.bFliesOnEarth = One.bFliesOnEarth;
+			Drone.EarthProblem = One.EarthProblem;
 		}
 		else if (One.Kind == TEXT("weather"))
 		{

@@ -53,8 +53,8 @@ struct FDroneContent
 	bool bOwnSky = false;
 	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
 	TArray<FString> Looks;
-	/** Drone : faux s'il est fait pour l'air d'un autre monde. */
-	bool bFliesOnEarth = true;
+	/** Drone : pourquoi il ne part pas de la Terre, par exemple s'il est fait pour un autre air, ou vide. */
+	FString EarthProblem;
 	/** Monde seulement. */
 	FDroneWorld World;
 };

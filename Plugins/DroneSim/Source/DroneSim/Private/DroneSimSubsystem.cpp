@@ -232,17 +232,17 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 	Api()->destroy(Reader);
 	for (FDroneContent& One : Contents)
 	{
-		if (One.Kind != TEXT("world") || One.State != EDroneContentState::Available)
+		if (One.State != EDroneContentState::Available)
 		{
 			continue;
 		}
-		if (!ReadWorld(Catalog, One.Id, One.World, One.Problem))
+		if (One.Kind == TEXT("drone"))
+		{
+			One.EarthProblem = EarthProblem(Catalog, One.Id);
+		}
+		else if (One.Kind == TEXT("world") && !ReadWorld(Catalog, One.Id, One.World, One.Problem))
 		{
 			One.State = EDroneContentState::Refused;
-		}
-		else if (FDroneContent* Drone = Contents.FindByPredicate([&](const FDroneContent& C) { return C.Kind == TEXT("drone") && C.Id.Equals(One.World.Drone, ESearchCase::CaseSensitive); }))
-		{
-			Drone->bFliesOnEarth = FliesOnEarth(Catalog, Drone->Id);
 		}
 	}
 	return Contents;

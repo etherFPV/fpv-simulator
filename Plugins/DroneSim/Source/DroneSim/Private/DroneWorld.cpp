@@ -81,17 +81,21 @@ bool DroneSim::ReadWorld(const DsCatalog& Catalog, const FString& Id, FDroneWorl
 	return bRead;
 }
 
-bool DroneSim::FliesOnEarth(const DsCatalog& Catalog, const FString& Drone)
+FString DroneSim::EarthProblem(const DsCatalog& Catalog, const FString& Drone)
 {
 	const DsApi* Api = DroneSim::Api();
 	DsSession* Reader = nullptr;
 	if (Api->create(nullptr, &Reader) != DS_OK)
 	{
-		return false;
+		return TEXT("Le simulateur n'a pas pu s'ouvrir");
 	}
-	const bool bFlies = Api->choose_vehicle(Reader, 0, &Catalog, TCHAR_TO_UTF8(*Drone)) == DS_OK;
+	char Why[512] = {};
+	if (Api->choose_vehicle(Reader, 0, &Catalog, TCHAR_TO_UTF8(*Drone)) != DS_OK)
+	{
+		Api->last_error(Reader, Why, sizeof(Why));
+	}
 	Api->destroy(Reader);
-	return bFlies;
+	return UTF8_TO_TCHAR(Why);
 }
 
 float DroneSim::SoundLevel(double Density, double SoundSpeed)

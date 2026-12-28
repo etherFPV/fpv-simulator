@@ -837,7 +837,7 @@ bool FDroneUiWorldsTest::RunTest(const FString&)
 	TestTrue(TEXT("Terre par défaut"), M.Choice().World.IsEmpty() && M.Rows()[World].Value == TEXT("Terre") && M.Rows()[World].Count == TEXT("1 sur 3"));
 	M.Hover((int32)EDroneUiRow::Drone);
 	Play({ Right });
-	TestTrue(TEXT("drone martien sur Terre : dit, avec un autre drone"), M.Choice().Drone == Martian && Says(TEXT("Terre")) && Says(TEXT("5 pouces 6S")));
+	TestTrue(TEXT("drone martien sur Terre : dit, avec un autre drone"), M.Choice().Drone == Martian && Says(TEXT("fait pour un autre air")) && Says(TEXT("5 pouces 6S")));
 	Play({ Left });
 	TestNotEqual(TEXT("drone de la Terre : rien à dire"), M.Verdict().Name, FString(TEXT("Vol impossible")));
 
@@ -910,9 +910,9 @@ bool FDroneUiWorldsTest::RunTest(const FString&)
 	One.World.Density = 5.4;
 	One.World.WindMax = 3;
 	Flight.Contents.Add(One);
-	Flight.Contents[1].bFliesOnEarth = false;
+	Flight.Contents[1].EarthProblem = TEXT("autre air");
 	FDroneUiSimBackend Real(Flight);
-	TestTrue(TEXT("liaison : mondes lus"), Real.Worlds().Num() == 2 && !Real.Worlds()[0].bAir && Real.Worlds()[1].bAir && Real.Worlds()[1].WindMax == 3 && Real.Worlds()[1].Drone == Flight.Contents[1].Id && !Real.Drones()[0].bFliesOnEarth);
+	TestTrue(TEXT("liaison : mondes lus"), Real.Worlds().Num() == 2 && !Real.Worlds()[0].bAir && Real.Worlds()[1].bAir && Real.Worlds()[1].WindMax == 3 && Real.Worlds()[1].Drone == Flight.Contents[1].Id && Real.Drones()[0].EarthProblem == TEXT("autre air"));
 	FDroneUiPrefs Trip;
 	Trip.Choice.World = One.Id;
 	Real.Check(Trip.Choice);

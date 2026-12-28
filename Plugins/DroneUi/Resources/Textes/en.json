@@ -111,6 +111,7 @@
 	"refus.betaflight": "Betaflight has stopped. Your settings are safe.",
 	"refus.reglage": "A Betaflight setting prevents the flight.",
 	"refus.monde.drone": "This drone is not meant for this world ({monde}). Recommended drone: {conseil}.",
+	"refus.terre.drone": "{raison}. Recommended drone on Earth: {conseil}.",
 	"refus.monde.meteo": "Too much wind for this world ({monde}): {vent} m/s at most, gusts included. Choose calmer weather.",
 	"refus.monde.air": "No air: no propeller can push. Choose free flight.",
 	"refus.portiques": "This map has no gates: choose free flight.",

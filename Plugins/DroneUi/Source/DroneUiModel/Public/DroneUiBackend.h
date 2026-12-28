@@ -78,8 +78,8 @@ struct FDroneUiDrone : FDroneUiContent
 	int32 Cells = 0;
 	/** Comparé à un vrai vol. */
 	bool bCalibrated = false;
-	/** Faux : fait pour l'air d'un autre monde. */
-	bool bFliesOnEarth = true;
+	/** Pourquoi il ne part pas de la Terre, ou vide. */
+	FString EarthProblem;
 };
 
 /** Un autre monde que la Terre. */

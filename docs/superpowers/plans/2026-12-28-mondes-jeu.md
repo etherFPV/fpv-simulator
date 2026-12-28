@@ -30,7 +30,7 @@ Ligne courte, la même partout : « Calculé, non calé ». La phrase entière, 
 Écrit, **jamais compilé** :
 1. `World` dans `FDroneFlightChoice` et `FDroneUiChoice` : vide pour la Terre, compris dans l'égalité. Préférences : clé `world`, absente sur Terre.
 2. Ligne « Monde » d'« Avant le vol », à sa place d'origine, la première : Terre, puis les mondes du catalogue, « non calé ». Choisie, elle montre gravité, vent permis et la phrase entière : ni écran ni bouton « En savoir plus ».
-3. Changer de monde ne change ni le drone, ni la météo, ni le mode. Ce qui ne convient pas est refusé avant le vol, avec le drone conseillé, la limite de vent ou le mode à prendre. Le drone martien reste dans la liste, refusé de la même façon sur Terre.
+3. Changer de monde ne change ni le drone, ni la météo, ni le mode. Ce qui ne convient pas est refusé avant le vol, avec le drone conseillé, la limite de vent ou le mode à prendre. Sur Terre, chaque drone du catalogue est essayé par `choose_vehicle`, comme au départ : un drone fait pour un autre air est refusé avec cette raison, même si aucun monde ne le nomme.
 4. `StartFlight` : `load_world`, puis `choose_vehicle` avec le drone du menu ; la bibliothèque refuse un autre drone. Records : `Query.world`.
 5. Image : `ShowWorld` après le décor, `GroundColor` pour le sol, ni ambiance ni style manga hors de la Terre. Son : `SoundLevel`.
 6. En vol, « Mars : calculé, non calé » reste affiché. À l'accueil et en pause, le monde passe devant. « Pas d'air » vient de l'événement.

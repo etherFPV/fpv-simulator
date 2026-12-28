@@ -3,7 +3,7 @@
 
 bool DroneUiWorlds::Allows(const FDroneUiWorld* World, const FDroneUiDrone& Drone)
 {
-	return World ? Drone.Id.Equals(World->Drone, ESearchCase::CaseSensitive) : Drone.bFliesOnEarth;
+	return World ? Drone.Id.Equals(World->Drone, ESearchCase::CaseSensitive) : Drone.EarthProblem.IsEmpty();
 }
 
 bool DroneUiWorlds::Allows(const FDroneUiWorld* World, const FDroneUiWeather& Weather)

@@ -111,6 +111,7 @@
 	"refus.betaflight": "Betaflight s’est arrêté. Tes réglages sont gardés.",
 	"refus.reglage": "Un réglage de Betaflight empêche le vol.",
 	"refus.monde.drone": "Ce drone n’est pas prévu pour ce monde ({monde}). Drone conseillé : {conseil}.",
+	"refus.terre.drone": "{raison}. Drone conseillé sur Terre : {conseil}.",
 	"refus.monde.meteo": "Trop de vent pour ce monde ({monde}) : {vent} m/s au plus, rafales comprises. Choisis une météo plus calme.",
 	"refus.monde.air": "Pas d’air : aucune hélice ne peut pousser. Choisis le vol libre.",
 	"refus.portiques": "Cette carte n’a pas de portique : choisis le vol libre.",
