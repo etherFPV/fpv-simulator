@@ -27,3 +27,26 @@ Le 27/12/2026, l'utilisateur a demandé d'implémenter toutes les étapes, de fu
 | 14 | 27/12 | Contre-la-montre jouable dans toutes les météos, mais seul `calme` compte pour les records | sinon le vent rendrait les temps incomparables | classement par météo à ajouter |
 | 15 | 27/12 | Un record note le réglage des dégâts et les aides au pilotage | deux vols aidés autrement ne se comparent pas | listes de records plus nombreuses |
 | 16 | 27/12 | Documents seuls : contrôle rapide et GitHub suffisent pour fusionner | aucun code n'est touché | aucune |
+| 17 | 27/12 | Duel laser : les chocs restent réalistes ; caméra jusqu'à 20° après un essai jouable | un duel sans risque de choc serait artificiel | duel trop dur pour un débutant |
+| 18 | 27/12 | Duel laser : un drone désarmé peut être touché ; le temps s'arrête pendant la protection, 8 minutes au plus | sinon le meneur s'écrase exprès pour rester intouchable | parties un peu plus longues |
+| 19 | 27/12 | Réseau : bibliothèque `quinn`, réseau local seulement, invitation à copier-coller, livré « expérimental » | jamais essayé entre deux vrais ordinateurs | à refaire avec une autre bibliothèque |
+| 20 | 27/12 | Réseau : pas de code avant l'isolation de Betaflight et une réponse à la faille connue de `quinn-proto` | Betaflight écoute sans protection | réseau plus tardif |
+| 21 | 27/12 | Couper le réseau pendant un duel compte comme un abandon | sinon un perdant annule la partie | une vraie panne fait perdre |
+| 22 | 27/12 | Poursuite : dégâts réels, 3, 1 ou 0 reprises, repère quand un arbre cache le drone sauf en expert ; premier essai sur le bando | « un choc et c'est perdu » découragerait | difficulté à régler |
+| 23 | 27/12 | Terrain école avant les formes en ruine ; plaine lointaine sans collision hors de la zone de vol | les leçons attendent leur carte | ruines plus tard |
+| 24 | 27/12 | Jeu installable : version Shipping seule, aucun rapport de plantage envoyé, sauvegardes dans le dossier personnel | simple et respectueux de la vie privée | pannes plus difficiles à étudier |
+| 25 | 27/12 | Un record est gardé même si son fantôme ne peut pas être écrit ; deux fantômes au plus par record | perdre un temps serait pire que perdre son image | aucune |
+| 26 | 27/12 | Le profil s'enregistre même dans un dossier personnel suivi par git | il ne contient rien de personnel | aucune |
+| 27 | 27/12 | La mesure de cadence n'est exigée que si le moteur de vol peut changer : `cargo tree` de `drone-cabi` et de `drone-runtime` le prouve | elle demande une machine calme, et bloquait des cartes sans rapport avec le vol | une dépendance oubliée ; la preuve est refaite à chaque fusion |
+| 28 | 27/12 | Terrain école : préau et bornes de 50 cm | ils donnent l'échelle et les distances | à retirer, sans bouger portiques ni départ |
+| 29 | 27/12 | Terrain école : portiques à 25 m du couloir | les leçons 3 et 4 restent sans obstacle | la leçon 5 commence par un virage d'environ 35°, à redresser |
+| 30 | 28/12 | Formes en ruine produites par le générateur, avant l'import de modèles 3D | image égale à la collision, rien à changer dans le jeu | formes plus simples que des modèles dessinés |
+| 31 | 28/12 | Un modèle importé entre dans la carte comme maillage simple, pas comme contenu de l'éditeur | une carte reste une donnée lisible par le jeu installé | matières moins riches |
+| 32 | 28/12 | Physique des rotations inchangée : aucune cause d'erreur n'est prouvée | corriger sans cause prouvée ajusterait des chiffres au hasard | les rotations restent « non calées » |
+| 33 | 28/12 | Formes en ruine : dimensions des cassures supposées, réglées à l'œil | aucune mesure publiée cherchée | nombres à changer, avec un nouveau numéro de générateur |
+| 34 | 28/12 | Cinq matières de plus (brique, bois, roche, sable, glace) ; une carte n'écrit que celles dont elle se sert | aucune carte existante ne change | rebond et frottement supposés, à revoir avec des sources |
+| 35 | 28/12 | Loi « 0,11 + 0,89 × gaz » du contrôleur de moteur non retenue dans le jeu | les bancs la suggèrent, mais les vrais vols TII donnent un décalage trois fois plus petit | réponse à bas gaz peut-être trop faible ; à rejuger avec d'autres données |
+| 36 | 28/12 | Intérieurs du soir plus clairs que la réalité | il faut voir où l'on vole | une seule valeur à baisser, la lumière renvoyée par le sol |
+| 37 | 28/12 | Pas de contre-la-montre sur un parcours d'un seul passage | osciller dans le portique donnerait des tours de 2 ms | aucun ; le vol libre y reste possible |
+| 38 | 28/12 | Drone ou météo modifiés : temps « non classé », jugé sur le contenu et non sur le nom | un fichier renommé ne doit pas tromper le classement | aucun |
+| 39 | 28/12 | Une extension officielle est contrôlée par le jeu (empreinte de chaque fichier) avant d'être chargée, en plus de la signature d'Unreal | mesuré : Unreal signale un fichier signé dont un octet a changé, mais le charge quand même | un court temps de contrôle au lancement |

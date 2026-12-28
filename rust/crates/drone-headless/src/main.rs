@@ -44,6 +44,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --serie N              attitudes de départ des réapparitions, de 0 à 4 (0)
   --allure X             parcours : part de la vitesse estimée par le contrôle, de 0,1 à 1 (0.7)
   --tours N              parcours : nombre de tours (1)
+  --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
@@ -53,6 +54,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
 struct Options {
     pace: f64,
     laps: usize,
+    until: Option<String>,
     seconds: u64,
     series: usize,
     drone: PathBuf,
@@ -66,6 +68,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut o = Options {
         pace: 0.7,
         laps: 1,
+        until: None,
         seconds: 60,
         series: 0,
         journal: None,
@@ -87,6 +90,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
                 let laps = value.parse().ok().filter(|n| (1..=20).contains(n));
                 o.laps = laps.ok_or("--tours : de 1 à 20")?;
             }
+            "--jusqu-a" => o.until = Some(value),
             "--journal" => o.journal = Some(value.into()),
             "--drone" => o.drone = value.into(),
             "--betaflight" => o.elf = value.into(),

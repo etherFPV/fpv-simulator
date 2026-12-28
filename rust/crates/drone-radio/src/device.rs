@@ -81,6 +81,35 @@ pub fn list_devices() -> io::Result<Vec<DeviceInfo>> {
     Ok(devices)
 }
 
+/// Appareil à utiliser, ou pourquoi aucun ne l'est.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceChoice<'a> {
+    Ready(&'a DeviceInfo),
+    /// Rien n'est branché.
+    Nothing,
+    /// L'appareil habituel n'est pas là, un autre oui : jamais de changement en silence.
+    Absent,
+    /// Plusieurs appareils et aucun choix gardé : demander.
+    Several,
+    /// Deux appareils du même modèle : rien ne les distingue.
+    Twins,
+    /// Branché, mais le système refuse son ouverture.
+    Unreadable(&'a DeviceInfo),
+}
+
+/// `wanted` : l'appareil choisi par le pilote, s'il en a choisi un.
+pub fn choose_device<'a>(devices: &'a [DeviceInfo], wanted: Option<&DeviceId>) -> DeviceChoice<'a> {
+    let mut fitting = devices.iter().filter(|d| wanted.is_none_or(|w| d.id == *w));
+    match (fitting.next(), fitting.next()) {
+        (None, _) if devices.is_empty() => DeviceChoice::Nothing,
+        (None, _) => DeviceChoice::Absent,
+        (Some(a), Some(b)) if a.id == b.id => DeviceChoice::Twins,
+        (Some(_), Some(_)) => DeviceChoice::Several,
+        (Some(d), None) if d.problem.is_some() => DeviceChoice::Unreadable(d),
+        (Some(d), None) => DeviceChoice::Ready(d),
+    }
+}
+
 /// Cherche dans `/sys`, sans ouvrir aucun appareil. `axes` et `problem` restent vides.
 pub(crate) fn scan() -> io::Result<Vec<DeviceInfo>> {
     let entries = match std::fs::read_dir(SYSFS) {
