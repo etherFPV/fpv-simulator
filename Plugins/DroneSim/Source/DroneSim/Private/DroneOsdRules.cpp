@@ -29,6 +29,14 @@ EDroneAlert DroneSim::WorstAlert(bool bFrozen, uint32 Battery, uint32 Place)
 	return bFrozen ? EDroneAlert::Frozen : FMath::Max(Batteries[FMath::Min(Battery, 3u)], Where);
 }
 
+float DroneSim::OsdGrowth(float Wanted, float X, float Y, float Width)
+{
+	// Le haut et la ligne du bas partagent leur largeur en trois ; ailleurs, le centre est seul.
+	const bool bShared = Y < 0.34f || (Y > 0.88f && Y < 0.95f);
+	const float Room = X < 0.2f || X > 0.8f ? 0.28f : bShared ? 0.33f : 0.9f;
+	return FMath::Min(Wanted, FMath::Max(1.f, Room / FMath::Max(Width, 0.001f)));
+}
+
 FColor DroneSim::OsdColor(const FColor& Color, bool bDistinct)
 {
 	if (bDistinct)

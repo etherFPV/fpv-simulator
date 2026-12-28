@@ -37,8 +37,8 @@ FDroneUiTuner FDroneUiSimBackend::Tuner() const
 	FDroneUiTuner Out;
 	if (!Bench)
 	{
-		// DS_TUNING_FILES
-		Out.Problem = 13;
+		// DS_TUNING_FILES ou DS_TUNING_MISSING
+		Out.Problem = Sim.HasBetaflight() ? 13 : 14;
 		return Out;
 	}
 	const FDroneSimTuner::FView View = Bench->Read();

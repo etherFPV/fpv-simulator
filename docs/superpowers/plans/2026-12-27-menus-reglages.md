@@ -132,7 +132,14 @@ virtual TOptional<FDroneUiProblem> Problem() const = 0;         // texte, ce qui
 - « Tenir 1 s » vaut pour Réparer, D'origine et reprendre une version : une seconde est un choix [supposé].
 - Laissé de côté : la durée des messages, et les menus à la radio.
 
-À lancer après la première compilation : `scripts/essai-c.sh` avec le vrai Betaflight, `original_settings_come_back_even_from_a_damaged_file`, `scripts/ui.sh essai`, `scripts/unreal.sh essai`, puis regarder les captures à 150 %.
+- Reprendre, réparer et revenir à l'origine sont relus par Betaflight dans un dossier à part, avant de remplacer le fichier : après un échec, « Rien n'a changé » est toujours vrai (`a_change_betaflight_cannot_read_back_never_happened`).
+- Réglages changés hors du jeu : le brouillon repart des valeurs relues, et l'écran dit que les changements non appliqués sont perdus.
+- Alertes en vol, une seule à la fois, de la plus à la moins urgente : Betaflight muet, hors de la carte, batterie vide, posez-vous, batterie faible, bord de la carte.
+- Affichage en vol à 150 % : une ligne trop large grandit moins, jamais sous 100 % (`OsdTaille`).
+
+La partie Rust et C des lots C, D et de ces écrans est compilée et essayée le 28/12/2026, avec le vrai Betaflight, chaque essai vu échouer. La partie Unreal ne l'est pas.
+
+À lancer après la première compilation d'Unreal : `scripts/ui.sh essai`, `scripts/unreal.sh essai`, puis regarder les captures à 150 %.
 
 Choix faits pour les commandes, l'image et le son :
 - La limite d'images est « sans limite » par défaut, comme pour le délai mesuré ; 60 et 120 se choisissent. VSync reste éteint et n'est pas proposé.
@@ -144,8 +151,8 @@ Choix faits pour les commandes, l'image et le son :
 
 À lancer après la première compilation :
 - [ ] `scripts/ui.sh fenetre` : vrai jeu quitté pendant l'essai, puis relancé. Échoue sans l'écriture de l'ancienne taille.
-- [ ] `reversed_throttle_never_arms` (vrai Betaflight) : gaz inversés, manche en bas, interrupteur levé : pas armé ; gaz corrigés, interrupteur resté levé : pas armé non plus. `reversed_throttle_sends_full_throttle_at_rest` montre que la radio seule ne l'empêche pas.
-- [ ] `several_adjustments_keep_the_calibration_from_before_the_first` : `.precedent.toml` reste l'étalonnage d'avant le premier changement à la main.
+- [x] `reversed_throttle_never_arms` (vrai Betaflight) : gaz inversés, manche en bas, interrupteur levé : pas armé ; gaz corrigés, interrupteur resté levé : pas armé non plus. `reversed_throttle_sends_full_throttle_at_rest` montre que la radio seule ne l'empêche pas.
+- [x] `several_adjustments_keep_the_calibration_from_before_the_first` : `.precedent.toml` reste l'étalonnage d'avant le premier changement à la main.
 
 # Lot D : étape 3a, API C, une version
 Fichiers : `drone-radio/src/{mapper,shared}.rs`, `drone-cabi/src/{input,session,types,lib}.rs`, `include/drone_sim.h`, `essai.c`, `Plugins/DroneSim` (liaison seulement).

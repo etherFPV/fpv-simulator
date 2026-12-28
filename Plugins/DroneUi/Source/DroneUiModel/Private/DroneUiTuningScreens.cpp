@@ -4,6 +4,8 @@
 
 using namespace DroneUiTune;
 
+/** `DS_TUNING_DAMAGED` et `DS_TUNING_CHANGED`. */
+static constexpr int32 Damaged = 6, ChangedOutside = 9;
 /** Un geste risqué se tient, pour ne pas partir par erreur [supposé]. */
 static constexpr double HoldSeconds = 1;
 
@@ -268,7 +270,7 @@ FString FDroneUiModel::DeepSubtitle() const
 	}
 	if (IsRisky(Selected()))
 	{
-		return Texts.Get(Current == EDroneUiScreen::Versions ? TEXT("versions.detail") : Selected() == RepairRow ? TEXT("betaflight.reparer.detail") : TEXT("betaflight.origine.detail"));
+		return Texts.Get(Current == EDroneUiScreen::Versions ? TEXT("versions.detail") : Selected() == RepairRow ? TEXT("betaflight.reparer.detail") : Tuner.Problem == Damaged ? TEXT("betaflight.origine.abime") : TEXT("betaflight.origine.detail"));
 	}
 	if (Tuner.Problem)
 	{
@@ -430,7 +432,9 @@ void FDroneUiModel::SyncTuner()
 	++Changes;
 	// Un refus garde le brouillon ; un changement réussi le remplace par ce que Betaflight a relu.
 	const bool bDone = Now.Done > Tuner.Done;
-	const bool bFollow = bDone || !IsDraft();
+	// Changés hors du jeu : appliquer l'ancien brouillon effacerait ces changements.
+	const bool bOutside = !Now.bBusy && Now.Problem == ChangedOutside && (Tuner.bBusy || Tuner.Problem != ChangedOutside);
+	const bool bFollow = bDone || bOutside || !IsDraft();
 	Tuner = MoveTemp(Now);
 	if (bFollow && Tuner.bHasTuning)
 	{

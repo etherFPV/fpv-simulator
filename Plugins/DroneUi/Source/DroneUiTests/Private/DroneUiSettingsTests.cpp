@@ -343,6 +343,18 @@ bool FDroneUiDraftTest::RunTest(const FString&)
 	TestTrue(TEXT("brouillon intact, rien d'appliqué"), P.M().Rows()[2].Value == Pending && Real.Now[DroneUiTune::Type] == 3);
 	P.Play({ Up, Accept, Left, Back, Down, Accept });
 	TestTrue(TEXT("corrigé, appliqué en entier"), Real.Now[DroneUiTune::Type] == 4 && Real.Now[DroneUiTune::AngleLimit] == 80 && P.M().Rows()[2].Value == Nothing && P.M().Subtitle().Contains(TEXT("fait")));
+
+	// Changés hors du jeu pendant un brouillon : il repart des valeurs relues, et c'est dit.
+	P.Play({ Up, Accept, Down, Right, Back });
+	TestNotEqual(TEXT("nouveau brouillon"), P.M().Rows()[2].Value, Nothing);
+	Real.Now[DroneUiTune::AngleLimit] = 35;
+	Real.Problem = 9;
+	P.M().Tick(1);
+	TestTrue(TEXT("changements perdus, dits"), P.M().Rows()[2].Value == Nothing && P.M().Subtitle().Contains(TEXT("perdus")));
+	P.Play({ Accept });
+	TestTrue(TEXT("valeur relue montrée"), P.Value() == P.M().Rows()[0].Value && P.Value().Contains(TEXT("35")));
+	P.Play({ Down, Right, Back, Down, Accept });
+	TestEqual(TEXT("le changement du dehors survit à « Appliquer »"), Real.Now[DroneUiTune::AngleLimit], 35);
 	return true;
 }
 
@@ -487,7 +499,7 @@ bool FDroneUiProblemsTest::RunTest(const FString&)
 	FPilot P;
 	Show(P);
 	TestTrue(TEXT("aucun problème"), P.M().Rows().Num() == 1 && P.M().Subtitle().Contains(TEXT("Aucun problème")));
-	for (int32 i = 1; i <= 13; ++i)
+	for (int32 i = 1; i <= 14; ++i)
 	{
 		TestTrue(TEXT("refus de Betaflight expliqué"), French.Table.Contains(FString::Printf(TEXT("betaflight.probleme.%d"), i)));
 	}

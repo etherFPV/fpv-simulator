@@ -181,11 +181,57 @@ bool FDroneSimOsdAlertTest::RunTest(const FString&)
 	};
 	Is(TEXT("rien"), false, 0, DS_PLACE_INSIDE, EDroneAlert::None);
 	Is(TEXT("les trois"), true, 3, DS_PLACE_OUTSIDE, EDroneAlert::Frozen);
-	Is(TEXT("batterie vide avant la carte"), false, 3, DS_PLACE_OUTSIDE, EDroneAlert::Empty);
+	Is(TEXT("hors de la carte avant la batterie vide"), false, 3, DS_PLACE_OUTSIDE, EDroneAlert::Outside);
 	Is(TEXT("hors de la carte avant de se poser"), false, 2, DS_PLACE_OUTSIDE, EDroneAlert::Outside);
 	Is(TEXT("batterie faible avant le bord"), false, 1, DS_PLACE_NEAR_EDGE, EDroneAlert::Low);
 	Is(TEXT("bord seul"), false, 0, DS_PLACE_NEAR_EDGE, EDroneAlert::Edge);
 	Is(TEXT("valeur inconnue : la plus grave"), false, 9, DS_PLACE_INSIDE, EDroneAlert::Empty);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimOsdSizeTest, "DroneSim.OsdTaille",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** À 150 %, les lignes les plus longues d'un vol restent dans l'écran et ne se touchent pas. */
+bool FDroneSimOsdSizeTest::RunTest(const FString&)
+{
+	struct FLine
+	{
+		const TCHAR* Text;
+		float X, Y, Size = 1;
+	};
+	// Ce que DrawHUD et DrawRace peuvent montrer ensemble, à ses places.
+	const FLine Lines[] = {
+		{ TEXT("12:34.567"), 0.05f, 0.05f, 1.5f }, { TEXT("+12.345"), 0.05f, 0.13f }, { TEXT("Dernier  12:34.567"), 0.05f, 0.19f, 0.8f },
+		{ TEXT("Meilleur  12:34.567"), 0.05f, 0.235f, 0.8f }, { TEXT("3 tours  12:34.567"), 0.05f, 0.28f, 0.8f }, { TEXT("Record  12:34.567"), 0.05f, 0.325f, 0.8f },
+		{ TEXT("Tour 12   12:34.567"), 0.5f, 0.19f, 1.5f }, { TEXT("Meilleur tour"), 0.5f, 0.27f, 0.8f }, { TEXT("Le plus de temps perdu : passage 12"), 0.5f, 0.315f, 0.7f },
+		{ TEXT("12:34"), 0.95f, 0.05f }, { TEXT("Tours non enregistrés"), 0.95f, 0.10f, 0.7f },
+		{ TEXT("BETAFLIGHT NE RÉPOND PLUS"), 0.5f, 0.42f }, { TEXT("Baisse l'interrupteur d'armement : retour au départ"), 0.5f, 0.48f },
+		{ TEXT("PAS PRÊT"), 0.5f, 0.75f }, { TEXT("gaz non bas, drone trop incliné"), 0.5f, 0.81f },
+		{ TEXT("16.8 V   120 A   1300 mAh"), 0.05f, 0.90f }, { TEXT("DÉSARMÉ   ANGLE   ASSISTÉ"), 0.5f, 0.90f }, { TEXT("188 km/h   123.4 m"), 0.95f, 0.90f },
+		{ TEXT("Non classé : dégâts, météo"), 0.5f, 0.955f, 0.7f },
+	};
+	const UFont* Font = GEngine->GetMediumFont();
+	for (const FVector2D& Clip : { FVector2D(1280, 720), FVector2D(1920, 1080), FVector2D(2560, 1440) })
+	{
+		TArray<FBox2D> Seen;
+		for (const FLine& Line : Lines)
+		{
+			// Comme ADroneOsd::Write.
+			const double Usual = Line.Size * FMath::Max(1.5, Clip.Y / 480), Width = Usual * Font->GetStringSize(Line.Text);
+			const double Growth = DroneSim::OsdGrowth(1.5f, Line.X, Line.Y, Width / Clip.X), Scale = Growth * Usual;
+			TestTrue(FString(TEXT("jamais plus petit que d'habitude : ")) + Line.Text, Growth >= 1);
+			const FVector2D At(Line.X * (Clip.X - Growth * Width), Line.Y * Clip.Y);
+			const FBox2D Box(At - FVector2D(4 * Scale, Scale), At + FVector2D(Growth * Width + 4 * Scale, Font->GetMaxCharHeight() * Scale + Scale));
+			TestTrue(FString::Printf(TEXT("dans l'écran, %.0f : %s"), Clip.Y, Line.Text), Box.Min.X >= 0 && Box.Min.Y >= 0 && Box.Max.X <= Clip.X && Box.Max.Y <= Clip.Y);
+			for (int32 i = 0; i < Seen.Num(); ++i)
+			{
+				TestFalse(FString::Printf(TEXT("%.0f : « %s » touche « %s »"), Clip.Y, Line.Text, Lines[i].Text), Box.Intersect(Seen[i]));
+			}
+			Seen.Add(Box);
+		}
+	}
+	TestEqual(TEXT("ligne courte : taille demandée"), DroneSim::OsdGrowth(1.5f, 0.5f, 0.42f, 0.2f), 1.5f);
 	return true;
 }
 

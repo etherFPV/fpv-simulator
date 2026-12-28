@@ -477,10 +477,13 @@ void ADroneOsd::Write(const FString& Text, float X, float Y, const FColor& Color
 	}
 	const UDroneSimSubsystem* Sim = GetSim(*this);
 	const FDroneOsdOptions Look = Sim ? Sim->GetOptions().Osd : FDroneOsdOptions();
-	const float Scale = Look.Size * Size * FMath::Max(1.5f, Canvas->ClipY / 480);
+	const float Usual = Size * FMath::Max(1.5f, Canvas->ClipY / 480);
 	UFont* Font = GEngine->GetMediumFont();
 	float Width = 0, Height = 0;
-	GetTextSize(Text, Width, Height, Font, Scale);
+	GetTextSize(Text, Width, Height, Font, Usual);
+	const float Growth = DroneSim::OsdGrowth(Look.Size, X, Y, Width / Canvas->ClipX), Scale = Growth * Usual;
+	Width *= Growth;
+	Height *= Growth;
 	const float Left = X * Canvas->ClipX - X * Width;
 	// Fond léger, de la couleur des panneaux de nuit : lisible aussi sur un plafond blanc.
 	if (Look.bBack)
@@ -543,7 +546,7 @@ void ADroneOsd::DrawHUD()
 		}
 	}
 	// Dans l'ordre de EDroneAlert. Betaflight et la batterie ne sont connus qu'une fois lancés.
-	static const TCHAR* Alerts[] = { TEXT(""), TEXT("BORD DE LA CARTE"), TEXT("BATTERIE FAIBLE"), TEXT("POSEZ-VOUS"), TEXT("HORS DE LA CARTE"), TEXT("BATTERIE VIDE"), TEXT("BETAFLIGHT NE RÉPOND PLUS") };
+	static const TCHAR* Alerts[] = { TEXT(""), TEXT("BORD DE LA CARTE"), TEXT("BATTERIE FAIBLE"), TEXT("POSEZ-VOUS"), TEXT("BATTERIE VIDE"), TEXT("HORS DE LA CARTE"), TEXT("BETAFLIGHT NE RÉPOND PLUS") };
 	const EDroneAlert Alert = DroneSim::WorstAlert(S.running && S.phase == DS_PHASE_FROZEN, S.running ? S.battery_alert : 0, Game ? Game->place : DS_PLACE_INSIDE);
 	Write(Alerts[(int32)Alert], 0.5f, 0.42f, Alert == EDroneAlert::Edge ? FColor::Yellow : FColor::Red);
 	if (Alert == EDroneAlert::Outside)
