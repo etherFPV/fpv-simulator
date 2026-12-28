@@ -36,11 +36,12 @@ struct FDroneUiSceneInput
 	/** En m/s. */
 	double Wind = 0;
 	double MenuRight = 0, RowY = 0, HeadBottom = 0;
+	bool bDistinct = false;
 
 	bool operator==(const FDroneUiSceneInput&) const = default;
 	FDroneUiScene Build(double Pixel) const
 	{
-		const FDroneUiTheme& Theme = DroneUiStyle::Theme(bNight);
+		const FDroneUiTheme& Theme = DroneUiStyle::Theme(bNight, bDistinct);
 		return Screen == EDroneUiScreen::PreFlight ? FDroneUiScene::Flight(Theme, Pixel, Map, Wind, (EDroneUiRow)Selected, MenuRight, RowY, HeadBottom)
 												   : FDroneUiScene::Home(Theme, Pixel, Rows, Selected, MenuRight, RowY);
 	}

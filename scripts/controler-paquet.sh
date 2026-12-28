@@ -82,7 +82,7 @@ controler() (
   if [ -z "${CLE_ESSAI_PERMISE:-}" ] && grep -aqE 'name *= *["'"'"']essai' "$sortie/jeu/DroneSimul/Simulateur/libdrone_cabi.so" 2>/dev/null; then
     refus DroneSimul/Simulateur/libdrone_cabi.so "clé publique d'essai"
   fi
-  for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/libdrone_cabi.so \
+  for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/{libdrone_cabi.so,drone-pilot} \
     DroneSimul/extensions/etherfpv.base/extension.toml \
     LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,EZ-TREE.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do
     [ -s "$sortie/jeu/$f" ] || refus "$f" "absent ou vide"
@@ -211,7 +211,7 @@ essai() {
   # Assez long pour être vraiment compressé dans le .pak.
   { echo '[A]'; for _ in $(seq 200); do echo 'Reglage=ordinaire'; done; } >"$E/contenu/DroneSimul/Config/DefaultGame.ini"
   echo contenu >"$E/prepare/DroneSimul/Content/a.uasset"
-  (cd "$base/jeu" && for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/libdrone_cabi.so \
+  (cd "$base/jeu" && for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/{libdrone_cabi.so,drone-pilot} \
     DroneSimul/extensions/etherfpv.base/extension.toml LICENCES/UNREAL/a.txt \
     LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,EZ-TREE.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do echo "texte ordinaire" >"$f"; done
     echo "$H/fabricant/projet/a.c" >DroneSimul/tiers.so

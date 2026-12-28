@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 19;
+pub const DS_API_VERSION: u32 = 21;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -122,7 +122,6 @@ pub const DS_OUTCOME_UNSTABLE: u32 = 10;
 
 pub const DS_MODE_FREE: u32 = 0;
 pub const DS_MODE_RACE: u32 = 1;
-/// 2 est pris par la course contre l'ordinateur.
 pub const DS_MODE_LESSON: u32 = 3;
 
 /// Mode de vol qu'une leçon attend. Le jeu ne le change jamais : l'essai attend le pilote.
@@ -139,6 +138,107 @@ pub const DS_SHAPE_BOX: u32 = 2;
 pub const DS_TEXT_STEP: u32 = 0;
 /// Conseil du dernier essai, ou ce qui l'a arrêté ; vide après une réussite.
 pub const DS_TEXT_ADVICE: u32 = 1;
+/// Course contre l'ordinateur : voir `add_opponent` et `get_race`. Aucun record.
+pub const DS_MODE_VERSUS: u32 = 2;
+
+/// Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
+/// `DS_RACE_*` ci-dessous ; `text` : à montrer.
+pub const DS_EVENT_RACE: u32 = 18;
+pub const DS_RACE_SIGNAL: u64 = 0;
+/// Le joueur est remis au départ, et le décompte refait.
+pub const DS_RACE_FALSE_START: u64 = 1;
+/// Second faux départ : le joueur continue et sera dernier.
+pub const DS_RACE_PENALTY: u64 = 2;
+/// Adversaire absent, en panne ou tombé : la course continue sans lui.
+pub const DS_RACE_OUT: u64 = 3;
+/// Machine trop lente : plus d'une seconde perdue par cette place.
+pub const DS_RACE_LATE: u64 = 4;
+pub const DS_RACE_FINISHED: u64 = 5;
+pub const DS_RACE_OVER_NEWS: u64 = 6;
+/// Décollage avant le décompte : le joueur est remis au départ, sans faute.
+pub const DS_RACE_TOO_EARLY: u64 = 7;
+
+/// `DsRace.phase`. Le joueur ou un adversaire n'est pas prêt.
+pub const DS_RACE_WAITING: u32 = 0;
+pub const DS_RACE_COUNTDOWN: u32 = 1;
+pub const DS_RACE_RUNNING: u32 = 2;
+pub const DS_RACE_OVER: u32 = 3;
+
+pub const DS_SEAT_RACING: u32 = 0;
+pub const DS_SEAT_FINISHED: u32 = 1;
+pub const DS_SEAT_OUT: u32 = 2;
+
+pub const DS_LEVEL_BEGINNER: u32 = 0;
+pub const DS_LEVEL_MEDIUM: u32 = 1;
+pub const DS_LEVEL_GOOD: u32 = 2;
+
+/// Joueur compris.
+pub const DS_MAX_RACE_SEATS: usize = 4;
+
+/// Un adversaire, avec le drone du joueur. Textes copiés par `add_opponent`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsOpponent {
+    /// Programme `drone-pilot`, livré à côté de cette bibliothèque.
+    pub program: *const c_char,
+    /// Dossier de l'extension ouverte par `open_catalog`.
+    pub extension: *const c_char,
+    /// La carte donnée à `load_map`.
+    pub map: *const c_char,
+    /// Un dossier par adversaire, créé au besoin.
+    pub workdir: *const c_char,
+    /// Ses défauts en sont tirés.
+    pub seed: u64,
+    /// `DS_LEVEL_*`
+    pub level: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DsRaceSeat {
+    /// `DS_SEAT_*`
+    pub state: u32,
+    /// Depuis 1 ; même rang pour deux arrivées à la même date.
+    pub rank: u32,
+    /// Tours finis. Une réapparition en garde le compte et refait le tour en cours.
+    pub laps: u32,
+    /// `DS_LEVEL_*`, sauf pour le joueur.
+    pub level: u32,
+    /// Temps d'arrivée depuis le signal ; 0 : pas arrivé.
+    pub time_ns: u64,
+    /// Sur le joueur, au dernier passage franchi par les deux ; négatif : devant lui. À lire
+    /// seulement si `has_gap` vaut 1.
+    pub gap_ns: i64,
+    pub has_gap: u32,
+    /// 1 : la machine n'a pas suivi, son temps est faussé.
+    pub late: u32,
+    /// 0 : rien à dessiner, avant sa première pose, après son arrivée ou son abandon. Toujours 0
+    /// pour le joueur, que `sample` donne.
+    pub shown: u32,
+    pub reserved: u32,
+    /// Comme dans `DsSeatState`, au même instant que `sample` avec ce retard.
+    pub position_m: [f64; 3],
+    pub attitude_wxyz: [f64; 4],
+    pub velocity_mps: [f64; 3],
+}
+
+/// Course contre l'ordinateur en cours.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsRace {
+    /// `DS_RACE_WAITING` à `DS_RACE_OVER`.
+    pub phase: u32,
+    /// Pendant le décompte : 3, 2, 1, puis 0 pendant une attente tirée au sort.
+    pub countdown_s: u32,
+    /// Tours à finir.
+    pub laps: u32,
+    pub seat_count: u32,
+    /// Depuis le signal, pauses exclues.
+    pub time_ns: u64,
+    /// Place 0 : le joueur.
+    pub seats: [DsRaceSeat; DS_MAX_RACE_SEATS],
+}
 
 /// Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
 pub const DS_RECORD_NOTE: u32 = 0;
@@ -200,7 +300,7 @@ pub const DS_PRIORITY_REALTIME: u32 = 2;
 
 /// Au départ : comme une radio débranchée.
 pub const DS_INPUT_NONE: u32 = 0;
-/// Première radio ou manette trouvée. Une radio est réservée au jeu dès ce moment ; une
+/// Radio ou manette choisie par `choose_device`, sinon la seule branchée. Une radio est réservée au jeu dès ce moment ; une
 /// manette reste lisible, car elle sert aussi aux menus.
 pub const DS_INPUT_RADIO: u32 = 1;
 /// Voies données par `set_channels` : clavier ou essai.
@@ -232,6 +332,107 @@ pub const DS_RESUME_THROTTLE: u32 = 2;
 pub const DS_RESUME_ARM_SWITCH: u32 = 3;
 /// Remettre roulis, tangage et lacet au centre.
 pub const DS_RESUME_STICKS: u32 = 4;
+
+/// Branché, mais le système refuse son ouverture.
+pub const DS_DEVICE_UNREADABLE: u32 = 0;
+/// Lu avec un réglage par défaut : à étalonner si c'est une radio.
+pub const DS_DEVICE_DEFAULT: u32 = 1;
+pub const DS_DEVICE_CALIBRATED: u32 = 2;
+
+/// Commence l'étalonnage de l'appareil lu.
+pub const DS_CONTROL_START: u32 = 0;
+pub const DS_CONTROL_CONFIRM: u32 = 1;
+/// Étape facultative seulement.
+pub const DS_CONTROL_SKIP: u32 = 2;
+/// À `DS_STEP_DONE` : rien n'est écrit avant.
+pub const DS_CONTROL_SAVE: u32 = 3;
+pub const DS_CONTROL_CANCEL: u32 = 4;
+/// `value` : 0 roulis, 1 tangage, 2 gaz, 3 lacet. Enregistré aussitôt.
+pub const DS_CONTROL_INVERT: u32 = 5;
+/// `value` : zone morte d'une manette, en %. Enregistrée aussitôt.
+pub const DS_CONTROL_DEADZONE: u32 = 6;
+
+pub const DS_STEP_REST: u32 = 0;
+pub const DS_STEP_EXTREMES: u32 = 1;
+pub const DS_STEP_THROTTLE: u32 = 2;
+pub const DS_STEP_YAW: u32 = 3;
+pub const DS_STEP_PITCH: u32 = 4;
+pub const DS_STEP_ROLL: u32 = 5;
+pub const DS_STEP_ARM: u32 = 6;
+pub const DS_STEP_ANGLE: u32 = 7;
+pub const DS_STEP_PAUSE: u32 = 8;
+pub const DS_STEP_RESPAWN: u32 = 9;
+pub const DS_STEP_DONE: u32 = 10;
+
+/// Dernier geste refusé.
+pub const DS_GESTURE_OK: u32 = 0;
+pub const DS_GESTURE_NOTHING: u32 = 1;
+pub const DS_GESTURE_TRAVEL: u32 = 2;
+pub const DS_GESTURE_NONE: u32 = 3;
+pub const DS_GESTURE_SEVERAL: u32 = 4;
+pub const DS_GESTURE_NOT_BACK: u32 = 5;
+pub const DS_GESTURE_OFF_CENTER: u32 = 6;
+pub const DS_GESTURE_ARM_HIGH: u32 = 7;
+/// Appareil débranché : tout a repris au début.
+pub const DS_GESTURE_UNPLUGGED: u32 = 8;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsDevice {
+    /// À garder dans les réglages du joueur, et à rendre à `choose_device`.
+    pub key: [u8; 176],
+    pub name: [u8; 128],
+    pub gamepad: u32,
+    /// `DS_DEVICE_UNREADABLE`, `_DEFAULT` ou `_CALIBRATED`.
+    pub state: u32,
+}
+
+pub const DS_NOTE_NONE: u32 = 0;
+/// L'appareil choisi n'est pas branché.
+pub const DS_NOTE_ABSENT: u32 = 1;
+/// Plusieurs appareils branchés, aucun choisi.
+pub const DS_NOTE_SEVERAL: u32 = 2;
+/// Deux appareils du même modèle.
+pub const DS_NOTE_TWINS: u32 = 3;
+/// Le système refuse la lecture de l'appareil.
+pub const DS_NOTE_UNREADABLE: u32 = 4;
+/// Étalonnage enregistré abîmé, ou d'un autre appareil.
+pub const DS_NOTE_BAD_CALIBRATION: u32 = 5;
+/// Moins de quatre axes de manches.
+pub const DS_NOTE_NO_STICKS: u32 = 6;
+/// Étalonnage non enregistré.
+pub const DS_NOTE_NOT_SAVED: u32 = 7;
+/// Radio jamais étalonnée : ses axes ne sont pas connus.
+pub const DS_NOTE_CALIBRATE_FIRST: u32 = 8;
+/// La liste des appareils ne se lit pas.
+pub const DS_NOTE_SEARCH: u32 = 9;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsControlsView {
+    /// Les huit premiers.
+    pub devices: [DsDevice; 8],
+    pub device_count: u32,
+    /// Rang de l'appareil lu ; `UINT32_MAX` : aucun, `note` dit pourquoi si un appareil est là.
+    pub used: u32,
+    pub has_sticks: u32,
+    /// Roulis, tangage, gaz, lacet, étalonnés, en millièmes : -1000 à 1000, gaz de 0 à 1000.
+    pub sticks: [i32; 4],
+    pub inverted: [u32; 4],
+    pub deadzone_percent: u32,
+    pub wizard_active: u32,
+    /// `DS_STEP_*`
+    pub wizard_step: u32,
+    pub wizard_optional: u32,
+    /// `DS_GESTURE_*`
+    pub wizard_error: u32,
+    /// Enregistrements réussis depuis l'ouverture.
+    pub saves: u32,
+    /// `DS_NOTE_*` : problème à dire au joueur, dans sa langue.
+    pub note: u32,
+    /// Le même en détail, pour le journal seulement : il peut porter un chemin de la machine.
+    pub detail: [u8; 256],
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -467,6 +668,16 @@ pub struct DsRecordQuery {
     /// `DS_DAMAGE_*`
     pub damage: u32,
     pub reserved: u32,
+}
+
+/// Ce que donneront des choix de vol, dit avant de voler.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsOutlook {
+    /// `DS_OBSTACLES_FELT` ou `DS_OBSTACLES_IGNORED` : le vent suivra-t-il les murs et les arbres ?
+    pub obstacles: u32,
+    /// 1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
+    pub other_map: u32,
 }
 
 /// Records d'un pilotage. Temps à 0 : aucun.
@@ -773,10 +984,107 @@ pub struct DsExtensionsView {
     pub reserved: u32,
 }
 
+/// Relit les réglages.
+pub const DS_TUNER_READ: u32 = 0;
+/// Réglages d'origine du drone. Marche aussi quand rien n'a pu être lu.
+pub const DS_TUNER_RESET: u32 = 1;
+/// `value` : numéro d'une version gardée.
+pub const DS_TUNER_RESTORE: u32 = 2;
+/// Remet les seuls réglages sans lesquels le drone ne vole pas juste.
+pub const DS_TUNER_REPAIR: u32 = 3;
+
+/// Dernière demande refusée : le fichier du pilote n'a pas changé.
+pub const DS_TUNING_OK: u32 = 0;
+/// `name` : `value`, au lieu de `min` à `max`.
+pub const DS_TUNING_OUT_OF_RANGE: u32 = 1;
+/// Le type de rates change, mais pas ses nombres.
+pub const DS_TUNING_OTHER_TYPE: u32 = 2;
+pub const DS_TUNING_ANGLE_SWITCH: u32 = 3;
+/// Interrupteur Angle sur la voie qui arme.
+pub const DS_TUNING_ANGLE_ON_ARM: u32 = 4;
+/// Plus de place dans Betaflight pour l'interrupteur Angle.
+pub const DS_TUNING_NO_FREE_RANGE: u32 = 5;
+/// Fichier de réglages abîmé, ou d'une autre version de Betaflight.
+pub const DS_TUNING_DAMAGED: u32 = 6;
+/// Réglage requis à réparer : `DS_TUNER_REPAIR`.
+pub const DS_TUNING_REQUIRED: u32 = 7;
+/// L'armement n'est pas sur AUX1 en position haute : `DS_TUNER_RESET`.
+pub const DS_TUNING_ARM: u32 = 8;
+/// Réglages changés hors du jeu entre-temps, ou version disparue ; ils viennent d'être relus.
+pub const DS_TUNING_CHANGED: u32 = 9;
+/// Un autre jeu ou Betaflight est ouvert.
+pub const DS_TUNING_IN_USE: u32 = 10;
+/// Betaflight n'a pas gardé `name`.
+pub const DS_TUNING_NOT_KEPT: u32 = 11;
+/// Betaflight ne démarre pas, ne répond pas ou refuse la configuration.
+pub const DS_TUNING_BETAFLIGHT: u32 = 12;
+/// Fichier ou dossier illisible.
+pub const DS_TUNING_FILES: u32 = 13;
+/// Le programme Betaflight est absent.
+pub const DS_TUNING_MISSING: u32 = 14;
+/// Il manque à la version choisie un réglage nécessaire au vol ; les réglages en place sont bons.
+pub const DS_TUNING_UNFIT_VERSION: u32 = 15;
+
+/// Réglages du pilote, dans les unités de Betaflight.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DsTuning {
+    /// 0 Betaflight, 1 Raceflight, 2 Kiss, 3 Actual, 4 Quick.
+    pub rates_type: u32,
+    /// Roulis, tangage, lacet : RC rate, super rate, expo, et la limite en °/s, rarement
+    /// atteinte. Le sens des trois premiers dépend du type.
+    pub axes: [[u32; 4]; 3],
+    /// Inclinaison maximale en mode Angle, °.
+    pub angle_limit: u32,
+    pub angle_gain: u32,
+    /// 0 aucune limite de gaz, 1 course réduite, 2 coupée au-dessus.
+    pub throttle_type: u32,
+    pub throttle_percent: u32,
+    /// 2 pour AUX2 ; 0 : jamais en mode Angle.
+    pub angle_aux: u32,
+    pub angle_min_us: u32,
+    pub angle_max_us: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DsTuningVersion {
+    /// Date Unix en secondes, 0 si elle n'est pas connue.
+    pub unix_s: u64,
+    pub number: u32,
+    /// 0 inconnue, 1 changée hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine.
+    pub reason: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsTunerView {
+    /// Les plus récentes d'abord.
+    pub versions: [DsTuningVersion; 8],
+    pub version_count: u32,
+    /// Une demande est en cours : la suivante est refusée.
+    pub busy: u32,
+    pub has_tuning: u32,
+    pub tuning: DsTuning,
+    /// `DS_TUNING_*`, jamais de phrase : elle pourrait porter un chemin de la machine.
+    pub problem: u32,
+    pub value: u32,
+    pub min: u32,
+    pub max: u32,
+    /// Changements réussis depuis l'ouverture.
+    pub done: u32,
+    /// Nom d'un réglage dans Betaflight, ou vide.
+    pub name: [u8; 32],
+}
+
 const _: () = {
     use std::mem::offset_of;
     assert!(size_of::<DsExtension>() == 136);
     assert!(size_of::<DsExtensionsView>() == 16);
+    assert!(size_of::<DsTuning>() == 80);
+    assert!(size_of::<DsTuningVersion>() == 16);
+    assert!(size_of::<DsTunerView>() == 272);
+    assert!(offset_of!(DsTuning, angle_limit) == 52);
     assert!(size_of::<DsContent>() == 72);
     assert!(size_of::<DsCatalogView>() == 16);
     assert!(size_of::<DsPackageView>() == 200);
@@ -796,6 +1104,7 @@ const _: () = {
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 56);
     assert!(size_of::<DsRecord>() == 40);
+    assert!(size_of::<DsOutlook>() == 8);
     assert!(size_of::<DsModeInfo>() == 1072);
     assert!(size_of::<DsProgress>() == 24);
     assert!(size_of::<DsLessonZone>() == 56);

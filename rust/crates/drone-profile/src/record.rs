@@ -68,6 +68,14 @@ impl Conditions {
         }
     }
 
+    /// Seule la carte change.
+    pub(crate) fn only_map_differs(&self, other: &Self) -> bool {
+        let (here, mut there) = (self.normal(), other.normal());
+        let moved = here.map_hash != there.map_hash;
+        there.map_hash.clone_from(&here.map_hash);
+        moved && here == there
+    }
+
     pub(crate) fn normal(&self) -> Self {
         let mut c = self.clone();
         if c.damage == DAMAGE_OFF {
@@ -247,6 +255,12 @@ impl Sheet {
                 mine.clone_from(known);
             }
         }
+    }
+
+    /// Un temps des mêmes choix, sur une autre version de la carte `map`.
+    pub fn is_other_map(&self, c: &Conditions, map: &str) -> bool {
+        let named = |s: &Slot| s.record.labels.map == map;
+        c.only_map_differs(&self.conditions) && self.slots().into_iter().flatten().any(named)
     }
 
     pub fn uses(&self, ghost: &str) -> bool {

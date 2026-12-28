@@ -30,8 +30,9 @@ mkdir -p "$S/Simulateur" "$S/Betaflight" "$S/LICENCES" "$S/$NOM/glibc"
 # options feraient tout recompiler dans le dossier habituel. Séparateur \x1f : un chemin peut avoir des espaces.
 (cd rust && CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$CARGO=/cargo"$'\x1f'"--remap-path-prefix=$RACINE=/jeu" \
   CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_TARGET_DIR="$RACINE/travail/composants-rust" \
-  cargo zigbuild -q --release --locked -p drone-cabi --target "$CIBLE.$GLIBC")
-cp "travail/composants-rust/$CIBLE/release/libdrone_cabi.so" "$S/Simulateur/"
+  cargo zigbuild -q --release --locked -p drone-cabi -p drone-pilot --target "$CIBLE.$GLIBC")
+# `drone-pilot` : le programme des adversaires, un par drone.
+cp "travail/composants-rust/$CIBLE/release/"{libdrone_cabi.so,drone-pilot} "$S/Simulateur/"
 
 # Sources exactes de Betaflight, par `git archive` : ni fichier compilé, ni journal git, qui contient un nom.
 git -C "$BF" archive "$COMMIT" | tar -x -C "$S/$NOM"
@@ -76,7 +77,7 @@ done
 # Contrôle des licences : chaque bibliothèque liée est citée, aucun modèle n'est resté à remplir.
 # `[yyyy] [name of copyright owner]` n'est pas cherché : c'est le mode d'emploi, dans le texte officiel d'Apache.
 # Même raison pour le texte officiel de la LGPL, seul fichier écarté.
-crates="$(cd rust && cargo tree -p drone-cabi -e normal --prefix none --locked --target "$CIBLE" | awk '!/\(proc-macro\)|\(\// { print $1, $2 }' | sort -u)"
+crates="$(cd rust && cargo tree -p drone-cabi -p drone-pilot -e normal --prefix none --locked --target "$CIBLE" | awk '!/\(proc-macro\)|\(\// { print $1, $2 }' | sort -u)"
 grep -q '^blake3 ' <<<"$crates" || echec "liste des bibliothèques Rust illisible"
 while read -r nom version; do
   grep -qF "  $nom ${version#v} " "$S/LICENCES/RUST.txt" || echec "licence absente : $nom $version"
@@ -93,7 +94,7 @@ done
 V="$S/verif"
 mkdir -p "$V/ouverts"
 cp -r "$S/Simulateur" "$S/Betaflight" "$S/LICENCES" "$V/"
-objcopy --decompress-debug-sections "$V/Simulateur/libdrone_cabi.so" "$V/ouverts/libdrone_cabi.so"
+for f in libdrone_cabi.so drone-pilot; do objcopy --decompress-debug-sections "$V/Simulateur/$f" "$V/ouverts/$f"; done
 objcopy --decompress-debug-sections "$V/Betaflight/betaflight_SITL.elf" "$V/ouverts/betaflight_SITL.elf"
 mkdir "$V/sources"
 tar -xf "$S/$ARCHIVE" -C "$V/sources"
@@ -119,7 +120,7 @@ chercher "$V" /home/ /nix/store
 rm -rf "$V" "$S/textes.txt"
 
 # Autres Linux.
-demande="$(readelf --dyn-syms -W "$S/Simulateur/libdrone_cabi.so" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
+demande="$(readelf --dyn-syms -W "$S"/Simulateur/{libdrone_cabi.so,drone-pilot} | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
 [ "$(printf '%s\n' "$demande" "GLIBC_$GLIBC" | sort -V | tail -1)" = "GLIBC_$GLIBC" ] || echec "le simulateur demande $demande"
 entetes="$(readelf -lW "$S/Betaflight/betaflight_SITL.elf")"
 ! grep -q INTERP <<<"$entetes" || echec "Betaflight n'est pas statique"
@@ -136,7 +137,7 @@ if [ "${1:-}" = essai ]; then
   rm -rf "$S/essai" "$S/make.txt"
   # Les fichiers livrés eux-mêmes volent, avec les bibliothèques système de steam-run.
   # TMPDIR : steam-run ne partage pas /tmp.
-  TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}" DRONE_LIB="$S/Simulateur/libdrone_cabi.so" DRONE_ELF="$S/Betaflight/betaflight_SITL.elf" DRONE_LANCEUR=steam-run \
+  TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}" DRONE_LIB="$S/Simulateur/libdrone_cabi.so" DRONE_PILOTE="$S/Simulateur/drone-pilot" DRONE_ELF="$S/Betaflight/betaflight_SITL.elf" DRONE_LANCEUR=steam-run \
     timeout 300 scripts/essai-c.sh vol || echec "vol avec les fichiers livrés"
   echo "Composants : recette fidèle, vol réussi"
 fi

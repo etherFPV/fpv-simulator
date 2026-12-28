@@ -1,5 +1,6 @@
 //! Échanges UDP avec Betaflight, appelés à 1 kHz : ni attente, ni allocation.
 use crate::packets::{decode_motors, encode_fdm, encode_rc};
+use crate::space::{FDM_PORT, MOTORS_PORT, Network, RC_PORT};
 use crate::{Fdm, FlightController, LinkError};
 use std::io;
 use std::mem::zeroed;
@@ -7,9 +8,6 @@ use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const MOTORS_PORT: u16 = 9002;
-const FDM_PORT: u16 = 9003;
-const RC_PORT: u16 = 9004;
 /// Borne de lecture par appel, bien au-dessus de ce que la file du système peut contenir.
 const MAX_READS: usize = 2048;
 
@@ -48,10 +46,11 @@ pub struct SitlLink {
 }
 
 impl SitlLink {
-    pub fn new() -> Result<Self, LinkError> {
+    /// `network` : le même que celui de Betaflight.
+    pub fn new(network: &Network) -> Result<Self, LinkError> {
         let port = MOTORS_PORT;
-        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, port))
-            .map_err(|source| LinkError::PortBusy { port, source })?;
+        let busy = |source| LinkError::PortBusy { port, source };
+        let socket = network.motors().map_err(busy)?;
         Self::with(socket, FDM_PORT, RC_PORT)
     }
 
@@ -61,7 +60,7 @@ impl SitlLink {
             .map_err(LinkError::io("Port des moteurs"))?;
         stamp_arrivals(&socket).map_err(LinkError::io("Heure d'arrivée des commandes"))?;
         let to = |port| SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
-        Ok(Self {
+        let mut link = Self {
             socket,
             fdm_to: to(fdm_port),
             rc_to: to(rc_port),
@@ -71,7 +70,11 @@ impl SitlLink {
             rate: 1.0,
             times_s: None,
             stats: LinkStats::default(),
-        })
+        };
+        // Un espace isolé garde sa prise d'un vol à l'autre : les ordres du vol d'avant y attendent.
+        link.poll_motors();
+        link.stats = LinkStats::default();
+        Ok(link)
     }
 
     /// À appeler après chaque relance de Betaflight : il reprend le premier paquet comme origine

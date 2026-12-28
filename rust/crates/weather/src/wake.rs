@@ -29,22 +29,26 @@ impl Building {
         if aside.abs() >= 1.0 || !(0.0..tall).contains(&height) {
             return 0.0;
         }
+        let row = ((at.y - self.low.y) / self.row) as usize;
+        let Some([first, last]) = self.ends.get(row).filter(|e| e[0] <= e[1]) else {
+            return 0.0;
+        };
         let round = (1.0 - aside * aside).sqrt();
         let up = height / tall;
         let (here, roof) = (profile(height, roughness), profile(tall, roughness));
-        let left = if at.x < self.low.x {
+        let left = if at.x < *first {
             let reach = front(2.0 * half, tall) * round;
-            let far = (self.low.x - at.x) / reach;
+            let far = (first - at.x) / reach;
             if far >= 1.0 || up >= 0.6 * (1.0 - far * far).sqrt() {
                 return 0.0;
             }
             0.4 * roof * up.powf(0.16)
-        } else if at.x <= self.high.x {
+        } else if at.x <= *last {
             0.0
         } else {
             let length = self.high.x - self.low.x;
             let pocket = cavity(length, 2.0 * half, tall) * round * (1.0 - up * up).sqrt();
-            let far = (at.x - self.high.x) / pocket;
+            let far = (at.x - last) / pocket;
             if far <= 1.0 {
                 -roof * (1.0 - far).powi(2)
             } else if far < 3.0 {

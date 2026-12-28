@@ -1,0 +1,21 @@
+# Vent fort de Titan, pour l'essai du 5 pouces. Hors du catalogue.
+# Publié : 1 à 2 m/s au plus dans les modèles globaux (Lorenz et al., 2018) ; environ 2 m/s par moments à 1 m
+# du sol près du cratère Selk (https://arxiv.org/abs/2611.08700) ; rugosité de 0,5 cm au site de Huygens
+# (https://arxiv.org/abs/2610.35251).
+# Supposé : rafales à 3 m/s, leur forme et leur rythme, turbulence (modèle terrestre).
+schema = 1
+id = "titan-vent"
+seed = 1
+mode = "fixed"
+turbulence_height_m = 3.0
+
+[[step]]
+t_s = 0.0
+wind_mps = 2.0
+wind_from_deg = 240.0
+gust_mps = 3.0
+gust_interval_s = 30.0
+gust_length_m = 40.0
+turbulence = 1.0
+roughness_m = 0.005
+visibility_m = 10000.0

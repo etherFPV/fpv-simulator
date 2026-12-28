@@ -1,6 +1,8 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneUiSimBackend.h"
 
+#include "DroneSimControls.h"
+#include "DroneSimTuner.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiStyle.h"
 #include "Engine/Engine.h"
@@ -90,12 +92,23 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, { TEXT("refus.betaflight.absent"), {} } };
 	}
-	if (Choice.Mode == EDroneUiMode::Free)
+	const bool bFree = Choice.Mode == EDroneUiMode::Free;
+	const FDroneUiWeather* Weather = SimWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
+	const bool bWindy = Weather && !Weather->IsCalm();
+	if (bFree && !bWindy)
 	{
 		return { EKind::Free };
 	}
 	// Nul tant que la carte et les records se lisent : le menu redemande à chaque image.
 	const FDroneRecords* Found = Sim.ReadRecords(ForSim(Choice));
+	using EWalls = FDroneUiVerdict::EWalls;
+	const EWalls Walls = !bWindy ? EWalls::Hidden : !Found ? EWalls::Reading : Found->bWallWind ? EWalls::Felt : Found->Error.IsEmpty() ? EWalls::Open : EWalls::Hidden;
+	if (bFree)
+	{
+		FDroneUiVerdict Out{ EKind::Free };
+		Out.Walls = Walls;
+		return Out;
+	}
 	if (Found && !Found->bHasCourse)
 	{
 		return { EKind::Refused, { TEXT("refus.parcours"), {} } };
@@ -111,11 +124,13 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		Out = { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
 	}
+	Out.Walls = Walls;
 	using ERecords = FDroneUiVerdict::ERecords;
 	Out.Records = !Found ? ERecords::Reading : Found->Error.IsEmpty() ? ERecords::Read : ERecords::Failed;
 	if (Found)
 	{
 		Out.Problem = Found->Error;
+		Out.bOtherMap = Found->bOtherMap;
 		for (const FDroneRecord& One : Found->Best)
 		{
 			Out.Best.Add({ double(One.Ns / 1000000) / 1000, One.bAssisted, One.bGamepad });
@@ -126,7 +141,8 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 
 void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
 {
-	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight).Active : TOptional<FColor>(), Look, Prefs.bManga });
+	Sim.SetOptions(ForFlight(Prefs));
+	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>(), Look, Prefs.bManga });
 }
 
 void FDroneUiSimBackend::EndFlight()
@@ -155,7 +171,7 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 	case EDroneFlightStep::Building:
 		return Loading(TEXT("chargement.decor"));
 	case EDroneFlightStep::Starting:
-		return Loading(TEXT("chargement.betaflight"));
+		return Loading(Sim.IsWindPending() ? TEXT("chargement.vent") : TEXT("chargement.betaflight"));
 	case EDroneFlightStep::Flying:
 	{
 		if (Owner == EOwner::Menu)

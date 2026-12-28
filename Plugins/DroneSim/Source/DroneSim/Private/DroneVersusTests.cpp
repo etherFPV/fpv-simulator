@@ -1,0 +1,47 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DroneRivals.h"
+
+#include "Components/PrimitiveComponent.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimVersusTest, "DroneSim.Adversaires",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Le classement dit qui est qui, et ne cache ni abandon ni machine trop lente ; rien ne peut toucher un adversaire. */
+bool FDroneSimVersusTest::RunTest(const FString&)
+{
+	DsRace Race = {};
+	Race.laps = 3;
+	Race.seat_count = 4;
+	const uint32 Ranks[] = { 3, 1, 4, 2 };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		Race.seats[i].rank = Ranks[i];
+	}
+	Race.seats[0].laps = 1;
+	Race.seats[1].state = DS_SEAT_FINISHED;
+	Race.seats[1].time_ns = 64250000000;
+	Race.seats[1].level = DS_LEVEL_GOOD;
+	Race.seats[1].late = 1;
+	Race.seats[2].state = DS_SEAT_OUT;
+	Race.seats[3].laps = 2;
+	Race.seats[3].level = DS_LEVEL_MEDIUM;
+	Race.seats[3].has_gap = 1;
+	Race.seats[3].gap_ns = -1500000000;
+	TestTrue(TEXT("ordre"), DroneSim::SeatOrder(Race) == TArray<int32>{ 1, 3, 0, 2 });
+	TestEqual(TEXT("joueur"), DroneSim::SeatLine(Race, 0), FString(TEXT("3  Toi  tour 2/3")));
+	TestEqual(TEXT("arrivé, machine lente"), DroneSim::SeatLine(Race, 1), FString(TEXT("1  Ordinateur 1, bon  1:04.250  temps faussé")));
+	TestEqual(TEXT("abandon"), DroneSim::SeatLine(Race, 2), FString(TEXT("4  Ordinateur 2, débutant  abandon")));
+	TestEqual(TEXT("devant le joueur"), DroneSim::SeatLine(Race, 3), FString(TEXT("2  Ordinateur 3, moyen  tour 3/3  -1.500")));
+
+	TestTrue(TEXT("transparent à moins de 3 m seulement"), DroneSim::RivalOpacity(299) < 0.5f && DroneSim::RivalOpacity(301) == 1.f);
+	const ADroneRivals* Rivals = GetDefault<ADroneRivals>();
+	const UPrimitiveComponent* Lines = Cast<UPrimitiveComponent>(Rivals->GetRootComponent());
+	TestTrue(TEXT("ni choc, ni ombre"), Lines && Lines->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Lines->CastShadow);
+	TestEqual(TEXT("aucun son"), Rivals->GetComponents().Num(), 1);
+	return true;
+}
+
+#endif
