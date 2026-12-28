@@ -10,7 +10,7 @@ use drone_core::{Environment, MachCurve, World};
 use drone_course::Course;
 use drone_damage::Level;
 use drone_params::{DroneParams, Table};
-use drone_rules::{Device, Events, GameEvent, Mode, Pilot, Zone};
+use drone_rules::{ChaseSetup, Device, Events, GameEvent, GameView, Mode, Pilot, Zone};
 use glam::DVec3;
 use serde_json::{Value, json};
 use std::fmt;
@@ -64,6 +64,8 @@ const GAME: u8 = 26;
 const PILOT: u8 = 27;
 /// Retard abandonné avant ce pas, en ns.
 const LATE: u8 = 28;
+/// Réapparition ailleurs qu'au départ : place, puis cap.
+const RESET_TO: u8 = 29;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
@@ -188,6 +190,7 @@ fn game_json(g: &GameStart) -> Vec<u8> {
         // Contrôlé à son chargement : toujours écrit.
         "course": course.unwrap_or_default(),
         "zone": g.setup.zone,
+        "chase": g.setup.chase.as_deref(),
         "ns": g.ns,
         "fresh": g.fresh,
     });
@@ -198,11 +201,14 @@ fn read_game(bytes: &[u8]) -> Option<GameStart> {
     let v: Value = serde_json::from_slice(bytes).ok()?;
     let mode = Mode::from_toml(v["mode"].as_str()?, "").ok()?;
     let zone: Option<Zone> = serde_json::from_value(v["zone"].clone()).ok()?;
+    // Absente d'un ancien journal : rien.
+    let chase: Option<ChaseSetup> = serde_json::from_value(v["chase"].clone()).ok()?;
     Some(GameStart {
         setup: Arc::new(GameSetup {
             mode: Arc::new(mode),
             course: Arc::new(Course::from_json(v["course"].as_str()?).ok()?),
             zone,
+            chase: chase.map(Arc::new),
         }),
         ns: v["ns"].as_u64().filter(|ns| *ns < MAX_STEPS)?,
         fresh: v["fresh"].as_bool()?,
@@ -470,6 +476,12 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
         SimCommand::Pause(true) => out.push(PAUSE),
         SimCommand::Pause(false) => out.push(RESUME),
         SimCommand::Reset => out.push(RESET),
+        SimCommand::ResetTo(place) => {
+            out.push(RESET_TO);
+            for x in place.ground.to_array().into_iter().chain([place.yaw]) {
+                out.extend(x.to_le_bytes());
+            }
+        }
         SimCommand::Restarted => out.push(RESTARTED),
         SimCommand::Environment(e) => encode_environment(out, ENVIRONMENT, e),
         SimCommand::Weather(w) => encode_text(out, WEATHER, &weather_json(w.as_deref())),
@@ -617,6 +629,11 @@ impl<'a> Replay<'a> {
         std::mem::take(&mut self.events)
     }
 
+    /// État du jeu après le dernier pas. `None` : journal sans mode de jeu.
+    pub fn game_view(&self) -> Option<GameView> {
+        self.referee.as_ref().map(Referee::view)
+    }
+
     fn tell(&mut self, new: &Events) {
         let step = self.sim.steps();
         for e in new {
@@ -629,8 +646,12 @@ impl<'a> Replay<'a> {
 
     fn apply(&mut self, c: SimCommand) {
         let mut new = Events::new();
+        // Une reprise continue une partie dont le début manque peut-être : le silence reste.
+        let quiet = self.quiet && matches!(c, SimCommand::ResetTo(_));
         game::apply(&mut self.sim, self.referee.as_mut(), c, &mut new);
-        self.tell(&new);
+        if !quiet {
+            self.tell(&new);
+        }
     }
 
     fn play(&mut self, input: &TickInput) -> TickOutput {
@@ -770,6 +791,19 @@ impl<'a> Replay<'a> {
             PAUSE => SimCommand::Pause(true),
             RESUME => SimCommand::Pause(false),
             RESET => SimCommand::Reset,
+            RESET_TO => {
+                let mut n = [0.0; 4];
+                for x in &mut n {
+                    *x = f64::from_le_bytes(take(&mut self.ticks)?);
+                }
+                let [x, y, z, yaw] = n;
+                // Fichier forgé : le calcul n'aurait plus de sens.
+                n.iter().all(|x| x.is_finite()).then_some(())?;
+                SimCommand::ResetTo(Pose {
+                    ground: DVec3::new(x, y, z),
+                    yaw,
+                })
+            }
             RESTARTED => SimCommand::Restarted,
             DAMAGE => {
                 let [level] = take(&mut self.ticks)?;

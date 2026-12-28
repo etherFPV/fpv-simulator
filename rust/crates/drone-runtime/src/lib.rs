@@ -4,10 +4,12 @@
 //! - [`Recorder`] écrit ces entrées, [`Replay`] les rejoue à l'identique.
 //! - [`catalog`] transforme un identifiant en contenu contrôlé, avant le vol.
 //! - [`GameSetup`] choisit un mode de jeu ; ses règles suivent chaque pas sans toucher au vol.
+//! - [`chase`] prépare une poursuite depuis le tracé d'une carte.
 //! - [`ProfileSetup`] dit où garder les records ; un thread à part les écrit.
 //! - [`Session`] l'exécute en temps réel avec Betaflight.
 
 pub mod catalog;
+pub mod chase;
 mod game;
 mod gates;
 mod journal;
@@ -22,7 +24,8 @@ mod watch;
 pub use drone_damage::{Change, Level, MAX_CHANGES, Part};
 pub use drone_profile::{Best, Ghost, Labels, ProfileError, Record};
 pub use drone_rules::{
-    Device, Flight, GameError, GameEvent, GameView, Kind, Mode, Pilot, Place, Reasons, Timed, Zone,
+    ChaseEnd, ChaseLevel, ChaseSetup, ChaseView, Device, Flight, GameError, GameEvent, GameView,
+    Kind, Mode, Pilot, Place, Reasons, Timed, Zone,
 };
 pub use game::GameSetup;
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
