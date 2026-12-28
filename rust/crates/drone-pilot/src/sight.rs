@@ -45,10 +45,8 @@ impl Camera {
         let axes = attitude * DQuat::from_rotation_y(-self.tilt);
         let to = axes.inverse() * (target - eye);
         let [wide, high] = self.half;
-        to.x > 0.0
-            && to.y.abs() <= wide * to.x
-            && to.z.abs() <= high * to.x
-            && world.ray(eye, target).is_none()
+        // Derrière lui, `to.x` est négatif : rien ne passe.
+        to.y.abs() <= wide * to.x && to.z.abs() <= high * to.x && world.ray(eye, target).is_none()
     }
 }
 

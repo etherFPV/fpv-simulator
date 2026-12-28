@@ -344,7 +344,14 @@ mod tests {
         ] {
             assert_eq!(Told::read(&told.to_string()), Some(told));
         }
-        for line in ["HELICE 4 1", "HELICE 0 4", "TIR 0 NaN 0", "TIR 0 0", "DEPART -1", "X 1"] {
+        for line in [
+            "HELICE 4 1",
+            "HELICE 0 4",
+            "TIR 0 NaN 0",
+            "TIR 0 0",
+            "DEPART -1",
+            "X 1",
+        ] {
             assert_eq!(Told::read(line), None, "{line}");
         }
         assert!(Message::read(&long).is_some());
@@ -492,8 +499,8 @@ mod tests {
         let before = now_ns();
         for k in 0..4_000 {
             busy.tell(&pose);
-            if k % 1_000 == 999 {
-                busy.tell(&Told::Respawn(k / 1_000));
+            if k % 40 == 0 {
+                busy.tell(&Told::Respawn(k / 40));
             }
         }
         assert!(now_ns() - before < SECOND_NS / 4, "le jeu a attendu");
@@ -504,9 +511,10 @@ mod tests {
             busy.waiting.is_empty()
         });
         busy.input = None;
+        let all: String = (0..100).map(|k| format!("DEPART {k}\n")).collect();
         until("demandes non lues", || {
             busy.poll();
-            busy.errors() == "DEPART 0\nDEPART 1\nDEPART 2\nDEPART 3\n"
+            busy.errors() == all
         });
     }
 

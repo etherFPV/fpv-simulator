@@ -23,7 +23,9 @@ pub fn free(world: &World, a: DVec3, b: DVec3, room: f64) -> bool {
 /// Où un duel peut se jouer : autour des départs et des stands [supposé].
 pub fn area(mode: &DuelMode) -> [DVec3; 2] {
     let starts = mode.starts.iter().map(|s| s.ground);
-    let all: Vec<_> = starts.chain(mode.stands.map(|s| s.center_m.into())).collect();
+    let all: Vec<_> = starts
+        .chain(mode.stands.map(|s| s.center_m.into()))
+        .collect();
     let low = all.iter().copied().fold(all[0], DVec3::min);
     let high = all.iter().copied().fold(all[0], DVec3::max);
     let around = DVec3::new(12.0, 12.0, 0.0);
@@ -82,18 +84,15 @@ impl Routes {
         routes
     }
 
-    /// Point le plus proche où l'on peut aller sans rien toucher, sinon le plus proche.
+    /// Point le plus proche sans mur entre les deux, sinon le plus proche.
     pub fn nearest(&self, world: &World, from: DVec3) -> Option<usize> {
         let far = |k: &usize| self.points[*k].distance_squared(from);
         let mut near: Vec<_> = (0..self.points.len())
             .filter(|k| far(k) < (2.0 * STEP_M).powi(2))
             .collect();
         near.sort_by(|a, b| far(a).total_cmp(&far(b)));
-        let open = |k: &&usize| free(world, from, self.points[**k], ROOM_M);
-        // Trop près du décor pour une route large : au moins sans mur entre les deux.
         let clear = |k: &&usize| world.ray(from, self.points[**k]).is_none();
-        let best = near.iter().find(open).or(near.iter().find(clear));
-        let best = best.or(near.first()).copied();
+        let best = near.iter().find(clear).or(near.first()).copied();
         best.or_else(|| (0..self.points.len()).min_by(|a, b| far(a).total_cmp(&far(b))))
     }
 

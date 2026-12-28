@@ -128,8 +128,10 @@ impl Gaze {
         floor_m: f64,
     ) -> ([f64; 3], f64) {
         // Il n'anticipe qu'en partie : sa réaction, puis le temps que son regard met à suivre.
-        let late = (time_s - seen.at_s).clamp(0.0, self.eyes.delay_s) + 1.0 / self.eyes.follow;
-        let there = seen.position + seen.velocity * (self.eyes.lead * late);
+        // S'il se déplace avec la cible, son regard n'a rien à rattraper.
+        let late = (time_s - seen.at_s).clamp(0.0, self.eyes.delay_s);
+        let slide = (seen.velocity - s.velocity) / self.eyes.follow;
+        let there = seen.position + (seen.velocity * late + slide) * self.eyes.lead;
         let to = there - (s.position + s.attitude * self.camera.place);
         let (up_sin, up_cos) = libm::sincos(self.camera.tilt);
         let axis = s.attitude * DVec3::new(up_cos, 0.0, up_sin);

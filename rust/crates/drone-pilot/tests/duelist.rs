@@ -74,7 +74,10 @@ impl Ghost {
 fn a_route_goes_around_the_building_without_touching() {
     let (world, mode) = bando();
     let [from, to] = [0, 1].map(|k| mode.starts[k].ground + DVec3::Z * 2.5);
-    assert!(world.ray(from, to).is_some(), "le hangar sépare les départs");
+    assert!(
+        world.ray(from, to).is_some(),
+        "le hangar sépare les départs"
+    );
     let routes = Routes::new(&world, area(&mode), from);
     let path = routes.path(&world, from, |p| p.distance(to) < 2.0);
     assert!(path.len() >= 2 && path.last().unwrap().distance(to) < 2.0);
@@ -82,6 +85,17 @@ fn a_route_goes_around_the_building_without_touching() {
     for p in &path {
         assert!(free(&world, here, *p, ROOM_M), "{here} {p}");
         here = *p;
+    }
+    // D'à côté d'un point aussi, dès qu'un point voisin s'atteint sans rien frôler.
+    for p in routes.points.iter().step_by(3) {
+        for (x, y) in [(0.9, 0.7), (-0.9, 0.7), (0.9, -0.7), (-0.9, -0.7)] {
+            let from = *p + dvec3(x, y, 0.5);
+            let mut near = routes.points.iter().filter(|q| q.distance(from) < 3.0);
+            if near.any(|q| free(&world, from, *q, ROOM_M)) {
+                let path = routes.path(&world, from, |q| q.distance(to) < 2.0);
+                assert!(free(&world, from, path[0], ROOM_M), "{from} {}", path[0]);
+            }
+        }
     }
     // Rien sous le sol, ni dans un mur.
     for p in &routes.points {

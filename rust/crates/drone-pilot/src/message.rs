@@ -61,10 +61,7 @@ pub enum Told {
     /// Le drone du joueur.
     Pose(Pose),
     /// Une hélice de l'adversaire porte maintenant ce nombre de touches.
-    Laser {
-        rotor: u8,
-        hits: u8,
-    },
+    Laser { rotor: u8, hits: u8 },
     /// D'où est venu le tir qu'il vient de recevoir.
     Shot(DVec3),
     /// Se poser au départ de ce rang.
@@ -184,7 +181,9 @@ impl Message {
                 let [armed, contact, crashed, empty, ready, a, b, c, d] = flags[..] else {
                     return None;
                 };
-                let known = [armed, contact, crashed, empty, ready].iter().all(|n| *n <= 1)
+                let known = [armed, contact, crashed, empty, ready]
+                    .iter()
+                    .all(|n| *n <= 1)
                     && [a, b, c, d].iter().all(|n| *n <= MAX_LASER)
                     && (0.0..=MAX_SPEED_MPS).contains(&speed_mps);
                 known.then_some(Self::Shape(Shape {

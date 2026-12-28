@@ -266,7 +266,8 @@ impl Seat {
             Stage::Down => {}
         }
         let flying = matches!(self.stage, Stage::Climb | Stage::Play);
-        if flying && (!shape.armed || shape.crashed && shape.contact && shape.speed_mps < DOWN_MPS) {
+        if flying && (!shape.armed || shape.crashed && shape.contact && shape.speed_mps < DOWN_MPS)
+        {
             self.orders.set(Order::Disarmed);
             self.stage = Stage::Down;
         }

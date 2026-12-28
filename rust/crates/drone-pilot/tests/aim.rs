@@ -129,8 +129,8 @@ fn turning_to_the_target_takes_time() {
             b.step(&seen);
             assert!(b.time_s < 10.0, "{name}");
         }
-        // Au mieux, tout droit à sa vitesse la plus grande.
-        assert!(b.time_s > 150.0 / eyes.turn_dps, "{name} : {}", b.time_s);
+        // 160° à sa vitesse la plus grande, moins ce que le drone gagne en se déplaçant.
+        assert!(b.time_s > 135.0 / eyes.turn_dps, "{name} : {}", b.time_s);
         b.time_s
     });
     assert!(took.is_sorted_by(|a, b| a > b), "{took:?}");
@@ -139,10 +139,10 @@ fn turning_to_the_target_takes_time() {
 /// Il traîne derrière une cible qui traverse : ni son retard, ni son regard ne sont effacés.
 #[test]
 fn a_crossing_target_leaves_him_behind() {
-    let behind = ["debutant", "moyen", "bon"].map(|name| {
+    let follow = |eyes: Eyes| {
         let eyes = Eyes {
             error_deg: 0.0,
-            ..Eyes::named(name).unwrap()
+            ..eyes
         };
         let (mut b, mut watch) = (Bench::new(eyes, 1), Watch::new(eyes.delay_s));
         let place = |t: f64| dvec3(10.0, -15.0 + 3.0 * t, 5.0);
@@ -155,7 +155,15 @@ fn a_crossing_target_leaves_him_behind() {
             b.step(&seen);
         }
         b.off(place(b.time_s))
+    };
+    let levels = ["debutant", "moyen", "bon"].map(|name| Eyes::named(name).unwrap());
+    let behind = levels.map(follow);
+    // Tout anticiper effacerait presque son retard.
+    let sure = follow(Eyes {
+        lead: 1.0,
+        ..levels[1]
     });
+    assert!(sure < 0.6 * behind[1], "{sure} {behind:?}");
     println!("{behind:.1?}");
     assert!(behind.is_sorted_by(|a, b| a > b), "{behind:?}");
     assert!(behind[0] > 6.0 && behind[2] > 0.5, "{behind:?}");
@@ -173,6 +181,12 @@ fn it_goes_and_stops_without_passing() {
         b.apply(done);
         fastest = fastest.max(b.state.velocity.length());
         beyond = beyond.max((b.state.position - to).dot(way));
+        if b.time_s > 1.5 {
+            let nose = (b.state.attitude * DVec3::X).with_z(0.0);
+            let toward = (look - b.state.position).with_z(0.0);
+            let off = nose.angle_between(toward);
+            assert!(off < 0.3, "{} s : nez à {off} rad", b.time_s);
+        }
     }
     assert!((4.0..5.5).contains(&fastest), "{fastest}");
     assert!(beyond < 0.1, "{beyond}");

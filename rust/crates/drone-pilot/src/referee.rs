@@ -183,7 +183,11 @@ impl Referee {
                 continue;
             };
             let mine = me.drone(&self.mode, self.camera, p.position, p.attitude);
-            let drones: [DuelDrone; SEATS] = [mine, self.shape.drone(&self.mode, self.camera, rival.position, rival.attitude)];
+            let drones: [DuelDrone; SEATS] = [
+                mine,
+                self.shape
+                    .drone(&self.mode, self.camera, rival.position, rival.attitude),
+            ];
             let mut out = DuelEvents::new();
             let clear = |a, b| self.world.ray(a, b).is_none();
             let age_ns = at_ns.saturating_sub(rival.at_ns);
@@ -226,7 +230,8 @@ impl Referee {
             return;
         }
         self.rival.tell(&Told::Laser { rotor, hits });
-        self.sent.push((now_ns(), total(&self.duel.view().seats[RIVAL].laser)));
+        self.sent
+            .push((now_ns(), total(&self.duel.view().seats[RIVAL].laser)));
     }
 
     /// L'adversaire dit ses hélices : la touche est donc subie.

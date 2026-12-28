@@ -74,7 +74,10 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
                     touches[1 - seat] += 1;
                     println!("  {time_s:6.1} s : place {seat} touchée, hélice {rotor:?}");
                 }
-                DuelEvent::Respawn { seat: PLAYER, start } => {
+                DuelEvent::Respawn {
+                    seat: PLAYER,
+                    start,
+                } => {
                     println!("  {time_s:6.1} s : place 0 repart");
                     seat.respawn(start)?;
                 }
@@ -106,10 +109,17 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
     let share = seen.map(|n| 100 * n / steps.max(1));
     let respawns = view.seats.each_ref().map(|s| s.respawns);
     println!("  Vue libre {share:?} % du temps ; réapparitions {respawns:?}");
-    let shocks: Vec<_> = seat.shocks.iter().map(|v| (v * 10.0).round() / 10.0).collect();
+    let shocks: Vec<_> = seat
+        .shocks
+        .iter()
+        .map(|v| (v * 10.0).round() / 10.0)
+        .collect();
     println!("  Chocs du joueur, en m/s : {shocks:?}");
     let slowest = referee.delays_ns.iter().max().copied().unwrap_or(0);
-    println!("  Touche subie par l'autre programme en {:.0} ms au plus", 1e-6 * slowest as f64);
+    println!(
+        "  Touche subie par l'autre programme en {:.0} ms au plus",
+        1e-6 * slowest as f64
+    );
     if seat.silences > 0 {
         println!("  Silences de Betaflight : {}", seat.silences);
     }

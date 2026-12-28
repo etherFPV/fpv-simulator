@@ -113,7 +113,11 @@ impl Match {
         let session = &mut self.seat.session;
         let outcome = self.referee.step(session, &shape, &mut self.news);
         for e in &self.news[from..] {
-            if let DuelEvent::Respawn { seat: PLAYER, start } = *e {
+            if let DuelEvent::Respawn {
+                seat: PLAYER,
+                start,
+            } = *e
+            {
                 self.seat.respawn(start).unwrap();
             }
         }
@@ -147,7 +151,10 @@ impl Match {
         self.seat.session.clear_stats();
         let stopped = Instant::now();
         while self.step().unwrap() != Outcome::Ended(DuelEnd::Lost) {
-            assert!(stopped.elapsed() < Duration::from_secs(5), "toujours en jeu");
+            assert!(
+                stopped.elapsed() < Duration::from_secs(5),
+                "toujours en jeu"
+            );
         }
         let end_s = self.seat.session.snapshot().time_s;
         // Le vol libre continue, seul.
