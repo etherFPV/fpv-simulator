@@ -46,7 +46,7 @@ Le vent est inversé à 1 H et ne l'est plus à 1,5 H : cohérent avec la poche 
 | x = 0,5 H et x = 1 H, en travers et en hauteur | 50 | **Régler** |
 | x = 1,5 H, en travers et en hauteur | 25 | **Juger**, une seule fois, réglage fini |
 
-Le profil gardé est le plus loin du cube, au-delà du vent inversé : il demande au modèle de prévoir, pas de combler un trou. Les seuils du plan s'appliquent à ces 25 points. Le résultat sur les 50 autres est donné aussi, mais ne prouve rien. Si le jugement échoue, il reste écrit tel quel : pas de second réglage sur les mêmes points.
+Le profil gardé est le plus loin du cube, au-delà du vent inversé. Les seuils du plan s'appliquent à ces 25 points. Le résultat sur les 50 autres est donné aussi, mais ne prouve rien. Si le jugement échoue, il reste écrit tel quel : pas de second réglage sur les mêmes points.
 
 Un seul nombre devait se régler : l'étalement du sillage sur ses bords. Mis au point sur les 50 points, il ne servait à rien et a été retiré : **aucun nombre n'est réglé**.
 
@@ -59,6 +59,17 @@ Cube de 10 m, cases de 2 m. Jugement fait une seule fois, le 28/12/2026.
 | **25 gardés, x = 1,5 H** | **76 %** | **0,156** | 0,473 (limite : 0,236) | **Passe** |
 | 50 de mise au point | 78 % | 0,163 | 0,650 | Pour information |
 | Les mêmes 50, cases de 1 m | 66 % | 0,192 | 0,650 | Pas mieux : 2 m gardé |
+
+**Ce que ce résultat prouve** : la formule publiée est bien recopiée, et proche d'un cube en soufflerie. Ce n'est **pas** une prédiction validée :
+
+| Sur les 25 mêmes points | Proches | Erreur quadratique | Seuils |
+|---|---|---|---|
+| Vent sans sillage | 32 % | 0,473 | Échoue |
+| Profil mesuré à 1 H, simplement recopié à 1,5 H | 56 % | **0,138** | **Passe**, avec une erreur plus faible que le modèle |
+| Formule de Röckle seule, sans conservation de l'air (chiffre de la relecture) | 72 % | non donné | Au-dessus de 50 % |
+| Modèle | 76 % | 0,156 | Passe |
+
+Le seuil de 50 % est donc large : le passer dit peu. La conservation de l'air n'apporte presque rien sur ce cas. Les 25 valeurs avaient aussi été relevées par l'auteur du code avant de l'écrire : elles n'ont servi à aucun réglage, mais le jugement n'était pas à l'aveugle. Les seuils restent ceux écrits d'avance.
 
 **Point faible** : les côtés du sillage. À 1,5 H derrière, de 0,5 à 1 H de l'axe, le vent calculé vaut 0,73 à 0,99 fois le vent libre, contre 0,50 à 0,77 mesuré : trop fort de 0,22 à 0,42. Le bord du sillage est trop net. Non corrigé : ce serait régler sur les points du jugement. Dans l'axe et en hauteur, l'écart ne dépasse pas 0,16.
 

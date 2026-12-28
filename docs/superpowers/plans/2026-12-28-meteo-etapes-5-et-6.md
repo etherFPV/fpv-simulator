@@ -93,7 +93,7 @@ pub enum WindMapError { TooLarge }
 - [x] V1.2 Essais d'abord, puis grille et faces ouvertes.
 - [x] V1.3 Sillages, puis conservation de l'air.
 - [x] V1.4 Forêt : 0,40 à 2 m dans la forêt de [4]. Le plancher vient de la même source : l'accord n'est **pas** une preuve indépendante. Derrière la forêt, retour du vent en 5 hauteurs d'arbre [Supposé].
-- [x] V1.5 Résultat : 76 % des 25 points gardés, étude à jour ; 2 m gardé. Comparaison à la soufflerie avec des cases de 1 m et de 2 m, à l'échelle réelle. Garder 2 m, sauf si 1 m seul passe.
+- [x] V1.5 Résultat : 76 % des 25 points gardés ; 2 m gardé. **Formule publiée bien recopiée, proche d'un cube en soufflerie**, et non prédiction validée : recopier le profil mesuré à 1 H donne 56 % et une erreur plus faible (0,138 contre 0,156), donc passe aussi. Le seuil est large ; voir l'étude. Comparaison à la soufflerie avec des cases de 1 m et de 2 m, à l'échelle réelle. Garder 2 m, sauf si 1 m seul passe.
 
 **Critères, écrits avant les essais**
 
@@ -133,12 +133,12 @@ Un gain qui dépasse un de ces écarts est abandonné, sans toucher aux écarts.
 
 ## Lot V2 : dans la simulation
 
-- [ ] V2.1 `Weather::new` reçoit un `Option<Arc<WindMap>>`. Vent = `champ × vent à 10 m × (1 + rafale)`, puis turbulence du champ. Hors de la grille : formule actuelle, raccordée sur 4 m.
-- [ ] V2.2 Hauteur mesurée depuis le sol de la case, et non plus depuis le départ, quand le champ existe.
+- [ ] V2.1 `Weather::with_map` ajoute un `Arc<WindMap>` ; `Weather::new` ne change pas. Vent = `champ × vent à 10 m × (1 + rafale)`, puis turbulence du champ. Hors de la grille : formule actuelle, raccordée sur 4 m, ce qui tient aussi le critère de V1 au bord : 0,05 m/s par cm.
+- [ ] V2.2 Hauteur mesurée depuis le sol de la case, et non plus depuis le départ, quand le champ existe. Le vent moyen du champ la contient déjà. Pour l'écart type, la hauteur du départ reste : 10 m d'erreur le changent de moins de 1 % [Calculé], donc aucun sol n'est gardé en mémoire.
 - [ ] V2.3 `Session` calcule le champ dans le thread qui charge la carte ou la météo. Armement refusé tant qu'il n'est pas prêt. Changer de météo garde la grille et refait seulement le vent.
-- [ ] V2.4 Journal : il note que le vent vient de la carte, et l'empreinte du décor. Le rejeu refait le champ depuis ce décor ; décor absent ou différent : refus clair. Les anciens journaux se relisent sans champ.
+- [ ] V2.4 Journal : il note que le vent vient de la carte ; l'en-tête porte déjà l'empreinte du décor. Le rejeu refait le champ depuis ce décor ; décor absent ou différent : refus clair. Les anciens journaux se relisent sans champ.
 - [ ] V2.5 Records : un vent de carte et un vent ouvert ne se comparent pas. `calme` ne change pas.
-- [ ] V2.6 `cout_meteo` : ajouter le champ de `bando-freestyle` aux scènes actuelles, sans retirer les anciennes.
+- [ ] V2.6 `cout_meteo` : ajouter le champ du bando livré aux scènes actuelles (« Bando freestyle » n'est pas livré avec le jeu), sans retirer les anciennes.
 - [ ] V2.7 Vols automatiques sur le bando, `venteux` et `rafales`, avec et sans champ : noter les chocs et l'écart au tracé.
 - [ ] V2.8 Étiquettes dans le contenu, le jour où le champ sert vraiment : en-tête des fichiers `data/weather` et texte de l'écran météo. « Vent derrière les murs : comparé à un cube plein ; ouvertures des ruines : [supposé], non comparé ».
 
