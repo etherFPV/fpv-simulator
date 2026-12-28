@@ -95,6 +95,11 @@ public:
 			Pitch = std::atan((Ax * Cos + Ay * Sin) / Gravity) / AngleLimit;
 			Roll = std::atan((Ax * Sin - Ay * Cos) / Gravity) / AngleLimit;
 		}
+		if (S.position_m[2] < Start[2] + 0.1)
+		{
+			// Au sol, un manche penché, tenu pendant une image bloquée, retourne le drone.
+			Roll = Pitch = 0;
+		}
 		if (Lesson == 1 && Step >= 1 && Step <= 6 && Time - Since > 0.7)
 		{
 			// Une seule manche à la fois : roulis, tangage, lacet, d'abord à droite ou en avant.
