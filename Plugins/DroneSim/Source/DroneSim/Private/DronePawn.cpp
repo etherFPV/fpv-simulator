@@ -400,18 +400,25 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	double Forward = 0.35;
 	DRONE_TEST_VALUE("DroneDemoTangage=", Forward);
 	double Roll = 0, Pitch = Elapsed > 4 && !Latency ? Forward : 0, Height = Sim.GetFirstGateHeight();
+	const bool bLesson = Sim.IsLesson();
+	const double Shake = bLesson ? PlayLesson(Sim) : 0;
 	if (Route.Num() > 1)
 	{
 		FollowRoute(S, Roll, Pitch, Height);
 	}
 	const double Climb = 1.5 * (Height - S.position_m[2]) - S.velocity_mps[2];
 	DemoTrim = bClimb ? FMath::Clamp(DemoTrim + 60 * GetWorld()->GetDeltaSeconds() * Climb, -100.0, 150.0) : 0;
-	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + DemoTrim + 120 * Climb, 1050, 1600)) : 1000;
+	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + DemoTrim + 120 * Climb + Shake, 1050, 1600)) : 1000;
 	static const bool bRestart = DRONE_TEST_FLAG("DroneRecommencer");
-	const bool bSwitch = DemoTime > 0 && (!bRestart || PlayRestart(Sim));
+	const bool bLowered = bLesson && (LessonDemo == ELessonDemo::Back || LessonDemo == ELessonDemo::Advice);
+	const bool bSwitch = DemoTime > 0 && !bLowered && (!bRestart || PlayRestart(Sim));
 	const uint16 Channels[16] = { Stick(Roll), Stick(Pitch), Restart == ERestart::Fly ? Gas : uint16(1000), 1500, uint16(bSwitch ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
 	Sim.SetKeyboard(Channels);
+	if (bLesson)
+	{
+		return;
+	}
 	if (Latency)
 	{
 		if (Elapsed > 3 && Latency->Compare())
