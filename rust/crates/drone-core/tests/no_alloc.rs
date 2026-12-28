@@ -49,7 +49,16 @@ fn flying_and_crashing_allocate_nothing() {
         0.005,
         3,
     );
-    crash(&p, &World::from_scene(&scene).unwrap());
+    let world = World::from_scene(&scene).unwrap();
+    crash(&p, &world);
+
+    let before = COUNT.with(Cell::get);
+    let hits = (0..1_000).filter(|k| {
+        let to = dvec3(0.004 * f64::from(*k) - 2.0, 0.3, -0.5);
+        world.ray(DVec3::Z * 0.5, to).is_some()
+    });
+    assert_eq!(hits.count(), 1_000);
+    assert_eq!(COUNT.with(Cell::get), before);
 }
 
 fn crash(p: &DroneParams, world: &World) {

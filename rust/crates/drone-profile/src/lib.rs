@@ -4,13 +4,16 @@
 //! `<racine>/profiles/<id>/records/` : un document `doc-store` par [`Conditions`].
 //! `<racine>/profiles/<id>/ghosts/<empreinte>.dsghost` : un fichier par fantôme. Seuls restent
 //! celui de chaque record et celui du record d'avant.
+//! `<racine>/profiles/<id>/progress/` : un document par leçon, règles et appareil, à part des records.
 //! `<racine>/profiles/<id>/.ghosts.lock` : partagé pendant un enregistrement, seul pour le ménage.
 mod error;
 mod ghost;
+mod progress;
 mod record;
 
 pub use error::{Notice, ProfileError};
 pub use ghost::Ghost;
+pub use progress::Tries;
 pub use record::{
     Best, Conditions, DAMAGE_OFF, GAMEPAD, Labels, RADIO, Reason, Record, WeatherKey,
 };
@@ -27,6 +30,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 pub struct Profile {
     store: Store,
+    /// Progression des leçons.
+    progress: PathBuf,
     ghosts: PathBuf,
     /// Fichier du verrou des fantômes.
     lock: PathBuf,
@@ -44,14 +49,14 @@ pub struct Saved {
 }
 
 /// Une fiche telle qu'elle est sur le disque.
-struct Loaded {
+struct Loaded<T> {
     /// Dernière révision, même abîmée ; 0 : aucune.
     head: u32,
-    sheet: Option<Sheet>,
+    sheet: Option<T>,
     damaged: Vec<u32>,
 }
 
-impl Loaded {
+impl<T> Loaded<T> {
     fn notices(&self, key: &str) -> Vec<Notice> {
         let note = |&rev| Notice::Damaged {
             key: key.into(),
@@ -90,6 +95,7 @@ impl Profile {
         let store = Store::open_even_published(&records)?;
         let mut profile = Self {
             store,
+            progress: dir.join("progress"),
             ghosts: dir.join("ghosts"),
             lock: dir.join(".ghosts.lock"),
             sheets: HashMap::new(),
@@ -112,7 +118,7 @@ impl Profile {
                 whole = false;
                 continue;
             };
-            match load(&profile.store, &key) {
+            match load(&profile.store, &key, Sheet::from_bytes) {
                 Ok(found) => {
                     whole &= found.is_whole(&records.join(&key));
                     notices.extend(found.notices(&key));
@@ -135,6 +141,12 @@ impl Profile {
     /// classé ou le non classé, qui ne se comparent jamais.
     pub fn best(&self, c: &Conditions, what: Best, ranked: bool) -> Option<&Record> {
         self.sheets.get(&c.key())?.best(what, ranked)
+    }
+
+    /// Un temps des mêmes choix existe, mais sur une autre version de la carte nommée `map`. Un
+    /// record sans nom de carte ne compte pas : il peut venir d'une autre carte.
+    pub fn has_other_map(&self, c: &Conditions, map: &str) -> bool {
+        self.sheets.values().any(|s| s.is_other_map(c, map))
     }
 
     /// Propose un temps. Un temps égal garde le premier. `Record::ghost` est rempli ici ; un
@@ -162,7 +174,7 @@ impl Profile {
             sharing => sharing,
         };
         loop {
-            let found = load(&self.store, &key)?;
+            let found = load(&self.store, &key, Sheet::from_bytes)?;
             let mut notices = found.notices(&key);
             let damaged = !notices.is_empty();
             let mut sheet = found.sheet.unwrap_or_else(|| Sheet::new(c));
@@ -331,7 +343,11 @@ impl Profile {
 
 /// Dernière révision lisible. Une révision plus récente que ce programme arrête tout : écrire
 /// par-dessus cacherait ce qu'elle contient.
-fn load(store: &Store, key: &str) -> Result<Loaded, ProfileError> {
+fn load<T>(
+    store: &Store,
+    key: &str,
+    read: fn(&[u8], &str) -> Result<T, Damage>,
+) -> Result<Loaded<T>, ProfileError> {
     let head = match store.head(key) {
         Err(StoreError::NotFound(_)) => 0,
         head => head?,
@@ -343,7 +359,7 @@ fn load(store: &Store, key: &str) -> Result<Loaded, ProfileError> {
             Err(StoreError::Io(_, e)) if e.kind() == ErrorKind::NotFound => continue,
             bytes => bytes?,
         };
-        match Sheet::from_bytes(&bytes, key) {
+        match read(&bytes, key) {
             Ok(good) => {
                 sheet = Some(good);
                 break;

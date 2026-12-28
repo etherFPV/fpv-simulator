@@ -10,15 +10,18 @@ pub struct Rates {
     pub angle_limit: f64,
 }
 
+/// Valeur d'une ligne « set nom = valeur ». `None` : valeur d'usine.
+pub(crate) fn setting<'a>(settings: &'a str, name: &str) -> Option<&'a str> {
+    let mut lines = settings.lines().filter_map(|l| l.strip_prefix("set "));
+    lines.find_map(|l| {
+        let (key, value) = l.split_once('=')?;
+        (key.trim() == name).then(|| value.trim())
+    })
+}
+
 impl Rates {
     pub fn read(settings: &str) -> Result<Self, String> {
-        let get = |name: &str| {
-            let mut lines = settings.lines().filter_map(|l| l.strip_prefix("set "));
-            lines.find_map(|l| {
-                let (key, value) = l.split_once('=')?;
-                (key.trim() == name).then(|| value.trim())
-            })
-        };
+        let get = |name: &str| setting(settings, name);
         // 60° : valeur d'usine.
         let angle_limit = get("angle_limit").map_or(Ok(60.0), str::parse);
         let angle_limit = angle_limit.map_err(|_| "angle_limit : nombre attendu")?;

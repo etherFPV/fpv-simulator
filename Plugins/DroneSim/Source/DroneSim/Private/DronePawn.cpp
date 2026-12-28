@@ -35,6 +35,8 @@ static TAutoConsoleVariable<bool> CVarHorizon(TEXT("DroneSim.Horizon"), false, T
 
 /** Bornes d'exposition dans une maison : pièce sombre, puis pièce bien éclairée. */
 static constexpr float IndoorExposure[2] = { 2, 8 };
+/** Sous les arbres, l'exposition automatique éclaircit jusqu'à délaver l'image. Réglé à l'œil, supposé. */
+static constexpr float ForestExposure = -0.6f;
 
 static UDroneSimSubsystem* GetSim(const AActor& Actor)
 {
@@ -60,6 +62,11 @@ void ADronePawn::BeginPlay()
 {
 	Super::BeginPlay();
 	bDemo = DRONE_TEST_FLAG("DroneDemo");
+	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map && Map->IsForest())
+	{
+		Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
+		Camera->PostProcessSettings.AutoExposureBias = ForestExposure;
+	}
 	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map && Map->IsIndoors())
 	{
 		Route = Map->GetRoute();
@@ -162,8 +169,10 @@ void ADronePawn::Tick(float DeltaSeconds)
 		if (const DsVehicle& V = Sim->GetVehicle(); V.diameter_m > 0)
 		{
 			Camera->SetRelativeLocation(DroneSim::ToUnreal(V.camera_pos_m));
-			Camera->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(V.camera_tilt_rad), 0, 0));
-			Camera->SetFieldOfView(FMath::RadiansToDegrees(V.camera_fov_rad));
+			const FDronePilotOptions& Pilot = Sim->GetOptions();
+			Camera->SetRelativeRotation(FRotator(Pilot.CameraTilt.Get(FMath::RadiansToDegrees(V.camera_tilt_rad)), 0, 0));
+			Camera->SetFieldOfView(Pilot.FieldOfView.Get(FMath::RadiansToDegrees(V.camera_fov_rad)));
+			Sound->SetVolumes(Pilot.MotorVolume, Pilot.WindVolume);
 		}
 	}
 	Sim->Update();
@@ -185,6 +194,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
 		Sound->Follow(S, Sim->GetVehicle().hover_rad_s, Sim->GetAirSpeed());
 		ShowGhost(*Sim);
+		ShowRivals(*Sim, Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 	}
 }
 
@@ -476,15 +486,23 @@ void ADroneOsd::Write(const FString& Text, float X, float Y, const FColor& Color
 	{
 		return;
 	}
-	const float Scale = Size * FMath::Max(1.5f, Canvas->ClipY / 480);
+	const UDroneSimSubsystem* Sim = GetSim(*this);
+	const FDroneOsdOptions Look = Sim ? Sim->GetOptions().Osd : FDroneOsdOptions();
+	const float Usual = Size * FMath::Max(1.5f, Canvas->ClipY / 480);
 	UFont* Font = GEngine->GetMediumFont();
 	float Width = 0, Height = 0;
-	GetTextSize(Text, Width, Height, Font, Scale);
+	GetTextSize(Text, Width, Height, Font, Usual);
+	const float Growth = DroneSim::OsdGrowth(Look.Size, X, Y, Width / Canvas->ClipX), Scale = Growth * Usual;
+	Width *= Growth;
+	Height *= Growth;
 	const float Left = X * Canvas->ClipX - X * Width;
 	// Fond léger, de la couleur des panneaux de nuit : lisible aussi sur un plafond blanc.
-	DrawRect(FLinearColor(0.01f, 0.02f, 0.05f, 0.4f), Left - 4 * Scale, Y * Canvas->ClipY - Scale, Width + 8 * Scale, Height + 2 * Scale);
+	if (Look.bBack)
+	{
+		DrawRect(FLinearColor(0.01f, 0.02f, 0.05f, 0.4f), Left - 4 * Scale, Y * Canvas->ClipY - Scale, Width + 8 * Scale, Height + 2 * Scale);
+	}
 	DrawText(Text, FLinearColor::Black, Left + Scale, Y * Canvas->ClipY + Scale, Font, Scale);
-	DrawText(Text, Color, Left, Y * Canvas->ClipY, Font, Scale);
+	DrawText(Text, DroneSim::OsdColor(Color, Look.bDistinct), Left, Y * Canvas->ClipY, Font, Scale);
 }
 
 void ADroneOsd::DrawHUD()
@@ -505,31 +523,50 @@ void ADroneOsd::DrawHUD()
 		return;
 	}
 	const DsSeatState& S = Sim->GetState();
-	static const TCHAR* Alerts[] = { TEXT(""), TEXT("BATTERIE FAIBLE"), TEXT("POSEZ-VOUS"), TEXT("BATTERIE VIDE") };
-	const double Speed = 3.6 * FMath::Sqrt(FMath::Square(S.velocity_mps[0]) + FMath::Square(S.velocity_mps[1]) + FMath::Square(S.velocity_mps[2]));
-	Write(FString::Printf(TEXT("%.1f V   %.0f A   %.0f mAh"), S.battery_v, S.current_a, S.used_mah), 0.05f, 0.90f);
-	Write(FString::Printf(TEXT("%.0f km/h   %.1f m"), Speed, Sim->GetHeight()), 0.95f, 0.90f);
+	const FDroneOsdOptions& Osd = Sim->GetOptions().Osd;
+	auto Shows = [&](EDroneOsdItem Item) { return DroneSim::OsdShows(Item, Osd); };
+	const bool bMetres = Osd.Speed == 2;
+	const TCHAR* const Unit = bMetres ? TEXT("m/s") : TEXT("km/h");
+	const double PerMetre = bMetres ? 1 : 3.6;
+	const double Speed = PerMetre * FMath::Sqrt(FMath::Square(S.velocity_mps[0]) + FMath::Square(S.velocity_mps[1]) + FMath::Square(S.velocity_mps[2]));
+	if (Shows(EDroneOsdItem::Battery))
+	{
+		Write(FString::Printf(TEXT("%.1f V"), S.battery_v) + (Shows(EDroneOsdItem::Current) ? FString::Printf(TEXT("   %.0f A   %.0f mAh"), S.current_a, S.used_mah) : FString()), 0.05f, 0.90f);
+		Write((Shows(EDroneOsdItem::Speed) ? FString::Printf(TEXT("%.0f %s   "), Speed, Unit) : FString()) + FString::Printf(TEXT("%.1f m"), Sim->GetHeight()), 0.95f, 0.90f);
+	}
 	const DsGameState* Game = Sim->GetGame();
-	const bool bRace = Game && Game->kind == DS_MODE_RACE;
+	const bool bRace = Game && (Game->kind == DS_MODE_RACE || Game->kind == DS_MODE_VERSUS);
 	const int32 Flown = Game ? int32(Game->flight_s) : 0;
-	Write(FString::Printf(TEXT("%02d:%02d"), Flown / 60, Flown % 60), 0.95f, 0.05f);
+	if (Shows(EDroneOsdItem::Clock))
+	{
+		Write(FString::Printf(TEXT("%02d:%02d"), Flown / 60, Flown % 60), 0.95f, 0.05f);
+	}
 	if (bRace)
 	{
 		DrawRace(*Sim, *Game);
+		if (const DsRace* Versus = Sim->GetRace())
+		{
+			DrawVersus(*Sim, *Versus);
+		}
 	}
 	else if (Game)
 	{
-		Write(FString::Printf(TEXT("Vitesse max %.0f km/h"), 3.6 * Game->max_speed_mps), 0.05f, 0.05f);
-		Write(FString::Printf(TEXT("Portiques %d"), Sim->GetGates()), 0.05f, 0.11f);
-	}
-	if (Game && Game->place != DS_PLACE_INSIDE)
-	{
-		const bool bOut = Game->place == DS_PLACE_OUTSIDE;
-		Write(bOut ? TEXT("HORS DE LA CARTE") : TEXT("BORD DE LA CARTE"), 0.5f, 0.42f, bOut ? FColor::Red : FColor::Yellow);
-		if (bOut)
+		if (Shows(EDroneOsdItem::Speed))
 		{
-			Write(TEXT("Baisse l'interrupteur d'armement : retour au départ"), 0.5f, 0.48f, FColor::Yellow);
+			Write(FString::Printf(TEXT("Vitesse max %.0f %s"), PerMetre * Game->max_speed_mps, Unit), 0.05f, 0.05f);
 		}
+		if (Shows(EDroneOsdItem::Laps))
+		{
+			Write(FString::Printf(TEXT("Portiques %d"), Sim->GetGates()), 0.05f, 0.11f);
+		}
+	}
+	// Dans l'ordre de EDroneAlert. Betaflight et la batterie ne sont connus qu'une fois lancés.
+	static const TCHAR* Alerts[] = { TEXT(""), TEXT("BORD DE LA CARTE"), TEXT("BATTERIE FAIBLE"), TEXT("POSEZ-VOUS"), TEXT("BATTERIE VIDE"), TEXT("HORS DE LA CARTE"), TEXT("BETAFLIGHT NE RÉPOND PLUS") };
+	const EDroneAlert Alert = DroneSim::WorstAlert(S.running && S.phase == DS_PHASE_FROZEN, S.running ? S.battery_alert : 0, Game ? Game->place : DS_PLACE_INSIDE);
+	Write(Alerts[(int32)Alert], 0.5f, 0.42f, Alert == EDroneAlert::Edge ? FColor::Yellow : FColor::Red);
+	if (Alert == EDroneAlert::Outside)
+	{
+		Write(TEXT("Baisse l'interrupteur d'armement : retour au départ"), 0.5f, 0.48f, FColor::Yellow);
 	}
 	// Le menu de pause dit la même chose, au même endroit.
 	if (!Sim->IsMenu() || !Sim->IsPaused() || Sim->IsResuming())
@@ -541,7 +578,7 @@ void ADroneOsd::DrawHUD()
 		Write(Sim->GetWeatherText(), 0.5f, 0.10f);
 		if (Sim->GetWind().Size() > 0)
 		{
-			Write(TEXT("Murs et arbres n'abritent pas encore du vent"), 0.5f, 0.15f);
+			Write(Sim->HasWallWind() ? TEXT("Le vent suit les murs et les arbres, effet supposé") : TEXT("Murs et arbres n'abritent pas du vent sur cette carte"), 0.5f, 0.15f);
 		}
 	}
 	if (!S.running)
@@ -549,7 +586,7 @@ void ADroneOsd::DrawHUD()
 		return;
 	}
 	const TCHAR* Status = S.phase == DS_PHASE_PAUSED ? TEXT("PAUSE")
-		: S.phase == DS_PHASE_FROZEN ? TEXT("BETAFLIGHT NE RÉPOND PLUS")
+		: S.phase == DS_PHASE_FROZEN ? TEXT("")
 		: !S.has_report ? TEXT("DÉMARRAGE")
 		: S.armed ? TEXT("")
 		: Game && Game->ready ? TEXT("PRÊT") : TEXT("PAS PRÊT");
@@ -591,7 +628,6 @@ void ADroneOsd::DrawHUD()
 			Write(TEXT("Baisse l'interrupteur d'armement"), 0.5f, 0.81f);
 		}
 	}
-	Write(Alerts[FMath::Min(S.battery_alert, 3u)], 0.5f, 0.60f, FColor::Red);
 }
 
 ADroneGameMode::ADroneGameMode()

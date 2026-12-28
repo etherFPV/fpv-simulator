@@ -29,7 +29,7 @@ parcours() {
 # Leçon volée bien, puis mal, et jugée au rejeu.
 lecon() {
   local nom="lecon-$1"
-  timeout 100 scripts/isoler.sh "$PROGRAMME" lecon "maps/ecole/lecons/$nom.toml" \
+  timeout 100 scripts/isoler.sh "$PROGRAMME" lecon "extensions/etherfpv.base/data/lessons/$nom.toml" \
     maps/ecole/terrain-ecole.json --dossier "$DOSSIER/$nom" --journal "$DOSSIER/$nom.dsvol" \
     >"$DOSSIER/$nom.txt" 2>&1
 }

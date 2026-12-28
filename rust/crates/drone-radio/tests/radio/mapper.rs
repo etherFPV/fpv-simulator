@@ -55,6 +55,21 @@ fn dualsense_sticks_give_mode_2_aetr() {
     assert_eq!(mapper.channels(&raw)[..4], [1000, 1000, 1000, 1250]);
 }
 
+/// Gaz inversés par erreur : manche en bas, le drone reçoit pleins gaz. L'interrupteur d'une radio
+/// n'est pas retenu ici : Betaflight refuse d'armer, `reversed_throttle_never_arms` le montre.
+#[test]
+fn reversed_throttle_sends_full_throttle_at_rest() {
+    let mut cal = default_calibration(&radio()).unwrap();
+    cal.throttle.inverted = !cal.throttle.inverted;
+    let mut mapper = Mapper::new(cal);
+    let (_, mut raw) = tx();
+    mapper.channels(&raw);
+    mapper.set_owner(Owner::Drone).unwrap();
+    raw.set_axis(4, 2047);
+    let channels = mapper.channels(&raw);
+    assert_eq!((channels[2], channels[4]), (2000, 2000));
+}
+
 /// Le ressort ramène le manche au milieu : relâché, il ne doit pas pousser le drone vers le haut.
 #[test]
 fn a_released_gamepad_stick_means_no_throttle() {

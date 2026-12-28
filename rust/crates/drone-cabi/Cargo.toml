@@ -14,18 +14,20 @@ crate-type = ["cdylib"]
 doctest = false
 
 [dependencies]
+blake3.workspace = true
 content-id.workspace = true
 drone-bf-link.workspace = true
 drone-core.workspace = true
 drone-course.workspace = true
+drone-install.workspace = true
 drone-params.workspace = true
+drone-pilot.workspace = true
 drone-power.workspace = true
 drone-radio.workspace = true
+drone-rules.workspace = true
 drone-runtime.workspace = true
 dscol.workspace = true
 glam.workspace = true
 map-format.workspace = true
 weather.workspace = true
 
-[dev-dependencies]
-blake3.workspace = true

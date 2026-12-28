@@ -13,6 +13,7 @@ pkgs.mkShell {
     gcc
     gnumake # compilation de Betaflight SITL
     imagemagick # clarté des images des essais
+    openssl # signature des extensions
     meshoptimizer # gltfpack, allège les modèles 3D
   ];
 }

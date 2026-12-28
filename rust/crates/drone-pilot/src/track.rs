@@ -1,5 +1,7 @@
 //! Suivi d'un tracé au manche, en mode Acro : le vrai Betaflight et les vrais moteurs font le reste.
 //! Le mode Angle s'arrête à 60° : il ne sait ni pousser vers le bas, ni freiner une plongée de côté.
+use crate::player::Shake;
+use crate::pursuit::FASTEST;
 use crate::rates::Rates;
 use drone_core::State;
 use glam::DVec3;
@@ -21,6 +23,10 @@ const FAINT: f64 = 0.2 * GRAVITY;
 const IDLE: f64 = 0.3 * GRAVITY;
 /// Correction de la poussée, à chaque pas de 1 ms.
 const TRIM: f64 = 5e-3;
+/// Part de la mesure de l'air gardée à chaque pas de 1 ms, soit 30 ms de retard. Une manœuvre
+/// accélère les hélices, donc leur traînée ; prise sur l'instant, elle redresse la force voulue,
+/// ce qui demande une manœuvre plus forte : le drone se retournait au sommet d'une bosse. [supposé]
+const AIR: f64 = 1.0 / 30.0;
 
 struct Step {
     at: DVec3,
@@ -43,6 +49,12 @@ pub struct Track {
     rates: Option<Rates>,
     /// Poussée ajoutée peu à peu : la table des gaz est faite sur place, pas en vol rapide.
     trim: f64,
+    /// Force de l'air de côté, lissée.
+    air: DVec3,
+    /// Part de la vitesse prévue, voir [`Track::set_pace`]. Rien : toute.
+    pace: Option<f64>,
+    /// Mains d'un joueur. Rien : parfaites.
+    shake: Option<Shake>,
 }
 
 /// Arrivée depuis le départ, puis `laps` tours et un de plus pour finir lancé.
@@ -81,12 +93,35 @@ impl Track {
             throttle,
             rates: Some(rates),
             trim: 0.0,
+            air: DVec3::ZERO,
+            pace: None,
+            shake: None,
         }
     }
 
     /// Reprend le tracé du début.
     pub fn restart(&mut self) {
-        (self.next, self.trim) = (0, 0.0);
+        (self.next, self.trim, self.air) = (0, 0.0, DVec3::ZERO);
+    }
+
+    pub fn shake(&mut self, shake: Shake) {
+        self.shake = Some(shake);
+    }
+
+    /// Part de la vitesse prévue au départ, un peu plus d'un au plus. Le chemin ne change pas.
+    pub fn set_pace(&mut self, pace: f64) {
+        self.pace = Some(pace.clamp(0.05, FASTEST));
+    }
+
+    /// Reprend le tracé à cette distance de son début.
+    pub fn seek(&mut self, along_m: f64) {
+        let mut left = along_m;
+        let gone = self.steps.windows(2).take_while(|w| {
+            left -= w[0].at.distance(w[1].at);
+            left >= 0.0
+        });
+        self.next = gone.count();
+        (self.trim, self.air) = (0.0, DVec3::ZERO);
     }
 
     /// Manches et gaz. Appelée à 1 kHz : ni attente ni allocation.
@@ -100,15 +135,17 @@ impl Track {
             self.next += 1;
         }
         let here = &self.steps[self.next];
+        let pace = self.pace.unwrap_or(1.0);
         let direction = here.velocity.normalize();
         let gap = here.at - s.position;
         let gap = (gap - direction * gap.dot(direction)).clamp_length_max(1.0);
-        let back = PULL * gap + DAMP * (here.velocity - s.velocity) + DVec3::Z * GRAVITY;
+        let back = PULL * gap + DAMP * (here.velocity * pace - s.velocity) + DVec3::Z * GRAVITY;
 
         let up = s.attitude * DVec3::Z;
         let felt = s.attitude * s.specific_force;
         // L'air donne déjà cette part de la force, ou s'y oppose.
-        let air = felt - up * felt.dot(up);
+        self.air += AIR * (felt - up * felt.dot(up) - self.air);
+        let air = self.air;
         let speed2 = s.velocity.length_squared();
         let aim = self.planned(LEAN_AHEAD_S, speed2) + back - air;
         let force = self.planned(PUSH_AHEAD_S, speed2) + back - air;
@@ -130,17 +167,24 @@ impl Track {
             let trim = self.trim + TRIM * (push - s.specific_force.z);
             self.trim = trim.clamp(-GRAVITY, GRAVITY);
         }
-        (sticks, self.throttle(push + self.trim))
+        let throttle = self.throttle(push + self.trim);
+        let Some([roll, pitch, lift]) = self.shake.as_mut().map(Shake::step) else {
+            return (sticks, throttle);
+        };
+        let sticks = [sticks[0] + roll, sticks[1] + pitch, sticks[2]];
+        (sticks, (throttle + lift).clamp(0.0, 1.0))
     }
 
     /// Accélération moyenne du tracé sur ces prochaines secondes, à la vitesse réelle.
     fn planned(&self, seconds: f64, speed2: f64) -> DVec3 {
+        let pace = self.pace.unwrap_or(1.0);
         let steps = &self.steps[self.next..];
-        let end = steps[0].time + seconds;
+        // Plus lent, il voit moins loin dans le même temps.
+        let end = steps[0].time + seconds * pace;
         let count = steps.partition_point(|k| k.time <= end);
         let sum: DVec3 = steps[..count]
             .iter()
-            .map(|k| k.curvature * speed2 + k.along)
+            .map(|k| k.curvature * speed2 + k.along * (pace * pace))
             .sum();
         sum / count as f64
     }

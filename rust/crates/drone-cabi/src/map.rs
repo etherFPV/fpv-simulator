@@ -4,6 +4,8 @@ use crate::types::*;
 use drone_course::{Course, Direction, Gate, GateKind, Pass, SCHEMA, Side, Start};
 use dscol::{Capsule, DscolError, Instance, Material, Mesh, Scene};
 use std::ffi::{CStr, c_char};
+use std::fs::File;
+use std::io::Write;
 use std::path::Path;
 
 /// # Safety
@@ -61,12 +63,22 @@ fn failed(e: impl ToString) -> Failure {
     Failure::Failed(e.to_string())
 }
 
-/// Un fichier coupé par une panne ne remplace jamais le bon.
-fn save(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+/// Écrit à côté, vide sur le disque, puis remplace d'un coup : une coupure laisse l'ancien fichier
+/// ou le nouveau, entiers.
+pub fn save(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
     let part = path.with_added_extension("part");
-    std::fs::write(&part, bytes)
-        .and_then(|()| std::fs::rename(&part, path))
-        .map_err(|e| Failure::Failed(format!("{} : {e}", path.display())))
+    let write = || {
+        let mut file = File::create(&part)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&part, path)?;
+        // Le nouveau nom aussi. Le fichier est déjà en place : un refus ici n'est pas un échec.
+        if let Some(dir) = path.parent() {
+            let _ = File::open(dir).and_then(|d| d.sync_all());
+        }
+        Ok(())
+    };
+    write().map_err(|e: std::io::Error| Failure::Failed(format!("{} : {e}", path.display())))
 }
 
 unsafe fn names(m: &DsMap) -> Result<Vec<String>, Failure> {

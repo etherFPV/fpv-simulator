@@ -74,9 +74,17 @@ controler() (
   while read -r nom; do
     case "$nom" in jeu | betaflight-*-sources.tar.gz | jeu/DroneSimul | jeu/Engine | jeu/LICENCES | jeu/NOTICES.txt | jeu/jouer.sh) ;; *) refus "$nom" "inattendu au premier niveau" ;; esac
   done < <(cd "$sortie" && find . -mindepth 1 -maxdepth 1 -printf '%P\n' && find jeu -mindepth 1 -maxdepth 1)
-  for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/libdrone_cabi.so \
+  # Les autres extensions sont livrées à part, signées.
+  while read -r nom; do
+    refus "$nom" "extension livrée avec le jeu"
+  done < <(cd "$sortie" && find jeu/DroneSimul/extensions -mindepth 1 -maxdepth 1 ! -name etherfpv.base 2>/dev/null)
+  # Une clé d'essai est jetable : n'importe qui peut l'avoir gardée.
+  if [ -z "${CLE_ESSAI_PERMISE:-}" ] && grep -aqE 'name *= *["'"'"']essai' "$sortie/jeu/DroneSimul/Simulateur/libdrone_cabi.so" 2>/dev/null; then
+    refus DroneSimul/Simulateur/libdrone_cabi.so "clé publique d'essai"
+  fi
+  for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/{libdrone_cabi.so,drone-pilot} \
     DroneSimul/extensions/etherfpv.base/extension.toml \
-    LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do
+    LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,EZ-TREE.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do
     [ -s "$sortie/jeu/$f" ] || refus "$f" "absent ou vide"
   done
   [ -n "$(find "$sortie/jeu/LICENCES/UNREAL" -type f -size +0 -print -quit 2>/dev/null)" ] || refus "LICENCES/UNREAL" "absent ou vide"
@@ -203,9 +211,9 @@ essai() {
   # Assez long pour être vraiment compressé dans le .pak.
   { echo '[A]'; for _ in $(seq 200); do echo 'Reglage=ordinaire'; done; } >"$E/contenu/DroneSimul/Config/DefaultGame.ini"
   echo contenu >"$E/prepare/DroneSimul/Content/a.uasset"
-  (cd "$base/jeu" && for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/libdrone_cabi.so \
+  (cd "$base/jeu" && for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/{libdrone_cabi.so,drone-pilot} \
     DroneSimul/extensions/etherfpv.base/extension.toml LICENCES/UNREAL/a.txt \
-    LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do echo "texte ordinaire" >"$f"; done
+    LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,EZ-TREE.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do echo "texte ordinaire" >"$f"; done
     echo "$H/fabricant/projet/a.c" >DroneSimul/tiers.so
     chmod +x jouer.sh DroneSimul/Betaflight/betaflight_SITL.elf)
   # Un /home/ d'un autre auteur est admis dans les sources, pas dans le jeu.
@@ -275,6 +283,8 @@ essai() {
   done
   refuse "premier niveau du jeu" "jeu/notes.txt : inattendu" "echo a >notes.txt"
   refuse "premier niveau de la sortie" "essai.txt : inattendu" "echo a >../essai.txt"
+  refuse "autre extension" "etherfpv.plein-air : extension livrée avec le jeu" "mkdir DroneSimul/extensions/etherfpv.plein-air"
+  refuse "clé d'essai" "libdrone_cabi.so : clé publique d'essai" "printf '[[key]]\nname = \"essai-1\"\n' >>DroneSimul/Simulateur/libdrone_cabi.so"
   refuse "licence absente" "LICENCES/RUST.txt : absent" "rm LICENCES/RUST.txt"
   refuse "licence vide" "LICENCES/GLIBC-LICENSES : absent" ": >LICENCES/GLIBC-LICENSES"
   refuse "licences d'Unreal" "LICENCES/UNREAL : absent" "rm LICENCES/UNREAL/*"

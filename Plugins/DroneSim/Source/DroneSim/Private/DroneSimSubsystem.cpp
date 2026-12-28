@@ -48,6 +48,13 @@ FString FlightFolder(const TCHAR* Name)
 	return DRONE_TEST_VALUE("DroneDossier=", Own) && !Own.IsEmpty() ? Own / Name : FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DroneSim") / Name);
 }
 
+/** Chaque drone garde ses propres réglages Betaflight. */
+FString BetaflightFolder(const FString& Drone)
+{
+	const FString Name = Drone.StartsWith(BasePrefix) ? Drone.Mid(FCString::Strlen(BasePrefix)) : Drone;
+	return FlightFolder(TEXT("betaflight")) + (FString(BasePrefix) + Name == DroneSim::DefaultDrone ? FString() : TEXT("-") + Name);
+}
+
 /** Voies calculées ici : jamais classées, sauf un vol d'essai qui le demande. Le jeu livré ne connaît pas cette option. */
 uint32 CallerSource()
 {
@@ -108,16 +115,25 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 		}
 		Api->destroy(Reader);
 	}
-	if (!Out.bHasCourse || Folder.IsEmpty())
-	{
-		return Out;
-	}
 	DsRecordQuery Query = {};
 	Query.mode = (const char*)Mode.Get();
 	Query.map = (const char*)Map.Get();
 	Query.drone = (const char*)Drone.Get();
 	Query.weather = Choice.Weather.IsEmpty() ? nullptr : (const char*)Weather.Get();
 	Query.damage = Out.bCanBeDamaged ? Choice.Damage : DS_DAMAGE_OFF;
+	auto Ask = [&](const char* Where)
+	{
+		DsOutlook Outlook = {};
+		char Why[512] = {};
+		const bool bAsked = Api->outlook(Catalog, Where, PlayerProfile, &Query, &Outlook, Why, sizeof(Why)) == DS_OK;
+		UE_CLOG(!bAsked, LogDroneSim, Warning, TEXT("DRONESIM_RECORDS %s"), UTF8_TO_TCHAR(Why));
+		return Outlook;
+	};
+	Out.bWallWind = Ask(nullptr).obstacles == DS_OBSTACLES_FELT;
+	if (!Out.bHasCourse || Folder.IsEmpty())
+	{
+		return Out;
+	}
 	// Une maison abrite du vent, et seul le décor construit le sait. La carte est la même :
 	// ses records n'existent que d'un côté.
 	for (const double Shelter : { 0.0, 1.0 })
@@ -143,8 +159,9 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 		}
 		if (Count > 0)
 		{
-			break;
+			return Out;
 		}
+		Out.bOtherMap |= Ask((const char*)Root.Get()).other_map != 0;
 	}
 	return Out;
 }
@@ -285,6 +302,18 @@ FString UDroneSimSubsystem::GetSettingsFolder() const
 	return CalibrationFolder();
 }
 
+TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, FString& OutError)
+{
+	if (Session || !Catalog)
+	{
+		OutError = Session ? FString(TEXT("Un vol est en cours")) : CatalogError;
+		return nullptr;
+	}
+	// Un vol qui se ferme tient encore les ports de Betaflight.
+	WaitClosed();
+	return FDroneSimTuner::Open(Catalog, Drone, BetaflightProgram(), BetaflightFolder(Drone), OutError);
+}
+
 const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& Choice)
 {
 	if (!Catalog)
@@ -394,6 +423,7 @@ EDroneFlightStep UDroneSimSubsystem::Advance()
 	else if (Step == EDroneFlightStep::Starting && IsFlying())
 	{
 		Step = EDroneFlightStep::Flying;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_VENT drone=%.1f"), Wind.Size());
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CHARGEMENT image_figee_ms=%.0f"), 1000 * LongestFreeze);
 	}
 	return Step;
@@ -529,7 +559,8 @@ void UDroneSimSubsystem::StopFlight()
 	State = {};
 	Vehicle = {};
 	Radio = {};
-	bHasState = bHasGame = false;
+	bHasState = bHasGame = bHasRace = false;
+	RaceNewsEnd = 0;
 	Game = {};
 	Lap = {};
 	Respawns = 0;
@@ -538,6 +569,7 @@ void UDroneSimSubsystem::StopFlight()
 	NextOwnerRequest = 0;
 	MapNotice.Reset();
 	WeatherText.Reset();
+	bWindPending = bWallWind = false;
 	bTurbulent = false;
 	Wind = FVector::ZeroVector;
 	bResuming = bStickLost = false;
@@ -636,6 +668,16 @@ FString UDroneSimSubsystem::GetWeatherChoice() const
 	return Id;
 }
 
+FString UDroneSimSubsystem::GetMapChoice() const
+{
+	FString Id = Wanted.Choice.Map;
+	if (!IsMenu())
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Id, /*bShouldStopOnSeparator=*/false);
+	}
+	return Id;
+}
+
 FDroneFlightView UDroneSimSubsystem::GetFlightView() const
 {
 	FDroneFlightView View = Wanted.View;
@@ -674,20 +716,38 @@ bool UDroneSimSubsystem::LoadWeather()
 	const uint64_t Given = Seed;
 	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
 	const bool bIndoors = Map && Map->IsIndoors();
-	DsWeather Weather = {};
 	if (Api->load_weather(Session, Catalog, TCHAR_TO_UTF8(*Id), bSeed ? &Given : nullptr, bIndoors) != DS_OK)
 	{
 		const FString Why = LastError();
 		MarkRefused(TEXT("weather"), Id, Why);
 		return Fail(Why);
 	}
-	if (!Require(Api->get_weather(Session, &Weather)))
+	return ReadWind();
+}
+
+bool UDroneSimSubsystem::ReadWind()
+{
+	const FString Id = GetWeatherChoice();
+	if (Id.IsEmpty())
+	{
+		return true;
+	}
+	DsWeather Weather = {};
+	if (!Require(DroneSim::Api()->get_weather(Session, &Weather)))
 	{
 		return false;
 	}
-	WeatherText = DroneSim::WindText(Weather);
+	bWindPending = Weather.obstacles == DS_OBSTACLES_PENDING;
+	if (bWindPending)
+	{
+		return true;
+	}
+	bWallWind = Weather.obstacles == DS_OBSTACLES_FELT;
+	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
+	// Le vent annoncé est celui du dehors : les murs d'une maison l'arrêtent.
+	WeatherText = (bWallWind && Map && Map->IsIndoors() ? TEXT("Dehors. ") : TEXT("")) + DroneSim::WindText(Weather);
 	bTurbulent = Weather.gust_mps > 0 && Weather.turbulence > 0;
-	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter);
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f murs=%d"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter, bWallWind);
 	return true;
 }
 
@@ -696,6 +756,10 @@ bool UDroneSimSubsystem::OpenProfile()
 	const FString Folder = ProfileFolder();
 	if (!Folder.IsEmpty())
 	{
+		if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map)
+		{
+			Check(DroneSim::Api()->note_map(Session, TCHAR_TO_UTF8(*GetMapChoice())));
+		}
 		// Refusé : expliqué au pilote, et le vol part sans records.
 		Check(DroneSim::Api()->open_profile(Session, TCHAR_TO_UTF8(*Folder), PlayerProfile));
 		Check(DroneSim::Api()->note_view(Session, GetFlightView().bManga ? "manga" : "realistic", TCHAR_TO_UTF8(*ShownLook)));
@@ -754,22 +818,30 @@ double UDroneSimSubsystem::GetAirSpeed() const
 void UDroneSimSubsystem::Launch()
 {
 	const DsApi* Api = DroneSim::Api();
-	// Chaque drone garde ses propres réglages Betaflight.
-	const FString Workdir = FlightFolder(TEXT("betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
 	// Vol libre sans menu : dégâts réalistes.
 	const uint32 Damage = IsMenu() ? (uint32)Wanted.Choice.Damage : CallerSource() == DS_INPUT_TEST_RADIO ? DS_DAMAGE_OFF : DS_DAMAGE_REALISTIC;
 	const uint32 First = FliesAlone() ? CallerSource() : DS_INPUT_RADIO;
-	const bool bStarted = Require(Api->set_input_source(Session, 0, First))
+	const bool bReady = Require(Api->choose_device(Session, TCHAR_TO_UTF8(*Options.Device)))
+		&& Require(Api->set_input_source(Session, 0, First))
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
 		&& LoadMode()
-		&& OpenProfile()
-		&& Require(Api->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*Workdir), 1));
-	if (bStarted)
+		&& AddRivals(FlightFolder(TEXT("adversaire")))
+		&& OpenProfile();
+	if (bReady)
 	{
 		Source = First;
 		Say(Damage != DS_DAMAGE_OFF && !Vehicle.can_be_damaged ? TEXT("Betaflight démarre. Ce drone ne peut pas s'abîmer") : TEXT("Betaflight démarre"), 5);
+		if (!bWindPending)
+		{
+			Start();
+		}
 	}
+}
+
+void UDroneSimSubsystem::Start()
+{
+	Require(DroneSim::Api()->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*BetaflightFolder(Model)), 1));
 }
 
 void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
@@ -799,7 +871,7 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		{
 			++Gates;
 			const FString Passed = FString::Printf(TEXT("Portique %llu"), Event.object + 1);
-			if (bHasGame && Game.kind == DS_MODE_RACE)
+			if (bHasGame && (Game.kind == DS_MODE_RACE || Game.kind == DS_MODE_VERSUS))
 			{
 				// En course, l'écran montre déjà le suivant.
 				UE_LOG(LogDroneSim, Display, TEXT("%s"), *Passed);
@@ -819,6 +891,9 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 			Event.object, Map && Map->IsCable(Event.object), Event.data[6], At[0], At[1], At[2], DroneSim::DistanceToSurface(*GetWorld(), DroneSim::ToUnreal(At)));
 		break;
 	}
+	case DS_EVENT_RACE:
+		HandleRace(Event, Text);
+		break;
 	case DS_EVENT_GAME:
 		HandleGame(Event);
 		break;
@@ -871,6 +946,10 @@ void UDroneSimSubsystem::Update()
 			HandleEvent(Events[i]);
 		}
 	} while (Count == UE_ARRAY_COUNT(Events));
+	if (bWindPending && ReadWind() && !bWindPending)
+	{
+		Start();
+	}
 	if (HasFailed() && !bHasState)
 	{
 		// Jamais parti : rien à garder, et un nouveau départ doit être possible.
@@ -888,6 +967,7 @@ void UDroneSimSubsystem::Update()
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
+	bHasRace = Api->get_race(Session, SampleDelay, &Race) == DS_OK;
 	const TArray<FVector> Here = bHasState ? SampleWind({ DroneSim::ToUnreal(State.position_m) }) : TArray<FVector>();
 	Wind = Here.Num() ? Here[0] : FVector::ZeroVector;
 

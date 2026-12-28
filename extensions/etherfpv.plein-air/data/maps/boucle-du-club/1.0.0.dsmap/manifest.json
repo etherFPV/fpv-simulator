@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "etherfpv.plein-air/boucle-du-club",
+    "version": "1.0.0",
+    "name": "Boucle du club",
+    "build_id": "b_a809dd187fc62189f7a5edee0e0bbc60",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 1
+  },
+  "map_hash": "b3:146233ec3615536fbac357b7dc1785417aeeba03ae1612dc475828b68d840b39",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:37037b7bfb69384595cb79786a6b9d28e96f649ce1b0d39e05bf0d40e8ae44eb",
+    "decor.dscol": "b3:79740fe0699de895dbfbfc6850fc66b40667b99de6d85aa37a048131151f2711",
+    "objects.json": "b3:4cced390a6d81c7caee5aee63956d639222904cc48557decc7e433d98b2c6287",
+    "validation.json": "b3:479b8144cbd93194fa63169d499812d51ed65d0e6c8a325050371bb67f9dc229"
+  }
+}

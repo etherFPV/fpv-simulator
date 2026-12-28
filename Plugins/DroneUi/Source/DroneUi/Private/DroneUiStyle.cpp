@@ -4,7 +4,7 @@
 #include "Fonts/CompositeFont.h"
 #include "Interfaces/IPluginManager.h"
 
-const FDroneUiTheme& DroneUiStyle::Theme(bool bNight)
+const FDroneUiTheme& DroneUiStyle::Theme(bool bNight, bool bDistinct)
 {
 	auto Hex = [](const TCHAR* Text) { return FColor::FromHex(Text); };
 	static const FDroneUiTheme Day = {
@@ -17,7 +17,14 @@ const FDroneUiTheme& DroneUiStyle::Theme(bool bNight)
 		Hex(TEXT("0b1220")), Hex(TEXT("24406a")), Hex(TEXT("3d5a80")),
 		{ Hex(TEXT("1a2c49")), Hex(TEXT("172741")), Hex(TEXT("132138")), Hex(TEXT("101b2f")), Hex(TEXT("0d1626")) }, 0.9
 	};
-	return bNight ? Night : Day;
+	// Jaune la nuit, bleu le jour : ni rose, ni rouge, ni vert. Le contraste de luminosité suffit seul.
+	auto Distinct = [&](FDroneUiTheme Out, const TCHAR* Active)
+	{
+		Out.Active = Hex(Active);
+		return Out;
+	};
+	static const FDroneUiTheme ClearDay = Distinct(Day, TEXT("005a8f")), ClearNight = Distinct(Night, TEXT("f0e442"));
+	return bDistinct ? (bNight ? ClearNight : ClearDay) : bNight ? Night : Day;
 }
 
 TArray<DroneUiStyle::FPair> DroneUiStyle::Pairs(const FDroneUiTheme& T)

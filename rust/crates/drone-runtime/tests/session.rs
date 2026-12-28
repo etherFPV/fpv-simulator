@@ -38,10 +38,17 @@ impl Flight {
     }
 
     fn start_with(name: &str, arm_line: &str, wind: DVec3, damage: Level) -> Self {
-        Self::start_in(name, arm_line, wind, damage, World::flat(0.0))
+        Self::start_in(name, arm_line, wind, damage, World::flat(0.0), None)
     }
 
-    fn start_in(name: &str, arm_line: &str, wind: DVec3, damage: Level, world: World) -> Self {
+    fn start_in(
+        name: &str,
+        arm_line: &str,
+        wind: DVec3,
+        damage: Level,
+        world: World,
+        game: Option<GameSetup>,
+    ) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let workdir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&workdir);
@@ -57,7 +64,7 @@ impl Flight {
         .unwrap();
         let rc = Arc::new(Mutex::new(Some(sticks(4, 1000, 1000))));
         let source = rc.clone();
-        let session = Session::start(
+        let session = Session::start_in(
             SessionConfig {
                 sim: SimConfig {
                     params: DroneParams::from_toml(&drone).unwrap(),
@@ -78,6 +85,10 @@ impl Flight {
                     settings: settings.replace(ARM_LINE, arm_line),
                     workdir: workdir.join("sitl"),
                 },
+            },
+            Start {
+                weather: None,
+                game,
             },
             Box::new(move |_: &RcView| *source.lock().unwrap()),
         );
@@ -191,6 +202,95 @@ fn pause_freeze_and_respawn_are_reported() {
     f.wait(0.5, |_, _| false);
     let s = *f.session.snapshot();
     assert!(!s.fc.armed && s.poses[7].position.z < 0.1);
+}
+
+/// Une leçon sans fin : 100 m de haut à atteindre.
+fn endless_lesson() -> GameSetup {
+    let text = r#"
+schema = 1
+id = "essai"
+kind = "lesson"
+ranked = false
+text = { fr = "a", en = "b" }
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain"
+drone = "drone"
+weather = "calme"
+flight_mode = "any"
+time_limit_s = 60.0
+[repeat]
+needed = 1
+last = 1
+[[step]]
+text = { fr = "a", en = "b" }
+success = [{ measure = "height_m", min = 100.0 }]
+"#;
+    let lesson = Lesson::from_toml(text, "etherfpv.base").unwrap();
+    let start = drone_course::Start {
+        position_m: [0.0; 3],
+        azimuth_deg: 0.0,
+    };
+    let course = drone_course::Course {
+        schema: 1,
+        start,
+        gates: vec![],
+        passes: vec![],
+        finish: 0,
+        default_laps: 1,
+    };
+    GameSetup::new(Play::Lesson(Arc::new(lesson)), Arc::new(course), None)
+}
+
+/// Betaflight planté en plein essai, le joueur revient au départ avant de le relancer : la cause
+/// reste Betaflight, même si la boucle a vu le plantage avant que le vol se fige.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn respawning_after_a_crash_does_not_blame_the_pupil() {
+    let (flat, game) = (World::flat(0.0), Some(endless_lesson()));
+    let mut f = Flight::start_in("panne", ARM_LINE, DVec3::ZERO, Level::Off, flat, game);
+    let crashed = |_: &Snapshot, seen: &[EventKind]| {
+        seen.iter()
+            .any(|e| matches!(e, EventKind::FlightControllerCrashed(_)))
+    };
+    // La boucle regarde tous les 100 pas, et le vol se fige après 20 pas sans réponse : tuer
+    // Betaflight juste avant un contrôle. L'horloge du système peut faire manquer cet instant.
+    for _ in 0..8 {
+        f.take_off();
+        f.seen.clear();
+        assert!(f.wait(1.0, |s, _| (85..90).contains(&(s.poses[7].step % 100))));
+        f.signal("-KILL");
+        assert!(f.wait(1.0, crashed), "{:?}", f.seen);
+        let frozen = f.seen.contains(&EventKind::Phase(Phase::Frozen));
+        f.session.reset();
+        let ended = |_: &Snapshot, seen: &[EventKind]| {
+            seen.iter().any(|e| {
+                matches!(
+                    e,
+                    EventKind::Game(GameEvent::Lesson(LessonEvent::TryEnd { .. }))
+                )
+            })
+        };
+        assert!(f.wait(1.0, ended), "{:?}", f.seen);
+        let ends = f.seen.iter().filter_map(|e| match e {
+            EventKind::Game(GameEvent::Lesson(LessonEvent::TryEnd { outcome, .. })) => {
+                Some(*outcome)
+            }
+            _ => None,
+        });
+        assert_eq!(
+            ends.collect::<Vec<_>>(),
+            [Outcome::Betaflight],
+            "figé : {frozen}"
+        );
+        if !frozen {
+            return;
+        }
+        f.set(Some(sticks(4, 1000, 1000)));
+        assert!(f.session.relaunch());
+        f.wait(1.0, |_, _| false);
+    }
+    panic!("jamais planté avant le gel");
 }
 
 #[test]
@@ -616,7 +716,7 @@ fn hit_a_wall(speed: f64, angle: f64) {
     // De quoi prendre la vitesse à 4 m/s² environ, puis la tenir 2 s.
     let distance = 6.0 + speed * speed / 8.0 + 2.0 * speed;
     let world = wall_ahead(distance, angle);
-    let mut f = Flight::start_in(&name, ARM_LINE, DVec3::ZERO, Level::Realistic, world);
+    let mut f = Flight::start_in(&name, ARM_LINE, DVec3::ZERO, Level::Realistic, world, None);
     let hover = f.climb_and_hover(5.0);
     let ahead = DVec3::new(0.3f64.cos(), 0.3f64.sin(), 0.0);
     let normal = DQuat::from_rotation_z(angle.to_radians()) * -ahead;
