@@ -2,6 +2,7 @@
 #include "DroneFall.h"
 #include "DroneGeneratedMap.h"
 #include "DroneGhost.h"
+#include "DroneLamps.h"
 #include "DroneLook.h"
 #include "DroneMap.h"
 #include "DroneNight.h"
@@ -34,6 +35,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/RandomStream.h"
 #include "Misc/PackageName.h"
@@ -1144,6 +1146,125 @@ bool FDroneSimNightTest::RunTest(const FString&)
 	TestTrue(FString::Printf(TEXT("%d formes allumées, %d non"), Lit, Dark), (Lit > 0) == FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_Portique")) && Dark > 0);
 	TestTrue(TEXT("même décor"), Map->GetSceneryBox() == Before);
 	TestTrue(TEXT("rien de solide"), !Night->ActorHasTag(DroneSim::CollisionTag) && !Night->ActorHasTag(DroneSim::CableTag));
+	Game->Shutdown();
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLampsTest, "DroneSim.Lampes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Beaucoup de lampes, huit lumières : elles suivent le drone sans saut, et une carte de jour ou une petite maison ne change pas. */
+bool FDroneSimLampsTest::RunTest(const FString&)
+{
+	// Deux rangées, une lampe tous les 5 m, suivies à 40 m/s ; images régulières, puis lentes.
+	TArray<FVector> Spots;
+	for (int32 i = 0; i < 64; ++i)
+	{
+		Spots.Add(FVector(500 * (i / 2), i % 2 ? 400 : -400, 300));
+	}
+	for (const float Seconds : { 1 / 60.f, 1 / 15.f })
+	{
+		FDroneLampShare Share;
+		Share.Slots.SetNum(FDroneLampShare::MaxLit);
+		TArray<float> Before, Now;
+		FVector Here(0, 0, 200);
+		float Jump = 0;
+		int32 Twice = 0, Reached = 0;
+		auto Show = [&]
+		{
+			Share.Move(Spots, Here, Seconds);
+			Now.Init(0, Spots.Num());
+			for (const FDroneLampShare::FSlot& Slot : Share.Slots)
+			{
+				if (Slot.Spot != INDEX_NONE)
+				{
+					Twice += Now[Slot.Spot] > 0;
+					Now[Slot.Spot] = Slot.Strength;
+				}
+			}
+		};
+		Show();
+		TestEqual(TEXT("allumées dès la première image"), Now.FilterByPredicate([](float S) { return S == 1; }).Num(), 8);
+		while (Here.X < Spots.Last().X)
+		{
+			Before = Now;
+			Here.X += 4000 * Seconds;
+			Show();
+			for (int32 i = 0; i < Spots.Num(); ++i)
+			{
+				Jump = FMath::Max(Jump, FMath::Abs(Now[i] - Before[i]));
+			}
+			Reached = FMath::Max(Reached, Now.FindLastByPredicate([](float S) { return S == 1; }));
+		}
+		TestTrue(FString::Printf(TEXT("aucun saut : %.3f par image de %.0f ms"), Jump, 1000 * Seconds), Jump <= Seconds / FDroneLampShare::FadeSeconds + 1e-4);
+		TestEqual(TEXT("jamais deux lumières au même endroit"), Twice, 0);
+		TestTrue(TEXT("les lampes suivent"), Reached > 50);
+		for (int32 i = 0; i < 60; ++i)
+		{
+			Show();
+		}
+		for (int32 i = 0; i < Spots.Num(); ++i)
+		{
+			TestEqual(FString::Printf(TEXT("à l'arrêt, lampe %d"), i), Now[i], i >= 56 ? 1.f : 0.f);
+		}
+	}
+
+	// À égale distance de deux lampes, un drone qui tremble ne les fait pas clignoter.
+	FDroneLampShare Alone;
+	Alone.Slots.SetNum(1);
+	for (int32 i = 0; i < 100; ++i)
+	{
+		Alone.Move({ FVector(-300, 0, 0), FVector(300, 0, 0) }, FVector(i % 2 ? 10 : -10, 0, 0), 1 / 60.f);
+		TestTrue(TEXT("sans clignoter"), Alone.Slots[0].Spot == 0 && Alone.Slots[0].Strength == 1);
+	}
+
+	UGameInstance* Game = NewObject<UGameInstance>(GEngine);
+	Game->InitializeStandalone();
+	UWorld* World = Game->GetWorld();
+	struct FCase
+	{
+		const TCHAR* Map;
+		int32 Lamps, Lights;
+		bool bIndoors, bMoves;
+	};
+	// Dans une maison, deux lumières par lampe : franche et douce.
+	const FCase Cases[] = { { TEXT("piece"), 2, 4, true, false }, { TEXT("maps/tests/grande-maison.dsmap"), 31, 16, true, true }, { TEXT("maps/tests/lampes.dsmap"), 64, 0, false, false } };
+	for (const FCase& One : Cases)
+	{
+		const FString Name = One.Map;
+		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+		Map->Load(Name.Contains(TEXT("/")) ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Name) : Name, Game->GetSubsystem<UDroneSimSubsystem>()->GetCatalog());
+		TArray<UPointLightComponent*> Lights;
+		Map->GetComponents(Lights);
+		TestEqual(Name + TEXT(" : lampes"), Map->GetLamps().Num(), One.Lamps);
+		TestEqual(Name + TEXT(" : lumières de jour"), Lights.Num(), One.Lights);
+		TestEqual(Name + TEXT(" : maison"), Map->IsIndoors(), One.bIndoors);
+		TestEqual(Name + TEXT(" : lumières qui suivent"), Map->IsActorTickEnabled(), One.bMoves);
+		for (const UPointLightComponent* Light : Lights)
+		{
+			TestEqual(Name + TEXT(" : ombre, pour deux lampes au plus"), Light->CastShadows != 0, One.Lamps <= 2 && Light->bUseInverseSquaredFalloff);
+		}
+		if (!One.bIndoors)
+		{
+			TestEqual(TEXT("surface d'une lampe de 1 m sur 30 cm"), Map->GetLamps()[0].Area, 0.3, 0.001);
+			auto* Night = World->SpawnActor<ADroneNight>();
+			Night->Show();
+			Night->GetComponents(Lights);
+			TestEqual(TEXT("la nuit, huit lumières"), Lights.Num(), 8);
+			int32 Glowing = 0;
+			TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+			for (const UInstancedStaticMeshComponent* Part : Parts)
+			{
+				const UMaterialInterface* Now = Part->GetMaterial(0);
+				const UMaterialInstanceDynamic* Mine = Cast<UMaterialInstanceDynamic>(Now);
+				Glowing += Mine && Mine->Parent && Mine->Parent->GetName() == TEXT("M_Portique") ? Part->GetInstanceCount() : 0;
+			}
+			TestEqual(TEXT("la nuit, toutes les lampes luisent"), Glowing, FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_Portique")) ? One.Lamps : 0);
+		}
+		Map->Destroy();
+	}
 	Game->Shutdown();
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

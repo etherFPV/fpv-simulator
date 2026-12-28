@@ -10,7 +10,10 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -85,6 +88,9 @@ constexpr uint32 TopRank = 21;
 constexpr int32 MaxShadowLamps = 2;
 /** Sans unité dans Unreal : réglée à l'œil, pour que les ombres se lisent. */
 constexpr float SoftLight = 5;
+constexpr float BulbLumens = 1500;
+/** La lumière douce est plus bas que l'autre, en cm. */
+constexpr double SoftBelow = 100;
 
 const FLook& LookOf(uint32 Rank)
 {
@@ -148,6 +154,8 @@ DroneSim::FSurfaceAxes::FSurfaceAxes(const FVector& Normal)
 
 ADroneGeneratedMap::ADroneGeneratedMap()
 {
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Origine"));
 }
 
@@ -409,7 +417,8 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 			Scenery += Box;
 			if (Mesh.material == LampRank)
 			{
-				LampPoints.Add(FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z - 20));
+				const FVector Side = FBox(Corners[One.mesh]).GetSize() * One.scale / 100;
+				LampSpots.Add({ FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z - 20), FMath::Max3(Side.X * Side.Y, Side.Y * Side.Z, Side.Z * Side.X) });
 			}
 		}
 		else if (Mesh.triangle_count == 12 && bPlainGround)
@@ -417,9 +426,16 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 			AddSpeedLines(Box);
 		}
 	}
-	for (const FVector& Point : LampPoints)
+	bIndoors = FindIndoors();
+	// Dehors, le jour, une lampe n'éclaire pas ; la nuit, ADroneNight s'en charge.
+	for (int32 i = 0; bIndoors && i < FMath::Min(LampSpots.Num(), FDroneLampShare::MaxLit); ++i)
 	{
-		AddLamp(Point);
+		AddLamp(LampSpots[i].Under);
+	}
+	if (bIndoors && LampSpots.Num() > FDroneLampShare::MaxLit)
+	{
+		LampShare.Slots.SetNum(Bulbs.Num());
+		SetActorTickEnabled(true);
 	}
 	const uint32 Kinds = AddTrees(Trunks, Tops);
 	for (uint32 i = 0; i < Map.mesh_count; ++i)
@@ -551,6 +567,10 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	{
 		GateParts.Add(Component);
 	}
+	if (Mesh.material == LampRank)
+	{
+		LampParts.Add(Component);
+	}
 	if (Mesh.material == GroundRank)
 	{
 		GroundParts.Add(Component);
@@ -584,6 +604,44 @@ int32 ADroneGeneratedMap::WetGround(const FDroneRoofs& Roofs)
 		}
 	}
 	return Wet;
+}
+
+void ADroneGeneratedMap::LightLamps(UMaterialInterface& Glow)
+{
+	for (UInstancedStaticMeshComponent* Part : LampParts)
+	{
+		UMaterialInstanceDynamic* Mine = Part->CreateDynamicMaterialInstance(0, &Glow);
+		Mine->SetVectorParameterValue(TEXT("Teinte"), FLinearColor::MakeFromColorTemperature(DroneSim::LampKelvin));
+		Mine->SetScalarParameterValue(TEXT("Force"), 1);
+	}
+}
+
+void ADroneGeneratedMap::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	const APawn* Pawn = Player ? Player->GetPawn() : nullptr;
+	if (!Pawn)
+	{
+		return;
+	}
+	TArray<FVector> Places;
+	for (const FLamp& Lamp : LampSpots)
+	{
+		Places.Add(Lamp.Under);
+	}
+	LampShare.Move(Places, Pawn->GetActorLocation(), DeltaSeconds);
+	for (int32 i = 0; i < LampShare.Slots.Num(); ++i)
+	{
+		const FDroneLampShare::FSlot& Slot = LampShare.Slots[i];
+		Bulbs[i]->SetIntensity(BulbLumens * Slot.Strength);
+		Softs[i]->SetIntensity(SoftLight * Slot.Strength);
+		if (Slot.Spot != INDEX_NONE)
+		{
+			Bulbs[i]->SetRelativeLocation(Places[Slot.Spot]);
+			Softs[i]->SetRelativeLocation(Places[Slot.Spot] - FVector(0, 0, SoftBelow));
+		}
+	}
 }
 
 void ADroneGeneratedMap::LightGates(UMaterialInterface& Glow)
@@ -793,18 +851,20 @@ void ADroneGeneratedMap::AddLamp(const FVector& Under)
 		Light->SetRelativeLocation(Under - FVector(0, 0, Below));
 		return Light;
 	};
-	UPointLightComponent* Bulb = Add(0, 1000, LampPoints.Num() <= MaxShadowLamps);
+	UPointLightComponent* Bulb = Add(0, 1000, LampSpots.Num() <= MaxShadowLamps);
 	Bulb->SetIntensityUnits(ELightUnits::Lumens);
-	Bulb->SetIntensity(1500);
+	Bulb->SetIntensity(BulbLumens);
 	Bulb->SetSourceRadius(15);
 	Bulb->RegisterComponent();
+	Bulbs.Add(Bulb);
 	// Baisse régulière avec la distance : sinon, une tache vive au milieu de la pièce.
-	UPointLightComponent* Soft = Add(100, 600, false);
+	UPointLightComponent* Soft = Add(SoftBelow, 600, false);
 	Soft->SetUseInverseSquaredFalloff(false);
 	Soft->SetLightFalloffExponent(1);
 	Soft->SetIntensity(SoftLight);
 	Soft->SetSpecularScale(0);
 	Soft->RegisterComponent();
+	Softs.Add(Soft);
 }
 
 bool ADroneGeneratedMap::HitsPlaster(const FVector& From, const FVector& Way) const
@@ -831,14 +891,18 @@ bool ADroneGeneratedMap::HitsPlaster(const FVector& From, const FVector& Way) co
 	return false;
 }
 
-bool ADroneGeneratedMap::IsIndoors() const
+bool ADroneGeneratedMap::FindIndoors() const
 {
 	if (!Package)
 	{
 		return false;
 	}
 	// Depuis le départ et sous chaque lampe : du plâtre au-dessus et dans huit directions.
-	TArray<FVector> Points = LampPoints;
+	TArray<FVector> Points;
+	for (const FLamp& Lamp : LampSpots)
+	{
+		Points.Add(Lamp.Under);
+	}
 	Points.Add(DroneSim::ToUnreal(View.map.start_m) + FVector(0, 0, 10));
 	for (const FVector& Point : Points)
 	{

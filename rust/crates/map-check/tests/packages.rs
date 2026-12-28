@@ -10,6 +10,8 @@ fn test_packages_follow_their_documents() {
         ("duel/arene.json", "tests/arene-duel.dsmap"),
         ("tests/petit-bois.json", "tests/petit-bois.dsmap"),
         ("tests/bois-solide.json", "tests/bois-solide.dsmap"),
+        ("tests/lampes.json", "tests/lampes.dsmap"),
+        ("tests/grande-maison.json", "tests/grande-maison.dsmap"),
     ] {
         let text = std::fs::read_to_string(maps.join(document)).unwrap();
         let made = build(&Document::from_json(&text).unwrap(), Quality::Final).unwrap();
