@@ -107,6 +107,10 @@ Une faute est un ralentissement, jamais un choc voulu ; le virage large attend u
   - Machine non calme, ou moins de 40 vols jugés : aucune conclusion, tout est refait.
   - **Résultat, 28/12/2026 : 40 arrivées, 0 choc. Charge retenue comme cause, non prouvée** : les chocs n'ont pas été reproduits sous charge. Cadence de 0,9999 à 1, aucun pas en retard, silence de 1 ms au plus ; autres programmes : 1,1 cœur. `drone-pilot` dit maintenant ces mesures à la fin de chaque vol.
 
+- [x] **Chocs du « bon » après la bosse d'`anneau-10`** (17 arrivées sur 20 en « hiver »). Cause : au sommet, la force voulue est faible ; le pilote en retirait la traînée mesurée sur l'instant, qui monte avec le régime des hélices. Chaque correction en demandait donc une plus forte, jusqu'à se retourner. La mesure est lissée sur 30 ms [supposé] ; 80 ms donne le même résultat.
+  - 28/12/2026, trois tours, « bon » : 20 sur 20 en « hiver » (et 20 sur 20 avec les graines 21 à 40), 20 en « brise », 18 en « venteux » (14 avant), 19 en « rafales ». « Moyen » et « débutant » : 19 ou 20 partout. Sans vent, un tour : 120 sur 120.
+  - Les rafales permises ne changent pas (décision 69).
+
 ## Lot R : règles, dans `drone-rules`
 `Contest`, sans horloge ni fichier, reçoit les événements datés de chaque `Game`.
 

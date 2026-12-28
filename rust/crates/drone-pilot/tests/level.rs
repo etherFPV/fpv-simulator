@@ -104,3 +104,36 @@ fn a_trace_is_for_one_drone_and_one_map() {
     assert!(refused("piece", &params).contains("aucun tracé"));
     assert!(refused("bando", &changed).contains("autre drone"));
 }
+
+/// Au sommet de la bosse d'`anneau-10`, la force voulue est faible : une bouffée de 5 ms, celle que
+/// donnent les hélices en pleine manœuvre, ne doit pas retourner le drone.
+/// Manche déplacé de 0,33 sans lissage, de 0,10 avec : la limite est entre les deux.
+#[test]
+fn a_brief_push_of_the_air_does_not_flip_the_drone() {
+    let (catalog, params, settings) = open();
+    let trace = catalog.trace(&id("anneau-10"), &params).unwrap();
+    let points = path(&trace.approach, &trace.points, 3);
+    let top = (0..points.len())
+        .max_by(|a, b| f64::total_cmp(&points[*a].position_m[2], &points[*b].position_m[2]))
+        .unwrap();
+    let p = &points[top];
+    let mut s = State::new(&params, p.position_m.into(), DQuat::IDENTITY);
+    s.velocity = 0.85 * p.speed_mps * DVec3::from(p.direction);
+    let rates = Rates::read(&settings).unwrap();
+    let mut track = Track::new(&points, 0.85, hover::table(&params), rates);
+    // Il s'incline d'abord comme le pilote le demande.
+    let mut calm = [0.0; 3];
+    for _ in 0..2000 {
+        calm = track.steer(&s).0;
+        let turn = DVec3::new(calm[0], calm[1], 0.0);
+        s.attitude = (s.attitude * DQuat::from_scaled_axis(0.02 * turn)).normalize();
+    }
+    s.specific_force = 10.0 * DVec3::X;
+    let pushed = (0..5).map(|_| track.steer(&s).0).last().unwrap();
+    let moved = calm.iter().zip(pushed).map(|(a, b)| (a - b).abs());
+    let moved = moved.fold(0.0, f64::max);
+    assert!(
+        moved < 0.2,
+        "manches déplacés de {moved} : {calm:?}, {pushed:?}"
+    );
+}
