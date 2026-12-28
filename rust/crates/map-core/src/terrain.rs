@@ -30,7 +30,7 @@ pub struct Rect {
 
 impl Rect {
     /// Distance au rectangle, nulle dedans.
-    fn distance(&self, x: f64, y: f64) -> f64 {
+    pub fn distance(&self, x: f64, y: f64) -> f64 {
         let d = [x - self.center[0], y - self.center[1]];
         let d = crate::layout::turned(d, -self.yaw_deg);
         let out = [0, 1].map(|k| (d[k].abs() - self.half[k]).max(0.0));
