@@ -2,7 +2,6 @@
 use crate::catalog::{DsCatalog, resolve};
 use crate::session::{Failure, both, build, damage_level, text};
 use crate::types::*;
-use crate::wind::sheltered_by_map;
 use drone_runtime::{
     BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times,
     has_other_map, progress,
@@ -76,7 +75,7 @@ fn choose<T>(catalog: &DsCatalog, q: &Query, then: impl FnOnce(Choice) -> T) -> 
         // L'abri demandé doit rester possible, même s'il ne compte pas.
         let open = build(setup.clone())?;
         if obstacles {
-            build(sheltered_by_map(setup))
+            build(setup.sheltered_by_map())
         } else {
             Ok(open)
         }

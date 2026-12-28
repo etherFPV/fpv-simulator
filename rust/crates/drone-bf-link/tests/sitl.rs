@@ -4,6 +4,9 @@ use drone_bf_link::*;
 use rig::*;
 use std::fs;
 use std::net::UdpSocket;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 const REQUIRED: Required = Required {
@@ -315,4 +318,126 @@ fn crash_dead_thread_and_busy_port() {
     let e = SitlProcess::launch(&paths, &never).err().unwrap();
     println!("{e}");
     assert!(matches!(e, LinkError::PortBusy { port: 9003, .. }));
+}
+
+/// Pendant la configuration, le lancement, le vol et la relance. La cadence, elle, se mesure au
+/// calme : `scripts/verifier.sh mesures`.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn an_isolated_betaflight_never_shows_on_the_machine() {
+    // Finie aussi si cet essai s'arrête en chemin : `done` est alors libéré.
+    let (done, end) = std::sync::mpsc::channel::<()>();
+    let looks = Arc::new(AtomicU32::new(0));
+    let count = looks.clone();
+    let watch = std::thread::spawn(move || {
+        while end.recv_timeout(Duration::from_millis(2)) == Err(RecvTimeoutError::Timeout) {
+            assert_eq!(exposed_ports().unwrap(), []);
+            count.fetch_add(1, Relaxed);
+        }
+    });
+    // Lent sur une machine chargée, le regard doit seulement avoir vu chaque étape.
+    let mut before = 0;
+    let mut seen = |step: &str| {
+        let now = looks.load(Relaxed);
+        assert!(now >= before + 5, "{step} : {} regards", now - before);
+        before = now;
+    };
+    let network = Network::own().unwrap();
+    let place = paths("isole");
+    let mut rig = Rig::start_in(&network, &place, 0.0);
+    seen("lancement");
+    rig.run(2.0, [0.0; 3]);
+    seen("vol");
+    assert!(
+        rig.link.stats().motors_received > 0,
+        "{:?}",
+        rig.link.stats()
+    );
+    drop(rig);
+    let mut process = SitlProcess::launch_in(&network, &place, &never).unwrap();
+    seen("second lancement");
+    process.relaunch(&never).unwrap();
+    seen("relance");
+    drop(process);
+    drop(done);
+    watch.join().unwrap();
+
+    // Le même regard voit bien un Betaflight ordinaire.
+    let shown = SitlProcess::launch(&paths("visible"), &never).unwrap();
+    assert_eq!(exposed_ports().unwrap(), [9003, 9004, 5761, 5762]);
+    let hidden = SitlProcess::launch_in(&Network::own().unwrap(), &paths("cache"), &never);
+    let e = hidden.err().unwrap();
+    assert!(matches!(e, LinkError::PortBusy { port: 9003, .. }), "{e}");
+    drop(shown);
+
+    // En IPv6, dans une autre table.
+    let other = UdpSocket::bind("[::1]:9004").unwrap();
+    assert_eq!(exposed_ports().unwrap(), [9004]);
+    drop(other);
+    let _other = std::net::TcpListener::bind("[::1]:5761").unwrap();
+    assert_eq!(exposed_ports().unwrap(), [5761]);
+}
+
+/// Un port ouvert sur la machine pendant que Betaflight démarre : vu avant de voler.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn an_isolated_start_looks_again_before_flying() {
+    let network = Network::own().unwrap();
+    let place = paths("isole-recontrole");
+    // Réglages créés d'abord : le lancement suivant n'a plus qu'un démarrage.
+    drop(SitlProcess::launch_in(&network, &place, &never).unwrap());
+    let started = place.workdir.join("betaflight.log");
+    fs::remove_file(&started).unwrap();
+    let (done, end) = std::sync::mpsc::channel::<()>();
+    let intruder = std::thread::spawn(move || {
+        // Créé après le premier contrôle, juste avant Betaflight.
+        while !started.exists() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let _port = UdpSocket::bind("127.0.0.1:9004").unwrap();
+        let _ = end.recv();
+    });
+    let e = SitlProcess::launch_in(&network, &place, &never).err();
+    drop(done);
+    intruder.join().unwrap();
+    assert!(
+        matches!(e, Some(LinkError::PortBusy { port: 9004, .. })),
+        "{e:?}"
+    );
+}
+
+/// Le même espace sert à deux vols : les ordres du premier ne passent pas pour ceux du second.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_reused_space_forgets_the_last_flight() {
+    let network = Network::own().unwrap();
+    let place = paths("isole-reprise");
+    let mut rig = Rig::start_in(&network, &place, 0.0);
+    rig.run(0.5, [0.0; 3]);
+    // Le dernier paquet du vol reste dans la prise de l'espace.
+    let fdm = rig.fdm;
+    rig.link.send_fdm(&fdm);
+    std::thread::sleep(Duration::from_millis(100));
+    drop(rig);
+    let mut link = SitlLink::new(&network).unwrap();
+    assert_eq!(link.poll_motors(), None);
+    assert_eq!(link.stats(), LinkStats::default());
+}
+
+/// Entrer dans un espace efface le lien avec le thread qui lance : il doit être remis.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn an_isolated_betaflight_dies_with_its_thread() {
+    let paths = paths("isole-thread");
+    let launch = move || {
+        let network = Network::own().unwrap();
+        let process = SitlProcess::launch_in(&network, &paths, &never).unwrap();
+        let pid = process.pid();
+        std::mem::forget(process);
+        pid
+    };
+    let pid = std::thread::spawn(launch).join().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    assert!(state.is_empty() || state.contains(") Z "), "{state}");
 }

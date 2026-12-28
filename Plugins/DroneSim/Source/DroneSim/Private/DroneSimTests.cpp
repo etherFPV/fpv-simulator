@@ -254,7 +254,7 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 		return false;
 	}
 	const TArray<FDroneContent> Contents = DroneSim::ReadContents(*Catalog);
-	TestEqual(TEXT("contenus"), Contents.Num(), 21);
+	TestEqual(TEXT("contenus"), Contents.Num(), 22);
 	TestTrue(TEXT("vent d'une météo"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/venteux") && C.Kind == TEXT("weather") && C.Wind == 6 && C.Gust == 9 && C.Visibility == 20000; }));
 	TestTrue(TEXT("ambiances d'une carte, dans l'ordre"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/bando") && C.Looks == TArray<FString>{ TEXT("overcast"), TEXT("evening") }; }));
 	TestTrue(TEXT("mode que les menus proposent"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/contre-la-montre") && C.Kind == TEXT("mode"); }));

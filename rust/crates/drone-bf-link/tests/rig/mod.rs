@@ -58,13 +58,17 @@ pub struct Rig {
 impl Rig {
     /// Posé à plat, nez au cap donné (degrés, sens horaire depuis le nord).
     pub fn start(paths: &SitlPaths, heading_deg: f64) -> Self {
-        let process = SitlProcess::launch(paths, &never).unwrap();
+        Self::start_in(&Network::Shared, paths, heading_deg)
+    }
+
+    pub fn start_in(network: &Network, paths: &SitlPaths, heading_deg: f64) -> Self {
+        let process = SitlProcess::launch_in(network, paths, &never).unwrap();
         let half = (90.0 - heading_deg).to_radians() / 2.0;
         let mut channels = [LOW; 16];
         (channels[0], channels[1], channels[3]) = (MID, MID, MID);
         Self {
             _process: process,
-            link: SitlLink::new().unwrap(),
+            link: SitlLink::new(network).unwrap(),
             fdm: Fdm {
                 time_s: 0.0,
                 gyro: [0.0; 3],

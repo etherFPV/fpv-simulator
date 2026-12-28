@@ -122,7 +122,6 @@ pub const DS_OUTCOME_UNSTABLE: u32 = 10;
 
 pub const DS_MODE_FREE: u32 = 0;
 pub const DS_MODE_RACE: u32 = 1;
-/// 2 est pris par la course contre l'ordinateur.
 pub const DS_MODE_LESSON: u32 = 3;
 
 /// Mode de vol qu'une leçon attend. Le jeu ne le change jamais : l'essai attend le pilote.
@@ -139,6 +138,107 @@ pub const DS_SHAPE_BOX: u32 = 2;
 pub const DS_TEXT_STEP: u32 = 0;
 /// Conseil du dernier essai, ou ce qui l'a arrêté ; vide après une réussite.
 pub const DS_TEXT_ADVICE: u32 = 1;
+/// Course contre l'ordinateur : voir `add_opponent` et `get_race`. Aucun record.
+pub const DS_MODE_VERSUS: u32 = 2;
+
+/// Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
+/// `DS_RACE_*` ci-dessous ; `text` : à montrer.
+pub const DS_EVENT_RACE: u32 = 17;
+pub const DS_RACE_SIGNAL: u64 = 0;
+/// Le joueur est remis au départ, et le décompte refait.
+pub const DS_RACE_FALSE_START: u64 = 1;
+/// Second faux départ : le joueur continue et sera dernier.
+pub const DS_RACE_PENALTY: u64 = 2;
+/// Adversaire absent, en panne ou tombé : la course continue sans lui.
+pub const DS_RACE_OUT: u64 = 3;
+/// Machine trop lente : plus d'une seconde perdue par cette place.
+pub const DS_RACE_LATE: u64 = 4;
+pub const DS_RACE_FINISHED: u64 = 5;
+pub const DS_RACE_OVER_NEWS: u64 = 6;
+/// Décollage avant le décompte : le joueur est remis au départ, sans faute.
+pub const DS_RACE_TOO_EARLY: u64 = 7;
+
+/// `DsRace.phase`. Le joueur ou un adversaire n'est pas prêt.
+pub const DS_RACE_WAITING: u32 = 0;
+pub const DS_RACE_COUNTDOWN: u32 = 1;
+pub const DS_RACE_RUNNING: u32 = 2;
+pub const DS_RACE_OVER: u32 = 3;
+
+pub const DS_SEAT_RACING: u32 = 0;
+pub const DS_SEAT_FINISHED: u32 = 1;
+pub const DS_SEAT_OUT: u32 = 2;
+
+pub const DS_LEVEL_BEGINNER: u32 = 0;
+pub const DS_LEVEL_MEDIUM: u32 = 1;
+pub const DS_LEVEL_GOOD: u32 = 2;
+
+/// Joueur compris.
+pub const DS_MAX_RACE_SEATS: usize = 4;
+
+/// Un adversaire, avec le drone du joueur. Textes copiés par `add_opponent`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsOpponent {
+    /// Programme `drone-pilot`, livré à côté de cette bibliothèque.
+    pub program: *const c_char,
+    /// Dossier de l'extension ouverte par `open_catalog`.
+    pub extension: *const c_char,
+    /// La carte donnée à `load_map`.
+    pub map: *const c_char,
+    /// Un dossier par adversaire, créé au besoin.
+    pub workdir: *const c_char,
+    /// Ses défauts en sont tirés.
+    pub seed: u64,
+    /// `DS_LEVEL_*`
+    pub level: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DsRaceSeat {
+    /// `DS_SEAT_*`
+    pub state: u32,
+    /// Depuis 1 ; même rang pour deux arrivées à la même date.
+    pub rank: u32,
+    /// Tours finis. Une réapparition en garde le compte et refait le tour en cours.
+    pub laps: u32,
+    /// `DS_LEVEL_*`, sauf pour le joueur.
+    pub level: u32,
+    /// Temps d'arrivée depuis le signal ; 0 : pas arrivé.
+    pub time_ns: u64,
+    /// Sur le joueur, au dernier passage franchi par les deux ; négatif : devant lui. À lire
+    /// seulement si `has_gap` vaut 1.
+    pub gap_ns: i64,
+    pub has_gap: u32,
+    /// 1 : la machine n'a pas suivi, son temps est faussé.
+    pub late: u32,
+    /// 0 : rien à dessiner, avant sa première pose, après son arrivée ou son abandon. Toujours 0
+    /// pour le joueur, que `sample` donne.
+    pub shown: u32,
+    pub reserved: u32,
+    /// Comme dans `DsSeatState`, au même instant que `sample` avec ce retard.
+    pub position_m: [f64; 3],
+    pub attitude_wxyz: [f64; 4],
+    pub velocity_mps: [f64; 3],
+}
+
+/// Course contre l'ordinateur en cours.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsRace {
+    /// `DS_RACE_WAITING` à `DS_RACE_OVER`.
+    pub phase: u32,
+    /// Pendant le décompte : 3, 2, 1, puis 0 pendant une attente tirée au sort.
+    pub countdown_s: u32,
+    /// Tours à finir.
+    pub laps: u32,
+    pub seat_count: u32,
+    /// Depuis le signal, pauses exclues.
+    pub time_ns: u64,
+    /// Place 0 : le joueur.
+    pub seats: [DsRaceSeat; DS_MAX_RACE_SEATS],
+}
 
 /// Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
 pub const DS_RECORD_NOTE: u32 = 0;

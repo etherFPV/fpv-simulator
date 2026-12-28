@@ -19,6 +19,8 @@ use mean::{friction, profile};
 use std::fmt;
 use std::sync::Arc;
 
+use dscol::Scene;
+
 pub use air::{AirSample, air};
 pub use obstacles::{CELL_M, WindMap, WindMapError};
 pub use planet::{Kind, Planet};
@@ -37,6 +39,16 @@ pub struct Setup {
     pub shelter: f64,
     /// Altitude du départ : les hauteurs partent de là.
     pub ground_z_m: f64,
+}
+
+impl Setup {
+    /// Les murs de la carte abritent déjà : un abri en plus compterait deux fois.
+    pub fn sheltered_by_map(self) -> Self {
+        Self {
+            shelter: 0.0,
+            ..self
+        }
+    }
 }
 
 /// Le vent partout et à tout instant. Ne change jamais pendant le vol : le temps est donné à
@@ -85,6 +97,16 @@ impl Weather {
             map: None,
             setup,
         })
+    }
+
+    /// La météo autour des obstacles de `scene`, qui doit être valide. `None` : rien ne gêne le
+    /// vent, ou carte trop grande ; [`Weather::new`] suffit alors. Une seconde pour une grande
+    /// carte. Le joueur et ses adversaires passent tous par ici : même carte, même vent.
+    pub fn around(setup: Setup, scene: &Scene) -> Option<Self> {
+        let map = WindMap::new(scene, &setup.scenario, setup.ground_z_m, CELL_M);
+        let map = map.ok().flatten()?;
+        let made = Self::new(setup.sheltered_by_map()).ok()?;
+        Some(made.with_map(Arc::new(map)))
     }
 
     /// Ajoute les obstacles d'une carte. `map` vient du même scénario et du même sol de départ.

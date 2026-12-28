@@ -5,6 +5,7 @@
 use crate::eeprom::{EepromVersion, VersionReason, fingerprint};
 use crate::msp::{GAME_PORT, MspClient};
 use crate::process::{MSP_LIMIT, configure, prepare};
+use crate::space::Network;
 use crate::{
     AxisRates, EepromStore, LinkError, MspError, Rates, RatesType, Required, SitlPaths,
     SitlProcess, mode,
@@ -243,14 +244,14 @@ impl TuningState {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
         let lines = self.lines(wanted)?;
-        let (paths, _lock) = prepare(paths)?;
+        let (paths, _lock) = prepare(&Network::Shared, paths)?;
         let store = EepromStore::new(&paths.workdir);
         let before = store.read_valid()?;
         if fingerprint(&before) != self.eeprom {
             return Err(LinkError::SettingsChanged);
         }
         store.record()?;
-        let (copy, bytes) = configure(&paths, Some(&before), &lines, cancelled)?;
+        let (copy, bytes) = configure(&Network::Shared, &paths, Some(&before), &lines, cancelled)?;
         let (state, text) = Self::prove(paths, copy, &bytes, required, Some(wanted), cancelled)?;
         store.replace(&before, &bytes)?;
         // Les réglages sont en place ; sans ce résumé, le prochain lancement garde la version.
@@ -265,9 +266,9 @@ impl TuningState {
         required: &Required,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
-        let (paths, _lock) = prepare(paths)?;
+        let (paths, _lock) = prepare(&Network::Shared, paths)?;
         let store = EepromStore::new(&paths.workdir);
-        let (copy, bytes) = configure(&paths, None, &paths.settings, cancelled)?;
+        let (copy, bytes) = configure(&Network::Shared, &paths, None, &paths.settings, cancelled)?;
         let (state, text) = Self::prove(paths, copy, &bytes, required, None, cancelled)?;
         store.keep_current()?;
         store.write(&bytes)?;
@@ -282,12 +283,12 @@ impl TuningState {
         required: &Required,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
-        let (paths, _lock) = prepare(paths)?;
+        let (paths, _lock) = prepare(&Network::Shared, paths)?;
         let store = EepromStore::new(&paths.workdir);
         store.record()?;
         let before = store.read_valid()?;
         let lines = required.repair_lines();
-        let (copy, bytes) = configure(&paths, Some(&before), &lines, cancelled)?;
+        let (copy, bytes) = configure(&Network::Shared, &paths, Some(&before), &lines, cancelled)?;
         let (state, text) = Self::prove(paths, copy, &bytes, required, None, cancelled)?;
         store.replace(&before, &bytes)?;
         let _ = store.record_as(VersionReason::Repair, Some(&text));
@@ -302,7 +303,7 @@ impl TuningState {
         version: &EepromVersion,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
-        let (paths, lock) = prepare(paths)?;
+        let (paths, lock) = prepare(&Network::Shared, paths)?;
         let store = EepromStore::new(&paths.workdir);
         let copy = paths.workdir.join("reprise");
         let _ = std::fs::remove_dir_all(&copy);
