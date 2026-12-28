@@ -16,8 +16,8 @@ enum class EDroneUiDevice : uint8 { None, Radio, Gamepad, AtFlight };
 /** État vérifié au dernier contrôle. Installed : présent, ses réglages ne sont vus qu'au départ d'un vol. */
 enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting, Installed, Missing };
 enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems };
-/** Versus : course contre l'ordinateur. */
-enum class EDroneUiMode : uint8 { TimeTrial, Free, Versus };
+/** Versus : course contre l'ordinateur ; Duel : duel laser contre lui. */
+enum class EDroneUiMode : uint8 { TimeTrial, Free, Versus, Duel };
 /** Mêmes valeurs que `DS_DAMAGE_*`. */
 enum class EDroneUiDamage : uint8 { Off, Simplified, Realistic };
 enum class EDroneUiContent : uint8 { Available, Missing, Refused };
@@ -30,6 +30,8 @@ struct FDroneUiChoice
 	EDroneUiMode Mode = EDroneUiMode::TimeTrial;
 	/** Course : 1 à 3 adversaires, tous de même niveau (les valeurs `DS_LEVEL_*`). */
 	int32 Rivals = 1, Level = 0;
+	/** Duel : largeur du tir, la même pour les deux (les valeurs `DS_CONE_*`). */
+	int32 Cone = 0;
 	EDroneUiDamage Damage = EDroneUiDamage::Off;
 
 	bool operator==(const FDroneUiChoice&) const = default;
@@ -114,7 +116,7 @@ struct FDroneUiRecord
 
 struct FDroneUiVerdict
 {
-	enum class EKind : uint8 { Ranked, Unranked, Free, Versus, Refused };
+	enum class EKind : uint8 { Ranked, Unranked, Free, Versus, Duel, Refused };
 	EKind Kind = EKind::Ranked;
 	/** Raison d'un refus, avec le geste qui le règle ; ou d'un vol non classé ; ou précision sur un vol classé. */
 	FDroneUiMessage Reason;
@@ -174,6 +176,10 @@ public:
 	virtual bool HasVersus() const = 0;
 	/** L'ordinateur a un tracé de cette carte pour ce drone. Demandé à chaque image : ne lit rien sur le disque. */
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const = 0;
+	/** Le duel existe, avec le programme de l'adversaire. */
+	virtual bool HasDuel() const = 0;
+	/** Identifiant de la seule carte du duel. */
+	virtual FString DuelMap() const = 0;
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
 

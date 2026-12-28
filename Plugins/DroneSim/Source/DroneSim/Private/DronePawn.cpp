@@ -203,6 +203,13 @@ void ADronePawn::Tick(float DeltaSeconds)
 			}
 			LessonZone->Follow(Sim->GetLesson(), Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 		}
+		if (Sim->GetDuel())
+		{
+			// Le viseur est l'axe de la caméra : inclinaison et champ imposés, mêmes valeurs que l'arbitre.
+			const DsVehicle& V = Sim->GetVehicle();
+			Camera->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(V.camera_tilt_rad), 0, 0));
+			Camera->SetFieldOfView(FMath::RadiansToDegrees(V.camera_fov_rad));
+		}
 		ShowRivals(*Sim, Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 	}
 }
@@ -556,7 +563,9 @@ void ADroneOsd::DrawHUD()
 	const DsGameState* Game = Sim->GetGame();
 	const bool bRace = Game && (Game->kind == DS_MODE_RACE || Game->kind == DS_MODE_VERSUS);
 	const int32 Flown = Game ? int32(Game->flight_s) : 0;
-	if (Shows(EDroneOsdItem::Clock))
+	const DsDuel* Duel = Sim->GetDuel();
+	// En duel, seul le temps du duel est montré.
+	if (Shows(EDroneOsdItem::Clock) && !Duel)
 	{
 		Write(FString::Printf(TEXT("%02d:%02d"), Flown / 60, Flown % 60), 0.95f, 0.05f);
 	}
@@ -567,6 +576,10 @@ void ADroneOsd::DrawHUD()
 		{
 			DrawVersus(*Sim, *Versus);
 		}
+	}
+	else if (Duel)
+	{
+		DrawDuel(*Sim, *Duel);
 	}
 	else if (Sim->IsLesson())
 	{

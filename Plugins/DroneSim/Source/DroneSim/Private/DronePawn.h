@@ -65,7 +65,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<class ADroneLessonZone> LessonZone;
 
-	/** Seulement pendant une course contre l'ordinateur. */
+	/** Seulement pendant une course ou un duel contre l'ordinateur. */
 	UPROPERTY()
 	TObjectPtr<class ADroneRivals> Rivals;
 
@@ -122,7 +122,9 @@ private:
 	/** Consigne ou résultat, prochain portique et manches ; ni temps ni records. */
 	void DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game);
 	void DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race);
-	/** Classement final déjà écrit au journal. */
+	/** Dans DroneDuel.cpp. */
+	void DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel);
+	/** Classement ou résultat final déjà écrit au journal. */
 	bool bRaceLogged = false;
 	/** Dernier record écrit au journal. */
 	uint64 LoggedRecord = 0;

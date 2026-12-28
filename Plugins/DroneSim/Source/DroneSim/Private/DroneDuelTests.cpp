@@ -1,0 +1,79 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DroneDuel.h"
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimDuelTest, "DroneSim.Duel",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Le viseur suit le simulateur, un tir manqué ne montre rien d'une touche, et tout se dit dans les deux langues. */
+bool FDroneSimDuelTest::RunTest(const FString&)
+{
+	DsDuel Duel = {};
+	Duel.level = DS_LEVEL_MEDIUM;
+	DsDuelSeat& Me = Duel.seats[0];
+	TestTrue(TEXT("prêt"), DroneSim::AimOf(Duel) == EDroneAim::Ready);
+	Me.gauge = 0.9;
+	TestTrue(TEXT("cible tenue"), DroneSim::AimOf(Duel) == EDroneAim::Filling);
+	// Elle sort juste avant la touche : le viseur redevient prêt, sans passer par la recharge.
+	Me.gauge = 0;
+	TestTrue(TEXT("tir manqué"), DroneSim::AimOf(Duel) == EDroneAim::Ready);
+	Me.reload = 1;
+	TestTrue(TEXT("après une touche"), DroneSim::AimOf(Duel) == EDroneAim::Reloading);
+	Me.is_protected = 1;
+	TestTrue(TEXT("protégé"), DroneSim::AimOf(Duel) == EDroneAim::Off);
+
+	Me.score = 2;
+	Duel.seats[1].score = 1;
+	TestEqual(TEXT("points"), DroneSim::DuelScore(Duel, false), FString(TEXT("Toi 2 - 1 Ordinateur, moyen")));
+	TestEqual(TEXT("temps plein"), DroneSim::DuelClock(180000000000), FString(TEXT("3:00")));
+	TestEqual(TEXT("dernière seconde"), DroneSim::DuelClock(1), FString(TEXT("0:01")));
+	TestEqual(TEXT("fini"), DroneSim::DuelClock(0), FString(TEXT("0:00")));
+
+	Me.is_protected = 0;
+	TestTrue(TEXT("en jeu"), DroneSim::DuelReturn(Duel, false).IsEmpty());
+	Me.fallen = 1;
+	TestTrue(TEXT("tombé : le geste est dit"), DroneSim::DuelReturn(Duel, false).Contains(TEXT("interrupteur")));
+	Me.fallen = 0;
+	Me.is_protected = 1;
+	Me.respawn_ns = 2500000000;
+	TestTrue(TEXT("attente"), DroneSim::DuelReturn(Duel, true).EndsWith(TEXT("0:03")));
+
+	DsEvent News = {};
+	TSet<FString> All;
+	auto Both = [&](const FString& Fr, const FString& En)
+	{
+		TestTrue(Fr, !Fr.IsEmpty() && !En.IsEmpty() && Fr != En);
+		All.Add(Fr);
+	};
+	for (uint32 Seat = 0; Seat < 2; ++Seat)
+	{
+		for (const uint64 What : { DS_DUEL_HIT, DS_DUEL_RESPAWN, DS_DUEL_REPAIRED })
+		{
+			News.seat = Seat;
+			News.object = What;
+			Both(DroneSim::DuelNews(News, false), DroneSim::DuelNews(News, true));
+		}
+	}
+	News.object = DS_DUEL_REFUSED;
+	for (int32 Why = DS_REFUSED_RIVAL; Why <= DS_REFUSED_PLAYER; ++Why)
+	{
+		News.data[0] = Why;
+		Both(DroneSim::DuelNews(News, false), DroneSim::DuelNews(News, true));
+	}
+	for (uint32 Result = DS_RESULT_WON; Result <= DS_RESULT_REFUSED; ++Result)
+	{
+		Both(DroneSim::DuelResult(Result, false), DroneSim::DuelResult(Result, true));
+	}
+	TestEqual(TEXT("aucune phrase en double : donnée et subie ne se confondent pas"), All.Num(), 6 + 4 + 5);
+	TestTrue(TEXT("aucun titre pendant le duel"), DroneSim::DuelResult(DS_RESULT_NONE, false).IsEmpty());
+
+	const FVector2D Middle(100, 100);
+	TestTrue(TEXT("devant : en haut"), DroneSim::OnCircle(Middle, 10, 0).Equals(FVector2D(100, 90), 1e-6));
+	TestTrue(TEXT("de la droite : à droite"), DroneSim::OnCircle(Middle, 10, UE_HALF_PI).Equals(FVector2D(110, 100), 1e-6));
+	return true;
+}
+
+#endif

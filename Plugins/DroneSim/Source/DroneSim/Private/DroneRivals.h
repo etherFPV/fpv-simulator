@@ -13,6 +13,8 @@ float RivalOpacity(double DistanceCm);
 FColor RivalColor(int32 Seat);
 /** « Toi », ou le genre d'adversaire, son numéro et son niveau. */
 FString SeatName(int32 Seat, uint32 Level, bool bEnglish);
+/** Le niveau seul : « Ordinateur, moyen ». En duel, il n'y en a qu'un. */
+FString RivalName(uint32 Level, bool bEnglish);
 /** Ligne du classement : rang, nom, tour, puis écart ou temps ; un abandon et un temps faussé par la machine sont dits. */
 FString SeatLine(const DsRace& Race, int32 Seat, bool bEnglish);
 /** Nouvelle de course, courte : le journal garde le texte entier du simulateur. */
@@ -33,8 +35,13 @@ public:
 	ADroneRivals();
 	/** À chaque image. Tous volent avec le drone du joueur, donc avec son diamètre. */
 	void Follow(const DsRace& Race, double DiameterCm, const FVector& Eye, double CmPerPixel);
+	/** Duel : l'adversaire, et un faisceau par touche encore montrée. `bGiven` : du joueur vers lui ; `bTaken` : l'inverse. */
+	void Follow(const DsDuel& Duel, bool bGiven, bool bTaken, double DiameterCm, const FVector& Eye, double CmPerPixel);
 
 private:
+	/** Un drone de cette place, en traits. `Seat` : pour la couleur. */
+	void Add(TArray<struct FBatchedLine>& Out, int32 Seat, const FTransform& Place, double DiameterCm, const FVector& Eye, double CmPerPixel) const;
+
 	UPROPERTY()
 	TObjectPtr<class ULineBatchComponent> Lines;
 };

@@ -85,4 +85,74 @@ bool FDroneUiVersusTest::RunTest(const FString&)
 	return true;
 }
 
+DRONEUI_TEST(FDroneUiDuelTest, "DroneUi.Duel")
+
+/** Niveau et visée se choisissent et se retrouvent ; un duel impossible se dit avant le vol ; la revanche garde tout. */
+bool FDroneUiDuelTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	Fake->bVersus = Fake->bDuel = Fake->bFlies = true;
+	Fake->FakeDuelMap = Fake->FakeMaps[1].Id;
+	// Un duel n'a pas de portique.
+	Fake->FakeMaps[1].Gates.Reset();
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
+	{
+		for (const EDroneUiAction Action : Actions)
+		{
+			M.Do(Action, EDroneUiInput::Keyboard);
+		}
+	};
+	Play({ Accept, Down, Down, Down, Down });
+	TSet<FString> Names;
+	for (int32 i = 0; i < 20; ++i)
+	{
+		Names.Add(M.Rows()[4].Value);
+		Play({ Right });
+	}
+	TestTrue(TEXT("vingt modes différents, puis le premier"), Names.Num() == 20 && M.Choice().Mode == EDroneUiMode::TimeTrial);
+	Play({ Left, Left, Left, Left });
+	TestTrue(TEXT("moyen, visée fine"), M.Choice().Mode == EDroneUiMode::Duel && M.Choice().Level == 1 && M.Choice().Cone == 2 && M.Rows()[4].Value == TEXT("Duel : moyen, visée fine"));
+	TestTrue(TEXT("dégâts réalistes d'office"), M.Choice().Damage == EDroneUiDamage::Realistic);
+
+	TestTrue(TEXT("autre carte : nommée"), M.Verdict().Detail == TEXT("Le duel se joue sur une seule carte : choisis Bando."));
+	Play({ Up, Up, Up, Right, Down, Down, Down });
+	TestTrue(TEXT("possible, sans record"), M.Choice().Map == Fake->FakeDuelMap && M.Verdict().Name == TEXT("Duel laser") && M.Verdict().Detail.Contains(TEXT("sans record")));
+	Fake->Untraced = { M.Choice().Drone };
+	TestTrue(TEXT("drone que l'ordinateur ne vole pas"), M.Verdict().Name != TEXT("Duel laser"));
+	Fake->Untraced.Reset();
+	Play({ Up, Right });
+	TestTrue(TEXT("vent"), M.Verdict().Detail.Contains(TEXT("sans vent")));
+	Play({ Left, Down });
+
+	FDroneUiPrefs Read;
+	TestTrue(TEXT("retrouvé au lancement suivant"), Read.Read(M.Prefs().Write()) && Read.Choice == M.Choice());
+	TestFalse(TEXT("visée abîmée"), FDroneUiPrefs().Read(TEXT("aim = \"large\"")));
+
+	while (M.Selected() != (int32)EDroneUiRow::Go)
+	{
+		Play({ Down });
+	}
+	auto Load = [&]
+	{
+		for (int32 i = 0; i < 200 && M.Screen() != EDroneUiScreen::Flight; ++i)
+		{
+			M.Tick(i);
+		}
+	};
+	Play({ Accept });
+	Load();
+	Fake->bAskPause = true;
+	M.Tick(300);
+	TestTrue(TEXT("pause"), M.Screen() == EDroneUiScreen::Pause && M.Rows()[1].Label == TEXT("Revanche"));
+	Play({ Down, Accept });
+	TestTrue(TEXT("revanche, mêmes choix"), M.IsLoading() && Fake->Flights == 2 && Fake->Respawns == 0 && Fake->Flown == M.Choice() && Fake->Flown.Mode == EDroneUiMode::Duel && Fake->Flown.Cone == 2);
+
+	Fake->bDuel = false;
+	FDroneUiModel Without(Fake, DroneUiLoadTexts(TEXT("fr")), M.Prefs());
+	TestTrue(TEXT("duel absent"), Without.Choice().Mode == EDroneUiMode::Free);
+	return true;
+}
+
 #endif

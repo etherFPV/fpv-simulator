@@ -186,6 +186,15 @@ private:
 	FDroneUiVerdict Judge() const;
 	/** Pourquoi l'ordinateur ne peut pas voler ces choix, avec ceux qui conviennent. */
 	TOptional<FDroneUiMessage> NoRivals() const;
+	/** Même chose pour le duel : sa carte, et un drone que l'ordinateur vole. */
+	TOptional<FDroneUiMessage> NoDuel() const;
+	/** Contenus disponibles qui conviennent, par leur nom ; vide s'il n'y en a pas. */
+	FString Named(EDroneUiRow Row, TFunctionRef<bool(const FString&)> Fits) const;
+	/** Cartes où l'ordinateur vole ce drone. */
+	FString MapsFor(const FString& Drone) const;
+	FDroneUiMessage OtherDrones() const;
+	/** Contre l'ordinateur : la pause propose la revanche. */
+	bool IsAgainst() const { return Pilot.Choice.Mode == EDroneUiMode::Versus || Pilot.Choice.Mode == EDroneUiMode::Duel; }
 	/** Rang de la valeur choisie, ou INDEX_NONE. */
 	int32 Rank(int32 Row) const;
 	void SetRank(int32 Row, int32 Rank);
@@ -199,6 +208,8 @@ private:
 	void Launch();
 	/** Avant la première course dans la liste des modes. */
 	int32 PlainModes() const { return Backend->HasTimeTrial() ? 2 : 1; }
+	/** Avant le premier duel : après les neuf courses, s'il y en a. */
+	int32 FirstDuel() const { return PlainModes() + (Backend->HasVersus() ? 9 : 0); }
 	void SetLanguage(const FString& Language);
 	/** Valeurs possibles d'une ligne de l'écran. */
 	TArray<FString> Options(int32 Row) const;

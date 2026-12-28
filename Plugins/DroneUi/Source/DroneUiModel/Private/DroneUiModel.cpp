@@ -47,13 +47,14 @@ void FDroneUiModel::Notify(const FDroneUiMessage& Message)
 
 void FDroneUiModel::Follow()
 {
-	if (Pilot.Choice.Mode == EDroneUiMode::Versus ? !Backend->HasVersus() : !Backend->HasTimeTrial())
+	const EDroneUiMode Mode = Pilot.Choice.Mode;
+	if (Mode == EDroneUiMode::Versus ? !Backend->HasVersus() : Mode == EDroneUiMode::Duel ? !Backend->HasDuel() : !Backend->HasTimeTrial())
 	{
 		Pilot.Choice.Mode = EDroneUiMode::Free;
 	}
 	if (!Pilot.bDamageChosen)
 	{
-		Pilot.Choice.Damage = Pilot.Choice.Mode == EDroneUiMode::Free ? EDroneUiDamage::Realistic : EDroneUiDamage::Off;
+		Pilot.Choice.Damage = Pilot.Choice.Mode == EDroneUiMode::Free || Pilot.Choice.Mode == EDroneUiMode::Duel ? EDroneUiDamage::Realistic : EDroneUiDamage::Off;
 	}
 }
 
@@ -201,9 +202,9 @@ FDroneUiVerdict FDroneUiModel::Judge() const
 		}
 	}
 	const FDroneUiVerdict Verdict = Backend->Check(Pilot.Choice);
-	if (Verdict.Kind == FDroneUiVerdict::EKind::Versus)
+	if (const bool bDuel = Pilot.Choice.Mode == EDroneUiMode::Duel; Verdict.Kind == FDroneUiVerdict::EKind::Versus || Verdict.Kind == FDroneUiVerdict::EKind::Duel)
 	{
-		if (const TOptional<FDroneUiMessage> Why = NoRivals())
+		if (const TOptional<FDroneUiMessage> Why = bDuel ? NoDuel() : NoRivals())
 		{
 			return { FDroneUiVerdict::EKind::Refused, *Why };
 		}
@@ -218,25 +219,47 @@ TOptional<FDroneUiMessage> FDroneUiModel::NoRivals() const
 	{
 		return {};
 	}
-	auto Known = [this](EDroneUiRow Row, auto Fits)
-	{
-		TArray<FString> Names;
-		for (const FDroneUiContent* One : Contents(Row))
-		{
-			if (One->State == EDroneUiContent::Available && Fits(One->Id))
-			{
-				Names.Add(NameOf(*One));
-			}
-		}
-		return FString::Join(Names, TEXT(", "));
-	};
-	auto MapsFor = [&](const FString& Drone) { return Known(EDroneUiRow::Map, [&](const FString& Map) { return Backend->RivalsFly(Map, Drone); }); };
 	if (const FString Maps = MapsFor(Choice.Drone); !Maps.IsEmpty())
 	{
 		return FDroneUiMessage{ TEXT("refus.course.carte"), { { TEXT("cartes"), Maps } } };
 	}
-	const FString Drones = Known(EDroneUiRow::Drone, [&](const FString& Drone) { return !MapsFor(Drone).IsEmpty(); });
+	return OtherDrones();
+}
+
+FString FDroneUiModel::Named(EDroneUiRow Row, TFunctionRef<bool(const FString&)> Fits) const
+{
+	TArray<FString> Names;
+	for (const FDroneUiContent* One : Contents(Row))
+	{
+		if (One->State == EDroneUiContent::Available && Fits(One->Id))
+		{
+			Names.Add(NameOf(*One));
+		}
+	}
+	return FString::Join(Names, TEXT(", "));
+}
+
+FString FDroneUiModel::MapsFor(const FString& Drone) const
+{
+	return Named(EDroneUiRow::Map, [&](const FString& Map) { return Backend->RivalsFly(Map, Drone); });
+}
+
+FDroneUiMessage FDroneUiModel::OtherDrones() const
+{
+	const FString Drones = Named(EDroneUiRow::Drone, [&](const FString& Drone) { return !MapsFor(Drone).IsEmpty(); });
 	return Drones.IsEmpty() ? FDroneUiMessage{ TEXT("refus.course.aucun"), {} } : FDroneUiMessage{ TEXT("refus.course.drone"), { { TEXT("drones"), Drones } } };
+}
+
+TOptional<FDroneUiMessage> FDroneUiModel::NoDuel() const
+{
+	const FString Arena = Backend->DuelMap();
+	if (!Pilot.Choice.Map.Equals(Arena, ESearchCase::CaseSensitive))
+	{
+		const FString Name = Named(EDroneUiRow::Map, [&](const FString& Map) { return Map.Equals(Arena, ESearchCase::CaseSensitive); });
+		return Name.IsEmpty() ? FDroneUiMessage{ TEXT("refus.duel.absent"), {} } : FDroneUiMessage{ TEXT("refus.duel.carte"), { { TEXT("carte"), Name } } };
+	}
+	// L'ordinateur ne vole que les drones dont il a un tracé, quelle que soit la carte.
+	return MapsFor(Pilot.Choice.Drone).IsEmpty() ? OtherDrones() : TOptional<FDroneUiMessage>();
 }
 
 int32 FDroneUiModel::RowCount() const
@@ -330,10 +353,15 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 		}
 		Out.Add(Texts.Get(TEXT("vol.mode.libre")));
 		// Niveau et nombre dans la même liste : l'écran n'a pas la place d'une ligne de plus.
+		static const TCHAR* Levels[] = { TEXT("vol.niveau.debutant"), TEXT("vol.niveau.moyen"), TEXT("vol.niveau.bon") };
 		for (int32 i = 0; Backend->HasVersus() && i < 9; ++i)
 		{
-			static const TCHAR* Levels[] = { TEXT("vol.niveau.debutant"), TEXT("vol.niveau.moyen"), TEXT("vol.niveau.bon") };
 			Out.Add(Texts.Get(TEXT("vol.mode.course"), { { TEXT("n"), LexToString(i % 3 + 1) }, { TEXT("niveau"), Texts.Get(Levels[i / 3]) } }));
+		}
+		for (int32 i = 0; Backend->HasDuel() && i < 9; ++i)
+		{
+			static const TCHAR* Cones[] = { TEXT("vol.visee.large"), TEXT("vol.visee.normale"), TEXT("vol.visee.fine") };
+			Out.Add(Texts.Get(TEXT("vol.mode.duel"), { { TEXT("niveau"), Texts.Get(Levels[i / 3]) }, { TEXT("visee"), Texts.Get(Cones[i % 3]) } }));
 		}
 		return Out;
 	}
@@ -364,6 +392,7 @@ int32 FDroneUiModel::Rank(int32 Row) const
 		return Looks().IndexOfByKey(Look());
 	case EDroneUiRow::Mode:
 		return Pilot.Choice.Mode == EDroneUiMode::Versus ? PlainModes() + 3 * Pilot.Choice.Level + Pilot.Choice.Rivals - 1
+			: Pilot.Choice.Mode == EDroneUiMode::Duel ? FirstDuel() + 3 * Pilot.Choice.Level + Pilot.Choice.Cone
 			: Pilot.Choice.Mode == EDroneUiMode::Free ? PlainModes() - 1
 													  : 0;
 	case EDroneUiRow::Damage:
@@ -407,7 +436,13 @@ void FDroneUiModel::SetRank(int32 Row, int32 To)
 		}
 		break;
 	case EDroneUiRow::Mode:
-		if (const int32 Race = To - PlainModes(); Race >= 0)
+		if (const int32 Duel = To - FirstDuel(); Duel >= 0)
+		{
+			Pilot.Choice.Mode = EDroneUiMode::Duel;
+			Pilot.Choice.Level = Duel / 3;
+			Pilot.Choice.Cone = Duel % 3;
+		}
+		else if (const int32 Race = To - PlainModes(); Race >= 0)
 		{
 			Pilot.Choice.Mode = EDroneUiMode::Versus;
 			Pilot.Choice.Level = Race / 3;
@@ -557,7 +592,7 @@ void FDroneUiModel::Accept()
 		switch ((EDroneUiPause)Selected())
 		{
 		case EDroneUiPause::Respawn:
-			if (Pilot.Choice.Mode == EDroneUiMode::Versus)
+			if (IsAgainst())
 			{
 				// Revanche : mêmes choix, départ refait pour tous. Baisser l'interrupteur suffit pour réapparaître.
 				Backend->EndFlight();
@@ -902,7 +937,7 @@ FString FDroneUiModel::Subtitle() const
 	if (Current == EDroneUiScreen::Pause)
 	{
 		// Le même mot que le bouton du dessous.
-		const bool bRematch = Stuck && Stuck->Key == TEXT("pause.manette") && Pilot.Choice.Mode == EDroneUiMode::Versus;
+		const bool bRematch = Stuck && Stuck->Key == TEXT("pause.manette") && IsAgainst();
 		const FString Why = Stuck ? Texts.Get(bRematch ? FString(TEXT("pause.manette.revanche")) : Stuck->Key, Stuck->Values) + TEXT("\n") : FString();
 		return Why + Texts.Get(TEXT("pause.sous_titre"), { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) }, { TEXT("meteo"), NameOr(EDroneUiRow::Weather) } });
 	}
@@ -938,7 +973,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 	}
 	if (Current == EDroneUiScreen::Pause)
 	{
-		return { { Texts.Get(TEXT("pause.reprendre")) }, { Texts.Get(Pilot.Choice.Mode == EDroneUiMode::Versus ? TEXT("pause.revanche") : TEXT("pause.reapparaitre")) }, { Texts.Get(TEXT("pause.quitter")) } };
+		return { { Texts.Get(TEXT("pause.reprendre")) }, { Texts.Get(IsAgainst() ? TEXT("pause.revanche") : TEXT("pause.reapparaitre")) }, { Texts.Get(TEXT("pause.quitter")) } };
 	}
 	static const TCHAR* FlightLabels[] = { TEXT("vol.monde"), TEXT("vol.carte"), TEXT("vol.drone"), TEXT("vol.meteo"), TEXT("vol.mode"), TEXT("vol.degats"), TEXT("vol.ambiance"), TEXT("vol.voler") };
 	static const TCHAR* SettingLabels[] = { TEXT("reglages.theme"), TEXT("reglages.langue"), TEXT("reglages.commandes"), TEXT("reglages.image"), TEXT("reglages.son"), TEXT("reglages.betaflight"), TEXT("reglages.osd"), TEXT("reglages.acces") };
@@ -1067,12 +1102,13 @@ FString FDroneUiModel::Effect() const
 	case EDroneUiRow::Mode:
 	{
 		const FString Mode = Pilot.Choice.Mode == EDroneUiMode::Free ? Texts.Get(TEXT("effet.mode.libre"))
+			: Pilot.Choice.Mode == EDroneUiMode::Duel ? Texts.Get(TEXT("effet.mode.duel"))
 			: Pilot.Choice.Mode == EDroneUiMode::Versus && (!Map().bKnown || HasGates()) ? Texts.Get(TEXT("effet.mode.course"))
 			: !Map().bKnown															? Texts.Get(TEXT("effet.mode.chrono.ligne"))
 			: !HasGates()																? Texts.Get(TEXT("refus.portiques"))
 																						: Texts.Get(TEXT("effet.mode.chrono"), { { TEXT("tours"), LexToString(Map().Laps) } });
 		// Changer de mode a aussi changé les dégâts : l'écrire.
-		return Pilot.bDamageChosen || (Pilot.Choice.Mode != EDroneUiMode::Free && Map().bKnown && !HasGates()) ? Mode : Texts.Get(TEXT("effet.mode.degats"), { { TEXT("effet"), Mode }, { TEXT("degats"), Options((int32)EDroneUiRow::Damage)[(int32)Pilot.Choice.Damage].ToLower() } });
+		return Pilot.bDamageChosen || (Pilot.Choice.Mode != EDroneUiMode::Free && Pilot.Choice.Mode != EDroneUiMode::Duel && Map().bKnown && !HasGates()) ? Mode : Texts.Get(TEXT("effet.mode.degats"), { { TEXT("effet"), Mode }, { TEXT("degats"), Options((int32)EDroneUiRow::Damage)[(int32)Pilot.Choice.Damage].ToLower() } });
 	}
 	case EDroneUiRow::Damage:
 		return Texts.Get(Pilot.Choice.Damage == EDroneUiDamage::Off ? TEXT("effet.degats.non")
@@ -1120,6 +1156,8 @@ FDroneUiModel::FPair FDroneUiModel::Verdict() const
 		return { Texts.Get(TEXT("verdict.libre")), Texts.Get(TEXT("verdict.libre.detail")) };
 	case FDroneUiVerdict::EKind::Versus:
 		return { Texts.Get(TEXT("verdict.course")), Texts.Get(Weather().IsCalm() ? TEXT("verdict.course.detail") : TEXT("verdict.course.vent")) };
+	case FDroneUiVerdict::EKind::Duel:
+		return { Texts.Get(TEXT("verdict.duel")), Texts.Get(TEXT("verdict.duel.detail")) };
 	case FDroneUiVerdict::EKind::Unranked:
 		return { Texts.Get(TEXT("verdict.non_classe")), With(Texts.Get(Verdict.Reason.Key.IsEmpty() ? FString(TEXT("verdict.non_classe.detail")) : Verdict.Reason.Key, Verdict.Reason.Values)) };
 	default:

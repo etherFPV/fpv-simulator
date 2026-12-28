@@ -25,8 +25,14 @@ FString DroneSim::SeatName(int32 Seat, uint32 Level, bool bEnglish)
 	{
 		return Said(TEXT("Toi"), TEXT("You"));
 	}
+	return RivalName(Level, bEnglish).Replace(TEXT(","), *FString::Printf(TEXT(" %d,"), Seat));
+}
+
+FString DroneSim::RivalName(uint32 Level, bool bEnglish)
+{
+	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	const TCHAR* Name = Level == DS_LEVEL_BEGINNER ? Said(TEXT("débutant"), TEXT("beginner")) : Level == DS_LEVEL_MEDIUM ? Said(TEXT("moyen"), TEXT("medium")) : Said(TEXT("bon"), TEXT("good"));
-	return FString::Printf(TEXT("%s %d, %s"), Said(TEXT("Ordinateur"), TEXT("Computer")), Seat, Name);
+	return FString::Printf(TEXT("%s, %s"), Said(TEXT("Ordinateur"), TEXT("Computer")), Name);
 }
 
 FString DroneSim::RaceNews(const DsEvent& Event, bool bEnglish)
@@ -125,29 +131,56 @@ ADroneRivals::ADroneRivals()
 	Lines->SetCastShadow(false);
 }
 
-void ADroneRivals::Follow(const DsRace& Race, double DiameterCm, const FVector& Eye, double CmPerPixel)
+void ADroneRivals::Add(TArray<FBatchedLine>& Out, int32 Seat, const FTransform& Place, double DiameterCm, const FVector& Eye, double CmPerPixel) const
 {
 	/** Plus épais que le fantôme : un adversaire est un vrai drone [supposé]. */
 	constexpr double Thicker = 2.5;
-	Lines->Flush();
 	const TArray<FVector> Ends = DroneSim::GhostLines(DiameterCm);
+	const double Distance = FVector::Dist(Eye, Place.GetLocation());
+	const FLinearColor Shade = FLinearColor(DroneSim::RivalColor(Seat)).CopyWithNewOpacity(DroneSim::RivalOpacity(Distance));
+	const float Width = Thicker * DroneSim::GhostLineWidth(Distance, CmPerPixel);
+	for (int32 i = 0; i < Ends.Num(); i += 2)
+	{
+		// Durée nulle : reste jusqu'à l'image suivante. Caché par les murs, comme un vrai drone.
+		Out.Emplace(Place.TransformPosition(Ends[i]), Place.TransformPosition(Ends[i + 1]), Shade, 0.f, Width, SDPG_World);
+	}
+}
+
+void ADroneRivals::Follow(const DsRace& Race, double DiameterCm, const FVector& Eye, double CmPerPixel)
+{
+	Lines->Flush();
 	TArray<FBatchedLine> Drawn;
 	for (uint32 Seat = 1; Seat < FMath::Min<uint32>(Race.seat_count, DS_MAX_RACE_SEATS); ++Seat)
 	{
-		const DsRaceSeat& S = Race.seats[Seat];
-		if (!S.shown)
+		if (const DsRaceSeat& S = Race.seats[Seat]; S.shown)
 		{
-			continue;
+			Add(Drawn, Seat, FTransform(DroneSim::ToUnreal(S.attitude_wxyz), DroneSim::ToUnreal(S.position_m)), DiameterCm, Eye, CmPerPixel);
 		}
-		const FTransform Place(DroneSim::ToUnreal(S.attitude_wxyz), DroneSim::ToUnreal(S.position_m));
-		const double Distance = FVector::Dist(Eye, Place.GetLocation());
-		const FLinearColor Shade = FLinearColor(DroneSim::RivalColor(Seat)).CopyWithNewOpacity(DroneSim::RivalOpacity(Distance));
-		const float Width = Thicker * DroneSim::GhostLineWidth(Distance, CmPerPixel);
-		for (int32 i = 0; i < Ends.Num(); i += 2)
-		{
-			// Durée nulle : reste jusqu'à l'image suivante. Caché par les murs, comme un vrai drone.
-			Drawn.Emplace(Place.TransformPosition(Ends[i]), Place.TransformPosition(Ends[i + 1]), Shade, 0.f, Width, SDPG_World);
-		}
+	}
+	Lines->DrawLines(Drawn);
+}
+
+void ADroneRivals::Follow(const DsDuel& Duel, bool bGiven, bool bTaken, double DiameterCm, const FVector& Eye, double CmPerPixel)
+{
+	Lines->Flush();
+	const DsDuelSeat& Rival = Duel.seats[1];
+	if (!Rival.shown)
+	{
+		return;
+	}
+	const FVector There = DroneSim::ToUnreal(Rival.position_m);
+	TArray<FBatchedLine> Drawn;
+	Add(Drawn, 1, FTransform(DroneSim::ToUnreal(Rival.attitude_wxyz), There), DiameterCm, Eye, CmPerPixel);
+	// Sous la caméra : vu d'elle, un trait qui part de l'œil ne serait qu'un point.
+	const FVector Here = Eye - FVector(0, 0, 0.5 * DiameterCm);
+	const float Width = 4 * DroneSim::GhostLineWidth(FVector::Dist(Eye, There), CmPerPixel);
+	if (bGiven)
+	{
+		Drawn.Emplace(Here, There, FLinearColor::Green, 0.f, Width, SDPG_World);
+	}
+	if (bTaken)
+	{
+		Drawn.Emplace(There, Here, FLinearColor::Red, 0.f, Width, SDPG_World);
 	}
 	Lines->DrawLines(Drawn);
 }

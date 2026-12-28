@@ -573,8 +573,8 @@ void UDroneSimSubsystem::StopFlight()
 	State = {};
 	Vehicle = {};
 	Radio = {};
-	bHasState = bHasGame = bHasRace = false;
-	RaceNewsEnd = 0;
+	bHasState = bHasGame = bHasRace = bHasDuel = false;
+	RaceNewsEnd = BeamEnd[0] = BeamEnd[1] = 0;
 	Game = {};
 	Lap = {};
 	Respawns = 0;
@@ -841,6 +841,8 @@ void UDroneSimSubsystem::Launch()
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
 		&& LoadMode()
+		// Un duel impose l'inclinaison de la caméra.
+		&& Require(Api->get_vehicle(Session, 0, &Vehicle))
 		&& AddRivals(FlightFolder(TEXT("adversaire")))
 		&& OpenProfile();
 	if (bReady)
@@ -909,6 +911,9 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 	}
 	case DS_EVENT_RACE:
 		HandleRace(Event, Text);
+		break;
+	case DS_EVENT_DUEL:
+		HandleDuel(Event, Text);
 		break;
 	case DS_EVENT_GAME:
 		HandleGame(Event);
@@ -988,6 +993,7 @@ void UDroneSimSubsystem::Update()
 		Lesson.Update(Session, Game, State);
 	}
 	bHasRace = Api->get_race(Session, SampleDelay, &Race) == DS_OK;
+	bHasDuel = Api->get_duel(Session, SampleDelay, &Duel) == DS_OK;
 	const TArray<FVector> Here = bHasState ? SampleWind({ DroneSim::ToUnreal(State.position_m) }) : TArray<FVector>();
 	Wind = Here.Num() ? Here[0] : FVector::ZeroVector;
 
