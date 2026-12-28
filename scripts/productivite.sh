@@ -26,4 +26,9 @@ done | sort | awk -F, '
     }
     for (k in rates) printf "%-30s %d contrôles\n", k, rates[k]
   }'
+git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r d; do
+  [ ! -f "$d/travail/echecs.csv" ] || tail -n +2 "$d/travail/echecs.csv"
+done | sort | awk -F, '
+  { n[$4]++; if (n[$4] == 1) debut[$4] = $1; fin[$4] = $1; charge[$4] = charge[$4] " " $3 }
+  END { for (k in n) if (n[k] > 1) printf "REVIENT %d fois : %s (du %s au %s ; charge%s)\n", n[k], k, substr(debut[k], 1, 10), substr(fin[k], 1, 10), charge[k] }' | sort
 echo "Médianes ; « récent » : dix derniers contrôles. Règles : docs/tests.md."
