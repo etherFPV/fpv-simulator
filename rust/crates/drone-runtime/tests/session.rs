@@ -231,6 +231,40 @@ fn a_betaflight_silent_before_the_start_is_relaunched_never_in_flight() {
     assert_eq!(relaunches(&f.seen), 1, "{:?}", f.seen);
 }
 
+/// Lent mais sain : arrêté pendant les deux premières secondes du vol, il n'est pas relancé.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_slow_start_is_not_a_failure() {
+    let mut f = Flight::start("lent", ARM_LINE);
+    // Le lancement l'a interrogé sur ses deux ports ; il reste une seconde d'attente.
+    let log = f.workdir.join("sitl/betaflight.log");
+    let asked = |_: &Snapshot, _: &[EventKind]| {
+        std::fs::read_to_string(&log).is_ok_and(|t| t.contains("[CLS]UART1"))
+    };
+    assert!(f.wait(20.0, asked));
+    f.signal("-STOP");
+    assert!(f.wait(5.0, |s, _| s.poses[7].step >= 2_000), "{:?}", f.seen);
+    assert_eq!(f.session.snapshot().phase, Phase::Starting);
+    f.signal("-CONT");
+    assert!(f.wait(1.0, phase(Phase::Flying)), "{:?}", f.seen);
+    f.take_off();
+    assert_eq!(relaunches(&f.seen), 0, "{:?}", f.seen);
+}
+
+/// Option 3D cochée : la raison est dite, sans relance inutile.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn the_3d_option_is_named_instead_of_a_silence() {
+    let mut f = Flight::start("trois-d", &format!("feature 3D\n{ARM_LINE}"));
+    let told = |seen: &[EventKind]| {
+        seen.iter()
+            .any(|e| matches!(e, EventKind::Settings(p) if p[0].name == "option 3D"))
+    };
+    assert!(f.wait(20.0, |_, seen| told(seen)), "{:?}", f.seen);
+    f.wait(4.0, |_, _| false);
+    assert_eq!(relaunches(&f.seen), 0, "{:?}", f.seen);
+}
+
 #[test]
 #[ignore = "vrai Betaflight"]
 fn a_betaflight_always_silent_ends_the_flight_with_advice() {

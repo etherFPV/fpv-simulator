@@ -279,7 +279,10 @@ Sens de rotation par défaut : moteurs arrière droit et avant gauche horaires, 
 - **Réglages requis** contrôlés à chaque lancement : MSP sur UART2, récepteur, protocole moteur PWM (avec DShot, moteurs muets sans erreur), `pid_process_denom = 1`, `min_command = 1000`, `max_aux_channels = 14`, armement sur AUX1 en position haute, et là seulement (lu par MSP ; [Décidé] la réapparition désarme par cette voie, et l'interrupteur physique se choisit à l'étalonnage). S'il en manque un, ou si le port 5762 reste fermé, le jeu l'explique et propose une réparation. Copie de l'eeprom avant toute réparation.
 - Prêt : premier paquet moteur reçu et MSP actif. L'armement reste impossible environ 5 s.
 - Sortie avec code 0 (sauvegarde dans Configurator) : relance. Plantage : moteurs à zéro, message dans Unreal et relance manuelle.
-- Muet avant le départ, aucun moteur encore commandé : relance après 3 s [supposé], deux fois au plus, puis arrêt avec un conseil. Jamais en vol. Cause inconnue (décision 86).
+- Muet avant le départ, aucun moteur encore commandé : relance après 3 s [supposé], deux fois au plus, puis arrêt avec un conseil. Jamais en vol. Cause inconnue (décision 86) : l'état de ses threads et de ses ports UDP est ajouté à `betaflight-muet.txt` avant chaque relance.
+- En vol après dix réponses [supposé]. [Mesuré] Boucle principale arrêtée, Betaflight envoie quand même deux paquets : un au démarrage, un au premier paquet reçu. Départ normal : en vol au pas 11 ou 12 (20 départs).
+- Option 3D : refusée avec les autres réglages requis, car ses ordres sortent de 0 à 1.
+- État lu par MSP : périmé après 1 s de vol sans nouvelle lecture [supposé] ; l'armement est alors bloqué.
 - Arrêt : SIGTERM, puis SIGKILL après 2 s.
 - **Orphelin** : [Mesuré] Betaflight survit à la mort du jeu. `PR_SET_PDEATHSIG` et fichier PID ; au démarrage, un ancien processus du jeu est identifié par son exécutable et son dossier, puis arrêté.
 - Port occupé par un autre programme : erreur claire. Betaflight partage ses ports UDP sans avertir, le contrôle se fait donc avant le lancement.
