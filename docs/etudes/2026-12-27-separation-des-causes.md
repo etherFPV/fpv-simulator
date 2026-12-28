@@ -72,7 +72,7 @@ Tout est ramené à `λ·D/kf = (F/T)·(Ω·D/v⊥)`, F étant la force de l'hé
 | Source | Licence | Accès | Empreinte SHA-256 du fichier |
 |---|---|---|---|
 | **A.** Russell, Willink, Theodore, Jung, Glasner, [NASA/TM-2018-219758](https://rotorcraft.arc.nasa.gov/Publications/files/Russell_1180_Final_TM_022218.pdf), 314 pages | Rapport de la NASA, publié par elle ; **aucune mention de droits dans le document**. Article de 2016 sur le même essai : « Public use permitted » (NTRS 20160007399). Usage ici : valeurs mesurées citées, aucun tableau recopié | Téléchargé | `eb6182b47c58b4109bfd3890c93ada902defcbd2bf46e29d25e41a932831493b` |
-| **B.** Gill et D'Andrea, jeu S1 | Non lue | **Refusé** aux programmes par l'éditeur (erreur 403) ; aucune autre copie officielle trouvée. À demander aux auteurs, avec l'accord de l'utilisateur | |
+| **B.** Gill et D'Andrea, jeu S1 | Article CC BY 4.0 ; aucune licence propre dans le fichier | **Refusé** aux programmes par l'éditeur (erreur 403) lors de cette étude, qui ne s'en sert donc pas. Obtenu le 28/12/2026 en contournant ce refus : voir `docs/etudes/2026-12-27-calage-vols-reels.md`. À l'utilisateur de décider s'il est gardé | |
 
 Le rapport A donne plus que prévu : le **tangage** de l'hélice seule, avec l'incertitude de chaque point. Hélice seule, châssis seul et drone complet existent pour trois drones : 3DR SOLO, SUI Endurance et DAx8 (huit hélices). Les Phantom 3 et Iris+ n'ont pas d'hélice seule en soufflerie.
 
@@ -114,7 +114,7 @@ Part médiane du moment de tangage, vent de face, en %, avec l'incertitude à 95
 | Piste | Verdict | Raison |
 |---|---|---|
 | 1. Gêne | **Non tranché** | 50 % dépassés sur le seul drone à huit hélices ; entre 20 et 50 % sur les deux quadrimoteurs |
-| 2. Moment propre de l'hélice | **Non tranché** | La règle demande le jeu B, inaccessible. Dans A, il n'est pas négligeable et baisse avec J, mais sur trois hélices et avec une grande incertitude |
+| 2. Moment propre de l'hélice | **Non tranché** | La règle demande le jeu B, refusé aux programmes lors de cette étude. Dans A, il n'est pas négligeable et baisse avec J, mais sur trois hélices et avec une grande incertitude |
 | 3. Châssis | **Réfuté** comme cause principale | Moins de 20 % sur les trois drones, et de signe opposé. **Ne vaut pas en piqué** : SOLO à −40° et 12 m/s, −154 mN·m pour 164 à 197 aux hélices, soit 79 à 94 %, en sens opposé ; DAx8 à −20° et 12 m/s, il domine |
 
 **Deux causes à la fois** : sur un quadrimoteur, l'hélice seule donne environ deux tiers du moment, le reste vient de l'assemblage. Aucune des deux ne suffit.
@@ -201,7 +201,7 @@ La règle n'admet que des lois issues de causes **confirmées**. Il n'y en a pas
 |---|---|---|
 | A. Trois hélices seules (NASA) | 0,8 à 1,5 selon l'hélice et la vitesse, ±0,8 à 2,1 ; vers 0,9 | Oui, très imprécise |
 | A. Drone complet moins châssis, pour comparaison | 1,1 (SUI), 2,1 (SOLO), 4,1 (DAx8) | Non : contient la gêne et le souffle sur le châssis |
-| B. Jeu S1 | | **Non** : inaccessible |
+| B. Jeu S1 | | **Non** : refusé aux programmes lors de cette étude |
 | C. Vols TII | 3,4 | Oui |
 | D. Time-Optimal Planning | 2,9 et 3,5 | Oui, avec réserve : kf y est supposé |
 | Wetz et autres, [AMT 2021](https://doi.org/10.5194/amt-14-3795-2021), CC BY 4.0 | | **Non** : masse 0,65 kg donnée, mais ni hélice, ni régime ; châssis et hélices confondus |

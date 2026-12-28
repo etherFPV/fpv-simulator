@@ -21,7 +21,10 @@ const GRAVITY: f64 = 9.80665;
 const FAINT: f64 = 0.2 * GRAVITY;
 /// Quand il corrige vers le bas, il tourne moins vite, jusqu'à cette part. Gaz au minimum, les
 /// moteurs n'ont presque plus de force pour tourner : Betaflight en ajoute, le drone monte, et le
-/// pilote visait le sol pour redescendre. Une plongée du tracé n'est pas ralentie. [supposé]
+/// pilote visait le sol pour redescendre. La règle agit aussi en plongée, dès
+/// qu'il est trop haut ou descend moins vite que prévu : le long de la tour de
+/// `bando-freestyle-course`, 83 % du temps, et l'écart au tracé passe de 0,27 à 0,68 m au plus,
+/// sans choc [mesuré, trois vols]. Valeur [supposé].
 const WEAK_TURN: f64 = 0.2;
 /// Moteurs presque au ralenti : la poussée ne descend plus, son écart ne s'accumule pas.
 const IDLE: f64 = 0.3 * GRAVITY;
