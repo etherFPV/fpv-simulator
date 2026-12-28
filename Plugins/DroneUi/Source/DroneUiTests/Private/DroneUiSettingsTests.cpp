@@ -1,5 +1,5 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
-/** Écrans ouverts depuis les réglages : commandes, étalonnage, image et son. */
+/** Écrans ouverts depuis les réglages, et « Problèmes ». */
 #include "DroneUiTestTools.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -55,16 +55,16 @@ void AddPad(FDroneUiFakeBackend& F)
 
 DRONEUI_TEST(FDroneUiOptionsTest, "DroneUi.Options")
 
-/** Image et son : chaque valeur de chaque ligne s'atteint avec haut, bas, valider et retour, puis se garde. */
+/** Image, son, affichage en vol et accessibilité : chaque valeur de chaque ligne s'atteint avec haut, bas, valider et retour, puis se garde. */
 bool FDroneUiOptionsTest::RunTest(const FString&)
 {
-	for (const EDroneUiScreen Screen : { EDroneUiScreen::Image, EDroneUiScreen::Sound })
+	for (const EDroneUiScreen Screen : { EDroneUiScreen::Image, EDroneUiScreen::Sound, EDroneUiScreen::Osd, EDroneUiScreen::Access })
 	{
 		FPilot P;
 		P.Open(Screen);
 		TestTrue(TEXT("écran ouvert"), P.M().Screen() == Screen);
-		const int32 First = Screen == EDroneUiScreen::Image ? 0 : (int32)EDroneUiOption::General;
-		const int32 Above = Screen == EDroneUiScreen::Image ? 3 : 0;
+		const int32 First = Screen == EDroneUiScreen::Image ? 0 : (int32)(Screen == EDroneUiScreen::Sound ? EDroneUiOption::General : Screen == EDroneUiScreen::Osd ? EDroneUiOption::Osd : EDroneUiOption::TextSize);
+		const int32 Above = Screen == EDroneUiScreen::Image ? 3 : Screen == EDroneUiScreen::Osd ? 1 : 0;
 		const int32 Rows = P.M().Rows().Num() - Above;
 		for (int32 i = 0; i < Above; ++i)
 		{
@@ -288,6 +288,209 @@ bool FDroneUiWizardTest::RunTest(const FString&)
 	P.Fake->bSaveRefused = false;
 	P.Play({ Accept }, EDroneUiInput::Gamepad);
 	TestTrue(TEXT("enregistré, et dit"), P.M().Screen() == EDroneUiScreen::Controls && State(P) == EDroneUiCalibration::Calibrated && P.M().Subtitle().Contains(TEXT("enregistré")));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiDraftTest, "DroneUi.Brouillon")
+
+/** Rien ne part vers Betaflight avant « Appliquer » ; un refus garde le brouillon et dit pourquoi. */
+bool FDroneUiDraftTest::RunTest(const FString&)
+{
+	FPilot P;
+	P.Open(EDroneUiScreen::Betaflight);
+	FDroneUiTuner& Real = P.Fake->FakeTuner;
+	const FDroneUiTuning Old = Real.Now;
+	const FString Nothing = P.M().Rows()[2].Value;
+	TestTrue(TEXT("réglages du drone choisi"), !P.M().Choice().Drone.IsEmpty() && P.Fake->TunedDrone == P.M().Choice().Drone);
+
+	// Chaque ligne change, et revient.
+	for (int32 k = 0; k < 2; ++k)
+	{
+		P.Play({ Accept });
+		for (int32 i = 0; i < P.M().Rows().Num(); ++i, P.Play({ Down }))
+		{
+			const FString Name = P.M().Rows()[i].Label, Before = P.Value();
+			P.Play({ Right });
+			TestNotEqual(Name, P.Value(), Before);
+			P.Play({ Left });
+			TestEqual(Name + TEXT(" : revenue"), P.Value(), Before);
+			P.Play({ Accept, Down, Back });
+			TestEqual(Name + TEXT(" : annulée"), P.Value(), Before);
+		}
+		P.Play({ Back, Down });
+	}
+	TestTrue(TEXT("aucun brouillon"), P.M().Rows()[2].Value == Nothing && Real.Now == Old);
+
+	P.Play({ Up, Up, Accept, Accept, Down, Accept });
+	TestTrue(TEXT("autre type : préréglage de même force, montré"), P.Value() == TEXT("Quick") && P.M().Rows()[1].Value == TEXT("Normale") && P.M().Rows()[3].Value == TEXT("50"));
+	P.Play({ Back });
+	const FString Pending = P.M().Rows()[2].Value;
+	TestTrue(TEXT("brouillon montré, rien d'envoyé"), Pending != Nothing && Real.Now == Old);
+	P.Play({ Back });
+	TestTrue(TEXT("premier retour : averti"), P.M().Screen() == EDroneUiScreen::Betaflight && P.M().Subtitle().Contains(TEXT("pas appliqués")));
+	P.Play({ Down, Back });
+	TestTrue(TEXT("averti de nouveau après un autre geste"), P.M().Screen() == EDroneUiScreen::Betaflight);
+	P.Play({ Back });
+	TestTrue(TEXT("second retour : parti, rien n'a changé"), P.M().Screen() == EDroneUiScreen::Settings && Real.Now == Old && Real.Done == 0 && P.Fake->TunedDrone.IsEmpty());
+
+	// Une valeur réglée hors du jeu, au-delà des limites : montrée, puis refusée en entier.
+	Real.Now[DroneUiTune::AngleLimit] = 200;
+	P.Play({ Accept });
+	TestEqual(TEXT("brouillon abandonné"), P.M().Rows()[2].Value, Nothing);
+	P.Play({ Accept, Right, Back, Down, Down, Accept });
+	const FString Why = P.M().Subtitle();
+	TestTrue(TEXT("refus clair : ") + Why, Why.Contains(TEXT("200")) && Why.Contains(TEXT("10")) && Why.Contains(TEXT("80")));
+	TestTrue(TEXT("brouillon intact, rien d'appliqué"), P.M().Rows()[2].Value == Pending && Real.Now[DroneUiTune::Type] == 3);
+	P.Play({ Up, Accept, Left, Back, Down, Accept });
+	TestTrue(TEXT("corrigé, appliqué en entier"), Real.Now[DroneUiTune::Type] == 4 && Real.Now[DroneUiTune::AngleLimit] == 80 && P.M().Rows()[2].Value == Nothing && P.M().Subtitle().Contains(TEXT("fait")));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiRiskTest, "DroneUi.Risque")
+
+/** Réparer, revenir à l'origine et reprendre une version se tiennent une seconde. */
+bool FDroneUiRiskTest::RunTest(const FString&)
+{
+	FPilot P;
+	TOptional<EDroneUiTunerAction>& Asked = P.Fake->TunerAsked;
+	double Now = 100;
+	auto Hold = [&](double Seconds)
+	{
+		P.M().Tick(Now);
+		P.M().Tick(Now += Seconds);
+	};
+	P.Open(EDroneUiScreen::Betaflight);
+	P.Play({ Down, Down, Down, Down, Down, Accept });
+	Hold(0.9);
+	TestFalse(TEXT("dit de tenir"), P.M().Rows()[5].Count.IsEmpty());
+	P.M().Release();
+	Hold(5);
+	TestTrue(TEXT("lâché à 0,9 s : rien"), !Asked && P.M().Rows()[5].Count.IsEmpty());
+	P.Play({ Accept });
+	Hold(0.9);
+	P.Play({ Up });
+	Hold(5);
+	TestFalse(TEXT("autre geste : rien"), Asked.IsSet());
+	P.Play({ Accept });
+	Hold(1.01);
+	TestTrue(TEXT("réparé"), Asked == EDroneUiTunerAction::Repair);
+	Asked.Reset();
+	Hold(5);
+	TestFalse(TEXT("une seule fois"), Asked.IsSet());
+	P.Play({ Down, Accept });
+	Hold(1.01);
+	TestTrue(TEXT("origine"), Asked == EDroneUiTunerAction::Reset);
+	Asked.Reset();
+	P.Play({ Up, Up, Accept, Accept });
+	Hold(1.01);
+	TestTrue(TEXT("version reprise"), P.M().Screen() == EDroneUiScreen::Versions && Asked == EDroneUiTunerAction::Restore && P.Fake->TunerValue == 2);
+	Asked.Reset();
+
+	// Au manche d'une radio : revenu au centre, c'est lâché.
+	for (const bool bLong : { false, true })
+	{
+		P.Fake->FakeStick = FVector2D::ZeroVector;
+		P.M().Tick(Now += 1);
+		P.Fake->FakeStick = FVector2D(1, 0);
+		Hold(bLong ? 1.01 : 0.9);
+		P.Fake->FakeStick = FVector2D::ZeroVector;
+		Hold(5);
+		TestEqual(TEXT("manche"), Asked.IsSet(), bLong);
+	}
+
+	// Réglages illisibles : les réglages d'origine restent proposés. Betaflight occupé : rien ne part.
+	for (const bool bBusy : { false, true })
+	{
+		FPilot Q([](FDroneUiFakeBackend& F) { F.FakeTuner.bHasTuning = false; F.FakeTuner.Problem = 6; });
+		Q.Fake->FakeTuner.bBusy = bBusy;
+		Q.Open(EDroneUiScreen::Betaflight);
+		Q.Play({ Accept });
+		TestTrue(TEXT("rien à régler"), Q.M().Screen() == EDroneUiScreen::Betaflight);
+		Q.Play({ Down, Down, Down, Down, Down, Accept });
+		Q.M().Tick(1);
+		Q.M().Tick(3);
+		TestEqual(TEXT("origine depuis un fichier abîmé"), Q.Fake->TunerAsked.IsSet(), !bBusy);
+	}
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiProblemsTest, "DroneUi.Problemes")
+
+/** Chaque problème dit quoi faire et mène au bon écran, sans rien de la machine dans le texte à copier. */
+bool FDroneUiProblemsTest::RunTest(const FString&)
+{
+	using F = FDroneUiFakeBackend;
+	struct FCause
+	{
+		const TCHAR* Key;
+		void (*Setup)(F&);
+		EDroneUiScreen Go;
+	};
+	const FCause Causes[] = {
+		{ TEXT("appareil"), [](F& B) { B.FakeDevice = EDroneUiDevice::None; }, EDroneUiScreen::Controls },
+		{ TEXT("etalonnage"), [](F& B) { B.bCalibrated = false; }, EDroneUiScreen::Controls },
+		{ TEXT("absent"), [](F& B) { B.FakeBetaflight = EDroneUiBetaflight::Missing; }, EDroneUiScreen::Problems },
+		{ TEXT("arrete"), [](F& B) { B.FakeBetaflight = EDroneUiBetaflight::Stopped; }, EDroneUiScreen::Betaflight },
+		{ TEXT("reglage"), [](F& B) { B.FakeBetaflight = EDroneUiBetaflight::BadSetting; }, EDroneUiScreen::Betaflight },
+		{ TEXT("liste"), [](F& B) { B.FakeDrones.Reset(); }, EDroneUiScreen::PreFlight },
+		{ TEXT("contenu"), [](F& B) { B.FakeMaps[1].State = EDroneUiContent::Refused; B.FakeMaps[1].Problem = TEXT("/home/pilote/secret.dsmap abîmé"); }, EDroneUiScreen::PreFlight },
+		{ TEXT("betaflight"), nullptr, EDroneUiScreen::Betaflight },
+		{ TEXT("vol"), nullptr, EDroneUiScreen::Betaflight },
+		{ TEXT("ecriture"), nullptr, EDroneUiScreen::Problems },
+	};
+	const FDroneUiTexts French = DroneUiLoadTexts(TEXT("fr")), English = DroneUiLoadTexts(TEXT("en"));
+	const TArray<EDroneUiAction> Path = { Down, Down, Down, Down, Down, Accept };
+	auto Show = [&](FPilot& P)
+	{
+		for (const EDroneUiAction Action : Path)
+		{
+			P.Play({ Action });
+		}
+	};
+	for (const FCause& Cause : Causes)
+	{
+		const FString Key = FString(TEXT("probleme.")) + Cause.Key, Name = Cause.Key;
+		TestTrue(Name + TEXT(" : textes"), French.Table.Contains(Key) && French.Table.Contains(Key + TEXT(".detail")) && English.Table.Contains(Key) && English.Table.Contains(Key + TEXT(".detail")));
+		FPilot P(Cause.Setup);
+		if (Name == TEXT("betaflight"))
+		{
+			P.Fake->FakeTuner.Problem = 10;
+			P.Open(EDroneUiScreen::Betaflight);
+			P.Play({ Back, Back, Up, Up, Up, Up });
+		}
+		else if (Name == TEXT("vol"))
+		{
+			P.Fake->bFlies = true;
+			P.Play({ Accept, Down, Down, Down, Down, Down, Down, Accept });
+			for (int32 i = 0; i < 200; ++i)
+			{
+				P.M().Tick(i);
+			}
+			P.Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("/home/pilote/secret a planté") } } };
+			P.M().Tick(200);
+			P.Play({ Back });
+		}
+		else if (Name == TEXT("ecriture"))
+		{
+			P.M().OnPrefs = [](const FDroneUiPrefs&) { return false; };
+			P.Play({ Down, Down, Down, Down, Accept, Right, Back, Up, Up, Up, Up });
+		}
+		Show(P);
+		TestTrue(Name + TEXT(" : seul problème, et le résumé"), P.M().Screen() == EDroneUiScreen::Problems && P.M().Rows().Num() == 2 && P.M().Rows()[0].Label == French.Get(Key) && P.M().Subtitle() == French.Get(Key + TEXT(".detail")));
+		P.Play({ Down, Accept });
+		const FString& Copied = P.Fake->Copied;
+		TestTrue(Name + TEXT(" : copié"), Copied.Contains(French.Get(Key + TEXT(".detail"))));
+		TestFalse(Name + TEXT(" : rien de la machine"), Copied.Contains(TEXT("/")) || Copied.Contains(TEXT("secret")) || Copied.Contains(TEXT("pilote")) || Copied.Contains(TEXT("etherfpv.demo")));
+		P.Play({ Up, Accept });
+		TestTrue(Name + TEXT(" : mène au bon écran"), P.M().Screen() == Cause.Go);
+	}
+	FPilot P;
+	Show(P);
+	TestTrue(TEXT("aucun problème"), P.M().Rows().Num() == 1 && P.M().Subtitle().Contains(TEXT("Aucun problème")));
+	for (int32 i = 1; i <= 13; ++i)
+	{
+		TestTrue(TEXT("refus de Betaflight expliqué"), French.Table.Contains(FString::Printf(TEXT("betaflight.probleme.%d"), i)));
+	}
 	return true;
 }
 #endif

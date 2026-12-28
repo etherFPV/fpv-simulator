@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "DroneUiControls.h"
 #include "DroneUiOptions.h"
+#include "DroneUiTuner.h"
 
 /** Lignes d'« Avant le vol », dans l'ordre de l'écran. */
 enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Go };
@@ -13,7 +14,7 @@ constexpr int32 DroneUiChoiceRows = (int32)EDroneUiRow::Go;
 enum class EDroneUiDevice : uint8 { None, Radio, Gamepad, AtFlight };
 /** État vérifié au dernier contrôle. Installed : présent, ses réglages ne sont vus qu'au départ d'un vol. */
 enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting, Installed, Missing };
-enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit };
+enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems };
 enum class EDroneUiMode : uint8 { TimeTrial, Free };
 /** Mêmes valeurs que `DS_DAMAGE_*`. */
 enum class EDroneUiDamage : uint8 { Off, Simplified, Realistic };
@@ -163,6 +164,21 @@ public:
 	/** La suite se lit dans Controls. */
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) = 0;
 	virtual FDroneUiControls Controls() const = 0;
+
+	/** Vrai : lire les réglages Betaflight de ce drone. Faux : abandonner la demande en cours, et rendre Betaflight aux vols. */
+	virtual void KeepTuner(bool bKeep, const FString& Drone) = 0;
+	/** La suite d'une demande se lit ici. */
+	virtual FDroneUiTuner Tuner() const = 0;
+	/** Appliqué en entier, ou refusé en entier. */
+	virtual void ApplyTuning(const FDroneUiTuning& Wanted) = 0;
+	/** `Value` : numéro de la version à reprendre. */
+	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) = 0;
+	/** `From` avec ce type de rates et son préréglage : 0 doux, 1 normal, 2 vif. */
+	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const = 0;
+	/** Valeurs permises avec ce type de rates. */
+	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const = 0;
+	/** Vers le presse-papiers. */
+	virtual void Copy(const FString& Text) = 0;
 
 	/** Fenêtre en ce moment. */
 	virtual FDroneUiWindow Window() const = 0;

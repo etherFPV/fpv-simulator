@@ -6,6 +6,7 @@
 
 class APlayerController;
 class FDroneSimControls;
+class FDroneSimTuner;
 class SWidget;
 
 /** Le vrai simulateur, vu par les menus. */
@@ -20,7 +21,7 @@ public:
 	void ShareInput(const TSharedRef<SWidget>& Ui);
 
 	/** Seulement les menus qui marchent. */
-	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Quit }; }
+	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Quit }; }
 	virtual bool IsDemo() const override { return false; }
 	virtual EDroneUiDevice Device() const override { return EDroneUiDevice::AtFlight; }
 	virtual bool IsCalibrated() const override { return true; }
@@ -44,6 +45,14 @@ public:
 	virtual void ChooseDevice(const FString& Device) override;
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
 	virtual FDroneUiControls Controls() const override;
+	/** DroneUiSimTuner.cpp */
+	virtual void KeepTuner(bool bKeep, const FString& Drone) override;
+	virtual FDroneUiTuner Tuner() const override;
+	virtual void ApplyTuning(const FDroneUiTuning& Wanted) override;
+	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;
+	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const override;
+	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
+	virtual void Copy(const FString& Text) override;
 	virtual FDroneUiWindow Window() const override;
 	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const override;
 	virtual void SetWindow(const FDroneUiWindow& Wanted) override;
@@ -62,6 +71,7 @@ private:
 	TArray<FDroneUiWeather> SimWeathers;
 	TUniquePtr<FDroneSimControls> Reader;
 	FString ReaderError;
+	TUniquePtr<FDroneSimTuner> Bench;
 	bool bBetaflight = false;
 	bool bTimeTrial = false;
 	EOwner Owner = EOwner::Menu;

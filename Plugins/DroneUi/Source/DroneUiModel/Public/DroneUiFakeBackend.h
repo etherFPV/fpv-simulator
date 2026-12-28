@@ -34,6 +34,14 @@ public:
 	virtual void ChooseDevice(const FString& Device) override;
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
 	virtual FDroneUiControls Controls() const override { return bControlsKept ? FakeControls : FDroneUiControls(); }
+	/** DroneUiFakeTuner.cpp */
+	virtual void KeepTuner(bool bKeep, const FString& Drone) override;
+	virtual FDroneUiTuner Tuner() const override { return bTunerKept ? FakeTuner : FDroneUiTuner(); }
+	virtual void ApplyTuning(const FDroneUiTuning& Wanted) override;
+	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;
+	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const override;
+	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
+	virtual void Copy(const FString& Text) override { Copied = Text; }
 	virtual FDroneUiWindow Window() const override { return FakeWindow; }
 	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const override { return bFullscreen ? TArray<FIntPoint>{ { 1280, 720 }, { 1920, 1080 } } : TArray<FIntPoint>{ { 1280, 720 }, { 1600, 900 } }; }
 	virtual void SetWindow(const FDroneUiWindow& In) override { FakeWindow = In; }
@@ -44,6 +52,13 @@ public:
 	FDroneUiControls FakeControls;
 	bool bControlsKept = false;
 	bool bSaveRefused = false;
+	FDroneUiTuner FakeTuner;
+	bool bTunerKept = false;
+	/** Drone des réglages ouverts, dernier geste demandé et sa valeur. */
+	FString TunedDrone;
+	TOptional<EDroneUiTunerAction> TunerAsked;
+	int32 TunerValue = 0;
+	FString Copied;
 	FDroneUiWindow FakeWindow{ true, { 1920, 1080 } };
 	FDroneUiOptions FakeOptions;
 

@@ -1,5 +1,6 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "Algo/Reverse.h"
+#include "DroneSimTuner.h"
 #include "DroneUiKeys.h"
 #include "DroneUiSimBackend.h"
 #include "DroneUiTestTools.h"
@@ -76,8 +77,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 3 lignes à deux valeurs, puis 3 écrans et leur première ligne.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 6 + 2 * DroneUiMoreScreens : 0));
+			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Problèmes : sa première ligne.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;
@@ -561,7 +562,7 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 		TestNotEqual(TEXT("langue changée"), M.Title(), Before);
 		Play({ Back });
 		TestEqual(TEXT("langue annulée"), M.Title(), Before);
-		Play({ Right, Down, Right, Back, Up, Up, Up, Up, Accept, Down, Right, Down, Down, Down, Right, Down, Right, Right });
+		Play({ Right, Down, Down, Down, Down, Down, Accept, Right, Back, Back, Up, Up, Up, Up, Accept, Down, Right, Down, Down, Down, Right, Down, Right, Right });
 	}
 	TestEqual(TEXT("relu"), (int32)Read.Load(File), (int32)FDroneUiPrefs::EFile::Good);
 	TestTrue(TEXT("thème, langue, carte et dégâts"), !Read.bNight && Read.Language == TEXT("en") && Read.Choice.Map == Fake->FakeMaps[1].Id && Read.bDamageChosen && Read.Choice.Damage == EDroneUiDamage::Simplified);
@@ -648,6 +649,11 @@ struct FFakeFlight : IDroneSimFlight
 	}
 	FDronePilotOptions Options;
 	virtual void SetOptions(const FDronePilotOptions& In) override { Options = In; }
+	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString&, FString& OutError) override
+	{
+		OutError = TEXT("aucun");
+		return nullptr;
+	}
 	virtual void Leave() override {}
 	virtual EDroneFlightStep Advance() override { return EDroneFlightStep::Reading; }
 	virtual const FString& GetFailure() const override { return None; }

@@ -30,6 +30,16 @@ const FDroneUiOptionInfo& DroneUiOption(EDroneUiOption Option)
 		Range(TEXT("motors"), TEXT("son.moteurs"), Percent, {}, 0, 100, 10, 100),
 		Range(TEXT("wind"), TEXT("son.vent"), Percent, {}, 0, 100, 10, 100),
 		{ TEXT("sound_away"), TEXT("son.ailleurs"), nullptr, { 0, 1 }, { 0, 1 }, 0 },
+		{ TEXT("osd"), TEXT("osd.tout"), nullptr, { 0, 1 }, { 0, 1 }, 1 },
+		{ TEXT("osd_current"), TEXT("osd.courant"), nullptr, { 0, 1 }, { 0, 1 }, 1 },
+		{ TEXT("osd_speed"), TEXT("osd.vitesse"), nullptr, { 0, 1, 2 }, { 0, 1, 2 }, 1 },
+		{ TEXT("osd_laps"), TEXT("osd.tours"), nullptr, { 0, 1 }, { 0, 1 }, 1 },
+		{ TEXT("osd_gate"), TEXT("osd.portique"), nullptr, { 0, 1 }, { 0, 1 }, 1 },
+		Range(TEXT("osd_size"), TEXT("osd.taille"), Percent, {}, 100, 150, 10, 100),
+		{ TEXT("osd_back"), TEXT("osd.fond"), nullptr, { 0, 1 }, { 0, 1 }, 1 },
+		Range(TEXT("text_size"), TEXT("acces.texte"), Percent, {}, 100, 150, 10, 100),
+		{ TEXT("colors"), TEXT("acces.couleurs"), nullptr, { 0, 1 }, { 0, 1 }, 0 },
+		{ TEXT("motion"), TEXT("acces.mouvements"), nullptr, { 0, 1 }, { 0, 1 }, 0 },
 	};
 	return All[(int32)Option];
 }

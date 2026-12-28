@@ -2,6 +2,7 @@
 #include "DroneUiSimBackend.h"
 
 #include "DroneSimControls.h"
+#include "DroneSimTuner.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiStyle.h"
 #include "Engine/Engine.h"
@@ -125,7 +126,7 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs)
 {
 	Sim.SetOptions(ForFlight(Prefs));
-	Sim.Fly(ForSim(Prefs.Choice), Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight).Active : TOptional<FColor>());
+	Sim.Fly(ForSim(Prefs.Choice), Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>());
 }
 
 void FDroneUiSimBackend::EndFlight()

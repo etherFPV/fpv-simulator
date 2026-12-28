@@ -1,5 +1,5 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
-/** Écrans ouverts depuis les réglages : commandes, étalonnage, image et son. */
+/** Écrans ouverts depuis les réglages : commandes, étalonnage, image, son, affichage en vol et accessibilité. */
 #include "DroneUiModel.h"
 
 /** Une image qui ne s'affiche pas ne peut pas être validée : l'ancienne revient seule. */
@@ -11,14 +11,24 @@ enum EControlsRow { DeviceRow, WizardRow, FirstStickRow, DeadZoneRow = FirstStic
 enum EImageRow { WindowRow, SizeRow, ApplyRow, FirstImageOption };
 constexpr int32 ImageOptions = (int32)EDroneUiOption::General;
 
+/** Le fantôme, gardé à part dans les réglages, vient avant les éléments. */
+constexpr int32 GhostRow = 0;
+
 EDroneUiOption OptionOf(EDroneUiScreen Screen, int32 Row)
 {
-	return EDroneUiOption(Screen == EDroneUiScreen::Sound ? ImageOptions + Row : Row - FirstImageOption);
+	return Screen == EDroneUiScreen::Sound ? EDroneUiOption(ImageOptions + Row)
+		: Screen == EDroneUiScreen::Osd	   ? EDroneUiOption((int32)EDroneUiOption::Osd + Row - 1)
+		: Screen == EDroneUiScreen::Access ? EDroneUiOption((int32)EDroneUiOption::TextSize + Row)
+										   : EDroneUiOption(Row - FirstImageOption);
 }
 }
 
 int32 FDroneUiModel::MoreCount() const
 {
+	if (IsDeep())
+	{
+		return DeepCount();
+	}
 	switch (Current)
 	{
 	case EDroneUiScreen::Controls:
@@ -27,8 +37,12 @@ int32 FDroneUiModel::MoreCount() const
 		return Live.bOptional ? 3 : 2;
 	case EDroneUiScreen::Image:
 		return Trial ? 2 : FirstImageOption + ImageOptions;
+	case EDroneUiScreen::Sound:
+		return (int32)EDroneUiOption::Osd - ImageOptions;
+	case EDroneUiScreen::Osd:
+		return 1 + (int32)EDroneUiOption::TextSize - (int32)EDroneUiOption::Osd;
 	default:
-		return DroneUiOptionCount - ImageOptions;
+		return DroneUiOptionCount - (int32)EDroneUiOption::TextSize;
 	}
 }
 
@@ -42,7 +56,15 @@ TArray<FIntPoint> FDroneUiModel::Sizes() const
 
 TArray<FString> FDroneUiModel::MoreOptions(int32 Row) const
 {
+	if (IsDeep())
+	{
+		return DeepOptions(Row);
+	}
 	TArray<FString> Out;
+	if (Current == EDroneUiScreen::Osd && Row == GhostRow)
+	{
+		return { Texts.Get(TEXT("reglages.fantome.oui")), Texts.Get(TEXT("reglages.fantome.non")) };
+	}
 	if (Current == EDroneUiScreen::Controls)
 	{
 		if (Row == DeviceRow)
@@ -92,6 +114,14 @@ TArray<FString> FDroneUiModel::MoreOptions(int32 Row) const
 
 int32 FDroneUiModel::MoreRank(int32 Row) const
 {
+	if (IsDeep())
+	{
+		return DeepRank(Row);
+	}
+	if (Current == EDroneUiScreen::Osd && Row == GhostRow)
+	{
+		return !Pilot.bGhost;
+	}
 	if (Current == EDroneUiScreen::Controls)
 	{
 		return Row == DeviceRow ? (Pilot.Device.IsEmpty() ? Live.Used : Live.Devices.IndexOfByPredicate([&](const FDroneUiPilotDevice& D) { return D.Key.Equals(Pilot.Device, ESearchCase::CaseSensitive); }))
@@ -113,7 +143,15 @@ int32 FDroneUiModel::MoreRank(int32 Row) const
 
 void FDroneUiModel::SetMoreRank(int32 Row, int32 To)
 {
-	if (Current == EDroneUiScreen::Controls)
+	if (IsDeep())
+	{
+		SetDeepRank(Row, To);
+	}
+	else if (Current == EDroneUiScreen::Osd && Row == GhostRow)
+	{
+		Pilot.bGhost = To == 0;
+	}
+	else if (Current == EDroneUiScreen::Controls)
 	{
 		if (Row == DeviceRow)
 		{
@@ -159,7 +197,11 @@ void FDroneUiModel::OpenMore(EDroneUiScreen Screen)
 void FDroneUiModel::MoreAccept()
 {
 	const int32 Row = Selected();
-	if (IsEditing())
+	if (IsDeep())
+	{
+		DeepAccept();
+	}
+	else if (IsEditing())
 	{
 		BeforeEdit.Reset();
 	}
@@ -231,7 +273,11 @@ void FDroneUiModel::MoreAccept()
 
 void FDroneUiModel::MoreBack()
 {
-	if (Current == EDroneUiScreen::Wizard)
+	if (IsDeep())
+	{
+		DeepBack();
+	}
+	else if (Current == EDroneUiScreen::Wizard)
 	{
 		Backend->Control(EDroneUiControl::Cancel);
 	}
@@ -241,10 +287,15 @@ void FDroneUiModel::MoreBack()
 	}
 	else
 	{
-		const int32 Row = DroneUiSettings + (int32)Current - (int32)EDroneUiScreen::Controls;
-		Open(EDroneUiScreen::Settings);
-		Chosen[(int32)EDroneUiScreen::Settings] = Row;
+		BackToSettings();
 	}
+}
+
+void FDroneUiModel::BackToSettings()
+{
+	const int32 Row = DroneUiSettings + (int32)Current - (int32)EDroneUiScreen::Controls;
+	Open(EDroneUiScreen::Settings);
+	Chosen[(int32)EDroneUiScreen::Settings] = Row;
 }
 
 void FDroneUiModel::EndTrial()
@@ -273,6 +324,7 @@ void FDroneUiModel::SyncMore()
 		Applied = Pilot.Options;
 		Backend->ApplyOptions(Applied);
 	}
+	SyncTuner();
 	if (Current != EDroneUiScreen::Controls && Current != EDroneUiScreen::Wizard)
 	{
 		return;
@@ -290,11 +342,11 @@ void FDroneUiModel::SyncMore()
 	++Changes;
 	const bool bStep = Now.Step != Live.Step || Now.bWizard != Live.bWizard, bSaved = Now.Saves > Live.Saves && Live.bWizard && !Now.bWizard;
 	Live = MoveTemp(Now);
-	const EDroneUiScreen Wanted = Live.bWizard ? EDroneUiScreen::Wizard : EDroneUiScreen::Controls;
-	if (Current != Wanted)
+	const EDroneUiScreen Next = Live.bWizard ? EDroneUiScreen::Wizard : EDroneUiScreen::Controls;
+	if (Current != Next)
 	{
 		BeforeEdit.Reset();
-		Open(Wanted);
+		Open(Next);
 	}
 	if (Current == EDroneUiScreen::Wizard && bStep)
 	{
@@ -335,8 +387,14 @@ FString FDroneUiModel::MoreLabel(int32 Row) const
 {
 	static const TCHAR* Controls[] = { TEXT("commandes.appareil"), TEXT("commandes.etalonner"), TEXT("commandes.roulis"), TEXT("commandes.tangage"), TEXT("commandes.gaz"), TEXT("commandes.lacet"), TEXT("commandes.zone_morte") };
 	static const TCHAR* Image[] = { TEXT("image.fenetre"), TEXT("image.definition"), TEXT("image.essayer") };
+	if (IsDeep())
+	{
+		return DeepLabel(Row);
+	}
 	switch (Current)
 	{
+	case EDroneUiScreen::Osd:
+		return Texts.Get(Row == GhostRow ? TEXT("reglages.fantome") : DroneUiOption(OptionOf(Current, Row)).Text);
 	case EDroneUiScreen::Controls:
 		return Texts.Get(Controls[Row]);
 	case EDroneUiScreen::Wizard:
@@ -358,6 +416,10 @@ FString FDroneUiModel::MoreLabel(int32 Row) const
 
 FString FDroneUiModel::MoreValue(int32 Row) const
 {
+	if (IsDeep())
+	{
+		return DeepValue(Row);
+	}
 	if (Current == EDroneUiScreen::Settings)
 	{
 		return Texts.Get(TEXT("reglages.ouvrir"));
@@ -386,6 +448,10 @@ FString FDroneUiModel::StickText(int32 Row) const
 
 FString FDroneUiModel::MoreTitle() const
 {
+	if (IsDeep())
+	{
+		return DeepTitle();
+	}
 	switch (Current)
 	{
 	case EDroneUiScreen::Controls:
@@ -394,6 +460,10 @@ FString FDroneUiModel::MoreTitle() const
 		return Texts.Get(FString::Printf(TEXT("etape.%d"), (int32)Live.Step));
 	case EDroneUiScreen::Image:
 		return Texts.Get(TEXT("reglages.image"));
+	case EDroneUiScreen::Osd:
+		return Texts.Get(TEXT("osd.titre"));
+	case EDroneUiScreen::Access:
+		return Texts.Get(TEXT("acces.titre"));
 	default:
 		return Texts.Get(TEXT("reglages.son"));
 	}
@@ -405,6 +475,10 @@ FString FDroneUiModel::MoreSubtitle() const
 	{
 		return Texts.Get(Notice->Key, Notice->Values);
 	}
+	if (IsDeep())
+	{
+		return DeepSubtitle();
+	}
 	switch (Current)
 	{
 	case EDroneUiScreen::Controls:
@@ -415,6 +489,10 @@ FString FDroneUiModel::MoreSubtitle() const
 									: Texts.Get(FString::Printf(TEXT("etape.%d.detail"), (int32)Live.Step));
 	case EDroneUiScreen::Image:
 		return Trial ? Texts.Get(TEXT("image.essai"), { { TEXT("secondes"), LexToString(Trial->Left) } }) : Texts.Get(TEXT("image.sous_titre"));
+	case EDroneUiScreen::Osd:
+		return Texts.Get(TEXT("osd.sous_titre"));
+	case EDroneUiScreen::Access:
+		return Texts.Get(TEXT("acces.sous_titre"));
 	default:
 		return Texts.Get(TEXT("son.sous_titre"));
 	}

@@ -297,7 +297,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 3 && M.Prefs().bNight; });
+	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 4 && M.Prefs().bNight; });
 	S.Photo(TEXT("accueil-nuit"));
 	S.Press({ EKeys::Enter, EKeys::Down });
 	S.Photo(TEXT("carte-nuit"));

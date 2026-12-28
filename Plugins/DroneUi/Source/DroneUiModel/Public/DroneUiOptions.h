@@ -3,9 +3,9 @@
 
 #include "CoreMinimal.h"
 
-/** Réglages à valeurs fixes, dans l'ordre des écrans Image puis Son. */
-enum class EDroneUiOption : uint8 { Scale, Quality, Fps, Fov, Tilt, General, Motors, Wind, Away };
-constexpr int32 DroneUiOptionCount = 9;
+/** Réglages à valeurs fixes, dans l'ordre des écrans Image, Son, Affichage en vol puis Accessibilité. */
+enum class EDroneUiOption : uint8 { Scale, Quality, Fps, Fov, Tilt, General, Motors, Wind, Away, Osd, OsdCurrent, OsdSpeed, OsdLaps, OsdGate, OsdSize, OsdBack, TextSize, Colors, Motion };
+constexpr int32 DroneUiOptionCount = 19;
 
 struct FDroneUiOptionInfo
 {

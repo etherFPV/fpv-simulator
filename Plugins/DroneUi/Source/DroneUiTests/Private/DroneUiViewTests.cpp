@@ -25,9 +25,10 @@ bool FDroneUiStyleTest::RunTest(const FString&)
 	TestTrue(TEXT("nuit par défaut"), FDroneUiPrefs().bNight);
 	TestEqual(TEXT("noir sur blanc"), DroneUiStyle::Contrast(FColor::Black, FColor::White), 21.0, 0.01);
 	TestTrue(TEXT("le magenta de l'OSD se perd sur l'herbe"), DroneUiStyle::Contrast(FColor::FromHex(TEXT("ff3dac")), FColor::FromHex(TEXT("a9a25a"))) < 3);
-	for (const bool bNight : { false, true })
+	for (int32 i = 0; i < 4; ++i)
 	{
-		for (const DroneUiStyle::FPair& Pair : DroneUiStyle::Pairs(DroneUiStyle::Theme(bNight)))
+		const bool bNight = i % 2 == 1, bDistinct = i >= 2;
+		for (const DroneUiStyle::FPair& Pair : DroneUiStyle::Pairs(DroneUiStyle::Theme(bNight, bDistinct)))
 		{
 			const double Contrast = DroneUiStyle::Contrast(Pair.Front, Pair.Behind);
 			UE_LOG(LogTemp, Display, TEXT("DRONEUI_CONTRASTE %s %s %.1f (%.1f)"), bNight ? TEXT("nuit") : TEXT("jour"), Pair.Name, Contrast, Pair.Minimum);
@@ -57,6 +58,8 @@ struct FDroneUiCase
 	/** Carte enregistrée au vol précédent. */
 	FString SavedMap;
 	bool bNight = true;
+	/** Dernier refus de Betaflight. */
+	int32 Problem = 0;
 };
 
 static TArray<FDroneUiCase> Cases()
@@ -64,7 +67,7 @@ static TArray<FDroneUiCase> Cases()
 	using enum EDroneUiAction;
 	TArray<FDroneUiCase> Out;
 	TArray<EDroneUiAction> Path;
-	for (int32 i = 0; i < 6; ++i)
+	for (int32 i = 0; i < 7; ++i)
 	{
 		Out.Add({ FString::Printf(TEXT("accueil-%d"), i), Path, i % 2 ? EDroneUiDevice::None : EDroneUiDevice::Radio });
 		Path.Add(Down);
@@ -97,7 +100,7 @@ static TArray<FDroneUiCase> Cases()
 		F.bTimeTrial = false;
 		F.FakeDevice = EDroneUiDevice::AtFlight;
 		F.FakeBetaflight = EDroneUiBetaflight::Installed;
-		F.FakeEntries = { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Quit };
+		F.FakeEntries = { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Quit };
 		F.FakeMaps[0].bKnown = F.FakeMaps[0].bValidated = false;
 		F.FakeMaps[0].Version = TEXT("1.0.0");
 		F.FakeMaps[0].State = EDroneUiContent::Missing;
@@ -119,7 +122,8 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
 	// Les gestes d'une radio sont pour l'étalonnage : ces écrans se parcourent au clavier.
 	const auto Keys = EDroneUiInput::Keyboard;
-	const TArray<EDroneUiAction> Settings = { Down, Down, Down, Down, Accept, Down, Down, Down };
+	const TArray<EDroneUiAction> Settings = { Down, Down, Down, Down, Accept, Down, Down };
+	static_assert(DroneUiSettings == 2);
 	auto Screen = [&](const TCHAR* Name, int32 Row, std::initializer_list<EDroneUiAction> More, void (*Setup)(FDroneUiFakeBackend&) = nullptr)
 	{
 		TArray<EDroneUiAction> Full = Settings;
@@ -153,6 +157,54 @@ static TArray<FDroneUiCase> Cases()
 	Screen(TEXT("image-champ"), 1, { Down, Down, Down, Down, Down, Down, Accept, Down });
 	Screen(TEXT("image-essai"), 1, { Right, Down, Down, Accept });
 	Screen(TEXT("son"), 2, {});
+	const auto Broken = [](FDroneUiFakeBackend& F)
+	{
+		F.FakeTuner.Problem = 1;
+		F.FakeTuner.Name = TEXT("throttle_limit_percent");
+		F.FakeTuner.Value = 2000;
+		F.FakeTuner.Min = 1000;
+		F.FakeTuner.Max = 1998;
+	};
+	for (int32 i = 0; i < 6; ++i)
+	{
+		Screen(*FString::Printf(TEXT("betaflight-%d"), i), 3, {});
+		for (int32 k = 0; k < i; ++k)
+		{
+			Out.Last().Path.Add(Down);
+		}
+	}
+	Screen(TEXT("betaflight-tenu"), 3, { Down, Down, Down, Down, Accept });
+	Screen(TEXT("betaflight-refus"), 3, {}, Broken);
+	Screen(TEXT("betaflight-occupe"), 3, {}, [](FDroneUiFakeBackend& F) { F.FakeTuner.bBusy = true; F.FakeTuner.bHasTuning = false; });
+	Screen(TEXT("betaflight-brouillon"), 3, { Accept, Right, Back, Back });
+	Screen(TEXT("rates"), 3, { Accept });
+	Screen(TEXT("rates-refus"), 3, { Accept, Down, Down, Down, Right }, Broken);
+	Screen(TEXT("angle"), 3, { Down, Accept });
+	Screen(TEXT("angle-gaz"), 3, { Down, Accept, Down, Down, Down, Right, Right });
+	Screen(TEXT("versions"), 3, { Down, Down, Down, Accept });
+	Screen(TEXT("versions-tenu"), 3, { Down, Down, Down, Accept, Accept });
+	Screen(TEXT("versions-aucune"), 3, { Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.FakeTuner.Versions.Reset(); });
+	for (int32 i = 2; i <= 13; ++i)
+	{
+		Screen(*FString::Printf(TEXT("betaflight-probleme-%d"), i), 3, {});
+		Out.Last().Problem = i;
+	}
+	Screen(TEXT("osd"), 4, {});
+	Screen(TEXT("acces"), 5, {});
+	Screen(TEXT("acces-distinct"), 5, { Right, Right, Right, Right, Right, Down, Right, Down, Right });
+	const TArray<EDroneUiAction> Problems = { Down, Down, Down, Down, Down, Accept };
+	Out.Add({ TEXT("problemes-aucun"), Problems, EDroneUiDevice::Radio, false, Keys });
+	const auto All = [](FDroneUiFakeBackend& F)
+	{
+		F.FakeBetaflight = EDroneUiBetaflight::BadSetting;
+		F.FakeMaps[0].State = EDroneUiContent::Missing;
+	};
+	Path = Problems;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		Out.Add({ FString::Printf(TEXT("problemes-%d"), i), Path, EDroneUiDevice::None, false, Keys, All });
+		Path.Add(Down);
+	}
 	Out.Add({ TEXT("vol-sans-drone"), { Accept, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones.Reset(); } });
 	return Out;
 }
@@ -162,6 +214,7 @@ static TSharedRef<FDroneUiModel> Play(const FDroneUiCase& Case, const FDroneUiTe
 	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
 	Fake->FakeDevice = Case.Device;
 	Fake->bTooHeavy = Case.bTooHeavy;
+	Fake->FakeTuner.Problem = Case.Problem;
 	if (Case.Setup)
 	{
 		Case.Setup(*Fake);

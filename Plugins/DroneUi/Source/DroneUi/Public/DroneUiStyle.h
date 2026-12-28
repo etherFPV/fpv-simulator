@@ -36,6 +36,8 @@ namespace DroneUiStyle
 
 	constexpr double HeadTop = 58;
 	constexpr double HomeTop = 248, HomeRow = 96, HomeWidth = 544;
+	/** Accueil de plus de six menus : l'état de l'appareil reste visible dessous. */
+	constexpr double HomeSmallRow = 82;
 	constexpr double FlightTop = 192, FlightRow = 86, GoRow = 104, FlightWidth = 672, LabelWidth = 128;
 	/** Le menu s'élargit pour les grands textes, jusqu'ici. */
 	constexpr double MaxMenuWidth = 1020;
@@ -44,7 +46,8 @@ namespace DroneUiStyle
 
 	constexpr double RouteSeconds = 0.12, ScreenSeconds = 0.16;
 
-	DRONEUI_API const FDroneUiTheme& Theme(bool bNight);
+	/** `bDistinct` : couleur d'action que chacun distingue du fond et des panneaux. */
+	DRONEUI_API const FDroneUiTheme& Theme(bool bNight, bool bDistinct = false);
 	/** Taille en pixels ; B612, chiffres à largeur fixe. */
 	DRONEUI_API FSlateFontInfo Font(double Pixels, bool bBold);
 

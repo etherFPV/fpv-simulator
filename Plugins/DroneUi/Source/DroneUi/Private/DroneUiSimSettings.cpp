@@ -1,6 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 /** Commandes, image et son du vrai simulateur. */
 #include "DroneSimControls.h"
+#include "DroneSimTuner.h"
 #include "DroneUiDisplay.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiSimBackend.h"
@@ -112,5 +113,14 @@ FDronePilotOptions FDroneUiSimBackend::ForFlight(const FDroneUiPrefs& Prefs)
 	{
 		Out.CameraTilt = double(O[EDroneUiOption::Tilt]);
 	}
+	auto Has = [&](EDroneUiOption One) { return O[One] != 0; };
+	Out.Osd.bShown = Has(EDroneUiOption::Osd);
+	Out.Osd.bCurrent = Has(EDroneUiOption::OsdCurrent);
+	Out.Osd.Speed = O[EDroneUiOption::OsdSpeed];
+	Out.Osd.bLaps = Has(EDroneUiOption::OsdLaps);
+	Out.Osd.bGate = Has(EDroneUiOption::OsdGate);
+	Out.Osd.Size = O[EDroneUiOption::OsdSize] / 100.f;
+	Out.Osd.bBack = Has(EDroneUiOption::OsdBack);
+	Out.Osd.bDistinct = Has(EDroneUiOption::Colors);
 	return Out;
 }

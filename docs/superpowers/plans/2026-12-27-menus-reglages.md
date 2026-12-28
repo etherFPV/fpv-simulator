@@ -122,7 +122,19 @@ virtual TOptional<FDroneUiProblem> Problem() const = 0;         // texte, ce qui
 - [ ] Étendre `Reglages` : anciens `interface.toml` lus ; abîmé : défauts, message, original conservé. `Place` et `Style` sur chaque nouvel écran, à 150 % et +30 %.
 - [ ] Captures jour et nuit de chaque écran, regardées. `scripts/ui.sh essai` et `captures`.
 
-**Écrit le 28/12/2026, ni compilé ni essayé** : commandes, étalonnage, image et son (essais `Options`, `ImageRevient`, `Commandes`, `Assistant`, et `Navigation`, `Reglages`, `Place`, `Textes` étendus). Restent : Betaflight, OSD, accessibilité, Problèmes. Choix faits :
+**Écrit le 28/12/2026, ni compilé ni essayé** : commandes, étalonnage, image et son (essais `Options`, `ImageRevient`, `Commandes`, `Assistant`, et `Navigation`, `Reglages`, `Place`, `Textes` étendus).
+
+**Écrit le 28/12/2026 sur une branche à part, ni compilé ni essayé** : Betaflight (avec ses rates, son mode Angle et ses versions), affichage en vol, accessibilité, Problèmes (essais `Brouillon`, `Risque`, `Problemes`, `OsdChoix`, `OsdAlerte`, et `reglages`, `reglages_vrais` dans `essai.c`). Choix faits :
+- Chaque écran tient en huit lignes : Betaflight est coupé en quatre écrans, et « Fantôme » passe dans l'affichage en vol. Le réglage « Style » d'`aspect-jeu` ferait une ligne de trop dans Réglages : le mettre dans Image à la fusion.
+- Le jeu parle à Betaflight, programme séparé, par `open_tuner` et la suite dans l'API C : un thread à part, une demande à la fois. L'API rend des codes, jamais une phrase ni un chemin.
+- Le mode Angle se met sur AUX2, seule voie apprise par l'étalonnage, ou jamais. Une autre voie réglée hors du jeu reste montrée.
+- « Copier » ne prend que des phrases des fichiers de textes.
+- « Tenir 1 s » vaut pour Réparer, D'origine et reprendre une version : une seconde est un choix [supposé].
+- Laissé de côté : la durée des messages, et les menus à la radio.
+
+À lancer après la première compilation : `scripts/essai-c.sh` avec le vrai Betaflight, `original_settings_come_back_even_from_a_damaged_file`, `scripts/ui.sh essai`, `scripts/unreal.sh essai`, puis regarder les captures à 150 %.
+
+Choix faits pour les commandes, l'image et le son :
 - La limite d'images est « sans limite » par défaut, comme pour le délai mesuré ; 60 et 120 se choisissent. VSync reste éteint et n'est pas proposé.
 - Le champ et l'angle de la caméra sont « celui du drone » tant que le pilote ne choisit pas.
 - Fenêtre et définition s'essaient ensemble, 15 s. Elles vont dans `interface.toml`, pas dans les fichiers d'Unreal.

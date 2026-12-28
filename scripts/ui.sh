@@ -42,7 +42,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
-  essai) essais DroneUi. "Appareils Assistant Catalogue Commandes Decor EnVol Etat ImageRevient Listes Manche Meteo Modes Navigation Options Place Portiques Records Reglages Style Textes Vol" -nullrhi ;;
+  essai) essais DroneUi. "Appareils Assistant Brouillon Catalogue Commandes Decor EnVol Etat ImageRevient Listes Manche Meteo Modes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes Vol" -nullrhi ;;
   captures)
     IMAGE=(-RenderOffscreen -windowed -ResX=1920 -ResY=1080)
     essais DroneUiImage.Captures Captures "${IMAGE[@]}"
