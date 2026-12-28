@@ -132,6 +132,7 @@ void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& 
 void FDroneUiSimBackend::EndFlight()
 {
 	Owner = EOwner::Menu;
+	bStarting = false;
 	Sim.Leave();
 }
 
@@ -145,7 +146,9 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 {
 	using EKind = FDroneUiFlightEvent::EKind;
 	auto Loading = [](const TCHAR* Key) { return FDroneUiFlightEvent{ EKind::Loading, -1, { Key, {} } }; };
-	switch (Sim.Advance())
+	const EDroneFlightStep Step = Sim.Advance();
+	bStarting = Step == EDroneFlightStep::Starting;
+	switch (Step)
 	{
 	case EDroneFlightStep::Reading:
 		return Loading(TEXT("chargement.carte"));
@@ -184,6 +187,8 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 
 void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 {
+	// Rien à voir derrière les menus, sauf le vol en pause.
+	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu && !bStarting;
 	APlayerController* Player = FirstPlayer();
 	if (!Player || (Given == Owner && GivenTo == Player))
 	{
@@ -202,6 +207,4 @@ void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 		Player->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Ui));
 	}
 	Player->bShowMouseCursor = Owner != EOwner::Flight;
-	// Rien à voir derrière les menus, sauf le vol en pause.
-	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu;
 }

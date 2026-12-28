@@ -74,8 +74,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 3 lignes à deux valeurs.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 6 : 0));
+			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 3 lignes à deux valeurs.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 6 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;

@@ -48,6 +48,8 @@ private:
 	bool bBetaflight = false;
 	bool bTimeTrial = false;
 	EOwner Owner = EOwner::Menu;
+	/** Décor posé, Betaflight démarre : la scène se dessine déjà sous le menu, sinon le vol s'ouvre sur un ciel noir. */
+	bool bStarting = false;
 	/** À qui les touches ont été données la dernière fois. */
 	TOptional<EOwner> Given;
 	TWeakObjectPtr<APlayerController> GivenTo;

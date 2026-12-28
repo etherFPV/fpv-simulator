@@ -9,7 +9,7 @@
 enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause };
 constexpr int32 DroneUiScreens = 5;
 enum class EDroneUiSetting : uint8 { Theme, Language, Ghost, Style };
-constexpr int32 DroneUiSettings = 4;
+constexpr int32 DroneUiSettings = 3; // « Image » (réaliste ou manga) reste caché tant que le manga n'est pas fini ; le fichier de réglages l'accepte.
 enum class EDroneUiPause : uint8 { Resume, Respawn, Leave };
 /** Dernier appareil utilisé : il décide de la ligne d'aide. */
 enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };

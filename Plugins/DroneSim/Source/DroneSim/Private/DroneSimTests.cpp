@@ -481,7 +481,7 @@ bool FDroneSimLookTest::RunTest(const FString&)
 	auto* Sun = World->SpawnActor<ADirectionalLight>();
 	Sun->SetMobility(EComponentMobility::Movable);
 	DroneSim::ShowLook(DroneSim::ChooseLook(TEXT("evening"), nullptr), *Sun, *World->SpawnActor<ASkyLight>());
-	DroneSim::ShowInk(*World);
+	DroneSim::ShowInk(*World, DroneSim::ChooseLook(FString(), nullptr));
 	TestTrue(TEXT("aucune brume ajoutée"), !TActorIterator<AExponentialHeightFog>(World));
 	TestNull(TEXT("rien de solide ajouté"), DroneSim::FindAddedSolid(*World));
 	const FVector Middle = Before->GetSceneryBox().GetCenter(), Half = Before->GetSceneryBox().GetExtent();
@@ -495,7 +495,8 @@ bool FDroneSimLookTest::RunTest(const FString&)
 	TArray<UPrimitiveComponent*> Parts;
 	After->GetComponents(Parts);
 	int32 Added = 0;
-	const FBox Soil = Before->GetComponentsBoundingBox(true);
+	// Bando : 140 m sur 100, et les 50 m de sol que le générateur pose autour (MARGIN_M). Le nord est vers -Y.
+	const FBox Soil(FVector(-5000, -15000, 0), FVector(19000, 5000, 0));
 	for (const UPrimitiveComponent* Part : Parts)
 	{
 		TestTrue(TEXT("sans collision"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
@@ -504,7 +505,7 @@ bool FDroneSimLookTest::RunTest(const FString&)
 			++Added;
 			const FBox Box = Part->Bounds.GetBox();
 			const double Out = Part->GetName() == TEXT("Raccord") ? 20000 : 4000000;
-			TestTrue(FString::Printf(TEXT("%s dépasse de %.0f m"), *Part->GetName(), Out / 100), FMath::IsNearlyEqual(Box.Min.X, Soil.Min.X - Out, 200) && FMath::IsNearlyEqual(Box.Max.Y, Soil.Max.Y + Out, 200));
+			TestTrue(FString::Printf(TEXT("%s dépasse de %.0f m : %s"), *Part->GetName(), Out / 100, *Box.ToString()), FMath::IsNearlyEqual(Box.Min.X, Soil.Min.X - Out, 200) && FMath::IsNearlyEqual(Box.Max.X, Soil.Max.X + Out, 200) && FMath::IsNearlyEqual(Box.Min.Y, Soil.Min.Y - Out, 200) && FMath::IsNearlyEqual(Box.Max.Y, Soil.Max.Y + Out, 200));
 		}
 	}
 	TestEqual(TEXT("raccord et lointain"), Added, FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_SolLoin")) ? 2 : 0);

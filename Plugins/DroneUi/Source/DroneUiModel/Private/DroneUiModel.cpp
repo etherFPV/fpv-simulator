@@ -209,7 +209,7 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 {
 	if (Current == EDroneUiScreen::Settings)
 	{
-		static const TCHAR* Values[DroneUiSettings][2] = { { TEXT("reglages.theme.nuit"), TEXT("reglages.theme.jour") }, { TEXT("reglages.langue.fr"), TEXT("reglages.langue.en") }, { TEXT("reglages.fantome.oui"), TEXT("reglages.fantome.non") }, { TEXT("reglages.style.realiste"), TEXT("reglages.style.manga") } };
+		static const TCHAR* Values[][2] = { { TEXT("reglages.theme.nuit"), TEXT("reglages.theme.jour") }, { TEXT("reglages.langue.fr"), TEXT("reglages.langue.en") }, { TEXT("reglages.fantome.oui"), TEXT("reglages.fantome.non") }, { TEXT("reglages.style.realiste"), TEXT("reglages.style.manga") } };
 		return { Texts.Get(Values[Row][0]), Texts.Get(Values[Row][1]) };
 	}
 	if (Current != EDroneUiScreen::PreFlight)
