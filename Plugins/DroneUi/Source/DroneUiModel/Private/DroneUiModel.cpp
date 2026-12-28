@@ -144,7 +144,7 @@ TArray<FString> FDroneUiModel::Looks() const
 	if (!Weather().bOwnSky)
 	{
 		// Une ambiance plus récente que ce jeu n'est pas proposée.
-		Out = Map().Looks.FilterByPredicate([](const FString& One) { return One == TEXT("clear") || One == TEXT("overcast") || One == TEXT("evening"); });
+		Out = Map().Looks.FilterByPredicate([](const FString& One) { return One == TEXT("clear") || One == TEXT("overcast") || One == TEXT("evening") || One == TEXT("night"); });
 	}
 	return Out.IsEmpty() ? TArray<FString>{ TEXT("clear") } : Out;
 }
@@ -800,10 +800,15 @@ FString FDroneUiModel::Effect() const
 		{
 			Out += Texts.Get(More > 0 ? TEXT("effet.meteo.air_dense") : TEXT("effet.meteo.air_leger"), { { TEXT("pourcent"), Number(FMath::Abs(More), 0) } });
 		}
-		return Now.IsCalm() ? Out : Out + Texts.Get(TEXT("effet.meteo.non_calee"));
+		Out += Now.IsCalm() ? FString() : Texts.Get(TEXT("effet.meteo.non_calee"));
+		if (Now.Fall != FDroneUiWeather::EFall::None)
+		{
+			Out += Texts.Get(Now.Fall == FDroneUiWeather::EFall::Rain ? TEXT("effet.meteo.pluie") : TEXT("effet.meteo.neige"), { { TEXT("force"), Number(Now.FallRate, 0) } });
+		}
+		return Out;
 	}
 	case EDroneUiRow::Look:
-		return Texts.Get(Weather().bOwnSky ? TEXT("effet.ambiance.meteo") : TEXT("effet.ambiance"));
+		return Texts.Get(Weather().bOwnSky ? TEXT("effet.ambiance.meteo") : Look() == TEXT("night") ? TEXT("effet.ambiance.nuit") : TEXT("effet.ambiance"));
 	case EDroneUiRow::Mode:
 	{
 		const FString Mode = Pilot.Choice.Mode == EDroneUiMode::Free ? Texts.Get(TEXT("effet.mode.libre"))

@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 20;
+pub const DS_API_VERSION: u32 = 21;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -77,6 +77,10 @@ pub const DS_OBSTACLES_IGNORED: u32 = 0;
 pub const DS_OBSTACLES_PENDING: u32 = 1;
 /// Les murs abritent : `shelter` vaut 0, même si un autre a été demandé.
 pub const DS_OBSTACLES_FELT: u32 = 2;
+/// Temps sec, ou autre monde que la Terre.
+pub const DS_PRECIPITATION_NONE: u32 = 0;
+pub const DS_PRECIPITATION_RAIN: u32 = 1;
+pub const DS_PRECIPITATION_SNOW: u32 = 2;
 pub const DS_GAME_ARMED: u64 = 0;
 /// Interrupteur levé, mais Betaflight refuse. `data` : raisons, pour `arming_reasons`.
 pub const DS_GAME_ARM_BLOCKED: u64 = 1;
@@ -405,15 +409,20 @@ pub struct DsWeather {
     pub turbulence: f64,
     /// 0 : à l'air libre ; 1 : aucun vent.
     pub shelter: f64,
+    /// Équivalent en eau, en mm/h. Image seulement : la pluie ne change pas le vol.
+    pub precipitation_mm_h: f64,
     /// 1 si la météo écrit son soleil. 0 : garder celui de la carte.
     pub has_sun: u32,
     /// 1 si la météo écrit ses nuages. 0 : garder le ciel de la carte.
     pub has_cloud_cover: u32,
     /// `DS_OBSTACLES_*`
     pub obstacles: u32,
-    pub reserved: u32,
+    /// `DS_PRECIPITATION_*`
+    pub precipitation: u32,
 }
 
+/// Nœuds rendus en un appel de `package_roofs`.
+pub const DS_MAX_ROOFS: u32 = 4_000_000;
 /// Points lus en un appel de `sample_wind`.
 pub const DS_MAX_WIND_POINTS: u32 = 256;
 
@@ -805,7 +814,7 @@ pub struct DsContent {
     pub state: u32,
     /// 1 si l'extension déclare le drone comparé à de vrais vols. 0 : « non calé ».
     pub calibrated: u32,
-    /// Ambiances d'une carte : « clear », « overcast » ou « evening », la première par défaut.
+    /// Ambiances d'une carte : « clear », « overcast », « evening » ou « night », la première par défaut.
     /// Nul si `look_count` vaut 0 : temps clair. Ignorer un nom inconnu.
     pub looks: *const *const c_char,
     pub look_count: u32,
@@ -891,7 +900,7 @@ const _: () = {
     assert!(offset_of!(DsSeatState, battery_v) == 136);
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
-    assert!(size_of::<DsWeather>() == 112);
+    assert!(size_of::<DsWeather>() == 120);
     assert!(size_of::<DsGameState>() == 200);
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 56);

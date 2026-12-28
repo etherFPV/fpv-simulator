@@ -437,6 +437,13 @@ bool FDroneUiWeatherTest::RunTest(const FString&)
 		TestTrue(*M.Effect(), M.Effect().Contains(Extra[i - 1]) && M.Effect().Contains(TEXT("non calée")) && M.Effect().Contains(TEXT("supposé")));
 		TestTrue(TEXT("avec du vent : non classé, et la raison"), M.Verdict().Name != Ranked && M.Verdict().Detail.Contains(TEXT("vent")));
 	}
+	// Pluie et neige : une image, et le menu le dit.
+	TestFalse(TEXT("temps sec"), M.Effect().Contains(TEXT("ne change pas le vol")));
+	Fake->FakeWeathers[6].Fall = FDroneUiWeather::EFall::Rain;
+	Fake->FakeWeathers[6].FallRate = 5;
+	TestTrue(*M.Effect(), M.Effect().EndsWith(TEXT("Turbulence non calée. Pluie 5 mm/h : la pluie ne change pas le vol")));
+	Fake->FakeWeathers[6].Fall = FDroneUiWeather::EFall::Snow;
+	TestTrue(*M.Effect(), M.Effect().EndsWith(TEXT("la neige ne change pas le vol")));
 	Play({ Back });
 	TestTrue(TEXT("mention à l'accueil"), M.Subtitle().Contains(TEXT("Brise (turbulence non calée)")));
 	FDroneUiPrefs Read;
@@ -714,7 +721,7 @@ bool FDroneUiLookTest::RunTest(const FString&)
 	FFakeFlight Flight;
 	FDroneContent Second = Flight.Contents[0];
 	Second.Id = TEXT("etherfpv.base/bando");
-	Second.Looks = { TEXT("overcast"), TEXT("evening"), TEXT("aurore") };
+	Second.Looks = { TEXT("overcast"), TEXT("evening"), TEXT("aurore"), TEXT("night") };
 	Flight.Contents.Insert(Second, 1);
 	FDroneUiPrefs Kept;
 	auto Open = [&](FDroneUiPrefs Prefs)
@@ -729,12 +736,14 @@ bool FDroneUiLookTest::RunTest(const FString&)
 	FDroneUiPrefs Bando;
 	Bando.Choice.Map = Second.Id;
 	M = Open(Bando);
-	TestTrue(TEXT("la première par défaut, l'inconnue pas proposée"), M->Rows()[Look].Value == TEXT("Couvert") && M->Rows()[Look].Count == TEXT("1 sur 2"));
+	TestTrue(TEXT("la première par défaut, l'inconnue pas proposée"), M->Rows()[Look].Value == TEXT("Couvert") && M->Rows()[Look].Count == TEXT("1 sur 3"));
 	M->Hover(Look);
 	M->Do(Right, EDroneUiInput::Keyboard);
 	TestEqual(TEXT("soir choisi"), M->Look(), FString(TEXT("evening")));
 	FDroneUiPrefs Read;
 	TestTrue(TEXT("gardé dans le fichier"), Read.Read(Kept.Write()) && Read == Kept && Open(Read)->Look() == TEXT("evening"));
+	M->Do(Right, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("nuit : une image, pas une autorisation"), M->Look() == TEXT("night") && M->Rows()[Look].Value == TEXT("Nuit") && M->Effect().Contains(TEXT("pas une autorisation de voler de nuit")));
 	for (FDroneContent& One : Flight.Contents)
 	{
 		One.bOwnSky = One.Kind == TEXT("weather");

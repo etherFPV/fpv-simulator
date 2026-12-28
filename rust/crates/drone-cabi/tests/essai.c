@@ -18,7 +18,7 @@ _Static_assert(offsetof(DsSeatState, position_m) == 24, "position_m");
 _Static_assert(offsetof(DsSeatState, battery_v) == 136, "battery_v");
 _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
-_Static_assert(sizeof(DsWeather) == 112, "DsWeather");
+_Static_assert(sizeof(DsWeather) == 120, "DsWeather");
 _Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
 _Static_assert(sizeof(DsGameState) == 200, "DsGameState");
 _Static_assert(offsetof(DsGameState, has_delta) == 56, "has_delta");
@@ -302,23 +302,24 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(api->open_catalog(base, &c, erreur, sizeof erreur) == DS_OK && c && !erreur[0]);
   VERIFIER(api->catalog_view(NULL, &v) == DS_ERROR_ARGUMENT);
   VERIFIER(api->catalog_view(c, NULL) == DS_ERROR_ARGUMENT);
-  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 22);
+  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 25);
   VERIFIER(!strcmp(v.contents[0].id, "etherfpv.base/5inch-6s") && !strcmp(v.contents[0].kind, "drone"));
   VERIFIER(!strcmp(v.contents[0].title_fr, "5 pouces 6S") && !strcmp(v.contents[0].title_en, "5-inch 6S"));
   VERIFIER(!strcmp(v.contents[5].kind, "map") && !strcmp(v.contents[6].kind, "weather"));
   VERIFIER(!strcmp(v.contents[12].id, "etherfpv.base/canicule") && !strcmp(v.contents[12].title_fr, "Canicule"));
-  VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[14].id, "etherfpv.base/course-ordinateur"));
-  VERIFIER(!strcmp(v.contents[16].id, "etherfpv.base/terrain-ecole"));
-  for (int k = 17; k < 22; k++) VERIFIER(!strcmp(v.contents[k].kind, "lesson"));
+  VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/pluie") && !strcmp(v.contents[15].id, "etherfpv.base/neige"));
+  VERIFIER(!strcmp(v.contents[16].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[17].id, "etherfpv.base/course-ordinateur"));
+  VERIFIER(!strcmp(v.contents[19].id, "etherfpv.base/terrain-ecole"));
+  for (int k = 20; k < 25; k++) VERIFIER(!strcmp(v.contents[k].kind, "lesson"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.6.0"));
-    /* Seul le bando propose des ambiances ; la première est celle par défaut. */
-    VERIFIER(un->look_count == (k == 4 ? 2 : 0));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.7.0"));
+    /* L'anneau et le bando proposent des ambiances ; la première est celle par défaut. */
+    VERIFIER(un->look_count == (k == 3 || k == 4 ? 3 : 0));
   }
 
   VERIFIER(!strcmp(v.contents[4].id, "etherfpv.base/bando"));
-  VERIFIER(!strcmp(v.contents[4].looks[0], "overcast") && !strcmp(v.contents[4].looks[1], "evening"));
+  VERIFIER(!strcmp(v.contents[4].looks[0], "overcast") && !strcmp(v.contents[4].looks[1], "evening") && !strcmp(v.contents[4].looks[2], "night"));
 
   VERIFIER(api->create(NULL, &s) == DS_OK);
   VERIFIER(api->choose_vehicle(NULL, 0, c, "5inch-6s") == DS_ERROR_ARGUMENT);
@@ -399,6 +400,23 @@ static void decor(const DsCatalog *c, const char *id) {
   }
 }
 
+/* Il ne pleut pas à l'intérieur : le toit de la pièce est au-dessus du départ. */
+static void toits(const DsCatalog *c) {
+  DsPackage *p;
+  DsPackageView v;
+  float haut[9];
+  VERIFIER(api->open_map(c, "piece", &p, NULL, 0) == DS_OK && api->package_view(p, &v) == DS_OK);
+  const double coin[2] = {v.map.start_m[0] - 0.5, v.map.start_m[1] - 0.5}, loin[2] = {1e5, 1e5};
+  const uint32_t n[2] = {3, 3}, trop[2] = {2001, 2000};
+  VERIFIER(api->package_roofs(p, coin, 0.5, n, haut) == DS_OK && haut[4] > v.map.start_m[2] + 1);
+  VERIFIER(api->package_roofs(p, loin, 0.5, n, haut) == DS_OK && haut[4] < -1e30);
+  VERIFIER(api->package_roofs(NULL, coin, 0.5, n, haut) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->package_roofs(p, coin, 0, n, haut) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->package_roofs(p, coin, 0.5, trop, haut) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->package_roofs(p, coin, 0.5, n, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->close_package(p) == DS_OK);
+}
+
 static void meteo(const char *base) {
   static const char TOML[] = "schema = 1\nid = \"vent\"\nseed = 5\nmode = \"fixed\"\nturbulence_height_m = 3.0\n"
       "sun = { elevation_deg = 20.0, azimuth_deg = 90.0 }\n[[step]]\nt_s = 0.0\nwind_mps = 2.0\nwind_from_deg = 90.0\n"
@@ -410,6 +428,7 @@ static void meteo(const char *base) {
   double p[3] = {0, 0, 2};
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
   VERIFIER(api->get_weather(s, &w) == DS_ERROR_STATE && api->get_weather(NULL, &w) == DS_ERROR_ARGUMENT);
+  toits(c);
   VERIFIER(api->load_weather(s, c, "hiver", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK);
   VERIFIER(w.seed == 48213 && proche(w.wind_mps, 3) && proche(w.wind_from_deg, 240) && proche(w.gust_mps, 5));
   VERIFIER(w.rho > 1.30 && w.rho < 1.33 && w.sound_speed > 327 && w.sound_speed < 330 && proche(w.visibility_m, 20000));
@@ -429,11 +448,18 @@ static void meteo(const char *base) {
   VERIFIER(proche(w.rho, 1.225) && w.has_sun == 1 && w.has_cloud_cover == 1 && proche(w.sun_azimuth_deg, 90));
   /* Les météos du jeu laissent soleil et nuages à la carte. */
   VERIFIER(api->load_weather(s, c, "venteux", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK);
-  VERIFIER(w.has_sun == 0 && w.has_cloud_cover == 0);
+  VERIFIER(w.has_sun == 0 && w.has_cloud_cover == 0 && w.precipitation == DS_PRECIPITATION_NONE && w.precipitation_mm_h == 0);
+  VERIFIER(api->load_weather(s, c, "neige", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK);
+  VERIFIER(w.precipitation == DS_PRECIPITATION_SNOW && proche(w.precipitation_mm_h, 1));
+  VERIFIER(api->load_weather(s, c, "averse", NULL, 1) == DS_OK && api->get_weather(s, &w) == DS_OK);
+  VERIFIER(w.precipitation == DS_PRECIPITATION_RAIN && proche(w.precipitation_mm_h, 20));
   /* Le milieu donné ensuite retire la météo ; donné avant, il garde son air. */
   DsEnvironment mars = {3.71, 0.02, 240.0, 1.0, 1.0, {0, 0, 0}};
   VERIFIER(api->set_environment(s, &mars) == DS_OK && api->get_weather(s, &w) == DS_ERROR_STATE);
   VERIFIER(api->load_weather(s, c, "hiver", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK && proche(w.rho, 0.02));
+  /* Pas d'eau qui tombe sur Mars. */
+  VERIFIER(api->load_weather(s, c, "pluie", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK);
+  VERIFIER(w.precipitation == DS_PRECIPITATION_NONE && w.precipitation_mm_h == 0);
   VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_ERROR_STATE);
   /* Les murs de la carte abritent à la place de l'abri demandé, une fois le vent calculé. */
   VERIFIER(api->load_weather(s, c, "venteux", NULL, 1) == DS_OK && api->get_weather(s, &w) == DS_OK);
@@ -717,7 +743,7 @@ static DsCatalog *ouvrir_tout(const char *base, const char *racine, uint32_t con
   if (api->open_library(base, racine, &c, m, sizeof m) != DS_OK) fprintf(stderr, "%s\n", m);
   VERIFIER(c && api->catalog_view(c, &v) == DS_OK && api->catalog_extensions(c, x) == DS_OK);
   VERIFIER(v.count == contenus);
-  for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 22));
+  for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 25));
   return c;
 }
 
@@ -734,8 +760,8 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->clean_extensions(racine, m, sizeof m) == DS_OK && !m[0]);
   VERIFIER(api->list_offers(dossier_vide, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && !x.count);
   VERIFIER(api->close_offers(o) == DS_OK && api->close_offers(NULL) == DS_OK);
-  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 22, &x)) == DS_OK && !x.count && access(racine, F_OK));
-  VERIFIER(api->close_catalog(ouvrir_tout(base, NULL, 22, &x)) == DS_OK && !x.count);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 25, &x)) == DS_OK && !x.count && access(racine, F_OK));
+  VERIFIER(api->close_catalog(ouvrir_tout(base, NULL, 25, &x)) == DS_OK && !x.count);
 
   /* Ce qui est montré avant de confirmer. */
   VERIFIER(api->list_offers(archives, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && x.count == 3);
@@ -758,7 +784,7 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(!strcmp(m, "/absent.dext : fichier ou dossier absent (erreur système 2)"));
   VERIFIER(api->install_extension(piege->archive, racine, piege->shown, 0, m, sizeof m) == DS_ERROR_FAILED && m[0]);
   VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.meteo"));
-  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 22, &x)) == DS_OK && !x.count);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 25, &x)) == DS_OK && !x.count);
 
   VERIFIER(api->offers_view(o, &x) == DS_OK);
   VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_OK && !m[0]);
@@ -802,7 +828,7 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->load_weather(s, c, "brise", NULL, 0) == DS_OK && api->close_catalog(c) == DS_OK);
   snprintf(ordre, sizeof ordre, "printf X >>'%s/ami.meteo/1.0.0/extension.toml'", racine);
   VERIFIER(system(ordre) == 0);
-  c = ouvrir_tout(base, racine, 22, &y);
+  c = ouvrir_tout(base, racine, 25, &y);
   VERIFIER(y.count == 1 && y.extensions[0].state == DS_CONTENT_REFUSED && !y.extensions[0].title_fr[0]);
   VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_ERROR_FAILED);
   api->last_error(s, m, sizeof m);
@@ -811,7 +837,7 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->remove_extension(racine, NULL, m, sizeof m) == DS_ERROR_ARGUMENT);
   VERIFIER(api->remove_extension(racine, "../extensions", m, sizeof m) == DS_ERROR_FAILED);
   VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_OK && !m[0]);
-  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 22, &y)) == DS_OK && !y.count);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 25, &y)) == DS_OK && !y.count);
   VERIFIER(api->close_offers(o) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
   snprintf(ordre, sizeof ordre, "chmod -R u+w '%s' && rm -r '%s'", dossier, dossier);

@@ -25,7 +25,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use weather::{Scenario, Setup, Weather};
+use weather::{Fall, Scenario, Setup, Weather};
 
 pub enum Failure {
     Argument(&'static str),
@@ -662,6 +662,10 @@ impl DsSession {
             shelter,
             ..
         } = weather.setup();
+        // Ni pluie ni neige d'eau sur un autre monde.
+        let falls = s
+            .precipitation
+            .filter(|_| self.env == Environment::default());
         Ok(DsWeather {
             seed: *seed,
             wind_mps: s.wind_mps * (1.0 - shelter),
@@ -675,6 +679,7 @@ impl DsSession {
             cloud_cover: s.cloud_cover.unwrap_or(0.0),
             turbulence: s.turbulence,
             shelter: *shelter,
+            precipitation_mm_h: falls.map_or(0.0, |p| p.rate_mm_h),
             has_sun: s.sun.is_some().into(),
             has_cloud_cover: s.cloud_cover.is_some().into(),
             obstacles: match weather.has_map() {
@@ -682,7 +687,11 @@ impl DsSession {
                 true => DS_OBSTACLES_FELT,
                 false => DS_OBSTACLES_IGNORED,
             },
-            reserved: 0,
+            precipitation: match falls.map(|p| p.kind) {
+                None => DS_PRECIPITATION_NONE,
+                Some(Fall::Rain) => DS_PRECIPITATION_RAIN,
+                Some(Fall::Snow) => DS_PRECIPITATION_SNOW,
+            },
         })
     }
 

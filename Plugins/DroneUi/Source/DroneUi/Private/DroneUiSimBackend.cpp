@@ -62,6 +62,8 @@ void FDroneUiSimBackend::ReadContents()
 			Weather.Visibility = One.Visibility;
 			Weather.Density = One.Density;
 			Weather.bOwnSky = One.bOwnSky;
+			Weather.Fall = One.Precipitation == 1 ? FDroneUiWeather::EFall::Rain : One.Precipitation == 2 ? FDroneUiWeather::EFall::Snow : FDroneUiWeather::EFall::None;
+			Weather.FallRate = One.PrecipitationRate;
 		}
 		else if (One.Kind == TEXT("mode") && One.Id == TimeTrialId)
 		{

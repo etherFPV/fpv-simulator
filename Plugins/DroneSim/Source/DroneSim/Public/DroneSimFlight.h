@@ -28,6 +28,9 @@ struct FDroneContent
 	bool bValidated = false;
 	/** Météo : vent hors rafale et avec, à 10 m de haut, en m/s ; visibilité en m ; densité de l'air en kg/m³. */
 	double Wind = 0, Gust = 0, Visibility = 0, Density = 0;
+	/** Météo : 0 temps sec, 1 pluie, 2 neige (les valeurs `DS_PRECIPITATION_*`), et sa force en mm/h. */
+	uint32 Precipitation = 0;
+	double PrecipitationRate = 0;
 	/** Météo : elle écrit son soleil ou ses nuages, donc impose tout le ciel. */
 	bool bOwnSky = false;
 	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */

@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 20
+#define DS_API_VERSION 21
 
 #define DS_OK 0
 
@@ -167,6 +167,15 @@
  Les murs abritent : `shelter` vaut 0, même si un autre a été demandé.
  */
 #define DS_OBSTACLES_FELT 2
+
+/*
+ Temps sec, ou autre monde que la Terre.
+ */
+#define DS_PRECIPITATION_NONE 0
+
+#define DS_PRECIPITATION_RAIN 1
+
+#define DS_PRECIPITATION_SNOW 2
 
 #define DS_GAME_ARMED 0
 
@@ -535,6 +544,11 @@
  Remettre roulis, tangage et lacet au centre.
  */
 #define DS_RESUME_STICKS 4
+
+/*
+ Nœuds rendus en un appel de `package_roofs`.
+ */
+#define DS_MAX_ROOFS 4000000
 
 /*
  Points lus en un appel de `sample_wind`.
@@ -959,7 +973,7 @@ typedef struct DsContent {
    */
   uint32_t calibrated;
   /*
-   Ambiances d'une carte : « clear », « overcast » ou « evening », la première par défaut.
+   Ambiances d'une carte : « clear », « overcast », « evening » ou « night », la première par défaut.
    Nul si `look_count` vaut 0 : temps clair. Ignorer un nom inconnu.
    */
   const char *const *looks;
@@ -1023,6 +1037,10 @@ typedef struct DsWeather {
    */
   double shelter;
   /*
+   Équivalent en eau, en mm/h. Image seulement : la pluie ne change pas le vol.
+   */
+  double precipitation_mm_h;
+  /*
    1 si la météo écrit son soleil. 0 : garder celui de la carte.
    */
   uint32_t has_sun;
@@ -1034,7 +1052,10 @@ typedef struct DsWeather {
    `DS_OBSTACLES_*`
    */
   uint32_t obstacles;
-  uint32_t reserved;
+  /*
+   `DS_PRECIPITATION_*`
+   */
+  uint32_t precipitation;
 } DsWeather;
 
 /*
@@ -1760,6 +1781,17 @@ typedef struct DsApi {
    `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
    */
   int32_t (*get_race)(struct DsSession *s, double delay_s, struct DsRace *out);
+  /*
+   Altitude du point le plus haut du décor à chaque nœud d'une grille, en m : dessous, il ne
+   pleut pas. `low_m` : x et y du premier nœud ; `count` : nœuds selon x puis y,
+   `DS_MAX_ROOFS` au plus en tout ; `out` : autant de valeurs, x d'abord, `-inf` s'il n'y a
+   rien. Les arbres n'abritent pas. Depuis tout thread.
+   */
+  int32_t (*package_roofs)(const struct DsPackage *p,
+                           const double *low_m,
+                           double step_m,
+                           const uint32_t *count,
+                           float *out);
 } DsApi;
 
 #ifdef __cplusplus

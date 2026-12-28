@@ -8,6 +8,7 @@ mod gust;
 mod mean;
 mod obstacles;
 mod planet;
+mod roofs;
 mod scenario;
 mod solve;
 mod wake;
@@ -24,7 +25,8 @@ use dscol::Scene;
 pub use air::{AirSample, air};
 pub use obstacles::{CELL_M, WindMap, WindMapError};
 pub use planet::{Kind, Planet};
-pub use scenario::{Scenario, ScenarioError, Sun, wind_vector};
+pub use roofs::roofs;
+pub use scenario::{Fall, Precipitation, Scenario, ScenarioError, Sun, wind_vector};
 
 /// Vent météo le plus fort, en m/s [supposé]. Le noyau de vol accepte le double.
 pub const MAX_WIND_MPS: f64 = 25.0;

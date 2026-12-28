@@ -2,6 +2,7 @@
 #include "DroneSimSubsystem.h"
 
 #include "Async/Async.h"
+#include "DroneFall.h"
 #include "DroneMap.h"
 #include "DronePawn.h"
 #include "DroneSimConvert.h"
@@ -199,6 +200,8 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 			New.Gust = Weather.gust_mps;
 			New.Visibility = Weather.visibility_m;
 			New.Density = Weather.rho;
+			New.Precipitation = Weather.precipitation;
+			New.PrecipitationRate = Weather.precipitation_mm_h;
 			New.bOwnSky = Weather.has_sun || Weather.has_cloud_cover;
 		}
 		else
@@ -539,6 +542,7 @@ void UDroneSimSubsystem::StopFlight()
 	NextOwnerRequest = 0;
 	MapNotice.Reset();
 	WeatherText.Reset();
+	FallText.Reset();
 	bTurbulent = false;
 	Wind = FVector::ZeroVector;
 	bResuming = bStickLost = false;
@@ -687,6 +691,7 @@ bool UDroneSimSubsystem::LoadWeather()
 		return false;
 	}
 	WeatherText = DroneSim::WindText(Weather);
+	FallText = bIndoors ? FString() : DroneSim::FallText(Weather);
 	bTurbulent = Weather.gust_mps > 0 && Weather.turbulence > 0;
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter);
 	return true;

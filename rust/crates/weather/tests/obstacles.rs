@@ -1,6 +1,6 @@
 //! Vent derrière les bâtiments. Comparé à un cube plein ; ouvertures : [supposé], non comparé.
 use dscol::{Instance, Material, Mesh, Scene};
-use glam::{DQuat, DVec3, dvec3};
+use glam::{DQuat, DVec3, dvec2, dvec3};
 use std::sync::Arc;
 use weather::*;
 
@@ -23,6 +23,7 @@ fn scenario(from_deg: f64) -> Scenario {
         air: None,
         visibility_m: 20_000.0,
         cloud_cover: None,
+        precipitation: None,
     }
 }
 
@@ -94,6 +95,22 @@ fn room() -> Vec<(DVec3, DVec3)> {
         (dvec3(-6.0, -6.0, 0.0), dvec3(6.0, -5.8, 6.0)),
         (dvec3(-6.0, 5.8, 0.0), dvec3(6.0, 6.0, 6.0)),
     ]
+}
+
+/// Il ne pleut pas sous une dalle, mais il pleut par son trou et à côté.
+#[test]
+fn a_slab_keeps_the_rain_out() {
+    let slab = |x: [f64; 2]| (dvec3(x[0], -4.0, 3.0), dvec3(x[1], 4.0, 3.2));
+    let ground = (dvec3(-10.0, -10.0, -0.5), dvec3(10.0, 10.0, 0.0));
+    let scene = scene(&[ground, slab([-6.0, -1.0]), slab([1.0, 6.0])]);
+    let top = roofs(&scene, dvec2(-12.0, -12.0), 0.5, [49, 49]);
+    let at = |x: f64, y: f64| {
+        let node = |v: f64| ((v + 12.0) / 0.5) as usize;
+        top[node(x) + 49 * node(y)]
+    };
+    assert_eq!((at(-3.0, 0.0), at(3.0, 3.5)), (3.2, 3.2));
+    assert_eq!((at(0.0, 0.0), at(3.0, 5.0)), (0.0, 0.0));
+    assert_eq!(at(-11.0, 0.0), f32::NEG_INFINITY);
 }
 
 #[test]

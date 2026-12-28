@@ -309,7 +309,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Check(TEXT("non calé, non contrôlée"), [](const FDroneUiModel& M) { return M.Rows()[2].Value.Contains(TEXT("non calé")) && M.Rows()[1].Value.Contains(TEXT("non contrôlée")); });
 	S.Photo(TEXT("drone-nuit"));
 	S.Press({ EKeys::Down, EKeys::Right, EKeys::Right });
-	S.Check(TEXT("sept météos, turbulence non calée"), [](const FDroneUiModel& M) { return M.Choice().Weather == TEXT("etherfpv.base/venteux") && M.Rows()[3].Count == TEXT("3 sur 7") && M.Rows()[3].Value.Contains(TEXT("non calée")); });
+	S.Check(TEXT("dix météos, turbulence non calée"), [](const FDroneUiModel& M) { return M.Choice().Weather == TEXT("etherfpv.base/venteux") && M.Rows()[3].Count == TEXT("3 sur 10") && M.Rows()[3].Value.Contains(TEXT("non calée")); });
 	S.Photo(TEXT("meteo-nuit"));
 	S.Press({ EKeys::Down });
 	S.Check(TEXT("contre-la-montre d'abord, non classé dans le vent"), [](const FDroneUiModel& M) { return M.Choice().Mode == EDroneUiMode::TimeTrial && M.Verdict().Name == TEXT("Non classé") && M.Verdict().Detail.Contains(TEXT("vent")); });
@@ -317,7 +317,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Right });
 	S.Check(TEXT("vol libre"), [](const FDroneUiModel& M) { return M.Choice().Mode == EDroneUiMode::Free && M.Verdict().Name == TEXT("Vol libre"); });
 	S.Press({ EKeys::Down, EKeys::Down });
-	S.Check(TEXT("bando couvert par défaut, soir en variante"), [](const FDroneUiModel& M) { return M.Selected() == (int32)EDroneUiRow::Look && M.Look() == TEXT("overcast") && M.Rows()[M.Selected()].Count == TEXT("1 sur 2"); });
+	S.Check(TEXT("bando couvert par défaut, soir en variante"), [](const FDroneUiModel& M) { return M.Selected() == (int32)EDroneUiRow::Look && M.Look() == TEXT("overcast") && M.Rows()[M.Selected()].Count == TEXT("1 sur 3"); });
 	S.Photo(TEXT("ambiance-nuit"));
 	S.Press({ EKeys::Down });
 	S.Photo(TEXT("avant-vol-nuit"));

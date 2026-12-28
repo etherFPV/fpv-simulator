@@ -17,6 +17,7 @@ mod types;
 mod wind;
 
 pub use catalog::{DsCatalog, DsOffers};
+use glam::DVec2;
 pub use package::DsPackage;
 pub use session::DsSession;
 use session::{Failure, attempt};
@@ -330,6 +331,17 @@ pub struct DsApi {
     ) -> i32,
     /// `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
     pub get_race: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32,
+    /// Altitude du point le plus haut du décor à chaque nœud d'une grille, en m : dessous, il ne
+    /// pleut pas. `low_m` : x et y du premier nœud ; `count` : nœuds selon x puis y,
+    /// `DS_MAX_ROOFS` au plus en tout ; `out` : autant de valeurs, x d'abord, `-inf` s'il n'y a
+    /// rien. Les arbres n'abritent pas. Depuis tout thread.
+    pub package_roofs: unsafe extern "C" fn(
+        p: *const DsPackage,
+        low_m: *const f64,
+        step_m: f64,
+        count: *const u32,
+        out: *mut f32,
+    ) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -394,6 +406,7 @@ static API: DsApi = DsApi {
     get_lesson_zone,
     add_opponent,
     get_race,
+    package_roofs,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -1065,6 +1078,38 @@ unsafe extern "C" fn package_view(p: *const DsPackage, out: *mut DsPackageView) 
         Some(Ok(())) => DS_OK,
         _ => DS_ERROR_ARGUMENT,
     }
+}
+
+unsafe extern "C" fn package_roofs(
+    p: *const DsPackage,
+    low_m: *const f64,
+    step_m: f64,
+    count: *const u32,
+    out: *mut f32,
+) -> i32 {
+    if low_m.is_null() || count.is_null() || out.is_null() {
+        return DS_ERROR_ARGUMENT;
+    }
+    // SAFETY: `p` est nul ou vient de `open_package` ; deux valeurs derrière chaque pointeur.
+    let (p, low, count) = unsafe {
+        (
+            p.as_ref(),
+            *low_m.cast::<[f64; 2]>(),
+            *count.cast::<[u32; 2]>(),
+        )
+    };
+    let (low, many) = (
+        DVec2::from_array(low),
+        u64::from(count[0]) * u64::from(count[1]),
+    );
+    let sound = low.is_finite() && step_m.is_finite() && step_m > 0.0;
+    let Some(p) = p.filter(|_| sound && many <= u64::from(DS_MAX_ROOFS)) else {
+        return DS_ERROR_ARGUMENT;
+    };
+    let top = p.roofs(low, step_m, count.map(|n| n as usize));
+    // SAFETY: l'appelant donne `count[0] × count[1]` places.
+    unsafe { out.copy_from_nonoverlapping(top.as_ptr(), top.len()) };
+    DS_OK
 }
 
 unsafe extern "C" fn close_package(p: *mut DsPackage) -> i32 {

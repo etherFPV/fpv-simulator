@@ -83,6 +83,9 @@ struct FDroneUiWeather : FDroneUiContent
 	double Visibility = 20000;
 	/** Densité de l'air, en kg/m³. */
 	double Density = 1.225;
+	/** Une image, sans effet sur le vol. Force en mm/h. */
+	enum class EFall : uint8 { None, Rain, Snow } Fall = EFall::None;
+	double FallRate = 0;
 	/** Elle écrit son soleil ou ses nuages : le ciel n'est plus au choix. */
 	bool bOwnSky = false;
 

@@ -313,6 +313,16 @@ float3 bas = lerp(float3(.42, .40, .46), float3(1.05, .62, .32), v), haut = lerp
 float3 ciel = lerp(bas, haut, smoothstep(0, .55, h)) + float3(.6, .375, .19) * pow(saturate(dot(d, normalize(Soleil))), 24);
 float n = smoothstep(.40, .75, saturate((a - .80) * 5 + (b - .82) * 3 + .42)) * smoothstep(.02, .18, h);
 return lerp(ciel, lerp(float3(.38, .35, .42), float3(1, .66, .46), v), n * .75) * Force;"""),
+    # Nuit : étoiles, quelques nuages et la lune, là d'où vient la lumière du jeu : hauteur 40 degrés, cap 30.
+    "Nuit": (0.05, """
+float3 lune = float3(-.663, -.383, .643);
+float2 q = u * 45, k = floor(q);
+float hasard = frac(sin(fmod(dot(k, float2(127.1, 311.7)), 6283.185)) * 43758.5453);
+float etoile = step(.985, hasard) * saturate(1 - 7 * length(frac(q) - .5)) * smoothstep(.05, .4, h);
+float n = smoothstep(.45, .8, saturate((a - .80) * 5 + (b - .82) * 3 + .4));
+float3 c = lerp(float3(.24, .30, .48), float3(.07, .10, .22), smoothstep(0, .6, h)) + 4 * etoile * (1 - n);
+c = lerp(c, float3(.16, .19, .30), n * .6) + float3(.25, .30, .42) * pow(saturate(dot(d, lune)), 60);
+return lerp(c, float3(9, 9, 8.4), smoothstep(.99985, .9999, dot(d, lune))) * Force;"""),
 }
 
 
@@ -328,6 +338,52 @@ def ciel(nom, images):
 float a = Texture2DSampleLevel(Nuages, NuagesSampler, u * .09 + .13, 4).g, b = Texture2DSampleLevel(Nuages, NuagesSampler, u.yx * .23 + .41, 3).g;"""
         + peinture, 3, P=m.noeud("WorldPosition"), Oeil=m.noeud("CameraPositionWS"), Nuages=nuages,
         Force=m.nombre("Force", force), Soleil=m.teinte("Soleil", (-0.761, -0.595, 0.259))))
+
+
+def pluie():
+    """Trait de pluie ou flocon : une tache douce, étirée par le jeu dans le sens de la chute."""
+    m = Matiere("M_Pluie")
+    m.actif.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.actif.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.actif.set_editor_property("two_sided", True)
+    m.actif.set_editor_property("used_with_instanced_static_meshes", True)
+    m.finir(EMISSIVE_COLOR=m.noeud("Multiply", m.teinte("Teinte", (0.92, 0.96, 1)), m.nombre("Clarte", 0.9)),
+            OPACITY=m.code("return saturate(1.3 - 1.3 * length(2 * UV - 1)) * Force;", 1, UV=m.noeud("TextureCoordinate"), Force=m.nombre("Force", 0.35)))
+
+
+# Vingt cases, une goutte au plus dans chacune. Une goutte naît, glisse un peu, s'efface, puis une autre vient
+# ailleurs dans la case. Rend la place à lire dans l'image, et la clarté. Tailles et durées supposées.
+GOUTTES = """
+float2 cases = float2(5, 4), q = UV * cases, k = floor(q);
+float decale = frac(sin(dot(k, float2(127.1, 311.7))) * 43758.5453), t = Temps / 7 + decale, age = frac(t);
+float3 h = frac(sin(float3(dot(k, float2(269.5, 183.3)), dot(k, float2(113.5, 271.9)), dot(k, float2(246.1, 124.6))) + fmod(floor(t), 977) * float3(12.99, 78.23, 37.72)) * 43758.5453);
+float2 forme = float2(cases.y * View.ViewSizeAndInvSize.x / (cases.x * View.ViewSizeAndInvSize.y), 1);
+float rayon = lerp(.07, .17, h.z * h.z);
+float2 ecart = (q - k - float2(lerp(.3, .7, h.x), lerp(.25, .6, h.y) + .15 * age * age)) * forme;
+float r = length(ecart) / rayon;
+float la = step(frac(h.z * 7.31 + decale), Mouille) * smoothstep(0, .03, age) * smoothstep(1, .8, age) * smoothstep(1, .8, r);
+float2 lu = UV - la * 2.2 * ecart / (forme * cases);
+return float3(clamp(lu, .002, .998), 1 - .35 * la * r * r);
+"""
+
+
+def gouttes():
+    """Gouttes sur l'objectif : l'image, lue une seule fois, à une place déviée."""
+    m = Matiere("M_Gouttes")
+    n = m.noeud
+    m.actif.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    vue = m.code(GOUTTES, 3, UV=n("ScreenPosition"), Mouille=m.nombre("Mouille", 0), Temps=m.nombre("Temps", 0))
+    image = n("SceneTexture", n("ComponentMask", vue, r=True, g=True, b=False, a=False), scene_texture_id=unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0)
+    m.finir(EMISSIVE_COLOR=n("Multiply", n("ComponentMask", (image, "Color"), r=True, g=True, b=True, a=False),
+                             n("ComponentMask", vue, r=False, g=False, b=True, a=False)))
+
+
+def portique():
+    """Portique de nuit : il éclaire par lui-même, à la clarté de l'ambiance de nuit [Supposé]."""
+    m = Matiere("M_Portique")
+    m.actif.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.actif.set_editor_property("used_with_instanced_static_meshes", True)
+    m.finir(EMISSIVE_COLOR=m.noeud("Multiply", m.teinte("Teinte", (1, 0.25, 0)), m.nombre("Force", 0.4)))
 
 
 def aplat(images):
@@ -415,6 +471,9 @@ for nom in OBJETS:
     objet(nom, base)
 for nom in CIELS:
     ciel(nom, toutes)
+pluie()
+gouttes()
+portique()
 plat = aplat(toutes)
 for nom, (peinture, dessous) in MANGA.items():
     mi = instance(nom, plat, f"{DOSSIER}/Manga")
@@ -429,4 +488,4 @@ for chemin in actifs.list_assets(DOSSIER):
     forme = unreal.load_asset(chemin)
     if isinstance(forme, unreal.StaticMesh) and forme.get_editor_property("nanite_settings").get_editor_property("enabled"):
         raise RuntimeError(f"Nanite actif : {chemin}")
-unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", *OBJETS, *CIELS, "Manga"]))
+unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", *OBJETS, *CIELS, "Pluie", "Gouttes", "Portique", "Manga"]))

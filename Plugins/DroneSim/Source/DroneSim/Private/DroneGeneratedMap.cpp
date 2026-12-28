@@ -52,6 +52,7 @@ const FLook Looks[] = {
 	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
 };
 constexpr uint32 GroundRank = 0;
+constexpr uint32 GateRank = 1;
 constexpr uint32 PlasterRank = 9;
 constexpr uint32 LampRank = 14;
 /** Au-delà, une ombre par lampe coûterait trop cher : lumières sans ombre. */
@@ -312,6 +313,18 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	}
 	Component->RegisterComponent();
 	Shapes.Add(Component);
+	if (Mesh.material == GateRank)
+	{
+		GateParts.Add(Component);
+	}
+}
+
+void ADroneGeneratedMap::LightGates(UMaterialInterface& Glow)
+{
+	for (UInstancedStaticMeshComponent* Part : GateParts)
+	{
+		Part->SetMaterial(0, &Glow);
+	}
 }
 
 UStaticMeshComponent* ADroneGeneratedMap::AddGround(const TCHAR* Name, const TArray<FVector>& Points, int32 Around, const TArray<FVector>& Normals)
@@ -469,6 +482,10 @@ void ADroneGeneratedMap::AddCables(const DsMap& Map)
 			Dress(*Rods, Material, bManga);
 			Rods->RegisterComponent();
 			(bBall ? Balls : Cylinders).Add(Rods);
+			if (Material == GateRank)
+			{
+				GateParts.Add(Rods);
+			}
 		}
 		return Rods;
 	};

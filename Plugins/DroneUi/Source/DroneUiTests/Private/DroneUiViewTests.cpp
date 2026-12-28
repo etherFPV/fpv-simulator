@@ -108,6 +108,8 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeWeathers.RemoveAt(0);
 		F.FakeWeathers[0].Visibility = 1500;
 		F.FakeWeathers[0].Density = 1.314;
+		F.FakeWeathers[0].Fall = FDroneUiWeather::EFall::Snow;
+		F.FakeWeathers[0].FallRate = 20;
 	};
 	Out.Add({ TEXT("catalogue-accueil"), {}, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
 	Out.Add({ TEXT("catalogue-carte"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });

@@ -6,10 +6,12 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DroneFall.h"
 #include "DroneGeneratedMap.h"
 #include "DroneGhost.h"
 #include "DroneLook.h"
 #include "DroneMap.h"
+#include "DroneNight.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
 #include "DroneSound.h"
@@ -548,6 +550,7 @@ void ADroneOsd::DrawHUD()
 		{
 			Write(TEXT("Murs et arbres n'abritent pas encore du vent"), 0.5f, 0.15f);
 		}
+		Write(Sim->GetFallText(), 0.5f, 0.20f);
 	}
 	if (!S.running)
 	{
@@ -685,10 +688,18 @@ void ADroneGameMode::StartPlay()
 		DroneSim::ShowInk(*World, Look);
 	}
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_AMBIANCE %s style=%s"), *Look.Id ? Look.Id : TEXT("clair"), View.bManga ? TEXT("manga") : TEXT("realiste"));
+	if (FCString::Strcmp(Look.Id, TEXT("night")) == 0)
+	{
+		World->SpawnActor<ADroneNight>()->Show();
+	}
 	// Sans météo demandée, rien ne change à l'image.
 	if (bWeather)
 	{
-		World->SpawnActor<ADroneWeather>()->Show(Weather, *Sun, bIndoors);
+		World->SpawnActor<ADroneWeather>()->Show(Weather, *Sun, bIndoors, Look.Haze);
+		if (!bIndoors)
+		{
+			World->SpawnActor<ADroneFall>()->Show(Weather, Look.Haze);
+		}
 	}
 	// Choix mesurés : TAA, sans nuages volumétriques, sans flou de mouvement (une caméra FPV en a peu), et aucune image préparée d'avance (17 ms gagnées).
 	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0), TPair<const TCHAR*, int32>(TEXT("r.MotionBlurQuality"), 0), TPair<const TCHAR*, int32>(TEXT("r.OneFrameThreadLag"), 0) })

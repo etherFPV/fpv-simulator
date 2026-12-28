@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.6.0"
+version = "1.7.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"
@@ -31,13 +31,14 @@ kind = "map"
 id = "anneau-10"
 title = { fr = "Anneau de 10 portiques", en = "10-gate ring" }
 path = "data/maps/anneau-10/1.0.0.dsmap"
+looks = ["clear", "overcast", "night"]
 
 [[content]]
 kind = "map"
 id = "bando"
 title = { fr = "Bando", en = "Bando" }
 path = "data/maps/bando/1.2.0.dsmap"
-looks = ["overcast", "evening"]
+looks = ["overcast", "evening", "night"]
 
 [[content]]
 kind = "map"
@@ -86,6 +87,24 @@ kind = "weather"
 id = "canicule"
 title = { fr = "Canicule", en = "Heatwave" }
 path = "data/weather/canicule.toml"
+
+[[content]]
+kind = "weather"
+id = "pluie"
+title = { fr = "Pluie", en = "Rain" }
+path = "data/weather/pluie.toml"
+
+[[content]]
+kind = "weather"
+id = "averse"
+title = { fr = "Averse", en = "Downpour" }
+path = "data/weather/averse.toml"
+
+[[content]]
+kind = "weather"
+id = "neige"
+title = { fr = "Neige", en = "Snow" }
+path = "data/weather/neige.toml"
 
 [[content]]
 kind = "mode"
@@ -422,6 +441,13 @@ origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]
+path = "data/weather/averse.toml"
+bytes = 511
+blake3 = "b3:def9b8ec24cfcebe43b7b2b3a8e118d7ed15eefbeba0702aae9ed8b875842695"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
 path = "data/weather/brise.toml"
 bytes = 420
 blake3 = "b3:8057e887aa2112399d8a384bf6f4bb1e6564a5a93d51bc8fa9d25d244869311b"
@@ -453,6 +479,20 @@ license = "CC-BY-4.0"
 path = "data/weather/hiver.toml"
 bytes = 479
 blake3 = "b3:5316a2500fb3fed187e0531e1083a7250e080310a61c37d53905e175f8d9a2e3"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/weather/neige.toml"
+bytes = 566
+blake3 = "b3:23690941d5f322fc42c701f68ee8273136b0244ed99957d24d06c5b8f73ec81a"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/weather/pluie.toml"
+bytes = 508
+blake3 = "b3:b10b6c2f1caa072211acf78a212745e6376b74c3bcb68a20e53c29930e6b6717"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 

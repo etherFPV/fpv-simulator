@@ -114,6 +114,8 @@ public:
 	double GetAirSpeed() const;
 	/** Le vent annoncé avant le départ, ou vide sans météo. */
 	const FString& GetWeatherText() const { return WeatherText; }
+	/** Pluie ou neige annoncée, et qu'elle ne change pas le vol ; vide par temps sec. */
+	const FString& GetFallText() const { return FallText; }
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
@@ -197,7 +199,7 @@ private:
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
 	FString MapNotice;
-	FString WeatherText;
+	FString WeatherText, FallText;
 	FString ShownLook = TEXT("clear");
 	/** Le vent est turbulent : cette turbulence n'est pas calée. */
 	bool bTurbulent = false;
