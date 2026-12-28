@@ -135,11 +135,11 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 | Contre-épreuve : ralenti d'usine, batterie pleine, gaz en bas à 5 m | ne redescend pas en 10 s |
 | Contre-épreuve : `imu_dcm_kp` d'usine | écart à 15° au-delà de 3° ; sinon le calcul ci-dessus est faux, et la ligne sort du préréglage |
 
-- [ ] Commit des critères, puis vols : `drone-headless monde --monde titan.toml --drone 5inch-6s/physics.toml --reglages titan-5inch/betaflight.txt`, puis `--partie descente` et `--partie ralenti`, nouvelles ; le vent par `meteo --monde … --meteo titan-vent.toml --secondes 60`.
+- [x] Commit des critères, puis vols : `drone-headless monde --monde titan.toml --drone 5inch-6s/physics.toml --reglages titan-5inch/betaflight.txt`, puis `--partie descente` et `--partie ralenti`, nouvelles ; le vent par `meteo --monde … --meteo titan-vent.toml --secondes 60`.
 - [x] Dérive : programme modifié, non livré, comme pour Mars : 0,05 °/s en roulis, et 120 s sur place avant la consigne.
-- [ ] Vent essayé **dès le premier jeu de réglages**, pas à la fin.
-- [ ] Trois jeux de réglages au plus. Tous les vols sont rapportés, réussis ou non.
-- [ ] Un vol dont Betaflight reste muet plus de 20 ms se refait, et cela s'écrit.
+- [x] Vent essayé **dès le premier jeu de réglages**, pas à la fin.
+- [x] Trois jeux de réglages au plus. Tous les vols sont rapportés, réussis ou non.
+- [x] Un vol dont Betaflight reste muet plus de 20 ms se refait, et cela s'écrit.
 
 Si le vent échoue mais que `soft_pilot_holds_in_wind` réussit, la cause est du côté de Betaflight ou du drone, pas du pilote : c'est ce que l'essai de Mars n'avait pas pu séparer.
 
@@ -147,27 +147,31 @@ Si le vent échoue mais que `soft_pilot_holds_in_wind` réussit, la cause est du
 
 - [x] **Terre**, 5 pouces, réglages d'usine, même consigne de 15° sans vent. Prévu : 5,5° au pire entre 3 et 6 s, entre 4 et 7° accepté [S]. Contre-épreuve : même vol avec un accéléromètre qui donne la vraie verticale, écart ≤ 1°. Si la contre-épreuve garde l'écart, la cause n'est pas l'accélération du drone.
 
-**Résultat Terre (28/12), un vol chacun, vrai Betaflight, graine 1** : écart de **5,9°** à droite comme en avant, prévu 5,5, dans les 4 à 7 permis. Betaflight croit tenir 15,2° ; le drone est encore à 20° entre 4 et 6 s. Avec la vraie verticale (programme modifié, non livré) : 0,1 et 0,2°. **La cause est donc l'accélération du drone, que l'accéléromètre ne peut pas distinguer d'une inclinaison**, et non un défaut du simulateur. Rien à corriger dans le jeu. Reste non prouvé : la valeur de 5,9° sur un vrai 5 pouces.
+**Résultat Terre (28/12), trois graines par cas, vrai Betaflight** : écart de **5,9°** à droite comme en avant, prévu 5,5, dans les 4 à 7 permis, les trois fois. Betaflight croit tenir 15,2° ; le drone est encore à 20° entre 4 et 6 s. Avec la vraie verticale (programme modifié, non livré) : 0,1 et 0,2°, les trois fois. **La cause est donc l'accélération du drone, que l'accéléromètre ne peut pas distinguer d'une inclinaison**, et non un défaut du simulateur. Rien à corriger dans le jeu. Reste non prouvé : la valeur de 5,9° sur un vrai 5 pouces.
 
 En chemin, l'essai a montré un défaut du pilote d'essai : sa correction de hauteur, en gaz bruts, faisait osciller le 5 pouces à 10 m/s. Elle est maintenant en m/s², et ne s'accumule qu'à moins de 1 m du but.
 
 **Résultats Titan (28/12)**, essais commités (ddf7c76) avant le premier vol, vrai Betaflight, graines 1, 2 et 3 sauf mention :
 
-| | Premier jeu, 500 | Deuxième jeu, **350** |
+| | Premier jeu, 500 | Deuxième jeu, **350, retenu** |
 |---|---|---|
-| Stationnaire de 30 s | réussi : 0,00 m de côté, 0,35 m en hauteur | à revoler |
-| 15° sans dérive | réussi : 2,1° | à revoler |
-| 15° avec dérive de +0,05 °/s | réussi : 2,3° au plus | à revoler |
-| 15° avec dérive de **−0,05 °/s** | **échec** : 3,0, 3,0 et 3,1° | réussi de justesse : 2,9° les trois fois |
-| Descente gaz en bas | réussi : 3,0 m/s, droit | à revoler |
-| Pose, réapparition | réussi | à revoler |
-| Vent, 60 s | réussi : 1,0 à 1,2 m, jusqu'à 52° d'inclinaison | à revoler |
+| Stationnaire de 30 s (120 s à 350) | réussi : 0,00 m de côté, 0,35 m en hauteur | réussi |
+| 15° sans dérive | réussi : 2,1° | réussi : 1,6° |
+| 15° avec dérive de +0,05 °/s | réussi : 2,3° | réussi : 2,0° |
+| 15° avec dérive de **−0,05 °/s** | **échec** : 3,0, 3,0 et 3,1° | réussi, **pire cas : 2,9°** |
+| Descente gaz en bas | réussi : 3,0 m/s, droit | réussi : 3,0 m/s, droit |
+| Pose, réapparition | réussi | réussi |
+| Vent, 60 s, sans dérive | réussi : 1,2 m, 52° d'inclinaison | réussi : 1,2 m, 52° |
+| Vent, 60 s, dérive dans chaque sens | non volé | réussi : 1,2 m, 52° |
+
+Chaque nombre est le pire des trois graines et des deux directions.
 
 - **500 n'est pas gardé** : la condition de la décision 54 n'est pas tenue. Le premier signe essayé aidait la consigne à droite (1,1°) et cachait l'échec ; la consigne est jugée dans le pire des deux signes.
 - Contre-épreuves (un vol chacune) : ralenti d'usine, monté de 8,5 à 16,5 m gaz en bas ; `imu_dcm_kp` d'usine, 7,6° d'écart pour 6,7 calculés.
 - Le premier essai de descente est parti de 7,2 m au lieu de 20 : l'attente était trop courte. Essai corrigé et revolé, critère inchangé.
-- Marge faible à 350. Une dérive plus forte que 0,05 °/s sortirait des 3°.
-- **Mars** : à 250, un seul signe de dérive paraît avoir été essayé. L'autre reste à voler.
+- **Marge faible à 350** : 0,1°. Le calcul met le minimum du pire cas entre 350 et 400 : aucune autre valeur ne ferait nettement mieux [C]. Une dérive plus forte que 0,05 °/s sortirait des 3°.
+- **Portée des trois graines** : par temps calme, la graine ne change que le bruit des capteurs, et les trois vols se ressemblent à 0,1° près. Ils prouvent que le résultat se répète, pas qu'il tient pour un autre drone ou une autre dérive. Dans le vent, elle change aussi les rafales.
+- **Mars** à 250, dérive dans les deux sens : voir son plan.
 
 ### Tâche 5 : vol sur la Lune et retour sur Mars
 - [x] `monde --monde lune.toml --partie sol` : armé, plus de 1 000 rad/s, monté de moins de 1 cm (critère existant). Réussi : 4 908 rad/s, monté de 0,0000 m.
