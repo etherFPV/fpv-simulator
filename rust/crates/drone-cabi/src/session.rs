@@ -14,8 +14,8 @@ use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
-    Lesson, LessonEvent, LessonStep, Level, Mode, Part, Phase, Place, Play, Pose, ProfileSetup,
-    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, check_air,
+    Lesson, LessonEvent, LessonStep, Level, Part, Phase, Place, Play, Pose, ProfileSetup, Record,
+    RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -234,8 +234,8 @@ impl DsSession {
         if let Some(asked) = self.weather.asked() {
             check_wind(&world.planet, &asked.scenario)?;
         }
-        if let Some(Play::Mode(mode)) = &self.play {
-            check_mode(&world.planet, mode)?;
+        if let Some(play) = &self.play {
+            check_play(&world.planet, play)?;
         }
         self.vehicle = Some(world.drone.params);
         self.settings = Some(world.drone.settings);
@@ -318,9 +318,6 @@ impl DsSession {
             Play::Mode(m) => {
                 let accepted = m.accepts(passes);
                 accepted.map_err(|e| Failure::Failed(e.to_string()))?;
-                if let Some(planet) = &self.planet {
-                    check_mode(planet, m)?;
-                }
             }
             // Ses distances partent du départ de sa carte.
             Play::Lesson(l) if catalog.map_hash(l.map.as_str().as_bytes())? != self.map.id => {
@@ -330,6 +327,9 @@ impl DsSession {
                 )));
             }
             Play::Lesson(_) => {}
+        }
+        if let Some(planet) = &self.planet {
+            check_play(planet, &play)?;
         }
         self.board = Board::new(passes, finish);
         self.play = Some(play);
@@ -1236,12 +1236,17 @@ fn check_wind(planet: &Planet, scenario: &Scenario) -> Result<(), Failure> {
     checked.map_err(|e| Failure::Failed(e.to_string()))
 }
 
-fn check_mode(planet: &Planet, mode: &Mode) -> Result<(), Failure> {
-    if planet.rho_kg_m3 == 0.0 && mode.kind == Kind::Race {
-        let why = format!("{NO_AIR}. Choisir le vol libre");
-        return Err(Failure::Failed(why));
-    }
-    Ok(())
+/// Les adversaires volent toujours dans l'air de la Terre, et les leçons sont écrites pour elle.
+fn check_play(planet: &Planet, play: &Play) -> Result<(), Failure> {
+    let why = match play {
+        Play::Lesson(_) => "Les leçons se volent sur Terre".into(),
+        Play::Mode(m) if m.kind == Kind::Versus => "Les adversaires ne volent que sur Terre".into(),
+        Play::Mode(m) if m.kind == Kind::Race && planet.rho_kg_m3 == 0.0 => {
+            format!("{NO_AIR}. Choisir le vol libre")
+        }
+        Play::Mode(_) => return Ok(()),
+    };
+    Err(Failure::Failed(why))
 }
 
 /// Refuse un autre drone que celui de ce monde.
@@ -1696,6 +1701,21 @@ mod tests {
             behind = behind.max(mine.wind(step, at).distance(open.wind(step, at)));
         }
         assert!(behind > 3.0, "aucun mur sur le chemin : {behind} m/s");
+        // Une météo jamais volée arrête la course, au lieu de lancer un adversaire qui tomberait.
+        s.opponents.push(Choice {
+            program: "p".into(),
+            extension: "e".into(),
+            map: "m".into(),
+            workdir: "w".into(),
+            seed: 1,
+            level: DS_LEVEL_GOOD,
+        });
+        assert!(s.rivals_weather(Some(&mine)).is_ok());
+        let mut storm = mine.setup().clone();
+        storm.scenario.gust_mps = 13.5;
+        storm.shelter = 0.0;
+        let storm = Weather::new(storm).unwrap();
+        assert!(s.rivals_weather(Some(&storm)).is_err());
     }
 
     /// Les murs abritent déjà : l'abri demandé ne compte plus. Sans rien de haut, il compte.

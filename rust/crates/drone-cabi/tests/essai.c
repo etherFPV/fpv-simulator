@@ -741,6 +741,18 @@ static void mondes(const char *base) {
   refuse_monde(api->load_mode(s, c, "contre-la-montre"), DS_ERROR_FAILED, "Pas d'air");
   VERIFIER(api->get_world(s, &w) == DS_OK && w.rho == 0 && w.start_height_m == 10);
 
+  /* Adversaires et leçons : sur Terre seulement, dans les deux ordres, même avec le bon drone. */
+  VERIFIER(api->load_world(s, c, "titan") == DS_OK && api->load_mode(s, c, "contre-la-montre") == DS_OK);
+  refuse_monde(api->load_mode(s, c, "course-ordinateur"), DS_ERROR_FAILED, "sur Terre");
+  charger_du_catalogue(c, "terrain-ecole");
+  refuse_monde(api->load_mode(s, c, "lecon-1"), DS_ERROR_FAILED, "sur Terre");
+  VERIFIER(api->load_world(s, NULL, NULL) == DS_OK);
+  for (int k = 0; k < 2; k++) {
+    VERIFIER(api->load_mode(s, c, k ? "course-ordinateur" : "lecon-1") == DS_OK);
+    refuse_monde(api->load_world(s, c, "titan"), DS_ERROR_FAILED, "sur Terre");
+  }
+  VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK);
+
   /* De retour sur Terre, le drone est à choisir de nouveau, parmi tous. */
   VERIFIER(api->load_world(s, NULL, NULL) == DS_OK && api->get_world(s, &w) == DS_ERROR_STATE);
   VERIFIER(api->get_vehicle(s, 0, &v) == DS_ERROR_STATE);
@@ -1434,9 +1446,6 @@ static void course(const char *base, char **a) {
     VERIFIER(api->add_opponent(s, c, &un) == DS_OK);
   }
   const uint64_t graine = 7;
-  /* Rafales où le « bon » finit trop rarement : refus, puis la même course par un temps qu'il tient. */
-  VERIFIER(api->load_weather(s, c, "venteux", &graine, 0) == DS_OK);
-  refuse_mode(api->start(s, a[0], NULL, a[2], 1), DS_ERROR_FAILED, "Trop de vent pour un adversaire bon");
   VERIFIER(api->load_weather(s, c, "brise", &graine, 0) == DS_OK);
   VERIFIER(api->close_catalog(c) == DS_OK && api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);

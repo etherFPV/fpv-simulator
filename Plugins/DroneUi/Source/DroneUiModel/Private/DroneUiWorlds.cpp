@@ -13,5 +13,5 @@ bool DroneUiWorlds::Allows(const FDroneUiWorld* World, const FDroneUiWeather& We
 
 bool DroneUiWorlds::Allows(const FDroneUiWorld* World, EDroneUiMode Mode)
 {
-	return !World || World->bAir || Mode == EDroneUiMode::Free;
+	return !World || Mode == EDroneUiMode::Free || (World->bAir && Mode == EDroneUiMode::TimeTrial);
 }

@@ -9,6 +9,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/DrawElements.h"
+#include "SDroneUiExtensions.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
@@ -332,16 +333,21 @@ void SDroneUi::Rebuild()
 		return;
 	}
 	SetVisibility(EVisibility::Visible);
+	if (Model->Extensions())
+	{
+		Show(SNew(SDroneUiExtensions, Model.ToSharedRef()).Settings(Settings), false);
+		return;
+	}
 
 	const TArray<FDroneUiModel::FRow> Rows = Model->Rows();
 	const int32 Selected = Model->Selected();
-	const double Top = bHome ? HomeTop : FlightTop, RowHeight = !bHome ? FlightRow : Rows.Num() > (Model->Screen() == EDroneUiScreen::Home ? 6 : 7) ? HomeSmallRow : HomeRow, Wide = MenuWidth();
+	const double Top = bHome ? HomeTop : FlightTop, RowHeight = !bHome ? FlightRow : !Model->Note().IsEmpty() || Rows.Num() > (Model->Screen() == EDroneUiScreen::Home ? 6 : 7) ? HomeSmallRow : HomeRow, Wide = MenuWidth();
 	const double MenuRight = (Margin + Wide) / Unit;
 	const bool bGo = !bHome && Selected == Rows.Num() - 1;
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
 
 	const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
-	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, Rows.Num(), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom, Pilot[EDroneUiOption::Colors] == 1 }, bSameScreen && !Settings.bReducedMotion);
+	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, FMath::Max(1, Rows.Num()), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom, Pilot[EDroneUiOption::Colors] == 1 }, bSameScreen && !Settings.bReducedMotion);
 
 	const TSharedRef<SOverlay> Stage = SNew(SOverlay);
 	const TSharedRef<SWidget> Head = SNew(SVerticalBox)
@@ -377,6 +383,10 @@ void SDroneUi::Rebuild()
 			];
 		}
 		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(Margin, 0, 0, HelpHeight + PanelGap)[Panel(Status)];
+	}
+	else if (const FString Note = Model->Note(); !Note.IsEmpty())
+	{
+		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(Margin, 0, 0, HelpHeight + PanelGap)[Panel(Text(Note, BodyText, T.Ink, false, Width - 2 * Margin - 2 * PanelPadX))];
 	}
 	else if (!bHome)
 	{
@@ -426,12 +436,17 @@ void SDroneUi::Rebuild()
 		}
 	}
 	Stage->AddSlot().VAlign(VAlign_Bottom)[Help()];
+	Show(SNew(SOverlay) + SOverlay::Slot()[bPause ? SNullWidget::NullWidget : Scene.ToSharedRef()] + SOverlay::Slot()[Stage], bPause);
 	Front = Stage;
+}
 
+void SDroneUi::Show(const TSharedRef<SWidget>& Content, bool bPause)
+{
+	Front = Content;
 	// Scène 16:9 centrée : une fenêtre d'une autre forme garde des bandes à la couleur du fond.
 	ChildSlot
 	[
-		SNew(SBorder).BorderImage(bPause ? FCoreStyle::Get().GetBrush("NoBrush") : Plain()).BorderBackgroundColor(FLinearColor(T.Back)).Padding(0)
+		SNew(SBorder).BorderImage(bPause ? FCoreStyle::Get().GetBrush("NoBrush") : Plain()).BorderBackgroundColor(FLinearColor(Colors().Back)).Padding(0)
 		[
 			SNew(SDPIScaler).DPIScale_Lambda([this]
 				{
@@ -442,9 +457,7 @@ void SDroneUi::Rebuild()
 				SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
 				[
 					SNew(SBox).WidthOverride(Width).HeightOverride(Height)
-					[
-						SNew(SOverlay) + SOverlay::Slot()[bPause ? SNullWidget::NullWidget : Scene.ToSharedRef()] + SOverlay::Slot()[Stage]
-					]
+					[Content]
 				]
 			]
 		]

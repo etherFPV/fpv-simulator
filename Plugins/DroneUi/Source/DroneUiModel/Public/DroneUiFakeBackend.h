@@ -22,6 +22,7 @@ public:
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
+	virtual bool HasVersus() const override { return bVersus; }
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }
 	virtual void Respawn() override 
@@ -33,6 +34,10 @@ public:
 	virtual void ResetWorldSettings() override { ++SettingsResets; }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
+	virtual TSharedPtr<IDroneUiExtensions> Extensions() override { return FakeExtensions; }
+	virtual const TArray<FDroneUiLesson>* Lessons() override { return bLessonsRead ? &FakeLessons : nullptr; }
+	virtual void StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs) override;
+	virtual TOptional<FDroneUiTryEnd> LastTry() const override { return FakeTry; }
 	virtual void KeepControls(bool bKeep, const FString& Device) override;
 	virtual void ChooseDevice(const FString& Device) override;
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
@@ -52,6 +57,14 @@ public:
 	virtual void RestoreWindow(const FDroneUiWindow& In) override { FakeWindow = In.IsChosen() ? In : FakeWindow; }
 	virtual void ApplyOptions(const FDroneUiOptions& In) override { FakeOptions = In; }
 
+	TArray<FDroneUiLesson> FakeLessons;
+	bool bLessonsRead = true;
+	/** Dernière leçon demandée. */
+	FString FlownLesson;
+	TOptional<FDroneUiTryEnd> FakeTry;
+	/** Chaque leçon demandée a déjà un essai manqué, avec son conseil. */
+	bool bTries = false;
+
 	/** Une radio jamais étalonnée. */
 	FDroneUiControls FakeControls;
 	bool bControlsKept = false;
@@ -67,6 +80,7 @@ public:
 	FDroneUiOptions FakeOptions;
 
 	TArray<EDroneUiEntry> FakeEntries;
+	TSharedPtr<IDroneUiExtensions> FakeExtensions;
 	EDroneUiDevice FakeDevice = EDroneUiDevice::Radio;
 	TOptional<FVector2D> FakeStick;
 	TArray<FDroneUiMap> FakeMaps;
@@ -91,6 +105,7 @@ public:
 	bool bSettingsKept = false;
 	int32 SettingsResets = 0;
 	bool bTimeTrial = true;
+	bool bVersus = false;
 	bool bPaused = false;
 	/** Vrai : le vol commence vraiment, et finit par EndFlight ou Crash. */
 	bool bFlies = false;

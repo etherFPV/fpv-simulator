@@ -8,8 +8,8 @@
 
 #define DRONEUI_TEST(Class, Name) IMPLEMENT_SIMPLE_AUTOMATION_TEST(Class, Name, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-/** Réglages et records de ce lancement sont dans le dossier du projet, pas ceux du joueur. */
-bool DroneUiIsIsolated();
+/** Réglages et records de ce lancement sont dans le dossier du projet, pas ceux du joueur. `Line` : ligne de commande. */
+bool DroneUiIsIsolated(const TCHAR* Line);
 
 inline FDroneUiTexts DroneUiLoadTexts(const TCHAR* Language)
 {

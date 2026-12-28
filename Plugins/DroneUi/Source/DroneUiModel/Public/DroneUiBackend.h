@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "DroneUiControls.h"
+#include "DroneUiLesson.h"
 #include "DroneUiOptions.h"
 #include "DroneUiTuner.h"
 
@@ -14,8 +15,9 @@ constexpr int32 DroneUiChoiceRows = (int32)EDroneUiRow::Go;
 enum class EDroneUiDevice : uint8 { None, Radio, Gamepad, AtFlight };
 /** État vérifié au dernier contrôle. Installed : présent, ses réglages ne sont vus qu'au départ d'un vol. */
 enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting, Installed, Missing };
-enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems };
-enum class EDroneUiMode : uint8 { TimeTrial, Free };
+enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems, Extensions };
+/** Versus : course contre l'ordinateur. */
+enum class EDroneUiMode : uint8 { TimeTrial, Free, Versus };
 /** Mêmes valeurs que `DS_DAMAGE_*`. */
 enum class EDroneUiDamage : uint8 { Off, Simplified, Realistic };
 enum class EDroneUiContent : uint8 { Available, Missing, Refused };
@@ -26,6 +28,8 @@ struct FDroneUiChoice
 	/** Vides tant que rien n'est choisi. */
 	FString Map, Drone, Weather;
 	EDroneUiMode Mode = EDroneUiMode::TimeTrial;
+	/** Course : 1 à 3 adversaires, tous de même niveau (les valeurs `DS_LEVEL_*`). */
+	int32 Rivals = 1, Level = 0;
 	EDroneUiDamage Damage = EDroneUiDamage::Off;
 	/** Vide : la Terre. */
 	FString World;
@@ -43,6 +47,8 @@ struct FDroneUiContent
 	EDroneUiContent State = EDroneUiContent::Available;
 	/** Pourquoi il ne sert pas. */
 	FString Problem;
+	/** Personne n'a vérifié son extension : à dire partout où il se choisit. */
+	bool bCommunity = false;
 
 	bool operator==(const FDroneUiContent&) const = default;
 };
@@ -129,7 +135,7 @@ struct FDroneUiRecord
 
 struct FDroneUiVerdict
 {
-	enum class EKind : uint8 { Ranked, Unranked, Free, Refused };
+	enum class EKind : uint8 { Ranked, Unranked, Free, Versus, Refused };
 	EKind Kind = EKind::Ranked;
 	/** Raison d'un refus, avec le geste qui le règle ; ou d'un vol non classé ; ou précision sur un vol classé. */
 	FDroneUiMessage Reason;
@@ -161,6 +167,8 @@ struct FDroneUiFlightEvent
 
 struct FDroneUiPrefs;
 
+class IDroneUiExtensions;
+
 /** Tout ce que l'interface demande au jeu. Aucun appel n'attend : une demande longue répond par `Poll`. */
 class IDroneUiBackend
 {
@@ -187,8 +195,17 @@ public:
 	virtual const TArray<FDroneUiWorld>& Worlds() const = 0;
 	/** Le contre-la-montre existe. */
 	virtual bool HasTimeTrial() const = 0;
+	/** La course contre l'ordinateur existe, avec le programme des adversaires. */
+	virtual bool HasVersus() const = 0;
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
+
+	/** Dans l'ordre du catalogue. Nul pendant la lecture : redemandé à chaque image. */
+	virtual const TArray<FDroneUiLesson>* Lessons() = 0;
+	/** Sur sa carte, avec son drone et sans dégâts. La suite se lit dans Poll, comme pour StartFlight. */
+	virtual void StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs) = 0;
+	/** Dernier essai fini de cette leçon ; vide pendant un essai. */
+	virtual TOptional<FDroneUiTryEnd> LastTry() const = 0;
 
 	/** Vrai : lire les appareils pour l'écran Commandes, à partir de celui du pilote. Faux : les rendre. */
 	virtual void KeepControls(bool bKeep, const FString& Device) = 0;
@@ -237,4 +254,7 @@ public:
 	/** À appeler à chaque image, de la demande à la fin du vol. */
 	virtual TOptional<FDroneUiFlightEvent> Poll() = 0;
 	virtual void Quit() = 0;
+
+	/** Extensions du joueur ; nul sans elles. */
+	virtual TSharedPtr<IDroneUiExtensions> Extensions() { return nullptr; }
 };

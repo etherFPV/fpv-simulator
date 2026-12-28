@@ -3,6 +3,7 @@
 
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
+#include "DroneLessons.h"
 #include "DronePilotOptions.h"
 #include "DroneSimTuner.h"
 
@@ -53,6 +54,8 @@ struct FDroneContent
 	bool bOwnSky = false;
 	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
 	TArray<FString> Looks;
+	/** Personne n'a vérifié son extension. */
+	bool bCommunity = false;
 	/** Drone : pourquoi il ne part pas de la Terre, par exemple s'il est fait pour un autre air, ou vide. */
 	FString EarthProblem;
 	/** Monde seulement. */
@@ -87,6 +90,8 @@ struct FDroneFlightView
 	FString Look;
 	/** Style manga ; sinon, réaliste. */
 	bool bManga = false;
+	/** Leçon : consignes et conseils en anglais ; sinon, en français. */
+	bool bEnglish = false;
 };
 
 /** Meilleur tour d'un pilotage. */
@@ -141,12 +146,22 @@ public:
 	virtual bool HasRivals() const { return false; }
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
+	/** Records et extensions du joueur. */
+	virtual FString GetPlayerFolder() const = 0;
+	/** Ce qu'une installation coupée a laissé et qui ne s'efface pas, ou vide. */
+	virtual const FString& GetLeftover() const = 0;
+	/** Relit les extensions du joueur. Faux tant qu'un vol ou une lecture se sert du catalogue : à redemander. */
+	virtual bool ReopenContents() = 0;
 
 	/** Réglages Betaflight d'un drone sur un monde, vide pour la Terre, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) = 0;
 
 	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;
+	/** Leçons et progression, lues de même. Une leçon se vole par `Fly` : son identifiant est le mode. */
+	virtual const TArray<FDroneLesson>* ReadLessons() = 0;
+	/** Dernier essai fini, jusqu'au décollage suivant ; sinon nul. */
+	virtual const FDroneLessonEnd* GetLessonEnd() const = 0;
 	/** Pour les vols suivants. */
 	virtual void SetOptions(const FDronePilotOptions& Options) = 0;
 	/** Lit la carte, construit le décor, puis lance le drone. Sans effet pendant un vol. */
