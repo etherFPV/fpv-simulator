@@ -4,6 +4,7 @@ use drone_bf_link::*;
 use rig::*;
 use std::fs;
 use std::net::UdpSocket;
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 const REQUIRED: Required = Required {
@@ -288,33 +289,31 @@ fn crash_dead_thread_and_busy_port() {
 #[test]
 #[ignore = "vrai Betaflight"]
 fn an_isolated_betaflight_never_shows_on_the_machine() {
-    let done = std::sync::atomic::AtomicBool::new(false);
-    std::thread::scope(|scope| {
-        let watch = scope.spawn(|| {
-            let mut looks = 0;
-            while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                assert_eq!(exposed_ports().unwrap(), []);
-                looks += 1;
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-            looks
-        });
-        let network = Network::own().unwrap();
-        let paths = paths("isole");
-        let mut rig = Rig::start_in(&network, &paths, 0.0);
-        rig.run(2.0, [0.0; 3]);
-        let s = rig.link.stats();
-        assert!(
-            s.motors_received as f64 >= 0.99 * s.fdm_sent as f64,
-            "{s:?}"
-        );
-        drop(rig);
-        let mut process = SitlProcess::launch_in(&network, &paths, &never).unwrap();
-        process.relaunch(&never).unwrap();
-        drop(process);
-        done.store(true, std::sync::atomic::Ordering::Relaxed);
-        assert!(watch.join().unwrap() > 1000);
+    // Finie aussi si cet essai s'arrête en chemin : `done` est alors libéré.
+    let (done, end) = std::sync::mpsc::channel::<()>();
+    let watch = std::thread::spawn(move || {
+        let mut looks = 0;
+        while end.recv_timeout(Duration::from_millis(2)) == Err(RecvTimeoutError::Timeout) {
+            assert_eq!(exposed_ports().unwrap(), []);
+            looks += 1;
+        }
+        looks
     });
+    let network = Network::own().unwrap();
+    let place = paths("isole");
+    let mut rig = Rig::start_in(&network, &place, 0.0);
+    rig.run(2.0, [0.0; 3]);
+    let s = rig.link.stats();
+    assert!(
+        s.motors_received as f64 >= 0.99 * s.fdm_sent as f64,
+        "{s:?}"
+    );
+    drop(rig);
+    let mut process = SitlProcess::launch_in(&network, &place, &never).unwrap();
+    process.relaunch(&never).unwrap();
+    drop(process);
+    drop(done);
+    assert!(watch.join().unwrap() > 1000);
 
     // Le même regard voit bien un Betaflight ordinaire.
     let shown = SitlProcess::launch(&paths("visible"), &never).unwrap();
@@ -323,6 +322,13 @@ fn an_isolated_betaflight_never_shows_on_the_machine() {
     let e = hidden.err().unwrap();
     assert!(matches!(e, LinkError::PortBusy { port: 9003, .. }), "{e}");
     drop(shown);
+
+    // En IPv6, dans une autre table.
+    let other = UdpSocket::bind("[::1]:9004").unwrap();
+    assert_eq!(exposed_ports().unwrap(), [9004]);
+    drop(other);
+    let _other = std::net::TcpListener::bind("[::1]:5761").unwrap();
+    assert_eq!(exposed_ports().unwrap(), [5761]);
 }
 
 /// Entrer dans un espace efface le lien avec le thread qui lance : il doit être remis.
