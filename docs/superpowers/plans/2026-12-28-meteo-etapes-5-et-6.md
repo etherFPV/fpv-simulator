@@ -116,6 +116,21 @@ Coût de calcul attendu : la conception donne 1,1 s pour 524 000 cases et une di
 
 **Limites à écrire dans la crate** : pas de tourbillon qui se détache, terrain traité comme plat, rafale non déformée par l'obstacle, vent trop fort au ras des toits, feuillage absent.
 
+### V1.6 Calcul sous 1 s, écart écrit avant d'essayer
+
+Mesuré, machine chargée : « Bando freestyle » 1,1 à 2,0 s, dont environ neuf dixièmes dans la conservation de l'air. Le modèle ne change plus : seul le travail inutile est retiré. Tout est comparé au calcul du commit 13363c3, pour 1 m/s à 10 m, sur les cartes « Bando freestyle », « Grand bando » et « Boucle du club ».
+
+| Contrôle | Écart permis |
+|---|---|
+| Vent lu tous les 3 m environ dans l'ancienne grille ; hors de la nouvelle, le vent libre compte | 0,01 pour 99,9 % des points, 0,05 au pire |
+| Chacune des 75 vitesses derrière le cube | 0,005 |
+| Air conservé | 1 %, inchangé |
+
+Un gain qui dépasse un de ces écarts est abandonné, sans toucher aux écarts. Les 25 vitesses gardées ne servent pas à choisir.
+
+- [ ] Essai 1 : même calcul, une case sur deux dans chaque rangée, divisions faites une fois.
+- [ ] Essai 2, seulement si l'essai 1 ne suffit pas : au-dessus du plus haut toit, 10 m d'air au lieu de sa hauteur.
+
 ## Lot V2 : dans la simulation
 
 - [ ] V2.1 `Weather::new` reçoit un `Option<Arc<WindMap>>`. Vent = `champ × vent à 10 m × (1 + rafale)`, puis turbulence du champ. Hors de la grille : formule actuelle, raccordée sur 4 m.
