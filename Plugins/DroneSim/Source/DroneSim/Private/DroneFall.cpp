@@ -28,13 +28,13 @@ static TAutoConsoleVariable<bool> CVarGround(TEXT("DroneSim.SolMouille"), true, 
 namespace
 {
 /** Limite du budget d'image. */
-constexpr int32 MaxStreaks = 4000;
+constexpr int32 MaxStreaks = 1000;
 /** Tout ce qui suit est supposé, sauf la vitesse des gouttes. Pluie et neige qui remplissent le compte, en mm/h. */
 constexpr double FullRain = 20, FullSnow = 1;
 /** Goutte de 2 mm ; flocon de 6 mm qui tombe à 1 m/s. */
 constexpr double DropMm = 2, FlakeMm = 6, FlakeMps = 1;
-/** Côté du cube rempli autour du regard, et distance sous laquelle un trait barrerait l'image, en cm. */
-constexpr double BoxCm = 1200, NearCm = 60;
+/** Côté du cube rempli autour du regard : plus loin, une goutte fait moins d'un pixel. Et distance sous laquelle un trait barrerait l'image, en cm. */
+constexpr double BoxCm = 600, NearCm = 60;
 /** Temps de pose de la caméra : il fait la longueur des traits. */
 constexpr double ExposureSeconds = 1.0 / 60;
 /** Temps pour mouiller, puis sécher l'objectif. */
@@ -206,6 +206,7 @@ void ADroneFall::Show(const DsWeather& Weather, float Haze, int32 Detail)
 	if (Water)
 	{
 		Water->SetScalarParameterValue(TEXT("Clarte"), 0.9f * Haze);
+		Water->SetScalarParameterValue(TEXT("Force"), 0.6f);
 		Streaks = NewObject<UInstancedStaticMeshComponent>(this, TEXT("Traits"));
 		Streaks->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
 		Streaks->SetMaterial(0, Water);
