@@ -87,7 +87,7 @@ Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôl
 - La pièce s'accroche à une couche de décor, jamais au terrain. `offset_m` part de l'origine de cette couche, hauteur comprise. `size_m` : longueur, épaisseur, hauteur.
 - `material` : `plaster` (par défaut), `concrete`, `brick`, `steel`, `net`, `lamp`. Toutes arrêtent le drone.
 - `net` laisse passer la lumière et le regard. Pour le vent et la pluie, c'est encore un toit plein.
-- `lamp` : 64 au plus par carte, sans compter les plafonniers des maisons. **Le jeu ne les traite pas encore comme prévu** : il les allume toutes, même le jour. Il n'en allumera que 8, les plus proches, et seulement la nuit.
+- `lamp` : 64 au plus posées dans le document, et 256 au plus par carte avec les plafonniers des maisons. Le générateur refuse au-delà, et la lecture d'un paquet aussi. Mesuré : 8 au plus dans les cartes livrées et sur 500 graines de la maison ; 135 dans la plus grande maison permise. **Le jeu ne les traite pas encore comme prévu** : il les allume toutes, même le jour. Il n'en allumera que 8, les plus proches, et seulement la nuit.
 
 ## Ajouter un modèle 3D
 
