@@ -185,14 +185,14 @@ FString UDroneSimSubsystem::GetSettingsFolder() const
 	return CalibrationFolder();
 }
 
-void UDroneSimSubsystem::Fly(const FString& Drone, const FString& Map, const FString& Weather, int32 Damage)
+void UDroneSimSubsystem::Fly(const FString& Drone, const FString& Map, const FString& Weather, const FString& Mode, int32 Damage)
 {
 	if (!Catalog || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
 	{
 		return;
 	}
 	Failure.Reset();
-	Wanted = { Drone, Map, Weather, Damage };
+	Wanted = { Drone, Map, Weather, Mode, Damage };
 	Step = EDroneFlightStep::Reading;
 	LastAdvance = LongestFreeze = 0;
 	Reading = Async(EAsyncExecution::Thread, [Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
@@ -304,6 +304,24 @@ FString UDroneSimSubsystem::GetStickHint() const
 		return FString();
 	}
 	const TCHAR* Exit = IsMenu() ? TEXT(" (menu : Options ou Échap)") : TEXT("");
+	if (bResuming)
+	{
+		switch (Radio.resume_block)
+		{
+		case DS_RESUME_THROTTLE:
+			return FString(TEXT("Remets les gaz au repère")) + Exit;
+		case DS_RESUME_ARM_SWITCH:
+			return FString(TEXT("Baisse l'interrupteur d'armement")) + Exit;
+		case DS_RESUME_STICKS:
+			return FString(TEXT("Remets les manches au centre")) + Exit;
+		default:
+			break;
+		}
+		if (Radio.resume_disarms)
+		{
+			return FString(TEXT("Relève l'interrupteur : baissé, il couperait les moteurs")) + Exit;
+		}
+	}
 	switch (Radio.owner_refusal)
 	{
 	case DS_REFUSAL_THROTTLE:
@@ -379,7 +397,9 @@ void UDroneSimSubsystem::StopFlight()
 	State = {};
 	Vehicle = {};
 	Radio = {};
-	bHasState = false;
+	bHasState = bHasGame = false;
+	Game = {};
+	Lap = {};
 	Gates = Crossings = Impacts = 0;
 	Source = DS_INPUT_NONE;
 	NextOwnerRequest = 0;
@@ -524,6 +544,29 @@ bool UDroneSimSubsystem::LoadWeather()
 	return true;
 }
 
+bool UDroneSimSubsystem::LoadMode()
+{
+	FString Id = Wanted.Mode;
+	if (!IsMenu())
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("DroneMode="), Id, /*bShouldStopOnSeparator=*/false);
+	}
+	if (Id.IsEmpty())
+	{
+		Id = FString(BasePrefix) + TEXT("vol-libre");
+	}
+	const int32 Code = DroneSim::Api()->load_mode(Session, Catalog, TCHAR_TO_UTF8(*Id));
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_MODE choix=%s"), *Id);
+	return Require(Code);
+}
+
+FString UDroneSimSubsystem::GetUnrankedText(uint32 Bits) const
+{
+	char Why[512] = {};
+	DroneSim::Api()->unranked_reasons(Bits, Why, sizeof(Why));
+	return UTF8_TO_TCHAR(Why);
+}
+
 TArray<FVector> UDroneSimSubsystem::SampleWind(TConstArrayView<FVector> Points) const
 {
 	TArray<double> Numbers;
@@ -560,6 +603,7 @@ void UDroneSimSubsystem::Launch()
 	const bool bStarted = Require(Api->set_input_source(Session, 0, First))
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
+		&& LoadMode()
 		&& Require(Api->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
 	{
@@ -594,7 +638,16 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		if (Event.data[1] > 0)
 		{
 			++Gates;
-			Say(FString::Printf(TEXT("Portique %llu"), Event.object + 1), 1.5);
+			const FString Passed = FString::Printf(TEXT("Portique %llu"), Event.object + 1);
+			if (bHasGame && Game.kind == DS_MODE_RACE)
+			{
+				// En course, l'écran montre déjà le suivant.
+				UE_LOG(LogDroneSim, Display, TEXT("%s"), *Passed);
+			}
+			else
+			{
+				Say(Passed, 1.5);
+			}
 		}
 		break;
 	case DS_EVENT_IMPACT:
@@ -606,10 +659,29 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 			Event.object, Map && Map->IsCable(Event.object), Event.data[6], At[0], At[1], At[2], DroneSim::DistanceToSurface(*GetWorld(), DroneSim::ToUnreal(At)));
 		break;
 	}
+	case DS_EVENT_GAME:
+		HandleGame(Event);
+		break;
 	case DS_EVENT_DAMAGE:
 		// `piece` : DS_PART_* plus le rang du rotor.
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEGAT piece=%llu pale=%.0f avant=%.2f apres=%.2f energie=%.2f"),
 			Event.object, Event.data[7], Event.data[0], Event.data[1], Event.data[2]);
+		break;
+	default:
+		break;
+	}
+}
+
+void UDroneSimSubsystem::HandleGame(const DsEvent& Event)
+{
+	switch (Event.object)
+	{
+	case DS_GAME_LAP:
+		// Quatre secondes, sans prendre les manches.
+		Lap = { uint32(Event.data[0]), uint64(FMath::RoundToDouble(1e9 * Event.data[1])), uint32(Event.data[2]), FPlatformTime::Seconds() + 4 };
+		break;
+	case DS_GAME_RESPAWN:
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_REAPPARITION"));
 		break;
 	default:
 		break;
@@ -652,6 +724,7 @@ void UDroneSimSubsystem::Update()
 		Source = Next;
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
+	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
 	const TArray<FVector> Here = bHasState ? SampleWind({ DroneSim::ToUnreal(State.position_m) }) : TArray<FVector>();
 	Wind = Here.Num() ? Here[0] : FVector::ZeroVector;
 
@@ -668,7 +741,9 @@ void UDroneSimSubsystem::Update()
 		bResuming = false;
 	}
 	const double Now = FPlatformTime::Seconds();
-	if (Radio.connected && Radio.owner != Owner && !Radio.owner_pending && Now > NextOwnerRequest)
+	// Le noyau ne contrôle que les gaz : manches penchées ou moteurs qui se couperaient, attendre aussi.
+	const bool bBlocked = bResuming && IsPaused() && (Radio.resume_block != DS_RESUME_NONE || Radio.resume_disarms);
+	if (Radio.connected && !bBlocked && Radio.owner != Owner && !Radio.owner_pending && Now > NextOwnerRequest)
 	{
 		Api->set_input_owner(Session, Owner);
 		NextOwnerRequest = Now + 0.25;
@@ -699,7 +774,7 @@ void UDroneSimSubsystem::ResetDrone()
 	if (Session)
 	{
 		bStickLost = false;
-		Check(DroneSim::Api()->reset(Session, 0));
+		Check(DroneSim::Api()->game_command(Session, DS_COMMAND_RESTART));
 	}
 }
 

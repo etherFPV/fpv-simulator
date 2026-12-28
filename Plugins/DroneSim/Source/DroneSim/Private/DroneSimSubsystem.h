@@ -18,6 +18,18 @@ FString BaseFolder();
 TArray<FDroneContent> ReadContents(const DsCatalog& Catalog);
 }
 
+/** Dernier tour fini, à montrer quelques secondes. */
+struct FDroneLap
+{
+	/** 0 : aucun. */
+	uint32 Number = 0;
+	/** Temps porté par l'événement. */
+	uint64 Ns = 0;
+	uint32 Unranked = 0;
+	double ShownUntil = 0;
+	bool bLogged = false;
+};
+
 /** Propriétaire du catalogue et de la session de vol, du lancement de la partie à sa fermeture. */
 UCLASS()
 class UDroneSimSubsystem : public UGameInstanceSubsystem, public IDroneSimFlight
@@ -33,7 +45,7 @@ public:
 	virtual const FString& GetCatalogError() const override { return CatalogError; }
 	virtual bool HasBetaflight() const override;
 	virtual FString GetSettingsFolder() const override;
-	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, int32 Damage) override;
+	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, const FString& Mode, int32 Damage) override;
 	virtual void Leave() override;
 	virtual EDroneFlightStep Advance() override;
 	virtual const FString& GetFailure() const override { return Failure; }
@@ -69,6 +81,11 @@ public:
 
 	bool IsFlying() const { return Session && bHasState; }
 	const DsSeatState& GetState() const { return State; }
+	/** Règles et chronomètre, au même instant que GetState. Nul avant le vol. */
+	const DsGameState* GetGame() const { return bHasGame ? &Game : nullptr; }
+	FDroneLap& GetLap() { return Lap; }
+	/** Pourquoi un temps n'est pas classé, d'après `DS_UNRANKED_*`. */
+	FString GetUnrankedText(uint32 Bits) const;
 	/** Drone choisi, connu dès le lancement du vol ; diamètre nul avant. */
 	const DsVehicle& GetVehicle() const { return Vehicle; }
 	/** Météo de ce vol : choisie dans les menus, ou option -DroneMeteo. Vide : aucune. */
@@ -119,6 +136,8 @@ private:
 	void Launch();
 	/** Vrai aussi sans météo. */
 	bool LoadWeather();
+	bool LoadMode();
+	void HandleGame(const DsEvent& Event);
 	void HandleEvent(const DsEvent& Event);
 	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
 	bool Check(int32 Code);
@@ -143,6 +162,9 @@ private:
 	FString Model;
 	DsRadioState Radio = {};
 	bool bHasState = false;
+	DsGameState Game = {};
+	bool bHasGame = false;
+	FDroneLap Lap;
 	int32 Gates = 0;
 	int32 Crossings = 0;
 	int32 Impacts = 0;
@@ -167,7 +189,7 @@ private:
 	EDroneFlightStep Step = EDroneFlightStep::Idle;
 	struct FWanted
 	{
-		FString Drone, Map, Weather;
+		FString Drone, Map, Weather, Mode;
 		int32 Damage = 2;
 		FDroneReadMap Read;
 	} Wanted;
