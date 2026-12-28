@@ -24,7 +24,7 @@ impl Pursuit {
     /// `cruise` : vitesse du drone de tête sur celle du tracé.
     pub fn new(cruise: f64, reaction_s: f64) -> Self {
         Self {
-            cruise: cruise.clamp(SLOWEST, 1.0),
+            cruise: cruise.clamp(SLOWEST, FASTEST),
             reaction_s,
             seen: VecDeque::new(),
         }

@@ -51,7 +51,7 @@ Une pose, sans physique : fonction pure du temps de jeu écoulé depuis son dép
 - [x] **Attitude** : le haut suit accélération plus gravité, le nez suit le tracé, moyenne sur 0,1 s.
 - [x] **Départ** : immobile 10 m devant ; après un décollage ou une reprise, il part quand le joueur a avancé de 2 m le long du tracé, ou 10 s après le décollage [supposé] ; les 90 s partent avec lui.
 
-Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standard, 1 ; expert : la plus grande vitesse du tracé, 25 m/s au plus (14 au départ, voir lot V), expert, 0.
+Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standard, 1 ; expert : 110 % de la plus grande vitesse du tracé, 25 m/s au plus (14 au départ, voir lot V), expert, 0.
 
 | Essai | Seuil | Échoue si |
 |---|---|---|
@@ -131,6 +131,10 @@ Cause : à 14 m/s, le tour de l'expert prend le temps prévu par le tracé en fo
 **Défaut trouvé à la relecture** : en expert, les cinq mêmes graines gagnaient sur les deux cartes, et partir plus de 0,9 s en retard perdait toujours. Le résultat mesurait surtout le retard au départ, pas la poursuite.
 
 **Changement 2, départ, écrit avant de revoler** : le drone de tête part à la ligne, 2 m après la place de départ, ou après 10 s (lot T). Le retard du joueur ne coûte donc plus rien. Le pilote d'essai peut aussi dépasser de 10 % la vitesse du tracé pour se rattraper [supposé], la même valeur aux trois niveaux : à 100 %, il ne pouvait que perdre du terrain sur l'expert. Critères inchangés : facile, 18 victoires sur 20 au moins ; expert, moins souvent gagné que le facile, et au moins une fois sur chaque carte. Chaque partie est aussi rejouée depuis son journal : mêmes événements, aux mêmes pas, même résultat.
+
+**Mesuré avec le changement 2** : expert gagné 20 fois sur 20 au bando, écart de 11,6 m au pire neuf fois sur dix. Critère **manqué** : toute la difficulté venait bien du retard au départ. Série de la forêt arrêtée, le critère étant déjà manqué.
+
+**Changement 3, vitesse, écrit avant de revoler** : en expert, le drone de tête peut dépasser de 10 % la plus grande vitesse du tracé, 25 m/s au plus : 16,5 m/s au bando, 15,4 m/s en forêt. C'est la pointe du pilote d'essai : ce qu'il perd dans un virage trop large, il ne le regagne pas en ligne droite. Les virages restent à 70 % de la limite de 5 g. Facile et normal inchangés, mêmes critères.
 
 **La difficulté pour une personne n'est pas établie.** Ces victoires sont celles d'un pilote automatique aux fautes supposées : elles classent les niveaux entre eux, rien de plus. Seules les parties du lot F le diront.
 

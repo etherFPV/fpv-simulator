@@ -54,7 +54,9 @@ pub fn prepare(
     // Une petite carte est prévue moins vite qu'une grande : le même niveau s'y adapte.
     let planned = trace.points.iter().map(|p| p.speed_mps);
     let level = ChaseLevel {
-        speed_mps: level.speed_mps.min(planned.fold(0.0, f64::max)),
+        speed_mps: level
+            .speed_mps
+            .min(level.map_share * planned.fold(0.0, f64::max)),
         ..level
     };
     let dots = |l: &[TracePoint]| l.iter().map(dot).collect::<Vec<_>>();
@@ -313,12 +315,13 @@ pub(crate) mod tests {
 
     /// Le tracé d'essai est prévu à 10 m/s.
     #[test]
-    fn the_lead_never_outruns_the_plan_of_the_map() {
+    fn the_map_limits_the_lead() {
         let (trace, course) = round();
-        for (name, speed) in [("facile", 8.0), ("normal", 10.0), ("expert", 10.0)] {
+        for (name, speed) in [("facile", 8.0), ("normal", 10.0), ("expert", 11.0)] {
             let level = ChaseLevel::named(name).unwrap();
             let chase = prepare(level, &trace, &course, &World::flat(0.0)).unwrap();
-            assert_eq!(chase.level().speed_mps, speed, "{name}");
+            let got = chase.level().speed_mps;
+            assert!((got - speed).abs() < 1e-9, "{name} : {got}");
         }
     }
 
