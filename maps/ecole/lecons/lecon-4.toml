@@ -1,5 +1,10 @@
 # Leçon 4 : tenir son altitude, en mode Acro.
-# Hauteurs depuis le départ. Aucun seuil n'a été essayé avec des débutants : tous sont supposés.
+# Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
+# Aucun seuil n'a été essayé avec des débutants : tous sont supposés.
+# Hauteur permise : 1,5 m d'écart en partant, puis 1 m. C'est exigeant, d'après le calcul : 10 % de
+# poussée en plus ne font qu'environ 1,3 % de la course des gaz, et pencher à 25° sans ajouter de gaz
+# fait perdre 1 m en 1,5 s (2 s dans le simulateur, où le drone remonte ensuite avec la vitesse).
+# À revoir avec de vrais débutants, jamais pour faire passer un essai.
 schema = 1
 id = "lecon-4"
 kind = "lesson"
@@ -19,21 +24,49 @@ time_limit_s = 90.0          # supposé
 needed = 3
 last = 5
 
+[[zone]]                    # supposé ; de 50 à 134 m devant, à toute hauteur
+id = "moitie"
+shape = "box"
+center_m = [0.0, 92.0, 0.0]
+half_m = [15.0, 42.0, 50.0]
+
+[[zone]]                    # supposé ; de 100 à 134 m devant : tourner en rond n'y mène pas
+id = "arrivee"
+shape = "box"
+center_m = [0.0, 117.0, 0.0]
+half_m = [15.0, 17.0, 50.0]
+
 [[step]]
 text = { fr = "Monte à 3 m et restes-y une seconde.", en = "Climb to 3 m and stay there for one second." }
 success = [{ measure = "height_m", min = 2.5, max = 3.5, for_s = 1.0 }]   # supposé
 
 [[step]]
-text = { fr = "Avance de 100 m, entre 2 et 4 m de haut.", en = "Fly 100 m, between 2 and 4 m high." }
-success = [{ measure = "path_m", min = 100.0 }]   # supposé
+text = { fr = "Avance de 50 m et reviens à 3 m de haut.", en = "Fly 50 m forward and come back to 3 m high." }
+success = [{ measure = "inside", target = "moitie" }]   # supposé
+fail = [{ measure = "height_m", max = 1.5 }, { measure = "height_m", min = 4.5 }]   # supposé
+
+[[step]]
+text = { fr = "Va jusqu'à 100 m, entre 2 et 4 m de haut.", en = "Go on to 100 m, between 2 and 4 m high." }
+success = [{ measure = "inside", target = "arrivee" }]   # supposé
 fail = [{ measure = "height_m", max = 2.0 }, { measure = "height_m", min = 4.0 }]   # supposé
 
+# `step` : au décollage, le drone est toujours passé sous ces hauteurs.
 [[advice]]
-step = 2                    # avant, le drone est toujours passé sous 2 m : il décolle
-when = { measure = "height_m", max = 2.0 }   # supposé
+step = 2
+when = { measure = "height_m", max = 1.5 }   # supposé
 text = { fr = "Ajoute un peu de gaz en t'inclinant.", en = "Add a little throttle as you lean." }
 
 [[advice]]
 step = 2
+when = { measure = "height_m", min = 4.5 }   # supposé
+text = { fr = "Baisse un peu les gaz dès que tu montes.", en = "Lower the throttle a little as soon as you climb." }
+
+[[advice]]
+step = 3
+when = { measure = "height_m", max = 2.0 }   # supposé
+text = { fr = "Ajoute un peu de gaz en t'inclinant.", en = "Add a little throttle as you lean." }
+
+[[advice]]
+step = 3
 when = { measure = "height_m", min = 4.0 }   # supposé
 text = { fr = "Baisse un peu les gaz dès que tu montes.", en = "Lower the throttle a little as soon as you climb." }

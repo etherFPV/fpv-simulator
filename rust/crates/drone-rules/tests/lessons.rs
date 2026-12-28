@@ -160,23 +160,37 @@ fn climb(f: &mut Flying) {
     f.stay(1_000, up(3.0));
 }
 
+const MORE: &str = "Ajoute un peu de gaz en t'inclinant.";
+const LESS: &str = "Baisse un peu les gaz dès que tu montes.";
+
 #[test]
 fn lesson_4_hold_the_height() {
-    let more = "Ajoute un peu de gaz en t'inclinant.";
-    let less = "Baisse un peu les gaz dès que tu montes.";
-    // Hauteur perdue ou gagnée en 100 m, autour de 3 m.
-    for (change, outcome, advice) in [
-        (0.0, Outcome::Success, None),
-        (-0.9, Outcome::Success, None),
-        (0.9, Outcome::Success, None),
-        (-1.2, Outcome::Failed, Some(more)),
-        (1.2, Outcome::Failed, Some(less)),
+    // Écart avec 3 m pendant les 50 premiers mètres, puis ensuite.
+    for (first, then, outcome, advice) in [
+        (0.0, 0.0, Outcome::Success, None),
+        (-1.4, -0.95, Outcome::Success, None),
+        (1.4, 0.95, Outcome::Success, None),
+        (-1.6, 0.0, Outcome::Failed, Some(MORE)),
+        (1.6, 0.0, Outcome::Failed, Some(LESS)),
+        (0.0, -1.1, Outcome::Failed, Some(MORE)),
+        (0.0, 1.1, Outcome::Failed, Some(LESS)),
     ] {
         let mut f = begin(4);
         climb(&mut f);
-        along(&mut f, 101.0, |y| 3.0 + change * y / 100.0);
-        assert_eq!(end(&f, 4), (outcome, advice.map(Into::into)), "{change}");
+        // L'écart se corrige entre 40 et 49 m.
+        let height = |y: f64| {
+            let share = ((y - 40.0) / 9.0).clamp(0.0, 1.0);
+            3.0 + first * (y / 5.0).min(1.0) * (1.0 - share) + then * share
+        };
+        along(&mut f, 101.0, height);
+        let advice = advice.map(Into::into);
+        assert_eq!(end(&f, 4), (outcome, advice), "{first} {then}");
     }
+    // Encore trop bas à mi-parcours : dit aussitôt, jamais une attente muette.
+    let mut f = begin(4);
+    climb(&mut f);
+    along(&mut f, 51.0, |_| 1.7);
+    assert_eq!(end(&f, 4), (Outcome::Failed, Some(MORE.into())));
     // Un choc à bonne hauteur : le décollage n'est pas pris pour une descente.
     let mut f = begin(4);
     climb(&mut f);
@@ -184,6 +198,19 @@ fn lesson_4_hold_the_height() {
     f.impulse = 10.0;
     f.fly([up(3.0) + DVec3::Y * 50.0]);
     assert_eq!(end(&f, 4), (Outcome::Crash, None));
+}
+
+/// Tourner en rond fait du chemin, mais n'avance pas.
+#[test]
+fn lesson_4_circling_is_not_arriving() {
+    let mut f = begin(4);
+    climb(&mut f);
+    let circle = |k: u32| {
+        let turn = 0.001 * f64::from(k);
+        up(3.0) + 10.0 * dvec3(turn.sin(), 1.0 - turn.cos(), 0.0)
+    };
+    f.fly((0..86_000).map(circle));
+    assert_eq!(end(&f, 4), (Outcome::TimeUp, None));
 }
 
 /// Passe les cinq portiques, le dernier à cet écart de son centre, à droite et en haut.
@@ -213,21 +240,115 @@ fn lesson_5_through_the_gates() {
         through(&mut f, right, 0.0);
         assert_eq!(end(&f, 5), (outcome, advice.map(Into::into)), "{right}");
     }
+    // Trop bas, trop haut : dit au troisième essai, à la place du conseil général.
+    for (above, habit) in [(-1.2, TOO_LOW), (1.2, TOO_HIGH)] {
+        let mut f = begin(5);
+        assert_eq!(three_times(&mut f, above), [beyond, beyond, habit]);
+        // Puis raté sur le côté : l'habitude n'est plus la faute de cet essai.
+        through(&mut f, 2.5, 0.0);
+        assert_eq!(last_words(&f, 5), beyond);
+    }
+}
+
+const TOO_LOW: &str = "Tu passes trop bas : monte un peu avant le portique.";
+const TOO_HIGH: &str = "Tu passes trop haut : descends un peu avant le portique.";
+
+/// Trois essais ratés à cette hauteur, et ce qui est dit de chacun.
+fn three_times(f: &mut Flying, above: f64) -> [String; 3] {
+    std::array::from_fn(|_| {
+        through(f, 0.0, above);
+        let told = last_words(f, 5);
+        f.respawn();
+        f.take_off();
+        told
+    })
+}
+
+/// Ce que l'élève lit après le dernier essai.
+fn last_words(f: &Flying, number: usize) -> String {
+    let lesson = Lesson::from_toml(LESSONS[number - 1], "etherfpv.base").unwrap();
+    let (_, outcome, advice) = *f.ends().last().unwrap();
+    lesson.explain(outcome, advice).unwrap().fr
+}
+
+/// Le temps fini, avec ou sans portique passé : pas le même conseil.
+#[test]
+fn lesson_5_out_of_time() {
     // Contournés de très loin : aucun n'est même vu comme manqué.
     let mut f = begin(5);
     f.fly((0..90_000).map(|k| gate_center(0) + dvec3(20.0, 0.001 * f64::from(k), 0.0)));
-    let light = "Le temps est fini : traverse le portique allumé, ne le contourne pas.";
-    assert_eq!(end(&f, 5), (Outcome::TimeUp, Some(light.into())));
-    // Trop bas : dit au troisième essai, à la place du conseil général.
+    let none = "Le temps est fini : va vers le portique entouré et traverse-le.";
+    assert_eq!(end(&f, 5), (Outcome::TimeUp, Some(none.into())));
     let mut f = begin(5);
-    let mut told = vec![];
-    for _ in 0..3 {
-        through(&mut f, 0.0, -1.2);
-        told.push(f.ends().last().unwrap().2);
-        f.respawn();
-        f.take_off();
+    for k in 0..4 {
+        let step = |j: i32| gate_center(k) + DVec3::Y * 0.01 * (f64::from(j) + 0.5);
+        f.fly((-100..100).map(step));
     }
-    assert_eq!(told, [Some(2), Some(2), Some(1)]);
+    f.stay(90_000, gate_center(3) + DVec3::Y * 2.0);
+    let some = "Le temps est fini : va plus vite d'un portique au suivant.";
+    assert_eq!(end(&f, 5), (Outcome::TimeUp, Some(some.into())));
+}
+
+/// Une cause hors pilotage passe avant tout conseil, même si une faute a été vue.
+#[test]
+fn causes_other_than_flying_come_first() {
+    // Moteurs coupés à 3 m : la chute n'est pas un manque de gaz.
+    let mut f = begin(4);
+    climb(&mut f);
+    f.pilot.armed = false;
+    f.fly((0..2_000).map(|k| up(3.0 - 0.001 * f64::from(k))));
+    assert_eq!(
+        last_words(&f, 4),
+        "Les moteurs sont coupés : arme et recommence."
+    );
+    // Ni la fin de cette chute.
+    let mut f = begin(5);
+    f.pilot.armed = false;
+    f.impulse = 10.0;
+    f.fly([HOME]);
+    assert_eq!(
+        last_words(&f, 5),
+        "Les moteurs sont coupés : arme et recommence."
+    );
+
+    type Act = fn(&mut Flying);
+    let causes: [(&str, Act); 3] = [
+        ("Le mode de vol a changé", |f| {
+            f.pilot.assisted ^= true;
+            f.stay(1, HOME);
+        }),
+        ("Retour au départ", |f| {
+            f.respawn();
+        }),
+        ("La météo ou les dégâts", |f| {
+            f.game.conditions(Reasons::WEATHER);
+        }),
+    ];
+    for (words, act) in causes {
+        // Leçon 2 : gaz agités pendant 4 s.
+        let mut f = begin(2);
+        for k in 0..4_000u32 {
+            f.sticks[2] = if k / 150 % 2 == 0 { -0.3 } else { 0.1 };
+            f.stay(1, HOME);
+        }
+        act(&mut f);
+        f.stay(1, HOME);
+        assert!(
+            last_words(&f, 2).starts_with(words),
+            "{}",
+            last_words(&f, 2)
+        );
+        // Leçon 5 : trois passages trop bas, puis cette cause.
+        let mut f = begin(5);
+        three_times(&mut f, -1.2);
+        act(&mut f);
+        f.stay(1, HOME);
+        assert!(
+            last_words(&f, 5).starts_with(words),
+            "{}",
+            last_words(&f, 5)
+        );
+    }
 }
 
 /// Un élève n'échoue jamais sans explication : toutes les leçons, toutes les fins.

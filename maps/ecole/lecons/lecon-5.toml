@@ -24,17 +24,28 @@ text = { fr = "Passe les cinq portiques, par le milieu.", en = "Fly through the 
 success = [{ measure = "gates_passed", min = 5 }]   # supposé
 fail = [{ measure = "gate_margin_m", max = 0.2 }]   # supposé ; négative pour un portique manqué
 
-# Vrai seulement si tout le temps a passé : aucun portique manqué n'a arrêté l'essai avant.
+# Vrais seulement si tout le temps a passé : aucun portique manqué n'a arrêté l'essai avant.
+[[advice]]
+when = { measure = "gates_passed", max = 0, for_s = 90.0 }
+text = { fr = "Le temps est fini : va vers le portique entouré et traverse-le.", en = "Time is up: go to the outlined gate and fly through it." }
+
 [[advice]]
 when = { measure = "gates_passed", max = 4, for_s = 90.0 }
-text = { fr = "Le temps est fini : traverse le portique allumé, ne le contourne pas.", en = "Time is up: fly through the lit gate, not around it." }
+text = { fr = "Le temps est fini : va plus vite d'un portique au suivant.", en = "Time is up: go faster from one gate to the next." }
 
-# Puis la faute qui revient : le premier conseil vrai est le seul donné.
+# Puis la faute qui revient : le premier conseil vrai est le seul donné. À 1,1 m du centre d'une
+# ouverture de 3 m, il reste 0,4 m, moins le rayon du drone : la marge manque.
 [[advice]]
-when = { measure = "gate_offset_up_m", max = -1.0 }   # supposé ; ouverture de 3 m
+when = { measure = "gate_offset_up_m", max = -1.1 }   # supposé
 count = 3
 last = 5
 text = { fr = "Tu passes trop bas : monte un peu avant le portique.", en = "You fly too low: climb a little before the gate." }
+
+[[advice]]
+when = { measure = "gate_offset_up_m", min = 1.1 }   # supposé
+count = 3
+last = 5
+text = { fr = "Tu passes trop haut : descends un peu avant le portique.", en = "You fly too high: come down a little before the gate." }
 
 [[advice]]
 when = { measure = "gate_margin_m", max = 0.2 }   # supposé

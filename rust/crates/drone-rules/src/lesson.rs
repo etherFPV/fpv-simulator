@@ -257,7 +257,8 @@ pub struct LessonStep {
     pub fail: Vec<Condition>,
 }
 
-/// Donné après un échec si `when` a été vraie dans au moins `count` des `last` derniers essais.
+/// Donné après un échec si `when` a été vraie dans cet essai, et dans au moins `count` des `last`
+/// derniers.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Advice {

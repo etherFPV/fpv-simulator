@@ -74,10 +74,11 @@ fn straight(start: DVec3) -> Vec<TracePoint> {
     (0..=(2.0 * LENGTH) as u32).map(point).collect()
 }
 
-/// S'incline de 25° environ, gaz du stationnaire : ce qui manque pour tenir la hauteur.
+/// S'incline de 35° environ, gaz du stationnaire. À 24°, il ne perd que 1,46 m, puis remonte avec la
+/// vitesse : la leçon le permet, de peu.
 fn lean_without_throttle(f: &mut Flight) {
     let throttle = f.steady.throttle;
-    let rate = 100.0 / f.rates.requested(1, 1.0);
+    let rate = 145.0 / f.rates.requested(1, 1.0);
     let pitch = f.rates.stick(1, rate);
     f.orders.set(Order::Acro {
         sticks: [0.0, pitch, 0.0],
@@ -88,7 +89,7 @@ fn lean_without_throttle(f: &mut Flight) {
         sticks: [0.0; 3],
         throttle,
     });
-    let floor = f.start.z + 1.5;
+    let floor = f.start.z + 1.0;
     f.wait(8.0, |s| s.poses[7].position.z < floor);
 }
 
@@ -155,7 +156,7 @@ fn tries(lesson: &str) -> Option<Vec<Try>> {
             Try {
                 // À côté des portiques de 4 m : un mètre dehors.
                 fly: |f| until(f, Order::FollowAside(DVec3::X * 3.0), PAST_GATES_M),
-                end: (Outcome::Failed, Some(2)),
+                end: (Outcome::Failed, Some(4)),
             },
         ],
         _ => return None,

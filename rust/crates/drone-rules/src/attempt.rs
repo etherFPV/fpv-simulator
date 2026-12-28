@@ -253,18 +253,21 @@ impl Class {
         let done = count(&mut stage.success) == stage.success.len();
         let landing = stage.landing;
         let last = index + 1 == self.stages.len();
-        if f.crashed {
-            self.end(Outcome::Crash);
-        } else if changed {
+        let cut = !f.armed && !landing;
+        // Moteurs coupés : la chute qui suit n'est pas une faute de pilotage.
+        let fallen = f.crashed || f.left_map || failed || late;
+        if changed {
             self.end(Outcome::ModeChanged);
+        } else if cut && (off || fallen) {
+            self.end(Outcome::Disarmed);
+        } else if f.crashed {
+            self.end(Outcome::Crash);
         } else if f.left_map {
             self.end(Outcome::LeftMap);
         } else if failed {
             self.end(Outcome::Failed);
         } else if done && last {
             self.end(Outcome::Success);
-        } else if off && !landing {
-            self.end(Outcome::Disarmed);
         } else if late {
             self.end(Outcome::TimeUp);
         } else if done {
@@ -309,16 +312,23 @@ impl Class {
         });
     }
 
+    /// Une seule raison est donnée, la plus sûre d'abord :
+    /// 1. une cause hors pilotage (moteurs coupés, mode de vol, réapparition, conditions) ;
+    /// 2. sinon une faute vue dans cet essai, dans l'ordre du fichier ; une habitude (`count` de
+    ///    plus d'un essai) ne parle que si sa faute est encore dans cet essai ;
+    /// 3. sinon le fait seul (voir [`Lesson::explain`]).
     fn end(&mut self, outcome: Outcome) {
         self.state = State::Done;
         self.tries = self.tries.saturating_add(1);
         let (mut advice, mut seen, mut of) = (None, 0, 0);
-        // Moteurs coupés : la raison est connue, aucun conseil de pilotage ne la remplace.
-        let advised = !matches!(outcome, Outcome::Success | Outcome::Disarmed);
+        let advised = matches!(
+            outcome,
+            Outcome::Crash | Outcome::TimeUp | Outcome::Failed | Outcome::LeftMap
+        );
         for (k, (t, a)) in self.tips.iter_mut().zip(&self.lesson.advice).enumerate() {
             t.past = t.past << 1 | u32::from(t.seen);
             let times = (t.past & ((1 << a.last) - 1)).count_ones() as u8;
-            if advised && advice.is_none() && times >= a.count {
+            if advised && advice.is_none() && t.seen && times >= a.count {
                 (advice, seen) = (Some(k as u32), times);
                 of = self.tries.min(a.last.into()) as u8;
             }

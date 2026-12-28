@@ -398,7 +398,8 @@ fn advice_order_and_count() {
         assert_eq!(miss(&mut f, true, false), end(None, 0, 0));
     }
     assert_eq!(miss(&mut f, true, false), end(Some(0), 4, 4));
-    assert_eq!(miss(&mut f, false, false), end(Some(0), 4, 5));
+    assert_eq!(miss(&mut f, true, false), end(Some(0), 5, 5));
+    // Une habitude absente de cet essai n'explique pas cet échec.
     assert_eq!(miss(&mut f, false, false), end(None, 0, 0));
 }
 
