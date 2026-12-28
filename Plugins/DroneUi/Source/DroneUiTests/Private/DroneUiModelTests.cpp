@@ -916,6 +916,7 @@ bool FDroneUiWorldsTest::RunTest(const FString&)
 		Race.Choice.Drone = Martian;
 		Race.Choice.Mode = EDroneUiMode::Versus;
 		FDroneUiModel Far(Fake, DroneUiLoadTexts(TEXT("fr")), Race);
+		Far.Do(Accept, EDroneUiInput::Keyboard);
 		TestTrue(TEXT("adversaires sur Mars : refusés, et dit"), Far.Verdict().Detail.Contains(TEXT("que sur Terre")));
 		Fake->bVersus = false;
 	}

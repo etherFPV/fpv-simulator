@@ -427,7 +427,7 @@ bool FDroneUiGameWorldsTest::RunTest(const FString&)
 	S.Press({ EKeys::Up, EKeys::Up });
 	S.Pick(TEXT("etherfpv.base/titan"), World);
 	S.Photo(TEXT("monde-titan"));
-	S.Press({ EKeys::Up, EKeys::Enter });
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Flight(TEXT("vol sur Titan"), 100);
 	S.Photo(TEXT("vol-titan"));
 	S.Leave();
