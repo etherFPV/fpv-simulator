@@ -104,7 +104,7 @@ Créer `drone-headless/essais/{titan,lune}.toml` ; essais dans `weather/tests/pl
 Le vent moyen et les rafales du scénario, hors turbulence, sont **refusés** au-dessus de `wind_max_mps`, avec un message, au chargement : `Planet::check_wind`, dans `weather/src/planet.rs`, appelé par `drone-headless/src/main.rs`. Dans l'API C, le choix de la météo ne connaît encore aucun monde : l'appel attend `load_world`, au lot jeu (tâche 6). Refuser plutôt que réduire en secret. La Terre n'a pas de borne nouvelle.
 - [x] `titan_refuses_a_stronger_wind` : `titan-vent` accepté, rafale de 0,1 m/s de plus refusée. Casse : vent moyen seul comparé.
 - [x] `moon_accepts_only_calm`. Casse : borne ignorée.
-- [x] `mars_accepts_every_weather`. Casse : borne de Mars à 3 m/s.
+- [x] `mars_accepts_every_weather` : la plus forte du catalogue a 13 m/s de rafale. Casse : borne de Mars à 3 m/s.
 - [x] Appel au chargement dans `main.rs`, essayé avec `venteux` sur Titan ; sur Terre, aucun appel.
 
 Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-calc -p drone-runtime -p drone-headless"`.
@@ -188,15 +188,15 @@ Après la tâche 6 de Mars. Titan et Lune entrent au catalogue (`extensions/ethe
 - [ ] Essai Unreal sur les deux mondes. **Relecture 3.**
 
 ### Phrases montrées avant d'entrer dans un monde
-À écrire telles quelles dans le jeu (tâche 6), avec l'étiquette « calculé, non calé ». Un changement de valeur change la phrase.
+À l'écran, d'abord une ligne courte, « Calculé, non calé » ; la phrase entière s'ouvre avec « En savoir plus ». Textes à écrire tels quels dans le jeu (tâche 6). Un changement de valeur change la phrase.
 
-> **Mars.** Réaliste : la gravité et l'air, publiés par la NASA. Supposé : presque tout le drone de 5 kg, inventé pour ce monde ; seules ses hélices suivent un essai publié. Il réagit et freine lentement. Vent : 25 m/s au plus, rafales comprises ; ce drone n'a été essayé, dans le simulateur, que jusqu'à 14 m/s. D'après nos calculs, les drones terrestres n'y décollent pas.
+> **Mars.** Réaliste : la gravité et l'air, publiés par la NASA. Supposé : presque tout le drone de 5 kg, inventé pour ce monde ; seules ses hélices suivent un essai publié. Il réagit et freine lentement. Vent : 14 m/s au plus, rafales comprises, la force essayée dans le simulateur ; sur la vraie Mars, il peut souffler plus fort. D'après nos calculs, les drones terrestres n'y décollent pas.
 
 > **Titan.** Réaliste : la gravité et l'air, publiés par l'équipe de la mission Dragonfly. Supposé : la façon dont ce drone terrestre vole dans un air 4,4 fois plus dense, et une batterie gardée au chaud par −179 °C. Vent : 3 m/s au plus, rafales comprises ; il y pousse fort. Sans le préréglage proposé, le drone monte même gaz en bas, batterie pleine.
 
 > **Lune.** Réaliste : la gravité, publiée par la NASA, et l'absence d'air. Aucune hélice ne peut y pousser : le drone tombe, puis reste au sol. Aucun vent. C'est une démonstration, pas un terrain de vol.
 
-Pour Mars, le nombre de 14 m/s vient de `mars-vent.toml` (13,8 m/s à 10 m de haut).
+Pour Mars, 14 m/s vient de `mars-vent.toml` (13,8 m/s à 10 m de haut) et borne aussi la météo : `wind_max_mps` de `mars.toml`.
 
 ## Fin de l'étape
 Tâches 1 à 5 faites, chaque critère rapporté ; Terre au bit près ; valeurs étiquetées ; contrôle complet et GitHub réussis. Le monde personnalisé et le relief réel restent hors de ce plan.

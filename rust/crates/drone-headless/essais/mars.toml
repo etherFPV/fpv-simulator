@@ -11,7 +11,9 @@ pressure_pa = 716.0
 gas_constant = 188.9
 temperature_k = 223.15
 sound_speed_mps = 233.1
-wind_max_mps = 25.0          # borne de notre champ de vent, supposé
+# Ce que le drone de 5 kg a tenu dans le simulateur (13,8 m/s, mars-vent.toml), arrondi ; rafales comprises.
+# Mars souffle plus fort : 25 m/s et plus. Au-delà de 14, rien n'est essayé, donc rien n'est proposé.
+wind_max_mps = 14.0
 sky = "mars"
 sources = [
   "https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html",

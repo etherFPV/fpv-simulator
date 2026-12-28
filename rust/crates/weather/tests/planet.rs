@@ -48,7 +48,7 @@ fn trapped_planets_are_refused() {
         ("temperature_k = 223.15", ""),
         ("sound_speed_mps = 233.1", "sound_speed_mps = 0.0"),
         ("sound_speed_mps = 233.1", ""),
-        ("wind_max_mps = 25.0", "wind_max_mps = 26.0"),
+        ("wind_max_mps = 14.0", "wind_max_mps = 26.0"),
         ("sky = \"mars\"", "sky = \"a/b\""),
         ("sources = [", "sources = []\nautres = ["),
     ] {
