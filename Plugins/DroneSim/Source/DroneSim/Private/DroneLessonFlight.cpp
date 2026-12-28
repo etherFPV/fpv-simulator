@@ -77,6 +77,22 @@ TStaticArray<FVector2D, 2> DroneSim::StickPlaces(const uint16 (&Channels)[16])
 	return Out;
 }
 
+void FDroneLessonTrace::Add(bool bInFlying, const FVector& Place)
+{
+	/** Un point tous les 25 cm, sur 1 km au plus [supposé]. */
+	constexpr double Gap = 25;
+	constexpr int32 Max = 4000;
+	if (bInFlying && !bFlying)
+	{
+		Points.Reset();
+	}
+	bFlying = bInFlying;
+	if (bFlying && Points.Num() < Max && (Points.IsEmpty() || FVector::Dist(Points.Last(), Place) >= Gap))
+	{
+		Points.Add(Place);
+	}
+}
+
 void FDroneLessonFlight::Handle(DsSession* Session, const DsEvent& Event)
 {
 	if (Event.kind == DS_EVENT_GAME && Event.object == DS_GAME_LESSON_STEP)
@@ -106,11 +122,12 @@ void FDroneLessonFlight::Handle(DsSession* Session, const DsEvent& Event)
 	}
 }
 
-void FDroneLessonFlight::Update(DsSession* Session, const DsGameState& Game, bool bAngle)
+void FDroneLessonFlight::Update(DsSession* Session, const DsGameState& Game, const DsSeatState& State)
 {
 	bFlying = Game.lesson_step != MAX_uint32;
 	bWrongFlight = Game.wrong_flight != 0;
-	bAngleNow = bAngle;
+	bAngleNow = State.angle_mode != 0;
+	Trace.Add(bFlying, DroneSim::ToUnreal(State.position_m));
 	Steps = Game.lesson_steps;
 	if (Read == Game.lesson_step)
 	{
@@ -120,13 +137,15 @@ void FDroneLessonFlight::Update(DsSession* Session, const DsGameState& Game, boo
 	if (DroneSim::Api()->get_game_text(Session, DS_TEXT_STEP, &Text) == DS_OK && DroneSim::Api()->get_lesson_zone(Session, &Zone) == DS_OK)
 	{
 		Read = Game.lesson_step;
-		Step = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.fr));
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LECON etape=%d consigne=%s"), int32(Game.lesson_step), *Step);
+		StepFr = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.fr));
+		StepEn = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.en));
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LECON etape=%d consigne=%s"), int32(Game.lesson_step), *StepFr);
 	}
 }
 
-TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused) const
+TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused, bool bEnglish) const
 {
+	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	/** Tient dans l'image à la taille des consignes [supposé]. */
 	constexpr int32 Max = 56;
 	constexpr float Top = 0.17f, Space = 0.045f;
@@ -142,35 +161,42 @@ TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused) const
 	{
 		if (End->bSuccess)
 		{
-			Say(TEXT("Essai réussi"), FColor::Green, 1);
+			Say(Said(TEXT("Essai réussi"), TEXT("Try passed")), FColor::Green, 1);
 		}
 		else
 		{
-			Say(End->AdviceFr, FColor::Yellow, 1);
+			Say(Said(*End->AdviceFr, *End->AdviceEn), FColor::Yellow, 1);
 			if (End->bAdvice && End->Of > 1)
 			{
-				Say(FString::Printf(TEXT("Vu dans %d de tes %d derniers essais"), End->Seen, End->Of), FColor::White);
+				Say(bEnglish ? FString::Printf(TEXT("Seen in %d of your last %d tries"), End->Seen, End->Of)
+							 : FString::Printf(TEXT("Vu dans %d de tes %d derniers essais"), End->Seen, End->Of),
+					FColor::White);
 			}
 		}
 		if (End->Saved)
 		{
-			Say(End->Saved->bDone ? FString(TEXT("Leçon terminée")) : FString::Printf(TEXT("Réussites : %d sur les %d derniers essais"), End->Saved->Successes, End->Saved->Seen), FColor::White);
+			Say(End->Saved->bDone ? FString(Said(TEXT("Leçon terminée"), TEXT("Lesson finished")))
+					: bEnglish	  ? FString::Printf(TEXT("Successes: %d in the last %d tries"), End->Saved->Successes, End->Saved->Seen)
+								  : FString::Printf(TEXT("Réussites : %d sur les %d derniers essais"), End->Saved->Successes, End->Saved->Seen),
+				FColor::White);
 		}
 		// Les manches restent au drone : le choix par défaut est le geste habituel.
-		Say(TEXT("Recommencer : baisse puis relève l'interrupteur d'armement"), FColor::White);
+		Say(Said(TEXT("Recommencer : baisse puis relève l'interrupteur d'armement"), TEXT("Try again: lower the arming switch, then raise it")), FColor::White);
 	}
 	else
 	{
-		Say(FString::Printf(TEXT("Étape %u/%u : %s"), bFlying ? Read.Get(0) + 1 : 1, Steps, *Step), FColor::White, 1);
+		const uint32 Rank = bFlying ? Read.Get(0) + 1 : 1;
+		Say(bEnglish ? FString::Printf(TEXT("Step %u/%u: %s"), Rank, Steps, *StepEn) : FString::Printf(TEXT("Étape %u/%u : %s"), Rank, Steps, *StepFr), FColor::White, 1);
 	}
 	// Rien ne partira avant : toujours dit.
 	if (!Refused.IsEmpty())
 	{
-		Say(TEXT("Essai impossible : ") + Refused, FColor::Yellow);
+		// Le simulateur ne donne la raison qu'en français.
+		Say(bEnglish ? FString(TEXT("Try impossible: weather or settings not as required")) : TEXT("Essai impossible : ") + Refused, FColor::Yellow);
 	}
 	else if (bWrongFlight)
 	{
-		Say(bAngleNow ? TEXT("Place ton interrupteur sur Acro") : TEXT("Place ton interrupteur sur Angle"), FColor::Yellow);
+		Say(bAngleNow ? Said(TEXT("Place ton interrupteur sur Acro"), TEXT("Set your switch to Acro")) : Said(TEXT("Place ton interrupteur sur Angle"), TEXT("Set your switch to Angle")), FColor::Yellow);
 	}
 	return Out;
 }
@@ -182,16 +208,25 @@ ADroneLessonZone::ADroneLessonZone()
 	Lines->SetCastShadow(false);
 }
 
-void ADroneLessonZone::Follow(const DsLessonZone& Zone, const FVector& Eye, double CmPerPixel)
+void ADroneLessonZone::Follow(const FDroneLessonFlight& Lesson, const FVector& Eye, double CmPerPixel)
 {
 	Lines->Flush();
-	const TArray<FVector> Ends = DroneSim::ZoneLines(Zone);
 	TArray<FBatchedLine> Drawn;
+	auto Draw = [&](const FVector& From, const FVector& To, const FLinearColor& Color)
+	{
+		// Durée nulle : reste jusqu'à l'image suivante.
+		Drawn.Emplace(From, To, Color, 0.f, 2 * DroneSim::GhostLineWidth(FMath::PointDistToSegment(Eye, From, To), CmPerPixel), SDPG_World);
+	};
+	// Même couleur que le prochain portique.
+	const TArray<FVector> Ends = DroneSim::ZoneLines(Lesson.GetZone());
 	for (int32 i = 0; i < Ends.Num(); i += 2)
 	{
-		// Même couleur que le prochain portique. Durée nulle : reste jusqu'à l'image suivante.
-		const float Width = 2 * DroneSim::GhostLineWidth(FMath::PointDistToSegment(Eye, Ends[i], Ends[i + 1]), CmPerPixel);
-		Drawn.Emplace(Ends[i], Ends[i + 1], FLinearColor(0, 0.9f, 1), 0.f, Width, SDPG_World);
+		Draw(Ends[i], Ends[i + 1], FLinearColor(0, 0.9f, 1));
+	}
+	const TConstArrayView<FVector> Trace = Lesson.GetTrace();
+	for (int32 i = 1; i < Trace.Num(); ++i)
+	{
+		Draw(Trace[i - 1], Trace[i], FLinearColor(1, 0.6f, 0));
 	}
 	Lines->DrawLines(Drawn);
 }
@@ -204,7 +239,7 @@ void ADroneOsd::DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game)
 		return;
 	}
 	const FString Refused = Game.lesson_refused ? Sim.GetUnrankedText(Game.lesson_refused) : FString();
-	for (const FDroneLessonLine& Line : Sim.GetLesson().Lines(Refused))
+	for (const FDroneLessonLine& Line : Sim.GetLesson().Lines(Refused, Sim.GetFlightView().bEnglish))
 	{
 		Write(Line.Text, 0.5f, Line.Y, Line.Color, Line.Size);
 	}

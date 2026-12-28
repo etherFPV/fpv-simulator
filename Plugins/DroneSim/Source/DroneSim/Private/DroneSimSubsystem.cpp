@@ -975,7 +975,7 @@ void UDroneSimSubsystem::Update()
 	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
 	if (IsLesson())
 	{
-		Lesson.Update(Session, Game, State.angle_mode != 0);
+		Lesson.Update(Session, Game, State);
 	}
 	const TArray<FVector> Here = bHasState ? SampleWind({ DroneSim::ToUnreal(State.position_m) }) : TArray<FVector>();
 	Wind = Here.Num() ? Here[0] : FVector::ZeroVector;

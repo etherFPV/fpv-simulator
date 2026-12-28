@@ -61,6 +61,8 @@ struct FDroneFlightView
 	FString Look;
 	/** Style manga ; sinon, réaliste. */
 	bool bManga = false;
+	/** Leçon : consignes et conseils en anglais ; sinon, en français. */
+	bool bEnglish = false;
 };
 
 /** Meilleur tour d'un pilotage. */

@@ -668,7 +668,11 @@ struct FFakeFlight : IDroneSimFlight
 {
 	TArray<FDroneContent> Contents;
 	FString None, FlownMode;
+	FDroneFlightChoice FlownChoice;
 	FDroneFlightView Flown;
+	TArray<FDroneLesson> Lessons;
+	virtual const TArray<FDroneLesson>* ReadLessons() override { return &Lessons; }
+	virtual const FDroneLessonEnd* GetLessonEnd() const override { return nullptr; }
 	/** Ce qui a été demandé en dernier, et la réponse ; vide : encore en lecture. */
 	FDroneFlightChoice Asked;
 	int32 Asks = 0;
@@ -699,6 +703,7 @@ struct FFakeFlight : IDroneSimFlight
 	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override
 	{
 		FlownMode = Choice.Mode;
+		FlownChoice = Choice;
 		Flown = View;
 	}
 	FDronePilotOptions Options;
@@ -718,6 +723,36 @@ struct FFakeFlight : IDroneSimFlight
 	virtual bool IsStickLost() const override { return false; }
 	virtual void Respawn() override {}
 };
+}
+
+DRONEUI_TEST(FDroneUiLessonLinkTest, "DroneUi.LeconsLiaison")
+
+/** La vraie liaison : sur la carte et avec le drone de la leçon, sans dégâts, dans la langue du jeu. */
+bool FDroneUiLessonLinkTest::RunTest(const FString&)
+{
+	FFakeFlight Flight;
+	FDroneLesson& One = Flight.Lessons.AddDefaulted_GetRef();
+	One.Id = TEXT("etherfpv.base/lecon-1");
+	One.Map = TEXT("etherfpv.base/terrain-ecole");
+	One.Drone = TEXT("etherfpv.base/5inch-6s");
+	One.Weather = TEXT("etherfpv.base/calme");
+	One.Note = TEXT("abîmée");
+	FDroneUiSimBackend Real(Flight);
+	const TArray<FDroneUiLesson>* Found = Real.Lessons();
+	if (!TestTrue(TEXT("lue, note comprise"), Found && Found->Num() == 1 && (*Found)[0].Note == One.Note))
+	{
+		return false;
+	}
+	for (const bool bEnglish : { true, false })
+	{
+		FDroneUiPrefs Prefs;
+		Prefs.Language = bEnglish ? TEXT("en") : TEXT("fr");
+		Real.StartLesson((*Found)[0], Prefs);
+		TestEqual(TEXT("langue du jeu"), Flight.Flown.bEnglish, bEnglish);
+	}
+	TestTrue(TEXT("choix de la leçon"), Flight.FlownChoice == FDroneFlightChoice{ One.Drone, One.Map, One.Weather, One.Id, 0 });
+	TestFalse(TEXT("sans fantôme"), Flight.Flown.Ghost.IsSet());
+	return true;
 }
 
 DRONEUI_TEST(FDroneUiModesTest, "DroneUi.Modes")

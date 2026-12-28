@@ -194,7 +194,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 			{
 				LessonZone = GetWorld()->SpawnActor<ADroneLessonZone>();
 			}
-			LessonZone->Follow(Sim->GetLesson().GetZone(), Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
+			LessonZone->Follow(Sim->GetLesson(), Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 		}
 	}
 }

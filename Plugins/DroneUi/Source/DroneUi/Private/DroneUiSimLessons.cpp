@@ -43,7 +43,7 @@ void FDroneUiSimBackend::StartLesson(const FDroneUiLesson& Lesson, const FDroneU
 {
 	Sim.SetOptions(ForFlight(Prefs));
 	// Sans dégâts : les règles refusent sinon tout essai. Ni fantôme, ni ambiance au choix.
-	Sim.Fly({ Lesson.Drone, Lesson.Map, Lesson.Weather, Lesson.Id, 0 }, { {}, {}, Prefs.bManga });
+	Sim.Fly({ Lesson.Drone, Lesson.Map, Lesson.Weather, Lesson.Id, 0 }, { {}, {}, Prefs.bManga, Prefs.Language == TEXT("en") });
 }
 
 TOptional<FDroneUiTryEnd> FDroneUiSimBackend::LastTry() const
