@@ -240,7 +240,8 @@ bool FDroneUiExtensionsHomeTest::RunTest(const FString&)
 	const TSharedRef<FFakeExtensions> Game = MakeShared<FFakeExtensions>();
 	Game->Found = { Offer(TEXT("1.0.0")) };
 	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
-	Fake->FakeEntries = { EDroneUiEntry::Extensions, EDroneUiEntry::Fly };
+	Fake->FakeEntries = { EDroneUiEntry::Extensions, EDroneUiEntry::Lessons, EDroneUiEntry::Fly };
+	Fake->bLessonsRead = true;
 	Fake->FakeMaps[0].bCommunity = true;
 	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
 	M.LoadTexts = [](const FString& Language) { return DroneUiLoadTexts(*Language); };
@@ -264,7 +265,12 @@ bool FDroneUiExtensionsHomeTest::RunTest(const FString&)
 	M.Do(Back, Keys);
 	TestTrue(TEXT("page quittée"), !M.Extensions() && M.Screen() == EDroneUiScreen::Home);
 	Game->After = { Friend(TEXT("1.0.0")) };
-	// Les fichiers changent encore : aucun vol ne part.
+	// Les fichiers changent encore : ni leçon, ni vol ne part.
+	M.Do(Down, Keys);
+	M.Do(Accept, Keys);
+	M.Do(Accept, Keys);
+	TestTrue(TEXT("leçon refusée, et dit pourquoi"), M.Screen() == EDroneUiScreen::Lessons && Fake->Flights == 0 && M.Subtitle().Contains(TEXT("Attends la fin")));
+	M.Do(Back, Keys);
 	M.Do(Down, Keys);
 	M.Do(Accept, Keys);
 	for (int32 i = 0; i < DroneUiChoiceRows; ++i)

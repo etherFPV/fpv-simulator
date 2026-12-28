@@ -305,7 +305,7 @@ bool UDroneSimSubsystem::ReopenContents()
 	{
 		return true;
 	}
-	const bool bReads = (ReadingRecords.IsValid() && !ReadingRecords.IsReady()) || (Closing.IsValid() && !Closing.IsReady());
+	const bool bReads = (ReadingRecords.IsValid() && !ReadingRecords.IsReady()) || (Closing.IsValid() && !Closing.IsReady()) || (LessonReader && LessonReader->IsReading());
 	if (bReads || Session || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
 	{
 		return false;
@@ -313,6 +313,7 @@ bool UDroneSimSubsystem::ReopenContents()
 	// Une réponse lue dans l'ancien catalogue ne vaut plus rien.
 	ReadingRecords.Reset();
 	RecordsFor.Reset();
+	LessonReader = MakeUnique<FDroneLessonReader>();
 	OpenCatalog();
 	return true;
 }

@@ -167,6 +167,12 @@ void FDroneUiLessonsModel::Do(EDroneUiAction Action)
 	}
 }
 
+void FDroneUiLessonsModel::Notify(const FDroneUiMessage& Message)
+{
+	++Changes;
+	Notice = Message;
+}
+
 void FDroneUiLessonsModel::Hover(int32 Row)
 {
 	if (Row != Chosen && Row >= 0 && Row < RowCount())

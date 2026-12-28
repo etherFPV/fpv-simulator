@@ -744,9 +744,27 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 	{
 		S.Steps.Add({ Part, nullptr, [Page, Part = FString(Part)] { return Page() && !Page()->IsBusy() && Page()->Subtitle().Contains(Part); }, Seconds });
 	};
+	// Par son nom : l'accueil gagne des lignes.
+	auto AtHome = [&](const TCHAR* Label)
+	{
+		S.Steps.Add({ FString(TEXT("accueil, ")) + Label, nullptr, [Ui = S.Ui, Label = FString(Label)]
+			{
+				const FDroneUiModel& M = *(*Ui)->GetModel();
+				const int32 At = M.Rows().IndexOfByPredicate([&](const FDroneUiModel::FRow& Row) { return Row.Label == Label; });
+				if (M.Screen() != EDroneUiScreen::Home || M.Extensions() || At == INDEX_NONE || M.Selected() == At)
+				{
+					return M.Screen() == EDroneUiScreen::Home && !M.Extensions() && At != INDEX_NONE;
+				}
+				const FKey Which = M.Selected() < At ? EKeys::Down : EKeys::Up;
+				Key(Which, true);
+				Key(Which, false);
+				return false;
+			} });
+	};
 	auto OpenPage = [&]
 	{
-		S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+		AtHome(TEXT("Extensions"));
+		S.Press({ EKeys::Enter });
 		S.Steps.Add({ TEXT("page lue"), nullptr, [Page] { return Page() && !Page()->IsBusy(); }, 10 });
 	};
 	const int32 Weather = (int32)EDroneUiRow::Weather;
@@ -799,7 +817,9 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 	S.Press({ EKeys::Down, EKeys::Enter });
 	Says(TEXT("1.1.0 est installée"));
 
-	S.Press({ EKeys::Escape, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Enter });
+	S.Press({ EKeys::Escape });
+	AtHome(TEXT("Voler"));
+	S.Press({ EKeys::Enter });
 	AtWeather();
 	S.Steps.Add({ TEXT("sa météo se choisit, « communauté »"), nullptr, [Ui = S.Ui, Weather]
 		{
@@ -839,7 +859,9 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 	S.Press({ EKeys::Down, EKeys::Enter });
 	Says(TEXT("est retirée. Tes records sont gardés"));
 	S.Photo(TEXT("extensions-retiree"));
-	S.Press({ EKeys::Escape, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Enter });
+	S.Press({ EKeys::Escape });
+	AtHome(TEXT("Voler"));
+	S.Press({ EKeys::Enter });
 	S.Check(TEXT("sa météo a quitté le jeu, sans être remplacée"), [Weather](const FDroneUiModel& M) { return M.Choice().Weather == TEXT("ami.meteo/doux") && !M.Rows()[Weather].Value.Contains(TEXT("communauté")); });
 	S.Photo(TEXT("extensions-meteo-partie"));
 	// La phrase dit vrai : le record d'avant est toujours là, au temps près.

@@ -23,6 +23,8 @@ public:
 
 	void Do(EDroneUiAction Action);
 	void Hover(int32 Row);
+	/** Message montré à la place du but, jusqu'au geste suivant. */
+	void Notify(const FDroneUiMessage& Message);
 	/** À chaque image. */
 	void Tick();
 

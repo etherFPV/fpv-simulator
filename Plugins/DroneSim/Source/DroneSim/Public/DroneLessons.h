@@ -60,6 +60,8 @@ public:
 	const TArray<FDroneLesson>* Get(const DsCatalog& Catalog, const FString& Folder, const FString& Profile);
 	/** À la fin d'un vol, quand il a fini d'écrire. */
 	void Forget() { bFresh = false; }
+	/** Le catalogue sert encore. */
+	bool IsReading() const { return Reading.IsValid() && !Reading.IsReady(); }
 
 private:
 	TFuture<TArray<FDroneLesson>> Reading;

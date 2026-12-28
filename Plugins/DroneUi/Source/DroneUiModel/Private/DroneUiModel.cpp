@@ -433,7 +433,15 @@ void FDroneUiModel::Do(EDroneUiAction Action, EDroneUiInput From)
 	bLeaveDraft &= Action == EDroneUiAction::Back;
 	if (School)
 	{
-		School->Do(Action);
+		// Une leçon part aussi en vol : jamais pendant que des fichiers changent.
+		if (Action == EDroneUiAction::Accept && School->Screen() == EDroneUiLessonScreen::List && Page && Page->IsChanging())
+		{
+			School->Notify({ TEXT("refus.extensions"), {} });
+		}
+		else
+		{
+			School->Do(Action);
+		}
 		SyncSchool();
 		Refresh();
 		return;
