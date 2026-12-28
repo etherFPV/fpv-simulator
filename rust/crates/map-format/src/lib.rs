@@ -211,6 +211,11 @@ impl Package {
         if !placed.iter().eq(objects.keys()) {
             return Err(PackageError::bad(OBJECTS, "ne correspond pas au décor"));
         }
+        // Le jeu ne lit que le rang d'une matière : un autre numéro cacherait ce qu'il affichera.
+        if (0..).zip(&scene.materials).any(|(rank, m)| m.id != rank) {
+            let reason = "une matière ne porte pas le numéro de son rang";
+            return Err(PackageError::bad(DSCOL, reason));
+        }
         few_lamps(&scene)?;
         let validation: Validation = parse(&files, VALIDATION)?;
         let honest = match (&validation.status, &validation.report) {
@@ -251,13 +256,9 @@ impl Package {
 /// Le jeu crée une lumière par lampe : une carte livrée ne doit pas en apporter des milliers.
 /// Aucune exception par le nom d'un objet : une carte hostile choisit ses noms.
 fn few_lamps(scene: &Scene) -> Result<(), PackageError> {
-    let lamp = |rank: &u32| {
-        let found = scene.materials.get(*rank as usize);
-        found.is_some_and(|m| m.id == LAMP)
-    };
     let meshes = scene.meshes.iter();
     let lit: Vec<_> = meshes
-        .map(|m| m.triangle_materials.iter().any(lamp))
+        .map(|m| m.triangle_materials.contains(&LAMP))
         .collect();
     let count = scene
         .instances
