@@ -13,6 +13,7 @@ use drone_params::{DroneParams, Table};
 use drone_rules::{
     ChaseSetup, Device, Events, GameEvent, GameView, Lesson, LessonEvent, Mode, Pilot, Tick, Zone,
 };
+use dscol::Scene;
 use glam::DVec3;
 use serde_json::{Value, json};
 use std::fmt;
@@ -23,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::thread::{JoinHandle, sleep};
 use std::time::Duration;
-use weather::{Scenario, Setup, Weather};
+use weather::{CELL_M, Scenario, Setup, Weather, WindMap};
 
 /// Version 2 : dégâts du drone. Le point de reprise y avait d'abord 256 mots.
 const MAGIC: &[u8; 8] = b"DSVOL\0\0\x02";
@@ -161,28 +162,38 @@ fn read_environment(bytes: &[u8]) -> Option<(Environment, DVec3)> {
 fn weather_json(w: Option<&Weather>) -> Vec<u8> {
     let v = w.map(|w| {
         let s = w.setup();
-        json!({
+        let mut v = json!({
             "seed": s.seed.to_string(),
             "shelter": s.shelter,
             "ground_z_m": s.ground_z_m,
             "scenario": s.scenario.to_toml(),
-        })
+        });
+        if w.has_map() {
+            // Le décor est déjà désigné par l'en-tête : le rejeu refait le champ.
+            v["obstacles"] = true.into();
+        }
+        v
     });
     Value::from(v).to_string().into_bytes()
 }
 
-fn read_weather(bytes: &[u8]) -> Option<Option<Arc<Weather>>> {
+/// Météo, et si son vent suit les obstacles de la carte.
+fn read_weather(bytes: &[u8]) -> Option<Option<(Weather, bool)>> {
     let v: Value = serde_json::from_slice(bytes).ok()?;
     if v.is_null() {
         return Some(None);
     }
+    let obstacles = match &v["obstacles"] {
+        Value::Null => false,
+        known => known.as_bool()?,
+    };
     let setup = Setup {
         scenario: Scenario::from_toml(v["scenario"].as_str()?).ok()?,
         seed: v["seed"].as_str()?.parse().ok()?,
         shelter: v["shelter"].as_f64()?,
         ground_z_m: v["ground_z_m"].as_f64()?,
     };
-    Some(Some(Arc::new(Weather::new(setup).ok()?)))
+    Some(Some((Weather::new(setup).ok()?, obstacles)))
 }
 
 fn game_json(g: &GameStart) -> Vec<u8> {
@@ -547,6 +558,8 @@ pub enum ReplayError {
     BadHeader,
     /// Ce vol a eu lieu dans un autre décor.
     OtherWorld,
+    /// Le vent suivait les obstacles : il faut le décor, voir [`Replay::with_scene`].
+    NoScene,
     /// La physique a changé depuis l'enregistrement.
     Diverged {
         step: u64,
@@ -565,6 +578,10 @@ impl fmt::Display for ReplayError {
             ),
             Self::BadHeader => write!(f, "Journal de vol illisible par cette version"),
             Self::OtherWorld => write!(f, "Ce vol a été enregistré dans un autre décor"),
+            Self::NoScene => write!(
+                f,
+                "Le vent de ce vol suivait les obstacles de la carte : il faut son décor pour le rejouer"
+            ),
             Self::Diverged { step, recorded_by } => {
                 write!(f, "Le vol rejoué s'écarte de l'original au pas {step} : ")?;
                 match recorded_by {
@@ -581,6 +598,7 @@ impl std::error::Error for ReplayError {}
 /// Rejoue un journal. Les octets sont ceux du fichier entier.
 pub struct Replay<'a> {
     sim: Sim,
+    scene: Option<&'a Scene>,
     /// Version du jeu qui a enregistré le vol, si c'est une autre.
     recorded_by: Option<String>,
     blocks: &'a [u8],
@@ -617,6 +635,7 @@ impl<'a> Replay<'a> {
         }
         Ok(Self {
             sim: Sim::new(config),
+            scene: None,
             recorded_by,
             blocks,
             ticks: &[],
@@ -629,6 +648,12 @@ impl<'a> Replay<'a> {
             unsure: 0,
             events: vec![],
         })
+    }
+
+    /// Décor d'où vient `world`, pour refaire le vent autour de ses obstacles.
+    pub fn with_scene(mut self, scene: &'a Scene) -> Self {
+        self.scene = Some(scene);
+        self
     }
 
     pub fn sim(&mut self) -> &mut Sim {
@@ -708,7 +733,7 @@ impl<'a> Replay<'a> {
             }
             if self.ticks[0] == WEATHER {
                 // Une météo illisible n'est pas la fin du vol : le dire.
-                self.weather().ok_or(ReplayError::OtherVersion)?;
+                self.weather()?;
                 continue;
             }
             if self.ticks[0] == GAME {
@@ -760,11 +785,23 @@ impl<'a> Replay<'a> {
         Ok(())
     }
 
-    fn weather(&mut self) -> Option<()> {
+    fn weather(&mut self) -> Result<(), ReplayError> {
         self.ticks = &self.ticks[1..];
-        let w = read_weather(self.text()?)?;
-        self.apply(SimCommand::Weather(w));
-        Some(())
+        let read = self.text().and_then(read_weather);
+        let w = match read.ok_or(ReplayError::OtherVersion)? {
+            None => None,
+            Some((w, false)) => Some(w),
+            Some((w, true)) => {
+                let scene = self.scene.ok_or(ReplayError::NoScene)?;
+                let s = w.setup();
+                let map = WindMap::new(scene, &s.scenario, s.ground_z_m, CELL_M);
+                // Ce décor ne donne plus de champ : le calcul a changé depuis.
+                let map = map.ok().flatten().ok_or(ReplayError::OtherVersion)?;
+                Some(w.with_map(Arc::new(map)))
+            }
+        };
+        self.apply(SimCommand::Weather(w.map(Arc::new)));
+        Ok(())
     }
 
     fn game(&mut self) -> Option<()> {

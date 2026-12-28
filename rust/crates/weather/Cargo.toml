@@ -10,7 +10,11 @@ publish.workspace = true
 
 [dependencies]
 content-id.workspace = true
+dscol.workspace = true
 glam.workspace = true
 rand_chacha.workspace = true
 serde.workspace = true
 toml.workspace = true
+
+[dev-dependencies]
+map-core.workspace = true

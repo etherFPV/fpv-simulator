@@ -35,6 +35,7 @@ fn full() -> Conditions {
             scenario_blake3: "rafales".into(),
             seed: 1,
             shelter: 0.5,
+            obstacles: false,
         }),
         damage: "simplified".into(),
         damage_hash: Some("solidité".into()),
@@ -94,13 +95,14 @@ fn each_condition_separates() {
             scenario_blake3: "rafales".into(),
             seed: 1,
             shelter: 0.0,
+            obstacles: false,
         })
     }
     fn hurt(c: &mut Conditions, level: &str, hash: &str) {
         c.damage = level.into();
         c.damage_hash = Some(hash.into());
     }
-    let changes: [fn(&mut Conditions); 15] = [
+    let changes: [fn(&mut Conditions); 16] = [
         |_| {},
         |c| c.map_hash += "2",
         |c| c.rules_blake3 += "2",
@@ -112,6 +114,7 @@ fn each_condition_separates() {
         |c| windy(c).seed = 1,
         |c| windy(c).seed = 2,
         |c| windy(c).shelter = 0.5,
+        |c| windy(c).obstacles = true,
         |c| windy(c).scenario_blake3 = "brise".into(),
         |c| hurt(c, "simplified", "a"),
         |c| hurt(c, "simplified", "b"),
@@ -125,6 +128,11 @@ fn each_condition_separates() {
     for (i, key) in keys.iter().enumerate() {
         assert!(!keys[..i].contains(key), "changement {i} sans effet");
     }
+
+    // Un record d'avant garde sa clé : le champ ajouté ne s'écrit que s'il sert.
+    let mut c = conditions();
+    windy(&mut c);
+    assert!(!serde_json::to_string(&c).unwrap().contains("obstacles"));
 
     // -0,0 et 0,0 : le même abri.
     let sheltered = |shelter| {
@@ -203,6 +211,7 @@ fn only_honest_times_are_kept() {
             scenario_blake3: "rafales".into(),
             seed: 1,
             shelter,
+            obstacles: false,
         });
         let c = Conditions {
             weather,

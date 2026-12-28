@@ -324,6 +324,7 @@ dependencies = [
  "drone-radio",
  "drone-rules",
  "drone-runtime",
+ "dscol",
  "glam",
  "map-check",
  "map-core",
@@ -1775,7 +1776,9 @@ name = "weather"
 version = "0.1.0"
 dependencies = [
  "content-id",
+ "dscol",
  "glam",
+ "map-core",
  "rand_chacha",
  "serde",
  "toml",

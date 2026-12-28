@@ -13,6 +13,7 @@ mod package;
 mod records;
 mod session;
 mod types;
+mod wind;
 
 pub use catalog::{DsCatalog, DsOffers};
 pub use package::DsPackage;
@@ -164,8 +165,10 @@ pub struct DsApi {
         error_len: usize,
     ) -> i32,
     /// Météo du catalogue, avant `start` ou en vol. `seed` NULL : graine de la météo. `shelter` :
-    /// 0 à l'air libre, 1 sans aucun vent. En cas de refus, la météo précédente reste ; refusé si
-    /// l'interrupteur est levé. Attend le disque.
+    /// 0 à l'air libre, 1 sans aucun vent ; compté 0 si les murs de la carte abritent déjà. En cas
+    /// de refus, la météo précédente reste ; refusé si l'interrupteur est levé. Attend le disque.
+    /// Le vent autour des obstacles se calcule à part : `start` l'attend ; en vol, il souffle dès
+    /// qu'il est prêt et le drone désarmé (`DS_EVENT_WEATHER`), si `poll_events` est appelé.
     pub load_weather: unsafe extern "C" fn(
         s: *mut DsSession,
         c: *const DsCatalog,

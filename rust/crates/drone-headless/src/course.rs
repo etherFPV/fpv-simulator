@@ -53,10 +53,10 @@ pub fn whole_line(line: &Line, laps: usize) -> Vec<TracePoint> {
 }
 
 /// Décor et empreinte d'une carte, pour rejouer un vol.
-pub fn ground(map: &str) -> Result<(World, [u8; 32]), String> {
+pub fn ground(map: &str) -> Result<(World, [u8; 32], Build), String> {
     let (_, built) = open(map)?;
     let world = World::from_scene(&built.scene).map_err(|e| e.to_string())?;
-    Ok((world, identity(&built)?))
+    Ok((world, identity(&built)?, built))
 }
 
 /// Le parcours de `place`, dans le décor exact d'une carte publiée : prouve qu'une carte de vol
@@ -104,6 +104,7 @@ pub fn place(built: &Build, mode: Option<&str>) -> Result<Place, String> {
         },
         gates: course.gates.clone(),
         game: mode.map(|m| game(m, built)).transpose()?,
+        wind: None,
     })
 }
 

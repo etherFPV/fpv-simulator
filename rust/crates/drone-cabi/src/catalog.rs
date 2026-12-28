@@ -6,6 +6,7 @@ use content_id::ContentId;
 use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
 use drone_runtime::{Lesson, Play};
+use map_format::Package;
 use std::ffi::{CString, c_char};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -332,14 +333,17 @@ impl DsCatalog {
 
     /// Empreinte du décor et du parcours. Relit toute la carte.
     pub fn map_hash(&self, id: &[u8]) -> Result<[u8; 32], Failure> {
+        Ok(self.package(id)?.map_hash)
+    }
+
+    /// Relit toute la carte.
+    pub fn package(&self, id: &[u8]) -> Result<Package, Failure> {
         let (catalog, id) = self.find(id)?;
-        let package = catalog.map(&id).map_err(failed)?;
-        Ok(package.map_hash)
+        catalog.map(&id).map_err(failed)
     }
 
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {
-        let (catalog, id) = self.find(id)?;
-        DsPackage::new(catalog.map(&id).map_err(failed)?)
+        DsPackage::new(self.package(id)?)
     }
 }
 

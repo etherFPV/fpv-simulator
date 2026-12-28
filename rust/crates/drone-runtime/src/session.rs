@@ -1047,7 +1047,6 @@ mod tests {
         worker.obey(SimCommand::Reset);
         assert!(worker.sim.state().position.length() < 0.2);
         drop(session);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// Une session sans Betaflight : les pas sont faits à la main.
