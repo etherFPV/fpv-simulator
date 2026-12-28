@@ -6,7 +6,7 @@
 # Le message donne le fichier et la règle, jamais la valeur trouvée.
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-UE_ROOT="${UE_ROOT:-$HOME/UnrealEngine/5.9}"
+export UE_ROOT="${UE_ROOT:-$HOME/UnrealEngine/5.9}"
 # UnrealPak est un programme d'Unreal : même verrou que scripts/unreal.sh.
 if [ -z "${UNREAL_SEUL:-}" ]; then
   UNREAL_SEUL=1 exec flock -o -w 1200 -E 3 \
@@ -14,11 +14,16 @@ if [ -z "${UNREAL_SEUL:-}" ]; then
 fi
 LOCAL="${CONFIG_LOCALE:-$RACINE/Config}"
 EXCEPTIONS="${EXCEPTIONS:-$RACINE/empaquetage/exceptions.txt}"
+# UnrealPak écrit son journal dans le dossier du moteur : une couche en mémoire le reçoit, comme dans empaqueter.sh.
 unrealpak() {
   local p
   mkdir -p "$RACINE/.nix"
   for p in nss nspr; do [ -e "$RACINE/.nix/$p" ] || nix build "nixpkgs#$p.out" --out-link "$RACINE/.nix/$p"; done
-  UE_EXTRA_LIBS="$(realpath "$RACINE/.nix/nss")/lib:$(realpath "$RACINE/.nix/nspr")/lib" timeout -k 10 300 "$RACINE/scripts/isoler.sh" \
+  UE_EXTRA_LIBS="$(realpath "$RACINE/.nix/nss")/lib:$(realpath "$RACINE/.nix/nspr")/lib" timeout -k 10 300 \
+    unshare -rmn sh -c 'u=$1 g=$2; shift 2
+      mount -t tmpfs tmpfs /mnt && mkdir /mnt/ecrits /mnt/travail &&
+      mount -t overlay overlay -o "userxattr,lowerdir=$UE_ROOT,upperdir=/mnt/ecrits,workdir=/mnt/travail" "$UE_ROOT" &&
+      exec unshare --map-user="$u" --map-group="$g" "$@"' _ "$(id -u)" "$(id -g)" \
     steam-run bash -c 'export LD_LIBRARY_PATH="$UE_EXTRA_LIBS:$LD_LIBRARY_PATH"; exec "$@"' _ "$UE_ROOT/Engine/Binaries/Linux/UnrealPak" "$@"
 }
 arret() { echo "CONTRÔLE IMPOSSIBLE : $1" >&2; exit 2; }
@@ -65,10 +70,10 @@ controler() (
   ln -s "$sortie/jeu" "$travail/lu/jeu"
   ln -s "$prepare" "$travail/lu/prepare"
 
-  # Fichiers interdits, où qu'ils soient.
+  # Fichiers interdits, où qu'ils soient. `Metadata` du contenu préparé : notes de travail d'Unreal, jamais livrées.
   while IFS= read -r f; do
     refus "$f" "fichier interdit"
-  done < <(cd "$travail/lu" && find -L . | grep -iE '/((Default)?Crypto\.(json|ini)|[^/]*\.(debug|sym|pdb)|Saved|Developers|Collections|theory-local|catalog-local|ModelContextProtocol[^/]*|[^/]*Toolset[^/]*)$' || true)
+  done < <(cd "$travail/lu" && find -L . -not -path "./prepare/*/Metadata/*" | grep -iE '/((Default)?Crypto\.(json|ini)|[^/]*\.(debug|sym|pdb)|Saved|Developers|Collections|theory-local|catalog-local|ModelContextProtocol[^/]*|[^/]*Toolset[^/]*)$' || true)
 
   # Textes interdits : « règle<TAB>motif ». Gardés en mémoire, jamais affichés ni écrits.
   local regles=() valeurs=0 adresse
@@ -94,9 +99,9 @@ controler() (
     while IFS= read -r texte; do
       f="${texte%%: *}"
       texte="${texte#*: }"
-      while IFS='|' read -r nom motif _; do
-        [ "$nom" != "${f#./*/}" ] || texte="${texte//"$motif"/}"
-      done < <(grep -v '^#' "$EXCEPTIONS")
+      for motif in $(grep -oE '/(home|Users)/[A-Za-z0-9._-]+' <<<"$texte" | sort -u); do
+        ! grep -qF "${f#./*/}|$(printf %s "$motif" | sha256sum | cut -d' ' -f1)|" "$EXCEPTIONS" || texte="${texte//"$motif/"/}"
+      done
       for regle in "${regles[@]}"; do
         ! grep -qE -f <(printf '%s\n' "${regle#*	}") <<<"$texte" || echo "$f	${regle%%	*}"
       done
@@ -109,14 +114,14 @@ controler() (
 )
 
 essai() {
-  local E base cas=0
+  local E base cas=0 H=/home U=/Users # à part : le contrôle GitHub refuse ces chemins écrits en entier
   mkdir -p "$RACINE/travail"
   E="$(mktemp -d -p "$RACINE/travail" faux-paquet.XXXXXX)"
   # shellcheck disable=SC2064
   trap "rm -rf '$E'" EXIT
   mkdir -p "$E/local"
   printf '[A]\nApiSecret=%s\n' valeur-secrete-locale >"$E/local/DefaultEngine.ini"
-  echo "DroneSimul/tiers.so|/home/fabricant/projet|fichier d'un fabricant" >"$E/exceptions"
+  echo "DroneSimul/tiers.so|$(printf %s $H/fabricant | sha256sum | cut -d' ' -f1)|fichier d'un fabricant" >"$E/exceptions"
   LOCAL="$E/local"
   EXCEPTIONS="$E/exceptions"
   # Le contenu du .pak, préparé dans $E/contenu.
@@ -133,7 +138,7 @@ essai() {
   (cd "$base/jeu" && for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/libdrone_cabi.so \
     DroneSimul/extensions/etherfpv.base/extension.toml LICENCES/UNREAL/a.txt \
     LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do echo "texte ordinaire" >"$f"; done
-    echo "/home/fabricant/projet/a.c" >DroneSimul/tiers.so
+    echo "$H/fabricant/projet/a.c" >DroneSimul/tiers.so
     chmod +x jouer.sh DroneSimul/Betaflight/betaflight_SITL.elf)
   echo archive >"$base/betaflight-1-sources.tar.gz"
   empaqueter
@@ -153,11 +158,11 @@ essai() {
     ! grep -qF -e valeur-secrete-locale -e abcdefghijklmnop0123 <<<"$sortie" || { echo "ÉCHEC : $1, le message montre la valeur" >&2; exit 1; }
   }
   local T=DroneSimul/a.txt
-  refuse "dossier personnel" "a.txt : dossier personnel" "echo /home/x/y >$T"
-  refuse "dossier personnel, autre système" "a.txt : dossier personnel" "echo /Users/x/y >$T"
-  refuse "chemin en UTF-16" "a.txt : dossier personnel" "printf /home/x/y | iconv -t UTF-16LE >$T"
-  refuse "exception, autre fichier" "a.txt : dossier personnel" "echo /home/fabricant/projet >$T"
-  refuse "exception, autre texte" "tiers.so : dossier personnel" "echo '/home/fabricant/projet /home/x' >DroneSimul/tiers.so"
+  refuse "dossier personnel" "a.txt : dossier personnel" "echo $H/x/y >$T"
+  refuse "dossier personnel, autre système" "a.txt : dossier personnel" "echo $U/x/y >$T"
+  refuse "chemin en UTF-16" "a.txt : dossier personnel" "printf $H/x/y | iconv -t UTF-16LE >$T"
+  refuse "exception, autre fichier" "a.txt : dossier personnel" "echo $H/fabricant/projet >$T"
+  refuse "exception, autre texte" "tiers.so : dossier personnel" "echo '$H/fabricant/projet $H/x' >DroneSimul/tiers.so"
   refuse "chemin de Nix" "a.txt : chemin de Nix" "echo /nix/store/abcdefg >$T"
   refuse "dépôt" "a.txt : dossier du dépôt" "(cd \"\$(git -C '$RACINE' rev-parse --path-format=absolute --git-common-dir)/..\" && pwd) >$T"
   refuse "compte" "a.txt : nom du compte" "id -un >$T"

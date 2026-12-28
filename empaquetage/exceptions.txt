@@ -1,1 +1,3 @@
-# Textes acceptés par scripts/controler-paquet.sh : fichier|texte exact|raison. Jamais un motif.
+# Dossiers personnels des développeurs d'autres programmes, acceptés par scripts/controler-paquet.sh.
+# fichier du paquet|SHA-256 de « /home/… »|raison. L'empreinte évite de publier ces noms ; un autre
+# fichier ou un autre dossier reste refusé.

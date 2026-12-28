@@ -29,6 +29,8 @@ rm -rf "$NEUF" "$P/partiel"
 mkdir -p "$NEUF" "$PROJET"
 git archive HEAD | tar -x -C "$NEUF"
 cp -r empaquetage/Config "$NEUF/Config"
+# Fiche propre au paquet : l'éditeur, lui, garde tous ses plugins.
+cp empaquetage/DroneSimul.uproject "$NEUF/"
 mkdir -p "$NEUF/Content"
 cp -rL "$DECORS" "$NEUF/Content/Decor"
 cp -r travail/composants/Simulateur travail/composants/Betaflight "$NEUF/"
@@ -72,8 +74,10 @@ mv "$PROJET/sortie/Linux" "$S/jeu"
 rm -f "$S"/jeu/Manifest_*.txt "$S/jeu/DroneSimul.sh"
 cp empaquetage/jouer.sh "$S/jeu/"
 cp -r travail/composants/LICENCES "$S/jeu/"
-# Tous les textes fournis avec le moteur, y compris ceux de parties non livrées : aucun ne manque.
+# Tous les textes des bibliothèques du moteur, même non livrées : aucun ne manque. Sauf ceux des
+# plugins vendus à part.
 cp -r "$UE_ROOT/Engine/Source/ThirdParty/Licenses" "$S/jeu/LICENCES/UNREAL"
+rm -rf "$S/jeu/LICENCES/UNREAL/MarketplacePlugins"
 cp travail/composants/betaflight-*-sources.tar.gz "$S/"
 if ! scripts/controler-paquet.sh "$S" "$PROJET/Saved/Cooked/Linux"; then
   rm -rf "$P"/REFUSE-*
