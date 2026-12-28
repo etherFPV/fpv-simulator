@@ -19,8 +19,8 @@ pub const PLASTER: u32 = 9;
 pub const PARQUET: u32 = 10;
 pub const TILES: u32 = 11;
 pub const FABRIC: u32 = 12;
-/// Le jeu allume une lumière sous chaque objet de ce matériau.
 pub const GLASS: u32 = 13;
+/// Le jeu allume une lumière sous chaque objet de ce matériau.
 pub const LAMP: u32 = 14;
 pub const BRICK: u32 = 15;
 /// Rebond, puis frottement. Valeurs supposées.
