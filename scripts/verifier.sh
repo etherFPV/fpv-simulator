@@ -76,7 +76,7 @@ for m in rust; do
     etape licences cargo deny --log-level error check licenses bans sources
   fi
   if [ "$NIVEAU" != rapide ]; then
-    cargo build -q --release -p drone-headless
+    cargo build -q --release -p drone-headless -p hangar-cli
     cargo build -q --release -p drone-core --example cout
     cargo build -q --release -p drone-runtime --example cout_meteo
     COUT_CARTES=(cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only -p dscol --test cost)

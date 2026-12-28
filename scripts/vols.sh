@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PROGRAMME="${1:-rust/target/release/drone-headless}"
+# Lancé seul : compiler d'abord, sinon il ferait voler un ancien programme.
+[ -n "${1:-}" ] || (cd rust && env -u CARGO_TARGET_DIR cargo build -q --release -p drone-headless)
 DOSSIER="$PWD/travail/vols"
 DRONES=extensions/etherfpv.base/data/drones
 rm -rf "$DOSSIER"
@@ -23,7 +25,20 @@ parcours() {
   timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --allure 1 \
     --dossier "$DOSSIER/$nom" >"$DOSSIER/$nom.txt" 2>&1
 }
+# Drone composé par l'atelier : deux vols en même temps. Son dossier de travail est
+# refusé dans un dépôt.
+atelier() {
+  local dossier code=0
+  dossier="$(mktemp -d)"
+  local hangar=("$(dirname "$PROGRAMME")/drone-hangar" --workspace "$dossier")
+  { "${hangar[@]}" create essai --from generic-5in &&
+    timeout 120 "${hangar[@]}" validate essai --headless "$PROGRAMME"; } \
+    >"$DOSSIER/atelier.txt" 2>&1 || code=$?
+  rm -rf "$dossier"
+  return "$code"
+}
 declare -A PID
+atelier & PID[atelier]=$!
 # La plongée seule : la suite passe un trou de dalle, limite connue (maps/freestyle/README.md).
 parcours tour maps/freestyle/bando-freestyle-course.json --jusqu-a p04-pied-de-tour & PID[tour]=$!
 parcours anneau maps/tests/anneau-10.json & PID[anneau]=$!
