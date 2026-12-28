@@ -1206,6 +1206,8 @@ FString FDroneUiModel::Effect() const
 		if (const double More = 100 * (Now.Density / 1.225 - 1); FMath::Abs(More) >= 1 && Pilot.Choice.World.IsEmpty())
 		{
 			Out += Texts.Get(More > 0 ? TEXT("effet.meteo.air_dense") : TEXT("effet.meteo.air_leger"), { { TEXT("pourcent"), Number(FMath::Abs(More), 0) } });
+			// Un air froid est plus dense : sans ce rappel, le drone semblerait plus fort qu'en vrai.
+			Out += More > 0 ? Texts.Get(TEXT("effet.meteo.batterie")) : FString();
 		}
 		if (Now.Fall != FDroneUiWeather::EFall::None && Pilot.Choice.World.IsEmpty())
 		{
