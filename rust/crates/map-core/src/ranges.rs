@@ -102,6 +102,17 @@ pub fn ranges(subject: &str) -> &'static [Range] {
                 ]
             }
         }
+        "vegetation.forest" => {
+            const {
+                &[
+                    r("density_per_ha", 0.0, 1_000.0),
+                    r("corridor_m", 1.16, 10.0),
+                    r("trunk_radius_m", 0.1, 0.8),
+                    r("clear_trunk_m", 2.0, 12.0),
+                    r("fallen_trunks", 0.0, 20.0),
+                ]
+            }
+        }
         "cable.span" => const { &[r("sag_m", 0.0, 20.0), r("radius_m", 0.003, 0.1)] },
         _ => &[],
     }

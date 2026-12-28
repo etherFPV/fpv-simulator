@@ -208,6 +208,7 @@ dependencies = [
  "drone-spec",
  "glam",
  "rand_chacha",
+ "serde",
  "toml",
 ]
 

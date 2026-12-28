@@ -54,6 +54,8 @@ pub enum LayerContent {
     Interior(InteriorParams),
     #[serde(rename = "cable.span")]
     Cable(CableParams),
+    #[serde(rename = "vegetation.forest")]
+    Forest(ForestParams),
 }
 
 impl LayerContent {
@@ -65,6 +67,7 @@ impl LayerContent {
             Self::Bando(_) => "building.bando",
             Self::Interior(_) => "building.interior",
             Self::Cable(_) => "cable.span",
+            Self::Forest(_) => "vegetation.forest",
         }
     }
 }
@@ -381,6 +384,36 @@ impl Default for CableParams {
             sag_m: 0.5,
             radius_m: 0.01,
             poles: true,
+        }
+    }
+}
+
+/// Troncs semés autour de la ligne de vol. Sans feuillage pour l'instant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ForestParams {
+    /// Arbres par hectare, loin du couloir ; deux fois plus serrés à moins de 3 m de lui.
+    pub density_per_ha: f64,
+    /// Largeur libre autour du tracé, de tronc à tronc. Le contrôle demande 1,96 m au moins en
+    /// profil standard et 1,16 m en profil expert, pour un 5 pouces.
+    pub corridor_m: f64,
+    /// Rayon à la base des plus gros troncs ; les plus fins font 0,6 fois ce rayon.
+    pub trunk_radius_m: f64,
+    /// Hauteur des troncs.
+    pub clear_trunk_m: f64,
+    /// Troncs couchés en travers du couloir, un au plus entre deux passages. Sans effet en vol
+    /// libre.
+    pub fallen_trunks: u32,
+}
+
+impl Default for ForestParams {
+    fn default() -> Self {
+        Self {
+            density_per_ha: 400.0,
+            corridor_m: 2.2,
+            trunk_radius_m: 0.35,
+            clear_trunk_m: 7.0,
+            fallen_trunks: 2,
         }
     }
 }

@@ -58,9 +58,11 @@ fn increasing(field: &str, v: &[f64]) -> Check {
     ))
 }
 
-fn inertia(field: &str, m: [[f64; 3]; 3]) -> Check {
+fn inertia(field: &str, m: [[f64; 3]; 3], mass_kg: f64) -> Check {
+    // Rayon de giration de 1,4 m au plus : assez pour les très longs bras du drone de Mars.
+    let max = 2.0 * mass_kg;
     for v in m.iter().flatten() {
-        within(field, *v, -1.0, 1.0)?;
+        within(field, *v, -max, max)?;
     }
     if m[0][1] != m[1][0] || m[0][2] != m[2][0] || m[1][2] != m[2][1] {
         return Err(bad(field, "tenseur non symétrique"));
@@ -180,7 +182,8 @@ fn damage(f: &File, d: &DamageParams) -> Check {
     };
     // Ce qui reste sans la batterie, autour de son propre centre de gravité.
     let left = z.removed_from(f.body.mass_kg, f.body.inertia_kg_m2);
-    inertia("damage.zone (drone sans sa batterie)", left)
+    let mass = f.body.mass_kg - z.mass_kg;
+    inertia("damage.zone (drone sans sa batterie)", left, mass)
 }
 
 pub fn file(f: &File) -> Check {
@@ -197,7 +200,7 @@ pub fn file(f: &File) -> Check {
 
     let b = &f.body;
     above("body.mass_kg", b.mass_kg, 0.005, 50.0)?;
-    inertia("body.inertia_kg_m2", b.inertia_kg_m2)?;
+    inertia("body.inertia_kg_m2", b.inertia_kg_m2, b.mass_kg)?;
     position("body.frame_origin_m", b.frame_origin_m)?;
     position("body.imu_pos_m", b.imu_pos_m)?;
     position("body.cop_m", b.cop_m)?;
