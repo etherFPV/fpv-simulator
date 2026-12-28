@@ -27,5 +27,10 @@ set motor_idle = 300
 set throttle_limit_type = SCALE
 set throttle_limit_percent = 25
 # L'air freine ce drone lentement : son accéléromètre trompe l'horizon pendant l'accélération. 500 essayé et
-# refusé : 3,1° pour 3 permis quand le gyroscope dérive de 0,05 °/s dans le mauvais sens. À 350 : 2,9°.
+# refusé : 3,1° pour 3 permis quand le gyroscope dérive de 0,05 °/s dans le mauvais sens. À 350 :
+# 2,9° sur un axe, mais 4,2° sur deux axes : critère manqué.
 set imu_dcm_kp = 350
+# Au toucher, le choc faisait pousser les moteurs 9 fois trop fort : le drone rebondissait sans fin. Réglage de
+# Betaflight contre ces rebonds ; à 1 %, la correction ne peut pas soulever le drone (0,7 fois son poids). Calculé.
+set mixer_type = EZLANDING
+set ez_landing_limit = 1

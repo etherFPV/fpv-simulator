@@ -184,6 +184,10 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 		FDroneContent& New = Contents.Add_GetRef({ UTF8_TO_TCHAR(One.id), UTF8_TO_TCHAR(One.kind), UTF8_TO_TCHAR(One.title_fr), UTF8_TO_TCHAR(One.title_en),
 			UTF8_TO_TCHAR(One.version),
 			One.state == DS_CONTENT_AVAILABLE ? EDroneContentState::Available : One.state == DS_CONTENT_MISSING ? EDroneContentState::Missing : EDroneContentState::Refused, UTF8_TO_TCHAR(One.problem), One.calibrated != 0 });
+		for (uint32 k = 0; k < One.look_count; ++k)
+		{
+			New.Looks.Add(UTF8_TO_TCHAR(One.looks[k]));
+		}
 		if (New.Kind != TEXT("weather") || New.State != EDroneContentState::Available)
 		{
 			continue;
@@ -195,6 +199,7 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 			New.Gust = Weather.gust_mps;
 			New.Visibility = Weather.visibility_m;
 			New.Density = Weather.rho;
+			New.bOwnSky = Weather.has_sun || Weather.has_cloud_cover;
 		}
 		else
 		{
@@ -307,14 +312,14 @@ const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& C
 	return nullptr;
 }
 
-void UDroneSimSubsystem::Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost)
+void UDroneSimSubsystem::Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View)
 {
 	if (!Catalog || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
 	{
 		return;
 	}
 	Failure.Reset();
-	Wanted = { Choice, Ghost };
+	Wanted = { Choice, View };
 	Step = EDroneFlightStep::Reading;
 	LastAdvance = LongestFreeze = 0;
 	Reading = Async(EAsyncExecution::Thread, [Map = Choice.Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
@@ -631,6 +636,17 @@ FString UDroneSimSubsystem::GetWeatherChoice() const
 	return Id;
 }
 
+FDroneFlightView UDroneSimSubsystem::GetFlightView() const
+{
+	FDroneFlightView View = Wanted.View;
+	if (!IsMenu())
+	{
+		DRONE_TEST_VALUE("DroneAmbiance=", View.Look);
+		View.bManga |= DRONE_TEST_FLAG("DroneManga");
+	}
+	return View;
+}
+
 bool UDroneSimSubsystem::ReadWeather(const FString& Id, DsWeather& Out) const
 {
 	const DsApi* Api = DroneSim::Api();
@@ -682,6 +698,7 @@ bool UDroneSimSubsystem::OpenProfile()
 	{
 		// Refusé : expliqué au pilote, et le vol part sans records.
 		Check(DroneSim::Api()->open_profile(Session, TCHAR_TO_UTF8(*Folder), PlayerProfile));
+		Check(DroneSim::Api()->note_view(Session, GetFlightView().bManga ? "manga" : "realistic", TCHAR_TO_UTF8(*ShownLook)));
 	}
 	return true;
 }

@@ -139,8 +139,8 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/drones/mars-5kg/betaflight.txt"
-bytes = 1779
-blake3 = "b3:94869c612e578ccff37c7920631f325830e4f20b749dcbbaa544a5a944956bee"
+bytes = 1728
+blake3 = "b3:fdb4c0f417c658435ee780bc0d7af035397cb2e91b52727eaa3b84461e239f71"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
@@ -391,14 +391,14 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/worlds/mars.toml"
-bytes = 1832
-blake3 = "b3:4f76210bda9dad125b88b47587b07286f7a2035c92e97eb3c19db6706eb3f226"
+bytes = 2139
+blake3 = "b3:bec74a9b075868845c75f23cb4ce3ff8524eef358c32e42692a5e446f38f5bf1"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]
 path = "data/worlds/titan.toml"
-bytes = 1972
-blake3 = "b3:d7721e09baf68aeccf6813407ce7ec23c457e13caafdd3d36a4db634572102fd"
+bytes = 2570
+blake3 = "b3:97f86097fff1f155d0b4f17ceff80896b50af11dbb6cbe4ed3049f7cb641c0d9"
 origin = "création etherFPV"
 license = "CC-BY-4.0"

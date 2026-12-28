@@ -139,7 +139,7 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 - [x] Dérive : programme modifié, non livré, comme pour Mars : 0,05 °/s en roulis, et 120 s sur place avant la consigne.
 - [x] Vent essayé **dès le premier jeu de réglages**, pas à la fin.
 - [x] Trois jeux de réglages au plus. Tous les vols sont rapportés, réussis ou non.
-- [x] Un vol dont Betaflight reste muet plus de 20 ms se refait, et cela s'écrit.
+- [x] Un vol dont Betaflight reste muet plus de 20 ms se refait, cela s'écrit, et le relevé d'origine est gardé.
 
 Si le vent échoue mais que `soft_pilot_holds_in_wind` réussit, la cause est du côté de Betaflight ou du drone, pas du pilote : c'est ce que l'essai de Mars n'avait pas pu séparer.
 
@@ -147,7 +147,7 @@ Si le vent échoue mais que `soft_pilot_holds_in_wind` réussit, la cause est du
 
 - [x] **Terre**, 5 pouces, réglages d'usine, même consigne de 15° sans vent. Prévu : 5,5° au pire entre 3 et 6 s, entre 4 et 7° accepté [S]. Contre-épreuve : même vol avec un accéléromètre qui donne la vraie verticale, écart ≤ 1°. Si la contre-épreuve garde l'écart, la cause n'est pas l'accélération du drone.
 
-**Résultat Terre (28/12), trois graines par cas, vrai Betaflight** : écart de **5,9°** à droite comme en avant, prévu 5,5, dans les 4 à 7 permis, les trois fois. Betaflight croit tenir 15,2° ; le drone est encore à 20° entre 4 et 6 s. Avec la vraie verticale (programme modifié, non livré) : 0,1 et 0,2°, les trois fois. **La cause est donc l'accélération du drone, que l'accéléromètre ne peut pas distinguer d'une inclinaison**, et non un défaut du simulateur. Rien à corriger dans le jeu. Reste non prouvé : la valeur de 5,9° sur un vrai 5 pouces.
+**Résultat Terre (28/12), trois graines par cas, vrai Betaflight** : écart de **5,9°** à droite comme en avant, prévu 5,5, dans les 4 à 7 permis, les trois fois. Betaflight croit tenir 15,2° ; le drone est encore à 20° entre 4 et 6 s. Avec la vraie verticale (programme modifié, non livré) : 0,1 et 0,2°, les trois fois. Cet essai change trois choses à la fois : il donne la vraie verticale, il enlève le bruit de l'accéléromètre, et la mesure valant toujours 1 g, Betaflight ne la rejette jamais (il le fait hors de 0,9 à 1,1 g). La part de chacune n'est pas séparée. **La cause probable est donc l'accélération du drone, que l'accéléromètre ne peut pas distinguer d'une inclinaison**, et non un défaut du simulateur. Rien à corriger dans le jeu. Reste non prouvé : la valeur de 5,9° sur un vrai 5 pouces.
 
 En chemin, l'essai a montré un défaut du pilote d'essai : sa correction de hauteur, en gaz bruts, faisait osciller le 5 pouces à 10 m/s. Elle est maintenant en m/s², et ne s'accumule qu'à moins de 1 m du but.
 
@@ -158,9 +158,9 @@ En chemin, l'essai a montré un défaut du pilote d'essai : sa correction de hau
 | Stationnaire de 30 s (120 s à 350) | réussi : 0,00 m de côté, 0,35 m en hauteur | réussi |
 | 15° sans dérive | réussi : 2,1° | réussi : 1,6° |
 | 15° avec dérive de +0,05 °/s | réussi : 2,3° | réussi : 2,0° |
-| 15° avec dérive de **−0,05 °/s** | **échec** : 3,0, 3,0 et 3,1° | réussi, **pire cas : 2,9°** |
+| 15° avec dérive de **−0,05 °/s** | **échec** : 3,0, 3,0 et 3,1° | réussi en roulis seul : 2,9° ; **manqué sur deux axes : 4,2°** |
 | Descente gaz en bas | réussi : 3,0 m/s, droit | réussi : 3,0 m/s, droit |
-| Pose, réapparition | réussi | réussi |
+| Pose, réapparition | ancien critère, trop faible | **manqué** : `t350-3`, puis 2 vols sur 4 à la relecture ; voir plus bas |
 | Vent, 60 s, sans dérive | réussi : 1,2 m, 52° d'inclinaison | réussi : 1,2 m, 52° |
 | Vent, 60 s, dérive dans chaque sens | non volé | réussi : 1,2 m, 52° |
 
@@ -172,6 +172,29 @@ Chaque nombre est le pire des trois graines et des deux directions.
 - **Marge faible à 350** : 0,1°. Le calcul met le minimum du pire cas entre 350 et 400 : aucune autre valeur ne ferait nettement mieux [C]. Une dérive plus forte que 0,05 °/s sortirait des 3°.
 - **Portée des trois graines** : par temps calme, la graine ne change que le bruit des capteurs, et les trois vols se ressemblent à 0,1° près. Ils prouvent que le résultat se répète, pas qu'il tient pour un autre drone ou une autre dérive. Dans le vent, elle change aussi les rafales.
 - **Mars** à 250, dérive dans les deux sens : voir son plan.
+
+**Suite de la relecture (28/12), écrite avant de revoler**
+
+- **Pire cas non cherché** : la dérive n'était essayée qu'en roulis. En roulis **et** en tangage, la relecture trouve 4,2° sur Titan et 3,3° sur Mars, pour 3 permis.
+- **0,05 °/s par axe reste la valeur retenue.** La fiche du capteur, relue, donne deux lignes : décalage au repos ±0,5 °/s à 25 °C, et variation de ±0,005 °/s par °C (de 0 à 70 °C, « validation ou caractérisation, non essayé en production »). Betaflight retire la première au démarrage : moyenne sur 1,25 s, refaite au premier armement seulement si `gyro_cal_on_first_arm` est actif, ce qui n'est pas le cas d'usine. Il reste la seconde, par axe, donc sur les deux axes à la fois au pire. Le bruit de cette moyenne est négligeable : 0,002 °/s [C]. Les 10 °C entre le démarrage et le vol restent [S] : aucune source trouvée ne donne l'échauffement. Les vols TII ne tranchent pas : un seul y laisse le drone immobile assez longtemps, 5 s.
+- **Pose : la réussite était de la chance.** Au toucher, à 0,4 m/s, le choc secoue le gyroscope ; Betaflight répond en poussant deux moteurs à 577 rad/s, contre 188 en stationnaire, soit 9 fois la poussée. Le drone rebondit, jusqu'à 45 cm, pendant 17 s au moins. L'essai jugeait une seule lecture : lente et basse, elle tombe parfois en haut d'un petit rebond. `t350-3` avait échoué ainsi et n'avait pas été écrit.
+- **Critère durci** : posé veut dire immobile au sol pendant 1 s [S], moteurs armés. Les poses « réussies » ci-dessus ne comptent plus.
+- **Troisième et dernier jeu de réglages** : `mixer_type = EZLANDING`, fait par Betaflight pour ces rebonds : manches au centre et gaz bas, il borne la correction des moteurs à `ez_landing_limit`. Les 15 % d'usine sont trop pour Titan. Au-dessus du ralenti de 3 %, deux moteurs à 3 + 2L et deux à 3, pour 5,0 % en stationnaire : 1,2 fois le poids à L = 2 %, **0,7 à L = 1 %**, qui ne peut donc pas décoller [C]. Retenu : 1. Risque : moins de force pour rester droit en descente, gaz en bas. Tous les essais sont refaits ; aucun autre critère ne change.
+- **Premiers vols courts, critère durci** (5 s sur place, sans dérive) : ancien jeu 0 pose sur 2, nouveau jeu 1 sur 2. Les rebonds passent de 45 à quelques centimètres, sans cesser : le pilote d'essai corrigeait encore aux manches et aux gaz une fois au sol, ce qui lève la borne. **Il fait maintenant le geste d'un pilote** : au toucher, gaz en bas et manches au centre. Vols courts : ancien jeu 2 sur 3 (rebonds de 2 cm au moins), nouveau jeu 3 sur 3, immobile en 0,3 s. Il faut donc les deux ; la phrase du joueur le dit.
+- **Résultats du troisième jeu (28/12)**, 120 s sur place pour les vols avec dérive :
+
+| Essai | Résultat | Vols sans silence |
+|---|---|---|
+| 15° sans dérive | réussi : 1,6° | 3 |
+| 15°, dérive sur deux axes, les quatre signes | **critère manqué : 4,2°** (−,−) ; 3,2° (−,+) et (+,−) ; 1,4° (+,+) | 6 |
+| Pose tenue 1 s, puis réapparition | réussi, 9 sur 9, en 14,1 à 14,5 s | 9 |
+| Descente gaz en bas | réussi : 3,0 m/s, droit | 3 |
+| Vent, 60 s | réussi : 1,2 m, 52° | 3 |
+| Vent, 60 s, dérive (−,−) | réussi : 1,0 m | 1 |
+
+- **Vols refaits** : 20 vols sur 27, Mars et Terre compris, avaient un silence de Betaflight de plus de 20 ms, machine très chargée. Tous refaits sans silence ; relevés d'origine gardés. Mêmes résultats à 0,1° près.
+- **Terre, avant et après** : rien ne change. Un vol de 55 s enregistré par le programme de `main` (d255270) se rejoue à l'identique avec celui-ci ; un vol avec la pose, enregistré par celui-ci, se rejoue à l'identique avec celui de `main`. Le rejeu reprend les ordres des moteurs : il prouve la physique. Pour les réglages, la preuve est le fichier : `EZLANDING` n'est que dans celui de Titan, celui de la Terre n'a pas changé.
+- `imu_dcm_kp` reste à 350 : sans dérive, 1000 donne déjà 3,2° [C] ; aucune valeur ne tiendrait 3° avec la dérive sur deux axes.
 
 ### Tâche 5 : vol sur la Lune et retour sur Mars
 - [x] `monde --monde lune.toml --partie sol` : armé, plus de 1 000 rad/s, monté de moins de 1 cm (critère existant). Réussi : 4 908 rad/s, monté de 0,0000 m.
@@ -190,9 +213,9 @@ Après la tâche 6 de Mars. Titan et Lune entrent au catalogue (`extensions/ethe
 ### Phrases montrées avant d'entrer dans un monde
 À l'écran, d'abord une ligne courte, « Calculé, non calé » ; la phrase entière s'ouvre avec « En savoir plus ». Textes à écrire tels quels dans le jeu (tâche 6). Un changement de valeur change la phrase.
 
-> **Mars.** Réaliste : la gravité et l'air, publiés par la NASA. Supposé : presque tout le drone de 5 kg, inventé pour ce monde ; seules ses hélices suivent un essai publié. Il réagit et freine lentement. Vent : 14 m/s au plus, rafales comprises, la force essayée dans le simulateur ; sur la vraie Mars, il peut souffler plus fort. D'après nos calculs, les drones terrestres n'y décollent pas.
+> **Mars.** Réaliste : la gravité et l'air, publiés par la NASA. Supposé : presque tout le drone de 5 kg, inventé pour ce monde ; seules ses hélices suivent un essai publié. Il réagit et freine lentement. Vent : 14 m/s au plus, rafales comprises, la force essayée dans le simulateur ; sur la vraie Mars, il peut souffler plus fort. D'après nos calculs, les drones terrestres n'y décollent pas. Après quelques minutes, le drone penche un peu tout seul : corrige aux manches.
 
-> **Titan.** Réaliste : la gravité et l'air, publiés par l'équipe de la mission Dragonfly. Supposé : la façon dont ce drone terrestre vole dans un air 4,4 fois plus dense, et une batterie gardée au chaud par −179 °C. Vent : 3 m/s au plus, rafales comprises ; il y pousse fort. Sans le préréglage proposé, le drone monte même gaz en bas, batterie pleine.
+> **Titan.** Réaliste : la gravité et l'air, publiés par l'équipe de la mission Dragonfly. Supposé : la façon dont ce drone terrestre vole dans un air 4,4 fois plus dense, et une batterie gardée au chaud par −179 °C. Vent : 3 m/s au plus, rafales comprises ; il y pousse fort. Sans le préréglage proposé, le drone monte même gaz en bas, batterie pleine. Après quelques minutes, le drone penche un peu tout seul : corrige aux manches. Pour te poser, au toucher, gaz en bas et manches au centre, sinon il rebondit.
 
 > **Lune.** Réaliste : la gravité, publiée par la NASA, et l'absence d'air. Aucune hélice ne peut y pousser : le drone tombe, puis reste au sol. Aucun vent. C'est une démonstration, pas un terrain de vol.
 

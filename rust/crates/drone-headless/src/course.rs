@@ -11,7 +11,7 @@ use drone_runtime::{
     Best, EventKind, GameEvent, GameSetup, Phase, Pose, PoseSample, Reasons, RecordNews, Session,
 };
 use glam::DVec3;
-use map_check::{Drone, Point, check};
+use map_check::{Drone, Line, Point, check};
 use map_core::{Build, Document, PassDirection, Quality, build};
 use map_format::TracePoint;
 use std::path::Path;
@@ -42,6 +42,13 @@ fn traced(p: &Point) -> TracePoint {
         speed_mps: p.speed_mps,
         time_s: p.time_s,
     }
+}
+
+/// Tracé contrôlé, arrivée et tours.
+pub fn whole_line(line: &Line, laps: usize) -> Vec<TracePoint> {
+    let [approach, lap] =
+        [&line.approach, &line.points].map(|points| points.iter().map(traced).collect::<Vec<_>>());
+    path(&approach, &lap, laps)
 }
 
 /// Décor et empreinte d'une carte, pour rejouer un vol.
@@ -140,9 +147,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let throttle = hover::table(&params);
     let limit_s = 10.0 + 2.0 * (laps + 1) as f64 * report.lap_s / pace;
     let mut f = start_at(o, params, place, |rates| {
-        let [approach, lap] = [&line.approach, &line.points]
-            .map(|points| points.iter().map(traced).collect::<Vec<_>>());
-        Track::new(&path(&approach, &lap, laps), pace, throttle, rates.clone())
+        Track::new(&whole_line(&line, laps), pace, throttle, rates.clone())
     })?;
     if !f.take_off(height) {
         f.check("Décollage", false, format!("{height:.1} m non tenus"));

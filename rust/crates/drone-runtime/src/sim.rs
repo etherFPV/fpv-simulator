@@ -422,6 +422,11 @@ impl Sim {
         }
     }
 
+    /// Dernières commandes reçues, de 0 à 1.
+    pub fn motor_cmd(&self) -> [f64; 4] {
+        self.inputs.motor_cmd
+    }
+
     pub fn is_still(&self) -> bool {
         let s = &self.state;
         s.velocity.length() <= STILL_MPS && s.omega_body(&self.worn).length() <= STILL_RAD_S

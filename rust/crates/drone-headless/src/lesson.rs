@@ -3,12 +3,15 @@
 use crate::scenario::Flight;
 use crate::{Options, course, params, start_at};
 use drone_params::DroneParams;
+use drone_pilot::hover;
 use drone_pilot::pilot::Order;
 use drone_pilot::track::Track;
-use drone_rules::{Events, Game, GameEvent, Lesson, LessonEvent, Outcome};
+use drone_rules::{Events, FlightMode, Game, GameEvent, Lesson, LessonEvent, Outcome};
 use drone_runtime::{Replay, body};
 use glam::{DVec3, dvec3};
+use map_check::{Drone, check};
 use map_core::Build;
+use map_format::TracePoint;
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::Duration;
@@ -51,6 +54,55 @@ fn hold(f: &mut Flight, at: DVec3, seconds: f64) {
     wait(seconds);
 }
 
+/// Hauteur de la leçon 4.
+const LEVEL_M: f64 = 3.0;
+
+/// Tout droit devant sur 115 m, à cette hauteur : 8 m/s au plus, 2 m/s² pour partir et freiner.
+fn straight(start: DVec3) -> Vec<TracePoint> {
+    const LENGTH: f64 = 115.0;
+    let point = |k: u32| {
+        let along = 0.5 * f64::from(k);
+        TracePoint {
+            position_m: (start + dvec3(0.0, along, LEVEL_M)).into(),
+            direction: DVec3::Y.into(),
+            curvature: DVec3::ZERO.into(),
+            along_m: along,
+            speed_mps: (4.0 * along.min(LENGTH - along)).sqrt().clamp(1.0, 8.0),
+            time_s: 0.0,
+        }
+    };
+    (0..=(2.0 * LENGTH) as u32).map(point).collect()
+}
+
+/// S'incline de 35° environ, gaz du stationnaire. À 24°, il ne perd que 1,46 m, puis remonte avec la
+/// vitesse : la leçon le permet, de peu.
+fn lean_without_throttle(f: &mut Flight) {
+    let throttle = f.steady.throttle;
+    let rate = 145.0 / f.rates.requested(1, 1.0);
+    let pitch = f.rates.stick(1, rate);
+    f.orders.set(Order::Acro {
+        sticks: [0.0, pitch, 0.0],
+        throttle,
+    });
+    wait(0.25);
+    f.orders.set(Order::Acro {
+        sticks: [0.0; 3],
+        throttle,
+    });
+    let floor = f.start.z + 1.0;
+    f.wait(8.0, |s| s.poses[7].position.z < floor);
+}
+
+/// Suit cette consigne jusqu'à cette distance au nord du départ.
+fn until(f: &mut Flight, order: Order, north_m: f64) {
+    f.orders.set(order);
+    let end = f.start.y + north_m;
+    f.wait(40.0, |s| s.poses[7].position.y > end);
+}
+
+/// Le dernier portique est à 95 m au nord du départ.
+const PAST_GATES_M: f64 = 98.0;
+
 fn tries(lesson: &str) -> Option<Vec<Try>> {
     let good = (Outcome::Success, None);
     let bad = (Outcome::Failed, Some(0));
@@ -84,6 +136,27 @@ fn tries(lesson: &str) -> Option<Vec<Try>> {
                     wait(8.0);
                 },
                 end: bad,
+            },
+        ],
+        "lecon-4" => vec![
+            Try {
+                fly: |f| until(f, Order::Follow, 105.0),
+                end: good,
+            },
+            Try {
+                fly: lean_without_throttle,
+                end: bad,
+            },
+        ],
+        "lecon-5" => vec![
+            Try {
+                fly: |f| until(f, Order::Follow, PAST_GATES_M),
+                end: good,
+            },
+            Try {
+                // À côté des portiques de 4 m : un mètre dehors.
+                fly: |f| until(f, Order::FollowAside(DVec3::X * 3.0), PAST_GATES_M),
+                end: (Outcome::Failed, Some(4)),
             },
         ],
         _ => return None,
@@ -132,13 +205,35 @@ pub fn run(file: &str, map: &str, o: Options) -> Result<u8, String> {
     // Le vol libre fait noter au journal ce que le pilote reçoit.
     let place = course::place(&built, Some("vol-libre"))?;
     let (world, id) = (place.world.clone(), place.id);
-    let mut f = start_at(o, params.clone(), place, |_| Track::default())?;
+    let acro = lesson.flight == FlightMode::Acro;
+    let points = match lesson.id.name() {
+        "lecon-4" => straight(place.start.ground),
+        "lecon-5" => {
+            let drone = Drone::new(&params).map_err(|e| e.to_string())?;
+            course::whole_line(&check(&document, &built, &drone).line, 0)
+        }
+        _ => vec![],
+    };
+    let height = points
+        .first()
+        .map(|p| p.position_m[2] - place.start.ground.z);
+    let height = height.unwrap_or(2.0);
+    let (pace, throttle) = (o.pace, hover::table(&params));
+    let mut f = start_at(o, params.clone(), place, |rates| {
+        Track::new(&points, pace, throttle, rates.clone())
+    })?;
     for (k, t) in tries.iter().enumerate() {
         if k > 0 {
             f.respawn();
         }
-        if !f.take_off(2.0) {
-            f.check("Décollage", false, "2 m non tenus".into());
+        // Une leçon en Acro ne commence qu'à un décollage en Acro.
+        let up = if acro {
+            f.climb(height)
+        } else {
+            f.take_off(height)
+        };
+        if !up {
+            f.check("Décollage", false, format!("{height:.1} m non tenus"));
             return Ok(1);
         }
         (t.fly)(&mut f);

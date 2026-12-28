@@ -17,14 +17,14 @@
 **Écart avec la conception** : elle laisse essayer un drone terrestre sur Mars, avec un message de poussée. Un monde qui impose son drone rend ce message inutile. À reprendre avec l'atelier.
 
 ## Tâches
-- [ ] **1. Données.** Champs ajoutés à `Planet`, mondes et drone martien au catalogue, version 1.6.0. Essais : `trapped_planets_are_refused`, `the_sentence_gives_the_wind_limit`, `the_titan_preset_is_the_one_that_flew`, `each_shipped_world_flies_its_own_drone`.
-- [ ] **2. Records par monde.** `Choice.env`. Essais : `a_shipped_world_is_ranked_with_its_own_drone`, `records_of_two_worlds_never_meet`.
-- [ ] **3. API C 17.** `load_world`, `get_world`, `DsRecordQuery.world`. Essais en C : `mondes` (contrat) et `mondes_voles` (vrai Betaflight : chute sur la Lune, Titan gaz en bas).
-- [ ] **4. `Plugins/`, fichiers neufs, écrits sans compiler.** `DroneWorld.h/.cpp` : lecture des mondes, ciel, sol, son.
+- [x] **1. Données.** Champs ajoutés à `Planet`, mondes et drone martien au catalogue, version 1.6.0. Essais : `trapped_planets_are_refused`, `the_sentence_gives_the_wind_limit`, `the_titan_preset_is_the_one_that_flew`, `each_shipped_world_flies_its_own_drone`.
+- [x] **2. Records par monde.** `Choice.env`. Essais : `a_shipped_world_is_ranked_with_its_own_drone`, `records_of_two_worlds_never_meet`.
+- [x] **3. API C 17.** `load_world`, `get_world`, `DsRecordQuery.world`. Essais en C : `mondes` (contrat) et `mondes_voles` (vrai Betaflight : chute sur la Lune, Titan gaz en bas).
+- [x] **4. `Plugins/`, fichiers neufs, écrits sans compiler.** `DroneWorld.h/.cpp` : lecture des mondes, ciel, sol, son.
 - [ ] **5. Branchement**, quand `Plugins/` est libre : liste ci-dessous, compilation, essai Unreal. **Relecture.**
 
 ## Phrases
-Ligne courte, la même partout : « Calculé, non calé ». La phrase entière, `about`, s'ouvre avec « En savoir plus ». Celle de Titan change d'une ligne : le préréglage n'est plus proposé mais appliqué, et les réglages de la Terre restent intacts.
+Ligne courte, la même partout : « Calculé, non calé ». La phrase entière, `about`, s'ouvre avec « En savoir plus ». Celle de Titan change d'une ligne : le préréglage n'est plus proposé mais appliqué, et les réglages de la Terre restent intacts. Mars et Titan disent aussi que le drone penche un peu tout seul après quelques minutes : critère de 3° manqué, 3,3 et 4,2°. Titan dit comment se poser.
 
 Textes à ajouter à `fr.json` et `en.json` : `monde.court` « Calculé, non calé » / “Calculated, not calibrated” ; `monde.plus` « En savoir plus » / “Learn more” ; `monde.impose` « Drone et réglages choisis par le monde » / “Drone and settings set by the world” ; `monde.sans_air` « Pas d'air : aucune hélice ne peut pousser. » / “No air: no propeller can push.” ; `effet.monde.autre` « {gravite} m/s², vent {vent} m/s au plus » / “{gravite} m/s², wind {vent} m/s at most”.
 

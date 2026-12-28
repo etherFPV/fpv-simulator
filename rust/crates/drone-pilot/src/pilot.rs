@@ -34,6 +34,8 @@ pub enum Order {
     Sink,
     /// Suivre le tracé donné au départ, en mode Acro, sans tourner le nez.
     Follow,
+    /// Comme `Follow`, à côté du tracé.
+    FollowAside(DVec3),
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
     Acro { sticks: [f64; 3], throttle: f64 },
     /// Radio débranchée.
@@ -117,6 +119,7 @@ impl RcSource for Pilot {
                 self.lift_trim = 0.0;
                 self.against = DVec3::ZERO;
                 self.push_back = DVec3::ZERO;
+                self.track.restart();
                 return Some(c);
             }
             Order::Armed => ([0.0; 3], 0.0),
@@ -145,6 +148,11 @@ impl RcSource for Pilot {
                 (std::array::from_fn(pick), throttle)
             }
             Order::Follow => self.track.steer(view.state),
+            Order::FollowAside(shift) => {
+                let mut state = *view.state;
+                state.position -= shift;
+                self.track.steer(&state)
+            }
         };
         c[ARM_CHANNEL] = 2000;
         c[0] = channel(sticks[0]);
@@ -315,5 +323,33 @@ mod tests {
         let left = drift(Order::HoldSoft, wind);
         assert!(left > 1.0, "{left}");
         println!("{held:.2} m, {left:.2} m sans apprendre le vent");
+    }
+
+    /// La correction de hauteur ne s'accumule qu'à moins de 1 m du but : plus loin, elle ferait dépasser.
+    #[test]
+    fn height_is_learned_near_the_target_only() {
+        let settings = include_str!("../../drone-headless/essais/titan-5inch/betaflight.txt");
+        let text =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let p = DroneParams::from_toml(text).unwrap();
+        let range = Throttle::read(settings).unwrap();
+        let rates = Rates::read(settings).unwrap();
+        let steady = hover(&p, &Environment::default(), range).unwrap();
+        let state = State::new(&p, DVec3::ZERO, DQuat::IDENTITY);
+        for (height, learns) in [(-1.1, false), (-0.9, true), (0.9, true), (1.1, false)] {
+            let orders = Orders::default();
+            let track = Track::default();
+            let mut pilot = orders.pilot(steady, range, track, rates.clone(), 9.8, Device::Other);
+            orders.set(Order::HoldSoft(DVec3::Z * height));
+            let view = RcView {
+                step: 0,
+                time_s: 0.0,
+                phase: Phase::Flying,
+                state: &state,
+                fc: &FcReport::default(),
+            };
+            pilot.channels(&view).unwrap();
+            assert_eq!(pilot.lift_trim != 0.0, learns, "{height} m");
+        }
     }
 }

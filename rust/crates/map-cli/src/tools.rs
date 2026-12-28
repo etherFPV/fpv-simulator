@@ -8,6 +8,7 @@ use map_core::{
     LayerContent, NoiseParams, Op, Override, Profile, Quality, entries, ranges,
 };
 use map_format::{Package, Report};
+use mcp_stdio::IMAGE;
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -22,8 +23,6 @@ const MAX_MAPS: usize = 1_000;
 const MAX_REVISIONS: u32 = 10_000;
 /// Une planche a une taille fixe en points ; ceci borne son poids.
 const MAX_IMAGE: usize = 3 * 1024 * 1024;
-/// Champ que le serveur retire pour envoyer une vraie image.
-pub const IMAGE: &str = "image_png";
 
 pub struct Tool {
     pub name: &'static str,

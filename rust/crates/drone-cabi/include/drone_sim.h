@@ -1226,6 +1226,11 @@ typedef struct DsApi {
                          char *error,
                          uintptr_t error_len);
   /*
+   Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
+   sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
+   */
+  int32_t (*note_view)(struct DsSession *s, const char *style, const char *look);
+  /*
    Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
    Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau. Refusé si
    la météo ou le mode déjà choisis n'y sont pas possibles ; le monde précédent reste alors.

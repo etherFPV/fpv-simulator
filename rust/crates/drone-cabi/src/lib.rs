@@ -226,6 +226,10 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
+    /// sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
+    pub note_view:
+        unsafe extern "C" fn(s: *mut DsSession, style: *const c_char, look: *const c_char) -> i32,
     /// Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
     /// Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau. Refusé si
     /// la météo ou le mode déjà choisis n'y sont pas possibles ; le monde précédent reste alors.
@@ -282,6 +286,7 @@ static API: DsApi = DsApi {
     unranked_reasons,
     open_profile,
     records_get,
+    note_view,
     load_world,
     get_world,
 };
@@ -447,6 +452,22 @@ unsafe extern "C" fn open_profile(
     unsafe {
         with(s, 0, |s| {
             s.open_profile(profiles(root)?, word(id, "Profil manquant")?)
+        })
+    }
+}
+
+unsafe extern "C" fn note_view(
+    s: *mut DsSession,
+    style: *const c_char,
+    look: *const c_char,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            s.note_view([
+                word(style, "Style manquant")?,
+                word(look, "Ambiance manquante")?,
+            ])
         })
     }
 }
