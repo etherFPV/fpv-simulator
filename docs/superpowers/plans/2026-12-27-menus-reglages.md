@@ -122,6 +122,41 @@ virtual TOptional<FDroneUiProblem> Problem() const = 0;         // texte, ce qui
 - [ ] Étendre `Reglages` : anciens `interface.toml` lus ; abîmé : défauts, message, original conservé. `Place` et `Style` sur chaque nouvel écran, à 150 % et +30 %.
 - [ ] Captures jour et nuit de chaque écran, regardées. `scripts/ui.sh essai` et `captures`.
 
+**Écrit le 28/12/2026, ni compilé ni essayé** : commandes, étalonnage, image et son (essais `Options`, `ImageRevient`, `Commandes`, `Assistant`, et `Navigation`, `Reglages`, `Place`, `Textes` étendus).
+
+**Écrit le 28/12/2026 sur une branche à part, ni compilé ni essayé** : Betaflight (avec ses rates, son mode Angle et ses versions), affichage en vol, accessibilité, Problèmes (essais `Brouillon`, `Risque`, `Problemes`, `OsdChoix`, `OsdAlerte`, et `reglages`, `reglages_vrais` dans `essai.c`). Choix faits :
+- Chaque écran tient en huit lignes : Betaflight est coupé en quatre écrans, et « Fantôme » passe dans l'affichage en vol. Le réglage « Style » d'`aspect-jeu` ferait une ligne de trop dans Réglages : le mettre dans Image à la fusion.
+- Le jeu parle à Betaflight, programme séparé, par `open_tuner` et la suite dans l'API C : un thread à part, une demande à la fois. L'API rend des codes, jamais une phrase ni un chemin.
+- Le mode Angle se met sur AUX2, seule voie apprise par l'étalonnage, ou jamais. Une autre voie réglée hors du jeu reste montrée.
+- « Copier » ne prend que des phrases des fichiers de textes.
+- « Tenir 1 s » vaut pour Réparer, D'origine et reprendre une version : une seconde est un choix [supposé].
+- Laissé de côté : la durée des messages, et les menus à la radio.
+
+- Reprendre, réparer et revenir à l'origine sont relus par Betaflight dans un dossier à part, avant de remplacer le fichier : après un échec, « Rien n'a changé » est toujours vrai (`a_change_betaflight_cannot_read_back_never_happened`).
+- Réglages changés hors du jeu : le brouillon repart des valeurs relues, et l'écran dit que les changements non appliqués sont perdus.
+- Alertes en vol, une seule à la fois, de la plus à la moins urgente : Betaflight muet, hors de la carte, batterie vide, posez-vous, batterie faible, bord de la carte.
+- Affichage en vol à 150 % : une ligne trop large grandit moins, jamais sous 100 % (`OsdTaille`).
+
+La partie Rust et C des lots C, D et de ces écrans est compilée et essayée le 28/12/2026, avec le vrai Betaflight, chaque essai vu échouer. La partie Unreal ne l'est pas.
+
+À lancer après la première compilation d'Unreal : `scripts/ui.sh essai`, `scripts/unreal.sh essai`, puis regarder les captures à 150 %.
+
+Choix faits pour les commandes, l'image et le son :
+- La limite d'images est « sans limite » par défaut, comme pour le délai mesuré ; 60 et 120 se choisissent. VSync reste éteint et n'est pas proposé.
+- Le champ et l'angle de la caméra sont « celui du drone » tant que le pilote ne choisit pas.
+- Fenêtre et définition s'essaient ensemble, 15 s. Elles vont dans `interface.toml`, pas dans les fichiers d'Unreal.
+- Un axe se lit et s'inverse à l'écran ; inversion et zone morte s'enregistrent aussitôt dans l'étalonnage. Une radio s'étalonne d'abord : rien n'est supposé de son modèle.
+- Pas de volume pour les chocs et les alertes : ces sons n'existent pas encore.
+- Au premier essai d'une fenêtre, l'ancienne taille est écrite dans `interface.toml` : jeu quitté pendant les 15 s, elle revient au lancement, même si Unreal a gardé l'autre. Une taille abîmée repart seule à zéro.
+
+- Le style (réaliste, manga) reste caché tant que le manga n'est pas fini ; `interface.toml` l'accepte. Sa ligne dans Image existe dans l'historique (`fa2f191`) : neuvième, elle demande de resserrer les lignes.
+
+À lancer après la première compilation :
+- [ ] `scripts/essais-menus.sh` : toute la suite Unreal des menus, en 30 minutes au plus, écrans Betaflight, affichage en vol, accessibilité et Problèmes compris.
+- [ ] `scripts/ui.sh fenetre` : vrai jeu quitté pendant l'essai, puis relancé. Échoue sans l'écriture de l'ancienne taille.
+- [x] `reversed_throttle_never_arms` (vrai Betaflight) : gaz inversés, manche en bas, interrupteur levé : pas armé ; gaz corrigés, interrupteur resté levé : pas armé non plus. `reversed_throttle_sends_full_throttle_at_rest` montre que la radio seule ne l'empêche pas.
+- [x] `several_adjustments_keep_the_calibration_from_before_the_first` : `.precedent.toml` reste l'étalonnage d'avant le premier changement à la main.
+
 # Lot D : étape 3a, API C, une version
 Fichiers : `drone-radio/src/{mapper,shared}.rs`, `drone-cabi/src/{input,session,types,lib}.rs`, `include/drone_sim.h`, `essai.c`, `Plugins/DroneSim` (liaison seulement).
 ```c
@@ -140,6 +175,9 @@ int32_t (*wizard_start)(struct DsSession *s);
 int32_t (*wizard_do)(struct DsSession *s, uint32_t action);   /* CONFIRM, SKIP, SAVE, CANCEL */
 int32_t (*wizard_get)(struct DsSession *s, struct DsWizard *out);
 ```
+**Écrit le 28/12/2026, ni compilé ni essayé**, avec une différence : étalonnage et liste d'appareils sont dans un objet à part, sans session (`open_controls`, `controls_view`, `controls_do`, `controls_choose`, `close_controls`, dans `controls.rs`). Une radio est ainsi rendue avant chaque vol. `choose_device` prend la clé gardée dans `interface.toml`. La reprise après une pause était déjà faite.
+- Débranché pendant l'étalonnage : `DS_GESTURE_UNPLUGGED`, affiché jusqu'à la fin du nouveau repos.
+- **Limite, interrupteur à un bouton par position** : chaque position est un bouton, toujours un enfoncé. S'il est sur « armé » au repos, l'étalonnage apprend l'envers et l'écran ne peut pas le voir : aucun message. Seule protection : la consigne « interrupteurs désarmés » du repos. Remède : refaire l'étalonnage, interrupteur désarmé.
 - L'automate tourne dans le thread de recherche de `input.rs` ; l'affichage ne fait que lire. Une session sans vol suffit : lister et étalonner marchent avant `start`.
 - `set_owner` refuse alors les manches hors du centre ; `find()` passe par `choose_device` au lieu du premier trouvé.
 - [ ] `menu_actions_never_reach_the_drone` (radio et manette virtuelles) : chaque geste est visible dans `pilot`, `channels` reste neutre. Échoue si `pilot` est copié dans `channels`.
@@ -189,3 +227,11 @@ Fichiers : `DroneUi` (dessin et choix), `DroneSim` (données), textes.
 - `quickrates_rc_expo` n'est ni montré ni changé : notre courbe Quick suppose OFF, sa valeur d'origine.
 - Configurator ouvert pendant un réglage (10.4) : avertissement à l'étape 4, avec l'écran réel. D'ici là, un changement fait entre lecture et application est refusé.
 - Vraie radio et vraie manette : jamais essayées.
+
+## Après relecture (28/12/2026)
+- `interface.toml` passe par `save_file` de l'API, la même écriture que les cartes : à côté, vidée sur le disque, puis renommée d'un coup. Il finit par `# fin` : un `.part` sans cette ligne a été coupé et ne sert pas.
+- Un étalonnage abîmé qui est remplacé reste sous `.abime.toml` ; `.precedent.toml` garde le dernier lisible.
+- `DsControlsView.note` est un code ; le détail, qui peut porter un chemin, va au journal.
+- Reprendre une version sans un réglage requis est refusé (`DS_TUNING_UNFIT_VERSION`).
+- Rates : noms et unités de Betaflight Configurator pour chaque type ; `rate_limit` s'appelle « Limite » ; la vitesse demandée manche à fond vient de notre courbe, comparée à Betaflight par `rates_are_kept_and_followed_in_every_type`.
+- Essai `fenetre` : sous `-RenderOffscreen`, la fausse fenêtre d'Unreal se dit toujours en plein écran, et aucune taille n'est gardée. Il lui faut une vraie fenêtre, dans l'écran virtuel.

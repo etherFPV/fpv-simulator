@@ -249,12 +249,8 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
         GameEvent::LeftMap => {
             "Sorti de la carte : baisser l'interrupteur d'armement pour revenir au départ"
         }
-        GameEvent::Upright { added_ns: 0 } => {
-            "Remis à l'endroit : ce n'est pas une simulation"
-        }
-        GameEvent::Upright { .. } => {
-            "Remis à l'endroit : ce n'est pas une simulation. +2 s"
-        }
+        GameEvent::Upright { added_ns: 0 } => "Remis à l'endroit : ce n'est pas une simulation",
+        GameEvent::Upright { .. } => "Remis à l'endroit : ce n'est pas une simulation. +2 s",
         GameEvent::NoRoom => "Pas la place de remettre le drone à l'endroit : retour au départ",
         _ => "",
     };

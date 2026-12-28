@@ -51,7 +51,16 @@ const FLook Looks[] = {
 	// Rang que ce jeu ne connaît pas encore : gris neutre.
 	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
 };
-constexpr uint32 GroundRank = 0;
+constexpr uint32 GroundRank = 0, BarkRank = 16;
+/** Rayon du bois au bas des modèles d'arbres, en cm : JOINT dans scripts/arbres.py. */
+constexpr double TreeRadius = 33;
+TAutoConsoleVariable<int32> CVarTrees(TEXT("DroneSim.Arbres"), 3, TEXT("0 : troncs seuls ; 1 : arbres ; 2 : arbres et leur ombre ; 3 : lisière autour de la carte en plus. Lu au chargement de la carte."));
+/** Relief autour de la carte, en cm : MARGIN_M dans map-core. */
+constexpr double GroundMargin = 5000;
+/** Lisière, en cm hors de la carte : sur ce relief, puis sur le lointain. */
+constexpr double EdgeNear = 200, EdgeMiddle = 4500, EdgeFar = 12000;
+/** Le sol d'une carte qui a des arbres. */
+const FLook ForestGround = { TEXT("SousBois"), FLinearColor(0.09f, 0.08f, 0.04f) };
 constexpr uint32 PlasterRank = 9;
 constexpr uint32 LampRank = 14;
 /** Au-delà, une ombre par lampe coûterait trop cher : lumières sans ombre. */
@@ -87,9 +96,9 @@ bool Fits(const UStaticMesh& Model, uint32 Rank, const FBox& Simple)
 }
 
 /** Vrai si la surface a une image, installée par scripts/decors.sh. */
-bool Dress(UMeshComponent& Component, uint32 Rank, bool bManga)
+bool Dress(UMeshComponent& Component, uint32 Rank, bool bManga, bool bForest = false)
 {
-	const FLook& Look = LookOf(Rank);
+	const FLook& Look = bForest && Rank == GroundRank ? ForestGround : LookOf(Rank);
 	if (Look.Name && !Look.bModel)
 	{
 		const FString Flat = FString::Printf(TEXT("/Game/Decor/Manga/MI_%s"), Look.Name), Real = FString::Printf(TEXT("/Game/Decor/MI_%s"), Look.Name);
@@ -165,6 +174,165 @@ FDroneReadMap FDroneReadMap::Read(const FString& Choice, const DsCatalog* Catalo
 	return Out;
 }
 
+/** Rayon du haut d'un tronc, en cm. */
+static double TopRadius(const TArray<FVector>& Points)
+{
+	const FBox Box(Points);
+	double Radius = 0;
+	for (const FVector& Point : Points)
+	{
+		Radius = Point.Z > Box.Max.Z - 1 ? FMath::Max(Radius, FVector::Dist2D(Point, Box.GetCenter())) : Radius;
+	}
+	return Radius;
+}
+
+void ADroneGeneratedMap::AddTrees(const TArray<FTransform>& Trunks)
+{
+	const double Start = FPlatformTime::Seconds();
+	static const TCHAR* Trees[][2] = {
+		{ TEXT("/Game/Decor/SM_Arbre_Frene1"), TEXT("/Game/Decor/SM_Ombre_Frene1") }, { TEXT("/Game/Decor/SM_Arbre_Frene2"), TEXT("/Game/Decor/SM_Ombre_Frene2") },
+		{ TEXT("/Game/Decor/SM_Arbre_Chene1"), TEXT("/Game/Decor/SM_Ombre_Chene1") }, { TEXT("/Game/Decor/SM_Arbre_Chene2"), TEXT("/Game/Decor/SM_Ombre_Chene2") },
+		{ TEXT("/Game/Decor/SM_Arbre_Tremble"), TEXT("/Game/Decor/SM_Ombre_Tremble") }, { TEXT("/Game/Decor/SM_Arbre_Pin"), TEXT("/Game/Decor/SM_Ombre_Pin") } };
+	TArray<FTransform> Places[UE_ARRAY_COUNT(Trees)];
+	for (const FTransform& Trunk : Trunks)
+	{
+		// Tiré de sa place : le même arbre à chaque vol.
+		FRandomStream Luck(GetTypeHash(FIntPoint(FMath::RoundToInt32(Trunk.GetLocation().X), FMath::RoundToInt32(Trunk.GetLocation().Y))));
+		const int32 Kind = Luck.RandHelper(UE_ARRAY_COUNT(Trees));
+		Places[Kind].Add(FTransform(FRotator(0, Luck.FRandRange(0.f, 360.f), 0), Trunk.GetLocation(), Trunk.GetScale3D()));
+	}
+	const int32 Detail = CVarTrees.GetValueOnGameThread();
+	int32 Shown = 0;
+	for (int32 k = 0; k < UE_ARRAY_COUNT(Trees); ++k)
+	{
+		// L'arbre sans son ombre, puis l'ombre d'une forme simple qu'on ne voit pas : celle des feuilles coûte trop.
+		for (int32 i = 0; i < FMath::Min(Detail, 2); ++i)
+		{
+			UStaticMesh* Mesh = Places[k].Num() && FPackageName::DoesPackageExist(Trees[k][i]) ? LoadObject<UStaticMesh>(nullptr, Trees[k][i]) : nullptr;
+			if (!Mesh)
+			{
+				continue;
+			}
+			auto* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("%s%d"), i ? TEXT("Ombre") : TEXT("Arbre"), k));
+			Component->SetupAttachment(RootComponent);
+			Component->SetStaticMesh(Mesh);
+			Component->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Component->SetCastShadow(i == 1);
+			Component->SetHiddenInGame(i == 1);
+			Component->bCastHiddenShadow = i == 1;
+			Component->bAffectDistanceFieldLighting = false;
+			Component->AddInstances(Places[k], false, true);
+			Component->RegisterComponent();
+			Shown += i ? 0 : Places[k].Num();
+		}
+	}
+	if (Trunks.Num())
+	{
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ARBRES troncs=%d arbres=%d detail=%d ms=%.1f"), Trunks.Num(), Shown, Detail, 1000 * (FPlatformTime::Seconds() - Start));
+	}
+}
+
+static const TCHAR* EdgeCards[] = { TEXT("/Game/Decor/SM_Lisiere_Frene1"), TEXT("/Game/Decor/SM_Lisiere_Frene2"), TEXT("/Game/Decor/SM_Lisiere_Chene1"),
+	TEXT("/Game/Decor/SM_Lisiere_Chene2"), TEXT("/Game/Decor/SM_Lisiere_Tremble"), TEXT("/Game/Decor/SM_Lisiere_Pin") };
+
+TArray<TArray<FTransform>> DroneSim::EdgeTrees(const FBox2D& Map, double Step, double Near, double Far)
+{
+	TArray<TArray<FTransform>> Places;
+	Places.SetNum(UE_ARRAY_COUNT(EdgeCards));
+	const FBox2D Outside = Map.ExpandBy(Far);
+	for (int32 Row = 0; Row * Step < Outside.GetSize().Y; ++Row)
+	{
+		for (int32 Column = 0; Column * Step < Outside.GetSize().X; ++Column)
+		{
+			FRandomStream Luck(GetTypeHash(FIntPoint(Column, Row)));
+			// Un tirage par ligne : l'ordre des paramètres d'un appel n'est pas fixé.
+			const double X = Luck.FRand(), Y = Luck.FRand();
+			const FVector2D At = Outside.Min + Step * FVector2D(Column + X, Row + Y);
+			const double Away = FMath::Sqrt(Map.ComputeSquaredDistanceToPoint(At));
+			if (Away >= Near && Away < Far)
+			{
+				const int32 Kind = Luck.RandHelper(Places.Num());
+				const FRotator Turn(0, Luck.FRandRange(0.f, 360.f), 0);
+				Places[Kind].Add(FTransform(Turn, FVector(At, 0), FVector(Luck.FRandRange(0.75f, 1.f))));
+			}
+		}
+	}
+	return Places;
+}
+
+void ADroneGeneratedMap::PlantEdge(const TCHAR* Name, const TArray<TArray<FTransform>>& Places)
+{
+	for (int32 k = 0; k < Places.Num(); ++k)
+	{
+		UStaticMesh* Mesh = Places[k].Num() && FPackageName::DoesPackageExist(EdgeCards[k]) ? LoadObject<UStaticMesh>(nullptr, EdgeCards[k]) : nullptr;
+		if (!Mesh)
+		{
+			continue;
+		}
+		auto* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("%s%d"), Name, k));
+		Component->SetupAttachment(RootComponent);
+		Component->SetStaticMesh(Mesh);
+		Component->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		Component->bAffectDistanceFieldLighting = false;
+		Component->AddInstances(Places[k], false, true);
+		Component->RegisterComponent();
+	}
+}
+
+void ADroneGeneratedMap::AddEdge(const TCHAR* Name, double Near, double Far)
+{
+	const double Start = FPlatformTime::Seconds();
+	const FBox2D Wood(TrunkSpots);
+	if (TrunkSpots.Num() < 10 || CVarTrees.GetValueOnGameThread() < 3)
+	{
+		return;
+	}
+	// Hauteur du sol, par carrés de 4 m : le point le plus bas, un arbre enterré se voit moins qu'un arbre en l'air.
+	constexpr double Cell = 400;
+	auto CellOf = [](const FVector2D& At) { return FIntPoint(FMath::FloorToInt32(At.X / Cell), FMath::FloorToInt32(At.Y / Cell)); };
+	TMap<FIntPoint, double> Low;
+	FBox2D Soil(ForceInit);
+	double Lowest = UE_DOUBLE_BIG_NUMBER;
+	for (uint32 i = 0; i < View.map.instance_count; ++i)
+	{
+		const DsInstance& One = View.map.instances[i];
+		if (View.map.meshes[One.mesh].material != GroundRank)
+		{
+			continue;
+		}
+		const FTransform Place(DroneSim::ToUnreal(One.rotation_wxyz), DroneSim::ToUnreal(One.position_m), FVector(One.scale));
+		for (const FVector& Corner : Corners[One.mesh])
+		{
+			const FVector At = Place.TransformPosition(Corner);
+			Soil += FVector2D(At);
+			double& Height = Low.FindOrAdd(CellOf(FVector2D(At)), At.Z);
+			Height = FMath::Min(Height, At.Z);
+			Lowest = FMath::Min(Lowest, At.Z);
+		}
+	}
+	// Une carte fermée par des murs n'a pas de relief autour d'elle : pas de lisière.
+	const FBox2D Map = Soil.ExpandBy(-GroundMargin);
+	if (!Map.ExpandBy(100).IsInside(Wood))
+	{
+		return;
+	}
+	// Aussi serrés que ceux de la carte.
+	TArray<TArray<FTransform>> Places = DroneSim::EdgeTrees(Map, FMath::Sqrt(Map.GetArea() / TrunkSpots.Num()), Near, Far);
+	int32 Shown = 0;
+	for (TArray<FTransform>& Kind : Places)
+	{
+		for (FTransform& Tree : Kind)
+		{
+			const FVector At = Tree.GetLocation();
+			const double* Height = Low.Find(CellOf(Soil.GetClosestPointTo(FVector2D(At))));
+			Tree.SetLocation(FVector(At.X, At.Y, Height ? *Height : Lowest));
+		}
+		Shown += Kind.Num();
+	}
+	PlantEdge(Name, Places);
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LISIERE de=%.0f a=%.0f arbres=%d ms=%.1f"), Near / 100, Far / 100, Shown, 1000 * (FPlatformTime::Seconds() - Start));
+}
+
 void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 {
 	Package = Read.Package;
@@ -178,8 +346,13 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 	const DsMap& Map = View.map;
 	for (uint32 i = 0; i < Map.mesh_count; ++i)
 	{
+		bForest |= Map.meshes[i].material == BarkRank;
+	}
+	for (uint32 i = 0; i < Map.mesh_count; ++i)
+	{
 		AddShape(Map.meshes[i], i);
 	}
+	TArray<FTransform> Trunks;
 	for (uint32 i = 0; i < Map.instance_count; ++i)
 	{
 		const DsInstance& One = Map.instances[i];
@@ -187,6 +360,12 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 		Shapes[One.mesh]->AddInstance(Models[One.mesh] ? ModelPlace(Map.meshes[One.mesh].material) * Place : Place, true);
 		const FBox Box = FBox(Corners[One.mesh]).TransformBy(Place);
 		const DsMesh& Mesh = Map.meshes[One.mesh];
+		// Un tronc couché n'a pas de feuillage.
+		if (Mesh.material == BarkRank && Box.GetSize().Z > 3 * Box.GetSize().X)
+		{
+			TrunkSpots.Add(FVector2D(Box.GetCenter()));
+			Trunks.Add(FTransform(FQuat::Identity, FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Max.Z), FVector(TopRadius(Corners[One.mesh]) * One.scale / TreeRadius)));
+		}
 		if (Mesh.material != GroundRank)
 		{
 			Scenery += Box;
@@ -204,9 +383,12 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 	{
 		AddLamp(Point);
 	}
+	AddTrees(Trunks);
+	AddEdge(TEXT("Lisiere"), EdgeNear, EdgeMiddle);
 	AddCables(Map);
 	UE_LOG(LogDroneSim, Display, TEXT("Carte générée %s : %u maillages, %u objets, %u segments de câble, %u portiques, %d modèles, sol %s"), UTF8_TO_TCHAR(View.content_id), Map.mesh_count,
 		Map.instance_count, Map.capsule_count, Map.gate_count, Models.FilterByPredicate([](bool bModel) { return bModel; }).Num(), bPlainGround ? TEXT("uni") : TEXT("avec image"));
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CARTE pose_ms=%.1f"), 1000 * (FPlatformTime::Seconds() - Start));
 }
 
 /** Sommet d'un maillage, en cm. */
@@ -303,7 +485,7 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	Component->SetupAttachment(RootComponent);
 	Component->SetStaticMesh(Model ? Model : Asset);
 	Component->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	const bool bImage = Model || Dress(*Component, Mesh.material, bManga);
+	const bool bImage = Model || Dress(*Component, Mesh.material, bManga, bForest);
 	bPlainGround &= Mesh.material != GroundRank || !bImage;
 	if (Model)
 	{
@@ -347,14 +529,14 @@ UStaticMeshComponent* ADroneGeneratedMap::AddGround(const TCHAR* Name, const TAr
 	Ground->bAffectDynamicIndirectLighting = false;
 	Ground->bAffectDistanceFieldLighting = false;
 	Ground->SetReceivesDecals(false);
-	Dress(*Ground, GroundRank, bManga);
+	Dress(*Ground, GroundRank, bManga, bForest);
 	Ground->RegisterComponent();
 	return Ground;
 }
 
 UMaterialInstanceDynamic* ADroneGeneratedMap::AddHorizon()
 {
-	const TCHAR* FarPath = TEXT("/Game/Decor/M_SolLoin");
+	const TCHAR* FarPath = bForest ? TEXT("/Game/Decor/M_SousBoisLoin") : TEXT("/Game/Decor/M_SolLoin");
 	if (!Package || bPlainGround || !FPackageName::DoesPackageExist(FarPath))
 	{
 		return nullptr;
@@ -436,6 +618,7 @@ UMaterialInstanceDynamic* ADroneGeneratedMap::AddHorizon()
 		}
 	}
 	AddGround(TEXT("Raccord"), Points, Border.Num(), Normals);
+	AddEdge(TEXT("LisiereLoin"), EdgeMiddle, EdgeFar);
 	Points.Reset();
 	for (const double Out : { 20000.0, 4000000.0 })
 	{

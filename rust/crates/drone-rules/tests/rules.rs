@@ -312,6 +312,60 @@ fn an_armed_drone_is_never_put_upright() {
     }
 }
 
+/// Il roule encore : attendre qu'il s'arrête, une demi-seconde.
+#[test]
+fn a_moving_drone_is_not_put_upright_yet() {
+    let mut f = small();
+    f.fly([DVec3::X]);
+    f.attitude = DQuat::from_rotation_x(PI);
+    (f.pilot.armed, f.pilot.switch_up) = (false, false);
+    f.fly([DVec3::X; 1_000]);
+    f.stay(499, DVec3::X);
+    assert_eq!(f.requests, 0);
+    f.stay(1, DVec3::X);
+    assert_eq!(f.last_request, Some(Request::Upright));
+}
+
+/// Leçon, poursuite, course contre l'ordinateur : leur horloge ne connaît pas la pénalité.
+#[test]
+fn no_help_where_the_clock_is_not_the_lap_alone() {
+    let body = Body {
+        mass_kg: 0.025,
+        radius_m: 0.05,
+    };
+    let gates = || {
+        vec![
+            gate("a", DVec3::X * 10.0, 0.0),
+            gate("b", DVec3::X * 20.0, 0.0),
+        ]
+    };
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/modes/course-ordinateur.toml");
+    let versus = Mode::from_toml(text, "etherfpv.base").unwrap();
+    let versus = Game::new(versus.into(), course(gates()).into(), None, body, 0).unwrap();
+    let text = lesson_text(&step_text("{ measure = \"height_m\", min = 900 }", ""));
+    let lesson = Lesson::from_toml(&text, "etherfpv.base").unwrap();
+    let lesson = Game::teach(lesson.into(), course(gates()).into(), None, body, 0).unwrap();
+    let setup = std::sync::Arc::new(chase_setup(ChaseLevel::named("normal").unwrap()));
+    let path = chase_course(|m| setup.lead().route().dot(m));
+    let chase = Game::chase(setup, path.into(), None, body, 0).unwrap();
+    for (name, game) in [("versus", versus), ("leçon", lesson), ("poursuite", chase)] {
+        let mut f = Flying::new(game);
+        f.fly([DVec3::X]);
+        // Une poursuite en cours a ses propres reprises : seule sa fin compte ici.
+        let running = |f: &Flying| f.game.view().chase.is_some_and(|c| c.end.is_none());
+        for _ in 0..1_000 {
+            if running(&f) {
+                f.stay(1_000, DVec3::X);
+            }
+        }
+        assert!(!running(&f), "{name}");
+        f.attitude = DQuat::from_rotation_x(PI);
+        lower(&mut f, DVec3::X);
+        assert_ne!(f.last_request, Some(Request::Upright), "{name}");
+    }
+}
+
 #[test]
 fn a_big_drone_on_its_back_goes_home() {
     let mut f = Flying::new(two());
