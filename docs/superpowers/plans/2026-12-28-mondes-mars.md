@@ -47,11 +47,11 @@
 
 **Correction** : la première version de ce plan disait « 2,5 fois plus bas » pour 1 kg. Elle oubliait la viscosité, plus faible dans le CO₂ froid (1,13e-5 contre 1,75e-5 Pa·s [2]). C'est 1,4 à 1,6 fois.
 
-**Rayon du banc** : l'article ne l'écrit pas. Ses courbes de poussée et de puissance donnent 0,723 m, et une vitesse du son de 336 m/s, normale pour de l'air ; 0,605 m demanderait de l'air vers −75 °C. La fiche prend 0,723. Effet, à 10,5° [G, C] :
+**Rayon du banc** : l'article ne l'écrit pas. Ses courbes de poussée et de puissance donnent 0,723 m, et une vitesse du son de 336 m/s, normale pour de l'air ; 0,605 m demanderait de l'air vers −75 °C. **Contradiction non résolue** : l'article donne une solidité de 0,148, celle d'Ingenuity à 0,605 m ; les mêmes pales à 0,723 m feraient environ 0,124. La fiche prend 0,723. Effet, à 10,5° [G, C] :
 
 | Rayon | C_T | C_P | kf | kq | Stationnaire |
 |---|---|---|---|---|---|
-| 0,605 | 0,0138 | 0,00279 | 9,86e-5 | 1,21e-5 | 2 076 tr/min, 497 W |
+| 0,605 | 0,0138 | 0,00280 | 9,85e-5 | 1,21e-5 | 2 076 tr/min, 497 W |
 | **0,723** | 0,0135 | 0,00285 | 9,67e-5 | 1,23e-5 | 2 096 tr/min, 522 W |
 
 **Principal risque** : la réponse des moteurs. De si grandes hélices accélèrent lentement, et la NASA juge le pilotage par le régime incertain pour un grand engin [2]. Ni moteur, ni batterie, ni inertie ne viennent d'une source : [S], sauf la pale, 43 g [2]. L'essai avec Betaflight décide.
@@ -66,7 +66,9 @@
 | V3 | Régime qui porte 1,8 kg à C_T = 0,015, bas de la plage de conception [7] | environ 2 400 tr/min [8] | 10 % |
 | V4 | Deux rotors, même pas : C_T calé à 0,0100, prédit à 0,0300 | figures 16 et 20 [4] | 10 % |
 
-V3 est faible : Ingenuity change le pas de ses pales. Un échec s'écrit dans le rapport ; la tolérance ne bouge pas. Conversion : `C_T hélice = (π³/4) · C_T hélicoptère`.
+V3 est faible : Ingenuity change le pas de ses pales. Un échec s'écrit dans le rapport ; la tolérance ne bouge pas. **Résultats (28/12)** : V1 +1,0 %, V2 au pire +9,6 % en poussée et +12,1 % en puissance, V3 −0,5 % : réussis. **V4 : échec**, −9,7 à −13,4 %. La règle et la tolérance étaient commitées (cb53639) avant le relevé des points. À densité triplée, la vraie poussée monte plus que prévu ; la hausse du Reynolds est une cause plausible, non prouvée. L'essai garde l'échec tel que mesuré, chaque écart entre −14 et −9 %, ce qui n'est pas une tolérance. Conséquence : la fiche martienne ne vaut que près de 0,017 kg/m³, et une hélice terrestre transposée sur Mars pousse sans doute moins que calculé.
+
+Conversion : `C_T hélice = (π³/4) · C_T hélicoptère`.
 
 ## Drones terrestres sur Mars
 Poussée/poids, plein gaz, batterie pleine, **sans** perte supposée [C] : 5 pouces 0,77, référence 0,80, petit caréné 0,33 ; moitié moins avec le facteur 0,5. Aucun ne décolle. Bouts d'hélice des 5 pouces : Mach 1,3 à 1,4, hors de tout domaine mesuré. À 0,022 kg/m³, borne haute de la NASA, la référence sans perte atteint 1,02 : le message donne la valeur calculée, jamais « impossible ».
@@ -84,21 +86,22 @@ Chaque essai est vu échouer en cassant la règle citée.
 
 ### Tâche 1 : la planète
 `weather/src/planet.rs` : `Planet::from_toml`, format de la conception, densité `p/(R·T)`.
-- [ ] `mars_air` : 0,017 à 1 %. Casse : constante de l'air terrestre.
-- [ ] `trapped_planets_are_refused` : champ inconnu, NaN, hors bornes, `id = "terre"`.
-- [ ] `vacuum_needs_no_gas`. Casse : gaz exigé à pression nulle.
+- [x] `mars_air` : 0,017 à 1 %. Casse : constante de l'air terrestre.
+- [x] `trapped_planets_are_refused` : champ inconnu, NaN, hors bornes, `id = "terre"`.
+- [x] `vacuum_needs_no_gas`. Casse : gaz exigé à pression nulle.
 
 ### Tâche 2 : V1 à V4
 `drone-calc/tests/ingenuity.rs` et `ingenuity.toml` : points relevés, incertitude de lecture, adresses.
-- [ ] `chamber_thrust_coefficient` (V1). Casse : diamètre pour rayon.
-- [ ] `density_law_holds_on_the_bench` (V2, V4). Casse : densité oubliée.
-- [ ] `hover_speed_of_ingenuity` (V3). Casse : gravité terrestre.
+- [x] `chamber_thrust_coefficient` (V1). Casse : diamètre pour rayon.
+- [x] `density_law_holds_on_the_bench` (V2, V4). Casse : densité oubliée.
+- [x] `hover_speed_of_ingenuity` (V3). Casse : gravité terrestre.
 
 ### Tâche 3 : fiches
+Borne d'inertie de `drone-params` : 2 × la masse, soit un rayon de giration de 1,4 m, au lieu de 1 kg·m² ; ce drone a 2 kg·m². Gains Betaflight jamais essayés.
 Fiche et `betaflight.txt` dans `drone-headless/essais/mars-5kg/`, **hors du catalogue** : sur Terre, elle pousserait 72 fois trop à régime égal.
-- [ ] `mars_drone_margins` : poussée/poids de 1,5 à 2,2, Mach ≤ 0,80 à plein gaz. Casse : `rho_ref = 1,225`.
-- [ ] `mars_drone_stays_in_the_measured_domain` : Reynolds de 0,6 à 1,8 fois le poids, pour les deux rayons du banc. Casse : masse de 1 kg.
-- [ ] `earth_drones_stay_on_mars_ground` : plein gaz 5 s avec `drone_core::step`, facteurs 0,5 et 1 : montée < 1 mm pour les trois drones, > 10 m sur Terre. Casse : densité terrestre.
+- [x] `mars_drone_margins` : poussée/poids de 1,5 à 2,2, Mach ≤ 0,80 à plein gaz. Casse : `rho_ref = 1,225`.
+- [x] `mars_drone_stays_in_the_measured_domain` : Reynolds de 0,6 à 1,8 fois le poids, pour les deux rayons du banc. Casse : masse de 1 kg.
+- [x] `earth_drones_stay_on_mars_ground` : plein gaz 5 s avec `drone_core::step`, facteurs 0,5 et 1 : montée < 1 mm pour les trois drones, > 10 m sur Terre. Casse : densité terrestre.
 
 Commande : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-calc -p drone-headless"`, puis `scripts/verifier.sh`. **Relecture 1.**
 
@@ -140,4 +143,4 @@ V1 à V4 rapportés, réussis ou non ; tâche 5 réussie ; Terre au bit près ; 
 5. [Aerospace America](https://aerospaceamerica.aiaa.org/departments/martian-aviator/), entretien avec AeroVironment.
 6. [Koning, 2019](https://rotorcraft.arc.nasa.gov/Publications/files/koning_AIAA_2019.pdf).
 7. [Koning, 2018](https://rotorcraft.arc.nasa.gov/Publications/files/Koning_Johnson_Grip_Improved_Mars_Helicopter.pdf), figure 22.
-8. [JPL](https://www.jpl.nasa.gov/news/press_kits/ingenuity/landing/quick_facts/).
+8. [JPL](https://www.jpl.nasa.gov/news/press_kits/ingenuity/landing/quick_facts/), non recontrôlée : le site a répondu 403 à la relecture.
