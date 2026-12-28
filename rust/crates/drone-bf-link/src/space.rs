@@ -35,7 +35,8 @@ impl Network {
     /// Refus : le système ne le permet pas, comme Ubuntu 24.04 sans réglage. Ne jamais continuer
     /// alors avec `Shared`.
     pub fn own() -> io::Result<Self> {
-        Ok(Self::Own(Arc::new(Space::open()?)))
+        let space = Space::open().map_err(explain)?;
+        Ok(Self::Own(Arc::new(space)))
     }
 
     /// `Shared` : les ports sont libres. `Own` : aucun Betaflight n'est visible hors d'un espace.
@@ -129,10 +130,14 @@ impl Space {
 /// Ports de Betaflight ouverts sur la machine, hors de tout espace à part. Une partie en réseau
 /// exige une liste vide. Erreur : on ne sait pas, donc pas de partie.
 pub fn exposed_ports() -> io::Result<Vec<u16>> {
-    let read = |name: &str| match fs::read_to_string(format!("/proc/thread-self/net/{name}")) {
+    exposed_in(|name| fs::read_to_string(format!("/proc/thread-self/net/{name}")))
+}
+
+fn exposed_in(table: impl Fn(&str) -> io::Result<String>) -> io::Result<Vec<u16>> {
+    let read = |name: &str| match table(name) {
         // Sans IPv6, ses tables n'existent pas.
         Err(e) if e.kind() == io::ErrorKind::NotFound && name.ends_with('6') => Ok(String::new()),
-        table => table,
+        read => read,
     };
     let tcp = [read("tcp")?, read("tcp6")?];
     let udp = [read("udp")?, read("udp6")?];
@@ -170,7 +175,20 @@ fn has(table: &str, port: u16, state: Option<&str>) -> bool {
 
 /// Isole tout le programme appelant, avant son premier thread : le système refuse ensuite.
 pub fn isolate() -> io::Result<()> {
-    isolate_as(&maps())
+    isolate_as(&maps()).map_err(explain)
+}
+
+/// Refus du système, dit au joueur ; le sien parle de disque plein quand les espaces manquent.
+fn explain(e: io::Error) -> io::Error {
+    let text = match e.raw_os_error() {
+        Some(libc::ENOSPC | libc::EUSERS) => {
+            "trop de réseaux isolés déjà ouverts, ou limite du système à zéro"
+        }
+        Some(libc::EPERM | libc::EACCES) => "ce système ne permet pas d'isoler un programme",
+        Some(libc::EMFILE | libc::ENFILE) => "trop de fichiers ouverts",
+        _ => return e,
+    };
+    io::Error::new(e.kind(), text)
 }
 
 /// Même identité dedans et dehors : sinon, les fichiers seraient à « nobody ».
@@ -417,6 +435,76 @@ mod tests {
             }
         }
         assert!(exposed(&table("00000000:1683", "0A"), &table("00000000:232D", "07")).is_empty());
+    }
+
+    /// Ne pas savoir n'est pas « rien d'ouvert ».
+    #[test]
+    fn an_unreadable_table_is_an_error() {
+        for bad in ["tcp", "tcp6", "udp", "udp6"] {
+            let without = |kind: io::ErrorKind| {
+                exposed_in(|name| {
+                    if name == bad {
+                        Err(kind.into())
+                    } else {
+                        Ok(String::new())
+                    }
+                })
+            };
+            let refused = without(io::ErrorKind::PermissionDenied).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied, "{bad}");
+            // Un noyau sans IPv6 n'a pas ses tables.
+            let absent = without(io::ErrorKind::NotFound);
+            assert_eq!(absent.is_ok(), bad.ends_with('6'), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_is_said_in_plain_words() {
+        for code in [
+            libc::ENOSPC,
+            libc::EUSERS,
+            libc::EPERM,
+            libc::EACCES,
+            libc::EMFILE,
+        ] {
+            let text = explain(io::Error::from_raw_os_error(code)).to_string();
+            assert!(!text.contains("os error"), "{text}");
+        }
+        let full = explain(io::Error::from_raw_os_error(libc::ENOSPC)).to_string();
+        assert!(full.contains("réseaux isolés"), "{full}");
+    }
+
+    /// Héritée, une prise de l'espace donnerait les moteurs à tout programme lancé par le jeu.
+    #[test]
+    #[ignore = "réseau isolé"]
+    fn no_program_of_the_game_inherits_the_space() {
+        let Network::Own(space) = Network::own().unwrap() else {
+            unreachable!()
+        };
+        // La réserve de départ, puis celle qui la remplace.
+        let mut all: Vec<_> = (0..=STREAMS).map(|_| space.stream().unwrap()).collect();
+        all.append(&mut space.streams.lock().unwrap());
+        assert_eq!(all.len(), 2 * STREAMS);
+        let more = [
+            space.user.as_raw_fd(),
+            space.net.as_raw_fd(),
+            space.motors.as_raw_fd(),
+        ];
+        let copy = Network::Own(space.clone()).motors().unwrap();
+        let fds = all
+            .iter()
+            .map(AsRawFd::as_raw_fd)
+            .chain(more)
+            .chain([copy.as_raw_fd()]);
+        for fd in fds {
+            // SAFETY: appel système sans pointeur.
+            let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+            assert_eq!(
+                flags & libc::FD_CLOEXEC,
+                libc::FD_CLOEXEC,
+                "prise {fd} : {flags}"
+            );
+        }
     }
 
     #[test]

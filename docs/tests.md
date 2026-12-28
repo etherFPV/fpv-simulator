@@ -31,7 +31,7 @@ Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'es
 
 ## Mesures de temps
 
-Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`), celui de la météo, le contrôle des plus grandes cartes (`cout-cartes`) et la cadence avec Betaflight (60 s). Le temps processeur dépend lui aussi de la charge : cœurs et mémoire sont partagés. Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.
+Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`), celui de la météo, le contrôle des plus grandes cartes (`cout-cartes`) et la cadence avec Betaflight (60 s, puis 20 s dans un réseau isolé). Le temps processeur dépend lui aussi de la charge : cœurs et mémoire sont partagés. Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.
 
 Un vol qui ne rate que la règle des silences (20 ms) pendant que d'autres programmes prennent plus de 2 cœurs ne prouve rien : le contrôle refait alors tous les vols seuls, et ce second essai décide. Machine calme ou autre faute : c'est un échec.
 

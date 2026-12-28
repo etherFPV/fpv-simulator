@@ -67,6 +67,10 @@ Le jeu a trop de threads pour s'isoler lui-même : le système refuse. **Solutio
 
 **Condition (décision 57)** : aucun code n'ouvre de partie tant que `Network::Own` n'est pas prouvé dans Unreal, sous `steam-run`, à 1 kHz. Cet essai demande une ligne dans `drone-cabi`.
 
+- [ ] **Avant toute ouverture de partie : relire les ports pendant toute la partie.** Aujourd'hui, `exposed_ports()` n'est lu qu'au lancement et à la relance d'un Betaflight isolé. Un Betaflight en solo ouvert ensuite, par un autre jeu ou par Configurator, écoute partout et passe inaperçu. Relire à l'ouverture, à chaque entrée d'invité, puis chaque seconde [supposé] ; port vu : partie fermée, avec la raison. Essai : un Betaflight ordinaire lancé en pleine partie la ferme.
+
+**Relecture indépendante** : faite le 28/12/2026. Isolation tenue hors d'Unreal : Betaflight refusé depuis la machine et depuis un faux voisin, aucun reste après un arrêt forcé.
+
 **Relecture indépendante obligatoire** avant N2. Les vols en solo gardent `Shared` : rien ne change pour eux.
 
 ## Lot N2 : `drone-net`, sans jeu

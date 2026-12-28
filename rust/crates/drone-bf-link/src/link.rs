@@ -60,7 +60,7 @@ impl SitlLink {
             .map_err(LinkError::io("Port des moteurs"))?;
         stamp_arrivals(&socket).map_err(LinkError::io("Heure d'arrivée des commandes"))?;
         let to = |port| SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
-        Ok(Self {
+        let mut link = Self {
             socket,
             fdm_to: to(fdm_port),
             rc_to: to(rc_port),
@@ -70,7 +70,11 @@ impl SitlLink {
             rate: 1.0,
             times_s: None,
             stats: LinkStats::default(),
-        })
+        };
+        // Un espace isolé garde sa prise d'un vol à l'autre : les ordres du vol d'avant y attendent.
+        link.poll_motors();
+        link.stats = LinkStats::default();
+        Ok(link)
     }
 
     /// À appeler après chaque relance de Betaflight : il reprend le premier paquet comme origine
