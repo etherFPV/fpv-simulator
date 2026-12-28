@@ -159,7 +159,7 @@ fn run(mut desk: Desk, shared: &Shared, orders: &Receiver<Order>) {
         let wanted = desk.using.as_ref().map(|u| &u.calibration);
         if reading.as_ref().map(|(c, _)| c) != wanted {
             // L'ancien rend l'appareil avant que le nouveau ne le prenne.
-            reading = None;
+            drop(reading.take());
             reading = wanted.and_then(|c| Some((c.clone(), RadioThread::spawn(c.clone()).ok()?)));
         }
         let status = reading.as_ref().map(|(_, r)| r.status());
@@ -598,9 +598,9 @@ mod tests {
         act(&mut desk, DS_CONTROL_INVERT, 1);
         let view = desk.view(&RadioStatus::default());
         assert_eq!((view.inverted, desk.note.as_str()), ([1, 1, 0, 0], ""));
-        // Remis à l'endroit, puis un autre axe : l'étalonnage d'origine reste à côté.
-        act(&mut desk, DS_CONTROL_INVERT, 1);
+        // Un autre axe, puis le premier remis à l'endroit : l'étalonnage d'origine reste à côté.
         act(&mut desk, DS_CONTROL_INVERT, 3);
+        act(&mut desk, DS_CONTROL_INVERT, 1);
         let mut all = files(&dir).into_iter();
         let (_, kept) = all
             .find(|(p, _)| p.to_string_lossy().ends_with(".precedent.toml"))
