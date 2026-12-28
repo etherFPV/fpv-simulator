@@ -142,21 +142,31 @@ fn family(q: &Question) -> (bool, &str) {
     }
 }
 
-fn families<'a>(list: &[&'a Question]) -> BTreeMap<(bool, &'a str), usize> {
-    let mut sizes = BTreeMap::new();
+/// Questions de chaque famille : en réserve, puis en révision.
+type Sizes<'a> = BTreeMap<(bool, &'a str), [usize; 2]>;
+
+fn sizes<'a>(list: &[&'a Question]) -> Sizes<'a> {
+    let mut all = Sizes::new();
     for q in list {
-        *sizes.entry(family(q)).or_default() += 1;
+        all.entry(family(q)).or_default()[usize::from(q.pool == Pool::Revision)] += 1;
     }
-    sizes
+    all
 }
 
-/// Examens que ces questions peuvent remplir, à `quota` par examen, sans répétition ni deux
-/// variantes ensemble.
-fn exams(list: &[&Question], quota: usize) -> usize {
-    let sizes = families(list);
-    // En n examens, une famille sert n fois au plus.
-    let enough = |n: &usize| sizes.values().map(|s| s.min(n)).sum::<usize>() >= quota * n;
-    (1..).take_while(enough).count()
+/// Examens que ces questions d'un thème peuvent remplir, à `quota` par examen, sans répétition ni
+/// deux variantes ensemble : ceux de la réserve seule, puis ceux qui restent possibles ensuite avec toutes les questions.
+fn exams(sizes: &Sizes, quota: usize) -> [usize; 2] {
+    let sum = |part: &dyn Fn(&[usize; 2]) -> usize| sizes.values().map(part).sum::<usize>();
+    let most = |fits: &dyn Fn(usize) -> bool| (1..=sum(&|s| s[0] + s[1])).rev().find(|&n| fits(n));
+    // Une famille sert au plus une fois par examen.
+    let fresh = most(&|n| sum(&|s| s[0].min(n)) >= quota * n).unwrap_or(0);
+    let rest = most(&|n| {
+        // Les premiers examens prennent d'abord les variantes en trop pour les suivants.
+        let spare = sum(&|s| s[0].min(fresh).min((s[0] + s[1]).saturating_sub(n)));
+        let taken = (quota * fresh).saturating_sub(spare);
+        sum(&|s| (s[0] + s[1]).min(n)) >= quota * n + taken
+    });
+    [fresh, rest.unwrap_or(0)]
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,12 +334,10 @@ impl Course {
         Ok(())
     }
 
-    /// Questions du thème jamais posées à un examen : la réserve, puis celles de la révision.
-    fn unasked<'a>(&self, bank: &'a Bank, topic: Topic, today: Date) -> [Vec<&'a Question>; 2] {
+    /// Questions du thème jamais posées à un examen.
+    fn unasked<'a>(&self, bank: &'a Bank, topic: Topic, today: Date) -> Vec<&'a Question> {
         let new = |q: &&Question| !self.asked.contains_key(&q.meta.id);
-        let all = usable(bank, topic, today).filter(new);
-        let (reserve, revision) = all.partition(|q| q.pool == Pool::Reserve);
-        [reserve, revision]
+        usable(bank, topic, today).filter(new).collect()
     }
 
     /// Le nombre voulu par thème, sans deux variantes. D'abord les jamais posées, réserve en tête ;
@@ -346,15 +354,21 @@ impl Course {
         let mut all = Vec::with_capacity(bank.exam().size());
         for &t in bank.exam().topics() {
             let quota = Exam::quota(t);
-            let mut list = Vec::new();
-            for mut new in self.unasked(bank, t, today) {
-                // Une famille qui a encore une variante pour chaque examen possible passe devant :
-                // sinon, ses variantes resteraient seules à la fin, et un examen neuf serait perdu.
-                let (sizes, exams) = (families(&new), exams(&new, quota));
-                let urgent = |q: &Question| sizes[&family(q)] >= exams;
-                new.sort_by_cached_key(|q| (!urgent(q), rank(seed, &q.meta.id, 0)));
-                list.append(&mut new);
-            }
+            let mut list = self.unasked(bank, t, today);
+            // Une famille qui a encore une variante pour chaque examen possible passe devant, puis
+            // celles qui en ont trop : sinon, un examen neuf promis serait perdu.
+            let sizes = sizes(&list);
+            let [fresh, rest] = exams(&sizes, quota);
+            list.sort_by_cached_key(|q| {
+                let [reserve, revision] = sizes[&family(q)];
+                let (open, all) = (q.pool == Pool::Revision, reserve + revision);
+                let order = if fresh > 0 {
+                    [open, reserve < fresh, all <= rest]
+                } else {
+                    [all < rest, open, false]
+                };
+                (order, rank(seed, &q.meta.id, 0))
+            });
             let last = |q: &Question| self.asked.get(&q.meta.id).copied();
             let mut old: Vec<_> = usable(bank, t, today)
                 .filter(|q| last(q).is_some())
@@ -442,18 +456,23 @@ impl Course {
 
     /// Examens encore possibles sans aucune question déjà posée à un examen.
     pub fn new_exams(&self, bank: &Bank, today: Date) -> usize {
-        let left = |&t: &Topic| -> usize {
-            let new = self.unasked(bank, t, today);
-            new.iter().map(|list| exams(list, Exam::quota(t))).sum()
-        };
-        bank.exam().topics().iter().map(left).min().unwrap_or(0)
+        let left = |[fresh, rest]: [usize; 2]| fresh + rest;
+        self.left_by_topic(bank, today).map(left).min().unwrap_or(0)
     }
 
     /// Parmi eux, ceux sans aucune question ouverte à la révision : les seuls qui prouvent un niveau.
     /// Aucun en A1/A3, qui n'a pas de réserve.
     pub fn fresh_exams(&self, bank: &Bank, today: Date) -> usize {
-        let left = |&t: &Topic| exams(&self.unasked(bank, t, today)[0], Exam::quota(t));
-        bank.exam().topics().iter().map(left).min().unwrap_or(0)
+        let fresh = |[fresh, _]: [usize; 2]| fresh;
+        self.left_by_topic(bank, today)
+            .map(fresh)
+            .min()
+            .unwrap_or(0)
+    }
+
+    fn left_by_topic(&self, bank: &Bank, today: Date) -> impl Iterator<Item = [usize; 2]> {
+        let left = move |&t| exams(&sizes(&self.unasked(bank, t, today)), Exam::quota(t));
+        bank.exam().topics().iter().map(left)
     }
 
     /// Critère « prêt d'après nos questions ». Jamais une promesse de réussite. En A1/A3, l'examen
