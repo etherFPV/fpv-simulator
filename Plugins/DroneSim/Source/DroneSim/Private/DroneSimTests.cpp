@@ -307,6 +307,50 @@ bool FDroneSimTreesTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimEdgeTest, "DroneSim.Lisiere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** La lisière reste hors de la carte, la même à chaque vol, et rien ne s'y cogne. */
+bool FDroneSimEdgeTest::RunTest(const FString&)
+{
+	const FBox2D Map(FVector2D(-300, -8000), FVector2D(11700, 0));
+	const TArray<TArray<FTransform>> Places = DroneSim::EdgeTrees(Map, 470, 200, 4500), Again = DroneSim::EdgeTrees(Map, 470, 200, 4500);
+	int32 Count = 0;
+	for (int32 k = 0; k < Places.Num(); ++k)
+	{
+		if (!TestEqual(TEXT("autant au second vol"), Again[k].Num(), Places[k].Num()))
+		{
+			return false;
+		}
+		for (int32 i = 0; i < Places[k].Num(); ++i)
+		{
+			const double Away = FMath::Sqrt(Map.ComputeSquaredDistanceToPoint(FVector2D(Places[k][i].GetLocation())));
+			TestTrue(TEXT("hors de la carte, pas trop loin"), Away >= 200 && Away < 4500);
+			TestTrue(TEXT("même arbre à chaque vol"), Places[k][i].Equals(Again[k][i], 0));
+		}
+		Count += Places[k].Num();
+	}
+	// Surface de la ceinture divisée par celle d'un carré, à 10 % près.
+	const double Expected = (Map.ExpandBy(4500).GetArea() - Map.ExpandBy(200).GetArea()) / (470 * 470);
+	TestTrue(TEXT("aussi serrée que demandé"), FMath::Abs(Count / Expected - 1) < 0.1);
+	if (!FPackageName::DoesPackageExist(TEXT("/Game/Decor/SM_Lisiere_Pin")))
+	{
+		AddInfo(TEXT("décors absents, chocs non vérifiés : lancer scripts/decors.sh"));
+		return true;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Planted = World->SpawnActor<ADroneGeneratedMap>();
+	Planted->PlantEdge(TEXT("Lisiere"), Places);
+	TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Planted);
+	TestEqual(TEXT("un lot par modèle"), Parts.Num(), Places.Num());
+	for (const UInstancedStaticMeshComponent* Part : Parts)
+	{
+		TestTrue(TEXT("sans choc"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	}
+	World->DestroyWorld(false);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimSoundTest, "DroneSim.Son",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
