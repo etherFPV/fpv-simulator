@@ -366,7 +366,9 @@ fn run(
 
     let env = Environment::default();
     let gravity = env.gravity;
-    let steady = hover::hover(&params, &env).ok_or(lost("drone trop lourd pour ses moteurs"))?;
+    let range = hover::Throttle::read(&drone.settings).map_err(lost)?;
+    let steady =
+        hover::hover(&params, &env, range).ok_or(lost("drone trop lourd pour ses moteurs"))?;
     let radius_m = contact_points(&params)
         .map(|r| r.length())
         .fold(0.0, f64::max);
@@ -405,7 +407,7 @@ fn run(
         },
     };
     let orders = Orders::default();
-    let pilot = orders.pilot(steady.throttle, track, rates, gravity, Device::Other);
+    let pilot = orders.pilot(steady, range, track, rates, gravity, Device::Other);
     let mut f = Flight {
         session: Session::start_with(
             config,
