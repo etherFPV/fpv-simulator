@@ -20,13 +20,13 @@ static FDroneUiTuning FromSim(const FDroneSimTuner::FNumbers& In)
 	return Out;
 }
 
-void FDroneUiSimBackend::KeepTuner(bool bKeep, const FString& Drone)
+void FDroneUiSimBackend::KeepTuner(bool bKeep, const FString& Drone, const FString& World)
 {
 	Bench.Reset();
 	if (bKeep)
 	{
 		FString Error;
-		Bench = Sim.OpenTuner(Drone, Error);
+		Bench = Sim.OpenTuner(Drone, World, Error);
 		// Ce texte peut porter un chemin de la machine : au journal seulement.
 		UE_CLOG(!Bench, LogDroneUiTuner, Warning, TEXT("DRONEUI_BETAFLIGHT %s"), *Error);
 	}

@@ -56,6 +56,38 @@ fn sun_and_clouds_may_be_left_out() {
     assert!(matches!(half, Err(ScenarioError::Syntax(_))), "{half:?}");
 }
 
+/// Pluie et neige : absentes par défaut, gardées à l'identique, refusées si elles se contredisent.
+#[test]
+fn rain_and_snow_must_make_sense() {
+    use ScenarioError::*;
+    let falling = |kind: &str, rate: &str, visibility: &str, celsius: &str| {
+        let new = format!("[precipitation]\nkind = \"{kind}\"\nrate_mm_h = {rate}\n[[step]]");
+        let text = TEXT.replacen("[[step]]", &new, 1);
+        let text = text.replacen("= 20000.0", &format!("= {visibility}"), 1);
+        Scenario::from_toml(&text.replacen("_c = 15.0", &format!("_c = {celsius}"), 1))
+    };
+    assert_eq!(Scenario::from_toml(TEXT).unwrap().precipitation, None);
+    let rain = falling("rain", "5.0", "5000.0", "15.0").unwrap();
+    let kept = Precipitation {
+        kind: Fall::Rain,
+        rate_mm_h: 5.0,
+    };
+    assert_eq!(rain.precipitation, Some(kept));
+    assert_eq!(Scenario::from_toml(&rain.to_toml()), Ok(rain));
+    // 13 km × 5^-0,58 = 5,11 km ; la moitié de plus, 7,67 km.
+    assert!(falling("rain", "5.0", "7600.0", "15.0").is_ok());
+    let clear = falling("rain", "5.0", "7700.0", "15.0");
+    assert!(matches!(clear, Err(ClearRain { .. })), "{clear:?}");
+    assert!(falling("snow", "1.0", "800.0", "3.0").is_ok());
+    assert_eq!(falling("snow", "1.0", "800.0", "3.1"), Err(WarmSnow));
+    for rate in ["0.09", "50.1", "nan"] {
+        let refused = falling("rain", rate, "100.0", "15.0");
+        assert_eq!(refused, Err(Range("rate_mm_h")), "{rate}");
+    }
+    let hail = falling("hail", "5.0", "5000.0", "15.0");
+    assert!(matches!(hail, Err(Syntax(_))), "{hail:?}");
+}
+
 #[test]
 fn wind_comes_from_where_it_says() {
     for (from, expected) in [

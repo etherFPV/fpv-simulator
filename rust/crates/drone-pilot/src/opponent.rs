@@ -159,7 +159,7 @@ impl Opponent {
         input.set_nonblocking(true)?;
         command.stdin(OwnedFd::from(theirs));
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let child = command.spawn();
+        let child = drone_bf_link::spawn(command);
         // Gardée ici, l'autre bout de la prise cacherait la mort du programme.
         command.stdin(Stdio::null());
         let mut child = child?;

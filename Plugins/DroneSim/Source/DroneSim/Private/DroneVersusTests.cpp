@@ -31,10 +31,32 @@ bool FDroneSimVersusTest::RunTest(const FString&)
 	Race.seats[3].has_gap = 1;
 	Race.seats[3].gap_ns = -1500000000;
 	TestTrue(TEXT("ordre"), DroneSim::SeatOrder(Race) == TArray<int32>{ 1, 3, 0, 2 });
-	TestEqual(TEXT("joueur"), DroneSim::SeatLine(Race, 0), FString(TEXT("3  Toi  tour 2/3")));
-	TestEqual(TEXT("arrivé, machine lente"), DroneSim::SeatLine(Race, 1), FString(TEXT("1  Ordinateur 1, bon  1:04.250  temps faussé")));
-	TestEqual(TEXT("abandon"), DroneSim::SeatLine(Race, 2), FString(TEXT("4  Ordinateur 2, débutant  abandon")));
-	TestEqual(TEXT("devant le joueur"), DroneSim::SeatLine(Race, 3), FString(TEXT("2  Ordinateur 3, moyen  tour 3/3  -1.500")));
+	TestEqual(TEXT("joueur"), DroneSim::SeatLine(Race, 0, false), FString(TEXT("3  Toi  tour 2/3")));
+	TestEqual(TEXT("arrivé, machine lente"), DroneSim::SeatLine(Race, 1, false), FString(TEXT("1  Ordinateur 1, bon  1:04.250  temps faussé")));
+	TestEqual(TEXT("abandon"), DroneSim::SeatLine(Race, 2, false), FString(TEXT("4  Ordinateur 2, débutant  abandon")));
+	TestEqual(TEXT("devant le joueur"), DroneSim::SeatLine(Race, 3, false), FString(TEXT("2  Ordinateur 3, moyen  tour 3/3  -1.500")));
+	Race.phase = DS_RACE_OVER;
+	TestEqual(TEXT("fin de course avant son arrivée"), DroneSim::SeatLine(Race, 0, false), FString(TEXT("3  Toi  pas arrivé")));
+
+	TestEqual(TEXT("en anglais"), DroneSim::SeatLine(Race, 0, true), FString(TEXT("3  You  not finished")));
+	// Chaque nouvelle et chaque refus se dit dans les deux langues, sans texte commun.
+	DsEvent News = {};
+	News.seat = 2;
+	for (uint64 What = DS_RACE_SIGNAL; What <= DS_RACE_OVER_NEWS; ++What)
+	{
+		News.object = What;
+		const FString Fr = DroneSim::RaceNews(News, false), En = DroneSim::RaceNews(News, true);
+		TestTrue(FString::Printf(TEXT("nouvelle %llu"), What), !Fr.IsEmpty() && !En.IsEmpty() && Fr != En);
+	}
+	News.object = DS_RACE_OUT;
+	News.data[0] = DS_OUT_CRASHED;
+	TestEqual(TEXT("choc"), DroneSim::RaceNews(News, false), FString(TEXT("Ordinateur 2 : abandon après un choc")));
+	for (int32 Code = DS_ERROR_RACE_WIND; Code <= DS_ERROR_RACE_PROGRAM; ++Code)
+	{
+		const FString Fr = DroneSim::RaceRefusal(Code, false), En = DroneSim::RaceRefusal(Code, true);
+		TestTrue(FString::Printf(TEXT("refus %d"), Code), !Fr.IsEmpty() && !En.IsEmpty() && Fr != En);
+	}
+	TestTrue(TEXT("autre erreur : son propre texte"), DroneSim::RaceRefusal(DS_ERROR_FAILED, true).IsEmpty());
 
 	TestTrue(TEXT("transparent à moins de 3 m seulement"), DroneSim::RivalOpacity(299) < 0.5f && DroneSim::RivalOpacity(301) == 1.f);
 	const ADroneRivals* Rivals = GetDefault<ADroneRivals>();

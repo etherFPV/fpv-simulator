@@ -21,6 +21,12 @@ bool UDroneSimSubsystem::HasRivals() const
 	return FPaths::FileExists(DroneSim::GameFile(DroneSim::EGameFile::Rival));
 }
 
+bool UDroneSimSubsystem::RivalsFly(const FString& Map, const FString& Drone) const
+{
+	uint32_t Fly = 0;
+	return Catalog && DroneSim::Api()->rivals_fly(Catalog, TCHAR_TO_UTF8(*Map), TCHAR_TO_UTF8(*Drone), &Fly) == DS_OK && Fly != 0;
+}
+
 bool UDroneSimSubsystem::AddRivals(const FString& Folder)
 {
 	const DsApi* Api = DroneSim::Api();
@@ -63,7 +69,7 @@ void UDroneSimSubsystem::HandleRace(const DsEvent& Event, const FString& Text)
 {
 	// À part des autres messages : un retour au départ les efface, et « Faux départ » doit rester lisible.
 	MessageEnd = 0;
-	RaceNews = Text;
+	RaceNews = DroneSim::RaceNews(Event, GetFlightView().bEnglish);
 	RaceNewsEnd = FPlatformTime::Seconds() + 5;
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_COURSE place=%u nouvelle=%llu texte=%s"), Event.seat, Event.object, *Text);
 }
@@ -89,6 +95,8 @@ void ADronePawn::ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double 
 
 void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 {
+	const bool bEnglish = Sim.GetFlightView().bEnglish;
+	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	const APlayerController* Player = GetOwningPlayerController();
 	if (Player && Player->PlayerCameraManager)
 	{
@@ -100,7 +108,7 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 			const FVector Above = Project(Drone + FVector(0, 0, 100 * Sim.GetVehicle().diameter_m), false);
 			if (S.shown && Above.Z > 0 && Above.X > 0 && Above.X < Canvas->ClipX && Above.Y > 0 && Above.Y < Canvas->ClipY)
 			{
-				Write(FString::Printf(TEXT("%s  %.0f m"), *DroneSim::SeatName(Seat, S.level), FVector::Dist(Eye, Drone) / 100), Above.X / Canvas->ClipX, Above.Y / Canvas->ClipY - 0.045f, DroneSim::RivalColor(Seat), 0.6f);
+				Write(FString::Printf(TEXT("%s  %.0f m"), *DroneSim::SeatName(Seat, S.level, bEnglish), FVector::Dist(Eye, Drone) / 100), Above.X / Canvas->ClipX, Above.Y / Canvas->ClipY - 0.045f, DroneSim::RivalColor(Seat), 0.6f);
 			}
 		}
 	}
@@ -108,18 +116,28 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	const bool bOver = Race.phase == DS_RACE_OVER;
 	// Pendant la course, au bord ; à la fin, au milieu.
 	const float X = bOver ? 0.5f : 0.95f, Size = bOver ? 1.f : 0.7f;
-	float Y = bOver ? 0.46f : 0.16f;
+	// Sous « Hors de la carte » et sa consigne, au-dessus de « Pause ».
+	float Y = bOver ? 0.576f : 0.16f;
 	if (bOver)
 	{
-		Write(TEXT("RÉSULTATS"), X, Y - 0.07f, FColor::White, 1.2f);
+		Write(Said(TEXT("RÉSULTATS"), TEXT("RESULTS")), X, Y - 0.05f, FColor::White, 1.2f);
 	}
 	for (const int32 Seat : DroneSim::SeatOrder(Race))
 	{
-		Write(DroneSim::SeatLine(Race, Seat), X, Y, DroneSim::RivalColor(Seat), Size);
-		Y += bOver ? 0.06f : 0.045f;
+		const FString Line = DroneSim::SeatLine(Race, Seat, bEnglish);
+		Write(Line, X, Y, DroneSim::RivalColor(Seat), Size);
+		if (bOver && !bRaceLogged)
+		{
+			// Le temps du simulateur et la ligne dessinée : l'essai les compare.
+			UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CLASSEMENT place=%d rang=%u etat=%u ns=%llu ligne=%s"), Seat, Race.seats[Seat].rank, Race.seats[Seat].state, Race.seats[Seat].time_ns, *Line);
+		}
+		Y += 0.045f;
 	}
+	// Remis à zéro pour la revanche.
+	bRaceLogged = bOver;
 
-	Write(Sim.GetRaceNews(), 0.5f, 0.25f, FColor::Yellow);
+	// Sous le temps du tour fini, montré en même temps à l'arrivée.
+	Write(Sim.GetRaceNews(), 0.5f, 0.36f, FColor::Yellow);
 	if (Sim.IsPaused())
 	{
 		return;
@@ -128,15 +146,15 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	{
 		// Le vent repart de zéro avec le décompte : le simulateur attend que les moteurs soient arrêtés.
 		const bool bArmed = Sim.GetState().armed != 0;
-		Write(bArmed ? TEXT("Baisse l'interrupteur d'armement : le départ t'attend") : TEXT("Tous se préparent"), 0.5f, 0.46f, bArmed ? FColor::Yellow : FColor::White);
+		Write(bArmed ? Said(TEXT("Baisse l'interrupteur d'armement : le départ t'attend"), TEXT("Lower the arm switch: the start is waiting for you")) : Said(TEXT("Tous se préparent"), TEXT("Everyone is getting ready")), 0.5f, 0.46f, bArmed ? FColor::Yellow : FColor::White);
 	}
 	else if (Race.phase == DS_RACE_COUNTDOWN)
 	{
 		// Puis une attente tirée au sort : rien ne permet de deviner le signal.
-		Write(Race.countdown_s ? FString::FromInt(Race.countdown_s) : FString(TEXT("Attends le signal")), 0.5f, 0.46f, FColor::Yellow, Race.countdown_s ? 3 : 1.5f);
+		Write(Race.countdown_s ? FString::FromInt(Race.countdown_s) : FString(Said(TEXT("Attends le signal"), TEXT("Wait for the signal"))), 0.5f, 0.46f, FColor::Yellow, Race.countdown_s ? 3 : 1.5f);
 	}
 	else if (Race.phase == DS_RACE_RUNNING && Race.time_ns < 1500000000)
 	{
-		Write(TEXT("PARTEZ"), 0.5f, 0.46f, FColor::Green, 2.5f);
+		Write(Said(TEXT("PARTEZ"), TEXT("GO")), 0.5f, 0.46f, FColor::Green, 2.5f);
 	}
 }

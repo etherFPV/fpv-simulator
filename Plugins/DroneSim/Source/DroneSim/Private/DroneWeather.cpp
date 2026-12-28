@@ -83,7 +83,7 @@ ADroneWeather::ADroneWeather()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Centre"));
 }
 
-void ADroneWeather::Show(const DsWeather& Weather, ADirectionalLight& Sun, bool bIndoors)
+void ADroneWeather::Show(const DsWeather& Weather, ADirectionalLight& Sun, bool bIndoors, float Haze)
 {
 	if (bIndoors)
 	{
@@ -101,7 +101,7 @@ void ADroneWeather::Show(const DsWeather& Weather, ADirectionalLight& Sun, bool 
 		Fog->SetFogHeightFalloff(FogFalloff);
 		// Blanc gris dans toutes les directions, comme une vraie brume : le ciel la rendait bleue. Teinte supposée.
 		Fog->SetSkyAtmosphereAmbientContributionColorScale(FLinearColor::Black);
-		Fog->SetFogInscatteringColor(FLinearColor(0.55f, 0.58f, 0.62f));
+		Fog->SetFogInscatteringColor(Haze * FLinearColor(0.55f, 0.58f, 0.62f));
 	}
 	bMarks = CVarMarks.GetValueOnGameThread();
 }

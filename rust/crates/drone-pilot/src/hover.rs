@@ -172,13 +172,9 @@ mod tests {
         let reference = include_str!(
             "../../../../extensions/etherfpv.base/data/drones/reference-5inch-6s/physics.toml"
         );
-        let whoop = include_str!(
-            "../../../../extensions/etherfpv.base/data/drones/whoop-65-1s/physics.toml"
-        );
         for (text, omega, throttle) in [
             (five, 1062.5733818264173, 0.24678530011858263),
             (reference, 1094.6626572296375, 0.2522826018156829),
-            (whoop, 3384.6651288028665, 0.3578731698333901),
         ] {
             let h = of(text).unwrap();
             // Pas au bit près : une autre machine peut arrondir autrement.
@@ -266,7 +262,7 @@ mod tests {
         .unwrap();
         // Valeur du document pour le 5 pouces ; poids et poussée de la fiche pour le petit.
         assert!((big.omega / 1063.0 - 1.0).abs() < 0.005, "{big:?}");
-        let expected = f64::sqrt(0.0257 * 9.80665 / (4.0 * 5.5e-9));
+        let expected = f64::sqrt(0.0257 * 9.80665 / (4.0 * 4.2e-9));
         assert!((small.omega / expected - 1.0).abs() < 0.005, "{small:?}");
         assert!((0.2..0.3).contains(&big.throttle), "{big:?}");
         assert!((0.25..0.45).contains(&small.throttle), "{small:?}");

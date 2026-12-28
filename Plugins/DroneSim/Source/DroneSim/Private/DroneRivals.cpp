@@ -18,37 +18,92 @@ FColor DroneSim::RivalColor(int32 Seat)
 	return Seat > 0 ? Colors[(Seat - 1) % UE_ARRAY_COUNT(Colors)] : FColor::White;
 }
 
-FString DroneSim::SeatName(int32 Seat, uint32 Level)
+FString DroneSim::SeatName(int32 Seat, uint32 Level, bool bEnglish)
 {
+	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	if (Seat == 0)
 	{
-		return TEXT("Toi");
+		return Said(TEXT("Toi"), TEXT("You"));
 	}
-	const TCHAR* Name = Level == DS_LEVEL_BEGINNER ? TEXT("débutant") : Level == DS_LEVEL_MEDIUM ? TEXT("moyen") : TEXT("bon");
-	return FString::Printf(TEXT("Ordinateur %d, %s"), Seat, Name);
+	const TCHAR* Name = Level == DS_LEVEL_BEGINNER ? Said(TEXT("débutant"), TEXT("beginner")) : Level == DS_LEVEL_MEDIUM ? Said(TEXT("moyen"), TEXT("medium")) : Said(TEXT("bon"), TEXT("good"));
+	return FString::Printf(TEXT("%s %d, %s"), Said(TEXT("Ordinateur"), TEXT("Computer")), Seat, Name);
 }
 
-FString DroneSim::SeatLine(const DsRace& Race, int32 Seat)
+FString DroneSim::RaceNews(const DsEvent& Event, bool bEnglish)
 {
+	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return FString(bEnglish ? En : Fr); };
+	const FString Rival = Said(TEXT("Ordinateur "), TEXT("Computer ")) + FString::FromInt(Event.seat);
+	switch (Event.object)
+	{
+	case DS_RACE_SIGNAL:
+		return Said(TEXT("Partez !"), TEXT("Go!"));
+	case DS_RACE_TOO_EARLY:
+		return Said(TEXT("Attends le départ"), TEXT("Wait for the start"));
+	case DS_RACE_FALSE_START:
+		return Said(TEXT("Faux départ : on recommence. Au second, dernière place"), TEXT("False start: we start again. A second one means last place"));
+	case DS_RACE_PENALTY:
+		return Said(TEXT("Second faux départ : tu seras dernier"), TEXT("Second false start: you will be last"));
+	case DS_RACE_OUT:
+		return Rival
+			+ (Event.data[0] == DS_OUT_CRASHED		  ? Said(TEXT(" : abandon après un choc"), TEXT(": out after a crash"))
+					: Event.data[0] == DS_OUT_NOT_READY ? Said(TEXT(" : absent au départ"), TEXT(": missing at the start"))
+														: Said(TEXT(" : abandon"), TEXT(": out")));
+	case DS_RACE_LATE:
+		return Event.seat == 0 ? Said(TEXT("La machine ne suit pas : ton temps est faussé"), TEXT("This computer is too slow: your time is wrong"))
+							   : Rival + Said(TEXT(" ralenti par la machine : course faussée"), TEXT(" slowed down by this machine: unfair race"));
+	case DS_RACE_FINISHED:
+		return Event.seat == 0 ? Said(TEXT("Arrivée !"), TEXT("Finished!")) : Rival + Said(TEXT(" : arrivé"), TEXT(": finished"));
+	case DS_RACE_OVER_NEWS:
+		return Said(TEXT("Course finie"), TEXT("Race over"));
+	default:
+		return FString();
+	}
+}
+
+FString DroneSim::RaceRefusal(int32 Code, bool bEnglish)
+{
+	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return FString(bEnglish ? En : Fr); };
+	switch (Code)
+	{
+	case DS_ERROR_RACE_WIND:
+		return Said(TEXT("Trop de vent pour l'ordinateur : choisis un temps plus calme"), TEXT("Too windy for the computer: choose calmer weather"));
+	case DS_ERROR_RACE_CONTENT:
+		return Said(TEXT("L'ordinateur ne connaît pas cette carte avec ce drone"), TEXT("The computer does not know this map with this drone"));
+	case DS_ERROR_RACE_WEATHER:
+		return Said(TEXT("L'ordinateur ne connaît pas cette météo"), TEXT("The computer does not know this weather"));
+	case DS_ERROR_RACE_PROGRAM:
+		return Said(TEXT("Le programme des adversaires ne démarre pas : réinstalle le jeu"), TEXT("The opponents' program does not start: reinstall the game"));
+	default:
+		return FString();
+	}
+}
+
+FString DroneSim::SeatLine(const DsRace& Race, int32 Seat, bool bEnglish)
+{
+	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	const DsRaceSeat& S = Race.seats[Seat];
-	FString Line = FString::Printf(TEXT("%u  %s  "), S.rank, *SeatName(Seat, S.level));
+	FString Line = FString::Printf(TEXT("%u  %s  "), S.rank, *SeatName(Seat, S.level, bEnglish));
 	if (S.state == DS_SEAT_OUT)
 	{
-		Line += TEXT("abandon");
+		Line += Said(TEXT("abandon"), TEXT("out"));
 	}
 	else if (S.state == DS_SEAT_FINISHED)
 	{
 		Line += LapText(S.time_ns);
 	}
+	else if (Race.phase == DS_RACE_OVER)
+	{
+		Line += Said(TEXT("pas arrivé"), TEXT("not finished"));
+	}
 	else
 	{
-		Line += FString::Printf(TEXT("tour %u/%u"), FMath::Min(S.laps + 1, Race.laps), Race.laps);
+		Line += FString::Printf(TEXT("%s %u/%u"), Said(TEXT("tour"), TEXT("lap")), FMath::Min(S.laps + 1, Race.laps), Race.laps);
 		if (S.has_gap)
 		{
 			Line += TEXT("  ") + DeltaText(S.gap_ns);
 		}
 	}
-	return S.late ? Line + TEXT("  temps faussé") : Line;
+	return S.late ? Line + Said(TEXT("  temps faussé"), TEXT("  wrong time")) : Line;
 }
 
 TArray<int32> DroneSim::SeatOrder(const DsRace& Race)

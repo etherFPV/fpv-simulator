@@ -111,6 +111,7 @@ for m in rust; do
     etape clippy cargo clippy -q --all-targets -- -D warnings
     etape tests essais cargo nextest run --cargo-quiet --status-level slow
     etape api-c "$OLDPWD/scripts/essai-c.sh"
+    etape decors python3 "$OLDPWD/scripts/essai-decors.py"
   fi
   if [ "$NIVEAU" = complet ]; then
     etape licences cargo deny --log-level error check licenses bans sources

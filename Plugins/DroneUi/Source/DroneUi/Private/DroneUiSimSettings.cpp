@@ -126,5 +126,6 @@ FDronePilotOptions FDroneUiSimBackend::ForFlight(const FDroneUiPrefs& Prefs)
 	Out.Osd.Size = O[EDroneUiOption::OsdSize] / 100.f;
 	Out.Osd.bBack = Has(EDroneUiOption::OsdBack);
 	Out.Osd.bDistinct = Has(EDroneUiOption::Colors);
+	Out.Rain = O[EDroneUiOption::Rain];
 	return Out;
 }

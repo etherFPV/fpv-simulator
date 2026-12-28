@@ -1,10 +1,16 @@
 """Crée les matériaux des cartes dans /Game/Decor. Lancé dans Unreal par scripts/decors.sh."""
+import ast
+import glob
+import hashlib
+import json
 import os
 
 import unreal
 
 DOSSIER = "/Game/Decor"
 SOURCE = os.environ["DRONE_DECORS"]
+# Ce qui est déjà importé, et avec quoi : voir `une_fois`. Hors du dépôt, à côté des décors.
+JOURNAL = os.path.join(SOURCE, "../../Content/Decor/imports.json")
 # Images prises chez Poly Haven, voir decors.liste.
 IMAGES = ("Beton", "Mur", "Enduit", "Crepi", "Brique", "Sol", "Pre", "Ecorce", "Feuilles", "Mousse")
 # Deux images mêlées par taches : la seconde, sa part, la taille de chaque motif en mètres, la teinte.
@@ -34,13 +40,72 @@ graphe = unreal.MaterialEditingLibrary
 actifs = unreal.EditorAssetLibrary
 
 
+with open(os.path.join(SOURCE, "../../scripts/decors.py"), encoding="utf-8") as script:
+    TEXTE = script.read()
+CODE = {d.name: ast.get_source_segment(TEXTE, d) for d in ast.parse(TEXTE).body if isinstance(d, (ast.FunctionDef, ast.ClassDef))}
+
+
+def empreinte(sources, faire, *reglages):
+    """Sources, réglages et code de l'import. Le code : la fonction `faire` et toutes celles qu'elle nomme."""
+    noms, reste = set(), [faire.__name__]
+    while reste:
+        nom = reste.pop()
+        if nom in CODE and nom not in noms:
+            noms.add(nom)
+            reste += [n.id for n in ast.walk(ast.parse(CODE[nom])) if isinstance(n, ast.Name)]
+    somme = hashlib.sha256(repr((reglages, [CODE[n] for n in sorted(noms)])).encode())
+    fichiers = [f for motif in sources for f in sorted(glob.glob(f"{SOURCE}/{motif}", recursive=True)) if os.path.isfile(f)]
+    if not fichiers:
+        raise RuntimeError(f"aucune source : {sources}")
+    for fichier in fichiers:
+        with open(fichier, "rb") as f:
+            somme.update(os.path.relpath(fichier, SOURCE).encode() + hashlib.sha256(f.read()).digest())
+    return somme.hexdigest()
+
+
+def une_fois(produits, sources, faire, *reglages):
+    """Appelle `faire(*reglages)`, sauf si ces produits existent et que rien n'a changé depuis."""
+    journal = {}
+    if os.path.exists(JOURNAL):
+        with open(JOURNAL, encoding="utf-8") as f:
+            journal = json.load(f)
+    cle, voulue = produits[0], empreinte(sources, faire, *reglages)
+    if journal.get(cle) == voulue and all(actifs.does_asset_exist(f"{DOSSIER}/{p}") for p in produits):
+        return
+    unreal.log(f"DRONESIM_IMPORT {cle}")
+
+    def noter():
+        with open(JOURNAL + ".part", "w", encoding="utf-8") as f:
+            json.dump(journal, f, indent=1, sort_keys=True)
+        os.replace(JOURNAL + ".part", JOURNAL)
+
+    def dates():
+        fichiers = [os.path.join(os.path.dirname(JOURNAL), p + ".uasset") for p in produits]
+        return {f: os.stat(f).st_mtime_ns if os.path.exists(f) else None for f in fichiers}
+
+    # Oublié avant, noté après : un import arrêté en route ou raté sera refait.
+    journal.pop(cle, None)
+    noter()
+    avant = dates()
+    faire(*reglages)
+    rates = [f for f, date in dates().items() if date in (None, avant[f])]
+    if rates:
+        raise RuntimeError(f"{cle} : rien de neuf dans {rates}")
+    journal[cle] = voulue
+    noter()
+
+
+def image_importee(nom, sorte):
+    importer(f"{SOURCE}/T_{nom}_{sorte}.jpg", DOSSIER)
+    regler(unreal.load_asset(f"{DOSSIER}/T_{nom}_{sorte}"), sorte)
+
+
 def images(nom):
     """Les trois images d'une surface, importées et réglées."""
     resultat = {}
     for sorte in ("Couleur", "Relief", "Matiere"):
-        importer(f"{SOURCE}/T_{nom}_{sorte}.jpg", DOSSIER)
+        une_fois([f"T_{nom}_{sorte}"], [f"T_{nom}_{sorte}.jpg"], image_importee, nom, sorte)
         resultat[sorte] = unreal.load_asset(f"{DOSSIER}/T_{nom}_{sorte}")
-        regler(resultat[sorte], sorte)
     return resultat
 
 
@@ -63,6 +128,9 @@ def importer(fichier, dossier, nom=None):
         tache.destination_name = nom
     tache.automated = tache.replace_existing = tache.save = True
     outils.import_asset_tasks([tache])
+    # Unreal ne lève pas d'erreur, et un ancien décor de même nom ferait croire à une réussite.
+    if not tache.get_editor_property("imported_object_paths"):
+        raise RuntimeError(f"import raté : {fichier}")
 
 
 def regler(image, sorte, vert_inverse=False):
@@ -74,8 +142,8 @@ def regler(image, sorte, vert_inverse=False):
     actifs.save_loaded_asset(image)
 
 
-def objet(nom, base):
-    modele, maillage, prefixe, taille, centre = OBJETS[nom]
+def objet(nom, modele, maillage, prefixe, taille, centre):
+    base = unreal.load_asset(f"{DOSSIER}/M_Surface")
     source, dossier = f"{SOURCE}/modeles/{modele}", f"{DOSSIER}/Import/{modele}"
     importer(f"{source}/{modele}_1k.gltf", dossier)
     formes = [a for a in actifs.list_assets(dossier) if isinstance(unreal.load_asset(a), unreal.StaticMesh)]
@@ -217,6 +285,30 @@ return saturate((s - .5) * 1.6 + .5);
 """
 
 
+def sombre(m, mouille):
+    """Sol mouillé : couleur réduite à 60 % [Supposé]."""
+    return m.noeud("LinearInterpolate", m.noeud("Constant", r=1), m.noeud("Constant", r=0.6), mouille)
+
+
+# Part à découvert, de 0 à 1 : le jeu donne le point le plus haut du décor tous les 50 cm, sa place et sa taille.
+# Un toit est à plus d'un mètre au-dessus du sol [Supposé] : une pente ou un muret ne s'abrite pas lui-même.
+DECOUVERT = """
+float2 q = float2(P.x, -P.y) / 50 - Place.xy * 2, c = floor(q), f = q - c;
+float s = 0;
+for (int k = 0; k < 4; k++) {
+  float2 o = float2(k & 1, k >> 1), n = c + o, w = lerp(1 - f, f, o);
+  bool dedans = all(n >= 0) && all(n < Place.zw);
+  s += w.x * w.y * (dedans && Toits.Load(int3(n, 0)).r * 100 > P.z + 100 ? 0 : 1);
+}
+return s * Mouille;
+"""
+
+
+def lisse(m, rugueux, mouille):
+    """Sol mouillé : bien plus lisse, sans reflet calculé en plus [Supposé]."""
+    return m.noeud("LinearInterpolate", rugueux, m.noeud("Multiply", rugueux, const_b=0.45), mouille)
+
+
 def surface(images):
     m = Matiere("M_Surface")
     n, beton = m.noeud, images["Beton"]
@@ -266,10 +358,14 @@ def surface(images):
         return n("ComponentMask", matiere, **{k: k == c for k in "rgba"})
 
     m.actif.set_editor_property("used_with_instanced_static_meshes", True)
+    # Le jeu ne mouille que le sol, lu dans le monde ; ailleurs, ce calcul n'existe pas.
+    toits = n("TextureObjectParameter", parameter_name="Toits", texture=beton["Matiere"], sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    mouille = m.code(DECOUVERT, 1, P=n("WorldPosition"), Toits=toits, Place=(m.teinte("Place"), "RGBA"), Mouille=m.nombre("Mouille", 0))
+    mouille = n("StaticSwitchParameter", mouille, n("Constant", r=0), parameter_name="Monde", default_value=False)
     return m.finir(
-        BASE_COLOR=n("Multiply", selon((seule["Couleur"], "RGB"), peint), m.teinte("Teinte")),
+        BASE_COLOR=n("Multiply", n("Multiply", selon((seule["Couleur"], "RGB"), peint), m.teinte("Teinte")), sombre(m, mouille)),
         NORMAL=selon((seule["Relief"], "RGB"), meles["Relief"]),
-        AMBIENT_OCCLUSION=canal("r"), ROUGHNESS=canal("g"), METALLIC=canal("b"))
+        AMBIENT_OCCLUSION=canal("r"), ROUGHNESS=lisse(m, canal("g"), mouille), METALLIC=canal("b"))
 
 
 def sol_loin(images, sol, nom):
@@ -298,7 +394,8 @@ def sol_loin(images, sol, nom):
 return lerp(Loin, Pres, v * v);""", 3, P=n("WorldPosition"), Oeil=n("CameraPositionWS"), Soleil=m.teinte("Soleil", (-0.761, -0.595, 0.259)),
                   Loin=m.teinte("Horizon", (0.74, 0.80, 0.83)), Pres=m.teinte("HorizonSoleil", (0.74, 0.80, 0.83)))
     horizon = n("Multiply", vers, fondu)
-    return m.finir(BASE_COLOR=couleur_sol, EMISSIVE_COLOR=horizon, SPECULAR=n("Multiply", n("OneMinus", fondu), const_b=0.5), ROUGHNESS=n("ComponentMask", melange["Matiere"], r=False, g=True, b=False, a=False))
+    mouille = m.nombre("Mouille", 0)
+    return m.finir(BASE_COLOR=n("Multiply", couleur_sol, sombre(m, mouille)), EMISSIVE_COLOR=horizon, SPECULAR=n("Multiply", n("OneMinus", fondu), const_b=0.5), ROUGHNESS=lisse(m, n("ComponentMask", melange["Matiere"], r=False, g=True, b=False, a=False), mouille))
 
 
 # Arbres posés au sommet des troncs, préparés par scripts/arbres.py : feuilles, puis deux teintes entre
@@ -336,7 +433,7 @@ def forme_simple(fichier, chemin):
     return forme
 
 
-def arbre(nom):
+def arbre(nom, essence):
     outil = unreal.get_default_object(unreal.StaticMeshEditorSubsystem)
     niveaux = [forme_simple(f"{SOURCE}/arbres/Arbre_{nom}_{k}.obj", f"{DOSSIER}/Import/Arbre_{nom}_{k}" if k else f"{DOSSIER}/SM_Arbre_{nom}") for k in range(3)]
     forme = niveaux[0]
@@ -346,7 +443,7 @@ def arbre(nom):
         if len(matieres) != 2:
             raise RuntimeError(f"{nom} : matières {matieres}")
         for i, une in enumerate(matieres):
-            un.set_material(i, unreal.load_asset(f"{DOSSIER}/MI_Bois" if "Bois" in une else f"{DOSSIER}/M_Feuilles_{ARBRES[nom][0]}"))
+            un.set_material(i, unreal.load_asset(f"{DOSSIER}/MI_Bois" if "Bois" in une else f"{DOSSIER}/M_Feuilles_{essence}"))
     for k in (1, 2):
         if outil.set_lod_from_static_mesh(forme, k, niveaux[k], 0, True) != k:
             raise RuntimeError(f"{nom} : niveau {k} refusé")
@@ -360,7 +457,7 @@ def arbre(nom):
     unreal.log(f"DRONESIM_ARBRE {nom} {[forme.get_num_triangles(k) for k in range(3)]} ombre {simple.get_num_triangles(0)}")
 
 
-def lisiere():
+def lisiere(*noms):
     """Arbres du lointain, autour des forêts : images de scripts/lisiere.py sur deux plans croisés."""
     importer(f"{SOURCE}/arbres/T_Lisiere.png", DOSSIER)
     image = unreal.load_asset(f"{DOSSIER}/T_Lisiere")
@@ -379,7 +476,7 @@ def lisiere():
     # Moins cru, pour rejoindre les arbres de la carte, réglé à l'œil.
     couleur = n("Multiply", n("Desaturation", (t, "RGB"), n("Constant", r=0.25)), nuance)
     matiere = m.finir(BASE_COLOR=couleur, SUBSURFACE_COLOR=couleur, OPACITY_MASK=(t, "A"), ROUGHNESS=n("Constant", r=1), SPECULAR=n("Constant", r=0), NORMAL=haut)
-    for nom in ARBRES:
+    for nom in noms:
         forme = forme_simple(f"{SOURCE}/arbres/Lisiere_{nom}.obj", f"{DOSSIER}/SM_Lisiere_{nom}")
         if forme.get_num_triangles(0) != 4:
             raise RuntimeError(f"lisière {nom} : {forme.get_num_triangles(0)} triangles")
@@ -428,6 +525,16 @@ float3 bas = lerp(float3(.42, .40, .46), float3(1.05, .62, .32), v), haut = lerp
 float3 ciel = lerp(bas, haut, smoothstep(0, .55, h)) + float3(.6, .375, .19) * pow(saturate(dot(d, normalize(Soleil))), 24);
 float n = smoothstep(.40, .75, saturate((a - .80) * 5 + (b - .82) * 3 + .42)) * smoothstep(.02, .18, h);
 return lerp(ciel, lerp(float3(.38, .35, .42), float3(1, .66, .46), v), n * .75) * Force;"""),
+    # Nuit : étoiles, quelques nuages et la lune, là d'où vient la lumière du jeu : hauteur 40 degrés, cap 30.
+    "Nuit": (0.05, """
+float3 lune = float3(-.663, -.383, .643);
+float2 q = u * 45, k = floor(q);
+float hasard = frac(sin(fmod(dot(k, float2(127.1, 311.7)), 6283.185)) * 43758.5453);
+float etoile = step(.985, hasard) * saturate(1 - 7 * length(frac(q) - .5)) * smoothstep(.05, .4, h);
+float n = smoothstep(.45, .8, saturate((a - .80) * 5 + (b - .82) * 3 + .4));
+float3 c = lerp(float3(.24, .30, .48), float3(.07, .10, .22), smoothstep(0, .6, h)) + 4 * etoile * (1 - n);
+c = lerp(c, float3(.16, .19, .30), n * .6) + float3(.25, .30, .42) * pow(saturate(dot(d, lune)), 60);
+return lerp(c, float3(9, 9, 8.4), smoothstep(.99985, .9999, dot(d, lune))) * Force;"""),
 }
 
 
@@ -443,6 +550,52 @@ def ciel(nom, images):
 float a = Texture2DSampleLevel(Nuages, NuagesSampler, u * .09 + .13, 4).g, b = Texture2DSampleLevel(Nuages, NuagesSampler, u.yx * .23 + .41, 3).g;"""
         + peinture, 3, P=m.noeud("WorldPosition"), Oeil=m.noeud("CameraPositionWS"), Nuages=nuages,
         Force=m.nombre("Force", force), Soleil=m.teinte("Soleil", (-0.761, -0.595, 0.259))))
+
+
+def pluie():
+    """Trait de pluie ou flocon : une tache douce, étirée par le jeu dans le sens de la chute."""
+    m = Matiere("M_Pluie")
+    m.actif.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.actif.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.actif.set_editor_property("two_sided", True)
+    m.actif.set_editor_property("used_with_instanced_static_meshes", True)
+    m.finir(EMISSIVE_COLOR=m.noeud("Multiply", m.teinte("Teinte", (0.92, 0.96, 1)), m.nombre("Clarte", 0.9)),
+            OPACITY=m.code("return saturate(1.3 - 1.3 * length(2 * UV - 1)) * Force;", 1, UV=m.noeud("TextureCoordinate"), Force=m.nombre("Force", 0.35)))
+
+
+# Vingt cases, une goutte au plus dans chacune. Une goutte naît, glisse un peu, s'efface, puis une autre vient
+# ailleurs dans la case. Rend la place à lire dans l'image, et la clarté. Tailles et durées supposées.
+GOUTTES = """
+float2 cases = float2(5, 4), q = UV * cases, k = floor(q);
+float decale = frac(sin(dot(k, float2(127.1, 311.7))) * 43758.5453), t = Temps / 7 + decale, age = frac(t);
+float3 h = frac(sin(float3(dot(k, float2(269.5, 183.3)), dot(k, float2(113.5, 271.9)), dot(k, float2(246.1, 124.6))) + fmod(floor(t), 977) * float3(12.99, 78.23, 37.72)) * 43758.5453);
+float2 forme = float2(cases.y * View.ViewSizeAndInvSize.x / (cases.x * View.ViewSizeAndInvSize.y), 1);
+float rayon = lerp(.07, .17, h.z * h.z);
+float2 ecart = (q - k - float2(lerp(.3, .7, h.x), lerp(.25, .6, h.y) + .15 * age * age)) * forme;
+float r = length(ecart) / rayon;
+float la = step(frac(h.z * 7.31 + decale), Mouille) * smoothstep(0, .03, age) * smoothstep(1, .8, age) * smoothstep(1, .8, r);
+float2 lu = UV - la * 2.2 * ecart / (forme * cases);
+return float3(clamp(lu, .002, .998), 1 - .35 * la * r * r);
+"""
+
+
+def gouttes():
+    """Gouttes sur l'objectif : l'image, lue une seule fois, à une place déviée."""
+    m = Matiere("M_Gouttes")
+    n = m.noeud
+    m.actif.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    vue = m.code(GOUTTES, 3, UV=n("ScreenPosition"), Mouille=m.nombre("Mouille", 0), Temps=m.nombre("Temps", 0))
+    image = n("SceneTexture", n("ComponentMask", vue, r=True, g=True, b=False, a=False), scene_texture_id=unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0)
+    m.finir(EMISSIVE_COLOR=n("Multiply", n("ComponentMask", (image, "Color"), r=True, g=True, b=True, a=False),
+                             n("ComponentMask", vue, r=False, g=False, b=True, a=False)))
+
+
+def portique():
+    """Portique de nuit : il éclaire par lui-même, à la clarté de l'ambiance de nuit [Supposé]."""
+    m = Matiere("M_Portique")
+    m.actif.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.actif.set_editor_property("used_with_instanced_static_meshes", True)
+    m.finir(EMISSIVE_COLOR=m.noeud("Multiply", m.teinte("Teinte", (1, 0.25, 0)), m.nombre("Force", 0.4)))
 
 
 def aplat(images):
@@ -528,14 +681,18 @@ for nom, s in SURFACES.items():
 sol_loin(toutes, "Sol", "M_SolLoin")
 sol_loin(toutes, "SousBois", "M_SousBoisLoin")
 for nom in OBJETS:
-    objet(nom, base)
+    une_fois([f"SM_{nom}", f"MI_{nom}", *(f"T_{nom}_{s}" for s in ("Couleur", "Relief", "Matiere"))],
+             [f"modeles/{OBJETS[nom][0]}/**"], objet, nom, *OBJETS[nom])
 for nom in CIELS:
     ciel(nom, toutes)
 for essence, *teintes in {a[0]: a for a in ARBRES.values()}.values():
-    feuilles(essence, *teintes)
+    une_fois([f"M_Feuilles_{essence}", f"T_Feuilles_{essence}"], [f"arbres/T_Feuilles_{essence}.png"], feuilles, essence, *teintes)
 for nom in ARBRES:
-    arbre(nom)
-lisiere()
+    une_fois([f"SM_Arbre_{nom}", f"SM_Ombre_{nom}"], [f"arbres/Arbre_{nom}_*.obj", f"arbres/Ombre_{nom}.obj"], arbre, nom, ARBRES[nom][0])
+une_fois(["M_Lisiere", "T_Lisiere", *(f"SM_Lisiere_{nom}" for nom in ARBRES)], ["arbres/T_Lisiere.png", "arbres/Lisiere_*.obj"], lisiere, *ARBRES)
+pluie()
+gouttes()
+portique()
 filet()
 plat = aplat(toutes)
 for nom, (peinture, dessous) in MANGA.items():
@@ -549,6 +706,11 @@ actifs.delete_directory(f"{DOSSIER}/Import")
 # Un seul modèle avec Nanite coûte des millisecondes d'ombres, même dans une scène presque vide.
 for chemin in actifs.list_assets(DOSSIER):
     forme = unreal.load_asset(chemin)
+    # Un décor sauté garde les matières refaites sous le même nom.
+    if isinstance(forme, unreal.StaticMesh) and any(m.material_interface is None for m in forme.static_materials):
+        raise RuntimeError(f"matière perdue : {chemin}")
+    if isinstance(forme, unreal.MaterialInstanceConstant) and forme.get_editor_property("parent") is None:
+        raise RuntimeError(f"matière sans modèle : {chemin}")
     if isinstance(forme, unreal.StaticMesh) and forme.get_editor_property("nanite_settings").get_editor_property("enabled"):
         raise RuntimeError(f"Nanite actif : {chemin}")
-unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", "SousBoisLoin", *OBJETS, *CIELS, *ARBRES, "Filet", "Manga"]))
+unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", "SousBoisLoin", *OBJETS, *CIELS, *ARBRES, "Pluie", "Gouttes", "Portique", "Filet", "Manga"]))
