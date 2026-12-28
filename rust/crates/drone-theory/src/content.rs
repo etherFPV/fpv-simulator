@@ -208,6 +208,11 @@ fn words(text: &str) -> impl Iterator<Item = String> {
 }
 
 impl Question {
+    /// Nom commun aux variantes ; une question seule a son identifiant.
+    pub fn family(&self) -> &str {
+        self.family.as_deref().unwrap_or(&self.meta.id)
+    }
+
     /// De combien, en pour cent, la bonne réponse dépasse le plus long des autres choix. Rien si
     /// elle n'est pas la seule plus longue. Trop fréquent, cela permet de deviner.
     pub fn longest_by(&self) -> Option<usize> {
@@ -262,6 +267,19 @@ struct File {
     sheet: Vec<Table>,
     #[serde(default)]
     question: Vec<Table>,
+    #[serde(default)]
+    passage: Vec<Passage>,
+}
+
+/// Où relire ce qu'une famille de questions demande.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Passage {
+    /// Une question sans famille donne son identifiant.
+    family: String,
+    sheet: String,
+    /// Première ligne du paragraphe ; absente, le premier de la fiche.
+    heading: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -293,6 +311,8 @@ pub struct Bank {
     exam: Exam,
     sheets: Vec<Sheet>,
     questions: Vec<Question>,
+    /// Par famille : le rang de la fiche et le paragraphe.
+    passages: BTreeMap<String, (usize, String)>,
 }
 
 impl Bank {
@@ -301,6 +321,7 @@ impl Bank {
         files: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<Self, ContentError> {
         let (mut sheets, mut questions) = (Vec::new(), Vec::new());
+        let mut links = Vec::new();
         let mut ids = BTreeSet::new();
         for (name, text) in files {
             let refuse = |what: &str| ContentError(format!("{name} : {what}"));
@@ -308,6 +329,7 @@ impl Bank {
             if file.schema != 1 {
                 return Err(refuse("schema : 1 attendu"));
             }
+            links.extend(file.passage);
             let sheet = file.sheet.into_iter().map(|t| (true, t));
             for (is_sheet, table) in sheet.chain(file.question.into_iter().map(|t| (false, t))) {
                 let id = table.get("id").and_then(Value::as_str).unwrap_or("sans id");
@@ -346,11 +368,39 @@ impl Bank {
                 return Err(ContentError(what));
             }
         }
+        let mut passages = BTreeMap::new();
+        for p in links {
+            let refuse = |what| ContentError(format!("passage de {} : {what}", p.family));
+            let mut asked = questions.iter().filter(|q| q.family() == p.family);
+            let asked = asked.next().ok_or_else(|| refuse("aucune question"))?;
+            let place = |s: &Sheet| s.meta.id == p.sheet && s.meta.topic == asked.meta.topic;
+            let sheet = sheets.iter().position(place);
+            let sheet = sheet.ok_or_else(|| refuse("fiche absente de ce thème"))?;
+            let mut blocks = sheets[sheet].text.trim().split("\n\n");
+            let block = match &p.heading {
+                Some(h) => blocks.find(|b| b.lines().next() == Some(h)),
+                None => blocks.next(),
+            };
+            let block = block.ok_or_else(|| refuse("titre absent de la fiche"))?;
+            if passages
+                .insert(p.family.clone(), (sheet, block.to_owned()))
+                .is_some()
+            {
+                return Err(refuse("donné deux fois"));
+            }
+        }
         Ok(Self {
             exam,
             sheets,
             questions,
+            passages,
         })
+    }
+
+    /// La fiche et le paragraphe à relire après une erreur à cette question.
+    pub fn passage(&self, q: &Question) -> Option<(&Sheet, &str)> {
+        let (sheet, text) = self.passages.get(q.family())?;
+        Some((&self.sheets[*sheet], text))
     }
 
     pub fn exam(&self) -> Exam {

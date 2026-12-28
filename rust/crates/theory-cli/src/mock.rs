@@ -137,7 +137,8 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
         match bank.exam() {
             Exam::A1A3 => FORMAT_A1A3,
             Exam::A2 =>
-                "Durée : 1 h. Ni document, ni calculatrice.\nLe temps continue si vous quittez.",
+                "Durée : 1 h. Ni document, ni prise de notes, ni calculatrice.\n\
+                 Le temps continue si vous quittez.",
         }
     );
     if !resumed {
@@ -292,9 +293,22 @@ pub fn summary(bank: &Bank, student: &Student, today: Date) {
     for a in course.exams() {
         println!("{}", line(exam, a));
     }
-    if exam == Exam::A2 {
-        let fresh = course.fresh_exams(bank, today);
-        println!("Examens possibles avec neuf questions neuves : {fresh}.");
+    // Deux erreurs dans la même famille : un seul passage.
+    let mut passages: Vec<_> = Vec::new();
+    for (sheet, text) in bank
+        .missed(&course.progress)
+        .filter_map(|q| bank.passage(q))
+    {
+        let place = (&sheet.meta.id, text.lines().next().unwrap_or_default());
+        if !passages.contains(&place) {
+            passages.push(place);
+        }
+    }
+    if !passages.is_empty() {
+        println!("À relire, d'après vos dernières erreurs :");
+    }
+    for (id, heading) in passages {
+        println!("  {}fiche {id} : « {heading} »", prefix(exam));
     }
     println!("Pour la suite : {}", new_exams(bank, student, today));
     println!(

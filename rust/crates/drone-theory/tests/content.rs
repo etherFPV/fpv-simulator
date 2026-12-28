@@ -244,3 +244,34 @@ fn a_right_answer_apart_from_two_alike_is_seen() {
         assert_eq!(bank.questions()[0].stands_alone(), alone, "{choices:?}");
     }
 }
+
+/// Le passage est le paragraphe qui commence par ce titre ; sans titre, le premier.
+#[test]
+fn a_passage_is_a_paragraph_of_a_sheet_of_the_same_topic() {
+    let text = "Texte inventé sur surete.";
+    let sheet = content().replacen(text, "Début.\\n\\nTitre\\n- un\\n- deux\\n\\nFin.", 1);
+    let link = |family: &str, sheet: &str, heading: &str| {
+        format!("[[passage]]\nfamily = \"{family}\"\nsheet = \"fiche-{sheet}\"\n{heading}")
+    };
+    let bank = |links: &str| load(&format!("{sheet}{links}"));
+    let found = |links: &str| {
+        let bank = bank(links).unwrap();
+        let q = bank.questions().iter().find(|q| q.meta.id == "surete-2");
+        bank.passage(q.unwrap()).unwrap().1.to_owned()
+    };
+    assert_eq!(found(&link("surete-2", "surete", "")), "Début.");
+    let titled = link("surete-2", "surete", "heading = \"Titre\"\n");
+    assert_eq!(found(&titled), "Titre\n- un\n- deux");
+    for (wrong, why) in [
+        (
+            link("surete-2", "surete", "heading = \"- un\"\n"),
+            "titre absent",
+        ),
+        (link("surete-2", "securite", ""), "fiche absente"),
+        (link("personne", "surete", ""), "aucune question"),
+        (titled.clone() + &titled, "deux fois"),
+    ] {
+        let e = bank(&wrong).map(|_| ()).unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
+}

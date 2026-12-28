@@ -260,6 +260,7 @@ fn a_wrong_call_or_a_wrong_file_is_refused() {
 #[test]
 fn every_a2_screen_first_says_that_real_training_is_needed() {
     let w = a2_work("a2-rappel");
+    fs::write(w.0.join("contenu/essai.toml"), a2_with_passages()).unwrap();
     for args in [
         &["a2"][..],
         &["a2", "fiche", "risque-sol"],
@@ -661,4 +662,79 @@ fn a_control_fails_when_a_programme_line_has_no_question() {
         w.refused(&["a2", "controler"])
             .contains("b3iii règle 1 pour 1")
     );
+}
+
+/// Contenu A2 dont chaque question a sa famille, et chaque famille son passage ; une famille a
+/// deux questions.
+fn a2_with_passages() -> String {
+    let mut text = fresh(&common::a2_with(3, 10));
+    let mut links = String::new();
+    let ids: Vec<_> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("id = \""))
+        .collect();
+    let ids: Vec<_> = ids
+        .iter()
+        .map(|l| l.trim_end_matches('"').to_owned())
+        .collect();
+    for id in ids
+        .iter()
+        .filter(|id| !id.starts_with("fiche-") && *id != "risque-sol-revision-2")
+    {
+        let topic = id.rsplitn(3, '-').last().unwrap();
+        let family = if id == "risque-sol-revision-1" {
+            "paire"
+        } else {
+            id
+        };
+        links += &format!("[[passage]]\nfamily = \"{family}\"\nsheet = \"fiche-{topic}\"\n");
+    }
+    for n in 1..=2 {
+        let line = format!("id = \"risque-sol-revision-{n}\"\n");
+        text = text.replacen(&line, &format!("{line}family = \"paire\"\n"), 1);
+    }
+    text + &links
+}
+
+#[test]
+fn an_error_sends_back_to_the_passage_of_the_sheet() {
+    let w = Work::new("passages");
+    fs::write(w.0.join("contenu/essai.toml"), a2_with_passages()).unwrap();
+    let passage = "À relire, fiche « Fiche risque-sol » :\nTexte inventé sur risque-sol.";
+    // Trois questions ouvertes à la révision : ratées, puis justes en fin de séance.
+    let right = w.play(&["a2", "reviser", "performances"], |_| "juste");
+    assert!(!right.contains("À relire"), "{right}");
+    let mut n = 0;
+    let all = w.play(&["a2", "reviser", "risque-sol"], |_| {
+        n += 1;
+        if n <= 3 { "un faux" } else { "q" }
+    });
+    assert_eq!(all.matches(passage).count(), 3, "{all}");
+    // Même paragraphe pour les trois : dit une fois.
+    let all = w.play(&["a2", "bilan"], |_| "q");
+    let line = "  a2 fiche fiche-risque-sol : « Texte inventé sur risque-sol. »";
+    assert_eq!(all.matches("a2 fiche ").count(), 1, "{all}");
+    assert!(all.contains(line), "{all}");
+    let sheet = w.play(&["a2", "fiche", "fiche-risque-sol"], |_| "q");
+    assert!(sheet.contains("Texte inventé sur risque-sol."), "{sheet}");
+    assert!(
+        !sheet.contains("Texte inventé sur performances."),
+        "{sheet}"
+    );
+    w.refused(&["a2", "fiche", "fiche-inconnue"]);
+}
+
+#[test]
+fn a_control_fails_when_a_family_has_no_passage() {
+    let w = Work::new("sans-passage");
+    let text = a2_with_passages();
+    let write = |text: &str| fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
+    write(&text);
+    let all = w.play(&["a2", "controler"], |_| "q");
+    assert!(all.contains("renvoie à un passage"), "{all}");
+    let link = "[[passage]]\nfamily = \"paire\"\nsheet = \"fiche-risque-sol\"\n";
+    assert!(text.contains(link));
+    write(&text.replacen(link, "", 1));
+    let why = w.refused(&["a2", "controler"]);
+    assert!(why.contains("Sans passage de fiche : paire\n"), "{why}");
 }
