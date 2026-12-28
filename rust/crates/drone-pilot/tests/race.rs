@@ -32,8 +32,12 @@ fn folder(name: &str) -> PathBuf {
 
 /// Adversaire « bon » à la place `k`, pour un tour.
 fn rival(dir: &Path, k: usize) -> Command {
+    rival_on("anneau-10", dir, k)
+}
+
+fn rival_on(map: &str, dir: &Path, k: usize) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_drone-pilot"));
-    c.args(["anneau-10", "--niveau", "bon", "--tours", "1", "--place"])
+    c.args([map, "--niveau", "bon", "--tours", "1", "--place"])
         .args([k.to_string(), "--graine".into(), k.to_string()])
         .arg("--dossier")
         .arg(dir.join(k.to_string()))
@@ -195,4 +199,36 @@ fn three_rivals_race_and_one_is_killed() {
         assert!(now_ns() < limit, "reste {:?}", inside(&dir));
         sleep(Duration::from_millis(20));
     }
+}
+
+/// Dans la maison, la première porte est à 0,8 m du départ : l'adversaire parti à 3 m sur le côté doit
+/// la passer sans toucher son montant, quelle que soit la météo du menu.
+fn house(sky: &str) {
+    let dir = folder(&format!("maison-{sky}"));
+    let rivals = [1, 2, 3].map(|k| {
+        let mut c = rival_on("maison", &dir, k);
+        c.args(["--drone", "whoop-65-1s", "--meteo", sky, "1", "0"]);
+        c
+    });
+    let mut v = Versus::launch(rivals.into(), 9, 1, 1).unwrap();
+    let (mut news, begun) = (vec![], now_ns());
+    let racing = |v: &Versus, k| v.contest().standing(k) == Standing::Racing;
+    while v.phase() != Phase::Running || [1, 2, 3].iter().any(|k| racing(&v, *k)) {
+        assert!(now_ns() < begun + 60 * S, "{news:?}");
+        news.extend(v.update(true, &[], now_ns()));
+        sleep(Duration::from_millis(10));
+    }
+    assert!(!news.iter().any(|n| matches!(n, News::Out(..))), "{news:?}");
+}
+
+#[test]
+#[ignore = "Betaflight"]
+fn three_rivals_finish_a_lap_of_the_house() {
+    house("calme");
+}
+
+#[test]
+#[ignore = "Betaflight"]
+fn three_rivals_finish_a_lap_of_the_house_under_gusts() {
+    house("rafales");
 }

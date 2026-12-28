@@ -53,6 +53,7 @@ void FDroneUiSimBackend::ReadContents()
 			Fill(Map);
 			Map.bValidated = One.bValidated;
 			Map.Looks = One.Looks;
+			Map.Drone = One.Drone;
 		}
 		else if (One.Kind == TEXT("drone"))
 		{
@@ -182,6 +183,10 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	if (Found && !Found->bHasCourse)
 	{
 		return { EKind::Refused, { TEXT("refus.parcours"), {} } };
+	}
+	if (Found && Found->bTooBig)
+	{
+		return { EKind::Refused, { TEXT("refus.trop_grand"), {} } };
 	}
 	// Mêmes règles que `Referee::judge`, qui décide pendant le vol. L'appareil n'est pas encore connu ici :
 	// le texte ne promet rien.

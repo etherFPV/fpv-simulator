@@ -171,7 +171,9 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 		UE_CLOG(!bAsked, LogDroneSim, Warning, TEXT("DRONESIM_RECORDS %s"), UTF8_TO_TCHAR(Why));
 		return Outlook;
 	};
-	Out.bWallWind = Ask(nullptr).obstacles == DS_OBSTACLES_FELT;
+	const DsOutlook Seen = Ask(nullptr);
+	Out.bWallWind = Seen.obstacles == DS_OBSTACLES_FELT;
+	Out.bTooBig = Seen.too_big != 0;
 	if (!Out.bHasCourse || Folder.IsEmpty())
 	{
 		return Out;
@@ -247,6 +249,7 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 		{
 			New.Looks.Add(UTF8_TO_TCHAR(One.looks[k]));
 		}
+		New.Drone = UTF8_TO_TCHAR(One.drone);
 		New.bCommunity = One.community != 0;
 		New.bCheckFailed = One.check == DS_CHECK_FAILED;
 		if (New.Kind != TEXT("weather") || New.State != EDroneContentState::Available)
@@ -1197,8 +1200,28 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 	}
 }
 
+FString DroneSim::GameText(const DsEvent& Event, bool bEnglish)
+{
+	const double Added = Event.data[0];
+	switch (Event.object)
+	{
+	case DS_GAME_UPRIGHT:
+		return Added > 0 ? Said(TEXT("droit.ajout"), bEnglish, { { TEXT("ajout"), FString::Printf(TEXT("%.0f"), Added) } }) : Said(TEXT("droit.remis"), bEnglish);
+	case DS_GAME_NO_ROOM:
+		return Said(TEXT("droit.pas_la_place"), bEnglish);
+	case DS_GAME_ON_BACK:
+		return Said(TEXT("droit.desarme"), bEnglish);
+	default:
+		return {};
+	}
+}
+
 void UDroneSimSubsystem::HandleGame(const DsEvent& Event)
 {
+	if (const FString Text = DroneSim::GameText(Event, GetFlightView().bEnglish); !Text.IsEmpty())
+	{
+		Say(Text, 5);
+	}
 	switch (Event.object)
 	{
 	case DS_GAME_LAP:

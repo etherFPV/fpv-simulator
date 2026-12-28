@@ -17,6 +17,8 @@ constexpr const TCHAR* DefaultDrone = TEXT("etherfpv.base/5inch-6s");
 FString BaseFolder();
 /** Copie la liste d'un catalogue ouvert. */
 TArray<FDroneContent> ReadContents(const DsCatalog& Catalog);
+/** Phrase d'un événement de jeu que le moteur envoie sans texte ; vide s'il n'y a rien à dire. */
+FString GameText(const DsEvent& Event, bool bEnglish);
 }
 
 /** Appuis sur un interrupteur de la radio, d'après le compteur de `DsRadioState`. */

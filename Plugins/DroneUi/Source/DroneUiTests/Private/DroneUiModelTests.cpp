@@ -876,7 +876,7 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	Race.bGhost = false;
 	Real->StartFlight(Race, TEXT("evening"));
 	TestFalse(TEXT("liaison : fantôme masqué"), Flight.Flown.Ghost.IsSet());
-	TestTrue(TEXT("liaison : ambiance, style réaliste par défaut"), Flight.Flown.Look == TEXT("evening") && !Flight.Flown.bManga);
+	TestTrue(TEXT("liaison : ambiance, style réaliste par défaut"), Flight.Flown.Look == TEXT("evening") && !Flight.Flown.bManga && !Flight.Flown.bEnglish);
 	Race.bManga = true;
 	Real->StartFlight(Race, TEXT("clear"));
 	TestTrue(TEXT("liaison : manga"), Flight.Flown.Look == TEXT("clear") && Flight.Flown.bManga);
@@ -1085,6 +1085,78 @@ bool FDroneUiLookTest::RunTest(const FString&)
 	return true;
 }
 
+DRONEUI_TEST(FDroneUiAdviceTest, "DroneUi.DroneConseille")
+
+/** Une carte d'intérieur amène son petit drone ; le pilote peut en changer, averti, et retrouve le sien dehors. */
+bool FDroneUiAdviceTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	FDroneUiDrone Small;
+	Small.Id = TEXT("etherfpv.demo/petit");
+	Small.Name = TEXT("Petit drone");
+	Fake->FakeDrones.Add(Small);
+	// 0 : dehors, 1 : dedans, 2 : dedans, pour un drone qui n'est pas installé.
+	Fake->FakeMaps[1].Drone = Small.Id;
+	FDroneUiMap Third = Fake->FakeMaps[1];
+	Third.Id = TEXT("etherfpv.demo/autre");
+	Third.Drone = TEXT("ailleurs.dlc/absent");
+	Fake->FakeMaps.Add(Third);
+	const FString Big = Fake->FakeDrones[0].Id;
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	M.Do(Accept, EDroneUiInput::Keyboard);
+	auto Press = [&](EDroneUiRow Row, EDroneUiAction Action) { M.Hover((int32)Row); M.Do(Action, EDroneUiInput::Keyboard); };
+	TestEqual(TEXT("dehors, le sien"), M.Choice().Drone, Big);
+	Press(EDroneUiRow::Map, Right);
+	TestEqual(TEXT("dedans, le petit"), M.Choice().Drone, Small.Id);
+	Press(EDroneUiRow::Map, Left);
+	TestEqual(TEXT("dehors, le sien revient"), M.Choice().Drone, Big);
+	Press(EDroneUiRow::Map, Right);
+	Press(EDroneUiRow::Drone, Right);
+	TestTrue(TEXT("un autre reste permis, averti"), M.Choice().Drone == Big && M.Effect().Contains(TEXT("Petit drone")));
+	Press(EDroneUiRow::Drone, Right);
+	TestFalse(TEXT("le bon : aucun avertissement"), M.Effect().Contains(TEXT("Carte faite pour")));
+	Press(EDroneUiRow::Map, Right);
+	TestEqual(TEXT("drone conseillé absent : le sien"), M.Choice().Drone, Big);
+
+	// Quitter sur la carte d'intérieur, relancer, choisir l'autre : le pilote retrouve le sien.
+	FDroneUiPrefs Kept, Again;
+	M.OnPrefs = [&](const FDroneUiPrefs& Now) { Kept = Now; return true; };
+	Press(EDroneUiRow::Map, Left);
+	TestEqual(TEXT("quitté dedans"), M.Choice().Drone, Small.Id);
+	M.Do(Back, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("relu"), Again.Read(Kept.Write()) && Again == Kept && Again.Choice.Drone == Small.Id);
+	FDroneUiModel Next(Fake, DroneUiLoadTexts(TEXT("fr")), Again);
+	Next.Do(Accept, EDroneUiInput::Keyboard);
+	Next.Hover((int32)EDroneUiRow::Map);
+	Next.Do(Left, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("relancé, dehors : le sien"), Next.Choice().Map == Fake->FakeMaps[0].Id && Next.Choice().Drone == Big);
+
+	// L'extension de la carte d'intérieur est retirée : le pilote retrouve quand même le sien.
+	const TSharedRef<FDroneUiFakeBackend> Less = MakeShared<FDroneUiFakeBackend>();
+	Less->FakeDrones.Add(Small);
+	Less->FakeMaps.RemoveAt(1);
+	FDroneUiModel Gone(Less, DroneUiLoadTexts(TEXT("fr")), Again);
+	Gone.Do(Accept, EDroneUiInput::Keyboard);
+	Gone.Hover((int32)EDroneUiRow::Map);
+	Gone.Do(Right, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("carte retirée : le sien"), Gone.Choice().Map != Again.Choice.Map && Gone.Choice().Drone == Big);
+
+	// Drone d'un autre monde, dedans : le menu conseille celui de la carte, pas le premier de la liste.
+	FDroneUiDrone Martian = Small;
+	Martian.Id = TEXT("etherfpv.demo/martien");
+	Martian.EarthProblem = TEXT("autre air");
+	Fake->FakeDrones.Add(Martian);
+	FDroneUiPrefs Lost;
+	Lost.Choice.Map = Fake->FakeMaps[1].Id;
+	Lost.Choice.Drone = Martian.Id;
+	FDroneUiModel Inside(Fake, DroneUiLoadTexts(TEXT("fr")), Lost);
+	Inside.Do(Accept, EDroneUiInput::Keyboard);
+	const FString Refusal = Inside.Verdict().Detail;
+	TestTrue(Refusal, Refusal.Contains(TEXT("autre air")) && Refusal.Contains(TEXT("Petit drone")));
+	return true;
+}
+
 DRONEUI_TEST(FDroneUiRecordsTest, "DroneUi.Records")
 
 /** Record à battre avant le vol : lu sans geste du pilote, un par pilotage, jamais celui d'autres choix. */
@@ -1123,6 +1195,9 @@ bool FDroneUiRecordsTest::RunTest(const FString&)
 	Flight.Found->bHasCourse = false;
 	TestTrue(TEXT("carte sans parcours : ne peut pas être classée"), M.Verdict().Name == TEXT("Vol impossible") && Says(TEXT("vol libre")));
 	Flight.Found->bHasCourse = true;
+	Flight.Found->bTooBig = true;
+	TestTrue(TEXT("drone trop grand : pas de course"), M.Verdict().Name == TEXT("Vol impossible") && Says(TEXT("trop grand")));
+	Flight.Found->bTooBig = false;
 	Flight.Found->Best = { { 30000000000, false, false } };
 	for (int32 i = 0; i < 3; ++i)
 	{

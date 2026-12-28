@@ -58,6 +58,8 @@ struct FDroneContent
 	bool bOwnSky = false;
 	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
 	TArray<FString> Looks;
+	/** Carte : identifiant complet du drone conseillé. Vide : aucun. Il peut manquer au catalogue. */
+	FString Drone;
 	/** Personne n'a vérifié son extension. */
 	bool bCommunity = false;
 	/** Drone : pourquoi il ne part pas de la Terre, par exemple s'il est fait pour un autre air, ou vide. */
@@ -99,7 +101,7 @@ struct FDroneFlightView
 	FString Look;
 	/** Style manga ; sinon, réaliste. */
 	bool bManga = false;
-	/** Textes de vol en anglais ; sinon, en français. */
+	/** Langue du joueur, pour tous les textes du vol ; sinon, français. */
 	bool bEnglish = false;
 };
 
@@ -122,6 +124,8 @@ struct FDroneRecords
 	bool bWallWind = false;
 	/** Un record des mêmes choix existe, mais sur une autre version de la carte. */
 	bool bOtherMap = false;
+	/** Carte faite pour un plus petit drone : pas de course avec celui-ci. */
+	bool bTooBig = false;
 	/** Pourquoi les records n'ont pas pu être lus, ou vide. */
 	FString Error;
 	/** Quatre au plus : acro ou assisté, radio ou manette. */

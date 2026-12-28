@@ -311,7 +311,8 @@
 
 /*
  Petit drone sur le dos, désarmé : le jeu l'a remis à l'endroit sur place. `data` : secondes
- ajoutées au tour en cours, 0 s'il n'y en a pas.
+ ajoutées au tour en cours, 0 s'il n'y en a pas. Sans texte : à l'écran de le dire dans la langue
+ du joueur, comme les deux suivants.
  */
 #define DS_GAME_UPRIGHT 13
 
@@ -319,6 +320,12 @@
  Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
  */
 #define DS_GAME_NO_ROOM 14
+
+/*
+ Petit drone posé sur le dos et encore armé : désarmer pour que le jeu le remette à l'endroit.
+ Dit une fois par chute.
+ */
+#define DS_GAME_ON_BACK 15
 
 #define DS_OUTCOME_SUCCESS 0
 
@@ -1565,6 +1572,10 @@ typedef struct DsContent {
    */
   uint32_t check;
   uint32_t reserved;
+  /*
+   Carte : identifiant complet du drone conseillé, vide sinon. Il peut manquer au catalogue.
+   */
+  const char *drone;
 } DsContent;
 
 /*
@@ -2178,6 +2189,11 @@ typedef struct DsOutlook {
    1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
    */
   uint32_t other_map;
+  /*
+   1 : drone trop grand pour courir sur une carte faite pour un plus petit. Le vol libre reste
+   permis.
+   */
+  uint32_t too_big;
 } DsOutlook;
 
 /*

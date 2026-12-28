@@ -13,7 +13,7 @@
 | 200 chutes, 600 chocs (pied de chaise, coin, étagère) | fait et essayé |
 | Betaflight : réglages d'usine, angle limité à 60° ; stationnaire et rotations réussis | fait |
 | Carte « Première pièce » | au catalogue |
-| Carte `maps/interieur/maison.json` : 5 pièces, 9 passages, contrôlée, volée hors d'Unreal | **ni au catalogue, ni volée dans Unreal** |
+| Carte `maps/interieur/maison.json` : 5 pièces, 9 passages, contrôlée, volée hors d'Unreal | au catalogue ; dans Unreal, vue et volée en partie |
 | Seuils de contrôle des cartes `whoop65` | fait |
 | Poussée, couple, résistances, inertie | **supposés ; poussée 18 à 36 % trop forte** face au banc voisin |
 | Seuil de choc du jeu : 2 m/s pour tous | un petit drone y rebondit sans mal |
@@ -87,14 +87,27 @@ Fichiers : `drone-rules`, `drone-runtime`, `drone-cabi`, puis `Plugins/`. Une se
 
 ## Étape 3 : maison dans le jeu
 Fichiers : `extensions/etherfpv.base`, `scripts/unreal.sh`. Les cartes appartiennent à l'équipe des cartes : elle publie, cette branche essaie.
-- [ ] Publier « Maison » au catalogue, avec sa trace, volée par la fiche de l'étape 1.
-- [ ] Choisir une carte d'intérieur propose le petit drone ; un drone trop grand reste permis en vol libre, avec un avertissement, et refusé en course.
+- [x] Publier « Maison » au catalogue, avec sa trace, volée par la fiche de l'étape 1.
+- [x] Une carte dit pour quel drone elle est faite (`drone` dans `extension.toml`) : `piece` et `maison` nomment le petit drone.
+- [x] Encore armé sur le dos depuis une demi-seconde, le pilote lit « Désarme pour te remettre à l'endroit », une fois par chute.
+- [x] Menu : choisir une carte d'intérieur prend le petit drone ; un autre reste permis, avec un avertissement ; dehors, le pilote retrouve le sien. Compilé, essayé et vu à l'écran.
+- [x] Contre-la-montre et course refusés, sur une carte faite pour un drone, à un drone plus grand que lui et de plus de 6 cm de rayon ; vol libre permis, averti. Le moteur refuse au départ, et la question d'avant le vol le dit au menu. Essais vus échouer.
+- [x] Refus au menu, drone du joueur gardé d'un lancement à l'autre, phrases de remise à l'endroit en deux langues : compilés, essais réussis. Refus vu à l'écran.
+- [x] Drone d'un autre monde sur une carte d'intérieur : le menu conseille le drone de la carte.
+- [x] Course dans la maison : l'ordinateur 3 touchait la première porte à chaque départ. Le jeu envoie toujours une météo, et le pilote croyait devoir contrer un vent : il dépassait le départ de 1,9 m. Il ne le fait plus dans une maison fermée. Dehors, rien ne change, même par temps calme. Essais `tests/race.rs`, vus échouer.
+- [x] Carte d'intérieur retirée avec son extension : le pilote retrouve son drone, et non le petit.
+
+Reporté au groupe 7 :
+- [ ] Plafond trop blanc près d'une lampe ; fenêtres grises et plates.
+- [ ] « Drone trop grand » dit en français seulement si le joueur part avant la fin de la lecture des records (`session.rs`). Attendre `menus-justes`, qui traduit les refus selon leur code.
 
 | Critère, fixé avant les vols | Limite |
 |---|---|
 | Hors d'Unreal, 10 vols de 3 tours, pilote en Acro, allure 1 | 0 choc ; 0,25 m d'écart au tracé au plus [S] (0,18 m mesuré avec l'ancienne fiche) |
 | Dans Unreal, 1 vol de 3 tours | 27 passages dans l'ordre, 0 choc |
 | Fluidité, 60 s en 1080p sur la 890M, machine calme | p99 à 16,6 ms au plus |
+
+Hors d'Unreal, le 28/12/2026 : 10 vols sur 10 sans choc, 0,17 à 0,20 m d'écart au plus. Les deux critères d'Unreal restent à mesurer : le vol de démonstration va tout droit d'un portique à l'autre et ne finit pas le tour.
 
 ## Étape 4 : air près du sol
 Change le noyau : la conception (§8) demande un accord avant de commencer.
@@ -142,7 +155,7 @@ Drones de 75 et 80 mm, mode tortue de Betaflight, pièce « anneau » exacte, d�
 | Effet de sol | accepté, en dernier, coupé pour tous les autres drones (décision 74) |
 | Choc à 4 m/s, pénalité de 2 s | gardés, « supposé » |
 | Remise à l'endroit | sans bouton : le joueur désarme, le jeu redresse ; écart accepté avec la conception, qui prévoyait une commande |
-| Version de l'API C | inchangée : deux numéros d'événement, aucune fonction |
+| Version de l'API C | 27 depuis l'étape 3 : drone conseillé dans `DsContent`, drone trop grand dans `DsOutlook` |
 
 ## Sources
 1. Carter, Bouchard, Quinn, « Influence of the Ground, Ceiling, and Sidewall on Micro-Quadrotors », AIAA Journal 59(4), 2021, DOI 10.2514/1.J059787.

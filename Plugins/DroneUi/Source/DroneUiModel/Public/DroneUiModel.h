@@ -232,6 +232,8 @@ private:
 	/** Rang de la valeur choisie, ou INDEX_NONE. */
 	int32 Rank(int32 Row) const;
 	void SetRank(int32 Row, int32 Rank);
+	/** Prend la carte et le drone fait pour elle ; sans conseil, rend au pilote le sien. */
+	void ChooseMap(const FString& Id);
 	/** Le mode décide des dégâts tant que le pilote ne les a pas choisis. */
 	void Follow();
 	bool HasGates() const { return Map().Gates.Num() > 0; }

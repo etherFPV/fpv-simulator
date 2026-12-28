@@ -140,10 +140,14 @@ pub const DS_GAME_LESSON_STEP: u64 = 11;
 /// de tant de derniers essais. `DS_TEXT_ADVICE` a le texte.
 pub const DS_GAME_LESSON_END: u64 = 12;
 /// Petit drone sur le dos, désarmé : le jeu l'a remis à l'endroit sur place. `data` : secondes
-/// ajoutées au tour en cours, 0 s'il n'y en a pas.
+/// ajoutées au tour en cours, 0 s'il n'y en a pas. Sans texte : à l'écran de le dire dans la langue
+/// du joueur, comme les deux suivants.
 pub const DS_GAME_UPRIGHT: u64 = 13;
 /// Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
 pub const DS_GAME_NO_ROOM: u64 = 14;
+/// Petit drone posé sur le dos et encore armé : désarmer pour que le jeu le remette à l'endroit.
+/// Dit une fois par chute.
+pub const DS_GAME_ON_BACK: u64 = 15;
 
 pub const DS_OUTCOME_SUCCESS: u32 = 0;
 pub const DS_OUTCOME_CRASH: u32 = 1;
@@ -769,6 +773,9 @@ pub struct DsOutlook {
     pub obstacles: u32,
     /// 1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
     pub other_map: u32,
+    /// 1 : drone trop grand pour courir sur une carte faite pour un plus petit. Le vol libre reste
+    /// permis.
+    pub too_big: u32,
 }
 
 /// Records d'un pilotage. Temps à 0 : aucun.
@@ -1023,6 +1030,8 @@ pub struct DsContent {
     /// le vol.
     pub check: u32,
     pub reserved: u32,
+    /// Carte : identifiant complet du drone conseillé, vide sinon. Il peut manquer au catalogue.
+    pub drone: *const c_char,
 }
 
 /// Contenus de la base, puis de chaque extension du joueur, dans leur ordre, puis les drones de
@@ -1375,7 +1384,7 @@ const _: () = {
     assert!(size_of::<DsTuningVersion>() == 16);
     assert!(size_of::<DsTunerView>() == 272);
     assert!(offset_of!(DsTuning, angle_limit) == 52);
-    assert!(size_of::<DsContent>() == 80);
+    assert!(size_of::<DsContent>() == 88);
     assert!(size_of::<DsCatalogView>() == 16);
     assert!(size_of::<DsPackageView>() == 200);
     assert!(size_of::<DsMesh>() == 40);
@@ -1396,7 +1405,7 @@ const _: () = {
     assert!(size_of::<DsWorld>() == 2720);
     assert!(offset_of!(DsWorld, about_fr) == 320);
     assert!(size_of::<DsRecord>() == 40);
-    assert!(size_of::<DsOutlook>() == 8);
+    assert!(size_of::<DsOutlook>() == 12);
     assert!(size_of::<DsModeInfo>() == 1072);
     assert!(size_of::<DsProgress>() == 24);
     assert!(size_of::<DsLessonZone>() == 56);

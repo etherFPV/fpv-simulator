@@ -131,6 +131,7 @@
 	"refus.monde.air": "No air: no propeller can push. Choose free flight.",
 	"refus.portiques": "This map has no gates: choose free flight.",
 	"refus.parcours": "This map has no course to time: choose free flight.",
+	"refus.trop_grand": "This drone is too big to race here: choose free flight, or a small drone.",
 	"refus.course.carte": "The computer does not know this map. Choose: {cartes}.",
 	"refus.course.drone": "The computer does not fly this drone. Choose: {drones}.",
 	"refus.course.aucun": "The computer knows no map: choose another mode.",
@@ -174,6 +175,7 @@
 	"effet.contenu.non_controle": "{id}, version {version}. Course not checked",
 	"effet.drone.cale_seul": "Compared with real flights",
 	"effet.drone.non_cale_seul": "Not calibrated against a real flight",
+	"effet.drone.autre": "Map made for: {nom}. This one may not fit everywhere",
 
 	"verdict.arret": "Flight stopped",
 	"verdict.chargement.etape": "{etape} Back to cancel.",

@@ -131,6 +131,7 @@
 	"refus.monde.air": "Pas d’air : aucune hélice ne peut pousser. Choisis le vol libre.",
 	"refus.portiques": "Cette carte n’a pas de portique : choisis le vol libre.",
 	"refus.parcours": "Cette carte n’a pas de parcours à chronométrer : choisis le vol libre.",
+	"refus.trop_grand": "Drone trop grand pour courir ici : choisis le vol libre, ou un petit drone.",
 	"refus.course.carte": "L’ordinateur ne connaît pas cette carte. Choisis : {cartes}.",
 	"refus.course.drone": "L’ordinateur ne vole pas avec ce drone. Choisis : {drones}.",
 	"refus.course.aucun": "L’ordinateur ne connaît aucune carte : choisis un autre mode.",
@@ -174,6 +175,7 @@
 	"effet.contenu.non_controle": "{id}, version {version}. Parcours non contrôlé",
 	"effet.drone.cale_seul": "Comparé à de vrais vols",
 	"effet.drone.non_cale_seul": "Non calé sur un vrai vol",
+	"effet.drone.autre": "Carte faite pour : {nom}. Celui-ci peut ne pas passer partout",
 
 	"verdict.arret": "Vol arrêté",
 	"verdict.chargement.etape": "{etape} Retour pour annuler.",

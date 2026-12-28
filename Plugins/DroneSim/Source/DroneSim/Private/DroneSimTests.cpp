@@ -283,13 +283,14 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 	TestTrue(TEXT("ambiances d'une carte, dans l'ordre"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/bando") && C.Looks == TArray<FString>{ TEXT("overcast"), TEXT("evening"), TEXT("night") }; }));
 	TestTrue(TEXT("pluie d'une météo"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/averse") && C.Precipitation == DS_PRECIPITATION_RAIN && C.PrecipitationRate == 20; }));
 	TestTrue(TEXT("temps sec"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/brume") && C.Precipitation == DS_PRECIPITATION_NONE; }));
+	TestTrue(TEXT("drone conseillé pour la maison"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/maison") && C.Drone == TEXT("etherfpv.base/whoop-65-1s"); }));
 	TestTrue(TEXT("mode que les menus proposent"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/contre-la-montre") && C.Kind == TEXT("mode"); }));
 	TestTrue(TEXT("drone par défaut"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == DroneSim::DefaultDrone && C.Kind == TEXT("drone"); }));
 	TestTrue(TEXT("accents"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.TitleFr == TEXT("Première pièce"); }));
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	for (const FDroneContent& One : Contents)
 	{
-		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.11.0") && !One.bCalibrated);
+		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.12.0") && !One.bCalibrated);
 		if (One.Kind == TEXT("map"))
 		{
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
@@ -925,6 +926,28 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
 	DsWeather Calm = {};
 	TestEqual(TEXT("calme"), DroneSim::WindText(Calm, false), FString(TEXT("Aucun vent")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimGameTextTest, "DroneSim.PhrasesDuVol",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Le moteur donne la raison, l'écran la dit dans la langue du joueur. */
+bool FDroneSimGameTextTest::RunTest(const FString&)
+{
+	DsEvent Event = {};
+	Event.kind = DS_EVENT_GAME;
+	for (const uint64 Reason : { DS_GAME_UPRIGHT, DS_GAME_NO_ROOM, DS_GAME_ON_BACK })
+	{
+		Event.object = Reason;
+		const FString Fr = DroneSim::GameText(Event, false), En = DroneSim::GameText(Event, true);
+		TestTrue(TEXT("deux langues"), Fr.Contains(TEXT("endroit")) && En.Contains(TEXT("upright")));
+	}
+	Event.object = DS_GAME_UPRIGHT;
+	Event.data[0] = 2;
+	TestTrue(TEXT("secondes ajoutées"), DroneSim::GameText(Event, true).EndsWith(TEXT("+2 s")));
+	Event.object = DS_GAME_LAP;
+	TestTrue(TEXT("un tour ne dit rien ici"), DroneSim::GameText(Event, true).IsEmpty());
 	return true;
 }
 

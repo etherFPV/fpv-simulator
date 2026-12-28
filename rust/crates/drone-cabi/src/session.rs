@@ -15,7 +15,7 @@ use drone_radio::{ArmBlock, Owner, OwnerRefusal, RadioStatus, ResumeBlock};
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
     Lesson, LessonEvent, LessonStep, Level, Note, Part, Phase, Place, Play, Pose, ProfileSetup,
-    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, check_air,
+    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, body, check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -115,6 +115,8 @@ pub struct DsSession {
     /// Retour au départ demandé, pas encore vu.
     returning: bool,
     play: Option<Play>,
+    /// Plus grand rayon permis par ce mode, sur une carte faite pour un drone.
+    limit_m: Option<f64>,
     /// À dire à l'élève après son dernier essai.
     advice: Option<Text>,
     board: Board,
@@ -171,6 +173,7 @@ impl DsSession {
             map_loaded: false,
             returning: false,
             play: None,
+            limit_m: None,
             advice: None,
             board: Board::default(),
             opponents: vec![],
@@ -334,6 +337,10 @@ impl DsSession {
         if let Some(planet) = &self.planet {
             check_play(planet, &play)?;
         }
+        self.limit_m = match &play {
+            Play::Mode(m) if m.kind != Kind::Free => catalog.race_limit_of(&self.map.id),
+            _ => None,
+        };
         self.board = Board::new(passes, finish);
         self.play = Some(play);
         self.advice = None;
@@ -631,6 +638,10 @@ impl DsSession {
         {
             let why = format!("Cette leçon se vole avec {}", l.drone);
             return Err(Failure::Known(DS_ERROR_LESSON, why));
+        }
+        if self.play.is_some() && self.limit_m.is_some_and(|m| body(&params).radius_m > m) {
+            let why = "Drone trop grand pour courir sur cette carte : choisir le vol libre, ou un petit drone";
+            return Err(Failure::Failed(why.into()));
         }
         let settings = match settings {
             Some(path) => std::fs::read_to_string(&path)
