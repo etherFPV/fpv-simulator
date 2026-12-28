@@ -1,0 +1,216 @@
+//! Tracé d'un tour, dans `<version>.trace.json`, à côté du paquet : ce que suit un drone piloté
+//! par l'ordinateur. Le paquet `.dsmap` ne le contient pas et ne change pas.
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::fs::OpenOptions;
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+
+pub const TRACE_FORMAT: u32 = 1;
+/// Taille du fichier. Un tour de 200 m pour un 5 pouces en fait moins d'un centième.
+pub const MAX_TRACE: u64 = 32 << 20;
+/// Écart admis entre les deux bouts du tour.
+const CLOSED_M: f64 = 1e-3;
+
+/// Un point du tracé. Dans le fichier, une ligne de douze nombres : place, direction, courbure,
+/// distance, vitesse, durée.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(from = "[f64; 12]", into = "[f64; 12]")]
+pub struct TracePoint {
+    pub position_m: [f64; 3],
+    /// Unitaire.
+    pub direction: [f64; 3],
+    /// Vers le centre du virage, en 1/m.
+    pub curvature: [f64; 3],
+    /// Distance depuis le début.
+    pub along_m: f64,
+    /// Vitesse possible, estimée.
+    pub speed_mps: f64,
+    pub time_s: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TracePass {
+    /// Rang du point du tour où l'élément est franchi.
+    pub point: usize,
+    pub element: String,
+    /// Faux pour un point de contournement.
+    pub counted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trace {
+    pub format: u32,
+    /// Version des règles qui ont donné les vitesses.
+    pub rules: String,
+    /// Carte, comme dans le manifeste de son paquet.
+    pub content_id: String,
+    pub version: String,
+    pub map_hash: String,
+    pub drone_id: String,
+    pub params_blake3: String,
+    /// Du départ, à hauteur de vol, au premier passage.
+    pub approach: Vec<TracePoint>,
+    /// Un tour : le dernier point est au même endroit que le premier.
+    pub points: Vec<TracePoint>,
+    pub passes: Vec<TracePass>,
+}
+
+#[derive(Debug)]
+pub enum TraceRefused {
+    TooBig,
+    Io(std::io::Error),
+    Unreadable(serde_json::Error),
+    UnknownFormat(u32),
+    /// Le tracé d'une autre carte, ou d'une autre version.
+    OtherMap(String),
+    /// Un autre drone, ou d'autres réglages physiques : ses vitesses ne valent pas.
+    OtherDrone(String),
+    /// Contenu incohérent.
+    Broken(&'static str),
+}
+
+impl fmt::Display for TraceRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooBig => write!(f, "tracé refusé : plus de {} Mio", MAX_TRACE >> 20),
+            Self::Io(e) => write!(f, "tracé illisible : {e}"),
+            Self::Unreadable(e) => write!(f, "tracé illisible : {e}"),
+            Self::UnknownFormat(v) => write!(f, "tracé au format {v}, inconnu de ce programme"),
+            Self::OtherMap(id) => write!(f, "tracé refusé : fait pour une autre carte, {id}"),
+            Self::OtherDrone(id) => write!(f, "tracé refusé : fait pour un autre drone, {id}"),
+            Self::Broken(why) => write!(f, "tracé refusé : {why}"),
+        }
+    }
+}
+
+impl std::error::Error for TraceRefused {}
+
+impl From<[f64; 12]> for TracePoint {
+    fn from(n: [f64; 12]) -> Self {
+        let [x, y, z, dx, dy, dz, cx, cy, cz, along_m, speed_mps, time_s] = n;
+        Self {
+            position_m: [x, y, z],
+            direction: [dx, dy, dz],
+            curvature: [cx, cy, cz],
+            along_m,
+            speed_mps,
+            time_s,
+        }
+    }
+}
+
+impl From<TracePoint> for [f64; 12] {
+    fn from(p: TracePoint) -> Self {
+        let ([x, y, z], [dx, dy, dz], [cx, cy, cz]) = (p.position_m, p.direction, p.curvature);
+        [
+            x,
+            y,
+            z,
+            dx,
+            dy,
+            dz,
+            cx,
+            cy,
+            cz,
+            p.along_m,
+            p.speed_mps,
+            p.time_s,
+        ]
+    }
+}
+
+impl Trace {
+    /// Lit le tracé fait pour cette carte et ce drone. Ne suit pas un lien, et ne lit jamais plus
+    /// que la taille permise.
+    pub fn read(path: &Path, map_hash: &str, params_blake3: &str) -> Result<Self, TraceRefused> {
+        let mut options = OpenOptions::new();
+        // Sans attendre l'autre bout d'un tube.
+        options
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path).map_err(TraceRefused::Io)?;
+        if !file.metadata().map_err(TraceRefused::Io)?.is_file() {
+            return Err(TraceRefused::Broken("ce n'est pas un fichier ordinaire"));
+        }
+        let mut bytes = vec![];
+        let mut limited = file.take(MAX_TRACE + 1);
+        limited.read_to_end(&mut bytes).map_err(TraceRefused::Io)?;
+        Self::from_json(&bytes, map_hash, params_blake3)
+    }
+
+    pub fn from_json(
+        bytes: &[u8],
+        map_hash: &str,
+        params_blake3: &str,
+    ) -> Result<Self, TraceRefused> {
+        #[derive(Deserialize)]
+        struct Head {
+            format: u32,
+        }
+        if bytes.len() as u64 > MAX_TRACE {
+            return Err(TraceRefused::TooBig);
+        }
+        // D'abord le format : la suite peut avoir changé.
+        let head: Head = serde_json::from_slice(bytes).map_err(TraceRefused::Unreadable)?;
+        if head.format != TRACE_FORMAT {
+            return Err(TraceRefused::UnknownFormat(head.format));
+        }
+        let trace: Self = serde_json::from_slice(bytes).map_err(TraceRefused::Unreadable)?;
+        if trace.map_hash != map_hash {
+            let id = format!("{} {}", trace.content_id, trace.version);
+            return Err(TraceRefused::OtherMap(id));
+        }
+        if trace.params_blake3 != params_blake3 {
+            return Err(TraceRefused::OtherDrone(trace.drone_id));
+        }
+        trace.sound()?;
+        Ok(trace)
+    }
+
+    /// Le fichier, contrôlé comme à la lecture.
+    pub fn to_json(&self) -> Result<String, TraceRefused> {
+        self.sound()?;
+        let text = serde_json::to_string(self).map_err(TraceRefused::Unreadable)? + "\n";
+        if text.len() as u64 > MAX_TRACE {
+            return Err(TraceRefused::TooBig);
+        }
+        Ok(text)
+    }
+
+    /// Un pilote peut le suivre sans rien vérifier d'autre.
+    fn sound(&self) -> Result<(), TraceRefused> {
+        let must = |ok: bool, why| ok.then_some(()).ok_or(TraceRefused::Broken(why));
+        must(!self.approach.is_empty(), "arrivée absente")?;
+        must(self.points.len() >= 2, "tour absent")?;
+        for list in [&self.approach, &self.points] {
+            for p in list {
+                let numbers = <[f64; 12]>::from(*p);
+                must(numbers.iter().all(|n| n.is_finite()), "nombre infini")?;
+                let [x, y, z] = p.direction;
+                let unit = (x * x + y * y + z * z - 1.0).abs() < 1e-3;
+                must(unit, "direction qui n'est pas unitaire")?;
+                must(p.speed_mps >= 0.0, "vitesse négative")?;
+            }
+            let forward =
+                |w: &[TracePoint]| w[0].along_m <= w[1].along_m && w[0].time_s <= w[1].time_s;
+            must(list.windows(2).all(forward), "distance ou durée qui recule")?;
+        }
+        let (first, last) = (self.points[0], self.points[self.points.len() - 1]);
+        let gap = [0, 1, 2].map(|k| last.position_m[k] - first.position_m[k]);
+        let gap = gap.iter().map(|d| d * d).sum::<f64>().sqrt();
+        must(gap <= CLOSED_M, "tour non fermé")?;
+        must(
+            self.passes.iter().any(|p| p.counted),
+            "aucun passage compté",
+        )?;
+        let onward = self.passes.windows(2).all(|w| w[0].point < w[1].point);
+        must(onward, "passages dans le désordre")?;
+        // Le dernier point est déjà le tour suivant.
+        let inside = |p: &TracePass| p.point < self.points.len() - 1;
+        must(self.passes.iter().all(inside), "passage hors du tour")
+    }
+}
