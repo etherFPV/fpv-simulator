@@ -19,7 +19,6 @@ FString BaseFolder();
 TArray<FDroneContent> ReadContents(const DsCatalog& Catalog);
 }
 
-/** Dernier tour fini, à montrer quelques secondes. */
 /** Appuis sur un interrupteur de la radio, d'après le compteur de `DsRadioState`. */
 struct FDronePresses
 {
@@ -35,6 +34,7 @@ private:
 	TOptional<uint32> Last;
 };
 
+/** Dernier tour fini, à montrer quelques secondes. */
 struct FDroneLap
 {
 	/** 0 : aucun. */
@@ -189,6 +189,7 @@ public:
 private:
 	/** L'essai donne sa propre météo au vol. */
 	friend class FDroneSimWeatherTest;
+	friend class FDroneSimStopTest;
 	/** Décor du niveau fait à la main, ou de la carte générée s'il y en a une. */
 	bool LoadLevel();
 	void Launch();

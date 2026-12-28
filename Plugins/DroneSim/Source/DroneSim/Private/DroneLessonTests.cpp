@@ -109,9 +109,16 @@ bool FDroneSimLessonLanguageTest::RunTest(const FString&)
 	Lesson.bAngleNow = true;
 	Compare(TEXT("mauvais mode, l'autre"), TEXT("Acro"));
 	Lesson.bWrongFlight = false;
-	Lesson.bLandFirst = true;
+	// Lu dans l'état du jeu ; étape déjà lue : aucun texte à demander.
+	DsGameState Game = {};
+	Game.lesson_step = MAX_uint32;
+	Game.lesson_steps = 2;
+	Game.lesson_land = 1;
+	Lesson.Read = MAX_uint32;
+	Lesson.Update(nullptr, Game, {});
 	Compare(TEXT("bon mode trop tard"), TEXT("Land, disarm"));
-	Lesson.bLandFirst = false;
+	Game.lesson_land = 0;
+	Lesson.Update(nullptr, Game, {});
 	FDroneLessonEnd& End = Lesson.End.Emplace();
 	End.AdviceFr = TEXT("Trop bas.");
 	End.AdviceEn = TEXT("Too low.");

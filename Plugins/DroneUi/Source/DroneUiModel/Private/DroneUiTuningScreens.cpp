@@ -12,8 +12,8 @@ static constexpr double HoldSeconds = 1;
 namespace
 {
 enum EBetaflightRow { RatesRow, AngleRow, SendRow, VersionsRow, RepairRow, ResetRow, ConfiguratorRow, BetaflightRows };
-/** Aide de Betaflight Configurator : se connecter, ce qui agit, puis ce que le simulateur n'a pas. */
-constexpr int32 ConfiguratorRows = 8;
+/** Aide de Betaflight Configurator : se connecter, réseau, ce qui agit, puis ce que le simulateur n'a pas. */
+constexpr int32 ConfiguratorRows = 9;
 enum ERatesRow { TypeRow, PresetRow, AxisRow, FirstNumberRow, RatesRows = FirstNumberRow + 4 };
 enum EAngleRow { LimitRow, GainRow, SwitchRow, ThrottleRow, PercentRow, AngleRows };
 /** Position haute d'un interrupteur, la plage des réglages d'origine. */
@@ -262,7 +262,7 @@ FString FDroneUiModel::DeepValue(int32 Row) const
 	}
 	if (Current == EDroneUiScreen::Configurator)
 	{
-		return Texts.Get(Row == 0 ? TEXT("configurator.port") : Row == 1 ? TEXT("configurator.agit") : TEXT("configurator.absent"));
+		return Texts.Get(Row == 0 ? TEXT("configurator.port") : Row == 1 ? TEXT("configurator.reseau") : Row == 2 ? TEXT("configurator.agit") : TEXT("configurator.absent"));
 	}
 	if (Current == EDroneUiScreen::Problems)
 	{

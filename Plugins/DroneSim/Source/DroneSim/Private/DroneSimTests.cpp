@@ -10,8 +10,10 @@
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTuner.h"
 #include "DroneSound.h"
 #include "DroneWeather.h"
+#include "Async/Async.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -367,7 +369,31 @@ bool FDroneSimStopTest::RunTest(const FString&)
 	Sim->StartFlight(TEXT("whoop-65-1s"));
 	TestTrue(TEXT("vol possible après deux refus"), !Sim->HasFailed() && Sim->GetVehicle().diameter_m > 0);
 	const double Small = Sim->GetVehicle().diameter_m;
+	// Un tour avant et un après une réapparition : le noyau dit deux fois « 1 ».
+	DsEvent Lap = {};
+	Lap.object = DS_GAME_LAP;
+	Lap.data[0] = 1;
+	Sim->HandleGame(Lap);
+	Sim->HandleGame(Lap);
+	TestEqual(TEXT("deuxième tour du vol"), Sim->GetLap().Number, 2u);
 	Sim->StopFlight();
+	TestEqual(TEXT("plus de tour"), Sim->GetLap().Number, 0u);
+	// Un vol met une seconde à se fermer : ouvrir puis quitter les réglages n'attend pas. Drone absent : aucun Betaflight, aucun fichier.
+	Sim->Closing = Async(EAsyncExecution::Thread, [Before = Sim->Closing]
+		{
+			if (Before.IsValid())
+			{
+				Before.Wait();
+			}
+			FPlatformProcess::Sleep(1);
+		}).Share();
+	FString Error;
+	const double Asked = FPlatformTime::Seconds();
+	TUniquePtr<FDroneSimTuner> Tuner = Sim->OpenTuner(TEXT("absent"), {}, Error);
+	const bool bBusy = Tuner && Tuner->Read().bBusy;
+	Tuner.Reset();
+	const double Took = FPlatformTime::Seconds() - Asked;
+	TestTrue(FString::Printf(TEXT("réglages ouverts et quittés sans attendre : %.2f s"), Took), bBusy && Took < 0.3);
 	TestEqual(TEXT("plus de drone"), Sim->GetVehicle().diameter_m, 0.0);
 	Sim->StartFlight(DroneSim::DefaultDrone);
 	TestTrue(TEXT("autre drone"), Sim->GetVehicle().diameter_m > 2 * Small);

@@ -118,7 +118,7 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Arbres Lisiere Bois Son Meteo Pluie Nuit Ambiance Chrono Fantome Adversaires OsdChoix OsdAlerte OsdTaille Zone Manches Trace Langues Textes Liste; do
+    for t in Conversions Triangles Surfaces Vue Contenus Chemins Interrupteurs Arret Carte Arbres Lisiere Bois Son Meteo Pluie Nuit Ambiance Chrono Fantome Adversaires OsdChoix OsdAlerte OsdTaille Zone Manches Trace Langues Textes Liste; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol

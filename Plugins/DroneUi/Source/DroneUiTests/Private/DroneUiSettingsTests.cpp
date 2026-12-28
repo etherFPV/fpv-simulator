@@ -461,7 +461,7 @@ bool FDroneUiRiskTest::RunTest(const FString&)
 			TestTrue(Key, French.Table.Contains(Key) && English.Table.Contains(Key) && English.Table.Contains(Key + TEXT(".detail")) && Q.M().Subtitle() == French.Get(Key + TEXT(".detail")));
 			Seen.Add(Q.M().Subtitle());
 		}
-		TestEqual(TEXT("huit explications"), Seen.Num(), 8);
+		TestEqual(TEXT("neuf explications"), Seen.Num(), 9);
 		Q.Play({ Back });
 		TestTrue(TEXT("retour"), Q.M().Screen() == EDroneUiScreen::Betaflight);
 	}

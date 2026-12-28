@@ -196,7 +196,7 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeTuner.Min = 1000;
 		F.FakeTuner.Max = 1998;
 	};
-	for (int32 i = 0; i < 8; ++i)
+	for (int32 i = 0; i < 9; ++i)
 	{
 		Screen(*FString::Printf(TEXT("configurator-%d"), i), 3, { Down, Down, Down, Down, Down, Down, Accept });
 		for (int32 k = 0; k < i; ++k)
