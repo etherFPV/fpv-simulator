@@ -35,6 +35,13 @@ const MAX_LAG: Duration = Duration::from_millis(5);
 const MIN_IMPACT_SPEED: f64 = 0.3;
 const IMPACT_PAUSE_STEPS: u64 = 50;
 const UNSTABLE_PAUSE_STEPS: u64 = 1000;
+/// Betaflight muet avant le départ : relancé après ce temps, en pas de 1 ms hors pause [supposé].
+/// Vu une fois sur 144 courses, machine surchargée ; cause inconnue.
+const SILENT_STEPS: u32 = 3_000;
+/// Ensuite, le vol s'arrête.
+const MAX_RELAUNCHES: u32 = 2;
+const STILL_SILENT: &str = "Betaflight ne répond pas, même relancé deux fois. Quitte le vol, ferme les \
+                            programmes lourds, puis repars ; si cela recommence, redémarre le jeu.";
 
 /// Ce que voit la source des voies à chaque pas.
 pub struct RcView<'a> {
@@ -104,7 +111,8 @@ pub enum EventKind {
     FlightControllerSaved,
     /// Betaflight s'est arrêté seul : `Session::relaunch` pour continuer.
     FlightControllerCrashed(String),
-    /// Betaflight vole mais ne répond pas au jeu : modes et blocages inconnus.
+    /// Betaflight vole mais ne répond pas au jeu : modes et blocages inconnus. Ou il est relancé,
+    /// muet avant le départ.
     FlightControllerSilent(String),
     /// Réglages Betaflight qui empêchent de voler juste : armement bloqué.
     Settings(Vec<SettingProblem>),
@@ -561,6 +569,36 @@ fn pilot(channels: Option<[u16; 16]>, device: Device, fc: &FcReport, old: u64) -
     }
 }
 
+/// Betaflight muet : relancé seulement avant le départ, jamais une fois le vol commencé.
+#[derive(Default)]
+struct Silence {
+    /// Un moteur a déjà été commandé.
+    flown: bool,
+    steps: u32,
+    relaunches: u32,
+}
+
+impl Silence {
+    /// À chaque pas ; `motors` : ordre reçu. Rend le numéro de la relance à faire, ou une erreur
+    /// après la dernière.
+    fn step(&mut self, motors: Option<[f32; 4]>, paused: bool) -> Result<Option<u32>, String> {
+        if let Some(m) = motors {
+            self.flown |= m.iter().any(|c| *c > 0.0);
+            self.steps = 0;
+        } else if !paused {
+            self.steps = self.steps.saturating_add(1);
+        }
+        if self.flown || self.steps < SILENT_STEPS {
+            return Ok(None);
+        }
+        if self.relaunches == MAX_RELAUNCHES {
+            return Err(STILL_SILENT.into());
+        }
+        (self.steps, self.relaunches) = (0, self.relaunches + 1);
+        Ok(Some(self.relaunches))
+    }
+}
+
 struct Worker {
     shared: Arc<Shared>,
     stats: Arc<Meter>,
@@ -639,6 +677,7 @@ impl Worker {
         // Dernière phase annoncée : les demandes en changent aussi, hors du calcul d'un pas.
         let mut known = self.sim.phase();
         let mut received = 0u64;
+        let mut silence = Silence::default();
         let mut next = Instant::now() + STEP;
         while !stopped() {
             if let Some(d) = next.checked_duration_since(Instant::now() + SPIN) {
@@ -678,6 +717,14 @@ impl Worker {
                         relaunch = self.wait_for_relaunch();
                     }
                 }
+            }
+            let paused = self.sim.phase() == Phase::Paused;
+            if let Some(n) = silence.step(motors, paused)? {
+                // Dit à chaque fois : la relance ne doit pas cacher la panne.
+                self.emit(EventKind::FlightControllerSilent(format!(
+                    "Betaflight ne répond pas avant le départ : relance {n} sur {MAX_RELAUNCHES}"
+                )));
+                relaunch = true;
             }
             if relaunch {
                 watcher.suspend(true);
@@ -908,6 +955,44 @@ mod tests {
     use drone_profile::Labels;
 
     /// 3 ms de retard se rattrapent ; 50 ms ne lancent pas une rafale de pas.
+    /// Pas sans réponse jusqu'à la prochaine décision.
+    fn silent_steps(s: &mut Silence, paused: bool) -> (u32, Result<Option<u32>, String>) {
+        for k in 1..=2 * SILENT_STEPS {
+            match s.step(None, paused) {
+                Ok(None) => {}
+                other => return (k, other),
+            }
+        }
+        (0, Ok(None))
+    }
+
+    #[test]
+    fn a_silent_start_is_relaunched_twice_then_given_up() {
+        let mut s = Silence::default();
+        assert_eq!(silent_steps(&mut s, true).0, 0, "relancé pendant une pause");
+        // Désarmé, il répond : chaque réponse remet l'attente à zéro.
+        for _ in 0..SILENT_STEPS - 1 {
+            assert_eq!(s.step(None, false), Ok(None));
+        }
+        assert_eq!(s.step(Some([0.0; 4]), false), Ok(None));
+        for n in 1..=2 {
+            assert_eq!(silent_steps(&mut s, false), (3_000, Ok(Some(n))));
+        }
+        assert_eq!(
+            silent_steps(&mut s, false),
+            (3_000, Err(STILL_SILENT.into()))
+        );
+    }
+
+    #[test]
+    fn a_flight_already_started_is_never_relaunched() {
+        let mut s = Silence::default();
+        assert_eq!(s.step(Some([0.05; 4]), false), Ok(None));
+        // Reposé et désarmé : ce vol a quand même commencé.
+        assert_eq!(s.step(Some([0.0; 4]), false), Ok(None));
+        assert_eq!(silent_steps(&mut s, false), (0, Ok(None)));
+    }
+
     #[test]
     fn a_small_delay_is_caught_up_and_a_long_one_slows_the_flight() {
         let ms = Duration::from_millis;

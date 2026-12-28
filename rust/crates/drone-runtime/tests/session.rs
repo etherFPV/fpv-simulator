@@ -204,6 +204,53 @@ fn pause_freeze_and_respawn_are_reported() {
     assert!(!s.fc.armed && s.poses[7].position.z < 0.1);
 }
 
+fn relaunches(seen: &[EventKind]) -> usize {
+    let told =
+        |e: &&EventKind| matches!(e, EventKind::FlightControllerSilent(t) if t.contains("relance"));
+    seen.iter().filter(told).count()
+}
+
+/// Figé avant le départ, Betaflight est relancé et le vol se fait ; figé en vol, jamais.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_betaflight_silent_before_the_start_is_relaunched_never_in_flight() {
+    let mut f = Flight::start("muet", ARM_LINE);
+    assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+    f.seen.clear();
+    f.signal("-STOP");
+    let frozen = Instant::now();
+    assert!(f.wait(5.0, |_, seen| relaunches(seen) == 1), "{:?}", f.seen);
+    assert!(frozen.elapsed() > Duration::from_millis(2_900));
+    assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+    f.take_off();
+    f.signal("-STOP");
+    f.wait(5.0, |_, _| false);
+    assert_eq!(f.session.snapshot().phase, Phase::Frozen);
+    f.signal("-CONT");
+    assert!(f.wait(1.0, |s, _| s.phase == Phase::Flying));
+    assert_eq!(relaunches(&f.seen), 1, "{:?}", f.seen);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_betaflight_always_silent_ends_the_flight_with_advice() {
+    let mut f = Flight::start("toujours-muet", ARM_LINE);
+    for n in 0..=2 {
+        assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+        assert_eq!(relaunches(&f.seen), n);
+        f.seen.retain(|e| *e != EventKind::Phase(Phase::Flying));
+        f.signal("-STOP");
+        assert!(f.wait(5.0, phase(Phase::Frozen)), "{:?}", f.seen);
+        f.seen.retain(|e| *e != EventKind::Phase(Phase::Frozen));
+    }
+    let ended = |seen: &[EventKind]| {
+        let last = seen.last();
+        matches!(last, Some(EventKind::Failed(t)) if t.contains("Quitte le vol"))
+    };
+    assert!(f.wait(8.0, |_, seen| ended(seen)), "{:?}", f.seen);
+    assert_eq!(relaunches(&f.seen), 2);
+}
+
 /// Une leçon sans fin : 100 m de haut à atteindre.
 fn endless_lesson() -> GameSetup {
     let text = r#"
