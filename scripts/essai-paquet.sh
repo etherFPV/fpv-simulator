@@ -143,7 +143,7 @@ case "$2" in
   sans-simulateur) sans Simulateur/libdrone_cabi.so "$2" ;;
   piece) voler piece 'DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0' -DroneDemo -DroneModele=whoop-65-1s -DroneCarte=etherfpv.base/piece ;;
   bando)
-    voler bando 'DRONESIM_MUR' -DroneDemo -DroneCarte=etherfpv.base/bando
+    voler bando 'DRONESIM_DEMO t=2[0-9]\.[0-9] .*arme=1' -DroneDemo -DroneCarte=etherfpv.base/bando
     grep -aqE 'DRONESIM_MODELE FutRouge ecart_cm=[0-4]\.' "$D/journal.txt" || rate "décors absents"
     ;;
   chrono) voler chrono 'DRONESIM_TOUR numero=2 .*ecart=[+-].* raisons=$' -DroneDemo -DroneMode=contre-la-montre -DroneMeteo=calme -DroneCarte=anneau-10 -DroneTours=2 -DroneEssaiClasse ;;

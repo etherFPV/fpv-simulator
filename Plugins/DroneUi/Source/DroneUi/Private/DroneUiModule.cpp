@@ -106,7 +106,11 @@ class FDroneUiModule : public IModuleInterface
 		{
 			Model->OnPrefs = [File](const FDroneUiPrefs& Now)
 			{
-				UE_CLOG(!Now.Save(File), LogDroneUi, Warning, TEXT("DRONEUI_REGLAGES non enregistrés : %s"), *File);
+				// Hors du journal : Shipping ne calcule pas ce qu'on y écrit.
+				if (!Now.Save(File))
+				{
+					UE_LOG(LogDroneUi, Warning, TEXT("DRONEUI_REGLAGES non enregistrés : %s"), *File);
+				}
 			};
 		}
 		const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Model).Settings(Settings);
