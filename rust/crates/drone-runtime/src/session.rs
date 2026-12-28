@@ -131,6 +131,8 @@ pub struct Snapshot {
     pub battery_v: f64,
     pub current_a: f64,
     pub used_mah: f64,
+    /// Commandes des moteurs, de 0 à 1.
+    pub motor_cmd: [f64; 4],
     pub alert: BatteryAlert,
     pub damage_level: Level,
     /// Interrupteur levé ou moteurs commandés, même si Betaflight refuse d'armer.
@@ -254,6 +256,7 @@ impl Session {
             battery_v: sim.state().battery.vb,
             current_a: 0.0,
             used_mah: 0.0,
+            motor_cmd: [0.0; 4],
             alert: BatteryAlert::None,
             damage_level: sim.damage().level(),
             maybe_armed: false,
@@ -851,6 +854,7 @@ impl Worker {
         v.battery_v = s.battery.vb;
         v.current_a = s.current;
         v.used_mah = (1.0 - s.battery.soc) * capacity.capacity_c / 3.6;
+        v.motor_cmd = sim.motor_cmd();
         v.damage_level = sim.damage().level();
         (v.maybe_armed, v.still) = (sim.maybe_armed(), sim.is_still());
         for (rotor, to) in v.blades.iter_mut().enumerate() {

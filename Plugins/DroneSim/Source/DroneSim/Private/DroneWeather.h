@@ -48,6 +48,8 @@ FRotator WindTurn(const FVector& Wind, double Droop);
 FRotator SunTurn(double ElevationDeg, double AzimuthDeg);
 /** Réglage de la brume d'Unreal pour qu'il reste 5 % du contraste à cette distance : définition de la visibilité. */
 double FogDensity(double VisibilityMetres);
+/** La météo montre une brume : visibilité courte, et brume non coupée. */
+bool HasFog(const DsWeather& Weather);
 /** « Vent 6 m/s de l'ouest-sud-ouest, rafales vers 9 ». */
 FString WindText(const DsWeather& Weather);
 }

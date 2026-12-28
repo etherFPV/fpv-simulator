@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 11
+#define DS_API_VERSION 13
 
 #define DS_OK 0
 
@@ -355,7 +355,7 @@
 #define DS_RESUME_THROTTLE 2
 
 /*
- Après un débranchement : baisser l'interrupteur d'armement.
+ Drone désarmé par le jeu ou un débranchement : baisser l'interrupteur d'armement.
  */
 #define DS_RESUME_ARM_SWITCH 3
 
@@ -761,6 +761,13 @@ typedef struct DsContent {
    1 si l'extension déclare le drone comparé à de vrais vols. 0 : « non calé ».
    */
   uint32_t calibrated;
+  /*
+   Ambiances d'une carte : « clear », « overcast » ou « evening », la première par défaut.
+   Nul si `look_count` vaut 0 : temps clair. Ignorer un nom inconnu.
+   */
+  const char *const *looks;
+  uint32_t look_count;
+  uint32_t reserved;
 } DsContent;
 
 /*
@@ -1178,6 +1185,11 @@ typedef struct DsApi {
                          uint32_t *count,
                          char *error,
                          uintptr_t error_len);
+  /*
+   Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
+   sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
+   */
+  int32_t (*note_view)(struct DsSession *s, const char *style, const char *look);
 } DsApi;
 
 #ifdef __cplusplus

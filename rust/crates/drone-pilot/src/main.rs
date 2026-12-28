@@ -198,6 +198,22 @@ impl Flight {
     }
 }
 
+impl Drop for Flight {
+    /// Un choc ou un retard peut venir de la machine : la cadence de chaque vol est dite.
+    fn drop(&mut self) {
+        let s = self.session.stats();
+        let share = s.replies as f64 / s.steps.max(1) as f64;
+        let _ = writeln!(
+            std::io::stderr(),
+            "MESURE cadence {share:.4}, pire seconde {}, pas en retard {}, ralentissements {}, silence {} ms",
+            s.worst_second_replies,
+            s.late_steps,
+            s.slowdowns,
+            s.max_gap_steps
+        );
+    }
+}
+
 /// Tué avec le fil du jeu qui nous a lancés, même figé ou bloqué. À appeler après l'isolation, qui
 /// efface ce réglage.
 fn follow_to_death(parent: libc::pid_t) -> std::io::Result<()> {

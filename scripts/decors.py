@@ -15,7 +15,7 @@ SURFACES = {
     "Beton": dict(images=("Mur", "Beton"), part=0.35, tailles=(2.7, 2.0), teinte=(0.72, 0.73, 0.75), salete=0.5, nuance=1),
     "Enduit": dict(images=("Enduit", "Crepi"), part=0.85, tailles=(1.85, 3.2), teinte=(0.80, 0.79, 0.75), salete=1, nuance=1),
     "Brique": dict(images=("Brique", "Enduit"), part=0.6, tailles=(2.0, 1.85), teinte=(0.8, 0.76, 0.7), salete=1, nuance=1),
-    "Sol": dict(images=("Pre", "Sol"), part=0.6, tailles=(2.0, 2.0), teinte=(0.95, 1.05, 0.8), monde=True),
+    "Sol": dict(images=("Pre", "Sol"), part=0.6, tailles=(2.0, 3.1), teinte=(0.95, 1.05, 0.8), monde=True),
     "Bois": dict(images=("Ecorce", "Ecorce"), part=0, tailles=(2.0, 2.0), teinte=(0.9, 0.85, 0.8), nuance=1),
 }
 # Style manga, palette « été » : peinture claire et peinture dessous, là où elle s'écaille.
@@ -200,11 +200,27 @@ float trace = saturate((Milieu - C) * 9 + 0.6);
 return saturate(exp(-haut / 0.7) * trace + 0.7 * exp(-bas / 0.3)) * saturate(1 - 2 * abs(N.z)) * Force;
 """
 
+# Bruit lissé, de 0 à 1 : une valeur tirée par case, deux tailles de case, chacune sur une grille tournée.
+TACHES_SOL = """
+float s = 0; float2 p = P.xy / 100;
+float3 taille = float3(43, 11, 2.7), poids = float3(.5, .3, .2);
+for (int k = 0; k < 3; k++) {
+  p = float2(.8 * p.x + .6 * p.y, .8 * p.y - .6 * p.x);
+  float2 q = p / taille[k] + 17 * k, c = floor(q), f = q - c; f = f * f * (3 - 2 * f);
+  float4 h = float4(dot(c, float2(127.1, 311.7)), dot(c + float2(1, 0), float2(127.1, 311.7)), dot(c + float2(0, 1), float2(127.1, 311.7)), dot(c + 1, float2(127.1, 311.7)));
+  h = frac(sin(fmod(h, 6283.185)) * 43758.5453);
+  s += poids[k] * lerp(lerp(h.x, h.y, f.x), lerp(h.z, h.w, f.x), f.y);
+}
+return saturate((s - .5) * 1.6 + .5);
+"""
+
 
 def surface(images):
     m = Matiere("M_Surface")
     n, beton = m.noeud, images["Beton"]
-    metres = n("TextureCoordinate")
+    # Sol : lu dans le monde, donc sans couture entre le terrain et le sol qui le prolonge jusqu'à l'horizon.
+    dessus = n("Multiply", n("ComponentMask", n("WorldPosition"), r=True, g=True, b=False, a=False), const_b=0.01)
+    metres = n("StaticSwitchParameter", dessus, n("TextureCoordinate"), parameter_name="Monde", default_value=False)
     ecart = n("Multiply", n("PerInstanceRandom"), m.nombre("Decalage", 1))
     # Un modèle 3D a une seule image, sans tache ni saleté : une version à part, bien moins chère.
     def selon(simple, riche):
@@ -214,6 +230,13 @@ def surface(images):
     place_autre = n("Add", n("Divide", metres, m.nombre("TailleAutre", 2)), ecart)
     seule = {s: m.image(s, beton[s], s, place) for s in ("Couleur", "Relief", "Matiere")}
     autre = {s: m.image(s + "Autre", beton[s], s, place_autre) for s in seule}
+    # Sol : l'image, répétée tous les 2 à 3 m, devient floue avec la distance ; son quadrillage se verrait en vol.
+    loin = m.code("return saturate((D / 100 - 8) / 50) * 6;", 1, D=n("PixelDepth"))
+    flou = n("StaticSwitchParameter", loin, n("Constant", r=0), parameter_name="Monde", default_value=False)
+    for lecture in (*seule.values(), *autre.values()):
+        lecture.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_BIAS)
+        if not graphe.connect_material_expressions(flou, "", lecture, "Bias"):
+            raise RuntimeError("flou refusé")
 
     milieu = m.nombre("Milieu", MILIEU)
 
@@ -222,11 +245,8 @@ def surface(images):
         t = m.image("Taches", beton["Matiere"], "Matiere", n("Divide", lieu, const_b=largeur))
         return n("Saturate", n("Add", n("Multiply", n("Subtract", (t, "G"), milieu), const_b=contraste), const_b=0.5))
 
-    # Sol : taches lues dans le monde, sur deux grilles tournées, pour ne montrer ni joints ni rangées.
-    ici = m.code("return float4(dot(P.xy, float2(.8, .6)), dot(P.xy, float2(-.6, .8)), dot(P.xy, float2(.39, -.92)), dot(P.xy, float2(.92, .39))) / 100;", 4, P=n("WorldPosition"))
-    un = n("ComponentMask", ici, r=True, g=True, b=False, a=False)
-    deux = n("ComponentMask", ici, r=False, g=False, b=True, a=True)
-    sol = n("Multiply", n("Add", tache(un, 19, 9), tache(deux, 47, 9)), const_b=0.5)
+    # Sol : taches calculées, de 43, 11 et 3 m, sans motif qui se répète vu d'en haut.
+    sol = m.code(TACHES_SOL, 1, P=n("WorldPosition"))
     piece = tache(n("Add", metres, n("Multiply", ecart, const_b=13)), 13, 12)
     masque = n("StaticSwitchParameter", sol, piece, parameter_name="Monde", default_value=False)
     masque = n("Multiply", masque, m.nombre("Melange", 0))
@@ -248,6 +268,35 @@ def surface(images):
         BASE_COLOR=n("Multiply", selon((seule["Couleur"], "RGB"), peint), m.teinte("Teinte")),
         NORMAL=selon((seule["Relief"], "RGB"), meles["Relief"]),
         AMBIENT_OCCLUSION=canal("r"), ROUGHNESS=canal("g"), METALLIC=canal("b"))
+
+
+def sol_loin(images):
+    """Sol au-delà de 200 m : couleur moyenne des deux images du sol, mêmes taches, ni relief ni détail.
+
+    Il se fond dans la couleur du bas du ciel, « Horizon », et « HorizonSoleil » du côté du soleil : une brume sur
+    tout l'écran coûte 0,13 ms. Rien avant 500 m, donc pas de couture avec le sol proche. « Fondu » à 0 quand la
+    météo a sa brume : les deux ne s'ajoutent pas."""
+    m, s = Matiere("M_SolLoin"), SURFACES["Sol"]
+    n, ici = m.noeud, m.noeud("Constant2Vector", r=0.5, g=0.5)
+
+    def moyenne(image, sorte):
+        # Le dernier niveau de détail d'une image tient en un point : sa moyenne.
+        t = m.image(sorte + image, images[image][sorte], sorte, ici)
+        t.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+        t.set_editor_property("const_mip_value", 15)
+        return t, "RGB"
+
+    masque = n("Multiply", m.code(TACHES_SOL, 1, P=n("WorldPosition")), const_b=s["part"])
+    teinte = n("Constant3Vector", constant=unreal.LinearColor(*s["teinte"], 1))
+    melange = {k: n("LinearInterpolate", *(moyenne(i, k) for i in s["images"]), masque) for k in ("Couleur", "Matiere")}
+    fondu = m.code("return (1 - exp(-max(D / 100 - 500, 0) / 1800)) * Part;", 1, D=n("PixelDepth"), Part=m.nombre("Fondu", 1))
+    couleur_sol = n("Multiply", n("Multiply", melange["Couleur"], teinte), n("OneMinus", fondu))
+    # Même calcul que le bas du ciel du soir.
+    vers = m.code("""float v = saturate(dot(normalize(P.xy - Oeil.xy), normalize(float3(Soleil.xy, .001)).xy) * .5 + .5);
+return lerp(Loin, Pres, v * v);""", 3, P=n("WorldPosition"), Oeil=n("CameraPositionWS"), Soleil=m.teinte("Soleil", (-0.761, -0.595, 0.259)),
+                  Loin=m.teinte("Horizon", (0.74, 0.80, 0.83)), Pres=m.teinte("HorizonSoleil", (0.74, 0.80, 0.83)))
+    horizon = n("Multiply", vers, fondu)
+    return m.finir(BASE_COLOR=couleur_sol, EMISSIVE_COLOR=horizon, SPECULAR=n("Multiply", n("OneMinus", fondu), const_b=0.5), ROUGHNESS=n("ComponentMask", melange["Matiere"], r=False, g=True, b=False, a=False))
 
 
 # Ciels peints sur un grand dôme, sans soleil ni nuages calculés : `d` est la direction du regard, `h` sa
@@ -294,26 +343,39 @@ def aplat(images):
 
 
 # Contours là où la profondeur ou l'orientation change d'un pixel à l'autre, et ombres en deux tons nets.
-# Lecture au centre exact des pixels, sinon le trait ondule. Au loin, les traits s'effacent.
+# Lecture au centre exact des pixels, sinon le trait ondule, et jamais hors de la vue : le tampon peut la dépasser.
+# Le bord d'un objet se trace sur ce qui est derrière lui : un portique lointain, fin de deux pixels, garde sa couleur.
+# Au loin, les traits s'effacent, et une bosse du sol n'en a pas. Ciel : trois bandes selon la hauteur, et le disque du soleil.
+# L'orange des portiques reste vif même à l'ombre : on vole vers eux.
 DESSIN = """
-float2 T = View.BufferSizeAndInvSize.xy, U = (floor(UV * T) + .5) / T, pas[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
-float z = SceneTextureLookup(U, 1, false).r; float3 n = SceneTextureLookup(U, 8, false).rgb; float tourne = 0; float2 saut = 0;
+float2 T = View.BufferSizeAndInvSize.xy, U = (floor(ViewportUVToBufferUV(UV) * T) + .5) / T, pas[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
+float z = SceneTextureLookup(U, 1, false).r, pres = z, tourne = 0; float3 n = SceneTextureLookup(U, 8, false).rgb; float2 saut = 0; float bosse = 0;
 for (int i = 0; i < 4; i++) {
-  float2 u = U + pas[i] / T;
-  saut[i / 2] += 1 / SceneTextureLookup(u, 1, false).r - 1 / z;
-  tourne = max(tourne, 1 - dot(n, SceneTextureLookup(u, 8, false).rgb));
+  float2 u = clamp(U + pas[i] / T, View.BufferBilinearUVMinMax.xy, View.BufferBilinearUVMinMax.zw);
+  float zu = SceneTextureLookup(u, 1, false).r; float3 nu = SceneTextureLookup(u, 8, false).rgb;
+  bosse = max(bosse, step(zu * 1.01, z) * step(.9, min(n.z, nu.z)) * step(2500, zu));
+  saut[i / 2] += 1 / zu - 1 / z;
+  pres = min(pres, zu);
+  tourne = max(tourne, (1 - dot(n, nu)) * step(abs(z / zu - 1), .03));
 }
 float ciel = step(200000, z);
-float trait = saturate(step(.03, max(abs(saut.x), abs(saut.y)) * z) + step(.35, tourne)) * (1 - ciel) * saturate(1.25 - z / 16000);
+float trait = max(step(.03, max(saut.x, saut.y) * z) * saturate(1.25 - pres / 5000) * (1 - bosse), step(.35, tourne) * (1 - ciel) * saturate(1.25 - z / 4000));
 float3 c = Vue.rgb, b = max(Base.rgb, .02), gris = float3(.3, .59, .11);
 float r = dot(c, gris) / max(sqrt(dot(b, gris)), .12);
 float niveau = .62 + .2 * smoothstep(Seuil - .24, Seuil - .16, r) + .18 * smoothstep(Seuil - .05, Seuil + .05, r);
+niveau = lerp(niveau, 1, step(.5, b.r) * step(.1, b.g) * step(b.b, .04));
 float3 plat = sqrt(b) * niveau;
 plat = lerp(plat * Ombre, plat, saturate((niveau - .62) / .38));
-float g = dot(c, gris);
-float3 fond = saturate(c * (floor(g * 7 + .5) / 7 / max(g, .01)) * 1.12);
+float haut = -Vers.z;
+float3 fond = lerp(lerp(CielBas, CielMilieu, smoothstep(.118, .122, haut)), CielHaut, smoothstep(.318, .322, haut));
+fond = lerp(fond, 1, step(.9992, dot(-Vers, ResolvedView.AtmosphereLightDirection[0].xyz)));
 return lerp(lerp(lerp(plat, c, saturate(z / 90000) * .7), fond, ciel), Encre, trait);
 """
+
+
+def brut(teinte):
+    """Couleur telle qu'affichée : le matériau d'encre passe après la mise au ton."""
+    return tuple(int(teinte[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
 def encre():
@@ -329,7 +391,8 @@ def encre():
     m.finir(EMISSIVE_COLOR=m.code(
         DESSIN, 3, UV=m.noeud("ScreenPosition"), Vue=lue(sorte.PPI_POST_PROCESS_INPUT0), Base=lue(sorte.PPI_BASE_COLOR),
         Loin=lue(sorte.PPI_SCENE_DEPTH), Sens=lue(sorte.PPI_WORLD_NORMAL), Seuil=m.nombre("Seuil", 0.78),
-        Encre=m.teinte("Encre", tuple(int(ENCRE[i:i + 2], 16) / 255 for i in (0, 2, 4))), Ombre=m.teinte("Ombre", (0.82, 0.88, 1.12))))
+        Vers=m.noeud("CameraVectorWS"), CielBas=m.teinte("CielBas", brut("d8f1fb")), CielMilieu=m.teinte("CielMilieu", brut("8fd0f5")), CielHaut=m.teinte("CielHaut", brut("4d9fe6")),
+        Encre=m.teinte("Encre", brut(ENCRE)), Ombre=m.teinte("Ombre", (0.82, 0.88, 1.12))))
 
 
 toutes = {nom: images(nom) for nom in IMAGES}
@@ -347,6 +410,7 @@ for nom, s in SURFACES.items():
     graphe.set_material_instance_vector_parameter_value(mi, "Teinte", unreal.LinearColor(*s["teinte"], 1))
     graphe.update_material_instance(mi)
     actifs.save_loaded_asset(mi)
+sol_loin(toutes)
 for nom in OBJETS:
     objet(nom, base)
 for nom in CIELS:
@@ -360,4 +424,9 @@ for nom, (peinture, dessous) in MANGA.items():
     actifs.save_loaded_asset(mi)
 encre()
 actifs.delete_directory(f"{DOSSIER}/Import")
-unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, *OBJETS, *CIELS, "Manga"]))
+# Un seul modèle avec Nanite coûte des millisecondes d'ombres, même dans une scène presque vide.
+for chemin in actifs.list_assets(DOSSIER):
+    forme = unreal.load_asset(chemin)
+    if isinstance(forme, unreal.StaticMesh) and forme.get_editor_property("nanite_settings").get_editor_property("enabled"):
+        raise RuntimeError(f"Nanite actif : {chemin}")
+unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", *OBJETS, *CIELS, "Manga"]))
