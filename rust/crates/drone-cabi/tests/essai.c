@@ -43,7 +43,7 @@ _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
-_Static_assert(sizeof(DsOutlook) == 8, "DsOutlook");
+_Static_assert(sizeof(DsOutlook) == 12, "DsOutlook");
 _Static_assert(sizeof(DsDevice) == 312, "DsDevice");
 _Static_assert(sizeof(DsControlsView) == 2824, "DsControlsView");
 _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
@@ -581,6 +581,14 @@ static void charger_du_catalogue(const DsCatalog *c, const char *id) {
   for (vus = 0; !VU(DS_EVENT_REQUEST_DONE); dormir(0.01)) evenements();
 }
 
+/* Départ refusé à cause de la taille du drone. Sans ses réglages, il est refusé de toute façon. */
+static int trop_grand(void) {
+  char texte[256];
+  VERIFIER(api->start(s, "/absent", "/absent", "/tmp/inutile", 1) != DS_OK);
+  api->last_error(s, texte, sizeof texte);
+  return strstr(texte, "trop grand") != NULL;
+}
+
 /* Adversaires choisis avant le départ : tout refus arrive ici, avec sa raison. */
 static void adversaires(const char *base) {
   DsCatalog *c;
@@ -618,6 +626,16 @@ static void adversaires(const char *base) {
   VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK);
   refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_FAILED, "aucun tracé");
   refuse_mode(api->start(s, "/absent", NULL, "/tmp/inutile", 1), DS_ERROR_STATE, "Aucun adversaire");
+  /* Dans la maison, un grand drone vole mais ne court pas, même choisi après le mode. */
+  const char *courses[] = {"contre-la-montre", "course-ordinateur", "vol-libre"};
+  charger_du_catalogue(c, "maison");
+  for (int k = 0; k < 3; k++) {
+    VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK && api->load_mode(s, c, courses[k]) == DS_OK);
+    VERIFIER(!trop_grand());
+    VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK && trop_grand() == (k < 2));
+  }
+  charger_du_catalogue(c, "bando");
+  VERIFIER(api->load_mode(s, c, "contre-la-montre") == DS_OK && !trop_grand());
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
 }
@@ -642,9 +660,9 @@ static void refuse_records(const DsCatalog *c, const char *racine, const DsRecor
 
 /* Rend `other_map`. */
 static uint32_t autre_carte(DsCatalog *c, const char *racine, const DsRecordQuery *q) {
-  DsOutlook o = {9, 9};
+  DsOutlook o = {9, 9, 9};
   char m[512] = "?";
-  VERIFIER(api->outlook(c, racine, "essai", q, &o, m, sizeof m) == DS_OK && !m[0] && o.obstacles == DS_OBSTACLES_IGNORED);
+  VERIFIER(api->outlook(c, racine, "essai", q, &o, m, sizeof m) == DS_OK && !m[0] && o.obstacles == DS_OBSTACLES_IGNORED && !o.too_big);
   return o.other_map;
 }
 
@@ -672,6 +690,8 @@ static void records_absents(const char *base) {
   DsOutlook o;
   q.map = "bando", q.weather = "venteux";
   VERIFIER(api->outlook(c, NULL, NULL, &q, &o, NULL, 0) == DS_OK && o.obstacles == DS_OBSTACLES_FELT && !o.other_map);
+  q.map = "maison", q.weather = "calme";
+  VERIFIER(api->outlook(c, NULL, NULL, &q, &o, NULL, 0) == DS_OK && o.too_big == 1);
   q.map = "absente";
   VERIFIER(api->outlook(c, NULL, NULL, &q, &o, NULL, 0) == DS_ERROR_FAILED);
   q = ALLER_RETOUR;

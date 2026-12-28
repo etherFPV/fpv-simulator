@@ -101,6 +101,10 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		{
 			Choice.Drone = Value;
 		}
+		else if (Key == TEXT("own_drone"))
+		{
+			OwnDrone = Value;
+		}
 		else if (Key == TEXT("weather"))
 		{
 			Choice.Weather = Value;
@@ -130,6 +134,7 @@ FString FDroneUiPrefs::Write() const
 	Add(TEXT("ghost"), bGhost ? TEXT("on") : TEXT("off"));
 	Add(TEXT("map"), Choice.Map);
 	Add(TEXT("drone"), Choice.Drone);
+	Add(TEXT("own_drone"), OwnDrone);
 	Add(TEXT("weather"), Choice.Weather);
 	Add(TEXT("mode"), Choice.Mode == EDroneUiMode::Free ? TEXT("free") : TEXT("time_trial"));
 	Add(TEXT("style"), bManga ? TEXT("manga") : TEXT("realistic"));

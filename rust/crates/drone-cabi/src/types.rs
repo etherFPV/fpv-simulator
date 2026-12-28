@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 24;
+pub const DS_API_VERSION: u32 = 27;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -104,7 +104,8 @@ pub const DS_GAME_LESSON_STEP: u64 = 11;
 /// de tant de derniers essais. `DS_TEXT_ADVICE` a le texte.
 pub const DS_GAME_LESSON_END: u64 = 12;
 /// Petit drone sur le dos, désarmé : le jeu l'a remis à l'endroit sur place. `data` : secondes
-/// ajoutées au tour en cours, 0 s'il n'y en a pas.
+/// ajoutées au tour en cours, 0 s'il n'y en a pas. Sans texte : à l'écran de le dire dans la langue
+/// du joueur, comme les deux suivants.
 pub const DS_GAME_UPRIGHT: u64 = 13;
 /// Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
 pub const DS_GAME_NO_ROOM: u64 = 14;
@@ -686,6 +687,9 @@ pub struct DsOutlook {
     pub obstacles: u32,
     /// 1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
     pub other_map: u32,
+    /// 1 : drone trop grand pour courir sur une carte faite pour un plus petit. Le vol libre reste
+    /// permis.
+    pub too_big: u32,
 }
 
 /// Records d'un pilotage. Temps à 0 : aucun.
@@ -1114,7 +1118,7 @@ const _: () = {
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 56);
     assert!(size_of::<DsRecord>() == 40);
-    assert!(size_of::<DsOutlook>() == 8);
+    assert!(size_of::<DsOutlook>() == 12);
     assert!(size_of::<DsModeInfo>() == 1072);
     assert!(size_of::<DsProgress>() == 24);
     assert!(size_of::<DsLessonZone>() == 56);

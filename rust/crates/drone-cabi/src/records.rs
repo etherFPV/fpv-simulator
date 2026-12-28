@@ -3,7 +3,7 @@ use crate::catalog::{DsCatalog, resolve};
 use crate::session::{Failure, both, build, damage_level, text};
 use crate::types::*;
 use drone_runtime::{
-    BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times,
+    BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times, body,
     has_other_map, progress,
 };
 use std::path::Path;
@@ -52,6 +52,10 @@ pub fn outlook(
                 DS_OBSTACLES_IGNORED
             },
             other_map: other_map.into(),
+            too_big: catalog
+                .race_limit_m(&map)
+                .is_some_and(|m| body(choice.params).radius_m > m)
+                .into(),
         })
     })?
 }
@@ -207,6 +211,31 @@ mod tests {
                 (c.obstacles, c.weather.unwrap().setup().shelter)
             });
             assert_eq!(seen.ok(), Some(expected), "{map}, {weather}");
+        }
+    }
+
+    #[test]
+    fn only_a_map_made_for_a_small_drone_refuses_a_big_one() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base, None) else {
+            panic!("catalogue de base refusé")
+        };
+        for (map, drone, refused) in [
+            ("maison", "5inch-6s", true),
+            ("maison", "whoop-65-1s", false),
+            ("bando", "reference-5inch-6s", false),
+        ] {
+            let query = Query {
+                mode: b"contre-la-montre",
+                map: map.as_bytes(),
+                drone: drone.as_bytes(),
+                weather: None,
+                seed: None,
+                shelter: 0.0,
+                damage: DS_DAMAGE_OFF,
+            };
+            let seen = outlook(&catalog, None, &query).ok().unwrap();
+            assert_eq!(seen.too_big, u32::from(refused), "{map}, {drone}");
         }
     }
 

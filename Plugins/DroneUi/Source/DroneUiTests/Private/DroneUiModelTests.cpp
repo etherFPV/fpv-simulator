@@ -774,7 +774,7 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	Race.bGhost = false;
 	Real->StartFlight(Race, TEXT("evening"));
 	TestFalse(TEXT("liaison : fantôme masqué"), Flight.Flown.Ghost.IsSet());
-	TestTrue(TEXT("liaison : ambiance, style réaliste par défaut"), Flight.Flown.Look == TEXT("evening") && !Flight.Flown.bManga);
+	TestTrue(TEXT("liaison : ambiance, style réaliste par défaut"), Flight.Flown.Look == TEXT("evening") && !Flight.Flown.bManga && !Flight.Flown.bEnglish);
 	Race.bManga = true;
 	Real->StartFlight(Race, TEXT("clear"));
 	TestTrue(TEXT("liaison : manga"), Flight.Flown.Look == TEXT("clear") && Flight.Flown.bManga);
@@ -861,6 +861,19 @@ bool FDroneUiAdviceTest::RunTest(const FString&)
 	TestFalse(TEXT("le bon : aucun avertissement"), M.Effect().Contains(TEXT("Carte faite pour")));
 	Press(EDroneUiRow::Map, Right);
 	TestEqual(TEXT("drone conseillé absent : le sien"), M.Choice().Drone, Big);
+
+	// Quitter sur la carte d'intérieur, relancer, choisir l'autre : le pilote retrouve le sien.
+	FDroneUiPrefs Kept, Again;
+	M.OnPrefs = [&](const FDroneUiPrefs& Now) { Kept = Now; return true; };
+	Press(EDroneUiRow::Map, Left);
+	TestEqual(TEXT("quitté dedans"), M.Choice().Drone, Small.Id);
+	M.Do(Back, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("relu"), Again.Read(Kept.Write()) && Again == Kept && Again.Choice.Drone == Small.Id);
+	FDroneUiModel Next(Fake, DroneUiLoadTexts(TEXT("fr")), Again);
+	Next.Do(Accept, EDroneUiInput::Keyboard);
+	Next.Hover((int32)EDroneUiRow::Map);
+	Next.Do(Left, EDroneUiInput::Keyboard);
+	TestTrue(TEXT("relancé, dehors : le sien"), Next.Choice().Map == Fake->FakeMaps[0].Id && Next.Choice().Drone == Big);
 	return true;
 }
 
@@ -902,6 +915,9 @@ bool FDroneUiRecordsTest::RunTest(const FString&)
 	Flight.Found->bHasCourse = false;
 	TestTrue(TEXT("carte sans parcours : ne peut pas être classée"), M.Verdict().Name == TEXT("Vol impossible") && Says(TEXT("vol libre")));
 	Flight.Found->bHasCourse = true;
+	Flight.Found->bTooBig = true;
+	TestTrue(TEXT("drone trop grand : pas de course"), M.Verdict().Name == TEXT("Vol impossible") && Says(TEXT("trop grand")));
+	Flight.Found->bTooBig = false;
 	Flight.Found->Best = { { 30000000000, false, false } };
 	for (int32 i = 0; i < 3; ++i)
 	{

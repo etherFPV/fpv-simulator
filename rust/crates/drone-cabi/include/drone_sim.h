@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 24
+#define DS_API_VERSION 27
 
 #define DS_OK 0
 
@@ -227,7 +227,8 @@
 
 /*
  Petit drone sur le dos, désarmé : le jeu l'a remis à l'endroit sur place. `data` : secondes
- ajoutées au tour en cours, 0 s'il n'y en a pas.
+ ajoutées au tour en cours, 0 s'il n'y en a pas. Sans texte : à l'écran de le dire dans la langue
+ du joueur, comme les deux suivants.
  */
 #define DS_GAME_UPRIGHT 13
 
@@ -1820,6 +1821,11 @@ typedef struct DsOutlook {
    1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
    */
   uint32_t other_map;
+  /*
+   1 : drone trop grand pour courir sur une carte faite pour un plus petit. Le vol libre reste
+   permis.
+   */
+  uint32_t too_big;
 } DsOutlook;
 
 /*

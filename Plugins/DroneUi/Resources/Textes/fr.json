@@ -107,6 +107,7 @@
 	"refus.reglage": "Un réglage de Betaflight empêche le vol.",
 	"refus.portiques": "Cette carte n’a pas de portique : choisis le vol libre.",
 	"refus.parcours": "Cette carte n’a pas de parcours à chronométrer : choisis le vol libre.",
+	"refus.trop_grand": "Drone trop grand pour courir ici : choisis le vol libre, ou un petit drone.",
 	"refus.liste": "Il manque une carte ou un drone.",
 
 	"demo.fin": "Le vol n’est pas encore relié aux menus.",

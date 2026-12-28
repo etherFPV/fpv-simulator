@@ -721,6 +721,28 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimGameTextTest, "DroneSim.PhrasesDuVol",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Le moteur donne la raison, l'écran la dit dans la langue du joueur. */
+bool FDroneSimGameTextTest::RunTest(const FString&)
+{
+	DsEvent Event = {};
+	Event.kind = DS_EVENT_GAME;
+	for (const uint64 Reason : { DS_GAME_UPRIGHT, DS_GAME_NO_ROOM, DS_GAME_ON_BACK })
+	{
+		Event.object = Reason;
+		const FString Fr = DroneSim::GameText(Event, false), En = DroneSim::GameText(Event, true);
+		TestTrue(TEXT("deux langues"), Fr.Contains(TEXT("endroit")) && En.Contains(TEXT("upright")));
+	}
+	Event.object = DS_GAME_UPRIGHT;
+	Event.data[0] = 2;
+	TestTrue(TEXT("secondes ajoutées"), DroneSim::GameText(Event, true).EndsWith(TEXT("+2 s")));
+	Event.object = DS_GAME_LAP;
+	TestTrue(TEXT("un tour ne dit rien ici"), DroneSim::GameText(Event, true).IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLookTest, "DroneSim.Ambiance",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

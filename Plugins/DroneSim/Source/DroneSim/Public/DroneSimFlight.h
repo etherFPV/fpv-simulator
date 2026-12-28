@@ -64,6 +64,8 @@ struct FDroneFlightView
 	FString Look;
 	/** Style manga ; sinon, réaliste. */
 	bool bManga = false;
+	/** Langue du joueur ; sinon, français. */
+	bool bEnglish = false;
 };
 
 /** Meilleur tour d'un pilotage. */
@@ -85,6 +87,8 @@ struct FDroneRecords
 	bool bWallWind = false;
 	/** Un record des mêmes choix existe, mais sur une autre version de la carte. */
 	bool bOtherMap = false;
+	/** Carte faite pour un plus petit drone : pas de course avec celui-ci. */
+	bool bTooBig = false;
 	/** Pourquoi les records n'ont pas pu être lus, ou vide. */
 	FString Error;
 	/** Quatre au plus : acro ou assisté, radio ou manette. */

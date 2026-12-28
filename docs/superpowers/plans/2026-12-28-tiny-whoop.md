@@ -91,7 +91,8 @@ Fichiers : `extensions/etherfpv.base`, `scripts/unreal.sh`. Les cartes appartien
 - [x] Une carte dit pour quel drone elle est faite (`drone` dans `extension.toml`) : `piece` et `maison` nomment le petit drone.
 - [x] Encore armé sur le dos depuis une demi-seconde, le pilote lit « Désarme pour te remettre à l'endroit », une fois par chute.
 - [ ] Menu : choisir une carte d'intérieur prend le petit drone ; un autre reste permis, avec un avertissement ; dehors, le pilote retrouve le sien. **C++ écrit, jamais compilé.**
-- [ ] Refuser en course un drone trop grand : demande sa taille dans le catalogue, pas encore fait.
+- [x] Contre-la-montre et course refusés, sur une carte faite pour un drone, à un drone plus grand que lui et de plus de 6 cm de rayon ; vol libre permis, averti. Le moteur refuse au départ, et la question d'avant le vol le dit au menu. Essais vus échouer.
+- [ ] Refus au menu, drone du joueur gardé d'un lancement à l'autre, phrases de remise à l'endroit en deux langues : **écrits en C++ avec leurs essais, jamais compilés.**
 
 | Critère, fixé avant les vols | Limite |
 |---|---|
@@ -147,7 +148,7 @@ Drones de 75 et 80 mm, mode tortue de Betaflight, pièce « anneau » exacte, d�
 | Effet de sol | accepté, en dernier, coupé pour tous les autres drones (décision 74) |
 | Choc à 4 m/s, pénalité de 2 s | gardés, « supposé » |
 | Remise à l'endroit | sans bouton : le joueur désarme, le jeu redresse ; écart accepté avec la conception, qui prévoyait une commande |
-| Version de l'API C | 24 depuis l'étape 3 : `DsContent` grandit d'un champ, le drone conseillé (22 météo, 23 mondes) |
+| Version de l'API C | 27 depuis l'étape 3 : drone conseillé dans `DsContent`, drone trop grand dans `DsOutlook` |
 
 ## Sources
 1. Carter, Bouchard, Quinn, « Influence of the Ground, Ceiling, and Sidewall on Micro-Quadrotors », AIAA Journal 59(4), 2021, DOI 10.2514/1.J059787.

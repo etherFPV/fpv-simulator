@@ -107,6 +107,7 @@
 	"refus.reglage": "A Betaflight setting prevents the flight.",
 	"refus.portiques": "This map has no gates: choose free flight.",
 	"refus.parcours": "This map has no course to time: choose free flight.",
+	"refus.trop_grand": "This drone is too big to race here: choose free flight, or a small drone.",
 	"refus.liste": "A map or a drone is missing.",
 
 	"demo.fin": "Flying is not connected to the menus yet.",

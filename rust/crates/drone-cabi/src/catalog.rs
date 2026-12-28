@@ -6,7 +6,7 @@ use content_id::ContentId;
 use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
 use drone_params::DroneParams;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
-use drone_runtime::{Lesson, Play};
+use drone_runtime::{Lesson, Play, SMALL_M, body};
 use map_format::Package;
 use std::ffi::{CString, c_char};
 use std::os::unix::ffi::OsStrExt;
@@ -342,6 +342,27 @@ impl DsCatalog {
     pub fn package(&self, id: &[u8]) -> Result<Package, Failure> {
         let (catalog, id) = self.find(id)?;
         catalog.map(&id).map_err(failed)
+    }
+
+    /// Plus grand rayon permis en course, sur une carte faite pour un drone : le sien, ou celui
+    /// d'un petit drone. `None` : aucune limite, ou ce drone n'est pas installé.
+    pub fn race_limit_m(&self, map: &ContentId) -> Option<f64> {
+        let catalog = self.library.of(map).ok()?;
+        let entry = catalog.entries().iter().find(|e| e.id == *map)?;
+        let drone = self.drone(entry.drone.as_ref()?.as_str().as_bytes()).ok()?;
+        Some(body(&drone.params).radius_m.max(SMALL_M))
+    }
+
+    /// La même limite, pour un décor déjà chargé. Relit les cartes faites pour un drone.
+    pub fn race_limit_of(&self, hash: &[u8; 32]) -> Option<f64> {
+        let catalogs = self.library.installed().iter();
+        let catalogs = catalogs.filter_map(|i| i.state.as_ref().ok().map(|(c, _)| c));
+        std::iter::once(self.library.base())
+            .chain(catalogs)
+            .flat_map(|c| c.entries().iter().map(move |e| (c, e)))
+            .filter(|(_, e)| e.drone.is_some())
+            .find(|(c, e)| c.map(&e.id).is_ok_and(|p| p.map_hash == *hash))
+            .and_then(|(_, e)| self.race_limit_m(&e.id))
     }
 
     /// L'ordinateur sait voler cette carte avec ce drone. Relit toute la carte.

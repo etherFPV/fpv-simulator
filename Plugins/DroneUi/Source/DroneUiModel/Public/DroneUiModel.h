@@ -221,8 +221,6 @@ private:
 	/** Choix et réglages du pilote, et leur dernière version enregistrée. */
 	FDroneUiPrefs Pilot, Saved;
 	bool bUnsaved = false;
-	/** Dernier drone qui ne venait pas du conseil d'une carte. */
-	FString OwnDrone;
 	/** Ce qu'il y avait avant la modification en cours. */
 	TOptional<FDroneUiPrefs> BeforeEdit;
 	/** Derniers appareils lus, et ce que le jeu a déjà reçu. */

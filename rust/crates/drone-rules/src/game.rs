@@ -18,7 +18,7 @@ const CRASH_MPS: f64 = 2.0;
 /// Un petit drone caréné rebondit sans mal à 2 m/s [Supposé].
 const SMALL_CRASH_MPS: f64 = 4.0;
 /// Petit drone : rayon au plus, celui du contrôle des cartes d'intérieur.
-const SMALL_M: f64 = 0.06;
+pub const SMALL_M: f64 = 0.06;
 /// Sur le dos : le haut du drone penche de plus de 60° [Supposé].
 const OVERTURNED_COS: f64 = 0.5;
 /// Ajouté au tour d'un drone remis à l'endroit [Supposé].

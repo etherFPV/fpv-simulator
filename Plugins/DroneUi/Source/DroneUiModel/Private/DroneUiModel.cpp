@@ -370,7 +370,7 @@ void FDroneUiModel::ChooseMap(const FString& Id)
 	FString& Mine = Pilot.Choice.Drone;
 	if (Mine != Map().Drone)
 	{
-		OwnDrone = Mine;
+		Pilot.OwnDrone = Mine;
 	}
 	Pilot.Choice.Map = Id;
 	const FString& Advised = Map().Drone;
@@ -378,9 +378,9 @@ void FDroneUiModel::ChooseMap(const FString& Id)
 	{
 		Mine = Advised;
 	}
-	else if (!OwnDrone.IsEmpty())
+	else if (!Pilot.OwnDrone.IsEmpty())
 	{
-		Mine = OwnDrone;
+		Mine = Pilot.OwnDrone;
 	}
 }
 

@@ -129,7 +129,9 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 		UE_CLOG(!bAsked, LogDroneSim, Warning, TEXT("DRONESIM_RECORDS %s"), UTF8_TO_TCHAR(Why));
 		return Outlook;
 	};
-	Out.bWallWind = Ask(nullptr).obstacles == DS_OBSTACLES_FELT;
+	const DsOutlook Seen = Ask(nullptr);
+	Out.bWallWind = Seen.obstacles == DS_OBSTACLES_FELT;
+	Out.bTooBig = Seen.too_big != 0;
 	if (!Out.bHasCourse || Folder.IsEmpty())
 	{
 		return Out;
@@ -908,8 +910,28 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 	}
 }
 
+FString DroneSim::GameText(const DsEvent& Event, bool bEnglish)
+{
+	const double Added = Event.data[0];
+	switch (Event.object)
+	{
+	case DS_GAME_UPRIGHT:
+		return FString(bEnglish ? TEXT("Set upright: this is not a simulation") : TEXT("Remis à l'endroit : ce n'est pas une simulation")) + (Added > 0 ? FString::Printf(TEXT(". +%.0f s"), Added) : FString());
+	case DS_GAME_NO_ROOM:
+		return bEnglish ? TEXT("No room to set the drone upright: back to the start") : TEXT("Pas la place de remettre le drone à l'endroit : retour au départ");
+	case DS_GAME_ON_BACK:
+		return bEnglish ? TEXT("Disarm to be set upright") : TEXT("Désarme pour te remettre à l'endroit");
+	default:
+		return {};
+	}
+}
+
 void UDroneSimSubsystem::HandleGame(const DsEvent& Event)
 {
+	if (const FString Text = DroneSim::GameText(Event, GetFlightView().bEnglish); !Text.IsEmpty())
+	{
+		Say(Text, 5);
+	}
 	switch (Event.object)
 	{
 	case DS_GAME_LAP:

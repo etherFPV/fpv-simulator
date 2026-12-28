@@ -26,7 +26,7 @@ pub use drone_profile::{Best, Ghost, Labels, ProfileError, Record, Tries};
 pub use drone_rules::{
     ChaseEnd, ChaseLevel, ChaseSetup, ChaseView, Device, Flight, FlightMode, GameError, GameEvent,
     GameView, Kind, Lesson, LessonEvent, LessonStep, LessonView, Mode, Outcome, Pilot, Place,
-    Reasons, Shape, Text, Timed, Zone,
+    Reasons, SMALL_M, Shape, Text, Timed, Zone,
 };
 pub use game::{GameSetup, Play, body};
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
