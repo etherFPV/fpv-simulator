@@ -48,11 +48,26 @@ Lu dans `main` e58d0b1, `modes-chronometre` et `modes-records`. Rien n'a été m
 Une branche et une copie par lot. En parallèle : M et T, puis P et R, puis J et A. Les mesures de M passent seules, machine calme.
 
 ## Lot M : combien d'adversaires ?
-Mesuré à l'audit, sans Unreal : 1,5 % d'un thread et 3,5 Mo par Betaflight. L'attente active ajoute environ 10 % par simulation (lu, non mesuré). Soit environ **12 % d'un thread par adversaire** [calculé]. Sous `steam-run`, quatre Betaflight n'ont tenu que 0,87 à 0,89 réponse par paquet, cause inconnue : **c'est le vrai risque**.
+Mesuré à l'audit, sans Unreal : 1,5 % d'un thread et 3,5 Mo par Betaflight. L'attente active ajoute environ 10 % par simulation (lu, non mesuré). Soit environ **12 % d'un thread par adversaire** [calculé]. Sous `steam-run`, quatre Betaflight n'avaient tenu que 0,87 à 0,89 réponse par paquet.
 
-- [ ] Script : 0, 1, 2, 3, 5 puis 7 vols isolés à côté du vol mesuré, 60 s, trois séries dans un ordre mélangé. Noter processeur (simulation et Betaflight séparés), mémoire, réponses, pire seconde, priorité.
+**Cause cherchée le 28/12/2026.** Quatre vols isolés ensemble, 20 s, deux séries, machine chargée par d'autres travaux ; réponses par paquet, du pire au meilleur vol :
+
+| Calage d'horloge | Priorité | Hors `steam-run` | Sous `steam-run` |
+|---|---|---|---|
+| oui | temps réel | 0,9998 à 1 | 0,9993 à 1 |
+| oui | nice −11 | 0,939 à 0,991 | 0,972 à 0,979 |
+| non | temps réel | 0,983 à 0,993 | 0,985 à 0,995 |
+| non | nice −11 | 0,852 à 0,917 | 0,762 à 0,787 |
+
+- La perte se revoit, même hors `steam-run`, quand manquent le calage et le temps réel. Le script de l'audit n'avait ni l'un ni l'autre ; le jeu a les deux. Avec eux, `steam-run` ne fait rien perdre.
+- Sans calage ni temps réel, `steam-run` semble aggraver la perte ; la charge changeait d'un essai à l'autre, donc rien n'est conclu.
+- **Risque qui reste** : un ordinateur sans droit au temps réel. Sous charge, la cadence y passe sous 0,99.
+
+- [ ] `scripts/mesurer-adversaires.py` (écrit, essayé en court) : 0, 1, 2, 3, 5 puis 7 vols isolés à côté du vol mesuré, 60 s, trois séries dans un ordre mélangé. Noter processeur (simulation et Betaflight séparés), mémoire, réponses, pire seconde, priorité.
 - [ ] Conditions : seul ; sous `steam-run` ; jeu actuel ouvert sur le bando ; limité à 8 threads.
-- [ ] Sous 0,99 avec `steam-run` : chercher la cause avant S.
+- [x] Cause de la perte sous `steam-run` : ci-dessus.
+
+Condition « jeu » : la caméra du jeu parcourt le bando, et le vol mesuré tourne à côté, sous `steam-run`. Le vol du jeu lui-même sera contrôlé à l'acceptation de J.
 
 **Règle écrite avant la mesure.** N est le plus grand nombre qui, dans les trois séries, jeu ouvert, garde :
 1. au moins 0,99 réponse par paquet pour chaque drone ;
@@ -130,7 +145,7 @@ Une indépendante après P et R, S, J, puis A et K. Pour S : d'abord isolation e
 ## Risques
 | Risque | Réponse |
 |---|---|
-| Cadence perdue sous `steam-run` | M en premier ; vols enregistrés |
+| Cadence perdue sans temps réel | M en premier ; vols enregistrés |
 | Niveaux mal réglés | À caler après essai du joueur |
 | Le bon pilote rate le bando | Commencer par `anneau-10` ; limite écrite |
 
