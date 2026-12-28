@@ -348,7 +348,10 @@ fn a_change_betaflight_cannot_read_back_never_happened() {
         yaw_motors_reversed: true,
     };
     for (name, e) in [
-        ("reprise", TuningState::restore(&mute, &REQUIRED, &versions[1], &never)),
+        (
+            "reprise",
+            TuningState::restore(&mute, &REQUIRED, &versions[1], &never),
+        ),
         ("réparation", TuningState::repair(&mute, &reversed, &never)),
         ("origine", TuningState::reset(&mute, &REQUIRED, &never)),
     ] {

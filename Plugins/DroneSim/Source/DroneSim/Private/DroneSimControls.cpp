@@ -73,7 +73,7 @@ FDroneSimControls::FView FDroneSimControls::Read() const
 	if (const FString Detail = FromRust(View.detail); Detail != Logged)
 	{
 		Logged = Detail;
-		UE_CLOG(!Detail.IsEmpty(), LogDroneSim, Warning, TEXT("DRONESIM_COMMANDES %s"), *Detail);
+		UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_COMMANDES %s"), Detail.IsEmpty() ? TEXT("problème résolu") : *Detail);
 	}
 	return Out;
 }

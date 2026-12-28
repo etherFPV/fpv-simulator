@@ -63,7 +63,7 @@ case "${1:-}" in
     # Une vraie fenêtre : avec -RenderOffscreen, Unreal croit toujours être en plein écran et ne garde aucune taille.
     ECRAN=(env ECRAN_FENETRES=1 "$RACINE/scripts/ecran-virtuel.sh")
     essais DroneUiJeu.FenetreQuittee FenetreQuittee "-GameUserSettingsINI=$INI"
-    ! grep -q '^ResolutionSizeX=1280' "$INI" || { echo "ÉCHEC : Unreal n'a pas gardé la taille essayée, l'essai ne prouve rien, voir $INI" >&2; exit 1; }
+    [ "$(grep -cE '^ResolutionSize(X=1280|Y=720)' "$INI")" != 2 ] || { echo "ÉCHEC : Unreal n'a pas gardé la taille essayée, l'essai ne prouve rien, voir $INI" >&2; exit 1; }
     essais DroneUiJeu.FenetreRevenue FenetreRevenue "-GameUserSettingsINI=$INI"
     ;;
   betaflight)

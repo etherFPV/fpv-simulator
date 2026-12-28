@@ -625,7 +625,8 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 		const FString Whole = Read.Write();
 		TestTrue(TEXT("préparé"), IFileManager::Get().Delete(*File) && FFileHelper::SaveStringToFile(Whole, *Part));
 		TestTrue(TEXT("travail entier repris"), Read.Load(File) == FDroneUiPrefs::EFile::Good && Read.Language == TEXT("en") && Read.Write() == Whole);
-		FFileHelper::SaveStringToFile(Whole.LeftChop(8), *Part);
+		FFileHelper::SaveStringToFile(Whole.Left(Whole.Find(TEXT("map = "))), *Part);
+		// Coupé entre deux lignes : ce qui reste se lit, seule la fin manque.
 		TestTrue(TEXT("travail coupé laissé"), Read.Load(File) == FDroneUiPrefs::EFile::Good && Read == FDroneUiPrefs());
 		IFileManager::Get().Delete(*Part);
 	}

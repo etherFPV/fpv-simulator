@@ -40,7 +40,7 @@ _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
 _Static_assert(sizeof(DsDevice) == 312, "DsDevice");
-_Static_assert(sizeof(DsControlsView) == 2820, "DsControlsView");
+_Static_assert(sizeof(DsControlsView) == 2824, "DsControlsView");
 _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
 _Static_assert(sizeof(DsTuningVersion) == 16, "DsTuningVersion");
 _Static_assert(sizeof(DsTunerView) == 272, "DsTunerView");

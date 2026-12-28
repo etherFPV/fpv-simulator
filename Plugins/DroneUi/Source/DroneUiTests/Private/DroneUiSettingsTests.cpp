@@ -467,7 +467,7 @@ bool FDroneUiProblemsTest::RunTest(const FString&)
 		{ TEXT("arrete"), [](F& B) { B.FakeBetaflight = EDroneUiBetaflight::Stopped; }, EDroneUiScreen::Betaflight },
 		{ TEXT("reglage"), [](F& B) { B.FakeBetaflight = EDroneUiBetaflight::BadSetting; }, EDroneUiScreen::Betaflight },
 		{ TEXT("liste"), [](F& B) { B.FakeDrones.Reset(); }, EDroneUiScreen::PreFlight },
-		{ TEXT("contenu"), [](F& B) { B.FakeMaps[1].State = EDroneUiContent::Refused; B.FakeMaps[1].Problem = TEXT("/home/pilote/secret.dsmap abîmé"); }, EDroneUiScreen::PreFlight },
+		{ TEXT("contenu"), [](F& B) { B.FakeMaps[1].State = EDroneUiContent::Refused; B.FakeMaps[1].Problem = TEXT("/ailleurs/pilote/secret.dsmap abîmé"); }, EDroneUiScreen::PreFlight },
 		{ TEXT("betaflight"), nullptr, EDroneUiScreen::Betaflight },
 		{ TEXT("vol"), nullptr, EDroneUiScreen::Betaflight },
 		{ TEXT("ecriture"), nullptr, EDroneUiScreen::Problems },
@@ -510,7 +510,7 @@ bool FDroneUiProblemsTest::RunTest(const FString&)
 			{
 				P.M().Tick(i);
 			}
-			P.Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("/home/pilote/secret a planté") } } };
+			P.Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("/ailleurs/pilote/secret a planté") } } };
 			P.M().Tick(200);
 			P.Play({ Back });
 		}

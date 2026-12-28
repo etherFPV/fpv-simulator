@@ -78,8 +78,7 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
         }
         Ok(())
     };
-    write()
-        .map_err(|e: std::io::Error| Failure::Failed(format!("{} : {e}", path.display())))
+    write().map_err(|e: std::io::Error| Failure::Failed(format!("{} : {e}", path.display())))
 }
 
 unsafe fn names(m: &DsMap) -> Result<Vec<String>, Failure> {

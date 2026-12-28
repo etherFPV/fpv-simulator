@@ -451,6 +451,53 @@
  */
 #define DS_GESTURE_UNPLUGGED 8
 
+#define DS_NOTE_NONE 0
+
+/*
+ L'appareil choisi n'est pas branché.
+ */
+#define DS_NOTE_ABSENT 1
+
+/*
+ Plusieurs appareils branchés, aucun choisi.
+ */
+#define DS_NOTE_SEVERAL 2
+
+/*
+ Deux appareils du même modèle.
+ */
+#define DS_NOTE_TWINS 3
+
+/*
+ Le système refuse la lecture de l'appareil.
+ */
+#define DS_NOTE_UNREADABLE 4
+
+/*
+ Étalonnage enregistré abîmé, ou d'un autre appareil.
+ */
+#define DS_NOTE_BAD_CALIBRATION 5
+
+/*
+ Moins de quatre axes de manches.
+ */
+#define DS_NOTE_NO_STICKS 6
+
+/*
+ Étalonnage non enregistré.
+ */
+#define DS_NOTE_NOT_SAVED 7
+
+/*
+ Radio jamais étalonnée : ses axes ne sont pas connus.
+ */
+#define DS_NOTE_CALIBRATE_FIRST 8
+
+/*
+ La liste des appareils ne se lit pas.
+ */
+#define DS_NOTE_SEARCH 9
+
 /*
  Points lus en un appel de `sample_wind`.
  */
@@ -581,6 +628,11 @@
  Le programme Betaflight est absent.
  */
 #define DS_TUNING_MISSING 14
+
+/*
+ Il manque à la version choisie un réglage nécessaire au vol ; les réglages en place sont bons.
+ */
+#define DS_TUNING_UNFIT_VERSION 15
 
 /*
  Extension ouverte. Ne change plus ensuite.
@@ -1192,9 +1244,13 @@ typedef struct DsControlsView {
    */
   uint32_t saves;
   /*
-   Problème à montrer, en français ; vide si tout va bien.
+   `DS_NOTE_*` : problème à dire au joueur, dans sa langue.
    */
-  uint8_t note[256];
+  uint32_t note;
+  /*
+   Le même en détail, pour le journal seulement : il peut porter un chemin de la machine.
+   */
+  uint8_t detail[256];
 } DsControlsView;
 
 typedef struct DsTuningVersion {
@@ -1218,7 +1274,8 @@ typedef struct DsTuning {
    */
   uint32_t rates_type;
   /*
-   Roulis, tangage, lacet : RC rate, super rate, expo, vitesse maximale en °/s.
+   Roulis, tangage, lacet : RC rate, super rate, expo, et la limite en °/s, rarement
+   atteinte. Le sens des trois premiers dépend du type.
    */
   uint32_t axes[3][4];
   /*
@@ -1554,6 +1611,20 @@ typedef struct DsApi {
    sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
    */
   int32_t (*note_view)(struct DsSession *s, const char *style, const char *look);
+  /*
+   Vitesse que Betaflight demande manche à fond, en °/s, limite comprise : roulis, tangage,
+   lacet.
+   */
+  int32_t (*tuning_full_stick)(const struct DsTuning *t, double (*out)[3]);
+  /*
+   Remplace un fichier du joueur d'un coup, et crée son dossier : une coupure laisse l'ancien ou
+   le nouveau, entiers. À côté, `<path>.part` sert le temps d'écrire.
+   */
+  int32_t (*save_file)(const char *path,
+                       const uint8_t *bytes,
+                       uintptr_t len,
+                       char *error,
+                       uintptr_t error_len);
 } DsApi;
 
 #ifdef __cplusplus

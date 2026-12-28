@@ -430,7 +430,7 @@ mod tests {
     /// Le nom du fichier abîmé ne sort jamais d'ici.
     #[test]
     fn a_machine_path_never_reaches_the_menus() {
-        let secret = PathBuf::from("/home/quelqu-un/eeprom.bin");
+        let secret = PathBuf::from("/ailleurs/quelqu-un/eeprom.bin");
         let errors = [
             LinkError::Io {
                 what: format!("Lecture de {}", secret.display()),

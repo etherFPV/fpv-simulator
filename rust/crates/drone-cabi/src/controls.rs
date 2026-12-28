@@ -698,6 +698,9 @@ mod tests {
         let mut closed = a.clone();
         closed.problem = Some("accès refusé".into());
         assert_eq!(pick(&[closed.clone(), b.clone()], None), Ok(Some(&b)));
-        assert_eq!(pick(&[closed], None), Err(note(DS_NOTE_UNREADABLE, "accès refusé")));
+        assert_eq!(
+            pick(&[closed], None),
+            Err(note(DS_NOTE_UNREADABLE, "accès refusé"))
+        );
     }
 }

@@ -809,7 +809,10 @@ unsafe extern "C" fn save_file(
     let (code, text) = match done {
         Ok(Ok(())) => (DS_OK, String::new()),
         Ok(Err(f)) => f.explain(),
-        Err(_) => (DS_ERROR_INTERNAL, "Erreur interne pendant l'écriture".into()),
+        Err(_) => (
+            DS_ERROR_INTERNAL,
+            "Erreur interne pendant l'écriture".into(),
+        ),
     };
     // SAFETY: contrat de l'API.
     unsafe { copy_text(&text, error, error_len) };
