@@ -173,9 +173,9 @@ FReply SDroneUi::Press(const FPointerEvent& Event, bool bDouble, TFunctionRef<vo
 	return FReply::Handled().SetUserFocus(AsShared());
 }
 
-double SDroneUi::Measure(const FString& Content, double Size, bool bBold) const
+double SDroneUi::Measure(const FString& Content, double Size, bool bBold, double Scale) const
 {
-	return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Content, Font(Size * Settings.TextScale, bBold)).X;
+	return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Content, Font(Size * Settings.TextScale, bBold), Scale).X / Scale;
 }
 
 TSharedRef<STextBlock> SDroneUi::Text(const FString& Content, double Size, FColor Color, bool bBold, double WrapAt) const
@@ -236,9 +236,13 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 		const FColumns C = Columns();
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, PanelGap, 0)[SNew(SBox).WidthOverride(C.Label)[Text(Content.Label, BodyText, Ink)]];
 		// Un nom long suivi de ses mentions, en grands textes : le réduire plutôt que le couper, sans toucher aux autres lignes.
-		// Plus les lettres sont petites, plus l'arrondi au pixel compte : 13 % de marge.
-		const double Wide = 1.03 * Measure(Content.Value, ValueText, true);
-		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Value, Wide > C.Value ? ValueText * 0.87 * C.Value / Wide : ValueText, Ink, true)];
+		// Mesuré aussi dans une fenêtre de 720 lignes, où l'arrondi au pixel élargit les petites lettres.
+		double Size = ValueText;
+		while (Size > 1 && FMath::Max(Measure(Content.Value, Size, true), Measure(Content.Value, Size, true, 2.0 / 3)) > C.Value)
+		{
+			Size -= 0.5;
+		}
+		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Value, Size, Ink, true)];
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(PanelGap, 0, 0, 0)[Text(Content.Count, BodyText, Ink)];
 	}
 	static const FSlateRoundedBoxBrush DayEdit(FLinearColor::Transparent, 0.f, FLinearColor(Theme(false).Ink), 6.f), NightEdit(FLinearColor::Transparent, 0.f, FLinearColor(Theme(true).Ink), 6.f);

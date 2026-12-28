@@ -144,6 +144,21 @@ Seuls des rapports sans dimension pourraient se transposer, entre hélices de fo
 | kh·D²/kf | 58 | 76 | Aucun ; 68 à 89 selon l'ajustement, sans gain mesuré |
 | kM/kf | 4,6 | 2,8 | Aucun ; 2,7 à 3,7 selon l'ajustement, roulis dégradé |
 
+**kM du drone du jeu, ce que l'on sait** (noté le 28/12/2026, valeur inchangée, toujours **à caler**) :
+
+| Source | kM, N·s² | kM/kf |
+|---|---|---|
+| Drone du jeu : audit de quatre vols publiés d'un autre drone (870 g, 2020 KV) | 7,0·10⁻⁶ | 4,6 |
+| Drone de référence : ajusté sur 24 vols TII | 5,05·10⁻⁶ | 2,8 |
+| Soufflerie de la NASA, trois hélices seules, plus grandes, air presque dans leur plan | | 1,5 à 2,0, puis 1,0 à 1,3 quand l'avance J monte |
+
+- Rapporté à kf, le drone du jeu est à 1,6 fois le drone de référence, et à 2,3 à 3 fois une hélice seule du banc de la NASA. La comparaison avec la soufflerie est imparfaite : sur un quadrimoteur, l'hélice seule donne environ deux tiers du moment (`docs/etudes/2026-12-27-separation-des-causes.md`).
+- Le fichier joint à l'article de [Gill et D'Andrea, 2019](https://www.mdpi.com/2504-446X/3/4/77) n'est pas accessible aux programmes : il n'est donc pas utilisé.
+- La soufflerie de la NASA est loin sous 4,6, mais elle n'a pas d'hélice de 5 pouces. Le reste du moment des vols vient peut-être de l'assemblage : ce banc ne donne donc pas le kM d'un drone complet.
+- **Effet en vol [Mesuré]** : pilote automatique, `anneau-10`, météo `venteux`, une seule graine, même endroit, neuf vols par valeur. Gaz au minimum vers 11 m/s, Betaflight ajoute de la poussée pour tenir l'attitude et le pilote retourne le drone : 5 vols sur 9 avec 7,0·10⁻⁶, aucun avec 5,05·10⁻⁶ (kM/kf 3,3), aucun avec 0. Cela montre que la valeur compte, pas laquelle est vraie.
+- **Limite du nouveau pilote [Mesuré]** : dans la plongée le long de la tour de `bando-freestyle-course`, sa rotation est ralentie 83 % du temps. Écart au tracé : 0,27 m au plus avant, 0,68 m après, trois vols chacun, aucun choc. La règle est gardée.
+- La valeur ne change pas : décision 90 de `docs/decisions.md`.
+
 **λ seul, face à la règle du plan.** Vols de calage, drone mesuré avec les anciens kh et kM, ancien λ → nouveau λ :
 
 | Grandeur | Erreur | Vols en progrès | Régimes | Règle |

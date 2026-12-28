@@ -252,6 +252,7 @@ fn tool_names_and_fields_are_frozen() {
             "map_validate(drone ref)",
             "map_render(drone ref)",
             "map_publish(base_rev drone map_id version)",
+            "map_discard!(base_rev map_id restore)",
         ]
     );
 }
@@ -878,4 +879,50 @@ fn the_guide_and_the_schema_are_served() {
     }
     let other = c.ask("resources/read", json!({ "uri": "file:///etc/passwd" }));
     assert!(other["error"].is_object());
+}
+
+/// Le catalogue nomme toutes les couches que le document accepte, avec leurs bornes.
+#[test]
+fn every_layer_is_in_the_catalogue() {
+    let folder = Folder::new("couches");
+    let mut c = Client::new(&folder);
+    let schema = serde_json::to_value(schemars::schema_for!(map_core::LayerContent)).unwrap();
+    let kinds = schema["oneOf"].as_array().unwrap().iter();
+    let mut known: Vec<_> = kinds
+        .map(|k| k["properties"]["gen"]["const"].as_str().unwrap().to_owned())
+        .collect();
+    let mut listed = vec![];
+    let mut cursor = json!(0);
+    while !cursor.is_null() {
+        let page = c.ok("map_catalog", json!({ "kind": "layers", "cursor": cursor }));
+        for l in page["items"].as_array().unwrap() {
+            assert!(
+                l["ranges"].as_object().is_some_and(|r| !r.is_empty()),
+                "{l}"
+            );
+            listed.push(l["name"].as_str().unwrap().to_owned());
+        }
+        cursor = page["next_cursor"].clone();
+    }
+    known.sort();
+    listed.sort();
+    assert_eq!(listed, known);
+}
+
+#[test]
+fn a_discarded_map_comes_back_whole() {
+    let folder = Folder::new("corbeille");
+    let mut c = Client::new(&folder);
+    c.example();
+    let before = c.ok("map_get", json!({ "ref": "a", "view": "document" }));
+    let ask =
+        |rev: u32, restore: bool| json!({ "map_id": "a", "base_rev": rev, "restore": restore });
+    assert_eq!(c.refused("map_discard", ask(1, false)), "REV_CONFLICT");
+    assert_eq!(c.ok("map_discard", ask(2, false))["in_trash"], true);
+    assert_eq!(c.ok("map_catalog", json!({ "kind": "maps" }))["total"], 0);
+    let trash = c.ok("map_catalog", json!({ "kind": "trash" }));
+    assert_eq!(trash["items"], json!([{ "name": "a", "rev": 2 }]));
+    assert_eq!(c.ok("map_discard", ask(2, true))["in_trash"], false);
+    let after = c.ok("map_get", json!({ "ref": "a", "view": "document" }));
+    assert_eq!(after, before);
 }

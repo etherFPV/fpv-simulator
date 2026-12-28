@@ -568,6 +568,7 @@
 	"atelier.raison.15": "drone caréné, effet de l’anneau non calculé",
 	"atelier.raison.16": "deux pièces qui se traversent",
 	"atelier.unite.16": "{n} mm",
+	"atelier.raison.17": "hélice jamais essayée, ni aucune voisine assez proche",
 	"atelier.probleme.2": "Ce drone a changé hors du jeu : le voici. Refais ton changement.",
 	"atelier.probleme.3": "Garde d’abord ce montage.",
 	"atelier.probleme.5": "Ton système ne permet pas la vérification. Tu peux quand même voler.",

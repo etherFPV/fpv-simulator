@@ -346,7 +346,12 @@ impl Bench {
                 Err(e) => done = done.and(Err(problem(&e))),
             }
             view = empty();
-            done = done.and(self.report(&mut view));
+            let shown = self.report(&mut view);
+            // Montage impossible faute de calcul : sa raison, pas un refus muet.
+            done = match done {
+                Err(DS_WORKSHOP_IMPOSSIBLE) => shown.and(done),
+                _ => done.and(shown),
+            };
         }
         view.problem = done.err().unwrap_or(DS_WORKSHOP_OK);
         if failed != 0 {
@@ -487,7 +492,11 @@ impl Bench {
             Ok(_) | Err(DS_WORKSHOP_PART) if !changes.is_empty() => preview(&changes)?,
             before => before?,
         };
-        let flight = after.flight.as_ref().ok_or(DS_WORKSHOP_PART)?;
+        let Some(flight) = after.flight.as_ref() else {
+            let why = after.blocked.as_ref().ok_or(DS_WORKSHOP_PART)?;
+            (view.findings[0], view.finding_count) = (self.finding(why, 1), 1);
+            return Ok(());
+        };
         (view.has_after, view.after) = (1, figures(&after, flight));
         let all = flight.refusals.iter().map(|p| (p, 1));
         for (p, refusal) in all.chain(flight.warnings.iter().map(|p| (p, 0))) {
@@ -590,6 +599,7 @@ fn finding_code(code: &str) -> u32 {
         "PROP_UNTESTED" => DS_FINDING_PROP_UNTESTED,
         "DUCTED" => DS_FINDING_DUCTED,
         "PARTS_CROSS" => DS_FINDING_PARTS_CROSS,
+        "NO_BENCH" => DS_FINDING_NO_BENCH,
         _ => 0,
     }
 }
@@ -738,6 +748,65 @@ mod tests {
         assert_eq!(kept.after, v.after, "le brouillon reste");
         assert_eq!(fs::read_dir(p.0.join("data/drones")).unwrap().count(), 0);
         assert!(!p.0.join("data/built").exists());
+    }
+
+    /// Bipale : aucune hélice essayée ne lui ressemble. La raison, et une pièce qui convient.
+    #[test]
+    fn a_propeller_without_a_bench_says_so() {
+        let p = Player::new("bipale");
+        let catalog = p.0.join("data/catalog");
+        fs::create_dir_all(&catalog).unwrap();
+        let two = include_str!("../../hangar-core/catalog/generic-prop-122.toml")
+            .replace("prop/generic-122", "prop/bipale")
+            .replace("blades = { v = 3", "blades = { v = 2");
+        fs::write(catalog.join("bipale.toml"), two).unwrap();
+        let w = p.open(LONG);
+        let tried = with(&w, DS_WORKSHOP_PROP, "prop/bipale");
+        let kept = ask(&w, DS_WORKSHOP_KEEP);
+        for (v, problem) in [(tried, DS_WORKSHOP_OK), (kept, DS_WORKSHOP_IMPOSSIBLE)] {
+            assert_eq!((v.problem, v.kept, v.finding_count), (problem, 0, 1));
+            let f = &v.findings[0];
+            assert_eq!((f.code, f.refusal), (DS_FINDING_NO_BENCH, 1));
+            assert_eq!(f.try_slot, DS_WORKSHOP_PROP);
+            let mut parts = [DS_WORKSHOP_SAME; 3];
+            parts[0] = f.try_part;
+            w.attempt(0, parts).ok().unwrap();
+            assert_eq!(done(&w).has_after, 1, "la pièce conseillée se calcule");
+        }
+        assert_eq!(fs::read_dir(p.0.join("data/drones")).unwrap().count(), 0);
+    }
+
+    /// Fichiers du jeu refusés par le système : ni copie laissée, ni drone existant changé.
+    #[test]
+    fn a_failed_build_leaves_nothing_behind() {
+        let p = Player::new("disque");
+        let w = p.open(LONG);
+        ask(&w, DS_WORKSHOP_KEEP);
+        let (built, aside) = (p.0.join("data/built"), p.0.join("data/cote"));
+        fs::rename(&built, &aside).unwrap();
+        fs::write(&built, "").unwrap();
+        for _ in 0..3 {
+            w.attempt(0, [DS_WORKSHOP_SAME; 3]).ok().unwrap();
+            done(&w);
+            let v = ask(&w, DS_WORKSHOP_KEEP);
+            assert_eq!((v.problem, v.drone_count), (DS_WORKSHOP_FILES, 2));
+        }
+        let changed = |w: &DsWorkshop| {
+            let mut parts = [DS_WORKSHOP_SAME; 3];
+            parts[2] = rank(w, DS_WORKSHOP_BATTERY, "battery/generic-2200");
+            w.attempt(1, parts).ok().unwrap();
+            done(w);
+            ask(w, DS_WORKSHOP_KEEP)
+        };
+        assert_eq!(changed(&w).problem, DS_WORKSHOP_FILES);
+        fs::remove_file(&built).unwrap();
+        fs::rename(&aside, &built).unwrap();
+        let other = Workspace::open(&p.0.join("data")).unwrap();
+        assert_eq!(other.read("generic-5in-2", None).unwrap().0, 1);
+        assert!(other.playable("generic-5in-2").is_ok(), "il vole encore");
+        // Le système accepte de nouveau : le même changement passe.
+        assert_eq!((changed(&w).problem, w.view().kept), (0, 1));
+        assert!(other.playable("generic-5in-2").is_ok());
     }
 
     #[test]

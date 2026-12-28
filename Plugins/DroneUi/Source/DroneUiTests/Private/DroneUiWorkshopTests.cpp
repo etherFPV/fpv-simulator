@@ -184,6 +184,14 @@ bool FDroneUiWorkshopRefusalTest::RunTest(const FString&)
 		TestTrue(TEXT("rien n'est fait, et dit pourquoi"), P.In(EDroneUiScreen::Workshop) && P.Fake->Keeps == 0 && !P.W().bFlying && P.M().Effect().Contains(TEXT("Rien n’est gardé")) && P.M().Effect().Contains(Why));
 	}
 	TestEqual(TEXT("compté"), P.Value(Details), FString(TEXT("1 refus")));
+	// Hélice sans aucun essai : rien n'est calculé, et « Garder » le dit quand même.
+	FShop Untested;
+	Untested.W().After.Reset();
+	Untested.W().bKept = false;
+	Untested.W().Findings = { { 17, true, 0, 0, 0, 0 } };
+	Untested.M().Tick(1);
+	Untested.Press(Keep);
+	TestTrue(Untested.M().Effect(), Untested.Fake->Keeps == 0 && Untested.M().Effect().Contains(TEXT("Rien n’est gardé")) && Untested.M().Effect().Contains(TEXT("jamais essayée, ni aucune voisine assez proche. Essaie 127 × 109 mm")));
 	P.Go(Battery);
 	P.Play({ Left });
 	P.Press(Details);
@@ -346,7 +354,7 @@ bool FDroneUiWorkshopMessagesTest::RunTest(const FString&)
 			TestEqual(TEXT("problème dit"), P.M().Effect(), Texts.Get(FString::Printf(TEXT("atelier.probleme.%d"), Problem)));
 			P.Play({ Down, Up });
 		}
-		for (int32 Code = 1; Code <= 16; ++Code)
+		for (int32 Code = 1; Code <= 17; ++Code)
 		{
 			P.W().Findings = { { Code, Code % 2 == 1, 2.04, 2 } };
 			P.M().Tick(100 + Code);
@@ -354,9 +362,9 @@ bool FDroneUiWorkshopMessagesTest::RunTest(const FString&)
 			P.Go(7);
 			const FString Said = P.M().Effect();
 			TestTrue(Said, Said.Contains(Texts.Get(FString::Printf(TEXT("atelier.raison.%d"), Code))) && !Said.Contains(TEXT("{")));
-			TestEqual(TEXT("sans valeur, ou deux valeurs distinctes"), Said.Contains(TEXT("2")), Code != 14 && Code != 15);
+			TestEqual(TEXT("sans valeur, ou deux valeurs distinctes"), Said.Contains(TEXT("2")), Code != 14 && Code != 15 && Code != 17);
 			// Arrondies au même nombre, elles se contrediraient : « 2 A (limite 2 A) ».
-			TestEqual(TEXT("dépassement lisible"), Said.Contains(TEXT("2,04")) || Said.Contains(TEXT("2.04")), Code != 14 && Code != 15);
+			TestEqual(TEXT("dépassement lisible"), Said.Contains(TEXT("2,04")) || Said.Contains(TEXT("2.04")), Code != 14 && Code != 15 && Code != 17);
 			P.Play({ Back });
 		}
 		P.W().Findings.Reset();

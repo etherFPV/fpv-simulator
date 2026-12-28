@@ -59,13 +59,30 @@ if [ "$MODE" = vol ]; then
   PAQUET="$(carte publish anneau-10 1.0.0 --build "$(carte generate anneau-10 | cut -f1)" --extension etherfpv.base | tail -1)"
   cp "$PAQUET"/* "$DRONE_BASE_COURTE/data/maps/anneau-10/1.0.0.dsmap/"
   "$CIBLE/debug/drone-headless" contenu "$DRONE_BASE_COURTE" --sceller --origine essai >/dev/null
-  # Garder les trois dossiers : des réglages laissés par un passage coupé seraient repris, et l'essai
-  # suivant échouerait. Ligne déjà perdue trois fois dans des fusions.
-  rm -rf "$SORTIE"/sitl{,-reglages,-compose}
-  scripts/isoler.sh ${DRONE_LANCEUR:-} "$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml \
-    "$ELF" "$PWD/$DRONES/5inch-6s/betaflight.txt" "$SORTIE/sitl"
+  # À garder : des réglages laissés par un passage coupé seraient repris, et l'essai suivant
+  # échouerait. Ligne déjà perdue trois fois dans des fusions.
+  rm -rf "$SORTIE/sitl"
+  mkdir -p "$SORTIE/sitl"
+  # Les vols attendent Betaflight, qui tourne en temps réel : tous ensemble, chacun dans son réseau et son dossier.
+  scene() {
+    local d="$SORTIE/sitl/$1" t=$SECONDS code=0 vol=()
+    [ "$1" = sans_vol ] || vol=("$ELF" "$PWD/$DRONES/5inch-6s/betaflight.txt" "$d" "$1")
+    timeout -k 10 200 scripts/isoler.sh ${DRONE_LANCEUR:-} "$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml \
+      "${vol[@]}" >"$d.txt" 2>&1 || code=$?
+    if [ "$code" = 0 ]; then echo "✔ $1 : $((SECONDS - t)) s"; else echo "✘ $1 : code $code, $((SECONDS - t)) s"; cat "$d.txt"; fi
+    return "$code"
+  }
+  SCENES="$("$SORTIE/essai" scenes)"
+  [ -n "$SCENES" ] || { echo "ÉCHEC : aucun vol dans l'essai C" >&2; exit 1; }
+  VOLS=() RATE=0
+  for s in sans_vol $SCENES; do
+    scene "$s" &
+    VOLS+=($!)
+  done
+  for v in "${VOLS[@]}"; do wait "$v" || RATE=1; done
+  [ "$RATE" = 0 ] || exit 1
   # Le retour au départ est dans le journal : le rejeu donne le même vol.
-  "$CIBLE/debug/drone-headless" rejeu "$SORTIE/sitl/sorti.dsvol" --carte "$CRATE/tests/aller-retour.json"
+  "$CIBLE/debug/drone-headless" rejeu "$SORTIE/sitl/sortir/sorti.dsvol" --carte "$CRATE/tests/aller-retour.json"
   exit
 fi
 "$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml

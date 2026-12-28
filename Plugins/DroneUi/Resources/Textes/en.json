@@ -568,6 +568,7 @@
 	"atelier.raison.15": "ducted drone, duct effect not computed",
 	"atelier.raison.16": "two parts crossing",
 	"atelier.unite.16": "{n} mm",
+	"atelier.raison.17": "propeller never tested, and none close enough",
 	"atelier.probleme.2": "This drone changed outside the game: here it is. Redo your change.",
 	"atelier.probleme.3": "Save this build first.",
 	"atelier.probleme.5": "Your system does not allow the check. You can still fly.",

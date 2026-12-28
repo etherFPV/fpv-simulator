@@ -4,8 +4,8 @@ use crate::workspace::{MAX_WHY, Refusal, Result, Workspace, judged, must_pass};
 use base64::prelude::{BASE64_STANDARD, Engine};
 use drone_params::DroneParams;
 use map_core::{
-    BandoParams, CableParams, Document, EditOp, Element, FlatParams, InteriorParams, Layer,
-    LayerContent, NoiseParams, Op, Override, Profile, Quality, entries, ranges,
+    BandoParams, CableParams, Document, EditOp, Element, FlatParams, ForestParams, InteriorParams,
+    Layer, LayerContent, NoiseParams, Op, Override, Profile, Quality, entries, ranges,
 };
 use map_format::{Package, Report};
 use mcp_stdio::IMAGE;
@@ -34,7 +34,7 @@ pub struct Tool {
     run: fn(&Workspace, Value) -> Result<Value>,
 }
 
-pub const TOOLS: [Tool; 8] = [
+pub const TOOLS: [Tool; 9] = [
     Tool {
         name: "map_catalog",
         description: "Liste ce qui existe : cartes, gabarits, couches de décor, champs du parcours, retouches, et un exemple complet. Donne bornes, valeurs par défaut et schémas.",
@@ -99,6 +99,14 @@ pub const TOOLS: [Tool; 8] = [
         heavy: true,
         run: |w, a| publish(w, args(a)?),
     },
+    Tool {
+        name: "map_discard",
+        description: "Met une carte à la corbeille, ou l'en reprend avec `restore`. Rien n'est effacé. Demander d'abord à l'utilisateur.",
+        read_only: false,
+        schema: || schema_for!(Discard),
+        heavy: false,
+        run: |w, a| discard(w, args(a)?),
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static Tool> {
@@ -136,6 +144,8 @@ struct Catalog {
 #[serde(rename_all = "lowercase")]
 enum CatalogKind {
     Maps,
+    /// Cartes à la corbeille.
+    Trash,
     Templates,
     Layers,
     /// Carte, parcours et éléments.
@@ -256,6 +266,17 @@ struct Publish {
     drone: Option<String>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Discard {
+    map_id: String,
+    /// Dernière révision connue ; pour `restore`, celle que donne `map_catalog`, sorte `trash`.
+    base_rev: u32,
+    /// Reprend la dernière carte jetée sous ce nom.
+    #[serde(default)]
+    restore: bool,
+}
+
 fn invalid(path: &str, message: impl Into<String>) -> Refusal {
     Refusal::new("INVALID_OP", message).at(path)
 }
@@ -353,6 +374,11 @@ fn catalog(w: &Workspace, a: Catalog) -> Result<Value> {
             })
             .collect()
         }
+        CatalogKind::Trash => {
+            let maps = w.discarded()?.into_iter();
+            maps.map(|(id, rev)| json!({ "name": id, "rev": rev }))
+                .collect()
+        }
         CatalogKind::Drones => DRONES
             .iter()
             .map(|(name, _)| json!({ "name": name, "by_default": *name == DRONES[0].0 }))
@@ -388,6 +414,11 @@ fn catalog(w: &Workspace, a: Catalog) -> Result<Value> {
                 schema_for!(CableParams),
                 "câble tendu",
             ),
+            layer(
+                LayerContent::Forest(ForestParams::default()),
+                schema_for!(ForestParams),
+                "forêt : troncs autour du parcours, qui reste dégagé",
+            ),
         ],
         CatalogKind::Course => vec![
             json!({ "name": "map", "ranges": bounds("map") }),
@@ -396,7 +427,7 @@ fn catalog(w: &Workspace, a: Catalog) -> Result<Value> {
                 "schema": schema_of(schema_for!(Element)) }),
         ],
         CatalogKind::Overrides => vec![json!({ "name": "override",
-            "description": "`remove` retire ; `move` décale (offset_m, yaw_deg) ; `replace` met une pièce à la place (size_m, opening) ; `add` pose une pièce neuve, dont offset_m part de l'origine de la couche. Cible : une clé de la vue objects. Ne pas donner `expect`.",
+            "description": "`remove` retire ; `move` décale (offset_m, yaw_deg) ; `replace` met une pièce à la place (size_m, opening, material) ; `add` pose une pièce neuve, dont offset_m part de l'origine de la couche. Cible : une clé de la vue objects. Ne pas donner `expect`.",
             "ranges": bounds("override"), "schema": schema_of(schema_for!(Override)) })],
         CatalogKind::Example => vec![example()],
     };
@@ -422,14 +453,29 @@ fn example() -> Value {
             { "op": "course_set", "laps": 3, "target_lap_s": 11, "v_max_mps": 15 }] } })
 }
 
+fn too_many() -> Refusal {
+    let message = "trop de cartes dans ce dossier : en mettre à la corbeille par map_discard, avec l'accord de l'utilisateur";
+    Refusal {
+        allowed: Some(format!("{MAX_MAPS} cartes")),
+        ..Refusal::new("LIMIT_EXCEEDED", message)
+    }
+}
+
+fn discard(w: &Workspace, a: Discard) -> Result<Value> {
+    if a.restore && w.list()?.len() >= MAX_MAPS {
+        return Err(too_many());
+    }
+    if a.restore {
+        w.restore(&a.map_id, a.base_rev)?;
+    } else {
+        w.discard(&a.map_id, a.base_rev)?;
+    }
+    Ok(json!({ "map_id": a.map_id, "rev": a.base_rev, "in_trash": !a.restore }))
+}
+
 fn create(w: &Workspace, a: Create) -> Result<Value> {
     if w.list()?.len() >= MAX_MAPS {
-        let message = "trop de cartes dans ce dossier : l'utilisateur doit en retirer";
-        let e = Refusal::new("LIMIT_EXCEEDED", message);
-        return Err(Refusal {
-            allowed: Some(format!("{MAX_MAPS} cartes")),
-            ..e
-        });
+        return Err(too_many());
     }
     let mut document = match (&a.from_ref, a.template) {
         (Some(_), Some(_)) => {

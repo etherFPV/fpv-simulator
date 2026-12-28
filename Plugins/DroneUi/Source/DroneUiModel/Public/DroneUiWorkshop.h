@@ -29,7 +29,7 @@ struct FDroneUiReport
 
 struct FDroneUiFinding
 {
-	/** `DS_FINDING_*`, de 1 à 16. */
+	/** `DS_FINDING_*`, de 1 à 17. */
 	int32 Code = 0;
 	/** Montage impossible ; sinon, simple avertissement. */
 	bool bRefusal = false;

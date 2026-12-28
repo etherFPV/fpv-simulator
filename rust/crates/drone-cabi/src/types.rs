@@ -1222,6 +1222,8 @@ pub const DS_FINDING_PROP_UNTESTED: u32 = 14;
 pub const DS_FINDING_DUCTED: u32 = 15;
 /// Deux pièces qui se traversent, en mm.
 pub const DS_FINDING_PARTS_CROSS: u32 = 16;
+/// Hélice sans essai, ni voisine assez proche : rien n'est calculé. Sans valeur.
+pub const DS_FINDING_NO_BENCH: u32 = 17;
 
 /// Provenance la plus faible des valeurs employées.
 pub const DS_SOURCE_SUPPOSED: u32 = 0;

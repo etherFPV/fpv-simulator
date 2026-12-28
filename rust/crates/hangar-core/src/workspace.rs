@@ -2,7 +2,7 @@
 use crate::Refusal;
 use crate::built::{Built, FAILURE, FailedFlight, PROOF, Validation, own, same_files};
 use crate::catalog::{Catalog, model};
-use crate::flight::{Files, Flight, flight};
+use crate::flight::{Files, Flight, Problem, flight};
 use doc_store::{Note, Store};
 use drone_calc::{mass, misc, part_mass, seat};
 use drone_params::DroneParams;
@@ -306,6 +306,9 @@ pub struct Report {
     pub flight: Option<Flight>,
     /// Pourquoi `flight` manque : une donnée indispensable est absente.
     pub no_flight: Option<String>,
+    /// La même raison, si une autre pièce la corrige.
+    #[serde(skip)]
+    pub blocked: Option<Problem>,
 }
 
 #[derive(Serialize)]
@@ -379,23 +382,23 @@ impl Workspace {
         self.report_of(&id, 0, sheet)
     }
 
-    /// Écrit un montage en une révision, puis ses fichiers du jeu. Impossible : rien n'est écrit.
+    /// Écrit un montage en une révision, et ses fichiers du jeu. Impossible, ou fichiers refusés
+    /// par le système : rien n'est écrit, aucune copie ne reste.
     /// Rend l'identifiant, nouveau si le départ est un modèle.
     pub fn keep(&self, base: &Base, changes: &[Change], why: &str) -> Result<String, Refusal> {
         let (id, sheet) = self.draft(base, changes)?;
-        let report = self.report_of(&id, 0, sheet.clone())?;
-        if let Some(why) = report.refusal() {
-            return Err(Refusal::coded("CHECK_FAILED", "", why));
-        }
-        match base {
-            Base::Model(_) => drop(self.add(&id, &sheet, why)?),
+        let (rev, changed) = match base {
+            Base::Model(_) => (1, true),
             // Même montage : seuls ses fichiers sont peut-être à refaire.
-            Base::Drone(_, rev) if sheet != self.sheet(&id, *rev)? => {
-                self.commit(&id, *rev, &sheet, why)?;
-            }
-            Base::Drone(..) => {}
-        }
-        self.build(&id)?;
+            Base::Drone(_, rev) if sheet == self.sheet(&id, *rev)? => (*rev, false),
+            Base::Drone(_, rev) => (rev.saturating_add(1), true),
+        };
+        let made = self.produce_of(&id, rev, sheet.clone())?;
+        self.publish_built(&id, made, || match base {
+            Base::Model(_) => self.add(&id, &sheet, why).map(drop),
+            Base::Drone(_, rev) if changed => self.commit(&id, *rev, &sheet, why).map(drop),
+            Base::Drone(..) => self.is_current(base),
+        })?;
         Ok(id)
     }
 
@@ -533,11 +536,19 @@ impl Workspace {
 
     /// Écrit les fichiers du jeu, ou rien : l'ancien dossier reste alors intact.
     pub fn build(&self, id: &str) -> Result<PathBuf, Refusal> {
+        self.publish_built(id, self.produce(id)?, || Ok(()))
+    }
+
+    fn publish_built(
+        &self,
+        id: &str,
+        made: Produced,
+        ready: impl FnOnce() -> Result<(), Refusal>,
+    ) -> Result<PathBuf, Refusal> {
         let lock = self.built.lock()?;
-        let made = self.produce(id)?;
         let mut files = made.files;
         files.extend(self.built.mark(id, &made.proof)?);
-        self.built.publish(&lock, id, &files)
+        self.built.publish(&lock, id, &files, ready)
     }
 
     /// Produit le drone et le fait voler, chaque partie dans son réseau.
@@ -563,7 +574,10 @@ impl Workspace {
         let (dir, before) = {
             let lock = self.built.lock()?;
             let before = self.built.mark(id, &made.proof)?;
-            (self.built.publish(&lock, id, &made.files)?, before)
+            (
+                self.built.publish(&lock, id, &made.files, || Ok(()))?,
+                before,
+            )
         };
         let started = ["plein", "faible"].map(|part| {
             let log = flights.join(format!("{part}.txt"));
@@ -698,7 +712,11 @@ impl Workspace {
     /// `calcule` : seule `validation.json`, à côté, prouve un vol.
     fn produce(&self, id: &str) -> Result<Produced, Refusal> {
         let rev = self.head(id)?;
-        let (mut report, files) = self.compute(id, rev, self.sheet(id, rev)?)?;
+        self.produce_of(id, rev, self.sheet(id, rev)?)
+    }
+
+    fn produce_of(&self, id: &str, rev: u32, sheet: Sheet) -> Result<Produced, Refusal> {
+        let (mut report, files) = self.compute(id, rev, sheet)?;
         report.level = CALCULATED;
         let refusal = report.refusal();
         match (files, refusal) {
@@ -779,9 +797,13 @@ impl Workspace {
         }
         let hash = hex(&a.hash());
         let full_id = format!("{}/{id}", content_id::LOCAL);
+        let mut blocked = None;
         let (flight, files, no_flight) = match flight(&a, &self.catalog.parts(), &full_id, rev) {
             Ok((flight, files)) => (Some(flight), Some(files), None),
-            Err(e) => (None, None, Some(e.to_string())),
+            Err(e) => {
+                blocked = Problem::blocking(&e);
+                (None, None, Some(e.to_string()))
+            }
         };
         let mut report = Report {
             schema: 1,
@@ -807,6 +829,7 @@ impl Workspace {
             },
             flight,
             no_flight,
+            blocked,
         };
         if self
             .built

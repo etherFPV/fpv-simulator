@@ -1089,6 +1089,11 @@
 #define DS_FINDING_PARTS_CROSS 16
 
 /*
+ Hélice sans essai, ni voisine assez proche : rien n'est calculé. Sans valeur.
+ */
+#define DS_FINDING_NO_BENCH 17
+
+/*
  Provenance la plus faible des valeurs employées.
  */
 #define DS_SOURCE_SUPPOSED 0

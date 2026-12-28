@@ -1,6 +1,7 @@
 //! Retouches du décor, appliquées après leur couche.
 use crate::document::{Op, Override};
-use crate::layout::{Object, Placed, WALL, mm};
+use crate::forest::top_of;
+use crate::layout::{Object, Placed, mm};
 use crate::shape;
 use std::collections::BTreeMap;
 
@@ -42,7 +43,7 @@ pub fn conflict(o: &Override, reason: &'static str) -> Conflict {
 fn one(placed: &mut Placed, o: &Override, original: Option<&String>) -> Result<(), &'static str> {
     let piece = || {
         let size = o.size_m.unwrap_or([1.0; 3]);
-        shape::wall(size, o.opening.as_ref(), WALL)
+        shape::wall(size, o.opening.as_ref(), o.material.rank())
     };
     let offset = o.offset_m.unwrap_or_default();
     let yaw = o.yaw_deg.unwrap_or_default();
@@ -64,17 +65,27 @@ fn one(placed: &mut Placed, o: &Override, original: Option<&String>) -> Result<(
     let Some(object) = placed.objects.get_mut(&o.target) else {
         return Err("une autre retouche a retiré cet objet");
     };
+    // La suite d'un tronc ne reste pas en l'air sans lui.
+    let top = top_of(&o.target);
     match o.op {
         Op::Remove => {
             placed.objects.remove(&o.target);
+            placed.objects.remove(&top);
         }
         Op::Move => {
             // Décalage dans les axes de la couche : il suit le bâtiment quand on le tourne.
-            object.at = [0, 1, 2].map(|k| mm(object.at[k] + offset[k]));
-            object.yaw_deg += yaw;
+            let shift = |object: &mut Object| {
+                object.at = [0, 1, 2].map(|k| mm(object.at[k] + offset[k]));
+                object.yaw_deg += yaw;
+            };
+            shift(object);
+            if let Some(top) = placed.objects.get_mut(&top) {
+                shift(top);
+            }
         }
         Op::Replace | Op::Add => {
             *object = Object::mesh(piece(), object.at, object.yaw_deg).open(o.opening);
+            placed.objects.remove(&top);
         }
     }
     Ok(())

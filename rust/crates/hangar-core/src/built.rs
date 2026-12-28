@@ -142,12 +142,14 @@ impl Built {
         fs::write(&path, bytes).map_err(|e| refused(&path, &e))
     }
 
-    /// Écrit à côté, puis renomme : un échec laisse l'ancien dossier.
+    /// Écrit à côté, puis renomme : un échec laisse l'ancien dossier. `ready` passe entre les deux,
+    /// quand il ne reste qu'à renommer ; s'il échoue, rien ne change.
     pub fn publish(
         &self,
         _lock: &Lock,
         id: &str,
         files: &[(&str, Vec<u8>)],
+        ready: impl FnOnce() -> Result<(), Refusal>,
     ) -> Result<PathBuf, Refusal> {
         let all = own(self.root.join("built"))?;
         let target = all.join(id);
@@ -163,6 +165,9 @@ impl Built {
             for (name, bytes) in files {
                 fs::write(new.join(name), bytes)?;
             }
+            Ok(())
+        };
+        let swap = || -> io::Result<()> {
             let replaced = target.exists();
             if replaced {
                 fs::rename(&target, &old)?;
@@ -175,10 +180,12 @@ impl Built {
             }
             remove(&old)
         };
-        write().map_err(|e| {
-            let _ = fs::remove_dir_all(&new);
-            refused(&target, &e)
-        })?;
+        let failed = |e: io::Error| refused(&target, &e);
+        let done = write().map_err(failed).and_then(|()| ready());
+        done.and_then(|()| swap().map_err(failed))
+            .inspect_err(|_| {
+                let _ = fs::remove_dir_all(&new);
+            })?;
         Ok(target)
     }
 }
@@ -244,7 +251,9 @@ mod tests {
             for _ in 0..50 {
                 let built = Built::new(&root);
                 let lock = built.lock().unwrap();
-                built.publish(&lock, "essai", &[("a", vec![1])]).unwrap();
+                built
+                    .publish(&lock, "essai", &[("a", vec![1])], || Ok(()))
+                    .unwrap();
             }
         };
         std::thread::scope(|s| {

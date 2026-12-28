@@ -207,12 +207,24 @@ fn sentence(code: &str) -> (&'static str, f64, &'static str) {
         "BALANCE" => ("équilibre décalé", 1000.0, "mm"),
         "MACH" => ("bout de pale trop rapide", 1.0, "Mach"),
         "PROP_UNTESTED" => ("hélice sans essai, déduite d'une voisine", 1.0, ""),
+        "NO_BENCH" => ("hélice sans essai, ni voisine assez proche", 1.0, ""),
         "DUCTED" => ("drone caréné, effet de l'anneau non calculé", 1.0, ""),
         other => unreachable!("contrôle sans phrase : {other}"),
     }
 }
 
 impl Problem {
+    /// Calcul impossible à cause d'une pièce qu'une autre peut remplacer.
+    pub(crate) fn blocking(e: &CalcError) -> Option<Self> {
+        (e.code == "NO_BENCH").then(|| Self {
+            code: e.code,
+            slot: "prop".into(),
+            value: 0.0,
+            limit: 0.0,
+            suggest: e.suggest.as_ref().map(|p| p.to_string()),
+        })
+    }
+
     /// Valeur et limite dans l'unité montrée au joueur.
     pub fn shown(&self) -> [f64; 2] {
         let (_, factor, _) = sentence(self.code);
