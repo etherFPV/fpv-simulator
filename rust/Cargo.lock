@@ -298,6 +298,7 @@ dependencies = [
  "content-id",
  "doc-store",
  "glam",
+ "libc",
  "serde",
  "serde_json",
 ]

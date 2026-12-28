@@ -16,6 +16,8 @@ const PERIOD_US: u32 = 10_000;
 const JITTER_US: u32 = 10;
 /// Une heure. Au-delà, le fantôme s'arrête.
 const MAX_POSES: usize = 360_000;
+/// Fichier : une heure de poses, et de la place pour les conditions du vol. 8,7 Mo.
+pub(crate) const MAX_BYTES: usize = HEADER + (64 << 10) + POSE * MAX_POSES;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {

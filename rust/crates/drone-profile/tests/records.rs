@@ -749,3 +749,172 @@ fn ten_minutes_weigh_less_than_two_megabytes() {
     assert_eq!(profile.ghost(&c, best).unwrap(), long);
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Un fichier énorme ou un tube à la place du fantôme : refusé sans remplir la
+/// mémoire ni attendre pour toujours.
+#[test]
+fn a_huge_ghost_or_a_pipe_is_refused() {
+    let root = folder("fantome-piege");
+    let c = conditions();
+    let mut profile = open(&root);
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(20_000),
+        Some(&ghost(1.0))
+    ));
+    let best = profile.best(&c, Best::Lap, true).unwrap().clone();
+    let file = ghosts(&root).join(format!("{}.dsghost", best.ghost.as_ref().unwrap()));
+
+    // Fichier creux : 10 Mo annoncés, rien sur le disque.
+    fs::File::create(&file).unwrap().set_len(10 << 20).unwrap();
+    let why = profile.ghost(&c, &best).unwrap_err().to_string();
+    assert_eq!(why, "fantôme : fichier trop gros");
+
+    fs::remove_file(&file).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&file).status();
+    assert!(made.unwrap().success());
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let why = profile.ghost(&c, &best).unwrap_err().to_string();
+        let _ = tell.send(why);
+    });
+    let why = told.recv_timeout(std::time::Duration::from_secs(2));
+    assert_eq!(why.as_deref(), Ok("fantôme : ce n'est pas un fichier"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Noms du dossier des fantômes.
+fn names(root: &Path) -> Vec<String> {
+    let entries = fs::read_dir(ghosts(root)).unwrap();
+    let name = |e: std::io::Result<fs::DirEntry>| e.unwrap().file_name().into_string().unwrap();
+    let mut all: Vec<_> = entries.map(name).collect();
+    all.sort();
+    all
+}
+
+/// Un profil avec un record et son fantôme, et les restes d'un arrêt brutal. Rend le nom du bon.
+fn after_a_crash(name: &str) -> (PathBuf, String) {
+    let root = folder(name);
+    let c = conditions();
+    let mut profile = open(&root);
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(20_000),
+        Some(&ghost(1.0))
+    ));
+    let good = names(&root).remove(0);
+    fs::write(
+        ghosts(&root).join(format!("{}.dsghost", "0a".repeat(32))),
+        "x",
+    )
+    .unwrap();
+    fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
+    (root, good)
+}
+
+#[test]
+fn leftovers_of_a_crash_are_removed_and_nothing_else() {
+    let (root, good) = after_a_crash("restes");
+    // Rien de tout cela ne vient du jeu.
+    let mut foreign = vec![
+        "notes.txt".to_owned(),
+        "tour.dsghost".into(),
+        format!("{}.dsghost", "0A".repeat(32)),
+        format!("{}.dsghost.bak", "0a".repeat(32)),
+        ".sauvegarde.part".into(),
+        ".12-.part".into(),
+        ".12-3.part.bak".into(),
+        "12-3.part".into(),
+    ];
+    for name in &foreign {
+        fs::write(ghosts(&root).join(name), "à moi").unwrap();
+    }
+    // Ni un dossier, ni un lien, même bien nommés.
+    let folder = format!("{}.dsghost", "0b".repeat(32));
+    fs::create_dir(ghosts(&root).join(&folder)).unwrap();
+    let link = format!("{}.dsghost", "0c".repeat(32));
+    symlink(root.join("ailleurs"), ghosts(&root).join(&link)).unwrap();
+    foreign.extend([folder, link, good]);
+    foreign.sort();
+    let profile = open(&root);
+    assert_eq!(names(&root), foreign);
+    let c = conditions();
+    let best = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(&c, best).unwrap(), ghost(1.0));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Une fiche illisible peut citer n'importe quel fantôme : on ne touche à rien.
+#[test]
+fn an_unreadable_sheet_stops_the_cleaning() {
+    let (root, _) = after_a_crash("restes-illisibles");
+    let before = names(&root);
+    for text in ["abîmé", r#"{"schema":3}"#] {
+        fs::write(revision(&root, 2), text).unwrap();
+        let (_, notices) = Profile::open(&root, "pilote").unwrap();
+        assert_eq!((notices.len(), names(&root)), (1, before.clone()), "{text}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Entre le fantôme et sa fiche, un autre jeu ne doit pas croire le fantôme oublié.
+#[test]
+fn cleaning_and_saving_wait_for_each_other() {
+    let (root, _) = after_a_crash("restes-verrou");
+    let before = names(&root);
+    let mut profile = open(&root);
+    fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
+    let lock = fs::File::options()
+        .create(true)
+        .append(true)
+        .open(root.join("profiles/pilote/.ghosts.lock"))
+        .unwrap();
+
+    // Un autre jeu enregistre : pas de ménage, et pas d'attente.
+    lock.lock_shared().unwrap();
+    open(&root);
+    assert!(names(&root).contains(&".4321-7.part".to_owned()));
+    lock.unlock().unwrap();
+
+    // Un autre jeu fait le ménage : l'enregistrement attend qu'il ait fini.
+    lock.lock().unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    let save = std::thread::spawn(move || {
+        let trace = ghost(2.0);
+        let c = conditions();
+        let saved = profile.submit(&c, Best::Lap, record(10_000), Some(&trace));
+        tell.send(saved.unwrap().beaten).unwrap();
+    });
+    let wait = std::time::Duration::from_millis(200);
+    assert!(told.recv_timeout(wait).is_err(), "n'a pas attendu");
+    lock.unlock().unwrap();
+    assert_eq!(told.recv_timeout(20 * wait), Ok(true));
+    save.join().unwrap();
+    open(&root);
+    // Le record, et celui d'avant.
+    assert_eq!((before.len(), names(&root).len()), (3, 2));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Une heure de poses, puis plus rien : le plus gros fichier permis se relit.
+#[test]
+fn the_longest_ghost_is_read_back() {
+    let root = folder("une-heure");
+    let c = conditions();
+    let mut long = Ghost::default();
+    for k in 0..360_010u64 {
+        long.push(k * 10_000_000, DVec3::X, DQuat::IDENTITY);
+    }
+    assert!(long.at(3_599_990_000_000).is_some());
+    assert!(long.at(3_600_050_000_000).is_none(), "plus d'une heure");
+    let mut profile = open(&root);
+    let r = record(3_600_000_000_000);
+    assert!(kept(&mut profile, &c, Best::Lap, r, Some(&long)));
+    let best = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(&c, best).unwrap(), long);
+    fs::remove_dir_all(root).unwrap();
+}
