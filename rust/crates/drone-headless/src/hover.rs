@@ -21,19 +21,19 @@ pub fn command(throttle: f64) -> f64 {
 }
 
 /// Batterie pleine, loin du sol. `None` si le drone ne peut pas se porter.
-pub fn hover(p: &DroneParams) -> Option<Hover> {
-    push(p, Environment::default().gravity)
+pub fn hover(p: &DroneParams, env: &Environment) -> Option<Hover> {
+    push(p, env, env.gravity)
 }
 
 /// Gaz qui donnent cette poussée par kilo, en m/s², sur place. `None` : trop pour ce drone.
-pub fn push(p: &DroneParams, wanted: f64) -> Option<Hover> {
+pub fn push(p: &DroneParams, env: &Environment, wanted: f64) -> Option<Hover> {
     let world = World::flat(-1e6);
     let settle = |command: f64| {
         let mut s = State::new(p, DVec3::ZERO, DQuat::IDENTITY);
         let input = Inputs {
             motor_cmd: [command; 4],
             wind: [DVec3::ZERO; 5],
-            env: Environment::default(),
+            env: env.clone(),
         };
         // 0,5 s : les moteurs sont stabilisés, la batterie n'a presque pas baissé.
         for _ in 0..2_000 {
@@ -66,7 +66,10 @@ mod tests {
     use super::*;
 
     fn of(text: &str) -> Option<Hover> {
-        hover(&DroneParams::from_toml(text).unwrap())
+        hover(
+            &DroneParams::from_toml(text).unwrap(),
+            &Environment::default(),
+        )
     }
 
     #[test]

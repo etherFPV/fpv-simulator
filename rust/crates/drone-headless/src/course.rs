@@ -3,7 +3,7 @@ use crate::pilot::Order;
 use crate::track::Track;
 use crate::{Options, Place, hover, params, start_at};
 use content_id::ContentId;
-use drone_core::World;
+use drone_core::{Environment, World};
 use drone_course::{GateKind, map_hash};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::{
@@ -121,7 +121,10 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let throttle: Vec<_> = (1..40)
         .map_while(|k| {
             let push = 2.0 * f64::from(k);
-            Some([push, hover::push(&params, push)?.throttle])
+            Some([
+                push,
+                hover::push(&params, &Environment::default(), push)?.throttle,
+            ])
         })
         .collect();
     let limit_s = 10.0 + 2.0 * (laps + 1) as f64 * report.lap_s / pace;

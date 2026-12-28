@@ -11,6 +11,7 @@ pub mod catalog;
 mod game;
 mod gates;
 mod journal;
+mod planet;
 mod pose;
 mod records;
 mod session;
@@ -25,6 +26,7 @@ pub use drone_rules::{
 };
 pub use game::GameSetup;
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
+pub use planet::environment;
 pub use pose::{HISTORY, PoseSample, interpolate};
 pub use records::{ProfileSetup, RecordNews, RecordView, Saving};
 pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot, Start};

@@ -75,7 +75,7 @@ fn published_wind(tilt: f64) -> f64 {
 }
 
 pub fn report(p: &DroneParams) -> Result<(), String> {
-    hover(p).ok_or("Ce drone est trop lourd pour ses moteurs")?;
+    hover(p, &Environment::default()).ok_or("Ce drone est trop lourd pour ses moteurs")?;
     for wind in WINDS {
         let tilt = tilt(p, wind);
         let same = published_wind(tilt);

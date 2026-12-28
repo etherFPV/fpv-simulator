@@ -4,6 +4,7 @@ mod contents;
 mod course;
 mod game;
 mod hover;
+mod monde;
 mod pilot;
 mod radio;
 mod rates;
@@ -12,12 +13,12 @@ mod track;
 mod wind;
 
 use drone_bf_link::{Priority, SitlPaths};
-use drone_core::{Environment, World};
+use drone_core::World;
 use drone_course::Gate;
 use drone_params::DroneParams;
 use drone_runtime::{
     Device, GameSetup, Labels, Level, Pose, ProfileSetup, Replay, Session, SessionConfig,
-    SimConfig, Start,
+    SimConfig, Start, environment,
 };
 use glam::DVec3;
 use pilot::Orders;
@@ -28,7 +29,7 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use track::Track;
-use weather::{Scenario, Setup, Weather};
+use weather::{Planet, Scenario, Setup, Weather};
 
 const HELP: &str = "\
 drone-headless <commande> [options], depuis la racine du dépôt
@@ -40,6 +41,9 @@ drone-headless <commande> [options], depuis la racine du dépôt
   reapparitions          4 réapparitions depuis des attitudes variées
   meteo                  stationnaire de 30 s dans la météo donnée par --meteo
   vent                   inclinaison et dérive calculées dans un vent régulier
+  monde                  essai du drone sur le monde donné par --monde : stationnaire de 30 s, 15° en mode
+                         Angle, atterrissage, réapparition ; « --partie sol » : le drone doit rester
+                         au sol à plein gaz
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
                          bon sens, sans aucun choc
   mesure                 cadence de la boucle en stationnaire
@@ -60,6 +64,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          être nouveau, pour ne jamais toucher à ceux d'un joueur (aucun)
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
+  --monde FICHIER        monde où voler (la Terre)
+  --graine N             graine du bruit des capteurs (1)
   --meteo FICHIER        fichier de extensions/etherfpv.base/data/weather (aucune)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
@@ -77,6 +83,8 @@ struct Options {
     series: usize,
     drone: PathBuf,
     weather: Option<PathBuf>,
+    world: Option<PathBuf>,
+    seed: u64,
     journal: Option<PathBuf>,
     elf: PathBuf,
     settings: PathBuf,
@@ -96,6 +104,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         series: 0,
         journal: None,
         weather: None,
+        world: None,
+        seed: 1,
         drone: "extensions/etherfpv.base/data/drones/5inch-6s/physics.toml".into(),
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
         settings: "extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt".into(),
@@ -121,6 +131,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--jusqu-a" => o.until = Some(value),
             "--journal" => o.journal = Some(value.into()),
             "--meteo" => o.weather = Some(value.into()),
+            "--monde" => o.world = Some(value.into()),
+            "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--drone" => o.drone = value.into(),
             "--betaflight" => o.elf = value.into(),
             "--reglages" => o.settings = value.into(),
@@ -150,6 +162,9 @@ fn params(o: &Options) -> Result<DroneParams, String> {
     DroneParams::from_toml(&read(&o.drone)?).map_err(|e| e.to_string())
 }
 
+/// `--partie` de la commande `monde` : le drone ne doit pas décoller.
+const GROUNDED: &str = "sol";
+
 /// Au-dessus d'un sol plat, sans obstacle.
 fn start(o: Options) -> Result<Flight, String> {
     let params = params(&o)?;
@@ -176,7 +191,21 @@ fn start_at(
     place: Place,
     track: impl FnOnce(&rates::Rates) -> Track,
 ) -> Result<Flight, String> {
-    let steady = hover::hover(&params).ok_or("Ce drone est trop lourd pour ses moteurs")?;
+    let planet = match &o.world {
+        Some(path) => Some(Planet::from_toml(&read(path)?).map_err(|e| e.to_string())?),
+        None => None,
+    };
+    let env = environment(planet.as_ref(), &params);
+    let steady = match hover::hover(&params, &env) {
+        Some(steady) => steady,
+        // Contre-épreuve : c'est ce qui est attendu.
+        None if o.part == GROUNDED => hover::Hover {
+            omega: f64::NAN,
+            throttle: 1.0,
+        },
+        None => return Err("Ce drone est trop lourd pour ses moteurs".into()),
+    };
+    let gravity = env.gravity;
     let settings = read(&o.settings)?;
     let weather = match &o.weather {
         Some(path) => {
@@ -198,10 +227,10 @@ fn start_at(
         sim: SimConfig {
             params,
             world: place.world,
-            env: Environment::default(),
+            env,
             wind: DVec3::ZERO,
             start: place.start,
-            seed: 1,
+            seed: o.seed,
             damage: Level::Off,
         },
         world_id: place.id,
@@ -231,7 +260,13 @@ fn start_at(
             game: place.game,
         },
         profile,
-        Box::new(orders.pilot(steady.throttle, track(&rates), device)),
+        Box::new(orders.pilot(
+            steady.throttle,
+            track(&rates),
+            rates.clone(),
+            gravity,
+            device,
+        )),
     )
     .map_err(|e| e.to_string())?;
     if let Some(path) = &o.journal {
@@ -285,6 +320,22 @@ fn run() -> Result<u8, String> {
             }
             let mut f = start(o)?;
             f.hold_in_wind();
+            f.timing("Boucle");
+            f.no_long_gap();
+            Ok(u8::from(f.failures > 0))
+        }
+        "monde" => {
+            let o = options(args)?;
+            if o.world.is_none() {
+                return Err("monde : donner --monde FICHIER".into());
+            }
+            let grounded = o.part == GROUNDED;
+            let mut f = start(o)?;
+            if grounded {
+                f.stays_down();
+            } else {
+                f.world_trial();
+            }
             f.timing("Boucle");
             f.no_long_gap();
             Ok(u8::from(f.failures > 0))
