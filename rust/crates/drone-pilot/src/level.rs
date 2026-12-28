@@ -15,8 +15,9 @@ pub struct Level {
     /// Écart de côté, lent, au plus.
     pub drift_m: f64,
     pub faults_per_lap: f64,
-    /// Rafales de la météo la plus dure où il finit trois tours d'`anneau-10` au moins 18 fois sur
-    /// 20. Mesuré le 28/12/2026 : à 13 m/s, 15 fois pour le moyen et pour le bon.
+    /// Rafales de la météo la plus dure qu'on lui permet, parmi celles où il finit trois tours
+    /// d'`anneau-10` au moins 18 fois sur 20. Mesuré le 28/12/2026, air lissé : 20 fois à 5 m/s ;
+    /// à 13 m/s, 19 fois pour le moyen et pour le bon, dont la limite n'est pas encore relevée.
     pub max_gust_mps: f64,
 }
 
