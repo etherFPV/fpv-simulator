@@ -109,7 +109,7 @@ Une faute est un ralentissement, jamais un choc voulu ; le virage large attend u
 
 - [x] **Chocs du « bon » après la bosse d'`anneau-10`** (17 arrivées sur 20 en « hiver »). Cause : au sommet, la force voulue est faible ; le pilote en retirait la traînée mesurée sur l'instant, qui monte avec le régime des hélices. Chaque correction en demandait donc une plus forte, jusqu'à se retourner. La mesure est lissée sur 30 ms [supposé] ; 80 ms donne le même résultat.
   - 28/12/2026, trois tours, « bon » : 20 sur 20 en « hiver » (et 20 sur 20 avec les graines 21 à 40), 20 en « brise », 18 en « venteux » (14 avant), 19 en « rafales ». « Moyen » et « débutant » : 19 ou 20 partout. Sans vent, un tour : 120 sur 120.
-  - **Seconde série, 28/12/2026**, critère écrit avant : graines 21 à 40, trois tours, au moins 18 sur 20 pour chaque niveau et chaque météo, tout abandon compté. « Moyen » et « bon », rafales de 9 et de 13 m/s : 20 sur 20 dans les quatre cas, machine chargée. Les trois niveaux volent donc jusqu'à 13 m/s, la météo la plus dure du jeu (décision 69). Limite : seul `anneau-10` a été volé avec ce vent.
+  - **Seconde série, 28/12/2026**, critère écrit avant : graines 21 à 40, trois tours, au moins 18 sur 20 pour chaque niveau et chaque météo, tout abandon compté. « Moyen » et « bon », rafales de 9 et de 13 m/s : 20 sur 20 dans les quatre cas, machine chargée. Les trois niveaux volent donc jusqu'à 13 m/s, la météo la plus dure du jeu (décision 69). Même série sur `bando` : 20, 20, 19 et 20 sur 20.
 
 ## Lot R : règles, dans `drone-rules`
 `Contest`, sans horloge ni fichier, reçoit les événements datés de chaque `Game`.
