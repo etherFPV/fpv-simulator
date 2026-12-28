@@ -3,7 +3,6 @@
 use content_id::ContentId;
 use drone_bf_link::SitlPaths;
 use drone_core::World;
-use drone_pilot::opponent::Opponent;
 use drone_pilot::referee::{Outcome, PLAYER, RIVAL, Referee, Refusal};
 use drone_pilot::seat::{Seat, SeatSetup};
 use drone_rules::{Cone, DuelEnd, DuelEvent, DuelMode, DuelView};
@@ -107,9 +106,9 @@ impl Match {
             sleep(Duration::from_millis(2));
             seat.tick(None, None).unwrap();
         }
-        let rival = Opponent::launch(&mut command).unwrap();
         let start = mode.starts[PLAYER].ground;
-        let referee = Referee::new(mode, Cone::Normal, 1, world, camera, rival);
+        let session = &mut seat.session;
+        let referee = Referee::new(session, mode, Cone::Normal, 1, world, camera, command).unwrap();
         Self {
             seat,
             referee,
@@ -124,16 +123,19 @@ impl Match {
         let shot = self.referee.view().seats[PLAYER].shot_from;
         let other = self.referee.rival().map(|p| p.position);
         let shape = self.seat.tick(other, shot).unwrap();
+        if shape.crashed {
+            self.referee.crashed();
+        }
         let from = self.news.len();
         let session = &mut self.seat.session;
-        let outcome = self.referee.step(session, &shape, &mut self.news);
+        let outcome = self.referee.step(session, &mut self.news);
         for e in &self.news[from..] {
             if let DuelEvent::Respawn {
                 seat: PLAYER,
                 start,
             } = *e
             {
-                self.seat.respawn(start).unwrap();
+                self.seat.respawned(start);
             }
         }
         if self.referee.view().seats[PLAYER].fallen {
@@ -178,7 +180,7 @@ impl Match {
             sleep(Duration::from_millis(2));
             self.seat.tick(None, None).unwrap();
             self.referee
-                .step(&mut self.seat.session, &Default::default(), &mut self.news)
+                .step(&mut self.seat.session, &mut self.news)
                 .unwrap();
         }
         let s = *self.seat.session.snapshot();

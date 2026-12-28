@@ -4,7 +4,6 @@ use crate::{Options, params, read};
 use content_id::ContentId;
 use drone_bf_link::SitlPaths;
 use drone_core::World;
-use drone_pilot::opponent::Opponent;
 use drone_pilot::referee::{LOST, Outcome, PLAYER, RIVAL, Referee};
 use drone_pilot::seat::{Seat, SeatSetup};
 use drone_pilot::sight::Camera;
@@ -60,8 +59,9 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
         seed: o.seed,
         start: PLAYER,
     })?;
-    let rival = Opponent::launch(&mut command).map_err(|e| format!("drone-pilot : {e}"))?;
-    let mut referee = Referee::new(mode.clone(), Cone::Normal, o.seed, world, camera, rival);
+    let (session, cone) = (&mut seat.session, Cone::Normal);
+    let referee = Referee::new(session, mode.clone(), cone, o.seed, world, camera, command);
+    let mut referee = referee.map_err(|e| format!("drone-pilot : {e}"))?;
 
     let begin = Instant::now();
     let mut touches = [0u32; 2];
@@ -79,8 +79,11 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
         let view = referee.view();
         let other = referee.rival().map(|p| p.position);
         let shape = seat.tick(other, view.seats[PLAYER].shot_from)?;
+        if shape.crashed {
+            referee.crashed();
+        }
         let mut news = vec![];
-        let outcome = referee.step(&mut seat.session, &shape, &mut news);
+        let outcome = referee.step(&mut seat.session, &mut news);
         let time_s = seat.session.snapshot().time_s;
         for e in &news {
             match *e {
@@ -93,7 +96,7 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
                     start,
                 } => {
                     println!("  {time_s:6.1} s : place 0 repart");
-                    seat.respawn(start)?;
+                    seat.respawned(start);
                 }
                 DuelEvent::Respawn { .. } => println!("  {time_s:6.1} s : place 1 repart"),
                 DuelEvent::Repaired { .. } | DuelEvent::End(_) => {}
@@ -104,7 +107,7 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
             referee.ask();
         }
         steps += 1;
-        let shapes = [shape, *referee.rival_shape()];
+        let shapes = [shape, referee.rival_shape()];
         for k in [PLAYER, RIVAL] {
             // Pas au départ, où le drone est posé.
             let touches = shapes[k].contact && !view.seats[k].protected;
@@ -154,7 +157,7 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
         .map(|v| (v * 10.0).round() / 10.0)
         .collect();
     println!("  Chocs du joueur, en m/s : {shocks:?}");
-    let mut delays = referee.delays_ns.clone();
+    let mut delays = referee.delays_ns();
     delays.sort_unstable();
     let ms = |ns: Option<&u64>| 1e-6 * ns.copied().unwrap_or(0) as f64;
     println!(

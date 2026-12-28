@@ -10,6 +10,7 @@ use crate::watch::{FcReport, News, Watcher};
 use crate::{
     ARM_CHANNEL, DamageRefused, Phase, Pose, Sim, SimCommand, SimConfig, TickInput, TickOutput,
 };
+use arrayvec::ArrayVec;
 use drone_bf_link::{
     ArmingBlocks, FlightController, GAME_PORT, Network, Priority, Required, SettingProblem,
     SitlLink, SitlPaths, SitlProcess, SitlState, raise_current_thread,
@@ -62,6 +63,16 @@ impl<F: FnMut(&RcView) -> Option<[u16; 16]> + Send> RcSource for F {
     fn channels(&mut self, view: &RcView) -> Option<[u16; 16]> {
         self(view)
     }
+}
+
+/// Demandes d'un arbitre après un pas.
+pub type Orders = ArrayVec<SimCommand, 8>;
+
+/// Arbitre d'une partie à plusieurs, dans la boucle : il voit chaque pas, une fois, quel que soit le
+/// rythme des images. Ni attente ni allocation.
+pub trait Umpire: Send {
+    /// `now` : l'état qui vient d'être publié. `orders` : suivies avant le pas suivant.
+    fn step(&mut self, now: &Snapshot, out: &TickOutput, orders: &mut Orders);
 }
 
 pub struct SessionConfig {
@@ -157,6 +168,7 @@ enum Command {
     /// Avec son numéro.
     Weather(u32, Option<Arc<Weather>>),
     Relaunch,
+    Umpire(Box<dyn Umpire>),
     Record(Box<Recorder>),
     StopRecording,
 }
@@ -295,6 +307,7 @@ impl Session {
             recorder: None,
             weather: 1,
             referee,
+            umpire: None,
             tap,
             limits: records.as_ref().map(Records::limits),
             old_report: 0,
@@ -414,6 +427,11 @@ impl Session {
     pub fn set_laser(&mut self, rotor: u8, hits: u8) -> bool {
         let command = SimCommand::Laser { rotor, hits };
         self.commands.push(Command::Sim(command)).is_ok()
+    }
+
+    /// Confie la partie à cet arbitre, dès le pas suivant. Remplace le précédent.
+    pub fn set_umpire(&mut self, umpire: Box<dyn Umpire>) -> bool {
+        self.commands.push(Command::Umpire(umpire)).is_ok()
     }
 
     /// Relance Betaflight après un plantage ou un changement de réglages.
@@ -600,6 +618,7 @@ struct Worker {
     /// Numéro de la dernière météo suivie.
     weather: u32,
     referee: Option<Referee>,
+    umpire: Option<Box<dyn Umpire>>,
     /// Vers le profil. `None` : aucun record gardé.
     tap: Option<Tap>,
     limits: Option<Limits>,
@@ -679,6 +698,7 @@ impl Worker {
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => relaunch = true,
+                    Command::Umpire(u) => self.umpire = Some(u),
                     c => self.record(c),
                 }
             }
@@ -783,6 +803,11 @@ impl Worker {
             }
             self.judge(&out, &pilot, late_ns);
             self.publish(channels, report);
+            if let Some(u) = &mut self.umpire {
+                let mut orders = Orders::new();
+                u.step(&self.view, &out, &mut orders);
+                orders.into_iter().for_each(|c| self.obey(c));
+            }
 
             let total = link.stats().motors_received;
             let replies = total - received;
@@ -873,6 +898,7 @@ impl Worker {
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => return true,
+                    Command::Umpire(u) => self.umpire = Some(u),
                     c => self.record(c),
                 }
             }

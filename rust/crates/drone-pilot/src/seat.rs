@@ -69,10 +69,14 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    pub fn event(&mut self, e: &EventKind) {
-        if let EventKind::Impact(i) = e {
-            self.crashed |= i.speed > CRASH_MPS;
-        }
+    /// Un choc, à cette vitesse.
+    pub fn shock(&mut self, speed_mps: f64) {
+        self.crashed |= speed_mps > CRASH_MPS;
+    }
+
+    /// Tombé pour une autre raison qu'un choc.
+    pub fn crash(&mut self) {
+        self.crashed = true;
     }
 
     pub fn respawned(&mut self) {
@@ -209,24 +213,31 @@ impl Seat {
     /// Repose le drone à ce départ, décidé par l'arbitre.
     pub fn respawn(&mut self, start: usize) -> Result<(), &'static str> {
         let place = self.mode.starts.get(start).ok_or("départ inconnu")?;
-        self.orders.set(Order::Disarmed);
         self.session.reset_to(Pose {
             ground: place.ground,
             yaw: place.yaw,
         });
+        self.respawned(start);
+        Ok(())
+    }
+
+    /// L'arbitre vient de le reposer à ce départ : il désarme, puis recommence.
+    pub fn respawned(&mut self, start: usize) {
+        self.orders.set(Order::Disarmed);
         self.start = start;
         self.stage = Stage::Ground(self.session.snapshot().time_s);
         self.watcher.respawned();
         self.duelist.restart();
-        Ok(())
     }
 
     /// Joue un instant. `other` : place de l'autre drone. Erreur : ce vol ne peut plus continuer.
     pub fn tick(&mut self, other: Option<DVec3>, shot: Option<DVec3>) -> Result<Shape, String> {
         for e in self.session.poll_events() {
-            self.watcher.event(&e.kind);
             match e.kind {
-                EventKind::Impact(i) => self.shocks.push(i.speed),
+                EventKind::Impact(i) => {
+                    self.watcher.shock(i.speed);
+                    self.shocks.push(i.speed);
+                }
                 EventKind::Phase(Phase::Frozen) => self.silences += 1,
                 EventKind::Unstable(_)
                 | EventKind::Settings(_)
@@ -245,7 +256,7 @@ impl Seat {
         if !(blocked && trying) {
             self.free_s = s.time_s;
         } else if s.time_s - self.free_s > STUCK_S {
-            self.watcher.crashed = true;
+            self.watcher.crash();
             shape.crashed = true;
         }
         let now = &s.poses[HISTORY - 1];

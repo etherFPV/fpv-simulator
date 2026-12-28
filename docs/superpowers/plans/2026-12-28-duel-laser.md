@@ -139,7 +139,7 @@ Une correction avant ces séries, trouvée par calcul : l'anticipation comptait 
 
 | Essai | Seuil |
 |---|---|
-| Même graine, mêmes mesures | mêmes manches ; autre graine, autres manches |
+| Même graine, mêmes mesures (pilote seul, sans Betaflight) | mêmes manches ; autre graine, autres manches |
 | Cible cachée derrière un mur, ou hors de l'image | le pilote vise la dernière place vue ; échoue s'il lit la vraie |
 | Duels sur le bando, les deux drones comptés | un choc au plus par 10 min de vol |
 
@@ -219,6 +219,13 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 - Cause : la protection ne finissait que si l'arbitre avait vu le drone à moins de 2 m de son départ. L'arbitre ne regarde rien avant la première pose adverse ; un joueur déjà parti restait protégé sans fin.
 - Un duel normal a fini à 0 à 0, 0 s jouée, après 8 minutes. Une place protégée tout ce temps n'a jamais été vue prête au départ : toute autre protection finit seule, en 10 s au plus. La pose adverse tardive l'explique, mais n'est **pas prouvée** pour ce duel. Une pose de plus de 200 ms pendant tout le décollage aurait le même effet, corrigé aussi.
 - Règle : au début, un drone prêt compte où qu'il soit. Après une réapparition, on attend 20 s au plus de le voir au départ [supposé]. Si les deux drones ne sont pas en jeu après 60 s hors pause [supposé], le duel s'arrête et dit lequel manque.
+
+**Rythme des images**, trouvé à la relecture, corrigé. L'arbitre jugeait à l'image les 8 derniers pas gardés : à 60 images par seconde, il en perdait un sur deux, et la jauge prenait deux fois plus de temps ; à 20, aucune touche en 40 s. Les duels ci-dessous lisaient toutes les 2 ms : ils n'en souffrent pas.
+- L'arbitre est maintenant dans la boucle de simulation : chaque pas jugé une fois, 1 µs par pas (2 µs au pire centième, bando, machine chargée). Un fil à part parle à l'adversaire. Le jeu lit le résultat à son rythme.
+- Essai avec le vrai Betaflight, lu toutes les 2, 16,7 et 50 ms : mêmes touches, même durée. Vu échouer avant la correction.
+- Après le refus à 60 s, le vol continue : le joueur s'arme, monte et redescend. Vu échouer en laissant le refus mettre le vol en pause.
+
+**Graine** : à graine égale, seul **l'arbitre** redonne le même résultat, si les deux drones ont exactement les mêmes poses aux mêmes pas. Deux duels volés avec la même graine diffèrent : Betaflight et l'adversaire tournent en temps réel, dans d'autres programmes.
 
 **Vingt duels moyens dans l'arène grise**, 28/12, code 534ee7b (avant la réunion avec `main`), arène c066ff5, empreinte du paquet `b3:a1f54817f6e0…`, règles `essais/duel-arene.toml` :
 

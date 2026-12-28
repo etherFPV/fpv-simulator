@@ -1,7 +1,7 @@
 //! Ce que l'arbitre fait du décor et des dates, sans programme ni Betaflight.
 use drone_core::World;
 use drone_pilot::message::Pose;
-use drone_pilot::referee::{Court, PLAYER, RIVAL, Refusal};
+use drone_pilot::referee::{Court, PLAYER, RIVAL, Refusal, Start};
 use drone_pilot::seat::Shape;
 use drone_rules::{Cone, DuelEnd, DuelEvents, DuelMode};
 use glam::{DQuat, DVec3};
@@ -86,24 +86,18 @@ fn an_old_pose_is_no_target_then_the_rival_is_lost() {
     assert_eq!(g.court.duel.end(), Some(DuelEnd::Lost));
 }
 
-/// Un duel commence, ou dit pourquoi il ne commence pas.
+/// Un duel commence dans la minute, ou est refusé.
 #[test]
 fn a_duel_that_does_not_start_is_refused() {
-    let mode = Arc::new(DuelMode::from_toml(RULES, "etherfpv.base").unwrap());
-    let mut court = Court::new(mode, Cone::Normal, 1, World::empty(), DVec3::ZERO);
-    assert_eq!(court.late(100 * SECOND, false), None);
-    assert_eq!(court.late(150 * SECOND, false), None);
+    let mut start = Start::default();
+    assert!(!start.late(100 * SECOND, false));
+    assert!(!start.late(150 * SECOND, false));
     // La pause du joueur ne compte pas.
-    assert_eq!(court.late(400 * SECOND, true), None);
-    assert_eq!(court.late(410 * SECOND, false), None);
-    let refusal = court.late(410 * SECOND + 1, false);
-    assert_eq!(refusal, Some(Refusal::NotReady(PLAYER)));
+    assert!(!start.late(400 * SECOND, true));
+    assert!(!start.late(410 * SECOND, false));
+    assert!(start.late(410 * SECOND + 1, false));
     assert_eq!(
-        refusal.unwrap().to_string(),
+        Refusal::NotReady(PLAYER).to_string(),
         "Duel indisponible : votre drone n'est pas prêt après une minute"
     );
-
-    let mut g = Game::aiming(World::empty());
-    assert_eq!(g.court.late(100 * SECOND, false), None);
-    assert_eq!(g.court.late(900 * SECOND, false), None, "déjà commencé");
 }
