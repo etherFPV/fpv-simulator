@@ -303,12 +303,16 @@ FString FDroneUiModel::DeepSubtitle() const
 	{
 		return Texts.Get(TEXT("rates.sous_titre"), { { TEXT("axe"), Texts.Get(FString::Printf(TEXT("rates.axe.%d"), Axis)) }, { TEXT("n"), LexToString(FMath::RoundToInt(Backend->FullStick(Wanted, Axis))) } });
 	}
+	if (const FDroneUiWorld* World = OtherWorld(); World && Current == EDroneUiScreen::Betaflight)
+	{
+		return Texts.Get(TEXT("betaflight.sous_titre.monde"), { { TEXT("monde"), NameOf(*World) } });
+	}
 	return Texts.Get(Current == EDroneUiScreen::Angle ? TEXT("angle.sous_titre") : TEXT("betaflight.sous_titre"));
 }
 
 bool FDroneUiModel::IsRisky(int32 Row) const
 {
-	return Current == EDroneUiScreen::Versions ? Tuner.Versions.IsValidIndex(Row) : Current == EDroneUiScreen::Betaflight && (Row == RepairRow || Row == ResetRow);
+	return Current == EDroneUiScreen::Pause ? Row == (int32)EDroneUiPause::Preset : Current == EDroneUiScreen::Versions ? Tuner.Versions.IsValidIndex(Row) : Current == EDroneUiScreen::Betaflight && (Row == RepairRow || Row == ResetRow);
 }
 
 void FDroneUiModel::DeepAccept()
@@ -418,7 +422,13 @@ void FDroneUiModel::TickHold(double Now)
 	{
 		const int32 Row = Selected();
 		Release();
-		if (Current == EDroneUiScreen::Versions && Tuner.Versions.IsValidIndex(Row))
+		if (Current == EDroneUiScreen::Pause)
+		{
+			Backend->ResetWorldSettings();
+			Backend->EndFlight();
+			Open(EDroneUiScreen::PreFlight);
+		}
+		else if (Current == EDroneUiScreen::Versions && Tuner.Versions.IsValidIndex(Row))
 		{
 			Backend->TunerDo(EDroneUiTunerAction::Restore, Tuner.Versions[Row].Number);
 		}
@@ -447,7 +457,9 @@ void FDroneUiModel::KeepTuner(bool bKeep)
 	Wanted = {};
 	Axis = 0;
 	bLeaveDraft = false;
-	Backend->KeepTuner(bKeep, Pilot.Choice.Drone);
+	// Un monde garde ses réglages à part, pour son seul drone.
+	const FDroneUiWorld* World = OtherWorld();
+	Backend->KeepTuner(bKeep, World ? World->Drone : Pilot.Choice.Drone, Pilot.Choice.World);
 }
 
 void FDroneUiModel::SyncTuner()
@@ -505,7 +517,7 @@ TArray<FDroneUiModel::FProblem> FDroneUiModel::Problems() const
 		Out.Add({ LastBetaflight == EDroneUiBetaflight::Stopped ? TEXT("arrete") : TEXT("reglage"), EDroneUiScreen::Betaflight });
 	}
 	bool bContent = false, bList = !Backend->Maps().Num() || !Backend->Drones().Num();
-	for (const EDroneUiRow Row : { EDroneUiRow::Map, EDroneUiRow::Drone, EDroneUiRow::Weather })
+	for (const EDroneUiRow Row : { EDroneUiRow::World, EDroneUiRow::Map, EDroneUiRow::Drone, EDroneUiRow::Weather })
 	{
 		bContent |= Problem(Row).IsSet() || Contents(Row).ContainsByPredicate([](const FDroneUiContent* C) { return C->State != EDroneUiContent::Available; });
 	}

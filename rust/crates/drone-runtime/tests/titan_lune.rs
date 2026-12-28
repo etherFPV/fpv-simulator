@@ -5,8 +5,8 @@ use drone_runtime::environment;
 use glam::{DQuat, DVec3};
 use weather::Planet;
 
-const TITAN: &str = include_str!("../../drone-headless/essais/titan.toml");
-const MOON: &str = include_str!("../../drone-headless/essais/lune.toml");
+const TITAN: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/titan.toml");
+const MOON: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/lune.toml");
 const FAR: World = World::flat(-1e6);
 
 fn drone() -> DroneParams {

@@ -31,10 +31,17 @@ public:
 	void Build(const FDroneReadMap& Read);
 	/** Matières en aplats, à choisir avant Build. Sans elles, les matières réalistes. */
 	bool bManga = false;
+	/** Teinte du sol d'un autre monde, à choisir avant Build. Vide : celle de la carte. */
+	TOptional<FLinearColor> WorldGround;
 	void Load(const FString& Choice, const DsCatalog* Catalog) { Build(FDroneReadMap::Read(Choice, Catalog)); }
 	const FString& GetError() const { return Error; }
 	/** Nul si le chargement a échoué. */
 	const DsPackageView* GetView() const { return Package ? &View : nullptr; }
+	const DsPackage* GetPackage() const { return Package; }
+	/** La nuit : même forme, autre matière sur les portiques. */
+	void LightGates(class UMaterialInterface& Glow);
+	/** Sol plus sombre et plus lisse, sauf sous ces toits. Rend le nombre de morceaux mouillés. */
+	int32 WetGround(const struct FDroneRoofs& Roofs);
 
 	/** Distance, en cm, entre un point et la surface la plus proche, câbles affichés compris. Pour un modèle 3D : sa forme simple. */
 	double DistanceToSurface(const FVector& Point) const;
@@ -88,6 +95,12 @@ private:
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Cylinders;
 	UPROPERTY()
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Balls;
+	/** Sol de la carte et son prolongement. */
+	UPROPERTY()
+	TArray<TObjectPtr<class UMeshComponent>> GroundParts;
+	/** Formes, barres et bouts des portiques. */
+	UPROPERTY()
+	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> GateParts;
 	/** Vrai pour les maillages affichés par un modèle 3D. */
 	TArray<bool> Models;
 	/** Sommets de la forme simple, trois par triangle, dans le repère de chaque maillage. */

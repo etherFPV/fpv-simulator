@@ -258,8 +258,8 @@ FString FDroneUiModel::ShopValue(int32 Row) const
 		{
 			Refusals += One.bRefusal;
 		}
-		const int32 Seen = Refusals ? Refusals : Shop.Findings.Num();
-		return IsShopLate() || !Seen ? Texts.Get(TEXT("reglages.ouvrir")) : Texts.Get(FString(Refusals ? TEXT("atelier.compte.refus") : TEXT("atelier.compte.avertissement")) + (Seen > 1 ? TEXT(".n") : TEXT(".1")), { { TEXT("n"), LexToString(Seen) } });
+		const int32 Shown = Refusals ? Refusals : Shop.Findings.Num();
+		return IsShopLate() || !Shown ? Texts.Get(TEXT("reglages.ouvrir")) : Texts.Get(FString(Refusals ? TEXT("atelier.compte.refus") : TEXT("atelier.compte.avertissement")) + (Shown > 1 ? TEXT(".n") : TEXT(".1")), { { TEXT("n"), LexToString(Shown) } });
 	}
 	case ShopCheckRow:
 		return Texts.Get(Shop.bFlying ? FString(TEXT("atelier.verifier.vol")) : FString::Printf(TEXT("atelier.verifier.%d"), bReady ? (int32)Shop.Drones[Drawn.Drone].Check : 0));

@@ -14,4 +14,6 @@ struct FDronePilotOptions
 	/** Champ de la caméra et son angle vers le haut, en degrés ; vides : ceux de la fiche du drone. */
 	TOptional<double> FieldOfView, CameraTilt;
 	FDroneOsdOptions Osd;
+	/** Image de la pluie et de la neige : 0 rien, 1 dans l'air, 2 et le sol mouillé, 3 et les gouttes sur l'objectif. */
+	int32 Rain = 3;
 };

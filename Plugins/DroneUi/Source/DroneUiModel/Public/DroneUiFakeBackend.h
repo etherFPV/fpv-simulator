@@ -18,9 +18,12 @@ public:
 	virtual const TArray<FDroneUiMap>& Maps() const override { return FakeMaps; }
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return FakeDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return FakeWeathers; }
+	virtual const TArray<FDroneUiWorld>& Worlds() const override { return FakeWorlds; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
+	virtual bool HasVersus() const override { return bVersus; }
+	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override { return !Untraced.Contains(Map) && !Untraced.Contains(Drone); }
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }
 	virtual void Respawn() override 
@@ -28,14 +31,20 @@ public:
 		++Respawns;
 		Stuck.Reset();
 	}
+	virtual bool AreWorldSettingsKept() const override { return bSettingsKept; }
+	virtual void ResetWorldSettings() override { ++SettingsResets; }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
+	virtual TSharedPtr<IDroneUiExtensions> Extensions() override { return FakeExtensions; }
+	virtual const TArray<FDroneUiLesson>* Lessons() override { return bLessonsRead ? &FakeLessons : nullptr; }
+	virtual void StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs) override;
+	virtual TOptional<FDroneUiTryEnd> LastTry() const override { return FakeTry; }
 	virtual void KeepControls(bool bKeep, const FString& Device) override;
 	virtual void ChooseDevice(const FString& Device) override;
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
 	virtual FDroneUiControls Controls() const override { return bControlsKept ? FakeControls : FDroneUiControls(); }
 	/** DroneUiFakeTuner.cpp */
-	virtual void KeepTuner(bool bKeep, const FString& Drone) override;
+	virtual void KeepTuner(bool bKeep, const FString& Drone, const FString& World) override;
 	virtual FDroneUiTuner Tuner() const override { return bTunerKept ? FakeTuner : FDroneUiTuner(); }
 	virtual void ApplyTuning(const FDroneUiTuning& Wanted) override;
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;
@@ -54,6 +63,14 @@ public:
 	virtual void RestoreWindow(const FDroneUiWindow& In) override { FakeWindow = In.IsChosen() ? In : FakeWindow; }
 	virtual void ApplyOptions(const FDroneUiOptions& In) override { FakeOptions = In; }
 
+	TArray<FDroneUiLesson> FakeLessons;
+	bool bLessonsRead = true;
+	/** Dernière leçon demandée. */
+	FString FlownLesson;
+	TOptional<FDroneUiTryEnd> FakeTry;
+	/** Chaque leçon demandée a déjà un essai manqué, avec son conseil. */
+	bool bTries = false;
+
 	/** Une radio jamais étalonnée. */
 	FDroneUiControls FakeControls;
 	bool bControlsKept = false;
@@ -61,7 +78,7 @@ public:
 	FDroneUiTuner FakeTuner;
 	bool bTunerKept = false;
 	/** Drone des réglages ouverts, dernier geste demandé et sa valeur. */
-	FString TunedDrone;
+	FString TunedDrone, TunedWorld;
 	TOptional<EDroneUiTunerAction> TunerAsked;
 	int32 TunerValue = 0;
 	FDroneUiWorkshop FakeWorkshop;
@@ -78,11 +95,14 @@ public:
 	FDroneUiOptions FakeOptions;
 
 	TArray<EDroneUiEntry> FakeEntries;
+	TSharedPtr<IDroneUiExtensions> FakeExtensions;
 	EDroneUiDevice FakeDevice = EDroneUiDevice::Radio;
 	TOptional<FVector2D> FakeStick;
 	TArray<FDroneUiMap> FakeMaps;
 	TArray<FDroneUiDrone> FakeDrones;
 	TArray<FDroneUiWeather> FakeWeathers;
+	/** Vide : la Terre seule. */
+	TArray<FDroneUiWorld> FakeWorlds;
 	/** Records de la première carte ; les autres n'en ont pas. */
 	FDroneUiVerdict::ERecords FakeRecords = FDroneUiVerdict::ERecords::Read;
 	TArray<FDroneUiRecord> FakeBest = { { 24.318 } };
@@ -97,7 +117,12 @@ public:
 	bool bQuit = false;
 	int32 Flights = 0;
 	int32 Respawns = 0;
+	bool bSettingsKept = false;
+	int32 SettingsResets = 0;
 	bool bTimeTrial = true;
+	bool bVersus = false;
+	/** Cartes et drones que l'ordinateur ne sait pas voler. */
+	TSet<FString> Untraced;
 	bool bPaused = false;
 	/** Vrai : le vol commence vraiment, et finit par EndFlight ou Crash. */
 	bool bFlies = false;

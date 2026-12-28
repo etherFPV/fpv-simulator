@@ -6,7 +6,7 @@
 namespace DroneUiWorkshopTests
 {
 using enum EDroneUiAction;
-enum ERow { Drone, Prop, Motor, Battery, Keep, Origin, Details, Check, Fly };
+enum ERow { Craft, Prop, Motor, Battery, Keep, Origin, Details, Check, Fly };
 
 struct FShop
 {
@@ -71,7 +71,7 @@ bool FDroneUiWorkshopTest::RunTest(const FString&)
 	P.Press(Check);
 	TestTrue(TEXT("rien à vérifier avant de garder"), !P.W().bFlying && P.Value(Check) == TEXT("Jamais vérifié"));
 	P.Press(Keep);
-	TestTrue(TEXT("gardé en copie, le modèle reste"), P.Fake->Keeps == 1 && P.Value(Drone) == TEXT("5 pouces générique 2") && P.W().Drones[0].Parts[2] == 0 && P.M().Effect().Contains(TEXT("copie")));
+	TestTrue(TEXT("gardé en copie, le modèle reste"), P.Fake->Keeps == 1 && P.Value(Craft) == TEXT("5 pouces générique 2") && P.W().Drones[0].Parts[2] == 0 && P.M().Effect().Contains(TEXT("copie")));
 	P.Play({ Accept });
 	TestEqual(TEXT("rien à garder deux fois"), P.Fake->Keeps, 1);
 	P.Press(Details);
@@ -103,7 +103,7 @@ bool FDroneUiWorkshopEffectTest::RunTest(const FString&)
 	P.Play({ Right, Right });
 	const FString Both = P.M().Subtitle();
 	TestTrue(TEXT("les deux : ") + Both, Both.Contains(TEXT("705 → 835 g")) && Both.Contains(TEXT("8,1 → 6,8")) && Both.Contains(TEXT("7 à 13 → 10 à 19 min")) && Both.Contains(TEXT("supposé")));
-	P.Press(Drone);
+	P.Press(Craft);
 	TestTrue(TEXT("un message ne les cache pas"), P.M().Subtitle() == Both && P.M().Effect().Contains(TEXT("Garde-le")));
 	TestEqual(TEXT("le brouillon garde son drone"), P.W().Draft.Drone, 0);
 
@@ -150,7 +150,7 @@ bool FDroneUiWorkshopFailedTest::RunTest(const FString&)
 	P.Play({ Down, Down, Right });
 	TestTrue(TEXT("autre drone : aucun rappel"), P.M().Subtitle() != Reminder);
 	P.Play({ Left, Back, Accept, Right });
-	TestTrue(TEXT("retrouvé dans l'atelier"), P.Value(Drone) == TEXT("5 pouces générique 2") && P.Value(Check) == TEXT("Ratée"));
+	TestTrue(TEXT("retrouvé dans l'atelier"), P.Value(Craft) == TEXT("5 pouces générique 2") && P.Value(Check) == TEXT("Ratée"));
 	P.Go(Battery);
 	P.Play({ Right });
 	TestEqual(TEXT("autre montage : jamais vérifié"), P.Value(Check), FString(TEXT("Jamais vérifié")));
@@ -357,7 +357,7 @@ bool FDroneUiWorkshopMessagesTest::RunTest(const FString&)
 	}
 	// L'atelier refuse de s'ouvrir : dit, et le retour marche.
 	FShop Closed(TEXT("fr"), [](FDroneUiFakeBackend& F) { F.FakeWorkshop.Problem = 12; });
-	TestTrue(TEXT("fermé, et dit"), Closed.M().Effect().Contains(TEXT("illisibles")) && Closed.Value(Drone) == TEXT("indisponible"));
+	TestTrue(TEXT("fermé, et dit"), Closed.M().Effect().Contains(TEXT("illisibles")) && Closed.Value(Craft) == TEXT("indisponible"));
 	for (int32 Row = 0; Row < 9; ++Row)
 	{
 		if (Row != Details)

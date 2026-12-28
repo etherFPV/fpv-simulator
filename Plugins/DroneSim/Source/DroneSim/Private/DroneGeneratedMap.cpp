@@ -3,10 +3,12 @@
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "DroneFall.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -51,7 +53,7 @@ const FLook Looks[] = {
 	// Rang que ce jeu ne connaît pas encore : gris neutre.
 	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
 };
-constexpr uint32 GroundRank = 0, BarkRank = 16;
+constexpr uint32 GroundRank = 0, GateRank = 1, BarkRank = 16;
 /** Rayon du bois au bas des modèles d'arbres, en cm : JOINT dans scripts/arbres.py. */
 constexpr double TreeRadius = 33;
 TAutoConsoleVariable<int32> CVarTrees(TEXT("DroneSim.Arbres"), 3, TEXT("0 : troncs seuls ; 1 : arbres ; 2 : arbres et leur ombre ; 3 : lisière autour de la carte en plus. Lu au chargement de la carte."));
@@ -485,7 +487,12 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	Component->SetupAttachment(RootComponent);
 	Component->SetStaticMesh(Model ? Model : Asset);
 	Component->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	const bool bImage = Model || Dress(*Component, Mesh.material, bManga, bForest);
+	const bool bTinted = WorldGround && Mesh.material == GroundRank;
+	if (bTinted)
+	{
+		DroneSim::Paint(*Component, *WorldGround);
+	}
+	const bool bImage = Model || (!bTinted && Dress(*Component, Mesh.material, bManga, bForest));
 	bPlainGround &= Mesh.material != GroundRank || !bImage;
 	if (Model)
 	{
@@ -494,6 +501,51 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	}
 	Component->RegisterComponent();
 	Shapes.Add(Component);
+	if (Mesh.material == GateRank)
+	{
+		GateParts.Add(Component);
+	}
+	if (Mesh.material == GroundRank)
+	{
+		GroundParts.Add(Component);
+	}
+}
+
+int32 ADroneGeneratedMap::WetGround(const FDroneRoofs& Roofs)
+{
+	int32 Wet = 0;
+	FLinearColor Place;
+	UTexture2D* Heights = Roofs.Draw(Place);
+	for (UMeshComponent* Part : GroundParts)
+	{
+		UMaterialInterface* Dry = Part->GetMaterial(0);
+		float Now = 0;
+		// Un sol uni, ou un décor installé avant ce réglage, reste sec.
+		if (Dry && Dry->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Mouille")), Now))
+		{
+			// Le lointain a déjà sa matière à lui, teintée selon le ciel : la garder.
+			UMaterialInstanceDynamic* Own = Cast<UMaterialInstanceDynamic>(Dry);
+			Own = Own ? Own : UMaterialInstanceDynamic::Create(Dry, this);
+			Own->SetScalarParameterValue(TEXT("Mouille"), 1);
+			// Sans effet sur le lointain, qui n'a pas de toit.
+			if (Heights)
+			{
+				Own->SetTextureParameterValue(TEXT("Toits"), Heights);
+				Own->SetVectorParameterValue(TEXT("Place"), Place);
+			}
+			Part->SetMaterial(0, Own);
+			++Wet;
+		}
+	}
+	return Wet;
+}
+
+void ADroneGeneratedMap::LightGates(UMaterialInterface& Glow)
+{
+	for (UInstancedStaticMeshComponent* Part : GateParts)
+	{
+		Part->SetMaterial(0, &Glow);
+	}
 }
 
 UStaticMeshComponent* ADroneGeneratedMap::AddGround(const TCHAR* Name, const TArray<FVector>& Points, int32 Around, const TArray<FVector>& Normals)
@@ -531,6 +583,7 @@ UStaticMeshComponent* ADroneGeneratedMap::AddGround(const TCHAR* Name, const TAr
 	Ground->SetReceivesDecals(false);
 	Dress(*Ground, GroundRank, bManga, bForest);
 	Ground->RegisterComponent();
+	GroundParts.Add(Ground);
 	return Ground;
 }
 
@@ -652,6 +705,10 @@ void ADroneGeneratedMap::AddCables(const DsMap& Map)
 			Dress(*Rods, Material, bManga);
 			Rods->RegisterComponent();
 			(bBall ? Balls : Cylinders).Add(Rods);
+			if (Material == GateRank)
+			{
+				GateParts.Add(Rods);
+			}
 		}
 		return Rods;
 	};
