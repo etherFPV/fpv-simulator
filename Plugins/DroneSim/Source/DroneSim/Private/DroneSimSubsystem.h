@@ -44,8 +44,10 @@ public:
 	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
 	virtual const FString& GetCatalogError() const override { return CatalogError; }
 	virtual bool HasBetaflight() const override;
+	virtual bool HasRivals() const override;
 	virtual FString GetSettingsFolder() const override;
-	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, const FString& Mode, int32 Damage) override;
+	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
+	virtual void Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost) override;
 	virtual void Leave() override;
 	virtual EDroneFlightStep Advance() override;
 	virtual const FString& GetFailure() const override { return Failure; }
@@ -83,6 +85,12 @@ public:
 	const DsSeatState& GetState() const { return State; }
 	/** Règles et chronomètre, au même instant que GetState. Nul avant le vol. */
 	const DsGameState* GetGame() const { return bHasGame ? &Game : nullptr; }
+	/** Course contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
+	const DsRace* GetRace() const { return bHasRace ? &Race : nullptr; }
+	/** Dernière nouvelle de la course, vide après quelques secondes. */
+	FString GetRaceNews() const;
+	/** Couleur du fantôme de ce vol ; vide : ne pas le montrer. */
+	const TOptional<FColor>& GetGhost() const { return Wanted.Ghost; }
 	FDroneLap& GetLap() { return Lap; }
 	/** Retours au départ depuis le début du vol. */
 	int32 GetRespawns() const { return Respawns; }
@@ -141,6 +149,11 @@ private:
 	/** Vrai aussi sans météo. */
 	bool LoadWeather();
 	bool LoadMode();
+	/** Toujours vrai : un vol part même sans records. */
+	bool OpenProfile();
+	/** Dans DroneVersus.cpp. `Folder` : début du dossier de travail de chaque adversaire. */
+	bool AddRivals(const FString& Folder);
+	void HandleRace(const DsEvent& Event, const FString& Text);
 	void HandleGame(const DsEvent& Event);
 	void HandleEvent(const DsEvent& Event);
 	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
@@ -168,6 +181,10 @@ private:
 	bool bHasState = false;
 	DsGameState Game = {};
 	bool bHasGame = false;
+	DsRace Race = {};
+	bool bHasRace = false;
+	FString RaceNews;
+	double RaceNewsEnd = 0;
 	FDroneLap Lap;
 	int32 Respawns = 0;
 	int32 Gates = 0;
@@ -183,6 +200,8 @@ private:
 	bool bCalibrated = false;
 	bool bResuming = false;
 	bool bStickLost = false;
+	/** Fin du décompte de reprise ; 0 : pas commencé. */
+	double ResumeAt = 0;
 	double FirstGateHeight = 1.5, StartHeight = 0;
 	FString Message;
 	double MessageEnd = 0;
@@ -194,11 +213,16 @@ private:
 	EDroneFlightStep Step = EDroneFlightStep::Idle;
 	struct FWanted
 	{
-		FString Drone, Map, Weather, Mode;
-		int32 Damage = 2;
+		FDroneFlightChoice Choice;
+		/** Sans menu : la couleur du thème de nuit. */
+		TOptional<FColor> Ghost = FColor(0xff, 0x4f, 0xb0);
 		FDroneReadMap Read;
 	} Wanted;
 	TFuture<FDroneReadMap> Reading;
+	/** Une seule lecture à la fois. `RecordsFor` : ses choix, vide quand la réponse ne vaut plus rien. */
+	TFuture<FDroneRecords> ReadingRecords;
+	TOptional<FDroneFlightChoice> RecordsFor;
+	FDroneRecords Records;
 	/** Vols et cartes qui se ferment, hors du thread du jeu. */
 	TFuture<void> Closing;
 	/** Plus longue attente entre deux images pendant le chargement. */

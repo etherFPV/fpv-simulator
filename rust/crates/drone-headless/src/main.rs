@@ -7,6 +7,7 @@ mod lesson;
 mod monde;
 mod radio;
 mod scenario;
+mod settings;
 mod wind;
 
 use drone_bf_link::{Network, Priority, SitlPaths};
@@ -90,6 +91,8 @@ struct Options {
     journal: Option<PathBuf>,
     elf: PathBuf,
     settings: PathBuf,
+    /// `--reglages` donné : le texte doit vraiment servir.
+    settings_asked: bool,
     workdir: PathBuf,
     part: String,
     report: PathBuf,
@@ -112,6 +115,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         drone: "extensions/etherfpv.base/data/drones/5inch-6s/physics.toml".into(),
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
         settings: "extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt".into(),
+        settings_asked: false,
         workdir: "travail/headless".into(),
         part: String::new(),
         report: PathBuf::new(),
@@ -139,7 +143,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--drone" => o.drone = value.into(),
             "--betaflight" => o.elf = value.into(),
-            "--reglages" => o.settings = value.into(),
+            "--reglages" => {
+                o.settings = value.into();
+                o.settings_asked = true;
+            }
             "--partie" => o.part = value,
             "--reseau" if value == "isole" => {
                 let own = Network::own();
@@ -215,6 +222,7 @@ fn start_at(
     };
     let gravity = env.gravity;
     let settings = read(&o.settings)?;
+    settings::check(&o.workdir, &settings, o.settings_asked)?;
     let weather = match &o.weather {
         Some(path) => {
             let scenario = Scenario::from_toml(&read(path)?).map_err(|e| e.to_string())?;

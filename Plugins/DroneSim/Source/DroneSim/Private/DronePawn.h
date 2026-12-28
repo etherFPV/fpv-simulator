@@ -37,6 +37,9 @@ public:
 private:
 	void ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds);
 	void FlyDemo(UDroneSimSubsystem& Sim);
+	void ShowGhost(UDroneSimSubsystem& Sim);
+	/** Dans DroneVersus.cpp, comme DrawVersus. */
+	void ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double CmPerPixel);
 	/** Vrai si l'interrupteur doit être levé. */
 	bool PlayRestart(UDroneSimSubsystem& Sim);
 	/** Manches vers le prochain point du parcours, dans une maison ou contre le vent. */
@@ -48,6 +51,16 @@ private:
 	UPROPERTY()
 	TObjectPtr<UDroneSoundComponent> Sound;
 
+	/** Seulement pendant une course qui a un fantôme à montrer. */
+	UPROPERTY()
+	TObjectPtr<class ADroneGhost> Ghost;
+
+	/** Seulement pendant une course contre l'ordinateur. */
+	UPROPERTY()
+	TObjectPtr<class ADroneRivals> Rivals;
+
+	/** Portique attendu quand l'écart avec le fantôme a été noté. */
+	uint32 GhostGate = MAX_uint32;
 	int32 Frames = 0;
 	double Throttle = 0;
 	bool bArmed = false;
@@ -95,6 +108,11 @@ private:
 	/** X et Y : part de l'image ; le texte s'aligne à gauche, au centre ou à droite selon X. */
 	void Write(const FString& Text, float X, float Y, const FColor& Color = FColor::White, float Size = 1);
 	void DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game);
+	void DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race);
+	/** Dernier record écrit au journal. */
+	uint64 LoggedRecord = 0;
+	/** Dernier geste demandé, écrit au journal. */
+	FString LoggedHint;
 	/** Cadre autour du portique attendu, ou flèche au bord de l'image. */
 	void DrawNextGate(const DsGameState& Game);
 };

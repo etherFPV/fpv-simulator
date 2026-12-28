@@ -13,6 +13,6 @@ const DsApi* Api();
 /** Pourquoi elle ne l'est pas. */
 const FString& LoadError();
 /** Fichiers du jeu lus par Rust et Betaflight : dans le dépôt avec l'éditeur, à côté du programme dans le jeu empaqueté. */
-enum class EGameFile : uint8 { Library, Betaflight, Base };
+enum class EGameFile : uint8 { Library, Betaflight, Base, Rival };
 FString GameFile(EGameFile File);
 }

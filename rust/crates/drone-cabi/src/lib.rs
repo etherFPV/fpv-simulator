@@ -10,6 +10,7 @@ mod game;
 mod input;
 mod map;
 mod package;
+mod race;
 mod records;
 mod session;
 mod types;
@@ -30,7 +31,7 @@ const _: () = {
     sent_between_threads::<DsSession>();
 };
 
-/// Table des fonctions. `seat` vaut toujours 0 dans cette version.
+/// Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
 ///
 /// Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
 /// `choose_vehicle` ; seul `destroy` peut venir d'un autre, une fois tous les autres appels finis.
@@ -223,6 +224,18 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
+    /// avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
+    /// carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
+    /// `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
+    /// arrête. Attend le disque.
+    pub add_opponent: unsafe extern "C" fn(
+        s: *mut DsSession,
+        c: *const DsCatalog,
+        opponent: *const DsOpponent,
+    ) -> i32,
+    /// `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
+    pub get_race: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -271,6 +284,8 @@ static API: DsApi = DsApi {
     unranked_reasons,
     open_profile,
     records_get,
+    add_opponent,
+    get_race,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -508,6 +523,35 @@ unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *cons
     }
 }
 
+unsafe extern "C" fn add_opponent(
+    s: *mut DsSession,
+    c: *const DsCatalog,
+    opponent: *const DsOpponent,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            let o = opponent.as_ref();
+            let o = o.ok_or(Failure::Argument("Adversaire manquant"))?;
+            let (c, map) = wanted(c, o.map)?;
+            let choice = race::Choice {
+                program: path(o.program)?,
+                extension: path(o.extension)?,
+                map: catalog::resolve(map)?.to_string(),
+                workdir: path(o.workdir)?,
+                seed: o.seed,
+                level: o.level,
+            };
+            s.add_opponent(c, choice)
+        })
+    }
+}
+
+unsafe extern "C" fn get_race(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.race(delay_s)?)) }
+}
+
 unsafe extern "C" fn game_command(s: *mut DsSession, command: u32) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, 0, |s| s.game_command(command)) }
@@ -722,7 +766,7 @@ unsafe extern "C" fn start(
 
 unsafe extern "C" fn set_paused(s: *mut DsSession, paused: u32) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { with(s, 0, |s| s.order(|f| f.set_paused(paused != 0))) }
+    unsafe { with(s, 0, |s| s.set_paused(paused != 0)) }
 }
 
 unsafe extern "C" fn reset(s: *mut DsSession, seat: u32) -> i32 {
@@ -838,7 +882,9 @@ unsafe extern "C" fn load_weather(
     unsafe {
         with(s, 0, |s| {
             let (c, id) = wanted(c, id)?;
-            s.set_weather(Some(c.weather(id)?), seed.as_ref().copied(), shelter)
+            s.set_weather(Some(c.weather(id)?), seed.as_ref().copied(), shelter)?;
+            s.weather_id = Some(catalog::resolve(id)?.to_string());
+            Ok(())
         })
     }
 }

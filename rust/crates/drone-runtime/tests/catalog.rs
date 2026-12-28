@@ -311,6 +311,39 @@ fn a_drone_is_not_calibrated_unless_the_extension_says_so() {
     assert_eq!(c.version(), "1.0.0");
 }
 
+#[test]
+fn a_map_offers_its_looks_in_order() {
+    let offered = |looks: &str| {
+        let f = Folder::new("ambiances");
+        let path = format!("path = \"{MAP_PATH}\"");
+        f.edit("extension.toml", &path, &format!("{path}\n{looks}"));
+        f.open().map(|c| c.entries()[1].looks.clone())
+    };
+    let list = |looks: &str| offered(looks).unwrap();
+    assert_eq!(
+        list("looks = [\"overcast\", \"evening\"]"),
+        ["overcast", "evening"]
+    );
+    assert_eq!(
+        list("looks = [\"evening\", \"clear\"]"),
+        ["evening", "clear"]
+    );
+    assert!(list("").is_empty() && list("looks = []").is_empty());
+    for (looks, named) in [
+        ("[\"overcast\", \"storm\"]", "storm"),
+        ("[\"Clear\"]", "Clear"),
+        ("[\"evening\", \"clear\", \"evening\"]", "evening"),
+    ] {
+        let e = offered(&format!("looks = {looks}"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains(named) && e.contains("etherfpv.essai/essai"),
+            "{e}"
+        );
+    }
+}
+
 fn fifo(path: &Path) {
     let done = std::process::Command::new("mkfifo").arg(path).status();
     assert!(done.unwrap().success());
@@ -452,6 +485,13 @@ fn a_bad_manifest_is_refused_when_opened() {
         (
             "carte calée",
             edit("kind = \"map\"", "kind = \"map\"\ncalibrated = true"),
+        ),
+        (
+            "drone avec ambiance",
+            edit(
+                "path = \"data/drones/moyen\"",
+                "path = \"data/drones/moyen\"\nlooks = [\"clear\"]",
+            ),
         ),
         ("champ", edit("author", "category = \"drone\"\nauthor")),
         ("format", edit("drone-extension", "autre")),
@@ -712,6 +752,8 @@ fn base_is_intact() {
             "d201d88d376c3ed57ac56e3500ca393f7ff6cdbe0287a6939e983093d24cf195"),
         ("contre-la-montre", "mode", "Contre-la-montre", "Time trial",
             "2a25bd653dab33cd3551e911d60af6bde7f86f5110d8341e433d98fa5b50163a"),
+        ("course-ordinateur", "mode", "Course contre l'ordinateur", "Race against the computer",
+            "11e053aeb27f9e5e202a9020a52d1010da4277cc4e1ff4d52e579483e763cd94"),
         ("vol-libre", "mode", "Vol libre", "Free flight",
             "6c5ea46500ff2dcfd23f3a409004c52409a07978ad6603bf79706342164b8835"),
     ]

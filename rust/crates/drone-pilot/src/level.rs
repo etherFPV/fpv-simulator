@@ -15,6 +15,8 @@ pub struct Level {
     /// Écart de côté, lent, au plus.
     pub drift_m: f64,
     pub faults_per_lap: f64,
+    /// Rafales au-delà desquelles il n'arrive pas au bout assez souvent.
+    pub max_gust_mps: f64,
 }
 
 /// Longueur des deux vagues de l'écart : assez lentes pour ne pas demander de virage.
@@ -29,10 +31,10 @@ const FAULT_S: f64 = 1.5;
 
 impl Level {
     pub const fn named(name: &str) -> Option<Self> {
-        let (pace, reaction_s, drift_m, faults_per_lap) = match name.as_bytes() {
-            b"debutant" => (0.45, 0.5, 0.3, 1.0),
-            b"moyen" => (0.65, 0.35, 0.2, 0.5),
-            b"bon" => (0.85, 0.25, 0.1, 0.2),
+        let (pace, reaction_s, drift_m, faults_per_lap, max_gust_mps) = match name.as_bytes() {
+            b"debutant" => (0.45, 0.5, 0.3, 1.0, 13.0),
+            b"moyen" => (0.65, 0.35, 0.2, 0.5, 13.0),
+            b"bon" => (0.85, 0.25, 0.1, 0.2, 13.0),
             _ => return None,
         };
         Some(Self {
@@ -40,6 +42,7 @@ impl Level {
             reaction_s,
             drift_m,
             faults_per_lap,
+            max_gust_mps,
         })
     }
 

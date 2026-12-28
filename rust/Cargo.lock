@@ -188,8 +188,10 @@ dependencies = [
  "drone-core",
  "drone-course",
  "drone-params",
+ "drone-pilot",
  "drone-power",
  "drone-radio",
+ "drone-rules",
  "drone-runtime",
  "dscol",
  "glam",
@@ -295,12 +297,14 @@ dependencies = [
  "drone-core",
  "drone-course",
  "drone-params",
+ "drone-rules",
  "drone-runtime",
  "glam",
  "libc",
  "libm",
  "map-format",
  "rand_chacha",
+ "weather",
 ]
 
 [[package]]

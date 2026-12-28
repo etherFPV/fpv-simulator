@@ -8,6 +8,7 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DroneGeneratedMap.h"
+#include "DroneGhost.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
@@ -72,6 +73,8 @@ void ADronePawn::BeginPlay()
 		// Tout droit, le vent sortirait le drone du portique.
 		Route = Map->GetRoute();
 		RouteSpeed = 3;
+		// Plus lent que le record, le fantôme passe devant et se voit.
+		DRONE_TEST_VALUE("DroneVitesse=", RouteSpeed);
 		DRONE_TEST_VALUE("DroneTours=", LapsDemo);
 		if (const DsPackageView* View = Map->GetView(); LapsDemo > 0 && View)
 		{
@@ -127,7 +130,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 		{
 			UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_RENDU sans carte : %s"), Map ? *Map->GetError() : TEXT("option -DroneCarte absente"));
 		}
-		if (!Map || !Map->GetView() || RenderTest->Tick(*this, Map->GetSceneryBox(), Route))
+		if (!Map || !Map->GetView() || RenderTest->Tick(*this, *Camera, Map->GetSceneryBox(), Route))
 		{
 			FPlatformMisc::RequestExit(false);
 		}
@@ -178,6 +181,28 @@ void ADronePawn::Tick(float DeltaSeconds)
 		const DsSeatState& S = Sim->GetState();
 		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
 		Sound->Follow(S, Sim->GetVehicle().hover_rad_s, Sim->GetAirSpeed());
+		ShowGhost(*Sim);
+		ShowRivals(*Sim, Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
+	}
+}
+
+void ADronePawn::ShowGhost(UDroneSimSubsystem& Sim)
+{
+	const DsGameState* Game = Sim.GetGame();
+	if (!Game || !Sim.GetGhost() || (!Ghost && !Game->has_ghost))
+	{
+		return;
+	}
+	if (!Ghost)
+	{
+		Ghost = GetWorld()->SpawnActor<ADroneGhost>();
+	}
+	Ghost->Follow(*Game, 100 * Sim.GetVehicle().diameter_m, *Sim.GetGhost(), Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
+	if (Game->has_ghost && Game->has_delta && Game->next_gate != GhostGate)
+	{
+		// À chaque portique : la distance entre les deux drones montrés, et l'écart de temps du simulateur. L'essai les compare.
+		GhostGate = Game->next_gate;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_FANTOME suivant=%u ecart_cm=%.0f delta_ms=%lld"), GhostGate, FVector::Dist(GetActorLocation(), Ghost->GetActorLocation()), Game->delta_ns / 1000000);
 	}
 }
 
@@ -483,12 +508,16 @@ void ADroneOsd::DrawHUD()
 	Write(FString::Printf(TEXT("%.1f V   %.0f A   %.0f mAh"), S.battery_v, S.current_a, S.used_mah), 0.05f, 0.90f);
 	Write(FString::Printf(TEXT("%.0f km/h   %.1f m"), Speed, Sim->GetHeight()), 0.95f, 0.90f);
 	const DsGameState* Game = Sim->GetGame();
-	const bool bRace = Game && Game->kind == DS_MODE_RACE;
+	const bool bRace = Game && Game->kind != DS_MODE_FREE;
 	const int32 Flown = Game ? int32(Game->flight_s) : 0;
 	Write(FString::Printf(TEXT("%02d:%02d"), Flown / 60, Flown % 60), 0.95f, 0.05f);
 	if (bRace)
 	{
 		DrawRace(*Sim, *Game);
+		if (const DsRace* Versus = Sim->GetRace())
+		{
+			DrawVersus(*Sim, *Versus);
+		}
 	}
 	else if (Game)
 	{
@@ -527,7 +556,13 @@ void ADroneOsd::DrawHUD()
 		: S.armed ? TEXT("")
 		: Game && Game->ready ? TEXT("PRÊT") : TEXT("PAS PRÊT");
 	Write(Status, 0.5f, 0.75f);
-	Write(Sim->GetStickHint(), 0.5f, 0.35f, FColor::Yellow);
+	const FString Hint = Sim->GetStickHint();
+	Write(Hint, 0.5f, 0.35f, FColor::Yellow);
+	if (Hint != LoggedHint)
+	{
+		LoggedHint = Hint;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_GESTE %s"), *Hint);
+	}
 	if (const DsRadioState& Radio = Sim->GetRadio(); Sim->IsResuming() && Radio.held_throttle_us > 0)
 	{
 		// Manche des gaz : le trait blanc est le pilote, la bande jaune l'endroit à rejoindre.
