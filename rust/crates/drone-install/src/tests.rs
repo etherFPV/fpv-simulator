@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixListener;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use tar::{EntryType, Header};
 
@@ -88,6 +89,12 @@ fn sign(dir: &Path, key: &SigningKey) {
     let manifest = fs::read(dir.join("extension.toml")).unwrap();
     let signature = key.sign(&message(&manifest)).to_bytes();
     fs::write(dir.join(SIGNATURE), signature).unwrap();
+}
+
+/// Regarde puis installe, comme le menu.
+fn install(archive: &Path, root: &Path, keys: &Keys) -> Result<Outcome, InstallError> {
+    let shown = inspect(archive, keys).map_or(blake3::hash(b""), |o| o.manifest);
+    crate::install(archive, root, keys, shown)
 }
 
 /// Tous les fichiers sous `dir`, liens compris, sans le verrou.
@@ -220,9 +227,18 @@ fn an_unsigned_extension_only_brings_small_text_data() {
     refused(&drone, &Keys::default());
 
     let extra = source(&at, "ami.binaire", "1.0.0", 7);
-    write(extra.join("data/plugin.so"), b"\x7fELF");
+    write(extra.join("data/note.txt"), b"texte");
     seal(&extra, Some("essai")).unwrap();
     refused(&extra, &Keys::default());
+    fs::remove_file(extra.join("data/note.txt")).unwrap();
+    for i in 0..200 {
+        write(extra.join(format!("data/{i}.toml")), b"");
+    }
+    seal(&extra, Some("essai")).unwrap();
+    refused(&extra, &Keys::default());
+    fs::remove_file(extra.join("data/0.toml")).unwrap();
+    seal(&extra, Some("essai")).unwrap();
+    inspect(&packed(&extra), &Keys::default()).unwrap();
 
     // Une signature ne sert qu'à nos noms : elle ne rassure jamais à tort.
     let signed = source(&at, "ami.signe", "1.0.0", 7);
@@ -341,6 +357,12 @@ fn a_trapped_archive_changes_nothing() {
             "{name} : {refused:?}"
         );
         assert_eq!(tree(&root), before, "{name}");
+        // Rien n'est écrit, même un instant : la racine n'est pas créée.
+        let new = at.join("neuve");
+        assert!(
+            install(&archive, &new, &none).is_err() && !new.exists(),
+            "{name}"
+        );
     }
     // Le témoin : la même archive, sans piège, s'installe.
     fs::write(&archive, gzip(&whole)).unwrap();
@@ -444,10 +466,11 @@ fn a_cut_installation_leaves_the_old_version_or_the_new_one() {
             // Reste abîmé de la nouvelle version : il faut l'écarter.
             write(root.join("ami.meteo/1.1.0/extension.toml"), b"");
             let new = packed(&source(&at, "ami.meteo", "1.1.0", 8));
+            let shown = inspect(&new, &none).unwrap().manifest;
             // Une panique ne nettoie rien, comme un programme tué.
             let mut met = false;
             let result = catch_unwind(AssertUnwindSafe(|| {
-                install_at(&new, &root, &none, &mut |step| {
+                install_at(&new, &root, &none, shown, &mut |step| {
                     if step == cut {
                         met = true;
                         panic!("coupure voulue");
@@ -574,7 +597,8 @@ fn two_programs_never_install_together() {
     let none = Keys::default();
     let archive = packed(&source(&at, "ami.meteo", "1.0.0", 7));
     let mut inside = None;
-    install_at(&archive, &root, &none, &mut |step| {
+    let shown = inspect(&archive, &none).unwrap().manifest;
+    install_at(&archive, &root, &none, shown, &mut |step| {
         if step == "extraite" {
             inside = Some((install(&archive, &root, &none), clean(&root)));
         }
@@ -584,4 +608,219 @@ fn two_programs_never_install_together() {
     assert!(matches!(second, Err(InstallError::Busy)));
     assert!(matches!(cleaned, Err(InstallError::Busy)));
     assert!(seen(&root, "ami.meteo").is_ok());
+}
+
+/// En-tête accepté pour un fichier.
+fn entry(path: &str, bytes: &[u8]) -> (Header, Vec<u8>) {
+    let mut h = Header::new_ustar();
+    h.set_path(path).unwrap();
+    h.set_entry_type(EntryType::Regular);
+    h.set_size(bytes.len() as u64);
+    h.set_mode(0o644);
+    h.set_uid(0);
+    h.set_gid(0);
+    h.set_mtime(0);
+    h.set_cksum();
+    (h, bytes.to_vec())
+}
+
+/// Archive au bon format, avec ces fichiers vides en plus. `key` la signe.
+fn with_empty(at: &Path, id: &str, paths: &[String], key: Option<&SigningKey>) -> PathBuf {
+    let calm = ("data/calme.toml".to_owned(), CALM.as_bytes());
+    let mut files: Vec<_> = paths.iter().map(|p| (p.clone(), &b""[..])).collect();
+    files.push(calm);
+    files.sort();
+    let listed = files.iter().map(|(path, bytes)| {
+        let (size, hash) = (bytes.len(), blake3::hash(bytes).to_hex());
+        format!("[[file]]\npath = \"{path}\"\nbytes = {size}\nblake3 = \"b3:{hash}\"\norigin = \"x\"\nlicense = \"x\"\n")
+    });
+    let manifest = head(id, "1.0.0") + &listed.collect::<String>();
+    let mut all = vec![entry("extension.toml", manifest.as_bytes())];
+    if let Some(key) = key {
+        let signature = key.sign(&message(manifest.as_bytes())).to_bytes();
+        all.push(entry(SIGNATURE, &signature));
+    }
+    // Refusés avant leurs fichiers : l'archive peut s'arrêter au manifeste.
+    if files.len() < 1_000 {
+        all.extend(files.iter().map(|(path, bytes)| entry(path, bytes)));
+    }
+    let out = at.join("liste.dext");
+    fs::write(&out, gzip(&raw(&all))).unwrap();
+    out
+}
+
+/// Un petit manifeste ne fait ni des millions de dossiers, ni des centaines de Mio en mémoire. Même
+/// signé, il n'apporte pas de code.
+#[test]
+fn a_manifest_cannot_ask_for_too_much_or_for_code() {
+    let at = fresh("bornes");
+    let root = at.join("racine");
+    let key = throwaway(1);
+    let keys = known(&key, false);
+    let refused = |paths: &[String], why: &str| {
+        for (id, key) in [("ami.x", None), ("etherfpv.x", Some(&key))] {
+            let refused = install(&with_empty(&at, id, paths, key), &root, &keys);
+            let refused = refused.unwrap_err().to_string();
+            assert!(refused.contains(why), "« {why} » attendu : {refused}");
+            assert!(!root.exists());
+        }
+    };
+    let deep = |levels: usize| format!("{}x.toml", "a/".repeat(levels));
+    refused(&[deep(8)], "chemin");
+    for name in [
+        "plugin.so",
+        "z.pak",
+        "z.utoc",
+        "a.uasset",
+        "lancer.sh",
+        "toml",
+        "x.TOML",
+    ] {
+        refused(&[format!("data/{name}")], "sont permis");
+    }
+    for name in ["a\\u001b[2Jb.toml", "a\\u202Eb.toml"] {
+        let shown = install(
+            &with_empty(&at, "ami.x", &[format!("data/{name}")], None),
+            &root,
+            &keys,
+        );
+        let shown = shown.unwrap_err().to_string();
+        assert!(content_id::is_line(&shown, 1_000), "{shown:?}");
+    }
+    let broad: Vec<_> = (0..2_000).map(|i| format!("{i}/x.toml")).collect();
+    let signed = |paths| inspect(&with_empty(&at, "etherfpv.x", paths, Some(&key)), &keys);
+    let refusal = signed(&broad).unwrap_err().to_string();
+    assert!(refusal.contains("2000 dossiers"), "{refusal}");
+    // Les témoins, à la limite.
+    signed(&broad[..1_999]).unwrap();
+    signed(&[deep(7)]).unwrap();
+    install(&with_empty(&at, "ami.x", &[deep(7)], None), &root, &keys).unwrap();
+
+    // Refusé sans être interprété : ce n'est même pas du TOML.
+    let long = "[".repeat((256 << 10) + 1);
+    let archive = at.join("long.dext");
+    fs::write(
+        &archive,
+        gzip(&raw(&[entry("extension.toml", long.as_bytes())])),
+    )
+    .unwrap();
+    let refusal = inspect(&archive, &keys).unwrap_err();
+    assert!(matches!(refusal, InstallError::Refused(_)), "{refusal}");
+}
+
+/// Ce qui traîne dans la racine, de n'importe quel type, ne bloque rien, et un lien n'est pas suivi.
+#[test]
+fn leftovers_of_any_kind_never_block() {
+    let at = fresh("restes");
+    let none = Keys::default();
+    let archive = packed(&source(&at, "ami.meteo", "1.0.0", 7));
+    let away = at.join("ailleurs");
+    write(away.join("precieux.txt"), b"intact");
+    type Make<'a> = &'a dyn Fn(&Path);
+    let kinds: [(&str, Make); 5] = [
+        ("fichier", &|p| fs::write(p, "x").unwrap()),
+        ("dossier", &|p| write(p.join("a/b"), b"x")),
+        ("lien vers un dossier", &|p| symlink(&away, p).unwrap()),
+        ("lien cassé", &|p| symlink("absent", p).unwrap()),
+        ("prise", &|p| drop(UnixListener::bind(p).unwrap())),
+    ];
+    let places = [
+        ".retire",
+        ".en-cours",
+        "ami.meteo/1.0.0",
+        "ami.meteo/0.9.0",
+        "ami.meteo/etat.toml",
+        "ami.meteo/.etat.toml.part",
+    ];
+    for (i, (kind, make)) in kinds.iter().enumerate() {
+        for (j, place) in places.iter().enumerate() {
+            // Chemin court : celui d'une prise tient en 108 octets.
+            let root = std::env::temp_dir().join(format!("dext-{}-{i}{j}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let path = root.join(place);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            make(&path);
+            clean(&root).unwrap_or_else(|e| panic!("{kind}, {place}, nettoyer : {e}"));
+            // Un état illisible fait tout garder ; le reste s'efface.
+            let kept = place.contains("etat.toml");
+            let gone = fs::symlink_metadata(&path).is_err();
+            assert!(gone || kept, "{kind}, {place} : reste");
+            install(&archive, &root, &none).unwrap_or_else(|e| panic!("{kind}, {place} : {e}"));
+            assert_eq!(
+                seen(&root, "ami.meteo"),
+                Ok(("1.0.0".into(), 7)),
+                "{kind}, {place}"
+            );
+            remove(&root, "ami.meteo").unwrap();
+            assert_eq!(tree(&root), BTreeMap::new(), "{kind}, {place}");
+            assert_eq!(fs::read(away.join("precieux.txt")).unwrap(), b"intact");
+            fs::remove_dir_all(&root).unwrap();
+        }
+    }
+}
+
+/// Ce que le joueur a vu est ce qui s'installe.
+#[test]
+fn an_archive_swapped_after_being_shown_is_refused() {
+    let at = fresh("echange");
+    let root = at.join("racine");
+    let none = Keys::default();
+    let archive = packed(&source(&at, "ami.meteo", "1.0.0", 7));
+    let shown = inspect(&archive, &none).unwrap().manifest;
+    fs::copy(packed(&source(&at, "ami.meteo", "1.0.0", 8)), &archive).unwrap();
+    let refused = crate::install(&archive, &root, &none, shown);
+    assert!(
+        matches!(refused, Err(InstallError::Archive(_))),
+        "{refused:?}"
+    );
+    assert!(!root.exists());
+
+    // Un lien pourrait changer de cible, ou mener à un fichier que le joueur n'a pas posé.
+    let link = at.join("lien.dext");
+    symlink(&archive, &link).unwrap();
+    assert!(matches!(inspect(&link, &none), Err(InstallError::Io(..))));
+    inspect(&archive, &none).unwrap();
+}
+
+#[test]
+fn an_old_signed_version_never_comes_back_quietly() {
+    let at = fresh("ancienne");
+    let root = at.join("racine");
+    let key = throwaway(1);
+    let keys = known(&key, false);
+    let make = |version, seed| {
+        let dir = source(&at, "etherfpv.essai", version, seed);
+        sign(&dir, &key);
+        packed(&dir)
+    };
+    let (old, new) = (make("1.9.0", 1), make("1.10.0", 2));
+    let state = root.join("etherfpv.essai/etat.toml");
+    let harms: [(&str, &dyn Fn()); 3] = [
+        ("état abîmé", &|| fs::write(&state, "x").unwrap()),
+        ("état effacé", &|| fs::remove_file(&state).unwrap()),
+        ("retirée", &|| remove(&root, "etherfpv.essai").unwrap()),
+    ];
+    for (name, harm) in harms {
+        install(&new, &root, &keys).unwrap();
+        harm();
+        clean(&root).unwrap();
+        let refused = install(&old, &root, &keys);
+        assert!(
+            matches!(&refused, Err(InstallError::Older(v)) if v == "1.10.0"),
+            "{name} : {refused:?}"
+        );
+        install(&new, &root, &keys).unwrap();
+    }
+}
+
+#[test]
+fn a_game_without_keys_says_so() {
+    let at = fresh("sans-cle");
+    let dir = source(&at, "etherfpv.essai", "1.0.0", 7);
+    sign(&dir, &throwaway(1));
+    let refused = inspect(&packed(&dir), &Keys::default()).unwrap_err();
+    assert!(
+        refused.to_string().contains("compilé sans clé"),
+        "{refused}"
+    );
 }

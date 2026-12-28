@@ -53,6 +53,7 @@ La conception impose « une seule carte par extension » à cause des conteneurs
   .verrou                 un seul programme installe à la fois
   .en-cours/              installation en cours ; effacé au prochain lancement
   .retire/                à effacer
+  .vues/                  plus haute version signée déjà installée, gardée après un retrait
   etherfpv.plein-air/
     etat.toml             version active, version de secours ; remplacé d'un coup
     1.0.0/                contenu contrôlé, jamais modifié ensuite
@@ -61,7 +62,7 @@ La conception impose « une seule carte par extension » à cause des conteneurs
 **Installer**, dans cet ordre :
 1. Prendre le verrou. Ouvrir l'archive sans suivre de lien, fichier ordinaire seulement.
 2. Lire le manifeste (4 Mio au plus) et la signature **en mémoire**. Fixer le statut. Contrôler manifeste, version du jeu et limites. Un disque plein se voit à l'écriture, sans dégât. **Rien n'est encore écrit.**
-3. Extraire dans `.en-cours`, fichier par fichier : nom attendu, taille exacte, empreinte calculée au passage. Création seulement, jamais d'écrasement.
+3. Lire toute l'archive une première fois sans rien écrire : noms, tailles, empreintes, fin. Puis extraire dans `.en-cours`, fichier par fichier : nom attendu, taille exacte, empreinte calculée au passage. Création seulement, jamais d'écrasement.
 4. Exiger la fin de l'archive, sans octet en plus. Rouvrir le dossier par `ContentCatalog::open` et `check_all`.
 5. `fsync` des fichiers et des dossiers, renommer en `<id>/<version>`, `fsync` du parent.
 6. Remplacer `etat.toml` par un fichier temporaire renommé. **L'extension n'est installée qu'ici.**
@@ -79,12 +80,17 @@ Arrêt avant l'étape 6 : l'ancienne version reste active. Au lancement suivant,
 | Lien, lien dur, tube, périphérique, en-têtes tar étendus | seul le type « fichier ordinaire » passe | une archive par type |
 | Même nom deux fois | l'ordre imposé refuse le second | oui |
 | Bombe de décompression | lecture bornée par la taille déclarée ; 4 Gio en tout ; total déclaré de 100 fois l'archive au plus | 1 Gio de zéros : refus, moins de 64 Mio de mémoire |
+| Bombe de dossiers : 134 Ko, 1,2 million de dossiers [Mesuré à la relecture] | 8 niveaux et 2 000 dossiers au plus ; sans signature, 200 fichiers et un manifeste de 256 Kio, vérifié avant d'être interprété | oui ; 23 Mio de mémoire au pire essayé [Mesuré] |
+| Code : `.so`, `.pak`, `.uasset`, script | types permis : `.toml`, `.json`, `.txt`, `.md`, `.dscol`, signé ou non | oui |
+| Archive échangée entre l'écran et l'installation | l'empreinte du manifeste montré est redonnée à `install` | oui |
+| Reste de n'importe quel type dans la racine | effacé sans suivre de lien, jamais bloquant | 5 types, 6 places |
+| Vieille version signée, après un retrait ou un état abîmé | refus : la plus haute version vue est gardée | oui |
 | Données après la fin, archive coupée | refus | les deux |
 | Signature fausse, manifeste changé après signature, clé inconnue ou révoquée | refus, sans retomber en « communauté » | quatre cas |
 | Extension non signée nommée `etherfpv.x`, ou « drone calé » annoncé sans signature | refus | oui |
 | Fichier changé après l'installation, même taille | refus de ce contenu au chargement | un octet |
 | Lien posé dans le dossier installé | déjà refusé par `O_NOFOLLOW` et la liste | oui |
-| Jeu tué, disque plein | ancienne version intacte | arrêt à chaque étape, écriture en échec |
+| Jeu tué, disque plein | ancienne version intacte | arrêt à chaque étape ; petit disque en mémoire, plein à chacun des 4 fichiers écrits |
 | Deux jeux installent ensemble | verrou, message « installation en cours » | oui |
 | Version plus ancienne posée par erreur | refus, sauf « Revenir » | oui |
 

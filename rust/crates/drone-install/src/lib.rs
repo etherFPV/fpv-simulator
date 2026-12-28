@@ -40,7 +40,7 @@ pub enum InstallError {
     Refused(String),
     /// Version du jeu demandée.
     NeedsGame(String),
-    /// Une version plus récente est installée.
+    /// Une version plus récente est ou a été installée.
     Older(String),
     /// Un autre programme installe ou retire.
     Busy,
@@ -50,7 +50,7 @@ pub enum InstallError {
 impl fmt::Display for InstallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io(p, e) => write!(f, "{} : {e}", p.display()),
+            Self::Io(p, e) => write!(f, "{} : {e}", content_id::visible(&p.to_string_lossy())),
             Self::Archive(reason) => write!(f, "archive refusée : {reason}"),
             Self::Untrusted(reason) => write!(f, "signature refusée : {reason}"),
             Self::Content(e) => e.fmt(f),
@@ -61,7 +61,7 @@ impl fmt::Display for InstallError {
                     "cette extension demande le jeu {v} ; ici, {GAME_VERSION}"
                 )
             }
-            Self::Older(v) => write!(f, "la version {v}, plus récente, est déjà installée"),
+            Self::Older(v) => write!(f, "la version {v}, plus récente, a déjà été installée"),
             Self::Busy => f.write_str("une autre installation est en cours"),
             Self::NotInstalled(id) => write!(f, "extension absente : {id}"),
         }

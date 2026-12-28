@@ -22,7 +22,7 @@ faire() {
   mkdir -p "$d/data/maps"
   cp -r "$BASE/data/maps/bando" "$d/data/maps/"
   sed "s/^seed = .*/seed = $2/" "$BASE/data/weather/calme.toml" >"$d/data/calme.toml"
-  for i in $(seq 40); do head -c 200000 /dev/urandom >"$d/data/poids-$i.bin"; done
+  for i in $(seq 40); do head -c 200000 /dev/urandom >"$d/data/poids-$i.txt"; done
   cat >"$d/extension.toml" <<FIN
 format = "drone-extension"
 schema = 1
@@ -103,3 +103,46 @@ done
 [ "$tuees" -ge 10 ] && [ "$ecriture" -ge 5 ] && [ "$nouvelles" -ge 1 ] ||
   rate "$tuees tuées, $ecriture pendant la copie, $nouvelles finies sur 30, graine $GRAINE : essai sans valeur"
 echo "Coupures : $tuees installations tuées sur 30, dont $ecriture pendant la copie ; $nouvelles nouvelles versions actives ; graine $GRAINE ; jamais de mélange"
+
+# Disque plein : petit disque en mémoire, dans un espace à part. Une page libre de plus à chaque
+# essai ; l'installation échoue donc à chaque étape, puis finit par réussir.
+petite() {
+  mkdir -p "$E/p$1/data"
+  cp "$E/v$1/data/calme.toml" "$E/p$1/data/"
+  sed '/^\[\[file\]\]/,$d' "$E/v$1/extension.toml" >"$E/p$1/extension.toml"
+  "$DRONE_HEADLESS" contenu "$E/p$1" --sceller --origine essai >/dev/null
+  signer "$E/p$1" "$E/essai.pem" >/dev/null
+  ext faire "$E/p$1" "$E/p$1.dext"
+}
+petite 1.0.0
+petite 1.1.0
+mkdir "$E/disque"
+export E BASE
+unshare -rm bash -euo pipefail -c '
+  D="$E/disque"
+  ext() { "$DRONE_HEADLESS" extension "$@" --cles "$E/cles.toml"; }
+  rate() { echo "ÉCHEC, disque plein, $1" >&2; exit 1; }
+  pleins=0 finies=0
+  for pages in $(seq 0 20); do
+    mount -t tmpfs -o size=1m essai "$D"
+    ext installer "$E/p1.0.0.dext" "$D/r" >/dev/null
+    dd if=/dev/zero of="$D/plein" bs=4k 2>/dev/null || true
+    truncate -s "-$((pages * 4096))" "$D/plein"
+    voulue=1.1.0
+    if ! dit="$(ext installer "$E/p1.1.0.dext" "$D/r" 2>&1)"; then
+      grep -q "os error 28" <<<"$dit" || rate "$pages pages : $dit"
+      pleins=$((pleins + 1)) voulue=1.0.0
+    else
+      finies=$((finies + 1))
+    fi
+    vu="$(ext lister "$BASE" "$D/r")" || rate "$pages pages : le jeu ne s ouvre plus"
+    [ "$vu" = "$(printf "etherfpv.essai\t%s\tofficielle" "$voulue")" ] || rate "$pages pages : $vu"
+    diff -r "$E/p$voulue" "$D/r/etherfpv.essai/$voulue" >/dev/null || rate "$pages pages : $voulue mélangée"
+    rm "$D/plein"
+    ext installer "$E/p1.1.0.dext" "$D/r" >/dev/null || rate "$pages pages : bloqué une fois la place rendue"
+    umount "$D"
+  done
+  # Quatre fichiers écrits, une page chacun : météo, manifeste, signature, état. Un refus pour chacun.
+  [ "$pleins" -eq 4 ] && [ "$finies" -ge 1 ] || rate "$pleins refus, $finies réussites : essai sans valeur"
+  echo "Disque plein : $pleins installations refusées, $finies finies, l ancienne version toujours intacte"
+'

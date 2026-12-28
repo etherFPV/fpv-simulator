@@ -5,13 +5,14 @@
 //! <racine>/.verrou             un seul programme écrit à la fois
 //! <racine>/.en-cours/          copie pas encore contrôlée
 //! <racine>/.retire/            à effacer
+//! <racine>/.vues/<id>          plus haute version signée déjà installée
 //! <racine>/<id>/etat.toml      version active et version de secours
 //! <racine>/<id>/<version>/     jamais modifiée ensuite
 //! ```
 //! Seul le remplacement d'`etat.toml`, d'un coup, change ce que voit le jeu.
 use crate::archive::Opened;
 use crate::library::{extensions, open_version};
-use crate::trust::{judge, numbers};
+use crate::trust::{Status, judge, numbers};
 use crate::{InstallError, Keys, io_at, open_plain};
 use content_id::check_extension;
 use drone_runtime::catalog::{ContentCatalog, read_manifest};
@@ -24,8 +25,8 @@ use std::path::Path;
 const LOCK: &str = ".verrou";
 const PENDING: &str = ".en-cours";
 const DOOMED: &str = ".retire";
+const SEEN: &str = ".vues";
 const STATE: &str = "etat.toml";
-const STATE_PART: &str = ".etat.toml.part";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,8 +43,15 @@ pub enum Outcome {
     Already,
 }
 
-pub fn install(archive: &Path, root: &Path, keys: &Keys) -> Result<Outcome, InstallError> {
-    install_at(archive, root, keys, &mut |_| {})
+/// `shown` : empreinte du manifeste montré au joueur par [`crate::inspect`]. Une archive échangée
+/// depuis est refusée.
+pub fn install(
+    archive: &Path,
+    root: &Path,
+    keys: &Keys,
+    shown: blake3::Hash,
+) -> Result<Outcome, InstallError> {
+    install_at(archive, root, keys, shown, &mut |_| {})
 }
 
 /// `reached` est appelé après chaque étape : les essais y coupent le programme.
@@ -51,19 +59,21 @@ pub(crate) fn install_at(
     archive: &Path,
     root: &Path,
     keys: &Keys,
+    shown: blake3::Hash,
     reached: &mut dyn FnMut(&str),
 ) -> Result<Outcome, InstallError> {
-    let opened = Opened::open(archive)?;
-    judge(
-        &opened.catalog,
-        &opened.manifest,
-        opened.signature.as_deref(),
-        keys,
-    )?;
+    let opened = Opened::open(archive, keys)?;
+    let status = judge(&opened.catalog, opened.signed)?;
+    if opened.hash() != shown {
+        let why = "elle a changé depuis qu'elle a été montrée";
+        return Err(InstallError::Archive(why.into()));
+    }
+    // Avant de toucher au disque : une archive piégée n'écrit rien.
+    let opened = opened.checked(keys)?;
     fs::create_dir_all(root).map_err(io_at(root))?;
     let _lock = lock(root)?;
     sweep(root)?;
-    let done = place(opened, root, keys, reached);
+    let done = place(opened, status, root, keys, reached);
     if done.is_err() {
         // La raison du refus compte plus qu'un reste, effacé au prochain passage.
         let _ = sweep(root);
@@ -73,6 +83,7 @@ pub(crate) fn install_at(
 
 fn place(
     opened: Opened,
+    status: Status,
     root: &Path,
     keys: &Keys,
     reached: &mut dyn FnMut(&str),
@@ -86,10 +97,16 @@ fn place(
     }
     // Un état illisible n'empêche pas de réparer.
     let state = read_state(&dir).unwrap_or(None);
-    if let Some(s) = &state
-        && numbers(&version) < numbers(&s.active)
+    // Signée : la plus haute version survit au retrait et à un état abîmé, pour qu'une vieille
+    // version, à la faille connue, ne revienne pas sans bruit.
+    let official = status == Status::Official;
+    let seen = root.join(SEEN).join(&id);
+    let seen_version = if official { read_seen(&seen) } else { None };
+    let highest = state.iter().map(|s| &s.active).chain(&seen_version);
+    if let Some(v) = highest.max_by_key(|v| numbers(v))
+        && numbers(&version) < numbers(v)
     {
-        return Err(InstallError::Older(s.active.clone()));
+        return Err(InstallError::Older(v.clone()));
     }
 
     let target = dir.join(&version);
@@ -137,6 +154,11 @@ fn place(
         backup,
     };
     write_state(&dir, &state)?;
+    if official {
+        // Manqué, l'état garde encore la version active.
+        let _ = fs::create_dir_all(root.join(SEEN));
+        let _ = write_at_once(&seen, &version);
+    }
     reached("active");
     // L'extension est installée : un reste ne change plus rien, et s'efface au lancement.
     let _ = prune(&dir, &state);
@@ -219,8 +241,8 @@ fn prune(dir: &Path, state: &State) -> Result<(), InstallError> {
         let path = entry.map_err(io_at(dir))?.path();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let used = name == state.active.as_str() || state.backup.as_deref() == Some(&*name);
-        if is_version(&name) && !used && is_folder(&path) {
-            fs::remove_dir_all(&path).map_err(io_at(&path))?;
+        if is_version(&name) && !used {
+            erase(&path)?;
         }
     }
     Ok(())
@@ -229,14 +251,22 @@ fn prune(dir: &Path, state: &State) -> Result<(), InstallError> {
 /// Efface la copie en cours et ce qui est retiré. Sous le verrou seulement.
 fn sweep(root: &Path) -> Result<(), InstallError> {
     for name in [PENDING, DOOMED] {
-        let path = root.join(name);
-        // Ne suit pas les liens.
-        match fs::remove_dir_all(&path) {
-            Err(e) if e.kind() != ErrorKind::NotFound => return Err(io_at(&path)(e)),
-            _ => {}
-        }
+        erase(&root.join(name))?;
     }
     Ok(())
+}
+
+/// Efface un dossier, un fichier, un lien sans le suivre, un tube. Absent : rien à faire.
+fn erase(path: &Path) -> Result<(), InstallError> {
+    let done = if is_folder(path) {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    match done {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(io_at(path)(e)),
+        _ => Ok(()),
+    }
 }
 
 /// Tenu jusqu'à la fermeture du fichier, même si le programme meurt.
@@ -266,6 +296,14 @@ fn sync(dir: &Path) -> Result<(), InstallError> {
     synced.map_err(io_at(dir))
 }
 
+/// Illisible : comme absente, l'état garde encore la version active.
+fn read_seen(path: &Path) -> Option<String> {
+    let mut text = String::new();
+    let file = open_plain(path).ok()?;
+    file.take(64).read_to_string(&mut text).ok()?;
+    is_version(&text).then_some(text)
+}
+
 /// `None` : aucune version n'a fini de s'installer.
 pub fn read_state(dir: &Path) -> Result<Option<State>, InstallError> {
     let path = dir.join(STATE);
@@ -286,11 +324,23 @@ pub fn read_state(dir: &Path) -> Result<Option<State>, InstallError> {
 }
 
 fn write_state(dir: &Path, state: &State) -> Result<(), InstallError> {
-    let part = dir.join(STATE_PART);
     let text = toml::to_string(state).map_err(|e| InstallError::Refused(e.to_string()))?;
-    let written = File::create(&part)
+    write_at_once(&dir.join(STATE), &text)
+}
+
+/// L'ancien texte ou le nouveau, jamais un mélange.
+fn write_at_once(path: &Path, text: &str) -> Result<(), InstallError> {
+    let dir = path.parent().unwrap_or(path);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let part = dir.join(format!(".{name}.part"));
+    // Reste d'une coupure, ou lien : jamais suivi.
+    erase(&part)?;
+    let written = File::create_new(&part)
         .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()));
     written.map_err(io_at(&part))?;
-    rename(&part, &dir.join(STATE))?;
+    if is_folder(path) {
+        erase(path)?;
+    }
+    rename(&part, path)?;
     sync(dir)
 }
