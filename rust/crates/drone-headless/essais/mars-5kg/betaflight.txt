@@ -1,0 +1,41 @@
+# Réglages Betaflight de départ : drone martien de 5 kg, Betaflight 2026.12.2 SITL.
+# Gains supposés, JAMAIS ESSAYÉS : l'essai avec le vrai Betaflight (tâche 5 du plan) les règle.
+
+# Requis par la simulation (voir drone-bf-link, required.rs)
+set msp_2_uart = UART2
+set motor_pwm_protocol = PWM
+set pid_process_denom = 1
+set min_command = 1000
+set max_aux_channels = 14
+set mag_calibration = 1,1,1
+set mag_declination = 20
+set yaw_motors_reversed = OFF
+mixer QUADX
+feature RX_UDP
+
+# Capteurs simulés parfaits : accéléromètre déjà étalonné, GPS inutile pour armer
+set acc_calibration = 0,0,0,1
+feature -GPS
+
+# AUX1 haut : armer. AUX2 haut : mode Angle, sinon Acro.
+aux 0 0 0 1700 2100 0 0
+aux 1 1 1 1700 2100 0 0
+
+# [Supposé] Ce drone tourne environ cent fois moins vite qu'un 5 pouces pour la même commande : gains
+# de rotation plus forts, rappel à plat plus doux, inclinaison limitée.
+set simplified_pids_mode = OFF
+set p_roll = 100
+set i_roll = 30
+set d_roll = 60
+set d_max_roll = 60
+set f_roll = 0
+set p_pitch = 100
+set i_pitch = 30
+set d_pitch = 60
+set d_max_pitch = 60
+set f_pitch = 0
+set p_yaw = 100
+set i_yaw = 30
+set f_yaw = 0
+set angle_p_gain = 20
+set angle_limit = 25

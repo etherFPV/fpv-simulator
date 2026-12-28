@@ -23,6 +23,7 @@ pub const GLASS: u32 = 13;
 /// Le jeu allume une lumière sous chaque objet de ce matériau.
 pub const LAMP: u32 = 14;
 pub const BRICK: u32 = 15;
+pub const WOOD: u32 = 16;
 /// Rebond, puis frottement. Valeurs supposées.
 /// Les [`ALWAYS`] premières lignes sont dans toutes les cartes, les suivantes seulement jusqu'à la
 /// dernière dont la carte se sert : ajouter une ligne à la fin ne change aucune carte existante.

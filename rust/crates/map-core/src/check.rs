@@ -302,6 +302,13 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
             })?;
             building_inside(content, size, &at("xy_m"))
         }
+        LayerContent::Forest(p) => {
+            bounded("density_per_ha", p.density_per_ha)?;
+            bounded("corridor_m", p.corridor_m)?;
+            bounded("trunk_radius_m", p.trunk_radius_m)?;
+            bounded("clear_trunk_m", p.clear_trunk_m)?;
+            bounded("fallen_trunks", p.fallen_trunks.into())
+        }
         LayerContent::Cable(p) => {
             ensure((2..=100).contains(&p.points.len()), &at("points"), || {
                 "doit contenir 2 à 100 ancrages".into()

@@ -66,8 +66,11 @@ pub enum ScenarioError {
 impl fmt::Display for ScenarioError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Syntax(why) => write!(f, "Météo illisible : {why}"),
-            Self::Schema(n) => write!(f, "Météo écrite pour une autre version du jeu (schéma {n})"),
+            Self::Syntax(why) => write!(f, "Fichier illisible : {why}"),
+            Self::Schema(n) => write!(
+                f,
+                "Fichier écrit pour une autre version du jeu (schéma {n})"
+            ),
             Self::Later(field) => write!(f, "{field} : pas encore possible dans cette version"),
             Self::Id(why) => write!(f, "id : {why}"),
             Self::Range(field) => write!(f, "{field} : valeur hors limites"),
@@ -216,7 +219,7 @@ pub fn wind_vector(speed_mps: f64, from_deg: f64) -> DVec3 {
     -speed_mps * DVec3::new(sin, cos, 0.0)
 }
 
-fn within(
+pub(crate) fn within(
     name: &'static str,
     value: f64,
     range: impl RangeBounds<f64>,
