@@ -163,7 +163,9 @@ void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	{
 		Write(TEXT("Non classé : ") + Sim.GetUnrankedText(Game.unranked), 0.5f, 0.955f, FColor::Yellow, 0.7f);
 	}
-	if (DroneSim::OsdShows(EDroneOsdItem::Gate, Osd))
+	// Course finie : le cadre passerait sur le classement.
+	const DsRace* Race = Sim.GetRace();
+	if (DroneSim::OsdShows(EDroneOsdItem::Gate, Osd) && !(Race && Race->phase == DS_RACE_OVER))
 	{
 		DrawNextGate(Game, bEnglish);
 	}

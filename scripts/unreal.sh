@@ -22,7 +22,7 @@
 #         scripts/unreal.sh essai-arrivee            le drone d'essai finit une course contre l'ordinateur : place et temps affichés
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh essai-rendu              la même mesure sur le bando du jeu, écran virtuel ; pour mesurer-adversaires.py
-#         scripts/unreal.sh essai-fantome            image et coût du fantôme, à 5, 20 et 60 m, aux couleurs des deux thèmes
+#         scripts/unreal.sh essai-fantome            image et coût du fantôme, à 5, 20 et 60 m, aux couleurs des deux thèmes ; « sans adversaires » : coût des trois adversaires
 #         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
