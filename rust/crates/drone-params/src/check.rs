@@ -59,8 +59,9 @@ fn increasing(field: &str, v: &[f64]) -> Check {
 }
 
 fn inertia(field: &str, m: [[f64; 3]; 3]) -> Check {
+    // Assez pour un drone de quelques kilos à très longs bras, comme celui de Mars : 2 kg·m².
     for v in m.iter().flatten() {
-        within(field, *v, -1.0, 1.0)?;
+        within(field, *v, -10.0, 10.0)?;
     }
     if m[0][1] != m[1][0] || m[0][2] != m[2][0] || m[1][2] != m[2][1] {
         return Err(bad(field, "tenseur non symétrique"));
