@@ -379,26 +379,78 @@ fn pause_and_respawn_switches_command_the_game_and_never_the_drone() {
     raw.set_axis(6, 2047);
     let mut mapper = Mapper::new(cal);
     let quiet = mapper.channels(&raw);
+    mapper.count_presses(&raw, 0.0);
+    mapper.count_presses(&raw, 1.0);
     assert_eq!(mapper.presses(), [0, 0], "déjà haut au départ");
     raw.set_axis(6, 0);
-    mapper.channels(&raw);
+    mapper.count_presses(&raw, 2.0);
     raw.set_axis(6, 2047);
     raw.set_button(0x131, true);
-    for _ in 0..3 {
+    for i in 0..3 {
         assert_eq!(mapper.channels(&raw), quiet);
+        mapper.count_presses(&raw, 3.0 + f64::from(i));
     }
     assert_eq!(mapper.presses(), [1, 1]);
     // Un rebranchement, interrupteur haut, n'est pas un appui.
     raw.set_axis(6, 0);
-    mapper.channels(&raw);
+    mapper.count_presses(&raw, 7.0);
     raw.set_axis(6, 2047);
     mapper.device_lost();
-    mapper.channels(&raw);
+    mapper.count_presses(&raw, 8.0);
+    mapper.count_presses(&raw, 9.0);
     assert_eq!(mapper.presses(), [1, 1]);
 
     raw.set_axis(0, 2047);
     assert_eq!(mapper.channels(&raw), NEUTRAL);
     assert_eq!(mapper.pilot().unwrap()[0], 2000);
+}
+
+/// Un contact qui rebondit ou un curseur qui tremble au seuil ferait perdre un tour.
+#[test]
+fn a_bouncing_switch_or_a_trembling_slider_counts_once() {
+    let mut cal = default_calibration(&radio()).unwrap();
+    let slider = Switch::Axis {
+        axis: 6,
+        off: 0,
+        on: 2000,
+    };
+    (cal.pause, cal.respawn) = (Some(slider), Some(Switch::Button { button: 0x131 }));
+    let (_, raw) = tx();
+    let count = |button: &[(f64, bool)], axis: &[(f64, i32)]| {
+        let (mut mapper, mut raw) = (Mapper::new(cal.clone()), raw);
+        mapper.count_presses(&raw, 0.0);
+        for &(t, on) in button {
+            raw.set_button(0x131, on);
+            mapper.count_presses(&raw, t);
+        }
+        for &(t, value) in axis {
+            raw.set_axis(6, value);
+            mapper.count_presses(&raw, t);
+        }
+        mapper.presses()
+    };
+    let bounces = [
+        (1.000, true),
+        (1.002, false),
+        (1.004, true),
+        // Tenu longtemps, puis relâché.
+        (2.000, false),
+        (2.003, true),
+        (2.005, false),
+        (2.012, true),
+        (2.014, false),
+    ];
+    assert_eq!(count(&bounces, &[])[1], 1, "rebonds");
+    let quick = [(1.0, true), (1.03, false), (1.1, true), (1.13, false)];
+    assert_eq!(count(&quick, &[])[1], 2, "deux appuis rapides");
+    // Autour des trois quarts de la course, une seconde entre deux passages.
+    let tremble: Vec<_> = (1..20)
+        .map(|i| (f64::from(i), 1500 + 40 * (i % 2 * 2 - 1)))
+        .collect();
+    assert_eq!(count(&[], &tremble)[0], 1, "curseur qui tremble");
+    // Trois positions : le milieu relâche.
+    let middle = [(1.0, 2000), (2.0, 1000), (3.0, 2000)];
+    assert_eq!(count(&[], &middle)[0], 2, "retour au milieu");
 }
 
 /// Rebranchée pendant la pause, la radio peut avoir n'importe quelle position.
