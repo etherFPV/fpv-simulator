@@ -143,7 +143,7 @@ pub const DS_MODE_VERSUS: u32 = 2;
 
 /// Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
 /// `DS_RACE_*` ci-dessous ; `text` : à montrer.
-pub const DS_EVENT_RACE: u32 = 17;
+pub const DS_EVENT_RACE: u32 = 18;
 pub const DS_RACE_SIGNAL: u64 = 0;
 /// Le joueur est remis au départ, et le décompte refait.
 pub const DS_RACE_FALSE_START: u64 = 1;

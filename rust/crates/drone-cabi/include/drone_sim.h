@@ -302,7 +302,7 @@
  Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
  `DS_RACE_*` ci-dessous ; `text` : à montrer.
  */
-#define DS_EVENT_RACE 17
+#define DS_EVENT_RACE 18
 
 #define DS_RACE_SIGNAL 0
 
