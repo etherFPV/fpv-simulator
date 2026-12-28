@@ -24,13 +24,15 @@ pub const GLASS: u32 = 13;
 pub const LAMP: u32 = 14;
 pub const BRICK: u32 = 15;
 pub const WOOD: u32 = 16;
+/// Solide pour le drone ; la lumière et le regard passent.
+pub const NET: u32 = 20;
 /// Rebond, puis frottement. Valeurs supposées.
 /// Les [`ALWAYS`] premières lignes sont dans toutes les cartes, les suivantes seulement jusqu'à la
 /// dernière dont la carte se sert : ajouter une ligne à la fin ne change aucune carte existante.
-/// Dans l'ordre, après la lampe : brique, bois, roche, sable, glace très froide de Titan.
+/// Dans l'ordre, après la lampe : brique, bois, roche, sable, glace très froide de Titan, filet tendu.
 /// Le rang 13 est le verre, pas encore posé : ajouté en même temps pour ne changer les
 /// octets des cartes qu'une fois.
-pub const MATERIALS: [(f64, f64); 20] = [
+pub const MATERIALS: [(f64, f64); 21] = [
     (0.2, 0.7),
     (0.3, 0.5),
     (0.2, 0.7),
@@ -51,6 +53,7 @@ pub const MATERIALS: [(f64, f64); 20] = [
     (0.2, 0.7),
     (0.05, 0.6),
     (0.2, 0.4),
+    (0.1, 0.8),
 ];
 pub const ALWAYS: usize = 15;
 

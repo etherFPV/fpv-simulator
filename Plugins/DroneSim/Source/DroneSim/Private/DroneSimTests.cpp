@@ -515,6 +515,45 @@ bool FDroneSimWoodTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimNetTest, "DroneSim.Filet",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** L'arène du duel : le jour traverse son filet, à 15 m, et lui seul. */
+bool FDroneSimNetTest::RunTest(const FString&)
+{
+	if (!FPackageName::DoesPackageExist(TEXT("/Game/Decor/MI_Filet")))
+	{
+		AddError(TEXT("décors absents : lancer scripts/decors.sh"));
+		return false;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+	Map->Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("maps/tests/arene-duel.dsmap")), nullptr);
+	if (TestTrue(TEXT("carte lue ") + Map->GetError(), Map->GetView() != nullptr))
+	{
+		int32 Nets = 0;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+		for (const UInstancedStaticMeshComponent* Part : Parts)
+		{
+			if (!Part->GetName().StartsWith(TEXT("Forme")))
+			{
+				continue;
+			}
+			const bool bClear = Part->GetMaterial(0)->GetBlendMode() == BLEND_Translucent;
+			TestEqual(Part->GetName() + TEXT(" : une ombre, sauf sous le filet"), Part->CastShadow != 0, !bClear);
+			Nets += bClear;
+			FTransform Place;
+			if (bClear && TestTrue(TEXT("filet posé"), Part->GetInstanceTransform(0, Place, true)))
+			{
+				TestEqual(TEXT("hauteur du filet"), Place.GetLocation().Z, 1500.0, 1.0);
+			}
+		}
+		TestEqual(TEXT("un seul filet"), Nets, 1);
+	}
+	World->DestroyWorld(false);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimSoundTest, "DroneSim.Son",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
