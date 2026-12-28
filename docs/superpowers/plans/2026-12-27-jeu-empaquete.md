@@ -117,8 +117,8 @@ Fichiers : `DroneSimLibrary.h`, `DroneSimModule.cpp`, `DroneSimSubsystem.cpp`, `
 
 ## Tâche 7 : ce que Unreal emporte
 Fichiers : `DroneSim.Build.cs`, `DroneUi.Build.cs`, `DroneSimul.uproject`.
-- [ ] `RuntimeDependencies`, pour une cible `Game` seulement : bibliothèque, Betaflight et `extensions/` en fichiers simples (`NonUFS`) ; polices, `OFL.txt` et textes dans le `.pak` (`UFS`).
-- [ ] `ModelContextProtocol` et `AllToolsets` réservés à l'éditeur. `scripts/editor.sh` les charge toujours. Si le jeu les prend quand même : `DisablePlugins` dans `DroneSimul.Target.cs`.
+- [x] (écrit dans `Source/DroneSimul/DroneSimul.Build.cs`, sans toucher `Plugins/` ; à confirmer par le premier empaquetage) `RuntimeDependencies`, pour une cible `Game` seulement : bibliothèque, Betaflight et `extensions/` en fichiers simples (`NonUFS`) ; polices, `OFL.txt` et textes dans le `.pak` (`UFS`).
+- [x] (fait, avec `AndroidFileServer`, qui écrit un jeton dans les réglages ; à confirmer par le premier empaquetage) `ModelContextProtocol` et `AllToolsets` réservés à l'éditeur. `scripts/editor.sh` les charge toujours. Si le jeu les prend quand même : `DisablePlugins` dans `DroneSimul.Target.cs`.
 
 # Lots B2 et C : le vrai paquet
 ## Tâche 8 : `scripts/empaqueter.sh`
@@ -151,11 +151,11 @@ Betaflight reste un **programme séparé**, lancé par le jeu et joint par le r�
 
 ## Tâche 10 : rien de privé dans le paquet
 Fichier : `scripts/controler-paquet.sh <dossier>`, lancé à la fin de `empaqueter.sh` ; un échec renomme le paquet en `REFUSE-…`.
-- [ ] Un `.pak` compressé cache son texte : extraire d'abord (`UnrealPak -Extract`), et contrôler aussi le dossier préparé avant compression pour les `.ucas`. Chercher en ASCII **et** en UTF-16, avec `strings -a` et `strings -a -el`.
-- [ ] Refus : `/home/`, `/Users/`, chemin du dépôt, `/nix/store/` ; nom du compte, de la machine, nom et adresse de `git config` ; `SecurityToken`, `Bearer`, clés privées ; les valeurs des clés `*Token*`, `*Password*`, `*Secret*` du `Config/` local, comparées en mémoire et **jamais affichées**.
-- [ ] Refus de fichiers : `Crypto.json`, `DefaultCrypto.ini`, `*.debug`, `*.sym`, `*.pdb`, `Saved/`, `Developers/`, `Collections/`, `theory-local`, `catalog-local`, `ModelContextProtocol*`, `*Toolset*`. Liste attendue du premier niveau, tout le reste est refusé.
-- [ ] Une exception est écrite avec le fichier, le texte et la raison ; jamais un motif général.
-- [ ] Essai `fuites` : faux paquet propre, accepté ; puis un cas par règle, dont un faux jeton dans un `.ini` **à l'intérieur** d'un `.pak` et un chemin en UTF-16 : chacun refusé. Le message donne le fichier et la règle, pas la valeur.
+- [x] Un `.pak` compressé cache son texte : extraire d'abord (`UnrealPak -Extract`), et contrôler aussi le dossier préparé avant compression pour les `.ucas`. Chercher en ASCII **et** en UTF-16, avec `strings -a` et `strings -a -el`.
+- [x] Refus : `/home/`, `/Users/`, chemin du dépôt, `/nix/store/` ; nom du compte, de la machine, adresse de `git config` (le nom est celui, public, de l'organisation) ; `SecurityToken`, `Bearer`, clés privées ; les valeurs des clés `*Token*`, `*Password*`, `*Secret*` du `Config/` local, comparées en mémoire et **jamais affichées**.
+- [x] Refus de fichiers : `Crypto.json`, `DefaultCrypto.ini`, `*.debug`, `*.sym`, `*.pdb`, `Saved/`, `Developers/`, `Collections/`, `theory-local`, `catalog-local`, `ModelContextProtocol*`, `*Toolset*`. Liste attendue du premier niveau, tout le reste est refusé.
+- [x] Une exception est écrite avec le fichier, le texte et la raison ; jamais un motif général.
+- [x] Essai `fuites` (`scripts/controler-paquet.sh essai`, 37 cas, 30 s) : faux paquet propre, accepté ; puis un cas par règle, dont un faux jeton dans un `.ini` **à l'intérieur** d'un `.pak` et un chemin en UTF-16 : chacun refusé. Le message donne le fichier et la règle, pas la valeur.
 - [ ] Au lancement : `ss -ltnup` dans le réseau isolé ne montre que les ports de Betaflight.
 
 ## Tâche 11 : le jeu empaqueté vole et finit un parcours
