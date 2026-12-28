@@ -157,6 +157,6 @@
 	"reglages.abime": "Réglages illisibles, mis de côté : interface.toml",
 	"reglages.bloque": "Réglages illisibles : rien ne sera enregistré",
 
-	"commun.vide": "aucun",
+	"commun.vide": "indisponible",
 	"commun.demo": "Démonstration"
 }

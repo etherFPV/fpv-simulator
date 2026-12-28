@@ -157,6 +157,6 @@
 	"reglages.abime": "Unreadable settings, set aside: interface.toml",
 	"reglages.bloque": "Unreadable settings: nothing will be saved",
 
-	"commun.vide": "none",
+	"commun.vide": "unavailable",
 	"commun.demo": "Demo"
 }
