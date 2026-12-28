@@ -8,7 +8,8 @@ code = "\n".join(f.read_text() for f in sorted(racine.glob("Plugins/*/Source/**/
 # Table `Looks` de DroneGeneratedMap.cpp : nom, couleur, puis `true` pour un modèle.
 aspects = re.findall(r'\{ TEXT\("(\w+)"\), FLinearColor\([^)]*\)(, true)?', code)
 noms = {("SM_" if modele else "MI_") + nom for nom, modele in aspects}
-for chemin in set(re.findall(r'"/Game/Decor/([^"]*)"', code)) - {"SM_%s", "MI_%s"}:
+noms |= {"Manga/MI_" + nom for nom, modele in aspects if not modele}
+for chemin in set(re.findall(r'"/Game/Decor/([^"]*)"', code)) - {"SM_%s", "MI_%s", "Manga/MI_%s"}:
     if not re.fullmatch(r"[\w/]+(\.\w+)?", chemin):
         sys.exit(f"nom de décor non reconnu dans le code : {chemin}")
     noms.add(chemin.split(".")[0])

@@ -1,6 +1,8 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneUiSimBackend.h"
 
+#include "DroneSimControls.h"
+#include "DroneSimTuner.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiStyle.h"
 #include "Engine/Engine.h"
@@ -45,6 +47,7 @@ void FDroneUiSimBackend::ReadContents()
 			FDroneUiMap& Map = SimMaps.AddDefaulted_GetRef();
 			Fill(Map);
 			Map.bValidated = One.bValidated;
+			Map.Looks = One.Looks;
 		}
 		else if (One.Kind == TEXT("drone"))
 		{
@@ -60,6 +63,7 @@ void FDroneUiSimBackend::ReadContents()
 			Weather.Gust = One.Gust;
 			Weather.Visibility = One.Visibility;
 			Weather.Density = One.Density;
+			Weather.bOwnSky = One.bOwnSky;
 		}
 		else if (One.Kind == TEXT("mode") && One.Id == TimeTrialId)
 		{
@@ -88,12 +92,23 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, { TEXT("refus.betaflight.absent"), {} } };
 	}
-	if (Choice.Mode == EDroneUiMode::Free)
+	const bool bFree = Choice.Mode == EDroneUiMode::Free;
+	const FDroneUiWeather* Weather = SimWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
+	const bool bWindy = Weather && !Weather->IsCalm();
+	if (bFree && !bWindy)
 	{
 		return { EKind::Free };
 	}
 	// Nul tant que la carte et les records se lisent : le menu redemande à chaque image.
 	const FDroneRecords* Found = Sim.ReadRecords(ForSim(Choice));
+	using EWalls = FDroneUiVerdict::EWalls;
+	const EWalls Walls = !bWindy ? EWalls::Hidden : !Found ? EWalls::Reading : Found->bWallWind ? EWalls::Felt : Found->Error.IsEmpty() ? EWalls::Open : EWalls::Hidden;
+	if (bFree)
+	{
+		FDroneUiVerdict Out{ EKind::Free };
+		Out.Walls = Walls;
+		return Out;
+	}
 	if (Found && !Found->bHasCourse)
 	{
 		return { EKind::Refused, { TEXT("refus.parcours"), {} } };
@@ -109,11 +124,13 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		Out = { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
 	}
+	Out.Walls = Walls;
 	using ERecords = FDroneUiVerdict::ERecords;
 	Out.Records = !Found ? ERecords::Reading : Found->Error.IsEmpty() ? ERecords::Read : ERecords::Failed;
 	if (Found)
 	{
 		Out.Problem = Found->Error;
+		Out.bOtherMap = Found->bOtherMap;
 		for (const FDroneRecord& One : Found->Best)
 		{
 			Out.Best.Add({ double(One.Ns / 1000000) / 1000, One.bAssisted, One.bGamepad });
@@ -122,14 +139,16 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	return Out;
 }
 
-void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs)
+void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
 {
-	Sim.Fly(ForSim(Prefs.Choice), Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight).Active : TOptional<FColor>());
+	Sim.SetOptions(ForFlight(Prefs));
+	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>(), Look, Prefs.bManga });
 }
 
 void FDroneUiSimBackend::EndFlight()
 {
 	Owner = EOwner::Menu;
+	bStarting = false;
 	Sim.Leave();
 }
 
@@ -143,14 +162,16 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 {
 	using EKind = FDroneUiFlightEvent::EKind;
 	auto Loading = [](const TCHAR* Key) { return FDroneUiFlightEvent{ EKind::Loading, -1, { Key, {} } }; };
-	switch (Sim.Advance())
+	const EDroneFlightStep Step = Sim.Advance();
+	bStarting = Step == EDroneFlightStep::Starting;
+	switch (Step)
 	{
 	case EDroneFlightStep::Reading:
 		return Loading(TEXT("chargement.carte"));
 	case EDroneFlightStep::Building:
 		return Loading(TEXT("chargement.decor"));
 	case EDroneFlightStep::Starting:
-		return Loading(TEXT("chargement.betaflight"));
+		return Loading(Sim.IsWindPending() ? TEXT("chargement.vent") : TEXT("chargement.betaflight"));
 	case EDroneFlightStep::Flying:
 	{
 		if (Owner == EOwner::Menu)
@@ -182,6 +203,8 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 
 void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 {
+	// Rien à voir derrière les menus, sauf le vol en pause.
+	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu && !bStarting;
 	APlayerController* Player = FirstPlayer();
 	if (!Player || (Given == Owner && GivenTo == Player))
 	{
@@ -200,6 +223,4 @@ void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 		Player->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Ui));
 	}
 	Player->bShowMouseCursor = Owner != EOwner::Flight;
-	// Rien à voir derrière les menus, sauf le vol en pause.
-	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu;
 }

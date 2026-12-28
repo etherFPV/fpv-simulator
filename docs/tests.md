@@ -27,13 +27,13 @@ Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'es
 
 `scripts/essai-extensions.sh` (environ 20 s, dans `nix-shell`) signe une extension avec une clé jetable, essaie les refus de signature, tue 30 installations au hasard, puis installe sur un disque plein. Non essayé : que `fsync` protège d'une panne de courant. À lancer quand `drone-install` ou la signature changent.
 
-`scripts/niveaux.sh` (environ 4 min) fait voler 20 fois chaque niveau d'adversaire sur `anneau-10` et `bando` : au moins 18 arrivées, temps médians dans l'ordre. À lancer quand le pilote, les niveaux ou un tracé changent.
+`scripts/niveaux.sh` (environ 4 min) fait voler 20 fois chaque niveau d'adversaire sur `anneau-10` et `bando` : au moins 18 arrivées, temps médians dans l'ordre. `METEO=rafales TOURS=3` fixe la météo et le nombre de tours : les rafales permises à chaque niveau (`drone-pilot/src/level.rs`) en viennent. À lancer quand le pilote, les niveaux ou un tracé changent.
 
 `scripts/essai-paquet.sh JEU` essaie un jeu empaqueté comme chez un joueur : menus, vol, jeu tué net et textes de panne à la manette virtuelle en Shipping, vols automatiques en Development. Les images `refus.png` et `avant-vol.png` se relisent à l'œil. La partie `rendu` mesure les images par seconde, à demander, machine calme. Il exige `/dev/uinput`. À lancer avant une version ; il n'entre pas dans `verifier.sh`.
 
 ## Mesures de temps
 
-Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`), celui de la météo, le contrôle des plus grandes cartes (`cout-cartes`) et la cadence avec Betaflight (60 s). Le temps processeur dépend lui aussi de la charge : cœurs et mémoire sont partagés. Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.
+Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`), celui de la météo, le contrôle des plus grandes cartes (`cout-cartes`) et la cadence avec Betaflight (60 s, puis 20 s dans un réseau isolé). Le temps processeur dépend lui aussi de la charge : cœurs et mémoire sont partagés. Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.
 
 Un vol qui ne rate que la règle des silences (20 ms) pendant que d'autres programmes prennent plus de 2 cœurs ne prouve rien : le contrôle refait alors tous les vols seuls, et ce second essai décide. Machine calme ou autre faute : c'est un échec.
 
@@ -48,5 +48,7 @@ Unreal a le sien (`unreal.verrou`) : `scripts/unreal.sh` compile ou essaie pour 
 Le script affiche la durée de chaque étape et la compare au budget, puis garde un historique local dans `travail/mesures.csv`, échecs et mesures impossibles compris. Un dépassement avertit sans bloquer. S'il se répète trois fois : accélérer, déplacer au niveau complet ou supprimer le test le plus lent, avant d'en ajouter d'autres.
 
 `scripts/productivite.sh` réunit les historiques de toutes les copies de travail et signale les étapes qui ralentissent. À lancer en fin d'étape du projet.
+
+Quand l'étape `tests` échoue, le nom de chaque essai raté est noté dans `travail/echecs.csv`, avec la date, le commit et la charge. `scripts/productivite.sh` montre ceux qui reviennent : défaut réel ou essai fragile, il se corrige. `scripts/essai-verifier.sh` essaie ces deux scripts, avec un faux `cargo` ; à lancer quand ils changent.
 
 Une seule relecture complète par étape du projet, pas à chaque commit.

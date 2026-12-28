@@ -4,11 +4,15 @@ use crate::session::Failure;
 use crate::types::*;
 use content_id::ContentId;
 use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
+use drone_params::DroneParams;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
+use drone_runtime::{Lesson, Play};
+use map_format::Package;
 use std::ffi::{CString, c_char};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::null;
+use std::sync::Arc;
 use weather::Scenario;
 
 /// Extension visée par un identifiant sans « / ».
@@ -305,6 +309,24 @@ impl DsCatalog {
         catalog.weather(&id).map_err(failed)
     }
 
+    /// Mode de jeu ou leçon.
+    pub fn play(&self, id: &[u8]) -> Result<Play, Failure> {
+        let (catalog, id) = self.find(id)?;
+        match catalog.lesson(&id) {
+            Ok(l) => Ok(Play::Lesson(Arc::new(l))),
+            Err(CatalogError::NotFound { .. }) => {
+                let mode = catalog.mode(&id).map_err(failed)?;
+                Ok(Play::Mode(Arc::new(mode)))
+            }
+            Err(e) => Err(failed(e)),
+        }
+    }
+
+    pub fn lesson(&self, id: &[u8]) -> Result<Lesson, Failure> {
+        let (catalog, id) = self.find(id)?;
+        catalog.lesson(&id).map_err(failed)
+    }
+
     pub fn mode(&self, id: &[u8]) -> Result<drone_runtime::Mode, Failure> {
         let (catalog, id) = self.find(id)?;
         catalog.mode(&id).map_err(failed)
@@ -312,19 +334,39 @@ impl DsCatalog {
 
     /// Empreinte du décor et du parcours. Relit toute la carte.
     pub fn map_hash(&self, id: &[u8]) -> Result<[u8; 32], Failure> {
+        Ok(self.package(id)?.map_hash)
+    }
+
+    /// Relit toute la carte.
+    pub fn package(&self, id: &[u8]) -> Result<Package, Failure> {
         let (catalog, id) = self.find(id)?;
-        let package = catalog.map(&id).map_err(failed)?;
-        Ok(package.map_hash)
+        catalog.map(&id).map_err(failed)
+    }
+
+    /// L'ordinateur sait voler cette carte avec ce drone. Relit toute la carte.
+    pub fn has_trace(&self, id: &[u8], drone: &DroneParams) -> Result<(), Failure> {
+        let (catalog, id) = self.find(id)?;
+        catalog.trace(&id, drone).map(drop).map_err(failed)
     }
 
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {
-        let (catalog, id) = self.find(id)?;
-        DsPackage::new(catalog.map(&id).map_err(failed)?)
+        DsPackage::new(self.package(id)?)
     }
 }
 
 pub fn failed(e: impl ToString) -> Failure {
     Failure::Failed(e.to_string())
+}
+
+/// Un adversaire ouvre seulement l'extension de base : le reste, il ne le trouverait pas.
+pub fn known_to_rivals(id: &[u8]) -> Result<(), Failure> {
+    let id = resolve(id)?;
+    if id.extension() == BASE {
+        return Ok(());
+    }
+    Err(failed(format!(
+        "Course impossible : les adversaires ne connaissent que les contenus du jeu, pas {id}"
+    )))
 }
 
 pub fn resolve(id: &[u8]) -> Result<ContentId, Failure> {

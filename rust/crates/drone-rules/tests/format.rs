@@ -93,6 +93,27 @@ fn the_hash_follows_the_rules_only() {
     }
 }
 
+#[test]
+fn a_race_against_others_is_never_ranked() {
+    const VERSUS: &str =
+        include_str!("../../../../extensions/etherfpv.base/data/modes/course-ordinateur.toml");
+    let mode = read(VERSUS).unwrap();
+    assert!(mode.kind == Kind::Versus && mode.laps == 3 && !mode.ranked);
+    assert_eq!(Mode::from_toml(&mode.to_toml(), "autre").unwrap(), mode);
+    assert!(mode.accepts(0).is_err() && mode.accepts(1).is_err() && mode.accepts(2).is_ok());
+    for (from, to) in [
+        ("ranked = false", "ranked = true"),
+        ("laps = 3", "laps = 0"),
+        ("laps = 3", "laps = 21"),
+        ("laps = 3", "laps = 3\nrecords = []"),
+        ("laps = 3", "laps = 3\nghost = \"best_lap\""),
+        ("[course]\nlaps = 3", ""),
+    ] {
+        assert!(VERSUS.contains(from), "{from}");
+        assert!(read(&VERSUS.replace(from, to)).is_err(), "{to}");
+    }
+}
+
 /// Tout ce que le format permet.
 fn full() -> String {
     let steps = [
@@ -208,6 +229,9 @@ fn wrong_lessons_are_refused() {
         ("last = 5\n\n", "last = 21\n\n", false),
         ("count = 2", "count = 6", false),
         ("count = 2", "count = 0", false),
+        ("count = 2", "count = 2\nstep = 0", false),
+        // Deux étapes seulement.
+        ("count = 2", "count = 2\nstep = 3", false),
         ("id = \"loin\"", "id = \"bulle\"", false),
         ("id = \"loin\"", "id = \"Loin !\"", false),
         ("\"sphere\"", "\"cube\"", false),
@@ -249,6 +273,13 @@ fn wrong_lessons_are_refused() {
         assert!(good.contains(from), "{from}");
         refuse(&good.replacen(from, to, 1), to, newer);
     }
+    // 255 octets tiennent entiers dans l'API C, 256 non.
+    let accents = |n: usize| {
+        good.replacen("Essai.", &"é".repeat(n), 1)
+            .replacen("Test.", "x", 1)
+    };
+    assert!(lesson(&accents(127)).is_ok());
+    refuse(&accents(128), "256 octets", false);
     refuse("", "vide", false);
     refuse(&lesson_text(""), "sans étape", false);
     let zone = |k: usize| {
@@ -332,6 +363,7 @@ fn wrong_lessons_are_refused() {
     }
     let heavy = format!("{good}#{}", "x".repeat(65 << 10));
     assert_eq!(lesson(&heavy), Err(ModeError::TooBig));
+    lesson(&good.replace("count = 2", "count = 2\nstep = 2")).unwrap();
     assert!(wrong >= 100, "{wrong} leçons fausses");
 }
 
@@ -350,6 +382,7 @@ fn the_lesson_hash_ignores_the_texts() {
         ("for_s = 10.0", "for_s = 9.0", false),
         ("needed = 3", "needed = 2", false),
         ("count = 2", "count = 3", false),
+        ("count = 2", "count = 2\nstep = 1", false),
         ("\"acro\"", "\"angle\"", false),
         ("time_limit_s = 60.0", "time_limit_s = 61.0", false),
     ] {

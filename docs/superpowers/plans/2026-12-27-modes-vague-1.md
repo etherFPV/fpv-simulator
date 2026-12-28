@@ -370,15 +370,18 @@ Fichiers : `extensions/etherfpv.base/data/{drones/ecole-5p, maps/terrain-ecole, 
 | 1, Angle | monter à 1,5 m ; roulis, tangage et lacet au-delà de 0,3 dans chaque sens ; posé | `touchdown_speed_mps` min 1 | « Descends plus doucement » |
 | 2, Angle | entrer dans la bulle de 1 m ; y rester 10 s | temps de 90 s | gaz : plus de 2 inversions/s pendant 3 s |
 | 3, Angle | monter à 2 m ; arrêt (< 0,5 m/s, 2 s) à 2 m du point placé à 20 m | zone « trop loin » | « Redresse plus tôt », si « trop loin » |
-| 4, Acro | 3 m de haut pendant 1 s ; 100 m parcourus | hauteur sous 2 m ou au-dessus de 4 m | « Ajoute un peu de gaz en t'inclinant », si sous 2 m |
-| 5, Acro | 5 portiques | marge sous 0,2 m, ou portique manqué | « Vise au-delà du portique » ; « Trop bas », 3 fois sur 5 |
+| 4, Acro | 3 m de haut pendant 1 s ; arriver à 50 m, puis à 100 m devant | plus de 1,5 m d'écart avec 3 m, puis plus de 1 m | trop bas : « Ajoute un peu de gaz en t'inclinant » ; trop haut : « Baisse un peu les gaz » |
+| 5, Acro | 5 portiques | marge sous 0,2 m, ou portique manqué | « Trop bas » ou « Trop haut », 3 fois sur 5 ; sinon « Vise au-delà du portique » |
 
 Tous ces seuils portent « supposé » dans leur fichier.
-- [ ] `lessons` (`drone-rules/tests`) : pour chaque leçon livrée, une trajectoire bonne réussit et une fautive échoue avec **le** conseil attendu. Échoue si l'ordre des conseils change.
-  Fait pour les leçons 1 à 3, dans `maps/ecole/lecons/` en attendant que le catalogue accepte une leçon (tâche 11) et que `terrain-ecole` et `ecole-5p` y soient. Restent les leçons 4 et 5.
-- [ ] `contenu extensions/etherfpv.base` réussit ; empreintes des anciens contenus inchangées.
+- [x] `lessons` (`drone-rules/tests`) : pour chaque leçon livrée, une trajectoire bonne réussit et une fautive échoue avec **le** conseil attendu. Échoue si l'ordre des conseils change.
+  Dans `extensions/etherfpv.base/data/lessons/`, avec `terrain-ecole` 1.0.0 (contenu de base 1.6.0). `ecole-5p` n'existe pas encore : elles se volent avec `5inch-6s`. Leçons 4 et 5 : aussi volées par `drone-pilot` en Acro, un vol bon et un vol fautif chacune.
+  Leçon 4 : un conseil peut viser une étape (`step`, à partir de 1), car tout décollage passe sous 2 m ; second conseil ajouté pour « trop haut ». Leçon 5 : « trop bas, 3 fois sur 5 » est écrit avant « vise au-delà », sinon il ne serait jamais donné ; portiques contournés de très loin : conseil au temps limite.
+  Règle des conseils : d'abord une cause hors pilotage (moteurs coupés, mode de vol, réapparition, conditions), puis une faute vue dans l'essai en cours, puis les habitudes, dites seulement si leur faute est encore dans cet essai ; sinon le fait seul.
+  `every_failure_is_explained` : sur les cinq leçons, chaque fin ratée a une phrase (`Lesson::explain`). Sortie de la carte : fin à part, `LeftMap`. Moteurs coupés plus de 5 s [supposé] après le décollage : l'essai s'arrête et le dit, sauf pendant une étape qui demande de se poser. Remplace « désarmement hors de la dernière étape » de la conception, section 6.
+- [x] `contenu extensions/etherfpv.base` réussit ; empreintes des anciens contenus inchangées.
 - [ ] `vols.sh` : leçons 1 à 3 par `drone-pilot` avec le vrai Betaflight, réussies chacune une fois, en parallèle des autres vols. Total de `complet` sous 5 min ; sinon, une seule leçon par contrôle est gardée.
-  Écrit : `drone-headless lecon` vole la leçon, puis la juge en rejouant son journal. Un vol fautif aussi pour les leçons 1 et 3 ; celui de la 2 durerait 90 s et reste une trajectoire fabriquée. À mesurer : la durée de `complet`.
+  Écrit : `drone-headless lecon` vole la leçon, puis la juge en rejouant son journal. Un vol fautif aussi pour les leçons 1, 3, 4 et 5. **La faute de la leçon 2 est simulée, pas volée** : elle durerait 90 s ; `drone-rules/tests/lessons.rs` la juge sur une trajectoire fabriquée. À mesurer : la durée de `complet`.
 ## Tâche 11 : progression et API
 Fichiers : `drone-profile/src/progress.rs`, `drone-cabi`, `essai.c`.
 ```rust
@@ -393,10 +396,20 @@ int32_t (*mode_info)(const DsCatalog *c, const char *id, DsModeInfo *out, char *
 int32_t (*progress_get)(const DsCatalog *c, const char *root, const char *profile, const char *lesson, uint32_t device, DsProgress *out);
 int32_t (*get_game_text)(DsSession *s, uint32_t what, DsText *out);   /* DS_TEXT_STEP, DS_TEXT_ADVICE */
 ```
-- [ ] Radio et manette : progressions séparées. Règles de la leçon changées : progression remise à zéro, l'ancienne gardée sur le disque. 3 réussites sur 5 : terminée, et le reste après deux échecs.
-- [ ] Rejeu : la leçon entre dans l'en-tête du journal ; un essai rejoué donne les mêmes étapes, la même fin et le même conseil, au pas près.
-- [ ] Journal commencé en route : l'historique des conseils (`count` sur `last`) n'y est pas. Le garder dans le journal, ou taire les conseils jusqu'à ce que `last` essais soient rejoués ; jamais un conseil différent de celui du vol.
-- [ ] `essai.c` : `mode_info` des sept modes ; textes entiers en UTF-8, jamais coupés au milieu d'un caractère.
+- [x] Radio et manette : progressions séparées. Règles de la leçon changées : progression remise à zéro, l'ancienne gardée sur le disque. 3 réussites sur 5 : terminée, et le reste après deux échecs.
+- [x] Rejeu : la leçon entre dans l'en-tête du journal ; un essai rejoué donne les mêmes étapes, la même fin et le même conseil, au pas près.
+- [x] Journal commencé en route : l'historique des conseils (`count` sur `last`) n'y est pas. Le garder dans le journal, ou taire les conseils jusqu'à ce que `last` essais soient rejoués ; jamais un conseil différent de celui du vol.
+- [x] `essai.c` : `mode_info` des sept modes ; textes entiers en UTF-8, jamais coupés au milieu d'un caractère.
+
+**Fait, API C 19, et écarts avec ce plan**
+- Une leçon est un contenu de genre `lesson`, pas `mode` : les menus qui ne connaissent pas les leçons l'ignorent. `load_mode` l'accepte, sur sa carte seulement ; `start` refuse un autre drone que le sien.
+- `progress_get` rend aussi une explication, comme `records_get`. Autre appareil ou autres règles : autre document. Un essai arrêté par la météo ou les dégâts ne compte pas.
+- Relecture : une panne du jeu (Betaflight arrêté ou muet, calcul impossible) n'est pas un essai de l'élève : ni gardée, ni comptée dans un conseil, cause dite (`DS_OUTCOME_BETAFLIGHT`, `DS_OUTCOME_UNSTABLE`). Appareil changé en route : essai non gardé, et dit. Progression abîmée : dit, avant le vol comme à l'essai suivant ; les fichiers restent.
+- Journal commencé en route : les premières fins d'essai sont tues, autant que le plus long historique d'un conseil.
+- Ajouté : `get_lesson_zone`, la zone de l'étape en cours. Sans elle, la bulle de la leçon 2 serait invisible.
+- Textes de 255 octets au plus, refusés au-delà : jamais coupés.
+- `essai-c.sh vol` : leçon 1 volée jusqu'à la deuxième étape, puis retour au départ ; un essai gardé, aucun record.
+
 ## Tâche 12 : écrans des leçons
 Fichiers : `DroneUi` (modèle, vue, faux, liaison, textes), `DroneSim` (OSD, bulles, trace), `scripts/unreal.sh`.
 - Accueil : « Leçons » dans `Entries()`. Liste : titre, état par appareil, ordre conseillé sans blocage.
@@ -406,9 +419,21 @@ Fichiers : `DroneUi` (modèle, vue, faux, liaison, textes), `DroneSim` (OSD, bul
 - [ ] `DroneUi` : liste, leçon terminée, leçon refusée par le catalogue, français et anglais, jour et nuit ; captures regardées.
 - [ ] `essai-lecon` : leçon 2 par les voies d'essai : consigne, réussite, réapparition par interrupteur, second essai ; puis gaz agités : échec et conseil des gaz. Échoue si le conseil vient du C++.
 - [ ] Tous les essais de `scripts/unreal.sh`, puis `scripts/verifier.sh complet`. **Relecture 4, fusion. Fin de la vague 1.**
+**État : écrit, jamais compilé dans Unreal.** Fichiers neufs seulement, prévus pour les menus et la course une fois fusionnés :
+`DroneSim` : `DroneLessons` (lecture hors du thread du jeu), `DroneLessonFlight` (consigne, conseil, zone en traits), `DroneLessonTests`. `DroneUi` : `DroneUiLessons` (écrans sans affichage), `SDroneUiLessons` (dessin, clavier, souris, manette), `DroneUiSimLessons` (liaison), `DroneUiLessonsTests`, `Resources/Textes/Lecons/{fr,en}.json`.
+
+Choix : à la fin d'un essai, les manches restent au drone et l'écran montre le résultat ; « Recommencer » est l'interrupteur, ou la première ligne de la pause (Options), avant « Leçon suivante ». Radio et manette : deux états, jamais additionnés.
+
+Raccords à faire dans les fichiers existants :
+- [ ] `UDroneSimSubsystem` : hériter de `IDroneSimLessons`, avec un `FDroneLessonReader` détruit avant le catalogue et `Forget()` quand le vol est fermé ; ne pas lire pendant `Closing`. Un `FDroneLessonFlight` par vol : `Handle` pour chaque événement, `Update` après `get_game_state` si `kind == DS_MODE_LESSON`.
+- [ ] `ADroneOsd::DrawHUD` : pour `DS_MODE_LESSON`, ni chronomètre ni records ; dessiner `Lines()` et `DrawNextGate`. `GetUnrankedText(lesson_refused)` donne le texte d'un refus.
+- [ ] `ADronePawn` : `ADroneLessonZone::Follow` à chaque image, à côté du fantôme.
+- [ ] `FDroneUiSimBackend` : `EDroneUiEntry::Lessons` dans `Entries()`, et un départ avec un `FDroneFlightChoice` donné. `FDroneUiModule` : ouvrir `SDroneUiLessons` depuis l'accueil, textes des menus ajoutés à ceux des leçons, `ShareInput` vers l'écran ouvert.
+- [ ] Reste de cette tâche : manches à l'écran, trace du vol après l'essai, consigne en anglais pendant le vol (tout l'écran de vol est encore en français).
+
 ## Fin de vague
 - [ ] `scripts/productivite.sh` ; conception corrigée selon le tableau « Contradictions relevées » ; registre et `suite-des-travaux.md` à jour.
 ## Risques
 - Contact mal vu au repos : essai avec le vrai `Sim` posé 5 s, jamais « décollé ».
 - Terrain école en retard : les lots A à D n'en dépendent pas.
-- Leçons 4 et 5 en Acro : aucun pilote automatique ne les vole. Le dire dans le rapport, sans les dire « éprouvées ».
+- Leçons 4 et 5 en Acro : volées par le pilote automatique, jamais par un débutant.

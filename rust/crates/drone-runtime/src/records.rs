@@ -1,15 +1,17 @@
 //! Records et fantôme d'un vol. La boucle dépose des faits dans une file ([`Tap`]) sans jamais
 //! attendre ; un thread à part tient le profil, écrit les tours et relit le fantôme.
-use crate::game::{Referee, calm};
+use crate::game::{Play, Referee, calm};
 use crate::session::lock;
 use crate::{Level, PoseSample, Sim, SimConfig};
 use drone_core::{Environment, PHYSICS_VERSION};
 use drone_params::DroneParams;
 use drone_profile::{
     Best, Conditions, DAMAGE_OFF, GAMEPAD, Ghost, Labels, Profile, ProfileError, RADIO, Reason,
-    Record, WeatherKey,
+    Record, Tries, WeatherKey,
 };
-use drone_rules::{Device, Events, Flight, GameEvent, Mode, Pilot, Reasons, Timed};
+use drone_rules::{
+    Device, Events, Flight, GameEvent, Lesson, LessonEvent, Mode, Outcome, Pilot, Reasons, Timed,
+};
 use glam::{DQuat, DVec3};
 use std::fmt::{self, Write};
 use std::path::{Path, PathBuf};
@@ -67,6 +69,8 @@ pub enum RecordNews {
         ns: u64,
         ranked: bool,
     },
+    /// Essai d'une leçon écrit dans la progression.
+    Try(Tries),
     /// À montrer au joueur : profil, record ou fantôme illisible ou impossible à écrire.
     Note(String),
 }
@@ -78,7 +82,32 @@ pub struct Choice<'a> {
     pub mode: &'a Mode,
     pub params: &'a DroneParams,
     pub weather: Option<Arc<Weather>>,
+    /// En vol, le vent suivra les obstacles de cette carte.
+    pub obstacles: bool,
     pub damage: Level,
+}
+
+impl Choice<'_> {
+    /// Acro ou assisté, radio ou manette.
+    fn conditions(&self) -> Vec<(Flight, Device, Conditions)> {
+        let keys = Keys::new(&self.map, self.mode.rules_blake3(), self.params);
+        let set = Set {
+            weather: self.weather.clone(),
+            world: None,
+            damage: self.damage,
+        };
+        let mut all = vec![];
+        for flight in [Flight::Acro, Flight::Assisted] {
+            for device in [Device::Radio, Device::Gamepad] {
+                let mut c = keys.of(&set, flight, device);
+                if let Some(w) = &mut c.weather {
+                    w.obstacles |= self.obstacles;
+                }
+                all.push((flight, device, c));
+            }
+        }
+        all
+    }
 }
 
 /// Records d'un pilotage. Au moins un des deux existe.
@@ -103,32 +132,66 @@ pub fn best_times(
         return Ok((vec![], vec![]));
     }
     let (profile, notices) = Profile::open(root, id)?;
-    let keys = Keys::new(&choice.map, choice.mode.rules_blake3(), choice.params);
-    let set = Set {
-        weather: choice.weather,
-        world: None,
-        damage: choice.damage,
-    };
     let mut all = vec![];
-    for flight in [Flight::Acro, Flight::Assisted] {
-        for device in [Device::Radio, Device::Gamepad] {
-            let c = keys.of(&set, flight, device);
-            // Les conditions décident du classement : l'autre sorte vient d'une version plus
-            // ancienne du jeu.
-            all.extend([true, false].into_iter().find_map(|ranked| {
-                let best = |what| profile.best(&c, what, ranked).cloned();
-                let (lap, three_laps) = (best(Best::Lap), best(Best::ThreeLaps));
-                (lap.is_some() || three_laps.is_some()).then_some(BestTimes {
-                    flight,
-                    device,
-                    ranked,
-                    lap,
-                    three_laps,
-                })
-            }));
-        }
+    for (flight, device, c) in choice.conditions() {
+        // Les conditions décident du classement : l'autre sorte vient d'une version plus
+        // ancienne du jeu.
+        all.extend([true, false].into_iter().find_map(|ranked| {
+            let best = |what| profile.best(&c, what, ranked).cloned();
+            let (lap, three_laps) = (best(Best::Lap), best(Best::ThreeLaps));
+            (lap.is_some() || three_laps.is_some()).then_some(BestTimes {
+                flight,
+                device,
+                ranked,
+                lap,
+                three_laps,
+            })
+        }));
     }
     Ok((all, notices.iter().map(ToString::to_string).collect()))
+}
+
+/// Un temps de ces choix existe sur une autre version de la carte `map`, identifiant complet.
+/// Attend le disque.
+pub fn has_other_map(
+    root: &Path,
+    id: &str,
+    choice: &Choice,
+    map: &str,
+) -> Result<bool, ProfileError> {
+    if !Profile::exists(root, id)? {
+        return Ok(false);
+    }
+    let (profile, _) = Profile::open(root, id)?;
+    let mut all = choice.conditions().into_iter();
+    Ok(all.any(|(_, _, c)| profile.has_other_map(&c, map)))
+}
+
+/// Progression d'un élève dans une leçon, sans session, et ses notes ; celles des records se lisent
+/// avec [`best_times`]. Attend le disque ; un vol peut écrire dans le même profil.
+pub fn progress(
+    root: &Path,
+    id: &str,
+    lesson: &Lesson,
+    device: Device,
+) -> Result<(Tries, Vec<String>), ProfileError> {
+    let name = device_name(device);
+    // Lire ne crée rien.
+    if !Profile::exists(root, id)? {
+        return Ok((Tries::default(), vec![]));
+    }
+    let (profile, _) = Profile::open(root, id)?;
+    let (tries, notice) = profile.progress(lesson.id.as_str(), &lesson.rules_blake3(), name)?;
+    Ok((tries, notice.iter().map(ToString::to_string).collect()))
+}
+
+/// Nom dans le profil.
+fn device_name(d: Device) -> &'static str {
+    match d {
+        Device::Radio => RADIO,
+        Device::Gamepad => GAMEPAD,
+        Device::Other => "other",
+    }
 }
 
 /// Ce que le profil doit savoir des conditions, pris dans la boucle sans allouer.
@@ -168,6 +231,8 @@ enum Fact {
         set: Set,
         pilot: Pilot,
         ranked: bool,
+        /// Le tour d'avant s'est perdu dans la file.
+        after_loss: bool,
     },
     Pose {
         ns: u64,
@@ -185,6 +250,13 @@ enum Fact {
         /// Aucune pose perdue.
         whole: bool,
     },
+    /// Essai d'une leçon fini.
+    Try {
+        ok: bool,
+        device: Device,
+        /// Appareil changé en route.
+        mixed: bool,
+    },
 }
 
 /// Côté boucle de vol : ni attente, ni allocation, ni fichier.
@@ -192,17 +264,29 @@ pub(crate) struct Tap {
     to: rtrb::Producer<Fact>,
     /// Un fait du tour a été perdu : plus rien jusqu'au prochain départ.
     lost: bool,
+    /// Un tour perdu n'a pas encore été dit.
+    untold: bool,
     whole: bool,
+    /// Appareil au début de l'essai en cours.
+    device: Device,
+    /// Un autre a servi depuis.
+    mixed: bool,
 }
 
 impl Tap {
     /// Après chaque pas jugé par les règles.
     pub fn step(&mut self, sim: &Sim, referee: &Referee, pilot: &Pilot, events: &Events) {
+        self.mixed |= pilot.device != self.device;
         for e in events {
             match e {
+                GameEvent::Lesson(LessonEvent::Step { index: 0 }) => {
+                    (self.device, self.mixed) = (pilot.device, false);
+                }
                 GameEvent::LapStart { at_ns } => {
                     (self.lost, self.whole) = (false, true);
+                    let after_loss = std::mem::take(&mut self.untold);
                     self.send(Fact::Start {
+                        after_loss,
                         at_ns: *at_ns,
                         set: Set::of(sim),
                         pilot: *pilot,
@@ -219,6 +303,7 @@ impl Tap {
                 _ => {}
             }
         }
+        self.tries(events);
         let ns = referee.ns();
         // En pause, la même pose revient : le fantôme l'ignore.
         if ns.is_multiple_of(POSE_NS) && referee.view().lap_start_ns.is_some() {
@@ -235,8 +320,26 @@ impl Tap {
         }
     }
 
+    /// Fins d'essai, y compris celles d'une demande suivie entre deux pas.
+    pub fn tries(&mut self, events: &Events) {
+        for e in events {
+            if let GameEvent::Lesson(LessonEvent::TryEnd { outcome, .. }) = e
+                // Sinon l'élève lit dans le conseil que cet essai ne compte pas.
+                && outcome.counts()
+            {
+                let _ = self.to.push(Fact::Try {
+                    ok: *outcome == Outcome::Success,
+                    device: self.device,
+                    mixed: self.mixed,
+                });
+            }
+        }
+    }
+
     fn send(&mut self, fact: Fact) {
-        self.lost = self.lost || self.to.push(fact).is_err();
+        if !self.lost && self.to.push(fact).is_err() {
+            (self.lost, self.untold) = (true, true);
+        }
     }
 }
 
@@ -270,13 +373,14 @@ impl Records {
         setup: ProfileSetup,
         config: &SimConfig,
         world_id: [u8; 32],
-        rules_blake3: String,
+        play: &Play,
     ) -> std::io::Result<(Self, Tap)> {
         let (to, from) = rtrb::RingBuffer::new(QUEUE);
         let shared = Arc::new(Shared::default());
         let start = config.start.ground;
         let keeper = Keeper {
-            keys: Keys::new(&world_id, rules_blake3, &config.params),
+            keys: Keys::new(&world_id, play.rules_blake3(), &config.params),
+            lesson: play.lesson().cloned(),
             labels: setup.labels.clone(),
             start,
             shared: shared.clone(),
@@ -297,7 +401,10 @@ impl Records {
         let tap = Tap {
             to,
             lost: true,
+            untold: false,
             whole: false,
+            device: Device::Other,
+            mixed: false,
         };
         Ok((records, tap))
     }
@@ -389,23 +496,23 @@ impl Keys {
             Flight::Assisted => "assisted",
         }
         .into();
-        c.device = match device {
-            Device::Radio => RADIO,
-            Device::Gamepad => GAMEPAD,
-            Device::Other => "other",
-        }
-        .into();
+        c.device = device_name(device).into();
         if let Some(world) = set.world {
             c.world = world.to_hex().to_string();
         }
-        let weather = set.weather.as_ref().map(|w| w.setup());
-        let weather = weather.filter(|w| Some(&w.scenario) != self.calm.as_ref());
-        c.weather = weather.map(|w| WeatherKey {
-            scenario_blake3: blake3::hash(w.scenario.to_toml().as_bytes())
-                .to_hex()
-                .to_string(),
-            seed: w.seed,
-            shelter: w.shelter,
+        let calm = self.calm.as_ref();
+        let weather = set.weather.as_ref();
+        let weather = weather.filter(|w| Some(&w.setup().scenario) != calm);
+        c.weather = weather.map(|w| {
+            let s = w.setup();
+            WeatherKey {
+                scenario_blake3: blake3::hash(s.scenario.to_toml().as_bytes())
+                    .to_hex()
+                    .to_string(),
+                seed: s.seed,
+                shelter: s.shelter,
+                obstacles: w.has_map(),
+            }
         });
         c.damage = match set.damage {
             Level::Off => DAMAGE_OFF,
@@ -419,6 +526,8 @@ impl Keys {
 
 struct Keeper {
     keys: Keys,
+    /// Leçon dont garder les essais.
+    lesson: Option<Arc<Lesson>>,
     labels: Labels,
     start: DVec3,
     shared: Arc<Shared>,
@@ -470,7 +579,11 @@ impl Keeper {
                 set,
                 pilot,
                 ranked,
+                after_loss,
             } => {
+                if after_loss {
+                    self.refused("Tour non gardé : disque trop lent");
+                }
                 let mut lap = Current {
                     at_ns,
                     set,
@@ -508,6 +621,29 @@ impl Keeper {
                 set,
                 whole,
             } => self.finish(&lap, three.as_ref(), &set, whole),
+            Fact::Try { mixed: true, .. } => {
+                let text = "Radio ou manette changée pendant l'essai : il n'est pas gardé";
+                lock(&self.shared.news).push(RecordNews::Note(text.into()));
+            }
+            Fact::Try { ok, device, .. } => self.keep_try(ok, device),
+        }
+    }
+
+    fn keep_try(&mut self, ok: bool, device: Device) {
+        let (Some(profile), Some(l)) = (&mut self.profile, &self.lesson) else {
+            return;
+        };
+        let (id, rules, device) = (l.id.as_str(), l.rules_blake3(), device_name(device));
+        match profile.add_try(id, &rules, device, ok, l.needed, l.last) {
+            Ok((tries, notice)) => {
+                lock(&self.shared.news).push(RecordNews::Try(tries));
+                if let Some(n) = notice {
+                    self.note(n.to_string());
+                }
+            }
+            // Au clavier.
+            Err(ProfileError::Refused(_)) => {}
+            Err(e) => self.note(format!("Essai non enregistré : {e}")),
         }
     }
 
@@ -533,10 +669,16 @@ impl Keeper {
         }
         // Un départ perdu a pu cacher un tour : les passages ne font alors plus le temps annoncé.
         let splits = in_a_row(&self.series);
-        if let Some(three) = three
-            && splits.last() == Some(&three.ns)
-        {
-            saving = saving.max(self.save(Best::ThreeLaps, three, set, &splits, None));
+        if let Some(three) = three {
+            if splits.last() == Some(&three.ns) {
+                saving = saving.max(self.save(Best::ThreeLaps, three, set, &splits, None));
+            } else {
+                self.refused("Trois tours non gardés : un tour s'est perdu, disque trop lent");
+            }
+            // Le tour, lui, compte : rien d'autre ne le dirait.
+            if slowed(three) && !slowed(lap) {
+                self.refused("Trois tours non gardés : simulation ralentie dans l'un d'eux");
+            }
         }
         lock(&self.shared.view).saving = saving;
     }
@@ -623,6 +765,11 @@ impl Keeper {
         }
     }
 
+    /// Un temps écarté : dit chaque fois.
+    fn refused(&self, text: &str) {
+        lock(&self.shared.news).push(RecordNews::Note(text.into()));
+    }
+
     /// La même note de suite n'est dite qu'une fois.
     fn note(&mut self, text: String) {
         if self.said != text {
@@ -630,6 +777,11 @@ impl Keeper {
             lock(&self.shared.news).push(RecordNews::Note(text));
         }
     }
+}
+
+/// Une simulation ralentie ou gelée fausse le temps : le profil le refuse.
+fn slowed(t: &Timed) -> bool {
+    t.unranked.contains(Reasons::SLOWED) || t.unranked.contains(Reasons::FROZEN)
 }
 
 /// Passages de ces tours, comptés depuis le départ du premier.
@@ -663,8 +815,8 @@ fn reasons(r: Reasons) -> Option<Vec<Reason>> {
 pub(crate) mod tests {
     use super::*;
     use crate::game::apply;
-    use crate::game::tests::{drone, setup, still_sim};
-    use crate::{SimCommand, TickInput};
+    use crate::game::tests::{drone, lesson_setup, setup, still_sim};
+    use crate::{GameSetup, Phase, SimCommand, TickInput};
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
     use std::fs;
@@ -689,11 +841,27 @@ pub(crate) mod tests {
     #[global_allocator]
     static GLOBAL: Counting = Counting;
 
-    pub fn folder(name: &str) -> PathBuf {
+    /// Dossier d'essai, effacé même si l'essai échoue.
+    pub struct Folder(PathBuf);
+
+    impl std::ops::Deref for Folder {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    pub fn folder(name: &str) -> Folder {
         let dir = std::env::temp_dir().join(format!("records-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        dir
+        Folder(dir)
     }
 
     pub const PILOT: Pilot = Pilot {
@@ -720,18 +888,25 @@ pub(crate) mod tests {
         records: Option<Records>,
         tap: Option<Tap>,
         pilot: Pilot,
+        /// Retard à annoncer aux règles, une fois.
+        late_ns: u64,
         k: u32,
         /// Temps de jeu et pose de chaque pas.
         path: Vec<(u64, DVec3, DQuat)>,
         laps: Vec<(u64, u64)>,
+        /// Fins d'essai, réussi ou non.
+        ends: Vec<Outcome>,
         news: Vec<RecordNews>,
     }
 
     impl Loop {
         fn new(root: &Path, map: u8) -> Self {
+            Self::play(root, map, setup())
+        }
+
+        fn play(root: &Path, map: u8, setup: GameSetup) -> Self {
             let sim = still_sim(&drone(), Environment::default(), DVec3::ZERO);
-            let setup = setup();
-            let rules = setup.mode.rules_blake3();
+            let play = setup.play.clone();
             let mut config = sim.config().clone();
             // Loin de l'origine : le fantôme compte depuis le départ.
             config.start.ground = DVec3::new(100.0, -50.0, 2.0);
@@ -740,7 +915,7 @@ pub(crate) mod tests {
                 id: "essai".into(),
                 labels: Labels::default(),
             };
-            let (records, tap) = Records::spawn(profile, &config, [map; 32], rules).unwrap();
+            let (records, tap) = Records::spawn(profile, &config, [map; 32], &play).unwrap();
             let referee = Referee::new(Arc::new(setup), &sim, 0).unwrap();
             Self {
                 sim,
@@ -748,9 +923,11 @@ pub(crate) mod tests {
                 records: Some(records),
                 tap: Some(tap),
                 pilot: PILOT,
+                late_ns: 0,
                 k: 0,
                 path: vec![],
                 laps: vec![],
+                ends: vec![],
                 news: vec![],
             }
         }
@@ -758,6 +935,16 @@ pub(crate) mod tests {
         fn order(&mut self, c: SimCommand) {
             let mut events = Events::new();
             apply(&mut self.sim, Some(&mut self.referee), c, &mut events);
+            self.tap.as_mut().unwrap().tries(&events);
+            self.ended(&events);
+        }
+
+        fn ended(&mut self, events: &Events) {
+            for e in events {
+                if let GameEvent::Lesson(LessonEvent::TryEnd { outcome, .. }) = e {
+                    self.ends.push(*outcome);
+                }
+            }
         }
 
         fn step(&mut self, period_s: f64) {
@@ -769,10 +956,12 @@ pub(crate) mod tests {
                 estimated_tilt: None,
             });
             let mut events = Events::new();
+            let late_ns = std::mem::take(&mut self.late_ns);
             self.referee
-                .step(&self.sim, &done, &self.pilot, 0, &mut events);
+                .step(&self.sim, &done, &self.pilot, late_ns, &mut events);
             let tap = self.tap.as_mut().unwrap();
             tap.step(&self.sim, &self.referee, &self.pilot, &events);
+            self.ended(&events);
             for e in &events {
                 match e {
                     GameEvent::LapStart { at_ns } => self.laps.push((*at_ns, 0)),
@@ -815,13 +1004,20 @@ pub(crate) mod tests {
         }
     }
 
+    fn mode() -> Arc<Mode> {
+        match setup().play {
+            Play::Mode(m) => m,
+            Play::Lesson(_) => unreachable!(),
+        }
+    }
+
     fn beaten(news: &[RecordNews]) -> Vec<(Best, u64)> {
         let beaten = |n: &RecordNews| match n {
             RecordNews::Beaten { what, ns, ranked } => {
                 assert!(ranked);
                 Some((*what, *ns))
             }
-            RecordNews::Note(_) => None,
+            RecordNews::Note(_) | RecordNews::Try(_) => None,
         };
         news.iter().filter_map(beaten).collect()
     }
@@ -834,6 +1030,134 @@ pub(crate) mod tests {
             }
         }
         all
+    }
+
+    /// Quatre essais avec cet appareil ; `spoil` agit pendant le troisième. Rend les fins et ce que
+    /// le profil a dit.
+    fn four_tries(
+        root: &Path,
+        device: Device,
+        spoil: fn(&mut Loop),
+    ) -> (Vec<Outcome>, Vec<RecordNews>) {
+        let mut f = Loop::play(root, 1, lesson_setup());
+        f.pilot.device = device;
+        for k in 0..4 {
+            while f.referee.view().lesson.unwrap().step.is_none() {
+                assert!(f.k < 30_000, "essai {k} jamais commencé");
+                f.fly(1, 5.0);
+            }
+            if k == 2 {
+                spoil(&mut f);
+            }
+            f.fly(600, 5.0);
+            f.pilot.device = device;
+            f.order(SimCommand::Reset);
+        }
+        let ends = f.ends.clone();
+        (ends, f.close().1)
+    }
+
+    fn kept(news: &[RecordNews]) -> Vec<Vec<bool>> {
+        let kept = |n: &RecordNews| match n {
+            RecordNews::Try(t) => Some(t.last.clone()),
+            _ => None,
+        };
+        news.iter().filter_map(kept).collect()
+    }
+
+    /// La leçon continue, et l'élève lit une fois que sa progression était abîmée.
+    #[test]
+    fn a_damaged_progress_is_told_in_flight() {
+        let root = folder("progression-abimee");
+        four_tries(&root, Device::Radio, |_| {});
+        let pages = fs::read_dir(root.join("profiles/essai/progress")).unwrap();
+        let revs = pages.map(|p| p.unwrap().path().join("rev"));
+        for rev in revs.filter_map(|rev| fs::read_dir(rev).ok()).flatten() {
+            fs::write(rev.unwrap().path(), "abîmé").unwrap();
+        }
+        let (_, news) = four_tries(&root, Device::Radio, |_| {});
+        let [note] = notes(&news)[..] else {
+            panic!("{news:?}")
+        };
+        assert!(note.contains("repart de zéro"), "{note}");
+        assert_eq!(kept(&news).len(), 4);
+    }
+
+    #[test]
+    fn each_try_is_kept_apart_from_the_records() {
+        let root = folder("essais");
+        let Play::Lesson(lesson) = lesson_setup().play else {
+            panic!("une leçon attendue")
+        };
+        let read = |device| progress(&root, "essai", &lesson, device).unwrap().0;
+        let (ends, news) = four_tries(&root, Device::Radio, |f| f.order(SimCommand::Reset));
+        let ok: Vec<_> = ends.iter().map(|o| *o == Outcome::Success).collect();
+        // Un retour au départ en plein essai est un essai manqué.
+        assert_eq!(ends[2], Outcome::Respawned);
+        assert_eq!(ok, [true, true, false, true]);
+        // La leçon d'essai ne regarde que le dernier.
+        let one: Vec<_> = ok.iter().map(|ok| vec![*ok]).collect();
+        assert_eq!((kept(&news), notes(&news).len()), (one, 0));
+        let radio = read(Device::Radio);
+        assert!(radio.total == 4 && radio.done_unix_s.is_some(), "{radio:?}");
+        assert_eq!(read(Device::Gamepad), Tries::default());
+
+        // Changer d'appareil, ou de météo, en plein essai : il ne compte pas.
+        let swap: fn(&mut Loop) = |f| {
+            f.pilot.device = Device::Radio;
+            f.fly(1, 5.0);
+        };
+        let wind: fn(&mut Loop) = |f| {
+            f.order(weather(BREEZE, 5, 1.0));
+            f.order(SimCommand::Weather(None));
+        };
+        // Betaflight relancé, ou muet quand l'élève recommence, même en pause ; calcul impossible.
+        let relaunched: fn(&mut Loop) = |f| f.order(SimCommand::Restarted);
+        let silent: fn(&mut Loop) = |f| {
+            for _ in 0..200 {
+                f.sim.advance(&TickInput {
+                    motors: None,
+                    rc: Some([1000; 16]),
+                    estimated_tilt: None,
+                });
+            }
+            assert_eq!(f.sim.phase(), Phase::Frozen);
+            f.order(SimCommand::Pause(true));
+            f.order(SimCommand::Reset);
+        };
+        let unstable: fn(&mut Loop) = |f| {
+            let mut s = *f.sim.state();
+            s.angular_momentum = DVec3::NAN;
+            f.sim.set_state(s);
+            f.fly(1, 5.0);
+        };
+        let mut total = 0;
+        for (spoil, end, said) in [
+            (swap, Outcome::Success, 1),
+            (wind, Outcome::Refused, 0),
+            (relaunched, Outcome::Betaflight, 0),
+            (silent, Outcome::Betaflight, 0),
+            (unstable, Outcome::Unstable, 0),
+        ] {
+            let (ends, news) = four_tries(&root, Device::Gamepad, spoil);
+            assert_eq!((ends[2], notes(&news).len()), (end, said));
+            // Seul l'essai gâché manque.
+            total += ends.len() - 1;
+            assert_eq!(kept(&news).len(), ends.len() - 1, "{ends:?}");
+        }
+        assert_eq!(read(Device::Radio), radio);
+        assert_eq!(read(Device::Gamepad).total as usize, total);
+        // Au clavier, rien.
+        let (ends, news) = four_tries(&root, Device::Other, |_| {});
+        assert!(!ends.is_empty() && news.is_empty(), "{news:?}");
+        // Aucun record : le dossier n'a que le journal de ses écritures.
+        let records = fs::read_dir(root.join("profiles/essai/records")).unwrap();
+        assert_eq!(
+            records
+                .filter(|e| e.as_ref().unwrap().path().is_dir())
+                .count(),
+            0
+        );
     }
 
     #[test]
@@ -865,7 +1189,6 @@ pub(crate) mod tests {
             seen += 1;
         }
         assert!(seen > 1_500, "{seen}");
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -908,7 +1231,6 @@ pub(crate) mod tests {
         other.fly(1_000, 2.0);
         let (view, news) = other.close();
         assert!(view.lap.is_none() && view.ghost.is_none() && news.is_empty());
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -939,7 +1261,6 @@ pub(crate) mod tests {
             ["Record sans son fantôme : fantôme : fichier abîmé"]
         );
         assert!(view.ghost.is_some(), "le nouveau record a son fantôme");
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Meilleurs tours annoncés, classés ou non.
@@ -958,6 +1279,40 @@ pub(crate) mod tests {
 
     const BREEZE: &str =
         include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml");
+
+    /// La brise, déviée par un mur loin du parcours : seule la clé du record en dépend.
+    fn walled() -> SimCommand {
+        let SimCommand::Weather(Some(open)) = weather(BREEZE, 5, 1.0) else {
+            unreachable!()
+        };
+        let scene = dscol::Scene {
+            materials: vec![dscol::Material {
+                id: 2,
+                restitution: 0.3,
+                friction: 0.5,
+            }],
+            meshes: vec![dscol::Mesh {
+                vertices: vec![[500.0, 0.0, 0.0], [500.0, 16.0, 0.0], [500.0, 0.0, 9.0]],
+                triangles: vec![[0, 1, 2]],
+                triangle_materials: vec![0],
+            }],
+            instances: vec![dscol::Instance {
+                mesh: 0,
+                object_id: 1,
+                position: [0.0; 3],
+                rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+                scale: 1.0,
+            }],
+            ..Default::default()
+        };
+        // Même abri que le vol d'avant ; à 1, la brise ignorerait la carte.
+        let mut setup = open.setup().clone();
+        setup.shelter = 0.5;
+        let map = weather::WindMap::new(&scene, &setup.scenario, 0.0, weather::CELL_M);
+        let map = map.unwrap().expect("un mur");
+        let made = Weather::new(setup).unwrap().with_map(Arc::new(map));
+        SimCommand::Weather(Some(Arc::new(made)))
+    }
 
     fn weather(text: &str, seed: u64, shelter: f64) -> SimCommand {
         let made = Weather::new(weather::Setup {
@@ -983,6 +1338,7 @@ pub(crate) mod tests {
             (vec![breeze()], 1),
             (vec![weather(BREEZE, 6, 1.0)], 1),
             (vec![weather(BREEZE, 5, 0.5)], 1),
+            (vec![walled()], 1),
             (vec![breeze(), SimCommand::Damage(Level::Simplified)], 1),
             (vec![breeze(), SimCommand::Damage(Level::Realistic)], 1),
             (vec![breeze()], 0),
@@ -998,11 +1354,14 @@ pub(crate) mod tests {
             f.fly((1_250.0 * period_s) as u32, period_s);
             assert_eq!(f.laps.iter().filter(|l| l.1 > 0).count(), 1, "vol {k}");
             times.push(f.laps[0].1);
+            let felt = f.sim.weather();
             let choice = Choice {
                 map: [1; 32],
-                mode: &setup().mode,
+                mode: &mode(),
                 params: &f.sim.params().clone(),
-                weather: f.sim.weather().cloned(),
+                // Comme les menus : la même météo, sans calculer le vent de la carte.
+                weather: felt.map(|w| Arc::new(Weather::new(w.setup().clone()).unwrap())),
+                obstacles: felt.is_some_and(|w| w.has_map()),
                 damage: f.sim.damage().level(),
             };
             let (_, news) = f.close();
@@ -1015,7 +1374,7 @@ pub(crate) mod tests {
             let read = found
                 .iter()
                 .map(|b| (b.flight, b.device, b.ranked, b.lap.as_ref().unwrap().ns));
-            let holder = [0, 0, 2, 3, 4, 5, 6, 2][k as usize];
+            let holder = [0, 0, 2, 3, 4, 5, 6, 7, 2][k as usize];
             let expected = (Flight::Acro, Device::Radio, k < 2, times[holder]);
             assert_eq!(
                 (read.collect::<Vec<_>>(), said),
@@ -1023,7 +1382,6 @@ pub(crate) mod tests {
                 "vol {k}"
             );
         }
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Dans la brise aucun temps n'est classé : le record à battre s'affiche quand même.
@@ -1042,7 +1400,6 @@ pub(crate) mod tests {
         let mut f = windy();
         f.fly(1_000, 2.0);
         assert_eq!(f.settle(|v| v.lap.is_some()).lap.unwrap().ns, best);
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Radio, puis manette dans le même tour : ni le record de l'une, ni celui de l'autre.
@@ -1055,7 +1412,6 @@ pub(crate) mod tests {
         f.pilot.device = Device::Gamepad;
         f.fly(20, 2.0);
         f.settle(|v| v.lap.is_none() && v.ghost.is_none());
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Le thread du profil est bloqué par le disque : la file se remplit.
@@ -1083,7 +1439,6 @@ pub(crate) mod tests {
         );
         assert_eq!(beaten(&news), [(Best::Lap, lap_ns)]);
         assert!(!root.join("profiles/essai/ghosts").exists());
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Rend au thread les faits retenus.
@@ -1115,13 +1470,33 @@ pub(crate) mod tests {
         f.fly(4_000, 2.0);
         let laps = f.laps.clone();
         let (_, news) = f.close();
+        let lost = [
+            "Tour non gardé : disque trop lent",
+            "Trois tours non gardés : un tour s'est perdu, disque trop lent",
+        ];
+        assert_eq!(notes(&news), lost);
         let told = beaten(&news);
         assert!(!told.is_empty());
         for (what, ns) in told {
             assert_eq!(what, Best::Lap);
             assert!(laps.iter().any(|l| l.1 == ns), "{ns}");
         }
-        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Machine chargée pendant le premier tour : la série est refusée, et le joueur le sait.
+    #[test]
+    fn three_laps_refused_for_a_slowed_one_are_told() {
+        let root = folder("ralenti");
+        let mut f = Loop::new(&root, 1);
+        f.fly(1_300, 2.0);
+        f.late_ns = 21_000_000;
+        f.fly(5_300, 2.0);
+        assert_eq!(f.laps.iter().filter(|l| l.1 > 0).count(), 3);
+        let (view, news) = f.close();
+        assert_eq!(view.saving, Saving::Written, "le dernier tour compte");
+        assert!(beaten(&news).iter().all(|b| b.0 == Best::Lap));
+        let told = ["Trois tours non gardés : simulation ralentie dans l'un d'eux"];
+        assert_eq!(notes(&news), told);
     }
 
     /// Un seul passage perdu : ce tour n'est pas gardé avec un temps de passage en moins.
@@ -1138,7 +1513,6 @@ pub(crate) mod tests {
         let view = f.settle(|v| v.lap.is_some());
         assert_eq!(view.lap.unwrap().splits_ns.len(), 2);
         assert_eq!(beaten(&f.close().1).len(), 1);
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1160,13 +1534,12 @@ pub(crate) mod tests {
         let (_, news) = f.close();
         let told = beaten(&news);
         assert!(told.iter().all(|(what, _)| *what == Best::Lap), "{told:?}");
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn profile_unavailable() {
         let root = folder("interdit");
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
+        fs::set_permissions(&*root, fs::Permissions::from_mode(0o555)).unwrap();
         let mut f = Loop::new(&root, 1);
         f.fly(6_500, 2.0);
         assert!(f.laps.len() > 2, "le vol s'est arrêté");
@@ -1176,7 +1549,7 @@ pub(crate) mod tests {
         assert!(beaten(&news).is_empty());
 
         // Interdit après l'ouverture : un message aussi, et le record n'est pas annoncé.
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&*root, fs::Permissions::from_mode(0o755)).unwrap();
         let mut f = Loop::new(&root, 1);
         let records = root.join("profiles/essai/records");
         let end = Instant::now() + Duration::from_secs(3);
@@ -1190,7 +1563,6 @@ pub(crate) mod tests {
         assert_eq!(view.saving, Saving::Failed);
         assert_eq!(notes(&news).len(), 1, "{news:?}");
         assert!(beaten(&news).is_empty());
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Une raison ajoutée aux règles sans l'être au profil ne donne jamais un temps classé.

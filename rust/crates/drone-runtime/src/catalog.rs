@@ -7,7 +7,7 @@
 //! À résoudre avant le vol : rien n'est lu pendant.
 use content_id::{ContentId, check_extension, check_part};
 use drone_params::DroneParams;
-use drone_rules::Mode;
+use drone_rules::{Lesson, Mode};
 use map_format::{MAX_TRACE, Package, Trace, is_version};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -44,17 +44,20 @@ const MAX_TITLE: usize = 64;
 type Check = fn(&ContentCatalog, &ContentId) -> Result<(), CatalogError>;
 
 /// Tous les genres connus, avec leur contrôle complet.
-const KINDS: [(&str, Check); 5] = [
+const KINDS: [(&str, Check); 6] = [
     (DRONE, |c, id| c.drone(id).map(drop)),
     (MAP, |c, id| c.map(id).map(drop)),
     (WEATHER, |c, id| c.weather(id).map(drop)),
     (MODE, |c, id| c.mode(id).map(drop)),
+    (LESSON, |c, id| c.lesson(id).map(drop)),
     (WORLD, |c, id| c.world(id).map(drop)),
 ];
 const DRONE: &str = "drone";
 const MAP: &str = "map";
 const WEATHER: &str = "weather";
 const MODE: &str = "mode";
+/// À part des modes : un menu qui ne connaît pas les leçons les ignore.
+const LESSON: &str = "lesson";
 const WORLD: &str = "world";
 /// Ambiances que le jeu sait montrer.
 const LOOKS: [&str; 3] = ["clear", "overcast", "evening"];
@@ -582,6 +585,16 @@ impl ContentCatalog {
             return Err(refused(id, format!("le fichier décrit {}", mode.id)));
         }
         Ok(mode)
+    }
+
+    /// Leçon. Ni sa carte ni son drone ne sont lus ici.
+    pub fn lesson(&self, id: &ContentId) -> Result<Lesson, CatalogError> {
+        let text = self.small_file(id, LESSON)?;
+        let lesson = Lesson::from_toml(&text, id.extension()).map_err(|e| refused(id, e))?;
+        if lesson.id != *id {
+            return Err(refused(id, format!("le fichier décrit {}", lesson.id)));
+        }
+        Ok(lesson)
     }
 
     /// Gravité et air d'un autre monde. La Terre n'est pas un contenu.

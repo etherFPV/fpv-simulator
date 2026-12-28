@@ -1,0 +1,171 @@
+# Duel laser, plan
+
+**But** : un joueur contre un drone de l'ordinateur, dans une arène fermée, sans réseau. Jeu sportif et fictif, comme un laser game. Règles et seuils : `2026-12-27-complement-duel-laser-design.md` et section 9 de `2026-12-27-multijoueur-ia-design.md` ; décisions 17 et 18.
+
+**Attend** le lot C de `2026-12-28-poursuite-foret.md` (rayon, réapparition ailleurs), puis le lot S de `2026-12-28-course-ordinateur.md` (messages entre programmes) pour la partie entière.
+
+Lu dans `groupe-2` 273bc4e. Rien n'a été compilé ni mesuré pour ce plan. **Hors sujet** : réseau, agent IA.
+
+## Règles communes
+- Le laser gêne, le choc casse : deux couches séparées. Sans duel, vol identique au bit près.
+- Rust décide, Unreal affiche. `drone-rules` : ni horloge, ni fichier, ni allocation dans un pas.
+- Aucun nom, son, musique, arme ni véhicule de film. Ni explosion, ni blessure : on dit « touche » et « hélice bridée ».
+- Partie jamais classée. Le niveau de l'adversaire ne dépend jamais du score.
+- Chaque essai est vu échouer une fois, en cassant la règle citée.
+
+## Ce qui sert tel quel
+- `drone-pilot` : un programme isolé par adversaire, qui meurt avec le jeu ; `a_killed_opponent_changes_nothing_for_the_player`.
+- `Damage`, le journal daté, `Pilot` et les tables de gaz et de manches de `Track`.
+- Caméra : place et inclinaison dans la fiche du drone.
+
+## Écarts entre conception et code
+| Conception | Code | Correction la plus petite |
+|---|---|---|
+| L'hôte calcule tout | Chaque drone vole dans son programme | **Arbitre unique dans le jeu**, sur l'horloge du joueur ; l'autre programme reçoit seulement « hélice k à x » |
+| `L` appliqué après chaque `Damage::apply` | `apply` appelé à trois endroits de `Sim` : usure, remise à neuf, reprise | Une seule fonction qui fait les deux |
+| `L` au point de reprise | Un mot libre y vaut zéro dans les anciens journaux | Écrire `1 − L` : zéro veut dire « intact » |
+| Jauge reprise au milieu | L'arbitre n'est pas dans `Sim`, et ne peut pas rejouer les poses de l'autre | Les touches et réparations sont au journal ; la jauge est rejouée par un essai, pas par le journal de vol |
+| Vols enregistrés en secours (décision 47) | Un enregistrement ne vise pas | Sans temps réel : **duel indisponible**, raison affichée |
+| Le pilote vise | `Track` ne tourne jamais le nez et suit un chemin fixe | Pilote de duel, lot P |
+| Caméra imposée à 10° | 25° dans la fiche du 5 pouces | Valeur du mode, donnée à l'arbitre **et** à l'image |
+
+## Lots
+| Lot | Contenu | `drone-cabi` ou `Plugins/` | Attend |
+|---|---|---|---|
+| **L** | Hélice bridée dans `Sim` | non | **rien** |
+| **R** | Arbitre : jauge, touches, stands, score | non | **rien** (vue simulée) |
+| **P** | Pilote qui vise et poursuit, contre une cible calculée | non | lot C |
+| **A** | Arène grise | non | **rien** ; accord de simu-card |
+| **S** | Deux programmes, duels entiers sans Unreal | non | L, R, P, A et lot S de la course |
+| **J** | Duel jouable | **oui** | S, lot J de la course |
+
+L, R et A en parallèle. **P est le plus incertain : son premier essai décide de la suite.**
+
+## Lot L : hélice bridée (`drone-runtime`)
+- [ ] `Sim` garde `L` par hélice : 1, 0,85, 0,65 ou 0,45. Il multiplie `kf`, `kq`, `lambda`, `kh` et `km`, après les dégâts.
+- [ ] `SimCommand::Laser { rotor, factor }`, écrite au journal ; toute autre valeur est refusée. Réapparition et `repair` n'y touchent pas.
+- [ ] Quatre mots de plus au point de reprise.
+
+| Essai | Seuil |
+|---|---|
+| `L` à 1 partout | vol identique au bit près |
+| 0,45, réapparition, puis `repair` | toujours 0,45 ; échoue si une remise à neuf l'oublie |
+| Pale à moitié partie et touche | poussée égale au produit des deux facteurs, à 0,1 % près |
+| Rejeu, reprise, ancien journal | mêmes états au bit près ; hélices intactes pour l'ancien |
+| Vrai Betaflight, une hélice à 0,45 puis deux, `#[ignore]` | stationnaire de 10 s, écart sous 0,5 m |
+
+## Lot R : arbitre (`drone-rules/src/duel.rs`)
+`Duel` reçoit à chaque pas du joueur, pour chaque place : position, axe de la caméra, armé, en contact, vitesse, et « la vue est libre ». Il rend touches, réparations, réapparitions et score. Deux places, pas plus.
+
+- [ ] **Tir** : angle entre l'axe de la caméra et le centre de gravité adverse sous 6° (débutant), 4° (normal) ou 3° (expert) ; 30 m au plus ; vue libre. Tir automatique.
+- [ ] **Jauge** : +1 ms par pas dans le cône, −1 ms sinon. À 300 ms : touche, jauge à zéro, 1,5 s de recharge.
+- [ ] **Hélice touchée** : tirée par l'empreinte de (graine, place visée, numéro de touche), parmi celles au-dessus de 0,45. Toutes à 0,45 : la touche compte, sans autre effet.
+- [ ] **Réapparition** : après une chute seulement, 5 s plus tard, au départ le plus loin de l'adversaire ; `L` conservé.
+- [ ] **Protection** : ni toucher, ni être touché, jusqu'à 2 s après le décollage, 10 s au plus une fois prêt. Les 3 minutes s'arrêtent ; fin de toute façon à 8 minutes.
+- [ ] **Stands** : deux ; 5 s posé, `L` à 1 ; une touche remet les 5 s à zéro ; libre de nouveau 20 s après.
+- [ ] **Fin** : 5 touches ou 3 minutes ; égalité : le moins de réapparitions, sinon match nul.
+- [ ] **Pose adverse ancienne** : au-delà de 50 ms, aucune jauge ne monte ; au-delà de 200 ms, le temps de partie s'arrête ; après 5 s, l'adversaire est perdu [supposé].
+- [ ] **Mode** : fichier de genre `duel` avec départs, stands, cônes, durées et caméra (0 à 10°).
+
+| Essai | Seuil |
+|---|---|
+| 299 ms, puis 300 ms dans le cône | rien ; touche |
+| 3,9° et 4,1° ; 29,9 et 30,1 m ; vue bouchée | oui, non ; oui, non ; non |
+| Deux touches au même pas | les deux comptent ; à 5 partout, règle d'égalité |
+| Le joueur qui mène désarme ou s'écrase sans cesse | touché dès qu'il n'est plus protégé ; les 3 minutes n'avancent pas pendant ses protections |
+| 1 000 tirages | chaque hélice entre 20 et 30 % ; échoue si l'heure sert de hasard |
+| Mêmes entrées deux fois, et reprise d'une copie au milieu d'une jauge | mêmes touches, aux mêmes pas |
+| Places échangées | résultats échangés ; échoue si l'ordre de calcul favorise une place |
+
+## Lot P : pilote de duel (`drone-pilot`)
+**Le point dur.** La caméra est fixée au drone : viser une cible impose le nez **et** l'inclinaison, donc l'accélération. À 10° de caméra, viser une cible à la même hauteur fait avancer, vers 4,4 m/s au plus. Le pilote ne peut pas viser et choisir sa route en même temps : il alterne.
+
+[Calculé] À 10 m, le cône normal a 0,70 m de rayon, soit 1,4 m de large. Une cible qui le traverse à 5 m/s y reste 0,28 s : il faut la suivre, attendre ne suffit pas.
+
+- [ ] **P0, décisif** : vrai Betaflight, arène vide, cible calculée.
+
+| Cible, à 10 m | Seuil |
+|---|---|
+| immobile | dans 4° pendant 0,3 s, 19 essais sur 20, en moins de 5 s |
+| en ligne à 3 m/s, puis en huit à 5 m/s | une touche au moins toutes les 60 s, 18 essais sur 20 |
+
+Seuils écrits avant l'essai [supposé]. Manqués après deux reprises : arrêter le lot, l'écrire, et proposer un cône ou une caméra différents avant d'aller plus loin.
+
+- [ ] **Commande** : séparer dans `Track` le choix de la force voulue et la mise en attitude ; ajouter le nez voulu. Les vols de course gardent leurs manches au bit près.
+- [ ] **Aller quelque part** : points libres tous les 3 m sur deux hauteurs, liaisons gardées si une boîte de 1,2 m y passe sans rien toucher (`World::visit`) ; plus court chemin. Calcul au lancement, jamais en vol.
+- [ ] **Décisions**, 10 fois par seconde : *approcher* une place avec vue à 8 à 15 m ; *viser* 1,5 s au plus ; *fuir* derrière un obstacle s'il est visé ; *réparer* au stand dès que deux hélices sont à 0,65 ou moins.
+- [ ] **Il ne triche pas** : cible connue seulement si la vue est libre, sinon dernière place vue ; mêmes cône, jauge et recharge que le joueur.
+
+| Niveau [supposé] | Voit avec un retard de | Erreur de visée, lente | Allure d'approche |
+|---|---|---|---|
+| Débutant | 0,5 s | 4° | 3 m/s |
+| Moyen | 0,35 s | 2,5° | 5 m/s |
+| Bon | 0,25 s | 1° | 7 m/s |
+
+Le retard touche la cible, jamais la stabilisation.
+
+| Essai | Seuil |
+|---|---|
+| Même graine, mêmes mesures | mêmes manches ; autre graine, autres manches |
+| Cible cachée derrière un mur | le pilote vise la dernière place vue ; échoue s'il lit la vraie |
+| 10 minutes seul dans l'arène, 6 vols | un choc au plus par vol de 10 min |
+
+## Lot A : arène grise
+- [ ] Carte de vol libre ordinaire de 60 × 40 × 15 m : murs, filet plein, 8 à 12 obstacles, symétrique par demi-tour, départs à 50 m l'un de l'autre sans vue directe, deux stands.
+- [ ] D'abord avec les couches et retouches actuelles, sans toucher à `map-core`. Si c'est impossible, l'écrire et attendre son tour : une seule branche ouverte y touche.
+
+| Essai | Seuil |
+|---|---|
+| Symétrie | chaque obstacle a son double, à 1 cm près |
+| Passages ; vues | 3 m au moins ; aucune ligne libre de plus de 30 m à hauteur de vol |
+| Drone lancé contre chaque côté et le filet | reste dedans |
+
+## Lot S : duel entier, sans Unreal
+- [ ] Sur les messages du lot S de la course : poses et état des deux côtés, puis « hélice », « réapparition », « pause », « fin ». Bornés, avec version. Une file pleine perd des poses, jamais une touche.
+- [ ] `drone-headless duel ARENE --niveau A --contre B --graine N` : deux pilotes, un arbitre.
+- [ ] `scripts/duels.sh`, commande à part : 3 duels ensemble au plus, environ 25 min par série de 20.
+
+| Essai | Seuil |
+|---|---|
+| Moyen contre moyen, 20 duels | 2 à 8 touches par duel ; aucun camp au-dessus de 65 % des touches |
+| Bon contre débutant, 20 duels | 15 victoires au moins |
+| Places échangées | mêmes seuils |
+| Touche vue par l'arbitre, puis subie par l'autre programme | 20 ms au plus |
+
+**Adversaire planté**, essai obligatoire avec le vrai Betaflight : tué en stationnaire, à 250 ms de jauge, pendant sa réapparition ; puis figé sans mourir.
+- le joueur garde 0,99 réponse par paquet au moins, sa vitesse et sa place ;
+- aucune touche n'arrive après la mort ; aucune hélice ne change ;
+- le duel s'arrête en 5 s au plus, « Adversaire perdu, duel sans résultat », et le vol libre continue ;
+- aucun processus ne reste.
+
+Échoue si l'arbitre attend une réponse, ou garde la dernière pose comme cible.
+
+## Lot J : duel jouable (`drone-cabi`, `Plugins/`)
+- [ ] API, prochain numéro libre : lancer le duel, état des deux places, jauges, événements. Unreal ne calcule aucun angle.
+- [ ] Image : réticule central, jauge autour, contour de l'adversaire **seulement** s'il est visible, direction du tir pendant 1 s, quatre hélices « bridées », stands, temps, score. Couleur **et** forme.
+- [ ] Caméra à l'inclinaison du mode ; même valeur que l'arbitre, vérifiée par une image : la cible au centre est à 0,5° près sur l'axe.
+- [ ] Menu : niveau, cône, réglage des chocs (« Réaliste » par défaut). Raison claire si le duel est indisponible.
+- [ ] Sons créés pour le projet ou CC0, origine écrite.
+- [ ] Acceptation : duel automatique entier dans Unreal, règle de cadence du lot M de la course tenue, images relues.
+- [ ] **Essai de l'utilisateur** : dix duels à la manette, en acro. Accepté si une touche arrive toutes les 15 à 60 s. Sinon, changer dans l'ordre : caméra jusqu'à 20°, cône, arène ; et l'écrire.
+
+## Combien d'adversaires ?
+Trois au plus sur la machine, pour tous les modes. Le duel, lui, garde deux places : **un seul** adversaire. Une mêlée à trois ou quatre changerait score, stands et équilibre : autre conception.
+
+## Relectures
+Une après L et R ; une après P0 ; une après S (d'abord : adversaire planté) ; une après J.
+
+## Risques
+| Risque | Réponse |
+|---|---|
+| Le pilote ne sait pas viser en acro | P0 avant tout le reste du pilote |
+| Duel trop lent à 10° | Décision 17 : 20° permis après l'essai |
+| Pose adverse un peu ancienne | Elle ne sert que jeune ; l'essai mesure son âge |
+| L'arène demande `map-core` | Essais du pilote sur un décor de code ; accord de simu-card |
+
+## Choix à valider
+1. Un seul arbitre, dans le programme du jeu, sur l'horloge du joueur.
+2. Adversaire planté : duel sans résultat, ni victoire ni défaite.
+3. Sans droit au temps réel : duel indisponible, pas de vol enregistré.
+4. Un seul adversaire en duel ; la limite de trois reste pour la course.
+5. P0 peut arrêter le travail : seuils écrits ici, avant l'essai.

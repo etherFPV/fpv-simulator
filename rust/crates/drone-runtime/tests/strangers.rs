@@ -18,7 +18,7 @@ const MARS: &str = include_str!("../../drone-headless/essais/mars.toml");
 const DRONE: &str =
     include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
 const GUSTS: &str = include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml");
-const LESSON: &str = include_str!("../../../../maps/ecole/lecons/lecon-1.toml");
+const LESSON: &str = include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-1.toml");
 
 /// Valeurs qui trompent un lecteur.
 const TRAPS: [&str; 16] = [

@@ -19,8 +19,10 @@ drone-params.workspace = true
 drone-power.workspace = true
 drone-profile.workspace = true
 drone-rules.workspace = true
+dscol.workspace = true
 glam.workspace = true
 libc.workspace = true
+libm.workspace = true
 map-format.workspace = true
 rtrb = "0.3"
 serde.workspace = true
@@ -30,5 +32,4 @@ triple_buffer = "9"
 weather.workspace = true
 
 [dev-dependencies]
-dscol.workspace = true
 rand_chacha.workspace = true

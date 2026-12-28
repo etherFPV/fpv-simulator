@@ -1,4 +1,5 @@
 //! Pilote automatique simple, pour les vols scriptés : il ne fait que bouger les manches.
+use crate::hover::{Hover, Throttle};
 use crate::rates::Rates;
 use crate::track::Track;
 use drone_runtime::{ARM_CHANNEL, Device, Phase, RcSource, RcView};
@@ -25,10 +26,19 @@ pub enum Order {
     /// Comme `Hold`, pour un drone lent sous une autre gravité : l'accélération voulue donne
     /// l'inclinaison.
     HoldSoft(DVec3),
+    /// Comme `HoldSoft`, dans le vent de n'importe quel monde : tout y est compté en m/s².
+    HoldSoftInWind(DVec3),
     /// Mode Angle : inclinaison tenue, à droite puis en avant, en degrés, à cette hauteur.
     Lean { degrees: [f64; 2], height: f64 },
+    /// Mode Angle, manches au centre, gaz en bas.
+    Sink,
     /// Suivre le tracé donné au départ, en mode Acro, sans tourner le nez.
     Follow,
+    /// Comme `Follow`, à côté du tracé.
+    FollowAside(DVec3),
+    /// Suivre le tracé à cette allure, depuis ce point quand la poursuite commence : distance
+    /// depuis le début du tracé.
+    Pursue { pace: f64, from_m: f64 },
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
     Acro { sticks: [f64; 3], throttle: f64 },
     /// Radio débranchée.
@@ -42,12 +52,19 @@ pub struct Orders(Arc<Mutex<Order>>);
 pub struct Pilot {
     orders: Orders,
     current: Order,
-    /// Gaz du stationnaire.
-    base: f64,
-    /// Gaz ajoutés peu à peu pour annuler l'erreur d'altitude.
+    /// Stationnaire sans vent, batterie pleine.
+    steady: Hover,
+    /// Ce que Betaflight fait du manche des gaz.
+    range: Throttle,
+    /// Gaz ajoutés peu à peu pour annuler l'erreur d'altitude, pour `Hold`.
     trim: f64,
+    /// Même rôle pour `HoldSoft` et `Lean`, en m/s² : le même nombre de gaz ne pousse pas pareil d'un
+    /// drone à l'autre.
+    lift_trim: f64,
     /// Manches ajoutés peu à peu contre le vent, dans le repère du monde.
     against: DVec3,
+    /// Même rôle pour `HoldSoftInWind`, en m/s².
+    push_back: DVec3,
     track: Track,
     rates: Rates,
     gravity: f64,
@@ -62,7 +79,8 @@ impl Orders {
     /// `device` : `Other`, sauf pour essayer les records.
     pub fn pilot(
         &self,
-        base: f64,
+        steady: Hover,
+        range: Throttle,
         track: Track,
         rates: Rates,
         gravity: f64,
@@ -71,9 +89,12 @@ impl Orders {
         Pilot {
             orders: self.clone(),
             current: Order::Disarmed,
-            base,
+            steady,
+            range,
             trim: 0.0,
+            lift_trim: 0.0,
             against: DVec3::ZERO,
+            push_back: DVec3::ZERO,
             track,
             rates,
             gravity,
@@ -89,6 +110,7 @@ fn channel(x: f64) -> u16 {
 impl RcSource for Pilot {
     fn channels(&mut self, view: &RcView) -> Option<[u16; 16]> {
         // La boucle n'attend jamais : consigne occupée, on garde la précédente.
+        let before = self.current;
         if let Ok(order) = self.orders.0.try_lock() {
             self.current = *order;
         }
@@ -98,7 +120,10 @@ impl RcSource for Pilot {
             Order::Unplugged => return None,
             Order::Disarmed => {
                 self.trim = 0.0;
+                self.lift_trim = 0.0;
                 self.against = DVec3::ZERO;
+                self.push_back = DVec3::ZERO;
+                self.track.restart();
                 return Some(c);
             }
             Order::Armed => ([0.0; 3], 0.0),
@@ -107,7 +132,7 @@ impl RcSource for Pilot {
                 c[ANGLE_CHANNEL] = 2000;
                 self.hold(view, target)
             }
-            Order::HoldSoft(target) => {
+            Order::HoldSoft(target) | Order::HoldSoftInWind(target) => {
                 c[ANGLE_CHANNEL] = 2000;
                 self.hold_soft(view, target)
             }
@@ -116,6 +141,10 @@ impl RcSource for Pilot {
                 let error = height - view.state.position.z;
                 (self.lean(degrees), self.lift(view, error))
             }
+            Order::Sink => {
+                c[ANGLE_CHANNEL] = 2000;
+                ([0.0; 3], 0.0)
+            }
             Order::Nudge(target, asked) => {
                 c[ANGLE_CHANNEL] = 2000;
                 let (held, throttle) = self.hold(view, target);
@@ -123,6 +152,18 @@ impl RcSource for Pilot {
                 (std::array::from_fn(pick), throttle)
             }
             Order::Follow => self.track.steer(view.state),
+            Order::FollowAside(shift) => {
+                let mut state = *view.state;
+                state.position -= shift;
+                self.track.steer(&state)
+            }
+            Order::Pursue { pace, from_m } => {
+                if !matches!(before, Order::Pursue { .. }) {
+                    self.track.seek(from_m);
+                }
+                self.track.set_pace(pace);
+                self.track.steer(view.state)
+            }
         };
         c[ARM_CHANNEL] = 2000;
         c[0] = channel(sticks[0]);
@@ -155,13 +196,16 @@ impl Pilot {
     fn lift(&mut self, view: &RcView, error: f64) -> f64 {
         let s = view.state;
         let climb = error.clamp(-2.0, 2.0);
-        if view.phase == Phase::Flying {
-            self.trim = (self.trim + 2e-5 * climb).clamp(-0.1, 0.1);
+        // Près du but seulement : en montée, elle s'accumulerait et ferait dépasser.
+        if view.phase == Phase::Flying && error.abs() < 1.0 {
+            let most = 0.3 * self.gravity;
+            self.lift_trim = (self.lift_trim + 2e-4 * error).clamp(-most, most);
         }
         let wanted = (0.5 * climb - 1.2 * s.velocity.z).clamp(-1.0, 1.0);
         let up = (s.attitude * DVec3::Z).z.max(0.5);
-        let push = (1.0 + wanted / self.gravity) / up;
-        (self.base * push.sqrt() + self.trim).clamp(0.02, 0.95)
+        let push = (1.0 + (wanted + self.lift_trim) / self.gravity).max(0.0) / up;
+        let command = self.steady.command * push.sqrt();
+        self.range.stick(command).clamp(0.02, 0.95)
     }
 
     fn hold_soft(&mut self, view: &RcView, target: DVec3) -> ([f64; 3], f64) {
@@ -170,7 +214,16 @@ impl Pilot {
         let ahead = (s.attitude * DVec3::X).with_z(0.0).normalize_or(DVec3::X);
         let left = DVec3::Z.cross(ahead);
         let flat = error.with_z(0.0).clamp_length_max(3.0);
-        let wanted = 0.25 * flat - 0.8 * s.velocity;
+        let wanted = if matches!(self.current, Order::HoldSoftInWind(_)) {
+            if view.phase == Phase::Flying {
+                // Un reste d'inclinaison pour freiner et revenir.
+                let most = self.gravity * (0.8 * self.rates.angle_limit).to_radians().tan();
+                self.push_back = (self.push_back + 1e-4 * flat).clamp_length_max(most);
+            }
+            0.5 * flat - 1.2 * s.velocity + self.push_back
+        } else {
+            0.25 * flat - 0.8 * s.velocity
+        };
         let degrees = |axis: DVec3| (wanted.dot(axis) / self.gravity).atan().to_degrees();
         let sticks = self.lean([-degrees(left), degrees(ahead)]);
         (sticks, self.lift(view, error.z))
@@ -196,10 +249,118 @@ impl Pilot {
             self.trim = (self.trim + 5e-5 * climb).clamp(-0.1, 0.1);
         }
         let up = (s.attitude * DVec3::Z).z.max(0.5);
-        let throttle = self.base + self.trim + 0.06 * climb - 0.06 * s.velocity.z;
+        let throttle = self.steady.throttle + self.trim + 0.06 * climb - 0.06 * s.velocity.z;
         (
             [-lean(left), lean(ahead), 0.0],
             (throttle / up).clamp(0.02, 0.9),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hover::hover;
+    use drone_core::{Environment, Inputs, SUBSTEP_S, State, World, step};
+    use drone_params::DroneParams;
+    use drone_runtime::FcReport;
+    use glam::DQuat;
+
+    /// Plus grand écart, en m, dans les 10 dernières secondes de 60 s de vent régulier. Noyau seul :
+    /// Betaflight est remplacé par une attitude qui suit la consigne en 0,3 s.
+    fn drift(order: fn(DVec3) -> Order, wind: DVec3) -> f64 {
+        let text =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let settings = include_str!("../../drone-headless/essais/titan-5inch/betaflight.txt");
+        let p = DroneParams::from_toml(text).unwrap();
+        let env = Environment {
+            gravity: 1.35,
+            rho: 5.4,
+            sound_speed: 195.0,
+            ..Environment::default()
+        };
+        let range = Throttle::read(settings).unwrap();
+        let rates = Rates::read(settings).unwrap();
+        let steady = hover(&p, &env, range).unwrap();
+        let orders = Orders::default();
+        let (track, device) = (Track::default(), Device::Other);
+        let mut pilot = orders.pilot(steady, range, track, rates.clone(), env.gravity, device);
+        let home = DVec3::Z * 5.0;
+        orders.set(order(home));
+        let world = World::flat(-1e6);
+        let mut s = State::new(&p, home, DQuat::IDENTITY);
+        let (mut lean, mut worst) = (DVec3::ZERO, 0.0_f64);
+        for ms in 0..60_000_u32 {
+            let c = pilot
+                .channels(&RcView {
+                    step: u64::from(ms),
+                    time_s: f64::from(ms) * 1e-3,
+                    phase: Phase::Flying,
+                    state: &s,
+                    fc: &FcReport::default(),
+                })
+                .unwrap();
+            // Inclinaison demandée par ces manches, en radians, à droite puis en avant.
+            let asked = |axis: usize| {
+                let stick = (f64::from(c[axis]) - 1500.0) / 500.0;
+                let share = rates.requested(axis, stick) / rates.requested(axis, 1.0);
+                (share * rates.angle_limit).to_radians()
+            };
+            lean += (DVec3::new(asked(0), asked(1), 0.0) - lean) * (1e-3 / 0.3);
+            let input = Inputs {
+                motor_cmd: [range.command((f64::from(c[2]) - 1000.0) / 1000.0); 4],
+                wind: [wind; 5],
+                env: env.clone(),
+            };
+            for _ in 0..(1e-3 / SUBSTEP_S).round() as u32 {
+                s.attitude = DQuat::from_scaled_axis(lean);
+                s.angular_momentum = DVec3::ZERO;
+                step(&mut s, &p, &input, &world, SUBSTEP_S);
+            }
+            if ms > 50_000 {
+                worst = worst.max(s.position.distance(home));
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn soft_pilot_holds_in_wind() {
+        // Vent moyen de `titan-vent.toml` à 5 m de haut.
+        let wind = DVec3::new(1.5, 1.0, 0.0);
+        let held = drift(Order::HoldSoftInWind, wind);
+        assert!(held < 0.5, "{held}");
+        // Sans apprendre le vent, il reste loin du point.
+        let left = drift(Order::HoldSoft, wind);
+        assert!(left > 1.0, "{left}");
+        println!("{held:.2} m, {left:.2} m sans apprendre le vent");
+    }
+
+    /// La correction de hauteur ne s'accumule qu'à moins de 1 m du but : plus loin, elle ferait dépasser.
+    #[test]
+    fn height_is_learned_near_the_target_only() {
+        let settings = include_str!("../../drone-headless/essais/titan-5inch/betaflight.txt");
+        let text =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let p = DroneParams::from_toml(text).unwrap();
+        let range = Throttle::read(settings).unwrap();
+        let rates = Rates::read(settings).unwrap();
+        let steady = hover(&p, &Environment::default(), range).unwrap();
+        let state = State::new(&p, DVec3::ZERO, DQuat::IDENTITY);
+        for (height, learns) in [(-1.1, false), (-0.9, true), (0.9, true), (1.1, false)] {
+            let orders = Orders::default();
+            let track = Track::default();
+            let mut pilot = orders.pilot(steady, range, track, rates.clone(), 9.8, Device::Other);
+            orders.set(Order::HoldSoft(DVec3::Z * height));
+            let view = RcView {
+                step: 0,
+                time_s: 0.0,
+                phase: Phase::Flying,
+                state: &state,
+                fc: &FcReport::default(),
+            };
+            pilot.channels(&view).unwrap();
+            assert_eq!(pilot.lift_trim != 0.0, learns, "{height} m");
+        }
     }
 }

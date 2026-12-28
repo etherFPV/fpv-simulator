@@ -2,6 +2,7 @@ use doc_store::{Store, StoreError};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Dossier vide, hors du dépôt : celui-ci est relié à un serveur, donc refusé.
@@ -135,6 +136,34 @@ fn nothing_is_reached_outside_the_folder() {
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(outside).unwrap();
+}
+
+/// Un tube à la place d'un fichier du programme : refusé tout de suite, avec ou sans lecteur.
+#[test]
+fn a_pipe_is_never_awaited() {
+    let dir = folder("tube");
+    let store = Store::open(&dir).unwrap();
+    store.create("a", b"1", "").unwrap();
+    let pipe = |path: &str| {
+        let path = dir.join(path);
+        let _ = fs::remove_file(&path);
+        let made = Command::new("mkfifo").arg(&path).status().unwrap();
+        assert!(made.success());
+        path
+    };
+    let lock = pipe("a/.lock");
+    let refused = |held: &str| match store.commit("a", 1, b"2", "") {
+        Err(StoreError::Unsafe(p)) => assert_eq!(p, lock, "{held}"),
+        other => panic!("{held} : {other:?}"),
+    };
+    refused("sans lecteur");
+    let reader = fs::OpenOptions::new().read(true).write(true).open(&lock);
+    refused("avec lecteur");
+    drop(reader);
+    fs::remove_file(&lock).unwrap();
+    // Le journal n'empêche jamais d'écrire.
+    pipe(doc_store::JOURNAL);
+    assert_eq!(store.commit("a", 1, b"2", "").unwrap(), 2);
 }
 
 #[test]
