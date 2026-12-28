@@ -1,11 +1,15 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "Algo/Reverse.h"
+#include "Async/Async.h"
+#include "DroneSimFlight.h"
+#include "DroneSimTuner.h"
 #include "DroneUiKeys.h"
 #include "DroneUiSimBackend.h"
 #include "DroneUiTestTools.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include <atomic>
 
 #if WITH_DEV_AUTOMATION_TESTS
 /** Tout ce que voit le pilote, sauf la ligne d'aide, qui suit l'appareil. */
@@ -55,10 +59,12 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 				const FString Key = Describe(M);
 				if (bRecord && !States.Contains(Key))
 				{
+					// Les écrans des réglages ont trop de valeurs pour essayer toutes leurs combinaisons : DroneUi.Options les parcourt.
+					const bool bMore = M.Screen() >= EDroneUiScreen::Controls;
 					States.Add(Key, { Path, {}, M.Screen() == EDroneUiScreen::Home });
 					const FDroneUiModel::FRow Row = M.Rows()[M.Selected()];
 					Items.Add(FString::Printf(TEXT("%d %s %s"), (int32)M.Screen(), *Row.Label, *Row.Value));
-					for (const EDroneUiAction Action : { Up, Down, Accept, Back })
+					for (const EDroneUiAction Action : bMore ? TArray<EDroneUiAction>{ Back } : TArray<EDroneUiAction>{ Up, Down, Accept, Back })
 					{
 						Queue.Add_GetRef(Path).Add(Action);
 					}
@@ -74,8 +80,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 3 lignes à deux valeurs.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 6 : 0));
+			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Problèmes : sa première ligne.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;
@@ -492,6 +498,13 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	Play({ Accept, Down, Down, Down, Down, Down, Down, Down, Accept });
 	Wait();
 	TestTrue(TEXT("en vol"), M.Screen() == EDroneUiScreen::Flight && !M.IsLoading());
+	{
+		const uint32 Quiet = M.Revision();
+		Fake->FakeDevice = EDroneUiDevice::None;
+		M.Tick(0);
+		TestEqual(TEXT("en vol, les menus ne relisent rien"), M.Revision(), Quiet);
+		Fake->FakeDevice = EDroneUiDevice::Radio;
+	}
 	Play({ Down, Accept, Back });
 	TestTrue(TEXT("les menus n'écoutent rien en vol"), M.Screen() == EDroneUiScreen::Flight && Fake->bFlying && !Fake->bPaused);
 	AskPause();
@@ -539,7 +552,7 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 	{
 		FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
 		M.LoadTexts = [](const FString& Language) { return DroneUiLoadTexts(*Language); };
-		M.OnPrefs = [&](const FDroneUiPrefs& Now) { ++Saves; return Now.Save(File); };
+		M.OnPrefs = [&](const FDroneUiPrefs& Now) { ++Saves; return DroneSim::SaveFile(File, Now.Write()); };
 		auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
 		{
 			for (const EDroneUiAction Action : Actions)
@@ -559,7 +572,7 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 		TestNotEqual(TEXT("langue changée"), M.Title(), Before);
 		Play({ Back });
 		TestEqual(TEXT("langue annulée"), M.Title(), Before);
-		Play({ Right, Down, Right, Back, Up, Up, Up, Up, Accept, Down, Right, Down, Down, Down, Right, Down, Right, Right });
+		Play({ Right, Down, Down, Down, Down, Down, Accept, Right, Back, Back, Up, Up, Up, Up, Accept, Down, Right, Down, Down, Down, Right, Down, Right, Right });
 	}
 	TestEqual(TEXT("relu"), (int32)Read.Load(File), (int32)FDroneUiPrefs::EFile::Good);
 	TestTrue(TEXT("thème, langue, carte et dégâts"), !Read.bNight && Read.Language == TEXT("en") && Read.Choice.Map == Fake->FakeMaps[1].Id && Read.bDamageChosen && Read.Choice.Damage == EDroneUiDamage::Simplified);
@@ -583,17 +596,63 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 		M.Do(Up, EDroneUiInput::Keyboard);
 		TestEqual(TEXT("enregistré une fois"), Tries, 1);
 	}
-	TestFalse(TEXT("aucun fichier de travail laissé"), IFileManager::Get().FileExists(*(File + TEXT(".part"))));
+	const FString Part = File + TEXT(".part");
+	TestFalse(TEXT("aucun fichier de travail laissé"), IFileManager::Get().FileExists(*Part));
+	{
+		// Le jeu tué n'importe quand : le fichier est toujours là, entier.
+		std::atomic<bool> bStop = false;
+		TFuture<int32> Holes = Async(EAsyncExecution::Thread, [&]
+			{
+				int32 Out = 0;
+				FString Seen;
+				while (!bStop)
+				{
+					Out += !FFileHelper::LoadFileToString(Seen, *File, FFileHelper::EHashOptions::None, FILEREAD_Silent) || !Seen.EndsWith(TEXT("# fin\n"));
+				}
+				return Out;
+			});
+		bool bSaved = true;
+		for (int32 i = 0; i < 300; ++i)
+		{
+			bSaved &= DroneSim::SaveFile(File, Read.Write());
+		}
+		bStop = true;
+		TestTrue(TEXT("enregistré 300 fois"), bSaved);
+		TestEqual(TEXT("moments sans fichier entier"), Holes.Get(), 0);
+	}
+	{
+		// Coupé avant de prendre son nom : repris s'il est entier, et lui seul.
+		const FString Whole = Read.Write();
+		TestTrue(TEXT("préparé"), IFileManager::Get().Delete(*File) && FFileHelper::SaveStringToFile(Whole, *Part));
+		TestTrue(TEXT("travail entier repris"), Read.Load(File) == FDroneUiPrefs::EFile::Good && Read.Language == TEXT("en") && Read.Write() == Whole);
+		FFileHelper::SaveStringToFile(Whole.Left(Whole.Find(TEXT("map = "))), *Part);
+		// Coupé entre deux lignes : ce qui reste se lit, seule la fin manque.
+		TestTrue(TEXT("travail coupé laissé"), Read.Load(File) == FDroneUiPrefs::EFile::Good && Read == FDroneUiPrefs());
+		IFileManager::Get().Delete(*Part);
+	}
 
-	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"duel\""), TEXT("ghost = \"peut-être\""), TEXT("map = bando"), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
+	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"duel\""), TEXT("ghost = \"peut-être\""), TEXT("map = bando"), TEXT("fov = \"large\""), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
 	{
 		FFileHelper::SaveStringToFile(Bad, *File);
 		TestTrue(Bad, Read.Load(File) == FDroneUiPrefs::EFile::SetAside && Read == FDroneUiPrefs() && !IFileManager::Get().FileExists(*File));
 	}
+	for (const TCHAR* Empty : { TEXT(""), TEXT("\n \n") })
+	{
+		FFileHelper::SaveStringToFile(FString(Empty), *File);
+		TestTrue(TEXT("vide : abîmé, dit"), Read.Load(File) == FDroneUiPrefs::EFile::SetAside);
+	}
 	FString Kept;
 	TestTrue(TEXT("original gardé"), FFileHelper::LoadFileToString(Kept, *(File + TEXT(".abime-1"))) && Kept == TEXT("theme = \"rose\""));
 	FFileHelper::SaveStringToFile(FString(TEXT("# plus tard\nvolume = \"3\"\ntheme = \"day\"\n")), *File);
-	TestTrue(TEXT("clé inconnue ignorée"), Read.Load(File) == FDroneUiPrefs::EFile::Good && !Read.bNight);
+	TestTrue(TEXT("clé inconnue gardée"), Read.Load(File) == FDroneUiPrefs::EFile::Good && !Read.bNight && Read.Write().Contains(TEXT("\nvolume = \"3\"\n")));
+	TestTrue(TEXT("ancien fichier : commandes, image et son par défaut"), Read.Options == FDroneUiOptions() && !Read.Window.IsChosen() && Read.Device.IsEmpty());
+	for (const TCHAR* Bad : { TEXT("plein"), TEXT("plein 0x0"), TEXT("fenetre 1280x"), TEXT("ailleurs 1280x720") })
+	{
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("window = \"%s\"\ntheme = \"day\"\n"), Bad), *File);
+		TestTrue(FString(TEXT("fenêtre abîmée, elle seule : ")) + Bad, Read.Load(File) == FDroneUiPrefs::EFile::Good && Read.Window == FDroneUiWindow() && !Read.bNight);
+	}
+	FFileHelper::SaveStringToFile(FString(TEXT("fov = \"104\"\ntilt = \"900\"\nmotors = \"-5\"\n")), *File);
+	TestTrue(TEXT("valeur inconnue : la plus proche"), Read.Load(File) == FDroneUiPrefs::EFile::Good && Read.Options[EDroneUiOption::Fov] == 105 && Read.Options[EDroneUiOption::Tilt] == 60 && Read.Options[EDroneUiOption::Motors] == 0);
 	IFileManager::Get().DeleteDirectory(*Folder, false, true);
 	return true;
 }
@@ -608,6 +667,7 @@ struct FFakeFlight : IDroneSimFlight
 	FDroneFlightView Flown;
 	/** Ce qui a été demandé en dernier, et la réponse ; vide : encore en lecture. */
 	FDroneFlightChoice Asked;
+	int32 Asks = 0;
 	TOptional<FDroneRecords> Found = FDroneRecords();
 	FFakeFlight()
 	{
@@ -629,12 +689,20 @@ struct FFakeFlight : IDroneSimFlight
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override
 	{
 		Asked = Choice;
+		++Asks;
 		return Found.GetPtrOrNull();
 	}
 	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override
 	{
 		FlownMode = Choice.Mode;
 		Flown = View;
+	}
+	FDronePilotOptions Options;
+	virtual void SetOptions(const FDronePilotOptions& In) override { Options = In; }
+	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString&, FString& OutError) override
+	{
+		OutError = TEXT("aucun");
+		return nullptr;
 	}
 	virtual void Leave() override {}
 	virtual EDroneFlightStep Advance() override { return EDroneFlightStep::Reading; }
@@ -690,6 +758,15 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	const TOptional<FColor> Night = Flight.Flown.Ghost;
 	Race.bNight = false;
 	Real->StartFlight(Race, TEXT("evening"));
+	TestTrue(TEXT("liaison : par défaut, caméra du drone et plein volume"), !Flight.Options.FieldOfView && !Flight.Options.CameraTilt && Flight.Options.MotorVolume == 1 && Flight.Options.WindVolume == 1);
+	Race.Device = TEXT("1234:5678:Radio");
+	Race.Options[EDroneUiOption::Fov] = 100;
+	Race.Options[EDroneUiOption::Tilt] = 0;
+	Race.Options[EDroneUiOption::General] = 50;
+	Race.Options[EDroneUiOption::Motors] = 40;
+	Real->StartFlight(Race, TEXT("evening"));
+	TestTrue(TEXT("liaison : appareil, caméra et volumes du pilote"), Flight.Options.Device == Race.Device && Flight.Options.FieldOfView == 100.0 && Flight.Options.CameraTilt == 0.0
+		&& FMath::IsNearlyEqual(Flight.Options.MotorVolume, 0.2f) && FMath::IsNearlyEqual(Flight.Options.WindVolume, 0.5f));
 	TestTrue(TEXT("liaison : fantôme de la couleur du thème"), Night && Flight.Flown.Ghost && *Night != *Flight.Flown.Ghost);
 	Race.bGhost = false;
 	Real->StartFlight(Race, TEXT("evening"));
@@ -767,6 +844,12 @@ bool FDroneUiRecordsTest::RunTest(const FString&)
 	Flight.Found = FDroneRecords();
 	M.Tick(0);
 	TestTrue(TEXT("réponse montrée sans geste"), M.Revision() != Quiet && Says(TEXT("Aucun record")));
+	const int32 Asks = Flight.Asks;
+	for (int32 i = 0; i < 10; ++i)
+	{
+		M.Tick(0);
+	}
+	TestEqual(TEXT("réponse reçue : plus rien n'est recalculé"), Flight.Asks, Asks);
 	TestTrue(TEXT("question : les choix du vol"), Flight.Asked.Mode == TEXT("etherfpv.base/contre-la-montre") && Flight.Asked.Weather == TEXT("etherfpv.base/calme") && Flight.Asked.Damage == 0);
 	Flight.Found->Best = { { 24318999999, false, false }, { 65004000000, true, true } };
 	TestTrue(TEXT("coupé au millième, comme en vol"), Says(TEXT("24,318 s en acro, radio")));

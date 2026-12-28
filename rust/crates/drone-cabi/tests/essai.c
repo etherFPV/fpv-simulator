@@ -43,6 +43,12 @@ _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
+_Static_assert(sizeof(DsDevice) == 312, "DsDevice");
+_Static_assert(sizeof(DsControlsView) == 2824, "DsControlsView");
+_Static_assert(sizeof(DsTuning) == 80, "DsTuning");
+_Static_assert(sizeof(DsTuningVersion) == 16, "DsTuningVersion");
+_Static_assert(sizeof(DsTunerView) == 272, "DsTunerView");
+_Static_assert(offsetof(DsControlsView, note) == 2564 && offsetof(DsControlsView, detail) == 2568, "note");
 _Static_assert(sizeof(DsContent) == 72, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 _Static_assert(sizeof(DsExtension) == 136, "DsExtension");
@@ -1227,6 +1233,166 @@ static void cycles(const char *toml, size_t n, char **a) {
   VERIFIER(system(c) != 0);
 }
 
+/* Un fichier du joueur est remplacé d'un coup : un autre fichier prend son nom, sans rester à moitié écrit. */
+static void enregistrer(void) {
+  char dossier[] = "/tmp/reglages-XXXXXX", sous[64], f[80], part[96], erreur[256] = "x";
+  VERIFIER(mkdtemp(dossier));
+  snprintf(sous, sizeof sous, "%s/sous", dossier);
+  snprintf(f, sizeof f, "%s/a.toml", sous);
+  snprintf(part, sizeof part, "%s.part", f);
+  VERIFIER(api->save_file(f, (const uint8_t *)"un", 2, erreur, sizeof erreur) == DS_OK && !erreur[0]);
+  char ancien[80];
+  snprintf(ancien, sizeof ancien, "%s/lien", sous);
+  VERIFIER(link(f, ancien) == 0);
+  VERIFIER(api->save_file(f, (const uint8_t *)"deux", 4, NULL, 0) == DS_OK);
+  size_t n;
+  char *neuf = lire(f, &n);
+  VERIFIER(n == 4 && !memcmp(neuf, "deux", 4));
+  free(neuf);
+  neuf = lire(ancien, &n);
+  VERIFIER(n == 2 && !memcmp(neuf, "un", 2) && access(part, F_OK) != 0);
+  free(neuf);
+  /* Un fichier n'est pas un dossier : refusé, et dit. */
+  snprintf(part, sizeof part, "%s/b.toml", f);
+  VERIFIER(api->save_file(part, NULL, 0, erreur, sizeof erreur) == DS_ERROR_FAILED && erreur[0]);
+  VERIFIER(api->save_file(NULL, NULL, 0, NULL, 0) == DS_ERROR_ARGUMENT);
+  unlink(f), unlink(ancien), rmdir(sous), rmdir(dossier);
+}
+
+/* Commandes des menus, sans supposer quel appareil est branché sur la machine. */
+static void commandes(const char *toml, size_t n) {
+  static DsControlsView vue;
+  char dossier[] = "/tmp/commandes-XXXXXX", pourquoi[256] = "";
+  DsControls *c = (DsControls *)1;
+  VERIFIER(mkdtemp(dossier));
+  VERIFIER(api->open_controls(dossier, NULL, NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_controls(NULL, NULL, &c, pourquoi, sizeof pourquoi) == DS_ERROR_ARGUMENT);
+  VERIFIER(!c && pourquoi[0]);
+  VERIFIER(api->controls_view(NULL, &vue) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_choose(NULL, "x") == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_do(NULL, DS_CONTROL_START, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->close_controls(NULL) == DS_OK);
+
+  VERIFIER(api->open_controls(dossier, "0000:0000:absent", &c, NULL, 0) == DS_OK && c);
+  VERIFIER(api->controls_view(c, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_do(c, DS_CONTROL_DEADZONE + 1, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_do(c, DS_CONTROL_INVERT, 4) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_do(c, DS_CONTROL_START, 0) == DS_OK);
+  dormir(0.3);
+  VERIFIER(api->controls_view(c, &vue) == DS_OK && vue.device_count <= 8);
+  /* L'appareil choisi est absent : aucun autre n'est pris, rien ne s'étalonne. */
+  VERIFIER(vue.used == UINT32_MAX && !vue.wizard_active && !vue.has_sticks && !vue.saves);
+  VERIFIER(!vue.device_count || vue.note == DS_NOTE_ABSENT);
+  VERIFIER(api->controls_choose(c, NULL) == DS_OK);
+  const double debut = maintenant();
+  VERIFIER(api->close_controls(c) == DS_OK && maintenant() - debut < 1);
+  VERIFIER(rmdir(dossier) == 0); /* rien d'écrit */
+
+  ouvrir(toml, n);
+  VERIFIER(api->choose_device(NULL, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->choose_device(s, "0000:0000:absent") == DS_OK);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_RADIO) == DS_OK);
+  VERIFIER(api->choose_device(s, NULL) == DS_ERROR_STATE);
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+}
+
+/* Réglages Betaflight : contrat, sans lancer Betaflight. */
+static void reglages(const char *base) {
+  DsCatalog *c;
+  DsTuner *t = (DsTuner *)1;
+  DsTuning bas, haut, r = {0};
+  DsTunerView vue;
+  char pourquoi[256] = "";
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  VERIFIER(api->open_tuner(NULL, "5inch-6s", "x", "x", &t, NULL, 0) == DS_ERROR_ARGUMENT && !t);
+  VERIFIER(api->open_tuner(c, "5inch-6s", "x", "", &t, pourquoi, sizeof pourquoi) == DS_ERROR_ARGUMENT && pourquoi[0]);
+  VERIFIER(api->open_tuner(c, "absent", "x", "x", &t, NULL, 0) == DS_ERROR_FAILED && !t);
+  VERIFIER(api->open_tuner(c, "5inch-6s", "x", "x", NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  VERIFIER(api->tuner_view(NULL, &vue) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->tuner_apply(NULL, &r) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->tuner_do(NULL, DS_TUNER_READ, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->close_tuner(NULL) == DS_OK);
+
+  VERIFIER(api->tuning_bounds(5, &bas, &haut) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->tuning_bounds(0, NULL, &haut) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->tuning_preset(0, 3, &r) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->tuning_preset(0, 0, NULL) == DS_ERROR_ARGUMENT);
+  r.angle_limit = 45;
+  for (uint32_t type = 0; type < 5; type++)
+    for (uint32_t force = 0; force < 3; force++) {
+      VERIFIER(api->tuning_bounds(type, &bas, &haut) == DS_OK);
+      VERIFIER(api->tuning_preset(type, force, &r) == DS_OK && r.rates_type == type && r.angle_limit == 45);
+      for (int i = 0; i < 12; i++) {
+        const uint32_t v = r.axes[i / 4][i % 4];
+        VERIFIER(v >= bas.axes[i / 4][i % 4] && v <= haut.axes[i / 4][i % 4]);
+      }
+    }
+  /* « Actual » normal : 670 °/s demandés, sauf sur l'axe dont la limite est plus basse. */
+  double pleine[3];
+  VERIFIER(api->tuning_preset(3, 1, &r) == DS_OK);
+  r.axes[2][3] = 500;
+  VERIFIER(api->tuning_full_stick(&r, &pleine) == DS_OK);
+  VERIFIER(pleine[0] > 669.9 && pleine[0] < 670.1 && pleine[1] == pleine[0] && pleine[2] == 500);
+  r.rates_type = 5;
+  VERIFIER(api->tuning_full_stick(&r, &pleine) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->tuning_full_stick(NULL, &pleine) == DS_ERROR_ARGUMENT);
+}
+
+static DsTunerView attendre(DsTuner *t) {
+  DsTunerView vue;
+  const double debut = maintenant();
+  do {
+    dormir(0.02);
+    VERIFIER(maintenant() - debut < 60 && api->tuner_view(t, &vue) == DS_OK);
+  } while (vue.busy);
+  return vue;
+}
+
+/* Le vrai Betaflight : un refus ne change rien, un réglage reste, l'origine revient. */
+static void reglages_vrais(const char *base, char **a) {
+  DsCatalog *c;
+  DsTuner *t;
+  char dossier[512];
+  snprintf(dossier, sizeof dossier, "%s-reglages", a[2]);
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  VERIFIER(api->open_tuner(c, "5inch-6s", a[0], dossier, &t, NULL, 0) == DS_OK);
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  VERIFIER(api->tuner_do(t, DS_TUNER_READ, 0) == DS_ERROR_STATE); /* une demande à la fois */
+  DsTunerView vue = attendre(t);
+  VERIFIER(vue.has_tuning && !vue.problem && !vue.done);
+  VERIFIER(api->tuner_apply(t, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->tuner_do(t, DS_TUNER_REPAIR + 1, 0) == DS_ERROR_ARGUMENT);
+  const DsTuning origine = vue.tuning;
+  DsTuning voulu = origine;
+  voulu.angle_limit = 81;
+  VERIFIER(api->tuner_apply(t, &voulu) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(vue.problem == DS_TUNING_OUT_OF_RANGE && vue.value == 81 && vue.min == 10 && vue.max == 80);
+  VERIFIER(!strcmp((const char *)vue.name, "angle_limit") && !vue.done);
+  VERIFIER(!memcmp(&vue.tuning, &origine, sizeof origine));
+  voulu.angle_limit = 40;
+  VERIFIER(api->tuner_apply(t, &voulu) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(!vue.problem && vue.done == 1 && vue.tuning.angle_limit == 40 && vue.versions[0].reason == 2);
+  VERIFIER(api->tuner_do(t, DS_TUNER_RESET, 0) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(!vue.problem && vue.done == 2 && !memcmp(&vue.tuning, &origine, sizeof origine));
+  VERIFIER(vue.version_count >= 2 && vue.versions[0].reason == 5 && vue.versions[1].reason == 2);
+  VERIFIER(api->tuner_do(t, DS_TUNER_RESTORE, vue.versions[1].number) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(!vue.problem && vue.tuning.angle_limit == 40);
+  VERIFIER(api->tuner_do(t, DS_TUNER_RESTORE, 999999) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(vue.problem == DS_TUNING_CHANGED && vue.tuning.angle_limit == 40);
+  /* Fermé pendant une demande : rendu vite. */
+  VERIFIER(api->tuner_do(t, DS_TUNER_RESET, 0) == DS_OK);
+  dormir(0.3);
+  const double debut = maintenant();
+  VERIFIER(api->close_tuner(t) == DS_OK && maintenant() - debut < 3);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4 && argc != 7) return 2;
   void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
@@ -1245,6 +1411,8 @@ int main(int argc, char **argv) {
   size_t m;
   char *petit = lire(argv[3], &m);
   contrat(toml, n);
+  enregistrer();
+  commandes(toml, n);
   drones(toml, n, petit, m);
   free(petit);
   carte(toml, n);
@@ -1252,11 +1420,13 @@ int main(int argc, char **argv) {
   catalogue(toml, n, getenv("DRONE_BASE"));
   catalogue_abime(getenv("DRONE_BASE"));
   extensions(getenv("DRONE_BASE"), getenv("DRONE_ARCHIVES"));
+  reglages(getenv("DRONE_BASE"));
   meteo(getenv("DRONE_BASE"));
   modes(getenv("DRONE_BASE"));
   lecons(getenv("DRONE_BASE"));
   records_absents(getenv("DRONE_BASE"));
   if (argc == 7) {
+    reglages_vrais(getenv("DRONE_BASE"), argv + 4);
     vol(getenv("DRONE_BASE"), argv + 4);
     vent_en_vol(getenv("DRONE_BASE"), argv + 4);
     profil_rouvert(getenv("DRONE_BASE_COURTE"), argv + 4);

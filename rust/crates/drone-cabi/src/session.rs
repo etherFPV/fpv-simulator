@@ -847,6 +847,14 @@ impl DsSession {
         })
     }
 
+    pub fn choose_device(&mut self, key: Option<String>) -> Result<(), Failure> {
+        if self.input.choose(key) {
+            Ok(())
+        } else {
+            Err(Failure::State("La radio est déjà cherchée"))
+        }
+    }
+
     pub fn set_input_source(&mut self, source: u32) -> Result<(), Failure> {
         if source > DS_INPUT_TEST_RADIO {
             return Err(Failure::Argument("Source de voies inconnue"));

@@ -1,4 +1,5 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DroneSimFlight.h"
 #include "DroneSimLibrary.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
@@ -30,6 +31,18 @@ FString DroneSim::GameFile(EGameFile File)
 	const TCHAR* const Paths[] = { TEXT("Simulateur/libdrone_cabi.so"), TEXT("Betaflight/betaflight_SITL.elf"), TEXT("extensions/etherfpv.base") };
 #endif
 	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Paths[int32(File)]);
+}
+
+bool DroneSim::SaveFile(const FString& File, const FString& Text)
+{
+	const FTCHARToUTF8 Bytes(*Text);
+	char Error[256] = "";
+	if (GApi && GApi->save_file(TCHAR_TO_UTF8(*FPaths::ConvertRelativePathToFull(File)), reinterpret_cast<const uint8*>(Bytes.Get()), Bytes.Length(), Error, sizeof Error) == DS_OK)
+	{
+		return true;
+	}
+	UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_FICHIER %s"), GApi ? UTF8_TO_TCHAR(Error) : *GLoadError);
+	return false;
 }
 
 class FDroneSimModule : public IModuleInterface

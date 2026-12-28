@@ -1,4 +1,5 @@
-//! Voies du drone : la première radio trouvée, ou celles données par l'appelant.
+//! Voies du drone : la radio choisie, ou la seule branchée, ou celles données par l'appelant.
+use crate::controls::pick;
 use crate::types::{DS_INPUT_CALLER, DS_INPUT_NONE, DS_INPUT_RADIO, DS_INPUT_TEST_RADIO};
 use drone_radio::{Calibration, DeviceInfo, RadioThread, default_calibration, list_devices};
 use drone_runtime::{Device, RcSource, RcView};
@@ -31,6 +32,8 @@ struct Shared {
 pub struct Input {
     shared: Arc<Shared>,
     calibrations: Option<PathBuf>,
+    /// Clé de l'appareil choisi par le joueur.
+    wanted: Option<String>,
     search: Option<JoinHandle<()>>,
     tell: Sender<String>,
     news: Receiver<String>,
@@ -42,6 +45,7 @@ impl Input {
         Self {
             shared: Arc::default(),
             calibrations,
+            wanted: None,
             search: None,
             tell,
             news,
@@ -56,14 +60,23 @@ impl Input {
         self.shared.radio.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Faux si la recherche a déjà commencé.
+    pub fn choose(&mut self, wanted: Option<String>) -> bool {
+        let early = self.search.is_none();
+        if early {
+            self.wanted = wanted;
+        }
+        early
+    }
+
     /// Une radio n'est cherchée, donc réservée, qu'à la première demande.
     pub fn set_source(&mut self, source: u32) -> std::io::Result<()> {
         if source == DS_INPUT_RADIO && self.search.is_none() {
             let (shared, dir) = (self.shared.clone(), self.calibrations.clone());
-            let tell = self.tell.clone();
+            let (tell, wanted) = (self.tell.clone(), self.wanted.clone());
             let thread = std::thread::Builder::new()
                 .name("radio-recherche".into())
-                .spawn(move || search(&shared, dir, &tell))?;
+                .spawn(move || search(&shared, dir, wanted.as_deref(), &tell))?;
             self.search = Some(thread);
         }
         self.shared.source.store(source, Relaxed);
@@ -148,10 +161,15 @@ impl RcSource for Reader {
     }
 }
 
-fn search(shared: &Shared, calibrations: Option<PathBuf>, tell: &Sender<String>) {
+fn search(
+    shared: &Shared,
+    calibrations: Option<PathBuf>,
+    wanted: Option<&str>,
+    tell: &Sender<String>,
+) {
     let mut said = String::new();
     while !shared.stop.load(Relaxed) {
-        match find(calibrations.as_ref()) {
+        match find(calibrations.as_ref(), wanted) {
             Ok(Some((radio, message))) => {
                 *shared.radio.lock().unwrap_or_else(|e| e.into_inner()) = Some(radio);
                 let _ = tell.send(message);
@@ -168,13 +186,13 @@ fn search(shared: &Shared, calibrations: Option<PathBuf>, tell: &Sender<String>)
     }
 }
 
-fn find(calibrations: Option<&PathBuf>) -> Result<Option<(Radio, String)>, String> {
+fn find(
+    calibrations: Option<&PathBuf>,
+    wanted: Option<&str>,
+) -> Result<Option<(Radio, String)>, String> {
     let devices = list_devices().map_err(|e| e.to_string())?;
-    let Some(device) = devices.iter().find(|d| d.problem.is_none()) else {
-        return match devices.first().and_then(|d| d.problem.clone()) {
-            Some(problem) => Err(problem),
-            None => Ok(None),
-        };
+    let Some(device) = pick(&devices, wanted)? else {
+        return Ok(None);
     };
     let name = &device.id.name;
     let (calibration, message) = match saved(calibrations, device) {

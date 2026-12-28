@@ -6,13 +6,27 @@
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause };
-constexpr int32 DroneUiScreens = 5;
-enum class EDroneUiSetting : uint8 { Theme, Language, Ghost, Style };
-constexpr int32 DroneUiSettings = 3; // « Image » (réaliste ou manga) reste caché tant que le manga n'est pas fini ; le fichier de réglages l'accepte.
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems };
+constexpr int32 DroneUiScreens = 16;
+enum class EDroneUiSetting : uint8 { Theme, Language };
+constexpr int32 DroneUiSettings = 2;
+/** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
+constexpr int32 DroneUiMoreScreens = 6;
 enum class EDroneUiPause : uint8 { Resume, Respawn, Leave };
 /** Dernier appareil utilisé : il décide de la ligne d'aide. */
 enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };
+
+/** Un nom vient d'un fichier ou d'un appareil : une seule ligne, coupée à une longueur fixe. */
+DRONEUIMODEL_API FString DroneUiShortName(const FString& Name, int32 Max = 28);
+
+/** Nouvelle fenêtre à l'essai. */
+struct FDroneUiTrial
+{
+	FDroneUiWindow Before;
+	/** 0 avant la première image. */
+	double End = 0;
+	int32 Left = 15;
+};
 
 /** Écrans, choix et textes, sans aucun affichage. Quatre actions suffisent partout : haut, bas, valider, retour. */
 class DRONEUIMODEL_API FDroneUiModel
@@ -45,6 +59,10 @@ public:
 	void PadStick(const FVector2D& Stick, double Now);
 	/** Faux avec une radio : Unreal peut la voir comme une manette, et le geste compterait deux fois. */
 	bool UsesPad() const { return LastDevice != EDroneUiDevice::Radio; }
+	/** Pendant l'étalonnage, les gestes d'une manette ne vont pas aux menus : son bouton Options abandonne. Faux sur un autre écran. */
+	bool CancelWizard();
+	/** Le bouton, la touche ou la souris qui validait est relâché : un geste risqué trop court ne fait rien. */
+	void Release();
 	/** À chaque image : lit la radio et l'avancement d'un vol demandé. */
 	void Tick(double Now);
 
@@ -79,6 +97,72 @@ public:
 
 private:
 	int32 RowCount() const;
+
+	/** Ouverts depuis les réglages : DroneUiSettingsScreens.cpp. */
+	bool IsMore() const { return Current >= EDroneUiScreen::Controls; }
+	int32 MoreCount() const;
+	TArray<FString> MoreOptions(int32 Row) const;
+	int32 MoreRank(int32 Row) const;
+	void SetMoreRank(int32 Row, int32 Rank);
+	void OpenMore(EDroneUiScreen Screen);
+	void MoreAccept();
+	void MoreBack();
+	/** Réglages, sur la ligne de cet écran. */
+	void BackToSettings();
+	/** Passe les réglages au jeu, et relit les appareils. */
+	void SyncMore();
+	FString MoreLabel(int32 Row) const;
+	/** Valeur d'une ligne sans choix. */
+	FString MoreValue(int32 Row) const;
+	/** Position lue d'un manche, ou vide. */
+	FString StickText(int32 Row) const;
+	FString MoreTitle() const;
+	FString MoreSubtitle() const;
+	/** Définitions proposées, avec celle en cours. */
+	TArray<FIntPoint> Sizes() const;
+	void TickTrial(double Now);
+	/** Revient à l'image d'avant l'essai. */
+	void EndTrial();
+	/** Betaflight et Problèmes : DroneUiTuningScreens.cpp. */
+	bool IsDeep() const { return Current == EDroneUiScreen::Betaflight || Current >= EDroneUiScreen::Rates; }
+	int32 DeepCount() const;
+	TArray<FString> DeepOptions(int32 Row) const;
+	int32 DeepRank(int32 Row) const;
+	void SetDeepRank(int32 Row, int32 Rank);
+	FString DeepLabel(int32 Row) const;
+	FString DeepValue(int32 Row) const;
+	FString DeepTitle() const;
+	FString DeepSubtitle() const;
+	void DeepAccept();
+	void DeepBack();
+	/** Rang, dans un réglage, du nombre que montre une ligne. */
+	int32 Place(int32 Row) const;
+	/** Valeurs proposées pour ce nombre. */
+	TArray<int32> Numbers(int32 Row) const;
+	/** Voies proposées pour le mode Angle, 0 pour aucune. */
+	TArray<int32> Switches() const;
+	/** Réparer, restaurer, revenir à l'origine : à tenir une seconde. */
+	bool IsRisky(int32 Row) const;
+	bool IsDraft() const { return Tuner.bHasTuning && !(Wanted == Tuner.Now); }
+	void KeepTuner(bool bKeep);
+	void SyncTuner();
+	void TickHold(double Now);
+	/** Manche d'une radio ou d'une manette, qui valide aussi ou relâche un geste tenu. */
+	void Steer(FDroneUiStick& Stick, const FVector2D& At, double Now, EDroneUiInput From);
+	struct FProblem
+	{
+		/** Textes « probleme.Key » et « probleme.Key.detail ». */
+		FString Key;
+		/** Écran où agir. */
+		EDroneUiScreen Go;
+	};
+	TArray<FProblem> Problems() const;
+	/** Texte que le pilote peut envoyer. */
+	FString Summary() const;
+
+	/** Ce geste est pour l'étalonnage, pas pour les menus. */
+	bool IsForWizard(EDroneUiInput From) const { return Current == EDroneUiScreen::Wizard && Live.Step != EDroneUiStep::Done && (From == EDroneUiInput::Radio || From == EDroneUiInput::Gamepad); }
+
 	/** Prêt à voler : appareil étalonné, et Betaflight en ordre. */
 	bool IsReady() const { return LastDevice != EDroneUiDevice::None && bLastCalibrated && (LastBetaflight == EDroneUiBetaflight::Ready || LastBetaflight == EDroneUiBetaflight::Installed); }
 	/** Relit l'état du jeu. Un premier choix, vide, devient le premier de sa liste ; un choix disparu reste tel quel. */
@@ -108,10 +192,14 @@ private:
 	/** Valeurs possibles d'une ligne de l'écran. */
 	TArray<FString> Options(int32 Row) const;
 	void ChangeValue(int32 Step);
+	/** Une liste a pu raccourcir : la ligne choisie existe toujours. */
+	void KeepRow();
 	void Accept();
 	void Back();
 	void Open(EDroneUiScreen Screen);
 	FString Number(double Value, int32 Decimals) const;
+	/** Un nombre des rates, comme Betaflight Configurator l'écrit pour le type choisi. */
+	FString RateText(int32 Which, int32 Raw) const;
 	/** Records à battre, ou pourquoi il n'y en a pas ; vide si le verdict n'en parle pas. */
 	FString RecordText(const FDroneUiVerdict& Verdict) const;
 
@@ -133,10 +221,34 @@ private:
 	bool bUnsaved = false;
 	/** Ce qu'il y avait avant la modification en cours. */
 	TOptional<FDroneUiPrefs> BeforeEdit;
+	/** Derniers appareils lus, et ce que le jeu a déjà reçu. */
+	FDroneUiControls Live;
+	FString ChosenDevice;
+	bool bControls = false;
+	FDroneUiOptions Applied;
+	/** Fenêtre composée à l'écran, pas encore essayée. */
+	FDroneUiWindow Draft, BeforeDraft;
+	TOptional<FDroneUiTrial> Trial;
+	/** Réglages lus, et brouillon du pilote : rien ne part vers Betaflight avant « Appliquer ». */
+	bool bTuner = false;
+	FDroneUiTuner Tuner;
+	FDroneUiTuning Wanted, BeforeWanted;
+	int32 Axis = 0, BeforeAxis = 0;
+	/** Quitter avec un brouillon demande un second retour. */
+	bool bLeaveDraft = false;
+	/** Fin d'un geste tenu ; 0 avant la première image. */
+	TOptional<double> HoldEnd;
+	bool bHoldStick = false;
+	/** Pour « Problèmes ». */
+	int32 LastTuneProblem = 0;
+	bool bFlightFailed = false;
 	/** Ce que montraient les listes : un contenu peut disparaître ou être refusé. */
 	TArray<int32> Seen;
 	/** Dernier verdict montré : un record finit de se lire sans aucun geste. */
 	FString Said;
+	/** `Changes` au dernier verdict, et s'il attendait encore les records. */
+	uint32 JudgedAt = MAX_uint32;
+	bool bReading = false;
 
 	bool bLoading = false;
 	double Progress = 0;
