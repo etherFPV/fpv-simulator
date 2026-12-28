@@ -102,7 +102,7 @@ fn room() -> Vec<(DVec3, DVec3)> {
 fn a_slab_keeps_the_rain_out() {
     let slab = |x: [f64; 2]| (dvec3(x[0], -4.0, 3.0), dvec3(x[1], 4.0, 3.2));
     let ground = (dvec3(-10.0, -10.0, -0.5), dvec3(10.0, 10.0, 0.0));
-    let scene = scene(&[ground, slab([-6.0, -1.0]), slab([1.0, 6.0])]);
+    let scene = scene(&[slab([-6.0, -1.0]), slab([1.0, 6.0]), ground]);
     let top = roofs(&scene, dvec2(-12.0, -12.0), 0.5, [49, 49]);
     let at = |x: f64, y: f64| {
         let node = |v: f64| ((v + 12.0) / 0.5) as usize;
