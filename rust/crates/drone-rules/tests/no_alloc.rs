@@ -124,3 +124,19 @@ fn a_chase_allocates_nothing() {
     let after = COUNT.with(Cell::get);
     assert_eq!((view.again, after), (0, before));
 }
+
+/// Touches, chute et réapparition d'un duel.
+#[test]
+fn a_duel_allocates_nothing() {
+    let mut m = Match::flying(1);
+    m.aim(0, 0.0);
+    m.news.reserve(64);
+    let before = COUNT.with(Cell::get);
+    m.run(2_100);
+    m.crash(1);
+    let asked = m.duel.ask(1);
+    m.run(6_000);
+    std::hint::black_box(m.duel.view());
+    let after = COUNT.with(Cell::get);
+    assert_eq!((asked, m.news.len(), after), (true, 3, before));
+}

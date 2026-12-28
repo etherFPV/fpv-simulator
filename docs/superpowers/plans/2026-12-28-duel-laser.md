@@ -23,7 +23,7 @@ Lu dans `groupe-2` 273bc4e. Rien n'a été compilé ni mesuré pour ce plan. **H
 |---|---|---|
 | L'hôte calcule tout | Chaque drone vole dans son programme | **Arbitre unique dans le jeu**, sur l'horloge du joueur ; l'autre programme reçoit seulement « hélice k à x » |
 | `L` appliqué après chaque `Damage::apply` | `apply` appelé à trois endroits de `Sim` : usure, remise à neuf, reprise | Une seule fonction qui fait les deux |
-| `L` au point de reprise | Un mot libre y vaut zéro dans les anciens journaux | Écrire `1 − L` : zéro veut dire « intact » |
+| `L` au point de reprise | Un mot libre y vaut zéro dans les anciens journaux | Écrire le nombre de touches : zéro veut dire « intact » |
 | Jauge reprise au milieu | L'arbitre n'est pas dans `Sim`, et ne peut pas rejouer les poses de l'autre | Les touches et réparations sont au journal ; la jauge est rejouée par un essai, pas par le journal de vol |
 | Vols enregistrés en secours (décision 47) | Un enregistrement ne vise pas | Sans temps réel : **duel indisponible**, raison affichée |
 | Le pilote vise | `Track` ne tourne jamais le nez et suit un chemin fixe | Pilote de duel, lot P |
@@ -42,9 +42,9 @@ Lu dans `groupe-2` 273bc4e. Rien n'a été compilé ni mesuré pour ce plan. **H
 L, R et A en parallèle. **P est le plus incertain : son premier essai décide de la suite.**
 
 ## Lot L : hélice bridée (`drone-runtime`)
-- [ ] `Sim` garde `L` par hélice : 1, 0,85, 0,65 ou 0,45. Il multiplie `kf`, `kq`, `lambda`, `kh` et `km`, après les dégâts.
-- [ ] `SimCommand::Laser { rotor, factor }`, écrite au journal ; toute autre valeur est refusée. Réapparition et `repair` n'y touchent pas.
-- [ ] Quatre mots de plus au point de reprise.
+- [x] `Sim` garde `L` par hélice : 1, 0,85, 0,65 ou 0,45. Il multiplie `kf`, `kq`, `lambda`, `kh` et `km`, après les dégâts.
+- [x] `SimCommand::Laser { rotor, hits }`, écrite au journal : le nombre de touches, de 0 à 3, donne `L` ; toute autre valeur est refusée. Réapparition et `repair` n'y touchent pas.
+- [x] Quatre mots de plus au point de reprise : ce nombre, où zéro veut dire « intact ».
 
 | Essai | Seuil |
 |---|---|
@@ -57,15 +57,19 @@ L, R et A en parallèle. **P est le plus incertain : son premier essai décide d
 ## Lot R : arbitre (`drone-rules/src/duel.rs`)
 `Duel` reçoit à chaque pas du joueur, pour chaque place : position, axe de la caméra, armé, en contact, vitesse, et « la vue est libre ». Il rend touches, réparations, réapparitions et score. Deux places, pas plus.
 
-- [ ] **Tir** : angle entre l'axe de la caméra et le centre de gravité adverse sous 6° (débutant), 4° (normal) ou 3° (expert) ; 30 m au plus ; vue libre. Tir automatique.
-- [ ] **Jauge** : +1 ms par pas dans le cône, −1 ms sinon. À 300 ms : touche, jauge à zéro, 1,5 s de recharge.
-- [ ] **Hélice touchée** : tirée par l'empreinte de (graine, place visée, numéro de touche), parmi celles au-dessus de 0,45. Toutes à 0,45 : la touche compte, sans autre effet.
-- [ ] **Réapparition** : après une chute seulement, 5 s plus tard, au départ le plus loin de l'adversaire ; `L` conservé.
-- [ ] **Protection** : ni toucher, ni être touché, jusqu'à 2 s après le décollage, 10 s au plus une fois prêt. Les 3 minutes s'arrêtent ; fin de toute façon à 8 minutes.
-- [ ] **Stands** : deux ; 5 s posé, `L` à 1 ; une touche remet les 5 s à zéro ; libre de nouveau 20 s après.
-- [ ] **Fin** : 5 touches ou 3 minutes ; égalité : le moins de réapparitions, sinon match nul.
-- [ ] **Pose adverse ancienne** : au-delà de 50 ms, aucune jauge ne monte ; au-delà de 200 ms, le temps de partie s'arrête ; après 5 s, l'adversaire est perdu [supposé].
-- [ ] **Mode** : fichier de genre `duel` avec départs, stands, cônes, durées et caméra (0 à 10°).
+- [x] **Tir** : angle entre l'axe de la caméra et le centre de gravité adverse sous 6° (débutant), 4° (normal) ou 3° (expert) ; 30 m au plus ; vue libre. Tir automatique.
+- [x] **Jauge** : +1 ms par pas dans le cône, −1 ms sinon. À 300 ms : touche, jauge à zéro, 1,5 s de recharge.
+- [x] **Hélice touchée** : tirée par l'empreinte de (graine, place visée, numéro de touche), parmi celles au-dessus de 0,45. Toutes à 0,45 : la touche compte, sans autre effet.
+- [x] **Réapparition** : après une chute seulement, 5 s plus tard, au départ le plus loin de l'adversaire ; `L` conservé.
+- [x] **Protection** : ni toucher, ni être touché, jusqu'à 2 s après le décollage, 10 s au plus une fois prêt. Les 3 minutes s'arrêtent ; fin de toute façon à 8 minutes.
+- [x] **Stands** : deux ; 5 s posé, `L` à 1 ; une touche remet les 5 s à zéro ; libre de nouveau 20 s après.
+- [x] **Fin** : 5 touches ou 3 minutes ; égalité : le moins de réapparitions, sinon match nul.
+- [x] **Pose adverse ancienne** : au-delà de 50 ms, aucune jauge ne monte ; au-delà de 200 ms, le temps de partie s'arrête ; après 5 s, l'adversaire est perdu [supposé].
+- [x] **Mode** : fichier de genre `duel` (`DuelMode`) avec carte, départs, stands, cônes, durée et caméra (0 à 10°). Le fichier livré viendra avec l'arène.
+
+Précisions du code [supposé] : un drone désarmé ne tire pas ; le début de partie est protégé comme une réapparition ; un drone est « au départ » à moins de 2 m. Une partie s'arrête à cinq touches, donc « toutes les hélices à 0,45 » n'arrive jamais.
+
+**Reste ouvert** : un drone retourné sans choc de plus de 2 m/s ne peut ni redécoller, ni demander une réapparition. À trancher à l'essai jouable.
 
 | Essai | Seuil |
 |---|---|
