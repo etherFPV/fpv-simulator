@@ -1,6 +1,6 @@
 //! Défauts mécaniques des rotors : ce qu'un dégât change aux forces, jamais aux capteurs ni
 //! aux commandes de Betaflight.
-use crate::state::State;
+use crate::state::{State, inertia};
 use drone_params::DroneParams;
 use glam::{DVec2, DVec3, dvec3};
 use std::f64::consts::TAU;
@@ -87,16 +87,33 @@ impl RotorFault {
 /// Un obstacle arrête une pale : il prend `energy` joules à la rotation du rotor, au point
 /// `point` du corps. La même impulsion, tangente au disque, pousse et fait tourner le drone.
 /// Rend l'énergie vraiment prise.
+///
+/// L'obstacle est immobile : il arrête au plus la pale par rapport à lui, jamais il ne la
+/// renvoie. Une pale lente dont le moyeu recule plus vite qu'elle n'avance ne reçoit donc rien,
+/// et l'énergie totale ne monte jamais.
 pub fn brake_rotor(s: &mut State, p: &DroneParams, rotor: usize, energy: f64, point: DVec3) -> f64 {
     let r = &p.rotors[rotor];
-    let lever = (point - DVec3::from_array(r.pos_m)).with_z(0.0);
+    let hub = DVec3::from_array(r.pos_m);
+    let lever = (point - hub).with_z(0.0);
     let (radius, before) = (lever.length(), s.omega[rotor]);
     if radius < 1e-3 || before <= 0.0 || energy.is_nan() || energy <= 0.0 {
         return 0.0;
     }
-    let after = (before * before - 2.0 * energy / r.j_kg_m2).max(0.0).sqrt();
-    // La pale avance selon `spin · ẑ × levier` : l'obstacle pousse à l'opposé.
-    let push = DVec3::Z.cross(lever / radius) * (-r.spin * r.j_kg_m2 * (before - after) / radius);
+    // Sens d'avance de la pale au point touché, et vitesse de la pale par rapport à l'obstacle.
+    let along = DVec3::Z.cross(lever / radius) * r.spin;
+    let hub_speed = s.attitude.inverse() * s.velocity + s.omega_body(p).cross(hub);
+    let tip = before * radius + hub_speed.dot(along);
+    if tip <= 0.0 {
+        return 0.0;
+    }
+    // Le châssis reçoit la poussée au moyeu ; le rotor, le couple autour de son axe.
+    let arm = hub.cross(along);
+    let give = 1.0 / p.body.mass_kg + arm.dot(inertia(p).inverse() * arm);
+    let stop = tip / (radius * radius / r.j_kg_m2 + give);
+    let wanted = (before * before - 2.0 * energy / r.j_kg_m2).max(0.0).sqrt();
+    let impulse = (r.j_kg_m2 * (before - wanted) / radius).min(stop);
+    let after = before - impulse * radius / r.j_kg_m2;
+    let push = along * -impulse;
     s.velocity += s.attitude * push / p.body.mass_kg;
     s.angular_momentum += s.attitude * point.cross(push);
     s.omega[rotor] = after;

@@ -6,6 +6,8 @@ use drone_runtime::{Level, Part, Phase, Pose, Sim, SimConfig, TickInput, TickOut
 use glam::{DQuat, DVec3, dvec3};
 use std::f64::consts::FRAC_PI_2;
 
+mod energie;
+
 const G: f64 = 9.80665;
 /// Commande qui tient à peu près le stationnaire du 5 pouces d'exemple.
 const HOVER: f32 = 0.26;
@@ -67,7 +69,8 @@ fn lose_propeller(sim: &mut Sim, rotor: usize) {
     (0..3).for_each(|blade| sim.wear_blade(rotor, blade, 1.0));
 }
 
-/// Énergie du drone, rotors compris.
+/// Énergie du drone, rotors compris. Un rotor tourne à `spin·Ω + w.z` vu du monde : le terme
+/// croisé `J·spin·Ω·w.z` compte dès que les quatre régimes ne se compensent plus.
 fn energy(sim: &Sim) -> f64 {
     let (s, p) = (sim.state(), sim.worn());
     let w = s.omega_body(p);
@@ -75,7 +78,10 @@ fn energy(sim: &Sim) -> f64 {
     let rotors = p.rotors.iter().zip(&s.omega);
     p.body.mass_kg * (0.5 * s.velocity.length_squared() + G * s.position.z)
         + 0.5 * w.dot(i * w)
-        + rotors.map(|(r, w)| 0.5 * r.j_kg_m2 * w * w).sum::<f64>()
+        + rotors
+            .map(|(r, o)| r.j_kg_m2 * o * (0.5 * o + r.spin * w.z))
+            .sum::<f64>()
+        + energie::unbalance_energy(sim, DVec3::ZERO)
 }
 
 /// Moteurs coupés, sans air : la chute suit exactement la gravité, quel que soit le réglage et

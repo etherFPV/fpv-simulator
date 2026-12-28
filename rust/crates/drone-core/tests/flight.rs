@@ -316,7 +316,42 @@ fn empty_battery_stops_the_motors() {
     s.battery = drone_power::BatteryState::new(&p, 0.002);
     run(&mut s, &p, &inputs(0.6, Environment::default()), 3.0, DT);
     assert!(s.battery.empty);
-    assert!(s.omega.iter().all(|w| *w < 900.0), "{:?}", s.omega);
+    // Arrêt complet, et plus un ampère pour les moteurs : il ne reste que l'électronique.
+    assert!(s.omega.iter().all(|w| *w < 1.0), "{:?}", s.omega);
+    assert!(
+        s.current < 2.0 * p.battery.electronics_w / s.battery.vb,
+        "{} A",
+        s.current
+    );
+}
+
+/// Moteurs coupés en stationnaire : l'ESC ne freine pas (« Brake on stop » coupé par défaut),
+/// les hélices en roue libre portent encore un instant, puis le drone tombe.
+#[test]
+fn cutting_the_motors_in_hover_lets_the_propellers_coast() {
+    let p = params();
+    let mut s = flying(&p);
+    s.omega = [1063.0; 4];
+    let i = inputs(0.0, Environment::default());
+    let (mut t, mut rows) = (0.0, vec![]);
+    for seconds in [0.05, 0.25, 0.5, 1.0, 2.0] {
+        run(&mut s, &p, &i, seconds - t, DT);
+        t = seconds;
+        let (fall, free) = (100.0 - s.position.z, 0.5 * 9.80665 * t * t);
+        println!(
+            "CHUTE moteurs coupés, {t} s : {fall:.3} m (chute libre {free:.3}), {:.0} rad/s",
+            s.omega[0]
+        );
+        rows.push((seconds, fall, free, s.omega[0]));
+    }
+    let at = |t: f64| *rows.iter().find(|r| r.0 == t).unwrap();
+    assert!(at(0.05).3 > 800.0, "{}", at(0.05).3);
+    assert!(at(0.25).1 < 0.8 * at(0.25).2, "{} m", at(0.25).1);
+    assert!(
+        at(1.0).3 == 0.0 && at(2.0).1 > 0.7 * at(2.0).2,
+        "{:?}",
+        at(2.0)
+    );
 }
 
 #[test]
@@ -406,6 +441,8 @@ mod reference {
             let m = &p.rotors[i].motor;
             let e = om[i] / m.kv_rad_s_v;
             let c = ((cmd[i] * vb - e) / m.r_eff_ohm).clamp(-m.i_brake_max_a, m.i_drive_max_a);
+            // Commande nulle : roue libre.
+            let c = if cmd[i] > 0.0 { c } else { 0.0 };
             (c, (e + m.r_eff_ohm * c) * c)
         };
         let drawn = |vb: f64| (b.electronics_w + (0..4).map(|i| motor(i, vb).1).sum::<f64>()) / vb;

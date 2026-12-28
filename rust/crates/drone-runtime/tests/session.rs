@@ -399,6 +399,56 @@ fn mean(samples: &[Sample], from: f64, to: f64, of: impl Fn(&Sample) -> f64) -> 
     inside.iter().sum::<f64>() / inside.len().max(1) as f64
 }
 
+/// Armé, Betaflight ne commande jamais zéro : au sol comme gaz coupés en l'air, il garde son
+/// ralenti. La roue libre à commande nulle ne touche donc que le drone désarmé, où l'hélice
+/// met alors une demi-seconde à s'arrêter au lieu de 0,05 s.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn an_armed_betaflight_never_commands_zero() {
+    let mut f = Flight::start_with("ralenti", ARM_LINE, DVec3::ZERO, Level::Off);
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0 && s.fc.blocks.is_empty()));
+    f.set(Some(sticks(4, 2000, 1000)));
+    assert!(f.wait(3.0, |s, _| s.fc.armed));
+    f.wait(0.3, |_, _| false);
+    // Plus petite commande vue, armé : au sol, en montée, puis gaz coupés en l'air.
+    let lowest = |f: &mut Flight, seconds: f64| {
+        let (mut low, end) = (
+            f64::INFINITY,
+            Instant::now() + Duration::from_secs_f64(seconds),
+        );
+        while Instant::now() < end {
+            let s = f.session.snapshot();
+            assert!(s.fc.armed);
+            low = s.motor_cmd.iter().fold(low, |a, b| a.min(*b));
+            sleep(Duration::from_micros(500));
+        }
+        low
+    };
+    let ground = lowest(&mut f, 1.5);
+    f.set(Some(sticks(4, 2000, 1600)));
+    let climb = lowest(&mut f, 1.5);
+    f.set(Some(sticks(4, 2000, 1000)));
+    let cut = lowest(&mut f, 0.8);
+    println!(
+        "RALENTI armé : au sol {ground:.4}, en montée {climb:.4}, gaz coupés en l'air {cut:.4}"
+    );
+    assert!(ground > 0.02 && climb > 0.02 && cut > 0.02);
+    // Désarmé en l'air : commande nulle, hélices en roue libre.
+    let before = f.session.snapshot().poses[7].omega;
+    f.set(Some(sticks(4, 1000, 1000)));
+    assert!(f.wait(2.0, |s, _| s.motor_cmd == [0.0; 4]));
+    let free = f.record(0.7);
+    let at = |t: f64| free.iter().find(|s| s.t >= t).unwrap().omega[0];
+    println!(
+        "RALENTI désarmé : {:.0} rad/s, puis {:.0} à 0,05 s, {:.0} à 0,25 s, {:.0} à 0,6 s",
+        before[0],
+        at(0.05),
+        at(0.25),
+        at(0.6)
+    );
+    assert!(at(0.05) > 0.5 * before[0] && at(0.6) < 0.1 * before[0]);
+}
+
 /// Stationnaire, puis une hélice entière part. Betaflight n'en sait rien : il garde ses trois
 /// moteurs, et c'est ce qui fait tourner le drone. Rien d'autre que les forces.
 fn lose_a_propeller(rotor: u8) {

@@ -184,16 +184,17 @@ fn a_blade_strike_slows_the_rotor_and_pulls_the_drone() {
         s.omega = [HOVER; 4];
         s.set_omega_body(&p, DVec3::ZERO);
         let before = s;
-        // Bout de pale tout au bout du bras : arrêt net.
+        // Bout de pale tout au bout du bras : arrêt net par rapport à l'obstacle. Le drone,
+        // entraîné, garde à la pale moins de 1 % de son régime.
         let point = hub + hub.normalize() * 0.0635;
         let taken = brake_rotor(&mut s, &p, rotor, 100.0, point);
-        assert_eq!(s.omega[rotor], 0.0);
-        assert!((taken - 0.5 * r.j_kg_m2 * HOVER * HOVER).abs() < 1e-12);
+        assert!(s.omega[rotor] > 0.0 && s.omega[rotor] < 0.01 * HOVER);
+        assert!((taken / (0.5 * r.j_kg_m2 * HOVER * HOVER) - 1.0).abs() < 1e-4);
         assert!(total_energy(&s, &p) < total_energy(&before, &p) - 0.9 * taken);
         // Impulsion de l'obstacle, et son moment : rien d'autre ne change le mouvement.
         let push = (s.velocity - before.velocity) * p.body.mass_kg;
         let size = r.j_kg_m2 * HOVER / 0.0635;
-        assert!((push.length() / size - 1.0).abs() < 1e-9 && push.z.abs() < 1e-12);
+        assert!((push.length() / size - 1.0).abs() < 0.01 && push.z.abs() < 1e-12);
         let lever = s.attitude * point;
         let turn = s.angular_momentum - before.angular_momentum;
         assert!((turn - lever.cross(push)).length() < 1e-12);
@@ -342,5 +343,42 @@ fn a_vibrating_drone_never_gains_energy() {
         let speed = s.velocity.length();
         let most = 2.0 * 2.0 * force / (p.body.mass_kg * HOVER);
         assert!(speed < most, "pas {k} : {speed} m/s pour {most} admis");
+    }
+}
+
+/// L'obstacle est immobile : il ne peut que prendre de l'énergie. Une pale lente, dont le moyeu
+/// recule plus vite qu'elle n'avance, ne doit donc rien recevoir de lui.
+#[test]
+fn a_still_obstacle_never_gives_energy_through_a_blade() {
+    let p = params();
+    for (spin, back, asked) in [
+        (20.0, 5.0, 10.0),
+        (200.0, 5.0, 10.0),
+        (300.0, 30.0, 0.2),
+        (HOVER, 3.0, 10.0),
+        (HOVER, 0.0, 0.8),
+    ] {
+        for rotor in 0..4 {
+            let r = &p.rotors[rotor];
+            let lever = DVec3::X * 0.0635;
+            let point = DVec3::from_array(r.pos_m) + lever;
+            // Sens d'avance de la pale au point touché.
+            let along = DVec3::Z.cross(DVec3::X) * r.spin;
+            let mut s = State::new(&p, DVec3::Z * 5.0, DQuat::IDENTITY);
+            s.omega = [spin; 4];
+            s.set_omega_body(&p, DVec3::ZERO);
+            s.velocity = -along * back;
+            let before = total_energy(&s, &p);
+            let taken = brake_rotor(&mut s, &p, rotor, asked, point);
+            let after = total_energy(&s, &p);
+            assert!(
+                after <= before + 1e-12 && taken >= 0.0,
+                "rotor {rotor}, {spin} rad/s, recul {back} m/s : {before} → {after} J"
+            );
+            // La pale n'est jamais renvoyée en arrière par rapport à l'obstacle.
+            let hub = s.velocity + s.attitude * s.omega_body(&p).cross(DVec3::from_array(r.pos_m));
+            let tip = s.omega[rotor] * 0.0635 + hub.dot(along);
+            assert!(tip >= -1e-9 || taken == 0.0, "pale à {tip} m/s");
+        }
     }
 }
