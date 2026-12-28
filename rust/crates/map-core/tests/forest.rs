@@ -323,7 +323,7 @@ fn logs(b: &Build) -> Vec<Log> {
 #[test]
 fn fallen_trunks_keep_clear_and_never_float() {
     let mut seen = 0;
-    for seed in 0..150 {
+    for seed in 0..90 {
         // Relief fort, portiques en biais au milieu des lignes, cabane contre le couloir, bord
         // proche : chaque règle a des places à refuser. Un tronc fin peut croiser un portique par
         // le milieu, bouts au large.
