@@ -420,6 +420,8 @@ case "${1:-}" in
       vols="$(grep -aoE 'DRONESIM_DRONE choix=[^ ]+ monde=[^ ]+|DRONESIM_CIEL .*' "$J/Mondes.txt" | sed -E 's/DRONESIM_[A-Z]+ //' | sort -u | paste -sd ' ')"
       [ "$vols" = "choix=etherfpv.base/5inch-6s monde=etherfpv.base/titan choix=etherfpv.base/mars-5kg monde=etherfpv.base/mars mars titan" ] ||
         { echo "ÉCHEC : vols inattendus : $vols" >&2; exit 1; }
+      grep -aq 'DRONESIM_METEO choix=etherfpv.base/pluie' "$J/Mondes.txt" && ! grep -aq 'DRONESIM_PLUIE' "$J/Mondes.txt" ||
+        { echo "ÉCHEC : sur Mars, pluie non choisie ou montrée, voir $J/Mondes.txt" >&2; exit 1; }
       grep -q 'world = "etherfpv.base/titan"' "$REGLAGES" || { echo "ÉCHEC : monde non gardé, voir $REGLAGES" >&2; exit 1; }
       exit 0
     fi

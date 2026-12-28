@@ -412,17 +412,23 @@ bool FDroneUiGameWorldsTest::RunTest(const FString&)
 	S.Reach(TEXT("avant le vol"), EDroneUiScreen::PreFlight);
 	auto World = [](const FDroneUiChoice& C) { return C.World; };
 	auto Drone = [](const FDroneUiChoice& C) { return C.Drone; };
+	auto Sky = [](const FDroneUiChoice& C) { return C.Weather; };
 	S.Pick(TEXT("etherfpv.base/mars"), World);
 	S.Check(TEXT("drone de la Terre refusé, drone martien conseillé"), [](const FDroneUiModel& M) { return M.Verdict().Name == TEXT("Vol impossible") && M.Verdict().Detail.Contains(TEXT("Drone martien 5 kg")); });
 	S.Photo(TEXT("monde-mars"));
 	S.Press({ EKeys::Down, EKeys::Down });
 	S.Pick(TEXT("etherfpv.base/mars-5kg"), Drone);
 	S.Check(TEXT("Mars accepté"), [](const FDroneUiModel& M) { return M.Verdict().Name != TEXT("Vol impossible"); });
-	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	// Son vent souffle, mais aucune eau ne tombe hors de la Terre : scripts/unreal.sh le contrôle.
+	S.Press({ EKeys::Down });
+	S.Pick(TEXT("etherfpv.base/pluie"), Sky);
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Flight(TEXT("vol sur Mars"), 100);
 	S.Photo(TEXT("vol-mars"));
 	S.Leave();
-	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up });
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up });
+	S.Pick(TEXT("etherfpv.base/calme"), Sky);
+	S.Press({ EKeys::Up });
 	S.Pick(TEXT("etherfpv.base/5inch-6s"), Drone);
 	S.Press({ EKeys::Up, EKeys::Up });
 	S.Pick(TEXT("etherfpv.base/titan"), World);
