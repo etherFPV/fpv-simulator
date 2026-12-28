@@ -658,7 +658,7 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 		IFileManager::Get().Delete(*Part);
 	}
 
-	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"duel\""), TEXT("ghost = \"peut-être\""), TEXT("map = bando"), TEXT("fov = \"large\""), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
+	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"voltige\""), TEXT("ghost = \"peut-être\""), TEXT("map = bando"), TEXT("fov = \"large\""), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
 	{
 		FFileHelper::SaveStringToFile(Bad, *File);
 		TestTrue(Bad, Read.Load(File) == FDroneUiPrefs::EFile::SetAside && Read == FDroneUiPrefs() && !IFileManager::Get().FileExists(*File));

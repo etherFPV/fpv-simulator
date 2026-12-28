@@ -127,7 +127,9 @@ bool FDroneUiDuelTest::RunTest(const FString&)
 	Play({ Left, Down });
 
 	FDroneUiPrefs Read;
-	TestTrue(TEXT("retrouvé au lancement suivant"), Read.Read(M.Prefs().Write()) && Read.Choice == M.Choice());
+	// Les dégâts d'office ne s'écrivent pas : c'est le menu suivant qui les retrouve.
+	TestTrue(TEXT("lu"), Read.Read(M.Prefs().Write()));
+	TestTrue(TEXT("retrouvé au lancement suivant"), FDroneUiModel(Fake, DroneUiLoadTexts(TEXT("fr")), Read).Choice() == M.Choice());
 	TestFalse(TEXT("visée abîmée"), FDroneUiPrefs().Read(TEXT("aim = \"large\"")));
 
 	while (M.Selected() != (int32)EDroneUiRow::Go)

@@ -62,6 +62,10 @@ private:
 	void SteerLesson(const UDroneSimSubsystem& Sim, uint16 (&Channels)[16]);
 	/** Option -DroneTracePoints= : images avec et sans une longue trace, en alternance. Vrai à la fin. */
 	bool MeasureTrace(UDroneSimSubsystem& Sim, double Since);
+	/** Vol d'essai du duel, dans DroneDuelDemo.cpp : chasse l'adversaire, puis se pose et ne bouge plus. Une image par situation. */
+	void PlayDuel(UDroneSimSubsystem& Sim, const struct DsDuel& Duel);
+	TSet<FString> DuelPhotos;
+	double DuelPhotoTime = 0, DuelEndTime = 0;
 	int32 LessonNumber = 2;
 	DroneSim::FLessonPilot LessonPilot;
 	/** Sans, puis avec la trace, en ms. */

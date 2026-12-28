@@ -173,14 +173,15 @@ void ADroneRivals::Follow(const DsDuel& Duel, bool bGiven, bool bTaken, double D
 	Add(Drawn, 1, FTransform(DroneSim::ToUnreal(Rival.attitude_wxyz), There), DiameterCm, Eye, CmPerPixel);
 	// Sous la caméra : vu d'elle, un trait qui part de l'œil ne serait qu'un point.
 	const FVector Here = Eye - FVector(0, 0, 0.5 * DiameterCm);
-	const float Width = 4 * DroneSim::GhostLineWidth(FVector::Dist(Eye, There), CmPerPixel);
-	if (bGiven)
+	// Par morceaux, de plus en plus larges avec la distance : d'un seul trait, il couvrirait le bas de l'écran.
+	constexpr int32 Parts = 16;
+	const double Ratio = FMath::Max(1.01, FVector::Dist(Eye, There) / FVector::Dist(Eye, Here));
+	auto At = [&](int32 i) { return FMath::Lerp(Here, There, (FMath::Pow(Ratio, double(i) / Parts) - 1) / (Ratio - 1)); };
+	for (int32 i = 0; (bGiven || bTaken) && i < Parts; ++i)
 	{
-		Drawn.Emplace(Here, There, FLinearColor::Green, 0.f, Width, SDPG_World);
-	}
-	if (bTaken)
-	{
-		Drawn.Emplace(There, Here, FLinearColor::Red, 0.f, Width, SDPG_World);
+		const FVector From = At(i), To = At(i + 1);
+		const float Width = 4 * DroneSim::GhostPixels * CmPerPixel * FVector::Dist(Eye, From);
+		Drawn.Emplace(From, To, bGiven ? FLinearColor::Green : FLinearColor::Red, 0.f, Width, SDPG_World);
 	}
 	Lines->DrawLines(Drawn);
 }

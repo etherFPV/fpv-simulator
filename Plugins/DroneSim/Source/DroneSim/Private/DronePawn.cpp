@@ -395,6 +395,11 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	{
 		return;
 	}
+	if (const DsDuel* Duel = Sim.GetDuel())
+	{
+		PlayDuel(Sim, *Duel);
+		return;
+	}
 	const DsSeatState& S = Sim.GetState();
 	// Contre l'ordinateur, armer avant le signal est un faux départ ; et le classement n'est définitif qu'à la fin de la course.
 	const DsRace* Race = Sim.GetRace();

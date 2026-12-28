@@ -229,9 +229,14 @@ void ADroneOsd::DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel)
 		const double Far = 0.24 * Canvas->ClipY, Size = 0.05 * Canvas->ClipY;
 		const FVector2D Tip = DroneSim::OnCircle(Middle, Far + Size, Me.shot_bearing_rad), Foot = DroneSim::OnCircle(Middle, Far, Me.shot_bearing_rad);
 		const FVector2D Way = (Tip - Foot).GetSafeNormal(), Side(-Way.Y, Way.X);
-		for (int32 i = -4; i <= 4; ++i)
+		// Tout le bord noir d'abord : trait par trait, il rayerait la flèche.
+		for (const bool bEdge : { true, false })
 		{
-			Line(Foot + 0.15 * i * Size * Side, Tip, FColor::Red, 1.5f * Thick);
+			for (int32 i = -4; i <= 4; ++i)
+			{
+				const FVector2D From = Foot + 0.15 * i * Size * Side;
+				DrawLine(From.X, From.Y, Tip.X, Tip.Y, bEdge ? FLinearColor::Black : FLinearColor(DroneSim::OsdColor(FColor::Red, bDistinct)), (bEdge ? 4.5f : 3.f) * Thick);
+			}
 		}
 	}
 

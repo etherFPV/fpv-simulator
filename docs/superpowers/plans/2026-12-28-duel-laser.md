@@ -276,14 +276,16 @@ Dix duels moyens sur le bando, graines 1 à 10 :
   - points d'inactivité comptés à part des touches (`idle_points`). La fin à 5 réunit les deux ; à égalité, les vraies touches décident, puis les réapparitions. Le critère « 2 à 9 touches » ne compte que les touches.
   - Treize règles cassées une à une, treize vues échouer. **Reste** : la série de vingt duels à refaire avec cette règle, mêmes seuils ; dire si le pilote est pénalisé.
 - Pourquoi le vrai adversaire touche peu un joueur posé : il patrouille au hasard et le départ est abrité ; sa caméra est relevée de 10° et il reste à 1,8 m du sol au moins, donc il ne vise le sol qu'en avançant, par passages courts [lu dans le code et une trace].
-- [ ] **Écrite, jamais compilée** (`DroneDuel.cpp`, essai `DroneSim.Duel`). Image : réticule central, jauge autour, contour de l'adversaire **seulement** s'il est visible, direction du tir pendant 1 s, quatre hélices « bridées », stands, temps, score. Couleur **et** forme. Français et anglais.
+- [x] Compilée et essayée dans Unreal le 28/12/2026 (`DroneDuel.cpp`, essai `DroneSim.Duel`, captures relues). Image : réticule central, jauge autour, contour de l'adversaire **seulement** s'il est visible, direction du tir pendant 1 s, quatre hélices « bridées », stands, temps, score. Couleur **et** forme. Français et anglais.
   - Un tir manqué n'a pas d'événement : l'arc redescend, c'est tout. Faisceau, croix verte et phrase n'existent que pour une touche annoncée par Rust ; une touche subie montre un faisceau rouge et une flèche.
   - Baisser l'interrupteur après une chute demande le nouveau drone, comme dans les autres modes ; l'arbitre accepte ou non.
 - [x] Relecture de la 125 : à la fin du duel, l'adversaire et son Betaflight s'arrêtent, et les hélices du joueur redeviennent normales ; `relaunch` refusé pendant un duel ; duel fermé en cours de partie sans programme oublié.
-- [ ] Caméra à l'inclinaison et au champ du drone, réglages du pilote ignorés pendant un duel (écrit, jamais compilé) ; même valeur que l'arbitre, vérifiée par une image : la cible au centre est à 0,5° près sur l'axe.
-- [ ] **Écrit, jamais compilé** (essai `DroneUi.Duel`). Menu : niveau, cône, réglage des chocs (« Réaliste » par défaut). Raison claire si le duel est indisponible (autre carte, météo, drone). Revanche dans la pause, comme pour la course.
+- [ ] Caméra à l'inclinaison et au champ du drone, réglages du pilote ignorés pendant un duel (compilé, essayé) ; reste à mesurer : même valeur que l'arbitre, vérifiée par une image : la cible au centre est à 0,5° près sur l'axe.
+- [x] Compilé et essayé dans Unreal (essai `DroneUi.Duel`). Menu : niveau, cône, réglage des chocs (« Réaliste » par défaut). Raison claire si le duel est indisponible (autre carte, météo, drone). Revanche dans la pause, comme pour la course.
 - [ ] Sons créés pour le projet ou CC0, origine écrite.
 - [ ] Acceptation : duel automatique entier dans Unreal, règle de cadence du lot M de la course tenue, images relues.
+  - Fait : `scripts/unreal.sh essai-duel`, deux duels entiers perdus 3 à 5 (touches 3 à 4, un point d'inactivité : le pilote d'essai se pose exprès), images relues. Corrigé d'après elles : faisceau qui couvrait le bas de l'écran, flèche rayée.
+  - Reste : la cadence n'est pas mesurée. Défaut mineur vu : l'étiquette d'un stand ou la distance de l'adversaire peut passer sous une phrase ou sous le viseur.
 - [ ] **Essai de l'utilisateur** : dix duels à la manette, en acro. Accepté si une touche arrive toutes les 15 à 60 s. Sinon, changer dans l'ordre : caméra jusqu'à 20°, cône, arène ; et l'écrire.
 
 ## Combien d'adversaires ?
