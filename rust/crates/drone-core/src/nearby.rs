@@ -7,16 +7,19 @@ use parry3d_f64::bounding_volume::{Aabb, BoundingVolume};
 /// Au-delà, les arbres sont relus à chaque question : plus lent, mais rien n'est oublié.
 const MAX_PIECES: usize = 256;
 
+/// Près de 50 Ko : à remplir sur place, la copier coûterait plus cher que le calcul.
+pub(crate) type Pieces = ArrayVec<(Aabb, Piece), MAX_PIECES>;
+
 pub(crate) struct Nearby<'a> {
     world: &'a Fixed,
     area: Aabb,
-    pieces: ArrayVec<(Aabb, Piece), MAX_PIECES>,
+    pieces: &'a Pieces,
     complete: bool,
 }
 
 impl<'a> Nearby<'a> {
-    pub fn new(world: &'a Fixed, area: Aabb) -> Self {
-        let mut pieces = ArrayVec::new();
+    /// `pieces`, vide, garde les morceaux trouvés.
+    pub fn new(world: &'a Fixed, area: Aabb, pieces: &'a mut Pieces) -> Self {
         let complete = world.visit(&area, |piece| {
             pieces.try_push((piece.bounds(), *piece)).is_ok()
         });

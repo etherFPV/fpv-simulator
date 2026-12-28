@@ -15,6 +15,8 @@ pub struct PoseSample {
     pub velocity: DVec3,
     /// Régimes moteur, rad/s.
     pub omega: [f64; 4],
+    /// Numéro de la météo qui soufflait, 0 sans météo, et son temps en pas.
+    pub weather: (u32, u64),
 }
 
 impl Default for PoseSample {
@@ -25,6 +27,7 @@ impl Default for PoseSample {
             attitude: DQuat::IDENTITY,
             velocity: DVec3::ZERO,
             omega: [0.0; 4],
+            weather: (0, 0),
         }
     }
 }
@@ -50,6 +53,7 @@ pub fn interpolate(poses: &[PoseSample; HISTORY], at: f64) -> PoseSample {
         attitude: a.attitude.slerp(b.attitude, t),
         velocity: a.velocity.lerp(b.velocity, t),
         omega: std::array::from_fn(|k| a.omega[k] + t * (b.omega[k] - a.omega[k])),
+        weather: a.weather,
     }
 }
 

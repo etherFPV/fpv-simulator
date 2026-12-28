@@ -5,8 +5,11 @@
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
 #include "DroneSound.h"
+#include "DroneWeather.h"
+#include "Components/StaticMeshComponent.h"
 #include "Misc/AutomationTest.h"
 
+#include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
@@ -137,13 +140,14 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 		return false;
 	}
 	const TArray<FDroneContent> Contents = DroneSim::ReadContents(*Catalog);
-	TestEqual(TEXT("contenus"), Contents.Num(), 6);
+	TestEqual(TEXT("contenus"), Contents.Num(), 13);
+	TestTrue(TEXT("vent d'une météo"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/venteux") && C.Kind == TEXT("weather") && C.Wind == 6 && C.Gust == 9 && C.Visibility == 20000; }));
 	TestTrue(TEXT("drone par défaut"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == DroneSim::DefaultDrone && C.Kind == TEXT("drone"); }));
 	TestTrue(TEXT("accents"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.TitleFr == TEXT("Première pièce"); }));
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	for (const FDroneContent& One : Contents)
 	{
-		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.1.0") && !One.bCalibrated);
+		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.2.0") && !One.bCalibrated);
 		if (One.Kind == TEXT("map"))
 		{
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
@@ -309,6 +313,112 @@ bool FDroneSimSoundTest::RunTest(const FString&)
 		Rest = FMath::Max(Rest, FMath::Abs(Value));
 	}
 	TestTrue(TEXT("silence à l'arrêt"), Rest < 1e-4f);
+	// Le vent seul : rien à 3 m/s, puis de plus en plus fort, et jamais saturé avec les moteurs à fond.
+	float Winds[3] = {};
+	for (int32 i = 0; i < 3; ++i)
+	{
+		FRotorSound Air(Rate);
+		Air.SetAir(i == 0 ? 3 : i == 1 ? 9 : 18);
+		Render(Air, 1);
+		Winds[i] = Air.GetPeak();
+	}
+	TestTrue(FString::Printf(TEXT("souffle %.4f, %.4f, %.4f"), Winds[0], Winds[1], Winds[2]), Winds[0] == 0 && Winds[1] > 0.001f && Winds[2] > 3 * Winds[1]);
+	FRotorSound Storm(Rate);
+	Storm.SetSpeeds({ 5000, 5000, 5000, 5000 });
+	Storm.SetAir(100);
+	Render(Storm, 1);
+	TestTrue(FString::Printf(TEXT("moteurs et vent : %.2f"), Storm.GetPeak()), Storm.GetPeak() < 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimWeatherTest, "DroneSim.Meteo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Du vent de la physique jusqu'aux objets montrés : manche à air, drapeaux et soleil, dans un vrai vol, au sol. */
+bool FDroneSimWeatherTest::RunTest(const FString&)
+{
+	UGameInstance* Game = NewObject<UGameInstance>(GEngine);
+	Game->InitializeStandalone();
+	UWorld* World = Game->GetWorld();
+	auto* Sim = Game->GetSubsystem<UDroneSimSubsystem>();
+	World->SpawnActor<ADroneGeneratedMap>()->Load(TEXT("anneau-10"), Sim->GetCatalog());
+	Sim->StartFlight(DroneSim::DefaultDrone);
+	auto Run = [&](double Seconds, TFunctionRef<bool()> Done)
+	{
+		for (const double End = FPlatformTime::Seconds() + Seconds; !Done() && FPlatformTime::Seconds() < End;)
+		{
+			FPlatformProcess::Sleep(0.01f);
+			Sim->Update();
+		}
+		return Done();
+	};
+	if (TestTrue(TEXT("vol lancé"), Run(15, [&] { return Sim->IsFlying() && Sim->GetState().phase == DS_PHASE_FLYING; })))
+	{
+		// Vent venu de cet azimut, et direction d'Unreal où il va : X est l'est, -Y le nord.
+		struct FCase
+		{
+			double From;
+			FVector Goes;
+		};
+		for (const FCase& C : { FCase{ 0, { 0, 1, 0 } }, FCase{ 90, { -1, 0, 0 } }, FCase{ 180, { 0, -1, 0 } }, FCase{ 270, { 1, 0, 0 } }, FCase{ 240, { 0.8660254, -0.5, 0 } } })
+		{
+			// Sans turbulence : la direction est exacte.
+			const FTCHARToUTF8 Toml(*FString::Printf(TEXT("schema = 1\nid = \"essai\"\nseed = 1\nmode = \"fixed\"\nturbulence_height_m = 3.0\nsun = { elevation_deg = 30.0, azimuth_deg = %.1f }\n[[step]]\nt_s = 0.0\nwind_mps = 6.0\nwind_from_deg = %.1f\ngust_mps = 9.0\ngust_interval_s = 20.0\ngust_length_m = 40.0\nturbulence = 0.0\nroughness_m = 0.03\nvisibility_m = 20000.0\ncloud_cover = 0.2\n"), C.From, C.From));
+			DsWeather W = {};
+			TestEqual(TEXT("météo"), DroneSim::Api()->set_weather(Sim->Session, reinterpret_cast<const uint8*>(Toml.Get()), Toml.Length(), nullptr, 0), int32(DS_OK));
+			// La boucle prend la nouvelle météo, puis la pose affichée la suit.
+			const double Until = FPlatformTime::Seconds() + 0.3;
+			Run(1, [&] { return FPlatformTime::Seconds() > Until; });
+			TestEqual(TEXT("lecture"), DroneSim::Api()->get_weather(Sim->Session, &W), int32(DS_OK));
+			auto* Sun = World->SpawnActor<ADirectionalLight>();
+			Sun->SetMobility(EComponentMobility::Movable);
+			auto* Shown = World->SpawnActor<ADroneWeather>();
+			Shown->Show(W, *Sun, false);
+			// Assez long pour que la toile ait suivi le vent.
+			Shown->Tick(10);
+			const double Close = FMath::Cos(FMath::DegreesToRadians(1.0));
+			int32 Socks = 0, Flags = 0;
+			TArray<UStaticMeshComponent*> Parts;
+			Shown->GetComponents(Parts);
+			for (const UStaticMeshComponent* Part : Parts)
+			{
+				// Première bande de chaque toile : la seule qui ne bat pas. Le mât est vertical et plus long qu'une bande.
+				const bool bFlag = Part->GetStaticMesh()->GetName() == TEXT("Cube");
+				const FVector Way = bFlag ? Part->GetForwardVector() : Part->GetUpVector();
+				if (Part->GetComponentScale().Z > 1 || (bFlag ? Flags++ % 4 : Socks++ % 5) != 0)
+				{
+					continue;
+				}
+				TestTrue(FString::Printf(TEXT("%s, vent de %.0f° : va vers %s"), bFlag ? TEXT("drapeau") : TEXT("manche à air"), C.From, *Way.ToString()), Way.GetSafeNormal2D().Dot(C.Goes) > Close);
+			}
+			TestTrue(TEXT("une manche à air, deux drapeaux"), Socks == 5 && Flags == 8);
+			// Soleil dans la même direction : sa lumière va au même endroit, vers le bas.
+			const FVector Light = Sun->GetActorForwardVector();
+			TestTrue(TEXT("soleil"), Light.GetSafeNormal2D().Dot(C.Goes) > Close && FMath::IsNearlyEqual(Light.Z, -0.5, 1e-4));
+			if (C.From == 240)
+			{
+				TestEqual(TEXT("texte"), DroneSim::WindText(W), FString(TEXT("Vent supposé : 6 m/s de l'ouest-sud-ouest, rafales vers 9, à 10 m")));
+			}
+			Shown->Destroy();
+			Sun->Destroy();
+		}
+	}
+	// Une météo du jeu n'écrit pas de soleil : celui de la carte ne bouge pas.
+	DsWeather Shipped = {};
+	TestTrue(TEXT("venteux lu, sans soleil ni nuages"), Sim->ReadWeather(TEXT("venteux"), Shipped) && !Shipped.has_sun && !Shipped.has_cloud_cover);
+	auto* MapSun = World->SpawnActor<ADirectionalLight>();
+	MapSun->SetMobility(EComponentMobility::Movable);
+	MapSun->SetActorRotation(FRotator(-38, 30, 0));
+	World->SpawnActor<ADroneWeather>()->Show(Shipped, *MapSun, false);
+	TestTrue(TEXT("soleil de la carte gardé"), MapSun->GetActorRotation().Equals(FRotator(-38, 30, 0), 1e-3));
+	Sim->StopFlight();
+	Game->Shutdown();
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	TestTrue(TEXT("sans vent, elle pend"), DroneSim::WindTurn(FVector(6, 0, 0), 82).Vector().Z < -0.98);
+	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
+	DsWeather Calm = {};
+	TestEqual(TEXT("calme"), DroneSim::WindText(Calm), FString(TEXT("Aucun vent")));
 	return true;
 }
 #endif

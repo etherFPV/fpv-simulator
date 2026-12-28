@@ -34,6 +34,8 @@ pub struct Pilot {
     base: f64,
     /// Gaz ajoutés peu à peu pour annuler l'erreur d'altitude.
     trim: f64,
+    /// Manches ajoutés peu à peu contre le vent, dans le repère du monde.
+    against: DVec3,
     track: Track,
 }
 
@@ -52,6 +54,7 @@ impl Orders {
             current: Order::Disarmed,
             base,
             trim: 0.0,
+            against: DVec3::ZERO,
             track,
         }
     }
@@ -73,6 +76,7 @@ impl RcSource for Pilot {
             Order::Unplugged => return None,
             Order::Disarmed => {
                 self.trim = 0.0;
+                self.against = DVec3::ZERO;
                 return Some(c);
             }
             Order::Armed => ([0.0; 3], 0.0),
@@ -99,9 +103,14 @@ impl Pilot {
         let forward = s.attitude * DVec3::X;
         let ahead = dvec3(forward.x, forward.y, 0.0).normalize_or(DVec3::X);
         let left = DVec3::Z.cross(ahead);
+        let flat = dvec3(error.x, error.y, 0.0).clamp_length_max(3.0);
+        if view.phase == Phase::Flying {
+            self.against = (self.against + 5e-5 * flat).clamp_length_max(0.4);
+        }
+        let against = self.against;
         let lean = |axis: DVec3| {
             let e = error.dot(axis).clamp(-3.0, 3.0);
-            (0.12 * e - 0.14 * s.velocity.dot(axis)).clamp(-0.5, 0.5)
+            (0.12 * e + against.dot(axis) - 0.14 * s.velocity.dot(axis)).clamp(-0.5, 0.5)
         };
         let climb = error.z.clamp(-4.0, 4.0);
         if view.phase == Phase::Flying {

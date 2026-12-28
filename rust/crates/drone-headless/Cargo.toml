@@ -16,6 +16,7 @@ drone-params.workspace = true
 drone-radio.workspace = true
 drone-runtime.workspace = true
 glam.workspace = true
+weather.workspace = true
 libm.workspace = true
 map-check.workspace = true
 map-core.workspace = true

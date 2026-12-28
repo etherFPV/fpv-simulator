@@ -2,6 +2,9 @@
 #include "DroneSound.h"
 
 #include "DroneSimLibrary.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<float> CVarWindVolume(TEXT("DroneSim.SonDuVent"), 1, TEXT("Volume du souffle du vent, de 0 à 1."));
 
 namespace
 {
@@ -20,6 +23,11 @@ constexpr float HissLevel = 0.25f;
 constexpr float Level = 0.09f;
 /** Part de chaque moteur dans l'oreille de son côté. Ordre Betaflight : deux à droite, deux à gauche. */
 constexpr float NearSide = 0.6f;
+/** Souffle du vent. Supposé : silence jusqu'à 3 m/s, puis comme le carré de la vitesse, plein à 15 m/s. */
+constexpr double QuietAir = 3, FullAir = 15;
+constexpr float AirLevel = 0.35f;
+/** Un souffle est grave : filtre vers 400 Hz. */
+constexpr double AirHertz = 400;
 }
 
 void FRotorSound::SetSpeeds(const double (&RadPerSecond)[4], double Hover)
@@ -32,10 +40,17 @@ void FRotorSound::SetSpeeds(const double (&RadPerSecond)[4], double Hover)
 	}
 }
 
+void FRotorSound::SetAir(double MetresPerSecond)
+{
+	const double Part = FMath::IsFinite(MetresPerSecond) ? FMath::Clamp((MetresPerSecond - QuietAir) / (FullAir - QuietAir), 0.0, 1.0) : 0;
+	Gust = float(AirLevel * Part * Part * FMath::Clamp(CVarWindVolume.GetValueOnAnyThread(), 0.f, 1.f));
+}
+
 int32 FRotorSound::OnGenerateAudio(float* Out, int32 NumSamples)
 {
 	const double Blend = 1 - FMath::Exp(-1 / (SmoothSeconds * SampleRate));
 	const double FullSpeed = Full;
+	const float Deep = float(1 - FMath::Exp(-UE_DOUBLE_TWO_PI * AirHertz / SampleRate));
 	float Highest = Peak;
 	for (int32 Sample = 0; Sample + 1 < NumSamples; Sample += 2)
 	{
@@ -65,6 +80,14 @@ int32 FRotorSound::OnGenerateAudio(float* Out, int32 NumSamples)
 			Right += Value * (bRight ? NearSide : 1 - NearSide) * 2;
 			Left += Value * (bRight ? 1 - NearSide : NearSide) * 2;
 		}
+		GustLevel += Blend * (Gust.load(std::memory_order_relaxed) - GustLevel);
+		for (float* Ear : { &GustNoise[0], &GustNoise[1] })
+		{
+			Noise = Noise * 1664525u + 1013904223u;
+			*Ear += Deep * (int32(Noise) / 2147483648.0f - *Ear);
+		}
+		Left += float(GustLevel) * GustNoise[0];
+		Right += float(GustLevel) * GustNoise[1];
 		Out[Sample] = FMath::Clamp(Left, -1.0f, 1.0f);
 		Out[Sample + 1] = FMath::Clamp(Right, -1.0f, 1.0f);
 		Highest = FMath::Max3(Highest, FMath::Abs(Left), FMath::Abs(Right));
@@ -88,7 +111,7 @@ ISoundGeneratorPtr UDroneSoundComponent::CreateSoundGenerator(const FSoundGenera
 	return Sound;
 }
 
-void UDroneSoundComponent::Follow(const DsSeatState& State, double Hover)
+void UDroneSoundComponent::Follow(const DsSeatState& State, double Hover, double AirSpeed)
 {
 	if (!IsPlaying())
 	{
@@ -97,7 +120,9 @@ void UDroneSoundComponent::Follow(const DsSeatState& State, double Hover)
 	if (Sound)
 	{
 		static const double Silence[4] = {};
-		Sound->SetSpeeds(State.running && State.phase == DS_PHASE_FLYING ? State.rotor_rad_s : Silence, Hover);
+		const bool bHeard = State.running && State.phase == DS_PHASE_FLYING;
+		Sound->SetSpeeds(bHeard ? State.rotor_rad_s : Silence, Hover);
+		Sound->SetAir(bHeard ? AirSpeed : 0);
 	}
 }
 

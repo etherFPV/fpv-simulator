@@ -18,14 +18,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::thread::{JoinHandle, sleep};
 use std::time::Duration;
+use weather::{Scenario, Setup, Weather};
 
-/// Version 2 : dégâts du drone, point de reprise de 256 mots.
+/// Version 2 : dégâts du drone. Le point de reprise y avait d'abord 256 mots.
 const MAGIC: &[u8; 8] = b"DSVOL\0\0\x02";
 /// Version du jeu, écrite dans l'en-tête.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const HEADER: u32 = 1;
 const TICKS: u32 = 2;
 const CHECKPOINT: u32 = 3;
+/// Point de reprise d'avant la météo : les mots suivants valaient tous zéro.
+const OLD_CHECKPOINT_WORDS: usize = 256;
 
 /// Un point de reprise, qui sert aussi de contrôle, par seconde.
 const CHECKPOINT_EVERY: u32 = 1000;
@@ -50,6 +53,8 @@ const FIRST_ENVIRONMENT: u8 = 21;
 const DAMAGE: u8 = 22;
 const REPAIR: u8 = 23;
 const WEAR_BLADE: u8 = 24;
+/// Demande, ou météo en cours au début du journal.
+const WEATHER: u8 = 25;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
@@ -140,10 +145,38 @@ fn read_environment(bytes: &[u8]) -> Option<(Environment, DVec3)> {
     Some((env, vec3(&v["wind"])?))
 }
 
+fn weather_json(w: Option<&Weather>) -> Vec<u8> {
+    let v = w.map(|w| {
+        let s = w.setup();
+        json!({
+            "seed": s.seed.to_string(),
+            "shelter": s.shelter,
+            "ground_z_m": s.ground_z_m,
+            "scenario": s.scenario.to_toml(),
+        })
+    });
+    Value::from(v).to_string().into_bytes()
+}
+
+fn read_weather(bytes: &[u8]) -> Option<Option<Arc<Weather>>> {
+    let v: Value = serde_json::from_slice(bytes).ok()?;
+    if v.is_null() {
+        return Some(None);
+    }
+    let setup = Setup {
+        scenario: Scenario::from_toml(v["scenario"].as_str()?).ok()?,
+        seed: v["seed"].as_str()?.parse().ok()?,
+        shelter: v["shelter"].as_f64()?,
+        ground_z_m: v["ground_z_m"].as_f64()?,
+    };
+    Some(Some(Arc::new(Weather::new(setup).ok()?)))
+}
+
 enum Record {
     Tick(TickInput),
     Command(SimCommand),
     FirstEnvironment(Box<(Environment, DVec3)>),
+    FirstWeather(Arc<Weather>),
     /// Le contenu attend dans la seconde file.
     Checkpoint,
 }
@@ -229,6 +262,9 @@ impl Recorder {
             let (env, wind) = sim.environment();
             let first = Box::new((env.clone(), wind));
             self.push(Record::FirstEnvironment(first));
+            if let Some(w) = sim.weather() {
+                self.push(Record::FirstWeather(w.clone()));
+            }
         }
         if self.ticks.is_multiple_of(CHECKPOINT_EVERY) {
             if self.checkpoints.push(sim.checkpoint()).is_err() {
@@ -263,6 +299,9 @@ fn write_all(
                 Record::Command(c) => encode_command(&mut block, &c),
                 Record::FirstEnvironment(e) => {
                     encode_environment(&mut block, FIRST_ENVIRONMENT, &e);
+                }
+                Record::FirstWeather(w) => {
+                    encode_text(&mut block, WEATHER, &weather_json(Some(&w)));
                 }
                 Record::Checkpoint => {
                     flush_ticks(&mut file, &mut block)?;
@@ -336,6 +375,7 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
         SimCommand::Reset => out.push(RESET),
         SimCommand::Restarted => out.push(RESTARTED),
         SimCommand::Environment(e) => encode_environment(out, ENVIRONMENT, e),
+        SimCommand::Weather(w) => encode_text(out, WEATHER, &weather_json(w.as_deref())),
         SimCommand::Damage(level) => out.extend([DAMAGE, *level as u8]),
         SimCommand::Repair => out.push(REPAIR),
         SimCommand::WearBlade {
@@ -350,7 +390,10 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
 }
 
 fn encode_environment(out: &mut Vec<u8>, tag: u8, e: &(Environment, DVec3)) {
-    let text = environment_json(&e.0, e.1);
+    encode_text(out, tag, &environment_json(&e.0, e.1));
+}
+
+fn encode_text(out: &mut Vec<u8>, tag: u8, text: &[u8]) {
     out.push(tag);
     out.extend((text.len() as u32).to_le_bytes());
     out.extend(text);
@@ -451,6 +494,11 @@ impl<'a> Replay<'a> {
                 }
                 continue;
             }
+            if self.ticks[0] == WEATHER {
+                // Une météo illisible n'est pas la fin du vol : le dire.
+                self.weather().ok_or(ReplayError::OtherVersion)?;
+                continue;
+            }
             match self.entry() {
                 None => return Ok(None),
                 Some(Some(input)) => return Ok(Some(self.sim.advance(&input))),
@@ -470,17 +518,20 @@ impl<'a> Replay<'a> {
 
     /// Le premier fixe le départ ; les suivants contrôlent le calcul, bit à bit.
     fn checkpoint(&mut self, content: &[u8]) -> Result<(), ReplayError> {
-        if content.len() != 8 * CHECKPOINT_WORDS {
+        let (read, rest) = content.as_chunks::<8>();
+        if !rest.is_empty() || ![CHECKPOINT_WORDS, OLD_CHECKPOINT_WORDS].contains(&read.len()) {
             return Err(ReplayError::BadHeader);
         }
-        let (words, _) = content.as_chunks::<8>();
-        let words: Vec<u64> = words.iter().map(|w| u64::from_le_bytes(*w)).collect();
-        let words: Checkpoint = words.try_into().map_err(|_| ReplayError::BadHeader)?;
+        let mut words: Checkpoint = [0; CHECKPOINT_WORDS];
+        for (word, bytes) in words.iter_mut().zip(read) {
+            *word = u64::from_le_bytes(*bytes);
+        }
         if !self.started {
             self.started = true;
             self.sim.restore(&words);
             // Fichier forgé : les compteurs déborderaient.
-            if self.sim.steps() > MAX_STEPS || self.sim.time_s() > MAX_STEPS as f64 {
+            let steps = self.sim.steps().max(self.sim.weather_steps());
+            if steps > MAX_STEPS || self.sim.time_s() > MAX_STEPS as f64 {
                 return Err(ReplayError::BadHeader);
             }
         } else if self.sim.checkpoint() != words {
@@ -491,6 +542,21 @@ impl<'a> Replay<'a> {
             });
         }
         Ok(())
+    }
+
+    fn weather(&mut self) -> Option<()> {
+        self.ticks = &self.ticks[1..];
+        let w = read_weather(self.text()?)?;
+        self.sim.apply(SimCommand::Weather(w));
+        Some(())
+    }
+
+    /// Longueur, puis texte.
+    fn text(&mut self) -> Option<&'a [u8]> {
+        let len = u32::from_le_bytes(take(&mut self.ticks)?) as usize;
+        let (text, rest) = self.ticks.split_at_checked(len)?;
+        self.ticks = rest;
+        Some(text)
     }
 
     /// Lit une entrée : un pas à jouer, ou une demande déjà suivie. `None` : illisible.
@@ -544,10 +610,7 @@ impl<'a> Replay<'a> {
                 }
             }
             ENVIRONMENT | FIRST_ENVIRONMENT => {
-                let len = u32::from_le_bytes(take(&mut self.ticks)?) as usize;
-                let (text, rest) = self.ticks.split_at_checked(len)?;
-                self.ticks = rest;
-                let (env, wind) = read_environment(text)?;
+                let (env, wind) = read_environment(self.text()?)?;
                 if tag == FIRST_ENVIRONMENT {
                     self.sim.impose_environment(env, wind);
                     return Some(None);
@@ -682,6 +745,98 @@ mod tests {
             forge(&[u64::MAX; CHECKPOINT_WORDS]),
             Err(ReplayError::BadHeader)
         );
+    }
+
+    /// Sceaux corrects, météo impossible : le vol n'est pas donné pour fini.
+    #[test]
+    fn a_forged_weather_is_refused() {
+        let mut sim = sim();
+        let header = Header::new(sim.config(), [0; 32]);
+        let point = sim.checkpoint();
+        let point: Vec<u8> = point.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let scenario = include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml");
+        let good = json!({ "seed": "5", "shelter": 0.0, "ground_z_m": 0.0, "scenario": scenario });
+        let play = |text: &str, cut: usize| {
+            let mut entry = vec![];
+            encode_text(&mut entry, WEATHER, text.as_bytes());
+            entry.truncate(entry.len() - cut);
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &header.0).unwrap();
+            write_block(&mut file, CHECKPOINT, &point).unwrap();
+            write_block(&mut file, TICKS, &entry).unwrap();
+            write_block(&mut file, TICKS, &[0, 0]).unwrap();
+            Replay::new(&file, World::flat(0.0), [0; 32])?.run_to_end()
+        };
+        let refused = Err(ReplayError::OtherVersion);
+        assert_eq!(play(&good.to_string(), 0), Ok(2));
+        assert_eq!(play("null", 0), Ok(2));
+        assert_eq!(play(&good.to_string(), 5), refused);
+        for (field, value) in [
+            ("shelter", json!(2.0)),
+            ("ground_z_m", json!(null)),
+            ("seed", json!("-1")),
+            (
+                "scenario",
+                json!(scenario.replace("wind_mps = 3.0", "wind_mps = 300.0")),
+            ),
+            ("scenario", json!(&scenario[..scenario.len() / 2])),
+        ] {
+            let mut bad = good.clone();
+            assert_ne!(bad[field], value);
+            bad[field] = value;
+            assert_eq!(play(&bad.to_string(), 0), refused, "{field}");
+        }
+    }
+
+    /// Temps de la météo démesuré, sceaux corrects : refusé, sans panique.
+    #[test]
+    fn a_forged_weather_time_is_refused() {
+        let text = include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml");
+        let setup = Setup {
+            scenario: Scenario::from_toml(text).unwrap(),
+            seed: 5,
+            shelter: 0.0,
+            ground_z_m: 0.0,
+        };
+        let mut sim = sim();
+        let weather = Weather::new(setup).unwrap();
+        sim.set_weather(Some(Arc::new(weather))).unwrap();
+        let fly = TickInput {
+            motors: Some([0.0; 4]),
+            ..Default::default()
+        };
+        sim.advance(&fly);
+        assert_eq!(sim.weather_steps(), 1);
+        let mut first = vec![];
+        encode_text(
+            &mut first,
+            WEATHER,
+            &weather_json(sim.weather().map(|w| &**w)),
+        );
+        let mut tick = vec![];
+        encode_tick(&mut tick, &fly, &mut None);
+        let point = sim.checkpoint();
+        // Le temps de la météo est le dernier mot écrit.
+        let at = point.iter().rposition(|w| *w != 0).unwrap();
+        let play = |weather_steps: u64| {
+            let mut words = point;
+            words[at] = weather_steps;
+            let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &Header::new(sim.config(), [0; 32]).0).unwrap();
+            write_block(&mut file, TICKS, &first).unwrap();
+            write_block(&mut file, CHECKPOINT, &bytes).unwrap();
+            write_block(&mut file, TICKS, &tick).unwrap();
+            let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
+            replay
+                .run_to_end()
+                .map(|n| (n, replay.sim().weather_steps()))
+        };
+        assert_eq!(play(7), Ok((1, 8)));
+        assert_eq!(play(MAX_STEPS), Ok((1, MAX_STEPS + 1)));
+        for forged in [MAX_STEPS + 1, u64::MAX] {
+            assert_eq!(play(forged), Err(ReplayError::BadHeader));
+        }
     }
 
     /// Un journal d'avant la version de la physique se rejoue comme avant.

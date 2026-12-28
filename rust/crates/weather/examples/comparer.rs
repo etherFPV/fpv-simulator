@@ -142,10 +142,7 @@ fn kept_in_100_s(speed: f64, height_m: f64, roughness_m: f64) -> [f64; 3] {
         id: "mesure".into(),
         seed: 0,
         turbulence_height_m: 3.0,
-        sun: Sun {
-            elevation_deg: 30.0,
-            azimuth_deg: 180.0,
-        },
+        sun: None,
         wind_mps,
         wind_from_deg: 270.0,
         gust_mps: wind_mps,
@@ -155,7 +152,7 @@ fn kept_in_100_s(speed: f64, height_m: f64, roughness_m: f64) -> [f64; 3] {
         roughness_m,
         air: None,
         visibility_m: 20_000.0,
-        cloud_cover: 0.0,
+        cloud_cover: None,
     };
     let weather = |turbulence, seed| {
         let setup = Setup {

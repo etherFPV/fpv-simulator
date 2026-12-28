@@ -7,6 +7,7 @@ mod radio;
 mod rates;
 mod scenario;
 mod track;
+mod wind;
 
 use drone_bf_link::{Priority, SitlPaths};
 use drone_core::{Environment, World};
@@ -16,11 +17,13 @@ use drone_runtime::{Level, Pose, Replay, Session, SessionConfig, SimConfig};
 use glam::DVec3;
 use pilot::Orders;
 use scenario::Flight;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use track::Track;
+use weather::{Scenario, Setup, Weather};
 
 const HELP: &str = "\
 drone-headless <commande> [options], depuis la racine du dépôt
@@ -28,6 +31,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
   vol                    vol scripté : stationnaire et rotations sur trois axes
   pannes                 pause de 10 s, radio perdue
   reapparitions          4 réapparitions depuis des attitudes variées
+  meteo                  stationnaire de 30 s dans la météo donnée par --meteo
+  vent                   inclinaison et dérive calculées dans un vent régulier
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
                          bon sens, sans aucun choc
   mesure                 cadence de la boucle en stationnaire
@@ -44,6 +49,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --tours N              parcours : nombre de tours (1)
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
+  --meteo FICHIER        fichier de extensions/etherfpv.base/data/weather (aucune)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
@@ -55,6 +61,7 @@ struct Options {
     seconds: u64,
     series: usize,
     drone: PathBuf,
+    weather: Option<PathBuf>,
     journal: Option<PathBuf>,
     elf: PathBuf,
     settings: PathBuf,
@@ -69,6 +76,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         seconds: 60,
         series: 0,
         journal: None,
+        weather: None,
         drone: "extensions/etherfpv.base/data/drones/5inch-6s/physics.toml".into(),
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
         settings: "extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt".into(),
@@ -89,6 +97,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             }
             "--jusqu-a" => o.until = Some(value),
             "--journal" => o.journal = Some(value.into()),
+            "--meteo" => o.weather = Some(value.into()),
             "--drone" => o.drone = value.into(),
             "--betaflight" => o.elf = value.into(),
             "--reglages" => o.settings = value.into(),
@@ -97,6 +106,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         }
     }
     Ok(o)
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("{} : {e}", path.display()))
 }
 
 /// Où voler.
@@ -108,9 +121,7 @@ struct Place {
 }
 
 fn params(o: &Options) -> Result<DroneParams, String> {
-    let text =
-        std::fs::read_to_string(&o.drone).map_err(|e| format!("{} : {e}", o.drone.display()))?;
-    DroneParams::from_toml(&text).map_err(|e| e.to_string())
+    DroneParams::from_toml(&read(&o.drone)?).map_err(|e| e.to_string())
 }
 
 /// Au-dessus d'un sol plat, sans obstacle.
@@ -135,8 +146,21 @@ fn start_at(
     track: impl FnOnce(&rates::Rates) -> Track,
 ) -> Result<Flight, String> {
     let steady = hover::hover(&params).ok_or("Ce drone est trop lourd pour ses moteurs")?;
-    let settings = std::fs::read_to_string(&o.settings)
-        .map_err(|e| format!("{} : {e}", o.settings.display()))?;
+    let settings = read(&o.settings)?;
+    let weather = match &o.weather {
+        Some(path) => {
+            let scenario = Scenario::from_toml(&read(path)?).map_err(|e| e.to_string())?;
+            let seed = scenario.seed;
+            let setup = Setup {
+                scenario,
+                seed,
+                shelter: 0.0,
+                ground_z_m: 0.0,
+            };
+            Some(Arc::new(Weather::new(setup).map_err(|e| e.to_string())?))
+        }
+        None => None,
+    };
     let rates = rates::Rates::read(&settings)?;
     let orders = Orders::new();
     let config = SessionConfig {
@@ -157,8 +181,9 @@ fn start_at(
             workdir: o.workdir,
         },
     };
-    let mut session = Session::start(
+    let mut session = Session::start_in(
         config,
+        weather,
         Box::new(orders.pilot(steady.throttle, track(&rates))),
     )
     .map_err(|e| e.to_string())?;
@@ -206,6 +231,18 @@ fn run() -> Result<u8, String> {
             }
             Ok(u8::from(f.failures > 0))
         }
+        "meteo" => {
+            let o = options(args)?;
+            if o.weather.is_none() {
+                return Err("meteo : donner --meteo FICHIER".into());
+            }
+            let mut f = start(o)?;
+            f.hold_in_wind();
+            f.timing("Boucle");
+            f.no_long_gap();
+            Ok(u8::from(f.failures > 0))
+        }
+        "vent" => wind::report(&params(&options(args)?)?).map(|()| 0),
         "parcours" => {
             let map = args.next().ok_or("parcours : fichier de carte attendu")?;
             course::run(&map, options(args)?)

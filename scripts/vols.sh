@@ -34,6 +34,7 @@ lancer petit-drone vol --drone "$DRONES"/whoop-65-1s/physics.toml \
   --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[petit-drone]=$!
 lancer reference vol --drone "$DRONES"/reference-5inch-6s/physics.toml \
   --reglages "$DRONES"/reference-5inch-6s/betaflight.txt & PID[reference]=$!
+lancer venteux meteo --meteo extensions/etherfpv.base/data/weather/venteux.toml & PID[venteux]=$!
 lancer pannes pannes & PID[pannes]=$!
 for i in 0 1 2 3 4; do
   lancer "reapparitions-$i" reapparitions --serie "$i" & PID[reapparitions-$i]=$!

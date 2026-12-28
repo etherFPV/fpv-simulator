@@ -27,6 +27,7 @@ public:
 	virtual TOptional<FVector2D> Stick() const override { return {}; }
 	virtual const TArray<FDroneUiMap>& Maps() const override { return SimMaps; }
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return SimDrones; }
+	virtual const TArray<FDroneUiWeather>& Weathers() const override { return SimWeathers; }
 	virtual bool HasTimeTrial() const override { return false; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiChoice& Choice) override;
@@ -43,6 +44,7 @@ private:
 	IDroneSimFlight& Sim;
 	TArray<FDroneUiMap> SimMaps;
 	TArray<FDroneUiDrone> SimDrones;
+	TArray<FDroneUiWeather> SimWeathers;
 	bool bBetaflight = false;
 	EOwner Owner = EOwner::Menu;
 	/** À qui les touches ont été données la dernière fois. */

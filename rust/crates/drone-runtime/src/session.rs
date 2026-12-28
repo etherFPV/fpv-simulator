@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, sleep};
 use std::time::{Duration, Instant};
 use triple_buffer::{Input, Output, triple_buffer};
+use weather::Weather;
 
 const STEP: Duration = Duration::from_millis(1);
 /// Fin de l'attente en boucle active : le réveil du système est moins précis.
@@ -72,6 +73,8 @@ pub enum EventKind {
     Damage(Change),
     /// Demande sur les dégâts arrivée trop tard pour être suivie.
     Refused(DamageRefused),
+    /// Demande de météo arrivée trop tard : le drone venait d'être armé.
+    WeatherRefused,
     Battery(BatteryAlert),
     /// Portique franchi, désigné par son rang.
     Gate {
@@ -124,6 +127,8 @@ pub struct Snapshot {
 
 enum Command {
     Sim(SimCommand),
+    /// Avec son numéro.
+    Weather(u32, Option<Arc<Weather>>),
     Relaunch,
     Record(Box<Recorder>),
     StopRecording,
@@ -149,22 +154,36 @@ pub struct Session {
     header: Header,
     /// Journaux dont l'écriture n'est peut-être pas finie.
     writers: Vec<Writer>,
+    /// Météos demandées, par numéro croissant. Gardées ici tant qu'une pose peut les citer :
+    /// la boucle ne libère donc jamais la dernière copie.
+    weathers: Vec<(u32, Arc<Weather>)>,
+    /// Numéro de la dernière demande.
+    asked: u32,
 }
 
 impl Session {
-    /// Rend la main tout de suite. Un échec du lancement arrive dans les événements.
     pub fn start(config: SessionConfig, rc: Box<dyn RcSource>) -> std::io::Result<Self> {
+        Self::start_in(config, None, rc)
+    }
+
+    /// Rend la main tout de suite. Un échec du lancement arrive dans les événements.
+    pub fn start_in(
+        config: SessionConfig,
+        weather: Option<Arc<Weather>>,
+        rc: Box<dyn RcSource>,
+    ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
         let stats = Arc::new(Meter::new());
         let slow_events = Arc::new(Mutex::new(Vec::new()));
         let (commands, command_rx) = rtrb::RingBuffer::new(32);
         let (event_tx, loop_events) = rtrb::RingBuffer::new(1024);
         let header = Header::new(&config.sim, config.world_id);
-        let sim = Sim::new(config.sim);
+        let mut sim = Sim::new(config.sim);
+        sim.impose_weather(weather.clone());
         let first = Snapshot {
             phase: Phase::Starting,
             time_s: 0.0,
-            poses: [pose(&sim); HISTORY],
+            poses: [pose(&sim, 1); HISTORY],
             battery_v: sim.state().battery.vb,
             current_a: 0.0,
             used_mah: 0.0,
@@ -193,6 +212,7 @@ impl Session {
             next_unstable: 0,
             gates: GateWatch::new(config.gates),
             recorder: None,
+            weather: 1,
         };
         let thread = std::thread::Builder::new()
             .name("drone-sim".into())
@@ -207,6 +227,8 @@ impl Session {
             thread: Some(thread),
             header,
             writers: Vec::new(),
+            weathers: weather.map(|w| (1, w)).into_iter().collect(),
+            asked: 1,
         })
     }
 
@@ -318,6 +340,29 @@ impl Session {
         let command = SimCommand::Environment(Box::new((env, wind)));
         self.commands.push(Command::Sim(command)).is_ok()
     }
+
+    /// Ignoré si le drone est armé : un événement le dit. `None` : retour au vent uniforme.
+    pub fn set_weather(&mut self, w: Option<Arc<Weather>>) -> bool {
+        self.asked += 1;
+        if self
+            .commands
+            .push(Command::Weather(self.asked, w.clone()))
+            .is_err()
+        {
+            return false;
+        }
+        // Les plus anciennes ne serviront plus.
+        let oldest = self.snapshot.read().poses[0].weather.0;
+        self.weathers.retain(|(n, _)| *n >= oldest);
+        self.weathers.extend(w.map(|w| (self.asked, w)));
+        true
+    }
+
+    /// Météo de cette pose : celle que le vol a vraiment subie.
+    pub fn weather(&self, p: &PoseSample) -> Option<&Arc<Weather>> {
+        let found = self.weathers.iter().find(|(n, _)| *n == p.weather.0);
+        found.map(|(_, w)| w)
+    }
 }
 
 impl Drop for Session {
@@ -337,7 +382,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn pose(sim: &Sim) -> PoseSample {
+/// `weather` : numéro de la dernière météo suivie.
+fn pose(sim: &Sim, weather: u32) -> PoseSample {
     let s = sim.state();
     PoseSample {
         step: sim.steps(),
@@ -345,6 +391,7 @@ fn pose(sim: &Sim) -> PoseSample {
         attitude: s.attitude,
         velocity: s.velocity,
         omega: s.omega,
+        weather: (sim.weather().map_or(0, |_| weather), sim.weather_steps()),
     }
 }
 
@@ -384,6 +431,8 @@ struct Worker {
     next_unstable: u64,
     gates: GateWatch,
     recorder: Option<Recorder>,
+    /// Numéro de la dernière météo suivie.
+    weather: u32,
 }
 
 impl Worker {
@@ -464,6 +513,7 @@ impl Worker {
             while let Ok(c) = self.commands.pop() {
                 match c {
                     Command::Sim(c) => self.obey(c),
+                    Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => relaunch = true,
                     c => self.record(c),
                 }
@@ -591,6 +641,15 @@ impl Worker {
         self.sim.apply(c);
     }
 
+    fn change_weather(&mut self, number: u32, w: Option<Arc<Weather>>) {
+        if self.sim.maybe_armed() {
+            self.emit(EventKind::WeatherRefused);
+        } else {
+            self.weather = number;
+        }
+        self.obey(SimCommand::Weather(w));
+    }
+
     fn record(&mut self, c: Command) {
         // L'ancien journal se ferme sur son propre thread, pas ici.
         self.recorder = match c {
@@ -605,6 +664,7 @@ impl Worker {
             while let Ok(c) = self.commands.pop() {
                 match c {
                     Command::Sim(c) => self.obey(c),
+                    Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => return true,
                     c => self.record(c),
                 }
@@ -619,7 +679,7 @@ impl Worker {
         let s = sim.state();
         let capacity = &sim.params().battery;
         v.poses.rotate_left(1);
-        v.poses[HISTORY - 1] = pose(sim);
+        v.poses[HISTORY - 1] = pose(sim, self.weather);
         v.phase = sim.phase();
         v.time_s = sim.time_s();
         v.battery_v = s.battery.vb;
@@ -663,5 +723,50 @@ mod tests {
         };
         assert_eq!(burst(ms(3)), (4, 0));
         assert_eq!(burst(ms(50)), (1, 1));
+    }
+
+    /// Le vent lu à une pose, à la place d'une hélice, est au bit près celui du pas suivant.
+    #[test]
+    fn the_shown_wind_is_the_felt_wind() {
+        use glam::DQuat;
+        let toml =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let gusty = include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml");
+        let mut sim = Sim::new(SimConfig {
+            params: drone_params::DroneParams::from_toml(toml).unwrap(),
+            world: drone_core::World::flat(0.0),
+            env: Environment::default(),
+            wind: DVec3::ZERO,
+            start: crate::Pose {
+                ground: DVec3::ZERO,
+                yaw: 0.0,
+            },
+            seed: 1,
+            damage: Level::Off,
+        });
+        let weather = Weather::new(weather::Setup {
+            scenario: weather::Scenario::from_toml(gusty).unwrap(),
+            seed: 9,
+            shelter: 0.0,
+            ground_z_m: 0.0,
+        });
+        let weather = Arc::new(weather.unwrap());
+        sim.set_weather(Some(weather.clone())).unwrap();
+        let turn = DQuat::from_rotation_y(0.6);
+        let mut start = drone_core::State::new(sim.params(), DVec3::Z * 20.0, turn);
+        start.velocity = DVec3::X * 15.0;
+        sim.set_state(start);
+        for _ in 0..1_000 {
+            let shown = pose(&sim, 4);
+            assert_eq!(shown.weather.0, 4);
+            sim.advance(&crate::TickInput {
+                motors: Some([0.0; 4]),
+                rc: None,
+                estimated_tilt: None,
+            });
+            let r = DVec3::from_array(sim.params().rotors[2].pos_m);
+            let read = weather.wind(shown.weather.1, shown.position + shown.attitude * r);
+            assert_eq!(read, sim.wind()[2]);
+        }
     }
 }

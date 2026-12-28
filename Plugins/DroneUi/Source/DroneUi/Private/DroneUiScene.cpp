@@ -133,7 +133,7 @@ FDroneUiScene FDroneUiScene::Home(const FDroneUiTheme& T, double Pixel, int32 En
 	return Out;
 }
 
-FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const FDroneUiMap& Map, EDroneUiRow Selected, double MenuRight, double RowY, double HeadBottom)
+FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const FDroneUiMap& Map, double Wind, EDroneUiRow Selected, double MenuRight, double RowY, double HeadBottom)
 {
 	FDroneUiScene Out;
 	FDroneUiMesh& Mesh = Out.Mesh;
@@ -290,13 +290,25 @@ FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const 
 	case EDroneUiRow::World:
 	case EDroneUiRow::Weather:
 	{
-		// Dans le ciel, sous le titre quand il est agrandi : une flèche vers le bas, ou l'air immobile.
+		// Dans le ciel, sous le titre quand il est agrandi : une flèche vers le bas, l'air immobile, ou le vent.
 		const bool bWorld = Selected == EDroneUiRow::World;
 		const FVector2D At(MenuRight + 13, FMath::Max(bWorld ? 11.0 : 8.0, HeadBottom + (bWorld ? 4 : 3)));
 		if (bWorld)
 		{
 			Mesh.Line(FPath{ At - FVector2D(0, 5), At + FVector2D(0, 5) }, 0.5, T.Active);
 			Mesh.Line(FPath{ At + FVector2D(-1.3, 3.4), At + FVector2D(0, 5), At + FVector2D(1.3, 3.4) }, 0.5, T.Active);
+		}
+		else if (Wind > 0)
+		{
+			// Trois filets d'air, plus longs quand le vent est plus fort.
+			const double Reach = 1.5 + FMath::Min(Wind, 12.0) * 0.35;
+			for (int32 i = 0; i < 3; ++i)
+			{
+				// La pointe reste avant le texte.
+				const FVector2D Head = At + FVector2D(i == 1 ? 2.2 : 3.2, 2.0 * (i - 1)), Tail = Head - FVector2D(Reach, 0);
+				Mesh.Line(FPath{ Tail, Head }, 0.4, T.Active);
+				Mesh.Line(FPath{ Head + FVector2D(-0.9, -0.7), Head, Head + FVector2D(-0.9, 0.7) }, 0.4, T.Active);
+			}
 		}
 		else
 		{

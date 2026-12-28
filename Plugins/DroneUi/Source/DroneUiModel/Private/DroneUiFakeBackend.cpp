@@ -31,6 +31,16 @@ FDroneUiFakeBackend::FDroneUiFakeBackend()
 	Drone.Name = TEXT("5 pouces 6S");
 	Drone.Mass = 0.7;
 	Drone.Cells = 6;
+
+	for (const auto& [Id, French, English, Wind, Gust] : { TTuple<const TCHAR*, const TCHAR*, const TCHAR*, double, double>(TEXT("calme"), TEXT("Calme"), TEXT("Calm"), 0, 0), { TEXT("venteux"), TEXT("Venteux"), TEXT("Windy"), 6, 9 } })
+	{
+		FDroneUiWeather& Weather = FakeWeathers.AddDefaulted_GetRef();
+		Weather.Id = FString(TEXT("etherfpv.demo/")) + Id;
+		Weather.Name = French;
+		Weather.NameEn = English;
+		Weather.Wind = Wind;
+		Weather.Gust = Gust;
+	}
 }
 
 FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
@@ -69,11 +79,17 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Unranked };
 	}
+	const FDroneUiWeather* Weather = FakeWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
+	if (Weather && !Weather->IsCalm())
+	{
+		return { EKind::Unranked, 0, { TEXT("verdict.non_classe.meteo"), {} } };
+	}
 	return { EKind::Ranked, Map == &FakeMaps[0] ? 24.318 : 0.0 };
 }
 
-void FDroneUiFakeBackend::StartFlight(const FDroneUiChoice&)
+void FDroneUiFakeBackend::StartFlight(const FDroneUiChoice& Choice)
 {
+	Flown = Choice;
 	++Flights;
 	Loading = 0;
 }

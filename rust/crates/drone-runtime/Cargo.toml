@@ -25,6 +25,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 toml.workspace = true
 triple_buffer = "9"
+weather.workspace = true
 
 [dev-dependencies]
 dscol.workspace = true

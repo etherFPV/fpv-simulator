@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.1.0"
+version = "1.2.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"
@@ -43,6 +43,48 @@ kind = "map"
 id = "piece"
 title = { fr = "Première pièce", en = "First room" }
 path = "data/maps/piece/1.1.0.dsmap"
+
+[[content]]
+kind = "weather"
+id = "calme"
+title = { fr = "Calme", en = "Calm" }
+path = "data/weather/calme.toml"
+
+[[content]]
+kind = "weather"
+id = "brise"
+title = { fr = "Brise", en = "Breeze" }
+path = "data/weather/brise.toml"
+
+[[content]]
+kind = "weather"
+id = "venteux"
+title = { fr = "Venteux", en = "Windy" }
+path = "data/weather/venteux.toml"
+
+[[content]]
+kind = "weather"
+id = "rafales"
+title = { fr = "Rafales", en = "Gusty" }
+path = "data/weather/rafales.toml"
+
+[[content]]
+kind = "weather"
+id = "brume"
+title = { fr = "Brume", en = "Mist" }
+path = "data/weather/brume.toml"
+
+[[content]]
+kind = "weather"
+id = "hiver"
+title = { fr = "Hiver", en = "Winter" }
+path = "data/weather/hiver.toml"
+
+[[content]]
+kind = "weather"
+id = "canicule"
+title = { fr = "Canicule", en = "Heatwave" }
+path = "data/weather/canicule.toml"
 
 [[file]]
 path = "data/drones/5inch-6s/betaflight.txt"
@@ -210,4 +252,53 @@ path = "data/maps/piece/1.1.0.dsmap/validation.json"
 bytes = 714
 blake3 = "b3:354c6693bee8b312b1991d185a6de621563840b99d0c42499360115a871b327b"
 origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/base/piece.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/weather/brise.toml"
+bytes = 420
+blake3 = "b3:8057e887aa2112399d8a384bf6f4bb1e6564a5a93d51bc8fa9d25d244869311b"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/weather/brume.toml"
+bytes = 419
+blake3 = "b3:774aac50ce44cf8c7c393c72ebe752960921d8223d1af04e313c87bc7a664334"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/weather/calme.toml"
+bytes = 420
+blake3 = "b3:c2dcf82f87ba9b4ad3003cb248a357e7f0c8dc2ab8d5574e25740ee0643da896"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/weather/canicule.toml"
+bytes = 482
+blake3 = "b3:42e25e50261fd5176443cf8a9ffc71939ac7c5f5ba4ac293f4c27cd177cb83b2"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/weather/hiver.toml"
+bytes = 479
+blake3 = "b3:5316a2500fb3fed187e0531e1083a7250e080310a61c37d53905e175f8d9a2e3"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/weather/rafales.toml"
+bytes = 423
+blake3 = "b3:184a681824ff45cfb1a6d51f79a5184f0c991bfdeb056871de214987e8213726"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/weather/venteux.toml"
+bytes = 422
+blake3 = "b3:973ef1b3bd257234f40524935fdf7dd91c42d31b494cad8bf20f60a3cd600d79"
+origin = "création etherFPV"
 license = "CC-BY-4.0"

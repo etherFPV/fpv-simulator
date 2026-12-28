@@ -34,7 +34,7 @@ etape() {
   shift
   "$@" 9>&- || code=$?
   # 3 veut dire « non mesurable » : réservé aux mesures.
-  case "$code:$nom" in 3:cout | 3:cout-cartes | 3:cadence) ;; 3:*) code=1 ;; esac
+  case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence) ;; 3:*) code=1 ;; esac
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
   case "$code" in
     0) noter "$nom" "$((SECONDS - t))" ok ;;
@@ -78,15 +78,17 @@ for m in rust; do
   if [ "$NIVEAU" != rapide ]; then
     cargo build -q --release -p drone-headless
     cargo build -q --release -p drone-core --example cout
+    cargo build -q --release -p drone-runtime --example cout_meteo
     COUT_CARTES=(cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only -p dscol --test cost)
     "${COUT_CARTES[@]}" --no-run
     BINAIRES="${CARGO_TARGET_DIR:-$PWD/target}/release"
     if verrou -x; then
       mesure cout chrt -f 10 "$BINAIRES/examples/cout" budget
+      mesure cout-meteo chrt -f 10 "$BINAIRES/examples/cout_meteo" budget
       mesure cout-cartes env -C rust "${COUT_CARTES[@]}" -j 1
       mesure cadence scripts/isoler.sh "$BINAIRES/drone-headless" mesure --dossier travail/cadence
     else
-      NON_MESURABLE=" cout cout-cartes cadence"
+      NON_MESURABLE=" cout cout-meteo cout-cartes cadence"
     fi
   fi
   if [ "$NIVEAU" = complet ]; then

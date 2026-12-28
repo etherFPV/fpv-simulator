@@ -35,7 +35,7 @@ essais() {
 }
 case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
-  essai) essais DroneUi. "Appareils Catalogue Decor EnVol Etat Listes Manche Navigation Place Portiques Reglages Style Textes Vol" -nullrhi ;;
+  essai) essais DroneUi. "Appareils Catalogue Decor EnVol Etat Listes Manche Meteo Navigation Place Portiques Reglages Style Textes Vol" -nullrhi ;;
   captures)
     IMAGE=(-RenderOffscreen -windowed -ResX=1920 -ResY=1080)
     essais DroneUiImage.Captures Captures "${IMAGE[@]}"

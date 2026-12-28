@@ -9,14 +9,17 @@ use drone_params::DroneParams;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal};
 use drone_runtime::{
-    DamageRefused, Event, EventKind, Level, Part, Phase, Pose, Session, SessionConfig, SimConfig,
+    DamageRefused, EnvironmentRefused, Event, EventKind, Level, Part, Phase, Pose, Session,
+    SessionConfig, SimConfig,
 };
 use dscol::Scene;
 use glam::DVec3;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread::JoinHandle;
+use weather::{Scenario, Setup, Weather};
 
 pub enum Failure {
     Argument(&'static str),
@@ -50,6 +53,8 @@ pub struct DsSession {
     settings: Option<String>,
     env: Environment,
     wind: DVec3,
+    /// Choisie avant le départ. Construite au départ, quand l'altitude du sol est connue.
+    weather: Option<Setup>,
     damage: Level,
     map: Map,
     loading: Option<(u32, JoinHandle<Result<Map, String>>)>,
@@ -81,6 +86,7 @@ impl DsSession {
             settings: None,
             env: Environment::default(),
             wind: DVec3::ZERO,
+            weather: None,
             damage: Level::Off,
             map: Map {
                 world: World::flat(0.0),
@@ -164,6 +170,7 @@ impl DsSession {
         }
         self.env = env;
         self.wind = wind;
+        self.weather = None;
         if self.flight.is_some() {
             let env = self.env.clone();
             self.order(|f| f.set_environment(env, wind))?;
@@ -194,7 +201,7 @@ impl DsSession {
             ))?,
         };
         let course = self.map.course.as_ref();
-        let start = course.map_or(
+        let start: Pose = course.map_or(
             Pose {
                 ground: DVec3::ZERO,
                 yaw: 0.0,
@@ -222,9 +229,93 @@ impl DsSession {
                 workdir,
             },
         };
-        let flight = Session::start(config, self.input.reader());
+        let weather = self.weather.clone().map(|mut setup| {
+            setup.ground_z_m = start.ground.z;
+            build(setup)
+        });
+        let weather = weather.transpose()?;
+        let flight = Session::start_in(config, weather, self.input.reader());
         self.flight = Some(flight.map_err(|e| Failure::Failed(e.to_string()))?);
         Ok(())
+    }
+
+    /// Météo refusée : la précédente reste.
+    pub fn set_weather(
+        &mut self,
+        scenario: Option<Scenario>,
+        seed: Option<u64>,
+        shelter: f64,
+    ) -> Result<(), Failure> {
+        let course = self.map.course.as_ref();
+        let ground_z_m = course.map_or(0.0, |c| c.start.position_m[2]);
+        let setup = scenario.map(|scenario| Setup {
+            seed: seed.unwrap_or(scenario.seed),
+            scenario,
+            shelter,
+            ground_z_m,
+        });
+        let weather = setup.clone().map(build).transpose()?;
+        if let Some(f) = &mut self.flight {
+            if f.snapshot().maybe_armed {
+                return Err(Failure::Failed(EnvironmentRefused::Armed.to_string()));
+            }
+            self.order(|f| f.set_weather(weather))?;
+        }
+        self.weather = setup;
+        Ok(())
+    }
+
+    pub fn weather(&mut self) -> Result<DsWeather, Failure> {
+        const NONE: Failure = Failure::State("Aucune météo choisie");
+        let weather = match &mut self.flight {
+            Some(f) => {
+                let now = f.sample(0.0);
+                f.weather(&now).cloned().ok_or(NONE)?
+            }
+            None => build(self.weather.clone().ok_or(NONE)?)?,
+        };
+        // Même règle que le vol : un autre monde garde son air.
+        let air = weather.air().filter(|_| self.env == Environment::default());
+        let (rho, sound_speed) = air.unwrap_or((self.env.rho, self.env.sound_speed));
+        let Setup {
+            scenario: s,
+            seed,
+            shelter,
+            ..
+        } = weather.setup();
+        Ok(DsWeather {
+            seed: *seed,
+            wind_mps: s.wind_mps * (1.0 - shelter),
+            wind_from_deg: s.wind_from_deg,
+            gust_mps: s.gust_mps * (1.0 - shelter),
+            rho,
+            sound_speed,
+            sun_elevation_deg: s.sun.map_or(0.0, |sun| sun.elevation_deg),
+            sun_azimuth_deg: s.sun.map_or(0.0, |sun| sun.azimuth_deg),
+            visibility_m: s.visibility_m,
+            cloud_cover: s.cloud_cover.unwrap_or(0.0),
+            turbulence: s.turbulence,
+            shelter: *shelter,
+            has_sun: s.sun.is_some().into(),
+            has_cloud_cover: s.cloud_cover.is_some().into(),
+        })
+    }
+
+    pub fn wind(&mut self, points: &[[f64; 3]], delay_s: f64) -> Result<Vec<[f64; 3]>, Failure> {
+        if points.iter().flatten().any(|x| !x.is_finite()) {
+            return Err(Failure::Argument(
+                "Point illisible : nombres finis attendus",
+            ));
+        }
+        check_delay(delay_s)?;
+        let uniform = self.wind;
+        let f = self.flight()?;
+        let pose = f.sample(delay_s);
+        let weather = f.weather(&pose);
+        let wind = |p: &[f64; 3]| {
+            weather.map_or(uniform, |w| w.wind(pose.weather.1, DVec3::from_array(*p)))
+        };
+        Ok(points.iter().map(|p| wind(p).to_array()).collect())
     }
 
     pub fn set_damage(&mut self, level: u32) -> Result<(), Failure> {
@@ -324,9 +415,7 @@ impl DsSession {
     }
 
     pub fn sample(&mut self, delay_s: f64) -> Result<DsSeatState, Failure> {
-        if !(0.0..=1.0).contains(&delay_s) {
-            return Err(Failure::Argument("Retard entre 0 et 1 s attendu"));
-        }
+        check_delay(delay_s)?;
         let f = self.flight()?;
         let pose = f.sample(delay_s);
         let [sim_priority, fc_priority] = f.priorities().map(|p| match p {
@@ -358,6 +447,7 @@ impl DsSession {
             fc_priority,
             channels: v.channels.unwrap_or_default(),
             running: running.into(),
+            weather_time_s: pose.weather.1 as f64 * 1e-3,
         })
     }
 
@@ -477,6 +567,24 @@ impl Drop for DsSession {
     }
 }
 
+fn check_delay(delay_s: f64) -> Result<(), Failure> {
+    if (0.0..=1.0).contains(&delay_s) {
+        Ok(())
+    } else {
+        Err(Failure::Argument("Retard entre 0 et 1 s attendu"))
+    }
+}
+
+pub fn read_weather(toml: &[u8]) -> Result<Scenario, Failure> {
+    let text = str::from_utf8(toml).map_err(|e| Failure::Failed(e.to_string()))?;
+    Scenario::from_toml(text).map_err(|e| Failure::Failed(e.to_string()))
+}
+
+fn build(setup: Setup) -> Result<Arc<Weather>, Failure> {
+    let weather = Weather::new(setup).map_err(|e| Failure::Failed(e.to_string()))?;
+    Ok(Arc::new(weather))
+}
+
 fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, String> {
     let id = map_hash(dscol, course);
     if expected.is_some_and(|e| e != id) {
@@ -594,6 +702,9 @@ fn convert(e: &Event) -> DsEvent {
             }
         }
         EventKind::Refused(why) => make(DS_EVENT_REFUSED, 0, &why.to_string()),
+        EventKind::WeatherRefused => {
+            make(DS_EVENT_REFUSED, 0, &EnvironmentRefused::Armed.to_string())
+        }
         EventKind::Battery(a) => make(DS_EVENT_BATTERY, alert(*a).into(), ""),
         EventKind::Gate { index, crossing } => {
             let mut out = make(DS_EVENT_GATE, *index as u64, "");

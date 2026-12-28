@@ -194,6 +194,7 @@ dependencies = [
  "dscol",
  "glam",
  "map-format",
+ "weather",
 ]
 
 [[package]]
@@ -268,6 +269,7 @@ dependencies = [
  "map-check",
  "map-core",
  "serde_json",
+ "weather",
 ]
 
 [[package]]
@@ -330,6 +332,7 @@ dependencies = [
  "serde_json",
  "toml",
  "triple_buffer",
+ "weather",
 ]
 
 [[package]]

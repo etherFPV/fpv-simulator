@@ -12,6 +12,7 @@
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
 #include "DroneSound.h"
+#include "DroneWeather.h"
 #include "Engine/Canvas.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -64,6 +65,12 @@ void ADronePawn::BeginPlay()
 		Camera->PostProcessSettings.AutoExposureMaxBrightness = IndoorExposure[1];
 		Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
 		Camera->PostProcessSettings.AutoExposureBias = -0.5f;
+	}
+	else if (const UDroneSimSubsystem* Sim = GetSim(*this); bDemo && Map && Sim && !Sim->GetWeatherChoice().IsEmpty())
+	{
+		// Tout droit, le vent sortirait le drone du portique.
+		Route = Map->GetRoute();
+		RouteSpeed = 3;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("DroneLatence")))
 	{
@@ -159,7 +166,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 	{
 		const DsSeatState& S = Sim->GetState();
 		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
-		Sound->Follow(S, Sim->GetVehicle().hover_rad_s);
+		Sound->Follow(S, Sim->GetVehicle().hover_rad_s, Sim->GetAirSpeed());
 	}
 }
 
@@ -216,7 +223,7 @@ void ADronePawn::FollowRoute(const DsSeatState& S, double& Roll, double& Pitch, 
 		const FVector Along = (Goal - Back).GetSafeNormal2D();
 		const double Done = (At - Back).Dot(Along);
 		const FVector Aside = Back + Along * Done - At;
-		Wanted = Along * 1.2 + Aside * 1.5;
+		Wanted = Along * RouteSpeed + Aside * 1.5;
 		Height = NextPoint == 1 ? Goal.Z : FMath::Lerp(Back.Z, Goal.Z, FMath::Clamp((Done - Beyond) / FMath::Max(0.1, Length - 2 * Beyond), 0.0, 1.0));
 		if (Done > Length + Beyond)
 		{
@@ -229,7 +236,13 @@ void ADronePawn::FollowRoute(const DsSeatState& S, double& Roll, double& Pitch, 
 		++NextPoint;
 	}
 	const FVector Ahead = FVector(GetActorForwardVector().X, -GetActorForwardVector().Y, 0).GetSafeNormal(), Left(-Ahead.Y, Ahead.X, 0);
-	auto Lean = [&](const FVector& Axis) { return FMath::Clamp(0.5 * (Wanted - Speed).Dot(Axis), -0.4, 0.4); };
+	const bool bWindy = RouteSpeed > 2;
+	if (bWindy && NextPoint > 0)
+	{
+		AgainstWind = (AgainstWind + 0.4 * GetWorld()->GetDeltaSeconds() * (Wanted - Speed) * FVector(1, 1, 0)).GetClampedToMaxSize(0.4);
+	}
+	const double Most = bWindy ? 0.6 : 0.4;
+	auto Lean = [&](const FVector& Axis) { return FMath::Clamp((0.5 * (Wanted - Speed) + AgainstWind).Dot(Axis), -Most, Most); };
 	Pitch = Lean(Ahead);
 	Roll = -Lean(Left);
 }
@@ -262,6 +275,11 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	{
 		DemoGround = S.position_m[2];
 		DemoTime = S.time_s;
+		// Avant d'armer : le vent annoncé, la manche à air et les drapeaux.
+		if (FString Before; !Sim.GetWeatherText().IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Before))
+		{
+			FScreenshotRequest::RequestScreenshot(Before.Replace(TEXT(".png"), TEXT("-0.png")), true, false);
+		}
 	}
 	const double Elapsed = DemoTime > 0 ? S.time_s - DemoTime : 0;
 	const bool bClimb = S.armed && Elapsed > 0.5;
@@ -337,7 +355,8 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CHUTE t=%.3f x=%.2f y=%.2f z=%.2f haut_z=%.2f cap_deg=%.0f vz=%.2f rad_s=%.0f/%.0f/%.0f/%.0f"), S.time_s, S.position_m[0], S.position_m[1], S.position_m[2],
 			Up.Z, FMath::RadiansToDegrees(FMath::Atan2(Front.Y, Front.X)), S.velocity_mps[2], S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3]);
 	}
-	if (Elapsed > (DemoEnd > 0 ? DemoEnd : 25))
+	// Un tour dehors demande plus de temps qu'une maison.
+	if (Elapsed > (DemoEnd > 0 ? DemoEnd : RouteSpeed > 2 ? 90 : 25))
 	{
 		FPlatformMisc::RequestExit(false);
 	}
@@ -345,8 +364,8 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	if (S.time_s > NextLine)
 	{
 		NextLine = S.time_s + 1;
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEMO t=%.1f x=%.2f y=%.2f z=%.2f arme=%u haut_z=%.2f gaz=%u rad_s=%.0f/%.0f/%.0f/%.0f A=%.0f"), Elapsed, S.position_m[0], S.position_m[1], S.position_m[2], S.armed,
-			GetActorUpVector().Z, Gas, S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3], S.current_a);
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEMO t=%.1f x=%.2f y=%.2f z=%.2f arme=%u haut_z=%.2f gaz=%u rad_s=%.0f/%.0f/%.0f/%.0f A=%.0f vent=%.1f"), Elapsed, S.position_m[0], S.position_m[1], S.position_m[2], S.armed,
+			GetActorUpVector().Z, Gas, S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3], S.current_a, Sim.GetWind().Size());
 	}
 }
 
@@ -388,6 +407,14 @@ void ADroneOsd::DrawHUD()
 	if (!Sim->IsMenu() || !Sim->IsPaused() || Sim->IsResuming())
 	{
 		Write(Sim->GetNotice(), 0.5f, 0.05f);
+	}
+	if (!S.armed && !Sim->IsPaused() && !Sim->GetWeatherText().IsEmpty())
+	{
+		Write(Sim->GetWeatherText(), 0.5f, 0.10f);
+		if (Sim->GetWind().Size() > 0)
+		{
+			Write(TEXT("Murs et arbres n'abritent pas encore du vent"), 0.5f, 0.15f);
+		}
 	}
 	if (!S.running)
 	{
@@ -470,6 +497,7 @@ void ADroneGameMode::StartPlay()
 	Sky->GetLightComponent()->SetLowerHemisphereColor(FLinearColor(0.16f, 0.155f, 0.14f));
 	FString Choice;
 	const bool bMenu = Sim->IsMenu();
+	bool bIndoors = false;
 	if (bMenu || FParse::Value(FCommandLine::Get(), TEXT("DroneCarte="), Choice, /*bShouldStopOnSeparator=*/false))
 	{
 		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
@@ -486,7 +514,7 @@ void ADroneGameMode::StartPlay()
 		{
 			Sim->MarkRefused(TEXT("map"), Choice, Map->GetError());
 		}
-		const bool bIndoors = Map->IsIndoors();
+		bIndoors = Map->IsIndoors();
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ECLAIRAGE %s"), bIndoors ? TEXT("lampes") : TEXT("soleil"));
 		if (bIndoors)
 		{
@@ -498,6 +526,12 @@ void ADroneGameMode::StartPlay()
 	else
 	{
 		DroneSim::BuildTestField(*World);
+	}
+	// Sans météo demandée, rien ne change à l'image.
+	DsWeather Weather = {};
+	if (const FString Id = Sim->GetWeatherChoice(); !Id.IsEmpty() && Sim->ReadWeather(Id, Weather))
+	{
+		World->SpawnActor<ADroneWeather>()->Show(Weather, *Sun, bIndoors);
 	}
 	// Choix mesurés : TAA, sans nuages volumétriques, sans flou de mouvement (une caméra FPV en a peu), et aucune image préparée d'avance (17 ms gagnées).
 	for (const auto& [Name, Value] : { TPair<const TCHAR*, int32>(TEXT("r.AntiAliasingMethod"), 2), TPair<const TCHAR*, int32>(TEXT("r.VolumetricCloud"), 0), TPair<const TCHAR*, int32>(TEXT("r.MotionBlurQuality"), 0), TPair<const TCHAR*, int32>(TEXT("r.OneFrameThreadLag"), 0) })

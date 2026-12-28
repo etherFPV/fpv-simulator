@@ -448,7 +448,7 @@ fn a_bad_manifest_is_refused_when_opened() {
             "nom complet",
             edit("id = \"moyen\"", "id = \"etherfpv.essai/moyen\""),
         ),
-        ("genre", edit("kind = \"map\"", "kind = \"weather\"")),
+        ("genre", edit("kind = \"map\"", "kind = \"music\"")),
         (
             "carte calée",
             edit("kind = \"map\"", "kind = \"map\"\ncalibrated = true"),
@@ -572,6 +572,40 @@ fn sealing_is_repeatable_and_asks_where_a_new_file_comes_from() {
     assert_eq!(f.read("extension.toml"), late);
 }
 
+/// Une météo est un seul fichier, qui porte son nom.
+#[test]
+fn a_weather_is_one_file_with_its_own_name() {
+    const BREEZE: &str =
+        include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml");
+    let f = Folder::new("meteo");
+    let entry = "[[content]]\nkind = \"weather\"\nid = \"vent\"\n\
+        title = { fr = \"Vent\", en = \"Wind\" }\npath = \"data/weather/vent.toml\"\n\n[[file]]";
+    f.edit("extension.toml", "[[file]]", entry);
+    let put = |text: &str| {
+        f.write("data/weather/vent.toml", text);
+        seal(&f.0, Some("essai"))
+    };
+    let good = BREEZE.replace("id = \"brise\"", "id = \"vent\"");
+    put(&good).unwrap();
+    let c = f.open().unwrap();
+    assert_eq!(c.weather(&id("vent")).unwrap().wind_mps, 3.0);
+    assert!(matches!(
+        c.drone(&id("vent")),
+        Err(CatalogError::NotFound { .. })
+    ));
+    assert!(matches!(
+        c.weather(&id("moyen")),
+        Err(CatalogError::NotFound { .. })
+    ));
+    for bad in [
+        BREEZE.to_owned(),
+        good.replace("wind_mps = 3.0", "wind_mps = 300.0"),
+        good.clone() + &"#".repeat(64 << 10),
+    ] {
+        assert!(matches!(put(&bad), Err(CatalogError::Content { .. })));
+    }
+}
+
 /// Le contenu livré avec le jeu : complet, et inchangé depuis que ses empreintes sont écrites.
 #[test]
 fn base_is_intact() {
@@ -587,6 +621,10 @@ fn base_is_intact() {
     let seen = base.entries().iter().map(|e| {
         let print = match e.kind {
             "drone" => base.drone(&e.id).unwrap().params.physics_hash(),
+            "weather" => {
+                let scenario = base.weather(&e.id).unwrap();
+                blake3::hash(scenario.to_toml().as_bytes()).to_string()
+            }
             _ => blake3::Hash::from_bytes(base.map(&e.id).unwrap().map_hash).to_string(),
         };
         (e.id.name(), e.kind, &*e.title.fr, &*e.title.en, print)
@@ -607,6 +645,20 @@ fn base_is_intact() {
             "8135470f91a49e7112bbee937af688610bbd7aaf236e9cc2f5d6eb96b29ec3a5"),
         ("piece", "map", "Première pièce", "First room",
             "f31f4cbbb0ca702eeb7d7e90bd8d89b31627e22255629229e3a520f43f9abfde"),
+        ("calme", "weather", "Calme", "Calm",
+            "c13711b1e6603af27f51f7bf1feb5475a4d789b094ce25e1018b5a29dc5e3567"),
+        ("brise", "weather", "Brise", "Breeze",
+            "a4dc154aeee500f203df7abe378bb5570465aec0a0a2fe70f36413ab795d0704"),
+        ("venteux", "weather", "Venteux", "Windy",
+            "803cd7c0d79a42c73ef233eadf19649314d32df8426b5a45aec835fe9ad046c3"),
+        ("rafales", "weather", "Rafales", "Gusty",
+            "37ced5dd08f34b6f4193783ca4c9df5a5f9d354cf051b0ab504f7a8510c680d6"),
+        ("brume", "weather", "Brume", "Mist",
+            "002d47879cd833bd3d50cbe9032442ab935b388cfbbde5f41e489b9b64d5f8f5"),
+        ("hiver", "weather", "Hiver", "Winter",
+            "00930f83ce7bd276bb0bb0744e414466f5f3625969867af21958b89a856b4453"),
+        ("canicule", "weather", "Canicule", "Heatwave",
+            "d201d88d376c3ed57ac56e3500ca393f7ff6cdbe0287a6939e983093d24cf195"),
     ]
     .map(|(name, kind, fr, en, print)| (name, kind, fr, en, print.to_owned()));
     assert_eq!(seen, expected);

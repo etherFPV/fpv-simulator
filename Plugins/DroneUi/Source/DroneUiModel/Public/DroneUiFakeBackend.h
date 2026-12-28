@@ -17,6 +17,7 @@ public:
 	virtual TOptional<FVector2D> Stick() const override { return FakeStick; }
 	virtual const TArray<FDroneUiMap>& Maps() const override { return FakeMaps; }
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return FakeDrones; }
+	virtual const TArray<FDroneUiWeather>& Weathers() const override { return FakeWeathers; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiChoice& Choice) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
@@ -35,6 +36,9 @@ public:
 	TOptional<FVector2D> FakeStick;
 	TArray<FDroneUiMap> FakeMaps;
 	TArray<FDroneUiDrone> FakeDrones;
+	TArray<FDroneUiWeather> FakeWeathers;
+	/** Demande du dernier vol. */
+	FDroneUiChoice Flown;
 	bool bCalibrated = true;
 	EDroneUiBetaflight FakeBetaflight = EDroneUiBetaflight::Ready;
 	bool bTooHeavy = false;
