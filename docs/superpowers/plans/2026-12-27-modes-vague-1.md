@@ -293,9 +293,14 @@ int32_t (*records_get)(const DsCatalog *c, const char *root, const char *id, con
 #define DS_EVENT_RECORD 16          /* record battu, ou texte d'un échec d'écriture ou d'une note */
 ```
 - [ ] `essai.c vol` : sans profil, tout marche et `saved` vaut 0. Avec un profil temporaire fermé puis rouvert, `records_get` rend la même valeur à la nanoseconde.
-- [ ] `anneau` de `vols.sh`, 2 tours : fantôme du premier relu pendant le second ; à 1 cm des poses du journal, hors choc. Échoue si le fantôme se cale sur le décollage au lieu de la ligne.
-- [ ] `full_queue_drops_only_the_ghost` ; `conditions_changed_mid_lap_are_not_saved`.
-- [ ] `profile_unavailable` : dossier interdit en écriture : le vol continue, un message, `saved = 3`.
+- [x] `anneau` de `vols.sh`, 2 tours : fantôme du premier relu pendant le second ; à 1 cm des poses du journal, hors choc. Échoue si le fantôme se cale sur le décollage au lieu de la ligne.
+- [x] `full_queue_drops_only_the_ghost` ; `conditions_changed_mid_lap_are_not_saved`.
+- [x] `profile_unavailable` : dossier interdit en écriture : le vol continue, un message, `saved = 3`.
+- [x] Ajouté : fantôme d'une autre carte ou version de carte, d'un autre drone, coupé ou abîmé : refusé avec sa raison, le vol continue. Le fichier porte les conditions du vol (version 2). Dix minutes : 1,44 Mo.
+- [x] Ajouté après relecture : fantôme lu à 8,7 Mo au plus, jamais un tube ; tour gardé sans fantôme annoncé au joueur ; restes d'un arrêt brutal effacés à l'ouverture, sous verrou ; les fantômes seulement si toutes les fiches du dossier sont lues et complètes, et s'il y en a au moins une.
+- [x] Ajouté après relecture : branchement de `session.rs`, météo, dégâts et manette essayés sans Betaflight. Les deux noms de réglages lus par MSP ne sont essayés que par le vol réel.
+
+**Fait dans `drone-runtime/src/records.rs`, sans `drone-cabi`** : file de poses, thread `profil`, conditions, limites lues par MSP. `Session::start_with(…, ProfileSetup, …)`, `records`, `poll_records` et `ghost` attendent l'API C. `poll_records` est à part de `poll_events` pour ne pas toucher à `drone-cabi`. Restent `open_profile`, `records_get`, les champs de `DsGameState`, `DS_EVENT_RECORD` et l'essai `essai.c vol`.
 Commande : `scripts/verifier.sh complet`, coût et cadence compris.
 ## Tâche 8 : records et fantôme à l'écran
 Fichiers : `DroneSimSubsystem`, `DronePawn`, `DroneSim/Private/DroneGhost.{h,cpp}`, `DroneUiSimBackend`, `DroneUiModel`, `DroneUiPrefs`, textes, `scripts/unreal.sh`.
@@ -322,11 +327,20 @@ pub enum Outcome { Success, Crash, TimeUp, Failed, Respawned, ModeChanged, Disar
 - Contact : une impulsion depuis moins de 20 ms [Supposé]. Décollage, posé, inversion des gaz : définitions de la conception, section 5.
 - Un essai commence au décollage et finit une seule fois. Un conseil seulement après un échec. Baisser l'interrupteur demande alors la réapparition.
 - `count` et `last` regardent les derniers essais de la session de jeu. Validation : cible absente, `min > max`, étape sans `success`, leçon sans durée, `needed > last`, plus de 64 zones ou règles : refus.
-- [ ] `measure` : une trajectoire fabriquée par mesure, valeur connue à 1e-6 près ; `ThrottleReversalsPerS` ignore un tremblement de 4 % et compte un aller-retour de 6 %.
-- [ ] `for_s_restarts_when_broken` : 9,9 s dans la bulle, sortie d'un pas, 9,9 s : pas de réussite.
-- [ ] `soft_landing_does_not_end_the_try`, `mode_change_ends_it`, `steps_reset_measures`.
-- [ ] `advice_order_and_count` : deux conseils vrais : le premier du fichier ; « 4 fois sur 5 » : absent au troisième échec.
-- [ ] `format` complété jusqu'à 100 fichiers faux, tous refusés. `no_alloc` et `cout` avec 64 zones et 64 règles : p99 < 10 µs.
+- [x] `measure` : une trajectoire fabriquée par mesure, valeur connue à 1e-6 près ; `ThrottleReversalsPerS` ignore un tremblement de 4 % et compte un aller-retour de 6 %.
+- [x] `for_s_restarts_when_broken` : 9,9 s dans la bulle, sortie d'un pas, 9,9 s : pas de réussite.
+- [x] `soft_landing_does_not_end_the_try`, `mode_change_ends_it`, `steps_reset_measures`.
+- [x] `advice_order_and_count` : deux conseils vrais : le premier du fichier ; « 4 fois sur 5 » : absent au troisième échec.
+- [x] `format` complété jusqu'à 100 fichiers faux, tous refusés. `no_alloc` et `cout` avec 64 zones et 64 règles : p99 < 10 µs.
+- [x] Ajouté : un vrai `Sim` posé 5 s n'est jamais « décollé » (`drone-runtime`).
+
+**Écarts avec ce plan, à raccorder en tâche 11**
+- `Kind::Lesson` et les événements `Step` et `TryEnd` dans `GameEvent` ne compilent pas sans changer `drone-cabi`. En attendant : `Lesson::from_toml`, `Game::teach`, `Game::lesson_event` et `GameView::lesson`. `Mode::from_toml` refuse encore une leçon.
+- Une leçon part du premier passage du parcours, pas de la ligne : sur `terrain-ecole`, la ligne est au cinquième portique.
+- Dégâts, météo, autre monde ou drone modifié : aucun essai ne part, et `LessonView::refused` dit pourquoi.
+- Sortie de la carte : essai raté (`Failed`). « Angle » accepte toute assistance, car le pilote transmis ne les distingue pas.
+- À tenir en tâche 10 : aucun texte ne promet de savoir piloter un vrai drone ; `ecole-5p` est annoncé « non calé ».
+
 Commande : `scripts/verifier.sh`. Fusion possible seule.
 # Lot E : leçons jouables
 ## Tâche 10 : contenu école
@@ -361,6 +375,8 @@ int32_t (*progress_get)(const DsCatalog *c, const char *root, const char *profil
 int32_t (*get_game_text)(DsSession *s, uint32_t what, DsText *out);   /* DS_TEXT_STEP, DS_TEXT_ADVICE */
 ```
 - [ ] Radio et manette : progressions séparées. Règles de la leçon changées : progression remise à zéro, l'ancienne gardée sur le disque. 3 réussites sur 5 : terminée, et le reste après deux échecs.
+- [ ] Rejeu : la leçon entre dans l'en-tête du journal ; un essai rejoué donne les mêmes étapes, la même fin et le même conseil, au pas près.
+- [ ] Journal commencé en route : l'historique des conseils (`count` sur `last`) n'y est pas. Le garder dans le journal, ou taire les conseils jusqu'à ce que `last` essais soient rejoués ; jamais un conseil différent de celui du vol.
 - [ ] `essai.c` : `mode_info` des sept modes ; textes entiers en UTF-8, jamais coupés au milieu d'un caractère.
 ## Tâche 12 : écrans des leçons
 Fichiers : `DroneUi` (modèle, vue, faux, liaison, textes), `DroneSim` (OSD, bulles, trace), `scripts/unreal.sh`.

@@ -246,7 +246,7 @@ fn cut_during_a_save() {
         let profile = open(&root);
         let old = profile.best(&c, Best::Lap, true).unwrap();
         assert_eq!(old.ns, 20_000);
-        assert_eq!(profile.ghost(old).unwrap(), first);
+        assert_eq!(profile.ghost(&c, old).unwrap(), first);
     };
 
     // Coupure après le fantôme, pendant l'écriture de la fiche.
@@ -270,7 +270,7 @@ fn cut_during_a_save() {
     ));
     let profile = open(&root);
     let new = profile.best(&c, Best::Lap, true).unwrap();
-    assert_eq!(profile.ghost(new).unwrap(), ghost(3.0));
+    assert_eq!(profile.ghost(&c, new).unwrap(), ghost(3.0));
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -358,7 +358,7 @@ fn two_games_keep_the_best_time() {
     let profile = open(&root);
     assert_eq!(lap_ns(&profile), Some(10_000));
     let best = profile.best(&conditions(), Best::Lap, true).unwrap();
-    assert_eq!(profile.ghost(best).unwrap(), ghost(10_000.0));
+    assert_eq!(profile.ghost(&conditions(), best).unwrap(), ghost(10_000.0));
     // Les fantômes des perdants sont partis.
     assert!(fs::read_dir(ghosts(&root)).unwrap().count() <= 2);
     // Un jeu resté ouvert apprend le meilleur temps en proposant le sien.
@@ -385,16 +385,22 @@ fn a_damaged_ghost_is_said() {
         "profiles/pilote/ghosts/{}.dsghost",
         best.ghost.as_ref().unwrap()
     );
-    let mut bytes = fs::read(root.join(&file)).unwrap();
-    bytes[20] ^= 1;
-    fs::write(root.join(&file), bytes).unwrap();
-    assert!(matches!(profile.ghost(&best), Err(ProfileError::Ghost(_))));
+    let good = fs::read(root.join(&file)).unwrap();
+    let mut changed = good.clone();
+    changed[20] ^= 1;
+    for bytes in [&changed[..], &good[..good.len() / 2], b""] {
+        fs::write(root.join(&file), bytes).unwrap();
+        assert!(matches!(
+            profile.ghost(&c, &best),
+            Err(ProfileError::Ghost(_))
+        ));
+    }
     let outside = Record {
         ghost: Some("../../secret".into()),
         ..best
     };
     assert!(matches!(
-        profile.ghost(&outside),
+        profile.ghost(&c, &outside),
         Err(ProfileError::Ghost(_))
     ));
     for id in ["..", "a/b", ""] {
@@ -540,11 +546,11 @@ fn only_the_last_two_ghosts_stay() {
         Some(&ghost(9.0))
     ));
     assert_eq!(fs::read_dir(ghosts(&root)).unwrap().count(), 3);
-    assert!(profile.ghost(&records[1]).is_err());
-    assert_eq!(profile.ghost(&records[2]).unwrap(), ghost(3.0));
-    assert_eq!(profile.ghost(&records[3]).unwrap(), ghost(4.0));
+    assert!(profile.ghost(&c, &records[1]).is_err());
+    assert_eq!(profile.ghost(&c, &records[2]).unwrap(), ghost(3.0));
+    assert_eq!(profile.ghost(&c, &records[3]).unwrap(), ghost(4.0));
     let series = profile.best(&c, Best::ThreeLaps, true).unwrap();
-    assert_eq!(profile.ghost(series).unwrap(), shared);
+    assert_eq!(profile.ghost(&c, series).unwrap(), shared);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -683,5 +689,292 @@ fn a_published_home_keeps_its_records() {
         None
     ));
     assert_eq!(lap_ns(&open(&root)), Some(20_000));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Un fantôme copié d'ailleurs, ou une fiche qui le nomme à tort : refusé, avec la raison.
+#[test]
+fn a_ghost_from_other_conditions_is_refused_with_its_reason() {
+    let root = folder("autre-vol");
+    let c = conditions();
+    let mut profile = open(&root);
+    let trace = ghost(1.0);
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(20_000),
+        Some(&trace)
+    ));
+    let best = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(&c, best).unwrap(), trace);
+    type Change = fn(&mut Conditions);
+    let cases: [(Change, &str); 4] = [
+        (
+            |c| c.map_hash += "2",
+            "autre carte, ou autre version de cette carte",
+        ),
+        (|c| c.params_blake3 += "2", "autre drone"),
+        (
+            |c| c.physics_version = "2.0.0".into(),
+            "autre version de la physique",
+        ),
+        (|c| c.device = GAMEPAD.into(), "autres conditions de vol"),
+    ];
+    for (change, why) in cases {
+        let mut other = c.clone();
+        change(&mut other);
+        let answer = profile.ghost(&other, best).unwrap_err().to_string();
+        assert_eq!(answer, format!("fantôme : {why}"));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Dix minutes de vol : mesuré, écrit et relu en entier.
+#[test]
+fn ten_minutes_weigh_less_than_two_megabytes() {
+    let root = folder("dix-minutes");
+    let c = conditions();
+    let mut long = Ghost::default();
+    for k in 0..=60_000u64 {
+        long.push(k * 10_000_000, DVec3::X * (k as f64), DQuat::IDENTITY);
+    }
+    let mut profile = open(&root);
+    let r = record(600_000_000_000);
+    assert!(kept(&mut profile, &c, Best::Lap, r, Some(&long)));
+    let file = fs::read_dir(ghosts(&root)).unwrap().next().unwrap();
+    let size = file.unwrap().metadata().unwrap().len();
+    assert!((1_440_000..1_445_000).contains(&size), "{size} octets");
+    let best = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(&c, best).unwrap(), long);
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Un fichier énorme ou un tube à la place du fantôme : refusé sans remplir la
+/// mémoire ni attendre pour toujours.
+#[test]
+fn a_huge_ghost_or_a_pipe_is_refused() {
+    let root = folder("fantome-piege");
+    let c = conditions();
+    let mut profile = open(&root);
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(20_000),
+        Some(&ghost(1.0))
+    ));
+    let best = profile.best(&c, Best::Lap, true).unwrap().clone();
+    let file = ghosts(&root).join(format!("{}.dsghost", best.ghost.as_ref().unwrap()));
+
+    // Fichier creux : 10 Mo annoncés, rien sur le disque.
+    fs::File::create(&file).unwrap().set_len(10 << 20).unwrap();
+    let why = profile.ghost(&c, &best).unwrap_err().to_string();
+    assert_eq!(why, "fantôme : fichier trop gros");
+
+    fs::remove_file(&file).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&file).status();
+    assert!(made.unwrap().success());
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let why = profile.ghost(&c, &best).unwrap_err().to_string();
+        let _ = tell.send(why);
+    });
+    let why = told.recv_timeout(std::time::Duration::from_secs(2));
+    assert_eq!(why.as_deref(), Ok("fantôme : ce n'est pas un fichier"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Noms du dossier des fantômes.
+fn names(root: &Path) -> Vec<String> {
+    let entries = fs::read_dir(ghosts(root)).unwrap();
+    let name = |e: std::io::Result<fs::DirEntry>| e.unwrap().file_name().into_string().unwrap();
+    let mut all: Vec<_> = entries.map(name).collect();
+    all.sort();
+    all
+}
+
+/// Un profil avec un record et son fantôme, et les restes d'un arrêt brutal. Rend le nom du bon.
+fn after_a_crash(name: &str) -> (PathBuf, String) {
+    let root = folder(name);
+    let c = conditions();
+    let mut profile = open(&root);
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(20_000),
+        Some(&ghost(1.0))
+    ));
+    let good = names(&root).remove(0);
+    fs::write(
+        ghosts(&root).join(format!("{}.dsghost", "0a".repeat(32))),
+        "x",
+    )
+    .unwrap();
+    fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
+    (root, good)
+}
+
+#[test]
+fn leftovers_of_a_crash_are_removed_and_nothing_else() {
+    let (root, good) = after_a_crash("restes");
+    // Rien de tout cela ne vient du jeu.
+    let mut foreign = vec![
+        "notes.txt".to_owned(),
+        "tour.dsghost".into(),
+        format!("{}.dsghost", "0A".repeat(32)),
+        format!("{}.dsghost.bak", "0a".repeat(32)),
+        ".sauvegarde.part".into(),
+        ".12-.part".into(),
+        ".12-3.part.bak".into(),
+        "12-3.part".into(),
+    ];
+    for name in &foreign {
+        fs::write(ghosts(&root).join(name), "à moi").unwrap();
+    }
+    // Ni un dossier, ni un lien, même bien nommés.
+    let folder = format!("{}.dsghost", "0b".repeat(32));
+    fs::create_dir(ghosts(&root).join(&folder)).unwrap();
+    let link = format!("{}.dsghost", "0c".repeat(32));
+    symlink(root.join("ailleurs"), ghosts(&root).join(&link)).unwrap();
+    foreign.extend([folder, link, good]);
+    foreign.sort();
+    let profile = open(&root);
+    assert_eq!(names(&root), foreign);
+    let c = conditions();
+    let best = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(&c, best).unwrap(), ghost(1.0));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Une fiche illisible peut citer n'importe quel fantôme : seul le fichier temporaire part.
+#[test]
+fn an_unreadable_sheet_stops_the_cleaning() {
+    let (root, _) = after_a_crash("restes-illisibles");
+    let mut before = names(&root);
+    before.retain(|n| n != ".4321-7.part");
+    for text in ["abîmé", r#"{"schema":3}"#] {
+        fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
+        fs::write(revision(&root, 2), text).unwrap();
+        let (_, notices) = Profile::open(&root, "pilote").unwrap();
+        assert_eq!((notices.len(), names(&root)), (1, before.clone()), "{text}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Fiches absentes, déplacées ou incomplètes : si elles reviennent, leurs fantômes aussi.
+#[test]
+fn a_missing_sheet_keeps_its_ghosts() {
+    type Harm = fn(&Path, &Path);
+    fn add_other_sheet(records: &Path) {
+        let c = Conditions {
+            device: GAMEPAD.into(),
+            ..conditions()
+        };
+        let mut profile = open(records.ancestors().nth(3).unwrap());
+        assert!(kept(&mut profile, &c, Best::Lap, record(1), None));
+    }
+    let cases: [(&str, Harm); 8] = [
+        ("records-absent", |records, _| {
+            fs::remove_dir_all(records).unwrap()
+        }),
+        ("fiche-absente", |_, sheet| {
+            fs::remove_dir_all(sheet).unwrap()
+        }),
+        ("fiche-renommee", |_, sheet| {
+            fs::rename(sheet, sheet.with_extension("conflit")).unwrap()
+        }),
+        ("rev-absent", |_, sheet| {
+            fs::remove_dir_all(sheet.join("rev")).unwrap()
+        }),
+        ("rev-vide", |_, sheet| {
+            fs::remove_file(sheet.join("rev/000001.json")).unwrap();
+        }),
+        ("revision-renommee", |_, sheet| {
+            let rev = sheet.join("rev");
+            fs::copy(rev.join("000001.json"), rev.join("000002.conflit")).unwrap();
+        }),
+        // Une autre fiche se lit : elle ne suffit pas.
+        ("une-renommee-sur-deux", |records, sheet| {
+            add_other_sheet(records);
+            fs::rename(sheet, sheet.with_extension("conflit")).unwrap();
+        }),
+        ("une-illisible-sur-deux", |records, sheet| {
+            add_other_sheet(records);
+            fs::write(sheet.join("rev/000001.json"), "abîmé").unwrap();
+        }),
+    ];
+    for (name, harm) in cases {
+        let (root, good) = after_a_crash(name);
+        let records = root.join("profiles/pilote/records");
+        harm(&records, &records.join(conditions().key()));
+        // Un fantôme que seule la fiche manquante citerait, et le reste d'un tour coupé.
+        let unknown = format!("{}.dsghost", "0a".repeat(32));
+        fs::write(ghosts(&root).join(&unknown), "x").unwrap();
+        fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
+        Profile::open(&root, "pilote").unwrap();
+        let mut expected = [unknown, good];
+        expected.sort();
+        assert_eq!(names(&root), expected, "{name}");
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+/// Entre le fantôme et sa fiche, un autre jeu ne doit pas croire le fantôme oublié.
+#[test]
+fn cleaning_and_saving_wait_for_each_other() {
+    let (root, _) = after_a_crash("restes-verrou");
+    let before = names(&root);
+    let mut profile = open(&root);
+    fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
+    let lock = fs::File::options()
+        .create(true)
+        .append(true)
+        .open(root.join("profiles/pilote/.ghosts.lock"))
+        .unwrap();
+
+    // Un autre jeu enregistre : pas de ménage, et pas d'attente.
+    lock.lock_shared().unwrap();
+    open(&root);
+    assert!(names(&root).contains(&".4321-7.part".to_owned()));
+    lock.unlock().unwrap();
+
+    // Un autre jeu fait le ménage : l'enregistrement attend qu'il ait fini.
+    lock.lock().unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    let save = std::thread::spawn(move || {
+        let trace = ghost(2.0);
+        let c = conditions();
+        let saved = profile.submit(&c, Best::Lap, record(10_000), Some(&trace));
+        tell.send(saved.unwrap().beaten).unwrap();
+    });
+    let wait = std::time::Duration::from_millis(200);
+    assert!(told.recv_timeout(wait).is_err(), "n'a pas attendu");
+    lock.unlock().unwrap();
+    assert_eq!(told.recv_timeout(20 * wait), Ok(true));
+    save.join().unwrap();
+    open(&root);
+    // Le record, et celui d'avant.
+    assert_eq!((before.len(), names(&root).len()), (3, 2));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Une heure de poses, puis plus rien : le plus gros fichier permis se relit.
+#[test]
+fn the_longest_ghost_is_read_back() {
+    let root = folder("une-heure");
+    let c = conditions();
+    let mut long = Ghost::default();
+    for k in 0..360_010u64 {
+        long.push(k * 10_000_000, DVec3::X, DQuat::IDENTITY);
+    }
+    assert!(long.at(3_599_990_000_000).is_some());
+    assert!(long.at(3_600_050_000_000).is_none(), "plus d'une heure");
+    let mut profile = open(&root);
+    let r = record(3_600_000_000_000);
+    assert!(kept(&mut profile, &c, Best::Lap, r, Some(&long)));
+    let best = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(&c, best).unwrap(), long);
     fs::remove_dir_all(root).unwrap();
 }

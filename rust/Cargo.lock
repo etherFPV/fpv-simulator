@@ -299,6 +299,7 @@ dependencies = [
  "content-id",
  "doc-store",
  "glam",
+ "libc",
  "serde",
  "serde_json",
 ]
@@ -338,6 +339,7 @@ dependencies = [
  "drone-damage",
  "drone-params",
  "drone-power",
+ "drone-profile",
  "drone-rules",
  "dscol",
  "glam",
@@ -838,6 +840,7 @@ dependencies = [
  "drone-course",
  "dscol",
  "libc",
+ "libm",
  "serde",
  "serde_json",
 ]

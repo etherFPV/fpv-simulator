@@ -16,6 +16,7 @@
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
+#         scripts/unreal.sh essai-rendu              la même mesure sur le bando du jeu, écran virtuel ; pour mesurer-adversaires.py
 #         scripts/unreal.sh latence                  délai pose-image selon les réglages d'affichage
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -365,13 +366,18 @@ case "${1:-}" in
     grep -q 'base/disparue' "$REGLAGES" || { echo "ÉCHEC : choix disparu remplacé" >&2; exit 1; }
     [ -z "${SANS_MANETTE:-}" ] || { echo "INCOMPLET : essai Manette non fait, sans accès à /dev/uinput" >&2; exit 3; }
     ;;
-  rendu | rendu-interieur)
+  rendu | rendu-interieur | essai-rendu)
     J="$RACINE/travail/unreal-$1"
-    SUJET=grand-bando
-    [ "$1" = rendu ] || SUJET=piece
     preparer
-    preparer_cartes
-    PAQUET="$(generer rendu "$RACINE/maps/tests/$SUJET.json")"
+    case "$1" in
+      essai-rendu) PAQUET=etherfpv.base/bando ;;
+      *)
+        SUJET=grand-bando
+        [ "$1" = rendu ] || SUJET=piece
+        preparer_cartes
+        PAQUET="$(generer rendu "$RACINE/maps/tests/$SUJET.json")"
+        ;;
+    esac
     SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1920 -ResY=1080 -DroneRendu "-DroneCarte=$PAQUET" \
       "-DroneCapture=$J/rendu.png" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" "${@:2}" \
       -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true

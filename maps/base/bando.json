@@ -3,7 +3,7 @@
   "size_m": [140, 100], "profile": "standard",
   "layers": [
     { "id": "sol", "gen": "terrain.noise", "params": { "height_m": 10, "amp_m": 2.5, "scale_m": 50 } },
-    { "id": "hangar", "gen": "building.bando", "params": { "xy_m": [50, 34], "yaw_deg": 0, "bays": [6, 4], "floors": 3, "stairs": [1, 1] } },
+    { "id": "hangar", "gen": "building.bando", "params": { "xy_m": [50, 34], "yaw_deg": 0, "bays": [6, 4], "floors": 3, "stairs": [1, 1], "ground_slab": true } },
     { "id": "piege", "gen": "cable.span", "params": { "points": [[42, 42, 2.03], [42, 54, 2.05]], "sag_m": 0, "radius_m": 0.012 } },
     { "id": "ligne", "gen": "cable.span", "params": { "points": [[36, 12, 5], [36, 40, 6], [40, 80, 6]], "sag_m": 1, "radius_m": 0.012 } }
   ],

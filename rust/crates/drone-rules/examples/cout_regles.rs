@@ -1,8 +1,9 @@
-//! Coût d'un pas de règles sur un parcours de 1 000 portiques, un passage tous les 20 pas.
+//! Coût d'un pas de règles : parcours de 1 000 portiques, un passage tous les 20 pas ; puis leçon
+//! de 64 zones et 64 conditions.
 //! `cout_regles budget` : échoue si le p99 atteint le budget. À lancer par `scripts/mesurer.sh`.
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Start};
 use drone_rules::*;
-use glam::{DVec3, dvec3};
+use glam::{DQuat, DVec3, dvec3};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
@@ -70,6 +71,8 @@ fn main() -> ExitCode {
             flying: true,
             position: dvec3(s, 0.0, z),
             velocity: DVec3::X * 80.0,
+            attitude: DQuat::IDENTITY,
+            sticks: None,
             impulse: 0.0,
             pilot: &pilot,
         };
@@ -81,14 +84,61 @@ fn main() -> ExitCode {
         passes += out.iter().filter(gate).count();
         out.clear();
     }
+    let race = report("Course", &format!("{passes} passages"), times);
+    let lesson = lesson(body, &pilot);
+    let judged = std::env::args().nth(1).as_deref() == Some("budget");
+    let slow = race.max(lesson) >= BUDGET_US;
+    ExitCode::from(u8::from(judged && slow || passes < 9_000))
+}
+
+/// p99, en µs.
+fn lesson(body: Body, pilot: &Pilot) -> f64 {
+    let text = include_str!("../tests/common/lecon-pleine.toml");
+    let lesson = Lesson::from_toml(text, "etherfpv.base").expect("leçon permise");
+    let course = Course {
+        schema: 1,
+        start: Start {
+            position_m: [0.0; 3],
+            azimuth_deg: 0.0,
+        },
+        gates: vec![],
+        passes: vec![],
+        finish: 0,
+        default_laps: 0,
+    };
+    let game = Game::teach(Arc::new(lesson), Arc::new(course), None, body, 0);
+    let mut game = game.expect("leçon sans portique");
+    let (mut out, mut times, mut running) = (Events::new(), vec![], 0u32);
+    for k in 0..50_000u32 {
+        let tick = Tick {
+            flying: true,
+            position: DVec3::Z * 3.0,
+            velocity: DVec3::X,
+            attitude: DQuat::IDENTITY,
+            sticks: Some([(f64::from(k) * 0.1).sin(); 4]),
+            impulse: 0.0,
+            pilot,
+        };
+        let start = Instant::now();
+        std::hint::black_box(game.step(&tick, &mut out));
+        std::hint::black_box(game.view());
+        times.push(start.elapsed().as_secs_f64() * 1e6);
+        let step = game.view().lesson.and_then(|l| l.step);
+        running += u32::from(step == Some(1));
+        out.clear();
+    }
+    assert!(running > 49_000, "la leçon n'a pas tourné : {running} pas");
+    report("Leçon", "64 zones, 64 conditions", times)
+}
+
+fn report(name: &str, what: &str, mut times: Vec<f64>) -> f64 {
     times.sort_by(f64::total_cmp);
     let p99 = times[times.len() * 99 / 100];
     println!(
-        "Règles : {} pas, {passes} passages, médiane {:.2} µs, p99 {p99:.2} µs, max {:.1} µs (budget {BUDGET_US} µs)",
+        "{name} : {} pas, {what}, médiane {:.2} µs, p99 {p99:.2} µs, max {:.1} µs (budget {BUDGET_US} µs)",
         times.len(),
         times[times.len() / 2],
         times[times.len() - 1]
     );
-    let judged = std::env::args().nth(1).as_deref() == Some("budget");
-    ExitCode::from(u8::from(judged && p99 >= BUDGET_US || passes < 9_000))
+    p99
 }

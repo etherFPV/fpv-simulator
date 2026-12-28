@@ -735,6 +735,11 @@ impl Sim {
         )
     }
 
+    /// Derniers manches reçus. `TickOutput::rc` n'en donne qu'un pas sur deux.
+    pub(crate) fn sticks(&self) -> Option<[u16; 16]> {
+        self.sticks
+    }
+
     fn channels(&self, input: &TickInput) -> Option<[u16; 16]> {
         // Radio débranchée, même en pause : plus rien, Betaflight passe en sécurité. Mais une
         // réapparition désarme d'abord : sinon le drone reposé garderait ses moteurs en marche.

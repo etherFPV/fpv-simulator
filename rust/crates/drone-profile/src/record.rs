@@ -50,7 +50,21 @@ impl Conditions {
         blake3::hash(&json).to_hex().to_string()
     }
 
-    fn normal(&self) -> Self {
+    /// Pourquoi un fantôme volé dans les conditions `ghost` ne se montre pas ici.
+    pub(crate) fn refusal(&self, ghost: &Self) -> Option<&'static str> {
+        let (here, there) = (self.normal(), ghost.normal());
+        if here.map_hash != there.map_hash {
+            Some("autre carte, ou autre version de cette carte")
+        } else if here.params_blake3 != there.params_blake3 {
+            Some("autre drone")
+        } else if here.physics_version != there.physics_version {
+            Some("autre version de la physique")
+        } else {
+            (here != there).then_some("autres conditions de vol")
+        }
+    }
+
+    pub(crate) fn normal(&self) -> Self {
         let mut c = self.clone();
         if c.damage == DAMAGE_OFF {
             c.damage_hash = None;

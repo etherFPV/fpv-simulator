@@ -24,6 +24,8 @@ pub struct FcReport {
 pub(crate) enum News {
     /// Réglages inadaptés, liste vide si tout est bon. Une fois par lancement de Betaflight.
     Settings(Vec<SettingProblem>),
+    /// `throttle_limit_percent` et `angle_limit`, à afficher avec un record. `None` : pas lu.
+    Limits([Option<String>; 2]),
     /// Betaflight calcule mais ne répond pas aux questions du jeu.
     Silent(String),
 }
@@ -115,6 +117,8 @@ fn watch(
                 Ok(problems) => {
                     (checked, attempts) = (Some(launch), 0);
                     on_news(News::Settings(problems));
+                    let limits = ["throttle_limit_percent", "angle_limit"];
+                    on_news(News::Limits(limits.map(|name| msp.setting(name).ok())));
                 }
                 Err(e) => count_failure(&mut attempts, &e.to_string(), &mut on_news),
             }

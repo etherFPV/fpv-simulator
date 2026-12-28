@@ -6,3 +6,4 @@ pub mod flight;
 pub mod replay;
 pub mod score;
 pub mod signal;
+pub mod sitl;

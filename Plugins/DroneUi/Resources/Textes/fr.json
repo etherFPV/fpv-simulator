@@ -70,10 +70,10 @@
 	"effet.degats.realistes": "Une hélice perdue ne pousse plus : le drone tombe",
 	"effet.voler": "Portique 1",
 
-	"verdict.classe": "Vol classé",
+	"verdict.classe": "Peut être classé",
 	"verdict.classe.record": "Record à battre : {record} s",
 	"verdict.classe.sans_record": "Aucun record sur cette carte.",
-	"verdict.classe.non_garde": "Radio ou manette. Tours non enregistrés pour l’instant.",
+	"verdict.classe.non_garde": "Avec une radio ou une manette. Tours non enregistrés pour l’instant.",
 	"verdict.non_classe": "Non classé",
 	"verdict.non_classe.detail": "Les dégâts sont activés. Tours non enregistrés.",
 	"verdict.non_classe.meteo": "Il y a du vent, ou un autre air que par temps calme.",

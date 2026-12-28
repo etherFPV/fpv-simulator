@@ -70,10 +70,10 @@
 	"effet.degats.realistes": "A lost propeller gives no thrust: the drone falls",
 	"effet.voler": "Gate 1",
 
-	"verdict.classe": "Ranked flight",
+	"verdict.classe": "Can be ranked",
 	"verdict.classe.record": "Record to beat: {record} s",
 	"verdict.classe.sans_record": "No record on this map.",
-	"verdict.classe.non_garde": "Radio or gamepad. Laps are not saved yet.",
+	"verdict.classe.non_garde": "With a radio or gamepad. Laps are not saved yet.",
 	"verdict.non_classe": "Not ranked",
 	"verdict.non_classe.detail": "Damage is on. Laps are not saved.",
 	"verdict.non_classe.meteo": "There is wind, or air unlike calm weather.",
