@@ -101,7 +101,21 @@ x : depuis le milieu du bloc, le long du vent. H = 200 mm. Vent libre à H : 5,1
 | 0 | 0,37 | 5,45 | 6,06 | 6,08 | 6,14 | 6,35 |
 | 25 mm | 1,11 | 1,89 | 5,54 | 5,73 | 5,83 | 6,00 |
 
-Comparé au modèle, bloc de 10 m, cases de 2 m : au-delà de 0,2 H, 30 points sur 30 à 25 % près, écart quadratique de 0,06 fois le vent libre au toit. Plus près, 3 sur 12, écart de 0,47 : l'air y décolle, et le modèle ne le sait pas. Des cases de 0,5 m n'y changent rien (0,59). Aucun réglage n'a été fait sur ces points, mais ils étaient connus avant la correction : ce n'est pas un jugement à l'aveugle.
+**Cette comparaison ne prouve presque rien.** Bloc de 10 m, cases de 2 m ; points à 25 % près, puis écart quadratique, en part du vent libre au toit :
+
+| Points | Modèle | Vent libre, sans aucun bloc |
+|---|---|---|
+| Tous, 42 | 33 ; 0,26 | **33** ; 0,27 |
+| À plus de 0,2 H du mur, 30 | 30 ; 0,06 | **29** ; 0,09 |
+| À moins de 0,2 H, 12 | 3 ; 0,47 | 4 ; 0,49 |
+| **Ceux que le bloc change de plus de 25 %, 9** | **2 ; 0,53** | 0 ; 0,56 |
+
+Le dernier groupe est le seul qui juge l'effet du bloc : une mesure en fait partie si elle s'écarte de plus de 25 % du vent d'entrée mesuré à la même hauteur. Le modèle n'y réussit que 2 points sur 9, à peine mieux que rien : l'air décolle près du mur, et il ne le sait pas. Des cases de 0,5 m n'y changent rien.
+
+Réserves :
+- la hauteur des mesures de flanc est déduite, non donnée ;
+- le profil d'entrée n'avait pas été comparé au nôtre. Fait depuis, sur le graphique de la même page : 0,60 contre 0,61 au flanc ; au-dessus du toit, le nôtre est plus faible, de 0 à 6 % ;
+- les limites de 25 % (reprise du premier jugement) et de 0,2 H ont été retenues après avoir vu les valeurs.
 
 [URock](https://gmd.copernicus.org/articles/16/5703/2023/gmd-16-5703-2023.pdf), section 4.3, constate le même excès juste à côté du bloc, faute de zone prévue à cet endroit.
 

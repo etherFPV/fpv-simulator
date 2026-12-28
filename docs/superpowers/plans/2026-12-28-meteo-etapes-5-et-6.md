@@ -253,12 +253,35 @@ Les cases restent à 2 m : plus fines, elles n'étaient pas nécessaires, et 1 m
 | Dedans, 24 azimuts | 0 | 0 | tenu |
 | Pire saut, 83 millions de pas obliques | 0,06 m/s | rien au-dessus de 0,03 | tenu |
 | 75 vitesses | | identiques | tenu |
-| Bloc du cas B de l'AIJ, à plus de 0,2 H du mur | | 30 points sur 30 à 25 % près, plein ou creux | pour information |
-| Le même, à moins de 0,2 H | | **3 points sur 12** : au milieu et à l'arrière, en part du vent libre au toit, flanc à 0,53–0,75 contre 0,03–0,57 mesuré, toit à 0,86–1,16 contre 0,07–1,06 | **manque du modèle** |
+| Bloc du cas B de l'AIJ, 42 points à 25 % près | | modèle : 33 ; **vent libre, sans aucun bloc : 33 aussi** | **ne prouve presque rien** |
+| Dont à plus de 0,2 H du mur, 30 points | | modèle : 30, écart 0,06 ; sans bloc : 29, écart 0,09 | idem : le bloc n'y change presque pas le vent |
+| Dont les 9 points que le bloc change de plus de 25 % | | modèle : **2 sur 9**, écart 0,53 ; sans bloc : 0 sur 9, écart 0,56 | **manque du modèle** |
+
+Cette comparaison ne valide pas le modèle. La hauteur des mesures de flanc est déduite, le profil d'entrée n'avait pas été comparé, et les limites de 25 % et de 0,2 H ont été fixées après avoir vu les valeurs. Détail : `docs/etudes/2026-12-28-vent-obstacles.md`.
 
 Durée du calcul et de la lecture, machine chargée : pas de différence nette (« Bando freestyle » : 0,95 à 0,98 s avant, 0,98 à 1,05 s après). À refaire au calme.
 
-**Reste** : tout près d'un flanc ou d'un toit, l'air réel décolle et ralentit ; le modèle y met trop de vent. Pour un immeuble de 30 m, cela couvre 6 m. La source URock constate le même défaut chez elle. Aucune mesure trouvée pour un vent de biais : la première correction n'est vérifiée que contre des cases plus fines.
+**Bandos contre des cases plus fines** [Mesuré], 6 m/s, vent moyen en m/s à 0,5 m et à 2 m des surfaces, points tirés selon l'aire. « Fin » : 1 m pour « Bando freestyle », 0,5 m pour « Bando ». Ce n'est pas une vérité, seulement le même modèle moins grossier.
+
+| Carte, vent | Où | 0,5 m : cases de 2 m / fin | écart médian ; 95 % | 2 m : cases de 2 m / fin | écart médian ; 95 % |
+|---|---|---|---|---|---|
+| Bando, 240° | mur | 0,73 / 0,88 | 0,29 ; 2,53 | 1,02 / 0,95 | 0,29 ; 2,43 |
+| | au-dessus d'un sol ou d'un toit | 3,07 / 3,29 | 0,53 ; 1,42 | 3,88 / 3,99 | 0,18 ; 0,40 |
+| | sous un plafond | 0,34 / 0,44 | 0,34 ; 0,85 | 0,26 / 0,45 | 0,33 ; 0,68 |
+| Bando, 310° | mur | 0,59 / 0,63 | 0,28 ; 1,57 | 0,78 / 0,73 | 0,30 ; 1,28 |
+| | au-dessus | 2,96 / 2,99 | 0,47 ; 1,33 | 3,51 / 3,59 | 0,17 ; 0,48 |
+| | sous un plafond | 0,43 / 0,59 | 0,30 ; 0,80 | 0,33 / 0,55 | 0,24 ; 0,86 |
+| Bando freestyle, 240° | mur | **1,61 / 0,61** | 1,23 ; 2,85 | **2,00 / 0,87** | 1,46 ; 3,95 |
+| | au-dessus | 3,24 / 2,69 | 0,87 ; 2,04 | 3,45 / 3,35 | 0,24 ; 2,16 |
+| | sous un plafond | **2,07 / 0,68** | 1,38 ; 2,76 | **2,30 / 0,80** | 1,40 ; 3,02 |
+| Bando freestyle, 310° | mur | 0,89 / 0,81 | 0,61 ; 2,33 | 1,55 / 1,04 | 0,98 ; 2,80 |
+| | au-dessus | 3,20 / 2,76 | 0,77 ; 1,56 | 3,41 / 3,39 | 0,19 ; 1,19 |
+| | sous un plafond | 1,21 / 0,89 | 0,68 ; 1,54 | 1,48 / 1,02 | 0,67 ; 1,44 |
+
+**Défaut trouvé, non corrigé** : dans « Bando freestyle », à 240°, le vent sous les plafonds et contre les murs est deux à trois fois plus fort qu'avec des cases de 1 m. Il existait avant cette branche (2,10 contre 0,47 sous un plafond). Cause probable [Lu dans les bâtiments reconnus] : à 2 m, des constructions voisines se touchent et forment un seul bâtiment de 69 × 100 × 36 m, fermé à 35 % ; à 1 m, le principal fait 61 × 51 × 22 m et est fermé à 88 %. Six fois plus de passages du calcul n'y changent presque rien. Piste : reconnaître les bâtiments sur une grille plus fine que celle du vent.
+
+
+**Reste** : tout près d'un flanc ou d'un toit, l'air réel décolle et ralentit ; le modèle y met trop de vent. La source URock constate le même défaut chez elle. Aucune mesure trouvée pour un vent de biais : la première correction n'est vérifiée que contre des cases plus fines.
 
 Vol scripté, vrai Betaflight, 5 pouces, 8 m/s avec 10 m/s de vent arrière, à 0,6 m d'un cube de 10 m (`drone-headless toit`, sans rafale ni turbulence) :
 

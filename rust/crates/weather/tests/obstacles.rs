@@ -554,10 +554,11 @@ const ROOF: [(f64, [f64; 4]); 3] = [
     (0.12, [1.08, 1.12, 1.14, 1.17]),
 ];
 
-/// Flancs et toit d'un bloc mesuré, plein ou creux. Plus près que 0,2 H, l'air décolle : le modèle
-/// l'ignore, et y met trop de vent.
+/// Garde contre une régression, **pas une preuve** : à cette distance le bloc change peu le vent, et
+/// le vent libre seul réussit 29 points sur 30. Plus près que 0,2 H, l'air décolle : le modèle
+/// l'ignore. Limites fixées après avoir vu les valeurs.
 #[test]
-fn the_wind_beside_a_block_is_the_measured_one() {
+fn a_block_keeps_the_wind_beside_it() {
     let (low, high) = (
         dvec3(-0.125 * H, -0.5 * H, 0.0),
         dvec3(0.125 * H, 0.5 * H, H),
