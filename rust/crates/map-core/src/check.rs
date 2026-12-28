@@ -1,8 +1,10 @@
-use crate::document::{BandoParams, Layer, LayerContent, Op, Override, PieceMaterial, SCHEMA};
+use crate::document::{
+    BandoParams, Layer, LayerContent, Op, Override, PieceMaterial, SCHEMA, SolidBranches,
+};
 use crate::interior::{MIN_ROOM_M, rooms_fit};
 use crate::layout::mm;
 use crate::overrides::layer_of;
-use crate::ranges::{MIN_WINDOW_M, ranges};
+use crate::ranges::{MIN_HOLE_M, MIN_WINDOW_M, ranges};
 use crate::terrain::{APRON_M, Rect, footprint};
 use crate::{Code, Document, Element, Kind, MapError, bando, forest};
 use drone_course::{MAX_GATES, MAX_PASSES};
@@ -13,6 +15,8 @@ type Result = std::result::Result<(), MapError>;
 
 const MAX_LAYERS: usize = 100;
 const MAX_OVERRIDES: usize = 10_000;
+/// Lampes ajoutées. Le jeu n'allume que les plus proches du drone. Supposé.
+const MAX_LAMPS: usize = 64;
 /// Mur gardé de chaque côté d'une fenêtre, et au-dessus.
 const MIN_JAMB_M: f64 = 0.1;
 
@@ -77,10 +81,13 @@ pub fn document(d: &Document) -> Vec<MapError> {
         return vec![e];
     }
     let c = &d.course;
+    let lamps = d.overrides.iter();
+    let lamps = lamps.filter(|o| o.material == PieceMaterial::Lamp);
     // Trop long : refusé avant tout examen.
     let counts = [
         at_most(d.layers.len(), MAX_LAYERS, "layers"),
         at_most(d.overrides.len(), MAX_OVERRIDES, "overrides"),
+        at_most(lamps.count(), MAX_LAMPS, "overrides[].material"),
         at_most(c.elements.len(), MAX_GATES, "course.elements"),
         at_most(c.passes.len(), MAX_PASSES, "course.passes"),
     ];
@@ -306,6 +313,18 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
             bounded("density_per_ha", p.density_per_ha)?;
             bounded("corridor_m", p.corridor_m)?;
             bounded("trunk_radius_m", p.trunk_radius_m)?;
+            let thick = p.trunk_radius_m >= forest::SOLID_RADIUS_M;
+            ensure(
+                p.solid_branches == SolidBranches::None || thick,
+                &at("trunk_radius_m"),
+                || {
+                    format!(
+                        "vaut {}, {} au moins avec solid_branches : plus fins, les hauts d'arbres serrent trop de triangles au même endroit",
+                        p.trunk_radius_m,
+                        forest::SOLID_RADIUS_M
+                    )
+                },
+            )?;
             let most = forest::densest(p.trunk_radius_m);
             ensure(p.density_per_ha <= most, &at("density_per_ha"), || {
                 format!(
@@ -512,9 +531,9 @@ fn retouch(o: &Override, terrain: &str, path: &str) -> Result {
         bounded("override", "size_m", x, &parent)?;
     }
     if let Some(hole) = &o.opening {
-        // La limite du contrôle expert.
-        within(hole.width_m, 0.9..=size[0] - 0.1, &at("opening.width_m"))?;
-        within(hole.height_m, 0.9..=size[2], &at("opening.height_m"))?;
+        let width = MIN_HOLE_M..=size[0] - 0.1;
+        within(hole.width_m, width, &at("opening.width_m"))?;
+        within(hole.height_m, MIN_HOLE_M..=size[2], &at("opening.height_m"))?;
         within(
             hole.bottom_m,
             0.0..=size[2] - hole.height_m,

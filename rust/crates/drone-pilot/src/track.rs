@@ -20,6 +20,13 @@ const PUSH_AHEAD_S: f64 = 0.06;
 const GRAVITY: f64 = 9.80665;
 /// Sous cette force voulue, la direction compte de moins en moins : elle peut s'inverser d'un coup.
 const FAINT: f64 = 0.2 * GRAVITY;
+/// Quand il corrige vers le bas, il tourne moins vite, jusqu'à cette part. Gaz au minimum, les
+/// moteurs n'ont presque plus de force pour tourner : Betaflight en ajoute, le drone monte, et le
+/// pilote visait le sol pour redescendre. La règle agit aussi en plongée, dès
+/// qu'il est trop haut ou descend moins vite que prévu : le long de la tour de
+/// `bando-freestyle-course`, 83 % du temps, et l'écart au tracé passe de 0,27 à 0,68 m au plus,
+/// sans choc [mesuré, trois vols]. Valeur [supposé].
+const WEAK_TURN: f64 = 0.2;
 /// Part de la mesure de l'air gardée à chaque pas de 1 ms, soit 30 ms de retard. Une manœuvre
 /// accélère les hélices, donc leur traînée ; prise sur l'instant, elle redresse la force voulue,
 /// ce qui demande une manœuvre plus forte : le drone se retournait au sommet d'une bosse. [supposé]
@@ -155,6 +162,7 @@ impl Track {
         let axis = DVec3::Z.cross(to);
         let angle = libm::atan2(axis.length(), to.z);
         let sure = (aim.length() / FAINT).min(1.0);
+        let sure = sure * ((back.z - air.z) / GRAVITY).clamp(WEAK_TURN, 1.0);
         let turn = axis.normalize_or(DVec3::Y) * (TURN * angle * sure);
 
         let push = force.dot(up).max(0.0);

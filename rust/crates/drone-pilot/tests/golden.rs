@@ -44,6 +44,6 @@ fn the_sticks_of_a_race_are_the_same_to_the_bit() {
             hash = hash.rotate_left(7) ^ x.to_bits();
         }
     }
-    // Calculé avec le pilote de `main` (adc8f07), avant d'y réunir le duel.
-    assert_eq!(hash, 10_723_232_202_793_597_106);
+    // Calculé avec le pilote de `groupe-6` (e69f953), sans le duel.
+    assert_eq!(hash, 4_835_540_136_235_369_949);
 }

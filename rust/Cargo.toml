@@ -24,6 +24,8 @@ ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
 flate2 = "1.1"
 glam = "0.33"
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
+# Jour local, sur tous les systèmes.
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 libc = "0.2"
 # Version figée : une autre pourrait changer les cartes générées.
 libm = "=0.2.16"

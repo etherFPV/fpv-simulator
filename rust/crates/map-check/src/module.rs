@@ -7,7 +7,7 @@ use parry3d_f64::shape::Triangle;
 use std::fmt;
 
 /// Écart admis. Conception du générateur de cartes, section 9.
-const ALLOWED_M: f64 = 0.05;
+pub const ALLOWED_M: f64 = 0.05;
 /// L'écart rendu dépasse le vrai de cela au plus, sauf sous `SMALL_M`.
 const PRECISION_M: f64 = 1e-3;
 /// Sous cet écart, cinq fois plus petit que la limite, la valeur exacte n'est pas cherchée.

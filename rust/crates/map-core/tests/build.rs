@@ -290,6 +290,7 @@ fn an_added_piece_wears_the_chosen_material() {
         ("plaster", [0.2, 0.6], 15),
         ("concrete", [0.2, 0.7], 15),
         ("steel", [0.3, 0.4], 15),
+        ("lamp", [0.2, 0.4], 15),
         ("brick", [0.2, 0.6], 16),
         ("net", [0.1, 0.8], 21),
     ] {
@@ -309,4 +310,28 @@ fn an_added_piece_wears_the_chosen_material() {
     assert_eq!(piece(None).scene, piece(Some("plaster")).scene);
     let odd = json!({ "id": "p", "op": "remove", "target": "fil/c0", "material": "net" });
     assert!(with(odd).unwrap_err().to_string().contains("material"));
+}
+
+#[test]
+fn a_map_holds_64_added_lamps() {
+    let with = |lamps: usize| {
+        let mut d = ring();
+        d["layers"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "fil", "gen": "cable.span",
+            "params": { "points": [[5, 5, 1], [6, 5, 1]], "poles": false } }));
+        // Un mur de plus ne compte pas.
+        let piece = |k: usize| {
+            json!({ "id": format!("p{k}"), "op": "add", "target": format!("fil/p{k}"),
+                "offset_m": [k % 9, k / 9, 3], "size_m": [0.5, 0.5, 0.1],
+                "material": if k < lamps { "lamp" } else { "brick" } })
+        };
+        d["overrides"] = (0..=lamps).map(piece).collect();
+        made(&d)
+    };
+    with(64).unwrap();
+    let e = with(65).unwrap_err();
+    assert_eq!(e.code, Code::LimitExceeded, "{e}");
+    assert_eq!(e.path, "overrides[].material");
 }

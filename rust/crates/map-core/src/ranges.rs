@@ -14,6 +14,9 @@ const fn r(field: &'static str, min: f64, max: f64) -> Range {
 
 /// Plus petite, une fenêtre ne serait qu'un piège.
 pub const MIN_WINDOW_M: f64 = 0.9;
+/// Ouverture d'une retouche : le plus petit passage qu'un contrôle accepte, celui du petit drone en
+/// profil expert. Le contrôle juge ensuite selon le drone.
+pub const MIN_HOLE_M: f64 = 0.25;
 
 /// `subject` : `map`, `course`, `element`, ou un générateur de couche.
 pub fn ranges(subject: &str) -> &'static [Range] {

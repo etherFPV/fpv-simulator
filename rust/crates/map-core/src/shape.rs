@@ -1,6 +1,7 @@
 //! Maillages des objets, dans leur repère : x vers l'avant, y à gauche, z en haut.
 use drone_course::Side;
 use dscol::Mesh;
+use glam::DVec3;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -184,6 +185,43 @@ pub fn tapered(radius: f64, top: f64, [low, high]: [f64; 2], material: u32) -> M
         v[1] = (f64::from(v[1]) * top) as f32;
     }
     mesh
+}
+
+/// Tube plein à huit faces le long d'un axe : place et rayon de chaque point.
+pub fn bent(axis: &[[f64; 4]], material: u32) -> Mesh {
+    const FACES: u32 = 8;
+    // Entre le cercle dans les faces et celui des coins : 4 % d'écart de chaque côté.
+    let round = 2.0 / (1.0 + libm::cos(std::f64::consts::PI / f64::from(FACES)));
+    let at = |k: usize| DVec3::new(axis[k][0], axis[k][1], axis[k][2]);
+    let last = axis.len() - 1;
+    let mut vertices = vec![];
+    for (k, point) in axis.iter().enumerate() {
+        let way = (at((k + 1).min(last)) - at(k.saturating_sub(1))).normalize();
+        let side = way.cross(DVec3::X).normalize().cross(way);
+        let other = way.cross(side);
+        for n in 0..FACES {
+            let (s, c) = libm::sincos(std::f64::consts::TAU * f64::from(n) / f64::from(FACES));
+            let p = at(k) + (side * c + other * s) * (point[3] * round);
+            vertices.push(p.to_array().map(|x| x as f32));
+        }
+    }
+    let foot = vertices.len() as u32;
+    vertices.extend([at(0), at(last)].map(|p| p.to_array().map(|x| x as f32)));
+    let mut triangles = vec![];
+    for n in 0..FACES {
+        let next = (n + 1) % FACES;
+        for low in (0..last as u32).map(|k| k * FACES) {
+            let [a, b, c, d] = [low + n, low + next, low + FACES + next, low + FACES + n];
+            triangles.extend([[a, b, c], [a, c, d]]);
+        }
+        let top = last as u32 * FACES;
+        triangles.extend([[foot, next, n], [foot + 1, top + n, top + next]]);
+    }
+    Mesh {
+        triangle_materials: vec![material; triangles.len()],
+        vertices,
+        triangles,
+    }
 }
 
 /// Le même objet, dont l'axe z devient l'axe x.

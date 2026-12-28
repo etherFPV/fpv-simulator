@@ -2,6 +2,7 @@
 use crate::workspace::{Refusal, Result};
 use gltf::accessor::{DataType, Dimensions};
 use gltf::mesh::Mode;
+use map_check::ALLOWED_M;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
@@ -12,8 +13,6 @@ pub const MAX_FILE: u64 = 64 << 20;
 const MAX_TRIANGLES: usize = 200_000;
 /// Points lus en tout : un petit texte peut citer mille fois les mêmes.
 const MAX_POINTS: usize = 3 * MAX_TRIANGLES;
-/// Écart permis entre ce que l'on voit et ce que l'on touche.
-pub const MAX_GAP_M: f64 = 0.05;
 const LICENCES: [&str; 4] = ["CC0-1.0", "CC-BY-4.0", "MIT", "Apache-2.0"];
 /// Contenus qui ne peuvent pas être redistribués. Le reste relève de la personne qui ajoute.
 const BANNED: [&str; 4] = ["epicgames.com", "unrealengine.com", "fab.com", "quixel.com"];
@@ -290,7 +289,7 @@ pub fn store(
     affordable(&touched)?;
     let gap = measure(&seen, &touched)?;
     // Chaque sens à part : `max` cacherait un écart qui n'est pas un nombre.
-    let close = |m: f64| (0.0..=MAX_GAP_M).contains(&m);
+    let close = |m: f64| (0.0..=ALLOWED_M).contains(&m);
     if !(close(gap.visual_to_proxy_m) && close(gap.proxy_to_visual_m)) {
         let [x, y, z] = gap.worst_at_m;
         let [a, b] = [gap.visual_to_proxy_m, gap.proxy_to_visual_m].map(|m| m * 100.0);
