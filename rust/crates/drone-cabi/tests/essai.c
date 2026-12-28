@@ -1443,13 +1443,31 @@ static void lecon_volee(const char *base, char **a) {
 }
 
 static uint32_t course_vue[4]; /* DS_RACE_* vus, par place */
+/* Un échec de la course dit où elle en était. */
+static int etat_course(void) {
+  DsRace r;
+  DsSeatState e;
+  DsStats m;
+  char raisons[256] = "";
+  if (api->get_race(s, 0, &r) != DS_OK || api->sample(s, 0, 0, &e) != DS_OK || api->get_stats(s, &m) != DS_OK) return 0;
+  api->arming_reasons(e.arming_blocks, raisons, sizeof raisons);
+  fprintf(stderr, "Course : phase %u, décompte %u. Joueur : phase %u, pas %llu, entendu %u, armé %u, refus « %s »\n", r.phase,
+          r.countdown_s, e.phase, (unsigned long long)e.step, e.has_report, e.armed, raisons);
+  fprintf(stderr, "Betaflight : silence %llu ms au pire ; %llu pas en retard, %llu ralentissements\n",
+          (unsigned long long)m.max_gap_steps, (unsigned long long)m.late_steps, (unsigned long long)m.slowdowns);
+  for (uint32_t k = 0; k < r.seat_count; k++)
+    fprintf(stderr, "  place %u : état %u, visible %u, en retard %u, vu %x\n", k, r.seats[k].state, r.seats[k].shown,
+            r.seats[k].late, course_vue[k]);
+  return 0;
+}
 static void evenements_course(void) {
   DsEvent e[8];
   uint32_t n;
   do {
     VERIFIER(api->poll_events(s, e, 8, &n) == DS_OK);
     for (uint32_t i = 0; i < n; i++) {
-      VERIFIER(e[i].kind != DS_EVENT_FAILED);
+      if (e[i].kind == DS_EVENT_FAILED) fprintf(stderr, "Vol arrêté : %s\n", e[i].text);
+      VERIFIER(e[i].kind != DS_EVENT_FAILED || etat_course());
       if (e[i].kind == DS_EVENT_GAME) jeu |= 1u << e[i].object;
       if (e[i].kind != DS_EVENT_RACE) continue;
       VERIFIER(e[i].seat < 4 && e[i].text[0]);
@@ -1463,7 +1481,7 @@ static void evenements_course(void) {
 /* Suit la course jusqu'à `fini`, manches tenus. */
 #define SUIVRE(limite, gaz, arme, fini)                                                            \
   for (double t0 = maintenant(); evenements_course(), api->get_race(s, 0, &r) == DS_OK && !(fini); dormir(0.01)) { \
-    VERIFIER(maintenant() - t0 < (limite));                                                        \
+    VERIFIER(maintenant() - t0 < (limite) || etat_course());                                       \
     voies(1500, 1500, gaz, arme);                                                                  \
   }
 
