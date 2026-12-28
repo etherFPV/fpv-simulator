@@ -71,13 +71,14 @@ void ADronePawn::BeginPlay()
 		// Tout droit, le vent sortirait le drone du portique.
 		Route = Map->GetRoute();
 		RouteSpeed = 3;
-		bLapDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneTour"));
-		if (const DsPackageView* View = Map->GetView(); bLapDemo && View)
+		FParse::Value(FCommandLine::Get(), TEXT("DroneTours="), LapsDemo);
+		if (const DsPackageView* View = Map->GetView(); LapsDemo > 0 && View)
 		{
 			// La route s'arrête au dernier passage : la prolonger jusqu'à repasser la ligne.
-			for (uint32 i = 0; i <= View->map.finish && i < View->map.pass_count; ++i)
+			const uint32 Passes = View->map.pass_count, More = (LapsDemo - 1) * Passes + View->map.finish + 1;
+			for (uint32 i = 0; Passes && i < More; ++i)
 			{
-				Route.Add(FVector(Route[1 + i]));
+				Route.Add(FVector(Route[1 + i % Passes]));
 			}
 		}
 	}
@@ -389,13 +390,13 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		if (Photos < Sim.GetCrossings() && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
 		{
 			++Photos;
-			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *FString::Printf(TEXT("-%d.png"), Photos)), bLapDemo, false);
+			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *FString::Printf(TEXT("-%d.png"), Photos)), LapsDemo > 0, false);
 		}
 		if (DemoEnd == 0 && bRouteDone)
 		{
 			// Le résultat du tour doit avoir le temps de s'afficher.
-			DemoEnd = Elapsed + (bLapDemo ? 1 : 0.3);
-			if (bLapDemo && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+			DemoEnd = Elapsed + (LapsDemo > 0 ? 1 : 0.3);
+			if (LapsDemo > 0 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
 			{
 				FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), TEXT("-tour.png")), true, false);
 			}
@@ -428,7 +429,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 			Up.Z, FMath::RadiansToDegrees(FMath::Atan2(Front.Y, Front.X)), S.velocity_mps[2], S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3]);
 	}
 	// Un tour dehors demande plus de temps qu'une maison.
-	if (Elapsed > (DemoEnd > 0 ? DemoEnd : RouteSpeed > 2 ? 90 : 25))
+	if (Elapsed > (DemoEnd > 0 ? DemoEnd : RouteSpeed > 2 ? 90 * FMath::Max(1, LapsDemo) : 25))
 	{
 		FPlatformMisc::RequestExit(false);
 	}

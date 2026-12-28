@@ -135,6 +135,9 @@ pub const DS_INPUT_NONE: u32 = 0;
 pub const DS_INPUT_RADIO: u32 = 1;
 /// Voies données par `set_channels` : clavier ou essai.
 pub const DS_INPUT_CALLER: u32 = 2;
+/// Comme `DS_INPUT_CALLER`, mais compté comme une radio : un tour peut être classé. Pour les
+/// vols d'essai ; le jeu livré ne doit jamais la choisir.
+pub const DS_INPUT_TEST_RADIO: u32 = 3;
 
 pub const DS_OWNER_MENU: u32 = 0;
 pub const DS_OWNER_DRONE: u32 = 1;

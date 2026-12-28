@@ -162,6 +162,6 @@ void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	{
 		// Le temps de l'événement et celui dessiné arrivent par deux chemins : l'essai les compare.
 		Lap.bLogged = true;
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_TOUR numero=%u ns=%llu affiche=%s raisons=%s"), Lap.Number, Lap.Ns, *Shown, *Sim.GetUnrankedText(Lap.Unranked));
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_TOUR numero=%u ns=%llu affiche=%s ecart=%s raisons=%s"), Lap.Number, Lap.Ns, *Shown, Game.has_delta ? *DroneSim::DeltaText(Game.delta_ns) : TEXT("aucun"), *Sim.GetUnrankedText(Lap.Unranked));
 	}
 }

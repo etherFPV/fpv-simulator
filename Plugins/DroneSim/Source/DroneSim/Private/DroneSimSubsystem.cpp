@@ -50,6 +50,18 @@ FString FlightFolder(const TCHAR* Name)
 }
 
 /** Une option qui vole directement. */
+/** Voies calculées ici : jamais classées, sauf un vol d'essai qui le demande. Le jeu livré ne connaît pas cette option. */
+uint32 CallerSource()
+{
+#if !UE_BUILD_SHIPPING
+	if (FliesAlone() && FParse::Param(FCommandLine::Get(), TEXT("DroneEssaiClasse")))
+	{
+		return DS_INPUT_TEST_RADIO;
+	}
+#endif
+	return DS_INPUT_CALLER;
+}
+
 bool FliesAtOnce()
 {
 	const TCHAR* Line = FCommandLine::Get();
@@ -601,8 +613,8 @@ void UDroneSimSubsystem::Launch()
 	// Chaque drone garde ses propres réglages Betaflight.
 	const FString Workdir = FlightFolder(TEXT("betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
 	// Vol libre sans menu : dégâts réalistes.
-	const uint32 Damage = IsMenu() ? (uint32)Wanted.Damage : DS_DAMAGE_REALISTIC;
-	const uint32 First = FliesAlone() ? DS_INPUT_CALLER : DS_INPUT_RADIO;
+	const uint32 Damage = IsMenu() ? (uint32)Wanted.Damage : CallerSource() == DS_INPUT_TEST_RADIO ? DS_DAMAGE_OFF : DS_DAMAGE_REALISTIC;
+	const uint32 First = FliesAlone() ? CallerSource() : DS_INPUT_RADIO;
 	const bool bStarted = Require(Api->set_input_source(Session, 0, First))
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
@@ -768,9 +780,10 @@ void UDroneSimSubsystem::SetKeyboard(const uint16 (&Channels)[16])
 		return;
 	}
 	const DsApi* Api = DroneSim::Api();
-	if (Source != DS_INPUT_CALLER && Check(Api->set_input_source(Session, 0, DS_INPUT_CALLER)))
+	const uint32 Caller = CallerSource();
+	if (Source != Caller && Check(Api->set_input_source(Session, 0, Caller)))
 	{
-		Source = DS_INPUT_CALLER;
+		Source = Caller;
 	}
 	Api->set_channels(Session, 0, Channels);
 }
