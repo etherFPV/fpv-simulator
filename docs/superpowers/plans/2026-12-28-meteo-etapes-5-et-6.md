@@ -72,7 +72,9 @@ Fichiers neufs dans `rust/crates/weather/src` : `grid.rs` (décor vers cases), `
 /// Vent autour des obstacles, pour une direction et une rugosité. Proportionnel au vent à 10 m.
 pub struct WindMap { /* cases de 2 m ; vent, turbulence, faces ouvertes */ }
 impl WindMap {
-    pub fn new(scene: &Scene, scenario: &Scenario, ground_z_m: f64) -> Result<Self, WindMapError>;
+    /// Rien si aucun bâtiment ne gêne le vent. `cell_m` : 2 m, sauf pour V1.5.
+    pub fn new(scene: &Scene, scenario: &Scenario, ground_z_m: f64, cell_m: f64)
+        -> Result<Option<Self>, WindMapError>;
     /// Vent pour 1 m/s à 10 m, et facteurs de turbulence (long, travers, vertical).
     pub fn at(&self, p: DVec3) -> Option<(DVec3, DVec3)>; // None : hors de la grille
 }
@@ -123,6 +125,7 @@ Coût de calcul attendu : la conception donne 1,1 s pour 524 000 cases et une di
 - [ ] V2.5 Records : un vent de carte et un vent ouvert ne se comparent pas. `calme` ne change pas.
 - [ ] V2.6 `cout_meteo` : ajouter le champ de `bando-freestyle` aux scènes actuelles, sans retirer les anciennes.
 - [ ] V2.7 Vols automatiques sur le bando, `venteux` et `rafales`, avec et sans champ : noter les chocs et l'écart au tracé.
+- [ ] V2.8 Étiquettes dans le contenu, le jour où le champ sert vraiment : en-tête des fichiers `data/weather` et texte de l'écran météo. « Vent derrière les murs : comparé à un cube plein ; ouvertures des ruines : [supposé], non comparé ».
 
 **Budget par pas** : il ne bouge pas.
 
