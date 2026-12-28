@@ -1,0 +1,163 @@
+# Mondes, suite : Titan et Lune
+
+**But** : voler sur Titan avec le 5 pouces, sans qu'il refuse de redescendre ; montrer sur la Lune qu'une hélice sans air ne pousse rien.
+**Document** : conception « Mondes », approuvée le 27/12/2026, sections 3 à 5, 8, 11 et 12 (étape 5).
+**Départ** : `groupe-2` (273bc4e), **après fusion de `mondes-mars-vol`** : `drone-headless monde`, `drone-runtime/src/planet.rs` et `hover.rs` avec milieu n'existent que là.
+Étiquettes : [C] calculé pour ce plan, à refaire par le code ; [S] supposé. Numéros : sources, à la fin.
+
+## Ce qui sert tel quel
+- `Planet::from_toml` : ses bornes admettent les deux mondes ; pression nulle déjà prévue.
+- `environment` : le 5 pouces garde un facteur 1 sur Titan ; le drone martien y est refusé, et sur la Lune aussi.
+- `monde --partie sol` : armé, plein gaz 5 s, rien ne monte. C'est l'essai de la Lune.
+- L'accéléromètre est ramené à 1 g dans chaque monde.
+
+## Contradictions
+| Conception ou code | Constat | Correction |
+|---|---|---|
+| Titan : 1,35 m/s² | 1,35 [1, 2] ; 1,32 dans un article plus récent [3] | 1,35 gardé ; l'écart, 2 %, ne change aucun critère |
+| `wind_max_mps` borne le vent du monde | Lu et contrôlé, mais **jamais appliqué** : un scénario terrestre soufflerait à pleine force sur Titan, et aussi sur la Lune | Tâche 2 |
+| Préréglage : `motor_idle`, `throttle_limit_*` | `hover.rs` a le ralenti de 5,5 % écrit en dur et ignore la limite de gaz : le pilote d'essai partirait d'un mauvais stationnaire | Tâche 3 |
+| Une fiche ne vaut qu'à un facteur 2 de sa densité (`REACH`) | Titan est à 4,4 fois, et le 5 pouces y est accepté : la conception le veut | Accepté, avec l'étiquette « calculé, hors du domaine essayé » |
+| Aucun réglage d'attitude prévu pour Titan | À la valeur d'usine, écart calculé de 6,7° pour 3 permis | `imu_dcm_kp` ajouté au préréglage, avec l'accord du pilote |
+
+## Titan
+
+**Air** : 1,47 bar, 94 K, 5,4 kg/m³, 195 m/s, 1,35 m/s² [1, 2]. `gas_constant = 290`, valeur effective de la conception : 147 000 / (290 × 94) = 5,39 kg/m³.
+
+**Le 5 pouces** (0,70 kg, 6S, batterie pleine) [C] :
+
+| | Terre | Titan |
+|---|---|---|
+| Stationnaire | 10 150 tr/min, commande 25 % | 1 790 tr/min, commande **5,0 %** |
+| Puissance mécanique | 84 W | 2,1 W |
+| Poussée/poids au ralenti d'usine, 5,5 % | 0,05 | **1,2 : il monte** |
+| Au ralenti de 3 % | 0,01 | 0,29 |
+| À 25 % de commande | 1,0 | 19 |
+| Chute à plat, hélices arrêtées | 21 m/s | 3,7 m/s |
+| Vitesse atteinte à 15° d'inclinaison | 6,3 m/s | 1,1 m/s |
+
+**Drone adapté** : celui de la conception, soit le 5 pouces avec un **préréglage** accepté par le pilote : `motor_idle = 300`, `throttle_limit_type = SCALE`, `throttle_limit_percent = 25` (le minimum de Betaflight), et `imu_dcm_kp = 500`. Pas de nouvelle fiche.
+
+**Principal risque : la marge basse des moteurs.** En stationnaire, Betaflight ne peut les baisser que de 5,0 à 3,0 %. Le stationnaire tombe à 13 % du manche des gaz.
+
+### Ce qui change pour Betaflight
+- **Gain de rotation** : près du stationnaire, la poussée répond 0,78 fois comme sur Terre [C] ; à régime égal, 4,4 fois plus. Gains d'usine d'abord ; risque d'oscillation à fort régime, pas en stationnaire.
+- **Attitude, leçon de Mars.** L'air de Titan freine le drone, mais presque aussi lentement que sur Terre : 3,1 s contre 2,4 s [C]. L'accéléromètre trompe donc encore Betaflight pendant l'accélération.
+- **Rejet de l'accéléromètre** : Betaflight l'ignore hors de 0,9 à 1,1 g. Ramené à Titan, cela fait ±0,135 m/s² : la moindre montée le coupe, et l'horizon suit alors le gyroscope seul.
+- **Saturation** : la plage de 16 g vaut ici 2,2 g terrestres ; un choc ou un plein gaz la dépasse.
+
+Écart d'horizon calculé pour une consigne de 15°, au pire entre 3 et 6 s, puis erreur durable avec un gyroscope dérivant de 0,05 °/s [C] :
+
+| `imu_dcm_kp` | Sans dérive | Avec dérive | Durable |
+|---|---|---|---|
+| 2500 (usine) | **6,7°** | 6,8° | 0,2° |
+| 1000 | 3,2° | 3,5° | 0,5° |
+| **500, retenu** | 1,8° | 2,1° | 1,1° |
+| 250 (Mars) | 0,9° | 1,2° | 1,9° |
+
+Ce calcul simple, avec la coupure à 1,1 g, redonne à peu près Mars : 9,6° d'écart à la valeur d'usine pour 11 volés. Il ne remplace pas le vol. Il donne aussi 5,5° **sur Terre** à la valeur d'usine : à vérifier à part, hors de ce plan.
+
+### Vent
+Publié : modèles globaux, 1 à 2 m/s au plus [1] ; modèle régional, le plus souvent sous 0,25 m/s, 1 m/s sur les pentes, rugosité de 0,5 cm au site de Huygens [4] ; environ 2 m/s par moments à 1 m du sol près du cratère Selk [5].
+
+L'air dense rend ces petits vents forts pour le drone. Inclinaison pour tenir la place [C] : 13° à 1 m/s, 28° à 2, 42° à 3, 60° (limite d'usine) vers 5. `wind_max_mps = 3` [S], arrondi au-dessus du publié.
+
+Scénario d'essai `titan-vent.toml` : 2,0 m/s à 10 m, rafales à 3,0, rugosité de 0,005 m. Forme et rythme des rafales, turbulence : [S], modèle terrestre.
+
+### Restera « non calé »
+Tout le vol. En particulier : poussée à cette densité (sur Mars, le contrôle V4 à densité triplée manquait 10 à 13 % de poussée), Reynolds 2,3 fois plus haut que sur Terre [C], traînée, rotations. **Non simulés, écrits à l'écran** : froid sur les moteurs et la batterie (supposée chauffée) ; anneau tourbillonnaire en descente, à craindre vers 1 à 2 m/s (vitesse induite de 1,3 m/s [C]), que l'équipe de Dragonfly prend en compte dans le dessin de ses pales [3].
+
+## Lune
+1,62 m/s² ; pression de 3 × 10⁻¹⁵ bar [6], prise égale à zéro comme le veut la conception. Poussée, couple d'air et traînée nuls. **Aucun drone lunaire, aucun moteur-fusée, aucun parcours.** Monde de démonstration : le drone tombe, ou reste au sol moteurs lancés. Message : « Pas d'air : aucune hélice ne peut pousser. »
+
+## Lots
+| Lot | `drone-cabi` ou `Plugins/` | Attend |
+|---|---|---|
+| **A. Données et calcul** (1 à 3) | non | fusion de `mondes-mars-vol` |
+| **B. Vols sans image** (4 et 5) | non | A ; machine libre |
+| **C. Jeu** (6) | **oui** | B réussi ; tâche 6 de Mars (`load_world`, choix du monde, étiquettes) ; place libre |
+
+La Lune n'attend pas Titan : tâche 1, puis tâche 6.
+
+**Terre identique au bit près** : `PHYSICS_VERSION` et `frozen.rs` inchangés ; `git diff --exit-code <départ> -- rust/crates/drone-core/src rust/crates/drone-power/src` ne montre rien.
+
+Chaque essai est vu échouer en cassant la règle citée.
+
+### Tâche 1 : les deux mondes
+Créer `drone-headless/essais/{titan,lune}.toml` ; essais dans `weather/tests/planet.rs`, `drone-runtime/tests/planet.rs` et `drone-calc/tests/titan.rs` (nouveau).
+- [ ] `titan_air` : 5,4 kg/m³ à 1 %. Casse : constante de l'azote pur, 297.
+- [ ] `free_fall_on_each_world` : hélices arrêtées, densité mise à zéro, ½·g·t² à 10⁻⁹ m sur 1 s, pour Titan et la Lune. Casse : gravité terrestre.
+- [ ] `moon_gives_no_thrust` : plein gaz 5 s, tous les états finis, poussée exactement nulle, montée < 1 mm. Casse : densité de 0,017.
+- [ ] `moon_keeps_angular_momentum` : lâché en l'air, moteurs à des commandes différentes ; moment cinétique total constant à 10⁻⁹ près, en relatif au plus grand moment d'un rotor. Casse : densité de Titan.
+- [ ] `titan_five_inch_table` : le tableau du 5 pouces ci-dessus, à 3 %. Un écart corrige le plan, pas l'essai. Casse : densité oubliée.
+- [ ] `mars_drone_is_refused_elsewhere` : Titan et Lune. Casse : `REACH` à 1000 (Titan).
+- [ ] `titan_journal_replays`, au bit près. Casse : densité absente du journal.
+
+### Tâche 2 : le vent du monde
+Le vent moyen et les rafales du scénario sont **refusés** au-dessus de `wind_max_mps`, avec un message, au chargement : `drone-runtime/src/planet.rs`, appelé par `drone-headless/src/main.rs`, puis par `load_world`. Refuser plutôt que réduire en secret. La Terre n'a pas de borne nouvelle.
+- [ ] `earth_storm_is_refused_on_titan` : 8 m/s refusé, `titan-vent` accepté. Casse : borne ignorée.
+- [ ] `no_wind_on_the_moon` : 0,1 m/s refusé.
+- [ ] `mars_wind_still_loads` : `mars-vent.toml` accepté.
+- [ ] `earth_scenarios_unchanged` : tous ceux du catalogue acceptés, vent identique au bit près.
+
+Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-calc -p drone-runtime -p drone-headless"`.
+
+### Tâche 3 : préréglage et pilote d'essai
+- `drone-headless/essais/titan-5inch/betaflight.txt` : réglages du 5 pouces plus les quatre lignes du préréglage.
+- `hover.rs` : `command` et `hover` lisent `motor_idle`, `throttle_limit_type` et `throttle_limit_percent` dans les réglages ; absents, valeurs d'usine.
+- `pilot.rs` : `Order::HoldSoftInWind`. Comme `HoldSoft`, qui connaît déjà la gravité, avec en plus une accélération apprise contre le vent, en m/s², bornée à `g·tan(35°)`. `HoldInWind`, réglé pour la Terre, ne change pas.
+- [ ] `idle_and_limit_are_read` : manche de stationnaire à 12,8 % ± 1 point avec le préréglage. Casse : ralenti de 5,5 % en dur.
+- [ ] `earth_hover_is_unchanged` : mêmes nombres, au bit près, pour les drones du catalogue.
+- [ ] `factory_idle_climbs_on_titan` : gaz en bas, batterie pleine, 5,5 % : monte ; 3 % : descend entre 2 et 4 m/s après 10 s [S, calculé : 3,1]. Casse : les deux ralentis échangés.
+- [ ] `thrust_error_keeps_the_descent` : même résultat à 3 % avec kf à ±15 % [S].
+- [ ] `soft_pilot_holds_in_wind` : noyau seul, attitude parfaite, vent régulier de 1,8 m/s sur Titan : moins de 0,5 m d'écart après 60 s. Casse : accélération apprise mise à zéro.
+
+`scripts/verifier.sh`. **Relecture 1.**
+
+### Tâche 4 : critères, puis vols sur Titan
+**Critères, écrits ici avant tout vol.** Ils entrent dans `drone-headless/src/monde.rs`, dans un commit à part, avant le premier vol.
+
+| Essai | Critère |
+|---|---|
+| Stationnaire de 30 s sans vent, graines 1, 2 et 3 | < 1 m de côté, < 0,5 m en hauteur [S] |
+| Consigne de 15°, à droite puis en avant, de 3 à 6 s | écart ≤ 3°, oscillation ≤ 1° crête à crête [S] |
+| Descente gaz en bas, de 20 m à 5 m, mode Angle | entre 2 et 4 m/s à la fin, inclinaison ≤ 10° [S] |
+| Pose, désarmement, réapparition | posé, incliné de moins de 5°, réarmable en 5 s |
+| `titan-vent.toml`, 60 s à 5 m, graines 1, 2 et 3 | armé, ≤ 3 m d'écart, comme sur Mars |
+| Contre-épreuve : ralenti d'usine, batterie pleine, gaz en bas à 5 m | ne redescend pas en 10 s |
+| Contre-épreuve : `imu_dcm_kp` d'usine | écart à 15° au-delà de 3° ; sinon le calcul ci-dessus est faux, et la ligne sort du préréglage |
+
+- [ ] Commit des critères, puis vols : `drone-headless monde --monde titan.toml --drone 5inch-6s/physics.toml --reglages titan-5inch/betaflight.txt`, avec `--partie descente` et `--partie vent`, nouvelles.
+- [ ] Vent essayé **dès le premier jeu de réglages**, pas à la fin.
+- [ ] Trois jeux de réglages au plus. Tous les vols sont rapportés, réussis ou non.
+- [ ] Un vol dont Betaflight reste muet plus de 20 ms se refait, et cela s'écrit.
+
+Si le vent échoue mais que `soft_pilot_holds_in_wind` réussit, la cause est du côté de Betaflight ou du drone, pas du pilote : c'est ce que l'essai de Mars n'avait pas pu séparer.
+
+**Échec après trois jeux** : même drone avec une batterie 2S [S], seconde fiche hors du catalogue. Commande de stationnaire vers 15 %, poussée/poids d'environ 19 [C]. Mêmes critères. Second échec : Titan reste un monde sans drone conseillé. Ni l'air ni un seuil ne changent.
+
+### Tâche 5 : vol sur la Lune et retour sur Mars
+- [ ] `monde --monde lune.toml --partie sol` : armé, plus de 1 000 rad/s, monté de moins de 1 cm (critère existant).
+- [ ] Mars, vent : `mars-vent.toml` revolé une fois par graine 1, 2 et 3 avec `HoldSoftInWind`, critère de 3 m inchangé. Résultat ajouté au plan de Mars, réussi ou non ; aucun réglage du drone martien ici.
+- [ ] `scripts/verifier.sh complet`. **Relecture 2.**
+
+### Tâche 6 : dans le jeu (`Plugins/`)
+Après la tâche 6 de Mars. Titan et Lune entrent au catalogue (`extensions/etherfpv.base/data/worlds/`).
+- [ ] Préréglage proposé avant le vol, jamais appliqué sans accord ; refusé, le jeu prévient que le drone ne redescendra pas batterie pleine. `drone-bf-link/src/tuning.rs` ne connaît ni `motor_idle` ni `imu_dcm_kp` : les y ajouter, et rendre les valeurs du pilote en quittant Titan. Essai : `titan_preset_is_undone`.
+- [ ] Lune : départ à 10 m du sol, chute de 3,5 s, arrivée à 5,7 m/s [C], message, puis essai libre au sol. Aucun parcours proposé.
+- [ ] Étiquettes « calculé » et « non calé » ; vent « supposé » ; temps non classés tant que les records ne sont pas séparés par monde.
+- [ ] Image : brume orange dense sur Titan, visibilité de 10 km au plus [1] ; ciel noir, ombres nettes et aucun son extérieur sur la Lune. Cartes par la session des cartes, relief inventé et dit comme tel.
+- [ ] Essai Unreal sur les deux mondes. **Relecture 3.**
+
+## Fin de l'étape
+Tâches 1 à 5 faites, chaque critère rapporté ; Terre au bit près ; valeurs étiquetées ; contrôle complet et GitHub réussis. Le monde personnalisé et le relief réel restent hors de ce plan.
+
+## Sources
+1. [Lorenz et al., 2018, Dragonfly](https://jhuapl.edu/sites/default/files/2024-09/34-03-Lorenz.pdf), tableau 1 et texte.
+2. [Cornelius et al., 2021](https://rotorcraft.arc.nasa.gov/Publications/files/77-2021-0264_Cornelius.pdf), tableau 1 : 146 086 Pa, 6,7e-6 Pa·s (6e-6 dans [1]).
+3. [Schmitz et al., 2026](https://ntrs.nasa.gov/api/citations/20260002148/downloads/f82_SchmitGruberEtA.pdf), tableau 1 et texte.
+4. [Modèle régional, Shangri-La, 2026](https://arxiv.org/pdf/2610.35251), prépublication.
+5. [TitanMPAS, 2026](https://arxiv.org/pdf/2611.08700), prépublication ; le détail régional y est annoncé, pas encore publié.
+6. [NASA, Lune](https://nssdc.gsfc.nasa.gov/planetary/factsheet/moonfact.html).
+
+Betaflight : lu dans la version 2026.12.2, `imu.c` et `mixer.c`.
