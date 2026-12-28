@@ -204,7 +204,7 @@ void FDroneUiLessonsModel::Tick()
 		switch (Event->Kind)
 		{
 		case EKind::Loading:
-			Notice = Event->Message;
+			Notice = Event->Message.Key.IsEmpty() ? FDroneUiMessage{ TEXT("chargement.carte"), {} } : Event->Message;
 			break;
 		case EKind::Flying:
 			if (Current == EDroneUiLessonScreen::Loading)
@@ -284,11 +284,11 @@ FString FDroneUiLessonsModel::Note() const
 	const FDroneUiLesson& One = Known[Chosen];
 	// Radio et manette n'apprennent pas le même geste : jamais additionnées.
 	TArray<FString> Parts, Out;
-	for (const auto& [Key, Seen] : { TPair<const TCHAR*, const FDroneUiTries*>(TEXT("lecon.radio"), &One.Radio), { TEXT("lecon.manette"), &One.Gamepad } })
+	for (const auto& [Key, Made] : { TPair<const TCHAR*, const FDroneUiTries*>(TEXT("lecon.radio"), &One.Radio), { TEXT("lecon.manette"), &One.Gamepad } })
 	{
-		if (Seen->Total > 0)
+		if (Made->Total > 0)
 		{
-			Parts.Add(Texts.Get(Key, { { TEXT("etat"), Tries(*Seen, One) } }));
+			Parts.Add(Texts.Get(Key, { { TEXT("etat"), Tries(*Made, One) } }));
 		}
 	}
 	const FString& Told = One.Unread.IsEmpty() ? One.Note : One.Unread;

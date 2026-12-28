@@ -55,6 +55,12 @@ private:
 	UPROPERTY()
 	TObjectPtr<class ADroneGhost> Ghost;
 
+	/** Vol d'essai de la leçon 2, dans DroneLessonDemo.cpp : réussite, départ par l'interrupteur, gaz agités, conseil. Rend les gaz à ajouter, en µs. */
+	double PlayLesson(UDroneSimSubsystem& Sim);
+	enum class ELessonDemo : uint8 { First, Passed, Back, Second, Advice } LessonDemo = ELessonDemo::First;
+	double LessonTime = 0;
+	bool bLessonPhoto = false;
+
 	/** Seulement pendant une leçon. */
 	UPROPERTY()
 	TObjectPtr<class ADroneLessonZone> LessonZone;

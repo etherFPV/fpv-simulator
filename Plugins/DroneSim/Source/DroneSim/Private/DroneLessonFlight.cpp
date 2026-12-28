@@ -176,8 +176,8 @@ TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused, bool 
 		if (End->Saved)
 		{
 			Say(End->Saved->bDone ? FString(Said(TEXT("Leçon terminée"), TEXT("Lesson finished")))
-					: bEnglish	  ? FString::Printf(TEXT("Successes: %d in the last %d tries"), End->Saved->Successes, End->Saved->Seen)
-								  : FString::Printf(TEXT("Réussites : %d sur les %d derniers essais"), End->Saved->Successes, End->Saved->Seen),
+					: bEnglish	  ? FString::Printf(TEXT("Successes in the last tries: %d/%d"), End->Saved->Successes, End->Saved->Seen)
+								  : FString::Printf(TEXT("Réussites aux derniers essais : %d/%d"), End->Saved->Successes, End->Saved->Seen),
 				FColor::White);
 		}
 		// Les manches restent au drone : le choix par défaut est le geste habituel.

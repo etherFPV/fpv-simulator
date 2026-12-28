@@ -760,6 +760,7 @@ FDroneFlightView UDroneSimSubsystem::GetFlightView() const
 	{
 		DRONE_TEST_VALUE("DroneAmbiance=", View.Look);
 		View.bManga |= DRONE_TEST_FLAG("DroneManga");
+		View.bEnglish |= DRONE_TEST_FLAG("DroneAnglais");
 	}
 	return View;
 }
