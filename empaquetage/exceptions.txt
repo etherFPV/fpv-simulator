@@ -1,0 +1,1 @@
+# Textes acceptés par scripts/controler-paquet.sh : fichier|texte exact|raison. Jamais un motif.
