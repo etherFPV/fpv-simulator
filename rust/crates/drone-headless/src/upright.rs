@@ -61,8 +61,10 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let moved = f.last().poses[7].position.distance(there);
     let told = helped(&mut f);
     f.check(
-        "Désarmé : remis à l'endroit sur place, prêt à armer",
-        ready.is_some() && told && moved < 0.1,
+        "Désarmé : remis à l'endroit là où il est tombé, prêt à armer",
+        // Sur place, ou posé à côté s'il est tombé contre un meuble : un mètre au plus, voir
+        // `Sim::upright`. Jamais au départ, qui est bien plus loin.
+        ready.is_some() && told && moved < 1.1,
         format!("après {ready:.2?} s, annoncé : {told}, déplacé de {moved:.2} m"),
     );
     f.start = f.last().poses[7].position;
