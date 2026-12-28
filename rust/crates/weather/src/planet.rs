@@ -43,8 +43,7 @@ impl Planet {
         struct Probe {
             schema: u32,
         }
-        // Le message recopie la ligne fautive, qui peut être immense.
-        let bad = |e: toml::de::Error| Error::Syntax(e.to_string().chars().take(200).collect());
+        let bad = |e: toml::de::Error| Error::Syntax(content_id::excerpt(e, 200));
         let probe: Probe = toml::from_str(text).map_err(bad)?;
         if probe.schema != SCHEMA {
             return Err(Error::Schema(probe.schema));

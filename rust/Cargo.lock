@@ -435,6 +435,7 @@ dependencies = [
  "glam",
  "libc",
  "map-format",
+ "rand_chacha",
  "rtrb",
  "serde",
  "serde_json",
