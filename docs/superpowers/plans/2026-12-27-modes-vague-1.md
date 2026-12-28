@@ -313,12 +313,12 @@ Fichiers : `DroneSimSubsystem`, `DronePawn`, `DroneSim/Private/DroneGhost.{h,cpp
 - Fantôme : même maillage, translucide, sans collision ni ombre ni son. Sans matériau translucide utilisable dans le moteur, drone en traits. Réglage « Fantôme » oui ou non.
 - Reprise après pause : roulis, tangage et lacet au centre et gaz au repère, puis décompte de 3 s ; tout écart le recommence. C'est le décompte prévu par la conception et noté absent par le plan des menus. « Tours non enregistrés » ne reste qu'en cas d'échec d'écriture.
 - Carte sans parcours : le menu ne dit plus « Peut être classé ». Le nombre de passages n'est connu qu'une fois le paquet lu (`DsPackageView.map.pass_count`) : la lecture faite pour les records le donne aussi ; en attendant, « lecture ». Un choix changé pendant la lecture jette la réponse de l'ancien.
-- [ ] `essai-records` : deux lancements du jeu sur `anneau-10`, même profil temporaire. Le second affiche le record du premier avant le vol, montre le fantôme (image et `DRONESIM_FANTOME ecart_cm=…`) et un écart au premier portique. Troisième vol, en rafales : ni fantôme, ni record à battre. Échoue si la clé dépend du lancement.
-- [ ] `essai-menus` : manche de roulis hors du centre pendant le décompte : le vol ne reprend pas.
+- [x] `essai-records` : deux lancements du jeu sur `anneau-10`, même profil temporaire. Le second affiche le record du premier avant le vol, montre le fantôme (image et `DRONESIM_FANTOME ecart_cm=…`) et un écart au premier portique. Troisième vol, en rafales : ni fantôme, ni record à battre. Échoue si la clé dépend du lancement.
+- [x] `essai-menus` : manche de roulis hors du centre pendant le décompte : le vol ne reprend pas.
 - [x] Ajouté : `DroneUi.Records` et `DroneSim.Fantome`, sans vol. Lecture dite, réponse montrée sans geste, un record par pilotage ; fantôme à la taille du drone, ni choc, ni ombre, ni son.
 
-- [ ] `essai-menus`, « Interrupteur » : radio à interrupteur, reposée au départ, interrupteur resté levé, puis pause et reprise : l'écran demande de le baisser, sans décompte bloqué.
-- [ ] `essai-fantome` : images à 5, 20 et 60 m aux couleurs des deux thèmes, et coût par image.
+- [x] `essai-menus`, « Interrupteur » : radio à interrupteur, reposée au départ, interrupteur resté levé, puis pause et reprise : l'écran demande de le baisser, sans décompte bloqué.
+- [ ] `essai-fantome` : images à 5, 20 et 60 m aux couleurs des deux thèmes, et coût par image. Images vues ; coût à mesurer machine au repos.
 
 **Écrit, pas encore volé.**
 - Un trait du fantôme ne descend jamais sous 1,5 pixel [supposé].
