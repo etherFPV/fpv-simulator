@@ -260,6 +260,12 @@ bool FDroneSimMapTest::RunTest(const FString&)
 	return true;
 }
 
+/** Nombre d'arbres posés à moins de 1 mm de ce point. */
+static int32 CountAt(const TArray<FTransform>& Trees, const FVector& At)
+{
+	return Trees.FilterByPredicate([&](const FTransform& Tree) { return Tree.GetLocation().Equals(At, 0.1); }).Num();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimTreesTest, "DroneSim.Arbres",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -268,8 +274,8 @@ bool FDroneSimTreesTest::RunTest(const FString&)
 {
 	if (!FPackageName::DoesPackageExist(TEXT("/Game/Decor/SM_Arbre_Pin")))
 	{
-		AddInfo(TEXT("décors absents, essai sauté : lancer scripts/decors.sh"));
-		return true;
+		AddError(TEXT("décors absents : lancer scripts/decors.sh"));
+		return false;
 	}
 	TArray<FTransform> Trunks;
 	for (int32 i = 0; i < 40; ++i)
@@ -300,7 +306,8 @@ bool FDroneSimTreesTest::RunTest(const FString&)
 		for (int32 i = 0; i < Trunks.Num(); ++i)
 		{
 			TestTrue(TEXT("même arbre à chaque vol"), Seen[0][i].Equals(Seen[1][i], 0.01));
-			TestTrue(TEXT("au sommet d'un tronc"), Trunks.ContainsByPredicate([&](const FTransform& Trunk) { return Trunk.GetLocation().Equals(Seen[0][i].GetLocation(), 0.1); }));
+			TestEqual(TEXT("un seul arbre au sommet du tronc"), CountAt(Seen[0], Trunks[i].GetLocation()), 1);
+			TestEqual(TEXT("une seule ombre au sommet du tronc"), CountAt(Shades[0], Trunks[i].GetLocation()), 1);
 		}
 	}
 	World->DestroyWorld(false);
@@ -335,8 +342,8 @@ bool FDroneSimEdgeTest::RunTest(const FString&)
 	TestTrue(TEXT("aussi serrée que demandé"), FMath::Abs(Count / Expected - 1) < 0.1);
 	if (!FPackageName::DoesPackageExist(TEXT("/Game/Decor/SM_Lisiere_Pin")))
 	{
-		AddInfo(TEXT("décors absents, chocs non vérifiés : lancer scripts/decors.sh"));
-		return true;
+		AddError(TEXT("décors absents : lancer scripts/decors.sh"));
+		return false;
 	}
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	auto* Planted = World->SpawnActor<ADroneGeneratedMap>();
@@ -346,6 +353,53 @@ bool FDroneSimEdgeTest::RunTest(const FString&)
 	for (const UInstancedStaticMeshComponent* Part : Parts)
 	{
 		TestTrue(TEXT("sans choc"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	}
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimWoodTest, "DroneSim.Bois",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Une vraie petite carte, lue comme en vol : 28 troncs debout sur un sol en pente, un couché, puis sa lisière.
+ * Les places attendues viennent de `drone-map objects` : est, nord et hauteur du pied, en mètres. */
+bool FDroneSimWoodTest::RunTest(const FString&)
+{
+	if (!FPackageName::DoesPackageExist(TEXT("/Game/Decor/SM_Arbre_Pin")) || !FPackageName::DoesPackageExist(TEXT("/Game/Decor/SM_Lisiere_Pin")))
+	{
+		AddError(TEXT("décors absents : lancer scripts/decors.sh"));
+		return false;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+	Map->Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("maps/tests/petit-bois.dsmap")), nullptr);
+	if (TestTrue(TEXT("carte lue ") + Map->GetError(), Map->GetView() != nullptr))
+	{
+		TestTrue(TEXT("forêt"), Map->IsForest());
+		TArray<FTransform> Trees, Edge;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+		for (const UInstancedStaticMeshComponent* Part : Parts)
+		{
+			TArray<FTransform>* Into = Part->GetName().StartsWith(TEXT("Arbre")) ? &Trees : Part->GetName().StartsWith(TEXT("Lisiere")) ? &Edge : nullptr;
+			for (int32 i = 0; Into && i < Part->GetInstanceCount(); ++i)
+			{
+				Part->GetInstanceTransform(i, Into->AddDefaulted_GetRef(), true);
+			}
+		}
+		TestEqual(TEXT("aucun arbre sur le tronc couché"), Trees.Num(), 28);
+		// Le nord d'une carte est vers les Y négatifs d'Unreal. Les troncs font 7 m.
+		for (const FVector& Foot : { FVector(20.887, 9.087, -0.519), FVector(2.453, 21.451, -0.172), FVector(32.25, 7, -0.536), FVector(12.25, 18, -0.337) })
+		{
+			TestEqual(FString::Printf(TEXT("arbre à %.1f m est, %.1f m nord"), Foot.X, Foot.Y), CountAt(Trees, FVector(100 * Foot.X, -100 * Foot.Y, 100 * Foot.Z + 700)), 1);
+		}
+		const FBox2D Ground(FVector2D(0, -2400), FVector2D(4000, 0));
+		TestTrue(TEXT("lisière posée"), Edge.Num() > 100);
+		for (const FTransform& Tree : Edge)
+		{
+			const FVector At = Tree.GetLocation();
+			TestTrue(TEXT("lisière hors de la carte"), Ground.ComputeSquaredDistanceToPoint(FVector2D(At)) >= FMath::Square(199.0));
+			TestTrue(TEXT("lisière au sol"), FMath::Abs(At.Z) < 250);
+		}
 	}
 	World->DestroyWorld(false);
 	return true;

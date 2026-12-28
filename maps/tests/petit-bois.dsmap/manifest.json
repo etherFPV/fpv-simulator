@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "local/petit-bois",
+    "name": "Petit bois",
+    "build_id": "b_cb38cfbb525efdb0530075babedd7112",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 3
+  },
+  "map_hash": "b3:eb5905f703619c1b7ca8b947582d8a7e866659e330341b3f7968ab5f6b3f23d6",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:afab62deb47a134c52a4eb5f8debe053c9d2cd1ee0ce930c3386de45cf945388",
+    "decor.dscol": "b3:31c7cd8ce2ade442f15e7ebad36e22210e0908c1506c3499762f1d4a0498f839",
+    "objects.json": "b3:82eb22ab6187727ee1f351909437ee814e26a31f0af8498c477dc7d56924cd0c",
+    "validation.json": "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+  }
+}

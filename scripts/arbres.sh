@@ -5,7 +5,10 @@
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SORTIE="$RACINE/travail/decors/arbres"
-[ ! -f "$SORTIE/empreintes" ] || ! (cd "$SORTIE" && cmp -s empreintes "$RACINE/scripts/arbres.empreintes" && sha256sum -c --quiet empreintes) || exit 0
+cd "$RACINE"
+# Déjà fait : ni les fichiers produits, ni les scripts qui les font n'ont changé. Un fichier absent ou abîmé se refait.
+[ -f "$SORTIE/empreintes" ] && sha256sum -c --quiet --strict "$SORTIE/empreintes" && exit 0
+rm -rf "$SORTIE"
 export ARBRES_SOURCES="$RACINE/travail/arbres"
 mkdir -p "$ARBRES_SOURCES"/{ez-tree,three,modeles} "$SORTIE"
 prendre() { # fichier, adresse, empreinte
@@ -30,5 +33,13 @@ for e in ash oak aspen pine; do
 done
 python3 -B "$RACINE/scripts/lisiere.py" "$SORTIE" "$ARBRES_SOURCES"
 magick -size 4096x2048 -depth 8 "rgba:$ARBRES_SOURCES/lisiere.rgba" "PNG32:$SORTIE/T_Lisiere.png"
-# Même version, même graine : mêmes modèles. Les images ne sont pas comparées, leur écriture dépend d'imagemagick.
-(cd "$SORTIE" && sha256sum ./*.obj >empreintes && cmp empreintes "$RACINE/scripts/arbres.empreintes") || { rm -f "$SORTIE/empreintes"; echo "ÉCHEC : arbres différents de scripts/arbres.empreintes" >&2; exit 1; }
+# Même version, même graine : mêmes modèles et mêmes images. Une image se compare point par point, relue du
+# fichier produit : l'écriture du PNG dépend d'imagemagick.
+(
+  cd "$SORTIE"
+  sha256sum ./*.obj
+  for image in ./*.png; do echo "$(magick "$image" -depth 8 rgba:- | sha256sum | cut -d' ' -f1)  $image (points)"; done
+) >"$ARBRES_SOURCES/empreintes"
+cmp "$ARBRES_SOURCES/empreintes" "$RACINE/scripts/arbres.empreintes" || { echo "ÉCHEC : arbres différents de scripts/arbres.empreintes" >&2; exit 1; }
+sha256sum scripts/arbres.{sh,mjs,py,empreintes} scripts/arbres-crochets.mjs scripts/lisiere.py travail/decors/arbres/*.{obj,png} >"$ARBRES_SOURCES/fait"
+mv "$ARBRES_SOURCES/fait" "$SORTIE/empreintes"

@@ -188,6 +188,7 @@ static double TopRadius(const TArray<FVector>& Points)
 
 void ADroneGeneratedMap::AddTrees(const TArray<FTransform>& Trunks)
 {
+	const double Start = FPlatformTime::Seconds();
 	static const TCHAR* Trees[][2] = {
 		{ TEXT("/Game/Decor/SM_Arbre_Frene1"), TEXT("/Game/Decor/SM_Ombre_Frene1") }, { TEXT("/Game/Decor/SM_Arbre_Frene2"), TEXT("/Game/Decor/SM_Ombre_Frene2") },
 		{ TEXT("/Game/Decor/SM_Arbre_Chene1"), TEXT("/Game/Decor/SM_Ombre_Chene1") }, { TEXT("/Game/Decor/SM_Arbre_Chene2"), TEXT("/Game/Decor/SM_Ombre_Chene2") },
@@ -227,7 +228,7 @@ void ADroneGeneratedMap::AddTrees(const TArray<FTransform>& Trunks)
 	}
 	if (Trunks.Num())
 	{
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ARBRES troncs=%d arbres=%d detail=%d"), Trunks.Num(), Shown, Detail);
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ARBRES troncs=%d arbres=%d detail=%d ms=%.1f"), Trunks.Num(), Shown, Detail, 1000 * (FPlatformTime::Seconds() - Start));
 	}
 }
 
@@ -280,6 +281,7 @@ void ADroneGeneratedMap::PlantEdge(const TCHAR* Name, const TArray<TArray<FTrans
 
 void ADroneGeneratedMap::AddEdge(const TCHAR* Name, double Near, double Far)
 {
+	const double Start = FPlatformTime::Seconds();
 	const FBox2D Wood(TrunkSpots);
 	if (TrunkSpots.Num() < 10 || CVarTrees.GetValueOnGameThread() < 3)
 	{
@@ -328,7 +330,7 @@ void ADroneGeneratedMap::AddEdge(const TCHAR* Name, double Near, double Far)
 		Shown += Kind.Num();
 	}
 	PlantEdge(Name, Places);
-	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LISIERE de=%.0f a=%.0f arbres=%d"), Near / 100, Far / 100, Shown);
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LISIERE de=%.0f a=%.0f arbres=%d ms=%.1f"), Near / 100, Far / 100, Shown, 1000 * (FPlatformTime::Seconds() - Start));
 }
 
 void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
@@ -386,6 +388,7 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 	AddCables(Map);
 	UE_LOG(LogDroneSim, Display, TEXT("Carte générée %s : %u maillages, %u objets, %u segments de câble, %u portiques, %d modèles, sol %s"), UTF8_TO_TCHAR(View.content_id), Map.mesh_count,
 		Map.instance_count, Map.capsule_count, Map.gate_count, Models.FilterByPredicate([](bool bModel) { return bModel; }).Num(), bPlainGround ? TEXT("uni") : TEXT("avec image"));
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CARTE pose_ms=%.1f"), 1000 * (FPlatformTime::Seconds() - Start));
 }
 
 /** Sommet d'un maillage, en cm. */
