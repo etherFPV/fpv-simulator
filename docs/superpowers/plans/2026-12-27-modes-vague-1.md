@@ -417,9 +417,9 @@ Fichiers : `DroneUi` (modèle, vue, faux, liaison, textes), `DroneSim` (OSD, bul
 - Fin d'essai : réussite ou échec, un conseil avec son compte, trace du vol, « Recommencer » par défaut ; les manches restent au drone.
 - Mention permanente dans la liste : « Atterrissages et descentes sont plus faciles qu'en vrai : ni effet de sol, ni remous d'hélices. »
 - [ ] `DroneUi` : liste, leçon terminée, leçon refusée par le catalogue, français et anglais, jour et nuit ; captures regardées.
-- [ ] `essai-lecon` : leçon 2 par les voies d'essai : consigne, réussite, réapparition par interrupteur, second essai ; puis gaz agités : échec et conseil des gaz. Échoue si le conseil vient du C++.
+- [x] `essai-lecon` : leçon 2 par les voies d'essai : consigne, réussite, réapparition par interrupteur, second essai ; puis gaz agités : échec et conseil des gaz. Échoue si le conseil vient du C++.
 - [ ] Tous les essais de `scripts/unreal.sh`, puis `scripts/verifier.sh complet`. **Relecture 4, fusion. Fin de la vague 1.**
-**État : raccordé aux menus et au vol, jamais compilé dans Unreal.** Branche `lecons-menu`.
+**État : raccordé aux menus et au vol, compilé et essayé dans Unreal (28/12/2026).** Branche `lecons-menu`.
 `DroneSim` : `DroneLessons` (lecture hors du thread du jeu), `DroneLessonFlight` (consigne, conseil, zone, manches), `DroneLessonTests`. `DroneUi` : `DroneUiLesson.h` (données), `DroneUiLessons` (écrans sans affichage), `DroneUiSimLessons` (liaison), `DroneUiLessonsTests`.
 
 Choix : à la fin d'un essai, les manches restent au drone et l'écran montre le résultat ; « Recommencer » est l'interrupteur, ou la première ligne de la pause (Options), avant « Leçon suivante ». Radio et manette : deux comptes, jamais additionnés.
@@ -428,9 +428,10 @@ Choix : à la fin d'un essai, les manches restent au drone et l'écran montre le
 - En vol : consigne ou résultat, zone, prochain portique, manches en mode 2 ; ni temps ni records ; caché sous le menu de pause.
 
 Reste :
-- [ ] Compiler et essayer dans Unreal ; captures regardées, jour et nuit.
-- Écrit, pas encore compilé ni essayé dans Unreal : trace du dernier essai, montrée entre deux essais, un point tous les 25 cm [supposé] ; consignes, conseils et résultats en anglais si le jeu l'est.
-- [ ] Le reste de l'écran de vol est encore en français, comme la raison précise d'un essai refusé (`unranked_reasons`).
+- [x] Compiler et essayer dans Unreal ; leçon 2 volée jusqu'au bilan, réussie puis ratée, en français et en anglais ; images du vol regardées.
+- [x] Captures des menus des leçons (`lecons-essais`, `lecons-conseil`) regardées, jour et nuit.
+- [x] Trace du dernier essai, montrée entre deux essais, un point tous les 25 cm [supposé] ; consignes, conseils et résultats en anglais si le jeu l'est. Sans gaz agités puis vraie chute, pas de conseil : baisser l'interrupteur n'est pas une faute de pilotage.
+- [ ] Le reste de l'écran de vol est encore en français.
 
 ## Fin de vague
 - [ ] `scripts/productivite.sh` ; conception corrigée selon le tableau « Contradictions relevées » ; registre et `suite-des-travaux.md` à jour.
