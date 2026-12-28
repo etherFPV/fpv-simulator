@@ -31,7 +31,7 @@ pub use priority::{Priority, priority_of, raise_current_thread};
 pub use process::{SitlPaths, SitlProcess, SitlState};
 pub use rates::{AxisRates, Preset, Rates, RatesType};
 pub use required::{Required, SettingProblem};
-pub use space::{Network, Space, exposed_ports, isolate};
+pub use space::{Network, Space, exposed_ports, isolate, spawn};
 pub use status::{ArmingBlocks, Attitude, FcStatus, ModeRange, mode};
 pub use tuning::{AngleSwitch, ThrottleLimit, Tuning, TuningError, TuningState};
 
