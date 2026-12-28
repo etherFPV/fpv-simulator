@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.8.0"
+version = "1.11.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"
@@ -184,6 +184,24 @@ id = "lune"
 title = { fr = "Lune", en = "Moon" }
 path = "data/worlds/lune.toml"
 
+[[content]]
+kind = "lesson"
+id = "a2-un-pour-un"
+title = { fr = "Préparation A2 : un pour un", en = "A2 practice: the 1:1 rule" }
+path = "data/lessons/a2-un-pour-un.toml"
+
+[[content]]
+kind = "lesson"
+id = "a2-arret"
+title = { fr = "Préparation A2 : s'arrêter à temps", en = "A2 practice: stopping in time" }
+path = "data/lessons/a2-arret.toml"
+
+[[content]]
+kind = "lesson"
+id = "a2-basse-vitesse"
+title = { fr = "Préparation A2 : trois mètres par seconde", en = "A2 practice: three metres per second" }
+path = "data/lessons/a2-basse-vitesse.toml"
+
 [[file]]
 path = "data/drones/5inch-6s/betaflight.txt"
 bytes = 688
@@ -237,6 +255,27 @@ license = "CC-BY-4.0"
 path = "data/drones/whoop-65-1s/physics.toml"
 bytes = 3954
 blake3 = "b3:521113daa0ad9d44cf34898a01cf30cb42016d561e27f7fb494e04082b3355a1"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/a2-arret.toml"
+bytes = 2614
+blake3 = "b3:7c77ed5f3c4dca69db9ebd787f033fbf75be997ba0883920f856bcb09aa0dc3f"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/a2-basse-vitesse.toml"
+bytes = 2576
+blake3 = "b3:e866299fde4138b25693a18714244e1d8df5def372f33e375d2d248049315758"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/a2-un-pour-un.toml"
+bytes = 8444
+blake3 = "b3:07d0c1fa0ed2b03fd5ded6d93b0b5a048b093470acc8e4b972f4043743a72cde"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 

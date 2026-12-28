@@ -167,7 +167,7 @@ bool FDroneSimLessonListTest::RunTest(const FString&)
 			FPlatformProcess::Sleep(0.01f);
 			Found = Reader.Get(*Catalog, Folder, TEXT("essai"));
 		}
-		if (TestTrue(TEXT("cinq leçons"), Found && Found->Num() == 5))
+		if (TestTrue(TEXT("huit leçons"), Found && Found->Num() == 8))
 		{
 			for (const FDroneLesson& One : *Found)
 			{

@@ -312,6 +312,9 @@ pub struct Lesson {
     pub drone: ContentId,
     pub flight: FlightMode,
     pub time_limit_s: f64,
+    /// Pieds d'une personne simulée, depuis le départ, en ENU : le jeu y montre une silhouette.
+    /// Les règles ne la lisent pas : elles mesurent depuis des zones posées au même endroit.
+    pub person_m: Option<DVec3>,
     pub zones: Vec<LessonZone>,
     pub steps: Vec<LessonStep>,
     /// Leçon finie : `needed` réussites sur les `last` derniers essais.
@@ -347,6 +350,8 @@ struct File {
     ranked: bool,
     #[serde(default)]
     requires: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    person_m: Option<[f64; 3]>,
     text: Text,
     setup: Setup,
     #[serde(default)]
@@ -425,6 +430,7 @@ impl Lesson {
             drone: id(&s.drone)?,
             flight: s.flight_mode,
             time_limit_s: s.time_limit_s,
+            person_m: file.person_m.map(DVec3::from_array),
             zones: file.zone.into_iter().map(zone).collect::<Result<_, _>>()?,
             steps: file.step,
             needed: file.repeat.needed,
@@ -441,6 +447,12 @@ impl Lesson {
         }
         if !(self.time_limit_s > 0.0 && self.time_limit_s <= MAX_S) {
             return Err(bad("setup.time_limit_s : de 0 à 3 600 s"));
+        }
+        if self
+            .person_m
+            .is_some_and(|p| !p.is_finite() || p.abs().max_element() > MAX_M)
+        {
+            return Err(bad("person_m : à 10 km du départ au plus"));
         }
         let twice = |k: usize| self.zones[..k].iter().any(|z| z.id == self.zones[k].id);
         if self.zones.len() > MAX_ZONES || (0..self.zones.len()).any(twice) {
@@ -616,6 +628,7 @@ impl Lesson {
             kind: "lesson".into(),
             ranked: false,
             requires: self.requires.iter().map(ContentId::to_string).collect(),
+            person_m: self.person_m.map(|p| p.to_array()),
             text: self.text.clone(),
             setup: Setup {
                 world: WORLD.into(),

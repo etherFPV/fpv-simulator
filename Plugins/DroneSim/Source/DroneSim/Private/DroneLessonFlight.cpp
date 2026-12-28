@@ -2,12 +2,16 @@
 #include "DroneLessonFlight.h"
 
 #include "Components/LineBatchComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "DroneGhost.h"
+#include "DroneMap.h"
 #include "DronePawn.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
 #include "DroneSimTexts.h"
 #include "Engine/Canvas.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
 
 TArray<FString> DroneSim::WrapText(const FString& Text, int32 Max)
 {
@@ -25,6 +29,19 @@ TArray<FString> DroneSim::WrapText(const FString& Text, int32 Max)
 		}
 	}
 	return Out;
+}
+
+TArray<DroneSim::FPersonPart> DroneSim::PersonParts()
+{
+	const FLinearColor Dark(0.05f, 0.05f, 0.07f), Blue(0.04f, 0.1f, 0.3f), Grey(0.4f, 0.4f, 0.4f);
+	return {
+		{ TEXT("Cylinder"), FVector(0, -9, 42.5), FVector(13, 13, 85), Dark },
+		{ TEXT("Cylinder"), FVector(0, 9, 42.5), FVector(13, 13, 85), Dark },
+		{ TEXT("Cube"), FVector(0, 0, 115), FVector(20, 38, 60), Blue },
+		{ TEXT("Cylinder"), FVector(0, -24.5, 114), FVector(9, 9, 58), Blue },
+		{ TEXT("Cylinder"), FVector(0, 24.5, 114), FVector(9, 9, 58), Blue },
+		{ TEXT("Sphere"), FVector(0, 0, 162), FVector(21, 21, 26), Grey },
+	};
 }
 
 TArray<FVector> DroneSim::ZoneLines(const DsLessonZone& Zone)
@@ -160,6 +177,10 @@ void FDroneLessonFlight::Update(DsSession* Session, const DsGameState& Game, con
 	DsText Text = {};
 	if (DroneSim::Api()->get_game_text(Session, DS_TEXT_STEP, &Text) == DS_OK && DroneSim::Api()->get_lesson_zone(Session, &Zone) == DS_OK)
 	{
+		if (DroneSim::Api()->get_lesson_person(Session, &Person) != DS_OK)
+		{
+			Person = {};
+		}
 		Read = Game.lesson_step;
 		StepFr = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.fr));
 		StepEn = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.en));
@@ -251,6 +272,28 @@ void ADroneLessonZone::Follow(const FDroneLessonFlight& Lesson, const FVector& E
 		Draw(Ends[i], Ends[i + 1], FLinearColor(0, 0.9f, 1));
 	}
 	Lines->DrawLines(Drawn);
+	if (const DsLessonZone& Person = Lesson.GetPerson(); Person.shape != DS_SHAPE_NONE && Body.IsEmpty())
+	{
+		// Posée une fois : une leçon ne change pas de personne.
+		const FVector Feet = DroneSim::ToUnreal(Person.center_m);
+		double Top = 0;
+		for (const DroneSim::FPersonPart& Part : DroneSim::PersonParts())
+		{
+			auto* Mesh = NewObject<UStaticMeshComponent>(this);
+			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Part.Shape, Part.Shape)));
+			// Ni choc ni ombre portée sur le drone : la physique ne la connaît pas.
+			Mesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			DroneSim::Paint(*Mesh, Part.Color);
+			Mesh->SetupAttachment(RootComponent);
+			Mesh->RegisterComponent();
+			Mesh->SetWorldLocation(Feet + Part.Center);
+			// Les formes de base font un mètre.
+			Mesh->SetWorldScale3D(Part.Size / 100);
+			Body.Add(Mesh);
+			Top = FMath::Max(Top, Part.Center.Z + Part.Size.Z / 2);
+		}
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_PERSONNE x=%.2f y=%.2f z=%.2f haut_cm=%.0f formes=%d"), Person.center_m[0], Person.center_m[1], Person.center_m[2], Top, Body.Num());
+	}
 	const TConstArrayView<FVector> Trace = Lesson.GetTrace();
 	if (!View.Update(Trace.Num(), Eye, CmPerPixel))
 	{

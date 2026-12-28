@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 31
+#define DS_API_VERSION 32
 
 #define DS_OK 0
 
@@ -2864,6 +2864,12 @@ typedef struct DsApi {
                                  struct DsCatalog **out,
                                  char *error,
                                  uintptr_t error_len);
+  /*
+   Personne simulée de la leçon en cours : `center_m` est le point du sol où elle se tient,
+   celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Elle n'a
+   ni corps ni choc dans la physique. Mêmes erreurs que `get_game_text`.
+   */
+  int32_t (*get_lesson_person)(struct DsSession *s, struct DsLessonZone *out);
 } DsApi;
 
 #ifdef __cplusplus
