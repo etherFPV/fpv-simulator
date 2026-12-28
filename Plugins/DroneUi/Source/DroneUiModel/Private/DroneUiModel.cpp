@@ -886,6 +886,7 @@ void FDroneUiModel::Tick(double Now)
 	if (School)
 	{
 		School->Tick();
+		bFlightFailed = School->HasFailed().Get(bFlightFailed);
 		SyncSchool();
 		return;
 	}
