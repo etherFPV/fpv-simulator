@@ -2,7 +2,8 @@ mod common;
 use common::*;
 use drone_course::{GateKind, Side};
 use drone_rules::*;
-use glam::{DVec3, dvec3};
+use glam::{DQuat, DVec3, dvec3};
+use std::f64::consts::PI;
 
 /// Deux portiques vers l'est, à x = 10 et x = 20.
 fn two() -> Game {
@@ -237,6 +238,141 @@ fn free_flight_respawns_only_after_a_crash() {
     f.fly([at]);
     lower(&mut f, at);
     assert_eq!(f.requests, 0);
+}
+
+/// 5 cm de rayon, sur le même parcours que `two`.
+fn small() -> Flying {
+    let gates = vec![
+        gate("a", DVec3::X * 10.0, 0.0),
+        gate("b", DVec3::X * 20.0, 0.0),
+    ];
+    Flying::new(sized(Kind::Race, course(gates), Some(ZONE), 0.05))
+}
+
+#[test]
+fn a_small_drone_bounces_at_a_speed_that_counts_for_a_big_one() {
+    for (mut f, mps, crashes) in [
+        (Flying::new(two()), 3.0, 1),
+        (small(), 3.0, 0),
+        (small(), 4.5, 1),
+    ] {
+        f.impulse = 0.5 * mps;
+        f.fly([DVec3::X]);
+        assert_eq!(f.game.view().crashes, crashes, "{mps} m/s");
+    }
+}
+
+/// Un tour, avec un arrêt sur le dos entre les deux portiques. `helped` : le jeu le redresse.
+fn overturned_lap(helped: bool) -> Flying {
+    let mut f = small();
+    f.fly(east(5.0, 15.0, 0.0));
+    f.attitude = DQuat::from_rotation_x(PI);
+    lower(&mut f, DVec3::X * 15.0);
+    assert_eq!((f.requests, f.last_request), (1, Some(Request::Upright)));
+    f.attitude = DQuat::IDENTITY;
+    if helped {
+        let mut out = Events::new();
+        f.game.uprighted(DVec3::X * 15.0, &mut out);
+        f.seen.extend(out);
+        // Posé et désarmé, il attend le pilote.
+        lower(&mut f, DVec3::X * 15.0);
+        assert_eq!(f.requests, 1);
+    } else {
+        f.stay(1_000, DVec3::X * 15.0);
+    }
+    (f.pilot.armed, f.pilot.switch_up) = (true, true);
+    f.fly(east(15.0, 25.0, 0.0));
+    f.fly([dvec3(25.0, 0.0, 50.0), dvec3(5.0, 0.0, 50.0)]);
+    f.fly(east(5.0, 15.0, 0.0));
+    f
+}
+
+#[test]
+fn putting_a_small_drone_upright_costs_two_seconds_and_keeps_the_lap() {
+    let (helped, alone) = (overturned_lap(true), overturned_lap(false));
+    let ns = |f: &Flying| f.laps().iter().map(|l| l.0.ns).collect::<Vec<_>>();
+    assert_eq!(ns(&helped).len(), 1);
+    assert_eq!(ns(&helped)[0], ns(&alone)[0] + 2_000_000_000);
+    let told = GameEvent::Upright {
+        added_ns: 2_000_000_000,
+    };
+    assert_eq!(helped.count(told), 1);
+}
+
+/// Armé, ou interrupteur encore levé : le pilote garde la main.
+#[test]
+fn an_armed_drone_is_never_put_upright() {
+    for (armed, switch_up) in [(true, true), (false, true), (true, false)] {
+        let mut f = small();
+        f.fly([DVec3::X]);
+        f.attitude = DQuat::from_rotation_x(PI);
+        (f.pilot.armed, f.pilot.switch_up) = (armed, switch_up);
+        f.stay(2_000, DVec3::X);
+        assert_eq!(f.requests, 0, "armé {armed}, interrupteur levé {switch_up}");
+    }
+}
+
+/// Il roule encore : attendre qu'il s'arrête, une demi-seconde.
+#[test]
+fn a_moving_drone_is_not_put_upright_yet() {
+    let mut f = small();
+    f.fly([DVec3::X]);
+    f.attitude = DQuat::from_rotation_x(PI);
+    (f.pilot.armed, f.pilot.switch_up) = (false, false);
+    f.fly([DVec3::X; 1_000]);
+    f.stay(499, DVec3::X);
+    assert_eq!(f.requests, 0);
+    f.stay(1, DVec3::X);
+    assert_eq!(f.last_request, Some(Request::Upright));
+}
+
+/// Leçon, poursuite, course contre l'ordinateur : leur horloge ne connaît pas la pénalité.
+#[test]
+fn no_help_where_the_clock_is_not_the_lap_alone() {
+    let body = Body {
+        mass_kg: 0.025,
+        radius_m: 0.05,
+    };
+    let gates = || {
+        vec![
+            gate("a", DVec3::X * 10.0, 0.0),
+            gate("b", DVec3::X * 20.0, 0.0),
+        ]
+    };
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/modes/course-ordinateur.toml");
+    let versus = Mode::from_toml(text, "etherfpv.base").unwrap();
+    let versus = Game::new(versus.into(), course(gates()).into(), None, body, 0).unwrap();
+    let text = lesson_text(&step_text("{ measure = \"height_m\", min = 900 }", ""));
+    let lesson = Lesson::from_toml(&text, "etherfpv.base").unwrap();
+    let lesson = Game::teach(lesson.into(), course(gates()).into(), None, body, 0).unwrap();
+    let setup = std::sync::Arc::new(chase_setup(ChaseLevel::named("normal").unwrap()));
+    let path = chase_course(|m| setup.lead().route().dot(m));
+    let chase = Game::chase(setup, path.into(), None, body, 0).unwrap();
+    for (name, game) in [("versus", versus), ("leçon", lesson), ("poursuite", chase)] {
+        let mut f = Flying::new(game);
+        f.fly([DVec3::X]);
+        // Une poursuite en cours a ses propres reprises : seule sa fin compte ici.
+        let running = |f: &Flying| f.game.view().chase.is_some_and(|c| c.end.is_none());
+        for _ in 0..1_000 {
+            if running(&f) {
+                f.stay(1_000, DVec3::X);
+            }
+        }
+        assert!(!running(&f), "{name}");
+        f.attitude = DQuat::from_rotation_x(PI);
+        lower(&mut f, DVec3::X);
+        assert_ne!(f.last_request, Some(Request::Upright), "{name}");
+    }
+}
+
+#[test]
+fn a_big_drone_on_its_back_goes_home() {
+    let mut f = Flying::new(two());
+    f.fly([DVec3::X]);
+    f.attitude = DQuat::from_rotation_x(PI);
+    lower(&mut f, DVec3::X);
+    assert_eq!(f.last_request, Some(Request::Respawn));
 }
 
 #[test]

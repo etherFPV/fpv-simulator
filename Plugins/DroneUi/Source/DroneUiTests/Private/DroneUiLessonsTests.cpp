@@ -1,190 +1,228 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
-#include "DroneUiLessons.h"
 #include "DroneUiTestTools.h"
-#include "SDroneUiLessons.h"
+#include "SDroneUi.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace
 {
-/** Leçons inventées, et un vol qui ne fait que retenir ce qu'on lui demande. */
-class FFakeLessons : public IDroneUiLessons
+/** Les menus ouverts sur la liste des leçons, avec le faux simulateur. */
+struct FSchool
 {
-public:
-	TArray<FDroneUiLesson> List;
-	bool bReading = true;
-	TArray<FString> Flights;
-	TOptional<FDroneUiTryEnd> End;
-	TOptional<FDroneUiFlightEvent> Event;
-	bool bPaused = false;
-	int32 Respawns = 0, Ends = 0;
+	TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	TSharedPtr<FDroneUiModel> M;
+	double Now = 0;
 
-	FFakeLessons()
+	explicit FSchool(bool bRead = true, const TCHAR* Language = TEXT("fr"))
 	{
-		for (int32 i = 1; i <= 3; ++i)
+		Fake->bLessonsRead = bRead;
+		Fake->bFlies = true;
+		FDroneUiPrefs Prefs;
+		Prefs.Language = Language;
+		M = MakeShared<FDroneUiModel>(Fake, DroneUiLoadTexts(Language), Prefs);
+		using enum EDroneUiAction;
+		Do({ Down, Accept });
+	}
+	void Do(std::initializer_list<EDroneUiAction> Actions)
+	{
+		for (const EDroneUiAction One : Actions)
 		{
-			FDroneUiLesson& One = List.AddDefaulted_GetRef();
-			One.Id = FString::Printf(TEXT("lecon-%d"), i);
-			One.Name = FString::Printf(TEXT("Leçon %d"), i);
-			One.NameEn = FString::Printf(TEXT("Lesson %d"), i);
-			One.Goal = FString::Printf(TEXT("But %d."), i);
-			One.GoalEn = FString::Printf(TEXT("Goal %d."), i);
-			One.Requires = i > 1 ? FString::Printf(TEXT("lecon-%d"), i - 1) : FString();
-			One.Flight = EDroneUiFlight::Angle;
-			One.Needed = 3;
-			One.Last = 5;
+			M->Do(One, EDroneUiInput::Keyboard);
 		}
 	}
-	virtual const TArray<FDroneUiLesson>* Lessons() override { return bReading ? nullptr : &List; }
-	virtual void Fly(const FDroneUiLesson& Lesson) override { Flights.Add(Lesson.Id); }
-	virtual TOptional<FDroneUiTryEnd> LastTry() const override { return End; }
-	virtual TOptional<FDroneUiFlightEvent> Poll() override { return Event; }
-	virtual void SetPaused(bool bNow) override { bPaused = bNow; }
-	virtual void Respawn() override { ++Respawns; }
-	virtual void EndFlight() override { ++Ends; }
+	void Tick(int32 Count = 1)
+	{
+		for (int32 i = 0; i < Count; ++i)
+		{
+			M->Tick(Now += 0.01);
+		}
+	}
+	void Pause()
+	{
+		Fake->bAskPause = true;
+		Tick();
+	}
+	FString Label(int32 Row) const { return M->Rows()[Row].Label; }
 };
-
-FDroneUiTexts LessonTexts(const TCHAR* Language)
-{
-	FDroneUiTexts Out = DroneUiLoadTexts(*(FString(TEXT("Lecons/")) + Language));
-	// Un arrêt du vol se dit avec les textes des menus.
-	Out.Table.Append(DroneUiLoadTexts(Language).Table);
-	return Out;
 }
 
-using EKind = FDroneUiFlightEvent::EKind;
-
-/** Une image où le vol répond ceci. */
-void Answer(FFakeLessons& Fake, FDroneUiLessonsModel& M, EKind Kind, const FDroneUiMessage& Message = {})
-{
-	Fake.Event = FDroneUiFlightEvent{ Kind, -1, Message };
-	M.Tick();
-}
-}
-
-DRONEUI_TEST(FDroneUiLessonsListTest, "DroneUi.Lecons.Liste")
+DRONEUI_TEST(FDroneUiLessonsListTest, "DroneUi.Lecons")
 
 /** L'ordre est conseillé, jamais imposé ; radio et manette ne se mélangent pas. */
 bool FDroneUiLessonsListTest::RunTest(const FString&)
 {
-	const TSharedRef<FFakeLessons> Fake = MakeShared<FFakeLessons>();
-	FDroneUiLessonsModel M(Fake, LessonTexts(TEXT("fr")), false);
-	TestTrue(TEXT("lecture dite, rien à choisir"), M.Rows().IsEmpty() && M.Subtitle() == TEXT("Lecture des leçons."));
-	M.Do(EDroneUiAction::Accept);
-	TestTrue(TEXT("valider trop tôt ne fait rien"), Fake->Flights.IsEmpty());
+	using enum EDroneUiAction;
+	FSchool S(false);
+	FDroneUiModel& M = *S.M;
+	TArray<FDroneUiLesson>& All = S.Fake->FakeLessons;
+	TestTrue(TEXT("lecture dite, rien à choisir"), M.Screen() == EDroneUiScreen::Lessons && M.Rows().IsEmpty() && M.Subtitle() == TEXT("Lecture des leçons."));
+	S.Do({ Accept });
+	TestEqual(TEXT("valider trop tôt ne fait rien"), S.Fake->Flights, 0);
 
-	Fake->bReading = false;
-	Fake->List[0].Radio = { 3, 5, 9, true };
-	Fake->List[0].Gamepad = { 1, 2, 2, false };
+	S.Fake->bLessonsRead = true;
+	All[0].Radio = { 3, 5, 9, true };
+	All[0].Gamepad = { 1, 2, 2, false };
 	const uint32 Before = M.Revision();
-	M.Tick();
-	TestTrue(TEXT("réponse montrée sans geste"), M.Revision() != Before && M.Rows().Num() == 3);
+	S.Tick();
+	TestTrue(TEXT("réponse montrée sans geste"), M.Revision() != Before && M.Rows().Num() == 5);
 	TestEqual(TEXT("la première à faire est choisie"), M.Selected(), 1);
-	TestEqual(TEXT("un état par appareil"), M.Rows()[0].Value, FString(TEXT("Radio : terminée ; Manette : réussites : 1 sur 3 dans les 5 derniers essais")));
-	TestTrue(TEXT("conseillée"), M.Rows()[1].Value.Contains(TEXT("conseillée")) && !M.Rows()[2].Value.Contains(TEXT("conseillée")));
-	TestFalse(TEXT("celle d'avant est finie"), M.Subtitle().Contains(TEXT("Conseil")));
-	TestTrue(TEXT("limite toujours dite"), M.Limits().Contains(TEXT("effet de sol")));
+	TestTrue(TEXT("états"), M.Rows()[0].Value == TEXT("terminée") && M.Rows()[1].Value.Contains(TEXT("conseillée")) && !M.Rows()[2].Value.Contains(TEXT("conseillée")));
+	TestFalse(TEXT("celle d'avant est finie"), M.Note().Contains(TEXT("Conseil")));
+	TestTrue(TEXT("limites toujours dites"), M.Note().Contains(TEXT("effet de sol")) && M.Note().Contains(TEXT("pas encore un drone d’école")));
+	S.Do({ Up });
+	TestTrue(TEXT("un compte par appareil"), M.Note().Contains(TEXT("Radio : terminée ; Manette : 1/3")));
 
-	M.Do(EDroneUiAction::Down);
-	TestTrue(TEXT("ordre conseillé"), M.Subtitle().Contains(TEXT("« Leçon 2 »")));
-	M.Do(EDroneUiAction::Accept);
-	TestTrue(TEXT("mais pas imposé"), Fake->Flights == TArray<FString>{ TEXT("lecon-3") } && M.Screen() == EDroneUiLessonScreen::Loading);
-	M.Do(EDroneUiAction::Back);
-	TestTrue(TEXT("chargement annulé"), Fake->Ends == 1 && M.Screen() == EDroneUiLessonScreen::List && M.Selected() == 2);
+	S.Do({ Down, Down });
+	TestTrue(TEXT("ordre conseillé"), M.Note().Contains(All[1].Name));
+	S.Fake->FakeDevice = EDroneUiDevice::None;
+	S.Do({ Accept });
+	TestTrue(TEXT("sans appareil : dit, aucun vol"), S.Fake->Flights == 0 && M.Subtitle().Contains(TEXT("Branche une radio")));
+	S.Fake->FakeDevice = EDroneUiDevice::Radio;
+	S.Fake->FakeBetaflight = EDroneUiBetaflight::Missing;
+	S.Do({ Accept });
+	TestTrue(TEXT("sans Betaflight : dit, aucun vol"), S.Fake->Flights == 0 && M.Subtitle().Contains(TEXT("Betaflight manque")));
+	S.Fake->FakeBetaflight = EDroneUiBetaflight::Installed;
+	S.Do({ Accept });
+	TestTrue(TEXT("mais pas imposé"), S.Fake->FlownLesson == All[2].Id && M.Title() == All[2].Name);
+	S.Do({ Back });
+	TestTrue(TEXT("chargement annulé"), !S.Fake->Loading && M.Screen() == EDroneUiScreen::Lessons && M.Selected() == 2 && M.Rows().Num() == 5);
 
-	Fake->List[2].Problem = TEXT("fichier abîmé");
-	M.Tick();
-	M.Do(EDroneUiAction::Accept);
-	TestTrue(TEXT("refusée : raison dite, aucun vol"), Fake->Flights.Num() == 1 && M.Subtitle() == TEXT("fichier abîmé") && M.Rows()[2].Value == TEXT("refusée"));
-	M.Do(EDroneUiAction::Back);
-	TestTrue(TEXT("retour à l'accueil"), M.IsClosed());
+	All[2].Problem = TEXT("fichier abîmé");
+	All[1].Note = TEXT("Progression abîmée");
+	All[1].Radio = { 1, 2, 2, false };
+	S.Tick();
+	S.Do({ Accept });
+	TestTrue(TEXT("refusée : raison dite, aucun vol"), S.Fake->Flights == 1 && M.Subtitle() == TEXT("fichier abîmé") && M.Rows()[2].Value == TEXT("refusée"));
+	S.Do({ Up });
+	TestTrue(TEXT("note du profil dite"), M.Note().Contains(TEXT("Progression abîmée")) && M.Note().Contains(TEXT("Radio : 1/3")));
+	S.Do({ Back });
+	TestTrue(TEXT("retour à l'accueil, sur Leçons"), M.Screen() == EDroneUiScreen::Home && M.Selected() == 1);
 
-	FDroneUiLessonsModel English(Fake, LessonTexts(TEXT("en")), true);
-	TestTrue(TEXT("anglais"), English.Title() == TEXT("Lessons") && English.Rows()[1].Label == TEXT("Lesson 2") && English.Subtitle().StartsWith(TEXT("Goal 2.")));
+	const FSchool English(true, TEXT("en"));
+	TestTrue(TEXT("anglais"), English.M->Title() == TEXT("Lessons") && English.Label(1) == English.Fake->FakeLessons[1].NameEn && English.M->Subtitle().StartsWith(English.Fake->FakeLessons[0].GoalEn));
 	return true;
 }
 
-DRONEUI_TEST(FDroneUiLessonsFlightTest, "DroneUi.Lecons.Vol")
+DRONEUI_TEST(FDroneUiLessonsFlightTest, "DroneUi.LeconsVol")
 
 /** Après un essai, « Recommencer » est choisi et le conseil vient de la leçon, avec son compte. */
 bool FDroneUiLessonsFlightTest::RunTest(const FString&)
 {
-	const TSharedRef<FFakeLessons> Fake = MakeShared<FFakeLessons>();
-	Fake->bReading = false;
-	FDroneUiLessonsModel M(Fake, LessonTexts(TEXT("fr")), false);
-	M.Do(EDroneUiAction::Accept);
-	Answer(*Fake, M, EKind::Loading, { TEXT("chargement.carte"), {} });
-	TestEqual(TEXT("chargement dit"), M.Subtitle(), FString(TEXT("Lecture de la carte.")));
-	Answer(*Fake, M, EKind::Flying);
-	TestTrue(TEXT("en vol"), M.Screen() == EDroneUiLessonScreen::Flight);
-	M.Do(EDroneUiAction::Accept);
-	TestEqual(TEXT("en vol, les menus ne prennent rien"), Fake->Respawns, 0);
+	using enum EDroneUiAction;
+	FSchool S;
+	FDroneUiModel& M = *S.M;
+	const TArray<FDroneUiLesson>& All = S.Fake->FakeLessons;
+	S.Do({ Accept });
+	S.Tick(200);
+	TestTrue(TEXT("en vol"), M.Screen() == EDroneUiScreen::Flight);
+	S.Do({ Accept });
+	TestEqual(TEXT("en vol, les menus ne prennent rien"), S.Fake->Respawns, 0);
 
-	Answer(*Fake, M, EKind::PauseAsked);
-	TestTrue(TEXT("pause pendant un essai : reprendre d'abord"), Fake->bPaused && M.Rows().Num() == 3 && M.Rows()[0].Label == TEXT("Reprendre"));
-	M.Do(EDroneUiAction::Accept);
-	TestTrue(TEXT("reprise"), !Fake->bPaused && M.Screen() == EDroneUiLessonScreen::Flight && Fake->Respawns == 0);
+	S.Pause();
+	TestTrue(TEXT("pause pendant un essai : reprendre d'abord"), M.Screen() == EDroneUiScreen::Pause && S.Fake->bPaused && M.Rows().Num() == 3 && S.Label(0) == TEXT("Reprendre"));
+	TestTrue(TEXT("but rappelé"), M.Subtitle() == All[0].Goal && M.Note().IsEmpty());
+	S.Do({ Accept });
+	TestTrue(TEXT("reprise"), !S.Fake->bPaused && M.Screen() == EDroneUiScreen::Flight && S.Fake->Respawns == 0);
 
-	Fake->End.Emplace();
-	Fake->End->Advice = TEXT("Conseil inventé.");
-	Fake->End->bAdvice = true;
-	Fake->End->Seen = 2;
-	Fake->End->Of = 4;
-	Fake->End->Saved = FDroneUiTries{ 1, 4, 4, false };
-	Answer(*Fake, M, EKind::PauseAsked);
-	TestTrue(TEXT("conseil et compte"), M.Subtitle().Contains(TEXT("Conseil inventé. Vu dans 2 de tes 4 derniers essais.")) && M.Subtitle().Contains(TEXT("réussites : 1 sur 3")));
-	TestTrue(TEXT("recommencer par défaut"), M.Selected() == 0 && M.Rows()[0].Label == TEXT("Recommencer") && M.Rows()[1].Label == TEXT("Leçon suivante"));
-	M.Do(EDroneUiAction::Accept);
-	TestTrue(TEXT("retour au départ, même vol"), Fake->Respawns == 1 && !Fake->bPaused && Fake->Flights.Num() == 1);
+	FDroneUiTryEnd End;
+	End.Advice = TEXT("Conseil inventé.");
+	End.bAdvice = true;
+	End.Seen = 2;
+	End.Of = 4;
+	End.Saved = FDroneUiTries{ 1, 4, 4, false };
+	S.Fake->FakeTry = End;
+	S.Pause();
+	TestTrue(TEXT("conseil et compte"), M.Note().Contains(TEXT("Conseil inventé. Vu dans 2 de tes 4 derniers essais.")) && M.Note().Contains(TEXT("1/3")));
+	TestTrue(TEXT("recommencer par défaut"), M.Selected() == 0 && S.Label(0) == TEXT("Recommencer") && S.Label(1) == TEXT("Leçon suivante"));
+	S.Do({ Accept });
+	TestTrue(TEXT("retour au départ, même vol"), S.Fake->Respawns == 1 && !S.Fake->bPaused && S.Fake->Flights == 1);
 
-	Answer(*Fake, M, EKind::PauseAsked);
-	M.Do(EDroneUiAction::Down);
-	M.Do(EDroneUiAction::Accept);
-	TestTrue(TEXT("leçon suivante"), Fake->Ends == 1 && Fake->Flights.Last() == TEXT("lecon-2") && M.Title() == TEXT("Leçon 2"));
-	Answer(*Fake, M, EKind::Flying);
+	S.Pause();
+	S.Do({ Down, Accept });
+	TestTrue(TEXT("leçon suivante"), S.Fake->Flights == 2 && S.Fake->FlownLesson == All[1].Id && M.Title() == All[1].Name);
+	S.Tick(200);
 
 	// Manette débranchée : plus de reprise possible, même par le retour.
-	Answer(*Fake, M, EKind::PauseAsked, { TEXT("pause.manette"), {} });
-	for (const FDroneUiLessonsModel::FRow& Row : M.Rows())
+	S.Fake->FakeTry.Reset();
+	S.Fake->Stuck = FDroneUiMessage{ TEXT("pause.manette"), {} };
+	S.Tick();
+	TestTrue(TEXT("raison dite"), M.Screen() == EDroneUiScreen::Pause && M.Subtitle().Contains(TEXT("Manette débranchée")));
+	for (const FDroneUiModel::FRow& Row : M.Rows())
 	{
 		TestFalse(TEXT("sans reprise"), Row.Label == TEXT("Reprendre"));
 	}
-	M.Do(EDroneUiAction::Back);
-	TestTrue(TEXT("toujours en pause"), Fake->bPaused && M.Screen() == EDroneUiLessonScreen::Pause);
+	S.Do({ Back });
+	TestTrue(TEXT("toujours en pause"), S.Fake->bPaused && M.Screen() == EDroneUiScreen::Pause);
+	S.Do({ Accept });
+	TestTrue(TEXT("recommencer débloque"), M.Screen() == EDroneUiScreen::Flight && S.Fake->Respawns == 2);
 
-	Answer(*Fake, M, EKind::Ended, { TEXT("refus.texte"), { { TEXT("texte"), TEXT("Betaflight s'est arrêté") } } });
-	TestTrue(TEXT("arrêt expliqué, dans la liste"), M.Screen() == EDroneUiLessonScreen::List && M.Subtitle().Contains(TEXT("Betaflight s'est arrêté")));
+	S.Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("Betaflight s'est arrêté") } } };
+	S.Tick();
+	TestTrue(TEXT("arrêt expliqué, dans la liste"), M.Screen() == EDroneUiScreen::Lessons && M.Subtitle().Contains(TEXT("Betaflight s'est arrêté")));
+	// Par le vrai écran, puis retour à la liste des leçons.
+	auto Told = [&]
+	{
+		S.Do({ Back });
+		auto Go = [&](const TCHAR* Entry)
+		{
+			while (M.Selected() > 0)
+			{
+				S.Do({ Up });
+			}
+			for (int32 i = 0; i + 1 < M.Rows().Num() && S.Label(M.Selected()) != Entry; ++i)
+			{
+				S.Do({ Down });
+			}
+			S.Do({ Accept });
+		};
+		Go(TEXT("Problèmes"));
+		TestTrue(TEXT("écran des problèmes"), M.Screen() == EDroneUiScreen::Problems);
+		const FString Flight = DroneUiLoadTexts(TEXT("fr")).Get(TEXT("probleme.vol"));
+		const bool bFound = M.Rows().ContainsByPredicate([&](const FDroneUiModel::FRow& Row) { return Row.Label == Flight; });
+		S.Do({ Back });
+		Go(TEXT("Leçons"));
+		return bFound;
+	};
+	TestTrue(TEXT("arrêt noté dans Problèmes"), Told());
+	S.Fake->Crash.Reset();
+	S.Do({ Accept });
+	S.Tick(200);
+	TestTrue(TEXT("reparti"), M.Screen() == EDroneUiScreen::Flight);
+	S.Pause();
+	S.Do({ Up, Accept });
+	TestTrue(TEXT("quitté"), M.Screen() == EDroneUiScreen::Lessons);
+	TestFalse(TEXT("oublié dès qu'un vol part"), Told());
 	return true;
 }
 
-DRONEUI_TEST(FDroneUiLessonsPadTest, "DroneUi.Lecons.Manette")
+DRONEUI_TEST(FDroneUiLessonsPadTest, "DroneUi.LeconsManette")
 
-/** Une manette suffit, par sa croix, ses boutons ou son manche droit, sur le vrai écran ; aucun texte ne manque. */
+/** Une manette suffit, par sa croix, ses boutons ou son manche droit, sur le vrai écran. */
 bool FDroneUiLessonsPadTest::RunTest(const FString&)
 {
-	const FDroneUiTexts Fr = LessonTexts(TEXT("fr")), En = LessonTexts(TEXT("en"));
-	TestTrue(TEXT("mêmes textes dans les deux langues"), Fr.Table.Num() > 0 && FDroneUiTexts::Differences(Fr, En).IsEmpty());
-	const TSharedRef<FFakeLessons> Fake = MakeShared<FFakeLessons>();
-	Fake->bReading = false;
-	const TSharedRef<FDroneUiLessonsModel> M = MakeShared<FDroneUiLessonsModel>(Fake, Fr, false);
-	const TSharedRef<SDroneUiLessons> Ui = SNew(SDroneUiLessons, M).Theme(DroneUiStyle::Theme(true));
+	using enum EDroneUiAction;
+	FSchool S;
+	FDroneUiModel& M = *S.M;
+	S.Fake->FakeDevice = EDroneUiDevice::Gamepad;
+	S.Tick();
+	const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, S.M.ToSharedRef());
 	auto Press = [&](const FKey& Key, bool bRepeat = false)
 	{
 		return Ui->OnKeyDown(FGeometry(), FKeyEvent(Key, FModifierKeysState(), 0, bRepeat, 0, 0)).IsEventHandled();
 	};
-	TestTrue(TEXT("croix vers le bas"), Press(EKeys::Gamepad_DPad_Down) && M->Selected() == 1);
+	TestTrue(TEXT("croix vers le bas"), Press(EKeys::Gamepad_DPad_Down) && M.Selected() == 1);
 	Press(EKeys::Gamepad_FaceButton_Bottom, true);
-	TestTrue(TEXT("un bouton tenu ne lance rien"), Fake->Flights.IsEmpty());
+	TestEqual(TEXT("un bouton tenu ne lance rien"), S.Fake->Flights, 0);
 	Press(EKeys::Gamepad_FaceButton_Bottom);
-	TestTrue(TEXT("lancée"), Fake->Flights == TArray<FString>{ TEXT("lecon-2") });
+	TestEqual(TEXT("lancée"), S.Fake->FlownLesson, S.Fake->FakeLessons[1].Id);
 	Press(EKeys::Gamepad_FaceButton_Right);
-	TestTrue(TEXT("retour"), M->Screen() == EDroneUiLessonScreen::List);
+	TestTrue(TEXT("retour"), M.Screen() == EDroneUiScreen::Lessons && M.Rows().Num() == 5);
 	// Le manche doit passer par le centre après un changement d'écran.
-	M->PadStick(FVector2D(0, 1), 0);
-	TestEqual(TEXT("manche encore poussé"), M->Selected(), 1);
-	M->PadStick(FVector2D::ZeroVector, 0.1);
-	M->PadStick(FVector2D(0, 1), 0.2);
-	TestEqual(TEXT("manche vers le haut"), M->Selected(), 0);
+	M.PadStick(FVector2D(0, 1), 1);
+	TestEqual(TEXT("manche encore poussé"), M.Selected(), 1);
+	M.PadStick(FVector2D::ZeroVector, 1.1);
+	M.PadStick(FVector2D(0, 1), 1.2);
+	TestEqual(TEXT("manche vers le haut"), M.Selected(), 0);
 	return true;
 }
 

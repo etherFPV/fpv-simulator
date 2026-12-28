@@ -1,6 +1,6 @@
 # Réglages Betaflight de départ : drone martien de 5 kg, Betaflight 2026.12.2 SITL.
-# Gains supposés, essayés avec le vrai Betaflight dans le simulateur seulement, sans vent (tâche 5 du
-# plan) : `drone-headless monde`.
+# Gains supposés, essayés avec le vrai Betaflight dans le simulateur seulement : `drone-headless
+# monde` et `meteo`.
 
 # Requis par la simulation (voir drone-bf-link, required.rs)
 set msp_2_uart = UART2

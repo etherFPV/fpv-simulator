@@ -20,6 +20,28 @@ FDroneUiFakeBackend::FDroneUiFakeBackend()
 	// 28/12/2026, puis une date inconnue.
 	FakeTuner.Versions = { { 2, 2, 1798459200 }, { 1, 0, 0 } };
 
+	const TCHAR* const School[][4] = {
+		{ TEXT("Leçon 1 : les commandes"), TEXT("Lesson 1: the controls"), TEXT("Découvre chaque commande, puis repose-toi doucement."), TEXT("Try each control, then land gently.") },
+		{ TEXT("Leçon 2 : tenir une place"), TEXT("Lesson 2: holding a spot"), TEXT("Reste dans la bulle pendant dix secondes."), TEXT("Stay inside the bubble for ten seconds.") },
+		{ TEXT("Leçon 3 : avancer et s'arrêter"), TEXT("Lesson 3: moving and stopping"), TEXT("Avance de 20 m, puis arrête-toi sur le point."), TEXT("Fly 20 m forward, then stop at the point.") },
+		{ TEXT("Leçon 4 : tenir son altitude"), TEXT("Lesson 4: holding altitude"), TEXT("Vole tout droit sur 100 m en restant près de 3 m de haut."), TEXT("Fly straight for 100 m, staying close to 3 m high.") },
+		{ TEXT("Leçon 5 : portiques larges"), TEXT("Lesson 5: wide gates"), TEXT("Passe cinq portiques de suite, sans frôler les bords."), TEXT("Fly through five gates in a row, clear of the edges.") },
+	};
+	for (const auto& [French, English, Goal, GoalEn] : School)
+	{
+		const FString Before = FakeLessons.Num() ? FakeLessons.Last().Id : FString();
+		FDroneUiLesson& One = FakeLessons.AddDefaulted_GetRef();
+		One.Id = FString::Printf(TEXT("etherfpv.demo/lecon-%d"), FakeLessons.Num());
+		One.Name = French;
+		One.NameEn = English;
+		One.Goal = Goal;
+		One.GoalEn = GoalEn;
+		One.Requires = Before;
+		One.Flight = FakeLessons.Num() < 4 ? EDroneUiFlight::Angle : EDroneUiFlight::Acro;
+		One.Needed = 3;
+		One.Last = 5;
+	}
+
 	FDroneUiMap& Ring = FakeMaps.AddDefaulted_GetRef();
 	Ring.Id = TEXT("etherfpv.demo/anneau");
 	Ring.bKnown = Ring.bValidated = true;
@@ -77,7 +99,7 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, { TEXT("refus.liste"), {} } };
 	}
-	if (Choice.Mode == EDroneUiMode::TimeTrial && !Map->Gates.Num())
+	if (Choice.Mode != EDroneUiMode::Free && !Map->Gates.Num())
 	{
 		return { EKind::Refused, { TEXT("refus.portiques"), {} } };
 	}
@@ -91,6 +113,10 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	if (Choice.Mode == EDroneUiMode::Free)
 	{
 		Out = { EKind::Free };
+	}
+	else if (Choice.Mode == EDroneUiMode::Versus)
+	{
+		Out = { EKind::Versus };
 	}
 	else if (Choice.Damage != EDroneUiDamage::Off)
 	{
@@ -112,6 +138,18 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 void FDroneUiFakeBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
 {
 	Flown = Prefs.Choice;
+	++Flights;
+	Loading = 0;
+}
+
+void FDroneUiFakeBackend::StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs)
+{
+	FlownLesson = Lesson.Id;
+	FakeTry.Reset();
+	if (bTries)
+	{
+		FakeTry = FDroneUiTryEnd{ false, TEXT("Le temps est fini : va vers le portique entouré et traverse-le."), TEXT("Time is up: go to the outlined gate and fly through it."), true, 3, 5, FDroneUiTries{ 1, 5, 12, false } };
+	}
 	++Flights;
 	Loading = 0;
 }

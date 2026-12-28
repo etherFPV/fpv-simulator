@@ -33,6 +33,105 @@ bool FDroneSimLessonZoneTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLessonSticksTest, "DroneSim.Lecon.Manches",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Mode 2 : gaz et lacet à gauche, tangage et roulis à droite. */
+bool FDroneSimLessonSticksTest::RunTest(const FString&)
+{
+	uint16 Channels[16] = { 2000, 1250, 1000, 1500 };
+	TStaticArray<FVector2D, 2> Places = DroneSim::StickPlaces(Channels);
+	TestTrue(TEXT("gaz en bas, lacet au centre"), Places[0].Equals(FVector2D(0, -1)));
+	TestTrue(TEXT("roulis à droite, tangage vers soi"), Places[1].Equals(FVector2D(1, -0.5)));
+	Channels[2] = 2100;
+	Channels[3] = 1000;
+	Places = DroneSim::StickPlaces(Channels);
+	TestTrue(TEXT("jamais hors du cadre"), Places[0].Equals(FVector2D(-1, 1)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLessonTraceTest, "DroneSim.Lecon.Trace",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Cachée pendant l'essai, montrée après, sans le retour au départ, effacée au décollage suivant. */
+bool FDroneSimLessonTraceTest::RunTest(const FString&)
+{
+	FDroneLessonTrace Trace;
+	for (int32 i = 0; i <= 100; ++i)
+	{
+		Trace.Add(true, FVector(i * 10, 0, 200));
+	}
+	TestTrue(TEXT("cachée en vol"), Trace.Shown().IsEmpty());
+	Trace.Add(false, FVector(0, 5000, 0));
+	const TConstArrayView<FVector> Shown = Trace.Shown();
+	if (TestTrue(TEXT("montrée après"), Shown.Num() > 20 && Shown.Num() < 50))
+	{
+		TestEqual(TEXT("depuis le décollage"), Shown[0], FVector(0, 0, 200));
+		TestTrue(TEXT("jusqu'à la fin, sans le retour au départ"), FVector::Dist(Shown.Last(), FVector(1000, 0, 200)) < 25);
+	}
+	Trace.Add(true, FVector(0, 0, 0));
+	Trace.Add(false, FVector(0, 0, 0));
+	TestEqual(TEXT("essai d'avant effacé"), Trace.Shown().Num(), 1);
+
+	FDroneTraceView View;
+	const FVector Eye(500, 0, 200);
+	TestTrue(TEXT("nouvelle trace : dessinée"), View.Update(4000, Eye, 0.1));
+	TestFalse(TEXT("rien n'a changé : pas redessinée"), View.Update(4000, Eye + FVector(5, 0, 0), 0.1));
+	TestTrue(TEXT("vue déplacée"), View.Update(4000, Eye + FVector(500, 0, 0), 0.1));
+	TestTrue(TEXT("nouvel essai : effacée"), View.Update(0, Eye, 0.1));
+	TestFalse(TEXT("rien à montrer : rien à faire en vol"), View.Update(0, -Eye, 0.1));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLessonLanguageTest, "DroneSim.Lecon.Langues",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Chaque ligne de l'écran de vol suit la langue du jeu : aucune n'est la même dans les deux. */
+bool FDroneSimLessonLanguageTest::RunTest(const FString&)
+{
+	FDroneLessonFlight Lesson;
+	Lesson.StepFr = TEXT("Monte.");
+	Lesson.StepEn = TEXT("Climb.");
+	Lesson.Steps = 2;
+	auto Compare = [&](const TCHAR* What, const TCHAR* English, const FString& Refused = FString())
+	{
+		const TArray<FDroneLessonLine> Fr = Lesson.Lines(Refused, false), En = Lesson.Lines(Refused, true);
+		TestTrue(What, En.ContainsByPredicate([&](const FDroneLessonLine& L) { return L.Text.Contains(English); }));
+		for (const FDroneLessonLine& Line : En)
+		{
+			TestFalse(FString(What) + TEXT(" : ") + Line.Text, Fr.ContainsByPredicate([&](const FDroneLessonLine& L) { return L.Text == Line.Text; }));
+		}
+	};
+	Compare(TEXT("consigne"), TEXT("Step 1/2: Climb."));
+	Compare(TEXT("refus"), TEXT("Try impossible"), TEXT("météo"));
+	TSet<FString> Seen;
+	for (uint32 Bit = 1; Bit <= DS_UNRANKED_PHYSICS; Bit <<= 1)
+	{
+		char French[256] = {};
+		DroneSim::Api()->unranked_reasons(Bit, French, sizeof(French));
+		const FString English = DroneSim::RefusedInEnglish(Bit);
+		TestTrue(FString(TEXT("raison propre : ")) + UTF8_TO_TCHAR(French), French[0] && !English.IsEmpty() && English != UTF8_TO_TCHAR(French) && !Seen.Contains(English));
+		Seen.Add(English);
+	}
+	TestTrue(TEXT("aucun refus"), DroneSim::RefusedInEnglish(0).IsEmpty());
+	Lesson.bWrongFlight = true;
+	Compare(TEXT("mauvais mode"), TEXT("Angle"));
+	Lesson.bAngleNow = true;
+	Compare(TEXT("mauvais mode, l'autre"), TEXT("Acro"));
+	Lesson.bWrongFlight = false;
+	FDroneLessonEnd& End = Lesson.End.Emplace();
+	End.AdviceFr = TEXT("Trop bas.");
+	End.AdviceEn = TEXT("Too low.");
+	End.bAdvice = true;
+	End.Seen = 2;
+	End.Of = 3;
+	End.Saved = FDroneLessonProgress{ 1, 3, 3, false };
+	Compare(TEXT("échec"), TEXT("Too low."));
+	End.bSuccess = End.Saved->bDone = true;
+	Compare(TEXT("réussite"), TEXT("Lesson finished"));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLessonTextTest, "DroneSim.Lecon.Textes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

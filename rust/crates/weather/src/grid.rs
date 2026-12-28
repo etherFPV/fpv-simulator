@@ -116,7 +116,7 @@ pub(crate) fn facing(p: DVec3, wind: DVec2) -> DVec3 {
 
 /// Appelle `hit(i, j, profondeur)` pour chaque point `start + step·(i, j)` que le triangle couvre,
 /// vu selon l'axe donné. Les bords comptent : deux triangles voisins ne laissent aucun trou.
-fn scan(
+pub(crate) fn scan(
     t: &Triangle,
     axis: usize,
     start: DVec2,
