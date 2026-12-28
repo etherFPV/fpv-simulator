@@ -491,6 +491,93 @@
 #define DS_CONTENT_REFUSED 2
 
 /*
+ Relit les réglages.
+ */
+#define DS_TUNER_READ 0
+
+/*
+ Réglages d'origine du drone. Marche aussi quand rien n'a pu être lu.
+ */
+#define DS_TUNER_RESET 1
+
+/*
+ `value` : numéro d'une version gardée.
+ */
+#define DS_TUNER_RESTORE 2
+
+/*
+ Remet les seuls réglages sans lesquels le drone ne vole pas juste.
+ */
+#define DS_TUNER_REPAIR 3
+
+/*
+ Dernière demande refusée : le fichier du pilote n'a pas changé.
+ */
+#define DS_TUNING_OK 0
+
+/*
+ `name` : `value`, au lieu de `min` à `max`.
+ */
+#define DS_TUNING_OUT_OF_RANGE 1
+
+/*
+ Le type de rates change, mais pas ses nombres.
+ */
+#define DS_TUNING_OTHER_TYPE 2
+
+#define DS_TUNING_ANGLE_SWITCH 3
+
+/*
+ Interrupteur Angle sur la voie qui arme.
+ */
+#define DS_TUNING_ANGLE_ON_ARM 4
+
+/*
+ Plus de place dans Betaflight pour l'interrupteur Angle.
+ */
+#define DS_TUNING_NO_FREE_RANGE 5
+
+/*
+ Fichier de réglages abîmé, ou d'une autre version de Betaflight.
+ */
+#define DS_TUNING_DAMAGED 6
+
+/*
+ Réglage requis à réparer : `DS_TUNER_REPAIR`.
+ */
+#define DS_TUNING_REQUIRED 7
+
+/*
+ L'armement n'est pas sur AUX1 en position haute : `DS_TUNER_RESET`.
+ */
+#define DS_TUNING_ARM 8
+
+/*
+ Réglages changés hors du jeu entre-temps, ou version disparue ; ils viennent d'être relus.
+ */
+#define DS_TUNING_CHANGED 9
+
+/*
+ Un autre jeu ou Betaflight est ouvert.
+ */
+#define DS_TUNING_IN_USE 10
+
+/*
+ Betaflight n'a pas gardé `name`.
+ */
+#define DS_TUNING_NOT_KEPT 11
+
+/*
+ Betaflight ne démarre pas, ne répond pas ou refuse la configuration.
+ */
+#define DS_TUNING_BETAFLIGHT 12
+
+/*
+ Fichier ou dossier illisible.
+ */
+#define DS_TUNING_FILES 13
+
+/*
  Extension ouverte. Ne change plus ensuite.
  */
 typedef struct DsCatalog DsCatalog;
@@ -506,6 +593,8 @@ typedef struct DsPackage DsPackage;
  Une session de jeu, avec un seul drone dans cette version.
  */
 typedef struct DsSession DsSession;
+
+typedef struct DsTuner DsTuner;
 
 typedef struct DsEnvironment {
   double gravity;
@@ -1096,6 +1185,77 @@ typedef struct DsControlsView {
   uint8_t note[256];
 } DsControlsView;
 
+typedef struct DsTuningVersion {
+  /*
+   Date Unix en secondes, 0 si elle n'est pas connue.
+   */
+  uint64_t unix_s;
+  uint32_t number;
+  /*
+   0 inconnue, 1 changée hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine.
+   */
+  uint32_t reason;
+} DsTuningVersion;
+
+/*
+ Réglages du pilote, dans les unités de Betaflight.
+ */
+typedef struct DsTuning {
+  /*
+   0 Betaflight, 1 Raceflight, 2 Kiss, 3 Actual, 4 Quick.
+   */
+  uint32_t rates_type;
+  /*
+   Roulis, tangage, lacet : RC rate, super rate, expo, vitesse maximale en °/s.
+   */
+  uint32_t axes[3][4];
+  /*
+   Inclinaison maximale en mode Angle, °.
+   */
+  uint32_t angle_limit;
+  uint32_t angle_gain;
+  /*
+   0 aucune limite de gaz, 1 course réduite, 2 coupée au-dessus.
+   */
+  uint32_t throttle_type;
+  uint32_t throttle_percent;
+  /*
+   2 pour AUX2 ; 0 : jamais en mode Angle.
+   */
+  uint32_t angle_aux;
+  uint32_t angle_min_us;
+  uint32_t angle_max_us;
+} DsTuning;
+
+typedef struct DsTunerView {
+  /*
+   Les plus récentes d'abord.
+   */
+  struct DsTuningVersion versions[8];
+  uint32_t version_count;
+  /*
+   Une demande est en cours : la suivante est refusée.
+   */
+  uint32_t busy;
+  uint32_t has_tuning;
+  struct DsTuning tuning;
+  /*
+   `DS_TUNING_*`, jamais de phrase : elle pourrait porter un chemin de la machine.
+   */
+  uint32_t problem;
+  uint32_t value;
+  uint32_t min;
+  uint32_t max;
+  /*
+   Changements réussis depuis l'ouverture.
+   */
+  uint32_t done;
+  /*
+   Nom d'un réglage dans Betaflight, ou vide.
+   */
+  uint8_t name[32];
+} DsTunerView;
+
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
 
@@ -1344,6 +1504,39 @@ typedef struct DsApi {
    Rend l'appareil. NULL accepté.
    */
   int32_t (*close_controls)(struct DsControls *c);
+  /*
+   Lit et change les réglages Betaflight d'un drone, sans session. `workdir` : celui de
+   `start`. Betaflight tourne le temps de chaque demande : fermer avant un vol.
+   */
+  int32_t (*open_tuner)(const struct DsCatalog *c,
+                        const char *drone,
+                        const char *betaflight,
+                        const char *workdir,
+                        struct DsTuner **out,
+                        char *error,
+                        uintptr_t error_len);
+  int32_t (*tuner_view)(const struct DsTuner *t, struct DsTunerView *out);
+  /*
+   Refusé en entier, ou appliqué en entier. La suite se lit dans `tuner_view`.
+   */
+  int32_t (*tuner_apply)(struct DsTuner *t, const struct DsTuning *wanted);
+  /*
+   `DS_TUNER_*`
+   */
+  int32_t (*tuner_do)(struct DsTuner *t, uint32_t action, uint32_t value);
+  /*
+   Annule la demande en cours. NULL accepté.
+   */
+  int32_t (*close_tuner)(struct DsTuner *t);
+  /*
+   Met dans `out` un type de rates et son préréglage : 0 doux, 1 normal, 2 vif. Le reste de
+   `out` ne change pas.
+   */
+  int32_t (*tuning_preset)(uint32_t rates_type, uint32_t preset, struct DsTuning *out);
+  /*
+   Plus petites et plus grandes valeurs permises pour ce type de rates.
+   */
+  int32_t (*tuning_bounds)(uint32_t rates_type, struct DsTuning *low, struct DsTuning *high);
 } DsApi;
 
 #ifdef __cplusplus

@@ -10,7 +10,7 @@ use crate::{
     SitlProcess, mode,
 };
 use std::fmt;
-use std::ops::RangeInclusive;
+use std::path::PathBuf;
 
 const AXES: [&str; 3] = ["roll", "pitch", "yaw"];
 
@@ -107,7 +107,7 @@ pub struct TuningState {
 }
 
 impl ThrottleLimit {
-    const ALL: [Self; 3] = [Self::Off, Self::Scale, Self::Clip];
+    pub const ALL: [Self; 3] = [Self::Off, Self::Scale, Self::Clip];
 
     fn name(self) -> &'static str {
         match self {
@@ -129,31 +129,47 @@ impl AngleSwitch {
 }
 
 impl Tuning {
+    /// Plus petite et plus grande valeur de chaque nombre, pour ce type de rates.
+    pub fn bounds(kind: RatesType) -> [Self; 2] {
+        let make = |[rc_rate, srate, expo], limit, angle_limit, angle_p_gain, throttle_percent| {
+            let axis = AxisRates {
+                rc_rate,
+                srate,
+                expo,
+                limit,
+            };
+            Self {
+                rates: Rates {
+                    kind,
+                    axes: [axis; 3],
+                },
+                angle_limit,
+                angle_p_gain,
+                throttle_limit: ThrottleLimit::Off,
+                throttle_percent,
+                angle_switch: None,
+            }
+        };
+        [
+            make([1, 0, 0], 200, 10, 0, 25),
+            make(kind.limits(), 1998, 80, 200, 100),
+        ]
+    }
+
     /// Refuse ce que Betaflight raboterait ou n'accepterait pas.
     pub fn validate(&self) -> Result<(), TuningError> {
-        let check = |name: String, value, range: RangeInclusive<u16>| {
-            if range.contains(&value) {
-                return Ok(());
+        let [low, high] = Self::bounds(self.rates.kind);
+        let limits = low.numbers().into_iter().zip(high.numbers());
+        for ((name, value), ((_, min), (_, max))) in self.numbers().into_iter().zip(limits) {
+            if !(min..=max).contains(&value) {
+                return Err(TuningError::OutOfRange {
+                    name,
+                    value,
+                    min,
+                    max,
+                });
             }
-            let (min, max) = range.into_inner();
-            Err(TuningError::OutOfRange {
-                name,
-                value,
-                min,
-                max,
-            })
-        };
-        let [rc_rate, srate, expo] = self.rates.kind.limits();
-        for (axis, r) in AXES.iter().zip(self.rates.axes) {
-            check(format!("{axis}_rc_rate"), r.rc_rate, 1..=rc_rate)?;
-            check(format!("{axis}_srate"), r.srate, 0..=srate)?;
-            check(format!("{axis}_expo"), r.expo, 0..=expo)?;
-            check(format!("{axis}_rate_limit"), r.limit, 200..=1998)?;
         }
-        check("angle_limit".into(), self.angle_limit, 10..=80)?;
-        check("angle_p_gain".into(), self.angle_p_gain, 0..=200)?;
-        let percent = self.throttle_percent;
-        check("throttle_limit_percent".into(), percent, 25..=100)?;
         match self.angle_switch {
             Some(AngleSwitch { aux: 1, .. }) => Err(TuningError::AngleOnArm),
             Some(switch) if !switch.is_valid() => Err(TuningError::AngleSwitch),
@@ -161,9 +177,9 @@ impl Tuning {
         }
     }
 
-    /// Noms et valeurs pour Betaflight, le type de rates en premier.
-    fn settings(&self) -> Vec<(String, String)> {
-        let mut all = vec![("rates_type".into(), self.rates.kind.name().into())];
+    /// Nombres, sous leur nom dans Betaflight.
+    fn numbers(&self) -> Vec<(String, u16)> {
+        let mut all = vec![];
         for (axis, r) in AXES.iter().zip(self.rates.axes) {
             for (what, value) in [
                 ("rc_rate", r.rc_rate),
@@ -171,18 +187,30 @@ impl Tuning {
                 ("expo", r.expo),
                 ("rate_limit", r.limit),
             ] {
-                all.push((format!("{axis}_{what}"), value.to_string()));
+                all.push((format!("{axis}_{what}"), value));
             }
         }
-        let limit = self.throttle_limit.name().into();
-        all.push(("throttle_limit_type".into(), limit));
         for (name, value) in [
             ("throttle_limit_percent", self.throttle_percent),
             ("angle_limit", self.angle_limit),
             ("angle_p_gain", self.angle_p_gain),
         ] {
-            all.push((name.into(), value.to_string()));
+            all.push((name.into(), value));
         }
+        all
+    }
+
+    /// Noms et valeurs pour Betaflight, le type de rates en premier.
+    fn settings(&self) -> Vec<(String, String)> {
+        let numbers = self.numbers().into_iter();
+        let mut all = vec![
+            ("rates_type".into(), self.rates.kind.name().into()),
+            (
+                "throttle_limit_type".into(),
+                self.throttle_limit.name().into(),
+            ),
+        ];
+        all.extend(numbers.map(|(name, value)| (name, value.to_string())));
         all
     }
 }
@@ -219,8 +247,40 @@ impl TuningState {
         }
         store.record()?;
         let (copy, bytes) = configure(&paths, Some(&before), &lines, cancelled)?;
+        let (state, text) = Self::prove(paths, copy, &bytes, required, Some(wanted), cancelled)?;
+        store.replace(&before, &bytes)?;
+        // Les réglages sont en place ; sans ce résumé, le prochain lancement garde la version.
+        let _ = store.record_as(VersionReason::Tuning, Some(&text));
+        Ok(state)
+    }
 
-        // Betaflight ne garde pas toujours ce qu'il a accepté : seule la relance le dit.
+    /// Revient aux réglages d'origine du drone, même depuis un fichier abîmé. Celui d'avant est
+    /// gardé. En cas d'erreur, rien n'a changé.
+    pub fn reset(
+        paths: &SitlPaths,
+        required: &Required,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, LinkError> {
+        let (paths, _lock) = prepare(paths)?;
+        let store = EepromStore::new(&paths.workdir);
+        let (copy, bytes) = configure(&paths, None, &paths.settings, cancelled)?;
+        let (state, text) = Self::prove(paths, copy, &bytes, required, None, cancelled)?;
+        store.keep_current()?;
+        store.write(&bytes)?;
+        let _ = store.record_as(VersionReason::Reset, Some(&text));
+        Ok(state)
+    }
+
+    /// Relance Betaflight sur la copie et relit tout : il ne garde pas toujours ce qu'il a
+    /// accepté. Rend aussi le texte `diff all`.
+    fn prove(
+        paths: SitlPaths,
+        copy: PathBuf,
+        bytes: &[u8],
+        required: &Required,
+        wanted: Option<&Tuning>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(Self, String), LinkError> {
         let copy = SitlPaths {
             workdir: copy,
             ..paths
@@ -228,16 +288,16 @@ impl TuningState {
         let process = SitlProcess::launch(&copy, cancelled)?;
         let mut msp = MspClient::connect(GAME_PORT, MSP_LIMIT)?;
         let state = Self::observe(process.eeprom(), &mut msp)?;
-        let found = state.tuning.settings();
-        let lost = wanted.settings().into_iter().zip(found);
-        if let Some(((name, expected), (_, found))) = lost.into_iter().find(|(w, f)| w != f) {
+        let wanted = wanted.unwrap_or(&state.tuning);
+        let mut lost = wanted.settings().into_iter().zip(state.tuning.settings());
+        if let Some(((name, expected), (_, found))) = lost.find(|(w, f)| w != f) {
             return Err(LinkError::SettingNotKept {
                 name,
                 expected,
                 found,
             });
         }
-        if state.tuning != *wanted || state.eeprom != fingerprint(&bytes) {
+        if state.tuning != *wanted || state.eeprom != fingerprint(bytes) {
             return Err(LinkError::SettingsChanged);
         }
         let problems = required.problems(&mut msp)?;
@@ -245,12 +305,7 @@ impl TuningState {
             return Err(LinkError::Required(problems));
         }
         let text = msp.cli("diff all")?;
-        drop(process);
-
-        store.replace(&before, &bytes)?;
-        // Les réglages sont en place ; sans ce résumé, le prochain lancement garde la version.
-        let _ = store.record_as(VersionReason::Tuning, Some(&text));
-        Ok(state)
+        Ok((state, text))
     }
 
     fn observe(store: &EepromStore, msp: &mut MspClient) -> Result<Self, LinkError> {

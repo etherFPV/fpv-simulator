@@ -294,6 +294,36 @@ fn a_file_changed_during_the_check_is_not_overwritten() {
     assert!(eeprom(&paths) == foreign);
 }
 
+/// « Réglages d'origine » marche toujours, même quand Betaflight refuserait le fichier en place.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn original_settings_come_back_even_from_a_damaged_file() {
+    let paths = paths("origine");
+    let first = TuningState::read(&paths, &never).unwrap();
+    let mut wanted = first.tuning.clone();
+    wanted.angle_limit = 45;
+    first.apply(&paths, &REQUIRED, &wanted, &never).unwrap();
+    let changed = eeprom(&paths);
+
+    let e = TuningState::reset(&paths, &REQUIRED, &|| true).unwrap_err();
+    assert!(matches!(e, LinkError::Cancelled), "{e}");
+    assert!(eeprom(&paths) == changed, "annulé : rien n'a changé");
+
+    let back = TuningState::reset(&paths, &REQUIRED, &never).unwrap();
+    assert_eq!(back.tuning, first.tuning);
+    let versions = EepromStore::new(&paths.workdir).versions().unwrap();
+    assert_eq!(versions[0].note.unwrap().1, VersionReason::Reset);
+    assert!(fs::read(&versions[1].path).unwrap() == changed);
+
+    let file = paths.workdir.join("eeprom.bin");
+    fs::write(&file, "abîmé").unwrap();
+    assert!(TuningState::read(&paths, &never).is_err());
+    let back = TuningState::reset(&paths, &REQUIRED, &never).unwrap();
+    assert_eq!(back.tuning, first.tuning);
+    let aside = fs::read(paths.workdir.join("eeprom-abimee.bin")).unwrap();
+    assert!(aside == "abîmé".as_bytes());
+}
+
 /// Réparés, les réglages le restent même si leur version ne peut pas être gardée.
 #[test]
 #[ignore = "vrai Betaflight"]

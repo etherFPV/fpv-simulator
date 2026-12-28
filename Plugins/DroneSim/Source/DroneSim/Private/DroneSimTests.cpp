@@ -131,6 +131,64 @@ bool FDroneSimCameraTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimOsdChoiceTest, "DroneSim.OsdChoix",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Chaque élément se masque seul ; ce qui est imposé reste, même tout masqué. */
+bool FDroneSimOsdChoiceTest::RunTest(const FString&)
+{
+	using enum EDroneOsdItem;
+	const EDroneOsdItem All[] = { Imposed, Battery, Current, Speed, Clock, Laps, Gate };
+	auto Hidden = [&](TFunctionRef<void(FDroneOsdOptions&)> Change)
+	{
+		FDroneOsdOptions Options;
+		Change(Options);
+		TArray<EDroneOsdItem> Out;
+		for (const EDroneOsdItem Item : All)
+		{
+			if (!DroneSim::OsdShows(Item, Options))
+			{
+				Out.Add(Item);
+			}
+		}
+		return Out;
+	};
+	TestTrue(TEXT("par défaut, tout"), Hidden([](FDroneOsdOptions&) {}).IsEmpty());
+	TestTrue(TEXT("tout masqué : l'imposé reste"), Hidden([](FDroneOsdOptions& O) { O.bShown = false; }) == TArray<EDroneOsdItem>{ Battery, Current, Speed, Clock, Laps, Gate });
+	TestTrue(TEXT("courant seul"), Hidden([](FDroneOsdOptions& O) { O.bCurrent = false; }) == TArray<EDroneOsdItem>{ Current });
+	TestTrue(TEXT("vitesse seule"), Hidden([](FDroneOsdOptions& O) { O.Speed = 0; }) == TArray<EDroneOsdItem>{ Speed });
+	TestTrue(TEXT("tours seuls"), Hidden([](FDroneOsdOptions& O) { O.bLaps = false; }) == TArray<EDroneOsdItem>{ Laps });
+	TestTrue(TEXT("portique seul"), Hidden([](FDroneOsdOptions& O) { O.bGate = false; }) == TArray<EDroneOsdItem>{ Gate });
+	TSet<FColor> Seen;
+	for (const FColor& Color : { FColor::Green, FColor::Orange, FColor::Red, FColor::Yellow, FColor::White, FColor::Cyan })
+	{
+		TestEqual(TEXT("couleurs normales gardées"), DroneSim::OsdColor(Color, false), Color);
+		Seen.Add(DroneSim::OsdColor(Color, true));
+	}
+	TestEqual(TEXT("couleurs distinctes, toutes différentes"), Seen.Num(), 6);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimOsdAlertTest, "DroneSim.OsdAlerte",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Plusieurs alertes ensemble : la plus grave seule. */
+bool FDroneSimOsdAlertTest::RunTest(const FString&)
+{
+	auto Is = [&](const TCHAR* What, bool bFrozen, uint32 Battery, uint32 Place, EDroneAlert Wanted)
+	{
+		TestEqual(What, (int32)DroneSim::WorstAlert(bFrozen, Battery, Place), (int32)Wanted);
+	};
+	Is(TEXT("rien"), false, 0, DS_PLACE_INSIDE, EDroneAlert::None);
+	Is(TEXT("les trois"), true, 3, DS_PLACE_OUTSIDE, EDroneAlert::Frozen);
+	Is(TEXT("batterie vide avant la carte"), false, 3, DS_PLACE_OUTSIDE, EDroneAlert::Empty);
+	Is(TEXT("hors de la carte avant de se poser"), false, 2, DS_PLACE_OUTSIDE, EDroneAlert::Outside);
+	Is(TEXT("batterie faible avant le bord"), false, 1, DS_PLACE_NEAR_EDGE, EDroneAlert::Low);
+	Is(TEXT("bord seul"), false, 0, DS_PLACE_NEAR_EDGE, EDroneAlert::Edge);
+	Is(TEXT("valeur inconnue : la plus grave"), false, 9, DS_PLACE_INSIDE, EDroneAlert::Empty);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimContentsTest, "DroneSim.Contenus",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

@@ -46,14 +46,17 @@ pub enum VersionReason {
     Tuning,
     Repair,
     Restore,
+    /// Réglages d'origine du drone.
+    Reset,
 }
 
 impl VersionReason {
-    const NAMES: [(Self, &str); 4] = [
+    const NAMES: [(Self, &str); 5] = [
         (Self::Seen, "vu"),
         (Self::Tuning, "reglage"),
         (Self::Repair, "reparation"),
         (Self::Restore, "reprise"),
+        (Self::Reset, "origine"),
     ];
 }
 
@@ -244,18 +247,22 @@ impl EepromStore {
         if version.fingerprint() != Some(&fingerprint(&bytes)) {
             return Err(self.defect(EepromDefect::Corrupt));
         }
-        match self.record() {
-            Err(LinkError::Eeprom { .. }) => {
-                write_atomic(
-                    &self.workdir.join("eeprom-abimee.bin"),
-                    &read(&self.file())?,
-                )?;
-            }
-            Err(e) if self.file().exists() => return Err(e),
-            _ => {}
-        }
+        self.keep_current()?;
         write_atomic(&self.file(), &bytes)?;
         Ok(self.record_as(VersionReason::Restore, None).err())
+    }
+
+    /// Avant un remplacement : garde le fichier actuel parmi les versions, ou à part s'il est
+    /// abîmé. Une erreur : ne rien remplacer.
+    pub(crate) fn keep_current(&self) -> Result<(), LinkError> {
+        match self.record() {
+            Err(LinkError::Eeprom { .. }) => {
+                let aside = self.workdir.join("eeprom-abimee.bin");
+                write_atomic(&aside, &read(&self.file())?)
+            }
+            Err(e) if self.file().exists() => Err(e),
+            _ => Ok(()),
+        }
     }
 
     pub(crate) fn write(&self, bytes: &[u8]) -> Result<(), LinkError> {

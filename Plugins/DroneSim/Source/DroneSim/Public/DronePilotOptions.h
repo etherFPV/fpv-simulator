@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DroneOsdRules.h"
 
 /** Réglages du pilote que le vol prend à son départ. Par défaut, rien ne change. */
 struct FDronePilotOptions
@@ -12,4 +13,5 @@ struct FDronePilotOptions
 	float MotorVolume = 1, WindVolume = 1;
 	/** Champ de la caméra et son angle vers le haut, en degrés ; vides : ceux de la fiche du drone. */
 	TOptional<double> FieldOfView, CameraTilt;
+	FDroneOsdOptions Osd;
 };

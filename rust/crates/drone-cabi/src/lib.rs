@@ -13,6 +13,7 @@ mod map;
 mod package;
 mod records;
 mod session;
+mod tuning;
 mod types;
 
 pub use catalog::DsCatalog;
@@ -24,6 +25,7 @@ use std::ffi::{CStr, OsStr, c_char};
 use std::os::unix::ffi::OsStrExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+pub use tuning::DsTuner;
 pub use types::*;
 
 // `destroy` depuis un autre thread.
@@ -244,6 +246,31 @@ pub struct DsApi {
     pub controls_do: unsafe extern "C" fn(c: *mut DsControls, action: u32, value: u32) -> i32,
     /// Rend l'appareil. NULL accepté.
     pub close_controls: unsafe extern "C" fn(c: *mut DsControls) -> i32,
+    /// Lit et change les réglages Betaflight d'un drone, sans session. `workdir` : celui de
+    /// `start`. Betaflight tourne le temps de chaque demande : fermer avant un vol.
+    pub open_tuner: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        drone: *const c_char,
+        betaflight: *const c_char,
+        workdir: *const c_char,
+        out: *mut *mut DsTuner,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    pub tuner_view: unsafe extern "C" fn(t: *const DsTuner, out: *mut DsTunerView) -> i32,
+    /// Refusé en entier, ou appliqué en entier. La suite se lit dans `tuner_view`.
+    pub tuner_apply: unsafe extern "C" fn(t: *mut DsTuner, wanted: *const DsTuning) -> i32,
+    /// `DS_TUNER_*`
+    pub tuner_do: unsafe extern "C" fn(t: *mut DsTuner, action: u32, value: u32) -> i32,
+    /// Annule la demande en cours. NULL accepté.
+    pub close_tuner: unsafe extern "C" fn(t: *mut DsTuner) -> i32,
+    /// Met dans `out` un type de rates et son préréglage : 0 doux, 1 normal, 2 vif. Le reste de
+    /// `out` ne change pas.
+    pub tuning_preset:
+        unsafe extern "C" fn(rates_type: u32, preset: u32, out: *mut DsTuning) -> i32,
+    /// Plus petites et plus grandes valeurs permises pour ce type de rates.
+    pub tuning_bounds:
+        unsafe extern "C" fn(rates_type: u32, low: *mut DsTuning, high: *mut DsTuning) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -298,6 +325,13 @@ static API: DsApi = DsApi {
     controls_choose,
     controls_do,
     close_controls,
+    open_tuner,
+    tuner_view,
+    tuner_apply,
+    tuner_do,
+    close_tuner,
+    tuning_preset,
+    tuning_bounds,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -556,8 +590,8 @@ unsafe extern "C" fn open_controls(
 }
 
 /// # Safety
-/// `c` est nul, ou vient de `open_controls`.
-unsafe fn control(c: *const DsControls, f: impl FnOnce(&DsControls) -> Result<(), Failure>) -> i32 {
+/// `c` est nul, ou vient de `open_controls` ou de `open_tuner`.
+unsafe fn control<T>(c: *const T, f: impl FnOnce(&T) -> Result<(), Failure>) -> i32 {
     // SAFETY: contrat de la fonction.
     let Some(c) = (unsafe { c.as_ref() }) else {
         return DS_ERROR_ARGUMENT;
@@ -590,6 +624,83 @@ unsafe extern "C" fn close_controls(c: *mut DsControls) -> i32 {
         drop(unsafe { Box::from_raw(c) });
     }
     DS_OK
+}
+
+unsafe extern "C" fn open_tuner(
+    c: *const DsCatalog,
+    drone: *const c_char,
+    betaflight: *const c_char,
+    workdir: *const c_char,
+    out: *mut *mut DsTuner,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        open(out, error, error_len, || {
+            let (c, id) = wanted(c, drone)?;
+            DsTuner::open(c.drone(id)?, path(betaflight)?, profiles(workdir)?)
+        })
+    }
+}
+
+unsafe extern "C" fn tuner_view(t: *const DsTuner, out: *mut DsTunerView) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(t, |t| put(out, t.view())) }
+}
+
+unsafe extern "C" fn tuner_apply(t: *mut DsTuner, wanted: *const DsTuning) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        control(t, |t| {
+            t.apply(
+                wanted
+                    .as_ref()
+                    .ok_or(Failure::Argument("Réglages manquants"))?,
+            )
+        })
+    }
+}
+
+unsafe extern "C" fn tuner_do(t: *mut DsTuner, action: u32, value: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(t, |t| t.act(action, value)) }
+}
+
+unsafe extern "C" fn close_tuner(t: *mut DsTuner) -> i32 {
+    if !t.is_null() {
+        // SAFETY: vient de `open_tuner`, et l'appelant ne s'en sert plus.
+        drop(unsafe { Box::from_raw(t) });
+    }
+    DS_OK
+}
+
+unsafe extern "C" fn tuning_preset(rates_type: u32, preset: u32, out: *mut DsTuning) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        // Copié d'abord : aucune référence ne vit pendant l'écriture.
+        let made = out
+            .as_ref()
+            .copied()
+            .ok_or(Failure::Argument("Réglages manquants"));
+        let made = made.and_then(|now| tuning::preset(rates_type, preset, now));
+        made.and_then(|made| put(out, made))
+            .map_or_else(|f| f.explain().0, |()| DS_OK)
+    }
+}
+
+unsafe extern "C" fn tuning_bounds(
+    rates_type: u32,
+    low: *mut DsTuning,
+    high: *mut DsTuning,
+) -> i32 {
+    let bounds = match tuning::bounds(rates_type) {
+        Ok(bounds) => bounds,
+        Err(failure) => return failure.explain().0,
+    };
+    // SAFETY: contrat de l'API.
+    let done = unsafe { put(low, bounds[0]).and_then(|()| put(high, bounds[1])) };
+    done.map_or_else(|f| f.explain().0, |()| DS_OK)
 }
 
 unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {

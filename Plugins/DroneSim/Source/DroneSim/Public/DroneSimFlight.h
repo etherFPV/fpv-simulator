@@ -4,6 +4,7 @@
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
 #include "DronePilotOptions.h"
+#include "DroneSimTuner.h"
 
 class UGameInstance;
 
@@ -86,6 +87,9 @@ public:
 	virtual bool HasBetaflight() const = 0;
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
+
+	/** Réglages Betaflight d'un drone, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
+	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) = 0;
 
 	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;

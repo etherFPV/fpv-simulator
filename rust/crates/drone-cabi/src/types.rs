@@ -678,8 +678,100 @@ pub struct DsCatalogView {
     pub reserved: u32,
 }
 
+/// Relit les réglages.
+pub const DS_TUNER_READ: u32 = 0;
+/// Réglages d'origine du drone. Marche aussi quand rien n'a pu être lu.
+pub const DS_TUNER_RESET: u32 = 1;
+/// `value` : numéro d'une version gardée.
+pub const DS_TUNER_RESTORE: u32 = 2;
+/// Remet les seuls réglages sans lesquels le drone ne vole pas juste.
+pub const DS_TUNER_REPAIR: u32 = 3;
+
+/// Dernière demande refusée : le fichier du pilote n'a pas changé.
+pub const DS_TUNING_OK: u32 = 0;
+/// `name` : `value`, au lieu de `min` à `max`.
+pub const DS_TUNING_OUT_OF_RANGE: u32 = 1;
+/// Le type de rates change, mais pas ses nombres.
+pub const DS_TUNING_OTHER_TYPE: u32 = 2;
+pub const DS_TUNING_ANGLE_SWITCH: u32 = 3;
+/// Interrupteur Angle sur la voie qui arme.
+pub const DS_TUNING_ANGLE_ON_ARM: u32 = 4;
+/// Plus de place dans Betaflight pour l'interrupteur Angle.
+pub const DS_TUNING_NO_FREE_RANGE: u32 = 5;
+/// Fichier de réglages abîmé, ou d'une autre version de Betaflight.
+pub const DS_TUNING_DAMAGED: u32 = 6;
+/// Réglage requis à réparer : `DS_TUNER_REPAIR`.
+pub const DS_TUNING_REQUIRED: u32 = 7;
+/// L'armement n'est pas sur AUX1 en position haute : `DS_TUNER_RESET`.
+pub const DS_TUNING_ARM: u32 = 8;
+/// Réglages changés hors du jeu entre-temps, ou version disparue ; ils viennent d'être relus.
+pub const DS_TUNING_CHANGED: u32 = 9;
+/// Un autre jeu ou Betaflight est ouvert.
+pub const DS_TUNING_IN_USE: u32 = 10;
+/// Betaflight n'a pas gardé `name`.
+pub const DS_TUNING_NOT_KEPT: u32 = 11;
+/// Betaflight ne démarre pas, ne répond pas ou refuse la configuration.
+pub const DS_TUNING_BETAFLIGHT: u32 = 12;
+/// Fichier ou dossier illisible.
+pub const DS_TUNING_FILES: u32 = 13;
+
+/// Réglages du pilote, dans les unités de Betaflight.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DsTuning {
+    /// 0 Betaflight, 1 Raceflight, 2 Kiss, 3 Actual, 4 Quick.
+    pub rates_type: u32,
+    /// Roulis, tangage, lacet : RC rate, super rate, expo, vitesse maximale en °/s.
+    pub axes: [[u32; 4]; 3],
+    /// Inclinaison maximale en mode Angle, °.
+    pub angle_limit: u32,
+    pub angle_gain: u32,
+    /// 0 aucune limite de gaz, 1 course réduite, 2 coupée au-dessus.
+    pub throttle_type: u32,
+    pub throttle_percent: u32,
+    /// 2 pour AUX2 ; 0 : jamais en mode Angle.
+    pub angle_aux: u32,
+    pub angle_min_us: u32,
+    pub angle_max_us: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DsTuningVersion {
+    /// Date Unix en secondes, 0 si elle n'est pas connue.
+    pub unix_s: u64,
+    pub number: u32,
+    /// 0 inconnue, 1 changée hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine.
+    pub reason: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsTunerView {
+    /// Les plus récentes d'abord.
+    pub versions: [DsTuningVersion; 8],
+    pub version_count: u32,
+    /// Une demande est en cours : la suivante est refusée.
+    pub busy: u32,
+    pub has_tuning: u32,
+    pub tuning: DsTuning,
+    /// `DS_TUNING_*`, jamais de phrase : elle pourrait porter un chemin de la machine.
+    pub problem: u32,
+    pub value: u32,
+    pub min: u32,
+    pub max: u32,
+    /// Changements réussis depuis l'ouverture.
+    pub done: u32,
+    /// Nom d'un réglage dans Betaflight, ou vide.
+    pub name: [u8; 32],
+}
+
 const _: () = {
     use std::mem::offset_of;
+    assert!(size_of::<DsTuning>() == 80);
+    assert!(size_of::<DsTuningVersion>() == 16);
+    assert!(size_of::<DsTunerView>() == 272);
+    assert!(offset_of!(DsTuning, angle_limit) == 52);
     assert!(size_of::<DsContent>() == 56);
     assert!(size_of::<DsCatalogView>() == 16);
     assert!(size_of::<DsPackageView>() == 200);
