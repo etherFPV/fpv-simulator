@@ -22,6 +22,8 @@ pub struct Raw {
     /// Commandes de 0 à 1, dans l'ordre Betaflight.
     pub command: (Vec<f64>, Vec<[f64; 4]>),
     pub voltage: (Vec<f64>, Vec<f64>),
+    /// Début du vol sur l'horloge des fichiers, en secondes.
+    pub zero_s: f64,
 }
 
 /// Six grandeurs : force spécifique puis accélération angulaire, dans le corps.
@@ -89,7 +91,23 @@ fn columns(path: &Path, wanted: &[&str]) -> Result<Vec<Vec<f64>>, String> {
     Ok(out)
 }
 
+/// Voies reçues ou envoyées, de 1000 à 2000 : roulis, tangage, gaz, lacet. Temps des fichiers, s.
+pub fn read_sticks(folder: &Path, name: &str) -> Result<(Vec<f64>, Vec<[f64; 4]>), String> {
+    let wanted = ["timestamp", "roll", "pitch", "thrust", "yaw"];
+    let c = columns(&folder.join(format!("channels_flight-{name}.csv")), &wanted)?;
+    let rows = (0..c[0].len()).map(|k| std::array::from_fn(|i| c[1 + i][k]));
+    Ok((c[0].iter().map(|t| t * 1e-6).collect(), rows.collect()))
+}
+
 impl Raw {
+    /// Gyro seul, temps des fichiers en secondes : un vol fabriqué n'a pas de capture.
+    pub fn read_gyro(folder: &Path, name: &str) -> Result<(Vec<f64>, Vec<DVec3>), String> {
+        let wanted = ["timestamp", "gyro_x", "gyro_y", "gyro_z"];
+        let c = columns(&folder.join(format!("imu_flight-{name}.csv")), &wanted)?;
+        let rows = (0..c[0].len()).map(|k| dvec3(c[1][k], c[2][k], c[3][k]));
+        Ok((c[0].iter().map(|t| t * 1e-6).collect(), rows.collect()))
+    }
+
     /// Lit les quatre CSV d'un vol du jeu TII Racing, par exemple `03a-ellipse`.
     pub fn read_tii(folder: &Path, name: &str) -> Result<Self, String> {
         let open = |kind: &str, wanted: &[&str]| {
@@ -125,6 +143,7 @@ impl Raw {
             gyro: (time(&gyro[0]), rates.collect()),
             command: (time(&command[0]), commands.collect()),
             voltage: (time(&voltage[0]), voltage[1].clone()),
+            zero_s: zero * 1e-6,
         })
     }
 }
@@ -256,6 +275,11 @@ impl Flight {
         };
         flight.reversed = (0..n).filter(|k| flight.used[*k]).map(turning).sum::<f64>() < 0.0;
         flight
+    }
+
+    /// Instant 0 des signaux sur l'horloge du contrôleur de vol, compté depuis [`Raw::zero_s`].
+    pub fn start_s(&self) -> f64 {
+        self.start
     }
 
     /// Commandes remises à l'heure de la capture ; `delay` : retard supplémentaire des moteurs.

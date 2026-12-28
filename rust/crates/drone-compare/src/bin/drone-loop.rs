@@ -1,0 +1,203 @@
+//! `drone-loop <étape> <dossier des CSV> <vol> <sortie.csv> [options]` : Betaflight 4.3.1 et un vol réel.
+use drone_compare::flight::{DT, Flight, Raw, is_control, read_sticks};
+use drone_compare::replay::{Setup, fly};
+use drone_compare::signal::resample;
+use drone_compare::sitl::{Sitl, Sticks};
+use drone_params::DroneParams;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+const USAGE: &str = "Usage : drone-loop <étape> <dossier des CSV> <vol> <sortie> [options]
+  ouverte     Betaflight reçoit gyro et voies du vol ; sortie : ses commandes
+  fabriquer   voies du vol, rotation du modèle ; sortie : dossier d'un vol au format TII
+  suivre      Betaflight tient la rotation mesurée ; sortie : commandes réelles et du modèle
+  --elf fichier       Betaflight SITL 4.3.1
+  --reglages dossier  contient eeprom.bin
+  --ralenti x         temps réel pour un temps simulé (2)
+  --fiche fichier     drone, pour fabriquer et suivre
+  --set nom=valeur    change un réglage du modèle (répétable)";
+
+/// Rotation à fond de manche avec `rc_rate = 220` et `srate = 0`, réglages de l'étape « suivre ».
+const FULL_STICK_DEG_S: f64 = 200.0 * (2.2 + 14.54 * 0.2);
+
+/// Voies nouvelles à chaque instant, dans l'ordre où elles arrivent.
+struct Feed {
+    times: Vec<f64>,
+    rows: Vec<Sticks>,
+    next: usize,
+}
+
+impl Feed {
+    fn at(&mut self, t: f64) -> Option<Sticks> {
+        let from = self.next;
+        while self.times.get(self.next).is_some_and(|x| *x <= t) {
+            self.next += 1;
+        }
+        (self.next > from).then(|| self.rows[self.next - 1])
+    }
+}
+
+fn save(path: &Path, text: &str) -> Result<(), String> {
+    std::fs::write(path, text).map_err(|e| format!("{} : {e}", path.display()))
+}
+
+fn open(folder: &Path, name: &str, sitl: &mut Sitl) -> Result<String, String> {
+    let (t, w) = Raw::read_gyro(folder, name)?;
+    let (times, rows) = read_sticks(folder, name)?;
+    let mut feed = Feed {
+        times,
+        rows,
+        next: 0,
+    };
+    let n = ((t[t.len() - 1] - t[0]) / DT) as usize;
+    let rate: [Vec<f64>; 3] = std::array::from_fn(|i| {
+        let x: Vec<f64> = w.iter().map(|w| w[i]).collect();
+        resample(&t, &x, t[0], DT, n)
+    });
+    let mut out = String::from("timestamp,u0,u1,u2,u3\n");
+    for k in 0..n {
+        let now = t[0] + k as f64 * DT;
+        let u = sitl.step([rate[0][k], rate[1][k], rate[2][k]].into(), feed.at(now))?;
+        let _ = writeln!(
+            out,
+            "{:.0},{:.3},{:.3},{:.3},{:.3}",
+            now * 1e6,
+            u[0],
+            u[1],
+            u[2],
+            u[3]
+        );
+    }
+    Ok(out)
+}
+
+/// Écrit gyro, commandes et voies d'un vol dont on connaît donc le contrôleur.
+fn fabricate(
+    folder: &Path,
+    f: &Flight,
+    zero_s: f64,
+    setup: &Setup,
+    sitl: &mut Sitl,
+    to: &Path,
+) -> Result<(), String> {
+    let (times, rows) = read_sticks(folder, &f.name)?;
+    let start = zero_s + f.start_s();
+    let mut feed = Feed {
+        times,
+        rows,
+        next: 0,
+    };
+    let mut sticks = String::from("timestamp,roll,pitch,thrust,yaw\n");
+    let flown = fly(f, setup, |k, w| {
+        let now = start + k as f64 * DT;
+        let new = feed.at(now);
+        if let Some(s) = new {
+            let _ = writeln!(
+                sticks,
+                "{:.0},{},{},{},{}",
+                now * 1e6,
+                s[0],
+                s[1],
+                s[2],
+                s[3]
+            );
+        }
+        sitl.step(w, new)
+    })?;
+    let mut gyro = String::from("timestamp,gyro_x,gyro_y,gyro_z\n");
+    let mut motors = String::from("timestamp,thrust[0],thrust[1],thrust[2],thrust[3]\n");
+    for (k, (w, u)) in flown.rate.iter().zip(&flown.command).enumerate() {
+        let stamp = (start + k as f64 * DT) * 1e6;
+        // Mêmes cadences que les vrais journaux.
+        if k % 2 == 0 {
+            let _ = writeln!(gyro, "{stamp:.0},{:.6},{:.6},{:.6}", w.x, w.y, w.z);
+        }
+        if k % 10 == 0 {
+            let _ = writeln!(motors, "{stamp:.0},{},{},{},{}", u[0], u[1], u[2], u[3]);
+        }
+    }
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    let file = |kind: &str| to.join(format!("{kind}_flight-{}.csv", f.name));
+    save(&file("channels"), &sticks)?;
+    save(&file("imu"), &gyro)?;
+    save(&file("motors_thrust"), &motors)
+}
+
+/// Betaflight reçoit la rotation mesurée comme ordre. La moyenne des quatre commandes est celle
+/// du vol : seules les différences sont jugées.
+fn track(f: &Flight, setup: &Setup, sitl: &mut Sitl) -> Result<String, String> {
+    let real = f.commands(0.0);
+    let mean = |u: &[f64; 4]| u.iter().sum::<f64>() / 4.0;
+    let flown = fly(f, setup, |k, w| {
+        let level = mean(&real[k]);
+        let ask = f.rate[k] * (500.0 / FULL_STICK_DEG_S.to_radians());
+        // Lacet : une voie qui monte tourne à droite.
+        let sticks = [ask.x, ask.y, 1000.0 * level - 500.0, -ask.z].map(|x| 1500.0 + x);
+        let u = sitl.step(w, k.is_multiple_of(4).then_some(sticks))?;
+        let shift = level - mean(&u);
+        Ok(u.map(|u| (u + shift).clamp(0.0, 1.0)))
+    })?;
+    let mut out = String::from("used,speed,p,q,r,mp,mq,mr,u0,u1,u2,u3,m0,m1,m2,m3\n");
+    for k in (0..f.used.len()).step_by(10) {
+        let row = [f64::from(u8::from(f.used[k])), f.velocity[k].length()]
+            .into_iter()
+            .chain(f.rate[k].to_array())
+            .chain(flown.rate[k].to_array())
+            .chain(real[k])
+            .chain(flown.command[k]);
+        let row: Vec<String> = row.map(|x| format!("{x:.5}")).collect();
+        let _ = writeln!(out, "{}", row.join(","));
+    }
+    Ok(out)
+}
+
+fn run() -> Result<(), String> {
+    let mut args = std::env::args().skip(1);
+    let mut next = || args.next().ok_or(USAGE);
+    let (stage, folder, name, to) = (next()?, next()?, next()?, next()?);
+    let (folder, to) = (PathBuf::from(folder), PathBuf::from(to));
+    if name.len() < 3 || !name.is_ascii() || is_control(&name) {
+        return Err(format!("{name} : vol de contrôle ou nom inconnu, refusé"));
+    }
+    let (mut elf, mut workdir, mut sheet) = (None, None, None);
+    let (mut slow, mut sets) = (2.0, Vec::new());
+    while let Some(a) = args.next() {
+        let value = args.next().ok_or(format!("{a} : valeur absente"))?;
+        match a.as_str() {
+            "--elf" => elf = Some(PathBuf::from(value)),
+            "--reglages" => workdir = Some(PathBuf::from(value)),
+            "--fiche" => sheet = Some(value),
+            "--ralenti" => slow = value.parse().map_err(|_| "--ralenti : nombre attendu")?,
+            "--set" => sets.push(value),
+            _ => return Err(format!("« {a} » inconnu\n{USAGE}")),
+        }
+    }
+    let (elf, workdir) = (elf.ok_or(USAGE)?, workdir.ok_or(USAGE)?);
+    let mut sitl = Sitl::launch(&elf, &workdir, slow)?;
+    if stage == "ouverte" {
+        save(&to, &open(&folder, &name, &mut sitl)?)?;
+    } else {
+        let text = std::fs::read_to_string(sheet.ok_or(USAGE)?).map_err(|e| e.to_string())?;
+        let mut setup = Setup::new(DroneParams::from_toml(&text).map_err(|e| e.to_string())?);
+        for s in sets {
+            let (key, x) = s.split_once('=').ok_or(USAGE)?;
+            setup.set(key, x.parse().map_err(|_| format!("{s} : nombre attendu"))?)?;
+        }
+        let raw = Raw::read_tii(&folder, &name)?;
+        let flight = Flight::new(&name, &raw);
+        match stage.as_str() {
+            "fabriquer" => fabricate(&folder, &flight, raw.zero_s, &setup, &mut sitl, &to)?,
+            "suivre" => save(&to, &track(&flight, &setup, &mut sitl)?)?,
+            _ => return Err(USAGE.into()),
+        }
+    }
+    println!("{name} {stage} : {} pas sans réponse", sitl.silent);
+    Ok(())
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}

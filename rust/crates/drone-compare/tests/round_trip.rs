@@ -169,3 +169,36 @@ fn the_error_without_gravity_is_judged_against_the_variation() {
     assert!((score.swing_percent() - 100.0).abs() < 1e-6);
     assert!(score.percent(0, 2) < 50.0);
 }
+
+/// Boucle fermée : un contrôleur qui tient la rotation du vol retrouve ses commandes, et une
+/// hélice centrée ailleurs se voit dans l'écart avant/arrière.
+#[test]
+fn a_closed_loop_finds_the_commands_of_the_flight() {
+    use drone_compare::replay::fly;
+    let f = Flight::new("01a-essai", &recorded(DVec3::ZERO, false));
+    let real = f.commands(0.0);
+    let lean = |u: &[f64; 4]| (u[1] + u[3] - u[0] - u[2]) / 2.0;
+    let gap = |setup: &Setup| {
+        let flown = fly(&f, setup, |k, w| {
+            // Commande du vol, plus un rappel vers la rotation mesurée.
+            let turn = (f.rate[k] - w) * dvec3(0.3, 0.3, 0.6);
+            Ok(std::array::from_fn(|i| {
+                let r = &setup.drone.rotors[i];
+                let (x, y) = (r.pos_m[0].signum(), r.pos_m[1].signum());
+                real[k][i] + turn.x * y - turn.y * x - turn.z * r.spin
+            }))
+        })
+        .unwrap();
+        let used: Vec<usize> = (0..f.used.len()).filter(|k| f.used[*k]).collect();
+        let mean =
+            |x: &dyn Fn(usize) -> f64| used.iter().map(|k| x(*k)).sum::<f64>() / used.len() as f64;
+        let off = mean(&|k| (flown.rate[k] - f.rate[k]).length());
+        (mean(&|k| lean(&flown.command[k]) - lean(&real[k])), off)
+    };
+    let (same, off) = gap(&Setup::new(drone()));
+    assert!(same.abs() < 2e-3 && off < 0.05, "{same} {off}");
+    let mut heavy_nose = Setup::new(drone());
+    heavy_nose.cg[0].x = 0.004;
+    let (more, off) = gap(&heavy_nose);
+    assert!(more > 0.005 && off < 0.2, "{more} {off}");
+}
