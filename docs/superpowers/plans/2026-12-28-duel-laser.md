@@ -102,23 +102,34 @@ Seuils écrits avant l'essai [supposé]. Manqués après deux reprises : arrête
 - [x] **Commande** (`hands.rs`, `aim.rs`) : séparer dans `Track` le choix de la force voulue et la mise en attitude ; ajouter le nez voulu. Les vols de course gardent leurs manches au bit près.
 **Trouvé en l'écrivant** : le pilote peut viser sans avancer, s'il se place sous la cible, de l'angle de sa caméra (1,76 m plus bas à 10 m, pour 10°). Un peu plus haut, il avance ; plus bas, il recule. La hauteur règle donc la distance pendant qu'il vise. Limite : il lui faut cette hauteur libre sous la cible, sinon il doit alterner comme prévu.
 
-- [ ] **Aller quelque part** : points libres tous les 3 m sur deux hauteurs, liaisons gardées si une boîte de 1,2 m y passe sans rien toucher (`World::visit`) ; plus court chemin. Calcul au lancement, jamais en vol.
-- [ ] **Décisions**, 10 fois par seconde : *approcher* une place avec vue à 8 à 15 m ; *viser* 1,5 s au plus ; *fuir* derrière un obstacle s'il est visé ; *réparer* au stand dès que deux hélices sont à 0,65 ou moins.
-- [ ] **Il ne triche pas** : cible connue seulement si la vue est libre, sinon dernière place vue ; mêmes cône, jauge et recharge que le joueur.
+**Écrit avant de revoler (28/12), pour un pilote qui se trompe comme une personne.** Trois causes le rendaient trop fort : il connaissait la vitesse exacte de la cible, annulait donc son retard, et tournait aussi vite qu'il corrige son équilibre. Maintenant :
+- il ne connaît que des places **vues** : dans l'image (120° de large) et sans rien devant ; la vitesse vient de deux places vues à 0,2 s d'écart ;
+- son regard rejoint la cible peu à peu, à une vitesse de rotation limitée ; il n'anticipe qu'une part du mouvement ;
+- l'erreur de visée reste lente, tirée de la graine. La stabilisation, elle, reste intacte.
 
-| Niveau [supposé] | Voit avec un retard de | Erreur de visée, lente | Allure d'approche |
-|---|---|---|---|
-| Débutant | 0,5 s | 4° | 3 m/s |
-| Moyen | 0,35 s | 2,5° | 5 m/s |
-| Bon | 0,25 s | 1° | 7 m/s |
+| Niveau [supposé] | Réaction | Rattrapage | Rotation au plus | Mouvement anticipé | Erreur lente | Allure |
+|---|---|---|---|---|---|---|
+| Débutant | 0,5 s | 1,5 /s | 45 °/s | 30 % | 4° | 3 m/s |
+| Moyen | 0,35 s | 2,5 /s | 90 °/s | 60 % | 2,5° | 5 m/s |
+| Bon | 0,25 s | 4 /s | 150 °/s | 80 % | 1° | 7 m/s |
 
-Le retard touche la cible, jamais la stabilisation.
+Source pour la réaction : 0,22 s en moyenne entre le regard et la commande, chez 21 pilotes expérimentés sur simulateur (Pfeiffer et Scaramuzza, 2021, arXiv 2103.04672) ; « bon » est juste au-dessus. Le rattrapage suit la forme du modèle de McRuer (gain, intégration, retard) ; ses valeurs, l'anticipation, la rotation, l'erreur et l'allure n'ont **aucune source** : supposées.
+
+| Essai du viseur, vrai Betaflight | Seuil |
+|---|---|
+| Moyen, P0 | inchangé : 18 sur 20 en ligne et en huit, 19 sur 20 immobile |
+| Débutant, ligne et huit | 4 touches par minute au plus, au milieu des vols |
+| Les trois niveaux, ligne et huit | débutant < moyen < bon, en touches par minute |
+
+- [ ] **Aller quelque part** : points libres tous les 2 m, reliés si une boule de 0,8 m y passe sans rien toucher ; plus court chemin, ralenti avant chaque virage. Points calculés au lancement.
+- [ ] **Décisions**, 10 fois par seconde : *approcher* une place dégagée avec vue, à 8 à 15 m ; *viser* tant que la place devant lui est libre ; *fuir* derrière un obstacle après une touche reçue (le joueur ne sait pas qu'il est visé, lui non plus). *Réparer* au stand : plus tard, avec l'arène.
+- [ ] **Il ne triche pas** : cible connue seulement si elle est vue, sinon dernière place vue ; mêmes cône, jauge et recharge que le joueur. Il connaît le décor, comme un joueur qui a déjà volé la carte.
 
 | Essai | Seuil |
 |---|---|
 | Même graine, mêmes mesures | mêmes manches ; autre graine, autres manches |
-| Cible cachée derrière un mur | le pilote vise la dernière place vue ; échoue s'il lit la vraie |
-| 10 minutes seul dans l'arène, 6 vols | un choc au plus par vol de 10 min |
+| Cible cachée derrière un mur, ou hors de l'image | le pilote vise la dernière place vue ; échoue s'il lit la vraie |
+| Duels sur le bando, les deux drones comptés | un choc au plus par 10 min de vol |
 
 ## Lot A : arène grise
 - [ ] Carte de vol libre ordinaire de 60 × 40 × 15 m : murs, filet plein, 8 à 12 obstacles, symétrique par demi-tour, départs à 50 m l'un de l'autre sans vue directe, deux stands.
@@ -131,6 +142,8 @@ Le retard touche la cible, jamais la stabilisation.
 | Drone lancé contre chaque côté et le filet | reste dedans |
 
 ## Lot S : duel entier, sans Unreal
+**En attendant l'arène**, les duels se jouent sur le bando. Mêmes seuils ; un résultat y est une indication, l'essai qui compte se fera dans l'arène.
+
 - [ ] Sur les messages du lot S de la course : poses et état des deux côtés, puis « hélice », « réapparition », « pause », « fin ». Bornés, avec version. Une file pleine perd des poses, jamais une touche.
 - [ ] `drone-headless duel ARENE --niveau A --contre B --graine N` : deux pilotes, un arbitre.
 - [ ] `scripts/duels.sh`, commande à part : 3 duels ensemble au plus, environ 25 min par série de 20.
@@ -141,6 +154,8 @@ Le retard touche la cible, jamais la stabilisation.
 | Bon contre débutant, 20 duels | 15 victoires au moins |
 | Places échangées | mêmes seuils |
 | Touche vue par l'arbitre, puis subie par l'autre programme | 20 ms au plus |
+
+**Refus propre** : sans temps réel d'un côté ou de l'autre, sans réseau isolé, ou si Betaflight du joueur répond à moins de 9 pas sur 10 au décollage [supposé], le duel ne commence pas : « Duel indisponible : », puis la raison.
 
 **Adversaire planté**, essai obligatoire avec le vrai Betaflight : tué en stationnaire, à 250 ms de jauge, pendant sa réapparition ; puis figé sans mourir.
 - le joueur garde 0,99 réponse par paquet au moins, sa vitesse et sa place ;
