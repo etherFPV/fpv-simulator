@@ -10,6 +10,7 @@
 #include "DroneSimSubsystem.h"
 #include "DroneSound.h"
 #include "DroneWeather.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
@@ -255,6 +256,53 @@ bool FDroneSimMapTest::RunTest(const FString&)
 	AActor* Wall = World->SpawnActor<AActor>();
 	Wall->Tags.Add(DroneSim::CollisionTag);
 	TestTrue(TEXT("mur ajouté"), DroneSim::FindAddedSolid(*World) == Wall);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimTreesTest, "DroneSim.Arbres",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Un arbre par tronc, à sa place, le même à chaque vol ; rien ne se touche, seule la forme cachée fait de l'ombre. */
+bool FDroneSimTreesTest::RunTest(const FString&)
+{
+	if (!FPackageName::DoesPackageExist(TEXT("/Game/Decor/SM_Arbre_Pin")))
+	{
+		AddInfo(TEXT("décors absents, essai sauté : lancer scripts/decors.sh"));
+		return true;
+	}
+	TArray<FTransform> Trunks;
+	for (int32 i = 0; i < 40; ++i)
+	{
+		Trunks.Add(FTransform(FQuat::Identity, FVector(300 * i, 170 * (i % 7), 700), FVector(1.1)));
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	TArray<FTransform> Seen[2], Shades[2];
+	for (int32 Flight = 0; Flight < 2; ++Flight)
+	{
+		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+		Map->AddTrees(Trunks);
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+		for (const UInstancedStaticMeshComponent* Part : Parts)
+		{
+			const bool bShade = Part->bHiddenInGame;
+			TestTrue(TEXT("sans choc"), Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+			TestTrue(TEXT("ombre de la forme cachée seulement"), Part->CastShadow == bShade && Part->bCastHiddenShadow == bShade);
+			for (int32 i = 0; i < Part->GetInstanceCount(); ++i)
+			{
+				Part->GetInstanceTransform(i, (bShade ? Shades : Seen)[Flight].AddDefaulted_GetRef(), true);
+			}
+		}
+	}
+	TestEqual(TEXT("une ombre par arbre"), Shades[0].Num(), Trunks.Num());
+	if (TestEqual(TEXT("un arbre par tronc"), Seen[0].Num(), Trunks.Num()) && TestEqual(TEXT("autant au second vol"), Seen[1].Num(), Trunks.Num()))
+	{
+		for (int32 i = 0; i < Trunks.Num(); ++i)
+		{
+			TestTrue(TEXT("même arbre à chaque vol"), Seen[0][i].Equals(Seen[1][i], 0.01));
+			TestTrue(TEXT("au sommet d'un tronc"), Trunks.ContainsByPredicate([&](const FTransform& Trunk) { return Trunk.GetLocation().Equals(Seen[0][i].GetLocation(), 0.1); }));
+		}
+	}
 	World->DestroyWorld(false);
 	return true;
 }

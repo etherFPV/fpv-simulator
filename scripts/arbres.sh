@@ -26,6 +26,9 @@ for e in ash oak aspen pine; do
   empreinte="$(sed -n 's/^oid sha256://p' "$ARBRES_SOURCES/ez-tree/$image")"
   prendre "$e" "https://media.githubusercontent.com/media/dgreenheck/ez-tree/$VERSION/$image" "$empreinte"
   magick "$ARBRES_SOURCES/$e" -strip "PNG32:$SORTIE/T_Feuilles_$e.png"
+  magick "$ARBRES_SOURCES/$e" -depth 8 "rgba:$ARBRES_SOURCES/$e.rgba"
 done
+python3 -B "$RACINE/scripts/lisiere.py" "$SORTIE" "$ARBRES_SOURCES"
+magick -size 4096x2048 -depth 8 "rgba:$ARBRES_SOURCES/lisiere.rgba" "PNG32:$SORTIE/T_Lisiere.png"
 # Même version, même graine : mêmes modèles. Les images ne sont pas comparées, leur écriture dépend d'imagemagick.
 (cd "$SORTIE" && sha256sum ./*.obj >empreintes && cmp empreintes "$RACINE/scripts/arbres.empreintes") || { rm -f "$SORTIE/empreintes"; echo "ÉCHEC : arbres différents de scripts/arbres.empreintes" >&2; exit 1; }

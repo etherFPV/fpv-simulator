@@ -360,6 +360,33 @@ def arbre(nom):
     unreal.log(f"DRONESIM_ARBRE {nom} {[forme.get_num_triangles(k) for k in range(3)]} ombre {simple.get_num_triangles(0)}")
 
 
+def lisiere():
+    """Arbres du lointain, autour des forêts : images de scripts/lisiere.py sur deux plans croisés."""
+    importer(f"{SOURCE}/arbres/T_Lisiere.png", DOSSIER)
+    image = unreal.load_asset(f"{DOSSIER}/T_Lisiere")
+    # Sans cela, un feuillage découpé maigrit à chaque niveau de détail de l'image.
+    image.set_editor_property("alpha_coverage_thresholds", unreal.Vector4(0, 0, 0, 0.4))
+    regler(image, "Couleur")
+    m = Matiere("M_Lisiere")
+    for cle, valeur in (("blend_mode", unreal.BlendMode.BLEND_MASKED), ("two_sided", True), ("opacity_mask_clip_value", 0.4),
+                        ("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE), ("tangent_space_normal", False), ("used_with_instanced_static_meshes", True)):
+        m.actif.set_editor_property(cle, valeur)
+    n = m.noeud
+    t = m.image("Arbres", image, "Couleur", n("TextureCoordinate"))
+    nuance = n("LinearInterpolate", n("Constant", r=0.7), n("Constant", r=1.1), n("PerInstanceRandom"))
+    # Éclairé comme un sol, des deux côtés : deux plans croisés de clarté différente se verraient.
+    haut = n("Multiply", n("Constant3Vector", constant=unreal.LinearColor(0, 0, 1, 1)), n("TwoSidedSign"))
+    # Moins cru, pour rejoindre les arbres de la carte, réglé à l'œil.
+    couleur = n("Multiply", n("Desaturation", (t, "RGB"), n("Constant", r=0.25)), nuance)
+    matiere = m.finir(BASE_COLOR=couleur, SUBSURFACE_COLOR=couleur, OPACITY_MASK=(t, "A"), ROUGHNESS=n("Constant", r=1), SPECULAR=n("Constant", r=0), NORMAL=haut)
+    for nom in ARBRES:
+        forme = forme_simple(f"{SOURCE}/arbres/Lisiere_{nom}.obj", f"{DOSSIER}/SM_Lisiere_{nom}")
+        if forme.get_num_triangles(0) != 4:
+            raise RuntimeError(f"lisière {nom} : {forme.get_num_triangles(0)} triangles")
+        forme.set_material(0, matiere)
+        actifs.save_loaded_asset(forme)
+
+
 # Ciels peints sur un grand dôme, sans soleil ni nuages calculés : `d` est la direction du regard, `h` sa
 # hauteur, `a` et `b` deux tailles de nuages. Le jeu coupe les nuages volumétriques.
 CIELS = {
@@ -481,6 +508,7 @@ for essence, *teintes in {a[0]: a for a in ARBRES.values()}.values():
     feuilles(essence, *teintes)
 for nom in ARBRES:
     arbre(nom)
+lisiere()
 plat = aplat(toutes)
 for nom, (peinture, dessous) in MANGA.items():
     mi = instance(nom, plat, f"{DOSSIER}/Manga")

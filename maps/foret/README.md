@@ -1,6 +1,8 @@
 # Boucle du club
 
-Course en sous-bois pour un 5 pouces, carte de 120 × 80 m : 5 portiques, deux slaloms légers, deux troncs couchés à survoler, 3 tours. Environ 430 arbres semés par le générateur autour du tracé, couloir libre de 2,2 m. **Sans feuillage** : des troncs nus et coupés net à 7 m, première étape de la forêt.
+Course en sous-bois pour un 5 pouces, carte de 120 × 80 m : 5 portiques, deux slaloms légers, deux troncs couchés à survoler, 3 tours. Environ 430 arbres semés par le générateur autour du tracé, couloir libre de 2,2 m. Le jeu pose un arbre au sommet de chaque tronc, à 7 m.
+
+**Feuillage non contrôlé** : ces arbres sont un décor du jeu, absent du paquet. Le contrôle ne sait donc pas s'ils cachent un portique, et le drone traverse le haut des troncs, les branches et les feuilles, tous au-dessus de 7 m. Portiques et points de contournement ont leur centre à 2,2 m du sol au plus.
 
 `drone-map check` avec `5inch-6s` (non calé), règles 1.2.0 : accepté, aucun problème. Tour estimé : 196 m, 14,0 s, 14 m/s au plus.
 

@@ -50,8 +50,12 @@ public:
 
 	/** Vrai si la carte a des arbres. */
 	bool IsForest() const { return bForest; }
+	/** Un arbre au sommet de chaque tronc debout : une image, que rien ne touche. */
+	void AddTrees(const TArray<FTransform>& Trunks);
 
 private:
+	/** Arbres en image, sans choc, entre ces deux distances de la forêt, en cm. */
+	void AddEdge(double Near, double Far);
 	void AddShape(const DsMesh& Mesh, uint32 Rank);
 	/** Forme d'un maillage. `Points` : ses coins, trois par triangle. `Normals` : une par sommet, ou vide pour des arêtes franches. */
 	class UStaticMesh* MakeAsset(const DsMesh& Mesh, TArray<FVector>& Points, const TArray<FVector>& Normals);
@@ -67,10 +71,10 @@ private:
 	FString Error;
 	/** Vrai tant qu'aucun sol n'a d'image. */
 	bool bPlainGround = true;
-	/** Un arbre au sommet de chaque tronc debout : une image, que rien ne touche. */
-	void AddTrees(const TArray<FTransform>& Trunks);
 	/** Des arbres : le sol est celui d'un sous-bois. */
 	bool bForest = false;
+	/** Place de chaque arbre debout. */
+	TArray<FVector2D> TrunkSpots;
 	FBox Scenery = FBox(ForceInit);
 	/** Un point 20 cm sous chaque lampe. */
 	TArray<FVector> LampPoints;
