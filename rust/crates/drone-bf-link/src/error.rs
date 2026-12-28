@@ -1,5 +1,5 @@
 //! Erreurs, expliquées en français à l'utilisateur.
-use crate::EepromDefect;
+use crate::{EepromDefect, SettingProblem, TuningError};
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -40,6 +40,21 @@ pub enum LinkError {
     /// Betaflight ne répond sur aucun port.
     NotResponding,
     Cancelled,
+    /// Réglages refusés avant tout envoi. Rien n'a changé.
+    Tuning(TuningError),
+    /// Le fichier de réglages n'est plus celui qui a été lu : le relire. Rien n'a changé.
+    SettingsChanged,
+    /// Un autre changement ou un lancement est en cours sur ce drone. Rien n'a changé.
+    SettingsBusy,
+    /// Betaflight a accepté un réglage puis en a gardé un autre. Rien n'a changé.
+    SettingNotKept {
+        name: String,
+        expected: String,
+        found: String,
+    },
+    /// Des réglages requis par la simulation manquent. Rien n'a changé.
+    Required(Vec<SettingProblem>),
+    Msp(MspError),
     Io {
         what: String,
         source: io::Error,
@@ -91,6 +106,28 @@ impl fmt::Display for LinkError {
             ),
             Self::NotResponding => write!(f, "Betaflight ne répond pas"),
             Self::Cancelled => write!(f, "Lancement de Betaflight annulé"),
+            Self::Tuning(e) => write!(f, "Réglage refusé : {e}"),
+            Self::SettingsChanged => write!(
+                f,
+                "Les réglages Betaflight ont changé entre-temps : les relire avant d'appliquer"
+            ),
+            Self::SettingsBusy => write!(
+                f,
+                "Les réglages de ce drone sont déjà en cours de changement ou de lancement : réessayer ensuite"
+            ),
+            Self::SettingNotKept {
+                name,
+                expected,
+                found,
+            } => write!(
+                f,
+                "Betaflight a gardé {name} = {found} au lieu de {expected}. Les réglages d'avant sont gardés."
+            ),
+            Self::Required(problems) => {
+                write!(f, "Un réglage empêche le vol")?;
+                problems.iter().try_for_each(|p| write!(f, " ; {p}"))
+            }
+            Self::Msp(e) => write!(f, "{e}"),
             Self::Io { what, source } => write!(f, "{what} : {source}"),
         }
     }
@@ -102,6 +139,18 @@ impl std::error::Error for LinkError {
             Self::PortBusy { source, .. } | Self::Io { source, .. } => Some(source),
             _ => None,
         }
+    }
+}
+
+impl From<MspError> for LinkError {
+    fn from(e: MspError) -> Self {
+        Self::Msp(e)
+    }
+}
+
+impl From<TuningError> for LinkError {
+    fn from(e: TuningError) -> Self {
+        Self::Tuning(e)
     }
 }
 

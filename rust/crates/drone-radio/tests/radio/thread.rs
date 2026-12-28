@@ -1,6 +1,6 @@
 use drone_radio::{
-    DeviceId, DeviceInfo, Owner, OwnerRefusal, RadioStatus, RadioThread, default_calibration,
-    list_devices,
+    DeviceId, DeviceInfo, Owner, OwnerRefusal, RadioStatus, RadioThread, ResumeBlock,
+    default_calibration, list_devices,
 };
 use evdev::uinput::VirtualDevice;
 use evdev::{
@@ -141,7 +141,12 @@ fn pause_and_resume(radio: &RadioThread, mut throttle: impl FnMut(bool)) {
     assert_eq!(refused.owner, Owner::Menu);
     assert!(armed(&refused), "les voies d'avant la pause sont tenues");
     throttle(true);
-    wait_for(radio, "gaz remis", |s| s.throttle_us == flying);
+    let ready = wait_for(radio, "gaz remis", |s| s.throttle_us == flying);
+    assert_eq!(
+        (refused.resume_block, ready.resume_block),
+        (Some(ResumeBlock::Throttle), None)
+    );
+    assert_eq!(ready.pilot.unwrap()[2], flying);
     radio.request_owner(Owner::Drone);
     let back = wait_for(radio, "reprise", |s| !s.owner_pending);
     assert_eq!((back.owner, back.held_throttle_us), (Owner::Drone, 0));

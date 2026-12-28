@@ -94,7 +94,8 @@ Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôl
 
 - **Pour un drone** : le verdict ne vaut que pour le drone nommé dans le rapport. Le jeu affiche « non contrôlée » tant qu'il ne compare pas ce drone à celui du joueur.
 - **Pour une carte** : le rapport porte l'empreinte de la carte ; celui d'une autre carte est refusé à la lecture. Cela évite une erreur, pas une fraude : sans signature, un faux rapport complet reste possible.
-- **Durée du tour** : c'est une estimation, non prouvée. Le vol d'essai automatique suit le tracé à 70 % de la vitesse estimée.
+- **Durée du tour** : c'est une estimation, non prouvée pour chaque carte. Le vol d'essai automatique sait suivre un tracé à 100 % de cette vitesse.
+- **Limite connue** : le contrôle suppose que le drone se retourne aussitôt. Quand la poussée doit s'inverser en un dixième de seconde, le vol s'écarte plus que la marge et peut toucher : voir `maps/freestyle/essais-tour/README.md`.
 
 ## Sécurité
 

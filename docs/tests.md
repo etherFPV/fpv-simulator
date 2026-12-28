@@ -21,7 +21,7 @@ Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'es
 
 ## Mesures de temps
 
-Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`) et la cadence avec Betaflight (60 s). Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.
+Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`), le contrôle des plus grandes cartes (`cout-cartes`) et la cadence avec Betaflight (60 s). Le temps processeur dépend lui aussi de la charge : cœurs et mémoire sont partagés. Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.
 
 Une machine déjà occupée est refusée en 2 s. Les contrôles de toutes les copies de travail partagent un verrou (`mesure.verrou`, dans le dossier git commun) : plusieurs peuvent compiler et essayer ensemble, une mesure passe seule. Cette attente ne compte pas dans le budget ; après 5 min, une mesure rend le code 3 et un autre contrôle échoue. Une compilation lancée à la main et Unreal n'ont pas ce verrou : la limite de 2 cœurs les voit.
 
