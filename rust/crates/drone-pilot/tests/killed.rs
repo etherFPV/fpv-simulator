@@ -6,6 +6,7 @@ use drone_pilot::hover::hover;
 use drone_pilot::message::Message;
 use drone_pilot::opponent::Opponent;
 use drone_pilot::pilot::{Order, Orders};
+use drone_pilot::rates::Rates;
 use drone_pilot::track::Track;
 use drone_runtime::{
     Device, EventKind, Level, Phase, Pose, Session, SessionConfig, SimConfig, Snapshot,
@@ -102,8 +103,16 @@ fn player(dir: PathBuf) -> (Session, Orders) {
     let text = |name| fs::read_to_string(drone.join(name)).unwrap();
     let params = DroneParams::from_toml(&text("physics.toml")).unwrap();
     let orders = Orders::default();
-    let throttle = hover(&params).unwrap().throttle;
-    let pilot = orders.pilot(throttle, Track::default(), Device::Other);
+    let env = Environment::default();
+    let rates = Rates::read(&text("betaflight.txt")).unwrap();
+    let throttle = hover(&params, &env).unwrap().throttle;
+    let pilot = orders.pilot(
+        throttle,
+        Track::default(),
+        rates,
+        env.gravity,
+        Device::Other,
+    );
     let config = SessionConfig {
         sim: SimConfig {
             params,

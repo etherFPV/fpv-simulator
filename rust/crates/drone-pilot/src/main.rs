@@ -237,7 +237,9 @@ fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
     let package = catalog.map(&map).map_err(lost)?;
     let (course, params) = (package.course, drone.params);
 
-    let steady = hover::hover(&params).ok_or(lost("drone trop lourd pour ses moteurs"))?;
+    let env = Environment::default();
+    let gravity = env.gravity;
+    let steady = hover::hover(&params, &env).ok_or(lost("drone trop lourd pour ses moteurs"))?;
     let radius_m = contact_points(&params)
         .map(|r| r.length())
         .fold(0.0, f64::max);
@@ -249,7 +251,7 @@ fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
     let mut points = path(&trace.approach, &trace.points, o.laps);
     let delay_s = o.level.spoil(&mut points, lap.along_m, room_m, o.seed);
     let rates = Rates::read(&drone.settings).map_err(lost)?;
-    let track = Track::new(&points, o.level.pace, hover::table(&params), rates);
+    let track = Track::new(&points, o.level.pace, hover::table(&params), rates.clone());
 
     let ground = DVec3::from(course.start.position_m);
     let expected = passes(&course, o.laps);
@@ -257,7 +259,7 @@ fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
         sim: SimConfig {
             params,
             world: World::from_scene(&package.scene).map_err(lost)?,
-            env: Environment::default(),
+            env,
             wind: DVec3::ZERO,
             start: Pose {
                 ground,
@@ -275,7 +277,7 @@ fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
         },
     };
     let orders = Orders::default();
-    let pilot = orders.pilot(steady.throttle, track, Device::Other);
+    let pilot = orders.pilot(steady.throttle, track, rates, gravity, Device::Other);
     let mut f = Flight {
         session: Session::start(config, Box::new(pilot)).map_err(lost)?,
         orders,
