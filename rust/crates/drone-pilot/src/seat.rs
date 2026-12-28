@@ -119,6 +119,8 @@ pub struct SeatSetup {
     pub world: World,
     pub world_id: [u8; 32],
     pub mode: Arc<DuelMode>,
+    /// Chocs, les mêmes pour les deux places ; le laser, lui, ne casse rien.
+    pub damage: Level,
     /// debutant, moyen ou bon.
     pub level: String,
     pub seed: u64,
@@ -187,8 +189,7 @@ impl Seat {
                     yaw: start.yaw,
                 },
                 seed: o.seed,
-                // Pour les deux places : un mur casse, le laser jamais.
-                damage: Level::Realistic,
+                damage: o.damage,
             },
             world_id: o.world_id,
             gates: vec![],

@@ -2,6 +2,7 @@
 use crate::catalog::{DsCatalog, resolve};
 use crate::session::{Failure, both, build, damage_level, text};
 use crate::types::*;
+use drone_rules::DuelMode;
 use drone_runtime::{
     BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times,
     has_other_map, progress,
@@ -116,6 +117,21 @@ pub fn lesson(
     let found = progress(root, profile, &catalog.lesson(id)?, device);
     let (tries, notes) = found.map_err(|e| Failure::Failed(e.to_string()))?;
     Ok((count(&tries), notes.join(" ; ")))
+}
+
+/// Il se vole sur sa carte, sans vent.
+pub fn duel_info(mode: &DuelMode) -> DsModeInfo {
+    DsModeInfo {
+        kind: DS_MODE_DUEL,
+        flight_mode: DS_WANTED_ANY,
+        needed: 0,
+        last: 0,
+        text: both(&Text::default()),
+        map: text(mode.map.as_str()),
+        drone: text(""),
+        weather: text(""),
+        prerequisite: text(""),
+    }
 }
 
 pub fn info(play: &Play) -> DsModeInfo {

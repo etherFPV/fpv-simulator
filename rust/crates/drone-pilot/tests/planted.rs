@@ -6,8 +6,8 @@ use drone_core::World;
 use drone_pilot::referee::{Outcome, PLAYER, RIVAL, Referee, Refusal};
 use drone_pilot::seat::{Seat, SeatSetup};
 use drone_rules::{Cone, DuelEnd, DuelEvent, DuelMode, DuelView};
-use drone_runtime::HISTORY;
 use drone_runtime::catalog::ContentCatalog;
+use drone_runtime::{HISTORY, Level};
 use glam::DVec3;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -96,6 +96,7 @@ impl Match {
             world: world.clone(),
             world_id: package.map_hash,
             mode: mode.clone(),
+            damage: Level::Realistic,
             level: "debutant".into(),
             seed: 1,
             start: PLAYER,

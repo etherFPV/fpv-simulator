@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 21;
+pub const DS_API_VERSION: u32 = 26;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -172,6 +172,105 @@ pub const DS_LEVEL_BEGINNER: u32 = 0;
 pub const DS_LEVEL_MEDIUM: u32 = 1;
 pub const DS_LEVEL_GOOD: u32 = 2;
 
+/// Duel laser contre l'ordinateur : voir `add_opponent` et `get_duel`. Aucun record.
+pub const DS_MODE_DUEL: u32 = 4;
+
+/// Duel. `seat` : la place concernée, 0 pour le joueur ; `object` : `DS_DUEL_*` ci-dessous ;
+/// `text` : à montrer, parfois vide.
+pub const DS_EVENT_DUEL: u32 = 20;
+/// Cette place vient d'être touchée.
+pub const DS_DUEL_HIT: u64 = 0;
+/// Cette place repart d'un départ. Le joueur doit armer de nouveau.
+pub const DS_DUEL_RESPAWN: u64 = 1;
+/// Cette place a ses quatre hélices comme neuves.
+pub const DS_DUEL_REPAIRED: u64 = 2;
+/// `DsDuel.result` est connu.
+pub const DS_DUEL_OVER: u64 = 3;
+/// Le duel ne peut pas se jouer ici : `text` dit pourquoi. Le vol continue, sans duel.
+pub const DS_DUEL_REFUSED: u64 = 4;
+
+/// `DsDuel.result`
+pub const DS_RESULT_NONE: u32 = 0;
+pub const DS_RESULT_WON: u32 = 1;
+pub const DS_RESULT_LOST: u32 = 2;
+pub const DS_RESULT_DRAW: u32 = 3;
+/// Adversaire perdu : ni victoire, ni défaite.
+pub const DS_RESULT_NO_RESULT: u32 = 4;
+/// Voir `DS_DUEL_REFUSED`.
+pub const DS_RESULT_REFUSED: u32 = 5;
+
+/// Largeur du tir, la même pour les deux places.
+pub const DS_CONE_BEGINNER: u32 = 0;
+pub const DS_CONE_NORMAL: u32 = 1;
+pub const DS_CONE_EXPERT: u32 = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DsDuelSeat {
+    /// Touches réussies.
+    pub score: u32,
+    pub respawns: u32,
+    /// Touches reçues par chaque hélice, de 0 à 3 : elle pousse moins à chacune.
+    pub rotor_hits: [u32; 4],
+    /// De 0 à 1 : touche.
+    pub gauge: f64,
+    /// Avant de pouvoir tirer de nouveau, de 1 à 0.
+    pub reload: f64,
+    /// Temps passé posé au stand, de 0 à 1 : réparé.
+    pub repair: f64,
+    /// Avant la réapparition demandée ; 0 : aucune.
+    pub respawn_ns: u64,
+    /// 1 : l'autre drone n'est caché par rien. Seulement alors, montrer son contour.
+    pub sees: u32,
+    /// 1 : ne peut ni tirer, ni être touchée.
+    pub is_protected: u32,
+    /// 1 : tombée. Le joueur demande à repartir par `game_command`.
+    pub fallen: u32,
+    /// 1 : touchée depuis moins d'une seconde.
+    pub shot: u32,
+    /// D'où venait ce tir, vu de dessus et du nez du drone : 0 devant, positif à droite, en radians.
+    pub shot_bearing_rad: f64,
+    /// Le joueur : toujours 0, `sample` le donne. 0 aussi avant la première pose de l'adversaire et
+    /// après la fin.
+    pub shown: u32,
+    pub reserved: u32,
+    /// Comme dans `DsSeatState`, au même instant que `sample` avec ce retard.
+    pub position_m: [f64; 3],
+    pub attitude_wxyz: [f64; 4],
+    pub velocity_mps: [f64; 3],
+}
+
+/// Où un drone posé retrouve ses hélices.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DsStand {
+    pub center_m: [f64; 3],
+    pub radius_m: f64,
+    /// Avant de servir de nouveau ; 0 : libre.
+    pub rest_ns: u64,
+}
+
+/// Duel en cours ou fini.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsDuel {
+    /// `DS_RESULT_*`
+    pub result: u32,
+    /// `DS_LEVEL_*` de l'adversaire.
+    pub level: u32,
+    /// `DS_CONE_*`
+    pub cone: u32,
+    /// Touches pour gagner avant la fin du temps.
+    pub touches: u32,
+    /// Temps de jeu restant. Il s'arrête pendant une protection.
+    pub left_ns: u64,
+    /// Rayon du cercle de visée, en part de la demi-largeur de l'image du drone.
+    pub cone_in_image: f64,
+    /// Place 0 : le joueur.
+    pub seats: [DsDuelSeat; 2],
+    pub stands: [DsStand; 2],
+}
+
 /// Joueur compris.
 pub const DS_MAX_RACE_SEATS: usize = 4;
 
@@ -191,7 +290,8 @@ pub struct DsOpponent {
     pub seed: u64,
     /// `DS_LEVEL_*`
     pub level: u32,
-    pub reserved: u32,
+    /// En duel, `DS_CONE_*` ; en course, 0.
+    pub cone: u32,
 }
 
 #[repr(C)]
@@ -702,7 +802,7 @@ pub struct DsRecord {
 #[derive(Clone, Copy, Debug)]
 pub struct DsVehicle {
     pub camera_pos_m: [f64; 3],
-    /// Vers le haut, en radians.
+    /// Vers le haut, en radians. En duel, celle du mode : l'axe du tir est le centre de l'image.
     pub camera_tilt_rad: f64,
     /// Champ horizontal, en radians.
     pub camera_fov_rad: f64,

@@ -4,8 +4,8 @@ use drone_bf_link::SitlPaths;
 use drone_core::World;
 use drone_pilot::seat::{Seat, SeatSetup, Shape};
 use drone_rules::{Cone, Duel, DuelDrone, DuelEvent, DuelEvents, DuelMode};
-use drone_runtime::HISTORY;
 use drone_runtime::catalog::ContentCatalog;
+use drone_runtime::{HISTORY, Level};
 use glam::DVec3;
 use std::fs;
 use std::path::Path;
@@ -51,6 +51,7 @@ impl Alone {
             world: World::from_scene(&package.scene).unwrap(),
             world_id: package.map_hash,
             mode: mode.clone(),
+            damage: Level::Realistic,
             level: "moyen".into(),
             seed: 1,
             start: 0,

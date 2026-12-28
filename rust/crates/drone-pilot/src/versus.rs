@@ -19,7 +19,7 @@ const PATIENCE_NS: u64 = 10_000_000_000;
 const COUNTDOWN_NS: u64 = 3_000_000_000;
 const HOLD_NS: [u64; 2] = [500_000_000, 2_000_000_000];
 /// Poses gardées : une toutes les 10 ms.
-const POSES: usize = 32;
+pub(crate) const POSES: usize = 32;
 /// Une pose se prolonge à la même vitesse, jamais plus loin : au-delà, il est montré arrêté.
 const AHEAD_NS: u64 = 50_000_000;
 
@@ -345,7 +345,7 @@ impl Versus {
 }
 
 /// Entre les deux poses qui entourent `at`, ou un peu après la dernière.
-fn between(poses: &VecDeque<Pose>, at: u64) -> Option<(Pose, DVec3)> {
+pub(crate) fn between(poses: &VecDeque<Pose>, at: u64) -> Option<(Pose, DVec3)> {
     let last = *poses.back()?;
     let after = poses.partition_point(|p| p.at_ns <= at);
     let k = after.clamp(1, poses.len().max(2) - 1);

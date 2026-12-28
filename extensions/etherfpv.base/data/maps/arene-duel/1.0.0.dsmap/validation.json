@@ -1,0 +1,23 @@
+{
+  "status": "validated",
+  "report": {
+    "rules": "1.2.0",
+    "map_hash": "b3:a1f54817f6e0758e5b9a1122e83170429e9a2e334fa6d394383ba64d227d3140",
+    "profile": "standard",
+    "drone": {
+      "id": "etherfpv.base/5inch-6s",
+      "class": "5in",
+      "params_blake3": "637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8",
+      "radius_m": 0.174,
+      "felt_max_g": 2.0,
+      "speed_max_mps": 37.578,
+      "calibrated": false
+    },
+    "conditions": "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée pour cette carte",
+    "free_flight": true,
+    "lap_m": 0.0,
+    "lap_s": 0.0,
+    "problems": [],
+    "omitted": 0
+  }
+}

@@ -5,6 +5,7 @@ use crate::types::*;
 use content_id::ContentId;
 use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
 use drone_params::DroneParams;
+use drone_rules::DuelMode;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
 use drone_runtime::{Lesson, Play};
 use map_format::Package;
@@ -322,6 +323,15 @@ impl DsCatalog {
         }
     }
 
+    /// `None` : ce mode n'est pas un duel.
+    pub fn duel(&self, id: &[u8]) -> Result<Option<DuelMode>, Failure> {
+        let (catalog, id) = self.find(id)?;
+        match catalog.duel(&id) {
+            Err(CatalogError::NotFound { .. }) => Ok(None),
+            found => found.map(Some).map_err(failed),
+        }
+    }
+
     pub fn lesson(&self, id: &[u8]) -> Result<Lesson, Failure> {
         let (catalog, id) = self.find(id)?;
         catalog.lesson(&id).map_err(failed)
@@ -365,7 +375,7 @@ pub fn known_to_rivals(id: &[u8]) -> Result<(), Failure> {
         return Ok(());
     }
     Err(failed(format!(
-        "Course impossible : les adversaires ne connaissent que les contenus du jeu, pas {id}"
+        "Partie impossible : les adversaires ne connaissent que les contenus du jeu, pas {id}"
     )))
 }
 

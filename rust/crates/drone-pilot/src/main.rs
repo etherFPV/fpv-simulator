@@ -38,7 +38,9 @@ drone-pilot CARTE [options], depuis la racine du dépôt : un drone adverse vole
   --niveau NIVEAU        debutant, moyen ou bon (moyen)
   --graine N             défauts du pilote (1)
   --tours N              de 1 à 20 (3)
-  --duel FICHIER         duel laser sur cette carte, avec ces règles ; écoute alors le jeu sur son entrée
+  --duel REGLES          duel laser sur cette carte : mode de l'extension, ou fichier `.toml` ; écoute
+                         alors le jeu sur son entrée
+  --degats REGLAGE       en duel, chocs : aucun, simplifie ou realiste (realiste)
   --paquet DOSSIER       en duel, un paquet `.dsmap` hors du catalogue, à la place de la carte
   --extension DOSSIER    extensions/etherfpv.base
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
@@ -103,7 +105,8 @@ struct Options {
     seed: u64,
     laps: usize,
     /// Règles d'un duel : il ne suit alors aucun tracé.
-    duel: Option<PathBuf>,
+    duel: Option<String>,
+    damage: Damage,
     package: Option<PathBuf>,
     level_name: String,
     /// Absente : vol seul, sans attendre d'ordre.
@@ -122,6 +125,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
         seed: 1,
         laps: 3,
         duel: None,
+        damage: Damage::Realistic,
         package: None,
         level_name: "moyen".into(),
         place: None,
@@ -138,7 +142,15 @@ fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
                 o.level = Level::named(&value)?;
                 o.level_name = value;
             }
-            "--duel" => o.duel = Some(value.into()),
+            "--duel" => o.duel = Some(value),
+            "--degats" => {
+                o.damage = match value.as_str() {
+                    "aucun" => Damage::Off,
+                    "simplifie" => Damage::Simplified,
+                    "realiste" => Damage::Realistic,
+                    _ => return None,
+                }
+            }
             "--paquet" => o.package = Some(value.into()),
             "--graine" => o.seed = value.parse().ok()?,
             "--tours" => o.laps = value.parse().ok().filter(|n| (1..=20).contains(n))?,

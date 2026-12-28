@@ -8,8 +8,8 @@ use drone_pilot::referee::{LOST, Outcome, PLAYER, RIVAL, Referee};
 use drone_pilot::seat::{Seat, SeatSetup};
 use drone_pilot::sight::Camera;
 use drone_rules::{Cone, DuelEnd, DuelEvent, DuelMode};
-use drone_runtime::HISTORY;
 use drone_runtime::catalog::ContentCatalog;
+use drone_runtime::{HISTORY, Level};
 use map_format::Package;
 use std::path::Path;
 use std::process::Command;
@@ -55,6 +55,7 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
         world: world.clone(),
         world_id: package.map_hash,
         mode: mode.clone(),
+        damage: Level::Realistic,
         level: o.level.clone(),
         seed: o.seed,
         start: PLAYER,

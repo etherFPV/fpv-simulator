@@ -1,0 +1,16 @@
+# Duel laser contre un drone piloté par l'ordinateur, dans l'arène. Jamais classé.
+schema = 1
+id = "duel-ordinateur"
+kind = "duel"
+map = "arene-duel"
+camera_deg = 10.0
+duration_s = 180
+cones_deg = { debutant = 6.0, normal = 4.0, expert = 3.0 }
+start = [
+  { ground_m = [7.0, 22.0, 0.0], azimuth_deg = 0.0 },
+  { ground_m = [57.0, 22.0, 0.0], azimuth_deg = 180.0 },
+]
+stand = [
+  { center_m = [22.0, 6.0, 0.0], radius_m = 1.0 },
+  { center_m = [42.0, 38.0, 0.0], radius_m = 1.0 },
+]

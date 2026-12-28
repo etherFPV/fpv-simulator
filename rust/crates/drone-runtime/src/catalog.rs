@@ -7,7 +7,7 @@
 //! À résoudre avant le vol : rien n'est lu pendant.
 use content_id::{ContentId, check_extension, check_part};
 use drone_params::DroneParams;
-use drone_rules::{Lesson, Mode};
+use drone_rules::{DuelMode, Lesson, Mode, ModeError};
 use map_format::{MAX_TRACE, Package, Trace, is_version};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -48,7 +48,10 @@ const KINDS: [(&str, Check); 6] = [
     (DRONE, |c, id| c.drone(id).map(drop)),
     (MAP, |c, id| c.map(id).map(drop)),
     (WEATHER, |c, id| c.weather(id).map(drop)),
-    (MODE, |c, id| c.mode(id).map(drop)),
+    (MODE, |c, id| match c.duel(id) {
+        Err(CatalogError::NotFound { .. }) => c.mode(id).map(drop),
+        duel => duel.map(drop),
+    }),
     (LESSON, |c, id| c.lesson(id).map(drop)),
     (WORLD, |c, id| c.world(id).map(drop)),
 ];
@@ -585,6 +588,22 @@ impl ContentCatalog {
             return Err(refused(id, format!("le fichier décrit {}", mode.id)));
         }
         Ok(mode)
+    }
+
+    /// Mode de genre « duel » ; un autre genre n'est pas trouvé ici.
+    pub fn duel(&self, id: &ContentId) -> Result<DuelMode, CatalogError> {
+        let text = self.small_file(id, MODE)?;
+        let duel = match DuelMode::from_toml(&text, id.extension()) {
+            Err(ModeError::OtherKind) => {
+                let id = id.to_string();
+                return Err(CatalogError::NotFound { id, kind: "duel" });
+            }
+            read => read.map_err(|e| refused(id, e))?,
+        };
+        if duel.id != *id {
+            return Err(refused(id, format!("le fichier décrit {}", duel.id)));
+        }
+        Ok(duel)
     }
 
     /// Leçon. Ni sa carte ni son drone ne sont lus ici.

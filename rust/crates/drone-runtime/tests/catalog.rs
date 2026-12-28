@@ -711,7 +711,11 @@ fn base_is_intact() {
     let seen = base.entries().iter().map(|e| {
         let print = match e.kind {
             "drone" => base.drone(&e.id).unwrap().params.physics_hash(),
-            "mode" => base.mode(&e.id).unwrap().rules_blake3(),
+            "mode" => match base.duel(&e.id) {
+                // Aucun record : pas d'empreinte à garder. Sa carte est livrée.
+                Ok(duel) => base.map(&duel.map).map(|_| String::new()).unwrap(),
+                Err(_) => base.mode(&e.id).unwrap().rules_blake3(),
+            },
             "lesson" => {
                 let lesson = base.lesson(&e.id).unwrap();
                 base.map(&lesson.map).unwrap();
@@ -742,6 +746,8 @@ fn base_is_intact() {
             "2f9eca4808d344b295dcca76931bb6a8caa8eff1e5dd4ad682692a2ecf6fdb7e"),
         ("piece", "map", "Première pièce", "First room",
             "f31f4cbbb0ca702eeb7d7e90bd8d89b31627e22255629229e3a520f43f9abfde"),
+        ("arene-duel", "map", "Arène du duel", "Duel arena",
+            "a1f54817f6e0758e5b9a1122e83170429e9a2e334fa6d394383ba64d227d3140"),
         ("calme", "weather", "Calme", "Calm",
             "c13711b1e6603af27f51f7bf1feb5475a4d789b094ce25e1018b5a29dc5e3567"),
         ("brise", "weather", "Brise", "Breeze",
@@ -760,6 +766,7 @@ fn base_is_intact() {
             "2a25bd653dab33cd3551e911d60af6bde7f86f5110d8341e433d98fa5b50163a"),
         ("course-ordinateur", "mode", "Course contre l'ordinateur", "Race against the computer",
             "11e053aeb27f9e5e202a9020a52d1010da4277cc4e1ff4d52e579483e763cd94"),
+        ("duel-ordinateur", "mode", "Duel laser contre l'ordinateur", "Laser duel against the computer", ""),
         ("vol-libre", "mode", "Vol libre", "Free flight",
             "6c5ea46500ff2dcfd23f3a409004c52409a07978ad6603bf79706342164b8835"),
         ("terrain-ecole", "map", "Terrain d'école", "Training field",

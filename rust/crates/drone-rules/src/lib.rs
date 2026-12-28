@@ -17,8 +17,8 @@ pub use attempt::{LessonEvent, LessonView, Outcome, Return};
 pub use chase::{BadChase, ChaseEnd, ChaseLevel, ChaseSetup, ChaseView, Spot};
 pub use contest::{Contest, LAST_CALL_NS, Standing};
 pub use duel::{
-    Cone, Duel, DuelDrone, DuelEnd, DuelEvent, DuelEvents, DuelMode, DuelView, SEATS, SeatView,
-    Stand,
+    Cone, Duel, DuelDrone, DuelEnd, DuelEvent, DuelEvents, DuelMode, DuelView, RELOAD_NS,
+    REPAIR_NS, SEATS, SeatView, Stand, TOUCHES,
 };
 pub use game::{
     Body, Device, Events, Flight, Game, GameError, GameEvent, GameView, Pilot, Reasons, Request,

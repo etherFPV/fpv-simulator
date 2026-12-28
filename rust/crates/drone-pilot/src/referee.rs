@@ -4,6 +4,7 @@
 use crate::message::{self, Message, Told, now_ns};
 use crate::opponent::Opponent;
 use crate::seat::{Shape, Watcher};
+use crate::versus::{POSES, between};
 use drone_core::World;
 use drone_rules::{
     Cone, Duel, DuelDrone, DuelEnd, DuelEvent, DuelEvents, DuelMode, DuelView, SEATS,
@@ -12,6 +13,7 @@ use drone_runtime::{
     HISTORY, Orders, Phase, Pose, Session, SimCommand, Snapshot, TickOutput, Umpire,
 };
 use glam::DVec3;
+use std::collections::VecDeque;
 use std::io;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -288,6 +290,8 @@ impl Bench {
 #[derive(Default)]
 struct Status {
     heard: Heard,
+    /// Les dernières, pour un mouvement fluide.
+    poses: VecDeque<message::Pose>,
     refusal: Option<String>,
     why_lost: Option<&'static str>,
     pid: Option<u32>,
@@ -326,7 +330,13 @@ impl Talk {
         let mut status = lock(&self.status);
         for m in self.rival.poll() {
             match m {
-                Message::Pose(p) => status.heard.0 = Some(p),
+                Message::Pose(p) => {
+                    status.heard.0 = Some(p);
+                    if status.poses.len() == POSES {
+                        status.poses.pop_front();
+                    }
+                    status.poses.push_back(p);
+                }
                 Message::Shape(s) => status.heard.1 = s,
                 Message::Impossible(why) => status.refusal = Some(why),
                 Message::Abandoned(_) => status.why_lost = Some("abandon"),
@@ -458,8 +468,15 @@ impl Referee {
 
     /// Cette machine peut-elle tenir ce duel ? Jugé avant qu'il commence.
     fn fit(&mut self, session: &mut Session) -> Option<Refusal> {
-        if let Some(why) = lock(&self.status).refusal.take() {
-            return Some(Refusal::Rival(why));
+        {
+            let mut status = lock(&self.status);
+            if let Some(why) = status.refusal.take() {
+                return Some(Refusal::Rival(why));
+            }
+            // Perdu avant sa première pose.
+            if status.heard.0.is_none() && status.why_lost.is_some() {
+                return Some(Refusal::Rival("l'adversaire n'a pas démarré".into()));
+            }
         }
         let seen = *self.seen.read();
         if seen.begun || seen.duel.end.is_some() {
@@ -501,6 +518,11 @@ impl Referee {
 
     pub fn rival(&self) -> Option<message::Pose> {
         lock(&self.status).heard.0
+    }
+
+    /// Sa place et sa vitesse à cette date, pour l'image. `None` avant sa première pose.
+    pub fn rival_at(&self, at_ns: u64) -> Option<(message::Pose, DVec3)> {
+        between(&lock(&self.status).poses, at_ns)
     }
 
     pub fn rival_shape(&self) -> Shape {

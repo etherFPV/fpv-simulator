@@ -17,17 +17,20 @@ const RANGE_M: f64 = 30.0;
 // Durées en pas de 1 ms.
 const GAUGE: u32 = 300;
 const RELOAD: u32 = 1_500;
+pub const RELOAD_NS: u64 = RELOAD as u64 * STEP_NS;
 const SHOWN: u32 = 1_000;
 const WAIT: u32 = 5_000;
 /// Protection après le décollage, et au plus une fois le drone prêt au départ [Supposé].
 const SHELTER: u32 = 2_000;
 const READY: u32 = 10_000;
 const REPAIR: u32 = 5_000;
+pub const REPAIR_NS: u64 = REPAIR as u64 * STEP_NS;
 /// [Supposé]
 const STAND_REST: u32 = 20_000;
 /// Fin de toute façon, protections comprises [Supposé].
 const LONGEST: u32 = 480_000;
-const TOUCHES: u32 = 5;
+/// Pour gagner avant la fin du temps.
+pub const TOUCHES: u32 = 5;
 /// Une hélice touchée tant de fois est au plus bas et sort du tirage.
 const LOWEST: u8 = 3;
 /// Pose adverse trop ancienne pour toucher, pour jouer, puis adversaire perdu [Supposé].
@@ -124,7 +127,7 @@ impl DuelMode {
     /// `extension` : celle d'un identifiant écrit sans « / ».
     pub fn from_toml(text: &str, extension: &str) -> Result<Self, ModeError> {
         if probe(text)? != "duel" {
-            return Err(bad("kind : « duel » attendu"));
+            return Err(ModeError::OtherKind);
         }
         let f: File = toml::from_str(text).map_err(bad)?;
         if f.schema != SCHEMA {

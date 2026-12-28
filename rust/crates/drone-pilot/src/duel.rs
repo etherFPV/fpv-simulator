@@ -11,7 +11,7 @@ use drone_runtime::Phase;
 use drone_runtime::catalog::ContentCatalog;
 use map_format::Package;
 use std::io::{BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::thread::{sleep, spawn};
@@ -43,11 +43,11 @@ fn listen() -> Receiver<Told> {
 }
 
 /// Rend la raison de l'arrêt : un duel ne finit que quand le jeu le ferme.
-pub fn run(o: &Options, rules: &Path, workdir: PathBuf) -> End {
+pub fn run(o: &Options, rules: &str, workdir: PathBuf) -> End {
     fly(o, rules, workdir).unwrap_or_else(|end| end)
 }
 
-fn fly(o: &Options, rules: &Path, workdir: PathBuf) -> Result<End, End> {
+fn fly(o: &Options, rules: &str, workdir: PathBuf) -> Result<End, End> {
     let told = listen();
     let catalog = ContentCatalog::open(&o.extension).map_err(lost)?;
     let id = |name: &str| ContentId::resolve(name, "etherfpv.base").map_err(lost);
@@ -56,8 +56,12 @@ fn fly(o: &Options, rules: &Path, workdir: PathBuf) -> Result<End, End> {
         Some(path) => Package::read(path).map_err(lost)?,
         None => catalog.map(&id(&o.map)?).map_err(lost)?,
     };
-    let text = std::fs::read_to_string(rules).map_err(lost)?;
-    let mode = Arc::new(DuelMode::from_toml(&text, "etherfpv.base").map_err(lost)?);
+    let mode = if rules.ends_with(".toml") {
+        let text = std::fs::read_to_string(rules).map_err(lost)?;
+        DuelMode::from_toml(&text, "etherfpv.base").map_err(lost)?
+    } else {
+        catalog.duel(&id(rules)?).map_err(lost)?
+    };
     let world = World::from_scene(&package.scene).map_err(lost)?;
     let mut seat = Seat::launch(SeatSetup {
         params: drone.params,
@@ -68,7 +72,8 @@ fn fly(o: &Options, rules: &Path, workdir: PathBuf) -> Result<End, End> {
         },
         world,
         world_id: package.map_hash,
-        mode,
+        mode: Arc::new(mode),
+        damage: o.damage,
         level: o.level_name.clone(),
         seed: o.seed,
         start: RIVAL,
