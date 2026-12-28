@@ -352,6 +352,11 @@ fn the_ground_stops_at_the_map_only_when_closed_in() {
         let d = retouched("remove", &format!("maison/e0/{part}"));
         assert_eq!(edge(&d), -50.0, "{part}");
     }
+    // Une vitre ôtée ouvre aussi la maison.
+    let (mut glazed, _, _) = hall(1, json!({ "furniture": 0 }));
+    assert_eq!(edge(&glazed), 0.0);
+    glazed["overrides"] = json!([{ "id": "o", "op": "remove", "target": "maison/e0/p0/vitre" }]);
+    assert_eq!(edge(&glazed), -50.0);
     let mut outside = house([5.0, 5.0], json!({}));
     outside["size_m"] = json!([12, 12]);
     outside["course"]["start"]["xy_m"] = json!([8, 8]);
@@ -603,6 +608,76 @@ fn houses_with_a_corridor_are_sound() {
         let n = kinds.get(kind).copied().unwrap_or(0);
         assert!(n > 40, "{kind} : {n} en 200 maisons");
     }
+}
+
+/// Les cloisons vont d'un mur à l'autre : on ne passe que par les portes. Les meubles tournent le
+/// dos à un mur.
+#[test]
+fn partitions_leave_no_gap_and_furniture_faces_the_room() {
+    let mut backs = 0;
+    for seed in 0..60 {
+        let (d, size, _) = hall(seed, json!({}));
+        let b = made(&d);
+        let long = usize::from(size[1] > size[0]);
+        let partitions = blocks(&b, |k| k.contains("cloison"));
+        let doors: Vec<_> = partitions.iter().filter(|(_, l)| l.len() == 3).collect();
+        for (wall, _) in &partitions {
+            // Le long de cette cloison : celles du couloir, ou celle entre deux pièces.
+            let key = &b.objects[&wall.object_id];
+            let hall_side = key.ends_with("/cloison");
+            let (axis, at) = if hall_side {
+                (long, 1 - long)
+            } else {
+                (1 - long, long)
+            };
+            let line = wall.position[at];
+            let (mut low, mut high) = (0.2, size[axis] - 0.2);
+            if !hall_side {
+                // Du mur extérieur jusqu'au couloir, du côté de cette cloison.
+                let middle = size[axis] / 2.0;
+                if wall.position[axis] < middle {
+                    high = middle - 0.7;
+                } else {
+                    low = middle + 0.7;
+                }
+            }
+            let steps = ((high - low) / 0.05) as u32;
+            for k in 0..=steps {
+                let along = low + 0.05 * f64::from(k);
+                for z in [1.2, 2.3] {
+                    let mut p = [line, line, FLOOR_M + z];
+                    p[axis] = along;
+                    let in_door = doors.iter().any(|(d, _)| {
+                        (d.position[at] - line).abs() < 1e-6
+                            && (d.position[axis] - along).abs() < 0.415 + 1e-6
+                    });
+                    if z < 2.0 && in_door {
+                        continue;
+                    }
+                    assert!(gap(&partitions, p) < 1e-6, "{seed} : {key} ouvert en {p:?}");
+                }
+            }
+        }
+
+        let walls = blocks(&b, |k| k.contains("/mur_") || k.contains("cloison"));
+        for (name, depth) in [
+            ("lit", 2.0),
+            ("canape", 0.9),
+            ("armoire", 0.6),
+            ("plan", 0.6),
+        ] {
+            for (one, _) in blocks(&b, |k| k.ends_with(&format!("/{name}"))) {
+                let [w, _, _, z] = one.rotation_wxyz;
+                let (s, c) = (2.0 * w * z, w * w - z * z);
+                let back = depth / 2.0 + 0.05;
+                let [x, y, floor] = one.position;
+                let behind = [x + s * back, y - c * back, floor + 0.6];
+                assert!(gap(&walls, behind) < 1e-6, "{seed} : {name} dos à la pièce");
+                backs += 1;
+            }
+        }
+    }
+    assert!(backs > 100, "{backs}");
 }
 
 /// On voit dehors : le mur est percé devant chaque vitre, et nulle part ailleurs.

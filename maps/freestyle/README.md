@@ -32,6 +32,7 @@ Critères, origine des valeurs et sources : `docs/etudes/2026-12-27-criteres-ban
 | `tour-sommet`, `tour-pied` | Sommet brisé, pied ouvert sur les quatre côtés |
 | `halle-toit`, `halle-porte` | Toit tombé, grandes ouvertures |
 | `levage`, `reservoir`, `poteau`, `pan-de-mur` | Objets isolés à contourner ou à traverser |
+| `grand-trou` | Dalle du premier étage tombée sur deux travées, avec ses tuyaux : le trou du parcours |
 | `gravats`, `dalle-tombee` | Huit gros morceaux et dix grandes dalles couchées, pas de tas de petits objets |
 
 Le tirage 133 a été choisi parmi 160 : il donne les puits et les boucles sans retouche.
@@ -47,5 +48,30 @@ Même décor, avec un parcours de 11 portiques, profil expert. `drone-map check`
 **Limite connue** : au trou de dalle, l'écart au tracé atteint 0,8 m pour 0,4 m de marge contrôlée, et le pilote d'essai y touche parfois : 2 vols sur 24 à la relecture, à 3,0 et 4,6 m/s. Le passage est à élargir avant que la carte entre dans le catalogue du jeu. Détail et anciens résultats dans `essais-tour/`.
 
 Fenêtre ouest, rez-de-chaussée, sortie est, montée, **plongée de 30 m dans la tour**, halle, sous le réservoir, pan de mur percé, portique de levage, fenêtre du deuxième étage, **trou de dalle**, sortie nord par le premier étage.
+
+### Trou de dalle, élargi le 28/12/2026
+Avec le nouveau pilote d'essai, 2 vols sur 24 à 100 % ont touché le bord du trou, à 3,0 et 4,6 m/s (mesure de la demande 55). Cause : l'ancien tracé descendait dans une seule travée, et demandait une poussée vers le bas juste avant le trou. Le contrôle ne compte pas le temps qu'il faut au drone pour se retourner.
+
+| | Avant | Maintenant |
+|---|---|---|
+| Longueur du trou | 5,2 m | 12 m |
+| Poussée verticale la plus faible demandée au passage [calculé] | -0,5 g | +0,45 g |
+| Obstacle le plus proche du centre du drone [calculé] | 0,67 m | 0,75 m |
+| Tour estimé | 38,4 s | 38,4 s |
+
+Critère fixé avant les vols : 24 vols sur 24 sans choc à 100 %, et un écart au tracé de 0,40 m au plus au passage du trou (marge du profil expert), mesuré entre 58 et 74 m au nord. **Il n'est pas tenu** : aucun choc, mais 6 vols sur 24 dépassent 0,40 m. La carte n'entre pas dans le catalogue.
+
+Vols du 28/12/2026, `5inch-6s` non calé, un tour, par paires lancées ensemble :
+
+| | Ancien tracé | Nouveau tracé |
+|---|---|---|
+| Vols sans choc | 21 sur 24 | 24 sur 24 |
+| Écart au trou, médiane | 0,49 m | 0,27 m |
+| Écart au trou, du meilleur au pire | 0,30 à 0,90 m | 0,07 à 0,58 m |
+| Vols à 0,40 m ou moins | 7 | 18 |
+
+L'écart de l'ancien tracé est sous-estimé : il n'est plus mesuré après le choc, dans ses trois vols en échec. Le nouveau s'écarte moins dans 22 paires sur 24.
+
+Les vols et la limite décrits plus haut datent de l'ancien trou.
 
 Le décor est recopié : toute retouche de `bando-freestyle` est à reporter ici.
