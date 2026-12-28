@@ -13,7 +13,7 @@
 | 200 chutes, 600 chocs (pied de chaise, coin, étagère) | fait et essayé |
 | Betaflight : réglages d'usine, angle limité à 60° ; stationnaire et rotations réussis | fait |
 | Carte « Première pièce » | au catalogue |
-| Carte `maps/interieur/maison.json` : 5 pièces, 9 passages, contrôlée, volée hors d'Unreal | **ni au catalogue, ni volée dans Unreal** |
+| Carte `maps/interieur/maison.json` : 5 pièces, 9 passages, contrôlée, volée hors d'Unreal | au catalogue ; dans Unreal, vue et volée en partie |
 | Seuils de contrôle des cartes `whoop65` | fait |
 | Poussée, couple, résistances, inertie | **supposés ; poussée 18 à 36 % trop forte** face au banc voisin |
 | Seuil de choc du jeu : 2 m/s pour tous | un petit drone y rebondit sans mal |
@@ -90,9 +90,12 @@ Fichiers : `extensions/etherfpv.base`, `scripts/unreal.sh`. Les cartes appartien
 - [x] Publier « Maison » au catalogue, avec sa trace, volée par la fiche de l'étape 1.
 - [x] Une carte dit pour quel drone elle est faite (`drone` dans `extension.toml`) : `piece` et `maison` nomment le petit drone.
 - [x] Encore armé sur le dos depuis une demi-seconde, le pilote lit « Désarme pour te remettre à l'endroit », une fois par chute.
-- [ ] Menu : choisir une carte d'intérieur prend le petit drone ; un autre reste permis, avec un avertissement ; dehors, le pilote retrouve le sien. **C++ écrit, jamais compilé.**
+- [x] Menu : choisir une carte d'intérieur prend le petit drone ; un autre reste permis, avec un avertissement ; dehors, le pilote retrouve le sien. Compilé, essayé et vu à l'écran.
 - [x] Contre-la-montre et course refusés, sur une carte faite pour un drone, à un drone plus grand que lui et de plus de 6 cm de rayon ; vol libre permis, averti. Le moteur refuse au départ, et la question d'avant le vol le dit au menu. Essais vus échouer.
-- [ ] Refus au menu, drone du joueur gardé d'un lancement à l'autre, phrases de remise à l'endroit en deux langues : **écrits en C++ avec leurs essais, jamais compilés.**
+- [x] Refus au menu, drone du joueur gardé d'un lancement à l'autre, phrases de remise à l'endroit en deux langues : compilés, essais réussis. Refus vu à l'écran.
+- [x] Drone d'un autre monde sur une carte d'intérieur : le menu conseille le drone de la carte.
+- [x] Course par temps calme : l'ordinateur 3 touchait la première porte à chaque départ. Le jeu envoie toujours une météo, et le pilote croyait devoir contrer un vent : il dépassait le départ de 1,9 m. Corrigé, essai vu échouer (`tests/race.rs`).
+- [ ] Course dans le vent : même choc, l'ordinateur 3 abandonne avec « venteux » et « rafales ». Apprendre le vent seulement à l'arrêt ? Cela change toutes les courses dans le vent, à remesurer.
 
 | Critère, fixé avant les vols | Limite |
 |---|---|
@@ -100,7 +103,7 @@ Fichiers : `extensions/etherfpv.base`, `scripts/unreal.sh`. Les cartes appartien
 | Dans Unreal, 1 vol de 3 tours | 27 passages dans l'ordre, 0 choc |
 | Fluidité, 60 s en 1080p sur la 890M, machine calme | p99 à 16,6 ms au plus |
 
-Hors d'Unreal, le 28/12/2026 : 10 vols sur 10 sans choc, 0,17 à 0,20 m d'écart au plus. Les deux critères d'Unreal restent à mesurer.
+Hors d'Unreal, le 28/12/2026 : 10 vols sur 10 sans choc, 0,17 à 0,20 m d'écart au plus. Les deux critères d'Unreal restent à mesurer : le vol de démonstration va tout droit d'un portique à l'autre et ne finit pas le tour.
 
 ## Étape 4 : air près du sol
 Change le noyau : la conception (§8) demande un accord avant de commencer.

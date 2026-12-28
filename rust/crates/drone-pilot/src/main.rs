@@ -269,12 +269,16 @@ impl Flight {
 
     /// Monte au-dessus de sa place, puis rejoint le début du tracé et s'y tient.
     fn take_off(&mut self, ground: DVec3, target: DVec3) -> Result<(), End> {
-        let hold = match self.weather {
-            Some(_) => Order::HoldInWind,
-            None => Order::Hold,
+        // Le jeu envoie toujours une météo. Sans vent, apprendre à le contrer ferait dépasser le
+        // départ de 2 m, puis toucher la porte d'une maison.
+        let windy = self.weather.as_ref().is_some_and(|w| !w.is_calm());
+        let hold = if windy {
+            Order::HoldInWind
+        } else {
+            Order::Hold
         };
         // Dans le vent, un drone ne s'arrête jamais tout à fait [supposé].
-        let (near, slow) = self.weather.as_ref().map_or((0.3, 0.2), |_| (1.0, 1.0));
+        let (near, slow) = if windy { (1.0, 1.0) } else { (0.3, 0.2) };
         let limit_s = self.session.snapshot().time_s + PATIENCE_S;
         while self.session.snapshot().time_s < limit_s {
             self.events()?;

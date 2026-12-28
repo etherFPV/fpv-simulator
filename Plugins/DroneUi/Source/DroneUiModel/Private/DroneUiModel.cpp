@@ -262,7 +262,10 @@ TOptional<FDroneUiMessage> FDroneUiModel::Unfit() const
 	const FString Name = World ? NameOf(*World) : FString();
 	if (Find(EDroneUiRow::Drone) && !DroneUiWorlds::Allows(World, Drone()))
 	{
-		const FDroneUiDrone* Better = Backend->Drones().FindByPredicate([&](const FDroneUiDrone& D) { return D.State == EDroneUiContent::Available && DroneUiWorlds::Allows(World, D); });
+		auto Fits = [&](const FDroneUiDrone& D) { return D.State == EDroneUiContent::Available && DroneUiWorlds::Allows(World, D); };
+		// Celui de la carte d'abord : un autre pourrait y être refusé.
+		const FDroneUiDrone* Better = Backend->Drones().FindByPredicate([&](const FDroneUiDrone& D) { return D.Id == Map().Drone && Fits(D); });
+		Better = Better ? Better : Backend->Drones().FindByPredicate(Fits);
 		return FDroneUiMessage{ World ? TEXT("refus.monde.drone") : TEXT("refus.terre.drone"), { { TEXT("monde"), Name }, { TEXT("raison"), DroneUiShortName(Drone().EarthProblem, 120) }, { TEXT("conseil"), Better ? NameOf(*Better) : World ? DroneUiShortName(World->Drone, 60) : Texts.Get(TEXT("commun.vide")) } } };
 	}
 	if (!DroneUiWorlds::Allows(World, Pilot.Choice.Mode))

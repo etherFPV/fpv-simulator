@@ -1084,6 +1084,19 @@ bool FDroneUiAdviceTest::RunTest(const FString&)
 	Next.Hover((int32)EDroneUiRow::Map);
 	Next.Do(Left, EDroneUiInput::Keyboard);
 	TestTrue(TEXT("relancé, dehors : le sien"), Next.Choice().Map == Fake->FakeMaps[0].Id && Next.Choice().Drone == Big);
+
+	// Drone d'un autre monde, dedans : le menu conseille celui de la carte, pas le premier de la liste.
+	FDroneUiDrone Martian = Small;
+	Martian.Id = TEXT("etherfpv.demo/martien");
+	Martian.EarthProblem = TEXT("autre air");
+	Fake->FakeDrones.Add(Martian);
+	FDroneUiPrefs Lost;
+	Lost.Choice.Map = Fake->FakeMaps[1].Id;
+	Lost.Choice.Drone = Martian.Id;
+	FDroneUiModel Inside(Fake, DroneUiLoadTexts(TEXT("fr")), Lost);
+	Inside.Do(Accept, EDroneUiInput::Keyboard);
+	const FString Refusal = Inside.Verdict().Detail;
+	TestTrue(Refusal, Refusal.Contains(TEXT("autre air")) && Refusal.Contains(TEXT("Petit drone")));
 	return true;
 }
 
