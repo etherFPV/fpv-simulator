@@ -68,6 +68,9 @@ pub(crate) struct Building {
     pub high: DVec2,
     pub base: f64,
     pub height: f64,
+    /// Premier et dernier mur le long du vent, par bandes de [`Building::row`] mètres en travers.
+    pub ends: Vec<[f64; 2]>,
+    pub row: f64,
     /// Part de la façade qui arrête le vent. Ouvertures : [supposé], non comparé à des mesures.
     pub shut: f64,
 }
@@ -402,6 +405,14 @@ impl Grid {
         self.still = reached.iter().map(|r| !r).collect();
     }
 
+    /// Si cette case est la dernière sous terre avant l'air libre : la case au-dessus.
+    pub fn lid(&self, n: usize) -> Option<usize> {
+        let layer = self.strides()[2];
+        let above = n + layer;
+        let buried = self.center([0, 0, n / layer]).z <= self.ground[n % layer];
+        (buried && self.still[n] && self.still.get(above) == Some(&false)).then_some(above)
+    }
+
     /// Pièces sans ouverture, et les murs autour : aucun vent n'y entre.
     pub fn closed(&self) -> Vec<bool> {
         let mut closed = vec![false; self.still.len()];
@@ -413,7 +424,7 @@ impl Grid {
             for k in near(2) {
                 for (i, j) in near(1).flat_map(|j| near(0).map(move |i| (i, j))) {
                     let other = self.index([i, j, k]);
-                    closed[other] = self.still[other];
+                    closed[other] = self.still[other] && self.lid(other).is_none();
                 }
             }
         }
@@ -519,11 +530,27 @@ impl Grid {
             let faced = (0..tall).flat_map(|j| (0..wide).map(move |i| (i, j)));
             let faced = faced.filter(|(i, j)| within(*i, high.y - low.y) && within(*j, height));
             let total = faced.count().max(1);
+            // De biais, les murs ne remplissent pas le rectangle dans l'axe du vent.
+            let mut ends = vec![[f64::INFINITY, f64::NEG_INFINITY]; wide];
+            for t in walls {
+                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    let (a, b) = if a.y < b.y { (a, b) } else { (b, a) };
+                    for (n, ends) in ends.iter_mut().enumerate() {
+                        let y = low.y + (n as f64 + 0.5) * step;
+                        if (a.y..b.y).contains(&y) {
+                            let x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+                            *ends = [ends[0].min(x), ends[1].max(x)];
+                        }
+                    }
+                }
+            }
             found.push(Building {
                 low: low.truncate(),
                 high: high.truncate(),
                 base: low.z,
                 height,
+                ends,
+                row: step,
                 shut: stopped.iter().filter(|s| **s).count() as f64 / total as f64,
             });
         }

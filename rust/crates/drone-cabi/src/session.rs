@@ -1373,5 +1373,11 @@ mod tests {
                 .is_ok()
         );
         assert_eq!(seen(&mut s).0, DS_OBSTACLES_IGNORED);
+        // Prête, mais pas encore soufflée : un autre choix l'oublie.
+        let ready = s.weather.shown().cloned().unwrap();
+        s.next_weather = Some((ready, false));
+        assert_eq!(seen(&mut s).0, DS_OBSTACLES_PENDING);
+        assert!(s.set_weather(windy(), None, 0.0).is_ok());
+        assert!(s.next_weather.is_none());
     }
 }

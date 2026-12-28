@@ -8,6 +8,8 @@
 //! vent trop fort au ras des toits et le long des côtés ; dans une fenêtre, moyenne sur toute la
 //! case, donc jet trop faible ; près d'une arête, vent étalé sur une case, plus que le réel.
 //! Le feuillage est ignoré : seuls les troncs freinent.
+//! Des bâtiments voisins peuvent être soudés en un seul selon la place de la grille : dans « Bando
+//! freestyle », vent jusqu'à trois fois trop fort sous les plafonds par 240°, contre un calcul fin.
 use crate::field::spread;
 use crate::forest::{Forest, Trunk};
 use crate::grid::{Building, Grid, Triangle, Wall, bounds, triangles};
@@ -34,6 +36,9 @@ const SWIRL: f64 = 0.42;
 
 /// Places de deux passages voisins, sur 255 : au-delà, ce n'est pas le même mur. 1,6 cm.
 const SAME_WALL: u8 = 2;
+
+/// Contre le mur d'une pièce fermée, le vent monte sur cette distance [supposé].
+const RISE_M: f64 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Cell {
@@ -201,7 +206,13 @@ impl WindMap {
                 closed: closed[n],
             }
         });
-        let cells = cells.collect();
+        let mut cells: Vec<Cell> = cells.collect();
+        // Sous le sol, le vent de la case au-dessus : sinon il s'éteindrait trop tôt en descendant.
+        for n in 0..cells.len() {
+            if let Some(above) = grid.lid(n) {
+                (cells[n].wind, cells[n].swirl) = (cells[above].wind, cells[above].swirl);
+            }
+        }
         Ok(Some(Self {
             low,
             cell: cell_m,
@@ -279,7 +290,7 @@ impl WindMap {
             step
         });
         // Part du vent qui reste près d'une pièce fermée : 0 jusqu'à la dernière surface de son mur,
-        // puis de plus en plus jusqu'à la case suivante, ou tout de suite devant un mur plein.
+        // puis de plus en plus sur [`RISE_M`], ou tout de suite devant un mur plein.
         // La place moyenne du mur ne suffit pas : elle peut tomber dans la pièce.
         let kept = |c: usize| {
             let past = |axis: usize| {
@@ -302,7 +313,7 @@ impl WindMap {
                 if far <= end {
                     return 0.0;
                 }
-                let rise = (far - end) / (1.0 - end);
+                let rise = ((far - end) / (1.0 - end).min(RISE_M / self.cell)).min(1.0);
                 let step = if wall.full && !shared {
                     steps[axis]
                 } else {
