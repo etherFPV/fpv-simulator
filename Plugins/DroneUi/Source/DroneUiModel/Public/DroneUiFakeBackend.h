@@ -53,6 +53,11 @@ public:
 	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const override;
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const override;
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
+	/** DroneUiFakeWorkshop.cpp */
+	virtual void KeepWorkshop(bool bKeep) override;
+	virtual FDroneUiWorkshop Workshop() override { return bWorkshopKept ? FakeWorkshop : FDroneUiWorkshop(); }
+	virtual void TryParts(const FDroneUiDraft& Wanted) override;
+	virtual void WorkshopDo(EDroneUiWorkshopAction Action) override;
 	virtual void Copy(const FString& Text) override { Copied = Text; }
 	virtual FDroneUiWindow Window() const override { return FakeWindow; }
 	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const override { return bFullscreen ? TArray<FIntPoint>{ { 1280, 720 }, { 1920, 1080 } } : TArray<FIntPoint>{ { 1280, 720 }, { 1600, 900 } }; }
@@ -78,6 +83,15 @@ public:
 	FString TunedDrone, TunedWorld;
 	TOptional<EDroneUiTunerAction> TunerAsked;
 	int32 TunerValue = 0;
+	FDroneUiWorkshop FakeWorkshop;
+	bool bWorkshopKept = false;
+	/** Vrai : la vérification dure jusqu'à `EndCheck`. */
+	bool bLongCheck = false;
+	/** Résultat des vérifications : `Failed` de l'atelier. */
+	int32 CheckFails = 0;
+	/** Montages essayés et montages gardés. */
+	int32 Tries = 0, Keeps = 0;
+	void EndCheck();
 	FString Copied;
 	FDroneUiWindow FakeWindow{ true, { 1920, 1080 } };
 	FDroneUiOptions FakeOptions;
@@ -122,4 +136,8 @@ public:
 	TOptional<FDroneUiMessage> Stuck;
 	TOptional<FDroneUiMessage> Crash;
 	TOptional<double> Loading;
+
+private:
+	/** Sans thread : la réponse est là aussitôt. */
+	void Judge(const FDroneUiDraft& Wanted);
 };

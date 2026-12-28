@@ -10,8 +10,8 @@ const OURS: &str = "etherfpv";
 /// Livrée avec le jeu, jamais installée.
 const BASE: &str = "etherfpv.base";
 /// Contenus d'un seul fichier `.toml`. Une carte a des fichiers binaires ; un drone, des réglages
-/// Betaflight que rien ne filtre encore.
-const COMMUNITY_KINDS: [&str; 3] = ["mode", "weather", "world"];
+/// Betaflight que rien ne filtre encore ; un mode, aucun menu pour le choisir.
+const COMMUNITY_KINDS: [&str; 2] = ["weather", "world"];
 const COMMUNITY_FILE: u64 = 1 << 20;
 const COMMUNITY_FILES: usize = 200;
 /// Lire un manifeste peut prendre cent fois sa taille en mémoire.
@@ -86,7 +86,7 @@ pub fn judge(catalog: &ContentCatalog, signed: bool) -> Result<Status, InstallEr
             }
             for e in catalog.entries() {
                 if !COMMUNITY_KINDS.contains(&e.kind) {
-                    let why = "sans signature, seuls des météos, modes et mondes sont permis";
+                    let why = "sans signature, seuls des météos et des mondes sont permis";
                     return refused(format!("{} : {why}", e.id));
                 }
             }

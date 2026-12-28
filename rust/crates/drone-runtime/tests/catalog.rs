@@ -312,6 +312,39 @@ fn a_drone_is_not_calibrated_unless_the_extension_says_so() {
 }
 
 #[test]
+fn a_map_names_the_drone_it_was_made_for() {
+    let advised = |map: &str, drone: &str| {
+        let f = Folder::new("conseil");
+        let path = format!("path = \"{map}\"");
+        f.edit("extension.toml", &path, &format!("{path}\n{drone}"));
+        let found = f.open().map(|c| c.entries()[1].drone.clone());
+        found.map_err(|e| e.to_string())
+    };
+    let on_map = |drone: &str| advised(MAP_PATH, drone);
+    assert_eq!(on_map(""), Ok(None));
+    assert_eq!(on_map("drone = \"moyen\""), Ok(Some(id("moyen"))));
+    // Rien ne dit ici si l'autre extension est installée.
+    let other = ContentId::new("ailleurs.dlc/petit").unwrap();
+    assert_eq!(on_map("drone = \"ailleurs.dlc/petit\""), Ok(Some(other)));
+    for (drone, named) in [("absent", "absent"), ("essai", "essai"), ("a b", "a b")] {
+        let e = on_map(&format!("drone = \"{drone}\"")).unwrap_err();
+        assert!(e.contains(named), "{e}");
+    }
+    let e = advised("data/drones/grand", "drone = \"moyen\"").unwrap_err();
+    assert!(e.contains("réservé aux cartes"), "{e}");
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+    let base = ContentCatalog::open(&dir).unwrap();
+    let small = base.entries().iter().filter(|e| {
+        let drone = e.drone.as_ref().map(|d| d.as_str());
+        assert!(drone.is_none_or(|d| d == "etherfpv.base/whoop-65-1s"));
+        drone.is_some()
+    });
+    let small: Vec<_> = small.map(|e| e.id.name()).collect();
+    assert_eq!(small, ["piece", "maison"]);
+}
+
+#[test]
 fn a_map_offers_its_looks_in_order() {
     let offered = |looks: &str| {
         let f = Folder::new("ambiances");
@@ -794,6 +827,16 @@ fn base_is_intact() {
         ("mars", "world", "Mars", "Mars", "mars-5kg"),
         ("titan", "world", "Titan", "Titan", "5inch-6s"),
         ("lune", "world", "Lune", "Moon", "5inch-6s"),
+        ("a2-un-pour-un", "lesson", "Préparation A2 : un pour un", "A2 practice: the 1:1 rule",
+            "b0dc8f47a71234ae7077f2a928840ddca215d13da15ef4cd39a78aa72f2e2a3a"),
+        ("a2-arret", "lesson", "Préparation A2 : s'arrêter à temps",
+            "A2 practice: stopping in time",
+            "6ecaf85a0573af978e043322ee58ce9f16d84fba92b4add6e5fceebd06dc3249"),
+        ("a2-basse-vitesse", "lesson", "Préparation A2 : trois mètres par seconde",
+            "A2 practice: three metres per second",
+            "8c3046b315de009b1b5b4bd7647463b01e99df9bc69f44ecf8aebcf20e585e17"),
+        ("maison", "map", "Maison", "House",
+            "c776b4a3a9877ea03156fe3a8ac84a06a768bf17ab553f8efbbd78244d3a3102"),
     ]
     .map(|(name, kind, fr, en, print)| (name, kind, fr, en, print.to_owned()));
     assert_eq!(seen, expected);
@@ -860,6 +903,7 @@ fn shipped_maps_end_where_expected() {
         ("bando", [140.0, 100.0], 50.0),
         ("piece", [8.0, 5.0], 0.0),
         ("terrain-ecole", [150.0, 150.0], 50.0),
+        ("maison", [12.0, 8.6], 0.0),
     ] {
         let map = base.map(&ContentId::resolve(name, "etherfpv.base").unwrap());
         let [min, max] = map.unwrap().scene.footprint().unwrap();

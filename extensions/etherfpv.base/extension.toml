@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.9.0"
+version = "1.13.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"
@@ -45,6 +45,7 @@ kind = "map"
 id = "piece"
 title = { fr = "Première pièce", en = "First room" }
 path = "data/maps/piece/1.1.0.dsmap"
+drone = "whoop-65-1s"
 
 [[content]]
 kind = "map"
@@ -196,6 +197,31 @@ id = "lune"
 title = { fr = "Lune", en = "Moon" }
 path = "data/worlds/lune.toml"
 
+[[content]]
+kind = "lesson"
+id = "a2-un-pour-un"
+title = { fr = "Préparation A2 : un pour un", en = "A2 practice: the 1:1 rule" }
+path = "data/lessons/a2-un-pour-un.toml"
+
+[[content]]
+kind = "lesson"
+id = "a2-arret"
+title = { fr = "Préparation A2 : s'arrêter à temps", en = "A2 practice: stopping in time" }
+path = "data/lessons/a2-arret.toml"
+
+[[content]]
+kind = "lesson"
+id = "a2-basse-vitesse"
+title = { fr = "Préparation A2 : trois mètres par seconde", en = "A2 practice: three metres per second" }
+path = "data/lessons/a2-basse-vitesse.toml"
+
+[[content]]
+kind = "map"
+id = "maison"
+title = { fr = "Maison", en = "House" }
+path = "data/maps/maison/1.0.0.dsmap"
+drone = "whoop-65-1s"
+
 [[file]]
 path = "data/drones/5inch-6s/betaflight.txt"
 bytes = 688
@@ -249,6 +275,27 @@ license = "CC-BY-4.0"
 path = "data/drones/whoop-65-1s/physics.toml"
 bytes = 3954
 blake3 = "b3:521113daa0ad9d44cf34898a01cf30cb42016d561e27f7fb494e04082b3355a1"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/a2-arret.toml"
+bytes = 2614
+blake3 = "b3:7c77ed5f3c4dca69db9ebd787f033fbf75be997ba0883920f856bcb09aa0dc3f"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/a2-basse-vitesse.toml"
+bytes = 2576
+blake3 = "b3:e866299fde4138b25693a18714244e1d8df5def372f33e375d2d248049315758"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/lessons/a2-un-pour-un.toml"
+bytes = 8444
+blake3 = "b3:07d0c1fa0ed2b03fd5ded6d93b0b5a048b093470acc8e4b972f4043743a72cde"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
@@ -424,6 +471,55 @@ license = "CC-BY-4.0"
 path = "data/maps/bando/1.2.0.etherfpv.base+5inch-6s.trace.json"
 bytes = 315708
 blake3 = "b3:48312bd8c8ad9555e11b07c065822eae5a782cd220f05215c0fc5e1b406b07a0"
+origin = "etherFPV, tracé calculé par drone-map trace"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/maison/1.0.0.dsmap/ATTRIBUTIONS.json"
+bytes = 3
+blake3 = "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/interieur/maison.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/maison/1.0.0.dsmap/course.json"
+bytes = 2051
+blake3 = "b3:8ff88deaa9a6d32fa35eb482b406759ed6afcead7d6dec0deadb47b7da6af644"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/interieur/maison.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/maison/1.0.0.dsmap/decor.dscol"
+bytes = 26824
+blake3 = "b3:514f38b2e7aeae7c801103b2f1cced8525e2960f46cc104dc608d297a4ad1fed"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/interieur/maison.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/maison/1.0.0.dsmap/manifest.json"
+bytes = 830
+blake3 = "b3:9ffb1bf93cd775cfeb8974a0d033948959e47c5a0c3e95ed8758a59d55978915"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/interieur/maison.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/maison/1.0.0.dsmap/objects.json"
+bytes = 2373
+blake3 = "b3:5c8c7534e5ac64986a59564b90e6cbd3956829d22ef560c61ce8d9d4bfd90375"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/interieur/maison.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/maison/1.0.0.dsmap/validation.json"
+bytes = 2708
+blake3 = "b3:2a297c7cdba5eae9a0fd5eb6c127eac30795d5a14bcad7fe81ce05446197fac6"
+origin = "création etherFPV, générée par drone-map 1.2.0 depuis maps/interieur/maison.json"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/maison/1.0.0.etherfpv.base+whoop-65-1s.trace.json"
+bytes = 114746
+blake3 = "b3:a0b9fb9b0a7fabf591db957810da6265a42a4e8b03c30a3eb835eb088b877cd7"
 origin = "etherFPV, tracé calculé par drone-map trace"
 license = "CC-BY-4.0"
 

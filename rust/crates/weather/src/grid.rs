@@ -7,6 +7,9 @@ use glam::{DMat3, DQuat, DVec2, DVec3, dvec2, dvec3};
 const RAYS: usize = 3;
 /// Bois, dans la table des matières des cartes : les troncs freinent autrement qu'un mur.
 const WOOD: u32 = 16;
+/// Suites de tronc, `TREES` dans `map-core` : ignorées comme le feuillage, le vent d'une forêt vient
+/// de ses seuls troncs. Prises pour des murs, elles feraient des bâtiments en l'air.
+const TREES: std::ops::Range<u32> = 21..27;
 /// Plus bas, un objet ne fait pas de sillage utile à un drone [supposé].
 const LOWEST_BUILDING_M: f64 = 2.0;
 /// Une face plus fermée que cela appartient à un bâtiment [supposé].
@@ -77,10 +80,7 @@ pub(crate) struct Building {
 
 /// Triangles du décor dans le monde : les murs et le sol, puis les troncs debout.
 pub(crate) fn triangles(scene: &Scene, wind: DVec2) -> (Vec<Triangle>, Vec<Trunk>) {
-    let wood = |rank: u32| {
-        let found = scene.materials.get(rank as usize);
-        found.is_some_and(|m| m.id == WOOD)
-    };
+    let material = |rank: u32| scene.materials.get(rank as usize).map(|m| m.id);
     let (mut all, mut trunks) = (Vec::new(), Vec::new());
     let mut trunk = Vec::new();
     for i in &scene.instances {
@@ -92,7 +92,11 @@ pub(crate) fn triangles(scene: &Scene, wind: DVec2) -> (Vec<Triangle>, Vec<Trunk
             DVec3::from_array(i.position) + turn * (local * i.scale)
         };
         for (t, rank) in mesh.triangles.iter().zip(&mesh.triangle_materials) {
-            let part = if wood(*rank) { &mut trunk } else { &mut all };
+            let part = match material(*rank) {
+                Some(WOOD) => &mut trunk,
+                Some(id) if TREES.contains(&id) => continue,
+                _ => &mut all,
+            };
             part.push(t.map(place));
         }
         trunks.extend(Trunk::new(&trunk, wind));

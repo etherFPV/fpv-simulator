@@ -22,7 +22,7 @@ pub use duel::{
 };
 pub use game::{
     Body, Device, Events, Flight, Game, GameError, GameEvent, GameView, Pilot, Reasons, Request,
-    TAKEOFF_NS, Tick, Timed,
+    SMALL_M, TAKEOFF_NS, Tick, Timed,
 };
 pub use lead::{Dot, Lead, Motion, Route};
 pub use lesson::{

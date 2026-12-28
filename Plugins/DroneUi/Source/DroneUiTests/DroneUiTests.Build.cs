@@ -6,6 +6,6 @@ public class DroneUiTests : ModuleRules
 	public DroneUiTests(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "Slate", "SlateCore", "ImageCore", "DroneUiModel", "DroneUi", "DroneSim", "Projects", "ApplicationCore", "RenderCore" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "Slate", "SlateCore", "ImageCore", "DroneUiModel", "DroneUi", "DroneSim", "Projects", "ApplicationCore", "RenderCore", "Sockets" });
 	}
 }

@@ -62,6 +62,7 @@ drone-power = { path = "crates/drone-power" }
 weather = { path = "crates/weather" }
 drone-spec = { path = "crates/drone-spec" }
 drone-calc = { path = "crates/drone-calc" }
+hangar-core = { path = "crates/hangar-core" }
 
 [profile.release]
 debug = 1

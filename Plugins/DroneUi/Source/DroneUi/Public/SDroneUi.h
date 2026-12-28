@@ -44,13 +44,11 @@ private:
 	TSharedRef<SWidget> Panel(TSharedRef<SWidget> Content) const;
 	TSharedRef<SWidget> Row(int32 Index, const FDroneUiModel::FRow& Content, double Width, double Height);
 	TSharedRef<SWidget> Help();
-	double Measure(const FString& Content, double Size, bool bBold) const;
+	double Measure(const FString& Content, double Size, bool bBold, double Scale = 1) const;
 	/** Avant le vol : une colonne par partie de ligne, à la taille de son plus long texte. */
 	struct FColumns
 	{
 		double Label = 0, Value = 0, Count = 0;
-		/** Réduction de la taille des valeurs, 1 si tout tient. */
-		double Shrink = 1;
 	};
 	FColumns Columns() const;
 	double MenuWidth() const;

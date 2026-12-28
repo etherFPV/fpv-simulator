@@ -16,6 +16,8 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "SDroneUi.h"
+#include "SocketSubsystem.h"
+#include "Sockets.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 /** Le vrai jeu, piloté par de vraies touches : scripts/unreal.sh essai-menus. */
@@ -30,6 +32,9 @@ struct FStep
 	double Seconds = 5;
 };
 
+/** Plus longue attente entre deux images depuis la dernière remise à zéro. */
+double LastFrame = 0, LongestFrame = 0;
+
 /** Joue les étapes l'une après l'autre, une image à la fois. La première qui échoue arrête tout. */
 class FPlaySteps : public IAutomationLatentCommand
 {
@@ -43,6 +48,8 @@ public:
 		}
 		const FStep& Step = Steps[Next];
 		const double Now = FPlatformTime::Seconds();
+		LongestFrame = FMath::Max(LongestFrame, LastFrame > 0 ? Now - LastFrame : 0);
+		LastFrame = Now;
 		if (Since == 0)
 		{
 			Since = Now;
@@ -93,6 +100,22 @@ int32 Sceneries()
 	return Count;
 }
 
+/** Betaflight Configurator demande d'abord la version, au même port et dans le même langage. */
+bool ConfiguratorAnswers()
+{
+	ISocketSubsystem* All = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	const TSharedRef<FInternetAddr> To = All->CreateInternetAddr();
+	bool bValid = false;
+	To->SetIp(TEXT("127.0.0.1"), bValid);
+	To->SetPort(5761);
+	const FUniqueSocket Line = All->CreateUniqueSocket(NAME_Stream, TEXT("Configurator"));
+	const uint8 Ask[] = { '$', 'M', '<', 0, 1, 1 };
+	uint8 Answer[3] = {};
+	int32 Done = 0;
+	return Line && bValid && Line->Connect(*To) && Line->Send(Ask, sizeof Ask, Done) && Line->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(2))
+		&& Line->Recv(Answer, sizeof Answer, Done) && Done == 3 && Answer[0] == '$' && Answer[1] == 'M' && Answer[2] == '>';
+}
+
 void Key(const FKey& Which, bool bDown, bool bRepeat = false)
 {
 	const FKeyEvent Event(Which, FModifierKeysState(), 0, bRepeat, 0, 0);
@@ -114,7 +137,7 @@ void Pad(const TCHAR* Kind, int32 Code, int32 Value)
 	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s %d %d\n"), Kind, Code, Value), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
 // Codes Linux d'une DualSense. Gaz : 0 en haut, 128 au repos.
-constexpr int32 Cross = 0x130, Circle = 0x131, Triangle = 0x133, Shoulder = 0x136, Options = 0x13b, ThrottleAxis = 1, RollAxis = 3, HatY = 17;
+constexpr int32 Cross = 0x130, Circle = 0x131, Triangle = 0x133, Shoulder = 0x136, OtherShoulder = 0x137, LeftStick = 0x13d, Options = 0x13b, ThrottleAxis = 1, RollAxis = 3, HatY = 17;
 /** Décompte de 3 s avant la reprise, et un peu de marge pour la vérifier des deux côtés. */
 constexpr double Countdown = 3, Early = 2.2;
 
@@ -333,7 +356,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 6 && M.Prefs().bNight; });
+	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 7 && M.Prefs().bNight; });
 	S.Photo(TEXT("accueil-nuit"));
 	S.Press({ EKeys::Enter, EKeys::Down });
 	S.Photo(TEXT("carte-nuit"));
@@ -415,7 +438,8 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("reapparu-nuit"));
 	S.Leave();
 
-	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Left, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	// La première pièce amène son petit drone.
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Left, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Flight(TEXT("second vol, en contre-la-montre"), 30);
 	S.Photo(TEXT("vol-chrono"));
 	S.Leave();
@@ -626,6 +650,8 @@ bool FDroneUiGameSwitchTest::RunTest(const FString&)
 	S.Tap({ Cross });
 	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
 	S.Wait(9);
+	const TSharedRef<FVector> Start = MakeShared<FVector>();
+	S.Steps.Add({ TEXT("départ"), [Start] { *Start = Place(); } });
 	Switch(true);
 	S.Wait(0.5);
 	S.Axis(ThrottleAxis, 70);
@@ -647,6 +673,15 @@ bool FDroneUiGameSwitchTest::RunTest(const FString&)
 	S.Axis(ThrottleAxis, 70);
 	S.Rises(TEXT("reparti après la reprise"), 2, 50);
 	S.Axis(ThrottleAxis, 128);
+	// Les interrupteurs choisis à l'étalonnage : R1 met en pause, L3 ramène au départ.
+	S.Tap({ OtherShoulder });
+	S.Reach(TEXT("pause par la radio"), EDroneUiScreen::Pause);
+	S.Tap({ Cross });
+	S.Reach(TEXT("reprise après la radio"), EDroneUiScreen::Flight);
+	S.Wait(Countdown + 0.5);
+	S.Tap({ LeftStick });
+	S.Wait(3);
+	S.Steps.Add({ TEXT("réapparu par la radio"), [this, Start] { TestEqual(TEXT("réapparu par la radio"), Place(), *Start, 20.0); } });
 	Switch(false);
 	S.Leave();
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
@@ -655,7 +690,7 @@ bool FDroneUiGameSwitchTest::RunTest(const FString&)
 
 DRONEUI_TEST(FDroneUiGameTuningTest, "DroneUiJeu.Betaflight")
 
-/** Le vrai Betaflight, par les menus : un type de rates choisi, appliqué, puis relu en rouvrant l'écran. scripts/ui.sh betaflight. */
+/** Le vrai Betaflight, par les menus : un type de rates choisi, appliqué, puis relu en rouvrant l'écran. D'abord un vol : Configurator y répond, même quand le jeu n'a plus la fenêtre, et l'image ne se fige pas ensuite. scripts/ui.sh betaflight. */
 bool FDroneUiGameTuningTest::RunTest(const FString&)
 {
 	FScript S{ *this };
@@ -665,12 +700,48 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 		S.Steps.Add({ What, nullptr, [Ui = S.Ui, Right] { return Right(*(*Ui)->GetModel()); }, Seconds });
 	};
 	auto Read = [&] { Until(TEXT("réglages lus"), [](const FDroneUiModel& M) { return M.Rows()[0].Value == TEXT("Ouvrir"); }, 60); };
+	// Une image longue se voit : 0,3 s au plus [supposé]. Betaflight, lui, met jusqu'à 3 s à s'arrêter.
+	auto Smooth = [&](const TCHAR* What)
+	{
+		S.Steps.Add({ What, [this, What = FString(What)]
+			{
+				TestTrue(FString::Printf(TEXT("%s : image la plus longue %.2f s"), *What, LongestFrame), LongestFrame < 0.3);
+				UE_LOG(LogTemp, Display, TEXT("DRONEUI_FIGE %s : %.3f s"), *What, LongestFrame);
+			} });
+	};
+	auto Fresh = [&] { S.Steps.Add({ TEXT("mesure"), [] { LongestFrame = 0; } }); };
 	S.Open();
+	S.AtHome(TEXT("Voler"));
+	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Reach(TEXT("en vol, posé"), EDroneUiScreen::Flight, 30);
+	S.Steps.Add({ TEXT("autre fenêtre"), [] { FSlateApplication::Get().ProcessApplicationActivationEvent(false); } });
+	S.Wait(6);
+	S.Steps.Add({ TEXT("Configurator répond"), [this] { TestTrue(TEXT("Configurator répond, jeu à l'arrière-plan"), ConfiguratorAnswers()); } });
+	S.Check(TEXT("changer de fenêtre ne met pas en pause"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Flight; });
+	S.Steps.Add({ TEXT("retour au jeu"), [] { FSlateApplication::Get().ProcessApplicationActivationEvent(true); } });
+	S.Press({ EKeys::Escape });
+	S.Reach(TEXT("pause"), EDroneUiScreen::Pause);
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down });
+	S.Photo(TEXT("pause-betaflight-nuit"));
+	S.Press({ EKeys::Up, EKeys::Enter });
+	S.Reach(TEXT("vol quitté"), EDroneUiScreen::PreFlight);
+	S.Press({ EKeys::Escape });
 	S.AtHome(TEXT("Réglages"));
 	S.Press({ EKeys::Enter });
 	S.Reach(TEXT("réglages"), EDroneUiScreen::Settings);
-	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down });
+	Fresh();
+	S.Press({ EKeys::Enter });
 	S.Reach(TEXT("Betaflight"), EDroneUiScreen::Betaflight);
+	S.Wait(0.3);
+	Smooth(TEXT("ouvert juste après un vol"));
+	Fresh();
+	S.Press({ EKeys::Escape });
+	S.Reach(TEXT("quitté pendant la lecture"), EDroneUiScreen::Settings);
+	S.Wait(0.3);
+	Smooth(TEXT("quitté pendant la lecture"));
+	S.Press({ EKeys::Enter });
+	S.Reach(TEXT("Betaflight, de nouveau"), EDroneUiScreen::Betaflight);
 	Read();
 	S.Photo(TEXT("betaflight-nuit"));
 	S.Press({ EKeys::Enter });
@@ -685,7 +756,7 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	Until(TEXT("appliqué"), [](const FDroneUiModel& M) { return M.Rows()[2].Value == TEXT("Rien à changer"); }, 60);
 	S.Press({ EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("versions"), EDroneUiScreen::Versions);
-	S.Check(TEXT("ancienne version gardée"), [](const FDroneUiModel& M) { return !M.Rows()[0].Value.IsEmpty(); });
+	S.Check(TEXT("ancienne version gardée, la première est d'origine"), [](const FDroneUiModel& M) { return M.Rows().Last().Value == TEXT("Réglages d’origine"); });
 	S.Photo(TEXT("versions-nuit"));
 	// Rouvert : relu par un autre Betaflight, dans le fichier du pilote.
 	S.Press({ EKeys::Escape, EKeys::Escape });
@@ -695,7 +766,44 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	Read();
 	S.Press({ EKeys::Enter });
 	S.Check(TEXT("type gardé"), [Chosen](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Rates && M.Rows()[0].Value == *Chosen; });
-	S.Press({ EKeys::Escape, EKeys::Escape, EKeys::Down, EKeys::Enter });
+	// Le fichier change hors du jeu pendant un brouillon : refusé, dit, et rien n'est écrasé. Une ligne que Betaflight refuse n'est pas possible
+	// d'ici, nos bornes sont les siennes : voir `sitl.rs` et `reglages.rs`.
+	S.Press({ EKeys::Right, EKeys::Escape });
+	const TSharedRef<TArray<uint8>> Outside = MakeShared<TArray<uint8>>();
+	S.Steps.Add({ TEXT("fichier changé hors du jeu"), [this, Outside]
+		{
+			TArray<FString> Kept;
+			FString File;
+			FParse::Value(FCommandLine::Get(), TEXT("DroneDossier="), File);
+			File /= TEXT("betaflight");
+			IFileManager::Get().FindFiles(Kept, *(File / TEXT("versions/*.bin")), true, false);
+			Kept.Sort();
+			TestTrue(TEXT("version d'origine trouvée"), Kept.Num() > 1 && FFileHelper::LoadFileToArray(*Outside, *(File / TEXT("versions") / Kept[0])) && FFileHelper::SaveArrayToFile(*Outside, *(File / TEXT("eeprom.bin"))));
+		} });
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Enter });
+	Until(TEXT("refus dit"), [](const FDroneUiModel& M) { return M.Subtitle().Contains(TEXT("changés hors du jeu")); }, 60);
+	S.Photo(TEXT("betaflight-refus-nuit"));
+	S.Check(TEXT("valeur relue, brouillon parti"), [](const FDroneUiModel& M) { return M.Rows()[2].Value == TEXT("Rien à changer"); });
+	S.Steps.Add({ TEXT("rien d'écrasé"), [this, Outside]
+		{
+			TArray<uint8> Now;
+			FString File;
+			FParse::Value(FCommandLine::Get(), TEXT("DroneDossier="), File);
+			File /= TEXT("betaflight");
+			TestTrue(TEXT("rien d'écrasé"), FFileHelper::LoadFileToArray(Now, *(File / TEXT("eeprom.bin"))) && Now == *Outside);
+		} });
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Enter });
+	S.Check(TEXT("type d'origine montré"), [Before](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Rates && M.Rows()[0].Value == *Before; });
+	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Reach(TEXT("aide de Configurator"), EDroneUiScreen::Configurator);
+	S.Photo(TEXT("configurator-nuit"));
+	S.Press({ EKeys::Escape });
+	Fresh();
+	S.Press({ EKeys::Escape });
+	S.Reach(TEXT("page quittée"), EDroneUiScreen::Settings);
+	S.Wait(0.3);
+	Smooth(TEXT("page quittée"));
+	S.Press({ EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("affichage en vol"), EDroneUiScreen::Osd);
 	S.Photo(TEXT("osd-nuit"));
 	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Enter });
@@ -704,6 +812,59 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	S.Press({ EKeys::Escape, EKeys::Escape, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("problèmes"), EDroneUiScreen::Problems);
 	S.Photo(TEXT("problemes-nuit"));
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGameWorkshopTest, "DroneUiJeu.Atelier")
+
+/** Batterie changée et gardée, vol ; une autre, second vol : sans relancer le jeu. Les masses volées sont lues par scripts/unreal.sh essai-atelier. */
+bool FDroneUiGameWorkshopTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	auto Until = [&](const TCHAR* What, TFunction<bool(const FDroneUiModel&)> Right)
+	{
+		S.Steps.Add({ What, nullptr, [Ui = S.Ui, Right] { return Right(*(*Ui)->GetModel()); }, 20 });
+	};
+	enum { BatteryRow = 3, KeepRow = 4, FlyRow = 8 };
+	auto AtRow = [&](int32 Row)
+	{
+		S.Steps.Add({ TEXT("ligne de l'atelier"), nullptr, [Ui = S.Ui, Row]
+			{
+				const int32 At = (*Ui)->GetModel()->Selected();
+				if (At != Row)
+				{
+					const FKey Which = At < Row ? EKeys::Down : EKeys::Up;
+					Key(Which, true);
+					Key(Which, false);
+				}
+				return At == Row;
+			} });
+	};
+	S.Open();
+	for (const TCHAR* Name : { TEXT("atelier-premier"), TEXT("atelier-second") })
+	{
+		S.AtHome(TEXT("Atelier"));
+		S.Press({ EKeys::Enter });
+		S.Reach(TEXT("atelier"), EDroneUiScreen::Workshop);
+		Until(TEXT("drones et pièces lus"), [](const FDroneUiModel& M) { return M.Rows()[BatteryRow].Value.Contains(TEXT("mAh")) && !M.Subtitle().Contains(TEXT("…")); });
+		AtRow(BatteryRow);
+		S.Press({ EKeys::Right });
+		Until(TEXT("avant et après"), [](const FDroneUiModel& M) { return M.Subtitle().Contains(TEXT("→")) && !M.Subtitle().Contains(TEXT("…")); });
+		S.Photo(Name);
+		AtRow(KeepRow);
+		S.Press({ EKeys::Enter });
+		Until(TEXT("gardé"), [](const FDroneUiModel& M) { return M.Rows()[KeepRow].Value == TEXT("Rien à garder"); });
+		AtRow(FlyRow);
+		S.Press({ EKeys::Enter });
+		S.Reach(TEXT("avant le vol"), EDroneUiScreen::PreFlight);
+		S.Check(TEXT("son drone, permis tout de suite"), [](const FDroneUiModel& M) { return M.Choice().Drone.StartsWith(TEXT("local/")) && M.Verdict().Name != TEXT("Vol impossible"); });
+		AtRow(DroneUiChoiceRows);
+		S.Press({ EKeys::Enter });
+		S.Flight(Name, 100);
+		S.Leave();
+		S.Press({ EKeys::Escape });
+	}
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }

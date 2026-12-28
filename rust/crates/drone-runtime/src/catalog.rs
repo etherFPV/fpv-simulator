@@ -86,6 +86,8 @@ pub struct Entry {
     pub calibrated: bool,
     /// Ambiances d'une carte, la première par défaut. Vide : temps clair.
     pub looks: Vec<&'static str>,
+    /// Drone conseillé pour une carte : celui de son contrôle.
+    pub drone: Option<ContentId>,
 }
 
 #[derive(Clone, Debug)]
@@ -182,6 +184,7 @@ struct Declared {
     calibrated: bool,
     #[serde(default)]
     looks: Vec<String>,
+    drone: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -290,6 +293,11 @@ impl Manifest {
             if !c.looks.is_empty() && kind.0 != MAP {
                 return Err(bad(format!("{id} : « looks » est réservé aux cartes")));
             }
+            if c.drone.is_some() && kind.0 != MAP {
+                return Err(bad(format!("{id} : « drone » est réservé aux cartes")));
+            }
+            let drone = c.drone.map(|d| ContentId::resolve(&d, &catalog.id));
+            let drone = drone.transpose().map_err(bad)?;
             let looks = check_looks(&c.looks).map_err(|e| bad(format!("{id} : {e}")))?;
             catalog.faults.insert(c.path.clone(), None);
             let place = (kind.0, c.path);
@@ -302,7 +310,16 @@ impl Manifest {
                 title: c.title,
                 calibrated: c.calibrated,
                 looks,
+                drone,
             });
+        }
+        for e in &catalog.entries {
+            let Some(d) = &e.drone else { continue };
+            // Un drone d'une autre extension ne se vérifie pas ici : le menu l'ignore s'il manque.
+            let place = catalog.places.get(d);
+            if d.extension() == catalog.id && place.is_none_or(|p| p.0 != DRONE) {
+                return Err(bad(format!("{} : drone conseillé « {d} » inconnu", e.id)));
+            }
         }
         Ok(catalog)
     }

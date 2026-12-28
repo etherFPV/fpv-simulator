@@ -12,6 +12,11 @@ const THROTTLE_ALIGN_US: u16 = 50;
 const CENTER_US: u16 = 50;
 /// Un interrupteur est actif aux trois quarts de sa course.
 const SWITCH_ON_US: u16 = 1750;
+/// Appui compté : relâché seulement sous ce seuil, au-dessus du milieu d'un interrupteur à trois
+/// positions. Un curseur qui tremble ne recompte pas [supposé].
+const SWITCH_OFF_US: u16 = 1600;
+/// Repos avant un nouvel appui : un contact qui rebondit ne recompte pas [supposé].
+const SWITCH_REST_S: f64 = 0.05;
 const THROTTLE: usize = 2;
 /// Roulis, tangage et lacet au centre, gaz et interrupteurs en bas.
 const NEUTRAL: [u16; 16] = {
@@ -110,19 +115,37 @@ impl Toggle {
 /// Appuis comptés sur un interrupteur qui commande le jeu.
 #[derive(Clone, Copy)]
 struct Presses {
-    switch: Toggle,
+    /// Part à vrai : un interrupteur déjà levé ne compte pas.
+    on: bool,
+    /// Relâché depuis cette heure.
+    off_since_s: Option<f64>,
     count: u32,
 }
 
 impl Presses {
     const NONE: Self = Self {
-        switch: Toggle::OFF,
+        on: true,
+        off_since_s: None,
         count: 0,
     };
 
-    fn update(&mut self, source: Option<Switch>, raw: &RawState) {
-        let on = source.is_some_and(|s| switch_pulse(s, raw) >= SWITCH_ON_US);
-        self.count = self.count.wrapping_add(self.switch.rising(on).into());
+    fn update(&mut self, source: Option<Switch>, raw: &RawState, time_s: f64) {
+        let limit = if self.on { SWITCH_OFF_US } else { SWITCH_ON_US };
+        self.on = source.is_some_and(|s| switch_pulse(s, raw) >= limit);
+        if !self.on {
+            self.off_since_s.get_or_insert(time_s);
+        } else if let Some(since) = self.off_since_s.take() {
+            let rested = time_s - since >= SWITCH_REST_S;
+            self.count = self.count.wrapping_add(rested.into());
+        }
+    }
+
+    /// Appareil perdu : son retour n'est pas un appui.
+    fn forget(&mut self) {
+        *self = Self {
+            count: self.count,
+            ..Self::NONE
+        };
     }
 }
 
@@ -187,8 +210,6 @@ impl Mapper {
                 source => switch_pulse(source, raw),
             };
         }
-        self.pause.update(self.cal.pause, raw);
-        self.respawn.update(self.cal.respawn, raw);
         self.pilot = Some(pilot);
         self.output(pilot)
     }
@@ -258,6 +279,12 @@ impl Mapper {
     /// Gaz du pilote en ce moment, quel que soit le destinataire.
     pub fn throttle(&self) -> Option<u16> {
         self.pilot.map(|p| p[THROTTLE])
+    }
+
+    /// Compte les appuis sur « pause » et « réapparaître ». À appeler comme [`Self::channels`], à l'heure du rapport.
+    pub fn count_presses(&mut self, raw: &RawState, time_s: f64) {
+        self.pause.update(self.cal.pause, raw, time_s);
+        self.respawn.update(self.cal.respawn, raw, time_s);
     }
 
     /// Appuis sur « pause » et « réapparaître » depuis le début.
@@ -357,8 +384,8 @@ impl Mapper {
         self.lost |= self.owner == Owner::Drone || self.held.is_some();
         self.disarm();
         self.toggles = [Toggle::OFF; 16];
-        self.pause.switch = Toggle::OFF;
-        self.respawn.switch = Toggle::OFF;
+        self.pause.forget();
+        self.respawn.forget();
         self.pilot = None;
     }
 

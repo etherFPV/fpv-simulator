@@ -7,6 +7,7 @@
 #include "DroneMap.h"
 #include "DronePawn.h"
 #include "DroneSimConvert.h"
+#include "DroneSimTexts.h"
 #include "DroneTestOptions.h"
 #include "DroneWeather.h"
 #include "DroneWorld.h"
@@ -98,6 +99,35 @@ FString ExtensionsFolder()
 	return Folder.IsEmpty() ? Folder : Folder / TEXT("extensions");
 }
 
+/** Base, extensions et atelier du joueur ; vide : la base seule. Attend le disque. Tout thread. */
+FDroneLibrary ReadLibrary(const FString& Player)
+{
+	const DsApi* Api = DroneSim::Api();
+	FDroneLibrary Out;
+	const double Start = FPlatformTime::Seconds();
+	char Why[512] = {};
+	const FTCHARToUTF8 Extensions(*(Player / TEXT("extensions"))), Root(*Player);
+	const bool bPlayer = !Player.IsEmpty();
+	if (Api->open_player_library(TCHAR_TO_UTF8(*DroneSim::BaseFolder()), bPlayer ? (const char*)Extensions.Get() : nullptr, bPlayer ? (const char*)Root.Get() : nullptr, &Out.Catalog, Why, sizeof(Why)) != DS_OK)
+	{
+		UE_LOG(LogDroneSim, Error, TEXT("Contenu du jeu refusé : %s"), UTF8_TO_TCHAR(Why));
+		return Out;
+	}
+	Out.Contents = DroneSim::ReadContents(*Out.Catalog);
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CATALOGUE contenus=%d ms=%.2f"), Out.Contents.Num(), 1000 * (FPlatformTime::Seconds() - Start));
+	for (const FDroneContent& One : Out.Contents)
+	{
+		UE_CLOG(One.State != EDroneContentState::Available, LogDroneSim, Warning, TEXT("%s : %s"), *One.Id, *One.Problem);
+	}
+	DsExtensionsView View = {};
+	Api->catalog_extensions(Out.Catalog, &View);
+	for (const DsExtension& One : MakeArrayView(View.extensions, View.count))
+	{
+		UE_CLOG(One.state != DS_CONTENT_AVAILABLE, LogDroneSim, Warning, TEXT("Extension %s : %s"), UTF8_TO_TCHAR(One.id), UTF8_TO_TCHAR(One.problem));
+	}
+	return Out;
+}
+
 /** Attend le disque. Tout thread, tant que le catalogue reste ouvert. */
 FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FDroneFlightChoice& Choice)
 {
@@ -109,7 +139,7 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 	{
 		// Le vol dira pourquoi au pilote : ici, la cause va au journal.
 		UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_RECORDS carte refusée, %s : %s"), *Choice.Map, *Read.Error);
-		Out.Error = TEXT("carte refusée");
+		Out.Error = DroneSim::Said(TEXT("refus.carte_courte"), DroneSim::IsEnglish());
 		Read.Close();
 		return Out;
 	}
@@ -141,7 +171,9 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 		UE_CLOG(!bAsked, LogDroneSim, Warning, TEXT("DRONESIM_RECORDS %s"), UTF8_TO_TCHAR(Why));
 		return Outlook;
 	};
-	Out.bWallWind = Ask(nullptr).obstacles == DS_OBSTACLES_FELT;
+	const DsOutlook Seen = Ask(nullptr);
+	Out.bWallWind = Seen.obstacles == DS_OBSTACLES_FELT;
+	Out.bTooBig = Seen.too_big != 0;
 	if (!Out.bHasCourse || Folder.IsEmpty())
 	{
 		return Out;
@@ -159,7 +191,7 @@ FDroneRecords ReadBest(const DsCatalog* Catalog, const FString& Folder, const FD
 		UE_CLOG(Why[0] != 0, LogDroneSim, Warning, TEXT("DRONESIM_RECORDS %s"), UTF8_TO_TCHAR(Why));
 		if (!bRead)
 		{
-			Out.Error = UTF8_TO_TCHAR(Why);
+			Out.Error = DroneSim::Said(TEXT("record.illisible"), DroneSim::IsEnglish());
 			return Out;
 		}
 		for (uint32 i = 0; i < Count; ++i)
@@ -217,7 +249,9 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 		{
 			New.Looks.Add(UTF8_TO_TCHAR(One.looks[k]));
 		}
+		New.Drone = UTF8_TO_TCHAR(One.drone);
 		New.bCommunity = One.community != 0;
+		New.bCheckFailed = One.check == DS_CHECK_FAILED;
 		if (New.Kind != TEXT("weather") || New.State != EDroneContentState::Available)
 		{
 			continue;
@@ -250,7 +284,10 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 		}
 		if (One.Kind == TEXT("drone"))
 		{
-			One.EarthProblem = EarthProblem(Catalog, One.Id);
+			DsVehicle Vehicle;
+			One.EarthProblem = EarthProblem(Catalog, One.Id, Vehicle);
+			One.Mass = Vehicle.mass_kg;
+			One.Cells = (int32)Vehicle.cells;
 		}
 		else if (One.Kind == TEXT("world") && !ReadWorld(Catalog, One.Id, One.World, One.Problem))
 		{
@@ -267,7 +304,6 @@ void UDroneSimSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	const DsApi* Api = DroneSim::Api();
 	if (!Api)
 	{
-		CatalogError = DroneSim::LoadError();
 		return;
 	}
 	if (const FString Folder = ExtensionsFolder(); !Folder.IsEmpty())
@@ -280,45 +316,25 @@ void UDroneSimSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			UE_LOG(LogDroneSim, Warning, TEXT("Extensions : %s"), *Leftover);
 		}
 	}
-	OpenCatalog();
+	UseLibrary(ReadLibrary(ProfileFolder()));
 }
 
-void UDroneSimSubsystem::OpenCatalog()
+void UDroneSimSubsystem::UseLibrary(FDroneLibrary&& New)
 {
-	const DsApi* Api = DroneSim::Api();
 	if (Catalog)
 	{
-		Api->close_catalog(Catalog);
-		Catalog = nullptr;
+		DroneSim::Api()->close_catalog(Catalog);
 	}
-	Contents.Reset();
-	CatalogError.Reset();
-	const double Start = FPlatformTime::Seconds();
-	char Why[512] = {};
-	const FString Folder = ExtensionsFolder();
-	if (Api->open_library(TCHAR_TO_UTF8(*DroneSim::BaseFolder()), Folder.IsEmpty() ? nullptr : (const char*)FTCHARToUTF8(*Folder).Get(), &Catalog, Why, sizeof(Why)) != DS_OK)
-	{
-		CatalogError = FString::Printf(TEXT("Contenu du jeu refusé : %s"), UTF8_TO_TCHAR(Why));
-#if !WITH_EDITOR
-		// Le joueur n'a que faire du chemin, qui cache la raison sur l'écran.
-		CatalogError.ReplaceInline(*(DroneSim::BaseFolder() + TEXT(" : ")), TEXT(""));
-		CatalogError += TEXT(". Réinstalle le jeu.");
-#endif
-		UE_LOG(LogDroneSim, Error, TEXT("%s"), *CatalogError);
-		return;
-	}
-	Contents = DroneSim::ReadContents(*Catalog);
-	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CATALOGUE contenus=%d ms=%.2f"), Contents.Num(), 1000 * (FPlatformTime::Seconds() - Start));
-	for (const FDroneContent& One : Contents)
-	{
-		UE_CLOG(One.State != EDroneContentState::Available, LogDroneSim, Warning, TEXT("%s : %s"), *One.Id, *One.Problem);
-	}
-	DsExtensionsView View = {};
-	Api->catalog_extensions(Catalog, &View);
-	for (const DsExtension& One : MakeArrayView(View.extensions, View.count))
-	{
-		UE_CLOG(One.state != DS_CONTENT_AVAILABLE, LogDroneSim, Warning, TEXT("Extension %s : %s"), UTF8_TO_TCHAR(One.id), UTF8_TO_TCHAR(One.problem));
-	}
+	Catalog = New.Catalog;
+	Contents = MoveTemp(New.Contents);
+	bBadCatalog = !Catalog;
+	++ContentsNumber;
+}
+
+FString UDroneSimSubsystem::GetCatalogError() const
+{
+	const bool bEnglish = DroneSim::IsEnglish();
+	return bBadCatalog ? DroneSim::Said(TEXT("refus.contenu"), bEnglish, { { TEXT("conseil"), DroneSim::Said(TEXT("module.reinstaller"), bEnglish) } }) : DroneSim::LoadError();
 }
 
 bool UDroneSimSubsystem::ReopenContents()
@@ -327,17 +343,79 @@ bool UDroneSimSubsystem::ReopenContents()
 	{
 		return true;
 	}
-	const bool bReads = (ReadingRecords.IsValid() && !ReadingRecords.IsReady()) || (Closing.IsValid() && !Closing.IsReady()) || (LessonReader && LessonReader->IsReading());
-	if (bReads || Session || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
+	TakeContents();
+	if (Fresh || IsCatalogRead() || Session || (Step != EDroneFlightStep::Idle && Step != EDroneFlightStep::Failed))
 	{
 		return false;
 	}
-	// Une réponse lue dans l'ancien catalogue ne vaut plus rien.
+	ForgetReadings();
+	UseLibrary(ReadLibrary(ProfileFolder()));
+	return true;
+}
+
+bool UDroneSimSubsystem::IsCatalogRead() const
+{
+	return (ReadingRecords.IsValid() && !ReadingRecords.IsReady()) || (Tuning.IsValid() && !Tuning.IsReady()) || (Closing.IsValid() && !Closing.IsReady()) || (LessonReader && LessonReader->IsReading());
+}
+
+void UDroneSimSubsystem::ForgetReadings()
+{
 	ReadingRecords.Reset();
 	RecordsFor.Reset();
 	LessonReader = MakeUnique<FDroneLessonReader>();
-	OpenCatalog();
-	return true;
+}
+
+int32 UDroneSimSubsystem::TakeContents()
+{
+	// Un vol demandé n'a encore rien pris au catalogue tant que sa carte ne se lit pas.
+	const bool bFree = !Session && (Step == EDroneFlightStep::Idle || Step == EDroneFlightStep::Failed || (Step == EDroneFlightStep::Reading && !Reading.IsValid()));
+	if (Fresh && bFree && !IsCatalogRead())
+	{
+		// Refusé, l'ancien sert encore.
+		if (Fresh->Catalog)
+		{
+			ForgetReadings();
+			UseLibrary(MoveTemp(*Fresh));
+		}
+		Fresh.Reset();
+	}
+	return ContentsNumber;
+}
+
+TUniquePtr<FDroneSimWorkshop> UDroneSimSubsystem::OpenWorkshop(FString& OutError)
+{
+	if (Closing.IsValid() && !Closing.IsReady())
+	{
+		return nullptr;
+	}
+	const FString Folder = ProfileFolder();
+	if (Session || Folder.IsEmpty())
+	{
+		OutError = DroneSim::Said(Session ? TEXT("refus.occupe") : TEXT("refus.dossier"), DroneSim::IsEnglish());
+		return nullptr;
+	}
+	return FDroneSimWorkshop::Open(Folder, DroneSim::GameFile(DroneSim::EGameFile::Headless), BetaflightProgram(), OutError);
+}
+
+void UDroneSimSubsystem::CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop)
+{
+	Workshop->Do(FDroneSimWorkshop::EAction::Stop);
+	TSharedPtr<FDroneLibrary> Unused = MoveTemp(Fresh);
+	Fresh = MakeShared<FDroneLibrary>();
+	Closing = Async(EAsyncExecution::Thread, [Before = MoveTemp(Closing), Old = MoveTemp(Unused), Shop = MoveTemp(Workshop), New = Fresh, Player = ProfileFolder()]() mutable
+		{
+			if (Before.IsValid())
+			{
+				Before.Wait();
+			}
+			if (Old && Old->Catalog)
+			{
+				DroneSim::Api()->close_catalog(Old->Catalog);
+			}
+			// Jusqu'à 0,2 s pendant un calcul [Mesuré].
+			Shop.Reset();
+			*New = ReadLibrary(Player);
+		});
 }
 
 FString UDroneSimSubsystem::GetPlayerFolder() const
@@ -347,7 +425,7 @@ FString UDroneSimSubsystem::GetPlayerFolder() const
 
 void UDroneSimSubsystem::MarkRefused(const TCHAR* Kind, const FString& Id, const FString& Why)
 {
-	const FString Full = Id.Contains(TEXT("/")) ? Id : BasePrefix + Id;
+	const FString Full = DroneSim::FullId(Id);
 	// « == » ignore la casse, pas le catalogue.
 	FDroneContent* One = Contents.FindByPredicate([&](const FDroneContent& C) { return C.Id.Equals(Full, ESearchCase::CaseSensitive) && C.Kind == Kind; });
 	if (One && One->State == EDroneContentState::Available)
@@ -368,7 +446,16 @@ void UDroneSimSubsystem::Deinitialize()
 		// Elle lit encore le catalogue.
 		ReadingRecords.Wait();
 	}
+	if (Tuning.IsValid())
+	{
+		Tuning.Wait();
+	}
 	LessonReader.Reset();
+	if (Fresh && Fresh->Catalog)
+	{
+		DroneSim::Api()->close_catalog(Fresh->Catalog);
+	}
+	Fresh.Reset();
 	if (Catalog)
 	{
 		DroneSim::Api()->close_catalog(Catalog);
@@ -391,17 +478,44 @@ TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, c
 {
 	if (Session || !Catalog)
 	{
-		OutError = Session ? FString(TEXT("Un vol est en cours")) : CatalogError;
+		OutError = Session ? DroneSim::Said(TEXT("refus.occupe"), DroneSim::IsEnglish()) : GetCatalogError();
 		return nullptr;
 	}
-	// Un vol qui se ferme tient encore les ports de Betaflight.
-	WaitClosed();
-	return FDroneSimTuner::Open(Catalog, Drone, World, BetaflightProgram(), BetaflightFolder(Drone), OutError);
+	TakeContents();
+	if (Fresh)
+	{
+		// Au sortir de l'atelier, le drone à régler peut n'être que dans le catalogue qui se relit.
+		WaitClosed();
+		TakeContents();
+	}
+	// Un vol qui se ferme tient encore les ports de Betaflight ; ces réglages aussi, ensuite. Sinon, personne n'attend sur le thread du jeu.
+	TUniquePtr<FDroneSimTuner> Out = FDroneSimTuner::Open(Catalog, Drone, World, BetaflightProgram(), BetaflightFolder(Drone), Closing, [This = TWeakObjectPtr<UDroneSimSubsystem>(this)](const TSharedFuture<void>& End)
+		{
+			if (UDroneSimSubsystem* Sim = This.Get(); Sim && Sim->Catalog)
+			{
+				// L'atelier a pu se fermer entre-temps : son thread remplit encore `Fresh`.
+				Sim->Closing = Async(EAsyncExecution::Thread, [Before = Sim->Closing, End]
+					{
+						if (Before.IsValid())
+						{
+							Before.Wait();
+						}
+						End.Wait();
+					});
+			}
+			else
+			{
+				End.Wait();
+			}
+		});
+	Tuning = Out->GetOpening();
+	return Out;
 }
 
 const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& Choice)
 {
-	if (!Catalog)
+	TakeContents();
+	if (!Catalog || Fresh)
 	{
 		return nullptr;
 	}
@@ -443,7 +557,17 @@ void UDroneSimSubsystem::Fly(const FDroneFlightChoice& Choice, const FDroneFligh
 	Wanted = { Choice, View };
 	Step = EDroneFlightStep::Reading;
 	LastAdvance = LongestFreeze = 0;
-	Reading = Async(EAsyncExecution::Thread, [Map = Choice.Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
+	ReadMap();
+}
+
+void UDroneSimSubsystem::ReadMap()
+{
+	// Le drone vient peut-être de l'atelier : attendre la liste où il est.
+	TakeContents();
+	if (!Fresh)
+	{
+		Reading = Async(EAsyncExecution::Thread, [Map = Wanted.Choice.Map, Read = Catalog] { return FDroneReadMap::Read(Map, Read); });
+	}
 }
 
 void UDroneSimSubsystem::Leave()
@@ -451,7 +575,7 @@ void UDroneSimSubsystem::Leave()
 	StopFlight();
 	if (Reading.IsValid() || Wanted.Read.Package)
 	{
-		Closing = Async(EAsyncExecution::Thread, [Before = MoveTemp(Closing), Late = MoveTemp(Reading), Map = TakeMap()]() mutable
+		Closing = Async(EAsyncExecution::Thread, [Before = Closing, Late = MoveTemp(Reading), Map = TakeMap()]() mutable
 			{
 				if (Before.IsValid())
 				{
@@ -462,7 +586,7 @@ void UDroneSimSubsystem::Leave()
 					Late.Consume().Close();
 				}
 				Map.Close();
-			});
+			}).Share();
 	}
 	const bool bEmpty = Step == EDroneFlightStep::Idle || Step == EDroneFlightStep::Reading;
 	Step = EDroneFlightStep::Idle;
@@ -484,7 +608,11 @@ EDroneFlightStep UDroneSimSubsystem::Advance()
 		LongestFreeze = FMath::Max(LongestFreeze, LastAdvance > 0 ? Now - LastAdvance : 0);
 		LastAdvance = Now;
 	}
-	if (Step == EDroneFlightStep::Reading && Reading.IsReady() && (!Closing.IsValid() || Closing.IsReady()))
+	if (Step == EDroneFlightStep::Reading && !Reading.IsValid())
+	{
+		ReadMap();
+	}
+	else if (Step == EDroneFlightStep::Reading && Reading.IsReady() && (!Closing.IsValid() || Closing.IsReady()))
 	{
 		Wanted.Read = Reading.Consume();
 		if (Wanted.Read.Package)
@@ -546,41 +674,45 @@ FString UDroneSimSubsystem::GetStickHint() const
 	if (bStickLost)
 	{
 		// Le menu de pause, s'il existe, le dit lui-même.
-		return IsMenu() ? FString() : FString(TEXT("Manette débranchée : Réapparaître ou Quitter"));
+		return IsMenu() ? FString() : Said(TEXT("geste.manette"));
 	}
 	if (ResumeAt > 0)
 	{
-		return FString::Printf(TEXT("Reprise dans %d"), FMath::Max(1, FMath::CeilToInt32(ResumeAt - FPlatformTime::Seconds())));
+		return Said(TEXT("geste.reprise"), { { TEXT("secondes"), FString::FromInt(FMath::Max(1, FMath::CeilToInt32(ResumeAt - FPlatformTime::Seconds()))) } });
 	}
 	if (!Session || !Radio.connected || Radio.owner == DS_OWNER_DRONE || (IsPaused() && !bResuming))
 	{
 		return FString();
 	}
-	const TCHAR* Exit = IsMenu() ? TEXT(" (menu : Options ou Échap)") : TEXT("");
+	auto Do = [this](const TCHAR* Key)
+	{
+		const FString Text = Said(Key);
+		return IsMenu() ? Said(TEXT("geste.menu"), { { TEXT("geste"), Text } }) : Text;
+	};
 	if (bResuming)
 	{
 		switch (Radio.resume_block)
 		{
 		case DS_RESUME_THROTTLE:
-			return FString(TEXT("Remets les gaz au repère")) + Exit;
+			return Do(TEXT("geste.gaz"));
 		case DS_RESUME_ARM_SWITCH:
-			return FString(TEXT("Baisse l'interrupteur d'armement")) + Exit;
+			return Do(TEXT("geste.baisser"));
 		case DS_RESUME_STICKS:
-			return FString(TEXT("Remets les manches au centre")) + Exit;
+			return Do(TEXT("geste.centrer"));
 		default:
 			break;
 		}
 		if (Radio.resume_disarms)
 		{
-			return FString(TEXT("Relève l'interrupteur : baissé, il couperait les moteurs")) + Exit;
+			return Do(TEXT("geste.lever"));
 		}
 	}
 	switch (Radio.owner_refusal)
 	{
 	case DS_REFUSAL_THROTTLE:
-		return FString(TEXT("Remets les gaz au repère")) + Exit;
+		return Do(TEXT("geste.gaz"));
 	case DS_REFUSAL_ARM_SWITCH:
-		return FString(TEXT("Baisse l'interrupteur d'armement")) + Exit;
+		return Do(TEXT("geste.baisser"));
 	default:
 		return FString();
 	}
@@ -595,15 +727,15 @@ FString UDroneSimSubsystem::GetNotice() const
 	}
 	if (const FDroneContent* World = FindOtherWorld())
 	{
-		All.Add(World->TitleFr + TEXT(" : calculé, non calé"));
+		All.Add(Said(TEXT("note.monde"), { { TEXT("nom"), TitleOf(*World) } }));
 	}
 	if (!bCalibrated)
 	{
-		All.Add(TEXT("Drone non calé"));
+		All.Add(Said(TEXT("note.drone")));
 	}
 	if (bTurbulent)
 	{
-		All.Add(TEXT("Turbulence non calée"));
+		All.Add(Said(TEXT("note.turbulence")));
 	}
 	return FString::Join(All, TEXT("   "));
 }
@@ -630,7 +762,7 @@ void UDroneSimSubsystem::WaitClosed()
 	if (Closing.IsValid())
 	{
 		Closing.Wait();
-		Closing.Reset();
+		Closing = {};
 	}
 }
 
@@ -642,14 +774,14 @@ void UDroneSimSubsystem::StopFlight()
 	}
 	LogStats();
 	// Betaflight peut mettre 3 s à s'arrêter.
-	Closing = Async(EAsyncExecution::Thread, [Before = MoveTemp(Closing), Old = Session]
+	Closing = Async(EAsyncExecution::Thread, [Before = Closing, Old = Session]
 		{
 			if (Before.IsValid())
 			{
 				Before.Wait();
 			}
 			DroneSim::Api()->destroy(Old);
-		});
+		}).Share();
 	Session = nullptr;
 	RecordsFor.Reset();
 	Lesson = {};
@@ -660,6 +792,8 @@ void UDroneSimSubsystem::StopFlight()
 	State = {};
 	Vehicle = {};
 	Radio = {};
+	PausePresses = RespawnPresses = {};
+	bPauseAsked = false;
 	bHasState = bHasGame = bHasRace = bHasDuel = false;
 	RaceNewsEnd = BeamEnd[0] = BeamEnd[1] = 0;
 	Game = {};
@@ -691,7 +825,7 @@ void UDroneSimSubsystem::StartFlight(const FString& Drone)
 	bWorldSettingsKept = false;
 	if (!Catalog)
 	{
-		Fail(CatalogError);
+		Fail(GetCatalogError());
 		return;
 	}
 	WaitClosed();
@@ -699,26 +833,29 @@ void UDroneSimSubsystem::StartFlight(const FString& Drone)
 	if (Api->create(TCHAR_TO_UTF8(*CalibrationFolder()), &Session) != DS_OK)
 	{
 		Session = nullptr;
-		Fail(TEXT("Le simulateur n'a pas pu s'ouvrir"));
+		Fail(Said(TEXT("refus.ouverture")));
 		return;
 	}
 	const double Start = FPlatformTime::Seconds();
 	const FString& World = Wanted.Choice.World;
 	int32 Code = World.IsEmpty() ? DS_OK : Api->load_world(Session, Catalog, TCHAR_TO_UTF8(*World));
+	FString Why;
 	if (Code != DS_OK)
 	{
-		MarkRefused(TEXT("world"), World, LastError());
+		Why = Refusal(Code, TEXT("refus.monde"), World);
+		MarkRefused(TEXT("world"), World, Why);
 	}
 	else
 	{
 		// Hors de la Terre, la bibliothèque refuse tout autre drone que celui du monde.
 		Code = Api->choose_vehicle(Session, 0, Catalog, TCHAR_TO_UTF8(*Drone));
+		Why = Code == DS_OK ? FString() : Refusal(Code, TEXT("refus.drone"), Drone);
 	}
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DRONE choix=%s monde=%s ms=%.2f"), *Drone, World.IsEmpty() ? TEXT("terre") : *World, 1000 * (FPlatformTime::Seconds() - Start));
 	// Refusé par un monde, il vole encore sur Terre.
 	if (Code != DS_OK && World.IsEmpty())
 	{
-		MarkRefused(TEXT("drone"), Drone, LastError());
+		MarkRefused(TEXT("drone"), Drone, Why);
 	}
 	Model = Drone;
 	const FDroneContent* Known = Contents.FindByPredicate([&](const FDroneContent& C)
@@ -726,10 +863,12 @@ void UDroneSimSubsystem::StartFlight(const FString& Drone)
 	bCalibrated = Known && Known->bCalibrated;
 	Model.RemoveFromStart(BasePrefix, ESearchCase::CaseSensitive);
 	// La suite dans HandleEvent, quand le décor est prêt.
-	if (!Require(Code) || !Require(Api->get_vehicle(Session, 0, &Vehicle)) || !LoadLevel())
+	if ((Code != DS_OK && !Fail(Why)) || !Require(Api->get_vehicle(Session, 0, &Vehicle)) || !LoadLevel())
 	{
 		StopFlight();
+		return;
 	}
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_MASSE g=%.0f"), 1000 * Vehicle.mass_kg);
 }
 
 bool UDroneSimSubsystem::LoadLevel()
@@ -745,9 +884,9 @@ bool UDroneSimSubsystem::LoadLevel()
 		}
 		if (const AActor* Added = DroneSim::FindAddedSolid(*GetWorld()))
 		{
-			return Fail(FString::Printf(TEXT("Vol refusé : %s a été ajouté à une carte générée"), *Added->GetName()));
+			return Fail(Said(TEXT("refus.carte_changee"), { { TEXT("nom"), Added->GetName() } }));
 		}
-		MapNotice = View->validated ? FString() : FString(TEXT("Carte non contrôlée"));
+		MapNotice = View->validated ? FString() : Said(TEXT("note.carte"));
 		StartHeight = View->map.start_m[2];
 		if (View->map.pass_count > 0)
 		{
@@ -759,14 +898,15 @@ bool UDroneSimSubsystem::LoadLevel()
 	FString Error;
 	if (!DroneSim::ExportMap(*GetWorld(), Folder, Error))
 	{
-		return Fail(FString::Printf(TEXT("Carte refusée : %s"), *Error));
+		return Fail(Said(TEXT("refus.carte"), { { TEXT("nom"), Error } }));
 	}
 	TArray<uint8> Scene, Course;
 	for (const auto& [Name, Bytes] : { TPair<const TCHAR*, TArray<uint8>*>(TEXT("decor.dscol"), &Scene), TPair<const TCHAR*, TArray<uint8>*>(TEXT("course.json"), &Course) })
 	{
 		if (!FFileHelper::LoadFileToArray(*Bytes, *(Folder / Name)))
 		{
-			return Fail(FString::Printf(TEXT("Carte illisible : %s"), *(Folder / Name)));
+			UE_LOG(LogDroneSim, Error, TEXT("Carte illisible : %s"), *(Folder / Name));
+			return Fail(Said(TEXT("refus.carte_illisible")));
 		}
 	}
 	return Require(Api->load_map(Session, Scene.GetData(), Scene.Num(), Course.GetData(), Course.Num(), nullptr, &Request));
@@ -839,9 +979,10 @@ bool UDroneSimSubsystem::LoadWeather()
 	const uint64_t Given = Seed;
 	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
 	const bool bIndoors = Map && Map->IsIndoors();
-	if (Api->load_weather(Session, Catalog, TCHAR_TO_UTF8(*Id), bSeed ? &Given : nullptr, bIndoors) != DS_OK)
+	const int32 Code = Api->load_weather(Session, Catalog, TCHAR_TO_UTF8(*Id), bSeed ? &Given : nullptr, bIndoors);
+	if (Code != DS_OK)
 	{
-		const FString Why = LastError();
+		const FString Why = Refusal(Code, TEXT("refus.meteo"), Id);
 		MarkRefused(TEXT("weather"), Id, Why);
 		return Fail(Why);
 	}
@@ -868,8 +1009,13 @@ bool UDroneSimSubsystem::ReadWind()
 	bWallWind = Weather.obstacles == DS_OBSTACLES_FELT;
 	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
 	// Le vent annoncé est celui du dehors : les murs d'une maison l'arrêtent.
-	FallText = Map && Map->IsIndoors() ? FString() : DroneSim::FallText(Weather, GetFlightView().bEnglish);
-	WeatherText = (bWallWind && Map && Map->IsIndoors() ? TEXT("Dehors. ") : TEXT("")) + DroneSim::WindText(Weather);
+	// Sur un autre monde, rien ne tombe.
+	FallText = (Map && Map->IsIndoors()) || FindOtherWorld() ? FString() : DroneSim::FallText(Weather, GetFlightView().bEnglish);
+	WeatherText = DroneSim::WindText(Weather, GetFlightView().bEnglish);
+	if (bWallWind && Map && Map->IsIndoors())
+	{
+		WeatherText = Said(TEXT("meteo.dehors"), { { TEXT("vent"), WeatherText } });
+	}
 	bTurbulent = Weather.gust_mps > 0 && Weather.turbulence > 0;
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f murs=%d"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter, bWallWind);
 	return true;
@@ -882,11 +1028,11 @@ bool UDroneSimSubsystem::OpenProfile()
 	{
 		if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map)
 		{
-			Check(DroneSim::Api()->note_map(Session, TCHAR_TO_UTF8(*GetMapChoice())));
+			Check(DroneSim::Api()->note_map(Session, TCHAR_TO_UTF8(*GetMapChoice())), TEXT("refus.profil"));
 		}
 		// Refusé : expliqué au pilote, et le vol part sans records.
-		Check(DroneSim::Api()->open_profile(Session, TCHAR_TO_UTF8(*Folder), PlayerProfile));
-		Check(DroneSim::Api()->note_view(Session, GetFlightView().bManga ? "manga" : "realistic", TCHAR_TO_UTF8(*ShownLook)));
+		Check(DroneSim::Api()->open_profile(Session, TCHAR_TO_UTF8(*Folder), PlayerProfile), TEXT("refus.profil"));
+		Check(DroneSim::Api()->note_view(Session, GetFlightView().bManga ? "manga" : "realistic", TCHAR_TO_UTF8(*ShownLook)), TEXT("refus.profil"));
 	}
 	return true;
 }
@@ -904,14 +1050,12 @@ bool UDroneSimSubsystem::LoadMode()
 	}
 	const int32 Code = DroneSim::Api()->load_mode(Session, Catalog, TCHAR_TO_UTF8(*Id));
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_MODE choix=%s"), *Id);
-	return Require(Code);
+	return Require(Code, TEXT("refus.mode"), Id);
 }
 
 FString UDroneSimSubsystem::GetUnrankedText(uint32 Bits) const
 {
-	char Why[512] = {};
-	DroneSim::Api()->unranked_reasons(Bits, Why, sizeof(Why));
-	return UTF8_TO_TCHAR(Why);
+	return DroneSim::UnrankedText(Bits, GetFlightView().bEnglish);
 }
 
 TArray<FVector> UDroneSimSubsystem::SampleWind(TConstArrayView<FVector> Points) const
@@ -945,7 +1089,7 @@ void UDroneSimSubsystem::Launch()
 	// Vol libre sans menu : dégâts réalistes.
 	const uint32 Damage = IsMenu() ? (uint32)Wanted.Choice.Damage : CallerSource() == DS_INPUT_TEST_RADIO ? DS_DAMAGE_OFF : DS_DAMAGE_REALISTIC;
 	const uint32 First = FliesAlone() ? CallerSource() : DS_INPUT_RADIO;
-	const bool bReady = Require(Api->choose_device(Session, TCHAR_TO_UTF8(*Options.Device)))
+	const bool bReady = Require(Api->choose_device(Session, TCHAR_TO_UTF8(*Options.Device)), TEXT("refus.appareil"))
 		&& Require(Api->set_input_source(Session, 0, First))
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
@@ -957,7 +1101,7 @@ void UDroneSimSubsystem::Launch()
 	if (bReady)
 	{
 		Source = First;
-		Say(Damage != DS_DAMAGE_OFF && !Vehicle.can_be_damaged ? TEXT("Betaflight démarre. Ce drone ne peut pas s'abîmer") : TEXT("Betaflight démarre"), 5);
+		Say(Said(Damage != DS_DAMAGE_OFF && !Vehicle.can_be_damaged ? TEXT("vol.betaflight_sans_degats") : TEXT("vol.betaflight")), 5);
 		if (!bWindPending)
 		{
 			Start();
@@ -979,7 +1123,25 @@ void UDroneSimSubsystem::Start()
 void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 {
 	Lesson.Handle(Session, Event);
-	const FString Text = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Event.text));
+	// Le détail du simulateur, en français : pour le journal seulement.
+	const FString Raw = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Event.text));
+	if (!Raw.IsEmpty())
+	{
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_NOUVELLE genre=%u objet=%llu texte=%s"), Event.kind, Event.object, *Raw);
+	}
+	FString Name;
+	if (Event.kind == DS_EVENT_RADIO)
+	{
+		// Lue plus tard dans Update : la nouvelle peut arriver avant.
+		DsRadioState Found = {};
+		DroneSim::Api()->get_radio_state(Session, &Found);
+		Name = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Found.name));
+	}
+	else if (const FDroneContent* World = Event.kind == DS_EVENT_WORLD ? FindOtherWorld() : nullptr)
+	{
+		Name = TitleOf(*World);
+	}
+	const FString Text = DroneSim::EventText(Event, GetFlightView().bEnglish, Name);
 	if (!Text.IsEmpty())
 	{
 		Say(Text, 5);
@@ -987,13 +1149,10 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 	switch (Event.kind)
 	{
 	case DS_EVENT_FC_CRASHED:
-		// Le noyau donne la fin du programme, sans dire lequel.
-		Fail(TEXT("Betaflight s'est arrêté en vol : ") + Text);
-		break;
 	case DS_EVENT_FAILED:
 	case DS_EVENT_SETTINGS:
 	case DS_EVENT_REQUEST_FAILED:
-		Fail(Text.IsEmpty() ? FString(TEXT("Le vol s'est arrêté")) : Text);
+		Fail(Text);
 		break;
 	case DS_EVENT_REQUEST_DONE:
 		Launch();
@@ -1003,7 +1162,7 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		if (Event.data[1] > 0)
 		{
 			++Gates;
-			const FString Passed = FString::Printf(TEXT("Portique %llu"), Event.object + 1);
+			const FString Passed = Said(TEXT("vol.portique"), { { TEXT("numero"), FString::FromInt(int32(Event.object) + 1) } });
 			if (bHasGame && (Game.kind == DS_MODE_RACE || Game.kind == DS_MODE_VERSUS))
 			{
 				// En course, l'écran montre déjà le suivant.
@@ -1028,10 +1187,10 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		bWorldSettingsKept |= Event.object == DS_WORLD_SETTINGS_KEPT;
 		break;
 	case DS_EVENT_RACE:
-		HandleRace(Event, Text);
+		HandleRace(Event, Raw);
 		break;
 	case DS_EVENT_DUEL:
-		HandleDuel(Event, Text);
+		HandleDuel(Event, Raw);
 		break;
 	case DS_EVENT_GAME:
 		HandleGame(Event);
@@ -1046,13 +1205,34 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 	}
 }
 
+FString DroneSim::GameText(const DsEvent& Event, bool bEnglish)
+{
+	const double Added = Event.data[0];
+	switch (Event.object)
+	{
+	case DS_GAME_UPRIGHT:
+		return Added > 0 ? Said(TEXT("droit.ajout"), bEnglish, { { TEXT("ajout"), FString::Printf(TEXT("%.0f"), Added) } }) : Said(TEXT("droit.remis"), bEnglish);
+	case DS_GAME_NO_ROOM:
+		return Said(TEXT("droit.pas_la_place"), bEnglish);
+	case DS_GAME_ON_BACK:
+		return Said(TEXT("droit.desarme"), bEnglish);
+	default:
+		return {};
+	}
+}
+
 void UDroneSimSubsystem::HandleGame(const DsEvent& Event)
 {
+	if (const FString Text = DroneSim::GameText(Event, GetFlightView().bEnglish); !Text.IsEmpty())
+	{
+		Say(Text, 5);
+	}
 	switch (Event.object)
 	{
 	case DS_GAME_LAP:
 		// Quatre secondes, sans prendre les manches.
-		Lap = { uint32(Event.data[0]), uint64(FMath::RoundToDouble(1e9 * Event.data[1])), uint32(Event.data[2]), FPlatformTime::Seconds() + 4 };
+		// Le noyau recompte à chaque retour au départ ; le pilote compte les tours de son vol.
+		Lap = { Lap.Number + 1, uint64(FMath::RoundToDouble(1e9 * Event.data[1])), uint32(Event.data[2]), FPlatformTime::Seconds() + 4 };
 		break;
 	case DS_GAME_RESPAWN:
 		++Respawns;
@@ -1106,6 +1286,22 @@ void UDroneSimSubsystem::Update()
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
+	const bool bPause = PausePresses.Update(Radio.connected != 0, Radio.pause_presses), bRespawn = RespawnPresses.Update(Radio.connected != 0, Radio.respawn_presses);
+	if (bHasState && !bAlone && !IsPaused())
+	{
+		if (bRespawn)
+		{
+			Respawn();
+		}
+		if (bPause && IsMenu())
+		{
+			bPauseAsked = true;
+		}
+		else if (bPause)
+		{
+			TogglePause();
+		}
+	}
 	if (IsLesson())
 	{
 		Lesson.Update(Session, Game, State);
@@ -1197,28 +1393,34 @@ FString UDroneSimSubsystem::LastError() const
 	return UTF8_TO_TCHAR(Text);
 }
 
-bool UDroneSimSubsystem::Check(int32 Code)
+FString UDroneSimSubsystem::Said(const TCHAR* Key, const TMap<FString, FString>& Values) const
+{
+	return DroneSim::Said(Key, GetFlightView().bEnglish, Values);
+}
+
+FString UDroneSimSubsystem::TitleOf(const FDroneContent& Content) const
+{
+	return GetFlightView().bEnglish && !Content.TitleEn.IsEmpty() ? Content.TitleEn : Content.TitleFr;
+}
+
+FString UDroneSimSubsystem::Refusal(int32 Code, const TCHAR* Key, const FString& Id) const
+{
+	UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_RAISON code=%d %s"), Code, *LastError());
+	return DroneSim::RefusalText(Code, Key, GetFlightView().bEnglish, Id.IsEmpty() ? Id : DroneSim::FullId(Id));
+}
+
+bool UDroneSimSubsystem::Check(int32 Code, const TCHAR* Key)
 {
 	if (Code != DS_OK)
 	{
-		Say(LastError(), 10);
+		Say(Refusal(Code, Key), 10);
 	}
 	return Code == DS_OK;
 }
 
-bool UDroneSimSubsystem::Require(int32 Code)
+bool UDroneSimSubsystem::Require(int32 Code, const TCHAR* Key, const FString& Id)
 {
-	if (Code == DS_OK)
-	{
-		return true;
-	}
-	const FString Why = LastError(), Short = DroneSim::RaceRefusal(Code, GetFlightView().bEnglish);
-	if (Short.IsEmpty())
-	{
-		return Fail(Why);
-	}
-	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_COURSE refus=%d raison=%s"), Code, *Why);
-	return Fail(Short);
+	return Code == DS_OK || Fail(Refusal(Code, Key, Id));
 }
 
 bool UDroneSimSubsystem::Fail(const FString& Why)
@@ -1226,7 +1428,7 @@ bool UDroneSimSubsystem::Fail(const FString& Why)
 	if (!HasFailed())
 	{
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ECHEC %s"), *Why);
-		Failure = Why.IsEmpty() ? FString(TEXT("Erreur inconnue")) : Why;
+		Failure = Why.IsEmpty() ? Said(TEXT("refus.inconnu")) : Why;
 	}
 	return false;
 }

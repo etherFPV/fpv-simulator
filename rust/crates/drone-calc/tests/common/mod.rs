@@ -7,7 +7,7 @@ use drone_spec::{Assembly, Part, Sheet, Src, Value};
 macro_rules! part {
     ($name:literal) => {
         include_str!(concat!(
-            "../../../hangar-cli/catalog/generic-",
+            "../../../hangar-core/catalog/generic-",
             $name,
             ".toml"
         ))
@@ -33,7 +33,7 @@ impl Build {
             part!("prop"),
             part!("receiver"),
         ];
-        let sheet = include_bytes!("../../../hangar-cli/catalog/generic-5in.json");
+        let sheet = include_bytes!("../../../hangar-core/catalog/generic-5in.json");
         Self {
             sheet: Sheet::from_json(sheet).unwrap(),
             parts: texts.map(|t| Part::from_toml(t).unwrap()).into(),

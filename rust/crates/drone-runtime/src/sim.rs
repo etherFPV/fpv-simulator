@@ -1,4 +1,5 @@
 use crate::ARM_CHANNEL;
+use crate::game::GameSetup;
 use drone_bf_link::Fdm;
 use drone_core::{
     Environment, Fields, Impact, Inputs, SUBSTEP_S, SensorFrame, SensorNoise, Sensors, State,
@@ -189,6 +190,18 @@ impl fmt::Display for DamageRefused {
 
 impl std::error::Error for DamageRefused {}
 
+/// Quand le temps de la météo repart de zéro, et quand il avance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WeatherTime {
+    /// Seul en vol : un retour au départ est une épreuve nouvelle, avec les mêmes rafales.
+    Own,
+    /// Des adversaires continuent : le temps reste le leur, aussi pendant un retour au départ ou
+    /// un silence de Betaflight. Le décompte de la course le remet à zéro pour tous.
+    Shared,
+    /// Vol écrit avant ces règles : jamais de remise à zéro, et il n'avance qu'en vol.
+    Old,
+}
+
 #[derive(Clone, Debug)]
 pub struct Sim {
     /// Avec les paramètres du drone neuf.
@@ -198,6 +211,7 @@ pub struct Sim {
     weather: Option<Arc<Weather>>,
     /// Pas de vol vécus par la météo.
     weather_steps: u64,
+    pub(crate) weather_time: WeatherTime,
     /// Ceux du drone dans son état actuel.
     worn: DroneParams,
     damage: Damage,
@@ -264,6 +278,7 @@ impl Sim {
             base: (config.env.clone(), config.wind),
             weather: None,
             weather_steps: 0,
+            weather_time: WeatherTime::Own,
             touches: Touches::default(),
             state,
             sensors,
@@ -561,12 +576,18 @@ impl Sim {
         }
     }
 
-    /// Repose le drone au départ, neuf et batterie pleine. Met fin à une pause.
+    /// Repose le drone au départ, neuf et batterie pleine. Met fin à une pause. Seul en vol, les
+    /// mêmes rafales reviennent, demande du joueur ou retour après un choc : c'est un nouvel
+    /// essai, à comparer au précédent et au fantôme.
     pub fn reset(&mut self) {
+        if self.weather_time == WeatherTime::Own {
+            self.weather_steps = 0;
+        }
         self.reset_to(self.config.start);
     }
 
-    /// Comme [`Self::reset`], à une autre place, pour cette fois seulement.
+    /// Comme [`Self::reset`], à une autre place, pour cette fois seulement. L'épreuve continue :
+    /// le temps de la météo aussi.
     pub fn reset_to(&mut self, start: Pose) {
         self.renew(self.next_level);
         self.place(State::on_ground(
@@ -691,8 +712,15 @@ impl Sim {
             let at = s.position + s.attitude * DVec3::from_array(r);
             w.wind(self.weather_steps, at)
         });
-        if self.phase == Phase::Flying {
+        if self.phase == Phase::Flying || self.weather_time == WeatherTime::Shared {
             self.weather_steps += 1;
+        }
+    }
+
+    /// Au début d'une partie. Sans effet sur un vol d'avant ces règles.
+    pub(crate) fn follow_rivals(&mut self, game: Option<&GameSetup>) {
+        if game.is_some_and(GameSetup::has_rivals) && self.weather_time == WeatherTime::Own {
+            self.weather_time = WeatherTime::Shared;
         }
     }
 
@@ -702,13 +730,21 @@ impl Sim {
         self.receive(input);
         let mut shocks = Shocks::default();
         let mut unstable = false;
+        let turning = self.phase == Phase::Respawning && self.respawn.step <= TURN_STEPS;
+        // Le drone ne vole pas, ses adversaires si.
+        if self.weather_time == WeatherTime::Shared
+            && self.weather.is_some()
+            && (turning || self.phase == Phase::Frozen)
+        {
+            self.weather_steps += 1;
+        }
         match self.phase {
             Phase::Paused | Phase::Frozen => {
                 let probe = self.phase == Phase::Frozen && self.steps.is_multiple_of(PROBE_STEPS);
                 self.time_ns += if probe { STEP_NS } else { 1 };
                 self.last_fdm.time_s = self.time_s();
             }
-            Phase::Respawning if self.respawn.step <= TURN_STEPS => {
+            Phase::Respawning if turning => {
                 self.time_ns += STEP_NS;
                 self.last_fdm = self.turning_fdm();
             }

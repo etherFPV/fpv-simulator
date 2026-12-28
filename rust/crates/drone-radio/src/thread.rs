@@ -50,6 +50,7 @@ impl RadioThread {
             assembler: Assembler::default(),
             status: RadioStatus::default(),
             ack: Ack::default(),
+            start: Instant::now(),
             shared: shared.clone(),
             control: control.clone(),
         };
@@ -130,6 +131,7 @@ struct Worker {
     assembler: Assembler,
     status: RadioStatus,
     ack: Ack,
+    start: Instant,
     shared: Arc<Shared>,
     control: Arc<Control>,
 }
@@ -204,6 +206,8 @@ impl Worker {
                 // Chaque rapport passe par le mapper : un appui bref ne se perd pas.
                 Feed::Report => {
                     self.mapper.channels(&self.assembler.raw);
+                    let time_s = self.start.elapsed().as_secs_f64();
+                    self.mapper.count_presses(&self.assembler.raw, time_s);
                 }
                 Feed::Resync => resync = true,
                 Feed::Pending => {}
@@ -244,6 +248,10 @@ impl Worker {
     fn publish(&mut self) {
         let raw = self.assembler.raw;
         self.status.raw = raw;
+        if self.status.connected {
+            let time_s = self.start.elapsed().as_secs_f64();
+            self.mapper.count_presses(&raw, time_s);
+        }
         self.status.channels = self.status.connected.then(|| self.mapper.channels(&raw));
         self.status.owner = self.mapper.owner();
         self.status.arm_block = self.mapper.arm_block();

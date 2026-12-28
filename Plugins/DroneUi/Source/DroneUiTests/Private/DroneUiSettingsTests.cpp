@@ -324,6 +324,20 @@ bool FDroneUiDraftTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("aucun brouillon"), P.M().Rows()[2].Value == Nothing && Real.Now == Old);
 
+	// Au clavier et à la manette, l'aide dit que gauche et droite changent la valeur ; pas à la radio, où elles valident.
+	P.Play({ Up, Up, Accept });
+	auto Changes = [&]
+	{
+		return P.M().Help().ContainsByPredicate([](const FDroneUiModel::FPair& One) { return One.Detail == TEXT("changer"); });
+	};
+	TestTrue(TEXT("aide au clavier"), Changes());
+	for (const EDroneUiInput From : { EDroneUiInput::Gamepad, EDroneUiInput::Radio })
+	{
+		P.M().Do(Down, From);
+		TestEqual(TEXT("aide de l'appareil"), Changes(), From == EDroneUiInput::Gamepad);
+	}
+	P.Play({ Back, Down, Down });
+
 	// Chaque type nomme et mesure ses nombres comme Betaflight Configurator ; la limite n'est pas la vitesse atteinte.
 	P.Play({ Up, Up, Accept });
 	auto Numbers = [&]
@@ -430,6 +444,26 @@ bool FDroneUiRiskTest::RunTest(const FString&)
 		P.Fake->FakeStick = FVector2D::ZeroVector;
 		Hold(5);
 		TestEqual(TEXT("manche"), Asked.IsSet(), bLong);
+	}
+
+	// Aide de Betaflight Configurator : ouverte même si Betaflight travaille ; chaque ligne a son explication, dans les deux langues.
+	{
+		FPilot Q([](FDroneUiFakeBackend& F) { F.FakeTuner.bBusy = true; });
+		Q.Open(EDroneUiScreen::Betaflight);
+		TestTrue(TEXT("sur la première ligne, rien à changer"), !Q.M().Help().ContainsByPredicate([](const FDroneUiModel::FPair& One) { return One.Detail == TEXT("changer"); }));
+		Q.Play({ Down, Down, Down, Down, Down, Down, Accept });
+		TestTrue(TEXT("aide ouverte"), Q.M().Screen() == EDroneUiScreen::Configurator && Q.M().Subtitle().Contains(TEXT("127.0.0.1:5761")) && Q.M().Subtitle().Contains(TEXT("sans pause")));
+		const FDroneUiTexts French = DroneUiLoadTexts(TEXT("fr")), English = DroneUiLoadTexts(TEXT("en"));
+		TSet<FString> Seen;
+		for (int32 i = 0; i < Q.M().Rows().Num(); ++i, Q.Play({ Down }))
+		{
+			const FString Key = FString::Printf(TEXT("configurator.%d"), i);
+			TestTrue(Key, French.Table.Contains(Key) && English.Table.Contains(Key) && English.Table.Contains(Key + TEXT(".detail")) && Q.M().Subtitle() == French.Get(Key + TEXT(".detail")));
+			Seen.Add(Q.M().Subtitle());
+		}
+		TestEqual(TEXT("neuf explications"), Seen.Num(), 9);
+		Q.Play({ Back });
+		TestTrue(TEXT("retour"), Q.M().Screen() == EDroneUiScreen::Betaflight);
 	}
 
 	// Réglages illisibles : les réglages d'origine restent proposés. Betaflight occupé : rien ne part.

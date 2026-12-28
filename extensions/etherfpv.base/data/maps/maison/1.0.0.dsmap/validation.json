@@ -1,0 +1,107 @@
+{
+  "status": "validated",
+  "report": {
+    "rules": "1.2.0",
+    "map_hash": "b3:c776b4a3a9877ea03156fe3a8ac84a06a768bf17ab553f8efbbd78244d3a3102",
+    "profile": "standard",
+    "drone": {
+      "id": "etherfpv.base/whoop-65-1s",
+      "class": "whoop65",
+      "params_blake3": "27ab4259d38dc6b3475008cccbb59e6cc15bc9f29d4469f5199731881f22f7bb",
+      "radius_m": 0.051,
+      "felt_max_g": 2.0,
+      "speed_max_mps": 5.0,
+      "calibrated": false
+    },
+    "conditions": "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée pour cette carte",
+    "lap_m": 26.466,
+    "lap_s": 9.232,
+    "problems": [
+      {
+        "check": "hidden",
+        "level": "warning",
+        "object": "course/couloir",
+        "position_m": [
+          5.332,
+          3.315,
+          1.525
+        ],
+        "measured": 0.9,
+        "allowed": 1.0,
+        "unit": "s",
+        "message": "caché par maison/e0/p1/cloison jusqu'à 0.9 s du passage"
+      },
+      {
+        "check": "hidden",
+        "level": "warning",
+        "object": "course/passage",
+        "position_m": [
+          3.413,
+          4.387,
+          1.598
+        ],
+        "measured": 0.8,
+        "allowed": 1.0,
+        "unit": "s",
+        "message": "caché par maison/e0/p0/cloison jusqu'à 0.8 s du passage"
+      },
+      {
+        "check": "hidden",
+        "level": "warning",
+        "object": "course/salon",
+        "position_m": [
+          3.194,
+          5.887,
+          1.598
+        ],
+        "measured": 0.8,
+        "allowed": 1.0,
+        "unit": "s",
+        "message": "caché par maison/e0/p3/cloison jusqu'à 0.8 s du passage"
+      },
+      {
+        "check": "out_of_view",
+        "level": "warning",
+        "object": "course/bain",
+        "position_m": [
+          10.511,
+          5.935,
+          1.6
+        ],
+        "measured": 0.6,
+        "allowed": 1.0,
+        "unit": "s",
+        "message": "hors du champ de vision jusqu'à 0.6 s du passage"
+      },
+      {
+        "check": "out_of_view",
+        "level": "warning",
+        "object": "course/chambre",
+        "position_m": [
+          4.217,
+          5.911,
+          1.599
+        ],
+        "measured": 0.6,
+        "allowed": 1.0,
+        "unit": "s",
+        "message": "hors du champ de vision jusqu'à 0.6 s du passage"
+      },
+      {
+        "check": "out_of_view",
+        "level": "warning",
+        "object": "course/couloir",
+        "position_m": [
+          10.009,
+          4.986,
+          1.501
+        ],
+        "measured": 0.8,
+        "allowed": 1.0,
+        "unit": "s",
+        "message": "hors du champ de vision jusqu'à 0.8 s du passage"
+      }
+    ],
+    "omitted": 0
+  }
+}

@@ -1,0 +1,52 @@
+# Préparation A2, distance d'arrêt : s'arrêter prend de la place (programme A2, risque au sol ;
+# guide DSAC catégorie Ouverte, §9.1 : la distance tient compte de la vitesse).
+# Brouillon non relu par un télépilote formé. Ce vol ne remplace ni l'examen, ni l'autoformation
+# pratique avec un vrai drone. La distance mesurée ici n'est celle d'aucun vrai drone.
+# Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
+# Calcul, valeurs supposées : 1 s de réaction, puis un freinage de 4 m/s². À la vitesse v, il faut
+# v + v²/8 mètres : 16 m à 8 m/s, 22,5 m à 10 m/s, 24,3 m à 10,5 m/s, 26,1 m à 11 m/s, 30 m à 12 m/s.
+# Limite : 25 m. Élan permis : de 8 à 10,5 m/s, la plus grande vitesse où ce calcul tient dans la
+# limite ; à toute vitesse permise, ce pilote-là réussit.
+# Aucun seuil n'a été essayé avec des débutants : tous sont supposés.
+schema = 1
+id = "a2-arret"
+kind = "lesson"
+ranked = false
+requires = ["lecon-3"]
+text = { fr = "Prends de la vitesse, puis arrête-toi le plus court possible.", en = "Pick up speed, then stop in as short a distance as you can." }
+
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain-ecole"
+drone = "5inch-6s"          # drone du jeu, « non calé » : ce n'est pas un drone de classe C2
+weather = "calme"
+flight_mode = "angle"
+time_limit_s = 90.0         # supposé
+
+[repeat]                    # supposé
+needed = 3
+last = 5
+
+[[zone]]                    # supposé ; de 40 à 50 m devant, jusqu'à 6 m de haut
+id = "elan"
+shape = "box"
+center_m = [0.0, 45.0, 3.0]
+half_m = [10.0, 5.0, 3.0]
+
+[[step]]
+text = { fr = "Monte à 3 m.", en = "Climb to 3 m." }
+success = [{ measure = "height_m", min = 2.5 }]   # supposé
+
+[[step]]
+text = { fr = "Avance et passe la borne 40 entre 8 et 10,5 m/s (29 à 38 km/h), sous 6 m de haut.", en = "Fly ahead and pass the 40 marker at 8 to 10.5 m/s (29 to 38 km/h), below 6 m high." }
+success = [{ measure = "inside", target = "elan" }, { measure = "speed_mps", min = 8.0, max = 10.5 }]   # supposé
+
+[[step]]
+text = { fr = "Arrête-toi maintenant, le plus court possible.", en = "Stop now, in as short a distance as you can." }
+success = [{ measure = "speed_mps", max = 0.5, for_s = 1.0 }]   # supposé
+fail = [{ measure = "path_m", min = 25.0 }]   # supposé
+
+[[advice]]
+step = 3
+when = { measure = "path_m", min = 25.0 }   # supposé
+text = { fr = "Plus de 25 m pour t'arrêter (limite supposée, pas une règle) : ralentis plus tôt. Sur un C2, lis la notice.", en = "Over 25 m to stop (an assumed limit, not a rule): slow down sooner. On a C2 drone, read the manual." }

@@ -6,6 +6,7 @@
 #include "DroneFall.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
+#include "DroneSimTexts.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -186,7 +187,8 @@ FDroneReadMap FDroneReadMap::Read(const FString& Choice, const DsCatalog* Catalo
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CARTE lecture_ms=%.2f"), 1000 * (FPlatformTime::Seconds() - Start));
 	if (Code != DS_OK)
 	{
-		Out.Error = FString::Printf(TEXT("Carte refusée : %s"), UTF8_TO_TCHAR(Why));
+		UE_LOG(LogDroneSim, Warning, TEXT("Carte refusée : %s"), UTF8_TO_TCHAR(Why));
+		Out.Error = DroneSim::RefusalText(Code, TEXT("refus.carte"), DroneSim::IsEnglish(), DroneSim::FullId(Choice));
 	}
 	return Out;
 }

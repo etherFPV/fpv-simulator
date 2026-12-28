@@ -7,6 +7,7 @@
 class APlayerController;
 class FDroneSimControls;
 class FDroneSimTuner;
+class FDroneSimWorkshop;
 class SWidget;
 
 /** Le vrai simulateur, vu par les menus. */
@@ -21,7 +22,7 @@ public:
 	void ShareInput(const TSharedRef<SWidget>& Ui);
 
 	/** Seulement les menus qui marchent. */
-	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Lessons, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Extensions, EDroneUiEntry::Quit }; }
+	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Lessons, EDroneUiEntry::Workshop, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Extensions, EDroneUiEntry::Quit }; }
 	virtual bool IsDemo() const override { return false; }
 	virtual EDroneUiDevice Device() const override { return EDroneUiDevice::AtFlight; }
 	virtual bool IsCalibrated() const override { return true; }
@@ -67,6 +68,11 @@ public:
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const override;
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
 	virtual void Copy(const FString& Text) override;
+	/** DroneUiSimWorkshop.cpp */
+	virtual void KeepWorkshop(bool bKeep) override;
+	virtual FDroneUiWorkshop Workshop() override;
+	virtual void TryParts(const FDroneUiDraft& Wanted) override;
+	virtual void WorkshopDo(EDroneUiWorkshopAction Action) override;
 	virtual FDroneUiWindow Window() const override;
 	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const override;
 	virtual void SetWindow(const FDroneUiWindow& Wanted) override;
@@ -89,6 +95,10 @@ private:
 	TUniquePtr<FDroneSimControls> Reader;
 	FString ReaderError;
 	TUniquePtr<FDroneSimTuner> Bench;
+	/** Nul et `bBusy` : à ouvrir. */
+	TUniquePtr<FDroneSimWorkshop> Shop;
+	FDroneUiWorkshop ShopSeen;
+	int32 ContentsRead = 0;
 	bool bBetaflight = false;
 	bool bTimeTrial = false, bVersus = false, bDuel = false;
 	FString Arena;

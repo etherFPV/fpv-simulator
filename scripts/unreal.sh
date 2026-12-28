@@ -12,12 +12,14 @@
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
 #         scripts/unreal.sh essai-meteo              un tour de portiques dans les rafales, puis dans la brume
 #         scripts/unreal.sh essai-chrono             deux tours classés : temps et écart affichés sont ceux du simulateur
-#         scripts/unreal.sh essai-lecon              les cinq leçons réussies ; la 2 recommencée gaz agités : bilan, conseil et trace, en français et en anglais
+#         scripts/unreal.sh essai-lecon a2           seulement les trois leçons de préparation A2, réussies, consigne lue en vol
+#         scripts/unreal.sh essai-lecon              les cinq leçons et les trois de préparation A2 réussies ; la 2 recommencée gaz agités : bilan, conseil et trace, en français et en anglais
 #         scripts/unreal.sh essai-trace              coût de la trace d'un essai, 4 000 points ; machine calme
 #         scripts/unreal.sh essai-records            record et fantôme gardés d'un lancement du jeu à l'autre, et séparés par la météo
 #         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
+#         scripts/unreal.sh essai-atelier            drone composé dans les menus, volé, batterie changée, revolé ; dossier de joueur d'essai
 #         scripts/unreal.sh essai-mondes             un vol sur Mars puis un sur Titan, choisis dans les menus, et captures
 #         scripts/unreal.sh essai-course             trois adversaires choisis dans le menu, trois tours, classement, revanche ; environ 3 min
 #         scripts/unreal.sh essai-duel               duel laser entier contre l'ordinateur, une image par état de l'écran ; environ 2 min
@@ -119,7 +121,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   compiler)
-    (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build --release -p drone-cabi -p drone-pilot)
+    (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build --release -p drone-cabi -p drone-pilot -p drone-headless)
     # -NoHotReloadFromIDE : sinon échec si un éditeur est ouvert. -NoUBA : pas d'écoute réseau.
     exec steam-run "$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh" DroneSimulEditor Linux Development \
       "-Project=$PROJET" -WaitMutex -NoHotReloadFromIDE -NoUBA
@@ -305,8 +307,9 @@ case "${1:-}" in
         # Dix portiques contre le vent, sans rien toucher.
         grep -aq 'DRONESIM_PARCOURS portiques=10 traversees=10 chocs=0' "$J/journal.txt" ||
           { echo "ÉCHEC : tour manqué ($k), voir $J" >&2; exit 1; }
-        # Le vent a vraiment soufflé sur le drone.
-        grep -ao 'DRONESIM_DEMO.*' "$J/journal.txt" | awk -v min="$([ "$k" = rafales ] && echo 5 || echo 0.5)" \
+        # Le vent a vraiment soufflé sur le drone. Rafales : à 3 m du sol, le vent moyen de 7 m/s en fait 5,6,
+        # et 9 avec trois écarts types de turbulence ; une rafale y monte à 10,3 [Calculé].
+        grep -ao 'DRONESIM_DEMO.*' "$J/journal.txt" | awk -v min="$([ "$k" = rafales ] && echo 9 || echo 0.5)" \
           '{ sub(/.*vent=/, ""); if ($0 + 0 > max) max = $0 + 0 } END { exit !(max > min) }' ||
           { echo "ÉCHEC : aucun vent mesuré ($k), voir $J" >&2; exit 1; }
       ) &
@@ -339,6 +342,47 @@ case "${1:-}" in
     ;;
   essai-lecon)
     LECON="$RACINE/extensions/etherfpv.base/data/lessons/lecon-2.toml"
+    vols=()
+    # Préparation A2 : volées jusqu'au bilan, réussies ; la consigne de l'étape jugée est lue en vol. L'arrêt en anglais.
+    for n in un-pour-un arret basse-vitesse; do
+      (
+        J="$RACINE/travail/unreal-lecon-a2-$n"
+        A2="$RACINE/extensions/etherfpv.base/data/lessons/a2-$n.toml"
+        preparer
+        rm -rf "$J/profil"
+        OPTION=() BON="Essai réussi" langue=fr JUGEE=2
+        [ "$n" = arret ] && OPTION=(-DroneAnglais) BON="Try passed" langue=en
+        [ "$n" = un-pour-un ] && JUGEE=3
+        vol_essai "-DroneMode=a2-$n" -DroneMeteo=calme -DroneCarte=terrain-ecole -DroneEssaiClasse "-DroneProfil=$J/profil" "${OPTION[@]}"
+        grep -ahoE 'DRONESIM_(LECON|ECHEC|CHOC|DEMO vol).*' "$J/journal.txt" | sed "s/^/a2-$n : /" || true
+        ETAPES="$(grep -c '^\[\[step\]\]' "$A2")"
+        [ "$(grep -aoE 'DRONESIM_LECON etape=[0-9]+' "$J/journal.txt" | cut -d= -f2 | tr '\n' ' ')" = "$(seq -s ' ' 0 $((ETAPES - 1))) " ] ||
+          { echo "ÉCHEC : étapes de la leçon a2-$n, voir $J" >&2; exit 1; }
+        grep -aq 'DRONESIM_LECON fin=0 ' "$J/journal.txt" && grep -aq 'DRONESIM_LECON reussites=1/1 total=1 terminee=0' "$J/journal.txt" ||
+          { echo "ÉCHEC : leçon a2-$n non réussie, voir $J" >&2; exit 1; }
+        for photo in reussite trace; do
+          [ -s "$J/vol-$photo.png" ] && grep -a "DRONESIM_LECON_ECRAN photo=$photo trace=[1-9]" "$J/journal.txt" | grep -qF "$BON" ||
+            { echo "ÉCHEC : écran « $photo » de la leçon a2-$n, voir $J" >&2; exit 1; }
+        done
+        # Texte écrit dans la leçon : le jeu ne fait que l'afficher.
+        CONSIGNE="$(grep '^\[\[step\]\]' -A1 "$A2" | sed -n "s/^text = .*$langue = \"\([^\"]*\)\".*/\1/p" | sed -n "${JUGEE}p")"
+        [ -s "$J/vol-consigne.png" ] && [ -n "$CONSIGNE" ] && grep -a "DRONESIM_LECON_ECRAN photo=consigne " "$J/journal.txt" | grep -qF -- "$CONSIGNE" ||
+          { echo "ÉCHEC : consigne de la leçon a2-$n, « $CONSIGNE » attendu, voir $J" >&2; exit 1; }
+        # La silhouette : posée là où la leçon le dit, depuis le départ de la carte en (65, 15), haute de
+        # 1,75 m ; aucune dans une leçon qui ne parle de personne. Elle se regarde sur `vol-0.png`.
+        PERSONNE="$(sed -n 's/^person_m = \[\(.*\)\]/\1/p' "$A2" | awk -F', *' '{ printf "x=%.2f y=%.2f", 65 + $1, 15 + $2 }')"
+        grep -ahoE 'DRONESIM_PERSONNE.*' "$J/journal.txt" | sed "s/^/a2-$n : /" || true
+        if [ -n "$PERSONNE" ]; then
+          grep -a 'DRONESIM_PERSONNE' "$J/journal.txt" | grep -F "$PERSONNE " | grep -q 'haut_cm=175 ' ||
+            { echo "ÉCHEC : silhouette de la leçon a2-$n, « $PERSONNE » attendu, voir $J" >&2; exit 1; }
+        else
+          ! grep -aq 'DRONESIM_PERSONNE' "$J/journal.txt" || { echo "ÉCHEC : une silhouette dans la leçon a2-$n, voir $J" >&2; exit 1; }
+        fi
+      ) &
+      vols+=($!)
+    done
+    for v in "${vols[@]}"; do wait "$v" || exit 1; done
+    [ "${2:-}" != a2 ] || exit 0
     vols=()
     for langue in fr en; do
       (
@@ -450,6 +494,31 @@ case "${1:-}" in
     tour troisieme rafales 3
     [ -z "$(venu_d_ailleurs troisieme)" ] || { echo "ÉCHEC : le record du temps calme sert dans les rafales" >&2; exit 1; }
     ;;
+  essai-atelier)
+    J="$RACINE/travail/unreal-atelier"
+    preparer
+    mkdir -p "$RACINE/travail/captures"
+    rm -rf "$J/config"
+    # Hors du dépôt, sinon l'atelier refuse ; la marque dit aux essais que ce n'est pas le joueur.
+    mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+    HORS="$(mktemp -d -p "${XDG_CACHE_HOME:-$HOME/.cache}" drone-simul.XXXXXX)"
+    trap 'rm -rf "$HORS"' EXIT
+    mkdir "$HORS/donnees"
+    touch "$HORS/donnees/.essai-drone-simul"
+    # atelier ESSAI [options] : sans réglage ni drone du pilote, ni lus ni changés.
+    atelier() {
+      XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$HORS/donnees" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${COMMUN[@]}" "${@:2}" \
+        "-ExecCmds=Automation RunTests $1;Quit" -abslog="$J/$1-ue.txt" >"$J/$1.txt" 2>&1 || true
+      grep -ahoE 'DRONESIM_(ATELIER|DRONE|MASSE|ECHEC|CATALOGUE).*|DRONEUI_ATELIER.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
+      grep -aq "Result={Success}.*{${1#*.}}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
+    }
+    atelier DroneAtelier.Montage -nosound -nullrhi "-DroneProfil=$HORS/profil"
+    atelier DroneUiJeu.Atelier -RenderOffscreen -windowed -ResX=1920 -ResY=1080
+    # Le même drone deux fois, jamais le premier montage au second vol.
+    grep -ao 'DRONESIM_DRONE choix=[^ ]*' "$J/DroneUiJeu.Atelier.txt" | sort | uniq -c | awk '{ n = $1; id = $3 } END { exit !(NR == 1 && n == 2 && id ~ /=local\//) }' &&
+      grep -aoE 'DRONESIM_MASSE g=[0-9]+' "$J/DroneUiJeu.Atelier.txt" | awk -F= '{ m[NR] = $2 } END { exit !(NR == 2 && m[1] != m[2]) }' ||
+      { echo "ÉCHEC : le second vol n'a pas le second montage, voir $J/DroneUiJeu.Atelier.txt" >&2; exit 1; }
+    ;;
   essai-recommencer)
     J="$RACINE/travail/unreal-recommencer"
     preparer
@@ -501,6 +570,8 @@ case "${1:-}" in
       mkdir -p "$J/config/drone-simul"
       sed -e 's/^name = .*/name = "DualSense virtuelle"/' -e '/^\[arm\]/,/^button/{s/"toggle"/"button"/;s/307/310/}' \
         rust/crates/drone-radio/tests/radio/ancien.toml >"$J/config/drone-simul/radio-054c-0ce6-dualsense-virtuelle.toml"
+      # Pause sur R1, réapparition sur L3.
+      printf '\n[%s]\nkind = "button"\nbutton = %s\n' pause 311 respawn 317 >>"$J/config/drone-simul/radio-054c-0ce6-dualsense-virtuelle.toml"
       menus Interrupteur
       # Tant que l'interrupteur est levé, le geste demandé est de le baisser, jamais un décompte qui ne finit pas.
       sed -n '/DRONEUI_JEU reprise, interrupteur resté levé/,/DRONEUI_JEU arrêté, interrupteur levé/p' "$J/Interrupteur.txt" >"$J/geste.txt"

@@ -104,21 +104,21 @@ bool FDroneSimLessonLanguageTest::RunTest(const FString&)
 	};
 	Compare(TEXT("consigne"), TEXT("Step 1/2: Climb."));
 	Compare(TEXT("refus"), TEXT("Try impossible"), TEXT("météo"));
-	TSet<FString> Seen;
-	for (uint32 Bit = 1; Bit <= DS_UNRANKED_PHYSICS; Bit <<= 1)
-	{
-		char French[256] = {};
-		DroneSim::Api()->unranked_reasons(Bit, French, sizeof(French));
-		const FString English = DroneSim::RefusedInEnglish(Bit);
-		TestTrue(FString(TEXT("raison propre : ")) + UTF8_TO_TCHAR(French), French[0] && !English.IsEmpty() && English != UTF8_TO_TCHAR(French) && !Seen.Contains(English));
-		Seen.Add(English);
-	}
-	TestTrue(TEXT("aucun refus"), DroneSim::RefusedInEnglish(0).IsEmpty());
 	Lesson.bWrongFlight = true;
 	Compare(TEXT("mauvais mode"), TEXT("Angle"));
 	Lesson.bAngleNow = true;
 	Compare(TEXT("mauvais mode, l'autre"), TEXT("Acro"));
 	Lesson.bWrongFlight = false;
+	// Lu dans l'état du jeu ; étape déjà lue : aucun texte à demander.
+	DsGameState Game = {};
+	Game.lesson_step = MAX_uint32;
+	Game.lesson_steps = 2;
+	Game.lesson_land = 1;
+	Lesson.Read = MAX_uint32;
+	Lesson.Update(nullptr, Game, {});
+	Compare(TEXT("bon mode trop tard"), TEXT("Land, disarm"));
+	Game.lesson_land = 0;
+	Lesson.Update(nullptr, Game, {});
 	FDroneLessonEnd& End = Lesson.End.Emplace();
 	End.AdviceFr = TEXT("Trop bas.");
 	End.AdviceEn = TEXT("Too low.");
@@ -167,7 +167,7 @@ bool FDroneSimLessonListTest::RunTest(const FString&)
 			FPlatformProcess::Sleep(0.01f);
 			Found = Reader.Get(*Catalog, Folder, TEXT("essai"));
 		}
-		if (TestTrue(TEXT("cinq leçons"), Found && Found->Num() == 5))
+		if (TestTrue(TEXT("huit leçons"), Found && Found->Num() == 8))
 		{
 			for (const FDroneLesson& One : *Found)
 			{

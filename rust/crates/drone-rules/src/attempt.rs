@@ -121,6 +121,8 @@ pub struct LessonView {
     pub wrong_flight: bool,
     /// Conditions refusées en leçon, dégâts compris : aucun essai ne partira.
     pub refused: Reasons,
+    /// Tout est bon maintenant, mais pas au décollage : se poser et désarmer d'abord.
+    pub land_first: bool,
 }
 
 /// Ce que les règles communes ont vu pendant ce pas.
@@ -172,6 +174,8 @@ pub(crate) struct Class {
     refused: Reasons,
     assisted: bool,
     state: State,
+    /// En vol, décollé sans pouvoir démarrer l'essai.
+    missed: bool,
     meter: Meter,
     event: Option<LessonEvent>,
 }
@@ -198,6 +202,7 @@ impl Class {
             refused: Reasons::default(),
             assisted: false,
             state: State::Waiting,
+            missed: false,
             meter: Meter::new(Sight::default()),
             event: None,
             lesson,
@@ -236,7 +241,15 @@ impl Class {
             },
             wrong_flight: !self.is_running() && !self.right_flight(),
             refused: self.refused,
+            land_first: self.missed && self.is_ready(),
         }
+    }
+
+    /// Un décollage maintenant démarrerait l'essai.
+    fn is_ready(&self) -> bool {
+        matches!(self.state, State::Waiting)
+            && self.right_flight()
+            && self.refused == Reasons::default()
     }
 
     fn right_flight(&self) -> bool {
@@ -257,9 +270,11 @@ impl Class {
             assisted,
         } = &mut self.state
         else {
-            let ready = matches!(self.state, State::Waiting) && self.right_flight();
-            if f.takeoff && ready && self.refused == Reasons::default() {
+            self.missed &= f.armed;
+            if f.takeoff && self.is_ready() {
                 self.begin(f.sight);
+            } else if f.takeoff {
+                self.missed = true;
             }
             return;
         };
@@ -315,6 +330,7 @@ impl Class {
             });
         }
         self.state = State::Waiting;
+        self.missed = false;
     }
 
     fn begin(&mut self, now: Sight) {

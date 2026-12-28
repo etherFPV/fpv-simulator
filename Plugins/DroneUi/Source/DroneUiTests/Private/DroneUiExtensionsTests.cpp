@@ -7,6 +7,7 @@
 #include "Misc/Paths.h"
 
 #include <filesystem>
+#include <fstream>
 
 #if WITH_DEV_AUTOMATION_TESTS
 namespace
@@ -300,7 +301,7 @@ bool FDroneUiExtensionsHomeTest::RunTest(const FString&)
 
 DRONEUI_TEST(FDroneUiIsolationTest, "DroneUi.Isolement")
 
-/** Un essai du vrai jeu ne part que si tous ses dossiers sont dans celui du projet. */
+/** Un essai du vrai jeu ne part que si tous ses dossiers sont dans celui du projet, ou marqués par un script. */
 bool FDroneUiIsolationTest::RunTest(const FString&)
 {
 	const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
@@ -319,6 +320,15 @@ bool FDroneUiIsolationTest::RunTest(const FString&)
 	TestTrue(TEXT("lien posé"), !Error);
 	TestFalse(TEXT("lien vers le joueur"), Right(Link / TEXT("drone-simul")));
 	std::filesystem::remove(TCHAR_TO_UTF8(*Link), Error);
+	// Hors du projet, seule la marque ouvre, et pas celle d'un dossier parent.
+	const std::filesystem::path Away = std::filesystem::temp_directory_path() / TCHAR_TO_UTF8(*FGuid::NewGuid().ToString());
+	const FString Marked = UTF8_TO_TCHAR(Away.c_str());
+	std::filesystem::create_directories(Away / "profil", Error);
+	TestFalse(TEXT("ailleurs, sans marque"), Right(Marked));
+	std::ofstream(Away / ".essai-drone-simul").flush();
+	TestTrue(TEXT("ailleurs, marqué"), Right(Marked));
+	TestFalse(TEXT("marque du parent"), Right(Marked / TEXT("profil")));
+	std::filesystem::remove_all(Away, Error);
 	return true;
 }
 #endif

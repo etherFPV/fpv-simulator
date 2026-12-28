@@ -4,7 +4,9 @@
 //! contrôle (8 octets de blake3)`, petit-boutistes. Un bloc de nature inconnue est ignoré. Un
 //! fichier coupé ou abîmé se lit jusqu'au dernier bloc sain, soit une seconde de perte au plus.
 use crate::game::{self, GameSetup, Play, Referee};
-use crate::sim::{CHECKPOINT_WORDS, Checkpoint, MAX_LASER, Pose, Sim, SimCommand, SimConfig};
+use crate::sim::{
+    CHECKPOINT_WORDS, Checkpoint, MAX_LASER, Pose, Sim, SimCommand, SimConfig, WeatherTime,
+};
 use crate::{TickInput, TickOutput};
 use drone_core::{Environment, MachCurve, World};
 use drone_course::Course;
@@ -89,6 +91,7 @@ impl Header {
             "world": world_id,
             "damage": c.damage as u64,
             "physics": drone_core::PHYSICS_VERSION,
+            "weather_restarts": true,
         });
         Self(v.to_string().into_bytes())
     }
@@ -98,6 +101,12 @@ impl Header {
         let v: Value = serde_json::from_slice(bytes).ok()?;
         let version = v["version"].as_str()?;
         (version != VERSION).then(|| version.into())
+    }
+
+    /// Faux pour un vol écrit quand le retour au départ gardait le temps de la météo.
+    fn weather_restarts(bytes: &[u8]) -> bool {
+        let v: Option<Value> = serde_json::from_slice(bytes).ok();
+        v.is_some_and(|v| v["weather_restarts"] == true)
     }
 
     fn read(bytes: &[u8], world: World) -> Option<(SimConfig, [u8; 32])> {
@@ -639,8 +648,12 @@ impl<'a> Replay<'a> {
         if id != world_id {
             return Err(ReplayError::OtherWorld);
         }
+        let mut sim = Sim::new(config);
+        if !Header::weather_restarts(header) {
+            sim.weather_time = WeatherTime::Old;
+        }
         Ok(Self {
-            sim: Sim::new(config),
+            sim,
             scene: None,
             recorded_by,
             blocks,
@@ -818,6 +831,7 @@ impl<'a> Replay<'a> {
             Some(l) if !start.fresh => l.advice.iter().map(|a| a.last).max().unwrap_or(0),
             _ => 0,
         };
+        self.sim.follow_rivals(Some(&start.setup));
         self.referee = Some(Referee::new(start.setup, &self.sim, start.ns).ok()?);
         Some(())
     }
@@ -1154,6 +1168,42 @@ mod tests {
         assert_eq!(play(MAX_STEPS), Ok((1, MAX_STEPS + 1)));
         for forged in [MAX_STEPS + 1, u64::MAX] {
             assert_eq!(play(forged), Err(ReplayError::BadHeader));
+        }
+    }
+
+    /// Retour au départ sous une météo : à zéro dans un vol récent, inchangé dans un ancien.
+    #[test]
+    fn an_old_flight_keeps_its_weather_time_after_a_reset() {
+        let text = include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml");
+        let setup = Setup {
+            scenario: Scenario::from_toml(text).unwrap(),
+            seed: 5,
+            shelter: 0.0,
+            ground_z_m: 0.0,
+        };
+        let fly = TickInput {
+            motors: Some([0.0; 4]),
+            ..Default::default()
+        };
+        let mut ticks = vec![];
+        encode_text(
+            &mut ticks,
+            WEATHER,
+            &weather_json(Some(&Weather::new(setup).unwrap())),
+        );
+        (0..3).for_each(|_| encode_tick(&mut ticks, &fly, &mut None));
+        encode_command(&mut ticks, &SimCommand::Reset);
+        encode_tick(&mut ticks, &fly, &mut None);
+        let header = Header::new(sim().config(), [0; 32]).0;
+        let mut old: Value = serde_json::from_slice(&header).unwrap();
+        old.as_object_mut().unwrap().remove("weather_restarts");
+        for (header, left) in [(header, 0), (old.to_string().into_bytes(), 3)] {
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &header).unwrap();
+            write_block(&mut file, TICKS, &ticks).unwrap();
+            let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
+            assert_eq!(replay.run_to_end(), Ok(4));
+            assert_eq!(replay.sim().weather_steps(), left);
         }
     }
 

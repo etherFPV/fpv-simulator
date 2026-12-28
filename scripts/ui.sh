@@ -4,7 +4,7 @@
 #         scripts/ui.sh essai      essais sans affichage
 #         scripts/ui.sh captures   essais avec image, et captures dans travail/captures-ui
 #         scripts/ui.sh fenetre    vrai jeu quitté pendant l'essai d'une taille de fenêtre, puis relancé
-#         scripts/ui.sh betaflight vrai Betaflight : un réglage choisi, appliqué et relu par les menus
+#         scripts/ui.sh betaflight vrai Betaflight : port de Configurator en vol, réglage choisi, appliqué, relu, refusé, sans image figée
 #         scripts/ui.sh extensions vraies archives : une abîmée refusée, installer, version plus ancienne, version de secours, retirer sans perdre un record
 #         scripts/ui.sh demo       ouvre les menus dans une fenêtre ; -DroneUiJour, -DroneUiLangue=en, -DroneUiTexte=1.5
 set -euo pipefail
@@ -50,7 +50,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
-  essai) essais DroneUi. "Ambiance Appareils Assistant Brouillon Catalogue Commandes Course Decor Duel EnVol Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Isolement Lecons LeconsLiaison LeconsManette LeconsVol Listes Manche Meteo Modes Mondes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
+  essai) essais DroneUi. "Ambiance Appareils Assistant Atelier AtelierBrouillon AtelierDuree AtelierEffet AtelierEtiquettes AtelierMessages AtelierOrigine AtelierRate AtelierRefus Brouillon Catalogue Commandes Course Decor DroneConseille Duel EnVol Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Isolement Lecons LeconsLiaison LeconsManette LeconsVol Listes Manche Meteo Modes Mondes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
   captures)
     IMAGE=(-RenderOffscreen -windowed -ResX=1920 -ResY=1080)
     essais DroneUiImage.Captures Captures "${IMAGE[@]}"

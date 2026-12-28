@@ -18,6 +18,15 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 		FString Mode;
 		FParse::Value(FCommandLine::Get(), TEXT("DroneMode="), Mode, /*bShouldStopOnSeparator=*/false);
 		LessonNumber = Mode.IsEmpty() ? 2 : FCString::Atoi(*Mode.Right(1));
+		// Préparation A2 : numéros du pilote d'essai.
+		const TCHAR* const A2[] = { TEXT("a2-un-pour-un"), TEXT("a2-arret"), TEXT("a2-basse-vitesse") };
+		for (int32 i = 0; i < UE_ARRAY_COUNT(A2); ++i)
+		{
+			if (Mode.EndsWith(A2[i]))
+			{
+				LessonNumber = 21 + i;
+			}
+		}
 		if (LessonNumber == 2)
 		{
 			// Deux fois le même point : `FollowRoute` y tient le drone.
@@ -27,6 +36,14 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 		}
 	}
 	const double Since = Now - LessonTime;
+	if (static double NextLine = 0; LessonNumber > 20 && Now > NextLine)
+	{
+		// Préparation A2 : où est le drone et à quelle vitesse, une fois par seconde.
+		NextLine = Now + 1;
+		const DsSeatState& S = Sim.GetState();
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_A2 etape=%d x=%.1f y=%.1f z=%.1f m_s=%.1f"), Game ? int32(Game->lesson_step) : -1, S.position_m[0], S.position_m[1], S.position_m[2],
+			FMath::Sqrt(FMath::Square(S.velocity_mps[0]) + FMath::Square(S.velocity_mps[1]) + FMath::Square(S.velocity_mps[2])));
+	}
 	auto Next = [&](ELessonDemo To)
 	{
 		LessonDemo = To;
@@ -56,6 +73,16 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 		if (Lesson.GetEnd())
 		{
 			Next(ELessonDemo::Passed);
+		}
+		else if (LessonNumber > 20 && Game && Game->lesson_step == (LessonNumber == 21 ? 2u : 1u))
+		{
+			// Préparation A2 : la consigne de l'étape jugée, en vol. Un pour un : juste sous le cadre.
+			static double StepTime = 0;
+			StepTime = StepTime > 0 ? StepTime : Now;
+			if (Now - StepTime > (LessonNumber == 21 ? 20 : 2))
+			{
+				Photo(TEXT("consigne"));
+			}
 		}
 		break;
 	case ELessonDemo::Passed:
