@@ -400,7 +400,9 @@ mod tests {
             ))
         };
         let rivals = vec![
-            flies("echo RETARD 1.2; echo PASSAGE 1 1; echo PASSAGE 2 2; echo PASSAGE 3 3; echo ARRIVEE 3; read c"),
+            flies(
+                "echo RETARD 1.2; echo PASSAGE 1 1; echo PASSAGE 2 2; echo PASSAGE 3 3; echo ARRIVEE 3; read c",
+            ),
             flies("echo PASSAGE 1 1.5; echo ABANDON panne; read c"),
             flies("exit 1"),
         ];
