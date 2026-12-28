@@ -1,7 +1,9 @@
 //! Un drone adverse : son réseau, son Betaflight et sa simulation, dans un programme à part. Il peut
 //! planter ou être tué sans toucher au vol du joueur.
+mod folder;
 mod isolate;
 
+use crate::folder::Folder;
 use content_id::ContentId;
 use drone_bf_link::{Priority, SitlPaths};
 use drone_core::{Environment, World, contact_points};
@@ -34,13 +36,15 @@ drone-pilot CARTE [options], depuis la racine du dépôt : un drone adverse vole
   --tours N              de 1 à 20 (3)
   --extension DOSSIER    extensions/etherfpv.base
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
-  --dossier DOSSIER      travail/adversaire : réglages et journaux de Betaflight
+  --dossier DOSSIER      travail/adversaire : un dossier par vol, gardé si le vol échoue, cinq au plus
 
-S'arrête quand son entrée se ferme, donc avec le programme qui l'a lancé.
+S'arrête quand son entrée se ferme, et est tué quand se termine le fil (thread) qui l'a lancé.
 Écrit « VOL » au départ et « ARRIVEE secondes » à la fin.
 Code 0 : arrivé. 1 : abandon. 3 : impossible sur cette machine, prendre un vol enregistré.";
 
 enum End {
+    /// Le jeu a fermé notre entrée.
+    Closed,
     Abandoned(String),
     /// Ni isolation, ni temps réel : voir la décision 47.
     Impossible(String),
@@ -115,7 +119,7 @@ impl Flight {
     fn events(&mut self) -> Result<Vec<(u64, EventKind)>, End> {
         sleep(Duration::from_millis(2));
         if self.parent_gone.load(Relaxed) {
-            return Err(lost("le jeu est fermé"));
+            return Err(End::Closed);
         }
         let mut kept = vec![];
         for e in self.session.poll_events() {
@@ -159,9 +163,28 @@ impl Flight {
     }
 }
 
-fn run(o: Options) -> Result<f64, End> {
+/// Tué avec le fil du jeu qui nous a lancés, même figé ou bloqué. À appeler après l'isolation, qui
+/// efface ce réglage.
+fn follow_to_death(parent: libc::pid_t) -> std::io::Result<()> {
+    // SAFETY: appels système sans pointeur.
+    let (done, now) = unsafe {
+        let done = libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+        (done, libc::getppid())
+    };
+    if done != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // Le jeu est mort juste avant l'appel précédent : le signal ne viendra pas.
+    if now != parent {
+        return Err(std::io::Error::other("le jeu est mort au lancement"));
+    }
+    Ok(())
+}
+
+fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
     isolate::isolate()
         .map_err(|e| End::Impossible(format!("réseau isolé refusé par le système : {e}")))?;
+    follow_to_death(parent).map_err(lost)?;
     let parent_gone = Arc::new(AtomicBool::new(false));
     let told = parent_gone.clone();
     spawn(move || {
@@ -212,7 +235,7 @@ fn run(o: Options) -> Result<f64, End> {
         betaflight: SitlPaths {
             elf: o.elf,
             settings: drone.settings,
-            workdir: o.workdir,
+            workdir,
         },
     };
     let orders = Orders::default();
@@ -259,8 +282,18 @@ fn main() -> ExitCode {
         eprintln!("{HELP}");
         return ExitCode::from(2);
     };
-    let (text, code) = match run(o) {
+    // SAFETY: appel système sans pointeur.
+    let parent = unsafe { libc::getppid() };
+    let end = Folder::new(&o.workdir).map_err(lost).and_then(|folder| {
+        let end = run(o, folder.path.clone(), parent);
+        if !matches!(end, Err(End::Abandoned(_))) {
+            folder.remove();
+        }
+        end
+    });
+    let (text, code) = match end {
         Ok(seconds) => (format!("ARRIVEE {seconds:.3}"), 0),
+        Err(End::Closed) => ("ABANDON le jeu est fermé".into(), 1),
         Err(End::Abandoned(why)) => (format!("ABANDON {why}"), 1),
         Err(End::Impossible(why)) => (format!("IMPOSSIBLE {why}"), 3),
     };

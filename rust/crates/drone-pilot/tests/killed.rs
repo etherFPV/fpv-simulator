@@ -33,11 +33,31 @@ fn folder(name: &str) -> PathBuf {
     dir.canonicalize().unwrap()
 }
 
-/// Un programme tourne-t-il encore dans ce dossier ? Seul Betaflight s'y place.
-fn alive_in(dir: &Path) -> bool {
+/// Programmes placés dans ce dossier, même effacé : seulement des Betaflight.
+fn inside(dir: &Path) -> Vec<i32> {
     let all = fs::read_dir("/proc").unwrap().flatten();
-    all.filter_map(|p| fs::read_link(p.path().join("cwd")).ok())
-        .any(|cwd| cwd == dir)
+    let there = |p: &fs::DirEntry| {
+        let cwd = fs::read_link(p.path().join("cwd"));
+        cwd.is_ok_and(|cwd| cwd.starts_with(dir))
+    };
+    all.filter(there)
+        .filter_map(|p| p.file_name().to_str()?.parse().ok())
+        .collect()
+}
+
+fn alive_in(dir: &Path) -> bool {
+    !inside(dir).is_empty()
+}
+
+/// Ni fini, ni en attente d'être lu par son parent.
+fn runs(pid: i32) -> bool {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"));
+    stat.is_ok_and(|s| !s.rsplit(')').next().unwrap().starts_with(" Z"))
+}
+
+fn stop(pid: i32) {
+    // SAFETY: appel système sans pointeur.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
 }
 
 fn wait(limit_s: u64, what: &str, mut ok: impl FnMut() -> bool) {
@@ -48,16 +68,21 @@ fn wait(limit_s: u64, what: &str, mut ok: impl FnMut() -> bool) {
     }
 }
 
-/// Lance un adversaire et attend son départ.
-fn opponent(dir: &Path) -> Child {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_drone-pilot"))
-        .args(["anneau-10", "--niveau", "bon", "--dossier"])
+const PILOT: &str = env!("CARGO_BIN_EXE_drone-pilot");
+
+fn flight(mut program: Command, dir: &Path) -> Command {
+    program
+        .args(["anneau-10", "--niveau", "bon", "--tours", "1", "--dossier"])
         .arg(dir)
         .current_dir(repo())
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stdout(Stdio::piped());
+    program
+}
+
+/// Lance un adversaire et attend son départ.
+fn opponent(dir: &Path) -> Child {
+    let mut child = flight(Command::new(PILOT), dir).spawn().unwrap();
     let mut line = String::new();
     let mut out = BufReader::new(child.stdout.take().unwrap());
     out.read_line(&mut line).unwrap();
@@ -157,4 +182,64 @@ fn a_killed_opponent_changes_nothing_for_the_player() {
         )
     };
     assert!(news.iter().all(|e| calm(&e.kind)), "{news:?}");
+}
+
+/// Figé, il ne voit pas son entrée se fermer : seul le système peut l'arrêter.
+#[test]
+#[ignore = "Betaflight"]
+fn a_frozen_opponent_dies_with_the_game() {
+    let dir = folder("fige");
+    // Le jeu : un programme qui lance l'adversaire. Son entrée reste ouverte ici après sa mort.
+    let mut game = Command::new("sh");
+    let launch = r#"exec 3<&0; "$0" "$@" <&3 & echo $!; wait"#;
+    game.args(["-c", launch, PILOT]);
+    let mut game = flight(game, &dir).spawn().unwrap();
+    let mut lines = BufReader::new(game.stdout.take().unwrap()).lines();
+    let pilot: i32 = lines.next().unwrap().unwrap().parse().unwrap();
+    assert_eq!(lines.next().unwrap().unwrap(), "VOL");
+    let betaflight = inside(&dir);
+    assert_eq!(betaflight.len(), 1);
+    stop(pilot);
+    stop(betaflight[0]);
+
+    game.kill().unwrap();
+    game.wait().unwrap();
+    wait(3, "adversaire figé, jeu tué", || {
+        !runs(pilot) && !alive_in(&dir)
+    });
+}
+
+/// Décision 47 : le jeu prend alors un vol enregistré.
+#[test]
+#[ignore = "Betaflight"]
+fn without_real_time_it_refuses_to_race() {
+    let mut program = Command::new("prlimit");
+    program.args(["--rtprio=0:0", PILOT]);
+    let mut child = flight(program, &folder("sans-temps-reel")).spawn().unwrap();
+    let mut line = String::new();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    out.read_line(&mut line).unwrap();
+    assert!(line.starts_with("IMPOSSIBLE temps réel"), "{line}");
+    assert_eq!(child.wait().unwrap().code(), Some(3));
+}
+
+/// Un vol fini ne laisse rien. Un vol raté garde son dossier, parmi les cinq derniers.
+#[test]
+#[ignore = "Betaflight"]
+fn only_the_last_failed_flights_keep_their_folder() {
+    let dir = folder("dossiers");
+    for k in 0..8 {
+        fs::create_dir(dir.join(format!("vol-{k}"))).unwrap();
+    }
+    fs::create_dir(dir.join("a-garder")).unwrap();
+    let mut child = opponent(&dir);
+    let count = || fs::read_dir(&dir).unwrap().count();
+    // Cinq anciens, le vol en cours, et ce qui n'est pas un vol.
+    assert_eq!(count(), 7);
+    // `wait` fermerait l'entrée, ce qui arrête le vol.
+    wait(40, "arrivée", || child.try_wait().unwrap().is_some());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert_eq!(count(), 6);
+    assert!(dir.join("a-garder").exists() && dir.join("vol-7").exists());
+    assert!(!dir.join("vol-0").exists());
 }
