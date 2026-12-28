@@ -253,6 +253,170 @@ fn fallen_trunks_lie_across_and_can_be_flown_over() {
     )
     .unwrap_err();
     assert_eq!(e.path, "layers[1].params.fallen_trunks");
+    // La cause, et la bonne : le tracé est trop bas partout.
+    assert!(
+        e.message.contains("0 places") && e.message.contains("trop bas : 4"),
+        "{e:?}"
+    );
+}
+
+/// Altitude du terrain, lue sur ses triangles.
+fn soil(b: &Build) -> impl Fn(DVec2) -> f64 {
+    let mut all = vec![];
+    for i in &b.scene.instances {
+        let key = &b.objects[&i.object_id];
+        if key == "sol" || key.starts_with("sol/") {
+            let at = DVec3::from_array(i.position);
+            let mesh = &b.scene.meshes[i.mesh as usize];
+            let point = |v: u32| at + DVec3::from_array(mesh.vertices[v as usize].map(f64::from));
+            all.extend(mesh.triangles.iter().map(|t| t.map(point)));
+        }
+    }
+    move |p| {
+        let heights = all.iter().filter_map(|[a, b, c]| {
+            let [u, v, w] = [*b - *a, *c - *a, p.extend(0.0) - *a];
+            let flat = u.truncate().perp_dot(v.truncate());
+            let s = w.truncate().perp_dot(v.truncate()) / flat;
+            let t = u.truncate().perp_dot(w.truncate()) / flat;
+            let in_it = flat != 0.0 && s >= -1e-9 && t >= -1e-9 && s + t <= 1.0 + 1e-9;
+            in_it.then_some(a.z + s * u.z + t * v.z)
+        });
+        heights.fold(f64::NEG_INFINITY, f64::max)
+    }
+}
+
+/// Les deux bouts d'un tronc couché, le plus gros d'abord.
+struct Log {
+    key: String,
+    ends: [DVec3; 2],
+    radii: [f64; 2],
+}
+
+fn logs(b: &Build) -> Vec<Log> {
+    let list = b.scene.instances.iter();
+    let list = list.map(|i| (b.objects[&i.object_id].clone(), i));
+    list.filter(|(k, _)| k.starts_with("bois/couche/"))
+        .map(|(key, i)| {
+            let [w, _, _, z] = i.rotation_wxyz;
+            let axis = DVec3::new(w * w - z * z, 2.0 * w * z, 0.0);
+            let vertices = &b.scene.meshes[i.mesh as usize].vertices;
+            let of = |sign: f64| {
+                let far = |v: &&[f32; 3]| f64::from(v[0]) * sign > 0.0;
+                let reach = vertices.iter().map(|v| f64::from(v[0]) * sign);
+                let round = vertices.iter().filter(far).map(|v| f64::from(v[1]).abs());
+                let most = |a: f64, b: f64| a.max(b);
+                (sign * reach.fold(0.0, most), round.fold(0.0, most))
+            };
+            let mut both = [of(-1.0), of(1.0)];
+            both.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let at = DVec3::from_array(i.position);
+            Log {
+                key,
+                ends: both.map(|(along, _)| at + axis * along),
+                radii: both.map(|(_, radius)| radius),
+            }
+        })
+        .collect()
+}
+
+/// Un tronc couché n'approche ni portique, ni bâtiment, ni bord, et ne flotte pas.
+#[test]
+fn fallen_trunks_keep_clear_and_never_float() {
+    let mut seen = 0;
+    for seed in 0..150 {
+        // Relief fort, portiques en biais au milieu des lignes, cabane contre le couloir, bord
+        // proche : chaque règle a des places à refuser. Un tronc fin peut croiser un portique par
+        // le milieu, bouts au large.
+        let thin = seed % 3 == 0;
+        let (radius, relief) = if thin { (0.15, 0.4) } else { (0.8, 4.0) };
+        let mut d = wood(
+            seed,
+            json!({ "fallen_trunks": 1, "trunk_radius_m": radius, "density_per_ha": 5 }),
+        );
+        d["layers"][0]["params"] = json!({ "amp_m": relief, "scale_m": 40 });
+        d["layers"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "cabane", "gen": "building.interior",
+            "params": { "xy_m": [44, 12 + seed % 4], "size_m": [12, 8] } }));
+        for (k, g) in d["course"]["elements"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            g["center_height_m"] = json!(3.0);
+            g["yaw_deg"] =
+                json!(g["yaw_deg"].as_f64().unwrap() + 15.0 * f64::from(seed as u32 % 5));
+            if k == 0 {
+                g["xy_m"] = json!([35, 3.0 + f64::from(seed as u32 % 7)]);
+            }
+        }
+        // Un portique décoratif, le long du tracé et là où un tronc tombe.
+        let mut beside = gate("decor", 42.0 + f64::from(seed as u32 % 13), 48.5, 90.0);
+        beside["width_m"] = json!(if thin { 8.0 } else { 2.5 });
+        d["course"]["elements"].as_array_mut().unwrap().push(beside);
+        let document = Document::from_json(&d.to_string()).unwrap();
+        let Ok(b) = build(&document, Quality::Final) else {
+            continue;
+        };
+        let soil = soil(&b);
+        for log in logs(&b) {
+            seen += 1;
+            let what = format!("{seed} : {}", log.key);
+            let (ends, big) = (log.ends.map(DVec3::truncate), log.radii[0]);
+            for k in 0..=100 {
+                let share = f64::from(k) / 100.0;
+                let p = ends[0].lerp(ends[1], share);
+                let inside = p.x >= 0.0 && p.x <= 99.3 && p.y >= 0.0 && p.y <= 69.5;
+                assert!(inside, "{what} hors de la carte");
+                // Prisme à 12 faces : son dessous est au plus à un rayon de l'axe.
+                let radius = log.radii[0] + share * (log.radii[1] - log.radii[0]);
+                let under = log.ends[0].z - radius * libm::cos(std::f64::consts::PI / 12.0);
+                let gap = under - soil(p);
+                assert!(gap < 0.02, "{what} flotte de {gap:.2} m");
+                assert!(gap > -2.0 * radius, "{what} enterré");
+                for g in &b.course.gates {
+                    let (s, c) = libm::sincos(g.azimuth_deg.to_radians());
+                    let side = DVec2::new(-s, c) * (g.width_m / 2.0);
+                    let center = DVec3::from_array(g.center_m).truncate();
+                    let free = segment(center - side, center + side, p) - big;
+                    assert!(free > 0.3 - 0.05, "{what} touche {}", g.id);
+                }
+                let y = 12.0 + f64::from(seed as u32 % 4);
+                // Les deux flancs du tronc : son bout peut regarder la cabane.
+                let across = (ends[1] - ends[0]).normalize().perp() * big;
+                let hut = |q: DVec2| {
+                    let out = [(44.0 - q.x).max(q.x - 56.0), (y - q.y).max(q.y - y - 8.0)];
+                    libm::hypot(out[0].max(0.0), out[1].max(0.0))
+                };
+                let free = hut(p + across).min(hut(p - across));
+                assert!(free > 0.3 - 0.05, "{what} touche la cabane");
+            }
+        }
+    }
+    assert!(seen > 60, "{seen}");
+}
+
+/// De gros troncs ne se touchent pas, et une densité qu'ils ne permettent pas est refusée.
+#[test]
+fn big_trunks_never_touch() {
+    let params = json!({ "trunk_radius_m": 0.8, "density_per_ha": 460, "fallen_trunks": 0 });
+    for seed in 0..4 {
+        let b = made(&wood(seed, params.clone()));
+        let all: Vec<_> = trunks(&b, standing).into_iter().collect();
+        for (i, (key, a)) in all.iter().enumerate() {
+            for (other, b) in &all[i + 1..] {
+                let free = a.at.truncate().distance(b.at.truncate()) - a.radius - b.radius;
+                assert!(free > 0.1, "{seed} : {key} et {other} à {free:.2} m");
+            }
+        }
+    }
+    let mut dense = params;
+    dense["density_per_ha"] = json!(470);
+    let e = Document::from_json(&wood(1, dense).to_string()).unwrap_err();
+    assert_eq!(e.path, "layers[1].params.density_per_ha");
+    assert!(e.message.contains("plus de 462"), "{e:?}");
 }
 
 #[test]
@@ -319,14 +483,14 @@ fn trees_keep_out_of_buildings_and_free_flight_has_no_corridor() {
 }
 
 /// Les mêmes octets sur toutes les machines. Un changement voulu demande un nouveau numéro de
-/// générateur.
+/// générateur dès qu'une forêt est publiée ; aucune ne l'est au 28/12/2026.
 #[test]
 fn a_forest_never_changes() {
     let bytes = |seed| made(&wood(seed, json!({}))).scene.to_bytes();
     let hash = |b: &[u8]| blake3::hash(b).to_hex()[..16].to_string();
     assert_eq!(bytes(5), bytes(5));
     assert_ne!(bytes(5), bytes(6));
-    assert_eq!(hash(&bytes(5)), "0e13282a88a742f5");
+    assert_eq!(hash(&bytes(5)), "eeba4a6cdd497ceb");
 }
 
 #[test]
