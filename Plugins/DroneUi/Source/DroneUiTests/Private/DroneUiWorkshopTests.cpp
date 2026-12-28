@@ -149,8 +149,9 @@ bool FDroneUiWorkshopFailedTest::RunTest(const FString&)
 	TestTrue(TEXT("vol permis"), P.M().Verdict().Name != TEXT("Vol impossible"));
 	P.Play({ Down, Down, Right });
 	TestTrue(TEXT("autre drone : aucun rappel"), P.M().Subtitle() != Reminder);
-	P.Play({ Left, Back, Accept, Right });
-	TestTrue(TEXT("retrouvé dans l'atelier"), P.Value(Craft) == TEXT("5 pouces générique 2") && P.Value(Check) == TEXT("Ratée"));
+	P.Play({ Left, Back, Accept });
+	P.M().Tick(1);
+	TestTrue(TEXT("l'atelier s'ouvre sur ce drone"), P.Value(Craft) == TEXT("5 pouces générique 2") && P.Value(Check) == TEXT("Ratée"));
 	P.Go(Battery);
 	P.Play({ Right });
 	TestEqual(TEXT("autre montage : jamais vérifié"), P.Value(Check), FString(TEXT("Jamais vérifié")));
@@ -158,6 +159,11 @@ bool FDroneUiWorkshopFailedTest::RunTest(const FString&)
 	TestTrue(TEXT("réglages du pilote inchangés, et dit"), P.M().Effect().Contains(TEXT("Betaflight")));
 	P.Press(Fly);
 	TestTrue(TEXT("pièce changée : le rappel disparaît"), P.In(EDroneUiScreen::PreFlight) && P.M().Subtitle() != Reminder);
+	// La liste relue après l'atelier apporte la masse : l'écran se redessine.
+	const uint32 Revision = P.M().Revision();
+	P.Fake->FakeDrones.Last().Mass += 0.1;
+	P.M().Tick(2);
+	TestTrue(TEXT("nouvelle masse montrée"), P.M().Revision() != Revision);
 	return true;
 }
 

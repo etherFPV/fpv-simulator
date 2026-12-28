@@ -2,6 +2,7 @@
 /** Commandes, image et son du vrai simulateur. */
 #include "DroneSimControls.h"
 #include "DroneSimTuner.h"
+#include "DroneSimWorkshop.h"
 #include "DroneUiDisplay.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiSimBackend.h"

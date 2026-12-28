@@ -294,7 +294,7 @@ private:
 	FDroneUiTuning Wanted, BeforeWanted;
 	int32 Axis = 0, BeforeAxis = 0;
 	/** Atelier lu, et montage affiché : il part dès que l'atelier est libre. */
-	bool bShop = false, bShopAsk = false;
+	bool bShop = false, bShopAsk = false, bShopOpened = false;
 	FDroneUiWorkshop Shop;
 	FDroneUiDraft Drawn, BeforeDrawn;
 	/** Refus ou avertissement montré dans les détails. */

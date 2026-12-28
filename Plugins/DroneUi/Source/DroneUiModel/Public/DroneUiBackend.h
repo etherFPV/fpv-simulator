@@ -239,7 +239,7 @@ public:
 	/** Vrai : ouvrir l'atelier. Faux : arrêter ce qu'il fait, abandonner le brouillon, et relire la liste des drones. Le vrai jeu ne l'a pas encore. */
 	virtual void KeepWorkshop(bool bKeep) {}
 	/** La suite d'une demande se lit ici. */
-	virtual FDroneUiWorkshop Workshop() const { return {}; }
+	virtual FDroneUiWorkshop Workshop() { return {}; }
 	/** Essai à blanc : devient le brouillon, rien n'est écrit. INDEX_NONE laisse une pièce comme elle est. */
 	virtual void TryParts(const FDroneUiDraft& Wanted) {}
 	virtual void WorkshopDo(EDroneUiWorkshopAction Action) {}

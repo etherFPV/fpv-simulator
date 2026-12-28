@@ -81,8 +81,9 @@ bool DroneSim::ReadWorld(const DsCatalog& Catalog, const FString& Id, FDroneWorl
 	return bRead;
 }
 
-FString DroneSim::EarthProblem(const DsCatalog& Catalog, const FString& Drone)
+FString DroneSim::EarthProblem(const DsCatalog& Catalog, const FString& Drone, DsVehicle& Out)
 {
+	Out = {};
 	const DsApi* Api = DroneSim::Api();
 	DsSession* Reader = nullptr;
 	if (Api->create(nullptr, &Reader) != DS_OK)
@@ -90,7 +91,7 @@ FString DroneSim::EarthProblem(const DsCatalog& Catalog, const FString& Drone)
 		return TEXT("Le simulateur n'a pas pu s'ouvrir");
 	}
 	char Why[512] = {};
-	if (Api->choose_vehicle(Reader, 0, &Catalog, TCHAR_TO_UTF8(*Drone)) != DS_OK)
+	if (Api->choose_vehicle(Reader, 0, &Catalog, TCHAR_TO_UTF8(*Drone)) != DS_OK || Api->get_vehicle(Reader, 0, &Out) != DS_OK)
 	{
 		Api->last_error(Reader, Why, sizeof(Why));
 	}

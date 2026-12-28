@@ -8,7 +8,7 @@ VERROU="$(git rev-parse --path-format=absolute --git-common-dir)/unreal.verrou"
 export UNREAL_SEUL=1
 J="$RACINE/travail/essais-menus"
 mkdir -p "$J"
-[ $# -gt 0 ] || set -- compiler ui recommencer fenetre essai betaflight captures menus mondes records
+[ $# -gt 0 ] || set -- compiler ui recommencer fenetre essai betaflight atelier captures menus mondes records
 BILAN=()
 RATE=0
 for etape in "$@"; do
@@ -18,7 +18,7 @@ for etape in "$@"; do
     ui) commande=(scripts/ui.sh essai) ;;
     fenetre | betaflight | captures) commande=(scripts/ui.sh "$etape") ;;
     essai) commande=(scripts/ecran-virtuel.sh scripts/unreal.sh essai) ;;
-    recommencer | menus | mondes | records) commande=(scripts/ecran-virtuel.sh scripts/unreal.sh "essai-$etape") ;;
+    atelier | recommencer | menus | mondes | records) commande=(scripts/ecran-virtuel.sh scripts/unreal.sh "essai-$etape") ;;
     *) sed -n 3p "$0" >&2; exit 2 ;;
   esac
   reste=$((1800 - SECONDS))

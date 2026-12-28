@@ -739,6 +739,18 @@ struct FFakeFlight : IDroneSimFlight
 		OutError = TEXT("aucun");
 		return nullptr;
 	}
+	/** Le vrai atelier s'essaie dans DroneSim.Atelier : ici, seulement ce qui l'entoure. */
+	int32 ShopAsks = 0;
+	bool bShopClosing = false;
+	virtual TUniquePtr<FDroneSimWorkshop> OpenWorkshop(FString& OutError) override
+	{
+		++ShopAsks;
+		OutError = bShopClosing ? TEXT("") : TEXT("aucun");
+		return nullptr;
+	}
+	virtual void CloseWorkshop(TUniquePtr<FDroneSimWorkshop>) override {}
+	int32 Taken = 0;
+	virtual int32 TakeContents() override { return Taken; }
 	virtual void Leave() override {}
 	EDroneFlightStep Step = EDroneFlightStep::Reading;
 	virtual EDroneFlightStep Advance() override { return Step; }
@@ -795,6 +807,13 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	FFakeFlight Flight;
 	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
 	const TSharedRef<FDroneUiSimBackend> Real = MakeShared<FDroneUiSimBackend>(Flight);
+	// Atelier : l'ancien se ferme encore, on redemande sans rien figer ; refusé, on ne redemande plus.
+	Flight.bShopClosing = true;
+	Real->KeepWorkshop(true);
+	TestTrue(TEXT("atelier attendu"), Real->Workshop().bBusy && Real->Workshop().bBusy && Flight.ShopAsks == 2);
+	Flight.bShopClosing = false;
+	TestTrue(TEXT("atelier refusé, et dit"), Real->Workshop().Problem == 12 && !Real->Workshop().bBusy && Flight.ShopAsks == 3);
+	Real->KeepWorkshop(false);
 	for (const TSharedRef<IDroneUiBackend>& Backend : { TSharedRef<IDroneUiBackend>(Fake), TSharedRef<IDroneUiBackend>(Real) })
 	{
 		const FString Who = Backend->IsDemo() ? TEXT("faux : ") : TEXT("liaison : ");

@@ -431,7 +431,7 @@ void FDroneUiModel::KeepShop(bool bKeep)
 	bShop = bKeep;
 	Shop = {};
 	Drawn = {};
-	bShopAsk = bLeaveDraft = false;
+	bShopAsk = bLeaveDraft = bShopOpened = false;
 	ShopAsked.Reset();
 	Backend->KeepWorkshop(bKeep);
 }
@@ -463,6 +463,13 @@ void FDroneUiModel::SyncShop()
 	if (!Shop.bBusy && !bShopAsk)
 	{
 		Drawn = Shop.Draft;
+		// À l'ouverture : le drone que le pilote vole, s'il vient d'ici.
+		const int32 Own = bShopOpened ? INDEX_NONE : Shop.Drones.IndexOfByPredicate([&](const FDroneUiBuild& One) { return !One.Id.IsEmpty() && One.Id.Equals(Pilot.Choice.Drone, ESearchCase::CaseSensitive); });
+		bShopOpened = bShopOpened || Shop.Drones.Num() > 0;
+		if (Own != INDEX_NONE)
+		{
+			TakeDrone(Own);
+		}
 	}
 	if (!(Drawn == Shown))
 	{

@@ -142,7 +142,7 @@ Les sept pièces ont aussi réussi le vol automatique avec le vrai Betaflight, u
 
 ### 4. Écrans (Unreal, modèle et faux jeu)
 Fichiers : `DroneUiWorkshop.h`, `DroneUiWorkshopScreens.cpp`, interface et faux jeu, textes, essais. L'interface du jeu gagne `KeepWorkshop`, `Workshop`, `TryParts`, `WorkshopDo`.
-**Écrit, jamais compilé avec Unreal.** Le modèle, le faux jeu, les textes et les essais ont tourné hors du dépôt, avec une imitation des types d'Unreal ; quinze règles cassées, chacune vue par un essai. La vue (`SDroneUi.cpp`) et les captures n'ont été ni compilées ni regardées. Précisions :
+**Écrit, jamais compilé avec Unreal.** Depuis la réunion avec `groupe-5`, la syntaxe des quatre modules est vérifiée par clang avec les vrais en-têtes d'Unreal, tous fichiers réunis et `-Wshadow` : deux noms en double corrigés. Le modèle, le faux jeu, les textes et les essais ont tourné hors du dépôt, avec une imitation des types d'Unreal ; quinze règles cassées, chacune vue par un essai. La vue (`SDroneUi.cpp`) et les captures n'ont été ni compilées ni regardées. Précisions :
 - Neuf lignes au lieu de huit : « D'origine » en plus. [Calculé] Elles tiennent à 1080 lignes, texte normal.
 - « limite » au lieu de « pour … permis » : certaines limites sont des minimums.
 - Changer de drone avec un montage non gardé est refusé, avec la raison : rien ne se perd sans le vouloir.
@@ -158,9 +158,14 @@ Fichiers : `DroneUiWorkshop.h`, `DroneUiWorkshopScreens.cpp`, interface et faux 
 - [ ] `ui.sh essai`, puis captures nuit et jour, texte à 150 %, regardées.
 
 ### 5. Dans le vrai jeu (Unreal)
-`FDroneSimWorkshop` sur le modèle de `FDroneSimTuner`. En quittant l'atelier : demander STOP, fermer quand il n'est plus occupé, puis relire le catalogue avec `open_player_library`, hors du fil du menu. Sinon le menu attend jusqu'à 200 ms. L'entrée apparaît à l'accueil.
-- [ ] `unreal.sh essai-atelier` : dossier temporaire, drone composé, vol ; batterie changée, second vol, masse affichée différente. Vu échouer : le premier drone revole.
-- [ ] Course avec adversaires : refusée avant le vol, avec la raison. Le programme adverse prend le drone du joueur dans l'extension, où un drone composé n'existe pas [Lu].
+**Écrit, jamais compilé ni lancé.** Syntaxe vérifiée comme à l'étape 4. `FDroneSimWorkshop` suit le modèle de `FDroneSimTuner`. L'entrée apparaît à l'accueil, entre « Leçons » et « Réglages ».
+- **Quitter ne fige rien** : l'atelier est annulé sur le fil du menu, puis fermé sur un autre, qui relit aussi la liste avec `open_player_library`. Un vol demandé avant la fin attend cette liste, menu vivant.
+- Le drone gardé est montré tout de suite dans « Avant le vol » ; sa masse arrive avec la liste relue.
+- Rouvert trop vite, l'atelier montre « Calcul en cours » jusqu'à la fin de la fermeture.
+- L'atelier s'ouvre sur le drone que le joueur vole, s'il vient de l'atelier.
+- Reste une attente sur le fil du menu : ouvrir les réglages Betaflight dans les 0,2 s qui suivent la sortie de l'atelier.
+- [ ] `unreal.sh essai-atelier`, écrit, à lancer : `DroneAtelier.Montage` (sans image ; fermeture en moins de 5 ms), puis `DroneUiJeu.Atelier` au clavier ; dossier temporaire, drone composé, vol ; batterie changée, second vol, masse affichée différente. Vu échouer : le premier drone revole.
+- [ ] Course avec adversaires (`rivals_fly` rend 0 pour un drone composé [Mesuré, `essai.c`], à voir à l'écran) : refusée avant le vol, avec la raison. Le programme adverse prend le drone du joueur dans l'extension, où un drone composé n'existe pas [Lu].
 - [ ] Cinq vérifications de suite, menu ouvert : cinq réussites. Sinon, limiter les images du menu pendant le vol, sans toucher aux seuils.
 - [ ] Jeu empaqueté, manette virtuelle : le parcours du but, en entier. Puis `essai`, `essai-petit`, `essai-reference`, `essai-menus` : inchangés.
 

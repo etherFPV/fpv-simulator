@@ -89,6 +89,8 @@ void FDroneUiModel::Refresh()
 		const FDroneUiContent* One = Find(Row);
 		Lists.Append({ All.Num(), All.IndexOfByKey(One), One ? (int32)One->State : -1 });
 	}
+	// Relu après l'atelier : même drone, autre montage.
+	Lists.Append({ FMath::RoundToInt32(1000 * Drone().Mass), Drone().Cells, (int32)Drone().bCheckFailed });
 	if (Lists != Seen)
 	{
 		Seen = MoveTemp(Lists);

@@ -52,6 +52,9 @@ public:
 	virtual const FString& GetLeftover() const override { return Leftover; }
 	virtual bool ReopenContents() override;
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) override;
+	virtual TUniquePtr<FDroneSimWorkshop> OpenWorkshop(FString& OutError) override;
+	virtual void CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop) override;
+	virtual int32 TakeContents() override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
 	virtual const TArray<FDroneLesson>* ReadLessons() override;
 	virtual const FDroneLessonEnd* GetLessonEnd() const override { return Lesson.GetEnd(); }
@@ -201,13 +204,23 @@ private:
 	void WaitClosed();
 	/** Recharge le niveau, vide ou avec le vol choisi. */
 	void OpenLevel();
-	/** Ferme le catalogue s'il est ouvert, puis ouvre la base et les extensions du joueur. */
-	void OpenCatalog();
+	/** Remplace le catalogue et sa liste. Personne ne doit se servir de l'ancien. */
+	void UseLibrary(FDroneLibrary&& New);
+	/** Une lecture, ou un vol qui se ferme, se sert encore du catalogue. */
+	bool IsCatalogRead() const;
+	/** Une réponse lue dans l'ancien catalogue ne vaut plus rien. */
+	void ForgetReadings();
+	/** Lit la carte du vol demandé, dès que le catalogue est prêt. */
+	void ReadMap();
 	void Say(const FString& Text, double Seconds);
 
 	DsCatalog* Catalog = nullptr;
 	FString CatalogError, Leftover;
 	TArray<FDroneContent> Contents;
+	/** Change avec la liste. */
+	int32 ContentsNumber = 0;
+	/** Relu après l'atelier. À n'ouvrir que quand `Closing` est fini : son thread le remplit. */
+	TSharedPtr<FDroneLibrary> Fresh;
 	DsSession* Session = nullptr;
 	DsSeatState State = {};
 	DsVehicle Vehicle = {};

@@ -298,6 +298,23 @@ struct FScript
 		Steps.Add({ TEXT("un seul décor, un drone"), [this_ = &Test] { this_->TestTrue(TEXT("un seul décor, un drone"), Sceneries() == 1 && Drone()); } });
 		Climb(Centimetres);
 	}
+	/** Une ligne de l'accueil par son nom : il en gagne souvent. */
+	void AtHome(const TCHAR* Label)
+	{
+		Steps.Add({ FString(TEXT("accueil, ")) + Label, nullptr, [Ui = Ui, Label = FString(Label)]
+			{
+				const FDroneUiModel& M = *(*Ui)->GetModel();
+				const int32 At = M.Rows().IndexOfByPredicate([&](const FDroneUiModel::FRow& Row) { return Row.Label == Label; });
+				if (M.Screen() != EDroneUiScreen::Home || M.Extensions() || At == INDEX_NONE || M.Selected() == At)
+				{
+					return M.Screen() == EDroneUiScreen::Home && !M.Extensions() && At != INDEX_NONE;
+				}
+				const FKey Which = M.Selected() < At ? EKeys::Down : EKeys::Up;
+				Key(Which, true);
+				Key(Which, false);
+				return false;
+			} });
+	}
 	void Leave()
 	{
 		Press({ EKeys::Escape });
@@ -316,7 +333,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 5 && M.Prefs().bNight; });
+	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 7 && M.Prefs().bNight; });
 	S.Photo(TEXT("accueil-nuit"));
 	S.Press({ EKeys::Enter, EKeys::Down });
 	S.Photo(TEXT("carte-nuit"));
@@ -339,9 +356,12 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Down });
 	S.Photo(TEXT("avant-vol-nuit"));
 	// Thème jour, par les réglages.
-	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Down, EKeys::Enter, EKeys::Right });
+	S.Press({ EKeys::Escape });
+	S.AtHome(TEXT("Réglages"));
+	S.Press({ EKeys::Enter, EKeys::Right });
 	S.Photo(TEXT("reglages-jour"));
-	S.Press({ EKeys::Escape, EKeys::Up, EKeys::Up });
+	S.Press({ EKeys::Escape });
+	S.AtHome(TEXT("Voler"));
 	S.Photo(TEXT("accueil-jour"));
 	S.Press({ EKeys::Enter });
 	S.Photo(TEXT("avant-vol-jour"));
@@ -353,7 +373,11 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("drone-jour"));
 	S.Press({ EKeys::Up });
 	S.Photo(TEXT("carte-jour"));
-	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Down, EKeys::Enter, EKeys::Left, EKeys::Escape, EKeys::Up, EKeys::Up, EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Press({ EKeys::Escape });
+	S.AtHome(TEXT("Réglages"));
+	S.Press({ EKeys::Enter, EKeys::Left, EKeys::Escape });
+	S.AtHome(TEXT("Voler"));
+	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Check(TEXT("chargement"), [](const FDroneUiModel& M) { return M.IsLoading() || M.Screen() == EDroneUiScreen::Flight; });
 
 	S.Reach(TEXT("premières images"), EDroneUiScreen::Flight, 30);
@@ -642,7 +666,8 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	};
 	auto Read = [&] { Until(TEXT("réglages lus"), [](const FDroneUiModel& M) { return M.Rows()[0].Value == TEXT("Ouvrir"); }, 60); };
 	S.Open();
-	S.Press({ EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.AtHome(TEXT("Réglages"));
+	S.Press({ EKeys::Enter });
 	S.Reach(TEXT("réglages"), EDroneUiScreen::Settings);
 	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("Betaflight"), EDroneUiScreen::Betaflight);
@@ -679,6 +704,59 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	S.Press({ EKeys::Escape, EKeys::Escape, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("problèmes"), EDroneUiScreen::Problems);
 	S.Photo(TEXT("problemes-nuit"));
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGameWorkshopTest, "DroneUiJeu.Atelier")
+
+/** Batterie changée et gardée, vol ; une autre, second vol : sans relancer le jeu. Les masses volées sont lues par scripts/unreal.sh essai-atelier. */
+bool FDroneUiGameWorkshopTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	auto Until = [&](const TCHAR* What, TFunction<bool(const FDroneUiModel&)> Right)
+	{
+		S.Steps.Add({ What, nullptr, [Ui = S.Ui, Right] { return Right(*(*Ui)->GetModel()); }, 20 });
+	};
+	enum { BatteryRow = 3, KeepRow = 4, FlyRow = 8 };
+	auto AtRow = [&](int32 Row)
+	{
+		S.Steps.Add({ TEXT("ligne de l'atelier"), nullptr, [Ui = S.Ui, Row]
+			{
+				const int32 At = (*Ui)->GetModel()->Selected();
+				if (At != Row)
+				{
+					const FKey Which = At < Row ? EKeys::Down : EKeys::Up;
+					Key(Which, true);
+					Key(Which, false);
+				}
+				return At == Row;
+			} });
+	};
+	S.Open();
+	for (const TCHAR* Name : { TEXT("atelier-premier"), TEXT("atelier-second") })
+	{
+		S.AtHome(TEXT("Atelier"));
+		S.Press({ EKeys::Enter });
+		S.Reach(TEXT("atelier"), EDroneUiScreen::Workshop);
+		Until(TEXT("drones et pièces lus"), [](const FDroneUiModel& M) { return M.Rows()[BatteryRow].Value.Contains(TEXT("mAh")) && !M.Subtitle().Contains(TEXT("…")); });
+		AtRow(BatteryRow);
+		S.Press({ EKeys::Right });
+		Until(TEXT("avant et après"), [](const FDroneUiModel& M) { return M.Subtitle().Contains(TEXT("→")) && !M.Subtitle().Contains(TEXT("…")); });
+		S.Photo(Name);
+		AtRow(KeepRow);
+		S.Press({ EKeys::Enter });
+		Until(TEXT("gardé"), [](const FDroneUiModel& M) { return M.Rows()[KeepRow].Value == TEXT("Rien à garder"); });
+		AtRow(FlyRow);
+		S.Press({ EKeys::Enter });
+		S.Reach(TEXT("avant le vol"), EDroneUiScreen::PreFlight);
+		S.Check(TEXT("son drone, permis tout de suite"), [](const FDroneUiModel& M) { return M.Choice().Drone.StartsWith(TEXT("local/")) && M.Verdict().Name != TEXT("Vol impossible"); });
+		AtRow(DroneUiChoiceRows);
+		S.Press({ EKeys::Enter });
+		S.Flight(Name, 100);
+		S.Leave();
+		S.Press({ EKeys::Escape });
+	}
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }
@@ -815,26 +893,9 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 	{
 		S.Steps.Add({ Part, nullptr, [Page, Part = FString(Part)] { return Page() && !Page()->IsBusy() && Page()->Subtitle().Contains(Part); }, Seconds });
 	};
-	// Par son nom : l'accueil gagne des lignes.
-	auto AtHome = [&](const TCHAR* Label)
-	{
-		S.Steps.Add({ FString(TEXT("accueil, ")) + Label, nullptr, [Ui = S.Ui, Label = FString(Label)]
-			{
-				const FDroneUiModel& M = *(*Ui)->GetModel();
-				const int32 At = M.Rows().IndexOfByPredicate([&](const FDroneUiModel::FRow& Row) { return Row.Label == Label; });
-				if (M.Screen() != EDroneUiScreen::Home || M.Extensions() || At == INDEX_NONE || M.Selected() == At)
-				{
-					return M.Screen() == EDroneUiScreen::Home && !M.Extensions() && At != INDEX_NONE;
-				}
-				const FKey Which = M.Selected() < At ? EKeys::Down : EKeys::Up;
-				Key(Which, true);
-				Key(Which, false);
-				return false;
-			} });
-	};
 	auto OpenPage = [&]
 	{
-		AtHome(TEXT("Extensions"));
+		S.AtHome(TEXT("Extensions"));
 		S.Press({ EKeys::Enter });
 		S.Steps.Add({ TEXT("page lue"), nullptr, [Page] { return Page() && !Page()->IsBusy(); }, 10 });
 	};
@@ -889,7 +950,7 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 	Says(TEXT("1.1.0 est installée"));
 
 	S.Press({ EKeys::Escape });
-	AtHome(TEXT("Voler"));
+	S.AtHome(TEXT("Voler"));
 	S.Press({ EKeys::Enter });
 	AtWeather();
 	S.Steps.Add({ TEXT("sa météo se choisit, « communauté »"), nullptr, [Ui = S.Ui, Weather]
@@ -931,7 +992,7 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 	Says(TEXT("est retirée. Tes records sont gardés"));
 	S.Photo(TEXT("extensions-retiree"));
 	S.Press({ EKeys::Escape });
-	AtHome(TEXT("Voler"));
+	S.AtHome(TEXT("Voler"));
 	S.Press({ EKeys::Enter });
 	S.Check(TEXT("sa météo a quitté le jeu, sans être remplacée"), [Weather](const FDroneUiModel& M) { return M.Choice().Weather == TEXT("ami.meteo/doux") && !M.Rows()[Weather].Value.Contains(TEXT("communauté")); });
 	S.Photo(TEXT("extensions-meteo-partie"));

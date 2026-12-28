@@ -53,7 +53,7 @@ public:
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
 	/** DroneUiFakeWorkshop.cpp */
 	virtual void KeepWorkshop(bool bKeep) override;
-	virtual FDroneUiWorkshop Workshop() const override { return bWorkshopKept ? FakeWorkshop : FDroneUiWorkshop(); }
+	virtual FDroneUiWorkshop Workshop() override { return bWorkshopKept ? FakeWorkshop : FDroneUiWorkshop(); }
 	virtual void TryParts(const FDroneUiDraft& Wanted) override;
 	virtual void WorkshopDo(EDroneUiWorkshopAction Action) override;
 	virtual void Copy(const FString& Text) override { Copied = Text; }

@@ -3,6 +3,7 @@
 
 #include "DroneSimControls.h"
 #include "DroneSimTuner.h"
+#include "DroneSimWorkshop.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiSimExtensions.h"
 #include "DroneUiStyle.h"
@@ -59,6 +60,9 @@ void FDroneUiSimBackend::ReadContents()
 			Fill(Drone);
 			Drone.bCalibrated = One.bCalibrated;
 			Drone.EarthProblem = One.EarthProblem;
+			Drone.Mass = One.Mass;
+			Drone.Cells = One.Cells;
+			Drone.bCheckFailed = One.bCheckFailed;
 		}
 		else if (One.Kind == TEXT("weather"))
 		{
@@ -269,6 +273,11 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 
 void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 {
+	if (const int32 Read = Sim.TakeContents(); Read != ContentsRead)
+	{
+		ContentsRead = Read;
+		ReadContents();
+	}
 	// Rien à voir derrière les menus, sauf le vol en pause.
 	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu && !bStarting;
 	APlayerController* Player = FirstPlayer();
