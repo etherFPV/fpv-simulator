@@ -265,3 +265,48 @@ fn reference_map_never_changes() {
     );
     assert_ne!(preview.unwrap().id, b.id);
 }
+
+#[test]
+fn an_added_piece_wears_the_chosen_material() {
+    let with = |op: Value| {
+        let mut d = ring();
+        d["layers"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "id": "fil", "gen": "cable.span",
+            "params": { "points": [[5, 5, 1], [6, 5, 1]], "poles": false } }));
+        d["overrides"] = json!([op]);
+        Document::from_json(&d.to_string())
+    };
+    let piece = |material: Option<&str>| {
+        let mut op = json!({ "id": "p", "op": "add", "target": "fil/p", "offset_m": [1, 0, 3], "size_m": [1, 1, 1] });
+        if let Some(m) = material {
+            op["material"] = m.into();
+        }
+        build(&with(op).unwrap(), Quality::Final).unwrap()
+    };
+    // Rebond et frottement, puis longueur de la table : elle s'arrête à la dernière matière utile.
+    for (name, touch, table) in [
+        ("plaster", [0.2, 0.6], 15),
+        ("concrete", [0.2, 0.7], 15),
+        ("steel", [0.3, 0.4], 15),
+        ("brick", [0.2, 0.6], 16),
+        ("net", [0.1, 0.8], 21),
+    ] {
+        let b = piece(Some(name));
+        let id = *b.objects.iter().find(|(_, key)| *key == "fil/p").unwrap().0;
+        let at = b
+            .scene
+            .instances
+            .iter()
+            .find(|i| i.object_id == id)
+            .unwrap();
+        let rank = b.scene.meshes[at.mesh as usize].triangle_materials[0];
+        let m = &b.scene.materials[rank as usize];
+        assert_eq!([m.restitution, m.friction], touch, "{name}");
+        assert_eq!(b.scene.materials.len(), table, "{name}");
+    }
+    assert_eq!(piece(None).scene, piece(Some("plaster")).scene);
+    let odd = json!({ "id": "p", "op": "remove", "target": "fil/c0", "material": "net" });
+    assert!(with(odd).unwrap_err().to_string().contains("material"));
+}

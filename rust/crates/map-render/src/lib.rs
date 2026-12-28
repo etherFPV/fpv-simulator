@@ -11,7 +11,7 @@ pub use canvas::{Color, Image};
 use camera::{Camera, slanted};
 use glam::{DVec3, dvec3};
 use map_check::{Checked, Hit, Kind, Space};
-use map_core::{Build, Document};
+use map_core::{Build, Document, NET};
 use map_format::Level;
 use std::fmt;
 
@@ -263,13 +263,29 @@ impl<'a> Scene<'a> {
                 let cut = camera.cut_z.is_some() && side().is_some_and(|h| !h.outside);
                 if cut {
                     image.put(x as i64, y as i64, CUT);
-                } else if let Some(hit) = self.space.ray(from, toward, 5_000.0) {
+                } else if let Some(hit) = self.see(from, toward) {
                     image.put(x as i64, y as i64, self.shade(&hit));
                 }
             }
         }
         self.overlay(&mut image, &camera, view);
         Ok(image)
+    }
+
+    /// Premier objet dans cette direction, au travers des filets.
+    fn see(&self, mut from: DVec3, toward: DVec3) -> Option<Hit> {
+        let mut net = None;
+        // Au-delà de huit filets l'un derrière l'autre, on voit le dernier.
+        for _ in 0..8 {
+            let hit = self.space.ray_past(from, toward, 5_000.0, net)?;
+            if hit.material != NET {
+                return Some(hit);
+            }
+            // Repartir d'avant le filet : un mur peut le toucher.
+            net = Some(hit.object);
+            from = hit.point - toward * 1e-4;
+        }
+        self.space.ray_past(from, toward, 5_000.0, net)
     }
 
     fn shade(&self, hit: &Hit) -> Color {

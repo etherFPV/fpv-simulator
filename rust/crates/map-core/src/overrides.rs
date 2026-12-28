@@ -1,6 +1,6 @@
 //! Retouches du décor, appliquées après leur couche.
 use crate::document::{Op, Override};
-use crate::layout::{Object, Placed, WALL, mm};
+use crate::layout::{Object, Placed, mm};
 use crate::shape;
 use std::collections::BTreeMap;
 
@@ -42,7 +42,7 @@ pub fn conflict(o: &Override, reason: &'static str) -> Conflict {
 fn one(placed: &mut Placed, o: &Override, original: Option<&String>) -> Result<(), &'static str> {
     let piece = || {
         let size = o.size_m.unwrap_or([1.0; 3]);
-        shape::wall(size, o.opening.as_ref(), WALL)
+        shape::wall(size, o.opening.as_ref(), o.material.rank())
     };
     let offset = o.offset_m.unwrap_or_default();
     let yaw = o.yaw_deg.unwrap_or_default();

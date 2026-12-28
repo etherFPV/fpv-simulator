@@ -207,3 +207,32 @@ fn a_section_shows_walls_whatever_their_foot() {
     assert!(above > 50, "{above}");
     assert_eq!([dark(0.0), dark(-0.5)], [above; 2]);
 }
+
+#[test]
+fn a_net_hides_nothing_from_above() {
+    // L'arène du duel : ses murs touchent son filet.
+    let plan = |roof: Option<&str>| {
+        let (d, b, c) = ring(|m| {
+            let text = include_str!("../../../../maps/duel/arene.json");
+            *m = serde_json::from_str(text).unwrap();
+            let pieces = m["overrides"].as_array_mut().unwrap();
+            let net = pieces.iter().position(|p| p["id"] == "filet").unwrap();
+            match roof {
+                Some(material) => pieces[net]["material"] = material.into(),
+                None => drop(pieces.remove(net)),
+            }
+        });
+        let image = picture(&d, &b, &c, &View::Plan, [300, 300]).unwrap();
+        // Mur ou sol : la teinte de deux murs qui se chevauchent n'est pas fixée.
+        let ground = image.rgb[..3].to_vec();
+        let walls = image.rgb.chunks(3).map(|p| p != ground);
+        walls.collect::<Vec<_>>()
+    };
+    let bare = plan(None);
+    let changed = |roof| {
+        let with = plan(Some(roof));
+        with.iter().zip(&bare).filter(|(a, b)| a != b).count()
+    };
+    assert_eq!(changed("net"), 0);
+    assert!(changed("steel") > 10_000);
+}

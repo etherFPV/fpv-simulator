@@ -1,4 +1,4 @@
-use crate::document::{BandoParams, Layer, LayerContent, Op, Override, SCHEMA};
+use crate::document::{BandoParams, Layer, LayerContent, Op, Override, PieceMaterial, SCHEMA};
 use crate::interior::{MIN_ROOM_M, rooms_fit};
 use crate::layout::mm;
 use crate::overrides::layer_of;
@@ -473,6 +473,11 @@ fn retouch(o: &Override, terrain: &str, path: &str) -> Result {
     ensure(piece || o.opening.is_none(), &at("opening"), || {
         "est réservé à replace et add".into()
     })?;
+    ensure(
+        piece || o.material == PieceMaterial::default(),
+        &at("material"),
+        || "est réservé à replace et add".into(),
+    )?;
     let placed = matches!(o.op, Op::Move | Op::Add);
     ensure(
         placed || o.offset_m.is_none() && o.yaw_deg.is_none(),

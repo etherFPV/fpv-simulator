@@ -4,4 +4,4 @@ Carte de vol libre pour le duel laser, 60 × 40 × 15 m, fermée par des murs et
 
 Départs : 7 ; 22 (nez à l'est) et 57 ; 22 (nez à l'ouest). Stands : 22 ; 6 et 42 ; 38, 1 m de rayon.
 
-Acceptée par `drone-map check` pour le vol libre avec `5inch-6s` (non calé). Pas encore volée. Toutes les tailles sont supposées. Le filet est encore une dalle opaque : l'arène est sombre dans le jeu.
+Acceptée par `drone-map check` pour le vol libre avec `5inch-6s` (non calé). Pas encore volée. Toutes les tailles sont supposées. Enceinte en béton, obstacles en brique à l'ouest et en enduit à l'est, filet ajouré.

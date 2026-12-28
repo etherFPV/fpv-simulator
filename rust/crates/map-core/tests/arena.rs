@@ -17,6 +17,9 @@ struct Wall {
     half: DVec2,
     low: f64,
     high: f64,
+    /// Rebond et frottement.
+    touch: [f64; 2],
+    net: bool,
 }
 
 impl Wall {
@@ -83,7 +86,10 @@ fn arena() -> Vec<Wall> {
     let b = build(&Document::from_json(text).unwrap(), Quality::Final).unwrap();
     let walls = b.scene.instances.iter().filter_map(|i| {
         let key = b.objects[&i.object_id].strip_prefix("arene/")?.to_owned();
-        let points = &b.scene.meshes[i.mesh as usize].vertices;
+        let mesh = &b.scene.meshes[i.mesh as usize];
+        let rank = mesh.triangle_materials[0];
+        let m = &b.scene.materials[rank as usize];
+        let points = &mesh.vertices;
         let (mut low, mut high) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
         for p in points {
             let p = DVec3::from_array(p.map(f64::from));
@@ -99,6 +105,8 @@ fn arena() -> Vec<Wall> {
             half: ((high - low) / 2.0).truncate(),
             low: i.position[2] + low.z,
             high: i.position[2] + high.z,
+            touch: [m.restitution, m.friction],
+            net: rank == NET,
         })
     });
     walls.collect()
@@ -144,6 +152,8 @@ fn walls_and_net_close_the_arena() {
         assert_eq!(net.distance(way * far), 0.0);
     }
     assert!((net.low - 15.0).abs() < 0.01);
+    // Seul le filet laisse passer le jour.
+    assert!(all.iter().all(|w| w.net == (w.key == "filet")));
 }
 
 #[test]
@@ -157,6 +167,8 @@ fn half_a_turn_changes_nothing() {
             a.iter()
                 .all(|c| b.iter().any(|d| (*c + *d).length() < 0.01))
                 && (w.high - o.high).abs() < 0.01
+                // Une autre couleur, mais le même choc.
+                && w.touch == o.touch
         };
         assert_eq!(all.iter().filter(same).count(), 1, "{}", w.key);
     }

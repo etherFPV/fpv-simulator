@@ -53,7 +53,8 @@
     61,
     0.5,
     15.5
-   ]
+   ],
+   "material": "concrete"
   },
   {
    "id": "mur-sud",
@@ -69,7 +70,8 @@
     61,
     0.5,
     15.5
-   ]
+   ],
+   "material": "concrete"
   },
   {
    "id": "mur-est",
@@ -85,7 +87,8 @@
     0.5,
     40,
     15.5
-   ]
+   ],
+   "material": "concrete"
   },
   {
    "id": "mur-ouest",
@@ -101,7 +104,8 @@
     0.5,
     40,
     15.5
-   ]
+   ],
+   "material": "concrete"
   },
   {
    "id": "filet",
@@ -117,7 +121,8 @@
     61,
     41,
     0.1
-   ]
+   ],
+   "material": "net"
   },
   {
    "id": "contrefort-a1",
@@ -149,7 +154,8 @@
     8.918,
     0.5,
     15.5
-   ]
+   ],
+   "material": "brick"
   },
   {
    "id": "contrefort-b1",
@@ -165,7 +171,8 @@
     16.0,
     0.5,
     15.5
-   ]
+   ],
+   "material": "brick"
   },
   {
    "id": "contrefort-b2",
@@ -197,7 +204,8 @@
     15.873,
     0.5,
     15.5
-   ]
+   ],
+   "material": "brick"
   },
   {
    "id": "contrefort-c2",
@@ -229,7 +237,8 @@
     10.433,
     0.5,
     15.5
-   ]
+   ],
+   "material": "brick"
   },
   {
    "id": "croix-a1-travers",
@@ -245,7 +254,8 @@
     12.0,
     0.5,
     15.5
-   ]
+   ],
+   "material": "brick"
   },
   {
    "id": "croix-a2",
@@ -293,7 +303,8 @@
     9.176,
     0.5,
     15.5
-   ]
+   ],
+   "material": "brick"
   },
   {
    "id": "croix-b1-travers",
@@ -309,7 +320,8 @@
     11.635,
     0.5,
     15.5
-   ]
+   ],
+   "material": "brick"
   },
   {
    "id": "croix-b2",
@@ -357,7 +369,8 @@
     11.076,
     0.5,
     15.5
-   ]
+   ],
+   "material": "brick"
   },
   {
    "id": "croix-c1-travers",
@@ -373,7 +386,8 @@
     11.533,
     0.5,
     15.5
-   ]
+   ],
+   "material": "brick"
   },
   {
    "id": "croix-c2",

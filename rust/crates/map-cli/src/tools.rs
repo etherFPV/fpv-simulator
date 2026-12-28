@@ -396,7 +396,7 @@ fn catalog(w: &Workspace, a: Catalog) -> Result<Value> {
                 "schema": schema_of(schema_for!(Element)) }),
         ],
         CatalogKind::Overrides => vec![json!({ "name": "override",
-            "description": "`remove` retire ; `move` décale (offset_m, yaw_deg) ; `replace` met une pièce à la place (size_m, opening) ; `add` pose une pièce neuve, dont offset_m part de l'origine de la couche. Cible : une clé de la vue objects. Ne pas donner `expect`.",
+            "description": "`remove` retire ; `move` décale (offset_m, yaw_deg) ; `replace` met une pièce à la place (size_m, opening, material) ; `add` pose une pièce neuve, dont offset_m part de l'origine de la couche. Cible : une clé de la vue objects. Ne pas donner `expect`.",
             "ranges": bounds("override"), "schema": schema_of(schema_for!(Override)) })],
         CatalogKind::Example => vec![example()],
     };

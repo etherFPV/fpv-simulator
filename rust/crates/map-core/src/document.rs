@@ -1,3 +1,4 @@
+use crate::layout::{BRICK, CONCRETE, NET, STEEL, WALL};
 use crate::shape::Opening;
 use crate::{Code, MapError, check};
 use schemars::JsonSchema;
@@ -443,6 +444,38 @@ pub struct Override {
     pub size_m: Option<[f64; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opening: Option<Opening>,
+    /// Matière de la pièce qui remplace ou s'ajoute.
+    #[serde(default, skip_serializing_if = "PieceMaterial::is_plaster")]
+    pub material: PieceMaterial,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PieceMaterial {
+    /// Mur enduit.
+    #[default]
+    Plaster,
+    Concrete,
+    Brick,
+    Steel,
+    /// Filet tendu : il arrête le drone, pas la lumière.
+    Net,
+}
+
+impl PieceMaterial {
+    fn is_plaster(&self) -> bool {
+        *self == Self::Plaster
+    }
+
+    pub(crate) fn rank(self) -> u32 {
+        match self {
+            Self::Plaster => WALL,
+            Self::Concrete => CONCRETE,
+            Self::Brick => BRICK,
+            Self::Steel => STEEL,
+            Self::Net => NET,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
