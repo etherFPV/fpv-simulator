@@ -71,7 +71,7 @@ fn density_law_holds_on_the_bench() {
 }
 
 /// V3. Régime qui porte 1,8 kg à C_T = 0,015, bas de la plage de conception ; JPL annonce environ
-/// 2 400 tr/min. Contrôle faible : Ingenuity change le pas de ses pales.
+/// 2 400 tr/min (source non recontrôlée : le site a refusé la relecture). Contrôle faible : Ingenuity change le pas de ses pales.
 #[test]
 fn hover_speed_of_ingenuity() {
     let p = prop(0.015, 0.0, 1.225, RADIUS);
@@ -95,12 +95,14 @@ fn hover_speed_of_ingenuity() {
 /// valeur de la figure 16 interpolée en ligne droite, jamais prolongée ; points de C_T/σ < 0,05
 /// écartés, car l'erreur de lecture y domine. Chaque point restant doit tenir dans 10 %.
 ///
-/// **Résultat : échec**, −9,7 à −13,4 %. La poussée réelle monte plus vite que la densité, car le
-/// Reynolds monte avec elle ; le jeu ne le calcule pas. D'où une fiche martienne donnée à la densité de
-/// Mars. La tolérance reste : si ce contrôle passe un jour, `should_panic` le signale.
+/// **Résultat : échec**, −9,7 à −13,4 % : la tolérance de 10 % n'est pas tenue. La poussée réelle monte
+/// plus vite que la densité. Cause plausible, non prouvée : le Reynolds monte aussi, et le jeu ne le
+/// calcule pas. D'où une fiche martienne donnée à la densité de Mars.
+///
+/// L'essai garde cet échec tel qu'il a été mesuré. Les bornes de −14 et −9 % ne sont pas une tolérance :
+/// elles signalent une formule ou un point qui change.
 #[test]
-#[should_panic(expected = "V4 hors des 10 %")]
-fn blind_density_prediction() {
+fn blind_density_prediction_fails_as_measured() {
     const SOLIDITY: f64 = 0.148;
     let c = bench().coaxial.expect("points de V4");
     let mut errors = vec![];
@@ -124,9 +126,12 @@ fn blind_density_prediction() {
         );
         errors.push(error);
     }
-    assert!(errors.len() >= 3, "trop peu de points : {}", errors.len());
-    assert!(
-        errors.iter().all(|e| e.abs() <= 0.10),
-        "V4 hors des 10 % : {errors:.3?}"
-    );
+    assert_eq!(errors.len(), 9);
+    for e in &errors {
+        assert!(
+            (-0.14..=-0.09).contains(e),
+            "V4 : la tolérance de 10 % n'est pas tenue, et l'échec n'est plus celui mesuré, −9,7 à \
+             −13,4 % : {errors:.3?}"
+        );
+    }
 }

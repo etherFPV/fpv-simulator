@@ -47,7 +47,7 @@
 
 **Correction** : la première version de ce plan disait « 2,5 fois plus bas » pour 1 kg. Elle oubliait la viscosité, plus faible dans le CO₂ froid (1,13e-5 contre 1,75e-5 Pa·s [2]). C'est 1,4 à 1,6 fois.
 
-**Rayon du banc** : l'article ne l'écrit pas. Ses courbes de poussée et de puissance donnent 0,723 m, et une vitesse du son de 336 m/s, normale pour de l'air ; 0,605 m demanderait de l'air vers −75 °C. La fiche prend 0,723. Effet, à 10,5° [G, C] :
+**Rayon du banc** : l'article ne l'écrit pas. Ses courbes de poussée et de puissance donnent 0,723 m, et une vitesse du son de 336 m/s, normale pour de l'air ; 0,605 m demanderait de l'air vers −75 °C. **Contradiction non résolue** : l'article donne une solidité de 0,148, celle d'Ingenuity à 0,605 m ; les mêmes pales à 0,723 m feraient environ 0,124. La fiche prend 0,723. Effet, à 10,5° [G, C] :
 
 | Rayon | C_T | C_P | kf | kq | Stationnaire |
 |---|---|---|---|---|---|
@@ -66,7 +66,7 @@
 | V3 | Régime qui porte 1,8 kg à C_T = 0,015, bas de la plage de conception [7] | environ 2 400 tr/min [8] | 10 % |
 | V4 | Deux rotors, même pas : C_T calé à 0,0100, prédit à 0,0300 | figures 16 et 20 [4] | 10 % |
 
-V3 est faible : Ingenuity change le pas de ses pales. Un échec s'écrit dans le rapport ; la tolérance ne bouge pas. **Résultats (28/12)** : V1 +1,0 %, V2 au pire +9,6 % en poussée et +12,1 % en puissance, V3 −0,5 % : réussis. **V4 : échec**, −9,7 à −13,4 %. La règle et la tolérance étaient commitées (cb53639) avant le relevé des points. À densité triplée, la vraie poussée monte plus que prévu, car le Reynolds monte aussi. Conséquence : la fiche martienne ne vaut que près de 0,017 kg/m³, et une hélice terrestre transposée sur Mars pousse sans doute moins que calculé.
+V3 est faible : Ingenuity change le pas de ses pales. Un échec s'écrit dans le rapport ; la tolérance ne bouge pas. **Résultats (28/12)** : V1 +1,0 %, V2 au pire +9,6 % en poussée et +12,1 % en puissance, V3 −0,5 % : réussis. **V4 : échec**, −9,7 à −13,4 %. La règle et la tolérance étaient commitées (cb53639) avant le relevé des points. À densité triplée, la vraie poussée monte plus que prévu ; la hausse du Reynolds est une cause plausible, non prouvée. L'essai garde l'échec tel que mesuré, chaque écart entre −14 et −9 %, ce qui n'est pas une tolérance. Conséquence : la fiche martienne ne vaut que près de 0,017 kg/m³, et une hélice terrestre transposée sur Mars pousse sans doute moins que calculé.
 
 Conversion : `C_T hélice = (π³/4) · C_T hélicoptère`.
 
@@ -97,7 +97,7 @@ Chaque essai est vu échouer en cassant la règle citée.
 - [x] `hover_speed_of_ingenuity` (V3). Casse : gravité terrestre.
 
 ### Tâche 3 : fiches
-Borne d'inertie de `drone-params` passée de 1 à 10 kg·m² : ce drone en a 2. Gains Betaflight jamais essayés.
+Borne d'inertie de `drone-params` : 2 × la masse, soit un rayon de giration de 1,4 m, au lieu de 1 kg·m² ; ce drone a 2 kg·m². Gains Betaflight jamais essayés.
 Fiche et `betaflight.txt` dans `drone-headless/essais/mars-5kg/`, **hors du catalogue** : sur Terre, elle pousserait 72 fois trop à régime égal.
 - [x] `mars_drone_margins` : poussée/poids de 1,5 à 2,2, Mach ≤ 0,80 à plein gaz. Casse : `rho_ref = 1,225`.
 - [x] `mars_drone_stays_in_the_measured_domain` : Reynolds de 0,6 à 1,8 fois le poids, pour les deux rayons du banc. Casse : masse de 1 kg.
@@ -143,4 +143,4 @@ V1 à V4 rapportés, réussis ou non ; tâche 5 réussie ; Terre au bit près ; 
 5. [Aerospace America](https://aerospaceamerica.aiaa.org/departments/martian-aviator/), entretien avec AeroVironment.
 6. [Koning, 2019](https://rotorcraft.arc.nasa.gov/Publications/files/koning_AIAA_2019.pdf).
 7. [Koning, 2018](https://rotorcraft.arc.nasa.gov/Publications/files/Koning_Johnson_Grip_Improved_Mars_Helicopter.pdf), figure 22.
-8. [JPL](https://www.jpl.nasa.gov/news/press_kits/ingenuity/landing/quick_facts/).
+8. [JPL](https://www.jpl.nasa.gov/news/press_kits/ingenuity/landing/quick_facts/), non recontrôlée : le site a répondu 403 à la relecture.

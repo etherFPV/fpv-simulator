@@ -6,6 +6,7 @@ const SCHEMA: u32 = 1;
 /// Nom réservé : la Terre n'est pas un fichier, mais le milieu de base du noyau, au bit près.
 const EARTH: &str = "terre";
 const MAX_LABEL: usize = 64;
+const MAX_SOURCE: usize = 300;
 const MAX_RHO: f64 = 10.0;
 /// Donnée au noyau quand il n'y a pas d'air. Sans effet : elle évite une division par zéro.
 const NO_AIR_SOUND: f64 = 340.0;
@@ -55,8 +56,13 @@ impl Planet {
         if f.id == EARTH {
             return refused("« terre » est réservé au milieu de base");
         }
-        if f.label.trim().is_empty() || f.label.chars().count() > MAX_LABEL {
+        // Affichés : une ligne lisible, sans caractère caché.
+        let shown = |t: &str, max| !t.trim().is_empty() && content_id::is_line(t, max);
+        if !shown(&f.label, MAX_LABEL) {
             return Err(Error::Range("label"));
+        }
+        if !f.sources.iter().all(|s| shown(s, MAX_SOURCE)) {
+            return Err(Error::Range("sources"));
         }
         if f.kind == Kind::Real && f.sources.is_empty() {
             return refused("un monde réel cite ses sources");

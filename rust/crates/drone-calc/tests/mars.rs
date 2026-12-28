@@ -14,7 +14,8 @@ const MARS_VISCOSITY: f64 = 1.13e-5;
 const MARS_SOUND: f64 = 233.1;
 /// Vitesse de bout de pale du banc, tirée de ses courbes de puissance et de poussée.
 const BENCH_TIP_MPS: f64 = 248.8;
-/// Rayon du banc : celui des pales en vol, puis celui que donnent ses courbes, retenu.
+/// Rayon du banc : celui des pales en vol, puis celui que donnent ses courbes, retenu. Contradiction non
+/// résolue : l'article donne une solidité de 0,148, celle d'Ingenuity à 0,605 m.
 const BENCH_RADII: [f64; 2] = [0.605, 0.723];
 /// Pas de 10,5° dans la table du banc.
 const COLLECTIVE: usize = 1;

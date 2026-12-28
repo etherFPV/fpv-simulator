@@ -1,6 +1,9 @@
 # Drone martien de 5 kg, quatre hélices fixes de 1,21 m. Conçu pour Mars seulement.
 # NON CALÉ : aucun drone de ce genre n'a volé. Seules la poussée et la puissance des hélices viennent
-# d'un essai publié. [S] : supposé. Raisons : docs/superpowers/plans/2026-12-28-mondes-mars.md.
+# d'un essai publié. Fiche valable près de 0,017 kg/m³ seulement : le contrôle V4, qui prédit la poussée
+# à densité triplée, a échoué, −9,7 à −13,4 % pour 10 % permis.
+# Rayon du banc incertain : ses courbes donnent 0,72 m, retenu ; sa solidité publiée, 0,148, est celle
+# d'Ingenuity à 0,605 m. [S] : supposé. Raisons : docs/superpowers/plans/2026-12-28-mondes-mars.md.
 format = "drone-physics"
 schema = 1
 frame = "FLU"
