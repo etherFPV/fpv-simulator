@@ -184,8 +184,12 @@ pub enum GameEvent {
     Upright {
         added_ns: u64,
     },
-    /// Pas la place de le remettre à l'endroit : il est revenu au départ. Suit [`Self::Respawn`].
-    NoRoom,
+    /// Pas la place de le remettre à l'endroit. `home` : il est revenu au départ, et ceci suit
+    /// [`Self::Respawn`]. Sinon, en vol libre, il reste où il est : au pilote de demander le
+    /// retour.
+    NoRoom {
+        home: bool,
+    },
     /// Étape ou fin d'essai d'une leçon.
     Lesson(LessonEvent),
 }
@@ -196,7 +200,9 @@ pub type Events = ArrayVec<GameEvent, 16>;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Request {
     Respawn,
-    /// Remettre à l'endroit sur place, puis [`Game::uprighted`] ; sans la place, au départ.
+    /// Remettre à l'endroit, puis [`Game::uprighted`]. Dans une épreuve : sur place, et sans la
+    /// place, au départ. En vol libre ([`Game::is_free_flight`]) : à côté s'il le faut, et sans
+    /// la place rien ne bouge.
     Upright,
     /// Reprendre une poursuite à cette place, puis [`Game::resumed`].
     Again(Spot),
@@ -594,6 +600,11 @@ impl Game {
             chase.restart();
         }
         out.push(GameEvent::Respawn);
+    }
+
+    /// Ni chronomètre, ni leçon, ni poursuite, ni adversaire.
+    pub fn is_free_flight(&self) -> bool {
+        self.kind == Kind::Free && self.class.is_none() && self.chase.is_none()
     }
 
     /// Le drone est à l'endroit, posé à `position` : le tour continue, plus long.

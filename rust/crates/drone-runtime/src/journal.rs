@@ -71,8 +71,9 @@ const LATE: u8 = 28;
 const RESET_TO: u8 = 29;
 /// Remise à l'endroit sur place.
 const UPRIGHT: u8 = 31;
-/// Réparation de terrain : hélices et batterie seulement. 23 reste la remise à neuf.
-const MEND: u8 = 33;
+/// Geste du pilote sur le terrain, suivi d'un octet : 0, réparer sur place (hélices et batterie ;
+/// 23 reste la remise à neuf) ; 1, retourner le drone à la main.
+const FIELD: u8 = 33;
 /// Panne imposée d'une autre pièce qu'une pale. 30 et 32 sont réservés (laser, véhicules).
 const WEAR_PART: u8 = 34;
 
@@ -514,7 +515,8 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
         SimCommand::Weather(w) => encode_text(out, WEATHER, &weather_json(w.as_deref())),
         SimCommand::Damage(level) => out.extend([DAMAGE, *level as u8]),
         SimCommand::Repair => out.push(REPAIR),
-        SimCommand::Mend => out.push(MEND),
+        SimCommand::Mend => out.extend([FIELD, 0]),
+        SimCommand::TurnOver => out.extend([FIELD, 1]),
         SimCommand::WearBlade {
             rotor,
             blade,
@@ -891,7 +893,11 @@ impl<'a> Replay<'a> {
                 SimCommand::Damage(Level::from_index(level.into())?)
             }
             REPAIR => SimCommand::Repair,
-            MEND => SimCommand::Mend,
+            FIELD => match take(&mut self.ticks)? {
+                [0] => SimCommand::Mend,
+                [1] => SimCommand::TurnOver,
+                _ => return None,
+            },
             WEAR_BLADE => {
                 let [rotor, blade] = take(&mut self.ticks)?;
                 let missing = f64::from_le_bytes(take(&mut self.ticks)?);

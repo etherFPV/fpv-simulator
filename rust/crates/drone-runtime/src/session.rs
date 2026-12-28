@@ -477,10 +477,10 @@ impl Session {
     }
 
     /// Le pilote va retourner son drone à la main. Voir [`Sim::upright`] : sans la place de le
-    /// poser, le drone revient au départ.
+    /// poser à un mètre à la ronde, rien ne bouge et un refus le dit.
     pub fn upright(&mut self) -> bool {
         self.commands
-            .push(Command::Sim(SimCommand::Upright))
+            .push(Command::Sim(SimCommand::TurnOver))
             .is_ok()
     }
 
@@ -776,7 +776,7 @@ impl Worker {
             let mut relaunch = false;
             while let Ok(c) = self.commands.pop() {
                 match c {
-                    Command::Sim(SimCommand::Upright) => self.turn_over(),
+                    Command::Sim(SimCommand::TurnOver) => self.turn_over(),
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => relaunch = true,
@@ -960,9 +960,9 @@ impl Worker {
     /// Le joueur demande à retourner son drone. Refusé, rien ne bouge et il sait pourquoi :
     /// revenir au départ reste son choix.
     fn turn_over(&mut self) {
-        match self.sim.upright_refusal() {
+        match self.sim.upright_refusal(true) {
             Some(why) => self.emit(EventKind::Refused(why)),
-            None => self.obey(SimCommand::Upright),
+            None => self.obey(SimCommand::TurnOver),
         }
     }
 
@@ -1014,7 +1014,7 @@ impl Worker {
                     // Le joueur ne revient pas au départ de lui-même : Betaflight n'est plus là.
                     Command::Sim(SimCommand::Reset) => self.obey(SimCommand::Restarted),
                     // Betaflight n'est plus là : personne à qui montrer le drone retourné.
-                    Command::Sim(SimCommand::Upright) => {}
+                    Command::Sim(SimCommand::TurnOver) => {}
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => return true,

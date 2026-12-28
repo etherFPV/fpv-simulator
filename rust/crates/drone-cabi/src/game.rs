@@ -210,7 +210,7 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
         }
         GameEvent::LeftMap => (DS_GAME_LEFT_MAP, vec![]),
         GameEvent::Upright { added_ns } => (DS_GAME_UPRIGHT, vec![s(*added_ns)]),
-        GameEvent::NoRoom => (DS_GAME_NO_ROOM, vec![]),
+        GameEvent::NoRoom { home } => (DS_GAME_NO_ROOM, vec![flag(*home)]),
         GameEvent::Lesson(LessonEvent::Step { index }) => {
             (DS_GAME_LESSON_STEP, vec![f64::from(*index)])
         }
@@ -255,7 +255,12 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
         GameEvent::Upright { .. } => {
             "Drone retourné à la main : aide du jeu, ce n'est pas le mode tortue. +2 s"
         }
-        GameEvent::NoRoom => "Pas la place de remettre le drone à l'endroit : retour au départ",
+        GameEvent::NoRoom { home: true } => {
+            "Pas la place de remettre le drone à l'endroit : retour au départ"
+        }
+        GameEvent::NoRoom { home: false } => {
+            "Pas la place de remettre le drone à l'endroit ici : « Recommencer » le ramène au départ"
+        }
         _ => "",
     };
     (object, data, text)

@@ -127,7 +127,8 @@ pub const DS_GAME_LESSON_END: u64 = 12;
 /// petit drone l'est sans demande, les autres par `upright`. `data` : secondes
 /// ajoutées au tour en cours, 0 s'il n'y en a pas.
 pub const DS_GAME_UPRIGHT: u64 = 13;
-/// Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
+/// Pas la place de le remettre à l'endroit. `data[0]` = 1 : revenu au départ, et ceci suit
+/// `DS_GAME_RESPAWN`. 0, en vol libre : il reste où il est, au pilote de demander le retour.
 pub const DS_GAME_NO_ROOM: u64 = 14;
 
 pub const DS_OUTCOME_SUCCESS: u32 = 0;
@@ -594,8 +595,9 @@ pub struct DsDamage {
     pub strap: f64,
     /// `DS_VERDICT_*`.
     pub verdict: u32,
-    /// 1 : posé, arrêté, désarmé et penché de plus de 25°, où Betaflight refuse d'armer avec
-    /// son réglage par défaut. Jamais en vol.
+    /// Posé, arrêté et penché de plus de 25°, où Betaflight refuse d'armer avec son réglage par
+    /// défaut : 1 s'il est désarmé, `upright` peut le retourner ; 2 s'il est encore armé, il faut
+    /// d'abord désarmer. 0 sinon, et toujours en vol.
     pub overturned: u32,
 }
 

@@ -135,6 +135,8 @@ pub enum SimCommand {
     Repair,
     /// Voir [`Sim::mend`]. Ignoré si c'est refusé.
     Mend,
+    /// Voir [`Sim::turn_over`]. Ignoré si c'est refusé.
+    TurnOver,
     /// Voir [`Sim::wear_blade`].
     WearBlade {
         rotor: u8,
@@ -177,8 +179,9 @@ pub enum DamageRefused {
     Moving,
     /// Le fichier du drone ne décrit pas sa solidité.
     Undescribed,
-    /// En pause, ou drone en cours de remise en place.
     Paused,
+    /// Drone en cours de remise en place, ou Betaflight muet : ce n'est pas une pause.
+    Settling,
     /// Nulle part où poser le drone à plat à un mètre à la ronde.
     NoRoom,
 }
@@ -190,6 +193,7 @@ impl fmt::Display for DamageRefused {
             Self::Moving => "Le drone doit être immobile pour être réparé",
             Self::Undescribed => "Ce drone n'a pas de données de solidité : dégâts impossibles",
             Self::Paused => "Le vol est en pause : reprendre d'abord",
+            Self::Settling => "Le drone n'est pas encore prêt : réessayer dans un instant",
             Self::NoRoom => {
                 "Pas la place de poser le drone ici : « Recommencer » le ramène au départ"
             }
@@ -380,6 +384,9 @@ impl Sim {
             }
             SimCommand::Mend => {
                 let _ = self.mend();
+            }
+            SimCommand::TurnOver => {
+                let _ = self.turn_over();
             }
             SimCommand::WearBlade {
                 rotor,
@@ -598,7 +605,18 @@ impl Sim {
     /// Remet le drone à plat là où il est, même usure et même batterie. C'est une aide du jeu,
     /// pas une simulation. Faux si le drone est armé, bouge, ou n'a pas la place.
     pub fn upright(&mut self) -> bool {
-        let Some(pose) = self.room() else {
+        self.put_upright(false)
+    }
+
+    /// Le pilote va retourner son drone à la main : comme [`Sim::upright`], mais posé à côté, à
+    /// un mètre au plus, s'il n'a pas la place là où il est. Hors de toute épreuve chronométrée :
+    /// un déplacement y changerait le tour.
+    pub fn turn_over(&mut self) -> bool {
+        self.put_upright(true)
+    }
+
+    fn put_upright(&mut self, near: bool) -> bool {
+        let Some(pose) = self.room(near) else {
             return false;
         };
         let mut state = State::on_ground(&self.worn, pose.ground, pose.yaw);
@@ -607,24 +625,28 @@ impl Sim {
         true
     }
 
-    /// Pourquoi le drone ne peut pas être retourné maintenant. `None` : [`Sim::upright`] réussira.
-    pub fn upright_refusal(&self) -> Option<DamageRefused> {
-        if self.phase != Phase::Flying {
+    /// Pourquoi le drone ne peut pas être retourné maintenant. `None` : [`Sim::turn_over`] si
+    /// `near`, sinon [`Sim::upright`], réussira.
+    pub fn upright_refusal(&self, near: bool) -> Option<DamageRefused> {
+        if self.phase == Phase::Paused {
             Some(DamageRefused::Paused)
+        } else if self.phase != Phase::Flying {
+            Some(DamageRefused::Settling)
         } else if self.maybe_armed() {
             Some(DamageRefused::Armed)
         } else if !self.is_still() {
             Some(DamageRefused::Moving)
-        } else if self.room().is_none() {
+        } else if self.room(near).is_none() {
             Some(DamageRefused::NoRoom)
         } else {
             None
         }
     }
 
-    /// Où poser le drone à plat sans rien toucher : sous lui d'abord, sinon à côté, à un mètre
-    /// au plus, comme le pilote qui le ramasse. Jamais derrière un obstacle.
-    fn room(&self) -> Option<Pose> {
+    /// Où poser le drone à plat sans rien toucher : sous lui d'abord ; sinon, si `near`, à côté,
+    /// au plus près et à un mètre au plus, comme le pilote qui le ramasse. Jamais derrière un
+    /// obstacle.
+    fn room(&self, near: bool) -> Option<Pose> {
         if self.phase != Phase::Flying || self.maybe_armed() || !self.is_still() {
             return None;
         }
@@ -653,6 +675,7 @@ impl Sim {
                 DVec3::new(turn.cos(), turn.sin(), 0.0) * *far
             })
         });
+        let around = around.filter(|_| near);
         std::iter::once(DVec3::ZERO).chain(around).find_map(spot)
     }
 

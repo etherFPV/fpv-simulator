@@ -257,13 +257,28 @@ pub(crate) fn apply(sim: &mut Sim, referee: Option<&mut Referee>, c: SimCommand,
         let Some(r) = referee else {
             return sim.apply(c);
         };
-        if sim.upright() {
+        // En vol libre, comme le pilote qui ramasse son drone : à côté s'il le faut, et jamais de
+        // retour au départ sans demande. Dans une épreuve, un déplacement changerait le tour.
+        let free = r.game.is_free_flight();
+        let done = if free { sim.turn_over() } else { sim.upright() };
+        if done {
             r.game.uprighted(sim.state().position, out);
+        } else if free {
+            out.push(GameEvent::NoRoom { home: false });
         } else {
             sim.reset();
             r.respawned(sim, Return::Asked, out);
             // Après le retour, qui efface les messages d'avant.
-            out.push(GameEvent::NoRoom);
+            out.push(GameEvent::NoRoom { home: true });
+        }
+        return;
+    }
+    if c == SimCommand::TurnOver {
+        // Refusé : rien ne bouge, et `Session` l'a dit. Jamais de retour au départ ici.
+        if sim.turn_over()
+            && let Some(r) = referee
+        {
+            r.game.uprighted(sim.state().position, out);
         }
         return;
     }
@@ -494,6 +509,10 @@ pub(crate) mod tests {
 
     /// Petit drone sur le dos, désarmé, à 1 m du départ ; suivi comme dans la boucle de vol.
     fn overturned(name: &str, world: World) -> (Told, Sim) {
+        overturned_in(name, world, setup())
+    }
+
+    fn overturned_in(name: &str, world: World, setup: GameSetup) -> (Told, Sim) {
         let text = include_str!(
             "../../../../extensions/etherfpv.base/data/drones/whoop-65-1s/physics.toml"
         );
@@ -521,7 +540,7 @@ pub(crate) mod tests {
         state.battery.soc = 0.5;
         sim.set_state(state);
 
-        let mut referee = Referee::new(Arc::new(setup()), &sim, 0).unwrap();
+        let mut referee = Referee::new(Arc::new(setup), &sim, 0).unwrap();
         let path = std::env::temp_dir().join(format!("{name}-{}.dsvol", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let header = Header::new(sim.config(), [0; 32]);
@@ -591,8 +610,26 @@ pub(crate) mod tests {
     fn under_a_low_shelf_it_goes_home_and_the_pilot_knows_why() {
         let (told, sim) = overturned("etagere", under(0.07));
         let events: Vec<_> = told.iter().map(|t| t.1).collect();
-        assert_eq!(events, [GameEvent::Respawn, GameEvent::NoRoom]);
+        assert_eq!(
+            events,
+            [GameEvent::Respawn, GameEvent::NoRoom { home: true }]
+        );
         assert!(sim.state().position.length() < 0.1);
+    }
+
+    /// En vol libre, jamais de retour au départ sans demande : le pilote apprend qu'il n'y a pas
+    /// la place, une seule fois, et le drone reste où il est tombé.
+    #[test]
+    fn in_free_flight_under_a_low_shelf_it_stays_and_the_pilot_knows_why() {
+        let free = include_str!("../../../../extensions/etherfpv.base/data/modes/vol-libre.toml");
+        let mut game = setup();
+        game.play = Play::Mode(Arc::new(Mode::from_toml(free, "etherfpv.base").unwrap()));
+        let (told, sim) = overturned_in("etagere-libre", under(0.07), game);
+        let events: Vec<_> = told.iter().map(|t| t.1).collect();
+        assert_eq!(events, [GameEvent::NoRoom { home: false }]);
+        let s = sim.state();
+        assert!(s.position.distance(DVec3::X) < 0.1, "{}", s.position);
+        assert!((s.attitude * DVec3::Z).z < 0.0, "{}", s.attitude);
     }
 
     #[test]

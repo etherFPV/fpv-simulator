@@ -20,6 +20,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let (_, built) = course::open(map)?;
     let mode = o.mode.clone().unwrap_or("vol-libre".into());
     let place = course::place(&built, Some(&mode))?;
+    let world = place.world.clone();
     let params = params(&o)?;
     let mut f = start_at(o, params, place, |_| Track::default())?;
     if !f.take_off(1.0) {
@@ -60,12 +61,21 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     });
     let moved = f.last().poses[7].position.distance(there);
     let told = helped(&mut f);
+    // Rien à moins de 25 cm autour du drone tombé, sol à part : il a la place, donc sur place, à
+    // 10 cm près. Contre un meuble, posé à côté : un mètre au plus, voir `Sim::turn_over`.
+    // Jamais au départ, qui est bien plus loin.
+    let open = world.is_clear(there + DVec3::Z * 0.30, 0.25);
+    let (most, case) = if open {
+        (0.1, "sans obstacle")
+    } else {
+        (1.1, "contre un obstacle")
+    };
     f.check(
         "Désarmé : remis à l'endroit là où il est tombé, prêt à armer",
-        // Sur place, ou posé à côté s'il est tombé contre un meuble : un mètre au plus, voir
-        // `Sim::upright`. Jamais au départ, qui est bien plus loin.
-        ready.is_some() && told && moved < 1.1,
-        format!("après {ready:.2?} s, annoncé : {told}, déplacé de {moved:.2} m"),
+        ready.is_some() && told && moved < most,
+        format!(
+            "après {ready:.2?} s, annoncé : {told}, {case}, déplacé de {moved:.2} m ({most} m au plus)"
+        ),
     );
     f.start = f.last().poses[7].position;
     let flown = f.take_off(1.0);

@@ -14,11 +14,19 @@ const ROTORS: [(&str, &str); 4] = [
 /// « Arming Sequence & Safety » de sa documentation). Un autre réglage du joueur n'est pas lu.
 pub const SMALL_ANGLE: f64 = 25.0 * std::f64::consts::PI / 180.0;
 
-/// Le drone est tombé et ne repartira pas ainsi : posé, arrêté, désarmé, trop penché. En vol,
-/// une inclinaison de 25° est ordinaire et ne dit rien.
-pub fn lying(tilt: f64, still: bool, armed: bool) -> bool {
-    still && !armed && tilt > SMALL_ANGLE
+/// Le drone est tombé et ne repartira pas ainsi : posé, arrêté, trop penché. 1 : désarmé, il
+/// peut être retourné. 2 : encore armé, il faut d'abord désarmer. En vol, une inclinaison de 25°
+/// est ordinaire et ne dit rien : 0.
+pub fn lying(tilt: f64, still: bool, armed: bool) -> u32 {
+    match (still && tilt > SMALL_ANGLE, armed) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    }
 }
+
+/// Place d'un texte rendu au jeu, zéro final compris.
+const ROOM: usize = 256;
 
 /// Toutes les causes à la fois : un dégât n'en cache pas un autre. Vide si le drone est intact
 /// et à l'endroit.
@@ -87,8 +95,13 @@ pub fn state(d: &DsDamage) -> Text {
             "battery strap damaged".into(),
         );
     }
-    let turned = d.overturned != 0;
+    let turned = d.overturned == 1;
     let (fr, en) = match (d.verdict, turned) {
+        // Encore armé : rien d'autre n'est possible avant.
+        _ if d.overturned == 2 => (
+            "Drone sur le dos : désarme pour le remettre à l'endroit.",
+            "Drone on its back: disarm to put it upright.",
+        ),
         (DS_VERDICT_GROUNDED, _) => (
             "Ce drone ne revolera pas : recommencer.",
             "This drone will not fly again: restart.",
@@ -111,23 +124,36 @@ pub fn state(d: &DsDamage) -> Text {
             "It can fly again, but not as well.",
         ),
     };
-    let list = |pick: fn(&(String, String)) -> &String| {
-        let all: Vec<&str> = causes.iter().map(|c| pick(c).as_str()).collect();
-        let mut all = all.join(", ");
-        if let Some(first) = all.get(..1).map(str::to_uppercase) {
-            all.replace_range(..1, &first);
+    // Le geste d'abord. Si tout ne tient pas, la liste s'arrête après un dégât entier, suivie de
+    // points de suspension : jamais au milieu d'un mot.
+    let whole = |act: &str, pick: fn(&(String, String)) -> &String| {
+        let mut list = String::new();
+        let mut cut = false;
+        for cause in causes.iter().map(pick) {
+            // « , » avant, « , … » ou « . » après, et l'espace qui suit le geste.
+            if act.len() + list.len() + cause.len() + 9 > ROOM - 1 {
+                cut = true;
+                break;
+            }
+            if !list.is_empty() {
+                list.push_str(", ");
+            }
+            list.push_str(cause);
         }
-        all
-    };
-    // Le geste d'abord : si la liste est longue, c'est elle qui est coupée.
-    let join = |list: String, act: &str| match (list.is_empty(), act.is_empty()) {
-        (true, _) => act.to_string(),
-        (false, true) => format!("{list}."),
-        (false, false) => format!("{act} {list}."),
+        if let Some(first) = list.chars().next() {
+            let upper: String = first.to_uppercase().collect();
+            list.replace_range(..first.len_utf8(), &upper);
+        }
+        let end = if cut { ", …" } else { "." };
+        match (list.is_empty(), act.is_empty()) {
+            (true, _) => act.to_string(),
+            (false, true) => format!("{list}{end}"),
+            (false, false) => format!("{act} {list}{end}"),
+        }
     };
     Text {
-        fr: join(list(|c| &c.0), fr),
-        en: join(list(|c| &c.1), en),
+        fr: whole(fr, |c| &c.0),
+        en: whole(en, |c| &c.1),
     }
 }
 
@@ -160,11 +186,12 @@ mod tests {
     #[test]
     fn a_flying_drone_is_never_told_it_lies_on_the_ground() {
         let steep = 60f64.to_radians();
-        assert!(lying(steep, true, false));
-        assert!(!lying(steep, false, false), "en mouvement");
-        assert!(!lying(steep, true, true), "armé");
-        assert!(!lying(20f64.to_radians(), true, false));
-        assert!(!lying(std::f64::consts::PI, false, true));
+        assert_eq!(lying(steep, true, false), 1);
+        assert_eq!(lying(steep, false, false), 0, "en mouvement");
+        assert_eq!(lying(20f64.to_radians(), true, false), 0);
+        assert_eq!(lying(std::f64::consts::PI, false, true), 0);
+        // Posé sur le dos, encore armé : à dire aussi, avec un autre geste.
+        assert_eq!(lying(steep, true, true), 2);
     }
 
     /// Le geste d'abord, puis chaque dégât, le plus grave en premier.
@@ -216,8 +243,23 @@ mod tests {
         assert!(en.starts_with("Disarm, turn the drone over, then repair on site. Front left"));
     }
 
-    /// Tout est abîmé : le texte dépasse la place. Le geste reste entier, la liste est coupée
-    /// entre deux caractères.
+    /// Sur le dos, intact, encore armé : le seul geste utile est de désarmer.
+    #[test]
+    fn an_armed_drone_on_its_back_is_told_to_disarm() {
+        let mut d = intact();
+        d.overturned = 2;
+        let t = state(&d);
+        assert_eq!(
+            t.fr,
+            "Drone sur le dos : désarme pour le remettre à l'endroit."
+        );
+        assert_eq!(t.en, "Drone on its back: disarm to put it upright.");
+        (d.strap, d.verdict) = (1.0, DS_VERDICT_FIELD);
+        assert!(state(&d).fr.starts_with("Drone sur le dos : désarme"));
+    }
+
+    /// Tout est abîmé : le texte dépasse la place. Le geste reste entier, et la liste s'arrête
+    /// après un dégât entier, jamais au milieu d'un mot.
     #[test]
     fn the_longest_state_keeps_what_to_do() {
         let mut d = intact();
@@ -225,14 +267,19 @@ mod tests {
         d.blade_missing = [[0.5; 4]; 4];
         d.overturned = 1;
         let whole = state(&d);
-        assert!(whole.fr.len() > 300, "{} octets", whole.fr.len());
         let t = crate::session::both(&whole);
         let fr = "Trop penché : Betaflight refuse d'armer. Désarmer, puis retourner le drone.";
         let en = "Tilted too far: Betaflight refuses to arm. Disarm, then turn the drone over.";
-        for (cut, act) in [(&t.fr[..], fr), (&t.en[..], en)] {
+        for (cut, act, last) in [
+            (&t.fr[..], fr, ["ébréchée, …", "fendu, …", "faussé, …"]),
+            (&t.en[..], en, ["chipped, …", "cracked, …", "bent, …"]),
+        ] {
             let end = cut.iter().position(|b| *b == 0).expect("zéro final");
             let said = std::str::from_utf8(&cut[..end]).expect("caractère coupé");
-            assert!(end >= 250 && said.starts_with(act), "{said}");
+            assert!(end >= 200 && said.starts_with(act), "{said}");
+            assert!(last.iter().any(|l| said.ends_with(l)), "{said}");
         }
+        // Rien de perdu ensuite : ce qui est rendu au jeu est le texte entier.
+        assert!(whole.fr.len() < 256 && whole.en.len() < 256);
     }
 }

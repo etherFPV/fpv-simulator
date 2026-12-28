@@ -882,6 +882,10 @@ impl DsSession {
 
     /// Le pilote va retourner son drone : en vol libre seulement, où rien n'est chronométré.
     pub fn upright(&mut self) -> Result<(), Failure> {
+        if self.flight()?.snapshot().fc.armed {
+            let why = "Désarme pour remettre le drone à l'endroit";
+            return Err(Failure::Failed(why.into()));
+        }
         self.at_rest()?;
         self.free_flight("Retourner le drone : en vol libre seulement")?;
         let now = self.flight()?.snapshot();
@@ -906,8 +910,10 @@ impl DsSession {
     /// Désarmé et immobile : le pilote peut s'approcher du drone.
     fn at_rest(&mut self) -> Result<(), Failure> {
         let now = self.flight()?.snapshot();
-        let refused = if now.phase != Phase::Flying {
+        let refused = if now.phase == Phase::Paused {
             DamageRefused::Paused
+        } else if now.phase != Phase::Flying {
+            DamageRefused::Settling
         } else if now.maybe_armed {
             DamageRefused::Armed
         } else if !now.still {
@@ -940,7 +946,7 @@ impl DsSession {
                 Verdict::Field => DS_VERDICT_FIELD,
                 Verdict::Grounded => DS_VERDICT_GROUNDED,
             },
-            overturned: damage::lying(v.tilt, v.still, v.fc.armed).into(),
+            overturned: damage::lying(v.tilt, v.still, v.fc.armed),
         })
     }
 

@@ -637,13 +637,21 @@ fn on_its_back_by_the_wall(ceiling: Option<f32>) -> Sim {
 fn by_a_wall_the_drone_is_put_upright_next_to_it() {
     let mut sim = on_its_back_by_the_wall(None);
     let from = sim.state().position;
-    assert_eq!(sim.upright_refusal(), None);
-    assert!(sim.upright());
+    // Règle des épreuves chronométrées : sur place ou rien.
+    assert_eq!(
+        sim.upright_refusal(false),
+        Some(drone_runtime::DamageRefused::NoRoom)
+    );
+    let before = sim.checkpoint();
+    assert!(!sim.upright() && sim.checkpoint() == before);
+    assert_eq!(sim.upright_refusal(true), None);
+    assert!(sim.turn_over());
     run(&mut sim, 0.0, 3_000);
     let s = sim.state();
     assert!((s.attitude * DVec3::Z).z > 0.99);
     let moved = (s.position - from).truncate().length();
-    assert!(moved > 0.05 && moved <= 1.0 + 1e-9, "{moved} m");
+    // Au plus près : un quart de mètre suffit ici, pas davantage.
+    assert!(moved > 0.05 && moved <= 0.25 + 1e-9, "{moved} m");
     assert!(s.position.x < -0.1, "à travers le mur : {}", s.position);
     assert!(sim.is_still());
 }
@@ -655,22 +663,27 @@ fn with_no_room_within_a_metre_nothing_moves() {
     let mut sim = on_its_back_by_the_wall(Some(0.09));
     let before = sim.checkpoint();
     assert_eq!(
-        sim.upright_refusal(),
+        sim.upright_refusal(true),
         Some(drone_runtime::DamageRefused::NoRoom)
     );
-    assert!(!sim.upright());
+    assert!(!sim.turn_over() && !sim.upright());
     assert!(sim.checkpoint() == before);
 }
 
 /// En pause, armé ou en mouvement : le geste ne fait rien, et dit pourquoi.
 #[test]
 fn turning_the_drone_over_is_refused_in_pause_armed_or_moving() {
-    use drone_runtime::DamageRefused::{Armed, Moving, Paused};
+    use drone_runtime::DamageRefused::{Armed, Moving, Paused, Settling};
     let mut sim = on_its_back_by_the_wall(None);
     sim.set_paused(true);
-    assert_eq!(sim.upright_refusal(), Some(Paused));
-    assert!(!sim.upright());
+    assert_eq!(sim.upright_refusal(true), Some(Paused));
+    assert!(!sim.turn_over());
     sim.set_paused(false);
+    // Tout juste retourné, Betaflight recale son horizon : ce n'est pas une pause.
+    assert!(sim.turn_over());
+    assert_eq!(sim.phase(), Phase::Respawning);
+    assert_eq!(sim.upright_refusal(true), Some(Settling));
+    let mut sim = on_its_back_by_the_wall(None);
     sim.advance(&TickInput {
         motors: Some([0.0; 4]),
         rc: Some([
@@ -678,7 +691,7 @@ fn turning_the_drone_over_is_refused_in_pause_armed_or_moving() {
         ]),
         estimated_tilt: None,
     });
-    assert_eq!(sim.upright_refusal(), Some(Armed));
+    assert_eq!(sim.upright_refusal(true), Some(Armed));
     let mut falling = sim_of(Level::Realistic, Environment::default(), |_| {});
     falling.set_state(State::new(
         falling.params(),
@@ -686,7 +699,7 @@ fn turning_the_drone_over_is_refused_in_pause_armed_or_moving() {
         DQuat::IDENTITY,
     ));
     run(&mut falling, 0.0, 10);
-    assert_eq!(falling.upright_refusal(), Some(Moving));
+    assert_eq!(falling.upright_refusal(true), Some(Moving));
 }
 
 /// Moteur bloqué en stationnaire, commandes inchangées, sans Betaflight : le rotor donne son
@@ -719,5 +732,24 @@ fn a_seized_motor_gives_its_spin_to_the_frame() {
     assert!(
         (kick - expected).abs() < 0.05 * expected.abs(),
         "{kick} contre {expected}"
+    );
+}
+
+/// Sans obstacle, le drone est retourné là où il est : pas de déplacement inutile.
+#[test]
+fn in_the_open_the_drone_is_put_upright_where_it_lies() {
+    let mut sim = sim(Level::Realistic, Environment::default());
+    let back = DQuat::from_rotation_x(std::f64::consts::PI);
+    sim.set_state(State::new(sim.params(), dvec3(3.0, -2.0, 0.06), back));
+    run(&mut sim, 0.0, 3_000);
+    let from = sim.state().position;
+    assert!(sim.is_still() && sim.turn_over());
+    let moved = (sim.state().position - from).truncate().length();
+    assert!(moved < 1e-9, "{moved} m");
+    run(&mut sim, 0.0, 3_000);
+    let moved = (sim.state().position - from).truncate().length();
+    assert!(
+        moved < 0.1 && (sim.state().attitude * DVec3::Z).z > 0.99,
+        "{moved} m"
     );
 }

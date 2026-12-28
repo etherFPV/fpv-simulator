@@ -364,8 +364,14 @@ fn a_field_repair_is_replayed() {
     s.omega = [1000.0; 4];
     sim.set_state(s);
     let (mut r, w) = Recorder::create(&path, &Header::new(sim.config(), WORLD_ID)).unwrap();
-    let mut worn = false;
+    let (mut worn, mut turned) = (false, false);
     for k in 0..4_000 {
+        // Le pilote retourne son drone, puis le répare.
+        if k == 2_500 {
+            r.command(&SimCommand::TurnOver);
+            sim.apply(SimCommand::TurnOver);
+            turned = sim.phase() == drone_runtime::Phase::Respawning;
+        }
         if k == 3_000 {
             worn = (0..4).any(|rotor| sim.damage().blades(rotor) != [0.0; 3]);
             r.command(&SimCommand::Mend);
@@ -379,7 +385,10 @@ fn a_field_repair_is_replayed() {
         r.tick(&mut sim, &input);
         sim.advance(&input);
     }
-    assert!(worn, "l'essai doit abîmer une hélice");
+    assert!(
+        worn && turned,
+        "l'essai doit abîmer une hélice et retourner le drone"
+    );
     assert!((0..4).all(|rotor| sim.damage().blades(rotor) == [0.0; 3]));
     drop(r);
     w.finish().unwrap();
