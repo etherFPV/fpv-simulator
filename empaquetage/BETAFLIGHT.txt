@@ -15,7 +15,8 @@ Recompiler :
   ./build-betaflight.sh
 Résultat : obj/main/betaflight_SITL.elf
 
-Avec Nix, ce programme est identique à celui du jeu. Le script fait tout : il compile, puis recouvre
+Avec Nix, ce programme est identique à celui du jeu. Nix télécharge ses outils la première fois ;
+ensuite, la compilation se fait sans réseau. Le script fait tout : il compile, puis recouvre
 les chemins de Nix dans le programme.
 
 --- English ---

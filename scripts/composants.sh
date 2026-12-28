@@ -65,24 +65,35 @@ rm -rf "${S:?}/$NOM" "$S/make.txt"
 cp LICENSE NOTICE empaquetage/TIERS.txt "$S/LICENCES/"
 cp Plugins/DroneUi/Resources/Polices/OFL.txt "$S/LICENCES/OFL-B612.txt"
 cp "$(cd rust && rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$S/LICENCES/RUST-STD.html"
+# Liée dans la bibliothèque par zig.
+cp --no-preserve=mode "$(dirname "$(readlink -f "$(command -v zig)")")/../lib/zig/libunwind/LICENSE.TXT" "$S/LICENCES/LIBUNWIND.txt"
+for f in COPYING.LESSERv2 LICENSES; do
+  tar -xOf "$S/$ARCHIVE" "$NOM/glibc/$GLIBC_BF.tar.xz" | tar -xJO "$GLIBC_BF/$f" >"$S/LICENCES/GLIBC-$f"
+done
 (cd rust/crates/drone-cabi && cargo about generate --locked --fail -c "$RACINE/empaquetage/about.toml" "$RACINE/empaquetage/about.hbs" -o "$S/LICENCES/RUST.txt")
 
 # Contrôle des licences : chaque bibliothèque liée est citée, aucun modèle n'est resté à remplir.
 # `[yyyy] [name of copyright owner]` n'est pas cherché : c'est le mode d'emploi, dans le texte officiel d'Apache.
+# Même raison pour le texte officiel de la LGPL, seul fichier écarté.
 crates="$(cd rust && cargo tree -p drone-cabi -e normal --prefix none --locked --target "$CIBLE" | awk '!/\(proc-macro\)|\(\// { print $1, $2 }' | sort -u)"
 grep -q '^blake3 ' <<<"$crates" || echec "liste des bibliothèques Rust illisible"
 while read -r nom version; do
   grep -qF "  $nom ${version#v} " "$S/LICENCES/RUST.txt" || echec "licence absente : $nom $version"
 done <<<"$crates"
-! grep -rniE '(<|&lt;|\[)(year|owner|copyright holders?|name of author|fullname|organization)(>|&gt;|\])' "$S/LICENCES" ||
+for f in "$S"/LICENCES/[!T]*; do
+  [ -s "$f" ] || echec "licence vide : $(basename "$f")"
+  grep -qwF "$(basename "$f")" empaquetage/TIERS.txt || echec "TIERS.txt ne cite pas $(basename "$f")"
+done
+! grep -rniE --exclude=GLIBC-COPYING.LESSERv2 '(<|&lt;|\[)(year|owner|copyright holders?|name of author|fullname|organization)(>|&gt;|\])' "$S/LICENCES" ||
   echec "licence avec un champ à remplir"
 
 # Contrôle des fuites, en ASCII et en UTF-16. Archive et sections compressées sont ouvertes avant.
+# Les programmes sont lus aussi tels quels : `objcopy` retire ce qui suit la fin du fichier ELF.
 V="$S/verif"
-mkdir "$V"
+mkdir -p "$V/ouverts"
 cp -r "$S/Simulateur" "$S/Betaflight" "$S/LICENCES" "$V/"
-objcopy --decompress-debug-sections "$V/Simulateur/libdrone_cabi.so"
-objcopy --decompress-debug-sections "$V/Betaflight/betaflight_SITL.elf"
+objcopy --decompress-debug-sections "$V/Simulateur/libdrone_cabi.so" "$V/ouverts/libdrone_cabi.so"
+objcopy --decompress-debug-sections "$V/Betaflight/betaflight_SITL.elf" "$V/ouverts/betaflight_SITL.elf"
 mkdir "$V/sources"
 tar -xf "$S/$ARCHIVE" -C "$V/sources"
 tar -xf "$V/sources/$NOM/glibc/$GLIBC_BF.tar.xz" -C "$V/sources"
