@@ -269,7 +269,10 @@ bool FDroneUiExtensionsHomeTest::RunTest(const FString&)
 	M.Do(Down, Keys);
 	M.Do(Accept, Keys);
 	M.Do(Accept, Keys);
-	TestTrue(TEXT("leçon refusée, et dit pourquoi"), M.Screen() == EDroneUiScreen::Lessons && Fake->Flights == 0 && M.Subtitle().Contains(TEXT("Attends la fin")));
+	if (!TestTrue(TEXT("leçon refusée, et dit pourquoi"), M.Screen() == EDroneUiScreen::Lessons && Fake->Flights == 0 && M.Subtitle().Contains(TEXT("Attends la fin"))))
+	{
+		return false;
+	}
 	M.Do(Back, Keys);
 	M.Do(Down, Keys);
 	M.Do(Accept, Keys);
@@ -279,7 +282,10 @@ bool FDroneUiExtensionsHomeTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("dit pourquoi"), M.Verdict().Detail.Contains(TEXT("Attends la fin")));
 	M.Do(Accept, Keys);
-	TestTrue(TEXT("aucun départ pendant l'installation"), Fake->Flights == 0 && !M.IsLoading());
+	if (!TestTrue(TEXT("aucun départ pendant l'installation"), Fake->Flights == 0 && !M.IsLoading()))
+	{
+		return false;
+	}
 	const uint32 Before = M.Revision();
 	M.Tick(2);
 	TestEqual(TEXT("finie sans la page"), Game->Present.Num(), 1);
