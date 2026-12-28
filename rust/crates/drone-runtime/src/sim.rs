@@ -113,6 +113,8 @@ pub enum SimCommand {
     Pause(bool),
     /// Voir [`Sim::reset`].
     Reset,
+    /// Voir [`Sim::reset_to`].
+    ResetTo(Pose),
     /// Voir [`Sim::flight_controller_restarted`].
     Restarted,
     /// Milieu et vent. Ignoré si le drone est armé, ou si une valeur est impossible.
@@ -291,6 +293,12 @@ impl Sim {
         self.phase
     }
 
+    /// Betaflight ne répond plus, même si le joueur a mis en pause depuis.
+    pub(crate) fn is_frozen(&self) -> bool {
+        let paused = self.phase == Phase::Paused;
+        (if paused { self.resume } else { self.phase }) == Phase::Frozen
+    }
+
     /// Nombre de pas de 1 ms calculés, pauses comprises.
     pub fn steps(&self) -> u64 {
         self.steps
@@ -327,6 +335,7 @@ impl Sim {
         match command {
             SimCommand::Pause(paused) => self.set_paused(paused),
             SimCommand::Reset => self.reset(),
+            SimCommand::ResetTo(place) => self.reset_to(place),
             SimCommand::Restarted => self.flight_controller_restarted(),
             SimCommand::Environment(e) => {
                 let _ = self.set_environment(e.0, e.1);
@@ -499,8 +508,12 @@ impl Sim {
 
     /// Repose le drone au départ, neuf et batterie pleine. Met fin à une pause.
     pub fn reset(&mut self) {
+        self.reset_to(self.config.start);
+    }
+
+    /// Comme [`Self::reset`], à une autre place, pour cette fois seulement.
+    pub fn reset_to(&mut self, start: Pose) {
         self.renew(self.next_level);
-        let start = self.config.start;
         let [w, x, y, z] = self.last_fdm.attitude_wxyz;
         let from = DQuat::from_xyzw(x, y, z, w);
         self.state = State::on_ground(&self.config.params, start.ground, start.yaw);

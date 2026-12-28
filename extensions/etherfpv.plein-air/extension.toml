@@ -1,0 +1,109 @@
+# Extension gratuite « Plein air », livrée à part. Après un changement, depuis la racine du dépôt :
+# drone-headless contenu extensions/etherfpv.plein-air --sceller
+format = "drone-extension"
+schema = 1
+id = "etherfpv.plein-air"
+version = "1.0.0"
+title = { fr = "Plein air", en = "Open air" }
+author = "etherFPV"
+license = "CC-BY-4.0"
+
+[requires]
+game = "0.1.0"
+
+[[content]]
+kind = "map"
+id = "bando-freestyle"
+title = { fr = "Bando freestyle", en = "Freestyle bando" }
+path = "data/maps/bando-freestyle/1.0.0.dsmap"
+looks = ["overcast", "evening"]
+
+[[content]]
+kind = "map"
+id = "boucle-du-club"
+title = { fr = "Boucle du club", en = "Club loop" }
+path = "data/maps/boucle-du-club/1.0.0.dsmap"
+
+[[file]]
+path = "data/maps/bando-freestyle/1.0.0.dsmap/ATTRIBUTIONS.json"
+bytes = 3
+blake3 = "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando-freestyle/1.0.0.dsmap/course.json"
+bytes = 189
+blake3 = "b3:4ee5f9907fec12b6dcd173261241fc75a27ba88fdd8870bbe9c033e8a89091ff"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando-freestyle/1.0.0.dsmap/decor.dscol"
+bytes = 806432
+blake3 = "b3:8f1ade1d0d48a15bc27e21d6a9d486f513cc6c04257bbcd42dd0c2c5e8c55823"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando-freestyle/1.0.0.dsmap/manifest.json"
+bytes = 855
+blake3 = "b3:4a72f5a127a70458a310d7356ed8ecbf841e089012827b730e3c89ccb5ab9aa1"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando-freestyle/1.0.0.dsmap/objects.json"
+bytes = 53216
+blake3 = "b3:304a583d82238ffed2a1095e0495d1e89365ee76239bb72962dd1042d41805df"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/bando-freestyle/1.0.0.dsmap/validation.json"
+bytes = 682
+blake3 = "b3:7c255a76fa61bc124fec3ef499bd38dc1d8cc503e9c0fce903c836f79686372d"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/boucle-du-club/1.0.0.dsmap/ATTRIBUTIONS.json"
+bytes = 3
+blake3 = "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/boucle-du-club/1.0.0.dsmap/course.json"
+bytes = 1616
+blake3 = "b3:37037b7bfb69384595cb79786a6b9d28e96f649ce1b0d39e05bf0d40e8ae44eb"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/boucle-du-club/1.0.0.dsmap/decor.dscol"
+bytes = 490216
+blake3 = "b3:79740fe0699de895dbfbfc6850fc66b40667b99de6d85aa37a048131151f2711"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/boucle-du-club/1.0.0.dsmap/manifest.json"
+bytes = 851
+blake3 = "b3:b8281f90ab4c4a530981d67189adc14ccb632dbc90d48bdf596cf485cba7c7c6"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/boucle-du-club/1.0.0.dsmap/objects.json"
+bytes = 17033
+blake3 = "b3:4cced390a6d81c7caee5aee63956d639222904cc48557decc7e433d98b2c6287"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
+
+[[file]]
+path = "data/maps/boucle-du-club/1.0.0.dsmap/validation.json"
+bytes = 664
+blake3 = "b3:479b8144cbd93194fa63169d499812d51ed65d0e6c8a325050371bb67f9dc229"
+origin = "création etherFPV"
+license = "CC-BY-4.0"
