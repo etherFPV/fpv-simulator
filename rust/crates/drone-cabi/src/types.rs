@@ -23,7 +23,8 @@ pub const DS_PHASE_PAUSED: u32 = 2;
 pub const DS_PHASE_FROZEN: u32 = 3;
 pub const DS_PHASE_RESPAWNING: u32 = 4;
 
-/// `object` : phase ; `text` : cause, si un calcul impossible a remis le drone au départ.
+/// `object` : phase ; `text` : cause, si le simulateur a remis le drone au départ :
+/// calcul impossible, ou chute hors de la carte.
 pub const DS_EVENT_PHASE: u32 = 0;
 /// `object` : objet touché ; `data` : point, normale, vitesse, impulsion.
 pub const DS_EVENT_IMPACT: u32 = 1;
