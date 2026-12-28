@@ -77,7 +77,7 @@ Condition « jeu » : la caméra du jeu parcourt le bando, et le vol mesuré tou
 Le jeu propose min(N, 3). N = 0 : vols enregistrés, décision à reprendre avant S.
 
 ## Lot T : tracé
-- [x] `drone-map trace` écrit `<version>.trace.json` : points, vitesses, passages, empreintes de la carte et du drone. Il appelle `map_check::check` : compatible avec le plan « ligne partagée ».
+- [x] `drone-map trace` écrit `<version>.<extension>+<drone>.trace.json` : points, vitesses, passages, empreintes de la carte et du drone. Il appelle `map_check::check` : compatible avec le plan « ligne partagée ».
 - [ ] Fichiers pour `anneau-10` et `bando` ; vérifier que le catalogue les accepte. Essayés hors du dépôt le 28/12/2026 : 202 et 316 ko. À écrire et sceller après la fusion du chronomètre.
 - [x] Essai : autre carte ou autre drone, refus. Échoue si l'empreinte n'est pas comparée.
 

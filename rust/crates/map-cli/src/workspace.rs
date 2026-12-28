@@ -464,6 +464,13 @@ impl Workspace {
         dir: &Path,
         drone: &DroneParams,
     ) -> Result<PathBuf> {
+        // `components` ôte la barre finale, qui ferait suivre le lien.
+        let named: PathBuf = dir.components().collect();
+        if fs::symlink_metadata(&named).is_ok_and(|m| m.is_symlink()) {
+            let message =
+                "le paquet est un lien : donner son vrai dossier, le tracé s'écrit à côté";
+            return Err(Refusal::new("INVALID_OP", message));
+        }
         let package = Package::read(dir)?;
         let Some(version) = package.origin.version.clone() else {
             let message = "paquet non publié : le tracé se range à côté d'une version publiée";
@@ -482,6 +489,8 @@ impl Workspace {
             let message = "vol libre : aucun parcours, donc aucun tracé";
             return Err(Refusal::new("INVALID_OP", message));
         }
+        let drone = content_id::ContentId::new(&report.drone.id);
+        let drone = drone.map_err(|e| Refusal::new("INVALID_OP", e.to_string()))?;
         let trace = Trace {
             format: TRACE_FORMAT,
             rules: report.rules,
@@ -506,7 +515,7 @@ impl Workspace {
         let text = text.map_err(|e| Refusal::new("INTERNAL", e.to_string()))?;
         // Chemin réel : `.` n'a pas de dossier parent.
         let real = fs::canonicalize(dir).map_err(|e| PackageError::Io(dir.into(), e))?;
-        let path = real.with_file_name(format!("{version}.trace.json"));
+        let path = real.with_file_name(Trace::file_name(&version, &drone));
         put_once(&path, text.as_bytes())?;
         Ok(path)
     }

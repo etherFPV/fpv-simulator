@@ -73,6 +73,7 @@ Pour une ruine, deux options de plus :
 
   Une cloison appartient à la travée de l'ouest ou du sud et tombe avec elle : après un effondrement à l'ouest ou au sud, l'intérieur des travées voisines est à découvert ; à l'est ou au nord, leurs cloisons restent.
 - `walls` : `plaster` (enduit, par défaut) ou `brick`.
+- `ground_slab` : `true` pose une dalle de béton au rez-de-chaussée, `<couche>/sol`. Sans elle, on y voit l'herbe. Le bâtiment, et le départ ou les portiques placés dedans, reposent sur elle, 2 cm au-dessus du terrain.
 
 Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôle dit si un parcours est volable.
 
@@ -111,7 +112,7 @@ Pour qu'un modèle passe : sur les grandes faces planes, collision confondue ave
 drone-map trace ma-carte …/published/1.0.0.dsmap --drone 5inch-6s
 ```
 
-Écrit `1.0.0.trace.json` à côté du paquet, qui ne change pas : points, vitesses et passages d'un tour, pour les drones pilotés par l'ordinateur. Il ne vaut que pour cette carte et ce drone ; la lecture refuse tout autre. Le document doit redonner exactement la carte du paquet, et le parcours être accepté par le contrôle. Un vol libre n'a pas de tracé.
+Écrit `1.0.0.etherfpv.base+5inch-6s.trace.json` à côté du paquet, qui ne change pas ; chaque drone a son fichier : points, vitesses et passages d'un tour, pour les drones pilotés par l'ordinateur. Il ne vaut que pour cette carte et ce drone ; la lecture refuse tout autre. Le document doit redonner exactement la carte du paquet, et le parcours être accepté par le contrôle. Un vol libre n'a pas de tracé. Un lien vers un paquet est refusé : donner son vrai dossier.
 
 Pour une carte livrée dans une extension : `create` avec son document (`maps/tests/anneau-10.json`, `maps/base/bando.json`), puis `trace` avec son paquet. Le fichier est une nouvelle pièce de l'extension : elle est à sceller de nouveau.
 

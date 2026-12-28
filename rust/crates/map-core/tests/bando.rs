@@ -1172,3 +1172,65 @@ fn a_published_map_keeps_its_bytes() {
     let b = build(&Document::from_json(&text).unwrap(), Quality::Final).unwrap();
     assert!(b.scene.to_bytes() == published, "les octets ont changé");
 }
+
+/// Dalle de rez-de-chaussée : du béton sous toute l'emprise, et le bâtiment entier posé dessus.
+#[test]
+fn a_ground_slab_carries_the_whole_building() {
+    const HIGH: f64 = 0.02;
+    let hangar = |slab: bool| {
+        let collapses = json!([{ "corner": "south_west", "bays": [2, 2], "floor": 0 }]);
+        let mut d = map(
+            hills(),
+            &[hangar(
+                json!({ "collapses": collapses, "ground_slab": slab }),
+            )],
+        );
+        // Au milieu du bâtiment, tourné de 20 degrés.
+        d["course"]["start"]["xy_m"] = json!([47, 42]);
+        made(&d)
+    };
+    let (bare, paved) = (hangar(false), hangar(true));
+    let (before, mut after) = (triangles(&bare), triangles(&paved));
+    let slab = after.remove("hangar/sol").expect("une dalle");
+    assert!(before.keys().eq(after.keys()));
+    for (key, old) in &before {
+        let raised = if key.starts_with("hangar/") {
+            HIGH
+        } else {
+            0.0
+        };
+        for (a, b) in old.iter().flatten().zip(after[key].iter().flatten()) {
+            let gap = [b[0] - a[0], b[1] - a[1], b[2] - a[2] - raised];
+            assert!(gap.iter().all(|g| g.abs() < 1e-3), "{key} {gap:?}");
+        }
+    }
+    let grass = bare.course.start.position_m[2];
+    assert!((paved.course.start.position_m[2] - grass - HIGH).abs() < 1e-3);
+    let mut area = 0.0;
+    for t in &slab {
+        for p in t {
+            let (top, foot) = (grass + HIGH, grass - 0.5);
+            assert!((p[2] - top).abs() < 1e-3 || p[2] < foot, "{p:?}");
+        }
+        let [a, b, c] = t;
+        if t.iter().all(|p| p[2] > grass) {
+            area += ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0;
+        }
+    }
+    // Quatre travées sur trois, de 6 m, et l'épaisseur des poteaux du bord.
+    assert!((area - 24.4 * 18.4).abs() < 0.1, "{area}");
+    for i in &paved.scene.instances {
+        if paved.objects[&i.object_id] == "hangar/sol" {
+            let materials = &paved.scene.meshes[i.mesh as usize].triangle_materials;
+            assert!(materials.iter().all(|m| *m == 2));
+        }
+    }
+}
+
+/// Sans l'option, le document et la carte restent ceux d'avant.
+#[test]
+fn no_ground_slab_by_default() {
+    let text = document(&map(flat(), &[hangar(json!({}))])).unwrap();
+    let text = text.to_json().unwrap();
+    assert!(!text.contains("ground_slab"));
+}
