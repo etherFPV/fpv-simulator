@@ -11,6 +11,7 @@
 		{ "Name": "DroneSim", "Enabled": true },
 		{ "Name": "DroneUi", "Enabled": true },
 		{ "Name": "EnhancedInput", "Enabled": true },
+		{ "Name": "Cascade", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "TextureFormatOodle", "Enabled": true, "TargetAllowList": [ "Editor" ] }
 	]
 }
