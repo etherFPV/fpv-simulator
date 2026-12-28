@@ -46,8 +46,11 @@ public:
 	virtual bool HasBetaflight() const override;
 	virtual bool HasRivals() const override;
 	virtual FString GetSettingsFolder() const override;
+	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
 	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override;
+	virtual void SetOptions(const FDronePilotOptions& In) override { Options = In; }
+	const FDronePilotOptions& GetOptions() const { return Options; }
 	virtual void Leave() override;
 	virtual EDroneFlightStep Advance() override;
 	virtual const FString& GetFailure() const override { return Failure; }
@@ -212,6 +215,7 @@ private:
 	double MessageEnd = 0;
 	FString Failure;
 
+	FDronePilotOptions Options;
 	/** Une option de lancement qui vole directement passe devant les menus. */
 	bool bMenu = false;
 	bool bOurLevel = false;

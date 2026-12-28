@@ -23,6 +23,9 @@ public:
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	virtual FReply OnKeyUp(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual void OnMouseLeave(const FPointerEvent& Event) override;
 	virtual FReply OnAnalogValueChanged(const FGeometry& Geometry, const FAnalogInputEvent& Event) override;
 	virtual void OnFocusLost(const FFocusEvent& Event) override;
 	virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
@@ -31,6 +34,7 @@ public:
 
 private:
 	void Rebuild();
+	const FDroneUiTheme& Colors() const;
 	/** Clic sur un élément : bouton gauche seulement. */
 	FReply Press(const FPointerEvent& Event, bool bDouble, TFunctionRef<void()> Action);
 	void OnDeviceChange(EInputDeviceConnectionState State, FPlatformUserId User, FInputDeviceId Device);
@@ -50,7 +54,8 @@ private:
 	double MenuWidth() const;
 
 	TSharedPtr<FDroneUiModel> Model;
-	FDroneUiSettings Settings;
+	/** Options de lancement, puis ce qui vaut avec les réglages du pilote. */
+	FDroneUiSettings Given, Settings;
 	TSharedPtr<SDroneUiScene> Scene;
 	TSharedPtr<SWidget> Front;
 	TSharedPtr<STextBlock> VerdictDetail;

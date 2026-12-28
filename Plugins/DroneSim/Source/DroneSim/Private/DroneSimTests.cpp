@@ -16,6 +16,7 @@
 
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
+#include "Engine/Font.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/GameInstance.h"
 #include "Engine/SkyLight.h"
@@ -133,6 +134,110 @@ bool FDroneSimCameraTest::RunTest(const FString&)
 	}
 	Api->close_catalog(Catalog);
 	TestEqual(TEXT("drones"), Drones, 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimOsdChoiceTest, "DroneSim.OsdChoix",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Chaque élément se masque seul ; ce qui est imposé reste, même tout masqué. */
+bool FDroneSimOsdChoiceTest::RunTest(const FString&)
+{
+	using enum EDroneOsdItem;
+	const EDroneOsdItem All[] = { Imposed, Battery, Current, Speed, Clock, Laps, Gate };
+	auto Hidden = [&](TFunctionRef<void(FDroneOsdOptions&)> Change)
+	{
+		FDroneOsdOptions Options;
+		Change(Options);
+		TArray<EDroneOsdItem> Out;
+		for (const EDroneOsdItem Item : All)
+		{
+			if (!DroneSim::OsdShows(Item, Options))
+			{
+				Out.Add(Item);
+			}
+		}
+		return Out;
+	};
+	TestTrue(TEXT("par défaut, tout"), Hidden([](FDroneOsdOptions&) {}).IsEmpty());
+	TestTrue(TEXT("tout masqué : l'imposé reste"), Hidden([](FDroneOsdOptions& O) { O.bShown = false; }) == TArray<EDroneOsdItem>{ Battery, Current, Speed, Clock, Laps, Gate });
+	TestTrue(TEXT("courant seul"), Hidden([](FDroneOsdOptions& O) { O.bCurrent = false; }) == TArray<EDroneOsdItem>{ Current });
+	TestTrue(TEXT("vitesse seule"), Hidden([](FDroneOsdOptions& O) { O.Speed = 0; }) == TArray<EDroneOsdItem>{ Speed });
+	TestTrue(TEXT("tours seuls"), Hidden([](FDroneOsdOptions& O) { O.bLaps = false; }) == TArray<EDroneOsdItem>{ Laps });
+	TestTrue(TEXT("portique seul"), Hidden([](FDroneOsdOptions& O) { O.bGate = false; }) == TArray<EDroneOsdItem>{ Gate });
+	TSet<FColor> Seen;
+	for (const FColor& Color : { FColor::Green, FColor::Orange, FColor::Red, FColor::Yellow, FColor::White, FColor::Cyan })
+	{
+		TestEqual(TEXT("couleurs normales gardées"), DroneSim::OsdColor(Color, false), Color);
+		Seen.Add(DroneSim::OsdColor(Color, true));
+	}
+	TestEqual(TEXT("couleurs distinctes, toutes différentes"), Seen.Num(), 6);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimOsdAlertTest, "DroneSim.OsdAlerte",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Plusieurs alertes ensemble : la plus grave seule. */
+bool FDroneSimOsdAlertTest::RunTest(const FString&)
+{
+	auto Is = [&](const TCHAR* What, bool bFrozen, uint32 Battery, uint32 Place, EDroneAlert Wanted)
+	{
+		TestEqual(What, (int32)DroneSim::WorstAlert(bFrozen, Battery, Place), (int32)Wanted);
+	};
+	Is(TEXT("rien"), false, 0, DS_PLACE_INSIDE, EDroneAlert::None);
+	Is(TEXT("les trois"), true, 3, DS_PLACE_OUTSIDE, EDroneAlert::Frozen);
+	Is(TEXT("hors de la carte avant la batterie vide"), false, 3, DS_PLACE_OUTSIDE, EDroneAlert::Outside);
+	Is(TEXT("hors de la carte avant de se poser"), false, 2, DS_PLACE_OUTSIDE, EDroneAlert::Outside);
+	Is(TEXT("batterie faible avant le bord"), false, 1, DS_PLACE_NEAR_EDGE, EDroneAlert::Low);
+	Is(TEXT("bord seul"), false, 0, DS_PLACE_NEAR_EDGE, EDroneAlert::Edge);
+	Is(TEXT("valeur inconnue : la plus grave"), false, 9, DS_PLACE_INSIDE, EDroneAlert::Empty);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimOsdSizeTest, "DroneSim.OsdTaille",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** À 150 %, les lignes les plus longues d'un vol restent dans l'écran et ne se touchent pas. */
+bool FDroneSimOsdSizeTest::RunTest(const FString&)
+{
+	struct FLine
+	{
+		const TCHAR* Text;
+		float X, Y, Size = 1;
+	};
+	// Ce que DrawHUD et DrawRace peuvent montrer ensemble, à ses places.
+	const FLine Lines[] = {
+		{ TEXT("12:34.567"), 0.05f, 0.05f, 1.5f }, { TEXT("+12.345"), 0.05f, 0.13f }, { TEXT("Dernier  12:34.567"), 0.05f, 0.19f, 0.8f },
+		{ TEXT("Meilleur  12:34.567"), 0.05f, 0.235f, 0.8f }, { TEXT("3 tours  12:34.567"), 0.05f, 0.28f, 0.8f }, { TEXT("Record  12:34.567"), 0.05f, 0.325f, 0.8f },
+		{ TEXT("Tour 12   12:34.567"), 0.5f, 0.19f, 1.5f }, { TEXT("Meilleur tour"), 0.5f, 0.27f, 0.8f }, { TEXT("Le plus de temps perdu : passage 12"), 0.5f, 0.315f, 0.7f },
+		{ TEXT("12:34"), 0.95f, 0.05f }, { TEXT("Tours non enregistrés"), 0.95f, 0.13f, 0.7f },
+		{ TEXT("BETAFLIGHT NE RÉPOND PLUS"), 0.5f, 0.42f }, { TEXT("Baisse l'interrupteur d'armement : retour au départ"), 0.5f, 0.48f },
+		{ TEXT("PAS PRÊT"), 0.5f, 0.75f }, { TEXT("gaz non bas, drone trop incliné"), 0.5f, 0.81f },
+		{ TEXT("16.8 V   120 A   1300 mAh"), 0.05f, 0.90f }, { TEXT("DÉSARMÉ   ANGLE   ASSISTÉ"), 0.5f, 0.90f }, { TEXT("188 km/h   123.4 m"), 0.95f, 0.90f },
+		{ TEXT("Non classé : dégâts, météo"), 0.5f, 0.955f, 0.7f },
+	};
+	const UFont* Font = GEngine->GetMediumFont();
+	for (const FVector2D& Clip : { FVector2D(1280, 720), FVector2D(1920, 1080), FVector2D(2560, 1440) })
+	{
+		TArray<FBox2D> Seen;
+		for (const FLine& Line : Lines)
+		{
+			// Comme ADroneOsd::Write.
+			const double Usual = Line.Size * FMath::Max(1.5, Clip.Y / 480), Width = Usual * Font->GetStringSize(Line.Text);
+			const double Growth = DroneSim::OsdGrowth(1.5f, Line.X, Line.Y, Width / Clip.X), Scale = Growth * Usual;
+			TestTrue(FString(TEXT("jamais plus petit que d'habitude : ")) + Line.Text, Growth >= 1);
+			const FVector2D At(Line.X * (Clip.X - Growth * Width), Line.Y * Clip.Y);
+			const FBox2D Box(At - FVector2D(4 * Scale, Scale), At + FVector2D(Growth * Width + 4 * Scale, Font->GetMaxCharHeight() * Scale + Scale));
+			TestTrue(FString::Printf(TEXT("dans l'écran, %.0f : %s"), Clip.Y, Line.Text), Box.Min.X >= 0 && Box.Min.Y >= 0 && Box.Max.X <= Clip.X && Box.Max.Y <= Clip.Y);
+			for (int32 i = 0; i < Seen.Num(); ++i)
+			{
+				TestFalse(FString::Printf(TEXT("%.0f : « %s » touche « %s »"), Clip.Y, Line.Text, Lines[i].Text), Box.Intersect(Seen[i]));
+			}
+			Seen.Add(Box);
+		}
+	}
+	TestEqual(TEXT("ligne courte : taille demandée"), DroneSim::OsdGrowth(1.5f, 0.5f, 0.42f, 0.2f), 1.5f);
 	return true;
 }
 
@@ -356,6 +461,20 @@ bool FDroneSimSoundTest::RunTest(const FString&)
 	Storm.SetAir(100);
 	Render(Storm, 1);
 	TestTrue(FString::Printf(TEXT("moteurs et vent : %.2f"), Storm.GetPeak()), Storm.GetPeak() < 1);
+	// Chaque volume ne règle que son bruit.
+	auto Peak = [&](double Speed, double AirSpeed, float Motors, float Wind)
+	{
+		FRotorSound One(Rate);
+		One.SetVolumes(Motors, Wind);
+		One.SetSpeeds({ Speed, Speed, Speed, Speed });
+		One.SetAir(AirSpeed);
+		Render(One, 1);
+		return One.GetPeak();
+	};
+	TestEqual(TEXT("moteurs à moitié"), Peak(1063, 0, 0.5f, 1), 0.5f * Peak(1063, 0, 1, 1), 0.001f);
+	TestEqual(TEXT("vent à moitié"), Peak(0, 18, 1, 0.5f), 0.5f * Peak(0, 18, 1, 1), 0.001f);
+	TestEqual(TEXT("moteurs coupés, vent intact"), Peak(1063, 18, 0, 1), Peak(0, 18, 1, 1), 0.001f);
+	TestEqual(TEXT("vent coupé"), Peak(0, 18, 1, 0), 0.0f);
 	return true;
 }
 

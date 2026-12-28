@@ -1,6 +1,8 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneUiSimBackend.h"
 
+#include "DroneSimControls.h"
+#include "DroneSimTuner.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiStyle.h"
 #include "Engine/Engine.h"
@@ -126,7 +128,8 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 
 void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
 {
-	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight).Active : TOptional<FColor>(), Look, Prefs.bManga });
+	Sim.SetOptions(ForFlight(Prefs));
+	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>(), Look, Prefs.bManga });
 }
 
 void FDroneUiSimBackend::EndFlight()

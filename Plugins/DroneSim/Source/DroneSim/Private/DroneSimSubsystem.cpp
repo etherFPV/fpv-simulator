@@ -48,6 +48,13 @@ FString FlightFolder(const TCHAR* Name)
 	return DRONE_TEST_VALUE("DroneDossier=", Own) && !Own.IsEmpty() ? Own / Name : FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DroneSim") / Name);
 }
 
+/** Chaque drone garde ses propres réglages Betaflight. */
+FString BetaflightFolder(const FString& Drone)
+{
+	const FString Name = Drone.StartsWith(BasePrefix) ? Drone.Mid(FCString::Strlen(BasePrefix)) : Drone;
+	return FlightFolder(TEXT("betaflight")) + (FString(BasePrefix) + Name == DroneSim::DefaultDrone ? FString() : TEXT("-") + Name);
+}
+
 /** Voies calculées ici : jamais classées, sauf un vol d'essai qui le demande. Le jeu livré ne connaît pas cette option. */
 uint32 CallerSource()
 {
@@ -283,6 +290,18 @@ bool UDroneSimSubsystem::HasBetaflight() const
 FString UDroneSimSubsystem::GetSettingsFolder() const
 {
 	return CalibrationFolder();
+}
+
+TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, FString& OutError)
+{
+	if (Session || !Catalog)
+	{
+		OutError = Session ? FString(TEXT("Un vol est en cours")) : CatalogError;
+		return nullptr;
+	}
+	// Un vol qui se ferme tient encore les ports de Betaflight.
+	WaitClosed();
+	return FDroneSimTuner::Open(Catalog, Drone, BetaflightProgram(), BetaflightFolder(Drone), OutError);
 }
 
 const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& Choice)
@@ -755,12 +774,12 @@ double UDroneSimSubsystem::GetAirSpeed() const
 void UDroneSimSubsystem::Launch()
 {
 	const DsApi* Api = DroneSim::Api();
-	// Chaque drone garde ses propres réglages Betaflight.
-	const FString Workdir = FlightFolder(TEXT("betaflight")) + (FString(BasePrefix) + Model == DroneSim::DefaultDrone ? FString() : TEXT("-") + Model);
+	const FString Workdir = BetaflightFolder(Model);
 	// Vol libre sans menu : dégâts réalistes.
 	const uint32 Damage = IsMenu() ? (uint32)Wanted.Choice.Damage : CallerSource() == DS_INPUT_TEST_RADIO ? DS_DAMAGE_OFF : DS_DAMAGE_REALISTIC;
 	const uint32 First = FliesAlone() ? CallerSource() : DS_INPUT_RADIO;
-	const bool bStarted = Require(Api->set_input_source(Session, 0, First))
+	const bool bStarted = Require(Api->choose_device(Session, TCHAR_TO_UTF8(*Options.Device)))
+		&& Require(Api->set_input_source(Session, 0, First))
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
 		&& LoadMode()
