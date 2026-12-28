@@ -591,7 +591,7 @@ fn trusted(fc: FcReport, old: u64, age: u32, turning: bool) -> FcReport {
 /// Betaflight muet : relancé seulement avant le départ, jamais une fois le vol commencé.
 #[derive(Default)]
 struct Silence {
-    /// Un moteur a déjà été commandé.
+    /// Un moteur a déjà été commandé depuis la dernière relance demandée.
     flown: bool,
     steps: u32,
     /// Réponses depuis le lancement, comptées jusqu'à [`FIRST_ANSWERS`].
@@ -600,6 +600,15 @@ struct Silence {
 }
 
 impl Silence {
+    /// Betaflight vient d'être relancé, drone reposé. `asked` : par le joueur ou une sauvegarde ;
+    /// c'est alors un nouveau départ.
+    fn relaunched(&mut self, asked: bool) {
+        if asked {
+            *self = Self::default();
+        }
+        self.answers = 0;
+    }
+
     /// Ordre reçu, une fois que Betaflight a assez répondu pour être cru.
     fn believed(&mut self, motors: Option<[f32; 4]>) -> Option<[f32; 4]> {
         self.answers = (self.answers + u32::from(motors.is_some())).min(FIRST_ANSWERS);
@@ -749,10 +758,17 @@ impl Worker {
                     }
                 }
             }
-            // Un réglage à corriger rend aussi muet, et le joueur en est déjà averti.
-            let wait =
-                self.sim.phase() == Phase::Paused || self.shared.flight_forbidden.load(Relaxed);
-            let verdict = silence.step(motors, wait);
+            let asked = relaunch;
+            // Un réglage à corriger rend aussi muet, et le joueur en est déjà averti. Seulement si ce
+            // Betaflight a répondu : l'interdiction peut dater d'avant sa relance.
+            let explained =
+                self.shared.flight_forbidden.load(Relaxed) && fc.read().seq > self.old_report;
+            let wait = self.sim.phase() == Phase::Paused || explained;
+            let verdict = if asked {
+                Ok(None)
+            } else {
+                silence.step(motors, wait)
+            };
             if !matches!(verdict, Ok(None)) {
                 let _ = sitl.note_silence();
             }
@@ -771,7 +787,9 @@ impl Worker {
                 }
                 link.on_restart();
                 watcher.relaunched();
-                silence.answers = 0;
+                // Déjà « au départ », la phase ne change pas : personne d'autre ne la réveillerait.
+                watcher.suspend(false);
+                silence.relaunched(asked);
                 self.old_report = fc.read().seq;
                 self.obey(SimCommand::Restarted);
                 self.shared.priorities[1].store(level(sitl.priority()), Relaxed);
@@ -1043,6 +1061,22 @@ mod tests {
         assert_eq!(s.believed(still), still);
         assert_eq!(s.believed(None), None);
         assert_eq!(s.believed(still), still);
+    }
+
+    /// Une relance demandée repose le drone : tout recommence. Celle de la surveillance se compte.
+    #[test]
+    fn an_asked_relaunch_is_a_new_start() {
+        let mut s = Silence::default();
+        assert_eq!(silent_steps(&mut s, false), (SILENT_STEPS, Ok(Some(1))));
+        s.relaunched(false);
+        assert_eq!(silent_steps(&mut s, false), (SILENT_STEPS, Ok(Some(2))));
+        s.step(Some([0.1; 4]), false).unwrap();
+        s.relaunched(true);
+        for _ in 1..SILENT_STEPS {
+            assert_eq!(s.step(None, false), Ok(None));
+        }
+        s.relaunched(true);
+        assert_eq!(silent_steps(&mut s, false), (SILENT_STEPS, Ok(Some(1))));
     }
 
     #[test]
