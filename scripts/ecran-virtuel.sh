@@ -2,17 +2,31 @@
 # Lance une commande avec son propre écran virtuel, calculé par la carte graphique.
 # Unreal ne démarre pas sans écran branché, et une fenêtre d'essai gênerait qui utilise la machine.
 # --debug : `weston-screenshooter` peut en prendre une image (scripts/essai-paquet.sh).
+# ECRAN_FENETRES=1 : fenêtres à leur taille, au lieu d'une seule en plein écran.
+# Si weston s'arrête avant la fin, l'essai échoue, et son journal reste dans travail/weston-arrete-*.txt.
 # Usage : scripts/ecran-virtuel.sh COMMANDE [arguments]
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "$RACINE/.nix" "$RACINE/travail"
 [ -e "$RACINE/.nix/weston" ] || nix build "nixpkgs#weston.out" --out-link "$RACINE/.nix/weston"
 NOM="drone-simul-$$"
+COQUE=kiosk
+[ -z "${ECRAN_FENETRES:-}" ] || COQUE=desktop
 JOURNAL="$RACINE/travail/ecran-virtuel.txt"
-"$RACINE/.nix/weston/bin/weston" --backend=headless --renderer=gl --shell=kiosk --width=1920 --height=1080 \
+"$RACINE/.nix/weston/bin/weston" --backend=headless --renderer=gl --shell="$COQUE" --width=1920 --height=1080 \
   --refresh-rate=60000 --socket="$NOM" --idle-time=0 --no-config --debug >"$JOURNAL" 2>&1 &
 ECRAN=$!
-trap 'kill "$ECRAN" 2>/dev/null || true' EXIT
+finir() {
+  local code=$? garde
+  if ! kill "$ECRAN" 2>/dev/null; then
+    garde="$RACINE/travail/weston-arrete-$(date +%Y%m%d-%H%M%S)-$$.txt"
+    { cat "$JOURNAL"; coredumpctl info "$ECRAN" 2>&1 || true; } >"$garde"
+    echo "ÉCHEC : l'écran virtuel s'est arrêté pendant l'essai, voir $garde" >&2
+    [ "$code" != 0 ] || code=1
+  fi
+  exit "$code"
+}
+trap finir EXIT
 for _ in $(seq 100); do
   [ -S "$XDG_RUNTIME_DIR/$NOM" ] && break
   kill -0 "$ECRAN" 2>/dev/null || break

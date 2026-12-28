@@ -156,6 +156,39 @@ fn arming_blocks_are_shown_then_arming_works() {
     assert_eq!(arm.unwrap().channel, 4);
 }
 
+/// Axe des gaz inversé : pleins gaz manche en bas. Betaflight refuse d'armer, et corriger les gaz
+/// interrupteur levé n'arme pas non plus.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn reversed_throttle_never_arms() {
+    let mut rig = Rig::start(&paths("gaz-inverses"), 0.0);
+    rig.channels[2] = HIGH;
+    rig.run(6.0, [0.0; 3]);
+    let mut game = msp(GAME_PORT);
+    rig.channels[4] = HIGH;
+    rig.run(0.5, [0.0; 3]);
+    let s = game.status().unwrap();
+    assert!(
+        !s.armed() && s.blocks.contains(ArmingBlocks::THROTTLE),
+        "{s:?}"
+    );
+    assert!(rig.motors.iter().all(|m| *m < 0.01), "{:?}", rig.motors);
+
+    rig.channels[2] = LOW;
+    rig.run(0.5, [0.0; 3]);
+    let s = game.status().unwrap();
+    assert!(
+        !s.armed() && s.blocks.contains(ArmingBlocks::ARM_SWITCH),
+        "{s:?}"
+    );
+    // Témoin : gaz en bas et interrupteur rebaissé, rien d'autre n'empêchait d'armer.
+    rig.channels[4] = LOW;
+    rig.run(0.3, [0.0; 3]);
+    rig.channels[4] = HIGH;
+    rig.run(0.3, [0.0; 3]);
+    assert!(game.status().unwrap().armed());
+}
+
 /// Premier lancement, sauvegarde, relance après code 0, réglage manquant, réparation.
 #[test]
 #[ignore = "vrai Betaflight"]
@@ -194,7 +227,7 @@ fn settings_life() {
     let e = SitlProcess::launch(&paths, &never).err().unwrap();
     assert!(matches!(e, LinkError::MspPortClosed), "{e}");
 
-    SitlProcess::repair(&paths, &REQUIRED, &never).unwrap();
+    TuningState::repair(&paths, &REQUIRED, &never).unwrap();
     let process = SitlProcess::launch(&paths, &never).unwrap();
     let mut game = msp(GAME_PORT);
     assert_eq!(REQUIRED.problems(&mut game).unwrap(), []);

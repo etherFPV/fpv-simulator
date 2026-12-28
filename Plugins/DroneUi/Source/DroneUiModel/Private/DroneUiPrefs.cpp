@@ -5,6 +5,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
+/** Dernière ligne du fichier : un `.part` qui ne finit pas ainsi a été coupé. */
+static const TCHAR* const End = TEXT("# fin\n");
+
 /** Le seul TOML que ce fichier contient : `clé = "texte"`, sans échappement. */
 static bool Unquote(const FString& Raw, FString& Out)
 {
@@ -102,6 +105,10 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		{
 			Choice.Weather = Value;
 		}
+		else if (!ReadMore(Key, Value))
+		{
+			return false;
+		}
 	}
 	return true;
 }
@@ -140,19 +147,33 @@ FString FDroneUiPrefs::Write() const
 	{
 		Add(TEXT("damage"), Choice.Damage == EDroneUiDamage::Off ? TEXT("off") : Choice.Damage == EDroneUiDamage::Simplified ? TEXT("simplified") : TEXT("realistic"));
 	}
-	return Out;
+	for (const auto& [Key, Value] : WriteMore())
+	{
+		Add(*Key, Value);
+	}
+	for (const auto& [Key, Value] : Unknown)
+	{
+		Add(*Key, Value);
+	}
+	return Out + End;
 }
 
 FDroneUiPrefs::EFile FDroneUiPrefs::Load(const FString& File)
 {
 	*this = {};
 	IFileManager& Files = IFileManager::Get();
+	FString Text;
 	if (!Files.FileExists(*File))
 	{
+		const FString Part = File + TEXT(".part");
+		if (!Files.FileExists(*Part) || Files.FileSize(*Part) > 65536 || !FFileHelper::LoadFileToString(Text, *Part) || !Text.EndsWith(End) || !Read(Text))
+		{
+			*this = {};
+		}
 		return EFile::Good;
 	}
-	FString Text;
-	if (Files.FileSize(*File) <= 65536 && FFileHelper::LoadFileToString(Text, *File) && Read(Text))
+	// Vide : une panne l'a coupé, le jeu écrit toujours quelque chose.
+	if (Files.FileSize(*File) <= 65536 && FFileHelper::LoadFileToString(Text, *File) && !Text.TrimStartAndEnd().IsEmpty() && Read(Text))
 	{
 		return EFile::Good;
 	}
@@ -166,11 +187,4 @@ FDroneUiPrefs::EFile FDroneUiPrefs::Load(const FString& File)
 		}
 	}
 	return EFile::Locked;
-}
-
-bool FDroneUiPrefs::Save(const FString& File) const
-{
-	const FString Part = File + TEXT(".part");
-	return IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true) && FFileHelper::SaveStringToFile(Write(), *Part, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-		&& IFileManager::Get().Move(*File, *Part);
 }

@@ -39,7 +39,7 @@ pub struct SettingProblem {
     pub name: &'static str,
     pub expected: String,
     pub found: String,
-    /// `SitlProcess::repair` sait le corriger.
+    /// `TuningState::repair` sait le corriger.
     pub repairable: bool,
 }
 
