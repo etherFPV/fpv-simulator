@@ -15,7 +15,8 @@ use drone_radio::{ArmBlock, Owner, OwnerRefusal, RadioStatus, ResumeBlock};
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
     Lesson, LessonEvent, LessonStep, Level, Note, Part, Phase, Place, Play, Pose, ProfileSetup,
-    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, body, check_air,
+    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, body,
+    check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
