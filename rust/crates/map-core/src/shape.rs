@@ -176,6 +176,16 @@ pub fn tube([outer, inner]: [f64; 2], [low, high]: [f64; 2], material: u32) -> M
     }
 }
 
+/// Tronc d'axe z : son rayon en haut est `top` fois celui du bas.
+pub fn tapered(radius: f64, top: f64, [low, high]: [f64; 2], material: u32) -> Mesh {
+    let mut mesh = tube([radius, 0.0], [low, high], material);
+    for v in mesh.vertices.iter_mut().filter(|v| v[2] == high as f32) {
+        v[0] = (f64::from(v[0]) * top) as f32;
+        v[1] = (f64::from(v[1]) * top) as f32;
+    }
+    mesh
+}
+
 /// Le même objet, dont l'axe z devient l'axe x.
 pub fn lying(mut mesh: Mesh) -> Mesh {
     mesh.vertices.iter_mut().for_each(|v| v.rotate_right(1));

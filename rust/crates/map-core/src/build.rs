@@ -4,7 +4,8 @@ use crate::objects::{Objects, object_id, register};
 use crate::overrides::{self, Conflict, layer_of};
 use crate::terrain::Ground;
 use crate::{
-    Code, Document, ENGINE, Element, Kind, MapError, PassDirection, bando, cable, interior, shape,
+    Code, Document, ENGINE, Element, Kind, MapError, PassDirection, bando, cable, forest, interior,
+    shape,
 };
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Side, Start};
 use dscol::{DscolError, MAX_OBJECTS, Material, Mesh, Scene};
@@ -64,9 +65,7 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
     let orphans = orphans.filter(|o| !document.layers.iter().any(|l| layer_of(&o.target) == l.id));
     conflicts.extend(orphans.map(|o| overrides::conflict(o, "sa couche n'existe plus")));
 
-    let guides = document.course.elements.iter();
-    let guides = guides.filter(|e| e.kind == Kind::Waypoint);
-    let waypoints = guides.map(|e| (e.id.clone(), center(e, &ground))).collect();
+    let waypoints = waypoints(document, &ground);
     let mut gates = vec![];
     for e in &document.course.elements {
         let Some(gate) = gate(e, &ground) else {
@@ -187,6 +186,12 @@ fn placed(
             }
         }
         LayerContent::Cable(p) => cable::placed(&layer.id, p, ground, path)?,
+        LayerContent::Forest(p) => {
+            let elements = document.course.elements.iter();
+            let gates: Vec<_> = elements.filter_map(|e| gate(e, ground)).collect();
+            let course = (&gates[..], &waypoints(document, ground)[..]);
+            forest::placed(document, &layer.id, p, ground, course, path)?
+        }
     })
 }
 
@@ -334,6 +339,12 @@ impl Quality {
 fn center(e: &Element, ground: &Ground) -> [f64; 3] {
     let [x, y] = e.xy_m.map(mm);
     [x, y, mm(ground.height(x, y) + e.center_height_m)]
+}
+
+fn waypoints(document: &Document, ground: &Ground) -> Vec<(String, [f64; 3])> {
+    let guides = document.course.elements.iter();
+    let guides = guides.filter(|e| e.kind == Kind::Waypoint);
+    guides.map(|e| (e.id.clone(), center(e, ground))).collect()
 }
 
 /// Rien pour un point de contournement.

@@ -563,3 +563,93 @@ fn a_module_needs_its_proxy_and_its_rights() {
     assert_eq!(w.run(&["module", "list"]).unwrap(), "");
     assert!(!w.0.join("modules").exists());
 }
+
+/// Le tracé vaut pour une carte et un drone, et ne touche pas au paquet.
+#[test]
+fn a_trace_is_written_beside_the_package_for_one_map_and_one_drone() {
+    let w = Work::new("trace");
+    w.run(&["create", "a", RING]).unwrap();
+    let (build, cached) = w.generate(&[]);
+    let dir = w
+        .run(&["publish", "a", "1.0.0", "--build", &build])
+        .unwrap();
+    let before = files(Path::new(&dir));
+    let trace = |dir: &str| w.run(&["trace", "a", dir, "--drone", DRONE]);
+    let path = trace(&dir).unwrap();
+    assert!(path.ends_with("/a/published/1.0.0.trace.json"), "{path}");
+    assert_eq!(files(Path::new(&dir)), before);
+
+    let package = map_format::Package::read(Path::new(&dir)).unwrap();
+    let hash = map_format::tagged(&package.map_hash);
+    let sheet = fs::read_to_string(DRONE).unwrap();
+    let drone = drone_params::DroneParams::from_toml(&sheet).unwrap();
+    let drone = drone.identity.params_blake3;
+    let read = |hash: &str, drone: &str| map_format::Trace::read(Path::new(&path), hash, drone);
+    let t = read(&hash, &drone).unwrap();
+    assert_eq!(t.passes.iter().filter(|p| p.counted).count(), 10);
+    assert!(t.points.iter().all(|p| p.speed_mps > 1.0));
+    // Chaque passage est au centre de son portique.
+    for pass in &t.passes {
+        let gate = package.course.gate(&pass.element).unwrap();
+        let at = t.points[pass.point].position_m;
+        assert!((0..3).all(|k| (at[k] - gate.center_m[k]).abs() < 1e-3));
+    }
+    assert!(read("b3:0", &drone).is_err() && read(&hash, "0").is_err());
+
+    // Deux fois la même chose ; jamais autre chose à la même place.
+    assert_eq!(trace(&dir).unwrap(), path);
+    fs::write(&path, "autre").unwrap();
+    assert!(trace(&dir).unwrap_err().starts_with("VERSION_EXISTS : "));
+    fs::remove_file(&path).unwrap();
+    assert!(
+        trace(cached.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("INVALID_OP : ")
+    );
+
+    // Le document a changé : ce n'est plus la carte du paquet.
+    let moved = w.edited(|d| d["course"]["elements"][0]["center_height_m"] = 2.1.into());
+    w.run(&["put", "a", &moved, "--base", "1"]).unwrap();
+    assert!(trace(&dir).unwrap_err().starts_with("STALE_BUILD : "));
+    let args = ["trace", "a", &dir, "--drone", DRONE, "--rev", "1"];
+    assert_eq!(w.run(&args).unwrap(), path);
+    // Rien d'autre à côté, pas même un reste d'écriture.
+    let beside = fs::read_dir(Path::new(&path).parent().unwrap()).unwrap();
+    assert_eq!(beside.count(), 2);
+}
+
+/// Un parcours refusé par le contrôle ou un vol libre n'a pas de tracé à suivre.
+#[test]
+fn a_refused_course_or_free_flight_has_no_trace() {
+    type Change = fn(&mut Value);
+    let cases: [(&str, Change, &str); 2] = [
+        // Portique plus étroit que le drone.
+        (
+            "trace-refus",
+            |d| d["course"]["elements"][0]["width_m"] = 0.3.into(),
+            "VALIDATION_FAILED : ",
+        ),
+        (
+            "trace-libre",
+            |d| {
+                d["course"]["laps"] = 0.into();
+                d["course"]["passes"] = Value::Array(vec![]);
+            },
+            "INVALID_OP : vol libre",
+        ),
+    ];
+    for (name, change, code) in cases {
+        let w = Work::new(name);
+        w.run(&["create", "a", RING]).unwrap();
+        let edited = w.edited(change);
+        w.run(&["put", "a", &edited, "--base", "1"]).unwrap();
+        let (build, _) = w.generate(&[]);
+        let dir = w
+            .run(&["publish", "a", "1.0.0", "--build", &build])
+            .unwrap();
+        let e = w.run(&["trace", "a", &dir, "--drone", DRONE]).unwrap_err();
+        assert!(e.starts_with(code), "{name} : {e}");
+        let beside = fs::read_dir(Path::new(&dir).parent().unwrap()).unwrap();
+        assert_eq!(beside.count(), 1, "{name}");
+    }
+}
