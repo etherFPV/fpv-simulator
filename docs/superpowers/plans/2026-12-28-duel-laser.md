@@ -97,7 +97,7 @@ Seuils écrits avant l'essai [supposé]. Manqués après deux reprises : arrête
 
 **Mesuré le 28/12** (`scripts/viser.sh`, niveau moyen, même arbitre que la partie) : 20 touches sur 20 pour chaque cible, la première en moins de 0,5 s. Critère tenu : le lot continue. Ces vols s'arrêtaient à la première touche ; quatre autres par cible, laissés jusqu'au bout, donnent 5 touches en 7,6 s, demi-tours compris.
 
-**Le risque est maintenant l'inverse** : en espace ouvert, même le niveau débutant (un vol par cible) gagne 5 à 0 en moins de 10 s. Retard et erreur du tableau ne suffisent pas à faire un adversaire jouable. À régler avec les décisions du pilote et l'arène, sur les seuils du lot S (2 à 8 touches par duel), jamais d'après le score.
+**Le risque est maintenant l'inverse** : en espace ouvert, même le niveau débutant (un vol par cible) gagne 5 à 0 en moins de 10 s. Retard et erreur du tableau ne suffisent pas à faire un adversaire jouable. À régler avec les décisions du pilote et l'arène, sur les seuils du lot S (2 à 9 touches par duel), jamais d'après le score.
 
 - [x] **Commande** (`hands.rs`, `aim.rs`) : séparer dans `Track` le choix de la force voulue et la mise en attitude ; ajouter le nez voulu. Les vols de course gardent leurs manches au bit près.
 **Trouvé en l'écrivant** : le pilote peut viser sans avancer, s'il se place sous la cible, de l'angle de sa caméra (1,76 m plus bas à 10 m, pour 10°). Un peu plus haut, il avance ; plus bas, il recule. La hauteur règle donc la distance pendant qu'il vise. Limite : il lui faut cette hauteur libre sous la cible, sinon il doit alterner comme prévu.
@@ -169,7 +169,7 @@ Une correction avant ces séries, trouvée par calcul : l'anticipation comptait 
 
 | Essai | Seuil |
 |---|---|
-| Moyen contre moyen, 20 duels | 2 à 8 touches par duel ; aucun camp au-dessus de 65 % des touches |
+| Moyen contre moyen, 20 duels | 2 à 9 touches par duel (2 à 8 jusqu'au 28/12, décision 81) ; aucun camp au-dessus de 65 % des touches |
 | Bon contre débutant, 20 duels | 15 victoires au moins |
 | Places échangées | mêmes seuils |
 | Touche vue par l'arbitre, puis subie par l'autre programme | 20 ms au plus |
@@ -233,7 +233,7 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 |---|---|
 | Duels finis | 20 sur 20, aucun à 0 s jouée, aucun silence de Betaflight |
 | Victoires, touches | 9 à 11, 67 à 74 (52 % au plus) |
-| Hors de 2 à 8 touches | **4, à 9 touches chacun : critère manqué**, seuil inchangé |
+| Hors de 2 à 8 touches | **4, à 9 touches chacun : manqué** avec le critère d'alors ; 0 avec 2 à 9 |
 | Durée de partie | 21 à 84 s, 32 s une fois sur deux |
 | Avant que l'un des deux ait l'autre dans son image | 7 s une fois sur deux ; 24 et 53 s dans les deux plus lents |
 | Chocs de plus de 2 m/s, réapparitions | aucun ; un seul contact avec le décor |
@@ -247,7 +247,8 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 - Le duel s'arrête à 5 touches. Un duel fini à 5 contre 4 en compte donc 9 : la règle le permet, le critère le refuse. Les quatre duels hors critère sont tous à 5 contre 4.
 - [Calculé] Entre deux pilotes de même force, un duel qui va à 5 touches finit à 5 contre 4 dans 27 % des cas (70 sur 256), soit 5 ou 6 sur vingt ; vu : 4. Le critère ne peut presque jamais être tenu par vingt duels équilibrés joués jusqu'à 5 touches.
 - Il ne tiendrait que si les trois minutes arrêtaient souvent le duel avant : c'est sans doute ce qu'attendait la conception, avec des touches plus rares.
-- À décider, rien n'est changé : permettre 9 touches, et juger la lenteur à part, par la durée ou le temps entre deux touches.
+- **Décidé par l'utilisateur, 28/12 (décision 81)** : le critère devient 2 à 9 touches. Les séries d'avant gardent leur résultat : ces quatre duels étaient hors du critère d'alors.
+- La série ci-dessus ne compte plus : elle date d'avant l'arbitre à chaque pas et d'avant le béton et le filet de l'arène. À refaire.
 
 **Délai d'une touche** : 24 ms vus à la relecture, machine au repos, pour 20 permis. Seuil inchangé ; à mesurer de nouveau, avec le délai médian.
 
