@@ -140,7 +140,9 @@ Essais avec Betaflight (`#[ignore]`) : un tour à 3 drones sans Unreal ; un adve
 - [x] `drone-pilot` livré à côté de la bibliothèque : `composants.sh essai` fait voler une course avec les fichiers livrés.
 - [ ] Acceptation : joueur automatique et N adversaires, 10 min, règle du lot M tenue, images relues.
 
-Limites de cette version : les adversaires volent sans la météo du joueur (dit à l'écran) ; aucun vol enregistré de secours, donc un adversaire en panne abandonne, et c'est annoncé ; un adversaire arrivé n'est plus montré ; aucun son.
+- [x] Même météo pour tous : même fiche, même graine, même abri, et le vent repart de zéro pour chacun au début du décompte. Le joueur doit donc être désarmé à ce moment, et l'écran le lui dit. Milieu d'un autre monde, ou météo absente du catalogue : course refusée. Rafales trop fortes pour un niveau : course refusée, avec la raison ; limites mesurées par `METEO=… TOURS=3 scripts/niveaux.sh`.
+
+Limites de cette version : aucun vol enregistré de secours, donc un adversaire en panne abandonne, et c'est annoncé ; un adversaire arrivé n'est plus montré ; aucun son.
 
 **Première version jouable : fin de J.**
 

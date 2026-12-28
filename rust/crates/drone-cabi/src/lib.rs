@@ -882,7 +882,9 @@ unsafe extern "C" fn load_weather(
     unsafe {
         with(s, 0, |s| {
             let (c, id) = wanted(c, id)?;
-            s.set_weather(Some(c.weather(id)?), seed.as_ref().copied(), shelter)
+            s.set_weather(Some(c.weather(id)?), seed.as_ref().copied(), shelter)?;
+            s.weather_id = Some(catalog::resolve(id)?.to_string());
+            Ok(())
         })
     }
 }

@@ -126,7 +126,9 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	}
 	if (Race.phase == DS_RACE_WAITING)
 	{
-		Write(TEXT("Tous se préparent"), 0.5f, 0.46f, FColor::White);
+		// Le vent repart de zéro avec le décompte : le simulateur attend que les moteurs soient arrêtés.
+		const bool bArmed = Sim.GetState().armed != 0;
+		Write(bArmed ? TEXT("Baisse l'interrupteur d'armement : le départ t'attend") : TEXT("Tous se préparent"), 0.5f, 0.46f, bArmed ? FColor::Yellow : FColor::White);
 	}
 	else if (Race.phase == DS_RACE_COUNTDOWN)
 	{

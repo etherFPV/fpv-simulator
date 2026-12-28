@@ -2,7 +2,7 @@
 use crate::catalog::{self, DsCatalog};
 use crate::game::{Aim, Board, describe};
 use crate::input::Input;
-use crate::race::{Choice, Rivals};
+use crate::race::{Choice, Rivals, Wind};
 use crate::types::*;
 use drone_bf_link::{Priority, SitlPaths};
 use drone_core::{Environment, World, contact_points};
@@ -81,6 +81,8 @@ pub struct DsSession {
     wind: DVec3,
     /// Choisie avant le départ. Construite au départ, quand l'altitude du sol est connue.
     weather: Option<Setup>,
+    /// Identifiant du catalogue, si elle en vient : un adversaire l'y relit.
+    pub weather_id: Option<String>,
     damage: Level,
     map: Map,
     map_loaded: bool,
@@ -123,6 +125,7 @@ impl DsSession {
             env: Environment::default(),
             wind: DVec3::ZERO,
             weather: None,
+            weather_id: None,
             damage: Level::Off,
             map: Map {
                 world: World::flat(0.0),
@@ -348,9 +351,10 @@ impl DsSession {
         if !env.is_valid(wind) {
             return Err(Failure::Argument("Milieu impossible"));
         }
+        self.no_race()?;
         self.env = env;
         self.wind = wind;
-        self.weather = None;
+        (self.weather, self.weather_id) = (None, None);
         if self.flight.is_some() {
             let env = self.env.clone();
             self.order(|f| f.set_environment(env, wind))?;
@@ -396,6 +400,10 @@ impl DsSession {
         if versus.is_some() && self.opponents.is_empty() {
             return Err(Failure::State("Aucun adversaire choisi"));
         }
+        let wind = match versus {
+            Some(_) => self.rivals_weather()?,
+            None => None,
+        };
         let program = elf.clone();
         let config = SessionConfig {
             sim: SimConfig {
@@ -439,21 +447,56 @@ impl DsSession {
                 ..Labels::default()
             },
         });
-        let start = Start { weather, game };
+        let start = Start {
+            weather: weather.clone(),
+            game,
+        };
         let flight = Session::start_with(config, start, profile, self.input.reader());
         let flight = flight.map_err(|e| Failure::Failed(e.to_string()))?;
         if let Some(size) = versus {
-            let race = Rivals::launch(&self.opponents, &self.drone_id, size, &program)?;
+            let mut race = Rivals::launch(
+                &self.opponents,
+                &self.drone_id,
+                size,
+                &program,
+                wind.as_ref(),
+            )?;
+            race.weather = weather;
             self.race = Some(race);
-            if self.weather.is_some() || self.env != Environment::default() {
-                let text =
-                    "Tes adversaires volent sans la météo : ils n'ont ni ton vent, ni ton air";
-                let note = event(0, DS_EVENT_RACE, DS_RACE_NO_WEATHER, text);
-                self.events.push_back(note);
-            }
         }
         self.flight = Some(flight);
         Ok(())
+    }
+
+    /// Les adversaires ont déjà la leur, qui doit rester celle du joueur.
+    fn no_race(&self) -> Result<(), Failure> {
+        match self.race {
+            Some(_) => Err(Failure::State("La météo ne change pas pendant une course")),
+            None => Ok(()),
+        }
+    }
+
+    /// La météo des adversaires, ou pourquoi ils ne peuvent pas voler comme le joueur.
+    fn rivals_weather(&self) -> Result<Option<Wind>, Failure> {
+        let earth = self.env == Environment::default() && self.wind == DVec3::ZERO;
+        let known = match (&self.weather, &self.weather_id) {
+            (None, _) => Some(None),
+            (Some(setup), Some(id)) => Some(Some(Wind {
+                id: id.clone(),
+                seed: setup.seed,
+                shelter: setup.shelter,
+            })),
+            _ => None,
+        };
+        let wind = known.filter(|_| earth).ok_or(Failure::State(
+            "Course impossible : les adversaires ne volent que sur Terre, avec une météo du jeu",
+        ))?;
+        if let Some(setup) = &self.weather {
+            for one in &self.opponents {
+                one.check_wind(setup)?;
+            }
+        }
+        Ok(wind)
     }
 
     /// Météo refusée : la précédente reste.
@@ -463,6 +506,7 @@ impl DsSession {
         seed: Option<u64>,
         shelter: f64,
     ) -> Result<(), Failure> {
+        self.no_race()?;
         let course = self.map.course.as_ref();
         let ground_z_m = course.map_or(0.0, |c| c.start.position_m[2]);
         let setup = scenario.map(|scenario| Setup {
@@ -478,7 +522,7 @@ impl DsSession {
             }
             self.order(|f| f.set_weather(weather))?;
         }
-        self.weather = setup;
+        (self.weather, self.weather_id) = (setup, None);
         self.board.clear();
         Ok(())
     }

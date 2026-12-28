@@ -502,6 +502,13 @@ static void adversaires(const char *base) {
   for (int k = 0; k < 3; k++) VERIFIER(api->add_opponent(s, c, &un) == DS_OK);
   refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_ARGUMENT, "Trois");
   refuse_mode(api->get_race(s, 0, &course), DS_ERROR_STATE, "Aucune course");
+  /* Une météo que les adversaires ne peuvent pas relire : refusée, jamais remplacée par un air calme. */
+  const char *vent = "schema = 1\nid = \"x\"\nseed = 1\nmode = \"fixed\"\nturbulence_height_m = 3.0\n[[step]]\nt_s = 0.0\n"
+                     "wind_mps = 3.0\nwind_from_deg = 0.0\ngust_mps = 5.0\ngust_interval_s = 20.0\ngust_length_m = 40.0\n"
+                     "turbulence = 1.0\nroughness_m = 0.03\nvisibility_m = 20000.0\n";
+  VERIFIER(api->set_weather(s, (const uint8_t *)vent, strlen(vent), NULL, 0) == DS_OK);
+  refuse_mode(api->start(s, "/absent", NULL, "/tmp/inutile", 1), DS_ERROR_STATE, "météo du jeu");
+  VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK);
   /* Un autre drone, sans tracé : les adversaires choisis ne valent plus rien. */
   VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK);
   refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_FAILED, "aucun tracé");
@@ -977,12 +984,22 @@ static void course(const char *base, char **a) {
     DsOpponent un = {getenv("DRONE_PILOTE"), base, "anneau-10", dossiers[k], 5 + k, k ? DS_LEVEL_BEGINNER : DS_LEVEL_GOOD, 0};
     VERIFIER(api->add_opponent(s, c, &un) == DS_OK);
   }
+  const uint64_t graine = 7;
+  VERIFIER(api->load_weather(s, c, "venteux", &graine, 0) == DS_OK);
   VERIFIER(api->close_catalog(c) == DS_OK && api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_ERROR_STATE);
   jeu = 0;
   SUIVRE(25, 1000, 0, r.phase == DS_RACE_COUNTDOWN);
-  VERIFIER(r.seat_count == 3 && r.laps == 3 && r.countdown_s == 3 && !r.time_ns && r.seats[1].shown && !r.seats[3].shown);
+  /* Le vent repart de zéro avec le décompte, comme chez les adversaires. */
+  dormir(0.3), evenements_course();
+  DsSeatState ici;
+  VERIFIER(api->sample(s, 0, 0, &ici) == DS_OK);
+  printf("Vent relancé depuis %.2f s, vol depuis %.2f s\n", ici.weather_time_s, ici.time_s);
+  VERIFIER(ici.weather_time_s < 1 && ici.time_s > 2);
+  VERIFIER(api->get_race(s, 0, &r) == DS_OK);
+  VERIFIER(r.seat_count == 3 && r.laps == 3 && r.countdown_s >= 2 && !r.time_ns && r.seats[1].shown && !r.seats[3].shown);
   VERIFIER(r.seats[1].level == DS_LEVEL_GOOD && r.seats[2].level == DS_LEVEL_BEGINNER);
   /* Gaz pendant le décompte. */
   SUIVRE(3, 1000, 1, JEU(DS_GAME_ARMED));

@@ -17,7 +17,8 @@ use drone_pilot::rates::Rates;
 use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::{
-    Device, EventKind, Level as Damage, Phase, Pose, Session, SessionConfig, SimConfig,
+    Device, EventKind, Level as Damage, Phase, Pose, Session, SessionConfig, SimConfig, Start,
+    Weather,
 };
 use glam::DVec3;
 use std::fmt::Display;
@@ -28,6 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, spawn};
 use std::time::Duration;
+use weather::Setup;
 
 const HELP: &str = "\
 drone-pilot CARTE [options], depuis la racine du dépôt : un drone adverse vole le tracé de la carte
@@ -40,6 +42,7 @@ drone-pilot CARTE [options], depuis la racine du dépôt : un drone adverse vole
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --place N              course lancée par le jeu : départ N, de 1 à 3, à côté du joueur ; attend les
                          ordres DEPART, ATTENDS, PAUSE et REPRISE sur son entrée
+  --meteo ID GRAINE ABRI météo du joueur, dans l'extension (aucune) ; ABRI de 0, dehors, à 1, fermé
   --dossier DOSSIER      travail/adversaire : un dossier par vol, gardé si le vol échoue, cinq au plus
 
 S'arrête quand son entrée se ferme, et est tué quand se termine le fil (thread) qui l'a lancé.
@@ -98,6 +101,7 @@ struct Options {
     extension: PathBuf,
     elf: PathBuf,
     workdir: PathBuf,
+    weather: Option<(String, u64, f64)>,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
@@ -111,6 +115,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
         extension: "extensions/etherfpv.base".into(),
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
         workdir: "travail/adversaire".into(),
+        weather: None,
     };
     while let Some(name) = args.next() {
         let value = args.next()?;
@@ -123,6 +128,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
             "--extension" => o.extension = value.into(),
             "--betaflight" => o.elf = value.into(),
             "--dossier" => o.workdir = value.into(),
+            "--meteo" => {
+                let seed = args.next()?.parse().ok()?;
+                o.weather = Some((value, seed, args.next()?.parse().ok()?));
+            }
             _ => return None,
         }
     }
@@ -158,6 +167,7 @@ struct Flight {
     clock: Arc<Mutex<Clock>>,
     paused: bool,
     shown_ns: u64,
+    weather: Option<Arc<Weather>>,
 }
 
 impl Flight {
@@ -225,8 +235,16 @@ impl Flight {
     /// Attend le signal au sol, moteurs au ralenti dès qu'il est annoncé.
     fn wait_signal(&mut self) -> Result<(), End> {
         say(&Message::Ready);
+        let mut called = false;
         loop {
             self.events()?;
+            let counting = self.clock().time_ns(message::now_ns()).is_some();
+            // Le vent repart de zéro avec le décompte, pour le joueur aussi : mêmes rafales, au
+            // même moment.
+            if counting && !called && self.weather.is_some() {
+                self.session.set_weather(self.weather.clone());
+            }
+            called = counting;
             match self.clock().time_ns(message::now_ns()) {
                 Some(0..) => return Ok(()),
                 Some(_) => self.orders.set(Order::Armed),
@@ -237,6 +255,12 @@ impl Flight {
 
     /// Monte au-dessus de sa place, puis rejoint le début du tracé et s'y tient.
     fn take_off(&mut self, ground: DVec3, target: DVec3) -> Result<(), End> {
+        let hold = match self.weather {
+            Some(_) => Order::HoldInWind,
+            None => Order::Hold,
+        };
+        // Dans le vent, un drone ne s'arrête jamais tout à fait [supposé].
+        let (near, slow) = self.weather.as_ref().map_or((0.3, 0.2), |_| (1.0, 1.0));
         for _ in 0..30_000 / 2 {
             self.events()?;
             let s = *self.session.snapshot();
@@ -244,11 +268,11 @@ impl Flight {
             self.orders.set(if !s.fc.armed {
                 Order::Armed
             } else if now.position.z < (ground.z + CLEAR_M).min(target.z - 0.2) {
-                Order::Hold(ground.with_z(target.z))
+                hold(ground.with_z(target.z))
             } else {
-                Order::Hold(target)
+                hold(target)
             });
-            if now.position.distance(target) < 0.3 && now.velocity.length() < 0.2 {
+            if now.position.distance(target) < near && now.velocity.length() < slow {
                 return Ok(());
             }
         }
@@ -356,15 +380,35 @@ fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
             workdir,
         },
     };
+    let weather = o.weather.map(|(name, seed, shelter)| {
+        let setup = Setup {
+            scenario: catalog.weather(&id(&name)?).map_err(lost)?,
+            seed,
+            shelter,
+            ground_z_m: course.start.position_m[2],
+        };
+        Weather::new(setup).map(Arc::new).map_err(lost)
+    });
+    let weather = weather.transpose()?;
     let orders = Orders::default();
     let pilot = orders.pilot(steady.throttle, track, rates, gravity, Device::Other);
     let mut f = Flight {
-        session: Session::start(config, Box::new(pilot)).map_err(lost)?,
+        session: Session::start_with(
+            config,
+            Start {
+                weather: weather.clone(),
+                game: None,
+            },
+            None,
+            Box::new(pilot),
+        )
+        .map_err(lost)?,
         orders,
         parent_gone,
         clock,
         paused: false,
         shown_ns: 0,
+        weather,
     };
     f.get_ready()?;
     let above = DVec3::from(points[0].position_m);

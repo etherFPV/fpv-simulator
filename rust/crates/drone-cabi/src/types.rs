@@ -111,8 +111,6 @@ pub const DS_RACE_FINISHED: u64 = 5;
 pub const DS_RACE_OVER_NEWS: u64 = 6;
 /// Décollage avant le décompte : le joueur est remis au départ, sans faute.
 pub const DS_RACE_TOO_EARLY: u64 = 7;
-/// Les adversaires volent sans la météo ni le milieu du joueur.
-pub const DS_RACE_NO_WEATHER: u64 = 8;
 
 /// `DsRace.phase`. Le joueur ou un adversaire n'est pas prêt.
 pub const DS_RACE_WAITING: u32 = 0;

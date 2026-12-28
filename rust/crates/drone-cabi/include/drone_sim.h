@@ -240,11 +240,6 @@
 #define DS_RACE_TOO_EARLY 7
 
 /*
- Les adversaires volent sans la météo ni le milieu du joueur.
- */
-#define DS_RACE_NO_WEATHER 8
-
-/*
  `DsRace.phase`. Le joueur ou un adversaire n'est pas prêt.
  */
 #define DS_RACE_WAITING 0

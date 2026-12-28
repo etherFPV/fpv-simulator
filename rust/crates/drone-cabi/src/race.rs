@@ -3,12 +3,15 @@ use crate::catalog::DsCatalog;
 use crate::session::{Failure, event};
 use crate::types::*;
 use drone_params::DroneParams;
+use drone_pilot::level::Level;
 use drone_pilot::message::now_ns;
 use drone_pilot::versus::{MAX_RIVALS, Move, News, Phase as Race, Versus};
 use drone_rules::Standing;
 use drone_runtime::{Event, EventKind, GameEvent, Phase, Session};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use weather::{Setup, Weather};
 
 /// Temps perdu par la simulation du joueur au-delà duquel son temps est dit perturbé : le même
 /// que pour un adversaire [supposé].
@@ -24,7 +27,33 @@ pub struct Choice {
     pub level: u32,
 }
 
+/// La météo du joueur, telle qu'un adversaire la relit dans le catalogue.
+pub struct Wind {
+    pub id: String,
+    pub seed: u64,
+    pub shelter: f64,
+}
+
 impl Choice {
+    /// Refuse la météo où ce niveau n'arrive pas au bout, plutôt que de le faire voler sans elle.
+    pub fn check_wind(&self, setup: &Setup) -> Result<(), Failure> {
+        let name = level(self.level)?;
+        let most = Level::named(name).map_or(0.0, |l| l.max_gust_mps);
+        let gust = setup.scenario.gust_mps * (1.0 - setup.shelter);
+        if gust <= most {
+            return Ok(());
+        }
+        let name = if name == "debutant" {
+            "débutant"
+        } else {
+            name
+        };
+        Err(Failure::Failed(format!(
+            "Trop de vent pour un adversaire {name} : rafales de {gust:.0} m/s, {most:.0} au plus. \
+             Choisis un temps plus calme"
+        )))
+    }
+
     /// Carte, drone et programme connus : un refus arrive ici, jamais en pleine course.
     pub fn check(
         &self,
@@ -43,7 +72,14 @@ impl Choice {
         catalog.has_trace(self.map.as_bytes(), drone)
     }
 
-    fn command(&self, place: usize, drone: &str, laps: u32, elf: &Path) -> Command {
+    fn command(
+        &self,
+        place: usize,
+        drone: &str,
+        laps: u32,
+        elf: &Path,
+        wind: Option<&Wind>,
+    ) -> Command {
         let mut c = Command::new(&self.program);
         c.args([&self.map, "--drone", drone]);
         c.args(["--niveau", level(self.level).unwrap_or("moyen")]);
@@ -52,6 +88,14 @@ impl Choice {
         c.arg("--extension").arg(&self.extension);
         c.arg("--betaflight").arg(elf);
         c.arg("--dossier").arg(&self.workdir);
+        if let Some(w) = wind {
+            c.args([
+                "--meteo",
+                &w.id,
+                &w.seed.to_string(),
+                &w.shelter.to_string(),
+            ]);
+        }
         c
     }
 }
@@ -73,6 +117,9 @@ pub struct Rivals {
     before: Option<(i64, u64)>,
     lag_ns: i64,
     paused: bool,
+    /// Relancée de zéro avec chaque décompte, comme chez les adversaires.
+    pub weather: Option<Arc<Weather>>,
+    restart_wind: bool,
 }
 
 // SAFETY: `Versus` ne change de fil que pour `destroy`, tous les autres appels finis ; le libérer
@@ -85,9 +132,10 @@ impl Rivals {
         drone: &str,
         (passes, laps): (u32, u32),
         elf: &Path,
+        wind: Option<&Wind>,
     ) -> Result<Self, Failure> {
         let commands = choices.iter().enumerate();
-        let commands = commands.map(|(k, c)| c.command(k + 1, drone, laps, elf));
+        let commands = commands.map(|(k, c)| c.command(k + 1, drone, laps, elf, wind));
         // L'attente avant le signal change avec les adversaires.
         let seed = choices.iter().fold(0, |all, c| all ^ c.seed);
         let versus = Versus::launch(commands.collect(), passes, laps, seed);
@@ -100,6 +148,8 @@ impl Rivals {
             before: None,
             lag_ns: 0,
             paused: false,
+            weather: None,
+            restart_wind: false,
         })
     }
 
@@ -135,11 +185,19 @@ impl Rivals {
         }
         let ready = v.phase == Phase::Flying
             && v.fc.seq > 0
-            && (v.fc.armed || v.fc.blocks.is_empty())
+            // Armé, le vent ne pourrait pas repartir de zéro.
+            && !v.maybe_armed
+            && v.fc.blocks.is_empty()
             && !self.send_back
             && !self.returning;
         let runs = matches!(v.phase, Phase::Flying | Phase::Frozen);
+        let waiting = self.versus.phase() == Race::Waiting;
         let news = self.versus.update(ready, &moves, now);
+        self.restart_wind |= waiting && self.versus.phase() != Race::Waiting;
+        if self.restart_wind {
+            // File pleine : redemandé à l'appel suivant.
+            self.restart_wind = self.weather.is_some() && !f.set_weather(self.weather.clone());
+        }
         self.measure(runs, now, step, out);
         for n in news {
             self.send_back |= matches!(n, News::TooEarly | News::FalseStart);
@@ -258,5 +316,56 @@ fn announce(news: &News, waiting: bool) -> DsEvent {
     DsEvent {
         seat: seat as u32,
         ..event(0, DS_EVENT_RACE, what, &text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use weather::Scenario;
+
+    fn choice(level: u32) -> Choice {
+        Choice {
+            program: "p".into(),
+            extension: "e".into(),
+            map: "m".into(),
+            workdir: "w".into(),
+            seed: 1,
+            level,
+        }
+    }
+
+    /// Même vent que le joueur, au chiffre près ; trop fort, la course est refusée.
+    #[test]
+    fn rivals_get_the_wind_of_the_player_or_no_race() {
+        let wind = Wind {
+            id: "etherfpv.base/venteux".into(),
+            seed: u64::MAX,
+            shelter: 0.1 + 0.2,
+        };
+        let c = choice(DS_LEVEL_GOOD).command(1, "d", 3, Path::new("elf"), Some(&wind));
+        let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
+        let sent = args.iter().position(|a| *a == "--meteo").unwrap();
+        assert_eq!(args[sent + 1], wind.id);
+        assert_eq!(args[sent + 2].parse(), Ok(wind.seed));
+        assert_eq!(args[sent + 3].parse(), Ok(wind.shelter));
+
+        let gusty = include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml");
+        let mut setup = Setup {
+            scenario: Scenario::from_toml(gusty).unwrap(),
+            seed: 1,
+            shelter: 0.0,
+            ground_z_m: 0.0,
+        };
+        for level in [DS_LEVEL_BEGINNER, DS_LEVEL_MEDIUM, DS_LEVEL_GOOD] {
+            let one = choice(level);
+            setup.scenario.gust_mps = 60.0;
+            let refused = one.check_wind(&setup).unwrap_err().explain().1;
+            assert!(refused.contains("Trop de vent"), "{refused}");
+            // À l'abri, les mêmes rafales n'entrent pas.
+            setup.shelter = 1.0;
+            assert!(one.check_wind(&setup).is_ok());
+            setup.shelter = 0.0;
+        }
     }
 }

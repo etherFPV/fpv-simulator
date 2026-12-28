@@ -304,6 +304,7 @@ dependencies = [
  "libm",
  "map-format",
  "rand_chacha",
+ "weather",
 ]
 
 [[package]]
