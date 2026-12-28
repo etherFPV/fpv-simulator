@@ -320,7 +320,7 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   for (int k = 20; k < 25; k++) VERIFIER(!strcmp(v.contents[k].kind, "lesson"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.7.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.8.0"));
     /* L'anneau et le bando proposent des ambiances ; la première est celle par défaut. */
     VERIFIER(un->look_count == (k == 3 || k == 4 ? 3 : 0));
   }
