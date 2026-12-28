@@ -21,6 +21,7 @@ public:
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
+	virtual bool HasVersus() const override { return bVersus; }
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }
 	virtual void Respawn() override 
@@ -81,6 +82,7 @@ public:
 	int32 Flights = 0;
 	int32 Respawns = 0;
 	bool bTimeTrial = true;
+	bool bVersus = false;
 	bool bPaused = false;
 	/** Vrai : le vol commence vraiment, et finit par EndFlight ou Crash. */
 	bool bFlies = false;

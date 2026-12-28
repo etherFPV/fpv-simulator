@@ -77,7 +77,7 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, { TEXT("refus.liste"), {} } };
 	}
-	if (Choice.Mode == EDroneUiMode::TimeTrial && !Map->Gates.Num())
+	if (Choice.Mode != EDroneUiMode::Free && !Map->Gates.Num())
 	{
 		return { EKind::Refused, { TEXT("refus.portiques"), {} } };
 	}
@@ -88,6 +88,10 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	if (Choice.Mode == EDroneUiMode::Free)
 	{
 		return { EKind::Free };
+	}
+	if (Choice.Mode == EDroneUiMode::Versus)
+	{
+		return { EKind::Versus };
 	}
 	if (Choice.Damage != EDroneUiDamage::Off)
 	{
