@@ -55,7 +55,14 @@
 | **500, retenu** | 1,8° | 2,1° | 1,1° |
 | 250 (Mars) | 0,9° | 1,2° | 1,9° |
 
-Ce calcul simple, avec la coupure à 1,1 g, redonne à peu près Mars : 9,6° d'écart à la valeur d'usine pour 11 volés. Il ne remplace pas le vol. Il donne aussi 5,5° **sur Terre** à la valeur d'usine : à vérifier à part, hors de ce plan.
+Ce calcul simple, avec la coupure à 1,1 g, redonne à peu près Mars : 9,6° d'écart à la valeur d'usine pour 11 volés. Il ne remplace pas le vol. Il donne aussi 5,5° **sur Terre** à la valeur d'usine.
+
+**Est-ce notre accéléromètre ?** Non, d'après 20 vols réels de calage (données TII, CC BY 4.0 [7]) relus le 28/12 par une copie du calcul de Betaflight, coupure comprise. Quatre vols de course, `13p`, `14p`, `17p` et `18p`, sont à part : 4 à 6 % de mesures gardées, l'horizon y suit le gyroscope. Un vol, `08a`, est douteux : le drone n'y est jamais immobile avant l'envol.
+- Avec le **vrai** accéléromètre, l'horizon calculé s'écarte de la capture optique de 2,6 à 6,5° (moyenne quadratique ; 22° pour `08a`).
+- En le remplaçant par celui de notre modèle, l'horizon ne change que de 0,1 à 1,3°.
+- Même effet publié ailleurs : un quadrirotor réel dont l'accéléromètre suit la vitesse, pas l'inclinaison, avec un freinage de 0,25 par seconde [8]. Notre modèle donne 0,24 à 0,29 sur ces vols, le vrai drone 0,24 à 0,44.
+
+Lecture exploratoire, sans critère écrit avant. Elle porte sur le calcul d'horizon, pas sur les 5,5° eux-mêmes, qu'aucune source ne donne.
 
 ### Vent
 Publié : modèles globaux, 1 à 2 m/s au plus [1] ; modèle régional, le plus souvent sous 0,25 m/s, 1 m/s sur les pentes, rugosité de 0,5 cm au site de Huygens [4] ; environ 2 m/s par moments à 1 m du sol près du cratère Selk [5].
@@ -94,11 +101,11 @@ Créer `drone-headless/essais/{titan,lune}.toml` ; essais dans `weather/tests/pl
 - [ ] `titan_journal_replays`, au bit près. Casse : densité absente du journal.
 
 ### Tâche 2 : le vent du monde
-Le vent moyen et les rafales du scénario sont **refusés** au-dessus de `wind_max_mps`, avec un message, au chargement : `drone-runtime/src/planet.rs`, appelé par `drone-headless/src/main.rs`, puis par `load_world`. Refuser plutôt que réduire en secret. La Terre n'a pas de borne nouvelle.
-- [ ] `earth_storm_is_refused_on_titan` : 8 m/s refusé, `titan-vent` accepté. Casse : borne ignorée.
-- [ ] `no_wind_on_the_moon` : 0,1 m/s refusé.
-- [ ] `mars_wind_still_loads` : `mars-vent.toml` accepté.
-- [ ] `earth_scenarios_unchanged` : tous ceux du catalogue acceptés, vent identique au bit près.
+Le vent moyen et les rafales du scénario, hors turbulence, sont **refusés** au-dessus de `wind_max_mps`, avec un message, au chargement : `Planet::check_wind`, dans `weather/src/planet.rs`, appelé par `drone-headless/src/main.rs`, puis par `load_world`. Refuser plutôt que réduire en secret. La Terre n'a pas de borne nouvelle.
+- [ ] `titan_refuses_a_stronger_wind` : `titan-vent` accepté, rafale de 0,1 m/s de plus refusée. Casse : vent moyen seul comparé.
+- [ ] `moon_accepts_only_calm`. Casse : borne ignorée.
+- [ ] `mars_accepts_every_weather`. Casse : borne de Mars à 3 m/s.
+- [ ] Appel au chargement dans `main.rs`, essayé avec `venteux` sur Titan ; sur Terre, aucun appel.
 
 Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-calc -p drone-runtime -p drone-headless"`.
 
@@ -121,6 +128,7 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 |---|---|
 | Stationnaire de 30 s sans vent, graines 1, 2 et 3 | < 1 m de côté, < 0,5 m en hauteur [S] |
 | Consigne de 15°, à droite puis en avant, de 3 à 6 s | écart ≤ 3°, oscillation ≤ 1° crête à crête [S] |
+| **Même consigne, gyroscope dérivant de 0,05 °/s dès le décollage, après 2 min de vol**, graines 1, 2 et 3 | écart ≤ 3°. Condition de la décision 54 : sinon, `imu_dcm_kp = 500` n'est pas gardé |
 | Descente gaz en bas, de 20 m à 5 m, mode Angle | entre 2 et 4 m/s à la fin, inclinaison ≤ 10° [S] |
 | Pose, désarmement, réapparition | posé, incliné de moins de 5°, réarmable en 5 s |
 | `titan-vent.toml`, 60 s à 5 m, graines 1, 2 et 3 | armé, ≤ 3 m d'écart, comme sur Mars |
@@ -128,6 +136,7 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 | Contre-épreuve : `imu_dcm_kp` d'usine | écart à 15° au-delà de 3° ; sinon le calcul ci-dessus est faux, et la ligne sort du préréglage |
 
 - [ ] Commit des critères, puis vols : `drone-headless monde --monde titan.toml --drone 5inch-6s/physics.toml --reglages titan-5inch/betaflight.txt`, avec `--partie descente` et `--partie vent`, nouvelles.
+- [ ] `--derive-gyro 0.05`, en °/s, sur l'axe de roulis : option de `drone-headless`, absente du jeu. Sans elle, vol identique au bit près. Essai : `gyro_drift_is_felt`.
 - [ ] Vent essayé **dès le premier jeu de réglages**, pas à la fin.
 - [ ] Trois jeux de réglages au plus. Tous les vols sont rapportés, réussis ou non.
 - [ ] Un vol dont Betaflight reste muet plus de 20 ms se refait, et cela s'écrit.
@@ -135,6 +144,8 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 Si le vent échoue mais que `soft_pilot_holds_in_wind` réussit, la cause est du côté de Betaflight ou du drone, pas du pilote : c'est ce que l'essai de Mars n'avait pas pu séparer.
 
 **Échec après trois jeux** : même drone avec une batterie 2S [S], seconde fiche hors du catalogue. Commande de stationnaire vers 15 %, poussée/poids d'environ 19 [C]. Mêmes critères. Second échec : Titan reste un monde sans drone conseillé. Ni l'air ni un seuil ne changent.
+
+- [ ] **Terre**, 5 pouces, réglages d'usine, même consigne de 15° sans vent. Prévu : 5,5° au pire entre 3 et 6 s, entre 4 et 7° accepté [S]. Contre-épreuve : même vol avec un accéléromètre qui donne la vraie verticale, écart ≤ 1°. Si la contre-épreuve garde l'écart, la cause n'est pas l'accélération du drone.
 
 ### Tâche 5 : vol sur la Lune et retour sur Mars
 - [ ] `monde --monde lune.toml --partie sol` : armé, plus de 1 000 rad/s, monté de moins de 1 cm (critère existant).
@@ -159,5 +170,7 @@ Tâches 1 à 5 faites, chaque critère rapporté ; Terre au bit près ; valeurs 
 4. [Modèle régional, Shangri-La, 2026](https://arxiv.org/pdf/2610.35251), prépublication.
 5. [TitanMPAS, 2026](https://arxiv.org/pdf/2611.08700), prépublication ; le détail régional y est annoncé, pas encore publié.
 6. [NASA, Lune](https://nssdc.gsfc.nasa.gov/planetary/factsheet/moonfact.html).
+7. [Bosello et al., 2024](https://doi.org/10.1109/LRA.2024.3371288), données v3.0.0 ; vols de contrôle non lus.
+8. [Martin et Salaün, 2014](https://aerospacelab.onera.fr/sites/default/files/2024-01/AL08-06.pdf), figures 3 et 4.
 
 Betaflight : lu dans la version 2026.12.2, `imu.c` et `mixer.c`.
