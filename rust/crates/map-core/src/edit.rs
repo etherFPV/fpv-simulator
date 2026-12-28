@@ -1,7 +1,7 @@
 //! Petites opérations sur un document, appliquées toutes ou aucune.
 use crate::document::{Document, Element, Finish, Layer, Override, PassDoc, Profile, StartDoc};
 use crate::{Code, ENGINE, MapError};
-use schemars::{JsonSchema, Schema, schema_for};
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -91,11 +91,6 @@ pub enum EditOp {
     RevertTo {
         rev: u32,
     },
-}
-
-/// Schéma JSON d'une opération.
-pub fn op_schema() -> Schema {
-    schema_for!(EditOp)
 }
 
 /// Applique le lot, dans l'ordre. En cas d'échec, rend tous les problèmes ; `document` est alors

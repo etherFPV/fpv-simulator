@@ -16,6 +16,8 @@ const SETTINGS: [(&str, &str); 6] = [
     ("mag_declination", "20"),
 ];
 const FEATURE_RX_UDP: u32 = 1 << 1;
+/// Moteurs dans les deux sens : ses ordres négatifs sont refusés, et le vol reste figé.
+const FEATURE_3D: u32 = 1 << 12;
 const MIXER_QUADX: u8 = 3;
 
 const ARM_SWITCH: &str = "AUX1 seule, en position haute";
@@ -72,13 +74,16 @@ impl Required {
         for (name, expected) in SETTINGS {
             check(name, expected, msp.setting(name)?, true);
         }
-        let udp = msp.features()? & FEATURE_RX_UDP != 0;
+        let features = msp.features()?;
+        let udp = features & FEATURE_RX_UDP != 0;
         check(
             "récepteur",
             "RX_UDP",
             if udp { "RX_UDP" } else { "autre" }.into(),
             true,
         );
+        let both_ways = on_off(features & FEATURE_3D != 0).to_owned();
+        check("option 3D", "OFF", both_ways, true);
         let [mixer, reversed] = msp.mixer()?;
         let mixer = if mixer == MIXER_QUADX {
             "QUADX".into()
@@ -109,7 +114,7 @@ impl Required {
         for (name, value) in SETTINGS {
             lines += &format!("set {name} = {value}\n");
         }
-        lines += "feature -RX_SERIAL\nfeature -RX_MSP\nfeature RX_UDP\nmixer QUADX\n";
+        lines += "feature -RX_SERIAL\nfeature -RX_MSP\nfeature RX_UDP\nfeature -3D\nmixer QUADX\n";
         lines += &format!(
             "set yaw_motors_reversed = {}\n",
             on_off(self.yaw_motors_reversed)

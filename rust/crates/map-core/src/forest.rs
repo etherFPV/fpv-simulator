@@ -1,12 +1,13 @@
 //! Forêt de troncs autour de la ligne de vol : le tracé d'abord, les arbres ensuite.
-use crate::curve::{Dot, End, ends, first, nodes, trace};
-use crate::document::ForestParams;
-use crate::layout::{Object, Placed, WOOD, draw, mm};
-use crate::shape::{lying, tapered};
+use crate::curve::{Dot, End, ends, first, nodes, reach, trace};
+use crate::document::{ForestParams, SolidBranches};
+use crate::layout::{Object, Placed, TREES, WOOD, draw, mm};
+use crate::shape::{bent, lying, tapered};
 use crate::terrain::{Ground, Rect, footprint};
+use crate::tops::{JOINT_M, TOPS};
 use crate::{Code, Document, MapError};
 use drone_course::Gate;
-use glam::{DVec2, DVec3};
+use glam::{DVec2, DVec3, DVec4};
 use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::PI;
 
@@ -15,6 +16,8 @@ use std::f64::consts::PI;
 const OFF_M: f64 = 1.18;
 /// Pas du tracé.
 const STEP_M: f64 = 0.25;
+/// Tour le plus long autour duquel une forêt se dégage. Supposé : dix fois une longue course.
+const MAX_LAP_M: f64 = 20_000.0;
 /// Côté d'une case du semis.
 const CELL_M: f64 = 2.0;
 /// Jusqu'à cette distance du couloir, les arbres sont deux fois plus serrés [à caler].
@@ -42,6 +45,17 @@ const SUNK: f64 = 0.7;
 const UNEVEN: f64 = 0.5;
 /// Part de la place que des arbres semés au hasard peuvent remplir en gardant leur écart.
 const FULL: f64 = 0.9;
+/// Hauteur du pied d'un tronc : tout compte.
+const FOOT: f64 = f64::NEG_INFINITY;
+/// Pas du contrôle le long d'un tronc penché.
+const LEAN_STEP_M: f64 = 0.05;
+/// Les coins d'une suite de tronc dépassent un peu de son rayon.
+const ROUND: f64 = 1.05;
+/// Rayon demandé le plus petit avec une suite solide. Mesuré sur 4 ha, à 1 000 arbres par hectare :
+/// à 0,15 m, une carte sur cinq est trop dense ; à 0,2 m et plus, aucune sur 25.
+pub const SOLID_RADIUS_M: f64 = 0.2;
+/// Tours essayés pour qu'une suite de tronc laisse le couloir libre.
+const TURNS: u32 = 8;
 /// Écart entre deux arbres, en rayons du plus gros tronc [supposé].
 const SPREAD: f64 = 2.2;
 
@@ -49,6 +63,8 @@ const SPREAD: f64 = 2.2;
 struct Line {
     ends: [DVec2; 2],
     clear: f64,
+    /// Au-dessus de cette hauteur, la suite d'un tronc peut passer.
+    top: f64,
 }
 
 impl Line {
@@ -57,6 +73,10 @@ impl Line {
         let along = b - a;
         let t = (p - a).dot(along) / along.length_squared().max(1e-12);
         p.distance(a + along * t.clamp(0.0, 1.0)) - self.clear
+    }
+
+    fn counts_at(&self, low: f64) -> bool {
+        low <= self.top + self.clear
     }
 }
 
@@ -67,7 +87,14 @@ fn between(a: [DVec2; 2], b: [DVec2; 2]) -> f64 {
     if crossed {
         return 0.0;
     }
-    let from = |ends, points: [DVec2; 2]| points.map(|p| Line { ends, clear: 0.0 }.distance(p));
+    let from = |ends, points: [DVec2; 2]| {
+        let line = Line {
+            ends,
+            clear: 0.0,
+            top: 0.0,
+        };
+        points.map(|p| line.distance(p))
+    };
     let [w, x] = from(a, b);
     let [y, z] = from(b, a);
     w.min(x).min(y).min(z)
@@ -91,7 +118,9 @@ impl Corridor {
         for pair in path.windows(2) {
             let ends = [pair[0], pair[1]].map(|d| d.position_m.truncate());
             let cell = Self::cell(ends[0], side);
-            cells.entry(cell).or_default().push(Line { ends, clear });
+            let top = pair[0].position_m.z.max(pair[1].position_m.z);
+            let line = Line { ends, clear, top };
+            cells.entry(cell).or_default().push(line);
         }
         Self { cells, side }
     }
@@ -100,12 +129,14 @@ impl Corridor {
         [(p.x / side).floor() as i64, (p.y / side).floor() as i64]
     }
 
-    /// Distance au bord du couloir, négative dedans. Infinie au-delà d'une case.
-    fn distance(&self, p: DVec2) -> f64 {
+    /// Distance au bord du couloir, négative dedans. Infinie au-delà d'une case, ou si le tracé passe
+    /// plus bas que `low`.
+    fn distance(&self, p: DVec2, low: f64) -> f64 {
         let [i, j] = Self::cell(p, self.side);
         let near = (-1..=1).flat_map(|u| (-1..=1).map(move |v| [i + u, j + v]));
         near.filter_map(|c| self.cells.get(&c))
             .flatten()
+            .filter(|l| l.counts_at(low))
             .map(|l| l.distance(p))
             .fold(f64::INFINITY, f64::min)
     }
@@ -125,16 +156,31 @@ impl Clearing {
     /// Distance de ce tronc au couloir, s'il a sa place ici.
     fn room(&self, p: DVec2, radius: f64) -> Option<f64> {
         let inside = p.cmpge(DVec2::ZERO).all() && p.cmple(self.size).all();
-        let far = self.corridor.distance(p) - radius;
-        let free = inside
-            && far >= 0.0
-            && self
-                .lines
-                .iter()
-                .chain(&self.sight)
-                .all(|l| l.distance(p) >= radius)
-            && self.apart(p, radius);
-        free.then_some(far)
+        let far = self.corridor.distance(p, FOOT) - radius;
+        (inside && self.free(p, radius, FOOT)).then_some(far)
+    }
+
+    /// Ce morceau de tronc, dont le bas est à `low`, laisse-t-il tout libre ?
+    fn free(&self, p: DVec2, radius: f64, low: f64) -> bool {
+        let mut lines = self.lines.iter().chain(&self.sight);
+        self.corridor.distance(p, low) >= radius
+            && lines.all(|l| !l.counts_at(low) || l.distance(p) >= radius)
+            && self.apart(p, radius)
+    }
+
+    /// Toute la suite d'un tronc : `at`, son pied ; `turn`, sinus et cosinus de son tour.
+    fn holds(&self, axis: &[[f64; 4]], at: [f64; 3], [s, c]: [f64; 2], scale: f64) -> bool {
+        axis.windows(2).all(|pair| {
+            let [a, b] = [pair[0], pair[1]].map(DVec4::from_array);
+            let lean = scale * (b - a).truncate().truncate().length();
+            let steps = (lean / LEAN_STEP_M).ceil().max(1.0) as u32;
+            (0..=steps).all(|k| {
+                let p = a.lerp(b, f64::from(k) / f64::from(steps)) * scale;
+                let place = DVec2::new(at[0] + c * p.x - s * p.y, at[1] + s * p.x + c * p.y);
+                // Le morceau commence au plus bas de ses deux bouts.
+                self.free(place, p.w * ROUND, at[2] + scale * a.z.min(b.z) - p.w)
+            })
+        })
     }
 
     fn apart(&self, p: DVec2, radius: f64) -> bool {
@@ -179,6 +225,14 @@ fn flight(
         return Err(MapError::new(Code::InvalidOp, path, message));
     }
     let ends = ends(&nodes);
+    // Avant de tracer : 10 000 passages d'un bord à l'autre prendraient des gigaoctets.
+    let long: f64 = (0..count).map(|i| reach(&ends[i], &ends[next(i)])).sum();
+    if long > MAX_LAP_M {
+        let message = format!(
+            "tour de {long:.0} m, {MAX_LAP_M} m au plus avec une forêt : retirer des passages"
+        );
+        return Err(MapError::new(Code::LimitExceeded, "course.passes", message));
+    }
     flight.lap.push(first(&ends[0]));
     for i in 0..count {
         flight.starts.push(flight.lap.len() - 1);
@@ -215,11 +269,13 @@ pub fn placed(
     let mut lines = vec![Line {
         ends: [start; 2],
         clear: START_M,
+        top: ground.height(start.x, start.y),
     }];
     // Le premier portique se voit depuis le départ.
     let sight = flight.ends.first().map(|end| Line {
         ends: [start, end.at.truncate()],
         clear: half,
+        top: end.at.z.max(ground.height(start.x, start.y)),
     });
     let frames = course.0.iter().map(|g| {
         let (s, c) = libm::sincos(g.azimuth_deg.to_radians());
@@ -228,6 +284,7 @@ pub fn placed(
         Line {
             ends: [center - side, center + side],
             clear: APART_M,
+            top: g.center_m[2] + g.height_m.max(g.width_m) / 2.0,
         }
     });
     lines.extend(frames);
@@ -261,6 +318,11 @@ pub fn placed(
     })
 }
 
+/// Clé de la suite d'un tronc. Une retouche de l'arbre l'emporte.
+pub fn top_of(key: &str) -> String {
+    format!("{key}/cime")
+}
+
 struct Forest<'a> {
     layer: &'a str,
     seed: u64,
@@ -286,12 +348,38 @@ impl Forest<'_> {
         SIZES[k.min(SIZES.len() - 1)] * self.params.trunk_radius_m
     }
 
-    fn stand(&mut self, key: String, at: DVec2) {
+    /// Modèle, tour et échelle de la suite d'un tronc : ceux tirés de sa clé, ou les premiers après eux
+    /// qui laissent tout libre.
+    fn top(&self, key: &str, at: [f64; 3], radius: f64, clearing: &Clearing) -> Option<Object> {
+        let count = TOPS.len() as u32;
+        let first = ((self.draw(key, "modele") * f64::from(count)) as u32).min(count - 1);
+        let turn = mm(360.0 * self.draw(key, "cime"));
+        let scale = TOP * radius / JOINT_M;
+        (0..count * TURNS).find_map(|k| {
+            let model = (first + k / TURNS) % count;
+            let yaw = mm(turn + 360.0 * f64::from(k % TURNS) / f64::from(TURNS)) % 360.0;
+            let axis = TOPS[model as usize];
+            let (s, c) = libm::sincos(yaw.to_radians());
+            let fits = clearing.holds(axis, at, [s, c], scale);
+            fits.then(|| Object::mesh(bent(axis, TREES.start + model), at, yaw).scaled(scale))
+        })
+    }
+
+    /// Faux si la suite du tronc ne trouve pas de place : pas d'arbre.
+    fn stand(&mut self, key: String, at: DVec2, clearing: &Clearing) -> bool {
         let radius = self.radius(&key);
         let trunk = tapered(radius, TOP, [-ROOT_M, self.params.clear_trunk_m], WOOD);
         let yaw = mm(360.0 * self.draw(&key, "tour"));
         let at = [at.x, at.y, mm(self.ground.height(at.x, at.y))];
+        if self.params.solid_branches == SolidBranches::Trunk {
+            let joint = [at[0], at[1], mm(at[2] + self.params.clear_trunk_m)];
+            let Some(top) = self.top(&key, joint, radius, clearing) else {
+                return false;
+            };
+            self.objects.insert(top_of(&key), top);
+        }
         self.objects.insert(key, Object::mesh(trunk, at, yaw));
+        true
     }
 
     /// Troncs couchés en travers du couloir, un au plus entre deux passages, là où le tracé les
@@ -376,6 +464,7 @@ impl Forest<'_> {
             lines.push(Line {
                 ends,
                 clear: radius,
+                top: at[2],
             });
         }
         Ok(lines)
@@ -399,13 +488,12 @@ impl Forest<'_> {
             // Le premier bord du couloir : au-delà, l'arbre serait caché.
             let Some(at) = (1..=steps)
                 .map(on)
-                .find(|p| clearing.corridor.distance(*p) >= radius)
+                .find(|p| clearing.corridor.distance(*p, FOOT) >= radius)
             else {
                 continue;
             };
             let apart = stands.iter().all(|s| s.distance(at) >= self.spacing());
-            if apart && clearing.room(at, radius).is_some() {
-                self.stand(key, at);
+            if apart && clearing.room(at, radius).is_some() && self.stand(key, at, clearing) {
                 stands.push(at);
             }
         }
@@ -468,7 +556,7 @@ impl Forest<'_> {
             }
         }
         for (key, at) in kept {
-            self.stand(key, at);
+            self.stand(key, at, clearing);
         }
     }
 }

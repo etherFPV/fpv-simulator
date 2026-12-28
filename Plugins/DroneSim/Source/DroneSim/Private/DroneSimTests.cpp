@@ -19,6 +19,8 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 
+#include "HAL/IConsoleManager.h"
+
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -26,6 +28,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -525,6 +528,151 @@ bool FDroneSimWoodTest::RunTest(const FString&)
 			TestTrue(TEXT("lisière hors de la carte"), Ground.ComputeSquaredDistanceToPoint(FVector2D(At)) >= FMath::Square(199.0));
 			TestTrue(TEXT("lisière au sol"), FMath::Abs(At.Z) < 250);
 		}
+	}
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimTopsTest, "DroneSim.Cimes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Troncs solides au-dessus de 7 m : l'écorce affichée est à 5 cm au plus de la forme touchée. Sans arbres, la forme se voit. */
+bool FDroneSimTopsTest::RunTest(const FString&)
+{
+	static const TCHAR* Names[] = { TEXT("Frene1"), TEXT("Frene2"), TEXT("Chene1"), TEXT("Chene2"), TEXT("Tremble"), TEXT("Pin") };
+	IConsoleVariable* Detail = IConsoleManager::Get().FindConsoleVariable(TEXT("DroneSim.Arbres"));
+	const int32 Usual = Detail->GetInt();
+	for (const bool bTrees : { true, false })
+	{
+		Detail->Set(bTrees ? Usual : 0, ECVF_SetByConsole);
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+		Map->Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("maps/tests/bois-solide.dsmap")), nullptr);
+		int32 Kinds = 0, Tops = 0, Trees = 0;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+		auto Find = [&](const FString& Name)
+		{
+			UInstancedStaticMeshComponent** Part = Parts.FindByPredicate([&](const UInstancedStaticMeshComponent* One) { return One->GetName() == Name; });
+			return Part ? *Part : nullptr;
+		};
+		if (!TestTrue(TEXT("carte lue ") + Map->GetError(), Map->GetView() != nullptr))
+		{
+			World->DestroyWorld(false);
+			break;
+		}
+		for (const UInstancedStaticMeshComponent* Part : Parts)
+		{
+			Trees += Part->GetName().StartsWith(TEXT("Arbre")) ? Part->GetInstanceCount() : 0;
+		}
+		const DsMap& Read = Map->GetView()->map;
+		for (uint32 m = 0; m < Read.mesh_count; ++m)
+		{
+			const DsMesh& Mesh = Read.meshes[m];
+			const uint32 Kind = Mesh.material - 21;
+			if (Kind >= UE_ARRAY_COUNT(Names))
+			{
+				continue;
+			}
+			++Kinds;
+			const UInstancedStaticMeshComponent* Shape = Find(FString::Printf(TEXT("Forme%u"), m));
+			const UInstancedStaticMeshComponent* Tree = Find(FString::Printf(TEXT("Arbre%u"), Kind));
+			Tops += Shape->GetInstanceCount();
+			TestEqual(FString(Names[Kind]) + TEXT(" : la forme se voit seulement sans arbre"), Shape->IsVisible(), !bTrees);
+			if (!TestEqual(FString(Names[Kind]) + TEXT(" : arbre affiché"), Tree != nullptr, bTrees) || !Tree)
+			{
+				continue;
+			}
+			for (int32 i = 0; i < Shape->GetInstanceCount(); ++i)
+			{
+				FTransform Solid, Seen;
+				Shape->GetInstanceTransform(i, Solid, true);
+				bool bSame = false;
+				for (int32 k = 0; k < Tree->GetInstanceCount() && !bSame; ++k)
+				{
+					Tree->GetInstanceTransform(k, Seen, true);
+					bSame = Seen.Equals(Solid, 0.001);
+				}
+				TestTrue(FString(Names[Kind]) + TEXT(" : même place, même tour, même échelle"), bSame);
+			}
+			const UStaticMesh* Model = Tree->GetStaticMesh();
+			TestTrue(TEXT("bon modèle ") + Model->GetName(), Model->GetName() == FString(TEXT("SM_Arbre_")) + Names[Kind]);
+			const FStaticMeshLODResources& Lod = Model->GetRenderData()->LODResources[0];
+			const FIndexArrayView Index = Lod.IndexBuffer.GetArrayView();
+			// Sous le raccord, la forme est à l'intérieur du tronc de la carte : ni vue ni touchée.
+			double Worst = 0, Inside = 0, WorstHeight = 0;
+			for (uint32 v = 0; v < Mesh.vertex_count; ++v)
+			{
+				const float* At = Mesh.vertices + 3 * v;
+				const FVector Point = DroneSim::ToUnreal({ At[0], At[1], At[2] });
+				double Near = UE_DOUBLE_BIG_NUMBER;
+				for (const FStaticMeshSection& Part : Lod.Sections)
+				{
+					if (Model->GetStaticMaterials()[Part.MaterialIndex].MaterialSlotName != TEXT("Bois"))
+					{
+						continue;
+					}
+					auto Corner = [&](uint32 k) { return FVector(Lod.VertexBuffers.PositionVertexBuffer.VertexPosition(Index[Part.FirstIndex + k])); };
+					for (uint32 t = 0; t < Part.NumTriangles; ++t)
+					{
+						Near = FMath::Min(Near, FVector::DistSquared(Point, FMath::ClosestPointOnTriangleToPoint(Point, Corner(3 * t), Corner(3 * t + 1), Corner(3 * t + 2))));
+					}
+				}
+				if (Point.Z < 0)
+				{
+					Inside = FMath::Max(Inside, FMath::Sqrt(Near));
+				}
+				else if (FMath::Sqrt(Near) > Worst)
+				{
+					Worst = FMath::Sqrt(Near);
+					WorstHeight = Point.Z;
+				}
+			}
+			AddInfo(FString::Printf(TEXT("DRONESIM_CIME %s ecart_cm=%.1f a_cm=%.0f dans_le_tronc_cm=%.1f"), Names[Kind], Worst, WorstHeight, Inside));
+			TestTrue(FString::Printf(TEXT("%s : écorce à %.1f cm de la forme, 5 permis"), Names[Kind], Worst), Worst <= 5);
+		}
+		TestEqual(TEXT("les six modèles"), Kinds, 6);
+		TestTrue(TEXT("des troncs solides"), Tops > 20);
+		TestEqual(TEXT("autant d'arbres que de troncs solides"), Trees, bTrees ? Tops : 0);
+		World->DestroyWorld(false);
+	}
+	Detail->Set(Usual, ECVF_SetByConsole);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimNetTest, "DroneSim.Filet",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** L'arène du duel : le jour traverse son filet, à 15 m, et lui seul. */
+bool FDroneSimNetTest::RunTest(const FString&)
+{
+	if (!FPackageName::DoesPackageExist(TEXT("/Game/Decor/MI_Filet")))
+	{
+		AddError(TEXT("décors absents : lancer scripts/decors.sh"));
+		return false;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+	Map->Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("maps/tests/arene-duel.dsmap")), nullptr);
+	if (TestTrue(TEXT("carte lue ") + Map->GetError(), Map->GetView() != nullptr))
+	{
+		int32 Nets = 0;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+		for (const UInstancedStaticMeshComponent* Part : Parts)
+		{
+			if (!Part->GetName().StartsWith(TEXT("Forme")))
+			{
+				continue;
+			}
+			const bool bClear = Part->GetMaterial(0)->GetBlendMode() == BLEND_Translucent;
+			TestEqual(Part->GetName() + TEXT(" : une ombre, sauf sous le filet"), Part->CastShadow != 0, !bClear);
+			Nets += bClear;
+			FTransform Place;
+			if (bClear && TestTrue(TEXT("filet posé"), Part->GetInstanceTransform(0, Place, true)))
+			{
+				TestEqual(TEXT("hauteur du filet"), Place.GetLocation().Z, 1500.0, 1.0);
+			}
+		}
+		TestEqual(TEXT("un seul filet"), Nets, 1);
 	}
 	World->DestroyWorld(false);
 	return true;

@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "start": {
+    "position_m": [
+      5.0,
+      7.0,
+      -0.442
+    ],
+    "azimuth_deg": 0.0
+  },
+  "gates": [
+    {
+      "id": "p1",
+      "kind": "gate",
+      "center_m": [
+        10.0,
+        7.0,
+        1.558
+      ],
+      "azimuth_deg": 0.0,
+      "tilt_deg": 0.0,
+      "width_m": 2.5,
+      "height_m": 2.0
+    },
+    {
+      "id": "p2",
+      "kind": "gate",
+      "center_m": [
+        33.0,
+        9.0,
+        1.44
+      ],
+      "azimuth_deg": 30.0,
+      "tilt_deg": 0.0,
+      "width_m": 2.5,
+      "height_m": 2.0
+    },
+    {
+      "id": "p3",
+      "kind": "gate",
+      "center_m": [
+        20.0,
+        18.0,
+        1.503
+      ],
+      "azimuth_deg": 180.0,
+      "tilt_deg": 0.0,
+      "width_m": 2.5,
+      "height_m": 2.0
+    }
+  ],
+  "passes": [
+    {
+      "gate": "p1",
+      "direction": 1
+    },
+    {
+      "gate": "p2",
+      "direction": 1
+    },
+    {
+      "gate": "p3",
+      "direction": 1
+    }
+  ],
+  "finish": 0,
+  "default_laps": 1
+}
