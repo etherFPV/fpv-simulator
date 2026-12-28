@@ -92,14 +92,26 @@ struct FDroneUiMessage
 	TMap<FString, FString> Values;
 };
 
+/** Meilleur tour d'un pilotage. */
+struct FDroneUiRecord
+{
+	/** Coupé au millième, comme pendant le vol. */
+	double Seconds = 0;
+	bool bAssisted = false;
+	bool bGamepad = false;
+};
+
 struct FDroneUiVerdict
 {
 	enum class EKind : uint8 { Ranked, Unranked, Free, Refused };
 	EKind Kind = EKind::Ranked;
-	/** 0 s'il n'y a pas de record. */
-	double Record = 0;
 	/** Raison d'un refus, avec le geste qui le règle ; ou d'un vol non classé ; ou précision sur un vol classé. */
 	FDroneUiMessage Reason;
+	/** Reading : la réponse viendra d'elle-même, à un appel suivant. */
+	enum class ERecords : uint8 { Hidden, Reading, Read, Failed };
+	ERecords Records = ERecords::Hidden;
+	/** Un par pilotage qui a un record sur ces choix. */
+	TArray<FDroneUiRecord> Best;
 };
 
 /** Suite d'un vol demandé. */
@@ -113,6 +125,8 @@ struct FDroneUiFlightEvent
 	/** Étape du chargement, ou raison d'un arrêt ou d'une pause forcée. */
 	FDroneUiMessage Message;
 };
+
+struct FDroneUiPrefs;
 
 /** Tout ce que l'interface demande au jeu. Aucun appel n'attend : une demande longue répond par `Poll`. */
 class IDroneUiBackend
@@ -141,7 +155,8 @@ public:
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
 
-	virtual void StartFlight(const FDroneUiChoice& Choice) = 0;
+	/** Choix du pilote, et ce que le vol prend de ses réglages : fantôme et sa couleur. */
+	virtual void StartFlight(const FDroneUiPrefs& Prefs) = 0;
 	/** Annule la demande, ou quitte le vol. */
 	virtual void EndFlight() = 0;
 	virtual void SetPaused(bool bPaused) = 0;

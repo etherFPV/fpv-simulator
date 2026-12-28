@@ -56,6 +56,14 @@ bool FDroneUiPrefs::Read(const FString& Text)
 			}
 			bNight = Value == TEXT("night");
 		}
+		else if (Key == TEXT("ghost"))
+		{
+			if (Value != TEXT("on") && Value != TEXT("off"))
+			{
+				return false;
+			}
+			bGhost = Value == TEXT("on");
+		}
 		else if (Key == TEXT("mode"))
 		{
 			if (Value != TEXT("time_trial") && Value != TEXT("free"))
@@ -103,6 +111,7 @@ FString FDroneUiPrefs::Write() const
 	};
 	Add(TEXT("language"), Language);
 	Add(TEXT("theme"), bNight ? TEXT("night") : TEXT("day"));
+	Add(TEXT("ghost"), bGhost ? TEXT("on") : TEXT("off"));
 	Add(TEXT("map"), Choice.Map);
 	Add(TEXT("drone"), Choice.Drone);
 	Add(TEXT("weather"), Choice.Weather);

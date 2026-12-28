@@ -45,7 +45,8 @@ public:
 	virtual const FString& GetCatalogError() const override { return CatalogError; }
 	virtual bool HasBetaflight() const override;
 	virtual FString GetSettingsFolder() const override;
-	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, const FString& Mode, int32 Damage) override;
+	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
+	virtual void Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost) override;
 	virtual void Leave() override;
 	virtual EDroneFlightStep Advance() override;
 	virtual const FString& GetFailure() const override { return Failure; }
@@ -83,6 +84,8 @@ public:
 	const DsSeatState& GetState() const { return State; }
 	/** Règles et chronomètre, au même instant que GetState. Nul avant le vol. */
 	const DsGameState* GetGame() const { return bHasGame ? &Game : nullptr; }
+	/** Couleur du fantôme de ce vol ; vide : ne pas le montrer. */
+	const TOptional<FColor>& GetGhost() const { return Wanted.Ghost; }
 	FDroneLap& GetLap() { return Lap; }
 	/** Retours au départ depuis le début du vol. */
 	int32 GetRespawns() const { return Respawns; }
@@ -198,11 +201,16 @@ private:
 	EDroneFlightStep Step = EDroneFlightStep::Idle;
 	struct FWanted
 	{
-		FString Drone, Map, Weather, Mode;
-		int32 Damage = 2;
+		FDroneFlightChoice Choice;
+		/** Sans menu : la couleur du thème de nuit. */
+		TOptional<FColor> Ghost = FColor(0xff, 0x4f, 0xb0);
 		FDroneReadMap Read;
 	} Wanted;
 	TFuture<FDroneReadMap> Reading;
+	/** Une seule lecture à la fois. `RecordsFor` : ses choix, vide quand la réponse ne vaut plus rien. */
+	TFuture<FDroneRecords> ReadingRecords;
+	TOptional<FDroneFlightChoice> RecordsFor;
+	FDroneRecords Records;
 	/** Vols et cartes qui se ferment, hors du thread du jeu. */
 	TFuture<void> Closing;
 	/** Plus longue attente entre deux images pendant le chargement. */

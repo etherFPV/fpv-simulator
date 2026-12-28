@@ -138,6 +138,11 @@ void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 		Write(TEXT("Tours non enregistrés"), 0.95f, 0.10f, FColor::Yellow, 0.7f);
 	}
 	Time(TEXT("Record  "), Game.record_lap_ns, 0.325f);
+	if (Game.record_lap_ns != LoggedRecord)
+	{
+		LoggedRecord = Game.record_lap_ns;
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RECORD affiche=%s"), *DroneSim::LapText(LoggedRecord));
+	}
 	if (Game.unranked)
 	{
 		Write(TEXT("Non classé : ") + Sim.GetUnrankedText(Game.unranked), 0.5f, 0.955f, FColor::Yellow, 0.7f);

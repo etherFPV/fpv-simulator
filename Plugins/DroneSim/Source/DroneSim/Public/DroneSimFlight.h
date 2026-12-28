@@ -30,6 +30,42 @@ struct FDroneContent
 	double Wind = 0, Gust = 0, Visibility = 0, Density = 0;
 };
 
+/** Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. */
+struct FDroneFlightChoice
+{
+	FString Drone, Map, Weather, Mode;
+	/** 0 désactivés, 1 simplifiés, 2 réalistes (les valeurs `DS_DAMAGE_*`). */
+	int32 Damage = 2;
+
+	/** Le catalogue distingue les majuscules, pas l'égalité de FString. */
+	bool operator==(const FDroneFlightChoice& O) const
+	{
+		auto Same = [](const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); };
+		return Same(Drone, O.Drone) && Same(Map, O.Map) && Same(Weather, O.Weather) && Same(Mode, O.Mode) && Damage == O.Damage;
+	}
+};
+
+/** Meilleur tour d'un pilotage. */
+struct FDroneRecord
+{
+	uint64 Ns = 0;
+	bool bAssisted = false;
+	bool bGamepad = false;
+};
+
+/** Ce qu'il faut savoir avant un contre-la-montre, lu sur le disque. */
+struct FDroneRecords
+{
+	/** Un passage seul ne se chronomètre pas. */
+	bool bHasCourse = true;
+	/** Faux : la fiche du drone ne décrit pas sa solidité, il vole sans dégâts. */
+	bool bCanBeDamaged = true;
+	/** Records illisibles, ou vide. */
+	FString Error;
+	/** Quatre au plus : acro ou assisté, radio ou manette. */
+	TArray<FDroneRecord> Best;
+};
+
 /** Suite d'un vol demandé. */
 enum class EDroneFlightStep : uint8 { Idle, Reading, Building, Starting, Flying, Failed };
 
@@ -50,11 +86,10 @@ public:
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
 
-	/**
-	 * Lit la carte, construit le décor, puis lance le drone. Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. Sans effet pendant un vol.
-	 * `Damage` : 0 désactivés, 1 simplifiés, 2 réalistes (les valeurs `DS_DAMAGE_*`).
-	 */
-	virtual void Fly(const FString& Drone, const FString& Map, const FString& Weather, const FString& Mode, int32 Damage) = 0;
+	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
+	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;
+	/** Lit la carte, construit le décor, puis lance le drone. Sans effet pendant un vol. `Ghost` : couleur du fantôme, vide pour ne pas le montrer. */
+	virtual void Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost) = 0;
 	/** Annule la demande ou quitte le vol : plus de drone, plus de décor. */
 	virtual void Leave() = 0;
 	/** À appeler à chaque image : fait avancer la demande. Après un échec, le vol est déjà arrêté. */

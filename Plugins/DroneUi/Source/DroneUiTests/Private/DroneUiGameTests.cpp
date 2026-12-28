@@ -111,7 +111,9 @@ void Pad(const TCHAR* Kind, int32 Code, int32 Value)
 	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s %d %d\n"), Kind, Code, Value), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
 // Codes Linux d'une DualSense. Gaz : 0 en haut, 128 au repos.
-constexpr int32 Cross = 0x130, Circle = 0x131, Triangle = 0x133, Options = 0x13b, ThrottleAxis = 1, HatY = 17;
+constexpr int32 Cross = 0x130, Circle = 0x131, Triangle = 0x133, Options = 0x13b, ThrottleAxis = 1, RollAxis = 3, HatY = 17;
+/** Décompte de 3 s avant la reprise, et un peu de marge pour la vérifier des deux côtés. */
+constexpr double Countdown = 3, Early = 2.2;
 
 struct FScript
 {
@@ -345,11 +347,14 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	// Entrée tenue sur « Reprendre » : elle se répète, sans couper les moteurs.
 	S.Steps.Add({ TEXT("Entrée tenue"), [] { Key(EKeys::Enter, true); } });
 	S.Reach(TEXT("reprise"), EDroneUiScreen::Flight);
+	S.Still(TEXT("arrêté pendant le décompte"), Early);
+	S.Photo(TEXT("reprise-decompte-nuit"));
 	for (int32 i = 0; i < 5; ++i)
 	{
 		S.Wait(0.05);
 		S.Steps.Add({ TEXT("répétition"), [] { Key(EKeys::Enter, true, true); } });
 	}
+	S.Wait(Countdown - Early);
 	S.Rises(TEXT("moteurs toujours en marche"), 1.5, 200);
 	S.Steps.Add({ TEXT("relâche"), [] { Key(EKeys::Enter, false); } });
 	// « Réapparaître » au clavier baisse aussi l'interrupteur. Levé, voir `essai-recommencer`.
@@ -455,8 +460,15 @@ bool FDroneUiGamePadTest::RunTest(const FString&)
 	S.Reach(TEXT("Options pendant la reprise"), EDroneUiScreen::Pause);
 	S.Tap({ Circle });
 	S.Reach(TEXT("Rond reprend"), EDroneUiScreen::Flight);
+	// Un manche hors du centre pendant le décompte le recommence, et bloque la reprise tant qu'il y reste.
 	S.Axis(ThrottleAxis, 70);
-	S.Wait(0.4);
+	S.Wait(1.5);
+	S.Axis(RollAxis, 220);
+	S.Still(TEXT("arrêté, roulis hors du centre"), Countdown + 1);
+	S.Photo(TEXT("reprise-manche-nuit"));
+	S.Axis(RollAxis, 128);
+	S.Still(TEXT("décompte recommencé en entier"), Early);
+	S.Wait(Countdown - Early + 0.4);
 	S.Rises(TEXT("le vol continue, toujours armé"), 1, 50);
 
 	S.Tap({ Options });
@@ -507,6 +519,29 @@ bool FDroneUiGamePadTest::RunTest(const FString&)
 	S.Down(2);
 	S.Tap({ Cross });
 	S.Reach(TEXT("retour au menu"), EDroneUiScreen::PreFlight);
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGameRecordsTest, "DroneUiJeu.Records")
+
+/** Avant le vol, le record gardé par un autre lancement du jeu ; pas dans une autre météo : scripts/unreal.sh essai-records. */
+bool FDroneUiGameRecordsTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	S.Open();
+	S.Press({ EKeys::Enter });
+	S.Steps.Add({ TEXT("record lu"), nullptr, [Ui = S.Ui]
+		{
+			const FString Detail = (*Ui)->GetModel()->Verdict().Detail;
+			const bool bRead = Detail.Contains(TEXT("Record à battre"));
+			UE_CLOG(bRead, LogTemp, Display, TEXT("DRONEUI_RECORD %s"), *Detail);
+			return bRead;
+		}, 10 });
+	S.Check(TEXT("peut être classé"), [](const FDroneUiModel& M) { return M.Verdict().Name == TEXT("Peut être classé"); });
+	S.Photo(TEXT("record-a-battre-nuit"));
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Right });
+	S.Steps.Add({ TEXT("autre météo : aucun record"), nullptr, [Ui = S.Ui] { return (*Ui)->GetModel()->Verdict().Detail.Contains(TEXT("Aucun record")); }, 10 });
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }

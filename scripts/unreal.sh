@@ -12,6 +12,7 @@
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
 #         scripts/unreal.sh essai-meteo              un tour de portiques dans les rafales, puis dans la brume
 #         scripts/unreal.sh essai-chrono             deux tours classés : temps et écart affichés sont ceux du simulateur
+#         scripts/unreal.sh essai-records            record et fantôme gardés d'un lancement du jeu à l'autre, et séparés par la météo
 #         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
@@ -111,7 +112,7 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Son Meteo Chrono; do
+    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Son Meteo Chrono Fantome; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
@@ -308,6 +309,45 @@ case "${1:-}" in
         avant = s }
       END { exit !(n == 2 && !mauvais) }' || { echo "ÉCHEC : temps ou écart affiché différent de celui du simulateur, ou tour non classé, voir $J" >&2; exit 1; }
     ;;
+  essai-records)
+    J="$RACINE/travail/unreal-records"
+    preparer
+    rm -rf "$J/profil" "$J/config"
+    mkdir -p "$J/config/drone-simul" "$RACINE/travail/captures"
+    # tour NOM METEO VITESSE : un lancement du jeu, un tour chronométré, toujours le même profil.
+    tour() {
+      local d="$J/$1"
+      (J="$d" && preparer &&
+        vol_essai -DroneMode=contre-la-montre "-DroneMeteo=$2" "-DroneVitesse=$3" -DroneCarte=anneau-10 -DroneTours=1 -DroneEssaiClasse "-DroneProfil=$J/../profil")
+      grep -ahoE 'DRONESIM_(TOUR|RECORD|RECORDS|FANTOME|PARCOURS|ECHEC|CHOC).*' "$d/journal.txt" | sed "s/^/$1 : /" || true
+      grep -aq 'DRONESIM_TOUR numero=1' "$d/journal.txt" || { echo "ÉCHEC : tour manqué ($1), voir $d" >&2; exit 1; }
+      ! grep -aq 'DRONESIM_TOUR .*raisons=.*simulation' "$d/journal.txt" ||
+        { echo "ÉCHEC : la machine a ralenti le vol ; relancer au calme" >&2; exit 1; }
+    }
+    # Ce qui est montré avant la fin du premier tour : ensuite, ce tour est lui-même un record.
+    avant_tour() { sed '/DRONESIM_TOUR numero=1/,$d' "$J/$1/journal.txt" | grep -aoE "$2" || true; }
+    tour premier calme 3
+    temps="$(grep -aoE 'DRONESIM_TOUR .*' "$J/premier/journal.txt" | sed -E 's/.*affiche=([^ ]+).*/\1/')"
+    [ -z "$(avant_tour premier 'DRONESIM_(RECORD affiche|FANTOME).*')" ] || { echo "ÉCHEC : un record avant le premier vol" >&2; exit 1; }
+    # Les menus d'un autre lancement montrent ce temps avant le vol.
+    printf 'map = "etherfpv.base/anneau-10"\ndrone = "etherfpv.base/5inch-6s"\nweather = "etherfpv.base/calme"\nmode = "time_trial"\n' >"$J/config/drone-simul/interface.toml"
+    XDG_CONFIG_HOME="$J/config" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
+      "-DroneProfil=$J/profil" "-ExecCmds=Automation RunTests DroneUiJeu.Records;Quit" -abslog="$J/menus-ue.txt" >"$J/menus.txt" 2>&1 || true
+    grep -ahoE 'DRONEUI_RECORD.*|DRONESIM_RECORDS.*|Test Completed.*|LogAutomationController: Error.*' "$J/menus.txt" || true
+    grep -aq 'Result={Success}.*{Records}' "$J/menus.txt" && grep -a 'DRONEUI_RECORD' "$J/menus.txt" | grep -qF "${temps/./,}" ||
+      { echo "ÉCHEC : le menu ne montre pas le record de $temps, voir $J/menus.txt" >&2; exit 1; }
+    # Plus lent que le record : le fantôme passe devant.
+    tour second calme 2.5
+    avant_tour second 'DRONESIM_RECORD affiche=.*' | grep -qFx "DRONESIM_RECORD affiche=$temps" || { echo "ÉCHEC : record absent du second vol, voir $J/second" >&2; exit 1; }
+    # Au premier portique, la distance entre les deux drones suit l'écart de temps, à 3 m/s, et à la largeur d'un portique près.
+    avant_tour second 'DRONESIM_FANTOME .*' | head -1 | awk '
+      { sub(/.*ecart_cm=/, ""); d = $1; sub(/.*delta_ms=/, ""); a = $1 * 0.3 }
+      END { exit !(NR == 1 && a > 0 && d < 1.5 * a + 150 && d > 0.5 * a - 150 && d > 10) }' ||
+      { echo "ÉCHEC : fantôme absent ou loin de sa place, voir $J/second" >&2; exit 1; }
+    [ -s "$J/second/vol-3.png" ] || { echo "ÉCHEC : pas d'image du fantôme, voir $J/second" >&2; exit 1; }
+    tour troisieme rafales 3
+    [ -z "$(avant_tour troisieme 'DRONESIM_(RECORD affiche|FANTOME).*')" ] || { echo "ÉCHEC : le record du temps calme sert dans les rafales" >&2; exit 1; }
+    ;;
   essai-recommencer)
     J="$RACINE/travail/unreal-recommencer"
     preparer
@@ -325,11 +365,11 @@ case "${1:-}" in
     J="$RACINE/travail/unreal-menus"
     preparer
     mkdir -p "$RACINE/travail/captures"
-    # Réglages d'essai : ceux du pilote ne sont ni lus ni changés.
-    rm -rf "$J/config"
+    # Réglages et records d'essai : ceux du pilote ne sont ni lus ni changés.
+    rm -rf "$J/config" "$J/donnees"
     REGLAGES="$J/config/drone-simul/interface.toml"
     menus() {
-      XDG_CONFIG_HOME="$J/config" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${@:2}" -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
+      XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${@:2}" -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
         "-DroneManette=$J/ordres" "-ExecCmds=Automation RunTests DroneUiJeu.$1;Quit" -abslog="$J/$1-ue.txt" >"$J/$1.txt" 2>&1 || true
       grep -ahoE 'DRONEUI_.*|DRONESIM_(DRONE|MODE|METEO|CARTE|CHARGEMENT|ECHEC|DECOR).*|Carte générée.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
       grep -aq "Result={Success}.*{$1}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
@@ -405,5 +445,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,20p "$0" >&2; exit 2 ;;
+  *) sed -n 2,21p "$0" >&2; exit 2 ;;
 esac

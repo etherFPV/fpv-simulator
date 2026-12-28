@@ -48,28 +48,28 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	using EKind = FDroneUiVerdict::EKind;
 	if (FakeDevice == EDroneUiDevice::None)
 	{
-		return { EKind::Refused, 0, { TEXT("refus.appareil"), {} } };
+		return { EKind::Refused, { TEXT("refus.appareil"), {} } };
 	}
 	if (!bCalibrated)
 	{
-		return { EKind::Refused, 0, { TEXT("refus.etalonnage"), {} } };
+		return { EKind::Refused, { TEXT("refus.etalonnage"), {} } };
 	}
 	if (FakeBetaflight != EDroneUiBetaflight::Ready)
 	{
-		return { EKind::Refused, 0, { FakeBetaflight == EDroneUiBetaflight::Stopped ? TEXT("refus.betaflight") : TEXT("refus.reglage"), {} } };
+		return { EKind::Refused, { FakeBetaflight == EDroneUiBetaflight::Stopped ? TEXT("refus.betaflight") : TEXT("refus.reglage"), {} } };
 	}
 	const FDroneUiMap* Map = FakeMaps.FindByPredicate([&](const FDroneUiMap& M) { return M.Id == Choice.Map; });
 	if (!Map || !FakeDrones.Num())
 	{
-		return { EKind::Refused, 0, { TEXT("refus.liste"), {} } };
+		return { EKind::Refused, { TEXT("refus.liste"), {} } };
 	}
 	if (Choice.Mode == EDroneUiMode::TimeTrial && !Map->Gates.Num())
 	{
-		return { EKind::Refused, 0, { TEXT("refus.portiques"), {} } };
+		return { EKind::Refused, { TEXT("refus.portiques"), {} } };
 	}
 	if (bTooHeavy)
 	{
-		return { EKind::Refused, 0, { TEXT("refus.poids"), {} } };
+		return { EKind::Refused, { TEXT("refus.poids"), {} } };
 	}
 	if (Choice.Mode == EDroneUiMode::Free)
 	{
@@ -82,14 +82,14 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	const FDroneUiWeather* Weather = FakeWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
 	if (Weather && !Weather->IsCalm())
 	{
-		return { EKind::Unranked, 0, { TEXT("verdict.non_classe.meteo"), {} } };
+		return { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
 	}
-	return { EKind::Ranked, Map == &FakeMaps[0] ? 24.318 : 0.0 };
+	return { EKind::Ranked, {}, FakeRecords, Map == &FakeMaps[0] ? FakeBest : TArray<FDroneUiRecord>() };
 }
 
-void FDroneUiFakeBackend::StartFlight(const FDroneUiChoice& Choice)
+void FDroneUiFakeBackend::StartFlight(const FDroneUiPrefs& Prefs)
 {
-	Flown = Choice;
+	Flown = Prefs.Choice;
 	++Flights;
 	Loading = 0;
 }
