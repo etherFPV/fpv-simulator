@@ -50,3 +50,6 @@ Le 27/12/2026, l'utilisateur a demandé d'implémenter toutes les étapes, de fu
 | 37 | 28/12 | Pas de contre-la-montre sur un parcours d'un seul passage | osciller dans le portique donnerait des tours de 2 ms | aucun ; le vol libre y reste possible |
 | 38 | 28/12 | Drone ou météo modifiés : temps « non classé », jugé sur le contenu et non sur le nom | un fichier renommé ne doit pas tromper le classement | aucun |
 | 39 | 28/12 | Une extension officielle est contrôlée par le jeu (empreinte de chaque fichier) avant d'être chargée, en plus de la signature d'Unreal | mesuré : Unreal signale un fichier signé dont un octet a changé, mais le charge quand même | un court temps de contrôle au lancement |
+| 40 | 28/12 | Maison des petits drones : fenêtres vitrées seulement, fenêtres ouvertes plus tard | une fenêtre ouverte demande un sol dehors et une limite de zone | une valeur à ajouter |
+| 41 | 28/12 | Bando de freestyle : trou de dalle ouvert sur deux travées, descente régulière | l'ancien tracé demandait de retourner la poussée juste avant le trou ; 2 chocs sur 24 vols | retirer les retouches et remettre l'ancien tracé |
+| 42 | 28/12 | Les essais dans Unreal tournent dans un écran virtuel | sans écran branché, tout essai échouait au démarrage ; plus de fenêtre qui s'ouvre pendant que tu travailles | retirer `ecran-virtuel.sh` de `scripts/unreal.sh` |
