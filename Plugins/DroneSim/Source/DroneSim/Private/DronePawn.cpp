@@ -412,13 +412,15 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	static const bool bRestart = DRONE_TEST_FLAG("DroneRecommencer");
 	const bool bLowered = bLesson && (LessonDemo == ELessonDemo::Back || LessonDemo == ELessonDemo::Advice);
 	const bool bSwitch = DemoTime > 0 && !bLowered && (!bRestart || PlayRestart(Sim));
-	const uint16 Channels[16] = { Stick(Roll), Stick(Pitch), Restart == ERestart::Fly ? Gas : uint16(1000), 1500, uint16(bSwitch ? 2000 : 1000), 2000,
+	uint16 Channels[16] = { Stick(Roll), Stick(Pitch), Restart == ERestart::Fly ? Gas : uint16(1000), 1500, uint16(bSwitch ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
-	Sim.SetKeyboard(Channels);
 	if (bLesson)
 	{
+		SteerLesson(Sim, Channels);
+		Sim.SetKeyboard(Channels);
 		return;
 	}
+	Sim.SetKeyboard(Channels);
 	if (Latency)
 	{
 		if (Elapsed > 3 && Latency->Compare())
