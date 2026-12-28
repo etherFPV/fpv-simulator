@@ -79,7 +79,13 @@ impl Catalog {
             };
             match part {
                 Ok(part) => all.add_local(part, &file),
-                Err(broken) => all.broken.push(broken),
+                Err((id, why)) => {
+                    // Sans nom, la fiche ignorée ne bloque pas celle du programme.
+                    let own = |e: &Entry| e.file.is_none() && e.part.id.as_str() == id;
+                    let public = all.entries().any(own);
+                    all.broken
+                        .push((if public { String::new() } else { id }, why));
+                }
             }
         }
         Ok(all)

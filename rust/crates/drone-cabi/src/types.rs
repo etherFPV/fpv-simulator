@@ -1123,6 +1123,8 @@ pub const DS_WORKSHOP_LIMIT: u32 = 10;
 pub const DS_WORKSHOP_PART: u32 = 11;
 /// Fichier ou dossier que le système refuse.
 pub const DS_WORKSHOP_FILES: u32 = 12;
+/// Erreur interne ; la demande suivante repart.
+pub const DS_WORKSHOP_INTERNAL: u32 = 13;
 
 /// Hélices, moteurs, batterie : ordre de `parts` et de `part_counts`.
 pub const DS_WORKSHOP_PROP: u32 = 0;

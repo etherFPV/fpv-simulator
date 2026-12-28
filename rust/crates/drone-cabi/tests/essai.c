@@ -746,7 +746,7 @@ static DsCatalog *ouvrir_tout(const char *base, const char *racine, uint32_t con
   DsCatalog *c;
   DsCatalogView v;
   char m[512] = "";
-  if (api->open_library(base, racine, NULL, &c, m, sizeof m) != DS_OK) fprintf(stderr, "%s\n", m);
+  if (api->open_library(base, racine, &c, m, sizeof m) != DS_OK) fprintf(stderr, "%s\n", m);
   VERIFIER(c && api->catalog_view(c, &v) == DS_OK && api->catalog_extensions(c, x) == DS_OK);
   VERIFIER(v.count == contenus);
   for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 22));
@@ -1161,7 +1161,7 @@ static void profil_rouvert(const char *base, char **a) {
   DsCatalog *tout;
   char data[64];
   snprintf(data, sizeof data, "%s/joueur", joueur);
-  VERIFIER(api->open_library(base, NULL, data, &tout, NULL, 0) == DS_OK);
+  VERIFIER(api->open_player_library(base, NULL, data, &tout, NULL, 0) == DS_OK);
   q = ALLER_RETOUR, q.drone = COMPOSE;
   VERIFIER(records(tout, racine, &q, r2) == 0 && records(tout, racine, &ALLER_RETOUR, r2) == 1);
   VERIFIER(api->close_catalog(tout) == DS_OK);
@@ -1662,6 +1662,7 @@ static void atelier(const char *base) {
   VERIFIER(api->close_workshop(NULL) == DS_OK);
 
   VERIFIER(api->open_workshop(data, "/absent", "/absent", &w, m, sizeof m) == DS_OK && !m[0]);
+  VERIFIER(api->workshop_view(w, &v) == DS_OK && (v.busy || v.done == 1));
   v = finir(w);
   VERIFIER(!v.problem && v.done == 1 && v.drone_count == 1 && v.has_before && !v.kept && !v.finding_count);
   VERIFIER(v.part_counts[DS_WORKSHOP_PROP] == 3 && v.part_counts[DS_WORKSHOP_MOTOR] == 3 && v.part_counts[DS_WORKSHOP_BATTERY] == 4);
@@ -1682,7 +1683,7 @@ static void atelier(const char *base) {
   VERIFIER(demander(w, DS_WORKSHOP_VALIDATE).problem == DS_WORKSHOP_NO_PROGRAM);
 
   /* Dans la liste, et choisi comme un drone livré, qui ne change pas. */
-  VERIFIER(api->open_library(base, NULL, data, &c, m, sizeof m) == DS_OK && api->catalog_view(c, &liste) == DS_OK);
+  VERIFIER(api->open_player_library(base, NULL, data, &c, m, sizeof m) == DS_OK && api->catalog_view(c, &liste) == DS_OK);
   const DsContent *k = &liste.contents[22];
   VERIFIER(liste.count == 23 && !strcmp(k->id, COMPOSE) && !strcmp(k->kind, "drone") && !strcmp(k->title_fr, "5 pouces générique 2"));
   VERIFIER(k->state == DS_CONTENT_AVAILABLE && !k->calibrated && !k->community && k->check == DS_CHECK_NEVER);
@@ -1700,7 +1701,7 @@ static void atelier(const char *base) {
   /* Un drone au nom d'un drone livré, avec les fichiers d'un autre : refusé, sans rien cacher. */
   snprintf(ordre, sizeof ordre, "cd '%s' && for d in drones built; do cp -r $d/generic-5in-2 $d/5inch-6s; done", data);
   VERIFIER(system(ordre) == 0);
-  VERIFIER(api->open_library(base, NULL, data, &c, m, sizeof m) == DS_OK && api->catalog_view(c, &liste) == DS_OK);
+  VERIFIER(api->open_player_library(base, NULL, data, &c, m, sizeof m) == DS_OK && api->catalog_view(c, &liste) == DS_OK);
   VERIFIER(liste.count == 24 && !strcmp(liste.contents[22].id, "local/5inch-6s") && liste.contents[22].state == DS_CONTENT_REFUSED);
   VERIFIER(proche(masse(c, "5inch-6s"), livre));
   VERIFIER(api->create(NULL, &s) == DS_OK && api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
@@ -1715,7 +1716,7 @@ static void atelier(const char *base) {
   VERIFIER(system(ordre) == 0);
 
   /* Sans dossier du joueur : aucun drone composé, et rien n'est créé. */
-  VERIFIER(api->open_library(base, NULL, "/tmp/essai-atelier-absent", &c, m, sizeof m) == DS_OK && api->catalog_view(c, &liste) == DS_OK);
+  VERIFIER(api->open_player_library(base, NULL, "/tmp/essai-atelier-absent", &c, m, sizeof m) == DS_OK && api->catalog_view(c, &liste) == DS_OK);
   VERIFIER(liste.count == 22 && access("/tmp/essai-atelier-absent", F_OK));
   refuse_drone(c, COMPOSE, "absent de l'atelier");
   VERIFIER(api->destroy(s) == DS_OK);
@@ -1744,7 +1745,7 @@ static void atelier_vole(const char *base, char **a) {
     VERIFIER(!v.problem && api->workshop_drone(w, 1, &d) == DS_OK && d.check == DS_CHECK_FLOWN);
   }
   VERIFIER(api->close_workshop(w) == DS_OK);
-  VERIFIER(api->open_library(base, NULL, data, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->open_player_library(base, NULL, data, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
   VERIFIER(api->choose_vehicle(s, 0, c, COMPOSE) == DS_OK && api->close_catalog(c) == DS_OK);
   charger(PARCOURS);
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);

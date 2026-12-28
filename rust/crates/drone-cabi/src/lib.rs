@@ -284,13 +284,10 @@ pub struct DsApi {
         unsafe extern "C" fn(s: *mut DsSession, style: *const c_char, look: *const c_char) -> i32,
     /// `open_catalog`, plus les extensions du joueur rangées dans `extensions`, qui peut manquer.
     /// Une extension refusée ne touche qu'elle-même : `catalog_extensions` dit pourquoi, ses
-    /// contenus n'existent pas. NULL : la base seule. `player` : le `data` de `open_workshop`, ou
-    /// NULL. Ses drones « local/nom » s'emploient comme les autres ; `choose_vehicle` les relit,
-    /// mais la liste date de l'ouverture : rouvrir après l'atelier.
+    /// contenus n'existent pas. NULL : la base seule.
     pub open_library: unsafe extern "C" fn(
         base: *const c_char,
         extensions: *const c_char,
-        player: *const c_char,
         out: *mut *mut DsCatalog,
         error: *mut c_char,
         error_len: usize,
@@ -412,7 +409,8 @@ pub struct DsApi {
     pub note_map: unsafe extern "C" fn(s: *mut DsSession, id: *const c_char) -> i32,
     /// Atelier : change hélices, moteurs et batterie d'un drone, sans session. `data` : dossier du
     /// joueur, créé au besoin ; rien n'est écrit ailleurs. `headless` et `betaflight` : programmes
-    /// du vol automatique, qui peuvent manquer. Le premier modèle est choisi aussitôt.
+    /// du vol automatique, qui peuvent manquer. N'attend rien : `busy`, puis le premier modèle
+    /// choisi et les listes remplies, ou `DS_WORKSHOP_FILES` si le dossier est illisible.
     pub open_workshop: unsafe extern "C" fn(
         data: *const c_char,
         headless: *const c_char,
@@ -425,7 +423,7 @@ pub struct DsApi {
     /// Rang dans la liste, moins de `drone_count`. Relire après chaque `done`.
     pub workshop_drone:
         unsafe extern "C" fn(w: *const DsWorkshop, index: u32, out: *mut DsWorkshopDrone) -> i32,
-    /// `slot` : `DS_WORKSHOP_PROP`, `MOTOR` ou `BATTERY`. La liste ne change jamais.
+    /// `slot` : `DS_WORKSHOP_PROP`, `MOTOR` ou `BATTERY`. Ne change plus après l'ouverture.
     pub workshop_part: unsafe extern "C" fn(
         w: *const DsWorkshop,
         slot: u32,
@@ -437,8 +435,20 @@ pub struct DsApi {
         unsafe extern "C" fn(w: *mut DsWorkshop, drone: u32, parts: *const [u32; 3]) -> i32,
     /// `DS_WORKSHOP_KEEP`, `VALIDATE` ou `STOP`. La suite se lit dans `workshop_view`.
     pub workshop_do: unsafe extern "C" fn(w: *mut DsWorkshop, action: u32) -> i32,
-    /// Arrête un vol automatique et abandonne le brouillon. NULL accepté.
+    /// Abandonne le brouillon. NULL accepté. Attend la demande en cours : pour ne rien figer,
+    /// demander `DS_WORKSHOP_STOP`, puis fermer quand `busy` vaut 0.
     pub close_workshop: unsafe extern "C" fn(w: *mut DsWorkshop) -> i32,
+    /// `open_library`, plus les drones « local/nom » de l'atelier. `player` : le `data` de
+    /// `open_workshop`, ou NULL. `choose_vehicle` les relit, mais la liste date de l'ouverture :
+    /// rouvrir après l'atelier. Relit chaque drone : hors du fil du jeu s'il y en a beaucoup.
+    pub open_player_library: unsafe extern "C" fn(
+        base: *const c_char,
+        extensions: *const c_char,
+        player: *const c_char,
+        out: *mut *mut DsCatalog,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -527,6 +537,7 @@ static API: DsApi = DsApi {
     workshop_try,
     workshop_do,
     close_workshop,
+    open_player_library,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -1269,6 +1280,17 @@ unsafe extern "C" fn open_catalog(
 }
 
 unsafe extern "C" fn open_library(
+    base: *const c_char,
+    extensions: *const c_char,
+    out: *mut *mut DsCatalog,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { open_player_library(base, extensions, std::ptr::null(), out, error, error_len) }
+}
+
+unsafe extern "C" fn open_player_library(
     base: *const c_char,
     extensions: *const c_char,
     player: *const c_char,

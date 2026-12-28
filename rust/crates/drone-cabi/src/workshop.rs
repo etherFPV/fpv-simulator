@@ -9,6 +9,7 @@ use hangar_core::Refusal;
 use hangar_core::catalog::models;
 use hangar_core::flight::{Flight, Problem};
 use hangar_core::workspace::{Base, Change, Check, Programs, Report, Workspace};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -27,7 +28,12 @@ const MAX_FLIGHT: Duration = Duration::from_secs(240);
 const WHY: &str = "atelier du jeu";
 
 enum Order {
-    Try { drone: usize, parts: [u32; 3] },
+    /// La première : le premier modèle, sans changement.
+    Open,
+    Try {
+        drone: usize,
+        parts: [u32; 3],
+    },
     Keep,
     Validate,
 }
@@ -40,7 +46,7 @@ struct Shared {
 struct State {
     view: DsWorkshopView,
     drones: Vec<DsWorkshopDrone>,
-    parts: [Vec<DsWorkshopPart>; 3],
+    parts: Parts,
     /// Départ du vol automatique.
     started: Option<Instant>,
 }
@@ -58,41 +64,36 @@ impl DsWorkshop {
     }
 
     fn limited(data: &Path, programs: Programs, limit: Duration) -> Result<Self, Failure> {
-        // La raison porterait un chemin de la machine.
-        let workspace = Workspace::open(data);
-        let workspace =
-            workspace.map_err(|_| Failure::Failed("Dossier de l'atelier illisible".into()))?;
-        let ids = SLOTS.map(|(_, kind)| {
-            let all = workspace.catalog.entries();
-            let all = all.filter(|e| e.part.kind == kind);
-            all.map(|e| e.part.id.to_string()).collect::<Vec<_>>()
-        });
-        let parts = SLOTS.map(|(_, kind)| {
-            let all = workspace.catalog.entries();
-            let all = all.filter(|e| e.part.kind == kind);
-            all.map(|e| part(&e.part, e.file.is_some())).collect()
-        });
-        let mut bench = Bench {
-            workspace,
-            programs,
-            limit,
-            ids,
-            rows: vec![],
-            drone: 0,
-            wanted: [DS_WORKSHOP_SAME; 3],
-        };
-        let drones = bench.reload();
-        let drones =
-            drones.map_err(|_| Failure::Failed("Drones de l'atelier illisibles".into()))?;
-        let mut view = empty();
-        view.drone_count = drones.len() as u32;
-        view.part_counts = [0, 1, 2].map(|k: usize| Vec::len(&parts[k]) as u32);
+        let (data, mut programs) = (data.to_owned(), Some(programs));
+        let mut bench = None;
+        Self::start(move |order, stop| {
+            if let Some(programs) = programs.take() {
+                return match Bench::open(&data, programs, limit) {
+                    Ok((mut opened, parts)) => {
+                        let mut answer = opened.obey(order, stop);
+                        answer.parts = Some(parts);
+                        bench = Some(opened);
+                        answer
+                    }
+                    Err(problem) => Answer::failed(problem),
+                };
+            }
+            // Ouverture ratée : il reste à fermer.
+            let failed = || Answer::failed(DS_WORKSHOP_FILES);
+            bench.as_mut().map_or_else(failed, |b| b.obey(order, stop))
+        })
+    }
+
+    /// Rien n'attend ici : `work` ouvre l'atelier à la première demande, dans son thread.
+    fn start(
+        work: impl FnMut(&Order, &dyn Fn() -> bool) -> Answer + Send + 'static,
+    ) -> Result<Self, Failure> {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             state: Mutex::new(State {
-                view,
-                drones,
-                parts,
+                view: empty(),
+                drones: vec![],
+                parts: Default::default(),
                 started: None,
             }),
         });
@@ -100,14 +101,14 @@ impl DsWorkshop {
         let seen = shared.clone();
         let thread = std::thread::Builder::new()
             .name("atelier".into())
-            .spawn(move || run(bench, &seen, &received))
+            .spawn(move || run(work, &seen, &received))
             .map_err(|e| Failure::Failed(e.to_string()))?;
         let workshop = Self {
             shared,
             orders: Some(orders),
             thread: Some(thread),
         };
-        workshop.attempt(0, [DS_WORKSHOP_SAME; 3])?;
+        workshop.send(Order::Open)?;
         Ok(workshop)
     }
 
@@ -211,18 +212,49 @@ fn empty() -> DsWorkshopView {
     }
 }
 
+/// Réponse à une demande, avec les listes qui ont pu changer.
+struct Answer {
+    view: DsWorkshopView,
+    drones: Option<Drones>,
+    parts: Option<Parts>,
+}
+
+impl Answer {
+    fn failed(problem: u32) -> Self {
+        Self {
+            view: DsWorkshopView { problem, ..empty() },
+            drones: None,
+            parts: None,
+        }
+    }
+}
+
 /// Linux tue les vols avec le thread qui les a lancés : tout se fait dans celui-ci.
-fn run(mut bench: Bench, shared: &Shared, orders: &Receiver<Order>) {
+fn run(
+    mut work: impl FnMut(&Order, &dyn Fn() -> bool) -> Answer,
+    shared: &Shared,
+    orders: &Receiver<Order>,
+) {
     while let Ok(order) = orders.recv() {
         let stop = || shared.stop.load(Relaxed);
-        let (mut next, drones) = bench.obey(&order, &stop);
+        // Un calcul qui panique ne bloque pas l'atelier : la demande suivante repart.
+        let made = catch_unwind(AssertUnwindSafe(|| work(&order, &stop)));
         let mut state = lock(shared);
-        next.part_counts = state.view.part_counts;
-        next.done = state.view.done + 1;
-        if let Some(drones) = drones {
+        let mut made = made.unwrap_or_else(|_| {
+            let mut failed = Answer::failed(DS_WORKSHOP_INTERNAL);
+            (failed.view.drone, failed.view.parts) = (state.view.drone, state.view.parts);
+            failed
+        });
+        if let Some(drones) = made.drones.take() {
             state.drones = drones;
         }
+        if let Some(parts) = made.parts.take() {
+            state.parts = parts;
+        }
+        let mut next = made.view;
+        next.done = state.view.done + 1;
         next.drone_count = state.drones.len() as u32;
+        next.part_counts = [0, 1, 2].map(|k: usize| state.parts[k].len() as u32);
         state.started = None;
         state.view = next;
     }
@@ -264,12 +296,39 @@ struct Row {
 }
 
 type Drones = Vec<DsWorkshopDrone>;
+type Parts = [Vec<DsWorkshopPart>; 3];
 
 impl Bench {
-    /// Demande, puis brouillon recalculé. Avec la liste des drones si elle a pu changer.
-    fn obey(&mut self, order: &Order, stop: &dyn Fn() -> bool) -> (DsWorkshopView, Option<Drones>) {
+    /// Avec les pièces montrées. La raison d'un échec porterait un chemin de la machine.
+    fn open(data: &Path, programs: Programs, limit: Duration) -> Result<(Self, Parts), u32> {
+        let workspace = Workspace::open(data).map_err(|_| DS_WORKSHOP_FILES)?;
+        let ids = SLOTS.map(|(_, kind)| {
+            let all = workspace.catalog.entries();
+            let all = all.filter(|e| e.part.kind == kind);
+            all.map(|e| e.part.id.to_string()).collect::<Vec<_>>()
+        });
+        let parts = SLOTS.map(|(_, kind)| {
+            let all = workspace.catalog.entries();
+            let all = all.filter(|e| e.part.kind == kind);
+            all.map(|e| part(&e.part, e.file.is_some())).collect()
+        });
+        let bench = Self {
+            workspace,
+            programs,
+            limit,
+            ids,
+            rows: vec![],
+            drone: 0,
+            wanted: [DS_WORKSHOP_SAME; 3],
+        };
+        Ok((bench, parts))
+    }
+
+    /// Demande, puis brouillon recalculé.
+    fn obey(&mut self, order: &Order, stop: &dyn Fn() -> bool) -> Answer {
         let (mut failed, mut view, mut drones) = (0, empty(), None);
         let mut done = match *order {
+            Order::Open => Ok(()),
             Order::Try { drone, parts } => {
                 (self.drone, self.wanted) = (drone, parts);
                 self.report(&mut view)
@@ -293,7 +352,11 @@ impl Bench {
         if failed != 0 {
             (view.problem, view.failed) = (DS_WORKSHOP_FAILED, failed);
         }
-        (view, drones)
+        Answer {
+            view,
+            drones,
+            parts: None,
+        }
     }
 
     /// Relit les drones de la machine et garde le même choisi, s'il existe encore.
@@ -413,14 +476,16 @@ impl Bench {
             let made = self.workspace.preview(&row.base, changes);
             made.map_err(|e| problem(&e))
         };
-        let before = preview(&[])?;
-        if let Some(f) = &before.flight {
-            (view.has_before, view.before) = (1, figures(&before, f));
+        let before = preview(&[]);
+        if let Ok((b, f)) = before.as_ref().map(|b| (b, &b.flight))
+            && let Some(f) = f
+        {
+            (view.has_before, view.before) = (1, figures(b, f));
         }
-        let after = if changes.is_empty() {
-            before
-        } else {
-            preview(&changes)?
+        let after = match before {
+            // Une pièce manque au drone gardé : le nouveau montage s'en passe peut-être.
+            Ok(_) | Err(DS_WORKSHOP_PART) if !changes.is_empty() => preview(&changes)?,
+            before => before?,
         };
         let flight = after.flight.as_ref().ok_or(DS_WORKSHOP_PART)?;
         (view.has_after, view.after) = (1, figures(&after, flight));
@@ -771,7 +836,8 @@ mod tests {
         drop(w);
         gone(4);
 
-        let w = p.open(Duration::from_millis(300));
+        // Dix fois le calcul qui précède le vol : une machine chargée lance quand même les deux.
+        let w = p.open(Duration::from_secs(2));
         w.attempt(1, [DS_WORKSHOP_SAME; 3]).ok().unwrap();
         done(&w);
         assert_eq!(ask(&w, DS_WORKSHOP_VALIDATE).problem, DS_WORKSHOP_TIMEOUT);
@@ -786,10 +852,48 @@ mod tests {
             headless: "/absent".into(),
             betaflight: "/absent".into(),
         };
-        let Err(e) = DsWorkshop::open(&p.0.join("data"), programs) else {
-            panic!("un fichier n'est pas un dossier");
+        let w = DsWorkshop::open(&p.0.join("data"), programs).ok().unwrap();
+        let v = done(&w);
+        assert_eq!((v.problem, v.drone_count), (DS_WORKSHOP_FILES, 0));
+        assert_eq!(ask(&w, DS_WORKSHOP_KEEP).problem, DS_WORKSHOP_FILES);
+    }
+
+    /// La comparaison est impossible, le nouveau montage non.
+    #[test]
+    fn a_missing_part_can_be_replaced() {
+        let p = Player::new("manque");
+        let catalog = p.0.join("data/catalog");
+        fs::create_dir_all(&catalog).unwrap();
+        let own = include_str!("../../hangar-core/catalog/generic-battery-2200.toml")
+            .replace("battery/generic-2200", "battery/perso");
+        fs::write(catalog.join("perso.toml"), own).unwrap();
+        let w = p.open(LONG);
+        with(&w, DS_WORKSHOP_BATTERY, "battery/perso");
+        assert_eq!(ask(&w, DS_WORKSHOP_KEEP).kept, 1);
+        drop(w);
+        fs::remove_file(catalog.join("perso.toml")).unwrap();
+
+        let w = p.open(LONG);
+        w.attempt(1, [DS_WORKSHOP_SAME; 3]).ok().unwrap();
+        let v = done(&w);
+        assert_eq!((v.problem, v.has_after), (DS_WORKSHOP_PART, 0));
+        let v = with(&w, DS_WORKSHOP_BATTERY, "battery/generic-1480");
+        assert_eq!((v.problem, v.has_before, v.has_after), (0, 0, 1), "{v:?}");
+        let v = ask(&w, DS_WORKSHOP_KEEP);
+        assert_eq!((v.problem, v.kept, v.has_before), (0, 1, 1));
+    }
+
+    #[test]
+    fn a_panic_does_not_lock_the_workshop() {
+        let mut calls = 0;
+        let work = move |_: &Order, _: &dyn Fn() -> bool| {
+            calls += 1;
+            assert_ne!(calls, 2, "panique voulue");
+            Answer::failed(DS_WORKSHOP_OK)
         };
-        let e = e.explain().1;
-        assert!(!e.contains('/'), "{e}");
+        let w = DsWorkshop::start(work).ok().unwrap();
+        assert_eq!(done(&w).problem, DS_WORKSHOP_OK);
+        assert_eq!(ask(&w, DS_WORKSHOP_KEEP).problem, DS_WORKSHOP_INTERNAL);
+        assert_eq!(ask(&w, DS_WORKSHOP_KEEP).problem, DS_WORKSHOP_OK);
     }
 }

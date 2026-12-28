@@ -919,6 +919,11 @@
 #define DS_WORKSHOP_FILES 12
 
 /*
+ Erreur interne ; la demande suivante repart.
+ */
+#define DS_WORKSHOP_INTERNAL 13
+
+/*
  Hélices, moteurs, batterie : ordre de `parts` et de `part_counts`.
  */
 #define DS_WORKSHOP_PROP 0
@@ -2435,13 +2440,10 @@ typedef struct DsApi {
   /*
    `open_catalog`, plus les extensions du joueur rangées dans `extensions`, qui peut manquer.
    Une extension refusée ne touche qu'elle-même : `catalog_extensions` dit pourquoi, ses
-   contenus n'existent pas. NULL : la base seule. `player` : le `data` de `open_workshop`, ou
-   NULL. Ses drones « local/nom » s'emploient comme les autres ; `choose_vehicle` les relit,
-   mais la liste date de l'ouverture : rouvrir après l'atelier.
+   contenus n'existent pas. NULL : la base seule.
    */
   int32_t (*open_library)(const char *base,
                           const char *extensions,
-                          const char *player,
                           struct DsCatalog **out,
                           char *error,
                           uintptr_t error_len);
@@ -2574,7 +2576,8 @@ typedef struct DsApi {
   /*
    Atelier : change hélices, moteurs et batterie d'un drone, sans session. `data` : dossier du
    joueur, créé au besoin ; rien n'est écrit ailleurs. `headless` et `betaflight` : programmes
-   du vol automatique, qui peuvent manquer. Le premier modèle est choisi aussitôt.
+   du vol automatique, qui peuvent manquer. N'attend rien : `busy`, puis le premier modèle
+   choisi et les listes remplies, ou `DS_WORKSHOP_FILES` si le dossier est illisible.
    */
   int32_t (*open_workshop)(const char *data,
                            const char *headless,
@@ -2588,7 +2591,7 @@ typedef struct DsApi {
    */
   int32_t (*workshop_drone)(const struct DsWorkshop *w, uint32_t index, struct DsWorkshopDrone *out);
   /*
-   `slot` : `DS_WORKSHOP_PROP`, `MOTOR` ou `BATTERY`. La liste ne change jamais.
+   `slot` : `DS_WORKSHOP_PROP`, `MOTOR` ou `BATTERY`. Ne change plus après l'ouverture.
    */
   int32_t (*workshop_part)(const struct DsWorkshop *w,
                            uint32_t slot,
@@ -2603,9 +2606,21 @@ typedef struct DsApi {
    */
   int32_t (*workshop_do)(struct DsWorkshop *w, uint32_t action);
   /*
-   Arrête un vol automatique et abandonne le brouillon. NULL accepté.
+   Abandonne le brouillon. NULL accepté. Attend la demande en cours : pour ne rien figer,
+   demander `DS_WORKSHOP_STOP`, puis fermer quand `busy` vaut 0.
    */
   int32_t (*close_workshop)(struct DsWorkshop *w);
+  /*
+   `open_library`, plus les drones « local/nom » de l'atelier. `player` : le `data` de
+   `open_workshop`, ou NULL. `choose_vehicle` les relit, mais la liste date de l'ouverture :
+   rouvrir après l'atelier. Relit chaque drone : hors du fil du jeu s'il y en a beaucoup.
+   */
+  int32_t (*open_player_library)(const char *base,
+                                 const char *extensions,
+                                 const char *player,
+                                 struct DsCatalog **out,
+                                 char *error,
+                                 uintptr_t error_len);
 } DsApi;
 
 #ifdef __cplusplus
