@@ -71,7 +71,7 @@ Fichiers : `physics.toml` du drone, `extension.toml` (nouvelle version), essai d
 | Vrai Betaflight | 0,10 m ; rotations à 1,2 % au plus | oui |
 | 5 pouces | fiche inchangée | oui |
 
-Piste pour la durée, non vérifiée : le courant à mi-gaz, que le banc ne donne pas. Aussi : maison volée 3 fois 3 tours à l'allure 1, sans choc, 0,18 m d'écart au plus. L'essai « monte de plus de 10 m sur Terre » (`mars.rs`) n'est plus tenu par ce drone (9,6 m) : il pousse à fond sans Betaflight et bascule après 1 s, avec les deux fiches ; seuil gardé, écart inscrit dans l'essai.
+Piste pour la durée, non vérifiée : le courant à mi-gaz, que le banc ne donne pas. Aussi : maison volée 3 fois 3 tours à l'allure 1, sans choc, 0,18 m d'écart au plus. L'essai « monte de plus de 10 m sur Terre » (`mars.rs`) n'est plus tenu par ce drone (9,6 m) : il pousse à fond sans Betaflight et se retourne en 0,9 s ; seuil gardé, écart inscrit dans l'essai. Cause mesurée, normale : la montée est instable, car le vent relatif agrandit tout penché par le moment des hélices (`km`). Penchés de 0,001 rad au départ, les trois drones se retournent (0,52 s, 0,72 s et 0,61 s pour le petit) ; sans `km`, aucun ; parfaitement droits, aucun. L'appui au sol laisse 1e-7 rad au petit et au 5 pouces de référence, zéro à l'autre. La fiche, symétrique, n'est pas en cause.
 
 Critère manqué : écrit dans la fiche et ici ; ni la limite, ni une résistance choisie après coup ne le rattrape.
 
@@ -81,6 +81,7 @@ Fichiers : `drone-rules`, `drone-runtime`, `drone-cabi`, puis `Plugins/`. Une se
 - [x] Remise à l'endroit, sans bouton de plus : petit drone sur le dos (plus de 60° [S]), interrupteur baissé, immobile une demi-seconde. Aujourd'hui, ce geste le renvoie au départ en course. Le jeu le pose à plat au même endroit, même batterie, moteurs coupés ; 2 s ajoutées au tour en cours [S]. Sans la place : retour au départ, et la raison s'affiche. Jamais tant qu'il est armé ou que l'interrupteur est levé. Une phrase à chaque fois : « Remis à l'endroit : ce n'est pas une simulation », et « +2 s » en course.
 - [x] Pas dans une leçon, une poursuite ni une course contre l'ordinateur, dont l'horloge ne connaît pas la pénalité : tout y reste comme avant.
 - [x] Essais : sur le dos au sol, réussi ; sous une étagère trop basse, retour au départ avec la raison ; rejeu identique dans les deux cas ; le tour garde ses 2 s ; un gros drone sur le dos revient au départ.
+- [x] Avec le vrai Betaflight, dans la maison (`drone-headless retourne`, ajouté à `scripts/vols.sh`) : tonneau, chute sur le dos à 6 m/s, resté armé 3 s sans aide, désarmé, remis à l'endroit à 1 cm près, réarmé en moins de 1 s, tenu à 1 m du sol à 0,14 m près ; rejeu identique. Cassé de quatre façons, il échoue à chaque fois : jamais demandé, permis armé, posé à 30 cm, Betaflight non prévenu de la rotation.
 - [x] Dégâts : toujours aucun pour ce drone. Aucune énergie de rupture publiée ; le menu continue de le dire.
 - [ ] Alertes de batterie : les 3,5 et 3,3 V du jeu sont ceux d'un gros drone ; S1 donne 3,2 et 3,0 V. Ne changer qu'après l'étape 1, par la fiche, avec 3,5 et 3,3 V par défaut.
 
