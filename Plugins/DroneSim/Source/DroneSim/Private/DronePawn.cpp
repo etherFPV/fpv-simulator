@@ -374,7 +374,9 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		return;
 	}
 	const DsSeatState& S = Sim.GetState();
-	const bool bReady = S.has_report && (S.armed || S.arming_blocks == 0) && S.phase == DS_PHASE_FLYING;
+	// Contre l'ordinateur, armer avant le signal est un faux départ ; et le classement n'est définitif qu'à la fin de la course.
+	const DsRace* Race = Sim.GetRace();
+	const bool bReady = S.has_report && (S.armed || S.arming_blocks == 0) && S.phase == DS_PHASE_FLYING && (!Race || Race->phase >= DS_RACE_RUNNING);
 	if (bReady && DemoTime == 0)
 	{
 		DemoGround = S.position_m[2];
@@ -430,7 +432,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 			++Photos;
 			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *FString::Printf(TEXT("-%d.png"), Photos)), LapsDemo > 0, false);
 		}
-		if (DemoEnd == 0 && bRouteDone)
+		if (DemoEnd == 0 && bRouteDone && (!Race || Race->phase == DS_RACE_OVER))
 		{
 			// Le résultat du tour doit avoir le temps de s'afficher.
 			DemoEnd = Elapsed + (LapsDemo > 0 ? 1 : 0.3);

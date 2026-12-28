@@ -115,9 +115,17 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	}
 	for (const int32 Seat : DroneSim::SeatOrder(Race))
 	{
-		Write(DroneSim::SeatLine(Race, Seat), X, Y, DroneSim::RivalColor(Seat), Size);
+		const FString Line = DroneSim::SeatLine(Race, Seat);
+		Write(Line, X, Y, DroneSim::RivalColor(Seat), Size);
+		if (bOver && !bRaceLogged)
+		{
+			// Le temps du simulateur et la ligne dessinée : l'essai les compare.
+			UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CLASSEMENT place=%d rang=%u etat=%u ns=%llu ligne=%s"), Seat, Race.seats[Seat].rank, Race.seats[Seat].state, Race.seats[Seat].time_ns, *Line);
+		}
 		Y += bOver ? 0.06f : 0.045f;
 	}
+	// Remis à zéro pour la revanche.
+	bRaceLogged = bOver;
 
 	Write(Sim.GetRaceNews(), 0.5f, 0.25f, FColor::Yellow);
 	if (Sim.IsPaused())
