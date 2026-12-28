@@ -102,7 +102,7 @@ fn it_follows_a_moving_target() {
             position: target,
             velocity,
         });
-        assert!(k < 1_500 || b.off(target) < 1.5, "{k} : {}", b.off(target));
+        assert!(k < 1_500 || b.off(target) < 0.7, "{k} : {}", b.off(target));
     }
 }
 
