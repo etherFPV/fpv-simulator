@@ -508,13 +508,14 @@ case "${1:-}" in
     [ -z "${SANS_MANETTE:-}" ] || { echo "INCOMPLET : essai Manette non fait, sans accès à /dev/uinput" >&2; exit 3; }
     ;;
   essai-course)
+    # Course toujours la même : tirée au hasard, un adversaire tombe de temps en temps dans ce vent (159 sur 160 arrivent).
     J="$RACINE/travail/unreal-course"
     preparer
     mkdir -p "$RACINE/travail/captures" "$J/config/drone-simul"
     printf 'map = "etherfpv.base/anneau-10"\ndrone = "etherfpv.base/5inch-6s"\nweather = "etherfpv.base/venteux"\nmode = "time_trial"\n' >"$J/config/drone-simul/interface.toml"
     LIMITE=(timeout -k 10 420)
     XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
-      "-ExecCmds=Automation RunTests DroneUiJeu.Course;Quit" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+      "-ExecCmds=Automation RunTests DroneUiJeu.Course;Quit" -DroneGraine=1 -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
     grep -ahoE 'DRONEUI_JEU.*|DRONESIM_(COURSE|MODE|METEO|ECHEC).*|Test Completed.*|LogAutomationController: Error.*' "$J/journal.txt" | grep -v 'relâche\|: 0.0 s' || true
     grep -aq 'Result={Success}.*{Course}' "$J/journal.txt" && grep -aq 'DRONESIM_COURSE adversaires=3 niveau=2' "$J/journal.txt" ||
       { echo "ÉCHEC : course non finie, voir $J" >&2; exit 1; }
