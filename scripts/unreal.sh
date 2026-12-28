@@ -283,8 +283,9 @@ case "${1:-}" in
         # Dix portiques contre le vent, sans rien toucher.
         grep -aq 'DRONESIM_PARCOURS portiques=10 traversees=10 chocs=0' "$J/journal.txt" ||
           { echo "ÉCHEC : tour manqué ($k), voir $J" >&2; exit 1; }
-        # Le vent a vraiment soufflé sur le drone.
-        grep -ao 'DRONESIM_DEMO.*' "$J/journal.txt" | awk -v min="$([ "$k" = rafales ] && echo 5 || echo 0.5)" \
+        # Le vent a vraiment soufflé sur le drone. Rafales : à 3 m du sol, le vent moyen de 7 m/s en fait 5,6,
+        # et 9 avec trois écarts types de turbulence ; une rafale y monte à 10,3 [Calculé].
+        grep -ao 'DRONESIM_DEMO.*' "$J/journal.txt" | awk -v min="$([ "$k" = rafales ] && echo 9 || echo 0.5)" \
           '{ sub(/.*vent=/, ""); if ($0 + 0 > max) max = $0 + 0 } END { exit !(max > min) }' ||
           { echo "ÉCHEC : aucun vent mesuré ($k), voir $J" >&2; exit 1; }
       ) &

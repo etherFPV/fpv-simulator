@@ -141,6 +141,7 @@ fn drag_follows_the_formula() {
     assert!((got / left - 1.0).abs() < 1e-3, "{got} m/s, attendu {left}");
 }
 
+/// Il repart de zéro au départ, pour y retrouver les mêmes rafales ; ailleurs, l'épreuve continue.
 #[test]
 fn weather_time_only_runs_in_flight() {
     let mut sim = sim(Level::Off);
@@ -170,9 +171,15 @@ fn weather_time_only_runs_in_flight() {
     run(&mut sim, &silent, 1_000);
     assert_eq!(sim.phase(), Phase::Frozen);
     run(&mut sim, &input(0.0), 100);
-    sim.reset();
+    let start = sim.config().start;
+    sim.reset_to(start);
     run(&mut sim, &input(0.0), 100);
-    assert_eq!(sim.phase(), Phase::Respawning);
+    assert!(sim.weather_steps() > 0);
+    sim.reset();
+    (0..100).for_each(|_| {
+        sim.advance(&input(0.0));
+    });
+    assert_eq!((sim.phase(), sim.weather_steps()), (Phase::Respawning, 0));
 }
 
 #[test]

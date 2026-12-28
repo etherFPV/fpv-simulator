@@ -934,10 +934,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLookTest, "DroneSim.Ambiance",
 /** Style, ambiance et sol lointain sont une image : rien de solide ni de brumeux ne s'ajoute, et la météo garde le dernier mot sur le ciel. */
 bool FDroneSimLookTest::RunTest(const FString&)
 {
-	DsWeather Plain = {}, Sunny = {}, Cloudy = {};
-	Plain.visibility_m = Sunny.visibility_m = Cloudy.visibility_m = 20000;
+	DsWeather Plain = {}, Sunny = {}, Cloudy = {}, Covered = {};
+	Plain.visibility_m = Sunny.visibility_m = Cloudy.visibility_m = Covered.visibility_m = 20000;
 	Sunny.has_sun = 1;
-	Cloudy.has_cloud_cover = 1;
+	Cloudy.has_cloud_cover = Covered.has_cloud_cover = 1;
+	Cloudy.cloud_cover = 0.2;
+	Covered.cloud_cover = 0.8;
 	auto IdOf = [](const TCHAR* Id, const DsWeather* Weather) { return FString(DroneSim::ChooseLook(Id, Weather).Id); };
 	TestEqual(TEXT("inconnue : clair"), IdOf(TEXT("aurore"), nullptr), FString());
 	const bool bInstalled = FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_CielSoir"));
@@ -945,6 +947,7 @@ bool FDroneSimLookTest::RunTest(const FString&)
 	{
 		TestEqual(TEXT("choisie, ou clair sans décor installé"), IdOf(Id, &Plain), FString(bInstalled ? Id : TEXT("")));
 		TestTrue(TEXT("la météo impose tout le ciel"), IdOf(Id, &Sunny).IsEmpty() && IdOf(Id, &Cloudy).IsEmpty());
+		TestEqual(TEXT("nuages : ciel couvert"), IdOf(Id, &Covered), FString(bInstalled ? TEXT("overcast") : TEXT("")));
 	}
 	TestEqual(TEXT("nuit"), IdOf(TEXT("night"), &Plain), FString(FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_CielNuit")) ? TEXT("night") : TEXT("")));
 	// En EV, une borne négative donnait une image toute blanche.

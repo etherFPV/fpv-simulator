@@ -868,7 +868,8 @@ bool UDroneSimSubsystem::ReadWind()
 	bWallWind = Weather.obstacles == DS_OBSTACLES_FELT;
 	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
 	// Le vent annoncé est celui du dehors : les murs d'une maison l'arrêtent.
-	FallText = Map && Map->IsIndoors() ? FString() : DroneSim::FallText(Weather, GetFlightView().bEnglish);
+	// Sur un autre monde, rien ne tombe.
+	FallText = (Map && Map->IsIndoors()) || FindOtherWorld() ? FString() : DroneSim::FallText(Weather, GetFlightView().bEnglish);
 	WeatherText = (bWallWind && Map && Map->IsIndoors() ? TEXT("Dehors. ") : TEXT("")) + DroneSim::WindText(Weather);
 	bTurbulent = Weather.gust_mps > 0 && Weather.turbulence > 0;
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f murs=%d"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter, bWallWind);

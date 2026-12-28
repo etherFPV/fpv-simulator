@@ -438,7 +438,7 @@ bool FDroneUiWeatherTest::RunTest(const FString&)
 	Play({ Accept, Down, Down, Down });
 	TestTrue(TEXT("calme d'abord, sans mention"), M.Rows()[3].Value == TEXT("Calme") && M.Effect() == TEXT("Aucun vent") && M.Rows()[3].Count == TEXT("1 sur 7"));
 	const FString Ranked = M.Verdict().Name;
-	const TCHAR* Extra[] = { TEXT("rafales 9"), TEXT("rafales 9"), TEXT("visibilité 1,5 km"), TEXT("plus dense de 7 %"), TEXT("moins dense de 8 %"), TEXT("rafales 9") };
+	const TCHAR* Extra[] = { TEXT("rafales 9"), TEXT("rafales 9"), TEXT("visibilité 1,5 km"), TEXT("plus dense de 7 %. Batterie froide non simulée"), TEXT("moins dense de 8 %"), TEXT("rafales 9") };
 	for (int32 i = 1; i < 7; ++i)
 	{
 		Play({ Right });
