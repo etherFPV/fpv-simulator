@@ -9,6 +9,10 @@ use std::sync::Arc;
 
 /// Avance du drone de tête au départ et après une reprise.
 const AHEAD_M: f64 = 10.0;
+/// Le drone de tête part quand le joueur a avancé d'autant, ou après ce temps en vol [Supposé] :
+/// partir lentement ne fait pas perdre.
+const LINE_M: f64 = 2.0;
+const PATIENCE_NS: u64 = 10_000_000_000;
 /// « Tenu » jusqu'ici, pendant [`HOLD_NS`].
 const NEAR_M: f64 = 15.0;
 /// « Perdu » au-delà, pendant [`LOST_NS`].
@@ -223,6 +227,12 @@ impl ChaseSetup {
         self.spots[k].along_m + f64::from(laps) * self.lead.route().lap_m()
     }
 
+    /// Portiques comptés comme passés par une reprise à la place `k`, tours compris.
+    fn passed_at(&self, (k, laps): (usize, u32)) -> usize {
+        let near = self.spots[k].along_m + TOO_CLOSE_M;
+        laps as usize * self.gates.len() + self.gates.partition_point(|g| *g <= near)
+    }
+
     /// Place de reprise suivante : la boucle recommence sans repasser par l'approche.
     fn after(&self, (k, laps): (usize, u32)) -> Option<(usize, u32)> {
         if k + 1 < self.spots.len() {
@@ -268,7 +278,7 @@ pub struct ChaseView {
     /// Un portique manqué attend : l'écart tenu ne compte plus.
     pub missed: bool,
     pub end: Option<ChaseEnd>,
-    /// Place d'où est parti le drone de tête, et quand. `None` : il attend le décollage.
+    /// Place d'où est parti le drone de tête, et quand. `None` : il attend le joueur.
     pub start: u32,
     pub go_ns: Option<u64>,
 }
@@ -296,6 +306,7 @@ struct Run {
     from: (usize, u32),
     spot: (usize, u32),
     again: u32,
+    takeoff_ns: Option<u64>,
     go_ns: Option<u64>,
     last: Option<DVec3>,
     /// Le long du tracé, tours compris.
@@ -328,17 +339,16 @@ impl Chase {
 
     fn fresh(setup: &ChaseSetup, from: (usize, u32), again: u32, flown_ns: u64) -> Run {
         let place_m = setup.spot_m(from);
-        let near = setup.spots[from.0].along_m + TOO_CLOSE_M;
-        let before = setup.gates.partition_point(|g| *g <= near);
         Run {
             from,
             spot: from,
             again,
+            takeoff_ns: None,
             go_ns: None,
             last: None,
             place_m,
             off: false,
-            passed: from.1 as usize * setup.gates.len() + before,
+            passed: setup.passed_at(from),
             gap_m: AHEAD_M,
             held_ns: 0,
             lost_ns: 0,
@@ -356,18 +366,26 @@ impl Chase {
         if self.run.end.is_some() || self.run.fallen {
             return;
         }
-        if self.run.go_ns.is_none() {
-            if !f.takeoff {
-                return;
-            }
-            self.run.go_ns = Some(f.ns);
-        }
         self.run.passed += f.passed;
         if let Some(from) = from {
             self.follow(from, f.position);
         }
         self.reach();
-        self.count(f.ns);
+        self.measure(since_s(self.run.go_ns, f.ns));
+        if f.takeoff && self.run.takeoff_ns.is_none() {
+            self.run.takeoff_ns = Some(f.ns);
+        }
+        let Some(takeoff_ns) = self.run.takeoff_ns else {
+            return;
+        };
+        let ready = self.run.place_m >= self.setup.spot_m(self.run.from) + LINE_M
+            || f.ns - takeoff_ns >= PATIENCE_NS;
+        if ready && self.run.go_ns.is_none() {
+            self.run.go_ns = Some(f.ns);
+        }
+        if self.run.go_ns.is_some() {
+            self.count(since_s(self.run.go_ns, f.ns));
+        }
         self.fall(f);
     }
 
@@ -397,23 +415,28 @@ impl Chase {
 
     /// Une place franchie en sautant un portique ne compte pas : la reprise le ferait oublier.
     fn reach(&mut self) {
-        if self.run.off || self.missed() {
+        if self.run.off {
             return;
         }
         while let Some(next) = self.setup.after(self.run.spot)
             && self.setup.spot_m(next) <= self.run.place_m
+            && self.setup.passed_at(next) <= self.run.passed
         {
             self.run.spot = next;
         }
     }
 
-    fn count(&mut self, ns: u64) {
-        let missed = self.missed();
+    fn measure(&mut self, time_s: f64) {
         let (run, lead) = (&mut self.run, &self.setup.lead);
-        let time_s = since_s(run.go_ns, ns);
         let laps_m = f64::from(run.from.1) * lead.route().lap_m();
         let ahead = lead.motion(run.from.0, time_s).along_m + laps_m;
         run.gap_m = ahead - run.place_m;
+    }
+
+    /// Un pas depuis le départ du drone de tête.
+    fn count(&mut self, time_s: f64) {
+        let missed = self.missed();
+        let (run, lead) = (&mut self.run, &self.setup.lead);
         run.flown_ns += STEP_NS;
         // Les premiers mètres sont donnés : ils ne comptent pas.
         if time_s >= lead.launch_s(run.from.0) && !run.off && !missed {
@@ -456,9 +479,9 @@ impl Chase {
         }
     }
 
-    /// Rien de cette partie n'est encore joué.
+    /// Aucune reprise encore : avant le premier pas en vol, toute la partie est à jouer.
     pub fn is_fresh(&self) -> bool {
-        self.run.flown_ns == 0
+        self.run.again == self.setup.level.again
     }
 
     pub fn is_over(&self) -> bool {
@@ -477,7 +500,7 @@ impl Chase {
     /// Où reprendre si le joueur le demande maintenant. `None` : il recommence la partie.
     pub fn again(&self) -> Option<Spot> {
         let run = &self.run;
-        let possible = run.end.is_none() && run.go_ns.is_some() && run.again > 0;
+        let possible = run.end.is_none() && run.takeoff_ns.is_some() && run.again > 0;
         possible.then(|| self.setup.spots[run.spot.0])
     }
 

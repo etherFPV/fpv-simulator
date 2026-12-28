@@ -394,8 +394,12 @@ impl Hunt {
         self.setup.lead().motion(v.start as usize, time_s).along_m
     }
 
-    /// Vole un pas à `gap` mètres derrière le drone de tête, écarté de `left_m`.
+    /// Vole un pas à `gap` mètres derrière le drone de tête, écarté de `left_m`. Avance d'abord à
+    /// 10 m/s, jusqu'à la ligne qui le fait partir.
     pub fn follow(&mut self, gap: f64, left_m: f64) {
+        if self.view().go_ns.is_none() {
+            self.place_m += 0.01;
+        }
         self.place_m = self.place_m.max(self.lead_m() - gap);
         let to = self.at(self.place_m, left_m);
         self.step(true, to);
