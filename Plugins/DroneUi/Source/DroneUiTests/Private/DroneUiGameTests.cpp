@@ -124,11 +124,8 @@ struct FScript
 
 	void Open()
 	{
-		// Même lancé à la main, jamais dans les records du joueur : le simulateur relit cette variable à chaque fois.
-		// Avant tout écran, donc avant toute lecture.
-		const FString Own = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DroneUiJeu"));
-		IFileManager::Get().DeleteDirectory(*Own, false, true);
-		FPlatformMisc::SetEnvironmentVar(TEXT("XDG_DATA_HOME"), *Own);
+		// Tapé dans la console d'un jeu déjà ouvert, l'essai changerait les réglages du joueur : il s'arrête là.
+		Steps.Add({ TEXT("dossiers d'essai, pas ceux du joueur"), nullptr, [] { return DroneUiIsIsolated(); }, 0 });
 		Steps.Add({ TEXT("menus ouverts, au clavier"), nullptr, [Ui = Ui]
 			{
 				const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget();
