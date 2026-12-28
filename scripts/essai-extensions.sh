@@ -63,6 +63,14 @@ chmod 644 "$E/autre.pem"
 refuse "lisible par d'autres" signer "$E/v1.0.0" "$E/autre.pem"
 git init -q "$E/depot" && install -m 600 "$E/autre.pem" "$E/depot/cle.pem"
 refuse "dépôt git" signer "$E/v1.0.0" "$E/depot/cle.pem"
+# « Plein air » entière : copiée, signée par la clé jetable, installée, relue comme au lancement.
+cp -r "$RACINE/extensions/etherfpv.plein-air" "$E/plein-air"
+signer "$E/plein-air" "$E/essai.pem" >/dev/null
+ext faire "$E/plein-air" "$E/plein-air.dext"
+ext installer "$E/plein-air.dext" "$E/dehors" --cles "$E/cles.toml" >/dev/null
+[ "$(ext lister "$BASE" "$E/dehors" --cles "$E/cles.toml")" = $'etherfpv.plein-air\t1.0.0\tofficielle' ] || rate "« Plein air » mal installée"
+diff -r "$E/plein-air" "$E/dehors/etherfpv.plein-air/1.0.0" || rate "« Plein air » changée"
+echo "Plein air : $(stat -c %s "$E/plein-air.dext") octets, signée, installée et relue"
 echo "Signature : clé jetable acceptée, absente, autre et inconnue refusées"
 
 GRAINE="${1:-$RANDOM}"

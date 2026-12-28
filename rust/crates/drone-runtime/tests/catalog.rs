@@ -759,6 +759,31 @@ fn base_is_intact() {
     assert_eq!(seen, expected);
 }
 
+/// Extension gratuite, livrée à part : complète, et inchangée depuis ses derniers contrôles en vol.
+#[test]
+fn outdoor_extension_is_intact() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.plein-air");
+    let ours = ContentCatalog::open(&dir).unwrap();
+    ours.check_all().unwrap();
+    let seen = ours.entries().iter().map(|e| {
+        let hash = blake3::Hash::from_bytes(ours.map(&e.id).unwrap().map_hash);
+        (e.id.name(), &*e.looks, hash.to_string())
+    });
+    let expected = [
+        (
+            "bando-freestyle",
+            &["overcast", "evening"][..],
+            "5f600e93aecbc9a7a2b4098c3d6c4a5f4b83b40522a9bd4ccf391fc25ab4875c".to_owned(),
+        ),
+        (
+            "boucle-du-club",
+            &[],
+            "146233ec3615536fbac357b7dc1785417aeeba03ae1612dc475828b68d840b39".to_owned(),
+        ),
+    ];
+    assert_eq!(seen.collect::<Vec<_>>(), expected);
+}
+
 /// Bords des cartes livrées : leur taille, plus 50 m de sol, sauf pour une pièce fermée.
 #[test]
 fn shipped_maps_end_where_expected() {

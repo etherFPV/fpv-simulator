@@ -1,6 +1,8 @@
 # Cartes de freestyle
 
 ## bando-freestyle
+Publiée en 1.0.0 dans l'extension `extensions/etherfpv.plein-air`, avec les ambiances « couvert » et « soir ».
+
 **Jamais volée.** Déclarée en vol libre : `drone-map check` (règles 1.0.0, `5inch-6s`) ne signale aucun problème pour le départ, le relief et les câbles. Il ne juge pas l'intérêt du vol.
 
  Bâtiment abandonné en ruine pour un 5 pouces, sans parcours imposé, 160 × 125 m.

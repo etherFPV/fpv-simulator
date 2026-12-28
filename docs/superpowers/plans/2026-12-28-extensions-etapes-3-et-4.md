@@ -105,7 +105,7 @@ Ne touche pas `Plugins/`. Peut commencer tout de suite.
 - [x] La crate `tar` ne sert qu'à **fabriquer** les en-têtes attendus : aucun en-tête reçu n'est interprété, sauf la taille du manifeste, bornée.
 - [x] `cargo deny` accepte `tar` et `ed25519-dalek` avec leurs dépendances ; aucune licence ajoutée à la liste sans raison écrite.
 - [x] Version du jeu : celle de l'espace de travail Rust, `drone_install::GAME_VERSION`, aujourd'hui 0.1.0. À monter à la première version publique.
-- [ ] Météos et mondes : bornes lues dans le code [Vérifié]. Reste les modes : chaque lecteur borne ses nombres et refuse NaN et infini. Sinon, corriger d'abord le lecteur.
+- [x] Modes, leçons, météos et mondes : nombres finis et bornés, listes et textes bornés, déjà dans les lecteurs. Corrigé : une phrase de refus pouvait contenir des caractères cachés. Essai `strangers.rs` : 12 000 fichiers abîmés au hasard, chaque ligne remplacée par 16 valeurs pièges, fichiers profonds ou immenses, et mondes aux coins des bornes sous les rafales.
 
 ## Tâche R1 : plusieurs extensions ouvertes ensemble
 Fichiers : `drone-install/src/library.rs` ; `drone-runtime/src/catalog.rs` ouvre seulement ce qu'il faut.
@@ -182,7 +182,7 @@ Identifiant `etherfpv.plein-air`, version `1.0.0`, CC BY 4.0, sources dans `exte
 | Contenu | Pourquoi | État | Avant de l'accepter |
 |---|---|---|---|
 | Carte `bando-freestyle`, vol libre | grand terrain sans parcours : tour creuse, trous de dalle, halle | contrôle sans problème ; jamais volée en vol libre | départ, tour et trou volés dans Unreal ; images relues |
-| Carte `boucle-du-club`, vol libre et contre-la-montre | sous-bois, 5 portiques, 3 tours | 4 vols sur 4 sans choc à 100 % ; jamais dans Unreal | 24 vols sur 24 sans choc |
+| Carte `boucle-du-club`, vol libre et contre-la-montre | sous-bois, 5 portiques, 3 tours | 24 vols sur 24 sans choc à 100 % ; jamais dans Unreal | 24 vols sur 24 sans choc |
 
 **Pas dedans** :
 - `bando-freestyle-course` : son critère n'est pas tenu, elle reste hors catalogue (décision 43).
@@ -193,11 +193,11 @@ Identifiant `etherfpv.plein-air`, version `1.0.0`, CC BY 4.0, sources dans `exte
 La forêt est aujourd'hui sans feuillage. Son plan range le feuillage dans le jeu, pas dans la carte : il arrivera sans changer la carte, ni ses records. Ne montrer la forêt au public qu'avec lui.
 
 ## Tâche E1 : fabriquer (Rust et données)
-- [ ] `DroneSimul.Build.cs` et `empaqueter.sh` : seule `etherfpv.base` entre dans le jeu. `controler-paquet.sh` refuse toute autre extension dans le paquet, avec son cas d'essai. À faire **avant** de créer le dossier.
-- [ ] `drone-map publish … --extension etherfpv.plein-air`, avec le générateur du jour ; refaire `check` et noter les `map_hash`.
-- [ ] `extension.toml`, puis `contenu --sceller`. Origine et licence de chaque fichier. `NOTICE` complété.
-- [ ] Contrôle « rien de privé » passé aussi sur l'archive.
-- [ ] Les vols du tableau. Un critère non tenu : la carte sort de l'extension, le critère ne bouge pas.
+- [x] `DroneSimul.Build.cs` : seule `etherfpv.base` entre dans le jeu. `controler-paquet.sh` refuse toute autre extension dans le paquet, avec son cas d'essai. À faire **avant** de créer le dossier.
+- [x] `drone-map publish … --extension etherfpv.plein-air`, générateur 1.2.0 ; `check` règles 1.2.0 sans problème ; `map_hash` : bando-freestyle `b3:5f600e93…`, boucle-du-club `b3:146233ec…`, tenus par un essai.
+- [x] `extension.toml`, puis `contenu --sceller`. Origine et licence de chaque fichier. `NOTICE` complété.
+- [ ] Contrôle « rien de privé » passé aussi sur l'archive finale. Fait à la main sur celle d'essai.
+- [ ] Les vols du tableau : boucle du club, 24 sur 24 [Mesuré] ; bando-freestyle reste à voler dans Unreal. Un critère non tenu : la carte sort de l'extension, le critère ne bouge pas.
 
 ## Tâche E2 : dans le jeu (Unreal)
 - [ ] Les matières des deux cartes sont dans le jeu empaqueté : aucune surface sans image.
