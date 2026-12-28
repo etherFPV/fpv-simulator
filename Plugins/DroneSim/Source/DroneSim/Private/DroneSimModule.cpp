@@ -22,15 +22,26 @@ const FString& DroneSim::LoadError()
 	return GLoadError;
 }
 
+FString DroneSim::GameFile(EGameFile File)
+{
+#if WITH_EDITOR
+	const TCHAR* const Paths[] = { TEXT("rust/target/release/libdrone_cabi.so"), TEXT("external/betaflight/obj/main/betaflight_SITL.elf"), TEXT("extensions/etherfpv.base") };
+#else
+	const TCHAR* const Paths[] = { TEXT("Simulateur/libdrone_cabi.so"), TEXT("Betaflight/betaflight_SITL.elf"), TEXT("extensions/etherfpv.base") };
+#endif
+	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Paths[int32(File)]);
+}
+
 class FDroneSimModule : public IModuleInterface
 {
 public:
 	virtual void StartupModule() override
 	{
+#if WITH_EDITOR
 		FString Source = FPlatformMisc::GetEnvironmentVariable(TEXT("DRONE_SIM_LIB"));
 		if (Source.IsEmpty())
 		{
-			Source = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("rust/target/release/libdrone_cabi.so"));
+			Source = DroneSim::GameFile(DroneSim::EGameFile::Library);
 		}
 		// Copie à nom unique : une bibliothèque recompilée pendant que l'éditeur est ouvert
 		// n'abîme pas celle qui est chargée, et la suivante n'est pas confondue avec elle.
@@ -45,12 +56,28 @@ public:
 		// Linux garde la bibliothèque chargée sans son fichier, et Unreal ne décharge pas toujours
 		// les plugins en quittant. Sous Windows, l'effacement attend ShutdownModule.
 		IFileManager::Get().Delete(*Copy, false, true, true);
-		auto Get = Handle ? reinterpret_cast<const DsApi* (*)(uint32)>(FPlatformProcess::GetDllExport(Handle, TEXT("ds_get_api"))) : nullptr;
+		const TCHAR* const Advice = TEXT("Lancer scripts/unreal.sh compiler");
+#else
+		const FString Source = DroneSim::GameFile(DroneSim::EGameFile::Library);
+		if (!FPaths::FileExists(Source))
+		{
+			Fail(FString::Printf(TEXT("Le simulateur manque dans le dossier du jeu : %s. Réinstalle le jeu."), *FPaths::GetCleanFilename(Source)));
+			return;
+		}
+		Handle = FPlatformProcess::GetDllHandle(*Source);
+		const TCHAR* const Advice = TEXT("Réinstalle le jeu.");
+#endif
+		if (!Handle)
+		{
+			Fail(FString::Printf(TEXT("Le simulateur ne s'ouvre pas : %s est abîmé, ou ne convient pas à ce système. %s"), *FPaths::GetCleanFilename(Source), Advice));
+			return;
+		}
+		auto Get = reinterpret_cast<const DsApi* (*)(uint32)>(FPlatformProcess::GetDllExport(Handle, TEXT("ds_get_api")));
 		GApi = Get ? Get(DS_API_VERSION) : nullptr;
 		if (!GApi || GApi->size != sizeof(DsApi))
 		{
 			GApi = nullptr;
-			Fail(TEXT("Le simulateur et le plugin n'ont pas la même version. Lancer scripts/unreal.sh compiler"));
+			Fail(FString::Printf(TEXT("Le simulateur et le plugin n'ont pas la même version. %s"), Advice));
 		}
 	}
 
@@ -61,7 +88,9 @@ public:
 		{
 			FPlatformProcess::FreeDllHandle(Handle);
 		}
+#if WITH_EDITOR
 		IFileManager::Get().Delete(*Copy, false, true, true);
+#endif
 	}
 
 private:
@@ -72,7 +101,9 @@ private:
 	}
 
 	void* Handle = nullptr;
+#if WITH_EDITOR
 	FString Copy;
+#endif
 };
 
 IMPLEMENT_MODULE(FDroneSimModule, DroneSim)

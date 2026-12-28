@@ -44,7 +44,8 @@
 #define DS_PHASE_RESPAWNING 4
 
 /*
- `object` : phase ; `text` : cause, si un calcul impossible a remis le drone au départ.
+ `object` : phase ; `text` : cause, si le simulateur a remis le drone au départ :
+ calcul impossible, ou chute hors de la carte.
  */
 #define DS_EVENT_PHASE 0
 

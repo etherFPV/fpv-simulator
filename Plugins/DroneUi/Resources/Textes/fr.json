@@ -116,7 +116,7 @@
 	"etat.au_vol": "Radio ou manette",
 	"etat.au_vol.detail": "cherchée au départ, sinon clavier",
 	"etat.betaflight.installe": "installé, contrôlé au départ",
-	"etat.betaflight.absent": "pas installé",
+	"etat.betaflight.absent": "manque",
 
 	"vol.manquant": "{nom}, manquant",
 	"vol.refuse": "{nom}, refusé",
@@ -137,7 +137,7 @@
 
 	"refus.manquant": "Contenu manquant : {nom}. Choisis-en un autre.",
 	"refus.texte": "{texte}",
-	"refus.betaflight.absent": "Betaflight n’est pas installé.",
+	"refus.betaflight.absent": "Betaflight manque dans le dossier du jeu. Réinstalle le jeu.",
 
 	"pause.titre": "Pause",
 	"pause.sous_titre": "{carte}, {drone}, météo : {meteo}",
@@ -155,8 +155,9 @@
 	"reglages.langue.fr": "Français",
 	"reglages.langue.en": "English",
 	"reglages.abime": "Réglages illisibles, mis de côté : interface.toml",
+	"reglages.perdus": "Choix non enregistrés : ton dossier personnel refuse l’écriture",
 	"reglages.bloque": "Réglages illisibles : rien ne sera enregistré",
 
-	"commun.vide": "aucun",
+	"commun.vide": "indisponible",
 	"commun.demo": "Démonstration"
 }

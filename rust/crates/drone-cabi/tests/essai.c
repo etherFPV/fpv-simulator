@@ -675,6 +675,7 @@ static void vol(const char *base, char **a) {
 
 static uint32_t dernier_record; /* bits 1 et 2 : tour, trois tours */
 static double temps_record;
+static uint32_t raisons_tour; /* du dernier tour */
 static int vent; /* vol dans la brise, graine 77, abri 0,5 : non classé */
 static int fantomes; /* poses vues au dernier vol */
 static void evenements_records(void) {
@@ -685,6 +686,7 @@ static void evenements_records(void) {
     for (uint32_t i = 0; i < n; i++) {
       vus |= 1u << e[i].kind;
       if (e[i].text[0]) printf("  %s\n", e[i].text);
+      if (e[i].kind == DS_EVENT_GAME && e[i].object == DS_GAME_LAP) raisons_tour = (uint32_t)e[i].data[2];
       if (e[i].kind != DS_EVENT_RECORD) continue;
       VERIFIER(e[i].object != DS_RECORD_NOTE);
       dernier_record |= 1u << e[i].object;
@@ -694,10 +696,9 @@ static void evenements_records(void) {
   } while (n == 8);
 }
 
-/* Aller-retour à travers le portique, en mode Angle. Rend l'état du jeu après `tours` tours, puis ferme. */
-static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine, uint32_t tours) {
+/* Départ sur la carte courte, contre la montre. Rend le drone au sol, armé. */
+static DsSeatState armer(const DsCatalog *c, char **a, const char *racine) {
   DsSeatState e;
-  DsGameState g = {0};
   DsPackage *p;
   DsPackageView carte;
   uint32_t demande;
@@ -723,6 +724,14 @@ static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine,
   } while (e.phase != DS_PHASE_FLYING || !e.has_report || e.arming_blocks);
   voies(1500, 1500, 1000, 1);
   for (debut = maintenant(); !e.armed; dormir(0.02)) VERIFIER(maintenant() - debut < 3 && api->sample(s, 0, 0, &e) == DS_OK);
+  return e;
+}
+
+/* Aller-retour à travers le portique, en mode Angle. Rend l'état du jeu après `tours` tours, puis ferme. */
+static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine, uint32_t tours) {
+  DsSeatState e = armer(c, a, racine);
+  DsGameState g = {0};
+  double debut;
   const double x0 = e.position_m[0], y0 = e.position_m[1];
   double but = 0, ecart_max = 0;
   fantomes = 0;
@@ -757,8 +766,11 @@ static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine,
     dormir(0.2), evenements_records();
     VERIFIER(maintenant() - debut < 5 && api->get_game_state(s, 0, &g) == DS_OK);
   } while (g.saved == DS_SAVED_PENDING);
-  printf("%u tours, meilleur %.3f s, %d poses de fantôme à %.1f m² au plus\n", g.laps, 1e-9 * g.best_lap_ns, fantomes,
-         ecart_max);
+  char meilleur[160] = "aucun temps gardé : ";
+  const size_t debut_raison = strlen(meilleur);
+  if (g.best_lap_ns) snprintf(meilleur, sizeof meilleur, "meilleur %.3f s", 1e-9 * g.best_lap_ns);
+  else api->unranked_reasons(raisons_tour, meilleur + debut_raison, sizeof meilleur - debut_raison);
+  printf("%u tours, %s, %d poses de fantôme à %.1f m² au plus\n", g.laps, meilleur, fantomes, ecart_max);
   /* Les deux vols suivent la même consigne : le fantôme reste sur le même aller-retour de 4 m. */
   VERIFIER(ecart_max < 36 && (racine || !fantomes));
   VERIFIER(api->destroy(s) == DS_OK);
@@ -823,6 +835,55 @@ static void profil_rouvert(const char *base, char **a) {
   VERIFIER(system(ordre) == 0);
 }
 
+/* Tout droit au-delà du bord du terrain, à 2 m de haut, puis gaz coupés. */
+static void sortir(const char *base, char **a) {
+  DsCatalog *c;
+  DsGameState g;
+  char journal[512];
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  DsSeatState e = armer(c, a, NULL);
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  snprintf(journal, sizeof journal, "%s/sorti.dsvol", a[2]);
+  VERIFIER(api->start_recording(s, journal) == DS_OK);
+  const double *x = e.position_m, x0 = x[0], y0 = x[1], z0 = x[2];
+  double debut = maintenant(), bas = 0;
+  int loin = 0, sorties = 0, tour = 0, retours = 0;
+  DsEvent v[8];
+  uint32_t n;
+  for (double fin = 0; !fin || maintenant() < fin; dormir(0.01)) {
+    VERIFIER(maintenant() - debut < 40);
+    VERIFIER(api->sample(s, 0, 0, &e) == DS_OK && api->get_game_state(s, 0, &g) == DS_OK);
+    loin |= x[0] - x0 > 90;
+    bas = x[2] - z0 < bas ? x[2] - z0 : bas;
+    tour |= g.lap_running;
+    /* Après le retour, l'interrupteur reste levé : le drone doit rester désarmé. */
+    double gaz = 1300 + 120 * (1.5 * (2.0 - x[2] + z0) - e.velocity_mps[2]);
+    gaz = loin ? 1000 : gaz < 1050 ? 1050 : gaz > 1800 ? 1800 : gaz;
+    voies(1500, x[2] - z0 > 1.5 && !loin ? 1700 : 1500, (uint16_t)gaz, 1);
+    /* Deux lectures de suite, plus vite que la simulation : une seule demande. */
+    for (int k = 0; k < 2; k++) {
+      VERIFIER(api->poll_events(s, v, 8, &n) == DS_OK);
+      for (uint32_t i = 0; i < n; i++)
+        if (v[i].kind == DS_EVENT_GAME && v[i].object == DS_GAME_RESPAWN) {
+          retours++;
+        } else if (strstr((const char *)v[i].text, "revenu au départ")) {
+          /* Après la réapparition, qui efface le message affiché ; dit aussi quoi faire. */
+          VERIFIER(retours == 1 && strstr((const char *)v[i].text, "interrupteur"));
+          VERIFIER(v[i].kind == DS_EVENT_PHASE && v[i].object == DS_PHASE_RESPAWNING);
+          VERIFIER(loin && tour && !sorties++);
+          fin = maintenant() + 3;
+        }
+    }
+  }
+  printf("Sorti de la carte : tombé à %.1f m, revenu à %.2f m du départ\n", bas, x[0] - x0);
+  VERIFIER(retours == 1 && bas < -1.5 && bas > -5);
+  VERIFIER(x[0] - x0 < 0.2 && x[0] - x0 > -0.2 && x[1] - y0 < 0.2 && x[1] - y0 > -0.2 && x[2] - z0 > -0.05);
+  VERIFIER(!e.armed && e.phase == DS_PHASE_FLYING && !g.lap_running && !g.laps);
+  VERIFIER(api->stop_recording(s) == DS_OK);
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+}
+
 static void cycles(const char *toml, size_t n, char **a) {
   double pire = 0;
   for (int k = 0; k < 20; k++) {
@@ -873,6 +934,7 @@ int main(int argc, char **argv) {
   if (argc == 7) {
     vol(getenv("DRONE_BASE"), argv + 4);
     profil_rouvert(getenv("DRONE_BASE_COURTE"), argv + 4);
+    sortir(getenv("DRONE_BASE_COURTE"), argv + 4);
     cycles(toml, n, argv + 4);
   }
   free(toml);

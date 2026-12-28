@@ -14,7 +14,7 @@ DECORS="${DECORS:-$RACINE/Content/Decor}"
 echec() { echo "ÉCHEC : $1" >&2; exit 1; }
 
 [ -z "$(git status --porcelain --untracked-files=no)" ] || echec "changements non enregistrés : le paquet doit venir d'un commit"
-[ -n "$(find "$DECORS/" -name '*.uasset' -print -quit 2>/dev/null)" ] || echec "décors absents : lancer scripts/decors.sh, ou donner DECORS="
+decors="$(python3 scripts/decors-du-jeu.py "$DECORS" | paste -sd+)" || echec "décors, dans $DECORS"
 mkdir -p "$P"
 [ "$(df --output=avail -BG "$P" | tail -1 | tr -dc 0-9)" -ge 30 ] || echec "moins de 30 Go libres"
 # Sans Unreal, donc hors du verrou.
@@ -53,7 +53,7 @@ PROJET="$PROJET" scripts/moteur.sh 5400 \
   /mnt/moteur/Engine/Build/BatchFiles/RunUAT.sh BuildCookRun -project=/mnt/jeu/DroneSimul.uproject \
   -platform=Linux "-clientconfig=$VERSION" -build -cook -stage -pak -iostore -nodebuginfo -nop4 -unattended -utf8output \
   -ubtargs=-NoUBA -map=/Engine/Maps/Entry -stagingdirectory=/mnt/jeu/sortie \
-  "-AdditionalCookerOptions=-DDC=(EnginePak=InstalledEnginePak,Local) -LocalDataCachePath=/mnt/jeu/ddc" >"$J" 2>&1 &
+  "-AdditionalCookerOptions=-DDC=(EnginePak=InstalledEnginePak,Local) -LocalDataCachePath=/mnt/jeu/ddc -PACKAGE=$decors" >"$J" 2>&1 &
 UAT=$!
 wait "$UAT" || {
   code=$?

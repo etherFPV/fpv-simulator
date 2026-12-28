@@ -1,5 +1,6 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "Containers/Ticker.h"
+#include "DroneTestOptions.h"
 #include "DroneUiFakeBackend.h"
 #include "DroneUiSimBackend.h"
 #include "Engine/Engine.h"
@@ -56,7 +57,7 @@ class FDroneUiModule : public IModuleInterface
 		{
 			return;
 		}
-		const bool bDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneUiDemo"));
+		const bool bDemo = DRONE_TEST_FLAG("DroneUiDemo");
 		IDroneSimFlight* Sim = IDroneSimFlight::Get(GEngine->GameViewport->GetGameInstance());
 		if (!bDemo && !(Sim && Sim->IsMenu()))
 		{
@@ -105,7 +106,10 @@ class FDroneUiModule : public IModuleInterface
 		{
 			Model->OnPrefs = [File](const FDroneUiPrefs& Now)
 			{
-				UE_CLOG(!Now.Save(File), LogDroneUi, Warning, TEXT("DRONEUI_REGLAGES non enregistrés : %s"), *File);
+				// Hors du journal : Shipping ne calcule pas ce qu'on y écrit.
+				const bool bSaved = Now.Save(File);
+				UE_CLOG(!bSaved, LogDroneUi, Warning, TEXT("DRONEUI_REGLAGES non enregistrés : %s"), *File);
+				return bSaved;
 			};
 		}
 		const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Model).Settings(Settings);

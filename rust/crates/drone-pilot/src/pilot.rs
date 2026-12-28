@@ -18,6 +18,9 @@ pub enum Order {
     Armed,
     /// Tenir ce point, en mode Angle.
     Hold(DVec3),
+    /// Comme `Hold`, avec ces manches à la place de ceux qui ne sont pas nuls (roulis, tangage,
+    /// lacet).
+    Nudge(DVec3, [f64; 3]),
     /// Comme `Hold`, et annule peu à peu un vent moyen. Sans vent, cela ferait dépasser le point.
     HoldInWind(DVec3),
     /// Comme `Hold`, pour un drone lent sous une autre gravité : l'accélération voulue donne
@@ -134,6 +137,12 @@ impl RcSource for Pilot {
             Order::Sink => {
                 c[ANGLE_CHANNEL] = 2000;
                 ([0.0; 3], 0.0)
+            }
+            Order::Nudge(target, asked) => {
+                c[ANGLE_CHANNEL] = 2000;
+                let (held, throttle) = self.hold(view, target);
+                let pick = |k: usize| if asked[k] == 0.0 { held[k] } else { asked[k] };
+                (std::array::from_fn(pick), throttle)
             }
             Order::Follow => self.track.steer(view.state),
         };

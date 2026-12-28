@@ -124,7 +124,10 @@ impl Scene {
     pub fn footprint(&self) -> Option<[[f64; 2]; 2]> {
         let placed = self.instances.iter().flat_map(|i| {
             let mesh = &self.meshes[i.mesh as usize];
-            mesh.vertices.iter().map(move |v| i.place(v.map(f64::from)))
+            mesh.vertices.iter().map(move |v| {
+                let [x, y, _] = i.place(v.map(f64::from));
+                [x, y]
+            })
         });
         let ends = self.capsules.iter().flat_map(|c| {
             let around =
@@ -151,10 +154,9 @@ impl Scene {
 }
 
 impl Instance {
-    /// Où tombe, vu de dessus, un point du maillage.
-    fn place(&self, v: [f64; 3]) -> [f64; 2] {
+    /// Un point du maillage, à sa place dans le décor.
+    pub fn place(&self, v: [f64; 3]) -> [f64; 3] {
         let ([w, x, y, z], [a, b, c]) = (self.rotation_wxyz, v);
-        // Deux premières lignes de la matrice de rotation.
         let turned = [
             (1.0 - 2.0 * (y * y + z * z)) * a
                 + 2.0 * (x * y - w * z) * b
@@ -162,7 +164,10 @@ impl Instance {
             2.0 * (x * y + w * z) * a
                 + (1.0 - 2.0 * (x * x + z * z)) * b
                 + 2.0 * (y * z - w * x) * c,
+            2.0 * (x * z - w * y) * a
+                + 2.0 * (y * z + w * x) * b
+                + (1.0 - 2.0 * (x * x + y * y)) * c,
         ];
-        [0, 1].map(|k| self.position[k] + self.scale * turned[k])
+        [0, 1, 2].map(|k| self.position[k] + self.scale * turned[k])
     }
 }

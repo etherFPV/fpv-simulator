@@ -30,8 +30,8 @@ public:
 
 	/** Textes d'une langue ; sans cela, la langue change sans que les textes suivent. */
 	TFunction<FDroneUiTexts(const FString& Language)> LoadTexts;
-	/** Un choix ou un réglage vient de changer : à enregistrer. */
-	TFunction<void(const FDroneUiPrefs&)> OnPrefs;
+	/** Un choix ou un réglage vient de changer : à enregistrer. Faux si c'est raté : le pilote est prévenu, et l'action suivante réessaie. */
+	TFunction<bool(const FDroneUiPrefs&)> OnPrefs;
 	/** Message montré jusqu'à la prochaine action. */
 	void Notify(const FDroneUiMessage& Message);
 
@@ -123,6 +123,7 @@ private:
 
 	/** Choix et réglages du pilote, et leur dernière version enregistrée. */
 	FDroneUiPrefs Pilot, Saved;
+	bool bUnsaved = false;
 	/** Ce qu'il y avait avant la modification en cours. */
 	TOptional<FDroneUiPrefs> BeforeEdit;
 	/** Ce que montraient les listes : un contenu peut disparaître ou être refusé. */

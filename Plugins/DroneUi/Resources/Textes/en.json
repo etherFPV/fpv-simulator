@@ -116,7 +116,7 @@
 	"etat.au_vol": "Radio or gamepad",
 	"etat.au_vol.detail": "looked for at takeoff, otherwise keyboard",
 	"etat.betaflight.installe": "installed, checked at takeoff",
-	"etat.betaflight.absent": "not installed",
+	"etat.betaflight.absent": "missing",
 
 	"vol.manquant": "{nom}, missing",
 	"vol.refuse": "{nom}, refused",
@@ -137,7 +137,7 @@
 
 	"refus.manquant": "Missing content: {nom}. Choose another one.",
 	"refus.texte": "{texte}",
-	"refus.betaflight.absent": "Betaflight is not installed.",
+	"refus.betaflight.absent": "Betaflight is missing from the game folder. Reinstall the game.",
 
 	"pause.titre": "Paused",
 	"pause.sous_titre": "{carte}, {drone}, weather: {meteo}",
@@ -155,8 +155,9 @@
 	"reglages.langue.fr": "Français",
 	"reglages.langue.en": "English",
 	"reglages.abime": "Unreadable settings, set aside: interface.toml",
+	"reglages.perdus": "Choices not saved: your home folder refuses writing",
 	"reglages.bloque": "Unreadable settings: nothing will be saved",
 
-	"commun.vide": "none",
+	"commun.vide": "unavailable",
 	"commun.demo": "Demo"
 }
