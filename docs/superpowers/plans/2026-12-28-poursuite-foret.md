@@ -49,7 +49,7 @@ Une pose, sans physique : fonction pure du temps de jeu écoulé depuis son dép
 - [x] **Vitesse** : la plus petite entre celle du niveau et 70 % de cette limite ; puis 4 m/s² au plus, freinage anticipé.
 - [x] **Place** : distance le long de l'approche puis de la boucle, calculée d'avance dans une table.
 - [x] **Attitude** : le haut suit accélération plus gravité, le nez suit le tracé, moyenne sur 0,1 s.
-- [x] **Départ** : immobile 10 m devant ; il part au décollage du joueur, ou à celui d'une reprise.
+- [x] **Départ** : immobile 10 m devant ; après un décollage ou une reprise, il part quand le joueur a avancé de 2 m le long du tracé, ou 10 s après le décollage [supposé] ; les 90 s partent avec lui.
 
 Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standard, 1 ; expert : la plus grande vitesse du tracé, 25 m/s au plus (14 au départ, voir lot V), expert, 0.
 
@@ -58,7 +58,7 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 | 3 tours, chaque niveau, `boucle-du-club` et `bando` | à 1 cm du tracé au plus ; vitesse et 4 m/s² jamais dépassées | le freinage n'est pas anticipé |
 | Virages de 11,5 et 4,1 m de rayon | 14 m/s à 1 % près | le profil est ignoré |
 | Poses lues à 30, 60 et 144 images/s | égales au bit près aux mêmes instants | la pose dépend de l'appel précédent |
-| Vue depuis 10 m derrière, sur `boucle-du-club` (après C) | visible 60 % du temps au moins, jamais caché plus de 1,5 s | — ; manqué : l'écrire et revoir la carte, pas le seuil |
+| Vue depuis 10 m derrière, sur `boucle-du-club` (après C) | visible 60 % du temps au moins, jamais caché plus de 1,5 s. Mesuré : 100 %, **sans feuillage**, à refaire avec lui (lot F) | — ; manqué : l'écrire et revoir la carte, pas le seuil |
 
 ## Lot C : pièces communes avec le duel
 - [x] `World::ray(depuis, vers) -> Option<distance>` : premier obstacle, câbles et sol plan compris, sans allocation.
@@ -81,7 +81,7 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 - [x] **Défaite** : plus de 40 m pendant 5 s, 90 s de vol, ou chute sans reprise. Victoire et choc au même pas : victoire.
 - [x] **Portiques** : dans l'ordre, comme en course. Un portique manqué arrête le compteur de victoire jusqu'à son passage [supposé].
 - [x] **Chute** : après un choc, désarmé, ou en contact sous 0,1 m/s pendant 1 s ; ou demande du joueur.
-- [x] **Reprise** : `Request::Again`, dernière place franchie, drone de tête 10 m devant, compteur à zéro. Les 90 s s'arrêtent de la chute au décollage.
+- [x] **Reprise** : `Request::Again`, dernière place franchie, drone de tête 10 m devant, compteur à zéro. Les 90 s s'arrêtent de la chute au nouveau départ du drone de tête. Une place n'est prise que si tous les portiques qu'elle compte comme passés le sont.
 - [x] **Places de reprise** (`drone-runtime`, au chargement) : une tous les 30 m environ, sol plat et libre sur 1 m, à 5 m du tracé au plus. Sol non convenable : omise. Le départ en est toujours une.
 - [ ] **Mode** : fichier de genre `chase`, valeurs de la partie dedans. Carte sans tracé : mode refusé, raison donnée.
 
@@ -94,7 +94,7 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 | 14,9 m pendant 20 s ; 15,1 m ; 19,9 s seulement | victoire ; non ; non |
 | 40,1 m pendant 4,9 s, puis 5 s | rien ; défaite |
 | Pause de 10 s et silence de Betaflight | ni compteur, ni drone de tête n'avancent |
-| Rejeu d'une partie avec une reprise | mêmes événements, mêmes dates |
+| Rejeu d'une partie avec une reprise | mêmes événements, mêmes dates ; aussi pour chaque partie volée avec Betaflight |
 
 ## Lot V : pilote qui poursuit
 - [x] `Track::set_pace` : multiplie vitesse prévue et accélération le long du tracé (au carré), sans refaire le chemin. Allure constante : manches identiques au bit près à aujourd'hui.
@@ -128,6 +128,12 @@ Cause : à 14 m/s, le tour de l'expert prend le temps prévu par le tracé en fo
 
 **Mesuré ensuite** : expert gagné 5 fois sur 20 au bando et 5 fois sur 20 en forêt, avec les mêmes graines. Critère tenu sur les deux cartes ; les distances et le temps permis ne changent pas. Série du bando refaite avec relevé des silences : encore 5 sur 20, dont 2 parties avec un silence, sans valeur.
 
+**Défaut trouvé à la relecture** : en expert, les cinq mêmes graines gagnaient sur les deux cartes, et partir plus de 0,9 s en retard perdait toujours. Le résultat mesurait surtout le retard au départ, pas la poursuite.
+
+**Changement 2, départ, écrit avant de revoler** : le drone de tête part à la ligne, 2 m après la place de départ, ou après 10 s (lot T). Le retard du joueur ne coûte donc plus rien. Le pilote d'essai peut aussi dépasser de 10 % la vitesse du tracé pour se rattraper [supposé], la même valeur aux trois niveaux : à 100 %, il ne pouvait que perdre du terrain sur l'expert. Critères inchangés : facile, 18 victoires sur 20 au moins ; expert, moins souvent gagné que le facile, et au moins une fois sur chaque carte. Chaque partie est aussi rejouée depuis son journal : mêmes événements, aux mêmes pas, même résultat.
+
+**La difficulté pour une personne n'est pas établie.** Ces victoires sont celles d'un pilote automatique aux fautes supposées : elles classent les niveaux entre eux, rien de plus. Seules les parties du lot F le diront.
+
 | Essai, bando puis `boucle-du-club` | Seuil |
 |---|---|
 | Deux graines | deux vols différents ; `poursuites.sh` échoue si moins de la moitié des parties diffèrent |
@@ -135,7 +141,7 @@ Cause : à 14 m/s, le tour de l'expert prend le temps prévu par le tracé en fo
 | Frôlement, puis hélice perdue | le vol continue ; chute reconnue, reprise |
 | Chaque place de reprise | décollage sans contact, en vol moins de 5 s après la demande |
 
-Seuil manqué : corriger le pilote, ou écrire la limite. Le seuil et le drone de tête ne bougent pas.
+Seuil manqué : corriger le pilote, durcir le drone de tête (un changement à la fois, écrit ici avant de revoler), ou écrire la limite. Le seuil ne bouge pas.
 
 ## Lot J : partie jouable (`drone-cabi`, `Plugins/`)
 - [ ] API, prochain numéro libre : lancer le mode, état (`écart`, zone, temps tenu, temps restant, reprises, résultat), pose du drone de tête avec le même retard que l'image, demande de reprise.
