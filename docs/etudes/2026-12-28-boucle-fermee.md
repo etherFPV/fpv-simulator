@@ -165,7 +165,7 @@ Le contrôle des gains P et I est refait sur les mêmes six vols.
 | 2 | 23 % | 23 % | +0,001 | 7 s | 0 s | 22 % | 23 % | **Non tranché** sur les deux axes : trop peu de vol au-delà de 8 m/s |
 | 3 | 42 % | 32 % | −0,002 | −0,001 | −0,017 | 57 % | 86 % | Aucun, essai raté |
 
-- Les chiffres changent de 3 points au plus par rapport à la première mesure : l'erreur du vol fabriqué ne faussait presque pas les vrais vols.
+- Les erreurs changent de 4 points au plus par rapport à la première mesure : l'erreur du vol fabriqué ne faussait presque pas les vrais vols.
 - Gains P et I changés de 30 % : 0,3 à 4,1 %, sauf gauche/droite du montage 1, 12,8 %, au-delà des 10 % permis.
 - **Montage 2, de 4 à 8 m/s, 436 s** : les critères du « bon » y sont tenus (23 et 22 % d'erreur, biais de 0,001). C'est la seule tranche assez longue, donc pas un verdict.
 - **Montage 1** : le glissement vers l'arrière avec la vitesse, de +0,022 à −0,010, y est bien plus grand que l'erreur de l'instrument. Sans kM, il disparaît, mais l'erreur totale monte à 59 %. Cela reste un indice, sur un seul montage dont l'essai passe.
