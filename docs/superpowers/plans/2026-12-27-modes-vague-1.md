@@ -333,6 +333,7 @@ pub enum Outcome { Success, Crash, TimeUp, Failed, Respawned, ModeChanged, Disar
 - [x] `advice_order_and_count` : deux conseils vrais : le premier du fichier ; « 4 fois sur 5 » : absent au troisième échec.
 - [x] `format` complété jusqu'à 100 fichiers faux, tous refusés. `no_alloc` et `cout` avec 64 zones et 64 règles : p99 < 10 µs.
 - [x] Ajouté : un vrai `Sim` posé 5 s n'est jamais « décollé » (`drone-runtime`).
+- [x] Ajouté : `lessons_that_teach_nothing_are_refused`. Refus à la lecture d'une étape réussie sans rien faire (vraie au décollage, ou déjà donnée par l'étape d'avant) et d'une étape jamais réussie : posé contre une vitesse, lieux sans point commun, échecs qui couvrent toutes les valeurs. Limite, à voir en vol : trois lieux qui se touchent deux à deux, `distance_m min` contre une zone, échec par zones ou par nombre de portiques, étape d'avant qui rend la suite seulement probable, et tout ce qui dépend de la carte ou du drone.
 
 **Écarts avec ce plan, à raccorder en tâche 11**
 - `Kind::Lesson` et les événements `Step` et `TryEnd` dans `GameEvent` ne compilent pas sans changer `drone-cabi`. En attendant : `Lesson::from_toml`, `Game::teach`, `Game::lesson_event` et `GameView::lesson`. `Mode::from_toml` refuse encore une leçon.

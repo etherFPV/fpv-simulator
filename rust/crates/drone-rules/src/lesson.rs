@@ -1,6 +1,6 @@
 //! Fichier d'une leçon.
 use crate::ModeError;
-use crate::measure::LANDED_STEPS;
+use crate::measure::{LANDED_MPS, LANDED_STEPS};
 use crate::mode::{ANY, SCHEMA, bad, probe};
 use content_id::{ContentId, check_part, is_line};
 use glam::DVec3;
@@ -64,6 +64,32 @@ pub enum Measure {
     Landed,
 }
 
+impl Measure {
+    /// Valeurs possibles, ou `None` si elle peut n'avoir aucune valeur.
+    fn domain(self) -> Option<(f64, f64)> {
+        Some(match self {
+            Self::Inside
+            | Self::Landed
+            | Self::GateMarginM
+            | Self::GateOffsetUpM
+            | Self::GateOffsetSideM
+            | Self::TouchdownSpeedMps => return None,
+            Self::HeightM | Self::VerticalSpeedMps => (-MAX_M, MAX_M),
+            Self::TiltDeg => (0.0, 180.0),
+            Self::AxisMoved => (-1.0, 1.0),
+            _ => (0.0, MAX_M),
+        })
+    }
+
+    /// Comptée depuis le début de l'étape, à partir de 0.
+    fn restarts(self) -> bool {
+        matches!(
+            self,
+            Self::PathM | Self::GatesPassed | Self::ThrottleReversalsPerS
+        )
+    }
+}
+
 /// Vraie quand la mesure est entre ses bornes, comprises, pendant `for_s` sans interruption.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +130,119 @@ impl Condition {
     fn covers(&self, other: &Self) -> bool {
         let ((a, b), (c, d)) = (self.range(), other.range());
         self.same_measure(other) && a <= c && d <= b && self.steps() <= other.steps()
+    }
+
+    fn contains(&self, x: f64) -> bool {
+        let (min, max) = self.range();
+        (min..=max).contains(&x)
+    }
+
+    /// Elle, et ce qu'elle impose à la vitesse : un drone posé est immobile, et ne descend jamais
+    /// plus vite qu'il n'avance.
+    fn implied(&self) -> Vec<Self> {
+        let limit = |measure, from: &Self, min, max| Self {
+            measure,
+            target: None,
+            min,
+            max: Some(max),
+            ..from.clone()
+        };
+        let mut all = vec![self.clone()];
+        if self.measure == Measure::Landed {
+            let mut slow = limit(Measure::SpeedMps, self, None, LANDED_MPS);
+            slow.for_s = f64::from(LANDED_STEPS - 1 + self.steps()) * 1e-3;
+            all.push(slow);
+        }
+        let speed = all.iter().find(|c| c.measure == Measure::SpeedMps);
+        let vertical = speed.and_then(|c| {
+            let max = c.max?;
+            Some(limit(Measure::VerticalSpeedMps, c, Some(-max), max))
+        });
+        all.extend(vertical);
+        all
+    }
+
+    /// Où elle oblige le drone à être. `None` : pas une condition de lieu.
+    fn region(&self, zones: &[LessonZone]) -> Option<Region> {
+        let zone = || zones.iter().find(|z| Some(&z.id) == self.target.as_ref());
+        Some(match self.measure {
+            Measure::Inside => zone()?.into(),
+            Measure::DistanceM => Region::Ball(zone()?.center_m, self.max?),
+            Measure::HeightM => {
+                let (min, max) = self.range();
+                let far = DVec3::splat(f64::INFINITY);
+                Region::Box(DVec3 { z: min, ..-far }, DVec3 { z: max, ..far })
+            }
+            _ => return None,
+        })
+    }
+
+    /// Vraie sans jouer : drone au sol au départ, ou étape à peine commencée. `before` : réussite
+    /// de l'étape d'avant.
+    fn is_given(&self, before: Option<&LessonStep>, zones: &[LessonZone]) -> bool {
+        if self.measure.domain().is_some_and(|d| self.contains_all(d)) {
+            return true;
+        }
+        let Some(before) = before else {
+            return match self.measure {
+                Measure::Inside => self.region(zones).is_some_and(|r| r.contains(DVec3::ZERO)),
+                Measure::DistanceM => {
+                    let zone = zones.iter().find(|z| Some(&z.id) == self.target.as_ref());
+                    zone.is_some_and(|z| self.contains(z.center_m.length()))
+                }
+                Measure::AxisMoved if self.target.as_deref() == Some("throttle") => {
+                    self.contains(-1.0)
+                }
+                m => m.domain().is_some() && self.contains(0.0),
+            };
+        };
+        if self.steps() > 1 {
+            return false;
+        }
+        if self.measure.restarts() {
+            return self.contains(0.0);
+        }
+        let lasts = self.measure == Measure::Inside || self.measure.domain().is_some();
+        let mut had = before.success.iter().flat_map(Self::implied);
+        lasts && had.any(|p| p.same_measure(self) && self.contains_all(p.range()))
+    }
+
+    fn contains_all(&self, (low, high): (f64, f64)) -> bool {
+        let (min, max) = self.range();
+        min <= low && high <= max
+    }
+}
+
+/// Lieu imposé, depuis le départ.
+enum Region {
+    Ball(DVec3, f64),
+    /// Deux coins opposés.
+    Box(DVec3, DVec3),
+}
+
+impl From<&LessonZone> for Region {
+    fn from(z: &LessonZone) -> Self {
+        match z.shape {
+            Shape::Sphere { radius_m } => Self::Ball(z.center_m, radius_m),
+            Shape::Box { half_m } => Self::Box(z.center_m - half_m, z.center_m + half_m),
+        }
+    }
+}
+
+impl Region {
+    /// Aucun point commun.
+    fn is_apart(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Ball(a, r), Self::Ball(b, s)) => a.distance(*b) > r + s,
+            (Self::Box(a, b), Self::Box(c, d)) => a.max(*c).cmpgt(b.min(*d)).any(),
+            (Self::Ball(p, r), Self::Box(a, b)) | (Self::Box(a, b), Self::Ball(p, r)) => {
+                p.distance(p.clamp(*a, *b)) > *r
+            }
+        }
+    }
+
+    fn contains(&self, p: DVec3) -> bool {
+        !self.is_apart(&Self::Ball(p, 0.0))
     }
 }
 
@@ -311,15 +450,20 @@ impl Lesson {
         Ok(())
     }
 
-    /// Refuse ce que rien ne peut réussir : conditions qui se contredisent sur une même mesure,
-    /// étapes plus longues que le temps permis. Le reste demanderait de connaître la carte.
+    /// Refuse une étape réussie sans rien faire, et ce qui se voit d'une étape impossible. Pas vu,
+    /// à essayer en vol : trois lieux qui se touchent deux à deux sans point commun, `distance_m
+    /// min` contre une zone, un échec par zones ou par nombre de portiques, une condition que
+    /// l'étape d'avant rend seulement probable, et tout ce qui dépend de la carte ou du drone.
     fn check_success(&self) -> Result<(), ModeError> {
         let mut steps = 0;
-        for s in &self.steps {
-            let against = |c: &Condition| s.success.iter().any(|o| c.excludes(o));
-            let lost = |c: &Condition| s.fail.iter().any(|f| f.covers(c));
-            if s.success.iter().any(|c| against(c) || lost(c)) {
-                return Err(bad("[[step]] : conditions contradictoires, jamais réussie"));
+        for (k, s) in self.steps.iter().enumerate() {
+            let before = k.checked_sub(1).map(|k| &self.steps[k]);
+            let refuse = |why: &str| Err(bad(format!("[[step]] numéro {} : {why}", k + 1)));
+            if s.success.iter().all(|c| c.is_given(before, &self.zones)) {
+                return refuse("réussie sans rien faire");
+            }
+            if self.never(s, k == 0) {
+                return refuse("conditions contradictoires, jamais réussie");
             }
             let least = |c: &Condition| match c.measure {
                 Measure::Landed => LANDED_STEPS - 1 + c.steps(),
@@ -331,6 +475,27 @@ impl Lesson {
             return Err(bad("[[step]] : durées plus longues que le temps permis"));
         }
         Ok(())
+    }
+
+    fn never(&self, s: &LessonStep, first: bool) -> bool {
+        let success: Vec<_> = s.success.iter().flat_map(Condition::implied).collect();
+        let places: Vec<_> = success
+            .iter()
+            .filter_map(|c| c.region(&self.zones))
+            .collect();
+        // Un échec qui dure peut être évité ; un échec immédiat, non.
+        let now: Vec<_> = s.fail.iter().filter(|f| f.steps() == 1).collect();
+        let lost_at_once = |f: &&Condition| match f.measure {
+            // Le décollage se fait sous 1 m.
+            Measure::HeightM => first && f.contains_all((0.0, 1.0)),
+            m => m.restarts() && f.contains(0.0),
+        };
+        success
+            .iter()
+            .any(|c| success.iter().any(|o| c.excludes(o)) || s.fail.iter().any(|f| f.covers(c)))
+            || places.iter().any(|a| places.iter().any(|b| a.is_apart(b)))
+            || now.iter().any(lost_at_once)
+            || now.iter().any(|f| all_lost(f, &now, &success))
     }
 
     fn conditions(&self) -> impl Iterator<Item = &Condition> {
@@ -363,14 +528,10 @@ impl Lesson {
                     _ => wrong("sans borne"),
                 };
             }
-            Measure::HeightM
-            | Measure::VerticalSpeedMps
-            | Measure::GateMarginM
-            | Measure::GateOffsetUpM
-            | Measure::GateOffsetSideM => (-MAX_M, MAX_M),
-            Measure::TiltDeg => (0.0, 180.0),
-            Measure::AxisMoved => (-1.0, 1.0),
-            _ => (0.0, MAX_M),
+            Measure::GateMarginM | Measure::GateOffsetUpM | Measure::GateOffsetSideM => {
+                (-MAX_M, MAX_M)
+            }
+            m => m.domain().unwrap_or((0.0, MAX_M)),
         };
         let possible = |x: Option<f64>| x.is_none_or(|x| (low..=high).contains(&x));
         if c.min.is_none() && c.max.is_none() {
@@ -452,6 +613,27 @@ impl Lesson {
         }
         blake3::hash(bare.to_toml().as_bytes()).to_hex().to_string()
     }
+}
+
+/// Ensemble, les échecs `now` couvrent toutes les valeurs permises de la mesure de `f`.
+fn all_lost(f: &Condition, now: &[&Condition], success: &[Condition]) -> bool {
+    let wanted = success.iter().filter(|c| c.same_measure(f));
+    let wanted = wanted.map(Condition::range);
+    let allowed = wanted.chain(f.measure.domain());
+    let Some((low, high)) = allowed.reduce(|(a, b), (c, d)| (a.max(c), b.min(d))) else {
+        return false;
+    };
+    let same = now.iter().filter(|o| o.same_measure(f));
+    let mut fails: Vec<_> = same.map(|o| o.range()).collect();
+    fails.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut lost = low;
+    for (min, max) in fails {
+        if min <= lost {
+            lost = lost.max(max);
+        }
+    }
+    // Rien avant `low` ne compte : il faut au moins un échec qui parte de là.
+    lost >= high && now.iter().any(|o| o.same_measure(f) && o.contains(low))
 }
 
 fn zone(z: ZoneFile) -> Result<LessonZone, ModeError> {

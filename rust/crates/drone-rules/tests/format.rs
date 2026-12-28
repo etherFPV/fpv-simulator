@@ -357,3 +357,192 @@ fn the_lesson_hash_ignores_the_texts() {
         assert_eq!(hash(&good.replace(from, to)) == hash(&good), same, "{from}");
     }
 }
+
+/// Leçon qui finit seule, ou que rien ne peut réussir. Chaque refus a son voisin accepté.
+#[test]
+fn lessons_that_teach_nothing_are_refused() {
+    let zone = |id: &str, x: f64, shape: &str| {
+        format!("[[zone]]\nid = \"{id}\"\ncenter_m = [{x}, 0, 2]\nshape = {shape}\n")
+    };
+    let zones = zone("a", 0.0, "\"sphere\"\nradius_m = 1")
+        + &zone("b", 3.0, "\"sphere\"\nradius_m = 1.9")
+        + &zone("c", 3.0, "\"sphere\"\nradius_m = 2")
+        + &zone("d", 5.0, "\"box\"\nhalf_m = [3.9, 1, 1]")
+        + &zone("e", 5.0, "\"box\"\nhalf_m = [4, 1, 1]")
+        + &zone("f", 0.0, "\"box\"\nhalf_m = [1, 1, 1]")
+        + &zone("sol", 0.0, "\"sphere\"\nradius_m = 2.5");
+    let c = |text: &str| {
+        let (measure, rest) = text.split_once(' ').unwrap_or((text, ""));
+        let (measure, target) = measure.split_once(':').unwrap_or((measure, ""));
+        let target = match target {
+            "" => String::new(),
+            t => format!(", target = \"{t}\""),
+        };
+        let rest = match rest {
+            "" => String::new(),
+            r => format!(", {r}"),
+        };
+        format!("{{ measure = \"{measure}\"{target}{rest} }}")
+    };
+    let all = |list: &str| {
+        let list = list.split(" & ").filter(|l| !l.is_empty()).map(c);
+        list.collect::<Vec<_>>().join(", ")
+    };
+    // Étapes séparées par « ; », réussite et échec par « ! ».
+    let read = |steps: &str| {
+        let step = |s: &str| {
+            let (success, fail) = s.split_once(" ! ").unwrap_or((s, ""));
+            step_text(&all(success), &all(fail))
+        };
+        let steps: String = steps.split(" ; ").map(step).collect();
+        Lesson::from_toml(&lesson_text(&(zones.clone() + &steps)), "etherfpv.base")
+    };
+    for (word, refused, accepted) in [
+        // Vraie dès le décollage, ou en retombant.
+        (
+            "sans rien faire",
+            "height_m max = 100",
+            "height_m min = 0.5, max = 100",
+        ),
+        ("sans rien faire", "path_m min = 0", "path_m min = 1"),
+        ("sans rien faire", "speed_mps min = 0", "speed_mps min = 1"),
+        (
+            "sans rien faire",
+            "speed_mps max = 0.5, for_s = 5",
+            "height_m min = 1 & speed_mps max = 0.5, for_s = 5",
+        ),
+        ("sans rien faire", "tilt_deg max = 20", "tilt_deg min = 20"),
+        (
+            "sans rien faire",
+            "gates_passed max = 3",
+            "gates_passed min = 1",
+        ),
+        (
+            "sans rien faire",
+            "axis_moved:roll max = 0.3",
+            "axis_moved:roll min = 0.3",
+        ),
+        (
+            "sans rien faire",
+            "axis_moved:throttle max = -0.5",
+            "axis_moved:throttle min = -0.5",
+        ),
+        ("sans rien faire", "inside:sol", "inside:a"),
+        (
+            "sans rien faire",
+            "distance_m:a max = 2",
+            "distance_m:a max = 1.9",
+        ),
+        (
+            "sans rien faire",
+            "throttle_reversals_per_s max = 1",
+            "landed",
+        ),
+        // Plus tard : l'étape d'avant la donne déjà, ou la mesure repart de zéro.
+        (
+            "sans rien faire",
+            "height_m min = 2 ; height_m min = 1",
+            "height_m min = 2 ; height_m min = 3",
+        ),
+        (
+            "sans rien faire",
+            "inside:a ; inside:a",
+            "inside:a ; inside:a for_s = 10",
+        ),
+        (
+            "sans rien faire",
+            "height_m min = 2 ; path_m max = 5",
+            "height_m min = 2 ; path_m max = 5, for_s = 10",
+        ),
+        (
+            "sans rien faire",
+            "height_m min = 2 ; tilt_deg max = 180",
+            "height_m min = 2 ; tilt_deg max = 20",
+        ),
+        (
+            "sans rien faire",
+            "height_m min = 2 ; speed_mps min = 0, for_s = 9",
+            "path_m min = 9 ; path_m min = 5",
+        ),
+        // Posé veut dire immobile.
+        (
+            "jamais",
+            "landed & speed_mps min = 5",
+            "landed & speed_mps max = 5",
+        ),
+        (
+            "jamais",
+            "landed & vertical_speed_mps max = -1",
+            "landed & touchdown_speed_mps max = 1",
+        ),
+        (
+            "jamais",
+            "landed ! speed_mps max = 0.2",
+            "landed ! speed_mps max = 0.2, for_s = 2",
+        ),
+        (
+            "jamais",
+            "speed_mps min = 0.5, max = 1 & vertical_speed_mps min = 2",
+            "speed_mps min = 1, max = 2 & vertical_speed_mps min = 2",
+        ),
+        // Zones et hauteurs qui ne se touchent pas.
+        ("jamais", "inside:a & inside:b", "inside:a & inside:c"),
+        ("jamais", "inside:a & inside:d", "inside:a & inside:e"),
+        (
+            "jamais",
+            "inside:f & distance_m:b max = 1.9",
+            "inside:f & distance_m:b max = 2",
+        ),
+        (
+            "jamais",
+            "inside:f & height_m min = 3.1",
+            "inside:f & height_m min = 3",
+        ),
+        (
+            "jamais",
+            "inside:a & height_m min = 3.1",
+            "inside:a & height_m min = 3",
+        ),
+        (
+            "jamais",
+            "inside:f & inside:d & height_m min = 1",
+            "inside:e & inside:f & height_m min = 1",
+        ),
+        // Échecs qui couvrent tout, ensemble ou dès le début de l'étape.
+        (
+            "jamais",
+            "path_m min = 9 ! height_m max = 5 & height_m min = 5",
+            "path_m min = 9 ! height_m max = -1 & height_m min = 5",
+        ),
+        (
+            "jamais",
+            "height_m min = 2, max = 6 ! height_m min = 1, max = 4 & height_m min = 4",
+            "height_m min = 2, max = 6 ! height_m min = 1, max = 3.9 & height_m min = 4",
+        ),
+        (
+            "jamais",
+            "path_m min = 9 ! tilt_deg max = 60 & tilt_deg min = 30",
+            "path_m min = 9 ! tilt_deg max = 60, for_s = 9 & tilt_deg min = 60",
+        ),
+        (
+            "jamais",
+            "path_m min = 9 ! speed_mps min = 0",
+            "path_m min = 9 ! touchdown_speed_mps min = 0",
+        ),
+        (
+            "jamais",
+            "height_m min = 2 ; gates_passed min = 5 ! path_m max = 3",
+            "height_m min = 2 ; gates_passed min = 5 ! path_m max = 3, for_s = 5",
+        ),
+        (
+            "jamais",
+            "path_m min = 9 ! height_m max = 2",
+            "height_m min = 3 ; path_m min = 9 ! height_m max = 2",
+        ),
+    ] {
+        let why = read(refused).expect_err(refused).to_string();
+        assert!(why.contains(word), "{refused} : {why}");
+        let fine = read(accepted);
+        assert!(fine.is_ok(), "{accepted} : {}", fine.unwrap_err());
+    }
+}
