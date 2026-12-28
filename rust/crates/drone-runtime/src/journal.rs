@@ -70,7 +70,7 @@ const LATE: u8 = 28;
 /// Réapparition ailleurs qu'au départ : place, puis cap.
 const RESET_TO: u8 = 29;
 /// Remise à l'endroit sur place.
-const UPRIGHT: u8 = 30;
+const UPRIGHT: u8 = 31;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
