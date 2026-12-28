@@ -39,10 +39,10 @@ Trois exemples, sur un mur de 4 × 3 × 0,2 m percé d'une fenêtre de 1,5 m :
 3. **Piégé** : proxy plein, sans la fenêtre. Tous les points du visuel touchent le proxy : seul le sens proxy vers visuel le voit. Et son contraire : une barre visible dans la fenêtre, absente du proxy.
 
 ## Tâches
-- [ ] Essais d'abord : chaque refus ci-dessus, témoin asymétrique pour le repère, second ajout identique, arrêt au milieu de l'écriture.
-- [ ] Lecture `.glb`, refus, rangement, `module list`.
-- [ ] Appel de `module_gap` quand il est dans `main`. D'ici là, la commande refuse : aucun module n'entre sans contrôle.
-- [ ] Essai : le serveur MCP n'a aucun outil de module.
+- [x] Essais d'abord : chaque refus ci-dessus, témoin asymétrique pour le repère, second ajout identique, arrêt au milieu de l'écriture.
+- [x] Lecture `.glb`, refus, rangement, `module list`.
+- [x] Appel de `module_gap` : à 2 cm un proxy entre, à 8 cm il est refusé, avec l'endroit du plus grand écart.
+- [x] Essai : le serveur MCP n'a aucun outil de module.
 - [ ] `docs/generateur-de-cartes.md`, `scripts/verifier.sh complet`, demande en brouillon.
 
 ## Points ouverts
