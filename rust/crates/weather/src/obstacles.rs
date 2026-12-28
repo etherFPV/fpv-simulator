@@ -32,6 +32,9 @@ const MARGIN_M: f64 = 10.0;
 /// sens [supposé].
 const SWIRL: f64 = 0.42;
 
+/// Places de deux passages voisins, sur 255 : au-delà, ce n'est pas le même mur. 1,6 cm.
+const SAME_WALL: u8 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Cell {
     wind: [f32; 3],
@@ -200,18 +203,17 @@ impl WindMap {
         let base = first[0] * strides[0] + first[1] * strides[1] + first[2] * strides[2];
         // Coin `c` du cube de huit cases : un bit par axe.
         let rank = |c: usize| base + (0..3).map(|a| (c >> a & 1) * strides[a]).sum::<usize>();
-        // Les quatre passages entre deux cases selon cet axe, avec leur coin sur les deux autres.
-        let sides = |axis: usize| {
-            let four = (0..8usize).filter(move |c| c >> axis & 1 == 0);
-            four.map(move |c| (c, self.cells[rank(c)].walls[axis]))
-        };
-        // De quel côté des murs est ce point : la case qui le contient.
+        // Les deux autres axes, et le passage selon `axis` qui part du coin `c`.
+        let others = |axis: usize| [(axis + 1) % 3, (axis + 2) % 3];
+        let wall = |axis: usize, c: usize| self.cells[rank(c)].walls[axis];
+        // De quel côté des murs est ce point : selon chaque axe, le mur du passage le plus proche.
         let own: usize = (0..3)
             .map(|axis| {
-                let wall = sides(axis).map(|(_, w)| w).max_by_key(|w| w.shut);
-                let place = match wall {
-                    Some(w) if w.shut > 0 => f64::from(w.place) / 255.0,
-                    _ => 0.5,
+                let near = others(axis).map(|a| usize::from(between[a] >= 0.5) << a);
+                let wall = wall(axis, near[0] | near[1]);
+                let place = match wall.shut {
+                    0 => 0.5,
+                    _ => f64::from(wall.place) / 255.0,
                 };
                 usize::from(between[axis] >= place) << axis
             })
@@ -219,25 +221,36 @@ impl WindMap {
         if self.cells[rank(own)].air == Air::Shut {
             return Some((DVec3::ZERO, DVec3::ZERO));
         }
-        // Part de la case suivante selon chaque axe. Un mur plein entre deux airs la fait passer
-        // d'un coup à 0 ou 1, mais seulement devant lui : cet effet s'éteint avant son bout, sinon
-        // le vent sauterait dans l'air libre. Une couche entre deux vents a donc au moins
-        // l'épaisseur d'une case.
+        // Part de la case suivante selon chaque axe. Un mur mince et plein entre deux airs la fait
+        // passer d'un coup à 0 ou 1, mais seulement devant lui : cet effet s'éteint avant son bout,
+        // et avant un mur placé ailleurs, sinon le vent sauterait dans l'air libre. Une couche
+        // entre deux vents a donc au moins l'épaisseur d'une case.
         let next: [f64; 3] = std::array::from_fn(|axis| {
-            let step = sides(axis)
-                .filter(|(c, w)| {
-                    let ends = [*c, c | 1 << axis].map(|c| self.cells[rank(c)].air);
-                    !w.full || ends.contains(&Air::Solid)
-                })
-                .map(|(c, _)| {
-                    // Distance au passage ouvert le plus proche, en cases.
-                    let apart = (0..3).filter(|a| *a != axis).map(|a| {
-                        let corner = (c >> a & 1) as f64;
-                        (between[a] - corner).abs()
-                    });
-                    (2.0 * apart.fold(0.0, f64::max) - 1.0).max(0.0)
-                })
-                .fold(1.0, f64::min);
+            let [one, two] = others(axis);
+            let steps = |c: usize| {
+                let ends = [c, c | 1 << axis].map(|c| self.cells[rank(c)].air);
+                wall(axis, c).full && !ends.contains(&Air::Solid)
+            };
+            // Loin du coin `c` selon cet axe : 1 au coin d'en face, 0 dès le dernier rayon qui a vu le
+            // mur, à un tiers de case de ce coin.
+            let away = |a: usize, c: usize| {
+                let corner = (c >> a & 1) as f64;
+                (3.0 * (between[a] - corner).abs() - 2.0).max(0.0)
+            };
+            let mut step = 1.0f64;
+            for c in [0, 1 << one, 1 << two, 1 << one | 1 << two] {
+                if !steps(c) {
+                    step = step.min(away(one, c).max(away(two, c)));
+                    continue;
+                }
+                for (along, aside) in [(one, two), (two, one)] {
+                    let other = c ^ 1 << along;
+                    if wall(axis, c).place.abs_diff(wall(axis, other).place) > SAME_WALL {
+                        let middle = away(along, c).max(away(along, other));
+                        step = step.min(middle.max(away(aside, c)));
+                    }
+                }
+            }
             let beyond = (own >> axis & 1) as f64;
             between[axis] + step * (beyond - between[axis])
         });

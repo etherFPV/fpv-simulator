@@ -1588,6 +1588,7 @@ dependencies = [
  "content-id",
  "dscol",
  "glam",
+ "map-core",
  "rand_chacha",
  "serde",
  "toml",

@@ -106,7 +106,7 @@ pub enum WindMapError { TooLarge }
 | Mur percé, même mur plein | plus de vent derrière le mur percé |
 | Soufflerie [9], composante dans l'axe, les 25 points gardés pour juger (x = 1,5 H), chaque profil divisé par sa valeur au bord comme dans la source | au moins 50 % des points à 25 % près ou à 0,08 fois la référence [Supposé] ; erreur quadratique au plus moitié de celle du vent sans obstacle |
 | Forêt de [4], refaite avec ses troncs, à plus de 9 hauteurs de la lisière | 0,40 ± 0,10 à 2 m |
-| Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent. Défaut trouvé en relecture près des arêtes, corrigé ; critère presque tenu : voir V1.7 |
+| Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent. Défaut trouvé en relecture près des arêtes, corrigé. **Critère manqué au cube** : 0,061, voir V1.7 |
 | Deux calculs | mêmes octets |
 | Temps, `bando-freestyle` (160 × 125 m) | ≤ 1 s sur un cœur ; ≤ 50 Mo |
 
@@ -163,12 +163,31 @@ Le modèle a déjà été jugé sur ces vitesses : ce contrôle n'est **plus un 
 |---|---|---|
 | 75 vitesses | | identiques à 0,0001 près |
 | Seuils du jugement, pièce fermée | tenus | tenus |
-| Cube, 10 m/s : plus forte variation en 1 cm | 11,4 m/s | **0,061 m/s : les 0,05 ne sont pas tenus** |
+| Cube, 10 m/s : plus forte variation en 1 cm | 11,4 m/s | **0,061 m/s : critère manqué** |
 | « Bando freestyle », 6 m/s : variations de plus de 0,05 / 0,2 / 1 m/s, sur 20 millions de centimètres | 2005 / 1195 / 293 | 10 / 9 / 4 ; la pire, 1,8 m/s |
 | « Grand bando » | 2968 / 823 / 357 | 1001 / 4 / 3 ; la pire, 2,1 m/s |
 | « Boucle du club » | 104 / 14 / 6 | 0 / 0 / 0 |
 
-Les 0,061 m/s du cube sont une pente, non un saut : le vent passe de libre à nul en une case. L'essai automatique vérifie donc autre chose que ce critère : moins de 0,02 m/s en un millimètre partout où un centimètre dépasse 0,05. **Reste** : quelques vrais sauts dans les bandos, cause non cherchée.
+Les 0,061 m/s du cube sont une pente, non un saut : le vent passe de libre à nul en une case. L'essai automatique vérifie donc autre chose que ce critère : moins de 0,02 m/s en un millimètre partout où un centimètre dépasse 0,05.
+
+**Sauts restants dans les bandos, cause trouvée.** Balayage de chaque carte, une ligne par mètre dans les trois sens, chaque écart resserré au millimètre ; météo `venteux`, 6 m/s :
+
+| Carte | Après la première correction | Après la seconde |
+|---|---|---|
+| « Bando freestyle » | 399 sauts de plus de 0,02 m/s, dont 73 de plus de 1 ; pire 3,7 m/s en (90,1 ; 50,0 ; 23,7) | 3, le pire 0,42 m/s |
+| « Grand bando » | 116, dont 4 de plus de 1, en partie de faux signalements dans des poteaux ; pire 2,6 m/s en (126,1 ; 159,0 ; 10,3) | 0 |
+| « Boucle du club » | 0 | 0 |
+
+| Cause | Où | Correction |
+|---|---|---|
+| Un seul des quatre passages voisins donnait la place du mur : la dalle prenait celle du poteau | dalles et poteaux du bando, vers z = 23,6 m | chaque passage garde sa place ; l'effet s'éteint entre deux murs placés autrement |
+| Place moyenne de plusieurs surfaces, donc en plein air | poteau plus épais que son mur, blocs posés au sol | coupure nette pour un mur plat seulement, à 2 cm près ; sinon vent étalé |
+| Mur vu par les neuf rayons, mais fini avant le bord de la case | bord de dalle, jusqu'à 33 cm | l'effet s'éteint au dernier rayon |
+| Case sous le terrain prise pour une pièce fermée | sol du « Grand bando » | elle compte comme le sol |
+
+Prix : près d'un mur irrégulier, le vent des deux côtés se mélange sur une case. Une pièce fermée reste à 0 exactement.
+
+**Reste** : 0,42 m/s en (108,05 ; 76,70 ; 23,74), à 5 cm d'un mur irrégulier, contre une poche fermée large d'une case. L'essai `the_wind_never_jumps_on_the_maps` (niveau complet, 27 s) balaie les trois cartes et la maison, une ligne tous les 2 m, et refuse plus de 0,5 m/s ; avec l'ancienne lecture, il échoue à 3,3 m/s.
 
 Vol scripté, vrai Betaflight, 5 pouces, 8 m/s avec 10 m/s de vent arrière, à 0,6 m d'un cube de 10 m (`drone-headless toit`, sans rafale ni turbulence) :
 

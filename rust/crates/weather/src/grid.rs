@@ -11,6 +11,8 @@ const WOOD: u32 = 16;
 const LOWEST_BUILDING_M: f64 = 2.0;
 /// Une face plus fermée que cela appartient à un bâtiment [supposé].
 const MOSTLY: u8 = 5;
+/// Faces d'un mur plat, vues par les neuf rayons d'une case : au même endroit à cela près.
+const FLAT_M: f64 = 0.02;
 
 pub(crate) type Triangle = [DVec3; 3];
 
@@ -21,7 +23,8 @@ pub(crate) struct Wall {
     pub shut: u8,
     /// Place du mur sur le chemin, de 0 à 255.
     pub place: u8,
-    /// Une surface coupe les neuf rayons : le mur va jusqu'au bord de la case, au moins.
+    /// Un seul mur plat coupe les neuf rayons : il va jusqu'au bord de la case, au moins, et sa
+    /// place est dans son épaisseur.
     pub full: bool,
 }
 
@@ -224,12 +227,16 @@ impl Grid {
         };
         // Somme des places et nombre de surfaces, entre deux centres.
         let mut places = vec![[(0f32, 0u32); 3]; count];
+        // Première et dernière place des faces par où l'on entre dans un mur, puis de celles par où
+        // l'on en sort.
+        let mut faces = vec![[[[1f32, 0f32]; 2]; 3]; count];
         // Surfaces sur la verticale du centre : altitude, et si elles regardent vers le haut.
         let mut stacks = vec![Vec::new(); size[0] * size[1]];
         let step = cell / RAYS as f64;
         for t in all {
-            let upward = (t[1] - t[0]).cross(t[2] - t[0]).z > 0.0;
+            let normal = (t[1] - t[0]).cross(t[2] - t[0]).to_array();
             for axis in 0..3 {
+                let leaving = normal[axis] > 0.0;
                 let (one, two) = ((axis + 1) % 3, (axis + 2) % 3);
                 let corner = low.to_array();
                 let start = dvec2(corner[one], corner[two]) + 0.5 * step;
@@ -243,7 +250,7 @@ impl Grid {
                         let ground = &mut grid.ground[at[0] + size[0] * at[1]];
                         *ground = ground.min(depth);
                         if i % RAYS == RAYS / 2 && j % RAYS == RAYS / 2 {
-                            stacks[at[0] + size[0] * at[1]].push((depth, upward));
+                            stacks[at[0] + size[0] * at[1]].push((depth, leaving));
                         }
                     }
                     let short = (depth - corner[axis]) / step - 0.5;
@@ -257,7 +264,10 @@ impl Grid {
                         at[axis] = along as usize;
                         let n = at[0] + size[0] * (at[1] + size[1] * at[2]);
                         let place = &mut places[n][axis];
-                        *place = (place.0 + along.fract() as f32, place.1 + 1);
+                        let here = along.fract() as f32;
+                        *place = (place.0 + here, place.1 + 1);
+                        let face = &mut faces[n][axis][usize::from(leaving)];
+                        *face = [face[0].min(here), face[1].max(here)];
                     }
                 });
             }
@@ -273,13 +283,15 @@ impl Grid {
                     continue;
                 }
                 let (sum, surfaces) = places[n][axis];
+                let [enter, leave] = faces[n][axis];
+                let flat = [enter, leave].map(|f| f64::from(f[1] - f[0]) * cell <= FLAT_M);
                 let place = if surfaces == 0 {
                     0.5
                 } else {
                     sum / surfaces as f32
                 };
                 grid.walls[n][axis] = Wall {
-                    full: fine.crossed(at, axis),
+                    full: flat == [true; 2] && enter[0] <= leave[1] && fine.crossed(at, axis),
                     shut: fine.stopped(at, axis),
                     place: (255.0 * place) as u8,
                 };
@@ -299,7 +311,8 @@ impl Grid {
             let z = grid.center(at).z;
             let above = stacks[at[0] + size[0] * at[1]].iter().filter(|s| s.0 > z);
             // Dans un solide, on sort par une surface de plus qu'on n'y entre.
-            grid.solid[n] = above.map(|s| if s.1 { 1 } else { -1 }).sum::<i32>() > 0;
+            let inside = above.map(|s| if s.1 { 1 } else { -1 }).sum::<i32>() > 0;
+            grid.solid[n] = inside || grid.height(at) <= 0.0;
         }
         grid.settle();
         grid
