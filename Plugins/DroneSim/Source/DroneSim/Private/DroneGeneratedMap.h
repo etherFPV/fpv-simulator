@@ -57,8 +57,9 @@ public:
 
 	/** Vrai si la carte a des arbres. */
 	bool IsForest() const { return bForest; }
-	/** Un arbre au sommet de chaque tronc debout : une image, que rien ne touche. */
-	void AddTrees(const TArray<FTransform>& Trunks);
+	/** Un arbre au sommet de chaque tronc debout : une image, que rien ne touche. `Tops` : place des troncs solides au-dessus, par modèle ;
+	 * s'il y en a, eux seuls ont un arbre, sinon il est tiré au hasard. Rend un bit par modèle affiché. */
+	uint32 AddTrees(const TArray<FTransform>& Trunks, const TMap<uint32, TArray<FTransform>>& Tops = {});
 	/** Pose ces arbres en image, sans choc, une liste par modèle. */
 	void PlantEdge(const TCHAR* Name, const TArray<TArray<FTransform>>& Places);
 

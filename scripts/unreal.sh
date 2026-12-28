@@ -29,6 +29,7 @@ set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UE_ROOT="${UE_ROOT:-$HOME/UnrealEngine/5.9}"
 PROJET="$RACINE/DroneSimul.uproject"
+source "$RACINE/scripts/jeu.sh"
 CARTE="/Engine/Maps/Entry?game=/Script/DroneSim.DroneGameMode"
 lancer() {
   # NSS et NSPR : voir scripts/editor.sh.
@@ -47,13 +48,20 @@ preparer() {
   ISOLER=("$RACINE/scripts/isoler.sh")
   COMMUN=(-unattended -nosplash -stdout -FullStdOutLogOutput '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$RACINE/travail/unreal/ddc")
 }
-# Vol automatique. Carte son factice : le son est calculé, mais personne ne l'entend.
-# Chaque vol a son dossier de fichiers : plusieurs jeux volent ensemble. Le jeu s'arrête seul
-# après 180 s ; au-delà de 300 s il est figé, et arrêté ici pour rendre le verrou.
+# jouer JOURNAL [options] : lance le jeu et refuse un jeu figé, planté ou sorti en erreur. Au-delà de
+# DELAI secondes il est figé, et arrêté ici pour rendre le verrou.
+# Carte son factice : le son est calculé, mais personne ne l'entend.
+jouer() {
+  local journal="$1" code=0 LIMITE=(timeout -k 10 "${DELAI:-300}")
+  shift
+  SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$@" >"$journal" 2>&1 || code=$?
+  controler_sortie "$code" "$journal" "${DELAI:-300}"
+}
+# Vol automatique. Chaque vol a son dossier de fichiers : plusieurs jeux volent ensemble. Le jeu
+# s'arrête seul après 180 s.
 vol_essai() {
-  local LIMITE=(timeout -k 10 300)
-  SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1280 -ResY=720 -DroneDemo \
-    "-DroneCapture=$J/vol.png" "-DroneDossier=$J/jeu" "${COMMUN[@]}" "$@" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+  jouer "$J/journal.txt" "$CARTE" -game -windowed -ResX=1280 -ResY=720 -DroneDemo \
+    "-DroneCapture=$J/vol.png" "-DroneDossier=$J/jeu" "${COMMUN[@]}" "$@" -abslog="$J/journal-ue.txt"
 }
 # Son produit, portique passé, mur touché en vol (pas le sol), et choc à moins de 1 cm de la
 # surface visible.
@@ -68,6 +76,16 @@ controler_vol() {
   grep -ao 'DRONESIM_DEMO t=.*hauteur=.*' "$J/journal.txt" | head -1 |
     awk '{ sub(/.*hauteur=/, ""); juste = $0 < 0.1 && $0 > -0.1 } END { exit !juste }' ||
     { echo "ÉCHEC : hauteur au départ, voir $J" >&2; exit 1; }
+}
+# Chaque essai écrit dans le C++ de DroneSim a réussi, aucun n'a raté, et la série est allée au bout.
+controler_essais() {
+  local noms t
+  noms="$(grep -rhoE 'AUTOMATION_TEST\([A-Za-z]+, "DroneSim\.[A-Za-z.]+"' "$RACINE/Plugins/DroneSim/Source" | sed -E 's/.*"(.*)"/\1/')"
+  [ -n "$noms" ] || { echo "ÉCHEC : aucun essai trouvé dans le C++" >&2; return 1; }
+  for t in $noms; do
+    grep -aqF "Path={$t}" <(grep -a 'Result={Success}' "$1") || { echo "ÉCHEC : essai $t, voir $1" >&2; return 1; }
+  done
+  ! grep -aq 'Result={Fail' "$1" && grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$1" || { echo "ÉCHEC : essai raté ou série coupée, voir $1" >&2; return 1; }
 }
 # Dossier de cartes vide, effacé à la fin. Hors du dépôt, sinon drone-map refuse ; hors de /tmp,
 # que steam-run ne partage pas.
@@ -114,13 +132,13 @@ case "${1:-}" in
   essai)
     J="$RACINE/travail/unreal"
     preparer
-    (lancer "${COMMUN[@]}" -nosound -nullrhi -ExecCmds="Automation RunTests DroneSim;Quit" -abslog="$J/tests-ue.txt" >"$J/tests.txt" 2>&1 || true) &
-    vol_essai "${@:2}"
-    wait
+    jouer "$J/tests.txt" "${COMMUN[@]}" -nosound -nullrhi -ExecCmds="Automation RunTests DroneSim;Quit" -abslog="$J/tests-ue.txt" &
+    TESTS=$! RATE=0
+    vol_essai "${@:2}" || RATE=1
+    wait "$TESTS" || RATE=1
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Arbres Lisiere Bois Son Meteo Pluie Nuit Ambiance Chrono Fantome Adversaires OsdChoix OsdAlerte OsdTaille Zone Manches Trace Langues Textes Liste; do
-      grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
-    done
+    [ "$RATE" = 0 ] || exit 1
+    controler_essais "$J/tests.txt"
     controler_vol
     grep -aq 'DRONESIM_DEGAT' "$J/journal.txt" || { echo "ÉCHEC : le mur n'a rien abîmé, voir $J" >&2; exit 1; }
     ;;
@@ -247,6 +265,7 @@ case "${1:-}" in
     grep -v '"id": "piege"' "$RACINE/maps/tests/bando.json" >"$CARTES/sans-piege.json"
     # Câble descendu de 15 cm, à la hauteur du vol d'essai : le drone passe sous celui de la carte.
     sed '/"id": "piege"/{s/, 2\.03\]/, 1.88]/;s/, 2\.05\]/, 1.9]/}' "$RACINE/maps/tests/bando.json" >"$CARTES/cable.json"
+    vols=()
     for k in cable sans-piege; do
       (
         J="$RACINE/travail/unreal-bando-$k"
@@ -264,9 +283,11 @@ case "${1:-}" in
         esac
         controler_vol
       ) &
+      vols+=($!)
     done
-    wait -n
-    wait -n
+    rate=0
+    for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
+    exit "$rate"
     ;;
   essai-meteo)
     vols=()
@@ -342,7 +363,9 @@ case "${1:-}" in
       ) &
       vols+=($!)
     done
-    for v in "${vols[@]}"; do wait "$v" || exit 1; done
+    rate=0
+    for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
+    [ "$rate" = 0 ] || exit 1
     vols=()
     # Les autres : volées jusqu'au bilan, réussies. La 3 et la 5 en anglais.
     for n in 1 3 4 5; do
@@ -367,15 +390,16 @@ case "${1:-}" in
       ) &
       vols+=($!)
     done
-    for v in "${vols[@]}"; do wait "$v" || exit 1; done
+    rate=0
+    for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
+    [ "$rate" = 0 ] || exit 1
     ;;
   essai-trace)
     # Coût de la trace la plus longue, 4 000 points : tranches de 5 s avec et sans, dans le même vol. Machine calme. Mesure, sans seuil.
     J="$RACINE/travail/unreal-trace"
     preparer
-    LIMITE=(timeout -k 10 300)
-    SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -DroneDemo -DroneMode=lecon-2 -DroneMeteo=calme -DroneCarte=terrain-ecole -DroneEssaiClasse \
-      -DroneTracePoints=4000 "-DroneDossier=$J/jeu" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    jouer "$J/journal.txt" "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -DroneDemo -DroneMode=lecon-2 -DroneMeteo=calme -DroneCarte=terrain-ecole -DroneEssaiClasse \
+      -DroneTracePoints=4000 "-DroneDossier=$J/jeu" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" -abslog="$J/journal-ue.txt"
     grep -aoE 'DRONESIM_TRACE.*' "$J/journal.txt" || true
     [ "$(grep -acE 'DRONESIM_TRACE_COUT avec=[01] images=[1-9]' "$J/journal.txt")" = 2 ] && [ "$(grep -ac 'DRONESIM_TRACE_DESSIN points=4000' "$J/journal.txt")" -ge 6 ] ||
       { echo "ÉCHEC : mesure absente, voir $J" >&2; exit 1; }
@@ -406,8 +430,8 @@ case "${1:-}" in
     [ -z "$(venu_d_ailleurs premier)" ] || { echo "ÉCHEC : un record avant le premier vol" >&2; exit 1; }
     # Les menus d'un autre lancement montrent ce temps avant le vol.
     printf 'map = "etherfpv.base/anneau-10"\ndrone = "etherfpv.base/5inch-6s"\nweather = "etherfpv.base/calme"\nmode = "time_trial"\n' >"$J/config/drone-simul/interface.toml"
-    XDG_CONFIG_HOME="$J/config" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
-      "-DroneProfil=$J/profil" "-ExecCmds=Automation RunTests DroneUiJeu.Records;Quit" -abslog="$J/menus-ue.txt" >"$J/menus.txt" 2>&1 || true
+    XDG_CONFIG_HOME="$J/config" jouer "$J/menus.txt" "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
+      "-DroneProfil=$J/profil" "-ExecCmds=Automation RunTests DroneUiJeu.Records;Quit" -abslog="$J/menus-ue.txt"
     grep -ahoE 'DRONEUI_RECORD.*|DRONESIM_RECORDS.*|Test Completed.*|LogAutomationController: Error.*' "$J/menus.txt" || true
     grep -aq 'Result={Success}.*{Records}' "$J/menus.txt" && grep -a 'DRONEUI_RECORD' "$J/menus.txt" | grep -qF "${temps/./,}" ||
       { echo "ÉCHEC : le menu ne montre pas le record de $temps, voir $J/menus.txt" >&2; exit 1; }
@@ -446,8 +470,8 @@ case "${1:-}" in
     rm -rf "$J/config" "$J/donnees"
     REGLAGES="$J/config/drone-simul/interface.toml"
     menus() {
-      XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${@:2}" -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
-        "-DroneManette=$J/ordres" "-ExecCmds=Automation RunTests DroneUiJeu.$1;Quit" -abslog="$J/$1-ue.txt" >"$J/$1.txt" 2>&1 || true
+      XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" jouer "$J/$1.txt" "$CARTE" -game "${@:2}" -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
+        "-DroneManette=$J/ordres" "-ExecCmds=Automation RunTests DroneUiJeu.$1;Quit" -abslog="$J/$1-ue.txt"
       grep -ahoE 'DRONEUI_.*|DRONESIM_(DRONE|MODE|METEO|CARTE|CHARGEMENT|ECHEC|DECOR).*|Carte générée.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
       grep -aq "Result={Success}.*{$1}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
     }
@@ -513,9 +537,8 @@ case "${1:-}" in
     preparer
     mkdir -p "$RACINE/travail/captures" "$J/config/drone-simul"
     printf 'map = "etherfpv.base/anneau-10"\ndrone = "etherfpv.base/5inch-6s"\nweather = "etherfpv.base/venteux"\nmode = "time_trial"\n' >"$J/config/drone-simul/interface.toml"
-    LIMITE=(timeout -k 10 420)
-    XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
-      "-ExecCmds=Automation RunTests DroneUiJeu.Course;Quit" -DroneGraine=1 -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    DELAI=420 XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" jouer "$J/journal.txt" "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
+      "-ExecCmds=Automation RunTests DroneUiJeu.Course;Quit" -DroneGraine=1 -abslog="$J/journal-ue.txt"
     grep -ahoE 'DRONEUI_JEU.*|DRONESIM_(COURSE|MODE|METEO|ECHEC).*|Test Completed.*|LogAutomationController: Error.*' "$J/journal.txt" | grep -v 'relâche\|: 0.0 s' || true
     grep -aq 'Result={Success}.*{Course}' "$J/journal.txt" && grep -aq 'DRONESIM_COURSE adversaires=3 niveau=2' "$J/journal.txt" ||
       { echo "ÉCHEC : course non finie, voir $J" >&2; exit 1; }
@@ -559,9 +582,9 @@ case "${1:-}" in
         PAQUET="$(generer rendu "$RACINE/maps/tests/$SUJET.json")"
         ;;
     esac
-    SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -windowed -ResX=1920 -ResY=1080 -DroneRendu "-DroneCarte=$PAQUET" \
+    jouer "$J/journal.txt" "$CARTE" -game -windowed -ResX=1920 -ResY=1080 -DroneRendu "-DroneCarte=$PAQUET" \
       "-DroneCapture=$J/rendu.png" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" "${@:2}" \
-      -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+      -abslog="$J/journal-ue.txt"
     grep -aoE 'DRONESIM_RENDU.*|Carte générée.*' "$J/journal.txt" || true
     grep -aq 'DRONESIM_RENDU images=' "$J/journal.txt" || { echo "ÉCHEC : voir $J" >&2; exit 1; }
     ;;
@@ -573,8 +596,8 @@ case "${1:-}" in
       case "$k" in sans | nuit | jour | adversaires) ;; *) echo "essai-fantome : sans, nuit, jour ou adversaires attendu, pas « $k »" >&2; exit 2 ;; esac
       J="$RACINE/travail/unreal-fantome/$k"
       preparer
-      SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -DroneRendu -DroneCarte=etherfpv.base/anneau-10 $([ "$k" = sans ] || echo "-DroneFantomes=$k") \
-        "-DroneCapture=$J/rendu.png" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+      jouer "$J/journal.txt" "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -DroneRendu -DroneCarte=etherfpv.base/anneau-10 $([ "$k" = sans ] || echo "-DroneFantomes=$k") \
+        "-DroneCapture=$J/rendu.png" "-ini:Engine:[SystemSettings]:r.VSync=0" "${COMMUN[@]}" -abslog="$J/journal-ue.txt"
       grep -aoE 'DRONESIM_RENDU.*' "$J/journal.txt" | sed "s/^/$k : /" || true
       grep -aq 'DRONESIM_RENDU images=' "$J/journal.txt" && [ -s "$J/rendu-dehors.png" ] || { echo "ÉCHEC : voir $J" >&2; exit 1; }
       [ "$k" = sans ] || grep -aq 'DRONESIM_RENDU_FANTOMES' "$J/journal.txt" || { echo "ÉCHEC : aucun fantôme, voir $J" >&2; exit 1; }
@@ -584,7 +607,7 @@ case "${1:-}" in
     # Script Python dans l'éditeur, sans fenêtre. Un matériau ne se compile qu'avec la carte graphique. Usage interne : scripts/decors.sh.
     J="$RACINE/travail/unreal-script"
     preparer
-    lancer -run=pythonscript "-script=$2" -AllowCommandletRendering -nosound "${COMMUN[@]}" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    DELAI=1200 jouer "$J/journal.txt" -run=pythonscript "-script=$2" -AllowCommandletRendering -nosound "${COMMUN[@]}" -abslog="$J/journal-ue.txt"
     grep -aoE 'DRONESIM_.*|LogPython: Error.*' "$J/journal.txt" || true
     # Dernière ligne du script : sans elle, il s'est arrêté en route.
     grep -aq 'LogPython.*DRONESIM_DECORS' "$J/journal.txt" || { echo "ÉCHEC : voir $J" >&2; exit 1; }
@@ -595,9 +618,9 @@ case "${1:-}" in
     ISOLER=("$RACINE/scripts/isoler.sh")
     # L'un après l'autre : deux rendus à la fois fausseraient la mesure. VSync n'est lu qu'au lancement.
     for v in 0 1; do
-      SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -fullscreen -ResX=1920 -ResY=1080 -DroneDemo -DroneLatence \
+      jouer "$J/latence-$v.txt" "$CARTE" -game -fullscreen -ResX=1920 -ResY=1080 -DroneDemo -DroneLatence \
         "-ini:Engine:[SystemSettings]:r.VSync=$v" -unattended -nosplash -stdout -FullStdOutLogOutput \
-        '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$J/ddc" -abslog="$J/latence-ue.txt" >"$J/latence-$v.txt" 2>&1 || true
+        '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$J/ddc" -abslog="$J/latence-ue.txt"
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;

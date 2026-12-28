@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "bois-solide",
+  "name": "Bois solide",
+  "seed": 3,
+  "engine": "1.2.0",
+  "size_m": [40, 24],
+  "profile": "standard",
+  "layers": [
+    { "id": "sol", "gen": "terrain.noise", "params": { "height_m": 0, "amp_m": 2.0, "scale_m": 40 } },
+    { "id": "bois", "gen": "vegetation.forest", "params": { "density_per_ha": 250, "corridor_m": 2.2, "fallen_trunks": 1, "solid_branches": "trunk" } }
+  ],
+  "course": {
+    "laps": 1, "target_lap_s": 10, "v_max_mps": 8,
+    "start": { "xy_m": [5, 7], "yaw_deg": 0 },
+    "elements": [
+      { "id": "p1", "kind": "gate", "xy_m": [10, 7], "center_height_m": 2.0, "width_m": 2.5, "opening_height_m": 2.0, "yaw_deg": 0 },
+      { "id": "p2", "kind": "gate", "xy_m": [33, 9], "center_height_m": 2.0, "width_m": 2.5, "opening_height_m": 2.0, "yaw_deg": 30 },
+      { "id": "p3", "kind": "gate", "xy_m": [20, 18], "center_height_m": 2.0, "width_m": 2.5, "opening_height_m": 2.0, "yaw_deg": 180 }
+    ],
+    "passes": [{ "use": "p1" }, { "use": "p2" }, { "use": "p3" }],
+    "finish": 0
+  }
+}

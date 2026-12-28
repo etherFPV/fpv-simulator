@@ -1,6 +1,6 @@
 mod common;
-use common::content;
-use drone_theory::{Bank, Date, Level, Progress, Question, Topic, draw};
+use common::{a2, content};
+use drone_theory::{Bank, Date, Exam, Level, Progress, Question, Topic, draw};
 use std::collections::BTreeSet;
 
 fn bank() -> Bank {
@@ -46,9 +46,15 @@ fn a_diagnostic_has_two_questions_per_topic_and_can_be_drawn_again() {
     assert_eq!(first, ids(&bank.diagnostic(7)));
     assert_ne!(first, ids(&bank.diagnostic(8)));
     assert_eq!(first.iter().collect::<BTreeSet<_>>().len(), 18);
-    for t in Topic::ALL {
+    for t in Exam::A1A3.topics() {
         let of_topic = first.iter().filter(|id| id.starts_with(t.name()));
         assert_eq!(of_topic.count(), 2);
+    }
+    // Quatre par thème en A2.
+    let a2 = Bank::from_toml([("essai.toml", a2().as_str())]).unwrap();
+    let list = a2.diagnostic(7);
+    for t in Exam::A2.topics() {
+        assert_eq!(list.iter().filter(|q| q.meta.topic == *t).count(), 4);
     }
     // Une question retirée n'est plus posée.
     let less = content().replacen(
@@ -239,4 +245,25 @@ fn progress_is_read_back_and_a_damaged_one_is_refused() {
         assert!(text.contains(from), "{from} : {text}");
         Progress::from_json(&text.replacen(from, to, 1)).unwrap_err();
     }
+}
+
+/// Fichier écrit par la version précédente, avant l'A2 : lu, puis réécrit à l'identique.
+#[test]
+fn an_older_a1a3_progress_is_kept_as_it_is() {
+    let old = r#"{
+  "schema": 1,
+  "questions": {
+    "securite-1": {
+      "version": 1,
+      "step": 2,
+      "due": "2026-12-30",
+      "last": "2026-12-27",
+      "right": true,
+      "to_confirm": 0
+    }
+  }
+}"#;
+    let p = Progress::from_json(old).unwrap();
+    assert_eq!(p.due(&bank().questions()[0]), Some(day("2026-12-30")));
+    assert_eq!(p.to_json(), old);
 }

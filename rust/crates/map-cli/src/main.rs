@@ -21,6 +21,8 @@ drone-map <commande>
   get ID [--rev N]                   affiche le document
   put ID FICHIER --base N            remplace le document, si N est toujours la dernière révision
   objects ID [--rev N]               objets du décor à retoucher : clé, empreinte, position
+  discard ID --base N                met la carte à la corbeille, sans rien effacer
+  restore ID --base N                reprend la dernière carte jetée sous ce nom
   engine-update ID --base N          passe la carte au générateur installé
   generate ID [--rev N] [--apercu]   affiche l'identifiant et le dossier de la carte générée
   check ID --drone DRONE [--rev N]
@@ -219,6 +221,7 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "create" => &["--motif"],
         "get" | "objects" => &["--rev"],
         "put" | "engine-update" => &["--base", "--motif"],
+        "discard" | "restore" => &["--base"],
         "generate" => &["--rev", "--apercu"],
         "check" | "render" | "trace" => &["--rev", "--drone"],
         "publish" => &["--build", "--extension", "--drone"],
@@ -317,6 +320,14 @@ fn run(a: &Args) -> Result<String, Refusal> {
             open()?.objects(id, a.rev)?.iter().map(line).collect()
         }
         ["put", id, file] => format!("{}\n", open()?.put(id, base()?, &text(file)?, &a.why)?),
+        ["discard", id] => {
+            open()?.discard(id, base()?)?;
+            format!("{id} : à la corbeille, reprise par restore\n")
+        }
+        ["restore", id] => {
+            open()?.restore(id, base()?)?;
+            format!("{id} : repris\n")
+        }
         ["engine-update", id] => format!("{}\n", open()?.engine_update(id, base()?, &a.why)?),
         ["generate", id] => {
             let quality = if a.preview {

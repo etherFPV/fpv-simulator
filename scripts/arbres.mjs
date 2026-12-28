@@ -16,6 +16,10 @@ for(const [nom,modele,graine,RAYON=.35] of M){
   if(!k){let bas=1/0;const s=t.skeleton.branches,tronc=s[0].sections,haut=(p)=>tronc.some(q=>Math.hypot(p[0]-q.origin.x,p[2]-q.origin.z)<=1.3*s[0].baseRadius);
    for(const a of [B.position,F.position])for(let i=0;i<a.count;i++){const p=[a.getX(i),a.getY(i),a.getZ(i)];if(a===F.position||!haut(p))bas=Math.min(bas,p[1])}
    monte=Math.max(0,LIBRE-bas*e)}
+  // Axe et rayon du tronc, suivi jusqu'à sa cime par la branche qui part de son bout ; en tête, le nombre de points de son écorce.
+  if(!k){const s=t.skeleton.branches,axe=[...s[0].sections];
+   for(let suite;suite=s.find((b,i)=>i&&b.sections[0].origin.distanceTo(axe.at(-1).origin)<1e-6&&b.sections[0]!==axe.at(-1)&&!axe.includes(b.sections[1]));)axe.push(...suite.sections.slice(1));
+   writeFileSync(`${S}/${nom}_axe.txt`,s[0].sections.length*(s[0].segmentCount+1)+'\n'+axe.map(q=>[100*e*q.origin.x,-100*e*q.origin.z,100*(q.origin.y*e+monte),100*e*q.radius].map(v=>v.toFixed(4)).join(' ')).join('\n')+'\n')}
   const L=[],f=n=>n.toFixed(4);let base=1,tri=0,cime=0;
   for(const [matiere,geo] of [['Bois',g.branches],['Feuilles',g.leaves]]){const A=geo.attributes;
    // Hauteur en y chez ez-tree ; ici x, y au sol, z en haut, en centimètres.

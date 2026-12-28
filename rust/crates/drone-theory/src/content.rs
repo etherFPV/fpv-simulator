@@ -1,8 +1,8 @@
 //! Fiches et questions : lecture et contrôle.
-use crate::Date;
+use crate::{Date, programme};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use toml::{Table, Value};
 
@@ -20,7 +20,25 @@ impl fmt::Display for ContentError {
 
 impl std::error::Error for ContentError {}
 
-/// Les neuf matières de l'examen A1/A3, UAS.OPEN.020(4)(b).
+/// Les deux examens de la catégorie ouverte ; le second donne le BAPD.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Exam {
+    A1A3,
+    A2,
+}
+
+impl Exam {
+    /// Matières : UAS.OPEN.020(4)(b) pour A1/A3, UAS.OPEN.030(2)(c) pour A2.
+    pub fn topics(self) -> &'static [Topic] {
+        let (a1a3, a2) = Topic::ALL.split_at(9);
+        match self {
+            Self::A1A3 => a1a3,
+            Self::A2 => a2,
+        }
+    }
+}
+
+/// Matières des deux examens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Topic {
@@ -33,10 +51,14 @@ pub enum Topic {
     ViePrivee,
     Assurance,
     Surete,
+    Meteorologie,
+    Performances,
+    RisqueSol,
 }
 
 impl Topic {
-    pub const ALL: [Self; 9] = [
+    /// Les neuf de l'A1/A3, puis les trois de l'A2.
+    pub const ALL: [Self; 12] = [
         Self::Securite,
         Self::EspaceAerien,
         Self::Reglementation,
@@ -46,6 +68,9 @@ impl Topic {
         Self::ViePrivee,
         Self::Assurance,
         Self::Surete,
+        Self::Meteorologie,
+        Self::Performances,
+        Self::RisqueSol,
     ];
 
     /// Nom dans les fichiers et dans la commande.
@@ -60,13 +85,11 @@ impl Topic {
             Self::ViePrivee => "vie-privee",
             Self::Assurance => "assurance",
             Self::Surete => "surete",
+            Self::Meteorologie => "meteorologie",
+            Self::Performances => "performances",
+            Self::RisqueSol => "risque-sol",
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-enum Exam {
-    A1A3,
 }
 
 /// `Ue` si la règle est commune à l'Union.
@@ -92,8 +115,7 @@ pub enum Status {
 pub struct Meta {
     pub id: String,
     pub version: u32,
-    #[serde(rename = "exam")]
-    _exam: Exam,
+    pub exam: Exam,
     pub topic: Topic,
     pub country: Country,
     pub source_title: String,
@@ -139,11 +161,25 @@ pub struct Sheet {
     pub text: String,
 }
 
+/// `Reserve` : gardée pour un examen blanc, jamais montrée avant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pool {
+    #[default]
+    Revision,
+    Reserve,
+}
+
 #[derive(Clone, Debug)]
 pub struct Question {
     pub meta: Meta,
     /// Ligne du programme couverte.
     pub objective: String,
+    /// Lignes du programme officiel, par leur repère dans `programme`.
+    pub covers: Vec<String>,
+    /// Variantes d'une même question : jamais deux dans un examen.
+    pub family: Option<String>,
+    pub pool: Pool,
     pub text: String,
     pub choices: Vec<String>,
     /// Rang de la bonne réponse, à partir de 0.
@@ -151,6 +187,76 @@ pub struct Question {
     pub explanation: String,
     /// Une raison par choix, vide pour la bonne réponse.
     pub why_wrong: Vec<String>,
+}
+
+/// « s'il » et « s'ils » comptent comme « si ».
+const ABSOLUTE: [&str; 9] = [
+    "toujours",
+    "jamais",
+    "sauf",
+    "seulement",
+    "uniquement",
+    "aucun",
+    "aucune",
+    "rien",
+    "si",
+];
+
+fn words(text: &str) -> impl Iterator<Item = String> {
+    let all = text.split(|x: char| !x.is_alphanumeric());
+    all.filter(|w| !w.is_empty()).map(str::to_lowercase)
+}
+
+impl Question {
+    /// Nom commun aux variantes ; une question seule a son identifiant.
+    pub fn family(&self) -> &str {
+        self.family.as_deref().unwrap_or(&self.meta.id)
+    }
+
+    /// De combien, en pour cent, la bonne réponse dépasse le plus long des autres choix. Rien si
+    /// elle n'est pas la seule plus longue. Trop fréquent, cela permet de deviner.
+    pub fn longest_by(&self) -> Option<usize> {
+        let length = |c: &String| c.chars().count();
+        let right = length(&self.choices[self.answer]);
+        let others = self.choices.iter().enumerate();
+        let others = others.filter(|(i, _)| *i != self.answer);
+        let other = others.map(|(_, c)| length(c)).max()?;
+        (right > other).then(|| (right - other) * 100 / other)
+    }
+
+    /// Deux choix commencent par le même mot et un autre non : la bonne réponse est-elle à
+    /// l'écart ? Trop fréquent, cela permet de deviner. Rien si les débuts n'opposent personne.
+    pub fn stands_alone(&self) -> Option<bool> {
+        let starts = self.starts();
+        let same = |s: &String| starts.iter().filter(|o| *o == s).count();
+        let alone = starts.iter().filter(|s| same(s) == 1).count();
+        (0 < alone && alone < starts.len()).then(|| same(&starts[self.answer]) == 1)
+    }
+
+    /// Premier mot de chaque choix.
+    fn starts(&self) -> Vec<String> {
+        let start = |c: &String| words(c).next().unwrap_or_default();
+        self.choices.iter().map(start).collect()
+    }
+
+    /// La bonne réponse commence-t-elle par « non » ? Rien si les choix n'opposent pas oui et non.
+    pub fn says_no(&self) -> Option<bool> {
+        let starts = self.starts();
+        let has = |w: &str| starts.iter().any(|s| s == w);
+        (has("oui") && has("non")).then(|| starts[self.answer] == "non")
+    }
+
+    /// Choix qui contiennent un mot absolu ou une condition : combien, et la bonne réponse en
+    /// est-elle ? Jamais bons, ou presque toujours, ils permettent de deviner.
+    pub fn absolutes(&self) -> (usize, bool) {
+        let marked = |c: &String| {
+            let all: Vec<_> = words(c).collect();
+            let if_he = |w: &[String]| w[0] == "s" && (w[1] == "il" || w[1] == "ils");
+            all.iter().any(|w| ABSOLUTE.contains(&w.as_str())) || all.windows(2).any(if_he)
+        };
+        let count = self.choices.iter().filter(|c| marked(c)).count();
+        (count, marked(&self.choices[self.answer]))
+    }
 }
 
 #[derive(Deserialize)]
@@ -161,6 +267,19 @@ struct File {
     sheet: Vec<Table>,
     #[serde(default)]
     question: Vec<Table>,
+    #[serde(default)]
+    passage: Vec<Passage>,
+}
+
+/// Où relire ce qu'une famille de questions demande.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Passage {
+    /// Une question sans famille donne son identifiant.
+    family: String,
+    sheet: String,
+    /// Première ligne du paragraphe ; absente, le premier de la fiche.
+    heading: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -174,6 +293,11 @@ struct SheetBody {
 #[serde(deny_unknown_fields)]
 struct QuestionBody {
     objective: String,
+    #[serde(default)]
+    covers: Vec<String>,
+    family: Option<String>,
+    #[serde(default)]
+    pool: Pool,
     text: String,
     choices: Vec<String>,
     answer: usize,
@@ -181,11 +305,14 @@ struct QuestionBody {
     why_wrong: Vec<String>,
 }
 
-/// Contenu contrôlé : une fiche par thème, et des questions.
+/// Contenu contrôlé d'un examen : au moins une fiche par thème, et des questions.
 #[derive(Clone, Debug)]
 pub struct Bank {
+    exam: Exam,
     sheets: Vec<Sheet>,
     questions: Vec<Question>,
+    /// Par famille : le rang de la fiche et le paragraphe.
+    passages: BTreeMap<String, (usize, String)>,
 }
 
 impl Bank {
@@ -194,6 +321,7 @@ impl Bank {
         files: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<Self, ContentError> {
         let (mut sheets, mut questions) = (Vec::new(), Vec::new());
+        let mut links = Vec::new();
         let mut ids = BTreeSet::new();
         for (name, text) in files {
             let refuse = |what: &str| ContentError(format!("{name} : {what}"));
@@ -201,6 +329,7 @@ impl Bank {
             if file.schema != 1 {
                 return Err(refuse("schema : 1 attendu"));
             }
+            links.extend(file.passage);
             let sheet = file.sheet.into_iter().map(|t| (true, t));
             for (is_sheet, table) in sheet.chain(file.question.into_iter().map(|t| (false, t))) {
                 let id = table.get("id").and_then(Value::as_str).unwrap_or("sans id");
@@ -216,19 +345,71 @@ impl Bank {
                 }
             }
         }
-        for t in Topic::ALL {
-            let n = sheets.iter().filter(|s: &&Sheet| s.meta.topic == t).count();
-            if n != 1 {
-                let what = format!("thème {} : {n} fiche, une attendue", t.name());
+        let metas = sheets.iter().map(|s: &Sheet| &s.meta);
+        let mut metas = metas.chain(questions.iter().map(|q: &Question| &q.meta));
+        let exam = metas.next().map(|m| m.exam);
+        let exam = exam.ok_or(ContentError("aucune fiche, aucune question".into()))?;
+        if let Some(m) = metas.find(|m| m.exam != exam) {
+            let what = format!("{} : deux examens dans le même dossier", m.id);
+            return Err(ContentError(what));
+        }
+        for &t in exam.topics() {
+            if !sheets.iter().any(|s: &Sheet| s.meta.topic == t) {
+                let what = format!("thème {} : aucune fiche", t.name());
                 return Err(ContentError(what));
             }
         }
-        Ok(Self { sheets, questions })
+        // Le tirage écarte les variantes thème par thème.
+        let mut families = BTreeMap::new();
+        for q in &questions {
+            let Some(family) = &q.family else { continue };
+            if *families.entry(family).or_insert(q.meta.topic) != q.meta.topic {
+                let what = format!("{} : famille {family} dans deux thèmes", q.meta.id);
+                return Err(ContentError(what));
+            }
+        }
+        let mut passages = BTreeMap::new();
+        for p in links {
+            let refuse = |what| ContentError(format!("passage de {} : {what}", p.family));
+            let mut asked = questions.iter().filter(|q| q.family() == p.family);
+            let asked = asked.next().ok_or_else(|| refuse("aucune question"))?;
+            let place = |s: &Sheet| s.meta.id == p.sheet && s.meta.topic == asked.meta.topic;
+            let sheet = sheets.iter().position(place);
+            let sheet = sheet.ok_or_else(|| refuse("fiche absente de ce thème"))?;
+            let mut blocks = sheets[sheet].text.trim().split("\n\n");
+            let block = match &p.heading {
+                Some(h) => blocks.find(|b| b.lines().next() == Some(h)),
+                None => blocks.next(),
+            };
+            let block = block.ok_or_else(|| refuse("titre absent de la fiche"))?;
+            if passages
+                .insert(p.family.clone(), (sheet, block.to_owned()))
+                .is_some()
+            {
+                return Err(refuse("donné deux fois"));
+            }
+        }
+        Ok(Self {
+            exam,
+            sheets,
+            questions,
+            passages,
+        })
     }
 
-    pub fn sheet(&self, topic: Topic) -> &Sheet {
-        let found = self.sheets.iter().find(|s| s.meta.topic == topic);
-        found.expect("une fiche par thème, contrôlé à la lecture")
+    /// La fiche et le paragraphe à relire après une erreur à cette question.
+    pub fn passage(&self, q: &Question) -> Option<(&Sheet, &str)> {
+        let (sheet, text) = self.passages.get(q.family())?;
+        Some((&self.sheets[*sheet], text))
+    }
+
+    pub fn exam(&self) -> Exam {
+        self.exam
+    }
+
+    /// Dans l'ordre des fichiers ; au moins une pour un thème de cet examen.
+    pub fn sheets(&self, topic: Topic) -> impl Iterator<Item = &Sheet> {
+        self.sheets.iter().filter(move |s| s.meta.topic == topic)
     }
 
     pub fn questions(&self) -> &[Question] {
@@ -271,6 +452,9 @@ fn check_meta(m: &Meta) -> Result<(), String> {
     {
         return Err("source_url : adresse http attendue".into());
     }
+    if !m.exam.topics().contains(&m.topic) {
+        return Err("topic : absent de cet examen".into());
+    }
     plain("source_url", &m.source_url)?;
     plain("source_title", &m.source_title)?;
     plain("source_edition", &m.source_edition)?;
@@ -312,6 +496,16 @@ fn sheet_from(table: Table) -> Result<Sheet, String> {
 
 fn question_from(table: Table) -> Result<Question, String> {
     let (meta, b) = split::<QuestionBody>(table)?;
+    if b.pool == Pool::Reserve && meta.exam != Exam::A2 {
+        return Err("pool : pas de réserve en A1/A3".into());
+    }
+    let known = |c: &String| programme(meta.exam).iter().any(|(p, _)| p == c);
+    if let Some(c) = b.covers.iter().find(|c| !known(c)) {
+        return Err(format!("covers : {c:?} absent du programme"));
+    }
+    if let Some(f) = &b.family {
+        plain("family", f)?;
+    }
     plain("objective", &b.objective)?;
     plain("text", &b.text)?;
     plain("explanation", &b.explanation)?;
@@ -335,6 +529,9 @@ fn question_from(table: Table) -> Result<Question, String> {
     Ok(Question {
         meta,
         objective: b.objective,
+        covers: b.covers,
+        family: b.family,
+        pool: b.pool,
         text: b.text,
         choices: b.choices,
         answer: b.answer,

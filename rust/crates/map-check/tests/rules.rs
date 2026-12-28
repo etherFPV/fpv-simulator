@@ -476,3 +476,25 @@ fn a_piece_named_like_the_slab_is_an_obstacle() {
         );
     }
 }
+
+/// La même ouverture de 30 cm, dans un mur ajouté : le petit drone y passe, pas le 5 pouces.
+#[test]
+fn a_small_hole_is_judged_by_the_drone() {
+    let mut map = oval();
+    map["profile"] = "expert".into();
+    map["course"]["v_max_mps"] = 6.into();
+    map["course"]["target_lap_s"] = 30.into();
+    let hole = json!({ "width_m": 0.3, "height_m": 0.3, "bottom_m": 1.05 });
+    block(&mut map, [35.0, 15.0, 0.0], [3.0, 0.1, 2.0], hole);
+    let g = &mut map["course"]["elements"][0];
+    (g["width_m"], g["opening_height_m"]) = (0.3.into(), 0.3.into());
+    let small = judged(&map, &drone("whoop-65-1s"));
+    assert_eq!(errors(&small), [], "{}", listed(&small));
+    let five = judged(&map, &drone("5inch-6s"));
+    let found = errors(&five);
+    assert!(
+        found.contains(&(Check::Opening, "course/g1")),
+        "{}",
+        listed(&five)
+    );
+}

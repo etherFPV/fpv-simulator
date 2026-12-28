@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "local/bois-solide",
+    "name": "Bois solide",
+    "build_id": "b_65c1612395f344555f83d17398d0492d",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 3
+  },
+  "map_hash": "b3:d674b07d2f8cfa616ce9f66c8a0584d2fa456c0b05c4dadd5c74d8e582220852",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:afab62deb47a134c52a4eb5f8debe053c9d2cd1ee0ce930c3386de45cf945388",
+    "decor.dscol": "b3:a099ff7e01d8621071556096a0187671323d7c956f5c9bab60701398666318d5",
+    "objects.json": "b3:ec82e022388b8ce646241aac1ed319017b05a1a60ce44fadec1d5b1182a2f208",
+    "validation.json": "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+  }
+}

@@ -36,6 +36,7 @@ pub fn placed(
             form,
             at,
             yaw_deg: 0.0,
+            scale: 1.0,
             opening: None,
         };
         objects.insert(key, object);
