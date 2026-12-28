@@ -35,7 +35,7 @@ trap 'noter total "$((SECONDS - DEBUT - ATTENTE))" echec' EXIT
 etape() {
   local nom="$1" t=$SECONDS code=0
   shift
-  "$@" 9>&- || code=$?
+  "$@" 8>&- 9>&- || code=$?
   # 3 veut dire « non mesurable » : réservé aux mesures.
   case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence) ;; 3:*) code=1 ;; esac
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
@@ -55,6 +55,14 @@ verrou() {
   ATTENTE=$((ATTENTE + SECONDS - t))
   return "$code"
 }
+# Un seul contrôle long à la fois, toutes copies réunies : deux ensemble faussent les vols en temps réel.
+if [ "$NIVEAU" != rapide ]; then
+  exec 8>"$(git rev-parse --git-common-dir)/complet.verrou"
+  T=$SECONDS
+  flock -n 8 || { echo "Un autre contrôle long tourne : attente, 20 min au plus"; flock -w 1200 8; } ||
+    { echo "Un autre contrôle long tourne depuis 20 min : rien n'a été essayé" >&2; exit 1; }
+  ATTENTE=$((ATTENTE + SECONDS - T))
+fi
 # Mesure de temps, sans autre essai en même temps.
 NON_MESURABLE=
 mesure() {
