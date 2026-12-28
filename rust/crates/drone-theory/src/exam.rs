@@ -1,19 +1,44 @@
-//! Examen blanc A2 : tirage, temps, copie, réserve de questions neuves, critère « prêt ».
+//! Examen blanc : tirage, temps, copie, réserve de questions neuves, critère « prêt ».
 use crate::learn::rank;
 use crate::{Bank, Date, Exam, Pool, Progress, Question, Status, Topic, draw};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// Format de l'examen réel : guide du candidat A2, version 1.4.
-pub const EXAM_SECONDS: u64 = 3600;
-pub const TOPIC_QUESTIONS: usize = 10;
-pub const PASS: usize = 23;
-const TOPICS: usize = 3;
-const QUESTIONS: usize = TOPICS * TOPIC_QUESTIONS;
+/// Format des examens réels. A1/A3 : règlement (UE) 2019/947, UAS.OPEN.020(4)(b), qui demande des
+/// questions « dûment réparties » sans donner leur nombre par thème. A2 : guide du candidat,
+/// version 1.4.
+impl Exam {
+    const ALL: [Self; 2] = [Self::A1A3, Self::A2];
+
+    /// Questions posées dans ce thème.
+    pub fn quota(topic: Topic) -> usize {
+        match topic {
+            Topic::Meteorologie | Topic::Performances | Topic::RisqueSol => 10,
+            Topic::Securite | Topic::EspaceAerien | Topic::Reglementation | Topic::Procedures => 5,
+            _ => 4,
+        }
+    }
+
+    pub fn size(self) -> usize {
+        self.topics().iter().map(|&t| Self::quota(t)).sum()
+    }
+
+    /// Bonnes réponses demandées : 75 %, arrondi au-dessus.
+    pub fn pass(self) -> usize {
+        (self.size() * 3).div_ceil(4)
+    }
+
+    /// Durée ; rien si elle n'est pas limitée.
+    pub fn seconds(self) -> Option<u64> {
+        (self == Self::A2).then_some(3600)
+    }
+}
 
 /// Questions jamais vues, par thème et par examen.
 const FRESH: usize = 3;
-/// Critère « prêt » : deux des trois derniers examens à 26, dont un de moins de 14 jours.
+/// Conseil A1/A3 : l'examen officiel est gratuit, autant le passer dès ce résultat sur 40.
+const READY_A1A3: usize = 34;
+/// Critère « prêt » de l'A2 : deux des trois derniers examens à 26, dont un de moins de 14 jours.
 const READY: usize = 26;
 const READY_TOPIC: usize = 7;
 const READY_DAYS: i64 = 14;
@@ -22,11 +47,9 @@ const LAST: usize = 3;
 /// Pourquoi l'examen blanc ne peut pas commencer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closed {
-    /// Seul l'A2 a un examen blanc.
-    WrongExam,
     /// Jour courant avant une vérification du contenu.
     WrongClock,
-    /// Moins de dix questions à jour dans ce thème.
+    /// Pas assez de questions à jour dans ce thème : le nombre trouvé.
     TooFew(Topic, usize),
 }
 
@@ -70,8 +93,16 @@ impl Running {
         self.seed
     }
 
-    pub fn left(&self) -> u64 {
-        EXAM_SECONDS.saturating_sub(self.used)
+    /// L'examen dont la copie a cette taille, contrôlée à la lecture.
+    fn exam(&self) -> Option<Exam> {
+        let mut all = Exam::ALL.into_iter();
+        all.find(|e| e.size() == self.questions.len())
+    }
+
+    /// Secondes restantes ; rien si la durée n'est pas limitée.
+    pub fn left(&self) -> Option<u64> {
+        let all = self.exam()?.seconds()?;
+        Some(all.saturating_sub(self.used))
     }
 
     /// Rang affiché du choix donné à chaque question.
@@ -112,11 +143,23 @@ pub struct Attempt {
     day: Date,
     /// Toutes les questions étaient relues.
     reviewed: bool,
-    /// Dans l'ordre des thèmes de l'A2.
-    marks: [Mark; TOPICS],
+    /// Dans l'ordre des thèmes de l'examen : leur nombre dit lequel.
+    marks: Vec<Mark>,
 }
 
 impl Attempt {
+    fn exam(&self) -> Option<Exam> {
+        let mut all = Exam::ALL.into_iter();
+        all.find(|e| e.topics().len() == self.marks.len())
+    }
+
+    /// Chaque note tient dans le nombre de questions de son thème.
+    fn possible(&self) -> bool {
+        let fits = |(t, m): (&Topic, &Mark)| m.right.max(m.fresh) <= Exam::quota(*t);
+        self.exam()
+            .is_some_and(|e| e.topics().iter().zip(&self.marks).all(fits))
+    }
+
     pub fn day(&self) -> Date {
         self.day
     }
@@ -130,12 +173,12 @@ impl Attempt {
     }
 
     pub fn passed(&self) -> bool {
-        self.right() >= PASS
+        self.exam().is_some_and(|e| self.right() >= e.pass())
     }
 
-    /// Bonnes réponses par thème, sur dix.
+    /// Bonnes réponses par thème.
     pub fn topics(&self) -> impl Iterator<Item = (Topic, usize)> {
-        let topics = Exam::A2.topics().iter().copied();
+        let topics = self.exam().map_or(&[][..], Exam::topics).iter().copied();
         topics.zip(self.marks.iter().map(|m| m.right))
     }
 
@@ -154,7 +197,7 @@ pub struct Report<'a> {
     pub missed: Vec<(&'a Question, Option<usize>)>,
 }
 
-/// Parcours A2 d'un élève : révisions, réserve déjà vue, examens blancs.
+/// Parcours d'un élève pour un examen : révisions, réserve déjà vue, examens blancs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Course {
@@ -182,16 +225,19 @@ impl Course {
     pub fn from_json(text: &str) -> Result<Self, String> {
         let c: Self = serde_json::from_str(text).map_err(|e| e.to_string())?;
         c.progress.check()?;
-        let full = |r: &Running| r.questions.len() == QUESTIONS;
-        let possible = |a: &Attempt| {
-            a.marks
-                .iter()
-                .all(|m| m.right.max(m.fresh) <= TOPIC_QUESTIONS)
-        };
-        if c.schema != 1 || !c.running.iter().all(full) || !c.exams.iter().all(possible) {
+        let full = c.running.iter().all(|r| r.exam().is_some());
+        if c.schema != 1 || !full || !c.exams.iter().all(Attempt::possible) {
             return Err("parcours d'une autre version, ou abîmé".into());
         }
         Ok(c)
+    }
+
+    /// Progression A1/A3 écrite avant l'examen blanc : ses révisions sont gardées.
+    pub fn from_old_json(text: &str) -> Result<Self, String> {
+        Ok(Self {
+            progress: Progress::from_json(text)?,
+            ..Self::default()
+        })
     }
 
     pub fn to_json(&self) -> String {
@@ -238,30 +284,28 @@ impl Course {
         Ok(())
     }
 
-    /// Dix questions par thème, dont trois neuves tant que la réserve en a.
+    /// Le nombre voulu par thème, dont trois neuves tant que la réserve en a.
     fn draw_exam<'a>(
         &self,
         bank: &'a Bank,
         seed: u64,
         today: Date,
     ) -> Result<Vec<&'a Question>, Closed> {
-        if bank.exam() != Exam::A2 {
-            return Err(Closed::WrongExam);
-        }
         if bank.in_use().any(|m| m.checked_on > today) {
             return Err(Closed::WrongClock);
         }
-        let mut all = Vec::with_capacity(QUESTIONS);
-        for &t in Exam::A2.topics() {
+        let mut all = Vec::with_capacity(bank.exam().size());
+        for &t in bank.exam().topics() {
+            let quota = Exam::quota(t);
             let mut list: Vec<_> = usable(bank, t, today).collect();
-            if list.len() < TOPIC_QUESTIONS {
+            if list.len() < quota {
                 return Err(Closed::TooFew(t, list.len()));
             }
             list.sort_by_cached_key(|q| rank(seed, &q.meta.id, 0));
             let (mut fresh, mut known): (Vec<_>, Vec<_>) =
                 list.into_iter().partition(|q| self.is_fresh(q));
-            known.truncate(TOPIC_QUESTIONS - fresh.len().min(FRESH));
-            fresh.truncate(TOPIC_QUESTIONS - known.len());
+            known.truncate(quota - fresh.len().min(FRESH));
+            fresh.truncate(quota - known.len());
             all.append(&mut known);
             all.append(&mut fresh);
         }
@@ -270,9 +314,12 @@ impl Course {
         Ok(all)
     }
 
-    /// Compte le temps jusqu'à `now` ; rend les secondes restantes, zéro sans examen.
-    pub fn tick(&mut self, now: u64) -> u64 {
-        let Some(r) = &mut self.running else { return 0 };
+    /// Compte le temps jusqu'à `now` ; rend les secondes restantes, zéro sans examen, rien si la
+    /// durée n'est pas limitée.
+    pub fn tick(&mut self, now: u64) -> Option<u64> {
+        let Some(r) = &mut self.running else {
+            return Some(0);
+        };
         r.used += now.saturating_sub(r.clock);
         r.clock = now;
         r.left()
@@ -282,7 +329,7 @@ impl Course {
     pub fn choose(&mut self, n: usize, shown: usize, now: u64) -> bool {
         let left = self.tick(now);
         let asked = self.running.as_mut().and_then(|r| r.questions.get_mut(n));
-        let Some(asked) = asked.filter(|_| left > 0) else {
+        let Some(asked) = asked.filter(|_| left != Some(0)) else {
             return false;
         };
         asked.answer = Some(shown);
@@ -304,12 +351,13 @@ impl Course {
             }
             return None;
         };
-        let mut marks = [Mark::default(); TOPICS];
+        let topics = bank.exam().topics();
+        let mut marks = vec![Mark::default(); topics.len()];
         let mut missed = Vec::new();
         let mut reviewed = true;
         for (q, asked) in questions.into_iter().zip(&running.questions) {
             let right = asked.answer == Some(draw(q, running.seed).right());
-            let topic = Exam::A2.topics().iter().position(|t| *t == q.meta.topic);
+            let topic = topics.iter().position(|t| *t == q.meta.topic);
             let mark = &mut marks[topic.expect("thème contrôlé à la lecture")];
             mark.right += usize::from(right);
             mark.fresh += usize::from(asked.fresh);
@@ -335,11 +383,12 @@ impl Course {
     /// Examens qui peuvent encore avoir leurs neuf questions neuves.
     pub fn fresh_exams(&self, bank: &Bank, today: Date) -> usize {
         let fresh = |t| usable(bank, t, today).filter(|q| self.is_fresh(q)).count();
-        let left = Exam::A2.topics().iter().map(|&t| fresh(t) / FRESH).min();
+        let left = bank.exam().topics().iter().map(|&t| fresh(t) / FRESH).min();
         left.unwrap_or(0)
     }
 
-    /// Critère « prêt d'après nos questions ». Jamais une promesse de réussite.
+    /// Critère « prêt d'après nos questions ». Jamais une promesse de réussite. En A1/A3, l'examen
+    /// officiel est gratuit et sans limite d'essais : un seul bon résultat suffit.
     pub fn readiness(&self, bank: &Bank, today: Date) -> Readiness {
         if bank.in_use().any(|m| m.status == Status::Draft) {
             return Readiness::Unreviewed;
@@ -347,6 +396,13 @@ impl Course {
         let last = &self.exams[self.exams.len().saturating_sub(LAST)..];
         if !last.is_sorted_by_key(|a| a.day) || last.last().is_some_and(|a| a.day > today) {
             return Readiness::WrongClock;
+        }
+        if bank.exam() == Exam::A1A3 {
+            let good = |a: &Attempt| a.reviewed && a.right() >= READY_A1A3;
+            return match last.last() {
+                Some(a) if good(a) => Readiness::Ready,
+                _ => Readiness::NotYet,
+            };
         }
         let good: Vec<_> = last.iter().filter(|a| a.counts()).map(|a| a.day).collect();
         let recent = |d: Date| today < d.plus_days(READY_DAYS);

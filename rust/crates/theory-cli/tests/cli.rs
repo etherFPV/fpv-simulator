@@ -2,7 +2,7 @@
 mod common;
 
 use doc_store::Store;
-use drone_theory::{Bank, Course, Date, EXAM_SECONDS, Exam};
+use drone_theory::{Bank, Course, Date, Exam, Progress};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -376,7 +376,7 @@ fn the_copy_is_sent_when_the_time_is_over() {
     let w = a2_work("a2-temps");
     let bank = Bank::from_toml([("essai.toml", fresh(&common::a2()).as_str())]).unwrap();
     let mut course = Course::default();
-    let start = now() + 2 - EXAM_SECONDS;
+    let start = now() + 2 - Exam::A2.seconds().unwrap();
     let day = Date::from_unix_seconds(start);
     course.start(&bank, 1, start, day).unwrap();
     let store = Store::open(&w.0.join("eleve")).unwrap();
@@ -408,7 +408,11 @@ fn an_exam_that_cannot_be_held_is_refused() {
     assert!(w.refused(&["a2", "examen"]).contains("autre examen"));
     w.refused(&["a2", "fiche", "surete"]);
     w.refused(&["fiche", "risque-sol"]);
-    w.refused(&["examen"]);
+    let why = w.refused(&["examen"]);
+    assert!(
+        why.contains("0 questions à jour dans le thème securite"),
+        "{why}"
+    );
     // Contenu expiré : plus aucune question à poser.
     fs::write(w.0.join("contenu/essai.toml"), common::a2()).unwrap();
     let why = w.refused(&["a2", "examen"]);
@@ -421,7 +425,13 @@ fn an_exam_that_cannot_be_held_is_refused() {
 /// Quatorze heures d'avance et douze de retard : jamais le même jour.
 #[test]
 fn an_exam_is_dated_with_the_local_day() {
-    for (zone, shift) in [("<+14>-14", 14 * 3600), ("<-12>12", -12 * 3600)] {
+    let zones = [
+        ("<+14>-14", 14 * 3600, false),
+        ("<-12>12", -12 * 3600, false),
+        // Inconnu : temps universel, et l'élève le sait.
+        ("Nulle/Part", 0, true),
+    ];
+    for (zone, shift, unknown) in zones {
         let w = Work::new(&format!("a2-jour{shift}"));
         // Vérifié hier : l'ouest est encore la veille.
         let yesterday = Date::from_unix_seconds(now()).plus_days(-1);
@@ -438,6 +448,8 @@ fn an_exam_is_dated_with_the_local_day() {
         let all = String::from_utf8(out.stdout).unwrap();
         let dated = |day: &str| all.contains(&format!("Examen blanc du {day}"));
         assert!(dated(&before) || dated(&local()), "{zone}\n{all}");
+        let told = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(told.contains("Fuseau horaire inconnu"), unknown, "{told}");
     }
 }
 
@@ -452,4 +464,60 @@ fn a_right_answer_easy_to_guess_is_counted() {
     let all = w.play(&["controler"], |_| "q");
     let want = "plus longue dans 3 questions sur 27, dont 1 d'au moins 25 %. securite-3";
     assert!(all.contains(want), "{all}");
+}
+
+/// Une progression d'avant l'examen blanc est gardée, et l'examen n'a ni durée ni réserve.
+#[test]
+fn an_a1a3_exam_keeps_the_old_progress_and_blocks_the_review() {
+    let w = Work::new("a1a3-examen");
+    let text = fresh(&common::a1a3());
+    let bank = Bank::from_toml([("essai.toml", text.as_str())]).unwrap();
+    fs::write(w.0.join("contenu/essai.toml"), &text).unwrap();
+    let today = Date::from_unix_seconds(now());
+    let mut old = Progress::default();
+    for q in bank.questions() {
+        old.answer(q, true, today);
+    }
+    let store = Store::open(&w.0.join("eleve")).unwrap();
+    store
+        .create("progression", old.to_json().as_bytes(), "essai")
+        .unwrap();
+
+    let all = w.play(&["examen"], |_| "q");
+    assert!(
+        all.contains("[1/40]") && all.contains("Durée non limitée"),
+        "{all}"
+    );
+    assert!(all.contains("Brouillon non relu"), "{all}");
+    assert!(!all.contains("BAPD"), "{all}");
+    let why = w.refused(&["reviser"]);
+    assert!(why.contains("finissez-le d'abord avec examen"), "{why}");
+    let mut n = 0;
+    let all = w.play(&["examen"], |_| {
+        n += 1;
+        match n {
+            1..=10 => "faux un",
+            11..=40 => "juste",
+            _ => "oui",
+        }
+    });
+    assert!(all.contains("Examen repris"), "{all}");
+    assert!(all.contains("30/40, réussi (30 demandées)."), "{all}");
+    assert!(all.contains("Indicateur « prêt » fermé"), "{all}");
+    assert!(!all.contains("neuves"), "{all}");
+    // Les 54 questions déjà sues ne reviennent pas : les échéances d'avant ont servi.
+    let next = w.play(&["reviser"], |_| "q");
+    assert!(next.contains("Rien à revoir aujourd'hui"), "{next}");
+}
+
+#[test]
+fn a_control_fails_when_a_programme_line_has_no_question() {
+    let w = Work::new("programme");
+    let text = common::content().replacen("\"h3\", ", "", 1);
+    fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
+    let why = w.refused(&["controler"]);
+    assert!(
+        why.contains("h3 assurance : règles de chaque pays"),
+        "{why}"
+    );
 }

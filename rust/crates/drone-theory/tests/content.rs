@@ -173,3 +173,22 @@ fn a_right_answer_longer_than_the_others_is_measured() {
         assert_eq!(bank.questions()[0].longest_by(), by, "{right}");
     }
 }
+
+#[test]
+fn a_programme_line_without_any_question_is_found() {
+    let all = content();
+    assert!(load(&all).unwrap().uncovered().is_empty());
+    let missing = |text: String| load(&text).unwrap().uncovered();
+    let lost = missing(all.replacen("\"e2vb\", ", "", 1));
+    assert_eq!(lost, [("e2vb", "positionnement dégradé")]);
+    // Une question retirée ne couvre plus rien.
+    let (before, after) = all.split_once("[[question]]").unwrap();
+    let after = after.replacen("\"draft\"", "\"withdrawn\"", 1);
+    let withdrawn = format!("{before}[[question]]{after}");
+    assert_eq!(missing(withdrawn).len(), 69);
+    // Un repère inconnu, ou donné en A2.
+    let wrong = all.replacen("\"e2vb\"", "\"e2vz\"", 1);
+    assert!(load(&wrong).unwrap_err().contains("e2vz"));
+    let line = "pool = \"reserve\"\n";
+    load(&a2().replacen(line, &format!("{line}covers = [\"a1\"]\n"), 1)).unwrap_err();
+}

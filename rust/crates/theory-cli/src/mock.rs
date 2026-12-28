@@ -1,14 +1,19 @@
-//! Examen blanc A2 dans le terminal : ni aide, ni correction avant la fin.
+//! Examen blanc dans le terminal : ni aide, ni correction avant la fin.
 use crate::student::Student;
-use crate::{NO_TITLE, Result, local_day, source};
-use drone_theory::{
-    Attempt, Bank, Closed, Course, Date, PASS, Question, Readiness, Report, TOPIC_QUESTIONS, draw,
-};
+use crate::{NO_TITLE, Result, local_day, prefix, source};
+use drone_theory::{Attempt, Bank, Closed, Course, Date, Exam, Question, Readiness, Report, draw};
 use std::io::{BufRead, stdin};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const LETTERS: [&str; 4] = ["A", "B", "C", "D"];
+
+/// Règlement et guide DSAC : 40 questions. Page de formation de la DGAC : 30, sans limite de temps.
+const FORMAT_A1A3: &str = "\
+Durée non limitée. Le règlement (UE) 2019/947 et le guide DSAC demandent 40 questions, mais une page
+de la DGAC en annonce 30 (textes lus le 28/12/2026) : l'examen réel peut différer.
+Les mêmes questions reviennent vite d'un examen blanc à l'autre : une bonne note ici ne prouve pas
+que vous réussirez l'examen réel.";
 
 /// Heure qui ne recule pas pendant l'examen, et qui compte aussi la mise en veille.
 struct Clock {
@@ -55,7 +60,7 @@ enum Typed {
 
 fn typed(lines: &Receiver<String>, course: &mut Course, clock: &Clock) -> Typed {
     loop {
-        if course.tick(clock.now()) == 0 {
+        if course.tick(clock.now()) == Some(0) {
             return Typed::TimeUp;
         }
         match lines.recv_timeout(Duration::from_millis(500)) {
@@ -68,25 +73,25 @@ fn typed(lines: &Receiver<String>, course: &mut Course, clock: &Clock) -> Typed 
 
 fn closed(why: Closed) -> String {
     match why {
-        Closed::WrongExam => "examen blanc : A2 seulement".into(),
         Closed::WrongClock => "Examen blanc fermé : la date de cet ordinateur est avant la \
                                vérification du contenu."
             .into(),
         Closed::TooFew(t, n) => format!(
-            "Examen blanc fermé : {n} questions à jour dans le thème {}, {TOPIC_QUESTIONS} \
-             au moins.",
-            t.name()
+            "Examen blanc fermé : {n} questions à jour dans le thème {}, {} au moins.",
+            t.name(),
+            Exam::quota(t)
         ),
     }
 }
 
 /// Une question et le choix déjà donné ; `n` à partir de 0.
-fn show(q: &Question, seed: u64, n: usize, given: &[Option<usize>], left: u64) {
-    let minutes = left.div_ceil(60);
+fn show(q: &Question, seed: u64, n: usize, given: &[Option<usize>], left: Option<u64>) {
+    let left = left.map(|s| format!(" — reste {} min", s.div_ceil(60)));
     println!(
-        "\n[{}/{} — reste {minutes} min] {}",
+        "\n[{}/{}{}] {}",
         n + 1,
         given.len(),
+        left.unwrap_or_default(),
         q.text
     );
     for (i, choice) in draw(q, seed).choices().into_iter().enumerate() {
@@ -113,21 +118,26 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
         // Rendre la copie la retire : ses questions ne sont plus celles du contenu.
         student.course.submit(bank, local_day(unix())?);
         student.save()?;
-        return Err(
+        return Err(format!(
             "Contenu modifié depuis le début : examen annulé, ses questions neuves passent en \
-                    révision. Relancez a2 examen."
-                .into(),
-        );
+             révision. Relancez {}examen.",
+            prefix(bank.exam())
+        ));
     };
     println!(
-        "\n{} : {} questions en 1 h, {PASS} bonnes réponses pour réussir. Ni document, ni \
-         calculatrice.\nLe temps continue si vous quittez.",
+        "\n{} : {} questions, {} bonnes réponses pour réussir.\n{}",
         if resumed {
             "Examen repris"
         } else {
             "Examen blanc"
         },
-        list.len()
+        list.len(),
+        bank.exam().pass(),
+        match bank.exam() {
+            Exam::A1A3 => FORMAT_A1A3,
+            Exam::A2 =>
+                "Durée : 1 h. Ni document, ni calculatrice.\nLe temps continue si vous quittez.",
+        }
     );
     let lines = keyboard();
     let mut n = 0;
@@ -162,7 +172,8 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
         match line.as_str() {
             "q" => {
                 student.save()?;
-                println!("\nExamen en cours : relancez a2 examen pour le finir.");
+                let a2 = prefix(bank.exam());
+                println!("\nExamen en cours : relancez {a2}examen pour le finir.");
                 return Ok(());
             }
             "e" => confirm = true,
@@ -188,12 +199,12 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
     let today = local_day(unix())?;
     let report = student.course.submit(bank, today);
     student.save()?;
-    correct(&report.ok_or("examen annulé")?, today);
+    correct(bank.exam(), &report.ok_or("examen annulé")?, today);
     summary(bank, student, today);
     Ok(())
 }
 
-fn correct(report: &Report, today: Date) {
+fn correct(exam: Exam, report: &Report, today: Date) {
     for (q, shown) in &report.missed {
         let d = draw(q, report.seed);
         let choices = d.choices();
@@ -206,44 +217,54 @@ fn correct(report: &Report, today: Date) {
         source(&q.meta, today);
     }
     let a = &report.attempt;
-    println!("\n{}", line(a));
+    println!("\n{}", line(exam, a));
     for (t, right) in a.topics() {
-        let review = if right < 8 {
-            " — à revoir : a2 fiche "
+        let (name, all) = (t.name(), Exam::quota(t));
+        // Moins de 80 %.
+        let review = if right * 5 < all * 4 {
+            format!(" — à revoir : {}fiche {name}", prefix(exam))
         } else {
-            ""
+            String::new()
         };
-        let name = if right < 8 { t.name() } else { "" };
-        println!("  {} : {right}/{TOPIC_QUESTIONS}{review}{name}", t.name());
+        println!("  {name} : {right}/{all}{review}");
     }
 }
 
-fn line(a: &Attempt) -> String {
+fn line(exam: Exam, a: &Attempt) -> String {
     let result = if a.passed() { "réussi" } else { "non réussi" };
-    let total = a.topics().count() * TOPIC_QUESTIONS;
+    let fresh = match exam {
+        Exam::A1A3 => String::new(),
+        Exam::A2 => format!(", {} questions neuves", a.fresh()),
+    };
     format!(
-        "Examen blanc du {} : {}/{total}, {result} ({PASS} demandées), {} questions neuves.",
+        "Examen blanc du {} : {}/{}, {result} ({} demandées){fresh}.",
         a.day().french(),
         a.right(),
-        a.fresh()
+        exam.size(),
+        exam.pass()
     )
 }
 
 /// Examens passés, réserve et indicateur.
 pub fn summary(bank: &Bank, student: &Student, today: Date) {
-    let course = &student.course;
+    let (course, exam) = (&student.course, bank.exam());
     println!("\nBilan");
     if course.running().is_some() {
-        println!("Un examen est en cours : a2 examen pour le finir.");
+        println!(
+            "Un examen est en cours : {}examen pour le finir.",
+            prefix(exam)
+        );
     }
     if course.exams().is_empty() {
         println!("Aucun examen blanc rendu.");
     }
     for a in course.exams() {
-        println!("{}", line(a));
+        println!("{}", line(exam, a));
     }
-    let fresh = course.fresh_exams(bank, today);
-    println!("Examens possibles avec neuf questions neuves : {fresh}.");
+    if exam == Exam::A2 {
+        let fresh = course.fresh_exams(bank, today);
+        println!("Examens possibles avec neuf questions neuves : {fresh}.");
+    }
     println!(
         "{}",
         match course.readiness(bank, today) {
@@ -251,6 +272,9 @@ pub fn summary(bank: &Bank, student: &Student, today: Date) {
                 "Indicateur « prêt » fermé : brouillon non relu par un télépilote formé.",
             Readiness::WrongClock =>
                 "Indicateur « prêt » arrêté : dates d'examen dans le désordre, horloge à contrôler.",
+            Readiness::NotYet if exam == Exam::A1A3 =>
+                "Visez 34 sur 40 à votre dernier examen blanc, puis passez l'examen officiel : il est \
+                 gratuit, et les essais ne sont pas limités.",
             Readiness::NotYet =>
                 "Pas encore prêt : il faut deux des trois derniers examens à 26 ou plus, sur deux \
                  jours, avec des questions neuves et 7 sur 10 dans chaque thème.",

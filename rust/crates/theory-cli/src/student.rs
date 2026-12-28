@@ -1,6 +1,6 @@
 //! Progression de l'élève, sur cette machine seulement.
 use doc_store::{Store, StoreError};
-use drone_theory::{Course, Exam, Progress};
+use drone_theory::{Course, Exam};
 use std::path::{Path, PathBuf};
 
 /// Un document par examen : l'A2 ne touche jamais à la progression A1/A3.
@@ -16,7 +16,6 @@ pub struct Student {
     /// Dernière révision lue ou écrite, 0 au premier lancement.
     rev: u32,
     exam: Exam,
-    /// En A1/A3, seules les révisions servent.
     pub course: Course,
 }
 
@@ -33,10 +32,10 @@ impl Student {
         if rev > 0 {
             let bytes = store.read(id(exam), rev).map_err(|e| e.to_string())?;
             let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-            match exam {
-                Exam::A1A3 => course.progress = Progress::from_json(&text)?,
-                Exam::A2 => course = Course::from_json(&text)?,
-            }
+            course = match exam {
+                Exam::A1A3 => Course::from_json(&text).or_else(|_| Course::from_old_json(&text))?,
+                Exam::A2 => Course::from_json(&text)?,
+            };
         }
         Ok(Self {
             store,
@@ -48,10 +47,7 @@ impl Student {
 
     /// Écrit une révision entière : un arrêt brutal laisse la précédente intacte.
     pub fn save(&mut self) -> Result<(), String> {
-        let bytes = match self.exam {
-            Exam::A1A3 => self.course.progress.to_json(),
-            Exam::A2 => self.course.to_json(),
-        };
+        let bytes = self.course.to_json();
         let saved = match self.rev {
             0 => self
                 .store

@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, stdin};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use student::Student;
 
@@ -18,11 +19,12 @@ theory-cli <commande>
   fiche THEME        affiche une fiche
   reviser [THEME]    questions à revoir aujourd'hui, avec leur correction
   controler          contrôle les fiches et les questions, et les compte
+  examen             examen blanc A1/A3 : 40 questions, 30 bonnes réponses pour réussir
+  bilan              examens blancs passés, et ce qu'il reste à revoir
 
   a2                 présente le BAPD et ses conditions, à lire avant la partie A2
   a2 COMMANDE        les mêmes commandes pour l'examen A2 ; diagnostic de 12 questions
-  a2 examen          examen blanc : 30 questions en 1 h, 23 bonnes réponses pour réussir
-  a2 bilan           examens blancs passés, et ce qu'il reste à revoir
+  a2 examen          examen blanc A2 : 30 questions en 1 h, 23 bonnes réponses pour réussir
 
   --contenu DOSSIER  fiches et questions ; theory-local/ au départ, theory-local/a2/ en A2
   --dossier DOSSIER  progression ; ~/.local/share/drone-simul/theory au départ, jamais dans un
@@ -149,11 +151,27 @@ fn welcome(bank: &Bank, today: Date) {
     }
 }
 
+/// Ce qui précède une commande de cet examen.
+fn prefix(exam: Exam) -> &'static str {
+    match exam {
+        Exam::A1A3 => "",
+        Exam::A2 => "a2 ",
+    }
+}
+
+/// Fuseau de l'ordinateur, lu une fois. Inconnu : le temps universel, en le disant.
+static ZONE: LazyLock<TimeZone> = LazyLock::new(|| {
+    TimeZone::try_system().unwrap_or_else(|_| {
+        eprintln!("Fuseau horaire inconnu : les jours sont comptés en temps universel.");
+        TimeZone::UTC
+    })
+});
+
 /// Jour du calendrier là où se trouve l'ordinateur, pour une heure en secondes depuis 1970.
 fn local_day(unix: u64) -> Result<Date> {
     let time = i64::try_from(unix).map_err(|e| e.to_string())?;
     let time = Timestamp::from_second(time).map_err(|e| e.to_string())?;
-    let day = time.to_zoned_datetime(TimeZone::system()).date();
+    let day = time.to_zoned_datetime(ZONE.clone()).date();
     day.to_string().parse()
 }
 
@@ -229,7 +247,7 @@ fn diagnostic(bank: &Bank, student: &mut Student, seed: u64, today: Date) -> Res
         *asked += 1;
     }
     println!("\nRésultat par thème");
-    let a2 = if bank.exam() == Exam::A2 { "a2 " } else { "" };
+    let a2 = prefix(bank.exam());
     let asked = Topic::ALL.into_iter().zip(marks).filter(|(_, m)| m.1 > 0);
     for (t, (good, asked)) in asked {
         let name = t.name();
@@ -284,7 +302,8 @@ fn review(
     Ok(())
 }
 
-fn control(bank: &Bank, today: Date) {
+/// Compte le contenu. Échoue si une ligne du programme A1/A3 n'a aucune question.
+fn control(bank: &Bank, today: Date) -> Result<()> {
     println!();
     for &t in bank.exam().topics() {
         let of_topic = || bank.questions().iter().filter(|q| q.meta.topic == t);
@@ -322,6 +341,20 @@ fn control(bank: &Bank, today: Date) {
         bank.questions().len(),
         bank.exam().topics().len()
     );
+    if bank.exam() == Exam::A2 {
+        println!("Programme de l'EASA : contrôlé pour l'A1/A3 seulement.");
+        return Ok(());
+    }
+    let missing = bank.uncovered();
+    if missing.is_empty() {
+        println!("Programme de l'EASA : une question au moins pour chaque ligne.");
+        return Ok(());
+    }
+    let list: Vec<_> = missing.iter().map(|(c, n)| format!("{c} {n}")).collect();
+    Err(format!(
+        "Programme de l'EASA, sans question : {}",
+        list.join(" ; ")
+    ))
 }
 
 fn run(a: &Args) -> Result<()> {
@@ -337,8 +370,8 @@ fn run(a: &Args) -> Result<()> {
     // Contrôlée avant d'afficher quoi que ce soit.
     let only = match (exam, words) {
         (_, ["fiche", name] | ["reviser", name]) => Some(topic(exam, name)?),
-        (_, ["diagnostic" | "reviser" | "controler"]) => None,
-        (Exam::A2, [] | ["examen" | "bilan"]) => None,
+        (_, ["diagnostic" | "reviser" | "controler" | "examen" | "bilan"]) => None,
+        (Exam::A2, []) => None,
         _ => return Err("commande inconnue ou incomplète : voir theory-cli help".into()),
     };
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -358,10 +391,12 @@ fn run(a: &Args) -> Result<()> {
     let free = || {
         let s = student()?;
         match s.course.running() {
-            Some(_) => Err("Un examen blanc est en cours : finissez-le d'abord avec a2 examen."),
+            Some(_) => Err(format!(
+                "Un examen blanc est en cours : finissez-le d'abord avec {}examen.",
+                prefix(exam)
+            )),
             None => Ok(s),
         }
-        .map_err(String::from)
     };
     welcome(&bank, today);
     match (words, only) {
@@ -371,7 +406,7 @@ fn run(a: &Args) -> Result<()> {
         (["reviser", ..], _) => review(&bank, &mut free()?, only, seed, today)?,
         (["examen"], _) => mock::exam(&bank, &mut student()?, seed)?,
         (["bilan"], _) => mock::summary(&bank, &student()?, today),
-        _ => control(&bank, today),
+        _ => control(&bank, today)?,
     }
     Ok(())
 }

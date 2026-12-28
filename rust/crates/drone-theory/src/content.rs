@@ -1,5 +1,5 @@
 //! Fiches et questions : lecture et contrôle.
-use crate::Date;
+use crate::{Date, PROGRAMME};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeSet;
@@ -175,6 +175,8 @@ pub struct Question {
     pub meta: Meta,
     /// Ligne du programme couverte.
     pub objective: String,
+    /// Lignes du programme officiel A1/A3, par leur repère dans `PROGRAMME`.
+    pub covers: Vec<String>,
     pub pool: Pool,
     pub text: String,
     pub choices: Vec<String>,
@@ -219,6 +221,8 @@ struct SheetBody {
 #[serde(deny_unknown_fields)]
 struct QuestionBody {
     objective: String,
+    #[serde(default)]
+    covers: Vec<String>,
     #[serde(default)]
     pool: Pool,
     text: String,
@@ -383,6 +387,10 @@ fn question_from(table: Table) -> Result<Question, String> {
     if b.pool == Pool::Reserve && meta.exam != Exam::A2 {
         return Err("pool : pas de réserve en A1/A3".into());
     }
+    let known = |c: &String| meta.exam == Exam::A1A3 && PROGRAMME.iter().any(|(p, _)| p == c);
+    if let Some(c) = b.covers.iter().find(|c| !known(c)) {
+        return Err(format!("covers : {c:?} absent du programme A1/A3"));
+    }
     plain("objective", &b.objective)?;
     plain("text", &b.text)?;
     plain("explanation", &b.explanation)?;
@@ -406,6 +414,7 @@ fn question_from(table: Table) -> Result<Question, String> {
     Ok(Question {
         meta,
         objective: b.objective,
+        covers: b.covers,
         pool: b.pool,
         text: b.text,
         choices: b.choices,

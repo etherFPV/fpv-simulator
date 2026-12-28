@@ -1,5 +1,5 @@
 //! Contenu inventé : aucune vraie règle ici.
-use drone_theory::Exam;
+use drone_theory::{Exam, PROGRAMME};
 
 pub fn meta(id: &str, topic: &str) -> String {
     format!(
@@ -40,12 +40,26 @@ pub fn sheet(topic: &str) -> String {
     format!("[[sheet]]\n{meta}title = \"Fiche {topic}\"\ntext = \"Texte inventé sur {topic}.\"\n")
 }
 
-/// Une fiche et trois questions par thème.
+/// Une fiche et trois questions par thème ; la première couvre tout le programme.
 pub fn content() -> String {
     let mut all = String::from("schema = 1\n");
     for &t in Exam::A1A3.topics() {
         all += &sheet(t.name());
         for i in 1..=3 {
+            all += &question(&format!("{}-{i}", t.name()), t.name());
+        }
+    }
+    let codes = PROGRAMME.map(|(code, _)| code);
+    let covers = format!("objective = \"essai\"\ncovers = {codes:?}");
+    all.replacen("objective = \"essai\"", &covers, 1)
+}
+
+/// Assez de questions A1/A3 pour un examen blanc : six par thème.
+#[allow(dead_code)] // Chaque fichier d'essais compile ce module pour lui seul.
+pub fn a1a3() -> String {
+    let mut all = content();
+    for t in Exam::A1A3.topics() {
+        for i in 4..=6 {
             all += &question(&format!("{}-{i}", t.name()), t.name());
         }
     }

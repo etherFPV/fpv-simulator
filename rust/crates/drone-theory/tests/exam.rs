@@ -1,12 +1,12 @@
 mod common;
-use common::{a2, content};
+use common::{a1a3, a2, content};
 use drone_theory::{
-    Bank, Closed, Course, Date, EXAM_SECONDS, Exam, PASS, Pool, Question, Readiness, Report, Topic,
-    draw,
+    Bank, Closed, Course, Date, Exam, Pool, Question, Readiness, Report, Topic, draw,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 const DAY: u64 = 86_400;
+const EXAM_SECONDS: u64 = 3600;
 
 fn read(text: &str) -> Bank {
     Bank::from_toml([("essai.toml", text)]).unwrap()
@@ -35,9 +35,10 @@ fn fill(course: &mut Course, bank: &Bank, now: u64, wrong: usize) {
     let running = course.running().unwrap();
     let seed = running.seed();
     let list = running.questions(bank).unwrap();
+    let topics = bank.exam().topics();
     let mut left: BTreeMap<Topic, usize> = BTreeMap::new();
     for i in 0..wrong {
-        *left.entry(Exam::A2.topics()[i % 3]).or_default() += 1;
+        *left.entry(topics[i % topics.len()]).or_default() += 1;
     }
     for (n, q) in list.into_iter().enumerate() {
         let right = draw(q, seed).right();
@@ -72,7 +73,7 @@ fn twenty_three_right_answers_pass_and_twenty_two_fail() {
         assert_eq!(by_topic, 30 - wrong);
         assert_eq!(c.exams(), [report.attempt]);
     }
-    assert_eq!(PASS, 23);
+    assert_eq!(Exam::A2.pass(), 23);
 }
 
 #[test]
@@ -174,9 +175,9 @@ fn a_late_answer_is_refused_and_the_copy_keeps_the_others() {
         .collect();
     assert!(c.choose(0, right[0], start + 10));
     assert!(c.choose(1, right[1], start + EXAM_SECONDS - 1));
-    assert_eq!(c.tick(start + EXAM_SECONDS - 1), 1);
+    assert_eq!(c.tick(start + EXAM_SECONDS - 1), Some(1));
     assert!(!c.choose(2, right[2], start + EXAM_SECONDS));
-    assert_eq!(c.tick(start + EXAM_SECONDS), 0);
+    assert_eq!(c.tick(start + EXAM_SECONDS), Some(0));
     let report = c.submit(&bank, day(start)).unwrap();
     assert_eq!(report.attempt.right(), 2);
     let empty = report.missed.iter().filter(|(_, shown)| shown.is_none());
@@ -198,7 +199,7 @@ fn a_stopped_exam_goes_on_where_it_was_and_its_time_too() {
         .unwrap();
     assert_eq!(again.running().unwrap().answers().nth(4), Some(Some(2)));
     assert_eq!(again.running().unwrap().seed(), 3);
-    assert_eq!(again.tick(noon() + 600), EXAM_SECONDS - 600);
+    assert_eq!(again.tick(noon() + 600), Some(EXAM_SECONDS - 600));
 }
 
 #[test]
@@ -206,9 +207,9 @@ fn a_clock_set_back_gives_no_time_back() {
     let bank = bank();
     let mut c = Course::default();
     c.start(&bank, 3, noon(), day(noon())).unwrap();
-    assert_eq!(c.tick(noon() + 3000), 600);
-    assert_eq!(c.tick(noon() - 365 * DAY), 600);
-    assert_eq!(c.tick(noon() - 365 * DAY + 100), 500);
+    assert_eq!(c.tick(noon() + 3000), Some(600));
+    assert_eq!(c.tick(noon() - 365 * DAY), Some(600));
+    assert_eq!(c.tick(noon() - 365 * DAY + 100), Some(500));
     assert!(!c.choose(0, 0, noon() - 365 * DAY + 600));
 }
 
@@ -216,7 +217,9 @@ fn a_clock_set_back_gives_no_time_back() {
 fn a_closed_exam_says_why() {
     let start = |text: &str, now| Course::default().start(&read(text), 1, now, day(now));
     let all = a2();
-    assert_eq!(start(&content(), noon()), Err(Closed::WrongExam));
+    // Trois questions par thème : un examen A1/A3 en demande cinq en sécurité.
+    let few = Closed::TooFew(Topic::Securite, 3);
+    assert_eq!(start(&content(), noon()), Err(few));
     // Avant la vérification du contenu, puis après son dernier jour.
     assert_eq!(start(&all, noon() - 100 * DAY), Err(Closed::WrongClock));
     let late = Closed::TooFew(Topic::Meteorologie, 0);
@@ -347,4 +350,52 @@ fn an_exam_belongs_to_the_local_day() {
         let report = c.submit(&bank, local).unwrap();
         assert_eq!(report.attempt.day(), local);
     }
+}
+
+#[test]
+fn an_a1a3_exam_has_forty_questions_from_every_topic_and_no_time_limit() {
+    let bank = read(&a1a3());
+    let quotas = [5, 5, 5, 4, 5, 4, 4, 4, 4];
+    for seed in 0..1000 {
+        let mut c = Course::default();
+        c.start(&bank, seed, noon(), day(noon())).unwrap();
+        let list = c.running().unwrap().questions(&bank).unwrap();
+        let topics = Exam::A1A3.topics().iter();
+        let counts = topics.map(|t| list.iter().filter(|q| q.meta.topic == *t).count());
+        assert!(counts.eq(quotas), "graine {seed}");
+        let ids: BTreeSet<_> = list.iter().map(|q| &q.meta.id).collect();
+        assert_eq!(ids.len(), 40);
+    }
+    for (wrong, passed) in [(10, true), (11, false)] {
+        let mut c = Course::default();
+        c.start(&bank, 1, noon(), day(noon())).unwrap();
+        // Un mois plus tard, l'examen attend encore ses réponses.
+        let later = noon() + 30 * DAY;
+        assert_eq!(c.tick(later), None);
+        fill(&mut c, &bank, later, wrong);
+        let report = c.submit(&bank, day(later)).unwrap();
+        assert_eq!(report.attempt.right(), 40 - wrong);
+        assert_eq!(report.attempt.passed(), passed, "{wrong} erreurs");
+        assert_eq!(Course::from_json(&c.to_json()).unwrap(), c);
+    }
+}
+
+/// L'examen officiel est gratuit : un seul bon résultat, sur un contenu relu, suffit.
+#[test]
+fn an_a1a3_pupil_is_sent_to_the_official_exam_at_thirty_four() {
+    let (drafts, reviewed) = (
+        read(&a1a3()),
+        read(&a1a3().replace("\"draft\"", "\"valid\"")),
+    );
+    let today = day(noon());
+    for (wrong, want) in [(6, Readiness::Ready), (7, Readiness::NotYet)] {
+        let mut c = Course::default();
+        assert_eq!(c.readiness(&reviewed, today), Readiness::NotYet);
+        sit(&mut c, &reviewed, noon(), wrong);
+        assert_eq!(c.readiness(&reviewed, today), want, "{wrong} erreurs");
+        assert_eq!(c.readiness(&drafts, today), Readiness::Unreviewed);
+    }
+    let mut c = Course::default();
+    sit(&mut c, &drafts, noon(), 0);
+    assert_eq!(c.readiness(&reviewed, today), Readiness::NotYet);
 }
