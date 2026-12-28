@@ -22,13 +22,17 @@ Préalable à la forêt (`2026-12-28-cartes-foret-f1.md`) : les arbres se sèmen
 | Module `map-core/src/curve.rs`, sans connaître `Drone` ni `Limits` | Sens des dépendances gardé | — |
 | Il prend les portiques et les points, pas un `Build` | La forêt en a besoin avant que le décor soit fini | — |
 | Mêmes opérations, dans le même ordre | Une addition déplacée peut changer le dernier chiffre d'un rapport | L'essai d'identité échoue |
-| La boucle du club n'utilise ni drapeau ni haie | Forêt indépendante du drone | Fixer un `off` écrit dans la carte |
+| La boucle du club n'utilise ni drapeau ni haie | Forêt indépendante du drone | La valeur ci-dessous s'applique |
+| Pour la forêt, `off` vaut toujours 1,18 m : marge de 0,8 m, rayon de 0,18 m et 0,2 m de large, soit un 5 pouces standard [supposé] | Jamais celui du drone du joueur : la carte changerait avec lui | Une constante à changer, avec un nouveau numéro de générateur |
+| `glam` ajouté à `map-core`, à la version du dépôt | Celle qu'exige `parry3d-f64` | — |
+| Sinus et cosinus par `libm`, jamais ceux du système ; position des arbres arrondie au millimètre avant d'être écrite | Mêmes octets d'une machine à l'autre | L'essai d'empreinte échoue |
 
 ## Tâches
 - [ ] Avant de toucher au code : rapports de `drone-map check` gardés pour toutes les cartes de `maps/`, avec les trois drones livrés, refus compris.
 - [ ] Déplacement, sans aucune autre modification.
 - [ ] Les mêmes rapports, comparés octet par octet. Les paquets aussi.
 - [ ] Essai dans `map-core` : la courbe passe par chaque portique, dans son axe ; vu échouer en faussant le sens.
+- [ ] Avec la forêt, dans sa propre demande : un essai fixe l'empreinte d'une forêt d'essai.
 - [ ] `scripts/verifier.sh complet`, demande en brouillon.
 
 ## Point à surveiller
