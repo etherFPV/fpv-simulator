@@ -1,0 +1,13 @@
+{
+  "schema_version": 1, "id": "aller-retour", "name": "Aller-retour", "seed": 1, "engine": "1.2.0",
+  "size_m": [40, 20], "profile": "standard",
+  "layers": [{ "id": "sol", "gen": "terrain.flat" }],
+  "course": {
+    "laps": 3, "target_lap_s": 5, "v_max_mps": 8,
+    "start": { "xy_m": [15, 10], "yaw_deg": 0 },
+    "elements": [
+      { "id": "a", "kind": "gate", "xy_m": [18, 10], "center_height_m": 2, "width_m": 3, "opening_height_m": 3, "yaw_deg": 0 }
+    ],
+    "passes": [{ "use": "a" }, { "use": "a", "direction": "backward" }], "finish": 0
+  }
+}
