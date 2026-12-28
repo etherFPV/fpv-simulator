@@ -13,6 +13,7 @@ blake3.workspace = true
 content-id.workspace = true
 doc-store.workspace = true
 glam.workspace = true
+libc.workspace = true
 serde.workspace = true
 # `float_roundtrip` : sans lui, l'abri relu pourrait différer, et la clé de la fiche avec lui.
 serde_json = { workspace = true, features = ["float_roundtrip", "raw_value"] }

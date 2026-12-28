@@ -4,6 +4,7 @@
 //! `<racine>/profiles/<id>/records/` : un document `doc-store` par [`Conditions`].
 //! `<racine>/profiles/<id>/ghosts/<empreinte>.dsghost` : un fichier par fantôme. Seuls restent
 //! celui de chaque record et celui du record d'avant.
+//! `<racine>/profiles/<id>/.ghosts.lock` : partagé pendant un enregistrement, seul pour le ménage.
 mod error;
 mod ghost;
 mod record;
@@ -19,13 +20,16 @@ use doc_store::{Store, StoreError};
 use record::{Damage, Sheet};
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub struct Profile {
     store: Store,
     ghosts: PathBuf,
+    /// Fichier du verrou des fantômes.
+    lock: PathBuf,
     /// Dernier état lu ou écrit. Un autre jeu a pu faire mieux depuis : `submit` relit.
     sheets: HashMap<String, Sheet>,
 }
@@ -69,8 +73,12 @@ impl Profile {
         let mut profile = Self {
             store,
             ghosts: dir.join("ghosts"),
+            lock: dir.join(".ghosts.lock"),
             sheets: HashMap::new(),
         };
+        // Avant de lire les fiches : aucune ne change ensuite pendant le ménage. Occupé : il se
+        // fera une autre fois.
+        let alone = profile.lock().ok().filter(|f| f.try_lock().is_ok());
         let mut notices = vec![];
         notices.extend(profile.check_ghosts().err().map(Notice::NoGhost));
         // Pas `Store::list` : elle tait les liens symboliques.
@@ -87,6 +95,10 @@ impl Profile {
                 }
                 Err(why) => notices.push(Notice::Unreadable { key, why }),
             }
+        }
+        // Une fiche illisible peut citer n'importe quel fantôme.
+        if alone.is_some() && notices.is_empty() {
+            profile.clean();
         }
         Ok((profile, notices))
     }
@@ -112,6 +124,15 @@ impl Profile {
         let key = c.key();
         let mut ghost = ghost;
         let mut ghost_notice = None;
+        // Jusqu'à la fin : un fantôme écrit mais pas encore cité ne doit pas être effacé.
+        let _sharing = match ghost.map(|_| self.lock().and_then(|f| f.lock_shared().map(|()| f))) {
+            Some(Err(e)) => {
+                ghost = None;
+                ghost_notice = Some(Notice::NoGhost(ProfileError::Io(self.lock.clone(), e)));
+                None
+            }
+            sharing => sharing,
+        };
         loop {
             let found = load(&self.store, &key)?;
             let mut notices = found.notices(&key);
@@ -163,7 +184,23 @@ impl Profile {
             Hash::from_hex(name).map_err(|_| ProfileError::Ghost("nom de fichier impossible"))?;
         self.check_ghosts()?;
         let path = self.ghost_path(&hash);
-        let bytes = fs::read(&path).map_err(|e| ProfileError::Io(path, e))?;
+        let io = |e| ProfileError::Io(path.clone(), e);
+        // Ni lien suivi, ni attente : ouvrir un tube bloquerait pour toujours.
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path)
+            .map_err(io)?;
+        if !file.metadata().map_err(io)?.is_file() {
+            return Err(ProfileError::Ghost("ce n'est pas un fichier"));
+        }
+        // Un octet de plus que permis : le fichier peut grossir pendant la lecture.
+        let mut bytes = vec![];
+        let limit = ghost::MAX_BYTES as u64 + 1;
+        file.take(limit).read_to_end(&mut bytes).map_err(io)?;
+        if bytes.len() > ghost::MAX_BYTES {
+            return Err(ProfileError::Ghost("fichier trop gros"));
+        }
         if blake3::hash(&bytes) != hash {
             return Err(ProfileError::Ghost("fichier abîmé"));
         }
@@ -183,6 +220,42 @@ impl Profile {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Ouvre le fichier du verrou. Le verrou se rend quand le fichier se ferme, même tué.
+    fn lock(&self) -> std::io::Result<File> {
+        File::options()
+            .create(true)
+            .append(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&self.lock)
+    }
+
+    /// Efface les restes d'un arrêt brutal : fichiers aux noms donnés par [`Self::write_ghost`],
+    /// que rien ne cite. Verrou pris, toutes les fiches lues. Un échec laisse un fichier de trop.
+    fn clean(&self) {
+        let Ok(entries) = fs::read_dir(&self.ghosts) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let is_file = e.file_type().is_ok_and(|t| t.is_file());
+            let name = e.file_name();
+            if is_file && name.to_str().is_some_and(|n| self.is_leftover(n)) {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+
+    fn is_leftover(&self, name: &str) -> bool {
+        if let Some(ghost) = name.strip_suffix(".dsghost") {
+            // La même écriture, en minuscules.
+            let ours = Hash::from_hex(ghost).is_ok_and(|h| *h.to_hex() == *ghost);
+            return ours && !self.sheets.values().any(|s| s.uses(ghost));
+        }
+        let part = name.strip_prefix('.').and_then(|n| n.strip_suffix(".part"));
+        let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        part.and_then(|n| n.split_once('-'))
+            .is_some_and(|(process, next)| number(process) && number(next))
     }
 
     /// Efface un fantôme que plus aucune fiche ne nomme. Un échec laisse un fichier de trop.

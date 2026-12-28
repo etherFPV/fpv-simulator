@@ -2,7 +2,7 @@
 //! attendre ; un thread à part tient le profil, écrit les tours et relit le fantôme.
 use crate::game::{Referee, calm};
 use crate::session::lock;
-use crate::{Level, Phase, PoseSample, Sim, SimConfig};
+use crate::{Level, PoseSample, Sim, SimConfig};
 use drone_core::{Environment, PHYSICS_VERSION};
 use drone_profile::{
     Best, Conditions, DAMAGE_OFF, GAMEPAD, Ghost, Labels, Profile, ProfileError, RADIO, Reason,
@@ -157,10 +157,8 @@ impl Tap {
             }
         }
         let ns = referee.ns();
-        if sim.phase() == Phase::Flying
-            && ns.is_multiple_of(POSE_NS)
-            && referee.view().lap_start_ns.is_some()
-        {
+        // En pause, la même pose revient : le fantôme l'ignore.
+        if ns.is_multiple_of(POSE_NS) && referee.view().lap_start_ns.is_some() {
             if self.to.slots() <= RESERVED {
                 self.whole = false;
                 return;
@@ -414,6 +412,10 @@ impl Keeper {
         lock(&self.shared.view).saving = Saving::Pending;
         let ghost = whole.then_some(&flown.ghost);
         let mut saving = self.save(Best::Lap, lap, set, &flown.splits_ns, ghost);
+        if saving == Saving::Written && !whole {
+            let text = "Tour gardé sans son fantôme : disque trop lent";
+            lock(&self.shared.news).push(RecordNews::Note(text.into()));
+        }
         self.series.push(flown.splits_ns);
         if self.series.len() > 3 {
             self.series.remove(0);
@@ -580,8 +582,9 @@ fn reasons(r: Reasons) -> Option<Vec<Reason>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::game::apply;
     use crate::game::tests::{drone, setup, still_sim};
     use crate::{SimCommand, TickInput};
     use std::alloc::{GlobalAlloc, Layout, System};
@@ -609,20 +612,29 @@ mod tests {
     #[global_allocator]
     static GLOBAL: Counting = Counting;
 
-    fn folder(name: &str) -> PathBuf {
+    pub fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("records-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
     }
 
-    const PILOT: Pilot = Pilot {
+    pub const PILOT: Pilot = Pilot {
         armed: true,
         assisted: false,
         switch_up: true,
         device: Device::Radio,
         blocks: 0,
     };
+
+    /// Pose forcée du pas `k` : un tour monte et redescend, `period_s` par tour.
+    pub fn carry(sim: &mut Sim, k: u32, period_s: f64) {
+        let phase = std::f64::consts::TAU * f64::from(k) * 1e-3 / period_s;
+        let mut s = *sim.state();
+        s.position = DVec3::new(phase.cos(), 0.0, 3.0 - 2.0 * (phase + 0.3).cos());
+        s.attitude = DQuat::from_rotation_z(phase);
+        sim.set_state(s);
+    }
 
     /// Comme la boucle de vol, avec un drone promené de force à travers le cadre.
     struct Loop {
@@ -666,14 +678,14 @@ mod tests {
             }
         }
 
-        /// Un tour monte et redescend : `period_s` par tour.
+        fn order(&mut self, c: SimCommand) {
+            let mut events = Events::new();
+            apply(&mut self.sim, Some(&mut self.referee), c, &mut events);
+        }
+
         fn step(&mut self, period_s: f64) {
             self.k += 1;
-            let phase = std::f64::consts::TAU * f64::from(self.k) * 1e-3 / period_s;
-            let mut s = *self.sim.state();
-            s.position = DVec3::new(phase.cos(), 0.0, 3.0 - 2.0 * (phase + 0.3).cos());
-            s.attitude = DQuat::from_rotation_z(phase);
-            self.sim.set_state(s);
+            carry(&mut self.sim, self.k, period_s);
             let done = self.sim.advance(&TickInput {
                 motors: Some([0.0; 4]),
                 rc: Some([1000; 16]),
@@ -853,6 +865,101 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// Meilleurs tours annoncés, classés ou non.
+    fn best_laps(news: &[RecordNews]) -> usize {
+        let lap = |n: &&RecordNews| {
+            matches!(
+                n,
+                RecordNews::Beaten {
+                    what: Best::Lap,
+                    ..
+                }
+            )
+        };
+        news.iter().filter(lap).count()
+    }
+
+    const BREEZE: &str =
+        include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml");
+
+    fn weather(text: &str, seed: u64, shelter: f64) -> SimCommand {
+        let made = Weather::new(weather::Setup {
+            scenario: Scenario::from_toml(text).unwrap(),
+            seed,
+            shelter,
+            ground_z_m: 0.0,
+        });
+        SimCommand::Weather(Some(Arc::new(made.unwrap())))
+    }
+
+    /// Chaque vol est plus lent que le précédent : il ne bat un record que s'il a le sien.
+    #[test]
+    fn each_weather_and_damage_level_has_its_own_record() {
+        let calm = include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml");
+        let root = folder("cle");
+        let breeze = || weather(BREEZE, 5, 1.0);
+        // Les dégâts dans la brise : sans eux, le temps n'est déjà pas classé.
+        let flights = [
+            (vec![], 1),
+            (vec![weather(calm, 5, 1.0)], 0),
+            (vec![breeze()], 1),
+            (vec![weather(BREEZE, 6, 1.0)], 1),
+            (vec![weather(BREEZE, 5, 0.5)], 1),
+            (vec![breeze(), SimCommand::Damage(Level::Simplified)], 1),
+            (vec![breeze(), SimCommand::Damage(Level::Realistic)], 1),
+            (vec![breeze()], 0),
+        ];
+        for (k, (orders, beaten)) in (0u32..).zip(flights) {
+            let mut f = Loop::new(&root, 1);
+            for c in orders {
+                f.order(c);
+            }
+            f.order(SimCommand::Reset);
+            let period_s = 2.0 + 0.1 * f64::from(k);
+            f.fly((1_250.0 * period_s) as u32, period_s);
+            assert_eq!(f.laps.iter().filter(|l| l.1 > 0).count(), 1, "vol {k}");
+            let (_, news) = f.close();
+            assert_eq!(
+                (best_laps(&news), notes(&news).len()),
+                (beaten, 0),
+                "vol {k}"
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Dans la brise aucun temps n'est classé : le record à battre s'affiche quand même.
+    #[test]
+    fn an_unranked_lap_has_its_record_to_beat() {
+        let root = folder("non-classe");
+        let windy = || {
+            let mut f = Loop::new(&root, 1);
+            f.order(weather(BREEZE, 5, 1.0));
+            f
+        };
+        let mut f = windy();
+        f.fly(2_500, 2.0);
+        let best = f.laps[0].1;
+        f.close();
+        let mut f = windy();
+        f.fly(1_000, 2.0);
+        assert_eq!(f.settle(|v| v.lap.is_some()).lap.unwrap().ns, best);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Radio, puis manette dans le même tour : ni le record de l'une, ni celui de l'autre.
+    #[test]
+    fn a_controller_changed_mid_lap_leaves_the_radio_record_alone() {
+        let root = folder("manette");
+        let mut f = Loop::new(&root, 1);
+        f.fly(2_500, 2.0);
+        f.settle(|v| v.lap.is_some() && v.ghost.is_some());
+        f.pilot.device = Device::Gamepad;
+        f.fly(20, 2.0);
+        f.settle(|v| v.lap.is_none() && v.ghost.is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
     /// Le thread du profil est bloqué par le disque : la file se remplit.
     #[test]
     fn full_queue_drops_only_the_ghost() {
@@ -872,6 +979,10 @@ mod tests {
         relay(from, real, &mut f);
         let lap_ns = f.laps[0].1;
         let (_, news) = f.close();
+        assert_eq!(
+            notes(&news),
+            ["Tour gardé sans son fantôme : disque trop lent"]
+        );
         assert_eq!(beaten(&news), [(Best::Lap, lap_ns)]);
         assert!(!root.join("profiles/essai/ghosts").exists());
         fs::remove_dir_all(root).unwrap();
