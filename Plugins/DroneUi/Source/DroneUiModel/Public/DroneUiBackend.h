@@ -197,6 +197,8 @@ public:
 	virtual bool HasTimeTrial() const = 0;
 	/** La course contre l'ordinateur existe, avec le programme des adversaires. */
 	virtual bool HasVersus() const = 0;
+	/** L'ordinateur a un tracé de cette carte pour ce drone. Demandé à chaque image : ne lit rien sur le disque. */
+	virtual bool RivalsFly(const FString& Map, const FString& Drone) const = 0;
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
 

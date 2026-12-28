@@ -1,5 +1,6 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneSimSubsystem.h"
+#include "DroneRivals.h"
 
 #include "Async/Async.h"
 #include "DroneMap.h"
@@ -1196,7 +1197,17 @@ bool UDroneSimSubsystem::Check(int32 Code)
 
 bool UDroneSimSubsystem::Require(int32 Code)
 {
-	return Code == DS_OK || Fail(LastError());
+	if (Code == DS_OK)
+	{
+		return true;
+	}
+	const FString Why = LastError(), Short = DroneSim::RaceRefusal(Code, GetFlightView().bEnglish);
+	if (Short.IsEmpty())
+	{
+		return Fail(Why);
+	}
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_COURSE refus=%d raison=%s"), Code, *Why);
+	return Fail(Short);
 }
 
 bool UDroneSimSubsystem::Fail(const FString& Why)

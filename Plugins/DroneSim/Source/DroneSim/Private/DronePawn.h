@@ -118,7 +118,7 @@ private:
 	/** X et Y : part de l'image ; le texte s'aligne à gauche, au centre ou à droite selon X. */
 	void Write(const FString& Text, float X, float Y, const FColor& Color = FColor::White, float Size = 1);
 	void DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game);
-	void DrawLaps(const DsGameState& Game);
+	void DrawLaps(const DsGameState& Game, bool bEnglish);
 	/** Consigne ou résultat, prochain portique et manches ; ni temps ni records. */
 	void DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game);
 	void DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race);
@@ -129,7 +129,7 @@ private:
 	/** Dernier geste demandé, écrit au journal. */
 	FString LoggedHint;
 	/** Cadre autour du portique attendu, ou flèche au bord de l'image. */
-	void DrawNextGate(const DsGameState& Game);
+	void DrawNextGate(const DsGameState& Game, bool bEnglish);
 };
 
 /** Partie de vol : carte choisie, terrain de test, ou rien derrière les menus. */
