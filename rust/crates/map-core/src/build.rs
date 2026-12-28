@@ -74,7 +74,7 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
         };
         let key = format!("course/{}", e.id);
         let id = register(&mut objects, object_id(&key), key)?;
-        let mesh = mesh(&gate, &ground);
+        let mesh = mesh(&gate, e.bar_m.unwrap_or(shape::BAR_M), &ground);
         pose(&mut scene, mesh, id, gate.center_m, rotation(&gate));
         gates.push(gate);
     }
@@ -356,11 +356,11 @@ fn gate(e: &Element, ground: &Ground) -> Option<Gate> {
     })
 }
 
-fn mesh(g: &Gate, ground: &Ground) -> Mesh {
+fn mesh(g: &Gate, bar: f64, ground: &Ground) -> Mesh {
     let [x, y, z] = g.center_m;
     let bottom = z - g.height_m / 2.0;
     // Posé au sol, la barre basse serait enterrée.
-    let raised = g.tilt_deg != 0.0 || bottom - ground.height(x, y) >= shape::BAR_M;
+    let raised = g.tilt_deg != 0.0 || bottom - ground.height(x, y) >= bar;
     // Vide sous le montant posé à `left` mètres du centre, sur un sol en pente.
     let gap = |left: f64| {
         if raised || ground.is_flat() {
@@ -370,11 +370,11 @@ fn mesh(g: &Gate, ground: &Ground) -> Mesh {
         // Un peu enterré : la pente continue sous l'épaisseur du montant.
         mm((bottom - ground.height(x + dx, y + dy) + 0.05).max(0.0))
     };
-    let side = (g.width_m + shape::BAR_M) / 2.0;
+    let side = (g.width_m + bar) / 2.0;
     match g.kind {
         GateKind::Gate => {
             let legs = [gap(side), gap(-side)];
-            shape::gate(g.width_m, g.height_m, raised, legs, COURSE)
+            shape::gate([g.width_m, g.height_m], bar, raised, legs, COURSE)
         }
         GateKind::Flag => {
             let open = g.side.unwrap_or(Side::Left);

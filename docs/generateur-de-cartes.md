@@ -91,6 +91,20 @@ Pour qu'un modèle passe : sur les grandes faces planes, collision confondue ave
 - Fichier `.glb` seul, en triangles, sans compression, animation ni squelette, 64 Mio et 200 000 triangles au plus. Unité : le mètre.
 - Un modèle rangé ne change plus. Aucune carte ne sait encore s'en servir.
 
+## Une maison pour petits drones
+
+```json
+{ "id": "maison", "gen": "building.interior",
+  "params": { "size_m": [11, 8], "corridor_m": 1.0, "windows": "glass",
+    "rooms": [["living", "kitchen", "bedroom", "bedroom", "bath"]] } }
+```
+
+- `corridor_m` : 0,9 à 1,2 m. Le couloir suit le plus long côté ; la première moitié des 3 à 8 pièces est au sud (ou à l'ouest), le reste en face. Chaque pièce a sa porte sur le couloir, et une porte de plus relie les deux premières. Sans `corridor_m` : une ou deux pièces.
+- `rooms` : `living`, `kitchen`, `bedroom`, `bath`. Une pièce fait 2 m de côté au moins. Un meuble qui ne tient pas est retiré.
+- `windows` : `glass` met une fenêtre par pièce. La vitre arrête le drone ; le jeu la montre encore opaque.
+- Les portes sont dans `<couche>/e0/p<pièce>/cloison` et `<couche>/e0/cloison0` : `drone-map objects` donne le milieu de chaque seuil, pour y poser un portique.
+- `bar_m`, sur un portique : barres de 0,02 à 0,2 m d'épaisseur, 0,1 sinon.
+
 ## Ce que vaut un rapport de contrôle
 
 - **Pour un drone** : le verdict ne vaut que pour le drone nommé dans le rapport. Le jeu affiche « non contrôlée » tant qu'il ne compare pas ce drone à celui du joueur.
