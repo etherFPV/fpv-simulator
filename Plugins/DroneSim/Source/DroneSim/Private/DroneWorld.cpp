@@ -25,7 +25,7 @@ constexpr double EarthAir = 1.225 * 340;
 constexpr double FarMetres = 8000;
 
 /** Aspect d'un ciel. Teintes toutes supposées : le décor réel vient avec les cartes. */
-struct FLook
+struct FWorldLook
 {
 	const TCHAR* Sky;
 	FLinearColor Ground;
@@ -37,15 +37,15 @@ struct FLook
 	FLinearColor Air;
 	double Visibility;
 };
-const FLook Looks[] = {
+const FWorldLook WorldLooks[] = {
 	{ TEXT("mars"), FLinearColor(0.36f, 0.16f, 0.07f), 0.43f, false, FLinearColor(1, 0.72f, 0.48f), 0 },
 	{ TEXT("titan"), FLinearColor(0.12f, 0.07f, 0.03f), 0.05f, false, FLinearColor(1, 0.50f, 0.14f), 10000 },
 	{ TEXT("lune"), FLinearColor(0.12f, 0.12f, 0.12f), 1, true, FLinearColor::Black, 0 },
 };
 
-const FLook* FindLook(const FString& Sky)
+const FWorldLook* FindLook(const FString& Sky)
 {
-	return Algo::FindByPredicate(Looks, [&](const FLook& L) { return Sky.Equals(L.Sky, ESearchCase::CaseSensitive); });
+	return Algo::FindByPredicate(WorldLooks, [&](const FWorldLook& L) { return Sky.Equals(L.Sky, ESearchCase::CaseSensitive); });
 }
 
 /** Texte d'un champ de l'API, terminé par un zéro. */
@@ -106,13 +106,13 @@ float DroneSim::SoundLevel(double Density, double SoundSpeed)
 
 TOptional<FLinearColor> DroneSim::GroundColor(const FString& Sky)
 {
-	const FLook* Look = FindLook(Sky);
+	const FWorldLook* Look = FindLook(Sky);
 	return Look ? Look->Ground : TOptional<FLinearColor>();
 }
 
 void DroneSim::ShowWorld(UWorld& World, const FString& Sky, double GroundCm, ADirectionalLight& Sun, ASkyLight& Light, ASkyAtmosphere& Air)
 {
-	const FLook* Look = FindLook(Sky);
+	const FWorldLook* Look = FindLook(Sky);
 	if (!Look)
 	{
 		UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_CIEL inconnu : %s"), *Sky);
