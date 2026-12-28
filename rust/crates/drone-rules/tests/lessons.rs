@@ -111,8 +111,12 @@ fn lesson_3_forward_then_stop() {
     assert_eq!(end(&f, 3), (Outcome::Success, None));
     let mut f = begin(3);
     f.stay(10, up(2.0));
-    // Traverser le point sans s'arrêter ne suffit pas.
-    forward(&mut f, 0.0, 23.9);
+    // Ni dériver lentement dans le point, ni le traverser vite.
+    forward(&mut f, 0.0, 19.0);
+    f.velocity = DVec3::Y * 0.6;
+    let drift = |k: u32| up(2.0) + DVec3::Y * (19.0 + 0.0006 * f64::from(k));
+    f.fly((0..3_000).map(drift));
+    forward(&mut f, 20.8, 23.9);
     assert_eq!(f.ends(), []);
     forward(&mut f, 23.9, 24.1);
     let late = "Redresse plus tôt : le drone glisse encore après.";
