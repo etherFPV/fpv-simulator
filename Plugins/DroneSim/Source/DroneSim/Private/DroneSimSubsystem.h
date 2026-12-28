@@ -84,6 +84,10 @@ public:
 	const DsSeatState& GetState() const { return State; }
 	/** Règles et chronomètre, au même instant que GetState. Nul avant le vol. */
 	const DsGameState* GetGame() const { return bHasGame ? &Game : nullptr; }
+	/** Course contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
+	const DsRace* GetRace() const { return bHasRace ? &Race : nullptr; }
+	/** Dernière nouvelle de la course, vide après quelques secondes. */
+	FString GetRaceNews() const;
 	/** Couleur du fantôme de ce vol ; vide : ne pas le montrer. */
 	const TOptional<FColor>& GetGhost() const { return Wanted.Ghost; }
 	FDroneLap& GetLap() { return Lap; }
@@ -146,6 +150,9 @@ private:
 	bool LoadMode();
 	/** Toujours vrai : un vol part même sans records. */
 	bool OpenProfile();
+	/** Dans DroneVersus.cpp. `Folder` : début du dossier de travail de chaque adversaire. */
+	bool AddRivals(const FString& Folder);
+	void HandleRace(const DsEvent& Event, const FString& Text);
 	void HandleGame(const DsEvent& Event);
 	void HandleEvent(const DsEvent& Event);
 	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
@@ -173,6 +180,10 @@ private:
 	bool bHasState = false;
 	DsGameState Game = {};
 	bool bHasGame = false;
+	DsRace Race = {};
+	bool bHasRace = false;
+	FString RaceNews;
+	double RaceNewsEnd = 0;
 	FDroneLap Lap;
 	int32 Respawns = 0;
 	int32 Gates = 0;

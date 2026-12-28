@@ -36,12 +36,14 @@ struct FDroneFlightChoice
 	FString Drone, Map, Weather, Mode;
 	/** 0 désactivés, 1 simplifiés, 2 réalistes (les valeurs `DS_DAMAGE_*`). */
 	int32 Damage = 2;
+	/** Course contre l'ordinateur : 1 à 3 adversaires, tous de même niveau (les valeurs `DS_LEVEL_*`). */
+	int32 Rivals = 0, Level = 0;
 
 	/** Le catalogue distingue les majuscules, pas l'égalité de FString. */
 	bool operator==(const FDroneFlightChoice& O) const
 	{
 		auto Same = [](const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); };
-		return Same(Drone, O.Drone) && Same(Map, O.Map) && Same(Weather, O.Weather) && Same(Mode, O.Mode) && Damage == O.Damage;
+		return Same(Drone, O.Drone) && Same(Map, O.Map) && Same(Weather, O.Weather) && Same(Mode, O.Mode) && Damage == O.Damage && Rivals == O.Rivals && Level == O.Level;
 	}
 };
 

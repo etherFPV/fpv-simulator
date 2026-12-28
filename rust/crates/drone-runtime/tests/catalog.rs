@@ -752,6 +752,8 @@ fn base_is_intact() {
             "d201d88d376c3ed57ac56e3500ca393f7ff6cdbe0287a6939e983093d24cf195"),
         ("contre-la-montre", "mode", "Contre-la-montre", "Time trial",
             "2a25bd653dab33cd3551e911d60af6bde7f86f5110d8341e433d98fa5b50163a"),
+        ("course-ordinateur", "mode", "Course contre l'ordinateur", "Race against the computer",
+            "11e053aeb27f9e5e202a9020a52d1010da4277cc4e1ff4d52e579483e763cd94"),
         ("vol-libre", "mode", "Vol libre", "Free flight",
             "6c5ea46500ff2dcfd23f3a409004c52409a07978ad6603bf79706342164b8835"),
     ]

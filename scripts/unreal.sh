@@ -95,7 +95,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   compiler)
-    (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build --release -p drone-cabi)
+    (cd "$RACINE/rust" && env -u CARGO_TARGET_DIR cargo build --release -p drone-cabi -p drone-pilot)
     # -NoHotReloadFromIDE : sinon échec si un éditeur est ouvert. -NoUBA : pas d'écoute réseau.
     exec steam-run "$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh" DroneSimulEditor Linux Development \
       "-Project=$PROJET" -WaitMutex -NoHotReloadFromIDE -NoUBA

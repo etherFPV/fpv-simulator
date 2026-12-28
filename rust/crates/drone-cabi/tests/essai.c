@@ -480,7 +480,9 @@ static void charger_du_catalogue(const DsCatalog *c, const char *id) {
 static void adversaires(const char *base) {
   DsCatalog *c;
   DsRace course;
-  DsOpponent un = {"/bin/true", base, "anneau-10", "/tmp/inutile", 1, DS_LEVEL_GOOD, 0};
+  char fichier[512]; /* n'importe quel fichier : rien n'est lancé ici */
+  snprintf(fichier, sizeof fichier, "%s/extension.toml", base);
+  DsOpponent un = {fichier, base, "anneau-10", "/tmp/inutile", 1, DS_LEVEL_GOOD, 0};
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
   VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
   charger_du_catalogue(c, "anneau-10");

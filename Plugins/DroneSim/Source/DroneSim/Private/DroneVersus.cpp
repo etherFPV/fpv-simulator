@@ -1,0 +1,134 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+// Course contre l'ordinateur, côté jeu : adversaires, nouvelles et écran. Les règles et les temps viennent du simulateur.
+#include "Camera/PlayerCameraManager.h"
+#include "DroneGhost.h"
+#include "DronePawn.h"
+#include "DroneRaceOsd.h"
+#include "DroneRivals.h"
+#include "DroneSimConvert.h"
+#include "DroneSimSubsystem.h"
+#include "DroneTestOptions.h"
+#include "Engine/Canvas.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Guid.h"
+#include "Misc/Parse.h"
+
+bool UDroneSimSubsystem::AddRivals(const FString& Folder)
+{
+	const DsApi* Api = DroneSim::Api();
+	FDroneFlightChoice Choice = Wanted.Choice;
+	if (!IsMenu())
+	{
+		const TCHAR* Line = FCommandLine::Get();
+		FParse::Value(Line, TEXT("DroneCarte="), Choice.Map, /*bShouldStopOnSeparator=*/false);
+		FParse::Value(Line, TEXT("DroneAdversaires="), Choice.Rivals);
+		FParse::Value(Line, TEXT("DroneNiveau="), Choice.Level);
+	}
+	// D'autres défauts à chaque course, sauf dans un essai qui donne sa graine.
+	uint64 Seed = 0;
+	if (!DRONE_TEST_VALUE("DroneGraine=", Seed))
+	{
+		const FGuid Any = FGuid::NewGuid();
+		Seed = uint64(Any.A) << 32 | Any.B;
+	}
+	const FTCHARToUTF8 Program(*DroneSim::GameFile(DroneSim::EGameFile::Rival)), Extension(*DroneSim::BaseFolder()), Map(*Choice.Map);
+	for (int32 i = 0; i < Choice.Rivals; ++i)
+	{
+		const FTCHARToUTF8 Workdir(*FString::Printf(TEXT("%s-%d"), *Folder, i + 1));
+		DsOpponent One = {};
+		One.program = (const char*)Program.Get();
+		One.extension = (const char*)Extension.Get();
+		One.map = (const char*)Map.Get();
+		One.workdir = (const char*)Workdir.Get();
+		One.seed = Seed + i;
+		One.level = Choice.Level;
+		if (!Require(Api->add_opponent(Session, Catalog, &One)))
+		{
+			return false;
+		}
+	}
+	UE_CLOG(Choice.Rivals > 0, LogDroneSim, Display, TEXT("DRONESIM_COURSE adversaires=%d niveau=%d graine=%llu"), Choice.Rivals, Choice.Level, Seed);
+	return true;
+}
+
+void UDroneSimSubsystem::HandleRace(const DsEvent& Event, const FString& Text)
+{
+	// À part des autres messages : un retour au départ les efface, et « Faux départ » doit rester lisible.
+	MessageEnd = 0;
+	RaceNews = Text;
+	RaceNewsEnd = FPlatformTime::Seconds() + 5;
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_COURSE place=%u nouvelle=%llu texte=%s"), Event.seat, Event.object, *Text);
+}
+
+FString UDroneSimSubsystem::GetRaceNews() const
+{
+	return FPlatformTime::Seconds() < RaceNewsEnd ? RaceNews : FString();
+}
+
+void ADronePawn::ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double CmPerPixel)
+{
+	const DsRace* Race = Sim.GetRace();
+	if (!Race)
+	{
+		return;
+	}
+	if (!Rivals)
+	{
+		Rivals = GetWorld()->SpawnActor<ADroneRivals>();
+	}
+	Rivals->Follow(*Race, 100 * Sim.GetVehicle().diameter_m, Eye, CmPerPixel);
+}
+
+void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
+{
+	const APlayerController* Player = GetOwningPlayerController();
+	if (Player && Player->PlayerCameraManager)
+	{
+		const FVector Eye = Player->PlayerCameraManager->GetCameraCacheView().Location;
+		for (uint32 Seat = 1; Seat < FMath::Min<uint32>(Race.seat_count, DS_MAX_RACE_SEATS); ++Seat)
+		{
+			const DsRaceSeat& S = Race.seats[Seat];
+			const FVector Drone = DroneSim::ToUnreal(S.position_m);
+			const FVector Above = Project(Drone + FVector(0, 0, 100 * Sim.GetVehicle().diameter_m), false);
+			if (S.shown && Above.Z > 0 && Above.X > 0 && Above.X < Canvas->ClipX && Above.Y > 0 && Above.Y < Canvas->ClipY)
+			{
+				Write(FString::Printf(TEXT("%s  %.0f m"), *DroneSim::SeatName(Seat, S.level), FVector::Dist(Eye, Drone) / 100), Above.X / Canvas->ClipX, Above.Y / Canvas->ClipY - 0.045f, DroneSim::RivalColor(Seat), 0.6f);
+			}
+		}
+	}
+
+	const bool bOver = Race.phase == DS_RACE_OVER;
+	// Pendant la course, au bord ; à la fin, au milieu.
+	const float X = bOver ? 0.5f : 0.95f, Size = bOver ? 1.f : 0.7f;
+	float Y = bOver ? 0.46f : 0.16f;
+	if (bOver)
+	{
+		Write(TEXT("RÉSULTATS"), X, Y - 0.07f, FColor::White, 1.2f);
+	}
+	for (const int32 Seat : DroneSim::SeatOrder(Race))
+	{
+		Write(DroneSim::SeatLine(Race, Seat), X, Y, DroneSim::RivalColor(Seat), Size);
+		Y += bOver ? 0.06f : 0.045f;
+	}
+
+	Write(Sim.GetRaceNews(), 0.5f, 0.25f, FColor::Yellow);
+	if (Sim.IsPaused())
+	{
+		return;
+	}
+	if (Race.phase == DS_RACE_WAITING)
+	{
+		Write(TEXT("Tous se préparent"), 0.5f, 0.46f, FColor::White);
+	}
+	else if (Race.phase == DS_RACE_COUNTDOWN)
+	{
+		// Puis une attente tirée au sort : rien ne permet de deviner le signal.
+		Write(Race.countdown_s ? FString::FromInt(Race.countdown_s) : FString(TEXT("Attends le signal")), 0.5f, 0.46f, FColor::Yellow, Race.countdown_s ? 3 : 1.5f);
+	}
+	else if (Race.phase == DS_RACE_RUNNING && Race.time_ns < 1500000000)
+	{
+		Write(TEXT("PARTEZ"), 0.5f, 0.46f, FColor::Green, 2.5f);
+	}
+}

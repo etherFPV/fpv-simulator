@@ -74,7 +74,7 @@ controler() (
   while read -r nom; do
     case "$nom" in jeu | betaflight-*-sources.tar.gz | jeu/DroneSimul | jeu/Engine | jeu/LICENCES | jeu/NOTICES.txt | jeu/jouer.sh) ;; *) refus "$nom" "inattendu au premier niveau" ;; esac
   done < <(cd "$sortie" && find . -mindepth 1 -maxdepth 1 -printf '%P\n' && find jeu -mindepth 1 -maxdepth 1)
-  for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/libdrone_cabi.so \
+  for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/{libdrone_cabi.so,drone-pilot} \
     DroneSimul/extensions/etherfpv.base/extension.toml \
     LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do
     [ -s "$sortie/jeu/$f" ] || refus "$f" "absent ou vide"
@@ -203,7 +203,7 @@ essai() {
   # Assez long pour être vraiment compressé dans le .pak.
   { echo '[A]'; for _ in $(seq 200); do echo 'Reglage=ordinaire'; done; } >"$E/contenu/DroneSimul/Config/DefaultGame.ini"
   echo contenu >"$E/prepare/DroneSimul/Content/a.uasset"
-  (cd "$base/jeu" && for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/libdrone_cabi.so \
+  (cd "$base/jeu" && for f in jouer.sh NOTICES.txt DroneSimul/Betaflight/{betaflight_SITL.elf,LICENSE,LISEZMOI.txt} DroneSimul/Simulateur/{libdrone_cabi.so,drone-pilot} \
     DroneSimul/extensions/etherfpv.base/extension.toml LICENCES/UNREAL/a.txt \
     LICENCES/{LICENSE,NOTICE,TIERS.txt,OFL-B612.txt,RUST.txt,RUST-STD.html,LIBUNWIND.txt,GLIBC-COPYING.LESSERv2,GLIBC-LICENSES}; do echo "texte ordinaire" >"$f"; done
     echo "$H/fabricant/projet/a.c" >DroneSimul/tiers.so
