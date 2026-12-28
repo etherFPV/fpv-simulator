@@ -24,9 +24,13 @@ Ce plan range et contrôle un modèle. Son emploi dans une carte vient après : 
 ## Demande à simu-dev : l'écart de 5 cm
 ```rust
 /// Triangles en mètres, ENU. Les deux sens : tout point du visuel est à 5 cm au plus du proxy, et l'inverse.
-pub fn module_gap(visual: &[[DVec3; 3]], proxy: &[[DVec3; 3]]) -> Gap;
+pub fn module_gap(visual: &[[DVec3; 3]], proxy: &[[DVec3; 3]]) -> Result<Gap, GapRefused>;
 pub struct Gap { pub visual_to_proxy_m: f64, pub proxy_to_visual_m: f64, pub worst_at: DVec3 }
 ```
+`GapRefused { why, in_proxy, at }` dit la raison (vide, plus de 200 000 triangles, triangle plat, valeur non finie, trop compliqué), le fichier et le lieu.
+
+L'écart rendu n'est jamais sous le vrai tant qu'il est accepté : il le dépasse de 1 mm au plus, ou reste sous 1 cm. Un module un peu sous 5 cm peut être refusé, jamais l'inverse. Une très grande face, à quelques centimètres d'un maillage découpé finement, est refusée comme trop compliquée [Mesuré : façade de 20 × 10 m à 3 cm].
+
 Il faut échantillonner les faces, pas seulement les sommets : un grand triangle peut cacher un trou en son milieu.
 
 Trois exemples, sur un mur de 4 × 3 × 0,2 m percé d'une fenêtre de 1,5 m :
@@ -35,10 +39,10 @@ Trois exemples, sur un mur de 4 × 3 × 0,2 m percé d'une fenêtre de 1,5 m :
 3. **Piégé** : proxy plein, sans la fenêtre. Tous les points du visuel touchent le proxy : seul le sens proxy vers visuel le voit. Et son contraire : une barre visible dans la fenêtre, absente du proxy.
 
 ## Tâches
-- [ ] Essais d'abord : chaque refus ci-dessus, témoin asymétrique pour le repère, second ajout identique, arrêt au milieu de l'écriture.
-- [ ] Lecture `.glb`, refus, rangement, `module list`.
-- [ ] Appel de `module_gap` quand il est dans `main`. D'ici là, la commande refuse : aucun module n'entre sans contrôle.
-- [ ] Essai : le serveur MCP n'a aucun outil de module.
+- [x] Essais d'abord : chaque refus ci-dessus, témoin asymétrique pour le repère, second ajout identique, arrêt au milieu de l'écriture.
+- [x] Lecture `.glb`, refus, rangement, `module list`.
+- [x] Appel de `module_gap` : à 2 cm un proxy entre, à 8 cm il est refusé, avec l'endroit du plus grand écart.
+- [x] Essai : le serveur MCP n'a aucun outil de module.
 - [ ] `docs/generateur-de-cartes.md`, `scripts/verifier.sh complet`, demande en brouillon.
 
 ## Points ouverts

@@ -1,11 +1,11 @@
 //! Avance le drone d'un sous-pas dans un décor complet : contacts, impulsions, puis trajet
 //! limité au premier obstacle, et de même pour le temps restant.
 use crate::contact::{self, Impact, Listener, Motion, Touches};
-use crate::nearby::Nearby;
+use crate::nearby::{Nearby, Pieces};
 use crate::part;
 use crate::state::{State, inertia};
 use crate::sweep::{Travel, free_fraction};
-use crate::touch::{SKIN, Stance, contacts};
+use crate::touch::{Known, SKIN, Stance, contacts};
 use crate::world::Fixed;
 use drone_params::DroneParams;
 use glam::{DQuat, DVec3};
@@ -35,7 +35,8 @@ pub(crate) fn advance(
     let area = part::parts(p)
         .map(|part| stance.bounds(&part, part.margin + room))
         .reduce(|a, b| a.merged(&b))?;
-    let world = &Nearby::new(world, area);
+    let mut pieces = Pieces::new();
+    let world = &Nearby::new(world, area, &mut pieces);
     if world.is_empty() {
         return None;
     }
@@ -44,8 +45,9 @@ pub(crate) fn advance(
     let mut impulse = 0.0;
     let mut motion = free;
     let mut left = dt;
+    let mut known = Known::default();
     for _ in 0..MAX_STOPS {
-        let found = leave_walls(s, p, world);
+        let found = leave_walls(s, p, world, &mut known);
         let stance = Stance::new(s.position, s.attitude);
         let mut push = DVec3::ZERO;
         if !found.as_slice().is_empty() {
@@ -81,7 +83,7 @@ pub(crate) fn advance(
         if travel.shift == DVec3::ZERO && travel.turn == DVec3::ZERO {
             break;
         }
-        let t = free_fraction(&stance, p, world, &travel);
+        let t = free_fraction(&stance, p, world, &travel, &known);
         s.position += travel.shift * t;
         s.attitude = (DQuat::from_scaled_axis(travel.turn * t) * s.attitude).normalize();
         left *= 1.0 - t;
@@ -104,12 +106,18 @@ fn middle_spin(s: &State, p: &DroneParams, spin: DVec3, dt: f64) -> DVec3 {
 }
 
 /// Contacts, après avoir sorti le drone du décor s'il y est né.
-fn leave_walls(s: &mut State, p: &DroneParams, world: &Nearby) -> contact::Contacts {
+fn leave_walls(
+    s: &mut State,
+    p: &DroneParams,
+    world: &Nearby,
+    known: &mut Known,
+) -> contact::Contacts {
     for _ in 0..MAX_EXITS {
-        match contacts(&Stance::new(s.position, s.attitude), p, world) {
+        match contacts(&Stance::new(s.position, s.attitude), p, world, known) {
             Ok(found) => return found,
             Err(stuck) => s.position += stuck.way_out,
         }
     }
+    *known = Known::default(); // la pose a changé depuis
     contact::Contacts::new()
 }

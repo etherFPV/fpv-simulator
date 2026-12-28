@@ -2,6 +2,7 @@
 # En-tête C à jour, puis essai de la bibliothèque depuis un programme C.
 # Usage : scripts/essai-c.sh [vol]   (vol : avec le vrai Betaflight, environ 25 s)
 #         scripts/essai-c.sh entete  (réécrit l'en-tête)
+# DRONE_LIB, DRONE_ELF et DRONE_LANCEUR : essayer d'autres fichiers, comme ceux de scripts/composants.sh.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 CRATE=rust/crates/drone-cabi
@@ -11,6 +12,8 @@ export DRONE_BASE="$PWD/extensions/etherfpv.base"
 DRONES=extensions/etherfpv.base/data/drones
 ENTETE="$CRATE/include/drone_sim.h"
 SORTIE="$PWD/travail/essai-c"
+LIB="${DRONE_LIB:-$CIBLE/debug/libdrone_cabi.so}"
+ELF="${DRONE_ELF:-$PWD/external/betaflight/obj/main/betaflight_SITL.elf}"
 mkdir -p "$SORTIE"
 generer() { cbindgen --quiet --config "$CRATE/cbindgen.toml" --output "$1" "$CRATE"; }
 if [ "$MODE" = entete ]; then
@@ -30,8 +33,8 @@ export DRONE_PAQUET
 gcc -std=c11 -Wall -Wextra -Werror -O1 "-I$CRATE/include" "$CRATE/tests/essai.c" -o "$SORTIE/essai" -ldl
 if [ "$MODE" = vol ]; then
   rm -rf "$SORTIE/sitl"
-  scripts/isoler.sh "$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml \
-    "$PWD/external/betaflight/obj/main/betaflight_SITL.elf" "$PWD/$DRONES/5inch-6s/betaflight.txt" "$SORTIE/sitl"
+  scripts/isoler.sh ${DRONE_LANCEUR:-} "$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml \
+    "$ELF" "$PWD/$DRONES/5inch-6s/betaflight.txt" "$SORTIE/sitl"
   exit
 fi
-"$SORTIE/essai" "$CIBLE/debug/libdrone_cabi.so" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml
+"$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml

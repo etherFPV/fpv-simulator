@@ -1,0 +1,116 @@
+# Drone martien de 5 kg, quatre hélices fixes de 1,21 m. Conçu pour Mars seulement.
+# NON CALÉ : aucun drone de ce genre n'a volé. Seules la poussée et la puissance des hélices viennent
+# d'un essai publié. Fiche valable près de 0,017 kg/m³ seulement : le contrôle V4, qui prédit la poussée
+# à densité triplée, a échoué, −9,7 à −13,4 % pour 10 % permis.
+# Rayon du banc incertain : ses courbes donnent 0,72 m, retenu ; sa solidité publiée, 0,148, est celle
+# d'Ingenuity à 0,605 m. [S] : supposé. Raisons : docs/superpowers/plans/2026-12-28-mondes-mars.md.
+format = "drone-physics"
+schema = 1
+frame = "FLU"
+origin = "cg"
+rho_ref_kg_m3 = 0.017       # air de Mars : kf et kq y sont donnés
+
+[identity]
+drone_id = "etherfpv.base/mars-5kg"
+drone_rev = 1
+generator = "manuel"
+sheet_blake3 = ""
+params_blake3 = "ac55c0e520b07ea021eaf1decdfb024a547aeade6b612d5d3380dd323e56c43a"
+
+[body]
+mass_kg = 5.0               # choisie pour rester dans le domaine de l'essai des hélices
+# [S] Quatre moteurs de 350 g et hélices de 172 g à 0,93 m du centre, bras de 600 g, le reste au centre.
+inertia_kg_m2 = [[1.03, 0.0, 0.0], [0.0, 1.03, 0.0], [0.0, 0.0, 2.03]]
+frame_origin_m = [0.0, 0.0, 0.0]
+imu_pos_m = [0.0, 0.0, 0.0]
+cop_m = [0.0, 0.0, 0.0]
+cda_m2 = [0.10, 0.10, 0.30]   # [S]
+c2_n_m_s2 = 1.2e-3            # [S]
+
+[battery]                   # [S] 12 éléments, 240 Wh, gardée au chaud
+cells = 12
+chemistry = "lipo"
+capacity_c = 19440.0
+usable_fraction = 0.80
+soc = [0.0, 0.05, 0.10, 0.20, 0.50, 0.80, 1.0]
+ocv_cell_v = [3.00, 3.45, 3.55, 3.62, 3.78, 4.01, 4.20]
+r0_ohm = 0.016
+r1_ohm = 0.008
+tau1_s = 2.5
+electronics_w = 15.0
+esc_delay_s = 0.00025
+
+[motor.a]                   # [S] : aucun moteur réel choisi
+kv_rad_s_v = 6.2            # 59 tr/min/V : 1,85 fois le poids à plein gaz, sous Mach 0,80
+r_eff_ohm = 0.25
+i0_a = 0.4
+i_drive_max_a = 25.0
+i_brake_max_a = 15.0
+
+[prop.a]
+# Quatre pales d'Ingenuity, rayon 0,605 m, pas de 10,5° à 75 % du rayon. C_T = 0,01353 et C_P = 0,00285 :
+# Perez Perez et al. 2026, figure 25, entre 0,009 et 0,015 kg/m³, au Reynolds de ce drone en stationnaire.
+diameter_m = 1.21
+kf_n_s2 = 9.68e-5
+kq_n_m_s2 = 1.234e-5
+lambda_n_s2_m = 5.3e-4      # [S] trois effets du 5 pouces de référence, à la taille et à la densité près
+kh_n_s2_m2 = 9.9e-3
+km_n_s2 = 5.3e-4
+v_perp_max_m_s = 25.0
+j = [-0.3, 0.0, 0.25, 0.5, 1.0]   # [S] : l'essai est sur place
+ct = [1.25, 1.0, 0.55, 0.0, -1.2]
+cq = [1.05, 1.0, 0.8, 0.3, -0.6]
+
+# j_rotor_kg_m2 : quatre pales de 43 g (NASA/TM-2020-220485), rayon de giration de 0,254 m calculé de leur
+# corde et de leur épaisseur (NASA/TM-20240001510), et cloche [S].
+[[rotor]]
+name = "rear_right"
+pos_m = [-0.66, -0.66, 0.0]
+spin = -1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 1.12e-2
+[[rotor]]
+name = "front_right"
+pos_m = [0.66, -0.66, 0.0]
+spin = 1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 1.12e-2
+[[rotor]]
+name = "rear_left"
+pos_m = [-0.66, 0.66, 0.0]
+spin = 1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 1.12e-2
+[[rotor]]
+name = "front_left"
+pos_m = [0.66, 0.66, 0.0]
+spin = -1
+motor = "a"
+prop = "a"
+j_rotor_kg_m2 = 1.12e-2
+
+[[box]]                     # [S]
+pos_m = [0.0, 0.0, -0.08]
+half_m = [0.15, 0.10, 0.08]
+
+[camera]
+pos_m = [0.16, 0.0, -0.05]
+tilt_rad = 0.17
+fov_h_rad = 2.09
+
+[bf_required]
+mixer = "QUADX"
+yaw_motors_reversed = false
+
+[provenance]
+"body.mass_kg" = { src = "suppose", sigma = 0.0 }
+"body.inertia_kg_m2" = { src = "suppose", sigma = 0.30 }
+"body.cda_m2" = { src = "suppose", sigma = 0.50 }
+"motor.a.r_eff_ohm" = { src = "suppose", sigma = 0.50 }
+"prop.a.kf_n_s2" = { src = "calcule", sigma = 0.05 }
+"prop.a.kq_n_m_s2" = { src = "calcule", sigma = 0.10 }
+"prop.a.lambda_n_s2_m" = { src = "suppose", sigma = 0.50 }
+"rotor.j_rotor_kg_m2" = { src = "calcule", sigma = 0.20 }

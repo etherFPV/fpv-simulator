@@ -338,6 +338,27 @@ fn odd_scenes_are_refused_or_harmless() {
     assert!(s.position.z < 0.0);
 }
 
+/// Repoussé d'un bloc dans l'autre, le drone bouge plusieurs fois dans le même pas. Le noyau
+/// vérifie alors lui-même (`debug_assert`) qu'il ne reprend aucune distance d'une pose passée.
+#[test]
+fn a_drone_born_in_a_heap_of_blocks_forgets_old_distances() {
+    let p = params();
+    let mut dice = Dice(11);
+    for k in 0..40 {
+        let mut heap = scene();
+        for id in 0..12 {
+            let turn = DQuat::from_scaled_axis(dice.vector() * 3.0);
+            let half = DVec3::splat(0.04);
+            place(&mut heap, block(half), id, dice.vector() * 0.15, turn);
+        }
+        let world = load(&heap);
+        let turn = DQuat::from_scaled_axis(dice.vector());
+        let mut s = State::new(&p, dice.vector() * 0.05, turn);
+        run(&mut s, &p, &vacuum(), &world, 0.01);
+        assert!(s.is_finite(), "cas {k}");
+    }
+}
+
 /// Vol au hasard dans une pièce fermée faite de simples nappes, avec câbles et poteau.
 #[test]
 fn a_wild_flight_never_leaves_a_closed_room() {

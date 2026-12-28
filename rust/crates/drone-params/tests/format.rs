@@ -47,6 +47,12 @@ fn bad_values_name_the_field() {
         ("[0.0, 2.1e-3, 0.0]", "[1e-4, 2.1e-3, 0.0]", "inertia_kg_m2"),
         ("[0.0, 0.0, 3.1e-3]", "[0.0, 0.0, 9e-3]", "inertia_kg_m2"),
         ("[1.6e-3, 0.0, 0.0]", "[-1.6e-3, 0.0, 0.0]", "inertia_kg_m2"),
+        // Mille fois trop, mais triangulaire : seule la masse la refuse.
+        (
+            "[[1.6e-3, 0.0, 0.0], [0.0, 2.1e-3, 0.0], [0.0, 0.0, 3.1e-3]]",
+            "[[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 5.0]]",
+            "inertia_kg_m2",
+        ),
         ("soc = [0.0, 0.05", "soc = [0.0, 0.0", "battery.soc"),
         (
             "ocv_cell_v = [3.00, 3.45",

@@ -35,7 +35,7 @@ _Static_assert(sizeof(DsCapsule) == 72, "DsCapsule");
 _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
-_Static_assert(sizeof(DsRadioState) == 460, "DsRadioState");
+_Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
 _Static_assert(sizeof(DsContent) == 56, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 
@@ -139,6 +139,7 @@ static void contrat(const char *toml, size_t n) {
   VERIFIER(strstr(refus, "/absent.txt"));
   DsRadioState radio;
   VERIFIER(api->get_radio_state(s, &radio) == DS_OK);
+  VERIFIER(radio.resume_block == DS_RESUME_NONE && !radio.resume_disarms);
   VERIFIER(api->destroy(s) == DS_OK);
   s = NULL;
   VERIFIER(api->destroy(NULL) == DS_OK);

@@ -9,7 +9,7 @@ const SEAM: f64 = 3e-4;
 /// Pente en dessous de laquelle deux faces voisines passent pour planes.
 const FLAT: f64 = 1e-3;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Piece {
     corners: [DVec3; 3],
     /// Trois pour un triangle, deux pour un câble.
@@ -86,8 +86,10 @@ impl Piece {
 
     /// Même morceau dans un autre repère : `rotation · (x − origin)`.
     pub fn seen_from(&self, origin: DVec3, rotation: DMat3) -> Self {
+        let [a, b, c] = self.corners;
+        let seen = |x: DVec3| rotation * (x - origin);
         Self {
-            corners: self.corners.map(|c| rotation * (c - origin)),
+            corners: [seen(a), seen(b), seen(c)],
             face: rotation * self.face,
             ..*self
         }

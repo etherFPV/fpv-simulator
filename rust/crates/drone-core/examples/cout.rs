@@ -2,6 +2,7 @@
 //! ville synthétique d'un million de triangles et 10 000 instances. Mesure aussi son chargement.
 //!
 //! `cout budget` : les cas courants seulement, et un échec si l'un dépasse le budget.
+//! `cout carte FICHIER.dscol` : chocs contre les objets d'une vraie carte, mêmes budgets.
 use drone_core::*;
 use drone_params::DroneParams;
 use dscol::{Capsule, Instance, Material, Mesh, Scene};
@@ -137,12 +138,13 @@ const TOUCHING_BUDGET: f64 = 150.0;
 
 /// Rend le p99 sans contact, puis avec ; NaN s'il y a trop peu de pas.
 ///
-/// `restart` relance le drone tous les 200 pas : il passe ainsi son temps près du décor.
+/// `restart` relance le drone tous les `every` pas : il passe ainsi son temps près du décor.
 fn measure(
     name: &str,
     world: &World,
     cmd: f64,
     start: &State,
+    every: u32,
     restart: impl Fn(u32, &mut State),
 ) -> [f64; 2] {
     let p = params();
@@ -150,8 +152,8 @@ fn measure(
     let mut sensors = Sensors::new(1, SensorNoise::default());
     let (mut free, mut touching) = (Vec::new(), Vec::new());
     for k in 0..20_000u32 {
-        if k % 200 == 0 {
-            restart(k / 200, &mut s);
+        if k.is_multiple_of(every) {
+            restart(k / every, &mut s);
         }
         let gust = dvec3((f64::from(k) * 0.01).sin(), 0.3, 0.0);
         let input = Inputs {
@@ -191,7 +193,49 @@ fn params() -> DroneParams {
     DroneParams::from_toml(text).expect("drone d'exemple")
 }
 
+/// Lance le drone à 15 m/s vers chaque objet posé, à 1,5 m de haut, sous un angle qui change.
+fn map(path: &str) -> ExitCode {
+    let bytes = std::fs::read(path).expect("fichier lisible");
+    let scene = Scene::from_bytes(&bytes).expect("décor correct");
+    let world = World::from_scene(&scene).expect("décor correct");
+    let p = params();
+    let start = State::new(&p, DVec3::Z * 1.5, DQuat::IDENTITY);
+    let count = scene.instances.len();
+    // Pas premier avec le nombre d'objets : les 500 lancers se répartissent dans la carte.
+    let stride = (1..)
+        .map(|k| count * 38 / 100 + k)
+        .find(|k| gcd(*k, count) == 1);
+    let stride = stride.expect("il en existe toujours un");
+    let [free, touching] = measure(path, &world, 0.3, &start, 40, |k, s| {
+        let target = scene.instances[k as usize * stride % count].position;
+        let a = 2.4 * f64::from(k);
+        let way = dvec3(a.cos(), a.sin(), 0.0);
+        *s = start;
+        s.position = DVec3::from_array(target) + DVec3::Z * 1.5 - way;
+        s.velocity = way * 15.0;
+    });
+    let ok = free < FREE_BUDGET && touching < TOUCHING_BUDGET;
+    println!(
+        "{count} objets : {}",
+        if ok {
+            "✔ Budget tenu"
+        } else {
+            "✘ Budget dépassé, ou trop peu de chocs"
+        }
+    );
+    ExitCode::from(u8::from(!ok))
+}
+
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
 fn main() -> ExitCode {
+    if let [_, mode, path] = &std::env::args().collect::<Vec<_>>()[..]
+        && mode == "carte"
+    {
+        return map(path);
+    }
     let p = params();
     let at = |x: f64, y: f64, z: f64| State::new(&p, dvec3(x, y, z), DQuat::from_rotation_x(0.2));
     let [flight, _] = measure(
@@ -199,6 +243,7 @@ fn main() -> ExitCode {
         &World::flat(0.0),
         0.3,
         &at(0.0, 0.0, 1000.0),
+        200,
         |_, _| {},
     );
     measure(
@@ -206,6 +251,7 @@ fn main() -> ExitCode {
         &World::flat(0.0),
         0.15,
         &at(0.0, 0.0, 0.1),
+        200,
         |_, _| {},
     );
 
@@ -227,14 +273,23 @@ fn main() -> ExitCode {
         &world,
         0.3,
         &at(1.0, 2.0, 100.0),
+        200,
         |_, _| {},
     );
-    let [_, landed] = measure("ville, posé", &world, 0.0, &at(2.0, 4.0, 0.6), |_, _| {});
+    let [_, landed] = measure(
+        "ville, posé",
+        &world,
+        0.0,
+        &at(2.0, 4.0, 0.6),
+        200,
+        |_, _| {},
+    );
     let [_, crash] = measure(
         "ville, chocs à 20 m/s",
         &world,
         0.3,
         &at(0.0, 0.0, 0.0),
+        200,
         |k, s| {
             // Vers la façade la plus proche, sous un angle qui change.
             let a = f64::from(k);
@@ -260,7 +315,14 @@ fn main() -> ExitCode {
         s.velocity = dvec3(0.5, 3.0, 0.0);
     };
     let start = at(0.0, 0.0, 0.0);
-    let [_, rubbing] = measure("ville, le long d'une façade", &world, 0.35, &start, rub);
+    let [_, rubbing] = measure(
+        "ville, le long d'une façade",
+        &world,
+        0.35,
+        &start,
+        200,
+        rub,
+    );
     if std::env::args().nth(1).as_deref() == Some("budget") {
         // Écrit pour qu'un NaN échoue.
         let ok = [flight, above].iter().all(|t| *t < FREE_BUDGET)
@@ -289,7 +351,7 @@ fn main() -> ExitCode {
         *s = at(-1.0, 0.1, 0.05);
         s.velocity = dvec3(5.0, 0.0, 0.0);
     };
-    measure("triangles de 1 cm", &world, 0.0, &start, slide);
+    measure("triangles de 1 cm", &world, 0.0, &start, 200, slide);
 
     // Grands triangles superposés : `dscol` en limite le nombre par case de 25 cm.
     for count in [16, 32, 64, 128, 256] {
@@ -299,6 +361,7 @@ fn main() -> ExitCode {
             &world,
             0.3,
             &start,
+            200,
             |k, s| {
                 let a = f64::from(k);
                 *s = at(-0.5, 0.5 * a.sin(), 2.0 + 0.5 * a.cos());

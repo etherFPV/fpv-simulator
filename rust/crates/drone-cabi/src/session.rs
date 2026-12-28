@@ -8,7 +8,7 @@ use drone_core::{Environment, World, contact_points};
 use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
 use drone_power::BatteryAlert;
-use drone_radio::{ArmBlock, Owner, OwnerRefusal};
+use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
 use drone_runtime::{
     DamageRefused, EnvironmentRefused, Event, EventKind, GameSetup, Kind, Level, Mode, Part, Phase,
     Place, Pose, Session, SessionConfig, SimConfig, Start,
@@ -654,6 +654,14 @@ impl DsSession {
             held_throttle_us: status.held_throttle_us.into(),
             name: text(radio.as_ref().map_or("", |r| &r.name)),
             raw_axes: std::array::from_fn(|i| status.raw.axis(i as u16)),
+            resume_block: match status.resume_block {
+                None => DS_RESUME_NONE,
+                Some(ResumeBlock::NoDevice) => DS_RESUME_NO_DEVICE,
+                Some(ResumeBlock::Throttle) => DS_RESUME_THROTTLE,
+                Some(ResumeBlock::ArmSwitch) => DS_RESUME_ARM_SWITCH,
+                Some(ResumeBlock::Sticks) => DS_RESUME_STICKS,
+            },
+            resume_disarms: status.resume_disarms.into(),
         }
     }
 }

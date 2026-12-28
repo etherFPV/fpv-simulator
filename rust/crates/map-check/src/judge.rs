@@ -1,12 +1,13 @@
 //! Contrôle de jouabilité : départ, tracé, marges, virages, visibilité.
 use crate::drone::Drone;
-use crate::line::{Line, NoLine, Point, axes, fastest, line};
+use crate::line::{Line, NoLine, Point, fastest, line};
 use crate::rules::{
     CABLE_M, DURATION_SHARE, FLAT_M, Limits, RULES, SEEN_BEFORE_EXPERT_S, SEEN_BEFORE_S, VIEW_COS,
 };
 use crate::space::{Hit, Kind, Space};
-use drone_course::{Gate, GateKind};
+use drone_course::{Crossing, Gate, GateKind};
 use glam::DVec3;
+use map_core::curve::axes;
 use map_core::{Build, Document, Profile};
 use map_format::{Check, CheckedDrone, Level, Problem, Report};
 use std::collections::BTreeMap;
@@ -108,18 +109,19 @@ fn climb(start: DVec3, top: f64, step: f64) -> Vec<Point> {
     (0..=steps).map(point).collect()
 }
 
+/// Franchissement de ce portique entre deux points voisins du tracé.
+fn through(gate: &Gate, a: &Point, b: &Point) -> Option<Crossing> {
+    let reach = gate.width_m + gate.height_m;
+    let far = a.position_m.distance_squared(gate.center_m.into()) > reach * reach;
+    let [a, b] = [a, b].map(|p| p.position_m.to_array());
+    (!far).then(|| gate.crossed(a, b))?
+}
+
 /// Le tracé, ou l'arrivée depuis le départ, passe-t-il dans ce portique ?
 fn crosses(line: &Line, gate: &Gate) -> bool {
-    let center = DVec3::from_array(gate.center_m);
-    let reach = gate.width_m + gate.height_m;
-    let near = |p: &Point| p.position_m.distance_squared(center) <= reach * reach;
-    let through = |a: &Point, b: &Point| {
-        let ends = [a, b].map(|p| p.position_m.to_array());
-        gate.crossed(ends[0], ends[1]).is_some()
-    };
     let paths = [&line.points, &line.approach];
     let mut pairs = paths.into_iter().flat_map(|p| p.windows(2));
-    pairs.any(|w| near(&w[0]) && through(&w[0], &w[1]))
+    pairs.any(|w| through(gate, &w[0], &w[1]).is_some())
 }
 
 /// Milieu d'une ouverture, et de là jusqu'à son bord gauche et à son bord haut.
@@ -473,8 +475,59 @@ impl Judge<'_> {
         {
             self.seen_from_start(line.points[p.point].position_m, gate);
         }
+        self.unplanned(line);
         self.duration(line);
         self.outside(line);
+    }
+
+    /// Portiques traversés hors des passages prévus, dans un sens ou dans l'autre. Le vol d'essai
+    /// (`drone-headless parcours`) compte les mêmes comme des fautes ; un drapeau ou une haie se
+    /// croise de loin sans que cela compte.
+    fn unplanned(&mut self, line: &Line) {
+        // L'arrivée, un tour, puis de quoi finir le premier passage. Le point commun à deux
+        // morceaux n'est gardé qu'une fois : son arrondi ferait un aller-retour dans le plan.
+        let approach = &line.approach[..line.approach.len() - 1];
+        let lap = &line.points[..line.points.len() - 1];
+        let path: Vec<_> = approach
+            .iter()
+            .chain(lap)
+            .chain(&line.points[..2])
+            .collect();
+        let first = (approach.len() + lap.len(), line.passes[0].element.as_str());
+        let passes = line.passes.iter();
+        let planned = passes.map(|p| (approach.len() + p.point, p.element.as_str()));
+        let planned: Vec<_> = planned.chain([first]).collect();
+        let build = self.build;
+        let gates = build.course.gates.iter();
+        for gate in gates.filter(|g| g.kind == GateKind::Gate) {
+            let crossed = path.windows(2).enumerate();
+            let crossed = crossed.filter_map(|(i, w)| Some((i, through(gate, w[0], w[1])?)));
+            // Un passage prévu est un point du tracé : il se franchit juste avant ou juste après.
+            let is_planned = |i: usize| {
+                let mut all = planned.iter();
+                all.any(|(k, id)| *id == gate.id && (*k == i || *k == i + 1))
+            };
+            let faults: Vec<_> = crossed.filter(|(i, _)| !is_planned(*i)).collect();
+            let Some((i, c)) = faults.first() else {
+                continue;
+            };
+            let after = planned.partition_point(|(k, _)| k <= i);
+            let before = after.checked_sub(1).map_or("départ", |k| planned[k].1);
+            let next = planned.get(after).map_or(first.1, |p| p.1);
+            let way = if c.forward { "forward" } else { "backward" };
+            let message = format!(
+                "portique traversé en sens {way} entre {before} et {next}, sans passage prévu : ajouter ce passage, ou l'éviter par un point de contournement"
+            );
+            self.add(
+                Check::Unplanned,
+                Level::Error,
+                course_key(&gate.id),
+                path[*i].position_m.lerp(path[i + 1].position_m, c.t),
+                [faults.len() as f64, 0.0],
+                "passage",
+                message,
+            );
+        }
     }
 
     fn outside(&mut self, line: &Line) {
@@ -872,7 +925,7 @@ impl Judge<'_> {
                 calibrated: false,
             },
             free_flight: self.build.course.is_free_flight(),
-            conditions: "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée : le pilote automatique des essais vole à 70 % de cette vitesse".into(),
+            conditions: "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée pour cette carte".into(),
             map_hash: map_hash(self.build),
             lap_m: round(end.map_or(0.0, |p| p.along_m)),
             lap_s: round(end.map_or(0.0, |p| p.time_s)),

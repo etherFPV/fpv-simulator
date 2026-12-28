@@ -102,11 +102,18 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         Some((index, p.direction == PassDirection::Forward))
     });
     let lap: Vec<_> = lap.collect();
-    let expected: Vec<_> = (0..o.laps)
+    let mut expected: Vec<_> = (0..o.laps)
         .flat_map(|_| lap.iter())
         .chain(&lap[..1])
         .copied()
         .collect();
+    let whole = o.until.is_none();
+    if let Some(id) = &o.until {
+        let last = expected
+            .iter()
+            .position(|(i, _)| course.gates[*i].id == *id);
+        expected.truncate(1 + last.ok_or(format!("{id} : pas un passage de ce parcours"))?);
+    }
 
     let timed = o.mode.is_some();
     let kept = o.profile.is_some();
@@ -246,7 +253,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
             },
         );
     }
-    if done == expected.len() {
+    if whole && done == expected.len() {
         let lap = (times[done - 1] - times[0]) / laps as f64;
         println!(
             "  Tour de {:.0} m en {lap:.1} s, à {:.0} % de la vitesse estimée ({:.1} s estimées à 100 %) ; \
@@ -258,8 +265,10 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     }
     println!(
         "{} : {}",
-        if f.failures == 0 {
+        if f.failures == 0 && whole {
             "✔ Parcours volé en entier"
+        } else if f.failures == 0 {
+            "✔ Début du parcours volé"
         } else {
             "✘ Parcours non terminé"
         },

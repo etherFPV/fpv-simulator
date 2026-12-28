@@ -16,7 +16,7 @@ pub use record::{
 };
 
 use blake3::Hash;
-use doc_store::{Store, StoreError};
+use doc_store::{JOURNAL, Store, StoreError};
 use record::{Damage, Sheet};
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -59,6 +59,16 @@ impl Loaded {
         };
         self.damaged.iter().map(note).collect()
     }
+
+    /// Lue, et rien d'inconnu à côté de ses révisions : une révision renommée se voit.
+    fn is_whole(&self, dir: &Path) -> bool {
+        let part =
+            |e: &std::io::Result<fs::DirEntry>| e.as_ref().is_ok_and(|e| e.file_name() == ".part");
+        let count = fs::read_dir(dir.join("rev")).map(|d| d.filter(|e| !part(e)).count());
+        self.sheet.is_some()
+            && self.damaged.is_empty()
+            && count.is_ok_and(|n| n == self.head as usize)
+    }
 }
 
 impl Profile {
@@ -81,24 +91,34 @@ impl Profile {
         let alone = profile.lock().ok().filter(|f| f.try_lock().is_ok());
         let mut notices = vec![];
         notices.extend(profile.check_ghosts().err().map(Notice::NoGhost));
+        // Limite acceptée : une seule fiche retirée parmi d'autres ne se voit pas.
+        let mut whole = true;
         // Pas `Store::list` : elle tait les liens symboliques.
         let io = |e| ProfileError::Io(records.clone(), e);
         for entry in fs::read_dir(&records).map_err(io)? {
             let name = entry.map_err(io)?.file_name().into_string();
+            if name.as_ref().is_ok_and(|n| n == JOURNAL) {
+                continue;
+            }
             let Some(key) = name.ok().filter(|n| Hash::from_hex(n).is_ok()) else {
+                whole = false;
                 continue;
             };
             match load(&profile.store, &key) {
                 Ok(found) => {
+                    whole &= found.is_whole(&records.join(&key));
                     notices.extend(found.notices(&key));
                     profile.sheets.extend(found.sheet.map(|s| (key, s)));
                 }
-                Err(why) => notices.push(Notice::Unreadable { key, why }),
+                Err(why) => {
+                    whole = false;
+                    notices.push(Notice::Unreadable { key, why });
+                }
             }
         }
-        // Une fiche illisible peut citer n'importe quel fantôme.
-        if alone.is_some() && notices.is_empty() {
-            profile.clean();
+        if alone.is_some() && profile.check_ghosts().is_ok() {
+            // Une fiche illisible, déplacée ou absente peut citer n'importe quel fantôme.
+            profile.clean(whole && !profile.sheets.is_empty());
         }
         Ok((profile, notices))
     }
@@ -232,25 +252,26 @@ impl Profile {
     }
 
     /// Efface les restes d'un arrêt brutal : fichiers aux noms donnés par [`Self::write_ghost`],
-    /// que rien ne cite. Verrou pris, toutes les fiches lues. Un échec laisse un fichier de trop.
-    fn clean(&self) {
+    /// que rien ne cite. `ghosts` : toutes les fiches sont lues, sinon seuls les `.part` partent.
+    /// Verrou pris. Un échec laisse un fichier de trop.
+    fn clean(&self, ghosts: bool) {
         let Ok(entries) = fs::read_dir(&self.ghosts) else {
             return;
         };
         for e in entries.flatten() {
             let is_file = e.file_type().is_ok_and(|t| t.is_file());
             let name = e.file_name();
-            if is_file && name.to_str().is_some_and(|n| self.is_leftover(n)) {
+            if is_file && name.to_str().is_some_and(|n| self.is_leftover(n, ghosts)) {
                 let _ = fs::remove_file(e.path());
             }
         }
     }
 
-    fn is_leftover(&self, name: &str) -> bool {
+    fn is_leftover(&self, name: &str, ghosts: bool) -> bool {
         if let Some(ghost) = name.strip_suffix(".dsghost") {
             // La même écriture, en minuscules.
             let ours = Hash::from_hex(ghost).is_ok_and(|h| *h.to_hex() == *ghost);
-            return ours && !self.sheets.values().any(|s| s.uses(ghost));
+            return ghosts && ours && !self.sheets.values().any(|s| s.uses(ghost));
         }
         let part = name.strip_prefix('.').and_then(|n| n.strip_suffix(".part"));
         let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());

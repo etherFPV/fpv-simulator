@@ -76,11 +76,66 @@ Pour une ruine, deux options de plus :
 
 Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôle dit si un parcours est volable.
 
+## Ajouter un modèle 3D
+
+```bash
+drone-map module add mur.glb --proxy mur-collision.glb --licence CC0-1.0 --source https://exemple.org/mur
+drone-map module list
+```
+
+Réservé à l'humain : le serveur pour agents IA n'a pas cet outil. Le modèle et sa collision doivent se ressembler à 5 cm près, dans les deux sens. La mesure ne donne jamais moins que le vrai écart. Un refus dit où il est le plus grand.
+
+Pour qu'un modèle passe : sur les grandes faces planes, collision confondue avec le visuel. Une grande façade plate très découpée, à 3 cm de sa collision, est refusée car trop longue à mesurer.
+
+- Licences : CC0-1.0, CC-BY-4.0 (avec `--auteur`), MIT, Apache-2.0. Les adresses d'Epic, Fab et Quixel sont refusées. Le programme ne reconnaît pas un fichier copié ailleurs : vérifier la source reste à votre charge.
+- Fichier `.glb` seul, en triangles, sans compression, animation ni squelette, 64 Mio et 200 000 triangles au plus. Unité : le mètre.
+- Un modèle rangé ne change plus. Aucune carte ne sait encore s'en servir.
+
+## Une maison pour petits drones
+
+```json
+{ "id": "maison", "gen": "building.interior",
+  "params": { "size_m": [11, 8], "corridor_m": 1.0, "windows": "glass",
+    "rooms": [["living", "kitchen", "bedroom", "bedroom", "bath"]] } }
+```
+
+- `corridor_m` : 0,9 à 1,2 m. Le couloir suit le plus long côté ; la première moitié des 3 à 8 pièces est au sud (ou à l'ouest), le reste en face. Chaque pièce a sa porte sur le couloir, et une porte de plus relie les deux premières. Sans `corridor_m` : une ou deux pièces.
+- `rooms` : `living`, `kitchen`, `bedroom`, `bath`. Une pièce fait 2 m de côté au moins. Un meuble qui ne tient pas est retiré.
+- `windows` : `glass` met une fenêtre par pièce. La vitre arrête le drone ; le jeu la montre encore opaque.
+- Les portes sont dans `<couche>/e0/p<pièce>/cloison` et `<couche>/e0/cloison0` : `drone-map objects` donne le milieu de chaque seuil, pour y poser un portique.
+- `bar_m`, sur un portique : barres de 0,02 à 0,2 m d'épaisseur, 0,1 sinon.
+
+## Le tracé pour les adversaires
+
+```
+drone-map trace ma-carte …/published/1.0.0.dsmap --drone 5inch-6s
+```
+
+Écrit `1.0.0.trace.json` à côté du paquet, qui ne change pas : points, vitesses et passages d'un tour, pour les drones pilotés par l'ordinateur. Il ne vaut que pour cette carte et ce drone ; la lecture refuse tout autre. Le document doit redonner exactement la carte du paquet, et le parcours être accepté par le contrôle. Un vol libre n'a pas de tracé.
+
+Pour une carte livrée dans une extension : `create` avec son document (`maps/tests/anneau-10.json`, `maps/base/bando.json`), puis `trace` avec son paquet. Le fichier est une nouvelle pièce de l'extension : elle est à sceller de nouveau.
+
+## Une forêt autour du parcours
+
+```json
+{ "id": "bois", "gen": "vegetation.forest",
+  "params": { "density_per_ha": 400, "corridor_m": 2.2, "fallen_trunks": 2 } }
+```
+
+Poser d'abord les portiques et les points de contournement : les arbres se sèment autour de la ligne de vol, jamais dessus. Déplacer un portique ne ressème que les arbres proches de l'ancien et du nouveau tracé. Des troncs nus seulement, sans feuillage pour l'instant.
+
+- `corridor_m` : largeur libre de tronc à tronc, 1,16 à 10 m, 2,2 sinon. Pour un 5 pouces, le contrôle en demande 1,96 en profil standard et 1,16 en expert.
+- `density_per_ha` : 0 à 1 000 arbres par hectare, 400 sinon ; deux fois plus serrés à moins de 3 m du couloir.
+- `trunk_radius_m` : rayon à la base des plus gros troncs, 0,1 à 0,8 m. `clear_trunk_m` : leur hauteur, 2 à 12 m.
+- `fallen_trunks` : troncs couchés en travers du couloir, 0 à 20, 2 sinon. Le tracé doit les survoler à 1 m au moins ; s'il est trop bas, la carte est refusée et le message dit à quelle hauteur le relever.
+- Clés : `<couche>/<case>/<candidat>` pour un arbre semé, `<couche>/virage/<passage>` pour celui qui se dresse devant un virage, `<couche>/couche/<passage>` pour un tronc couché. Une retouche peut en retirer un.
+
 ## Ce que vaut un rapport de contrôle
 
 - **Pour un drone** : le verdict ne vaut que pour le drone nommé dans le rapport. Le jeu affiche « non contrôlée » tant qu'il ne compare pas ce drone à celui du joueur.
 - **Pour une carte** : le rapport porte l'empreinte de la carte ; celui d'une autre carte est refusé à la lecture. Cela évite une erreur, pas une fraude : sans signature, un faux rapport complet reste possible.
-- **Durée du tour** : c'est une estimation, non prouvée. Le vol d'essai automatique suit le tracé à 70 % de la vitesse estimée.
+- **Durée du tour** : c'est une estimation, non prouvée pour chaque carte. Le vol d'essai automatique sait suivre un tracé à 100 % de cette vitesse.
+- **Limite connue** : le contrôle suppose que le drone se retourne aussitôt, et ne compte pas la poussée des moteurs pendant qu'il tourne. Quand la poussée doit s'inverser puis revenir en moins d'une demi-seconde, le vol s'écarte plus que la marge et peut toucher : voir `maps/freestyle/essais-tour/README.md`.
 
 ## Sécurité
 

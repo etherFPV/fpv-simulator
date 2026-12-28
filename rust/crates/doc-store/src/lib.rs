@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Journal de toutes les écritures, à côté des documents.
-const JOURNAL: &str = "journal.jsonl";
+pub const JOURNAL: &str = "journal.jsonl";
 
 /// Écriture d'une révision, telle que notée dans le journal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

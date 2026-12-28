@@ -1,4 +1,5 @@
 //! Vols scriptés, mesures et étalonnage, sans affichage.
+mod complete;
 mod contents;
 mod course;
 mod game;
@@ -33,6 +34,8 @@ const HELP: &str = "\
 drone-headless <commande> [options], depuis la racine du dépôt
 
   vol                    vol scripté : stationnaire et rotations sur trois axes
+  complet                contrôle d'un drone composé, avec --partie et --rapport :
+                         « plein » : vol, plein gaz, comparaison au calcul ; « faible » : à 25 %
   pannes                 pause de 10 s, radio perdue
   reapparitions          4 réapparitions depuis des attitudes variées
   meteo                  stationnaire de 30 s dans la météo donnée par --meteo
@@ -55,10 +58,13 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --mode NOM             parcours : mode de extensions/etherfpv.base, chronomètre contrôlé (aucun)
   --profil DOSSIER       parcours avec --mode : y garde les records, comme volés à la manette ; doit
                          être nouveau, pour ne jamais toucher à ceux d'un joueur (aucun)
+  --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --meteo FICHIER        fichier de extensions/etherfpv.base/data/weather (aucune)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
+  --partie PARTIE        complet : plein ou faible, la batterie
+  --rapport FICHIER      complet : report.json produit avec physics.toml
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
 struct Options {
@@ -66,6 +72,7 @@ struct Options {
     laps: usize,
     mode: Option<String>,
     profile: Option<PathBuf>,
+    until: Option<String>,
     seconds: u64,
     series: usize,
     drone: PathBuf,
@@ -74,6 +81,8 @@ struct Options {
     elf: PathBuf,
     settings: PathBuf,
     workdir: PathBuf,
+    part: String,
+    report: PathBuf,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -82,6 +91,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         laps: 1,
         mode: None,
         profile: None,
+        until: None,
         seconds: 60,
         series: 0,
         journal: None,
@@ -90,6 +100,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
         settings: "extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt".into(),
         workdir: "travail/headless".into(),
+        part: String::new(),
+        report: PathBuf::new(),
     };
     while let Some(name) = args.next() {
         let value = args.next().ok_or(format!("{name} : valeur absente"))?;
@@ -106,11 +118,14 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             }
             "--mode" => o.mode = Some(value),
             "--profil" => o.profile = Some(value.into()),
+            "--jusqu-a" => o.until = Some(value),
             "--journal" => o.journal = Some(value.into()),
             "--meteo" => o.weather = Some(value.into()),
             "--drone" => o.drone = value.into(),
             "--betaflight" => o.elf = value.into(),
             "--reglages" => o.settings = value.into(),
+            "--partie" => o.part = value,
+            "--rapport" => o.report = value.into(),
             "--dossier" => o.workdir = value.into(),
             _ => return Err(format!("Option inconnue : {name}")),
         }
@@ -138,6 +153,10 @@ fn params(o: &Options) -> Result<DroneParams, String> {
 /// Au-dessus d'un sol plat, sans obstacle.
 fn start(o: Options) -> Result<Flight, String> {
     let params = params(&o)?;
+    start_flat(o, params)
+}
+
+fn start_flat(o: Options, params: DroneParams) -> Result<Flight, String> {
     let place = Place {
         world: World::flat(0.0),
         id: [0; 32],
@@ -247,7 +266,7 @@ fn run() -> Result<u8, String> {
                 _ if f.failures > 0 => {}
                 "vol" => {
                     f.session.clear_stats();
-                    f.rates();
+                    f.rates(0.05);
                     f.timing("Boucle");
                     f.no_long_gap();
                 }
@@ -275,6 +294,7 @@ fn run() -> Result<u8, String> {
             let map = args.next().ok_or("parcours : fichier de carte attendu")?;
             course::run(&map, options(args)?)
         }
+        "complet" => complete::run(options(args)?),
         "mesure" => {
             let o = options(args)?;
             let seconds = o.seconds;
