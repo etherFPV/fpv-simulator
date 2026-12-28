@@ -49,7 +49,7 @@ Le vol réel impose vitesse et attitude ; la rotation du modèle est libre et Be
 
 **Attente** : cabrage trop fort à grande vitesse, donc moteurs arrière trop chargés. À confirmer ou réfuter.
 
-**Résultat, 28/12/2026 : aucun verdict.** Essai fabriqué raté (4 à 15 % au lieu de 5 %) ; contrôle des gains réussi, sauf gauche/droite du montage 1.
+**Résultat, 28/12/2026 : non tranché.** Première mesure sans verdict, essai fabriqué raté (4 à 15 % au lieu de 5 %). Causes trouvées, méthode corrigée enregistrée, puis seconde et dernière mesure : l'essai passe au montage 1 (avant/arrière) et au montage 2, non tranchés tous les deux. Contrôle des gains réussi, sauf gauche/droite du montage 1.
 
 ## Tâche 3 : réponse en rotation, seulement si la porte est ouverte
 Fenêtres de 1 s, après 2 s de mise en route où Betaflight reçoit le gyro réel. Ensuite, rotation et attitude du modèle libres ; vitesse imposée. On compare la réponse voie → rotation, de 1 à 15 Hz, là où la cohérence réelle atteint 0,8.

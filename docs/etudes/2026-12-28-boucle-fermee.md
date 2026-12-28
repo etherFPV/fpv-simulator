@@ -157,6 +157,21 @@ Cherché sur vols fabriqués seulement. Quatre causes :
 
 Le contrôle des gains P et I est refait sur les mêmes six vols.
 
+#### Résultat : non tranché partout où un verdict est permis
+| Montage | Avant/arrière | Sans kM | Biais 4 à 8 m/s | 8 à 12 | Plus de 12 | Gauche/droite | Sans kM | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 41 % | 58 % | +0,008 | 8 s | −0,034 | 46 % | 54 % | Aucun, essai raté |
+| 1 | 34 % | 59 % | **+0,022** | +0,004 | −0,010 | 123 % | 194 % | Avant/arrière **non tranché** : biais au-delà de 0,02 à basse vitesse. Gauche/droite : aucun |
+| 2 | 23 % | 23 % | +0,001 | 7 s | 0 s | 22 % | 23 % | **Non tranché** sur les deux axes : trop peu de vol au-delà de 8 m/s |
+| 3 | 42 % | 32 % | −0,002 | −0,001 | −0,017 | 57 % | 86 % | Aucun, essai raté |
+
+- Les chiffres changent de 3 points au plus par rapport à la première mesure : l'erreur du vol fabriqué ne faussait presque pas les vrais vols.
+- Gains P et I changés de 30 % : 0,3 à 4,1 %, sauf gauche/droite du montage 1, 12,8 %, au-delà des 10 % permis.
+- **Montage 2, de 4 à 8 m/s, 436 s** : les critères du « bon » y sont tenus (23 et 22 % d'erreur, biais de 0,001). C'est la seule tranche assez longue, donc pas un verdict.
+- **Montage 1** : le glissement vers l'arrière avec la vitesse, de +0,022 à −0,010, y est bien plus grand que l'erreur de l'instrument. Sans kM, il disparaît, mais l'erreur totale monte à 59 %. Cela reste un indice, sur un seul montage dont l'essai passe.
+
+Pas de troisième mesure.
+
 ## Tâche 4 : le retard du montage 2 n'est pas confirmé
 Huit tours, un vol laissé dehors à chaque fois ; centrage et masse ajustés sur les sept autres. Valeurs du vol laissé dehors, de 3 à 15 Hz. Outil : `essais/boucle/retard.py`.
 
@@ -181,7 +196,8 @@ Délai gyro → commande : la tâche 1 ne peut pas dire si l'horloge est en caus
 |---|---|
 | Le contrôleur réel est-il reproduit ? | Non, pour aucun montage |
 | Réponse en rotation (tâche 3) | Non mesurée, porte fermée |
-| Trop de charge à l'arrière à grande vitesse ? | Indice, pas de verdict |
+| Écart avant/arrière et gauche/droite (tâche 2) | Non tranché aux montages 1 (avant/arrière) et 2 ; aucun verdict permis ailleurs |
+| Trop de charge à l'arrière à grande vitesse ? | Indice, qui vise surtout kM ; pas de verdict |
 | Retard de 8 à 14 ms du montage 2 | Non tranché, aucun retard retenu |
 
 **Aucun changement de physique. Le drone reste « non calé » en rotation.**
