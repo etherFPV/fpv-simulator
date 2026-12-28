@@ -37,11 +37,14 @@ rm -rf "$NEUF" "$PROJET/Saved/StagedBuilds" "$PROJET/Saved/Cooked" "$PROJET/sort
 
 # Chemins neutres, pour cette commande seule : le moteur, le projet et le dossier personnel sont vus
 # sous /mnt. Sinon le nom du compte entre dans le programme. Réseau isolé, comme scripts/isoler.sh.
+# Les outils d'Epic écrivent leurs journaux et réglages dans le dossier du moteur : une couche en
+# mémoire, jetée à la fin, reçoit ces fichiers, et l'installation reste intacte.
 neutre() {
   # shellcheck disable=SC2016
   unshare -rmn sh -c 'u=$1 g=$2 moteur=$3 projet=$4; shift 4
-    ip link set lo up && mount -t tmpfs tmpfs /mnt && mkdir /mnt/moteur /mnt/jeu /mnt/maison &&
-    mount --bind "$moteur" /mnt/moteur && mount --bind "$projet" /mnt/jeu && cd /mnt/jeu &&
+    ip link set lo up && mount -t tmpfs tmpfs /mnt &&
+    mkdir -p /mnt/moteur /mnt/jeu /mnt/maison/.config /mnt/maison/.local/share /mnt/couche/ecrits /mnt/couche/travail &&
+    mount -t overlay overlay -o "userxattr,lowerdir=$moteur,upperdir=/mnt/couche/ecrits,workdir=/mnt/couche/travail" /mnt/moteur && mount --bind "$projet" /mnt/jeu && cd /mnt/jeu &&
     HOME=/mnt/maison exec unshare --map-user="$u" --map-group="$g" "$@"' _ "$(id -u)" "$(id -g)" "$UE_ROOT" "$PROJET" "$@"
 }
 # NSS et NSPR : voir scripts/editor.sh.
