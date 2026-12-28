@@ -3,6 +3,7 @@
 use crate::{Phase, Sim, SimCommand, TickOutput};
 use drone_core::{Environment, contact_points};
 use drone_course::Course;
+use drone_params::DroneParams;
 use drone_rules::{
     Body, Events, Game, GameError, GameView, Mode, Pilot, Reasons, Request, Tick, Zone,
 };
@@ -42,6 +43,29 @@ pub(crate) fn calm() -> Option<Scenario> {
     Scenario::from_toml(CALM).ok()
 }
 
+/// Ce que les règles savent du drone.
+pub fn body(p: &DroneParams) -> Body {
+    Body {
+        mass_kg: p.body.mass_kg,
+        radius_m: contact_points(p).map(|r| r.length()).fold(0.0, f64::max),
+    }
+}
+
+/// Ce que les règles voient après un pas.
+pub(crate) fn tick<'a>(sim: &Sim, done: &TickOutput, pilot: &'a Pilot) -> Tick<'a> {
+    let s = sim.state();
+    let sticks = sim.sticks();
+    Tick {
+        flying: sim.phase() == Phase::Flying,
+        position: s.position,
+        velocity: s.velocity,
+        attitude: s.attitude,
+        sticks: sticks.map(|c| std::array::from_fn(|k| (f64::from(c[k]) - 1500.0) / 500.0)),
+        impulse: done.impulse,
+        pilot,
+    }
+}
+
 pub(crate) struct Referee {
     pub setup: Arc<GameSetup>,
     game: Game,
@@ -53,15 +77,11 @@ pub(crate) struct Referee {
 impl Referee {
     pub fn new(setup: Arc<GameSetup>, sim: &Sim, ns: u64) -> Result<Self, GameError> {
         let p = sim.params();
-        let body = Body {
-            mass_kg: p.body.mass_kg,
-            radius_m: contact_points(p).map(|r| r.length()).fold(0.0, f64::max),
-        };
         let game = Game::new(
             setup.mode.clone(),
             setup.course.clone(),
             setup.zone,
-            body,
+            body(p),
             ns,
         )?;
         let mut referee = Self {
@@ -93,18 +113,7 @@ impl Referee {
         } else if sim.phase() == Phase::Frozen {
             self.game.frozen();
         }
-        let tick = Tick {
-            flying,
-            position: sim.state().position,
-            velocity: sim.state().velocity,
-            attitude: sim.state().attitude,
-            sticks: sim
-                .sticks()
-                .map(|c| std::array::from_fn(|k| (f64::from(c[k]) - 1500.0) / 500.0)),
-            impulse: done.impulse,
-            pilot,
-        };
-        self.game.step(&tick, out)
+        self.game.step(&tick(sim, done, pilot), out)
     }
 
     fn respawned(&mut self, sim: &Sim, out: &mut Events) {

@@ -1,0 +1,57 @@
+# Leçon 1 : les commandes, en mode Angle.
+# Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
+# Aucun seuil n'a été essayé avec des débutants : tous sont supposés.
+schema = 1
+id = "lecon-1"
+kind = "lesson"
+ranked = false
+text = { fr = "Découvre chaque commande, puis repose-toi doucement.", en = "Try each control, then land gently." }
+
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain-ecole"
+drone = "5inch-6s"          # à remplacer par le drone école, « non calé » lui aussi
+weather = "calme"
+flight_mode = "angle"
+time_limit_s = 120.0          # supposé
+
+[repeat]                    # supposé
+needed = 3
+last = 5
+
+[[step]]
+text = { fr = "Monte à 1,5 m : pousse doucement les gaz.", en = "Climb to 1.5 m: raise the throttle gently." }
+success = [{ measure = "height_m", min = 1.5 }]   # supposé
+
+[[step]]
+text = { fr = "Penche à droite.", en = "Roll right." }
+success = [{ measure = "axis_moved", target = "roll", min = 0.3 }]   # supposé
+
+[[step]]
+text = { fr = "Penche à gauche.", en = "Roll left." }
+success = [{ measure = "axis_moved", target = "roll", max = -0.3 }]   # supposé
+
+[[step]]
+text = { fr = "Penche en avant.", en = "Pitch forward." }
+success = [{ measure = "axis_moved", target = "pitch", min = 0.3 }]   # supposé
+
+[[step]]
+text = { fr = "Penche en arrière.", en = "Pitch back." }
+success = [{ measure = "axis_moved", target = "pitch", max = -0.3 }]   # supposé
+
+[[step]]
+text = { fr = "Tourne à droite.", en = "Yaw right." }
+success = [{ measure = "axis_moved", target = "yaw", min = 0.3 }]   # supposé
+
+[[step]]
+text = { fr = "Tourne à gauche.", en = "Yaw left." }
+success = [{ measure = "axis_moved", target = "yaw", max = -0.3 }]   # supposé
+
+[[step]]
+text = { fr = "Descends lentement et pose-toi.", en = "Go down slowly and land." }
+success = [{ measure = "landed" }]   # supposé
+fail = [{ measure = "touchdown_speed_mps", min = 1.0 }]   # supposé
+
+[[advice]]
+when = { measure = "touchdown_speed_mps", min = 1.0 }   # supposé
+text = { fr = "Descends plus doucement : baisse les gaz petit à petit.", en = "Go down slower: lower the throttle little by little." }
