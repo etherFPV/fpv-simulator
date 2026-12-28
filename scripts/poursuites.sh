@@ -26,7 +26,9 @@ for ((n = 1; n <= PARTIES; n++)); do
   echo "$n : $(grep -a '  Écart' "$DOSSIER/$n.txt" || true) $(tail -1 "$DOSSIER/$n.txt")"
 done
 # Des parties toutes pareilles n'en valent qu'une : la graine doit changer le vol.
-DIVERS="$(cat "$DOSSIER"/*.txt | grep -a '  Écart' | sort -u | wc -l)"
+# Signature : la marge à chaque portique, au centimètre ; deux vols de même graine ont la même.
+signature() { grep -ao 'margin_m: Some([0-9.-]*' "$1" | sed 's/.*(//' | xargs printf '%.2f '; echo; }
+DIVERS="$(for ((n = 1; n <= PARTIES; n++)); do signature "$DOSSIER/$n.txt"; done | sort -u | wc -l)"
 echo "$DIVERS parties différentes sur $PARTIES"
 [ "$PARTIES" = 1 ] || [ "$((2 * DIVERS))" -ge "$PARTIES" ] || { echo "✘ la graine ne change rien" >&2; exit 1; }
 echo "$(grep -al "Silences de Betaflight" "$DOSSIER"/*.txt | wc -l) parties avec un silence de Betaflight"
