@@ -1,7 +1,8 @@
 //! Vol automatique d'un drone composé, en deux parties : batterie pleine, puis presque vide.
 use crate::scenario::Full;
-use crate::{Options, hover, params, start_flat};
+use crate::{Options, params, start_flat};
 use drone_params::{DroneParams, Table};
+use drone_pilot::hover;
 use serde_json::Value;
 
 /// Rend le code de sortie.

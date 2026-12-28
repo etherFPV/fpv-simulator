@@ -264,12 +264,14 @@ dependencies = [
  "drone-core",
  "drone-course",
  "drone-params",
+ "drone-pilot",
  "drone-radio",
+ "drone-rules",
  "drone-runtime",
  "glam",
- "libm",
  "map-check",
  "map-core",
+ "map-format",
  "serde_json",
  "weather",
 ]
@@ -282,6 +284,23 @@ dependencies = [
  "content-id",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "drone-pilot"
+version = "0.1.0"
+dependencies = [
+ "content-id",
+ "drone-bf-link",
+ "drone-core",
+ "drone-course",
+ "drone-params",
+ "drone-runtime",
+ "glam",
+ "libc",
+ "libm",
+ "map-format",
+ "rand_chacha",
 ]
 
 [[package]]

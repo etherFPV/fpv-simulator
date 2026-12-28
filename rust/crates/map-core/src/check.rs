@@ -4,7 +4,7 @@ use crate::layout::mm;
 use crate::overrides::layer_of;
 use crate::ranges::{MIN_WINDOW_M, ranges};
 use crate::terrain::{APRON_M, Rect, footprint};
-use crate::{Code, Document, Element, Kind, MapError, bando};
+use crate::{Code, Document, Element, Kind, MapError, bando, forest};
 use drone_course::{MAX_GATES, MAX_PASSES};
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
@@ -306,6 +306,15 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
             bounded("density_per_ha", p.density_per_ha)?;
             bounded("corridor_m", p.corridor_m)?;
             bounded("trunk_radius_m", p.trunk_radius_m)?;
+            let most = forest::densest(p.trunk_radius_m);
+            ensure(p.density_per_ha <= most, &at("density_per_ha"), || {
+                format!(
+                    "vaut {}, mais des troncs de {} m de rayon ne tiennent pas à plus de {} par hectare",
+                    p.density_per_ha,
+                    p.trunk_radius_m,
+                    most.floor()
+                )
+            })?;
             bounded("clear_trunk_m", p.clear_trunk_m)?;
             bounded("fallen_trunks", p.fallen_trunks.into())
         }

@@ -1,8 +1,8 @@
 //! Premier vol scripté : critères de la section 12 du document, avec le vrai Betaflight.
 use crate::game;
-use crate::hover::Hover;
-use crate::pilot::{Order, Orders};
-use crate::rates::Rates;
+use drone_pilot::hover::Hover;
+use drone_pilot::pilot::{Order, Orders};
+use drone_pilot::rates::Rates;
 use drone_runtime::{Event, EventKind, Phase, Session, Snapshot, Stats};
 use glam::DVec3;
 use std::thread::sleep;
@@ -45,7 +45,7 @@ impl Flight {
     }
 
     /// Attend une condition ; rend le temps passé.
-    fn wait(&mut self, limit_s: f64, ok: impl Fn(&Snapshot) -> bool) -> Option<f64> {
+    pub fn wait(&mut self, limit_s: f64, ok: impl Fn(&Snapshot) -> bool) -> Option<f64> {
         let start = Instant::now();
         while start.elapsed().as_secs_f64() < limit_s {
             for e in self.events() {
@@ -77,7 +77,7 @@ impl Flight {
         self.lift(height, Order::Hold)
     }
 
-    fn lift(&mut self, height: f64, hold: fn(DVec3) -> Order) -> bool {
+    pub fn lift(&mut self, height: f64, hold: fn(DVec3) -> Order) -> bool {
         self.orders.set(Order::Disarmed);
         let ready = self.wait(15.0, |s| {
             s.phase == Phase::Flying && s.fc.seq > 0 && s.fc.blocks.is_empty()
@@ -336,7 +336,7 @@ impl Flight {
     }
 
     /// Demande la réapparition et attend qu'elle ait commencé.
-    fn respawn(&mut self) {
+    pub fn respawn(&mut self) {
         self.session.reset();
         self.wait(1.0, |s| s.phase == Phase::Respawning);
     }

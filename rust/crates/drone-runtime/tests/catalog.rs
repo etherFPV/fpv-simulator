@@ -606,6 +606,29 @@ fn a_weather_is_one_file_with_its_own_name() {
     }
 }
 
+/// Un monde : un fichier, qui porte le nom du contenu.
+#[test]
+fn a_world_is_one_file_named_like_its_content() {
+    const MARS: &str = include_str!("../../drone-headless/essais/mars.toml");
+    let f = Folder::new("monde");
+    let entry = "[[content]]\nkind = \"world\"\nid = \"rouge\"\n\
+        title = { fr = \"Rouge\", en = \"Red\" }\npath = \"data/worlds/rouge.toml\"\n\n[[file]]";
+    f.edit("extension.toml", "[[file]]", entry);
+    let put = |text: &str| {
+        f.write("data/worlds/rouge.toml", text);
+        seal(&f.0, Some("essai"))
+    };
+    let good = MARS.replace("id = \"mars\"", "id = \"rouge\"");
+    put(&good).unwrap();
+    assert_eq!(
+        f.open().unwrap().world(&id("rouge")).unwrap().gravity_mps2,
+        3.73
+    );
+    for bad in [MARS.to_owned(), good.replace("3.73", "373.0")] {
+        assert!(matches!(put(&bad), Err(CatalogError::Content { .. })));
+    }
+}
+
 /// Un mode de jeu : un fichier, qui porte le nom du contenu.
 #[test]
 fn a_mode_is_one_file_named_like_its_content() {

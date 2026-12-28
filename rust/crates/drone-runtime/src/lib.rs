@@ -11,6 +11,7 @@ pub mod catalog;
 mod game;
 mod gates;
 mod journal;
+mod planet;
 mod pose;
 mod records;
 mod session;
@@ -23,8 +24,9 @@ pub use drone_profile::{Best, Ghost, Labels, ProfileError, Record};
 pub use drone_rules::{
     Device, Flight, GameError, GameEvent, GameView, Kind, Mode, Pilot, Place, Reasons, Timed, Zone,
 };
-pub use game::GameSetup;
+pub use game::{GameSetup, body};
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
+pub use planet::{WrongWorld, environment};
 pub use pose::{HISTORY, PoseSample, interpolate};
 pub use records::{BestTimes, Choice, ProfileSetup, RecordNews, RecordView, Saving, best_times};
 pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot, Start};

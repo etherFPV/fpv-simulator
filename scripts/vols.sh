@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Vols scriptés avec le vrai Betaflight, tous en même temps, chacun dans son réseau isolé.
 # Usage : scripts/vols.sh [programme drone-headless]
+# Code 3 : seuls des silences de Betaflight ont échoué ; à refaire au calme, ce n'est pas une réussite.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PROGRAMME="${1:-rust/target/release/drone-headless}"
@@ -25,12 +26,19 @@ parcours() {
   timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --allure 1 \
     --dossier "$DOSSIER/$nom" >"$DOSSIER/$nom.txt" 2>&1
 }
+# Leçon volée bien, puis mal, et jugée au rejeu.
+lecon() {
+  local nom="lecon-$1"
+  timeout 100 scripts/isoler.sh "$PROGRAMME" lecon "maps/ecole/lecons/$nom.toml" \
+    maps/ecole/terrain-ecole.json --dossier "$DOSSIER/$nom" --journal "$DOSSIER/$nom.dsvol" \
+    >"$DOSSIER/$nom.txt" 2>&1
+}
 # Contre-la-montre : le rejeu redonne chaque événement du jeu, à la nanoseconde. Le fantôme du
 # premier tour, relu pendant le second, est à 1 cm du vol.
 chrono() {
   local carte="$1" t="$DOSSIER/chrono" passages tours
   parcours chrono "$carte" --mode contre-la-montre --tours 2 --journal "$t.dsvol" \
-    --profil "$t-profil" || return 1
+    --profil "$t-profil" || return
   "$PROGRAMME" rejeu "$t.dsvol" --carte "$carte" >"$t-rejeu.txt" 2>&1 || { cat "$t-rejeu.txt" >>"$t.txt"; return 1; }
   # Le vol s'arrête de lire avant la fin du journal : le rejeu peut en dire plus, jamais autre chose.
   grep '^  jeu ' "$t.txt" >"$t.a"
@@ -67,15 +75,27 @@ lancer reference vol --drone "$DRONES"/reference-5inch-6s/physics.toml \
   --reglages "$DRONES"/reference-5inch-6s/betaflight.txt & PID[reference]=$!
 lancer venteux meteo --meteo extensions/etherfpv.base/data/weather/venteux.toml & PID[venteux]=$!
 lancer pannes pannes & PID[pannes]=$!
+for i in 1 2 3; do
+  lecon "$i" & PID[lecon-$i]=$!
+done
 for i in 0 1 2 3 4; do
   lancer "reapparitions-$i" reapparitions --serie "$i" & PID[reapparitions-$i]=$!
 done
+# Vrai si le vol n'a raté que la règle des silences, sensible à la charge de la machine.
+silence_seul() {
+  local rates
+  rates="$(grep -aE '^ *✘' "$1" || true)"
+  [ -n "$rates" ] && ! grep -qv '✘ Silences' <<<"$rates"
+}
 ECHEC=0
 for nom in "${!PID[@]}"; do
-  if wait "${PID[$nom]}"; then
+  CODE=0
+  wait "${PID[$nom]}" || CODE=$?
+  if [ "$CODE" = 0 ]; then
     echo "✔ $nom : $(tail -1 "$DOSSIER/$nom.txt")"
   else
-    ECHEC=1
+    # Code 1 : le vol est allé au bout. Un plantage ou un délai dépassé reste un échec.
+    if [ "$CODE" = 1 ] && [ "$ECHEC" != 1 ] && silence_seul "$DOSSIER/$nom.txt"; then ECHEC=3; else ECHEC=1; fi
     echo "✘ $nom" && cat "$DOSSIER/$nom.txt"
   fi
 done

@@ -20,6 +20,7 @@ if ! command -v cargo-nextest >/dev/null; then
   export VERIFIER_NIX=1
   exec nix-shell --run "scripts/verifier.sh $NIVEAU"
 fi
+source scripts/charge.sh
 mkdir -p travail
 CSV=travail/mesures.csv
 CSV="$PWD/$CSV"
@@ -37,7 +38,7 @@ etape() {
   shift
   "$@" 8>&- 9>&- || code=$?
   # 3 veut dire « non mesurable » : réservé aux mesures.
-  case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence) ;; 3:*) code=1 ;; esac
+  case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence | 3:vols) ;; 3:*) code=1 ;; esac
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
   case "$code" in
     0) noter "$nom" "$((SECONDS - t))" ok ;;
@@ -74,11 +75,18 @@ mesure() {
     *) exit "$code" ;;
   esac
 }
+# Shipping ne compile pas les journaux : un appel dans la condition de UE_CLOG n'y est jamais fait.
+journaux() {
+  local code=0
+  git grep -nE 'UE_CLOG\([^,]*[A-Za-z0-9_]\(' "$@" -- ':/Plugins' ':/Source' || code=$?
+  [ "$code" = 1 ] || { echo "ÉCHEC : appel dans la condition d'un journal, absent de la version Shipping" >&2; return 1; }
+}
 for m in rust; do
   pushd "$m" >/dev/null
   verrou -s || { echo "Une mesure bloque les contrôles depuis 5 min" >&2; exit 1; }
   if [ "$NIVEAU" != mesures ]; then
     etape format cargo fmt --check
+    etape journaux journaux
     etape clippy cargo clippy -q --all-targets -- -D warnings
     etape tests cargo nextest run --cargo-quiet --status-level slow
     etape api-c "$OLDPWD/scripts/essai-c.sh"
@@ -92,6 +100,8 @@ for m in rust; do
     cargo build -q --release -p drone-runtime --example cout_meteo
     COUT_CARTES=(cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only -p dscol --test cost)
     "${COUT_CARTES[@]}" --no-run
+    # Compilés avant les mesures : compiler pendant les vols les fausserait.
+    [ "$NIVEAU" != complet ] || cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only --no-run
     BINAIRES="${CARGO_TARGET_DIR:-$PWD/target}/release"
     if verrou -x; then
       mesure cout chrt -f 10 "$BINAIRES/examples/cout" budget
@@ -104,6 +114,7 @@ for m in rust; do
   fi
   if [ "$NIVEAU" = complet ]; then
     verrou -s || { echo "Une mesure bloque les contrôles depuis 5 min" >&2; exit 1; }
+    AVANT="$(compter)"
     # Ensemble : ces essais attendent surtout Betaflight, qui tourne en temps réel.
     etape vols "$OLDPWD/scripts/vols.sh" "$BINAIRES/drone-headless" &
     VOLS=$!
@@ -112,8 +123,18 @@ for m in rust; do
     etape sitl env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$OLDPWD/scripts/isoler.sh" \
       cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only \
       -E 'not binary_id(dscol::cost)'
-    wait "$VOLS"
     wait "$API"
+    CODE=0
+    wait "$VOLS" || CODE=$?
+    AUTRES="$(autres "$AVANT" "$(compter)")"
+    # Un silence de Betaflight sur une machine chargée ne prouve rien : seuls, les vols décident.
+    if [ "$CODE" = 3 ] && trop "$AUTRES" && verrou -x; then
+      echo "Silence de Betaflight, $AUTRES cœurs pris par d'autres programmes : vols refaits seuls"
+      rm -rf "$OLDPWD/travail/vols-charge" && mv "$OLDPWD/travail/vols" "$OLDPWD/travail/vols-charge"
+      CODE=0
+      etape vols-seuls env VERROU_TENU=1 "$OLDPWD/scripts/mesurer.sh" "$OLDPWD/scripts/vols.sh" "$BINAIRES/drone-headless" || CODE=$?
+    fi
+    [ "$CODE" = 0 ] || exit 1
   fi
   popd >/dev/null
 done

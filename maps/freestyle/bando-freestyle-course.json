@@ -8,9 +8,9 @@
   "profile": "expert",
   "layers": [
     {"id": "sol", "gen": "terrain.noise", "params": {"height_m": 10, "amp_m": 0.6, "scale_m": 80}},
-    {"id": "usine", "gen": "building.bando", "params": {"xy_m": [60, 50], "yaw_deg": 0, "bays": [8, 5], "bay_m": 6, "floors": 6, "floor_height_m": 3.5, "openings": 0.8, "holes": 0.25, "partitions": 0.15, "props": 0.25, "stairs": [0, 4]}},
-    {"id": "tour", "gen": "building.bando", "params": {"xy_m": [118, 58], "yaw_deg": 0, "bays": [1, 1], "bay_m": 6, "floors": 10, "floor_height_m": 3.5, "openings": 0.6, "holes": 1, "partitions": 0, "props": 0, "stairs": null}},
-    {"id": "halle", "gen": "building.bando", "params": {"xy_m": [66, 96], "yaw_deg": 0, "bays": [4, 2], "bay_m": 8, "floors": 1, "floor_height_m": 7, "openings": 0.7, "holes": 0.4, "partitions": 0, "props": 0.3, "stairs": null}},
+    {"id": "usine", "gen": "building.bando", "params": {"xy_m": [60, 50], "yaw_deg": 0, "bays": [8, 5], "bay_m": 6, "floors": 6, "floor_height_m": 3.5, "openings": 0.8, "holes": 0.25, "partitions": 0.15, "props": 0.25, "stairs": [0, 4], "ground_slab": true}},
+    {"id": "tour", "gen": "building.bando", "params": {"xy_m": [118, 58], "yaw_deg": 0, "bays": [1, 1], "bay_m": 6, "floors": 10, "floor_height_m": 3.5, "openings": 0.6, "holes": 1, "partitions": 0, "props": 0, "stairs": null, "ground_slab": true}},
+    {"id": "halle", "gen": "building.bando", "params": {"xy_m": [66, 96], "yaw_deg": 0, "bays": [4, 2], "bay_m": 8, "floors": 1, "floor_height_m": 7, "openings": 0.7, "holes": 0.4, "partitions": 0, "props": 0.3, "stairs": null, "ground_slab": true}},
     {"id": "ligne", "gen": "cable.span", "params": {"points": [[20, 10, 8], [75, 10, 8], [130, 10, 8]], "sag_m": 1, "radius_m": 0.03}}
   ],
   "course": {

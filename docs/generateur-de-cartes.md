@@ -126,9 +126,9 @@ Pour une carte livrée dans une extension : `create` avec son document (`maps/te
 Poser d'abord les portiques et les points de contournement : les arbres se sèment autour de la ligne de vol, jamais dessus. Déplacer un portique ne ressème que les arbres proches de l'ancien et du nouveau tracé. Des troncs nus seulement, sans feuillage pour l'instant.
 
 - `corridor_m` : largeur libre de tronc à tronc, 1,16 à 10 m, 2,2 sinon. Pour un 5 pouces, le contrôle en demande 1,96 en profil standard et 1,16 en expert.
-- `density_per_ha` : 0 à 1 000 arbres par hectare, 400 sinon ; deux fois plus serrés à moins de 3 m du couloir.
+- `density_per_ha` : 0 à 1 000 arbres par hectare, 400 sinon ; deux fois plus serrés à moins de 3 m du couloir. De gros troncs en permettent moins, 462 pour 0,8 m de rayon : au-delà, la carte est refusée et le message donne le maximum.
 - `trunk_radius_m` : rayon à la base des plus gros troncs, 0,1 à 0,8 m. `clear_trunk_m` : leur hauteur, 2 à 12 m.
-- `fallen_trunks` : troncs couchés en travers du couloir, 0 à 20, 2 sinon. Le tracé doit les survoler à 1 m au moins ; s'il est trop bas, la carte est refusée et le message dit à quelle hauteur le relever.
+- `fallen_trunks` : troncs couchés en travers du couloir, 0 à 20, 2 sinon. Le tracé doit les survoler à 1 m au moins, sur un sol presque plat, loin des portiques, du départ, des bâtiments et du bord. S'il manque des places, la carte est refusée et le message compte celles que chaque règle écarte.
 - Clés : `<couche>/<case>/<candidat>` pour un arbre semé, `<couche>/virage/<passage>` pour celui qui se dresse devant un virage, `<couche>/couche/<passage>` pour un tronc couché. Une retouche peut en retirer un.
 
 ## Ce que vaut un rapport de contrôle

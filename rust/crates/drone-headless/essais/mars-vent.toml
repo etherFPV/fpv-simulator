@@ -1,0 +1,21 @@
+# Après-midi venteux à Jezero, pour l'essai du drone martien. Hors du catalogue.
+# Publié : vent de 6,1 m/s en moyenne l'après-midi à 1,5 m de haut, 99 % des vents sous 10 m/s, rugosité de
+# 1 cm (https://arxiv.org/abs/2410.19132, qui cite les mesures de Perseverance). Portés à 10 m de haut par la loi
+# logarithmique, facteur 1,38 : 8,4 et 13,8 m/s.
+# Supposé : forme et rythme des rafales, turbulence (modèle terrestre, faute de modèle martien).
+schema = 1
+id = "mars-vent"
+seed = 1
+mode = "fixed"
+turbulence_height_m = 3.0
+
+[[step]]
+t_s = 0.0
+wind_mps = 8.4
+wind_from_deg = 240.0
+gust_mps = 13.8
+gust_interval_s = 20.0
+gust_length_m = 40.0
+turbulence = 1.0
+roughness_m = 0.01
+visibility_m = 20000.0

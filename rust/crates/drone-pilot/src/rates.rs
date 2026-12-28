@@ -2,9 +2,13 @@
 
 const AXES: [&str; 3] = ["roll", "pitch", "yaw"];
 
-/// Un couple (sensibilité, super) par axe, ou les réglages d'usine.
 #[derive(Clone)]
-pub struct Rates(Option<[[f64; 2]; 3]>);
+pub struct Rates {
+    /// Un couple (sensibilité, super) par axe, ou les réglages d'usine.
+    axes: Option<[[f64; 2]; 3]>,
+    /// Inclinaison la plus forte du mode Angle, en degrés.
+    pub angle_limit: f64,
+}
 
 impl Rates {
     pub fn read(settings: &str) -> Result<Self, String> {
@@ -15,8 +19,16 @@ impl Rates {
                 (key.trim() == name).then(|| value.trim())
             })
         };
+        // 60° : valeur d'usine.
+        let angle_limit = get("angle_limit").map_or(Ok(60.0), str::parse);
+        let angle_limit = angle_limit.map_err(|_| "angle_limit : nombre attendu")?;
         match get("rates_type") {
-            None => return Ok(Self(None)),
+            None => {
+                return Ok(Self {
+                    axes: None,
+                    angle_limit,
+                });
+            }
             Some("BETAFLIGHT") => {}
             Some(other) => return Err(format!("rates_type {other} : non géré ici")),
         }
@@ -32,7 +44,10 @@ impl Rates {
                 return Err(format!("{axis}_rc_rate : 200 au plus, non géré au-delà"));
             }
         }
-        Ok(Self(Some(axes)))
+        Ok(Self {
+            axes: Some(axes),
+            angle_limit,
+        })
     }
 
     /// Manche qui donne cette part, de −1 à 1, de l'inclinaison la plus forte du mode Angle :
@@ -52,7 +67,7 @@ impl Rates {
 
     /// En °/s, sans expo.
     pub fn requested(&self, axis: usize, stick: f64) -> f64 {
-        match self.0 {
+        match self.axes {
             // « Actual rates » d'usine : 70 °/s au centre, 670 au maximum.
             None => 70.0 * stick + 600.0 * stick * stick.abs(),
             // « Betaflight rates », sensibilité de 2 au plus, vérifiée à la lecture.

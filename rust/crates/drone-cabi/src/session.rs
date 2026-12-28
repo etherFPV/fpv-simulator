@@ -45,6 +45,23 @@ struct Map {
     course: Option<Course>,
     /// Rectangle du décor vu de dessus ; `None` : sol sans fin.
     footprint: Option<[[f64; 2]; 2]>,
+    /// Plus bas, le drone est sorti de la carte et tomberait sans fin.
+    bottom_z: f64,
+}
+
+/// Sous tout le décor, creux et caves compris [Supposé].
+const BELOW_M: f64 = 1.0;
+const RETURNED: &str = "Sorti de la carte : revenu au départ. \
+                        Baisser puis relever l'interrupteur pour armer";
+
+fn bottom_z(scene: &Scene) -> f64 {
+    let all = scene.instances.iter().flat_map(|i| {
+        let mesh = &scene.meshes[i.mesh as usize];
+        mesh.vertices.iter().map(|v| i.place(v.map(f64::from))[2])
+    });
+    // Que des câbles : aucune limite connue, donc aucun retour.
+    all.reduce(f64::min)
+        .map_or(f64::NEG_INFINITY, |z| z - BELOW_M)
 }
 
 /// Une session de jeu, avec un seul drone dans cette version.
@@ -65,6 +82,8 @@ pub struct DsSession {
     damage: Level,
     map: Map,
     map_loaded: bool,
+    /// Retour au départ demandé, pas encore vu.
+    returning: bool,
     mode: Option<Arc<Mode>>,
     board: Board,
     events_lost: u64,
@@ -106,8 +125,10 @@ impl DsSession {
                 id: map_hash(&[], &[]),
                 course: None,
                 footprint: None,
+                bottom_z: f64::NEG_INFINITY,
             },
             map_loaded: false,
+            returning: false,
             mode: None,
             board: Board::default(),
             events_lost: 0,
@@ -594,6 +615,8 @@ impl DsSession {
         }
         let radio = self.input.news().map(|t| event(0, DS_EVENT_RADIO, 0, &t));
         self.events.extend(radio);
+        // Lu avant les événements, et annoncé après : `DS_GAME_RESPAWN` efface le message affiché.
+        let returned = self.bring_back();
         if let Some(f) = &mut self.flight {
             let board = &mut self.board;
             let records = f.records().unwrap_or_default();
@@ -624,8 +647,29 @@ impl DsSession {
             self.events
                 .extend(f.poll_records().into_iter().map(announce));
         }
+        if returned {
+            let respawning = phase(Phase::Respawning).into();
+            self.events
+                .push_back(event(0, DS_EVENT_PHASE, respawning, RETURNED));
+        }
         let n = max.min(self.events.len());
         self.events.drain(..n)
+    }
+
+    /// Tombé hors de la carte : retour au départ, par une demande que le journal garde. Vrai quand
+    /// le drone vient d'y revenir.
+    fn bring_back(&mut self) -> bool {
+        let Some(f) = &mut self.flight else {
+            return false;
+        };
+        let v = f.snapshot();
+        let flying = v.phase == Phase::Flying;
+        let lost = v.poses[v.poses.len() - 1].position.z < self.map.bottom_z;
+        if lost && flying && !self.returning {
+            // File pleine : redemandé à l'appel suivant.
+            self.returning = self.reset().is_ok();
+        }
+        !lost && std::mem::take(&mut self.returning)
     }
 
     pub fn stats(&mut self) -> Result<DsStats, Failure> {
@@ -795,12 +839,12 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
     if expected.is_some_and(|e| e != id) {
         return Err("Carte refusée : le décor n'est pas celui du paquet".into());
     }
-    let (world, footprint) = if dscol.is_empty() {
-        (World::flat(0.0), None)
+    let (world, footprint, bottom_z) = if dscol.is_empty() {
+        (World::flat(0.0), None, f64::NEG_INFINITY)
     } else {
         let scene = Scene::from_bytes(dscol).map_err(|e| e.to_string())?;
         let world = World::from_scene(&scene).map_err(|e| e.to_string())?;
-        (world, scene.footprint())
+        (world, scene.footprint(), bottom_z(&scene))
     };
     let parsed = if course.is_empty() {
         None
@@ -813,6 +857,7 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
         id,
         course: parsed,
         footprint,
+        bottom_z,
     })
 }
 
@@ -960,6 +1005,46 @@ mod tests {
         let e = convert(&e, &Board::default());
         assert_eq!((e.kind, e.object), (DS_EVENT_PHASE, 4));
         assert!(e.text.starts_with("Calcul du vol impossible".as_bytes()));
+    }
+
+    /// Un sol en pente avec un creux au milieu : le fond du creux est encore dans la carte.
+    #[test]
+    fn the_bottom_is_below_the_deepest_hole() {
+        let vertices = [
+            [0.0, 0.0, 2.0],
+            [10.0, 0.0, 3.0],
+            [10.0, 10.0, 4.0],
+            [0.0, 10.0, 5.0],
+            [5.0, 5.0, -8.0],
+        ]
+        // Écrits couchés : la rotation de l'instance les redresse.
+        .map(|[x, y, z]| [y, z, x]);
+        let triangles: Vec<_> = (0..4).map(|k| [k, (k + 1) % 4, 4]).collect();
+        let scene = Scene {
+            materials: vec![dscol::Material {
+                id: 0,
+                restitution: 0.3,
+                friction: 0.5,
+            }],
+            meshes: vec![dscol::Mesh {
+                vertices: vertices.to_vec(),
+                triangle_materials: vec![0; triangles.len()],
+                triangles,
+            }],
+            instances: vec![dscol::Instance {
+                mesh: 0,
+                object_id: 1,
+                position: [100.0, 0.0, 1.0],
+                rotation_wxyz: [0.5; 4],
+                scale: 1.0,
+            }],
+            capsules: vec![],
+        };
+        let map = load(&scene.to_bytes(), b"", None).unwrap();
+        assert_eq!(map.bottom_z, -8.0 + 1.0 - BELOW_M);
+        // Sans décor, le sol n'a pas de bord.
+        let flat = load(b"", b"", None).unwrap();
+        assert_eq!(flat.bottom_z, f64::NEG_INFINITY);
     }
 
     #[test]
