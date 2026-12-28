@@ -1,0 +1,426 @@
+{
+ "schema_version": 1,
+ "id": "arene-duel",
+ "name": "Arène du duel",
+ "seed": 1,
+ "engine": "1.2.0",
+ "size_m": [
+  64,
+  44
+ ],
+ "profile": "standard",
+ "layers": [
+  {
+   "id": "sol",
+   "gen": "terrain.flat",
+   "params": {
+    "height_m": 0
+   }
+  },
+  {
+   "id": "arene",
+   "gen": "cable.span",
+   "params": {
+    "points": [
+     [
+      20,
+      42.25,
+      5
+     ],
+     [
+      22,
+      42.25,
+      5
+     ]
+    ],
+    "sag_m": 0,
+    "poles": false
+   }
+  }
+ ],
+ "overrides": [
+  {
+   "id": "mur-nord",
+   "op": "add",
+   "target": "arene/mur-nord",
+   "offset_m": [
+    12.0,
+    0.0,
+    -5.5
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    61,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "mur-sud",
+   "op": "add",
+   "target": "arene/mur-sud",
+   "offset_m": [
+    12.0,
+    -40.5,
+    -5.5
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    61,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "mur-est",
+   "op": "add",
+   "target": "arene/mur-est",
+   "offset_m": [
+    42.25,
+    -20.25,
+    -5.5
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    0.5,
+    40,
+    15.5
+   ]
+  },
+  {
+   "id": "mur-ouest",
+   "op": "add",
+   "target": "arene/mur-ouest",
+   "offset_m": [
+    -18.25,
+    -20.25,
+    -5.5
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    0.5,
+    40,
+    15.5
+   ]
+  },
+  {
+   "id": "filet",
+   "op": "add",
+   "target": "arene/filet",
+   "offset_m": [
+    12.0,
+    -20.25,
+    10.0
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    61,
+    41,
+    0.1
+   ]
+  },
+  {
+   "id": "contrefort-a1",
+   "op": "add",
+   "target": "arene/contrefort-a1",
+   "offset_m": [
+    18.68,
+    -6.66,
+    -5.5
+   ],
+   "yaw_deg": 90,
+   "size_m": [
+    13.41,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "contrefort-a2",
+   "op": "add",
+   "target": "arene/contrefort-a2",
+   "offset_m": [
+    5.32,
+    -33.84,
+    -5.5
+   ],
+   "yaw_deg": -90,
+   "size_m": [
+    13.41,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "contrefort-b1",
+   "op": "add",
+   "target": "arene/contrefort-b1",
+   "offset_m": [
+    6.27,
+    -7.16,
+    -5.5
+   ],
+   "yaw_deg": 90,
+   "size_m": [
+    14.42,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "contrefort-b2",
+   "op": "add",
+   "target": "arene/contrefort-b2",
+   "offset_m": [
+    17.73,
+    -33.34,
+    -5.5
+   ],
+   "yaw_deg": -90,
+   "size_m": [
+    14.42,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "contrefort-c1",
+   "op": "add",
+   "target": "arene/contrefort-c1",
+   "offset_m": [
+    -10.42,
+    -24.55,
+    -5.5
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    15.77,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "contrefort-c2",
+   "op": "add",
+   "target": "arene/contrefort-c2",
+   "offset_m": [
+    34.42,
+    -15.95,
+    -5.5
+   ],
+   "yaw_deg": -180,
+   "size_m": [
+    15.77,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-a1",
+   "op": "add",
+   "target": "arene/croix-a1",
+   "offset_m": [
+    11.58,
+    -15.4,
+    -5.5
+   ],
+   "yaw_deg": -36.1,
+   "size_m": [
+    3.45,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-a1-travers",
+   "op": "add",
+   "target": "arene/croix-a1-travers",
+   "offset_m": [
+    11.58,
+    -15.4,
+    -5.5
+   ],
+   "yaw_deg": 53.9,
+   "size_m": [
+    11.96,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-a2",
+   "op": "add",
+   "target": "arene/croix-a2",
+   "offset_m": [
+    12.42,
+    -25.1,
+    -5.5
+   ],
+   "yaw_deg": 143.9,
+   "size_m": [
+    3.45,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-a2-travers",
+   "op": "add",
+   "target": "arene/croix-a2-travers",
+   "offset_m": [
+    12.42,
+    -25.1,
+    -5.5
+   ],
+   "yaw_deg": -126.1,
+   "size_m": [
+    11.96,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-b1",
+   "op": "add",
+   "target": "arene/croix-b1",
+   "offset_m": [
+    -4.95,
+    -10.92,
+    -5.5
+   ],
+   "yaw_deg": 100.1,
+   "size_m": [
+    3.16,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-b1-travers",
+   "op": "add",
+   "target": "arene/croix-b1-travers",
+   "offset_m": [
+    -4.95,
+    -10.92,
+    -5.5
+   ],
+   "yaw_deg": -169.9,
+   "size_m": [
+    11.09,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-b2",
+   "op": "add",
+   "target": "arene/croix-b2",
+   "offset_m": [
+    28.95,
+    -29.58,
+    -5.5
+   ],
+   "yaw_deg": -79.9,
+   "size_m": [
+    3.16,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-b2-travers",
+   "op": "add",
+   "target": "arene/croix-b2-travers",
+   "offset_m": [
+    28.95,
+    -29.58,
+    -5.5
+   ],
+   "yaw_deg": 10.1,
+   "size_m": [
+    11.09,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-c1",
+   "op": "add",
+   "target": "arene/croix-c1",
+   "offset_m": [
+    2.21,
+    -22.32,
+    -5.5
+   ],
+   "yaw_deg": 159.6,
+   "size_m": [
+    11.77,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-c1-travers",
+   "op": "add",
+   "target": "arene/croix-c1-travers",
+   "offset_m": [
+    2.21,
+    -22.32,
+    -5.5
+   ],
+   "yaw_deg": -110.4,
+   "size_m": [
+    8.39,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-c2",
+   "op": "add",
+   "target": "arene/croix-c2",
+   "offset_m": [
+    21.79,
+    -18.18,
+    -5.5
+   ],
+   "yaw_deg": -20.4,
+   "size_m": [
+    11.77,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-c2-travers",
+   "op": "add",
+   "target": "arene/croix-c2-travers",
+   "offset_m": [
+    21.79,
+    -18.18,
+    -5.5
+   ],
+   "yaw_deg": 69.6,
+   "size_m": [
+    8.39,
+    0.5,
+    15.5
+   ]
+  }
+ ],
+ "course": {
+  "laps": 0,
+  "passes": [],
+  "finish": 0,
+  "elements": [],
+  "target_lap_s": 60,
+  "v_max_mps": 18,
+  "start": {
+   "xy_m": [
+    7,
+    22
+   ],
+   "yaw_deg": 0
+  }
+ }
+}
