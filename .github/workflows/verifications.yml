@@ -36,11 +36,15 @@ jobs:
           refuser "Chemin personnel" \
             "$(grep -rInE --exclude-dir=.git '/(home|Users)/[A-Za-z]' . || true)"
           exit "$erreur"
+      - name: Essayer le script de contrôle
+        run: bash scripts/essai-verifier.sh
 
   rust:
     name: rust
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: 0
     defaults:
       run:
         working-directory: rust
@@ -48,6 +52,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Bibliothèques déjà compilées ; le code du projet, lui, est toujours recompilé.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
