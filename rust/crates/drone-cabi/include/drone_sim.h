@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 12
+#define DS_API_VERSION 17
 
 #define DS_OK 0
 
@@ -917,7 +917,7 @@ typedef struct DsGameState {
 
 /*
  Choix du joueur, comme pour `load_mode`, `open_map`, `choose_vehicle`, `load_weather` et
- `set_damage`. Monde : la Terre.
+ `set_damage`.
  */
 typedef struct DsRecordQuery {
   const char *mode;
@@ -937,6 +937,10 @@ typedef struct DsRecordQuery {
    */
   uint32_t damage;
   uint32_t reserved;
+  /*
+   NULL : la Terre. Sinon, `drone` est celui que ce monde impose.
+   */
+  const char *world;
 } DsRecordQuery;
 
 /*
@@ -963,6 +967,39 @@ typedef struct DsRecord {
    */
   uint32_t has_ghost;
 } DsRecord;
+
+/*
+ Monde choisi par `load_world`. Textes terminés par un zéro.
+ */
+typedef struct DsWorld {
+  double gravity;
+  /*
+   kg/m³ ; 0 sans air : aucune hélice ne pousse, et aucun son ne porte.
+   */
+  double rho;
+  double sound_speed;
+  /*
+   Une météo plus forte est refusée, rafales comprises.
+   */
+  double wind_max_mps;
+  /*
+   Hauteur du départ au-dessus de celui de la carte.
+   */
+  double start_height_m;
+  /*
+   Identifiant complet du drone imposé.
+   */
+  uint8_t drone[208];
+  /*
+   Nom du ciel à montrer.
+   */
+  uint8_t sky[72];
+  /*
+   Ce qui est réaliste, supposé et limité : à montrer avant le vol.
+   */
+  uint8_t about_fr[1200];
+  uint8_t about_en[1200];
+} DsWorld;
 
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
@@ -1005,14 +1042,16 @@ typedef struct DsApi {
                       const uint8_t *expected_hash,
                       uint32_t *request);
   /*
-   Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé.
+   Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé. Refusé si un
+   monde est choisi.
    */
   int32_t (*set_environment)(struct DsSession *s, const struct DsEnvironment *e);
   /*
    Lance Betaflight et le vol. Un fichier `settings` absent ou illisible est refusé ici ;
    un échec du lancement arrive par `DS_EVENT_FAILED`. NULL : réglages du drone choisi par
    `choose_vehicle`. Un `workdir` par drone : les réglages ne servent qu'à le créer, et un
-   `workdir` existant garde les siens.
+   `workdir` existant garde les siens. Hors de la Terre, le sous-dossier du monde sert à la
+   place : les réglages du pilote sur Terre ne changent jamais. `settings` y est refusé.
    */
   int32_t (*start)(struct DsSession *s,
                    const char *betaflight,
@@ -1102,7 +1141,8 @@ typedef struct DsApi {
   int32_t (*close_catalog)(struct DsCatalog *c);
   /*
    Drone et réglages Betaflight du catalogue. Un `id` sans « / » vise `etherfpv.base`. En cas
-   de refus, le drone précédent reste choisi. Avant `start`. Attend le disque.
+   de refus, le drone précédent reste choisi. Sur un monde, seul le sien est accepté. Avant
+   `start`. Attend le disque.
    */
   int32_t (*choose_vehicle)(struct DsSession *s,
                             uint32_t seat,
@@ -1185,6 +1225,17 @@ typedef struct DsApi {
                          uint32_t *count,
                          char *error,
                          uintptr_t error_len);
+  /*
+   Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
+   Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau. Refusé si
+   la météo ou le mode déjà choisis n'y sont pas possibles ; le monde précédent reste alors.
+   Ensuite, tout autre drone et `set_environment` sont refusés. Attend le disque.
+   */
+  int32_t (*load_world)(struct DsSession *s, const struct DsCatalog *c, const char *id);
+  /*
+   `DS_ERROR_STATE` sur Terre.
+   */
+  int32_t (*get_world)(struct DsSession *s, struct DsWorld *out);
 } DsApi;
 
 #ifdef __cplusplus

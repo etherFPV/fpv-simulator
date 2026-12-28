@@ -1,5 +1,5 @@
 //! La session vue par l'appelant : préparation, vol, événements.
-use crate::catalog::{self, DsCatalog};
+use crate::catalog::{self, DsCatalog, World as OtherWorld};
 use crate::game::{Aim, Board, describe};
 use crate::input::Input;
 use crate::types::*;
@@ -12,7 +12,7 @@ use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameSetup, Kind, Labels, Level,
     Mode, Part, Phase, Place, Pose, ProfileSetup, Record, RecordNews, Saving, Session,
-    SessionConfig, SimConfig, Start,
+    SessionConfig, SimConfig, Start, environment,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -21,7 +21,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use weather::{Scenario, Setup, Weather};
+use weather::{Planet, Scenario, Setup, Weather};
 
 pub enum Failure {
     Argument(&'static str),
@@ -77,6 +77,8 @@ pub struct DsSession {
     profile: Option<(PathBuf, String)>,
     env: Environment,
     wind: DVec3,
+    /// Monde du catalogue ; `None` : la Terre, ou le milieu de `set_environment`.
+    planet: Option<Planet>,
     /// Choisie avant le départ. Construite au départ, quand l'altitude du sol est connue.
     weather: Option<Setup>,
     damage: Level,
@@ -118,6 +120,7 @@ impl DsSession {
             profile: None,
             env: Environment::default(),
             wind: DVec3::ZERO,
+            planet: None,
             weather: None,
             damage: Level::Off,
             map: Map {
@@ -163,6 +166,10 @@ impl DsSession {
         self.preparing()?;
         let text = str::from_utf8(toml).map_err(|e| Failure::Failed(e.to_string()))?;
         let params = DroneParams::from_toml(text).map_err(|e| Failure::Failed(e.to_string()))?;
+        if self.planet.is_some() {
+            return Err(Failure::State("Le monde choisi impose son drone"));
+        }
+        self.fits_here(&params)?;
         self.vehicle = Some(params);
         self.settings = None;
         self.drone_id.clear();
@@ -171,11 +178,70 @@ impl DsSession {
 
     pub fn choose_vehicle(&mut self, catalog: &DsCatalog, id: &[u8]) -> Result<(), Failure> {
         self.preparing()?;
+        if self.planet.is_some() {
+            let id = catalog::resolve(id)?;
+            return check_same(&self.drone_id, id.as_str());
+        }
         let drone = catalog.drone(id)?;
+        self.fits_here(&drone.params)?;
         self.vehicle = Some(drone.params);
         self.settings = Some(drone.settings);
         self.drone_id = catalog::resolve(id)?.to_string();
         Ok(())
+    }
+
+    /// Sur Terre : refuse un drone fait pour l'air d'un autre monde.
+    fn fits_here(&self, params: &DroneParams) -> Result<(), Failure> {
+        if self.env == Environment::default() {
+            environment(None, params).map_err(|e| Failure::Failed(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    pub fn load_world(&mut self, catalog: &DsCatalog, id: &[u8]) -> Result<(), Failure> {
+        self.preparing()?;
+        let world = catalog.world(id)?;
+        if let Some(weather) = &self.weather {
+            check_wind(&world.planet, &weather.scenario)?;
+        }
+        if let Some(mode) = &self.mode {
+            check_mode(&world.planet, mode)?;
+        }
+        self.vehicle = Some(world.drone.params);
+        self.settings = Some(world.drone.settings);
+        self.drone_id = world.drone_id.to_string();
+        self.env = world.env;
+        self.wind = DVec3::ZERO;
+        self.planet = Some(world.planet);
+        Ok(())
+    }
+
+    /// Retour sur Terre. Sans effet si on y est déjà.
+    pub fn leave_world(&mut self) -> Result<(), Failure> {
+        self.preparing()?;
+        if self.planet.take().is_some() {
+            self.vehicle = None;
+            self.settings = None;
+            self.drone_id.clear();
+            self.env = Environment::default();
+        }
+        Ok(())
+    }
+
+    pub fn world(&self) -> Result<DsWorld, Failure> {
+        let p = self.planet.as_ref();
+        let p = p.ok_or(Failure::State("Aucun autre monde choisi : la Terre"))?;
+        Ok(DsWorld {
+            gravity: p.gravity_mps2,
+            rho: p.rho_kg_m3,
+            sound_speed: p.sound_speed_mps,
+            wind_max_mps: p.wind_max_mps,
+            start_height_m: p.start_height_m,
+            drone: text(&self.drone_id),
+            sky: text(&p.sky),
+            about_fr: text(&p.about.fr),
+            about_en: text(&p.about.en),
+        })
     }
 
     pub fn load_map(
@@ -207,6 +273,9 @@ impl DsSession {
         let (passes, finish) = course.map_or((0, 0), |c| (c.passes.len(), c.finish));
         let accepted = mode.accepts(passes);
         accepted.map_err(|e| Failure::Failed(e.to_string()))?;
+        if let Some(planet) = &self.planet {
+            check_mode(planet, &mode)?;
+        }
         self.board = Board::new(passes, finish);
         self.mode = Some(Arc::new(mode));
         Ok(())
@@ -287,6 +356,9 @@ impl DsSession {
     }
 
     pub fn set_environment(&mut self, e: &DsEnvironment) -> Result<(), Failure> {
+        if self.planet.is_some() {
+            return Err(Failure::State("Le monde choisi impose son air"));
+        }
         let wind = DVec3::from_array(e.wind_mps);
         let env = Environment {
             gravity: e.gravity,
@@ -325,6 +397,13 @@ impl DsSession {
         if self.damage != Level::Off && params.damage.is_none() {
             return Err(Failure::Failed(DamageRefused::Undescribed.to_string()));
         }
+        let mut workdir = workdir;
+        if let Some(planet) = &self.planet {
+            if settings.is_some() {
+                return Err(Failure::Argument("Le monde choisi impose ses réglages"));
+            }
+            workdir.push(&planet.id);
+        }
         let settings = match settings {
             Some(path) => std::fs::read_to_string(&path)
                 .map_err(|e| Failure::Failed(format!("{} : {e}", path.display())))?,
@@ -333,7 +412,7 @@ impl DsSession {
             ))?,
         };
         let course = self.map.course.as_ref();
-        let start: Pose = course.map_or(
+        let ground: Pose = course.map_or(
             Pose {
                 ground: DVec3::ZERO,
                 yaw: 0.0,
@@ -343,6 +422,11 @@ impl DsSession {
                 yaw: c.start.azimuth_deg.to_radians(),
             },
         );
+        let height = self.planet.as_ref().map_or(0.0, |p| p.start_height_m);
+        let start = Pose {
+            ground: ground.ground + DVec3::Z * height,
+            ..ground
+        };
         let config = SessionConfig {
             sim: SimConfig {
                 params,
@@ -362,7 +446,7 @@ impl DsSession {
             },
         };
         let weather = self.weather.clone().map(|mut setup| {
-            setup.ground_z_m = start.ground.z;
+            setup.ground_z_m = ground.ground.z;
             build(setup)
         });
         let weather = weather.transpose()?;
@@ -396,6 +480,9 @@ impl DsSession {
         seed: Option<u64>,
         shelter: f64,
     ) -> Result<(), Failure> {
+        if let (Some(planet), Some(scenario)) = (&self.planet, &scenario) {
+            check_wind(planet, scenario)?;
+        }
         let course = self.map.course.as_ref();
         let ground_z_m = course.map_or(0.0, |c| c.start.position_m[2]);
         let setup = scenario.map(|scenario| Setup {
@@ -523,12 +610,17 @@ impl DsSession {
             .ok_or(Failure::State("Aucun drone choisi"))?;
         let reach = contact_points(p).map(|r| r.length()).fold(0.0, f64::max);
         let kf: f64 = p.rotors.iter().map(|r| r.prop.kf).sum();
+        let (gravity, air) = match &self.planet {
+            Some(w) if w.rho_kg_m3 > 0.0 => (w.gravity_mps2, w.rho_kg_m3 / p.rho_ref),
+            // Sans air, aucun stationnaire : celui de la Terre sert encore d'échelle.
+            _ => (Environment::default().gravity, 1.0),
+        };
         Ok(DsVehicle {
             camera_pos_m: p.camera.pos_m,
             camera_tilt_rad: p.camera.tilt_rad,
             camera_fov_rad: p.camera.fov_h_rad,
             diameter_m: 2.0 * reach,
-            hover_rad_s: (p.body.mass_kg * Environment::default().gravity / kf).sqrt(),
+            hover_rad_s: (p.body.mass_kg * gravity / (kf * air)).sqrt(),
             can_be_damaged: p.damage.is_some().into(),
             reserved: 0,
         })
@@ -774,6 +866,32 @@ impl Drop for DsSession {
 }
 
 const NO_MODE: Failure = Failure::State("Aucun mode de jeu choisi");
+
+fn check_wind(planet: &Planet, scenario: &Scenario) -> Result<(), Failure> {
+    let checked = planet.check_wind(scenario);
+    checked.map_err(|e| Failure::Failed(e.to_string()))
+}
+
+fn check_mode(planet: &Planet, mode: &Mode) -> Result<(), Failure> {
+    if planet.rho_kg_m3 == 0.0 && mode.kind == Kind::Race {
+        let why = "Pas d'air : aucune hélice ne peut pousser. Choisir le vol libre";
+        return Err(Failure::Failed(why.into()));
+    }
+    Ok(())
+}
+
+/// Refuse un autre drone que celui de ce monde.
+pub fn check_drone(world: &OtherWorld, id: &[u8]) -> Result<(), Failure> {
+    check_same(world.drone_id.as_str(), catalog::resolve(id)?.as_str())
+}
+
+fn check_same(imposed: &str, asked: &str) -> Result<(), Failure> {
+    if imposed == asked {
+        return Ok(());
+    }
+    let why = format!("Le monde choisi impose son drone : {imposed}");
+    Err(Failure::Failed(why))
+}
 
 /// Carte sans parcours, en vol libre : seul le départ compte.
 fn no_course(start: Pose) -> Course {

@@ -1,7 +1,8 @@
 //! Records à battre, lus sans session.
 use crate::catalog::DsCatalog;
-use crate::session::{Failure, build, damage_level};
+use crate::session::{Failure, build, check_drone, damage_level};
 use crate::types::*;
+use drone_core::Environment;
 use drone_runtime::{BestTimes, Choice, Device, Flight, best_times};
 use std::path::Path;
 use weather::Setup;
@@ -15,6 +16,7 @@ pub struct Query<'a> {
     pub seed: Option<u64>,
     pub shelter: f64,
     pub damage: u32,
+    pub world: Option<&'a [u8]>,
 }
 
 /// Les records, et les notes du profil.
@@ -33,11 +35,20 @@ pub fn read(
             ground_z_m: 0.0,
         })
     });
+    let (params, env) = match q.world {
+        None => (catalog.drone(q.drone)?.params, Environment::default()),
+        Some(id) => {
+            let world = catalog.world(id)?;
+            check_drone(&world, q.drone)?;
+            (world.drone.params, world.env)
+        }
+    };
     let choice = Choice {
         damage: damage_level(q.damage)?,
         weather: weather.transpose()?,
         mode: &catalog.mode(q.mode)?,
-        params: &catalog.drone(q.drone)?.params,
+        params: &params,
+        env,
         map: catalog.map_hash(q.map)?,
     };
     let found = best_times(root, id, choice).map_err(|e| Failure::Failed(e.to_string()))?;

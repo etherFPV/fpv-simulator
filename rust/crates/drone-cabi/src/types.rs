@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 12;
+pub const DS_API_VERSION: u32 = 17;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -337,7 +337,7 @@ pub struct DsGameState {
 }
 
 /// Choix du joueur, comme pour `load_mode`, `open_map`, `choose_vehicle`, `load_weather` et
-/// `set_damage`. Monde : la Terre.
+/// `set_damage`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct DsRecordQuery {
@@ -352,6 +352,29 @@ pub struct DsRecordQuery {
     /// `DS_DAMAGE_*`
     pub damage: u32,
     pub reserved: u32,
+    /// NULL : la Terre. Sinon, `drone` est celui que ce monde impose.
+    pub world: *const c_char,
+}
+
+/// Monde choisi par `load_world`. Textes terminés par un zéro.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsWorld {
+    pub gravity: f64,
+    /// kg/m³ ; 0 sans air : aucune hélice ne pousse, et aucun son ne porte.
+    pub rho: f64,
+    pub sound_speed: f64,
+    /// Une météo plus forte est refusée, rafales comprises.
+    pub wind_max_mps: f64,
+    /// Hauteur du départ au-dessus de celui de la carte.
+    pub start_height_m: f64,
+    /// Identifiant complet du drone imposé.
+    pub drone: [u8; 208],
+    /// Nom du ciel à montrer.
+    pub sky: [u8; 72],
+    /// Ce qui est réaliste, supposé et limité : à montrer avant le vol.
+    pub about_fr: [u8; 1200],
+    pub about_en: [u8; 1200],
 }
 
 /// Records d'un pilotage. Temps à 0 : aucun.
@@ -623,7 +646,9 @@ const _: () = {
     assert!(size_of::<DsWeather>() == 104);
     assert!(size_of::<DsGameState>() == 184);
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
-    assert!(size_of::<DsRecordQuery>() == 56);
+    assert!(size_of::<DsRecordQuery>() == 64);
+    assert!(size_of::<DsWorld>() == 2720);
+    assert!(offset_of!(DsWorld, about_fr) == 320);
     assert!(size_of::<DsRecord>() == 40);
     assert!(offset_of!(DsGameState, has_delta) == 56);
     assert!(offset_of!(DsGameState, flight_s) == 88);

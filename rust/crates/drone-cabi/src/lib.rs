@@ -63,12 +63,14 @@ pub struct DsApi {
         expected_hash: *const u8,
         request: *mut u32,
     ) -> i32,
-    /// Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé.
+    /// Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé. Refusé si un
+    /// monde est choisi.
     pub set_environment: unsafe extern "C" fn(s: *mut DsSession, e: *const DsEnvironment) -> i32,
     /// Lance Betaflight et le vol. Un fichier `settings` absent ou illisible est refusé ici ;
     /// un échec du lancement arrive par `DS_EVENT_FAILED`. NULL : réglages du drone choisi par
     /// `choose_vehicle`. Un `workdir` par drone : les réglages ne servent qu'à le créer, et un
-    /// `workdir` existant garde les siens.
+    /// `workdir` existant garde les siens. Hors de la Terre, le sous-dossier du monde sert à la
+    /// place : les réglages du pilote sur Terre ne changent jamais. `settings` y est refusé.
     pub start: unsafe extern "C" fn(
         s: *mut DsSession,
         betaflight: *const c_char,
@@ -148,7 +150,8 @@ pub struct DsApi {
     /// Les cartes ouvertes et les drones choisis restent valables. NULL accepté.
     pub close_catalog: unsafe extern "C" fn(c: *mut DsCatalog) -> i32,
     /// Drone et réglages Betaflight du catalogue. Un `id` sans « / » vise `etherfpv.base`. En cas
-    /// de refus, le drone précédent reste choisi. Avant `start`. Attend le disque.
+    /// de refus, le drone précédent reste choisi. Sur un monde, seul le sien est accepté. Avant
+    /// `start`. Attend le disque.
     pub choose_vehicle: unsafe extern "C" fn(
         s: *mut DsSession,
         seat: u32,
@@ -223,6 +226,14 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
+    /// Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau. Refusé si
+    /// la météo ou le mode déjà choisis n'y sont pas possibles ; le monde précédent reste alors.
+    /// Ensuite, tout autre drone et `set_environment` sont refusés. Attend le disque.
+    pub load_world:
+        unsafe extern "C" fn(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32,
+    /// `DS_ERROR_STATE` sur Terre.
+    pub get_world: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsWorld) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -271,6 +282,8 @@ static API: DsApi = DsApi {
     unranked_reasons,
     open_profile,
     records_get,
+    load_world,
+    get_world,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -468,6 +481,7 @@ unsafe extern "C" fn records_get(
                 seed: q.seed.as_ref().copied(),
                 shelter: q.shelter,
                 damage: q.damage,
+                world: word(q.world, "").ok(),
             };
             records::read(c, &root, &id, &query)
         }
@@ -506,6 +520,24 @@ unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *cons
             s.load_mode(c, id)
         })
     }
+}
+
+unsafe extern "C" fn load_world(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            if id.is_null() {
+                return s.leave_world();
+            }
+            let (c, id) = wanted(c, id)?;
+            s.load_world(c, id)
+        })
+    }
+}
+
+unsafe extern "C" fn get_world(s: *mut DsSession, out: *mut DsWorld) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.world()?)) }
 }
 
 unsafe extern "C" fn game_command(s: *mut DsSession, command: u32) -> i32 {

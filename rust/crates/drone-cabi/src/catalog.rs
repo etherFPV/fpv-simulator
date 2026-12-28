@@ -3,11 +3,13 @@ use crate::package::DsPackage;
 use crate::session::Failure;
 use crate::types::*;
 use content_id::ContentId;
+use drone_core::Environment;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent};
+use drone_runtime::environment;
 use std::ffi::{CString, c_char};
 use std::path::Path;
 use std::ptr::null;
-use weather::Scenario;
+use weather::{Planet, Scenario};
 
 /// Extension visée par un identifiant sans « / ».
 const BASE: &str = "etherfpv.base";
@@ -22,6 +24,15 @@ pub struct DsCatalog {
     texts: Vec<CString>,
     #[expect(dead_code, reason = "garde en vie les listes de `contents`")]
     looks: Vec<Vec<*const c_char>>,
+}
+
+/// Un monde et ce qu'il impose.
+pub struct World {
+    pub planet: Planet,
+    pub drone_id: ContentId,
+    /// Réglages : ceux du drone, puis ceux du monde.
+    pub drone: DroneContent,
+    pub env: Environment,
 }
 
 impl DsCatalog {
@@ -89,6 +100,25 @@ impl DsCatalog {
 
     pub fn mode(&self, id: &[u8]) -> Result<drone_runtime::Mode, Failure> {
         self.catalog.mode(&resolve(id)?).map_err(failed)
+    }
+
+    pub fn world(&self, id: &[u8]) -> Result<World, Failure> {
+        let id = resolve(id)?;
+        let planet = self.catalog.world(&id).map_err(failed)?;
+        let drone_id = ContentId::resolve(&planet.drone, id.extension()).map_err(failed)?;
+        let mut drone = self.catalog.drone(&drone_id).map_err(failed)?;
+        let env = environment(Some(&planet), &drone.params).map_err(failed)?;
+        if let Some(preset) = &planet.preset {
+            // Après les réglages du drone : la dernière ligne l'emporte.
+            drone.settings += "\n";
+            drone.settings += &preset.lines();
+        }
+        Ok(World {
+            planet,
+            drone_id,
+            drone,
+            env,
+        })
     }
 
     /// Empreinte du décor et du parcours. Relit toute la carte.

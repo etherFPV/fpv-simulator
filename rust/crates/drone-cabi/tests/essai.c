@@ -24,7 +24,9 @@ _Static_assert(sizeof(DsGameState) == 184, "DsGameState");
 _Static_assert(offsetof(DsGameState, has_delta) == 56, "has_delta");
 _Static_assert(offsetof(DsGameState, flight_s) == 88, "flight_s");
 _Static_assert(offsetof(DsGameState, ghost_position_m) == 120, "ghost_position_m");
-_Static_assert(sizeof(DsRecordQuery) == 56, "DsRecordQuery");
+_Static_assert(sizeof(DsRecordQuery) == 64, "DsRecordQuery");
+_Static_assert(sizeof(DsWorld) == 2720, "DsWorld");
+_Static_assert(offsetof(DsWorld, about_fr) == 320, "about_fr");
 _Static_assert(sizeof(DsRecord) == 40, "DsRecord");
 _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
@@ -293,7 +295,7 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(api->open_catalog(base, &c, erreur, sizeof erreur) == DS_OK && c && !erreur[0]);
   VERIFIER(api->catalog_view(NULL, &v) == DS_ERROR_ARGUMENT);
   VERIFIER(api->catalog_view(c, NULL) == DS_ERROR_ARGUMENT);
-  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 15);
+  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 19);
   VERIFIER(!strcmp(v.contents[0].id, "etherfpv.base/5inch-6s") && !strcmp(v.contents[0].kind, "drone"));
   VERIFIER(!strcmp(v.contents[0].title_fr, "5 pouces 6S") && !strcmp(v.contents[0].title_en, "5-inch 6S"));
   VERIFIER(!strcmp(v.contents[5].kind, "map") && !strcmp(v.contents[6].kind, "weather"));
@@ -301,12 +303,13 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[14].kind, "mode"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.5.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.6.0"));
     /* Seul le bando propose des ambiances ; la première est celle par défaut. */
     VERIFIER(un->look_count == (k == 4 ? 2 : 0));
   }
 
   VERIFIER(!strcmp(v.contents[4].id, "etherfpv.base/bando"));
+  VERIFIER(!strcmp(v.contents[16].id, "etherfpv.base/mars") && !strcmp(v.contents[16].kind, "world"));
   VERIFIER(!strcmp(v.contents[4].looks[0], "overcast") && !strcmp(v.contents[4].looks[1], "evening"));
 
   VERIFIER(api->create(NULL, &s) == DS_OK);
@@ -507,7 +510,70 @@ static void records_absents(const char *base) {
   refuse_records(c, racine, &q, DS_ERROR_ARGUMENT, "dégâts");
   q = ALLER_RETOUR, q.weather = "brise", q.shelter = 2;
   refuse_records(c, racine, &q, DS_ERROR_FAILED, "shelter");
+  q = ALLER_RETOUR, q.world = "titan";
+  VERIFIER(records(c, racine, &q, r) == 0);
+  q.world = "mars";
+  refuse_records(c, racine, &q, DS_ERROR_FAILED, "etherfpv.base/mars-5kg");
+  q.world = "absent";
+  refuse_records(c, racine, &q, DS_ERROR_FAILED, "etherfpv.base/absent");
   VERIFIER(api->close_catalog(c) == DS_OK);
+}
+
+static void refuse_monde(int32_t code, int32_t attendu, const char *mot) {
+  char m[512];
+  api->last_error(s, m, sizeof m);
+  if (code != attendu || !strstr(m, mot)) fprintf(stderr, "code %d : %s\n", code, m), exit(1);
+}
+
+/* Le monde choisi impose son drone, son air et ses limites, dans tous les ordres. */
+static void mondes(const char *base) {
+  DsCatalog *c;
+  DsWorld w;
+  DsVehicle v;
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  refuse_monde(api->get_world(s, &w), DS_ERROR_STATE, "Terre");
+  VERIFIER(api->load_world(s, NULL, NULL) == DS_OK);
+  refuse_monde(api->choose_vehicle(s, 0, c, "mars-5kg"), DS_ERROR_FAILED, "0.017");
+  refuse_monde(api->load_world(s, c, "absent"), DS_ERROR_FAILED, "etherfpv.base/absent");
+  refuse_monde(api->load_world(s, c, "calme"), DS_ERROR_FAILED, "etherfpv.base/calme");
+  refuse_monde(api->load_world(s, NULL, "mars"), DS_ERROR_ARGUMENT, "Catalogue");
+  VERIFIER(api->get_vehicle(s, 0, &v) == DS_ERROR_STATE); /* aucun refus n'a rien choisi */
+
+  VERIFIER(api->load_world(s, c, "mars") == DS_OK && api->get_world(s, &w) == DS_OK);
+  VERIFIER(!strcmp((char *)w.drone, "etherfpv.base/mars-5kg") && w.wind_max_mps == 14 && w.rho < 0.02);
+  VERIFIER(strstr((char *)w.about_fr, "14 m/s au plus") && strstr((char *)w.about_en, "14 m/s at most"));
+  VERIFIER(api->load_weather(s, c, "rafales", NULL, 0) == DS_OK);
+
+  /* La météo d'abord : le monde est refusé, et le précédent reste. */
+  refuse_monde(api->load_world(s, c, "titan"), DS_ERROR_FAILED, "Titan");
+  VERIFIER(api->get_world(s, &w) == DS_OK && w.wind_max_mps == 14);
+  /* Le monde d'abord : la météo est refusée. */
+  VERIFIER(api->load_weather(s, c, "calme", NULL, 0) == DS_OK && api->load_world(s, c, "titan") == DS_OK);
+  refuse_monde(api->load_weather(s, c, "rafales", NULL, 0), DS_ERROR_FAILED, "Titan");
+  VERIFIER(api->get_world(s, &w) == DS_OK && w.wind_max_mps == 3 && w.rho > 5 && w.gravity == 1.35);
+  VERIFIER(!strcmp((char *)w.sky, "titan") && w.start_height_m == 0);
+  VERIFIER(api->get_vehicle(s, 0, &v) == DS_OK && v.hover_rad_s > 185 && v.hover_rad_s < 191);
+  refuse_monde(api->choose_vehicle(s, 0, c, "whoop-65-1s"), DS_ERROR_FAILED, "etherfpv.base/5inch-6s");
+  VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
+  DsEnvironment terre = {9.80665, 1.225, 340.0, 1.0, 1.0, {0, 0, 0}};
+  refuse_monde(api->set_environment(s, &terre), DS_ERROR_STATE, "air");
+  refuse_monde(api->start(s, "/absent.elf", "/absent.txt", "/tmp", 1), DS_ERROR_ARGUMENT, "réglages");
+
+  /* Sans air, pas de course, dans les deux ordres. */
+  charger(PARCOURS);
+  VERIFIER(api->load_mode(s, c, "contre-la-montre") == DS_OK);
+  refuse_monde(api->load_world(s, c, "lune"), DS_ERROR_FAILED, "Pas d'air");
+  VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK && api->load_world(s, c, "lune") == DS_OK);
+  refuse_monde(api->load_mode(s, c, "contre-la-montre"), DS_ERROR_FAILED, "Pas d'air");
+  VERIFIER(api->get_world(s, &w) == DS_OK && w.rho == 0 && w.start_height_m == 10);
+
+  /* De retour sur Terre, le drone est à choisir de nouveau, parmi tous. */
+  VERIFIER(api->load_world(s, NULL, NULL) == DS_OK && api->get_world(s, &w) == DS_ERROR_STATE);
+  VERIFIER(api->get_vehicle(s, 0, &v) == DS_ERROR_STATE);
+  VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK && api->get_vehicle(s, 0, &v) == DS_OK);
+  VERIFIER(v.hover_rad_s > 1050 && api->load_weather(s, c, "rafales", NULL, 0) == DS_OK);
+  VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
+  s = NULL;
 }
 
 /* Copie de la base, abîmée après puis avant l'ouverture. */
@@ -889,6 +955,67 @@ static void sortir(const char *base, char **a) {
   s = NULL;
 }
 
+/* Part sur ce monde, à côté des réglages de la Terre, jusqu'à la réponse de Betaflight. */
+static DsSeatState partir(const DsCatalog *c, const char *monde, char **a) {
+  DsSeatState e;
+  VERIFIER(api->create(NULL, &s) == DS_OK && api->load_world(s, c, monde) == DS_OK);
+  charger("");
+  VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  VERIFIER(api->load_world(s, c, "mars") == DS_ERROR_STATE && api->load_world(s, NULL, NULL) == DS_ERROR_STATE);
+  double debut = maintenant();
+  do {
+    dormir(0.002), evenements();
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
+    VERIFIER(maintenant() - debut < 25 && !VU(DS_EVENT_FAILED));
+  } while (e.phase != DS_PHASE_FLYING);
+  return e;
+}
+
+/* Vrai Betaflight. Lune : le drone tombe de 10 m. Titan : gaz en bas, batterie pleine, il ne monte pas,
+ * ce que seul le préréglage permet ; et les réglages de la Terre restent les mêmes octets. */
+static void mondes_voles(const char *base, char **a) {
+  DsCatalog *c;
+  DsSeatState e;
+  char ordre[1024];
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  snprintf(ordre, sizeof ordre, "cp '%s/eeprom.bin' '%s/terre.bin'", a[2], a[2]);
+  VERIFIER(system(ordre) == 0);
+
+  e = partir(c, "lune", a);
+  VERIFIER(e.position_m[2] > 9.5 && e.position_m[2] < 10.2);
+  double depart = e.time_s, vitesse = 0, duree = 0;
+  while (!VU(DS_EVENT_IMPACT)) {
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && e.time_s - depart < 6);
+    if (-e.velocity_mps[2] > vitesse) vitesse = -e.velocity_mps[2], duree = e.time_s - depart;
+    evenements(), dormir(0.002);
+  }
+  printf("Lune : tombé en %.2f s, arrivé à %.2f m/s\n", duree, vitesse);
+  VERIFIER(duree > 3.3 && duree < 3.7 && vitesse > 5.5 && vitesse < 5.8);
+  VERIFIER(api->destroy(s) == DS_OK);
+  vus = 0;
+
+  e = partir(c, "titan", a);
+  for (double debut = maintenant(); !e.has_report || e.arming_blocks; dormir(0.02), evenements()) {
+    VERIFIER(maintenant() - debut < 25 && api->sample(s, 0, 0.0, &e) == DS_OK);
+  }
+  double sol = e.position_m[2], haut = 0, regime = 0;
+  voies(1500, 1500, 1000, 1);
+  for (double debut = maintenant(); maintenant() - debut < 5; dormir(0.02), evenements()) {
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
+    if (e.position_m[2] - sol > haut) haut = e.position_m[2] - sol;
+    if (e.rotor_rad_s[0] > regime) regime = e.rotor_rad_s[0];
+  }
+  printf("Titan : gaz en bas, monté de %.4f m, %.0f rad/s\n", haut, regime);
+  VERIFIER(e.armed && regime > 50 && haut < 0.05);
+  VERIFIER(api->destroy(s) == DS_OK && api->close_catalog(c) == DS_OK);
+  s = NULL;
+  snprintf(ordre, sizeof ordre, "cd '%s' && cmp eeprom.bin terre.bin && test -s titan/eeprom.bin && test -s lune/eeprom.bin", a[2]);
+  VERIFIER(system(ordre) == 0);
+}
+
 static void cycles(const char *toml, size_t n, char **a) {
   double pire = 0;
   for (int k = 0; k < 20; k++) {
@@ -935,9 +1062,11 @@ int main(int argc, char **argv) {
   catalogue_abime(getenv("DRONE_BASE"));
   meteo(getenv("DRONE_BASE"));
   modes(getenv("DRONE_BASE"));
+  mondes(getenv("DRONE_BASE"));
   records_absents(getenv("DRONE_BASE"));
   if (argc == 7) {
     vol(getenv("DRONE_BASE"), argv + 4);
+    mondes_voles(getenv("DRONE_BASE"), argv + 4);
     profil_rouvert(getenv("DRONE_BASE_COURTE"), argv + 4);
     sortir(getenv("DRONE_BASE_COURTE"), argv + 4);
     cycles(toml, n, argv + 4);
