@@ -215,7 +215,7 @@ bool FDroneUiTextsTest::RunTest(const FString&)
 	// Clés composées à l'exécution : étapes, gestes refusés et valeurs nommées.
 	for (int32 i = 0; i <= (int32)EDroneUiStep::Done; ++i)
 	{
-		TestTrue(FString::Printf(TEXT("étape %d"), i), French.Table.Contains(FString::Printf(TEXT("etape.%d"), i)) && French.Table.Contains(FString::Printf(TEXT("etape.%d.detail"), i)) && (i == 0 || i > 7 || French.Table.Contains(FString::Printf(TEXT("geste.%d"), i))));
+		TestTrue(FString::Printf(TEXT("étape %d"), i), French.Table.Contains(FString::Printf(TEXT("etape.%d"), i)) && French.Table.Contains(FString::Printf(TEXT("etape.%d.detail"), i)) && (i == 0 || i > 8 || French.Table.Contains(FString::Printf(TEXT("geste.%d"), i))));
 	}
 	for (int32 i = 0; i < DroneUiOptionCount; ++i)
 	{

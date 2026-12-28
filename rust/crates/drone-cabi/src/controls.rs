@@ -4,10 +4,11 @@
 use crate::session::{Failure, text};
 use crate::types::*;
 use drone_radio::{
-    Calibration, CalibrationWizard, DeviceChoice, DeviceId, DeviceInfo, RadioStatus, RadioThread,
-    WizardError, WizardStep, choose_device, default_calibration, list_devices,
+    Calibration, CalibrationError, CalibrationWizard, DeviceChoice, DeviceId, DeviceInfo,
+    RadioStatus, RadioThread, WizardError, WizardStep, choose_device, default_calibration,
+    list_devices,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -183,7 +184,8 @@ struct Desk {
     devices: Vec<(DeviceInfo, u32)>,
     using: Option<Using>,
     wizard: Option<CalibrationWizard>,
-    error: Option<WizardError>,
+    /// `DS_GESTURE_*`
+    error: u32,
     connected: bool,
     saves: u32,
     /// Ce que le joueur doit savoir ; vide si tout va bien.
@@ -198,7 +200,7 @@ impl Desk {
             devices: Vec::new(),
             using: None,
             wizard: None,
-            error: None,
+            error: DS_GESTURE_OK,
             connected: false,
             saves: 0,
             note: String::new(),
@@ -272,7 +274,7 @@ impl Desk {
     fn act(&mut self, action: u32, value: u32) {
         let step = match (action, &mut self.wizard) {
             (DS_CONTROL_START, _) => {
-                self.error = None;
+                self.error = DS_GESTURE_OK;
                 self.note.clear();
                 let using = self.using.as_ref();
                 self.wizard = using.map(|u| CalibrationWizard::new(&u.device, &u.calibration));
@@ -296,7 +298,7 @@ impl Desk {
             }
             (DS_CONTROL_SAVE, Some(w)) => {
                 if let Some(calibration) = w.calibration()
-                    && self.save(&calibration)
+                    && self.save(&calibration, Calibration::save)
                 {
                     self.wizard = None;
                     self.settle();
@@ -307,7 +309,7 @@ impl Desk {
             (DS_CONTROL_SKIP, Some(w)) if w.step().is_optional() => Ok(w.skip()),
             _ => return,
         };
-        self.error = step.err();
+        self.error = step.err().map_or(DS_GESTURE_OK, gesture);
     }
 
     /// Change l'étalonnage du joueur et l'enregistre. Rien ne change en cas de refus.
@@ -319,13 +321,17 @@ impl Desk {
         }
         let mut calibration = using.calibration.clone();
         f(&mut calibration);
-        if self.save(&calibration) {
+        if self.save(&calibration, Calibration::save_adjustment) {
             self.settle();
         }
     }
 
-    fn save(&mut self, calibration: &Calibration) -> bool {
-        if let Err(e) = calibration.save(&self.dir) {
+    fn save(
+        &mut self,
+        calibration: &Calibration,
+        write: fn(&Calibration, &Path) -> Result<PathBuf, CalibrationError>,
+    ) -> bool {
+        if let Err(e) = write(calibration, &self.dir) {
             self.note = e.to_string();
             return false;
         }
@@ -347,16 +353,16 @@ impl Desk {
         if !status.connected {
             if was {
                 wizard.device_lost();
-                self.error = None;
+                self.error = DS_GESTURE_UNPLUGGED;
             }
             return;
         }
         wizard.observe(&status.raw);
         let step = wizard.step();
         match wizard.advance(time_s) {
-            Ok(next) if next != step => self.error = None,
+            Ok(next) if next != step => self.error = DS_GESTURE_OK,
             Ok(_) => {}
-            Err(e) => self.error = Some(e),
+            Err(e) => self.error = gesture(e),
         }
     }
 
@@ -377,7 +383,7 @@ impl Desk {
             wizard_active: self.wizard.is_some().into(),
             wizard_step: DS_STEP_REST,
             wizard_optional: 0,
-            wizard_error: self.error.map_or(DS_GESTURE_OK, gesture),
+            wizard_error: self.error,
             saves: self.saves,
             note: text(&self.note),
         };
@@ -446,7 +452,6 @@ fn gesture(e: WizardError) -> u32 {
 mod tests {
     use super::*;
     use drone_radio::{AxisInfo, RawState};
-    use std::path::Path;
 
     /// Radio de modèle inconnu : huit axes, seize boutons.
     fn radio(name: &str) -> DeviceInfo {
@@ -593,6 +598,15 @@ mod tests {
         act(&mut desk, DS_CONTROL_INVERT, 1);
         let view = desk.view(&RadioStatus::default());
         assert_eq!((view.inverted, desk.note.as_str()), ([1, 1, 0, 0], ""));
+        // Remis à l'endroit, puis un autre axe : l'étalonnage d'origine reste à côté.
+        act(&mut desk, DS_CONTROL_INVERT, 1);
+        act(&mut desk, DS_CONTROL_INVERT, 3);
+        let mut all = files(&dir).into_iter();
+        let (_, kept) = all
+            .find(|(p, _)| p.to_string_lossy().ends_with(".precedent.toml"))
+            .unwrap();
+        let kept = Calibration::from_toml(&String::from_utf8(kept).unwrap()).unwrap();
+        assert!(kept.roll.inverted && !kept.pitch.inverted && !kept.yaw.inverted);
         // Zone morte trop grande : rien ne change.
         let before = files(&dir);
         act(&mut desk, DS_CONTROL_DEADZONE, 200);
@@ -614,6 +628,16 @@ mod tests {
         desk.found(vec![radio("Autre")]);
         let view = desk.view(&RadioStatus::default());
         assert_eq!((view.wizard_active, view.wizard_step), (1, DS_STEP_REST));
+        assert_eq!(view.wizard_error, DS_GESTURE_UNPLUGGED);
+        show(&mut desk, &[]);
+        let view = desk.view(&RadioStatus::default());
+        assert_eq!(
+            view.wizard_error, DS_GESTURE_UNPLUGGED,
+            "rebranché : dit encore"
+        );
+        gesture(&mut desk, &[]);
+        let view = desk.view(&RadioStatus::default());
+        assert_eq!((view.wizard_step, view.wizard_error), (DS_STEP_EXTREMES, 0));
         assert_eq!(desk.using.as_ref().unwrap().device.id.name, "Radio");
     }
 

@@ -223,6 +223,8 @@ pub const DS_GESTURE_SEVERAL: u32 = 4;
 pub const DS_GESTURE_NOT_BACK: u32 = 5;
 pub const DS_GESTURE_OFF_CENTER: u32 = 6;
 pub const DS_GESTURE_ARM_HIGH: u32 = 7;
+/// Appareil débranché : tout a repris au début.
+pub const DS_GESTURE_UNPLUGGED: u32 = 8;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

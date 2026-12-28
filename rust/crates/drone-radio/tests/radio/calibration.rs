@@ -169,6 +169,37 @@ fn the_replaced_calibration_stays_readable() {
 }
 
 #[test]
+fn several_adjustments_keep_the_calibration_from_before_the_first() {
+    let dir = TempDir::new("reglages-a-la-main");
+    let pad = dualsense();
+    let mut cal = default_calibration(&pad).unwrap();
+    cal.roll.min += 3;
+    let first = cal.clone();
+    let path = cal.save(&dir.0).unwrap();
+    let kept = || {
+        let text = fs::read_to_string(path.with_extension("precedent.toml")).unwrap();
+        Calibration::from_toml(&text).unwrap()
+    };
+    cal.pitch.inverted = !cal.pitch.inverted;
+    cal.save_adjustment(&dir.0).unwrap();
+    cal.deadzone_percent = 4;
+    cal.save_adjustment(&dir.0).unwrap();
+    assert_eq!(kept(), first);
+    assert_eq!(Calibration::load(&dir.0, &pad).unwrap(), Some(cal.clone()));
+
+    // Un nouvel étalonnage garde celui qu'il remplace, changements à la main compris.
+    let mut again = first.clone();
+    again.roll.min += 1;
+    again.save(&dir.0).unwrap();
+    assert_eq!(kept(), cal);
+    // Le premier changement qui le suit garde ce nouvel étalonnage.
+    let mut turned = again.clone();
+    turned.yaw.inverted = !turned.yaw.inverted;
+    turned.save_adjustment(&dir.0).unwrap();
+    assert_eq!(kept(), again);
+}
+
+#[test]
 fn game_switches_and_dead_zone_are_checked() {
     let dir = TempDir::new("jeu");
     let tx = radio();

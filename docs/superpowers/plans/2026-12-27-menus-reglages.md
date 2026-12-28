@@ -128,6 +128,12 @@ virtual TOptional<FDroneUiProblem> Problem() const = 0;         // texte, ce qui
 - Fenêtre et définition s'essaient ensemble, 15 s. Elles vont dans `interface.toml`, pas dans les fichiers d'Unreal.
 - Un axe se lit et s'inverse à l'écran ; inversion et zone morte s'enregistrent aussitôt dans l'étalonnage. Une radio s'étalonne d'abord : rien n'est supposé de son modèle.
 - Pas de volume pour les chocs et les alertes : ces sons n'existent pas encore.
+- Au premier essai d'une fenêtre, l'ancienne taille est écrite dans `interface.toml` : jeu quitté pendant les 15 s, elle revient au lancement, même si Unreal a gardé l'autre. Une taille abîmée repart seule à zéro.
+
+À lancer après la première compilation :
+- [ ] `scripts/ui.sh fenetre` : vrai jeu quitté pendant l'essai, puis relancé. Échoue sans l'écriture de l'ancienne taille.
+- [ ] `reversed_throttle_never_arms` (vrai Betaflight) : gaz inversés, manche en bas, interrupteur levé : pas armé ; gaz corrigés, interrupteur resté levé : pas armé non plus. `reversed_throttle_sends_full_throttle_at_rest` montre que la radio seule ne l'empêche pas.
+- [ ] `several_adjustments_keep_the_calibration_from_before_the_first` : `.precedent.toml` reste l'étalonnage d'avant le premier changement à la main.
 
 # Lot D : étape 3a, API C, une version
 Fichiers : `drone-radio/src/{mapper,shared}.rs`, `drone-cabi/src/{input,session,types,lib}.rs`, `include/drone_sim.h`, `essai.c`, `Plugins/DroneSim` (liaison seulement).
@@ -148,6 +154,8 @@ int32_t (*wizard_do)(struct DsSession *s, uint32_t action);   /* CONFIRM, SKIP, 
 int32_t (*wizard_get)(struct DsSession *s, struct DsWizard *out);
 ```
 **Écrit le 28/12/2026, ni compilé ni essayé**, avec une différence : étalonnage et liste d'appareils sont dans un objet à part, sans session (`open_controls`, `controls_view`, `controls_do`, `controls_choose`, `close_controls`, dans `controls.rs`). Une radio est ainsi rendue avant chaque vol. `choose_device` prend la clé gardée dans `interface.toml`. La reprise après une pause était déjà faite.
+- Débranché pendant l'étalonnage : `DS_GESTURE_UNPLUGGED`, affiché jusqu'à la fin du nouveau repos.
+- **Limite, interrupteur à un bouton par position** : chaque position est un bouton, toujours un enfoncé. S'il est sur « armé » au repos, l'étalonnage apprend l'envers et l'écran ne peut pas le voir : aucun message. Seule protection : la consigne « interrupteurs désarmés » du repos. Remède : refaire l'étalonnage, interrupteur désarmé.
 - L'automate tourne dans le thread de recherche de `input.rs` ; l'affichage ne fait que lire. Une session sans vol suffit : lister et étalonner marchent avant `start`.
 - `set_owner` refuse alors les manches hors du centre ; `find()` passe par `choose_device` au lieu du premier trouvé.
 - [ ] `menu_actions_never_reach_the_drone` (radio et manette virtuelles) : chaque geste est visible dans `pilot`, `channels` reste neutre. Échoue si `pilot` est copié dans `channels`.

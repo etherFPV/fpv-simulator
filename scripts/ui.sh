@@ -3,6 +3,7 @@
 # Usage : scripts/ui.sh compiler
 #         scripts/ui.sh essai      essais sans affichage
 #         scripts/ui.sh captures   essais avec image, et captures dans travail/captures-ui
+#         scripts/ui.sh fenetre    vrai jeu quitté pendant l'essai d'une taille de fenêtre, puis relancé
 #         scripts/ui.sh demo       ouvre les menus dans une fenêtre ; -DroneUiJour, -DroneUiLangue=en, -DroneUiTexte=1.5
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -34,6 +35,12 @@ essais() {
   grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$sortie" || { echo "ÉCHEC : voir $sortie" >&2; exit 1; }
 }
 case "${1:-}" in
+  essai|captures|fenetre)
+    # Réglages et records d'essai, comme `unreal.sh essai-menus` : ceux du pilote ne sont ni lus ni changés.
+    rm -rf "$J/config" "$J/donnees"
+    export XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" ;;
+esac
+case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
   essai) essais DroneUi. "Appareils Assistant Catalogue Commandes Decor EnVol Etat ImageRevient Listes Manche Meteo Modes Navigation Options Place Portiques Records Reglages Style Textes Vol" -nullrhi ;;
   captures)
@@ -43,6 +50,15 @@ case "${1:-}" in
     # À part : une autre fenêtre prendrait le clavier au jeu.
     essais DroneUiImage.Demonstration Demonstration -DroneUiDemo "${IMAGE[@]}"
     ;;
+  fenetre)
+    INI="$J/GameUserSettings.ini"
+    mkdir -p "$J"
+    # Sans -ResX : une taille donnée au lancement passerait devant celle du pilote. Version : celle d'Unreal 5.9.
+    printf '[/Script/Engine.GameUserSettings]\nVersion=5\nResolutionSizeX=1280\nResolutionSizeY=720\nFullscreenMode=2\n' >"$INI"
+    essais DroneUiJeu.FenetreQuittee FenetreQuittee -RenderOffscreen "-GameUserSettingsINI=$INI"
+    ! grep -q '^ResolutionSizeX=1280' "$INI" || { echo "ÉCHEC : Unreal n'a pas gardé la taille essayée, l'essai ne prouve rien, voir $INI" >&2; exit 1; }
+    essais DroneUiJeu.FenetreRevenue FenetreRevenue -RenderOffscreen "-GameUserSettingsINI=$INI"
+    ;;
   demo) lancer -DroneUiDemo -windowed -ResX=1920 -ResY=1080 "${@:2}" ;;
-  *) sed -n 3,6p "$0" >&2; exit 2 ;;
+  *) sed -n 3,7p "$0" >&2; exit 2 ;;
 esac

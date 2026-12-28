@@ -213,6 +213,11 @@ void FDroneUiModel::MoreAccept()
 		else
 		{
 			Trial = FDroneUiTrial{ Backend->Window() };
+			if (!Pilot.Window.IsChosen())
+			{
+				// Jeu quitté pendant l'essai : Unreal garde la taille essayée, et seule celle d'interface.toml passe devant au lancement.
+				Pilot.Window = Trial->Before;
+			}
 			Chosen[(int32)Current] = 0;
 			Backend->SetWindow(Draft);
 		}

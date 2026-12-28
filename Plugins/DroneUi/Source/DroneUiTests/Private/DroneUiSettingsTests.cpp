@@ -14,6 +14,8 @@ struct FPilot
 	TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
 	TSharedPtr<FDroneUiModel> Menu;
 	int32 Saves = 0;
+	/** Ce qui est dans le fichier. */
+	FDroneUiPrefs Kept;
 
 	explicit FPilot(void (*Setup)(FDroneUiFakeBackend&) = nullptr, const FDroneUiPrefs& Prefs = {})
 	{
@@ -22,7 +24,7 @@ struct FPilot
 			Setup(*Fake);
 		}
 		Menu = MakeShared<FDroneUiModel>(Fake, DroneUiLoadTexts(TEXT("fr")), Prefs);
-		Menu->OnPrefs = [this](const FDroneUiPrefs&) { ++Saves; return true; };
+		Menu->OnPrefs = [this](const FDroneUiPrefs& Now) { ++Saves; Kept = Now; return true; };
 	}
 	FDroneUiModel& M() { return *Menu; }
 	void Play(std::initializer_list<EDroneUiAction> Actions, EDroneUiInput From = EDroneUiInput::Keyboard)
@@ -114,17 +116,22 @@ bool FDroneUiTrialTest::RunTest(const FString&)
 	TestTrue(TEXT("rien à essayer"), P.M().Rows().Num() > 2 && P.Fake->FakeWindow == Old);
 	P.Play({ Up, Accept, Down, Back });
 	TestEqual(TEXT("définition annulée"), P.Value(), FString(TEXT("1920 × 1080")));
-	const int32 Before = P.Saves;
 	P.Play({ Right, Down });
-	TestTrue(TEXT("pas appliquée avant l'essai"), P.Fake->FakeWindow == Old);
+	TestTrue(TEXT("pas appliquée avant l'essai"), P.Fake->FakeWindow == Old && P.Saves == 0);
 	P.Play({ Accept });
 	TestTrue(TEXT("à l'essai"), P.Fake->FakeWindow == New && P.M().Rows().Num() == 2);
+	{
+		// Quitté maintenant, puis relancé : Unreal rouvre la taille essayée, le jeu remet l'ancienne.
+		FPilot Later([](FDroneUiFakeBackend& F) { F.FakeWindow = { true, { 1280, 720 } }; }, P.Kept);
+		TestTrue(TEXT("quitté pendant l'essai : l'ancienne au lancement"), Later.Fake->FakeWindow == Old);
+	}
+	const int32 Before = P.Saves;
 	P.M().Tick(100);
 	P.M().Tick(114.9);
 	TestTrue(TEXT("encore à l'essai à 14,9 s"), P.Fake->FakeWindow == New);
 	P.M().Tick(115);
 	TestTrue(TEXT("revenue à 15 s, et dit"), P.Fake->FakeWindow == Old && P.M().Subtitle().Contains(TEXT("revenue")));
-	TestTrue(TEXT("jamais enregistrée"), P.Saves == Before && !P.M().Prefs().Window.IsChosen());
+	TestTrue(TEXT("jamais enregistrée"), P.Saves == Before && P.Kept.Window == Old);
 
 	for (const bool bBack : { true, false })
 	{
@@ -143,7 +150,10 @@ bool FDroneUiTrialTest::RunTest(const FString&)
 	P.Play({ Up, Right, Down, Accept, Accept });
 	P.M().Tick(500);
 	P.M().Tick(600);
-	TestTrue(TEXT("gardée"), P.Fake->FakeWindow == New && P.Saves == Before + 1 && P.M().Prefs().Window == New);
+	TestTrue(TEXT("gardée"), P.Fake->FakeWindow == New && P.Saves == Before + 1 && P.Kept.Window == New);
+	P.Play({ Up, Left, Down, Accept });
+	TestTrue(TEXT("nouvel essai : le choix gardé ne bouge pas"), P.Fake->FakeWindow == Old && P.Kept.Window == New);
+	P.Play({ Back });
 	// En fenêtre, la plus grande taille proposée remplace une définition absente de la liste.
 	P.Fake->FakeWindow = Old;
 	P.Play({ Back, Accept, Right, Down });
@@ -244,8 +254,9 @@ bool FDroneUiWizardTest::RunTest(const FString&)
 			// Débranché : l'étalonnage reprend au début, et l'écran suit.
 			P.Fake->FakeControls.Step = EDroneUiStep::Rest;
 			P.Fake->FakeControls.bOptional = false;
+			P.Fake->FakeControls.Gesture = 8;
 			P.M().Tick(1);
-			TestTrue(Where + TEXT("reprise au début"), P.M().Title() == TEXT("Au repos"));
+			TestTrue(Where + TEXT("reprise au début, et dit pourquoi"), P.M().Title() == TEXT("Au repos") && P.M().Subtitle().Contains(TEXT("débranché")));
 		}
 		if (Step % 2)
 		{

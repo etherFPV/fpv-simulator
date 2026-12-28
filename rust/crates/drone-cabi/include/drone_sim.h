@@ -447,6 +447,11 @@
 #define DS_GESTURE_ARM_HIGH 7
 
 /*
+ Appareil débranché : tout a repris au début.
+ */
+#define DS_GESTURE_UNPLUGGED 8
+
+/*
  Points lus en un appel de `sample_wind`.
  */
 #define DS_MAX_WIND_POINTS 256

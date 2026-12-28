@@ -175,6 +175,16 @@ impl Calibration {
     /// Enregistre dans `dir`, créé au besoin. Une coupure ne laisse jamais un fichier à moitié écrit.
     /// L'étalonnage remplacé reste à côté, sous `.precedent.toml`.
     pub fn save(&self, dir: &Path) -> Result<PathBuf, CalibrationError> {
+        self.write(dir, false)
+    }
+
+    /// Enregistre un sens d'axe ou une zone morte changés à la main. `.precedent.toml` reste
+    /// l'étalonnage d'avant le premier de ces changements, même après plusieurs.
+    pub fn save_adjustment(&self, dir: &Path) -> Result<PathBuf, CalibrationError> {
+        self.write(dir, true)
+    }
+
+    fn write(&self, dir: &Path, adjustment: bool) -> Result<PathBuf, CalibrationError> {
         self.validate()?;
         let path = dir.join(file_name(&self.device));
         let temporary = path.with_extension("tmp");
@@ -185,9 +195,14 @@ impl Calibration {
             file.sync_all()?;
             // Le même texte enregistré deux fois ne doit pas effacer le vrai précédent.
             if std::fs::read(&path).is_ok_and(|old| old != self.to_toml().as_bytes()) {
-                let copy = path.with_extension("precedent.tmp");
-                std::fs::copy(&path, &copy)?;
-                std::fs::rename(&copy, path.with_extension("precedent.toml"))?;
+                let previous = path.with_extension("precedent.toml");
+                let kept = std::fs::read_to_string(&previous).ok();
+                let kept = kept.and_then(|t| Self::from_toml(&t).ok());
+                if !(adjustment && kept.is_some_and(|k| k.learned() == self.learned())) {
+                    let copy = path.with_extension("precedent.tmp");
+                    std::fs::copy(&path, &copy)?;
+                    std::fs::rename(&copy, previous)?;
+                }
             }
             std::fs::rename(&temporary, &path)
         };
@@ -195,6 +210,20 @@ impl Calibration {
             Ok(()) => Ok(path),
             Err(e) => Err(CalibrationError::Io(path, e)),
         }
+    }
+
+    /// Ce que l'étalonnage a appris, sans les réglages faits ensuite à la main.
+    fn learned(&self) -> Self {
+        let mut learned = self.clone();
+        learned.deadzone_percent = 0;
+        let sticks = [
+            &mut learned.roll,
+            &mut learned.pitch,
+            &mut learned.throttle,
+            &mut learned.yaw,
+        ];
+        sticks.into_iter().for_each(|s| s.inverted = false);
+        learned
     }
 
     pub fn validate(&self) -> Result<(), CalibrationError> {

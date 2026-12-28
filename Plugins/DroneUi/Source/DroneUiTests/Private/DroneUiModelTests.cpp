@@ -587,7 +587,7 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 	}
 	TestFalse(TEXT("aucun fichier de travail laissé"), IFileManager::Get().FileExists(*(File + TEXT(".part"))));
 
-	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"duel\""), TEXT("ghost = \"peut-être\""), TEXT("map = bando"), TEXT("fov = \"large\""), TEXT("window = \"plein\""), TEXT("window = \"plein 0x0\""), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
+	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"duel\""), TEXT("ghost = \"peut-être\""), TEXT("map = bando"), TEXT("fov = \"large\""), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
 	{
 		FFileHelper::SaveStringToFile(Bad, *File);
 		TestTrue(Bad, Read.Load(File) == FDroneUiPrefs::EFile::SetAside && Read == FDroneUiPrefs() && !IFileManager::Get().FileExists(*File));
@@ -597,6 +597,11 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 	FFileHelper::SaveStringToFile(FString(TEXT("# plus tard\nvolume = \"3\"\ntheme = \"day\"\n")), *File);
 	TestTrue(TEXT("clé inconnue ignorée"), Read.Load(File) == FDroneUiPrefs::EFile::Good && !Read.bNight);
 	TestTrue(TEXT("ancien fichier : commandes, image et son par défaut"), Read.Options == FDroneUiOptions() && !Read.Window.IsChosen() && Read.Device.IsEmpty());
+	for (const TCHAR* Bad : { TEXT("plein"), TEXT("plein 0x0"), TEXT("fenetre 1280x"), TEXT("ailleurs 1280x720") })
+	{
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("window = \"%s\"\ntheme = \"day\"\n"), Bad), *File);
+		TestTrue(FString(TEXT("fenêtre abîmée, elle seule : ")) + Bad, Read.Load(File) == FDroneUiPrefs::EFile::Good && Read.Window == FDroneUiWindow() && !Read.bNight);
+	}
 	FFileHelper::SaveStringToFile(FString(TEXT("fov = \"104\"\ntilt = \"900\"\nmotors = \"-5\"\n")), *File);
 	TestTrue(TEXT("valeur inconnue : la plus proche"), Read.Load(File) == FDroneUiPrefs::EFile::Good && Read.Options[EDroneUiOption::Fov] == 105 && Read.Options[EDroneUiOption::Tilt] == 60 && Read.Options[EDroneUiOption::Motors] == 0);
 	IFileManager::Get().DeleteDirectory(*Folder, false, true);

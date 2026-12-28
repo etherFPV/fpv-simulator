@@ -227,6 +227,7 @@
 	"geste.5": "Relâche les manches, gaz en bas : ils ne sont pas revenus.",
 	"geste.6": "Ce manche n’était pas au centre au début : abandonne et recommence.",
 	"geste.7": "L’interrupteur était déjà haut : désarme, arme, puis valide au clavier.",
+	"geste.8": "Appareil débranché : rebranche-le. L’étalonnage reprend au début.",
 	"aide.geste": "Geste tenu",
 	"aide.manette.pause": "Options",
 	"image.sous_titre": "Fenêtre et définition s’essaient d’abord. Le reste est pris tout de suite, la caméra au prochain vol.",

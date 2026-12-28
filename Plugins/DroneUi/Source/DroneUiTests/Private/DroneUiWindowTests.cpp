@@ -1,0 +1,77 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+/** Le vrai jeu, quitté pendant l'essai d'une taille de fenêtre puis relancé : scripts/ui.sh fenetre. */
+#include "DroneUiTestTools.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformTime.h"
+#include "UnrealEngine.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+namespace
+{
+/** Celle du fichier d'Unreal au premier lancement. */
+constexpr int32 FirstWidth = 1280;
+
+/** Laisse le temps à la fenêtre de changer, puis compare sa largeur à celle du premier lancement. */
+class FCheckWidth : public IAutomationLatentCommand
+{
+public:
+	FCheckWidth(FAutomationTestBase& InTest, bool bInSame) : Test(InTest), bSame(bInSame) {}
+	virtual bool Update() override
+	{
+		if (FPlatformTime::Seconds() - Start < 3)
+		{
+			return false;
+		}
+		UE_LOG(LogTemp, Display, TEXT("DRONEUI_FENETRE %dx%d"), GSystemResolution.ResX, GSystemResolution.ResY);
+		Test.TestEqual(TEXT("largeur du premier lancement"), GSystemResolution.ResX == FirstWidth, bSame);
+		return true;
+	}
+
+private:
+	FAutomationTestBase& Test;
+	bool bSame;
+	double Start = FPlatformTime::Seconds();
+};
+}
+
+DRONEUI_TEST(FDroneUiWindowLeftTest, "DroneUiJeu.FenetreQuittee")
+
+/** Finit pendant les 15 s : le jeu se ferme alors sans validation. */
+bool FDroneUiWindowLeftTest::RunTest(const FString&)
+{
+	FSlateApplication& App = FSlateApplication::Get();
+	const TSharedPtr<SWidget> Ui = App.GetKeyboardFocusedWidget();
+	if (!TestTrue(TEXT("les menus ont le clavier"), Ui.IsValid() && Ui->GetType() == TEXT("SDroneUi")))
+	{
+		return false;
+	}
+	auto Press = [&](const FKey& Key, int32 Times = 1)
+	{
+		for (int32 i = 0; i < Times; ++i)
+		{
+			App.ProcessKeyDownEvent(FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0));
+			App.ProcessKeyUpEvent(FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0));
+		}
+	};
+	// Accueil, Réglages, Image.
+	Press(EKeys::Down, 4);
+	Press(EKeys::Enter);
+	Press(EKeys::Down, DroneUiSettings + (int32)EDroneUiScreen::Image - (int32)EDroneUiScreen::Controls);
+	Press(EKeys::Enter);
+	// Une autre définition, à l'essai.
+	Press(EKeys::Down);
+	Press(EKeys::Right);
+	Press(EKeys::Down);
+	Press(EKeys::Enter);
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckWidth(*this, false));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiWindowBackTest, "DroneUiJeu.FenetreRevenue")
+
+bool FDroneUiWindowBackTest::RunTest(const FString&)
+{
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckWidth(*this, true));
+	return true;
+}
+#endif

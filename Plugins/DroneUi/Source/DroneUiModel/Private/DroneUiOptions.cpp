@@ -67,7 +67,11 @@ bool FDroneUiPrefs::ReadMore(const FString& Key, const FString& Value)
 	}
 	else if (Key == TEXT("window"))
 	{
-		return Window.Read(Value);
+		// Abîmée, elle seule repart à zéro : la fenêtre du lancement reste.
+		if (!Window.Read(Value))
+		{
+			Window = {};
+		}
 	}
 	for (int32 i = 0; i < DroneUiOptionCount; ++i)
 	{

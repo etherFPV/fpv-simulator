@@ -227,6 +227,7 @@
 	"geste.5": "Let go of the sticks, throttle down: they are not back.",
 	"geste.6": "This stick was not centred at the start: give up and start again.",
 	"geste.7": "The switch was already up: disarm, arm, then confirm on the keyboard.",
+	"geste.8": "Device unplugged: plug it back in. Calibration starts again.",
 	"aide.geste": "Move held",
 	"aide.manette.pause": "Options",
 	"image.sous_titre": "Window and resolution are tried first. The rest applies at once, the camera on the next flight.",
