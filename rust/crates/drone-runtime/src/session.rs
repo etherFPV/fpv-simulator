@@ -232,8 +232,8 @@ impl Session {
         let header = Header::new(&config.sim, config.world_id);
         // Une poursuite n'a pas de tour : aucun record à garder.
         let profile = profile.filter(|_| game.as_ref().is_none_or(|g| g.chase.is_none()));
-        let keep = profile.zip(game.as_ref().map(|g| g.mode.rules_blake3()));
-        let keep = keep.map(|(p, rules)| Records::spawn(p, &config.sim, config.world_id, rules));
+        let keep = profile.zip(game.as_ref().map(|g| g.play.clone()));
+        let keep = keep.map(|(p, play)| Records::spawn(p, &config.sim, config.world_id, &play));
         let (records, tap) = keep.transpose()?.unzip();
         let chase = game.as_ref().and_then(|g| g.chase.clone());
         let mut sim = Sim::new(config.sim);
@@ -786,6 +786,9 @@ impl Worker {
         }
         let mut events = Events::new();
         game::apply(&mut self.sim, self.referee.as_mut(), c, &mut events);
+        if let Some(t) = &mut self.tap {
+            t.tries(&events);
+        }
         self.tell(events);
     }
 
@@ -833,6 +836,8 @@ impl Worker {
         while !self.shared.stop.load(Relaxed) {
             while let Ok(c) = self.commands.pop() {
                 match c {
+                    // Le joueur ne revient pas au départ de lui-même : Betaflight n'est plus là.
+                    Command::Sim(SimCommand::Reset) => self.obey(SimCommand::Restarted),
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => return true,

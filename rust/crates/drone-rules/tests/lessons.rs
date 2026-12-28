@@ -7,11 +7,11 @@ use drone_rules::*;
 use glam::{DVec3, dvec3};
 
 const LESSONS: [&str; 5] = [
-    include_str!("../../../../maps/ecole/lecons/lecon-1.toml"),
-    include_str!("../../../../maps/ecole/lecons/lecon-2.toml"),
-    include_str!("../../../../maps/ecole/lecons/lecon-3.toml"),
-    include_str!("../../../../maps/ecole/lecons/lecon-4.toml"),
-    include_str!("../../../../maps/ecole/lecons/lecon-5.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-1.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-2.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-3.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-4.toml"),
+    include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-5.toml"),
 ];
 
 const FIELD: Zone = Zone {
@@ -312,13 +312,19 @@ fn causes_other_than_flying_come_first() {
     );
 
     type Act = fn(&mut Flying);
-    let causes: [(&str, Act); 3] = [
+    let causes: [(&str, Act); 5] = [
         ("Le mode de vol a changé", |f| {
             f.pilot.assisted ^= true;
             f.stay(1, HOME);
         }),
         ("Retour au départ", |f| {
             f.respawn();
+        }),
+        ("Betaflight s'est arrêté", |f| {
+            f.back(Return::Betaflight);
+        }),
+        ("Le calcul du vol", |f| {
+            f.back(Return::Unstable);
         }),
         ("La météo ou les dégâts", |f| {
             f.game.conditions(Reasons::WEATHER);
@@ -351,11 +357,53 @@ fn causes_other_than_flying_come_first() {
     }
 }
 
+/// Une panne du jeu n'entre pas dans « vu dans tant de tes derniers essais » : ni dans le compte, ni
+/// à la place d'un vieil essai. `pause` : essais sans faute entre deux passages trop bas et le
+/// dernier.
+#[test]
+fn a_failure_of_the_game_is_not_a_try() {
+    for (why, pause, seen_of) in [
+        (Return::Asked, 0, Some((3, 4))),
+        (Return::Betaflight, 0, Some((3, 3))),
+        (Return::Unstable, 0, Some((3, 3))),
+        (Return::Asked, 2, None),
+        (Return::Betaflight, 2, Some((3, 5))),
+        (Return::Unstable, 2, Some((3, 5))),
+    ] {
+        let mut f = begin(5);
+        let again = |f: &mut Flying, why| {
+            f.back(why);
+            f.take_off();
+        };
+        for _ in 0..2 {
+            through(&mut f, 0.0, -1.2);
+            again(&mut f, Return::Asked);
+        }
+        for _ in 0..pause {
+            again(&mut f, Return::Asked);
+        }
+        again(&mut f, why);
+        through(&mut f, 0.0, -1.2);
+        let Some((
+            _,
+            LessonEvent::TryEnd {
+                advice, seen, of, ..
+            },
+        )) = f.told.last()
+        else {
+            panic!("{why:?} : {:?}", f.told);
+        };
+        // Troisième conseil : « trop bas », vu dans trois des cinq derniers essais.
+        let low = (*advice == Some(2)).then_some((*seen, *of));
+        assert_eq!(low, seen_of, "{why:?} {pause}");
+    }
+}
+
 /// Un élève n'échoue jamais sans explication : toutes les leçons, toutes les fins.
 #[test]
 fn every_failure_is_explained() {
     type Act = fn(&mut Flying);
-    let ways: [(Outcome, Act); 7] = [
+    let ways: [(Outcome, Act); 9] = [
         (Outcome::Crash, |f| {
             f.impulse = 10.0;
             f.fly([HOME]);
@@ -368,6 +416,12 @@ fn every_failure_is_explained() {
         }),
         (Outcome::Respawned, |f| {
             f.respawn();
+        }),
+        (Outcome::Betaflight, |f| {
+            f.back(Return::Betaflight);
+        }),
+        (Outcome::Unstable, |f| {
+            f.back(Return::Unstable);
         }),
         (Outcome::ModeChanged, |f| {
             f.pilot.assisted ^= true;
@@ -427,4 +481,25 @@ fn motors_off_ends_the_try_after_five_seconds() {
         let told = lesson.explain(outcome, advice).unwrap().fr;
         assert_eq!(told, "Les moteurs sont coupés : arme et recommence.");
     }
+}
+
+/// Ce que le jeu montre dans le décor : la bulle, l'arrivée, ou rien.
+#[test]
+fn each_step_says_where_to_go() {
+    let aims = LESSONS.map(|text| {
+        let lesson = Lesson::from_toml(text, "etherfpv.base").unwrap();
+        let steps = lesson.steps.iter();
+        steps.map(|s| s.aim(&lesson.zones)).collect::<Vec<_>>()
+    });
+    assert_eq!(aims[0], [None; 8]);
+    let bubble = Some((dvec3(0.0, 5.0, 2.0), Shape::Sphere { radius_m: 1.0 }));
+    assert_eq!(aims[1], [bubble; 2]);
+    let point = Some((dvec3(0.0, 20.0, 2.0), Shape::Sphere { radius_m: 2.0 }));
+    assert_eq!(aims[2], [None, point]);
+    assert!(matches!(
+        aims[3][..],
+        [None, Some((_, Shape::Box { .. })), Some(_)]
+    ));
+    assert_ne!(aims[3][1], aims[3][2]);
+    assert_eq!(aims[4], [None]);
 }

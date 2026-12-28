@@ -11,7 +11,7 @@ mod mode;
 mod race;
 mod zone;
 
-pub use attempt::{LessonEvent, LessonView, Outcome};
+pub use attempt::{LessonEvent, LessonView, Outcome, Return};
 pub use chase::{BadChase, ChaseEnd, ChaseLevel, ChaseSetup, ChaseView, Spot};
 pub use game::{
     Body, Device, Events, Flight, Game, GameError, GameEvent, GameView, Pilot, Reasons, Request,

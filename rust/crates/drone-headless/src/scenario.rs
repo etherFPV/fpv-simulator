@@ -20,10 +20,6 @@ pub struct Flight {
     pub told: Vec<(u64, GameEvent)>,
 }
 
-pub fn verdict(name: &str, ok: bool, detail: &str) {
-    println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
-}
-
 /// Moyennes au début du plein gaz : moteurs lancés, drone encore lent.
 #[derive(Clone, Copy, Default)]
 pub struct Full {
@@ -49,6 +45,10 @@ pub struct Settled {
     pub used_mah: f64,
 }
 
+pub fn verdict(name: &str, ok: bool, detail: &str) {
+    println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
+}
+
 impl Flight {
     pub fn check(&mut self, name: &str, ok: bool, detail: String) {
         verdict(name, ok, &detail);
@@ -60,8 +60,8 @@ impl Flight {
         let all: Vec<_> = self.session.poll_events().into_iter().collect();
         for e in &all {
             if let EventKind::Game(g) = &e.kind {
-                self.told.push((e.step, *g));
                 println!("{}", game::line(e.step, g));
+                self.told.push((e.step, *g));
             }
         }
         all

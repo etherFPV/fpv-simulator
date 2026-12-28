@@ -5,10 +5,12 @@ use crate::types::*;
 use content_id::ContentId;
 use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
+use drone_runtime::{Lesson, Play};
 use std::ffi::{CString, c_char};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::null;
+use std::sync::Arc;
 use weather::Scenario;
 
 /// Extension visée par un identifiant sans « / ».
@@ -303,6 +305,24 @@ impl DsCatalog {
     pub fn weather(&self, id: &[u8]) -> Result<Scenario, Failure> {
         let (catalog, id) = self.find(id)?;
         catalog.weather(&id).map_err(failed)
+    }
+
+    /// Mode de jeu ou leçon.
+    pub fn play(&self, id: &[u8]) -> Result<Play, Failure> {
+        let (catalog, id) = self.find(id)?;
+        match catalog.lesson(&id) {
+            Ok(l) => Ok(Play::Lesson(Arc::new(l))),
+            Err(CatalogError::NotFound { .. }) => {
+                let mode = catalog.mode(&id).map_err(failed)?;
+                Ok(Play::Mode(Arc::new(mode)))
+            }
+            Err(e) => Err(failed(e)),
+        }
+    }
+
+    pub fn lesson(&self, id: &[u8]) -> Result<Lesson, Failure> {
+        let (catalog, id) = self.find(id)?;
+        catalog.lesson(&id).map_err(failed)
     }
 
     pub fn mode(&self, id: &[u8]) -> Result<drone_runtime::Mode, Failure> {

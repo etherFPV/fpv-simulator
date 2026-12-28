@@ -1,0 +1,65 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#pragma once
+
+#include "DroneLessons.h"
+#include "DroneSimLibrary.h"
+#include "GameFramework/Actor.h"
+
+#include "DroneLessonFlight.generated.h"
+
+/** Une ligne de l'écran de vol, comme pour `ADroneOsd::Write`. */
+struct FDroneLessonLine
+{
+	FString Text;
+	float Y = 0;
+	FColor Color = FColor::White;
+	float Size = 0.8f;
+};
+
+namespace DroneSim
+{
+/** Coupe entre deux mots : une consigne peut avoir 200 caractères. */
+TArray<FString> WrapText(const FString& Text, int32 Max);
+/** Traits de la zone, en cm, repère d'Unreal : deux bouts par trait. Vide si l'étape n'en a pas. */
+TArray<FVector> ZoneLines(const DsLessonZone& Zone);
+}
+
+/** Leçon en cours : étape, zone et fin d'essai, lues dans le simulateur. */
+class FDroneLessonFlight
+{
+public:
+	/** Pour chaque événement, dans la même boucle que `poll_events` : le conseil est celui de ces événements. */
+	void Handle(DsSession* Session, const DsEvent& Event);
+	/** À chaque image, après les événements. */
+	void Update(DsSession* Session, const DsGameState& Game, bool bAngle);
+
+	const FDroneLessonEnd* GetEnd() const { return End ? &*End : nullptr; }
+	const DsLessonZone& GetZone() const { return Zone; }
+	/** Lignes centrées, de haut en bas. `Refused` : texte de `lesson_refused`, ou vide. */
+	TArray<FDroneLessonLine> Lines(const FString& Refused) const;
+
+private:
+	TOptional<FDroneLessonEnd> End;
+	DsLessonZone Zone = {};
+	FString Step;
+	/** Rang de l'étape dont `Step` et `Zone` sont lus ; ils ne changent qu'avec elle. */
+	TOptional<uint32> Read;
+	uint32 Steps = 0;
+	bool bFlying = false, bWrongFlight = false, bAngleNow = false;
+};
+
+/** Bulle ou zone à atteindre, en traits : ni choc, ni ombre, ni son. */
+UCLASS()
+class ADroneLessonZone : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ADroneLessonZone();
+	/** À chaque image. */
+	void Follow(const DsLessonZone& Zone, const FVector& Eye, double CmPerPixel);
+
+private:
+	UPROPERTY()
+	TObjectPtr<class ULineBatchComponent> Lines;
+};

@@ -12,7 +12,7 @@ use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::chase::prepare;
 use drone_runtime::{
-    ChaseEnd, ChaseLevel, ChaseView, EventKind, GameEvent, GameSetup, Phase, Pose, Replay,
+    ChaseEnd, ChaseLevel, ChaseView, EventKind, GameEvent, GameSetup, Phase, Play, Pose, Replay,
 };
 use map_check::{Drone, Line, check};
 use map_format::{TRACE_FORMAT, Trace, TracePass};
@@ -106,7 +106,7 @@ pub fn run(map: &str, mut o: Options) -> Result<u8, String> {
     let course = Arc::new(built.course.clone());
     let game = GameSetup {
         chase: Some(chase.clone()),
-        ..GameSetup::new(Arc::new(mode), course, built.scene.footprint())
+        ..GameSetup::new(Play::Mode(Arc::new(mode)), course, built.scene.footprint())
     };
     let start = chase.spots()[0];
     let place = Place {

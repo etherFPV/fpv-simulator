@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 15
+#define DS_API_VERSION 19
 
 #define DS_OK 0
 
@@ -193,9 +193,87 @@
  */
 #define DS_GAME_LEFT_MAP 10
 
+/*
+ Une étape de leçon commence. `data` : son rang ; la première commence au décollage.
+ */
+#define DS_GAME_LESSON_STEP 11
+
+/*
+ Essai d'une leçon fini. `data` : `DS_OUTCOME_*`, puis 1 si un conseil est donné, vu dans tant
+ de tant de derniers essais. `DS_TEXT_ADVICE` a le texte.
+ */
+#define DS_GAME_LESSON_END 12
+
+#define DS_OUTCOME_SUCCESS 0
+
+#define DS_OUTCOME_CRASH 1
+
+#define DS_OUTCOME_TIME_UP 2
+
+/*
+ Consigne manquée.
+ */
+#define DS_OUTCOME_FAILED 3
+
+#define DS_OUTCOME_LEFT_MAP 4
+
+#define DS_OUTCOME_RESPAWNED 5
+
+#define DS_OUTCOME_MODE_CHANGED 6
+
+#define DS_OUTCOME_DISARMED 7
+
+/*
+ Météo ou dégâts changés : cet essai ne compte pas.
+ */
+#define DS_OUTCOME_REFUSED 8
+
+/*
+ Betaflight arrêté ou muet : cet essai ne compte pas.
+ */
+#define DS_OUTCOME_BETAFLIGHT 9
+
+/*
+ Calcul du vol impossible : cet essai ne compte pas.
+ */
+#define DS_OUTCOME_UNSTABLE 10
+
 #define DS_MODE_FREE 0
 
 #define DS_MODE_RACE 1
+
+/*
+ 2 est pris par la course contre l'ordinateur.
+ */
+#define DS_MODE_LESSON 3
+
+/*
+ Mode de vol qu'une leçon attend. Le jeu ne le change jamais : l'essai attend le pilote.
+ */
+#define DS_WANTED_ANY 0
+
+#define DS_WANTED_ANGLE 1
+
+#define DS_WANTED_ACRO 2
+
+#define DS_SHAPE_NONE 0
+
+#define DS_SHAPE_SPHERE 1
+
+/*
+ Boîte posée le long des axes du monde.
+ */
+#define DS_SHAPE_BOX 2
+
+/*
+ Consigne de l'étape en cours, ou de la première avant le décollage.
+ */
+#define DS_TEXT_STEP 0
+
+/*
+ Conseil du dernier essai, ou ce qui l'a arrêté ; vide après une réussite.
+ */
+#define DS_TEXT_ADVICE 1
 
 /*
  Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
@@ -205,6 +283,12 @@
 #define DS_RECORD_LAP 1
 
 #define DS_RECORD_THREE_LAPS 2
+
+/*
+ Essai d'une leçon enregistré. `data` : réussites parmi les derniers essais, nombre de ces
+ essais, essais en tout, 1 si la leçon est terminée.
+ */
+#define DS_RECORD_TRY 3
 
 /*
  Aucun profil, aucun tour, ou record non battu.
@@ -765,7 +849,7 @@ typedef struct DsContent {
    */
   const char *id;
   /*
-   « drone », « map », « weather » ou « mode ». Ignorer un genre inconnu.
+   « drone », « map », « weather », « mode » ou « lesson ». Ignorer un genre inconnu.
    */
   const char *kind;
   const char *title_fr;
@@ -941,6 +1025,23 @@ typedef struct DsGameState {
    `DS_SAVED_*` : écriture du dernier tour.
    */
   uint32_t saved;
+  /*
+   Rang de l'étape de l'essai en cours ; `UINT32_MAX` : pas décollé, essai fini, ou pas une
+   leçon.
+   */
+  uint32_t lesson_step;
+  /*
+   Étapes de la leçon ; 0 : ce n'en est pas une.
+   */
+  uint32_t lesson_steps;
+  /*
+   1 : aucun essai ne partira avant que le pilote change de mode de vol.
+   */
+  uint32_t wrong_flight;
+  /*
+   `DS_UNRANKED_*` refusées en leçon : aucun essai ne partira.
+   */
+  uint32_t lesson_refused;
 } DsGameState;
 
 /*
@@ -1055,6 +1156,79 @@ typedef struct DsExtensionsView {
   uint32_t count;
   uint32_t reserved;
 } DsExtensionsView;
+
+/*
+ Un texte entier, en UTF-8, terminé par un zéro.
+ */
+typedef struct DsText {
+  uint8_t fr[256];
+  uint8_t en[256];
+} DsText;
+
+/*
+ Mode de jeu ou leçon, lu dans le catalogue. Un identifiant vide : au choix du joueur.
+ */
+typedef struct DsModeInfo {
+  /*
+   `DS_MODE_*`
+   */
+  uint32_t kind;
+  /*
+   `DS_WANTED_*`
+   */
+  uint32_t flight_mode;
+  /*
+   Leçon terminée : `needed` réussites sur les `last` derniers essais. 0 pour un mode.
+   */
+  uint32_t needed;
+  uint32_t last;
+  /*
+   But de la leçon ; vide pour un mode.
+   */
+  struct DsText text;
+  uint8_t map[136];
+  uint8_t drone[136];
+  uint8_t weather[136];
+  /*
+   Première leçon conseillée avant celle-ci, jamais imposée ; vide : aucune.
+   */
+  uint8_t requires[136];
+} DsModeInfo;
+
+/*
+ Essais d'une leçon avec un appareil, pour ses règles d'aujourd'hui.
+ */
+typedef struct DsProgress {
+  /*
+   Réussites parmi les `last` derniers essais, et nombre de ces essais.
+   */
+  uint32_t successes;
+  uint32_t tries;
+  uint32_t total;
+  /*
+   1 : terminée. Le reste, même après des échecs.
+   */
+  uint32_t done;
+  /*
+   Date de fin, en secondes depuis 1970 ; 0 : pas terminée.
+   */
+  int64_t done_unix_s;
+} DsProgress;
+
+/*
+ Où l'étape demande d'aller, à montrer dans le décor.
+ */
+typedef struct DsLessonZone {
+  double center_m[3];
+  /*
+   Demi-côtés, ou trois fois le rayon.
+   */
+  double half_m[3];
+  /*
+   `DS_SHAPE_*`
+   */
+  uint32_t shape;
+} DsLessonZone;
 
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
@@ -1342,6 +1516,38 @@ typedef struct DsApi {
                                const char *id,
                                char *error,
                                uintptr_t error_len);
+  /*
+   Mode de jeu, ou leçon (contenu « lesson » du catalogue, choisie aussi par `load_mode`, avec
+   sa carte et son drone). Sans session, depuis tout thread. Attend le disque.
+   */
+  int32_t (*mode_info)(const struct DsCatalog *c,
+                       const char *id,
+                       struct DsModeInfo *out,
+                       char *error,
+                       uintptr_t error_len);
+  /*
+   Progression d'une leçon avec un `DS_DEVICE_*`, à part des records. Sans session, depuis
+   tout thread, même pendant un vol. Ne crée aucun dossier. Attend le disque. Avec `DS_OK`,
+   `error` reçoit une note si elle est abîmée ; celles des records viennent de `records_get`.
+   */
+  int32_t (*progress_get)(const struct DsCatalog *c,
+                          const char *root,
+                          const char *id,
+                          const char *lesson,
+                          uint32_t device,
+                          struct DsProgress *out,
+                          char *error,
+                          uintptr_t error_len);
+  /*
+   Texte `DS_TEXT_*` de la leçon en cours. Le conseil change pendant `poll_events`.
+   `DS_ERROR_STATE` avant `start`, ou hors d'une leçon.
+   */
+  int32_t (*get_game_text)(struct DsSession *s, uint32_t what, struct DsText *out);
+  /*
+   Zone de l'étape en cours, ou de la première avant le décollage. Mêmes erreurs que
+   `get_game_text`.
+   */
+  int32_t (*get_lesson_zone)(struct DsSession *s, struct DsLessonZone *out);
 } DsApi;
 
 #ifdef __cplusplus

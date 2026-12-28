@@ -1,8 +1,10 @@
-//! Records à battre, lus sans session.
+//! Records à battre, leçons et leur progression, lus sans session.
 use crate::catalog::DsCatalog;
-use crate::session::{Failure, build, damage_level};
+use crate::session::{Failure, both, build, damage_level, text};
 use crate::types::*;
-use drone_runtime::{BestTimes, Choice, Device, Flight, best_times};
+use drone_runtime::{
+    BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times, progress,
+};
 use std::path::Path;
 use weather::Setup;
 
@@ -42,6 +44,70 @@ pub fn read(
     };
     let found = best_times(root, id, choice).map_err(|e| Failure::Failed(e.to_string()))?;
     Ok((found.0.iter().map(convert).collect(), found.1.join(" ; ")))
+}
+
+pub fn count(t: &Tries) -> DsProgress {
+    DsProgress {
+        successes: t.last.iter().filter(|ok| **ok).count() as u32,
+        tries: t.last.len() as u32,
+        total: t.total,
+        done: t.done_unix_s.is_some().into(),
+        done_unix_s: t.done_unix_s.unwrap_or(0) as i64,
+    }
+}
+
+/// La progression, et ses notes.
+pub fn lesson(
+    catalog: &DsCatalog,
+    root: &Path,
+    profile: &str,
+    id: &[u8],
+    device: u32,
+) -> Result<(DsProgress, String), Failure> {
+    let device = match device {
+        DS_DEVICE_RADIO => Device::Radio,
+        DS_DEVICE_GAMEPAD => Device::Gamepad,
+        _ => return Err(Failure::Argument("Appareil inconnu")),
+    };
+    let found = progress(root, profile, &catalog.lesson(id)?, device);
+    let (tries, notes) = found.map_err(|e| Failure::Failed(e.to_string()))?;
+    Ok((count(&tries), notes.join(" ; ")))
+}
+
+pub fn info(play: &Play) -> DsModeInfo {
+    let any = text("");
+    match play {
+        Play::Mode(m) => DsModeInfo {
+            kind: match m.kind {
+                Kind::Race => DS_MODE_RACE,
+                _ => DS_MODE_FREE,
+            },
+            flight_mode: DS_WANTED_ANY,
+            needed: 0,
+            last: 0,
+            text: both(&Text::default()),
+            map: any,
+            drone: any,
+            weather: any,
+            requires: any,
+        },
+        Play::Lesson(l) => DsModeInfo {
+            kind: DS_MODE_LESSON,
+            flight_mode: match l.flight {
+                FlightMode::Any => DS_WANTED_ANY,
+                FlightMode::Angle => DS_WANTED_ANGLE,
+                FlightMode::Acro => DS_WANTED_ACRO,
+            },
+            needed: l.needed.into(),
+            last: l.last.into(),
+            text: both(&l.text),
+            map: text(l.map.as_str()),
+            drone: text(l.drone.as_str()),
+            // Seule météo permise dans une leçon.
+            weather: text("etherfpv.base/calme"),
+            requires: l.requires.first().map_or(any, |r| text(r.as_str())),
+        },
+    }
 }
 
 fn convert(b: &BestTimes) -> DsRecord {

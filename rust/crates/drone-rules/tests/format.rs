@@ -252,6 +252,13 @@ fn wrong_lessons_are_refused() {
         assert!(good.contains(from), "{from}");
         refuse(&good.replacen(from, to, 1), to, newer);
     }
+    // 255 octets tiennent entiers dans l'API C, 256 non.
+    let accents = |n: usize| {
+        good.replacen("Essai.", &"é".repeat(n), 1)
+            .replacen("Test.", "x", 1)
+    };
+    assert!(lesson(&accents(127)).is_ok());
+    refuse(&accents(128), "256 octets", false);
     refuse("", "vide", false);
     refuse(&lesson_text(""), "sans étape", false);
     let zone = |k: usize| {

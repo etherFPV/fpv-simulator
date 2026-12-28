@@ -286,6 +286,34 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Mode de jeu, ou leçon (contenu « lesson » du catalogue, choisie aussi par `load_mode`, avec
+    /// sa carte et son drone). Sans session, depuis tout thread. Attend le disque.
+    pub mode_info: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        id: *const c_char,
+        out: *mut DsModeInfo,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Progression d'une leçon avec un `DS_DEVICE_*`, à part des records. Sans session, depuis
+    /// tout thread, même pendant un vol. Ne crée aucun dossier. Attend le disque. Avec `DS_OK`,
+    /// `error` reçoit une note si elle est abîmée ; celles des records viennent de `records_get`.
+    pub progress_get: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        root: *const c_char,
+        id: *const c_char,
+        lesson: *const c_char,
+        device: u32,
+        out: *mut DsProgress,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Texte `DS_TEXT_*` de la leçon en cours. Le conseil change pendant `poll_events`.
+    /// `DS_ERROR_STATE` avant `start`, ou hors d'une leçon.
+    pub get_game_text: unsafe extern "C" fn(s: *mut DsSession, what: u32, out: *mut DsText) -> i32,
+    /// Zone de l'étape en cours, ou de la première avant le décollage. Mêmes erreurs que
+    /// `get_game_text`.
+    pub get_lesson_zone: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsLessonZone) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -344,6 +372,10 @@ static API: DsApi = DsApi {
     install_extension,
     remove_extension,
     restore_extension,
+    mode_info,
+    progress_get,
+    get_game_text,
+    get_lesson_zone,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -585,6 +617,78 @@ unsafe extern "C" fn records_get(
         copy_text(&text, error, error_len);
     }
     code
+}
+
+/// Écrit ce que rend `f`, et l'explication ou les notes. En cas d'échec, `out` ne change pas.
+///
+/// # Safety
+/// `out` est nul ou modifiable ; `error` est nul ou désigne `error_len` octets modifiables.
+unsafe fn answer<T>(
+    out: *mut T,
+    error: *mut c_char,
+    error_len: usize,
+    f: impl FnOnce() -> Result<(T, String), Failure>,
+) -> i32 {
+    // SAFETY: contrat de la fonction.
+    let run = || f().and_then(|(value, notes)| unsafe { put(out, value) }.map(|()| notes));
+    let (code, text) = match catch_unwind(AssertUnwindSafe(run)) {
+        Ok(Ok(notes)) => (DS_OK, notes),
+        Ok(Err(f)) => f.explain(),
+        Err(_) => (
+            DS_ERROR_INTERNAL,
+            "Erreur interne pendant la lecture".into(),
+        ),
+    };
+    // SAFETY: contrat de la fonction.
+    unsafe { copy_text(&text, error, error_len) };
+    code
+}
+
+unsafe extern "C" fn mode_info(
+    c: *const DsCatalog,
+    id: *const c_char,
+    out: *mut DsModeInfo,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        answer(out, error, error_len, || {
+            let (c, id) = wanted(c, id)?;
+            Ok((records::info(&c.play(id)?), String::new()))
+        })
+    }
+}
+
+unsafe extern "C" fn progress_get(
+    c: *const DsCatalog,
+    root: *const c_char,
+    id: *const c_char,
+    lesson: *const c_char,
+    device: u32,
+    out: *mut DsProgress,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        answer(out, error, error_len, || {
+            let (c, lesson) = wanted(c, lesson)?;
+            let root = profiles(root)?;
+            let id = String::from_utf8_lossy(word(id, "Profil manquant")?);
+            records::lesson(c, &root, &id, lesson, device)
+        })
+    }
+}
+
+unsafe extern "C" fn get_game_text(s: *mut DsSession, what: u32, out: *mut DsText) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.game_text(what)?)) }
+}
+
+unsafe extern "C" fn get_lesson_zone(s: *mut DsSession, out: *mut DsLessonZone) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.lesson_zone()?)) }
 }
 
 unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {

@@ -1,0 +1,185 @@
+// Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "DroneLessonFlight.h"
+
+#include "Components/LineBatchComponent.h"
+#include "DroneGhost.h"
+#include "DroneSimConvert.h"
+
+TArray<FString> DroneSim::WrapText(const FString& Text, int32 Max)
+{
+	TArray<FString> Words, Out;
+	Text.ParseIntoArrayWS(Words);
+	for (const FString& Word : Words)
+	{
+		if (Out.Num() && Out.Last().Len() + 1 + Word.Len() <= Max)
+		{
+			Out.Last() += TEXT(" ") + Word;
+		}
+		else
+		{
+			Out.Add(Word);
+		}
+	}
+	return Out;
+}
+
+TArray<FVector> DroneSim::ZoneLines(const DsLessonZone& Zone)
+{
+	TArray<FVector> Out;
+	const FVector Center = ToUnreal(Zone.center_m), Half = 100 * FVector(Zone.half_m[0], Zone.half_m[1], Zone.half_m[2]);
+	if (Zone.shape == DS_SHAPE_SPHERE)
+	{
+		// Un cercle par plan.
+		constexpr int32 Sides = 48;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			auto Point = [&](int32 i)
+			{
+				const double Turn = UE_DOUBLE_TWO_PI * i / Sides;
+				FVector At = FVector::ZeroVector;
+				At[(Axis + 1) % 3] = FMath::Cos(Turn);
+				At[(Axis + 2) % 3] = FMath::Sin(Turn);
+				return Center + At * Half;
+			};
+			for (int32 i = 0; i < Sides; ++i)
+			{
+				Out.Append({ Point(i), Point(i + 1) });
+			}
+		}
+	}
+	else if (Zone.shape == DS_SHAPE_BOX)
+	{
+		// Les douze arêtes : deux coins qui ne diffèrent que d'un axe.
+		auto Corner = [&](int32 Bits) { return Center + Half * FVector(Bits & 1 ? 1 : -1, Bits & 2 ? 1 : -1, Bits & 4 ? 1 : -1); };
+		for (int32 Bits = 0; Bits < 8; ++Bits)
+		{
+			for (const int32 Axis : { 1, 2, 4 })
+			{
+				if (!(Bits & Axis))
+				{
+					Out.Append({ Corner(Bits), Corner(Bits | Axis) });
+				}
+			}
+		}
+	}
+	return Out;
+}
+
+void FDroneLessonFlight::Handle(DsSession* Session, const DsEvent& Event)
+{
+	if (Event.kind == DS_EVENT_GAME && Event.object == DS_GAME_LESSON_STEP)
+	{
+		// Le conseil reste lisible au départ, jusqu'au décollage.
+		End.Reset();
+	}
+	else if (Event.kind == DS_EVENT_GAME && Event.object == DS_GAME_LESSON_END)
+	{
+		End.Emplace();
+		End->bSuccess = Event.data[0] == DS_OUTCOME_SUCCESS;
+		End->bAdvice = Event.data[1] > 0;
+		End->Seen = int32(Event.data[2]);
+		End->Of = int32(Event.data[3]);
+		DsText Text = {};
+		if (DroneSim::Api()->get_game_text(Session, DS_TEXT_ADVICE, &Text) == DS_OK)
+		{
+			End->AdviceFr = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.fr));
+			End->AdviceEn = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.en));
+		}
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LECON fin=%.0f conseil=%s vu=%d/%d"), Event.data[0], *End->AdviceFr, End->Seen, End->Of);
+	}
+	else if (Event.kind == DS_EVENT_RECORD && Event.object == DS_RECORD_TRY && End)
+	{
+		End->Saved = FDroneLessonProgress{ int32(Event.data[0]), int32(Event.data[1]), int32(Event.data[2]), Event.data[3] > 0 };
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LECON reussites=%.0f/%.0f total=%.0f terminee=%.0f"), Event.data[0], Event.data[1], Event.data[2], Event.data[3]);
+	}
+}
+
+void FDroneLessonFlight::Update(DsSession* Session, const DsGameState& Game, bool bAngle)
+{
+	bFlying = Game.lesson_step != MAX_uint32;
+	bWrongFlight = Game.wrong_flight != 0;
+	bAngleNow = bAngle;
+	Steps = Game.lesson_steps;
+	if (Read == Game.lesson_step)
+	{
+		return;
+	}
+	DsText Text = {};
+	if (DroneSim::Api()->get_game_text(Session, DS_TEXT_STEP, &Text) == DS_OK && DroneSim::Api()->get_lesson_zone(Session, &Zone) == DS_OK)
+	{
+		Read = Game.lesson_step;
+		Step = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.fr));
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LECON etape=%d consigne=%s"), int32(Game.lesson_step), *Step);
+	}
+}
+
+TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused) const
+{
+	/** Tient dans l'image à la taille des consignes [supposé]. */
+	constexpr int32 Max = 56;
+	constexpr float Top = 0.17f, Space = 0.045f;
+	TArray<FDroneLessonLine> Out;
+	auto Say = [&](const FString& Text, const FColor& Color, float Size = 0.8f)
+	{
+		for (const FString& Line : DroneSim::WrapText(Text, Max))
+		{
+			Out.Add({ Line, Top + Space * Out.Num(), Color, Size });
+		}
+	};
+	if (End && !bFlying)
+	{
+		if (End->bSuccess)
+		{
+			Say(TEXT("Essai réussi"), FColor::Green, 1);
+		}
+		else
+		{
+			Say(End->AdviceFr, FColor::Yellow, 1);
+			if (End->bAdvice && End->Of > 1)
+			{
+				Say(FString::Printf(TEXT("Vu dans %d de tes %d derniers essais"), End->Seen, End->Of), FColor::White);
+			}
+		}
+		if (End->Saved)
+		{
+			Say(End->Saved->bDone ? FString(TEXT("Leçon terminée")) : FString::Printf(TEXT("Réussites : %d sur les %d derniers essais"), End->Saved->Successes, End->Saved->Seen), FColor::White);
+		}
+		// Les manches restent au drone : le choix par défaut est le geste habituel.
+		Say(TEXT("Recommencer : baisse puis relève l'interrupteur d'armement"), FColor::White);
+	}
+	else
+	{
+		Say(FString::Printf(TEXT("Étape %u/%u : %s"), bFlying ? Read.Get(0) + 1 : 1, Steps, *Step), FColor::White, 1);
+	}
+	// Rien ne partira avant : toujours dit.
+	if (!Refused.IsEmpty())
+	{
+		Say(TEXT("Essai impossible : ") + Refused, FColor::Yellow);
+	}
+	else if (bWrongFlight)
+	{
+		Say(bAngleNow ? TEXT("Place ton interrupteur sur Acro") : TEXT("Place ton interrupteur sur Angle"), FColor::Yellow);
+	}
+	return Out;
+}
+
+ADroneLessonZone::ADroneLessonZone()
+{
+	// Ce composant n'a ni collision ni ombre.
+	RootComponent = Lines = CreateDefaultSubobject<ULineBatchComponent>(TEXT("Traits"));
+	Lines->SetCastShadow(false);
+}
+
+void ADroneLessonZone::Follow(const DsLessonZone& Zone, const FVector& Eye, double CmPerPixel)
+{
+	Lines->Flush();
+	const TArray<FVector> Ends = DroneSim::ZoneLines(Zone);
+	TArray<FBatchedLine> Drawn;
+	for (int32 i = 0; i < Ends.Num(); i += 2)
+	{
+		// Même couleur que le prochain portique. Durée nulle : reste jusqu'à l'image suivante.
+		const float Width = 2 * DroneSim::GhostLineWidth(FMath::PointDistToSegment(Eye, Ends[i], Ends[i + 1]), CmPerPixel);
+		Drawn.Emplace(Ends[i], Ends[i + 1], FLinearColor(0, 0.9f, 1), 0.f, Width, SDPG_World);
+	}
+	Lines->DrawLines(Drawn);
+}

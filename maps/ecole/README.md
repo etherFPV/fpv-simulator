@@ -2,6 +2,7 @@
 
 Carte des cinq leçons de pilotage (`docs/superpowers/plans/2026-12-27-modes-vague-1.md`, lot E).
 
+- Paquet livré : `extensions/etherfpv.base/data/maps/terrain-ecole/1.0.0.dsmap`. Leçons : `extensions/etherfpv.base/data/lessons/`.
 - 150 × 150 m, sol plat. Départ au sud, en (65, 15), face au nord : 135 m libres devant.
 - Rien à moins de 22 m du départ : le premier repère est à 22 m, le premier portique à 43 m, le préau à 30 m.
 - Cinq portiques de 4 × 3 m, tous les 15 m, sur une ligne à 25 m à l'est du couloir, ouverture au ras du sol. Ils se passent vers le nord ; le retour se fait par l'est.
