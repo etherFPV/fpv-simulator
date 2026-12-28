@@ -98,7 +98,7 @@
 	"verdict.libre.detail": "No score, no timer.",
 	"verdict.course": "Race",
 	"verdict.course.detail": "Against the computer, no record.",
-	"verdict.course.vent": "Against the computer, no record. Your opponents fly without your weather.",
+	"verdict.course.vent": "Against the computer, no record. Same wind and gusts for everyone.",
 	"verdict.refus": "Cannot fly",
 	"verdict.chargement": "Loading",
 	"verdict.chargement.detail": "{pourcent}%. Go back to cancel.",

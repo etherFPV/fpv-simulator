@@ -98,7 +98,7 @@
 	"verdict.libre.detail": "Ni note, ni chronomètre.",
 	"verdict.course": "Course",
 	"verdict.course.detail": "Contre l’ordinateur, sans record.",
-	"verdict.course.vent": "Contre l’ordinateur, sans record. Tes adversaires volent sans ta météo.",
+	"verdict.course.vent": "Contre l’ordinateur, sans record. Même vent et mêmes rafales pour tous.",
 	"verdict.refus": "Vol impossible",
 	"verdict.chargement": "Chargement",
 	"verdict.chargement.detail": "{pourcent} %. Retour pour annuler.",
