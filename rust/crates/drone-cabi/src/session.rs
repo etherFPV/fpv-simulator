@@ -45,6 +45,33 @@ struct Map {
     course: Option<Course>,
     /// Rectangle du décor vu de dessus ; `None` : sol sans fin.
     footprint: Option<[[f64; 2]; 2]>,
+    /// Altitude la plus basse du bord de ce rectangle.
+    edge_z: f64,
+}
+
+impl Map {
+    /// Au-delà du bord, il n'y a plus de sol : plus bas que lui, le drone tomberait sans fin.
+    fn is_lost(&self, p: DVec3) -> bool {
+        let out = |[low, high]: [[f64; 2]; 2]| {
+            p.x < low[0] || p.y < low[1] || p.x > high[0] || p.y > high[1]
+        };
+        p.z < self.edge_z && self.footprint.is_some_and(out)
+    }
+}
+
+/// Altitude la plus basse au bord de `[low, high]`.
+fn edge_z(scene: &Scene, [low, high]: [[f64; 2]; 2]) -> f64 {
+    let all = scene.instances.iter().flat_map(|i| {
+        let mesh = &scene.meshes[i.mesh as usize];
+        mesh.vertices.iter().map(|v| i.place(v.map(f64::from)))
+    });
+    // Les tuiles du sol se rejoignent à moins d'un millimètre.
+    let near = |p: &[f64; 3]| {
+        (0..2).any(|k| (p[k] - low[k]).abs() < 1e-3 || (p[k] - high[k]).abs() < 1e-3)
+    };
+    let lowest = all.filter(near).map(|p| p[2]).reduce(f64::min);
+    // Bord fait de câbles seuls : aucune limite connue, donc aucun retour.
+    lowest.unwrap_or(f64::NEG_INFINITY)
 }
 
 /// Une session de jeu, avec un seul drone dans cette version.
@@ -65,6 +92,8 @@ pub struct DsSession {
     damage: Level,
     map: Map,
     map_loaded: bool,
+    /// Retour au départ demandé, pas encore vu.
+    returning: bool,
     mode: Option<Arc<Mode>>,
     board: Board,
     events_lost: u64,
@@ -106,8 +135,10 @@ impl DsSession {
                 id: map_hash(&[], &[]),
                 course: None,
                 footprint: None,
+                edge_z: 0.0,
             },
             map_loaded: false,
+            returning: false,
             mode: None,
             board: Board::default(),
             events_lost: 0,
@@ -624,8 +655,27 @@ impl DsSession {
             self.events
                 .extend(f.poll_records().into_iter().map(announce));
         }
+        self.bring_back();
         let n = max.min(self.events.len());
         self.events.drain(..n)
+    }
+
+    /// Tombé hors de la carte : retour au départ, par une demande que le journal garde.
+    fn bring_back(&mut self) {
+        let Some(f) = &mut self.flight else { return };
+        let v = f.snapshot();
+        let last = v.poses[v.poses.len() - 1];
+        let lost = v.phase == Phase::Flying && self.map.is_lost(last.position);
+        if lost && !self.returning {
+            // File pleine : redemandé à l'appel suivant.
+            if self.reset().is_err() {
+                return;
+            }
+            let respawning = phase(Phase::Respawning).into();
+            let e = event(last.step, DS_EVENT_PHASE, respawning, "Sorti de la carte");
+            self.events.push_back(e);
+        }
+        self.returning = lost;
     }
 
     pub fn stats(&mut self) -> Result<DsStats, Failure> {
@@ -795,12 +845,17 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
     if expected.is_some_and(|e| e != id) {
         return Err("Carte refusée : le décor n'est pas celui du paquet".into());
     }
-    let (world, footprint) = if dscol.is_empty() {
-        (World::flat(0.0), None)
+    let (world, footprint, edge_z) = if dscol.is_empty() {
+        (World::flat(0.0), None, 0.0)
     } else {
         let scene = Scene::from_bytes(dscol).map_err(|e| e.to_string())?;
         let world = World::from_scene(&scene).map_err(|e| e.to_string())?;
-        (world, scene.footprint())
+        let footprint = scene.footprint();
+        (
+            world,
+            footprint,
+            footprint.map_or(0.0, |f| edge_z(&scene, f)),
+        )
     };
     let parsed = if course.is_empty() {
         None
@@ -813,6 +868,7 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
         id,
         course: parsed,
         footprint,
+        edge_z,
     })
 }
 
@@ -960,6 +1016,58 @@ mod tests {
         let e = convert(&e, &Board::default());
         assert_eq!((e.kind, e.object), (DS_EVENT_PHASE, 4));
         assert!(e.text.starts_with("Calcul du vol impossible".as_bytes()));
+    }
+
+    /// Un sol de 10 m, posé à 100 m de l'origine, avec un creux au milieu et un bord en pente.
+    #[test]
+    fn only_a_fall_beyond_the_edge_is_lost() {
+        let vertices = [
+            [0.0, 0.0, 2.0],
+            [10.0, 0.0, 3.0],
+            [10.0, 10.0, 4.0],
+            [0.0, 10.0, 5.0],
+            [5.0, 5.0, -8.0],
+        ]
+        // Écrits couchés : la rotation de l'instance les redresse.
+        .map(|[x, y, z]| [y, z, x]);
+        let triangles: Vec<_> = (0..4).map(|k| [k, (k + 1) % 4, 4]).collect();
+        let scene = Scene {
+            materials: vec![dscol::Material {
+                id: 0,
+                restitution: 0.3,
+                friction: 0.5,
+            }],
+            meshes: vec![dscol::Mesh {
+                vertices: vertices.to_vec(),
+                triangle_materials: vec![0; triangles.len()],
+                triangles,
+            }],
+            instances: vec![dscol::Instance {
+                mesh: 0,
+                object_id: 1,
+                position: [100.0, 0.0, 1.0],
+                rotation_wxyz: [0.5; 4],
+                scale: 1.0,
+            }],
+            capsules: vec![],
+        };
+        let map = load(&scene.to_bytes(), b"", None).unwrap();
+        for (at, lost) in [
+            // Bord le plus bas : 3 m.
+            ([99.9, 5.0, 2.9], true),
+            ([110.1, 5.0, 2.9], true),
+            ([105.0, -0.1, 2.9], true),
+            ([105.0, 10.1, 2.9], true),
+            ([99.9, 5.0, 3.1], false),
+            // Dans le creux, ou même dessous : pas hors de la carte.
+            ([105.0, 5.0, -6.0], false),
+            ([105.0, 5.0, -50.0], false),
+        ] {
+            assert_eq!(map.is_lost(DVec3::from_array(at)), lost, "{at:?}");
+        }
+        // Sans décor, le sol n'a pas de bord.
+        let flat = load(b"", b"", None).unwrap();
+        assert!(!flat.is_lost(DVec3::new(1e4, 0.0, -1.0)));
     }
 
     #[test]
