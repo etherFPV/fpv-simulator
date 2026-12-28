@@ -15,6 +15,8 @@ pub enum Order {
     Armed,
     /// Tenir ce point, en mode Angle.
     Hold(DVec3),
+    /// Comme `Hold`, et annule peu à peu un vent moyen. Sans vent, cela ferait dépasser le point.
+    HoldInWind(DVec3),
     /// Suivre le tracé donné au départ, en mode Acro, sans tourner le nez.
     Follow,
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
@@ -81,7 +83,7 @@ impl RcSource for Pilot {
             }
             Order::Armed => ([0.0; 3], 0.0),
             Order::Acro { sticks, throttle } => (sticks, throttle),
-            Order::Hold(target) => {
+            Order::Hold(target) | Order::HoldInWind(target) => {
                 c[ANGLE_CHANNEL] = 2000;
                 self.hold(view, target)
             }
@@ -104,7 +106,7 @@ impl Pilot {
         let ahead = dvec3(forward.x, forward.y, 0.0).normalize_or(DVec3::X);
         let left = DVec3::Z.cross(ahead);
         let flat = dvec3(error.x, error.y, 0.0).clamp_length_max(3.0);
-        if view.phase == Phase::Flying {
+        if view.phase == Phase::Flying && matches!(self.current, Order::HoldInWind(_)) {
             self.against = (self.against + 5e-5 * flat).clamp_length_max(0.4);
         }
         let against = self.against;

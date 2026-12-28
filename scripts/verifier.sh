@@ -27,6 +27,9 @@ CSV="$PWD/$CSV"
 noter() { echo "$(date -Is),$NIVEAU,$1,$2,$BUDGET,$3" >>"$CSV"; }
 DEBUT=$SECONDS
 ATTENTE=0
+# Commit contrôlé, relevé avant de commencer ; vide si des fichiers suivis sont modifiés.
+propre() { [ -n "$(git status --porcelain --untracked-files=no)" ] || git rev-parse HEAD; }
+CONTROLE="$(propre)"
 # Un contrôle raté ou coupé laisse aussi sa trace.
 trap 'noter total "$((SECONDS - DEBUT - ATTENTE))" echec' EXIT
 etape() {
@@ -108,7 +111,12 @@ for m in rust; do
 done
 TOTAL=$((SECONDS - DEBUT - ATTENTE))
 trap - EXIT
-noter total "$TOTAL" "$([ -n "$NON_MESURABLE" ] && echo non-mesurable || echo ok)"
+RESULTAT="$([ -n "$NON_MESURABLE" ] && echo non-mesurable || echo ok)"
+noter total "$TOTAL" "$RESULTAT"
+# Preuve lue avant une fusion, commune à toutes les copies : rien n'y est écrit après un échec.
+if [ -n "$CONTROLE" ] && [ "$CONTROLE" = "$(propre)" ]; then
+  echo "$CONTROLE $NIVEAU $RESULTAT" >>"$(git rev-parse --path-format=absolute --git-common-dir)/controles.txt"
+fi
 [ "$ATTENTE" = 0 ] || echo "Attente d'autres contrôles : $ATTENTE s, hors budget"
 [ "$NIVEAU" != mesures ] || echo "Commit mesuré : $(git describe --always --dirty --abbrev=9)"
 echo "Total $NIVEAU : $TOTAL s (budget $BUDGET s)"
