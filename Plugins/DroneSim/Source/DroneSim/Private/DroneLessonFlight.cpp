@@ -149,6 +149,7 @@ void FDroneLessonFlight::Update(DsSession* Session, const DsGameState& Game, con
 {
 	bFlying = Game.lesson_step != MAX_uint32;
 	bWrongFlight = Game.wrong_flight != 0;
+	bLandFirst = Game.lesson_land != 0;
 	bAngleNow = State.angle_mode != 0;
 	Trace.Add(bFlying, DroneSim::ToUnreal(State.position_m));
 	Steps = Game.lesson_steps;
@@ -216,6 +217,10 @@ TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused, bool 
 	else if (bWrongFlight)
 	{
 		Say(Said(bAngleNow ? TEXT("lecon.acro") : TEXT("lecon.angle")), FColor::Yellow);
+	}
+	else if (bLandFirst)
+	{
+		Say(Said(TEXT("lecon.reposer")), FColor::Yellow);
 	}
 	return Out;
 }

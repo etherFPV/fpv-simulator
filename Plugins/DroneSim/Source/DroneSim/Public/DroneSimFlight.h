@@ -186,6 +186,8 @@ public:
 	virtual void SetPaused(bool bPaused) = 0;
 	/** Radio ou manette perdue pendant la pause : le vol ne reprend plus, même rebranchée. Il reste à réapparaître ou à quitter. */
 	virtual bool IsStickLost() const = 0;
+	/** Interrupteur Pause de la radio actionné depuis la dernière question. */
+	virtual bool TakePauseAsked() { return false; }
 	/** Remet le drone au départ, désarmé jusqu'à ce que l'interrupteur soit baissé puis relevé. */
 	virtual void Respawn() = 0;
 	/** Ce vol garde des réglages qui ne suivent plus le préréglage de son monde. */

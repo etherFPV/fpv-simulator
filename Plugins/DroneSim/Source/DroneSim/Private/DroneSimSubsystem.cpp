@@ -369,6 +369,10 @@ void UDroneSimSubsystem::Deinitialize()
 		// Elle lit encore le catalogue.
 		ReadingRecords.Wait();
 	}
+	if (Tuning.IsValid())
+	{
+		Tuning.Wait();
+	}
 	LessonReader.Reset();
 	if (Catalog)
 	{
@@ -395,9 +399,20 @@ TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, c
 		OutError = Session ? DroneSim::Said(TEXT("refus.occupe"), DroneSim::IsEnglish()) : GetCatalogError();
 		return nullptr;
 	}
-	// Un vol qui se ferme tient encore les ports de Betaflight.
-	WaitClosed();
-	return FDroneSimTuner::Open(Catalog, Drone, World, BetaflightProgram(), BetaflightFolder(Drone), OutError);
+	// Un vol qui se ferme tient encore les ports de Betaflight ; ces réglages aussi, ensuite. Personne n'attend sur le thread du jeu.
+	TUniquePtr<FDroneSimTuner> Out = FDroneSimTuner::Open(Catalog, Drone, World, BetaflightProgram(), BetaflightFolder(Drone), Closing, [This = TWeakObjectPtr<UDroneSimSubsystem>(this)](const TSharedFuture<void>& End)
+		{
+			if (UDroneSimSubsystem* Sim = This.Get(); Sim && Sim->Catalog)
+			{
+				Sim->Closing = End;
+			}
+			else
+			{
+				End.Wait();
+			}
+		});
+	Tuning = Out->GetOpening();
+	return Out;
 }
 
 const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& Choice)
@@ -452,7 +467,7 @@ void UDroneSimSubsystem::Leave()
 	StopFlight();
 	if (Reading.IsValid() || Wanted.Read.Package)
 	{
-		Closing = Async(EAsyncExecution::Thread, [Before = MoveTemp(Closing), Late = MoveTemp(Reading), Map = TakeMap()]() mutable
+		Closing = Async(EAsyncExecution::Thread, [Before = Closing, Late = MoveTemp(Reading), Map = TakeMap()]() mutable
 			{
 				if (Before.IsValid())
 				{
@@ -463,7 +478,7 @@ void UDroneSimSubsystem::Leave()
 					Late.Consume().Close();
 				}
 				Map.Close();
-			});
+			}).Share();
 	}
 	const bool bEmpty = Step == EDroneFlightStep::Idle || Step == EDroneFlightStep::Reading;
 	Step = EDroneFlightStep::Idle;
@@ -635,7 +650,7 @@ void UDroneSimSubsystem::WaitClosed()
 	if (Closing.IsValid())
 	{
 		Closing.Wait();
-		Closing.Reset();
+		Closing = {};
 	}
 }
 
@@ -647,14 +662,14 @@ void UDroneSimSubsystem::StopFlight()
 	}
 	LogStats();
 	// Betaflight peut mettre 3 s à s'arrêter.
-	Closing = Async(EAsyncExecution::Thread, [Before = MoveTemp(Closing), Old = Session]
+	Closing = Async(EAsyncExecution::Thread, [Before = Closing, Old = Session]
 		{
 			if (Before.IsValid())
 			{
 				Before.Wait();
 			}
 			DroneSim::Api()->destroy(Old);
-		});
+		}).Share();
 	Session = nullptr;
 	RecordsFor.Reset();
 	Lesson = {};
@@ -665,6 +680,8 @@ void UDroneSimSubsystem::StopFlight()
 	State = {};
 	Vehicle = {};
 	Radio = {};
+	PausePresses = RespawnPresses = {};
+	bPauseAsked = false;
 	bHasState = bHasGame = bHasRace = false;
 	RaceNewsEnd = 0;
 	Game = {};
@@ -1074,7 +1091,8 @@ void UDroneSimSubsystem::HandleGame(const DsEvent& Event)
 	{
 	case DS_GAME_LAP:
 		// Quatre secondes, sans prendre les manches.
-		Lap = { uint32(Event.data[0]), uint64(FMath::RoundToDouble(1e9 * Event.data[1])), uint32(Event.data[2]), FPlatformTime::Seconds() + 4 };
+		// Le noyau recompte à chaque retour au départ ; le pilote compte les tours de son vol.
+		Lap = { Lap.Number + 1, uint64(FMath::RoundToDouble(1e9 * Event.data[1])), uint32(Event.data[2]), FPlatformTime::Seconds() + 4 };
 		break;
 	case DS_GAME_RESPAWN:
 		++Respawns;
@@ -1128,6 +1146,22 @@ void UDroneSimSubsystem::Update()
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
+	const bool bPause = PausePresses.Update(Radio.connected != 0, Radio.pause_presses), bRespawn = RespawnPresses.Update(Radio.connected != 0, Radio.respawn_presses);
+	if (bHasState && !bAlone && !IsPaused())
+	{
+		if (bRespawn)
+		{
+			Respawn();
+		}
+		if (bPause && IsMenu())
+		{
+			bPauseAsked = true;
+		}
+		else if (bPause)
+		{
+			TogglePause();
+		}
+	}
 	if (IsLesson())
 	{
 		Lesson.Update(Session, Game, State);

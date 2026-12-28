@@ -98,6 +98,7 @@
 	"lecon.impossible": "Try impossible: {raison}",
 	"lecon.acro": "Set your switch to Acro",
 	"lecon.angle": "Set your switch to Angle",
+	"lecon.reposer": "Land, disarm, take off again",
 	"tour.contourner": "Go around",
 	"tour.ligne": "Cross the line",
 	"tour.dernier": "Last  {temps}",

@@ -325,6 +325,24 @@ bool FDroneSimPathsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimPressesTest, "DroneSim.Interrupteurs",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Un appui de la radio compte une fois ; ni le premier regard, ni un rebranchement n'en font un. */
+bool FDroneSimPressesTest::RunTest(const FString&)
+{
+	FDronePresses One;
+	TestFalse(TEXT("appuis d'avant le vol"), One.Update(true, 3));
+	TestFalse(TEXT("rien de neuf"), One.Update(true, 3));
+	TestTrue(TEXT("appui"), One.Update(true, 4));
+	TestFalse(TEXT("une seule fois"), One.Update(true, 4));
+	TestFalse(TEXT("débranchée"), One.Update(false, 0));
+	TestFalse(TEXT("rebranchée"), One.Update(true, 9));
+	TestFalse(TEXT("rebranchée entre deux images"), One.Update(true, 0));
+	TestTrue(TEXT("nouvel appui"), One.Update(true, 1));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimStopTest, "DroneSim.Arret",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

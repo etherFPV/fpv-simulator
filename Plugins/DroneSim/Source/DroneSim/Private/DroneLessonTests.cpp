@@ -109,6 +109,9 @@ bool FDroneSimLessonLanguageTest::RunTest(const FString&)
 	Lesson.bAngleNow = true;
 	Compare(TEXT("mauvais mode, l'autre"), TEXT("Acro"));
 	Lesson.bWrongFlight = false;
+	Lesson.bLandFirst = true;
+	Compare(TEXT("bon mode trop tard"), TEXT("Land, disarm"));
+	Lesson.bLandFirst = false;
 	FDroneLessonEnd& End = Lesson.End.Emplace();
 	End.AdviceFr = TEXT("Trop bas.");
 	End.AdviceEn = TEXT("Too low.");

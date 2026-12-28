@@ -20,6 +20,21 @@ TArray<FDroneContent> ReadContents(const DsCatalog& Catalog);
 }
 
 /** Dernier tour fini, à montrer quelques secondes. */
+/** Appuis sur un interrupteur de la radio, d'après le compteur de `DsRadioState`. */
+struct FDronePresses
+{
+	/** Vrai à un nouvel appui. Le compteur repart de zéro au branchement : ce n'est pas un appui. */
+	bool Update(bool bConnected, uint32 Count)
+	{
+		const bool bPressed = bConnected && Last && Count > *Last;
+		Last = bConnected ? TOptional<uint32>(Count) : TOptional<uint32>();
+		return bPressed;
+	}
+
+private:
+	TOptional<uint32> Last;
+};
+
 struct FDroneLap
 {
 	/** 0 : aucun. */
@@ -64,6 +79,7 @@ public:
 	virtual const FString& GetFailure() const override { return Failure; }
 	virtual void SetPaused(bool bPaused) override;
 	virtual bool IsStickLost() const override { return bStickLost; }
+	virtual bool TakePauseAsked() override { const bool bAsked = bPauseAsked; bPauseAsked = false; return bAsked; }
 	virtual void Respawn() override;
 	virtual bool AreWorldSettingsKept() const override { return bWorldSettingsKept; }
 	virtual void ResetWorldSettings() override { bNewWorldSettings = true; }
@@ -236,6 +252,8 @@ private:
 	int32 Impacts = 0;
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
+	FDronePresses PausePresses, RespawnPresses;
+	bool bPauseAsked = false;
 	FString MapNotice;
 	FString WeatherText, FallText;
 	FString ShownLook = TEXT("clear");
@@ -276,7 +294,9 @@ private:
 	/** Lit le catalogue : libéré avant lui. */
 	TUniquePtr<FDroneLessonReader> LessonReader = MakeUnique<FDroneLessonReader>();
 	/** Vols et cartes qui se ferment, hors du thread du jeu. */
-	TFuture<void> Closing;
+	TSharedFuture<void> Closing;
+	/** Réglages Betaflight qui s'ouvrent : ce fil lit le catalogue. */
+	TSharedFuture<DsTuner*> Tuning;
 	/** Plus longue attente entre deux images pendant le chargement. */
 	double LastAdvance = 0;
 	double LongestFreeze = 0;

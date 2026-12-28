@@ -77,7 +77,7 @@ private:
 	/** Rang de l'étape dont le texte et `Zone` sont lus ; ils ne changent qu'avec elle. */
 	TOptional<uint32> Read;
 	uint32 Steps = 0;
-	bool bFlying = false, bWrongFlight = false, bAngleNow = false;
+	bool bFlying = false, bWrongFlight = false, bLandFirst = false, bAngleNow = false;
 };
 
 /** Bulle ou zone à atteindre, et chemin du dernier essai, en traits : ni choc, ni ombre, ni son. */

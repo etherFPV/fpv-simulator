@@ -1,6 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneSimTuner.h"
 
+#include "Async/Async.h"
 #include "DroneSimLibrary.h"
 
 static_assert(sizeof(DsTuning) == sizeof(FDroneSimTuner::FNumbers) && offsetof(DsTuning, axes) == 4 && offsetof(DsTuning, angle_limit) == 13 * 4 && offsetof(DsTuning, angle_max_us) == 19 * 4);
@@ -20,34 +21,48 @@ static FDroneSimTuner::FNumbers FromRust(const DsTuning& In)
 	return Out;
 }
 
-TUniquePtr<FDroneSimTuner> FDroneSimTuner::Open(const DsCatalog* Catalog, const FString& Drone, const FString& World, const FString& Betaflight, const FString& Workdir, FString& OutError)
+TUniquePtr<FDroneSimTuner> FDroneSimTuner::Open(const DsCatalog* Catalog, const FString& Drone, const FString& World, const FString& Betaflight, const FString& Workdir, const TSharedFuture<void>& Before, TFunction<void(const TSharedFuture<void>&)> OnClose)
 {
-	const DsApi* Api = DroneSim::Api();
-	if (!Api)
-	{
-		OutError = DroneSim::LoadError();
-		return nullptr;
-	}
-	DsTuner* Out = nullptr;
-	char Error[256] = "";
-	if (Api->open_tuner(Catalog, TCHAR_TO_UTF8(*Drone), World.IsEmpty() ? nullptr : (const char*)FTCHARToUTF8(*World).Get(), TCHAR_TO_UTF8(*Betaflight), TCHAR_TO_UTF8(*Workdir), &Out, Error, sizeof Error) != DS_OK)
-	{
-		OutError = UTF8_TO_TCHAR(Error);
-		return nullptr;
-	}
-	return TUniquePtr<FDroneSimTuner>(new FDroneSimTuner(Out));
+	TUniquePtr<FDroneSimTuner> Out(new FDroneSimTuner);
+	Out->OnClose = MoveTemp(OnClose);
+	Out->Opening = Async(EAsyncExecution::Thread, [=]() -> DsTuner*
+		{
+			if (Before.IsValid())
+			{
+				Before.Wait();
+			}
+			DsTuner* Opened = nullptr;
+			char Error[256] = "";
+			if (DroneSim::Api()->open_tuner(Catalog, TCHAR_TO_UTF8(*Drone), World.IsEmpty() ? nullptr : (const char*)FTCHARToUTF8(*World).Get(), TCHAR_TO_UTF8(*Betaflight), TCHAR_TO_UTF8(*Workdir), &Opened, Error, sizeof Error) != DS_OK)
+			{
+				// Ce texte peut porter un chemin de la machine : au journal seulement.
+				UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_BETAFLIGHT %s"), UTF8_TO_TCHAR(Error));
+				return nullptr;
+			}
+			return Opened;
+		}).Share();
+	return Out;
 }
 
 FDroneSimTuner::~FDroneSimTuner()
 {
-	DroneSim::Api()->close_tuner(Tuner);
+	// Arrêter Betaflight peut prendre 3 s.
+	OnClose(Async(EAsyncExecution::Thread, [Opened = Opening]
+		{
+			if (DsTuner* Old = Opened.Get())
+			{
+				DroneSim::Api()->close_tuner(Old);
+			}
+		}).Share());
 }
 
 FDroneSimTuner::FView FDroneSimTuner::Read() const
 {
 	FView Out;
+	Out.bBusy = !Opening.IsReady();
+	Out.bFailed = !Out.bBusy && !Tuner();
 	DsTunerView View;
-	if (DroneSim::Api()->tuner_view(Tuner, &View) != DS_OK)
+	if (!Tuner() || DroneSim::Api()->tuner_view(Tuner(), &View) != DS_OK)
 	{
 		return Out;
 	}
@@ -70,13 +85,19 @@ FDroneSimTuner::FView FDroneSimTuner::Read() const
 
 void FDroneSimTuner::Apply(const FNumbers& Wanted)
 {
-	const DsTuning Numbers = ToRust(Wanted);
-	DroneSim::Api()->tuner_apply(Tuner, &Numbers);
+	if (Tuner())
+	{
+		const DsTuning Numbers = ToRust(Wanted);
+		DroneSim::Api()->tuner_apply(Tuner(), &Numbers);
+	}
 }
 
 void FDroneSimTuner::Do(EAction Action, int32 Value)
 {
-	DroneSim::Api()->tuner_do(Tuner, (uint32)Action, (uint32)Value);
+	if (Tuner())
+	{
+		DroneSim::Api()->tuner_do(Tuner(), (uint32)Action, (uint32)Value);
+	}
 }
 
 FDroneSimTuner::FNumbers FDroneSimTuner::Preset(int32 Type, int32 Preset, const FNumbers& From)

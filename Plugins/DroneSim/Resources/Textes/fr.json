@@ -98,6 +98,7 @@
 	"lecon.impossible": "Essai impossible : {raison}",
 	"lecon.acro": "Place ton interrupteur sur Acro",
 	"lecon.angle": "Place ton interrupteur sur Angle",
+	"lecon.reposer": "Pose-toi, désarme, redécolle",
 	"tour.contourner": "Fais le tour",
 	"tour.ligne": "Passe la ligne",
 	"tour.dernier": "Dernier  {temps}",
