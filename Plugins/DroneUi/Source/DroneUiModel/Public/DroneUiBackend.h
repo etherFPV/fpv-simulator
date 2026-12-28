@@ -252,6 +252,13 @@ public:
 	virtual void EndFlight() = 0;
 	virtual void SetPaused(bool bPaused) = 0;
 	virtual void Respawn() = 0;
+	/** Pendant un vol libre : le drone est tombé, trop penché pour armer. La pause propose de le retourner. */
+	virtual bool CanTurnOver() const { return false; }
+	/** Pendant un vol libre : hélice abîmée ou batterie éjectée. La pause propose de réparer sur place. */
+	virtual bool CanMend() const { return false; }
+	/** Faits à la reprise du vol. */
+	virtual void TurnOver() {}
+	virtual void Mend() {}
 	/** Pendant un vol : ses réglages ne suivent plus le préréglage de son monde. */
 	virtual bool AreWorldSettingsKept() const { return false; }
 	/** Le vol suivant reprend ce préréglage ; les anciens réglages restent parmi les versions. */

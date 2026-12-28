@@ -295,7 +295,7 @@ int32 FDroneUiModel::RowCount() const
 	case EDroneUiScreen::Settings:
 		return DroneUiSettings + DroneUiMoreScreens;
 	case EDroneUiScreen::Pause:
-		return Backend->AreWorldSettingsKept() ? 4 : 3;
+		return PauseRows().Num();
 	default:
 		return 0;
 	}
@@ -628,8 +628,17 @@ void FDroneUiModel::Accept()
 	}
 	else if (Current == EDroneUiScreen::Pause)
 	{
-		switch ((EDroneUiPause)Selected())
+		switch (PauseRow(Selected()))
 		{
+		// Le pilote va à son drone : fait dès que le vol a repris, drone désarmé et arrêté.
+		case EDroneUiPause::TurnOver:
+			Backend->TurnOver();
+			Resume();
+			break;
+		case EDroneUiPause::Mend:
+			Backend->Mend();
+			Resume();
+			break;
 		case EDroneUiPause::Respawn:
 			if (Pilot.Choice.Mode == EDroneUiMode::Versus)
 			{
@@ -1039,6 +1048,14 @@ FString FDroneUiModel::Subtitle() const
 		{
 			return Texts.Get(TEXT("pause.prereglage.detail"));
 		}
+		if (PauseRow(Selected()) == EDroneUiPause::TurnOver)
+		{
+			return Texts.Get(TEXT("pause.retourner.detail"));
+		}
+		if (PauseRow(Selected()) == EDroneUiPause::Mend)
+		{
+			return Texts.Get(TEXT("pause.reparer.detail"));
+		}
 		// Le même mot que le bouton du dessous.
 		const bool bRematch = Stuck && Stuck->Key == TEXT("pause.manette") && Pilot.Choice.Mode == EDroneUiMode::Versus;
 		const FString Why = Stuck ? Texts.Get(bRematch ? FString(TEXT("pause.manette.revanche")) : Stuck->Key, Stuck->Values) + TEXT("\n") : FString();
@@ -1077,9 +1094,16 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 	if (Current == EDroneUiScreen::Pause)
 	{
 		Out = { { Texts.Get(TEXT("pause.reprendre")) }, { Texts.Get(Pilot.Choice.Mode == EDroneUiMode::Versus ? TEXT("pause.revanche") : TEXT("pause.reapparaitre")) }, { Texts.Get(TEXT("pause.quitter")) } };
-		if (RowCount() > Out.Num())
+		for (const EDroneUiPause Row : PauseRows())
 		{
-			Out.Add({ Texts.Get(TEXT("pause.prereglage")), Texts.Get(TEXT("commun.maintenir")), HoldEnd ? Texts.Get(TEXT("commun.tenu")) : FString() });
+			if (Row == EDroneUiPause::Preset)
+			{
+				Out.Add({ Texts.Get(TEXT("pause.prereglage")), Texts.Get(TEXT("commun.maintenir")), HoldEnd ? Texts.Get(TEXT("commun.tenu")) : FString() });
+			}
+			else if (Row == EDroneUiPause::TurnOver || Row == EDroneUiPause::Mend)
+			{
+				Out.Add({ Texts.Get(Row == EDroneUiPause::Mend ? TEXT("pause.reparer") : TEXT("pause.retourner")) });
+			}
 		}
 		return Out;
 	}
@@ -1306,4 +1330,29 @@ TArray<FDroneUiModel::FPair> FDroneUiModel::Help() const
 	}
 	Out.Add(Gesture(TEXT("retour"), bEdit ? TEXT("annuler") : TEXT("retour")));
 	return Out;
+}
+
+TArray<EDroneUiPause> FDroneUiModel::PauseRows() const
+{
+	TArray<EDroneUiPause> Out = { EDroneUiPause::Resume, EDroneUiPause::Respawn, EDroneUiPause::Leave };
+	if (Backend->AreWorldSettingsKept())
+	{
+		Out.Add(EDroneUiPause::Preset);
+	}
+	// Après une chute en vol libre : à la manette comme au clavier, sans bouton de plus.
+	if (Backend->CanTurnOver())
+	{
+		Out.Add(EDroneUiPause::TurnOver);
+	}
+	if (Backend->CanMend())
+	{
+		Out.Add(EDroneUiPause::Mend);
+	}
+	return Out;
+}
+
+EDroneUiPause FDroneUiModel::PauseRow(int32 Row) const
+{
+	const TArray<EDroneUiPause> Rows = PauseRows();
+	return Rows.IsValidIndex(Row) ? Rows[Row] : EDroneUiPause::Resume;
 }

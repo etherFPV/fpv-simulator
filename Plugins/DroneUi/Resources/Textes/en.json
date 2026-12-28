@@ -193,6 +193,10 @@
 	"pause.revanche": "Rematch",
 	"pause.quitter": "Leave the flight",
 	"pause.prereglage": "Restore the preset",
+	"pause.retourner": "Turn the drone over",
+	"pause.retourner.detail": "You walk to your drone and put it upright by hand. This is a game aid, not turtle mode. Disarm first: it happens when the flight resumes, with the drone at rest.",
+	"pause.reparer": "Repair on site",
+	"pause.reparer.detail": "You change the propellers and put the battery back. A broken arm, motor or frame cannot be fixed here. Disarm first: it happens when the flight resumes, with the drone at rest.",
 	"pause.prereglage.detail": "Hold for one second to leave the flight. The next one on this world will start from its own settings; yours stay among the kept versions.",
 
 	"reglages.titre": "Settings",

@@ -186,6 +186,13 @@ public:
 	virtual bool IsStickLost() const = 0;
 	/** Remet le drone au départ, désarmé jusqu'à ce que l'interrupteur soit baissé puis relevé. */
 	virtual void Respawn() = 0;
+	/** Vol libre, drone tombé et trop penché pour que Betaflight arme : le pilote peut aller le retourner. */
+	virtual bool CanTurnDroneOver() const { return false; }
+	/** Vol libre, hélice abîmée ou batterie éjectée : une réparation de terrain sert à quelque chose. */
+	virtual bool CanRepairOnSite() const { return false; }
+	/** Gestes du pilote, faits dès que le vol a repris : en pause, rien ne bouge. Un refus est dit à l'écran. */
+	virtual void TurnDroneOver() {}
+	virtual void RepairOnSite() {}
 	/** Ce vol garde des réglages qui ne suivent plus le préréglage de son monde. */
 	virtual bool AreWorldSettingsKept() const { return false; }
 	/** Le vol suivant reprend le préréglage de son monde. Sans effet sur Terre. */

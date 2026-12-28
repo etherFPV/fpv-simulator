@@ -14,7 +14,8 @@ constexpr int32 DroneUiSettings = 2;
 /** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
 constexpr int32 DroneUiMoreScreens = 6;
 /** Preset : seulement si le vol garde des réglages qui ne suivent plus le préréglage de son monde. */
-enum class EDroneUiPause : uint8 { Resume, Respawn, Leave, Preset };
+/** Lignes de la pause. Les trois premières toujours ; les autres selon le vol, voir `PauseRows`. */
+enum class EDroneUiPause : uint8 { Resume, Respawn, Leave, Preset, TurnOver, Mend };
 /** Dernier appareil utilisé : il décide de la ligne d'aide. */
 enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };
 
@@ -153,6 +154,9 @@ private:
 	TArray<int32> Switches() const;
 	/** Réparer, restaurer, revenir à l'origine ou au préréglage d'un monde : à tenir une seconde. */
 	bool IsRisky(int32 Row) const;
+	TArray<EDroneUiPause> PauseRows() const;
+	/** Ligne choisie de la pause. */
+	EDroneUiPause PauseRow(int32 Row) const;
 	bool IsDraft() const { return Tuner.bHasTuning && !(Wanted == Tuner.Now); }
 	void KeepTuner(bool bKeep);
 	void SyncTuner();

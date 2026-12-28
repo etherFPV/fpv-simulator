@@ -66,6 +66,11 @@ public:
 	virtual bool IsStickLost() const override { return bStickLost; }
 	virtual void Respawn() override;
 	virtual bool AreWorldSettingsKept() const override { return bWorldSettingsKept; }
+	virtual bool CanTurnDroneOver() const override { return bFreeFlight && Damage.overturned != 0; }
+	virtual bool CanRepairOnSite() const override { return bFreeFlight && bWorn; }
+	/** Demandé depuis la pause : fait à la reprise. */
+	virtual void TurnDroneOver() override { bTurnAsked = true; }
+	virtual void RepairOnSite() override { bRepairAsked = true; }
 	virtual void ResetWorldSettings() override { bNewWorldSettings = true; }
 
 	/** Au début de chaque niveau de vol. */
@@ -156,10 +161,6 @@ public:
 	/** Voies du clavier ; sans effet si une radio est branchée. */
 	void SetKeyboard(const uint16 (&Channels)[16]);
 	void ResetDrone();
-	/** Le pilote va retourner son drone à la main : aide du jeu, vol libre, drone désarmé et arrêté. */
-	void TurnDroneOver();
-	/** Réparation de terrain : hélices changées, batterie remise. Drone désarmé et arrêté. */
-	void RepairOnSite();
 	void TogglePause();
 	void LogStats() const;
 
@@ -255,6 +256,12 @@ private:
 	FString Message;
 	double MessageEnd = 0;
 	FString DamageText;
+	DsDamage Damage = {};
+	/** Ni course, ni leçon, ni duel : les gestes de reprise y sont permis. */
+	bool bFreeFlight = false;
+	/** Hélice abîmée ou batterie éjectée. */
+	bool bWorn = false;
+	bool bTurnAsked = false, bRepairAsked = false;
 	FString Failure;
 
 	FDronePilotOptions Options;

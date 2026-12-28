@@ -1102,10 +1102,36 @@ void UDroneSimSubsystem::Update()
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
 	// Reste affiché tant que l'état dure : un message plus récent ne l'efface pas.
-	DsText Damage;
-	const bool bDamage = Api->get_damage_text(Session, 0, &Damage) == DS_OK;
-	const uint8* const Said = GetFlightView().bEnglish ? Damage.en : Damage.fr;
-	DamageText = bDamage ? FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Said))) : FString();
+	DsText Told;
+	const bool bTold = Api->get_damage_text(Session, 0, &Told) == DS_OK;
+	const uint8* const Said = GetFlightView().bEnglish ? Told.en : Told.fr;
+	DamageText = bTold ? FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Said))) : FString();
+	if (Api->get_damage(Session, 0, &Damage) != DS_OK)
+	{
+		Damage = {};
+	}
+	bFreeFlight = !bHasGame || (Game.kind == DS_MODE_FREE && !IsLesson());
+	bWorn = Damage.strap >= 1;
+	for (const auto& Blades : Damage.blade_missing)
+	{
+		for (const double Missing : Blades)
+		{
+			bWorn |= Missing > 0;
+		}
+	}
+	// Demandés depuis la pause : faits une fois le vol repris. Un refus est dit au pilote.
+	if ((bTurnAsked || bRepairAsked) && bHasState && State.phase == DS_PHASE_FLYING)
+	{
+		if (bTurnAsked)
+		{
+			Check(Api->upright(Session, 0));
+		}
+		if (bRepairAsked)
+		{
+			Check(Api->mend(Session, 0));
+		}
+		bTurnAsked = bRepairAsked = false;
+	}
 	if (IsLesson())
 	{
 		Lesson.Update(Session, Game, State);
@@ -1171,23 +1197,6 @@ void UDroneSimSubsystem::ResetDrone()
 	{
 		bStickLost = false;
 		Check(DroneSim::Api()->game_command(Session, DS_COMMAND_RESTART));
-	}
-}
-
-void UDroneSimSubsystem::TurnDroneOver()
-{
-	if (Session)
-	{
-		// Un refus est dit au pilote : armé, en mouvement, déjà à l'endroit, ou hors du vol libre.
-		Check(DroneSim::Api()->upright(Session, 0));
-	}
-}
-
-void UDroneSimSubsystem::RepairOnSite()
-{
-	if (Session)
-	{
-		Check(DroneSim::Api()->mend(Session, 0));
 	}
 }
 

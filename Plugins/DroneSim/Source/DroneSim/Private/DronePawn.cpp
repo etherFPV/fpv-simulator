@@ -253,11 +253,11 @@ void ADronePawn::ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds)
 	// Après une chute : T, le pilote va retourner son drone ; R, il change les hélices et remet la batterie.
 	if (Player->WasInputKeyJustPressed(EKeys::T))
 	{
-		Sim.TurnDroneOver();
+		static_cast<IDroneSimFlight&>(Sim).TurnDroneOver();
 	}
 	if (Player->WasInputKeyJustPressed(EKeys::R))
 	{
-		Sim.RepairOnSite();
+		static_cast<IDroneSimFlight&>(Sim).RepairOnSite();
 	}
 	// Avec les menus, P ouvre celui de la pause, comme Échap.
 	if (!Sim.IsMenu() && Player->WasInputKeyJustPressed(EKeys::P))

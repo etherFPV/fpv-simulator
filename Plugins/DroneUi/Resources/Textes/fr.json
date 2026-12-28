@@ -192,6 +192,10 @@
 	"pause.reapparaitre": "Réapparaître",
 	"pause.revanche": "Revanche",
 	"pause.quitter": "Quitter le vol",
+	"pause.retourner": "Retourner le drone",
+	"pause.retourner.detail": "Tu vas chercher ton drone et tu le remets à l'endroit à la main. C'est une aide du jeu, pas le mode tortue. Désarme d'abord : le geste se fait à la reprise, drone arrêté.",
+	"pause.reparer": "Réparer sur place",
+	"pause.reparer.detail": "Tu changes les hélices et tu remets la batterie. Un bras, un moteur ou un châssis cassé ne se répare pas ici. Désarme d'abord : le geste se fait à la reprise, drone arrêté.",
 	"pause.prereglage": "Reprendre le préréglage",
 	"pause.prereglage.detail": "Tenir une seconde quitte le vol. Le prochain sur ce monde partira des réglages prévus pour lui ; les tiens restent parmi les versions gardées.",
 

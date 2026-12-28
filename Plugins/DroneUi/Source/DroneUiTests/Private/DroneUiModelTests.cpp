@@ -550,6 +550,28 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	M.Tick(305);
 	TestTrue(TEXT("préréglage repris au vol suivant"), M.Screen() == EDroneUiScreen::PreFlight && !Fake->bFlying && Fake->SettingsResets == 1);
 	Fake->bSettingsKept = false;
+	// Après une chute en vol libre : retourner et réparer, à la manette, depuis la pause.
+	Play({ Accept });
+	Wait();
+	AskPause();
+	TestTrue(TEXT("drone intact : rien de plus en pause"), M.Rows().Num() == 3);
+	Play({ Back });
+	Fake->bOverturned = Fake->bWorn = true;
+	AskPause();
+	TestTrue(TEXT("drone tombé : retourner et réparer proposés"), M.Rows().Num() == 5 && M.Rows()[3].Label == TEXT("Retourner le drone") && M.Rows()[4].Label == TEXT("Réparer sur place"));
+	Play({ Down, Down, Down });
+	TestTrue(TEXT("retourner : dit comme une aide du jeu"), M.Subtitle().Contains(TEXT("pas le mode tortue")));
+	Play({ Accept });
+	TestTrue(TEXT("retourner reprend le vol"), M.Screen() == EDroneUiScreen::Flight && !Fake->bPaused && Fake->TurnOvers == 1 && Fake->Mends == 0 && Fake->Respawns == 2);
+	Fake->bOverturned = false;
+	AskPause();
+	TestTrue(TEXT("à l'endroit : il reste à réparer"), M.Rows().Num() == 4 && M.Rows()[3].Label == TEXT("Réparer sur place"));
+	Play({ Down, Down, Down, Accept });
+	TestTrue(TEXT("réparer reprend le vol"), M.Screen() == EDroneUiScreen::Flight && !Fake->bPaused && Fake->Mends == 1 && Fake->TurnOvers == 1);
+	Fake->bWorn = false;
+	AskPause();
+	Play({ Down, Down, Accept });
+	TestTrue(TEXT("quitter après la reprise"), M.Screen() == EDroneUiScreen::PreFlight && !Fake->bFlying);
 	Play({ Accept });
 	Wait();
 	TestTrue(TEXT("troisième vol"), M.Screen() == EDroneUiScreen::Flight && Fake->Flights == 3);
