@@ -28,8 +28,8 @@ CSV="$PWD/$CSV"
 noter() { echo "$(date -Is),$NIVEAU,$1,$2,$BUDGET,$3" >>"$CSV"; }
 DEBUT=$SECONDS
 ATTENTE=0
-# Commit contrôlé, relevé avant de commencer ; vide si des fichiers suivis sont modifiés.
-propre() { [ -n "$(git status --porcelain --untracked-files=no)" ] || git rev-parse HEAD; }
+# Commit contrôlé, relevé avant de commencer ; vide si un fichier est modifié, ou nouveau et non ignoré.
+propre() { [ -n "$(git status --porcelain --untracked-files=normal)" ] || git rev-parse HEAD; }
 CONTROLE="$(propre)"
 # Un contrôle raté ou coupé laisse aussi sa trace.
 rate() {
@@ -104,7 +104,7 @@ journaux() {
 }
 # Tout ce que lisent les essais Rust, fichiers nouveaux compris : le dépôt, sauf le C++ du jeu.
 hors_cpp() {
-  { git ls-files -z --cached --others --exclude-standard -- . ':!Source' ':!Plugins/*/Source' | xargs -0 sha256sum
+  { git ls-files -z --cached --others --exclude-standard -- . ':!Source' ':!Plugins/*/Source/*' | xargs -0 sha256sum
     command -v cargo-nextest gcc; } 2>&1 | sha256sum
 }
 DEJA_VU="$PWD/travail/rust-reussi.txt"
@@ -182,6 +182,8 @@ noter total "$TOTAL" "$RESULTAT"
 # Preuve lue avant une fusion, commune à toutes les copies : rien n'y est écrit après un échec.
 if [ -n "$CONTROLE" ] && [ "$CONTROLE" = "$(propre)" ]; then
   echo "$CONTROLE $NIVEAU $RESULTAT" >>"$(git rev-parse --path-format=absolute --git-common-dir)/controles.txt"
+elif [ "$NIVEAU" != rapide ]; then
+  echo "Aucune preuve notée pour ce commit : fichiers modifiés, ou nouveaux et non ignorés" >&2
 fi
 [ "$ATTENTE" = 0 ] || echo "Attente d'autres contrôles : $ATTENTE s, hors budget"
 [ "$NIVEAU" != mesures ] || echo "Commit mesuré : $(git describe --always --dirty --abbrev=9)"

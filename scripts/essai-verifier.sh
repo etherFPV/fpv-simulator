@@ -8,7 +8,7 @@ trap 'rm -rf "$E"' EXIT
 rate() { echo "ÉCHEC : $1" >&2; cat "$E/dit.txt" "$CSV" >&2 || true; exit 1; }
 D="$E/depot"
 CSV="$D/travail/echecs.csv"
-mkdir -p "$D/scripts" "$D/rust" "$D/Plugins" "$D/Source" "$E/bin"
+mkdir -p "$D/scripts" "$D/rust" "$D/Plugins/X/Source" "$D/Source" "$E/bin"
 cp "$RACINE"/scripts/{verifier,productivite,charge}.sh "$D/scripts/"
 printf '#!/bin/sh\n' >"$D/scripts/essai-c.sh"
 : >"$D/scripts/essai-decors.py"
@@ -18,7 +18,7 @@ printf '#!/bin/sh\nsleep 1; echo vols >>"%s/finis"; exit "$(cat "%s/vols" 2>/dev
 printf '#!/bin/sh\n' | tee "$D/scripts/mesurer.sh" >"$D/scripts/isoler.sh"
 mkdir -p "$D/external/betaflight/obj/main"
 : >"$D/external/betaflight/obj/main/betaflight_SITL.elf"
-touch "$D/rust/a" "$D/Plugins/a" "$D/Source/a"
+touch "$D/rust/a" "$D/Plugins/X/Source/a" "$D/Source/a"
 printf 'travail/\n' >"$D/.gitignore"
 printf '#!/bin/sh\n[ "$1" != nextest ] || . "%s/nextest"\n' "$E" >"$E/bin/cargo"
 printf '#!/bin/sh\n' >"$E/bin/cargo-nextest"
@@ -49,17 +49,23 @@ controle 'echo "        FAIL [   0.1s] (1/2) crate-a mod::un"; exit 100' && rate
 RATE='exit 100'
 controle "$RATE" && rate "échec oublié : Rust doit être refait"
 controle true || rate "contrôle réussi refusé"
-echo "// $RANDOM" >>"$D/Source/a"
+echo // | tee "$D/Source/a" >"$D/Plugins/X/Source/a"
 controle "$RATE" || rate "seul le C++ a changé : Rust refait"
 echo 'UE_CLOG(Lire(), LogDroneSim, Display, TEXT("a"));' >"$D/Source/a"
 controle "$RATE" && rate "C++ non contrôlé"
 : >"$D/Source/a"
+: >"$D/Plugins/X/Source/a"
 echo x >"$D/rust/nouveau"
 controle "$RATE" && rate "fichier Rust nouveau non contrôlé"
+PREUVES="$D/.git/controles.txt"
+rm -f "$PREUVES"
+controle true || rate "contrôle réussi refusé"
+[ ! -e "$PREUVES" ] || rate "commit prouvé malgré un fichier oublié"
 rm "$D/rust/nouveau"
 controle true || rate "contrôle réussi refusé"
 # Complet : les trois séries sont attendues, et chacune fait échouer.
 controle true complet || rate "contrôle complet réussi refusé"
+grep -q ' complet ok$' "$PREUVES" || rate "preuve absente"
 for serie in sitl api-c vols; do
   rm -f "$E"/{finis,api-c,vols}
   commande=true

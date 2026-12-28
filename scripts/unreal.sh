@@ -29,6 +29,7 @@ set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UE_ROOT="${UE_ROOT:-$HOME/UnrealEngine/5.9}"
 PROJET="$RACINE/DroneSimul.uproject"
+source "$RACINE/scripts/jeu.sh"
 CARTE="/Engine/Maps/Entry?game=/Script/DroneSim.DroneGameMode"
 lancer() {
   # NSS et NSPR : voir scripts/editor.sh.
@@ -54,11 +55,7 @@ jouer() {
   local journal="$1" code=0 LIMITE=(timeout -k 10 "${DELAI:-300}")
   shift
   SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$@" >"$journal" 2>&1 || code=$?
-  case "$code" in
-    0) ! grep -aqE 'Fatal error|Critical error|CommonUnixCrashHandler' "$journal" || { echo "ÉCHEC : le jeu a planté, voir $journal" >&2; return 1; } ;;
-    124 | 137) echo "ÉCHEC : jeu figé, arrêté après ${DELAI:-300} s, voir $journal" >&2; return 1 ;;
-    *) echo "ÉCHEC : le jeu est sorti avec le code $code, voir $journal" >&2; return 1 ;;
-  esac
+  controler_sortie "$code" "$journal" "${DELAI:-300}"
 }
 # Vol automatique. Chaque vol a son dossier de fichiers : plusieurs jeux volent ensemble. Le jeu
 # s'arrête seul après 180 s.
@@ -268,6 +265,7 @@ case "${1:-}" in
     grep -v '"id": "piege"' "$RACINE/maps/tests/bando.json" >"$CARTES/sans-piege.json"
     # Câble descendu de 15 cm, à la hauteur du vol d'essai : le drone passe sous celui de la carte.
     sed '/"id": "piege"/{s/, 2\.03\]/, 1.88]/;s/, 2\.05\]/, 1.9]/}' "$RACINE/maps/tests/bando.json" >"$CARTES/cable.json"
+    vols=()
     for k in cable sans-piege; do
       (
         J="$RACINE/travail/unreal-bando-$k"
@@ -285,9 +283,11 @@ case "${1:-}" in
         esac
         controler_vol
       ) &
+      vols+=($!)
     done
-    wait -n
-    wait -n
+    rate=0
+    for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
+    exit "$rate"
     ;;
   essai-meteo)
     vols=()
@@ -363,7 +363,9 @@ case "${1:-}" in
       ) &
       vols+=($!)
     done
-    for v in "${vols[@]}"; do wait "$v" || exit 1; done
+    rate=0
+    for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
+    [ "$rate" = 0 ] || exit 1
     vols=()
     # Les autres : volées jusqu'au bilan, réussies. La 3 et la 5 en anglais.
     for n in 1 3 4 5; do
@@ -388,7 +390,9 @@ case "${1:-}" in
       ) &
       vols+=($!)
     done
-    for v in "${vols[@]}"; do wait "$v" || exit 1; done
+    rate=0
+    for vol in "${vols[@]}"; do wait "$vol" || rate=1; done
+    [ "$rate" = 0 ] || exit 1
     ;;
   essai-trace)
     # Coût de la trace la plus longue, 4 000 points : tranches de 5 s avec et sans, dans le même vol. Machine calme. Mesure, sans seuil.
