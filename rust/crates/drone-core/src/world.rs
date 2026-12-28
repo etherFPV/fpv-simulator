@@ -189,8 +189,10 @@ impl Fixed {
             let mesh = &self.meshes[p.mesh as usize];
             for t in mesh.tree.intersect_aabb(&p.to_mesh(area)) {
                 let t = t as usize;
-                let corners = mesh.triangles[t]
-                    .map(|v| p.position + p.rotation * (vertex(&mesh.vertices, v) * p.scale));
+                let corner = |v| p.position + p.rotation * (vertex(&mesh.vertices, v) * p.scale);
+                // Sans `map`, que le compilateur traduit ici par une boucle lente.
+                let [a, b, c] = mesh.triangles[t];
+                let corners = [corner(a), corner(b), corner(c)];
                 let piece = Piece::triangle(corners, mesh.materials[t], p.object_id);
                 if piece.is_some_and(|piece| !visit(&piece)) {
                     return false;

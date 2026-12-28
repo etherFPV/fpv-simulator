@@ -6,7 +6,7 @@
 use crate::nearby::Nearby;
 use crate::part::{Part, Proximity, Separation, parts};
 use crate::piece::Piece;
-use crate::touch::{SKIN, Stance, covered};
+use crate::touch::{Known, SKIN, Stance, covered};
 use drone_params::DroneParams;
 use glam::{DMat3, DQuat, DVec3};
 use parry3d_f64::bounding_volume::{Aabb, BoundingVolume};
@@ -40,10 +40,13 @@ pub(crate) fn free_fraction(
     p: &DroneParams,
     world: &Nearby,
     travel: &Travel,
+    known: &Known,
 ) -> f64 {
     let mut best = 1.0;
-    for part in parts(p) {
+    for (rank, part) in parts(p).enumerate() {
         let sweep = Sweep {
+            known,
+            rank,
             start,
             world,
             travel,
@@ -64,14 +67,18 @@ pub(crate) fn free_fraction(
 
 /// Distance maximale du noyau au centre de gravité.
 fn radius(part: &Part) -> f64 {
-    part.feet().map(DVec3::length).fold(0.0, f64::max)
+    let squared = part.feet().map(DVec3::length_squared);
+    squared.fold(0.0, f64::max).sqrt()
 }
 
 struct Sweep<'a> {
     start: &'a Stance,
     world: &'a Nearby<'a>,
     travel: &'a Travel,
+    /// Distances au départ, déjà connues.
+    known: &'a Known,
     part: &'a Part,
+    rank: usize,
     /// Plus grand chemin dû à la rotation.
     swing: f64,
 }
@@ -95,7 +102,14 @@ impl Sweep<'_> {
         let mut t = 0.0;
         for _ in 0..MAX_ADVANCES {
             let at = self.travel.at(self.start, t);
-            let s = match self.part.proximity(&at.view(piece), max) {
+            let known = match t {
+                0.0 => self.known.get(self.rank, piece),
+                _ => None,
+            };
+            let search = || self.part.proximity(&at.view(piece), max);
+            // Les essais refont chaque recherche évitée : même résultat, au bit près.
+            debug_assert!(known.is_none_or(|k| search() == Proximity::Near(k)));
+            let s = match known.map_or_else(search, Proximity::Near) {
                 Proximity::Far => return None,
                 // Au départ : le drone est né dans le décor, rien à protéger.
                 Proximity::Overlap => return (t > 0.0).then_some(t),

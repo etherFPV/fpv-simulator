@@ -331,7 +331,7 @@ void SDroneUi::Rebuild()
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
 
 	const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
-	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, Rows.Num(), Selected, bHome ? FDroneUiMap() : Model->Map(), MenuRight, RowY, HeadBottom }, bSameScreen && !Settings.bReducedMotion);
+	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, Rows.Num(), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom }, bSameScreen && !Settings.bReducedMotion);
 
 	const TSharedRef<SOverlay> Stage = SNew(SOverlay);
 	const TSharedRef<SWidget> Head = SNew(SVerticalBox)

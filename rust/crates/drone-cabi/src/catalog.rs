@@ -6,6 +6,7 @@ use content_id::ContentId;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent};
 use std::ffi::CString;
 use std::path::Path;
+use weather::Scenario;
 
 /// Extension visée par un identifiant sans « / ».
 const BASE: &str = "etherfpv.base";
@@ -67,6 +68,10 @@ impl DsCatalog {
 
     pub fn drone(&self, id: &[u8]) -> Result<DroneContent, Failure> {
         self.catalog.drone(&resolve(id)?).map_err(failed)
+    }
+
+    pub fn weather(&self, id: &[u8]) -> Result<Scenario, Failure> {
+        self.catalog.weather(&resolve(id)?).map_err(failed)
     }
 
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {

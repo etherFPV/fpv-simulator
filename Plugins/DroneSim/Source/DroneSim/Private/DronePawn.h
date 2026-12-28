@@ -37,7 +37,7 @@ public:
 private:
 	void ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds);
 	void FlyDemo(UDroneSimSubsystem& Sim);
-	/** Manches vers le prochain point du parcours, dans une maison. */
+	/** Manches vers le prochain point du parcours, dans une maison ou contre le vent. */
 	void FollowRoute(const DsSeatState& State, double& Roll, double& Pitch, double& Height);
 
 	UPROPERTY()
@@ -53,8 +53,11 @@ private:
 	double DemoTime = 0;
 	/** Gaz ajoutés peu à peu pour tenir l'altitude avec n'importe quel drone. */
 	double DemoTrim = 0;
-	/** Points à suivre dans une maison ; vide dehors. */
+	/** Points à suivre dans une maison ou contre le vent ; vide sinon. */
 	TArray<FVector> Route;
+	double RouteSpeed = 1.2;
+	/** Manches ajoutés peu à peu contre le vent, ENU. */
+	FVector AgainstWind = FVector::ZeroVector;
 	int32 NextPoint = 0;
 	bool bRouteDone = false;
 	int32 Photos = 0;

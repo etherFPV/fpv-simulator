@@ -73,3 +73,42 @@ fn crash(level: Level, speed: f64, spin: f64) {
     assert!(hurt > 0 && repaired == Ok(()), "{level:?} à {speed} m/s");
     assert_eq!(after, before, "{level:?} à {speed} m/s");
 }
+
+#[test]
+fn flying_in_the_wind_allocates_nothing() {
+    let text =
+        include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+    let scenario = include_str!("../../../../extensions/etherfpv.base/data/weather/venteux.toml");
+    let mut sim = Sim::new(SimConfig {
+        params: DroneParams::from_toml(text).unwrap(),
+        world: World::flat(0.0),
+        env: Environment::default(),
+        wind: DVec3::ZERO,
+        start: Pose {
+            ground: DVec3::ZERO,
+            yaw: 0.0,
+        },
+        seed: 1,
+        damage: Level::Off,
+    });
+    let weather = weather::Weather::new(weather::Setup {
+        scenario: weather::Scenario::from_toml(scenario).unwrap(),
+        seed: 1,
+        shelter: 0.0,
+        ground_z_m: 0.0,
+    });
+    let weather = std::sync::Arc::new(weather.unwrap());
+    let input = TickInput {
+        motors: Some([0.0; 4]),
+        rc: Some([1000; 16]),
+        estimated_tilt: None,
+    };
+    let before = COUNT.with(Cell::get);
+    sim.set_weather(Some(weather.clone())).unwrap();
+    for _ in 0..4_000 {
+        sim.advance(&input);
+    }
+    let after = COUNT.with(Cell::get);
+    assert!(sim.wind()[0].length() > 0.5);
+    assert_eq!(after, before);
+}

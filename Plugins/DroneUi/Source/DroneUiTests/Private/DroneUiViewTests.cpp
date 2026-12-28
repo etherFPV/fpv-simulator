@@ -105,10 +105,14 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeDrones[0].Name = TEXT("Petit drone caréné de 65 mm et plus");
 		F.FakeDrones[0].Mass = 0;
 		F.FakeDrones[0].State = EDroneUiContent::Refused;
+		F.FakeWeathers.RemoveAt(0);
+		F.FakeWeathers[0].Visibility = 1500;
+		F.FakeWeathers[0].Density = 1.314;
 	};
 	Out.Add({ TEXT("catalogue-accueil"), {}, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
 	Out.Add({ TEXT("catalogue-carte"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
 	Out.Add({ TEXT("catalogue-drone"), { Accept, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
+	Out.Add({ TEXT("catalogue-meteo"), { Accept, Down, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
 	Out.Add({ TEXT("catalogue-disparu"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog, TEXT("une.extension.au.nom.long/une-carte-au-nom-vraiment-long") });
 	Out.Add({ TEXT("reglages"), { Down, Down, Down, Down, Accept } });
 	Out.Add({ TEXT("reglages-change"), { Down, Down, Down, Down, Accept, Down, Accept } });

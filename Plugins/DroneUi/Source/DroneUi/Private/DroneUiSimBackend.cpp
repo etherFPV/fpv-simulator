@@ -21,6 +21,7 @@ void FDroneUiSimBackend::ReadContents()
 {
 	SimMaps.Reset();
 	SimDrones.Reset();
+	SimWeathers.Reset();
 	for (const FDroneContent& One : Sim.GetContents())
 	{
 		auto Fill = [&](FDroneUiContent& Out)
@@ -43,6 +44,15 @@ void FDroneUiSimBackend::ReadContents()
 			FDroneUiDrone& Drone = SimDrones.AddDefaulted_GetRef();
 			Fill(Drone);
 			Drone.bCalibrated = One.bCalibrated;
+		}
+		else if (One.Kind == TEXT("weather"))
+		{
+			FDroneUiWeather& Weather = SimWeathers.AddDefaulted_GetRef();
+			Fill(Weather);
+			Weather.Wind = One.Wind;
+			Weather.Gust = One.Gust;
+			Weather.Visibility = One.Visibility;
+			Weather.Density = One.Density;
 		}
 	}
 }
@@ -67,7 +77,7 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice&) const
 
 void FDroneUiSimBackend::StartFlight(const FDroneUiChoice& Choice)
 {
-	Sim.Fly(Choice.Drone, Choice.Map, (int32)Choice.Damage);
+	Sim.Fly(Choice.Drone, Choice.Map, Choice.Weather, (int32)Choice.Damage);
 }
 
 void FDroneUiSimBackend::EndFlight()

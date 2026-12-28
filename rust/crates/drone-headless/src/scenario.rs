@@ -195,6 +195,45 @@ impl Flight {
         );
     }
 
+    /// Trente secondes sur place dans la météo du vol : Betaflight compense, le pilote tient le point.
+    pub fn hold_in_wind(&mut self) {
+        let home = self.start + DVec3::Z * 5.0;
+        self.orders.set(Order::Disarmed);
+        // Le vent bouscule : pas d'attente d'un point exact, seulement de la hauteur.
+        self.take_off(5.0);
+        self.orders.set(Order::Hold(home));
+        let end = Instant::now() + Duration::from_secs(30);
+        let (mut rates, mut far) = (Vec::new(), 0.0_f64);
+        let mut last = self.last().poses[7];
+        while Instant::now() < end && self.session.is_running() {
+            sleep(Duration::from_millis(5));
+            let now = self.last().poses[7];
+            if now.step == last.step {
+                continue;
+            }
+            let turned = (last.attitude.inverse() * now.attitude).to_scaled_axis();
+            let seconds = (now.step - last.step) as f64 * 1e-3;
+            rates.push((turned.length() / seconds).to_degrees());
+            far = far.max(now.position.distance(home));
+            last = now;
+        }
+        rates.sort_by(f64::total_cmp);
+        let part = |q: f64| rates[((rates.len() - 1) as f64 * q) as usize];
+        let armed = self.last().fc.armed;
+        let detail = if rates.is_empty() {
+            "aucune mesure".into()
+        } else {
+            format!(
+                "armé : {armed}, écart {far:.2} m au plus ; rotation médiane {:.1}, p95 {:.1}, max {:.1} °/s",
+                part(0.5),
+                part(0.95),
+                part(1.0)
+            )
+        };
+        // Supposé : assez loin pour les rafales, assez près pour voir un drone emporté.
+        self.check("30 s dans le vent", armed && far < 3.0, detail);
+    }
+
     /// Taux de rotation obtenu, en Acro, sur chaque axe et dans chaque sens.
     pub fn rates(&mut self, tolerance: f64) {
         let high = self.start + DVec3::Z * 40.0;

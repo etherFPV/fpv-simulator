@@ -1,0 +1,26 @@
+Betaflight SITL @ETIQUETTE@
+
+Programme séparé, sous licence GPL-3.0 (voir LICENSE). Le jeu le lance et lui parle par le réseau
+local ; il n'est pas lié à son code. Vous pouvez le remplacer par votre propre version.
+
+Origine  : https://github.com/betaflight/betaflight, commit @COMMIT@
+Code     : aucune modification
+Sources  : @ARCHIVE@, fournie au même endroit que le jeu.
+           Elle contient les sous-modules utilisés et leurs licences, et les sources de la glibc
+           @GLIBC@ (LGPL-2.1), liée dans le programme.
+
+Recompiler :
+  tar -xf @ARCHIVE@
+  cd betaflight-@ETIQUETTE@
+  ./build-betaflight.sh
+Résultat : obj/main/betaflight_SITL.elf
+
+Avec Nix, ce programme est identique à celui du jeu. Nix télécharge ses outils la première fois ;
+ensuite, la compilation se fait sans réseau. Le script fait tout : il compile, puis recouvre
+les chemins de Nix dans le programme.
+
+--- English ---
+Betaflight is a separate GPL-3.0 program, started by the game and reached over the local network. Its
+source code is unmodified and provided next to the game in @ARCHIVE@, with the
+glibc sources (LGPL-2.1, statically linked) and the build script used here. You may replace it with
+your own build.

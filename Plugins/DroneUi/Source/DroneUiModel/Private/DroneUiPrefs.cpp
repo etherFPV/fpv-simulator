@@ -73,6 +73,10 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		{
 			Choice.Drone = Value;
 		}
+		else if (Key == TEXT("weather"))
+		{
+			Choice.Weather = Value;
+		}
 	}
 	return true;
 }
@@ -93,6 +97,7 @@ FString FDroneUiPrefs::Write() const
 	Add(TEXT("theme"), bNight ? TEXT("night") : TEXT("day"));
 	Add(TEXT("map"), Choice.Map);
 	Add(TEXT("drone"), Choice.Drone);
+	Add(TEXT("weather"), Choice.Weather);
 	if (bDamageChosen)
 	{
 		Add(TEXT("damage"), Choice.Damage == EDroneUiDamage::Off ? TEXT("off") : Choice.Damage == EDroneUiDamage::Simplified ? TEXT("simplified") : TEXT("realistic"));

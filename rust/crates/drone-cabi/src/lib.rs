@@ -61,7 +61,7 @@ pub struct DsApi {
         expected_hash: *const u8,
         request: *mut u32,
     ) -> i32,
-    /// En vol, ignoré si le drone est armé.
+    /// Retire la météo : la donner ensuite. En vol, ignoré si le drone est armé.
     pub set_environment: unsafe extern "C" fn(s: *mut DsSession, e: *const DsEnvironment) -> i32,
     /// Lance Betaflight et le vol. Un fichier `settings` absent ou illisible est refusé ici ;
     /// un échec du lancement arrive par `DS_EVENT_FAILED`. NULL : réglages du drone choisi par
@@ -161,6 +161,36 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Météo du catalogue, avant `start` ou en vol. `seed` NULL : graine de la météo. `shelter` :
+    /// 0 à l'air libre, 1 sans aucun vent. En cas de refus, la météo précédente reste ; refusé si
+    /// l'interrupteur est levé. Attend le disque.
+    pub load_weather: unsafe extern "C" fn(
+        s: *mut DsSession,
+        c: *const DsCatalog,
+        id: *const c_char,
+        seed: *const u64,
+        shelter: f64,
+    ) -> i32,
+    /// Comme `load_weather`, depuis un texte TOML. `toml` NULL : plus de météo, retour au vent de
+    /// `set_environment`.
+    pub set_weather: unsafe extern "C" fn(
+        s: *mut DsSession,
+        toml: *const u8,
+        len: usize,
+        seed: *const u64,
+        shelter: f64,
+    ) -> i32,
+    /// `DS_ERROR_STATE` sans météo. En vol : celle que le drone subit vraiment.
+    pub get_weather: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsWeather) -> i32,
+    /// Vent en `count` points (au plus `DS_MAX_WIND_POINTS`), au même instant que `sample` avec ce
+    /// retard. `points` et `winds` : x, y, z de chaque point, ENU, en m puis en m/s.
+    pub sample_wind: unsafe extern "C" fn(
+        s: *mut DsSession,
+        points: *const f64,
+        count: u32,
+        delay_s: f64,
+        winds: *mut f64,
+    ) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -199,6 +229,10 @@ static API: DsApi = DsApi {
     close_catalog,
     choose_vehicle,
     open_map,
+    load_weather,
+    set_weather,
+    get_weather,
+    sample_wind,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -631,4 +665,72 @@ unsafe extern "C" fn set_input_owner(s: *mut DsSession, owner: u32) -> i32 {
 unsafe extern "C" fn get_radio_state(s: *mut DsSession, out: *mut DsRadioState) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, 0, |s| put(out, s.radio_state())) }
+}
+
+unsafe extern "C" fn load_weather(
+    s: *mut DsSession,
+    c: *const DsCatalog,
+    id: *const c_char,
+    seed: *const u64,
+    shelter: f64,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            let (c, id) = wanted(c, id)?;
+            s.set_weather(Some(c.weather(id)?), seed.as_ref().copied(), shelter)
+        })
+    }
+}
+
+unsafe extern "C" fn set_weather(
+    s: *mut DsSession,
+    toml: *const u8,
+    len: usize,
+    seed: *const u64,
+    shelter: f64,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            let scenario = if toml.is_null() {
+                None
+            } else {
+                Some(session::read_weather(bytes(toml, len))?)
+            };
+            s.set_weather(scenario, seed.as_ref().copied(), shelter)
+        })
+    }
+}
+
+unsafe extern "C" fn get_weather(s: *mut DsSession, out: *mut DsWeather) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.weather()?)) }
+}
+
+unsafe extern "C" fn sample_wind(
+    s: *mut DsSession,
+    points: *const f64,
+    count: u32,
+    delay_s: f64,
+    winds: *mut f64,
+) -> i32 {
+    let run = |s: &mut DsSession| {
+        if count > DS_MAX_WIND_POINTS {
+            return Err(Failure::Argument("Trop de points : 256 au plus"));
+        }
+        if points.is_null() || winds.is_null() {
+            return Err(Failure::Argument("Points ou destination manquants"));
+        }
+        let n = count as usize;
+        // SAFETY: non nul ; `count` points de 3 nombres selon le contrat.
+        let points = unsafe { std::slice::from_raw_parts(points.cast::<[f64; 3]>(), n) };
+        // Copié avant d'écrire : `points` et `winds` peuvent désigner le même tableau.
+        let found = s.wind(points, delay_s)?;
+        // SAFETY: `count` points modifiables selon le contrat.
+        unsafe { winds.copy_from(found.as_ptr().cast(), 3 * n) };
+        Ok(())
+    };
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, run) }
 }

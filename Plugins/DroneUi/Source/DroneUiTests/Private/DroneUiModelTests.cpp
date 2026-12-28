@@ -73,8 +73,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 2 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 4 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 4 : 0));
+			// Accueil : une ligne par menu. Avant le vol : 6 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 6 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 4 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;
@@ -394,6 +394,69 @@ bool FDroneUiCatalogTest::RunTest(const FString&)
 	TestTrue(TEXT("disparu"), M->Choice().Drone == Prefs.Choice.Drone && M->Rows()[2].Value == TEXT("disparu, manquant") && M->Verdict().Detail.Contains(Prefs.Choice.Drone));
 	Prefs.Choice.Drone = TEXT("etherfpv.demo/PETIT");
 	TestTrue(TEXT("la casse compte"), Open()->Rows()[2].Value.Contains(TEXT("manquant")));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiWeatherTest, "DroneUi.Meteo")
+
+/** Sept météos dans l'ordre du catalogue, gardées par identifiant ; « non calée » toujours visible ; sans liste, un vol sans vent. */
+bool FDroneUiWeatherTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	const FDroneUiWeather Model = Fake->FakeWeathers[1];
+	for (const TCHAR* Name : { TEXT("Rafales"), TEXT("Brume"), TEXT("Hiver"), TEXT("Canicule"), TEXT("Brise") })
+	{
+		FDroneUiWeather& New = Fake->FakeWeathers.Add_GetRef(Model);
+		New.Id = FString(TEXT("etherfpv.demo/")) + Name;
+		New.Name = Name;
+	}
+	Fake->FakeWeathers[3].Visibility = 1500;
+	Fake->FakeWeathers[4].Density = 1.314;
+	Fake->FakeWeathers[5].Density = 1.128;
+	FDroneUiPrefs Kept;
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	M.OnPrefs = [&](const FDroneUiPrefs& Now) { Kept = Now; };
+	auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
+	{
+		for (const EDroneUiAction Action : Actions)
+		{
+			M.Do(Action, EDroneUiInput::Keyboard);
+		}
+	};
+	Play({ Accept, Down, Down, Down });
+	TestTrue(TEXT("calme d'abord, sans mention"), M.Rows()[3].Value == TEXT("Calme") && M.Effect() == TEXT("Aucun vent") && M.Rows()[3].Count == TEXT("1 sur 7"));
+	const FString Ranked = M.Verdict().Name;
+	const TCHAR* Extra[] = { TEXT("rafales 9"), TEXT("rafales 9"), TEXT("visibilité 1,5 km"), TEXT("plus dense de 7 %"), TEXT("moins dense de 8 %"), TEXT("rafales 9") };
+	for (int32 i = 1; i < 7; ++i)
+	{
+		Play({ Right });
+		const FString Row = M.Rows()[3].Value;
+		TestTrue(*Row, M.Choice().Weather == Fake->FakeWeathers[i].Id && Row.StartsWith(Fake->FakeWeathers[i].Name) && Row.Contains(TEXT("turbulence non calée")));
+		TestTrue(*M.Effect(), M.Effect().Contains(Extra[i - 1]) && M.Effect().Contains(TEXT("non calée")) && M.Effect().Contains(TEXT("supposé")));
+		TestTrue(TEXT("avec du vent : non classé, et la raison"), M.Verdict().Name != Ranked && M.Verdict().Detail.Contains(TEXT("vent")));
+	}
+	Play({ Back });
+	TestTrue(TEXT("mention à l'accueil"), M.Subtitle().Contains(TEXT("Brise (turbulence non calée)")));
+	FDroneUiPrefs Read;
+	TestTrue(TEXT("gardé par identifiant"), Read.Read(Kept.Write()) && Read.Choice.Weather == TEXT("etherfpv.demo/Brise"));
+	Play({ Accept, Down, Down, Down, Accept });
+	TestEqual(TEXT("la météo choisie vole"), Fake->Flown.Weather, FString(TEXT("etherfpv.demo/Brise")));
+	Play({ Back });
+	Fake->Flights = 0;
+
+	Fake->FakeWeathers.SetNum(2);
+	M.Tick(0);
+	TestTrue(TEXT("disparue : montrée, jamais remplacée"), M.Rows()[3].Value == TEXT("Brise, manquant") && M.Verdict().Detail.Contains(TEXT("etherfpv.demo/Brise")));
+	Play({ Accept });
+	TestEqual(TEXT("et bloque le vol"), Fake->Flights, 0);
+	Fake->FakeWeathers.Reset();
+	FDroneUiModel Without(Fake, DroneUiLoadTexts(TEXT("fr")));
+	Without.Do(Accept, EDroneUiInput::Keyboard);
+	Without.Hover((int32)EDroneUiRow::Weather);
+	TestEqual(TEXT("sans liste : aucun vent"), Without.Effect(), FString(TEXT("Aucun vent")));
+	Without.Click((int32)EDroneUiRow::Go);
+	TestTrue(TEXT("sans liste : le vol part"), Fake->Flights == 1 && Fake->Flown.Weather.IsEmpty());
 	return true;
 }
 
