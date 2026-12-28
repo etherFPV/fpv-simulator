@@ -189,6 +189,24 @@ pub struct Question {
     pub why_wrong: Vec<String>,
 }
 
+/// « s'il » et « s'ils » comptent comme « si ».
+const ABSOLUTE: [&str; 9] = [
+    "toujours",
+    "jamais",
+    "sauf",
+    "seulement",
+    "uniquement",
+    "aucun",
+    "aucune",
+    "rien",
+    "si",
+];
+
+fn words(text: &str) -> impl Iterator<Item = String> {
+    let all = text.split(|x: char| !x.is_alphanumeric());
+    all.filter(|w| !w.is_empty()).map(str::to_lowercase)
+}
+
 impl Question {
     /// De combien, en pour cent, la bonne réponse dépasse le plus long des autres choix. Rien si
     /// elle n'est pas la seule plus longue. Trop fréquent, cela permet de deviner.
@@ -204,14 +222,35 @@ impl Question {
     /// Deux choix commencent par le même mot et un autre non : la bonne réponse est-elle à
     /// l'écart ? Trop fréquent, cela permet de deviner. Rien si les débuts n'opposent personne.
     pub fn stands_alone(&self) -> Option<bool> {
-        let start = |c: &String| {
-            let word = c.split(|x: char| !x.is_alphanumeric()).next();
-            word.unwrap_or_default().to_lowercase()
-        };
-        let starts: Vec<_> = self.choices.iter().map(start).collect();
+        let starts = self.starts();
         let same = |s: &String| starts.iter().filter(|o| *o == s).count();
         let alone = starts.iter().filter(|s| same(s) == 1).count();
         (0 < alone && alone < starts.len()).then(|| same(&starts[self.answer]) == 1)
+    }
+
+    /// Premier mot de chaque choix.
+    fn starts(&self) -> Vec<String> {
+        let start = |c: &String| words(c).next().unwrap_or_default();
+        self.choices.iter().map(start).collect()
+    }
+
+    /// La bonne réponse commence-t-elle par « non » ? Rien si les choix n'opposent pas oui et non.
+    pub fn says_no(&self) -> Option<bool> {
+        let starts = self.starts();
+        let has = |w: &str| starts.iter().any(|s| s == w);
+        (has("oui") && has("non")).then(|| starts[self.answer] == "non")
+    }
+
+    /// Choix qui contiennent un mot absolu ou une condition : combien, et la bonne réponse en
+    /// est-elle ? Jamais bons, ou presque toujours, ils permettent de deviner.
+    pub fn absolutes(&self) -> (usize, bool) {
+        let marked = |c: &String| {
+            let all: Vec<_> = words(c).collect();
+            let if_he = |w: &[String]| w[0] == "s" && (w[1] == "il" || w[1] == "ils");
+            all.iter().any(|w| ABSOLUTE.contains(&w.as_str())) || all.windows(2).any(if_he)
+        };
+        let count = self.choices.iter().filter(|c| marked(c)).count();
+        (count, marked(&self.choices[self.answer]))
     }
 }
 

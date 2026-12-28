@@ -7,6 +7,7 @@ mod date;
 mod exam;
 mod learn;
 mod programme;
+mod record;
 
 pub use content::{Bank, ContentError, Country, Exam, Meta, Pool, Question, Sheet, Status, Topic};
 pub use date::Date;
