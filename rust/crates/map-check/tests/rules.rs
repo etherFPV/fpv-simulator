@@ -283,3 +283,129 @@ fn the_ground_is_followed_under_the_whole_gate() {
     // Bord haut sous terre : il ne reste rien, même si le sol repasse plus bas à côté.
     assert_eq!(depth(29.1, 90.0), Some(0.0));
 }
+
+fn unplanned(c: &Checked) -> Vec<(&str, f64)> {
+    let all = c.report.problems.iter();
+    let all = all.filter(|p| (p.level, p.check) == (Level::Error, Check::Unplanned));
+    all.map(|p| (p.object.as_str(), p.measured)).collect()
+}
+
+/// Parcours de `maps/interieur/maison.json`, sans ses murs : le portique du couloir se passe à
+/// l'aller puis au retour. Ôter un des deux passages ne change pas le tracé, qui y passe toujours.
+#[test]
+fn a_gate_crossed_without_its_pass_is_refused() {
+    let points = [
+        ("w6", 3.019, 2.675),
+        ("w7", 5.278, 2.675),
+        ("w8", 5.778, 4.3),
+        ("w9", 6.278, 4.3),
+        ("w10", 9.011, 4.3),
+        ("w11", 9.511, 4.3),
+        ("w12", 10.511, 5.935),
+        ("w13", 10.011, 6.435),
+        ("w14", 9.511, 5.935),
+        ("w17", 4.709, 4.3),
+        ("w18", 4.209, 4.3),
+        ("w19", 4.209, 5.935),
+        ("w20", 3.709, 6.435),
+        ("w21", 3.209, 5.935),
+        ("w22", 3.364, 4.3),
+    ];
+    let gates = [
+        ("salon", 3.019, 3.665, -90),
+        ("passage", 3.872, 2.675, 0),
+        ("cuisine", 5.278, 3.665, 90),
+        ("bain", 10.011, 4.935, 90),
+        ("chambre", 3.709, 4.935, 90),
+        ("couloir", 7.49, 4.3, 180),
+    ];
+    let points = points.map(|(id, x, y)| {
+        json!({ "id": id, "kind": "waypoint", "xy_m": [x, y], "center_height_m": 1.5 })
+    });
+    let gates = gates.map(|(id, x, y, yaw)| {
+        json!({ "id": id, "kind": "gate", "xy_m": [x, y], "center_height_m": 1.4,
+            "width_m": 0.8, "opening_height_m": 1.2, "yaw_deg": yaw })
+    });
+    let passes = "salon w6 passage w7 cuisine w8 w9 -couloir w10 w11 bain w12 w13 w14 -bain w11 w10 \
+                  couloir w17 w18 chambre w19 w20 w21 -chambre w22";
+    let without = |removed: &str| {
+        let mut map = oval();
+        map["course"]["start"] = json!({ "xy_m": [3.019, 4.5], "yaw_deg": -90 });
+        map["course"]["elements"] = gates.iter().chain(&points).cloned().collect();
+        let kept = passes.split_whitespace().filter(|p| *p != removed);
+        let kept = kept.map(|p| match p.strip_prefix('-') {
+            Some(id) => json!({ "use": id, "direction": "backward" }),
+            None => json!({ "use": p }),
+        });
+        map["course"]["passes"] = kept.collect();
+        judged(&map, &drone("whoop-65-1s"))
+    };
+    let c = without("");
+    assert_eq!(unplanned(&c), [], "{}", listed(&c));
+    for (removed, said) in [
+        ("-couloir", "en sens backward entre w9 et w10"),
+        ("couloir", "en sens forward entre w10 et w17"),
+    ] {
+        let c = without(removed);
+        assert_eq!(unplanned(&c), [("course/couloir", 1.0)], "{}", listed(&c));
+        assert!(listed(&c).contains(said), "{}", listed(&c));
+    }
+}
+
+/// Le tracé passe tout près du bord de l'ouverture, dehors puis dedans, sur le tour, sur l'arrivée
+/// depuis le départ, et entre le dernier passage et le premier.
+#[test]
+fn only_the_opening_counts_everywhere_on_the_way() {
+    let half = 1.524 / 2.0;
+    let with = |x: f64, y: f64, yaw: f64| {
+        let c = five(|m| {
+            // Pour le dernier cas : retour de g4 à g1 par un point éloigné.
+            let far = json!({ "id": "loin", "kind": "waypoint", "xy_m": [10, 27.5], "center_height_m": 1.2 });
+            let all = m["course"]["elements"].as_array_mut().unwrap();
+            all.extend([gate("plus", x, y, yaw), far]);
+            if yaw == 90.0 {
+                let passes = m["course"]["passes"].as_array_mut().unwrap();
+                passes.push(json!({ "use": "loin" }));
+            }
+        });
+        unplanned(&c)
+            .iter()
+            .map(|p| (p.0.to_owned(), p.1))
+            .collect::<Vec<_>>()
+    };
+    let once = [("course/plus".to_owned(), 1.0)];
+    for x in [47.0, 28.0] {
+        assert_eq!(with(x, 15.0 - half - 0.01, 0.0), [], "{x}");
+        assert_eq!(with(x, 15.0 - half + 0.01, 180.0), once, "{x}");
+    }
+    assert_eq!(with(10.0 + half + 0.1, 27.5, 90.0), []);
+    assert_eq!(with(10.0 + half - 0.1, 27.5, 90.0), once);
+}
+
+/// Un passage prévu tombe pile dans le plan du portique, un cheveu avant ou après selon l'arrondi,
+/// et le premier sert trois fois : arrivée, début et fin du tour. Rien de cela n'est une faute.
+#[test]
+fn a_planned_pass_is_never_a_fault() {
+    let drone = drone("5inch-6s");
+    for yaw in 0..90 {
+        let mut map = oval();
+        let turn = f64::from(yaw) * 4.0 + 0.3;
+        let (sin, cos) = libm::sincos(turn.to_radians());
+        // L'ovale entier, tourné autour du milieu de la carte.
+        let turned = |at: &mut Value| {
+            let (x, y) = (
+                at[0].as_f64().unwrap() - 47.0,
+                at[1].as_f64().unwrap() - 27.5,
+            );
+            *at = json!([50.0 + x * cos - y * sin, 30.0 + x * sin + y * cos]);
+        };
+        turned(&mut map["course"]["start"]["xy_m"]);
+        map["course"]["start"]["yaw_deg"] = turn.into();
+        for e in map["course"]["elements"].as_array_mut().unwrap() {
+            turned(&mut e["xy_m"]);
+            e["yaw_deg"] = ((e["yaw_deg"].as_f64().unwrap() + turn) % 360.0).into();
+        }
+        let c = judged(&map, &drone);
+        assert_eq!(unplanned(&c), [], "{turn} {}", listed(&c));
+    }
+}

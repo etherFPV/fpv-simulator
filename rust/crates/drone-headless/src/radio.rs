@@ -39,12 +39,20 @@ pub fn calibrate() -> Result<(), String> {
         while stdin().read_line(&mut line).is_ok_and(|n| n > 0) && enter.send(()).is_ok() {}
     });
     println!("{}\n  puis Entrée", wizard.step().instruction());
+    let mut connected = false;
     loop {
         sleep(Duration::from_millis(5));
         let status = radio.status();
         if status.connected {
             wizard.observe(&status.raw);
+        } else if connected {
+            wizard.device_lost();
+            println!(
+                "Débranchée : on recommence.\n{}",
+                wizard.step().instruction()
+            );
         }
+        connected = status.connected;
         match entered.try_recv() {
             Err(TryRecvError::Empty) => continue,
             Err(TryRecvError::Disconnected) => return Err("Étalonnage abandonné".into()),

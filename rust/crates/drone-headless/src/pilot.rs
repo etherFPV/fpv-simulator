@@ -15,7 +15,7 @@ pub enum Order {
     Armed,
     /// Tenir ce point, en mode Angle.
     Hold(DVec3),
-    /// Suivre le tracé donné au départ, en mode Angle, sans tourner le nez.
+    /// Suivre le tracé donné au départ, en mode Acro, sans tourner le nez.
     Follow,
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
     Acro { sticks: [f64; 3], throttle: f64 },
@@ -81,10 +81,7 @@ impl RcSource for Pilot {
                 c[ANGLE_CHANNEL] = 2000;
                 self.hold(view, target)
             }
-            Order::Follow => {
-                c[ANGLE_CHANNEL] = 2000;
-                self.track.steer(view.state)
-            }
+            Order::Follow => self.track.steer(view.state),
         };
         c[ARM_CHANNEL] = 2000;
         c[0] = channel(sticks[0]);
