@@ -1,4 +1,4 @@
-use crate::layout::{BRICK, CONCRETE, NET, STEEL, WALL};
+use crate::layout::{BRICK, CONCRETE, LAMP, NET, STEEL, WALL};
 use crate::shape::Opening;
 use crate::{Code, MapError, check};
 use schemars::JsonSchema;
@@ -460,6 +460,8 @@ pub enum PieceMaterial {
     Steel,
     /// Filet tendu : il arrête le drone, pas la lumière.
     Net,
+    /// Lampe, qui éclaire dessous. 64 au plus par carte, plafonniers des maisons non compris.
+    Lamp,
 }
 
 impl PieceMaterial {
@@ -474,6 +476,7 @@ impl PieceMaterial {
             Self::Brick => BRICK,
             Self::Steel => STEEL,
             Self::Net => NET,
+            Self::Lamp => LAMP,
         }
     }
 }

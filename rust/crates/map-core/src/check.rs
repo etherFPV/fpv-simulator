@@ -13,6 +13,8 @@ type Result = std::result::Result<(), MapError>;
 
 const MAX_LAYERS: usize = 100;
 const MAX_OVERRIDES: usize = 10_000;
+/// Lampes ajoutées. Le jeu n'allume que les plus proches du drone. Supposé.
+const MAX_LAMPS: usize = 64;
 /// Mur gardé de chaque côté d'une fenêtre, et au-dessus.
 const MIN_JAMB_M: f64 = 0.1;
 
@@ -77,10 +79,13 @@ pub fn document(d: &Document) -> Vec<MapError> {
         return vec![e];
     }
     let c = &d.course;
+    let lamps = d.overrides.iter();
+    let lamps = lamps.filter(|o| o.material == PieceMaterial::Lamp);
     // Trop long : refusé avant tout examen.
     let counts = [
         at_most(d.layers.len(), MAX_LAYERS, "layers"),
         at_most(d.overrides.len(), MAX_OVERRIDES, "overrides"),
+        at_most(lamps.count(), MAX_LAMPS, "overrides[].material"),
         at_most(c.elements.len(), MAX_GATES, "course.elements"),
         at_most(c.passes.len(), MAX_PASSES, "course.passes"),
     ];

@@ -77,6 +77,18 @@ Pour une ruine, deux options de plus :
 
 Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôle dit si un parcours est volable.
 
+## Poser un mur, un filet ou une lampe
+
+```json
+"overrides": [{ "id": "lampe-1", "op": "add", "target": "hangar/lampe-1",
+  "offset_m": [4, 2, 5], "size_m": [1, 0.3, 0.1], "material": "lamp" }]
+```
+
+- La pièce s'accroche à une couche de décor, jamais au terrain. `offset_m` part de l'origine de cette couche, hauteur comprise. `size_m` : longueur, épaisseur, hauteur.
+- `material` : `plaster` (par défaut), `concrete`, `brick`, `steel`, `net`, `lamp`. Toutes arrêtent le drone.
+- `net` laisse passer la lumière et le regard. Pour le vent et la pluie, c'est encore un toit plein.
+- `lamp` : 64 au plus par carte, sans compter les plafonniers des maisons. **Le jeu ne les traite pas encore comme prévu** : il les allume toutes, même le jour. Il n'en allumera que 8, les plus proches, et seulement la nuit.
+
 ## Ajouter un modèle 3D
 
 ```bash
