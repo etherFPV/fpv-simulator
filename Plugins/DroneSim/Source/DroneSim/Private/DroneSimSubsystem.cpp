@@ -1285,8 +1285,8 @@ void UDroneSimSubsystem::Update()
 	// Reste affiché tant que l'état dure : un message plus récent ne l'efface pas.
 	DsText Told;
 	const bool bTold = Api->get_damage_text(Session, 0, &Told) == DS_OK;
-	const uint8* const Said = GetFlightView().bEnglish ? Told.en : Told.fr;
-	DamageText = bTold ? FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Said))) : FString();
+	const uint8* const State8 = GetFlightView().bEnglish ? Told.en : Told.fr;
+	DamageText = bTold ? FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(State8))) : FString();
 	if (Api->get_damage(Session, 0, &Wear) != DS_OK)
 	{
 		Wear = {};
