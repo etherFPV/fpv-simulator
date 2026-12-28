@@ -444,7 +444,10 @@ case "${1:-}" in
     ;;
   essai-fantome)
     # Aspect et coût du fantôme : trois devant la caméra, à 5, 20 et 60 m, sans fenêtre : weston plante quand plusieurs jeux s'y suivent. Aucun, puis aux couleurs des deux thèmes. Machine calme.
-    for k in sans nuit jour; do
+    # Mesure du coût, cas alternés sur le même trajet : `essai-fantome sans nuit sans nuit sans nuit`.
+    [ $# -gt 1 ] || set -- "$1" sans nuit jour
+    for k in "${@:2}"; do
+      case "$k" in sans | nuit | jour) ;; *) echo "essai-fantome : sans, nuit ou jour attendu, pas « $k »" >&2; exit 2 ;; esac
       J="$RACINE/travail/unreal-fantome/$k"
       preparer
       SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -DroneRendu -DroneCarte=etherfpv.base/anneau-10 $([ "$k" = sans ] || echo "-DroneFantomes=$k") \

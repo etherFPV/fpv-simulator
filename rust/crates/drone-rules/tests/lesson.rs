@@ -295,24 +295,28 @@ fn one_fail_is_enough_and_comes_first() {
 }
 
 #[test]
-fn disarming_ends_the_try_except_in_the_last_step() {
+fn disarming_ends_the_try_except_in_a_landing_step() {
     let landed = "{ measure = \"landed\" }";
     let mut f = lesson(&(step_text(IN, "") + &step_text(landed, "")));
     f.take_off();
     lower(&mut f);
+    f.stay(5_000, HOME);
     assert_eq!(outcomes(&f), [Outcome::Disarmed]);
 
     again(&mut f);
     f.fly([at(0.0, 2.0)]);
-    f.impulse = 0.005;
+    // Se poser et couper est ce qui est demandé : aucune limite de 5 s.
     lower(&mut f);
+    f.stay(6_000, HOME);
+    f.impulse = 0.005;
+    f.stay(1, HOME);
     assert_eq!((f.ends().len(), f.requests), (1, 1));
     f.stay(600, HOME);
     assert_eq!(outcomes(&f)[1..], [Outcome::Success]);
     // L'essai fini, l'interrupteur déjà baissé fait réapparaître.
     assert_eq!(f.requests, 2);
 
-    // Dernière étape pas encore réussie : rester désarmé ne fait pas réapparaître.
+    // Avant 5 s, rester désarmé ne finit rien et ne fait pas réapparaître.
     let mut f = endless();
     lower(&mut f);
     f.stay(2_000, HOME);
@@ -394,7 +398,8 @@ fn advice_order_and_count() {
         assert_eq!(miss(&mut f, true, false), end(None, 0, 0));
     }
     assert_eq!(miss(&mut f, true, false), end(Some(0), 4, 4));
-    assert_eq!(miss(&mut f, false, false), end(Some(0), 4, 5));
+    assert_eq!(miss(&mut f, true, false), end(Some(0), 5, 5));
+    // Une habitude absente de cet essai n'explique pas cet échec.
     assert_eq!(miss(&mut f, false, false), end(None, 0, 0));
 }
 
@@ -434,7 +439,7 @@ fn leaving_the_map_fails_the_try() {
     let mut f = teach_in(&text, vec![], Some(ZONE_AROUND_HOME));
     f.take_off();
     f.fly([at(200.0, 0.0)]);
-    assert_eq!(outcomes(&f), [Outcome::Failed]);
+    assert_eq!(outcomes(&f), [Outcome::LeftMap]);
 }
 
 const ZONE_AROUND_HOME: Zone = Zone {

@@ -84,6 +84,11 @@ impl Track {
         }
     }
 
+    /// Reprend le tracé du début.
+    pub fn restart(&mut self) {
+        (self.next, self.trim) = (0, 0.0);
+    }
+
     /// Manches et gaz. Appelée à 1 kHz : ni attente ni allocation.
     pub fn steer(&mut self, s: &State) -> ([f64; 3], f64) {
         let Some(rates) = self.rates.as_ref().filter(|_| !self.steps.is_empty()) else {
