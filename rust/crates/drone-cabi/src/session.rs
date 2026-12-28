@@ -11,9 +11,9 @@ use drone_params::DroneParams;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
 use drone_runtime::{
-    Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameSetup, Kind, Labels, Level,
-    Mode, Part, Phase, Place, Pose, ProfileSetup, Record, RecordNews, Saving, Session,
-    SessionConfig, SimConfig, Start,
+    Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
+    Lesson, LessonEvent, LessonStep, Level, Part, Phase, Place, Play, Pose, ProfileSetup, Record,
+    RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -98,7 +98,9 @@ pub struct DsSession {
     map_loaded: bool,
     /// Retour au départ demandé, pas encore vu.
     returning: bool,
-    mode: Option<Arc<Mode>>,
+    play: Option<Play>,
+    /// À dire à l'élève après son dernier essai.
+    advice: Option<Text>,
     board: Board,
     events_lost: u64,
     loading: Option<(u32, JoinHandle<Result<Map, String>>)>,
@@ -146,7 +148,8 @@ impl DsSession {
             },
             map_loaded: false,
             returning: false,
-            mode: None,
+            play: None,
+            advice: None,
             board: Board::default(),
             events_lost: 0,
             loading: None,
@@ -209,7 +212,7 @@ impl DsSession {
             .spawn(move || load(&dscol, &course, expected))
             .map_err(|e| Failure::Failed(e.to_string()))?;
         self.requests += 1;
-        self.mode = None;
+        self.play = None;
         self.loading = Some((self.requests, thread));
         Ok(self.requests)
     }
@@ -219,13 +222,26 @@ impl DsSession {
         if !self.map_loaded {
             return Err(Failure::State("Choisir le décor avant le mode"));
         }
-        let mode = catalog.mode(id)?;
+        let play = catalog.play(id)?;
         let course = self.map.course.as_ref();
         let (passes, finish) = course.map_or((0, 0), |c| (c.passes.len(), c.finish));
-        let accepted = mode.accepts(passes);
-        accepted.map_err(|e| Failure::Failed(e.to_string()))?;
+        match &play {
+            Play::Mode(m) => {
+                let accepted = m.accepts(passes);
+                accepted.map_err(|e| Failure::Failed(e.to_string()))?;
+            }
+            // Ses distances partent du départ de sa carte.
+            Play::Lesson(l) if catalog.map_hash(l.map.as_str().as_bytes())? != self.map.id => {
+                return Err(Failure::Failed(format!(
+                    "Cette leçon se vole sur {}",
+                    l.map
+                )));
+            }
+            Play::Lesson(_) => {}
+        }
         self.board = Board::new(passes, finish);
-        self.mode = Some(Arc::new(mode));
+        self.play = Some(play);
+        self.advice = None;
         Ok(())
     }
 
@@ -259,9 +275,9 @@ impl DsSession {
             // `load_map` ne reçoit pas le nom de la carte : son empreinte la désigne.
             labels: Labels {
                 mode: self
-                    .mode
+                    .play
                     .as_ref()
-                    .map_or(String::new(), |m| m.id.to_string()),
+                    .map_or(String::new(), |p| p.id().to_string()),
                 drone: self.drone_id.clone(),
                 style: self.view[0].clone(),
                 look: self.view[1].clone(),
@@ -275,7 +291,7 @@ impl DsSession {
             return Err(Failure::Argument("Commande de jeu inconnue"));
         }
         self.flight()?;
-        if self.mode.is_none() {
+        if self.play.is_none() {
             return Err(NO_MODE);
         }
         self.reset()
@@ -283,7 +299,9 @@ impl DsSession {
 
     pub fn game(&mut self, delay_s: f64) -> Result<DsGameState, Failure> {
         check_delay(delay_s)?;
-        let shown = self.mode.as_ref().is_some_and(|m| m.ghost);
+        let shown = matches!(&self.play, Some(Play::Mode(m)) if m.ghost);
+        let lesson = self.play.as_ref().and_then(Play::lesson);
+        let lesson_steps = lesson.map_or(0, |l| l.steps.len() as u32);
         let f = self.flight()?;
         let pose = f.sample(delay_s);
         let now = pose.game_ns;
@@ -297,6 +315,7 @@ impl DsSession {
             kind: match v.kind {
                 Kind::Free => DS_MODE_FREE,
                 Kind::Race => DS_MODE_RACE,
+                Kind::Lesson => DS_MODE_LESSON,
             },
             ready: v.ready.into(),
             lap_running: v.lap_start_ns.is_some().into(),
@@ -332,7 +351,41 @@ impl DsSession {
                 Saving::Written => DS_SAVED_WRITTEN,
                 Saving::Failed => DS_SAVED_FAILED,
             },
+            lesson_step: v.lesson.and_then(|l| l.step).unwrap_or(u32::MAX),
+            lesson_steps,
+            wrong_flight: v.lesson.is_some_and(|l| l.wrong_flight).into(),
+            lesson_refused: v.lesson.map_or(0, |l| l.refused.0),
         })
+    }
+
+    /// Textes venus de la leçon : le jeu n'en écrit aucun.
+    pub fn game_text(&mut self, what: u32) -> Result<DsText, Failure> {
+        if !matches!(what, DS_TEXT_STEP | DS_TEXT_ADVICE) {
+            return Err(Failure::Argument("Texte de jeu inconnu"));
+        }
+        let (_, step) = self.lesson_step()?;
+        Ok(if what == DS_TEXT_STEP {
+            both(&step.text)
+        } else {
+            self.advice.as_ref().map_or(both(&Text::default()), both)
+        })
+    }
+
+    /// Étape en cours, ou la première.
+    fn lesson_step(&mut self) -> Result<(&Lesson, &LessonStep), Failure> {
+        let view = self.flight()?.snapshot().game.and_then(|v| v.lesson);
+        let lesson = self.play.as_ref().and_then(Play::lesson);
+        let lesson = lesson.ok_or(Failure::State("Ce n'est pas une leçon"))?;
+        let step = view.and_then(|v| v.step).unwrap_or(0);
+        Ok((lesson, &lesson.steps[step as usize]))
+    }
+
+    pub fn lesson_zone(&mut self) -> Result<DsLessonZone, Failure> {
+        let (lesson, step) = self.lesson_step()?;
+        let aim = step.aim(&lesson.zones);
+        let course = self.map.course.as_ref();
+        let start = course.map_or(DVec3::ZERO, |c| c.start.position_m.into());
+        Ok(zone_on_map(aim, start))
     }
 
     pub fn set_environment(&mut self, e: &DsEnvironment) -> Result<(), Failure> {
@@ -375,6 +428,14 @@ impl DsSession {
         if self.damage != Level::Off && params.damage.is_none() {
             return Err(Failure::Failed(DamageRefused::Undescribed.to_string()));
         }
+        if let Some(l) = self.play.as_ref().and_then(Play::lesson)
+            && self.drone_id != l.drone.as_str()
+        {
+            return Err(Failure::Failed(format!(
+                "Cette leçon se vole avec {}",
+                l.drone
+            )));
+        }
         let settings = match settings {
             Some(path) => std::fs::read_to_string(&path)
                 .map_err(|e| Failure::Failed(format!("{} : {e}", path.display())))?,
@@ -412,9 +473,9 @@ impl DsSession {
             },
         };
         let weather = self.weather.wait();
-        let game = self.mode.clone().map(|mode| {
+        let game = self.play.clone().map(|play| {
             let course = course.cloned().unwrap_or_else(|| no_course(start));
-            GameSetup::new(mode, Arc::new(course), self.map.footprint)
+            GameSetup::new(play, Arc::new(course), self.map.footprint)
         });
         let profile = self.profile_setup();
         let start = Start { weather, game };
@@ -685,6 +746,22 @@ impl DsSession {
                 if let EventKind::Game(g) = &e.kind {
                     board.see(g);
                 }
+                // Un conseil perdu se tait, il ne laisse pas celui d'avant.
+                if lost {
+                    self.advice = None;
+                }
+                if let EventKind::Game(GameEvent::Lesson(l)) = &e.kind {
+                    let lesson = self.play.as_ref().and_then(Play::lesson);
+                    self.advice = match (l, lesson) {
+                        (
+                            LessonEvent::TryEnd {
+                                outcome, advice, ..
+                            },
+                            Some(lesson),
+                        ) => lesson.explain(*outcome, *advice),
+                        _ => None,
+                    };
+                }
                 // Lesquels manquent, et où, ne se sait pas.
                 if lost {
                     board.lost();
@@ -905,6 +982,12 @@ fn announce(news: RecordNews) -> DsEvent {
             out.data[1] = f64::from(u8::from(ranked));
             out
         }
+        RecordNews::Try(t) => {
+            let p = crate::records::count(&t);
+            let mut out = event(0, DS_EVENT_RECORD, DS_RECORD_TRY.into(), "");
+            out.data[..4].copy_from_slice(&[p.successes, p.tries, p.total, p.done].map(f64::from));
+            out
+        }
     }
 }
 
@@ -962,11 +1045,19 @@ fn alert(a: BatteryAlert) -> u32 {
 }
 
 /// Texte terminé par un zéro, coupé entre deux caractères s'il est trop long.
-fn text<const N: usize>(t: &str) -> [u8; N] {
+pub fn text<const N: usize>(t: &str) -> [u8; N] {
     let n = t.floor_char_boundary(N - 1);
     let mut out = [0; N];
     out[..n].copy_from_slice(&t.as_bytes()[..n]);
     out
+}
+
+/// Entiers : une leçon n'accepte pas de texte plus long.
+pub fn both(t: &Text) -> DsText {
+    DsText {
+        fr: text(&t.fr),
+        en: text(&t.en),
+    }
 }
 
 fn event(step: u64, kind: u32, object: u64, message: &str) -> DsEvent {
@@ -1064,6 +1155,22 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
     }
 }
 
+/// La leçon compte depuis le départ ; le jeu dessine dans le repère de la carte.
+fn zone_on_map(aim: Option<(DVec3, Shape)>, start: DVec3) -> DsLessonZone {
+    let (center, half, shape) = match aim {
+        None => (DVec3::ZERO, DVec3::ZERO, DS_SHAPE_NONE),
+        Some((at, Shape::Sphere { radius_m })) => {
+            (start + at, DVec3::splat(radius_m), DS_SHAPE_SPHERE)
+        }
+        Some((at, Shape::Box { half_m })) => (start + at, half_m, DS_SHAPE_BOX),
+    };
+    DsLessonZone {
+        center_m: center.into(),
+        half_m: half.into(),
+        shape,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1153,7 +1260,7 @@ mod tests {
     #[test]
     fn each_choice_brings_its_own_settings() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base) else {
+        let Ok(catalog) = DsCatalog::open(&base, None) else {
             panic!("catalogue de base refusé")
         };
         let mut s = DsSession::new(None);
@@ -1168,11 +1275,31 @@ mod tests {
         assert_ne!(seen[0], seen[1]);
     }
 
+    /// Leçon 4 : des boîtes. Celle de la leçon 2, une bulle, est vue par `essai.c`.
+    #[test]
+    fn a_zone_is_drawn_from_the_start_of_the_map() {
+        let text = include_str!("../../../../extensions/etherfpv.base/data/lessons/lecon-4.toml");
+        let lesson = Lesson::from_toml(text, "etherfpv.base").unwrap();
+        let zones = lesson.steps.iter().map(|s| {
+            let z = zone_on_map(s.aim(&lesson.zones), DVec3::new(10.0, 20.0, 3.0));
+            (z.shape, z.center_m, z.half_m)
+        });
+        let boxes: Vec<_> = zones.filter(|z| z.0 == DS_SHAPE_BOX).collect();
+        let half = [[15.0, 42.0, 50.0], [15.0, 17.0, 50.0]];
+        assert_eq!(
+            boxes,
+            [
+                (DS_SHAPE_BOX, [10.0, 112.0, 3.0], half[0]),
+                (DS_SHAPE_BOX, [10.0, 137.0, 3.0], half[1]),
+            ]
+        );
+    }
+
     /// Les murs abritent déjà : l'abri demandé ne compte plus. Sans rien de haut, il compte.
     #[test]
     fn the_wind_of_a_map_replaces_the_asked_shelter() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base) else {
+        let Ok(catalog) = DsCatalog::open(&base, None) else {
             panic!("catalogue de base refusé")
         };
         let load = |s: &mut DsSession, decor: &[u8]| {

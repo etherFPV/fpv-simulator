@@ -15,6 +15,8 @@ pub enum Kind {
     Race,
     /// Ni note, ni chronomètre.
     Free,
+    /// Essais suivis de conseils : voir [`crate::Lesson`], qui a son propre fichier.
+    Lesson,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -59,8 +61,7 @@ impl fmt::Display for ModeError {
 impl std::error::Error for ModeError {}
 
 pub(crate) fn bad(e: impl fmt::Display) -> ModeError {
-    // Une erreur de lecture cite la ligne fautive, parfois énorme.
-    ModeError::Bad(e.to_string().chars().take(500).collect())
+    ModeError::Bad(content_id::excerpt(e, 500))
 }
 
 /// Genre du fichier. Il se lit d'abord, avec la version : un format futur aura d'autres champs.
@@ -164,6 +165,8 @@ impl Mode {
             (Kind::Race, None) => return Err(bad("[course] manque")),
             (Kind::Free, Some(_)) => return Err(bad("[course] : réservé aux courses")),
             (Kind::Free, None) => {}
+            // Refusé plus haut.
+            (Kind::Lesson, _) => return Err(bad("kind : « lesson » n'est pas un mode")),
         }
         Ok(Self {
             id: ContentId::resolve(&file.id, extension).map_err(bad)?,

@@ -8,7 +8,8 @@ use drone_pilot::pilot::Order;
 use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::{
-    Best, EventKind, GameEvent, GameSetup, Phase, Pose, PoseSample, Reasons, RecordNews, Session,
+    Best, EventKind, GameEvent, GameSetup, Phase, Play, Pose, PoseSample, Reasons, RecordNews,
+    Session,
 };
 use glam::DVec3;
 use map_check::{Drone, Line, Point, check};
@@ -28,12 +29,12 @@ pub fn open(map: &str) -> Result<(Document, Build), String> {
     Ok((document, built))
 }
 
-fn identity(built: &Build) -> Result<[u8; 32], String> {
+pub fn identity(built: &Build) -> Result<[u8; 32], String> {
     let json = built.course.to_json().map_err(|e| e.to_string())?;
     Ok(map_hash(&built.scene.to_bytes(), json.as_bytes()))
 }
 
-fn traced(p: &Point) -> TracePoint {
+pub fn traced(p: &Point) -> TracePoint {
     TracePoint {
         position_m: p.position_m.into(),
         direction: p.direction.into(),
@@ -58,13 +59,34 @@ pub fn ground(map: &str) -> Result<(World, [u8; 32], Build), String> {
     Ok((world, identity(&built)?, built))
 }
 
+/// Le parcours de `place`, dans le décor exact d'une carte publiée : prouve qu'une carte de vol
+/// libre se traverse.
+fn moved(place: Place, id: &str) -> Result<Place, String> {
+    let id = ContentId::new(id).map_err(|e| e.to_string())?;
+    let catalog = ContentCatalog::open(&Path::new("extensions").join(id.extension()));
+    let map = catalog
+        .and_then(|c| c.map(&id))
+        .map_err(|e| e.to_string())?;
+    let start = &map.course.start;
+    let same = DVec3::from_array(start.position_m) == place.start.ground
+        && start.azimuth_deg.to_radians() == place.start.yaw;
+    if !same {
+        return Err(format!("{id} : départ différent de celui du parcours"));
+    }
+    Ok(Place {
+        world: World::from_scene(&map.scene).map_err(|e| e.to_string())?,
+        id: map.map_hash,
+        ..place
+    })
+}
+
 fn game(name: &str, built: &Build) -> Result<GameSetup, String> {
     let catalog = ContentCatalog::open(Path::new(BASE)).map_err(|e| e.to_string())?;
     let id = ContentId::resolve(name, "etherfpv.base").map_err(|e| e.to_string())?;
     let mode = catalog.mode(&id).map_err(|e| e.to_string())?;
     let course = Arc::new(built.course.clone());
     Ok(GameSetup::new(
-        Arc::new(mode),
+        Play::Mode(Arc::new(mode)),
         course,
         built.scene.footprint(),
     ))
@@ -122,7 +144,10 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let line = checked.line;
     let course = &built.course;
     let ground = DVec3::from_array(course.start.position_m);
-    let place = place(&built, o.mode.as_deref())?;
+    let mut place = place(&built, o.mode.as_deref())?;
+    if let Some(id) = &o.inside {
+        place = moved(place, id)?;
+    }
     // Tous les passages de chaque tour, puis l'arrivée : le premier passage, encore.
     let lap = document.course.passes.iter().filter_map(|p| {
         let index = course.gates.iter().position(|g| g.id == p.element)?;

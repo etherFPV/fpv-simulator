@@ -53,6 +53,10 @@ fn recorded(name: &str) -> (Vec<u8>, Checkpoint) {
             2_000 => Some(SimCommand::Pause(true)),
             2_300 => Some(SimCommand::Pause(false)),
             3_000 => Some(SimCommand::Reset),
+            3_900 => Some(SimCommand::ResetTo(Pose {
+                ground: dvec3(1.0 / 3.0, -2.0, 0.0),
+                yaw: 0.7,
+            })),
             5_600 => {
                 let env = Environment {
                     gravity: 3.72,

@@ -4,6 +4,9 @@ use dscol::{DscolError, Scene};
 use glam::{DMat3, DQuat, DVec3, dvec3};
 use parry3d_f64::bounding_volume::Aabb;
 use parry3d_f64::partitioning::{Bvh, BvhBuildStrategy};
+use parry3d_f64::query::details::local_ray_intersection_with_triangle;
+use parry3d_f64::query::{Ray, RayCast};
+use parry3d_f64::shape::Capsule;
 use std::fmt;
 use std::sync::Arc;
 
@@ -71,6 +74,35 @@ impl World {
         Ok(Self {
             ground: Ground::Scene(Arc::new(Fixed::new(scene)?)),
         })
+    }
+
+    /// Distance de `from` au premier obstacle vers `to`. `None` : rien entre les deux. N'alloue
+    /// rien.
+    pub fn ray(&self, from: DVec3, to: DVec3) -> Option<f64> {
+        let far = from.distance(to);
+        let toward = (to - from).try_normalize()?;
+        match &self.ground {
+            Ground::Empty => None,
+            Ground::Flat(z) => {
+                let down = (z - from.z) / toward.z;
+                (0.0..=far).contains(&down).then_some(down)
+            }
+            Ground::Scene(fixed) => fixed.ray(from, toward, far),
+        }
+    }
+
+    /// Aucune surface à moins de `radius` de ce point.
+    pub fn is_clear(&self, center: DVec3, radius: f64) -> bool {
+        match &self.ground {
+            Ground::Empty => true,
+            Ground::Flat(z) => center.z - z >= radius,
+            Ground::Scene(fixed) => {
+                let area = Aabb::new(center - radius, center + radius);
+                fixed.visit(&area, |p| {
+                    p.nearest(center).distance(center) >= radius + p.radius
+                })
+            }
+        }
     }
 }
 
@@ -200,6 +232,34 @@ impl Fixed {
             }
         }
         true
+    }
+
+    /// `toward` est unitaire.
+    fn ray(&self, from: DVec3, toward: DVec3, far: f64) -> Option<f64> {
+        let world = Ray::new(from, toward);
+        let touch = |leaf: u32, best: f64| {
+            let leaf = leaf as usize;
+            let Some(p) = self.placed.get(leaf) else {
+                let cable = &self.cables[leaf - self.placed.len()];
+                let [a, b] = [cable.corners()[0], cable.corners()[1]];
+                return Capsule::new(a, b, cable.radius).cast_local_ray(&world, best, true);
+            };
+            let mesh = &self.meshes[p.mesh as usize];
+            // Direction non unitaire : le temps reste une distance dans le monde.
+            let back = p.rotation.transpose();
+            let ray = Ray::new(
+                back * (from - p.position) / p.scale,
+                back * toward / p.scale,
+            );
+            let hit = mesh.tree.cast_ray(&ray, best, |t, _| {
+                let [a, b, c] = mesh.triangles[t as usize].map(|v| vertex(&mesh.vertices, v));
+                let hit = local_ray_intersection_with_triangle(a, b, c, &ray);
+                hit.map(|h| h.0.time_of_impact)
+            });
+            hit.map(|(_, distance)| distance)
+        };
+        let hit = self.tree.cast_ray(&world, far, touch);
+        hit.map(|(_, distance)| distance).filter(|d| *d <= far)
     }
 }
 

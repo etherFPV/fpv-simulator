@@ -1,13 +1,17 @@
-//! Extension ouverte, montrée à l'appelant sans copie.
+//! Base et extensions ouvertes, montrées à l'appelant sans copie.
 use crate::package::DsPackage;
 use crate::session::Failure;
 use crate::types::*;
 use content_id::ContentId;
-use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent};
+use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
+use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
+use drone_runtime::{Lesson, Play};
 use map_format::Package;
 use std::ffi::{CString, c_char};
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::null;
+use std::sync::Arc;
 use weather::Scenario;
 
 /// Extension visée par un identifiant sans « / ».
@@ -15,61 +19,275 @@ const BASE: &str = "etherfpv.base";
 /// Au-delà, un identifiant est refusé sans être recopié dans le message.
 const MAX_ID: usize = 200;
 
-/// Extension ouverte. Ne change plus ensuite.
-pub struct DsCatalog {
-    catalog: ContentCatalog,
-    contents: Vec<DsContent>,
-    #[expect(dead_code, reason = "garde en vie les textes de `contents`")]
+/// Textes et listes montrés à l'appelant. Aucun ne bouge quand les listes d'ici grandissent.
+#[derive(Default)]
+pub struct Shown {
     texts: Vec<CString>,
-    #[expect(dead_code, reason = "garde en vie les listes de `contents`")]
     looks: Vec<Vec<*const c_char>>,
+    contents: Vec<Vec<DsContent>>,
+}
+
+impl Shown {
+    pub fn text(&mut self, t: &str) -> Result<*const c_char, Failure> {
+        self.bytes(t.as_bytes())
+    }
+
+    pub fn bytes(&mut self, t: &[u8]) -> Result<*const c_char, Failure> {
+        let text = CString::new(t).map_err(failed)?;
+        let start = text.as_ptr();
+        self.texts.push(text);
+        Ok(start)
+    }
+
+    fn content(
+        &mut self,
+        e: &Entry,
+        version: &str,
+        status: Status,
+        problem: Option<CatalogError>,
+    ) -> Result<DsContent, Failure> {
+        let names = e.looks.iter().map(|l| self.text(l));
+        let names = names.collect::<Result<Vec<_>, Failure>>()?;
+        let (looks, look_count) = (first(&names), names.len() as u32);
+        self.looks.push(names);
+        Ok(DsContent {
+            id: self.text(e.id.as_str())?,
+            kind: self.text(e.kind)?,
+            title_fr: self.text(&e.title.fr)?,
+            title_en: self.text(&e.title.en)?,
+            version: self.text(version)?,
+            state: problem.as_ref().map_or(DS_CONTENT_AVAILABLE, state),
+            problem: self.text(&problem.map_or(String::new(), |p| p.to_string()))?,
+            calibrated: u32::from(e.calibrated),
+            looks,
+            look_count,
+            community: u32::from(status == Status::Community),
+        })
+    }
+
+    fn contents(&mut self, c: &ContentCatalog, status: Status) -> Result<Vec<DsContent>, Failure> {
+        let entries = c.entries().iter();
+        let contents = entries.map(|e| self.content(e, c.version(), status, c.problem(e)));
+        contents.collect()
+    }
+
+    /// Extension sans rien d'autre que la raison de son refus.
+    fn refused(
+        &mut self,
+        id: &str,
+        version: &str,
+        e: &InstallError,
+    ) -> Result<DsExtension, Failure> {
+        let empty = self.text("")?;
+        Ok(DsExtension {
+            id: self.text(id)?,
+            title_fr: empty,
+            title_en: empty,
+            author: empty,
+            version: self.text(version)?,
+            backup: empty,
+            newer: empty,
+            problem: self.text(&e.to_string())?,
+            archive: empty,
+            bytes: 0,
+            contents: null(),
+            content_count: 0,
+            state: match e {
+                InstallError::Content(e) => state(e),
+                InstallError::Io(..) => DS_CONTENT_DAMAGED,
+                _ => DS_CONTENT_REFUSED,
+            },
+            status: DS_EXTENSION_UNKNOWN,
+            reserved: 0,
+            shown: [0; 32],
+        })
+    }
+
+    fn installed(&mut self, i: &Installed) -> Result<DsExtension, Failure> {
+        let (catalog, status) = match &i.state {
+            Ok((catalog, status)) => (catalog, *status),
+            Err(e) => {
+                let backup = self.text(i.backup.as_deref().unwrap_or_default())?;
+                let refused = self.refused(&i.id, &i.version, e)?;
+                return Ok(DsExtension { backup, ..refused });
+            }
+        };
+        let contents = self.contents(catalog, status)?;
+        // La première panne vaut pour toute l'extension : c'est elle qu'on réinstalle.
+        let faulty = contents.iter().find(|c| c.state != DS_CONTENT_AVAILABLE);
+        let (state, problem) = match faulty {
+            Some(c) => (c.state, c.problem),
+            None => (DS_CONTENT_AVAILABLE, self.text("")?),
+        };
+        let shown = DsExtension {
+            id: self.text(&i.id)?,
+            title_fr: self.text(&catalog.title().fr)?,
+            title_en: self.text(&catalog.title().en)?,
+            author: self.text(catalog.author())?,
+            version: self.text(&i.version)?,
+            backup: self.text(i.backup.as_deref().unwrap_or_default())?,
+            problem,
+            newer: self.text("")?,
+            archive: self.text("")?,
+            bytes: catalog.files().map(|(_, bytes, _)| bytes).sum(),
+            contents: first(&contents),
+            content_count: contents.len() as u32,
+            state,
+            status: shown_status(status),
+            reserved: 0,
+            shown: [0; 32],
+        };
+        self.contents.push(contents);
+        Ok(shown)
+    }
+
+    fn offer(
+        &mut self,
+        root: &Path,
+        path: &Path,
+        offer: &Result<Offer, InstallError>,
+    ) -> Result<DsExtension, Failure> {
+        let archive = self.bytes(path.as_os_str().as_bytes())?;
+        let o = match offer {
+            Ok(o) => o,
+            Err(e) => {
+                let refused = self.refused("", "", e)?;
+                return Ok(DsExtension { archive, ..refused });
+            }
+        };
+        let contents = o.contents.iter();
+        let contents = contents.map(|e| self.content(e, &o.version, o.status, None));
+        let contents = contents.collect::<Result<Vec<_>, Failure>>()?;
+        let empty = self.text("")?;
+        let shown = DsExtension {
+            id: self.text(&o.id)?,
+            title_fr: self.text(&o.title.fr)?,
+            title_en: self.text(&o.title.en)?,
+            author: self.text(&o.author)?,
+            version: self.text(&o.version)?,
+            backup: empty,
+            problem: empty,
+            newer: self.text(&newer(root, &o.id, &o.version).unwrap_or_default())?,
+            archive,
+            bytes: o.bytes,
+            contents: first(&contents),
+            content_count: contents.len() as u32,
+            state: DS_CONTENT_AVAILABLE,
+            status: shown_status(o.status),
+            reserved: 0,
+            shown: *o.manifest.as_bytes(),
+        };
+        self.contents.push(contents);
+        Ok(shown)
+    }
+}
+
+/// Nul plutôt qu'une adresse qui ne désigne rien.
+fn first<T>(list: &[T]) -> *const T {
+    if list.is_empty() {
+        null()
+    } else {
+        list.as_ptr()
+    }
+}
+
+fn state(e: &CatalogError) -> u32 {
+    match e {
+        CatalogError::Missing(_) => DS_CONTENT_MISSING,
+        CatalogError::Changed(_) | CatalogError::Unlisted(_) | CatalogError::Unreadable(_) => {
+            DS_CONTENT_DAMAGED
+        }
+        CatalogError::Io(..) => DS_CONTENT_DAMAGED,
+        _ => DS_CONTENT_REFUSED,
+    }
+}
+
+fn shown_status(status: Status) -> u32 {
+    match status {
+        Status::Official => DS_EXTENSION_OFFICIAL,
+        Status::Community => DS_EXTENSION_COMMUNITY,
+    }
+}
+
+fn extensions_view(list: &[DsExtension]) -> DsExtensionsView {
+    DsExtensionsView {
+        extensions: first(list),
+        count: list.len() as u32,
+        reserved: 0,
+    }
+}
+
+/// Archives trouvées dans un dossier. Ne change plus ensuite.
+pub struct DsOffers {
+    offers: Vec<DsExtension>,
+    #[expect(dead_code, reason = "garde en vie ce que montre `offers`")]
+    shown: Shown,
+}
+
+impl DsOffers {
+    pub fn open(folder: &Path, root: &Path) -> Result<Self, Failure> {
+        let found = offers(folder, &keys()?).map_err(failed)?;
+        let mut shown = Shown::default();
+        let offers = found
+            .iter()
+            .map(|(path, offer)| shown.offer(root, path, offer));
+        let offers = offers.collect::<Result<_, _>>()?;
+        Ok(Self { offers, shown })
+    }
+
+    pub fn view(&self) -> DsExtensionsView {
+        extensions_view(&self.offers)
+    }
+}
+
+/// Clés du jeu, fixées à la compilation.
+pub fn keys() -> Result<Keys, Failure> {
+    Keys::built_in().map_err(failed)
+}
+
+/// Base et extensions ouvertes. Ne change plus ensuite.
+pub struct DsCatalog {
+    library: Library,
+    contents: Vec<DsContent>,
+    extensions: Vec<DsExtension>,
+    #[expect(dead_code, reason = "garde en vie ce que montrent les deux listes")]
+    shown: Shown,
 }
 
 impl DsCatalog {
-    pub fn open(dir: &Path) -> Result<Self, Failure> {
-        let catalog = ContentCatalog::open(dir);
-        let catalog = catalog.map_err(|e| failed(format!("{} : {e}", dir.display())))?;
-        let mut texts = vec![];
-        let mut text = |t: &str| {
-            let text = CString::new(t).map_err(failed)?;
-            let start = text.as_ptr();
-            // Le texte ne bouge pas quand la liste grandit.
-            texts.push(text);
-            Ok(start)
+    /// `root` : dossier des extensions du joueur ; sans lui, la base seule.
+    pub fn open(base: &Path, root: Option<&Path>) -> Result<Self, Failure> {
+        let library = match root {
+            Some(root) => Library::open(base, root, &keys()?),
+            None => Library::base_only(base),
         };
-        let mut looks = vec![];
-        let contents = catalog.entries().iter().map(|e| {
-            let problem = catalog.problem(e);
-            let names = e.looks.iter().map(|l| text(l));
-            let names = names.collect::<Result<Vec<_>, Failure>>()?;
-            let (first, look_count) = (names.as_ptr(), names.len() as u32);
-            // La liste ne bouge pas quand `looks` grandit.
-            looks.push(names);
-            Ok(DsContent {
-                id: text(e.id.as_str())?,
-                kind: text(e.kind)?,
-                title_fr: text(&e.title.fr)?,
-                title_en: text(&e.title.en)?,
-                version: text(catalog.version())?,
-                state: match problem {
-                    None => DS_CONTENT_AVAILABLE,
-                    Some(CatalogError::Missing(_)) => DS_CONTENT_MISSING,
-                    Some(_) => DS_CONTENT_REFUSED,
-                },
-                problem: text(&problem.map_or(String::new(), |p| p.to_string()))?,
-                calibrated: u32::from(e.calibrated),
-                looks: if look_count == 0 { null() } else { first },
-                look_count,
-                reserved: 0,
-            })
-        });
-        let contents = contents.collect::<Result<Vec<_>, Failure>>()?;
+        let library = library.map_err(|e| failed(format!("{} : {e}", base.display())))?;
+        let mut shown = Shown::default();
+        let mut contents = shown.contents(library.base(), Status::Official)?;
+        for i in library.installed() {
+            if let Ok((catalog, status)) = &i.state {
+                contents.extend(shown.contents(catalog, *status)?);
+            }
+        }
+        let extensions = library.installed().iter().map(|i| shown.installed(i));
+        let extensions = extensions.collect::<Result<_, _>>()?;
         Ok(Self {
-            catalog,
+            library,
             contents,
-            texts,
-            looks,
+            extensions,
+            shown,
         })
+    }
+
+    pub fn extensions(&self) -> DsExtensionsView {
+        extensions_view(&self.extensions)
+    }
+
+    /// L'extension visée et l'identifiant complet.
+    fn find(&self, id: &[u8]) -> Result<(&ContentCatalog, ContentId), Failure> {
+        let id = resolve(id)?;
+        let catalog = self.library.of(&id);
+        Ok((catalog.map_err(|e| failed(format!("{id} : {e}")))?, id))
     }
 
     pub fn view(&self) -> DsCatalogView {
@@ -81,20 +299,47 @@ impl DsCatalog {
     }
 
     pub fn drone(&self, id: &[u8]) -> Result<DroneContent, Failure> {
-        self.catalog.drone(&resolve(id)?).map_err(failed)
+        let (catalog, id) = self.find(id)?;
+        catalog.drone(&id).map_err(failed)
     }
 
     pub fn weather(&self, id: &[u8]) -> Result<Scenario, Failure> {
-        self.catalog.weather(&resolve(id)?).map_err(failed)
+        let (catalog, id) = self.find(id)?;
+        catalog.weather(&id).map_err(failed)
+    }
+
+    /// Mode de jeu ou leçon.
+    pub fn play(&self, id: &[u8]) -> Result<Play, Failure> {
+        let (catalog, id) = self.find(id)?;
+        match catalog.lesson(&id) {
+            Ok(l) => Ok(Play::Lesson(Arc::new(l))),
+            Err(CatalogError::NotFound { .. }) => {
+                let mode = catalog.mode(&id).map_err(failed)?;
+                Ok(Play::Mode(Arc::new(mode)))
+            }
+            Err(e) => Err(failed(e)),
+        }
+    }
+
+    pub fn lesson(&self, id: &[u8]) -> Result<Lesson, Failure> {
+        let (catalog, id) = self.find(id)?;
+        catalog.lesson(&id).map_err(failed)
     }
 
     pub fn mode(&self, id: &[u8]) -> Result<drone_runtime::Mode, Failure> {
-        self.catalog.mode(&resolve(id)?).map_err(failed)
+        let (catalog, id) = self.find(id)?;
+        catalog.mode(&id).map_err(failed)
+    }
+
+    /// Empreinte du décor et du parcours. Relit toute la carte.
+    pub fn map_hash(&self, id: &[u8]) -> Result<[u8; 32], Failure> {
+        Ok(self.package(id)?.map_hash)
     }
 
     /// Relit toute la carte.
     pub fn package(&self, id: &[u8]) -> Result<Package, Failure> {
-        self.catalog.map(&resolve(id)?).map_err(failed)
+        let (catalog, id) = self.find(id)?;
+        catalog.map(&id).map_err(failed)
     }
 
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {
@@ -102,7 +347,7 @@ impl DsCatalog {
     }
 }
 
-fn failed(e: impl ToString) -> Failure {
+pub fn failed(e: impl ToString) -> Failure {
     Failure::Failed(e.to_string())
 }
 
