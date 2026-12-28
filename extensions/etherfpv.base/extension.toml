@@ -200,8 +200,8 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/lessons/lecon-4.toml"
-bytes = 2996
-blake3 = "b3:4cd85d8328a8f57efa1087f1fa3468207c0573360276c9a0fa0fdb3be4ccfee8"
+bytes = 3064
+blake3 = "b3:96521ff699aab26865a8a7da10d475d57c7fcdf03338724e88bd24a95ea29927"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 

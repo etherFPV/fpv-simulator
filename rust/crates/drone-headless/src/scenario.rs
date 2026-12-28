@@ -27,6 +27,22 @@ pub struct Full {
     pub omega: f64,
     pub current_a: f64,
     pub voltage_v: f64,
+    /// Vitesse de montée à la fin de la seconde, m/s.
+    pub climb: f64,
+    /// Pris à la batterie avant la mise des gaz.
+    pub used_mah: f64,
+}
+
+/// Moyennes d'un stationnaire établi, juste avant le plein gaz.
+#[derive(Clone, Copy, Default)]
+pub struct Settled {
+    pub omega: [f64; 4],
+    pub command: [f64; 4],
+    pub voltage_v: f64,
+    /// mAh pris par seconde, en ampères.
+    pub current_a: f64,
+    /// Pris depuis le départ, au milieu de la mesure.
+    pub used_mah: f64,
 }
 
 impl Flight {
@@ -170,6 +186,40 @@ impl Flight {
         sum / count
     }
 
+    /// Trois secondes sur place à 5 m, une fois `least_mah` pris à la batterie.
+    pub fn settled(&mut self, least_mah: f64) -> Settled {
+        let low = self.start + DVec3::Z * 5.0;
+        self.orders.set(Order::Hold(low));
+        self.wait(30.0, |s| {
+            s.poses[7].position.distance(low) < 0.3 && s.poses[7].velocity.length() < 0.2
+        });
+        // Deux constantes de temps de la chute lente.
+        sleep(Duration::from_secs(5));
+        self.wait(60.0, |s| s.used_mah >= least_mah);
+        let first = self.last();
+        let (mut sum, mut count) = (Settled::default(), 0.0);
+        let end = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < end {
+            sleep(Duration::from_millis(2));
+            let s = self.last();
+            for k in 0..4 {
+                sum.omega[k] += s.poses[7].omega[k];
+                sum.command[k] += s.motor_cmd[k];
+            }
+            sum.voltage_v += s.battery_v;
+            count += 1.0;
+        }
+        let last = self.last();
+        let seconds = (last.poses[7].step - first.poses[7].step) as f64 * 1e-3;
+        Settled {
+            omega: sum.omega.map(|v| v / count),
+            command: sum.command.map(|v| v / count),
+            voltage_v: sum.voltage_v / count,
+            current_a: (last.used_mah - first.used_mah) * 3.6 / seconds,
+            used_mah: 0.5 * (first.used_mah + last.used_mah),
+        }
+    }
+
     /// Une seconde de plein gaz, manches au centre, puis arrêt en stationnaire.
     pub fn full_throttle(&mut self) -> Full {
         let low = self.start + DVec3::Z * 5.0;
@@ -177,6 +227,7 @@ impl Flight {
         self.wait(30.0, |s| {
             s.poses[7].position.distance(low) < 0.3 && s.poses[7].velocity.length() < 0.2
         });
+        let used_mah = self.last().used_mah;
         self.orders.set(Order::Acro {
             sticks: [0.0; 3],
             throttle: 1.0,
@@ -199,6 +250,7 @@ impl Flight {
                 count += 1.0;
             }
         }
+        let climb = self.last().poses[7].velocity.z;
         let released = Instant::now();
         // Lancé vers le haut, il monte encore : le point à tenir est celui où il cesse de monter.
         self.orders.set(Order::Acro {
@@ -227,12 +279,16 @@ impl Flight {
             omega: omega.into_iter().fold(0.0, f64::max) / count,
             current_a: current_a / count,
             voltage_v: voltage_v / count,
+            climb,
+            used_mah,
         }
     }
 
     /// Stationnaire de 5 s, batterie entamée.
     pub fn hold_on_low_battery(&mut self) {
         let ok = self.take_off(5.0);
+        // Comme batterie pleine : l'arrivée au point finit d'osciller avant la mesure.
+        sleep(Duration::from_secs(3));
         let target = self.start + DVec3::Z * 5.0;
         let mut worst: f64 = 0.0;
         let end = Instant::now() + Duration::from_secs(5);

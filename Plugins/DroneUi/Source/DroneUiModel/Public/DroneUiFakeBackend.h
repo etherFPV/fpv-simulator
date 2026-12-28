@@ -19,7 +19,7 @@ public:
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return FakeDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return FakeWeathers; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
-	virtual void StartFlight(const FDroneUiPrefs& Prefs) override;
+	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }

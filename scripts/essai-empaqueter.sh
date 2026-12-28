@@ -29,7 +29,11 @@ libre() { flock -n "$VERROU" true; }
 
 mkdir -p "$D/scripts" "$D/.nix" "$D/Plugins" "$(dirname "$UAT")" "$E/decors"
 cp -r "$RACINE/Plugins/DroneSim" "$D/Plugins/"
-for f in SM_{FutRouge,FutBleu,Pneu,Tuyau} MI_{Sol,Beton,Enduit} MI_NonRelie; do echo a >"$E/decors/$f.uasset"; done
+mkdir "$E/decors/Manga"
+echo a >"$E/decors/MI_NonRelie.uasset"
+# Un faux fichier par décor que le code nomme : la liste suit le code.
+while manque="$(python3 "$RACINE/scripts/decors-du-jeu.py" "$E/decors" 2>&1 >"$E/liste.txt" | sed -n 's/^décor absent : \([^,]*\),.*/\1/p')"; [ -n "$manque" ]; do echo a >"$E/decors/$manque.uasset"; done
+[ "$(wc -l <"$E/liste.txt")" -ge 7 ] || rate "liste des décors"
 cp "$RACINE"/scripts/{empaqueter,moteur,controler-paquet}.sh "$RACINE"/scripts/{deplier,decors-du-jeu}.py "$D/scripts/"
 cp -r "$RACINE/empaquetage" "$D/"
 [ ! -e "$RACINE/.nix/nss" ] || cp -P "$RACINE"/.nix/{nss,nspr} "$D/.nix/"

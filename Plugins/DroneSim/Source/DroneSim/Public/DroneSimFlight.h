@@ -28,6 +28,10 @@ struct FDroneContent
 	bool bValidated = false;
 	/** Météo : vent hors rafale et avec, à 10 m de haut, en m/s ; visibilité en m ; densité de l'air en kg/m³. */
 	double Wind = 0, Gust = 0, Visibility = 0, Density = 0;
+	/** Météo : elle écrit son soleil ou ses nuages, donc impose tout le ciel. */
+	bool bOwnSky = false;
+	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
+	TArray<FString> Looks;
 };
 
 /** Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. */
@@ -43,6 +47,17 @@ struct FDroneFlightChoice
 		auto Same = [](const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); };
 		return Same(Drone, O.Drone) && Same(Map, O.Map) && Same(Weather, O.Weather) && Same(Mode, O.Mode) && Damage == O.Damage;
 	}
+};
+
+/** Ce que le pilote voit pendant un vol, sans effet sur le vol ni sur les records. */
+struct FDroneFlightView
+{
+	/** Couleur du fantôme ; vide pour ne pas le montrer. Sans menu : celle du thème de nuit. */
+	TOptional<FColor> Ghost = FColor(0xff, 0x4f, 0xb0);
+	/** Ambiance : « overcast », « evening », ou vide pour « clair ». Une ambiance inconnue donne « clair ». */
+	FString Look;
+	/** Style manga ; sinon, réaliste. */
+	bool bManga = false;
 };
 
 /** Meilleur tour d'un pilotage. */
@@ -88,8 +103,8 @@ public:
 
 	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;
-	/** Lit la carte, construit le décor, puis lance le drone. Sans effet pendant un vol. `Ghost` : couleur du fantôme, vide pour ne pas le montrer. */
-	virtual void Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost) = 0;
+	/** Lit la carte, construit le décor, puis lance le drone. Sans effet pendant un vol. */
+	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) = 0;
 	/** Annule la demande ou quitte le vol : plus de drone, plus de décor. */
 	virtual void Leave() = 0;
 	/** À appeler à chaque image : fait avancer la demande. Après un échec, le vol est déjà arrêté. */

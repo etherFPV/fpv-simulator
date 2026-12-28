@@ -71,7 +71,7 @@ static TArray<FDroneUiCase> Cases()
 	}
 	Out.Add({ TEXT("accueil-absent"), { Down, Accept }, EDroneUiDevice::Gamepad, false, EDroneUiInput::Gamepad });
 	Path = { Accept };
-	for (int32 i = 0; i < 7; ++i)
+	for (int32 i = 0; i < 8; ++i)
 	{
 		Out.Add({ FString::Printf(TEXT("vol-%d"), i), Path, EDroneUiDevice::Radio, false, (EDroneUiInput)(i % 4) });
 		TArray<EDroneUiAction> Changed = Path;
@@ -81,7 +81,7 @@ static TArray<FDroneUiCase> Cases()
 	}
 	Out.Add({ TEXT("vol-sans-appareil"), { Accept }, EDroneUiDevice::None });
 	Out.Add({ TEXT("vol-trop-lourd"), { Accept }, EDroneUiDevice::Radio, true });
-	Out.Add({ TEXT("vol-chargement"), { Accept, Down, Down, Down, Down, Down, Down, Accept } });
+	Out.Add({ TEXT("vol-chargement"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept } });
 	const auto Radio = EDroneUiInput::Radio;
 	Out.Add({ TEXT("accueil-non-etalonne"), {}, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bCalibrated = false; } });
 	Out.Add({ TEXT("vol-non-etalonne"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bCalibrated = false; } });
@@ -116,7 +116,7 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("catalogue-disparu"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog, TEXT("une.extension.au.nom.long/une-carte-au-nom-vraiment-long") });
 	Out.Add({ TEXT("reglages"), { Down, Down, Down, Down, Accept } });
 	Out.Add({ TEXT("reglages-change"), { Down, Down, Down, Down, Accept, Down, Accept } });
-	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
+	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
 	Out.Add({ TEXT("vol-sans-drone"), { Accept, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones.Reset(); } });
 	return Out;
 }

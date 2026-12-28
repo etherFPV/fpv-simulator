@@ -16,6 +16,10 @@ public:
 	bool Tick(AActor& Eye, const UCameraComponent& Camera, const FBox& Scenery, const TArray<FVector>& Route);
 
 private:
+	/** Option -DroneVues=x_y_z_cap_tangage/… : une photo par vue, en mètres et degrés, repère de la carte ; et les premières images du jeu. Vrai à la fin. */
+	bool TakeViews(AActor& Eye, const FString& Views);
+	int32 Image = 0;
+
 	/** Option -DroneFantomes=nuit ou jour : trois fantômes devant la caméra, à 5, 20 et 60 m. */
 	void ShowGhosts(AActor& Eye, const UCameraComponent& Camera);
 

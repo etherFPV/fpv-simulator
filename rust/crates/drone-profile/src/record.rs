@@ -5,7 +5,7 @@ use serde_json::value::{RawValue, to_raw_value};
 
 /// À augmenter à chaque champ ou raison ajouté ou changé dans la fiche : un jeu plus ancien refuse alors de
 /// la réécrire au lieu de perdre ce champ.
-const SCHEMA: u32 = 2;
+const SCHEMA: u32 = 3;
 
 /// Valeurs de [`Conditions::device`] qui peuvent avoir un record.
 pub const RADIO: &str = "radio";
@@ -88,6 +88,11 @@ pub struct Labels {
     pub weather: String,
     pub throttle_limit: Option<String>,
     pub angle_limit: Option<String>,
+    /// Style et ambiance montrés pendant le vol : une image, donc jamais une condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
 }
 
 /// Pourquoi un temps n'est pas classé.

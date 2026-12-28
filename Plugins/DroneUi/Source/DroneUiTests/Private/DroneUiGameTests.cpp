@@ -317,6 +317,9 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Right });
 	S.Check(TEXT("vol libre"), [](const FDroneUiModel& M) { return M.Choice().Mode == EDroneUiMode::Free && M.Verdict().Name == TEXT("Vol libre"); });
 	S.Press({ EKeys::Down, EKeys::Down });
+	S.Check(TEXT("bando couvert par défaut, soir en variante"), [](const FDroneUiModel& M) { return M.Selected() == (int32)EDroneUiRow::Look && M.Look() == TEXT("overcast") && M.Rows()[M.Selected()].Count == TEXT("1 sur 2"); });
+	S.Photo(TEXT("ambiance-nuit"));
+	S.Press({ EKeys::Down });
 	S.Photo(TEXT("avant-vol-nuit"));
 	// Thème jour, par les réglages.
 	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Enter, EKeys::Right });
@@ -325,7 +328,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("accueil-jour"));
 	S.Press({ EKeys::Enter });
 	S.Photo(TEXT("avant-vol-jour"));
-	S.Press({ EKeys::Up, EKeys::Up, EKeys::Left });
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Left });
 	S.Photo(TEXT("mode-chrono-jour"));
 	S.Press({ EKeys::Right, EKeys::Up });
 	S.Photo(TEXT("meteo-jour"));
@@ -333,9 +336,11 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("drone-jour"));
 	S.Press({ EKeys::Up });
 	S.Photo(TEXT("carte-jour"));
-	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Enter, EKeys::Left, EKeys::Escape, EKeys::Up, EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Enter, EKeys::Left, EKeys::Escape, EKeys::Up, EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Check(TEXT("chargement"), [](const FDroneUiModel& M) { return M.IsLoading() || M.Screen() == EDroneUiScreen::Flight; });
 
+	S.Reach(TEXT("premières images"), EDroneUiScreen::Flight, 30);
+	S.Photo(TEXT("premieres-images"));
 	S.Flight(TEXT("premier vol"), 100);
 	S.Press({ EKeys::P });
 	S.Reach(TEXT("pause par P"), EDroneUiScreen::Pause);
@@ -369,7 +374,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("reapparu-nuit"));
 	S.Leave();
 
-	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Left, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Left, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Flight(TEXT("second vol, en contre-la-montre"), 30);
 	S.Photo(TEXT("vol-chrono"));
 	S.Leave();
@@ -390,7 +395,7 @@ bool FDroneUiGameMissingTest::RunTest(const FString&)
 	S.Check(TEXT("carte manquante, drone retrouvé"), [](const FDroneUiModel& M)
 		{ return M.Choice().Map == TEXT("etherfpv.base/disparue") && M.Rows()[1].Value.Contains(TEXT("manquant")) && M.Choice().Drone == TEXT("etherfpv.base/whoop-65-1s"); });
 	S.Photo(TEXT("carte-manquante-nuit"));
-	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Check(TEXT("aucun vol"), [](const FDroneUiModel& M) { return !M.IsLoading() && M.Screen() == EDroneUiScreen::PreFlight && M.Verdict().Detail.Contains(TEXT("etherfpv.base/disparue")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
@@ -403,7 +408,7 @@ bool FDroneUiGameCrashTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
 	S.Wait(3);
 	S.Steps.Add({ TEXT("Betaflight tué"), [this]
@@ -442,7 +447,7 @@ bool FDroneUiGamePadTest::RunTest(const FString&)
 	S.Open();
 	S.Tap({ Cross });
 	S.Reach(TEXT("avant-vol à la manette"), EDroneUiScreen::PreFlight);
-	S.Down(6);
+	S.Down(DroneUiChoiceRows);
 	S.Tap({ Cross });
 	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
 	// Betaflight refuse d'armer avant d'être prêt.
@@ -536,7 +541,7 @@ bool FDroneUiGameSwitchTest::RunTest(const FString&)
 	S.Open();
 	S.Tap({ Cross });
 	S.Reach(TEXT("avant-vol"), EDroneUiScreen::PreFlight);
-	S.Down(6);
+	S.Down(DroneUiChoiceRows);
 	S.Tap({ Cross });
 	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
 	S.Wait(9);

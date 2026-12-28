@@ -1350,6 +1350,11 @@ typedef struct DsApi {
                          char *error,
                          uintptr_t error_len);
   /*
+   Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
+   sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
+   */
+  int32_t (*note_view)(struct DsSession *s, const char *style, const char *look);
+  /*
    Mode de jeu, ou leçon (contenu « lesson » du catalogue, choisie aussi par `load_mode`, avec
    sa carte et son drone). Sans session, depuis tout thread. Attend le disque.
    */
