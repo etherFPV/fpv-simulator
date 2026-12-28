@@ -20,7 +20,7 @@ static FDroneSimTuner::FNumbers FromRust(const DsTuning& In)
 	return Out;
 }
 
-TUniquePtr<FDroneSimTuner> FDroneSimTuner::Open(const DsCatalog* Catalog, const FString& Drone, const FString& Betaflight, const FString& Workdir, FString& OutError)
+TUniquePtr<FDroneSimTuner> FDroneSimTuner::Open(const DsCatalog* Catalog, const FString& Drone, const FString& World, const FString& Betaflight, const FString& Workdir, FString& OutError)
 {
 	const DsApi* Api = DroneSim::Api();
 	if (!Api)
@@ -30,7 +30,7 @@ TUniquePtr<FDroneSimTuner> FDroneSimTuner::Open(const DsCatalog* Catalog, const 
 	}
 	DsTuner* Out = nullptr;
 	char Error[256] = "";
-	if (Api->open_tuner(Catalog, TCHAR_TO_UTF8(*Drone), TCHAR_TO_UTF8(*Betaflight), TCHAR_TO_UTF8(*Workdir), &Out, Error, sizeof Error) != DS_OK)
+	if (Api->open_tuner(Catalog, TCHAR_TO_UTF8(*Drone), World.IsEmpty() ? nullptr : (const char*)FTCHARToUTF8(*World).Get(), TCHAR_TO_UTF8(*Betaflight), TCHAR_TO_UTF8(*Workdir), &Out, Error, sizeof Error) != DS_OK)
 	{
 		OutError = UTF8_TO_TCHAR(Error);
 		return nullptr;

@@ -1,0 +1,17 @@
+--- a/kiosk-shell/kiosk-shell.c
++++ b/kiosk-shell/kiosk-shell.c
+@@ -468,6 +468,14 @@
+ static void
+ kiosk_shell_surface_destroy(struct kiosk_shell_surface *shsurf)
+ {
++	struct kiosk_shell_output *shoutput;
++
++	/* Without a seat, desktop_surface_removed() never resets the active
++	 * tree, which would then point into the surface freed below. */
++	wl_list_for_each(shoutput, &shsurf->shell->output_list, link)
++		if (shoutput->active_surface_tree == &shsurf->surface_tree_list)
++			shoutput->active_surface_tree = NULL;
++
+ 	wl_signal_emit_mutable(&shsurf->destroy_signal, shsurf);
+ 	wl_list_remove(&shsurf->surface_tree_link);
+ 

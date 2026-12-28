@@ -7,6 +7,7 @@ const SCHEMA: u32 = 1;
 const EARTH: &str = "terre";
 const MAX_LABEL: usize = 64;
 const MAX_SOURCE: usize = 300;
+const MAX_ABOUT: usize = 600;
 const MAX_RHO: f64 = 10.0;
 /// Donnée au noyau quand il n'y a pas d'air. Sans effet : elle évite une division par zéro.
 const NO_AIR_SOUND: f64 = 340.0;
@@ -20,7 +21,40 @@ pub enum Kind {
     Custom,
 }
 
-/// Gravité et air d'un autre monde que la Terre.
+/// Réglages Betaflight qu'un monde ajoute à ceux de son drone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preset {
+    /// Ralenti des moteurs, en dix-millièmes.
+    pub motor_idle: u16,
+    /// Toute la course du manche, réduite à cette part.
+    pub throttle_limit_percent: u16,
+    /// Confiance de l'horizon dans l'accéléromètre.
+    pub imu_dcm_kp: u16,
+    /// Contre les rebonds au toucher, manches au centre et gaz en bas : force laissée à la correction, en %.
+    pub ez_landing_limit: u16,
+}
+
+impl Preset {
+    /// Lignes de commande de Betaflight.
+    pub fn lines(&self) -> String {
+        format!(
+            "set motor_idle = {}\nset throttle_limit_type = SCALE\nset throttle_limit_percent = {}\n\
+             set imu_dcm_kp = {}\nset mixer_type = EZLANDING\nset ez_landing_limit = {}\n",
+            self.motor_idle, self.throttle_limit_percent, self.imu_dcm_kp, self.ez_landing_limit
+        )
+    }
+}
+
+/// Phrase montrée avant d'entrer dans un monde.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct About {
+    pub fr: String,
+    pub en: String,
+}
+
+/// Gravité et air d'un autre monde que la Terre, et ce qu'il impose au vol.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Planet {
     pub id: String,
@@ -35,6 +69,13 @@ pub struct Planet {
     /// Ciel à afficher, sans effet sur le vol.
     pub sky: String,
     pub sources: Vec<String>,
+    /// Seul drone essayé ici : identifiant de contenu, court ou complet.
+    pub drone: String,
+    pub preset: Option<Preset>,
+    /// Hauteur du départ au-dessus de celui de la carte.
+    pub start_height_m: f64,
+    /// Ce qui est réaliste, supposé et limité.
+    pub about: About,
 }
 
 impl Planet {
@@ -67,6 +108,30 @@ impl Planet {
         if f.kind == Kind::Real && f.sources.is_empty() {
             return refused("un monde réel cite ses sources");
         }
+        // L'extension ne compte pas ici : seule la forme du nom est contrôlée.
+        content_id::ContentId::resolve(&f.drone, "etherfpv.base").map_err(Error::Id)?;
+        if ![&f.about.fr, &f.about.en]
+            .iter()
+            .all(|t| shown(t, MAX_ABOUT))
+        {
+            return Err(Error::Range("about"));
+        }
+        if let Some(p) = &f.preset {
+            // Bornes de Betaflight ; un ralenti au-delà de 20 % n'aurait aucun sens.
+            if p.motor_idle > 2000 {
+                return Err(Error::Range("motor_idle"));
+            }
+            if !(25..=100).contains(&p.throttle_limit_percent) {
+                return Err(Error::Range("throttle_limit_percent"));
+            }
+            if p.imu_dcm_kp > 32000 {
+                return Err(Error::Range("imu_dcm_kp"));
+            }
+            if p.ez_landing_limit > 75 {
+                return Err(Error::Range("ez_landing_limit"));
+            }
+        }
+        within("start_height_m", f.start_height_m, 0.0..=50.0)?;
         within("gravity_mps2", f.gravity_mps2, 0.5..=25.0)?;
         within("pressure_pa", f.pressure_pa, 0.0..=1e6)?;
         within("wind_max_mps", f.wind_max_mps, 0.0..=MAX_WIND_MPS)?;
@@ -102,6 +167,10 @@ impl Planet {
             wind_max_mps: f.wind_max_mps,
             sky: f.sky,
             sources: f.sources,
+            drone: f.drone,
+            preset: f.preset,
+            start_height_m: f.start_height_m,
+            about: f.about,
         })
     }
 
@@ -140,4 +209,9 @@ struct File {
     sky: String,
     #[serde(default)]
     sources: Vec<String>,
+    drone: String,
+    preset: Option<Preset>,
+    #[serde(default)]
+    start_height_m: f64,
+    about: About,
 }

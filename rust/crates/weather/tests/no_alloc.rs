@@ -39,6 +39,7 @@ fn wind_allocates_nothing() {
         air: None,
         visibility_m: 20_000.0,
         cloud_cover: None,
+        precipitation: None,
     };
     // Un mur au milieu du trajet, dans la grille comme dehors.
     let scene = dscol::Scene {

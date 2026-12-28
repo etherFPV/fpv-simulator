@@ -22,6 +22,8 @@ static const FDroneLook AllLooks[] = {
 	// Couvert : aucun soleil direct, la lumière vient de tout le ciel.
 	{ TEXT("overcast"), FRotator(-55, 30, 0), 0, 0, FLinearColor(0.34f, 0.33f, 0.31f), TEXT("/Game/Decor/M_CielCouvert"), FLinearColor(1.28f, 1.312f, 1.344f), FLinearColor(1.28f, 1.312f, 1.344f), 0, 0.85f, 1.05f, 1, 250, { FColor(0xee, 0xf1, 0xf6), FColor(0xcd, 0xd5, 0xe2), FColor(0xaa, 0xb6, 0xcb) } },
 	{ TEXT("evening"), FRotator(-15, 38, 0), 7, 4300, FLinearColor(0.20f, 0.15f, 0.10f), TEXT("/Game/Decor/M_CielSoir"), FLinearColor(0.336f, 0.32f, 0.368f), FLinearColor(0.84f, 0.496f, 0.256f), -0.3f, 0.98f, 1.05f, 0.8f, 120, { FColor(0xff, 0xe3, 0xb0), FColor(0xf9, 0xb3, 0x8a), FColor(0x8f, 0x7f, 0xc0) } },
+	// Nuit : la lune à la place du soleil, quarante fois plus faible, à 40° de haut comme dans le ciel peint. Tout est à régler dans le jeu.
+	{ TEXT("night"), FRotator(-40, 30, 0), 0.25f, 8000, FLinearColor(0.004f, 0.005f, 0.007f), TEXT("/Game/Decor/M_CielNuit"), FLinearColor(0.012f, 0.015f, 0.024f), FLinearColor(0.012f, 0.015f, 0.024f), 0, 0.85f, 1.05f, 0.8f, 120, { FColor(0x4a, 0x58, 0x86), FColor(0x2c, 0x37, 0x63), FColor(0x18, 0x1f, 0x42) }, 0.03f, 0.125f, 0.5f },
 };
 
 const FDroneLook& DroneSim::ChooseLook(const FString& Id, const DsWeather* Weather)
@@ -74,6 +76,12 @@ void DroneSim::ShowLook(const FDroneLook& Look, ADirectionalLight& Sun, ASkyLigh
 	Image.bOverride_AutoExposureBias = Image.bOverride_ColorSaturation = Image.bOverride_ColorContrast = true;
 	Image.bOverride_AmbientOcclusionIntensity = Image.bOverride_AmbientOcclusionRadius = true;
 	Image.AutoExposureBias = Look.Exposure;
+	if (Look.Darkest < Look.Brightest)
+	{
+		Image.bOverride_AutoExposureMinBrightness = Image.bOverride_AutoExposureMaxBrightness = true;
+		Image.AutoExposureMinBrightness = Look.Darkest;
+		Image.AutoExposureMaxBrightness = Look.Brightest;
+	}
 	Image.ColorSaturation = FVector4(1, 1, 1, Look.Saturation);
 	Image.ColorContrast = FVector4(1, 1, 1, Look.Contrast);
 	Image.AmbientOcclusionIntensity = Look.Creases;

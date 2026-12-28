@@ -153,6 +153,7 @@ fn kept_in_100_s(speed: f64, height_m: f64, roughness_m: f64) -> [f64; 3] {
         air: None,
         visibility_m: 20_000.0,
         cloud_cover: None,
+        precipitation: None,
     };
     let weather = |turbulence, seed| {
         let setup = Setup {
