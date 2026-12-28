@@ -1,0 +1,46 @@
+version = 1
+throttle_from_center = true
+
+[device]
+name = "Sony Interactive Entertainment DualSense Wireless Controller"
+vendor = 1356
+product = 3302
+
+[roll]
+axis = 3
+min = 0
+center = 128
+max = 255
+inverted = false
+
+[pitch]
+axis = 4
+min = 0
+center = 128
+max = 255
+inverted = true
+
+[throttle]
+axis = 1
+min = 0
+center = 128
+max = 255
+inverted = true
+
+[yaw]
+axis = 0
+min = 0
+center = 128
+max = 255
+inverted = false
+
+[arm]
+kind = "toggle"
+button = 307
+
+[[aux]]
+number = 2
+
+[aux.source]
+kind = "toggle"
+button = 308

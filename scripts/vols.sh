@@ -15,12 +15,13 @@ lancer() {
     --journal "$DOSSIER/$nom.dsvol" >"$DOSSIER/$nom.txt" 2>&1 &&
     "$PROGRAMME" rejeu "$DOSSIER/$nom.dsvol" >>"$DOSSIER/$nom.txt" 2>&1
 }
-# Parcours contrôlés, à 70 % de la vitesse estimée.
+# Parcours contrôlés, à toute la vitesse estimée : ce que le contrôle accepte doit se voler.
+# Sans rejeu : `rejeu` ne connaît que le sol plat.
 parcours() {
   local nom="$1"
   shift
-  timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --dossier "$DOSSIER/$nom" \
-    >"$DOSSIER/$nom.txt" 2>&1
+  timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --allure 1 \
+    --dossier "$DOSSIER/$nom" >"$DOSSIER/$nom.txt" 2>&1
 }
 # Contre-la-montre : le rejeu redonne chaque événement du jeu, à la nanoseconde.
 chrono() {
@@ -38,6 +39,8 @@ chrono() {
 }
 declare -A PID
 chrono maps/tests/anneau-10.json & PID[chrono]=$!
+# La plongée seule : la suite passe un trou de dalle, limite connue (maps/freestyle/README.md).
+parcours tour maps/freestyle/bando-freestyle-course.json --jusqu-a p04-pied-de-tour & PID[tour]=$!
 parcours maison maps/tests/maison-controle.json --drone "$DRONES"/whoop-65-1s/physics.toml \
   --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[maison]=$!
 lancer vol vol & PID[vol]=$!

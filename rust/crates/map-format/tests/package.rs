@@ -424,9 +424,11 @@ fn a_pipe_named_like_a_leftover_does_not_block() {
 fn a_write_in_progress_holds_its_folder() {
     let root = folder("tenu");
     let package = package("a");
+    let seen = std::sync::atomic::AtomicBool::new(false);
     let held = std::thread::scope(|s| {
         let writer = s.spawn(|| {
-            for k in 0..200 {
+            // Le verrou une fois vu, le reste des écritures ne prouve plus rien.
+            for k in (0..200).take_while(|_| !seen.load(std::sync::atomic::Ordering::Relaxed)) {
                 package.write(&root.join(format!("{k}.dsmap"))).unwrap();
             }
         });
@@ -438,6 +440,7 @@ fn a_write_in_progress_holds_its_folder() {
                 .filter_map(|e| fs::File::open(e.path()).ok())
                 .any(|f| matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock)));
         }
+        seen.store(true, std::sync::atomic::Ordering::Relaxed);
         held
     });
     assert!(held);

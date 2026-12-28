@@ -11,6 +11,9 @@ case "$NIVEAU" in
   mesures) BUDGET=120 ;;
   *) echo "Usage : $0 [complet|mesures]" >&2; exit 2 ;;
 esac
+# Sans lui, chaque vol échoue après 20 s d'attente.
+SITL=external/betaflight/obj/main/betaflight_SITL.elf
+[ "$NIVEAU" = rapide ] || [ -x "$SITL" ] || { echo "Betaflight absent de cette copie : $SITL" >&2; exit 1; }
 # cargo-nextest vient de shell.nix.
 if ! command -v cargo-nextest >/dev/null; then
   [ -z "${VERIFIER_NIX:-}" ] || { echo "cargo-nextest absent, même dans nix-shell" >&2; exit 1; }
@@ -31,7 +34,7 @@ etape() {
   shift
   "$@" 9>&- || code=$?
   # 3 veut dire « non mesurable » : réservé aux mesures.
-  case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cadence) ;; 3:*) code=1 ;; esac
+  case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence) ;; 3:*) code=1 ;; esac
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
   case "$code" in
     0) noter "$nom" "$((SECONDS - t))" ok ;;
@@ -76,13 +79,16 @@ for m in rust; do
     cargo build -q --release -p drone-headless
     cargo build -q --release -p drone-core --example cout
     cargo build -q --release -p drone-runtime --example cout_meteo
+    COUT_CARTES=(cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only -p dscol --test cost)
+    "${COUT_CARTES[@]}" --no-run
     BINAIRES="${CARGO_TARGET_DIR:-$PWD/target}/release"
     if verrou -x; then
       mesure cout chrt -f 10 "$BINAIRES/examples/cout" budget
       mesure cout-meteo chrt -f 10 "$BINAIRES/examples/cout_meteo" budget
+      mesure cout-cartes env -C rust "${COUT_CARTES[@]}" -j 1
       mesure cadence scripts/isoler.sh "$BINAIRES/drone-headless" mesure --dossier travail/cadence
     else
-      NON_MESURABLE=" cout cout-meteo cadence"
+      NON_MESURABLE=" cout cout-meteo cout-cartes cadence"
     fi
   fi
   if [ "$NIVEAU" = complet ]; then
@@ -93,7 +99,8 @@ for m in rust; do
     etape api-c-vol "$OLDPWD/scripts/essai-c.sh" vol &
     API=$!
     etape sitl env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$OLDPWD/scripts/isoler.sh" \
-      cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only
+      cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only \
+      -E 'not binary_id(dscol::cost)'
     wait "$VOLS"
     wait "$API"
   fi

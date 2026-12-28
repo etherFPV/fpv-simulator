@@ -50,6 +50,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --allure X             parcours : part de la vitesse estimée par le contrôle, de 0,1 à 1 (0.7)
   --tours N              parcours : nombre de tours (1)
   --mode NOM             parcours : mode de extensions/etherfpv.base, chronomètre contrôlé (aucun)
+  --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --meteo FICHIER        fichier de extensions/etherfpv.base/data/weather (aucune)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
@@ -60,6 +61,7 @@ struct Options {
     pace: f64,
     laps: usize,
     mode: Option<String>,
+    until: Option<String>,
     seconds: u64,
     series: usize,
     drone: PathBuf,
@@ -75,6 +77,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         pace: 0.7,
         laps: 1,
         mode: None,
+        until: None,
         seconds: 60,
         series: 0,
         journal: None,
@@ -98,6 +101,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
                 o.laps = laps.ok_or("--tours : de 1 à 20")?;
             }
             "--mode" => o.mode = Some(value),
+            "--jusqu-a" => o.until = Some(value),
             "--journal" => o.journal = Some(value.into()),
             "--meteo" => o.weather = Some(value.into()),
             "--drone" => o.drone = value.into(),

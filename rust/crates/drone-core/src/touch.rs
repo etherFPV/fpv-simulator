@@ -8,6 +8,7 @@ use crate::contact::{Contact, Contacts};
 use crate::nearby::Nearby;
 use crate::part::{Core, Part, Proximity, Separation, parts};
 use crate::piece::Piece;
+use arrayvec::ArrayVec;
 use drone_params::DroneParams;
 use glam::{DMat3, DQuat, DVec3};
 use parry3d_f64::bounding_volume::Aabb;
@@ -51,24 +52,52 @@ pub(crate) struct Stuck {
     pub way_out: DVec3,
 }
 
-pub(crate) fn contacts(at: &Stance, p: &DroneParams, world: &Nearby) -> Result<Contacts, Stuck> {
+/// Distances déjà cherchées pour les contacts : rang de la pièce, morceau du monde, résultat.
+/// Le trajet part de la même pose ; les chercher encore était le plus cher d'un pas près du sol.
+#[derive(Default)]
+pub(crate) struct Known(ArrayVec<(usize, Piece, Separation), 32>);
+
+impl Known {
+    /// Valable pour la même pose. Une recherche plus large rend ce même résultat : la distance
+    /// maximale ne sert qu'à l'arrêter plus tôt.
+    pub fn get(&self, rank: usize, piece: &Piece) -> Option<Separation> {
+        let same = |k: &&(usize, Piece, Separation)| k.0 == rank && k.1 == *piece;
+        self.0.iter().find(same).map(|k| k.2)
+    }
+}
+
+pub(crate) fn contacts(
+    at: &Stance,
+    p: &DroneParams,
+    world: &Nearby,
+    known: &mut Known,
+) -> Result<Contacts, Stuck> {
+    known.0.clear();
     let mut found = Contacts::new();
     let mut way_out: Option<DVec3> = None;
     for (rank, part) in parts(p).enumerate() {
         let area = at.bounds(&part, part.margin + SKIN);
         world.visit(&area, |piece| {
             let seen = at.view(piece);
-            match part.proximity(&seen, part.margin + piece.radius + SKIN) {
+            let max = part.margin + piece.radius + SKIN;
+            match part.proximity(&seen, max) {
                 Proximity::Far => {}
-                Proximity::Near(s) => Pair {
-                    at,
-                    world,
-                    part: &part,
-                    rank,
-                    piece: &seen,
-                    found: &mut found,
+                Proximity::Near(s) => {
+                    // Tout près de `max`, l'arrondi a pu arrêter la recherche. Dans ce cas, ou si
+                    // la liste est pleine, le trajet cherchera lui-même.
+                    if s.distance < max - 1e-6 {
+                        let _ = known.0.try_push((rank, *piece, s));
+                    }
+                    Pair {
+                        at,
+                        world,
+                        part: &part,
+                        rank,
+                        piece: &seen,
+                        found: &mut found,
+                    }
+                    .touch(&s);
                 }
-                .touch(&s),
                 Proximity::Overlap => {
                     let exit = at.rotation * exit(p, &seen);
                     if way_out.is_none_or(|w| exit.length_squared() < w.length_squared()) {
