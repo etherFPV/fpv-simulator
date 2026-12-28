@@ -61,7 +61,7 @@ fn laps_crashes_and_respawns_allocate_nothing() {
         out.clear();
         std::hint::black_box(game.view());
     }
-    game.respawned(&mut out);
+    game.respawned(Return::Asked, &mut out);
     let after = COUNT.with(Cell::get);
     assert_eq!((laps, after), (9, before));
 }
@@ -98,11 +98,29 @@ fn a_full_lesson_allocates_nothing() {
         };
         ends += usize::from(f.game.lesson_event().as_ref().is_some_and(end));
         if k == 950 {
-            f.game.respawned(&mut out);
+            f.game.respawned(Return::Asked, &mut out);
         }
         out.clear();
         std::hint::black_box(f.game.view());
     }
     let after = COUNT.with(Cell::get);
     assert_eq!((ends, after), (10, before));
+}
+
+/// Une poursuite entière, chute et reprise comprises, et la pose du drone de tête.
+#[test]
+fn a_chase_allocates_nothing() {
+    let mut h = Hunt::new("normal");
+    let setup = h.setup.clone();
+    let before = COUNT.with(Cell::get);
+    h.follow_for(9_000, 8.0);
+    h.crash();
+    let spot = h.asked.expect("reprise");
+    h.resume();
+    h.place_m = spot.along_m;
+    h.follow_for(9_000, 8.0);
+    let view = h.view();
+    std::hint::black_box(setup.lead_pose(&view, h.ns));
+    let after = COUNT.with(Cell::get);
+    assert_eq!((view.again, after), (0, before));
 }

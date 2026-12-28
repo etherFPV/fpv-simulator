@@ -25,9 +25,9 @@ const FString& DroneSim::LoadError()
 FString DroneSim::GameFile(EGameFile File)
 {
 #if WITH_EDITOR
-	const TCHAR* const Paths[] = { TEXT("rust/target/release/libdrone_cabi.so"), TEXT("external/betaflight/obj/main/betaflight_SITL.elf"), TEXT("extensions/etherfpv.base") };
+	const TCHAR* const Paths[] = { TEXT("rust/target/release/libdrone_cabi.so"), TEXT("external/betaflight/obj/main/betaflight_SITL.elf"), TEXT("extensions/etherfpv.base"), TEXT("rust/target/release/drone-pilot") };
 #else
-	const TCHAR* const Paths[] = { TEXT("Simulateur/libdrone_cabi.so"), TEXT("Betaflight/betaflight_SITL.elf"), TEXT("extensions/etherfpv.base") };
+	const TCHAR* const Paths[] = { TEXT("Simulateur/libdrone_cabi.so"), TEXT("Betaflight/betaflight_SITL.elf"), TEXT("extensions/etherfpv.base"), TEXT("Simulateur/drone-pilot") };
 #endif
 	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Paths[int32(File)]);
 }

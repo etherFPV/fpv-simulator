@@ -9,14 +9,14 @@ use crate::stats::{Meter, Stats};
 use crate::watch::{FcReport, News, Watcher};
 use crate::{ARM_CHANNEL, DamageRefused, Phase, Sim, SimCommand, SimConfig, TickInput, TickOutput};
 use drone_bf_link::{
-    ArmingBlocks, FlightController, GAME_PORT, Priority, Required, SettingProblem, SitlLink,
-    SitlPaths, SitlProcess, SitlState, raise_current_thread,
+    ArmingBlocks, FlightController, GAME_PORT, Network, Priority, Required, SettingProblem,
+    SitlLink, SitlPaths, SitlProcess, SitlState, raise_current_thread,
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
 use drone_damage::{Change, Level, MAX_BLADES};
 use drone_power::BatteryAlert;
-use drone_rules::{Device, Events, GameEvent, GameView, Pilot, Request};
+use drone_rules::{ChaseSetup, Device, Events, GameEvent, GameView, Pilot, Request};
 use glam::{DQuat, DVec3};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -178,6 +178,7 @@ pub struct Session {
     /// Journaux dont l'écriture n'est peut-être pas finie.
     writers: Vec<Writer>,
     records: Option<Records>,
+    chase: Option<Arc<ChaseSetup>>,
     /// Météos demandées, par numéro croissant. Gardées ici tant qu'une pose peut les citer :
     /// la boucle ne libère donc jamais la dernière copie.
     weathers: Vec<(u32, Arc<Weather>)>,
@@ -204,11 +205,23 @@ impl Session {
     /// illisible n'empêche pas de voler : [`Self::poll_records`] le dit.
     pub fn start_with(
         config: SessionConfig,
-        Start { weather, game }: Start,
+        start: Start,
         profile: Option<ProfileSetup>,
         rc: Box<dyn RcSource>,
     ) -> std::io::Result<Self> {
-        let (mut session, worker) = Self::prepare(config, Start { weather, game }, profile, rc)?;
+        Self::start_on(Network::Shared, config, start, profile, rc)
+    }
+
+    /// `network` : où Betaflight ouvre ses ports. Une partie en réseau exige [`Network::Own`].
+    pub fn start_on(
+        network: Network,
+        config: SessionConfig,
+        start: Start,
+        profile: Option<ProfileSetup>,
+        rc: Box<dyn RcSource>,
+    ) -> std::io::Result<Self> {
+        let (mut session, mut worker) = Self::prepare(config, start, profile, rc)?;
+        worker.network = network;
         let thread = std::thread::Builder::new()
             .name("drone-sim".into())
             .spawn(move || worker.run())?;
@@ -229,9 +242,12 @@ impl Session {
         let (commands, command_rx) = rtrb::RingBuffer::new(32);
         let (event_tx, loop_events) = rtrb::RingBuffer::new(1024);
         let header = Header::new(&config.sim, config.world_id);
-        let keep = profile.zip(game.as_ref().map(|g| g.mode.rules_blake3()));
-        let keep = keep.map(|(p, rules)| Records::spawn(p, &config.sim, config.world_id, rules));
+        // Une poursuite n'a pas de tour : aucun record à garder.
+        let profile = profile.filter(|_| game.as_ref().is_none_or(|g| g.chase.is_none()));
+        let keep = profile.zip(game.as_ref().map(|g| g.play.clone()));
+        let keep = keep.map(|(p, play)| Records::spawn(p, &config.sim, config.world_id, &play));
         let (records, tap) = keep.transpose()?.unzip();
+        let chase = game.as_ref().and_then(|g| g.chase.clone());
         let mut sim = Sim::new(config.sim);
         sim.impose_weather(weather.clone());
         let referee = game.map(|g| Referee::new(Arc::new(g), &sim, 0));
@@ -264,6 +280,7 @@ impl Session {
             slow_events: slow_events.clone(),
             publish,
             view: first,
+            network: Network::Shared,
             paths: config.betaflight,
             rc,
             sim,
@@ -288,6 +305,7 @@ impl Session {
             header,
             writers: Vec::new(),
             records,
+            chase,
             weathers: weather.map(|w| (1, w)).into_iter().collect(),
             asked: 1,
         };
@@ -369,7 +387,14 @@ impl Session {
             .is_ok()
     }
 
-    /// Repose le drone au départ.
+    /// Position et attitude du drone de tête d'une poursuite, à l'instant de `p`. `None` : autre
+    /// partie.
+    pub fn lead(&mut self, p: &PoseSample) -> Option<(DVec3, DQuat)> {
+        let view = self.snapshot.read().game?.chase?;
+        Some(self.chase.as_ref()?.lead_pose(&view, p.game_ns))
+    }
+
+    /// Repose le drone au départ, ou à la dernière place d'une poursuite s'il reste une reprise.
     pub fn reset(&mut self) -> bool {
         self.commands.push(Command::Sim(SimCommand::Reset)).is_ok()
     }
@@ -545,6 +570,7 @@ struct Worker {
     slow_events: Arc<Mutex<Vec<Event>>>,
     publish: Input<Snapshot>,
     view: Snapshot,
+    network: Network,
     paths: SitlPaths,
     rc: Box<dyn RcSource>,
     sim: Sim,
@@ -587,8 +613,8 @@ impl Worker {
     fn fly(&mut self) -> Result<(), String> {
         let shared = self.shared.clone();
         let stopped = || shared.stop.load(Relaxed);
-        let mut link = SitlLink::new().map_err(|e| e.to_string())?;
-        let mut sitl = match SitlProcess::launch(&self.paths, &stopped) {
+        let mut link = SitlLink::new(&self.network).map_err(|e| e.to_string())?;
+        let mut sitl = match SitlProcess::launch_in(&self.network, &self.paths, &stopped) {
             Err(_) if stopped() => return Ok(()),
             r => r.map_err(|e| e.to_string())?,
         };
@@ -597,10 +623,11 @@ impl Worker {
         };
         let (forbid, slow) = (self.shared.clone(), self.slow_events.clone());
         let to_records = self.limits.take();
-        let (watcher, mut fc) = Watcher::spawn(GAME_PORT, required, move |news| {
-            hear(news, &forbid, &slow, to_records.as_ref());
-        })
-        .map_err(|e| format!("Surveillance de Betaflight : {e}"))?;
+        let (watcher, mut fc) =
+            Watcher::spawn(self.network.clone(), GAME_PORT, required, move |news| {
+                hear(news, &forbid, &slow, to_records.as_ref());
+            })
+            .map_err(|e| format!("Surveillance de Betaflight : {e}"))?;
         // Après Watcher et Betaflight : seul ce thread garde la priorité obtenue ici.
         let own = raise_current_thread();
         self.shared.priorities[0].store(level(own), Relaxed);
@@ -760,6 +787,12 @@ impl Worker {
 
     /// Toute demande passe par ici : elle est écrite au journal avant d'être suivie.
     fn obey(&mut self, c: SimCommand) {
+        // Le joueur demande à repartir : au milieu d'une poursuite, c'est une reprise.
+        let again = self.referee.as_ref().and_then(Referee::again);
+        let c = match (c, again) {
+            (SimCommand::Reset, Some(spot)) => game::reset_to(spot),
+            (c, _) => c,
+        };
         if let Some(r) = &mut self.recorder {
             r.command(&c);
         }
@@ -768,6 +801,9 @@ impl Worker {
         }
         let mut events = Events::new();
         game::apply(&mut self.sim, self.referee.as_mut(), c, &mut events);
+        if let Some(t) = &mut self.tap {
+            t.tries(&events);
+        }
         self.tell(events);
     }
 
@@ -786,8 +822,10 @@ impl Worker {
             t.step(&self.sim, r, pilot, &events);
         }
         self.tell(events);
-        if request == Some(Request::Respawn) {
-            self.obey(SimCommand::Reset);
+        match request {
+            Some(Request::Respawn) => self.obey(SimCommand::Reset),
+            Some(Request::Again(spot)) => self.obey(game::reset_to(spot)),
+            None => {}
         }
     }
 
@@ -813,6 +851,8 @@ impl Worker {
         while !self.shared.stop.load(Relaxed) {
             while let Ok(c) = self.commands.pop() {
                 match c {
+                    // Le joueur ne revient pas au départ de lui-même : Betaflight n'est plus là.
+                    Command::Sim(SimCommand::Reset) => self.obey(SimCommand::Restarted),
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => return true,
@@ -958,6 +998,72 @@ mod tests {
         }
     }
 
+    /// Au milieu d'une poursuite, « recommencer » pose le drone à la dernière place ; le drone de
+    /// tête attend 10 m plus loin.
+    #[test]
+    fn asking_again_in_a_chase_resumes_it() {
+        let root = folder("poursuite");
+        let sim = still_sim(&drone(), Environment::default(), DVec3::ZERO);
+        let (_, course) = crate::chase::tests::round();
+        let chase = Arc::new(crate::chase::tests::setup(&drone_core::World::flat(0.0)));
+        let config = SessionConfig {
+            sim: sim.config().clone(),
+            world_id: [1; 32],
+            gates: vec![],
+            betaflight: SitlPaths {
+                elf: "absent".into(),
+                settings: String::new(),
+                workdir: root.join("betaflight"),
+            },
+        };
+        let game = GameSetup {
+            course: Arc::new(course),
+            zone: None,
+            chase: Some(chase.clone()),
+            ..setup()
+        };
+        let start = Start {
+            weather: None,
+            game: Some(game),
+        };
+        let rc = |_: &RcView| None;
+        let made = Session::prepare(config, start, None, Box::new(rc));
+        let (mut session, mut worker) = made.unwrap();
+        let route = chase.lead().route();
+        // Le long du tracé, à 10 m/s, jusqu'après la première place de reprise.
+        for k in 0..3_500 {
+            let mut s = *worker.sim.state();
+            let d = route.dot(0.01 * f64::from(k));
+            (s.position, s.velocity) = (d.at, d.direction * 10.0);
+            worker.sim.set_state(s);
+            let out = worker.sim.advance(&TickInput {
+                motors: Some([0.0; 4]),
+                rc: Some([1000; 16]),
+                estimated_tilt: None,
+            });
+            worker.judge(&out, &PILOT, 0);
+            worker.publish(None, FcReport::default());
+        }
+        let now = session.snapshot().poses[HISTORY - 1];
+        let view = session.snapshot().game.unwrap().chase.unwrap();
+        assert_eq!(
+            session.lead(&now),
+            Some(chase.lead_pose(&view, now.game_ns))
+        );
+
+        worker.obey(SimCommand::Reset);
+        worker.publish(None, FcReport::default());
+        let spot = chase.spots()[1];
+        let now = session.snapshot().poses[HISTORY - 1];
+        assert!(now.position.distance(spot.ground) < 0.2, "{}", now.position);
+        let (lead, _) = session.lead(&now).unwrap();
+        assert_eq!(lead, route.dot(spot.along_m + 10.0).at);
+        // Plus de reprise : la demande suivante recommence la partie.
+        worker.obey(SimCommand::Reset);
+        assert!(worker.sim.state().position.length() < 0.2);
+        drop(session);
+    }
+
     /// Une session sans Betaflight : les pas sont faits à la main.
     #[test]
     fn the_flight_feeds_the_records_and_closing_waits_for_them() {
@@ -978,7 +1084,7 @@ mod tests {
             game: Some(setup()),
         };
         let profile = ProfileSetup {
-            root: root.clone(),
+            root: root.to_path_buf(),
             id: "essai".into(),
             labels: Labels::default(),
         };
@@ -1051,6 +1157,5 @@ mod tests {
         drop(session);
         assert!(revisions() > before, "fermée avant la dernière écriture");
         free.join().unwrap();
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

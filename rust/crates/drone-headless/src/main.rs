@@ -1,16 +1,19 @@
 //! Vols scriptés, mesures et étalonnage, sans affichage.
+mod chase;
 mod complete;
 mod contents;
 mod course;
+mod extension;
 mod game;
 mod lesson;
 mod monde;
 mod radio;
+mod roof;
 mod scenario;
 mod settings;
 mod wind;
 
-use drone_bf_link::{Priority, SitlPaths};
+use drone_bf_link::{Network, Priority, SitlPaths};
 use drone_core::World;
 use drone_course::Gate;
 use drone_params::DroneParams;
@@ -28,7 +31,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use weather::{Planet, Scenario, Setup, Weather};
+use weather::{Planet, Scenario, Setup, Weather, WindMap};
 
 const HELP: &str = "\
 drone-headless <commande> [options], depuis la racine du dépôt
@@ -40,12 +43,15 @@ drone-headless <commande> [options], depuis la racine du dépôt
   reapparitions          4 réapparitions depuis des attitudes variées
   meteo                  30 s sur place dans la météo donnée par --meteo ; avec --monde, --secondes N
   vent                   inclinaison et dérive calculées dans un vent régulier
+  toit                   rase le toit et l'arête d'un cube, avec et sans son sillage, dans le vent
+                         donné par --meteo
   monde                  essai du drone sur le monde donné par --monde, ou la Terre : 30 s sur place, 15° en mode
                          Angle, atterrissage, réapparition ; « --partie sol » : le drone doit rester
                          au sol à plein gaz ; « descente » : gaz en bas, de 20 à 5 m ; « ralenti » :
                          gaz en bas, il ne doit pas redescendre
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
                          bon sens, sans aucun choc
+  poursuite CARTE.json   partie entière contre le drone de tête, avec --niveau et --graine
   lecon LECON.toml CARTE.json
                          vole une leçon connue de src/lesson.rs, bien puis mal, et contrôle ce
                          qu'elle en dit ; --journal obligatoire
@@ -56,6 +62,12 @@ drone-headless <commande> [options], depuis la racine du dépôt
   contenu DOSSIER        contrôle une extension et liste ses contenus
     --sceller            refait d'abord les empreintes de ses fichiers
     --origine TEXTE      avec --sceller : d'où viennent les fichiers nouveaux
+  extension faire DOSSIER ARCHIVE.dext
+  extension installer ARCHIVE.dext RACINE [--plus-ancienne]
+  extension retirer|revenir ID RACINE
+  extension lister BASE RACINE
+                         extensions du joueur, comme dans le jeu ; BASE : extensions/etherfpv.base
+    --cles FICHIER       clés publiques acceptées ; sinon, celles de la compilation
 
   --journal FICHIER      enregistre le vol
   --secondes N           durée de la mesure (60)
@@ -65,29 +77,37 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --mode NOM             parcours : mode de extensions/etherfpv.base, chronomètre contrôlé (aucun)
   --profil DOSSIER       parcours avec --mode : y garde les records, comme volés à la manette ; doit
                          être nouveau, pour ne jamais toucher à ceux d'un joueur (aucun)
+  --niveau NOM           poursuite : facile, normal ou expert (normal) ; ou « places » : demande une
+                         reprise à chaque place
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
+  --dans EXTENSION/CARTE parcours : vole dans le décor de cette carte publiée, même départ ; les
+                         portiques sont comptés, sans cadre
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --monde FICHIER        monde où voler (la Terre)
-  --graine N             graine du bruit des capteurs et du vent (1)
+  --graine N             graine du bruit des capteurs, du vent, et des fautes du joueur en poursuite (1)
   --meteo FICHIER        fichier de extensions/etherfpv.base/data/weather (aucune)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
   --partie PARTIE        complet : plein ou faible, la batterie
   --rapport FICHIER      complet : report.json produit avec physics.toml
+  --reseau isole         Betaflight dans un réseau à part, comme en partie à plusieurs
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
+#[derive(Clone)]
 struct Options {
     pace: f64,
     laps: usize,
     mode: Option<String>,
     profile: Option<PathBuf>,
     until: Option<String>,
+    level: String,
+    seed: u64,
+    inside: Option<String>,
     seconds: u64,
     series: usize,
     drone: PathBuf,
     weather: Option<PathBuf>,
     world: Option<PathBuf>,
-    seed: u64,
     journal: Option<PathBuf>,
     elf: PathBuf,
     settings: PathBuf,
@@ -96,6 +116,7 @@ struct Options {
     workdir: PathBuf,
     part: String,
     report: PathBuf,
+    network: Network,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -105,12 +126,14 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         mode: None,
         profile: None,
         until: None,
+        level: "normal".into(),
+        seed: 1,
+        inside: None,
         seconds: 60,
         series: 0,
         journal: None,
         weather: None,
         world: None,
-        seed: 1,
         drone: "extensions/etherfpv.base/data/drones/5inch-6s/physics.toml".into(),
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
         settings: "extensions/etherfpv.base/data/drones/5inch-6s/betaflight.txt".into(),
@@ -118,6 +141,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         workdir: "travail/headless".into(),
         part: String::new(),
         report: PathBuf::new(),
+        network: Network::Shared,
     };
     while let Some(name) = args.next() {
         let value = args.next().ok_or(format!("{name} : valeur absente"))?;
@@ -134,11 +158,13 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             }
             "--mode" => o.mode = Some(value),
             "--profil" => o.profile = Some(value.into()),
+            "--niveau" => o.level = value,
+            "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--jusqu-a" => o.until = Some(value),
+            "--dans" => o.inside = Some(value),
             "--journal" => o.journal = Some(value.into()),
             "--meteo" => o.weather = Some(value.into()),
             "--monde" => o.world = Some(value.into()),
-            "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--drone" => o.drone = value.into(),
             "--betaflight" => o.elf = value.into(),
             "--reglages" => {
@@ -146,6 +172,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
                 o.settings_asked = true;
             }
             "--partie" => o.part = value,
+            "--reseau" if value == "isole" => {
+                let own = Network::own();
+                o.network = own.map_err(|e| format!("Réseau isolé refusé par le système : {e}"))?;
+            }
             "--rapport" => o.report = value.into(),
             "--dossier" => o.workdir = value.into(),
             _ => return Err(format!("Option inconnue : {name}")),
@@ -165,6 +195,8 @@ struct Place {
     start: Pose,
     gates: Vec<Gate>,
     game: Option<GameSetup>,
+    /// Vent autour des obstacles, ajouté à la météo demandée.
+    wind: Option<Arc<WindMap>>,
 }
 
 fn params(o: &Options) -> Result<DroneParams, String> {
@@ -190,6 +222,7 @@ fn start_flat(o: Options, params: DroneParams) -> Result<Flight, String> {
         },
         gates: Vec::new(),
         game: None,
+        wind: None,
     };
     start_at(o, params, place, |_| Track::default())
 }
@@ -234,7 +267,11 @@ fn start_at(
                 shelter: 0.0,
                 ground_z_m: 0.0,
             };
-            Some(Arc::new(Weather::new(setup).map_err(|e| e.to_string())?))
+            let open = Weather::new(setup).map_err(|e| e.to_string())?;
+            Some(Arc::new(match place.wind {
+                Some(map) => open.with_map(map),
+                None => open,
+            }))
         }
         None => None,
     };
@@ -270,7 +307,8 @@ fn start_at(
         id: "essai".into(),
         labels: Labels::default(),
     });
-    let mut session = Session::start_with(
+    let mut session = Session::start_on(
+        o.network,
         config,
         Start {
             weather,
@@ -293,6 +331,7 @@ fn start_at(
         steady,
         range,
         rates,
+        told: vec![],
     })
 }
 
@@ -356,10 +395,15 @@ fn run() -> Result<u8, String> {
             f.no_long_gap();
             Ok(u8::from(f.failures > 0))
         }
+        "toit" => roof::run(&options(args)?),
         "vent" => wind::report(&params(&options(args)?)?).map(|()| 0),
         "parcours" => {
             let map = args.next().ok_or("parcours : fichier de carte attendu")?;
             course::run(&map, options(args)?)
+        }
+        "poursuite" => {
+            let map = args.next().ok_or("poursuite : fichier de carte attendu")?;
+            chase::run(&map, options(args)?)
         }
         "lecon" => {
             let file = args.next().ok_or("lecon : fichier de leçon attendu")?;
@@ -385,13 +429,19 @@ fn run() -> Result<u8, String> {
         "rejeu" => {
             let path = args.next().ok_or("rejeu : fichier attendu")?;
             let bytes = std::fs::read(&path).map_err(|e| format!("{path} : {e}"))?;
-            let (world, id) = match (args.next().as_deref(), args.next()) {
-                (None, _) => (World::flat(0.0), [0; 32]),
-                (Some("--carte"), Some(map)) => course::ground(&map)?,
+            let (world, id, built) = match (args.next().as_deref(), args.next()) {
+                (None, _) => (World::flat(0.0), [0; 32], None),
+                (Some("--carte"), Some(map)) => {
+                    let (world, id, built) = course::ground(&map)?;
+                    (world, id, Some(built))
+                }
                 _ => return Err("rejeu FICHIER [--carte CARTE.json]".into()),
             };
             let start = Instant::now();
             let mut replay = Replay::new(&bytes, world, id).map_err(|e| e.to_string())?;
+            if let Some(b) = &built {
+                replay = replay.with_scene(&b.scene);
+            }
             let steps = replay.run_to_end().map_err(|e| e.to_string())?;
             for (step, e) in replay.poll_game() {
                 println!("{}", game::line(step, &e));
@@ -402,6 +452,7 @@ fn run() -> Result<u8, String> {
             Ok(u8::from(steps == 0))
         }
         "contenu" => contents::run(args).map(|()| 0),
+        "extension" => extension::run(args).map(|()| 0),
         "radio" => radio::calibrate().map(|()| 0),
         _ => Err(HELP.into()),
     }

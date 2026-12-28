@@ -529,7 +529,8 @@ void UDroneSimSubsystem::StopFlight()
 	State = {};
 	Vehicle = {};
 	Radio = {};
-	bHasState = bHasGame = false;
+	bHasState = bHasGame = bHasRace = false;
+	RaceNewsEnd = 0;
 	Game = {};
 	Lap = {};
 	Respawns = 0;
@@ -763,6 +764,7 @@ void UDroneSimSubsystem::Launch()
 		&& Require(Api->set_damage(Session, Vehicle.can_be_damaged ? Damage : DS_DAMAGE_OFF))
 		&& LoadWeather()
 		&& LoadMode()
+		&& AddRivals(FlightFolder(TEXT("adversaire")))
 		&& OpenProfile()
 		&& Require(Api->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*Workdir), 1));
 	if (bStarted)
@@ -799,7 +801,7 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		{
 			++Gates;
 			const FString Passed = FString::Printf(TEXT("Portique %llu"), Event.object + 1);
-			if (bHasGame && Game.kind == DS_MODE_RACE)
+			if (bHasGame && (Game.kind == DS_MODE_RACE || Game.kind == DS_MODE_VERSUS))
 			{
 				// En course, l'écran montre déjà le suivant.
 				UE_LOG(LogDroneSim, Display, TEXT("%s"), *Passed);
@@ -819,6 +821,9 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 			Event.object, Map && Map->IsCable(Event.object), Event.data[6], At[0], At[1], At[2], DroneSim::DistanceToSurface(*GetWorld(), DroneSim::ToUnreal(At)));
 		break;
 	}
+	case DS_EVENT_RACE:
+		HandleRace(Event, Text);
+		break;
 	case DS_EVENT_GAME:
 		HandleGame(Event);
 		break;
@@ -888,6 +893,7 @@ void UDroneSimSubsystem::Update()
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
+	bHasRace = Api->get_race(Session, SampleDelay, &Race) == DS_OK;
 	const TArray<FVector> Here = bHasState ? SampleWind({ DroneSim::ToUnreal(State.position_m) }) : TArray<FVector>();
 	Wind = Here.Num() ? Here[0] : FVector::ZeroVector;
 

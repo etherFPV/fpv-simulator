@@ -1,7 +1,7 @@
 //! Tableau du chronomètre, côté jeu : meilleurs temps de la session et écarts, tirés des
 //! événements. Un événement perdu rend le tour sans écart, jamais faux.
 use crate::types::*;
-use drone_runtime::{Device, Flight, GameEvent, Reasons, Record, Timed};
+use drone_runtime::{Device, Flight, GameEvent, LessonEvent, Outcome, Reasons, Record, Timed};
 use std::sync::Arc;
 
 /// Deux temps ne se comparent que volés de la même façon.
@@ -209,6 +209,36 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
             (DS_GAME_LAP, values)
         }
         GameEvent::LeftMap => (DS_GAME_LEFT_MAP, vec![]),
+        GameEvent::Lesson(LessonEvent::Step { index }) => {
+            (DS_GAME_LESSON_STEP, vec![f64::from(*index)])
+        }
+        GameEvent::Lesson(LessonEvent::TryEnd {
+            outcome,
+            advice,
+            seen,
+            of,
+        }) => {
+            let outcome = match outcome {
+                Outcome::Success => DS_OUTCOME_SUCCESS,
+                Outcome::Crash => DS_OUTCOME_CRASH,
+                Outcome::TimeUp => DS_OUTCOME_TIME_UP,
+                Outcome::Failed => DS_OUTCOME_FAILED,
+                Outcome::LeftMap => DS_OUTCOME_LEFT_MAP,
+                Outcome::Respawned => DS_OUTCOME_RESPAWNED,
+                Outcome::ModeChanged => DS_OUTCOME_MODE_CHANGED,
+                Outcome::Disarmed => DS_OUTCOME_DISARMED,
+                Outcome::Refused => DS_OUTCOME_REFUSED,
+                Outcome::Betaflight => DS_OUTCOME_BETAFLIGHT,
+                Outcome::Unstable => DS_OUTCOME_UNSTABLE,
+            };
+            let values = vec![
+                f64::from(outcome),
+                flag(advice.is_some()),
+                f64::from(*seen),
+                f64::from(*of),
+            ];
+            (DS_GAME_LESSON_END, values)
+        }
     };
     let mut data = [0.0; 8];
     data[..values.len()].copy_from_slice(&values);

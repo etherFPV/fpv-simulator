@@ -3,7 +3,7 @@ use crate::game;
 use drone_pilot::hover::{Hover, Throttle};
 use drone_pilot::pilot::{Order, Orders};
 use drone_pilot::rates::Rates;
-use drone_runtime::{Event, EventKind, Phase, Session, Snapshot, Stats};
+use drone_runtime::{Event, EventKind, GameEvent, Phase, Session, Snapshot, Stats};
 use glam::DVec3;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -17,6 +17,8 @@ pub struct Flight {
     pub steady: Hover,
     pub range: Throttle,
     pub rates: Rates,
+    /// Événements du jeu déjà lus, avec leur pas.
+    pub told: Vec<(u64, GameEvent)>,
 }
 
 /// Moyennes au début du plein gaz : moteurs lancés, drone encore lent.
@@ -44,9 +46,13 @@ pub struct Settled {
     pub used_mah: f64,
 }
 
+pub fn verdict(name: &str, ok: bool, detail: &str) {
+    println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
+}
+
 impl Flight {
     pub fn check(&mut self, name: &str, ok: bool, detail: String) {
-        println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
+        verdict(name, ok, &detail);
         self.failures += usize::from(!ok);
     }
 
@@ -56,6 +62,7 @@ impl Flight {
         for e in &all {
             if let EventKind::Game(g) = &e.kind {
                 println!("{}", game::line(e.step, g));
+                self.told.push((e.step, *g));
             }
         }
         all
@@ -94,6 +101,7 @@ impl Flight {
         self.lift(height, Order::Hold)
     }
 
+    /// Attend que Betaflight soit prêt, puis arme.
     pub fn arm(&mut self) -> bool {
         self.orders.set(Order::Disarmed);
         let ready = self.wait(15.0, |s| {

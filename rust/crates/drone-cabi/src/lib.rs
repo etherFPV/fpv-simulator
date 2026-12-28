@@ -10,11 +10,13 @@ mod game;
 mod input;
 mod map;
 mod package;
+mod race;
 mod records;
 mod session;
 mod types;
+mod wind;
 
-pub use catalog::DsCatalog;
+pub use catalog::{DsCatalog, DsOffers};
 pub use package::DsPackage;
 pub use session::DsSession;
 use session::{Failure, attempt};
@@ -30,11 +32,11 @@ const _: () = {
     sent_between_threads::<DsSession>();
 };
 
-/// Table des fonctions. `seat` vaut toujours 0 dans cette version.
+/// Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
 ///
 /// Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
 /// `choose_vehicle` ; seul `destroy` peut venir d'un autre, une fois tous les autres appels finis.
-/// Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
+/// Un `DsCatalog` ouvert ne change plus : `catalog_view`, `catalog_extensions` et `open_map` peuvent
 /// s'appeler depuis un autre thread, même en même temps. L'appelant n'appelle `close_catalog` et
 /// `close_package` qu'une fois finis tous les appels et toutes les lectures de l'objet.
 #[repr(C)]
@@ -167,8 +169,10 @@ pub struct DsApi {
         error_len: usize,
     ) -> i32,
     /// Météo du catalogue, avant `start` ou en vol. `seed` NULL : graine de la météo. `shelter` :
-    /// 0 à l'air libre, 1 sans aucun vent. En cas de refus, la météo précédente reste ; refusé si
-    /// l'interrupteur est levé. Attend le disque.
+    /// 0 à l'air libre, 1 sans aucun vent ; compté 0 si les murs de la carte abritent déjà. En cas
+    /// de refus, la météo précédente reste ; refusé si l'interrupteur est levé. Attend le disque.
+    /// Le vent autour des obstacles se calcule à part : `start` l'attend ; en vol, il souffle dès
+    /// qu'il est prêt et le drone désarmé (`DS_EVENT_WEATHER`), si `poll_events` est appelé.
     pub load_weather: unsafe extern "C" fn(
         s: *mut DsSession,
         c: *const DsCatalog,
@@ -230,6 +234,105 @@ pub struct DsApi {
     /// sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
     pub note_view:
         unsafe extern "C" fn(s: *mut DsSession, style: *const c_char, look: *const c_char) -> i32,
+    /// `open_catalog`, plus les extensions du joueur rangées dans `extensions`, qui peut manquer.
+    /// Une extension refusée ne touche qu'elle-même : `catalog_extensions` dit pourquoi, ses
+    /// contenus n'existent pas. NULL : la base seule.
+    pub open_library: unsafe extern "C" fn(
+        base: *const c_char,
+        extensions: *const c_char,
+        out: *mut *mut DsCatalog,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Extensions du joueur, bonnes ou refusées, sans la base.
+    pub catalog_extensions:
+        unsafe extern "C" fn(c: *const DsCatalog, out: *mut DsExtensionsView) -> i32,
+    /// Efface ce qu'une coupure a laissé. Au lancement, avant `open_library`. Avec `DS_OK`,
+    /// `error` reçoit ce qui ne s'efface pas, une ligne chacun : à dire au joueur, puis continuer.
+    pub clean_extensions: unsafe extern "C" fn(
+        extensions: *const c_char,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Lit les archives `.dext` posées dans `folder`, sans rien écrire. Dossier absent : aucune.
+    /// `extensions` dit seulement quelles versions ont déjà été installées.
+    /// Comme les trois suivantes : attend le disque, depuis tout thread, sans session ; ne change
+    /// pas un catalogue ouvert, à fermer puis à rouvrir ensuite.
+    pub list_offers: unsafe extern "C" fn(
+        folder: *const c_char,
+        extensions: *const c_char,
+        out: *mut *mut DsOffers,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    pub offers_view: unsafe extern "C" fn(o: *const DsOffers, out: *mut DsExtensionsView) -> i32,
+    /// NULL accepté.
+    pub close_offers: unsafe extern "C" fn(o: *mut DsOffers) -> i32,
+    /// `shown` : 32 octets, ceux de l'offre montrée au joueur ; une autre archive est refusée.
+    /// `older` : 1 si le joueur a confirmé vouloir une version plus ancienne que `newer`. En
+    /// cas d'échec, l'ancienne version reste. Déjà installée : `DS_OK`.
+    pub install_extension: unsafe extern "C" fn(
+        archive: *const c_char,
+        extensions: *const c_char,
+        shown: *const u8,
+        older: u32,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Efface l'extension et sa version de secours. Les records restent.
+    pub remove_extension: unsafe extern "C" fn(
+        extensions: *const c_char,
+        id: *const c_char,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Revient à la version de secours ; l'autre prend sa place.
+    pub restore_extension: unsafe extern "C" fn(
+        extensions: *const c_char,
+        id: *const c_char,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Mode de jeu, ou leçon (contenu « lesson » du catalogue, choisie aussi par `load_mode`, avec
+    /// sa carte et son drone). Sans session, depuis tout thread. Attend le disque.
+    pub mode_info: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        id: *const c_char,
+        out: *mut DsModeInfo,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Progression d'une leçon avec un `DS_DEVICE_*`, à part des records. Sans session, depuis
+    /// tout thread, même pendant un vol. Ne crée aucun dossier. Attend le disque. Avec `DS_OK`,
+    /// `error` reçoit une note si elle est abîmée ; celles des records viennent de `records_get`.
+    pub progress_get: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        root: *const c_char,
+        id: *const c_char,
+        lesson: *const c_char,
+        device: u32,
+        out: *mut DsProgress,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Texte `DS_TEXT_*` de la leçon en cours. Le conseil change pendant `poll_events`.
+    /// `DS_ERROR_STATE` avant `start`, ou hors d'une leçon.
+    pub get_game_text: unsafe extern "C" fn(s: *mut DsSession, what: u32, out: *mut DsText) -> i32,
+    /// Zone de l'étape en cours, ou de la première avant le décollage. Mêmes erreurs que
+    /// `get_game_text`.
+    pub get_lesson_zone: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsLessonZone) -> i32,
+    /// Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
+    /// avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
+    /// carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
+    /// `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
+    /// arrête. Attend le disque.
+    pub add_opponent: unsafe extern "C" fn(
+        s: *mut DsSession,
+        c: *const DsCatalog,
+        opponent: *const DsOpponent,
+    ) -> i32,
+    /// `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
+    pub get_race: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32,
     /// Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
     /// Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau. Refusé si
     /// la météo ou le mode déjà choisis n'y sont pas possibles ; le monde précédent reste alors.
@@ -287,6 +390,21 @@ static API: DsApi = DsApi {
     open_profile,
     records_get,
     note_view,
+    open_library,
+    catalog_extensions,
+    clean_extensions,
+    list_offers,
+    offers_view,
+    close_offers,
+    install_extension,
+    remove_extension,
+    restore_extension,
+    mode_info,
+    progress_get,
+    get_game_text,
+    get_lesson_zone,
+    add_opponent,
+    get_race,
     load_world,
     get_world,
 };
@@ -533,6 +651,78 @@ unsafe extern "C" fn records_get(
     code
 }
 
+/// Écrit ce que rend `f`, et l'explication ou les notes. En cas d'échec, `out` ne change pas.
+///
+/// # Safety
+/// `out` est nul ou modifiable ; `error` est nul ou désigne `error_len` octets modifiables.
+unsafe fn answer<T>(
+    out: *mut T,
+    error: *mut c_char,
+    error_len: usize,
+    f: impl FnOnce() -> Result<(T, String), Failure>,
+) -> i32 {
+    // SAFETY: contrat de la fonction.
+    let run = || f().and_then(|(value, notes)| unsafe { put(out, value) }.map(|()| notes));
+    let (code, text) = match catch_unwind(AssertUnwindSafe(run)) {
+        Ok(Ok(notes)) => (DS_OK, notes),
+        Ok(Err(f)) => f.explain(),
+        Err(_) => (
+            DS_ERROR_INTERNAL,
+            "Erreur interne pendant la lecture".into(),
+        ),
+    };
+    // SAFETY: contrat de la fonction.
+    unsafe { copy_text(&text, error, error_len) };
+    code
+}
+
+unsafe extern "C" fn mode_info(
+    c: *const DsCatalog,
+    id: *const c_char,
+    out: *mut DsModeInfo,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        answer(out, error, error_len, || {
+            let (c, id) = wanted(c, id)?;
+            Ok((records::info(&c.play(id)?), String::new()))
+        })
+    }
+}
+
+unsafe extern "C" fn progress_get(
+    c: *const DsCatalog,
+    root: *const c_char,
+    id: *const c_char,
+    lesson: *const c_char,
+    device: u32,
+    out: *mut DsProgress,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        answer(out, error, error_len, || {
+            let (c, lesson) = wanted(c, lesson)?;
+            let root = profiles(root)?;
+            let id = String::from_utf8_lossy(word(id, "Profil manquant")?);
+            records::lesson(c, &root, &id, lesson, device)
+        })
+    }
+}
+
+unsafe extern "C" fn get_game_text(s: *mut DsSession, what: u32, out: *mut DsText) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.game_text(what)?)) }
+}
+
+unsafe extern "C" fn get_lesson_zone(s: *mut DsSession, out: *mut DsLessonZone) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.lesson_zone()?)) }
+}
+
 unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe {
@@ -556,9 +746,38 @@ unsafe extern "C" fn load_world(s: *mut DsSession, c: *const DsCatalog, id: *con
     }
 }
 
+unsafe extern "C" fn add_opponent(
+    s: *mut DsSession,
+    c: *const DsCatalog,
+    opponent: *const DsOpponent,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, 0, |s| {
+            let o = opponent.as_ref();
+            let o = o.ok_or(Failure::Argument("Adversaire manquant"))?;
+            let (c, map) = wanted(c, o.map)?;
+            let choice = race::Choice {
+                program: path(o.program)?,
+                extension: path(o.extension)?,
+                map: catalog::resolve(map)?.to_string(),
+                workdir: path(o.workdir)?,
+                seed: o.seed,
+                level: o.level,
+            };
+            s.add_opponent(c, choice)
+        })
+    }
+}
+
 unsafe extern "C" fn get_world(s: *mut DsSession, out: *mut DsWorld) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, 0, |s| put(out, s.world()?)) }
+}
+
+unsafe extern "C" fn get_race(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.race(delay_s)?)) }
 }
 
 unsafe extern "C" fn game_command(s: *mut DsSession, command: u32) -> i32 {
@@ -647,7 +866,172 @@ unsafe extern "C" fn open_catalog(
     error_len: usize,
 ) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { open(out, error, error_len, || DsCatalog::open(&path(dir)?)) }
+    unsafe { open(out, error, error_len, || DsCatalog::open(&path(dir)?, None)) }
+}
+
+unsafe extern "C" fn open_library(
+    base: *const c_char,
+    extensions: *const c_char,
+    out: *mut *mut DsCatalog,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API ; nul accepté pour `extensions`.
+    unsafe {
+        open(out, error, error_len, || {
+            let root = path(extensions).ok();
+            DsCatalog::open(&path(base)?, root.as_deref())
+        })
+    }
+}
+
+unsafe extern "C" fn catalog_extensions(c: *const DsCatalog, out: *mut DsExtensionsView) -> i32 {
+    // SAFETY: `c` est nul ou vient de `open_catalog` ; `out` est nul ou modifiable.
+    match unsafe { c.as_ref() }.map(|c| unsafe { put(out, c.extensions()) }) {
+        Some(Ok(())) => DS_OK,
+        _ => DS_ERROR_ARGUMENT,
+    }
+}
+
+/// Fait `f`, puis copie son message, ou pourquoi elle a échoué.
+///
+/// # Safety
+/// `error` est nul ou désigne `error_len` octets modifiables.
+unsafe fn told(
+    error: *mut c_char,
+    error_len: usize,
+    f: impl FnOnce() -> Result<String, Failure>,
+) -> i32 {
+    let (code, text) = match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(text)) => (DS_OK, text),
+        Ok(Err(f)) => f.explain(),
+        Err(_) => (DS_ERROR_INTERNAL, "Erreur interne".into()),
+    };
+    // SAFETY: contrat de la fonction.
+    unsafe { copy_text(&text, error, error_len) };
+    code
+}
+
+/// Dossier des extensions. Vide, il désignerait le dossier de travail du jeu.
+///
+/// # Safety
+/// `p` est nul ou désigne une chaîne C.
+unsafe fn extensions_root(p: *const c_char) -> Result<PathBuf, Failure> {
+    // SAFETY: contrat de la fonction.
+    let root = unsafe { path(p) }?;
+    if root.as_os_str().is_empty() {
+        return Err(Failure::Argument("Dossier des extensions vide"));
+    }
+    Ok(root)
+}
+
+/// # Safety
+/// `id` est nul ou désigne une chaîne C.
+unsafe fn extension_id(id: *const c_char) -> Result<String, Failure> {
+    // SAFETY: contrat de la fonction.
+    let id = unsafe { word(id, "Extension manquante") }?;
+    Ok(String::from_utf8_lossy(id).into_owned())
+}
+
+unsafe extern "C" fn clean_extensions(
+    extensions: *const c_char,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        told(error, error_len, || {
+            let stuck = drone_install::clean(&extensions_root(extensions)?);
+            let stuck = stuck.map_err(catalog::failed)?;
+            let lines: Vec<_> = stuck.iter().map(ToString::to_string).collect();
+            Ok(lines.join("\n"))
+        })
+    }
+}
+
+unsafe extern "C" fn list_offers(
+    folder: *const c_char,
+    extensions: *const c_char,
+    out: *mut *mut DsOffers,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        open(out, error, error_len, || {
+            DsOffers::open(&path(folder)?, &extensions_root(extensions)?)
+        })
+    }
+}
+
+unsafe extern "C" fn offers_view(o: *const DsOffers, out: *mut DsExtensionsView) -> i32 {
+    // SAFETY: `o` est nul ou vient de `list_offers` ; `out` est nul ou modifiable.
+    match unsafe { o.as_ref() }.map(|o| unsafe { put(out, o.view()) }) {
+        Some(Ok(())) => DS_OK,
+        _ => DS_ERROR_ARGUMENT,
+    }
+}
+
+unsafe extern "C" fn close_offers(o: *mut DsOffers) -> i32 {
+    if !o.is_null() {
+        // SAFETY: vient de `list_offers`, et l'appelant ne s'en sert plus.
+        drop(unsafe { Box::from_raw(o) });
+    }
+    DS_OK
+}
+
+unsafe extern "C" fn install_extension(
+    archive: *const c_char,
+    extensions: *const c_char,
+    shown: *const u8,
+    older: u32,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API ; `shown` est nul ou désigne 32 octets.
+    unsafe {
+        told(error, error_len, || {
+            let (archive, root) = (path(archive)?, extensions_root(extensions)?);
+            let shown = shown.cast::<[u8; 32]>().as_ref();
+            let shown = shown.ok_or(Failure::Argument("Empreinte manquante"))?;
+            let shown = blake3::Hash::from_bytes(*shown);
+            let done =
+                drone_install::install(&archive, &root, &catalog::keys()?, shown, older != 0);
+            done.map_err(catalog::failed).map(|_| String::new())
+        })
+    }
+}
+
+unsafe extern "C" fn remove_extension(
+    extensions: *const c_char,
+    id: *const c_char,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        told(error, error_len, || {
+            let (root, id) = (extensions_root(extensions)?, extension_id(id)?);
+            let done = drone_install::remove(&root, &id);
+            done.map_err(catalog::failed).map(|()| String::new())
+        })
+    }
+}
+
+unsafe extern "C" fn restore_extension(
+    extensions: *const c_char,
+    id: *const c_char,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        told(error, error_len, || {
+            let (root, id) = (extensions_root(extensions)?, extension_id(id)?);
+            let done = drone_install::restore(&root, &id, &catalog::keys()?);
+            done.map_err(catalog::failed).map(|_| String::new())
+        })
+    }
 }
 
 unsafe extern "C" fn catalog_view(c: *const DsCatalog, out: *mut DsCatalogView) -> i32 {
@@ -775,7 +1159,7 @@ unsafe extern "C" fn start(
 
 unsafe extern "C" fn set_paused(s: *mut DsSession, paused: u32) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { with(s, 0, |s| s.order(|f| f.set_paused(paused != 0))) }
+    unsafe { with(s, 0, |s| s.set_paused(paused != 0)) }
 }
 
 unsafe extern "C" fn reset(s: *mut DsSession, seat: u32) -> i32 {
@@ -891,7 +1275,9 @@ unsafe extern "C" fn load_weather(
     unsafe {
         with(s, 0, |s| {
             let (c, id) = wanted(c, id)?;
-            s.set_weather(Some(c.weather(id)?), seed.as_ref().copied(), shelter)
+            s.set_weather(Some(c.weather(id)?), seed.as_ref().copied(), shelter)?;
+            s.weather_id = Some(catalog::resolve(id)?.to_string());
+            Ok(())
         })
     }
 }

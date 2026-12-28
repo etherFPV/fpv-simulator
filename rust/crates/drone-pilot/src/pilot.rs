@@ -36,6 +36,9 @@ pub enum Order {
     Follow,
     /// Comme `Follow`, à côté du tracé.
     FollowAside(DVec3),
+    /// Suivre le tracé à cette allure, depuis ce point quand la poursuite commence : distance
+    /// depuis le début du tracé.
+    Pursue { pace: f64, from_m: f64 },
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
     Acro { sticks: [f64; 3], throttle: f64 },
     /// Radio débranchée.
@@ -107,6 +110,7 @@ fn channel(x: f64) -> u16 {
 impl RcSource for Pilot {
     fn channels(&mut self, view: &RcView) -> Option<[u16; 16]> {
         // La boucle n'attend jamais : consigne occupée, on garde la précédente.
+        let before = self.current;
         if let Ok(order) = self.orders.0.try_lock() {
             self.current = *order;
         }
@@ -152,6 +156,13 @@ impl RcSource for Pilot {
                 let mut state = *view.state;
                 state.position -= shift;
                 self.track.steer(&state)
+            }
+            Order::Pursue { pace, from_m } => {
+                if !matches!(before, Order::Pursue { .. }) {
+                    self.track.seek(from_m);
+                }
+                self.track.set_pace(pace);
+                self.track.steer(view.state)
             }
         };
         c[ARM_CHANNEL] = 2000;

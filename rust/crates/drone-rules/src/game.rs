@@ -1,7 +1,10 @@
-use crate::attempt::{Class, Facts};
+use crate::attempt::{Class, Facts, Return};
+use crate::chase::{Chase, ChaseFacts};
 use crate::measure::Sight;
 use crate::race::Race;
-use crate::{Kind, Lesson, LessonEvent, LessonView, Mode, Place, Zone};
+use crate::{
+    ChaseSetup, ChaseView, Kind, Lesson, LessonEvent, LessonView, Mode, Place, Spot, Zone,
+};
 use arrayvec::ArrayVec;
 use drone_course::Course;
 use glam::{DQuat, DVec3};
@@ -16,6 +19,8 @@ const CRASH_MPS: f64 = 2.0;
 const CRASH_PAUSE_STEPS: u32 = 100;
 /// Décollage : tant de pas sans contact.
 const AIRBORNE_STEPS: u32 = 100;
+/// [`GameEvent::Takeoff`] arrive ce temps après avoir quitté le sol.
+pub const TAKEOFF_NS: u64 = AIRBORNE_STEPS as u64 * STEP_NS;
 const STILL_MPS: f64 = 0.1;
 const STILL_STEPS: u32 = 500;
 
@@ -165,14 +170,18 @@ pub enum GameEvent {
     },
     /// Sorti de la carte : tour et série annulés.
     LeftMap,
+    /// Étape ou fin d'essai d'une leçon.
+    Lesson(LessonEvent),
 }
 
 pub type Events = ArrayVec<GameEvent, 16>;
 
 /// Ce que les règles demandent à la simulation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Request {
     Respawn,
+    /// Reprendre une poursuite à cette place, puis [`Game::resumed`].
+    Again(Spot),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,6 +190,8 @@ pub enum GameError {
     NoCourse,
     /// Un seul passage : osciller dans son plan donnerait des tours de 2 ms.
     OnePass,
+    /// Le tracé d'une poursuite n'a pas les passages du parcours.
+    OtherLine,
 }
 
 impl fmt::Display for GameError {
@@ -191,6 +202,9 @@ impl fmt::Display for GameError {
             }
             Self::OnePass => {
                 "Cette carte a un seul passage, trop peu pour un tour : choisir une autre carte ou le vol libre"
+            }
+            Self::OtherLine => {
+                "Le tracé ne correspond pas au parcours de cette carte : choisir une autre carte ou le vol libre"
             }
         })
     }
@@ -222,6 +236,8 @@ pub struct GameView {
     pub max_speed_mps: f64,
     /// `None` hors d'une leçon.
     pub lesson: Option<LessonView>,
+    /// `None` hors d'une poursuite.
+    pub chase: Option<ChaseView>,
 }
 
 /// Tout ce qu'une réapparition efface.
@@ -251,6 +267,7 @@ pub struct Game {
     ranked: bool,
     race: Option<Race>,
     class: Option<Class>,
+    chase: Option<Chase>,
     /// Départ du parcours : les leçons mesurent depuis là.
     start: DVec3,
     zone: Option<Zone>,
@@ -275,14 +292,15 @@ impl Game {
         mode.accepts(course.passes.len())?;
         let start = DVec3::from_array(course.start.position_m);
         let race = match mode.kind {
-            Kind::Race => Some(Race::new(course, body.radius_m, true)),
-            Kind::Free => None,
+            Kind::Race | Kind::Versus => Some(Race::new(course, body.radius_m, true)),
+            Kind::Free | Kind::Lesson => None,
         };
         Ok(Self {
             kind: mode.kind,
             ranked: mode.ranked,
             race,
             class: None,
+            chase: None,
             start,
             zone,
             mass_kg: body.mass_kg,
@@ -308,12 +326,43 @@ impl Game {
             (false, _) => None,
         };
         Ok(Self {
-            // L'API C ne connaît pas encore les leçons : `GameView::lesson` les distingue.
-            kind: Kind::Free,
+            kind: Kind::Lesson,
             ranked: false,
             race,
             class: Some(Class::new(lesson)),
+            chase: None,
             start,
+            zone,
+            mass_kg: body.mass_kg,
+            conditions: Reasons::default(),
+            ns,
+            flying: false,
+            run: Run::default(),
+        })
+    }
+
+    /// Une poursuite sur ce parcours, dont les portiques se passent depuis le premier. Non classée.
+    pub fn chase(
+        setup: Arc<ChaseSetup>,
+        course: Arc<Course>,
+        zone: Option<Zone>,
+        body: Body,
+        ns: u64,
+    ) -> Result<Self, GameError> {
+        if course.passes.is_empty() {
+            return Err(GameError::NoCourse);
+        }
+        if setup.passes() != course.passes.len() {
+            return Err(GameError::OtherLine);
+        }
+        Ok(Self {
+            // Comme une leçon : l'API C ne la connaît pas encore, `GameView::chase` la distingue.
+            kind: Kind::Free,
+            ranked: false,
+            start: DVec3::from_array(course.start.position_m),
+            race: Some(Race::new(course, body.radius_m, false)),
+            class: None,
+            chase: Some(Chase::new(setup)),
             zone,
             mass_kg: body.mass_kg,
             conditions: Reasons::default(),
@@ -333,9 +382,13 @@ impl Game {
         self.ns
     }
 
-    /// Aucun pas en vol depuis la dernière réapparition.
+    /// Un rejeu parti d'ici dira tout comme ce vol : aucun pas en vol depuis la dernière
+    /// réapparition, ou depuis le début d'une poursuite ; en leçon, aucun essai dont un conseil
+    /// se souvienne.
     pub fn is_fresh(&self) -> bool {
         self.run.last.is_none()
+            && self.chase.as_ref().is_none_or(Chase::is_fresh)
+            && self.class.as_ref().is_none_or(Class::is_new)
     }
 
     /// Après chaque pas. Les événements s'ajoutent à `out`, à vider entre deux pas.
@@ -374,6 +427,7 @@ impl Game {
             }
         }
         self.teach_step(tick, left, out);
+        self.chase_step(tick, left, out);
         self.request(tick)
     }
 
@@ -395,6 +449,22 @@ impl Game {
         };
         let gates = self.race.as_ref().map_or(&[][..], |r| &r.crossed);
         class.step(&facts, gates);
+    }
+
+    fn chase_step(&mut self, tick: &Tick, left_map: bool, out: &Events) {
+        let Some(chase) = &mut self.chase else { return };
+        let gates = self.race.as_ref().map_or(&[][..], |r| &r.crossed);
+        chase.step(&ChaseFacts {
+            ns: self.ns,
+            position: tick.position,
+            speed_mps: tick.velocity.length(),
+            armed: tick.pilot.armed,
+            takeoff: out.contains(&GameEvent::Takeoff),
+            crashed: out.iter().any(|e| matches!(e, GameEvent::Crash { .. })),
+            left_map,
+            free_steps: self.run.free_steps,
+            passed: gates.iter().filter(|g| g.inside).count(),
+        });
     }
 
     fn pilot(&mut self, pilot: &Pilot, out: &mut Events) {
@@ -451,6 +521,9 @@ impl Game {
 
     /// Interrupteur baissé et drone arrêté, ou tombé hors de la carte, où il ne s'arrête jamais.
     fn request(&mut self, tick: &Tick) -> Option<Request> {
+        if let Some(chase) = self.chase.as_mut().filter(|c| !c.is_over()) {
+            return chase.request().map(Request::Again);
+        }
         let run = &mut self.run;
         let outside = run.place == Place::Outside;
         let low = !tick.pilot.armed && !tick.pilot.switch_up;
@@ -468,14 +541,32 @@ impl Game {
     }
 
     /// Le drone est revenu au départ : oublie sa position, annule le tour et la série.
-    pub fn respawned(&mut self, out: &mut Events) {
+    pub fn respawned(&mut self, why: Return, out: &mut Events) {
         self.run = Run::default();
         self.flying = false;
         if let Some(race) = &mut self.race {
             race.restart();
         }
         if let Some(class) = &mut self.class {
-            class.respawned();
+            class.respawned(why);
+        }
+        if let Some(chase) = &mut self.chase {
+            chase.restart();
+        }
+        out.push(GameEvent::Respawn);
+    }
+
+    /// Où reprendre une poursuite si le joueur le demande maintenant.
+    pub fn again(&self) -> Option<Spot> {
+        self.chase.as_ref()?.again()
+    }
+
+    /// Le drone est posé à la place de reprise : la poursuite continue, une reprise en moins.
+    pub fn resumed(&mut self, out: &mut Events) {
+        self.run = Run::default();
+        self.flying = false;
+        if let (Some(race), Some(chase)) = (&mut self.race, &mut self.chase) {
+            race.resume(chase.resumed());
         }
         out.push(GameEvent::Respawn);
     }
@@ -489,7 +580,10 @@ impl Game {
             unranked |= Reasons::MODE;
         }
         self.conditions = unranked;
-        if let Some(race) = &mut self.race {
+        // Une poursuite n'a pas de tour à annuler, et sa reprise attend un autre passage.
+        if self.chase.is_none()
+            && let Some(race) = &mut self.race
+        {
             race.cancel();
         }
     }
@@ -533,6 +627,7 @@ impl Game {
             flight_ns: run.flight_ns,
             max_speed_mps: run.max_speed,
             lesson: self.class.as_ref().map(Class::view),
+            chase: self.chase.as_ref().map(Chase::view),
         }
     }
 }

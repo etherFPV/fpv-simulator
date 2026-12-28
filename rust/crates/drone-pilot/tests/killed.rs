@@ -270,7 +270,7 @@ fn only_the_last_failed_flights_keep_their_folder() {
 #[ignore = "Betaflight"]
 fn the_game_follows_a_race_and_drops_a_frozen_opponent() {
     let [whole_in, frozen_in] = ["entier", "fige-en-vol"].map(folder);
-    let launch = |dir| Opponent::launch(flight(Command::new(PILOT), dir)).unwrap();
+    let launch = |dir| Opponent::launch(&mut flight(Command::new(PILOT), dir)).unwrap();
     let (mut whole, mut frozen) = (launch(&whole_in), launch(&frozen_in));
     let mut news = vec![];
     let (mut poses, mut last, mut widest_ns) = (0, None, 0);

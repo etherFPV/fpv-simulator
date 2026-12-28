@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Niveaux des adversaires : chaque niveau vole 20 fois un tour, avec 20 graines. Il faut au moins 18
 # arrivées par niveau et des temps médians dans l'ordre. Environ 2 min par carte ; hors du contrôle complet.
-# Usage : scripts/niveaux.sh [carte...]   (anneau-10 et bando)
+# Usage : [METEO=rafales] [TOURS=3] scripts/niveaux.sh [carte...]   (sans vent, un tour, anneau-10 et bando)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 [ $# -gt 0 ] || set -- anneau-10 bando
@@ -18,7 +18,7 @@ for carte in "$@"; do
       # Vingt à la fois : environ trois cœurs.
       while [ "$(jobs -rp | wc -l)" -ge 20 ]; do wait -n || true; done
       nom="$carte-$niveau-$graine"
-      rust/target/release/drone-pilot "$carte" --niveau "$niveau" --graine "$graine" --tours 1 \
+      rust/target/release/drone-pilot "$carte" --niveau "$niveau" --graine "$graine" --tours "${TOURS:-1}" ${METEO:+--meteo "$METEO" "$graine" 0} \
         --dossier "$D/$nom" <&7 2>&1 | grep -v ^POSE >"$D/$nom.txt" &
     done
   done
