@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PROGRAMME="${1:-rust/target/release/drone-headless}"
+# Lancé seul : compiler d'abord, sinon il ferait voler un ancien programme.
+[ -n "${1:-}" ] || (cd rust && env -u CARGO_TARGET_DIR cargo build -q --release -p drone-headless)
 DOSSIER="$PWD/travail/vols"
 DRONES=extensions/etherfpv.base/data/drones
 rm -rf "$DOSSIER"
