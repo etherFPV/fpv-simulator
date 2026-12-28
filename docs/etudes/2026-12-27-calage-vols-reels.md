@@ -162,6 +162,32 @@ Seuls des rapports sans dimension pourraient se transposer, entre hélices de fo
 - **Effet en vol [Mesuré]** : pilote automatique, `anneau-10`, météo `venteux`, une seule graine, même endroit, neuf vols par valeur. Gaz au minimum vers 11 m/s, Betaflight ajoute de la poussée pour tenir l'attitude et le pilote retourne le drone : 5 vols sur 9 avec 7,0·10⁻⁶, aucun avec 5,05·10⁻⁶ (kM/kf 3,3), aucun avec 0. Cela montre que la valeur compte, pas laquelle est vraie.
 - Changer cette valeur est une décision à part, avec une source.
 
+### Essai de kM/kf = 2,8 sur le 5 pouces du jeu (28/12/2026)
+Proposition **non adoptée** : la fiche du drone n'est pas modifiée. Valeur essayée : 4,3·10⁻⁶, « supposé, repris du drone de référence ».
+
+**D'où vient 4,6** : 7,0·10⁻⁶ est là depuis le premier commit (81b0d58). Il vient de l'audit de quatre vols publiés d'un autre drone (870 g, 2020 KV), celui qui sert de référence. Les 24 vols de ce même drone ont ensuite donné 2,8. Le 27/12, 4,3·10⁻⁶ avait déjà été mis (815fb1e), avec d'autres λ et kh, puis retiré (28a41db) : la règle fixée d'avance n'était pas respectée.
+
+**Mesuré**, 4,6 puis 2,8 ; « ancien » et « nouveau » : pilote automatique avant et après la règle `WEAK_TURN`.
+
+| Essai | 4,6 | 2,8 |
+|---|---|---|
+| Vol de contrôle (3 vols) : stationnaire, rotations à 258 °/s | 1060 rad/s ; 258 à 260 °/s | Pareil |
+| Dérive manches lâchés, inclinaison dans le vent | 8,2 et 16,8 m ; 9,1 à 19,0° | Pareil |
+| Stationnaire 30 s, météo `venteux` : rotation médiane, plus forte | 2,3 et 7,7 °/s | 2,0 et 6,9 °/s |
+| Lacet à fond (3 vols), incliné de 20° : axe dévié | 39 à 44° | 25 à 27° |
+| Lacet à fond, incliné de 40° | 71 à 72° | 41 à 42° |
+| Virage serré dans le vent, une seule graine : vols retournés, ancien | 6 sur 9 | 0 sur 9 |
+| Même virage, nouveau | 0 sur 9 | 0 sur 9 |
+| Courses de 3 tours, 32 par cas : vols retournés, ancien | 4 (tous sur `bando` venteux) | 0 |
+| Mêmes courses, nouveau | 0 | 0 |
+| `bando-freestyle-course` jusqu'à `p04`, 3 vols par pilote | Réussi | Réussi |
+
+Les 164 courses et virages arrivent tous. À graine égale, 2,8 change le temps de course de +0,01 % en médiane (de −0,48 à +0,28 %). L'axe dévié est l'angle entre l'axe du drone avant et après le lacet.
+
+**Ce que cela ne montre pas** : quelle valeur est vraie. Voler plus facilement n'est pas une preuve de réalisme. Sur les vols réels du drone de référence, l'erreur va de 130 à 100 % en tangage, mais de 65 à 84 % en roulis. Le nouveau pilote évite déjà les retournements avec 4,6.
+
+**Recommandation** : prendre 2,8, valeur moins mal appuyée (24 vols au lieu de 4, même drone), en gardant l'étiquette « supposé » et le drone « non calé ». C'est un choix à écrire comme une exception à la règle du 27/12, pas comme un calage. Coût : tracés d'`anneau-10` et `bando` et validations de cartes à refaire, références d'essai, liste des drones classés, et records passés qui ne se comparent plus. À faire avec le changement de version de la physique déjà prévu, pas seul.
+
 **λ seul, face à la règle du plan.** Vols de calage, drone mesuré avec les anciens kh et kM, ancien λ → nouveau λ :
 
 | Grandeur | Erreur | Vols en progrès | Régimes | Règle |
