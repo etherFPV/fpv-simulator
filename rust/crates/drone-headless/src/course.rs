@@ -21,7 +21,7 @@ use std::time::Duration;
 
 const BASE: &str = "extensions/etherfpv.base";
 
-fn open(map: &str) -> Result<(Document, Build), String> {
+pub fn open(map: &str) -> Result<(Document, Build), String> {
     let text = std::fs::read_to_string(map).map_err(|e| format!("{map} : {e}"))?;
     let document = Document::from_json(&text).map_err(|e| e.to_string())?;
     let built = build(&document, Quality::Final).map_err(|e| e.to_string())?;
@@ -63,6 +63,21 @@ fn game(name: &str, built: &Build) -> Result<GameSetup, String> {
     ))
 }
 
+/// Départ d'une carte, avec ce mode de jeu.
+pub fn place(built: &Build, mode: Option<&str>) -> Result<Place, String> {
+    let course = &built.course;
+    Ok(Place {
+        world: World::from_scene(&built.scene).map_err(|e| e.to_string())?,
+        id: identity(built)?,
+        start: Pose {
+            ground: DVec3::from_array(course.start.position_m),
+            yaw: course.start.azimuth_deg.to_radians(),
+        },
+        gates: course.gates.clone(),
+        game: mode.map(|m| game(m, built)).transpose()?,
+    })
+}
+
 /// Plus grand écart entre le fantôme et les poses du tour d'où il vient, au même temps depuis la
 /// ligne. `None` : pas encore de fantôme.
 fn widest_gap(session: &mut Session, flown: &[PoseSample], from: u64, now: u64) -> Option<f64> {
@@ -99,16 +114,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let line = checked.line;
     let course = &built.course;
     let ground = DVec3::from_array(course.start.position_m);
-    let place = Place {
-        world: World::from_scene(&built.scene).map_err(|e| e.to_string())?,
-        id: identity(&built)?,
-        start: Pose {
-            ground,
-            yaw: course.start.azimuth_deg.to_radians(),
-        },
-        gates: course.gates.clone(),
-        game: o.mode.as_ref().map(|m| game(m, &built)).transpose()?,
-    };
+    let place = place(&built, o.mode.as_deref())?;
     // Tous les passages de chaque tour, puis l'arrivée : le premier passage, encore.
     let lap = document.course.passes.iter().filter_map(|p| {
         let index = course.gates.iter().position(|g| g.id == p.element)?;

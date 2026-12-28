@@ -131,8 +131,10 @@ fn the_try_starts_at_takeoff() {
 /// Le dernier pas du temps permis compte encore pour réussir, pas pour changer d'étape.
 #[test]
 fn the_last_moment_still_counts() {
-    for (steps, expected) in [(1, Outcome::Success), (2, Outcome::TimeUp)] {
-        let mut f = lesson(&step_text(IN, "").repeat(steps));
+    // Vraie au même instant que la première étape.
+    let next = step_text("{ measure = \"height_m\", min = 1.5 }", "");
+    for (next, expected) in [("", Outcome::Success), (&*next, Outcome::TimeUp)] {
+        let mut f = lesson(&(step_text(IN, "") + next));
         f.take_off();
         f.stay(59_999, HOME);
         assert_eq!(f.ends(), []);
