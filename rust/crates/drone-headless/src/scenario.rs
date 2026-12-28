@@ -1,8 +1,8 @@
 //! Premier vol scripté : critères de la section 12 du document, avec le vrai Betaflight.
 use crate::game;
-use crate::hover::Hover;
-use crate::pilot::{Order, Orders};
-use crate::rates::Rates;
+use drone_pilot::hover::Hover;
+use drone_pilot::pilot::{Order, Orders};
+use drone_pilot::rates::Rates;
 use drone_runtime::{Event, EventKind, Phase, Session, Snapshot, Stats};
 use glam::DVec3;
 use std::thread::sleep;

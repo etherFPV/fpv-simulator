@@ -25,6 +25,8 @@ Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'es
 
 `scripts/essai-empaqueter.sh`, avec un faux moteur et son propre verrou, vérifie `scripts/empaqueter.sh` : échec toujours expliqué, arrêt qui n'oublie aucun descendant, verrou tenu tant qu'Unreal vit, jeu lancé par un lien. À lancer quand ces scripts changent.
 
+`scripts/niveaux.sh` (environ 4 min) fait voler 20 fois chaque niveau d'adversaire sur `anneau-10` et `bando` : au moins 18 arrivées, temps médians dans l'ordre. À lancer quand le pilote, les niveaux ou un tracé changent.
+
 ## Mesures de temps
 
 Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`), celui de la météo, le contrôle des plus grandes cartes (`cout-cartes`) et la cadence avec Betaflight (60 s). Le temps processeur dépend lui aussi de la charge : cœurs et mémoire sont partagés. Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.

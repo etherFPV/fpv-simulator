@@ -61,6 +61,14 @@ pub fn push(p: &DroneParams, wanted: f64) -> Option<Hover> {
     })
 }
 
+/// Poussée par kilo et manche des gaz, croissants, jusqu'au plus fort que ce drone sait donner.
+pub fn table(p: &DroneParams) -> Vec<[f64; 2]> {
+    let pushes = (1..40).map(|k| 2.0 * f64::from(k));
+    pushes
+        .map_while(|wanted| Some([wanted, push(p, wanted)?.throttle]))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

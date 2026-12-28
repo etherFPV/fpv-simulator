@@ -3,7 +3,7 @@
 use crate::rates::Rates;
 use drone_core::State;
 use glam::DVec3;
-use map_check::Line;
+use map_format::TracePoint;
 
 /// Rappel vers le tracé, en 1/s², et vers la vitesse prévue, en 1/s ; rotation demandée par radian
 /// d'écart, en 1/s. Réglés en vol sur `bando-freestyle-course`, `bando` et `anneau-10`.
@@ -45,29 +45,32 @@ pub struct Track {
     trim: f64,
 }
 
+/// Arrivée depuis le départ, puis `laps` tours et un de plus pour finir lancé.
+pub fn path(approach: &[TracePoint], lap: &[TracePoint], laps: usize) -> Vec<TracePoint> {
+    // Le dernier point d'un tour est le premier du suivant.
+    let turns = (0..=laps).flat_map(|_| lap.iter().skip(1));
+    approach.iter().chain(turns).copied().collect()
+}
+
 impl Track {
-    /// Arrivée depuis le départ, puis `laps` tours et un de plus pour finir lancé.
-    pub fn new(line: &Line, laps: usize, pace: f64, throttle: Vec<[f64; 2]>, rates: Rates) -> Self {
-        let lap = || line.points.iter().skip(1);
-        let points = line
-            .approach
-            .iter()
-            .chain((0..=laps).flat_map(|_| lap()))
-            .collect::<Vec<_>>();
+    /// `points` : voir [`path`]. `throttle` : voir [`crate::hover::table`].
+    pub fn new(points: &[TracePoint], pace: f64, throttle: Vec<[f64; 2]>, rates: Rates) -> Self {
         let mut time = 0.0;
         let mut steps: Vec<Step> = Vec::with_capacity(points.len());
         for (i, p) in points.iter().enumerate() {
             let after = points.get(i + 1).unwrap_or(p);
-            let gap = after.position_m.distance(p.position_m);
+            let at = DVec3::from(p.position_m);
+            let direction = DVec3::from(p.direction);
+            let gap = at.distance(after.position_m.into());
             let speed = pace * p.speed_mps;
             let gain = pace * pace * (after.speed_mps.powi(2) - p.speed_mps.powi(2));
             let along = if gap > 0.0 { gain / (2.0 * gap) } else { 0.0 };
             steps.push(Step {
-                at: p.position_m,
+                at,
                 // Jamais nulle : sinon, le drone ne partirait pas.
-                velocity: p.direction * speed.max(0.5),
-                curvature: p.curvature,
-                along: p.direction * along,
+                velocity: direction * speed.max(0.5),
+                curvature: p.curvature.into(),
+                along: direction * along,
                 time,
             });
             time += gap / (0.5 * pace * (p.speed_mps + after.speed_mps)).max(0.5);

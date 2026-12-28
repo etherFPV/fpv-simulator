@@ -1,7 +1,7 @@
 //! Effet d'un vent régulier, calculé par le noyau seul : ni turbulence, ni Betaflight.
-use crate::hover::hover;
 use drone_core::{Environment, Inputs, SUBSTEP_S, State, World, step};
 use drone_params::DroneParams;
+use drone_pilot::hover::hover;
 use glam::{DQuat, DVec3};
 
 /// Vents de la comparaison, en m/s.

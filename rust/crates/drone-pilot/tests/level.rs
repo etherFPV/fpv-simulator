@@ -1,0 +1,106 @@
+//! Défauts des adversaires, sans Betaflight.
+use content_id::ContentId;
+use drone_core::State;
+use drone_params::DroneParams;
+use drone_pilot::hover;
+use drone_pilot::level::Level;
+use drone_pilot::rates::Rates;
+use drone_pilot::track::{Track, path};
+use drone_runtime::catalog::ContentCatalog;
+use glam::{DQuat, DVec3};
+use map_format::{Trace, TracePoint};
+use std::path::Path;
+
+const LEVELS: [&str; 3] = ["debutant", "moyen", "bon"];
+/// Place au portique donnée aux essais, en mètres.
+const ROOM_M: f64 = 0.45;
+
+fn id(name: &str) -> ContentId {
+    ContentId::resolve(name, "etherfpv.base").unwrap()
+}
+
+fn open() -> (ContentCatalog, DroneParams, String) {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+    let catalog = ContentCatalog::open(&base).unwrap();
+    let drone = catalog.drone(&id("5inch-6s")).unwrap();
+    (catalog, drone.params, drone.settings)
+}
+
+fn spoiled(trace: &Trace, name: &str, seed: u64) -> (Vec<TracePoint>, f64) {
+    let mut points = path(&trace.approach, &trace.points, 3);
+    let lap_m = trace.points[trace.points.len() - 1].along_m;
+    let level = Level::named(name).unwrap();
+    let delay_s = level.spoil(&mut points, lap_m, ROOM_M, seed);
+    (points, delay_s)
+}
+
+/// Mêmes mesures : le drone est posé sur le tracé sans défaut, à la vitesse prévue.
+fn sticks(trace: &Trace, params: &DroneParams, settings: &str, seed: u64) -> Vec<([f64; 3], f64)> {
+    let (points, _) = spoiled(trace, "moyen", seed);
+    let rates = Rates::read(settings).unwrap();
+    let mut track = Track::new(&points, 0.65, hover::table(params), rates);
+    let steps = path(&trace.approach, &trace.points, 3);
+    let steps = steps.iter().map(|p| {
+        let mut s = State::new(params, p.position_m.into(), DQuat::IDENTITY);
+        s.velocity = 0.65 * p.speed_mps * DVec3::from(p.direction);
+        track.steer(&s)
+    });
+    steps.collect()
+}
+
+#[test]
+fn same_seed_same_sticks() {
+    let (catalog, params, settings) = open();
+    let trace = catalog.trace(&id("anneau-10"), &params).unwrap();
+    let fly = |seed| sticks(&trace, &params, &settings, seed);
+    let first = fly(7);
+    assert!(first == fly(7), "une autre source de hasard que la graine");
+    assert!(first != fly(8), "la graine ne sert pas");
+}
+
+#[test]
+fn faults_leave_room_and_never_stop_the_drone() {
+    let (catalog, params, _) = open();
+    let trace = catalog.trace(&id("bando"), &params).unwrap();
+    let clean = path(&trace.approach, &trace.points, 3);
+    let mut slowed = [0; 3];
+    for (k, name) in LEVELS.iter().enumerate() {
+        for seed in 0..50 {
+            let (points, delay_s) = spoiled(&trace, name, seed);
+            assert!((0.1..=0.7).contains(&delay_s));
+            for (a, b) in clean.iter().zip(&points) {
+                let shift = DVec3::from(a.position_m).distance(b.position_m.into());
+                assert!(shift <= ROOM_M / 3.0 + 1e-9, "{name} : {shift} m");
+                assert!((0.59 * a.speed_mps..=a.speed_mps).contains(&b.speed_mps));
+            }
+            slowed[k] += usize::from(
+                clean
+                    .iter()
+                    .zip(&points)
+                    .any(|(a, b)| a.speed_mps != b.speed_mps),
+            );
+        }
+    }
+    let [beginner, medium, good] = slowed;
+    assert!(
+        beginner == 50 && beginner > medium && medium > good,
+        "{slowed:?}"
+    );
+}
+
+#[test]
+fn a_trace_is_for_one_drone_and_one_map() {
+    let (catalog, params, _) = open();
+    let other = catalog.drone(&id("whoop-65-1s")).unwrap().params;
+    let changed = DroneParams {
+        body: drone_params::Body {
+            mass_kg: 1.1 * params.body.mass_kg,
+            ..params.body.clone()
+        },
+        ..params.clone()
+    };
+    let refused = |map: &str, p: &DroneParams| catalog.trace(&id(map), p).unwrap_err().to_string();
+    assert!(refused("bando", &other).contains("aucun tracé"));
+    assert!(refused("piece", &params).contains("aucun tracé"));
+    assert!(refused("bando", &changed).contains("autre drone"));
+}

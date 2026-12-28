@@ -3,31 +3,28 @@ mod complete;
 mod contents;
 mod course;
 mod game;
-mod hover;
-mod pilot;
 mod radio;
-mod rates;
 mod scenario;
-mod track;
 mod wind;
 
 use drone_bf_link::{Priority, SitlPaths};
 use drone_core::{Environment, World};
 use drone_course::Gate;
 use drone_params::DroneParams;
+use drone_pilot::pilot::Orders;
+use drone_pilot::track::Track;
+use drone_pilot::{hover, rates};
 use drone_runtime::{
     Device, GameSetup, Labels, Level, Pose, ProfileSetup, Replay, Session, SessionConfig,
     SimConfig, Start,
 };
 use glam::DVec3;
-use pilot::Orders;
 use scenario::Flight;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use track::Track;
 use weather::{Scenario, Setup, Weather};
 
 const HELP: &str = "\
@@ -193,7 +190,7 @@ fn start_at(
         None => None,
     };
     let rates = rates::Rates::read(&settings)?;
-    let orders = Orders::new();
+    let orders = Orders::default();
     let config = SessionConfig {
         sim: SimConfig {
             params,
