@@ -24,6 +24,12 @@ fn main() {
             "{:.0} × {:.0} m : {map:?}, {spent:.0} ms",
             sides[0], sides[1]
         );
+        let start = Instant::now();
+        let needed = WindMap::is_needed(&scene, &scenario, 0.0, CELL_M);
+        println!(
+            "  obstacles : {needed}, trouvé en {:.0} ms",
+            1e3 * start.elapsed().as_secs_f64()
+        );
         let Ok(Some(map)) = map else { continue };
         if let Ok(folder) = std::env::var("TEMOIN") {
             witness(

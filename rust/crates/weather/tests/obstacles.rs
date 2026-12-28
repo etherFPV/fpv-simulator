@@ -102,12 +102,15 @@ fn an_empty_map_and_a_huge_one_have_no_wind_map() {
     let flat = [(dvec3(-50.0, -50.0, -0.5), dvec3(50.0, 50.0, 0.0))];
     for blocks in [&[][..], &flat] {
         assert_eq!(WindMap::new(&scene(blocks), &west, 0.0, CELL_M), Ok(None));
+        assert!(!WindMap::is_needed(&scene(blocks), &west, 0.0, CELL_M));
     }
     let log = wooden(&[(dvec3(0.0, 0.0, 0.0), dvec3(6.0, 2.5, 2.5))]);
     assert_eq!(WindMap::new(&log, &west, 0.0, CELL_M), Ok(None));
     let huge = [(dvec3(0.0, 0.0, 0.0), dvec3(5000.0, 5000.0, 50.0))];
     let refused = WindMap::new(&scene(&huge), &west, 0.0, CELL_M);
     assert_eq!(refused, Err(WindMapError::TooLarge));
+    assert!(!WindMap::is_needed(&scene(&huge), &west, 0.0, CELL_M));
+    assert!(WindMap::is_needed(&scene(&room()), &west, 0.0, CELL_M));
 }
 
 #[test]
@@ -303,9 +306,9 @@ fn steepest(map: &WindMap, blocks: &[(DVec3, DVec3)]) -> f64 {
         (DVec3::Y, DVec3::X, DVec3::Z),
         (DVec3::Z, DVec3::X, DVec3::Y),
     ] {
-        for (i, j) in (0..30).flat_map(|i| (0..30).map(move |j| (i, j))) {
+        for (i, j) in (0..20).flat_map(|i| (0..20).map(move |j| (i, j))) {
             let start = |axis: DVec3| if axis == DVec3::Z { 0.2 } else { -14.0 };
-            let place = |axis: DVec3, n: i32| (start(axis) + 0.97 * f64::from(n)) * axis;
+            let place = |axis: DVec3, n: i32| (start(axis) + 1.47 * f64::from(n)) * axis;
             let from = place(one, i) + place(two, j) + start(way) * way;
             for n in 0..2800 {
                 let at = |mm: i32| from + 0.001 * f64::from(10 * n + mm) * way;

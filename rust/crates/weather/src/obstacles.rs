@@ -9,8 +9,8 @@
 //! case, donc jet trop faible ; près d'une arête, vent étalé sur une case, plus que le réel.
 //! Le feuillage est ignoré : seuls les troncs freinent.
 use crate::field::spread;
-use crate::forest::Forest;
-use crate::grid::{Grid, Wall, bounds, triangles};
+use crate::forest::{Forest, Trunk};
+use crate::grid::{Building, Grid, Triangle, Wall, bounds, triangles};
 use crate::mean::{friction, profile};
 use crate::scenario::{Scenario, wind_vector};
 use crate::solve::conserve;
@@ -40,17 +40,8 @@ struct Cell {
     wind: [f32; 3],
     swirl: [f32; 3],
     walls: [Wall; 3],
-    air: Air,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Air {
-    /// Il bouge.
-    Open,
-    /// Enfermé dans une pièce sans ouverture.
-    Shut,
-    /// Pas d'air : dans un mur, un bloc ou le sol.
-    Solid,
+    /// Pièce sans ouverture : aucun vent, exactement. Ni mur, ni sol.
+    room: bool,
 }
 
 /// Vent pour 1 m/s à 10 m : il se multiplie par celui du scénario.
@@ -84,17 +75,23 @@ impl fmt::Debug for WindMap {
     }
 }
 
-impl WindMap {
-    /// `scene` doit être valide. Rien si aucun bâtiment ni aucun arbre ne gêne le vent.
-    /// `cell_m` : [`CELL_M`], sauf pour une étude.
-    pub fn new(
+/// Ce qui gêne le vent, et la grille qui l'entoure avec ses sillages.
+struct Site {
+    all: Vec<Triangle>,
+    trunks: Vec<Trunk>,
+    buildings: Vec<Building>,
+    low: DVec3,
+    size: [usize; 3],
+}
+
+impl Site {
+    fn new(
         scene: &Scene,
         scenario: &Scenario,
         ground_z_m: f64,
         cell_m: f64,
     ) -> Result<Option<Self>, WindMapError> {
         let wind = wind_vector(1.0, scenario.wind_from_deg).truncate();
-        let roughness = scenario.roughness_m;
         let (all, trunks) = triangles(scene, wind);
         let cells = |from: DVec3, to: DVec3| {
             let count = ((to - from) / cell_m).ceil();
@@ -127,7 +124,45 @@ impl WindMap {
         let Some((low, high)) = zones.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
             return Ok(None);
         };
-        let grid = Grid::new(&all, low, cell_m, cells(low, high)?, ground_z_m);
+        let size = cells(low, high)?;
+        Ok(Some(Self {
+            all,
+            trunks,
+            buildings,
+            low,
+            size,
+        }))
+    }
+}
+
+impl WindMap {
+    /// [`WindMap::new`] donnera un vent, sans le calculer.
+    pub fn is_needed(scene: &Scene, scenario: &Scenario, ground_z_m: f64, cell_m: f64) -> bool {
+        matches!(Site::new(scene, scenario, ground_z_m, cell_m), Ok(Some(_)))
+    }
+
+    /// `scene` doit être valide. Rien si aucun bâtiment ni aucun arbre ne gêne le vent.
+    /// `cell_m` : [`CELL_M`], sauf pour une étude.
+    pub fn new(
+        scene: &Scene,
+        scenario: &Scenario,
+        ground_z_m: f64,
+        cell_m: f64,
+    ) -> Result<Option<Self>, WindMapError> {
+        let site = Site::new(scene, scenario, ground_z_m, cell_m)?;
+        let Some(Site {
+            all,
+            trunks,
+            buildings,
+            low,
+            size,
+        }) = site
+        else {
+            return Ok(None);
+        };
+        let wind = wind_vector(1.0, scenario.wind_from_deg).truncate();
+        let roughness = scenario.roughness_m;
+        let grid = Grid::new(&all, low, cell_m, size, ground_z_m);
         let forest = Forest::new(&trunks, wind, low, cell_m, grid.size);
         let rubbing = friction(1.0, roughness);
         // Vent et écarts types sans bâtiment, mais sous les arbres.
@@ -162,11 +197,7 @@ impl WindMap {
                 wind: winds[n].as_vec3().to_array(),
                 swirl: swirl.as_vec3().to_array(),
                 walls: grid.walls[n],
-                air: match (grid.still[n], grid.solid[n]) {
-                    (false, _) => Air::Open,
-                    (true, false) => Air::Shut,
-                    (true, true) => Air::Solid,
-                },
+                room: grid.still[n] && !grid.solid[n],
             }
         });
         let cells = cells.collect();
@@ -218,7 +249,7 @@ impl WindMap {
                 usize::from(between[axis] >= place) << axis
             })
             .sum();
-        if self.cells[rank(own)].air == Air::Shut {
+        if self.cells[rank(own)].room {
             return Some((DVec3::ZERO, DVec3::ZERO));
         }
         // Part de la case suivante selon chaque axe. Un mur mince et plein entre deux airs la fait
@@ -227,10 +258,6 @@ impl WindMap {
         // entre deux vents a donc au moins l'épaisseur d'une case.
         let next: [f64; 3] = std::array::from_fn(|axis| {
             let [one, two] = others(axis);
-            let steps = |c: usize| {
-                let ends = [c, c | 1 << axis].map(|c| self.cells[rank(c)].air);
-                wall(axis, c).full && !ends.contains(&Air::Solid)
-            };
             // Loin du coin `c` selon cet axe : 1 au coin d'en face, 0 dès le dernier rayon qui a vu le
             // mur, à un tiers de case de ce coin.
             let away = |a: usize, c: usize| {
@@ -239,7 +266,7 @@ impl WindMap {
             };
             let mut step = 1.0f64;
             for c in [0, 1 << one, 1 << two, 1 << one | 1 << two] {
-                if !steps(c) {
+                if !wall(axis, c).full {
                     step = step.min(away(one, c).max(away(two, c)));
                     continue;
                 }
