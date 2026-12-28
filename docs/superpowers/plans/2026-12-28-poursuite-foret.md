@@ -1,0 +1,147 @@
+# Poursuite en forêt, plan
+
+**But** : le joueur suit un drone de tête entre les arbres, contre l'ordinateur, sans réseau. Étape F3 de `2026-12-27-carte-poursuite-foret-design.md`, règles et seuils de `2026-12-27-complement-poursuite-foret-design.md`, décision 22.
+
+**À faire avant le duel laser** : pas de second Betaflight, tracé et forêt déjà là ; deux de ses pièces (lot C) servent au duel.
+
+Lu dans `groupe-2` 273bc4e. Rien n'a été compilé ni mesuré pour ce plan.
+
+## Règles communes
+- Rust décide, Unreal affiche. `drone-rules` : ni horloge, ni fichier, ni allocation dans un pas.
+- Sans ce mode, rien ne change : mêmes états au bit près, mêmes journaux.
+- Partie non classée. Aucune accélération cachée du drone de tête.
+- Drone, feux, sons et textes du projet. Aucun nom, son, musique ni véhicule de film ; mots refusés : section 6 du complément.
+- Chaque essai est vu échouer une fois, en cassant la règle citée. Avec Betaflight : `#[ignore]`.
+
+## Ce qui sert tel quel
+- `map_format::Trace` : approche, points, courbure, distance, vitesse ; `ContentCatalog::trace` contrôle carte et drone.
+- `Track` (pilote Acro), `drone-headless parcours`, la carte `boucle-du-club` (196 m, déjà volée 4 fois sur 4).
+- `Game` : temps de jeu, chocs, événements, rejeu ; `Session::ghost` : pose calculée au même instant que l'image.
+- Dégâts réalistes.
+
+## Écarts entre conception et code
+| Conception | Code | Correction la plus petite |
+|---|---|---|
+| Limites standard et expert dans le tracé | Une seule vitesse, celle du profil de la carte | Les calculer depuis la courbure ; format inchangé |
+| Places de reprise écrites à la publication | Absentes du tracé | Les calculer **au chargement**, depuis le tracé et le décor |
+| Réapparition ailleurs qu'au départ | `Sim::reset` ne connaît que `config.start` | Commande `ResetTo(Pose)`, écrite au journal |
+| Rayon dans le décor | Dans `map-check` seulement | `World::ray` dans `drone-core` |
+| Chute : contact et moins de 0,1 m/s pendant 1 s | `Game` ne réagit qu'interrupteur baissé | Compteur propre à la poursuite |
+| Pilote qui poursuit | `Track` : allure fixée au départ | `Track::set_pace` |
+| Carte de forêt dans le jeu | Hors de `etherfpv.base`, sans tracé livré | Essais depuis le document ; livraison au lot J |
+
+## Lots
+| Lot | Contenu | `drone-cabi` ou `Plugins/` | Attend |
+|---|---|---|---|
+| **T** | Drone de tête | non | **rien** |
+| **C** | Rayon, réapparition ailleurs | non | **rien** |
+| **R** | Règles de la partie | non | T |
+| **V** | Pilote qui poursuit, vols | non | C, R |
+| **J** | Partie jouable | **oui** | V ; branche libre |
+| **F** | Réglage en forêt | oui | J ; étape F2 pour le feuillage |
+
+T et C en parallèle, une branche chacun.
+
+## Lot T : drone de tête (`drone-rules/src/lead.rs`)
+Une pose, sans physique : fonction pure du temps de jeu écoulé depuis son départ. Le nombre d'images ne peut donc rien y changer.
+
+- [ ] **Limite en virage** : la force ressentie reste sous `f` (2 g en standard, 5 g en expert). Avec `κ` la courbure, `κz` sa part verticale : `v² = (−g·κz + √(g²·κz² + |κ|²·(f²−1)·g²)) / |κ|²`. Contrôle : 11,5 m de rayon donnent 14 m/s en standard, 4,1 m en expert.
+- [ ] **Vitesse** : la plus petite entre celle du niveau et 70 % de cette limite ; puis 4 m/s² au plus, freinage anticipé.
+- [ ] **Place** : distance le long de l'approche puis de la boucle, calculée d'avance dans une table.
+- [ ] **Attitude** : le haut suit accélération plus gravité, le nez suit le tracé, moyenne sur 0,1 s.
+- [ ] **Départ** : immobile 10 m devant ; il part au décollage du joueur, ou à celui d'une reprise.
+
+Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standard, 1 ; expert 14 m/s, expert, 0.
+
+| Essai | Seuil | Échoue si |
+|---|---|---|
+| 3 tours, chaque niveau, `boucle-du-club` et `bando` | à 1 cm du tracé au plus ; vitesse et 4 m/s² jamais dépassées | le freinage n'est pas anticipé |
+| Virages de 11,5 et 4,1 m de rayon | 14 m/s à 1 % près | le profil est ignoré |
+| Poses lues à 30, 60 et 144 images/s | égales au bit près aux mêmes instants | la pose dépend de l'appel précédent |
+| Vue depuis 10 m derrière, sur `boucle-du-club` (après C) | visible 60 % du temps au moins, jamais caché plus de 1,5 s | — ; manqué : l'écrire et revoir la carte, pas le seuil |
+
+## Lot C : pièces communes avec le duel
+- [ ] `World::ray(depuis, vers) -> Option<distance>` : premier obstacle, câbles et sol plan compris, sans allocation.
+- [ ] `SimCommand::ResetTo(Pose)` : même suite que `Reset`, autre place. État devenu impossible : toujours le départ de la carte.
+- [ ] Journal : nouvel enregistrement ; un ancien journal se rejoue sans changement.
+
+| Essai | Seuil |
+|---|---|
+| Même rayon dans `World` et dans `map-check`, 10 000 tirages sur `bando` | même distance à 1 mm près |
+| Deux rayons par pas, plus grande carte | p99 sous 10 µs, dans `scripts/mesurer.sh` |
+| `ResetTo`, vol, rejeu et reprise au milieu | mêmes états au bit près ; échoue si la place n'est pas au journal |
+| Réapparition ailleurs avec le vrai Betaflight, `#[ignore]` | arme et décolle ensuite |
+
+## Lot R : règles (`drone-rules/src/chase.rs`)
+`Chase` vit dans `Game`, comme une leçon : `GameView::chase` le montre, le genre reste « vol libre » pour l'API C actuelle.
+
+- [ ] **Place du joueur** : cherchée de proche en proche sur les segments du tracé ; elle bouge au plus de 3 fois son déplacement. À plus de 5 m, elle se fige jusqu'au retour près de ce point.
+- [ ] **Écart** : distance le long du tracé, tours additionnés ; négatif devant le drone de tête.
+- [ ] **Victoire** : 20 s entre 0 et 15 m. Au-delà, retour à zéro ; devant ou hors du tracé, simple arrêt. Rien ne compte avant que le drone de tête atteigne sa première vitesse prévue.
+- [ ] **Défaite** : plus de 40 m pendant 5 s, 90 s de vol, ou chute sans reprise. Victoire et choc au même pas : victoire.
+- [ ] **Portiques** : dans l'ordre, comme en course. Un portique manqué arrête le compteur de victoire jusqu'à son passage [supposé].
+- [ ] **Chute** : après un choc, désarmé, ou en contact sous 0,1 m/s pendant 1 s ; ou demande du joueur.
+- [ ] **Reprise** : `Request::RespawnAt`, dernière place franchie, drone de tête 10 m devant, compteur à zéro. Les 90 s s'arrêtent de la chute au décollage.
+- [ ] **Places de reprise** (`drone-runtime`, au chargement) : une tous les 30 m environ, sol plat et libre sur 1 m, à 5 m du tracé au plus. Sol non convenable : omise. Le départ en est toujours une.
+- [ ] **Mode** : fichier de genre `chase`, valeurs de la partie dedans. Carte sans tracé : mode refusé, raison donnée.
+
+| Essai | Seuil |
+|---|---|
+| Joueur immobile au centre de la boucle | jamais de victoire ; défaite |
+| Il quitte le tracé de plus de 5 m et coupe 30 m | aucun gain ; échoue si l'on prend le point le plus proche de tout le tracé |
+| Il suit la boucle 1 m à l'intérieur, 3 tours | place à moins de 1,5 m de lui |
+| Boucle en huit ; joueur à l'envers | aucun saut au croisement ; l'écart grandit |
+| 14,9 m pendant 20 s ; 15,1 m ; 19,9 s seulement | victoire ; non ; non |
+| 40,1 m pendant 4,9 s, puis 5 s | rien ; défaite |
+| Pause de 10 s et silence de Betaflight | ni compteur, ni drone de tête n'avancent |
+| Rejeu d'une partie avec une reprise | mêmes événements, mêmes dates |
+
+## Lot V : pilote qui poursuit
+- [ ] `Track::set_pace` : multiplie vitesse prévue et accélération le long du tracé (au carré), sans refaire le chemin. Allure constante : manches identiques au bit près à aujourd'hui.
+- [ ] Poursuivant : vise 8 m d'écart, corrige l'allure entre 0,3 et 1 ; il voit l'écart avec 0,35 s de retard. Ce retard ne touche jamais la stabilisation [supposé].
+- [ ] `drone-headless poursuite CARTE.json --niveau N --graine N` : partie entière, vrai Betaflight, drone `5inch-6s` non calé. Reprises et résultat affichés.
+- [ ] `scripts/poursuites.sh`, commande à part, 6 vols au plus ensemble.
+
+| Essai, bando puis `boucle-du-club` | Seuil |
+|---|---|
+| 20 parties par niveau | facile : 18 victoires au moins ; expert : moins qu'en facile |
+| Frôlement, puis hélice perdue | le vol continue ; chute reconnue, reprise |
+| Chaque place de reprise | décollage sans contact, en vol moins de 5 s après la demande |
+
+Seuil manqué : corriger le pilote, ou écrire la limite. Le seuil et le drone de tête ne bougent pas.
+
+## Lot J : partie jouable (`drone-cabi`, `Plugins/`)
+- [ ] API, prochain numéro libre : lancer le mode, état (`écart`, zone, temps tenu, temps restant, reprises, résultat), pose du drone de tête avec le même retard que l'image, demande de reprise.
+- [ ] Drone de tête : quadrimoteur du projet, deux feux arrière, transparent à moins de 3 m, sans collision.
+- [ ] Écran : jauge à trois zones, couleur **et** signe ; repère si le drone est caché plus de 0,5 s, sauf en expert (`World::ray`). Reprises et résultat en clair.
+- [ ] Menu : carte avec tracé seulement, niveau, « Encore ». Avertir si le drone est trop lent pour le niveau.
+- [ ] Livrer carte de forêt et tracés dans `etherfpv.base`, une fois le tracé du lot T de la course scellé.
+- [ ] Acceptation : partie automatique entière dans Unreal, images relues ; textes, noms de fichiers et sons sans aucun mot refusé ; origine de chaque son écrite.
+
+**Première version jouable : fin de J, sur le bando.**
+
+## Lot F : réglage
+- [ ] Dix parties de l'utilisateur en normal : accepté s'il en gagne 3 à 7. Sinon, changer la vitesse avant les distances, et l'écrire.
+- [ ] Avec le feuillage de F2 : refaire l'essai de vue.
+
+## « Un adversaire planté ne touche pas le joueur »
+Le drone de tête n'est pas un programme et n'a pas de Betaflight : il ne peut ni planter, ni s'écraser. Un tracé abîmé est refusé **avant** le départ. Essai : tracé tronqué ou d'une autre carte, le mode est refusé et le vol libre reste possible.
+
+La limite de trois adversaires n'est donc pas entamée ; des concurrents dans la même poursuite ne sont pas prévus.
+
+## Relectures
+Une après T, C et R ; une après V ; une après J.
+
+## Risques
+| Risque | Réponse |
+|---|---|
+| Drone de tête trop facile à tenir en ligne | Essai jouable ; vitesse d'abord |
+| Trop souvent caché entre les troncs | Essai de vue dès C, avant toute image |
+| Le tracé n'a de vitesses que pour un drone | La limite de virage ne dépend pas du drone ; avertissement s'il est trop lent |
+
+## Choix à valider
+1. Poursuite avant duel.
+2. Places de reprise calculées au chargement, et non à la publication : ni format, ni `map-cli` modifiés. Contre : une carte ne les montre pas à son auteur.
+3. Limites de virage calculées depuis la courbure, au lieu d'être écrites dans le tracé.
+4. Un seul drone de tête, aucun concurrent.
+5. Portique manqué : le compteur de victoire attend.
