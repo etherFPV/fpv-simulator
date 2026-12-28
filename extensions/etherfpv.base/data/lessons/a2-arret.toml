@@ -3,6 +3,9 @@
 # Brouillon non relu par un télépilote formé. Ce vol ne remplace ni l'examen, ni l'autoformation
 # pratique avec un vrai drone. La distance mesurée ici n'est celle d'aucun vrai drone.
 # Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
+# 25 m : supposé, d'après le calcul de la fiche à 10 m/s (10 m pendant 1 s de réaction, puis
+# 12,5 m de freinage à 4 m/s², soit 22,5 m). L'élan est borné à 12 m/s : plus vite, 25 m ne
+# suffiraient plus au même pilote.
 # Aucun seuil n'a été essayé avec des débutants : tous sont supposés.
 schema = 1
 id = "a2-arret"
@@ -34,15 +37,15 @@ text = { fr = "Monte à 3 m.", en = "Climb to 3 m." }
 success = [{ measure = "height_m", min = 2.5 }]   # supposé
 
 [[step]]
-text = { fr = "Avance et passe la borne 40 à 8 m/s ou plus, sous 6 m de haut.", en = "Fly ahead and pass the 40 marker at 8 m/s or more, below 6 m high." }
-success = [{ measure = "inside", target = "elan" }, { measure = "speed_mps", min = 8.0 }]   # supposé
+text = { fr = "Avance et passe la borne 40 entre 8 et 12 m/s, sous 6 m de haut.", en = "Fly ahead and pass the 40 marker at 8 to 12 m/s, below 6 m high." }
+success = [{ measure = "inside", target = "elan" }, { measure = "speed_mps", min = 8.0, max = 12.0 }]   # supposé
 
 [[step]]
 text = { fr = "Arrête-toi maintenant, le plus court possible.", en = "Stop now, in as short a distance as you can." }
 success = [{ measure = "speed_mps", max = 0.5, for_s = 1.0 }]   # supposé
-fail = [{ measure = "path_m", min = 40.0 }]   # supposé
+fail = [{ measure = "path_m", min = 25.0 }]   # supposé
 
 [[advice]]
 step = 3
-when = { measure = "path_m", min = 40.0 }   # supposé
-text = { fr = "Plus de 40 m pour t'arrêter : ralentis plus tôt. Sur un C2, lis la notice.", en = "Over 40 m to stop: slow down sooner. On a C2 drone, read the manual." }
+when = { measure = "path_m", min = 25.0 }   # supposé
+text = { fr = "Plus de 25 m pour t'arrêter : ralentis plus tôt. Sur un C2, lis la notice.", en = "Over 25 m to stop: slow down sooner. On a C2 drone, read the manual." }

@@ -126,15 +126,12 @@ fn dash(f: &mut Flight, north: f64, height: f64) {
     });
 }
 
-/// « Un pour un » : monte à 20 m, s'éloigne jusqu'à `north` m devant, puis monte à 60 m.
+/// « Un pour un » : monte à 20 m, avance jusqu'à `north` m devant, puis monte à 60 m.
 fn away_then_up(f: &mut Flight, north: f64) {
     glide(f, DVec3::Z * A2_LEVEL_M, DVec3::Z * 20.0, 2.5);
     wait(2.0);
-    dash(f, north.min(40.0), 20.0);
-    wait(3.5);
-    if north > 40.0 {
-        dash(f, north, 20.0);
-    }
+    dash(f, north, 20.0);
+    wait(3.0);
     glide(f, dvec3(0.0, north, 20.0), dvec3(0.0, north, 60.0), 2.5);
     wait(8.0);
 }
@@ -147,19 +144,20 @@ fn lean(f: &Flight, forward_deg: f64) {
     });
 }
 
-/// « S'arrêter à temps » : passe la borne 40 à 10 m/s environ, puis penche de tant de degrés,
-/// vers l'arrière si le nombre est négatif.
-fn run_then_lean(f: &mut Flight, then_deg: f64) {
+/// « S'arrêter à temps » : passe la borne 40 à 10 m/s environ, ne change rien pendant une seconde,
+/// le temps de réagir, puis se cabre de tant de degrés.
+fn run_then_brake(f: &mut Flight, back_deg: f64) {
     // Penché de 20°, il passe la borne sous 5 m de haut.
     lean(f, 20.0);
-    let line = f.start.y + 41.0;
+    let line = f.start.y + 40.0;
     f.wait(10.0, |s| s.poses[7].position.y > line);
     let from = f.last().poses[7];
-    lean(f, then_deg);
-    f.wait(8.0, |s| s.poses[7].velocity.y < 0.3);
+    wait(1.0);
+    lean(f, -back_deg);
+    f.wait(12.0, |s| s.poses[7].velocity.y < 0.3);
     let here = f.last().poses[7].position;
     println!(
-        "  {:.1} m/s à la borne, puis {:.1} m",
+        "  {:.1} m/s à la borne, 1 s de réaction, cabré de {back_deg}° : arrêt en {:.1} m",
         from.velocity.y,
         here.y - from.position.y
     );
@@ -248,19 +246,19 @@ fn tries(lesson: &str) -> Option<Vec<Try>> {
                 end: good,
             },
             Try {
-                // Monte à 60 m à 50 m de la personne : plus haut que loin.
+                // Monte au-dessus de 30 m avant la borne 60.
                 fly: |f| away_then_up(f, 40.0),
-                end: (Outcome::Failed, Some(3)),
+                end: (Outcome::Failed, Some(4)),
             },
         ],
         "a2-arret" => vec![
             Try {
-                fly: |f| run_then_lean(f, -30.0),
+                fly: |f| run_then_brake(f, 30.0),
                 end: good,
             },
             Try {
-                // Ne freine pas : reste penché en avant.
-                fly: |f| run_then_lean(f, 10.0),
+                // Freinage mou.
+                fly: |f| run_then_brake(f, 5.0),
                 end: bad,
             },
         ],

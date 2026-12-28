@@ -260,8 +260,8 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/lessons/a2-arret.toml"
-bytes = 2127
-blake3 = "b3:ec05e7eb46c409089a7dfcbb157183d4a276821877de1506c439570b9774796f"
+bytes = 2368
+blake3 = "b3:379169df333b9757c4459a36437c6c17cf25ddc4fbcdde55585d71a4e0aef8fe"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
@@ -274,8 +274,8 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/lessons/a2-un-pour-un.toml"
-bytes = 4571
-blake3 = "b3:5b8c02a6b3c992631d706eb65a6781f31709913914b4da7dd4f0ac3aff5d3410"
+bytes = 7918
+blake3 = "b3:bfbc86e2c7bad2c31a381ae0b92eda9b0816dec0f261d369992909d4429cc977"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 

@@ -19,14 +19,25 @@ Aucun code du jeu. Sur le terrain d'école, par temps calme, avec le drone des l
 
 | Livré | Contenu |
 |---|---|
-| `extensions/etherfpv.base/data/lessons/a2-un-pour-un.toml` | une personne fictive arrive 10 m derrière le départ : s'éloigner à 30 m au moins, puis jusqu'à la borne 60 avant de monter à 60 m. Tout se vole vers l'avant. Aucune borne haute de distance |
-| `…/a2-arret.toml` | passer la borne 40 à 8 m/s, s'arrêter en moins de 40 m |
+| `extensions/etherfpv.base/data/lessons/a2-un-pour-un.toml` | une personne fictive est sous le préau, seul bâtiment de la carte, à 38 m à gauche du départ : avancer jusqu'à la borne 60 sans dépasser 30 m de haut, puis monter à 60 m dans le cadre. Tout se vole vers l'avant. Aucune borne haute de distance |
+| `…/a2-arret.toml` | passer la borne 40 entre 8 et 12 m/s, s'arrêter en moins de 25 m [supposé : l'exemple de la fiche à 10 m/s donne 22,5 m] |
 | `…/a2-basse-vitesse.toml` | 40 m sans dépasser 3 m/s ; la consigne dit que la lenteur ne donne jamais droit aux 5 m |
-| `docs/formation-a2/fiches/*.toml` | trois fiches : l'idée, l'exemple, le piège, la limite, la source, le texte équivalent ; « brouillon non relu » |
+| `docs/formation-a2/fiches/*.toml` | trois fiches : l'idée, l'exemple, le piège, la limite, la règle française de l'agglomération, la source, le texte équivalent ; « brouillon non relu » |
 | `docs/formation-a2/*.svg` | trois croquis originaux ; la fiche se lit hors du jeu jusqu'à l'étape 2 |
 | `etherfpv.base` 1.11.0 | les trois leçons déclarées, empreintes refaites |
 
 Emplacement : `etherfpv.base`. Une extension séparée passerait par l'installation signée, et le pilote d'essai ne lit que `etherfpv.base` ; à déplacer quand `etherfpv.telepilote-fr` existera.
+
+### La règle 1 pour 1 dit vrai partout (corrigé après relecture de 8848bd3)
+La première version jugeait avec des boîtes alignées sur le couloir : hors de l'axe, elle punissait « trop près » à 44 m de la personne, et rien n'arrêtait une montée au-dessus de 70 m à la borne 60. Les deux défauts ont été vus échouer par un essai, puis corrigés.
+
+- **Fautes « règle »** (« Trop près ») : quatre boules de 30 m autour de la personne, tous les 10 m de haut. Une boule ne déborde jamais des 30 m : la faute ne punit jamais une position permise. Entre deux boules, il manque au plus 0,5 m.
+- **Fautes « consigne »** : au-dessus de 30 m hors du cadre (avant la borne 60, à l'ouest du couloir, ou au-dessus de 70 m). Leur conseil dit ce que l'élève a fait (« Tu es monté au-dessus de 30 m avant la borne 60 »), pas que la règle est enfreinte : à 31 m de haut et 55 m de la personne, elle ne l'est pas.
+- Un essai parcourt toute la carte, tous les 2 m et à chaque mètre de haut : aucune faute « règle » sur une position permise, aucune position acceptée en infraction, aucune infraction de plus de 0,5 m sans faute.
+- Reculer de 5 m au départ n'est plus une faute : on reste à plus de 30 m. Le conseil « au-dessus de la personne » est retiré.
+- La place de la personne est marquée par le préau, que le jeu affiche déjà [lu dans le fichier de la carte ; non regardé dans Unreal]. Une silhouette et le dessin de la zone interdite restent pour l'étape 6.
+
+**Ce que le moteur ne sait pas exprimer** : une distance mesurée au sol. Ses zones sont des boules et des boîtes ; la vraie règle est un cylindre de 30 m et un cône à 45°. Les boules approchent le cylindre ; le cône n'est tenu que par la consigne du cadre, plus sévère que la règle. **Plus petit ajout proposé, non codé** : une mesure `person_margin_m` vers une zone, égale à la distance au sol jusqu'à son centre moins la plus grande de 30 m et de la hauteur — déjà prévue pour P4 par la conception pratique. Une seule condition `person_margin_m < 0` remplacerait les quatre boules et les trois boîtes, sans forme de zone nouvelle.
 
 Essais : `rust/crates/drone-rules/tests/a2.rs`. Chaque règle est cassée dans l'essai même, sur une copie du fichier : la faute doit alors passer.
 
@@ -34,20 +45,21 @@ Essais : `rust/crates/drone-rules/tests/a2.rs`. Chaque règle est cassée dans l
 |---|---|---|
 | Lecture des trois fichiers | acceptés, réécrits à l'identique | `weather = "rafales"` : refusé |
 | 1 pour 1, bon vol ; aussi bien plus loin (125 m devant) | réussite | — |
-| 1 pour 1, retour à 25 m de la personne | échec, « Trop près » | boîte réduite à 20 m : plus d'échec |
-| 1 pour 1, montée à 60 m avant la borne 60 | échec, « Éloigne-toi avant de monter » | hauteur non regardée : plus d'échec |
-| 1 pour 1, recul au-dessus de la personne | échec, conseil du survol | — |
-| 1 pour 1, toutes les positions, mètre par mètre | aucune position acceptée à moins de 30 m, ni plus haute que loin | cadre du haut porté à 120 m de haut : rouge |
-| Arrêt, freinage de 4 m/s² ; de 0,5 m/s² | réussite ; échec et conseil | limite à 400 m : réussite |
-| Arrêt, borne passée à 6 m/s | l'étape ne s'ouvre pas | seuil à 5 m/s : elle s'ouvre |
+| 1 pour 1, à 29 m de la personne dans six directions, à 2 et 20 m de haut ; à 31 et 44 m | échec « Trop près » ; aucune faute | ancienne leçon : punie à 44 m hors axe ; boules de 20 m : plus d'échec |
+| 1 pour 1, montée avant la borne 60 | échec, « Tu es monté au-dessus de 30 m avant la borne 60 » | hauteur non regardée : plus d'échec |
+| 1 pour 1, sortie du cadre par le haut, l'arrière ou l'ouest ; par l'est ou plus loin | échec avec son conseil ; aucune faute | ancienne leçon : 80 m de haut à la borne 60 sans faute ; plafond retiré : plus d'échec |
+| 1 pour 1, toute la carte | la règle dit vrai partout (ci-dessus) | cadre trop haut ou trop à l'ouest : rouge |
+| La personne est sous le préau | sa place se recalcule depuis le fichier de la carte | — |
+| Arrêt : 10 m/s, 1 s de réaction, 4 m/s² ; freinage de 2 m/s² ; réaction de 2 s | réussite (22,5 m) ; échec ; échec | limite à 400 m : réussite |
+| Arrêt, borne passée à 6 ou à 14 m/s | l'étape ne s'ouvre pas | seuil à 5 m/s, plafond à 20 m/s : elle s'ouvre |
 | 3 m/s : 2,5 m/s ; pointe à 4 m/s de 0,2 s ; de 0,5 s | réussite ; réussite ; échec et conseil | tolérance d'une seconde : réussite |
-| Fiches | champs, source, date à six mois, croquis avec son texte équivalent | texte équivalent vidé : rouge |
+| Fiches | champs, règle française, source, date à six mois, croquis avec son texte équivalent | texte équivalent vidé : rouge |
 | Chiffres des fiches | recalculés et comparés aux leçons | 48 changé en 50 : rouge |
 | Vols avec le vrai Betaflight, `scripts/vols.sh` | par leçon, un bon vol réussit, un vol fautif échoue avec le conseil attendu, le rejeu redit la même fin | voir ci-dessous |
 
 Vols automatiques du 28/12/2026, sans Unreal [Mesuré, un vol chacun] :
-- 1 pour 1 : réussite, puis échec avec le bon conseil en montant à 50 m de la personne.
-- Arrêt : borne passée à 10,5 m/s, arrêt en 9,1 m cabré de 30° ; sans freiner, 51,5 m et échec. Cabré de 2° seulement, le drone s'arrête encore en moins de 40 m : **le seuil de 40 m est large pour ce drone**. Il n'a pas été changé ; à revoir avec des débutants.
+- 1 pour 1 : réussite ; montée au-dessus de 30 m à 40 m devant : échec avec le bon conseil.
+- Arrêt : borne passée à 10,5 m/s, une seconde sans rien changer, puis cabré de 30° : arrêt en 19,6 m, réussite. Cabré de 5° seulement : 29,8 m, échec. Sans la seconde de réaction, l'arrêt prenait 9,1 m.
 - 3 m/s : réussite à 2,3 m/s, échec à 5 m/s.
 - Deux vols d'essai ont dû être corrigés, pas les leçons : le pilote ralentissait avant la borne, et tenir un point lointain n'avance qu'à 1,4 m/s.
 

@@ -27,8 +27,8 @@ const SHEETS: [(&str, &str); 3] = [
     ),
 ];
 const FIGURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/formation-a2");
-/// La personne fictive de la leçon « un pour un » : 10 m derrière le départ.
-const PERSON_Y: f64 = -10.0;
+/// La personne fictive de la leçon « un pour un » : sous le préau, depuis le départ.
+const PERSON: DVec3 = DVec3::new(-37.5, -4.5, 0.0);
 
 fn lesson(text: &str) -> Lesson {
     Lesson::from_toml(text, "etherfpv.base").unwrap()
@@ -104,153 +104,236 @@ fn the_files_agree() {
     }
 }
 
-/// Monte à 20 m, puis s'éloigne jusqu'à `first` m devant le départ.
-fn away(text: &str, first: f64) -> Flying {
+/// Monte à 20 m, puis s'arrête deux secondes à `north` m devant le départ, 20 m de haut.
+fn away(text: &str, north: f64) -> Flying {
     let mut f = begin(text);
     go(&mut f, at(0.0, 0.0), at(0.0, 20.0), 3.0, 3.0);
     hold(&mut f, 1.1, at(0.0, 20.0));
-    go(&mut f, at(0.0, 20.0), at(first, 20.0), 5.0, 5.0);
-    hold(&mut f, 3.1, at(first, 20.0));
+    go(&mut f, at(0.0, 20.0), at(north, 20.0), 5.0, 5.0);
+    hold(&mut f, 2.1, at(north, 20.0));
     f
 }
 
-const CLIMB_LATER: &str = "Éloigne-toi avant de monter : à 60 m de haut, il faut 60 m de distance.";
+/// Depuis la personne : à `far` m d'elle au sol, dans cette direction, à cette hauteur.
+fn from_person(far: f64, turn_deg: f64, z: f64) -> DVec3 {
+    let (sin, cos) = turn_deg.to_radians().sin_cos();
+    HOME + PERSON + dvec3(far * cos, far * sin, z)
+}
+
+const NEAR: &str = "Trop près : 30 m est le minimum, même près du sol.";
+const TOO_SOON: &str = "Tu es monté au-dessus de 30 m avant la borne 60. Éloigne-toi d'abord : jamais plus haut que loin.";
 
 #[test]
 fn one_to_one_away_then_up() {
-    // 70 m de la personne, ou bien plus loin : plus loin est toujours juste.
-    for (first, far) in [(40.0, 60.5), (25.0, 60.5), (120.0, 125.0)] {
-        let mut f = away(ONE_TO_ONE, first);
-        go(&mut f, at(first, 20.0), at(far, 20.0), 5.0, 5.0);
-        go(&mut f, at(far, 20.0), at(far, 60.0), 3.0, 3.0);
-        hold(&mut f, 5.1, at(far, 60.0));
-        assert_eq!(end(&f, ONE_TO_ONE), SUCCESS, "{first} puis {far}");
+    // À la borne 60, ou bien plus loin : plus loin est toujours juste.
+    for north in [60.5, 125.0] {
+        let mut f = away(ONE_TO_ONE, north);
+        go(&mut f, at(north, 20.0), at(north, 60.0), 3.0, 3.0);
+        hold(&mut f, 5.1, at(north, 60.0));
+        assert_eq!(end(&f, ONE_TO_ONE), SUCCESS, "{north}");
     }
+    // Le préau porte la personne : le fichier de la carte le place là.
+    let map = include_str!("../../../../maps/ecole/terrain-ecole.json");
+    let map: String = map.split_whitespace().collect();
+    for part in [
+        "\"xy_m\":[20.0,8.0]",
+        "\"xy_m\":[65.0,15.0]",
+        "\"bays\":[3,1]",
+        "\"bay_m\":5.0",
+    ] {
+        assert!(map.contains(part), "{part}");
+    }
+    assert_eq!(PERSON, dvec3(20.0 + 7.5 - 65.0, 8.0 + 2.5 - 15.0, 0.0));
 }
 
+/// La règle des 30 m dit vrai dans toutes les directions, pas seulement devant.
 #[test]
-fn one_to_one_too_close() {
-    let near = "Trop près : 30 m est le minimum, même près du sol.";
-    // Revient à 25 m de la personne.
-    let back = |text: &str| {
-        let mut f = away(text, 40.0);
-        go(&mut f, at(40.0, 20.0), at(15.0, 20.0), 5.0, 5.0);
-        end(&f, text)
-    };
-    assert_eq!(back(ONE_TO_ONE), failed(near));
-    // Règle cassée : la boîte s'arrête à 20 m de la personne.
-    let small = broken(
-        ONE_TO_ONE,
-        "center_m = [0.0, -40.0, 60.0]\nhalf_m = [60.0, 60.0, 60.0]",
-        "center_m = [0.0, -45.0, 60.0]\nhalf_m = [60.0, 55.0, 60.0]",
-    );
-    assert_eq!(back(&small), None);
-    // Recule au-dessus de la personne dès la deuxième étape.
-    let mut f = begin(ONE_TO_ONE);
-    go(&mut f, at(0.0, 0.0), at(0.0, 20.0), 3.0, 3.0);
-    hold(&mut f, 1.1, at(0.0, 20.0));
-    go(&mut f, at(0.0, 20.0), at(-8.0, 20.0), 2.0, 2.0);
-    let over = "Tu es passé au-dessus de la personne : éloigne-toi d'elle, droit devant.";
-    assert_eq!(end(&f, ONE_TO_ONE), failed(over));
-}
-
-#[test]
-fn one_to_one_up_too_soon() {
-    // Monte à 60 m à 50 m de la personne, ou juste avant la borne 60.
-    let up = |text: &str, y: f64| {
-        let mut f = away(text, y);
-        go(&mut f, at(y, 20.0), at(y, 60.0), 3.0, 3.0);
-        hold(&mut f, 5.1, at(y, 60.0));
-        end(&f, text)
-    };
-    assert_eq!(up(ONE_TO_ONE, 40.0), failed(CLIMB_LATER));
-    assert_eq!(up(ONE_TO_ONE, 58.0), failed(CLIMB_LATER));
-    // Monter dès la deuxième étape, sans attendre : même faute.
-    let mut f = begin(ONE_TO_ONE);
-    go(&mut f, at(0.0, 0.0), at(0.0, 20.0), 3.0, 3.0);
-    hold(&mut f, 1.1, at(0.0, 20.0));
-    go(&mut f, at(0.0, 20.0), at(10.0, 35.0), 3.0, 3.0);
-    assert_eq!(end(&f, ONE_TO_ONE), failed(CLIMB_LATER));
-    // Règle cassée : la troisième étape ne regarde plus la hauteur.
-    let blind = broken(
-        ONE_TO_ONE,
-        "fail = [{ measure = \"inside\", target = \"pres-30\" }, { measure = \"inside\", target = \"haut-pres\" }]",
-        "fail = [{ measure = \"inside\", target = \"pres-30\" }]",
-    );
-    assert_eq!(up(&blind, 40.0), None);
-}
-
-fn inside(l: &Lesson, zone: &str, p: DVec3) -> bool {
-    let z = l.zones.iter().find(|z| z.id == zone).unwrap();
-    let Shape::Box { half_m } = z.shape else {
-        panic!("{zone} : une boîte attendue");
-    };
-    (p - z.center_m).abs().cmple(half_m).all()
-}
-
-/// Aucune position acceptée n'est à moins de 30 m de la personne, ni plus haute que loin.
-#[test]
-fn one_to_one_never_accepts_a_breach() {
-    let l = lesson(ONE_TO_ONE);
-    let mut accepted = 0;
-    for y in -100..=130 {
-        for z in 0..=120 {
-            let p = dvec3(0.0, f64::from(y), f64::from(z));
-            let far = (p.y - PERSON_Y).abs();
-            let breach = far < 30.0 || p.z > far;
-            let second = inside(&l, "loin-30", p) && p.z <= 30.0 && !inside(&l, "haut-pres", p);
-            let third = inside(&l, "loin-60-haut", p)
-                && !inside(&l, "pres-30", p)
-                && !inside(&l, "haut-pres", p);
-            assert!(!(breach && (second || third)), "{p}");
-            accepted += u32::from(third);
-            // Devant, sous 30 m de haut et à plus de 30 m : jamais une faute.
-            if far > 30.0 && p.z < 30.0 && p.y > PERSON_Y {
-                assert!(
-                    !inside(&l, "pres-30", p) && !inside(&l, "haut-pres", p),
-                    "{p}"
+fn one_to_one_too_close_all_around() {
+    for turn in [0.0, 45.0, 90.0, 135.0, 180.0, 270.0] {
+        for (far, z, wrong) in [
+            (44.0, 20.0, false),
+            (31.0, 20.0, false),
+            (31.0, 2.0, false),
+            (29.0, 20.0, true),
+            (29.0, 2.0, true),
+            (10.0, 25.0, true),
+        ] {
+            // Deuxième étape, puis troisième.
+            for third in [false, true] {
+                let mut f = away(ONE_TO_ONE, if third { 60.5 } else { 10.0 });
+                let place = from_person(far, turn, z);
+                f.stay(10, place);
+                let expected = if wrong { failed(NEAR) } else { None };
+                assert_eq!(
+                    end(&f, ONE_TO_ONE),
+                    expected,
+                    "{far} m, {turn}°, {z} m, {third}"
                 );
             }
         }
     }
-    assert!(accepted > 500);
-    // La deuxième étape exige bien ces 30 m de haut au plus.
-    let low = &l.steps[1].success[1];
-    assert_eq!((low.measure, low.max), (Measure::HeightM, Some(30.0)));
+    // Règle cassée : boules de 20 m.
+    let small = ONE_TO_ONE.replace("radius_m = 30.0", "radius_m = 20.0");
+    let mut f = away(&small, 60.5);
+    f.stay(10, from_person(29.0, 45.0, 20.0));
+    assert_eq!(end(&f, &small), None);
+    // Reculer de 5 m au départ n'est pas une faute : on reste à plus de 30 m d'elle.
+    let mut f = away(ONE_TO_ONE, 10.0);
+    go(&mut f, at(10.0, 20.0), at(-5.0, 20.0), 2.0, 2.0);
+    assert_eq!(end(&f, ONE_TO_ONE), None);
 }
 
-/// Passe la borne 40 à `speed` m/s, puis freine à `braking` m/s².
-fn stop(text: &str, speed: f64, braking: f64) -> Option<(Outcome, Option<String>)> {
+#[test]
+fn one_to_one_up_too_soon() {
+    // Monte à 60 m avant la borne 60, à 50 ou 68 m de la personne.
+    let up = |text: &str, north: f64| {
+        let mut f = away(text, north);
+        go(&mut f, at(north, 20.0), at(north, 60.0), 3.0, 3.0);
+        hold(&mut f, 5.1, at(north, 60.0));
+        end(&f, text)
+    };
+    assert_eq!(up(ONE_TO_ONE, 28.0), failed(TOO_SOON));
+    assert_eq!(up(ONE_TO_ONE, 52.0), failed(TOO_SOON));
+    // Le conseil ne prétend pas que la règle est enfreinte : à 31 m de haut et 55 m d'elle, elle
+    // ne l'est pas.
+    assert!(!TOO_SOON.contains("Trop près") && !TOO_SOON.contains("interdit"));
+    // Règle cassée : la deuxième étape ne regarde plus la hauteur.
+    let blind = broken(
+        ONE_TO_ONE,
+        "    { measure = \"inside\", target = \"au-dessus-30\" },\n",
+        "",
+    );
+    assert_eq!(up(&blind, 28.0), None);
+}
+
+/// Une fois dans le cadre : en sortir par le haut, par l'arrière ou vers la personne est une faute.
+#[test]
+fn one_to_one_out_of_the_frame() {
+    let leave = |text: &str, to: DVec3| {
+        let mut f = away(text, 60.5);
+        go(&mut f, at(60.5, 20.0), at(60.5, 60.0), 3.0, 3.0);
+        go(&mut f, at(60.5, 60.0), to, 4.0, 4.0);
+        end(&f, text).map(|(outcome, advice)| (outcome, advice.unwrap_or_default()))
+    };
+    let said = |to: DVec3, word: &str| {
+        let (outcome, advice) = leave(ONE_TO_ONE, to).expect("une faute");
+        assert!(
+            outcome == Outcome::Failed && advice.contains(word),
+            "{advice}"
+        );
+    };
+    // À la borne 60, on est à 70 m d'elle : 80 m de haut, c'est plus haut que loin.
+    said(at(60.5, 80.0), "Au-dessus de 70 m");
+    said(at(50.0, 60.0), "avant la borne 60");
+    said(HOME + dvec3(-20.0, 60.5, 60.0), "reste dans le couloir");
+    // Plus loin ou plus à l'est, à la même hauteur : jamais une faute.
+    for to in [at(120.0, 60.0), HOME + dvec3(60.0, 60.5, 60.0)] {
+        let end = leave(ONE_TO_ONE, to);
+        assert!(!matches!(end, Some((Outcome::Failed, _))), "{end:?}");
+    }
+    // Règle cassée : plus de plafond.
+    let open = broken(
+        ONE_TO_ONE,
+        "    { measure = \"inside\", target = \"trop-haut\" },\n",
+        "",
+    );
+    assert_eq!(leave(&open, at(60.5, 80.0)), None);
+}
+
+fn inside(l: &Lesson, zone: &str, p: DVec3) -> bool {
+    let z = l.zones.iter().find(|z| z.id == zone).unwrap();
+    match z.shape {
+        Shape::Box { half_m } => (p - z.center_m).abs().cmple(half_m).all(),
+        Shape::Sphere { radius_m } => p.distance(z.center_m) <= radius_m,
+    }
+}
+
+/// Partout sur la carte, tous les 2 m et à toute hauteur : la faute « règle » ne punit jamais une
+/// position permise, aucune position acceptée n'enfreint la règle, et toute infraction de plus de
+/// 0,5 m est une faute.
+#[test]
+fn one_to_one_tells_the_truth_everywhere() {
+    let l = lesson(ONE_TO_ONE);
+    let near = ["pres-0", "pres-10", "pres-20", "pres-30"];
+    let order = [
+        vec!["au-dessus-30"],
+        vec!["haut-avant", "haut-ouest", "trop-haut"],
+    ];
+    let (mut breaches, mut accepted) = (0, 0);
+    for x in (-64..=84).step_by(2) {
+        for y in (-14..=134).step_by(2) {
+            for z in 0..=120 {
+                let p = dvec3(f64::from(x), f64::from(y), f64::from(z));
+                let far = (p - PERSON).truncate().length();
+                let breach = far < 30.0 || p.z > far;
+                let clear = far < 29.5 || p.z > far + 0.5;
+                let rule = near.iter().any(|n| inside(&l, n, p));
+                assert!(!rule || far < 30.0, "puni à tort : {p}, {far:.1} m");
+                for (step, zones) in order.iter().enumerate() {
+                    let told = rule || zones.iter().any(|n| inside(&l, n, p));
+                    assert!(
+                        !clear || told,
+                        "étape {} : infraction ignorée en {p}",
+                        step + 2
+                    );
+                    let goal = ["borne-60", "cadre"][step];
+                    let won = inside(&l, goal, p) && !told;
+                    assert!(!(won && breach), "acceptée à tort : {p}");
+                    accepted += u32::from(won);
+                }
+                breaches += u32::from(breach);
+            }
+        }
+    }
+    assert!(
+        breaches > 100_000 && accepted > 5_000,
+        "{breaches}, {accepted}"
+    );
+}
+
+/// Passe la borne 40 à `speed` m/s, réagit après `reaction_s`, puis freine à `braking` m/s².
+fn stop(
+    text: &str,
+    speed: f64,
+    reaction_s: f64,
+    braking: f64,
+) -> Option<(Outcome, Option<String>)> {
     let mut f = begin(text);
     hold(&mut f, 0.1, at(0.0, 3.0));
-    go(&mut f, at(0.0, 3.0), at(42.0, 3.0), speed, speed);
+    let seen = 40.0 + speed * reaction_s;
+    go(&mut f, at(0.0, 3.0), at(seen, 3.0), speed, speed);
     let length = speed * speed / (2.0 * braking);
-    go(&mut f, at(42.0, 3.0), at(42.0 + length, 3.0), speed, 0.0);
-    hold(&mut f, 1.1, at(42.0 + length, 3.0));
+    go(&mut f, at(seen, 3.0), at(seen + length, 3.0), speed, 0.0);
+    hold(&mut f, 1.1, at(seen + length, 3.0));
     end(&f, text)
 }
 
 #[test]
 fn stopping_takes_room() {
-    let sooner = "Plus de 40 m pour t'arrêter : ralentis plus tôt. Sur un C2, lis la notice.";
-    assert_eq!(stop(STOPPING, 9.0, 4.0), SUCCESS);
-    // 81 m de freinage.
-    assert_eq!(stop(STOPPING, 9.0, 0.5), failed(sooner));
-    // Trop lent à la borne : l'étape ne s'ouvre pas, rien n'est jugé.
-    assert_eq!(stop(STOPPING, 6.0, 4.0), None);
+    let sooner = "Plus de 25 m pour t'arrêter : ralentis plus tôt. Sur un C2, lis la notice.";
+    // L'exemple de la fiche : 10 m/s, 1 s de réaction, 4 m/s², soit 22,5 m.
+    assert_eq!(stop(STOPPING, 10.0, 1.0, 4.0), SUCCESS);
+    // Freinage mou, 2 m/s² : 35 m. Réaction de 2 s : 32,5 m.
+    assert_eq!(stop(STOPPING, 10.0, 1.0, 2.0), failed(sooner));
+    assert_eq!(stop(STOPPING, 10.0, 2.0, 4.0), failed(sooner));
+    // Trop lent ou trop rapide à la borne : l'étape ne s'ouvre pas, rien n'est jugé.
+    assert_eq!(stop(STOPPING, 6.0, 0.0, 4.0), None);
+    assert_eq!(stop(STOPPING, 14.0, 1.0, 12.0), None);
     // Règles cassées.
     let long = broken(
         STOPPING,
-        "measure = \"path_m\", min = 40.0 }]",
+        "measure = \"path_m\", min = 25.0 }]",
         "measure = \"path_m\", min = 400.0 }]",
     );
-    assert_eq!(stop(&long, 9.0, 0.5), SUCCESS);
+    assert_eq!(stop(&long, 10.0, 1.0, 2.0), SUCCESS);
     let slow = broken(
         STOPPING,
         "measure = \"speed_mps\", min = 8.0",
         "measure = \"speed_mps\", min = 5.0",
     );
-    assert_eq!(stop(&slow, 6.0, 4.0), SUCCESS);
+    assert_eq!(stop(&slow, 6.0, 0.0, 4.0), SUCCESS);
+    let fast = broken(STOPPING, "min = 8.0, max = 12.0", "min = 8.0, max = 20.0");
+    assert_eq!(stop(&fast, 14.0, 1.0, 12.0), SUCCESS);
 }
 
 /// 40 m à 2,5 m/s, avec une pointe à 4 m/s pendant `burst_s`.
@@ -318,6 +401,9 @@ fn each_sheet_is_complete() {
         ] {
             assert!(text(&t, key).chars().count() >= 20, "{key}");
         }
+        // La règle propre à la France est dite, avec sa source.
+        assert!(text(&t, "france").contains("agglomération"));
+        assert!(text(&t, "france_source").contains("Guide DSAC"));
         let covers = t["covers"].as_array().unwrap();
         assert!(!covers.is_empty());
         assert!(covers.iter().all(|c| LINES.contains(&c.as_str().unwrap())));
@@ -352,21 +438,23 @@ fn the_numbers_of_each_sheet_hold() {
         assert!(text(&one, "example").contains(&format!("{} m de haut", c[0])));
     }
     let l = lesson(ONE_TO_ONE);
-    let edge = |zone: &str, side: f64| {
-        let z = l.zones.iter().find(|z| z.id == zone).unwrap();
-        let Shape::Box { half_m } = z.shape else {
-            panic!("{zone}");
-        };
-        z.center_m.y + side * half_m.y - PERSON_Y
-    };
-    assert_eq!(edge("loin-30", -1.0), floor);
-    assert_eq!(edge("pres-30", 1.0), floor);
-    // Dans le cadre du haut, on est au moins aussi loin que haut.
-    let top = l.zones.iter().find(|z| z.id == "loin-60-haut").unwrap();
+    assert_eq!(
+        l.zones.iter().filter(|z| z.id.starts_with("pres-")).count(),
+        4
+    );
+    let mut near = l.zones.iter().filter(|z| z.id.starts_with("pres-"));
+    assert!(near.all(|z| z.shape == Shape::Sphere { radius_m: floor }
+        && z.center_m.truncate() == PERSON.truncate()));
+    // Au coin du cadre le plus proche d'elle, on est au moins aussi loin que haut.
+    let top = l.zones.iter().find(|z| z.id == "cadre").unwrap();
     let Shape::Box { half_m } = top.shape else {
         panic!();
     };
-    assert!(edge("loin-60-haut", -1.0) >= top.center_m.z + half_m.z);
+    let corner = top.center_m - half_m;
+    assert!((corner - PERSON).truncate().length() >= top.center_m.z + half_m.z);
+    // La consigne annonce la distance du départ à la personne.
+    assert_eq!(PERSON.length().round(), 38.0);
+    assert!(l.steps[1].text.fr.contains("à 38 m"));
     // Arrêt : chemin pendant la réaction, puis v² / 2a.
     let (reaction, braking) = (
         number(&stop["numbers"]["reaction_s"]),
@@ -376,8 +464,13 @@ fn the_numbers_of_each_sheet_hold() {
         assert_eq!(c[1], c[0] * reaction);
         assert_eq!(c[2], c[0] * c[0] / (2.0 * braking));
         assert_eq!(c[3], c[1] + c[2]);
-        assert!(text(&stop, "example").contains(&format!("soit {} m", c[3])));
+        assert!(text(&stop, "example").contains(&format!("soit {} m", c[3]).replace('.', ",")));
     }
+    // La limite de la leçon laisse passer l'exemple à 10 m/s, de peu.
+    let limit = lesson(STOPPING).steps[2].fail[0].min.unwrap();
+    assert_eq!(number(&stop["numbers"]["lesson_limit_m"]), limit);
+    let ten = cases(&stop).into_iter().find(|c| c[0] == 10.0).unwrap();
+    assert!(ten[3] < limit && limit < ten[3] + 5.0);
     // Basse vitesse : la limite du règlement est celle que la leçon juge.
     let limit = number(&low["numbers"]["low_speed_mps"]);
     assert_eq!(limit, 3.0);
