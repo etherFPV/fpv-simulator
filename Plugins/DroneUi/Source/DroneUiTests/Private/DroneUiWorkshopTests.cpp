@@ -176,7 +176,7 @@ bool FDroneUiWorkshopRefusalTest::RunTest(const FString&)
 	FShop P;
 	P.Go(Prop);
 	P.Play({ Left });
-	const FString Why = TEXT("Montage impossible : hélices qui se touchent, -12,4 mm (limite 0,0 mm). Essaie 127 × 109 mm, 3 pales.");
+	const FString Why = TEXT("Montage impossible : hélices qui se touchent, -12,4\u00A0mm (limite 0,0\u00A0mm). Essaie 127 × 109 mm, 3 pales.");
 	TestEqual(TEXT("raison, valeur, limite et solution"), P.M().Effect(), Why);
 	for (const int32 Row : { (int32)Keep, (int32)Check, (int32)Fly })
 	{
@@ -190,7 +190,7 @@ bool FDroneUiWorkshopRefusalTest::RunTest(const FString&)
 	P.Go(7);
 	const FString First = P.M().Effect();
 	P.Play({ Right });
-	TestTrue(TEXT("refus d'abord, puis chaque avertissement"), First == Why && P.M().Effect().Contains(TEXT("Avertissement : équilibre décalé, 6,2 mm (limite 5,0 mm)")));
+	TestTrue(TEXT("refus d'abord, puis chaque avertissement"), First == Why && P.M().Effect().Contains(TEXT("Avertissement : équilibre décalé, 6,2\u00A0mm (limite 5,0\u00A0mm)")));
 	P.Play({ Back });
 	P.Go(Prop);
 	P.Play({ Right });

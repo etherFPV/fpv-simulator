@@ -52,7 +52,10 @@ bool FDroneWorkshopTest::RunTest(const FString&)
 			return false;
 		}
 		auto Idle = [&] { return Until(TEXT("calcul fini"), [&] { return !Shop->Read().bBusy; }); };
-		Idle();
+		if (!Idle() || !TestEqual(TEXT("atelier lu"), Shop->Read().Problem, 0))
+		{
+			return false;
+		}
 		const TArray<FDroneSimWorkshop::FPart> Batteries = Shop->Parts(Battery);
 		const int32 Part = Batteries.IndexOfByPredicate([&](const FDroneSimWorkshop::FPart& One) { return One.Mass > Above; });
 		const int32 Drone = FMath::Max(0, Shop->Drones().IndexOfByPredicate([&](const FDroneSimWorkshop::FDrone& One) { return !Id.IsEmpty() && One.Id == Id; }));

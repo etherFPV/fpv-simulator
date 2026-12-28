@@ -430,15 +430,21 @@ case "${1:-}" in
     J="$RACINE/travail/unreal-atelier"
     preparer
     mkdir -p "$RACINE/travail/captures"
-    rm -rf "$J/config" "$J/donnees" "$J/profil"
+    rm -rf "$J/config"
+    # Hors du dépôt, sinon l'atelier refuse ; la marque dit aux essais que ce n'est pas le joueur.
+    mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+    HORS="$(mktemp -d -p "${XDG_CACHE_HOME:-$HOME/.cache}" drone-simul.XXXXXX)"
+    trap 'rm -rf "$HORS"' EXIT
+    mkdir "$HORS/donnees"
+    touch "$HORS/donnees/.essai-drone-simul"
     # atelier ESSAI [options] : sans réglage ni drone du pilote, ni lus ni changés.
     atelier() {
-      XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${COMMUN[@]}" "${@:2}" \
+      XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$HORS/donnees" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game "${COMMUN[@]}" "${@:2}" \
         "-ExecCmds=Automation RunTests $1;Quit" -abslog="$J/$1-ue.txt" >"$J/$1.txt" 2>&1 || true
       grep -ahoE 'DRONESIM_(ATELIER|DRONE|MASSE|ECHEC|CATALOGUE).*|DRONEUI_ATELIER.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
       grep -aq "Result={Success}.*{${1#*.}}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
     }
-    atelier DroneAtelier.Montage -nosound -nullrhi "-DroneProfil=$J/profil"
+    atelier DroneAtelier.Montage -nosound -nullrhi "-DroneProfil=$HORS/profil"
     atelier DroneUiJeu.Atelier -RenderOffscreen -windowed -ResX=1920 -ResY=1080
     # Le même drone deux fois, jamais le premier montage au second vol.
     grep -ao 'DRONESIM_DRONE choix=[^ ]*' "$J/DroneUiJeu.Atelier.txt" | sort | uniq -c | awk '{ n = $1; id = $3 } END { exit !(NR == 1 && n == 2 && id ~ /=local\//) }' &&
