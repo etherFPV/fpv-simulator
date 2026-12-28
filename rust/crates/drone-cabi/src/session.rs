@@ -45,33 +45,23 @@ struct Map {
     course: Option<Course>,
     /// Rectangle du décor vu de dessus ; `None` : sol sans fin.
     footprint: Option<[[f64; 2]; 2]>,
-    /// Altitude la plus basse du bord de ce rectangle.
-    edge_z: f64,
+    /// Plus bas, le drone est sorti de la carte et tomberait sans fin.
+    bottom_z: f64,
 }
 
-impl Map {
-    /// Au-delà du bord, il n'y a plus de sol : plus bas que lui, le drone tomberait sans fin.
-    fn is_lost(&self, p: DVec3) -> bool {
-        let out = |[low, high]: [[f64; 2]; 2]| {
-            p.x < low[0] || p.y < low[1] || p.x > high[0] || p.y > high[1]
-        };
-        p.z < self.edge_z && self.footprint.is_some_and(out)
-    }
-}
+/// Sous tout le décor, creux et caves compris [Supposé].
+const BELOW_M: f64 = 1.0;
+const RETURNED: &str = "Sorti de la carte : revenu au départ. \
+                        Baisser puis relever l'interrupteur pour armer";
 
-/// Altitude la plus basse au bord de `[low, high]`.
-fn edge_z(scene: &Scene, [low, high]: [[f64; 2]; 2]) -> f64 {
+fn bottom_z(scene: &Scene) -> f64 {
     let all = scene.instances.iter().flat_map(|i| {
         let mesh = &scene.meshes[i.mesh as usize];
-        mesh.vertices.iter().map(|v| i.place(v.map(f64::from)))
+        mesh.vertices.iter().map(|v| i.place(v.map(f64::from))[2])
     });
-    // Les tuiles du sol se rejoignent à moins d'un millimètre.
-    let near = |p: &[f64; 3]| {
-        (0..2).any(|k| (p[k] - low[k]).abs() < 1e-3 || (p[k] - high[k]).abs() < 1e-3)
-    };
-    let lowest = all.filter(near).map(|p| p[2]).reduce(f64::min);
-    // Bord fait de câbles seuls : aucune limite connue, donc aucun retour.
-    lowest.unwrap_or(f64::NEG_INFINITY)
+    // Que des câbles : aucune limite connue, donc aucun retour.
+    all.reduce(f64::min)
+        .map_or(f64::NEG_INFINITY, |z| z - BELOW_M)
 }
 
 /// Une session de jeu, avec un seul drone dans cette version.
@@ -135,7 +125,7 @@ impl DsSession {
                 id: map_hash(&[], &[]),
                 course: None,
                 footprint: None,
-                edge_z: 0.0,
+                bottom_z: f64::NEG_INFINITY,
             },
             map_loaded: false,
             returning: false,
@@ -625,6 +615,8 @@ impl DsSession {
         }
         let radio = self.input.news().map(|t| event(0, DS_EVENT_RADIO, 0, &t));
         self.events.extend(radio);
+        // Lu avant les événements, et annoncé après : `DS_GAME_RESPAWN` efface le message affiché.
+        let returned = self.bring_back();
         if let Some(f) = &mut self.flight {
             let board = &mut self.board;
             let records = f.records().unwrap_or_default();
@@ -655,27 +647,29 @@ impl DsSession {
             self.events
                 .extend(f.poll_records().into_iter().map(announce));
         }
-        self.bring_back();
+        if returned {
+            let respawning = phase(Phase::Respawning).into();
+            self.events
+                .push_back(event(0, DS_EVENT_PHASE, respawning, RETURNED));
+        }
         let n = max.min(self.events.len());
         self.events.drain(..n)
     }
 
-    /// Tombé hors de la carte : retour au départ, par une demande que le journal garde.
-    fn bring_back(&mut self) {
-        let Some(f) = &mut self.flight else { return };
+    /// Tombé hors de la carte : retour au départ, par une demande que le journal garde. Vrai quand
+    /// le drone vient d'y revenir.
+    fn bring_back(&mut self) -> bool {
+        let Some(f) = &mut self.flight else {
+            return false;
+        };
         let v = f.snapshot();
-        let last = v.poses[v.poses.len() - 1];
-        let lost = v.phase == Phase::Flying && self.map.is_lost(last.position);
-        if lost && !self.returning {
+        let flying = v.phase == Phase::Flying;
+        let lost = v.poses[v.poses.len() - 1].position.z < self.map.bottom_z;
+        if lost && flying && !self.returning {
             // File pleine : redemandé à l'appel suivant.
-            if self.reset().is_err() {
-                return;
-            }
-            let respawning = phase(Phase::Respawning).into();
-            let e = event(last.step, DS_EVENT_PHASE, respawning, "Sorti de la carte");
-            self.events.push_back(e);
+            self.returning = self.reset().is_ok();
         }
-        self.returning = lost;
+        !lost && std::mem::take(&mut self.returning)
     }
 
     pub fn stats(&mut self) -> Result<DsStats, Failure> {
@@ -845,17 +839,12 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
     if expected.is_some_and(|e| e != id) {
         return Err("Carte refusée : le décor n'est pas celui du paquet".into());
     }
-    let (world, footprint, edge_z) = if dscol.is_empty() {
-        (World::flat(0.0), None, 0.0)
+    let (world, footprint, bottom_z) = if dscol.is_empty() {
+        (World::flat(0.0), None, f64::NEG_INFINITY)
     } else {
         let scene = Scene::from_bytes(dscol).map_err(|e| e.to_string())?;
         let world = World::from_scene(&scene).map_err(|e| e.to_string())?;
-        let footprint = scene.footprint();
-        (
-            world,
-            footprint,
-            footprint.map_or(0.0, |f| edge_z(&scene, f)),
-        )
+        (world, scene.footprint(), bottom_z(&scene))
     };
     let parsed = if course.is_empty() {
         None
@@ -868,7 +857,7 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
         id,
         course: parsed,
         footprint,
-        edge_z,
+        bottom_z,
     })
 }
 
@@ -1018,9 +1007,9 @@ mod tests {
         assert!(e.text.starts_with("Calcul du vol impossible".as_bytes()));
     }
 
-    /// Un sol de 10 m, posé à 100 m de l'origine, avec un creux au milieu et un bord en pente.
+    /// Un sol en pente avec un creux au milieu : le fond du creux est encore dans la carte.
     #[test]
-    fn only_a_fall_beyond_the_edge_is_lost() {
+    fn the_bottom_is_below_the_deepest_hole() {
         let vertices = [
             [0.0, 0.0, 2.0],
             [10.0, 0.0, 3.0],
@@ -1052,22 +1041,10 @@ mod tests {
             capsules: vec![],
         };
         let map = load(&scene.to_bytes(), b"", None).unwrap();
-        for (at, lost) in [
-            // Bord le plus bas : 3 m.
-            ([99.9, 5.0, 2.9], true),
-            ([110.1, 5.0, 2.9], true),
-            ([105.0, -0.1, 2.9], true),
-            ([105.0, 10.1, 2.9], true),
-            ([99.9, 5.0, 3.1], false),
-            // Dans le creux, ou même dessous : pas hors de la carte.
-            ([105.0, 5.0, -6.0], false),
-            ([105.0, 5.0, -50.0], false),
-        ] {
-            assert_eq!(map.is_lost(DVec3::from_array(at)), lost, "{at:?}");
-        }
+        assert_eq!(map.bottom_z, -8.0 + 1.0 - BELOW_M);
         // Sans décor, le sol n'a pas de bord.
         let flat = load(b"", b"", None).unwrap();
-        assert!(!flat.is_lost(DVec3::new(1e4, 0.0, -1.0)));
+        assert_eq!(flat.bottom_z, f64::NEG_INFINITY);
     }
 
     #[test]
