@@ -19,7 +19,7 @@ Aucun code du jeu. Sur le terrain d'école, par temps calme, avec le drone des l
 
 | Livré | Contenu |
 |---|---|
-| `extensions/etherfpv.base/data/lessons/a2-un-pour-un.toml` | une personne fictive est sous le préau, seul bâtiment de la carte, à 38 m à gauche du départ : avancer jusqu'à la borne 60 sans dépasser 30 m de haut, puis monter à 60 m dans le cadre. Tout se vole vers l'avant. Aucune borne haute de distance |
+| `extensions/etherfpv.base/data/lessons/a2-un-pour-un.toml` | une personne fictive est debout à découvert, 3 m devant le préau, seul bâtiment de la carte, à 38 m à gauche du départ : avancer jusqu'à la borne 60 sans dépasser 30 m de haut, puis monter à 60 m dans le cadre. Tout se vole vers l'avant. Aucune borne haute de distance |
 | `…/a2-arret.toml` | passer la borne 40 entre 8 et 12 m/s, s'arrêter en moins de 25 m [supposé : l'exemple de la fiche à 10 m/s donne 22,5 m] |
 | `…/a2-basse-vitesse.toml` | 40 m sans dépasser 3 m/s ; la consigne dit que la lenteur ne donne jamais droit aux 5 m |
 | `docs/formation-a2/fiches/*.toml` | trois fiches : l'idée, l'exemple, le piège, la limite, la règle française de l'agglomération, la source, le texte équivalent ; « brouillon non relu » |
@@ -29,13 +29,13 @@ Aucun code du jeu. Sur le terrain d'école, par temps calme, avec le drone des l
 Emplacement : `etherfpv.base`. Une extension séparée passerait par l'installation signée, et le pilote d'essai ne lit que `etherfpv.base` ; à déplacer quand `etherfpv.telepilote-fr` existera.
 
 ### La règle 1 pour 1 dit vrai partout (corrigé après relecture de 8848bd3)
-La première version jugeait avec des boîtes alignées sur le couloir : hors de l'axe, elle punissait « trop près » à 44 m de la personne, et rien n'arrêtait une montée au-dessus de 70 m à la borne 60. Les deux défauts ont été vus échouer par un essai, puis corrigés.
+La première version jugeait avec des boîtes alignées sur le couloir : hors de l'axe, elle punissait « trop près » à 44 m de la personne, et rien n'arrêtait une montée plus haute que la distance à la borne 60. Les deux défauts ont été vus échouer par un essai, puis corrigés.
 
 - **Fautes « règle »** (« Trop près ») : quatre boules de 30 m autour de la personne, tous les 10 m de haut. Une boule ne déborde jamais des 30 m : la faute ne punit jamais une position permise. Entre deux boules, il manque au plus 0,5 m.
-- **Fautes « consigne »** : au-dessus de 30 m hors du cadre (avant la borne 60, à l'ouest du couloir, ou au-dessus de 70 m). Leur conseil dit ce que l'élève a fait (« Tu es monté au-dessus de 30 m avant la borne 60 »), pas que la règle est enfreinte : à 31 m de haut et 55 m de la personne, elle ne l'est pas.
+- **Fautes « consigne »** : au-dessus de 30 m hors du cadre (avant la borne 60, à l'ouest du couloir, ou au-dessus de 65 m). Leur conseil dit ce que l'élève a fait (« Tu es monté au-dessus de 30 m avant la borne 60 »), pas que la règle est enfreinte : à 31 m de haut et 55 m de la personne, elle ne l'est pas.
 - Un essai parcourt toute la carte, tous les 2 m et à chaque mètre de haut : aucune faute « règle » sur une position permise, aucune position acceptée en infraction, aucune infraction de plus de 0,5 m sans faute.
 - Reculer de 5 m au départ n'est plus une faute : on reste à plus de 30 m. Le conseil « au-dessus de la personne » est retiré.
-- La place de la personne est marquée par le préau, que le jeu affiche déjà [lu dans le fichier de la carte ; non regardé dans Unreal]. Une silhouette et le dessin de la zone interdite restent pour l'étape 6.
+- La personne est **à découvert**, pas sous le préau : une personne sous un toit qui la protège n'est pas comptée comme exposée (GM1 à l'article 2(18) du règlement 2019/947), et la question `a2-abri` l'enseigne. Le préau reste son repère, que le jeu affiche déjà : elle est 3 m devant, face à son milieu [lu dans le fichier de la carte ; non regardé dans Unreal]. Rien n'est affiché à sa place même. Une silhouette et le dessin de la zone interdite restent pour l'étape 6.
 
 **Ce que le moteur ne sait pas exprimer** : une distance mesurée au sol. Ses zones sont des boules et des boîtes ; la vraie règle est un cylindre de 30 m et un cône à 45°. Les boules approchent le cylindre ; le cône n'est tenu que par la consigne du cadre, plus sévère que la règle. **Plus petit ajout proposé, non codé** : une mesure `person_margin_m` vers une zone, égale à la distance au sol jusqu'à son centre moins la plus grande de 30 m et de la hauteur — déjà prévue pour P4 par la conception pratique. Une seule condition `person_margin_m < 0` remplacerait les quatre boules et les trois boîtes, sans forme de zone nouvelle.
 
@@ -49,7 +49,7 @@ Essais : `rust/crates/drone-rules/tests/a2.rs`. Chaque règle est cassée dans l
 | 1 pour 1, montée avant la borne 60 | échec, « Tu es monté au-dessus de 30 m avant la borne 60 » | hauteur non regardée : plus d'échec |
 | 1 pour 1, sortie du cadre par le haut, l'arrière ou l'ouest ; par l'est ou plus loin | échec avec son conseil ; aucune faute | ancienne leçon : 80 m de haut à la borne 60 sans faute ; plafond retiré : plus d'échec |
 | 1 pour 1, toute la carte | la règle dit vrai partout (ci-dessus) | cadre trop haut ou trop à l'ouest : rouge |
-| La personne est sous le préau | sa place se recalcule depuis le fichier de la carte | — |
+| La personne est à découvert, 3 m devant le préau | sa place se recalcule depuis le fichier de la carte ; la consigne ne dit pas « sous » | — |
 | Arrêt : 10 m/s, 1 s de réaction, 4 m/s² ; freinage de 2 m/s² ; réaction de 2 s | réussite (22,5 m) ; échec ; échec | limite à 400 m : réussite |
 | Arrêt, borne passée à 6 ou à 14 m/s | l'étape ne s'ouvre pas | seuil à 5 m/s, plafond à 20 m/s : elle s'ouvre |
 | 3 m/s : 2,5 m/s ; pointe à 4 m/s de 0,2 s ; de 0,5 s | réussite ; réussite ; échec et conseil | tolérance d'une seconde : réussite |

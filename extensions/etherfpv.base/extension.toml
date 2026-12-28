@@ -274,8 +274,8 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/lessons/a2-un-pour-un.toml"
-bytes = 7918
-blake3 = "b3:bfbc86e2c7bad2c31a381ae0b92eda9b0816dec0f261d369992909d4429cc977"
+bytes = 8167
+blake3 = "b3:25a65e42a2cffc8b1c2ddea86df8d4c21ee36de28a4ba71936231235e0ce2f60"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 

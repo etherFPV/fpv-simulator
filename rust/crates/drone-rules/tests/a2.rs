@@ -27,8 +27,8 @@ const SHEETS: [(&str, &str); 3] = [
     ),
 ];
 const FIGURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/formation-a2");
-/// La personne fictive de la leçon « un pour un » : sous le préau, depuis le départ.
-const PERSON: DVec3 = DVec3::new(-37.5, -4.5, 0.0);
+/// La personne fictive de la leçon « un pour un » : à découvert, devant le préau, depuis le départ.
+const PERSON: DVec3 = DVec3::new(-37.5, 1.0, 0.0);
 
 fn lesson(text: &str) -> Lesson {
     Lesson::from_toml(text, "etherfpv.base").unwrap()
@@ -132,7 +132,7 @@ fn one_to_one_away_then_up() {
         hold(&mut f, 5.1, at(north, 60.0));
         assert_eq!(end(&f, ONE_TO_ONE), SUCCESS, "{north}");
     }
-    // Le préau porte la personne : le fichier de la carte le place là.
+    // Le préau est son repère : le fichier de la carte le place là, de (20, 8) à (35, 13).
     let map = include_str!("../../../../maps/ecole/terrain-ecole.json");
     let map: String = map.split_whitespace().collect();
     for part in [
@@ -143,7 +143,12 @@ fn one_to_one_away_then_up() {
     ] {
         assert!(map.contains(part), "{part}");
     }
-    assert_eq!(PERSON, dvec3(20.0 + 7.5 - 65.0, 8.0 + 2.5 - 15.0, 0.0));
+    // Elle est face au milieu du préau, 3 m devant le bord du toit : à découvert. Sous un toit,
+    // elle ne serait pas comptée comme exposée, et la leçon enseignerait le contraire de la règle.
+    let roof_north = 8.0 + 5.0 - 15.0;
+    assert_eq!(PERSON, dvec3(20.0 + 7.5 - 65.0, roof_north + 3.0, 0.0));
+    let l = lesson(ONE_TO_ONE);
+    assert!(!l.text.fr.contains("sous") && l.text.fr.contains("à découvert"));
 }
 
 /// La règle des 30 m dit vrai dans toutes les directions, pas seulement devant.
@@ -222,8 +227,8 @@ fn one_to_one_out_of_the_frame() {
             "{advice}"
         );
     };
-    // À la borne 60, on est à 70 m d'elle : 80 m de haut, c'est plus haut que loin.
-    said(at(60.5, 80.0), "Au-dessus de 70 m");
+    // À la borne 60, on est à 65 m d'elle : 80 m de haut, c'est plus haut que loin.
+    said(at(60.5, 80.0), "Au-dessus de 65 m");
     said(at(50.0, 60.0), "avant la borne 60");
     said(HOME + dvec3(-20.0, 60.5, 60.0), "reste dans le couloir");
     // Plus loin ou plus à l'est, à la même hauteur : jamais une faute.

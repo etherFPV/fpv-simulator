@@ -788,7 +788,7 @@ fn base_is_intact() {
         ("titan", "world", "Titan", "Titan", "5inch-6s"),
         ("lune", "world", "Lune", "Moon", "5inch-6s"),
         ("a2-un-pour-un", "lesson", "Préparation A2 : un pour un", "A2 practice: the 1:1 rule",
-            "456f600c34d588cd834fceb7fe542f06398a1b18c41ca8787a8f0be49ea88fcc"),
+            "c0c1ac2bb7bb9c277371721f6937858d9ceedd9ffcd7cd678d572fb35c42befe"),
         ("a2-arret", "lesson", "Préparation A2 : s'arrêter à temps",
             "A2 practice: stopping in time",
             "4b6d310d3f472bf910fe58da56d686e36fc050677e2cd1ac6dc3f4f7c4f340da"),
