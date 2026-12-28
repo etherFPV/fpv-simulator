@@ -848,17 +848,77 @@ fn leftovers_of_a_crash_are_removed_and_nothing_else() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// Une fiche illisible peut citer n'importe quel fantôme : on ne touche à rien.
+/// Une fiche illisible peut citer n'importe quel fantôme : seul le fichier temporaire part.
 #[test]
 fn an_unreadable_sheet_stops_the_cleaning() {
     let (root, _) = after_a_crash("restes-illisibles");
-    let before = names(&root);
+    let mut before = names(&root);
+    before.retain(|n| n != ".4321-7.part");
     for text in ["abîmé", r#"{"schema":3}"#] {
+        fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
         fs::write(revision(&root, 2), text).unwrap();
         let (_, notices) = Profile::open(&root, "pilote").unwrap();
         assert_eq!((notices.len(), names(&root)), (1, before.clone()), "{text}");
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+/// Fiches absentes, déplacées ou incomplètes : si elles reviennent, leurs fantômes aussi.
+#[test]
+fn a_missing_sheet_keeps_its_ghosts() {
+    type Harm = fn(&Path, &Path);
+    fn add_other_sheet(records: &Path) {
+        let c = Conditions {
+            device: GAMEPAD.into(),
+            ..conditions()
+        };
+        let mut profile = open(records.ancestors().nth(3).unwrap());
+        assert!(kept(&mut profile, &c, Best::Lap, record(1), None));
+    }
+    let cases: [(&str, Harm); 8] = [
+        ("records-absent", |records, _| {
+            fs::remove_dir_all(records).unwrap()
+        }),
+        ("fiche-absente", |_, sheet| {
+            fs::remove_dir_all(sheet).unwrap()
+        }),
+        ("fiche-renommee", |_, sheet| {
+            fs::rename(sheet, sheet.with_extension("conflit")).unwrap()
+        }),
+        ("rev-absent", |_, sheet| {
+            fs::remove_dir_all(sheet.join("rev")).unwrap()
+        }),
+        ("rev-vide", |_, sheet| {
+            fs::remove_file(sheet.join("rev/000001.json")).unwrap();
+        }),
+        ("revision-renommee", |_, sheet| {
+            let rev = sheet.join("rev");
+            fs::copy(rev.join("000001.json"), rev.join("000002.conflit")).unwrap();
+        }),
+        // Une autre fiche se lit : elle ne suffit pas.
+        ("une-renommee-sur-deux", |records, sheet| {
+            add_other_sheet(records);
+            fs::rename(sheet, sheet.with_extension("conflit")).unwrap();
+        }),
+        ("une-illisible-sur-deux", |records, sheet| {
+            add_other_sheet(records);
+            fs::write(sheet.join("rev/000001.json"), "abîmé").unwrap();
+        }),
+    ];
+    for (name, harm) in cases {
+        let (root, good) = after_a_crash(name);
+        let records = root.join("profiles/pilote/records");
+        harm(&records, &records.join(conditions().key()));
+        // Un fantôme que seule la fiche manquante citerait, et le reste d'un tour coupé.
+        let unknown = format!("{}.dsghost", "0a".repeat(32));
+        fs::write(ghosts(&root).join(&unknown), "x").unwrap();
+        fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
+        Profile::open(&root, "pilote").unwrap();
+        let mut expected = [unknown, good];
+        expected.sort();
+        assert_eq!(names(&root), expected, "{name}");
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 /// Entre le fantôme et sa fiche, un autre jeu ne doit pas croire le fantôme oublié.

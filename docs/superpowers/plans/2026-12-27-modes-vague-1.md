@@ -297,7 +297,7 @@ int32_t (*records_get)(const DsCatalog *c, const char *root, const char *id, con
 - [x] `full_queue_drops_only_the_ghost` ; `conditions_changed_mid_lap_are_not_saved`.
 - [x] `profile_unavailable` : dossier interdit en écriture : le vol continue, un message, `saved = 3`.
 - [x] Ajouté : fantôme d'une autre carte ou version de carte, d'un autre drone, coupé ou abîmé : refusé avec sa raison, le vol continue. Le fichier porte les conditions du vol (version 2). Dix minutes : 1,44 Mo.
-- [x] Ajouté après relecture : fantôme lu à 8,7 Mo au plus, jamais un tube ; tour gardé sans fantôme annoncé au joueur ; restes d'un arrêt brutal effacés à l'ouverture, sous verrou, sauf si une fiche est illisible.
+- [x] Ajouté après relecture : fantôme lu à 8,7 Mo au plus, jamais un tube ; tour gardé sans fantôme annoncé au joueur ; restes d'un arrêt brutal effacés à l'ouverture, sous verrou ; les fantômes seulement si toutes les fiches du dossier sont lues et complètes, et s'il y en a au moins une.
 - [x] Ajouté après relecture : branchement de `session.rs`, météo, dégâts et manette essayés sans Betaflight. Les deux noms de réglages lus par MSP ne sont essayés que par le vol réel.
 
 **Fait dans `drone-runtime/src/records.rs`, sans `drone-cabi`** : file de poses, thread `profil`, conditions, limites lues par MSP. `Session::start_with(…, ProfileSetup, …)`, `records`, `poll_records` et `ghost` attendent l'API C. `poll_records` est à part de `poll_events` pour ne pas toucher à `drone-cabi`. Restent `open_profile`, `records_get`, les champs de `DsGameState`, `DS_EVENT_RECORD` et l'essai `essai.c vol`.
