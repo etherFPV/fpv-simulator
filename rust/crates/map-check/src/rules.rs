@@ -3,7 +3,7 @@
 use map_core::Profile;
 
 /// Version des règles et des seuils, écrite dans chaque rapport.
-pub const RULES: &str = "1.1.0";
+pub const RULES: &str = "1.2.0";
 
 /// Catégorie de drone, d'après sa taille réelle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
