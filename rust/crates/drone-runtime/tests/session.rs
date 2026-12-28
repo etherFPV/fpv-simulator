@@ -1,5 +1,5 @@
 //! Session complète avec le vrai Betaflight : `scripts/verifier.sh complet`.
-use drone_bf_link::SitlPaths;
+use drone_bf_link::{CONFIGURATOR_PORT, MspClient, SitlPaths};
 use drone_core::{Environment, World};
 use drone_params::DroneParams;
 use drone_runtime::*;
@@ -129,6 +129,33 @@ impl Flight {
         assert!(self.wait(3.0, |s, _| s.poses[7].position.z > 0.5));
     }
 
+    /// Comme Betaflight Configurator : commandes, sauvegarde, puis redémarrage.
+    fn save(&mut self, lines: &[&str]) {
+        let mut msp = MspClient::connect(CONFIGURATOR_PORT, Duration::from_secs(1)).unwrap();
+        for line in lines {
+            msp.cli(line).unwrap();
+        }
+        // `freeze_at_launch` ne lira que le journal du lancement suivant.
+        std::fs::remove_file(self.workdir.join("sitl/betaflight.log")).unwrap();
+        msp.save().unwrap();
+        let _ = msp.reboot();
+        self.seen.clear();
+        let saved =
+            |_: &Snapshot, seen: &[EventKind]| seen.contains(&EventKind::FlightControllerSaved);
+        assert!(self.wait(5.0, saved), "{:?}", self.seen);
+        self.seen.clear();
+    }
+
+    /// Le lancement interroge Betaflight sur ses deux ports, puis attend une seconde.
+    fn freeze_at_launch(&mut self) {
+        let log = self.workdir.join("sitl/betaflight.log");
+        let asked = |_: &Snapshot, _: &[EventKind]| {
+            std::fs::read_to_string(&log).is_ok_and(|t| t.contains("[CLS]UART1"))
+        };
+        assert!(self.wait(20.0, asked));
+        self.signal("-STOP");
+    }
+
     fn signal(&self, signal: &str) {
         let pid = std::fs::read_to_string(self.workdir.join("sitl/betaflight.pid")).unwrap();
         let pid = pid.split(' ').next().unwrap();
@@ -202,6 +229,118 @@ fn pause_freeze_and_respawn_are_reported() {
     f.wait(0.5, |_, _| false);
     let s = *f.session.snapshot();
     assert!(!s.fc.armed && s.poses[7].position.z < 0.1);
+}
+
+fn relaunches(seen: &[EventKind]) -> usize {
+    let told =
+        |e: &&EventKind| matches!(e, EventKind::FlightControllerSilent(t) if t.contains("relance"));
+    seen.iter().filter(told).count()
+}
+
+/// Figé avant le départ, Betaflight est relancé et le vol se fait ; figé en vol, jamais.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_betaflight_silent_before_the_start_is_relaunched_never_in_flight() {
+    let mut f = Flight::start("muet", ARM_LINE);
+    assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+    f.seen.clear();
+    f.signal("-STOP");
+    let frozen = Instant::now();
+    assert!(f.wait(5.0, |_, seen| relaunches(seen) == 1), "{:?}", f.seen);
+    assert!(frozen.elapsed() > Duration::from_millis(2_900));
+    assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+    f.take_off();
+    f.signal("-STOP");
+    f.wait(5.0, |_, _| false);
+    assert_eq!(f.session.snapshot().phase, Phase::Frozen);
+    f.signal("-CONT");
+    assert!(f.wait(1.0, |s, _| s.phase == Phase::Flying));
+    assert_eq!(relaunches(&f.seen), 1, "{:?}", f.seen);
+}
+
+/// Lent mais sain : arrêté pendant les deux premières secondes du vol, il n'est pas relancé.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_slow_start_is_not_a_failure() {
+    let mut f = Flight::start("lent", ARM_LINE);
+    f.freeze_at_launch();
+    assert!(f.wait(5.0, |s, _| s.poses[7].step >= 2_000), "{:?}", f.seen);
+    assert_eq!(f.session.snapshot().phase, Phase::Starting);
+    f.signal("-CONT");
+    assert!(f.wait(1.0, phase(Phase::Flying)), "{:?}", f.seen);
+    f.take_off();
+    assert_eq!(relaunches(&f.seen), 0, "{:?}", f.seen);
+}
+
+/// Option 3D cochée : la raison est dite, sans relance inutile.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn the_3d_option_is_named_instead_of_a_silence() {
+    let mut f = Flight::start("trois-d", &format!("feature 3D\n{ARM_LINE}"));
+    let told = |seen: &[EventKind]| {
+        seen.iter()
+            .any(|e| matches!(e, EventKind::Settings(p) if p[0].name == "option 3D"))
+    };
+    assert!(f.wait(20.0, |_, seen| told(seen)), "{:?}", f.seen);
+    f.wait(4.0, |_, _| false);
+    assert_eq!(relaunches(&f.seen), 0, "{:?}", f.seen);
+}
+
+/// Avec ce protocole, aucun ordre n'arrive : le vol reste « au départ », même après une relance.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_setting_that_mutes_betaflight_is_told_after_each_save() {
+    let line = "set motor_pwm_protocol = DSHOT600";
+    let mut f = Flight::start("protocole", &format!("{line}\n{ARM_LINE}"));
+    let told = |_: &Snapshot, seen: &[EventKind]| {
+        seen.iter()
+            .any(|e| matches!(e, EventKind::Settings(p) if p[0].name == "motor_pwm_protocol"))
+    };
+    assert!(f.wait(20.0, told), "{:?}", f.seen);
+    // Sauvegardé sans le corriger : redit.
+    f.save(&[]);
+    assert!(f.wait(20.0, told), "{:?}", f.seen);
+    f.wait(4.0, |_, _| false);
+    assert_eq!(relaunches(&f.seen), 0, "{:?}", f.seen);
+    // Corrigé, mais Betaflight repart muet : l'ancien refus ne l'explique plus.
+    f.save(&["set motor_pwm_protocol = PWM"]);
+    f.freeze_at_launch();
+    assert!(f.wait(5.0, |_, seen| relaunches(seen) == 1), "{:?}", f.seen);
+    f.take_off();
+}
+
+/// Après un vol, une sauvegarde relance Betaflight : muet, il est surveillé comme au départ.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_silence_after_landing_and_saving_is_relaunched() {
+    let mut f = Flight::start("muet-sauve", ARM_LINE);
+    f.take_off();
+    f.set(Some(sticks(4, 1000, 1000)));
+    assert!(f.wait(3.0, |s, _| !s.fc.armed));
+    f.save(&[]);
+    f.freeze_at_launch();
+    assert!(f.wait(5.0, |_, seen| relaunches(seen) == 1), "{:?}", f.seen);
+    f.take_off();
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_betaflight_always_silent_ends_the_flight_with_advice() {
+    let mut f = Flight::start("toujours-muet", ARM_LINE);
+    for n in 0..=2 {
+        assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+        assert_eq!(relaunches(&f.seen), n);
+        f.seen.retain(|e| *e != EventKind::Phase(Phase::Flying));
+        f.signal("-STOP");
+        assert!(f.wait(5.0, phase(Phase::Frozen)), "{:?}", f.seen);
+        f.seen.retain(|e| *e != EventKind::Phase(Phase::Frozen));
+    }
+    let ended = |seen: &[EventKind]| {
+        let last = seen.last();
+        matches!(last, Some(EventKind::Failed(t)) if t.contains("Quitte le vol"))
+    };
+    assert!(f.wait(8.0, |_, seen| ended(seen)), "{:?}", f.seen);
+    assert_eq!(relaunches(&f.seen), 2);
 }
 
 /// Une leçon sans fin : 100 m de haut à atteindre.

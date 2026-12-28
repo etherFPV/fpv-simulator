@@ -131,21 +131,37 @@ impl MspClient {
     }
 
     fn request(&mut self, cmd: u16, payload: &[u8]) -> Result<Vec<u8>, MspError> {
-        let result = self.exchange(cmd, payload);
+        self.request_for(cmd, payload, |_| true)
+    }
+
+    /// `ours` : cette réponse est à cette demande. Après un silence, Betaflight répond d'abord aux
+    /// demandes abandonnées, même sur une connexion neuve : sans ce tri, tout resterait décalé.
+    fn request_for(
+        &mut self,
+        cmd: u16,
+        payload: &[u8],
+        ours: impl Fn(&[u8]) -> bool,
+    ) -> Result<Vec<u8>, MspError> {
+        let result = self.exchange(cmd, payload, ours);
         if !matches!(result, Ok(_) | Err(MspError::Refused(_))) {
             self.stream = None;
         }
         result
     }
 
-    fn exchange(&mut self, cmd: u16, payload: &[u8]) -> Result<Vec<u8>, MspError> {
+    fn exchange(
+        &mut self,
+        cmd: u16,
+        payload: &[u8],
+        ours: impl Fn(&[u8]) -> bool,
+    ) -> Result<Vec<u8>, MspError> {
         let deadline = Instant::now() + self.timeout;
         self.open()?.write_all(&encode(cmd, payload))?;
         let mut chunk = [0; 1024];
         loop {
             while let Some(frame) = take_frame(&mut self.buf)? {
                 // Une réponse à une demande abandonnée peut encore arriver.
-                if frame.cmd != cmd {
+                if frame.cmd != cmd || !(frame.refused || ours(&frame.payload)) {
                     continue;
                 }
                 return if frame.refused {
@@ -246,12 +262,14 @@ impl MspClient {
     }
 
     fn setting_once(&mut self, name: &str, request: &str) -> Result<String, MspError> {
-        let payload = self.request(MSP2_CLI_SETTING, request.as_bytes())?;
-        let text = String::from_utf8_lossy(&payload);
-        match text.trim_end_matches('\0').split_once('=') {
-            Some((n, value)) if n.trim() == name => Ok(value.trim().to_owned()),
-            _ => Err(MspError::BadFrame("autre réglage que celui demandé")),
-        }
+        let value = |payload: &[u8]| {
+            let text = String::from_utf8_lossy(payload);
+            let (n, value) = text.trim_end_matches('\0').split_once('=')?;
+            (n.trim() == name).then(|| value.trim().to_owned())
+        };
+        let ours = |payload: &[u8]| value(payload).is_some();
+        let payload = self.request_for(MSP2_CLI_SETTING, request.as_bytes(), ours)?;
+        value(&payload).ok_or(MspError::BadFrame("autre réglage que celui demandé"))
     }
 
     /// Exécute une ligne de commande de Betaflight et rend son texte. Refusé si l'onglet CLI de
@@ -396,6 +414,27 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(1));
         assert!(matches!(msp.attitude(), Err(MspError::BadFrame(_))));
         assert_eq!(msp.attitude().unwrap().heading_deg, 90.0);
+        drop(msp);
+        fake.join().unwrap();
+    }
+
+    /// Après un silence, les réponses aux demandes abandonnées arrivent d'abord.
+    #[test]
+    fn late_answers_never_shift_the_next_ones() {
+        let server = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let fake = std::thread::spawn(move || {
+            let (mut client, _) = server.accept().unwrap();
+            let mut answers = vec!["vieux = 1"; 5];
+            answers.push("neuf = 2");
+            while let Ok(1..) = client.read(&mut [0; 64]) {
+                for a in answers.drain(..) {
+                    let _ = client.write_all(&reply(MSP2_CLI_SETTING, a.as_bytes()));
+                }
+            }
+        });
+        let mut msp = MspClient::connect(port, Duration::from_millis(100)).unwrap();
+        assert_eq!(msp.setting("neuf").unwrap(), "2");
         drop(msp);
         fake.join().unwrap();
     }

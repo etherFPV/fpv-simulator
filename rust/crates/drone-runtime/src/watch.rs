@@ -97,13 +97,16 @@ fn watch(
     let mut client: Option<MspClient> = None;
     let mut report = FcReport::default();
     let mut checked = None;
-    let mut attempts = 0;
+    let (mut attempts, mut counted) = (0, 0);
     while !control.stop.load(Relaxed) {
         sleep(Duration::from_millis(20));
         if control.suspended.load(Relaxed) {
             continue;
         }
         let launch = control.launch.load(Relaxed);
+        if launch != counted {
+            (attempts, counted) = (0, launch);
+        }
         let msp = match &mut client {
             Some(c) => c,
             None => match MspClient::connect_in(network, port, Duration::from_millis(300)) {
@@ -175,5 +178,9 @@ mod tests {
         let news = told.recv_timeout(4 * wait);
         assert!(matches!(news, Ok(News::Silent(why)) if !why.is_empty()));
         assert!(told.recv_timeout(wait).is_err());
+        // Relancé, il a droit au même nombre d'essais, puis au même avertissement.
+        watcher.relaunched();
+        let news = told.recv_timeout(4 * wait);
+        assert!(matches!(news, Ok(News::Silent(_))));
     }
 }
