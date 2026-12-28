@@ -51,7 +51,7 @@ Une pose, sans physique : fonction pure du temps de jeu écoulé depuis son dép
 - [x] **Attitude** : le haut suit accélération plus gravité, le nez suit le tracé, moyenne sur 0,1 s.
 - [x] **Départ** : immobile 10 m devant ; il part au décollage du joueur, ou à celui d'une reprise.
 
-Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standard, 1 ; expert 14 m/s, expert, 0.
+Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standard, 1 ; expert : la plus grande vitesse du tracé, 25 m/s au plus (14 au départ, voir lot V), expert, 0.
 
 | Essai | Seuil | Échoue si |
 |---|---|---|
@@ -81,7 +81,7 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 - [x] **Défaite** : plus de 40 m pendant 5 s, 90 s de vol, ou chute sans reprise. Victoire et choc au même pas : victoire.
 - [x] **Portiques** : dans l'ordre, comme en course. Un portique manqué arrête le compteur de victoire jusqu'à son passage [supposé].
 - [x] **Chute** : après un choc, désarmé, ou en contact sous 0,1 m/s pendant 1 s ; ou demande du joueur.
-- [x] **Reprise** : `Request::RespawnAt`, dernière place franchie, drone de tête 10 m devant, compteur à zéro. Les 90 s s'arrêtent de la chute au décollage.
+- [x] **Reprise** : `Request::Again`, dernière place franchie, drone de tête 10 m devant, compteur à zéro. Les 90 s s'arrêtent de la chute au décollage.
 - [x] **Places de reprise** (`drone-runtime`, au chargement) : une tous les 30 m environ, sol plat et libre sur 1 m, à 5 m du tracé au plus. Sol non convenable : omise. Le départ en est toujours une.
 - [ ] **Mode** : fichier de genre `chase`, valeurs de la partie dedans. Carte sans tracé : mode refusé, raison donnée.
 
@@ -99,10 +99,10 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 ## Lot V : pilote qui poursuit
 - [x] `Track::set_pace` : multiplie vitesse prévue et accélération le long du tracé (au carré), sans refaire le chemin. Allure constante : manches identiques au bit près à aujourd'hui.
 - [x] Poursuivant : vise 8 m d'écart, corrige l'allure entre 0,3 et 1 ; il voit l'écart avec le retard de réaction du joueur. Ce retard ne touche jamais la stabilisation [supposé].
-- [ ] `drone-headless poursuite CARTE.json --niveau N --graine N` : partie entière, vrai Betaflight, drone `5inch-6s` non calé. Reprises et résultat affichés.
+- [x] `drone-headless poursuite CARTE.json --niveau N --graine N` : partie entière, vrai Betaflight, drone `5inch-6s` non calé. Reprises et résultat affichés.
 - [x] `scripts/poursuites.sh`, commande à part, 6 vols au plus ensemble.
 
-- [ ] Fautes d'un joueur (`drone-pilot/src/player.rs`), tirées de la graine et **communes aux trois niveaux** : seul le niveau change. `--niveau places` demande une reprise à chaque place, sans faute.
+- [x] Fautes d'un joueur (`drone-pilot/src/player.rs`), tirées de la graine et **communes aux trois niveaux** : seul le niveau change. `--niveau places` demande une reprise à chaque place, sans faute.
 
 | Faute [supposé], fixée avant les vols | Valeur |
 |---|---|
@@ -114,6 +114,17 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 **Mesuré le 28/12, pilote sans faute, bando** : 20 victoires sur 20 à chaque niveau, écart médian 7,9 à 8,0 m. Les 20 vols étaient presque les mêmes (0,03 mm d'écart entre deux graines) : cela vaut une partie par niveau. Critère « expert moins souvent gagné » : **manqué**.
 
 **Si l'expert reste aussi facile avec ces fautes** : durcir le drone de tête, jamais les fautes ni le critère. Un seul changement à la fois, écrit ici avec sa valeur avant de revoler : d'abord la vitesse, puis la distance de perte (40 m), puis le temps permis (90 s).
+
+**Mesuré le 28/12, avec les fautes** (20 parties par case, aucun silence de Betaflight) :
+
+| Victoires | Facile | Normal | Expert |
+|---|---|---|---|
+| Bando | 20 | 20 | **20 : critère manqué** |
+| Forêt | 20 | 20 | 5 |
+
+Cause : à 14 m/s, le tour de l'expert prend le temps prévu par le tracé en forêt (100 %), mais reste à 94 % au bando, dont le tracé va jusqu'à 15 m/s. Le poursuivant garde donc de quoi se rattraper.
+
+**Changement 1, vitesse, écrit avant de revoler** : l'expert vole à la vitesse la plus grande du tracé de la carte, 25 m/s au plus. Forêt : 14 m/s, inchangé ; bando : 15 m/s (101 % calculés). La conception prévoyait déjà 14 et 25 m/s selon la carte. Monter la vitesse partout rendrait la forêt impossible à gagner (107 % à 15 m/s). Facile et normal inchangés. Accepté si l'expert se gagne moins souvent que le facile, mais au moins une fois sur chaque carte.
 
 | Essai, bando puis `boucle-du-club` | Seuil |
 |---|---|

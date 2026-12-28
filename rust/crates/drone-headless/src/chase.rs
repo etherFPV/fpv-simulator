@@ -97,7 +97,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let route = chase.lead().route();
     // Vitesse moyenne du tracé sur un tour : l'allure de croisière en découle.
     let mean = checked.report.lap_m / checked.report.lap_s;
-    let cruise = level.speed_mps / mean;
+    let cruise = chase.level().speed_mps / mean;
     // Assez de tours pour 90 s à toute vitesse.
     let laps = (90.0 * mean / route.lap_m()).ceil() as usize + 1;
     let throttle = hover::table(&params);

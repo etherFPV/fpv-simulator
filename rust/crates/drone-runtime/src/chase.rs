@@ -51,6 +51,12 @@ pub fn prepare(
     if !names.eq(course.passes.iter().map(|p| &p.gate)) {
         return Err(ChaseRefused::OtherCourse);
     }
+    // Une petite carte est prévue moins vite qu'une grande : le même niveau s'y adapte.
+    let planned = trace.points.iter().map(|p| p.speed_mps);
+    let level = ChaseLevel {
+        speed_mps: level.speed_mps.min(planned.fold(0.0, f64::max)),
+        ..level
+    };
     let dots = |l: &[TracePoint]| l.iter().map(dot).collect::<Vec<_>>();
     let (approach, lap) = (dots(&trace.approach), dots(&trace.points));
     let unusable = ChaseRefused::Unusable(BadChase);
@@ -303,6 +309,17 @@ pub(crate) mod tests {
         let chase = setup(&World::flat(0.0));
         let there = |aside| spot(chase.lead().route(), &World::flat(-2.5), 30.0, aside);
         assert!(there(0.0).is_some() && there(3.0).is_none());
+    }
+
+    /// Le tracé d'essai est prévu à 10 m/s.
+    #[test]
+    fn the_lead_never_outruns_the_plan_of_the_map() {
+        let (trace, course) = round();
+        for (name, speed) in [("facile", 8.0), ("normal", 10.0), ("expert", 10.0)] {
+            let level = ChaseLevel::named(name).unwrap();
+            let chase = prepare(level, &trace, &course, &World::flat(0.0)).unwrap();
+            assert_eq!(chase.level().speed_mps, speed, "{name}");
+        }
     }
 
     #[test]

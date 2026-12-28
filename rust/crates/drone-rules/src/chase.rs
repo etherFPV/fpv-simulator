@@ -37,7 +37,7 @@ const CONTACT_STEPS: u32 = 20;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChaseLevel {
-    /// Vitesse du drone de tête en ligne droite.
+    /// Vitesse du drone de tête en ligne droite, au plus : il ne dépasse pas ce que prévoit la carte.
     pub speed_mps: f64,
     /// Force ressentie dont il tire sa vitesse en virage : 2 g en standard, 5 g en expert.
     pub felt_g: f64,
@@ -51,7 +51,7 @@ impl ChaseLevel {
         let (speed_mps, felt_g, again) = match name {
             "facile" => (8.0, 2.0, 3),
             "normal" => (11.0, 2.0, 1),
-            "expert" => (14.0, 5.0, 0),
+            "expert" => (25.0, 5.0, 0),
             _ => return None,
         };
         Some(Self {
@@ -189,6 +189,10 @@ impl ChaseSetup {
             gates,
             spots,
         })
+    }
+
+    pub fn level(&self) -> &ChaseLevel {
+        &self.level
     }
 
     pub fn lead(&self) -> &Lead {
