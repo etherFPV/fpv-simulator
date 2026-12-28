@@ -60,6 +60,9 @@ impl VersionReason {
     ];
 }
 
+/// Empreintes du préréglage qui a créé `eeprom.bin`, puis du fichier créé, une par ligne.
+const PRESET: &str = "prereglage.txt";
+
 /// Début du petit fichier d'une version. Une ligne ignorée par Betaflight, avant `diff all`.
 const NOTE: &str = "# drone-simul ";
 
@@ -271,6 +274,38 @@ impl EepromStore {
         }
     }
 
+    /// Premier fichier, fait par Betaflight avec `preset`.
+    pub(crate) fn create(&self, preset: &str, first: &[u8]) -> Result<(), LinkError> {
+        let prints = [preset.as_bytes(), first].map(fingerprint).join("\n");
+        // En premier : après une coupure, `eeprom.bin` manque et sera refait.
+        write_atomic(&self.workdir.join(PRESET), prints.as_bytes())?;
+        self.write(first)
+    }
+
+    /// À appeler avant un lancement avec `preset`. S'il a changé et que le pilote n'a touché à
+    /// rien, ou si `restore` le demande, les réglages seront refaits ; les anciens restent parmi
+    /// les versions. Vrai : le préréglage a changé, mais les réglages du pilote sont gardés, ou
+    /// d'origine inconnue.
+    pub fn follow_preset(&self, preset: &str, restore: bool) -> Result<bool, LinkError> {
+        if !self.file().exists() {
+            return Ok(false);
+        }
+        let _lock = self.lock()?;
+        let prints = fs::read_to_string(self.workdir.join(PRESET)).unwrap_or_default();
+        let (made_from, made) = prints.split_once('\n').unwrap_or_default();
+        if !restore {
+            if made_from == fingerprint(preset.as_bytes()) {
+                return Ok(false);
+            }
+            if made != fingerprint(&read(&self.file())?) {
+                return Ok(true);
+            }
+        }
+        self.keep_current()?;
+        fs::remove_file(self.file()).map_err(LinkError::io("Anciens réglages"))?;
+        Ok(false)
+    }
+
     pub(crate) fn write(&self, bytes: &[u8]) -> Result<(), LinkError> {
         write_atomic(&self.file(), bytes)
     }
@@ -415,6 +450,42 @@ mod tests {
         fs::write(&v[0].path, sample(2)).unwrap();
         assert!(s.restore(&v[0]).is_err());
         assert_eq!(fs::read(s.file()).unwrap(), sample(1));
+    }
+
+    /// Un préréglage qui change refait ses réglages, jamais ceux du pilote.
+    #[test]
+    fn a_new_preset_replaces_only_untouched_settings() {
+        let s = store("prereglage");
+        assert!(!s.follow_preset("a", false).unwrap());
+        s.create("a", &sample(1)).unwrap();
+        assert!(!s.follow_preset("a", false).unwrap());
+        assert_eq!(fs::read(s.file()).unwrap(), sample(1));
+        assert!(!s.follow_preset("b", false).unwrap());
+        assert!(!s.file().exists());
+        assert_eq!(s.versions().unwrap().len(), 1);
+
+        s.create("b", &sample(2)).unwrap();
+        fs::write(s.file(), sample(3)).unwrap();
+        assert!(!s.follow_preset("b", false).unwrap());
+        assert!(s.follow_preset("c", false).unwrap());
+        assert_eq!(fs::read(s.file()).unwrap(), sample(3));
+        // Dossier d'avant ces empreintes : rien ne dit qui a fait ces réglages.
+        fs::remove_file(s.workdir.join(PRESET)).unwrap();
+        assert!(s.follow_preset("c", false).unwrap());
+        assert_eq!(fs::read(s.file()).unwrap(), sample(3));
+
+        assert!(!s.follow_preset("c", true).unwrap());
+        assert!(!s.file().exists());
+        let last = &s.versions().unwrap()[0];
+        assert_eq!(fs::read(&last.path).unwrap(), sample(3));
+        // Même abîmé, il est gardé.
+        fs::write(s.file(), b"abime").unwrap();
+        s.follow_preset("c", true).unwrap();
+        assert!(!s.file().exists());
+        assert_eq!(
+            fs::read(s.workdir.join("eeprom-abimee.bin")).unwrap(),
+            b"abime"
+        );
     }
 
     #[test]

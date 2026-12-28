@@ -1,6 +1,7 @@
 //! Réglages Betaflight vus des menus, sans vol ni session. Betaflight reste un programme séparé,
 //! lancé le temps de chaque demande.
-use crate::session::{Failure, text};
+use crate::catalog::World;
+use crate::session::{Failure, check_drone, text};
 use crate::types::*;
 use drone_bf_link::{
     AngleSwitch, AxisRates, EepromStore, LinkError, Preset, Rates, RatesType, Required, SitlPaths,
@@ -31,6 +32,20 @@ pub struct DsTuner {
 }
 
 impl DsTuner {
+    /// Réglages d'un autre monde, dans le même dossier que `start`.
+    pub fn open_on(
+        world: World,
+        drone: &[u8],
+        elf: PathBuf,
+        mut workdir: PathBuf,
+    ) -> Result<Self, Failure> {
+        check_drone(&world, drone)?;
+        workdir.push(&world.planet.id);
+        // Comme au départ d'un vol. Un échec reviendra à la lecture, qui le dit au pilote.
+        let _ = EepromStore::new(&workdir).follow_preset(&world.drone.settings, false);
+        Self::open(world.drone, elf, workdir)
+    }
+
     pub fn open(drone: DroneContent, elf: PathBuf, workdir: PathBuf) -> Result<Self, Failure> {
         let bench = Bench {
             required: Required {

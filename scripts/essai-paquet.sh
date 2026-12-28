@@ -57,7 +57,7 @@ photo() {
   local t="$D/photo"
   rm -rf "$t"
   mkdir "$t"
-  (cd "$t" && XDG_PICTURES_DIR="$t" "$RACINE/.nix/weston/bin/weston-screenshooter" >/dev/null 2>&1) || rate "image d'écran"
+  (cd "$t" && XDG_PICTURES_DIR="$t" "$RACINE/.nix/weston-corrige/bin/weston-screenshooter" >/dev/null 2>&1) || rate "image d'écran"
   mv "$t"/*.png "$D/$1.png"
   rmdir "$t"
 }

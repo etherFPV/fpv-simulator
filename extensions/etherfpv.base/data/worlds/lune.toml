@@ -1,0 +1,16 @@
+# Lune, monde de démonstration : docs/superpowers/plans/2026-12-28-mondes-titan-lune.md.
+schema = 1
+id = "lune"
+label = "Lune"
+kind = "real"
+gravity_mps2 = 1.62
+pressure_pa = 0.0            # publié : 3e-15 bar, sans effet sur le vol
+wind_max_mps = 0.0
+sky = "lune"
+sources = ["https://nssdc.gsfc.nasa.gov/planetary/factsheet/moonfact.html"]
+drone = "5inch-6s"
+start_height_m = 10.0        # chute de 3,5 s, arrivée à 5,7 m/s
+
+[about]
+fr = "Réaliste : la gravité, publiée par la NASA, et l'absence d'air. Aucune hélice ne peut y pousser : le drone tombe, puis reste au sol. Aucun vent. C'est une démonstration, pas un terrain de vol."
+en = "Realistic: gravity, published by NASA, and the absence of air. No propeller can push there: the drone falls, then stays on the ground. No wind. This is a demonstration, not a place to fly."

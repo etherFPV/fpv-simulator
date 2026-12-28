@@ -2,6 +2,7 @@
 use crate::session::Failure;
 use crate::types::*;
 use drone_course::{Direction, GateKind, Side};
+use glam::DVec2;
 use map_format::Package;
 use std::collections::HashMap;
 use std::ffi::{CString, c_char};
@@ -103,6 +104,10 @@ impl DsPackage {
             texts,
             package,
         })
+    }
+
+    pub fn roofs(&self, low: DVec2, step_m: f64, size: [usize; 2]) -> Vec<f32> {
+        weather::roofs(&self.package.scene, low, step_m, size)
     }
 
     pub fn view(&self) -> DsPackageView {

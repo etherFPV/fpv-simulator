@@ -36,8 +36,9 @@ fn every_camera_is_deep_inside_its_drone() {
     }
 }
 
+/// Commande moteur publiée : 39,5 % ± 5 points (décision 73).
 #[test]
-fn it_hovers_at_a_third_of_throttle() {
+fn it_hovers_at_the_published_command() {
     let p = whoop();
     let climb = |cmd: f64| {
         let mut s = State::new(&p, DVec3::Z * 10.0, DQuat::IDENTITY);
@@ -51,7 +52,7 @@ fn it_hovers_at_a_third_of_throttle() {
         }
         s.velocity.z
     };
-    assert!(climb(0.30) < 0.0 && climb(0.40) > 0.0);
+    assert!(climb(0.345) < 0.0 && climb(0.445) > 0.0);
 }
 
 /// Pavés `[min, max]` réunis en un seul maillage.

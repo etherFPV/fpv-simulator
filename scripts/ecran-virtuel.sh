@@ -8,12 +8,17 @@
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "$RACINE/.nix" "$RACINE/travail"
-[ -e "$RACINE/.nix/weston" ] || nix build "nixpkgs#weston.out" --out-link "$RACINE/.nix/weston"
+# Weston corrigé : sans clavier ni souris, la version 16.0.0 relit la mémoire d'une fenêtre fermée et plante parfois.
+# --fake-seat ne convient pas : Unreal capture alors la souris, et weston plante ailleurs.
+[ -e "$RACINE/.nix/weston-corrige" ] || nix build --impure --out-link "$RACINE/.nix/weston-corrige" --expr "
+  ((builtins.getFlake \"nixpkgs\").legacyPackages.\${builtins.currentSystem}.weston.overrideAttrs (o: {
+    patches = (o.patches or [ ]) ++ [ $RACINE/scripts/weston/fenetre-fermee.patch ];
+  })).out"
 NOM="drone-simul-$$"
 COQUE=kiosk
 [ -z "${ECRAN_FENETRES:-}" ] || COQUE=desktop
 JOURNAL="$RACINE/travail/ecran-virtuel.txt"
-"$RACINE/.nix/weston/bin/weston" --backend=headless --renderer=gl --shell="$COQUE" --width=1920 --height=1080 \
+"$RACINE/.nix/weston-corrige/bin/weston" --backend=headless --renderer=gl --shell="$COQUE" --width=1920 --height=1080 \
   --refresh-rate=60000 --socket="$NOM" --idle-time=0 --no-config --debug >"$JOURNAL" 2>&1 &
 ECRAN=$!
 finir() {

@@ -34,6 +34,8 @@ struct FDroneLesson
 	FString Problem;
 	/** Pourquoi sa progression n'a pas pu être lue, ou vide. */
 	FString Unread;
+	/** Progression abîmée mais lue, ou repartie de zéro ; ou vide. */
+	FString Note;
 };
 
 /** Fin d'un essai. */
@@ -58,19 +60,11 @@ public:
 	const TArray<FDroneLesson>* Get(const DsCatalog& Catalog, const FString& Folder, const FString& Profile);
 	/** À la fin d'un vol, quand il a fini d'écrire. */
 	void Forget() { bFresh = false; }
+	/** Le catalogue sert encore. */
+	bool IsReading() const { return Reading.IsValid() && !Reading.IsReady(); }
 
 private:
 	TFuture<TArray<FDroneLesson>> Reading;
 	TArray<FDroneLesson> Lessons;
 	bool bFresh = false;
-};
-
-/** Ce que le menu des leçons demande au simulateur, en plus de `IDroneSimFlight`. Thread du jeu seulement. */
-class IDroneSimLessons
-{
-public:
-	virtual ~IDroneSimLessons() = default;
-	virtual const TArray<FDroneLesson>* ReadLessons() = 0;
-	/** Dernier essai fini, jusqu'au décollage suivant ; sinon nul. */
-	virtual const FDroneLessonEnd* GetLessonEnd() const = 0;
 };

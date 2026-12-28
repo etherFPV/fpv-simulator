@@ -9,10 +9,11 @@ use weather::{Planet, Scenario, Setup};
 
 const EARTH_DRONE: &str =
     include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
-const MARS_DRONE: &str = include_str!("../../drone-headless/essais/mars-5kg/physics.toml");
-const MARS: &str = include_str!("../../drone-headless/essais/mars.toml");
-const TITAN: &str = include_str!("../../drone-headless/essais/titan.toml");
-const MOON: &str = include_str!("../../drone-headless/essais/lune.toml");
+const MARS_DRONE: &str =
+    include_str!("../../../../extensions/etherfpv.base/data/drones/mars-5kg/physics.toml");
+const MARS: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/mars.toml");
+const TITAN: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/titan.toml");
+const MOON: &str = include_str!("../../../../extensions/etherfpv.base/data/worlds/lune.toml");
 const WINTER: &str = include_str!("../../../../extensions/etherfpv.base/data/weather/hiver.toml");
 const GROUND: World = World::flat(0.0);
 

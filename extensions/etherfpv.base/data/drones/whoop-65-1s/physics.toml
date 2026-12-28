@@ -1,6 +1,9 @@
 # Petit drone caréné de 65 mm, 1S : fiche générique et provisoire.
 # Toutes les valeurs sont supposées, même celles que [provenance] ne cite pas ; aucune n'est calée.
-# Poussée 18 à 36 % trop forte face au banc publié d'un moteur voisin : à caler.
+# Poussée et couple : d'après le banc publié d'un moteur voisin. L'écart, moins de 15 %, ne vaut qu'à
+# plein gaz : rien n'est comparé en dessous. Ce banc ne donne pas le régime : la poussée par tour
+# dépend de la résistance supposée du moteur.
+# Écart gardé : autonomie calculée de 3 min à 4 min 7 s, pour 4 min 30 publiées.
 format = "drone-physics"
 schema = 1
 frame = "FLU"
@@ -9,10 +12,10 @@ rho_ref_kg_m3 = 1.225
 
 [identity]
 drone_id = "etherfpv.base/whoop-65-1s"
-drone_rev = 1
+drone_rev = 2
 generator = "drone-calc 0.1.0"
 sheet_blake3 = ""
-params_blake3 = "ca105060aaa6af4ef04e8979255cf983b1fbaf168f46010a8545c1c4ed6350d0"
+params_blake3 = "27ab4259d38dc6b3475008cccbb59e6cc15bc9f29d4469f5199731881f22f7bb"
 
 [body]
 mass_kg = 0.0257            # avec sa batterie
@@ -30,7 +33,7 @@ capacity_c = 1080.0         # 300 mAh
 usable_fraction = 0.80
 soc = [0.0, 0.05, 0.10, 0.20, 0.50, 0.80, 1.0]
 ocv_cell_v = [3.00, 3.45, 3.55, 3.65, 3.85, 4.12, 4.35]
-r0_ohm = 0.030              # élément, prise et fils
+r0_ohm = 0.060              # élément, prise et fils
 r1_ohm = 0.012
 tau1_s = 2.5
 electronics_w = 1.5
@@ -45,8 +48,8 @@ i_brake_max_a = 2.25
 
 [prop.a]
 diameter_m = 0.031
-kf_n_s2 = 5.5e-9            # carénage compris
-kq_n_m_s2 = 1.8755e-11
+kf_n_s2 = 4.2e-9            # carénage compris
+kq_n_m_s2 = 2.3e-11
 lambda_n_s2_m = 8.871e-7
 kh_n_s2_m2 = 3.319e-4
 km_n_s2 = 2.53e-8
