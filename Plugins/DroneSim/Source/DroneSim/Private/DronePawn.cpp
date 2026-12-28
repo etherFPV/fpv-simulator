@@ -71,13 +71,14 @@ void ADronePawn::BeginPlay()
 		// Tout droit, le vent sortirait le drone du portique.
 		Route = Map->GetRoute();
 		RouteSpeed = 3;
-		bLapDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneTour"));
-		if (const DsPackageView* View = Map->GetView(); bLapDemo && View)
+		FParse::Value(FCommandLine::Get(), TEXT("DroneTours="), LapsDemo);
+		if (const DsPackageView* View = Map->GetView(); LapsDemo > 0 && View)
 		{
 			// La route s'arrête au dernier passage : la prolonger jusqu'à repasser la ligne.
-			for (uint32 i = 0; i <= View->map.finish && i < View->map.pass_count; ++i)
+			const uint32 Passes = View->map.pass_count, More = (LapsDemo - 1) * Passes + View->map.finish + 1;
+			for (uint32 i = 0; Passes && i < More; ++i)
 			{
-				Route.Add(FVector(Route[1 + i]));
+				Route.Add(FVector(Route[1 + i % Passes]));
 			}
 		}
 	}
@@ -389,13 +390,13 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		if (Photos < Sim.GetCrossings() && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
 		{
 			++Photos;
-			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *FString::Printf(TEXT("-%d.png"), Photos)), bLapDemo, false);
+			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *FString::Printf(TEXT("-%d.png"), Photos)), LapsDemo > 0, false);
 		}
 		if (DemoEnd == 0 && bRouteDone)
 		{
 			// Le résultat du tour doit avoir le temps de s'afficher.
-			DemoEnd = Elapsed + (bLapDemo ? 1 : 0.3);
-			if (bLapDemo && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+			DemoEnd = Elapsed + (LapsDemo > 0 ? 1 : 0.3);
+			if (LapsDemo > 0 && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
 			{
 				FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), TEXT("-tour.png")), true, false);
 			}
@@ -428,7 +429,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 			Up.Z, FMath::RadiansToDegrees(FMath::Atan2(Front.Y, Front.X)), S.velocity_mps[2], S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3]);
 	}
 	// Un tour dehors demande plus de temps qu'une maison.
-	if (Elapsed > (DemoEnd > 0 ? DemoEnd : RouteSpeed > 2 ? 90 : 25))
+	if (Elapsed > (DemoEnd > 0 ? DemoEnd : RouteSpeed > 2 ? 90 * FMath::Max(1, LapsDemo) : 25))
 	{
 		FPlatformMisc::RequestExit(false);
 	}
@@ -436,18 +437,24 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	if (S.time_s > NextLine)
 	{
 		NextLine = S.time_s + 1;
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEMO t=%.1f x=%.2f y=%.2f z=%.2f arme=%u haut_z=%.2f gaz=%u rad_s=%.0f/%.0f/%.0f/%.0f A=%.0f vent=%.1f"), Elapsed, S.position_m[0], S.position_m[1], S.position_m[2], S.armed,
-			GetActorUpVector().Z, Gas, S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3], S.current_a, Sim.GetWind().Size());
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_DEMO t=%.1f x=%.2f y=%.2f z=%.2f arme=%u haut_z=%.2f gaz=%u rad_s=%.0f/%.0f/%.0f/%.0f A=%.0f vent=%.1f hauteur=%.2f"), Elapsed, S.position_m[0], S.position_m[1], S.position_m[2], S.armed,
+			GetActorUpVector().Z, Gas, S.rotor_rad_s[0], S.rotor_rad_s[1], S.rotor_rad_s[2], S.rotor_rad_s[3], S.current_a, Sim.GetWind().Size(), Sim.GetHeight());
 	}
 }
 
 void ADroneOsd::Write(const FString& Text, float X, float Y, const FColor& Color, float Size)
 {
+	if (Text.IsEmpty())
+	{
+		return;
+	}
 	const float Scale = Size * FMath::Max(1.5f, Canvas->ClipY / 480);
 	UFont* Font = GEngine->GetMediumFont();
 	float Width = 0, Height = 0;
 	GetTextSize(Text, Width, Height, Font, Scale);
 	const float Left = X * Canvas->ClipX - X * Width;
+	// Fond léger, de la couleur des panneaux de nuit : lisible aussi sur un plafond blanc.
+	DrawRect(FLinearColor(0.01f, 0.02f, 0.05f, 0.4f), Left - 4 * Scale, Y * Canvas->ClipY - Scale, Width + 8 * Scale, Height + 2 * Scale);
 	DrawText(Text, FLinearColor::Black, Left + Scale, Y * Canvas->ClipY + Scale, Font, Scale);
 	DrawText(Text, Color, Left, Y * Canvas->ClipY, Font, Scale);
 }
@@ -473,7 +480,7 @@ void ADroneOsd::DrawHUD()
 	static const TCHAR* Alerts[] = { TEXT(""), TEXT("BATTERIE FAIBLE"), TEXT("POSEZ-VOUS"), TEXT("BATTERIE VIDE") };
 	const double Speed = 3.6 * FMath::Sqrt(FMath::Square(S.velocity_mps[0]) + FMath::Square(S.velocity_mps[1]) + FMath::Square(S.velocity_mps[2]));
 	Write(FString::Printf(TEXT("%.1f V   %.0f A   %.0f mAh"), S.battery_v, S.current_a, S.used_mah), 0.05f, 0.90f);
-	Write(FString::Printf(TEXT("%.0f km/h   %.1f m"), Speed, S.position_m[2]), 0.95f, 0.90f);
+	Write(FString::Printf(TEXT("%.0f km/h   %.1f m"), Speed, Sim->GetHeight()), 0.95f, 0.90f);
 	const DsGameState* Game = Sim->GetGame();
 	const bool bRace = Game && Game->kind == DS_MODE_RACE;
 	const int32 Flown = Game ? int32(Game->flight_s) : 0;

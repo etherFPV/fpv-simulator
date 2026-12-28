@@ -64,7 +64,7 @@
 	"effet.mode.chrono": "Laps: {tours}, starting at gate 1",
 	"effet.mode.chrono.ligne": "Timer starts at the line",
 	"effet.mode.libre": "No score, no timer",
-	"effet.mode.degats": "{effet}. Damage: {degats}",
+	"effet.mode.degats": "{effet}. Damage {degats}.",
 	"effet.degats.non": "Crashes never damage the drone",
 	"effet.degats.simples": "Propellers wear out, you can still fly back",
 	"effet.degats.realistes": "A lost propeller gives no thrust: the drone falls",

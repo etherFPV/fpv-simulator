@@ -69,8 +69,8 @@ private:
 	double DemoGround = 0;
 	int32 SeenImpacts = 0;
 	bool bWallHit = false;
-	/** Essai -DroneTour : finir un tour chronométré. */
-	bool bLapDemo = false;
+	/** Essai -DroneTours= : tours chronométrés à finir. */
+	int32 LapsDemo = 0;
 	/** Essai -DroneRecommencer : interrupteur baissé après le choc, puis relevé dès que le drone reposé au départ est « PRÊT » ; puis le bouton « Réapparaître », interrupteur resté levé. */
 	enum class ERestart : uint8 { Fly, Down, Up, Held } Restart = ERestart::Fly;
 	double RestartTime = 0, ReadyTime = 0;

@@ -64,7 +64,7 @@
 	"effet.mode.chrono": "Tours : {tours}, départ au portique 1",
 	"effet.mode.chrono.ligne": "Chronomètre au passage de la ligne",
 	"effet.mode.libre": "Ni note, ni chronomètre",
-	"effet.mode.degats": "{effet}. Dégâts : {degats}",
+	"effet.mode.degats": "{effet}. Dégâts {degats}.",
 	"effet.degats.non": "Aucun choc n’abîme le drone",
 	"effet.degats.simples": "Les hélices s’abîment, le retour reste possible",
 	"effet.degats.realistes": "Une hélice perdue ne pousse plus : le drone tombe",

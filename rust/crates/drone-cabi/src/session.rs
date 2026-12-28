@@ -594,7 +594,7 @@ impl DsSession {
     }
 
     pub fn set_input_source(&mut self, source: u32) -> Result<(), Failure> {
-        if !matches!(source, DS_INPUT_NONE | DS_INPUT_RADIO | DS_INPUT_CALLER) {
+        if source > DS_INPUT_TEST_RADIO {
             return Err(Failure::Argument("Source de voies inconnue"));
         }
         let set = self.input.set_source(source);
