@@ -54,8 +54,43 @@ void FDroneRenderTest::ShowGhosts(AActor& Eye, const UCameraComponent& Camera)
 	GhostTimes.Add(1e6 * (FPlatformTime::Seconds() - Before));
 }
 
+bool FDroneRenderTest::TakeViews(AActor& Eye, const FString& Views)
+{
+	constexpr int32 Early[] = { 2, 5, 15, 60 }, Settled = 240, Length = 250;
+	TArray<FString> All;
+	Views.ParseIntoArray(All, TEXT("/"));
+	const int32 k = Image / Length, At = Image % Length;
+	++Image;
+	FString Capture;
+	if (!All.IsValidIndex(k) || !DRONE_TEST_VALUE("DroneCapture=", Capture))
+	{
+		return true;
+	}
+	TArray<FString> N;
+	All[k].ParseIntoArray(N, TEXT("_"));
+	if (N.Num() != 5)
+	{
+		UE_LOG(LogDroneSim, Error, TEXT("DRONESIM_VUE %s : x_y_z_cap_tangage attendu"), *All[k]);
+		return true;
+	}
+	const FRotator Way(FCString::Atod(*N[4]), -FCString::Atod(*N[3]), 0);
+	Eye.SetActorLocationAndRotation(DroneSim::ToUnreal({ FCString::Atod(*N[0]), FCString::Atod(*N[1]), FCString::Atod(*N[2]) }), Way);
+	const bool bEarly = k == 0 && MakeArrayView(Early).Contains(At);
+	if (bEarly || At == Settled)
+	{
+		const FString Name = bEarly ? FString::Printf(TEXT("-image%d.png"), At) : FString::Printf(TEXT("-vue%d.png"), k);
+		FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *Name), false, false);
+	}
+	return false;
+}
+
 bool FDroneRenderTest::Tick(AActor& Eye, const UCameraComponent& Camera, const FBox& Scenery, const TArray<FVector>& Route)
 {
+	FString Views;
+	if (DRONE_TEST_VALUE("DroneVues=", Views))
+	{
+		return TakeViews(Eye, Views);
+	}
 	constexpr double Warm = 10, Length = 60;
 	const double Now = FPlatformTime::Seconds();
 	if (Start == 0)

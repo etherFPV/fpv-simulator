@@ -343,26 +343,39 @@ def aplat(images):
 
 
 # Contours là où la profondeur ou l'orientation change d'un pixel à l'autre, et ombres en deux tons nets.
-# Lecture au centre exact des pixels, sinon le trait ondule. Au loin, les traits s'effacent.
+# Lecture au centre exact des pixels, sinon le trait ondule, et jamais hors de la vue : le tampon peut la dépasser.
+# Le bord d'un objet se trace sur ce qui est derrière lui : un portique lointain, fin de deux pixels, garde sa couleur.
+# Au loin, les traits s'effacent, et une bosse du sol n'en a pas. Ciel : trois bandes selon la hauteur, et le disque du soleil.
+# L'orange des portiques reste vif même à l'ombre : on vole vers eux.
 DESSIN = """
-float2 T = View.BufferSizeAndInvSize.xy, U = (floor(UV * T) + .5) / T, pas[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
-float z = SceneTextureLookup(U, 1, false).r; float3 n = SceneTextureLookup(U, 8, false).rgb; float tourne = 0; float2 saut = 0;
+float2 T = View.BufferSizeAndInvSize.xy, U = (floor(ViewportUVToBufferUV(UV) * T) + .5) / T, pas[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
+float z = SceneTextureLookup(U, 1, false).r, pres = z, tourne = 0; float3 n = SceneTextureLookup(U, 8, false).rgb; float2 saut = 0; float bosse = 0;
 for (int i = 0; i < 4; i++) {
-  float2 u = U + pas[i] / T;
-  saut[i / 2] += 1 / SceneTextureLookup(u, 1, false).r - 1 / z;
-  tourne = max(tourne, 1 - dot(n, SceneTextureLookup(u, 8, false).rgb));
+  float2 u = clamp(U + pas[i] / T, View.BufferBilinearUVMinMax.xy, View.BufferBilinearUVMinMax.zw);
+  float zu = SceneTextureLookup(u, 1, false).r; float3 nu = SceneTextureLookup(u, 8, false).rgb;
+  bosse = max(bosse, step(zu * 1.01, z) * step(.9, min(n.z, nu.z)) * step(2500, zu));
+  saut[i / 2] += 1 / zu - 1 / z;
+  pres = min(pres, zu);
+  tourne = max(tourne, (1 - dot(n, nu)) * step(abs(z / zu - 1), .03));
 }
 float ciel = step(200000, z);
-float trait = saturate(step(.03, max(abs(saut.x), abs(saut.y)) * z) + step(.35, tourne)) * (1 - ciel) * saturate(1.25 - z / 16000);
+float trait = max(step(.03, max(saut.x, saut.y) * z) * saturate(1.25 - pres / 5000) * (1 - bosse), step(.35, tourne) * (1 - ciel) * saturate(1.25 - z / 4000));
 float3 c = Vue.rgb, b = max(Base.rgb, .02), gris = float3(.3, .59, .11);
 float r = dot(c, gris) / max(sqrt(dot(b, gris)), .12);
 float niveau = .62 + .2 * smoothstep(Seuil - .24, Seuil - .16, r) + .18 * smoothstep(Seuil - .05, Seuil + .05, r);
+niveau = lerp(niveau, 1, step(.5, b.r) * step(.1, b.g) * step(b.b, .04));
 float3 plat = sqrt(b) * niveau;
 plat = lerp(plat * Ombre, plat, saturate((niveau - .62) / .38));
-float g = dot(c, gris);
-float3 fond = saturate(c * (floor(g * 7 + .5) / 7 / max(g, .01)) * 1.12);
+float haut = -Vers.z;
+float3 fond = lerp(lerp(CielBas, CielMilieu, smoothstep(.118, .122, haut)), CielHaut, smoothstep(.318, .322, haut));
+fond = lerp(fond, 1, step(.9992, dot(-Vers, ResolvedView.AtmosphereLightDirection[0].xyz)));
 return lerp(lerp(lerp(plat, c, saturate(z / 90000) * .7), fond, ciel), Encre, trait);
 """
+
+
+def brut(teinte):
+    """Couleur telle qu'affichée : le matériau d'encre passe après la mise au ton."""
+    return tuple(int(teinte[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
 def encre():
@@ -378,7 +391,8 @@ def encre():
     m.finir(EMISSIVE_COLOR=m.code(
         DESSIN, 3, UV=m.noeud("ScreenPosition"), Vue=lue(sorte.PPI_POST_PROCESS_INPUT0), Base=lue(sorte.PPI_BASE_COLOR),
         Loin=lue(sorte.PPI_SCENE_DEPTH), Sens=lue(sorte.PPI_WORLD_NORMAL), Seuil=m.nombre("Seuil", 0.78),
-        Encre=m.teinte("Encre", tuple(int(ENCRE[i:i + 2], 16) / 255 for i in (0, 2, 4))), Ombre=m.teinte("Ombre", (0.82, 0.88, 1.12))))
+        Vers=m.noeud("CameraVectorWS"), CielBas=m.teinte("CielBas", brut("d8f1fb")), CielMilieu=m.teinte("CielMilieu", brut("8fd0f5")), CielHaut=m.teinte("CielHaut", brut("4d9fe6")),
+        Encre=m.teinte("Encre", brut(ENCRE)), Ombre=m.teinte("Ombre", (0.82, 0.88, 1.12))))
 
 
 toutes = {nom: images(nom) for nom in IMAGES}
