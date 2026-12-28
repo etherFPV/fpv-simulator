@@ -1,6 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "Algo/Reverse.h"
 #include "DroneUiKeys.h"
+#include "DroneUiSimBackend.h"
 #include "DroneUiTestTools.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -558,13 +559,14 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 		TestNotEqual(TEXT("langue changée"), M.Title(), Before);
 		Play({ Back });
 		TestEqual(TEXT("langue annulée"), M.Title(), Before);
-		Play({ Right, Back, Up, Up, Up, Up, Accept, Down, Right, Down, Down, Down, Down, Right });
+		Play({ Right, Back, Up, Up, Up, Up, Accept, Down, Right, Down, Down, Down, Right, Down, Right, Right });
 	}
 	TestEqual(TEXT("relu"), (int32)Read.Load(File), (int32)FDroneUiPrefs::EFile::Good);
 	TestTrue(TEXT("thème, langue, carte et dégâts"), !Read.bNight && Read.Language == TEXT("en") && Read.Choice.Map == Fake->FakeMaps[1].Id && Read.bDamageChosen && Read.Choice.Damage == EDroneUiDamage::Simplified);
+	TestTrue(TEXT("mode"), Read.Choice.Mode == EDroneUiMode::Free && FDroneUiPrefs().Choice.Mode == EDroneUiMode::TimeTrial);
 	TestFalse(TEXT("aucun fichier de travail laissé"), IFileManager::Get().FileExists(*(File + TEXT(".part"))));
 
-	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("map = bando"), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
+	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"duel\""), TEXT("map = bando"), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
 	{
 		FFileHelper::SaveStringToFile(Bad, *File);
 		TestTrue(Bad, Read.Load(File) == FDroneUiPrefs::EFile::SetAside && Read == FDroneUiPrefs() && !IFileManager::Get().FileExists(*File));
@@ -574,6 +576,85 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 	FFileHelper::SaveStringToFile(FString(TEXT("# plus tard\nvolume = \"3\"\ntheme = \"day\"\n")), *File);
 	TestTrue(TEXT("clé inconnue ignorée"), Read.Load(File) == FDroneUiPrefs::EFile::Good && !Read.bNight);
 	IFileManager::Get().DeleteDirectory(*Folder, false, true);
+	return true;
+}
+
+namespace
+{
+/** Simulateur réduit à ce que les menus lisent, pour essayer la vraie liaison sans vol. */
+struct FFakeFlight : IDroneSimFlight
+{
+	TArray<FDroneContent> Contents;
+	FString None, FlownMode;
+	FFakeFlight()
+	{
+		for (const auto& [Kind, Id] : { TPair<const TCHAR*, const TCHAR*>(TEXT("map"), TEXT("anneau-10")), { TEXT("drone"), TEXT("5inch-6s") }, { TEXT("weather"), TEXT("calme") }, { TEXT("weather"), TEXT("venteux") }, { TEXT("mode"), TEXT("contre-la-montre") }, { TEXT("mode"), TEXT("vol-libre") } })
+		{
+			FDroneContent& One = Contents.AddDefaulted_GetRef();
+			One.Id = FString(TEXT("etherfpv.base/")) + Id;
+			One.Kind = Kind;
+			One.TitleFr = Id;
+		}
+		Contents[3].Wind = 6;
+		Contents[3].Gust = 9;
+	}
+	virtual bool IsMenu() const override { return true; }
+	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
+	virtual const FString& GetCatalogError() const override { return None; }
+	virtual bool HasBetaflight() const override { return true; }
+	virtual FString GetSettingsFolder() const override { return {}; }
+	virtual void Fly(const FString&, const FString&, const FString&, const FString& Mode, int32) override { FlownMode = Mode; }
+	virtual void Leave() override {}
+	virtual EDroneFlightStep Advance() override { return EDroneFlightStep::Reading; }
+	virtual const FString& GetFailure() const override { return None; }
+	virtual void SetPaused(bool) override {}
+	virtual bool IsStickLost() const override { return false; }
+	virtual void Respawn() override {}
+};
+}
+
+DRONEUI_TEST(FDroneUiModesTest, "DroneUi.Modes")
+
+/** Classé, non classé avec sa raison, ou libre : même réponse du faux simulateur et de la vraie liaison. */
+bool FDroneUiModesTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	FFakeFlight Flight;
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	const TSharedRef<FDroneUiSimBackend> Real = MakeShared<FDroneUiSimBackend>(Flight);
+	for (const TSharedRef<IDroneUiBackend>& Backend : { TSharedRef<IDroneUiBackend>(Fake), TSharedRef<IDroneUiBackend>(Real) })
+	{
+		const FString Who = Backend->IsDemo() ? TEXT("faux : ") : TEXT("liaison : ");
+		FDroneUiModel M(Backend, DroneUiLoadTexts(TEXT("fr")));
+		auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
+		{
+			for (const EDroneUiAction Action : Actions)
+			{
+				M.Do(Action, EDroneUiInput::Keyboard);
+			}
+		};
+		Play({ Accept, Down, Down, Down });
+		TestEqual(Who + TEXT("calme, sans dégâts"), M.Verdict().Name, FString(TEXT("Vol classé")));
+		Play({ Right });
+		TestTrue(Who + TEXT("raison du vent"), M.Verdict().Name == TEXT("Non classé") && M.Verdict().Detail.Contains(TEXT("vent")));
+		Play({ Left, Down });
+		TestTrue(Who + TEXT("deux modes"), M.Rows()[4].Value == TEXT("Contre-la-montre") && M.Rows()[4].Count == TEXT("1 sur 2"));
+		TestFalse(Who + TEXT("carte pas encore lue : ses portiques ne sont pas niés"), M.Effect().Contains(TEXT("pas de portique")));
+		Play({ Down, Right, Right });
+		TestTrue(Who + TEXT("raison des dégâts"), M.Verdict().Name == TEXT("Non classé") && M.Verdict().Detail.Contains(TEXT("dégâts")));
+		Play({ Up, Right });
+		TestTrue(Who + TEXT("vol libre"), M.Verdict().Name == TEXT("Vol libre") && M.Verdict().Detail == TEXT("Ni note, ni chronomètre."));
+		Play({ Down, Down, Accept });
+		TestTrue(Who + TEXT("le vol part"), M.IsLoading());
+	}
+	TestTrue(TEXT("faux : mode demandé"), Fake->Flown.Mode == EDroneUiMode::Free);
+	TestEqual(TEXT("liaison : mode demandé"), Flight.FlownMode, FString(TEXT("etherfpv.base/vol-libre")));
+	FDroneUiChoice Race;
+	Real->StartFlight(Race);
+	TestEqual(TEXT("liaison : contre-la-montre"), Flight.FlownMode, FString(TEXT("etherfpv.base/contre-la-montre")));
+	// Jeu sans ce mode : le vol libre reste seul.
+	Flight.Contents.RemoveAt(4);
+	TestFalse(TEXT("mode absent du catalogue"), FDroneUiSimBackend(Flight).HasTimeTrial());
 	return true;
 }
 #endif

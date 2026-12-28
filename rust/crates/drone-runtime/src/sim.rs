@@ -20,7 +20,7 @@ const HOLD_STEPS: u32 = 20;
 const PROBE_STEPS: u64 = 100;
 /// Voies envoyées un pas sur deux : 500 Hz.
 const RC_EVERY: u64 = 2;
-const ARMED_ABOVE_US: u16 = 1300;
+pub(crate) const ARMED_ABOVE_US: u16 = 1300;
 
 /// Réapparition : durée de la rotation montrée au gyro, puis attente de l'estimation.
 const TURN_STEPS: u32 = 200;

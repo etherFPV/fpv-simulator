@@ -2,9 +2,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::value::{RawValue, to_raw_value};
 
-/// À augmenter à chaque champ ajouté ou changé dans la fiche : un jeu plus ancien refuse alors de
+/// À augmenter à chaque champ ou raison ajouté ou changé dans la fiche : un jeu plus ancien refuse alors de
 /// la réécrire au lieu de perdre ce champ.
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
 
 /// Valeurs de [`Conditions::device`] qui peuvent avoir un record.
 pub const RADIO: &str = "radio";
@@ -86,6 +86,8 @@ pub enum Reason {
     World,
     Device,
     Mode,
+    /// Drone modifié, ou non livré avec le jeu.
+    Physics,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

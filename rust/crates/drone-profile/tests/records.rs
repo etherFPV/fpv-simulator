@@ -311,17 +311,17 @@ fn a_newer_document_is_left_alone() {
     let c = conditions();
     let mut profile = open(&root);
     assert!(kept(&mut profile, &c, Best::Lap, record(20_000), None));
-    let newer = r#"{"schema":2,"inconnu":true}"#;
+    let newer = r#"{"schema":3,"inconnu":true}"#;
     fs::write(revision(&root, 2), newer).unwrap();
 
     let answer = profile.submit(&c, Best::Lap, record(10_000), None);
-    assert!(matches!(answer, Err(ProfileError::Newer(2))), "{answer:?}");
+    assert!(matches!(answer, Err(ProfileError::Newer(3))), "{answer:?}");
     let (mut profile, notices) = Profile::open(&root, "pilote").unwrap();
     assert!(
         matches!(
             notices[..],
             [Notice::Unreadable {
-                why: ProfileError::Newer(2),
+                why: ProfileError::Newer(3),
                 ..
             }]
         ),
@@ -566,6 +566,89 @@ fn the_first_format_is_still_read() {
     assert_eq!(lap.labels.map_version, "1.0.0");
     assert!(profile.best(&c, Best::Lap, true).is_none());
     fs::remove_dir_all(root).unwrap();
+}
+
+/// Écrite le 28/12/2026 par le jeu d'avant la raison `Physics`, à ne jamais refaire.
+const BEFORE_PHYSICS: &str = include_str!("fiche-v1-classee.json");
+
+/// Dossier où `text` est la première fiche de `conditions()`.
+fn with_sheet(name: &str, text: &str) -> PathBuf {
+    let root = folder(name);
+    let first = revision(&root, 1);
+    fs::create_dir_all(first.parent().unwrap()).unwrap();
+    fs::write(first, text).unwrap();
+    root
+}
+
+#[test]
+fn a_modified_drone_never_beats_an_older_ranked_time() {
+    let root = with_sheet("avant-physique", BEFORE_PHYSICS);
+    let c = conditions();
+    let mut profile = open(&root);
+    let old = |p: &Profile| {
+        let best = |what| p.best(&c, what, true).unwrap().clone();
+        [best(Best::Lap), best(Best::ThreeLaps)]
+    };
+    let before = old(&profile);
+    assert_eq!(before.each_ref().map(|r| r.ns), [20_000, 61_000]);
+    assert!(before.iter().all(Record::ranked) && before[0].ghost.is_some());
+    let others = profile.best(&c, Best::Lap, false).unwrap();
+    assert_eq!(others.unranked, [Reason::Mode, Reason::World]);
+
+    let modified = |ns| Record {
+        unranked: vec![Reason::Physics],
+        ..record(ns)
+    };
+    assert!(kept(&mut profile, &c, Best::Lap, modified(10_000), None));
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::ThreeLaps,
+        modified(40_000),
+        None
+    ));
+    for profile in [&profile, &open(&root)] {
+        assert_eq!(old(profile), before);
+        let lap = profile.best(&c, Best::Lap, false).unwrap();
+        assert_eq!((lap.ns, &*lap.unranked), (10_000, &[Reason::Physics][..]));
+    }
+    // Le jeu d'avant ne connaît pas cette raison : il doit laisser la fiche, pas la croire abîmée.
+    let written = fs::read_to_string(revision(&root, 2)).unwrap();
+    assert!(written.starts_with(r#"{"schema":2,"#), "{written}");
+    assert_eq!(
+        fs::read_to_string(revision(&root, 1)).unwrap(),
+        BEFORE_PHYSICS
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Sceau correct, raison jamais vue : la fiche est mise de côté et signalée.
+#[test]
+fn an_unknown_reason_is_never_a_ranked_time() {
+    let data = BEFORE_PHYSICS.split_once(r#""data":"#).unwrap().1;
+    let data = data.strip_suffix("}").unwrap();
+    for (name, from, to) in [
+        ("inconnue", r#"["mode","world"]"#, r#"["future"]"#),
+        (
+            "inconnue-classee",
+            r#""unranked":[]"#,
+            r#""unranked":["future"]"#,
+        ),
+    ] {
+        let forged = data.replacen(from, to, 1);
+        assert_ne!(forged, data);
+        let hash = blake3::hash(forged.as_bytes()).to_hex();
+        let file = format!(r#"{{"schema":2,"blake3":"{hash}","data":{forged}}}"#);
+        let root = with_sheet(name, &file);
+        let (mut profile, notices) = Profile::open(&root, "pilote").unwrap();
+        assert!(matches!(notices[..], [Notice::Damaged { rev: 1, .. }]));
+        assert_eq!(lap_ns(&profile), None);
+        let c = conditions();
+        profile.submit(&c, Best::Lap, record(30_000), None).unwrap();
+        assert_eq!(lap_ns(&profile), Some(30_000));
+        assert_eq!(fs::read_to_string(revision(&root, 1)).unwrap(), file);
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 /// Une fiche copiée sous le nom d'une autre donnerait un record dans de mauvaises conditions.

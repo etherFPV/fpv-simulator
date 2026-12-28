@@ -48,9 +48,9 @@
 ## Points de relecture
 Une relecture par lot, demande GitHub en brouillon dès ce moment. **1**, après la tâche 2 : format et machine d'états, avant de les brancher. **2**, fin de A : coût de la boucle, rejeu, réapparition par interrupteur. **3**, fin de C : clé des records, coupure pendant l'écriture. **4**, fin de E : textes, conseils, seuils affichés comme supposés. B, P et D : relecture courte avant fusion.
 ## Tâche 0 : revérifier après les fusions
-- [ ] `DS_API_VERSION`, dernier `DS_EVENT_*`, dernière balise du journal (25, météo), taille du point de reprise.
-- [ ] `Session::start_in`, `Worker::obey`, `PoseSample.weather`, `Fly(Drone, Map, Weather, Damage)` ont la forme supposée ici.
-- [ ] Noter le `map_hash` d'`anneau-10` et les durées de `verifier.sh` : elles servent de départ.
+- [x] `DS_API_VERSION`, dernier `DS_EVENT_*`, dernière balise du journal (25, météo), taille du point de reprise. Trouvé : 9, 14, 25, 320 mots ; devient 10, 15, 28, inchangé.
+- [x] `Session::start_in`, `Worker::obey`, `PoseSample.weather`, `Fly(Drone, Map, Weather, Damage)` ont la forme supposée ici. Oui.
+- [x] Noter le `map_hash` d'`anneau-10` et les durées de `verifier.sh` : elles servent de départ. `cfa3db3f…4b0d` ; durée : `travail/mesures.csv`.
 # Lot A : contre-la-montre jouable, chronomètre exact
 ## Tâche 1 : plan d'un passage, dans `drone-course`
 Fichiers : `rust/crates/drone-course/src/{gate,lib}.rs`, `tests/crossing.rs`.
@@ -64,8 +64,8 @@ impl Gate {
 }
 ```
 `crossed` s'écrit avec `plane_crossed`, sans changer un résultat.
-- [ ] Essai `plane_crossing_tells_where` : portique de 2 m, coupé à 1,5 m à gauche et 0,2 m en haut : `crossed` rend `None`, `plane_crossed` rend ces écarts à 1e-12 près, dans les deux sens et incliné à -90°. Échoue si gauche et droite sont inversées.
-- [ ] Essais existants inchangés. `nix-shell --run "cd rust && cargo nextest run -p drone-course"` : tous réussis.
+- [x] Essai `plane_crossing_tells_where` : portique de 2 m, coupé à 1,5 m à gauche et 0,2 m en haut : `crossed` rend `None`, `plane_crossed` rend ces écarts à 1e-12 près, dans les deux sens et incliné à -90°. Échoue si gauche et droite sont inversées.
+- [x] Essais existants inchangés. `nix-shell --run "cd rust && cargo nextest run -p drone-course"` : tous réussis.
 ## Tâche 2 : crate `drone-rules`, course et vol libre
 Fichiers : `rust/crates/drone-rules/{Cargo.toml, src/{lib,mode,game,race}.rs, tests/{format,timing,rules}.rs, examples/cout.rs}`, `rust/Cargo.toml`. Dépendances : `content-id`, `drone-course`, `glam`, `serde`, `toml`, `blake3`, `arrayvec`.
 ```rust
@@ -117,18 +117,18 @@ Règles à respecter, toutes dans la conception, sections 5 et 6 :
 - Trois tours : consécutifs, sans réapparition entre eux ; l'état de la série (`Three`) vient des trois tours, jamais du dernier seul. Ralenti : plus de 20 ms de retard cumulé dans le tour [Supposé].
 - `kind = "lesson"` ou `"challenge"` : refus « demande une version plus récente du jeu ». Carte sans passage et mode `race` : `GameError::NoCourse`.
 Essais :
-- [ ] `lap_time_is_exact` : trajectoire circulaire connue à 10 m/s, portique tous les quarts : chaque tour à moins de 2 µs du temps calculé. Échoue si la fraction du pas est ignorée (écart jusqu'à 1 ms).
-- [ ] `ten_thousand_crossings` : graine fixe, 10 000 passages, vitesses de 1 à 80 m/s, un tiers à l'envers, un tiers hors ordre : aucun oubli, aucun de trop. Échoue si le sens n'est pas comparé.
-- [ ] `two_gates_in_one_step` : deux portiques à 3 cm, 80 m/s : deux événements, instants croissants ; dans l'ordre inverse, un seul.
-- [ ] `pause_and_freeze_cost_nothing` : 10 s en pause, puis 3 s de gel : même temps à 1 ns près ; un portique franchi au premier pas après la pause compte ; un gel donne `FROZEN`, une pause non.
-- [ ] `respawn_never_validates` : portique entre le lieu du choc et le départ : aucun passage, série de trois interrompue. Échoue si `respawned` garde la position.
-- [ ] `assisted_for_one_step_marks_the_lap` ; `slowdown_of_21_ms_is_unranked_19_is_not` ; `keyboard_is_never_ranked`.
-- [ ] `three_laps_keep_every_fault` : un tour assisté, un ralenti, puis un tour Acro propre : le dernier `Lap` est Acro et sans raison, sa série est `Assisted` avec `SLOWED` ; trois tours propres de plus : série Acro sans raison. Échoue si la série reprend l'état du dernier tour.
-- [ ] `missed_gate` : à 1,9 largeur : `GateMissed` ; à 2,1 : rien ; drapeau et haie : jamais. Le passage attendu ne change pas.
-- [ ] `lowering_the_switch_respawns_once` : en course, une demande ; en vol libre sans choc, aucune ; avec choc, une.
-- [ ] `format` : les deux modes livrés se lisent ; tableau de 60 fichiers faux (champ inconnu, `title`, `schema = 2`, identifiant impossible, `laps` négatif, 65 Kio), tous refusés sans plantage. Changer une valeur change `rules_blake3` ; changer un commentaire, non.
-- [ ] `no_alloc` : 10 000 pas avec tours et portiques, aucune allocation, même méthode que `weather/tests/no_alloc.rs`.
-- [ ] `examples/cout.rs budget` : 1 000 portiques, p99 < 10 µs, code 1 au-delà, 3 sans priorité. Ajouté à `verifier.sh` (`mesure cout-regles`, et `3:cout-regles` dans la liste des codes admis) ; 5 s au plus dans le budget de 120 s.
+- [x] `lap_time_is_exact` : trajectoire circulaire connue à 10 m/s, portique tous les quarts : chaque tour à moins de 2 µs du temps calculé. Échoue si la fraction du pas est ignorée (écart jusqu'à 1 ms).
+- [x] `ten_thousand_crossings` : graine fixe, 10 000 passages, vitesses de 1 à 80 m/s, un tiers à l'envers, un tiers hors ordre : aucun oubli, aucun de trop. Échoue si le sens n'est pas comparé.
+- [x] `two_gates_in_one_step` : deux portiques à 3 cm, 80 m/s : deux événements, instants croissants ; dans l'ordre inverse, un seul.
+- [x] `pause_and_freeze_cost_nothing` : 10 s en pause, puis 3 s de gel : même temps à 1 ns près ; un portique franchi au premier pas après la pause compte ; un gel donne `FROZEN`, une pause non.
+- [x] `respawn_never_validates` : portique entre le lieu du choc et le départ : aucun passage, série de trois interrompue. Échoue si `respawned` garde la position.
+- [x] `assisted_for_one_step_marks_the_lap` ; `slowdown_of_21_ms_is_unranked_19_is_not` ; `keyboard_is_never_ranked`. Réunis dans `a_series_keeps_the_faults_of_each_lap` et `conditions_unrank_and_a_change_cancels_the_lap`.
+- [x] `three_laps_keep_every_fault` : un tour assisté, un ralenti, puis un tour Acro propre : le dernier `Lap` est Acro et sans raison, sa série est `Assisted` avec `SLOWED` ; trois tours propres de plus : série Acro sans raison. Échoue si la série reprend l'état du dernier tour. Dans `a_series_keeps_the_faults_of_each_lap` (aide, appareil) et `slowdown_of_21_ms_is_unranked_19_is_not`.
+- [x] `missed_gate` : à 1,9 largeur : `GateMissed` ; à 2,1 : rien ; drapeau et haie : jamais. Le passage attendu ne change pas.
+- [x] `lowering_the_switch_respawns_once` : en course, une demande ; en vol libre sans choc, aucune ; avec choc, une.
+- [x] `format` : les deux modes livrés se lisent ; tableau de 60 fichiers faux (champ inconnu, `title`, `schema = 2`, identifiant impossible, `laps` négatif, 65 Kio), tous refusés sans plantage. Changer une valeur change `rules_blake3` ; changer un commentaire, non.
+- [x] `no_alloc` : 10 000 pas avec tours et portiques, aucune allocation, même méthode que `weather/tests/no_alloc.rs`.
+- [x] `examples/cout_regles.rs budget` : 1 000 portiques, p99 0,25 µs pour 10 permis (machine partagée). Retiré de `verifier.sh` après relecture : le coût du pas entier le couvre.
 Commande : `scripts/verifier.sh`, attendu : réussi, 60 s au plus. **Relecture 1.**
 ## Tâche 3 : règles dans la boucle, le journal et le catalogue
 Fichiers : `drone-runtime/src/{catalog,watch,session,journal,pose,lib}.rs` et leurs essais ; `drone-bf-link/src/status.rs` ; `drone-headless/src/{main,course}.rs` ; `extensions/etherfpv.base/{extension.toml, data/modes/{contre-la-montre,vol-libre}.toml}`.
@@ -142,12 +142,12 @@ impl FcStatus { pub fn assisted(&self) -> bool; }
 pub trait RcSource { /* … */ fn device(&self) -> Device { Device::Other } }
 pub struct GameSetup { pub mode: Arc<Mode>, pub course: Arc<Course> }
 pub struct Start { pub weather: Option<Arc<Weather>>, pub game: Option<GameSetup> }   // remplace le paramètre météo de `start_in`
-impl Session { pub fn restart(&mut self) -> bool; pub fn leave_game(&mut self) -> bool; }
+// `Session::reset` recommence ; quitter un mode : une autre session.
 pub enum EventKind { /* … */ Game(GameEvent) }
 pub struct Snapshot { /* … */ pub game: Option<GameView> }
 // pose.rs : PoseSample { …, pub game_ns: u64 }, interpolé ; jamais entre deux réapparitions
 // journal.rs
-pub const GAME: u8 = 26;      // mode (texte TOML), course (JSON), au premier pas ou au chargement ; vide : jeu quitté
+pub const GAME: u8 = 26;      // mode (texte TOML), course (JSON), au premier pas du journal
 pub const PILOT: u8 = 27;     // `Pilot`, à chaque changement seulement
 pub const LATE: u8 = 28;      // retard en ns
 impl Replay<'_> { pub fn poll_game(&mut self) -> Vec<(u64, GameEvent)>; }
@@ -158,17 +158,17 @@ impl Replay<'_> { pub fn poll_game(&mut self) -> Vec<(u64, GameEvent)>; }
 - Un journal commencé en plein essai ne rejoue les événements qu'à partir de la réapparition suivante : l'écrire dans la doc de `poll_game`.
 - `drone-headless parcours CARTE.json --mode contre-la-montre` : affiche les tours donnés par les règles et les compare aux passages déjà suivis. `rejeu FICHIER --carte CARTE.json` : rejoue dans le vrai décor et compare les événements de jeu à ceux du fichier texte du vol.
 Essais :
-- [ ] `catalog` : `mode` accepté ; identifiant interne différent : refus ; `contenu extensions/etherfpv.base` réussit après `--sceller`.
-- [ ] `game_does_not_touch_the_flight` : 20 s simulées, avec et sans mode : mêmes points de reprise, bit à bit ; `no_alloc` existant réussit avec un mode chargé. Échoue si les règles écrivent dans `Sim`.
-- [ ] `journal` : vol simulé avec pause, retard, changement d'aide et réapparition : le rejeu rend les mêmes événements et les mêmes nanosecondes ; `avant-meteo.dsvol` se lit encore. Échoue si `PILOT` ou `LATE` n'est pas écrit.
-- [ ] `game_time_follows_the_shown_pose` : temps lu avec 0, 7 et 33 ms de retard : écart égal au retard à 0,1 ms près ; en pause, constant.
-- [ ] `vols.sh` : `parcours anneau` prend `--mode contre-la-montre --tours 2 --journal`, puis `rejeu --carte`. Attendu : 2 tours, 21 passages avec la ligne de départ, écart avec l'ancien compteur < 1 ms, rejeu identique. Aucun vol de plus : le budget de 5 min ne bouge presque pas.
+- [x] `catalog` : `mode` accepté ; identifiant interne différent : refus ; `contenu extensions/etherfpv.base` réussit après `--sceller`.
+- [x] `game_does_not_touch_the_flight` : 20 s simulées, avec et sans mode : mêmes points de reprise, bit à bit ; `no_alloc` existant réussit avec un mode chargé. Échoue si les règles écrivent dans `Sim`. Nommé `the_rules_do_not_touch_the_flight`, 22 s. Allocations : comptées dans `drone-rules` seulement.
+- [x] `journal` : vol simulé avec pause, retard, changement d'aide et réapparition : le rejeu rend les mêmes événements et les mêmes nanosecondes ; `avant-meteo.dsvol` se lit encore. Échoue si `PILOT` ou `LATE` n'est pas écrit.
+- [x] `game_time_follows_the_shown_pose` : temps lu avec 0, 7 et 33 ms de retard : écart égal au retard à 0,1 ms près ; en pause, constant. Dans `pose.rs`, sur des poses fabriquées ; en vol réel, `essai.c vol`.
+- [x] `vols.sh` : `parcours anneau` prend `--mode contre-la-montre --tours 2 --journal`, puis `rejeu --carte`. Attendu : 2 tours, 21 passages avec la ligne de départ, écart avec l'ancien compteur < 1 ms, rejeu identique. Aucun vol de plus : le budget de 5 min ne bouge presque pas.
 Commandes : `scripts/verifier.sh`, puis `scripts/verifier.sh complet` : réussis, coût et cadence compris.
 ## Tâche 4 : API C et écran, contre-la-montre et vol libre
 Fichiers : `drone-cabi/{src/{lib,session,types,input,game}.rs, include/drone_sim.h, tests/essai.c}` ; `Plugins/DroneSim` (`DroneSimFlight.h`, `DroneSimSubsystem`, `DronePawn`) ; `Plugins/DroneUi` (`DroneUiSimBackend`, `DroneUiModel.cpp`, textes) ; `scripts/unreal.sh`.
 ```c
 #define DS_EVENT_GAME 15            /* object : DS_GAME_* ; data : passage ou tour, temps en s, écarts, raisons */
-enum { DS_COMMAND_RESTART, DS_COMMAND_LEAVE };   /* écrits en #define, comme le reste */
+#define DS_COMMAND_RESTART 0        /* quitter un mode : une autre session */
 typedef struct DsGameState {
   uint32_t kind, ready, lap_running, laps;
   uint64_t lap_ns;                  /* au même instant que `sample` avec ce retard */
@@ -194,12 +194,26 @@ virtual void Fly(const FString& Drone, const FString& Map, const FString& Weathe
 - Après un tour, le résultat reste 4 s, sans prendre les manches. « Réapparaître » du menu pause appelle `DS_COMMAND_RESTART`.
 - Menus : `HasTimeTrial()` vrai ; `Check` rend `Ranked`, `Unranked` avec sa raison (dégâts, météo), ou `Free`. Le record reste vide.
 Essais :
-- [ ] `essai.c` : `load_mode` avant le décor : `DS_ERROR_STATE` ; mode inconnu ou carte sans passage : refus avec texte ; `get_game_state` sans mode : `DS_ERROR_STATE`. `essai-c.sh vol` : le temps affiché croît, s'arrête en pause, `ready` suit l'interrupteur.
-- [ ] `DroneUi` : contre-la-montre avec rafales : « Non classé », raison du vent ; dégâts réalistes : raison des dégâts ; vol libre : ni note ni chronomètre. Même essai sur le faux et sur la liaison.
-- [ ] `scripts/unreal.sh essai-chrono` : `anneau-10`, météo `calme`, trajet d'`essai-meteo` prolongé jusqu'à repasser la ligne. Attendu dans le journal : `DRONESIM_TOUR numero=1 ns=… affiche=…`, les deux égaux au millième, portiques 11, chocs 0 ; image avec temps et prochain portique. Échoue si l'OSD calcule son propre temps.
-- [ ] `scripts/unreal.sh essai-recommencer` : choc contre le mur, interrupteur baissé puis relevé par les voies d'essai : armé en moins de 5 s, sans touche de clavier.
-- [ ] `essai-menus` : le second vol part en contre-la-montre ; le mode est gardé dans les réglages.
+- [x] `essai.c` : `load_mode` avant le décor : `DS_ERROR_STATE` ; mode inconnu ou carte sans passage : refus avec texte ; `get_game_state` sans mode : `DS_ERROR_STATE`. `essai-c.sh vol` : le temps affiché croît, s'arrête en pause, `ready` suit l'interrupteur.
+- [x] `DroneUi` : contre-la-montre avec rafales : « Non classé », raison du vent ; dégâts réalistes : raison des dégâts ; vol libre : ni note ni chronomètre. Même essai sur le faux et sur la liaison.
+- [x] `scripts/unreal.sh essai-chrono` : `anneau-10`, météo `calme`, trajet d'`essai-meteo` prolongé jusqu'à repasser la ligne. Depuis : deux tours classés, et l'écart entre eux ; les voies comptent comme une radio par `-DroneEssaiClasse`, absente du jeu livré. Attendu dans le journal : `DRONESIM_TOUR numero=1 ns=… affiche=…`, les deux égaux au millième, portiques 11, chocs 0 ; image avec temps et prochain portique. Échoue si l'OSD calcule son propre temps.
+- [x] `scripts/unreal.sh essai-recommencer` : choc contre le mur, interrupteur baissé puis relevé par les voies d'essai : armé en moins de 5 s, sans touche de clavier. Puis le bouton « Réapparaître », interrupteur resté levé : le drone reste désarmé.
+- [x] `essai-menus` : le second vol part en contre-la-montre ; le mode est gardé dans les réglages.
 Commandes : `scripts/unreal.sh compiler`, `essai-chrono`, `essai-recommencer`, `essai-menus`, `essai`, puis `scripts/verifier.sh complet`. **Relecture 2, fusion : le jeu a un vrai chronomètre.**
+### Sortie de la carte, ajoutée au lot A
+[Mesuré] Vrai Betaflight, `anneau-10` (80 × 60 m), vers le sud à 3,2 m/s : rien ne signale le bord. Le sol continue 50 m au-delà ; désarmé après, le drone tombe sans fin (−898 m en 58 s), jamais immobile, donc jamais réapparu seul. `reset` le ramène.
+- Aucune carte ne dit sa taille. Les bords viennent du décor chargé (`dscol::Scene::footprint`) : aucun fichier ni empreinte de carte ne change. Sans décor : sol sans fin.
+- Avertissement (`place`) sur les 50 derniers mètres de sol [Supposé] ; jamais dans une carte de 100 m ou moins de côté, sol compris. Au bout du sol : tour et série annulés, réapparition proposée ; l'interrupteur baissé suffit, même en chute. Ni mur, ni plafond, physique inchangée.
+### Choix faits en codant le lot A
+- `[setup]` n'accepte que `any`, et `laps` que 0 : le jeu ne contrôle pas encore d'autres valeurs, donc il les refuse (« version plus récente »).
+- `PlaneCrossing` dit aussi `inside`. L'identifiant du mode compte dans son empreinte.
+- `Lap` porte deux `Timed`, `lap` et `three`, de même forme.
+- Un choc étalé sur moins de 100 pas compte une fois [Supposé]. Le numéro de tour repart à chaque réapparition.
+- Journal commencé en plein essai : le rejeu ne donne les événements du jeu qu'après la réapparition suivante.
+- Calme se juge sur le contenu de la météo, pas sur son nom. Le vent réglé seul donne la raison météo.
+- Drone classé : `params_blake3` d'un drone livré, liste dans `drone-runtime/src/game.rs`, comparée au catalogue par un essai. Sinon raison `PHYSICS`, aussi dans `drone-profile` : fiche au schéma 2, le schéma 1 se relit.
+- Course refusée sur un parcours de moins de deux passages : osciller dans un portique donnerait des tours de 2 ms.
+- Meilleurs temps de la session : sans les tours ralentis ou gelés, oubliés si météo, milieu ou dégâts changent ; Acro et assisté ensemble jusqu'au lot C.
 # Lot B : profil et records
 ## Tâche 5 : crate `drone-profile`
 Fichiers : `rust/crates/drone-profile/{Cargo.toml, src/{lib,error,record,ghost}.rs, tests/{records,ghost}.rs}`. Dépendances : `content-id`, `doc-store`, `serde`, `serde_json`, `blake3`, `glam`. Elle ne dépend pas de `drone-rules` : A et B avancent sans s'attendre ; la conversion est dans la tâche 7.
@@ -219,7 +233,7 @@ pub struct WeatherKey { scenario_blake3: String, seed: u64, shelter: f64 }
 /// Affichés, jamais comparés.
 pub struct Labels { mode, map, map_version, drone, weather: String, throttle_limit, angle_limit: Option<String> }
 pub enum Best { Lap, ThreeLaps }
-pub enum Reason { Slowed, Frozen, Damage, Weather, World, Device, Mode }
+pub enum Reason { Slowed, Frozen, Damage, Weather, World, Device, Mode, Physics }
 pub struct Record { ns: u64, unix_s: u64, splits_ns: Vec<u64>, unranked: Vec<Reason>, ghost: Option<String>, labels: Labels }   // `ranked()` : `unranked` vide ; `ghost` rempli par `submit`
 impl Profile {
     /// `<root>/profiles/<id>/`. Les notes disent ce qui a été mis de côté.

@@ -74,6 +74,10 @@ impl DsCatalog {
         self.catalog.weather(&resolve(id)?).map_err(failed)
     }
 
+    pub fn mode(&self, id: &[u8]) -> Result<drone_runtime::Mode, Failure> {
+        self.catalog.mode(&resolve(id)?).map_err(failed)
+    }
+
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {
         DsPackage::new(self.catalog.map(&resolve(id)?).map_err(failed)?)
     }

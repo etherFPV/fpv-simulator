@@ -9,7 +9,7 @@ mod gate;
 mod validate;
 
 pub use error::CourseError;
-pub use gate::{Crossing, Gate, GateKind, Side};
+pub use gate::{Crossing, Gate, GateKind, PlaneCrossing, Side};
 
 use serde::{Deserialize, Serialize};
 

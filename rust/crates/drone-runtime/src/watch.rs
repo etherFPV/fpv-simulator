@@ -13,6 +13,8 @@ pub struct FcReport {
     pub seq: u64,
     pub armed: bool,
     pub angle_mode: bool,
+    /// Un mode d'assistance est actif, Angle compris.
+    pub assisted: bool,
     /// Ce qui empêche d'armer.
     pub blocks: ArmingBlocks,
     /// Écart à l'horizontale selon Betaflight, en radians.
@@ -126,6 +128,7 @@ fn watch(
             seq: report.seq + 1,
             armed: status.armed(),
             angle_mode: status.active_modes.contains(&mode::ANGLE),
+            assisted: status.assisted(),
             blocks: status.blocks,
             estimated_tilt: attitude.tilt_deg().to_radians(),
         };

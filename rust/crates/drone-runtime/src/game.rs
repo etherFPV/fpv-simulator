@@ -1,0 +1,493 @@
+//! Règles de jeu branchées sur la simulation, de la même façon en vol et au rejeu. Elles lisent
+//! [`Sim`] sans jamais y écrire.
+use crate::{Phase, Sim, SimCommand, TickOutput};
+use drone_core::{Environment, contact_points};
+use drone_course::Course;
+use drone_rules::{
+    Body, Events, Game, GameError, GameView, Mode, Pilot, Reasons, Request, Tick, Zone,
+};
+use glam::DVec3;
+use std::sync::Arc;
+use weather::Scenario;
+
+/// Seule météo classée, comparée par son contenu : même vol que sans météo, vent compris.
+const CALM: &str = include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml");
+
+/// `params_blake3` des drones livrés avec le jeu, seuls classés. Un essai les compare au catalogue.
+const DRONES: [&str; 3] = [
+    "637dd8bc0267f9663bafddd2dfc41b923c75ec3a756565ffdd847352513f4cf8",
+    "84cddb45825ad8ca35d422ad2f72505ee04355d50efa4f1b1da13009a9ac7021",
+    "ca105060aaa6af4ef04e8979255cf983b1fbaf168f46010a8545c1c4ed6350d0",
+];
+
+/// Mode choisi et ce qu'il doit savoir de la carte.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GameSetup {
+    pub mode: Arc<Mode>,
+    pub course: Arc<Course>,
+    /// Bords du décor. `None` : sol sans fin.
+    pub zone: Option<Zone>,
+}
+
+impl GameSetup {
+    /// `footprint` : voir `dscol::Scene::footprint`. Aucune carte ne dit sa taille, et l'ajouter
+    /// changerait son empreinte ; mais son sol s'arrête là où finit son décor.
+    pub fn new(mode: Arc<Mode>, course: Arc<Course>, footprint: Option<[[f64; 2]; 2]>) -> Self {
+        let zone = footprint.map(|[min, max]| Zone { min, max });
+        Self { mode, course, zone }
+    }
+}
+
+pub(crate) struct Referee {
+    pub setup: Arc<GameSetup>,
+    game: Game,
+    calm: Option<Scenario>,
+    /// Le drone est livré avec le jeu.
+    shipped: bool,
+}
+
+impl Referee {
+    pub fn new(setup: Arc<GameSetup>, sim: &Sim, ns: u64) -> Result<Self, GameError> {
+        let p = sim.params();
+        let body = Body {
+            mass_kg: p.body.mass_kg,
+            radius_m: contact_points(p).map(|r| r.length()).fold(0.0, f64::max),
+        };
+        let game = Game::new(
+            setup.mode.clone(),
+            setup.course.clone(),
+            setup.zone,
+            body,
+            ns,
+        )?;
+        let mut referee = Self {
+            setup,
+            game,
+            calm: Scenario::from_toml(CALM).ok(),
+            shipped: DRONES.contains(&&*p.physics_hash()),
+        };
+        referee.judge(sim);
+        Ok(referee)
+    }
+
+    /// Après [`Sim::advance`]. `late_ns` : retard abandonné juste avant ce pas.
+    pub fn step(
+        &mut self,
+        sim: &Sim,
+        done: &TickOutput,
+        pilot: &Pilot,
+        late_ns: u64,
+        out: &mut Events,
+    ) -> Option<Request> {
+        if done.unstable {
+            self.respawned(sim, out);
+            return None;
+        }
+        let flying = sim.phase() == Phase::Flying;
+        if flying {
+            self.game.lost(late_ns);
+        } else if sim.phase() == Phase::Frozen {
+            self.game.frozen();
+        }
+        let tick = Tick {
+            flying,
+            position: sim.state().position,
+            velocity: sim.state().velocity,
+            impulse: done.impulse,
+            pilot,
+        };
+        self.game.step(&tick, out)
+    }
+
+    fn respawned(&mut self, sim: &Sim, out: &mut Events) {
+        self.game.respawned(out);
+        // Les dégâts demandés prennent effet ici.
+        self.judge(sim);
+    }
+
+    /// Ce qui empêche de classer un temps, d'après les conditions du vol.
+    fn judge(&mut self, sim: &Sim) {
+        let (env, wind) = sim.environment();
+        let mut all = Reasons::default();
+        if sim.damage().is_on() {
+            all |= Reasons::DAMAGE;
+        }
+        let scenario = sim.weather().map(|w| &w.setup().scenario);
+        if wind != DVec3::ZERO || scenario.is_some_and(|s| Some(s) != self.calm.as_ref()) {
+            all |= Reasons::WEATHER;
+        }
+        if *env != Environment::default() {
+            all |= Reasons::WORLD;
+        }
+        if !self.shipped {
+            all |= Reasons::PHYSICS;
+        }
+        self.game.conditions(all);
+    }
+
+    pub fn ns(&self) -> u64 {
+        self.game.ns()
+    }
+
+    pub fn is_fresh(&self) -> bool {
+        self.game.is_fresh()
+    }
+
+    pub fn view(&self) -> GameView {
+        self.game.view()
+    }
+}
+
+/// Suit une demande et prévient les règles.
+pub(crate) fn apply(sim: &mut Sim, referee: Option<&mut Referee>, c: SimCommand, out: &mut Events) {
+    let respawn = matches!(c, SimCommand::Reset | SimCommand::Restarted);
+    let changes = matches!(c, SimCommand::Environment(_) | SimCommand::Weather(_));
+    let accepted = changes && !sim.maybe_armed();
+    sim.apply(c);
+    match referee {
+        Some(r) if respawn => r.respawned(sim, out),
+        Some(r) if accepted => r.judge(sim),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::journal::GameInput;
+    use crate::sim::{Checkpoint, Pose, SimConfig};
+    use crate::{ARM_CHANNEL, Header, Recorder, Replay, TickInput};
+    use drone_core::World;
+    use drone_course::{Direction, Gate, GateKind, Pass, Start};
+    use drone_rules::{Device, Flight, GameEvent};
+    use weather::{Setup, Weather};
+
+    const RACE: &str =
+        include_str!("../../../../extensions/etherfpv.base/data/modes/contre-la-montre.toml");
+
+    /// Un cadre couché à 3 m du sol : un tour monte à travers, puis redescend.
+    fn setup() -> GameSetup {
+        let gate = Gate {
+            id: "a".into(),
+            kind: GateKind::Gate,
+            center_m: [0.0, 0.0, 3.0],
+            azimuth_deg: 0.0,
+            tilt_deg: 90.0,
+            width_m: 10.0,
+            height_m: 10.0,
+            side: None,
+        };
+        let pass = |direction| Pass {
+            gate: "a".into(),
+            direction,
+        };
+        GameSetup {
+            mode: Arc::new(Mode::from_toml(RACE, "etherfpv.base").unwrap()),
+            course: Arc::new(Course {
+                schema: 1,
+                start: Start {
+                    position_m: [0.0; 3],
+                    azimuth_deg: 0.0,
+                },
+                gates: vec![gate],
+                passes: vec![pass(Direction::Forward), pass(Direction::Backward)],
+                finish: 0,
+                default_laps: 1,
+            }),
+            zone: Some(Zone {
+                min: [-80.1; 2],
+                max: [80.3; 2],
+            }),
+        }
+    }
+
+    type Told = Vec<(u64, GameEvent)>;
+
+    /// Comme la boucle de vol : 22 s de montées et descentes, avec tout ce que les règles lisent.
+    /// `record` : pas où commence le journal.
+    fn fly(name: &str, with_game: bool, record: u32) -> (Told, Checkpoint, Vec<u8>) {
+        let text =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let config = SimConfig {
+            params: drone_params::DroneParams::from_toml(text).unwrap(),
+            world: World::flat(0.0),
+            env: Environment::default(),
+            wind: DVec3::ZERO,
+            start: Pose {
+                ground: DVec3::ZERO,
+                yaw: 0.0,
+            },
+            seed: 3,
+            damage: crate::Level::Off,
+        };
+        let path = std::env::temp_dir().join(format!("{name}-{}.dsvol", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut journal = None;
+        let mut sim = Sim::new(config);
+        let referee = Referee::new(Arc::new(setup()), &sim, 0).unwrap();
+        let mut referee = with_game.then_some(referee);
+        let (mut told, mut times) = (vec![], vec![]);
+        let breeze = include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml");
+        let breeze = Weather::new(Setup {
+            scenario: Scenario::from_toml(breeze).unwrap(),
+            seed: 5,
+            shelter: 1.0,
+            ground_z_m: 0.0,
+        });
+        let breeze = Arc::new(breeze.unwrap());
+        for k in 0..22_000u32 {
+            if k == record {
+                let header = Header::new(sim.config(), [0; 32]);
+                journal = Some(Recorder::create(&path, &header).unwrap());
+            }
+            let mut recorder = journal.as_mut().map(|(r, _)| r);
+            let mut events = Events::new();
+            let command = match k {
+                4_000 => Some(SimCommand::Pause(true)),
+                4_700 => Some(SimCommand::Pause(false)),
+                11_000 => Some(SimCommand::Reset),
+                11_500 => Some(SimCommand::Weather(Some(breeze.clone()))),
+                _ => None,
+            };
+            if let Some(c) = command {
+                if let Some(r) = &mut recorder {
+                    r.command(&c);
+                }
+                apply(&mut sim, referee.as_mut(), c, &mut events);
+            }
+            let armed = !(11_000..12_000).contains(&k);
+            // Suit une hauteur qui monte et descend de 2 m autour du cadre.
+            let t = f64::from(k) * 1e-3;
+            let s = sim.state();
+            let push = 3.0 + 2.0 * (2.0 * t).sin() - s.position.z;
+            let throttle = (0.2 + 0.1 * push - 0.05 * s.velocity.z).clamp(0.02, 0.9);
+            let mut rc = [1500; 16];
+            rc[ARM_CHANNEL] = if armed { 2000 } else { 1000 };
+            let input = TickInput {
+                motors: Some([if armed { throttle as f32 } else { 0.0 }; 4]),
+                rc: Some(rc),
+                estimated_tilt: Some(0.0),
+            };
+            let pilot = Pilot {
+                armed,
+                assisted: k == 6_000,
+                switch_up: armed,
+                device: Device::Radio,
+                blocks: 0,
+            };
+            let late_ns = if k == 9_000 { 21_000_000 } else { 0 };
+            if let Some(r) = &mut recorder {
+                let game = referee.as_ref().map(|referee| GameInput {
+                    referee,
+                    pilot,
+                    late_ns,
+                });
+                r.tick_in_game(&mut sim, &input, game);
+                r.wait_for_disk();
+            }
+            let step = sim.steps();
+            told.extend(events.drain(..).map(|e| (step, e)));
+            let done = sim.advance(&input);
+            if let Some(r) = &mut referee {
+                r.step(&sim, &done, &pilot, late_ns, &mut events);
+                times.push(r.ns());
+            }
+            let step = sim.steps();
+            told.extend(events.into_iter().map(|e| (step, e)));
+        }
+        // L'affichage calcule entre deux temps : un recul déborderait.
+        assert!(times.is_sorted(), "le temps de jeu a reculé");
+        let (recorder, writer) = journal.unwrap();
+        drop(recorder);
+        writer.finish().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        (told, sim.checkpoint(), bytes)
+    }
+
+    fn replay(bytes: &[u8]) -> Told {
+        let mut replay = Replay::new(bytes, World::flat(0.0), [0; 32]).unwrap();
+        assert!(replay.run_to_end().unwrap() > 1_000);
+        replay.poll_game()
+    }
+
+    #[test]
+    fn the_replay_gives_the_same_laps_to_the_nanosecond() {
+        let (told, _, bytes) = fly("jeu-entier", true, 0);
+        let laps: Vec<_> = told
+            .iter()
+            .filter_map(|(_, e)| match e {
+                GameEvent::Lap { lap, .. } => Some(*lap),
+                _ => None,
+            })
+            .collect();
+        // Le vol contient bien ce que le journal doit garder.
+        assert!(
+            laps.iter().any(|l| l.flight == Flight::Assisted),
+            "{laps:?}"
+        );
+        assert!(laps.iter().any(|l| l.unranked == Reasons::SLOWED));
+        assert!(laps.iter().any(|l| l.unranked == Reasons::WEATHER));
+        assert!(laps.iter().any(|l| l.unranked == Reasons::default()));
+        assert_eq!(replay(&bytes), told);
+    }
+
+    #[test]
+    fn a_journal_begun_in_flight_speaks_after_the_next_respawn() {
+        let (told, _, bytes) = fly("jeu-en-route", true, 7_500);
+        let respawn = told.iter().position(|(_, e)| *e == GameEvent::Respawn);
+        let after = &told[respawn.unwrap()..];
+        assert!(after.len() > 5);
+        assert_eq!(replay(&bytes), after);
+    }
+
+    #[test]
+    fn the_rules_do_not_touch_the_flight() {
+        let (told, with, _) = fly("jeu-avec", true, 0);
+        let (none, without, bytes) = fly("jeu-sans", false, 0);
+        assert!(!told.is_empty() && none.is_empty());
+        assert!(with == without, "état final différent");
+        assert_eq!(replay(&bytes), []);
+    }
+
+    /// Betaflight muet, puis calcul impossible : la boucle et le rejeu préviennent les règles.
+    #[test]
+    fn a_freeze_and_an_impossible_state_reach_the_rules() {
+        let mut sim = still_sim(&drone(), Environment::default(), DVec3::ZERO);
+        let mut r = Referee::new(Arc::new(setup()), &sim, 0).unwrap();
+        let pilot = Pilot {
+            armed: true,
+            device: Device::Radio,
+            ..Pilot::default()
+        };
+        let mut told = Events::new();
+        let mut go = |sim: &mut Sim, z: f64, motors: bool, r: &mut Referee| {
+            let mut s = *sim.state();
+            s.position = DVec3::Z * z;
+            sim.set_state(s);
+            let input = TickInput {
+                motors: motors.then_some([0.0; 4]),
+                rc: Some([1000; 16]),
+                estimated_tilt: None,
+            };
+            let done = sim.advance(&input);
+            r.step(sim, &done, &pilot, 0, &mut told);
+            std::mem::take(&mut told)
+        };
+        go(&mut sim, 2.9, true, &mut r);
+        go(&mut sim, 3.1, true, &mut r);
+        assert!(r.view().lap_start_ns.is_some());
+        assert_eq!(r.view().unranked, Reasons::default());
+        for _ in 0..40 {
+            go(&mut sim, 5.0, false, &mut r);
+        }
+        assert_eq!(sim.phase(), Phase::Frozen);
+        assert_eq!(r.view().unranked, Reasons::FROZEN);
+        go(&mut sim, 5.0, true, &mut r);
+        let events = go(&mut sim, f64::NAN, true, &mut r);
+        assert_eq!(events.as_slice(), [GameEvent::Respawn]);
+        assert_eq!(r.view().lap_start_ns, None);
+    }
+
+    fn drone() -> String {
+        include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml")
+            .into()
+    }
+
+    fn still_sim(drone: &str, env: Environment, wind: DVec3) -> Sim {
+        Sim::new(SimConfig {
+            params: drone_params::DroneParams::from_toml(drone).unwrap(),
+            world: World::flat(0.0),
+            env,
+            wind,
+            start: Pose {
+                ground: DVec3::ZERO,
+                yaw: 0.0,
+            },
+            seed: 1,
+            damage: crate::Level::Off,
+        })
+    }
+
+    /// Raisons affichées au départ.
+    fn at_start(sim: &Sim) -> Reasons {
+        let r = Referee::new(Arc::new(setup()), sim, 0).unwrap();
+        let mut all = r.view().unranked;
+        // Pas encore de radio dans cet essai.
+        assert!(all.contains(Reasons::DEVICE));
+        all.0 &= !Reasons::DEVICE.0;
+        all
+    }
+
+    /// Le vent seul n'est pas un autre monde.
+    #[test]
+    fn a_plain_wind_is_named_as_weather() {
+        let sim = still_sim(&drone(), Environment::default(), DVec3::X);
+        assert_eq!(at_start(&sim), Reasons::WEATHER);
+    }
+
+    /// Une extension peut appeler « calme » n'importe quelle météo.
+    #[test]
+    fn calm_is_judged_on_its_content() {
+        let calm = include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml");
+        let false_calm = calm.replace("wind_mps = 0.0", "wind_mps = 9.0");
+        let false_calm = false_calm.replace("gust_mps = 0.0", "gust_mps = 9.0");
+        for (text, expected) in [(calm, Reasons::default()), (&false_calm, Reasons::WEATHER)] {
+            let w = Weather::new(Setup {
+                scenario: Scenario::from_toml(text).unwrap(),
+                seed: 5,
+                shelter: 0.0,
+                ground_z_m: 0.0,
+            });
+            let mut sim = still_sim(&drone(), Environment::default(), DVec3::ZERO);
+            sim.set_weather(Some(Arc::new(w.unwrap()))).unwrap();
+            assert_eq!(at_start(&sim), expected);
+        }
+    }
+
+    /// Tous les drones livrés sont classés, et une fiche retouchée ne l'est pas.
+    #[test]
+    fn only_shipped_drones_are_ranked() {
+        let base = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../extensions/etherfpv.base"
+        );
+        let base = crate::catalog::ContentCatalog::open(base.as_ref()).unwrap();
+        let shipped = base.entries().iter().filter(|e| e.kind == "drone");
+        let mut count = 0;
+        for e in shipped {
+            let params = base.drone(&e.id).unwrap().params;
+            let sim = |p: &drone_params::DroneParams| {
+                still_sim(&p.to_toml(), Environment::default(), DVec3::ZERO)
+            };
+            assert_eq!(at_start(&sim(&params)), Reasons::default(), "{}", e.id);
+            let mut mine = params;
+            mine.body.mass_kg *= 0.9;
+            assert_eq!(at_start(&sim(&mine)), Reasons::PHYSICS, "{}", e.id);
+            count += 1;
+        }
+        assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn each_condition_has_its_reason() {
+        let mars = Environment {
+            gravity: 3.7,
+            ..Environment::default()
+        };
+        let sim = still_sim(&drone(), mars, DVec3::ZERO);
+        assert_eq!(at_start(&sim), Reasons::WORLD);
+        let mut hurt = still_sim(&drone(), Environment::default(), DVec3::ZERO);
+        assert_eq!(at_start(&hurt), Reasons::default());
+        // Suivi à la réapparition : les règles l'apprennent là.
+        let mut r = Referee::new(Arc::new(setup()), &hurt, 0).unwrap();
+        let mut told = Events::new();
+        for c in [
+            SimCommand::Damage(crate::Level::Simplified),
+            SimCommand::Reset,
+        ] {
+            apply(&mut hurt, Some(&mut r), c, &mut told);
+        }
+        assert!(r.view().unranked.contains(Reasons::DAMAGE));
+    }
+}

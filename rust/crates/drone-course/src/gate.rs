@@ -61,6 +61,20 @@ pub struct Crossing {
     pub forward: bool,
 }
 
+/// Le plan de l'objet, coupé même hors de ses limites.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaneCrossing {
+    /// Comme [`Crossing::t`].
+    pub t: f64,
+    /// Vrai dans le sens de l'azimut.
+    pub forward: bool,
+    /// Écarts depuis le centre, vus dans le sens de l'azimut, quel que soit le sens du passage.
+    pub left_m: f64,
+    pub up_m: f64,
+    /// Dans les limites : l'objet est franchi.
+    pub inside: bool,
+}
+
 impl Gate {
     /// Franchissement de cet objet par le segment `p0` → `p1`, en mètres ENU.
     ///
@@ -72,6 +86,15 @@ impl Gate {
     /// Le sens est rendu, pas jugé : c'est à l'appelant de le comparer au
     /// passage attendu. Une coordonnée non finie ne franchit rien.
     pub fn crossed(&self, p0: [f64; 3], p1: [f64; 3]) -> Option<Crossing> {
+        let c = self.plane_crossed(p0, p1).filter(|c| c.inside)?;
+        Some(Crossing {
+            t: c.t,
+            forward: c.forward,
+        })
+    }
+
+    /// Comme [`Gate::crossed`], mais aussi hors des limites : dit où le plan est coupé.
+    pub fn plane_crossed(&self, p0: [f64; 3], p1: [f64; 3]) -> Option<PlaneCrossing> {
         let [ahead, left, up] = self.axes();
         let from_center = |p: [f64; 3]| std::array::from_fn(|i| p[i] - self.center_m[i]);
         let (r0, r1): ([f64; 3], [f64; 3]) = (from_center(p0), from_center(p1));
@@ -87,8 +110,27 @@ impl Gate {
         };
         let t = d0 / (d0 - d1);
         let hit = std::array::from_fn(|i| r0[i] + t * (r1[i] - r0[i]));
-        self.allows(dot(left, hit), dot(up, hit))
-            .then_some(Crossing { t, forward })
+        let (left_m, up_m) = (dot(left, hit), dot(up, hit));
+        Some(PlaneCrossing {
+            t,
+            forward,
+            left_m,
+            up_m,
+            inside: self.allows(left_m, up_m),
+        })
+    }
+
+    /// Distance d'un point du plan au bord de l'ouverture, négative dehors. `None` pour un
+    /// drapeau ou une haie.
+    pub fn edge_distance(&self, left_m: f64, up_m: f64) -> Option<f64> {
+        let side = self.width_m / 2.0 - left_m.abs();
+        let height = self.height_m / 2.0 - up_m.abs();
+        let distance = if side < 0.0 && height < 0.0 {
+            -(side * side + height * height).sqrt()
+        } else {
+            side.min(height)
+        };
+        (self.kind == GateKind::Gate).then_some(distance)
     }
 
     /// Le point du plan, mesuré depuis le centre, est-il dans les limites ?
