@@ -27,9 +27,13 @@ Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'es
 
 `scripts/essai-paquet.sh JEU` essaie un jeu empaqueté comme chez un joueur : menus, vol, jeu tué net et textes de panne à la manette virtuelle en Shipping, vols automatiques en Development. Les images `refus.png` et `avant-vol.png` se relisent à l'œil. La partie `rendu` mesure les images par seconde, à demander, machine calme. Il exige `/dev/uinput`. À lancer avant une version ; il n'entre pas dans `verifier.sh`.
 
+`scripts/niveaux.sh` (environ 4 min) fait voler 20 fois chaque niveau d'adversaire sur `anneau-10` et `bando` : au moins 18 arrivées, temps médians dans l'ordre. À lancer quand le pilote, les niveaux ou un tracé changent.
+
 ## Mesures de temps
 
 Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`), celui de la météo, le contrôle des plus grandes cartes (`cout-cartes`) et la cadence avec Betaflight (60 s). Le temps processeur dépend lui aussi de la charge : cœurs et mémoire sont partagés. Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.
+
+Un vol qui ne rate que la règle des silences (20 ms) pendant que d'autres programmes prennent plus de 2 cœurs ne prouve rien : le contrôle refait alors tous les vols seuls, et ce second essai décide. Machine calme ou autre faute : c'est un échec.
 
 Une machine déjà occupée est refusée en 2 s. Les contrôles de toutes les copies de travail partagent un verrou (`mesure.verrou`, dans le dossier git commun) : plusieurs peuvent compiler et essayer ensemble, une mesure passe seule. Cette attente ne compte pas dans le budget ; après 5 min, une mesure rend le code 3 et un autre contrôle échoue. Une compilation lancée à la main et Unreal n'ont pas ce verrou : la limite de 2 cœurs les voit.
 

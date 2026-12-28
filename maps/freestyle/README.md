@@ -11,13 +11,15 @@
 - **Autour** : portique de levage, réservoir sur pieds, deux poteaux, deux pans de mur percés.
 - **Départ** : à l'ouest, face à une ouverture de 2,4 m, 24 m libres devant.
 
+- **Rez-de-chaussée** : dalle de béton dans les trois bâtiments, ajoutée le 28/12/2026. Tour entier volé à nouveau avec elle : 6 vols sur 6 sans choc, à 100 % de la vitesse estimée.
+
 ### Mesures, sur la forme seule
 | Critère | Voulu | Obtenu |
 |---|---|---|
 | Puits de 3 dalles ou plus | 2 | 3, dont un de 6 dalles ouvert sur le ciel |
 | Boucles fenêtre, trou, fenêtre | 4 | 25 |
 | Objets isolés à contourner | 4 | 6 |
-| Objets | 5 000 au plus | 1 199, et 33 segments de câble |
+| Objets | 5 000 au plus | 1 202, et 33 segments de câble |
 | Ouvertures difficiles, 1,2 à 1,5 m | 15 % (supposé) | **environ 2 %** : à compléter quand le générateur saura régler les tailles |
 
 Critères, origine des valeurs et sources : `docs/etudes/2026-12-27-criteres-bando-freestyle.md`. Les seuils y sont publiés, calculés ou **supposés**.
@@ -60,6 +62,8 @@ Avec le nouveau pilote d'essai, 2 vols sur 24 à 100 % ont touché le bord du tr
 | Tour estimé | 38,4 s | 38,4 s |
 
 Critère fixé avant les vols : 24 vols sur 24 sans choc à 100 %, et un écart au tracé de 0,40 m au plus au passage du trou (marge du profil expert), mesuré entre 58 et 74 m au nord. **Il n'est pas tenu** : aucun choc, mais 6 vols sur 24 dépassent 0,40 m. La carte n'entre pas dans le catalogue.
+
+**Hors de cette zone** : les plus grands écarts du tour ne sont pas au trou, mais à la sortie `p11-breche-nord`, vers 80 à 82 m au nord, avec ou sans dalle au rez-de-chaussée. Vu à la relecture du 28/12/2026 sur 24 vols, sans choc ; ce critère ne les compte pas.
 
 Vols du 28/12/2026, `5inch-6s` non calé, un tour, par paires lancées ensemble :
 

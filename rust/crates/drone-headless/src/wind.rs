@@ -1,7 +1,7 @@
 //! Effet d'un vent régulier, calculé par le noyau seul : ni turbulence, ni Betaflight.
-use crate::hover::hover;
 use drone_core::{Environment, Inputs, SUBSTEP_S, State, World, step};
 use drone_params::DroneParams;
+use drone_pilot::hover::hover;
 use glam::{DQuat, DVec3};
 
 /// Vents de la comparaison, en m/s.
@@ -75,7 +75,7 @@ fn published_wind(tilt: f64) -> f64 {
 }
 
 pub fn report(p: &DroneParams) -> Result<(), String> {
-    hover(p).ok_or("Ce drone est trop lourd pour ses moteurs")?;
+    hover(p, &Environment::default()).ok_or("Ce drone est trop lourd pour ses moteurs")?;
     for wind in WINDS {
         let tilt = tilt(p, wind);
         let same = published_wind(tilt);

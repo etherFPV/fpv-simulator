@@ -1,0 +1,44 @@
+# Forêt, étape F2 : feuillage, sol et brume
+
+Conception : `2026-12-27-carte-poursuite-foret-design.md`, sections 5 et 7. Suite de `2026-12-28-cartes-foret-f1.md`.
+
+**Terminée quand** : 400 arbres, 1080p, p99 ≤ 16,6 ms sur la 890M. L'essai de cadence passe en premier ; s'il échoue, on allège avant d'écrire le reste.
+
+## Faits
+- [Vérifié] ez-tree : code et feuilles MIT, écorces CC0 (ambientCG). `createGeometry(detail)`, qui allège un arbre sans changer sa silhouette, n'existe que dans la version 2.0.0 de son dépôt (commit `dcf309bd86bd`) ; npm en est à 1.1.0, sans elle.
+- [Vérifié] Il tourne sous Node sans navigateur ni programme d'installation. Même graine, mêmes arbres, selon son journal des versions ; à contrôler par empreinte.
+- [Mesuré] Triangles par arbre, bois et feuilles, trois niveaux de détail :
+
+| Modèle | De près | Moyen | Loin |
+|---|---|---|---|
+| Frêne moyen | 20 000 | 5 846 | 2 524 |
+| Chêne moyen | 13 806 | 4 034 | 2 186 |
+| Tremble moyen | 7 200 | 2 066 | 884 |
+| Pin moyen | 19 872 | 5 788 | 1 980 |
+
+- [Calculé] 400 frênes, tous de près : 8 millions de triangles ; tous au loin : 1 million. Les niveaux de détail et l'image plate ne sont donc pas une option.
+- Ses unités ne sont pas des mètres : un frêne moyen a 80 de haut pour 2 de rayon. À 0,35 m de rayon, il fait 14 m [Calculé].
+
+## Choix
+| Choix | Raison | Si c'est faux |
+|---|---|---|
+| Le tronc de F1 reste l'objet solide, jusqu'à `clear_trunk_m` ; le houppier se pose au-dessus | Ce que l'on touche et ce que l'on voit restent les mêmes, sans nouveau calcul de choc | Proxy par modèle, à 5 cm du visuel |
+| Le houppier est un décor du jeu, choisi par la clé de l'arbre ; il n'entre pas dans le paquet | Aucune empreinte ne change ; le module de carte n'est pas encore utilisable | Modules dans le paquet |
+| Houppier traversable, sauf mention contraire à l'écran | Il est au-dessus de 7 m, loin du parcours | Grosses branches solides, comme le veut la conception : point ouvert |
+| Six modèles : deux frênes, deux chênes, un tremble, un pin | Variété, et peu de lots à dessiner | — |
+| Arbres fabriqués une fois et rangés comme les autres décors (`scripts/decors.sh`) ; Node ne sert qu'à la fabrication | Rien de plus dans le jeu | — |
+
+## Tâches
+- [ ] **Essai de cadence**, dans la maquette, hors du jeu : la boucle du club et ses 430 arbres, 1080p, sans VSync ni Lumen, vol de 60 s sur la ligne, machine calme. Cas : troncs seuls, arbres sans ombre des feuilles, arbres avec ombres proches.
+- [ ] Si p99 > 16,6 ms, réduire dans l'ordre de la conception : ombres du feuillage, feuilles, fougères, distance de vue. Noter chaque mesure, même mauvaise.
+- [ ] Image plate au loin, et passage sans saut visible entre niveaux.
+- [ ] Fabrication reproductible : commit figé, graines notées, empreinte des fichiers ; notice MIT et écorces dans les crédits.
+- [ ] Sol de forêt et brume légère, avec le sol prolongé jusqu'à l'horizon (décision 50).
+- [ ] Vue dans le jeu : `Plugins/`, quand simu-dev le rend. Le contrôle ne voit pas le feuillage : dire « feuillage non pris en compte » tant qu'il cache la vue sans être compté.
+- [ ] Aspect manga : mêmes arbres, aplats et contours.
+- [ ] `undergrowth` : fougères de 15 cm au plus, sans collision.
+- [ ] Image et vol dans le jeu ; `scripts/verifier.sh complet` ; demande en brouillon.
+
+## Points ouverts
+- Grosses branches solides : utiles seulement si une branche passe sous 7 m.
+- 4 000 arbres (F4) : à mesurer avec la même scène, sans rien promettre.

@@ -21,22 +21,26 @@ pub fn command(throttle: f64) -> f64 {
 }
 
 /// Batterie pleine, loin du sol. `None` si le drone ne peut pas se porter.
-pub fn hover(p: &DroneParams) -> Option<Hover> {
-    push(p, Environment::default().gravity)
+pub fn hover(p: &DroneParams, env: &Environment) -> Option<Hover> {
+    push(p, env, env.gravity)
 }
 
 /// Gaz qui donnent cette poussée par kilo, en m/s², sur place. `None` : trop pour ce drone.
-pub fn push(p: &DroneParams, wanted: f64) -> Option<Hover> {
+pub fn push(p: &DroneParams, env: &Environment, wanted: f64) -> Option<Hover> {
     let world = World::flat(-1e6);
+    // 0,5 s : les moteurs sont stabilisés, la batterie n'a presque pas baissé. Plus long, dix
+    // constantes de temps, pour de grandes hélices.
+    let r = &p.rotors[0];
+    let lag_s = r.j_kg_m2 * r.motor.r_eff_ohm * r.motor.kv_rad_s_v.powi(2);
+    let steps = (0.5_f64.max(10.0 * lag_s) / SUBSTEP_S).round() as usize;
     let settle = |command: f64| {
         let mut s = State::new(p, DVec3::ZERO, DQuat::IDENTITY);
         let input = Inputs {
             motor_cmd: [command; 4],
             wind: [DVec3::ZERO; 5],
-            env: Environment::default(),
+            env: env.clone(),
         };
-        // 0,5 s : les moteurs sont stabilisés, la batterie n'a presque pas baissé.
-        for _ in 0..2_000 {
+        for _ in 0..steps {
             s.velocity = DVec3::ZERO;
             step(&mut s, p, &input, &world, SUBSTEP_S);
         }
@@ -61,12 +65,23 @@ pub fn push(p: &DroneParams, wanted: f64) -> Option<Hover> {
     })
 }
 
+/// Poussée par kilo et manche des gaz, croissants, jusqu'au plus fort que ce drone sait donner, sur Terre.
+pub fn table(p: &DroneParams) -> Vec<[f64; 2]> {
+    let pushes = (1..40).map(|k| 2.0 * f64::from(k));
+    pushes
+        .map_while(|wanted| Some([wanted, push(p, &Environment::default(), wanted)?.throttle]))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn of(text: &str) -> Option<Hover> {
-        hover(&DroneParams::from_toml(text).unwrap())
+        hover(
+            &DroneParams::from_toml(text).unwrap(),
+            &Environment::default(),
+        )
     }
 
     #[test]
