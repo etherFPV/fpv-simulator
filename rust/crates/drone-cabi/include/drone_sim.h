@@ -279,6 +279,12 @@
  */
 #define DS_INPUT_CALLER 2
 
+/*
+ Comme `DS_INPUT_CALLER`, mais compté comme une radio : un tour peut être classé. Pour les
+ vols d'essai ; le jeu livré ne doit jamais la choisir.
+ */
+#define DS_INPUT_TEST_RADIO 3
+
 #define DS_OWNER_MENU 0
 
 #define DS_OWNER_DRONE 1

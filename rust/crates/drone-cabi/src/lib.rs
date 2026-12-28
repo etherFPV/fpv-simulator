@@ -378,7 +378,7 @@ unsafe extern "C" fn arming_reasons(blocks: u32, buf: *mut c_char, len: usize) -
 unsafe extern "C" fn unranked_reasons(bits: u32, buf: *mut c_char, len: usize) -> usize {
     let reasons: Vec<_> = drone_runtime::Reasons(bits).texts().collect();
     // SAFETY: contrat de l'API.
-    unsafe { copy_text(&reasons.join(", "), buf, len) }
+    unsafe { copy_text(&reasons.join(" ; "), buf, len) }
 }
 
 unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {

@@ -11,7 +11,7 @@
 #         scripts/unreal.sh essai-base               vole une carte du catalogue, et refuse des contenus inconnus
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
 #         scripts/unreal.sh essai-meteo              un tour de portiques dans les rafales, puis dans la brume
-#         scripts/unreal.sh essai-chrono             un tour chronométré : le temps affiché est celui du simulateur
+#         scripts/unreal.sh essai-chrono             deux tours classés : temps et écart affichés sont ceux du simulateur
 #         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
@@ -56,6 +56,10 @@ controler_vol() {
     grep -ao 'DRONESIM_CHOC.*' "$J/journal.txt" |
     awk '{ sub(/.*ecart_cm=/, ""); n++; if ($0 + 0 > 1) mauvais++ } END { exit !(n && !mauvais) }' ||
     { echo "ÉCHEC : voir $J" >&2; exit 1; }
+  # Posé au départ, la hauteur affichée est nulle, même sur une carte dont le sol est à 10 m.
+  grep -ao 'DRONESIM_DEMO t=.*hauteur=.*' "$J/journal.txt" | head -1 |
+    awk '{ sub(/.*hauteur=/, ""); juste = $0 < 0.1 && $0 > -0.1 } END { exit !juste }' ||
+    { echo "ÉCHEC : hauteur au départ, voir $J" >&2; exit 1; }
 }
 # Dossier de cartes vide, effacé à la fin. Hors du dépôt, sinon drone-map refuse ; hors de /tmp,
 # que steam-run ne partage pas.
@@ -285,15 +289,23 @@ case "${1:-}" in
   essai-chrono)
     J="$RACINE/travail/unreal-chrono"
     preparer
-    vol_essai -DroneMode=contre-la-montre -DroneMeteo=calme -DroneCarte=anneau-10 -DroneTour
+    vol_essai -DroneMode=contre-la-montre -DroneMeteo=calme -DroneCarte=anneau-10 -DroneTours=2 -DroneEssaiClasse
     grep -ahoE 'DRONESIM_(TOUR|PARCOURS|MODE|ECHEC|CHOC).*' "$J/journal.txt" || true
-    grep -aq 'DRONESIM_PARCOURS portiques=11 traversees=11 chocs=0' "$J/journal.txt" && [ -s "$J/vol-tour.png" ] ||
+    grep -aq 'DRONESIM_PARCOURS portiques=21 traversees=21 chocs=0' "$J/journal.txt" && [ -s "$J/vol-tour.png" ] ||
       { echo "ÉCHEC : tour manqué, voir $J" >&2; exit 1; }
-    # Un seul tour ; le temps dessiné est celui de l'événement, au millième ; vol sans radio : non classé.
+    ! grep -aq 'DRONESIM_TOUR .*raisons=.*simulation' "$J/journal.txt" ||
+      { echo "ÉCHEC : la machine a ralenti le vol, tour non classé ; relancer au calme" >&2; exit 1; }
+    # Deux tours classés. Temps dessiné et temps de l'événement : égaux au millième. Écart dessiné :
+    # aucun au premier tour, puis la différence des deux temps.
     grep -ao 'DRONESIM_TOUR .*' "$J/journal.txt" | awk '
-      { n++; ns = $3; sub(/ns=/, "", ns); t = $4; sub(/affiche=/, "", t); k = split(t, p, ":"); s = k > 1 ? p[1] * 60 + p[2] : p[1]
-        if ($2 != "numero=1" || t !~ /\.[0-9][0-9][0-9]$/ || s < 10 || int(ns / 1e6) != int(s * 1000 + 0.5) || !/raisons=.*ni radio/) mauvais++ }
-      END { exit !(n == 1 && !mauvais) }' || { echo "ÉCHEC : temps affiché différent de celui du simulateur, voir $J" >&2; exit 1; }
+      function secondes(t, p) { return split(t, p, ":") > 1 ? p[1] * 60 + p[2] : p[1] }
+      { n++; for (i = 2; i <= NF; i++) { split($i, c, "="); v[c[1]] = c[2] }
+        s = secondes(v["affiche"]); signe = v["ecart"] ~ /^-/ ? -1 : 1; e = v["ecart"]; sub(/^[-+]/, "", e)
+        if (v["numero"] != n || v["affiche"] !~ /\.[0-9][0-9][0-9]$/ || s < 10 || int(v["ns"] / 1e6) != int(s * 1000 + 0.5) || !/raisons=$/) mauvais++
+        if (n == 1 && v["ecart"] != "aucun") mauvais++
+        if (n == 2) { d = signe * secondes(e) - (s - avant); if (v["ecart"] !~ /^[-+]/ || d * d > 0.0015 * 0.0015) mauvais++ }
+        avant = s }
+      END { exit !(n == 2 && !mauvais) }' || { echo "ÉCHEC : temps ou écart affiché différent de celui du simulateur, ou tour non classé, voir $J" >&2; exit 1; }
     ;;
   essai-recommencer)
     J="$RACINE/travail/unreal-recommencer"
