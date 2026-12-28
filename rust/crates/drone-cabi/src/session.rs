@@ -15,7 +15,7 @@ use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
     Lesson, LessonEvent, LessonStep, Level, Part, Phase, Place, Play, Pose, ProfileSetup, Record,
-    RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, check_air,
+    RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, Verdict, check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -26,6 +26,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use weather::{Fall, Planet, Scenario, Setup, Weather};
+
+/// Au-delà, Betaflight refuse d'armer : son réglage `small_angle`, 25° par défaut (page
+/// « Arming Sequence & Safety » de sa documentation). Un autre réglage du joueur n'est pas lu.
+const SMALL_ANGLE: f64 = 25.0 * std::f64::consts::PI / 180.0;
 
 pub enum Failure {
     Argument(&'static str),
@@ -867,19 +871,44 @@ impl DsSession {
     }
 
     pub fn repair(&mut self) -> Result<(), Failure> {
-        let f = self.flight()?;
-        let now = f.snapshot();
-        let refused = if now.maybe_armed {
-            Some(DamageRefused::Armed)
-        } else if !now.still {
-            Some(DamageRefused::Moving)
-        } else {
-            None
-        };
-        if let Some(why) = refused {
-            return Err(Failure::Failed(why.to_string()));
-        }
+        self.at_rest()?;
         self.order(|f| f.repair())
+    }
+
+    pub fn mend(&mut self) -> Result<(), Failure> {
+        self.at_rest()?;
+        self.order(|f| f.mend())
+    }
+
+    /// Le pilote va retourner son drone : en vol libre seulement, où rien n'est chronométré.
+    pub fn upright(&mut self) -> Result<(), Failure> {
+        self.at_rest()?;
+        let now = self.flight()?.snapshot();
+        let free = now
+            .game
+            .is_none_or(|g| g.kind == Kind::Free && g.lesson.is_none() && g.chase.is_none());
+        if !free {
+            return Err(Failure::State(
+                "Retourner le drone : en vol libre seulement",
+            ));
+        }
+        if now.tilt <= SMALL_ANGLE {
+            return Err(Failure::Failed("Le drone est déjà à l'endroit".into()));
+        }
+        self.order(|f| f.upright())
+    }
+
+    /// Désarmé et immobile : le pilote peut s'approcher du drone.
+    fn at_rest(&mut self) -> Result<(), Failure> {
+        let now = self.flight()?.snapshot();
+        let refused = if now.maybe_armed {
+            DamageRefused::Armed
+        } else if !now.still {
+            DamageRefused::Moving
+        } else {
+            return Ok(());
+        };
+        Err(Failure::Failed(refused.to_string()))
     }
 
     pub fn damage(&mut self) -> Result<DsDamage, Failure> {
@@ -894,6 +923,17 @@ impl DsSession {
             },
             blade_count,
             blade_missing: v.blades,
+            motor: v.motors,
+            arm: v.arms,
+            frame: v.frame,
+            cells: v.cells,
+            strap: v.strap,
+            verdict: match v.verdict {
+                Verdict::Fit => DS_VERDICT_FIT,
+                Verdict::Field => DS_VERDICT_FIELD,
+                Verdict::Grounded => DS_VERDICT_GROUNDED,
+            },
+            overturned: (v.tilt > SMALL_ANGLE).into(),
         })
     }
 

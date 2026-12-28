@@ -280,6 +280,40 @@ fn an_ejected_battery_cuts_everything() {
     assert!(sim.state().velocity == DVec3::ZERO && sim.state().position.z < 0.2);
 }
 
+/// Réparation de terrain : la batterie éjectée est remise et les hélices changées, mais le
+/// bras fendu et le moteur faussé restent. Refusée tant que le drone bouge.
+#[test]
+fn a_field_repair_puts_the_battery_back_and_keeps_the_rest() {
+    let mut sim = sim(Level::Realistic, Environment::default());
+    let mut s = State::new(sim.params(), DVec3::Z * 0.2, DQuat::from_rotation_y(0.3));
+    s.velocity = DVec3::NEG_Z * 22.0;
+    sim.set_state(s);
+    assert_eq!(sim.mend(), Err(drone_runtime::DamageRefused::Moving));
+    run(&mut sim, 0.0, 200);
+    assert_eq!(sim.damage().part(Part::Strap, 0), 1.0);
+    sim.wear_part(Part::Arm, 1, 0.5);
+    sim.wear_part(Part::Motor, 2, 0.4);
+    sim.wear_blade(0, 0, 1.0);
+    run(&mut sim, 0.0, 3_000);
+    assert_eq!(sim.damage().verdict(), drone_runtime::Verdict::Field);
+    let (low, up) = (sim.state().position, sim.state().attitude * DVec3::Z);
+    sim.mend().unwrap();
+    assert_eq!(sim.damage().verdict(), drone_runtime::Verdict::Fit);
+    assert!((sim.worn().body.mass_kg - sim.params().body.mass_kg).abs() < 1e-12);
+    let back = sim.state().position - low;
+    assert!(
+        (back - up * (0.012 * 0.21 / 0.49)).length() < 1e-12,
+        "{back}"
+    );
+    assert_eq!(sim.damage().blades(0), [0.0; 3]);
+    assert_eq!(sim.damage().part(Part::Arm, 1), 0.5);
+    assert_eq!(sim.damage().part(Part::Motor, 2), 0.4);
+    assert!(sim.worn() != sim.params());
+    // Le courant est revenu : les moteurs répondent.
+    run(&mut sim, 0.3, 300);
+    assert!(sim.state().omega.iter().all(|w| *w > 300.0));
+}
+
 /// Même choc lent avec une sangle très fragile, puis incassable : au pas de l'éjection, le
 /// châssis est au même endroit et tourne pareil. Seul le centre de gravité descend de 5 mm, et
 /// sa vitesse devient `v + ω × δ`.

@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 24
+#define DS_API_VERSION 30
 
 #define DS_OK 0
 
@@ -272,7 +272,8 @@
 #define DS_GAME_LESSON_END 12
 
 /*
- Petit drone sur le dos, désarmé : le jeu l'a remis à l'endroit sur place. `data` : secondes
+ Drone remis à l'endroit sur place, désarmé : le pilote est allé le retourner à la main. Un
+ petit drone l'est sans demande, les autres par `upright`. `data` : secondes
  ajoutées au tour en cours, 0 s'il n'y en a pas.
  */
 #define DS_GAME_UPRIGHT 13
@@ -513,7 +514,20 @@
 
 /*
  Les chocs n'abîment rien.
+ Intact ou diminué : le drone peut repartir tel quel.
  */
+#define DS_VERDICT_FIT 0
+
+/*
+ Hélice sans pale ou batterie éjectée : `mend` suffit.
+ */
+#define DS_VERDICT_FIELD 1
+
+/*
+ Bras rompu, moteur bloqué, châssis cassé ou batterie détruite : il ne revolera pas.
+ */
+#define DS_VERDICT_GROUNDED 2
+
 #define DS_DAMAGE_OFF 0
 
 /*
@@ -1210,7 +1224,43 @@ typedef struct DsDamage {
    Fraction manquante par rotor, puis par pale. 1 : pale perdue.
    */
   double blade_missing[4][4];
+  /*
+   Usure par rotor, de 0 à 1. 1 : moteur bloqué.
+   */
+  double motor[4];
+  /*
+   1 : bras rompu.
+   */
+  double arm[4];
+  /*
+   1 : châssis cassé.
+   */
+  double frame;
+  /*
+   Éléments de la batterie. 1 : batterie détruite.
+   */
+  double cells;
+  /*
+   1 : batterie éjectée.
+   */
+  double strap;
+  /*
+   `DS_VERDICT_*`.
+   */
+  uint32_t verdict;
+  /*
+   1 : penché de plus de 25°, où Betaflight refuse d'armer avec son réglage par défaut.
+   */
+  uint32_t overturned;
 } DsDamage;
+
+/*
+ Un texte entier, en UTF-8, terminé par un zéro.
+ */
+typedef struct DsText {
+  uint8_t fr[256];
+  uint8_t en[256];
+} DsText;
 
 /*
  Drone choisi, lu dans sa fiche. Repère du corps : x devant, y à gauche, z en haut.
@@ -1700,14 +1750,6 @@ typedef struct DsExtensionsView {
 } DsExtensionsView;
 
 /*
- Un texte entier, en UTF-8, terminé par un zéro.
- */
-typedef struct DsText {
-  uint8_t fr[256];
-  uint8_t en[256];
-} DsText;
-
-/*
  Mode de jeu ou leçon, lu dans le catalogue. Un identifiant vide : au choix du joueur.
  */
 typedef struct DsModeInfo {
@@ -2045,6 +2087,23 @@ typedef struct DsApi {
    */
   int32_t (*repair)(struct DsSession *s, uint32_t seat);
   int32_t (*get_damage)(struct DsSession *s, uint32_t seat, struct DsDamage *out);
+  /*
+   Réparation de terrain, sur place : hélices changées, batterie remise si elle n'est pas
+   détruite. Le reste garde ses dégâts, la charge ne change pas. Mêmes refus que `repair`.
+   */
+  int32_t (*mend)(struct DsSession *s, uint32_t seat);
+  /*
+   Le pilote va retourner son drone à la main : remis à plat sur place, mêmes dégâts, même
+   batterie. Une aide du jeu, pas le mode tortue de Betaflight. Vol libre seulement ; refusé
+   si l'interrupteur est levé, si le drone bouge ou s'il n'est pas penché. Sans la place de
+   le poser, il revient au départ : `DS_GAME_NO_ROOM`.
+   */
+  int32_t (*upright)(struct DsSession *s, uint32_t seat);
+  /*
+   État du drone à montrer tant qu'il dure : toutes les causes, puis le geste utile. Vide
+   si le drone est intact et à l'endroit.
+   */
+  int32_t (*get_damage_text)(struct DsSession *s, uint32_t seat, struct DsText *out);
   /*
    Dès que `set_vehicle` ou `choose_vehicle` a réussi.
    */

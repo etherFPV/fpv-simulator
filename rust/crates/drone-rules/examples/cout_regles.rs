@@ -74,6 +74,7 @@ fn main() -> ExitCode {
             attitude: DQuat::IDENTITY,
             sticks: None,
             impulse: 0.0,
+            fragile: false,
             pilot: &pilot,
         };
         let start = Instant::now();
@@ -117,6 +118,7 @@ fn lesson(body: Body, pilot: &Pilot) -> f64 {
             attitude: DQuat::IDENTITY,
             sticks: Some([(f64::from(k) * 0.1).sin(); 4]),
             impulse: 0.0,
+            fragile: false,
             pilot,
         };
         let start = Instant::now();

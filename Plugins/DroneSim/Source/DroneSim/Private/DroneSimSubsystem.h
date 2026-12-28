@@ -143,6 +143,8 @@ public:
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
+	/** État du drone tant qu'il dure : dégâts, drone retourné, et le geste utile. Vide s'il est intact. */
+	const FString& GetDamageText() const { return DamageText; }
 	/** Vol impossible ou arrêté. Reste vrai jusqu'au vol suivant, quels que soient les messages. */
 	bool HasFailed() const { return !Failure.IsEmpty(); }
 	bool IsPaused() const { return State.phase == DS_PHASE_PAUSED; }
@@ -154,6 +156,10 @@ public:
 	/** Voies du clavier ; sans effet si une radio est branchée. */
 	void SetKeyboard(const uint16 (&Channels)[16]);
 	void ResetDrone();
+	/** Le pilote va retourner son drone à la main : aide du jeu, vol libre, drone désarmé et arrêté. */
+	void TurnDroneOver();
+	/** Réparation de terrain : hélices changées, batterie remise. Drone désarmé et arrêté. */
+	void RepairOnSite();
 	void TogglePause();
 	void LogStats() const;
 
@@ -248,6 +254,7 @@ private:
 	double FirstGateHeight = 1.5, StartHeight = 0;
 	FString Message;
 	double MessageEnd = 0;
+	FString DamageText;
 	FString Failure;
 
 	FDronePilotOptions Options;

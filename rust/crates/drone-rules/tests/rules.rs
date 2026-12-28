@@ -441,6 +441,39 @@ fn leaving_the_map_warns_then_cancels() {
     assert_eq!(f.laps().len(), 0);
 }
 
+/// Dégâts actifs, vol libre : après un choc, le drone reste où il est tombé, abîmé. Recommencer
+/// devient le choix du pilote. En course, et hors de la carte, rien ne change.
+#[test]
+fn with_damage_a_crashed_drone_stays_where_it_fell() {
+    let at = DVec3::X;
+    let crashed = |kind: Kind, fragile: bool| {
+        let gates = vec![
+            gate("a", DVec3::X * 10.0, 0.0),
+            gate("b", DVec3::X * 20.0, 0.0),
+        ];
+        let mut f = Flying::new(game(kind, course(gates), Some(ZONE)));
+        f.fragile = fragile;
+        f.fly([at]);
+        f.impulse = 1.1;
+        f.fly([at, at, at]);
+        f.impulse = 0.0;
+        lower(&mut f, at);
+        f.fly(std::iter::repeat_n(at, 2_000));
+        f.requests
+    };
+    assert_eq!(crashed(Kind::Free, true), 0);
+    assert_eq!(crashed(Kind::Free, false), 1);
+    assert_eq!(crashed(Kind::Race, true), 1);
+    // Tombé hors de la carte : il ne s'arrêtera jamais, le retour reste dû.
+    let fall = |from: u32| (from..from + 200).map(|k| dvec3(0.0, -101.0, -f64::from(k)));
+    let mut f = Flying::new(game(Kind::Free, course(vec![]), Some(ZONE)));
+    f.fragile = true;
+    f.fly(fall(0));
+    (f.pilot.armed, f.pilot.switch_up) = (false, false);
+    f.fly(fall(200));
+    assert_eq!(f.requests, 1);
+}
+
 /// Hors du sol, un drone désarmé tombe sans fin : il n'est jamais immobile.
 #[test]
 fn a_drone_falling_outside_respawns_when_the_switch_goes_down() {

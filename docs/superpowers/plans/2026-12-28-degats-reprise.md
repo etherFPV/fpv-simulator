@@ -47,87 +47,33 @@ Le vol armé ne change pas : le courant est celui d'avant au bit près pour tout
 
 **Mode tortue, essai borné** : SITL ne se construit pas avec la seule option `USE_DSHOT` (`make TARGET=SITL OPTIONS=USE_DSHOT`, copie à part, aucun fichier modifié). Première erreur : `src/main/drivers/dshot.c` inclut `build/atomic.h`, qui contient de l'assembleur ARM : « `__ASM` non déclaré ». Réponse : **non**.
 
-## Tâche 0 : rejouer ce qui n'a été que lu (avant tout code)
+## Tâche 0 : cas rejoués avec le vrai Betaflight (fait le 28/12/2026)
 
-Vrai Betaflight, 5 pouces du jeu, mode Angle, réglage Réaliste, 3 cœurs. Mesures écrites dans ce plan, lignes `REPRISE`.
+Stationnaire à 25 m, dégâts « Réaliste », panne imposée par `Session::wear_part`. Essais ignorés « vrai Betaflight » de `drone-runtime/tests/session.rs` ; lignes `REPRISE`. Tout est [Mesuré] dans le simulateur, rien n'est comparé à un vol réel.
 
-- [ ] Bras rompu en stationnaire à 25 m : bascule, chute, comparé à l'hélice perdue.
-- [ ] Moteur bloqué en stationnaire : coup de lacet attendu 1,7 rad/s [Calculé par la conception], puis chute.
-- [ ] Batterie éjectée en vol : chute sans poussée ; ce que Betaflight annonce (armé ? raisons ?).
-- [ ] Drone posé sur le dos, puis armement demandé : refus « drone trop incliné » ; même chose couché à 30° et à 20°.
-- [ ] Armé sur le dos, gaz à 30 % pendant 3 s : le drone glisse-t-il, tremble-t-il, gagne-t-il de l'énergie ?
+| Cas | Mesure | Contre l'audit |
+|---|---|---|
+| Bras arrière gauche rompu | bascule jusqu'à 54°, rotation 3,2 rad/s au plus, lacet 0,5 rad/s ; au sol en 2,9 s. Betaflight reste armé et pousse les autres moteurs à fond. Au sol : réarmement accepté, gaz remis, le drone ne décolle pas (0,02 m) | conforme. **Écart trouvé** : le moteur du bras rompu s'emballe à 4 914 rad/s (régime à vide) alors que son hélice est encore dessus |
+| Moteur bloqué | lacet 0,9 rad/s à 0,1 s puis 3,6 rad/s en moyenne, bascule jusqu'à 95°, rotation 7,7 rad/s au plus ; au sol en 2,6 s ; ne redécolle pas | **différent** : la conception annonçait un coup de lacet de 1,7 rad/s. Mesuré : moitié moins au début, le double ensuite. Non expliqué ici |
+| Batterie éjectée | chute droite (1° d'inclinaison), au sol en 2,7 s, hélices à 28 rad/s après 0,5 s. Betaflight reste armé et commande toujours ; la tension affichée reste 25,1 V | conforme à l'audit : seuls les moteurs sont coupés, Betaflight reste alimenté et la tension affichée ne tombe pas. **Écart à corriger à l'étape 2** |
+| Posé sur une pente de 20° puis de 35° | 20° : armé. 35° : refus « drone trop incliné », Betaflight estime 35,0° | conforme (`small_angle` 25°) |
+| Sur le dos, resté armé, gaz à 30 % pendant 3 s | moteurs à 1 600 et 860 rad/s, drone immobile : 0,00 m, 0,0 rad/s | conforme au code, mais un vrai drone glisse et tressaute : **écart noté**, non calé |
+| Sur le dos, désarmé puis réarmé | refus « drone trop incliné » | conforme |
+| Reprise entière : batterie éjectée à 3 m, drone retourné si besoin, batterie remise, réarmé | sans réparation : 0 rad/s. Après : réarmé, 22 m gagnés en 2,5 s. Le même Betaflight du début à la fin. Rejoué quatre fois : le drone finit à 4° ou sur le dos (167° à 174°) selon le vol, les deux cas réussissent | — |
 
-Il faut pour cela imposer l'état d'une pièce en vol : `WearBlade` existe pour les pales seulement. Ajout : `Sim::wear_part` et `Session::wear_part` (moteur, bras, châssis, éléments, sangle), écrits au journal sous le code 34, comme `WearBlade`.
+Deux pièges vus en écrivant ce dernier vol, à dire au joueur à l'étape 2 : la réparation est refusée tant que l'interrupteur d'armement est levé ; après avoir retourné le drone, un interrupteur levé avant que Betaflight ait recalé son horizon (une seconde environ) doit repasser en bas.
 
-**Si un résultat contredit l'audit, il est rapporté avant de continuer.**
+## Étape 1 : ce qui est fait (28/12/2026)
 
-## Tâche 1 : les trois états (`drone-damage`)
+Les noms d'essais prévus plus haut ont été regroupés ; voici ceux qui existent.
 
-`Damage::verdict() -> Verdict` : `Fit` (peut repartir), `Field` (à réparer sur place), `Grounded` (structurel).
-- `Grounded` : un bras, un moteur, le châssis ou les éléments à 1.
-- `Field` : sinon, une hélice sans aucune pale, ou la sangle à 1.
-- `Fit` : le reste.
-
-`Damage::mend(p)` : réparation de terrain. Pales des quatre hélices à zéro, chocs des pales oubliés ; sangle à zéro si les éléments ne sont pas détruits. Bras, moteurs, châssis, éléments : inchangés. La solidité tirée au sort ne change pas (même drone).
-
-- [ ] `a_chipped_blade_may_leave`, `a_bare_propeller_needs_a_field_repair`, `a_broken_arm_grounds_the_drone` : un essai par ligne du tableau de la conception, section 4.
-- [ ] `a_field_repair_changes_the_propellers_and_nothing_else` : hélices neuves, bras toujours fendu, arbre toujours faussé.
-- [ ] `a_field_repair_puts_the_battery_back_unless_it_is_destroyed`.
-- [ ] Réglage Simplifié : toujours `Fit` ou `Field`.
-
-## Tâche 2 : réparer sur place (`drone-runtime`)
-
-- `Sim::repair` devient la réparation de terrain (`mend`), mêmes refus (armé, en mouvement). Batterie remise : le centre de gravité revient, le drone ne bouge pas (calcul déjà fait par `renew`).
-- La remise à neuf entière reste celle de la réapparition. Le duel répare par sa propre couche : vérifier sur `duel-jeu` qu'il n'appelle pas `Sim::repair` ; sinon lui laisser l'ancienne demande (code 23) et donner le code 33 à la nouvelle.
-- Journal : code 33 pour la réparation de terrain ; 23 relu comme avant.
-
-- [ ] `a_field_repair_is_replayed` : même état au rejeu.
-- [ ] `an_old_journal_still_repairs_everything`.
-- [ ] `a_battery_put_back_does_not_move_the_drone`.
-
-## Tâche 3 : rester sur place (`drone-rules`)
-
-- `Game` reçoit « dégâts actifs » à sa création.
-- Vol libre (`alone`), dégâts actifs : après un choc, désarmer ne demande plus de retour. Hors de la carte : retour, comme avant.
-- Remise à l'endroit : la demande `Upright` existe ; elle devient aussi une demande **du joueur** (`Session::upright`), acceptée drone désarmé et immobile, pour tout drone en vol libre. Le petit drone garde sa remise automatique.
-
-- [ ] `a_crash_in_free_flight_leaves_the_drone_where_it_fell` : aucun `Request::Respawn` ; échoue avec le code d'aujourd'hui.
-- [ ] `without_damage_a_crash_still_returns_to_the_start` ; mêmes essais en course et en leçon : inchangés.
-- [ ] `falling_out_of_the_map_still_returns`.
-- [ ] `the_player_may_put_any_drone_upright_in_free_flight` ; refusé armé ; refusé en course.
-
-## Tâche 4 : API C, version 30 (`drone-cabi`)
-
-| Ajout | Contenu |
-|---|---|
-| `DsDamage` | En plus des pales : moteurs, bras (4 chacun), châssis, éléments, sangle ; `verdict` (`DS_VERDICT_FIT`, `_FIELD`, `_GROUNDED`) ; `overturned` (1 : au-delà de 60°, la valeur du jeu) |
-| `upright(session, seat)` | Demande du joueur |
-| `repair` | Réparation de terrain |
-| `damage_text(session, seat, langue, tampon, taille)` | État en mots simples, toutes les pièces touchées, puis le geste utile. Français et anglais |
-| Message de `DS_GAME_UPRIGHT` | « Drone retourné à la main : aide du jeu, ce n'est pas le mode tortue » |
-
-Textes : cause, puis geste. Exemples : « Hélice avant gauche : une pale entamée (8 %). Tu peux repartir. » ; « Hélice arrière droite perdue. Change-la : Réparer sur place. » ; « Bras avant droit rompu. Ce drone ne revolera pas : Recommencer. » ; « Drone sur le dos : Betaflight refuse d'armer. Retourne-le. »
-
-- [ ] `the_damage_report_names_every_part` : trois dégâts, trois lignes, aucune effacée.
-- [ ] `the_report_exists_in_french_and_in_english`.
-- [ ] `an_old_caller_is_refused_with_the_version` (règle existante de version).
-- [ ] En-tête `drone_sim.h` régénéré par cbindgen ; essai d'égalité existant.
-
-## Tâche 5 : vol entier avec le vrai Betaflight (`session.rs`, niveau complet)
-
-- [ ] `a_light_crash_then_upright_then_rearm_flies_again` : mur à 2 m/s, gaz coupés, chute, désarmement ; aucun retour au départ ; remise à l'endroit ; réarmement ; stationnaire 3 s. Dégâts identiques avant et après, position de reprise à moins de 1 m du point de chute.
-- [ ] `on_its_back_betaflight_refuses_until_put_upright`.
-- [ ] `a_lost_propeller_rearmed_does_not_take_off` puis, après réparation de terrain, `…takes_off_again`.
-- [ ] `a_broken_arm_never_flies_again_before_the_respawn`.
-- [ ] Betaflight jamais relancé pendant ces vols : même numéro de processus du début à la fin.
-
-## Tâche 6 : Unreal (écrit, compilé au signal)
-
-- Panneau d'état : texte de `damage_text`, affiché drone désarmé tant que `verdict` n'est pas neuf ou que le drone est sur le dos ; en vol, à la demande. Thème nuit.
-- Trois actions : Retourner le drone, Réparer sur place, Recommencer. Touches et boutons : à choisir avec les réglages existants des commandes.
-- Sous la raison de Betaflight (« drone trop incliné »), le geste utile.
-- Les messages de dégâts ne s'effacent plus entre eux : le panneau fait foi.
-- Essai : `unreal.sh essai-chute` prolongé : après la chute, remise à l'endroit, réarmement, décollage.
+- [x] **Les trois états** (`drone-damage`) : `Damage::verdict()` rend `Fit` (peut repartir), `Field` (hélice sans pale ou batterie éjectée : à réparer sur place) ou `Grounded` (bras rompu, moteur bloqué, châssis cassé, batterie détruite). Le partage est celui de l'usage du terrain [Supposé]. `Damage::mend` change les hélices et remet la batterie, rien d'autre. Essais : `a_worn_drone_may_leave_as_it_is`, `a_bare_propeller_or_a_lost_battery_needs_a_field_repair`, `a_broken_structure_grounds_the_drone`, `a_field_repair_changes_the_propellers_and_puts_the_battery_back`, `a_destroyed_battery_is_not_put_back`.
+- [x] **Réparer sur place** (`drone-runtime`) : `Sim::mend`, `Session::mend`, journal 33. `Sim::repair` (journal 23, remise à neuf) est inchangé : le stand du duel et les anciens journaux s'en servent. Essais : `a_field_repair_puts_the_battery_back_and_keeps_the_rest`, `a_field_repair_is_replayed`.
+- [x] **Panne imposée** : `Sim::wear_part`, `Session::wear_part`, journal 34. Essais : `a_part_broken_on_purpose_acts_like_a_broken_one`, `an_imposed_failure_is_replayed`.
+- [x] **Rester sur place** (`drone-rules`) : `Tick::fragile` ; en vol libre avec dégâts, plus de retour au départ après un choc, sauf hors de la carte. Essai `with_damage_a_crashed_drone_stays_where_it_fell`, vu échouer sans la règle ; course et vol libre sans dégâts contrôlés dans le même essai.
+- [x] **API C version 30** : `DsDamage` complet (moteurs, bras, châssis, éléments, sangle, `verdict`, `overturned`), `mend`, `upright` (vol libre seulement, drone désarmé, arrêté et penché de plus de 25°), `get_damage_text` (toutes les causes puis un geste, français et anglais). Texte de `DS_GAME_UPRIGHT` : « Drone retourné à la main : aide du jeu, ce n'est pas le mode tortue ». Essais du texte dans `drone-cabi/src/damage.rs` (vus échouer avec un geste faux), essai en C complété, en-tête régénéré.
+- [x] **Unreal, écrit et non compilé** : état des dégâts affiché en orange sous le dernier message tant qu'il dure (`GetDamageText`) ; touche T, retourner le drone ; touche R, réparer sur place. À compiler au signal.
+- [ ] Reste pour l'étape 2 : entrées de menu et de manette pour « retourner » et « réparer » ; vol entier « choc léger contre un mur, puis reprise » ; durée de la réparation (aujourd'hui immédiate) ; Betaflight qui reste alimenté quand la batterie est éjectée.
 
 ## Essai à part : mode tortue (30 minutes au plus)
 

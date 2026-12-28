@@ -1101,6 +1101,11 @@ void UDroneSimSubsystem::Update()
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
+	// Reste affiché tant que l'état dure : un message plus récent ne l'efface pas.
+	DsText Damage;
+	const bool bDamage = Api->get_damage_text(Session, 0, &Damage) == DS_OK;
+	const uint8* const Said = GetFlightView().bEnglish ? Damage.en : Damage.fr;
+	DamageText = bDamage ? FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Said))) : FString();
 	if (IsLesson())
 	{
 		Lesson.Update(Session, Game, State);
@@ -1166,6 +1171,23 @@ void UDroneSimSubsystem::ResetDrone()
 	{
 		bStickLost = false;
 		Check(DroneSim::Api()->game_command(Session, DS_COMMAND_RESTART));
+	}
+}
+
+void UDroneSimSubsystem::TurnDroneOver()
+{
+	if (Session)
+	{
+		// Un refus est dit au pilote : armé, en mouvement, déjà à l'endroit, ou hors du vol libre.
+		Check(DroneSim::Api()->upright(Session, 0));
+	}
+}
+
+void UDroneSimSubsystem::RepairOnSite()
+{
+	if (Session)
+	{
+		Check(DroneSim::Api()->mend(Session, 0));
 	}
 }
 

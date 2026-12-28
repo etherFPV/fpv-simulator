@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 24;
+pub const DS_API_VERSION: u32 = 30;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -123,7 +123,8 @@ pub const DS_GAME_LESSON_STEP: u64 = 11;
 /// Essai d'une leçon fini. `data` : `DS_OUTCOME_*`, puis 1 si un conseil est donné, vu dans tant
 /// de tant de derniers essais. `DS_TEXT_ADVICE` a le texte.
 pub const DS_GAME_LESSON_END: u64 = 12;
-/// Petit drone sur le dos, désarmé : le jeu l'a remis à l'endroit sur place. `data` : secondes
+/// Drone remis à l'endroit sur place, désarmé : le pilote est allé le retourner à la main. Un
+/// petit drone l'est sans demande, les autres par `upright`. `data` : secondes
 /// ajoutées au tour en cours, 0 s'il n'y en a pas.
 pub const DS_GAME_UPRIGHT: u64 = 13;
 /// Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
@@ -313,6 +314,12 @@ pub const DS_UNRANKED_MODE: u32 = 64;
 pub const DS_UNRANKED_PHYSICS: u32 = 128;
 
 /// Les chocs n'abîment rien.
+/// Intact ou diminué : le drone peut repartir tel quel.
+pub const DS_VERDICT_FIT: u32 = 0;
+/// Hélice sans pale ou batterie éjectée : `mend` suffit.
+pub const DS_VERDICT_FIELD: u32 = 1;
+/// Bras rompu, moteur bloqué, châssis cassé ou batterie détruite : il ne revolera pas.
+pub const DS_VERDICT_GROUNDED: u32 = 2;
 pub const DS_DAMAGE_OFF: u32 = 0;
 /// Hélices seulement, et toujours de quoi rentrer.
 pub const DS_DAMAGE_SIMPLIFIED: u32 = 1;
@@ -575,6 +582,20 @@ pub struct DsDamage {
     pub blade_count: u32,
     /// Fraction manquante par rotor, puis par pale. 1 : pale perdue.
     pub blade_missing: [[f64; 4]; 4],
+    /// Usure par rotor, de 0 à 1. 1 : moteur bloqué.
+    pub motor: [f64; 4],
+    /// 1 : bras rompu.
+    pub arm: [f64; 4],
+    /// 1 : châssis cassé.
+    pub frame: f64,
+    /// Éléments de la batterie. 1 : batterie détruite.
+    pub cells: f64,
+    /// 1 : batterie éjectée.
+    pub strap: f64,
+    /// `DS_VERDICT_*`.
+    pub verdict: u32,
+    /// 1 : penché de plus de 25°, où Betaflight refuse d'armer avec son réglage par défaut.
+    pub overturned: u32,
 }
 
 /// Mode de jeu en cours. Meilleurs temps, écart et dernier tour suivent `poll_events`.
@@ -1174,6 +1195,6 @@ const _: () = {
     assert!(size_of::<DsEvent>() == 344);
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);
-    assert!(size_of::<DsDamage>() == 136);
+    assert!(size_of::<DsDamage>() == 232);
     assert!(size_of::<DsRadioState>() == 468);
 };

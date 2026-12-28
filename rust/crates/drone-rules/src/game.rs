@@ -71,6 +71,8 @@ pub struct Tick<'a> {
     pub sticks: Option<[f64; 4]>,
     /// Somme des impulsions de contact du pas, N·s.
     pub impulse: f64,
+    /// Dégâts actifs : le drone garde ce qu'un choc lui a fait.
+    pub fragile: bool,
     pub pilot: &'a Pilot,
 }
 
@@ -566,6 +568,9 @@ impl Game {
             // Pendant un essai, la dernière étape peut finir désarmé.
             Some(class) if class.is_running() => false,
             Some(class) if class.is_done() => true,
+            // Vol libre avec dégâts : le drone reste où il est tombé, abîmé. Au pilote de le
+            // retourner, de le réparer ou de recommencer.
+            _ if alone && self.race.is_none() && tick.fragile => outside,
             _ => run.still_steps >= STILL_STEPS && run.may_respawn || outside,
         };
         if run.asked || !low || !ended {

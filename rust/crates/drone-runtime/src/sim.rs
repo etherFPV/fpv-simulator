@@ -4,7 +4,7 @@ use drone_core::{
     Environment, Fields, Impact, Inputs, SUBSTEP_S, SensorFrame, SensorNoise, Sensors, State,
     Touches, World, brake_rotor, contact_points, step, step_faulty, step_touching,
 };
-use drone_damage::{Change, Damage, Level, MAX_CHANGES};
+use drone_damage::{Change, Damage, Level, MAX_CHANGES, Part};
 use drone_params::DroneParams;
 use glam::{DQuat, DVec3};
 use std::fmt;
@@ -129,11 +129,19 @@ pub enum SimCommand {
     Damage(Level),
     /// Voir [`Sim::repair`]. Ignoré si c'est refusé.
     Repair,
+    /// Voir [`Sim::mend`]. Ignoré si c'est refusé.
+    Mend,
     /// Voir [`Sim::wear_blade`].
     WearBlade {
         rotor: u8,
         blade: u8,
         missing: f64,
+    },
+    /// Voir [`Sim::wear_part`].
+    WearPart {
+        part: Part,
+        rotor: u8,
+        level: f64,
     },
 }
 
@@ -358,11 +366,17 @@ impl Sim {
             SimCommand::Repair => {
                 let _ = self.repair();
             }
+            SimCommand::Mend => {
+                let _ = self.mend();
+            }
             SimCommand::WearBlade {
                 rotor,
                 blade,
                 missing,
             } => self.wear_blade(rotor.into(), blade.into(), missing),
+            SimCommand::WearPart { part, rotor, level } => {
+                self.wear_part(part, rotor.into(), level)
+            }
         }
     }
 
@@ -428,13 +442,15 @@ impl Sim {
     pub fn refusal(&self, c: &SimCommand) -> Option<DamageRefused> {
         let undescribed = self.config.params.damage.is_none();
         match c {
-            SimCommand::Damage(_) | SimCommand::Repair if self.maybe_armed() => {
+            SimCommand::Damage(_) | SimCommand::Repair | SimCommand::Mend if self.maybe_armed() => {
                 Some(DamageRefused::Armed)
             }
             SimCommand::Damage(level) if *level != Level::Off && undescribed => {
                 Some(DamageRefused::Undescribed)
             }
-            SimCommand::Repair if !self.is_still() => Some(DamageRefused::Moving),
+            SimCommand::Repair | SimCommand::Mend if !self.is_still() => {
+                Some(DamageRefused::Moving)
+            }
             _ => None,
         }
     }
@@ -467,11 +483,49 @@ impl Sim {
         Ok(())
     }
 
+    /// Réparation de terrain, sur place : hélices changées, batterie remise si elle n'est pas
+    /// détruite. Bras, moteurs, châssis et éléments gardent leurs dégâts ; la charge ne change pas.
+    pub fn mend(&mut self) -> Result<(), DamageRefused> {
+        if let Some(why) = self.refusal(&SimCommand::Mend) {
+            return Err(why);
+        }
+        // Batterie remise : le centre de gravité revient à sa place, le drone ne bouge pas.
+        let rate = self.state.omega_body(&self.worn);
+        let back = self.worn.rotors[0].pos_m;
+        self.damage.mend(&self.config.params);
+        self.damage.apply(&self.config.params, &mut self.worn);
+        let back = DVec3::from_array(back) - DVec3::from_array(self.worn.rotors[0].pos_m);
+        self.state.position += self.state.attitude * back;
+        self.state.set_omega_body(&self.worn, rate);
+        Ok(())
+    }
+
     /// Panne imposée, pour un essai ou une leçon : la pale perd cette fraction, même en vol.
     /// Sans effet si les dégâts sont désactivés.
     pub fn wear_blade(&mut self, rotor: usize, blade: usize, missing: f64) {
         self.damage.set_blade(rotor, blade, missing);
         self.wear();
+    }
+
+    /// Panne imposée d'une autre pièce (moteur bloqué, bras rompu, batterie éjectée…), même en
+    /// vol. Réglage réaliste seulement.
+    pub fn wear_part(&mut self, part: Part, rotor: usize, level: f64) {
+        let rate = self.state.omega_body(&self.worn);
+        let shift = self
+            .damage
+            .set_part(&self.config.params, part, rotor, level);
+        self.wear();
+        if let Some(shift) = shift {
+            self.eject(shift, rate);
+        }
+    }
+
+    /// Batterie partie : même rotation, autour du nouveau centre de gravité.
+    fn eject(&mut self, shift: DVec3, rate: DVec3) {
+        let s = &mut self.state;
+        s.position += s.attitude * shift;
+        s.velocity += s.attitude * rate.cross(shift);
+        s.set_omega_body(&self.worn, rate);
     }
 
     /// Drone dans son état actuel. Une pale qui part emporte son moment cinétique : le châssis
@@ -772,11 +826,7 @@ impl Sim {
                 let rate = self.state.omega_body(&self.worn);
                 self.wear();
                 if let Some(shift) = done.shift {
-                    // Batterie partie : même rotation, autour du nouveau centre de gravité.
-                    let s = &mut self.state;
-                    s.position += s.attitude * shift;
-                    s.velocity += s.attitude * rate.cross(shift);
-                    s.set_omega_body(&self.worn, rate);
+                    self.eject(shift, rate);
                 }
             }
         }

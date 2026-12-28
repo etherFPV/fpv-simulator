@@ -35,7 +35,7 @@ _Static_assert(sizeof(DsRecord) == 40, "DsRecord");
 _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
 _Static_assert(sizeof(DsStats) == 104, "DsStats");
-_Static_assert(sizeof(DsDamage) == 136, "DsDamage");
+_Static_assert(sizeof(DsDamage) == 232, "DsDamage");
 _Static_assert(sizeof(DsVehicle) == 64, "DsVehicle");
 _Static_assert(sizeof(DsEnvironment) == 64, "DsEnvironment");
 _Static_assert(sizeof(DsMesh) == 40, "DsMesh");
@@ -144,6 +144,7 @@ static void contrat(const char *toml, size_t n) {
   VERIFIER(api->set_damage(s, DS_DAMAGE_REALISTIC) == DS_OK);
   VERIFIER(api->set_damage(s, DS_DAMAGE_SIMPLIFIED) == DS_OK);
   VERIFIER(api->repair(s, 0) == DS_ERROR_STATE);
+  VERIFIER(api->mend(s, 0) == DS_ERROR_STATE && api->upright(s, 0) == DS_ERROR_STATE);
   VERIFIER(api->get_damage(s, 0, &degats) == DS_ERROR_STATE);
   /* Un décor piégé est refusé par un événement, et la session reste utilisable. */
   VERIFIER(api->load_map(s, (const uint8_t *)"piege", 5, NULL, 0, NULL, &demande) == DS_OK);
@@ -1057,6 +1058,12 @@ static void vol(const char *base, char **a) {
   VERIFIER(d.level == DS_DAMAGE_SIMPLIFIED && d.blade_count == 3 && manquant(&d) > 0);
   printf("Choc : %.2f pale en moins\n", manquant(&d));
   VERIFIER(api->repair(s, 0) == DS_ERROR_FAILED && api->set_damage(s, DS_DAMAGE_OFF) == DS_ERROR_FAILED);
+  /* Armé : ni réparation de terrain ni drone retourné. Les dégâts sont dits en deux langues. */
+  DsText etat;
+  VERIFIER(api->mend(s, 0) == DS_ERROR_FAILED && api->upright(s, 0) == DS_ERROR_FAILED);
+  VERIFIER(api->get_damage_text(s, 0, &etat) == DS_OK);
+  VERIFIER(strstr((char *)etat.fr, "lice") && strstr((char *)etat.en, "propeller"));
+  printf("État : %s\n", (char *)etat.fr);
   VERIFIER(api->game_command(s, DS_COMMAND_RESTART) == DS_OK);
   voies(1500, 1500, 1000, 0);
   dormir(1.0);
@@ -1065,6 +1072,10 @@ static void vol(const char *base, char **a) {
   VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
   VERIFIER(!e.armed && e.position_m[0] < 0.2 && e.position_m[2] < 0.2);
   VERIFIER(api->get_damage(s, 0, &d) == DS_OK && manquant(&d) == 0);
+  VERIFIER(d.verdict == DS_VERDICT_FIT && !d.overturned);
+  VERIFIER(api->get_damage_text(s, 0, &etat) == DS_OK && !etat.fr[0] && !etat.en[0]);
+  /* Posé, désarmé : la réparation de terrain passe ; en course, on ne retourne pas le drone. */
+  VERIFIER(api->mend(s, 0) == DS_OK && api->upright(s, 0) == DS_ERROR_STATE);
   /* Même vent qu'au départ, puis un autre, drone au sol ; puis plus aucun. */
   double p[2][3] = {{0, 0, 3}, {0, 0, 10}}, v1[2][3], tableau[257 * 3] = {0};
   DsWeather w;

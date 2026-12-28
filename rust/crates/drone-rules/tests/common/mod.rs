@@ -71,6 +71,8 @@ pub struct Flying {
     pub game: Game,
     pub pilot: Pilot,
     pub impulse: f64,
+    /// Dégâts actifs.
+    pub fragile: bool,
     pub velocity: DVec3,
     pub attitude: DQuat,
     /// Roulis, tangage, gaz, lacet, de -1 à 1.
@@ -95,6 +97,7 @@ impl Flying {
             game,
             pilot,
             impulse: 0.0,
+            fragile: false,
             velocity: DVec3::X * 10.0,
             attitude: DQuat::IDENTITY,
             sticks: [0.0; 4],
@@ -115,6 +118,7 @@ impl Flying {
             attitude: self.attitude,
             sticks: Some(self.sticks),
             impulse: self.impulse,
+            fragile: self.fragile,
             pilot: &self.pilot,
         };
         if let Some(r) = self.game.step(&tick, &mut out) {
@@ -385,6 +389,7 @@ impl Hunt {
             attitude: DQuat::IDENTITY,
             sticks: None,
             impulse: self.impulse,
+            fragile: false,
             pilot: &pilot,
         };
         let mut out = Events::new();

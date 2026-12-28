@@ -71,6 +71,10 @@ const LATE: u8 = 28;
 const RESET_TO: u8 = 29;
 /// Remise à l'endroit sur place.
 const UPRIGHT: u8 = 31;
+/// Réparation de terrain : hélices et batterie seulement. 23 reste la remise à neuf.
+const MEND: u8 = 33;
+/// Panne imposée d'une autre pièce qu'une pale. 30 et 32 sont réservés (laser, véhicules).
+const WEAR_PART: u8 = 34;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
@@ -510,6 +514,7 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
         SimCommand::Weather(w) => encode_text(out, WEATHER, &weather_json(w.as_deref())),
         SimCommand::Damage(level) => out.extend([DAMAGE, *level as u8]),
         SimCommand::Repair => out.push(REPAIR),
+        SimCommand::Mend => out.push(MEND),
         SimCommand::WearBlade {
             rotor,
             blade,
@@ -517,6 +522,10 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
         } => {
             out.extend([WEAR_BLADE, *rotor, *blade]);
             out.extend(missing.to_le_bytes());
+        }
+        SimCommand::WearPart { part, rotor, level } => {
+            out.extend([WEAR_PART, *part as u8, *rotor]);
+            out.extend(level.to_le_bytes());
         }
     }
 }
@@ -883,6 +892,7 @@ impl<'a> Replay<'a> {
                 SimCommand::Damage(Level::from_index(level.into())?)
             }
             REPAIR => SimCommand::Repair,
+            MEND => SimCommand::Mend,
             WEAR_BLADE => {
                 let [rotor, blade] = take(&mut self.ticks)?;
                 let missing = f64::from_le_bytes(take(&mut self.ticks)?);
@@ -890,6 +900,15 @@ impl<'a> Replay<'a> {
                     rotor,
                     blade,
                     missing,
+                }
+            }
+            WEAR_PART => {
+                let [part, rotor] = take(&mut self.ticks)?;
+                let level = f64::from_le_bytes(take(&mut self.ticks)?);
+                SimCommand::WearPart {
+                    part: drone_damage::Part::from_index(part)?,
+                    rotor,
+                    level,
                 }
             }
             ENVIRONMENT | FIRST_ENVIRONMENT => {

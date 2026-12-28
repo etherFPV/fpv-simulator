@@ -250,6 +250,15 @@ void ADronePawn::ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds)
 	{
 		Respawn(Sim);
 	}
+	// Après une chute : T, le pilote va retourner son drone ; R, il change les hélices et remet la batterie.
+	if (Player->WasInputKeyJustPressed(EKeys::T))
+	{
+		Sim.TurnDroneOver();
+	}
+	if (Player->WasInputKeyJustPressed(EKeys::R))
+	{
+		Sim.RepairOnSite();
+	}
 	// Avec les menus, P ouvre celui de la pause, comme Échap.
 	if (!Sim.IsMenu() && Player->WasInputKeyJustPressed(EKeys::P))
 	{
@@ -548,6 +557,11 @@ void ADroneOsd::DrawHUD()
 	if (!Sim->IsFlying())
 	{
 		return;
+	}
+	if (!Sim->GetDamageText().IsEmpty())
+	{
+		// Sous le dernier message, qui ne le cache pas.
+		Write(Sim->GetDamageText(), 0.5f, Sim->IsLesson() ? 0.68f : 0.31f, FColor::Orange);
 	}
 	const DsSeatState& S = Sim->GetState();
 	const FDroneOsdOptions& Osd = Sim->GetOptions().Osd;

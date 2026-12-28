@@ -883,3 +883,288 @@ walls! {
     a_wall_at_15_mps_at_45_degrees: 15.0, 45.0;
     a_wall_at_20_mps_at_45_degrees: 20.0, 45.0;
 }
+
+/// Sol penché autour de l'axe x, qui ne glisse pas.
+fn slope(degrees: f64) -> World {
+    use dscol::{Instance, Material, Mesh, Scene};
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let at = |x: f32, along: f64| [x, (along * cos) as f32, (along * sin) as f32];
+    let floor = Mesh {
+        vertices: vec![
+            at(-40.0, -40.0),
+            at(40.0, -40.0),
+            at(40.0, 40.0),
+            at(-40.0, 40.0),
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        triangle_materials: vec![0; 2],
+    };
+    let scene = Scene {
+        materials: vec![Material {
+            id: 1,
+            restitution: 0.0,
+            friction: 1.0,
+        }],
+        meshes: vec![floor],
+        instances: vec![Instance {
+            mesh: 0,
+            object_id: 1,
+            position: [0.0; 3],
+            rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+            scale: 1.0,
+        }],
+        ..Scene::default()
+    };
+    World::from_scene(&scene).unwrap()
+}
+
+fn reasons(s: &Snapshot) -> String {
+    s.fc.blocks.reasons().collect::<Vec<_>>().join(", ")
+}
+
+fn tilt_of(s: &Snapshot) -> f64 {
+    (s.poses[7].attitude * DVec3::Z)
+        .angle_between(DVec3::Z)
+        .to_degrees()
+}
+
+/// Betaflight refuse d'armer un drone trop penché (`small_angle`, 25° par défaut) : c'est lui
+/// qui le dit, le jeu ne bloque rien.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn betaflight_refuses_to_arm_a_drone_lying_beyond_25_degrees() {
+    for (degrees, arms) in [(20.0, true), (35.0, false)] {
+        let name = format!("pente-{degrees}");
+        let world = slope(degrees);
+        let mut f = Flight::start_in(&name, ARM_LINE, DVec3::ZERO, Level::Off, world, None);
+        assert!(f.wait(20.0, |s, _| s.fc.seq > 0));
+        // Délai de mise sous tension de Betaflight, puis drone posé sur la pente.
+        f.wait(7.0, |_, _| false);
+        assert!(f.wait(10.0, |s, _| s.still));
+        let lying = tilt_of(f.session.snapshot());
+        f.set(Some(sticks(4, 2000, 1000)));
+        f.wait(2.0, |s, _| s.fc.armed);
+        let s = *f.session.snapshot();
+        println!(
+            "REPRISE pente {degrees}° : drone à {lying:.1}°, Betaflight l'estime à {:.1}°, armé {}, refus « {} »",
+            s.fc.estimated_tilt.to_degrees(),
+            s.fc.armed,
+            reasons(&s)
+        );
+        assert!((lying - degrees).abs() < 3.0, "{lying}°");
+        assert_eq!(s.fc.armed, arms);
+        assert_eq!(
+            s.fc.blocks.contains(drone_bf_link::ArmingBlocks::ANGLE),
+            !arms
+        );
+    }
+}
+
+/// Stationnaire, puis une pièce casse. Après la chute : désarmer, réarmer, remettre les gaz.
+fn break_in_hover(name: &str, part: Part, rotor: u8) {
+    let mut f = Flight::start_with(name, ARM_LINE, DVec3::ZERO, Level::Realistic);
+    let gas = f.climb_and_hover(25.0);
+    let calm = f.record(0.5);
+    let before = calm.last().unwrap().position.z;
+    f.session.wear_part(part, rotor, 1.0);
+    let fall = f.record(3.0);
+    let k = usize::from(rotor);
+    let ground = fall.iter().find(|s| s.position.z < 0.3).map(|s| s.t);
+    // En l'air seulement : les rebonds au sol donnent des rotations sans rapport avec la panne.
+    let air: Vec<Sample> = fall
+        .iter()
+        .filter(|s| ground.is_none_or(|t| s.t < t - 0.05))
+        .copied()
+        .collect();
+    let kick = mean(&fall, 0.05, 0.15, |s| s.rate.z);
+    let yaw = mean(&fall, 0.5, 2.0, |s| s.rate.z);
+    let fastest = air.iter().map(|s| s.rate.length()).fold(0.0, f64::max);
+    let tilt = air.iter().map(|s| s.tilt).fold(0.0, f64::max);
+    let at = |t: f64| fall.iter().find(|s| s.t >= t).unwrap();
+    let s = *f.session.snapshot();
+    println!(
+        "REPRISE {name}, gaz {gas} µs : lacet {kick:.2} rad/s à 0,1 s, {yaw:.1} en moyenne ; rotation max \
+         {fastest:.1} rad/s, inclinaison max {:.0}° ; de {before:.1} m à {:.1} m en 1 s, {:.1} m en 2 s, \
+         au sol à {ground:.2?} s ; régime du rotor {:.0} puis {:.0} rad/s ; Betaflight armé {}, commandes \
+         {:.2?}, {:.1} V, {:.1} A",
+        tilt.to_degrees(),
+        at(1.0).position.z,
+        at(2.0).position.z,
+        fall[0].omega[k],
+        at(0.5).omega[k],
+        s.fc.armed,
+        s.motor_cmd,
+        s.battery_v,
+        s.current_a
+    );
+    // Le pilote désarme, attend, puis réarme et remet les gaz du stationnaire.
+    f.set(Some(sticks(4, 1000, 1000)));
+    assert!(f.wait(20.0, |s, _| s.still && !s.fc.armed));
+    let rest = *f.session.snapshot();
+    f.set(Some(sticks(4, 2000, 1000)));
+    f.wait(2.0, |s, _| s.fc.armed);
+    let armed = *f.session.snapshot();
+    f.set(Some(sticks(4, 2000, gas + 150)));
+    let try_again = f.record(2.5);
+    let top = try_again.iter().map(|s| s.position.z).fold(0.0, f64::max);
+    let turned = try_again.iter().map(|s| s.tilt).fold(0.0, f64::max);
+    let after = *f.session.snapshot();
+    println!(
+        "REPRISE {name}, au sol : penché de {:.0}°, à {:.1} m du départ ; réarmement {} (refus « {} ») ; \
+         gaz remis : monte à {top:.2} m au plus, penche jusqu'à {:.0}°, armé ensuite {} (refus « {} »)",
+        tilt_of(&rest),
+        rest.poses[7].position.truncate().length(),
+        armed.fc.armed,
+        reasons(&armed),
+        turned.to_degrees(),
+        after.fc.armed,
+        reasons(&after)
+    );
+    assert!(ground.is_some(), "le drone ne tombe pas");
+    assert!(top < 1.0, "un drone cassé a redécollé : {top} m");
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_broken_arm_makes_the_drone_fall_for_good() {
+    break_in_hover("bras-rompu", Part::Arm, 3);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_seized_motor_makes_the_drone_fall_for_good() {
+    break_in_hover("moteur-bloque", Part::Motor, 3);
+}
+
+#[test]
+#[ignore = "vrai Betaflight"]
+fn an_ejected_battery_makes_the_drone_fall_for_good() {
+    break_in_hover("batterie-ejectee", Part::Strap, 0);
+}
+
+/// Retourné en vol en mode Acro, le drone tombe sur le dos. Resté armé, que fait-il ? Puis
+/// désarmé : Betaflight accepte-t-il de réarmer ?
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_drone_on_its_back_is_refused_by_betaflight() {
+    let mut f = Flight::start_with("sur-le-dos", ARM_LINE, DVec3::ZERO, Level::Off);
+    let gas = f.climb_and_hover(6.0);
+    let acro = |roll: u16, throttle: u16| {
+        let mut c = sticks(4, 2000, throttle);
+        (c[0], c[5]) = (roll, 1000);
+        Some(c)
+    };
+    f.set(acro(2000, gas));
+    assert!(f.wait(2.0, |s, _| tilt_of(s) > 165.0));
+    f.set(acro(1500, 1000));
+    assert!(f.wait(6.0, |s, _| s.poses[7].position.z < 0.3));
+    f.wait(2.0, |_, _| false);
+    let landed = *f.session.snapshot();
+    // Resté armé, des gaz : les hélices poussent le drone contre le sol.
+    f.set(acro(1500, 1300));
+    let pushed = f.record(3.0);
+    let from = pushed[0].position;
+    let far = pushed.iter().map(|s| (s.position - from).length());
+    let far = far.fold(0.0, f64::max);
+    let spin = pushed.iter().map(|s| s.rate.length()).fold(0.0, f64::max);
+    let high = pushed.iter().map(|s| s.position.z).fold(0.0, f64::max);
+    let end = *f.session.snapshot();
+    println!(
+        "REPRISE sur le dos, armé : posé à {:.0}°, commandes au ralenti {:.2?} ; gaz à 30 % pendant 3 s : \
+         déplacé de {far:.2} m au plus, monté à {high:.2} m, rotation max {spin:.1} rad/s, régimes {:.0?}, \
+         penché de {:.0}° ensuite",
+        tilt_of(&landed),
+        landed.motor_cmd,
+        end.poses[7].omega,
+        tilt_of(&end)
+    );
+    f.set(Some(sticks(4, 1000, 1000)));
+    assert!(f.wait(20.0, |s, _| s.still && !s.fc.armed));
+    let rest = tilt_of(f.session.snapshot());
+    f.set(Some(sticks(4, 2000, 1000)));
+    f.wait(2.0, |s, _| s.fc.armed);
+    let s = *f.session.snapshot();
+    println!(
+        "REPRISE sur le dos, désarmé : penché de {rest:.0}°, réarmement {} (refus « {} »)",
+        s.fc.armed,
+        reasons(&s)
+    );
+    if rest > 25.0 {
+        assert!(!s.fc.armed && s.fc.blocks.contains(drone_bf_link::ArmingBlocks::ANGLE));
+    }
+}
+
+/// La reprise entière, sans relancer Betaflight : batterie éjectée à 3 m, le drone tombe. Le
+/// pilote désarme, va le retourner, remet la batterie, réarme et redécolle.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn after_a_field_repair_the_same_betaflight_takes_off_again() {
+    let mut f = Flight::start_with("reprise", ARM_LINE, DVec3::ZERO, Level::Realistic);
+    let gas = f.climb_and_hover(3.0);
+    f.session.wear_part(Part::Strap, 0, 1.0);
+    assert!(f.wait(5.0, |s, _| s.poses[7].position.z < 0.3));
+    f.set(Some(sticks(4, 1000, 1000)));
+    assert!(f.wait(20.0, |s, _| s.still && !s.fc.armed));
+    let fallen = *f.session.snapshot();
+    // Sans réparation, rien ne repart : la batterie n'est plus là.
+    f.set(Some(sticks(4, 2000, gas + 150)));
+    let dead = f.record(1.5);
+    let dead_top = dead.iter().map(|s| s.position.z).fold(0.0, f64::max);
+    let dead_spin = dead.iter().map(|s| s.omega[0]).fold(0.0, f64::max);
+    f.set(Some(sticks(4, 1000, 1000)));
+    assert!(f.wait(20.0, |s, _| s.still && !s.maybe_armed));
+    if tilt_of(f.session.snapshot()) > 25.0 {
+        assert!(f.session.upright());
+        // Le temps que Betaflight recale son estimation : jusque-là, toute réparation est refusée.
+        assert!(f.wait(10.0, |s, _| s.still && !s.maybe_armed && tilt_of(s) < 5.0));
+    }
+    let turned = *f.session.snapshot();
+    println!(
+        "REPRISE entière, avant réparation : état {:?}, penché de {:.0}° puis {:.0}°, bras {:.2?}, \
+         moteurs {:.2?}, châssis {:.2}, éléments {:.2}, sangle {:.2}, immobile {}, peut-être armé {}",
+        fallen.verdict,
+        tilt_of(&fallen),
+        tilt_of(&turned),
+        fallen.arms,
+        fallen.motors,
+        fallen.frame,
+        fallen.cells,
+        fallen.strap,
+        turned.still,
+        turned.maybe_armed
+    );
+    assert!(f.session.mend());
+    // Interrupteur levé avant la fin du recalage de Betaflight : il devrait repasser en bas.
+    assert!(f.wait(10.0, |s, _| s.verdict == Verdict::Fit
+        && s.phase == Phase::Flying));
+    let mended = *f.session.snapshot();
+    f.set(Some(sticks(4, 2000, 1000)));
+    f.wait(8.0, |s, _| s.fc.armed);
+    let armed = *f.session.snapshot();
+    f.set(Some(sticks(4, 2000, gas + 150)));
+    let again = f.record(2.5);
+    let top = again.iter().map(|s| s.position.z).fold(0.0, f64::max);
+    let lean = again.iter().map(|s| s.tilt).fold(0.0, f64::max);
+    println!(
+        "REPRISE entière : tombé de 3 m, penché de {:.0}°, état {:?}, bras {:.2?}, moteurs {:.2?}, \
+         châssis {:.2}, pales {:.2?} ; gaz sans réparer : {dead_top:.2} m, {dead_spin:.0} rad/s ; \
+         retourné et réparé : état {:?}, penché de {:.0}°, {:.1} V ; réarmé {} (refus « {} ») ; \
+         redécollage : {top:.1} m en 2,5 s, inclinaison max {:.0}°",
+        tilt_of(&fallen),
+        fallen.verdict,
+        fallen.arms,
+        fallen.motors,
+        fallen.frame,
+        fallen.blades,
+        mended.verdict,
+        tilt_of(&mended),
+        mended.battery_v,
+        armed.fc.armed,
+        reasons(&armed),
+        lean.to_degrees()
+    );
+    assert_eq!(fallen.verdict, Verdict::Field);
+    assert!(dead_top < 0.5 && dead_spin < 50.0);
+    assert!(armed.fc.armed, "{}", reasons(&armed));
+    assert!(top > 1.0, "{top} m");
+}

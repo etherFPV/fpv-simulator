@@ -125,6 +125,7 @@ pub(crate) fn tick<'a>(sim: &Sim, done: &TickOutput, pilot: &'a Pilot) -> Tick<'
         attitude: s.attitude,
         sticks: sticks.map(|c| std::array::from_fn(|k| (f64::from(c[k]) - 1500.0) / 500.0)),
         impulse: done.impulse,
+        fragile: sim.damage().is_on(),
         pilot,
     }
 }
