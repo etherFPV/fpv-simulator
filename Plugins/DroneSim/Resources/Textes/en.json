@@ -8,6 +8,7 @@
 	"refus.contenu": "Game content refused. {conseil}",
 	"refus.ouverture": "The simulator could not open: restart the game",
 	"refus.occupe": "A flight is in progress: quit it first",
+	"refus.dossier": "No player folder: the workshop cannot keep anything. Restart the game",
 	"refus.vol": "The flight could not start: try again, then restart the game",
 	"refus.action": "The simulator refused this action: try again",
 	"refus.interne": "Internal simulator error: quit this flight and start again",

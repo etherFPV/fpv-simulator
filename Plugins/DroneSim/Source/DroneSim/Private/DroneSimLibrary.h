@@ -20,10 +20,9 @@ FString GameFile(EGameFile File);
 FString FullId(const FString& Id);
 }
 
-/** Catalogue ouvert et sa liste, ou la raison de son refus. */
+/** Catalogue ouvert et sa liste ; nul s'il est refusé, la raison est au journal. */
 struct FDroneLibrary
 {
 	DsCatalog* Catalog = nullptr;
 	TArray<FDroneContent> Contents;
-	FString Error;
 };

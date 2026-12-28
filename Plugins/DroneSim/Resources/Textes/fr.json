@@ -8,6 +8,7 @@
 	"refus.contenu": "Contenu du jeu refusé. {conseil}",
 	"refus.ouverture": "Le simulateur n'a pas pu s'ouvrir : relance le jeu",
 	"refus.occupe": "Un vol est en cours : quitte-le d'abord",
+	"refus.dossier": "Aucun dossier de joueur : l'atelier ne peut rien garder. Relance le jeu",
 	"refus.vol": "Le vol n'a pas pu commencer : réessaie, puis relance le jeu",
 	"refus.action": "Le simulateur a refusé cette action : réessaie",
 	"refus.interne": "Erreur interne du simulateur : quitte ce vol et recommence",

@@ -110,8 +110,7 @@ FDroneLibrary ReadLibrary(const FString& Player)
 	const bool bPlayer = !Player.IsEmpty();
 	if (Api->open_player_library(TCHAR_TO_UTF8(*DroneSim::BaseFolder()), bPlayer ? (const char*)Extensions.Get() : nullptr, bPlayer ? (const char*)Root.Get() : nullptr, &Out.Catalog, Why, sizeof(Why)) != DS_OK)
 	{
-		Out.Error = FString::Printf(TEXT("Contenu du jeu refusé : %s"), UTF8_TO_TCHAR(Why));
-		UE_LOG(LogDroneSim, Error, TEXT("%s"), *Out.Error);
+		UE_LOG(LogDroneSim, Error, TEXT("Contenu du jeu refusé : %s"), UTF8_TO_TCHAR(Why));
 		return Out;
 	}
 	Out.Contents = DroneSim::ReadContents(*Out.Catalog);
@@ -325,7 +324,7 @@ void UDroneSimSubsystem::UseLibrary(FDroneLibrary&& New)
 	}
 	Catalog = New.Catalog;
 	Contents = MoveTemp(New.Contents);
-	bBadCatalog = !New.Error.IsEmpty();
+	bBadCatalog = !Catalog;
 	++ContentsNumber;
 }
 
@@ -389,7 +388,7 @@ TUniquePtr<FDroneSimWorkshop> UDroneSimSubsystem::OpenWorkshop(FString& OutError
 	const FString Folder = ProfileFolder();
 	if (Session || Folder.IsEmpty())
 	{
-		OutError = Session ? TEXT("Un vol est en cours") : TEXT("Aucun dossier de joueur");
+		OutError = DroneSim::Said(Session ? TEXT("refus.occupe") : TEXT("refus.dossier"), DroneSim::IsEnglish());
 		return nullptr;
 	}
 	return FDroneSimWorkshop::Open(Folder, DroneSim::GameFile(DroneSim::EGameFile::Headless), BetaflightProgram(), OutError);
@@ -984,7 +983,11 @@ bool UDroneSimSubsystem::ReadWind()
 	// Le vent annoncé est celui du dehors : les murs d'une maison l'arrêtent.
 	// Sur un autre monde, rien ne tombe.
 	FallText = (Map && Map->IsIndoors()) || FindOtherWorld() ? FString() : DroneSim::FallText(Weather, GetFlightView().bEnglish);
-	WeatherText = (bWallWind && Map && Map->IsIndoors() ? TEXT("Dehors. ") : TEXT("")) + DroneSim::WindText(Weather);
+	WeatherText = DroneSim::WindText(Weather, GetFlightView().bEnglish);
+	if (bWallWind && Map && Map->IsIndoors())
+	{
+		WeatherText = Said(TEXT("meteo.dehors"), { { TEXT("vent"), WeatherText } });
+	}
 	bTurbulent = Weather.gust_mps > 0 && Weather.turbulence > 0;
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f murs=%d"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter, bWallWind);
 	return true;
