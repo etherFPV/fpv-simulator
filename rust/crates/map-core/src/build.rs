@@ -1,5 +1,5 @@
 use crate::document::{Layer, LayerContent, Op};
-use crate::layout::{ALWAYS, COURSE, MATERIALS, Object, Placed, mm, pose, turned};
+use crate::layout::{ALWAYS, COURSE, LAMP, MATERIALS, Object, Placed, mm, pose, turned};
 use crate::objects::{Objects, object_id, register};
 use crate::overrides::{self, Conflict, layer_of};
 use crate::terrain::Ground;
@@ -11,6 +11,9 @@ use drone_course::{Course, Direction, Gate, GateKind, Pass, Side, Start};
 use dscol::{DscolError, MAX_OBJECTS, Material, Mesh, Scene};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Lampes d'une carte, plafonniers compris. Le même nombre que dans `map-format`.
+const MAX_LAMPS: usize = 256;
 
 /// Mêmes positions et mêmes collisions ; seul le détail visuel pourra changer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +94,7 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
         .validate()
         .and_then(|()| scene.check_cost())
         .map_err(|e| refused(e, &objects))?;
+    few_lamps(&scene)?;
 
     let mut hash = blake3::Hasher::new();
     for part in [ENGINE, quality.name(), &text] {
@@ -106,6 +110,26 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
         objects,
         conflicts,
     })
+}
+
+/// Plafonniers des maisons compris. Un paquet qui en a plus est refusé à la lecture, par
+/// `map-format` : autant le dire ici, avec un remède.
+fn few_lamps(scene: &Scene) -> Result<(), MapError> {
+    let lit = |mesh: u32| {
+        scene.meshes[mesh as usize]
+            .triangle_materials
+            .contains(&LAMP)
+    };
+    let count = scene.instances.iter().filter(|i| lit(i.mesh)).count();
+    if count <= MAX_LAMPS {
+        return Ok(());
+    }
+    let message = format!(
+        "la carte compte {count} lampes, plafonniers des maisons compris, {MAX_LAMPS} au plus. \
+         Réduire les maisons ou retirer des lampes"
+    );
+    Err(MapError::new(Code::LimitExceeded, "layers", message)
+        .allowing(format!("{MAX_LAMPS} au plus")))
 }
 
 fn material((id, (restitution, friction)): (u32, (f64, f64))) -> Material {

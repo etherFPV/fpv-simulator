@@ -32,9 +32,9 @@ const VALIDATION: &str = "validation.json";
 const ATTRIBUTIONS: &str = "ATTRIBUTIONS.json";
 /// Bien plus que les 1 000 m d'une carte. Au-delà, l'affichage perd sa précision.
 const MAX_DISTANCE_M: f64 = 10_000.0;
-/// Matière d'une lampe, et nombre au plus par carte : ceux du générateur.
+/// Matière d'une lampe, et nombre au plus par carte, plafonniers compris : ceux du générateur.
 const LAMP: u32 = 14;
-const MAX_LAMPS: usize = 64;
+const MAX_LAMPS: usize = 256;
 const FILES: [&str; 5] = [ATTRIBUTIONS, COURSE, DSCOL, OBJECTS, VALIDATION];
 
 /// D'où vient la carte.
@@ -211,7 +211,7 @@ impl Package {
         if !placed.iter().eq(objects.keys()) {
             return Err(PackageError::bad(OBJECTS, "ne correspond pas au décor"));
         }
-        few_lamps(&scene, &objects)?;
+        few_lamps(&scene)?;
         let validation: Validation = parse(&files, VALIDATION)?;
         let honest = match (&validation.status, &validation.report) {
             (Status::NotValidated, None) => true,
@@ -249,26 +249,21 @@ impl Package {
 }
 
 /// Le jeu crée une lumière par lampe : une carte livrée ne doit pas en apporter des milliers.
-/// Les plafonniers d'une maison sont à part, comme dans le générateur.
-fn few_lamps(scene: &Scene, objects: &BTreeMap<u64, String>) -> Result<(), PackageError> {
+/// Aucune exception par le nom d'un objet : une carte hostile choisit ses noms.
+fn few_lamps(scene: &Scene) -> Result<(), PackageError> {
     let lamp = |rank: &u32| {
         let found = scene.materials.get(*rank as usize);
         found.is_some_and(|m| m.id == LAMP)
     };
-    let shining: Vec<_> = scene
-        .meshes
-        .iter()
+    let meshes = scene.meshes.iter();
+    let lit: Vec<_> = meshes
         .map(|m| m.triangle_materials.iter().any(lamp))
         .collect();
-    let ceiling = |key: &String| {
-        let last = key.rsplit('/').next().unwrap_or_default();
-        last.starts_with("plafonnier")
-    };
-    let added = scene
+    let count = scene
         .instances
         .iter()
-        .filter(|i| shining[i.mesh as usize] && !objects.get(&i.object_id).is_some_and(ceiling));
-    let count = added.count();
+        .filter(|i| lit[i.mesh as usize])
+        .count();
     if count > MAX_LAMPS {
         let reason = format!("compte {count} lampes, {MAX_LAMPS} au plus");
         return Err(PackageError::bad(DSCOL, reason));

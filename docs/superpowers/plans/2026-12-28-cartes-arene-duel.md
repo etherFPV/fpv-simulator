@@ -49,6 +49,7 @@ Rien à moins de 3 m du centre d'un départ ou d'un stand ; rien au-dessus avant
 Nombres acceptés par simu-dev : 64 par carte, 8 allumées à la fois, portiques compris, sans ombre ; 1,0 ms par image au plus, lune comprise [supposé].
 
 - [x] Carte : matière `lamp` pour une pièce ajoutée, 64 au plus. Mêmes octets pour les autres cartes.
+- [x] 256 lampes au plus par carte, plafonniers compris, au générateur et à la lecture d'un paquet, sans exception par le nom.
 - [ ] Jeu, après la fusion de `meteo-image` : les lampes de la carte partagent les 8 lumières de `ADroneNight`. Éteintes le jour. Plus loin, un point brillant qui n'éclaire pas. Puissance selon la surface de la lampe [supposé].
 - [ ] Fondu court d'une lampe à l'autre. Essai : en vol rapide, l'intensité ne saute jamais d'une image à la suivante.
 - [ ] Coût mesuré avec le drone et l'affichage, machine calme : 1,0 ms au plus.
