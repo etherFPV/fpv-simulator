@@ -4,7 +4,7 @@
 
 **Document** : conception `2026-12-27-meteo-design.md`, sections 7, 8 et 10, approuvée le 27/12/2026. Suite de `2026-12-27-meteo-etape-1.md`. Essais : `docs/tests.md`.
 
-Étiquettes : **[Mesuré]** ici ; **[Lu]** dans une source ; **[Calculé]** ; **[Estimé]** sans mesure ; **[Supposé]** ; **[À valider]** choix à confirmer avant de coder.
+Étiquettes : **[Mesuré]** ici ; **[Lu]** dans une source ; **[Calculé]** ; **[Estimé]** sans mesure ; **[Supposé]**.
 
 ## Lots
 
@@ -17,10 +17,9 @@
 | **P0** | Maquette de coût à l'image | **oui** | `jeu-chemins` fusionnée |
 | **P2** | Pluie, neige, gouttes | **oui** | P0, P1 |
 | **N** | Nuit | **oui** | P0 ; table des ambiances du plan `2026-12-27-aspect-cartes.md` |
+| **Z** | Météo changeante, batterie froide | en partie | tous les autres |
 
 En parallèle : V1 avec P0. Une branche, une copie et une relecture par lot.
-
-**Hors de ce plan** : modes `timeline` et `random` (le vent y change de direction : voir « Choix à valider », n° 1) ; batterie froide (la conception demande 1 partout sans source publiée, et c'est déjà le cas).
 
 ## Ce que le code impose
 
@@ -48,7 +47,7 @@ En parallèle : V1 avec P0. Une branche, une copie et une relecture par lot.
 | Profil exponentiel dans un feuillage : **faux** si le dessous est dégagé | [5] | Vérifié : non employé |
 | Effet de lisière encore sensible à 9 hauteurs d'arbre ; zone d'adaptation de plus de 10 à 15 | [6], résumé seul | Vérifié |
 | Freinage de troncs nus : `exp(−½·Cd·a·x)`, x étant la distance parcourue sous les arbres, a la surface de troncs par m³ | Bilan de quantité de mouvement, sans apport d'air par le haut | [Calculé] ; `Cd = 1,2` [Supposé] |
-| Turbulence ajoutée dans un sillage : 0,3 fois le vent perdu | Aucune source retenue | [Supposé] |
+| Turbulence dans un sillage : intensité verticale de 0,3 au plus contre le bâtiment, 0,06 au loin, pour 0,7 du vent perdu ; soit 0,42 fois le vent perdu | [10], d'après des essais en soufflerie | Valeurs lues ; facteur [Calculé] ; mêmes facteurs dans les deux autres axes [Supposé] |
 | Visibilité sous la pluie : `13,0·R^−0,58` km (R en mm/h) | [7], site de Juriquilla ; l'autre site donne `19,5·R^−0,77` | Vérifié ; choix du site [Supposé] |
 | Pluie faible jusqu'à 2,5 mm/h, modérée jusqu'à 7,6, forte au-delà | Manuel fédéral américain FMH-1, extrait lu | Vérifié par extrait |
 | Neige faible : visibilité de 1 km ou plus ; modérée : 0,5 à 1 km ; forte : moins de 0,5 km | Glossaire de l'AMS, extrait lu | Vérifié par extrait |
@@ -57,7 +56,9 @@ En parallèle : V1 avec P0. Une branche, une copie et une relecture par lot.
 | Fin du crépuscule civil : soleil à −6°, 3,4 lux ; pleine lune : 0,05 à 0,3 lux | Tables publiques, extraits lus | Source secondaire |
 | Poussée perdue sous la pluie | Cherchée, rien de chiffré trouvé pour un multirotor | **Aucun effet en vol**, écrit à l'écran |
 
-Sources : 1. [AMS 74015](https://ams.confex.com/ams/pdfpapers/74015.pdf). 2. [URock 2023a, GMD 16, 5703](https://gmd.copernicus.org/articles/16/5703/2023/gmd-16-5703-2023.pdf). 3. [Bagal 2004, AMS 74016](https://ams.confex.com/ams/pdfpapers/74016.pdf). 4. [Lee et Black 1993](https://resources.environment.yale.edu/xlee-downloads/files/douglasfir1.pdf). 5. [Stull, Practical Meteorology, 17.11](https://geo.libretexts.org/Bookshelves/Meteorology_and_Climate_Science/Practical_Meteorology_(Stull)/17%3A_Regional_Winds/17.11%3A_Canopy_Flows). 6. [Dupont et autres, forêt de pins](https://ams.confex.com/ams/19Ag19BLT9Urban/webprogram/Paper173112.html). 7. [Atmósfera 39, 53491](https://www.scielo.org.mx/pdf/atm/v39/0187-6236-atm-39-53491.pdf). 8. [arXiv 1707.05225](https://arxiv.org/pdf/1707.05225). 9. [Cube avec ouvertures en soufflerie, TWEET-IE](https://zenodo.org/records/10019002), CC BY 4.0, 27,5 ko de vitesses, fiche lue, données non encore ouvertes.
+Sources : 1. [AMS 74015](https://ams.confex.com/ams/pdfpapers/74015.pdf). 2. [URock 2023a, GMD 16, 5703](https://gmd.copernicus.org/articles/16/5703/2023/gmd-16-5703-2023.pdf). 3. [Bagal 2004, AMS 74016](https://ams.confex.com/ams/pdfpapers/74016.pdf). 4. [Lee et Black 1993](https://resources.environment.yale.edu/xlee-downloads/files/douglasfir1.pdf). 5. [Stull, Practical Meteorology, 17.11](https://geo.libretexts.org/Bookshelves/Meteorology_and_Climate_Science/Practical_Meteorology_(Stull)/17%3A_Regional_Winds/17.11%3A_Canopy_Flows). 6. [Dupont et autres, forêt de pins](https://ams.confex.com/ams/19Ag19BLT9Urban/webprogram/Paper173112.html). 7. [Atmósfera 39, 53491](https://www.scielo.org.mx/pdf/atm/v39/0187-6236-atm-39-53491.pdf). 8. [arXiv 1707.05225](https://arxiv.org/pdf/1707.05225). 9. [Singh, Pardyjak et Brown, AMS 104607](https://ams.confex.com/ams/pdfpapers/104607.pdf) : vitesses de soufflerie derrière un cube plein, mesures de Snyder et Lawson 1994. 10. [Modèle AERMOD, PMC6145471](https://pmc.ncbi.nlm.nih.gov/articles/PMC6145471/).
+
+Données ouvertes le 28/12/2026, refus compris, et points relevés : `docs/etudes/2026-12-28-vent-obstacles.md`.
 
 ---
 
@@ -86,7 +87,7 @@ pub enum WindMapError { TooLarge }
 5. Conservation de l'air : itérations en nombre fixe, seulement `+ − × ÷` et racine carrée dans cette étape.
 
 **Tâches**
-- [ ] V1.1 Lire les données [9] et leur notice ; noter dimensions, ouvertures, repère et vitesse de référence dans `docs/etudes/2026-12-28-vent-obstacles.md`. Si les points ne permettent pas la comparaison ci-dessous, s'arrêter et le dire.
+- [x] V1.1 Données de comparaison. Le cube avec ouvertures prévu d'abord n'est pas téléchargeable d'ici (refus du dépôt). Source proposée à la place : [9], 75 points relus sur les figures. Elle ne contrôle **pas** les ouvertures.
 - [ ] V1.2 Essais d'abord, puis grille et faces ouvertes.
 - [ ] V1.3 Sillages, puis conservation de l'air.
 - [ ] V1.4 Forêt.
@@ -101,7 +102,7 @@ pub enum WindMapError { TooLarge }
 | Air conservé, faces des cases d'air | écart restant ≤ 1 % du flux d'entrée d'une case |
 | Cube plein de 10 m | vent inversé derrière, au ras du sol ; longueur de la poche à 25 % de 1,45 H |
 | Mur percé, même mur plein | plus de vent derrière le mur percé |
-| Soufflerie [9], composante dans l'axe | au moins 50 % des points à 25 % près ou à 0,08 fois la référence [Supposé] ; erreur quadratique au plus moitié de celle du vent sans obstacle |
+| Soufflerie [9], composante dans l'axe, 75 points, chaque profil divisé par sa valeur au bord comme dans la source | au moins 50 % des points à 25 % près ou à 0,08 fois la référence [Supposé] ; erreur quadratique au plus moitié de celle du vent sans obstacle |
 | Forêt de [4], refaite avec ses troncs, à plus de 9 hauteurs de la lisière | 0,40 ± 0,10 à 2 m |
 | Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent |
 | Deux calculs | mêmes octets |
@@ -198,9 +199,18 @@ Départ connu [Mesuré, 1080p, 890M] : `grand-bando` en matières réalistes, 8,
 - [ ] Critères : même vol au bit près ; prochain portique au moins trois fois plus lumineux que ce qui l'entoure [Supposé], à 30 m, sur tous les passages de `anneau-10` ; sol visible à 10 m, soit une clarté moyenne de 0,05 à 0,25 dans la zone centrale [Supposé] ; surcoût sous la limite de P0.
 - [ ] Texte du menu : l'ambiance de nuit est un choix d'image, pas une autorisation de voler de nuit.
 
+## Lot Z : météo changeante et batterie froide, en dernier
+
+- [ ] Mode `timeline` : 32 étapes au plus, interpolation linéaire, direction par le plus court chemin, déplacement du champ sans saut et présent dans le point de reprise.
+- [ ] Mode `random` : étapes tirées de la graine, puis même chemin que `timeline`.
+- [ ] Vent de la carte quand la direction change : un champ par tranche de 45° réellement parcourue, calculés au chargement, 8 au plus, mélangés sans passer à travers un mur.
+- [ ] Batterie froide : chercher une source publiée sur la résistance d'une LiPo selon la température. Trouvée : table citée, 1 à partir de 15 °C. Sinon : 1 partout, et l'écran le dit.
+- [ ] Menu et affichage du vent qui change : après `Plugins/`.
+- [ ] Critères : une seule étape donne le même vol que `fixed`, au bit près ; aucun saut de plus de 0,05 m/s par ms au changement d'étape ; rejeu et point de reprise identiques ; chargement ≤ 3 s pour 8 directions ; budgets par pas de V2 inchangés.
+
 ---
 
-## Choix à valider
+## Choix validés le 28/12/2026 (décision 55)
 
 | N° | Choix | Écart avec la conception | Si c'est non |
 |---|---|---|---|
@@ -208,13 +218,13 @@ Départ connu [Mesuré, 1080p, 890M] : `grand-bando` en matières réalistes, 8,
 | 2 | Forêt freinée par ses troncs, avec 0,40 pour plancher | Elle prévoit un simple coefficient | Un coefficient unique, 0,40, sous tous les arbres |
 | 3 | Pluie, neige et nuit : image seule | Conforme | — |
 | 4 | Nuit rangée dans les ambiances, pas dans les météos | Elle la met dans la météo | Une météo `nuit` avec `[sun]`, qui impose alors tout le ciel |
-| 5 | Batterie froide et météo évolutive reportées | Elles sont à l'étape 5 | Un lot de plus après V2 |
+| 5 | Batterie froide et météo changeante en dernier, lot Z | Elles sont à l'étape 5 | — |
 
 ## Risques
 
 | Risque | Réponse |
 |---|---|
-| La ruine ouverte ne ressemble pas aux blocs pleins des formules | Étiquette « non calé », faces ouvertes, comparaison à un cube **avec ouvertures** |
+| La ruine ouverte ne ressemble pas aux blocs pleins des formules | Étiquette « non calé ». La comparaison porte sur un cube plein ; les ouvertures restent [Supposé] tant que des mesures ne sont pas accessibles |
 | Un vent qui change vite près d'un mur rend un parcours injouable | V2.7 avant toute mise par défaut ; `calme` reste la météo de départ |
 | Le chargement s'allonge | 1 s au plus, dans le thread de chargement |
 | Trop d'effets à la fois | Limite commune de 1,5 ms, chaque effet se coupe |
