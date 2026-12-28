@@ -7,6 +7,8 @@ const AIM_M: f64 = 8.0;
 const PER_METRE: f64 = 0.06;
 const PER_SPEED: f64 = 0.05;
 const SLOWEST: f64 = 0.3;
+/// Pour se rattraper, un peu plus que la vitesse prévue par le tracé, à tous les niveaux [supposé].
+pub const FASTEST: f64 = 1.1;
 
 /// Un vol, du décollage à la chute.
 pub struct Pursuit {
@@ -41,6 +43,6 @@ impl Pursuit {
         let growth = new.map_or(0.0, |n| (n.1 - old.1) / (n.0 - old.0));
         let gap = new.map_or(old.1, |n| n.1);
         let pace = self.cruise + PER_METRE * (gap - AIM_M) + PER_SPEED * growth;
-        pace.clamp(SLOWEST, 1.0)
+        pace.clamp(SLOWEST, FASTEST)
     }
 }

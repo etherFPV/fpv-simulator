@@ -1,6 +1,7 @@
 //! Suivi d'un tracé au manche, en mode Acro : le vrai Betaflight et les vrais moteurs font le reste.
 //! Le mode Angle s'arrête à 60° : il ne sait ni pousser vers le bas, ni freiner une plongée de côté.
 use crate::player::Shake;
+use crate::pursuit::FASTEST;
 use crate::rates::Rates;
 use drone_core::State;
 use glam::DVec3;
@@ -95,9 +96,9 @@ impl Track {
         self.shake = Some(shake);
     }
 
-    /// Part, de 0 à 1, de la vitesse prévue au départ. Le chemin ne change pas.
+    /// Part de la vitesse prévue au départ, un peu plus d'un au plus. Le chemin ne change pas.
     pub fn set_pace(&mut self, pace: f64) {
-        self.pace = Some(pace.clamp(0.05, 1.0));
+        self.pace = Some(pace.clamp(0.05, FASTEST));
     }
 
     /// Reprend le tracé à cette distance de son début.

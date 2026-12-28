@@ -39,6 +39,13 @@ fn it_settles_behind_the_lead() {
     }
 }
 
+/// Un drone de tête aussi rapide que le tracé : parti de loin, il le rattrape quand même.
+#[test]
+fn it_catches_a_lead_as_fast_as_the_line() {
+    let (gap, _) = chase(14.0, 14.0, 25.0, 0.4);
+    assert!((gap - 8.0).abs() < 0.5, "{gap}");
+}
+
 /// Il ne réagit à rien de ce qui vient de se passer.
 #[test]
 fn it_sees_late() {

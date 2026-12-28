@@ -286,6 +286,7 @@ fn start_at(
         session,
         orders,
         failures: 0,
+        told: vec![],
         start: place.start.ground,
         steady,
         rates,

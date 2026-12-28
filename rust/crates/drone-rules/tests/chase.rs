@@ -415,3 +415,83 @@ fn a_line_that_does_not_fit_is_refused() {
     let game = Game::chase(Arc::new(one), Arc::new(course), None, body, 0);
     assert_eq!(game.err(), Some(GameError::OtherLine));
 }
+
+/// Décollé, il prend son temps : le drone de tête attend la ligne, et rien ne compte.
+#[test]
+fn a_slow_start_costs_nothing() {
+    let start = |wait: u32, from: f64| {
+        let mut h = Hunt::new("expert");
+        let (begin, still) = (h.at(0.0, 0.0), h.at(from, 0.0));
+        go(&mut h, begin, still);
+        while h.ns < u64::from(wait) * 1_000_000 {
+            h.step(true, still);
+        }
+        h
+    };
+    let h = start(9_000, 1.9);
+    assert_eq!((h.view().go_ns, h.view().left_ns), (None, 90 * S));
+    assert_eq!((h.view().held_ns, h.lead_m()), (0, 10.0));
+    // Le départ est donné : une demande serait une reprise, et la partie n'est plus neuve.
+    assert!(!h.game.is_fresh());
+    let mut h = start(3_000, 1.9);
+    let line = h.at(2.1, 0.0);
+    h.step(true, line);
+    assert_eq!(h.view().go_ns, Some(h.ns));
+    // Décollage reconnu après 100 pas, puis dix secondes.
+    assert_eq!(start(10_099, 0.5).view().go_ns, None);
+    let h = start(10_100, 0.5);
+    assert!(h.view().go_ns.is_some(), "{:?}", h.view());
+}
+
+/// Tombé avant la ligne : une vraie chute, et le drone de tête attend encore.
+#[test]
+fn a_fall_before_the_line_is_a_fall() {
+    let mut h = Hunt::new("normal");
+    let still = h.at(0.5, 0.0);
+    (0..500).for_each(|_| h.step(true, still));
+    h.crash();
+    assert_eq!(h.asked.map(|s| s.along_m), Some(0.0));
+    h.resume();
+    assert!(!h.game.is_fresh(), "une reprise est déjà partie");
+    assert_eq!((h.view().again, h.view().go_ns), (0, None));
+}
+
+/// Une place 1 m après un portique, un portique contourné : la reprise ne le compte pas passé.
+#[test]
+fn a_place_just_after_a_missed_gate_is_not_reached() {
+    let resume = |spots: [f64; 3], left_m: f64| {
+        let (approach, lap) = line(STRAIGHT, RADIUS);
+        let spot = |along_m: f64| Spot {
+            ground: DVec3::ZERO,
+            yaw: 0.0,
+            along_m,
+        };
+        let level = ChaseLevel::named("facile").unwrap();
+        let spots = spots.map(spot).to_vec();
+        let setup = ChaseSetup::new(level, &approach, &lap, GATES.to_vec(), spots).unwrap();
+        let setup = Arc::new(setup);
+        let course = Arc::new(chase_course(|m| setup.lead().route().dot(m)));
+        let body = Body {
+            mass_kg: 0.5,
+            radius_m: 0.2,
+        };
+        let mut h = Hunt {
+            game: Game::chase(setup.clone(), course, None, body, 0).unwrap(),
+            setup,
+            ..Hunt::new("facile")
+        };
+        while h.place_m < GATES[0] + 1.5 {
+            let left = if h.place_m > 30.0 { left_m } else { 0.0 };
+            h.follow(8.0, left);
+        }
+        assert!(!h.view().missed, "trop tôt pour le savoir");
+        let spot = h.game.again().unwrap().along_m;
+        h.resume();
+        (spot, h.game.view().next)
+    };
+    // Après le portique, puis juste avant : dans les deux cas la place le compte comme passé.
+    for place in [GATES[0] + 1.0, GATES[0] - 0.5] {
+        assert_eq!(resume([0.0, 20.0, place], 3.0), (20.0, Some((0, true))));
+        assert_eq!(resume([0.0, 20.0, place], 0.0), (place, Some((1, true))));
+    }
+}

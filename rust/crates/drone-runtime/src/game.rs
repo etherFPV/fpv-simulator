@@ -515,7 +515,7 @@ last = 1
         let header = Header::new(sim.config(), [0; 32]);
         let (mut recorder, writer) = Recorder::create(&path, &header).unwrap();
         let (mut told, mut resumed) = (vec![], None);
-        for k in 0..9_000u32 {
+        for k in 0..16_000u32 {
             // Il monte, tombe de haut, puis coupe tout ; après la reprise, il remonte.
             let since = resumed.map_or(k, |at| k - at);
             let armed = match resumed {
@@ -569,7 +569,7 @@ last = 1
         );
 
         let mut replay = Replay::new(&bytes, World::flat(0.0), [0; 32]).unwrap();
-        assert_eq!(replay.run_to_end(), Ok(9_000));
+        assert_eq!(replay.run_to_end(), Ok(16_000));
         assert_eq!(replay.poll_game(), told);
         assert_eq!(replay.game_view(), Some(view));
         assert!(replay.sim().checkpoint() == sim.checkpoint());
