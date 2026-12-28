@@ -121,7 +121,8 @@ bool FDroneSimCameraTest::RunTest(const FString&)
 		return false;
 	}
 	int32 Drones = 0;
-	for (const FDroneContent& One : DroneSim::ReadContents(*Catalog))
+	const TArray<FDroneContent> Contents = DroneSim::ReadContents(*Catalog);
+	for (const FDroneContent& One : Contents)
 	{
 		if (One.Kind != TEXT("drone"))
 		{
@@ -131,6 +132,12 @@ bool FDroneSimCameraTest::RunTest(const FString&)
 		DsSession* Session = nullptr;
 		DsVehicle V = {};
 		TestEqual(TEXT("session"), Api->create(nullptr, &Session), int32(DS_OK));
+		// Un drone fait pour un autre air ne se choisit que sur son monde.
+		const FDroneContent* World = One.EarthProblem.IsEmpty() ? nullptr : Contents.FindByPredicate([&](const FDroneContent& C) { return C.World.Drone == One.Id; });
+		if (World)
+		{
+			TestEqual(*World->Id, Api->load_world(Session, Catalog, TCHAR_TO_UTF8(*World->Id)), int32(DS_OK));
+		}
 		TestEqual(*One.Id, Api->choose_vehicle(Session, 0, Catalog, TCHAR_TO_UTF8(*One.Id)), int32(DS_OK));
 		TestEqual(TEXT("caméra"), Api->get_vehicle(Session, 0, &V), int32(DS_OK));
 		Api->destroy(Session);
@@ -141,7 +148,7 @@ bool FDroneSimCameraTest::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("%s : coin à %.3f cm"), *One.Id, Corner), V.camera_fov_rad > 0 && Corner < 1.2);
 	}
 	Api->close_catalog(Catalog);
-	TestEqual(TEXT("drones"), Drones, 3);
+	TestEqual(TEXT("drones"), Drones, 4);
 	return true;
 }
 
