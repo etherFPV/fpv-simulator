@@ -1,4 +1,5 @@
 //! Décor découpé en cases : ce que chaque mur ferme entre deux cases voisines, et les bâtiments.
+use crate::forest::Trunk;
 use dscol::Scene;
 use glam::{DMat3, DQuat, DVec2, DVec3, dvec2, dvec3};
 
@@ -51,13 +52,14 @@ pub(crate) struct Building {
     pub shut: f64,
 }
 
-/// Triangles du décor dans le monde, sans les troncs.
-pub(crate) fn triangles(scene: &Scene) -> Vec<Triangle> {
+/// Triangles du décor dans le monde : les murs et le sol, puis les troncs debout.
+pub(crate) fn triangles(scene: &Scene, wind: DVec2) -> (Vec<Triangle>, Vec<Trunk>) {
     let wood = |rank: u32| {
         let found = scene.materials.get(rank as usize);
         found.is_some_and(|m| m.id == WOOD)
     };
-    let mut all = Vec::new();
+    let (mut all, mut trunks) = (Vec::new(), Vec::new());
+    let mut trunk = Vec::new();
     for i in &scene.instances {
         let mesh = &scene.meshes[i.mesh as usize];
         let [w, x, y, z] = i.rotation_wxyz;
@@ -67,12 +69,13 @@ pub(crate) fn triangles(scene: &Scene) -> Vec<Triangle> {
             DVec3::from_array(i.position) + turn * (local * i.scale)
         };
         for (t, rank) in mesh.triangles.iter().zip(&mesh.triangle_materials) {
-            if !wood(*rank) {
-                all.push(t.map(place));
-            }
+            let part = if wood(*rank) { &mut trunk } else { &mut all };
+            part.push(t.map(place));
         }
+        trunks.extend(Trunk::new(&trunk, wind));
+        trunk.clear();
     }
-    all
+    (all, trunks)
 }
 
 /// Boîte autour des triangles.

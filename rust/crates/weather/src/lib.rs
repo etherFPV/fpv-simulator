@@ -2,6 +2,7 @@
 //! entrée-sortie, ni allocation en vol. Unités SI, repère ENU.
 mod air;
 mod field;
+mod forest;
 mod grid;
 mod gust;
 mod mean;

@@ -82,18 +82,18 @@ pub enum WindMapError { TooLarge }
 ```
 
 **Méthode**
-1. Grille de 2 m sur l'emprise du décor, plus 3 Lr sous le vent et 10 m ailleurs, haute de deux fois l'obstacle le plus haut. 2 millions de cases au plus [Supposé] ; au-delà, repli sur `shelter`, et l'interface le dit.
+1. Grille de 2 m sur les bâtiments, plus 3 Lr sous le vent et 10 m ailleurs, haute de deux fois l'obstacle le plus haut. 2 millions de cases au plus [Supposé] ; au-delà, repli sur `shelter`, et l'interface le dit.
 2. Chaque face entre deux cases garde sa part ouverte, mesurée par 9 rayons. Un mur fin compte donc, une fenêtre aussi.
 3. Bâtiments : objets qui se touchent, de plus de 2 m de haut [Supposé]. Longueur, largeur et hauteur sont prises dans l'axe du vent. L'effet est multiplié par la part de façade fermée [Supposé], non comparé.
-4. Troncs (bois, plus hauts que larges) : freinage selon la distance parcourue sous les arbres, jamais sous 0,40. Turbulence de [4] à proportion du freinage. Les troncs ne forment pas de bâtiment.
+4. Troncs (bois, plus hauts que larges) : freinage selon la distance parcourue sous les arbres, jamais sous 0,40 fois le vent libre à 1,38 hauteur d'arbre, comme dans [4]. Turbulence de [4] à proportion du freinage. Les troncs ne forment pas de bâtiment.
 5. Conservation de l'air : itérations en nombre fixe, seulement `+ − × ÷` et racine carrée dans cette étape.
 
 **Tâches**
 - [x] V1.1 Données de comparaison. Le cube avec ouvertures prévu d'abord n'est pas téléchargeable d'ici (refus du dépôt). Source retenue : [9], 75 points relus sur les figures. Étiquettes dans le code, ici et dans le contenu du jeu : sillage « comparé à un cube plein », ouvertures « [supposé], non comparé ».
-- [ ] V1.2 Essais d'abord, puis grille et faces ouvertes.
-- [ ] V1.3 Sillages, puis conservation de l'air.
-- [ ] V1.4 Forêt.
-- [ ] V1.5 Comparaison à la soufflerie avec des cases de 1 m et de 2 m, à l'échelle réelle. Garder 2 m, sauf si 1 m seul passe.
+- [x] V1.2 Essais d'abord, puis grille et faces ouvertes.
+- [x] V1.3 Sillages, puis conservation de l'air.
+- [x] V1.4 Forêt : 0,40 à 2 m dans la forêt de [4]. Le plancher vient de la même source : l'accord n'est **pas** une preuve indépendante. Derrière la forêt, retour du vent en 5 hauteurs d'arbre [Supposé].
+- [x] V1.5 Résultat : 76 % des 25 points gardés, étude à jour ; 2 m gardé. Comparaison à la soufflerie avec des cases de 1 m et de 2 m, à l'échelle réelle. Garder 2 m, sauf si 1 m seul passe.
 
 **Critères, écrits avant les essais**
 

@@ -48,7 +48,32 @@ Le vent est inversé à 1 H et ne l'est plus à 1,5 H : cohérent avec la poche 
 
 Le profil gardé est le plus loin du cube, au-delà du vent inversé : il demande au modèle de prévoir, pas de combler un trou. Les seuils du plan s'appliquent à ces 25 points. Le résultat sur les 50 autres est donné aussi, mais ne prouve rien. Si le jugement échoue, il reste écrit tel quel : pas de second réglage sur les mêmes points.
 
-Un seul nombre se règle : l'étalement du sillage sur ses bords. Les autres viennent des sources.
+Un seul nombre devait se régler : l'étalement du sillage sur ses bords. Mis au point sur les 50 points, il ne servait à rien et a été retiré : **aucun nombre n'est réglé**.
+
+## Résultat, code figé au commit 4336084
+
+Cube de 10 m, cases de 2 m. Jugement fait une seule fois, le 28/12/2026.
+
+| Points | Proches (seuil 50 %) | Erreur quadratique | Sans obstacle | Verdict |
+|---|---|---|---|---|
+| **25 gardés, x = 1,5 H** | **76 %** | **0,156** | 0,473 (limite : 0,236) | **Passe** |
+| 50 de mise au point | 78 % | 0,163 | 0,650 | Pour information |
+| Les mêmes 50, cases de 1 m | 66 % | 0,192 | 0,650 | Pas mieux : 2 m gardé |
+
+**Point faible** : les côtés du sillage. À 1,5 H derrière, de 0,5 à 1 H de l'axe, le vent calculé vaut 0,73 à 0,99 fois le vent libre, contre 0,50 à 0,77 mesuré : trop fort de 0,22 à 0,42. Le bord du sillage est trop net. Non corrigé : ce serait régler sur les points du jugement. Dans l'axe et en hauteur, l'écart ne dépasse pas 0,16.
+
+L'essai reste dans le contrôle comme simple garde contre une régression. Il ne prouve plus rien de nouveau.
+
+## Durée au chargement
+
+Machine **chargée** (charge moyenne de 10 à 14), un cœur, météo `venteux` : à refaire au calme.
+
+| Carte | Cases | Durée | Critère de 1 s |
+|---|---|---|---|
+| Bando freestyle, la plus longue à calculer | 201 × 149 × 38 | 1,1 à 2,0 s | **Non tenu** sous cette charge |
+| Grand bando | 154 × 119 × 23 | 0,5 à 0,9 s | Tenu |
+
+Champ gardé en mémoire : 32 octets par case, soit 36 Mo pour la plus grande (limite : 50). Lecture en cinq points : 0,06 à 0,45 µs au p99 selon la carte (limite : 1 µs). « Boucle du club », en forêt : 0,3 s.
 
 ## Limites
 - Étiquettes à garder partout : **« comparé à un cube plein »** pour les sillages, **« [supposé], non comparé »** pour les ouvertures des ruines.

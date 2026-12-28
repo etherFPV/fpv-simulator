@@ -6,15 +6,16 @@
 //! Limites : aucun tourbillon qui se détache ; terrain traité comme plat ; rafale non déformée ;
 //! vent trop fort au ras des toits et le long des côtés ; dans une fenêtre, moyenne sur toute la
 //! case, donc jet trop faible ; à moins d'une case d'un angle, le vent peut changer d'un coup.
-//! Les arbres sont ignorés pour l'instant.
+//! Le feuillage est ignoré : seuls les troncs freinent.
 use crate::field::spread;
-use crate::grid::{Building, Grid, Wall, bounds, triangles};
+use crate::forest::Forest;
+use crate::grid::{Grid, Wall, bounds, triangles};
 use crate::mean::{friction, profile};
 use crate::scenario::{Scenario, wind_vector};
 use crate::solve::conserve;
 use crate::wake::{around, lost};
 use dscol::Scene;
-use glam::{DVec3, dvec3};
+use glam::{DVec2, DVec3, dvec3};
 use std::fmt;
 
 /// Côté d'une case.
@@ -67,7 +68,7 @@ impl fmt::Debug for WindMap {
 }
 
 impl WindMap {
-    /// `scene` doit être valide. Rien si aucun bâtiment ne gêne le vent. `cell_m` : [`CELL_M`], sauf
+    /// `scene` doit être valide. Rien si aucun bâtiment ni aucun arbre ne gêne le vent. `cell_m` : [`CELL_M`], sauf
     /// pour une étude.
     pub fn new(
         scene: &Scene,
@@ -75,49 +76,70 @@ impl WindMap {
         ground_z_m: f64,
         cell_m: f64,
     ) -> Result<Option<Self>, WindMapError> {
-        let all = triangles(scene);
         let wind = wind_vector(1.0, scenario.wind_from_deg).truncate();
         let roughness = scenario.roughness_m;
-        let Some((low, high)) = bounds(&all) else {
-            return Ok(None);
-        };
+        let (all, trunks) = triangles(scene, wind);
         let cells = |from: DVec3, to: DVec3| {
             let count = ((to - from) / cell_m).ceil();
             let few = count.x * count.y * count.z <= MAX_CELLS;
             let size = count.to_array().map(|n| n as usize);
             few.then_some(size).ok_or(WindMapError::TooLarge)
         };
-        // D'abord tout le décor, pour trouver les bâtiments ; puis seulement leurs sillages.
-        let low = low - cell_m;
-        let size = cells(low, high + cell_m)?;
-        let buildings = Grid::new(&all, low, cell_m, size, ground_z_m).buildings(&all, wind);
-        let reach = |b: &Building| {
-            let (from, to) = around(b, wind);
-            let above = b.height.max(MARGIN_M);
-            let low = (from - MARGIN_M).extend(b.base - cell_m);
-            (low, (to + MARGIN_M).extend(b.base + b.height + above))
+        // D'abord tout le décor, pour trouver les bâtiments ; puis seulement ce qui change le vent.
+        let mut buildings = Vec::new();
+        if let Some((low, high)) = bounds(&all) {
+            let low = low - cell_m;
+            let size = cells(low, high + cell_m)?;
+            buildings = Grid::new(&all, low, cell_m, size, ground_z_m).buildings(&all, wind);
+        }
+        let zone = |from: DVec2, to: DVec2, base: f64, height: f64| {
+            let low = (from - MARGIN_M).extend(base - cell_m);
+            let above = height + height.max(MARGIN_M);
+            (low, (to + MARGIN_M).extend(base + above))
         };
-        let all_reach = buildings.iter().map(reach);
-        let Some((low, high)) = all_reach.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
+        let built = buildings.iter().map(|b| {
+            let (from, to) = around(b, wind);
+            zone(from, to, b.base, b.height)
+        });
+        let wooded = trunks.iter().map(|t| {
+            let (low, high, behind) = (t.low.truncate(), t.high.truncate(), wind * t.reach());
+            let (from, to) = (low.min(low + behind), high.max(high + behind));
+            zone(from, to, t.low.z, t.high.z - t.low.z)
+        });
+        let zones = built.chain(wooded);
+        let Some((low, high)) = zones.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
             return Ok(None);
         };
         let grid = Grid::new(&all, low, cell_m, cells(low, high)?, ground_z_m);
+        let forest = Forest::new(&trunks, wind, low, cell_m, grid.size);
+        let rubbing = friction(1.0, roughness);
+        // Vent et écarts types sans bâtiment, mais sous les arbres.
+        let open = |at: [usize; 3]| {
+            let free = profile(grid.height(at), roughness);
+            let spread = spread(grid.height(at), rubbing);
+            let column = at[0] + grid.size[0] * at[1];
+            let (left, moved) = forest.brake(column, grid.center(at).z, free, spread, roughness);
+            (free, left, moved / spread)
+        };
         let lost = lost(&grid, &buildings, wind, roughness);
-        let free = |at| profile(grid.height(at), roughness);
         let wanted: Vec<_> = grid
             .cells()
             .zip(&lost)
-            .map(|(at, lost)| (wind * (free(at) - lost)).extend(0.0))
+            .map(|(at, lost)| {
+                let (free, left, _) = open(at);
+                let share = if free > 0.0 { left / free } else { 0.0 };
+                (wind * (left - lost * share)).extend(0.0)
+            })
             .collect();
         let winds = conserve(&grid, &wanted);
-        let rubbing = friction(1.0, roughness);
         let cells = grid.cells().enumerate().map(|(n, at)| {
             let swirl = if grid.still[n] {
                 DVec3::ZERO
             } else {
-                let missing = (free(at) - winds[n].truncate().dot(wind)).max(0.0);
+                let (_, left, trees) = open(at);
+                let missing = (left - winds[n].truncate().dot(wind)).max(0.0);
                 let added = SWIRL * missing / spread(grid.height(at), rubbing);
-                (added * added + 1.0).map(f64::sqrt)
+                (added * added + trees * trees).map(f64::sqrt)
             };
             Cell {
                 wind: winds[n].as_vec3().to_array(),

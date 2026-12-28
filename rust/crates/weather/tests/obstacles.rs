@@ -102,6 +102,8 @@ fn an_empty_map_and_a_huge_one_have_no_wind_map() {
     for blocks in [&[][..], &flat] {
         assert_eq!(WindMap::new(&scene(blocks), &west, 0.0, CELL_M), Ok(None));
     }
+    let log = wooden(&[(dvec3(0.0, 0.0, 0.0), dvec3(6.0, 2.5, 2.5))]);
+    assert_eq!(WindMap::new(&log, &west, 0.0, CELL_M), Ok(None));
     let huge = [(dvec3(0.0, 0.0, 0.0), dvec3(5000.0, 5000.0, 50.0))];
     let refused = WindMap::new(&scene(&huge), &west, 0.0, CELL_M);
     assert_eq!(refused, Err(WindMapError::TooLarge));
@@ -254,7 +256,7 @@ const TUNING: [Profiles; 2] = [
         ],
     ),
 ];
-/// Gardées pour juger.
+/// Gardées pour juger : jamais pour régler.
 const JUDGING: [Profiles; 1] = [(
     1.5,
     [
@@ -313,9 +315,8 @@ fn the_tuning_profiles_are_followed() {
     }
 }
 
-/// Seuils du plan, écrits avant d'ouvrir les mesures. Un échec se note, il ne se règle pas.
+/// Jugé une seule fois, le 28/12/2026 : 76 % et 0,156. Depuis, simple garde contre une régression.
 #[test]
-#[ignore = "une seule fois, code figé"]
 fn the_held_back_profile_is_predicted() {
     let (close, ours, none) = compare(&JUDGING, CELL_M);
     println!(
@@ -323,4 +324,115 @@ fn the_held_back_profile_is_predicted() {
         100.0 * close
     );
     assert!(close >= 0.5 && ours <= 0.5 * none);
+}
+
+/// Forêt de Lee et Black (1993) : 575 troncs par hectare, de 0,20 m, arbres de 16,7 m. Vent de
+/// l'ouest ; lisière en x = 0.
+const TREE: f64 = 16.7;
+
+fn forest() -> Scene {
+    let mut number = numbers();
+    let mut trees = Vec::new();
+    for _ in 0..2300 {
+        let at = dvec3(400.0 * number(), 100.0 * number() - 50.0, 0.0);
+        trees.push((at - dvec3(0.1, 0.1, 0.0), at + dvec3(0.1, 0.1, TREE)));
+    }
+    wooden(&trees)
+}
+
+/// Pavés de bois : matériau de rang 16.
+fn wooden(blocks: &[(DVec3, DVec3)]) -> Scene {
+    let mut scene = scene(blocks);
+    scene.materials = (0..=16)
+        .map(|id| Material {
+            id,
+            restitution: 0.3,
+            friction: 0.5,
+        })
+        .collect();
+    for mesh in &mut scene.meshes {
+        mesh.triangle_materials.fill(16);
+    }
+    scene
+}
+
+/// Suite de nombres entre 0 et 1, de qualité suffisante pour semer des arbres.
+fn numbers() -> impl FnMut() -> f64 {
+    let mut seed = 1u64;
+    move || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+#[test]
+fn trunks_slow_the_wind_little_by_little() {
+    let map = WindMap::new(&forest(), &scenario(270.0), 0.0, CELL_M);
+    let map = map.unwrap().expect("une forêt");
+    let free = |z: f64| (z / Z0).ln() / (10.0 / Z0).ln();
+    let mean = |x: f64, z: f64| {
+        let points = (-10..=10).map(|y| map.at(dvec3(x, f64::from(y), z)).unwrap());
+        points.map(|(wind, _)| wind.x).sum::<f64>() / 21.0
+    };
+    // Lee et Black : à 2 m, 0,40 fois le vent à 23 m, à plus de 9 hauteurs d'arbre de la lisière.
+    for x in [160.0, 220.0, 300.0, 380.0] {
+        let share = mean(x, 2.0) / free(23.0);
+        println!(
+            "{x} m : {share:.2} du vent à 23 m ; sans arbre {:.2}",
+            free(2.0) / free(23.0)
+        );
+        assert!((share - 0.40).abs() < 0.10, "{x} m : {share}");
+    }
+    // Peu freiné à la lisière, libre au-dessus, et revenu loin derrière.
+    let (edge, deep) = (mean(5.0, 8.0), mean(300.0, 8.0));
+    println!(
+        "à 8 m : lisière {edge:.2}, au fond {deep:.2}, libre {:.2}",
+        free(8.0)
+    );
+    assert!(edge > 0.9 * free(8.0) && deep < 0.6 * free(8.0));
+    assert!(mean(300.0, 25.0) > 0.95 * free(25.0));
+    let behind = [410.0, 450.0, 500.0, 640.0].map(|x| mean(x, 8.0) / free(8.0));
+    println!("derrière : {behind:.2?}");
+    assert!(behind.is_sorted() && behind[3] > 0.93);
+    // Écart type vertical : 0,30 fois le vent local. En terrain ouvert, 1,25 fois le frottement.
+    let (wind, swirl) = map.at(dvec3(300.0, 0.0, 2.0)).unwrap();
+    let vertical = swirl.z * 1.25 * 0.4 / (10.0 / Z0).ln() / wind.x;
+    assert!((vertical - 0.30).abs() < 0.05, "{vertical}");
+}
+
+#[test]
+fn the_forest_slows_the_wind_from_every_side() {
+    let scene = forest();
+    // Provenance du vent, point près de la lisière d'où il vient, point du côté opposé.
+    for (from, first, last) in [
+        (90.0, (390.0, 0.0), (10.0, 0.0)),
+        (180.0, (200.0, -45.0), (200.0, 45.0)),
+        (0.0, (200.0, 45.0), (200.0, -45.0)),
+        (225.0, (200.0, -45.0), (200.0, 45.0)),
+        // De biais : près du bout ouest, l'air vient de traverser moins d'arbres.
+        (210.0, (12.0, 45.0), (200.0, 45.0)),
+    ] {
+        let map = WindMap::new(&scene, &scenario(from), 0.0, CELL_M);
+        let map = map.unwrap().unwrap();
+        let speed = |(x, y): (f64, f64)| {
+            let points = (-10..=10).map(|n| map.at(dvec3(x + f64::from(n), y, 8.0)).unwrap());
+            points.map(|(wind, _)| wind.length()).sum::<f64>() / 21.0
+        };
+        let (first, last) = (speed(first), speed(last));
+        assert!(first > last + 0.15, "{from}° : {first} puis {last}");
+        // Aucun saut entre les arbres, pour 10 m/s de vent, par centimètre.
+        let along = |n: i32| {
+            map.at(dvec3(150.0 + 0.01 * f64::from(n), 3.0, 8.0))
+                .unwrap()
+                .0
+        };
+        for n in 0..5000 {
+            assert!(
+                (along(n + 1) - along(n)).length() * 10.0 < 0.05,
+                "{from}° + {n} cm"
+            );
+        }
+    }
 }
