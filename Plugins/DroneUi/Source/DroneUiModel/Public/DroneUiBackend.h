@@ -121,6 +121,11 @@ struct FDroneUiVerdict
 	FString Problem;
 	/** Un par pilotage qui a un record sur ces choix. */
 	TArray<FDroneUiRecord> Best;
+	/** Avec du vent : suivra-t-il les murs et les arbres de la carte ? Reading : comme pour les records. */
+	enum class EWalls : uint8 { Hidden, Reading, Open, Felt };
+	EWalls Walls = EWalls::Hidden;
+	/** Aucun record ici, mais un ancien sur une autre version de la carte. */
+	bool bOtherMap = false;
 };
 
 /** Suite d'un vol demandé. */

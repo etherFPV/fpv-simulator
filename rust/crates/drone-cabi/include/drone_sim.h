@@ -1579,7 +1579,7 @@ typedef struct DsModeInfo {
   /*
    Première leçon conseillée avant celle-ci, jamais imposée ; vide : aucune.
    */
-  uint8_t requires[136];
+  uint8_t prerequisite[136];
 } DsModeInfo;
 
 /*
@@ -1616,6 +1616,20 @@ typedef struct DsLessonZone {
    */
   uint32_t shape;
 } DsLessonZone;
+
+/*
+ Ce que donneront des choix de vol, dit avant de voler.
+ */
+typedef struct DsOutlook {
+  /*
+   `DS_OBSTACLES_FELT` ou `DS_OBSTACLES_IGNORED` : le vent suivra-t-il les murs et les arbres ?
+   */
+  uint32_t obstacles;
+  /*
+   1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
+   */
+  uint32_t other_map;
+} DsOutlook;
 
 /*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
@@ -2011,6 +2025,22 @@ typedef struct DsApi {
                        uintptr_t len,
                        char *error,
                        uintptr_t error_len);
+  /*
+   Ce que donneront ces choix. `root` NULL : sans profil, `other_map` vaut 0. Sans session,
+   depuis tout thread. Relit la carte et attend le disque.
+   */
+  int32_t (*outlook)(const struct DsCatalog *c,
+                     const char *root,
+                     const char *id,
+                     const struct DsRecordQuery *query,
+                     struct DsOutlook *out,
+                     char *error,
+                     uintptr_t error_len);
+  /*
+   Identifiant de la carte chargée, à noter avec chaque record : `outlook` s'en sert. Aucun
+   effet sur le vol. Facultatif, après `load_map` et avant `start`.
+   */
+  int32_t (*note_map)(struct DsSession *s, const char *id);
 } DsApi;
 
 #ifdef __cplusplus

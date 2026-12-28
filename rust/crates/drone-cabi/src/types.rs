@@ -524,7 +524,7 @@ pub struct DsModeInfo {
     pub drone: [u8; 136],
     pub weather: [u8; 136],
     /// Première leçon conseillée avant celle-ci, jamais imposée ; vide : aucune.
-    pub requires: [u8; 136],
+    pub prerequisite: [u8; 136],
 }
 
 /// Où l'étape demande d'aller, à montrer dans le décor.
@@ -568,6 +568,16 @@ pub struct DsRecordQuery {
     /// `DS_DAMAGE_*`
     pub damage: u32,
     pub reserved: u32,
+}
+
+/// Ce que donneront des choix de vol, dit avant de voler.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsOutlook {
+    /// `DS_OBSTACLES_FELT` ou `DS_OBSTACLES_IGNORED` : le vent suivra-t-il les murs et les arbres ?
+    pub obstacles: u32,
+    /// 1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
+    pub other_map: u32,
 }
 
 /// Records d'un pilotage. Temps à 0 : aucun.
@@ -994,6 +1004,7 @@ const _: () = {
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 56);
     assert!(size_of::<DsRecord>() == 40);
+    assert!(size_of::<DsOutlook>() == 8);
     assert!(size_of::<DsModeInfo>() == 1072);
     assert!(size_of::<DsProgress>() == 24);
     assert!(size_of::<DsLessonZone>() == 56);

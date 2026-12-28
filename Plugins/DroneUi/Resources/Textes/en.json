@@ -65,6 +65,10 @@
 	"effet.meteo.air_dense": ", air {pourcent}% denser",
 	"effet.meteo.air_leger": ", air {pourcent}% thinner",
 	"effet.meteo.non_calee": ". Turbulence not calibrated",
+	"effet.meteo.murs": ". It follows walls and trees",
+	"effet.meteo.murs.limite": ". Very close to a wall or a roof, it may be too strong or too weak",
+	"effet.meteo.murs.sans": ". Walls and trees give no shelter here",
+	"effet.meteo.murs.calcul": ". Wind around walls: computing…",
 	"effet.ambiance": "Light and sky, no effect on the flight",
 	"effet.ambiance.meteo": "Sky set by the weather",
 	"effet.mode.chrono": "Laps: {tours}, starting at gate 1",
@@ -81,6 +85,7 @@
 	"verdict.record": "Record to beat: {records}.",
 	"verdict.record.lecture": "Reading records…",
 	"verdict.record.aucun": "No record for these choices.",
+	"verdict.record.autre_carte": "Your old record is from another version of this map: it is kept, but does not count here.",
 	"verdict.record.illisible": "Records cannot be read: {raison}",
 	"verdict.record.acro.radio": "{temps} in acro, radio",
 	"verdict.record.acro.manette": "{temps} in acro, gamepad",
@@ -146,6 +151,7 @@
 
 	"chargement.carte": "Reading the map.",
 	"chargement.decor": "Building the scenery.",
+	"chargement.vent": "Computing the wind around walls and trees.",
 	"chargement.betaflight": "Betaflight is starting.",
 
 	"refus.manquant": "Missing content: {nom}. Choose another one.",
