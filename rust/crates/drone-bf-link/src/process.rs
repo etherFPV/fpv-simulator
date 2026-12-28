@@ -76,7 +76,7 @@ impl SitlProcess {
         let store = EepromStore::new(&paths.workdir);
         if !store.file().exists() {
             let (_, first) = configure(network, &paths, None, &paths.settings, cancelled)?;
-            store.write(&first)?;
+            store.create(&paths.settings, &first)?;
         }
         let child = start(network, &paths, &store, cancelled)?;
         Ok(Self {

@@ -334,13 +334,17 @@ pub struct DsApi {
     /// `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
     pub get_race: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32,
     /// Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
-    /// Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau. Refusé si
-    /// la météo ou le mode déjà choisis n'y sont pas possibles ; le monde précédent reste alors.
+    /// Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau, et
+    /// l'air de `set_environment` oublié. Refusé si la météo ou le mode déjà choisis n'y sont pas
+    /// possibles ; le monde précédent reste alors.
     /// Ensuite, tout autre drone et `set_environment` sont refusés. Attend le disque.
     pub load_world:
         unsafe extern "C" fn(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32,
     /// `DS_ERROR_STATE` sur Terre.
     pub get_world: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsWorld) -> i32,
+    /// Avant `start`, sur un monde choisi : il refera ses réglages Betaflight avec le préréglage du
+    /// monde. Les anciens restent parmi les versions gardées. `DS_ERROR_STATE` sur Terre.
+    pub reset_world_settings: unsafe extern "C" fn(s: *mut DsSession) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -407,6 +411,7 @@ static API: DsApi = DsApi {
     get_race,
     load_world,
     get_world,
+    reset_world_settings,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -768,6 +773,11 @@ unsafe extern "C" fn add_opponent(
             s.add_opponent(c, choice)
         })
     }
+}
+
+unsafe extern "C" fn reset_world_settings(s: *mut DsSession) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.reset_world_settings()) }
 }
 
 unsafe extern "C" fn get_world(s: *mut DsSession, out: *mut DsWorld) -> i32 {

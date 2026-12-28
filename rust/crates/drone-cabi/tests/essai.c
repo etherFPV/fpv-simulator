@@ -721,6 +721,25 @@ static void mondes(const char *base) {
   VERIFIER(api->get_vehicle(s, 0, &v) == DS_ERROR_STATE);
   VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK && api->get_vehicle(s, 0, &v) == DS_OK);
   VERIFIER(v.hover_rad_s > 1050 && api->load_weather(s, c, "rafales", NULL, 0) == DS_OK);
+
+  /* L'air de Titan ne suit pas le joueur sur Terre, qu'il vienne de `load_world` ou de `set_environment`. */
+  const DsEnvironment titan = {1.35, 5.39, 195.0, 1.0, 1.0, {0, 0, 0}};
+  DsWeather air;
+  for (int k = 0; k < 2; k++) {
+    VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK);
+    VERIFIER((k ? api->set_environment(s, &titan) : api->load_world(s, c, "titan")) == DS_OK);
+    VERIFIER(api->load_weather(s, c, "calme", NULL, 0) == DS_OK);
+    VERIFIER(api->get_weather(s, &air) == DS_OK && air.rho > 5);
+    VERIFIER(api->load_world(s, NULL, NULL) == DS_OK && api->get_weather(s, &air) == DS_OK && air.rho < 1.4);
+  }
+
+  /* Drone martien choisi dans l'air de Mars, puis l'air de la Terre : pas de départ. */
+  const DsEnvironment mars = {3.73, 0.017, 233.1, 1.0, 1.0, {0, 0, 0}};
+  VERIFIER(api->set_environment(s, &mars) == DS_OK && api->choose_vehicle(s, 0, c, "mars-5kg") == DS_OK);
+  VERIFIER(api->set_environment(s, &terre) == DS_OK);
+  refuse_monde(api->start(s, "/absent.elf", NULL, "/tmp", 1), DS_ERROR_FAILED, "fait pour un air de 0.017");
+
+  refuse_monde(api->reset_world_settings(s), DS_ERROR_STATE, "Terre");
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
 }
@@ -1427,14 +1446,16 @@ static void course(const char *base, char **a) {
   VERIFIER(system(ordre) != 0);
 }
 
-/* Part sur ce monde, à côté des réglages de la Terre, jusqu'à la réponse de Betaflight. */
-static DsSeatState partir(const DsCatalog *c, const char *monde, char **a) {
+/* Part sur ce monde, à côté des réglages de la Terre, jusqu'à la réponse de Betaflight. `refaire` : reprend
+ * d'abord le préréglage du monde. */
+static DsSeatState partir(const DsCatalog *c, const char *monde, int refaire, char **a) {
   DsSeatState e;
   VERIFIER(api->create(NULL, &s) == DS_OK && api->load_world(s, c, monde) == DS_OK);
   charger("");
   VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK);
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
+  VERIFIER(!refaire || api->reset_world_settings(s) == DS_OK);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
   VERIFIER(api->load_world(s, c, "mars") == DS_ERROR_STATE && api->load_world(s, NULL, NULL) == DS_ERROR_STATE);
   double debut = maintenant();
@@ -1456,7 +1477,7 @@ static void mondes_voles(const char *base, char **a) {
   snprintf(ordre, sizeof ordre, "cp '%s/eeprom.bin' '%s/terre.bin'", a[2], a[2]);
   VERIFIER(system(ordre) == 0);
 
-  e = partir(c, "lune", a);
+  e = partir(c, "lune", 0, a);
   VERIFIER(e.position_m[2] > 9.5 && e.position_m[2] < 10.2);
   double depart = e.time_s, vitesse = 0, duree = 0;
   while (!VU(DS_EVENT_IMPACT)) {
@@ -1466,10 +1487,11 @@ static void mondes_voles(const char *base, char **a) {
   }
   printf("Lune : tombé en %.2f s, arrivé à %.2f m/s\n", duree, vitesse);
   VERIFIER(duree > 3.3 && duree < 3.7 && vitesse > 5.5 && vitesse < 5.8);
+  VERIFIER(VU(DS_EVENT_WORLD)); /* « Pas d'air », en vol */
   VERIFIER(api->destroy(s) == DS_OK);
   vus = 0;
 
-  e = partir(c, "titan", a);
+  e = partir(c, "titan", 0, a);
   for (double debut = maintenant(); !e.has_report || e.arming_blocks; dormir(0.02), evenements()) {
     VERIFIER(maintenant() - debut < 25 && api->sample(s, 0, 0.0, &e) == DS_OK);
   }
@@ -1481,8 +1503,25 @@ static void mondes_voles(const char *base, char **a) {
     if (e.rotor_rad_s[0] > regime) regime = e.rotor_rad_s[0];
   }
   printf("Titan : gaz en bas, monté de %.4f m, %.0f rad/s\n", haut, regime);
-  VERIFIER(e.armed && regime > 50 && haut < 0.05);
-  VERIFIER(api->destroy(s) == DS_OK && api->close_catalog(c) == DS_OK);
+  VERIFIER(e.armed && regime > 50 && haut < 0.05 && !VU(DS_EVENT_WORLD));
+  VERIFIER(api->destroy(s) == DS_OK);
+
+  /* Le préréglage de Titan a changé depuis : dossier intact, refait ; réglé par le joueur, gardé et dit ;
+   * refait enfin sur demande. */
+  const struct { const char *avant, *apres; int refaire; uint32_t dit; } cas[] = {
+    {"sed -i '1s/.*/ancien/' prereglage.txt", "! grep -q ancien prereglage.txt", 0, 0},
+    {"sed -i 's/.*/ancien/' prereglage.txt && cp eeprom.bin a-moi.bin", "grep -q ancien prereglage.txt && cmp eeprom.bin a-moi.bin", 0, 1},
+    {"true", "! grep -q ancien prereglage.txt", 1, 0},
+  };
+  for (int k = 0; k < 3; k++) {
+    snprintf(ordre, sizeof ordre, "cd '%s/titan' && %s", a[2], cas[k].avant);
+    VERIFIER(system(ordre) == 0);
+    partir(c, "titan", cas[k].refaire, a);
+    VERIFIER(VU(DS_EVENT_WORLD) == cas[k].dit && api->destroy(s) == DS_OK);
+    snprintf(ordre, sizeof ordre, "cd '%s/titan' && %s", a[2], cas[k].apres);
+    VERIFIER(system(ordre) == 0);
+  }
+  VERIFIER(api->close_catalog(c) == DS_OK);
   s = NULL;
   snprintf(ordre, sizeof ordre, "cd '%s' && cmp eeprom.bin terre.bin && test -s titan/eeprom.bin && test -s lune/eeprom.bin", a[2]);
   VERIFIER(system(ordre) == 0);

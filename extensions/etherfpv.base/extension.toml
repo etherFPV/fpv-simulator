@@ -517,14 +517,14 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/worlds/mars.toml"
-bytes = 2139
-blake3 = "b3:bec74a9b075868845c75f23cb4ce3ff8524eef358c32e42692a5e446f38f5bf1"
+bytes = 1976
+blake3 = "b3:11cfd0ac389a7fd16f533047ac2363bb616e3f3dc3694d9751e9738ec96bc27a"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
 [[file]]
 path = "data/worlds/titan.toml"
-bytes = 2570
-blake3 = "b3:97f86097fff1f155d0b4f17ceff80896b50af11dbb6cbe4ed3049f7cb641c0d9"
+bytes = 2407
+blake3 = "b3:d34fce49f0c98d70ec7ce017968c52461ba26dac91d2d4a62c32b167e3eaeba2"
 origin = "création etherFPV"
 license = "CC-BY-4.0"

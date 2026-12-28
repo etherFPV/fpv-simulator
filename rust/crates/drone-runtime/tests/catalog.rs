@@ -803,6 +803,10 @@ fn each_shipped_world_flies_its_own_drone() {
         );
         assert_eq!(planet.preset.is_some(), world == "titan");
         assert_eq!(planet.start_height_m > 0.0, world == "lune");
+        // Le jeu ne simule aucune dérive du gyroscope : ne pas en annoncer les effets.
+        let about = &planet.about;
+        assert!(!about.fr.contains("tout seul"), "{world}");
+        assert!(!about.en.contains("by itself"), "{world}");
     }
 }
 

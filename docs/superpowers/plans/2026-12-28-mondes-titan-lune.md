@@ -213,9 +213,9 @@ Après la tâche 6 de Mars. Titan et Lune entrent au catalogue (`extensions/ethe
 ### Phrases montrées avant d'entrer dans un monde
 À l'écran, d'abord une ligne courte, « Calculé, non calé » ; la phrase entière s'ouvre avec « En savoir plus ». Textes à écrire tels quels dans le jeu (tâche 6). Un changement de valeur change la phrase.
 
-> **Mars.** Réaliste : la gravité et l'air, publiés par la NASA. Supposé : presque tout le drone de 5 kg, inventé pour ce monde ; seules ses hélices suivent un essai publié. Il réagit et freine lentement. Vent : 14 m/s au plus, rafales comprises, la force essayée dans le simulateur ; sur la vraie Mars, il peut souffler plus fort. D'après nos calculs, les drones terrestres n'y décollent pas. Après quelques minutes, le drone penche un peu tout seul : corrige aux manches.
+> **Mars.** Réaliste : la gravité et l'air, publiés par la NASA. Supposé : presque tout le drone de 5 kg, inventé pour ce monde ; seules ses hélices suivent un essai publié. Il réagit et freine lentement. Vent : 14 m/s au plus, rafales comprises, la force essayée dans le simulateur ; sur la vraie Mars, il peut souffler plus fort. D'après nos calculs, les drones terrestres n'y décollent pas.
 
-> **Titan.** Réaliste : la gravité et l'air, publiés par l'équipe de la mission Dragonfly. Supposé : la façon dont ce drone terrestre vole dans un air 4,4 fois plus dense, et une batterie gardée au chaud par −179 °C. Vent : 3 m/s au plus, rafales comprises ; il y pousse fort. Sans le préréglage proposé, le drone monte même gaz en bas, batterie pleine. Après quelques minutes, le drone penche un peu tout seul : corrige aux manches. Pour te poser, au toucher, gaz en bas et manches au centre, sinon il rebondit.
+> **Titan.** Réaliste : la gravité et l'air, publiés par l'équipe de la mission Dragonfly. Supposé : la façon dont ce drone terrestre vole dans un air 4,4 fois plus dense, et une batterie gardée au chaud par −179 °C. Vent : 3 m/s au plus, rafales comprises ; il y pousse fort. Sans le préréglage proposé, le drone monte même gaz en bas, batterie pleine. Pour te poser, au toucher, gaz en bas et manches au centre, sinon il rebondit.
 
 > **Lune.** Réaliste : la gravité, publiée par la NASA, et l'absence d'air. Aucune hélice ne peut y pousser : le drone tombe, puis reste au sol. Aucun vent. C'est une démonstration, pas un terrain de vol.
 

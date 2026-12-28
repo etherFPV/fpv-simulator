@@ -70,6 +70,13 @@ pub const DS_EVENT_GAME: u32 = 15;
 pub const DS_EVENT_RECORD: u32 = 16;
 /// La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
 pub const DS_EVENT_WEATHER: u32 = 17;
+/// Monde choisi. `object` : `DS_WORLD_*` ; `text` : à montrer.
+pub const DS_EVENT_WORLD: u32 = 19;
+/// Au départ et à chaque retour au départ, sans air : aucune hélice ne peut pousser.
+pub const DS_WORLD_NO_AIR: u64 = 0;
+/// Le préréglage du monde a changé, mais les réglages du joueur sont gardés. Pour les remplacer :
+/// `reset_world_settings`, avant un autre `start`.
+pub const DS_WORLD_SETTINGS_KEPT: u64 = 1;
 /// Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
 /// grande.
 pub const DS_OBSTACLES_IGNORED: u32 = 0;
@@ -143,7 +150,7 @@ pub const DS_MODE_VERSUS: u32 = 2;
 
 /// Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
 /// `DS_RACE_*` ci-dessous ; `text` : à montrer.
-pub const DS_EVENT_RACE: u32 = 17;
+pub const DS_EVENT_RACE: u32 = 18;
 pub const DS_RACE_SIGNAL: u64 = 0;
 /// Le joueur est remis au départ, et le décompte refait.
 pub const DS_RACE_FALSE_START: u64 = 1;

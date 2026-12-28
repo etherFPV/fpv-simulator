@@ -153,6 +153,22 @@
 #define DS_EVENT_WEATHER 17
 
 /*
+ Monde choisi. `object` : `DS_WORLD_*` ; `text` : à montrer.
+ */
+#define DS_EVENT_WORLD 19
+
+/*
+ Au départ et à chaque retour au départ, sans air : aucune hélice ne peut pousser.
+ */
+#define DS_WORLD_NO_AIR 0
+
+/*
+ Le préréglage du monde a changé, mais les réglages du joueur sont gardés. Pour les remplacer :
+ `reset_world_settings`, avant un autre `start`.
+ */
+#define DS_WORLD_SETTINGS_KEPT 1
+
+/*
  Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
  grande.
  */
@@ -302,7 +318,7 @@
  Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
  `DS_RACE_*` ci-dessous ; `text` : à montrer.
  */
-#define DS_EVENT_RACE 17
+#define DS_EVENT_RACE 18
 
 #define DS_RACE_SIGNAL 0
 
@@ -1802,8 +1818,9 @@ typedef struct DsApi {
   int32_t (*get_race)(struct DsSession *s, double delay_s, struct DsRace *out);
   /*
    Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
-   Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau. Refusé si
-   la météo ou le mode déjà choisis n'y sont pas possibles ; le monde précédent reste alors.
+   Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau, et
+   l'air de `set_environment` oublié. Refusé si la météo ou le mode déjà choisis n'y sont pas
+   possibles ; le monde précédent reste alors.
    Ensuite, tout autre drone et `set_environment` sont refusés. Attend le disque.
    */
   int32_t (*load_world)(struct DsSession *s, const struct DsCatalog *c, const char *id);
@@ -1811,6 +1828,11 @@ typedef struct DsApi {
    `DS_ERROR_STATE` sur Terre.
    */
   int32_t (*get_world)(struct DsSession *s, struct DsWorld *out);
+  /*
+   Avant `start`, sur un monde choisi : il refera ses réglages Betaflight avec le préréglage du
+   monde. Les anciens restent parmi les versions gardées. `DS_ERROR_STATE` sur Terre.
+   */
+  int32_t (*reset_world_settings)(struct DsSession *s);
 } DsApi;
 
 #ifdef __cplusplus
