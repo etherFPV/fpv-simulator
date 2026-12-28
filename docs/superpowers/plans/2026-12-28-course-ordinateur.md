@@ -117,9 +117,9 @@ Essais :
 - même date : même rang.
 
 ## Lot S : assemblage
-- [ ] `drone-adversaire` : isolation, `Session`, pilote. Il s'arrête avec le jeu, et son Betaflight avec lui.
+- [x] `drone-pilot` : isolation, `Session`, pilote. Il s'arrête avec le jeu, même figé, et son Betaflight avec lui. Le lancer depuis un fil (thread) du jeu qui dure : sa fin tue l'adversaire.
 - [ ] `drone-session` : lance N programmes, donne un instant de départ commun, nourrit `Contest`. Aucune règle ici.
-- [ ] Messages bornés, avec version, lus sans attente. Une file pleine perd des poses, jamais un événement.
+- [x] Messages bornés, avec version, lus sans attente (`drone_pilot::opponent::Opponent`). Une file pleine perd des poses, jamais un événement. Muet 2 s, trop bavard ou incohérent : perdu, et tué.
 - [ ] Adversaire absent après 10 s : course sans lui, annoncée. Planté : abandon.
 - [ ] Un journal par place.
 

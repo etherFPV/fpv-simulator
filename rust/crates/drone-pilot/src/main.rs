@@ -155,7 +155,13 @@ impl Flight {
         for e in self.session.poll_events() {
             match e.kind {
                 EventKind::Impact(i) => {
-                    return Err(lost(format!("choc à {:.1} m/s en {:.1}", i.speed, i.point)));
+                    // Un choc peut venir d'une machine trop chargée : la cadence le dit.
+                    let s = self.session.stats();
+                    let share = s.replies as f64 / s.steps.max(1) as f64;
+                    return Err(lost(format!(
+                        "choc à {:.1} m/s en {:.1} ; cadence {share:.3}, silence {} ms",
+                        i.speed, i.point, s.max_gap_steps
+                    )));
                 }
                 EventKind::Unstable(_)
                 | EventKind::Settings(_)
@@ -279,6 +285,7 @@ fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
     f.take_off(DVec3::from(points[0].position_m))?;
 
     say(&Message::Flying);
+    f.session.clear_stats();
     let start_s = f.session.snapshot().time_s;
     let limit_s = 10.0 + 3.0 * (o.laps + 1) as f64 * lap.time_s / o.level.pace;
     let mut done = 0;
