@@ -555,17 +555,29 @@ impl DsSession {
         // Avant le départ, `start` vérifie : le drone peut encore changer.
         if let (Some(_), Some(params)) = (&self.flight, &self.vehicle) {
             fits(params, &env)?;
+            self.disarmed()?;
+            // Le vol d'abord : une demande perdue ne change rien ici non plus.
+            let air = env.clone();
+            self.order(|f| f.set_environment(air, wind))?;
         }
         self.env = env;
         self.wind = wind;
         self.weather.ask(None, None)?;
         self.next_weather = None;
         self.weather_id = None;
-        if self.flight.is_some() {
-            let env = self.env.clone();
-            self.order(|f| f.set_environment(env, wind))?;
-        }
         self.board.clear();
+        Ok(())
+    }
+
+    /// La simulation refuserait un autre air ou une autre météo, sans que la session le sache.
+    fn disarmed(&mut self) -> Result<(), Failure> {
+        if self
+            .flight
+            .as_mut()
+            .is_some_and(|f| f.snapshot().maybe_armed)
+        {
+            return Err(Failure::Failed(EnvironmentRefused::Armed.to_string()));
+        }
         Ok(())
     }
 
@@ -745,13 +757,7 @@ impl DsSession {
             check_wind(planet, scenario)?;
         }
         self.no_race()?;
-        if self
-            .flight
-            .as_mut()
-            .is_some_and(|f| f.snapshot().maybe_armed)
-        {
-            return Err(Failure::Failed(EnvironmentRefused::Armed.to_string()));
-        }
+        self.disarmed()?;
         let ground_z_m = self.map.ground_z();
         let setup = scenario.map(|scenario| Setup {
             seed: seed.unwrap_or(scenario.seed),

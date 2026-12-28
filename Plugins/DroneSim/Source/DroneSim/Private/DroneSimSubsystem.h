@@ -58,6 +58,8 @@ public:
 	virtual void SetPaused(bool bPaused) override;
 	virtual bool IsStickLost() const override { return bStickLost; }
 	virtual void Respawn() override;
+	virtual bool AreWorldSettingsKept() const override { return bWorldSettingsKept; }
+	virtual void ResetWorldSettings() override { bNewWorldSettings = true; }
 
 	/** Au début de chaque niveau de vol. */
 	void EnterLevel() { bOurLevel = true; }
@@ -219,6 +221,9 @@ private:
 	bool bCalibrated = false;
 	bool bResuming = false;
 	bool bStickLost = false;
+	bool bWorldSettingsKept = false;
+	/** Demandé pour le vol suivant. */
+	bool bNewWorldSettings = false;
 	/** Fin du décompte de reprise ; 0 : pas commencé. */
 	double ResumeAt = 0;
 	double FirstGateHeight = 1.5, StartHeight = 0;

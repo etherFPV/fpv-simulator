@@ -209,6 +209,10 @@ public:
 	virtual void EndFlight() = 0;
 	virtual void SetPaused(bool bPaused) = 0;
 	virtual void Respawn() = 0;
+	/** Pendant un vol : ses réglages ne suivent plus le préréglage de son monde. */
+	virtual bool AreWorldSettingsKept() const { return false; }
+	/** Le vol suivant reprend ce préréglage ; les anciens réglages restent parmi les versions. */
+	virtual void ResetWorldSettings() {}
 	/** À appeler à chaque image, de la demande à la fin du vol. */
 	virtual TOptional<FDroneUiFlightEvent> Poll() = 0;
 	virtual void Quit() = 0;

@@ -124,6 +124,7 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("reglages"), { Down, Down, Down, Down, Accept } });
 	Out.Add({ TEXT("reglages-change"), { Down, Down, Down, Down, Accept, Down, Accept } });
 	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
+	Out.Add({ TEXT("pause-prereglage"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = F.bSettingsKept = true; } });
 	// Les gestes d'une radio sont pour l'étalonnage : ces écrans se parcourent au clavier.
 	const auto Keys = EDroneUiInput::Keyboard;
 	const TArray<EDroneUiAction> Settings = { Down, Down, Down, Down, Accept, Down, Down };

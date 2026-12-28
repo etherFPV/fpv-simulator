@@ -37,6 +37,8 @@ public:
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override;
 	virtual void Respawn() override { Sim.Respawn(); }
+	virtual bool AreWorldSettingsKept() const override { return Sim.AreWorldSettingsKept(); }
+	virtual void ResetWorldSettings() override { Sim.ResetWorldSettings(); }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { FPlatformMisc::RequestExit(false); }
 

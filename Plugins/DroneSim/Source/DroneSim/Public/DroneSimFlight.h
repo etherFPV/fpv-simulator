@@ -141,4 +141,8 @@ public:
 	virtual bool IsStickLost() const = 0;
 	/** Remet le drone au départ, désarmé jusqu'à ce que l'interrupteur soit baissé puis relevé. */
 	virtual void Respawn() = 0;
+	/** Ce vol garde des réglages qui ne suivent plus le préréglage de son monde. */
+	virtual bool AreWorldSettingsKept() const { return false; }
+	/** Le vol suivant reprend le préréglage de son monde. Sans effet sur Terre. */
+	virtual void ResetWorldSettings() {}
 };

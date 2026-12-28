@@ -1078,6 +1078,12 @@ static void vent_en_vol(const char *base, char **a) {
   for (debut = maintenant(); maintenant() - debut < 4; dormir(0.02)) evenements();
   VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && e.armed && !VU(DS_EVENT_WEATHER) && !VU(DS_EVENT_REFUSED));
   VERIFIER(api->get_weather(s, &w) == DS_OK && w.obstacles == DS_OBSTACLES_PENDING && proche(w.wind_mps, 7));
+  /* Autre air demandé, drone armé : refusé, et la session garde celui du vol. */
+  const DsEnvironment titan = {1.35, 5.39, 195.0, 1.0, 1.0, {0, 0, 0}};
+  const double air = w.rho;
+  const int32_t refus = api->set_environment(s, &titan);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && w.rho == air && proche(w.wind_mps, 7));
+  refuse_monde(refus, DS_ERROR_FAILED, "Désarmez");
   voies(1500, 1500, 1000, 0);
   for (debut = maintenant(); !VU(DS_EVENT_WEATHER); dormir(0.01), evenements())
     VERIFIER(maintenant() - debut < 5);
@@ -1562,7 +1568,25 @@ static void mondes_voles(const char *base, char **a) {
     snprintf(ordre, sizeof ordre, "cd '%s/titan' && %s", a[2], cas[k].apres);
     VERIFIER(system(ordre) == 0);
   }
-  VERIFIER(api->close_catalog(c) == DS_OK);
+
+  /* Drone martien en vol dans l'air de Mars : celui de la Terre est refusé, et rien ne change. */
+  const DsEnvironment mars = {3.73, 0.017, 233.1, 1.0, 1.0, {0, 0, 0}}, terre = {9.80665, 1.225, 340.0, 1.0, 1.0, {0, 0, 0}};
+  DsWeather w;
+  VERIFIER(api->create(NULL, &s) == DS_OK && api->set_environment(s, &mars) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, "mars-5kg") == DS_OK && api->load_weather(s, c, "calme", NULL, 0) == DS_OK);
+  charger("");
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  snprintf(ordre, sizeof ordre, "%s/drone-martien", a[2]);
+  VERIFIER(api->start(s, a[0], NULL, ordre, 1) == DS_OK);
+  double debut = maintenant();
+  do {
+    dormir(0.002), evenements();
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && maintenant() - debut < 25 && !VU(DS_EVENT_FAILED));
+  } while (e.phase != DS_PHASE_FLYING);
+  refuse_monde(api->set_environment(s, &terre), DS_ERROR_FAILED, "fait pour un air de 0.017");
+  VERIFIER(api->get_weather(s, &w) == DS_OK && w.rho == 0.017);
+  VERIFIER(api->destroy(s) == DS_OK && api->close_catalog(c) == DS_OK);
   s = NULL;
   snprintf(ordre, sizeof ordre, "cd '%s' && cmp eeprom.bin terre.bin && test -s titan/eeprom.bin && test -s lune/eeprom.bin", a[2]);
   VERIFIER(system(ordre) == 0);

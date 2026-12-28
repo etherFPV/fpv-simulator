@@ -218,7 +218,7 @@ int32 FDroneUiModel::RowCount() const
 	case EDroneUiScreen::Settings:
 		return DroneUiSettings + DroneUiMoreScreens;
 	case EDroneUiScreen::Pause:
-		return 3;
+		return Backend->AreWorldSettingsKept() ? 4 : 3;
 	default:
 		return 0;
 	}
@@ -489,6 +489,9 @@ void FDroneUiModel::Accept()
 		case EDroneUiPause::Leave:
 			Backend->EndFlight();
 			Open(EDroneUiScreen::PreFlight);
+			break;
+		case EDroneUiPause::Preset:
+			HoldEnd = 0;
 			break;
 		}
 	}
@@ -769,6 +772,10 @@ FString FDroneUiModel::Subtitle() const
 	}
 	if (Current == EDroneUiScreen::Pause)
 	{
+		if (IsRisky(Selected()))
+		{
+			return Texts.Get(TEXT("pause.prereglage.detail"));
+		}
 		const FString Why = Stuck ? Texts.Get(Stuck->Key, Stuck->Values) + TEXT("\n") : FString();
 		return Why + Texts.Get(TEXT("pause.sous_titre"), { { TEXT("carte"), NameOr(EDroneUiRow::Map) }, { TEXT("drone"), NameOr(EDroneUiRow::Drone) }, { TEXT("meteo"), NameOr(EDroneUiRow::Weather) } });
 	}
@@ -799,7 +806,12 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 	}
 	if (Current == EDroneUiScreen::Pause)
 	{
-		return { { Texts.Get(TEXT("pause.reprendre")) }, { Texts.Get(TEXT("pause.reapparaitre")) }, { Texts.Get(TEXT("pause.quitter")) } };
+		Out = { { Texts.Get(TEXT("pause.reprendre")) }, { Texts.Get(TEXT("pause.reapparaitre")) }, { Texts.Get(TEXT("pause.quitter")) } };
+		if (RowCount() > Out.Num())
+		{
+			Out.Add({ Texts.Get(TEXT("pause.prereglage")), Texts.Get(TEXT("commun.maintenir")), HoldEnd ? Texts.Get(TEXT("commun.tenu")) : FString() });
+		}
+		return Out;
 	}
 	static const TCHAR* FlightLabels[] = { TEXT("vol.monde"), TEXT("vol.carte"), TEXT("vol.drone"), TEXT("vol.meteo"), TEXT("vol.mode"), TEXT("vol.degats"), TEXT("vol.ambiance"), TEXT("vol.voler") };
 	static const TCHAR* SettingLabels[] = { TEXT("reglages.theme"), TEXT("reglages.langue"), TEXT("reglages.commandes"), TEXT("reglages.image"), TEXT("reglages.son"), TEXT("reglages.betaflight"), TEXT("reglages.osd"), TEXT("reglages.acces") };

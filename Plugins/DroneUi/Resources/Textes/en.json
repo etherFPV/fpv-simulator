@@ -164,6 +164,8 @@
 	"pause.reprendre": "Resume",
 	"pause.reapparaitre": "Respawn",
 	"pause.quitter": "Leave the flight",
+	"pause.prereglage": "Restore the preset",
+	"pause.prereglage.detail": "Hold for one second to leave the flight. The next one on this world will start from its own settings; yours stay among the kept versions.",
 
 	"reglages.titre": "Settings",
 	"reglages.sous_titre": "Kept for the next launches.",

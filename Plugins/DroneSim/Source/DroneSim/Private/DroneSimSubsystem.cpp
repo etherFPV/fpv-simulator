@@ -586,6 +586,7 @@ void UDroneSimSubsystem::StartFlight(const FString& Drone)
 	}
 	Failure.Reset();
 	Message.Reset();
+	bWorldSettingsKept = false;
 	if (!Catalog)
 	{
 		Fail(CatalogError);
@@ -841,6 +842,12 @@ void UDroneSimSubsystem::Launch()
 
 void UDroneSimSubsystem::Start()
 {
+	if (bNewWorldSettings)
+	{
+		bNewWorldSettings = false;
+		// Refusé sur Terre, où il n'y a rien à reprendre : le vol part quand même.
+		DroneSim::Api()->reset_world_settings(Session);
+	}
 	Require(DroneSim::Api()->start(Session, TCHAR_TO_UTF8(*BetaflightProgram()), nullptr, TCHAR_TO_UTF8(*BetaflightFolder(Model)), 1));
 }
 
@@ -891,6 +898,9 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 			Event.object, Map && Map->IsCable(Event.object), Event.data[6], At[0], At[1], At[2], DroneSim::DistanceToSurface(*GetWorld(), DroneSim::ToUnreal(At)));
 		break;
 	}
+	case DS_EVENT_WORLD:
+		bWorldSettingsKept |= Event.object == DS_WORLD_SETTINGS_KEPT;
+		break;
 	case DS_EVENT_RACE:
 		HandleRace(Event, Text);
 		break;

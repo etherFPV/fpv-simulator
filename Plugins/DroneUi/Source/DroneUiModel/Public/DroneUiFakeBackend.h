@@ -28,6 +28,8 @@ public:
 		++Respawns;
 		Stuck.Reset();
 	}
+	virtual bool AreWorldSettingsKept() const override { return bSettingsKept; }
+	virtual void ResetWorldSettings() override { ++SettingsResets; }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
 	virtual void KeepControls(bool bKeep, const FString& Device) override;
@@ -83,6 +85,8 @@ public:
 	bool bQuit = false;
 	int32 Flights = 0;
 	int32 Respawns = 0;
+	bool bSettingsKept = false;
+	int32 SettingsResets = 0;
 	bool bTimeTrial = true;
 	bool bPaused = false;
 	/** Vrai : le vol commence vraiment, et finit par EndFlight ou Crash. */

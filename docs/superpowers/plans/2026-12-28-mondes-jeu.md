@@ -38,7 +38,7 @@ Rien de ceci n'est fait : aucun fichier existant de `Plugins/` n'est modifié, e
 6. `UDroneSoundComponent` : `SetVolumeMultiplier(SoundLevel(...))`.
 7. Étiquette permanente « Calculé, non calé » hors de la Terre dans `GetNotice` ; `monde.sans_air` sur la Lune.
 8. `DroneSim.Contenus` compte les contenus : 26 désormais.
-9. Bouton « Reprendre le préréglage », montré après `DS_WORLD_SETTINGS_KEPT` : `reset_world_settings` avant le prochain `start`. Le texte de l'événement et « Pas d'air » s'affichent déjà : `HandleEvent` montre tout texte reçu.
+9. Fait, jamais compilé : « Reprendre le préréglage » dans le menu de pause, à tenir une seconde, après `DS_WORLD_SETTINGS_KEPT`. Il quitte le vol ; le suivant appelle `reset_world_settings`. Le texte de l'événement et « Pas d'air » s'affichent déjà : `HandleEvent` montre tout texte reçu.
 
 **Réglages gardés.** `prereglage.txt`, à côté de `eeprom.bin`, garde l'empreinte du préréglage et celle du fichier qu'il a créé. Préréglage changé et fichier intact : il est refait. Fichier modifié, ou dossier d'avant ces empreintes : il est gardé et le jeu le dit. Les anciens réglages restent parmi les versions.
 

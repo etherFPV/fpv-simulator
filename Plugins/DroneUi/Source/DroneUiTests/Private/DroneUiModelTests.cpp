@@ -526,6 +526,22 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	Play({ Accept });
 	Wait();
 	TestTrue(TEXT("second vol"), M.Screen() == EDroneUiScreen::Flight && Fake->Flights == 2);
+	Fake->bSettingsKept = true;
+	AskPause();
+	TestTrue(TEXT("préréglage d'un monde proposé"), M.Rows().Num() == 4 && M.Rows()[3].Label == TEXT("Reprendre le préréglage"));
+	Play({ Down, Down, Down, Accept });
+	M.Tick(300);
+	M.Release();
+	M.Tick(302);
+	TestTrue(TEXT("geste trop court"), M.Screen() == EDroneUiScreen::Pause && Fake->bFlying && Fake->SettingsResets == 0);
+	Play({ Accept });
+	M.Tick(303);
+	M.Tick(305);
+	TestTrue(TEXT("préréglage repris au vol suivant"), M.Screen() == EDroneUiScreen::PreFlight && !Fake->bFlying && Fake->SettingsResets == 1);
+	Fake->bSettingsKept = false;
+	Play({ Accept });
+	Wait();
+	TestTrue(TEXT("troisième vol"), M.Screen() == EDroneUiScreen::Flight && Fake->Flights == 3);
 	Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("Betaflight a planté\nligne 2") } } };
 	M.Tick(0);
 	TestTrue(TEXT("arrêt expliqué"), M.Screen() == EDroneUiScreen::PreFlight && M.Verdict().Detail == TEXT("Betaflight a planté ligne 2"));
@@ -713,6 +729,9 @@ struct FFakeFlight : IDroneSimFlight
 	virtual void SetPaused(bool) override {}
 	virtual bool IsStickLost() const override { return false; }
 	virtual void Respawn() override {}
+	bool bSettingsKept = false, bSettingsReset = false;
+	virtual bool AreWorldSettingsKept() const override { return bSettingsKept; }
+	virtual void ResetWorldSettings() override { bSettingsReset = true; }
 };
 }
 
@@ -750,6 +769,9 @@ bool FDroneUiModesTest::RunTest(const FString&)
 		Play({ Down, Down, Down, Accept });
 		TestTrue(Who + TEXT("le vol part"), M.IsLoading());
 	}
+	Flight.bSettingsKept = true;
+	Real->ResetWorldSettings();
+	TestTrue(TEXT("liaison : préréglage d'un monde"), Real->AreWorldSettingsKept() && Flight.bSettingsReset);
 	FDroneUiModel Menu(Real, DroneUiLoadTexts(TEXT("fr")));
 	Menu.Do(Accept, EDroneUiInput::Keyboard);
 	TestTrue(TEXT("liaison : l'appareil reste à voir, et le menu le dit"), Menu.Verdict().Name == TEXT("Peut être classé") && Menu.Verdict().Detail.Contains(TEXT("radio ou une manette")));
