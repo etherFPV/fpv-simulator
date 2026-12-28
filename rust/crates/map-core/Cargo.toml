@@ -13,6 +13,7 @@ blake3.workspace = true
 content-id.workspace = true
 drone-course.workspace = true
 dscol.workspace = true
+glam.workspace = true
 libm.workspace = true
 schemars.workspace = true
 serde.workspace = true
