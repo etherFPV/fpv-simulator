@@ -21,7 +21,7 @@ Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'es
 
 `scripts/composants.sh essai` (environ 1 min) contrôle ce qui accompagne le jeu empaqueté : ni chemin ni nom de la machine, licences complètes, glibc 2.28 au plus, recette de Betaflight suivie à la lettre, vol avec les fichiers livrés. À lancer avant un empaquetage ou quand une dépendance change.
 
-`scripts/controler-paquet.sh essai` (environ 1 min, sous le verrou d'Unreal) vérifie le contrôle « rien de privé » : un faux paquet propre est accepté, puis refusé une fois par règle. À lancer quand ce contrôle change.
+`scripts/controler-paquet.sh essai` (environ 20 s, sous le verrou d'Unreal) vérifie le contrôle « rien de privé » : un faux paquet propre est accepté, puis refusé une fois par règle. À lancer quand ce contrôle change.
 
 `scripts/essai-empaqueter.sh`, avec un faux moteur et son propre verrou, vérifie `scripts/empaqueter.sh` : échec toujours expliqué, arrêt qui n'oublie aucun descendant, verrou tenu tant qu'Unreal vit, jeu lancé par un lien. À lancer quand ces scripts changent.
 

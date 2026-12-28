@@ -163,6 +163,22 @@ essai() {
   echo "DroneSimul/tiers.so|$(printf %s $H/fabricant | sha256sum | cut -d' ' -f1)|fichier d'un fabricant" >"$E/exceptions"
   LOCAL="$E/local"
   EXCEPTIONS="$E/exceptions"
+  # Un même .pak n'est lu qu'une fois par UnrealPak : le lancer pour chaque cas prenait presque tout le temps.
+  eval "$(declare -f unrealpak | sed '1s/unrealpak/unrealpak_vrai/')"
+  unrealpak() {
+    local vu
+    case "$*" in
+      *-Create=*) unrealpak_vrai "$@" ;;
+      -Extract*)
+        vu="$E/lus/$(sha256sum <"$2" | cut -d' ' -f1)"
+        [ -d "$vu" ] || { mkdir -p "$E/lus" && unrealpak_vrai -Extract "$2" "$vu.essai" && mv "$vu.essai" "$vu"; } || return 1
+        cp -r "$vu" "$3" ;;
+      *)
+        vu="$E/lus/$(sha256sum <"$1" | cut -d' ' -f1).liste"
+        [ -e "$vu" ] || { unrealpak_vrai "$@" >"$vu.essai" && mv "$vu.essai" "$vu"; } || return 1
+        cat "$vu" ;;
+    esac
+  }
   # Le contenu du .pak, préparé dans $E/contenu.
   empaqueter() {
     (cd "$E/contenu" && find . -type f -printf '"%p" "../../../%P"\n' | sed "s|^\"\.|\"$E/contenu|") >"$E/liste.txt"
