@@ -44,6 +44,8 @@ done
 echo piege >"$DRONE_ARCHIVES/piege.dext"
 # Unreal lit cet en-tête en C++20, où des mots de plus sont réservés.
 g++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only -x c++ "$CRATE/include/drone_sim.h"
+DOUBLES="$(awk '$2 ~ /^DS_EVENT_/ && vu[$3]++ { print $2 }' "$CRATE/include/drone_sim.h")"
+[ -z "$DOUBLES" ] || { echo "Numéro d'événement déjà pris : $DOUBLES" >&2; exit 1; }
 gcc -std=c11 -Wall -Wextra -Werror -O1 "-I$CRATE/include" "$CRATE/tests/essai.c" -o "$SORTIE/essai" -ldl
 if [ "$MODE" = vol ]; then
   # Catalogue dont une carte se boucle en 5 s : un aller-retour à travers un portique.
@@ -56,7 +58,7 @@ if [ "$MODE" = vol ]; then
   PAQUET="$(carte publish anneau-10 1.0.0 --build "$(carte generate anneau-10 | cut -f1)" --extension etherfpv.base | tail -1)"
   cp "$PAQUET"/* "$DRONE_BASE_COURTE/data/maps/anneau-10/1.0.0.dsmap/"
   "$CIBLE/debug/drone-headless" contenu "$DRONE_BASE_COURTE" --sceller --origine essai >/dev/null
-  rm -rf "$SORTIE/sitl"
+  rm -rf "$SORTIE/sitl" "$SORTIE/sitl-reglages"
   scripts/isoler.sh ${DRONE_LANCEUR:-} "$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml \
     "$ELF" "$PWD/$DRONES/5inch-6s/betaflight.txt" "$SORTIE/sitl"
   # Le retour au départ est dans le journal : le rejeu donne le même vol.

@@ -157,6 +157,28 @@ fn the_key_never_changes() {
     );
 }
 
+/// Un record sans nom de carte, ou d'autres choix, ne doit rien faire dire.
+#[test]
+fn a_record_of_another_map_version_is_known() {
+    let root = folder("autre-version");
+    let mut profile = open(&root);
+    let old = conditions();
+    let mut new = conditions();
+    new.map_hash += "2";
+    assert!(kept(&mut profile, &old, Best::Lap, record(20_000), None));
+    let known = |c: &Conditions, map| open(&root).has_other_map(c, map);
+    assert!(!known(&new, "etherfpv.base/bando"), "carte sans nom");
+    let mut named = record(19_000);
+    named.labels.map = "etherfpv.base/bando".into();
+    assert!(kept(&mut profile, &old, Best::Lap, named, None));
+    assert!(known(&new, "etherfpv.base/bando"));
+    assert!(!known(&new, "etherfpv.base/piece"));
+    assert!(!known(&old, "etherfpv.base/bando"), "même version");
+    new.params_blake3 += "2";
+    assert!(!known(&new, "etherfpv.base/bando"), "autre drone");
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn labels_do_not_separate() {
     let root = folder("etiquettes");

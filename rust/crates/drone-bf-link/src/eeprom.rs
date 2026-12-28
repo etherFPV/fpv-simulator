@@ -46,14 +46,17 @@ pub enum VersionReason {
     Tuning,
     Repair,
     Restore,
+    /// Réglages d'origine du drone.
+    Reset,
 }
 
 impl VersionReason {
-    const NAMES: [(Self, &str); 4] = [
+    const NAMES: [(Self, &str); 5] = [
         (Self::Seen, "vu"),
         (Self::Tuning, "reglage"),
         (Self::Repair, "reparation"),
         (Self::Restore, "reprise"),
+        (Self::Reset, "origine"),
     ];
 }
 
@@ -235,6 +238,16 @@ impl EepromStore {
         }
     }
 
+    /// Contenu d'une version, s'il est utilisable.
+    pub(crate) fn load(&self, version: &EepromVersion) -> Result<Vec<u8>, LinkError> {
+        let bytes = read(&version.path)?;
+        verify(&bytes).map_err(|d| self.defect(d))?;
+        if version.fingerprint() != Some(&fingerprint(&bytes)) {
+            return Err(self.defect(EepromDefect::Corrupt));
+        }
+        Ok(bytes)
+    }
+
     /// Reprend une version, sur demande de l'utilisateur, Betaflight arrêté. Le fichier remplacé
     /// est gardé : parmi les versions, ou sous `eeprom-abimee.bin`.
     ///
@@ -242,23 +255,20 @@ impl EepromStore {
     /// simple avertissement.
     pub fn restore(&self, version: &EepromVersion) -> Result<Option<LinkError>, LinkError> {
         let _lock = self.lock()?;
-        let bytes = read(&version.path)?;
-        verify(&bytes).map_err(|d| self.defect(d))?;
-        if version.fingerprint() != Some(&fingerprint(&bytes)) {
-            return Err(self.defect(EepromDefect::Corrupt));
-        }
-        self.set_aside()?;
+        let bytes = self.load(version)?;
+        self.keep_current()?;
         write_atomic(&self.file(), &bytes)?;
         Ok(self.record_as(VersionReason::Restore, None).err())
     }
 
-    /// Garde le fichier avant de le remplacer, même abîmé.
-    fn set_aside(&self) -> Result<(), LinkError> {
+    /// Avant un remplacement : garde le fichier actuel parmi les versions, ou à part s'il est
+    /// abîmé. Une erreur : ne rien remplacer.
+    pub(crate) fn keep_current(&self) -> Result<(), LinkError> {
         match self.record() {
-            Err(LinkError::Eeprom { .. }) => write_atomic(
-                &self.workdir.join("eeprom-abimee.bin"),
-                &read(&self.file())?,
-            ),
+            Err(LinkError::Eeprom { .. }) => {
+                let aside = self.workdir.join("eeprom-abimee.bin");
+                write_atomic(&aside, &read(&self.file())?)
+            }
             Err(e) if self.file().exists() => Err(e),
             _ => Ok(()),
         }
@@ -291,7 +301,7 @@ impl EepromStore {
                 return Ok(true);
             }
         }
-        self.set_aside()?;
+        self.keep_current()?;
         fs::remove_file(self.file()).map_err(LinkError::io("Anciens réglages"))?;
         Ok(false)
     }

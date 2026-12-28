@@ -6,6 +6,7 @@
 #![allow(clippy::missing_safety_doc)] // le contrat ci-dessus vaut pour toutes les fonctions
 
 mod catalog;
+mod controls;
 mod game;
 mod input;
 mod map;
@@ -13,10 +14,12 @@ mod package;
 mod race;
 mod records;
 mod session;
+mod tuning;
 mod types;
 mod wind;
 
 pub use catalog::{DsCatalog, DsOffers};
+pub use controls::DsControls;
 pub use package::DsPackage;
 pub use session::DsSession;
 use session::{Failure, attempt};
@@ -24,6 +27,7 @@ use std::ffi::{CStr, OsStr, c_char};
 use std::os::unix::ffi::OsStrExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+pub use tuning::DsTuner;
 pub use types::*;
 
 // `destroy` depuis un autre thread.
@@ -230,6 +234,50 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Clé de `DsDevice`, avant le premier `set_input_source`. NULL : le seul appareil branché.
+    /// Absent, il n'est jamais remplacé par un autre : `DS_EVENT_RADIO` le dit.
+    pub choose_device: unsafe extern "C" fn(s: *mut DsSession, key: *const c_char) -> i32,
+    /// Lit les appareils pour les menus, sans session. `calibrations` : même dossier que `create`.
+    /// `key` : comme `choose_device`. Une radio est alors réservée : fermer avant un vol.
+    pub open_controls: unsafe extern "C" fn(
+        calibrations: *const c_char,
+        key: *const c_char,
+        out: *mut *mut DsControls,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    pub controls_view: unsafe extern "C" fn(c: *const DsControls, out: *mut DsControlsView) -> i32,
+    /// Change d'appareil. Abandonne l'étalonnage en cours.
+    pub controls_choose: unsafe extern "C" fn(c: *mut DsControls, key: *const c_char) -> i32,
+    /// `DS_CONTROL_*`. La suite se lit dans `controls_view`.
+    pub controls_do: unsafe extern "C" fn(c: *mut DsControls, action: u32, value: u32) -> i32,
+    /// Rend l'appareil. NULL accepté.
+    pub close_controls: unsafe extern "C" fn(c: *mut DsControls) -> i32,
+    /// Lit et change les réglages Betaflight d'un drone, sans session. `workdir` : celui de
+    /// `start`. Betaflight tourne le temps de chaque demande : fermer avant un vol.
+    pub open_tuner: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        drone: *const c_char,
+        betaflight: *const c_char,
+        workdir: *const c_char,
+        out: *mut *mut DsTuner,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    pub tuner_view: unsafe extern "C" fn(t: *const DsTuner, out: *mut DsTunerView) -> i32,
+    /// Refusé en entier, ou appliqué en entier. La suite se lit dans `tuner_view`.
+    pub tuner_apply: unsafe extern "C" fn(t: *mut DsTuner, wanted: *const DsTuning) -> i32,
+    /// `DS_TUNER_*`
+    pub tuner_do: unsafe extern "C" fn(t: *mut DsTuner, action: u32, value: u32) -> i32,
+    /// Annule la demande en cours. NULL accepté.
+    pub close_tuner: unsafe extern "C" fn(t: *mut DsTuner) -> i32,
+    /// Met dans `out` un type de rates et son préréglage : 0 doux, 1 normal, 2 vif. Le reste de
+    /// `out` ne change pas.
+    pub tuning_preset:
+        unsafe extern "C" fn(rates_type: u32, preset: u32, out: *mut DsTuning) -> i32,
+    /// Plus petites et plus grandes valeurs permises pour ce type de rates.
+    pub tuning_bounds:
+        unsafe extern "C" fn(rates_type: u32, low: *mut DsTuning, high: *mut DsTuning) -> i32,
     /// Style de l'image et ambiance montrés, comme `realistic` et `evening` : notés avec un record,
     /// sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
     pub note_view:
@@ -333,6 +381,32 @@ pub struct DsApi {
     ) -> i32,
     /// `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
     pub get_race: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32,
+    /// Vitesse que Betaflight demande manche à fond, en °/s, limite comprise : roulis, tangage,
+    /// lacet.
+    pub tuning_full_stick: unsafe extern "C" fn(t: *const DsTuning, out: *mut [f64; 3]) -> i32,
+    /// Remplace un fichier du joueur d'un coup, et crée son dossier : une coupure laisse l'ancien ou
+    /// le nouveau, entiers. À côté, `<path>.part` sert le temps d'écrire.
+    pub save_file: unsafe extern "C" fn(
+        path: *const c_char,
+        bytes: *const u8,
+        len: usize,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Ce que donneront ces choix. `root` NULL : sans profil, `other_map` vaut 0. Sans session,
+    /// depuis tout thread. Relit la carte et attend le disque.
+    pub outlook: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        root: *const c_char,
+        id: *const c_char,
+        query: *const DsRecordQuery,
+        out: *mut DsOutlook,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Identifiant de la carte chargée, à noter avec chaque record : `outlook` s'en sert. Aucun
+    /// effet sur le vol. Facultatif, après `load_map` et avant `start`.
+    pub note_map: unsafe extern "C" fn(s: *mut DsSession, id: *const c_char) -> i32,
     /// Monde du catalogue, avant `start` : il impose son air, sa gravité, son drone et les réglages
     /// Betaflight qui vont avec. `id` NULL : retour sur Terre, drone à choisir de nouveau, et
     /// l'air de `set_environment` oublié. Refusé si la météo ou le mode déjà choisis n'y sont pas
@@ -393,6 +467,19 @@ static API: DsApi = DsApi {
     unranked_reasons,
     open_profile,
     records_get,
+    choose_device,
+    open_controls,
+    controls_view,
+    controls_choose,
+    controls_do,
+    close_controls,
+    open_tuner,
+    tuner_view,
+    tuner_apply,
+    tuner_do,
+    close_tuner,
+    tuning_preset,
+    tuning_bounds,
     note_view,
     open_library,
     catalog_extensions,
@@ -409,6 +496,10 @@ static API: DsApi = DsApi {
     get_lesson_zone,
     add_opponent,
     get_race,
+    tuning_full_stick,
+    save_file,
+    outlook,
+    note_map,
     load_world,
     get_world,
     reset_world_settings,
@@ -595,6 +686,57 @@ unsafe extern "C" fn note_view(
     }
 }
 
+/// # Safety
+/// Les textes de `q` sont nuls ou des chaînes C, valables tant que la réponse sert.
+unsafe fn question(q: &DsRecordQuery) -> Result<records::Query<'_>, Failure> {
+    // SAFETY: contrat de la fonction.
+    unsafe {
+        Ok(records::Query {
+            mode: word(q.mode, "Mode manquant")?,
+            map: word(q.map, "Carte manquante")?,
+            drone: word(q.drone, "Drone manquant")?,
+            weather: word(q.weather, "").ok(),
+            seed: q.seed.as_ref().copied(),
+            shelter: q.shelter,
+            damage: q.damage,
+            world: word(q.world, "").ok(),
+        })
+    }
+}
+
+unsafe extern "C" fn outlook(
+    c: *const DsCatalog,
+    root: *const c_char,
+    id: *const c_char,
+    query: *const DsRecordQuery,
+    out: *mut DsOutlook,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        answer(out, error, error_len, || {
+            let c = c.as_ref().ok_or(Failure::Argument("Catalogue manquant"))?;
+            let q = query
+                .as_ref()
+                .ok_or(Failure::Argument("Question manquante"))?;
+            let q = question(q)?;
+            let found = if root.is_null() {
+                records::outlook(c, None, &q)
+            } else {
+                let id = String::from_utf8_lossy(word(id, "Profil manquant")?);
+                records::outlook(c, Some((&profiles(root)?, &id)), &q)
+            };
+            Ok((found?, String::new()))
+        })
+    }
+}
+
+unsafe extern "C" fn note_map(s: *mut DsSession, id: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.note_map(word(id, "Carte manquante")?)) }
+}
+
 unsafe extern "C" fn records_get(
     c: *const DsCatalog,
     root: *const c_char,
@@ -617,16 +759,7 @@ unsafe extern "C" fn records_get(
                 .ok_or(Failure::Argument("Question manquante"))?;
             let root = profiles(root)?;
             let id = String::from_utf8_lossy(word(id, "Profil manquant")?);
-            let query = records::Query {
-                mode: word(q.mode, "Mode manquant")?,
-                map: word(q.map, "Carte manquante")?,
-                drone: word(q.drone, "Drone manquant")?,
-                weather: word(q.weather, "").ok(),
-                seed: q.seed.as_ref().copied(),
-                shelter: q.shelter,
-                damage: q.damage,
-                world: word(q.world, "").ok(),
-            };
+            let query = question(q)?;
             records::read(c, &root, &id, &query)
         }
     };
@@ -728,6 +861,161 @@ unsafe extern "C" fn get_lesson_zone(s: *mut DsSession, out: *mut DsLessonZone) 
     unsafe { with(s, 0, |s| put(out, s.lesson_zone()?)) }
 }
 
+/// Clé d'un appareil ; NULL ou vide : aucune.
+///
+/// # Safety
+/// `p` est nul ou désigne une chaîne C.
+unsafe fn device_key(p: *const c_char) -> Option<String> {
+    // SAFETY: contrat de la fonction.
+    let key = unsafe { word(p, "") }.ok()?;
+    (!key.is_empty()).then(|| String::from_utf8_lossy(key).into_owned())
+}
+
+unsafe extern "C" fn choose_device(s: *mut DsSession, key: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.choose_device(device_key(key))) }
+}
+
+unsafe extern "C" fn open_controls(
+    calibrations: *const c_char,
+    key: *const c_char,
+    out: *mut *mut DsControls,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        open(out, error, error_len, || {
+            DsControls::open(profiles(calibrations)?, device_key(key))
+        })
+    }
+}
+
+/// # Safety
+/// `c` est nul, ou vient de `open_controls` ou de `open_tuner`.
+unsafe fn control<T>(c: *const T, f: impl FnOnce(&T) -> Result<(), Failure>) -> i32 {
+    // SAFETY: contrat de la fonction.
+    let Some(c) = (unsafe { c.as_ref() }) else {
+        return DS_ERROR_ARGUMENT;
+    };
+    match catch_unwind(AssertUnwindSafe(|| f(c))) {
+        Ok(Ok(())) => DS_OK,
+        Ok(Err(failure)) => failure.explain().0,
+        Err(_) => DS_ERROR_INTERNAL,
+    }
+}
+
+unsafe extern "C" fn controls_view(c: *const DsControls, out: *mut DsControlsView) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(c, |c| put(out, c.view())) }
+}
+
+unsafe extern "C" fn controls_choose(c: *mut DsControls, key: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(c, |c| c.choose(device_key(key))) }
+}
+
+unsafe extern "C" fn controls_do(c: *mut DsControls, action: u32, value: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(c, |c| c.act(action, value)) }
+}
+
+unsafe extern "C" fn close_controls(c: *mut DsControls) -> i32 {
+    if !c.is_null() {
+        // SAFETY: vient de `open_controls`, et l'appelant ne s'en sert plus.
+        drop(unsafe { Box::from_raw(c) });
+    }
+    DS_OK
+}
+
+unsafe extern "C" fn open_tuner(
+    c: *const DsCatalog,
+    drone: *const c_char,
+    betaflight: *const c_char,
+    workdir: *const c_char,
+    out: *mut *mut DsTuner,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        open(out, error, error_len, || {
+            let (c, id) = wanted(c, drone)?;
+            DsTuner::open(c.drone(id)?, path(betaflight)?, profiles(workdir)?)
+        })
+    }
+}
+
+unsafe extern "C" fn tuner_view(t: *const DsTuner, out: *mut DsTunerView) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(t, |t| put(out, t.view())) }
+}
+
+unsafe extern "C" fn tuner_apply(t: *mut DsTuner, wanted: *const DsTuning) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        control(t, |t| {
+            t.apply(
+                wanted
+                    .as_ref()
+                    .ok_or(Failure::Argument("Réglages manquants"))?,
+            )
+        })
+    }
+}
+
+unsafe extern "C" fn tuner_do(t: *mut DsTuner, action: u32, value: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(t, |t| t.act(action, value)) }
+}
+
+unsafe extern "C" fn close_tuner(t: *mut DsTuner) -> i32 {
+    if !t.is_null() {
+        // SAFETY: vient de `open_tuner`, et l'appelant ne s'en sert plus.
+        drop(unsafe { Box::from_raw(t) });
+    }
+    DS_OK
+}
+
+unsafe extern "C" fn tuning_preset(rates_type: u32, preset: u32, out: *mut DsTuning) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        // Copié d'abord : aucune référence ne vit pendant l'écriture.
+        let made = out
+            .as_ref()
+            .copied()
+            .ok_or(Failure::Argument("Réglages manquants"));
+        let made = made.and_then(|now| tuning::preset(rates_type, preset, now));
+        made.and_then(|made| put(out, made))
+            .map_or_else(|f| f.explain().0, |()| DS_OK)
+    }
+}
+
+unsafe extern "C" fn tuning_bounds(
+    rates_type: u32,
+    low: *mut DsTuning,
+    high: *mut DsTuning,
+) -> i32 {
+    let bounds = match tuning::bounds(rates_type) {
+        Ok(bounds) => bounds,
+        Err(failure) => return failure.explain().0,
+    };
+    // SAFETY: contrat de l'API.
+    let done = unsafe { put(low, bounds[0]).and_then(|()| put(high, bounds[1])) };
+    done.map_or_else(|f| f.explain().0, |()| DS_OK)
+}
+
+unsafe extern "C" fn tuning_full_stick(t: *const DsTuning, out: *mut [f64; 3]) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        let speeds = t.as_ref().ok_or(Failure::Argument("Réglages manquants"));
+        let speeds = speeds.and_then(tuning::full_stick);
+        speeds
+            .and_then(|speeds| put(out, speeds))
+            .map_or_else(|f| f.explain().0, |()| DS_OK)
+    }
+}
+
 unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe {
@@ -816,6 +1104,34 @@ unsafe extern "C" fn write_map(
         Ok(Ok(())) => (DS_OK, String::new()),
         Ok(Err(f)) => f.explain(),
         Err(_) => (DS_ERROR_INTERNAL, "Erreur interne pendant l'export".into()),
+    };
+    // SAFETY: contrat de l'API.
+    unsafe { copy_text(&text, error, error_len) };
+    code
+}
+
+unsafe extern "C" fn save_file(
+    to: *const c_char,
+    from: *const u8,
+    len: usize,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API : chaîne C, et `len` octets.
+    let done = catch_unwind(|| unsafe {
+        let to = path(to)?;
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| Failure::Failed(e.to_string()))?;
+        }
+        map::save(&to, bytes(from, len))
+    });
+    let (code, text) = match done {
+        Ok(Ok(())) => (DS_OK, String::new()),
+        Ok(Err(f)) => f.explain(),
+        Err(_) => (
+            DS_ERROR_INTERNAL,
+            "Erreur interne pendant l'écriture".into(),
+        ),
     };
     // SAFETY: contrat de l'API.
     unsafe { copy_text(&text, error, error_len) };

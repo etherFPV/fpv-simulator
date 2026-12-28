@@ -2,6 +2,7 @@
 #pragma once
 
 #include "DroneUiBackend.h"
+#include "DroneUiOptions.h"
 
 /** Ce que le pilote retrouve au lancement suivant. */
 struct DRONEUIMODEL_API FDroneUiPrefs
@@ -18,19 +19,29 @@ struct DRONEUIMODEL_API FDroneUiPrefs
 	TMap<FString, FString> Looks;
 	/** Tant que le pilote n'a pas choisi les dégâts, ils suivent le mode. */
 	bool bDamageChosen = false;
+	/** Radio ou manette choisie ; vide : la seule branchée. */
+	FString Device;
+	FDroneUiWindow Window;
+	FDroneUiOptions Options;
+	/** Clés d'une version plus récente du jeu : gardées telles quelles. */
+	TMap<FString, FString> Unknown;
 
 	bool operator==(const FDroneUiPrefs& O) const
 	{
-		return Language == O.Language && bNight == O.bNight && bGhost == O.bGhost && bManga == O.bManga && Choice == O.Choice && bDamageChosen == O.bDamageChosen && Looks.OrderIndependentCompareEqual(O.Looks);
+		return Language == O.Language && bNight == O.bNight && bGhost == O.bGhost && bManga == O.bManga && Choice == O.Choice && bDamageChosen == O.bDamageChosen && Looks.OrderIndependentCompareEqual(O.Looks)
+			&& Device == O.Device && Window == O.Window && Options == O.Options;
 	}
 
-	/** Faux si le texte est abîmé. Une clé inconnue est ignorée, une clé absente garde sa valeur par défaut. */
+	/** Faux si le texte est abîmé. Une clé inconnue est gardée, une clé absente garde sa valeur par défaut. */
 	bool Read(const FString& Text);
 	FString Write() const;
 
 	enum class EFile : uint8 { Good, SetAside, Locked };
-	/** Fichier absent : valeurs par défaut. Abîmé : mis de côté, jamais effacé, et valeurs par défaut. Locked : rien n'a pu être mis de côté, ne pas enregistrer. */
+	/** Fichier absent : le `.part` d'un enregistrement coupé s'il est entier, sinon les valeurs par défaut. Abîmé ou vide : mis de côté, jamais effacé, et valeurs par défaut. Locked : rien n'a pu être mis de côté, ne pas enregistrer. */
 	EFile Load(const FString& File);
-	/** Remplace le fichier d'un coup. */
-	bool Save(const FString& File) const;
+
+private:
+	/** Commandes, image et son : DroneUiOptions.cpp. Faux si la valeur est abîmée. */
+	bool ReadMore(const FString& Key, const FString& Value);
+	TArray<TPair<FString, FString>> WriteMore() const;
 };

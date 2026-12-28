@@ -46,10 +46,17 @@ void FRotorSound::SetAir(double MetresPerSecond)
 	Gust = float(AirLevel * Part * Part * FMath::Clamp(CVarWindVolume.GetValueOnAnyThread(), 0.f, 1.f));
 }
 
+void FRotorSound::SetVolumes(float Motors, float Wind)
+{
+	MotorVolume = FMath::Clamp(Motors, 0.f, 1.f);
+	WindVolume = FMath::Clamp(Wind, 0.f, 1.f);
+}
+
 int32 FRotorSound::OnGenerateAudio(float* Out, int32 NumSamples)
 {
 	const double Blend = 1 - FMath::Exp(-1 / (SmoothSeconds * SampleRate));
 	const double FullSpeed = Full;
+	const float Motors = Level * MotorVolume, Wind = WindVolume;
 	const float Deep = float(1 - FMath::Exp(-UE_DOUBLE_TWO_PI * AirHertz / SampleRate));
 	float Highest = Peak;
 	for (int32 Sample = 0; Sample + 1 < NumSamples; Sample += 2)
@@ -75,7 +82,7 @@ int32 FRotorSound::OnGenerateAudio(float* Out, int32 NumSamples)
 			R.Hiss += 0.3f * (int32(Noise) / 2147483648.0f - R.Hiss);
 			Value += HissLevel * R.Hiss;
 			// Comme la poussée, qui suit le carré du régime.
-			Value *= Level * float(FMath::Square(FMath::Min(R.Speed / FullSpeed, 1.2)));
+			Value *= Motors * float(FMath::Square(FMath::Min(R.Speed / FullSpeed, 1.2)));
 			const bool bRight = i < 2;
 			Right += Value * (bRight ? NearSide : 1 - NearSide) * 2;
 			Left += Value * (bRight ? 1 - NearSide : NearSide) * 2;
@@ -86,8 +93,8 @@ int32 FRotorSound::OnGenerateAudio(float* Out, int32 NumSamples)
 			Noise = Noise * 1664525u + 1013904223u;
 			*Ear += Deep * (int32(Noise) / 2147483648.0f - *Ear);
 		}
-		Left += float(GustLevel) * GustNoise[0];
-		Right += float(GustLevel) * GustNoise[1];
+		Left += Wind * float(GustLevel) * GustNoise[0];
+		Right += Wind * float(GustLevel) * GustNoise[1];
 		Out[Sample] = FMath::Clamp(Left, -1.0f, 1.0f);
 		Out[Sample + 1] = FMath::Clamp(Right, -1.0f, 1.0f);
 		Highest = FMath::Max3(Highest, FMath::Abs(Left), FMath::Abs(Right));
@@ -108,7 +115,18 @@ UDroneSoundComponent::UDroneSoundComponent(const FObjectInitializer& Initializer
 ISoundGeneratorPtr UDroneSoundComponent::CreateSoundGenerator(const FSoundGeneratorInitParams& Params)
 {
 	Sound = MakeShared<FRotorSound, ESPMode::ThreadSafe>(Params.SampleRate);
+	Sound->SetVolumes(MotorVolume, WindVolume);
 	return Sound;
+}
+
+void UDroneSoundComponent::SetVolumes(float Motors, float Wind)
+{
+	MotorVolume = Motors;
+	WindVolume = Wind;
+	if (Sound)
+	{
+		Sound->SetVolumes(Motors, Wind);
+	}
 }
 
 void UDroneSoundComponent::Follow(const DsSeatState& State, double Hover, double AirSpeed)

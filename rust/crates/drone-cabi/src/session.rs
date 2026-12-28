@@ -91,6 +91,8 @@ pub struct DsSession {
     profile: Option<(PathBuf, String)>,
     /// Style et ambiance, notés avec un record.
     view: [Option<String>; 2],
+    /// Nom donné à la carte qui a cette empreinte.
+    map_name: Option<([u8; 32], String)>,
     env: Environment,
     wind: DVec3,
     /// Monde du catalogue ; `None` : la Terre, ou le milieu de `set_environment`.
@@ -144,6 +146,7 @@ impl DsSession {
             drone_id: String::new(),
             profile: None,
             view: [None, None],
+            map_name: None,
             env: Environment::default(),
             wind: DVec3::ZERO,
             planet: None,
@@ -386,6 +389,13 @@ impl DsSession {
         Ok(())
     }
 
+    pub fn note_map(&mut self, id: &[u8]) -> Result<(), Failure> {
+        self.preparing()?;
+        let name = crate::catalog::resolve(id)?.to_string();
+        self.map_name = Some((self.map.id, name));
+        Ok(())
+    }
+
     pub fn note_view(&mut self, names: [&[u8]; 2]) -> Result<(), Failure> {
         self.preparing()?;
         let mut view = [None, None];
@@ -404,12 +414,16 @@ impl DsSession {
         self.profile.clone().map(|(root, id)| ProfileSetup {
             root,
             id,
-            // `load_map` ne reçoit pas le nom de la carte : son empreinte la désigne.
             labels: Labels {
                 mode: self
                     .play
                     .as_ref()
                     .map_or(String::new(), |p| p.id().to_string()),
+                // Le nom d'une carte remplacée depuis ne sert plus.
+                map: match &self.map_name {
+                    Some((id, name)) if *id == self.map.id => name.clone(),
+                    _ => String::new(),
+                },
                 drone: self.drone_id.clone(),
                 style: self.view[0].clone(),
                 look: self.view[1].clone(),
@@ -1110,6 +1124,14 @@ impl DsSession {
         })
     }
 
+    pub fn choose_device(&mut self, key: Option<String>) -> Result<(), Failure> {
+        if self.input.choose(key) {
+            Ok(())
+        } else {
+            Err(Failure::State("La radio est déjà cherchée"))
+        }
+    }
+
     pub fn set_input_source(&mut self, source: u32) -> Result<(), Failure> {
         if source > DS_INPUT_TEST_RADIO {
             return Err(Failure::Argument("Source de voies inconnue"));
@@ -1519,6 +1541,20 @@ mod tests {
         // Refusé : la note d'avant reste entière.
         assert!(s.note_view([b"realistic", b"un soir"]).is_err());
         assert_eq!(noted(&s), [Some("manga".into()), Some("evening".into())]);
+    }
+
+    /// Un nom gardé pour une autre carte ferait croire à un ancien record de celle-ci.
+    #[test]
+    fn the_map_name_goes_with_its_map() {
+        let mut s = DsSession::new(None);
+        s.open_profile("profils".into(), b"essai").ok().unwrap();
+        let noted = |s: &DsSession| s.profile_setup().unwrap().labels.map;
+        assert_eq!(noted(&s), "");
+        assert!(s.note_map(b"un nom").is_err());
+        s.note_map(b"bando").ok().unwrap();
+        assert_eq!(noted(&s), "etherfpv.base/bando");
+        s.map.id = [1; 32];
+        assert_eq!(noted(&s), "");
     }
 
     /// Le jeu affiche tout texte reçu : la cause passe par un événement qui existe déjà.
