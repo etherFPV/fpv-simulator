@@ -97,6 +97,92 @@ fn until(f: &mut Flight, order: Order, north_m: f64) {
     f.wait(40.0, |s| s.poses[7].position.y > end);
 }
 
+/// Hauteur de départ des leçons de préparation A2.
+const A2_LEVEL_M: f64 = 3.0;
+
+/// Déplace peu à peu le point tenu de `from` à `to`, depuis le départ, à cette vitesse.
+fn glide(f: &mut Flight, from: DVec3, to: DVec3, mps: f64) {
+    let steps = (from.distance(to) / mps / 0.05).ceil() as u32;
+    for k in 1..=steps {
+        let at = from.lerp(to, f64::from(k) / f64::from(steps));
+        f.orders.set(Order::Hold(f.start + at));
+        wait(0.05);
+    }
+}
+
+/// Avance penché de 10° jusqu'à `north` m devant le départ, à cette hauteur, puis s'y arrête :
+/// tenir un point lointain n'avance qu'à 1,4 m/s.
+fn dash(f: &mut Flight, north: f64, height: f64) {
+    f.orders.set(Order::Lean {
+        degrees: [0.0, 10.0],
+        height: f.start.z + height,
+    });
+    let near = f.start.y + north - 6.0;
+    f.wait(20.0, |s| s.poses[7].position.y > near);
+    let target = f.start + dvec3(0.0, north, height);
+    f.orders.set(Order::Hold(target));
+    f.wait(20.0, |s| {
+        s.poses[7].position.distance(target) < 2.0 && s.poses[7].velocity.length() < 0.5
+    });
+}
+
+/// « Un pour un » : monte à 20 m, s'éloigne jusqu'à `north` m devant, puis monte à 60 m.
+fn away_then_up(f: &mut Flight, north: f64) {
+    glide(f, DVec3::Z * A2_LEVEL_M, DVec3::Z * 20.0, 2.5);
+    wait(2.0);
+    dash(f, north.min(40.0), 20.0);
+    wait(3.5);
+    if north > 40.0 {
+        dash(f, north, 20.0);
+    }
+    glide(f, dvec3(0.0, north, 20.0), dvec3(0.0, north, 60.0), 2.5);
+    wait(8.0);
+}
+
+/// Mode Angle, penché en avant de tant de degrés, à la hauteur des leçons A2.
+fn lean(f: &Flight, forward_deg: f64) {
+    f.orders.set(Order::Lean {
+        degrees: [0.0, forward_deg],
+        height: f.start.z + A2_LEVEL_M,
+    });
+}
+
+/// « S'arrêter à temps » : passe la borne 40 à 10 m/s environ, puis penche de tant de degrés,
+/// vers l'arrière si le nombre est négatif.
+fn run_then_lean(f: &mut Flight, then_deg: f64) {
+    // Penché de 20°, il passe la borne sous 5 m de haut.
+    lean(f, 20.0);
+    let line = f.start.y + 41.0;
+    f.wait(10.0, |s| s.poses[7].position.y > line);
+    let from = f.last().poses[7];
+    lean(f, then_deg);
+    f.wait(8.0, |s| s.poses[7].velocity.y < 0.3);
+    let here = f.last().poses[7].position;
+    println!(
+        "  {:.1} m/s à la borne, puis {:.1} m",
+        from.velocity.y,
+        here.y - from.position.y
+    );
+    f.orders.set(Order::Hold(here));
+    wait(2.5);
+}
+
+/// « Trois mètres par seconde » : 43 m devant, à cette vitesse, tenue par l'inclinaison.
+fn creep(f: &mut Flight, mps: f64) {
+    let end = f.start.y + 43.0;
+    for _ in 0..2_000 {
+        let p = f.last().poses[7];
+        if p.position.y > end {
+            break;
+        }
+        lean(f, (4.0 * (mps - p.velocity.y)).clamp(-8.0, 8.0));
+        wait(0.02);
+    }
+    let here = f.last().poses[7].position;
+    f.orders.set(Order::Hold(here));
+    wait(1.0);
+}
+
 /// Le dernier portique est à 95 m au nord du départ.
 const PAST_GATES_M: f64 = 98.0;
 
@@ -156,6 +242,38 @@ fn tries(lesson: &str) -> Option<Vec<Try>> {
                 end: (Outcome::Failed, Some(4)),
             },
         ],
+        "a2-un-pour-un" => vec![
+            Try {
+                fly: |f| away_then_up(f, 65.0),
+                end: good,
+            },
+            Try {
+                // Monte à 60 m à 50 m de la personne : plus haut que loin.
+                fly: |f| away_then_up(f, 40.0),
+                end: (Outcome::Failed, Some(3)),
+            },
+        ],
+        "a2-arret" => vec![
+            Try {
+                fly: |f| run_then_lean(f, -30.0),
+                end: good,
+            },
+            Try {
+                // Ne freine pas : reste penché en avant.
+                fly: |f| run_then_lean(f, 10.0),
+                end: bad,
+            },
+        ],
+        "a2-basse-vitesse" => vec![
+            Try {
+                fly: |f| creep(f, 2.3),
+                end: good,
+            },
+            Try {
+                fly: |f| creep(f, 5.0),
+                end: bad,
+            },
+        ],
         _ => return None,
     })
 }
@@ -189,7 +307,8 @@ pub fn run(file: &str, map: &str, o: Options) -> Result<u8, String> {
     let height = points
         .first()
         .map(|p| p.position_m[2] - place.start.ground.z);
-    let height = height.unwrap_or(2.0);
+    let a2 = lesson.id.name().starts_with("a2-");
+    let height = height.unwrap_or(if a2 { A2_LEVEL_M } else { 2.0 });
     let (pace, throttle) = (o.pace, hover::table(&params));
     let mut f = start_at(o, params.clone(), place, |rates| {
         Track::new(&points, pace, throttle, rates.clone())

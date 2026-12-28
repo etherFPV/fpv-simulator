@@ -1,0 +1,94 @@
+# Préparation A2, règle 1 pour 1 : 30 m au moins d'une personne, et jamais plus haut que loin
+# (règlement (UE) 2019/947, UAS.OPEN.030(1) ; guide DSAC catégorie Ouverte, §3.5 et §9.1).
+# Brouillon non relu par un télépilote formé. Ce vol ne remplace ni l'examen, ni l'autoformation
+# pratique avec un vrai drone.
+# Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
+# La personne est fictive et invisible : près du préau, 10 m derrière le départ, en y = -10.
+# À 30 m d'elle : y = 20. La borne 60 est à 70 m d'elle. Aucune borne haute de distance : plus loin
+# est toujours juste. Aucune position acceptée n'est plus haute que loin.
+# Aucun seuil n'a été essayé avec des débutants : tous sont supposés, sauf 30 m et 1 pour 1.
+schema = 1
+id = "a2-un-pour-un"
+kind = "lesson"
+ranked = false
+requires = ["lecon-4"]
+text = { fr = "Une personne arrive : éloigne-toi à 30 m au moins, puis encore plus loin avant de monter.", en = "Someone walks in: move at least 30 m away, then further before you climb." }
+
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain-ecole"
+drone = "5inch-6s"          # drone du jeu, « non calé » : ce n'est pas un drone de classe C2
+weather = "calme"
+flight_mode = "angle"
+time_limit_s = 180.0        # supposé
+
+[repeat]                    # supposé
+needed = 3
+last = 5
+
+[[zone]]                    # à 30 m de la personne ou plus : de 20 à 130 m devant, à toute hauteur
+id = "loin-30"
+shape = "box"
+center_m = [0.0, 75.0, 60.0]
+half_m = [60.0, 55.0, 60.0]
+
+[[zone]]                    # à 70 m de la personne ou plus, entre 55 et 70 m de haut
+id = "loin-60-haut"
+shape = "box"
+center_m = [0.0, 95.0, 62.5]
+half_m = [60.0, 35.0, 7.5]
+
+[[zone]]                    # à moins de 30 m de la personne, à toute hauteur
+id = "pres-30"
+shape = "box"
+center_m = [0.0, -40.0, 60.0]
+half_m = [60.0, 60.0, 60.0]
+
+[[zone]]                    # plus de 30 m de haut avant la borne 60. Entre 30 et 69 m de
+id = "haut-pres"            # distance, c'est plus sévère que la règle, jamais moins.
+shape = "box"
+center_m = [0.0, -20.5, 75.0]
+half_m = [60.0, 79.5, 45.0]
+
+[[zone]]                    # au-dessus de la personne, à 5 m près [supposé]
+id = "survol"
+shape = "box"
+center_m = [0.0, -52.5, 60.0]
+half_m = [60.0, 47.5, 60.0]
+
+[[step]]
+text = { fr = "Monte à 20 m et restes-y une seconde. Ta hauteur est écrite en bas à droite.", en = "Climb to 20 m and stay there for one second. Your height is shown at the bottom right." }
+success = [{ measure = "height_m", min = 19.0, max = 25.0, for_s = 1.0 }]   # supposé
+
+[[step]]
+text = { fr = "Une personne arrive près du préau, 10 m derrière toi. Avance droit devant jusqu'au cadre : tu seras à 30 m d'elle. Reste sous 30 m de haut.", en = "Someone arrives near the shelter, 10 m behind you. Fly straight ahead to the frame: you will be 30 m from them. Stay below 30 m high." }
+success = [
+    { measure = "inside", target = "loin-30", for_s = 3.0 },
+    { measure = "height_m", max = 30.0, for_s = 3.0 },
+]   # 3 s : supposé
+fail = [{ measure = "inside", target = "survol" }, { measure = "inside", target = "haut-pres" }]
+
+[[step]]
+text = { fr = "Tu veux monter à 60 m : il faut être à 60 m d'elle au moins. Avance jusqu'à la borne 60, puis monte dans le cadre et tiens 5 secondes.", en = "You want to climb to 60 m: you must be at least 60 m from them. Fly to the 60 marker, then climb into the frame and hold for 5 seconds." }
+success = [{ measure = "inside", target = "loin-60-haut", for_s = 5.0 }]   # 5 s : supposé
+fail = [{ measure = "inside", target = "pres-30" }, { measure = "inside", target = "haut-pres" }]
+
+[[advice]]
+step = 2
+when = { measure = "inside", target = "survol" }
+text = { fr = "Tu es passé au-dessus de la personne : éloigne-toi d'elle, droit devant.", en = "You flew over the person: move away from them, straight ahead." }
+
+[[advice]]
+step = 2
+when = { measure = "inside", target = "haut-pres" }
+text = { fr = "Éloigne-toi avant de monter : à 60 m de haut, il faut 60 m de distance.", en = "Move away before you climb: 60 m high needs 60 m of distance." }
+
+[[advice]]
+step = 3
+when = { measure = "inside", target = "pres-30" }
+text = { fr = "Trop près : 30 m est le minimum, même près du sol.", en = "Too close: 30 m is the minimum, even near the ground." }
+
+[[advice]]
+step = 3
+when = { measure = "inside", target = "haut-pres" }
+text = { fr = "Éloigne-toi avant de monter : à 60 m de haut, il faut 60 m de distance.", en = "Move away before you climb: 60 m high needs 60 m of distance." }

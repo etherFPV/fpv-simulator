@@ -1,0 +1,48 @@
+# Préparation A2, mode basse vitesse : sentir ce que vaut 3 m/s, la limite de ce mode sur un drone
+# de classe C2 (règlement délégué (UE) 2019/945, annexe, partie 3, point 9).
+# Brouillon non relu par un télépilote formé. Ce vol ne remplace ni l'examen, ni l'autoformation
+# pratique avec un vrai drone. Le jeu n'a pas ce mode : la vitesse se tient à la main, et aucune
+# approche à 5 m d'une personne n'est jouée.
+# Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
+# Aucun seuil n'a été essayé avec des débutants : tous sont supposés, sauf 3 m/s.
+schema = 1
+id = "a2-basse-vitesse"
+kind = "lesson"
+ranked = false
+requires = ["lecon-3"]
+text = { fr = "Avance de 40 m sans dépasser 3 m/s, la limite du mode basse vitesse d'un drone C2.", en = "Fly 40 m without exceeding 3 m/s, the limit of a C2 drone's low-speed mode." }
+
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain-ecole"
+drone = "5inch-6s"          # drone du jeu, « non calé » : ce n'est pas un drone de classe C2
+weather = "calme"
+flight_mode = "angle"
+time_limit_s = 90.0         # supposé
+
+[repeat]                    # supposé
+needed = 3
+last = 5
+
+[[zone]]                    # supposé ; de 40 à 50 m devant, jusqu'à 6 m de haut
+id = "arrivee"
+shape = "box"
+center_m = [0.0, 45.0, 3.0]
+half_m = [10.0, 5.0, 3.0]
+
+[[step]]
+text = { fr = "Monte à 3 m et arrête-toi une seconde.", en = "Climb to 3 m and hold still for one second." }
+success = [
+    { measure = "height_m", min = 2.5, max = 4.0, for_s = 1.0 },
+    { measure = "speed_mps", max = 1.0, for_s = 1.0 },
+]   # supposé
+
+[[step]]
+text = { fr = "Avance jusqu'à la borne 40 sans dépasser 3 m/s. Voler lentement à la main ne donne jamais droit aux 5 m.", en = "Fly to the 40 marker without exceeding 3 m/s. Flying slowly by hand never earns you the 5 m distance." }
+success = [{ measure = "inside", target = "arrivee" }]   # supposé
+fail = [{ measure = "speed_mps", min = 3.0, for_s = 0.3 }]   # 3 m/s : règlement ; 0,3 s : supposé
+
+[[advice]]
+step = 2
+when = { measure = "speed_mps", min = 3.0, for_s = 0.3 }
+text = { fr = "Trop vite : penche à peine. Voler lentement à la main ne donne jamais droit aux 5 m.", en = "Too fast: barely lean. Flying slowly by hand never earns you the 5 m distance." }

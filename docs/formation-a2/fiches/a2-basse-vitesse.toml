@@ -1,0 +1,22 @@
+# Fiche courte, lue avant le vol. Brouillon non relu par un télépilote formé.
+schema = 1
+id = "a2-basse-vitesse"
+status = "draft"
+covers = ["b3i"]
+lesson = "a2-basse-vitesse"
+read = "before"
+idea = "Le mode basse vitesse d'un drone C2 le limite à 3 m/s ; c'est une des conditions pour approcher à 5 m."
+example = "À 3 m/s, le drone fait 3 m en une seconde. Les 5 m demandent un drone C2, ce mode actif, et la météo, les performances du drone et l'isolement de la zone évalués. Sinon : 30 m."
+trap = "Croire que voler lentement suffit. Voler lentement à la main ne donne jamais droit aux 5 m."
+limit = "Le jeu n'a pas ce mode : tu tiens 3 m/s à la main, sans personne à approcher. 3 m/s est une limite du drone, pas une marge de sécurité."
+figure = "basse-vitesse.svg"
+figure_alt = "Une ligne à l'échelle, une personne à gauche. Un repère à 5 m et un repère à 30 m. Près du repère 30 m, un drone et une barre de 3 m : le chemin fait en une seconde à 3 m/s. Dessous, trois cases : drone de classe C2 ; mode basse vitesse actif ; météo, performances du drone et isolement de la zone évalués. Les trois cochées : 5 m. Sinon : 30 m."
+source_title = "Règlement délégué (UE) 2019/945, annexe, partie 3, point 9 ; règlement (UE) 2019/947, UAS.OPEN.030(1)"
+source_url = "http://publications.europa.eu/resource/celex/02019R0945-20200809"
+checked_on = 2026-12-28
+expires_on = 2027-06-28
+
+[numbers]                   # comparés à la leçon par l'essai
+low_speed_mps = 3.0
+low_speed_distance_m = 5.0
+distance_m = 30.0

@@ -28,8 +28,8 @@ parcours() {
 }
 # Leçon volée bien, puis mal, et jugée au rejeu.
 lecon() {
-  local nom="lecon-$1"
-  timeout 100 scripts/isoler.sh "$PROGRAMME" lecon "extensions/etherfpv.base/data/lessons/$nom.toml" \
+  local nom="$1"
+  timeout "${2:-100}" scripts/isoler.sh "$PROGRAMME" lecon "extensions/etherfpv.base/data/lessons/$nom.toml" \
     maps/ecole/terrain-ecole.json --dossier "$DOSSIER/$nom" --journal "$DOSSIER/$nom.dsvol" \
     >"$DOSSIER/$nom.txt" 2>&1
 }
@@ -84,8 +84,12 @@ lancer reference vol --drone "$DRONES"/reference-5inch-6s/physics.toml \
 lancer venteux meteo --meteo extensions/etherfpv.base/data/weather/venteux.toml & PID[venteux]=$!
 lancer pannes pannes & PID[pannes]=$!
 for i in 1 2 3 4 5; do
-  lecon "$i" & PID[lecon-$i]=$!
+  lecon "lecon-$i" & PID[lecon-$i]=$!
 done
+# Préparation A2 : « un pour un » monte deux fois à 60 m.
+lecon a2-un-pour-un 240 & PID[a2-un-pour-un]=$!
+lecon a2-arret & PID[a2-arret]=$!
+lecon a2-basse-vitesse 150 & PID[a2-basse-vitesse]=$!
 for i in 0 1 2 3 4; do
   lancer "reapparitions-$i" reapparitions --serie "$i" & PID[reapparitions-$i]=$!
 done
