@@ -228,6 +228,16 @@
  */
 #define DS_OUTCOME_REFUSED 8
 
+/*
+ Betaflight arrêté ou muet : cet essai ne compte pas.
+ */
+#define DS_OUTCOME_BETAFLIGHT 9
+
+/*
+ Calcul du vol impossible : cet essai ne compte pas.
+ */
+#define DS_OUTCOME_UNSTABLE 10
+
 #define DS_MODE_FREE 0
 
 #define DS_MODE_RACE 1
@@ -1366,7 +1376,7 @@ typedef struct DsApi {
   /*
    Progression d'une leçon avec un `DS_DEVICE_*`, à part des records. Sans session, depuis
    tout thread, même pendant un vol. Ne crée aucun dossier. Attend le disque. Avec `DS_OK`,
-   `error` reçoit les notes du profil.
+   `error` reçoit une note si elle est abîmée ; celles des records viennent de `records_get`.
    */
   int32_t (*progress_get)(const struct DsCatalog *c,
                           const char *root,

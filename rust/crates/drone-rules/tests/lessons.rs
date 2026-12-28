@@ -357,30 +357,45 @@ fn causes_other_than_flying_come_first() {
     }
 }
 
-/// Une panne du jeu n'entre pas dans « vu dans tant de tes derniers essais ».
+/// Une panne du jeu n'entre pas dans « vu dans tant de tes derniers essais » : ni dans le compte, ni
+/// à la place d'un vieil essai. `pause` : essais sans faute entre deux passages trop bas et le
+/// dernier.
 #[test]
 fn a_failure_of_the_game_is_not_a_try() {
-    for (why, tries) in [
-        (Return::Asked, 4),
-        (Return::Betaflight, 3),
-        (Return::Unstable, 3),
+    for (why, pause, seen_of) in [
+        (Return::Asked, 0, Some((3, 4))),
+        (Return::Betaflight, 0, Some((3, 3))),
+        (Return::Unstable, 0, Some((3, 3))),
+        (Return::Asked, 2, None),
+        (Return::Betaflight, 2, Some((3, 5))),
+        (Return::Unstable, 2, Some((3, 5))),
     ] {
         let mut f = begin(5);
-        for k in 0..3 {
-            if k == 2 {
-                f.back(why);
-                f.take_off();
-            }
+        let again = |f: &mut Flying, why| {
+            f.back(why);
+            f.take_off();
+        };
+        for _ in 0..2 {
             through(&mut f, 0.0, -1.2);
-            if k < 2 {
-                f.respawn();
-                f.take_off();
-            }
+            again(&mut f, Return::Asked);
         }
-        let Some((_, LessonEvent::TryEnd { seen, of, .. })) = f.told.last() else {
+        for _ in 0..pause {
+            again(&mut f, Return::Asked);
+        }
+        again(&mut f, why);
+        through(&mut f, 0.0, -1.2);
+        let Some((
+            _,
+            LessonEvent::TryEnd {
+                advice, seen, of, ..
+            },
+        )) = f.told.last()
+        else {
             panic!("{why:?} : {:?}", f.told);
         };
-        assert_eq!((*seen, *of), (3, tries), "{why:?}");
+        // Troisième conseil : « trop bas », vu dans trois des cinq derniers essais.
+        let low = (*advice == Some(2)).then_some((*seen, *of));
+        assert_eq!(low, seen_of, "{why:?} {pause}");
     }
 }
 
