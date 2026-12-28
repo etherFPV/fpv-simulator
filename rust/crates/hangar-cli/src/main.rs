@@ -3,6 +3,8 @@ mod bench;
 mod built;
 mod catalog;
 mod flight;
+mod mcp;
+mod tools;
 mod workspace;
 
 use drone_spec::{Kind, Quantity, Src};
@@ -10,7 +12,7 @@ use std::fmt::{self, Write as _};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use workspace::{Report, Workspace};
+use workspace::{Change, Report, Workspace};
 
 const HELP: &str = "\
 drone-hangar <commande>
@@ -29,6 +31,11 @@ drone-hangar <commande>
                                      refusé si un contrôle échoue, l'ancien dossier reste alors
   validate ID [--headless PROGRAMME] produit, puis vole avec Betaflight, depuis la racine du dépôt ;
                                      programme : drone-headless, à côté de celui-ci
+  publish ID VERSION --base-rev N    copie dans published/ID/VERSION ce qui a réussi son vol ;
+                                     VERSION : trois nombres, comme 1.0.0
+  mcp [--delai S] [--memoire MIO] [--headless PROGRAMME]
+                                     serveur pour un agent IA, par l'entrée et la sortie standard,
+                                     depuis la racine du dépôt ; limites d'un appel : 600 s, 8192 Mio
   bench                              rejoue les bancs publiés, pris dans les pièces de cette machine
 
   --json                 sortie pour un programme
@@ -48,12 +55,43 @@ pub enum Refusal {
     Usage(String),
     /// Code 1.
     Refused(String),
+    /// Code 1, avec un code stable pour les programmes.
+    Coded {
+        code: &'static str,
+        path: String,
+        message: String,
+    },
+}
+
+impl Refusal {
+    pub fn coded(code: &'static str, path: &str, message: impl Into<String>) -> Self {
+        Self::Coded {
+            code,
+            path: path.into(),
+            message: message.into(),
+        }
+    }
 }
 
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Self::Usage(m) | Self::Refused(m)) = self;
+        let (Self::Usage(m) | Self::Refused(m) | Self::Coded { message: m, .. }) = self;
         f.write_str(m)
+    }
+}
+
+impl From<doc_store::StoreError> for Refusal {
+    fn from(e: doc_store::StoreError) -> Self {
+        use doc_store::StoreError as E;
+        let code = match e {
+            E::BadId(_) | E::Exists(_) => "INVALID_OP",
+            E::NotFound(_) => "NOT_FOUND",
+            E::Conflict { .. } => "REV_CONFLICT",
+            E::Busy => "BUSY",
+            E::Unsafe(_) | E::Published(_) => "UNSAFE_FOLDER",
+            E::Io(..) => "IO",
+        };
+        Self::coded(code, "", e.to_string())
     }
 }
 
@@ -67,7 +105,6 @@ macro_rules! refused_from {
     )*};
 }
 refused_from!(
-    doc_store::StoreError,
     drone_calc::CalcError,
     drone_spec::SpecError,
     serde_json::Error
@@ -88,6 +125,7 @@ struct Args {
     base_rev: Option<u32>,
     workspace: Option<PathBuf>,
     headless: Option<PathBuf>,
+    limits: mcp_stdio::Limits,
     json: bool,
     dry_run: bool,
 }
@@ -120,6 +158,8 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
                     "--from" => a.from = Some(value),
                     "--rev" => a.rev = Some(number()?),
                     "--base-rev" => a.base_rev = Some(number()?),
+                    "--delai" => a.limits.seconds = u64::from(number()?.max(1)),
+                    "--memoire" => a.limits.memory_mib = u64::from(number()?.max(1)),
                     "--headless" => a.headless = Some(value.into()),
                     "--workspace" => a.workspace = Some(value.into()),
                     _ => return Err(usage(format!("option inconnue : {word}"))),
@@ -144,6 +184,8 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "edit" => &["--base-rev", "--dry-run"],
         "report" => &["--rev"],
         "validate" => &["--headless"],
+        "publish" => &["--base-rev"],
+        "mcp" | "mcp-appel" => &["--delai", "--memoire", "--headless"],
         _ => &[],
     };
     let common = ["--json", "--workspace"];
@@ -234,7 +276,7 @@ fn answer(a: &Args) -> Result<String, Refusal> {
         ["create", id] => {
             let from = a.from.as_deref();
             let from = from.ok_or_else(|| usage("--from MODELE : obligatoire"))?;
-            let rev = open()?.create(id, from)?;
+            let rev = open()?.create(id, from, &format!("create --from {from}"))?;
             if a.json {
                 return json(&serde_json::json!({ "id": id, "rev": rev }));
             }
@@ -246,24 +288,52 @@ fn answer(a: &Args) -> Result<String, Refusal> {
             let mut list = vec![];
             for c in changes {
                 let bad = || usage(format!("« {c} » : EMPLACEMENT=PIECE attendu"));
-                list.push(c.split_once('=').ok_or_else(bad)?);
+                let (slot, part) = c.split_once('=').ok_or_else(bad)?;
+                list.push(Change {
+                    slot: slot.into(),
+                    part: Some(part.into()),
+                    ..Change::default()
+                });
             }
-            show(&open()?.edit(id, base, &list, a.dry_run)?, a.json)
+            let why = format!("edit {}", changes.join(" "));
+            let why: String = why.chars().take(workspace::MAX_WHY).collect();
+            show(&open()?.edit(id, base, &list, &why, a.dry_run)?, a.json)
         }
         ["report", id] => show(&open()?.report(id, a.rev)?, a.json),
         ["build", id] => written(&open()?.build(id)?, a.json),
         ["validate", id] => {
-            let beside = || Ok(std::env::current_exe()?.with_file_name("drone-headless"));
-            let found = a.headless.clone().map_or_else(beside, Ok);
-            let headless = found.map_err(|e: std::io::Error| Refusal::Refused(e.to_string()))?;
-            written(&open()?.validate(id, &headless)?, a.json)
+            let flown = open()?.validate(id, &headless(a)?)?;
+            // Le déroulé du vol ne se mélange pas au résultat.
+            for line in &flown.lines {
+                let _ = writeln!(std::io::stderr(), "{}", content_id::visible(line));
+            }
+            if !flown.reasons.is_empty() {
+                let why = flown.reasons.join(" ; ");
+                return Err(Refusal::Refused(format!("vol automatique : {why}")));
+            }
+            written(&flown.dir, a.json)
         }
+        ["publish", id, version] => {
+            let base = a.base_rev;
+            let base = base.ok_or_else(|| usage("--base-rev N : obligatoire"))?;
+            written(&open()?.publish(id, base, version)?, a.json)
+        }
+        ["mcp"] => mcp::serve(&open()?, &headless(a)?, a.limits).map(|()| String::new()),
+        // Lancée par `mcp`, pour un seul appel.
+        ["mcp-appel", tool] => mcp::one_call(tool, || Ok((open()?, headless(a)?)), a.limits),
         ["compare", one, two] => {
             let w = open()?;
             compare(&w.report(one, None)?, &w.report(two, None)?, a.json)
         }
         _ => Err(usage("commande inconnue ou incomplète : voir --help")),
     }
+}
+
+/// Programme de vol : celui donné, ou `drone-headless` à côté de celui-ci.
+fn headless(a: &Args) -> Result<PathBuf, Refusal> {
+    let beside = || Ok(std::env::current_exe()?.with_file_name("drone-headless"));
+    let found = a.headless.clone().map_or_else(beside, Ok);
+    found.map_err(|e: std::io::Error| Refusal::Refused(e.to_string()))
 }
 
 fn written(dir: &Path, as_json: bool) -> Result<String, Refusal> {
@@ -342,46 +412,25 @@ fn show(r: &Report, as_json: bool) -> Result<String, Refusal> {
 }
 
 fn compare(a: &Report, b: &Report, as_json: bool) -> Result<String, Refusal> {
-    let part = |r: &Report, slot: &str| {
-        let line = r.parts.iter().find(|l| l.slot == slot);
-        line.map(|l| l.part.clone())
-    };
-    let mut slots: Vec<_> = a.parts.iter().chain(&b.parts).map(|l| &l.slot).collect();
-    slots.sort_unstable();
-    slots.dedup();
-    let changed: Vec<_> = slots
-        .into_iter()
-        .map(|s| (s, part(a, s), part(b, s)))
-        .filter(|(_, one, two)| one != two)
-        .collect();
-    let mass = b.mass_kg.v - a.mass_kg.v;
-    let cg: [f64; 3] = std::array::from_fn(|k| b.cg_m.v[k] - a.cg_m.v[k]);
-    let inertia: [f64; 3] =
-        std::array::from_fn(|k| b.inertia_kg_m2.v[k][k] / a.inertia_kg_m2.v[k][k] - 1.0);
-    // Un écart ne vaut pas mieux que le moins sûr des deux rapports.
-    let src = Src::combine([a.mass_kg.src, b.mass_kg.src]);
+    let gap = workspace::gap(a, b);
     if as_json {
-        let parts: Vec<_> = changed
-            .iter()
-            .map(|(slot, a, b)| serde_json::json!({ "slot": slot, "a": a, "b": b }))
-            .collect();
-        return json(&serde_json::json!({
-            "a": a, "b": b,
-            "difference": {
-                "src": src, "parts": parts, "mass_kg": mass, "cg_m": cg, "inertia_ratio": inertia,
-            },
-        }));
+        return json(&serde_json::json!({ "a": a, "b": b, "difference": gap }));
     }
-    let mut out = format!("De {} à {} {}\n", a.id, b.id, label(src, None));
-    for (slot, one, two) in changed {
+    let mut out = format!("De {} à {} {}\n", a.id, b.id, label(gap.src, None));
+    for change in gap.parts {
         let name = |p: Option<String>| p.unwrap_or_else(|| "rien".into());
-        let _ = writeln!(out, "  {slot} : {} -> {}", name(one), name(two));
+        let (one, two) = (name(change.a), name(change.b));
+        let _ = writeln!(out, "  {} : {one} -> {two}", change.slot);
     }
-    let cg = cg.map(|v| format!("{:+.1}", v * 1000.0)).join(" ; ");
-    let inertia = inertia.map(|v| format!("{:+.1} %", v * 100.0)).join(" ; ");
-    let _ = writeln!(out, "  masse {:+.1} g", mass * 1000.0);
+    let cg = gap.cg_m.map(|v| format!("{:+.1}", v * 1000.0)).join(" ; ");
+    let inertia = gap.inertia_ratio.map(|v| format!("{:+.1} %", v * 100.0));
+    let _ = writeln!(out, "  masse {:+.1} g", gap.mass_kg * 1000.0);
     let _ = writeln!(out, "  centre de gravité {cg} mm (avant, gauche, haut)");
-    let _ = writeln!(out, "  inertie {inertia} (roulis, tangage, lacet)");
+    let _ = writeln!(
+        out,
+        "  inertie {} (roulis, tangage, lacet)",
+        inertia.join(" ; ")
+    );
     Ok(out)
 }
 
