@@ -2,10 +2,14 @@
 //! entrée-sortie, ni allocation en vol. Unités SI, repère ENU.
 mod air;
 mod field;
+mod grid;
 mod gust;
 mod mean;
+mod obstacles;
 mod planet;
 mod scenario;
+mod solve;
+mod wake;
 
 use field::{Field, spread};
 use glam::DVec3;
@@ -14,6 +18,7 @@ use mean::{friction, profile};
 use std::fmt;
 
 pub use air::{AirSample, air};
+pub use obstacles::{CELL_M, WindMap, WindMapError};
 pub use planet::{Kind, Planet};
 pub use scenario::{Scenario, ScenarioError, Sun, wind_vector};
 

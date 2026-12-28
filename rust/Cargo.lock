@@ -1584,6 +1584,7 @@ name = "weather"
 version = "0.1.0"
 dependencies = [
  "content-id",
+ "dscol",
  "glam",
  "rand_chacha",
  "serde",

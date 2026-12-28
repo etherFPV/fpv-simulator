@@ -1,0 +1,326 @@
+//! Vent derrière les bâtiments. Comparé à un cube plein ; ouvertures : [supposé], non comparé.
+use dscol::{Instance, Material, Mesh, Scene};
+use glam::{DVec3, dvec3};
+use weather::*;
+
+const Z0: f64 = 0.03;
+
+/// Vent de l'ouest : il souffle vers +x.
+fn scenario(from_deg: f64) -> Scenario {
+    Scenario {
+        id: "essai".into(),
+        seed: 1,
+        turbulence_height_m: 3.0,
+        sun: None,
+        wind_mps: 10.0,
+        wind_from_deg: from_deg,
+        gust_mps: 10.0,
+        gust_interval_s: 20.0,
+        gust_length_m: 40.0,
+        turbulence: 1.0,
+        roughness_m: Z0,
+        air: None,
+        visibility_m: 20_000.0,
+        cloud_cover: None,
+    }
+}
+
+/// Pavés fermés : coin bas, coin haut.
+fn scene(blocks: &[(DVec3, DVec3)]) -> Scene {
+    let mut scene = Scene {
+        materials: vec![Material {
+            id: 2,
+            restitution: 0.3,
+            friction: 0.5,
+        }],
+        ..Scene::default()
+    };
+    for (low, high) in blocks {
+        let corner = |k: usize| {
+            let pick = |a: usize| if k >> a & 1 == 0 { low[a] } else { high[a] };
+            [pick(0) as f32, pick(1) as f32, pick(2) as f32]
+        };
+        let quads = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        let split = |[a, b, c, d]: [u32; 4]| [[a, b, c], [a, c, d]];
+        scene.instances.push(Instance {
+            mesh: scene.meshes.len() as u32,
+            object_id: scene.meshes.len() as u64,
+            position: [0.0; 3],
+            rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+            scale: 1.0,
+        });
+        scene.meshes.push(Mesh {
+            vertices: (0..8).map(corner).collect(),
+            triangles: quads.into_iter().flat_map(split).collect(),
+            triangle_materials: vec![0; 12],
+        });
+    }
+    scene.validate().unwrap();
+    scene
+}
+
+fn map(blocks: &[(DVec3, DVec3)], from_deg: f64, cell: f64) -> WindMap {
+    let made = WindMap::new(&scene(blocks), &scenario(from_deg), 0.0, cell);
+    made.unwrap().expect("un bâtiment")
+}
+
+/// Hauteur du cube d'essai.
+const H: f64 = 10.0;
+
+fn cube(from_deg: f64, cell: f64) -> WindMap {
+    let half = 0.5 * H;
+    map(
+        &[(dvec3(-half, -half, 0.0), dvec3(half, half, H))],
+        from_deg,
+        cell,
+    )
+}
+
+/// Murs, sol et toit épais de 0,2 m autour d'une pièce de 12 × 12 × 6 m.
+fn room() -> Vec<(DVec3, DVec3)> {
+    vec![
+        (dvec3(-6.0, -6.0, 0.0), dvec3(6.0, 6.0, 0.2)),
+        (dvec3(-6.0, -6.0, 5.8), dvec3(6.0, 6.0, 6.0)),
+        (dvec3(-6.0, -6.0, 0.0), dvec3(-5.8, 6.0, 6.0)),
+        (dvec3(5.8, -6.0, 0.0), dvec3(6.0, 6.0, 6.0)),
+        (dvec3(-6.0, -6.0, 0.0), dvec3(6.0, -5.8, 6.0)),
+        (dvec3(-6.0, 5.8, 0.0), dvec3(6.0, 6.0, 6.0)),
+    ]
+}
+
+#[test]
+fn an_empty_map_and_a_huge_one_have_no_wind_map() {
+    let west = scenario(270.0);
+    let flat = [(dvec3(-50.0, -50.0, -0.5), dvec3(50.0, 50.0, 0.0))];
+    for blocks in [&[][..], &flat] {
+        assert_eq!(WindMap::new(&scene(blocks), &west, 0.0, CELL_M), Ok(None));
+    }
+    let huge = [(dvec3(0.0, 0.0, 0.0), dvec3(5000.0, 5000.0, 50.0))];
+    let refused = WindMap::new(&scene(&huge), &west, 0.0, CELL_M);
+    assert_eq!(refused, Err(WindMapError::TooLarge));
+}
+
+#[test]
+fn no_air_moves_in_a_closed_room() {
+    // Un bloc au loin décale la grille : un mur peut alors couper une case en deux.
+    for shift in [0.0, 0.4, 0.8, 1.2, 1.6] {
+        let far = dvec3(-20.0 - shift, -20.0 - shift, 0.0);
+        let mut blocks = room();
+        blocks.push((far, far + 3.0));
+        let map = map(&blocks, 213.0, CELL_M);
+        let steps =
+            |low: f64, high: f64| (0..=20).map(move |n| low + (high - low) * f64::from(n) / 20.0);
+        for x in steps(-5.7, 5.7) {
+            for y in steps(-5.7, 5.7) {
+                for z in steps(0.3, 5.7) {
+                    let at = dvec3(x, y, z);
+                    assert_eq!(map.at(at), Some((DVec3::ZERO, DVec3::ZERO)), "{at}");
+                }
+            }
+        }
+        let (above, _) = map.at(dvec3(0.0, 0.0, 9.0)).unwrap();
+        assert!(above.length() > 0.5, "{above}");
+    }
+}
+
+#[test]
+fn the_wind_turns_back_behind_a_cube() {
+    let map = cube(270.0, CELL_M);
+    let along = |back: f64| map.at(dvec3(0.5 * H + back, 0.0, 0.1 * H)).unwrap().0.x;
+    assert!(along(0.5 * H) < 0.0);
+    // Fin de la poche : là où le vent repart vers l'avant. Formule de Röckle : 1,45 H.
+    let end = (10..400)
+        .map(|n| 0.1 * f64::from(n))
+        .find(|b| along(*b) > 0.0);
+    let end = end.unwrap() / H;
+    assert!((end - 1.45).abs() < 0.25 * 1.45, "{end} H");
+    // Une turbulence plus forte qu'en terrain ouvert, et le vent d'avant loin devant.
+    assert!(map.at(dvec3(H, 0.0, 0.5 * H)).unwrap().1.z > 1.5);
+}
+
+#[test]
+fn a_hole_lets_the_wind_through() {
+    let wall = |y: [f64; 2], z: [f64; 2]| (dvec3(0.0, y[0], z[0]), dvec3(0.2, y[1], z[1]));
+    // Un sol, sinon le linteau passerait pour le sol.
+    let ground = (dvec3(-6.0, -14.0, -0.2), dvec3(6.0, 14.0, 0.0));
+    let whole = map(&[ground, wall([-10.0, 10.0], [0.0, 8.0])], 270.0, CELL_M);
+    let holed = [
+        ground,
+        wall([-10.0, -3.0], [0.0, 8.0]),
+        wall([3.0, 10.0], [0.0, 8.0]),
+        wall([-3.0, 3.0], [6.0, 8.0]),
+    ];
+    let holed = map(&holed, 270.0, CELL_M);
+    let behind = |m: &WindMap| m.at(dvec3(4.0, 0.0, 3.0)).unwrap().0.x;
+    assert!(behind(&holed) > behind(&whole) + 0.1);
+}
+
+#[test]
+fn the_wind_direction_only_turns_the_map() {
+    // Vent de l'ouest, puis du sud : même bloc, hors de l'axe, un quart de tour plus loin.
+    let west = [(dvec3(-5.0, 3.0, 0.0), dvec3(5.0, 13.0, H))];
+    let south = [(dvec3(-13.0, -5.0, 0.0), dvec3(-3.0, 5.0, H))];
+    let (west, south) = (map(&west, 270.0, CELL_M), map(&south, 180.0, CELL_M));
+    let behind = west.at(dvec3(8.0, 8.0, 5.0)).unwrap().0.x;
+    assert!(behind < 0.0, "{behind}");
+    for (x, y, z) in [
+        (8.0, 8.0, 1.0),
+        (12.0, 4.0, 3.0),
+        (20.0, 2.0, 9.0),
+        (-9.0, 1.0, 2.0),
+    ] {
+        let a = west.at(dvec3(x, y, z)).unwrap().0;
+        let b = south.at(dvec3(-y, x, z)).unwrap().0;
+        assert!((a - dvec3(b.y, -b.x, b.z)).length() < 0.03, "{a} {b}");
+    }
+}
+
+#[test]
+fn only_buildings_and_their_wakes_are_computed() {
+    // Un grand sol autour du cube ne change rien au vent, et ne rend pas la carte trop grande.
+    let half = 0.5 * H;
+    let ground = (dvec3(-500.0, -300.0, -0.5), dvec3(500.0, 300.0, 0.0));
+    let alone = (dvec3(-half, -half, 0.0), dvec3(half, half, H));
+    let wide = map(&[ground, alone], 270.0, CELL_M);
+    let behind = |back: f64| wide.at(dvec3(half + back, 0.0, 1.0)).map(|w| w.0.x);
+    assert!(behind(5.0).unwrap() < 0.0);
+    assert_eq!(behind(100.0), None);
+}
+
+#[test]
+fn the_same_map_gives_the_same_wind() {
+    assert!(cube(250.0, CELL_M) == cube(250.0, CELL_M));
+}
+
+#[test]
+fn the_wind_never_jumps_in_the_open() {
+    let map = cube(270.0, CELL_M);
+    // À plus d'une case des murs, pour 10 m/s de vent, par centimètre.
+    for (from, way) in [
+        (dvec3(-14.0, 8.5, 4.0), DVec3::X),
+        (dvec3(-14.0, 0.0, 13.0), DVec3::X),
+        (dvec3(9.0, -14.0, 2.0), DVec3::Y),
+    ] {
+        let mut before = map.at(from).unwrap().0;
+        for n in 1..2800 {
+            let here = map.at(from + way * (0.01 * f64::from(n)));
+            let Some((here, _)) = here else { break };
+            assert!((here - before).length() * 10.0 < 0.05, "{from} + {n} cm");
+            before = here;
+        }
+    }
+    // Au bord de la grille : le vent sans obstacle, à la même hauteur.
+    for way in [DVec3::X, -DVec3::X, DVec3::Y, -DVec3::Y] {
+        let toward = |n: i32| map.at(way * (150.0 - 0.1 * f64::from(n)) + H * DVec3::Z);
+        let (rim, _) = (0..1500).find_map(toward).unwrap();
+        assert!((rim - DVec3::X).length() < 0.05, "{way} : {rim}");
+    }
+}
+
+/// Vitesses de Snyder et Lawson (1994), relues sur les figures de Singh, Pardyjak et Brown (AMS
+/// 104607) : docs/etudes/2026-12-28-vent-obstacles.md. Distances en hauteurs de cube.
+const ASIDE: [f64; 12] = [
+    0.0, 0.13, 0.25, 0.38, 0.5, 0.6, 0.75, 0.88, 1.0, 1.25, 1.5, 2.0,
+];
+const UP: [f64; 13] = [
+    0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.1, 1.2, 1.4, 1.6, 1.8,
+];
+type Profiles = (f64, [f64; 12], [f64; 13]);
+/// Pour mettre au point.
+const TUNING: [Profiles; 2] = [
+    (
+        0.5,
+        [
+            -0.39, -0.36, -0.21, 0.11, 0.46, 0.69, 0.82, 0.90, 0.94, 0.93, 0.93, 0.99,
+        ],
+        [
+            -0.22, -0.22, -0.20, -0.17, -0.16, -0.12, 0.04, 0.49, 0.64, 0.75, 0.91, 0.98, 0.99,
+        ],
+    ),
+    (
+        1.0,
+        [
+            -0.20, -0.17, 0.02, 0.25, 0.45, 0.57, 0.72, 0.77, 0.79, 0.84, 0.86, 0.94,
+        ],
+        [
+            -0.11, -0.09, -0.07, -0.03, 0.00, 0.05, 0.28, 0.59, 0.72, 0.81, 0.93, 0.97, 0.98,
+        ],
+    ),
+];
+/// Gardées pour juger.
+const JUDGING: [Profiles; 1] = [(
+    1.5,
+    [
+        0.09, 0.12, 0.24, 0.35, 0.50, 0.55, 0.63, 0.70, 0.77, 0.80, 0.88, 0.97,
+    ],
+    [
+        0.06, 0.08, 0.11, 0.15, 0.20, 0.26, 0.43, 0.65, 0.73, 0.80, 0.93, 0.97, 0.99,
+    ],
+)];
+
+/// Part des points assez proches, puis erreur quadratique du calcul et du vent sans obstacle.
+fn compare(profiles: &[Profiles], cell: f64) -> (f64, f64, f64) {
+    let map = cube(270.0, cell);
+    let free = |z: f64| (z / Z0).ln() / (10.0 / Z0).ln();
+    let (mut close, mut count, mut ours, mut none) = (0.0, 0.0, 0.0, 0.0);
+    let mut add = |got: f64, open: f64, measured: f64| {
+        let gap = (got - measured).abs();
+        close += f64::from(gap <= 0.25 * measured.abs() || gap <= 0.08);
+        count += 1.0;
+        ours += gap * gap;
+        none += (open - measured).powi(2);
+        println!("  mesuré {measured:5.2}  calculé {got:5.2}");
+    };
+    for (back, aside, up) in profiles {
+        let wind = |y: f64, z: f64| {
+            let at = dvec3(0.5 * H + back * H, y * H, z * H);
+            // Hors de la grille, le vent est celui sans obstacle.
+            map.at(at).map_or(free(z * H), |(wind, _)| wind.x)
+        };
+        // Comme la source : chaque profil divisé par sa valeur au bord.
+        println!("x = {back} H, en travers");
+        for (y, measured) in ASIDE.iter().zip(aside) {
+            add(wind(*y, 0.1) / wind(2.5, 0.1), 1.0, *measured);
+        }
+        println!("x = {back} H, en hauteur");
+        for (z, measured) in UP.iter().zip(up) {
+            add(
+                wind(0.0, *z) / wind(0.0, 2.0),
+                free(z * H) / free(2.0 * H),
+                *measured,
+            );
+        }
+    }
+    (close / count, (ours / count).sqrt(), (none / count).sqrt())
+}
+
+#[test]
+fn the_tuning_profiles_are_followed() {
+    for cell in [CELL_M, 1.0] {
+        let (close, ours, none) = compare(&TUNING, cell);
+        println!(
+            "{cell} m : {:.0} % proches, écart {ours:.3} contre {none:.3}",
+            100.0 * close
+        );
+        assert!(close >= 0.5 && ours <= 0.5 * none);
+    }
+}
+
+/// Seuils du plan, écrits avant d'ouvrir les mesures. Un échec se note, il ne se règle pas.
+#[test]
+#[ignore = "une seule fois, code figé"]
+fn the_held_back_profile_is_predicted() {
+    let (close, ours, none) = compare(&JUDGING, CELL_M);
+    println!(
+        "{:.0} % proches, écart {ours:.3} contre {none:.3}",
+        100.0 * close
+    );
+    assert!(close >= 0.5 && ours <= 0.5 * none);
+}

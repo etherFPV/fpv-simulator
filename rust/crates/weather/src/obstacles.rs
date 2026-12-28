@@ -1,0 +1,182 @@
+//! Vent autour des obstacles d'une carte, calculé une fois pour une direction, puis lu en vol.
+//!
+//! **Comparé à un cube plein seulement** (docs/etudes/2026-12-28-vent-obstacles.md). Les
+//! ouvertures d'une ruine sont [supposé], non comparé.
+//!
+//! Limites : aucun tourbillon qui se détache ; terrain traité comme plat ; rafale non déformée ;
+//! vent trop fort au ras des toits et le long des côtés ; dans une fenêtre, moyenne sur toute la
+//! case, donc jet trop faible ; à moins d'une case d'un angle, le vent peut changer d'un coup.
+//! Les arbres sont ignorés pour l'instant.
+use crate::field::spread;
+use crate::grid::{Building, Grid, Wall, bounds, triangles};
+use crate::mean::{friction, profile};
+use crate::scenario::{Scenario, wind_vector};
+use crate::solve::conserve;
+use crate::wake::{around, lost};
+use dscol::Scene;
+use glam::{DVec3, dvec3};
+use std::fmt;
+
+/// Côté d'une case.
+pub const CELL_M: f64 = 2.0;
+/// Au-delà, le calcul durerait trop au chargement [supposé].
+const MAX_CELLS: f64 = 2e6;
+/// Air libre gardé autour du décor.
+const MARGIN_M: f64 = 10.0;
+/// Écart type ajouté par mètre par seconde de vent perdu. Contre un bâtiment, intensité verticale
+/// de 0,3 pour 0,7 du vent perdu et 0,06 au loin (PMC6145471) ; mêmes écarts dans les deux autres
+/// sens [supposé].
+const SWIRL: f64 = 0.42;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cell {
+    wind: [f32; 3],
+    swirl: [f32; 3],
+    walls: [Wall; 3],
+}
+
+/// Vent pour 1 m/s à 10 m : il se multiplie par celui du scénario.
+#[derive(Clone, PartialEq)]
+pub struct WindMap {
+    low: DVec3,
+    cell: f64,
+    size: [usize; 3],
+    cells: Vec<Cell>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindMapError {
+    /// Carte trop grande pour être calculée au chargement.
+    TooLarge,
+}
+
+impl fmt::Display for WindMapError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge => write!(f, "carte trop grande : le vent ignore ses obstacles"),
+        }
+    }
+}
+
+impl std::error::Error for WindMapError {}
+
+impl fmt::Debug for WindMap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "WindMap({:?} cases de {} m)", self.size, self.cell)
+    }
+}
+
+impl WindMap {
+    /// `scene` doit être valide. Rien si aucun bâtiment ne gêne le vent. `cell_m` : [`CELL_M`], sauf
+    /// pour une étude.
+    pub fn new(
+        scene: &Scene,
+        scenario: &Scenario,
+        ground_z_m: f64,
+        cell_m: f64,
+    ) -> Result<Option<Self>, WindMapError> {
+        let all = triangles(scene);
+        let wind = wind_vector(1.0, scenario.wind_from_deg).truncate();
+        let roughness = scenario.roughness_m;
+        let Some((low, high)) = bounds(&all) else {
+            return Ok(None);
+        };
+        let cells = |from: DVec3, to: DVec3| {
+            let count = ((to - from) / cell_m).ceil();
+            let few = count.x * count.y * count.z <= MAX_CELLS;
+            let size = count.to_array().map(|n| n as usize);
+            few.then_some(size).ok_or(WindMapError::TooLarge)
+        };
+        // D'abord tout le décor, pour trouver les bâtiments ; puis seulement leurs sillages.
+        let low = low - cell_m;
+        let size = cells(low, high + cell_m)?;
+        let buildings = Grid::new(&all, low, cell_m, size, ground_z_m).buildings(&all, wind);
+        let reach = |b: &Building| {
+            let (from, to) = around(b, wind);
+            let above = b.height.max(MARGIN_M);
+            let low = (from - MARGIN_M).extend(b.base - cell_m);
+            (low, (to + MARGIN_M).extend(b.base + b.height + above))
+        };
+        let all_reach = buildings.iter().map(reach);
+        let Some((low, high)) = all_reach.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
+            return Ok(None);
+        };
+        let grid = Grid::new(&all, low, cell_m, cells(low, high)?, ground_z_m);
+        let lost = lost(&grid, &buildings, wind, roughness);
+        let free = |at| profile(grid.height(at), roughness);
+        let wanted: Vec<_> = grid
+            .cells()
+            .zip(&lost)
+            .map(|(at, lost)| (wind * (free(at) - lost)).extend(0.0))
+            .collect();
+        let winds = conserve(&grid, &wanted);
+        let rubbing = friction(1.0, roughness);
+        let cells = grid.cells().enumerate().map(|(n, at)| {
+            let swirl = if grid.still[n] {
+                DVec3::ZERO
+            } else {
+                let missing = (free(at) - winds[n].truncate().dot(wind)).max(0.0);
+                let added = SWIRL * missing / spread(grid.height(at), rubbing);
+                (added * added + 1.0).map(f64::sqrt)
+            };
+            Cell {
+                wind: winds[n].as_vec3().to_array(),
+                swirl: swirl.as_vec3().to_array(),
+                walls: grid.walls[n],
+            }
+        });
+        let cells = cells.collect();
+        Ok(Some(Self {
+            low,
+            cell: cell_m,
+            size: grid.size,
+            cells,
+        }))
+    }
+
+    /// Vent pour 1 m/s à 10 m, et facteurs de la turbulence : le long du vent, en travers,
+    /// vertical. Rien hors de la grille.
+    pub fn at(&self, p: DVec3) -> Option<(DVec3, DVec3)> {
+        let q = (p - self.low) / self.cell - 0.5;
+        let last = DVec3::from_array(self.size.map(|n| n as f64 - 1.0));
+        if !(q.cmpge(DVec3::ZERO).all() && q.cmplt(last).all()) {
+            return None;
+        }
+        let first = q.floor();
+        let (between, first) = ((q - first).to_array(), first.to_array().map(|n| n as usize));
+        let strides = [1, self.size[0], self.size[0] * self.size[1]];
+        let base = first[0] * strides[0] + first[1] * strides[1] + first[2] * strides[2];
+        // Coin `c` du cube de huit cases : un bit par axe.
+        let rank = |c: usize| base + (0..3).map(|a| (c >> a & 1) * strides[a]).sum::<usize>();
+        // Part de la case suivante selon chaque axe. Un mur la fait passer d'un coup à 0 ou 1 : le
+        // vent du dehors n'entre pas dans une pièce fermée. Le mur le plus fermé des quatre compte,
+        // sinon il entrerait par les angles.
+        let next: [f64; 3] = std::array::from_fn(|axis| {
+            let sides = (0..8).filter(|c| c >> axis & 1 == 0);
+            let walls = sides.map(|c| self.cells[rank(c)].walls[axis]);
+            let wall = walls.max_by_key(|w| w.shut).unwrap_or_default();
+            let beyond = f64::from(between[axis] >= f64::from(wall.place) / 255.0);
+            let open = wall.open();
+            open * between[axis] + (1.0 - open) * beyond
+        });
+        let (mut wind, mut swirl) = (DVec3::ZERO, DVec3::ZERO);
+        for c in 0..8 {
+            let share = (0..3).map(|a| {
+                if c >> a & 1 == 1 {
+                    next[a]
+                } else {
+                    1.0 - next[a]
+                }
+            });
+            let share: f64 = share.product();
+            if share > 0.0 {
+                let cell = &self.cells[rank(c)];
+                let [x, y, z] = cell.wind.map(f64::from);
+                wind += share * dvec3(x, y, z);
+                let [x, y, z] = cell.swirl.map(f64::from);
+                swirl += share * dvec3(x, y, z);
+            }
+        }
+        Some((wind, swirl))
+    }
+}
