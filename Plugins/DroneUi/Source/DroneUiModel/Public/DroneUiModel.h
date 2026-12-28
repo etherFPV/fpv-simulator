@@ -244,6 +244,9 @@ private:
 	TArray<int32> Seen;
 	/** Dernier verdict montré : un record finit de se lire sans aucun geste. */
 	FString Said;
+	/** `Changes` au dernier verdict, et s'il attendait encore les records. */
+	uint32 JudgedAt = MAX_uint32;
+	bool bReading = false;
 
 	bool bLoading = false;
 	double Progress = 0;

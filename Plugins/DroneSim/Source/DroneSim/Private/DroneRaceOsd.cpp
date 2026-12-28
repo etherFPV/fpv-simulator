@@ -147,7 +147,7 @@ void ADroneOsd::DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	// Imposés : un temps perdu ou non classé se dit toujours.
 	if (Game.saved == DS_SAVED_FAILED)
 	{
-		Write(TEXT("Tours non enregistrés"), 0.95f, 0.10f, FColor::Yellow, 0.7f);
+		Write(TEXT("Tours non enregistrés"), 0.95f, 0.13f, FColor::Yellow, 0.7f);
 	}
 	if (Game.record_lap_ns != LoggedRecord)
 	{

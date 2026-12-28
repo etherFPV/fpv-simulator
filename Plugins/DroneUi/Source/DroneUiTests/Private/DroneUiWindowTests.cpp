@@ -1,7 +1,9 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 /** Le vrai jeu, quitté pendant l'essai d'une taille de fenêtre puis relancé : scripts/ui.sh fenetre. */
 #include "DroneUiTestTools.h"
+#include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/GameUserSettings.h"
 #include "HAL/PlatformTime.h"
 #include "UnrealEngine.h"
 
@@ -24,6 +26,11 @@ public:
 		}
 		UE_LOG(LogTemp, Display, TEXT("DRONEUI_FENETRE %dx%d"), GSystemResolution.ResX, GSystemResolution.ResY);
 		Test.TestEqual(TEXT("largeur du premier lancement"), GSystemResolution.ResX == FirstWidth, bSame);
+		if (!bSame)
+		{
+			// Ce que fait Unreal quand le jeu se ferme ; l'arrêt des essais automatiques, lui, coupe avant.
+			GEngine->GetGameUserSettings()->SaveSettings();
+		}
 		return true;
 	}
 

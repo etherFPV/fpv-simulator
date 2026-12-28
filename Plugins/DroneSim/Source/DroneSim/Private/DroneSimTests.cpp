@@ -16,6 +16,7 @@
 
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
+#include "Engine/Font.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/GameInstance.h"
 #include "Engine/SkyLight.h"
@@ -210,7 +211,7 @@ bool FDroneSimOsdSizeTest::RunTest(const FString&)
 		{ TEXT("12:34.567"), 0.05f, 0.05f, 1.5f }, { TEXT("+12.345"), 0.05f, 0.13f }, { TEXT("Dernier  12:34.567"), 0.05f, 0.19f, 0.8f },
 		{ TEXT("Meilleur  12:34.567"), 0.05f, 0.235f, 0.8f }, { TEXT("3 tours  12:34.567"), 0.05f, 0.28f, 0.8f }, { TEXT("Record  12:34.567"), 0.05f, 0.325f, 0.8f },
 		{ TEXT("Tour 12   12:34.567"), 0.5f, 0.19f, 1.5f }, { TEXT("Meilleur tour"), 0.5f, 0.27f, 0.8f }, { TEXT("Le plus de temps perdu : passage 12"), 0.5f, 0.315f, 0.7f },
-		{ TEXT("12:34"), 0.95f, 0.05f }, { TEXT("Tours non enregistrés"), 0.95f, 0.10f, 0.7f },
+		{ TEXT("12:34"), 0.95f, 0.05f }, { TEXT("Tours non enregistrés"), 0.95f, 0.13f, 0.7f },
 		{ TEXT("BETAFLIGHT NE RÉPOND PLUS"), 0.5f, 0.42f }, { TEXT("Baisse l'interrupteur d'armement : retour au départ"), 0.5f, 0.48f },
 		{ TEXT("PAS PRÊT"), 0.5f, 0.75f }, { TEXT("gaz non bas, drone trop incliné"), 0.5f, 0.81f },
 		{ TEXT("16.8 V   120 A   1300 mAh"), 0.05f, 0.90f }, { TEXT("DÉSARMÉ   ANGLE   ASSISTÉ"), 0.5f, 0.90f }, { TEXT("188 km/h   123.4 m"), 0.95f, 0.90f },

@@ -495,6 +495,13 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	Play({ Accept, Down, Down, Down, Down, Down, Down, Down, Accept });
 	Wait();
 	TestTrue(TEXT("en vol"), M.Screen() == EDroneUiScreen::Flight && !M.IsLoading());
+	{
+		const uint32 Quiet = M.Revision();
+		Fake->FakeDevice = EDroneUiDevice::None;
+		M.Tick(0);
+		TestEqual(TEXT("en vol, les menus ne relisent rien"), M.Revision(), Quiet);
+		Fake->FakeDevice = EDroneUiDevice::Radio;
+	}
 	Play({ Down, Accept, Back });
 	TestTrue(TEXT("les menus n'écoutent rien en vol"), M.Screen() == EDroneUiScreen::Flight && Fake->bFlying && !Fake->bPaused);
 	AskPause();
@@ -619,6 +626,7 @@ struct FFakeFlight : IDroneSimFlight
 	FDroneFlightView Flown;
 	/** Ce qui a été demandé en dernier, et la réponse ; vide : encore en lecture. */
 	FDroneFlightChoice Asked;
+	int32 Asks = 0;
 	TOptional<FDroneRecords> Found = FDroneRecords();
 	FFakeFlight()
 	{
@@ -640,6 +648,7 @@ struct FFakeFlight : IDroneSimFlight
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override
 	{
 		Asked = Choice;
+		++Asks;
 		return Found.GetPtrOrNull();
 	}
 	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override
@@ -794,6 +803,12 @@ bool FDroneUiRecordsTest::RunTest(const FString&)
 	Flight.Found = FDroneRecords();
 	M.Tick(0);
 	TestTrue(TEXT("réponse montrée sans geste"), M.Revision() != Quiet && Says(TEXT("Aucun record")));
+	const int32 Asks = Flight.Asks;
+	for (int32 i = 0; i < 10; ++i)
+	{
+		M.Tick(0);
+	}
+	TestEqual(TEXT("réponse reçue : plus rien n'est recalculé"), Flight.Asks, Asks);
 	TestTrue(TEXT("question : les choix du vol"), Flight.Asked.Mode == TEXT("etherfpv.base/contre-la-montre") && Flight.Asked.Weather == TEXT("etherfpv.base/calme") && Flight.Asked.Damage == 0);
 	Flight.Found->Best = { { 24318999999, false, false }, { 65004000000, true, true } };
 	TestTrue(TEXT("coupé au millième, comme en vol"), Says(TEXT("24,318 s en acro, radio")));

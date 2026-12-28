@@ -195,7 +195,7 @@ SDroneUi::FColumns SDroneUi::Columns() const
 		if (!R.Value.IsEmpty())
 		{
 			// Selon la taille de la fenêtre, les lettres sont arrondies au pixel : 3 % de marge.
-			Out.Label = FMath::Max(Out.Label, 1.03 * Measure(R.Label, BodyText, false));
+			Out.Label = FMath::Max(Out.Label, 1.05 * Measure(R.Label, BodyText, false));
 			Out.Value = FMath::Max(Out.Value, 1.03 * Measure(R.Value, ValueText, true));
 			Out.Count = FMath::Max(Out.Count, 1.03 * Measure(R.Count, BodyText, false));
 		}

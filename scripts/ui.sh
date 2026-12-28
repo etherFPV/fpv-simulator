@@ -18,10 +18,13 @@ lancer() {
   done
   UE_EXTRA_LIBS="$RACINE/.nix/nss/lib:$RACINE/.nix/nspr/lib" "${LIMITE[@]}" "$RACINE/scripts/isoler.sh" steam-run bash -c \
     'export LD_LIBRARY_PATH="$UE_EXTRA_LIBS:$LD_LIBRARY_PATH"; exec "$@"' _ \
-    "$UE_ROOT/Engine/Binaries/Linux/UnrealEditor" "$RACINE/DroneSimul.uproject" /Engine/Maps/Entry -game \
+    "$UE_ROOT/Engine/Binaries/Linux/UnrealEditor" "$RACINE/DroneSimul.uproject" "$NIVEAU" -game \
     -nosplash -nosound '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$RACINE/travail/unreal/ddc" "$@"
 }
 LIMITE=()
+# Le vrai jeu demande son mode de jeu ; sans lui, aucun menu ne s'ouvre.
+NIVEAU=/Engine/Maps/Entry
+case "${1:-}" in fenetre|betaflight) NIVEAU="$NIVEAU?game=/Script/DroneSim.DroneGameMode" ;; esac
 # essais PREFIXE "NOMS" [options] : un échec, un essai absent ou plus de 3 minutes font échouer.
 essais() {
   local sortie="$J/$1.txt" nom

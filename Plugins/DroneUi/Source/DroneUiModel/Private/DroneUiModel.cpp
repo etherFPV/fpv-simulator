@@ -59,6 +59,11 @@ void FDroneUiModel::Follow()
 
 void FDroneUiModel::Refresh()
 {
+	// En vol, rien de tout cela n'est montré.
+	if (Current == EDroneUiScreen::Flight)
+	{
+		return;
+	}
 	const EDroneUiDevice Device = Backend->Device();
 	const bool bCalibrated = Backend->IsCalibrated();
 	const EDroneUiBetaflight Betaflight = Backend->Betaflight();
@@ -86,12 +91,19 @@ void FDroneUiModel::Refresh()
 		Seen = MoveTemp(Lists);
 		++Changes;
 	}
+	// Le verdict ne dépend que de ce qui est compté ci-dessus, sauf les records, dont la réponse vient d'elle-même.
+	if (Changes == JudgedAt && !bReading)
+	{
+		return;
+	}
+	bReading = Current == EDroneUiScreen::PreFlight && !bLoading && Judge().Records == FDroneUiVerdict::ERecords::Reading;
 	const FPair Now = bLoading ? FPair() : Verdict();
 	if (FString Text = Now.Name + TEXT("\n") + Now.Detail; Text != Said)
 	{
 		Said = MoveTemp(Text);
 		++Changes;
 	}
+	JudgedAt = Changes;
 }
 
 TArray<const FDroneUiContent*> FDroneUiModel::Contents(EDroneUiRow Row) const

@@ -275,9 +275,11 @@ impl Desk {
         let step = match (action, &mut self.wizard) {
             (DS_CONTROL_START, _) => {
                 self.error = DS_GESTURE_OK;
-                self.note.clear();
-                let using = self.using.as_ref();
-                self.wizard = using.map(|u| CalibrationWizard::new(&u.device, &u.calibration));
+                // Sans appareil lu, la note dit pourquoi : elle reste.
+                if let Some(u) = &self.using {
+                    self.wizard = Some(CalibrationWizard::new(&u.device, &u.calibration));
+                    self.note.clear();
+                }
                 return;
             }
             (DS_CONTROL_INVERT, None) => {
@@ -612,6 +614,16 @@ mod tests {
         act(&mut desk, DS_CONTROL_DEADZONE, 200);
         assert_eq!(files(&dir), before);
         assert_ne!(desk.note, "");
+    }
+
+    #[test]
+    fn calibrating_nothing_keeps_the_reason_shown() {
+        let mut desk = Desk::new(folder("absente"), Some("0000:0000:absent".into()));
+        desk.found(vec![radio("Radio")]);
+        let why = desk.note.clone();
+        assert_ne!(why, "");
+        act(&mut desk, DS_CONTROL_START, 0);
+        assert_eq!((desk.wizard.is_none(), &desk.note), (true, &why));
     }
 
     #[test]

@@ -112,12 +112,14 @@ bool FDroneUiTrialTest::RunTest(const FString&)
 	const FDroneUiWindow Old{ true, { 1920, 1080 } }, New{ true, { 1280, 720 } };
 	FPilot P;
 	P.Open(EDroneUiScreen::Image);
+	// Le premier geste a enregistré les choix par défaut.
+	const int32 Opened = P.Saves;
 	P.Play({ Down, Down, Accept });
 	TestTrue(TEXT("rien à essayer"), P.M().Rows().Num() > 2 && P.Fake->FakeWindow == Old);
 	P.Play({ Up, Accept, Down, Back });
 	TestEqual(TEXT("définition annulée"), P.Value(), FString(TEXT("1920 × 1080")));
 	P.Play({ Right, Down });
-	TestTrue(TEXT("pas appliquée avant l'essai"), P.Fake->FakeWindow == Old && P.Saves == 0);
+	TestTrue(TEXT("pas appliquée avant l'essai"), P.Fake->FakeWindow == Old && P.Saves == Opened);
 	P.Play({ Accept });
 	TestTrue(TEXT("à l'essai"), P.Fake->FakeWindow == New && P.M().Rows().Num() == 2);
 	{
