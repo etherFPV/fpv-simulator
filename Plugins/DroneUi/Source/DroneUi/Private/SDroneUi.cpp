@@ -201,14 +201,7 @@ SDroneUi::FColumns SDroneUi::Columns() const
 			Out.Count = FMath::Max(Out.Count, 1.03 * Measure(R.Count, BodyText, false));
 		}
 	}
-	// Un nom long suivi de ses mentions, en grands textes : le réduire plutôt que le couper.
-	const double Room = MaxMenuWidth - Out.Label - Out.Count - 2 * PanelPadX - 2 * PanelGap;
-	if (Out.Value > Room)
-	{
-		// Plus les lettres sont petites, plus l'arrondi au pixel compte : 10 % de marge.
-		Out.Shrink = 0.9 * Room / Out.Value;
-		Out.Value = Room;
-	}
+	Out.Value = FMath::Min(Out.Value, MaxMenuWidth - Out.Label - Out.Count - 2 * PanelPadX - 2 * PanelGap);
 	return Out;
 }
 
@@ -242,7 +235,10 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 	{
 		const FColumns C = Columns();
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, PanelGap, 0)[SNew(SBox).WidthOverride(C.Label)[Text(Content.Label, BodyText, Ink)]];
-		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Value, ValueText * C.Shrink, Ink, true)];
+		// Un nom long suivi de ses mentions, en grands textes : le réduire plutôt que le couper, sans toucher aux autres lignes.
+		// Plus les lettres sont petites, plus l'arrondi au pixel compte : 13 % de marge.
+		const double Wide = 1.03 * Measure(Content.Value, ValueText, true);
+		Line->AddSlot().VAlign(VAlign_Center)[Text(Content.Value, Wide > C.Value ? ValueText * 0.87 * C.Value / Wide : ValueText, Ink, true)];
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(PanelGap, 0, 0, 0)[Text(Content.Count, BodyText, Ink)];
 	}
 	static const FSlateRoundedBoxBrush DayEdit(FLinearColor::Transparent, 0.f, FLinearColor(Theme(false).Ink), 6.f), NightEdit(FLinearColor::Transparent, 0.f, FLinearColor(Theme(true).Ink), 6.f);

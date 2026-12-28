@@ -433,6 +433,8 @@ DRONEUI_TEST(FDroneUiLayoutTest, "DroneUi.Place")
 bool FDroneUiLayoutTest::RunTest(const FString&)
 {
 	int32 Seen = 0;
+	// Largeur de « 1900 KV, 32 g », sous une hélice au nom très long, par taille de texte.
+	TMap<double, double> Motor;
 	auto Check = [&](const FString& Name, const TSharedRef<FDroneUiModel>& Model, double Scale, const FVector2D& Size)
 	{
 		FDroneUiSettings Settings;
@@ -460,6 +462,10 @@ bool FDroneUiLayoutTest::RunTest(const FString&)
 					const FVector2D Wanted(Widget->GetDesiredSize()), Given(Geometry.GetLocalSize());
 					TestTrue(FString::Printf(TEXT("%s : « %s » demande %s, reçoit %s"), *Name, *Content, *Wanted.ToString(), *Given.ToString()), Wanted.X <= Given.X + 1 && Wanted.Y <= Given.Y + 1);
 					Texts.Add({ Content, Geometry.GetLayoutBoundingRect() });
+					if (Content == TEXT("1900 KV, 32 g") && Name.StartsWith(TEXT("atelier-refus fr 1")) && Size.Y == 1080)
+					{
+						Motor.Add(Scale, Wanted.X);
+					}
 				}
 			}
 			FArrangedChildren Children(EVisibility::Visible);
@@ -511,6 +517,7 @@ bool FDroneUiLayoutTest::RunTest(const FString&)
 			}
 		}
 	}
+	TestTrue(TEXT("une ligne trop longue ne rapetisse qu'elle"), Motor.Num() == 2 && Motor[1.5] > 1.4 * Motor[1.0]);
 	UE_LOG(LogTemp, Display, TEXT("DRONEUI_PLACE %d textes contrôlés"), Seen);
 	return true;
 }
@@ -568,6 +575,10 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
+		}
+		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("atelier-details"))
+		{
+			Shots.Add({ Case.Name + TEXT("-grand"), {}, TEXT("fr"), 1.5, EDroneUiDevice::Radio, Case });
 		}
 	}
 	for (const FShot& Shot : Shots)
