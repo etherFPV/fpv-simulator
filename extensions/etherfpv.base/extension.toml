@@ -178,8 +178,8 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/drones/whoop-65-1s/physics.toml"
-bytes = 3887
-blake3 = "b3:fee3be92152e3dbc60d4b5fdc0ff09c9bf0254677e15f3dbe0b0911236a36e79"
+bytes = 3952
+blake3 = "b3:2a7ce8e781323399ad8da10dfe76fe13d7c41b3b743ffd11edfb8f021893e178"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 
