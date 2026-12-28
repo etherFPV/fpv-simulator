@@ -266,7 +266,10 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	}
 	Models.Add(Model != nullptr);
 	UStaticMesh* Asset = NewObject<UStaticMesh>(this);
-	Asset->GetStaticMaterials().Add(FStaticMaterial(nullptr, Slot, Slot));
+	FStaticMaterial& Material = Asset->GetStaticMaterials().Emplace_GetRef(nullptr, Slot);
+#if WITH_EDITORONLY_DATA
+	Material.ImportedMaterialSlotName = Slot;
+#endif
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
 	Params.bMarkPackageDirty = false;
 	Params.bCommitMeshDescription = false;
