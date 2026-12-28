@@ -1,4 +1,5 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
+#include "Algo/AnyOf.h"
 #include "DroneUiStyle.h"
 #include "DroneUiTestTools.h"
 #include "Engine/Engine.h"
@@ -74,7 +75,7 @@ static TArray<FDroneUiCase> Cases()
 	}
 	Out.Add({ TEXT("accueil-absent"), { Down, Accept }, EDroneUiDevice::Gamepad, false, EDroneUiInput::Gamepad });
 	Path = { Accept };
-	for (int32 i = 0; i < 7; ++i)
+	for (int32 i = 0; i < 8; ++i)
 	{
 		Out.Add({ FString::Printf(TEXT("vol-%d"), i), Path, EDroneUiDevice::Radio, false, (EDroneUiInput)(i % 4) });
 		TArray<EDroneUiAction> Changed = Path;
@@ -84,7 +85,7 @@ static TArray<FDroneUiCase> Cases()
 	}
 	Out.Add({ TEXT("vol-sans-appareil"), { Accept }, EDroneUiDevice::None });
 	Out.Add({ TEXT("vol-trop-lourd"), { Accept }, EDroneUiDevice::Radio, true });
-	Out.Add({ TEXT("vol-chargement"), { Accept, Down, Down, Down, Down, Down, Down, Accept } });
+	Out.Add({ TEXT("vol-chargement"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept } });
 	const auto Radio = EDroneUiInput::Radio;
 	Out.Add({ TEXT("accueil-non-etalonne"), {}, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bCalibrated = false; } });
 	Out.Add({ TEXT("vol-non-etalonne"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bCalibrated = false; } });
@@ -119,7 +120,7 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("catalogue-disparu"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog, TEXT("une.extension.au.nom.long/une-carte-au-nom-vraiment-long") });
 	Out.Add({ TEXT("reglages"), { Down, Down, Down, Down, Accept } });
 	Out.Add({ TEXT("reglages-change"), { Down, Down, Down, Down, Accept, Down, Accept } });
-	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
+	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
 	// Les gestes d'une radio sont pour l'étalonnage : ces écrans se parcourent au clavier.
 	const auto Keys = EDroneUiInput::Keyboard;
 	const TArray<EDroneUiAction> Settings = { Down, Down, Down, Down, Accept, Down, Down };
@@ -155,6 +156,7 @@ static TArray<FDroneUiCase> Cases()
 	Screen(TEXT("etalonnage-refuse"), 0, { Down, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept, Accept }, [](FDroneUiFakeBackend& F) { F.bSaveRefused = true; });
 	Screen(TEXT("image"), 1, {});
 	Screen(TEXT("image-champ"), 1, { Down, Down, Down, Down, Down, Down, Accept, Down });
+	Screen(TEXT("image-style"), 1, { Down, Down, Down, Down, Down, Down, Down, Down, Accept, Down });
 	Screen(TEXT("image-essai"), 1, { Right, Down, Down, Accept });
 	Screen(TEXT("son"), 2, {});
 	const auto Broken = [](FDroneUiFakeBackend& F)
@@ -499,16 +501,26 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 		const TCHAR* Language = TEXT("fr");
 		double Scale = 1;
 		EDroneUiDevice Device = EDroneUiDevice::Radio;
+		TOptional<FDroneUiCase> Case;
 	};
-	const FShot Shots[] = {
+	TArray<FShot> Shots = {
 		{ TEXT("accueil"), {} },
 		{ TEXT("avant-le-vol"), { Accept, Down } },
-		{ TEXT("avant-le-vol-voler"), { Accept, Down, Down, Down, Down, Down, Down } },
+		{ TEXT("avant-le-vol-voler"), { Accept, Down, Down, Down, Down, Down, Down, Down } },
 		{ TEXT("bando-libre"), { Accept, Down, Right, Down, Down, Down, Right } },
 		{ TEXT("drone"), { Accept, Down, Down } },
 		{ TEXT("meteo-anglais-grand"), { Accept, Down, Down, Down }, TEXT("en"), 1.5 },
 		{ TEXT("accueil-sans-appareil-grand"), { Down, Down }, TEXT("fr"), 1.5, EDroneUiDevice::None },
 	};
+	// Les écrans des réglages, par leur nom dans Cases().
+	for (const FDroneUiCase& Case : Cases())
+	{
+		static const TCHAR* Wanted[] = { TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image-style"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0") };
+		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
+		{
+			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
+		}
+	}
 	for (const FShot& Shot : Shots)
 	{
 		for (const bool bNight : { false, true })
@@ -516,7 +528,9 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 			FDroneUiSettings Settings;
 			Settings.TextScale = Shot.Scale;
 			Settings.bReducedMotion = true;
-			const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Play({ Shot.Name, Shot.Path, Shot.Device, false, EDroneUiInput::Radio, nullptr, FString(), bNight }, DroneUiLoadTexts(Shot.Language))).Settings(Settings);
+			FDroneUiCase Case = Shot.Case ? *Shot.Case : FDroneUiCase{ Shot.Name, Shot.Path, Shot.Device, false, EDroneUiInput::Radio };
+			Case.bNight = bNight;
+			const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Play(Case, DroneUiLoadTexts(Shot.Language))).Settings(Settings);
 			const TSharedRef<SWindow> Window = SNew(SWindow).Type(EWindowType::Menu).HasCloseButton(false).SizingRule(ESizingRule::FixedSize).AutoCenter(EAutoCenter::None)
 				.ScreenPosition(FVector2D::ZeroVector).AdjustInitialSizeAndPositionForDPIScale(false).ClientSize(FVector2D(1920, 1080))[Ui];
 			FSlateApplication::Get().AddWindow(Window);

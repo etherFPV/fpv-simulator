@@ -47,6 +47,7 @@ void FDroneUiSimBackend::ReadContents()
 			FDroneUiMap& Map = SimMaps.AddDefaulted_GetRef();
 			Fill(Map);
 			Map.bValidated = One.bValidated;
+			Map.Looks = One.Looks;
 		}
 		else if (One.Kind == TEXT("drone"))
 		{
@@ -62,6 +63,7 @@ void FDroneUiSimBackend::ReadContents()
 			Weather.Gust = One.Gust;
 			Weather.Visibility = One.Visibility;
 			Weather.Density = One.Density;
+			Weather.bOwnSky = One.bOwnSky;
 		}
 		else if (One.Kind == TEXT("mode") && One.Id == TimeTrialId)
 		{
@@ -115,6 +117,7 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	Out.Records = !Found ? ERecords::Reading : Found->Error.IsEmpty() ? ERecords::Read : ERecords::Failed;
 	if (Found)
 	{
+		Out.Problem = Found->Error;
 		for (const FDroneRecord& One : Found->Best)
 		{
 			Out.Best.Add({ double(One.Ns / 1000000) / 1000, One.bAssisted, One.bGamepad });
@@ -123,10 +126,10 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	return Out;
 }
 
-void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs)
+void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
 {
 	Sim.SetOptions(ForFlight(Prefs));
-	Sim.Fly(ForSim(Prefs.Choice), Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>());
+	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>(), Look, Prefs.bManga });
 }
 
 void FDroneUiSimBackend::EndFlight()

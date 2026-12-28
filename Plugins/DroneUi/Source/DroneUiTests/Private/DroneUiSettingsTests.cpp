@@ -65,7 +65,8 @@ bool FDroneUiOptionsTest::RunTest(const FString&)
 		TestTrue(TEXT("écran ouvert"), P.M().Screen() == Screen);
 		const int32 First = Screen == EDroneUiScreen::Image ? 0 : (int32)(Screen == EDroneUiScreen::Sound ? EDroneUiOption::General : Screen == EDroneUiScreen::Osd ? EDroneUiOption::Osd : EDroneUiOption::TextSize);
 		const int32 Above = Screen == EDroneUiScreen::Image ? 3 : Screen == EDroneUiScreen::Osd ? 1 : 0;
-		const int32 Rows = P.M().Rows().Num() - Above;
+		// Le style, dernière ligne d'Image, a son propre essai plus bas.
+		const int32 Rows = P.M().Rows().Num() - Above - (Screen == EDroneUiScreen::Image);
 		for (int32 i = 0; i < Above; ++i)
 		{
 			P.Play({ Down });
@@ -88,6 +89,15 @@ bool FDroneUiOptionsTest::RunTest(const FString&)
 			TestEqual(TEXT("annulé, dans le jeu aussi"), P.Fake->FakeOptions[Option], DroneUiOption(Option).Default);
 			P.Play({ Accept, Down, Accept });
 			TestTrue(TEXT("gardé"), P.Saves == Before + 1 && P.M().Prefs().Options[Option] != DroneUiOption(Option).Default);
+		}
+		if (Screen == EDroneUiScreen::Image)
+		{
+			const int32 Before = P.Saves;
+			TestEqual(TEXT("réaliste par défaut"), P.Value(), FString(TEXT("Réaliste")));
+			P.Play({ Accept, Down, Back });
+			TestTrue(TEXT("style annulé"), P.Saves == Before && !P.M().Prefs().bManga);
+			P.Play({ Accept, Down, Accept });
+			TestTrue(TEXT("style gardé"), P.Saves == Before + 1 && P.Kept.bManga && P.Value() == TEXT("Manga"));
 		}
 		// Relu du fichier : la même chose.
 		const FString File = FPaths::CreateTempFilename(*FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir()), TEXT("options"));
@@ -473,7 +483,7 @@ bool FDroneUiProblemsTest::RunTest(const FString&)
 		else if (Name == TEXT("vol"))
 		{
 			P.Fake->bFlies = true;
-			P.Play({ Accept, Down, Down, Down, Down, Down, Down, Accept });
+			P.Play({ Accept, Down, Down, Down, Down, Down, Down, Down, Accept });
 			for (int32 i = 0; i < 200; ++i)
 			{
 				P.M().Tick(i);

@@ -30,6 +30,10 @@ struct FDroneContent
 	bool bValidated = false;
 	/** Météo : vent hors rafale et avec, à 10 m de haut, en m/s ; visibilité en m ; densité de l'air en kg/m³. */
 	double Wind = 0, Gust = 0, Visibility = 0, Density = 0;
+	/** Météo : elle écrit son soleil ou ses nuages, donc impose tout le ciel. */
+	bool bOwnSky = false;
+	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
+	TArray<FString> Looks;
 };
 
 /** Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. */
@@ -47,6 +51,17 @@ struct FDroneFlightChoice
 	}
 };
 
+/** Ce que le pilote voit pendant un vol, sans effet sur le vol ni sur les records. */
+struct FDroneFlightView
+{
+	/** Couleur du fantôme ; vide pour ne pas le montrer. Sans menu : celle du thème de nuit. */
+	TOptional<FColor> Ghost = FColor(0xff, 0x4f, 0xb0);
+	/** Ambiance : « overcast », « evening », ou vide pour « clair ». Une ambiance inconnue donne « clair ». */
+	FString Look;
+	/** Style manga ; sinon, réaliste. */
+	bool bManga = false;
+};
+
 /** Meilleur tour d'un pilotage. */
 struct FDroneRecord
 {
@@ -62,7 +77,7 @@ struct FDroneRecords
 	bool bHasCourse = true;
 	/** Faux : la fiche du drone ne décrit pas sa solidité, il vole sans dégâts. */
 	bool bCanBeDamaged = true;
-	/** Records illisibles, ou vide. */
+	/** Pourquoi les records n'ont pas pu être lus, ou vide. */
 	FString Error;
 	/** Quatre au plus : acro ou assisté, radio ou manette. */
 	TArray<FDroneRecord> Best;
@@ -95,8 +110,8 @@ public:
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;
 	/** Pour les vols suivants. */
 	virtual void SetOptions(const FDronePilotOptions& Options) = 0;
-	/** Lit la carte, construit le décor, puis lance le drone. Sans effet pendant un vol. `Ghost` : couleur du fantôme, vide pour ne pas le montrer. */
-	virtual void Fly(const FDroneFlightChoice& Choice, const TOptional<FColor>& Ghost) = 0;
+	/** Lit la carte, construit le décor, puis lance le drone. Sans effet pendant un vol. */
+	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) = 0;
 	/** Annule la demande ou quitte le vol : plus de drone, plus de décor. */
 	virtual void Leave() = 0;
 	/** À appeler à chaque image : fait avancer la demande. Après un échec, le vol est déjà arrêté. */

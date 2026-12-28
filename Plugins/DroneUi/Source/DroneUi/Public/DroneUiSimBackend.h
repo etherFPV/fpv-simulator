@@ -33,7 +33,7 @@ public:
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return SimWeathers; }
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
-	virtual void StartFlight(const FDroneUiPrefs& Prefs) override;
+	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override;
 	virtual void Respawn() override { Sim.Respawn(); }

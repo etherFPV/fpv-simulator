@@ -54,7 +54,7 @@ bool FDroneUiWindowLeftTest::RunTest(const FString&)
 		}
 	};
 	// Accueil, Réglages, Image.
-	Press(EKeys::Down, 4);
+	Press(EKeys::Down);
 	Press(EKeys::Enter);
 	Press(EKeys::Down, DroneUiSettings + (int32)EDroneUiScreen::Image - (int32)EDroneUiScreen::Controls);
 	Press(EKeys::Enter);

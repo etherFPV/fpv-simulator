@@ -335,7 +335,7 @@ void SDroneUi::Rebuild()
 
 	const TArray<FDroneUiModel::FRow> Rows = Model->Rows();
 	const int32 Selected = Model->Selected();
-	const double Top = bHome ? HomeTop : FlightTop, RowHeight = !bHome ? FlightRow : Model->Screen() == EDroneUiScreen::Home && Model->Rows().Num() > 6 ? HomeSmallRow : HomeRow, Wide = MenuWidth();
+	const double Top = bHome ? HomeTop : FlightTop, RowHeight = !bHome ? FlightRow : Model->Screen() == EDroneUiScreen::Home && Model->Rows().Num() > 6 ? HomeSmallRow : FMath::Min(HomeRow, (Height - HelpHeight - HomeTop) / Rows.Num()), Wide = MenuWidth();
 	const double MenuRight = (Margin + Wide) / Unit;
 	const bool bGo = !bHome && Selected == Rows.Num() - 1;
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
@@ -382,7 +382,7 @@ void SDroneUi::Rebuild()
 	{
 		const FDroneUiModel::FPair Verdict = Model->Verdict();
 		// Une raison longue, en grands textes, reste au-dessus de l'aide : la réduire, jamais sous la taille normale.
-		const double Wrap = Wide - 2 * PanelPadX, VerdictTop = Top + 6 * FlightRow + GoRow + Stroke + PanelGap;
+		const double Wrap = Wide - 2 * PanelPadX, VerdictTop = Top + DroneUiChoiceRows * FlightRow + GoRow + Stroke + PanelGap;
 		const double Tall = Height - HelpHeight - VerdictTop - 2 * PanelPadY - 1.3 * ValueText * Settings.TextScale;
 		double Size = BodyText;
 		while (Size * Settings.TextScale > BodyText && FMath::CeilToDouble(1.1 * Measure(Verdict.Detail, Size, false) / Wrap) * 1.3 * Size * Settings.TextScale > Tall)

@@ -12,7 +12,11 @@ struct DRONEUIMODEL_API FDroneUiPrefs
 	bool bNight = true;
 	/** Pendant un contre-la-montre, montrer le drone du record. */
 	bool bGhost = true;
+	/** Image en style manga ; sinon, réaliste. */
+	bool bManga = false;
 	FDroneUiChoice Choice;
+	/** Ambiance choisie, par carte. Une carte absente garde sa première. */
+	TMap<FString, FString> Looks;
 	/** Tant que le pilote n'a pas choisi les dégâts, ils suivent le mode. */
 	bool bDamageChosen = false;
 	/** Radio ou manette choisie ; vide : la seule branchée. */
@@ -20,7 +24,11 @@ struct DRONEUIMODEL_API FDroneUiPrefs
 	FDroneUiWindow Window;
 	FDroneUiOptions Options;
 
-	bool operator==(const FDroneUiPrefs&) const = default;
+	bool operator==(const FDroneUiPrefs& O) const
+	{
+		return Language == O.Language && bNight == O.bNight && bGhost == O.bGhost && bManga == O.bManga && Choice == O.Choice && bDamageChosen == O.bDamageChosen && Looks.OrderIndependentCompareEqual(O.Looks)
+			&& Device == O.Device && Window == O.Window && Options == O.Options;
+	}
 
 	/** Faux si le texte est abîmé. Une clé inconnue est ignorée, une clé absente garde sa valeur par défaut. */
 	bool Read(const FString& Text);

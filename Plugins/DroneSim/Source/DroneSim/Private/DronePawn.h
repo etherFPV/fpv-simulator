@@ -105,6 +105,8 @@ private:
 	void DrawLaps(const DsGameState& Game);
 	/** Dernier record écrit au journal. */
 	uint64 LoggedRecord = 0;
+	/** Dernier geste demandé, écrit au journal. */
+	FString LoggedHint;
 	/** Cadre autour du portique attendu, ou flèche au bord de l'image. */
 	void DrawNextGate(const DsGameState& Game);
 };
