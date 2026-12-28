@@ -295,24 +295,28 @@ fn one_fail_is_enough_and_comes_first() {
 }
 
 #[test]
-fn disarming_ends_the_try_except_in_the_last_step() {
+fn disarming_ends_the_try_except_in_a_landing_step() {
     let landed = "{ measure = \"landed\" }";
     let mut f = lesson(&(step_text(IN, "") + &step_text(landed, "")));
     f.take_off();
     lower(&mut f);
+    f.stay(5_000, HOME);
     assert_eq!(outcomes(&f), [Outcome::Disarmed]);
 
     again(&mut f);
     f.fly([at(0.0, 2.0)]);
-    f.impulse = 0.005;
+    // Se poser et couper est ce qui est demandé : aucune limite de 5 s.
     lower(&mut f);
+    f.stay(6_000, HOME);
+    f.impulse = 0.005;
+    f.stay(1, HOME);
     assert_eq!((f.ends().len(), f.requests), (1, 1));
     f.stay(600, HOME);
     assert_eq!(outcomes(&f)[1..], [Outcome::Success]);
     // L'essai fini, l'interrupteur déjà baissé fait réapparaître.
     assert_eq!(f.requests, 2);
 
-    // Dernière étape pas encore réussie : rester désarmé ne fait pas réapparaître.
+    // Avant 5 s, rester désarmé ne finit rien et ne fait pas réapparaître.
     let mut f = endless();
     lower(&mut f);
     f.stay(2_000, HOME);

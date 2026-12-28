@@ -254,7 +254,7 @@ fn every_failure_is_explained() {
         }),
         (Outcome::Disarmed, |f| {
             f.pilot.armed = false;
-            f.stay(1, HOME);
+            f.stay(5_001, HOME);
         }),
         (Outcome::Refused, |f| {
             f.game.conditions(Reasons::WEATHER);
@@ -266,15 +266,6 @@ fn every_failure_is_explained() {
         for (outcome, act) in ways {
             let mut f = begin_in(k + 1, Some(FIELD));
             act(&mut f);
-            // Conception, section 6 : désarmer n'arrête pas la dernière étape, le temps s'écoule.
-            let last = outcome == Outcome::Disarmed && lesson.steps.len() == 1;
-            let outcome = if last {
-                assert_eq!(f.ends(), []);
-                f.stay(120_000, HOME);
-                Outcome::TimeUp
-            } else {
-                outcome
-            };
             let [(_, seen, advice)] = f.ends()[..] else {
                 panic!("{} {outcome:?} : {:?}", lesson.id, f.ends());
             };
@@ -291,5 +282,28 @@ fn every_failure_is_explained() {
             assert!(known, "{} : {fail:?} sans conseil", lesson.id);
         }
         assert_eq!(lesson.explain(Outcome::Success, None), None);
+    }
+}
+
+/// Moteurs coupés après le décollage : 5 s pour réarmer, puis l'essai s'arrête et le dit.
+#[test]
+fn motors_off_ends_the_try_after_five_seconds() {
+    for (k, text) in LESSONS.iter().enumerate() {
+        let mut f = begin(k + 1);
+        for _ in 0..2 {
+            f.pilot.armed = false;
+            f.stay(5_000, HOME);
+            assert_eq!(f.ends(), [], "leçon {}", k + 1);
+            f.pilot.armed = true;
+            f.stay(1, HOME);
+        }
+        f.pilot.armed = false;
+        f.stay(5_001, HOME);
+        let [(_, outcome, advice)] = f.ends()[..] else {
+            panic!("leçon {} : {:?}", k + 1, f.ends());
+        };
+        let lesson = Lesson::from_toml(text, "etherfpv.base").unwrap();
+        let told = lesson.explain(outcome, advice).unwrap().fr;
+        assert_eq!(told, "Les moteurs sont coupés : arme et recommence.");
     }
 }

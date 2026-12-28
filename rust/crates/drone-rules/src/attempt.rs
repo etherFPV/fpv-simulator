@@ -1,8 +1,11 @@
 //! Essais d'une leçon : du décollage à la réussite ou à l'échec, puis un conseil.
 use crate::Reasons;
-use crate::lesson::{Condition, FlightMode, Lesson, Text};
+use crate::lesson::{Condition, FlightMode, Lesson, Measure, Text};
 use crate::measure::{Crossed, Meter, Rule, Sight};
 use std::sync::Arc;
+
+/// Pas désarmés de suite permis pendant un essai [Supposé] : 5 s pour réarmer.
+const OFF_STEPS: u32 = 5_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -14,7 +17,7 @@ pub enum Outcome {
     LeftMap,
     Respawned,
     ModeChanged,
-    /// Désarmé avant la dernière étape.
+    /// Désarmé plus de 5 s, sauf pendant une étape qui demande de se poser.
     Disarmed,
     /// Météo ou dégâts changés pendant l'essai.
     Refused,
@@ -50,8 +53,8 @@ impl Outcome {
                 "The flight mode changed: keep the same one to the end.",
             ],
             Self::Disarmed => [
-                "Moteurs coupés avant la fin : laisse l'interrupteur levé.",
-                "Motors stopped before the end: leave the switch up.",
+                "Les moteurs sont coupés : arme et recommence.",
+                "The motors are off: arm and try again.",
             ],
             Self::Refused => [
                 "La météo ou les dégâts ont changé : cet essai ne compte pas.",
@@ -110,6 +113,8 @@ enum State {
     Running {
         step: usize,
         steps: u32,
+        /// Pas désarmés de suite.
+        off_steps: u32,
         assisted: bool,
     },
     Done,
@@ -118,6 +123,8 @@ enum State {
 struct Stage {
     success: Vec<Rule>,
     fail: Vec<Rule>,
+    /// Demande de se poser : couper les moteurs y est normal.
+    landing: bool,
 }
 
 struct Tip {
@@ -149,6 +156,7 @@ impl Class {
         let stages = lesson.steps.iter().map(|s| Stage {
             success: rules(&s.success),
             fail: rules(&s.fail),
+            landing: s.success.iter().any(|c| c.measure == Measure::Landed),
         });
         let tips = lesson.advice.iter().map(|a| Tip {
             step: a.step.map(|n| n as usize - 1),
@@ -214,6 +222,7 @@ impl Class {
         let State::Running {
             step,
             steps,
+            off_steps,
             assisted,
         } = &mut self.state
         else {
@@ -224,6 +233,8 @@ impl Class {
             return;
         };
         *steps += 1;
+        *off_steps = if f.armed { 0 } else { *off_steps + 1 };
+        let off = *off_steps > OFF_STEPS;
         let (index, late, changed) = (*step, *steps >= self.limit_steps, *assisted != f.assisted);
         let zones = &self.lesson.zones;
         self.meter.see(f.sight, gates);
@@ -240,6 +251,7 @@ impl Class {
         let stage = &mut self.stages[index];
         let failed = count(&mut stage.fail) > 0;
         let done = count(&mut stage.success) == stage.success.len();
+        let landing = stage.landing;
         let last = index + 1 == self.stages.len();
         if f.crashed {
             self.end(Outcome::Crash);
@@ -251,7 +263,7 @@ impl Class {
             self.end(Outcome::Failed);
         } else if done && last {
             self.end(Outcome::Success);
-        } else if !f.armed && !last {
+        } else if off && !landing {
             self.end(Outcome::Disarmed);
         } else if late {
             self.end(Outcome::TimeUp);
@@ -271,6 +283,7 @@ impl Class {
         self.state = State::Running {
             step: 0,
             steps: 0,
+            off_steps: 0,
             assisted: self.assisted,
         };
         self.meter = Meter::new(now);
@@ -300,10 +313,12 @@ impl Class {
         self.state = State::Done;
         self.tries = self.tries.saturating_add(1);
         let (mut advice, mut seen, mut of) = (None, 0, 0);
+        // Moteurs coupés : la raison est connue, aucun conseil de pilotage ne la remplace.
+        let advised = !matches!(outcome, Outcome::Success | Outcome::Disarmed);
         for (k, (t, a)) in self.tips.iter_mut().zip(&self.lesson.advice).enumerate() {
             t.past = t.past << 1 | u32::from(t.seen);
             let times = (t.past & ((1 << a.last) - 1)).count_ones() as u8;
-            if outcome != Outcome::Success && advice.is_none() && times >= a.count {
+            if advised && advice.is_none() && times >= a.count {
                 (advice, seen) = (Some(k as u32), times);
                 of = self.tries.min(a.last.into()) as u8;
             }
