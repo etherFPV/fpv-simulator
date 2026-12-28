@@ -483,7 +483,7 @@ case "${1:-}" in
     preparer
     # Le pilote d'essai vole trois tours en 100 s environ : l'ordinateur « débutant » met 67 s, et laisse ensuite 60 s.
     vol_essai -DroneMode=course-ordinateur -DroneMeteo=calme -DroneCarte=anneau-10 -DroneAdversaires=2 -DroneNiveau=0 -DroneGraine=1 \
-      -DroneTours=3 -DroneVitesse=4.5 -DroneEssaiClasse
+      -DroneTours=3 -DroneVitesse=4.5 -DroneEssaiClasse "${@:2}"
     grep -ahoE 'DRONESIM_(COURSE|CLASSEMENT|TOUR|PARCOURS|ECHEC|CHOC).*' "$J/journal.txt" || true
     grep -aq 'DRONESIM_COURSE .*texte=Arrivée !' "$J/journal.txt" && [ -s "$J/vol-tour.png" ] || { echo "ÉCHEC : le joueur n'est pas arrivé, voir $J" >&2; exit 1; }
     # Trois arrivés : rang selon le temps, temps écrit égal à celui du simulateur, et celui du joueur
