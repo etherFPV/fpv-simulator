@@ -80,8 +80,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Problèmes : sa première ligne.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0));
+			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Atelier et Problèmes : leur première ligne.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0) + Menu.Contains(EDroneUiEntry::Workshop));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;

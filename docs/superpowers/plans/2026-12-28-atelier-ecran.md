@@ -12,7 +12,7 @@ But : depuis l'accueil et sans terminal, choisir un modèle, changer un composan
 - L'entrée `Workshop` de l'accueil et ses textes existent ; elle est absente du vrai jeu.
 
 ## Ce que voit le joueur
-Deux écrans, huit lignes au plus, avec les composants des menus : ligne à choix, brouillon, geste tenu, message.
+Deux écrans, neuf lignes au plus, avec les composants des menus : ligne à choix, brouillon, geste tenu, message.
 
 ```
 ATELIER                                            NON CALÉ : estimation, jamais comparée à un vrai vol
@@ -23,6 +23,7 @@ Masse 706 → 732 g · poussée/poids 8,1 → 7,7 · stationnaire 7 à 13 → 8 
   Moteurs        1900 KV, 32 g                    1 sur 3
 > Batterie       6S 1480 mAh, 236 g               2 sur 4
   Garder         À faire
+  D'origine      Maintenir
   Détails        1 avertissement
   Vérifier       Jamais vérifié
   Voler          Garde d'abord ce montage
@@ -43,6 +44,7 @@ Nombres des croquis : exemples. Une pièce est décrite par ses mesures ; le nom
 - **Drone** : les modèles livrés, puis les drones du joueur. Changer une pièce d'un modèle prépare une copie, nommée « 5 pouces générique 2 » : rien à taper à la manette.
 - **Hélices, Moteurs, Batterie** : les quatre hélices ou moteurs à la fois. Chaque choix relance l'essai à blanc ; rien n'est écrit.
 - **Garder** : tout le brouillon en une révision, puis fabrication. Interdit tant qu'il y a un refus : un drone gardé par l'écran peut toujours voler.
+- **D'origine** : tenu une seconde, revient au drone livré avec ses pièces. Un montage non gardé est abandonné ; les drones gardés restent.
 - **Vérifier** : vol automatique en arrière-plan. Quitter l'atelier l'arrête.
 - **Voler** : ouvre « Avant le vol » avec ce drone choisi. La vérification n'est pas obligatoire.
 
@@ -51,7 +53,8 @@ Nombres des croquis : exemples. Une pièce est décrite par ses mesures ; le nom
 |---|---|---|
 | Toujours, sur les deux écrans | NON CALÉ : estimation, jamais comparée à un vrai vol | NOT CALIBRATED: an estimate, never compared with a real flight |
 | Avant le vol | {masse} g, {elements}S, non calé sur un vrai vol (texte existant) | texte existant |
-| Refus, avec une solution | Montage impossible : {raison}, {valeur} pour {limite} permis. Essaie {piece}. | Cannot be built: {raison}, {valeur} (limit {limite}). Try {piece}. |
+| Refus, avec une solution | Montage impossible : {raison}, {valeur} (limite {limite}). Essaie {piece}. | Cannot be built: {raison}, {valeur} (limit {limite}). Try {piece}. |
+| Une pièce du drone gardé manque | Comparaison impossible : une pièce du drone gardé manque. | Cannot compare: a part of the saved drone is missing. |
 | Garder pendant un refus | Rien n'est gardé : corrige d'abord le montage. | Nothing saved: fix the build first. |
 | Retour avec un brouillon | Ce montage n'est pas gardé. Encore Retour pour l'abandonner. | This build is not saved. Back again to discard it. |
 | Avant de vérifier | Betaflight fait voler ce drone seul, 1 à 2 minutes. Quitter l'atelier arrête la vérification. | Betaflight flies this drone by itself, 1 to 2 minutes. Leaving the workshop stops the check. |
@@ -94,7 +97,7 @@ int32_t (*workshop_do)(struct DsWorkshop *w, uint32_t action);
 int32_t (*close_workshop)(struct DsWorkshop *w);
 ```
 - `DsWorkshopView` : occupé, compteur de demandes finies, problème, nombre de drones et de pièces, rapport avant et après, refus et avertissements (code, emplacement, valeur, limite, rang de la pièce proposée), niveau, état du vol, secondes écoulées, partie ratée.
-- `open_library` reçoit un dossier de plus, celui des données du joueur, NULL accepté. Un `local/<id>` s'ouvre alors par le **même** chemin que les autres : `choose_vehicle`, réglages, records et liste n'ont rien d'autre à apprendre.
+- `open_library` ne change pas. `open_player_library`, à côté, reçoit en plus le dossier des données du joueur, NULL accepté. Un `local/<id>` s'ouvre alors par le **même** chemin que les autres : `choose_vehicle`, réglages, records et liste n'ont rien d'autre à apprendre.
 - Un échec est gardé à côté des fichiers fabriqués, pour ce montage exact ; une nouvelle pièce ou une réussite l'efface. « Avant le vol » le lit.
 - `DsVehicle` gagne `mass_kg` et `cells`, pour tous les drones.
 
@@ -110,7 +113,7 @@ Dans `hangar-cli/catalog/` : deux hélices, deux moteurs et trois batteries (110
 
 **Écrit, compilé et essayé le 28/12/2026 ; chaque essai vu échouer.** Pas des hélices : 94 et 122 mm, 109 aujourd'hui. Moteurs : 1700 et 2000 KV, 1900 aujourd'hui. Batteries dessinées à la même longueur, donc trop hautes : plus longues, elles toucheraient les hélices du modèle, et l'atelier les refuserait. Une hélice de rechange n'a pas d'essai : l'avertissement « déduite d'une voisine » s'affiche, et c'est juste.
 Les sept pièces ont aussi réussi le vol automatique avec le vrai Betaflight, une par une, 82 à 88 s chacune [Mesuré, 28/12/2026].
-- [ ] Les noms du catalogue local, lus sur la machine, sont absents des fichiers suivis hors `docs/`. Contrôlé le 28/12/2026 : aucun dans cette branche. Il en reste un, plus ancien : la source citée du moteur de référence, dans `NOTICE` et `extensions/etherfpv.base/extension.toml`. À garder comme citation, ou à retirer.
+- [x] Les noms du catalogue local, lus sur la machine, sont absents des fichiers suivis hors `docs/`. Contrôlé le 28/12/2026 : aucun dans cette branche. Il en reste un, plus ancien : la source citée du moteur de référence, dans `NOTICE` et `extensions/etherfpv.base/extension.toml`. Gardé, décision du 28/12/2026 : c'est la source d'une valeur mesurée, avec « sans lien avec le fabricant ».
 
 ### 2. Vol automatique hors du dépôt (Rust, `composants.sh`)
 **Écrit, compilé et essayé le 28/12/2026 ; chaque essai vu échouer.** Le code de `hangar-cli` sans ligne de commande ni MCP devient une crate, `hangar-core`. Plus de `isoler.sh` : `drone-headless --reseau isole` existe déjà et met Betaflight dans son réseau. Le programme de vol meurt avec le thread qui l'a lancé. `--betaflight` dit où il est ; absent, le refus est `NO_PROGRAM`, à la place de `WRONG_FOLDER`. Système qui refuse l'isolation : `NO_ISOLATION`. `drone-headless` rejoint les composants du jeu, avec ses licences.
@@ -129,6 +132,8 @@ Les sept pièces ont aussi réussi le vol automatique avec le vrai Betaflight, u
 - Refus nouveau, `PARTS_CROSS` : deux pièces qui se traversent de plus de 2 mm [supposé, mousse et sangle]. Hélices à part, électronique dans le châssis permise, châssis caréné écarté : sa forme enveloppe tout.
 - Une batterie changée garde sa face contre le châssis ; avant, celle de 2200 mAh s'y enfonçait de 10 mm.
 - Une pièce locale au nom d'une pièce livrée est ignorée et signalée ; un drone qui s'en servait doit être gardé de nouveau.
+- Relecture du 28/12/2026, quatre corrections, les trois premières avec un essai vu échouer : une fiche locale abîmée ne cache plus la pièce livrée ; une pièce manquante laisse calculer « après » seul ; une panique du calcul rend l'atelier libre, code `DS_WORKSHOP_INTERNAL` ; la lecture des drones sort du fil du menu.
+- [Mesuré, machine chargée] Ouvrir : moins de 0,1 ms, liste prête 0,2 s après. Arrêter : moins de 1 µs. Fermer : 0,1 ms au repos, 200 ms pendant un calcul. Catalogue : 1 ms seul, 6 ms avec 20 drones.
 - [x] Parcours en C : ouvrir, essayer, garder, relire ; `choose_vehicle("local/…")` donne la nouvelle masse. Vu échouer : l'ancien montage est relu.
 - [x] Essai refusé : rien d'écrit, brouillon et raison lisibles. Fiche changée ailleurs : `REV_CONFLICT`, rien d'écrasé.
 - [x] Fiche plus récente que les fichiers fabriqués : drone « refusé », jamais l'ancien en vol. Vu échouer : sans comparer les révisions.
@@ -137,17 +142,23 @@ Les sept pièces ont aussi réussi le vol automatique avec le vrai Betaflight, u
 
 ### 4. Écrans (Unreal, modèle et faux jeu)
 Fichiers : `DroneUiWorkshop.h`, `DroneUiWorkshopScreens.cpp`, interface et faux jeu, textes, essais. L'interface du jeu gagne `KeepWorkshop`, `Workshop`, `TryParts`, `WorkshopDo`.
-- [ ] `Atelier` : parcours entier avec quatre actions, sans impasse. Vu échouer : une ligne sans retour.
-- [ ] `AtelierEffet` : les valeurs d'avant et d'après sont visibles ensemble avant « Garder ». Vu échouer : l'ancienne valeur remplacée.
-- [ ] `AtelierRate` : après un échec, « Voler » marche et « Avant le vol » le rappelle en une ligne ; pièce changée, la ligne disparaît.
-- [ ] `AtelierRefus` : pièce, valeur, limite et solution visibles ; « Garder » et « Voler » ne font rien, et disent pourquoi.
-- [ ] `AtelierEtiquettes` : « NON CALÉ » sur les deux écrans, dans les deux langues, même après « Vérifié » ; chaque valeur a sa provenance ; chaque autonomie est une fourchette. Vu échouer : bandeau caché après « Vérifié ».
-- [ ] `AtelierDuree` : le temps écoulé avance, aucun pourcentage ; Retour arrête le vol.
-- [ ] `AtelierBrouillon` : premier Retour averti, second parti, rien d'écrit.
+**Écrit, jamais compilé avec Unreal.** Le modèle, le faux jeu, les textes et les essais ont tourné hors du dépôt, avec une imitation des types d'Unreal ; quinze règles cassées, chacune vue par un essai. La vue (`SDroneUi.cpp`) et les captures n'ont été ni compilées ni regardées. Précisions :
+- Neuf lignes au lieu de huit : « D'origine » en plus. [Calculé] Elles tiennent à 1080 lignes, texte normal.
+- « limite » au lieu de « pour … permis » : certaines limites sont des minimums.
+- Changer de drone avec un montage non gardé est refusé, avec la raison : rien ne se perd sans le vouloir.
+- Pendant un calcul, l'ancienne valeur reste et la nouvelle s'affiche « … ». Seul le dernier montage choisi est calculé.
+- Deux essais de plus : `AtelierOrigine`, `AtelierMessages`.
+- [x] `Atelier` : parcours entier avec quatre actions, sans impasse. Vu échouer : une ligne sans retour.
+- [x] `AtelierEffet` : les valeurs d'avant et d'après sont visibles ensemble avant « Garder ». Vu échouer : l'ancienne valeur remplacée.
+- [x] `AtelierRate` : après un échec, « Voler » marche et « Avant le vol » le rappelle en une ligne ; pièce changée, la ligne disparaît.
+- [x] `AtelierRefus` : pièce, valeur, limite et solution visibles ; « Garder » et « Voler » ne font rien, et disent pourquoi.
+- [x] `AtelierEtiquettes` : « NON CALÉ » sur les deux écrans, dans les deux langues, même après « Vérifié » ; chaque valeur a sa provenance ; chaque autonomie est une fourchette. Vu échouer : bandeau caché après « Vérifié ».
+- [x] `AtelierDuree` : le temps écoulé avance, aucun pourcentage ; Retour arrête le vol.
+- [x] `AtelierBrouillon` : premier Retour averti, second parti, rien d'écrit.
 - [ ] `ui.sh essai`, puis captures nuit et jour, texte à 150 %, regardées.
 
 ### 5. Dans le vrai jeu (Unreal)
-`FDroneSimWorkshop` sur le modèle de `FDroneSimTuner`. En quittant l'atelier, le catalogue est relu comme après une extension. L'entrée apparaît à l'accueil.
+`FDroneSimWorkshop` sur le modèle de `FDroneSimTuner`. En quittant l'atelier : demander STOP, fermer quand il n'est plus occupé, puis relire le catalogue avec `open_player_library`, hors du fil du menu. Sinon le menu attend jusqu'à 200 ms. L'entrée apparaît à l'accueil.
 - [ ] `unreal.sh essai-atelier` : dossier temporaire, drone composé, vol ; batterie changée, second vol, masse affichée différente. Vu échouer : le premier drone revole.
 - [ ] Course avec adversaires : refusée avant le vol, avec la raison. Le programme adverse prend le drone du joueur dans l'extension, où un drone composé n'existe pas [Lu].
 - [ ] Cinq vérifications de suite, menu ouvert : cinq réussites. Sinon, limiter les images du menu pendant le vol, sans toucher aux seuils.

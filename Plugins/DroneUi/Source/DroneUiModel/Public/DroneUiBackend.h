@@ -5,6 +5,7 @@
 #include "DroneUiControls.h"
 #include "DroneUiOptions.h"
 #include "DroneUiTuner.h"
+#include "DroneUiWorkshop.h"
 
 /** Lignes d'« Avant le vol », dans l'ordre de l'écran. */
 enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Look, Go };
@@ -76,6 +77,8 @@ struct FDroneUiDrone : FDroneUiContent
 	int32 Cells = 0;
 	/** Comparé à un vrai vol. */
 	bool bCalibrated = false;
+	/** Drone de l'atelier dont la dernière vérification a raté : il vole quand même. */
+	bool bCheckFailed = false;
 };
 
 struct FDroneUiWeather : FDroneUiContent
@@ -190,6 +193,13 @@ public:
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const = 0;
 	/** Valeurs permises avec ce type de rates. */
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const = 0;
+	/** Vrai : ouvrir l'atelier. Faux : arrêter ce qu'il fait, abandonner le brouillon, et relire la liste des drones. Le vrai jeu ne l'a pas encore. */
+	virtual void KeepWorkshop(bool bKeep) {}
+	/** La suite d'une demande se lit ici. */
+	virtual FDroneUiWorkshop Workshop() const { return {}; }
+	/** Essai à blanc : devient le brouillon, rien n'est écrit. INDEX_NONE laisse une pièce comme elle est. */
+	virtual void TryParts(const FDroneUiDraft& Wanted) {}
+	virtual void WorkshopDo(EDroneUiWorkshopAction Action) {}
 	/** Vers le presse-papiers. */
 	virtual void Copy(const FString& Text) = 0;
 

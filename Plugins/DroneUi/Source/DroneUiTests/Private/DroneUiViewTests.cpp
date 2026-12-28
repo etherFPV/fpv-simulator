@@ -198,6 +198,26 @@ static TArray<FDroneUiCase> Cases()
 	Screen(TEXT("osd"), 4, {});
 	Screen(TEXT("acces"), 5, {});
 	Screen(TEXT("acces-distinct"), 5, { Right, Right, Right, Right, Right, Down, Right, Down, Right });
+	auto Shop = [&](const TCHAR* Name, std::initializer_list<EDroneUiAction> More, void (*Setup)(FDroneUiFakeBackend&) = nullptr)
+	{
+		TArray<EDroneUiAction> Full = { Down, Down, Accept };
+		Full.Append(More);
+		Out.Add({ Name, Full, EDroneUiDevice::Radio, false, Keys, Setup });
+	};
+	const auto Long = [](FDroneUiFakeBackend& F) { F.bLongCheck = true; };
+	Shop(TEXT("atelier"), {});
+	Shop(TEXT("atelier-effet"), { Down, Down, Down, Right, Right });
+	Shop(TEXT("atelier-refus"), { Down, Left });
+	Shop(TEXT("atelier-refus-garder"), { Down, Left, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-garde"), { Down, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-origine"), { Down, Right, Down, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-vol"), { Down, Down, Down, Down, Accept, Down, Down, Down, Accept }, Long);
+	Shop(TEXT("atelier-rate"), { Down, Down, Down, Down, Accept, Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.CheckFails = 3; });
+	Shop(TEXT("atelier-rate-voler"), { Down, Down, Down, Down, Accept, Down, Down, Down, Accept, Down, Accept }, [](FDroneUiFakeBackend& F) { F.CheckFails = 1; });
+	Shop(TEXT("atelier-brouillon"), { Down, Down, Right, Back });
+	Shop(TEXT("atelier-details"), { Down, Down, Down, Right, Right, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-controles"), { Down, Left, Down, Down, Left, Down, Down, Down, Accept, Down, Down, Down, Down, Down, Down, Down });
+	Shop(TEXT("atelier-ferme"), {}, [](FDroneUiFakeBackend& F) { F.FakeWorkshop.Problem = 12; });
 	const TArray<EDroneUiAction> Problems = { Down, Down, Down, Down, Down, Accept };
 	Out.Add({ TEXT("problemes-aucun"), Problems, EDroneUiDevice::Radio, false, Keys });
 	const auto All = [](FDroneUiFakeBackend& F)
@@ -517,7 +537,7 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	// Les écrans des réglages, par leur nom dans Cases().
 	for (const FDroneUiCase& Case : Cases())
 	{
-		static const TCHAR* Wanted[] = { TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0") };
+		static const TCHAR* Wanted[] = { TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler") };
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });

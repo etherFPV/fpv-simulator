@@ -353,7 +353,7 @@ void SDroneUi::Rebuild()
 
 	if (const FString Banner = Model->Banner(); !Banner.IsEmpty())
 	{
-		Stage->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0, PanelGap, Margin, 0)[Panel(Text(Banner, BodyText, T.Ink, true))];
+		Stage->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0, PanelGap, Margin, 0)[Panel(Text(Banner, BodyText, T.Ink, true, BannerWidth))];
 	}
 
 	const TSharedRef<SVerticalBox> Menu = SNew(SVerticalBox);
@@ -420,6 +420,12 @@ void SDroneUi::Rebuild()
 			Stage->AddSlot().HAlign(HAlign_Left).VAlign(Layout.bLabelInSky ? VAlign_Top : VAlign_Bottom)
 				.Padding(Layout.bLabelInSky ? FMargin(Left, Layout.LabelY * Unit, 0, 0) : FMargin(Left, 0, 0, Height - Layout.LabelY * Unit))[Label];
 		}
+	}
+	else if (const FString Message = Model->Effect(); !Message.IsEmpty())
+	{
+		// Atelier : à droite des lignes, où un refus long a toute la hauteur.
+		const double Left = Margin + Wide + PanelGap;
+		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Left, Top, 0, 0)[Panel(Text(Message, BodyText, T.Ink, false, Width - Margin - Left - 2 * PanelPadX))];
 	}
 	Stage->AddSlot().VAlign(VAlign_Bottom)[Help()];
 	Front = Stage;
