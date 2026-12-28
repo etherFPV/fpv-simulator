@@ -252,12 +252,22 @@ fn a_reader_never_sees_half_a_revision() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn thrown(store: &Store) -> Vec<(u32, u32)> {
+    let all = store.discarded().unwrap().into_iter();
+    all.map(|d| (d.number, d.rev)).collect()
+}
+
+fn whys(store: &Store) -> Vec<String> {
+    let all = store.history("a").unwrap().into_iter();
+    all.map(|n| n.why).collect()
+}
+
 #[test]
 fn the_trash_gives_everything_back() {
     let dir = folder("corbeille");
     let store = Store::open(&dir).unwrap();
-    store.create("a", b"un", "essai").unwrap();
-    store.commit("a", 1, b"deux", "essai").unwrap();
+    store.create("a", b"un", "ancien").unwrap();
+    store.commit("a", 1, b"deux", "ancien encore").unwrap();
     fs::write(dir.join("a/publie"), b"paquet").unwrap();
 
     let stale = store.discard("a", 1);
@@ -265,30 +275,61 @@ fn the_trash_gives_everything_back() {
     store.discard("a", 2).unwrap();
     assert!(store.list().unwrap().is_empty());
     assert!(matches!(store.head("a"), Err(StoreError::NotFound(_))));
-    assert!(matches!(
-        store.discard("a", 2),
-        Err(StoreError::NotFound(_))
-    ));
-    assert_eq!(store.discarded().unwrap(), [("a".to_owned(), 2)]);
+    let twice = store.discard("a", 2);
+    assert!(matches!(twice, Err(StoreError::NotFound(_))));
+    assert_eq!(thrown(&store), [(1, 2)]);
 
-    // Le nom est libre ; ce qui l'a repris n'est jamais écrasé.
-    store.create("a", b"autre", "essai").unwrap();
-    assert!(matches!(store.restore("a", 2), Err(StoreError::Exists(_))));
-    // Deux cartes jetées sous le même nom : la dernière revient d'abord, l'autre reste.
+    // Le nom est libre ; ce qui l'a repris n'est jamais écrasé, et n'a pas l'histoire de l'ancien.
+    store.create("a", b"autre", "nouveau").unwrap();
+    assert_eq!(whys(&store), ["nouveau"]);
+    let taken = store.restore("a", None, 2);
+    assert!(matches!(taken, Err(StoreError::Exists(_))));
+
+    // Deux du même nom, le récent repris puis rejeté : chacun peut encore revenir.
+    for _ in 0..2 {
+        store.discard("a", 1).unwrap();
+        let old = store.restore("a", None, 2);
+        assert!(matches!(old, Err(StoreError::Conflict { head: 1 })));
+        store.restore("a", None, 1).unwrap();
+        assert_eq!(store.read("a", 1).unwrap(), b"autre");
+    }
     store.discard("a", 1).unwrap();
-    let old = store.restore("a", 2);
-    assert!(matches!(old, Err(StoreError::Conflict { head: 1 })));
-    store.restore("a", 1).unwrap();
-    assert_eq!(store.read("a", 1).unwrap(), b"autre");
-    fs::remove_dir_all(dir.join("a")).unwrap();
-    store.restore("a", 2).unwrap();
+    assert_eq!(thrown(&store), [(1, 2), (2, 1)]);
+    store.restore("a", Some(1), 2).unwrap();
     assert_eq!(store.read("a", 1).unwrap(), b"un");
     assert_eq!(store.read("a", 2).unwrap(), b"deux");
     assert_eq!(fs::read(dir.join("a/publie")).unwrap(), b"paquet");
-    assert!(matches!(
-        store.restore("a", 2),
-        Err(StoreError::NotFound(_))
-    ));
+    let story = [
+        "ancien",
+        "ancien encore",
+        "mis à la corbeille",
+        "repris de la corbeille",
+    ];
+    assert_eq!(whys(&store), story);
+    let gone = store.restore("a", Some(1), 2);
+    assert!(matches!(gone, Err(StoreError::NotFound(_))));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Une création coupée laisse un dossier sans révision : il ne bloque rien, et reste sur le disque.
+#[test]
+fn a_leftover_does_not_block_the_trash() {
+    let dir = folder("corbeille-reste");
+    let store = Store::open(&dir).unwrap();
+    store.create("a", b"un", "essai").unwrap();
+    store.discard("a", 1).unwrap();
+    fs::create_dir_all(dir.join("a/rev")).unwrap();
+    fs::write(dir.join("a/rev/.part"), b"coupe").unwrap();
+    store.restore("a", None, 1).unwrap();
+    assert_eq!(store.read("a", 1).unwrap(), b"un");
+    assert_eq!(
+        fs::read(dir.join(".trash/a@2/rev/.part")).unwrap(),
+        b"coupe"
+    );
+    assert!(thrown(&store).is_empty());
+    // Le reste ne cache pas non plus la carte jetée ensuite.
+    store.discard("a", 1).unwrap();
+    store.restore("a", None, 1).unwrap();
     fs::remove_dir_all(dir).unwrap();
 }
 
