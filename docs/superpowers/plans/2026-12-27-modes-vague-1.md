@@ -429,7 +429,7 @@ Choix : à la fin d'un essai, les manches restent au drone et l'écran montre le
 
 Reste :
 - [ ] Compiler et essayer dans Unreal ; captures regardées, jour et nuit.
-- Écrit : trace du dernier essai, montrée entre deux essais, un point tous les 25 cm [supposé] ; consignes, conseils et résultats en anglais si le jeu l'est.
+- Écrit, pas encore compilé ni essayé dans Unreal : trace du dernier essai, montrée entre deux essais, un point tous les 25 cm [supposé] ; consignes, conseils et résultats en anglais si le jeu l'est.
 - [ ] Le reste de l'écran de vol est encore en français, comme la raison précise d'un essai refusé (`unranked_reasons`).
 
 ## Fin de vague
