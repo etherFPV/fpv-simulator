@@ -101,4 +101,11 @@ Ce que le contrôle a fait corriger :
 
 Pièges : la préparation du contenu charge le simulateur (`DRONE_SIM_LIB`) et exige le plugin `Cascade`, sans quoi elle échoue.
 
+Limites du contrôle « rien de privé » :
+- Il ouvre gzip, zlib, xz, bzip2, zip et zstd, même imbriqués. Il n'ouvre pas Oodle : le contenu des `.ucas` est contrôlé avant compression, dans le dossier préparé.
+- Dans les sources de Betaflight et de la glibc, les chemins `/home/` d'autres auteurs sont admis. Nos noms, chemins, jetons et valeurs locales y sont refusés.
+- Un secret inconnu, sans forme reconnue et absent de `Config/`, n'est pas vu.
+
+À confirmer au prochain empaquetage : `/Engine/VREditor` (3,3 Mo préparés) exclu par `DirectoriesToNeverCook`. Les symboles de `libvulkan.so` sont retirés à l'assemblage : 0,5 Mo au lieu de 4,2, mêmes 330 symboles publics, sur une copie [Mesuré].
+
 Non essayé : le menu à l'écran, une vraie manette, les images par seconde, un autre Linux.

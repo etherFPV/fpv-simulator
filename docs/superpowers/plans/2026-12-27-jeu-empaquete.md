@@ -157,7 +157,9 @@ Fichier : `scripts/controler-paquet.sh <dossier>`, lancé à la fin de `empaquet
 - [x] Refus : `/home/`, `/Users/`, chemin du dépôt, `/nix/store/` ; nom du compte, de la machine, adresse de `git config` (le nom est celui, public, de l'organisation) ; `SecurityToken`, `Bearer`, clés privées ; les valeurs des clés `*Token*`, `*Password*`, `*Secret*` du `Config/` local, comparées en mémoire et **jamais affichées**.
 - [x] Refus de fichiers : `Crypto.json`, `DefaultCrypto.ini`, `*.debug`, `*.sym`, `*.pdb`, `Saved/`, `Developers/`, `Collections/`, `theory-local`, `catalog-local`, `ModelContextProtocol*`, `*Toolset*`. Liste attendue du premier niveau, tout le reste est refusé.
 - [x] Une exception est écrite avec le fichier, le texte et la raison ; jamais un motif général.
-- [x] Essai `fuites` (`scripts/controler-paquet.sh essai`, 37 cas, 30 s) : faux paquet propre, accepté ; puis un cas par règle, dont un faux jeton dans un `.ini` **à l'intérieur** d'un `.pak` et un chemin en UTF-16 : chacun refusé. Le message donne le fichier et la règle, pas la valeur.
+- [x] Essai `fuites` (`scripts/controler-paquet.sh essai`, 59 cas, environ 1 min) : faux paquet propre, accepté ; puis un cas par règle, dont un faux jeton dans un `.ini` **à l'intérieur** d'un `.pak` et un chemin en UTF-16 : chacun refusé. Le message donne le fichier et la règle, pas la valeur.
+- [x] Après relecture : noms de fichiers et de dossiers, liens qui sortent du paquet, contenus compressés, archive des sources, jetons JSON et GitHub. Sans valeur secrète lue dans `Config/`, le contrôle échoue.
+- [x] `scripts/essai-empaqueter.sh` : échec toujours expliqué, arrêt de tous les descendants d'Unreal, verrou tenu jusqu'à leur fin, `jouer.sh` lancé par un lien.
 - [ ] Au lancement : `ss -ltnup` dans le réseau isolé ne montre que les ports de Betaflight.
 
 ## Tâche 11 : le jeu empaqueté vole et finit un parcours
