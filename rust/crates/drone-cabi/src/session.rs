@@ -3,7 +3,7 @@ use crate::catalog::{self, DsCatalog};
 use crate::game::{Aim, Board, describe};
 use crate::input::Input;
 use crate::types::*;
-use drone_bf_link::{Priority, SitlPaths};
+use drone_bf_link::{Network, Priority, SitlPaths};
 use drone_core::{Environment, World, contact_points};
 use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
@@ -384,7 +384,13 @@ impl DsSession {
             },
         });
         let start = Start { weather, game };
-        let flight = Session::start_with(config, start, profile, self.input.reader());
+        // Pour l'essai de l'isolation dans Unreal, avant toute partie à plusieurs.
+        let network = match std::env::var("DRONE_RESEAU").as_deref() {
+            Ok("isole") => Network::own().map_err(|e| Failure::Failed(e.to_string()))?,
+            _ => Network::Shared,
+        };
+        let input = self.input.reader();
+        let flight = Session::start_on(network, config, start, profile, input);
         self.flight = Some(flight.map_err(|e| Failure::Failed(e.to_string()))?);
         Ok(())
     }
