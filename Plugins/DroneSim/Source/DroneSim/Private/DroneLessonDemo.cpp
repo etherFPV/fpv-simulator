@@ -18,6 +18,15 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 		FString Mode;
 		FParse::Value(FCommandLine::Get(), TEXT("DroneMode="), Mode, /*bShouldStopOnSeparator=*/false);
 		LessonNumber = Mode.IsEmpty() ? 2 : FCString::Atoi(*Mode.Right(1));
+		// Préparation A2 : numéros du pilote d'essai.
+		const TCHAR* const A2[] = { TEXT("a2-un-pour-un"), TEXT("a2-arret"), TEXT("a2-basse-vitesse") };
+		for (int32 i = 0; i < UE_ARRAY_COUNT(A2); ++i)
+		{
+			if (Mode.EndsWith(A2[i]))
+			{
+				LessonNumber = 21 + i;
+			}
+		}
 		if (LessonNumber == 2)
 		{
 			// Deux fois le même point : `FollowRoute` y tient le drone.
@@ -56,6 +65,16 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 		if (Lesson.GetEnd())
 		{
 			Next(ELessonDemo::Passed);
+		}
+		else if (LessonNumber > 20 && Game && Game->lesson_step == (LessonNumber == 21 ? 2u : 1u))
+		{
+			// Préparation A2 : la consigne de l'étape jugée, en vol. Un pour un : juste sous le cadre.
+			static double StepTime = 0;
+			StepTime = StepTime > 0 ? StepTime : Now;
+			if (Now - StepTime > (LessonNumber == 21 ? 20 : 2))
+			{
+				Photo(TEXT("consigne"));
+			}
 		}
 		break;
 	case ELessonDemo::Passed:

@@ -38,7 +38,7 @@ success = [
 ]   # supposé
 
 [[step]]
-text = { fr = "Avance jusqu'à la borne 40 sans dépasser 3 m/s. Voler lentement à la main ne donne jamais droit aux 5 m.", en = "Fly to the 40 marker without exceeding 3 m/s. Flying slowly by hand never earns you the 5 m distance." }
+text = { fr = "Avance jusqu'à la borne 40 sans dépasser 3 m/s (11 km/h). Voler lentement à la main ne donne jamais droit aux 5 m.", en = "Fly to the 40 marker without exceeding 3 m/s (11 km/h). Flying slowly by hand never earns you the 5 m distance." }
 success = [{ measure = "inside", target = "arrivee" }]   # supposé
 fail = [{ measure = "speed_mps", min = 3.0, for_s = 0.3 }]   # 3 m/s : règlement ; 0,3 s : supposé
 

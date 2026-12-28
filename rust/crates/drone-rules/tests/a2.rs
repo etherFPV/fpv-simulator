@@ -315,7 +315,7 @@ fn stop(
 
 #[test]
 fn stopping_takes_room() {
-    let sooner = "Plus de 25 m pour t'arrêter : ralentis plus tôt. Sur un C2, lis la notice.";
+    let sooner = "Plus de 25 m pour t'arrêter (limite supposée, pas une règle) : ralentis plus tôt. Sur un C2, lis la notice.";
     // L'exemple de la fiche : 10 m/s, 1 s de réaction, 4 m/s², soit 22,5 m.
     assert_eq!(stop(STOPPING, 10.0, 1.0, 4.0), SUCCESS);
     // Freinage mou, 2 m/s² : 35 m. Réaction de 2 s : 32,5 m.
@@ -366,6 +366,14 @@ fn low_speed_is_three_metres_per_second() {
     // La consigne dit que la lenteur ne donne pas droit aux 5 m.
     let l = lesson(LOW_SPEED);
     assert!(l.steps[1].text.fr.contains("ne donne jamais droit aux 5 m"));
+    // L'écran de vol affiche des km/h : la consigne les donne aussi.
+    assert!(l.steps[1].text.fr.contains("3 m/s (11 km/h)"));
+    assert!(
+        lesson(STOPPING).steps[1]
+            .text
+            .fr
+            .contains("8 et 12 m/s (29 à 43 km/h)")
+    );
 }
 
 /// Lignes du programme A2 que ces fiches peuvent couvrir (AMC1 UAS.OPEN.030(2)(c)).

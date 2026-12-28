@@ -37,7 +37,7 @@ text = { fr = "Monte à 3 m.", en = "Climb to 3 m." }
 success = [{ measure = "height_m", min = 2.5 }]   # supposé
 
 [[step]]
-text = { fr = "Avance et passe la borne 40 entre 8 et 12 m/s, sous 6 m de haut.", en = "Fly ahead and pass the 40 marker at 8 to 12 m/s, below 6 m high." }
+text = { fr = "Avance et passe la borne 40 entre 8 et 12 m/s (29 à 43 km/h), sous 6 m de haut.", en = "Fly ahead and pass the 40 marker at 8 to 12 m/s (29 to 43 km/h), below 6 m high." }
 success = [{ measure = "inside", target = "elan" }, { measure = "speed_mps", min = 8.0, max = 12.0 }]   # supposé
 
 [[step]]
@@ -48,4 +48,4 @@ fail = [{ measure = "path_m", min = 25.0 }]   # supposé
 [[advice]]
 step = 3
 when = { measure = "path_m", min = 25.0 }   # supposé
-text = { fr = "Plus de 25 m pour t'arrêter : ralentis plus tôt. Sur un C2, lis la notice.", en = "Over 25 m to stop: slow down sooner. On a C2 drone, read the manual." }
+text = { fr = "Plus de 25 m pour t'arrêter (limite supposée, pas une règle) : ralentis plus tôt. Sur un C2, lis la notice.", en = "Over 25 m to stop (an assumed limit, not a rule): slow down sooner. On a C2 drone, read the manual." }

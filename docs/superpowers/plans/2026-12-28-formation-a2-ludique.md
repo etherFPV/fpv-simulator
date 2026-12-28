@@ -63,7 +63,13 @@ Vols automatiques du 28/12/2026, sans Unreal [Mesuré, un vol chacun] :
 - 3 m/s : réussite à 2,3 m/s, échec à 5 m/s.
 - Deux vols d'essai ont dû être corrigés, pas les leçons : le pilote ralentissait avant la borne, et tenir un point lointain n'avance qu'à 1,4 m/s.
 
-Ce qui manque encore, et qui est dit à l'élève : la fiche dans le jeu, la personne visible, la zone interdite dessinée, le chiffre mesuré au bilan. Rien n'a été regardé dans Unreal.
+Dans le jeu, `scripts/unreal.sh essai-lecon a2`, le 28/12/2026 [Mesuré, un vol chacun, captures regardées] : les trois leçons sont volées jusqu'au bilan et réussies ; la consigne de l'étape jugée est lue à l'écran, en français, et en anglais pour l'arrêt. Vu échouer deux fois avant de réussir : pilote d'essai resté en Acro, puis élan trop lent. Constats sur les captures :
+- les textes tiennent sur deux ou trois lignes et se lisent ; la hauteur est affichée en mètres, le cadre et la zone d'arrivée sont dessinés ;
+- la vitesse est affichée en km/h seulement : les consignes donnent maintenant aussi les km/h ;
+- le conseil de l'arrêt dit que 25 m est une limite supposée, pas une règle ;
+- le préau est à gauche, hors de l'image au départ : il faut tourner pour le voir.
+
+Ce qui manque encore, et qui est dit à l'élève : la fiche dans le jeu, la personne visible, la zone interdite dessinée, le chiffre mesuré au bilan. Aucun écran du jeu ne dit encore que ces vols ne remplacent ni l'examen ni l'autoformation : c'est écrit dans les fiches, hors du jeu, jusqu'à l'étape 2.
 
 ## Étape 2 : la fiche et la figure dans le jeu
 Écran `Formation > Parcours A2 > séance`. Les trois figures sont dessinées directement par le code de l'écran, avec les couleurs du thème ; pas de format de figures tant qu'il n'y en a pas une dizaine.

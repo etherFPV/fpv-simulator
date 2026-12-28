@@ -9,7 +9,8 @@
 namespace DroneSim
 {
 /**
- * Vol d'essai des leçons 1, 3, 4 et 5, jusqu'à leur réussite. Suppose les réglages Betaflight du premier lancement.
+ * Vol d'essai des leçons 1, 3, 4 et 5, et des trois leçons de préparation A2 (21 : un pour un, 22 : arrêt,
+ * 23 : trois mètres par seconde), jusqu'à leur réussite. Suppose les réglages Betaflight du premier lancement.
  * C++ simple, sans Unreal : se vole aussi avec la bibliothèque seule et le vrai Betaflight.
  */
 class FLessonPilot
@@ -18,7 +19,7 @@ public:
 	/** `Start` : départ. `Gate` et `Last` : centres du premier et du dernier portique, alignés vers le nord. Mètres, ENU. */
 	void Fly(int Lesson, uint32_t Step, const DsSeatState& S, const double (&Start)[3], const double (&Gate)[3], const double (&Last)[3], uint16_t (&Out)[16])
 	{
-		const bool bAcro = Lesson >= 4;
+		const bool bAcro = Lesson == 4 || Lesson == 5;
 		const double Dt = std::fmin(0.1, std::fmax(0, S.time_s - Time));
 		Time = S.time_s;
 		if (S.armed && Step == UINT32_MAX)
@@ -39,6 +40,8 @@ public:
 		}
 		// Départ, puis but de l'étape ; vitesse la plus grande, en m/s.
 		double Goal[3] = { Start[0], Start[1], Start[2] + 2.2 }, Most = 1.5;
+		// Plus grande accélération demandée, en m/s².
+		double Push = 3.5;
 		const bool bFirst = Step == 0 || Step == UINT32_MAX;
 		if (Lesson == 1 && Step == 7)
 		{
@@ -65,10 +68,42 @@ public:
 			Goal[2] = Gate[2];
 			Most = 4;
 		}
+		else if (Lesson == 21)
+		{
+			// Monter à 21 m, avancer jusqu'après la borne 60, puis monter à 60 m, dans le cadre.
+			Goal[1] += bFirst ? 0 : 65;
+			Goal[2] = Start[2] + (!bFirst && Step >= 2 ? 60 : 21);
+			Most = 6;
+		}
+		else if (Lesson == 22)
+		{
+			Goal[2] = Start[2] + 3;
+			if (Step == 1)
+			{
+				// L'élan : la borne 40 se passe entre 8 et 12 m/s. Avec la limite ordinaire, l'étape n'était
+				// jamais réussie [vu dans le jeu ; cause supposée : le manche ne donne pas l'angle attendu].
+				Goal[1] += 70;
+				Most = 14;
+				Push = 12;
+			}
+			else if (Step == 2)
+			{
+				// Freiner : le but est là où est le drone.
+				Goal[0] = S.position_m[0];
+				Goal[1] = S.position_m[1];
+				Push = 12;
+			}
+		}
+		else if (Lesson == 23)
+		{
+			Goal[1] += bFirst ? 0 : 47;
+			Goal[2] = Start[2] + 3;
+			Most = 2.3;
+		}
 		const double Dx = Goal[0] - S.position_m[0], Dy = Goal[1] - S.position_m[1], Far = std::hypot(Dx, Dy);
 		const double Speed = Far > 0 ? std::fmin(Far, Most) / Far : 0;
 		double Ax = 2 * (Dx * Speed - S.velocity_mps[0]), Ay = 2 * (Dy * Speed - S.velocity_mps[1]);
-		const double Hard = std::fmax(1, std::hypot(Ax, Ay) / 3.5);
+		const double Hard = std::fmax(1, std::hypot(Ax, Ay) / Push);
 		Ax /= Hard;
 		Ay /= Hard;
 

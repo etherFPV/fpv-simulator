@@ -12,7 +12,8 @@
 #         scripts/unreal.sh essai-bando              touche un câble puis un mur du bâtiment d'essai
 #         scripts/unreal.sh essai-meteo              un tour de portiques dans les rafales, puis dans la brume
 #         scripts/unreal.sh essai-chrono             deux tours classés : temps et écart affichés sont ceux du simulateur
-#         scripts/unreal.sh essai-lecon              les cinq leçons réussies ; la 2 recommencée gaz agités : bilan, conseil et trace, en français et en anglais
+#         scripts/unreal.sh essai-lecon a2           seulement les trois leçons de préparation A2, réussies, consigne lue en vol
+#         scripts/unreal.sh essai-lecon              les cinq leçons et les trois de préparation A2 réussies ; la 2 recommencée gaz agités : bilan, conseil et trace, en français et en anglais
 #         scripts/unreal.sh essai-trace              coût de la trace d'un essai, 4 000 points ; machine calme
 #         scripts/unreal.sh essai-records            record et fantôme gardés d'un lancement du jeu à l'autre, et séparés par la météo
 #         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
@@ -317,6 +318,37 @@ case "${1:-}" in
     ;;
   essai-lecon)
     LECON="$RACINE/extensions/etherfpv.base/data/lessons/lecon-2.toml"
+    vols=()
+    # Préparation A2 : volées jusqu'au bilan, réussies ; la consigne de l'étape jugée est lue en vol. L'arrêt en anglais.
+    for n in un-pour-un arret basse-vitesse; do
+      (
+        J="$RACINE/travail/unreal-lecon-a2-$n"
+        A2="$RACINE/extensions/etherfpv.base/data/lessons/a2-$n.toml"
+        preparer
+        rm -rf "$J/profil"
+        OPTION=() BON="Essai réussi" langue=fr JUGEE=2
+        [ "$n" = arret ] && OPTION=(-DroneAnglais) BON="Try passed" langue=en
+        [ "$n" = un-pour-un ] && JUGEE=3
+        vol_essai "-DroneMode=a2-$n" -DroneMeteo=calme -DroneCarte=terrain-ecole -DroneEssaiClasse "-DroneProfil=$J/profil" "${OPTION[@]}"
+        grep -ahoE 'DRONESIM_(LECON|ECHEC|CHOC|DEMO vol).*' "$J/journal.txt" | sed "s/^/a2-$n : /" || true
+        ETAPES="$(grep -c '^\[\[step\]\]' "$A2")"
+        [ "$(grep -aoE 'DRONESIM_LECON etape=[0-9]+' "$J/journal.txt" | cut -d= -f2 | tr '\n' ' ')" = "$(seq -s ' ' 0 $((ETAPES - 1))) " ] ||
+          { echo "ÉCHEC : étapes de la leçon a2-$n, voir $J" >&2; exit 1; }
+        grep -aq 'DRONESIM_LECON fin=0 ' "$J/journal.txt" && grep -aq 'DRONESIM_LECON reussites=1/1 total=1 terminee=0' "$J/journal.txt" ||
+          { echo "ÉCHEC : leçon a2-$n non réussie, voir $J" >&2; exit 1; }
+        for photo in reussite trace; do
+          [ -s "$J/vol-$photo.png" ] && grep -a "DRONESIM_LECON_ECRAN photo=$photo trace=[1-9]" "$J/journal.txt" | grep -qF "$BON" ||
+            { echo "ÉCHEC : écran « $photo » de la leçon a2-$n, voir $J" >&2; exit 1; }
+        done
+        # Texte écrit dans la leçon : le jeu ne fait que l'afficher.
+        CONSIGNE="$(grep '^\[\[step\]\]' -A1 "$A2" | sed -n "s/^text = .*$langue = \"\([^\"]*\)\".*/\1/p" | sed -n "${JUGEE}p")"
+        [ -s "$J/vol-consigne.png" ] && [ -n "$CONSIGNE" ] && grep -a "DRONESIM_LECON_ECRAN photo=consigne " "$J/journal.txt" | grep -qF -- "$CONSIGNE" ||
+          { echo "ÉCHEC : consigne de la leçon a2-$n, « $CONSIGNE » attendu, voir $J" >&2; exit 1; }
+      ) &
+      vols+=($!)
+    done
+    for v in "${vols[@]}"; do wait "$v" || exit 1; done
+    [ "${2:-}" != a2 ] || exit 0
     vols=()
     for langue in fr en; do
       (
