@@ -11,7 +11,7 @@ pub use canvas::{Color, Image};
 use camera::{Camera, slanted};
 use glam::{DVec3, dvec3};
 use map_check::{Checked, Hit, Kind, Space};
-use map_core::{Build, Document, NET};
+use map_core::{Build, Document};
 use map_format::Level;
 use std::fmt;
 
@@ -258,34 +258,23 @@ impl<'a> Scene<'a> {
             for x in 0..size[0] {
                 let (from, toward) = camera.ray(x as f64 + 0.5, y as f64 + 0.5);
                 // Dans un solide, un regard de côté en voit la face de dedans. Vers le haut ou le bas, un
-                // plafond ou le sol collé au mur la cacherait.
-                let side = || self.space.ray(from, DVec3::new(0.6, 0.8, 0.0), 5_000.0);
-                let cut = camera.cut_z.is_some() && side().is_some_and(|h| !h.outside);
+                // plafond ou le sol collé au mur la cacherait. Quatre côtés : près d'un croisement,
+                // l'autre mur peut en cacher un.
+                let sides = [(0.6, 0.8), (-0.8, 0.6), (-0.6, -0.8), (0.8, -0.6)];
+                let inner = |(x, y)| {
+                    let hit = self.space.ray(from, DVec3::new(x, y, 0.0), 5_000.0);
+                    hit.is_some_and(|h| !h.outside)
+                };
+                let cut = camera.cut_z.is_some() && sides.into_iter().any(inner);
                 if cut {
                     image.put(x as i64, y as i64, CUT);
-                } else if let Some(hit) = self.see(from, toward) {
+                } else if let Some(hit) = self.space.sight(from, toward, 5_000.0, None) {
                     image.put(x as i64, y as i64, self.shade(&hit));
                 }
             }
         }
         self.overlay(&mut image, &camera, view);
         Ok(image)
-    }
-
-    /// Premier objet dans cette direction, au travers des filets.
-    fn see(&self, mut from: DVec3, toward: DVec3) -> Option<Hit> {
-        let mut net = None;
-        // Au-delà de huit filets l'un derrière l'autre, on voit le dernier.
-        for _ in 0..8 {
-            let hit = self.space.ray_past(from, toward, 5_000.0, net)?;
-            if hit.material != NET {
-                return Some(hit);
-            }
-            // Repartir d'avant le filet : un mur peut le toucher.
-            net = Some(hit.object);
-            from = hit.point - toward * 1e-4;
-        }
-        self.space.ray_past(from, toward, 5_000.0, net)
     }
 
     fn shade(&self, hit: &Hit) -> Color {
@@ -360,7 +349,7 @@ impl<'a> Scene<'a> {
     fn hidden(&self, camera: &Camera, p: DVec3, at: [f64; 2]) -> bool {
         let (from, toward) = camera.ray(at[0], at[1]);
         let far = (p - from).dot(toward) - 0.02;
-        far > 0.0 && self.space.ray(from, toward, far).is_some()
+        far > 0.0 && self.space.sight(from, toward, far, None).is_some()
     }
 
     fn legend(&self, image: &mut Image, camera: &Camera, view: &View, [slow, fast]: [f64; 2]) {
