@@ -210,3 +210,40 @@ fn a_house_does_not_shelter_the_air_beside_it() {
         assert!((coarse - fine).abs() < 0.25 * fine, "{p}");
     }
 }
+
+/// Une caisse basse, posée au bout du terrain, ne change rien au vent du bando : les bâtiments
+/// reconnus ne dépendent pas de la place d'une grille.
+#[test]
+fn a_far_low_crate_changes_no_wind() {
+    let (scene, _) = decor(include_str!(
+        "../../../../maps/freestyle/bando-freestyle.json"
+    ));
+    let [low, _] = scene.footprint().unwrap();
+    let wind = |scene: &Scene| WindMap::new(scene, &windy(240.0), 0.0, CELL_M).unwrap();
+    let before = wind(&scene).unwrap();
+    for past in [0.5, 1.0] {
+        let mut longer = scene.clone();
+        let mut small = scene.instances[0].clone();
+        small.mesh = longer.meshes.len() as u32;
+        small.position = [low[0] - past, low[1] - past, 10.0];
+        longer.instances.push(small);
+        let vertices = (0..8u8).map(|k| [0, 1, 2].map(|axis| f32::from(k >> axis & 1)));
+        let quads = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        let halves = |[a, b, c, d]: [u32; 4]| [[a, b, c], [a, c, d]];
+        let stone = scene.materials.iter().position(|m| m.id == 2).unwrap() as u32;
+        longer.meshes.push(dscol::Mesh {
+            vertices: vertices.collect(),
+            triangles: quads.into_iter().flat_map(halves).collect(),
+            triangle_materials: vec![stone; 12],
+        });
+        let after = wind(&longer).unwrap();
+        assert!(before == after, "caisse à {past} m du bord");
+    }
+}

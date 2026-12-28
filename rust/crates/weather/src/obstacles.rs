@@ -10,7 +10,7 @@
 //! Le feuillage est ignoré : seuls les troncs freinent.
 use crate::field::spread;
 use crate::forest::{Forest, Trunk};
-use crate::grid::{Building, Grid, Triangle, Wall, bounds, triangles};
+use crate::grid::{Building, Grid, RAYS, Triangle, Wall, buildings, triangles};
 use crate::mean::{friction, profile};
 use crate::scenario::{Scenario, wind_vector};
 use crate::solve::conserve;
@@ -88,27 +88,16 @@ struct Site {
 }
 
 impl Site {
-    fn new(
-        scene: &Scene,
-        scenario: &Scenario,
-        ground_z_m: f64,
-        cell_m: f64,
-    ) -> Result<Option<Self>, WindMapError> {
+    fn new(scene: &Scene, scenario: &Scenario, cell_m: f64) -> Result<Option<Self>, WindMapError> {
         let wind = wind_vector(1.0, scenario.wind_from_deg).truncate();
-        let (all, trunks) = triangles(scene, wind);
+        let (all, objects, trunks) = triangles(scene, wind);
         let cells = |from: DVec3, to: DVec3| {
             let count = ((to - from) / cell_m).ceil();
             let few = count.x * count.y * count.z <= MAX_CELLS;
             let size = count.to_array().map(|n| n as usize);
             few.then_some(size).ok_or(WindMapError::TooLarge)
         };
-        // D'abord tout le décor, pour trouver les bâtiments ; puis seulement ce qui change le vent.
-        let mut buildings = Vec::new();
-        if let Some((low, high)) = bounds(&all) {
-            let low = low - cell_m;
-            let size = cells(low, high + cell_m)?;
-            buildings = Grid::new(&all, low, cell_m, size, ground_z_m).buildings(&all, wind);
-        }
+        let buildings = buildings(&objects, wind, cell_m / RAYS as f64);
         let zone = |from: DVec2, to: DVec2, base: f64, height: f64| {
             let low = (from - MARGIN_M).extend(base - cell_m);
             let above = height + height.max(MARGIN_M);
@@ -140,8 +129,8 @@ impl Site {
 
 impl WindMap {
     /// [`WindMap::new`] donnera un vent, sans le calculer.
-    pub fn is_needed(scene: &Scene, scenario: &Scenario, ground_z_m: f64, cell_m: f64) -> bool {
-        matches!(Site::new(scene, scenario, ground_z_m, cell_m), Ok(Some(_)))
+    pub fn is_needed(scene: &Scene, scenario: &Scenario, cell_m: f64) -> bool {
+        matches!(Site::new(scene, scenario, cell_m), Ok(Some(_)))
     }
 
     /// `scene` doit être valide. Rien si aucun bâtiment ni aucun arbre ne gêne le vent.
@@ -152,7 +141,7 @@ impl WindMap {
         ground_z_m: f64,
         cell_m: f64,
     ) -> Result<Option<Self>, WindMapError> {
-        let site = Site::new(scene, scenario, ground_z_m, cell_m)?;
+        let site = Site::new(scene, scenario, cell_m)?;
         let Some(Site {
             all,
             trunks,

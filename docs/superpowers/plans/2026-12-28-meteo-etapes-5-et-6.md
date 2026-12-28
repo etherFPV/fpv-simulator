@@ -298,7 +298,7 @@ Des cases de 1 m, partout ou autour des objets, ne corrigent donc pas le défaut
 **Essai sans grille**, critères écrits avant toute mesure de vent, 28/12/2026. Un seul essai.
 
 - Règle : deux objets de la carte forment un même bâtiment s'ils se touchent, triangle contre triangle, directement ou par d'autres. Le terrain ne compte pas : tout le touche. Un espace réel, même étroit, sépare.
-- Tolérance : 1 mm, pour les arrondis seulement. Les sommets sont en `f32` (0,06 mm à 1 000 m), puis tournés et déplacés.
+- Tolérance : 1 mm, pour les arrondis seulement. Le générateur arrondit chaque position au millimètre (`mm`, dans `layout.rs`) : deux objets posés bord à bord s'écartent d'un millimètre au plus.
 - Essai principal : une caisse de 1 m de haut, donc sans sillage, posée au bord du décor de façon à le prolonger de 0,5 m puis de 1 m. Le vent du bando doit rester **exactement** le même. Décaler toute la carte ne prouverait rien : la grille part du bord du décor et la suit (0,002 m/s d'écart au plus avec le code actuel [Mesuré]).
 - Gardé seulement si tout est tenu :
   1. plafonds de « Bando freestyle », à 0,5 et 2 m, à 240° et 310° : à 25 % près du calcul fin **d'avant** (tableau ci-dessus), et plus proches qu'avant. Comparer au seul calcul fin de la nouvelle règle ne prouverait rien : mêmes bâtiments, donc accord presque acquis ;

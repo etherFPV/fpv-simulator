@@ -25,7 +25,7 @@ fn main() {
             sides[0], sides[1]
         );
         let start = Instant::now();
-        let needed = WindMap::is_needed(&scene, &scenario, 0.0, CELL_M);
+        let needed = WindMap::is_needed(&scene, &scenario, CELL_M);
         println!(
             "  obstacles : {needed}, trouvé en {:.0} ms",
             1e3 * start.elapsed().as_secs_f64()

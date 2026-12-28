@@ -102,15 +102,15 @@ fn an_empty_map_and_a_huge_one_have_no_wind_map() {
     let flat = [(dvec3(-50.0, -50.0, -0.5), dvec3(50.0, 50.0, 0.0))];
     for blocks in [&[][..], &flat] {
         assert_eq!(WindMap::new(&scene(blocks), &west, 0.0, CELL_M), Ok(None));
-        assert!(!WindMap::is_needed(&scene(blocks), &west, 0.0, CELL_M));
+        assert!(!WindMap::is_needed(&scene(blocks), &west, CELL_M));
     }
     let log = wooden(&[(dvec3(0.0, 0.0, 0.0), dvec3(6.0, 2.5, 2.5))]);
     assert_eq!(WindMap::new(&log, &west, 0.0, CELL_M), Ok(None));
     let huge = [(dvec3(0.0, 0.0, 0.0), dvec3(5000.0, 5000.0, 50.0))];
     let refused = WindMap::new(&scene(&huge), &west, 0.0, CELL_M);
     assert_eq!(refused, Err(WindMapError::TooLarge));
-    assert!(!WindMap::is_needed(&scene(&huge), &west, 0.0, CELL_M));
-    assert!(WindMap::is_needed(&scene(&room()), &west, 0.0, CELL_M));
+    assert!(!WindMap::is_needed(&scene(&huge), &west, CELL_M));
+    assert!(WindMap::is_needed(&scene(&room()), &west, CELL_M));
 }
 
 #[test]

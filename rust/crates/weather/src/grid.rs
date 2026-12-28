@@ -4,13 +4,16 @@ use dscol::Scene;
 use glam::{DMat3, DQuat, DVec2, DVec3, dvec2, dvec3};
 
 /// Rayons par face de case, dans chaque sens.
-const RAYS: usize = 3;
+pub(crate) const RAYS: usize = 3;
 /// Bois, dans la table des matières des cartes : les troncs freinent autrement qu'un mur.
 const WOOD: u32 = 16;
-/// Plus bas, un objet ne fait pas de sillage utile à un drone [supposé].
-const LOWEST_BUILDING_M: f64 = 2.0;
-/// Une face plus fermée que cela appartient à un bâtiment [supposé].
-const MOSTLY: u8 = 5;
+/// Terrain, dans la même table : tout le touche, il ne réunit donc aucun bâtiment.
+const GROUND: u32 = 0;
+/// Plus bas ou plus étroit, un objet ne fait pas de sillage utile à un drone [supposé].
+const SMALLEST_BUILDING_M: f64 = 2.0;
+/// Les cartes arrondissent chaque place au millimètre : deux objets posés bord à bord peuvent
+/// s'écarter d'autant.
+const TOUCH_M: f64 = 0.001;
 /// Faces d'un mur plat, vues par les neuf rayons d'une case : au même endroit à cela près.
 const FLAT_M: f64 = 0.02;
 
@@ -75,13 +78,17 @@ pub(crate) struct Building {
     pub shut: f64,
 }
 
-/// Triangles du décor dans le monde : les murs et le sol, puis les troncs debout.
-pub(crate) fn triangles(scene: &Scene, wind: DVec2) -> (Vec<Triangle>, Vec<Trunk>) {
-    let wood = |rank: u32| {
+/// Triangles du décor dans le monde : les murs et le sol, puis les troncs debout. Entre les deux,
+/// ceux de chaque objet, terrain exclu.
+pub(crate) fn triangles(
+    scene: &Scene,
+    wind: DVec2,
+) -> (Vec<Triangle>, Vec<Vec<Triangle>>, Vec<Trunk>) {
+    let made_of = |rank: u32, id: u32| {
         let found = scene.materials.get(rank as usize);
-        found.is_some_and(|m| m.id == WOOD)
+        found.is_some_and(|m| m.id == id)
     };
-    let (mut all, mut trunks) = (Vec::new(), Vec::new());
+    let (mut all, mut objects, mut trunks) = (Vec::new(), Vec::new(), Vec::new());
     let mut trunk = Vec::new();
     for i in &scene.instances {
         let mesh = &scene.meshes[i.mesh as usize];
@@ -91,14 +98,25 @@ pub(crate) fn triangles(scene: &Scene, wind: DVec2) -> (Vec<Triangle>, Vec<Trunk
             let local = DVec3::from_array(mesh.vertices[v as usize].map(f64::from));
             DVec3::from_array(i.position) + turn * (local * i.scale)
         };
+        let mut object = Vec::new();
         for (t, rank) in mesh.triangles.iter().zip(&mesh.triangle_materials) {
-            let part = if wood(*rank) { &mut trunk } else { &mut all };
-            part.push(t.map(place));
+            let t = t.map(place);
+            if made_of(*rank, WOOD) {
+                trunk.push(t);
+                continue;
+            }
+            all.push(t);
+            if !made_of(*rank, GROUND) {
+                object.push(t);
+            }
+        }
+        if !object.is_empty() {
+            objects.push(object);
         }
         trunks.extend(Trunk::new(&trunk, wind));
         trunk.clear();
     }
-    (all, trunks)
+    (all, objects, trunks)
 }
 
 /// Boîte autour des triangles.
@@ -430,130 +448,125 @@ impl Grid {
         }
         closed
     }
+}
 
-    /// Bâtiment de chaque colonne : colonnes à murs qui se touchent, même par un coin.
-    fn blocks(&self) -> (Vec<Option<usize>>, usize) {
-        let [x, y, _] = self.size;
-        let mut walled = vec![false; x * y];
-        for (n, [i, j, k]) in self.cells().enumerate() {
-            for (axis, column) in [(0, [i + 1, j]), (1, [i, j + 1])] {
-                let wall = self.walls[n][axis];
-                if wall.shut >= MOSTLY && self.height([i, j, k]) > 0.0 {
-                    let [i, j] = if wall.place < 128 { [i, j] } else { column };
-                    walled[i + x * j] = true;
-                }
-            }
-        }
-        let (mut block, mut count) = (vec![None; x * y], 0);
-        for first in 0..x * y {
-            if !walled[first] || block[first].is_some() {
-                continue;
-            }
-            block[first] = Some(count);
-            let mut todo = vec![first];
-            while let Some(n) = todo.pop() {
-                let (i, j) = (n % x, n / x);
-                for j in j.saturating_sub(1)..(j + 2).min(y) {
-                    for i in i.saturating_sub(1)..(i + 2).min(x) {
-                        let other = i + x * j;
-                        if walled[other] && block[other].is_none() {
-                            block[other] = Some(count);
-                            todo.push(other);
-                        }
-                    }
-                }
-            }
-            count += 1;
-        }
-        (block, count)
-    }
-
-    /// Bâtiments de plus de 2 m, mesurés sur leurs murs, dans les axes du vent.
-    pub fn buildings(&self, all: &[Triangle], wind: DVec2) -> Vec<Building> {
-        let (block, count) = self.blocks();
-        // Un mur posé juste entre deux colonnes appartient à l'une ou à l'autre : voisines comprises.
-        let around = [
-            (0, 0),
-            (-1, 0),
-            (1, 0),
-            (0, -1),
-            (0, 1),
-            (-1, -1),
-            (-1, 1),
-            (1, -1),
-            (1, 1),
-        ];
-        let [wide, deep] = [self.size[0] as i64, self.size[1] as i64];
-        let column = |p: DVec3| {
-            let at = ((p - self.low) / self.cell).floor();
-            around.into_iter().find_map(|(x, y)| {
-                let (i, j) = (at.x as i64 + x, at.y as i64 + y);
-                let inside = (0..wide).contains(&i) && (0..deep).contains(&j);
-                inside.then(|| block[(i + wide * j) as usize]).flatten()
-            })
+/// Un plan sépare les deux triangles de plus de [`TOUCH_M`], sinon ils se touchent.
+fn touch(one: &Triangle, two: &Triangle) -> bool {
+    let sides = |t: &Triangle| [t[1] - t[0], t[2] - t[1], t[0] - t[2]];
+    let (a, b) = (sides(one), sides(two));
+    let normals = [a[0].cross(a[1]), b[0].cross(b[1])];
+    let crossed = a.iter().flat_map(|a| b.map(|b| a.cross(b)));
+    // Dans un même plan, ce sont les côtés qui séparent.
+    let flat = (a.iter().map(|a| a.cross(normals[0]))).chain(b.map(|b| b.cross(normals[1])));
+    let mut axes = normals.into_iter().chain(crossed).chain(flat);
+    !axes.any(|axis| {
+        let Some(axis) = axis.try_normalize() else {
+            return false;
         };
-        let mut walls = vec![Vec::new(); count];
-        for t in all {
-            let [a, b, c] = *t;
-            let normal = (b - a).cross(c - a).normalize_or_zero();
-            if normal.z.abs() > 0.7 {
-                continue; // sol, dalle ou toit
+        let span = |t: &Triangle| {
+            let [a, b, c] = t.map(|p| p.dot(axis));
+            (a.min(b).min(c), a.max(b).max(c))
+        };
+        let (one, two) = (span(one), span(two));
+        (one.0 - two.1).max(two.0 - one.1) > TOUCH_M
+    })
+}
+
+/// Groupe de chaque objet : ceux qui se touchent, directement ou par d'autres.
+fn groups(objects: &[Vec<Triangle>]) -> Vec<usize> {
+    let boxed = |t: &[Triangle]| bounds(t).expect("un triangle au moins");
+    let near = |a: &(DVec3, DVec3), b: &(DVec3, DVec3)| {
+        (a.0 - b.1).max(b.0 - a.1).max_element() <= TOUCH_M
+    };
+    let boxes: Vec<_> = objects.iter().map(|o| boxed(o)).collect();
+    let mut order: Vec<usize> = (0..objects.len()).collect();
+    order.sort_by(|a, b| boxes[*a].0.x.total_cmp(&boxes[*b].0.x));
+    let mut group: Vec<usize> = (0..objects.len()).collect();
+    let first = |group: &[usize], mut n: usize| {
+        while group[n] != n {
+            n = group[n];
+        }
+        n
+    };
+    for (rank, &a) in order.iter().enumerate() {
+        let next = order[rank + 1..].iter();
+        for &b in next.take_while(|b| boxes[**b].0.x <= boxes[a].1.x + TOUCH_M) {
+            let (one, two) = (first(&group, a), first(&group, b));
+            if one == two || !near(&boxes[a], &boxes[b]) {
+                continue;
             }
-            let middle = (a + b + c) / 3.0;
-            if let Some(n) = [middle, a, b, c].into_iter().find_map(column) {
-                walls[n].push(t.map(|p| facing(p, wind)));
+            let close = |t: &&Triangle, other: usize| near(&boxed(&[**t]), &boxes[other]);
+            let facing: Vec<_> = objects[b].iter().filter(|t| close(t, a)).collect();
+            let mut mine = objects[a].iter().filter(|t| close(t, b));
+            if mine.any(|t| facing.iter().any(|u| touch(t, u))) {
+                group[one.max(two)] = one.min(two);
             }
         }
-        let mut found = Vec::new();
-        for walls in &walls {
-            let Some((low, high)) = bounds(walls) else {
-                continue;
-            };
-            let height = high.z - low.z;
-            if height < LOWEST_BUILDING_M {
-                continue;
+    }
+    (0..objects.len()).map(|n| first(&group, n)).collect()
+}
+
+/// Bâtiments de plus de 2 m, mesurés sur leurs murs, dans les axes du vent. `step` : finesse des
+/// façades.
+pub(crate) fn buildings(objects: &[Vec<Triangle>], wind: DVec2, step: f64) -> Vec<Building> {
+    let mut walls = vec![Vec::new(); objects.len()];
+    for (object, group) in objects.iter().zip(groups(objects)) {
+        for t in object {
+            let normal = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+            if normal.z.abs() <= 0.7 {
+                walls[group].push(t.map(|p| facing(p, wind))); // ni sol, ni dalle, ni toit
             }
-            // Façade vue par le vent, point par point.
-            let step = self.cell / RAYS as f64;
-            let count = |length: f64| ((length / step).ceil() as usize).max(1);
-            let (wide, tall) = (count(high.y - low.y), count(height));
-            let mut stopped = vec![false; wide * tall];
-            for t in walls {
-                scan(t, 0, dvec2(low.y, low.z) + 0.5 * step, step, |i, j, _| {
-                    if i < wide && j < tall {
-                        stopped[i + wide * j] = true;
-                    }
-                });
-            }
-            // Un dernier point peut tomber juste après le bord.
-            let within = |n: usize, length: f64| (n as f64 + 0.5) * step <= length;
-            let faced = (0..tall).flat_map(|j| (0..wide).map(move |i| (i, j)));
-            let faced = faced.filter(|(i, j)| within(*i, high.y - low.y) && within(*j, height));
-            let total = faced.count().max(1);
-            // De biais, les murs ne remplissent pas le rectangle dans l'axe du vent.
-            let mut ends = vec![[f64::INFINITY, f64::NEG_INFINITY]; wide];
-            for t in walls {
-                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                    let (a, b) = if a.y < b.y { (a, b) } else { (b, a) };
-                    for (n, ends) in ends.iter_mut().enumerate() {
-                        let y = low.y + (n as f64 + 0.5) * step;
-                        if (a.y..b.y).contains(&y) {
-                            let x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
-                            *ends = [ends[0].min(x), ends[1].max(x)];
-                        }
-                    }
+        }
+    }
+    let mut found = Vec::new();
+    for walls in &walls {
+        let Some((low, high)) = bounds(walls) else {
+            continue;
+        };
+        let height = high.z - low.z;
+        let sides = (high - low).truncate();
+        if height.min(sides.max_element()) < SMALLEST_BUILDING_M {
+            continue;
+        }
+        // Façade vue par le vent, point par point.
+        let count = |length: f64| ((length / step).ceil() as usize).max(1);
+        let (wide, tall) = (count(high.y - low.y), count(height));
+        let mut stopped = vec![false; wide * tall];
+        for t in walls {
+            scan(t, 0, dvec2(low.y, low.z) + 0.5 * step, step, |i, j, _| {
+                if i < wide && j < tall {
+                    stopped[i + wide * j] = true;
                 }
-            }
-            found.push(Building {
-                low: low.truncate(),
-                high: high.truncate(),
-                base: low.z,
-                height,
-                ends,
-                row: step,
-                shut: stopped.iter().filter(|s| **s).count() as f64 / total as f64,
             });
         }
-        found
+        // Un dernier point peut tomber juste après le bord.
+        let within = |n: usize, length: f64| (n as f64 + 0.5) * step <= length;
+        let faced = (0..tall).flat_map(|j| (0..wide).map(move |i| (i, j)));
+        let faced = faced.filter(|(i, j)| within(*i, high.y - low.y) && within(*j, height));
+        let total = faced.count().max(1);
+        // De biais, les murs ne remplissent pas le rectangle dans l'axe du vent.
+        let mut ends = vec![[f64::INFINITY, f64::NEG_INFINITY]; wide];
+        for t in walls {
+            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                let (a, b) = if a.y < b.y { (a, b) } else { (b, a) };
+                for (n, ends) in ends.iter_mut().enumerate() {
+                    let y = low.y + (n as f64 + 0.5) * step;
+                    if (a.y..b.y).contains(&y) {
+                        let x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+                        *ends = [ends[0].min(x), ends[1].max(x)];
+                    }
+                }
+            }
+        }
+        found.push(Building {
+            low: low.truncate(),
+            high: high.truncate(),
+            base: low.z,
+            height,
+            ends,
+            row: step,
+            shut: stopped.iter().filter(|s| **s).count() as f64 / total as f64,
+        });
     }
+    found
 }

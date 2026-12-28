@@ -41,7 +41,7 @@ fn choose<T>(catalog: &DsCatalog, q: &Query, then: impl FnOnce(Choice) -> T) -> 
         let ground_z_m = package.course.start.position_m[2];
         // Même choix que le vol, sans calculer le vent.
         obstacles = scenario.wind_mps > 0.0
-            && WindMap::is_needed(&package.scene, &scenario, ground_z_m, CELL_M);
+            && WindMap::is_needed(&package.scene, &scenario, CELL_M);
         let setup = Setup {
             seed: q.seed.unwrap_or(scenario.seed),
             scenario,
