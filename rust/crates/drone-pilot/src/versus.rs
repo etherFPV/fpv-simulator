@@ -400,7 +400,7 @@ mod tests {
             ))
         };
         let rivals = vec![
-            flies("echo PASSAGE 1 1; echo PASSAGE 2 2; echo PASSAGE 3 3; echo ARRIVEE 3; read c"),
+            flies("echo RETARD 1.2; echo PASSAGE 1 1; echo PASSAGE 2 2; echo PASSAGE 3 3; echo ARRIVEE 3; read c"),
             flies("echo PASSAGE 1 1.5; echo ABANDON panne; read c"),
             flies("exit 1"),
         ];
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(v.phase(), Phase::Countdown(3));
         ahead = 5 * S;
         until(&mut v, &mut ahead, &mut all, "nouvelles", |_, n| {
-            n.len() == 4
+            n.len() == 5
         });
         assert!(
             all.contains(&News::Signal) && all.contains(&News::Finished(1)),
@@ -419,6 +419,10 @@ mod tests {
         );
         assert!(all.contains(&News::Out(2, "panne".into())));
         assert!(all.contains(&News::Out(3, "programme arrêté".into())));
+        assert!(all.contains(&News::Late(1)), "{all:?}");
+        assert_eq!([0, 1, 2].map(|k| v.is_late(k)), [false, true, false]);
+        let shown = [1, 2, 3].map(|k| v.pose(k, now_ns()).is_some());
+        assert_eq!(shown, [false; 3], "arrivé ou sorti : plus montré");
         assert_eq!(v.phase(), Phase::Running, "le joueur vole encore");
         // Trois passages, le dernier avant 3 s : premier.
         let now = now_ns() + ahead;
