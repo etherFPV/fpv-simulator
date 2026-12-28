@@ -170,9 +170,9 @@ Fichier : `scripts/empaqueter.sh essai`. Paquet déplacé hors du dépôt, en le
 Essai : `scripts/essai-paquet.sh JEU`, jeu copié hors du dépôt, en lecture seule, dossier personnel vide, réseau isolé, écran virtuel.
 - [x] Shipping, par la manette virtuelle : menu, autre drone choisi, vol en contre-la-montre, pause. Les choix sont relus dans le dossier du joueur ; le dossier du jeu ne change pas ; aucun Betaflight ne reste.
 - [x] Shipping sans Betaflight, sans contenu, sans simulateur : aucun vol, et le menu dit ce qui manque et quoi faire (textes relus sur les images).
-- [ ] Development : pièce (2 portiques, 4 traversées, 0 choc), bando et ses décors, deux tours classés.
+- [x] Development : pièce (2 portiques, 4 traversées, 0 choc), bando et ses décors, deux tours classés.
 - [ ] Records dans le dossier du joueur : attend que le jeu utilise l'API C des records.
-- [ ] Shipping : jeu dans un dossier avec espace et accent, lancé par un lien ; jeu tué net en vol, aucun Betaflight ne reste ; carte ou simulateur modifié d'un octet, refus lisible ; réglages impossibles à enregistrer, le menu le dit.
+- [x] Shipping : jeu dans un dossier avec espace et accent, lancé par un lien ; jeu tué net en vol, aucun Betaflight ne reste ; carte ou simulateur modifié d'un octet, refus lisible ; réglages impossibles à enregistrer, le menu le dit.
 - [x] Images par seconde : voir ci-dessous.
 - [ ] Mesurer la première image, la taille, les durées. Remplacer les estimations ci-dessous.
 
