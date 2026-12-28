@@ -134,7 +134,7 @@ Une correction avant ces séries, trouvée par calcul : l'anticipation comptait 
 **Limite connue** : le pilote connaît sa propre place et, quand il voit la cible, sa distance exacte. Un joueur l'estime à l'œil.
 
 - [x] **Aller quelque part** : points libres tous les 2 m, reliés si une boule de 0,8 m y passe sans rien toucher ; plus court chemin, ralenti avant chaque virage. Points calculés au lancement.
-- [x] **Décisions**, 10 fois par seconde : *approcher* une place dégagée avec vue, à 8 à 15 m ; *viser* tant que la place devant lui est libre ; *fuir* derrière un obstacle après une touche reçue (le joueur ne sait pas qu'il est visé, lui non plus). *Réparer* au stand : plus tard, avec l'arène.
+- [x] **Décisions**, 10 fois par seconde : *approcher* une place dégagée avec vue, à 8 à 15 m ; *viser* tant que la place devant lui est libre ; *fuir* derrière un obstacle après une touche reçue (le joueur ne sait pas qu'il est visé, lui non plus). *Réparer* au stand : dès que deux hélices ont deux touches ou plus.
 - [x] **Il ne triche pas** : cible connue seulement si elle est vue, sinon dernière place vue ; mêmes cône, jauge et recharge que le joueur. Il connaît le décor, comme un joueur qui a déjà volé la carte.
 
 | Essai | Seuil |
@@ -153,10 +153,17 @@ Une correction avant ces séries, trouvée par calcul : l'anticipation comptait 
 | Passages ; vues | 3 m au moins ; aucune ligne libre de plus de 30 m à hauteur de vol |
 | Drone lancé contre chaque côté et le filet | reste dedans |
 
+**Demandé à simu-card** (tailles de la conception ; [supposé] pour ce qui vient du pilote) :
+1. Taille : 60 × 40 × 15 m, murs et filet pleins pour les collisions, sol compris.
+2. Obstacles : 8 à 12, passages de 3 m au moins ; aucun couloir libre de plus de 30 m à hauteur de vol.
+3. Départs : face à face, à 50 m l'un de l'autre, sans vue directe, 1,6 m libre autour [supposé].
+4. Équité : la carte tournée d'un demi-tour est la même, à 1 cm près [supposé], obstacles, départs et stands compris.
+5. Deux stands plats, un par moitié, 1 m de rayon, 2,5 m libres au-dessus [supposé].
+
 ## Lot S : duel entier, sans Unreal
 **En attendant l'arène**, les duels se jouent sur le bando. Mêmes seuils ; un résultat y est une indication, l'essai qui compte se fera dans l'arène.
 
-- [x] Sur les messages du lot S de la course : poses, état de l'adversaire, puis « hélice », « tir reçu » et « réapparition » ; la fermeture du tube dit la fin. Une file pleine perd des poses, jamais une touche. « Pause » viendra avec le jeu (lot J).
+- [x] Sur les messages du lot S de la course : poses, état de l'adversaire, puis « hélice », « tir reçu » et « réapparition » ; la fermeture du tube dit la fin. Une file pleine perd des poses, jamais une touche. « Pause » et « reprise » suivent la pause du joueur.
 - [x] `drone-headless duel REGLES.toml --niveau A --contre B --graine N` : deux pilotes, un arbitre.
 - [x] `scripts/duels.sh`, commande à part : 3 duels ensemble au plus, environ 25 min par série de 20.
 
@@ -192,6 +199,21 @@ Une correction avant ces séries, trouvée par calcul : l'anticipation comptait 
 **Fait** : `tests/planted.rs`, cinq essais avec deux vrais Betaflight : tué à l'abri du départ, tué à 250 ms de jauge, figé, Betaflight seul figé, sans temps réel. La mort pendant les 5 s d'attente d'une réapparition est essayée sur l'arbitre seul.
 
 Échoue si l'arbitre attend une réponse, ou garde la dernière pose comme cible.
+
+**Suite, 28/12 (branche `duel-suite`)**, avec le vrai Betaflight, chaque essai vu échouer en cassant sa règle :
+- **Stand** : il s'y pose, attend 5 s, ses hélices reviennent à 1, il repart. Rare en 5 touches, car il faut deux hélices touchées deux fois. Un stand qui ne répare pas en 8 s est quitté pour l'autre.
+- **Pause** : 40 s sans perdre l'adversaire, qui continue d'envoyer sa place ; temps, jauges et hélices ne changent pas.
+- **Drone coincé** : cas provoqué (hélices sans effet), déclaré tombé après 3 s, il réapparaît et revole. Sans la règle, il ne repart jamais. Le blocage d'origine (graine 16) a été revolé trois fois : il ne s'est pas reproduit, les duels ne se rejouant pas à l'identique.
+
+Dix duels moyens sur le bando, graines 1 à 10 :
+
+| Version | Victoires (place 0 à place 1) | Touches | Durée | Hors de 2 à 8 touches | Drones ayant touché le décor |
+|---|---|---|---|---|---|
+| Avant | 5 à 5 | 29 à 34 | 20 à 71 s | 2 | non relevé ici |
+| Coincé corrigé | 6 à 4 | 45 à 28 (62 %) | 18 à 71 s | 3 | 0 |
+| Avec stands et pause | 5 à 5 | 43 à 34 (56 %) | 21 à 109 s | 3 | 3 |
+
+**Le critère des 8 touches reste manqué**, sans changement du critère ni du seuil. Dix duels ne montrent pas de différence nette entre versions. Machine chargée pendant ces vols ; aucun silence de Betaflight.
 
 ## Lot J : duel jouable (`drone-cabi`, `Plugins/`)
 - [ ] API, prochain numéro libre : lancer le duel, état des deux places, jauges, événements. Unreal ne calcule aucun angle.
