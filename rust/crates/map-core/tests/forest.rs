@@ -365,6 +365,7 @@ fn fallen_trunks_keep_clear_and_never_float() {
             seen += 1;
             let what = format!("{seed} : {}", log.key);
             let (ends, big) = (log.ends.map(DVec3::truncate), log.radii[0]);
+            let mut heights = [f64::INFINITY, f64::NEG_INFINITY];
             for k in 0..=100 {
                 let share = f64::from(k) / 100.0;
                 let p = ends[0].lerp(ends[1], share);
@@ -373,9 +374,11 @@ fn fallen_trunks_keep_clear_and_never_float() {
                 // Prisme à 12 faces : son dessous est au plus à un rayon de l'axe.
                 let radius = log.radii[0] + share * (log.radii[1] - log.radii[0]);
                 let under = log.ends[0].z - radius * libm::cos(std::f64::consts::PI / 12.0);
-                let gap = under - soil(p);
+                let ground = soil(p);
+                let gap = under - ground;
                 assert!(gap < 0.02, "{what} flotte de {gap:.2} m");
                 assert!(gap > -2.0 * radius, "{what} enterré");
+                heights = [heights[0].min(ground), heights[1].max(ground)];
                 for g in &b.course.gates {
                     let (s, c) = libm::sincos(g.azimuth_deg.to_radians());
                     let side = DVec2::new(-s, c) * (g.width_m / 2.0);
@@ -393,9 +396,82 @@ fn fallen_trunks_keep_clear_and_never_float() {
                 let free = hut(p + across).min(hut(p - across));
                 assert!(free > 0.3 - 0.05, "{what} touche la cabane");
             }
+            // Le relief sous lui reste sous un demi-rayon.
+            let relief = heights[1] - heights[0];
+            assert!(
+                relief < 0.5 * big + 0.02,
+                "{what} : {relief:.2} m de relief"
+            );
         }
     }
     assert!(seen > 60, "{seen}");
+}
+
+/// Un portique le long d'un tronc couché : à 20 cm de son écorce, le tronc part ; à 40 cm, il reste.
+#[test]
+fn a_fallen_trunk_keeps_thirty_centimetres_from_a_gate() {
+    let (mut gone, mut kept) = (0, 0);
+    for seed in 0..8 {
+        let d = wood(seed, json!({ "fallen_trunks": 1 }));
+        let first = logs(&made(&d)).remove(0);
+        let [a, b] = first.ends.map(DVec3::truncate);
+        let (middle, along) = ((a + b) / 2.0, (b - a).normalize());
+        let with = |free: f64| {
+            let at = middle + along.perp() * (first.radii[0] + free);
+            let yaw = libm::atan2(along.y, along.x).to_degrees() - 90.0;
+            let mut d = d.clone();
+            let beside = gate("decor", at.x, at.y, yaw);
+            d["course"]["elements"].as_array_mut().unwrap().push(beside);
+            let document = Document::from_json(&d.to_string()).unwrap();
+            let made = build(&document, Quality::Final);
+            made.is_ok_and(|b| logs(&b).iter().any(|l| l.key == first.key))
+        };
+        gone += u32::from(!with(0.2));
+        kept += u32::from(with(0.4));
+    }
+    assert_eq!([gone, kept], [8, 8]);
+}
+
+/// Le refus compte chaque cause à part, et la hauteur qu'il annonce suffit.
+#[test]
+fn the_refusal_tells_what_to_change() {
+    let asked = |height: f64, ground: Value, radius: f64| {
+        let mut d = wood(1, json!({ "fallen_trunks": 4, "trunk_radius_m": radius }));
+        d["layers"][0] = ground;
+        for e in d["course"]["elements"].as_array_mut().unwrap() {
+            e["center_height_m"] = json!(height);
+        }
+        build(
+            &Document::from_json(&d.to_string()).unwrap(),
+            Quality::Final,
+        )
+        .map_err(|e| e.message)
+    };
+    let number = |message: &str, before: &str| -> f64 {
+        let rest = message.split(before).nth(1).unwrap().trim_start();
+        let end = rest.find(|c: char| !c.is_ascii_digit() && c != '.');
+        rest[..end.unwrap_or(rest.len())].parse().unwrap()
+    };
+    let flat = json!({ "id": "sol", "gen": "terrain.flat" });
+    for radius in [0.35, 0.8] {
+        let low = asked(1.1, flat.clone(), radius).unwrap_err();
+        assert_eq!(number(&low, "trop bas :"), 4.0, "{low}");
+        assert_eq!(number(&low, "en pente :"), 0.0, "{low}");
+        let enough = number(&low, "il faut");
+        assert!(
+            asked(enough, flat.clone(), radius).is_ok(),
+            "{enough} m : {low}"
+        );
+        assert!(
+            asked(enough - 0.5, flat.clone(), radius).is_err(),
+            "{enough} m"
+        );
+    }
+    let hills =
+        json!({ "id": "sol", "gen": "terrain.noise", "params": { "amp_m": 4, "scale_m": 40 } });
+    let steep = asked(8.0, hills, 0.1).unwrap_err();
+    assert_eq!(number(&steep, "trop bas :"), 0.0, "{steep}");
+    assert!(number(&steep, "en pente :") >= 1.0, "{steep}");
 }
 
 /// De gros troncs ne se touchent pas, et une densité qu'ils ne permettent pas est refusée.
