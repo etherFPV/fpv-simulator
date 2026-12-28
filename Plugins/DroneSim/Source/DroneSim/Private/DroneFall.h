@@ -55,8 +55,8 @@ class ADroneFall : public AActor
 
 public:
 	ADroneFall();
-	/** Dehors seulement, avant le vol. `Haze` : clarté de l'ambiance. */
-	void Show(const DsWeather& Weather, float Haze);
+	/** Dehors seulement, avant le vol. `Haze` : clarté de l'ambiance ; `Detail` : `FDronePilotOptions::Rain`. */
+	void Show(const DsWeather& Weather, float Haze, int32 Detail = 3);
 	virtual void Tick(float DeltaSeconds) override;
 
 private:

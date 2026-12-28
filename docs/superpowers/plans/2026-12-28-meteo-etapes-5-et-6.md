@@ -389,14 +389,14 @@ La lecture du champ seule doit rester sous **1 µs au p99 pour cinq points**. Au
 
 ## État des lots P1, P2 et N au 28/12/2026
 
-Code et essais écrits sur la branche `meteo-image`, **pas compilés, rien de mesuré** : les cases restent ouvertes jusqu'aux essais. Choix faits en l'écrivant :
+Écrit sur la branche `meteo-image`. Partie Rust et contenu contrôlés ; partie Unreal **pas compilée, rien de mesuré** : ses cases restent ouvertes jusqu'aux essais. Choix faits en l'écrivant :
 - La limite de visibilité de la neige n'est pas contrôlée : le scénario ne nomme aucune classe.
-- La carte des toits est lue à la demande : `package_roofs`, dernière fonction de l'API 21. Les arbres n'abritent pas.
+- La carte des toits est lue à la demande : `package_roofs`, dernière fonction de l'API 22. Les arbres n'abritent pas.
 - Vitesse des gouttes : 9,65 − 10,3·e^(−0,6·D), citée par des articles récents pour Atlas et al. 1973 [article d'origine non lu]. Flocon : 1 m/s [Supposé].
 - Aucune lentille de caméra n'existe dans le code : les gouttes sont un passage à part, sans déformation d'objectif.
 - L'anneau propose aussi « couvert » : la pluie sous un ciel bleu surprend. La météo ne force pas l'ambiance choisie.
-- Réglages : `DroneSim.Pluie`, `DroneSim.Gouttes` et `DroneSim.Nuit`, dans la console seulement ; pas encore de ligne dans les menus.
-- Sol mouillé : pas fait. Exposition, lune, ciel et lueur de nuit : valeurs supposées, jamais vues à l'écran.
+- Réglages : une ligne « Pluie, neige » dans Réglages, Image, à quatre valeurs (masquée, dans l'air, sans gouttes, complète) : l'écran ne tient pas une ligne par effet. Un par un, pour mesurer : `DroneSim.Pluie`, `DroneSim.Gouttes`, `DroneSim.SolMouille` et `DroneSim.Nuit` dans la console.
+- Sol mouillé : plus sombre et plus lisse, le sol seulement. Limite : il est mouillé sous les toits aussi. Exposition, lune, ciel et lueur de nuit : valeurs supposées, jamais vues à l'écran.
 - `scripts/decors.sh` est à relancer : sans `M_Pluie`, `M_Gouttes`, `M_Portique` et `M_CielNuit`, rien ne s'affiche.
 - La lumière des portiques à 30 m et la clarté du sol restent à mesurer sur des captures : aucun essai automatique ne le fait.
 

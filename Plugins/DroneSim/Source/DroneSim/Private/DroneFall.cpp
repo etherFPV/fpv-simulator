@@ -22,6 +22,7 @@
 
 static TAutoConsoleVariable<bool> CVarFall(TEXT("DroneSim.Pluie"), true, TEXT("Montre la pluie et la neige dans l'air. Lu au début du vol."));
 static TAutoConsoleVariable<bool> CVarDrops(TEXT("DroneSim.Gouttes"), true, TEXT("Montre les gouttes sur l'objectif. Lu au début du vol."));
+static TAutoConsoleVariable<bool> CVarGround(TEXT("DroneSim.SolMouille"), true, TEXT("Assombrit et lisse le sol sous la pluie. Lu au début du vol."));
 
 namespace
 {
@@ -164,18 +165,22 @@ ADroneFall::ADroneFall()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Centre"));
 }
 
-void ADroneFall::Show(const DsWeather& Weather, float Haze)
+void ADroneFall::Show(const DsWeather& Weather, float Haze, int32 Detail)
 {
-	if (Weather.precipitation == DS_PRECIPITATION_NONE)
+	if (Weather.precipitation == DS_PRECIPITATION_NONE || Detail <= 0)
 	{
 		return;
 	}
-	if (const TActorIterator<ADroneGeneratedMap> Map(GetWorld()); Map && !Roofs.Read(**Map))
+	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
+	if (Map && !Roofs.Read(**Map))
 	{
 		UE_LOG(LogDroneSim, Warning, TEXT("DRONESIM_PLUIE toits illisibles : rien n'est montré"));
 		return;
 	}
 	Field.Start(Weather);
+	// La neige ne tient pas au sol et ne le mouille pas.
+	const bool bRain = Weather.precipitation == DS_PRECIPITATION_RAIN;
+	const int32 Wetted = Map && bRain && Detail >= 2 && CVarGround.GetValueOnGameThread() ? Map->WetGround() : 0;
 	UMaterialInstanceDynamic* Water = CVarFall.GetValueOnGameThread() ? Material(TEXT("/Game/Decor/M_Pluie"), *this) : nullptr;
 	if (Water)
 	{
@@ -192,7 +197,7 @@ void ADroneFall::Show(const DsWeather& Weather, float Haze)
 		Streaks->AddInstances(Hidden, false, true);
 	}
 	// Un flocon rebondit sur l'objectif ou fond peu à peu : rien n'est montré.
-	if (CVarDrops.GetValueOnGameThread() && Weather.precipitation == DS_PRECIPITATION_RAIN)
+	if (bRain && Detail >= 3 && CVarDrops.GetValueOnGameThread())
 	{
 		Drops = Material(TEXT("/Game/Decor/M_Gouttes"), *this);
 	}
@@ -204,7 +209,7 @@ void ADroneFall::Show(const DsWeather& Weather, float Haze)
 		Lens->bEnabled = false;
 		Lens->Settings.AddBlendable(Drops, 1);
 	}
-	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_PLUIE sorte=%s traits=%d objectif=%s"), Weather.precipitation == DS_PRECIPITATION_SNOW ? TEXT("neige") : TEXT("pluie"), Streaks ? Field.Num() : 0, Drops ? TEXT("oui") : TEXT("non"));
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_PLUIE sorte=%s traits=%d sols=%d objectif=%s"), bRain ? TEXT("pluie") : TEXT("neige"), Streaks ? Field.Num() : 0, Wetted, Drops ? TEXT("oui") : TEXT("non"));
 }
 
 void ADroneFall::Tick(float DeltaSeconds)

@@ -38,6 +38,8 @@ public:
 	const DsPackage* GetPackage() const { return Package; }
 	/** La nuit : même forme, autre matière sur les portiques. */
 	void LightGates(class UMaterialInterface& Glow);
+	/** Sol plus sombre et plus lisse, sous les toits aussi : la matière ne les connaît pas. Rend le nombre de morceaux mouillés. */
+	int32 WetGround();
 
 	/** Distance, en cm, entre un point et la surface la plus proche, câbles affichés compris. Pour un modèle 3D : sa forme simple. */
 	double DistanceToSurface(const FVector& Point) const;
@@ -51,7 +53,16 @@ public:
 	/** Départ, puis portiques dans l'ordre du parcours, en mètres. */
 	TArray<FVector> GetRoute() const;
 
+	/** Vrai si la carte a des arbres. */
+	bool IsForest() const { return bForest; }
+	/** Un arbre au sommet de chaque tronc debout : une image, que rien ne touche. */
+	void AddTrees(const TArray<FTransform>& Trunks);
+	/** Pose ces arbres en image, sans choc, une liste par modèle. */
+	void PlantEdge(const TCHAR* Name, const TArray<TArray<FTransform>>& Places);
+
 private:
+	/** Lisière entre ces deux distances de la carte, en cm, si elle a une forêt. */
+	void AddEdge(const TCHAR* Name, double Near, double Far);
 	void AddShape(const DsMesh& Mesh, uint32 Rank);
 	/** Forme d'un maillage. `Points` : ses coins, trois par triangle. `Normals` : une par sommet, ou vide pour des arêtes franches. */
 	class UStaticMesh* MakeAsset(const DsMesh& Mesh, TArray<FVector>& Points, const TArray<FVector>& Normals);
@@ -67,6 +78,10 @@ private:
 	FString Error;
 	/** Vrai tant qu'aucun sol n'a d'image. */
 	bool bPlainGround = true;
+	/** Des arbres : le sol est celui d'un sous-bois. */
+	bool bForest = false;
+	/** Place de chaque arbre debout. */
+	TArray<FVector2D> TrunkSpots;
 	FBox Scenery = FBox(ForceInit);
 	/** Un point 20 cm sous chaque lampe. */
 	TArray<FVector> LampPoints;
@@ -78,6 +93,9 @@ private:
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Cylinders;
 	UPROPERTY()
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Balls;
+	/** Sol de la carte et son prolongement. */
+	UPROPERTY()
+	TArray<TObjectPtr<class UMeshComponent>> GroundParts;
 	/** Formes, barres et bouts des portiques. */
 	UPROPERTY()
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> GateParts;
@@ -89,6 +107,8 @@ private:
 
 namespace DroneSim
 {
+/** Arbres à plus de `Near` et moins de `Far` cm de la carte, un par carré de côté `Step`, une liste par modèle. */
+TArray<TArray<FTransform>> EdgeTrees(const FBox2D& Map, double Step, double Near, double Far);
 /** Place d'un point dans l'image d'une surface, en mètres. Le haut de l'image reste en haut des murs. */
 struct FSurfaceAxes
 {

@@ -26,6 +26,8 @@ public:
 	void SetSpeeds(const double (&RadPerSecond)[4], double Hover = 1063);
 	/** Vitesse de l'air sur le drone, en m/s : le souffle du vent, à part des hélices. */
 	void SetAir(double MetresPerSecond);
+	/** De 0 à 1. */
+	void SetVolumes(float Motors, float Wind);
 	virtual int32 OnGenerateAudio(float* Out, int32 NumSamples) override;
 
 	/** Pour les mesures : durée produite, en secondes, et plus forte valeur. */
@@ -50,6 +52,7 @@ private:
 	/** Niveau demandé du souffle du vent, niveau lissé, et bruit filtré de chaque oreille. */
 	std::atomic<float> Gust = 0;
 	double GustLevel = 0;
+	std::atomic<float> MotorVolume = 1, WindVolume = 1;
 	float GustNoise[2] = {};
 	std::atomic<int64> Frames = 0;
 	std::atomic<float> Peak = 0;
@@ -65,6 +68,8 @@ public:
 	UDroneSoundComponent(const FObjectInitializer& Initializer);
 	/** Une fois par image. Silence en pause ou si la simulation est arrêtée. */
 	void Follow(const DsSeatState& State, double Hover, double AirSpeed);
+	/** De 0 à 1, pour tout le vol. */
+	void SetVolumes(float Motors, float Wind);
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 protected:
@@ -72,4 +77,5 @@ protected:
 
 private:
 	TSharedPtr<FRotorSound, ESPMode::ThreadSafe> Sound;
+	float MotorVolume = 1, WindVolume = 1;
 };
