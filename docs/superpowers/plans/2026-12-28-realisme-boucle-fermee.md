@@ -27,12 +27,14 @@ D'après la notice et les réglages publiés avec les vols TII (CC BY 4.0) :
 
 ## Tâche 1 : porte. Retrouve-t-on le contrôleur réel ?
 SITL reçoit le **gyro réel** et les **voies réelles** ; sa sortie est comparée aux commandes moteur notées. Notre physique n'intervient pas.
-- [ ] Extraire les voies ; noter licence, empreinte, cadence, trous.
-- [ ] Vérifier que SITL 4.3.1 se compile et accepte nos paquets, dans un dossier et un processus séparés (GPL). Sinon, version du jeu, et le dire.
-- [ ] Essai sur un vol fabriqué par notre boucle : la sortie est retrouvée à 5 % près ; un gain P changé de 30 % fait échouer.
-- [ ] Mesurer par axe : erreur entre 3 et 15 Hz (100 % équivaut à prédire zéro) et retard.
+- [x] Extraire les voies ; noter licence, empreinte, cadence, trous.
+- [x] Vérifier que SITL 4.3.1 se compile et accepte nos paquets, dans un dossier et un processus séparés (GPL). Sinon, version du jeu, et le dire.
+- [x] Essai sur un vol fabriqué par notre boucle : la sortie est retrouvée à 5 % près ; un gain P changé de 30 % fait échouer.
+- [x] Mesurer par axe : erreur entre 3 et 15 Hz (100 % équivaut à prédire zéro) et retard.
 
 **Porte ouverte pour un montage** si l'erreur est de 30 % au plus et le retard de 5 ms au plus, en roulis **et** en tangage, sur trois vols sur quatre au moins. **Fermée** : pas de tâche 3 pour ce montage ; écrire « comparaison non honnête, contrôleur inconnu ». Ne pas chercher les gains qui l'ouvriraient.
+
+**Résultat, 28/12/2026 : fermée pour les quatre montages.** Tâche 3 sans objet. Étude : `docs/etudes/2026-12-28-boucle-fermee.md`.
 
 ## Tâche 2 : écart de commande avant/arrière, sous 2 Hz
 Le vol réel impose vitesse et attitude ; la rotation du modèle est libre et Betaflight la tient sur la rotation mesurée. On compare `(avant − arrière)` et `(gauche − droite)` aux commandes notées, au-dessus de 4 m/s.

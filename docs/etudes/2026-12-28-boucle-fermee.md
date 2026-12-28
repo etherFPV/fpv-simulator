@@ -84,3 +84,24 @@ Erreur médiane après recalage, 3 à 15 Hz. Aucun vol ne passe.
 | 08p | 60, 60, 85 % | **4, 3, 2 %** | 43, 33, 20 % |
 
 **Essai réussi.** Les butées de SITL retombent au niveau du vol.
+
+## Porte, seconde mesure : fermée partout
+Erreur médiane après recalage, 3 à 15 Hz ; 100 % équivaut à prédire zéro. Il fallait 30 % et 5 ms.
+
+| Montage | Vols réussis | Roulis | Tangage | Lacet, sans verdict | Porte |
+|---|---|---|---|---|---|
+| 0, autonome, petits circuits | 0 sur 8 | 116 %, −2 ms | 131 %, +4 ms | 104 % | **Fermée** |
+| 1, autonome, grand circuit | 0 sur 4 | 85 %, +6 ms | 97 %, +8 ms | 73 % | **Fermée** |
+| 2, piloté, petits circuits | 0 sur 8 | 172 %, +7 ms | 151 %, +1 ms | 197 % | **Fermée** |
+| 3, piloté, grand circuit | 0 sur 4 | 90 %, +32 ms | 147 %, +22 ms | 180 % | **Fermée** |
+
+Avec les commandes reconstruites à 500 Hz : 115 et 125 %, 84 et 99 %, 185 et 152 %, 88 et 144 %. Même verdict. Le meilleur axe d'un vol est à 74 %, plus du double du seuil. Quand l'erreur approche 100 %, le retard trouvé ne veut plus rien dire.
+
+**Comparaison non honnête, contrôleur inconnu.** La tâche 3 n'est donc lancée pour aucun montage, et aucun gain n'a été cherché pour ouvrir la porte.
+
+### Ce que l'on peut en dire
+- **Correction d'une erreur de cette étude** : le profil 0 n'est pas celui du montage 2. L'ordre qu'il donne s'écarte du gyro de 30 à 35 % en roulis et en tangage, contre 4 à 5 % pour le profil 1 au montage 0 (`essais/boucle/profils.py`). Le seul montage aux rates connus est le **0**. Pour les autres, les rates publiés sont faux, et cela suffit à fermer la porte.
+- **Montage 0** : malgré les bons rates, SITL s'agite 1,6 à 2,1 fois trop en roulis et en tangage sur les lemniscates, où il ne bute presque pas (1 à 9 % du temps). Les gains publiés ne reproduisent donc pas ces commandes. Causes possibles, non départagées : autres gains en vol, filtre RPM et notch absents, compensation de tension, gyro noté déjà filtré ou bruité.
+- **Limite** : SITL bute encore 28 à 34 % du temps sur les ellipses du montage 0, 37 % au montage 1, 60 à 98 % aux montages 2 et 3. Le rappel ne compense pas des rates faux. Les chiffres de ces montages disent « pas le bon contrôleur », rien de plus.
+- **Non retenu** : une régression semblait montrer que les journaux eux-mêmes empêchent d'atteindre 30 %. Elle laisse autant d'inexpliqué sur un vol fabriqué, donc elle ne prouve rien.
+

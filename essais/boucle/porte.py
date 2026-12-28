@@ -4,6 +4,7 @@ Usage : porte.py <dossier des CSV> <dossier des sorties « ouverte »> [vol...]
 Erreur : écart efficace une fois le meilleur retard retiré, en % de la commande réelle ; prédire
 zéro donne 100. Retard : décalage qui rend cette erreur la plus petite, positif quand la commande
 réelle vient après celle de SITL. Seuils du plan : 30 %, 5 ms, trois vols sur quatre.
+Des commandes notées à plus de 100 Hz sont d'abord coupées à 40 Hz, comme celles de SITL : pas de repliement.
 """
 import glob, os, sys
 import numpy as np
@@ -26,6 +27,9 @@ def mesurer(reel, modele):
     grille = np.arange(t[0], t[-1], 0.01)
     en_vol = np.flatnonzero(np.interp(grille, t, u.mean(1)) > 0.12)
     k = np.arange(max(en_vol[0] + 100, 100), min(en_vol[-1] - 100, len(grille) - 100))
+    if np.median(np.diff(t)) < 5e-3:
+        coupe = lambda t0, x: S.sosfiltfilt(S.butter(4, 40, fs=1 / np.median(np.diff(t0)), output="sos"), x, axis=0)
+        u, m = coupe(t, u), coupe(tm, m)
     axes = lambda t0, x, g: np.column_stack([np.interp(g, t0, c) for c in x.T]) @ MIX.T
     R = S.sosfiltfilt(BANDE, axes(t, u, grille), axis=0)[k]
     E = np.array([
