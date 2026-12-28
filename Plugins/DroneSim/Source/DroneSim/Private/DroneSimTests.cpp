@@ -4,11 +4,13 @@
 #include "DronePawn.h"
 #include "DroneRaceOsd.h"
 #include "DroneSimConvert.h"
+#include "DroneSimLibrary.h"
 #include "DroneSimSubsystem.h"
 #include "DroneSound.h"
 #include "DroneWeather.h"
 #include "Components/StaticMeshComponent.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -170,6 +172,23 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 	TestTrue(TEXT("carte inconnue"), !Unknown->GetView() && Unknown->GetError().Contains(TEXT("etherfpv.base/absente")));
 	World->DestroyWorld(false);
 	Api->close_catalog(Catalog);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimPathsTest, "DroneSim.Chemins",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Dans l'éditeur, les fichiers viennent du dépôt. Le jeu empaqueté est essayé par scripts/empaqueter.sh. */
+bool FDroneSimPathsTest::RunTest(const FString&)
+{
+	const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	const FString Library = DroneSim::GameFile(DroneSim::EGameFile::Library), Betaflight = DroneSim::GameFile(DroneSim::EGameFile::Betaflight), Base = DroneSim::GameFile(DroneSim::EGameFile::Base);
+	TestEqual(TEXT("simulateur"), Library, Project / TEXT("rust/target/release/libdrone_cabi.so"));
+	TestEqual(TEXT("Betaflight"), Betaflight, Project / TEXT("external/betaflight/obj/main/betaflight_SITL.elf"));
+	TestEqual(TEXT("contenus"), Base, Project / TEXT("extensions/etherfpv.base"));
+	TestTrue(TEXT("simulateur présent"), FPaths::FileExists(Library));
+	TestTrue(TEXT("Betaflight présent"), FPaths::FileExists(Betaflight));
+	TestTrue(TEXT("contenus présents"), FPaths::FileExists(Base / TEXT("extension.toml")));
 	return true;
 }
 

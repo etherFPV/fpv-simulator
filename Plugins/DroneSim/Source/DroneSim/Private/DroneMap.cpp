@@ -6,6 +6,7 @@
 #include "DroneGeneratedMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
+#include "DroneTestOptions.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -145,7 +146,7 @@ void DroneSim::BuildTestField(UWorld& World)
 	Exact.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	// Option de mise au point : écart latéral du départ, en mètres.
 	double Aside = 0;
-	FParse::Value(FCommandLine::Get(), TEXT("DroneDepartY="), Aside);
+	DRONE_TEST_VALUE("DroneDepartY=", Aside);
 	World.SpawnActor<APlayerStart>(FVector(0, 100 * Aside, 100), FRotator::ZeroRotator, Exact);
 }
 

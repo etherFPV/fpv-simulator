@@ -5,6 +5,7 @@
 #include "DroneMap.h"
 #include "DronePawn.h"
 #include "DroneSimConvert.h"
+#include "DroneTestOptions.h"
 #include "DroneWeather.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -23,22 +24,16 @@ namespace
 constexpr double SampleDelay = 0.002;
 const TCHAR* const BasePrefix = TEXT("etherfpv.base/");
 
-FString InProject(const TCHAR* Path)
-{
-	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Path);
-}
-
 FString BetaflightProgram()
 {
-	return InProject(TEXT("external/betaflight/obj/main/betaflight_SITL.elf"));
+	return DroneSim::GameFile(DroneSim::EGameFile::Betaflight);
 }
 
 /** Vol ou mesure sans pilote : le jeu donne lui-même les commandes et ne demande aucune radio,
  * qu'il prendrait sinon à un autre essai de la machine. */
 bool FliesAlone()
 {
-	const TCHAR* Line = FCommandLine::Get();
-	return FParse::Param(Line, TEXT("DroneDemo")) || FParse::Param(Line, TEXT("DroneRendu")) || FParse::Param(Line, TEXT("DroneLatence"));
+	return DRONE_TEST_FLAG("DroneDemo") || DRONE_TEST_FLAG("DroneRendu") || DRONE_TEST_FLAG("DroneLatence");
 }
 
 /** Dossier des fichiers écrits pendant un vol. Un vol d'essai donne le sien par -DroneDossier= :
@@ -46,22 +41,16 @@ bool FliesAlone()
 FString FlightFolder(const TCHAR* Name)
 {
 	FString Own;
-	return FParse::Value(FCommandLine::Get(), TEXT("DroneDossier="), Own) && !Own.IsEmpty() ? Own / Name : InProject(*(FString(TEXT("Saved/DroneSim/")) + Name));
+	return DRONE_TEST_VALUE("DroneDossier=", Own) && !Own.IsEmpty() ? Own / Name : FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DroneSim") / Name);
 }
 
-/** Une option qui vole directement. */
 /** Voies calculées ici : jamais classées, sauf un vol d'essai qui le demande. Le jeu livré ne connaît pas cette option. */
 uint32 CallerSource()
 {
-#if !UE_BUILD_SHIPPING
-	if (FliesAlone() && FParse::Param(FCommandLine::Get(), TEXT("DroneEssaiClasse")))
-	{
-		return DS_INPUT_TEST_RADIO;
-	}
-#endif
-	return DS_INPUT_CALLER;
+	return FliesAlone() && DRONE_TEST_FLAG("DroneEssaiClasse") ? DS_INPUT_TEST_RADIO : DS_INPUT_CALLER;
 }
 
+/** Une option qui vole directement. */
 bool FliesAtOnce()
 {
 	const TCHAR* Line = FCommandLine::Get();
@@ -73,7 +62,7 @@ bool FliesAtOnce()
 			return true;
 		}
 	}
-	return FParse::Param(Line, TEXT("DroneDemo")) || FParse::Param(Line, TEXT("DroneRendu")) || FParse::Param(Line, TEXT("DroneLatence"));
+	return FliesAlone();
 }
 
 /** Même dossier que `drone-headless radio`. */
@@ -95,7 +84,7 @@ IDroneSimFlight* IDroneSimFlight::Get(const UGameInstance* Game)
 
 FString DroneSim::BaseFolder()
 {
-	return InProject(TEXT("extensions/etherfpv.base"));
+	return GameFile(EGameFile::Base);
 }
 
 TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
@@ -537,7 +526,7 @@ bool UDroneSimSubsystem::LoadWeather()
 	}
 	const DsApi* Api = DroneSim::Api();
 	uint64 Seed = 0;
-	const bool bSeed = FParse::Value(FCommandLine::Get(), TEXT("DroneGraine="), Seed);
+	const bool bSeed = DRONE_TEST_VALUE("DroneGraine=", Seed);
 	// Même taille, mais deux types pour le compilateur.
 	const uint64_t Given = Seed;
 	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());

@@ -3,6 +3,7 @@
 
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
+#include "DroneTestOptions.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
@@ -66,7 +67,7 @@ bool FDroneRenderTest::Tick(AActor& Eye, const FBox& Scenery, const TArray<FVect
 	const double Moments[] = { 0.08, 0.76 };
 	for (int32 i = 0; i < 2; ++i)
 	{
-		if (!bCaptured[i] && Elapsed < Warm && Share > Moments[i] && FParse::Value(FCommandLine::Get(), TEXT("DroneCapture="), Capture))
+		if (!bCaptured[i] && Elapsed < Warm && Share > Moments[i] && DRONE_TEST_VALUE("DroneCapture=", Capture))
 		{
 			bCaptured[i] = true;
 			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), i ? TEXT("-dedans.png") : TEXT("-dehors.png")), false, false);

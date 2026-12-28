@@ -1,5 +1,6 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "Containers/Ticker.h"
+#include "DroneTestOptions.h"
 #include "DroneUiFakeBackend.h"
 #include "DroneUiSimBackend.h"
 #include "Engine/Engine.h"
@@ -56,7 +57,7 @@ class FDroneUiModule : public IModuleInterface
 		{
 			return;
 		}
-		const bool bDemo = FParse::Param(FCommandLine::Get(), TEXT("DroneUiDemo"));
+		const bool bDemo = DRONE_TEST_FLAG("DroneUiDemo");
 		IDroneSimFlight* Sim = IDroneSimFlight::Get(GEngine->GameViewport->GetGameInstance());
 		if (!bDemo && !(Sim && Sim->IsMenu()))
 		{
