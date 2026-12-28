@@ -36,7 +36,7 @@ namespace DroneUiStyle
 
 	constexpr double HeadTop = 58;
 	constexpr double HomeTop = 248, HomeRow = 96, HomeWidth = 544;
-	/** Accueil de plus de six menus : l'état de l'appareil reste visible dessous. */
+	/** Accueil de plus de six menus : l'état de l'appareil reste visible dessous. Ailleurs, dès huit lignes, pour ne pas toucher l'aide. */
 	constexpr double HomeSmallRow = 82;
 	constexpr double FlightTop = 192, FlightRow = 76, GoRow = 88, FlightWidth = 672, LabelWidth = 128;
 	/** Le menu s'élargit pour les grands textes, jusqu'ici. */

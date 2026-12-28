@@ -79,6 +79,11 @@ FDroneUiTuning FDroneUiSimBackend::TuningPreset(int32 Type, int32 Preset, const 
 	return FromSim(FDroneSimTuner::Preset(Type, Preset, ToSim(From)));
 }
 
+double FDroneUiSimBackend::FullStick(const FDroneUiTuning& Tuning, int32 Axis) const
+{
+	return FDroneSimTuner::FullStick(ToSim(Tuning), Axis);
+}
+
 void FDroneUiSimBackend::TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const
 {
 	FDroneSimTuner::FNumbers Low, High;

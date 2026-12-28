@@ -17,7 +17,7 @@ void FDroneUiFakeBackend::ChooseDevice(const FString& Device)
 	C.bWizard = false;
 	C.Used = Device.IsEmpty() ? (C.Devices.Num() == 1 ? 0 : INDEX_NONE) : C.Devices.IndexOfByPredicate([&](const FDroneUiPilotDevice& D) { return D.Key == Device; });
 	C.bHasSticks = C.Used != INDEX_NONE;
-	C.Note = C.bHasSticks || !C.Devices.Num() ? FString() : FString(TEXT("Plusieurs appareils branchés : choisis-en un."));
+	C.Note = C.bHasSticks || !C.Devices.Num() ? 0 : 2;
 }
 
 void FDroneUiFakeBackend::Control(EDroneUiControl Action, int32 Value)
@@ -34,7 +34,7 @@ void FDroneUiFakeBackend::Control(EDroneUiControl Action, int32 Value)
 		C.bWizard = true;
 		C.Step = EDroneUiStep::Rest;
 		C.Gesture = 0;
-		C.Note.Reset();
+		C.Note = 0;
 		break;
 	case EDroneUiControl::Skip:
 	case EDroneUiControl::Confirm:
@@ -50,10 +50,10 @@ void FDroneUiFakeBackend::Control(EDroneUiControl Action, int32 Value)
 		{
 			if (bSaveRefused)
 			{
-				C.Note = TEXT("Le dossier des étalonnages refuse l'écriture");
+				C.Note = 7;
 				break;
 			}
-			C.Note.Reset();
+			C.Note = 0;
 			C.bWizard = false;
 			++C.Saves;
 			Device.State = EDroneUiCalibration::Calibrated;
@@ -61,7 +61,7 @@ void FDroneUiFakeBackend::Control(EDroneUiControl Action, int32 Value)
 		break;
 	case EDroneUiControl::Cancel:
 		C.bWizard = false;
-		C.Note.Reset();
+		C.Note = 0;
 		break;
 	case EDroneUiControl::Invert:
 		C.bInverted[Value] = !C.bInverted[Value];

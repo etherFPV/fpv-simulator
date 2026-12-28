@@ -168,6 +168,31 @@ fn the_replaced_calibration_stays_readable() {
     assert_eq!(Calibration::load(&dir.0, &pad).unwrap(), Some(second));
 }
 
+/// Le dernier étalonnage lisible reste à côté ; l'abîmé aussi, sous un autre nom.
+#[test]
+fn a_damaged_calibration_never_replaces_the_last_good_one() {
+    let dir = TempDir::new("precedent-abime");
+    let pad = dualsense();
+    let first = default_calibration(&pad).unwrap();
+    let path = first.save(&dir.0).unwrap();
+    let mut second = first.clone();
+    second.deadzone_percent = 5;
+    second.save(&dir.0).unwrap();
+    for (damaged, adjustment) in [("version = 1\n[roll", false), ("", true)] {
+        fs::write(&path, damaged).unwrap();
+        if adjustment {
+            second.save_adjustment(&dir.0).unwrap();
+        } else {
+            second.save(&dir.0).unwrap();
+        }
+        let read = |end| fs::read_to_string(path.with_extension(end)).unwrap();
+        let kept = Calibration::from_toml(&read("precedent.toml"));
+        assert_eq!(kept.unwrap(), first);
+        assert_eq!(read("abime.toml"), damaged);
+    }
+    assert_eq!(Calibration::load(&dir.0, &pad).unwrap(), Some(second));
+}
+
 #[test]
 fn several_adjustments_keep_the_calibration_from_before_the_first() {
     let dir = TempDir::new("reglages-a-la-main");

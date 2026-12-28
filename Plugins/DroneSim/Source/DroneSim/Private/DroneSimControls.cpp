@@ -69,6 +69,11 @@ FDroneSimControls::FView FDroneSimControls::Read() const
 	Out.Step = (int32)View.wizard_step;
 	Out.Gesture = (int32)View.wizard_error;
 	Out.Saves = (int32)View.saves;
-	Out.Note = FromRust(View.note);
+	Out.Note = (int32)View.note;
+	if (const FString Detail = FromRust(View.detail); Detail != Logged)
+	{
+		Logged = Detail;
+		UE_CLOG(!Detail.IsEmpty(), LogDroneSim, Warning, TEXT("DRONESIM_COMMANDES %s"), *Detail);
+	}
 	return Out;
 }

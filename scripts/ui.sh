@@ -16,12 +16,13 @@ lancer() {
   for p in nss nspr; do
     [ -e "$RACINE/.nix/$p" ] || nix build "nixpkgs#$p.out" --out-link "$RACINE/.nix/$p"
   done
-  UE_EXTRA_LIBS="$RACINE/.nix/nss/lib:$RACINE/.nix/nspr/lib" "${LIMITE[@]}" "$RACINE/scripts/isoler.sh" steam-run bash -c \
+  UE_EXTRA_LIBS="$RACINE/.nix/nss/lib:$RACINE/.nix/nspr/lib" "${ECRAN[@]}" "${LIMITE[@]}" "$RACINE/scripts/isoler.sh" steam-run bash -c \
     'export LD_LIBRARY_PATH="$UE_EXTRA_LIBS:$LD_LIBRARY_PATH"; exec "$@"' _ \
     "$UE_ROOT/Engine/Binaries/Linux/UnrealEditor" "$RACINE/DroneSimul.uproject" "$NIVEAU" -game \
     -nosplash -nosound '-DDC=(EnginePak=InstalledEnginePak,Local)' "-LocalDataCachePath=$RACINE/travail/unreal/ddc" "$@"
 }
 LIMITE=()
+ECRAN=()
 # Le vrai jeu demande son mode de jeu ; sans lui, aucun menu ne s'ouvre.
 NIVEAU=/Engine/Maps/Entry
 case "${1:-}" in fenetre|betaflight) NIVEAU="$NIVEAU?game=/Script/DroneSim.DroneGameMode" ;; esac
@@ -59,9 +60,11 @@ case "${1:-}" in
     mkdir -p "$J"
     # Sans -ResX : une taille donnée au lancement passerait devant celle du pilote. Version : celle d'Unreal 5.9.
     printf '[/Script/Engine.GameUserSettings]\nVersion=5\nResolutionSizeX=1280\nResolutionSizeY=720\nFullscreenMode=2\n' >"$INI"
-    essais DroneUiJeu.FenetreQuittee FenetreQuittee -RenderOffscreen "-GameUserSettingsINI=$INI"
+    # Une vraie fenêtre : avec -RenderOffscreen, Unreal croit toujours être en plein écran et ne garde aucune taille.
+    ECRAN=(env ECRAN_FENETRES=1 "$RACINE/scripts/ecran-virtuel.sh")
+    essais DroneUiJeu.FenetreQuittee FenetreQuittee "-GameUserSettingsINI=$INI"
     ! grep -q '^ResolutionSizeX=1280' "$INI" || { echo "ÉCHEC : Unreal n'a pas gardé la taille essayée, l'essai ne prouve rien, voir $INI" >&2; exit 1; }
-    essais DroneUiJeu.FenetreRevenue FenetreRevenue -RenderOffscreen "-GameUserSettingsINI=$INI"
+    essais DroneUiJeu.FenetreRevenue FenetreRevenue "-GameUserSettingsINI=$INI"
     ;;
   betaflight)
     mkdir -p "$RACINE/travail/captures"

@@ -119,13 +119,34 @@ TArray<FString> FDroneUiModel::DeepOptions(int32 Row) const
 	}
 	else
 	{
-		const TCHAR* Unit = bRates ? (Row == RatesRows - 1 ? TEXT("commun.degres_seconde") : nullptr) : Row == LimitRow ? TEXT("commun.degres") : Row == PercentRow ? TEXT("commun.pourcent") : nullptr;
+		if (bRates)
+		{
+			for (const int32 One : Numbers(Row))
+			{
+				Out.Add(RateText(Row - FirstNumberRow, One));
+			}
+			return Out;
+		}
+		const TCHAR* Unit = Row == LimitRow ? TEXT("commun.degres") : Row == PercentRow ? TEXT("commun.pourcent") : nullptr;
 		for (const int32 One : Numbers(Row))
 		{
 			Out.Add(Unit ? Texts.Get(Unit, { { TEXT("n"), LexToString(One) } }) : LexToString(One));
 		}
 	}
 	return Out;
+}
+
+FString FDroneUiModel::RateText(int32 Which, int32 Raw) const
+{
+	// Unités de Betaflight Configurator. Betaflight garde les vitesses par dizaines de °/s, le reste en centièmes.
+	enum { Raceflight = 1, Actual = 3, Quick = 4 };
+	const int32 Kind = Wanted[Type];
+	const bool bTens = Which == 0 ? Kind == Raceflight || Kind == Actual : Which == 1 && (Kind == Actual || Kind == Quick);
+	if (bTens || Which == 3)
+	{
+		return Texts.Get(TEXT("commun.degres_seconde"), { { TEXT("n"), LexToString(bTens ? 10 * Raw : Raw) } });
+	}
+	return Kind == Raceflight ? Texts.Get(TEXT("commun.pourcent"), { { TEXT("n"), LexToString(Raw) } }) : Number(Raw / 100.0, 2);
 }
 
 int32 FDroneUiModel::DeepRank(int32 Row) const
@@ -190,14 +211,15 @@ void FDroneUiModel::SetDeepRank(int32 Row, int32 To)
 FString FDroneUiModel::DeepLabel(int32 Row) const
 {
 	static const TCHAR* Main[] = { TEXT("betaflight.rates"), TEXT("betaflight.angle"), TEXT("betaflight.appliquer"), TEXT("betaflight.versions"), TEXT("betaflight.reparer"), TEXT("betaflight.origine") };
-	static const TCHAR* Rates[] = { TEXT("rates.type"), TEXT("rates.force"), TEXT("rates.axe"), TEXT("rates.rc"), TEXT("rates.super"), TEXT("rates.expo"), TEXT("rates.limite") };
+	static const TCHAR* Rates[] = { TEXT("rates.type"), TEXT("rates.force"), TEXT("rates.axe") };
 	static const TCHAR* Angle[] = { TEXT("angle.limite"), TEXT("angle.gain"), TEXT("angle.interrupteur"), TEXT("angle.gaz"), TEXT("angle.pourcent") };
 	switch (Current)
 	{
 	case EDroneUiScreen::Betaflight:
 		return Texts.Get(Main[Row]);
 	case EDroneUiScreen::Rates:
-		return Texts.Get(Rates[Row]);
+		// Les trois premiers nombres changent de sens avec le type.
+		return Texts.Get(Row < FirstNumberRow ? FString(Rates[Row]) : Row == RatesRows - 1 ? FString(TEXT("rates.limite")) : FString::Printf(TEXT("rates.nombre.%d.%d"), Wanted[Type], Row - FirstNumberRow));
 	case EDroneUiScreen::Angle:
 		return Texts.Get(Angle[Row]);
 	case EDroneUiScreen::Versions:
@@ -277,7 +299,11 @@ FString FDroneUiModel::DeepSubtitle() const
 		const FDroneUiMessage Why = Refusal(Tuner);
 		return Texts.Get(Why.Key, Why.Values);
 	}
-	return Texts.Get(Current == EDroneUiScreen::Rates ? TEXT("rates.sous_titre") : Current == EDroneUiScreen::Angle ? TEXT("angle.sous_titre") : TEXT("betaflight.sous_titre"));
+	if (Current == EDroneUiScreen::Rates && Tuner.bHasTuning)
+	{
+		return Texts.Get(TEXT("rates.sous_titre"), { { TEXT("axe"), Texts.Get(FString::Printf(TEXT("rates.axe.%d"), Axis)) }, { TEXT("n"), LexToString(FMath::RoundToInt(Backend->FullStick(Wanted, Axis))) } });
+	}
+	return Texts.Get(Current == EDroneUiScreen::Angle ? TEXT("angle.sous_titre") : TEXT("betaflight.sous_titre"));
 }
 
 bool FDroneUiModel::IsRisky(int32 Row) const

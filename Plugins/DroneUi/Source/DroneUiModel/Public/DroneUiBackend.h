@@ -181,6 +181,8 @@ public:
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) = 0;
 	/** `From` avec ce type de rates et son préréglage : 0 doux, 1 normal, 2 vif. */
 	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const = 0;
+	/** Vitesse demandée manche à fond, °/s, limite comprise. `Axis` : roulis, tangage, lacet. */
+	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const = 0;
 	/** Valeurs permises avec ce type de rates. */
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const = 0;
 	/** Vers le presse-papiers. */

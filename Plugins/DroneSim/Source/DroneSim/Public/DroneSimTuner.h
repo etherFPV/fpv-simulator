@@ -46,6 +46,8 @@ public:
 
 	/** `Preset` : 0 doux, 1 normal, 2 vif. Ne change que le type et les axes. */
 	static FNumbers Preset(int32 Type, int32 Preset, const FNumbers& From);
+	/** Vitesse demandée manche à fond, °/s, limite comprise. `Axis` : roulis, tangage, lacet. */
+	static double FullStick(const FNumbers& Tuning, int32 Axis);
 	static void Bounds(int32 Type, FNumbers& OutLow, FNumbers& OutHigh);
 
 private:

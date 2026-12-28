@@ -275,6 +275,18 @@ pub struct DsApi {
     /// sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
     pub note_view:
         unsafe extern "C" fn(s: *mut DsSession, style: *const c_char, look: *const c_char) -> i32,
+    /// Vitesse que Betaflight demande manche à fond, en °/s, limite comprise : roulis, tangage,
+    /// lacet.
+    pub tuning_full_stick: unsafe extern "C" fn(t: *const DsTuning, out: *mut [f64; 3]) -> i32,
+    /// Remplace un fichier du joueur d'un coup, et crée son dossier : une coupure laisse l'ancien ou
+    /// le nouveau, entiers. À côté, `<path>.part` sert le temps d'écrire.
+    pub save_file: unsafe extern "C" fn(
+        path: *const c_char,
+        bytes: *const u8,
+        len: usize,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -337,6 +349,8 @@ static API: DsApi = DsApi {
     tuning_preset,
     tuning_bounds,
     note_view,
+    tuning_full_stick,
+    save_file,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -724,6 +738,17 @@ unsafe extern "C" fn tuning_bounds(
     done.map_or_else(|f| f.explain().0, |()| DS_OK)
 }
 
+unsafe extern "C" fn tuning_full_stick(t: *const DsTuning, out: *mut [f64; 3]) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        let speeds = t.as_ref().ok_or(Failure::Argument("Réglages manquants"));
+        let speeds = speeds.and_then(tuning::full_stick);
+        speeds
+            .and_then(|speeds| put(out, speeds))
+            .map_or_else(|f| f.explain().0, |()| DS_OK)
+    }
+}
+
 unsafe extern "C" fn load_mode(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe {
@@ -760,6 +785,31 @@ unsafe extern "C" fn write_map(
         Ok(Ok(())) => (DS_OK, String::new()),
         Ok(Err(f)) => f.explain(),
         Err(_) => (DS_ERROR_INTERNAL, "Erreur interne pendant l'export".into()),
+    };
+    // SAFETY: contrat de l'API.
+    unsafe { copy_text(&text, error, error_len) };
+    code
+}
+
+unsafe extern "C" fn save_file(
+    to: *const c_char,
+    from: *const u8,
+    len: usize,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API : chaîne C, et `len` octets.
+    let done = catch_unwind(|| unsafe {
+        let to = path(to)?;
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| Failure::Failed(e.to_string()))?;
+        }
+        map::save(&to, bytes(from, len))
+    });
+    let (code, text) = match done {
+        Ok(Ok(())) => (DS_OK, String::new()),
+        Ok(Err(f)) => f.explain(),
+        Err(_) => (DS_ERROR_INTERNAL, "Erreur interne pendant l'écriture".into()),
     };
     // SAFETY: contrat de l'API.
     unsafe { copy_text(&text, error, error_len) };

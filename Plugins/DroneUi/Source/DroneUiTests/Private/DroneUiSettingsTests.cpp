@@ -1,5 +1,6 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 /** Écrans ouverts depuis les réglages, et « Problèmes ». */
+#include "DroneSimFlight.h"
 #include "DroneUiTestTools.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -94,7 +95,7 @@ bool FDroneUiOptionsTest::RunTest(const FString&)
 		FDroneUiPrefs Wanted = P.M().Prefs(), Read;
 		Wanted.Device = TEXT("1234:5678:Une radio (USB)");
 		Wanted.Window = { true, { 1920, 1080 } };
-		TestTrue(TEXT("relu"), Wanted.Save(File) && Read.Load(File) == FDroneUiPrefs::EFile::Good && Read == Wanted);
+		TestTrue(TEXT("relu"), DroneSim::SaveFile(File, Wanted.Write()) && Read.Load(File) == FDroneUiPrefs::EFile::Good && Read == Wanted);
 		IFileManager::Get().Delete(*File);
 		P.Play({ Back });
 		TestTrue(TEXT("retour sur la même ligne des réglages"), P.M().Screen() == EDroneUiScreen::Settings && P.M().Selected() == DroneUiSettings + (int32)Screen - (int32)EDroneUiScreen::Controls);
@@ -323,8 +324,27 @@ bool FDroneUiDraftTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("aucun brouillon"), P.M().Rows()[2].Value == Nothing && Real.Now == Old);
 
-	P.Play({ Up, Up, Accept, Accept, Down, Accept });
-	TestTrue(TEXT("autre type : préréglage de même force, montré"), P.Value() == TEXT("Quick") && P.M().Rows()[1].Value == TEXT("Normale") && P.M().Rows()[3].Value == TEXT("50"));
+	// Chaque type nomme et mesure ses nombres comme Betaflight Configurator ; la limite n'est pas la vitesse atteinte.
+	P.Play({ Up, Up, Accept });
+	auto Numbers = [&]
+	{
+		TArray<FString> Out;
+		for (int32 i = 3; i < P.M().Rows().Num(); ++i)
+		{
+			Out.Add(P.M().Rows()[i].Label + TEXT(" ") + P.M().Rows()[i].Value);
+		}
+		return FString::Join(Out, TEXT(", "));
+	};
+	TestEqual(TEXT("Actual"), Numbers(), FString(TEXT("Sensibilité au centre 400°/s, Vitesse maximale 650°/s, Expo 0,00, Limite 1998°/s")));
+	TestTrue(TEXT("vitesse demandée manche à fond : ") + P.M().Subtitle(), P.M().Subtitle().Contains(TEXT("650°/s")));
+	P.Play({ Left });
+	TestEqual(TEXT("Kiss"), Numbers(), FString(TEXT("RC rate 0,30, Rate 0,65, RC curve 0,00, Limite 1998°/s")));
+	P.Play({ Left });
+	TestEqual(TEXT("Raceflight"), Numbers(), FString(TEXT("Rate 200°/s, Acro+ 65 %, Expo 0 %, Limite 1998°/s")));
+	P.Play({ Right, Right, Back });
+
+	P.Play({ Accept, Accept, Down, Accept });
+	TestTrue(TEXT("autre type : préréglage de même force, montré"), P.Value() == TEXT("Quick") && P.M().Rows()[1].Value == TEXT("Normale") && P.M().Rows()[3].Value == TEXT("0,50"));
 	P.Play({ Back });
 	const FString Pending = P.M().Rows()[2].Value;
 	TestTrue(TEXT("brouillon montré, rien d'envoyé"), Pending != Nothing && Real.Now == Old);
@@ -453,6 +473,16 @@ bool FDroneUiProblemsTest::RunTest(const FString&)
 		{ TEXT("ecriture"), nullptr, EDroneUiScreen::Problems },
 	};
 	const FDroneUiTexts French = DroneUiLoadTexts(TEXT("fr")), English = DroneUiLoadTexts(TEXT("en"));
+	for (const FDroneUiTexts* One : { &French, &English })
+	{
+		// Le conseil nomme la ligne comme l'écran « Commandes » la nomme.
+		const FString Row = One->Get(TEXT("commandes.etalonner")), Advice = One->Get(TEXT("probleme.etalonnage.detail"));
+		TestTrue(Advice + TEXT(" : ") + Row, Advice.Contains(Row, ESearchCase::CaseSensitive));
+		for (int32 i = 1; i <= 9; ++i)
+		{
+			TestTrue(TEXT("problème d'appareil expliqué"), One->Table.Contains(FString::Printf(TEXT("commandes.note.%d"), i)));
+		}
+	}
 	const TArray<EDroneUiAction> Path = { Down, Down, Down, Down, Down, Accept };
 	auto Show = [&](FPilot& P)
 	{
@@ -501,7 +531,7 @@ bool FDroneUiProblemsTest::RunTest(const FString&)
 	FPilot P;
 	Show(P);
 	TestTrue(TEXT("aucun problème"), P.M().Rows().Num() == 1 && P.M().Subtitle().Contains(TEXT("Aucun problème")));
-	for (int32 i = 1; i <= 14; ++i)
+	for (int32 i = 1; i <= 15; ++i)
 	{
 		TestTrue(TEXT("refus de Betaflight expliqué"), French.Table.Contains(FString::Printf(TEXT("betaflight.probleme.%d"), i)));
 	}

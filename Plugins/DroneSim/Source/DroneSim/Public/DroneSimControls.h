@@ -33,8 +33,8 @@ public:
 		int32 Step = 0, Gesture = 0;
 		/** Étalonnages enregistrés depuis l'ouverture. */
 		int32 Saves = 0;
-		/** Problème à montrer, ou vide. */
-		FString Note;
+		/** `DS_NOTE_*` : problème à dire au pilote. Le détail va au journal. */
+		int32 Note = 0;
 	};
 
 	/** `Folder` : IDroneSimFlight::GetSettingsFolder. Nul en cas d'échec, expliqué dans OutError. */
@@ -50,4 +50,6 @@ public:
 private:
 	explicit FDroneSimControls(DsControls* In) : Controls(In) {}
 	DsControls* Controls;
+	/** Dernier détail écrit au journal : une ligne par problème, pas par image. */
+	mutable FString Logged;
 };

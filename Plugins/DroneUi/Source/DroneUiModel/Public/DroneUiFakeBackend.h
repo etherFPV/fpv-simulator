@@ -40,6 +40,7 @@ public:
 	virtual void ApplyTuning(const FDroneUiTuning& Wanted) override;
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;
 	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const override;
+	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const override;
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
 	virtual void Copy(const FString& Text) override { Copied = Text; }
 	virtual FDroneUiWindow Window() const override { return FakeWindow; }

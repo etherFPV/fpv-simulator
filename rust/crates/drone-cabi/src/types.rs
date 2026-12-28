@@ -237,6 +237,26 @@ pub struct DsDevice {
     pub state: u32,
 }
 
+pub const DS_NOTE_NONE: u32 = 0;
+/// L'appareil choisi n'est pas branché.
+pub const DS_NOTE_ABSENT: u32 = 1;
+/// Plusieurs appareils branchés, aucun choisi.
+pub const DS_NOTE_SEVERAL: u32 = 2;
+/// Deux appareils du même modèle.
+pub const DS_NOTE_TWINS: u32 = 3;
+/// Le système refuse la lecture de l'appareil.
+pub const DS_NOTE_UNREADABLE: u32 = 4;
+/// Étalonnage enregistré abîmé, ou d'un autre appareil.
+pub const DS_NOTE_BAD_CALIBRATION: u32 = 5;
+/// Moins de quatre axes de manches.
+pub const DS_NOTE_NO_STICKS: u32 = 6;
+/// Étalonnage non enregistré.
+pub const DS_NOTE_NOT_SAVED: u32 = 7;
+/// Radio jamais étalonnée : ses axes ne sont pas connus.
+pub const DS_NOTE_CALIBRATE_FIRST: u32 = 8;
+/// La liste des appareils ne se lit pas.
+pub const DS_NOTE_SEARCH: u32 = 9;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct DsControlsView {
@@ -258,8 +278,10 @@ pub struct DsControlsView {
     pub wizard_error: u32,
     /// Enregistrements réussis depuis l'ouverture.
     pub saves: u32,
-    /// Problème à montrer, en français ; vide si tout va bien.
-    pub note: [u8; 256],
+    /// `DS_NOTE_*` : problème à dire au joueur, dans sa langue.
+    pub note: u32,
+    /// Le même en détail, pour le journal seulement : il peut porter un chemin de la machine.
+    pub detail: [u8; 256],
 }
 
 #[repr(C)]
@@ -721,6 +743,8 @@ pub const DS_TUNING_BETAFLIGHT: u32 = 12;
 pub const DS_TUNING_FILES: u32 = 13;
 /// Le programme Betaflight est absent.
 pub const DS_TUNING_MISSING: u32 = 14;
+/// Il manque à la version choisie un réglage nécessaire au vol ; les réglages en place sont bons.
+pub const DS_TUNING_UNFIT_VERSION: u32 = 15;
 
 /// Réglages du pilote, dans les unités de Betaflight.
 #[repr(C)]
@@ -728,7 +752,8 @@ pub const DS_TUNING_MISSING: u32 = 14;
 pub struct DsTuning {
     /// 0 Betaflight, 1 Raceflight, 2 Kiss, 3 Actual, 4 Quick.
     pub rates_type: u32,
-    /// Roulis, tangage, lacet : RC rate, super rate, expo, vitesse maximale en °/s.
+    /// Roulis, tangage, lacet : RC rate, super rate, expo, et la limite en °/s, rarement
+    /// atteinte. Le sens des trois premiers dépend du type.
     pub axes: [[u32; 4]; 3],
     /// Inclinaison maximale en mode Angle, °.
     pub angle_limit: u32,

@@ -1,5 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "Algo/Reverse.h"
+#include "Async/Async.h"
+#include "DroneSimFlight.h"
 #include "DroneSimTuner.h"
 #include "DroneUiKeys.h"
 #include "DroneUiSimBackend.h"
@@ -7,6 +9,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include <atomic>
 
 #if WITH_DEV_AUTOMATION_TESTS
 /** Tout ce que voit le pilote, sauf la ligne d'aide, qui suit l'appareil. */
@@ -549,7 +552,7 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 	{
 		FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
 		M.LoadTexts = [](const FString& Language) { return DroneUiLoadTexts(*Language); };
-		M.OnPrefs = [&](const FDroneUiPrefs& Now) { ++Saves; return Now.Save(File); };
+		M.OnPrefs = [&](const FDroneUiPrefs& Now) { ++Saves; return DroneSim::SaveFile(File, Now.Write()); };
 		auto Play = [&](std::initializer_list<EDroneUiAction> Actions)
 		{
 			for (const EDroneUiAction Action : Actions)
@@ -593,17 +596,54 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 		M.Do(Up, EDroneUiInput::Keyboard);
 		TestEqual(TEXT("enregistré une fois"), Tries, 1);
 	}
-	TestFalse(TEXT("aucun fichier de travail laissé"), IFileManager::Get().FileExists(*(File + TEXT(".part"))));
+	const FString Part = File + TEXT(".part");
+	TestFalse(TEXT("aucun fichier de travail laissé"), IFileManager::Get().FileExists(*Part));
+	{
+		// Le jeu tué n'importe quand : le fichier est toujours là, entier.
+		std::atomic<bool> bStop = false;
+		TFuture<int32> Holes = Async(EAsyncExecution::Thread, [&]
+			{
+				int32 Out = 0;
+				FString Seen;
+				while (!bStop)
+				{
+					Out += !FFileHelper::LoadFileToString(Seen, *File, FFileHelper::EHashOptions::None, FILEREAD_Silent) || !Seen.EndsWith(TEXT("# fin\n"));
+				}
+				return Out;
+			});
+		bool bSaved = true;
+		for (int32 i = 0; i < 300; ++i)
+		{
+			bSaved &= DroneSim::SaveFile(File, Read.Write());
+		}
+		bStop = true;
+		TestTrue(TEXT("enregistré 300 fois"), bSaved);
+		TestEqual(TEXT("moments sans fichier entier"), Holes.Get(), 0);
+	}
+	{
+		// Coupé avant de prendre son nom : repris s'il est entier, et lui seul.
+		const FString Whole = Read.Write();
+		TestTrue(TEXT("préparé"), IFileManager::Get().Delete(*File) && FFileHelper::SaveStringToFile(Whole, *Part));
+		TestTrue(TEXT("travail entier repris"), Read.Load(File) == FDroneUiPrefs::EFile::Good && Read.Language == TEXT("en") && Read.Write() == Whole);
+		FFileHelper::SaveStringToFile(Whole.LeftChop(8), *Part);
+		TestTrue(TEXT("travail coupé laissé"), Read.Load(File) == FDroneUiPrefs::EFile::Good && Read == FDroneUiPrefs());
+		IFileManager::Get().Delete(*Part);
+	}
 
 	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"duel\""), TEXT("ghost = \"peut-être\""), TEXT("map = bando"), TEXT("fov = \"large\""), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
 	{
 		FFileHelper::SaveStringToFile(Bad, *File);
 		TestTrue(Bad, Read.Load(File) == FDroneUiPrefs::EFile::SetAside && Read == FDroneUiPrefs() && !IFileManager::Get().FileExists(*File));
 	}
+	for (const TCHAR* Empty : { TEXT(""), TEXT("\n \n") })
+	{
+		FFileHelper::SaveStringToFile(FString(Empty), *File);
+		TestTrue(TEXT("vide : abîmé, dit"), Read.Load(File) == FDroneUiPrefs::EFile::SetAside);
+	}
 	FString Kept;
 	TestTrue(TEXT("original gardé"), FFileHelper::LoadFileToString(Kept, *(File + TEXT(".abime-1"))) && Kept == TEXT("theme = \"rose\""));
 	FFileHelper::SaveStringToFile(FString(TEXT("# plus tard\nvolume = \"3\"\ntheme = \"day\"\n")), *File);
-	TestTrue(TEXT("clé inconnue ignorée"), Read.Load(File) == FDroneUiPrefs::EFile::Good && !Read.bNight);
+	TestTrue(TEXT("clé inconnue gardée"), Read.Load(File) == FDroneUiPrefs::EFile::Good && !Read.bNight && Read.Write().Contains(TEXT("\nvolume = \"3\"\n")));
 	TestTrue(TEXT("ancien fichier : commandes, image et son par défaut"), Read.Options == FDroneUiOptions() && !Read.Window.IsChosen() && Read.Device.IsEmpty());
 	for (const TCHAR* Bad : { TEXT("plein"), TEXT("plein 0x0"), TEXT("fenetre 1280x"), TEXT("ailleurs 1280x720") })
 	{

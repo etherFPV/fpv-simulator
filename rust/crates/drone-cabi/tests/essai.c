@@ -44,7 +44,7 @@ _Static_assert(sizeof(DsControlsView) == 2820, "DsControlsView");
 _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
 _Static_assert(sizeof(DsTuningVersion) == 16, "DsTuningVersion");
 _Static_assert(sizeof(DsTunerView) == 272, "DsTunerView");
-_Static_assert(offsetof(DsControlsView, note) == 2564, "note");
+_Static_assert(offsetof(DsControlsView, note) == 2564 && offsetof(DsControlsView, detail) == 2568, "note");
 _Static_assert(sizeof(DsContent) == 72, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 
@@ -923,6 +923,32 @@ static void cycles(const char *toml, size_t n, char **a) {
   VERIFIER(system(c) != 0);
 }
 
+/* Un fichier du joueur est remplacé d'un coup : un autre fichier prend son nom, sans rester à moitié écrit. */
+static void enregistrer(void) {
+  char dossier[] = "/tmp/reglages-XXXXXX", sous[64], f[80], part[96], erreur[256] = "x";
+  VERIFIER(mkdtemp(dossier));
+  snprintf(sous, sizeof sous, "%s/sous", dossier);
+  snprintf(f, sizeof f, "%s/a.toml", sous);
+  snprintf(part, sizeof part, "%s.part", f);
+  VERIFIER(api->save_file(f, (const uint8_t *)"un", 2, erreur, sizeof erreur) == DS_OK && !erreur[0]);
+  char ancien[80];
+  snprintf(ancien, sizeof ancien, "%s/lien", sous);
+  VERIFIER(link(f, ancien) == 0);
+  VERIFIER(api->save_file(f, (const uint8_t *)"deux", 4, NULL, 0) == DS_OK);
+  size_t n;
+  char *neuf = lire(f, &n);
+  VERIFIER(n == 4 && !memcmp(neuf, "deux", 4));
+  free(neuf);
+  neuf = lire(ancien, &n);
+  VERIFIER(n == 2 && !memcmp(neuf, "un", 2) && access(part, F_OK) != 0);
+  free(neuf);
+  /* Un fichier n'est pas un dossier : refusé, et dit. */
+  snprintf(part, sizeof part, "%s/b.toml", f);
+  VERIFIER(api->save_file(part, NULL, 0, erreur, sizeof erreur) == DS_ERROR_FAILED && erreur[0]);
+  VERIFIER(api->save_file(NULL, NULL, 0, NULL, 0) == DS_ERROR_ARGUMENT);
+  unlink(f), unlink(ancien), rmdir(sous), rmdir(dossier);
+}
+
 /* Commandes des menus, sans supposer quel appareil est branché sur la machine. */
 static void commandes(const char *toml, size_t n) {
   static DsControlsView vue;
@@ -946,7 +972,7 @@ static void commandes(const char *toml, size_t n) {
   VERIFIER(api->controls_view(c, &vue) == DS_OK && vue.device_count <= 8);
   /* L'appareil choisi est absent : aucun autre n'est pris, rien ne s'étalonne. */
   VERIFIER(vue.used == UINT32_MAX && !vue.wizard_active && !vue.has_sticks && !vue.saves);
-  VERIFIER(!vue.device_count || vue.note[0]);
+  VERIFIER(!vue.device_count || vue.note == DS_NOTE_ABSENT);
   VERIFIER(api->controls_choose(c, NULL) == DS_OK);
   const double debut = maintenant();
   VERIFIER(api->close_controls(c) == DS_OK && maintenant() - debut < 1);
@@ -993,6 +1019,15 @@ static void reglages(const char *base) {
         VERIFIER(v >= bas.axes[i / 4][i % 4] && v <= haut.axes[i / 4][i % 4]);
       }
     }
+  /* « Actual » normal : 670 °/s demandés, sauf sur l'axe dont la limite est plus basse. */
+  double pleine[3];
+  VERIFIER(api->tuning_preset(3, 1, &r) == DS_OK);
+  r.axes[2][3] = 500;
+  VERIFIER(api->tuning_full_stick(&r, &pleine) == DS_OK);
+  VERIFIER(pleine[0] > 669.9 && pleine[0] < 670.1 && pleine[1] == pleine[0] && pleine[2] == 500);
+  r.rates_type = 5;
+  VERIFIER(api->tuning_full_stick(&r, &pleine) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->tuning_full_stick(NULL, &pleine) == DS_ERROR_ARGUMENT);
 }
 
 static DsTunerView attendre(DsTuner *t) {
@@ -1066,6 +1101,7 @@ int main(int argc, char **argv) {
   size_t m;
   char *petit = lire(argv[3], &m);
   contrat(toml, n);
+  enregistrer();
   commandes(toml, n);
   drones(toml, n, petit, m);
   free(petit);

@@ -294,10 +294,11 @@ impl TuningState {
         Ok(state)
     }
 
-    /// Reprend une version gardée, lue d'abord par Betaflight dans un dossier à part. En cas
-    /// d'erreur, rien n'a changé.
+    /// Reprend une version gardée, lue d'abord par Betaflight dans un dossier à part, et refusée
+    /// s'il lui manque un réglage requis. En cas d'erreur, rien n'a changé.
     pub fn restore(
         paths: &SitlPaths,
+        required: &Required,
         version: &EepromVersion,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
@@ -306,12 +307,9 @@ impl TuningState {
         let copy = paths.workdir.join("reprise");
         let _ = std::fs::remove_dir_all(&copy);
         std::fs::create_dir_all(&copy).map_err(LinkError::io("Dossier de reprise"))?;
-        EepromStore::new(&copy).write(&store.load(version)?)?;
-        let copy = SitlPaths {
-            workdir: copy,
-            ..paths
-        };
-        let state = Self::read(&copy, cancelled)?;
+        let bytes = store.load(version)?;
+        EepromStore::new(&copy).write(&bytes)?;
+        let (state, _) = Self::prove(paths, copy, &bytes, required, None, cancelled)?;
         drop(lock);
         store.restore(version)?;
         Ok(state)

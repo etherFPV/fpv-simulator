@@ -37,8 +37,8 @@ struct FDroneUiControls
 	int32 Gesture = 0;
 	/** Étalonnages enregistrés. */
 	int32 Saves = 0;
-	/** Problème venu du simulateur, ou vide. */
-	FString Note;
+	/** Problème à dire, 0 sinon : `DS_NOTE_*`. */
+	int32 Note = 0;
 
 	bool operator==(const FDroneUiControls&) const = default;
 	const FDroneUiPilotDevice* Device() const { return Devices.IsValidIndex(Used) ? &Devices[Used] : nullptr; }
