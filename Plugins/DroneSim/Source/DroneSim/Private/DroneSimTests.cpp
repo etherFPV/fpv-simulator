@@ -1,5 +1,6 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneGeneratedMap.h"
+#include "DroneGhost.h"
 #include "DroneMap.h"
 #include "DronePawn.h"
 #include "DroneRaceOsd.h"
@@ -440,6 +441,32 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
 	DsWeather Calm = {};
 	TestEqual(TEXT("calme"), DroneSim::WindText(Calm), FString(TEXT("Aucun vent")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimGhostTest, "DroneSim.Fantome",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Le fantôme a la taille du drone, son nez devant, et rien ne peut le toucher. */
+bool FDroneSimGhostTest::RunTest(const FString&)
+{
+	const TArray<FVector> Ends = DroneSim::GhostLines(35);
+	double Far = 0;
+	FBox Box(ForceInit);
+	for (const FVector& End : Ends)
+	{
+		Far = FMath::Max(Far, End.Size());
+		Box += End;
+	}
+	TestTrue(TEXT("des traits entiers"), Ends.Num() > 0 && Ends.Num() % 2 == 0);
+	TestEqual(TEXT("taille du drone"), 2 * Far, 35.0, 0.5);
+	TestTrue(TEXT("nez à l'avant"), Box.Max.X > -Box.Min.X + 1 && FMath::IsNearlyEqual(Box.Max.Y, -Box.Min.Y, 1e-6));
+	TestEqual(TEXT("de près, un trait fin"), DroneSim::GhostLineWidth(100, 0.0018), 0.8, 1e-9);
+	TestEqual(TEXT("de loin, toujours visible"), DroneSim::GhostLineWidth(6000, 0.0018) / (6000 * 0.0018), DroneSim::GhostPixels, 1e-9);
+	const ADroneGhost* Ghost = GetDefault<ADroneGhost>();
+	const UPrimitiveComponent* Lines = Cast<UPrimitiveComponent>(Ghost->GetRootComponent());
+	TestTrue(TEXT("ni choc, ni ombre"), Lines && Lines->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Lines->CastShadow);
+	TestEqual(TEXT("aucun son"), Ghost->GetComponents().Num(), 1);
 	return true;
 }
 

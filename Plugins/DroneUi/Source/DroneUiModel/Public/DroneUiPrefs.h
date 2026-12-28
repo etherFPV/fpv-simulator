@@ -9,6 +9,8 @@ struct DRONEUIMODEL_API FDroneUiPrefs
 	/** « fr » ou « en ». */
 	FString Language = TEXT("fr");
 	bool bNight = true;
+	/** Pendant un contre-la-montre, montrer le drone du record. */
+	bool bGhost = true;
 	FDroneUiChoice Choice;
 	/** Tant que le pilote n'a pas choisi les dégâts, ils suivent le mode. */
 	bool bDamageChosen = false;

@@ -48,7 +48,7 @@ demarrer() {
   (cd "$JEU" && find . -type f -printf '%P %s %T@\n' | sort) >"$D/avant.txt"
   # Un fichier à la place du dossier des réglages : rien ne peut y être enregistré.
   [ -z "${BLOQUE:-}" ] || { mkdir "$D/maison/.config"; : >"$D/maison/.config/drone-simul"; }
-  HOME="$D/maison" XDG_CONFIG_HOME="$D/maison/.config" XDG_CACHE_HOME="$D/maison/.cache" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy \
+  HOME="$D/maison" XDG_CONFIG_HOME="$D/maison/.config" XDG_DATA_HOME="$D/maison/.local/share" XDG_CACHE_HOME="$D/maison/.cache" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy \
     SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 timeout -k 10 300 "$RACINE/scripts/isoler.sh" "$COPIE/etherFPV" -windowed -ResX=1920 -ResY=1080 -nosplash "$@" >"$D/journal.txt" 2>&1 &
   PID=$!
 }

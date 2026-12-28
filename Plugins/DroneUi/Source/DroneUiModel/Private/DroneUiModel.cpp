@@ -84,6 +84,12 @@ void FDroneUiModel::Refresh()
 		Seen = MoveTemp(Lists);
 		++Changes;
 	}
+	const FPair Now = bLoading ? FPair() : Verdict();
+	if (FString Text = Now.Name + TEXT("\n") + Now.Detail; Text != Said)
+	{
+		Said = MoveTemp(Text);
+		++Changes;
+	}
 }
 
 TArray<const FDroneUiContent*> FDroneUiModel::Contents(EDroneUiRow Row) const
@@ -158,7 +164,7 @@ FDroneUiVerdict FDroneUiModel::Judge() const
 	{
 		if (const TOptional<FDroneUiMessage> Why = Problem(Row))
 		{
-			return { FDroneUiVerdict::EKind::Refused, 0, *Why };
+			return { FDroneUiVerdict::EKind::Refused, *Why };
 		}
 	}
 	return Backend->Check(Pilot.Choice);
@@ -173,7 +179,7 @@ int32 FDroneUiModel::RowCount() const
 	case EDroneUiScreen::PreFlight:
 		return DroneUiChoiceRows + 1;
 	case EDroneUiScreen::Settings:
-		return 2;
+		return DroneUiSettings;
 	case EDroneUiScreen::Pause:
 		return 3;
 	default:
@@ -185,8 +191,8 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 {
 	if (Current == EDroneUiScreen::Settings)
 	{
-		return (EDroneUiSetting)Row == EDroneUiSetting::Theme ? TArray<FString>{ Texts.Get(TEXT("reglages.theme.nuit")), Texts.Get(TEXT("reglages.theme.jour")) }
-															  : TArray<FString>{ Texts.Get(TEXT("reglages.langue.fr")), Texts.Get(TEXT("reglages.langue.en")) };
+		static const TCHAR* Values[DroneUiSettings][2] = { { TEXT("reglages.theme.nuit"), TEXT("reglages.theme.jour") }, { TEXT("reglages.langue.fr"), TEXT("reglages.langue.en") }, { TEXT("reglages.fantome.oui"), TEXT("reglages.fantome.non") } };
+		return { Texts.Get(Values[Row][0]), Texts.Get(Values[Row][1]) };
 	}
 	if (Current != EDroneUiScreen::PreFlight)
 	{
@@ -237,7 +243,7 @@ int32 FDroneUiModel::Rank(int32 Row) const
 {
 	if (Current == EDroneUiScreen::Settings)
 	{
-		return (EDroneUiSetting)Row == EDroneUiSetting::Theme ? !Pilot.bNight : Pilot.Language == TEXT("en");
+		return (EDroneUiSetting)Row == EDroneUiSetting::Theme ? !Pilot.bNight : (EDroneUiSetting)Row == EDroneUiSetting::Ghost ? !Pilot.bGhost : Pilot.Language == TEXT("en");
 	}
 	switch ((EDroneUiRow)Row)
 	{
@@ -261,6 +267,10 @@ void FDroneUiModel::SetRank(int32 Row, int32 To)
 		if ((EDroneUiSetting)Row == EDroneUiSetting::Theme)
 		{
 			Pilot.bNight = To == 0;
+		}
+		else if ((EDroneUiSetting)Row == EDroneUiSetting::Ghost)
+		{
+			Pilot.bGhost = To == 0;
 		}
 		else
 		{
@@ -412,7 +422,7 @@ void FDroneUiModel::Accept()
 		bLoading = true;
 		Progress = -1;
 		LoadingStep = {};
-		Backend->StartFlight(Pilot.Choice);
+		Backend->StartFlight(Pilot);
 	}
 }
 
@@ -558,6 +568,28 @@ FString FDroneUiModel::Number(double Value, int32 Decimals) const
 	return FString::Printf(TEXT("%.*f"), Decimals, Value).Replace(TEXT("."), *Texts.Get(TEXT("nombre.virgule")));
 }
 
+FString FDroneUiModel::RecordText(const FDroneUiVerdict& Verdict) const
+{
+	using ERecords = FDroneUiVerdict::ERecords;
+	if (Verdict.Records == ERecords::Hidden)
+	{
+		return {};
+	}
+	if (Verdict.Records != ERecords::Read || !Verdict.Best.Num())
+	{
+		return Texts.Get(Verdict.Records == ERecords::Reading ? TEXT("verdict.record.lecture") : Verdict.Records == ERecords::Failed ? TEXT("verdict.record.illisible") : TEXT("verdict.record.aucun"), { { TEXT("raison"), ShortName(Verdict.Problem, 120) } });
+	}
+	TArray<FString> All;
+	for (const FDroneUiRecord& One : Verdict.Best)
+	{
+		const int32 Minutes = int32(One.Seconds / 60);
+		const FString Rest = Number(One.Seconds - 60 * Minutes, 3);
+		const FString Time = Minutes ? FString::Printf(TEXT("%d:%s%s"), Minutes, Rest.Len() < 6 ? TEXT("0") : TEXT(""), *Rest) : Rest + TEXT(" s");
+		All.Add(Texts.Get(FString(One.bAssisted ? TEXT("verdict.record.assiste") : TEXT("verdict.record.acro")) + (One.bGamepad ? TEXT(".manette") : TEXT(".radio")), { { TEXT("temps"), Time } }));
+	}
+	return Texts.Get(TEXT("verdict.record"), { { TEXT("records"), FString::Join(All, TEXT(" ; ")) } });
+}
+
 FString FDroneUiModel::Title() const
 {
 	switch (Current)
@@ -633,7 +665,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 		return { { Texts.Get(TEXT("pause.reprendre")) }, { Texts.Get(TEXT("pause.reapparaitre")) }, { Texts.Get(TEXT("pause.quitter")) } };
 	}
 	static const TCHAR* FlightLabels[] = { TEXT("vol.monde"), TEXT("vol.carte"), TEXT("vol.drone"), TEXT("vol.meteo"), TEXT("vol.mode"), TEXT("vol.degats"), TEXT("vol.voler") };
-	static const TCHAR* SettingLabels[] = { TEXT("reglages.theme"), TEXT("reglages.langue") };
+	static const TCHAR* SettingLabels[] = { TEXT("reglages.theme"), TEXT("reglages.langue"), TEXT("reglages.fantome") };
 	for (int32 i = 0; i < RowCount(); ++i)
 	{
 		FRow& Row = Out.AddDefaulted_GetRef();
@@ -778,6 +810,8 @@ FDroneUiModel::FPair FDroneUiModel::Verdict() const
 		return { Texts.Get(bStopped ? TEXT("verdict.arret") : TEXT("verdict.refus")), OneLine(Notice->Key, Notice->Values) };
 	}
 	const FDroneUiVerdict Verdict = Judge();
+	const FString Record = RecordText(Verdict);
+	auto With = [&](const FString& Why) { return Why.IsEmpty() || Record.IsEmpty() ? Why + Record : Why + TEXT(" ") + Record; };
 	switch (Verdict.Kind)
 	{
 	case FDroneUiVerdict::EKind::Refused:
@@ -785,9 +819,9 @@ FDroneUiModel::FPair FDroneUiModel::Verdict() const
 	case FDroneUiVerdict::EKind::Free:
 		return { Texts.Get(TEXT("verdict.libre")), Texts.Get(TEXT("verdict.libre.detail")) };
 	case FDroneUiVerdict::EKind::Unranked:
-		return { Texts.Get(TEXT("verdict.non_classe")), Texts.Get(Verdict.Reason.Key.IsEmpty() ? FString(TEXT("verdict.non_classe.detail")) : Verdict.Reason.Key, Verdict.Reason.Values) };
+		return { Texts.Get(TEXT("verdict.non_classe")), With(Texts.Get(Verdict.Reason.Key.IsEmpty() ? FString(TEXT("verdict.non_classe.detail")) : Verdict.Reason.Key, Verdict.Reason.Values)) };
 	default:
-		return { Texts.Get(TEXT("verdict.classe")), Verdict.Record > 0 ? Texts.Get(TEXT("verdict.classe.record"), { { TEXT("record"), Number(Verdict.Record, 3) } }) : Texts.Get(Verdict.Reason.Key.IsEmpty() ? FString(TEXT("verdict.classe.sans_record")) : Verdict.Reason.Key, Verdict.Reason.Values) };
+		return { Texts.Get(TEXT("verdict.classe")), With(Verdict.Reason.Key.IsEmpty() ? FString() : Texts.Get(Verdict.Reason.Key, Verdict.Reason.Values)) };
 	}
 }
 
