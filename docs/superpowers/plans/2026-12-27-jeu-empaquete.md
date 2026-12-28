@@ -172,7 +172,22 @@ Essai : `scripts/essai-paquet.sh JEU`, jeu copié hors du dépôt, en lecture se
 - [x] Shipping sans Betaflight, sans contenu, sans simulateur : aucun vol, et le menu dit ce qui manque et quoi faire (textes relus sur les images).
 - [ ] Development : pièce (2 portiques, 4 traversées, 0 choc), bando et ses décors, deux tours classés.
 - [ ] Records dans le dossier du joueur : attend que le jeu utilise l'API C des records.
-- [ ] Mesurer sur machine calme : images par seconde (`-DroneRendu`) face à l'éditeur, première image, taille, durées. Remplacer les estimations ci-dessous.
+- [ ] Shipping : jeu dans un dossier avec espace et accent, lancé par un lien ; jeu tué net en vol, aucun Betaflight ne reste ; carte ou simulateur modifié d'un octet, refus lisible ; réglages impossibles à enregistrer, le menu le dit.
+- [x] Images par seconde : voir ci-dessous.
+- [ ] Mesurer la première image, la taille, les durées. Remplacer les estimations ci-dessous.
+
+### Images par seconde [Mesuré, 28/12/2026]
+Bando du jeu, 1920x1080, écran virtuel, sans synchronisation, Radeon 890M. Millisecondes : médiane / p99 / pire.
+
+| Lancement | Image | Carte graphique |
+|---|---|---|
+| Paquet, 3 passages | 5,66 à 5,68 / 6,7 à 6,9 / 10 à 12 | 5,22 à 5,24 / 6,1 à 6,2 / 7,0 à 7,4 |
+| Éditeur, avec décors, 1 passage | 5,76 / 9,0 / 57 | 5,27 / 6,6 / 7,7 |
+| Éditeur, sans décors, 4 passages | 4,86 à 4,91 / 6,3 à 6,8 / 60 à 74 | 4,40 à 4,43 / 4,7 à 4,8 / 5,2 à 5,4 |
+
+- Le paquet tient environ 175 images par seconde, comme l'éditeur ; ses pires images sont bien plus courtes.
+- Limites : paquet Development, car Shipping n'a pas les options de mesure ; caméra sans drone, ni physique ni Betaflight. Sans `Content/Decor`, l'éditeur ne montre pas les décors et paraît plus rapide : ne pas comparer.
+- Ombres virtuelles : le jeu tourne sans. Forcer `r.Shadow.Virtual.Enable` à 0 ne change rien ; le forcer à 1 porte la carte graphique de 5,2 à 6,6 et 7,2 ms (2 passages, machine peut-être chargée : ordre de grandeur). `GPU/ShadowDepths` prend 0,33 ms, contre 0,6 à 0,7 avec elles.
 
 ## Tâche 12 : finir
 - [ ] `scripts/verifier.sh complet`, `scripts/productivite.sh`, relecture indépendante, demande GitHub.

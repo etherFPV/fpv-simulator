@@ -25,7 +25,7 @@ Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'es
 
 `scripts/essai-empaqueter.sh`, avec un faux moteur et son propre verrou, vérifie `scripts/empaqueter.sh` : échec toujours expliqué, arrêt qui n'oublie aucun descendant, verrou tenu tant qu'Unreal vit, jeu lancé par un lien. À lancer quand ces scripts changent.
 
-`scripts/essai-paquet.sh JEU` essaie un jeu empaqueté comme chez un joueur : menus et vol à la manette virtuelle et textes de panne en Shipping, vols automatiques en Development. Il exige `/dev/uinput`. À lancer avant une version ; il n'entre pas dans `verifier.sh`.
+`scripts/essai-paquet.sh JEU` essaie un jeu empaqueté comme chez un joueur : menus, vol, jeu tué net et textes de panne à la manette virtuelle en Shipping, vols automatiques en Development. Les images `refus.png` et `avant-vol.png` se relisent à l'œil. La partie `rendu` mesure les images par seconde, à demander, machine calme. Il exige `/dev/uinput`. À lancer avant une version ; il n'entre pas dans `verifier.sh`.
 
 ## Mesures de temps
 
