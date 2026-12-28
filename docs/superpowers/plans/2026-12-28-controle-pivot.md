@@ -36,7 +36,26 @@ La dérive a le bon ordre de grandeur, à un facteur 2,5 près selon l'endroit, 
 
 Aucune vitesse estimée ne change. Force demandée : virage, changement de vitesse et pesanteur, sans traînée.
 
-## Prédictions à vérifier, sans rien régler ensuite
-- [ ] Avertissement au trou de dalle, tracés a et b.
-- [ ] Aucun avertissement sur les vols réussis : plongée, `anneau-10`, `maison-controle`, `maison`, `terrain-ecole`.
-- [ ] Verdict de chaque carte, avant et après. Une prédiction fausse s'écrit ici ; ni la règle ni la carte ne change.
+## Prédictions, et ce qui est arrivé
+- [x] Avertissement au trou de dalle, tracés a et b : **faux**. Dérive de 0,41 m, place de 0,52 m : la règle ne dit rien là où 4 vols sur 60 touchent.
+- [x] Aucun avertissement sur les vols réussis : juste pour la plongée, `anneau-10`, `maison-controle` et `terrain-ecole` ; **faux pour `maison`**, avec 10 avertissements. Dérive annoncée de 0,41 à 0,49 m, écart mesuré en vol de 0,18 m au plus, 3 vols sur 3 réussis.
+- [x] Verdicts : aucun ne change, pour 14 cartes et trois drones. Avertissement nouveau aussi sur `base/piece`, mur ouest.
+
+## Décision : la règle n'est pas gardée
+Elle se tait sur le seul échec connu et alerte sur une carte qui se vole bien. La régler après coup sur ces deux cas ne prouverait rien : il n'y a qu'un passage raté pour l'établir et pour la vérifier. Le contrôle ne change donc pas. Le code essayé reste dans l'historique, commit `010f041`.
+
+**Ce que la règle calcule** : la part du pivot, c'est-à-dire la dérive d'un drone qui coupe les gaz faute de temps pour se retourner.
+
+**Ce qu'elle ne calcule pas** : l'écart complet en vol. Il contient aussi la poussée des moteurs pendant le pivot, gaz à zéro (3 à 5 g ressentis), et les réactions du pilote d'essai, qui changent d'un vol à l'autre : 0,3 à 0,93 m sur le même tracé.
+
+**Pour reprendre** : séparer d'abord ces deux parts, en vol, avec plusieurs passages à retournement bref ; écrire ensuite une règle et la vérifier sur des passages qui n'ont pas servi à l'établir.
+
+## Comparaison avec la poussée verticale
+Programme jetable de la session des cartes, sans traînée, `5inch-6s`, passage du trou :
+
+| Carte | Poussée verticale la plus faible | Retournement au trou |
+|---|---|---|
+| Livrée | −0,52 g | oui |
+| Trou élargi, en préparation | +0,45 g | non : la force reste vers le haut, de 0,46 à 2,35 g |
+
+Le nouveau tracé supprime le retournement au lieu de compter sur la marge. Il reste à voler.

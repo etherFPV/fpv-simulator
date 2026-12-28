@@ -1,10 +1,8 @@
 //! Contrôle de jouabilité : départ, tracé, marges, virages, visibilité.
 use crate::drone::Drone;
 use crate::line::{Line, NoLine, Point, axes, fastest, line};
-use crate::pivot::{moments, reversal};
 use crate::rules::{
-    CABLE_M, DURATION_SHARE, FLAT_M, Limits, PIVOT_S, RULES, SEEN_BEFORE_EXPERT_S, SEEN_BEFORE_S,
-    VIEW_COS,
+    CABLE_M, DURATION_SHARE, FLAT_M, Limits, RULES, SEEN_BEFORE_EXPERT_S, SEEN_BEFORE_S, VIEW_COS,
 };
 use crate::space::{Hit, Kind, Space};
 use drone_course::{Crossing, Gate, GateKind};
@@ -477,7 +475,6 @@ impl Judge<'_> {
             self.seen_from_start(line.points[p.point].position_m, gate);
         }
         self.unplanned(line);
-        self.pivots(line);
         self.duration(line);
         self.outside(line);
     }
@@ -529,38 +526,6 @@ impl Judge<'_> {
                 "passage",
                 message,
             );
-        }
-    }
-
-    /// Retournements trop brefs : le drone n'a pas le temps d'aller et de revenir, il dérive. A-t-il
-    /// la place ?
-    fn pivots(&mut self, line: &Line) {
-        let path = moments(line, self.drone.gravity);
-        for from in 0..path.len() {
-            let Some((start, drift)) = reversal(&path[from..]) else {
-                continue;
-            };
-            let begin = from + start;
-            // Dériver, puis corriger : un pivot chacun.
-            let until = path[begin].time_s + 2.0 * PIVOT_S;
-            for m in path[begin..].iter().take_while(|m| m.time_s <= until) {
-                let radius = self.drone.radius_m;
-                let Some(hit) = self.space.nearest(m.at, radius + drift, |_| true) else {
-                    continue;
-                };
-                let object = self.space.key(hit.object).to_owned();
-                self.add(
-                    Check::Pivot,
-                    Level::Warning,
-                    object,
-                    m.at,
-                    [hit.distance - radius, drift],
-                    "m",
-                    format!(
-                        "le drone doit se retourner et revenir en moins de {PIVOT_S} s : il peut dériver jusqu'ici. Adoucir le tracé avant ce point, ou l'éloigner de l'obstacle"
-                    ),
-                );
-            }
         }
     }
 
