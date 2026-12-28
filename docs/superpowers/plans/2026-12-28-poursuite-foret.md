@@ -115,7 +115,7 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 
 **Si l'expert reste aussi facile avec ces fautes** : durcir le drone de tête, jamais les fautes ni le critère. Un seul changement à la fois, écrit ici avec sa valeur avant de revoler : d'abord la vitesse, puis la distance de perte (40 m), puis le temps permis (90 s).
 
-**Mesuré le 28/12, avec les fautes** (20 parties par case, aucun silence de Betaflight) :
+**Mesuré le 28/12, avec les fautes** (20 parties par case ; silences de Betaflight non relevés dans ces vols) :
 
 | Victoires | Facile | Normal | Expert |
 |---|---|---|---|
@@ -125,6 +125,8 @@ Niveaux [supposé] : facile 8 m/s, standard, 3 reprises ; normal 11 m/s, standar
 Cause : à 14 m/s, le tour de l'expert prend le temps prévu par le tracé en forêt (100 %), mais reste à 94 % au bando, dont le tracé va jusqu'à 15 m/s. Le poursuivant garde donc de quoi se rattraper.
 
 **Changement 1, vitesse, écrit avant de revoler** : l'expert vole à la vitesse la plus grande du tracé de la carte, 25 m/s au plus. Forêt : 14 m/s, inchangé ; bando : 15 m/s (101 % calculés). La conception prévoyait déjà 14 et 25 m/s selon la carte. Monter la vitesse partout rendrait la forêt impossible à gagner (107 % à 15 m/s). Facile et normal inchangés. Accepté si l'expert se gagne moins souvent que le facile, mais au moins une fois sur chaque carte.
+
+**Mesuré ensuite** : expert gagné 5 fois sur 20 au bando et 5 fois sur 20 en forêt, avec les mêmes graines. Critère tenu sur les deux cartes ; les distances et le temps permis ne changent pas. Série du bando refaite avec relevé des silences : encore 5 sur 20, dont 2 parties avec un silence, sans valeur.
 
 | Essai, bando puis `boucle-du-club` | Seuil |
 |---|---|

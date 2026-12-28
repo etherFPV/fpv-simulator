@@ -10,7 +10,7 @@ use drone_pilot::pursuit::Pursuit;
 use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::chase::prepare;
-use drone_runtime::{ChaseEnd, ChaseLevel, EventKind, GameEvent, GameSetup, Pose};
+use drone_runtime::{ChaseEnd, ChaseLevel, EventKind, GameEvent, GameSetup, Phase, Pose};
 use map_check::{Drone, Line, check};
 use map_format::{TRACE_FORMAT, Trace, TracePass};
 use std::path::Path;
@@ -114,7 +114,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         track
     })?;
 
-    let (mut spot, mut falls, mut held) = (start, 0, 0);
+    let (mut spot, mut falls, mut held, mut silences) = (start, 0, 0, 0);
     let mut gaps: Vec<f64> = vec![];
     let begin = f.last().time_s;
     let end = 'game: loop {
@@ -137,6 +137,8 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
                 match e.kind {
                     EventKind::Game(GameEvent::Crash { .. }) => hurt = true,
                     EventKind::Game(GameEvent::Respawn) => restarted = true,
+                    // Machine chargée : cette partie ne prouve plus rien.
+                    EventKind::Phase(Phase::Frozen) => silences += 1,
                     EventKind::Game(GameEvent::Takeoff) if falls > 0 => {
                         let wait = s.time_s - asked;
                         f.check("Reprise", wait < 5.0, format!("en vol en {wait:.1} s"));
@@ -209,6 +211,9 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         share(0.9).unwrap_or(f64::NAN),
         held as f64 * 1e-9
     );
+    if silences > 0 {
+        println!("  Silences de Betaflight : {silences}");
+    }
     let result = match end {
         Some(ChaseEnd::Won) => "Victoire",
         Some(ChaseEnd::Escaped) => "Perdu de vue",

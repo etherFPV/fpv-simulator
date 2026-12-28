@@ -29,6 +29,7 @@ done
 DIVERS="$(cat "$DOSSIER"/*.txt | grep -a '  Écart' | sort -u | wc -l)"
 echo "$DIVERS parties différentes sur $PARTIES"
 [ "$PARTIES" = 1 ] || [ "$((2 * DIVERS))" -ge "$PARTIES" ] || { echo "✘ la graine ne change rien" >&2; exit 1; }
+echo "$(grep -al "Silences de Betaflight" "$DOSSIER"/*.txt | wc -l) parties avec un silence de Betaflight"
 VICTOIRES="$(cat "$DOSSIER"/*.txt | grep -ac ' : Victoire' || true)"
 echo "$VICTOIRES victoires sur $PARTIES, $NIVEAU, $CARTE"
 ! grep -aq '✘' "$DOSSIER"/*.txt && [ "$VICTOIRES" -ge "$EXIGEES" ]
