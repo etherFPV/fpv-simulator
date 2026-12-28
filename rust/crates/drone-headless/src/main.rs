@@ -408,3 +408,23 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sans ce refus, le vol partirait : il s'arrêterait ici faute de Betaflight, avec un autre message.
+    #[test]
+    fn a_wind_too_strong_for_the_world_stops_the_flight() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let base = root.join("../../../extensions/etherfpv.base/data");
+        let mut o = options(std::iter::empty()).unwrap();
+        o.world = Some(root.join("essais/titan.toml"));
+        o.weather = Some(base.join("weather/rafales.toml"));
+        o.drone = base.join("drones/5inch-6s/physics.toml");
+        o.settings = base.join("drones/5inch-6s/betaflight.txt");
+        o.elf = "absent".into();
+        let why = start(o).err().expect("vol refusé");
+        assert!(why.contains("Vent trop fort"), "{why}");
+    }
+}

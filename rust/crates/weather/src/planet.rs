@@ -108,6 +108,9 @@ impl Planet {
 
     /// Refuse une météo trop forte pour ce monde, plutôt que de la réduire sans le dire.
     pub fn check_wind(&self, scenario: &Scenario) -> Result<(), Error> {
+        // Un scénario fait par du code n'est pas passé par ses bornes : `max` y cacherait un NaN.
+        within("wind_mps", scenario.wind_mps, 0.0..)?;
+        within("gust_mps", scenario.gust_mps, 0.0..)?;
         let wind = scenario.wind_mps.max(scenario.gust_mps);
         if wind > self.wind_max_mps {
             return Err(Error::WorldWind {

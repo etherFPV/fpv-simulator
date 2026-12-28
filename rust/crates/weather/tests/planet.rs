@@ -100,6 +100,21 @@ fn titan_refuses_a_stronger_wind() {
     assert!(why.contains("Titan") && why.contains("3.1"), "{why}");
 }
 
+/// Fait par du code, sans passer par la lecture d'un fichier.
+#[test]
+fn a_wind_that_is_not_a_number_is_refused() {
+    let titan = Planet::from_toml(TITAN).unwrap();
+    let good = Scenario::from_toml(TITAN_WIND).unwrap();
+    for bad in [f64::NAN, -1.0, f64::INFINITY] {
+        let mut s = good.clone();
+        s.wind_mps = bad;
+        assert!(titan.check_wind(&s).is_err(), "vent {bad}");
+        s = good.clone();
+        s.gust_mps = bad;
+        assert!(titan.check_wind(&s).is_err(), "rafale {bad}");
+    }
+}
+
 #[test]
 fn moon_accepts_only_calm() {
     let moon = Planet::from_toml(MOON).unwrap();
