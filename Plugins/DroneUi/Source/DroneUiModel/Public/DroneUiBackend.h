@@ -197,8 +197,8 @@ public:
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) = 0;
 	virtual FDroneUiControls Controls() const = 0;
 
-	/** Vrai : lire les réglages Betaflight de ce drone. Faux : abandonner la demande en cours, et rendre Betaflight aux vols. */
-	virtual void KeepTuner(bool bKeep, const FString& Drone) = 0;
+	/** Vrai : lire les réglages Betaflight de ce drone sur ce monde, vide pour la Terre. Faux : abandonner la demande en cours, et rendre Betaflight aux vols. */
+	virtual void KeepTuner(bool bKeep, const FString& Drone, const FString& World) = 0;
 	/** La suite d'une demande se lit ici. */
 	virtual FDroneUiTuner Tuner() const = 0;
 	/** Appliqué en entier, ou refusé en entier. */

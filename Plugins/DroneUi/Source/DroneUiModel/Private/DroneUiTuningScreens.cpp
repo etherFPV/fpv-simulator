@@ -303,6 +303,10 @@ FString FDroneUiModel::DeepSubtitle() const
 	{
 		return Texts.Get(TEXT("rates.sous_titre"), { { TEXT("axe"), Texts.Get(FString::Printf(TEXT("rates.axe.%d"), Axis)) }, { TEXT("n"), LexToString(FMath::RoundToInt(Backend->FullStick(Wanted, Axis))) } });
 	}
+	if (const FDroneUiWorld* World = OtherWorld(); World && Current == EDroneUiScreen::Betaflight)
+	{
+		return Texts.Get(TEXT("betaflight.sous_titre.monde"), { { TEXT("monde"), NameOf(*World) } });
+	}
 	return Texts.Get(Current == EDroneUiScreen::Angle ? TEXT("angle.sous_titre") : TEXT("betaflight.sous_titre"));
 }
 
@@ -447,7 +451,9 @@ void FDroneUiModel::KeepTuner(bool bKeep)
 	Wanted = {};
 	Axis = 0;
 	bLeaveDraft = false;
-	Backend->KeepTuner(bKeep, Pilot.Choice.Drone);
+	// Un monde garde ses réglages à part, pour son seul drone.
+	const FDroneUiWorld* World = OtherWorld();
+	Backend->KeepTuner(bKeep, World ? World->Drone : Pilot.Choice.Drone, Pilot.Choice.World);
 }
 
 void FDroneUiModel::SyncTuner()

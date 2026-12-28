@@ -49,7 +49,7 @@ public:
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
 	virtual FDroneUiControls Controls() const override;
 	/** DroneUiSimTuner.cpp */
-	virtual void KeepTuner(bool bKeep, const FString& Drone) override;
+	virtual void KeepTuner(bool bKeep, const FString& Drone, const FString& World) override;
 	virtual FDroneUiTuner Tuner() const override;
 	virtual void ApplyTuning(const FDroneUiTuning& Wanted) override;
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;

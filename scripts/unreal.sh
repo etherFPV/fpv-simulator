@@ -16,6 +16,7 @@
 #         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
+#         scripts/unreal.sh essai-mondes             un vol sur Mars puis un sur Titan, choisis dans les menus, et captures
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh essai-rendu              la même mesure sur le bando du jeu, écran virtuel ; pour mesurer-adversaires.py
 #         scripts/unreal.sh essai-fantome            image et coût du fantôme, à 5, 20 et 60 m, aux couleurs des deux thèmes
@@ -368,8 +369,8 @@ case "${1:-}" in
         { sub(/.*secondes=/, ""); mauvais += $1 >= 5 } END { exit !(NR == 2 && !mauvais) }' ||
       { echo "ÉCHEC : pas reparti en moins de 5 s, ou réarmé seul, voir $J" >&2; exit 1; }
     ;;
-  essai-menus)
-    J="$RACINE/travail/unreal-menus"
+  essai-menus | essai-mondes)
+    J="$RACINE/travail/unreal-${1#essai-}"
     preparer
     mkdir -p "$RACINE/travail/captures"
     # Réglages et records d'essai : ceux du pilote ne sont ni lus ni changés.
@@ -381,6 +382,15 @@ case "${1:-}" in
       grep -ahoE 'DRONEUI_.*|DRONESIM_(DRONE|MODE|METEO|CARTE|CHARGEMENT|ECHEC|DECOR).*|Carte générée.*|Test Completed.*|LogAutomationController: Error.*' "$J/$1.txt" || true
       grep -aq "Result={Success}.*{$1}" "$J/$1.txt" || { echo "ÉCHEC : essai $1, voir $J/$1.txt" >&2; exit 1; }
     }
+    if [ "$1" = essai-mondes ]; then
+      menus Mondes -RenderOffscreen
+      # Chaque vol a eu son monde, son drone et son ciel.
+      vols="$(grep -aoE 'DRONESIM_DRONE choix=[^ ]+ monde=[^ ]+|DRONESIM_CIEL .*' "$J/Mondes.txt" | sed -E 's/DRONESIM_[A-Z]+ //' | sort -u | paste -sd ' ')"
+      [ "$vols" = "choix=etherfpv.base/5inch-6s monde=etherfpv.base/titan choix=etherfpv.base/mars-5kg monde=etherfpv.base/mars mars titan" ] ||
+        { echo "ÉCHEC : vols inattendus : $vols" >&2; exit 1; }
+      grep -q 'world = "etherfpv.base/titan"' "$REGLAGES" || { echo "ÉCHEC : monde non gardé, voir $REGLAGES" >&2; exit 1; }
+      exit 0
+    fi
     # Manette virtuelle, lue par Unreal et par le simulateur. Sans fenêtre, Unreal ne lit aucune manette ; SDL ignore aussi les manettes d'une fenêtre à l'arrière-plan.
     if [ -w /dev/uinput ]; then
       (cd rust && cargo build -q --release -p drone-radio --example manette)

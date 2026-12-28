@@ -46,7 +46,7 @@ public:
 	virtual bool HasBetaflight() const override;
 	virtual bool HasRivals() const override;
 	virtual FString GetSettingsFolder() const override;
-	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) override;
+	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
 	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override;
 	virtual void SetOptions(const FDronePilotOptions& In) override { Options = In; }

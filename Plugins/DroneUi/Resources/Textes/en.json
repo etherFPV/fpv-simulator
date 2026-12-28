@@ -306,6 +306,7 @@
 	"reglages.acces": "Accessibility",
 	"betaflight.titre": "Betaflight",
 	"betaflight.sous_titre": "Settings of the chosen drone, valid in this simulator. Check them before flying a real drone.",
+	"betaflight.sous_titre.monde": "Settings for this world only ({monde}), with its drone. Those on Earth do not change.",
 	"betaflight.rates": "Rates",
 	"betaflight.angle": "Angle, throttle",
 	"betaflight.appliquer": "Apply",

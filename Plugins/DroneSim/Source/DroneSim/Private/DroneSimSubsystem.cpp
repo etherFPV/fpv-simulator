@@ -320,7 +320,7 @@ FString UDroneSimSubsystem::GetSettingsFolder() const
 	return CalibrationFolder();
 }
 
-TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, FString& OutError)
+TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, const FString& World, FString& OutError)
 {
 	if (Session || !Catalog)
 	{
@@ -329,7 +329,7 @@ TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, F
 	}
 	// Un vol qui se ferme tient encore les ports de Betaflight.
 	WaitClosed();
-	return FDroneSimTuner::Open(Catalog, Drone, BetaflightProgram(), BetaflightFolder(Drone), OutError);
+	return FDroneSimTuner::Open(Catalog, Drone, World, BetaflightProgram(), BetaflightFolder(Drone), OutError);
 }
 
 const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& Choice)

@@ -2109,10 +2109,12 @@ typedef struct DsApi {
   int32_t (*close_controls)(struct DsControls *c);
   /*
    Lit et change les réglages Betaflight d'un drone, sans session. `workdir` : celui de
-   `start`. Betaflight tourne le temps de chaque demande : fermer avant un vol.
+   `start`, le même pour tous les mondes. `world` : NULL pour la Terre ; sinon, seuls les
+   réglages de ce monde sont lus et écrits, et `drone` est celui qu'il impose. Betaflight tourne le temps de chaque demande : fermer avant un vol.
    */
   int32_t (*open_tuner)(const struct DsCatalog *c,
                         const char *drone,
+                        const char *world,
                         const char *betaflight,
                         const char *workdir,
                         struct DsTuner **out,

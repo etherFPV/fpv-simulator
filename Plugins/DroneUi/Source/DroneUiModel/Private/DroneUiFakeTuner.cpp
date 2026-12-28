@@ -4,11 +4,12 @@
 
 using namespace DroneUiTune;
 
-void FDroneUiFakeBackend::KeepTuner(bool bKeep, const FString& Drone)
+void FDroneUiFakeBackend::KeepTuner(bool bKeep, const FString& Drone, const FString& World)
 {
 	bTunerKept = bKeep;
 	FakeTuner.Done = 0;
 	TunedDrone = bKeep ? Drone : FString();
+	TunedWorld = bKeep ? World : FString();
 }
 
 FDroneUiTuning FDroneUiFakeBackend::TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const

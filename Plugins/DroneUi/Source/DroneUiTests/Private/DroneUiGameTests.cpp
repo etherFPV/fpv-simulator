@@ -145,6 +145,20 @@ struct FScript
 			Steps.Add({ TEXT("relâche"), [Which] { Key(Which, false); } });
 		}
 	}
+	/** Flèche droite, sur la ligne choisie, jusqu'à cette valeur. */
+	void Pick(const TCHAR* Id, TFunction<FString(const FDroneUiChoice&)> Value)
+	{
+		Steps.Add({ Id, nullptr, [Ui = Ui, Id = FString(Id), Value, bDown = MakeShared<bool>(false)]
+			{
+				if (!*bDown && Value((*Ui)->GetModel()->Choice()) == Id)
+				{
+					return true;
+				}
+				*bDown = !*bDown;
+				Key(EKeys::Right, *bDown);
+				return false;
+			} });
+	}
 	void Tap(std::initializer_list<int32> Buttons)
 	{
 		for (const int32 Button : Buttons)
@@ -380,6 +394,40 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Leave();
 	S.Press({ EKeys::Escape });
 	S.Reach(TEXT("accueil"), EDroneUiScreen::Home);
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGameWorldsTest, "DroneUiJeu.Mondes")
+
+/** Un vol sur Mars, puis un sur Titan, choisis dans les menus sans relancer le jeu. */
+bool FDroneUiGameWorldsTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	S.Open();
+	S.Press({ EKeys::Enter });
+	S.Reach(TEXT("avant le vol"), EDroneUiScreen::PreFlight);
+	auto World = [](const FDroneUiChoice& C) { return C.World; };
+	auto Drone = [](const FDroneUiChoice& C) { return C.Drone; };
+	S.Pick(TEXT("etherfpv.base/mars"), World);
+	S.Check(TEXT("drone de la Terre refusé, drone martien conseillé"), [](const FDroneUiModel& M) { return M.Verdict().Name == TEXT("Vol impossible") && M.Verdict().Detail.Contains(TEXT("Drone martien 5 kg")); });
+	S.Photo(TEXT("monde-mars"));
+	S.Press({ EKeys::Down, EKeys::Down });
+	S.Pick(TEXT("etherfpv.base/mars-5kg"), Drone);
+	S.Check(TEXT("Mars accepté"), [](const FDroneUiModel& M) { return M.Verdict().Name != TEXT("Vol impossible"); });
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Flight(TEXT("vol sur Mars"), 100);
+	S.Photo(TEXT("vol-mars"));
+	S.Leave();
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up });
+	S.Pick(TEXT("etherfpv.base/5inch-6s"), Drone);
+	S.Press({ EKeys::Up, EKeys::Up });
+	S.Pick(TEXT("etherfpv.base/titan"), World);
+	S.Photo(TEXT("monde-titan"));
+	S.Press({ EKeys::Up, EKeys::Enter });
+	S.Flight(TEXT("vol sur Titan"), 100);
+	S.Photo(TEXT("vol-titan"));
+	S.Leave();
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }

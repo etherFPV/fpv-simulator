@@ -254,10 +254,12 @@ pub struct DsApi {
     /// Rend l'appareil. NULL accepté.
     pub close_controls: unsafe extern "C" fn(c: *mut DsControls) -> i32,
     /// Lit et change les réglages Betaflight d'un drone, sans session. `workdir` : celui de
-    /// `start`. Betaflight tourne le temps de chaque demande : fermer avant un vol.
+    /// `start`, le même pour tous les mondes. `world` : NULL pour la Terre ; sinon, seuls les
+    /// réglages de ce monde sont lus et écrits, et `drone` est celui qu'il impose. Betaflight tourne le temps de chaque demande : fermer avant un vol.
     pub open_tuner: unsafe extern "C" fn(
         c: *const DsCatalog,
         drone: *const c_char,
+        world: *const c_char,
         betaflight: *const c_char,
         workdir: *const c_char,
         out: *mut *mut DsTuner,
@@ -931,6 +933,7 @@ unsafe extern "C" fn close_controls(c: *mut DsControls) -> i32 {
 unsafe extern "C" fn open_tuner(
     c: *const DsCatalog,
     drone: *const c_char,
+    world: *const c_char,
     betaflight: *const c_char,
     workdir: *const c_char,
     out: *mut *mut DsTuner,
@@ -941,7 +944,11 @@ unsafe extern "C" fn open_tuner(
     unsafe {
         open(out, error, error_len, || {
             let (c, id) = wanted(c, drone)?;
-            DsTuner::open(c.drone(id)?, path(betaflight)?, profiles(workdir)?)
+            let (elf, workdir) = (path(betaflight)?, profiles(workdir)?);
+            if world.is_null() {
+                return DsTuner::open(c.drone(id)?, elf, workdir);
+            }
+            DsTuner::open_on(c.world(wanted(c, world)?.1)?, id, elf, workdir)
         })
     }
 }

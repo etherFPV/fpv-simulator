@@ -716,7 +716,7 @@ struct FFakeFlight : IDroneSimFlight
 	}
 	FDronePilotOptions Options;
 	virtual void SetOptions(const FDronePilotOptions& In) override { Options = In; }
-	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString&, FString& OutError) override
+	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString&, const FString&, FString& OutError) override
 	{
 		OutError = TEXT("aucun");
 		return nullptr;
@@ -865,6 +865,21 @@ bool FDroneUiWorldsTest::RunTest(const FString&)
 	FDroneUiPrefs Read;
 	TestTrue(TEXT("gardé, sans perdre une clé inconnue"), Read.Read(Kept.Write() + TEXT("volume = \"3\"\n")) && Read.Choice.World == Mars && Read.Write().Contains(TEXT("volume = \"3\"")));
 	TestFalse(TEXT("Terre : rien d'écrit"), FDroneUiPrefs().Write().Contains(TEXT("world")));
+
+	// Avec le drone de la Terre encore choisi : ce sont les réglages de Mars, pour son drone.
+	for (const FString& Where : { Mars, FString() })
+	{
+		FDroneUiPrefs Trip;
+		Trip.Choice.World = Where;
+		Trip.Choice.Drone = Fake->FakeDrones[0].Id;
+		FDroneUiModel Tuned(Fake, DroneUiLoadTexts(TEXT("fr")), Trip);
+		for (const EDroneUiAction Action : { Down, Down, Down, Down, Accept, Down, Down, Down, Down, Down, Accept })
+		{
+			Tuned.Do(Action, EDroneUiInput::Keyboard);
+		}
+		TestTrue(TEXT("écran Betaflight : réglages du monde choisi"), Tuned.Screen() == EDroneUiScreen::Betaflight && Fake->TunedWorld == Where && Fake->TunedDrone == (Where.IsEmpty() ? Fake->FakeDrones[0].Id : Martian));
+		TestEqual(TEXT("et l'écran le dit"), Tuned.Subtitle().Contains(TEXT("ce monde seulement (Mars)")), !Where.IsEmpty());
+	}
 
 	Play({ Accept });
 	M.Hover((int32)EDroneUiRow::Drone);

@@ -38,7 +38,9 @@ Ligne courte, la même partout : « Calculé, non calé ». La phrase entière, 
 
 Essais : `DroneUi.Mondes`, `DroneUi.Place` (textes longs), `DroneSim.Mondes`.
 
-**Reste** : compiler, lancer ces essais. L'écran Betaflight règle encore le dossier de la Terre, même avec un autre monde choisi.
+8. Écran Betaflight : `open_tuner` reçoit le monde, lit et écrit son dossier, et l'écran le dit. Essai en C `reglages_vrais` : après un réglage sur Titan, aucun fichier de la Terre n'a changé.
+
+**Reste** : compiler, lancer ces essais.
 
 **Réglages gardés.** `prereglage.txt`, à côté de `eeprom.bin`, garde l'empreinte du préréglage et celle du fichier qu'il a créé. Préréglage changé et fichier intact : il est refait. Fichier modifié, ou dossier d'avant ces empreintes : il est gardé et le jeu le dit. Les anciens réglages restent parmi les versions.
 

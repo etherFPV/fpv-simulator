@@ -1684,10 +1684,12 @@ static void reglages(const char *base) {
   DsTunerView vue;
   char pourquoi[256] = "";
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
-  VERIFIER(api->open_tuner(NULL, "5inch-6s", "x", "x", &t, NULL, 0) == DS_ERROR_ARGUMENT && !t);
-  VERIFIER(api->open_tuner(c, "5inch-6s", "x", "", &t, pourquoi, sizeof pourquoi) == DS_ERROR_ARGUMENT && pourquoi[0]);
-  VERIFIER(api->open_tuner(c, "absent", "x", "x", &t, NULL, 0) == DS_ERROR_FAILED && !t);
-  VERIFIER(api->open_tuner(c, "5inch-6s", "x", "x", NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_tuner(NULL, "5inch-6s", NULL, "x", "x", &t, NULL, 0) == DS_ERROR_ARGUMENT && !t);
+  VERIFIER(api->open_tuner(c, "5inch-6s", NULL, "x", "", &t, pourquoi, sizeof pourquoi) == DS_ERROR_ARGUMENT && pourquoi[0]);
+  VERIFIER(api->open_tuner(c, "absent", NULL, "x", "x", &t, NULL, 0) == DS_ERROR_FAILED && !t);
+  VERIFIER(api->open_tuner(c, "5inch-6s", NULL, "x", "x", NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_tuner(c, "5inch-6s", "absent", "x", "x", &t, NULL, 0) == DS_ERROR_FAILED && !t);
+  VERIFIER(api->open_tuner(c, "5inch-6s", "mars", "x", "x", &t, pourquoi, sizeof pourquoi) == DS_ERROR_FAILED && strstr(pourquoi, "mars-5kg"));
   VERIFIER(api->close_catalog(c) == DS_OK);
   VERIFIER(api->tuner_view(NULL, &vue) == DS_ERROR_ARGUMENT);
   VERIFIER(api->tuner_apply(NULL, &r) == DS_ERROR_ARGUMENT);
@@ -1736,7 +1738,7 @@ static void reglages_vrais(const char *base, char **a) {
   char dossier[512];
   snprintf(dossier, sizeof dossier, "%s-reglages", a[2]);
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
-  VERIFIER(api->open_tuner(c, "5inch-6s", a[0], dossier, &t, NULL, 0) == DS_OK);
+  VERIFIER(api->open_tuner(c, "5inch-6s", NULL, a[0], dossier, &t, NULL, 0) == DS_OK);
   VERIFIER(api->close_catalog(c) == DS_OK);
   VERIFIER(api->tuner_do(t, DS_TUNER_READ, 0) == DS_ERROR_STATE); /* une demande à la fois */
   DsTunerView vue = attendre(t);
@@ -1770,6 +1772,26 @@ static void reglages_vrais(const char *base, char **a) {
   dormir(0.3);
   const double debut = maintenant();
   VERIFIER(api->close_tuner(t) == DS_OK && maintenant() - debut < 3);
+
+  /* Titan : son préréglage est lu, un réglage y reste, et rien de la Terre ne bouge. */
+  char ordre[2048];
+  snprintf(ordre, sizeof ordre, "rm -rf '%s-terre' && cp -r '%s' '%s-terre'", dossier, dossier, dossier);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  VERIFIER(api->open_tuner(c, "5inch-6s", "titan", a[0], dossier, &t, NULL, 0) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(vue.has_tuning && !vue.problem && vue.tuning.throttle_percent == 25 && origine.throttle_percent == 100);
+  voulu = vue.tuning;
+  voulu.angle_limit = 35;
+  VERIFIER(api->tuner_apply(t, &voulu) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(!vue.problem && vue.done == 1 && api->close_tuner(t) == DS_OK);
+  VERIFIER(api->open_tuner(c, "5inch-6s", "titan", a[0], dossier, &t, NULL, 0) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(vue.tuning.angle_limit == 35 && vue.tuning.throttle_percent == 25 && api->close_tuner(t) == DS_OK);
+  snprintf(ordre, sizeof ordre, "test -f '%s/titan/eeprom.bin' && diff -r -x titan '%s' '%s-terre'", dossier, dossier, dossier);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->close_catalog(c) == DS_OK);
 }
 
 int main(int argc, char **argv) {

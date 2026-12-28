@@ -38,7 +38,7 @@ public:
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
 	virtual FDroneUiControls Controls() const override { return bControlsKept ? FakeControls : FDroneUiControls(); }
 	/** DroneUiFakeTuner.cpp */
-	virtual void KeepTuner(bool bKeep, const FString& Drone) override;
+	virtual void KeepTuner(bool bKeep, const FString& Drone, const FString& World) override;
 	virtual FDroneUiTuner Tuner() const override { return bTunerKept ? FakeTuner : FDroneUiTuner(); }
 	virtual void ApplyTuning(const FDroneUiTuning& Wanted) override;
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;
@@ -59,7 +59,7 @@ public:
 	FDroneUiTuner FakeTuner;
 	bool bTunerKept = false;
 	/** Drone des réglages ouverts, dernier geste demandé et sa valeur. */
-	FString TunedDrone;
+	FString TunedDrone, TunedWorld;
 	TOptional<EDroneUiTunerAction> TunerAsked;
 	int32 TunerValue = 0;
 	FString Copied;
