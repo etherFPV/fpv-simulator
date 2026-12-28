@@ -70,6 +70,69 @@ pub fn ring([x, y, z]: [f64; 3], edge: f64, material: u32) -> Mesh {
     blocks(&parts, material)
 }
 
+/// Dents de chaque bord d'une dalle cassée.
+pub const TEETH: usize = 6;
+/// Tranches d'un mur cassé.
+pub const SLICES: usize = 8;
+
+/// Dalle carrée au trou irrégulier : longueur des dents des bords sud, nord, ouest et est.
+pub fn broken_slab(side: f64, z: f64, teeth: [[f64; TEETH]; 4], material: u32) -> Mesh {
+    let (half, step) = (side / 2.0, side / TEETH as f64);
+    let mut parts = vec![];
+    for k in 0..TEETH {
+        let low = k as f64 * step - half;
+        let high = low + step;
+        let [south, north, west, east] = teeth.map(|t| t[k]);
+        parts.extend([
+            [[low, -half, 0.0], [high, south - half, z]],
+            [[low, half - north, 0.0], [high, half, z]],
+            [[-half, low, 0.0], [west - half, high, z]],
+            [[half - east, low, 0.0], [half, high, z]],
+        ]);
+    }
+    blocks(&parts, material)
+}
+
+/// Mur dont il reste des tranches de hauteurs différentes.
+pub fn broken_wall([x, y, _]: [f64; 3], heights: [f64; SLICES], material: u32) -> Mesh {
+    let step = x / SLICES as f64;
+    let part = |k: usize| {
+        let low = k as f64 * step - x / 2.0;
+        [[low, -y / 2.0, 0.0], [low + step, y / 2.0, heights[k]]]
+    };
+    blocks(&std::array::from_fn::<_, SLICES, _>(part), material)
+}
+
+/// Dalle inclinée vers x, le pied à z = 0, calée par un bloc sous son bout haut.
+pub fn leaning([length, width, thick]: [f64; 3], tilt_deg: f64, material: u32) -> Mesh {
+    const PROP_M: f64 = 0.4;
+    let (s, c) = libm::sincos(tilt_deg.to_radians());
+    let mut mesh = blocks(
+        &[[[0.0, -width / 2.0, 0.0], [length, width / 2.0, thick]]],
+        material,
+    );
+    for v in &mut mesh.vertices {
+        let [x, z] = [f64::from(v[0]), f64::from(v[2])];
+        *v = [(x * c - z * s) as f32, v[1], (x * s + z * c) as f32];
+    }
+    // Le bloc touche le dessous de la dalle par son bord le plus bas.
+    let from = 0.8 * length * c - PROP_M / 2.0;
+    let half = width / 4.0;
+    let prop = blocks(
+        &[[[from, -half, 0.0], [from + PROP_M, half, from * s / c]]],
+        material,
+    );
+    let first = mesh.vertices.len() as u32;
+    mesh.vertices.extend(prop.vertices);
+    let shifted = prop.triangles.iter().map(|t| t.map(|v| v + first));
+    mesh.triangles.extend(shifted);
+    mesh.triangle_materials.extend(prop.triangle_materials);
+    for v in &mut mesh.vertices {
+        v[0] -= (length * c / 2.0) as f32;
+    }
+    mesh
+}
+
 /// Cylindre d'axe z, percé d'un trou de rayon `inner` s'il n'est pas nul.
 pub fn tube([outer, inner]: [f64; 2], [low, high]: [f64; 2], material: u32) -> Mesh {
     /// Écart de 3,4 % du rayon entre le cercle et le milieu d'un côté.

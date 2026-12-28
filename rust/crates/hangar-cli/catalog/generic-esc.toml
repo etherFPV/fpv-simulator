@@ -1,0 +1,13 @@
+# Pièce générique : aucune mesure derrière ces valeurs.
+schema = 1
+id = "esc/generic"
+kind = "esc"
+
+[params]
+mass_kg = { v = 0.015, src = "suppose", sigma = 0.2 }
+i_max_a = { v = 50, src = "suppose", sigma = 0.1 }
+max_cells = { v = 6, src = "suppose", sigma = 0 }
+
+[shape]
+kind = "box"
+size_m = [0.040, 0.036, 0.006]

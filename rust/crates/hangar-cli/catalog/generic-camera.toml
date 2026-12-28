@@ -1,0 +1,13 @@
+# Pièce générique : aucune mesure derrière ces valeurs.
+schema = 1
+id = "camera/generic"
+kind = "camera"
+
+[params]
+mass_kg = { v = 0.040, src = "suppose", sigma = 0.3 }
+power_w = { v = 7.0, src = "suppose", sigma = 0.3 }
+fov_h_rad = { v = 2.09, src = "suppose", sigma = 0.05 }
+
+[shape]
+kind = "box"
+size_m = [0.025, 0.022, 0.022]

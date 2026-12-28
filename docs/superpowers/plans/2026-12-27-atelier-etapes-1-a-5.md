@@ -68,10 +68,10 @@
 
 ## Lot 0 : sources figées (aucun code)
 Fichiers : catalogue local `sources/`, et `docs/etudes/2026-12-27-atelier-sources.md`.
-- [ ] Relever à la main au moins **trois bancs moteur-hélice** publiés, de 5 pouces, dont deux avec régime. Deux sont déjà cités dans `docs/etudes/2026-12-27-calage-vols-reels.md`. Pour chacun : tension par ligne, gaz, courant et de quel côté il est pris, poussée, régime, date, licence.
-- [ ] Mettre de côté, **avant tout calcul**, un couple « même moteur, autre hélice ». Si aucun n'est trouvé, l'écrire : le critère « 15 % sur un couple non utilisé » reste « non vérifié », et les écrans ne parlent que d'ajustement.
-- [ ] Relever les durées de vol publiées du 5 pouces du commerce de la conception (section 11) : version exacte, capacité à 5 % près, façon de voler.
-- [ ] Valeurs dans le catalogue local. Dans l'étude : nombre de bancs, couple mis de côté désigné par un numéro, licences, et empreinte BLAKE3 du dossier de sources. Une empreinte différente plus tard veut dire que les sources ont changé.
+- [x] Relever à la main au moins **trois bancs moteur-hélice** publiés, de 5 pouces, dont deux avec régime. Deux sont déjà cités dans `docs/etudes/2026-12-27-calage-vols-reels.md`. Pour chacun : tension par ligne, gaz, courant et de quel côté il est pris, poussée, régime, date, licence.
+- [x] Mettre de côté, **avant tout calcul**, un couple « même moteur, autre hélice ». Si aucun n'est trouvé, l'écrire : le critère « 15 % sur un couple non utilisé » reste « non vérifié », et les écrans ne parlent que d'ajustement.
+- [x] Relever les durées de vol publiées du 5 pouces du commerce de la conception (section 11) : version exacte, capacité à 5 % près, façon de voler.
+- [x] Valeurs dans le catalogue local. Dans l'étude : nombre de bancs, couple mis de côté désigné par un numéro, licences, et empreinte BLAKE3 du dossier de sources. Une empreinte différente plus tard veut dire que les sources ont changé.
 - **Terminé quand** : empreinte écrite et enregistrée avant le premier commit du lot B.
 ## Lot A : fiches, masse, inertie (étape 1)
 ### Tâche A1 : construire une fiche physique
@@ -82,8 +82,8 @@ impl DroneParams {
     pub fn build(file: File) -> Result<Self, ParamsError>;
 }
 ```
-- [ ] `build_equals_from_toml` : chaque fiche livrée, relue comme `File` puis construite, égale `from_toml`, même `params_blake3`. Échoue si un contrôle ou un champ diffère.
-- [ ] `build_checks` : masse nulle refusée en nommant `body.mass_kg`. Échoue si `build` saute les contrôles.
+- [x] `build_equals_from_toml` : chaque fiche livrée, relue comme `File` puis construite, égale `from_toml`, même `params_blake3`. Échoue si un contrôle ou un champ diffère.
+- [x] `build_checks` : masse nulle refusée en nommant `body.mass_kg`. Échoue si `build` saute les contrôles.
 ### Tâche A2 : crate `drone-spec`
 Dépendances : `serde`, `toml`, `serde_json`, `blake3`, `content-id`.
 ```rust
@@ -108,11 +108,11 @@ impl Assembly { pub fn new(sheet: Sheet, find: impl Fn(&PartId) -> Option<Part>)
                 pub fn hash(&self) -> [u8; 32]; }
 ```
 Quatre moteurs `motor.rear_right`, `front_right`, `rear_left`, `front_left`, l'hélice sur chacun. Origine au châssis.
-- [ ] `unknown_field_is_refused`, `value_without_src_is_refused`, `unknown_source_is_refused` : l'erreur nomme pièce et champ. Échouent si un champ est ignoré ou complété.
-- [ ] `nan_only_in_bench` : `nan` dans `rpm` donne `None` ; dans `mass_kg`, refus. Échoue s'il devient un nombre.
-- [ ] `weakest_source_wins` : fabricant et supposé donnent supposé ; deux valeurs publiées combinées donnent « calculé ». Échoue si un calcul reste « publié ».
-- [ ] `hash_follows_parts` : 1 g de plus dans une fiche de pièce change l'empreinte du montage ; l'ordre des clés, non.
-- [ ] `hostile_text` : nom de 65 caractères, retour à la ligne ou séquence de terminal refusés.
+- [x] `unknown_field_is_refused`, `value_without_src_is_refused`, `unknown_source_is_refused` : l'erreur nomme pièce et champ. Échouent si un champ est ignoré ou complété.
+- [x] `nan_only_in_bench` : `nan` dans `rpm` donne `None` ; dans `mass_kg`, refus. Échoue s'il devient un nombre.
+- [x] `weakest_source_wins` : fabricant et supposé donnent supposé ; deux valeurs publiées combinées donnent « calculé ». Échoue si un calcul reste « publié ».
+- [x] `hash_follows_parts` : 1 g de plus dans une fiche de pièce change l'empreinte du montage ; l'ordre des clés, non.
+- [x] `hostile_text` : nom de 65 caractères, retour à la ligne ou séquence de terminal refusés.
 ### Tâche A3 : crate `drone-calc`, masse et inertie
 ```rust
 pub struct MassProps { pub mass: Quantity, pub cg_m: [f64; 3], pub inertia_kg_m2: [[f64; 3]; 3], pub inertia_sigma: f64 }
@@ -120,11 +120,11 @@ pub fn mass(a: &Assembly) -> Result<MassProps, CalcError>;
 pub fn boxes(a: &Assembly, cg_m: [f64; 3]) -> Vec<BoxShape>;   // une par pièce saillante, 32 au plus
 ```
 « Câbles et divers » : masse publiée moins somme des pièces, répartie sur le châssis, étiquetée `suppose`. Elle reste la même quand une pièce change. Masse de pièce absente : formule de la section 6 si elle existe, sinon refus nommé.
-- [ ] `box_inertia` : pavé de 0,2 kg, 75 × 35 × 30 mm → 3,541667·10⁻⁵, 1,0875·10⁻⁴ et 1,1416667·10⁻⁴ kg·m², à 10⁻⁹ près en relatif. Même chose pour un cylindre et une masse déportée. Échoue si un axe est échangé ou si Huygens manque.
-- [ ] `rotated_part` : tourné de 90° en lacet, Ixx et Iyy s'échangent ; à 45°, Ixy n'est pas nul et l'inertie totale autour de z ne change pas.
-- [ ] `battery_mass_rule` : 6S 1,3 Ah sans masse → 194,4 g, `calcule`, `sigma` 0,15. Échoue si la capacité est lue en mAh.
-- [ ] `misc_survives_a_swap` : masse publiée 0,436 kg, pièces 0,400 → divers 36 g ; quatre moteurs plus lourds de 2 g → 0,444 kg.
-- [ ] `negative_misc` : pièces plus lourdes que la masse publiée → refus avec les deux nombres. Inertie `calcule` au mieux, même avec des masses publiées.
+- [x] `box_inertia` : pavé de 0,2 kg, 75 × 35 × 30 mm → 3,541667·10⁻⁵, 1,0875·10⁻⁴ et 1,1416667·10⁻⁴ kg·m², à 10⁻⁹ près en relatif. Même chose pour un cylindre et une masse déportée. Échoue si un axe est échangé ou si Huygens manque.
+- [x] `rotated_part` : tourné de 90° en lacet, Ixx et Iyy s'échangent ; à 45°, Ixy n'est pas nul et l'inertie totale autour de z ne change pas.
+- [x] `battery_mass_rule` : 6S 1,3 Ah sans masse → 194,4 g, `calcule`, `sigma` 0,15. Échoue si la capacité est lue en mAh.
+- [x] `misc_survives_a_swap` : masse publiée 0,436 kg, pièces 0,400 → divers 36 g ; quatre moteurs plus lourds de 2 g → 0,444 kg.
+- [x] `negative_misc` : pièces plus lourdes que la masse publiée → refus avec les deux nombres. Inertie `calcule` au mieux, même avec des masses publiées.
 ### Tâche A4 : `drone-hangar`
 `rust/crates/hangar-cli/src/{main,catalog,workspace}.rs`, `catalog/*.toml`. Code 0 réussi, 1 refusé, 2 mauvaise commande, 3 incomplet.
 ```
@@ -135,10 +135,11 @@ drone-hangar report ID [--rev N] | compare A B   rapport ; écarts entre deux ra
 Partout : --json, --workspace DOSSIER
 ```
 Catalogue public du lot : une pièce générique par genre, toutes `suppose`, et le modèle `generic-5in`. `doc-store` : son message de refus parle des « cartes » ; le rendre commun.
-- [ ] `create_edit_report` : création, changement de batterie, rapport ; révision 2, masse changée de l'écart exact entre les deux batteries.
-- [ ] `edit_conflict` : `--base-rev 1` après la révision 2 → code 1, rien d'écrit. `edit_is_atomic` : deux changements dont un inconnu → aucune révision nouvelle.
-- [ ] `local_part_cannot_shadow` : pièce locale portant un identifiant public → refus qui nomme le fichier.
-- [ ] `bad_ids` : `A`, `a.b`, `../x`, 65 caractères → refus sans créer de dossier.
+- [x] `create_edit_report` : création, changement de batterie, rapport ; révision 2, masse changée de l'écart exact entre les deux batteries.
+- [x] `edit_conflict` : `--base-rev 1` après la révision 2 → code 1, rien d'écrit. `edit_is_atomic` : deux changements dont un inconnu → aucune révision nouvelle.
+- [x] `local_part_cannot_shadow` : pièce locale portant un identifiant public → refus qui nomme le fichier.
+- [x] `bad_ids` : `A`, `a.b`, `../x`, 65 caractères → refus sans créer de dossier.
+- **Choix faits en codant** : `Bench` porte aussi `volt_src`, comme l'exemple de la conception ; `MassProps` porte aussi `misc` et `inertia_src`. `publie_mesure` et `fabricant` exigent une source. Un banc porte `src` et `ref`, obligatoires, pour sa poussée, son courant et son régime. « Câbles et divers » se calcule une fois, à la création, et exige une masse publiée ; la fiche garde avec lui l'erreur des pièces déduites (`misc`, à la place de `misc_kg`), car les deux sont liées. Une fiche de pièce abîmée est nommée et ignorée ; un identifiant en double reste un refus. Incertitude de forme de l'inertie : 0,3 [Supposé]. `motor=` et `prop=` changent les quatre à la fois. Seuls les paramètres utiles à ce lot sont connus : le lot B ajoute les siens dans `Kind::bounds`.
 - **Fin du lot** : `scripts/verifier.sh` → « Total rapide » sous 60 s ; `drone-hangar create essai --from generic-5in && drone-hangar report essai` affiche masse, centre de gravité, inertie, et l'étiquette de chaque ligne. Puis `scripts/verifier.sh complet`, relecture, fusion.
 ## Lot B : propulsion, autonomie, contrôles (étape 2)
 ### Tâche B1 : moteur et hélice d'après un banc
@@ -152,21 +153,21 @@ pub fn replay(d: &Drive, bench: &Bench) -> Vec<BenchError>;  // écarts relatifs
 - **Zone 20 à 40 % des gaz** : avec deux points au moins, elle compte ; sinon R_eff et I0 sont `calcule`, `sigma` 0,35.
 - **Sans banc du couple** : moteur et hélice pris chacun sur leur propre banc, `Combined`. Hélice jamais essayée : similitude (kf en D⁴, kq en D⁵, proportionnels au rapport pas/diamètre) depuis une hélice de même nombre de pales, diamètre à 15 % et rapport pas/diamètre à 20 % près [Supposé] ; `calcule`, `sigma` 0,25 pour kf et kq. Hors de là : `NO_BENCH`, refus.
 - **Moteur sans aucun banc** : 2,75 fois la résistance nominale, `suppose`, `sigma` 0,35 (milieu de l'intervalle 2 à 3,5 de la conception).
-- [ ] `recovers_synthetic_drive` : banc fabriqué avec kf 1,52·10⁻⁶, kq 1,76·10⁻⁸, R 0,18, I0 1,2 → valeurs retrouvées à 1 %. Échoue si le courant de bus est pris pour celui du moteur.
-- [ ] `bench_2207_full` : 23,1 V, valeurs du noyau → 31 177 tr/min, 1 652 g, 39,5 A, à 0,5 %. Même résultat que l'essai de `drone-power` : prouve l'emploi des mêmes équations.
-- [ ] `held_out_is_never_used` : changer toutes les lignes d'un banc mis de côté ne change aucun bit de `Drive`.
-- [ ] `far_prop_is_refused` : 31 mm depuis un 5 pouces → `NO_BENCH`, avec une pièce de remplacement si le catalogue en a une.
-- [ ] `missing_rpm` : banc sans régime → kf et R_eff `calcule`, jamais `publie_mesure`.
+- [x] `recovers_synthetic_drive` : banc fabriqué avec kf 1,52·10⁻⁶, kq 1,76·10⁻⁸, R 0,18, I0 1,2 → valeurs retrouvées à 1 %. Échoue si le courant de bus est pris pour celui du moteur.
+- [x] `bench_2207_full` : 23,1 V, valeurs du noyau → 31 177 tr/min, 1 652 g, 39,5 A, à 0,5 %. Même résultat que l'essai de `drone-power` : prouve l'emploi des mêmes équations.
+- [x] `held_out_is_never_used` : changer toutes les lignes d'un banc mis de côté ne change aucun bit de `Drive`.
+- [x] `far_prop_is_refused` : 31 mm depuis un 5 pouces → `NO_BENCH`, avec une pièce de remplacement si le catalogue en a une.
+- [x] `missing_rpm` : banc sans régime → kf et R_eff `calcule`, jamais `publie_mesure`.
 ### Tâche B2 : fiche physique complète
 ```rust
 pub struct Physics { pub params: DroneParams, pub constants: Vec<&'static str> }  // champs identiques pour tous les drones
 pub fn physics(a: &Assembly, id: &ContentId, rev: u32) -> Result<Physics, CalcError>;
 ```
 Règles de la section 6. Origine ramenée au centre de gravité. Moteurs et hélices nommés `a`, `b`… dans l'ordre des rotors. `sheet_blake3` : empreinte du montage. `provenance` : une entrée par champ calculé. Batterie sans résistance : `R0 = N·7/C`, `R1 = N·3,5/C` mΩ, C en Ah, `suppose`, `sigma` 0,35.
-- [ ] `every_field_has_a_source` : chaque nombre de `physics.toml` est dans `provenance` ou `constants`. Échoue si un champ est ajouté à `drone-params` sans que l'atelier le remplisse.
-- [ ] `sensitivity` : hélice plus grande → kf, inertie du rotor et traînée montent ; batterie plus grosse → masse monte, R0 baisse ; châssis plus grand → `cda_m2` et `c2` montent.
-- [ ] `battery_rule` : 6S 1,3 Ah → 32,3 et 16,2 mΩ. `renaming_a_part_keeps_records` : pièce renommée, même `params_blake3`.
-- [ ] `frame_shift` : tout le montage déplacé de 3 cm → mêmes grandeurs physiques à 10⁻¹² près ; seul `frame_origin_m` bouge.
+- [x] `every_field_has_a_source` : chaque nombre de `physics.toml` est dans `provenance` ou `constants`. Échoue si un champ est ajouté à `drone-params` sans que l'atelier le remplisse.
+- [x] `sensitivity` : hélice plus grande → kf, inertie du rotor et traînée montent ; batterie plus grosse → masse monte, R0 baisse ; châssis plus grand → `cda_m2` et `c2` montent.
+- [x] `battery_rule` : 6S 1,3 Ah → 32,3 et 16,2 mΩ. `renaming_a_part_keeps_records` : pièce renommée, même `params_blake3`.
+- [x] `frame_shift` : tout le montage déplacé de 3 cm → mêmes grandeurs physiques à 10⁻¹² près ; seul `frame_origin_m` bouge.
 ### Tâche B3 : stationnaire et autonomie
 ```rust
 pub struct Range { pub p05: f64, pub p50: f64, pub p95: f64 }
@@ -178,10 +179,10 @@ pub fn endurance(p: &Physics, air: &Air, profile: Profile, seed: [u8; 32]) -> Ra
 - Arrêt : 80 % de la capacité, ou moyenne sur 5 s sous 3,3 V par élément, sans la chute immédiate.
 - 256 tirages selon les `sigma`, graine tirée de l'empreinte du montage : même fiche, même fourchette.
 - Profils : table « part du temps, poussée/poids », moyenne verticale égale au poids. Promenade et freestyle `suppose`. Course : tirée des vols TII de **calage** seulement (CC BY 4.0), jamais des vols de contrôle.
-- [ ] `steady_matches_core` : sur les trois drones livrés, régime à 0,5 % de celui de `drone-core` en stationnaire. Échoue si l'électronique ou la chute de tension est oubliée.
-- [ ] `endurance_matches_core` : pack de 300 mAh pour rester sous 5 s d'essai ; écart avec le noyau sous 3 % en stationnaire, 5 % sur le profil freestyle.
-- [ ] `range_is_ordered_and_stable` : `p05 < p50 < p95` ; deux calculs identiques au bit ; `sigma` doublés → fourchette plus large.
-- [ ] `more_capacity_is_not_free` : de 1100 à 2200 mAh, la durée monte, mais moins que du double.
+- [x] `steady_matches_core` : sur les trois drones livrés, régime à 0,5 % de celui de `drone-core` en stationnaire. Échoue si l'électronique ou la chute de tension est oubliée.
+- [x] `endurance_matches_core` : pack de 300 mAh pour rester sous 5 s d'essai ; écart avec le noyau sous 3 % en stationnaire, 5 % sur le profil freestyle.
+- [x] `range_is_ordered_and_stable` : `p05 < p50 < p95` ; deux calculs identiques au bit ; `sigma` doublés → fourchette plus large.
+- [x] `more_capacity_is_not_free` : de 1100 à 2200 mAh, la durée monte, mais moins que du double.
 ### Tâche B4 : contrôles
 ```rust
 pub struct Finding { pub code: &'static str, pub slot: String, pub value: f64, pub limit: f64, pub suggest: Option<PartId> }
@@ -189,9 +190,9 @@ pub struct Findings { pub refusals: Vec<Finding>, pub warnings: Vec<Finding> }
 pub fn check(a: &Assembly, p: &Physics, air: &Air) -> Findings;
 ```
 Limites de la section 7, sans changement.
-- [ ] `trapped_builds` : une fiche piégée par refus (hélices qui se touchent, hélice dans le châssis, fixation, tension, poussée/poids 1,49, stationnaire à 71 % des gaz, moteur incliné, batterie à 16 g par élément et par Ah). Chacune refusée **pour sa seule raison** ; 1,50 et 70 % passent.
-- [ ] `warnings_do_not_refuse` : équilibre à 11 mm, Mach 0,71, hélice sans essai, drone caréné → avertissement et drone produit.
-- [ ] `suggestion_works` : la pièce proposée, une fois montée, supprime le refus.
+- [x] `trapped_builds` : une fiche piégée par refus (hélices qui se touchent, hélice dans le châssis, fixation, tension, poussée/poids 1,49, stationnaire à 71 % des gaz, moteur incliné, batterie à 16 g par élément et par Ah). Chacune refusée **pour sa seule raison** ; 1,50 et 70 % passent.
+- [x] `warnings_do_not_refuse` : équilibre à 11 mm, Mach 0,71, hélice sans essai, drone caréné → avertissement et drone produit.
+- [x] `suggestion_works` : la pièce proposée, une fois montée, supprime le refus.
 ### Tâche B5 : comparaison aux bancs publiés
 `drone-hangar bench [--json]` : rejoue chaque banc du catalogue, limite de courant levée.
 
@@ -204,11 +205,12 @@ Limites de la section 7, sans changement.
 | Poussée, couple mis de côté | 15 % |
 | À poussée égale : courant et régime | affiché, sans seuil |
 
-- [ ] Banc synthétique public faux de 9 % en poussée à plein gaz : code 1 et ligne en cause nommée. Faux de 7 % : code 0.
-- [ ] Sans catalogue local : code 3 et « INCOMPLET : aucun banc publié », jamais une réussite.
-- [ ] Lancé sur les bancs du lot 0. Résultats, ratés compris, dans `docs/etudes/2026-12-27-atelier-bancs.md`.
-- [ ] Durées publiées : la fourchette recouvre-t-elle l'intervalle ? Version ou capacité différente : écart affiché, sans verdict.
+- [x] Banc synthétique public faux de 9 % en poussée à plein gaz : code 1 et ligne en cause nommée. Faux de 7 % : code 0.
+- [x] Sans catalogue local : code 3 et « INCOMPLET : aucun banc publié », jamais une réussite.
+- [x] Lancé sur les bancs du lot 0. Résultats, ratés compris, dans `docs/etudes/2026-12-27-atelier-bancs.md`.
+- [x] Durées publiées : la fourchette recouvre-t-elle l'intervalle ? Version ou capacité différente : écart affiché, sans verdict.
 - **Fin du lot** : `report` ajoute poussée/poids, courant maximal, gaz de stationnaire, quatre autonomies en fourchette et contrôles, en moins de 1 s. Un critère raté n'empêche pas la fusion : le rapport le dit, et l'étude donne la cause connue ou « cause inconnue ».
+- **Choix faits en codant** : `drive`, `physics` et `check` reçoivent tout le catalogue, car il faut le KV des moteurs des autres bancs, la forme des hélices essayées et les pièces de remplacement. L'ajustement ne croit la commande de l'ESC qu'à plein gaz. `steady` et `endurance` reçoivent la fiche physique. `Physics` garde les quatre `drives`. Stationnaire contrôlé à mi-charge, poussée batterie pleine. Une hélice ne doit toucher aucune pièce, pas seulement le châssis. Profil de course : vols pilotés 13, 14, 17 et 18, seuls vols de calage sur le circuit de course. Durée publiée comparée à la main, hors du programme. **Critères de bancs : quatre ratés sur cinq**, laissés tels quels (étude des bancs).
 ## Lot C : fichiers produits et vol automatique (étape 3)
 ### Tâche C1 : réglages Betaflight de départ
 `drone-calc/src/betaflight.rs` : `pub fn settings(a: &Assembly, p: &Physics) -> String;`
