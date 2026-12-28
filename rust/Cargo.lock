@@ -337,6 +337,7 @@ dependencies = [
  "drone-damage",
  "drone-params",
  "drone-power",
+ "drone-profile",
  "drone-rules",
  "dscol",
  "glam",

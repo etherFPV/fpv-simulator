@@ -3,6 +3,7 @@ use crate::game::{self, GameSetup, Referee};
 use crate::gates::GateWatch;
 use crate::journal::{GameInput, Header, Recorder, Writer};
 use crate::pose::{HISTORY, PoseSample, interpolate};
+use crate::records::{Limits, ProfileSetup, RecordNews, RecordView, Records, Tap};
 use crate::sim::ARMED_ABOVE_US;
 use crate::stats::{Meter, Stats};
 use crate::watch::{FcReport, News, Watcher};
@@ -16,7 +17,7 @@ use drone_course::{Crossing, Gate};
 use drone_damage::{Change, Level, MAX_BLADES};
 use drone_power::BatteryAlert;
 use drone_rules::{Device, Events, GameEvent, GameView, Pilot, Request};
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -174,6 +175,7 @@ pub struct Session {
     header: Header,
     /// Journaux dont l'écriture n'est peut-être pas finie.
     writers: Vec<Writer>,
+    records: Option<Records>,
     /// Météos demandées, par numéro croissant. Gardées ici tant qu'une pose peut les citer :
     /// la boucle ne libère donc jamais la dernière copie.
     weathers: Vec<(u32, Arc<Weather>)>,
@@ -190,7 +192,18 @@ impl Session {
     /// sans parcours est refusée ici.
     pub fn start_in(
         config: SessionConfig,
+        start: Start,
+        rc: Box<dyn RcSource>,
+    ) -> std::io::Result<Self> {
+        Self::start_with(config, start, None, rc)
+    }
+
+    /// `profile` : garde les tours du mode de jeu ; sans mode, il ne sert pas. Un profil
+    /// illisible n'empêche pas de voler : [`Self::poll_records`] le dit.
+    pub fn start_with(
+        config: SessionConfig,
         Start { weather, game }: Start,
+        profile: Option<ProfileSetup>,
         rc: Box<dyn RcSource>,
     ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
@@ -199,6 +212,9 @@ impl Session {
         let (commands, command_rx) = rtrb::RingBuffer::new(32);
         let (event_tx, loop_events) = rtrb::RingBuffer::new(1024);
         let header = Header::new(&config.sim, config.world_id);
+        let keep = profile.zip(game.as_ref().map(|g| g.mode.rules_blake3()));
+        let keep = keep.map(|(p, rules)| Records::spawn(p, &config.sim, config.world_id, rules));
+        let (records, tap) = keep.transpose()?.unzip();
         let mut sim = Sim::new(config.sim);
         sim.impose_weather(weather.clone());
         let referee = game.map(|g| Referee::new(Arc::new(g), &sim, 0));
@@ -239,6 +255,8 @@ impl Session {
             recorder: None,
             weather: 1,
             referee,
+            tap,
+            limits: records.as_ref().map(Records::limits),
             old_report: 0,
         };
         let thread = std::thread::Builder::new()
@@ -254,6 +272,7 @@ impl Session {
             thread: Some(thread),
             header,
             writers: Vec::new(),
+            records,
             weathers: weather.map(|w| (1, w)).into_iter().collect(),
             asked: 1,
         })
@@ -287,6 +306,23 @@ impl Session {
         all.extend(std::iter::from_fn(|| self.loop_events.pop().ok()));
         all.sort_by_key(|e| e.step);
         all
+    }
+
+    /// Records à battre pour le tour en cours. `None` : session sans profil.
+    pub fn records(&self) -> Option<RecordView> {
+        self.records.as_ref().map(Records::view)
+    }
+
+    /// Records battus et notes du profil, depuis le dernier appel.
+    pub fn poll_records(&mut self) -> Vec<RecordNews> {
+        self.records.as_ref().map_or(vec![], Records::poll)
+    }
+
+    /// Position et attitude du fantôme à l'instant de `p`, calé sur le passage de la ligne.
+    /// `None` : ni tour en cours, ni record avec fantôme, ou record plus court que ce temps.
+    pub fn ghost(&mut self, p: &PoseSample) -> Option<(DVec3, DQuat)> {
+        let start_ns = self.snapshot.read().game?.lap_start_ns?;
+        self.records.as_ref()?.ghost(p, start_ns)
     }
 
     pub fn stats(&self) -> Stats {
@@ -398,6 +434,10 @@ impl Drop for Session {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        // La boucle est finie : le profil écrit les derniers tours et s'arrête.
+        if let Some(r) = &mut self.records {
+            r.finish();
+        }
         // Les journaux en dernier. Une erreur de disque n'empêche pas de fermer le jeu.
         for w in self.writers.drain(..) {
             let _ = w.finish();
@@ -405,7 +445,7 @@ impl Drop for Session {
     }
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -480,6 +520,9 @@ struct Worker {
     /// Numéro de la dernière météo suivie.
     weather: u32,
     referee: Option<Referee>,
+    /// Vers le profil. `None` : aucun record gardé.
+    tap: Option<Tap>,
+    limits: Option<Limits>,
     /// Dernier rapport d'avant la relance de Betaflight : il ne vaut plus rien.
     old_report: u64,
 }
@@ -516,6 +559,7 @@ impl Worker {
             yaw_motors_reversed: self.sim.params().bf_required.yaw_motors_reversed,
         };
         let (forbid, slow) = (self.shared.clone(), self.slow_events.clone());
+        let to_records = self.limits.take();
         let (watcher, mut fc) = Watcher::spawn(GAME_PORT, required, move |news| {
             let kind = match news {
                 News::Settings(problems) => {
@@ -524,6 +568,12 @@ impl Worker {
                         return;
                     }
                     EventKind::Settings(problems)
+                }
+                News::Limits(limits) => {
+                    if let Some(r) = &to_records {
+                        r.set(limits);
+                    }
+                    return;
                 }
                 News::Silent(why) => EventKind::FlightControllerSilent(why),
             };
@@ -711,6 +761,9 @@ impl Worker {
         let Some(r) = &mut self.referee else { return };
         let mut events = Events::new();
         let request = r.step(&self.sim, out, pilot, late_ns, &mut events);
+        if let Some(t) = &mut self.tap {
+            t.step(&self.sim, r, pilot, &events);
+        }
         self.tell(events);
         if request == Some(Request::Respawn) {
             self.obey(SimCommand::Reset);
@@ -839,7 +892,6 @@ mod tests {
     /// Le vent lu à une pose, à la place d'une hélice, est au bit près celui du pas suivant.
     #[test]
     fn the_shown_wind_is_the_felt_wind() {
-        use glam::DQuat;
         let toml =
             include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
         let gusty = include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml");

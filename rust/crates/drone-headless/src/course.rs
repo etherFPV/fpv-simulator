@@ -6,7 +6,9 @@ use content_id::ContentId;
 use drone_core::World;
 use drone_course::{GateKind, map_hash};
 use drone_runtime::catalog::ContentCatalog;
-use drone_runtime::{EventKind, GameEvent, GameSetup, Phase, Pose};
+use drone_runtime::{
+    Best, EventKind, GameEvent, GameSetup, Phase, Pose, PoseSample, Reasons, RecordNews, Session,
+};
 use glam::DVec3;
 use map_check::{Drone, check};
 use map_core::{Build, Document, PassDirection, Quality, build};
@@ -46,6 +48,21 @@ fn game(name: &str, built: &Build) -> Result<GameSetup, String> {
         course,
         built.scene.footprint(),
     ))
+}
+
+/// Plus grand écart entre le fantôme et les poses du tour d'où il vient, au même temps depuis la
+/// ligne. `None` : pas encore de fantôme.
+fn widest_gap(session: &mut Session, flown: &[PoseSample], from: u64, now: u64) -> Option<f64> {
+    let mut widest = 0.0f64;
+    for p in flown.iter().filter(|p| p.game_ns >= from) {
+        let same = PoseSample {
+            game_ns: now + p.game_ns - from,
+            ..*p
+        };
+        let (position, _) = session.ghost(&same)?;
+        widest = widest.max(position.distance(p.position));
+    }
+    Some(widest)
 }
 
 pub fn run(map: &str, o: Options) -> Result<u8, String> {
@@ -92,6 +109,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         .collect();
 
     let timed = o.mode.is_some();
+    let kept = o.profile.is_some();
     let (laps, pace, height) = (o.laps, o.pace, line.approach[0].position_m.z - ground.z);
     let throttle: Vec<_> = (1..40)
         .map_while(|k| {
@@ -120,6 +138,9 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let (mut off, mut fastest) = (0.0f64, 0.0f64);
     let mut times = vec![];
     let mut measured = vec![];
+    // Poses du premier tour, puis plus grand écart de son fantôme, relu pendant le second.
+    let (mut lines, mut first, mut ghost_gap) = (vec![], None, None);
+    let mut flown: Vec<PoseSample> = vec![];
     // Pas figés par un silence de Betaflight : le temps de jeu ne les compte pas.
     let (mut stopped, mut since) = (0, None);
     let begin = f.last().time_s;
@@ -141,7 +162,11 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
                     stopped += since.take().map_or(0, |from| e.step - from);
                     since = (p != Phase::Flying).then_some(e.step);
                 }
-                EventKind::Game(GameEvent::Lap { lap, .. }) => measured.push(lap.ns as f64 * 1e-9),
+                EventKind::Game(GameEvent::Lap { lap, .. }) => {
+                    measured.push(lap.ns as f64 * 1e-9);
+                    first.get_or_insert(lap);
+                }
+                EventKind::Game(GameEvent::LapStart { at_ns }) => lines.push(at_ns),
                 EventKind::Impact(i) => shocks.push(format!(
                     "{} à {:.1} m/s en {:.1}",
                     built.objects.get(&i.object_id).map_or("sol", |k| k),
@@ -161,6 +186,13 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         off = off.max(near.fold(f64::INFINITY, f64::min).sqrt());
         if !shocks.is_empty() {
             break;
+        }
+        match lines[..] {
+            [_] if kept => flown.push(now),
+            [line, second] if ghost_gap.is_none() => {
+                ghost_gap = widest_gap(&mut f.session, &flown, line, second);
+            }
+            _ => {}
         }
         sleep(Duration::from_millis(2));
     }
@@ -197,6 +229,21 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
                 measured.len(),
                 1e3 * gap
             ),
+        );
+    }
+    if let (true, Some(first)) = (kept, first) {
+        let news = f.session.poll_records();
+        // Un tour ralenti n'est pas un record : alors, rien ne doit être gardé.
+        let slowed = first.unranked.contains(Reasons::SLOWED);
+        let told = |n: &RecordNews| matches!(n, RecordNews::Beaten { what: Best::Lap, ns, .. } if *ns == first.ns);
+        f.check(
+            "Record et fantôme du premier tour",
+            news.iter().any(told) != slowed && ghost_gap.map_or(slowed, |gap| gap < 0.01),
+            match ghost_gap {
+                Some(gap) => format!("{:.2} mm d'écart au plus avec le vol", 1e3 * gap),
+                None if slowed => "tour ralenti, non gardé".into(),
+                None => format!("aucun fantôme, {news:?}"),
+            },
         );
     }
     if done == expected.len() {

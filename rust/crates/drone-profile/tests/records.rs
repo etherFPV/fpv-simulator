@@ -246,7 +246,7 @@ fn cut_during_a_save() {
         let profile = open(&root);
         let old = profile.best(&c, Best::Lap, true).unwrap();
         assert_eq!(old.ns, 20_000);
-        assert_eq!(profile.ghost(old).unwrap(), first);
+        assert_eq!(profile.ghost(&c, old).unwrap(), first);
     };
 
     // Coupure après le fantôme, pendant l'écriture de la fiche.
@@ -270,7 +270,7 @@ fn cut_during_a_save() {
     ));
     let profile = open(&root);
     let new = profile.best(&c, Best::Lap, true).unwrap();
-    assert_eq!(profile.ghost(new).unwrap(), ghost(3.0));
+    assert_eq!(profile.ghost(&c, new).unwrap(), ghost(3.0));
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -358,7 +358,7 @@ fn two_games_keep_the_best_time() {
     let profile = open(&root);
     assert_eq!(lap_ns(&profile), Some(10_000));
     let best = profile.best(&conditions(), Best::Lap, true).unwrap();
-    assert_eq!(profile.ghost(best).unwrap(), ghost(10_000.0));
+    assert_eq!(profile.ghost(&conditions(), best).unwrap(), ghost(10_000.0));
     // Les fantômes des perdants sont partis.
     assert!(fs::read_dir(ghosts(&root)).unwrap().count() <= 2);
     // Un jeu resté ouvert apprend le meilleur temps en proposant le sien.
@@ -385,16 +385,22 @@ fn a_damaged_ghost_is_said() {
         "profiles/pilote/ghosts/{}.dsghost",
         best.ghost.as_ref().unwrap()
     );
-    let mut bytes = fs::read(root.join(&file)).unwrap();
-    bytes[20] ^= 1;
-    fs::write(root.join(&file), bytes).unwrap();
-    assert!(matches!(profile.ghost(&best), Err(ProfileError::Ghost(_))));
+    let good = fs::read(root.join(&file)).unwrap();
+    let mut changed = good.clone();
+    changed[20] ^= 1;
+    for bytes in [&changed[..], &good[..good.len() / 2], b""] {
+        fs::write(root.join(&file), bytes).unwrap();
+        assert!(matches!(
+            profile.ghost(&c, &best),
+            Err(ProfileError::Ghost(_))
+        ));
+    }
     let outside = Record {
         ghost: Some("../../secret".into()),
         ..best
     };
     assert!(matches!(
-        profile.ghost(&outside),
+        profile.ghost(&c, &outside),
         Err(ProfileError::Ghost(_))
     ));
     for id in ["..", "a/b", ""] {
@@ -540,11 +546,11 @@ fn only_the_last_two_ghosts_stay() {
         Some(&ghost(9.0))
     ));
     assert_eq!(fs::read_dir(ghosts(&root)).unwrap().count(), 3);
-    assert!(profile.ghost(&records[1]).is_err());
-    assert_eq!(profile.ghost(&records[2]).unwrap(), ghost(3.0));
-    assert_eq!(profile.ghost(&records[3]).unwrap(), ghost(4.0));
+    assert!(profile.ghost(&c, &records[1]).is_err());
+    assert_eq!(profile.ghost(&c, &records[2]).unwrap(), ghost(3.0));
+    assert_eq!(profile.ghost(&c, &records[3]).unwrap(), ghost(4.0));
     let series = profile.best(&c, Best::ThreeLaps, true).unwrap();
-    assert_eq!(profile.ghost(series).unwrap(), shared);
+    assert_eq!(profile.ghost(&c, series).unwrap(), shared);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -683,5 +689,63 @@ fn a_published_home_keeps_its_records() {
         None
     ));
     assert_eq!(lap_ns(&open(&root)), Some(20_000));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Un fantôme copié d'ailleurs, ou une fiche qui le nomme à tort : refusé, avec la raison.
+#[test]
+fn a_ghost_from_other_conditions_is_refused_with_its_reason() {
+    let root = folder("autre-vol");
+    let c = conditions();
+    let mut profile = open(&root);
+    let trace = ghost(1.0);
+    assert!(kept(
+        &mut profile,
+        &c,
+        Best::Lap,
+        record(20_000),
+        Some(&trace)
+    ));
+    let best = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(&c, best).unwrap(), trace);
+    type Change = fn(&mut Conditions);
+    let cases: [(Change, &str); 4] = [
+        (
+            |c| c.map_hash += "2",
+            "autre carte, ou autre version de cette carte",
+        ),
+        (|c| c.params_blake3 += "2", "autre drone"),
+        (
+            |c| c.physics_version = "2.0.0".into(),
+            "autre version de la physique",
+        ),
+        (|c| c.device = GAMEPAD.into(), "autres conditions de vol"),
+    ];
+    for (change, why) in cases {
+        let mut other = c.clone();
+        change(&mut other);
+        let answer = profile.ghost(&other, best).unwrap_err().to_string();
+        assert_eq!(answer, format!("fantôme : {why}"));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Dix minutes de vol : mesuré, écrit et relu en entier.
+#[test]
+fn ten_minutes_weigh_less_than_two_megabytes() {
+    let root = folder("dix-minutes");
+    let c = conditions();
+    let mut long = Ghost::default();
+    for k in 0..=60_000u64 {
+        long.push(k * 10_000_000, DVec3::X * (k as f64), DQuat::IDENTITY);
+    }
+    let mut profile = open(&root);
+    let r = record(600_000_000_000);
+    assert!(kept(&mut profile, &c, Best::Lap, r, Some(&long)));
+    let file = fs::read_dir(ghosts(&root)).unwrap().next().unwrap();
+    let size = file.unwrap().metadata().unwrap().len();
+    assert!((1_440_000..1_445_000).contains(&size), "{size} octets");
+    let best = profile.best(&c, Best::Lap, true).unwrap();
+    assert_eq!(profile.ghost(&c, best).unwrap(), long);
     fs::remove_dir_all(root).unwrap();
 }

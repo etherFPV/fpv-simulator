@@ -1,6 +1,6 @@
 //! Pilote automatique simple, pour les vols scriptés : il ne fait que bouger les manches.
 use crate::track::Track;
-use drone_runtime::{ARM_CHANNEL, Phase, RcSource, RcView};
+use drone_runtime::{ARM_CHANNEL, Device, Phase, RcSource, RcView};
 use glam::{DVec3, dvec3};
 use std::sync::{Arc, Mutex};
 
@@ -37,6 +37,7 @@ pub struct Pilot {
     /// Manches ajoutés peu à peu contre le vent, dans le repère du monde.
     against: DVec3,
     track: Track,
+    device: Device,
 }
 
 impl Orders {
@@ -48,7 +49,8 @@ impl Orders {
         *self.0.lock().expect("consigne") = order;
     }
 
-    pub fn pilot(&self, base: f64, track: Track) -> Pilot {
+    /// `device` : `Other`, sauf pour essayer les records.
+    pub fn pilot(&self, base: f64, track: Track, device: Device) -> Pilot {
         Pilot {
             orders: self.clone(),
             current: Order::Disarmed,
@@ -56,6 +58,7 @@ impl Orders {
             trim: 0.0,
             against: DVec3::ZERO,
             track,
+            device,
         }
     }
 }
@@ -96,6 +99,10 @@ impl RcSource for Pilot {
         c[2] = channel(2.0 * throttle - 1.0);
         c[3] = channel(sticks[2]);
         Some(c)
+    }
+
+    fn device(&self) -> Device {
+        self.device
     }
 }
 

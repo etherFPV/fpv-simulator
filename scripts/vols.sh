@@ -22,10 +22,12 @@ parcours() {
   timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --dossier "$DOSSIER/$nom" \
     >"$DOSSIER/$nom.txt" 2>&1
 }
-# Contre-la-montre : le rejeu redonne chaque événement du jeu, à la nanoseconde.
+# Contre-la-montre : le rejeu redonne chaque événement du jeu, à la nanoseconde. Le fantôme du
+# premier tour, relu pendant le second, est à 1 cm du vol.
 chrono() {
   local carte="$1" t="$DOSSIER/chrono" passages tours
-  parcours chrono "$carte" --mode contre-la-montre --tours 2 --journal "$t.dsvol" || return 1
+  parcours chrono "$carte" --mode contre-la-montre --tours 2 --journal "$t.dsvol" \
+    --profil "$t-profil" || return 1
   "$PROGRAMME" rejeu "$t.dsvol" --carte "$carte" >"$t-rejeu.txt" 2>&1 || { cat "$t-rejeu.txt" >>"$t.txt"; return 1; }
   # Le vol s'arrête de lire avant la fin du journal : le rejeu peut en dire plus, jamais autre chose.
   grep '^  jeu ' "$t.txt" >"$t.a"

@@ -14,7 +14,10 @@ use drone_bf_link::{Priority, SitlPaths};
 use drone_core::{Environment, World};
 use drone_course::Gate;
 use drone_params::DroneParams;
-use drone_runtime::{GameSetup, Level, Pose, Replay, Session, SessionConfig, SimConfig, Start};
+use drone_runtime::{
+    Device, GameSetup, Labels, Level, Pose, ProfileSetup, Replay, Session, SessionConfig,
+    SimConfig, Start,
+};
 use glam::DVec3;
 use pilot::Orders;
 use scenario::Flight;
@@ -50,6 +53,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --allure X             parcours : part de la vitesse estimée par le contrôle, de 0,1 à 1 (0.7)
   --tours N              parcours : nombre de tours (1)
   --mode NOM             parcours : mode de extensions/etherfpv.base, chronomètre contrôlé (aucun)
+  --profil DOSSIER       parcours avec --mode : y garde les records, comme volés à la manette ; doit
+                         être nouveau, pour ne jamais toucher à ceux d'un joueur (aucun)
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --meteo FICHIER        fichier de extensions/etherfpv.base/data/weather (aucune)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
@@ -60,6 +65,7 @@ struct Options {
     pace: f64,
     laps: usize,
     mode: Option<String>,
+    profile: Option<PathBuf>,
     seconds: u64,
     series: usize,
     drone: PathBuf,
@@ -75,6 +81,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         pace: 0.7,
         laps: 1,
         mode: None,
+        profile: None,
         seconds: 60,
         series: 0,
         journal: None,
@@ -98,6 +105,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
                 o.laps = laps.ok_or("--tours : de 1 à 20")?;
             }
             "--mode" => o.mode = Some(value),
+            "--profil" => o.profile = Some(value.into()),
             "--journal" => o.journal = Some(value.into()),
             "--meteo" => o.weather = Some(value.into()),
             "--drone" => o.drone = value.into(),
@@ -185,13 +193,26 @@ fn start_at(
             workdir: o.workdir,
         },
     };
-    let mut session = Session::start_in(
+    if let Some(root) = &o.profile {
+        std::fs::create_dir(root).map_err(|e| format!("--profil {} : {e}", root.display()))?;
+    }
+    let device = match o.profile {
+        Some(_) => Device::Gamepad,
+        None => Device::Other,
+    };
+    let profile = o.profile.map(|root| ProfileSetup {
+        root,
+        id: "essai".into(),
+        labels: Labels::default(),
+    });
+    let mut session = Session::start_with(
         config,
         Start {
             weather,
             game: place.game,
         },
-        Box::new(orders.pilot(steady.throttle, track(&rates))),
+        profile,
+        Box::new(orders.pilot(steady.throttle, track(&rates), device)),
     )
     .map_err(|e| e.to_string())?;
     if let Some(path) = &o.journal {

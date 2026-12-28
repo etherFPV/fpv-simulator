@@ -38,6 +38,10 @@ impl GameSetup {
     }
 }
 
+pub(crate) fn calm() -> Option<Scenario> {
+    Scenario::from_toml(CALM).ok()
+}
+
 pub(crate) struct Referee {
     pub setup: Arc<GameSetup>,
     game: Game,
@@ -63,7 +67,7 @@ impl Referee {
         let mut referee = Self {
             setup,
             game,
-            calm: Scenario::from_toml(CALM).ok(),
+            calm: calm(),
             shipped: DRONES.contains(&&*p.physics_hash()),
         };
         referee.judge(sim);
@@ -152,7 +156,7 @@ pub(crate) fn apply(sim: &mut Sim, referee: Option<&mut Referee>, c: SimCommand,
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::journal::GameInput;
     use crate::sim::{Checkpoint, Pose, SimConfig};
@@ -166,7 +170,7 @@ mod tests {
         include_str!("../../../../extensions/etherfpv.base/data/modes/contre-la-montre.toml");
 
     /// Un cadre couché à 3 m du sol : un tour monte à travers, puis redescend.
-    fn setup() -> GameSetup {
+    pub fn setup() -> GameSetup {
         let gate = Gate {
             id: "a".into(),
             kind: GateKind::Gate,
@@ -389,12 +393,12 @@ mod tests {
         assert_eq!(r.view().lap_start_ns, None);
     }
 
-    fn drone() -> String {
+    pub fn drone() -> String {
         include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml")
             .into()
     }
 
-    fn still_sim(drone: &str, env: Environment, wind: DVec3) -> Sim {
+    pub fn still_sim(drone: &str, env: Environment, wind: DVec3) -> Sim {
         Sim::new(SimConfig {
             params: drone_params::DroneParams::from_toml(drone).unwrap(),
             world: World::flat(0.0),

@@ -293,9 +293,12 @@ int32_t (*records_get)(const DsCatalog *c, const char *root, const char *id, con
 #define DS_EVENT_RECORD 16          /* record battu, ou texte d'un échec d'écriture ou d'une note */
 ```
 - [ ] `essai.c vol` : sans profil, tout marche et `saved` vaut 0. Avec un profil temporaire fermé puis rouvert, `records_get` rend la même valeur à la nanoseconde.
-- [ ] `anneau` de `vols.sh`, 2 tours : fantôme du premier relu pendant le second ; à 1 cm des poses du journal, hors choc. Échoue si le fantôme se cale sur le décollage au lieu de la ligne.
-- [ ] `full_queue_drops_only_the_ghost` ; `conditions_changed_mid_lap_are_not_saved`.
-- [ ] `profile_unavailable` : dossier interdit en écriture : le vol continue, un message, `saved = 3`.
+- [x] `anneau` de `vols.sh`, 2 tours : fantôme du premier relu pendant le second ; à 1 cm des poses du journal, hors choc. Échoue si le fantôme se cale sur le décollage au lieu de la ligne.
+- [x] `full_queue_drops_only_the_ghost` ; `conditions_changed_mid_lap_are_not_saved`.
+- [x] `profile_unavailable` : dossier interdit en écriture : le vol continue, un message, `saved = 3`.
+- [x] Ajouté : fantôme d'une autre carte ou version de carte, d'un autre drone, coupé ou abîmé : refusé avec sa raison, le vol continue. Le fichier porte les conditions du vol (version 2). Dix minutes : 1,44 Mo.
+
+**Fait dans `drone-runtime/src/records.rs`, sans `drone-cabi`** : file de poses, thread `profil`, conditions, limites lues par MSP. `Session::start_with(…, ProfileSetup, …)`, `records`, `poll_records` et `ghost` attendent l'API C. `poll_records` est à part de `poll_events` pour ne pas toucher à `drone-cabi`. Restent `open_profile`, `records_get`, les champs de `DsGameState`, `DS_EVENT_RECORD` et l'essai `essai.c vol`.
 Commande : `scripts/verifier.sh complet`, coût et cadence compris.
 ## Tâche 8 : records et fantôme à l'écran
 Fichiers : `DroneSimSubsystem`, `DronePawn`, `DroneSim/Private/DroneGhost.{h,cpp}`, `DroneUiSimBackend`, `DroneUiModel`, `DroneUiPrefs`, textes, `scripts/unreal.sh`.

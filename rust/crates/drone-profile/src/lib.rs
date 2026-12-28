@@ -127,7 +127,7 @@ impl Profile {
             if beaten {
                 // Le fantôme d'abord : un record ne nomme jamais un fichier absent.
                 if let Some(ghost) = ghost.take() {
-                    match self.write_ghost(ghost) {
+                    match self.write_ghost(ghost, c) {
                         Ok(name) => r.ghost = Some(name),
                         Err(why) => ghost_notice = Some(Notice::NoGhost(why)),
                     }
@@ -155,7 +155,8 @@ impl Profile {
         }
     }
 
-    pub fn ghost(&self, r: &Record) -> Result<Ghost, ProfileError> {
+    /// Refusé si le fichier est abîmé, ou s'il ne vient pas de ces conditions.
+    pub fn ghost(&self, c: &Conditions, r: &Record) -> Result<Ghost, ProfileError> {
         let name = r.ghost.as_deref().ok_or(ProfileError::NoGhost)?;
         // Une empreinte, jamais un chemin.
         let hash =
@@ -166,7 +167,7 @@ impl Profile {
         if blake3::hash(&bytes) != hash {
             return Err(ProfileError::Ghost("fichier abîmé"));
         }
-        Ghost::from_bytes(&bytes).map_err(ProfileError::Ghost)
+        Ghost::from_bytes(&bytes, c).map_err(ProfileError::Ghost)
     }
 
     fn ghost_path(&self, hash: &Hash) -> PathBuf {
@@ -197,7 +198,7 @@ impl Profile {
     }
 
     /// Le fichier est sur le disque, entier, quand cette fonction réussit. Rend son empreinte.
-    fn write_ghost(&self, ghost: &Ghost) -> Result<String, ProfileError> {
+    fn write_ghost(&self, ghost: &Ghost, c: &Conditions) -> Result<String, ProfileError> {
         self.check_ghosts()?;
         // Un nom par écriture : deux jeux ouverts ensemble ne partagent pas le fichier temporaire.
         static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -205,7 +206,7 @@ impl Profile {
         let part = self
             .ghosts
             .join(format!(".{}-{next}.part", std::process::id()));
-        let bytes = ghost.to_bytes();
+        let bytes = ghost.to_bytes(c);
         let hash = blake3::hash(&bytes);
         let write = || {
             fs::create_dir_all(&self.ghosts)?;
