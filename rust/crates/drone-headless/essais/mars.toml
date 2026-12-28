@@ -1,4 +1,6 @@
 # Mars, pas encore au catalogue : voir docs/superpowers/plans/2026-12-28-mondes-mars.md.
+# SANS VENT : le drone martien n'y a réussi ses essais que dans un air immobile. Dans un vent martien publié,
+# il a été emporté à 114 m, avec un pilote d'essai réglé pour la Terre.
 schema = 1
 id = "mars"
 label = "Mars"

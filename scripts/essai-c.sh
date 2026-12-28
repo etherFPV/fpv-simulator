@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # En-tête C à jour, puis essai de la bibliothèque depuis un programme C.
-# Usage : scripts/essai-c.sh [vol]   (vol : avec le vrai Betaflight, environ 25 s)
+# Usage : scripts/essai-c.sh [vol]   (vol : avec le vrai Betaflight, environ 2 min)
 #         scripts/essai-c.sh entete  (réécrit l'en-tête)
 # DRONE_LIB, DRONE_ELF et DRONE_LANCEUR : essayer d'autres fichiers, comme ceux de scripts/composants.sh.
 set -euo pipefail
@@ -44,6 +44,8 @@ if [ "$MODE" = vol ]; then
   rm -rf "$SORTIE/sitl"
   scripts/isoler.sh ${DRONE_LANCEUR:-} "$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml \
     "$ELF" "$PWD/$DRONES/5inch-6s/betaflight.txt" "$SORTIE/sitl"
+  # Le retour au départ est dans le journal : le rejeu donne le même vol.
+  "$CIBLE/debug/drone-headless" rejeu "$SORTIE/sitl/sorti.dsvol" --carte "$CRATE/tests/aller-retour.json"
   exit
 fi
 "$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml

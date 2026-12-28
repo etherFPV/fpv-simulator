@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Lance une commande avec son propre écran virtuel, calculé par la carte graphique.
 # Unreal ne démarre pas sans écran branché, et une fenêtre d'essai gênerait qui utilise la machine.
+# --debug : `weston-screenshooter` peut en prendre une image (scripts/essai-paquet.sh).
 # Usage : scripts/ecran-virtuel.sh COMMANDE [arguments]
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,7 +10,7 @@ mkdir -p "$RACINE/.nix" "$RACINE/travail"
 NOM="drone-simul-$$"
 JOURNAL="$RACINE/travail/ecran-virtuel.txt"
 "$RACINE/.nix/weston/bin/weston" --backend=headless --renderer=gl --shell=kiosk --width=1920 --height=1080 \
-  --refresh-rate=60000 --socket="$NOM" --idle-time=0 --no-config >"$JOURNAL" 2>&1 &
+  --refresh-rate=60000 --socket="$NOM" --idle-time=0 --no-config --debug >"$JOURNAL" 2>&1 &
 ECRAN=$!
 trap 'kill "$ECRAN" 2>/dev/null || true' EXIT
 for _ in $(seq 100); do

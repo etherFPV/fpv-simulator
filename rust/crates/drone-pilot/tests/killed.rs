@@ -3,16 +3,19 @@ use drone_bf_link::SitlPaths;
 use drone_core::{Environment, World};
 use drone_params::DroneParams;
 use drone_pilot::hover::hover;
+use drone_pilot::message::Message;
+use drone_pilot::opponent::Opponent;
 use drone_pilot::pilot::{Order, Orders};
+use drone_pilot::rates::Rates;
 use drone_pilot::track::Track;
 use drone_runtime::{
     Device, EventKind, Level, Phase, Pose, Session, SessionConfig, SimConfig, Snapshot,
 };
 use glam::DVec3;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -80,13 +83,17 @@ fn flight(mut program: Command, dir: &Path) -> Command {
     program
 }
 
+/// Première ligne après la version et les poses de l'attente.
+fn first_news(out: ChildStdout) -> String {
+    let mut lines = BufReader::new(out).lines().map(|l| l.unwrap());
+    let news = lines.find(|l| !l.starts_with("PILOTE") && !l.starts_with("POSE"));
+    news.unwrap()
+}
+
 /// Lance un adversaire et attend son départ.
 fn opponent(dir: &Path) -> Child {
     let mut child = flight(Command::new(PILOT), dir).spawn().unwrap();
-    let mut line = String::new();
-    let mut out = BufReader::new(child.stdout.take().unwrap());
-    out.read_line(&mut line).unwrap();
-    assert_eq!(line, "VOL\n");
+    assert_eq!(first_news(child.stdout.take().unwrap()), "VOL");
     assert!(alive_in(dir));
     child
 }
@@ -96,8 +103,16 @@ fn player(dir: PathBuf) -> (Session, Orders) {
     let text = |name| fs::read_to_string(drone.join(name)).unwrap();
     let params = DroneParams::from_toml(&text("physics.toml")).unwrap();
     let orders = Orders::default();
-    let throttle = hover(&params).unwrap().throttle;
-    let pilot = orders.pilot(throttle, Track::default(), Device::Other);
+    let env = Environment::default();
+    let rates = Rates::read(&text("betaflight.txt")).unwrap();
+    let throttle = hover(&params, &env).unwrap().throttle;
+    let pilot = orders.pilot(
+        throttle,
+        Track::default(),
+        rates,
+        env.gravity,
+        Device::Other,
+    );
     let config = SessionConfig {
         sim: SimConfig {
             params,
@@ -194,9 +209,15 @@ fn a_frozen_opponent_dies_with_the_game() {
     let launch = r#"exec 3<&0; "$0" "$@" <&3 & echo $!; wait"#;
     game.args(["-c", launch, PILOT]);
     let mut game = flight(game, &dir).spawn().unwrap();
-    let mut lines = BufReader::new(game.stdout.take().unwrap()).lines();
-    let pilot: i32 = lines.next().unwrap().unwrap().parse().unwrap();
-    assert_eq!(lines.next().unwrap().unwrap(), "VOL");
+    let mut out = game.stdout.take().unwrap();
+    // Octet par octet : la suite reste à lire.
+    let digits = std::iter::from_fn(|| {
+        let mut byte = [0];
+        out.read_exact(&mut byte).unwrap();
+        (byte[0] != b'\n').then_some(byte[0] as char)
+    });
+    let pilot: i32 = digits.collect::<String>().parse().unwrap();
+    assert_eq!(first_news(out), "VOL");
     let betaflight = inside(&dir);
     assert_eq!(betaflight.len(), 1);
     stop(pilot);
@@ -216,9 +237,7 @@ fn without_real_time_it_refuses_to_race() {
     let mut program = Command::new("prlimit");
     program.args(["--rtprio=0:0", PILOT]);
     let mut child = flight(program, &folder("sans-temps-reel")).spawn().unwrap();
-    let mut line = String::new();
-    let mut out = BufReader::new(child.stdout.take().unwrap());
-    out.read_line(&mut line).unwrap();
+    let line = first_news(child.stdout.take().unwrap());
     assert!(line.starts_with("IMPOSSIBLE temps réel"), "{line}");
     assert_eq!(child.wait().unwrap().code(), Some(3));
 }
@@ -242,4 +261,50 @@ fn only_the_last_failed_flights_keep_their_folder() {
     assert_eq!(count(), 6);
     assert!(dir.join("a-garder").exists() && dir.join("vol-7").exists());
     assert!(!dir.join("vol-0").exists());
+}
+
+/// Le jeu suit une course entière, et une autre dont l'adversaire se fige en vol.
+#[test]
+#[ignore = "Betaflight"]
+fn the_game_follows_a_race_and_drops_a_frozen_opponent() {
+    let [whole_in, frozen_in] = ["entier", "fige-en-vol"].map(folder);
+    let launch = |dir| Opponent::launch(flight(Command::new(PILOT), dir)).unwrap();
+    let (mut whole, mut frozen) = (launch(&whole_in), launch(&frozen_in));
+    let mut news = vec![];
+    let (mut poses, mut last, mut widest_ns) = (0, None, 0);
+    let mut stopped = None;
+    wait(60, "course", || {
+        for m in whole.poll() {
+            match m {
+                Message::Pose(p) => {
+                    poses += 1;
+                    let before = last.replace(p.at_ns).unwrap_or(p.at_ns);
+                    widest_ns = widest_ns.max(p.at_ns - before);
+                }
+                m => news.push(m),
+            }
+        }
+        for m in frozen.poll() {
+            if m == Message::Flying {
+                // Betaflight d'abord : son pilote ne peut plus rien pour lui.
+                inside(&frozen_in).into_iter().for_each(stop);
+                stop(frozen.pid().unwrap() as i32);
+                stopped = Some(Instant::now());
+            }
+        }
+        matches!(news.last(), Some(Message::Arrived { .. })) || whole.lost().is_some()
+    });
+    assert_eq!(whole.lost(), None);
+    let passes = news.iter().filter(|m| matches!(m, Message::Pass { .. }));
+    // Dix portiques, puis le premier.
+    assert_eq!(passes.count(), 11, "{news:?}");
+    assert!(
+        poses > 1_000 && widest_ns < 200_000_000,
+        "{poses}, {widest_ns}"
+    );
+    assert_eq!(frozen.lost(), Some("adversaire muet"));
+    assert!(stopped.unwrap().elapsed() > Duration::from_secs(2));
+    wait(3, "Betaflight de l'adversaire figé", || {
+        !alive_in(&frozen_in)
+    });
 }

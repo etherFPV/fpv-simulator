@@ -1,0 +1,39 @@
+# Leçon 2 : tenir une place, en mode Angle.
+# Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
+# Aucun seuil n'a été essayé avec des débutants : tous sont supposés.
+schema = 1
+id = "lecon-2"
+kind = "lesson"
+ranked = false
+requires = ["lecon-1"]
+text = { fr = "Reste dans la bulle pendant dix secondes.", en = "Stay inside the bubble for ten seconds." }
+
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain-ecole"
+drone = "5inch-6s"          # à remplacer par le drone école, « non calé » lui aussi
+weather = "calme"
+flight_mode = "angle"
+time_limit_s = 90.0          # supposé
+
+[repeat]                    # supposé
+needed = 3
+last = 5
+
+[[zone]]                    # supposé
+id = "bulle"
+shape = "sphere"
+center_m = [0.0, 5.0, 2.0]
+radius_m = 1.0
+
+[[step]]
+text = { fr = "Entre dans la bulle, à 5 m devant toi.", en = "Enter the bubble, 5 m ahead of you." }
+success = [{ measure = "inside", target = "bulle" }]   # supposé
+
+[[step]]
+text = { fr = "Restes-y dix secondes de suite.", en = "Stay in it for ten seconds in a row." }
+success = [{ measure = "inside", target = "bulle", for_s = 10.0 }]   # supposé
+
+[[advice]]
+when = { measure = "throttle_reversals_per_s", min = 2.0, for_s = 3.0 }   # supposé
+text = { fr = "Bouge les gaz moins vite, par petites touches.", en = "Move the throttle slower, in small touches." }
