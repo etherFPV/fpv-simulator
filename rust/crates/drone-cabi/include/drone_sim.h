@@ -761,6 +761,13 @@ typedef struct DsContent {
    1 si l'extension déclare le drone comparé à de vrais vols. 0 : « non calé ».
    */
   uint32_t calibrated;
+  /*
+   Ambiances d'une carte : « clear », « overcast » ou « evening », la première par défaut.
+   Nul si `look_count` vaut 0 : temps clair. Ignorer un nom inconnu.
+   */
+  const char *const *looks;
+  uint32_t look_count;
+  uint32_t reserved;
 } DsContent;
 
 /*

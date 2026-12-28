@@ -307,6 +307,7 @@ Ajouts après relecture, pour les menus :
 - `open_catalog` garde dans la liste un contenu incomplet, avec son problème ; les autres servent. Un fichier en trop hors de tout contenu, ou un manifeste faux, refuse toujours l'extension.
 - La liste ne lit que le manifeste et les tailles. Une empreinte fausse à taille égale se voit au choix, jamais avant : « disponible » veut dire « présent », pas « contrôlé ».
 - `calibrated = true` est un champ facultatif de `[[content]]`, réservé aux drones. Absent : « non calé ». Il est dans le manifeste, pas dans la fiche, pour que la liste n'ouvre aucune fiche ; les six empreintes ne changent pas. Aucun drone de la base ne le porte.
+- `looks = ["overcast", "evening"]` est un champ facultatif de `[[content]]`, réservé aux cartes : ambiances proposées, la première par défaut, parmi `clear`, `overcast` et `evening`. Absent ou vide : temps clair. Ambiance inconnue ou répétée : manifeste refusé. API C 12 : `DsContent::looks` et `look_count`.
 
 ### Tâche 6 : Unreal
 - `UDroneSimSubsystem::Initialize` ouvre `extensions/etherfpv.base` une fois par partie ; `Deinitialize` ferme la session, puis le catalogue. Accès : `const DsCatalog* GetCatalog() const` et `TConstArrayView<DsContent> GetContents() const`. Dossier absent ou abîmé : le jeu s'ouvre, le message l'explique et le vol est refusé.
