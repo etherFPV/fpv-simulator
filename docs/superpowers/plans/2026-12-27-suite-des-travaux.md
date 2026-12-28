@@ -8,7 +8,7 @@ Règle : pas de code sans conception approuvée, puis plan écrit. « Terminé �
 | Module | Fait | Reste | Conception | Plan |
 |---|---|---|---|---|
 | Moteur physique | vol, chocs, Betaflight, batterie | rotations et traînée à caler | approuvée | `realisme-rotations`, en cours |
-| Extensions | étape 1 : catalogue | jeu empaqueté, installation, première extension | approuvée | étape 2 à écrire |
+| Extensions | étape 1 : catalogue ; étape 2 : jeu empaqueté | installation, première extension | approuvée | étapes 3 et 4 : `2026-12-28-extensions-etapes-3-et-4.md` |
 | Menus | accueil, avant-vol, pause | commandes, image, son, Betaflight | approuvée | étapes 2 et 3 à écrire |
 | Générateur de cartes | étapes 1 à 4 | ouvertures variées, `module add`, étape 5 | approuvée | `cartes-ruines`, à écrire |
 | Aspect des cartes | essais hors du jeu | ambiances, matériaux, manga | approuvée | à écrire |
