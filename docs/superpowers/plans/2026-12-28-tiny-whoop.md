@@ -71,7 +71,7 @@ Fichiers : `physics.toml` du drone, `extension.toml` (nouvelle version), essai d
 | Vrai Betaflight | 0,10 m ; rotations à 1,2 % au plus | oui |
 | 5 pouces | fiche inchangée | oui |
 
-Piste pour la durée, non vérifiée : le courant à mi-gaz, que le banc ne donne pas. Aussi : maison volée 3 fois 3 tours à l'allure 1, sans choc, 0,18 m d'écart au plus. L'essai « monte de plus de 10 m sur Terre » (`mars.rs`) n'est plus tenu par ce drone (9,6 m) : il pousse à fond sans Betaflight et bascule après 1 s, avec les deux fiches ; seuil gardé, écart inscrit dans l'essai.
+Piste pour la durée, non vérifiée : le courant à mi-gaz, que le banc ne donne pas. Aussi : maison volée 3 fois 3 tours à l'allure 1, sans choc, 0,18 m d'écart au plus. L'essai « monte de plus de 10 m sur Terre » (`mars.rs`) n'est plus tenu par ce drone (9,6 m) : il pousse à fond sans Betaflight et se retourne en 0,9 s ; seuil gardé, écart inscrit dans l'essai. Cause mesurée, normale : la montée est instable, car le vent relatif agrandit tout penché par le moment des hélices (`km`). Penchés de 0,001 rad au départ, les trois drones se retournent (0,52 s, 0,72 s et 0,61 s pour le petit) ; sans `km`, aucun ; parfaitement droits, aucun. L'appui au sol laisse 1e-7 rad au petit et au 5 pouces de référence, zéro à l'autre. La fiche, symétrique, n'est pas en cause.
 
 Critère manqué : écrit dans la fiche et ici ; ni la limite, ni une résistance choisie après coup ne le rattrape.
 

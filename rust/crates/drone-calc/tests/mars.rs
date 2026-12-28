@@ -161,7 +161,9 @@ fn earth_drones_stay_on_mars_ground() {
             assert!(up < 1e-3, "{name}, facteur {factor} : {up} m");
         }
         let up = climb(&p, &Environment::default());
-        // Écart gardé : sans Betaflight, le petit drone bascule après 1 s et ne monte qu'à 9,6 m.
+        // Écart gardé, et normal : sans Betaflight, la montée est instable. Le vent relatif, par le
+        // moment `km` des hélices, agrandit tout penché. Le sol en laisse 1e-7 rad : le petit drone
+        // se retourne en 0,9 s, à 9,6 m, et le 5 pouces de référence en 1,1 s, déjà plus haut.
         let missed = name == "etherfpv.base/whoop-65-1s";
         assert_eq!(up > 10.0, !missed, "{name} sur Terre : {up} m");
         let air = Air {
