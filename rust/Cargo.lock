@@ -572,9 +572,12 @@ dependencies = [
 name = "hangar-cli"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "content-id",
  "doc-store",
  "drone-calc",
+ "drone-core",
+ "drone-params",
  "drone-power",
  "drone-spec",
  "serde",
