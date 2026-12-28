@@ -371,7 +371,7 @@ fn a_failure_of_the_game_is_not_a_try() {
         (Return::Unstable, 2, Some((3, 5))),
     ] {
         let mut f = begin(5);
-        let mut again = |f: &mut Flying, why| {
+        let again = |f: &mut Flying, why| {
             f.back(why);
             f.take_off();
         };
