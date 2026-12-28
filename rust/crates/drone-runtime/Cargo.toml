@@ -32,3 +32,4 @@ weather.workspace = true
 
 [dev-dependencies]
 dscol.workspace = true
+rand_chacha.workspace = true

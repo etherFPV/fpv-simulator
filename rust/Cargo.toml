@@ -18,6 +18,8 @@ content-id = { path = "crates/content-id" }
 doc-store = { path = "crates/doc-store" }
 dscol = { path = "crates/dscol" }
 evdev = "0.13"
+ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
+flate2 = "1.1"
 glam = "0.33"
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
 libc = "0.2"
@@ -33,6 +35,7 @@ mcp-stdio = { path = "crates/mcp-stdio" }
 # Sans ses options réseau. Version figée : le protocole évolue vite.
 rmcp = { version = "=3.17.0", default-features = false, features = ["server"] }
 nix = { version = "0.29", features = ["process", "resource", "signal"] }
+tar = { version = "0.4.47", default-features = false }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "sync", "time"] }
 parry3d-f64 = { version = "0.31.1", default-features = false, features = ["required-features", "std", "alloc"] }
 schemars = "1.2"
@@ -43,6 +46,7 @@ drone-bf-link = { path = "crates/drone-bf-link" }
 drone-core = { path = "crates/drone-core" }
 drone-damage = { path = "crates/drone-damage" }
 drone-course = { path = "crates/drone-course" }
+drone-install = { path = "crates/drone-install" }
 drone-params = { path = "crates/drone-params" }
 drone-theory = { path = "crates/drone-theory" }
 drone-radio = { path = "crates/drone-radio" }

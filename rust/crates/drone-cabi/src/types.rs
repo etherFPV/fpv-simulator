@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 13;
+pub const DS_API_VERSION: u32 = 15;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -567,8 +567,10 @@ pub struct DsPackageView {
 pub const DS_CONTENT_AVAILABLE: u32 = 0;
 /// Il manque un fichier.
 pub const DS_CONTENT_MISSING: u32 = 1;
-/// Un fichier est en trop, d'une autre taille, ou n'est pas un fichier ordinaire.
+/// Mal écrit, mal signé, ou que ce jeu n'accepte pas. Réinstaller n'y change rien.
 pub const DS_CONTENT_REFUSED: u32 = 2;
+/// Un fichier a changé ou est en trop : à réinstaller.
+pub const DS_CONTENT_DAMAGED: u32 = 3;
 
 /// Un contenu d'une extension.
 #[repr(C)]
@@ -592,10 +594,11 @@ pub struct DsContent {
     /// Nul si `look_count` vaut 0 : temps clair. Ignorer un nom inconnu.
     pub looks: *const *const c_char,
     pub look_count: u32,
-    pub reserved: u32,
+    /// 1 si personne n'a vérifié son extension : à dire partout où le contenu se choisit.
+    pub community: u32,
 }
 
-/// Contenus d'une extension, dans son ordre, valables jusqu'à `close_catalog`.
+/// Contenus de la base, puis de chaque extension du joueur, dans leur ordre. Valables jusqu'à `close_catalog`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct DsCatalogView {
@@ -604,8 +607,61 @@ pub struct DsCatalogView {
     pub reserved: u32,
 }
 
+/// Signée par une clé du jeu.
+pub const DS_EXTENSION_OFFICIAL: u32 = 0;
+/// Personne ne l'a vérifiée.
+pub const DS_EXTENSION_COMMUNITY: u32 = 1;
+/// Refusée : rien ne dit qui l'a faite.
+pub const DS_EXTENSION_UNKNOWN: u32 = 2;
+
+/// Une extension du joueur, ou celle d'une archive trouvée. Refusée, elle n'a ni titre, ni auteur,
+/// ni contenu. Titres et auteur viennent d'un inconnu : 80 caractères au plus, sans caractère
+/// caché, à afficher sans mise en forme.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsExtension {
+    /// Vide pour une archive refusée.
+    pub id: *const c_char,
+    pub title_fr: *const c_char,
+    pub title_en: *const c_char,
+    pub author: *const c_char,
+    pub version: *const c_char,
+    /// Version où `restore_extension` peut revenir, ou vide.
+    pub backup: *const c_char,
+    /// Explication de `state`, ou vide.
+    pub problem: *const c_char,
+    /// Version plus récente déjà installée ici, ou vide. À dire nettement avant de confirmer, puis
+    /// `older` vaut 1.
+    pub newer: *const c_char,
+    /// Archive, à redonner à `install_extension`. Vide pour une extension installée.
+    pub archive: *const c_char,
+    /// Place prise, sans le manifeste.
+    pub bytes: u64,
+    /// Ce qu'elle ajoute.
+    pub contents: *const DsContent,
+    pub content_count: u32,
+    /// `DS_CONTENT_*`.
+    pub state: u32,
+    /// `DS_EXTENSION_*`.
+    pub status: u32,
+    pub reserved: u32,
+    /// Empreinte de ce qui est montré, à redonner à `install_extension`.
+    pub shown: [u8; 32],
+}
+
+/// Extensions dans l'ordre des noms, valables tant que l'objet est ouvert.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsExtensionsView {
+    pub extensions: *const DsExtension,
+    pub count: u32,
+    pub reserved: u32,
+}
+
 const _: () = {
     use std::mem::offset_of;
+    assert!(size_of::<DsExtension>() == 136);
+    assert!(size_of::<DsExtensionsView>() == 16);
     assert!(size_of::<DsContent>() == 72);
     assert!(size_of::<DsCatalogView>() == 16);
     assert!(size_of::<DsPackageView>() == 200);

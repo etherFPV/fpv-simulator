@@ -59,8 +59,7 @@ impl fmt::Display for ModeError {
 impl std::error::Error for ModeError {}
 
 pub(crate) fn bad(e: impl fmt::Display) -> ModeError {
-    // Une erreur de lecture cite la ligne fautive, parfois énorme.
-    ModeError::Bad(e.to_string().chars().take(500).collect())
+    ModeError::Bad(content_id::excerpt(e, 500))
 }
 
 /// Genre du fichier. Il se lit d'abord, avec la version : un format futur aura d'autres champs.

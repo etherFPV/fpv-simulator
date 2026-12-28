@@ -3,6 +3,7 @@ mod chase;
 mod complete;
 mod contents;
 mod course;
+mod extension;
 mod game;
 mod lesson;
 mod monde;
@@ -57,6 +58,12 @@ drone-headless <commande> [options], depuis la racine du dépôt
   contenu DOSSIER        contrôle une extension et liste ses contenus
     --sceller            refait d'abord les empreintes de ses fichiers
     --origine TEXTE      avec --sceller : d'où viennent les fichiers nouveaux
+  extension faire DOSSIER ARCHIVE.dext
+  extension installer ARCHIVE.dext RACINE [--plus-ancienne]
+  extension retirer|revenir ID RACINE
+  extension lister BASE RACINE
+                         extensions du joueur, comme dans le jeu ; BASE : extensions/etherfpv.base
+    --cles FICHIER       clés publiques acceptées ; sinon, celles de la compilation
 
   --journal FICHIER      enregistre le vol
   --secondes N           durée de la mesure (60)
@@ -69,6 +76,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --niveau NOM           poursuite : facile, normal ou expert (normal) ; ou « places » : demande une
                          reprise à chaque place
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
+  --dans EXTENSION/CARTE parcours : vole dans le décor de cette carte publiée, même départ ; les
+                         portiques sont comptés, sans cadre
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --monde FICHIER        monde où voler (la Terre)
   --graine N             graine du bruit des capteurs, et des fautes du joueur en poursuite (1)
@@ -87,6 +96,7 @@ struct Options {
     until: Option<String>,
     level: String,
     seed: u64,
+    inside: Option<String>,
     seconds: u64,
     series: usize,
     drone: PathBuf,
@@ -111,6 +121,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         until: None,
         level: "normal".into(),
         seed: 1,
+        inside: None,
         seconds: 60,
         series: 0,
         journal: None,
@@ -142,6 +153,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--niveau" => o.level = value,
             "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--jusqu-a" => o.until = Some(value),
+            "--dans" => o.inside = Some(value),
             "--journal" => o.journal = Some(value.into()),
             "--meteo" => o.weather = Some(value.into()),
             "--monde" => o.world = Some(value.into()),
@@ -407,6 +419,7 @@ fn run() -> Result<u8, String> {
             Ok(u8::from(steps == 0))
         }
         "contenu" => contents::run(args).map(|()| 0),
+        "extension" => extension::run(args).map(|()| 0),
         "radio" => radio::calibrate().map(|()| 0),
         _ => Err(HELP.into()),
     }

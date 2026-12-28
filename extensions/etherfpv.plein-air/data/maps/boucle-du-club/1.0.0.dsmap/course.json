@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "start": {
+    "position_m": [
+      34.0,
+      18.8,
+      -0.159
+    ],
+    "azimuth_deg": 0.0
+  },
+  "gates": [
+    {
+      "id": "p1-depart",
+      "kind": "gate",
+      "center_m": [
+        43.4,
+        18.8,
+        1.901
+      ],
+      "azimuth_deg": 0.0,
+      "tilt_deg": 0.0,
+      "width_m": 2.5,
+      "height_m": 2.0
+    },
+    {
+      "id": "p2-lisiere",
+      "kind": "gate",
+      "center_m": [
+        80.2,
+        20.6,
+        1.791
+      ],
+      "azimuth_deg": 10.0,
+      "tilt_deg": 0.0,
+      "width_m": 2.5,
+      "height_m": 2.0
+    },
+    {
+      "id": "p3-est",
+      "kind": "gate",
+      "center_m": [
+        95.9,
+        44.5,
+        2.063
+      ],
+      "azimuth_deg": 110.0,
+      "tilt_deg": 0.0,
+      "width_m": 2.5,
+      "height_m": 2.0
+    },
+    {
+      "id": "p4-nord",
+      "kind": "gate",
+      "center_m": [
+        71.0,
+        59.2,
+        2.029
+      ],
+      "azimuth_deg": 185.0,
+      "tilt_deg": 0.0,
+      "width_m": 2.5,
+      "height_m": 2.0
+    },
+    {
+      "id": "p5-ouest",
+      "kind": "gate",
+      "center_m": [
+        22.3,
+        41.8,
+        2.042
+      ],
+      "azimuth_deg": 265.0,
+      "tilt_deg": 0.0,
+      "width_m": 2.5,
+      "height_m": 2.0
+    }
+  ],
+  "passes": [
+    {
+      "gate": "p1-depart",
+      "direction": 1
+    },
+    {
+      "gate": "p2-lisiere",
+      "direction": 1
+    },
+    {
+      "gate": "p3-est",
+      "direction": 1
+    },
+    {
+      "gate": "p4-nord",
+      "direction": 1
+    },
+    {
+      "gate": "p5-ouest",
+      "direction": 1
+    }
+  ],
+  "finish": 0,
+  "default_laps": 3
+}

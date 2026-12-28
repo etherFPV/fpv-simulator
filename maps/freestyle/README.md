@@ -1,7 +1,9 @@
 # Cartes de freestyle
 
 ## bando-freestyle
-**Jamais volée.** Déclarée en vol libre : `drone-map check` (règles 1.0.0, `5inch-6s`) ne signale aucun problème pour le départ, le relief et les câbles. Il ne juge pas l'intérêt du vol.
+Publiée en 1.0.0 dans l'extension `extensions/etherfpv.plein-air`, avec les ambiances « couvert » et « soir ».
+
+**Volée sans affichage seulement, jamais dans Unreal ni par un pilote.** Décollage, tour entier par les 12 ouvertures et trous de dalle prévus, retour au départ, sans posé : 36 vols sur 36 sans choc le 28/12/2026 (24 à 100 % de la vitesse estimée, 12 à 70 %), drone non calé, écart au tracé 0,85 m au plus. Le décor est celui du paquet publié : `drone-headless parcours maps/freestyle/bando-freestyle-course.json --dans etherfpv.plein-air/bando-freestyle`. Déclarée en vol libre : `drone-map check` (règles 1.0.0, `5inch-6s`) ne signale aucun problème pour le départ, le relief et les câbles. Il ne juge pas l'intérêt du vol.
 
  Bâtiment abandonné en ruine pour un 5 pouces, sans parcours imposé, 160 × 125 m.
 

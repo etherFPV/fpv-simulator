@@ -1095,7 +1095,7 @@ mod tests {
     #[test]
     fn each_choice_brings_its_own_settings() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base) else {
+        let Ok(catalog) = DsCatalog::open(&base, None) else {
             panic!("catalogue de base refusé")
         };
         let mut s = DsSession::new(None);

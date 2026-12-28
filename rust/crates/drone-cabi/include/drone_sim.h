@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 13
+#define DS_API_VERSION 15
 
 #define DS_OK 0
 
@@ -399,14 +399,39 @@
 #define DS_CONTENT_MISSING 1
 
 /*
- Un fichier est en trop, d'une autre taille, ou n'est pas un fichier ordinaire.
+ Mal écrit, mal signé, ou que ce jeu n'accepte pas. Réinstaller n'y change rien.
  */
 #define DS_CONTENT_REFUSED 2
 
 /*
- Extension ouverte. Ne change plus ensuite.
+ Un fichier a changé ou est en trop : à réinstaller.
+ */
+#define DS_CONTENT_DAMAGED 3
+
+/*
+ Signée par une clé du jeu.
+ */
+#define DS_EXTENSION_OFFICIAL 0
+
+/*
+ Personne ne l'a vérifiée.
+ */
+#define DS_EXTENSION_COMMUNITY 1
+
+/*
+ Refusée : rien ne dit qui l'a faite.
+ */
+#define DS_EXTENSION_UNKNOWN 2
+
+/*
+ Base et extensions ouvertes. Ne change plus ensuite.
  */
 typedef struct DsCatalog DsCatalog;
+
+/*
+ Archives trouvées dans un dossier. Ne change plus ensuite.
+ */
+typedef struct DsOffers DsOffers;
 
 /*
  Les tableaux montrés pointent dans `package`, qui ne change plus.
@@ -767,11 +792,14 @@ typedef struct DsContent {
    */
   const char *const *looks;
   uint32_t look_count;
-  uint32_t reserved;
+  /*
+   1 si personne n'a vérifié son extension : à dire partout où le contenu se choisit.
+   */
+  uint32_t community;
 } DsContent;
 
 /*
- Contenus d'une extension, dans son ordre, valables jusqu'à `close_catalog`.
+ Contenus de la base, puis de chaque extension du joueur, dans leur ordre. Valables jusqu'à `close_catalog`.
  */
 typedef struct DsCatalogView {
   const struct DsContent *contents;
@@ -965,11 +993,75 @@ typedef struct DsRecord {
 } DsRecord;
 
 /*
+ Une extension du joueur, ou celle d'une archive trouvée. Refusée, elle n'a ni titre, ni auteur,
+ ni contenu. Titres et auteur viennent d'un inconnu : 80 caractères au plus, sans caractère
+ caché, à afficher sans mise en forme.
+ */
+typedef struct DsExtension {
+  /*
+   Vide pour une archive refusée.
+   */
+  const char *id;
+  const char *title_fr;
+  const char *title_en;
+  const char *author;
+  const char *version;
+  /*
+   Version où `restore_extension` peut revenir, ou vide.
+   */
+  const char *backup;
+  /*
+   Explication de `state`, ou vide.
+   */
+  const char *problem;
+  /*
+   Version plus récente déjà installée ici, ou vide. À dire nettement avant de confirmer, puis
+   `older` vaut 1.
+   */
+  const char *newer;
+  /*
+   Archive, à redonner à `install_extension`. Vide pour une extension installée.
+   */
+  const char *archive;
+  /*
+   Place prise, sans le manifeste.
+   */
+  uint64_t bytes;
+  /*
+   Ce qu'elle ajoute.
+   */
+  const struct DsContent *contents;
+  uint32_t content_count;
+  /*
+   `DS_CONTENT_*`.
+   */
+  uint32_t state;
+  /*
+   `DS_EXTENSION_*`.
+   */
+  uint32_t status;
+  uint32_t reserved;
+  /*
+   Empreinte de ce qui est montré, à redonner à `install_extension`.
+   */
+  uint8_t shown[32];
+} DsExtension;
+
+/*
+ Extensions dans l'ordre des noms, valables tant que l'objet est ouvert.
+ */
+typedef struct DsExtensionsView {
+  const struct DsExtension *extensions;
+  uint32_t count;
+  uint32_t reserved;
+} DsExtensionsView;
+
+/*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
  `choose_vehicle` ; seul `destroy` peut venir d'un autre, une fois tous les autres appels finis.
- Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
+ Un `DsCatalog` ouvert ne change plus : `catalog_view`, `catalog_extensions` et `open_map` peuvent
  s'appeler depuis un autre thread, même en même temps. L'appelant n'appelle `close_catalog` et
  `close_package` qu'une fois finis tous les appels et toutes les lectures de l'objet.
  */
@@ -1190,6 +1282,65 @@ typedef struct DsApi {
    sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
    */
   int32_t (*note_view)(struct DsSession *s, const char *style, const char *look);
+   `open_catalog`, plus les extensions du joueur rangées dans `extensions`, qui peut manquer.
+   Une extension refusée ne touche qu'elle-même : `catalog_extensions` dit pourquoi, ses
+   contenus n'existent pas. NULL : la base seule.
+   */
+  int32_t (*open_library)(const char *base,
+                          const char *extensions,
+                          struct DsCatalog **out,
+                          char *error,
+                          uintptr_t error_len);
+  /*
+   Extensions du joueur, bonnes ou refusées, sans la base.
+   */
+  int32_t (*catalog_extensions)(const struct DsCatalog *c, struct DsExtensionsView *out);
+  /*
+   Efface ce qu'une coupure a laissé. Au lancement, avant `open_library`. Avec `DS_OK`,
+   `error` reçoit ce qui ne s'efface pas, une ligne chacun : à dire au joueur, puis continuer.
+   */
+  int32_t (*clean_extensions)(const char *extensions, char *error, uintptr_t error_len);
+  /*
+   Lit les archives `.dext` posées dans `folder`, sans rien écrire. Dossier absent : aucune.
+   `extensions` dit seulement quelles versions ont déjà été installées.
+   Comme les trois suivantes : attend le disque, depuis tout thread, sans session ; ne change
+   pas un catalogue ouvert, à fermer puis à rouvrir ensuite.
+   */
+  int32_t (*list_offers)(const char *folder,
+                         const char *extensions,
+                         struct DsOffers **out,
+                         char *error,
+                         uintptr_t error_len);
+  int32_t (*offers_view)(const struct DsOffers *o, struct DsExtensionsView *out);
+  /*
+   NULL accepté.
+   */
+  int32_t (*close_offers)(struct DsOffers *o);
+  /*
+   `shown` : 32 octets, ceux de l'offre montrée au joueur ; une autre archive est refusée.
+   `older` : 1 si le joueur a confirmé vouloir une version plus ancienne que `newer`. En
+   cas d'échec, l'ancienne version reste. Déjà installée : `DS_OK`.
+   */
+  int32_t (*install_extension)(const char *archive,
+                               const char *extensions,
+                               const uint8_t *shown,
+                               uint32_t older,
+                               char *error,
+                               uintptr_t error_len);
+  /*
+   Efface l'extension et sa version de secours. Les records restent.
+   */
+  int32_t (*remove_extension)(const char *extensions,
+                              const char *id,
+                              char *error,
+                              uintptr_t error_len);
+  /*
+   Revient à la version de secours ; l'autre prend sa place.
+   */
+  int32_t (*restore_extension)(const char *extensions,
+                               const char *id,
+                               char *error,
+                               uintptr_t error_len);
 } DsApi;
 
 #ifdef __cplusplus
