@@ -115,6 +115,9 @@
 	"refus.reglage": "A Betaflight setting prevents the flight.",
 	"refus.portiques": "This map has no gates: choose free flight.",
 	"refus.parcours": "This map has no course to time: choose free flight.",
+	"refus.course.carte": "The computer does not know this map. Choose: {cartes}.",
+	"refus.course.drone": "The computer does not fly this drone. Choose: {drones}.",
+	"refus.course.aucun": "The computer knows no map: choose another mode.",
 	"refus.liste": "A map or a drone is missing.",
 
 	"demo.fin": "Flying is not connected to the menus yet.",
@@ -169,6 +172,7 @@
 	"pause.titre": "Paused",
 	"pause.sous_titre": "{carte}, {drone}, weather: {meteo}",
 	"pause.manette": "Controller unplugged: Respawn or Leave",
+	"pause.manette.revanche": "Controller unplugged: Rematch or Leave",
 	"pause.reprendre": "Resume",
 	"pause.reapparaitre": "Respawn",
 	"pause.revanche": "Rematch",

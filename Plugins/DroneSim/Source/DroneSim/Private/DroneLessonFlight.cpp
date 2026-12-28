@@ -243,7 +243,7 @@ void ADroneOsd::DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	{
 		Write(Line.Text, 0.5f, Line.Y, Line.Color, Line.Size);
 	}
-	DrawNextGate(Game);
+	DrawNextGate(Game, Sim.GetFlightView().bEnglish);
 	const DsSeatState& S = Sim.GetState();
 	if (!S.has_channels)
 	{

@@ -58,7 +58,8 @@ if [ "$MODE" = vol ]; then
   PAQUET="$(carte publish anneau-10 1.0.0 --build "$(carte generate anneau-10 | cut -f1)" --extension etherfpv.base | tail -1)"
   cp "$PAQUET"/* "$DRONE_BASE_COURTE/data/maps/anneau-10/1.0.0.dsmap/"
   "$CIBLE/debug/drone-headless" contenu "$DRONE_BASE_COURTE" --sceller --origine essai >/dev/null
-  rm -rf "$SORTIE/sitl"
+  # Des réglages gardés par un passage coupé seraient repris, au lieu d'être nouveaux.
+  rm -rf "$SORTIE/sitl" "$SORTIE/sitl-reglages"
   scripts/isoler.sh ${DRONE_LANCEUR:-} "$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml \
     "$ELF" "$PWD/$DRONES/5inch-6s/betaflight.txt" "$SORTIE/sitl"
   # Le retour au départ est dans le journal : le rejeu donne le même vol.

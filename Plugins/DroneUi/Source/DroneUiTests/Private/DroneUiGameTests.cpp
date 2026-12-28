@@ -653,6 +653,19 @@ public:
 	int32 Signals = 0, Ends = 0;
 };
 
+/** Programmes des adversaires encore lancés par ce jeu : un autre jeu peut voler sur la machine. */
+static int32 RivalsLeft()
+{
+	int32 Left = 0;
+	FPlatformProcess::FProcEnumerator All;
+	while (All.MoveNext())
+	{
+		const FPlatformProcess::FProcEnumInfo One = All.GetCurrent();
+		Left += One.GetParentPID() == FPlatformProcess::GetCurrentProcessId() && One.GetName().StartsWith(TEXT("drone-pilot"));
+	}
+	return Left;
+}
+
 /** Une course entière : trois adversaires choisis dans le menu, le départ, le classement, la revanche. scripts/unreal.sh essai-course. */
 bool FDroneUiGameRaceTest::RunTest(const FString&)
 {
@@ -671,6 +684,7 @@ bool FDroneUiGameRaceTest::RunTest(const FString&)
 	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("sur la grille"), EDroneUiScreen::Flight, 60);
 	S.Steps.Add({ TEXT("signal"), nullptr, [News] { return News->Signals == 1; }, 60 });
+	S.Steps.Add({ TEXT("trois programmes"), nullptr, [] { return RivalsLeft() == 3; }, 5 });
 	// Le joueur part après le signal, puis laisse les autres finir : il est classé sans être arrivé.
 	S.Climb(100);
 	S.Photo(TEXT("course-depart-nuit"));
@@ -678,6 +692,7 @@ bool FDroneUiGameRaceTest::RunTest(const FString&)
 	S.Photo(TEXT("course-en-vol-nuit"));
 	// Le premier arrive en 35 s environ, puis les autres ont 60 s.
 	S.Steps.Add({ TEXT("course finie"), nullptr, [News] { return News->Ends == 1; }, 150 });
+	S.Steps.Add({ TEXT("plus aucun adversaire après la fin"), nullptr, [] { return RivalsLeft() == 0; }, 5 });
 	S.Photo(TEXT("course-classement-nuit"));
 	S.Press({ EKeys::Escape });
 	S.Reach(TEXT("pause"), EDroneUiScreen::Pause);
@@ -686,6 +701,8 @@ bool FDroneUiGameRaceTest::RunTest(const FString&)
 	S.Reach(TEXT("revanche"), EDroneUiScreen::Flight);
 	S.Steps.Add({ TEXT("second signal"), nullptr, [News] { return News->Signals == 2; }, 60 });
 	S.Leave();
+	// La revanche est quittée en pleine course : ses adversaires volaient encore.
+	S.Steps.Add({ TEXT("plus aucun adversaire au menu"), nullptr, [] { return RivalsLeft() == 0; }, 5 });
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }

@@ -89,6 +89,11 @@ static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)
 	return Out;
 }
 
+bool FDroneUiSimBackend::RivalsFly(const FString& Map, const FString& Drone) const
+{
+	return Sim.RivalsFly(Map, Drone);
+}
+
 FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 {
 	using EKind = FDroneUiVerdict::EKind;
@@ -111,7 +116,7 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Free };
 	}
-	// Une course n'a pas de record : la même lecture ne sert qu'à savoir si la carte a un parcours.
+	// Une course n'a pas de record : la même lecture ne sert qu'au vent des murs.
 	FDroneUiChoice Asked = Choice;
 	if (Choice.Mode == EDroneUiMode::Versus)
 	{
@@ -127,15 +132,16 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 		Out.Walls = Walls;
 		return Out;
 	}
-	if (Found && !Found->bHasCourse)
-	{
-		return { EKind::Refused, { TEXT("refus.parcours"), {} } };
-	}
 	if (Choice.Mode == EDroneUiMode::Versus)
 	{
+		// Le menu refuse lui-même les cartes sans tracé, donc sans parcours, et nomme les autres.
 		FDroneUiVerdict Out{ EKind::Versus };
 		Out.Walls = Walls;
 		return Out;
+	}
+	if (Found && !Found->bHasCourse)
+	{
+		return { EKind::Refused, { TEXT("refus.parcours"), {} } };
 	}
 	// Mêmes règles que `Referee::judge`, qui décide pendant le vol. L'appareil n'est pas encore connu ici :
 	// le texte ne promet rien.

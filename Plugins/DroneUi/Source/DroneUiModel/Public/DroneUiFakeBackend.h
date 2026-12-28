@@ -22,6 +22,7 @@ public:
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual bool HasVersus() const override { return bVersus; }
+	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override { return !Untraced.Contains(Map) && !Untraced.Contains(Drone); }
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }
 	virtual void Respawn() override 
@@ -97,6 +98,8 @@ public:
 	int32 Respawns = 0;
 	bool bTimeTrial = true;
 	bool bVersus = false;
+	/** Cartes et drones que l'ordinateur ne sait pas voler. */
+	TSet<FString> Untraced;
 	bool bPaused = false;
 	/** Vrai : le vol commence vraiment, et finit par EndFlight ou Crash. */
 	bool bFlies = false;

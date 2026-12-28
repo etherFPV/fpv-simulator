@@ -5,6 +5,7 @@
 
 class AActor;
 class ADroneGhost;
+class ADroneRivals;
 class UCameraComponent;
 
 /** Vol de caméra sans drone : 10 s de mise en route, puis 60 s mesurées. Option -DroneRendu. */
@@ -20,10 +21,11 @@ private:
 	bool TakeViews(AActor& Eye, const FString& Views);
 	int32 Image = 0;
 
-	/** Option -DroneFantomes=nuit ou jour : trois fantômes devant la caméra, à 5, 20 et 60 m. */
+	/** Option -DroneFantomes=nuit, jour ou adversaires : trois fantômes, ou les trois adversaires d'une course, devant la caméra, à 5, 20 et 60 m. */
 	void ShowGhosts(AActor& Eye, const UCameraComponent& Camera);
 
 	TArray<TWeakObjectPtr<ADroneGhost>> Ghosts;
+	TWeakObjectPtr<ADroneRivals> Rivals;
 	/** Temps passé à les préparer, en µs par image ; le reste se voit dans la durée de l'image. */
 	TArray<double> GhostTimes;
 	double Start = 0;

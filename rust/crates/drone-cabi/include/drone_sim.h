@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 21
+#define DS_API_VERSION 22
 
 #define DS_OK 0
 
@@ -29,6 +29,27 @@
  Erreur interne : détruire la session.
  */
 #define DS_ERROR_INTERNAL 4
+
+/*
+ Course refusée, une raison par code : le jeu la dit dans la langue du pilote.
+ Trop de vent pour un adversaire.
+ */
+#define DS_ERROR_RACE_WIND 5
+
+/*
+ Carte ou drone que l'ordinateur ne sait pas voler.
+ */
+#define DS_ERROR_RACE_CONTENT 6
+
+/*
+ Météo ou monde que les adversaires ne connaissent pas.
+ */
+#define DS_ERROR_RACE_WEATHER 7
+
+/*
+ Programme des adversaires absent ou non lancé.
+ */
+#define DS_ERROR_RACE_PROGRAM 8
 
 #define DS_PHASE_STARTING 0
 
@@ -320,6 +341,21 @@
  Adversaire absent, en panne ou tombé : la course continue sans lui.
  */
 #define DS_RACE_OUT 3
+
+/*
+ `data[0]` de `DS_RACE_OUT`, pour dire la raison dans une autre langue que `text`.
+ */
+#define DS_OUT_OTHER 0
+
+/*
+ Tombé après un choc.
+ */
+#define DS_OUT_CRASHED 1
+
+/*
+ Absent au départ : pas prêt à temps, en panne ou refusé par la machine.
+ */
+#define DS_OUT_NOT_READY 2
 
 /*
  Machine trop lente : plus d'une seconde perdue par cette place.
@@ -2225,6 +2261,11 @@ typedef struct DsApi {
    effet sur le vol. Facultatif, après `load_map` et avant `start`.
    */
   int32_t (*note_map)(struct DsSession *s, const char *id);
+  /*
+   `out` vaut 1 si l'ordinateur a un tracé de cette carte pour ce drone, donc peut y faire la
+   course ; 0 sinon, contenu inconnu compris. N'attend pas le disque. Depuis tout thread.
+   */
+  int32_t (*rivals_fly)(const struct DsCatalog *c, const char *map, const char *drone, uint32_t *out);
 } DsApi;
 
 #ifdef __cplusplus

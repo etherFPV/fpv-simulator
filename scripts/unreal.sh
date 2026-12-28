@@ -116,7 +116,7 @@ case "${1:-}" in
     vol_essai "${@:2}"
     wait
     grep -ahoE 'DRONESIM.*|Test Completed.*' "$J/journal.txt" "$J/tests.txt" || true
-    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Arbres Lisiere Bois Son Meteo Ambiance Chrono Fantome OsdChoix OsdAlerte OsdTaille Zone Manches Trace Langues Textes Liste; do
+    for t in Conversions Triangles Surfaces Vue Contenus Chemins Arret Carte Arbres Lisiere Bois Son Meteo Ambiance Chrono Fantome Adversaires OsdChoix OsdAlerte OsdTaille Zone Manches Trace Langues Textes Liste; do
       grep -aq "Result={Success}.*$t" "$J/tests.txt" || { echo "ÉCHEC : test $t, voir $J" >&2; exit 1; }
     done
     controler_vol
@@ -476,6 +476,7 @@ case "${1:-}" in
     [ "$(sed '/texte=Course finie/,$d' "$J/journal.txt" | grep -aoE 'texte=Adversaire [1-3] arrivé' | sort -u | wc -l)" = 3 ] ||
       { echo "ÉCHEC : un adversaire n'est pas arrivé, voir $J" >&2; exit 1; }
     ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
+    ! pgrep -f "$RACINE/rust/target/release/drone-pilot" >/dev/null || { echo "ÉCHEC : un adversaire tourne encore" >&2; exit 1; }
     ;;
   essai-arrivee)
     J="$RACINE/travail/unreal-arrivee"
@@ -519,7 +520,7 @@ case "${1:-}" in
     # Mesure du coût, cas alternés sur le même trajet : `essai-fantome sans nuit sans nuit sans nuit`.
     [ $# -gt 1 ] || set -- "$1" sans nuit jour
     for k in "${@:2}"; do
-      case "$k" in sans | nuit | jour) ;; *) echo "essai-fantome : sans, nuit ou jour attendu, pas « $k »" >&2; exit 2 ;; esac
+      case "$k" in sans | nuit | jour | adversaires) ;; *) echo "essai-fantome : sans, nuit, jour ou adversaires attendu, pas « $k »" >&2; exit 2 ;; esac
       J="$RACINE/travail/unreal-fantome/$k"
       preparer
       SDL_AUDIODRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 -DroneRendu -DroneCarte=etherfpv.base/anneau-10 $([ "$k" = sans ] || echo "-DroneFantomes=$k") \

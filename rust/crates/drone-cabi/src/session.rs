@@ -31,6 +31,8 @@ pub enum Failure {
     Argument(&'static str),
     State(&'static str),
     Failed(String),
+    /// Course refusée, avec son code `DS_ERROR_RACE_*`.
+    Race(i32, String),
 }
 
 impl Failure {
@@ -39,6 +41,7 @@ impl Failure {
             Self::Argument(t) => (DS_ERROR_ARGUMENT, t.into()),
             Self::State(t) => (DS_ERROR_STATE, t.into()),
             Self::Failed(t) => (DS_ERROR_FAILED, t),
+            Self::Race(code, t) => (code, t),
         }
     }
 }
@@ -610,11 +613,13 @@ impl DsSession {
             })),
             _ => None,
         };
-        let wind = known.filter(|_| earth).ok_or(Failure::State(
-            "Course impossible : les adversaires ne volent que sur Terre, avec une météo du jeu",
-        ))?;
+        let wind = known.filter(|_| earth).ok_or_else(|| {
+            let why = "Course impossible : les adversaires ne volent que sur Terre, avec une météo du jeu";
+            Failure::Race(DS_ERROR_RACE_WEATHER, why.into())
+        })?;
         if let Some(wind) = &wind {
-            catalog::known_to_rivals(wind.id.as_bytes())?;
+            catalog::known_to_rivals(wind.id.as_bytes())
+                .map_err(|e| Failure::Race(DS_ERROR_RACE_WEATHER, e.explain().1))?;
         }
         if let Some(weather) = felt {
             for one in &self.opponents {

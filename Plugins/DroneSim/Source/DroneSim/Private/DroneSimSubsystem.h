@@ -46,6 +46,7 @@ public:
 	virtual const FString& GetCatalogError() const override { return CatalogError; }
 	virtual bool HasBetaflight() const override;
 	virtual bool HasRivals() const override;
+	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
 	virtual FString GetSettingsFolder() const override;
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
