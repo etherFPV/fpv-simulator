@@ -106,6 +106,11 @@ Limites du contrôle « rien de privé » :
 - Dans les sources de Betaflight et de la glibc, les chemins `/home/` d'autres auteurs sont admis. Nos noms, chemins, jetons et valeurs locales y sont refusés.
 - Un secret inconnu, sans forme reconnue et absent de `Config/`, n'est pas vu.
 
-À confirmer au prochain empaquetage : `/Engine/VREditor` (3,3 Mo préparés) exclu par `DirectoriesToNeverCook`. Les symboles de `libvulkan.so` sont retirés à l'assemblage : 0,5 Mo au lieu de 4,2, mêmes 330 symboles publics, sur une copie [Mesuré].
+`/Engine/VREditor` n'est plus préparé, et les symboles de `libvulkan.so` sont retirés : 0,5 Mo au lieu de 4,2 [Vérifié sur le paquet du lot B1].
 
-Non essayé : le menu à l'écran, une vraie manette, les images par seconde, un autre Linux.
+## Lot B1 (28/12/2026)
+Le jeu s'empaquette depuis la branche seule. Menu, vol et pause vus à l'écran, avec une manette virtuelle, dans la version Shipping : 291 Mo.
+
+Piège trouvé par cet essai : en Shipping, `UE_CLOG(!Enregistrer(), …)` n'est pas compilé, donc rien n'était enregistré. Ne jamais mettre une action dans une ligne de journal. L'éditeur et la version Development ne montrent pas ce défaut.
+
+Non essayé : une vraie manette, un autre Linux.

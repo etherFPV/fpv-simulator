@@ -4,6 +4,7 @@ mod complete;
 mod contents;
 mod course;
 mod game;
+mod lesson;
 mod monde;
 mod radio;
 mod scenario;
@@ -45,6 +46,9 @@ drone-headless <commande> [options], depuis la racine du dépôt
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
                          bon sens, sans aucun choc
   poursuite CARTE.json   partie entière contre le drone de tête, avec --niveau et --graine
+  lecon LECON.toml CARTE.json
+                         vole une leçon connue de src/lesson.rs, bien puis mal, et contrôle ce
+                         qu'elle en dit ; --journal obligatoire
   mesure                 cadence de la boucle en stationnaire
   rejeu FICHIER          rejoue un journal et vérifie qu'il redonne le même vol
     --carte CARTE.json   sur cette carte ; sinon, sur un sol plat
@@ -352,6 +356,11 @@ fn run() -> Result<u8, String> {
         "poursuite" => {
             let map = args.next().ok_or("poursuite : fichier de carte attendu")?;
             chase::run(&map, options(args)?)
+        }
+        "lecon" => {
+            let file = args.next().ok_or("lecon : fichier de leçon attendu")?;
+            let map = args.next().ok_or("lecon : fichier de carte attendu")?;
+            lesson::run(&file, &map, options(args)?)
         }
         "complet" => complete::run(options(args)?),
         "mesure" => {

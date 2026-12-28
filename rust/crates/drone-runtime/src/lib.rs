@@ -27,7 +27,7 @@ pub use drone_rules::{
     ChaseEnd, ChaseLevel, ChaseSetup, ChaseView, Device, Flight, GameError, GameEvent, GameView,
     Kind, Mode, Pilot, Place, Reasons, Timed, Zone,
 };
-pub use game::GameSetup;
+pub use game::{GameSetup, body};
 pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
 pub use planet::{WrongWorld, environment};
 pub use pose::{HISTORY, PoseSample, interpolate};

@@ -21,7 +21,7 @@ litteral() { sed 's/[][\.*^$+?(){}|]/\\&/g' <<<"$1"; }
 
 # Dans un sous-programme : son dossier de travail est effacé quelle que soit la sortie.
 controler() (
-  local sortie prepare travail rate=0 n p f nom texte regle motif
+  local sortie prepare travail rate=0 n n_options p f nom texte regle motif
   sortie="$(realpath "$1")"
   prepare="$(realpath "$2")"
 
@@ -108,6 +108,19 @@ controler() (
   mkdir -p "$travail/deplie/sources"
   [ -n "$(find "$travail/deplie/sources" -type f -print -quit)" ] || [ "$rate" = 1 ] || arret "sources de Betaflight non lues"
   ln -s ../deplie deplie
+
+  # Options d'essai : le programme vendu n'en contient même pas le nom. `DroneCarte=`, option du joueur,
+  # prouve que ses textes sont lisibles.
+  p="jeu/DroneSimul/Binaries/Linux/DroneSimul-Linux-Shipping"
+  if [ -e "$p" ]; then
+    strings -a -e l "$p" >"$travail/mots.txt" && grep -qF 'DroneCarte=' "$travail/mots.txt" || arret "textes du programme illisibles"
+    n_options=0
+    while IFS= read -r f; do
+      n_options=$((n_options + 1))
+      ! grep -qF "$f" "$travail/mots.txt" || refus "$p" "option d'essai $f"
+    done < <(grep -rhoE 'DRONE_TEST_(FLAG|VALUE)\("[^"]+"' "$RACINE/Plugins" | cut -d'"' -f2 | sort -u)
+    [ "$n_options" -gt 0 ] || arret "aucune option d'essai trouvée dans le code"
+  fi
 
   # Fichiers interdits, où qu'ils soient. `Metadata` du contenu préparé : notes de travail d'Unreal, jamais livrées.
   while IFS= read -r f; do
@@ -238,6 +251,14 @@ essai() {
   refuse "jeton JSON" "a.txt : secret en JSON" "echo '{\"access_token\": \"abcdefghijklmnop0123\"}' >$T"
   refuse "jeton GitHub" "a.txt : jeton GitHub" "echo gh''p_abcdefghijklmnop0123abcdefghijklmnop0123 >$T"
   refuse "jeton d'un service" "a.txt : jeton connu" "echo sk-''ant-abcdefghijklmnop0123 >$T"
+  P=DroneSimul/Binaries/Linux/DroneSimul-Linux-Shipping
+  mkdir -p "$base/jeu/$(dirname $P)"
+  programme() { printf '%s\n' "$@" | iconv -t UTF-16LE; }
+  programme 'DroneCarte=' 'DroneMode=' >"$base/jeu/$P"
+  controler "$base" "$E/prepare" >/dev/null || { echo "ÉCHEC : le faux programme propre est refusé" >&2; exit 1; }
+  for f in DroneEssaiClasse DroneDemo DroneDossier= DroneUiDemo; do
+    refuse "option $f" "option d'essai $f" "programme DroneCarte= $f >$P"
+  done
   refuse "chemin de Nix" "a.txt : chemin de Nix" "echo /nix/store/abcdefg >$T"
   refuse "dépôt" "a.txt : dossier du dépôt" "(cd \"\$(git -C '$RACINE' rev-parse --path-format=absolute --git-common-dir)/..\" && pwd) >$T"
   refuse "compte" "a.txt : nom du compte" "id -un >$T"
@@ -271,6 +292,10 @@ essai() {
     cas=$((cas + 1))
     [ "$code" = 2 ] || { echo "ÉCHEC : $1, code $code" >&2; exit 1; }
   }
+  mv "$base/jeu/$P" "$E/programme"
+  echo illisible >"$base/jeu/$P"
+  impossible "programme illisible"
+  mv "$E/programme" "$base/jeu/$P"
   for LOCAL in "$E/absent" "$E/vide" "$E/court"; do
     mkdir -p "$E/vide" "$E/court"
     printf '[A]\nUnToken=abc\nAutreSecret=assez-long-pour-etre-lu\n' >"$E/court/a.ini"
