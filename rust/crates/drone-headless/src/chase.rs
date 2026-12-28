@@ -1,16 +1,19 @@
 //! Une poursuite entière : le pilote automatique suit le drone de tête, avec le vrai Betaflight.
-use crate::course::{identity, open, traced};
+use crate::course::{ground, identity, open, traced};
+use crate::scenario::verdict;
 use crate::{Options, Place, params, start_at};
 use content_id::ContentId;
 use drone_core::World;
 use drone_pilot::hover;
 use drone_pilot::pilot::Order;
 use drone_pilot::player::Player;
-use drone_pilot::pursuit::Pursuit;
+use drone_pilot::pursuit::{FASTEST, Pursuit};
 use drone_pilot::track::{Track, path};
 use drone_runtime::catalog::ContentCatalog;
 use drone_runtime::chase::prepare;
-use drone_runtime::{ChaseEnd, ChaseLevel, EventKind, GameEvent, GameSetup, Phase, Pose};
+use drone_runtime::{
+    ChaseEnd, ChaseLevel, ChaseView, EventKind, GameEvent, GameSetup, Phase, Pose, Replay,
+};
 use map_check::{Drone, Line, check};
 use map_format::{TRACE_FORMAT, Trace, TracePass};
 use std::path::Path;
@@ -47,7 +50,29 @@ fn trace(line: &Line) -> Trace {
     }
 }
 
-pub fn run(map: &str, o: Options) -> Result<u8, String> {
+/// La même partie, refaite depuis son journal : mêmes événements aux mêmes pas, même fin.
+fn replayed(
+    journal: &Path,
+    (world, id): (World, [u8; 32]),
+    told: &[(u64, GameEvent)],
+    end: Option<ChaseView>,
+) -> Result<String, String> {
+    let bytes = std::fs::read(journal).map_err(|e| e.to_string())?;
+    let mut replay = Replay::new(&bytes, world, id).map_err(|e| e.to_string())?;
+    let steps = replay.run_to_end().map_err(|e| e.to_string())?;
+    let again = replay.poll_game();
+    // Des événements d'après la dernière lecture sont peut-être au journal, jamais l'inverse.
+    if told.is_empty() || !again.starts_with(told) {
+        return Err(format!("{again:?} au lieu de {told:?}"));
+    }
+    let view = replay.game_view().and_then(|g| g.chase);
+    if view != end {
+        return Err(format!("{view:?} au lieu de {end:?}"));
+    }
+    Ok(format!("{} événements en {steps} pas", told.len()))
+}
+
+pub fn run(map: &str, mut o: Options) -> Result<u8, String> {
     // Une reprise demandée à chaque place, sans faute : seule la réapparition est jugée.
     let visit = o.level == "places";
     let level = if visit {
@@ -99,7 +124,12 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
     let mean = checked.report.lap_m / checked.report.lap_s;
     let cruise = chase.level().speed_mps / mean;
     // Assez de tours pour 90 s à toute vitesse.
-    let laps = (90.0 * mean / route.lap_m()).ceil() as usize + 1;
+    let laps = (90.0 * FASTEST * mean / route.lap_m()).ceil() as usize + 1;
+    let journal = o
+        .journal
+        .get_or_insert_with(|| o.workdir.join("partie.dsvol"))
+        .clone();
+    std::fs::create_dir_all(&o.workdir).map_err(|e| e.to_string())?;
     let throttle = hover::table(&params);
     let mut player = Player::new(o.seed);
     let mut f = start_at(o, params, place, |rates| {
@@ -181,7 +211,7 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
                     sleep(Duration::from_millis(2));
                     continue;
                 }
-                gaps.push(view.gap_m);
+                gaps.extend(view.go_ns.map(|_| view.gap_m));
                 let time_s = view
                     .go_ns
                     .map_or(0.0, |go| (now.game_ns - go) as f64 * 1e-9);
@@ -225,12 +255,20 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         let all = falls + 1 == places.len();
         f.check("Places", all, format!("{falls} reprises, {places:?}"));
     }
-    f.check(
-        "Partie finie",
-        end.is_some(),
-        format!("{result}, {}", document.id),
-    );
-    Ok(u8::from(f.failures > 0))
+    // Une partie finie ne change plus : la dernière vue est celle du journal, qui finit d'être écrit
+    // quand la session se ferme.
+    let last = f.last().game.and_then(|g| g.chase);
+    let (told, mut ok) = (std::mem::take(&mut f.told), f.failures == 0);
+    drop(f);
+    if end.is_some() {
+        let same = replayed(&journal, ground(map)?, &told, last);
+        ok &= same.is_ok();
+        verdict("Rejeu identique", same.is_ok(), &same.unwrap_or_else(|e| e));
+    }
+    ok &= end.is_some();
+    let detail = format!("{result}, {}", document.id);
+    verdict("Partie finie", end.is_some(), &detail);
+    Ok(u8::from(!ok))
 }
 
 #[cfg(test)]

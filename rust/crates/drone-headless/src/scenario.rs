@@ -3,7 +3,7 @@ use crate::game;
 use drone_pilot::hover::Hover;
 use drone_pilot::pilot::{Order, Orders};
 use drone_pilot::rates::Rates;
-use drone_runtime::{Event, EventKind, Phase, Session, Snapshot, Stats};
+use drone_runtime::{Event, EventKind, GameEvent, Phase, Session, Snapshot, Stats};
 use glam::DVec3;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -16,6 +16,12 @@ pub struct Flight {
     /// Stationnaire attendu.
     pub steady: Hover,
     pub rates: Rates,
+    /// Événements du jeu déjà lus, avec leur pas.
+    pub told: Vec<(u64, GameEvent)>,
+}
+
+pub fn verdict(name: &str, ok: bool, detail: &str) {
+    println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
 }
 
 /// Moyennes au début du plein gaz : moteurs lancés, drone encore lent.
@@ -29,7 +35,7 @@ pub struct Full {
 
 impl Flight {
     pub fn check(&mut self, name: &str, ok: bool, detail: String) {
-        println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
+        verdict(name, ok, &detail);
         self.failures += usize::from(!ok);
     }
 
@@ -38,6 +44,7 @@ impl Flight {
         let all: Vec<_> = self.session.poll_events().into_iter().collect();
         for e in &all {
             if let EventKind::Game(g) = &e.kind {
+                self.told.push((e.step, *g));
                 println!("{}", game::line(e.step, g));
             }
         }
