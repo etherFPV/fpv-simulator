@@ -1400,20 +1400,38 @@ pub(crate) mod tests {
         let planet = weather::Planet::from_toml(TITAN).unwrap();
         let params = Loop::new(&root, 1).sim.params().clone();
         let titan = crate::environment(Some(&planet), &params).unwrap();
+        let go = |env: &Environment| {
+            let mut f = Loop::new(&root, 1);
+            let there = SimCommand::Environment(Box::new((env.clone(), DVec3::ZERO)));
+            f.order(there);
+            f.order(SimCommand::Reset);
+            f
+        };
         let mut times = vec![];
         for (env, period_s) in [(titan, 2.2), (Environment::default(), 2.0)] {
-            let mut f = Loop::new(&root, 1);
-            f.order(SimCommand::Environment(Box::new((
-                env.clone(),
-                DVec3::ZERO,
-            ))));
-            f.order(SimCommand::Reset);
+            let mut f = go(&env);
             f.fly((1_250.0 * period_s) as u32, period_s);
             times.push((env, f.laps[0].1));
             f.close();
         }
         assert!(times[1].1 < times[0].1);
         for (env, ns) in times {
+            // En vol aussi : le temps à battre et le fantôme sont ceux de ce monde.
+            let mut again = go(&env);
+            again.fly(1_000, 2.0);
+            let view = again.settle(|v| v.lap.is_some() && v.ghost.is_some());
+            assert_eq!(view.lap.unwrap().ns, ns);
+            assert!(view.ghost.unwrap().at(ns - 20_000_000).is_some());
+            // Le nom d'avant les mondes : les anciens records restent ceux de la Terre.
+            let set = Set {
+                weather: None,
+                world: world_key(&env, DVec3::ZERO),
+                damage: Level::Off,
+            };
+            let keys = Keys::new(&[1; 32], String::new(), &params);
+            let name = keys.of(&set, Flight::Acro, Device::Radio).world;
+            let earth = env == Environment::default();
+            assert_eq!(name == "etherfpv.base/terre", earth);
             let choice = Choice {
                 map: [1; 32],
                 mode: &mode(),
