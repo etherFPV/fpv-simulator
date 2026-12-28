@@ -1,4 +1,5 @@
 //! Vols scriptés, mesures et étalonnage, sans affichage.
+mod aiming;
 mod chase;
 mod complete;
 mod contents;
@@ -14,6 +15,8 @@ use drone_bf_link::{Priority, SitlPaths};
 use drone_core::World;
 use drone_course::Gate;
 use drone_params::DroneParams;
+use drone_pilot::aim::{Eyes, Gaze};
+use drone_pilot::hands::Hands;
 use drone_pilot::pilot::Orders;
 use drone_pilot::track::Track;
 use drone_pilot::{hover, rates};
@@ -50,6 +53,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          vole une leçon connue de src/lesson.rs, bien puis mal, et contrôle ce
                          qu'elle en dit ; --journal obligatoire
   mesure                 cadence de la boucle en stationnaire
+  viser CIBLE            duel : touche une cible calculée, « immobile », « ligne » ou « huit » ;
+                         --niveau debutant, moyen ou bon
   rejeu FICHIER          rejoue un journal et vérifie qu'il redonne le même vol
     --carte CARTE.json   sur cette carte ; sinon, sur un sol plat
   radio                  étalonne une radio ou une manette, pas à pas
@@ -92,6 +97,8 @@ struct Options {
     weather: Option<PathBuf>,
     world: Option<PathBuf>,
     journal: Option<PathBuf>,
+    /// Donné par la commande qui vise.
+    gaze: Option<Eyes>,
     elf: PathBuf,
     settings: PathBuf,
     workdir: PathBuf,
@@ -111,6 +118,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         seconds: 60,
         series: 0,
         journal: None,
+        gaze: None,
         weather: None,
         world: None,
         drone: "extensions/etherfpv.base/data/drones/5inch-6s/physics.toml".into(),
@@ -231,6 +239,8 @@ fn start_at(
     };
     let rates = rates::Rates::read(&settings)?;
     let orders = Orders::default();
+    let camera = DVec3::from(params.camera.pos_m);
+    let table = o.gaze.map_or(vec![], |_| hover::table(&params));
     let config = SessionConfig {
         sim: SimConfig {
             params,
@@ -261,6 +271,17 @@ fn start_at(
         id: "essai".into(),
         labels: Labels::default(),
     });
+    let mut pilot = orders.pilot(
+        steady.throttle,
+        track(&rates),
+        rates.clone(),
+        gravity,
+        device,
+    );
+    if let Some(eyes) = &o.gaze {
+        let hands = Hands::new(table, rates.clone());
+        pilot = pilot.with_gaze(Gaze::new(hands, camera, aiming::TILT_DEG, eyes, o.seed));
+    }
     let mut session = Session::start_with(
         config,
         Start {
@@ -268,13 +289,7 @@ fn start_at(
             game: place.game,
         },
         profile,
-        Box::new(orders.pilot(
-            steady.throttle,
-            track(&rates),
-            rates.clone(),
-            gravity,
-            device,
-        )),
+        Box::new(pilot),
     )
     .map_err(|e| e.to_string())?;
     if let Some(path) = &o.journal {
@@ -357,6 +372,10 @@ fn run() -> Result<u8, String> {
         "poursuite" => {
             let map = args.next().ok_or("poursuite : fichier de carte attendu")?;
             chase::run(&map, options(args)?)
+        }
+        "viser" => {
+            let path = args.next().ok_or("viser : immobile, ligne ou huit")?;
+            aiming::run(&path, options(args)?)
         }
         "lecon" => {
             let file = args.next().ok_or("lecon : fichier de leçon attendu")?;

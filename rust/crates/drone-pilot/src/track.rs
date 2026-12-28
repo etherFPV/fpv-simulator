@@ -1,5 +1,6 @@
 //! Suivi d'un tracé au manche, en mode Acro : le vrai Betaflight et les vrais moteurs font le reste.
 //! Le mode Angle s'arrête à 60° : il ne sait ni pousser vers le bas, ni freiner une plongée de côté.
+use crate::hands::Hands;
 use crate::player::Shake;
 use crate::pursuit::FASTEST;
 use crate::rates::Rates;
@@ -19,10 +20,6 @@ const PUSH_AHEAD_S: f64 = 0.06;
 const GRAVITY: f64 = 9.80665;
 /// Sous cette force voulue, la direction compte de moins en moins : elle peut s'inverser d'un coup.
 const FAINT: f64 = 0.2 * GRAVITY;
-/// Moteurs presque au ralenti : la poussée ne descend plus, son écart ne s'accumule pas.
-const IDLE: f64 = 0.3 * GRAVITY;
-/// Correction de la poussée, à chaque pas de 1 ms.
-const TRIM: f64 = 5e-3;
 
 struct Step {
     at: DVec3,
@@ -40,11 +37,7 @@ pub struct Track {
     steps: Vec<Step>,
     /// Point du tracé le plus proche ; n'avance que vers la fin.
     next: usize,
-    /// Poussée par kilo et manche des gaz, croissants.
-    throttle: Vec<[f64; 2]>,
-    rates: Option<Rates>,
-    /// Poussée ajoutée peu à peu : la table des gaz est faite sur place, pas en vol rapide.
-    trim: f64,
+    hands: Option<Hands>,
     /// Part de la vitesse prévue, voir [`Track::set_pace`]. Rien : toute.
     pace: Option<f64>,
     /// Mains d'un joueur. Rien : parfaites.
@@ -84,9 +77,7 @@ impl Track {
         Self {
             steps,
             next: 0,
-            throttle,
-            rates: Some(rates),
-            trim: 0.0,
+            hands: Some(Hands::new(throttle, rates)),
             pace: None,
             shake: None,
         }
@@ -109,14 +100,16 @@ impl Track {
             left >= 0.0
         });
         self.next = gone.count();
-        self.trim = 0.0;
+        if let Some(hands) = &mut self.hands {
+            hands.rest();
+        }
     }
 
     /// Manches et gaz. Appelée à 1 kHz : ni attente ni allocation.
     pub fn steer(&mut self, s: &State) -> ([f64; 3], f64) {
-        let Some(rates) = self.rates.as_ref().filter(|_| !self.steps.is_empty()) else {
+        if self.steps.is_empty() {
             return ([0.0; 3], 0.0);
-        };
+        }
         let last = self.steps.len() - 1;
         let far = |i: usize| self.steps[i].at.distance_squared(s.position);
         while self.next < last && far(self.next + 1) <= far(self.next) {
@@ -142,19 +135,14 @@ impl Track {
         let axis = DVec3::Z.cross(to);
         let angle = libm::atan2(axis.length(), to.z);
         let sure = (aim.length() / FAINT).min(1.0);
-        let turn = axis.normalize_or(DVec3::Y) * (TURN * angle * sure).to_degrees();
-        let stick = |axis, rate: f64| {
-            let share = rate / rates.requested(axis, 1.0);
-            rates.stick(axis, share.clamp(-1.0, 1.0))
-        };
-        let sticks = [stick(0, turn.x), stick(1, turn.y), 0.0];
+        let turn = axis.normalize_or(DVec3::Y) * (TURN * angle * sure);
 
         let push = force.dot(up).max(0.0);
-        if push > IDLE {
-            let trim = self.trim + TRIM * (push - s.specific_force.z);
-            self.trim = trim.clamp(-GRAVITY, GRAVITY);
-        }
-        let throttle = self.throttle(push + self.trim);
+        let Some(hands) = &mut self.hands else {
+            return ([0.0; 3], 0.0);
+        };
+        let sticks = hands.sticks(turn);
+        let throttle = hands.throttle(push, s.specific_force.z);
         let Some([roll, pitch, lift]) = self.shake.as_mut().map(Shake::step) else {
             return (sticks, throttle);
         };
@@ -174,17 +162,5 @@ impl Track {
             .map(|k| k.curvature * speed2 + k.along * (pace * pace))
             .sum();
         sum / count as f64
-    }
-
-    fn throttle(&self, push: f64) -> f64 {
-        let k = self.throttle.partition_point(|t| t[0] < push);
-        match (
-            k.checked_sub(1).map(|k| &self.throttle[k]),
-            self.throttle.get(k),
-        ) {
-            (Some([a, x]), Some([b, y])) => x + (y - x) * (push - a) / (b - a),
-            (None, Some([_, x])) | (Some([_, x]), None) => *x,
-            (None, None) => 0.0,
-        }
     }
 }

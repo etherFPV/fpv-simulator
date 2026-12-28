@@ -1,4 +1,5 @@
 //! Pilote automatique simple, pour les vols scriptés : il ne fait que bouger les manches.
+use crate::aim::{Gaze, Seen};
 use crate::rates::Rates;
 use crate::track::Track;
 use drone_runtime::{ARM_CHANNEL, Device, Phase, RcSource, RcView};
@@ -32,6 +33,8 @@ pub enum Order {
     /// Suivre le tracé à cette allure, depuis ce point quand la poursuite commence : distance
     /// depuis le début du tracé.
     Pursue { pace: f64, from_m: f64 },
+    /// Viser cette cible en restant à cette distance, en mode Acro. Voir [`Pilot::with_gaze`].
+    Aim { seen: Seen, range_m: f64 },
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
     Acro { sticks: [f64; 3], throttle: f64 },
     /// Radio débranchée.
@@ -55,6 +58,7 @@ pub struct Pilot {
     rates: Rates,
     gravity: f64,
     device: Device,
+    gaze: Option<Gaze>,
 }
 
 impl Orders {
@@ -81,6 +85,7 @@ impl Orders {
             rates,
             gravity,
             device,
+            gaze: None,
         }
     }
 }
@@ -127,6 +132,15 @@ impl RcSource for Pilot {
                 (std::array::from_fn(pick), throttle)
             }
             Order::Follow => self.track.steer(view.state),
+            Order::Aim { seen, range_m } => match &mut self.gaze {
+                Some(gaze) => {
+                    if !matches!(before, Order::Aim { .. }) {
+                        gaze.rest();
+                    }
+                    gaze.steer(view.state, view.time_s, &seen, range_m)
+                }
+                None => ([0.0; 3], 0.0),
+            },
             Order::Pursue { pace, from_m } => {
                 if !matches!(before, Order::Pursue { .. }) {
                     self.track.seek(from_m);
@@ -149,6 +163,12 @@ impl RcSource for Pilot {
 }
 
 impl Pilot {
+    /// Sait aussi viser.
+    pub fn with_gaze(mut self, gaze: Gaze) -> Self {
+        self.gaze = Some(gaze);
+        self
+    }
+
     /// Manches qui donnent cette inclinaison, à droite puis en avant, en degrés.
     fn lean(&self, degrees: [f64; 2]) -> [f64; 3] {
         let stick = |axis: usize| {
