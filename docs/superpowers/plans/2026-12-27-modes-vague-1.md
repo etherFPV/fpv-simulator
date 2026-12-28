@@ -375,6 +375,8 @@ int32_t (*progress_get)(const DsCatalog *c, const char *root, const char *profil
 int32_t (*get_game_text)(DsSession *s, uint32_t what, DsText *out);   /* DS_TEXT_STEP, DS_TEXT_ADVICE */
 ```
 - [ ] Radio et manette : progressions séparées. Règles de la leçon changées : progression remise à zéro, l'ancienne gardée sur le disque. 3 réussites sur 5 : terminée, et le reste après deux échecs.
+- [ ] Rejeu : la leçon entre dans l'en-tête du journal ; un essai rejoué donne les mêmes étapes, la même fin et le même conseil, au pas près.
+- [ ] Journal commencé en route : l'historique des conseils (`count` sur `last`) n'y est pas. Le garder dans le journal, ou taire les conseils jusqu'à ce que `last` essais soient rejoués ; jamais un conseil différent de celui du vol.
 - [ ] `essai.c` : `mode_info` des sept modes ; textes entiers en UTF-8, jamais coupés au milieu d'un caractère.
 ## Tâche 12 : écrans des leçons
 Fichiers : `DroneUi` (modèle, vue, faux, liaison, textes), `DroneSim` (OSD, bulles, trace), `scripts/unreal.sh`.

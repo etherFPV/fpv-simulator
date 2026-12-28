@@ -1,5 +1,6 @@
 //! Fichier d'une leçon.
 use crate::ModeError;
+use crate::measure::LANDED_STEPS;
 use crate::mode::{ANY, SCHEMA, bad, probe};
 use content_id::{ContentId, check_part, is_line};
 use glam::DVec3;
@@ -76,6 +77,34 @@ pub struct Condition {
     pub max: Option<f64>,
     #[serde(default)]
     pub for_s: f64,
+}
+
+impl Condition {
+    /// Pas de suite où elle doit être vraie.
+    pub(crate) fn steps(&self) -> u32 {
+        ((self.for_s * 1e3).round() as u32).max(1)
+    }
+
+    fn range(&self) -> (f64, f64) {
+        let max = self.max.unwrap_or(f64::INFINITY);
+        (self.min.unwrap_or(f64::NEG_INFINITY), max)
+    }
+
+    fn same_measure(&self, other: &Self) -> bool {
+        self.measure == other.measure && self.target == other.target
+    }
+
+    /// Jamais vraies ensemble.
+    fn excludes(&self, other: &Self) -> bool {
+        let ((a, b), (c, d)) = (self.range(), other.range());
+        self.same_measure(other) && a.max(c) > b.min(d)
+    }
+
+    /// Toujours vraie quand `other` l'est.
+    fn covers(&self, other: &Self) -> bool {
+        let ((a, b), (c, d)) = (self.range(), other.range());
+        self.same_measure(other) && a <= c && d <= b && self.steps() <= other.steps()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -265,6 +294,7 @@ impl Lesson {
         for c in self.conditions() {
             self.check_condition(c)?;
         }
+        self.check_success()?;
         let texts = self.steps.iter().map(|s| &s.text);
         let texts = texts.chain(self.advice.iter().map(|a| &a.text));
         for t in texts.chain([&self.text]).flat_map(|t| [&t.fr, &t.en]) {
@@ -277,6 +307,28 @@ impl Lesson {
             if needed == 0 || needed > last || last > MAX_TRIES {
                 return Err(bad("essais : au moins 1, pas plus que `last`, 20 au plus"));
             }
+        }
+        Ok(())
+    }
+
+    /// Refuse ce que rien ne peut réussir : conditions qui se contredisent sur une même mesure,
+    /// étapes plus longues que le temps permis. Le reste demanderait de connaître la carte.
+    fn check_success(&self) -> Result<(), ModeError> {
+        let mut steps = 0;
+        for s in &self.steps {
+            let against = |c: &Condition| s.success.iter().any(|o| c.excludes(o));
+            let lost = |c: &Condition| s.fail.iter().any(|f| f.covers(c));
+            if s.success.iter().any(|c| against(c) || lost(c)) {
+                return Err(bad("[[step]] : conditions contradictoires, jamais réussie"));
+            }
+            let least = |c: &Condition| match c.measure {
+                Measure::Landed => LANDED_STEPS - 1 + c.steps(),
+                _ => c.steps(),
+            };
+            steps += s.success.iter().map(least).max().unwrap_or(0);
+        }
+        if f64::from(steps) > (self.time_limit_s * 1e3).round() {
+            return Err(bad("[[step]] : durées plus longues que le temps permis"));
         }
         Ok(())
     }

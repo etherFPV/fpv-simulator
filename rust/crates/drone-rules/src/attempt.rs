@@ -15,6 +15,8 @@ pub enum Outcome {
     ModeChanged,
     /// Désarmé avant la dernière étape.
     Disarmed,
+    /// Météo ou dégâts changés pendant l'essai.
+    Refused,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +118,9 @@ impl Class {
 
     pub fn refuse(&mut self, why: Reasons) {
         self.refused = why;
+        if self.is_running() && why != Reasons::default() {
+            self.end(Outcome::Refused);
+        }
     }
 
     pub fn is_running(&self) -> bool {

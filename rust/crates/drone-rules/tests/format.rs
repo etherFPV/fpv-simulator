@@ -264,6 +264,72 @@ fn wrong_lessons_are_refused() {
     // Quatre règles déjà dans la leçon.
     assert!(lesson(&rules(60)).is_ok());
     refuse(&rules(61), "65 règles", false);
+    // Deux étapes de 40 s ne tiennent pas en une minute ; deux de 30 s, juste.
+    let held = |s: f64| {
+        let one = format!("{{ measure = \"height_m\", min = 1, for_s = {s} }}");
+        lesson_text(&step_text(&one, "").repeat(2))
+    };
+    refuse(&held(40.0), "80 s en 60 s", false);
+    refuse(&held(30.001), "60,002 s en 60 s", false);
+    assert!(lesson(&held(30.0)).is_ok());
+    // Dans une étape, c'est la durée la plus longue qui compte.
+    let mixed =
+        "{ measure = \"height_m\", min = 1, for_s = 40 }, { measure = \"path_m\", min = 1 }";
+    let mixed = lesson_text(&step_text(mixed, "").repeat(2));
+    refuse(&mixed, "80 s en 60 s, avec une condition courte", false);
+    // Se poser demande déjà une demi-seconde.
+    let land = lesson_text(&step_text("{ measure = \"landed\" }", ""));
+    refuse(&land.replace("= 60.0", "= 0.4"), "posé en 0,4 s", false);
+    assert!(lesson(&land.replace("= 60.0", "= 0.5")).is_ok());
+    // Étapes que rien ne peut réussir, avec leur voisine possible.
+    let height = |rest: &str| format!("{{ measure = \"height_m\", {rest} }}");
+    let axis = |name: &str, rest: &str| {
+        format!("{{ measure = \"axis_moved\", target = \"{name}\", {rest} }}")
+    };
+    let two = |a: String, b: String| format!("{a}, {b}");
+    for (success, fail, possible) in [
+        (
+            two(height("min = 5"), height("max = 4")),
+            String::new(),
+            false,
+        ),
+        (
+            two(height("min = 5"), height("max = 5")),
+            String::new(),
+            true,
+        ),
+        (
+            two(axis("roll", "min = 0.5"), axis("roll", "max = 0.4")),
+            String::new(),
+            false,
+        ),
+        (
+            two(axis("roll", "min = 0.5"), axis("yaw", "max = 0.4")),
+            String::new(),
+            true,
+        ),
+        // L'échec couvre toute la réussite.
+        (height("min = 5, max = 6"), height("min = 5"), false),
+        (height("min = 5, max = 6"), height("min = 5.5"), true),
+        (height("min = 5"), height("min = 5, max = 6"), true),
+        (
+            height("min = 5, for_s = 2"),
+            height("min = 5, for_s = 2"),
+            false,
+        ),
+        (
+            height("min = 5, for_s = 2"),
+            height("min = 5, for_s = 3"),
+            true,
+        ),
+    ] {
+        let text = lesson_text(&step_text(&success, &fail));
+        if possible {
+            assert!(lesson(&text).is_ok(), "{success} / {fail}");
+        } else {
+            refuse(&text, &format!("{success} / {fail}"), false);
+        }
+    }
     let heavy = format!("{good}#{}", "x".repeat(65 << 10));
     assert_eq!(lesson(&heavy), Err(ModeError::TooBig));
     assert!(wrong >= 100, "{wrong} leçons fausses");
@@ -278,6 +344,8 @@ fn the_lesson_hash_ignores_the_texts() {
         ("Essai.", "Essayer.", true),
         ("Move the throttle slower.", "Slower.", true),
         ("fr = \"a\"", "fr = \"c\"", true),
+        // L'ordre conseillé non plus.
+        ("\"lecon-1\"", "\"lecon-2\"", true),
         ("radius_m = 1.0", "radius_m = 1.1", false),
         ("for_s = 10.0", "for_s = 9.0", false),
         ("needed = 3", "needed = 2", false),

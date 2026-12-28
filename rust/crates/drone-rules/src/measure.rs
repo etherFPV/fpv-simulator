@@ -7,7 +7,7 @@ use glam::{DQuat, DVec3};
 const CONTACT_STEPS: u32 = 20;
 /// Posé : sous cette vitesse, en contact, pendant tant de pas.
 const LANDED_MPS: f64 = 0.1;
-const LANDED_STEPS: u32 = 500;
+pub(crate) const LANDED_STEPS: u32 = 500;
 /// Inversion des gaz : changement de sens de plus de 5 % de la course, compté sur 2 s [Supposé].
 const REVERSAL: f64 = 0.05;
 const WINDOW_STEPS: u32 = 2_000;
@@ -187,7 +187,7 @@ impl Rule {
             target: target.unwrap_or(0),
             min: c.min.unwrap_or(f64::NEG_INFINITY),
             max: c.max.unwrap_or(f64::INFINITY),
-            needed: ((c.for_s * 1e3).round() as u32).max(1),
+            needed: c.steps(),
             held: 0,
         }
     }

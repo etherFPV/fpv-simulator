@@ -128,6 +128,31 @@ fn the_try_starts_at_takeoff() {
     assert_eq!(f.ends().len(), 1);
 }
 
+/// Le dernier pas du temps permis compte encore pour réussir, pas pour changer d'étape.
+#[test]
+fn the_last_moment_still_counts() {
+    for (steps, expected) in [(1, Outcome::Success), (2, Outcome::TimeUp)] {
+        let mut f = lesson(&step_text(IN, "").repeat(steps));
+        f.take_off();
+        f.stay(59_999, HOME);
+        assert_eq!(f.ends(), []);
+        f.stay(1, at(0.0, 2.0));
+        assert_eq!(outcomes(&f), [expected]);
+    }
+}
+
+/// Le chemin se mesure depuis l'endroit du décollage, pas depuis le départ.
+#[test]
+fn the_path_starts_where_the_try_starts() {
+    let path = "{ measure = \"path_m\", min = 2.998 }";
+    let mut f = lesson(&step_text(path, ""));
+    f.stay(AIRBORNE, at(50.0, 1.0));
+    f.fly((1..=299).map(|k| at(50.0 + 0.01 * f64::from(k), 1.0)));
+    assert_eq!(f.ends(), []);
+    f.fly([at(53.0, 1.0)]);
+    assert_eq!(outcomes(&f), [Outcome::Success]);
+}
+
 fn endless_on_the_ground() -> Flying {
     let mut f = lesson(&step_text(NEVER, ""));
     f.impulse = 0.005;
@@ -153,6 +178,18 @@ fn mode_change_ends_it() {
     f.pilot.assisted = true;
     f.fly([HOME]);
     assert_eq!(outcomes(&f), [Outcome::ModeChanged]);
+    // Même quand la leçon accepte les deux : un essai se vole d'une seule façon.
+    for assisted in [false, true] {
+        let text = lesson_text(&format!("{BUBBLE}{}", step_text(NEVER, "")));
+        let mut f = teach(&text.replace("\"acro\"", "\"any\""), vec![]);
+        f.pilot.assisted = assisted;
+        f.take_off();
+        f.stay(100, HOME);
+        assert_eq!(f.ends(), []);
+        f.pilot.assisted = !assisted;
+        f.fly([HOME]);
+        assert_eq!(outcomes(&f), [Outcome::ModeChanged]);
+    }
 }
 
 /// Le jeu demande le bon mode de vol, sans jamais le changer : le départ attend.
@@ -200,6 +237,25 @@ fn damage_and_wind_are_refused_in_a_lesson() {
     assert_eq!(outcomes(&f), [Outcome::Success]);
 }
 
+/// Vent ou dégâts arrivés pendant l'essai : il s'arrête, il ne peut plus réussir.
+#[test]
+fn conditions_refused_during_a_try_end_it() {
+    let mut f = lesson(&step_text(IN, ""));
+    f.take_off();
+    // Les mêmes conditions, jugées de nouveau, n'arrêtent rien.
+    f.game.conditions(Reasons::default());
+    f.stay(1, HOME);
+    assert_eq!(f.ends(), []);
+    f.game.conditions(Reasons::WEATHER);
+    f.stay(1, at(0.0, 2.0));
+    assert_eq!(outcomes(&f), [Outcome::Refused]);
+    assert_eq!(f.game.view().lesson.unwrap().step, None);
+    f.game.conditions(Reasons::default());
+    again(&mut f);
+    f.stay(1, at(0.0, 2.0));
+    assert_eq!(outcomes(&f)[1..], [Outcome::Success]);
+}
+
 #[test]
 fn steps_reset_measures() {
     let path = "{ measure = \"path_m\", min = 2.998 }";
@@ -219,12 +275,12 @@ fn steps_reset_measures() {
 /// Une seule condition d'échec suffit, et elle passe avant la réussite du même pas.
 #[test]
 fn one_fail_is_enough_and_comes_first() {
-    let fails = "{ measure = \"height_m\", min = 50 }, { measure = \"height_m\", max = -1 }";
+    let fails = "{ measure = \"height_m\", min = 950 }, { measure = \"height_m\", max = -1 }";
     let mut f = lesson(&step_text(NEVER, fails));
     f.take_off();
     f.fly([at(0.0, -1.0)]);
     assert_eq!(outcomes(&f), [Outcome::Failed]);
-    let mut f = lesson(&step_text(IN, IN));
+    let mut f = lesson(&step_text(IN, "{ measure = \"height_m\", min = 2 }"));
     f.take_off();
     f.fly([at(0.0, 2.0)]);
     assert_eq!(outcomes(&f), [Outcome::Failed]);
@@ -322,6 +378,13 @@ fn advice_order_and_count() {
     assert_eq!(miss(&mut f, true, true), end(Some(0), 1, 1));
     assert_eq!(miss(&mut f, false, true), end(Some(1), 1, 1));
     assert_eq!(miss(&mut f, false, false), end(None, 0, 0));
+
+    // Vu seulement au pas du choc : c'est souvent là que tout se voit.
+    again(&mut f);
+    f.velocity = DVec3::ZERO;
+    f.impulse = 1.1;
+    f.fly([at(0.0, 10.0)]);
+    assert_eq!(f.told.last().unwrap().1, end(Some(0), 1, 1));
 
     // Quatre fois sur cinq : rien au troisième échec.
     let mut f = lesson(&(step_text(NEVER, "") + &advice(HIGH, 4, 5)));

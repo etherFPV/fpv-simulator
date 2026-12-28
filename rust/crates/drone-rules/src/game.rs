@@ -321,7 +321,7 @@ impl Game {
         })
     }
 
-    /// Ce que la leçon annonce après un pas ou une réapparition, un événement au plus.
+    /// Ce que la leçon annonce après un pas, une réapparition ou un changement de conditions, un événement au plus.
     pub fn lesson_event(&mut self) -> Option<LessonEvent> {
         self.class.as_mut()?.take_event()
     }
