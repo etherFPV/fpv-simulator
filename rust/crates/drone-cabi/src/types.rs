@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 20;
+pub const DS_API_VERSION: u32 = 24;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -103,6 +103,11 @@ pub const DS_GAME_LESSON_STEP: u64 = 11;
 /// Essai d'une leçon fini. `data` : `DS_OUTCOME_*`, puis 1 si un conseil est donné, vu dans tant
 /// de tant de derniers essais. `DS_TEXT_ADVICE` a le texte.
 pub const DS_GAME_LESSON_END: u64 = 12;
+/// Petit drone sur le dos, désarmé : le jeu l'a remis à l'endroit sur place. `data` : secondes
+/// ajoutées au tour en cours, 0 s'il n'y en a pas.
+pub const DS_GAME_UPRIGHT: u64 = 13;
+/// Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
+pub const DS_GAME_NO_ROOM: u64 = 14;
 
 pub const DS_OUTCOME_SUCCESS: u32 = 0;
 pub const DS_OUTCOME_CRASH: u32 = 1;
