@@ -48,6 +48,11 @@ const FLook Looks[] = {
 	{ nullptr, FLinearColor(0.95f, 0.92f, 0.85f) },
 	{ TEXT("Brique"), FLinearColor(0.30f, 0.13f, 0.08f) },
 	{ TEXT("Bois"), FLinearColor(0.16f, 0.11f, 0.07f) },
+	// Roche, sable, glace : pas encore habillés.
+	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
+	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
+	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
+	{ TEXT("Filet"), FLinearColor(0.05f, 0.05f, 0.05f) },
 	// Rang que ce jeu ne connaît pas encore : gris neutre.
 	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
 };
@@ -63,6 +68,7 @@ constexpr double EdgeNear = 200, EdgeMiddle = 4500, EdgeFar = 12000;
 const FLook ForestGround = { TEXT("SousBois"), FLinearColor(0.09f, 0.08f, 0.04f) };
 constexpr uint32 PlasterRank = 9;
 constexpr uint32 LampRank = 14;
+constexpr uint32 NetRank = 20;
 /** Au-delà, une ombre par lampe coûterait trop cher : lumières sans ombre. */
 constexpr int32 MaxShadowLamps = 2;
 /** Sans unité dans Unreal : réglée à l'œil, pour que les ombres se lisent. */
@@ -487,6 +493,8 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	Component->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	const bool bImage = Model || Dress(*Component, Mesh.material, bManga, bForest);
 	bPlainGround &= Mesh.material != GroundRank || !bImage;
+	// Des fils de 3 mm : leur ombre ne se verrait pas, celle d'une plaque pleine assombrirait tout.
+	Component->SetCastShadow(Mesh.material != NetRank);
 	if (Model)
 	{
 		// Plus loin, ces objets font moins de dix pixels.
