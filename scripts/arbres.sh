@@ -41,5 +41,6 @@ magick -size 4096x2048 -depth 8 "rgba:$ARBRES_SOURCES/lisiere.rgba" "PNG32:$SORT
   for image in ./*.png; do echo "$(magick "$image" -depth 8 rgba:- | sha256sum | cut -d' ' -f1)  $image (points)"; done
 ) >"$ARBRES_SOURCES/empreintes"
 cmp "$ARBRES_SOURCES/empreintes" "$RACINE/scripts/arbres.empreintes" || { echo "ÉCHEC : arbres différents de scripts/arbres.empreintes" >&2; exit 1; }
-sha256sum scripts/arbres.{sh,mjs,py,empreintes} scripts/arbres-crochets.mjs scripts/lisiere.py travail/decors/arbres/*.{obj,png} >"$ARBRES_SOURCES/fait"
+cmp "$SORTIE/tops.rs" rust/crates/map-core/src/tops.rs || { echo "ÉCHEC : troncs solides différents de rust/crates/map-core/src/tops.rs" >&2; exit 1; }
+sha256sum rust/crates/map-core/src/tops.rs scripts/arbres.{sh,mjs,py,empreintes} scripts/arbres-crochets.mjs scripts/lisiere.py travail/decors/arbres/*.{obj,png} >"$ARBRES_SOURCES/fait"
 mv "$ARBRES_SOURCES/fait" "$SORTIE/empreintes"

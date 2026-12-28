@@ -21,6 +21,9 @@ eeprom.bin
 # Décors gratuits, installés par scripts/decors.sh
 /Content/Decor/
 
+# Lien des copies de travail vers un dossier qui contient un jeton local
+/Config
+
 # Environnement local et secrets
 .nix/
 .direnv/

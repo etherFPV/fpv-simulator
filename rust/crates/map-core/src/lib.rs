@@ -22,16 +22,19 @@ mod overrides;
 mod ranges;
 mod shape;
 mod terrain;
+mod tops;
 
 pub use build::{Build, Listed, Passage, Quality, build, confirm_overrides, list_objects};
 pub use document::{
     BandoParams, CableParams, Collapse, Corner, Document, Element, Finish, FlatParams,
     ForestParams, InteriorParams, Kind, Layer, LayerContent, NoiseParams, Op, Override,
-    PassDirection, PassDoc, Profile, Room, Shaft, StartDoc, Track, Walls, WindowSize,
+    PassDirection, PassDoc, PieceMaterial, Profile, Room, Shaft, SolidBranches, StartDoc, Track,
+    Walls, WindowSize,
 };
-pub use edit::{EditOp, apply, check_locks, op_schema};
+pub use edit::{EditOp, apply, check_locks};
 pub use entries::{entries, named_path};
 pub use error::{Code, MapError};
+pub use layout::{NET, TREES};
 pub use overrides::Conflict;
 pub use ranges::{Range, ranges};
 pub use shape::Opening;

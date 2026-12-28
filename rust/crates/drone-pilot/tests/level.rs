@@ -137,3 +137,67 @@ fn a_brief_push_of_the_air_does_not_flip_the_drone() {
         "manches déplacés de {moved} : {calm:?}, {pushed:?}"
     );
 }
+
+/// Poussé vers le haut entre les portiques 7 et 8 d'`anneau-10`, gaz au minimum : le drone ne se
+/// jette pas vers le sol. Position et vitesse d'un vol qui se retournait. Sans la règle, le pilote
+/// demande la rotation la plus forte.
+#[test]
+fn without_thrust_it_turns_slowly() {
+    let (catalog, params, settings) = open();
+    let trace = catalog.trace(&id("anneau-10"), &params).unwrap();
+    let points = path(&trace.approach, &trace.points, 1);
+    let place = DVec3::new(18.2, 42.4, 0.76);
+    let far = |k: &usize| place.distance(points[*k].position_m.into());
+    let near = (0..points.len())
+        .min_by(|a, b| far(a).total_cmp(&far(b)))
+        .unwrap();
+    let p = &points[near];
+    let mut s = State::new(&params, p.position_m.into(), DQuat::IDENTITY);
+    s.position.z += 0.24;
+    s.velocity = 0.85 * p.speed_mps * DVec3::from(p.direction) + 0.9 * DVec3::Z;
+    let rates = Rates::read(&settings).unwrap();
+    let mut track = Track::new(&points, 0.85, hover::table(&params), rates.clone());
+    let steps = points[..=near].windows(2);
+    let along = steps.map(|w| DVec3::from(w[0].position_m).distance(w[1].position_m.into()));
+    track.seek(along.sum());
+    let sticks = track.steer(&s).0;
+    let asked = [0, 1].map(|axis| rates.requested(axis, sticks[axis]));
+    let share = asked[0].hypot(asked[1]) / rates.requested(0, 1.0);
+    println!("part de la rotation la plus forte : {share:.2}");
+    assert!(share < 0.6, "{asked:.0?} °/s demandés");
+}
+
+/// Ce qui est accepté en plongée, à la plus forte descente d'`anneau-10` (14°) : placé et à la
+/// vitesse prévue, il tourne sans être ralenti ; trop haut, il tourne lentement, mais encore.
+#[test]
+fn a_dive_too_high_turns_slowly_but_still_turns() {
+    let (catalog, params, settings) = open();
+    let trace = catalog.trace(&id("anneau-10"), &params).unwrap();
+    let points = path(&trace.approach, &trace.points, 1);
+    let steepest = (0..points.len())
+        .min_by(|a, b| f64::total_cmp(&points[*a].direction[2], &points[*b].direction[2]))
+        .unwrap();
+    let p = &points[steepest];
+    let steps = points[..=steepest].windows(2);
+    let along = steps.map(|w| DVec3::from(w[0].position_m).distance(w[1].position_m.into()));
+    let along: f64 = along.sum();
+    let share = |too_high_m: f64| {
+        let mut s = State::new(&params, p.position_m.into(), DQuat::IDENTITY);
+        s.position.z += too_high_m;
+        s.velocity = 0.85 * p.speed_mps * DVec3::from(p.direction);
+        let rates = Rates::read(&settings).unwrap();
+        let mut track = Track::new(&points, 0.85, hover::table(&params), rates.clone());
+        track.seek(along);
+        let sticks = track.steer(&s).0;
+        let asked = [0, 1].map(|axis| rates.requested(axis, sticks[axis]));
+        asked[0].hypot(asked[1]) / rates.requested(0, 1.0)
+    };
+    let placed = share(0.0);
+    let high = [0.4, 0.6].map(share);
+    println!("part de la rotation la plus forte : {placed:.2}, puis {high:.2?}");
+    assert!(placed > 0.6, "ralenti sans raison : {placed}");
+    assert!(
+        high.iter().all(|h| (0.2..0.5).contains(h)),
+        "0,4 et 0,6 m trop haut : {high:?}"
+    );
+}

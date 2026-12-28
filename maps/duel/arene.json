@@ -1,0 +1,440 @@
+{
+ "schema_version": 1,
+ "id": "arene-duel",
+ "name": "Arène du duel",
+ "seed": 1,
+ "engine": "1.2.0",
+ "size_m": [
+  64,
+  44
+ ],
+ "profile": "standard",
+ "layers": [
+  {
+   "id": "sol",
+   "gen": "terrain.flat",
+   "params": {
+    "height_m": 0
+   }
+  },
+  {
+   "id": "arene",
+   "gen": "cable.span",
+   "params": {
+    "points": [
+     [
+      20,
+      42.25,
+      5
+     ],
+     [
+      22,
+      42.25,
+      5
+     ]
+    ],
+    "sag_m": 0,
+    "poles": false
+   }
+  }
+ ],
+ "overrides": [
+  {
+   "id": "mur-nord",
+   "op": "add",
+   "target": "arene/mur-nord",
+   "offset_m": [
+    12.0,
+    0.0,
+    -5.5
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    61,
+    0.5,
+    15.5
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "mur-sud",
+   "op": "add",
+   "target": "arene/mur-sud",
+   "offset_m": [
+    12.0,
+    -40.5,
+    -5.5
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    61,
+    0.5,
+    15.5
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "mur-est",
+   "op": "add",
+   "target": "arene/mur-est",
+   "offset_m": [
+    42.25,
+    -20.25,
+    -5.5
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    0.5,
+    40,
+    15.5
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "mur-ouest",
+   "op": "add",
+   "target": "arene/mur-ouest",
+   "offset_m": [
+    -18.25,
+    -20.25,
+    -5.5
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    0.5,
+    40,
+    15.5
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "filet",
+   "op": "add",
+   "target": "arene/filet",
+   "offset_m": [
+    12.0,
+    -20.25,
+    10.0
+   ],
+   "yaw_deg": 0,
+   "size_m": [
+    61,
+    41,
+    0.1
+   ],
+   "material": "net"
+  },
+  {
+   "id": "contrefort-a1",
+   "op": "add",
+   "target": "arene/contrefort-a1",
+   "offset_m": [
+    18.004,
+    -4.409,
+    -5.5
+   ],
+   "yaw_deg": 90.0,
+   "size_m": [
+    8.918,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "contrefort-a2",
+   "op": "add",
+   "target": "arene/contrefort-a2",
+   "offset_m": [
+    5.996,
+    -36.091,
+    -5.5
+   ],
+   "yaw_deg": -90.0,
+   "size_m": [
+    8.918,
+    0.5,
+    15.5
+   ],
+   "material": "brick"
+  },
+  {
+   "id": "contrefort-b1",
+   "op": "add",
+   "target": "arene/contrefort-b1",
+   "offset_m": [
+    2.465,
+    -7.95,
+    -5.5
+   ],
+   "yaw_deg": 90.0,
+   "size_m": [
+    16.0,
+    0.5,
+    15.5
+   ],
+   "material": "brick"
+  },
+  {
+   "id": "contrefort-b2",
+   "op": "add",
+   "target": "arene/contrefort-b2",
+   "offset_m": [
+    21.535,
+    -32.55,
+    -5.5
+   ],
+   "yaw_deg": -90.0,
+   "size_m": [
+    16.0,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "contrefort-c1",
+   "op": "add",
+   "target": "arene/contrefort-c1",
+   "offset_m": [
+    -10.364,
+    -25.913,
+    -5.5
+   ],
+   "yaw_deg": 0.0,
+   "size_m": [
+    15.873,
+    0.5,
+    15.5
+   ],
+   "material": "brick"
+  },
+  {
+   "id": "contrefort-c2",
+   "op": "add",
+   "target": "arene/contrefort-c2",
+   "offset_m": [
+    34.364,
+    -14.587,
+    -5.5
+   ],
+   "yaw_deg": -180.0,
+   "size_m": [
+    15.873,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-a1",
+   "op": "add",
+   "target": "arene/croix-a1",
+   "offset_m": [
+    11.795,
+    -10.738,
+    -5.5
+   ],
+   "yaw_deg": -22.59,
+   "size_m": [
+    10.433,
+    0.5,
+    15.5
+   ],
+   "material": "brick"
+  },
+  {
+   "id": "croix-a1-travers",
+   "op": "add",
+   "target": "arene/croix-a1-travers",
+   "offset_m": [
+    11.795,
+    -10.738,
+    -5.5
+   ],
+   "yaw_deg": 67.41,
+   "size_m": [
+    12.0,
+    0.5,
+    15.5
+   ],
+   "material": "brick"
+  },
+  {
+   "id": "croix-a2",
+   "op": "add",
+   "target": "arene/croix-a2",
+   "offset_m": [
+    12.205,
+    -29.762,
+    -5.5
+   ],
+   "yaw_deg": 157.41,
+   "size_m": [
+    10.433,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-a2-travers",
+   "op": "add",
+   "target": "arene/croix-a2-travers",
+   "offset_m": [
+    12.205,
+    -29.762,
+    -5.5
+   ],
+   "yaw_deg": -112.59,
+   "size_m": [
+    12.0,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-b1",
+   "op": "add",
+   "target": "arene/croix-b1",
+   "offset_m": [
+    -5.43,
+    -15.657,
+    -5.5
+   ],
+   "yaw_deg": 167.17,
+   "size_m": [
+    9.176,
+    0.5,
+    15.5
+   ],
+   "material": "brick"
+  },
+  {
+   "id": "croix-b1-travers",
+   "op": "add",
+   "target": "arene/croix-b1-travers",
+   "offset_m": [
+    -5.43,
+    -15.657,
+    -5.5
+   ],
+   "yaw_deg": -102.83,
+   "size_m": [
+    11.635,
+    0.5,
+    15.5
+   ],
+   "material": "brick"
+  },
+  {
+   "id": "croix-b2",
+   "op": "add",
+   "target": "arene/croix-b2",
+   "offset_m": [
+    29.43,
+    -24.843,
+    -5.5
+   ],
+   "yaw_deg": -12.83,
+   "size_m": [
+    9.176,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-b2-travers",
+   "op": "add",
+   "target": "arene/croix-b2-travers",
+   "offset_m": [
+    29.43,
+    -24.843,
+    -5.5
+   ],
+   "yaw_deg": 77.17,
+   "size_m": [
+    11.635,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-c1",
+   "op": "add",
+   "target": "arene/croix-c1",
+   "offset_m": [
+    4.581,
+    -23.524,
+    -5.5
+   ],
+   "yaw_deg": 169.25,
+   "size_m": [
+    11.076,
+    0.5,
+    15.5
+   ],
+   "material": "brick"
+  },
+  {
+   "id": "croix-c1-travers",
+   "op": "add",
+   "target": "arene/croix-c1-travers",
+   "offset_m": [
+    4.581,
+    -23.524,
+    -5.5
+   ],
+   "yaw_deg": -100.75,
+   "size_m": [
+    11.533,
+    0.5,
+    15.5
+   ],
+   "material": "brick"
+  },
+  {
+   "id": "croix-c2",
+   "op": "add",
+   "target": "arene/croix-c2",
+   "offset_m": [
+    19.419,
+    -16.976,
+    -5.5
+   ],
+   "yaw_deg": -10.75,
+   "size_m": [
+    11.076,
+    0.5,
+    15.5
+   ]
+  },
+  {
+   "id": "croix-c2-travers",
+   "op": "add",
+   "target": "arene/croix-c2-travers",
+   "offset_m": [
+    19.419,
+    -16.976,
+    -5.5
+   ],
+   "yaw_deg": 79.25,
+   "size_m": [
+    11.533,
+    0.5,
+    15.5
+   ]
+  }
+ ],
+ "course": {
+  "laps": 0,
+  "passes": [],
+  "finish": 0,
+  "elements": [],
+  "target_lap_s": 60,
+  "v_max_mps": 18,
+  "start": {
+   "xy_m": [
+    7,
+    22
+   ],
+   "yaw_deg": 0
+  }
+ }
+}

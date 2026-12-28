@@ -11,6 +11,7 @@ set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UE_ROOT="${UE_ROOT:-$HOME/UnrealEngine/5.9}"
 J="$RACINE/travail/ui"
+source "$RACINE/scripts/jeu.sh"
 lancer() {
   # NSS et NSPR : voir scripts/editor.sh.
   mkdir -p "$RACINE/.nix"
@@ -29,16 +30,17 @@ NIVEAU=/Engine/Maps/Entry
 case "${1:-}" in fenetre|betaflight|extensions) NIVEAU="$NIVEAU?game=/Script/DroneSim.DroneGameMode" ;; esac
 # essais PREFIXE "NOMS" [options] : un échec, un essai absent ou plus de 3 minutes font échouer.
 essais() {
-  local sortie="$J/$1.txt" nom
+  local sortie="$J/$1.txt" nom code=0
   mkdir -p "$J" "$RACINE/travail/captures-ui"
-  LIMITE=(timeout -k 10 180)
-  lancer -unattended -stdout -FullStdOutLogOutput "-ExecCmds=Automation RunTests $1;Quit" "${@:3}" >"$sortie" 2>&1 || true
+  LIMITE=(timeout -k 10 "${DELAI:-180}")
+  lancer -unattended -stdout -FullStdOutLogOutput "-ExecCmds=Automation RunTests $1;Quit" "${@:3}" >"$sortie" 2>&1 || code=$?
   grep -ahoE 'DRONEUI.*|Test Completed.*|LogAutomationController: Error.*' "$sortie" || true
+  controler_sortie "$code" "$sortie" "${DELAI:-180}" || exit 1
   for nom in $2; do
     grep -aq "Result={Success}.*{$nom}" "$sortie" || { echo "ÉCHEC : essai $nom, voir $sortie" >&2; exit 1; }
   done
   # La dernière ligne prouve que la série est allée au bout.
-  grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$sortie" || { echo "ÉCHEC : voir $sortie" >&2; exit 1; }
+  ! grep -aq 'Result={Fail' "$sortie" && grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$sortie" || { echo "ÉCHEC : voir $sortie" >&2; exit 1; }
 }
 case "${1:-}" in
   essai|captures|fenetre|betaflight|extensions)
@@ -69,8 +71,9 @@ case "${1:-}" in
     ;;
   betaflight)
     mkdir -p "$RACINE/travail/captures"
-    rm -rf "$J/vol"
-    essais DroneUiJeu.Betaflight Betaflight -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "-DroneDossier=$J/vol"
+    # Dossier à part : cet essai change des réglages, que les vols suivants de cette copie reprendraient.
+    rm -rf "$J/jeu"
+    essais DroneUiJeu.Betaflight Betaflight "-DroneDossier=$J/jeu" -RenderOffscreen -windowed -ResX=1920 -ResY=1080
     ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
     ;;
   extensions)
