@@ -67,7 +67,7 @@ Le jeu a trop de threads pour s'isoler lui-même : le système refuse. **Solutio
 
 La sécurité et la cadence se jugent à part : les ports dans `tests/sitl.rs`, quelle que soit la charge ; la cadence par l'étape `cadence-isolee` de `scripts/verifier.sh mesures`, seuil 0,99 inchangé, « NON MESURABLE » si la machine est chargée.
 
-**Condition (décision 57)** : aucun code n'ouvre de partie tant que `Network::Own` n'est pas prouvé dans Unreal, sous `steam-run`, à 1 kHz. Pour cet essai, `DRONE_RESEAU=isole` devant le lancement du jeu isole le Betaflight du joueur.
+**Condition (décision 57)** : aucun code n'ouvre de partie tant que `Network::Own` n'est pas prouvé dans Unreal, sous `steam-run`, à 1 kHz. Pour cet essai, `DRONE_RESEAU=isole` devant le lancement du jeu isole le Betaflight du joueur. Toute autre valeur refuse le vol.
 
 - [ ] **Avant toute ouverture de partie : relire les ports pendant toute la partie.** Aujourd'hui, `exposed_ports()` n'est lu qu'au lancement et à la relance d'un Betaflight isolé. Un Betaflight en solo ouvert ensuite, par un autre jeu ou par Configurator, écoute partout et passe inaperçu. Relire à l'ouverture, à chaque entrée d'invité, puis chaque seconde [supposé] ; port vu : partie fermée, avec la raison. Essai : un Betaflight ordinaire lancé en pleine partie la ferme.
 
