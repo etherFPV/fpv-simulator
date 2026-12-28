@@ -78,6 +78,10 @@ struct FDroneRecords
 	bool bHasCourse = true;
 	/** Faux : la fiche du drone ne décrit pas sa solidité, il vole sans dégâts. */
 	bool bCanBeDamaged = true;
+	/** Le vent choisi suivra les murs et les arbres de la carte. */
+	bool bWallWind = false;
+	/** Un record des mêmes choix existe, mais sur une autre version de la carte. */
+	bool bOtherMap = false;
 	/** Pourquoi les records n'ont pas pu être lus, ou vide. */
 	FString Error;
 	/** Quatre au plus : acro ou assisté, radio ou manette. */
@@ -127,6 +131,8 @@ public:
 	virtual void Leave() = 0;
 	/** À appeler à chaque image : fait avancer la demande. Après un échec, le vol est déjà arrêté. */
 	virtual EDroneFlightStep Advance() = 0;
+	/** Le vent autour des murs se calcule encore : Betaflight démarre juste après. */
+	virtual bool IsWindPending() const = 0;
 	/** Raison du dernier échec, pour le pilote. */
 	virtual const FString& GetFailure() const = 0;
 

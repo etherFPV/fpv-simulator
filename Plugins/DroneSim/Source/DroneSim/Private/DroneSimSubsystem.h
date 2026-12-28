@@ -55,6 +55,7 @@ public:
 	const FDronePilotOptions& GetOptions() const { return Options; }
 	virtual void Leave() override;
 	virtual EDroneFlightStep Advance() override;
+	virtual bool IsWindPending() const override { return bWindPending; }
 	virtual const FString& GetFailure() const override { return Failure; }
 	virtual void SetPaused(bool bPaused) override;
 	virtual bool IsStickLost() const override { return bStickLost; }
@@ -108,6 +109,8 @@ public:
 	const DsVehicle& GetVehicle() const { return Vehicle; }
 	/** Météo de ce vol : choisie dans les menus, ou option -DroneMeteo. Vide : aucune. */
 	FString GetWeatherChoice() const;
+	/** Carte générée de ce vol : choisie dans les menus, ou option -DroneCarte. */
+	FString GetMapChoice() const;
 	/** Lit une météo du catalogue, sans vol. Faux si elle est refusée : le vol le dira. */
 	bool ReadWeather(const FString& Id, DsWeather& Out) const;
 	/** Vent aux points donnés, à l'instant de la pose affichée. Points en cm, repère d'Unreal ; vents ENU, en m/s. Vide sans vol. */
@@ -118,6 +121,8 @@ public:
 	double GetAirSpeed() const;
 	/** Le vent annoncé avant le départ, ou vide sans météo. */
 	const FString& GetWeatherText() const { return WeatherText; }
+	/** Les murs et les arbres de la carte changent ce vent. */
+	bool HasWallWind() const { return bWallWind; }
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
@@ -154,8 +159,12 @@ private:
 	/** Décor du niveau fait à la main, ou de la carte générée s'il y en a une. */
 	bool LoadLevel();
 	void Launch();
+	/** Lance Betaflight, une fois le vent prêt : `start` l'attendrait en figeant l'image. */
+	void Start();
 	/** Vrai aussi sans météo. */
 	bool LoadWeather();
+	/** Lit la météo du vol. Vrai aussi sans météo, ou si son vent se calcule encore. */
+	bool ReadWind();
 	bool LoadMode();
 	/** Toujours vrai : un vol part même sans records. */
 	bool OpenProfile();
@@ -197,6 +206,8 @@ private:
 	FString MapNotice;
 	FString WeatherText;
 	FString ShownLook = TEXT("clear");
+	bool bWindPending = false;
+	bool bWallWind = false;
 	/** Le vent est turbulent : cette turbulence n'est pas calée. */
 	bool bTurbulent = false;
 	FVector Wind = FVector::ZeroVector;

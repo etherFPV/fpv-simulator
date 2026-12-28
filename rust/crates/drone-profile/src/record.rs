@@ -40,6 +40,9 @@ pub struct WeatherKey {
     pub seed: u64,
     /// De 0 à 1.
     pub shelter: f64,
+    /// Le vent suit les obstacles de la carte. Absent des clés d'avant : elles ne changent pas.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub obstacles: bool,
 }
 
 impl Conditions {
@@ -63,6 +66,14 @@ impl Conditions {
         } else {
             (here != there).then_some("autres conditions de vol")
         }
+    }
+
+    /// Seule la carte change.
+    pub(crate) fn only_map_differs(&self, other: &Self) -> bool {
+        let (here, mut there) = (self.normal(), other.normal());
+        let moved = here.map_hash != there.map_hash;
+        there.map_hash.clone_from(&here.map_hash);
+        moved && here == there
     }
 
     pub(crate) fn normal(&self) -> Self {
@@ -246,6 +257,12 @@ impl Sheet {
         }
     }
 
+    /// Un temps des mêmes choix, sur une autre version de la carte `map`.
+    pub fn is_other_map(&self, c: &Conditions, map: &str) -> bool {
+        let named = |s: &Slot| s.record.labels.map == map;
+        c.only_map_differs(&self.conditions) && self.slots().into_iter().flatten().any(named)
+    }
+
     pub fn uses(&self, ghost: &str) -> bool {
         self.slots().into_iter().flatten().any(|s| {
             s.record.ghost.as_deref() == Some(ghost) || s.previous_ghost.as_deref() == Some(ghost)
@@ -325,6 +342,7 @@ mod tests {
                 scenario_blake3: "rafales".into(),
                 seed: 1,
                 shelter,
+                obstacles: false,
             }),
             damage: DAMAGE_OFF.into(),
             damage_hash: None,

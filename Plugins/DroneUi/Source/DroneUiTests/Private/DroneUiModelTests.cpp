@@ -709,7 +709,10 @@ struct FFakeFlight : IDroneSimFlight
 		return nullptr;
 	}
 	virtual void Leave() override {}
-	virtual EDroneFlightStep Advance() override { return EDroneFlightStep::Reading; }
+	EDroneFlightStep Step = EDroneFlightStep::Reading;
+	virtual EDroneFlightStep Advance() override { return Step; }
+	bool bWind = false;
+	virtual bool IsWindPending() const override { return bWind; }
 	virtual const FString& GetFailure() const override { return None; }
 	virtual void SetPaused(bool) override {}
 	virtual bool IsStickLost() const override { return false; }
@@ -855,8 +858,11 @@ bool FDroneUiRecordsTest::RunTest(const FString&)
 	}
 	TestEqual(TEXT("réponse reçue : plus rien n'est recalculé"), Flight.Asks, Asks);
 	TestTrue(TEXT("question : les choix du vol"), Flight.Asked.Mode == TEXT("etherfpv.base/contre-la-montre") && Flight.Asked.Weather == TEXT("etherfpv.base/calme") && Flight.Asked.Damage == 0);
+	Flight.Found->bOtherMap = true;
+	TestTrue(TEXT("ancien record d'une autre version de la carte : dit"), Says(TEXT("autre version de cette carte")) && !Says(TEXT("Aucun record")));
 	Flight.Found->Best = { { 24318999999, false, false }, { 65004000000, true, true } };
 	TestTrue(TEXT("coupé au millième, comme en vol"), Says(TEXT("24,318 s en acro, radio")));
+	TestFalse(TEXT("un record ici : l'ancien ne compte plus"), Says(TEXT("autre version")));
 	TestTrue(TEXT("assisté à part, minutes"), Says(TEXT("1:05,004 assisté, manette")));
 	Flight.Found->Error = TEXT("cassé");
 	TestTrue(TEXT("illisibles : dit, le vol reste possible"), Says(TEXT("illisibles : cassé")) && M.Verdict().Name == TEXT("Peut être classé"));
@@ -878,6 +884,47 @@ bool FDroneUiRecordsTest::RunTest(const FString&)
 	TestTrue(TEXT("dégâts : non classé"), M.Verdict().Name == TEXT("Non classé") && Flight.Asked.Damage == 1);
 	Flight.Found->bCanBeDamaged = false;
 	TestTrue(TEXT("drone qui ne peut pas s'abîmer : classé"), M.Verdict().Name == TEXT("Peut être classé"));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiWallsTest, "DroneUi.VentMurs")
+
+/** Le vent suivra-t-il les murs de la carte : dit avant le vol, dans les deux modes, et pendant son calcul. */
+bool FDroneUiWallsTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	for (const EDroneUiMode Mode : { EDroneUiMode::Free, EDroneUiMode::TimeTrial })
+	{
+		FFakeFlight Flight;
+		Flight.Found.Reset();
+		FDroneUiPrefs Prefs;
+		Prefs.Choice.Mode = Mode;
+		const TSharedRef<FDroneUiSimBackend> Real = MakeShared<FDroneUiSimBackend>(Flight);
+		FDroneUiModel M(Real, DroneUiLoadTexts(TEXT("fr")), Prefs);
+		auto Says = [&](const TCHAR* What) { return M.Effect().Contains(What); };
+		for (const EDroneUiAction Action : { Accept, Down, Down, Down })
+		{
+			M.Do(Action, EDroneUiInput::Keyboard);
+		}
+		TestFalse(TEXT("calme : rien à dire"), Says(TEXT("murs")));
+		M.Do(Right, EDroneUiInput::Keyboard);
+		TestTrue(TEXT("calcul en cours"), Says(TEXT("calcul en cours")));
+		M.Tick(0);
+		const uint32 Quiet = M.Revision();
+		Flight.Found = FDroneRecords();
+		Flight.Found->bWallWind = true;
+		M.Tick(0);
+		TestTrue(TEXT("réponse montrée sans geste"), M.Revision() != Quiet && Says(TEXT("suit les murs et les arbres")) && Says(TEXT("trop fort ou trop faible")));
+		Flight.Found->bWallWind = false;
+		TestTrue(TEXT("carte sans abri"), Says(TEXT("n’abritent pas ici")));
+		Flight.Found->Error = TEXT("cassé");
+		TestFalse(TEXT("carte illisible : rien d'affirmé"), Says(TEXT("murs")) || Says(TEXT("Murs")));
+		Flight.Step = EDroneFlightStep::Starting;
+		Flight.bWind = true;
+		TestEqual(TEXT("vent en calcul au chargement"), Real->Poll()->Message.Key, FString(TEXT("chargement.vent")));
+		Flight.bWind = false;
+		TestEqual(TEXT("puis Betaflight"), Real->Poll()->Message.Key, FString(TEXT("chargement.betaflight")));
+	}
 	return true;
 }
 #endif

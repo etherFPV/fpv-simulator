@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 20;
+pub const DS_API_VERSION: u32 = 21;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -68,6 +68,15 @@ pub const DS_EVENT_REFUSED: u32 = 14;
 pub const DS_EVENT_GAME: u32 = 15;
 /// `object` : `DS_RECORD_*`. Record battu : `data` = temps en s, puis 1 s'il est classé.
 pub const DS_EVENT_RECORD: u32 = 16;
+/// La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
+pub const DS_EVENT_WEATHER: u32 = 17;
+/// Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
+/// grande.
+pub const DS_OBSTACLES_IGNORED: u32 = 0;
+/// Calcul en cours, moins de 1 s en général. En vol, l'ancienne météo souffle encore.
+pub const DS_OBSTACLES_PENDING: u32 = 1;
+/// Les murs abritent : `shelter` vaut 0, même si un autre a été demandé.
+pub const DS_OBSTACLES_FELT: u32 = 2;
 pub const DS_GAME_ARMED: u64 = 0;
 /// Interrupteur levé, mais Betaflight refuse. `data` : raisons, pour `arming_reasons`.
 pub const DS_GAME_ARM_BLOCKED: u64 = 1;
@@ -401,6 +410,9 @@ pub struct DsWeather {
     pub has_sun: u32,
     /// 1 si la météo écrit ses nuages. 0 : garder le ciel de la carte.
     pub has_cloud_cover: u32,
+    /// `DS_OBSTACLES_*`
+    pub obstacles: u32,
+    pub reserved: u32,
 }
 
 /// Points lus en un appel de `sample_wind`.
@@ -512,7 +524,7 @@ pub struct DsModeInfo {
     pub drone: [u8; 136],
     pub weather: [u8; 136],
     /// Première leçon conseillée avant celle-ci, jamais imposée ; vide : aucune.
-    pub requires: [u8; 136],
+    pub prerequisite: [u8; 136],
 }
 
 /// Où l'étape demande d'aller, à montrer dans le décor.
@@ -556,6 +568,16 @@ pub struct DsRecordQuery {
     /// `DS_DAMAGE_*`
     pub damage: u32,
     pub reserved: u32,
+}
+
+/// Ce que donneront des choix de vol, dit avant de voler.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsOutlook {
+    /// `DS_OBSTACLES_FELT` ou `DS_OBSTACLES_IGNORED` : le vent suivra-t-il les murs et les arbres ?
+    pub obstacles: u32,
+    /// 1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
+    pub other_map: u32,
 }
 
 /// Records d'un pilotage. Temps à 0 : aucun.
@@ -771,8 +793,10 @@ pub struct DsPackageView {
 pub const DS_CONTENT_AVAILABLE: u32 = 0;
 /// Il manque un fichier.
 pub const DS_CONTENT_MISSING: u32 = 1;
-/// Un fichier est en trop, d'une autre taille, ou n'est pas un fichier ordinaire.
+/// Mal écrit, mal signé, ou que ce jeu n'accepte pas. Réinstaller n'y change rien.
 pub const DS_CONTENT_REFUSED: u32 = 2;
+/// Un fichier a changé ou est en trop : à réinstaller.
+pub const DS_CONTENT_DAMAGED: u32 = 3;
 
 /// Un contenu d'une extension.
 #[repr(C)]
@@ -796,14 +820,66 @@ pub struct DsContent {
     /// Nul si `look_count` vaut 0 : temps clair. Ignorer un nom inconnu.
     pub looks: *const *const c_char,
     pub look_count: u32,
-    pub reserved: u32,
+    /// 1 si personne n'a vérifié son extension : à dire partout où le contenu se choisit.
+    pub community: u32,
 }
 
-/// Contenus d'une extension, dans son ordre, valables jusqu'à `close_catalog`.
+/// Contenus de la base, puis de chaque extension du joueur, dans leur ordre. Valables jusqu'à `close_catalog`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct DsCatalogView {
     pub contents: *const DsContent,
+    pub count: u32,
+    pub reserved: u32,
+}
+
+/// Signée par une clé du jeu.
+pub const DS_EXTENSION_OFFICIAL: u32 = 0;
+/// Personne ne l'a vérifiée.
+pub const DS_EXTENSION_COMMUNITY: u32 = 1;
+/// Refusée : rien ne dit qui l'a faite.
+pub const DS_EXTENSION_UNKNOWN: u32 = 2;
+
+/// Une extension du joueur, ou celle d'une archive trouvée. Refusée, elle n'a ni titre, ni auteur,
+/// ni contenu. Titres et auteur viennent d'un inconnu : 80 caractères au plus, sans caractère
+/// caché, à afficher sans mise en forme.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsExtension {
+    /// Vide pour une archive refusée.
+    pub id: *const c_char,
+    pub title_fr: *const c_char,
+    pub title_en: *const c_char,
+    pub author: *const c_char,
+    pub version: *const c_char,
+    /// Version où `restore_extension` peut revenir, ou vide.
+    pub backup: *const c_char,
+    /// Explication de `state`, ou vide.
+    pub problem: *const c_char,
+    /// Version plus récente déjà installée ici, ou vide. À dire nettement avant de confirmer, puis
+    /// `older` vaut 1.
+    pub newer: *const c_char,
+    /// Archive, à redonner à `install_extension`. Vide pour une extension installée.
+    pub archive: *const c_char,
+    /// Place prise, sans le manifeste.
+    pub bytes: u64,
+    /// Ce qu'elle ajoute.
+    pub contents: *const DsContent,
+    pub content_count: u32,
+    /// `DS_CONTENT_*`.
+    pub state: u32,
+    /// `DS_EXTENSION_*`.
+    pub status: u32,
+    pub reserved: u32,
+    /// Empreinte de ce qui est montré, à redonner à `install_extension`.
+    pub shown: [u8; 32],
+}
+
+/// Extensions dans l'ordre des noms, valables tant que l'objet est ouvert.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsExtensionsView {
+    pub extensions: *const DsExtension,
     pub count: u32,
     pub reserved: u32,
 }
@@ -903,6 +979,8 @@ pub struct DsTunerView {
 
 const _: () = {
     use std::mem::offset_of;
+    assert!(size_of::<DsExtension>() == 136);
+    assert!(size_of::<DsExtensionsView>() == 16);
     assert!(size_of::<DsTuning>() == 80);
     assert!(size_of::<DsTuningVersion>() == 16);
     assert!(size_of::<DsTunerView>() == 272);
@@ -921,11 +999,12 @@ const _: () = {
     assert!(offset_of!(DsSeatState, battery_v) == 136);
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
-    assert!(size_of::<DsWeather>() == 104);
+    assert!(size_of::<DsWeather>() == 112);
     assert!(size_of::<DsGameState>() == 200);
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 56);
     assert!(size_of::<DsRecord>() == 40);
+    assert!(size_of::<DsOutlook>() == 8);
     assert!(size_of::<DsModeInfo>() == 1072);
     assert!(size_of::<DsProgress>() == 24);
     assert!(size_of::<DsLessonZone>() == 56);

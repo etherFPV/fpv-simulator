@@ -47,3 +47,23 @@ fn hidden_characters_are_refused_or_shown() {
     assert!(!is_line("abc", 2));
     assert_eq!(visible("é\u{202e}\nb"), "é\\u{202e}\nb");
 }
+
+/// Le joueur lit une phrase française ; le numéro permet de retrouver le détail.
+#[test]
+fn system_errors_are_said_in_french() {
+    use std::io::{Error, ErrorKind};
+    for (code, said) in [
+        (2, "fichier ou dossier absent (erreur système 2)"),
+        (13, "accès refusé (erreur système 13)"),
+        (28, "plus de place sur le disque (erreur système 28)"),
+        (5, "le système refuse (erreur système 5)"),
+    ] {
+        assert_eq!(content_id::system(&Error::from_raw_os_error(code)), said);
+    }
+    assert_eq!(
+        content_id::system(&Error::other("écrit par nous")),
+        "écrit par nous"
+    );
+    let odd = Error::new(ErrorKind::InvalidData, "invalid data");
+    assert_eq!(content_id::system(&odd), "contenu illisible");
+}

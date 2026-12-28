@@ -35,6 +35,7 @@ fn full() -> Conditions {
             scenario_blake3: "rafales".into(),
             seed: 1,
             shelter: 0.5,
+            obstacles: false,
         }),
         damage: "simplified".into(),
         damage_hash: Some("solidité".into()),
@@ -94,13 +95,14 @@ fn each_condition_separates() {
             scenario_blake3: "rafales".into(),
             seed: 1,
             shelter: 0.0,
+            obstacles: false,
         })
     }
     fn hurt(c: &mut Conditions, level: &str, hash: &str) {
         c.damage = level.into();
         c.damage_hash = Some(hash.into());
     }
-    let changes: [fn(&mut Conditions); 15] = [
+    let changes: [fn(&mut Conditions); 16] = [
         |_| {},
         |c| c.map_hash += "2",
         |c| c.rules_blake3 += "2",
@@ -112,6 +114,7 @@ fn each_condition_separates() {
         |c| windy(c).seed = 1,
         |c| windy(c).seed = 2,
         |c| windy(c).shelter = 0.5,
+        |c| windy(c).obstacles = true,
         |c| windy(c).scenario_blake3 = "brise".into(),
         |c| hurt(c, "simplified", "a"),
         |c| hurt(c, "simplified", "b"),
@@ -125,6 +128,11 @@ fn each_condition_separates() {
     for (i, key) in keys.iter().enumerate() {
         assert!(!keys[..i].contains(key), "changement {i} sans effet");
     }
+
+    // Un record d'avant garde sa clé : le champ ajouté ne s'écrit que s'il sert.
+    let mut c = conditions();
+    windy(&mut c);
+    assert!(!serde_json::to_string(&c).unwrap().contains("obstacles"));
 
     // -0,0 et 0,0 : le même abri.
     let sheltered = |shelter| {
@@ -147,6 +155,28 @@ fn the_key_never_changes() {
         full().key(),
         "ab0d93be826c38509a4908c3caf7a9ec70a2caabf6ea38c99a8e2e268dea918c"
     );
+}
+
+/// Un record sans nom de carte, ou d'autres choix, ne doit rien faire dire.
+#[test]
+fn a_record_of_another_map_version_is_known() {
+    let root = folder("autre-version");
+    let mut profile = open(&root);
+    let old = conditions();
+    let mut new = conditions();
+    new.map_hash += "2";
+    assert!(kept(&mut profile, &old, Best::Lap, record(20_000), None));
+    let known = |c: &Conditions, map| open(&root).has_other_map(c, map);
+    assert!(!known(&new, "etherfpv.base/bando"), "carte sans nom");
+    let mut named = record(19_000);
+    named.labels.map = "etherfpv.base/bando".into();
+    assert!(kept(&mut profile, &old, Best::Lap, named, None));
+    assert!(known(&new, "etherfpv.base/bando"));
+    assert!(!known(&new, "etherfpv.base/piece"));
+    assert!(!known(&old, "etherfpv.base/bando"), "même version");
+    new.params_blake3 += "2";
+    assert!(!known(&new, "etherfpv.base/bando"), "autre drone");
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -203,6 +233,7 @@ fn only_honest_times_are_kept() {
             scenario_blake3: "rafales".into(),
             seed: 1,
             shelter,
+            obstacles: false,
         });
         let c = Conditions {
             weather,

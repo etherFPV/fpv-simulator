@@ -445,3 +445,65 @@ fn a_drone_thrown_at_a_wall_falls_down() {
         assert!(s.position.z < -5.0, "tir {shot} : resté à {}", s.position);
     }
 }
+
+/// Sol, bloc tourné et agrandi, câble : distances calculées à la main.
+#[test]
+fn a_ray_stops_at_the_first_obstacle() {
+    let mut scene = floor(20, 1.0);
+    let turned = DQuat::from_rotation_z(45f64.to_radians());
+    place(
+        &mut scene,
+        block(DVec3::splat(0.5)),
+        1,
+        dvec3(5.0, 0.0, 2.0),
+        turned,
+    );
+    scene.instances[1].scale = 2.0;
+    cable(
+        &mut scene,
+        dvec3(2.0, -1.0, 4.0),
+        dvec3(2.0, 1.0, 4.0),
+        0.1,
+        2,
+    );
+    let world = load(&scene);
+    let near = |a: Option<f64>, b: f64| assert!((a.unwrap() - b).abs() < 1e-6, "{a:?} et {b}");
+    let from = DVec3::Z * 2.0;
+    near(world.ray(from, dvec3(9.0, 0.0, 2.0)), 5.0 - 2f64.sqrt());
+    assert_eq!(world.ray(from, dvec3(3.5, 0.0, 2.0)), None);
+    near(world.ray(from, dvec3(0.0, 0.0, -9.0)), 2.0);
+    let above = dvec3(0.0, 0.0, 4.0);
+    near(world.ray(above, above + DVec3::X * 6.0), 1.9);
+    assert_eq!(world.ray(from, from), None);
+    // Un trait qui passe entre deux obstacles.
+    assert_eq!(world.ray(dvec3(0.0, 0.0, 3.3), dvec3(9.0, 0.0, 3.3)), None);
+
+    let flat = World::flat(1.0);
+    near(flat.ray(from, dvec3(3.0, 0.0, -2.0)), 1.25);
+    assert_eq!(flat.ray(from, dvec3(3.0, 0.0, 1.5)), None);
+    assert_eq!(flat.ray(from, from + DVec3::X), None);
+    assert_eq!(World::empty().ray(from, DVec3::ZERO), None);
+}
+
+#[test]
+fn a_clear_place_touches_neither_ground_nor_cable() {
+    let mut scene = floor(20, 1.0);
+    cable(
+        &mut scene,
+        dvec3(2.0, -1.0, 4.0),
+        dvec3(2.0, 1.0, 4.0),
+        0.1,
+        2,
+    );
+    let world = load(&scene);
+    for (at, radius, clear) in [
+        (dvec3(0.0, 0.0, 1.1), 1.0, true),
+        (dvec3(0.0, 0.0, 0.9), 1.0, false),
+        (dvec3(3.0, 0.0, 4.0), 0.85, true),
+        (dvec3(3.0, 0.0, 4.0), 0.95, false),
+    ] {
+        assert_eq!(world.is_clear(at, radius), clear, "{at} {radius}");
+    }
+    assert!(World::flat(1.0).is_clear(DVec3::Z * 2.1, 1.0));
+    assert!(!World::flat(1.0).is_clear(DVec3::Z * 1.9, 1.0));
+}

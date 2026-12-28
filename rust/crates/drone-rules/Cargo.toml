@@ -16,3 +16,6 @@ drone-course.workspace = true
 glam.workspace = true
 serde.workspace = true
 toml.workspace = true
+
+[dev-dependencies]
+libm.workspace = true

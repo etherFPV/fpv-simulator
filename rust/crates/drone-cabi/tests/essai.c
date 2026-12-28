@@ -18,7 +18,7 @@ _Static_assert(offsetof(DsSeatState, position_m) == 24, "position_m");
 _Static_assert(offsetof(DsSeatState, battery_v) == 136, "battery_v");
 _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
-_Static_assert(sizeof(DsWeather) == 104, "DsWeather");
+_Static_assert(sizeof(DsWeather) == 112, "DsWeather");
 _Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
 _Static_assert(sizeof(DsGameState) == 200, "DsGameState");
 _Static_assert(offsetof(DsGameState, has_delta) == 56, "has_delta");
@@ -43,6 +43,7 @@ _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
+_Static_assert(sizeof(DsOutlook) == 8, "DsOutlook");
 _Static_assert(sizeof(DsDevice) == 312, "DsDevice");
 _Static_assert(sizeof(DsControlsView) == 2824, "DsControlsView");
 _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
@@ -51,6 +52,8 @@ _Static_assert(sizeof(DsTunerView) == 272, "DsTunerView");
 _Static_assert(offsetof(DsControlsView, note) == 2564 && offsetof(DsControlsView, detail) == 2568, "note");
 _Static_assert(sizeof(DsContent) == 72, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
+_Static_assert(sizeof(DsExtension) == 136, "DsExtension");
+_Static_assert(sizeof(DsExtensionsView) == 16, "DsExtensionsView");
 
 static const DsApi *api;
 static DsSession *s;
@@ -386,6 +389,20 @@ static void refuse_meteo(int32_t code, int32_t attendu, const char *mot) {
 }
 
 /* Météo choisie avant le départ. */
+/* Carte du catalogue, avec ses murs. */
+static void decor(const DsCatalog *c, const char *id) {
+  DsPackage *p;
+  DsPackageView v;
+  uint32_t demande;
+  VERIFIER(api->open_map(c, id, &p, NULL, 0) == DS_OK && api->package_view(p, &v) == DS_OK);
+  VERIFIER(api->load_map(s, v.dscol, v.dscol_len, v.course, v.course_len, v.map_hash, &demande) == DS_OK);
+  VERIFIER(api->close_package(p) == DS_OK);
+  for (vus = 0; !VU(DS_EVENT_REQUEST_DONE); dormir(0.01)) {
+    evenements();
+    VERIFIER(!VU(DS_EVENT_REQUEST_FAILED));
+  }
+}
+
 static void meteo(const char *base) {
   static const char TOML[] = "schema = 1\nid = \"vent\"\nseed = 5\nmode = \"fixed\"\nturbulence_height_m = 3.0\n"
       "sun = { elevation_deg = 20.0, azimuth_deg = 90.0 }\n[[step]]\nt_s = 0.0\nwind_mps = 2.0\nwind_from_deg = 90.0\n"
@@ -422,6 +439,13 @@ static void meteo(const char *base) {
   VERIFIER(api->set_environment(s, &mars) == DS_OK && api->get_weather(s, &w) == DS_ERROR_STATE);
   VERIFIER(api->load_weather(s, c, "hiver", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK && proche(w.rho, 0.02));
   VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_ERROR_STATE);
+  /* Les murs de la carte abritent à la place de l'abri demandé, une fois le vent calculé. */
+  VERIFIER(api->load_weather(s, c, "venteux", NULL, 1) == DS_OK && api->get_weather(s, &w) == DS_OK);
+  VERIFIER(w.obstacles == DS_OBSTACLES_IGNORED && w.shelter == 1 && w.wind_mps == 0);
+  decor(c, "bando");
+  for (double debut = maintenant(); w.obstacles != DS_OBSTACLES_FELT; dormir(0.01), evenements())
+    VERIFIER(maintenant() - debut < 60 && api->get_weather(s, &w) == DS_OK);
+  VERIFIER(w.shelter == 0 && proche(w.wind_mps, 6));
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
 }
@@ -510,11 +534,11 @@ static void lecons(const char *base) {
     VERIFIER(i.flight_mode == (k < 4 ? DS_WANTED_ANGLE : DS_WANTED_ACRO));
     VERIFIER(i.needed && i.needed <= i.last && i.text.fr[0] && i.text.en[0]);
     VERIFIER(!strcmp((char *)i.map, "etherfpv.base/terrain-ecole") && !strcmp((char *)i.weather, "etherfpv.base/calme"));
-    VERIFIER(!strcmp((char *)i.drone, "etherfpv.base/5inch-6s") && !i.requires[0] == (k == 1));
+    VERIFIER(!strcmp((char *)i.drone, "etherfpv.base/5inch-6s") && !i.prerequisite[0] == (k == 1));
     VERIFIER(api->progress_get(c, racine, "essai", id, DS_DEVICE_RADIO, &p, m, sizeof m) == DS_OK && !m[0]);
     VERIFIER(!p.successes && !p.tries && !p.total && !p.done && !p.done_unix_s);
   }
-  VERIFIER(!strcmp((char *)i.requires, "etherfpv.base/lecon-4"));
+  VERIFIER(!strcmp((char *)i.prerequisite, "etherfpv.base/lecon-4"));
   VERIFIER(rmdir(racine) == 0); /* lire n'a rien créé */
   refuse_info(c, "absent", &i, DS_ERROR_FAILED, "etherfpv.base/absent");
   refuse_info(c, "bando", &i, DS_ERROR_FAILED, "etherfpv.base/bando");
@@ -560,6 +584,14 @@ static void refuse_records(const DsCatalog *c, const char *racine, const DsRecor
   VERIFIER(api->records_get(c, racine, "essai", q, r, &n, m, sizeof m) == attendu && n == 0 && strstr(m, mot));
 }
 
+/* Rend `other_map`. */
+static uint32_t autre_carte(DsCatalog *c, const char *racine, const DsRecordQuery *q) {
+  DsOutlook o = {9, 9};
+  char m[512] = "?";
+  VERIFIER(api->outlook(c, racine, "essai", q, &o, m, sizeof m) == DS_OK && !m[0] && o.obstacles == DS_OBSTACLES_IGNORED);
+  return o.other_map;
+}
+
 static const DsRecordQuery ALLER_RETOUR = {
     .mode = "contre-la-montre", .map = "anneau-10", .drone = "5inch-6s", .weather = "calme"};
 
@@ -580,6 +612,16 @@ static void records_absents(const char *base) {
   refuse_records(c, racine, NULL, DS_ERROR_ARGUMENT, "Question");
   VERIFIER(api->records_get(c, racine, "essai", &q, NULL, &n, NULL, 0) == DS_ERROR_ARGUMENT);
   VERIFIER(api->records_get(c, racine, "essai", &q, r, NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  /* Le vent de la carte, sans profil ; aucun dossier créé. */
+  DsOutlook o;
+  q.map = "bando", q.weather = "venteux";
+  VERIFIER(api->outlook(c, NULL, NULL, &q, &o, NULL, 0) == DS_OK && o.obstacles == DS_OBSTACLES_FELT && !o.other_map);
+  q.map = "absente";
+  VERIFIER(api->outlook(c, NULL, NULL, &q, &o, NULL, 0) == DS_ERROR_FAILED);
+  q = ALLER_RETOUR;
+  VERIFIER(autre_carte(c, racine, &q) == 0 && access(racine, F_OK) != 0);
+  VERIFIER(api->outlook(c, racine, NULL, &q, &o, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->outlook(c, NULL, NULL, &q, NULL, NULL, 0) == DS_ERROR_ARGUMENT);
   q.map = "absente";
   refuse_records(c, racine, &q, DS_ERROR_FAILED, "etherfpv.base/absente");
   q = ALLER_RETOUR, q.damage = 3;
@@ -618,7 +660,7 @@ static void catalogue_abime(const char *base) {
   VERIFIER(system(ordre) == 0);
   DsCatalogView v;
   VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_OK && api->catalog_view(c, &v) == DS_OK);
-  const uint32_t etats[6] = {DS_CONTENT_REFUSED, DS_CONTENT_AVAILABLE, DS_CONTENT_MISSING,
+  const uint32_t etats[6] = {DS_CONTENT_DAMAGED, DS_CONTENT_AVAILABLE, DS_CONTENT_MISSING,
                              DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE};
   for (uint32_t k = 0; k < 6; k++) VERIFIER(v.contents[k].state == etats[k] && !v.contents[k].problem[0] == !etats[k]);
   VERIFIER(strstr(v.contents[2].problem, "whoop-65-1s/betaflight.txt"));
@@ -636,6 +678,115 @@ static void catalogue_abime(const char *base) {
   VERIFIER(system(ordre) == 0);
   VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_ERROR_FAILED && !c && strstr(erreur, "notes.md"));
   snprintf(ordre, sizeof ordre, "rm -r '%s'", dossier);
+  VERIFIER(system(ordre) == 0);
+}
+
+/* Bibliothèque ouverte, avec ce nombre de contenus et d'extensions. */
+static DsCatalog *ouvrir_tout(const char *base, const char *racine, uint32_t contenus, DsExtensionsView *x) {
+  DsCatalog *c;
+  DsCatalogView v;
+  char m[512] = "";
+  if (api->open_library(base, racine, &c, m, sizeof m) != DS_OK) fprintf(stderr, "%s\n", m);
+  VERIFIER(c && api->catalog_view(c, &v) == DS_OK && api->catalog_extensions(c, x) == DS_OK);
+  VERIFIER(v.count == contenus);
+  for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 21));
+  return c;
+}
+
+/* Trouver, installer, voler, retirer, comme le menu. `archives` : ami.meteo 1.0.0 et 1.1.0, et une archive piégée. */
+static void extensions(const char *base, const char *archives) {
+  char dossier[] = "/tmp/essai-extensions-XXXXXX", racine[128], ordre[1024], m[1024];
+  DsExtensionsView x;
+  DsOffers *o = NULL, *vieux;
+  DsWeather w;
+  const char *dossier_vide = "/absent";
+  VERIFIER(archives && mkdtemp(dossier));
+  snprintf(racine, sizeof racine, "%s/extensions", dossier);
+  /* Rien d'installé, dossiers absents : la base seule, sans rien créer. */
+  VERIFIER(api->clean_extensions(racine, m, sizeof m) == DS_OK && !m[0]);
+  VERIFIER(api->list_offers(dossier_vide, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && !x.count);
+  VERIFIER(api->close_offers(o) == DS_OK && api->close_offers(NULL) == DS_OK);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 21, &x)) == DS_OK && !x.count && access(racine, F_OK));
+  VERIFIER(api->close_catalog(ouvrir_tout(base, NULL, 21, &x)) == DS_OK && !x.count);
+
+  /* Ce qui est montré avant de confirmer. */
+  VERIFIER(api->list_offers(archives, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && x.count == 3);
+  const DsExtension *un = &x.extensions[0], *deux = &x.extensions[1], *piege = &x.extensions[2];
+  VERIFIER(!strcmp(un->id, "ami.meteo") && !strcmp(un->title_fr, "Vents d'ami") && !strcmp(un->title_en, "Friend's winds"));
+  VERIFIER(!strcmp(un->author, "Ami") && !strcmp(un->version, "1.0.0") && !strcmp(deux->version, "1.1.0"));
+  VERIFIER(un->status == DS_EXTENSION_COMMUNITY && un->state == DS_CONTENT_AVAILABLE && un->bytes > 100);
+  VERIFIER(un->content_count == 1 && !strcmp(un->contents[0].id, "ami.meteo/doux"));
+  VERIFIER(!strcmp(un->contents[0].kind, "weather") && !strcmp(un->contents[0].title_fr, "Doux") && un->contents[0].community);
+  VERIFIER(piege->state == DS_CONTENT_REFUSED && piege->problem[0] && !piege->id[0] && !piege->contents);
+  VERIFIER(piege->status == DS_EXTENSION_UNKNOWN && strstr(piege->archive, "piege.dext"));
+
+  /* Refus : rien n'est écrit. */
+  VERIFIER(api->install_extension(NULL, racine, un->shown, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->install_extension(un->archive, NULL, un->shown, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->install_extension(un->archive, "", un->shown, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->install_extension(un->archive, racine, NULL, 0, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->install_extension(un->archive, racine, deux->shown, 0, m, sizeof m) == DS_ERROR_FAILED && m[0]);
+  VERIFIER(api->install_extension("/absent.dext", racine, un->shown, 0, m, sizeof m) == DS_ERROR_FAILED);
+  VERIFIER(!strcmp(m, "/absent.dext : fichier ou dossier absent (erreur système 2)"));
+  VERIFIER(api->install_extension(piege->archive, racine, piege->shown, 0, m, sizeof m) == DS_ERROR_FAILED && m[0]);
+  VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.meteo"));
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 21, &x)) == DS_OK && !x.count);
+
+  VERIFIER(api->offers_view(o, &x) == DS_OK);
+  VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_OK && !m[0]);
+  VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_OK);
+  DsExtensionsView y;
+  DsCatalog *avant = ouvrir_tout(base, racine, 22, &y);
+  VERIFIER(y.count == 1 && !strcmp(y.extensions[0].id, "ami.meteo") && !strcmp(y.extensions[0].title_fr, "Vents d'ami"));
+  VERIFIER(!strcmp(y.extensions[0].author, "Ami") && y.extensions[0].bytes == un->bytes && !y.extensions[0].backup[0]);
+  VERIFIER(y.extensions[0].status == DS_EXTENSION_COMMUNITY && y.extensions[0].content_count == 1);
+  VERIFIER(api->create(NULL, &s) == DS_OK && api->load_weather(s, avant, "ami.meteo/doux", NULL, 0) == DS_OK);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 3.5));
+
+  /* Une mise à jour ne change pas le catalogue déjà ouvert. */
+  VERIFIER(api->install_extension(deux->archive, racine, deux->shown, 0, m, sizeof m) == DS_OK);
+  VERIFIER(!strcmp(y.extensions[0].version, "1.0.0") && api->load_weather(s, avant, "ami.meteo/doux", NULL, 0) == DS_OK);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 3.5) && api->close_catalog(avant) == DS_OK);
+  DsCatalog *c = ouvrir_tout(base, racine, 22, &y);
+  VERIFIER(!strcmp(y.extensions[0].version, "1.1.0") && !strcmp(y.extensions[0].backup, "1.0.0"));
+  VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 4));
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  /* Plus ancienne : dit d'avance, refusé sans confirmation, permis avec. */
+  VERIFIER(api->list_offers(archives, racine, &vieux, m, sizeof m) == DS_OK && api->offers_view(vieux, &x) == DS_OK);
+  VERIFIER(!strcmp(x.extensions[0].newer, "1.1.0") && !x.extensions[1].newer[0] && !un->newer[0]);
+  VERIFIER(api->close_offers(vieux) == DS_OK);
+  VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_ERROR_FAILED && strstr(m, "plus ancienne"));
+  VERIFIER(api->install_extension(un->archive, racine, un->shown, 1, m, sizeof m) == DS_OK);
+  VERIFIER(api->install_extension(deux->archive, racine, deux->shown, 0, m, sizeof m) == DS_OK);
+  VERIFIER(api->restore_extension(racine, "ami.meteo", m, sizeof m) == DS_OK);
+  VERIFIER(api->restore_extension(racine, "ami.autre", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.autre"));
+  c = ouvrir_tout(base, racine, 22, &y);
+  VERIFIER(!strcmp(y.extensions[0].version, "1.0.0") && !strcmp(y.extensions[0].backup, "1.1.0") && api->close_catalog(c) == DS_OK);
+
+  /* Abîmée, puis un reste impossible à effacer : dits, et la base sert. */
+  snprintf(ordre, sizeof ordre, "cd '%s' && printf X >>ami.meteo/1.0.0/data/weather/doux.toml && "
+           "mkdir .retire-autre.ici && touch .retire-autre.ici/a && chmod 500 .retire-autre.ici", racine);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->clean_extensions(racine, m, sizeof m) == DS_OK && strstr(m, ".retire-autre.ici"));
+  c = ouvrir_tout(base, racine, 22, &y);
+  VERIFIER(y.count == 1 && y.extensions[0].state == DS_CONTENT_DAMAGED && strstr(y.extensions[0].problem, "doux.toml"));
+  VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_ERROR_FAILED);
+  VERIFIER(api->load_weather(s, c, "brise", NULL, 0) == DS_OK && api->close_catalog(c) == DS_OK);
+  snprintf(ordre, sizeof ordre, "printf X >>'%s/ami.meteo/1.0.0/extension.toml'", racine);
+  VERIFIER(system(ordre) == 0);
+  c = ouvrir_tout(base, racine, 21, &y);
+  VERIFIER(y.count == 1 && y.extensions[0].state == DS_CONTENT_REFUSED && !y.extensions[0].title_fr[0]);
+  VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_ERROR_FAILED);
+  api->last_error(s, m, sizeof m);
+  VERIFIER(strstr(m, "ami.meteo/doux") && api->close_catalog(c) == DS_OK);
+
+  VERIFIER(api->remove_extension(racine, NULL, m, sizeof m) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->remove_extension(racine, "../extensions", m, sizeof m) == DS_ERROR_FAILED);
+  VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_OK && !m[0]);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 21, &y)) == DS_OK && !y.count);
+  VERIFIER(api->close_offers(o) == DS_OK && api->destroy(s) == DS_OK);
+  s = NULL;
+  snprintf(ordre, sizeof ordre, "chmod -R u+w '%s' && rm -r '%s'", dossier, dossier);
   VERIFIER(system(ordre) == 0);
 }
 
@@ -757,6 +908,48 @@ static void vol(const char *base, char **a) {
   printf("Fermeture en %.0f ms\n", 1e3 * (maintenant() - debut));
 }
 
+/* Changer de météo en vol sur une carte à murs : l'ancienne souffle jusqu'à ce que la nouvelle soit prête et le
+   drone au sol. */
+static void vent_en_vol(const char *base, char **a) {
+  DsSeatState e;
+  DsCatalog *c;
+  DsWeather w;
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK && api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
+  decor(c, "bando");
+  VERIFIER(api->load_weather(s, c, "venteux", NULL, 1) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  double debut = maintenant();
+  do {
+    dormir(0.02), evenements();
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && maintenant() - debut < 25 && !VU(DS_EVENT_FAILED));
+  } while (e.phase != DS_PHASE_FLYING || !e.has_report || e.arming_blocks);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && w.obstacles == DS_OBSTACLES_FELT && w.shelter == 0 && proche(w.wind_mps, 6));
+  vus = 0;
+  VERIFIER(api->load_weather(s, c, "rafales", NULL, 0) == DS_OK);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && w.obstacles == DS_OBSTACLES_PENDING && proche(w.wind_mps, 6));
+  for (debut = maintenant(); !VU(DS_EVENT_WEATHER); dormir(0.01), evenements())
+    VERIFIER(maintenant() - debut < 60);
+  printf("Autre vent prêt en %.2f s\n", maintenant() - debut);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && w.obstacles == DS_OBSTACLES_FELT && proche(w.wind_mps, 7));
+  /* Armé avant la fin du calcul : rien ne change avant le désarmement. */
+  vus = 0;
+  VERIFIER(api->load_weather(s, c, "venteux", NULL, 0) == DS_OK);
+  voies(1500, 1500, 1000, 1);
+  for (debut = maintenant(); maintenant() - debut < 4; dormir(0.02)) evenements();
+  VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && e.armed && !VU(DS_EVENT_WEATHER) && !VU(DS_EVENT_REFUSED));
+  VERIFIER(api->get_weather(s, &w) == DS_OK && w.obstacles == DS_OBSTACLES_PENDING && proche(w.wind_mps, 7));
+  voies(1500, 1500, 1000, 0);
+  for (debut = maintenant(); !VU(DS_EVENT_WEATHER); dormir(0.01), evenements())
+    VERIFIER(maintenant() - debut < 5);
+  VERIFIER(api->get_weather(s, &w) == DS_OK && w.obstacles == DS_OBSTACLES_FELT && proche(w.wind_mps, 6));
+  /* Un calcul en cours n'empêche pas de fermer. */
+  VERIFIER(api->load_weather(s, c, "rafales", NULL, 0) == DS_OK);
+  VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
+  s = NULL;
+}
+
 static uint32_t dernier_record; /* bits 1 et 2 : tour, trois tours */
 static double temps_record;
 static uint32_t raisons_tour; /* du dernier tour */
@@ -797,10 +990,10 @@ static DsSeatState armer(const DsCatalog *c, char **a, const char *racine, const
   const uint64_t graine = 77;
   if (vent) VERIFIER(api->load_weather(s, c, "brise", &graine, 0.5) == DS_OK);
   if (racine) VERIFIER(api->open_profile(s, racine, "essai") == DS_OK);
-  VERIFIER(api->note_view(s, "manga", "evening") == DS_OK);
+  VERIFIER(api->note_view(s, "manga", "evening") == DS_OK && api->note_map(s, lieu) == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
-  VERIFIER(api->note_view(s, "manga", "evening") == DS_ERROR_STATE);
+  VERIFIER(api->note_view(s, "manga", "evening") == DS_ERROR_STATE && api->note_map(s, lieu) == DS_ERROR_STATE);
   VERIFIER(api->open_profile(s, "/tmp", "essai") == DS_ERROR_STATE);
   double debut = maintenant();
   do {
@@ -897,6 +1090,14 @@ static void profil_rouvert(const char *base, char **a) {
   VERIFIER(records(c, racine, &q, r2) == 0);
   q = ALLER_RETOUR, q.map = "piece";
   VERIFIER(records(c, racine, &q, r2) == 0);
+
+  /* La même carte dans la version du jeu : aucun record, et la raison. Autre drone, ou même version : rien à dire. */
+  DsCatalog *jeu;
+  VERIFIER(api->open_catalog(getenv("DRONE_BASE"), &jeu, NULL, 0) == DS_OK);
+  VERIFIER(records(jeu, racine, &ALLER_RETOUR, r2) == 0 && autre_carte(jeu, racine, &ALLER_RETOUR) == 1);
+  VERIFIER(autre_carte(c, racine, &ALLER_RETOUR) == 0);
+  q = ALLER_RETOUR, q.drone = "reference-5inch-6s";
+  VERIFIER(autre_carte(jeu, racine, &q) == 0 && api->close_catalog(jeu) == DS_OK);
 
   /* Second lancement : le record du premier est à battre dès le premier tour, fantôme compris. */
   const uint64_t avant = r[0].lap_ns, trois = r[0].three_ns;
@@ -1225,7 +1426,7 @@ int main(int argc, char **argv) {
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
   *(void **)&get = dlsym(lib, "ds_get_api");
-  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(13) && !get(0));
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(DS_API_VERSION - 1) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
   char raisons[128];
@@ -1245,6 +1446,7 @@ int main(int argc, char **argv) {
   paquet(toml, n, getenv("DRONE_PAQUET"));
   catalogue(toml, n, getenv("DRONE_BASE"));
   catalogue_abime(getenv("DRONE_BASE"));
+  extensions(getenv("DRONE_BASE"), getenv("DRONE_ARCHIVES"));
   reglages(getenv("DRONE_BASE"));
   meteo(getenv("DRONE_BASE"));
   modes(getenv("DRONE_BASE"));
@@ -1253,6 +1455,7 @@ int main(int argc, char **argv) {
   if (argc == 7) {
     reglages_vrais(getenv("DRONE_BASE"), argv + 4);
     vol(getenv("DRONE_BASE"), argv + 4);
+    vent_en_vol(getenv("DRONE_BASE"), argv + 4);
     profil_rouvert(getenv("DRONE_BASE_COURTE"), argv + 4);
     sortir(getenv("DRONE_BASE_COURTE"), argv + 4);
     lecon_volee(getenv("DRONE_BASE"), argv + 4);

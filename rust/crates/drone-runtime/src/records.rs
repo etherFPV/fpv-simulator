@@ -82,7 +82,32 @@ pub struct Choice<'a> {
     pub mode: &'a Mode,
     pub params: &'a DroneParams,
     pub weather: Option<Arc<Weather>>,
+    /// En vol, le vent suivra les obstacles de cette carte.
+    pub obstacles: bool,
     pub damage: Level,
+}
+
+impl Choice<'_> {
+    /// Acro ou assisté, radio ou manette.
+    fn conditions(&self) -> Vec<(Flight, Device, Conditions)> {
+        let keys = Keys::new(&self.map, self.mode.rules_blake3(), self.params);
+        let set = Set {
+            weather: self.weather.clone(),
+            world: None,
+            damage: self.damage,
+        };
+        let mut all = vec![];
+        for flight in [Flight::Acro, Flight::Assisted] {
+            for device in [Device::Radio, Device::Gamepad] {
+                let mut c = keys.of(&set, flight, device);
+                if let Some(w) = &mut c.weather {
+                    w.obstacles |= self.obstacles;
+                }
+                all.push((flight, device, c));
+            }
+        }
+        all
+    }
 }
 
 /// Records d'un pilotage. Au moins un des deux existe.
@@ -107,32 +132,39 @@ pub fn best_times(
         return Ok((vec![], vec![]));
     }
     let (profile, notices) = Profile::open(root, id)?;
-    let keys = Keys::new(&choice.map, choice.mode.rules_blake3(), choice.params);
-    let set = Set {
-        weather: choice.weather,
-        world: None,
-        damage: choice.damage,
-    };
     let mut all = vec![];
-    for flight in [Flight::Acro, Flight::Assisted] {
-        for device in [Device::Radio, Device::Gamepad] {
-            let c = keys.of(&set, flight, device);
-            // Les conditions décident du classement : l'autre sorte vient d'une version plus
-            // ancienne du jeu.
-            all.extend([true, false].into_iter().find_map(|ranked| {
-                let best = |what| profile.best(&c, what, ranked).cloned();
-                let (lap, three_laps) = (best(Best::Lap), best(Best::ThreeLaps));
-                (lap.is_some() || three_laps.is_some()).then_some(BestTimes {
-                    flight,
-                    device,
-                    ranked,
-                    lap,
-                    three_laps,
-                })
-            }));
-        }
+    for (flight, device, c) in choice.conditions() {
+        // Les conditions décident du classement : l'autre sorte vient d'une version plus
+        // ancienne du jeu.
+        all.extend([true, false].into_iter().find_map(|ranked| {
+            let best = |what| profile.best(&c, what, ranked).cloned();
+            let (lap, three_laps) = (best(Best::Lap), best(Best::ThreeLaps));
+            (lap.is_some() || three_laps.is_some()).then_some(BestTimes {
+                flight,
+                device,
+                ranked,
+                lap,
+                three_laps,
+            })
+        }));
     }
     Ok((all, notices.iter().map(ToString::to_string).collect()))
+}
+
+/// Un temps de ces choix existe sur une autre version de la carte `map`, identifiant complet.
+/// Attend le disque.
+pub fn has_other_map(
+    root: &Path,
+    id: &str,
+    choice: &Choice,
+    map: &str,
+) -> Result<bool, ProfileError> {
+    if !Profile::exists(root, id)? {
+        return Ok(false);
+    }
+    let (profile, _) = Profile::open(root, id)?;
+    let mut all = choice.conditions().into_iter();
+    Ok(all.any(|(_, _, c)| profile.has_other_map(&c, map)))
 }
 
 /// Progression d'un élève dans une leçon, sans session, et ses notes ; celles des records se lisent
@@ -459,14 +491,19 @@ impl Keys {
         if let Some(world) = set.world {
             c.world = world.to_hex().to_string();
         }
-        let weather = set.weather.as_ref().map(|w| w.setup());
-        let weather = weather.filter(|w| Some(&w.scenario) != self.calm.as_ref());
-        c.weather = weather.map(|w| WeatherKey {
-            scenario_blake3: blake3::hash(w.scenario.to_toml().as_bytes())
-                .to_hex()
-                .to_string(),
-            seed: w.seed,
-            shelter: w.shelter,
+        let calm = self.calm.as_ref();
+        let weather = set.weather.as_ref();
+        let weather = weather.filter(|w| Some(&w.setup().scenario) != calm);
+        c.weather = weather.map(|w| {
+            let s = w.setup();
+            WeatherKey {
+                scenario_blake3: blake3::hash(s.scenario.to_toml().as_bytes())
+                    .to_hex()
+                    .to_string(),
+                seed: s.seed,
+                shelter: s.shelter,
+                obstacles: w.has_map(),
+            }
         });
         c.damage = match set.damage {
             Level::Off => DAMAGE_OFF,
@@ -1210,6 +1247,40 @@ pub(crate) mod tests {
     const BREEZE: &str =
         include_str!("../../../../extensions/etherfpv.base/data/weather/brise.toml");
 
+    /// La brise, déviée par un mur loin du parcours : seule la clé du record en dépend.
+    fn walled() -> SimCommand {
+        let SimCommand::Weather(Some(open)) = weather(BREEZE, 5, 1.0) else {
+            unreachable!()
+        };
+        let scene = dscol::Scene {
+            materials: vec![dscol::Material {
+                id: 2,
+                restitution: 0.3,
+                friction: 0.5,
+            }],
+            meshes: vec![dscol::Mesh {
+                vertices: vec![[500.0, 0.0, 0.0], [500.0, 16.0, 0.0], [500.0, 0.0, 9.0]],
+                triangles: vec![[0, 1, 2]],
+                triangle_materials: vec![0],
+            }],
+            instances: vec![dscol::Instance {
+                mesh: 0,
+                object_id: 1,
+                position: [0.0; 3],
+                rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+                scale: 1.0,
+            }],
+            ..Default::default()
+        };
+        // Même abri que le vol d'avant ; à 1, la brise ignorerait la carte.
+        let mut setup = open.setup().clone();
+        setup.shelter = 0.5;
+        let map = weather::WindMap::new(&scene, &setup.scenario, 0.0, weather::CELL_M);
+        let map = map.unwrap().expect("un mur");
+        let made = Weather::new(setup).unwrap().with_map(Arc::new(map));
+        SimCommand::Weather(Some(Arc::new(made)))
+    }
+
     fn weather(text: &str, seed: u64, shelter: f64) -> SimCommand {
         let made = Weather::new(weather::Setup {
             scenario: Scenario::from_toml(text).unwrap(),
@@ -1234,6 +1305,7 @@ pub(crate) mod tests {
             (vec![breeze()], 1),
             (vec![weather(BREEZE, 6, 1.0)], 1),
             (vec![weather(BREEZE, 5, 0.5)], 1),
+            (vec![walled()], 1),
             (vec![breeze(), SimCommand::Damage(Level::Simplified)], 1),
             (vec![breeze(), SimCommand::Damage(Level::Realistic)], 1),
             (vec![breeze()], 0),
@@ -1249,11 +1321,14 @@ pub(crate) mod tests {
             f.fly((1_250.0 * period_s) as u32, period_s);
             assert_eq!(f.laps.iter().filter(|l| l.1 > 0).count(), 1, "vol {k}");
             times.push(f.laps[0].1);
+            let felt = f.sim.weather();
             let choice = Choice {
                 map: [1; 32],
                 mode: &mode(),
                 params: &f.sim.params().clone(),
-                weather: f.sim.weather().cloned(),
+                // Comme les menus : la même météo, sans calculer le vent de la carte.
+                weather: felt.map(|w| Arc::new(Weather::new(w.setup().clone()).unwrap())),
+                obstacles: felt.is_some_and(|w| w.has_map()),
                 damage: f.sim.damage().level(),
             };
             let (_, news) = f.close();
@@ -1266,7 +1341,7 @@ pub(crate) mod tests {
             let read = found
                 .iter()
                 .map(|b| (b.flight, b.device, b.ranked, b.lap.as_ref().unwrap().ns));
-            let holder = [0, 0, 2, 3, 4, 5, 6, 2][k as usize];
+            let holder = [0, 0, 2, 3, 4, 5, 6, 7, 2][k as usize];
             let expected = (Flight::Acro, Device::Radio, k < 2, times[holder]);
             assert_eq!(
                 (read.collect::<Vec<_>>(), said),

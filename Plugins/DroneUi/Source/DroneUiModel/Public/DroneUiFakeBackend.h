@@ -83,6 +83,9 @@ public:
 	/** Records de la première carte ; les autres n'en ont pas. */
 	FDroneUiVerdict::ERecords FakeRecords = FDroneUiVerdict::ERecords::Read;
 	TArray<FDroneUiRecord> FakeBest = { { 24.318 } };
+	bool bFakeOtherMap = false;
+	/** Avec du vent seulement. */
+	FDroneUiVerdict::EWalls FakeWalls = FDroneUiVerdict::EWalls::Felt;
 	/** Demande du dernier vol. */
 	FDroneUiChoice Flown;
 	bool bCalibrated = true;

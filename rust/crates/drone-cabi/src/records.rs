@@ -1,12 +1,14 @@
 //! Records à battre, leçons et leur progression, lus sans session.
-use crate::catalog::DsCatalog;
+use crate::catalog::{DsCatalog, resolve};
 use crate::session::{Failure, both, build, damage_level, text};
 use crate::types::*;
+use crate::wind::sheltered_by_map;
 use drone_runtime::{
-    BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times, progress,
+    BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times,
+    has_other_map, progress,
 };
 use std::path::Path;
-use weather::Setup;
+use weather::{CELL_M, Setup, WindMap};
 
 /// [`DsRecordQuery`], pointeurs lus.
 pub struct Query<'a> {
@@ -26,24 +28,67 @@ pub fn read(
     id: &str,
     q: &Query,
 ) -> Result<(Vec<DsRecord>, String), Failure> {
+    let found = choose(catalog, q, |choice| best_times(root, id, choice))?;
+    let found = found.map_err(|e| Failure::Failed(e.to_string()))?;
+    Ok((found.0.iter().map(convert).collect(), found.1.join(" ; ")))
+}
+
+/// Le vent de la carte et, avec un profil, un ancien record sur une autre version de cette carte.
+pub fn outlook(
+    catalog: &DsCatalog,
+    profile: Option<(&Path, &str)>,
+    q: &Query,
+) -> Result<DsOutlook, Failure> {
+    let map = resolve(q.map)?;
+    choose(catalog, q, |choice| {
+        let other_map = match profile {
+            Some((root, id)) => has_other_map(root, id, &choice, map.as_str())
+                .map_err(|e| Failure::Failed(e.to_string()))?,
+            None => false,
+        };
+        Ok(DsOutlook {
+            obstacles: if choice.obstacles {
+                DS_OBSTACLES_FELT
+            } else {
+                DS_OBSTACLES_IGNORED
+            },
+            other_map: other_map.into(),
+        })
+    })?
+}
+
+/// Les mêmes choix que ceux du vol.
+fn choose<T>(catalog: &DsCatalog, q: &Query, then: impl FnOnce(Choice) -> T) -> Result<T, Failure> {
+    let package = catalog.package(q.map)?;
+    let mut obstacles = false;
     let weather = q.weather.map(|id| {
         let scenario = catalog.weather(id)?;
-        build(Setup {
+        let ground_z_m = package.course.start.position_m[2];
+        // Même choix que le vol, sans calculer le vent.
+        obstacles = scenario.wind_mps > 0.0
+            && WindMap::is_needed(&package.scene, &scenario, ground_z_m, CELL_M);
+        let setup = Setup {
             seed: q.seed.unwrap_or(scenario.seed),
             scenario,
             shelter: q.shelter,
-            ground_z_m: 0.0,
-        })
+            ground_z_m,
+        };
+        // L'abri demandé doit rester possible, même s'il ne compte pas.
+        let open = build(setup.clone())?;
+        if obstacles {
+            build(sheltered_by_map(setup))
+        } else {
+            Ok(open)
+        }
     });
-    let choice = Choice {
+    Ok(then(Choice {
         damage: damage_level(q.damage)?,
         weather: weather.transpose()?,
+        obstacles,
         mode: &catalog.mode(q.mode)?,
         params: &catalog.drone(q.drone)?.params,
-        map: catalog.map_hash(q.map)?,
-    };
-    let found = best_times(root, id, choice).map_err(|e| Failure::Failed(e.to_string()))?;
-    Ok((found.0.iter().map(convert).collect(), found.1.join(" ; ")))
+        map: package.map_hash,
+    }))
 }
 
 pub fn count(t: &Tries) -> DsProgress {
@@ -89,7 +134,7 @@ pub fn info(play: &Play) -> DsModeInfo {
             map: any,
             drone: any,
             weather: any,
-            requires: any,
+            prerequisite: any,
         },
         Play::Lesson(l) => DsModeInfo {
             kind: DS_MODE_LESSON,
@@ -105,7 +150,7 @@ pub fn info(play: &Play) -> DsModeInfo {
             drone: text(l.drone.as_str()),
             // Seule météo permise dans une leçon.
             weather: text("etherfpv.base/calme"),
-            requires: l.requires.first().map_or(any, |r| text(r.as_str())),
+            prerequisite: l.requires.first().map_or(any, |r| text(r.as_str())),
         },
     }
 }
@@ -131,5 +176,37 @@ fn convert(b: &BestTimes) -> DsRecord {
         },
         ranked: b.ranked.into(),
         has_ghost: b.lap.as_ref().is_some_and(|r| r.ghost.is_some()).into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Avec des murs, le vol suit leur vent et oublie l'abri : la question aussi.
+    #[test]
+    fn records_are_asked_with_the_wind_of_the_map() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base, None) else {
+            panic!("catalogue de base refusé")
+        };
+        for (map, weather, expected) in [
+            ("bando", "venteux", (true, 0.0)),
+            ("bando", "calme", (false, 0.5)),
+        ] {
+            let query = Query {
+                mode: b"contre-la-montre",
+                map: map.as_bytes(),
+                drone: b"5inch-6s",
+                weather: Some(weather.as_bytes()),
+                seed: None,
+                shelter: 0.5,
+                damage: DS_DAMAGE_OFF,
+            };
+            let seen = choose(&catalog, &query, |c| {
+                (c.obstacles, c.weather.unwrap().setup().shelter)
+            });
+            assert_eq!(seen.ok(), Some(expected), "{map}, {weather}");
+        }
     }
 }

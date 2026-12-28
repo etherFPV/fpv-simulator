@@ -107,20 +107,28 @@ FDroneUiVerdict FDroneUiFakeBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, { TEXT("refus.poids"), {} } };
 	}
+	const FDroneUiWeather* Weather = FakeWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
+	const bool bWindy = Weather && !Weather->IsCalm();
+	FDroneUiVerdict Out;
 	if (Choice.Mode == EDroneUiMode::Free)
 	{
-		return { EKind::Free };
+		Out = { EKind::Free };
 	}
-	if (Choice.Damage != EDroneUiDamage::Off)
+	else if (Choice.Damage != EDroneUiDamage::Off)
 	{
-		return { EKind::Unranked };
+		Out = { EKind::Unranked };
 	}
-	const FDroneUiWeather* Weather = FakeWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
-	if (Weather && !Weather->IsCalm())
+	else if (bWindy)
 	{
-		return { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
+		Out = { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
 	}
-	return { EKind::Ranked, {}, FakeRecords, {}, Map == &FakeMaps[0] ? FakeBest : TArray<FDroneUiRecord>() };
+	else
+	{
+		Out = { EKind::Ranked, {}, FakeRecords, {}, Map == &FakeMaps[0] ? FakeBest : TArray<FDroneUiRecord>() };
+		Out.bOtherMap = bFakeOtherMap;
+	}
+	Out.Walls = bWindy ? FakeWalls : FDroneUiVerdict::EWalls::Hidden;
+	return Out;
 }
 
 void FDroneUiFakeBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)

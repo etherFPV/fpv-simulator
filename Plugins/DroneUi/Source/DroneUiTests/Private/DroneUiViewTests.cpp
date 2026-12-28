@@ -94,6 +94,9 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("accueil-reglage"), {}, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::BadSetting; } });
 	Out.Add({ TEXT("vol-reglage"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::BadSetting; } });
 	Out.Add({ TEXT("vol-sans-portique"), { Accept, Down, Down, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps[0].Gates.Reset(); } });
+	Out.Add({ TEXT("vol-ancien-record"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBest.Reset(); F.bFakeOtherMap = true; } });
+	Out.Add({ TEXT("vol-vent"), { Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio });
+	Out.Add({ TEXT("vol-vent-calcul"), { Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, [](FDroneUiFakeBackend& F) { F.FakeWalls = FDroneUiVerdict::EWalls::Reading; } });
 	Out.Add({ TEXT("vol-sans-carte"), { Accept, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps.Reset(); } });
 	// Ce que montre le vrai catalogue, avec les mentions les plus longues.
 	const auto Catalog = [](FDroneUiFakeBackend& F)
@@ -532,7 +535,7 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	// Les écrans des réglages, par leur nom dans Cases().
 	for (const FDroneUiCase& Case : Cases())
 	{
-		static const TCHAR* Wanted[] = { TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0") };
+		static const TCHAR* Wanted[] = { TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0") };
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });

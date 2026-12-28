@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 20
+#define DS_API_VERSION 21
 
 #define DS_OK 0
 
@@ -146,6 +146,27 @@
  `object` : `DS_RECORD_*`. Record battu : `data` = temps en s, puis 1 s'il est classé.
  */
 #define DS_EVENT_RECORD 16
+
+/*
+ La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
+ */
+#define DS_EVENT_WEATHER 17
+
+/*
+ Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
+ grande.
+ */
+#define DS_OBSTACLES_IGNORED 0
+
+/*
+ Calcul en cours, moins de 1 s en général. En vol, l'ancienne météo souffle encore.
+ */
+#define DS_OBSTACLES_PENDING 1
+
+/*
+ Les murs abritent : `shelter` vaut 0, même si un autre a été demandé.
+ */
+#define DS_OBSTACLES_FELT 2
 
 #define DS_GAME_ARMED 0
 
@@ -617,9 +638,29 @@
 #define DS_CONTENT_MISSING 1
 
 /*
- Un fichier est en trop, d'une autre taille, ou n'est pas un fichier ordinaire.
+ Mal écrit, mal signé, ou que ce jeu n'accepte pas. Réinstaller n'y change rien.
  */
 #define DS_CONTENT_REFUSED 2
+
+/*
+ Un fichier a changé ou est en trop : à réinstaller.
+ */
+#define DS_CONTENT_DAMAGED 3
+
+/*
+ Signée par une clé du jeu.
+ */
+#define DS_EXTENSION_OFFICIAL 0
+
+/*
+ Personne ne l'a vérifiée.
+ */
+#define DS_EXTENSION_COMMUNITY 1
+
+/*
+ Refusée : rien ne dit qui l'a faite.
+ */
+#define DS_EXTENSION_UNKNOWN 2
 
 /*
  Relit les réglages.
@@ -719,11 +760,16 @@
 #define DS_TUNING_UNFIT_VERSION 15
 
 /*
- Extension ouverte. Ne change plus ensuite.
+ Base et extensions ouvertes. Ne change plus ensuite.
  */
 typedef struct DsCatalog DsCatalog;
 
 typedef struct DsControls DsControls;
+
+/*
+ Archives trouvées dans un dossier. Ne change plus ensuite.
+ */
+typedef struct DsOffers DsOffers;
 
 /*
  Les tableaux montrés pointent dans `package`, qui ne change plus.
@@ -1086,11 +1132,14 @@ typedef struct DsContent {
    */
   const char *const *looks;
   uint32_t look_count;
-  uint32_t reserved;
+  /*
+   1 si personne n'a vérifié son extension : à dire partout où le contenu se choisit.
+   */
+  uint32_t community;
 } DsContent;
 
 /*
- Contenus d'une extension, dans son ordre, valables jusqu'à `close_catalog`.
+ Contenus de la base, puis de chaque extension du joueur, dans leur ordre. Valables jusqu'à `close_catalog`.
  */
 typedef struct DsCatalogView {
   const struct DsContent *contents;
@@ -1149,6 +1198,11 @@ typedef struct DsWeather {
    1 si la météo écrit ses nuages. 0 : garder le ciel de la carte.
    */
   uint32_t has_cloud_cover;
+  /*
+   `DS_OBSTACLES_*`
+   */
+  uint32_t obstacles;
+  uint32_t reserved;
 } DsWeather;
 
 /*
@@ -1427,6 +1481,70 @@ typedef struct DsTunerView {
 } DsTunerView;
 
 /*
+ Une extension du joueur, ou celle d'une archive trouvée. Refusée, elle n'a ni titre, ni auteur,
+ ni contenu. Titres et auteur viennent d'un inconnu : 80 caractères au plus, sans caractère
+ caché, à afficher sans mise en forme.
+ */
+typedef struct DsExtension {
+  /*
+   Vide pour une archive refusée.
+   */
+  const char *id;
+  const char *title_fr;
+  const char *title_en;
+  const char *author;
+  const char *version;
+  /*
+   Version où `restore_extension` peut revenir, ou vide.
+   */
+  const char *backup;
+  /*
+   Explication de `state`, ou vide.
+   */
+  const char *problem;
+  /*
+   Version plus récente déjà installée ici, ou vide. À dire nettement avant de confirmer, puis
+   `older` vaut 1.
+   */
+  const char *newer;
+  /*
+   Archive, à redonner à `install_extension`. Vide pour une extension installée.
+   */
+  const char *archive;
+  /*
+   Place prise, sans le manifeste.
+   */
+  uint64_t bytes;
+  /*
+   Ce qu'elle ajoute.
+   */
+  const struct DsContent *contents;
+  uint32_t content_count;
+  /*
+   `DS_CONTENT_*`.
+   */
+  uint32_t state;
+  /*
+   `DS_EXTENSION_*`.
+   */
+  uint32_t status;
+  uint32_t reserved;
+  /*
+   Empreinte de ce qui est montré, à redonner à `install_extension`.
+   */
+  uint8_t shown[32];
+} DsExtension;
+
+/*
+ Extensions dans l'ordre des noms, valables tant que l'objet est ouvert.
+ */
+typedef struct DsExtensionsView {
+  const struct DsExtension *extensions;
+  uint32_t count;
+  uint32_t reserved;
+} DsExtensionsView;
+
+/*
  Un texte entier, en UTF-8, terminé par un zéro.
  */
 typedef struct DsText {
@@ -1461,7 +1579,7 @@ typedef struct DsModeInfo {
   /*
    Première leçon conseillée avant celle-ci, jamais imposée ; vide : aucune.
    */
-  uint8_t requires[136];
+  uint8_t prerequisite[136];
 } DsModeInfo;
 
 /*
@@ -1500,11 +1618,25 @@ typedef struct DsLessonZone {
 } DsLessonZone;
 
 /*
+ Ce que donneront des choix de vol, dit avant de voler.
+ */
+typedef struct DsOutlook {
+  /*
+   `DS_OBSTACLES_FELT` ou `DS_OBSTACLES_IGNORED` : le vent suivra-t-il les murs et les arbres ?
+   */
+  uint32_t obstacles;
+  /*
+   1 : un record des mêmes choix existe, mais sur une autre version de cette carte.
+   */
+  uint32_t other_map;
+} DsOutlook;
+
+/*
  Table des fonctions. `seat` vaut toujours 0 dans cette version.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
  `choose_vehicle` ; seul `destroy` peut venir d'un autre, une fois tous les autres appels finis.
- Un `DsCatalog` ouvert ne change plus : `catalog_view` et `open_map` peuvent
+ Un `DsCatalog` ouvert ne change plus : `catalog_view`, `catalog_extensions` et `open_map` peuvent
  s'appeler depuis un autre thread, même en même temps. L'appelant n'appelle `close_catalog` et
  `close_package` qu'une fois finis tous les appels et toutes les lectures de l'objet.
  */
@@ -1653,8 +1785,10 @@ typedef struct DsApi {
                       uintptr_t error_len);
   /*
    Météo du catalogue, avant `start` ou en vol. `seed` NULL : graine de la météo. `shelter` :
-   0 à l'air libre, 1 sans aucun vent. En cas de refus, la météo précédente reste ; refusé si
-   l'interrupteur est levé. Attend le disque.
+   0 à l'air libre, 1 sans aucun vent ; compté 0 si les murs de la carte abritent déjà. En cas
+   de refus, la météo précédente reste ; refusé si l'interrupteur est levé. Attend le disque.
+   Le vent autour des obstacles se calcule à part : `start` l'attend ; en vol, il souffle dès
+   qu'il est prêt et le drone désarmé (`DS_EVENT_WEATHER`), si `poll_events` est appelé.
    */
   int32_t (*load_weather)(struct DsSession *s,
                           const struct DsCatalog *c,
@@ -1786,19 +1920,65 @@ typedef struct DsApi {
    */
   int32_t (*note_view)(struct DsSession *s, const char *style, const char *look);
   /*
-   Vitesse que Betaflight demande manche à fond, en °/s, limite comprise : roulis, tangage,
-   lacet.
+   `open_catalog`, plus les extensions du joueur rangées dans `extensions`, qui peut manquer.
+   Une extension refusée ne touche qu'elle-même : `catalog_extensions` dit pourquoi, ses
+   contenus n'existent pas. NULL : la base seule.
    */
-  int32_t (*tuning_full_stick)(const struct DsTuning *t, double (*out)[3]);
+  int32_t (*open_library)(const char *base,
+                          const char *extensions,
+                          struct DsCatalog **out,
+                          char *error,
+                          uintptr_t error_len);
   /*
-   Remplace un fichier du joueur d'un coup, et crée son dossier : une coupure laisse l'ancien ou
-   le nouveau, entiers. À côté, `<path>.part` sert le temps d'écrire.
+   Extensions du joueur, bonnes ou refusées, sans la base.
    */
-  int32_t (*save_file)(const char *path,
-                       const uint8_t *bytes,
-                       uintptr_t len,
-                       char *error,
-                       uintptr_t error_len);
+  int32_t (*catalog_extensions)(const struct DsCatalog *c, struct DsExtensionsView *out);
+  /*
+   Efface ce qu'une coupure a laissé. Au lancement, avant `open_library`. Avec `DS_OK`,
+   `error` reçoit ce qui ne s'efface pas, une ligne chacun : à dire au joueur, puis continuer.
+   */
+  int32_t (*clean_extensions)(const char *extensions, char *error, uintptr_t error_len);
+  /*
+   Lit les archives `.dext` posées dans `folder`, sans rien écrire. Dossier absent : aucune.
+   `extensions` dit seulement quelles versions ont déjà été installées.
+   Comme les trois suivantes : attend le disque, depuis tout thread, sans session ; ne change
+   pas un catalogue ouvert, à fermer puis à rouvrir ensuite.
+   */
+  int32_t (*list_offers)(const char *folder,
+                         const char *extensions,
+                         struct DsOffers **out,
+                         char *error,
+                         uintptr_t error_len);
+  int32_t (*offers_view)(const struct DsOffers *o, struct DsExtensionsView *out);
+  /*
+   NULL accepté.
+   */
+  int32_t (*close_offers)(struct DsOffers *o);
+  /*
+   `shown` : 32 octets, ceux de l'offre montrée au joueur ; une autre archive est refusée.
+   `older` : 1 si le joueur a confirmé vouloir une version plus ancienne que `newer`. En
+   cas d'échec, l'ancienne version reste. Déjà installée : `DS_OK`.
+   */
+  int32_t (*install_extension)(const char *archive,
+                               const char *extensions,
+                               const uint8_t *shown,
+                               uint32_t older,
+                               char *error,
+                               uintptr_t error_len);
+  /*
+   Efface l'extension et sa version de secours. Les records restent.
+   */
+  int32_t (*remove_extension)(const char *extensions,
+                              const char *id,
+                              char *error,
+                              uintptr_t error_len);
+  /*
+   Revient à la version de secours ; l'autre prend sa place.
+   */
+  int32_t (*restore_extension)(const char *extensions,
+                               const char *id,
+                               char *error,
+                               uintptr_t error_len);
   /*
    Mode de jeu, ou leçon (contenu « lesson » du catalogue, choisie aussi par `load_mode`, avec
    sa carte et son drone). Sans session, depuis tout thread. Attend le disque.
@@ -1831,6 +2011,36 @@ typedef struct DsApi {
    `get_game_text`.
    */
   int32_t (*get_lesson_zone)(struct DsSession *s, struct DsLessonZone *out);
+  /*
+   Vitesse que Betaflight demande manche à fond, en °/s, limite comprise : roulis, tangage,
+   lacet.
+   */
+  int32_t (*tuning_full_stick)(const struct DsTuning *t, double (*out)[3]);
+  /*
+   Remplace un fichier du joueur d'un coup, et crée son dossier : une coupure laisse l'ancien ou
+   le nouveau, entiers. À côté, `<path>.part` sert le temps d'écrire.
+   */
+  int32_t (*save_file)(const char *path,
+                       const uint8_t *bytes,
+                       uintptr_t len,
+                       char *error,
+                       uintptr_t error_len);
+  /*
+   Ce que donneront ces choix. `root` NULL : sans profil, `other_map` vaut 0. Sans session,
+   depuis tout thread. Relit la carte et attend le disque.
+   */
+  int32_t (*outlook)(const struct DsCatalog *c,
+                     const char *root,
+                     const char *id,
+                     const struct DsRecordQuery *query,
+                     struct DsOutlook *out,
+                     char *error,
+                     uintptr_t error_len);
+  /*
+   Identifiant de la carte chargée, à noter avec chaque record : `outlook` s'en sert. Aucun
+   effet sur le vol. Facultatif, après `load_map` et avant `start`.
+   */
+  int32_t (*note_map)(struct DsSession *s, const char *id);
 } DsApi;
 
 #ifdef __cplusplus

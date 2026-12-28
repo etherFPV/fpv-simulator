@@ -580,7 +580,7 @@ void ADroneOsd::DrawHUD()
 		Write(Sim->GetWeatherText(), 0.5f, 0.10f);
 		if (Sim->GetWind().Size() > 0)
 		{
-			Write(TEXT("Murs et arbres n'abritent pas encore du vent"), 0.5f, 0.15f);
+			Write(Sim->HasWallWind() ? TEXT("Le vent suit les murs et les arbres, effet supposé") : TEXT("Murs et arbres n'abritent pas du vent sur cette carte"), 0.5f, 0.15f);
 		}
 	}
 	if (!S.running)

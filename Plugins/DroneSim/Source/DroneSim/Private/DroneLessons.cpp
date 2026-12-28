@@ -51,7 +51,7 @@ TArray<FDroneLesson> ReadAll(const DsCatalog& Catalog, const FString& Folder, co
 		New.Map = FromRust(Info.map);
 		New.Drone = FromRust(Info.drone);
 		New.Weather = FromRust(Info.weather);
-		New.Requires = FromRust(Info.requires);
+		New.Requires = FromRust(Info.prerequisite);
 		New.Flight = EDroneLessonFlight(Info.flight_mode);
 		New.Needed = Info.needed;
 		New.Last = Info.last;

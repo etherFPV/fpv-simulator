@@ -16,7 +16,7 @@ pub struct Flight {
     /// Stationnaire attendu.
     pub steady: Hover,
     pub rates: Rates,
-    /// Tout ce que le jeu a dit, avec le pas.
+    /// Événements du jeu déjà lus, avec leur pas.
     pub told: Vec<(u64, GameEvent)>,
 }
 
@@ -45,9 +45,13 @@ pub struct Settled {
     pub used_mah: f64,
 }
 
+pub fn verdict(name: &str, ok: bool, detail: &str) {
+    println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
+}
+
 impl Flight {
     pub fn check(&mut self, name: &str, ok: bool, detail: String) {
-        println!("{} {name} : {detail}", if ok { "✔" } else { "✘" });
+        verdict(name, ok, &detail);
         self.failures += usize::from(!ok);
     }
 
@@ -96,6 +100,7 @@ impl Flight {
         self.lift(height, Order::Hold)
     }
 
+    /// Attend que Betaflight soit prêt, puis arme.
     pub fn arm(&mut self) -> bool {
         self.orders.set(Order::Disarmed);
         let ready = self.wait(15.0, |s| {

@@ -96,9 +96,10 @@ void FDroneUiModel::Refresh()
 	{
 		return;
 	}
-	bReading = Current == EDroneUiScreen::PreFlight && !bLoading && Judge().Records == FDroneUiVerdict::ERecords::Reading;
+	const FDroneUiVerdict Judged = Current == EDroneUiScreen::PreFlight && !bLoading ? Judge() : FDroneUiVerdict();
+	bReading = Judged.Records == FDroneUiVerdict::ERecords::Reading || Judged.Walls == FDroneUiVerdict::EWalls::Reading;
 	const FPair Now = bLoading ? FPair() : Verdict();
-	if (FString Text = Now.Name + TEXT("\n") + Now.Detail; Text != Said)
+	if (FString Text = Now.Name + TEXT("\n") + Now.Detail + TEXT("\n") + LexToString((int32)Judged.Walls); Text != Said)
 	{
 		Said = MoveTemp(Text);
 		++Changes;
@@ -752,7 +753,7 @@ FString FDroneUiModel::RecordText(const FDroneUiVerdict& Verdict) const
 	}
 	if (Verdict.Records != ERecords::Read || !Verdict.Best.Num())
 	{
-		return Texts.Get(Verdict.Records == ERecords::Reading ? TEXT("verdict.record.lecture") : Verdict.Records == ERecords::Failed ? TEXT("verdict.record.illisible") : TEXT("verdict.record.aucun"), { { TEXT("raison"), DroneUiShortName(Verdict.Problem, 120) } });
+		return Texts.Get(Verdict.Records == ERecords::Reading ? TEXT("verdict.record.lecture") : Verdict.Records == ERecords::Failed ? TEXT("verdict.record.illisible") : Verdict.bOtherMap ? TEXT("verdict.record.autre_carte") : TEXT("verdict.record.aucun"), { { TEXT("raison"), DroneUiShortName(Verdict.Problem, 120) } });
 	}
 	TArray<FString> All;
 	for (const FDroneUiRecord& One : Verdict.Best)
@@ -969,7 +970,18 @@ FString FDroneUiModel::Effect() const
 		{
 			Out += Texts.Get(More > 0 ? TEXT("effet.meteo.air_dense") : TEXT("effet.meteo.air_leger"), { { TEXT("pourcent"), Number(FMath::Abs(More), 0) } });
 		}
-		return Now.IsCalm() ? Out : Out + Texts.Get(TEXT("effet.meteo.non_calee"));
+		static const TCHAR* Walls[] = { nullptr, TEXT("effet.meteo.murs.calcul"), TEXT("effet.meteo.murs.sans"), TEXT("effet.meteo.murs") };
+		if (Now.IsCalm())
+		{
+			return Out;
+		}
+		Out += Texts.Get(TEXT("effet.meteo.non_calee"));
+		const FDroneUiVerdict::EWalls Seen = Judge().Walls;
+		if (const TCHAR* Wall = Walls[(int32)Seen])
+		{
+			Out += Texts.Get(Wall);
+		}
+		return Seen == FDroneUiVerdict::EWalls::Felt ? Out + Texts.Get(TEXT("effet.meteo.murs.limite")) : Out;
 	}
 	case EDroneUiRow::Look:
 		return Texts.Get(Weather().bOwnSky ? TEXT("effet.ambiance.meteo") : TEXT("effet.ambiance"));

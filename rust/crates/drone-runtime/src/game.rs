@@ -1,13 +1,13 @@
 //! Règles de jeu branchées sur la simulation, de la même façon en vol et au rejeu. Elles lisent
 //! [`Sim`] sans jamais y écrire.
-use crate::{Phase, Sim, SimCommand, TickOutput};
+use crate::{Phase, Pose, Sim, SimCommand, TickOutput};
 use content_id::ContentId;
 use drone_core::{Environment, contact_points};
 use drone_course::Course;
 use drone_params::DroneParams;
 use drone_rules::{
-    Body, Events, Game, GameError, GameEvent, GameView, Lesson, Mode, Pilot, Reasons, Request,
-    Return, Tick, Zone,
+    Body, ChaseSetup, Events, Game, GameError, GameEvent, GameView, Lesson, Mode, Pilot, Reasons,
+    Request, Return, Spot, Tick, Zone,
 };
 use glam::DVec3;
 use std::sync::Arc;
@@ -60,6 +60,8 @@ pub struct GameSetup {
     pub course: Arc<Course>,
     /// Bords du décor. `None` : sol sans fin.
     pub zone: Option<Zone>,
+    /// Poursuite : ses règles remplacent celles du mode.
+    pub chase: Option<Arc<ChaseSetup>>,
 }
 
 impl GameSetup {
@@ -67,7 +69,12 @@ impl GameSetup {
     /// changerait son empreinte ; mais son sol s'arrête là où finit son décor.
     pub fn new(play: Play, course: Arc<Course>, footprint: Option<[[f64; 2]; 2]>) -> Self {
         let zone = footprint.map(|[min, max]| Zone { min, max });
-        Self { play, course, zone }
+        Self {
+            play,
+            course,
+            zone,
+            chase: None,
+        }
     }
 }
 
@@ -110,9 +117,10 @@ impl Referee {
     pub fn new(setup: Arc<GameSetup>, sim: &Sim, ns: u64) -> Result<Self, GameError> {
         let p = sim.params();
         let (course, zone, body) = (setup.course.clone(), setup.zone, body(p));
-        let game = match &setup.play {
-            Play::Mode(m) => Game::new(m.clone(), course, zone, body, ns)?,
-            Play::Lesson(l) => Game::teach(l.clone(), course, zone, body, ns)?,
+        let game = match (&setup.chase, &setup.play) {
+            (Some(chase), _) => Game::chase(chase.clone(), course, zone, body, ns)?,
+            (None, Play::Mode(m)) => Game::new(m.clone(), course, zone, body, ns)?,
+            (None, Play::Lesson(l)) => Game::teach(l.clone(), course, zone, body, ns)?,
         };
         let mut referee = Self {
             setup,
@@ -182,6 +190,11 @@ impl Referee {
         self.game.conditions(all);
     }
 
+    /// Où reprendre une poursuite si le joueur le demande maintenant.
+    pub fn again(&self) -> Option<Spot> {
+        self.game.again()
+    }
+
     pub fn ns(&self) -> u64 {
         self.game.ns()
     }
@@ -195,6 +208,14 @@ impl Referee {
     }
 }
 
+/// Demande qui pose le drone à cette place de reprise.
+pub(crate) fn reset_to(spot: Spot) -> SimCommand {
+    SimCommand::ResetTo(Pose {
+        ground: spot.ground,
+        yaw: spot.yaw,
+    })
+}
+
 /// Suit une demande et prévient les règles.
 pub(crate) fn apply(sim: &mut Sim, referee: Option<&mut Referee>, c: SimCommand, out: &mut Events) {
     let respawn = match c {
@@ -203,12 +224,16 @@ pub(crate) fn apply(sim: &mut Sim, referee: Option<&mut Referee>, c: SimCommand,
         SimCommand::Reset => Some(Return::Asked),
         _ => None,
     };
+    let resumed = matches!(c, SimCommand::ResetTo(_));
     let changes = matches!(c, SimCommand::Environment(_) | SimCommand::Weather(_));
     let accepted = changes && !sim.maybe_armed();
     sim.apply(c);
     let Some(r) = referee else { return };
     if let Some(why) = respawn {
         r.respawned(sim, why, out);
+    } else if resumed {
+        r.game.resumed(out);
+        r.judge(sim);
     } else if accepted {
         r.judge(sim);
         r.taught(out);
@@ -262,6 +287,7 @@ pub(crate) mod tests {
                 min: [-80.1; 2],
                 max: [80.3; 2],
             }),
+            chase: None,
         }
     }
 
@@ -621,6 +647,83 @@ last = 1
         }
         let ends: Vec<_> = ends(&told).iter().map(|e| e.0).collect();
         assert_eq!(ends, [Outcome::Success]);
+    }
+
+    /// Vol, chute, reprise à une autre place, second vol : le journal redonne toute la partie.
+    #[test]
+    fn a_chase_with_a_restart_is_replayed() {
+        let (_, course) = crate::chase::tests::round();
+        let chase = Arc::new(crate::chase::tests::setup(&World::flat(0.0)));
+        let setup = GameSetup {
+            course: Arc::new(course),
+            chase: Some(chase),
+            ..setup()
+        };
+        let mut sim = still_sim(&drone(), Environment::default(), DVec3::ZERO);
+        let mut referee = Referee::new(Arc::new(setup), &sim, 0).unwrap();
+        let path = std::env::temp_dir().join(format!("poursuite-{}.dsvol", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let header = Header::new(sim.config(), [0; 32]);
+        let (mut recorder, writer) = Recorder::create(&path, &header).unwrap();
+        let (mut told, mut resumed) = (vec![], None);
+        for k in 0..16_000u32 {
+            // Il monte, tombe de haut, puis coupe tout ; après la reprise, il remonte.
+            let since = resumed.map_or(k, |at| k - at);
+            let armed = match resumed {
+                None => since < 2_500,
+                Some(_) => since > 1_000,
+            };
+            let climbs = resumed.is_some() || since < 700;
+            let push = if armed && climbs { 0.35 } else { 0.0 };
+            let mut rc = [1500; 16];
+            rc[ARM_CHANNEL] = if armed { 2000 } else { 1000 };
+            let input = TickInput {
+                motors: Some([push; 4]),
+                rc: Some(rc),
+                estimated_tilt: Some(0.0),
+            };
+            let pilot = Pilot {
+                armed,
+                switch_up: armed,
+                ..Pilot::default()
+            };
+            let game = GameInput {
+                referee: &referee,
+                pilot,
+                late_ns: 0,
+            };
+            recorder.tick_in_game(&mut sim, &input, Some(game));
+            recorder.wait_for_disk();
+            let done = sim.advance(&input);
+            let mut events = Events::new();
+            let request = referee.step(&sim, &done, &pilot, 0, &mut events);
+            if let Some(Request::Again(spot)) = request {
+                assert!(resumed.replace(k).is_none());
+                let c = reset_to(spot);
+                recorder.command(&c);
+                apply(&mut sim, Some(&mut referee), c, &mut events);
+            }
+            let step = sim.steps();
+            told.extend(events.into_iter().map(|e| (step, e)));
+        }
+        drop(recorder);
+        writer.finish().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let view = referee.view();
+        let chase = view.chase.unwrap();
+        assert!(resumed.is_some() && chase.again == 0 && chase.go_ns.is_some());
+        let count = |e: GameEvent| told.iter().filter(|(_, t)| *t == e).count();
+        assert_eq!(
+            (count(GameEvent::Takeoff), count(GameEvent::Respawn)),
+            (2, 1)
+        );
+
+        let mut replay = Replay::new(&bytes, World::flat(0.0), [0; 32]).unwrap();
+        assert_eq!(replay.run_to_end(), Ok(16_000));
+        assert_eq!(replay.poll_game(), told);
+        assert_eq!(replay.game_view(), Some(view));
+        assert!(replay.sim().checkpoint() == sim.checkpoint());
     }
 
     /// Un drone posé touche le sol assez souvent pour que les règles le croient posé : jamais

@@ -65,6 +65,10 @@
 	"effet.meteo.air_dense": ", air plus dense de {pourcent} %",
 	"effet.meteo.air_leger": ", air moins dense de {pourcent} %",
 	"effet.meteo.non_calee": ". Turbulence non calée",
+	"effet.meteo.murs": ". Il suit les murs et les arbres",
+	"effet.meteo.murs.limite": ". Tout près d’un mur ou d’un toit, il peut être trop fort ou trop faible",
+	"effet.meteo.murs.sans": ". Murs et arbres n’abritent pas ici",
+	"effet.meteo.murs.calcul": ". Vent autour des murs : calcul en cours…",
 	"effet.ambiance": "Lumière et ciel, sans effet sur le vol",
 	"effet.ambiance.meteo": "Ciel imposé par la météo",
 	"effet.mode.chrono": "Tours : {tours}, départ au portique 1",
@@ -81,6 +85,7 @@
 	"verdict.record": "Record à battre : {records}.",
 	"verdict.record.lecture": "Lecture des records…",
 	"verdict.record.aucun": "Aucun record pour ces choix.",
+	"verdict.record.autre_carte": "Ton ancien record vient d’une autre version de cette carte : il est gardé, mais ne compte pas ici.",
 	"verdict.record.illisible": "Records illisibles : {raison}",
 	"verdict.record.acro.radio": "{temps} en acro, radio",
 	"verdict.record.acro.manette": "{temps} en acro, manette",
@@ -146,6 +151,7 @@
 
 	"chargement.carte": "Lecture de la carte.",
 	"chargement.decor": "Construction du décor.",
+	"chargement.vent": "Calcul du vent autour des murs et des arbres.",
 	"chargement.betaflight": "Betaflight démarre.",
 
 	"refus.manquant": "Contenu manquant : {nom}. Choisis-en un autre.",

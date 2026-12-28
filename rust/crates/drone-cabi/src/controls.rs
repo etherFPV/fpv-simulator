@@ -236,6 +236,11 @@ impl Desk {
 
     /// Liste relue. Pendant un étalonnage, l'appareil ne change pas, même débranché.
     fn found(&mut self, devices: Vec<DeviceInfo>) {
+        // Une recherche ratée, puis réussie : la note s'en va, même pendant un étalonnage.
+        let recovered = self.note.code == DS_NOTE_SEARCH;
+        if recovered {
+            self.note = Note::default();
+        }
         let changed = !devices.iter().eq(self.devices.iter().map(|(d, _)| d));
         if changed {
             let state = |d: &DeviceInfo| match Calibration::load(&self.dir, d) {
@@ -251,8 +256,8 @@ impl Desk {
                 })
                 .collect();
             self.settle();
-        } else if self.note.code == DS_NOTE_SEARCH {
-            // Une recherche ratée puis réussie : la note d'avant revient.
+        } else if recovered {
+            // La note d'avant la panne revient.
             self.settle();
         }
     }
@@ -655,6 +660,19 @@ mod tests {
         assert_eq!(why.code, DS_NOTE_ABSENT);
         act(&mut desk, DS_CONTROL_START, 0);
         assert_eq!((desk.wizard.is_none(), &desk.note), (true, &why));
+    }
+
+    /// La note cache les consignes : elle ne dure que le temps de la panne.
+    #[test]
+    fn a_failed_search_during_the_wizard_is_forgotten_at_the_next_one() {
+        for next in ["Radio", "Autre"] {
+            let mut desk = Desk::new(folder("recherche"), None);
+            desk.found(vec![radio("Radio")]);
+            act(&mut desk, DS_CONTROL_START, 0);
+            desk.note = note(DS_NOTE_SEARCH, "panne");
+            desk.found(vec![radio(next)]);
+            assert_eq!((desk.wizard.is_some(), desk.note.code), (true, 0), "{next}");
+        }
     }
 
     #[test]
