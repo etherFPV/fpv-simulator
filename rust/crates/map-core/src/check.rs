@@ -232,6 +232,12 @@ fn element(e: &Element, size: [f64; 2], path: &str) -> Result {
         &at("pitch_deg"),
         || "est réservé aux portiques".into(),
     )?;
+    if let Some(bar) = e.bar_m {
+        bounded("bar_m", bar)?;
+        ensure(e.kind == Kind::Gate, &at("bar_m"), || {
+            "est réservé aux portiques".into()
+        })?;
+    }
     ensure(
         e.side.is_some() == (e.kind == Kind::Flag),
         &at("side"),
@@ -280,8 +286,16 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
             ensure(p.rooms.len() == 1, &at("rooms"), || {
                 "doit contenir un seul niveau pour l'instant".into()
             })?;
-            ensure((1..=2).contains(&p.rooms[0].len()), &at("rooms[0]"), || {
-                "doit contenir 1 ou 2 pièces pour l'instant".into()
+            let count = p.rooms[0].len();
+            if let Some(width) = p.corridor_m {
+                bounded("corridor_m", width)?;
+                ensure((3..=8).contains(&count), &at("rooms[0]"), || {
+                    "doit contenir 3 à 8 pièces autour d'un couloir".into()
+                })?;
+            }
+            let few = p.corridor_m.is_some() || (1..=2).contains(&count);
+            ensure(few, &at("rooms[0]"), || {
+                "doit contenir 1 ou 2 pièces, ou 3 à 8 avec corridor_m".into()
             })?;
             ensure(rooms_fit(p), &at("rooms"), || {
                 format!("pièce trop petite : {MIN_ROOM_M} m de côté au moins")

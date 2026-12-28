@@ -15,6 +15,11 @@ pub struct Hover {
     pub throttle: f64,
 }
 
+/// Commande des moteurs que Betaflight tire du manche des gaz, sans correction d'attitude.
+pub fn command(throttle: f64) -> f64 {
+    IDLE + (1.0 - IDLE) * ((throttle - MIN_CHECK) / (1.0 - MIN_CHECK)).max(0.0)
+}
+
 /// Batterie pleine, loin du sol. `None` si le drone ne peut pas se porter.
 pub fn hover(p: &DroneParams) -> Option<Hover> {
     push(p, Environment::default().gravity)

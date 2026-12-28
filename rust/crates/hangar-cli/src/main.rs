@@ -1,5 +1,6 @@
 //! Commande `drone-hangar`.
 mod bench;
+mod built;
 mod catalog;
 mod flight;
 mod workspace;
@@ -24,6 +25,10 @@ drone-hangar <commande>
   report ID [--rev N]                masse, équilibre, poussée, autonomie et contrôles,
                                      avec leur provenance
   compare A B                        écarts entre deux drones, de A vers B
+  build ID                           écrit built/ID : physics.toml, betaflight.txt, report.json ;
+                                     refusé si un contrôle échoue, l'ancien dossier reste alors
+  validate ID [--headless PROGRAMME] produit, puis vole avec Betaflight, depuis la racine du dépôt ;
+                                     programme : drone-headless, à côté de celui-ci
   bench                              rejoue les bancs publiés, pris dans les pièces de cette machine
 
   --json                 sortie pour un programme
@@ -82,6 +87,7 @@ struct Args {
     rev: Option<u32>,
     base_rev: Option<u32>,
     workspace: Option<PathBuf>,
+    headless: Option<PathBuf>,
     json: bool,
     dry_run: bool,
 }
@@ -114,6 +120,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
                     "--from" => a.from = Some(value),
                     "--rev" => a.rev = Some(number()?),
                     "--base-rev" => a.base_rev = Some(number()?),
+                    "--headless" => a.headless = Some(value.into()),
                     "--workspace" => a.workspace = Some(value.into()),
                     _ => return Err(usage(format!("option inconnue : {word}"))),
                 }
@@ -136,6 +143,7 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "create" => &["--from"],
         "edit" => &["--base-rev", "--dry-run"],
         "report" => &["--rev"],
+        "validate" => &["--headless"],
         _ => &[],
     };
     let common = ["--json", "--workspace"];
@@ -243,12 +251,26 @@ fn answer(a: &Args) -> Result<String, Refusal> {
             show(&open()?.edit(id, base, &list, a.dry_run)?, a.json)
         }
         ["report", id] => show(&open()?.report(id, a.rev)?, a.json),
+        ["build", id] => written(&open()?.build(id)?, a.json),
+        ["validate", id] => {
+            let beside = || Ok(std::env::current_exe()?.with_file_name("drone-headless"));
+            let found = a.headless.clone().map_or_else(beside, Ok);
+            let headless = found.map_err(|e: std::io::Error| Refusal::Refused(e.to_string()))?;
+            written(&open()?.validate(id, &headless)?, a.json)
+        }
         ["compare", one, two] => {
             let w = open()?;
             compare(&w.report(one, None)?, &w.report(two, None)?, a.json)
         }
         _ => Err(usage("commande inconnue ou incomplète : voir --help")),
     }
+}
+
+fn written(dir: &Path, as_json: bool) -> Result<String, Refusal> {
+    if as_json {
+        return json(&serde_json::json!({ "written": dir }));
+    }
+    Ok(format!("écrit : {}\n", dir.display()))
 }
 
 fn json(value: &impl serde::Serialize) -> Result<String, Refusal> {
@@ -271,8 +293,14 @@ fn show(r: &Report, as_json: bool) -> Result<String, Refusal> {
     };
     let _ = writeln!(
         out,
-        "{} ({}), {rev}. NON CALÉ : aucun vol réel ne le confirme.",
-        r.name, r.id
+        "{} ({}), {rev}. NON CALÉ : aucun vol réel ne le confirme.{}",
+        r.name,
+        r.id,
+        if r.flown() {
+            " Vol simulé réussi : fabrication vérifiée, pas le réalisme."
+        } else {
+            ""
+        }
     );
     let mut grams = |name: &str, part: &str, q: &Quantity| {
         let label = label(q.src, Some(q.sigma));

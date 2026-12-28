@@ -75,9 +75,12 @@ LIMITE=()
 case "${1:-}" in
   compiler | essai* | rendu* | latence)
     if [ -z "${UNREAL_SEUL:-}" ]; then
+      # Essais dans un écran virtuel. `rendu` et `latence` mesurent le vrai affichage : écran branché exigé.
+      ECRAN=()
+      case "$1" in essai*) ECRAN=("$RACINE/scripts/ecran-virtuel.sh") ;; esac
       # -o : les programmes lancés n'héritent pas du verrou. Code 3 : rien n'a été lancé.
       UNREAL_SEUL=1 exec flock -o -w 1200 -E 3 \
-        "$(git -C "$RACINE" rev-parse --path-format=absolute --git-common-dir)/unreal.verrou" "$RACINE/scripts/unreal.sh" "$@"
+        "$(git -C "$RACINE" rev-parse --path-format=absolute --git-common-dir)/unreal.verrou" "${ECRAN[@]}" "$RACINE/scripts/unreal.sh" "$@"
     fi
     ;;
 esac

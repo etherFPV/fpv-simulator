@@ -4,7 +4,7 @@ use dscol::Mesh;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Épaisseur des barres d'un portique.
+/// Épaisseur des barres d'un portique, sauf demande contraire.
 pub const BAR_M: f64 = 0.1;
 const POLE_M: f64 = 0.04;
 
@@ -211,16 +211,22 @@ pub fn slab(low: [f64; 2], high: [f64; 2], material: u32) -> Mesh {
 
 /// Cadre autour d'une ouverture. Sans barre basse quand le portique est posé au sol.
 /// `legs` : longueur ajoutée aux montants gauche et droit, pour un sol en pente.
-pub fn gate(width: f64, height: f64, bottom: bool, legs: [f64; 2], material: u32) -> Mesh {
-    let (x, w, h) = (BAR_M / 2.0, width / 2.0, height / 2.0);
-    let foot = if bottom { h + BAR_M } else { h };
+pub fn gate(
+    [width, height]: [f64; 2],
+    bar: f64,
+    bottom: bool,
+    legs: [f64; 2],
+    material: u32,
+) -> Mesh {
+    let (x, w, h) = (bar / 2.0, width / 2.0, height / 2.0);
+    let foot = if bottom { h + bar } else { h };
     let mut bars = vec![
-        [[-x, w, -foot - legs[0]], [x, w + BAR_M, h + BAR_M]],
-        [[-x, -w - BAR_M, -foot - legs[1]], [x, -w, h + BAR_M]],
-        [[-x, -w, h], [x, w, h + BAR_M]],
+        [[-x, w, -foot - legs[0]], [x, w + bar, h + bar]],
+        [[-x, -w - bar, -foot - legs[1]], [x, -w, h + bar]],
+        [[-x, -w, h], [x, w, h + bar]],
     ];
     if bottom {
-        bars.push([[-x, -w, -h - BAR_M], [x, w, -h]]);
+        bars.push([[-x, -w, -h - bar], [x, w, -h]]);
     }
     blocks(&bars, material)
 }

@@ -39,6 +39,7 @@ pub fn ranges(subject: &str) -> &'static [Range] {
                     r("opening_height_m", 0.05, 50.0),
                     YAW,
                     r("pitch_deg", -90.0, 90.0),
+                    r("bar_m", 0.02, 0.2),
                 ]
             }
         }
@@ -97,6 +98,7 @@ pub fn ranges(subject: &str) -> &'static [Range] {
                     r("size_m", 4.0, 60.0),
                     r("ceiling_m", 2.2, 8.0),
                     r("furniture", 0.0, 1.0),
+                    r("corridor_m", 0.9, 1.2),
                 ]
             }
         }
