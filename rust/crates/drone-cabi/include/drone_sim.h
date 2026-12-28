@@ -1282,6 +1282,7 @@ typedef struct DsApi {
    sans rien changer au vol ni au record à battre. Facultatif, avant `start`.
    */
   int32_t (*note_view)(struct DsSession *s, const char *style, const char *look);
+  /*
    `open_catalog`, plus les extensions du joueur rangées dans `extensions`, qui peut manquer.
    Une extension refusée ne touche qu'elle-même : `catalog_extensions` dit pourquoi, ses
    contenus n'existent pas. NULL : la base seule.
