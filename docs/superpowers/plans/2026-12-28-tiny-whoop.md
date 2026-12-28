@@ -17,7 +17,7 @@
 | Seuils de contrôle des cartes `whoop65` | fait |
 | Poussée, couple, résistances, inertie | **supposés ; poussée 18 à 36 % trop forte** face au banc voisin |
 | Seuil de choc du jeu : 2 m/s pour tous | un petit drone y rebondit sans mal |
-| Remise à l'endroit, effet de sol | absents |
+| Remise à l'endroit, effet de sol | absents au départ de ce plan |
 
 ## Drone livré
 **Un seul, le même identifiant : « Petit drone caréné 65 mm »**, fiche révisée (`drone_rev = 2`). Le 75 mm attend : aucun banc trouvé pour son hélice à deux pales.
@@ -46,8 +46,8 @@ Même avec des sources, **la fiche reste étiquetée `suppose`** : le banc est c
 
 ## Étape 1 : fiche révisée
 Fichiers : `physics.toml` du drone, `extension.toml` (nouvelle version), essai dans `drone-calc`. Le banc et ses lignes vont dans le catalogue local.
-- [ ] Ajuster avec `drone-calc`, et non avec le calcul de ce plan. Résistance du moteur fixée à 0,15 Ω avant l'ajustement, batterie à 60 mΩ, milieu de la fourchette.
-- [ ] Changer poussée, couple, résistance de batterie et provenance, puis l'empreinte. Mettre à jour le commentaire en tête de fiche.
+- [ ] Ajuster avec `drone-calc/tests/whoop.rs`, et non avec le calcul de ce plan : l'ajustement de l'atelier demande un régime, absent de ce banc. Le banc est lu dans `~/.local/share/drone-simul/bancs/moteur-31mm.toml`. Résistance du moteur fixée à 0,15 Ω avant l'ajustement, batterie à 60 mΩ, milieu de la fourchette.
+- [ ] Changer poussée, couple, résistance de batterie et provenance, puis l'empreinte, aussi dans la liste des drones livrés (`DRONES`, `drone-runtime/src/game.rs`) : sinon ses temps ne seraient plus classés. Mettre à jour le commentaire en tête de fiche.
 - [ ] Vérifier que l'ancienne fiche se lit encore dans les vieux journaux. Les records, eux, sont déjà rangés par empreinte de fiche : les anciens restent à part.
 - [ ] Refaire le contrôle de la pièce et de la maison avec la nouvelle fiche.
 
@@ -56,7 +56,7 @@ Fichiers : `physics.toml` du drone, `extension.toml` (nouvelle version), essai d
 | Poussée et courant, dernière ligne du banc, à 3,7 V | 15 % | conception §10 |
 | Commande moteur au stationnaire, batterie pleine | 39,5 % ± 5 points | conception §10, corrigée du ralenti |
 | Version à 27 000 tr/min/V, **jamais utilisée pour ajuster** | 30 % de manche, soit 34,9 % ± 5 points | conception §10 |
-| Durée, gaz de 50 à 60 % | 4 min 30 dans la fourchette calculée | S1 |
+| Durée, manche à 50 puis 60 %, sur place, jusqu'à 20 % de charge | 4 min 30 entre les deux durées calculées | S1 |
 | Vrai Betaflight : stationnaire ; six rotations | 0,3 m ; 5 % | conception §10 |
 | 5 pouces | fiche et vol identiques au bit près | règle du projet |
 
@@ -65,8 +65,9 @@ Critère manqué : écrit dans la fiche et ici ; ni la limite, ni une résistanc
 ## Étape 2 : chocs et remise à l'endroit
 Fichiers : `drone-rules`, `drone-runtime`, `drone-cabi`, puis `Plugins/`. Une seule branche ouverte à la fois sur ces deux derniers.
 - [ ] Seuil de choc compté : 4 m/s pour un drone de 6 cm de rayon au plus [S, conception §8] ; 2 m/s sinon. Essai : à 3 m/s, compté pour le 5 pouces et pas pour le petit drone.
-- [ ] Commande « Remettre à l'endroit » : même place, à plat, moteurs coupés, seulement si la place est libre ; 2 s ajoutées en course [S]. L'écran dit que ce n'est pas une simulation.
-- [ ] Essais : sur le dos au sol, réussi ; sous une étagère trop basse, refusé avec sa raison ; le rejeu redonne le même vol ; un tour avec remise à l'endroit garde ses 2 s dans le record.
+- [ ] Remise à l'endroit, sans bouton de plus : petit drone sur le dos (plus de 60° [S]), interrupteur baissé, immobile une demi-seconde. Aujourd'hui, ce geste le renvoie au départ en course. Le jeu le pose à plat au même endroit, même batterie, moteurs coupés ; 2 s ajoutées au tour en cours [S]. Sans la place : retour au départ, et la raison s'affiche. Jamais tant qu'il est armé ou que l'interrupteur est levé. Une phrase à chaque fois : « Remis à l'endroit : ce n'est pas une simulation », et « +2 s » en course.
+- [ ] Pas dans une leçon, une poursuite ni une course contre l'ordinateur, dont l'horloge ne connaît pas la pénalité : tout y reste comme avant.
+- [ ] Essais : sur le dos au sol, réussi ; sous une étagère trop basse, retour au départ avec la raison ; rejeu identique dans les deux cas ; le tour garde ses 2 s ; un gros drone sur le dos revient au départ.
 - [ ] Dégâts : toujours aucun pour ce drone. Aucune énergie de rupture publiée ; le menu continue de le dire.
 - [ ] Alertes de batterie : les 3,5 et 3,3 V du jeu sont ceux d'un gros drone ; S1 donne 3,2 et 3,0 V. Ne changer qu'après l'étape 1, par la fiche, avec 3,5 et 3,3 V par défaut.
 
@@ -119,13 +120,15 @@ Limite à écrire : mesures faites **sans carénage** ; leur emploi ici est une 
 ## Hors de ce plan
 Drones de 75 et 80 mm, mode tortue de Betaflight, pièce « anneau » exacte, dégâts propres, forme 3D dessinée, bureau et escaliers (étape W4).
 
-## Décisions à prendre
-| Question | Proposition | Si c'est faux |
-|---|---|---|
-| Une fiche générique révisée, ou un second drone à côté ? | révisée : l'ancienne pousse trop | anciens records à part |
-| Comparer la commande moteur, et non la position du manche ? | oui, ralenti de 7 % compris | critère à 35 % ± 5 : probablement manqué |
-| Effet de sol : le faire ? | oui, en dernier ; sans plafond ni murs | étape 4 retirée, rien d'autre ne change |
-| Seuil de choc à 4 m/s et pénalité de 2 s | valeurs de la conception, supposées | deux constantes |
+## Décisions prises (28/12/2026)
+| Question | Réponse |
+|---|---|
+| Fiche | révisée, pas de second drone |
+| Stationnaire | commande moteur, 39,5 % ± 5 points, figé |
+| Effet de sol | accepté, en dernier, coupé pour tous les autres drones (décision 74) |
+| Choc à 4 m/s, pénalité de 2 s | gardés, « supposé » |
+| Remise à l'endroit | sans bouton : le joueur désarme, le jeu redresse ; écart accepté avec la conception, qui prévoyait une commande |
+| Version de l'API C | 24 (21 menus, 22 course, 23 mondes) |
 
 ## Sources
 1. Carter, Bouchard, Quinn, « Influence of the Ground, Ceiling, and Sidewall on Micro-Quadrotors », AIAA Journal 59(4), 2021, DOI 10.2514/1.J059787.
