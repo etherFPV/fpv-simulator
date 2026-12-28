@@ -303,6 +303,103 @@ fn a_flight_with_damage_is_replayed() {
     assert_eq!(e, Some(ReplayError::OtherVersion));
 }
 
+/// Panne imposée en vol (moteur bloqué, puis batterie éjectée) : écrite au journal, rejouée.
+#[test]
+fn an_imposed_failure_is_replayed() {
+    let path = Dir::new("panne").0.join("vol.dsr");
+    let _ = std::fs::remove_file(&path);
+    let mut c = config();
+    c.damage = Level::Realistic;
+    let mut sim = Sim::new(c);
+    let mut s = drone_core::State::new(sim.params(), DVec3::Z * 30.0, glam::DQuat::IDENTITY);
+    s.omega = [1063.0; 4];
+    sim.set_state(s);
+    let (mut r, w) = Recorder::create(&path, &Header::new(sim.config(), WORLD_ID)).unwrap();
+    let mass = sim.worn().body.mass_kg;
+    for k in 0..1_000 {
+        let part = |part, rotor| SimCommand::WearPart {
+            part,
+            rotor,
+            level: 1.0,
+        };
+        let command = match k {
+            100 => Some(part(Part::Motor, 2)),
+            400 => Some(part(Part::Strap, 0)),
+            _ => None,
+        };
+        if let Some(c) = command {
+            r.command(&c);
+            sim.apply(c);
+        }
+        let input = TickInput {
+            motors: Some([0.3; 4]),
+            rc: Some([1000; 16]),
+            estimated_tilt: None,
+        };
+        r.tick(&mut sim, &input);
+        sim.advance(&input);
+        if k == 300 {
+            assert_eq!(sim.state().omega[2], 0.0);
+            assert!(sim.state().omega[0] > 500.0);
+        }
+    }
+    assert_eq!(sim.damage().part(Part::Motor, 2), 1.0);
+    assert!(sim.worn().body.mass_kg < mass - 0.2);
+    drop(r);
+    w.finish().unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let mut replay = Replay::new(&bytes, WORLD, WORLD_ID).unwrap();
+    assert_eq!(replay.run_to_end(), Ok(1_000));
+    assert!(replay.sim().checkpoint() == sim.checkpoint());
+}
+
+/// Tombé de 3 m sur la tranche, hélices abîmées, puis réparé sur le terrain : rejoué.
+#[test]
+fn a_field_repair_is_replayed() {
+    let path = Dir::new("terrain").0.join("vol.dsr");
+    let _ = std::fs::remove_file(&path);
+    let mut c = config();
+    c.damage = Level::Realistic;
+    let mut sim = Sim::new(c);
+    let turn = glam::DQuat::from_rotation_x(1.4);
+    let mut s = drone_core::State::new(sim.params(), DVec3::Z * 3.0, turn);
+    s.omega = [1000.0; 4];
+    sim.set_state(s);
+    let (mut r, w) = Recorder::create(&path, &Header::new(sim.config(), WORLD_ID)).unwrap();
+    let (mut worn, mut turned) = (false, false);
+    for k in 0..4_000 {
+        // Le pilote retourne son drone, puis le répare.
+        if k == 2_500 {
+            r.command(&SimCommand::TurnOver);
+            sim.apply(SimCommand::TurnOver);
+            turned = sim.phase() == drone_runtime::Phase::Respawning;
+        }
+        if k == 3_000 {
+            worn = (0..4).any(|rotor| sim.damage().blades(rotor) != [0.0; 3]);
+            r.command(&SimCommand::Mend);
+            sim.apply(SimCommand::Mend);
+        }
+        let input = TickInput {
+            motors: Some([0.0; 4]),
+            rc: Some([1000; 16]),
+            estimated_tilt: None,
+        };
+        r.tick(&mut sim, &input);
+        sim.advance(&input);
+    }
+    assert!(
+        worn && turned,
+        "l'essai doit abîmer une hélice et retourner le drone"
+    );
+    assert!((0..4).all(|rotor| sim.damage().blades(rotor) == [0.0; 3]));
+    drop(r);
+    w.finish().unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let mut replay = Replay::new(&bytes, WORLD, WORLD_ID).unwrap();
+    assert_eq!(replay.run_to_end(), Ok(4_000));
+    assert!(replay.sim().checkpoint() == sim.checkpoint());
+}
+
 fn gusty(seed: u64) -> Arc<Weather> {
     Arc::new(
         Weather::new(weather::Setup {

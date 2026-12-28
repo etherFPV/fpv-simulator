@@ -71,6 +71,7 @@
 	"droit.ajout": "Remis à l'endroit : ce n'est pas une simulation. +{ajout} s",
 	"droit.pas_la_place": "Pas la place de remettre le drone à l'endroit : retour au départ",
 	"droit.desarme": "Désarme pour te remettre à l'endroit",
+	"droit.reste": "Pas la place de remettre le drone à l'endroit ici : « Réapparaître », dans la pause, le ramène au départ",
 	"meteo.aucun_vent": "Aucun vent",
 	"meteo.vent": "Vent supposé : {vent} m/s {direction}, rafales vers {rafale}, à 10 m",
 	"meteo.dehors": "Dehors. {vent}",

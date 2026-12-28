@@ -328,7 +328,7 @@ FString FDroneUiModel::DeepSubtitle() const
 
 bool FDroneUiModel::IsRisky(int32 Row) const
 {
-	return Current == EDroneUiScreen::Pause ? Row == (int32)EDroneUiPause::Preset : Current == EDroneUiScreen::Versions ? Tuner.Versions.IsValidIndex(Row) : Current == EDroneUiScreen::Betaflight && (Row == RepairRow || Row == ResetRow);
+	return Current == EDroneUiScreen::Pause ? PauseRow(Row) == EDroneUiPause::Preset : Current == EDroneUiScreen::Versions ? Tuner.Versions.IsValidIndex(Row) : Current == EDroneUiScreen::Betaflight && (Row == RepairRow || Row == ResetRow);
 }
 
 void FDroneUiModel::DeepAccept()

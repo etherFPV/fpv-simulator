@@ -943,6 +943,12 @@ bool FDroneSimGameTextTest::RunTest(const FString&)
 		const FString Fr = DroneSim::GameText(Event, false), En = DroneSim::GameText(Event, true);
 		TestTrue(TEXT("deux langues"), Fr.Contains(TEXT("endroit")) && En.Contains(TEXT("upright")));
 	}
+	// Pas la place : revenu au départ en épreuve, resté où il est en vol libre.
+	Event.object = DS_GAME_NO_ROOM;
+	const FString Stays = DroneSim::GameText(Event, false);
+	Event.data[0] = 1;
+	const FString Home = DroneSim::GameText(Event, false);
+	TestTrue(TEXT("deux cas, deux phrases"), Home.EndsWith(TEXT("retour au départ")) && Stays != Home && Stays.Contains(TEXT("Réapparaître")));
 	Event.object = DS_GAME_UPRIGHT;
 	Event.data[0] = 2;
 	TestTrue(TEXT("secondes ajoutées"), DroneSim::GameText(Event, true).EndsWith(TEXT("+2 s")));

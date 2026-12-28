@@ -86,7 +86,14 @@ pub fn loads(p: &Prop, air: &Air, omega: f64, air_speed: [f64; 3]) -> Loads {
 }
 
 /// Courant moteur imposé par l'ESC pour une commande de 0 à 1.
+///
+/// Commande nulle (désarmé, batterie vide) : aucun courant, l'hélice est en roue libre. Le frein
+/// à l'arrêt des ESC (« Brake on stop ») est coupé par défaut [Supposé : réglage d'usine rapporté
+/// pour BLHeli_S et BLHeli_32]. Au-dessus de zéro, l'ESC freine en baissant le régime.
 pub fn esc_current(m: &Motor, cmd: f64, vb: f64, omega: f64) -> f64 {
+    if cmd <= 0.0 {
+        return 0.0;
+    }
     ((cmd * vb - omega / m.kv_rad_s_v) / m.r_eff_ohm).clamp(-m.i_brake_max_a, m.i_drive_max_a)
 }
 
@@ -99,7 +106,8 @@ pub fn advance_omega(r: &Rotor, air: &Air, omega: f64, current: f64, axial: f64,
     let kq = air.density_ratio * mq * p.kq * p.cq.at(advance_ratio(p, omega, axial));
     let torque = k * (current - m.i0_a) - kq * omega * omega;
     // Hors limitation, le courant baisse quand le régime monte.
-    let free = current > -m.i_brake_max_a && current < m.i_drive_max_a;
+    // Un courant exactement nul est celui d'un ESC qui ne commande pas : roue libre.
+    let free = current != 0.0 && current > -m.i_brake_max_a && current < m.i_drive_max_a;
     let slope = if free { k * k / m.r_eff_ohm } else { 0.0 } + 2.0 * kq.abs() * omega;
     (omega + dt * torque / (r.j_kg_m2 + dt * slope)).max(0.0)
 }

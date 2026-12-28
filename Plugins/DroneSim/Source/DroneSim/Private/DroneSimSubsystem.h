@@ -88,6 +88,11 @@ public:
 	virtual bool TakePauseAsked() override { const bool bAsked = bPauseAsked; bPauseAsked = false; return bAsked; }
 	virtual void Respawn() override;
 	virtual bool AreWorldSettingsKept() const override { return bWorldSettingsKept; }
+	virtual bool CanTurnDroneOver() const override { return bFreeFlight && Wear.overturned != 0; }
+	virtual bool CanRepairOnSite() const override { return bFreeFlight && bWorn; }
+	/** Demandé depuis la pause : fait à la reprise. */
+	virtual void TurnDroneOver() override { bTurnAsked = true; }
+	virtual void RepairOnSite() override { bRepairAsked = true; }
 	virtual void ResetWorldSettings() override { bNewWorldSettings = true; }
 
 	/** Au début de chaque niveau de vol. */
@@ -169,6 +174,8 @@ public:
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
+	/** État du drone tant qu'il dure : dégâts, drone retourné, et le geste utile. Vide s'il est intact. */
+	const FString& GetDamageText() const { return DamageText; }
 	/** Vol impossible ou arrêté. Reste vrai jusqu'au vol suivant, quels que soient les messages. */
 	bool HasFailed() const { return !Failure.IsEmpty(); }
 	bool IsPaused() const { return State.phase == DS_PHASE_PAUSED; }
@@ -300,6 +307,13 @@ private:
 	double FirstGateHeight = 1.5, StartHeight = 0;
 	FString Message;
 	double MessageEnd = 0;
+	FString DamageText;
+	DsDamage Wear = {};
+	/** Ni course, ni leçon, ni duel : les gestes de reprise y sont permis. */
+	bool bFreeFlight = false;
+	/** Hélice abîmée ou batterie éjectée. */
+	bool bWorn = false;
+	bool bTurnAsked = false, bRepairAsked = false;
 	FString Failure;
 
 	FDronePilotOptions Options;

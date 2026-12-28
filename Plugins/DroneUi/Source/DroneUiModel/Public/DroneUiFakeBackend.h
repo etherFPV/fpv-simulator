@@ -33,6 +33,10 @@ public:
 		++Respawns;
 		Stuck.Reset();
 	}
+	virtual bool CanTurnOver() const override { return bOverturned; }
+	virtual bool CanMend() const override { return bWorn; }
+	virtual void TurnOver() override { ++TurnOvers; }
+	virtual void Mend() override { ++Mends; }
 	virtual bool AreWorldSettingsKept() const override { return bSettingsKept; }
 	virtual void ResetWorldSettings() override { ++SettingsResets; }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
@@ -119,6 +123,9 @@ public:
 	bool bQuit = false;
 	int32 Flights = 0;
 	int32 Respawns = 0;
+	/** Drone tombé sur le dos ; hélice abîmée ou batterie éjectée. */
+	bool bOverturned = false, bWorn = false;
+	int32 TurnOvers = 0, Mends = 0;
 	bool bSettingsKept = false;
 	int32 SettingsResets = 0;
 	bool bTimeTrial = true;

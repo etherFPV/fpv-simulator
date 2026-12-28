@@ -210,7 +210,7 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
         }
         GameEvent::LeftMap => (DS_GAME_LEFT_MAP, vec![]),
         GameEvent::Upright { added_ns } => (DS_GAME_UPRIGHT, vec![s(*added_ns)]),
-        GameEvent::NoRoom => (DS_GAME_NO_ROOM, vec![]),
+        GameEvent::NoRoom { home } => (DS_GAME_NO_ROOM, vec![flag(*home)]),
         GameEvent::OnBack => (DS_GAME_ON_BACK, vec![]),
         GameEvent::Lesson(LessonEvent::Step { index }) => {
             (DS_GAME_LESSON_STEP, vec![f64::from(*index)])
@@ -269,7 +269,8 @@ mod tests {
         };
         for (event, reason, added_s) in [
             (upright, DS_GAME_UPRIGHT, 2.0),
-            (GameEvent::NoRoom, DS_GAME_NO_ROOM, 0.0),
+            (GameEvent::NoRoom { home: true }, DS_GAME_NO_ROOM, 1.0),
+            (GameEvent::NoRoom { home: false }, DS_GAME_NO_ROOM, 0.0),
             (GameEvent::OnBack, DS_GAME_ON_BACK, 0.0),
         ] {
             let (object, data, text) = describe(&event, &Board::default());

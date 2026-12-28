@@ -16,8 +16,9 @@
 #         scripts/unreal.sh essai-lecon              les cinq leçons et les trois de préparation A2 réussies ; la 2 recommencée gaz agités : bilan, conseil et trace, en français et en anglais
 #         scripts/unreal.sh essai-trace              coût de la trace d'un essai, 4 000 points ; machine calme
 #         scripts/unreal.sh essai-records            record et fantôme gardés d'un lancement du jeu à l'autre, et séparés par la météo
-#         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
+#         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé : le drone reste sur place ; retour demandé, interrupteur relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
+#         scripts/unreal.sh essai-reprise            même choc, puis désarmer, retourner, réparer, réarmer : le drone repart d'où il est tombé ; trois captures
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
 #         scripts/unreal.sh essai-atelier            drone composé dans les menus, volé, batterie changée, revolé ; dossier de joueur d'essai
 #         scripts/unreal.sh essai-mondes             un vol sur Mars puis un sur Titan, choisis dans les menus, et captures
@@ -162,6 +163,23 @@ case "${1:-}" in
     awk -F, 'NR > 1 { n++; if ($4 > haut) haut = $4; z = $4; if ($5 < penche || n == 1) penche = $5 }
       END { printf "chute : %d mesures, de %.2f m à %.2f m, axe vertical au plus bas %.2f\n", n, haut, z, penche; exit !(n > 60 && z < 0.3 && haut > 1 && penche < 0.5) }' "$J/chute.csv" ||
       { echo "ÉCHEC : le drone n'est pas tombé, voir $J/chute.csv" >&2; exit 1; }
+    ;;
+  essai-reprise)
+    J="$RACINE/travail/unreal-reprise"
+    preparer
+    # Même choc que l'essai de chute. Ensuite le pilote désarme, retourne son drone, répare sur place,
+    # réarme et remonte : sans retour au départ, avec le même Betaflight.
+    vol_essai -DroneReprise -DroneDemoTangage=0.8
+    grep -ahoE 'DRONESIM_(MUR|REPRISE|REAPPARITION).*|Drone retourné.*' "$J/journal.txt" || true
+    grep -aq 'DRONESIM_REPRISE etape=tombe .*arme=0 .*etat=.' "$J/journal.txt" ||
+      { echo "ÉCHEC : drone tombé sans état affiché, voir $J" >&2; exit 1; }
+    grep -a 'DRONESIM_REPRISE etape=reparti' "$J/journal.txt" | awk '
+      { for (i = 1; i <= NF; i++) { split($i, c, "="); v[c[1]] = c[2] } n++ }
+      END { exit !(n == 1 && v["arme"] == 1 && v["z"] > 0.8 && v["haut_z"] > 0.9 && v["reapparitions"] == 0) }' ||
+      { echo "ÉCHEC : pas reparti de là où il est tombé, voir $J" >&2; exit 1; }
+    for image in tombe repare reparti; do
+      [ -s "$J/vol-$image.png" ] || { echo "ÉCHEC : capture $image absente, voir $J" >&2; exit 1; }
+    done
     ;;
   essai-petit)
     J="$RACINE/travail/unreal-petit"
@@ -523,10 +541,12 @@ case "${1:-}" in
     J="$RACINE/travail/unreal-recommencer"
     preparer
     vol_essai -DroneRecommencer
-    grep -ahoE 'DRONESIM_(MUR|DEGAT|REAPPARITION|RECOMMENCER|BOUTON|ECHEC).*' "$J/journal.txt" || true
-    # Reposé au départ par l'interrupteur seul, puis armé, sans touche. Ensuite le bouton « Réapparaître »,
-    # interrupteur resté levé : désarmé tant qu'il n'est pas rebaissé, puis armé.
-    grep -aq 'DRONESIM_BOUTON revenu=1 arme_seul=0' "$J/journal.txt" &&
+    grep -ahoE 'DRONESIM_(MUR|DEGAT|SUR_PLACE|REAPPARITION|RECOMMENCER|BOUTON|ECHEC).*' "$J/journal.txt" || true
+    # Dégâts actifs : interrupteur baissé, le drone reste où il est tombé pendant 3 s. Le pilote demande
+    # alors le retour, puis arme. Ensuite le bouton « Réapparaître », interrupteur resté levé : désarmé
+    # tant qu'il n'est pas rebaissé, puis armé.
+    grep -aq 'DRONESIM_SUR_PLACE .*reapparitions=0' "$J/journal.txt" &&
+      grep -aq 'DRONESIM_BOUTON revenu=1 arme_seul=0' "$J/journal.txt" &&
       grep -aq 'DRONESIM_REAPPARITION' "$J/journal.txt" && [ -s "$J/vol-pret.png" ] &&
       grep -ao 'DRONESIM_RECOMMENCER .*' "$J/journal.txt" | awk '
         { sub(/.*secondes=/, ""); mauvais += $1 >= 5 } END { exit !(NR == 2 && !mauvais) }' ||

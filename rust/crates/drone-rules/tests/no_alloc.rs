@@ -53,6 +53,7 @@ fn laps_crashes_and_respawns_allocate_nothing() {
             attitude: DQuat::IDENTITY,
             sticks: None,
             impulse: if k == 700 { 10.0 } else { 0.0 },
+            fragile: false,
             pilot: &pilot,
         };
         game.step(&tick, &mut out);
@@ -84,6 +85,7 @@ fn a_full_lesson_allocates_nothing() {
             attitude: DQuat::IDENTITY,
             sticks: Some([(f64::from(k) * 0.1).sin(); 4]),
             impulse: if k == 900 { 10.0 } else { 0.0 },
+            fragile: false,
             pilot: &pilot,
         };
         f.game.step(&tick, &mut out);

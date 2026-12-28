@@ -71,6 +71,8 @@ pub struct Tick<'a> {
     pub sticks: Option<[f64; 4]>,
     /// Somme des impulsions de contact du pas, N·s.
     pub impulse: f64,
+    /// Dégâts actifs : le drone garde ce qu'un choc lui a fait.
+    pub fragile: bool,
     pub pilot: &'a Pilot,
 }
 
@@ -184,8 +186,12 @@ pub enum GameEvent {
     },
     /// Petit drone posé sur le dos, encore armé : désarmé, le jeu l'aidera. Une fois par chute.
     OnBack,
-    /// Pas la place de le remettre à l'endroit : il est revenu au départ. Suit [`Self::Respawn`].
-    NoRoom,
+    /// Pas la place de le remettre à l'endroit. `home` : il est revenu au départ, et ceci suit
+    /// [`Self::Respawn`]. Sinon, en vol libre, il reste où il est : au pilote de demander le
+    /// retour.
+    NoRoom {
+        home: bool,
+    },
     /// Étape ou fin d'essai d'une leçon.
     Lesson(LessonEvent),
 }
@@ -196,7 +202,9 @@ pub type Events = ArrayVec<GameEvent, 16>;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Request {
     Respawn,
-    /// Remettre à l'endroit sur place, puis [`Game::uprighted`] ; sans la place, au départ.
+    /// Remettre à l'endroit, puis [`Game::uprighted`]. Dans une épreuve : sur place, et sans la
+    /// place, au départ. En vol libre ([`Game::is_free_flight`]) : à côté s'il le faut, et sans
+    /// la place rien ne bouge.
     Upright,
     /// Reprendre une poursuite à cette place, puis [`Game::resumed`].
     Again(Spot),
@@ -577,6 +585,7 @@ impl Game {
             return chase.request().map(Request::Again);
         }
         let helpless = self.helpless(tick);
+        let alone = self.class.is_none() && self.chase.is_none() && self.kind != Kind::Versus;
         let run = &mut self.run;
         let outside = run.place == Place::Outside;
         let low = !tick.pilot.armed && !tick.pilot.switch_up;
@@ -592,6 +601,9 @@ impl Game {
             // Pendant un essai, la dernière étape peut finir désarmé.
             Some(class) if class.is_running() => false,
             Some(class) if class.is_done() => true,
+            // Vol libre avec dégâts : le drone reste où il est tombé, abîmé. Au pilote de le
+            // retourner, de le réparer ou de recommencer.
+            _ if alone && self.race.is_none() && tick.fragile => outside,
             _ => run.still_steps >= STILL_STEPS && run.may_respawn || outside,
         };
         if run.asked || !low || !ended {
@@ -615,6 +627,11 @@ impl Game {
             chase.restart();
         }
         out.push(GameEvent::Respawn);
+    }
+
+    /// Ni chronomètre, ni leçon, ni poursuite, ni adversaire.
+    pub fn is_free_flight(&self) -> bool {
+        self.kind == Kind::Free && self.class.is_none() && self.chase.is_none()
     }
 
     /// Le drone est à l'endroit, posé à `position` : le tour continue, plus long.

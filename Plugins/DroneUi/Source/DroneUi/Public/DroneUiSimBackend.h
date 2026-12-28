@@ -43,6 +43,10 @@ public:
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override;
 	virtual void Respawn() override { Sim.Respawn(); }
+	virtual bool CanTurnOver() const override { return Sim.CanTurnDroneOver(); }
+	virtual bool CanMend() const override { return Sim.CanRepairOnSite(); }
+	virtual void TurnOver() override { Sim.TurnDroneOver(); }
+	virtual void Mend() override { Sim.RepairOnSite(); }
 	virtual bool AreWorldSettingsKept() const override { return Sim.AreWorldSettingsKept(); }
 	virtual void ResetWorldSettings() override { Sim.ResetWorldSettings(); }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;

@@ -1,5 +1,6 @@
 //! La session vue par l'appelant : préparation, vol, événements.
 use crate::catalog::{self, DsCatalog, World as OtherWorld};
+use crate::damage::{self, SMALL_ANGLE};
 use crate::duel::{self, Match};
 use crate::game::{Aim, Board, describe};
 use crate::input::Input;
@@ -17,8 +18,8 @@ use drone_rules::DuelMode;
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
     Lesson, LessonEvent, LessonStep, Level, Note, Part, Phase, Place, Play, Pose, ProfileSetup,
-    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, body,
-    check_air,
+    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, Verdict,
+    body, check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -984,24 +985,70 @@ impl DsSession {
 
     pub fn repair(&mut self) -> Result<(), Failure> {
         self.no_duel()?;
-        let f = self.flight()?;
-        let now = f.snapshot();
-        let refused = if now.maybe_armed {
-            Some(DamageRefused::Armed)
-        } else if !now.still {
-            Some(DamageRefused::Moving)
-        } else {
-            None
-        };
-        if let Some(why) = refused {
-            return Err(Failure::Failed(why.to_string()));
-        }
+        self.at_rest()?;
         self.order(|f| f.repair())
+    }
+
+    /// Hors du vol libre, un drone abîmé se remplace au départ : pas de réparation en course,
+    /// en leçon ni en duel.
+    pub fn mend(&mut self) -> Result<(), Failure> {
+        self.no_duel()?;
+        self.at_rest()?;
+        self.free_flight("Réparer sur place : en vol libre seulement")?;
+        self.order(|f| f.mend())
+    }
+
+    /// Le pilote va retourner son drone : en vol libre seulement, où rien n'est chronométré.
+    pub fn upright(&mut self) -> Result<(), Failure> {
+        // Un duel remet ses drones à l'endroit selon ses propres règles.
+        self.no_duel()?;
+        if self.flight()?.snapshot().fc.armed {
+            let why = "Désarme pour te remettre à l'endroit";
+            return Err(Failure::Failed(why.into()));
+        }
+        self.at_rest()?;
+        self.free_flight("Retourner le drone : en vol libre seulement")?;
+        let now = self.flight()?.snapshot();
+        if now.tilt <= SMALL_ANGLE {
+            return Err(Failure::Failed("Le drone est déjà à l'endroit".into()));
+        }
+        self.order(|f| f.upright())
+    }
+
+    /// Vol libre : ni chronomètre, ni leçon, ni adversaire.
+    fn free_flight(&mut self, why: &'static str) -> Result<(), Failure> {
+        let game = self.flight()?.snapshot().game;
+        let free =
+            game.is_none_or(|g| g.kind == Kind::Free && g.lesson.is_none() && g.chase.is_none());
+        if free {
+            Ok(())
+        } else {
+            Err(Failure::State(why))
+        }
+    }
+
+    /// Désarmé et immobile : le pilote peut s'approcher du drone.
+    fn at_rest(&mut self) -> Result<(), Failure> {
+        let now = self.flight()?.snapshot();
+        let refused = if now.phase == Phase::Paused {
+            DamageRefused::Paused
+        } else if now.phase != Phase::Flying {
+            DamageRefused::Settling
+        } else if now.maybe_armed {
+            DamageRefused::Armed
+        } else if !now.still {
+            DamageRefused::Moving
+        } else {
+            return Ok(());
+        };
+        Err(Failure::Failed(refused.to_string()))
     }
 
     pub fn damage(&mut self) -> Result<DsDamage, Failure> {
         let described = self.vehicle.as_ref().and_then(|v| v.damage.as_ref());
         let blade_count = described.map_or(0, |d| d.blade_count);
+        // En duel, `upright` est refusé : ne pas annoncer un geste impossible.
+        let dueling = self.dueling();
         let v = self.flight()?.snapshot();
         Ok(DsDamage {
             level: match v.damage_level {
@@ -1011,6 +1058,21 @@ impl DsSession {
             },
             blade_count,
             blade_missing: v.blades,
+            motor: v.motors,
+            arm: v.arms,
+            frame: v.frame,
+            cells: v.cells,
+            strap: v.strap,
+            verdict: match v.verdict {
+                Verdict::Fit => DS_VERDICT_FIT,
+                Verdict::Field => DS_VERDICT_FIELD,
+                Verdict::Grounded => DS_VERDICT_GROUNDED,
+            },
+            overturned: if dueling {
+                0
+            } else {
+                damage::lying(v.tilt, v.still, v.fc.armed)
+            },
         })
     }
 

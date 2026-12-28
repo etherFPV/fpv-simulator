@@ -71,6 +71,7 @@
 	"droit.ajout": "Set upright: this is not a simulation. +{ajout} s",
 	"droit.pas_la_place": "No room to set the drone upright: back to the start",
 	"droit.desarme": "Disarm to be set upright",
+	"droit.reste": "No room to set the drone upright here: “Respawn”, in the pause menu, brings it back to the start",
 	"meteo.aucun_vent": "No wind",
 	"meteo.vent": "Assumed wind: {vent} m/s {direction}, gusts to {rafale}, at 10 m",
 	"meteo.dehors": "Outside. {vent}",

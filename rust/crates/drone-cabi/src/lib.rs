@@ -7,6 +7,7 @@
 
 mod catalog;
 mod controls;
+mod damage;
 mod duel;
 mod game;
 mod input;
@@ -147,6 +148,20 @@ pub struct DsApi {
     /// Remet le drone à neuf sur place. Refusé si l'interrupteur est levé ou si le drone bouge.
     pub repair: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
     pub get_damage: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32,
+    /// Réparation de terrain, sur place : hélices changées, batterie remise si elle n'est pas
+    /// détruite. Le reste garde ses dégâts, la charge ne change pas. Mêmes refus que `repair`,
+    /// et en pause. Vol libre seulement : `DS_ERROR_STATE` en course, en leçon et en duel.
+    pub mend: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
+    /// Le pilote va retourner son drone à la main : remis à plat sur place, mêmes dégâts, même
+    /// batterie. Une aide du jeu, pas le mode tortue de Betaflight. Vol libre seulement ; refusé
+    /// en pause, si l'interrupteur est levé, si le drone bouge ou s'il n'est pas penché. Posé à
+    /// côté, à un mètre au plus, s'il n'a pas la place là où il est ; sinon rien ne bouge et
+    /// un événement de refus le dit : revenir au départ reste le choix du joueur.
+    pub upright: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
+    /// État du drone à montrer tant qu'il dure : le geste utile, puis toutes les causes. Vide
+    /// si le drone est intact et à l'endroit.
+    pub get_damage_text:
+        unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsText) -> i32,
     /// Dès que `set_vehicle` ou `choose_vehicle` a réussi.
     pub get_vehicle: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsVehicle) -> i32,
     /// Ouvre le dossier d'une extension : noms et tailles contrôlés ici, empreintes au
@@ -527,6 +542,9 @@ static API: DsApi = DsApi {
     set_damage,
     repair,
     get_damage,
+    mend,
+    upright,
+    get_damage_text,
     get_vehicle,
     open_catalog,
     catalog_view,
@@ -1747,6 +1765,25 @@ unsafe extern "C" fn repair(s: *mut DsSession, seat: u32) -> i32 {
 unsafe extern "C" fn get_damage(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, seat, |s| put(out, s.damage()?)) }
+}
+
+unsafe extern "C" fn mend(s: *mut DsSession, seat: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| s.mend()) }
+}
+
+unsafe extern "C" fn upright(s: *mut DsSession, seat: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| s.upright()) }
+}
+
+unsafe extern "C" fn get_damage_text(s: *mut DsSession, seat: u32, out: *mut DsText) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, seat, |s| {
+            put(out, session::both(&damage::state(&s.damage()?)))
+        })
+    }
 }
 
 unsafe extern "C" fn get_vehicle(s: *mut DsSession, seat: u32, out: *mut DsVehicle) -> i32 {

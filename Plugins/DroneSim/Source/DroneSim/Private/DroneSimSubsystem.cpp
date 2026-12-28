@@ -1213,7 +1213,8 @@ FString DroneSim::GameText(const DsEvent& Event, bool bEnglish)
 	case DS_GAME_UPRIGHT:
 		return Added > 0 ? Said(TEXT("droit.ajout"), bEnglish, { { TEXT("ajout"), FString::Printf(TEXT("%.0f"), Added) } }) : Said(TEXT("droit.remis"), bEnglish);
 	case DS_GAME_NO_ROOM:
-		return Said(TEXT("droit.pas_la_place"), bEnglish);
+		// 1 : revenu au départ. 0, en vol libre : il reste où il est.
+		return Said(Added > 0 ? TEXT("droit.pas_la_place") : TEXT("droit.reste"), bEnglish);
 	case DS_GAME_ON_BACK:
 		return Said(TEXT("droit.desarme"), bEnglish);
 	default:
@@ -1286,6 +1287,53 @@ void UDroneSimSubsystem::Update()
 	}
 	bHasState = Api->sample(Session, 0, SampleDelay, &State) == DS_OK;
 	bHasGame = Api->get_game_state(Session, SampleDelay, &Game) == DS_OK;
+	// Reste affiché tant que l'état dure : un message plus récent ne l'efface pas.
+	DsText Told;
+	const bool bTold = Api->get_damage_text(Session, 0, &Told) == DS_OK;
+	const uint8* const State8 = GetFlightView().bEnglish ? Told.en : Told.fr;
+	DamageText = bTold ? FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(State8))) : FString();
+	if (Api->get_damage(Session, 0, &Wear) != DS_OK)
+	{
+		Wear = {};
+	}
+	// Un duel a ses stands et ses règles : ni réparation ni drone retourné à la main.
+	bFreeFlight = !bHasDuel && (!bHasGame || (Game.kind == DS_MODE_FREE && !IsLesson()));
+	bWorn = Wear.strap >= 1;
+	for (const auto& Blades : Wear.blade_missing)
+	{
+		for (const double Missing : Blades)
+		{
+			bWorn |= Missing > 0;
+		}
+	}
+	// Demandés depuis la pause : faits une fois le vol repris. Un refus est dit au pilote.
+	if ((bTurnAsked || bRepairAsked) && bHasState && State.phase == DS_PHASE_FLYING)
+	{
+		// Un geste par image : retourné, le drone attend que Betaflight ait recalé son horizon, et la
+		// réparation se fait ensuite. Un geste devenu inutile entre-temps n'est pas un refus à dire.
+		if (bTurnAsked)
+		{
+			bTurnAsked = false;
+			if (Wear.overturned == 2)
+			{
+				// Encore armé : le pilote ne s'approche pas des hélices.
+				Say(Said(TEXT("droit.desarme")), 10);
+			}
+			else if (CanTurnDroneOver())
+			{
+				// Posé, arrêté, désarmé : il ne reste qu'une raison de refuser, la place.
+				Check(Api->upright(Session, 0), TEXT("droit.reste"));
+			}
+		}
+		else
+		{
+			bRepairAsked = false;
+			if (CanRepairOnSite())
+			{
+				Check(Api->mend(Session, 0));
+			}
+		}
+	}
 	const bool bPause = PausePresses.Update(Radio.connected != 0, Radio.pause_presses), bRespawn = RespawnPresses.Update(Radio.connected != 0, Radio.respawn_presses);
 	if (bHasState && !bAlone && !IsPaused())
 	{

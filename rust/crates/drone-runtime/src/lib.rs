@@ -22,7 +22,7 @@ mod sim;
 mod stats;
 mod watch;
 
-pub use drone_damage::{Change, Level, MAX_CHANGES, Part};
+pub use drone_damage::{Change, Level, MAX_CHANGES, Part, Verdict};
 pub use drone_profile::{Best, Ghost, Labels, ProfileError, Record, Tries};
 pub use drone_rules::{
     ChaseEnd, ChaseLevel, ChaseSetup, ChaseView, Device, Flight, FlightMode, GameError, GameEvent,

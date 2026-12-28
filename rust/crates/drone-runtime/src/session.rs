@@ -17,7 +17,8 @@ use drone_bf_link::{
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
-use drone_damage::{Change, Level, MAX_BLADES};
+use drone_damage::Part;
+use drone_damage::{Change, Level, MAX_BLADES, Verdict};
 use drone_power::BatteryAlert;
 use drone_rules::{ChaseSetup, Device, Events, GameEvent, GameView, Pilot, Request};
 use glam::{DQuat, DVec3};
@@ -166,6 +167,16 @@ pub struct Snapshot {
     pub still: bool,
     /// Fraction manquante de chaque pale, par rotor ; 0 pour une pale qui n'existe pas.
     pub blades: [[f64; MAX_BLADES]; 4],
+    /// Usure des moteurs et des bras par rotor, puis du châssis, des éléments de la batterie et
+    /// de sa sangle. 1 : cassé.
+    pub motors: [f64; 4],
+    pub arms: [f64; 4],
+    pub frame: f64,
+    pub cells: f64,
+    pub strap: f64,
+    pub verdict: Verdict,
+    /// Écart réel à l'horizontale, en radians.
+    pub tilt: f64,
     /// Touches laser de chaque hélice, voir [`Sim::set_laser`].
     pub laser: [u8; 4],
     pub channels: Option<[u16; 16]>,
@@ -296,6 +307,13 @@ impl Session {
             maybe_armed: false,
             still: true,
             blades: [[0.0; MAX_BLADES]; 4],
+            motors: [0.0; 4],
+            arms: [0.0; 4],
+            frame: 0.0,
+            cells: 0.0,
+            strap: 0.0,
+            verdict: Verdict::Fit,
+            tilt: 0.0,
             laser: [0; 4],
             channels: None,
             fc: FcReport::default(),
@@ -473,6 +491,12 @@ impl Session {
         self.commands.push(Command::Sim(command)).is_ok()
     }
 
+    /// Panne imposée en vol d'une autre pièce qu'une pale. Voir [`Sim::wear_part`].
+    pub fn wear_part(&mut self, part: Part, rotor: u8, level: f64) -> bool {
+        let command = SimCommand::WearPart { part, rotor, level };
+        self.commands.push(Command::Sim(command)).is_ok()
+    }
+
     /// Panne imposée en vol, pour un essai ou une leçon. Voir [`Sim::wear_blade`].
     pub fn wear_blade(&mut self, rotor: u8, blade: u8, missing: f64) -> bool {
         let command = SimCommand::WearBlade {
@@ -483,9 +507,23 @@ impl Session {
         self.commands.push(Command::Sim(command)).is_ok()
     }
 
-    /// Répare sur place. Ignoré si le drone est armé ou bouge.
+    /// Remet à neuf sur place (stand du duel, réglages). Ignoré si le drone est armé ou bouge.
     pub fn repair(&mut self) -> bool {
         self.commands.push(Command::Sim(SimCommand::Repair)).is_ok()
+    }
+
+    /// Le pilote va retourner son drone à la main. Voir [`Sim::upright`] : sans la place de le
+    /// poser à un mètre à la ronde, rien ne bouge et un refus le dit.
+    pub fn upright(&mut self) -> bool {
+        self.commands
+            .push(Command::Sim(SimCommand::TurnOver))
+            .is_ok()
+    }
+
+    /// Réparation de terrain, sur place : hélices et batterie. Ignoré si le drone est armé ou
+    /// bouge. Voir [`Sim::mend`].
+    pub fn mend(&mut self) -> bool {
+        self.commands.push(Command::Sim(SimCommand::Mend)).is_ok()
     }
 
     /// Ignoré si le drone est armé.
@@ -775,6 +813,7 @@ impl Worker {
             let mut relaunch = false;
             while let Ok(c) = self.commands.pop() {
                 match c {
+                    Command::Sim(SimCommand::TurnOver) => self.turn_over(),
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => relaunch = true,
@@ -961,6 +1000,15 @@ impl Worker {
         self.tell(events);
     }
 
+    /// Le joueur demande à retourner son drone. Refusé, rien ne bouge et il sait pourquoi :
+    /// revenir au départ reste son choix.
+    fn turn_over(&mut self) {
+        match self.sim.upright_refusal(true) {
+            Some(why) => self.emit(EventKind::Refused(why)),
+            None => self.obey(SimCommand::TurnOver),
+        }
+    }
+
     fn tell(&mut self, events: Events) {
         for e in events {
             self.emit(EventKind::Game(e));
@@ -1008,6 +1056,8 @@ impl Worker {
                 match c {
                     // Le joueur ne revient pas au départ de lui-même : Betaflight n'est plus là.
                     Command::Sim(SimCommand::Reset) => self.obey(SimCommand::Restarted),
+                    // Betaflight n'est plus là : personne à qui montrer le drone retourné.
+                    Command::Sim(SimCommand::TurnOver) => {}
                     Command::Sim(c) => self.obey(c),
                     Command::Weather(n, w) => self.change_weather(n, w),
                     Command::Relaunch => return true,
@@ -1042,6 +1092,16 @@ impl Worker {
             let from = sim.damage().blades(rotor);
             to[..from.len()].copy_from_slice(from);
         }
+        let d = sim.damage();
+        v.motors = std::array::from_fn(|k| d.part(Part::Motor, k));
+        v.arms = std::array::from_fn(|k| d.part(Part::Arm, k));
+        (v.frame, v.cells, v.strap) = (
+            d.part(Part::Frame, 0),
+            d.part(Part::Cells, 0),
+            d.part(Part::Strap, 0),
+        );
+        v.verdict = d.verdict();
+        v.tilt = (s.attitude * DVec3::Z).angle_between(DVec3::Z);
         v.laser = *sim.laser();
         v.channels = channels;
         v.fc = fc;
