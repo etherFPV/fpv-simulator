@@ -5,13 +5,26 @@ import unreal
 
 DOSSIER = "/Game/Decor"
 SOURCE = os.environ["DRONE_DECORS"]
-# Taille du motif en mètres, décalage propre à chaque pièce, teinte, autre surface mêlée par taches.
+# Images prises chez Poly Haven, voir decors.liste.
+IMAGES = ("Beton", "Mur", "Enduit", "Crepi", "Brique", "Sol", "Pre", "Ecorce")
+# Deux images mêlées par taches : la seconde, sa part, la taille de chaque motif en mètres, la teinte.
+# « salete » : coulures sous le haut de la pièce et terre à son pied. « nuance » : écart de clarté d'une
+# pièce à l'autre. « monde » : le sol est fait de tuiles jointives, tout décalage montrerait les joints.
+# Réglé à l'œil sur des images du jeu.
 SURFACES = {
-    "Beton": (2.0, 1.0, (0.85, 0.85, 0.85), "Enduit", 0.0),
-    "Enduit": (1.85, 1.0, (0.9, 0.9, 0.88), "Beton", 0.75),
-    # Le sol est fait de tuiles jointives : un décalage montrerait les joints. 64 m = 32 motifs.
-    "Sol": (2.0, 0.0, (0.42, 0.42, 0.36), "Beton", 0.35),
+    "Beton": dict(images=("Mur", "Beton"), part=0.35, tailles=(2.7, 2.0), teinte=(0.72, 0.73, 0.75), salete=0.5, nuance=1),
+    "Enduit": dict(images=("Enduit", "Crepi"), part=0.85, tailles=(1.85, 3.2), teinte=(0.80, 0.79, 0.75), salete=1, nuance=1),
+    "Brique": dict(images=("Brique", "Enduit"), part=0.6, tailles=(2.0, 1.85), teinte=(0.8, 0.76, 0.7), salete=1, nuance=1),
+    "Sol": dict(images=("Pre", "Sol"), part=0.6, tailles=(2.0, 2.0), teinte=(0.95, 1.05, 0.8), monde=True),
+    "Bois": dict(images=("Ecorce", "Ecorce"), part=0, tailles=(2.0, 2.0), teinte=(0.9, 0.85, 0.8), nuance=1),
 }
+# Style manga, palette « été » : peinture claire et peinture dessous, là où elle s'écaille.
+MANGA = {
+    "Sol": ("86c06a", "a5d37c"), "Beton": ("c9ccd6", "b7bccb"), "Enduit": ("f6e3bd", "efc99a"),
+    "Brique": ("e98a6d", "f2a98a"), "Bois": ("9a6b4f", "87593f"), "FutRouge": ("e23b3b", "e23b3b"),
+    "FutBleu": ("2f7fd6", "2f7fd6"), "Pneu": ("33343f", "33343f"), "Tuyau": ("d9572f", "b9441f"),
+}
+ENCRE = "20243a"
 # Moyenne du canal vert de l'image de matière du béton [Mesuré].
 MILIEU = 0.824
 outils = unreal.AssetToolsHelpers.get_asset_tools()
@@ -20,6 +33,7 @@ actifs = unreal.EditorAssetLibrary
 
 
 def images(nom):
+    """Les trois images d'une surface, importées et réglées."""
     resultat = {}
     for sorte in ("Couleur", "Relief", "Matiere"):
         importer(f"{SOURCE}/T_{nom}_{sorte}.jpg", DOSSIER)
@@ -83,9 +97,10 @@ def objet(nom, base):
         # Relief au format OpenGL : le vert est inversé pour Unreal.
         regler(image, sorte, vert_inverse=sorte == "Relief")
         graphe.set_material_instance_texture_parameter_value(mi, sorte, image)
-    # Coordonnées propres au modèle : ni échelle, ni décalage, ni taches.
-    for cle, valeur in (("Taille", 1.0), ("Decalage", 0.0), ("Melange", 0.0)):
+    # Coordonnées propres au modèle : ni échelle, ni décalage.
+    for cle, valeur in (("Taille", 1.0), ("Decalage", 0.0)):
         graphe.set_material_instance_scalar_parameter_value(mi, cle, valeur)
+    graphe.set_material_instance_static_switch_parameter_value(mi, "Modele", True)
     graphe.update_material_instance(mi)
     actifs.save_loaded_asset(mi)
     forme.set_material(0, mi)
@@ -108,118 +123,241 @@ def objet(nom, base):
     actifs.save_loaded_asset(forme)
 
 
-def instance(nom, base):
-    chemin = f"{DOSSIER}/MI_{nom}"
+def instance(nom, base, dossier=DOSSIER):
+    chemin = f"{dossier}/MI_{nom}"
     if actifs.does_asset_exist(chemin):
         actifs.delete_asset(chemin)
-    mi = outils.create_asset(f"MI_{nom}", DOSSIER, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mi = outils.create_asset(f"MI_{nom}", dossier, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     graphe.set_material_instance_parent(mi, base)
     return mi
 
 
-def materiau(modele):
-    chemin = f"{DOSSIER}/M_Surface"
-    if actifs.does_asset_exist(chemin):
-        actifs.delete_asset(chemin)
-    m = outils.create_asset("M_Surface", DOSSIER, unreal.Material, unreal.MaterialFactoryNew())
+class Matiere:
+    """Matériau neuf, et de quoi poser et relier ses nœuds."""
 
-    def noeud(sorte, x, y, **champs):
-        n = graphe.create_material_expression(m, getattr(unreal, "MaterialExpression" + sorte), x, y)
+    def __init__(self, nom, dossier=DOSSIER):
+        chemin = f"{dossier}/{nom}"
+        if actifs.does_asset_exist(chemin):
+            actifs.delete_asset(chemin)
+        self.actif = outils.create_asset(nom, dossier, unreal.Material, unreal.MaterialFactoryNew())
+
+    def noeud(self, sorte, *entrees, **champs):
+        """Entrées dans l'ordre du nœud : un nœud, ou (nœud, sortie)."""
+        n = graphe.create_material_expression(self.actif, getattr(unreal, "MaterialExpression" + sorte), 0, 0)
         for cle, valeur in champs.items():
             n.set_editor_property(cle, valeur)
+        for nom, entree in zip(graphe.get_material_expression_input_names(n), entrees):
+            source, sortie = entree if isinstance(entree, tuple) else (entree, "")
+            if not graphe.connect_material_expressions(source, sortie, n, "" if nom == "None" else str(nom)):
+                raise RuntimeError(f"liaison refusée : {source.get_name()} vers {n.get_name()}.{nom}")
         return n
 
-    def lier(a, sortie, b, entree):
-        if not graphe.connect_material_expressions(a, sortie, b, entree):
-            raise RuntimeError(f"liaison refusée : {a.get_name()} vers {b.get_name()}.{entree}")
+    def nombre(self, nom, defaut):
+        return self.noeud("ScalarParameter", parameter_name=nom, default_value=defaut)
 
-    def rendre(a, sortie, propriete):
-        if not graphe.connect_material_property(a, sortie, getattr(unreal.MaterialProperty, propriete)):
-            raise RuntimeError(f"sortie refusée : {propriete}")
+    def teinte(self, nom, couleur=(1, 1, 1)):
+        return self.noeud("VectorParameter", parameter_name=nom, default_value=unreal.LinearColor(*couleur, 1))
 
-    # Coordonnées en mètres / taille du motif, plus un décalage tiré pour chaque pièce posée.
-    metres = noeud("TextureCoordinate", -1300, 0)
-    taille = noeud("ScalarParameter", -1300, 150, parameter_name="Taille", default_value=2.0)
-    motif = noeud("Divide", -1100, 0)
-    lier(metres, "", motif, "A")
-    lier(taille, "", motif, "B")
-    hasard = noeud("PerInstanceRandom", -1300, 300)
-    decalage = noeud("ScalarParameter", -1300, 400, parameter_name="Decalage", default_value=1.0)
-    ecart = noeud("Multiply", -1100, 300)
-    lier(hasard, "", ecart, "A")
-    lier(decalage, "", ecart, "B")
-    place = noeud("Add", -900, 0)
-    lier(motif, "", place, "A")
-    lier(ecart, "", place, "B")
+    def image(self, nom, texture, sorte, place):
+        lecture = getattr(unreal.MaterialSamplerType, {
+            "Couleur": "SAMPLERTYPE_COLOR", "Relief": "SAMPLERTYPE_NORMAL", "Matiere": "SAMPLERTYPE_MASKS"}[sorte])
+        return self.noeud("TextureSampleParameter2D", place, parameter_name=nom, texture=texture, sampler_type=lecture)
 
-    lecture_masque = unreal.MaterialSamplerType.SAMPLERTYPE_MASKS
-
-    def image(sorte, y, lecture):
-        n = noeud("TextureSampleParameter2D", -650, y, parameter_name=sorte, texture=modele[sorte], sampler_type=lecture)
-        lier(place, "", n, "UVs")
+    def code(self, texte, taille, **entrees):
+        """Nœud écrit en HLSL ; `taille` : nombres rendus."""
+        liste = []
+        for nom in entrees:
+            entree = unreal.CustomInput()
+            entree.set_editor_property("input_name", nom)
+            liste.append(entree)
+        n = self.noeud("Custom", code=texte, inputs=liste, output_type=getattr(unreal.CustomMaterialOutputType, f"CMOT_FLOAT{taille}"))
+        for nom, entree in entrees.items():
+            source, sortie = entree if isinstance(entree, tuple) else (entree, "")
+            if not graphe.connect_material_expressions(source, sortie, n, nom):
+                raise RuntimeError(f"liaison refusée : {nom}")
         return n
 
-    lecture = unreal.MaterialSamplerType
-    # Taches de plusieurs mètres : elles cachent la répétition de l'image. Le masque vient du béton,
-    # lu sept fois plus grand, dont les deux moitiés claire et sombre se séparent autour de sa moyenne.
-    loin = noeud("Multiply", -900, 900, const_b=0.143)
-    lier(place, "", loin, "A")
-    tache = noeud("TextureSampleParameter2D", -650, 900, parameter_name="Taches", texture=modele["Matiere"], sampler_type=lecture_masque)
-    lier(loin, "", tache, "UVs")
-    milieu = noeud("ScalarParameter", -650, 1150, parameter_name="Milieu", default_value=0.5)
-    centre = noeud("Subtract", -450, 900)
-    lier(tache, "G", centre, "A")
-    lier(milieu, "", centre, "B")
-    contraste = noeud("Multiply", -350, 900, const_b=14.0)
-    lier(centre, "", contraste, "A")
-    demi = noeud("Add", -250, 900, const_b=0.5)
-    lier(contraste, "", demi, "A")
-    borne = noeud("Saturate", -150, 900)
-    lier(demi, "", borne, "")
-    force = noeud("ScalarParameter", -350, 1150, parameter_name="Melange", default_value=0.0)
-    masque = noeud("Multiply", -50, 900)
-    lier(borne, "", masque, "A")
-    lier(force, "", masque, "B")
-
-    couleur = image("Couleur", 0, lecture.SAMPLERTYPE_COLOR)
-    relief = image("Relief", 300, lecture.SAMPLERTYPE_NORMAL)
-    matiere = image("Matiere", 600, lecture.SAMPLERTYPE_MASKS)
-    teinte = noeud("VectorParameter", -650, -250, parameter_name="Teinte", default_value=unreal.LinearColor(1, 1, 1, 1))
-    peint = noeud("Multiply", -350, 0)
-    autre = noeud("TextureSampleParameter2D", -650, -550, parameter_name="Autre", texture=modele["Couleur"], sampler_type=lecture.SAMPLERTYPE_COLOR)
-    lier(place, "", autre, "UVs")
-    mele = noeud("LinearInterpolate", -450, -100)
-    lier(couleur, "RGB", mele, "A")
-    lier(autre, "RGB", mele, "B")
-    lier(masque, "", mele, "Alpha")
-    lier(mele, "", peint, "A")
-    lier(teinte, "", peint, "B")
-    rendre(peint, "", "MP_BASE_COLOR")
-    rendre(relief, "RGB", "MP_NORMAL")
-    rendre(matiere, "R", "MP_AMBIENT_OCCLUSION")
-    rendre(matiere, "G", "MP_ROUGHNESS")
-    rendre(matiere, "B", "MP_METALLIC")
-    m.set_editor_property("used_with_instanced_static_meshes", True)
-    graphe.recompile_material(m)
-    actifs.save_loaded_asset(m)
-    return m
+    def finir(self, **sorties):
+        for propriete, entree in sorties.items():
+            source, sortie = entree if isinstance(entree, tuple) else (entree, "")
+            if not graphe.connect_material_property(source, sortie, getattr(unreal.MaterialProperty, "MP_" + propriete)):
+                raise RuntimeError(f"sortie refusée : {propriete}")
+        graphe.recompile_material(self.actif)
+        actifs.save_loaded_asset(self.actif)
+        return self.actif
 
 
-toutes = {nom: images(nom) for nom in SURFACES}
-base = materiau(toutes["Beton"])
-for nom, (taille, decalage, teinte, autre, melange) in SURFACES.items():
+def couleur(texte):
+    """Couleur écrite « rrvvbb », telle qu'on la voit à l'écran, en valeurs de lumière."""
+    return tuple((int(texte[i:i + 2], 16) / 255) ** 2.2 for i in (0, 2, 4))
+
+
+# Distance en mètres au haut et au bas de la pièce posée, sur ses faces verticales seulement.
+SALETE = """
+float3 milieu = GetPrimitiveData(Parameters).InstanceLocalBoundsCenter, demi = GetPrimitiveData(Parameters).InstanceLocalBoundsExtent;
+float haut = (milieu.z + demi.z - P.z) / 100, bas = (P.z - milieu.z + demi.z) / 100;
+float trace = saturate((Milieu - C) * 9 + 0.6);
+return saturate(exp(-haut / 0.7) * trace + 0.7 * exp(-bas / 0.3)) * saturate(1 - 2 * abs(N.z)) * Force;
+"""
+
+
+def surface(images):
+    m = Matiere("M_Surface")
+    n, beton = m.noeud, images["Beton"]
+    metres = n("TextureCoordinate")
+    ecart = n("Multiply", n("PerInstanceRandom"), m.nombre("Decalage", 1))
+    # Un modèle 3D a une seule image, sans tache ni saleté : une version à part, bien moins chère.
+    def selon(simple, riche):
+        return n("StaticSwitchParameter", simple, riche, parameter_name="Modele", default_value=False)
+
+    place = n("Add", n("Divide", metres, m.nombre("Taille", 2)), ecart)
+    place_autre = n("Add", n("Divide", metres, m.nombre("TailleAutre", 2)), ecart)
+    seule = {s: m.image(s, beton[s], s, place) for s in ("Couleur", "Relief", "Matiere")}
+    autre = {s: m.image(s + "Autre", beton[s], s, place_autre) for s in seule}
+
+    milieu = m.nombre("Milieu", MILIEU)
+
+    def tache(lieu, largeur, contraste):
+        """Taches de plusieurs mètres, de 0 à 1 : l'image de matière du béton, lue très agrandie."""
+        t = m.image("Taches", beton["Matiere"], "Matiere", n("Divide", lieu, const_b=largeur))
+        return n("Saturate", n("Add", n("Multiply", n("Subtract", (t, "G"), milieu), const_b=contraste), const_b=0.5))
+
+    # Sol : taches lues dans le monde, sur deux grilles tournées, pour ne montrer ni joints ni rangées.
+    ici = m.code("return float4(dot(P.xy, float2(.8, .6)), dot(P.xy, float2(-.6, .8)), dot(P.xy, float2(.39, -.92)), dot(P.xy, float2(.92, .39))) / 100;", 4, P=n("WorldPosition"))
+    un = n("ComponentMask", ici, r=True, g=True, b=False, a=False)
+    deux = n("ComponentMask", ici, r=False, g=False, b=True, a=True)
+    sol = n("Multiply", n("Add", tache(un, 19, 9), tache(deux, 47, 9)), const_b=0.5)
+    piece = tache(n("Add", metres, n("Multiply", ecart, const_b=13)), 13, 12)
+    masque = n("StaticSwitchParameter", sol, piece, parameter_name="Monde", default_value=False)
+    masque = n("Multiply", masque, m.nombre("Melange", 0))
+    meles = {s: n("LinearInterpolate", (seule[s], "RGB"), (autre[s], "RGB"), masque) for s in seule}
+
+    # Clarté propre à chaque pièce, puis coulures.
+    clair = m.code("return lerp(1, lerp(float3(.74, .74, .76), float3(1.08, 1.05, 1), H), Force);", 3, H=n("PerInstanceRandom"), Force=m.nombre("Nuance", 0))
+    traine = m.image("Taches", beton["Matiere"], "Matiere", n("Add", n("Divide", metres, n("Constant2Vector", r=2.3, g=40)), ecart))
+    sale = m.code(SALETE, 1, P=n("LocalPosition"), N=n("VertexNormalWS"), C=(traine, "G"), Milieu=milieu, Force=m.nombre("Salete", 0))
+    peint = n("Multiply", meles["Couleur"], clair)
+    peint = n("LinearInterpolate", peint, n("Multiply", peint, n("Constant3Vector", constant=unreal.LinearColor(0.22, 0.2, 0.16, 1))), sale)
+    matiere = selon((seule["Matiere"], "RGB"), meles["Matiere"])
+
+    def canal(c):
+        return n("ComponentMask", matiere, **{k: k == c for k in "rgba"})
+
+    m.actif.set_editor_property("used_with_instanced_static_meshes", True)
+    return m.finir(
+        BASE_COLOR=n("Multiply", selon((seule["Couleur"], "RGB"), peint), m.teinte("Teinte")),
+        NORMAL=selon((seule["Relief"], "RGB"), meles["Relief"]),
+        AMBIENT_OCCLUSION=canal("r"), ROUGHNESS=canal("g"), METALLIC=canal("b"))
+
+
+# Ciels peints sur un grand dôme, sans soleil ni nuages calculés : `d` est la direction du regard, `h` sa
+# hauteur, `a` et `b` deux tailles de nuages. Le jeu coupe les nuages volumétriques.
+CIELS = {
+    "Couvert": (1.6, """
+float n = saturate((a - .80) * 4 + (b - .82) * 2 + .5);
+float3 c = lerp(float3(.50, .53, .57), float3(.86, .88, .90), n);
+return lerp(float3(.80, .82, .84), c, smoothstep(0, .35, h)) * Force;"""),
+    # Dégradé plus chaud vers le soleil, bancs de nuages éclairés par-dessous. Soleil : paramètre « Soleil ».
+    "Soir": (0.8, """
+float v = saturate(dot(normalize(float3(d.xy, .001)), normalize(float3(Soleil.xy, .001))) * .5 + .5); v *= v;
+float3 bas = lerp(float3(.42, .40, .46), float3(1.05, .62, .32), v), haut = lerp(float3(.16, .24, .42), float3(.30, .33, .44), v);
+float3 ciel = lerp(bas, haut, smoothstep(0, .55, h)) + float3(.6, .375, .19) * pow(saturate(dot(d, normalize(Soleil))), 24);
+float n = smoothstep(.40, .75, saturate((a - .80) * 5 + (b - .82) * 3 + .42)) * smoothstep(.02, .18, h);
+return lerp(ciel, lerp(float3(.38, .35, .42), float3(1, .66, .46), v), n * .75) * Force;"""),
+}
+
+
+def ciel(nom, images):
+    force, peinture = CIELS[nom]
+    m = Matiere(f"M_Ciel{nom}")
+    m.actif.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.actif.set_editor_property("two_sided", True)
+    m.actif.set_editor_property("is_sky", True)
+    nuages = m.noeud("TextureObject", texture=images["Beton"]["Matiere"], sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    # Vers le soleil : hauteur 15 degrés, cap 38 [Supposé]. Le jeu y écrira celui de l'ambiance.
+    m.finir(EMISSIVE_COLOR=m.code("""float3 d = normalize(P - Oeil); float h = saturate(d.z); float2 u = d.xy / (h + .22);
+float a = Texture2DSampleLevel(Nuages, NuagesSampler, u * .09 + .13, 4).g, b = Texture2DSampleLevel(Nuages, NuagesSampler, u.yx * .23 + .41, 3).g;"""
+        + peinture, 3, P=m.noeud("WorldPosition"), Oeil=m.noeud("CameraPositionWS"), Nuages=nuages,
+        Force=m.nombre("Force", force), Soleil=m.teinte("Soleil", (-0.761, -0.595, 0.259))))
+
+
+def aplat(images):
+    """Manga : deux teintes à bord net, sans relief ni reflet."""
+    m = Matiere("M_Aplat", f"{DOSSIER}/Manga")
+    n = m.noeud
+    place = n("Add", n("Divide", n("TextureCoordinate"), const_b=9), n("PerInstanceRandom"))
+    t = m.image("Taches", images["Beton"]["Matiere"], "Matiere", place)
+    bord = n("Saturate", n("Multiply", n("Subtract", (t, "G"), const_b=0.80), const_b=40))
+    m.actif.set_editor_property("used_with_instanced_static_meshes", True)
+    return m.finir(BASE_COLOR=n("LinearInterpolate", m.teinte("Dessous"), m.teinte("Peinture"), bord),
+                   ROUGHNESS=n("Constant", r=1), SPECULAR=n("Constant", r=0))
+
+
+# Contours là où la profondeur ou l'orientation change d'un pixel à l'autre, et ombres en deux tons nets.
+# Lecture au centre exact des pixels, sinon le trait ondule. Au loin, les traits s'effacent.
+DESSIN = """
+float2 T = View.BufferSizeAndInvSize.xy, U = (floor(UV * T) + .5) / T, pas[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
+float z = SceneTextureLookup(U, 1, false).r; float3 n = SceneTextureLookup(U, 8, false).rgb; float tourne = 0; float2 saut = 0;
+for (int i = 0; i < 4; i++) {
+  float2 u = U + pas[i] / T;
+  saut[i / 2] += 1 / SceneTextureLookup(u, 1, false).r - 1 / z;
+  tourne = max(tourne, 1 - dot(n, SceneTextureLookup(u, 8, false).rgb));
+}
+float ciel = step(200000, z);
+float trait = saturate(step(.03, max(abs(saut.x), abs(saut.y)) * z) + step(.35, tourne)) * (1 - ciel) * saturate(1.25 - z / 16000);
+float3 c = Vue.rgb, b = max(Base.rgb, .02), gris = float3(.3, .59, .11);
+float r = dot(c, gris) / max(sqrt(dot(b, gris)), .12);
+float niveau = .62 + .2 * smoothstep(Seuil - .24, Seuil - .16, r) + .18 * smoothstep(Seuil - .05, Seuil + .05, r);
+float3 plat = sqrt(b) * niveau;
+plat = lerp(plat * Ombre, plat, saturate((niveau - .62) / .38));
+float g = dot(c, gris);
+float3 fond = saturate(c * (floor(g * 7 + .5) / 7 / max(g, .01)) * 1.12);
+return lerp(lerp(lerp(plat, c, saturate(z / 90000) * .7), fond, ciel), Encre, trait);
+"""
+
+
+def encre():
+    """Manga : matériau posé sur toute l'image, qui dessine les traits."""
+    m = Matiere("M_Encre", f"{DOSSIER}/Manga")
+    m.actif.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    sorte = unreal.SceneTextureId
+
+    def lue(quoi):
+        return (m.noeud("SceneTexture", scene_texture_id=quoi), "Color")
+
+    # Profondeur et orientation ne servent qu'à rendre ces deux lectures possibles dans le code.
+    m.finir(EMISSIVE_COLOR=m.code(
+        DESSIN, 3, UV=m.noeud("ScreenPosition"), Vue=lue(sorte.PPI_POST_PROCESS_INPUT0), Base=lue(sorte.PPI_BASE_COLOR),
+        Loin=lue(sorte.PPI_SCENE_DEPTH), Sens=lue(sorte.PPI_WORLD_NORMAL), Seuil=m.nombre("Seuil", 0.78),
+        Encre=m.teinte("Encre", tuple(int(ENCRE[i:i + 2], 16) / 255 for i in (0, 2, 4))), Ombre=m.teinte("Ombre", (0.82, 0.88, 1.12))))
+
+
+toutes = {nom: images(nom) for nom in IMAGES}
+base = surface(toutes)
+for nom, s in SURFACES.items():
     mi = instance(nom, base)
-    for sorte, image in toutes[nom].items():
-        graphe.set_material_instance_texture_parameter_value(mi, sorte, image)
-    graphe.set_material_instance_texture_parameter_value(mi, "Autre", toutes[autre]["Couleur"])
-    graphe.set_material_instance_scalar_parameter_value(mi, "Melange", melange)
-    graphe.set_material_instance_scalar_parameter_value(mi, "Milieu", MILIEU)
-    graphe.set_material_instance_scalar_parameter_value(mi, "Taille", taille)
-    graphe.set_material_instance_scalar_parameter_value(mi, "Decalage", decalage)
-    graphe.set_material_instance_vector_parameter_value(mi, "Teinte", unreal.LinearColor(*teinte, 1))
+    for suffixe, image in zip(("", "Autre"), s["images"]):
+        for sorte, texture in toutes[image].items():
+            graphe.set_material_instance_texture_parameter_value(mi, sorte + suffixe, texture)
+    monde = s.get("monde", False)
+    for cle, valeur in (("Taille", s["tailles"][0]), ("TailleAutre", s["tailles"][1]), ("Decalage", 0 if monde else 1),
+                        ("Melange", s["part"]), ("Salete", s.get("salete", 0)), ("Nuance", s.get("nuance", 0))):
+        graphe.set_material_instance_scalar_parameter_value(mi, cle, valeur)
+    graphe.set_material_instance_static_switch_parameter_value(mi, "Monde", monde)
+    graphe.set_material_instance_vector_parameter_value(mi, "Teinte", unreal.LinearColor(*s["teinte"], 1))
     graphe.update_material_instance(mi)
     actifs.save_loaded_asset(mi)
 for nom in OBJETS:
     objet(nom, base)
+for nom in CIELS:
+    ciel(nom, toutes)
+plat = aplat(toutes)
+for nom, (peinture, dessous) in MANGA.items():
+    mi = instance(nom, plat, f"{DOSSIER}/Manga")
+    for cle, teinte in (("Peinture", peinture), ("Dessous", dessous)):
+        graphe.set_material_instance_vector_parameter_value(mi, cle, unreal.LinearColor(*couleur(teinte), 1))
+    graphe.update_material_instance(mi)
+    actifs.save_loaded_asset(mi)
+encre()
 actifs.delete_directory(f"{DOSSIER}/Import")
-unreal.log("DRONESIM_DECORS " + " ".join([*toutes, *OBJETS]))
+unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, *OBJETS, *CIELS, "Manga"]))
