@@ -642,9 +642,11 @@ impl<'a> Replay<'a> {
             if self.quiet {
                 continue;
             }
-            let end = matches!(e, GameEvent::Lesson(LessonEvent::TryEnd { outcome, .. }) if outcome.counts());
-            if end && self.unsure > 0 {
-                self.unsure -= 1;
+            if let GameEvent::Lesson(LessonEvent::TryEnd { outcome, .. }) = e
+                && self.unsure > 0
+            {
+                // Une panne n'entre dans aucun conseil.
+                self.unsure -= u8::from(outcome.counts());
                 continue;
             }
             self.events.push((step, *e));

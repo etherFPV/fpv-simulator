@@ -1,4 +1,4 @@
-use crate::attempt::{Class, Facts};
+use crate::attempt::{Class, Facts, Return};
 use crate::measure::Sight;
 use crate::race::Race;
 use crate::{Kind, Lesson, LessonEvent, LessonView, Mode, Place, Zone};
