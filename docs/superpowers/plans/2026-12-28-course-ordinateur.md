@@ -21,7 +21,7 @@ Lu dans `main` e58d0b1, `modes-chronometre` et `modes-records`. Rien n'a été m
 | Le pilote suit le parcours | Tracé calculé depuis le document ; `.dsmap` ne l'a pas et refuse tout fichier de plus | Fichier de tracé à côté du paquet |
 | Trois tours | `Mode` refuse un nombre imposé ; `Game` oublie ses tours à la réapparition | Le classement compte les tours |
 | Départ au signal | Chronomètre lancé à la ligne | Temps de course séparé |
-| API prête pour plusieurs places | Place autre que 0 refusée | Lot J |
+| API prête pour plusieurs places | Place autre que 0 refusée | Lot J : la place du joueur reste 0, `get_race` donne les autres |
 
 ## Solution retenue
 `drone-adversaire` isole son réseau **au démarrage, avant tout thread**, puis ouvre une `Session` ordinaire. Il échange ordres, poses et événements avec le jeu par une paire de sockets Unix héritée. Le drone du joueur ne change pas et garde Configurator.
@@ -132,11 +132,18 @@ Essais :
 Essais avec Betaflight (`#[ignore]`) : un tour à 3 drones sans Unreal ; un adversaire tué, les autres finissent ; jeu tué, aucun processus restant ; ordres différents, aucun échange croisé. Budget : 45 s en parallèle des vols, sinon commande à part.
 
 ## Lot J : course jouable
-- [ ] API, numéro libre à la réunion : `add_seat(genre, niveau, graine)` avant `start` ; poses, mesures et événements par place ; état de course. Place 0 seule : rien ne change.
-- [ ] Drones adverses sans collision, semi-transparents à moins de 3 m, type toujours écrit.
-- [ ] Écran : décompte, rang, tour, écart, résultats. Menu : nombre, niveau, revanche.
-- [ ] Livrer `drone-adversaire` ; l'ajouter à `composants.sh`.
+- [x] API 16 : `add_opponent(programme, extension, carte, dossier, graine, niveau)` avant `start`, `get_race` pour les poses, le classement et l'état ; événements `DS_EVENT_RACE`. Sans adversaire, rien ne change.
+- [x] Règles : décompte de 3 s puis attente de 0,5 à 2 s [supposé] ; premier faux départ, tout le monde recommence ; second, dernière place ; 60 s pour finir après le premier. Une réapparition refait le tour en cours.
+- [ ] Drones adverses sans collision, semi-transparents à moins de 3 m, genre et niveau toujours écrits (`DroneRivals`, `DroneVersus`). Écrit, pas compilé.
+- [ ] Écran : décompte, rang, tour, écart, résultats, abandon, temps faussé par une machine trop lente. Écrit, pas compilé.
+- [ ] Menu : nombre et niveau dans la ligne « Mode », car l'écran n'a pas la place d'une ligne de plus ; « Revanche » remplace « Réapparaître » dans la pause. Branche `course-menu`, posée sur les menus. Écrit, pas compilé.
+- [x] `drone-pilot` livré à côté de la bibliothèque : `composants.sh essai` fait voler une course avec les fichiers livrés.
 - [ ] Acceptation : joueur automatique et N adversaires, 10 min, règle du lot M tenue, images relues.
+
+- [x] Faux départ : il se voit après le signal, les adversaires volent déjà. Ils sont donc relancés, et repartent du sol. Pause : les délais d'un adversaire se comptent en temps simulé. Betaflight figé 2 s : adversaire perdu, et c'est annoncé.
+- [x] Même météo pour tous : même fiche, même graine, même abri, et le vent repart de zéro pour chacun au début du décompte. Le joueur doit donc être désarmé à ce moment, et l'écran le lui dit. Milieu d'un autre monde, ou météo absente du catalogue : course refusée. Rafales trop fortes pour un niveau : course refusée, avec la raison ; limites mesurées par `METEO=… TOURS=3 scripts/niveaux.sh`.
+
+Limites de cette version : aucun vol enregistré de secours, donc un adversaire en panne abandonne, et c'est annoncé ; un adversaire arrivé n'est plus montré ; aucun son.
 
 **Première version jouable : fin de J.**
 

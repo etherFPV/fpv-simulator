@@ -45,6 +45,8 @@ echo piege >"$DRONE_ARCHIVES/piege.dext"
 gcc -std=c11 -Wall -Wextra -Werror -O1 "-I$CRATE/include" "$CRATE/tests/essai.c" -o "$SORTIE/essai" -ldl
 if [ "$MODE" = vol ]; then
   # Catalogue dont une carte se boucle en 5 s : un aller-retour à travers un portique.
+  (cd rust && cargo build -q -p drone-headless -p drone-pilot)
+  export DRONE_PILOTE="${DRONE_PILOTE:-$CIBLE/debug/drone-pilot}"
   carte() { "$CIBLE/debug/drone-map" "$@" --workspace "$CARTES" 2>/dev/null; }
   export DRONE_BASE_COURTE="$CARTES/base"
   cp -r "$DRONE_BASE" "$DRONE_BASE_COURTE"

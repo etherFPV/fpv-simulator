@@ -4,6 +4,7 @@ use crate::session::Failure;
 use crate::types::*;
 use content_id::ContentId;
 use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
+use drone_params::DroneParams;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
 use drone_runtime::{Lesson, Play};
 use map_format::Package;
@@ -342,6 +343,12 @@ impl DsCatalog {
         catalog.map(&id).map_err(failed)
     }
 
+    /// L'ordinateur sait voler cette carte avec ce drone. Relit toute la carte.
+    pub fn has_trace(&self, id: &[u8], drone: &DroneParams) -> Result<(), Failure> {
+        let (catalog, id) = self.find(id)?;
+        catalog.trace(&id, drone).map(drop).map_err(failed)
+    }
+
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {
         DsPackage::new(self.package(id)?)
     }
@@ -349,6 +356,17 @@ impl DsCatalog {
 
 pub fn failed(e: impl ToString) -> Failure {
     Failure::Failed(e.to_string())
+}
+
+/// Un adversaire ouvre seulement l'extension de base : le reste, il ne le trouverait pas.
+pub fn known_to_rivals(id: &[u8]) -> Result<(), Failure> {
+    let id = resolve(id)?;
+    if id.extension() == BASE {
+        return Ok(());
+    }
+    Err(failed(format!(
+        "Course impossible : les adversaires ne connaissent que les contenus du jeu, pas {id}"
+    )))
 }
 
 pub fn resolve(id: &[u8]) -> Result<ContentId, Failure> {

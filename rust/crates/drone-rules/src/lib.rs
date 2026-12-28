@@ -3,6 +3,7 @@
 //! temps de jeu en nanosecondes.
 mod attempt;
 mod chase;
+mod contest;
 mod game;
 mod lead;
 mod lesson;
@@ -13,9 +14,10 @@ mod zone;
 
 pub use attempt::{LessonEvent, LessonView, Outcome, Return};
 pub use chase::{BadChase, ChaseEnd, ChaseLevel, ChaseSetup, ChaseView, Spot};
+pub use contest::{Contest, LAST_CALL_NS, Standing};
 pub use game::{
     Body, Device, Events, Flight, Game, GameError, GameEvent, GameView, Pilot, Reasons, Request,
-    Tick, Timed,
+    TAKEOFF_NS, Tick, Timed,
 };
 pub use lead::{Dot, Lead, Motion, Route};
 pub use lesson::{

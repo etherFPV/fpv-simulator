@@ -5,6 +5,7 @@
 use crate::eeprom::{VersionReason, fingerprint};
 use crate::msp::{GAME_PORT, MspClient};
 use crate::process::{MSP_LIMIT, configure, prepare};
+use crate::space::Network;
 use crate::{
     AxisRates, EepromStore, LinkError, MspError, Rates, RatesType, Required, SitlPaths,
     SitlProcess, mode,
@@ -211,14 +212,14 @@ impl TuningState {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
         let lines = self.lines(wanted)?;
-        let (paths, _lock) = prepare(paths)?;
+        let (paths, _lock) = prepare(&Network::Shared, paths)?;
         let store = EepromStore::new(&paths.workdir);
         let before = store.read_valid()?;
         if fingerprint(&before) != self.eeprom {
             return Err(LinkError::SettingsChanged);
         }
         store.record()?;
-        let (copy, bytes) = configure(&paths, Some(&before), &lines, cancelled)?;
+        let (copy, bytes) = configure(&Network::Shared, &paths, Some(&before), &lines, cancelled)?;
 
         // Betaflight ne garde pas toujours ce qu'il a accepté : seule la relance le dit.
         let copy = SitlPaths {
