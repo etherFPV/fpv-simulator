@@ -183,3 +183,27 @@ fn problems_are_numbered_where_they_are() {
     let found = (0..9).any(|k| reads(k % 3, k / 3));
     assert!(found, "pas de 1 en {px} {py}");
 }
+
+#[test]
+fn a_section_shows_walls_whatever_their_foot() {
+    // Pied enterré, au ras du sol, puis au-dessus : trois murs coupés, donc trois fois la même tache.
+    let dark = |foot: f64| {
+        let (d, b, c) = ring(|m| {
+            m["layers"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "id": "fil", "gen": "cable.span",
+                "params": { "points": [[5, 5, 1], [6, 5, 1]], "poles": false } }));
+            // Un toit posé sur le mur, comme le filet d'une arène.
+            m["overrides"] = json!([{ "id": "mur", "op": "add", "target": "fil/mur",
+                "offset_m": [3, 0, foot - 1.0], "size_m": [4, 1, 5] },
+                { "id": "toit", "op": "add", "target": "fil/toit",
+                "offset_m": [3, 0, foot + 4.0], "size_m": [4, 1, 0.1] }]);
+        });
+        let image = picture(&d, &b, &c, &View::Section { z_m: 2.0 }, [400, 400]).unwrap();
+        image.rgb.chunks(3).filter(|p| *p == [44, 48, 58]).count()
+    };
+    let above = dark(0.5);
+    assert!(above > 50, "{above}");
+    assert_eq!([dark(0.0), dark(-0.5)], [above; 2]);
+}

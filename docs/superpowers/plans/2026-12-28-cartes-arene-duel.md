@@ -9,14 +9,16 @@ Conception : `2026-12-27-complement-duel-laser-design.md`, section 5. Besoins de
 - [Calculé] Des obstacles tous à 3 m des murs laissent un couloir de 60 m au pied du mur, quelle que soit leur place. Il faut des contreforts, accrochés à l'enceinte.
 - [Calculé] Aucune des dispositions cherchées à 10 obstacles ne descend sous 31 m de couloir ; 12 y arrivent.
 - [Mesuré] Le contrôle accepte la première version, sans problème, pour le 5 pouces standard.
-- Une vue en coupe de `drone-map render` ne montre pas un mur dont le pied est au niveau du sol ou enterré : le rayon part dans le mur, vers le bas, et trouve d'abord le sol. Défaut du dessin seulement, à corriger dans `map-render`.
+- [Mesuré] La vue en coupe de `drone-map render` oubliait les murs enterrés ou posés au ras du sol. Corrigé dans cette branche.
 
 ## Choix
+Choix validés avec l'équipe du duel, par simu-dev.
+
 | Choix | Raison | Si c'est faux |
 |---|---|---|
 | 12 obstacles : 6 contreforts et 6 croix, soit 6 paires | Le moins qui tienne la limite de couloir | Relâcher la limite, ou deux obstacles de plus |
-| « Couloir » : bande libre d'un mètre de large | Le laser porte à 30 m : une fente plus longue ne donne aucun tir. Un drone n'y passe pas à l'aise | Avec une ligne sans largeur, la meilleure disposition trouvée est à 35 à 40 m |
-| Obstacles sur toute la hauteur, 15 m | La limite tient à toutes les hauteurs de vol | Fenêtres et obstacles bas à l'étape 2, limite tenue entre 1 et 6 m seulement |
+| « Couloir » : bande libre d'un mètre de large | Le laser porte à 30 m : une fente plus longue ne donne aucun tir. Un drone n'y passe pas à l'aise | Des fentes plus fines restent plus longues : 35 m au mieux dans mes recherches |
+| Obstacles sur toute la hauteur, 15 m | La limite tient à toutes les hauteurs de vol | L'équipe du duel mesure le temps pour se voir ; trop long, on baisse d'abord deux paires |
 | Murs et obstacles de 50 cm, pied enterré de 50 cm | Aucun jour au sol | — |
 | Départs et stands dans le fichier de mode, pas dans la carte | Conception | — |
 
@@ -29,10 +31,10 @@ Conception : `2026-12-27-complement-duel-laser-design.md`, section 5. Besoins de
 Rien à moins de 3 m du centre d'un départ ou d'un stand ; rien au-dessus avant le filet, à 15 m.
 
 ## Étape 1 : arène grise, données seulement
-- [x] Disposition cherchée par calcul : passage le plus étroit 3,07 m, plus long couloir 29,9 m, vérifié tous les 5 cm et tous les quarts de degré.
+- [x] Disposition cherchée par calcul : passage le plus étroit 3,12 m, plus long couloir 29,2 m, vérifié tous les 5 cm et tous les quarts de degré.
 - [x] `maps/duel/arene.json`, acceptée par le contrôle.
-- [ ] Essais Rust sur la carte construite, chacun vu échouer : double de chaque obstacle à 1 cm près ; passages ; couloirs ; pas de vue entre les départs ; place libre des départs et des stands.
-- [ ] `drone-headless` : un drone lancé contre chaque mur, le filet et le sol reste dedans (équipe du duel, ou moi si elle préfère).
+- [x] Essais sur la carte construite (`map-core/tests/arena.rs`), chacun vu échouer : enceinte fermée, demi-tour à 1 cm près, passages, place libre des départs et des stands, couloirs, pas de vue entre les départs.
+- [x] Drone lancé contre les quatre murs, le sol et le filet, jusqu'à 45 m/s et dans les coins : il reste dedans à 5 mm près (`map-check/tests/arena.rs`, vu échouer sans filet).
 - [ ] Duels de la machine dans l'arène, comparés à ceux du bando (équipe du duel).
 
 ## Étape 2 : arène belle

@@ -257,10 +257,14 @@ impl<'a> Scene<'a> {
         for y in 0..size[1] {
             for x in 0..size[0] {
                 let (from, toward) = camera.ray(x as f64 + 0.5, y as f64 + 0.5);
-                if let Some(hit) = self.space.ray(from, toward, 5_000.0) {
-                    let cut = camera.cut_z.is_some() && !hit.outside;
-                    let color = if cut { CUT } else { self.shade(&hit) };
-                    image.put(x as i64, y as i64, color);
+                // Dans un solide, un regard de côté en voit la face de dedans. Vers le haut ou le bas, un
+                // plafond ou le sol collé au mur la cacherait.
+                let side = || self.space.ray(from, DVec3::new(0.6, 0.8, 0.0), 5_000.0);
+                let cut = camera.cut_z.is_some() && side().is_some_and(|h| !h.outside);
+                if cut {
+                    image.put(x as i64, y as i64, CUT);
+                } else if let Some(hit) = self.space.ray(from, toward, 5_000.0) {
+                    image.put(x as i64, y as i64, self.shade(&hit));
                 }
             }
         }
