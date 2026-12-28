@@ -290,6 +290,27 @@ fn review(
     Ok(())
 }
 
+/// Refuse un texte changé sans hausse de version : un examen commencé noterait une autre question.
+fn versions(bank: &Bank, dir: &Path) -> Result<()> {
+    let path = dir.join("empreintes.txt");
+    let failed = |e| format!("{} : {e}", path.display());
+    let old = match std::fs::read_to_string(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        read => read.map_err(failed)?,
+    };
+    let new = bank.record(&old).map_err(|ids| {
+        format!(
+            "{}, à corriger, texte changé sans hausse de version : {}",
+            path.display(),
+            ids.join(", ")
+        )
+    })?;
+    if new != old {
+        std::fs::write(&path, new).map_err(failed)?;
+    }
+    Ok(())
+}
+
 /// Compte le contenu. Échoue si une ligne du programme n'a aucune question à jour.
 fn control(bank: &Bank, today: Date) -> Result<()> {
     println!();
@@ -343,6 +364,28 @@ fn control(bank: &Bank, today: Date) -> Result<()> {
             alone.join(", ")
         );
     }
+    // Au hasard, un choix marqué sur trois serait le bon.
+    let marked = bank.questions().iter().map(Question::absolutes);
+    let (count, right) = marked.fold((0, 0), |(n, r), (c, good)| (n + c, r + usize::from(good)));
+    if right * 4 < count || right * 2 > count {
+        println!(
+            "AVERTISSEMENT : {right} bonnes réponses sur {count} choix avec « toujours », « jamais », \
+             « sauf », « seulement », « aucun », « rien » ou « si », {} attendues.",
+            count / 3
+        );
+    }
+    let no: Vec<_> = bank
+        .questions()
+        .iter()
+        .filter_map(Question::says_no)
+        .collect();
+    let right = no.iter().filter(|n| **n).count();
+    if right * 3 > no.len() * 2 || right * 3 < no.len() {
+        println!(
+            "AVERTISSEMENT : la bonne réponse est « non » {right} fois sur {} questions oui ou non.",
+            no.len()
+        );
+    }
     let sheets = bank.exam().topics().iter().flat_map(|&t| bank.sheets(t));
     println!(
         "Total : {} questions, {} fiches. Fichiers corrects.",
@@ -386,7 +429,8 @@ fn run(a: &Args) -> Result<()> {
         Exam::A1A3 => "theory-local",
         Exam::A2 => "theory-local/a2",
     };
-    let bank = load(a.content.as_deref().unwrap_or(Path::new(folder)))?;
+    let folder = a.content.as_deref().unwrap_or(Path::new(folder));
+    let bank = load(folder)?;
     if bank.exam() != exam {
         return Err("--contenu : ce dossier est celui de l'autre examen".into());
     }
@@ -408,7 +452,10 @@ fn run(a: &Args) -> Result<()> {
         (["reviser", ..], _) => review(&bank, &mut free()?, only, seed, today)?,
         (["examen"], _) => mock::exam(&bank, &mut student()?, seed)?,
         (["bilan"], _) => mock::summary(&bank, &student()?, today),
-        _ => control(&bank, today)?,
+        _ => {
+            versions(&bank, folder)?;
+            control(&bank, today)?;
+        }
     }
     Ok(())
 }

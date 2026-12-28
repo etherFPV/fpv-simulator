@@ -447,7 +447,8 @@ fn a_right_answer_easy_to_guess_is_counted() {
     assert!(!w.play(&["controler"], |_| "q").contains("AVERTISSEMENT"));
     let text = fresh(&common::content())
         .replacen("\"juste\"", "\"bien juste\"", 2)
-        .replacen("\"juste\"", "\"tout à fait juste\"", 1);
+        .replacen("\"juste\"", "\"tout à fait juste\"", 1)
+        .replace("version = 1\n", "version = 2\n");
     fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
     let all = w.play(&["controler"], |_| "q");
     let want = "plus longue dans 3 questions sur 27, dont 1 d'au moins 25 %. securite-3";
@@ -496,10 +497,82 @@ fn a_right_answer_often_apart_is_reported() {
         !w.play(&["controler"], |_| "q")
             .contains("commencent pareil")
     );
-    fs::write(w.0.join("contenu/essai.toml"), text.replacen(old, alone, 1)).unwrap();
+    let text = text
+        .replacen(old, alone, 1)
+        .replace("version = 1\n", "version = 2\n");
+    fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
     let all = w.play(&["controler"], |_| "q");
     let want = "sur 4 questions où deux choix commencent pareil, la bonne réponse est l'autre 2 fois, 1 attendues.";
     assert!(all.contains(want), "{all}");
+}
+
+/// Un mot qui ne se trouve que dans des choix faux, ou un « non » toujours juste, se devinent.
+#[test]
+fn words_that_give_the_answer_away_are_reported() {
+    let w = Work::new("mots");
+    let old = "[\"un faux\", \"juste\", \"deux faux\"]";
+    let mut version = 0;
+    let mut warnings = |choices: &[&str]| {
+        version += 1;
+        let text = fresh(&common::content());
+        let mut text = text.replace("version = 1\n", &format!("version = {version}\n"));
+        for c in choices {
+            text = text.replacen(old, c, 1);
+        }
+        fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
+        let all = w.play(&["controler"], |_| "q");
+        let lines = all.lines().filter(|l| l.contains("sur") && l.contains('«'));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let wrong = "[\"Jamais\", \"À droite\", \"S'il pleut\"]";
+    let right = "[\"À gauche\", \"Seulement ici\", \"À droite\"]";
+    // Deux choix marqués sur trois sont faux : c'est le hasard.
+    assert_eq!(warnings(&[wrong, right]), [""; 0]);
+    let all = warnings(&[wrong, wrong]);
+    assert!(
+        all.len() == 1 && all[0].contains(": 0 bonnes réponses sur 4 choix"),
+        "{all:?}"
+    );
+    let all = warnings(&[right, right]);
+    assert!(
+        all.len() == 1 && all[0].contains(": 2 bonnes réponses sur 2 choix"),
+        "{all:?}"
+    );
+
+    let no = "[\"Oui, un\", \"Non, un\", \"Oui, deux\"]";
+    let yes = "[\"Non, un\", \"Oui, un\", \"Non, deux\"]";
+    assert_eq!(warnings(&[no, yes]), [""; 0]);
+    for (choices, n) in [([no, no], 2), ([yes, yes], 0)] {
+        let all = warnings(&choices);
+        let want = format!("« non » {n} fois sur 2 questions");
+        assert!(all.iter().any(|l| l.contains(&want)), "{all:?}");
+    }
+}
+
+#[test]
+fn a_changed_text_needs_a_new_version() {
+    let w = Work::new("version");
+    let write = |text: &str| fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
+    let text = fresh(&common::content());
+    let changed = text.replacen("\"juste\"", "\"exact\"", 1);
+    write(&text);
+    w.play(&["controler"], |_| "q");
+    write(&changed);
+    // Refusé à chaque fois : un refus n'enregistre rien.
+    for _ in 0..2 {
+        let why = w.refused(&["controler"]);
+        assert!(why.contains("sans hausse de version : securite-1"), "{why}");
+    }
+    let newer = changed.replace("version = 1\n", "version = 2\n");
+    write(&newer);
+    w.play(&["controler"], |_| "q");
+    // Ni retour en arrière, ni changement d'une fiche.
+    write(&text);
+    w.refused(&["controler"]);
+    let sheet = newer.split("[[question]]").next().unwrap();
+    let title = sheet.lines().find(|l| l.starts_with("title")).unwrap();
+    write(&newer.replacen(title, "title = \"Autre\"", 1));
+    assert!(w.refused(&["controler"]).contains("version : fiche-"));
 }
 
 #[test]
