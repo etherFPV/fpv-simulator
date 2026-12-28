@@ -775,11 +775,27 @@ pub(crate) mod tests {
     #[global_allocator]
     static GLOBAL: Counting = Counting;
 
-    pub fn folder(name: &str) -> PathBuf {
+    /// Dossier d'essai, effacé même si l'essai échoue.
+    pub struct Folder(PathBuf);
+
+    impl std::ops::Deref for Folder {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    pub fn folder(name: &str) -> Folder {
         let dir = std::env::temp_dir().join(format!("records-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        dir
+        Folder(dir)
     }
 
     pub const PILOT: Pilot = Pilot {
@@ -979,6 +995,24 @@ pub(crate) mod tests {
         news.iter().filter_map(kept).collect()
     }
 
+    /// La leçon continue, et l'élève lit une fois que sa progression était abîmée.
+    #[test]
+    fn a_damaged_progress_is_told_in_flight() {
+        let root = folder("progression-abimee");
+        four_tries(&root, Device::Radio, |_| {});
+        let pages = fs::read_dir(root.join("profiles/essai/progress")).unwrap();
+        let revs = pages.map(|p| p.unwrap().path().join("rev"));
+        for rev in revs.filter_map(|rev| fs::read_dir(rev).ok()).flatten() {
+            fs::write(rev.unwrap().path(), "abîmé").unwrap();
+        }
+        let (_, news) = four_tries(&root, Device::Radio, |_| {});
+        let [note] = notes(&news)[..] else {
+            panic!("{news:?}")
+        };
+        assert!(note.contains("repart de zéro"), "{note}");
+        assert_eq!(kept(&news).len(), 4);
+    }
+
     #[test]
     fn each_try_is_kept_apart_from_the_records() {
         let root = folder("essais");
@@ -1054,7 +1088,6 @@ pub(crate) mod tests {
                 .count(),
             0
         );
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1086,7 +1119,6 @@ pub(crate) mod tests {
             seen += 1;
         }
         assert!(seen > 1_500, "{seen}");
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1129,7 +1161,6 @@ pub(crate) mod tests {
         other.fly(1_000, 2.0);
         let (view, news) = other.close();
         assert!(view.lap.is_none() && view.ghost.is_none() && news.is_empty());
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1160,7 +1191,6 @@ pub(crate) mod tests {
             ["Record sans son fantôme : fantôme : fichier abîmé"]
         );
         assert!(view.ghost.is_some(), "le nouveau record a son fantôme");
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Meilleurs tours annoncés, classés ou non.
@@ -1244,7 +1274,6 @@ pub(crate) mod tests {
                 "vol {k}"
             );
         }
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Dans la brise aucun temps n'est classé : le record à battre s'affiche quand même.
@@ -1263,7 +1292,6 @@ pub(crate) mod tests {
         let mut f = windy();
         f.fly(1_000, 2.0);
         assert_eq!(f.settle(|v| v.lap.is_some()).lap.unwrap().ns, best);
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Radio, puis manette dans le même tour : ni le record de l'une, ni celui de l'autre.
@@ -1276,7 +1304,6 @@ pub(crate) mod tests {
         f.pilot.device = Device::Gamepad;
         f.fly(20, 2.0);
         f.settle(|v| v.lap.is_none() && v.ghost.is_none());
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Le thread du profil est bloqué par le disque : la file se remplit.
@@ -1304,7 +1331,6 @@ pub(crate) mod tests {
         );
         assert_eq!(beaten(&news), [(Best::Lap, lap_ns)]);
         assert!(!root.join("profiles/essai/ghosts").exists());
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Rend au thread les faits retenus.
@@ -1342,7 +1368,6 @@ pub(crate) mod tests {
             assert_eq!(what, Best::Lap);
             assert!(laps.iter().any(|l| l.1 == ns), "{ns}");
         }
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Un seul passage perdu : ce tour n'est pas gardé avec un temps de passage en moins.
@@ -1359,7 +1384,6 @@ pub(crate) mod tests {
         let view = f.settle(|v| v.lap.is_some());
         assert_eq!(view.lap.unwrap().splits_ns.len(), 2);
         assert_eq!(beaten(&f.close().1).len(), 1);
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1381,13 +1405,12 @@ pub(crate) mod tests {
         let (_, news) = f.close();
         let told = beaten(&news);
         assert!(told.iter().all(|(what, _)| *what == Best::Lap), "{told:?}");
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn profile_unavailable() {
         let root = folder("interdit");
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
+        fs::set_permissions(&*root, fs::Permissions::from_mode(0o555)).unwrap();
         let mut f = Loop::new(&root, 1);
         f.fly(6_500, 2.0);
         assert!(f.laps.len() > 2, "le vol s'est arrêté");
@@ -1397,7 +1420,7 @@ pub(crate) mod tests {
         assert!(beaten(&news).is_empty());
 
         // Interdit après l'ouverture : un message aussi, et le record n'est pas annoncé.
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&*root, fs::Permissions::from_mode(0o755)).unwrap();
         let mut f = Loop::new(&root, 1);
         let records = root.join("profiles/essai/records");
         let end = Instant::now() + Duration::from_secs(3);
@@ -1411,7 +1434,6 @@ pub(crate) mod tests {
         assert_eq!(view.saving, Saving::Failed);
         assert_eq!(notes(&news).len(), 1, "{news:?}");
         assert!(beaten(&news).is_empty());
-        fs::remove_dir_all(root).unwrap();
     }
 
     /// Une raison ajoutée aux règles sans l'être au profil ne donne jamais un temps classé.

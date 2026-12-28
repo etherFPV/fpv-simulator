@@ -3,11 +3,27 @@ use drone_profile::*;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn folder(name: &str) -> PathBuf {
+/// Dossier d'essai, effacé même si l'essai échoue.
+struct Folder(PathBuf);
+
+impl std::ops::Deref for Folder {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn folder(name: &str) -> Folder {
     let dir = std::env::temp_dir().join(format!("drone-progres-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir
+    Folder(dir)
 }
 
 fn open(root: &Path) -> Profile {
@@ -43,7 +59,6 @@ fn three_out_of_five_finish_the_lesson_for_good() {
     assert_eq!(after.done_unix_s, done.done_unix_s);
     // Relu par un autre lancement du jeu.
     assert_eq!(open(&root).progress(LESSON, "a", RADIO).unwrap().0, after);
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -65,7 +80,6 @@ fn each_device_and_each_version_of_the_rules_starts_from_nothing() {
     assert_eq!(p.progress(LESSON, "a", GAMEPAD).unwrap().0, pad);
     // Au clavier, rien n'est gardé.
     assert!(p.add_try(LESSON, "a", "other", true, 3, 5).is_err());
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -80,25 +94,33 @@ fn records_and_progress_never_mix() {
     let records: Vec<_> = records.map(|e| e.unwrap().file_name()).collect();
     assert!(records.iter().all(|n| n.len() != 64), "{records:?}");
     open(&root);
-    fs::remove_dir_all(root).unwrap();
 }
 
-/// Deux jeux ouverts ensemble : aucun essai perdu.
+/// Deux jeux ouverts ensemble : aucun essai perdu, même quand les deux ont lu la même page avant
+/// d'écrire. Le verrou de la page, tenu ici, les fait attendre à cet endroit.
 #[test]
 fn two_games_add_to_the_same_page() {
     let root = folder("deux");
+    fly(&mut open(&root), "a", RADIO, &[true]);
+    let page = revisions(&root)[0]
+        .parent()
+        .unwrap()
+        .with_file_name(".lock");
+    let page = fs::File::options().append(true).open(page).unwrap();
+    page.lock().unwrap();
     let games: Vec<_> = (0..2)
         .map(|_| {
             let mut p = open(&root);
-            std::thread::spawn(move || fly(&mut p, "a", RADIO, &[true; 10]))
+            std::thread::spawn(move || fly(&mut p, "a", RADIO, &[true]))
         })
         .collect();
+    // Largement le temps de lire ; aucun ne peut écrire.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(games.iter().all(|g| !g.is_finished()));
+    page.unlock().unwrap();
     games.into_iter().for_each(|g| drop(g.join().unwrap()));
-    assert_eq!(
-        open(&root).progress(LESSON, "a", RADIO).unwrap().0.total,
-        20
-    );
-    fs::remove_dir_all(root).unwrap();
+    let now = open(&root).progress(LESSON, "a", RADIO).unwrap().0;
+    assert_eq!(now.total, 3);
 }
 
 /// Fichiers de la seule page du profil, du plus ancien au plus récent.
@@ -138,7 +160,6 @@ fn a_progress_that_starts_again_from_nothing_says_so() {
     }
     // Une page saine à la suite : plus rien à dire.
     assert!(p.progress(LESSON, "a", RADIO).unwrap().1.is_none());
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -159,5 +180,4 @@ fn a_damaged_page_gives_the_one_before() {
     assert!(notice.contains("la page d'avant sert"), "{notice}");
     assert_eq!(p.progress(LESSON, "a", RADIO).unwrap().0, first);
     assert_eq!(fly(&mut p, "a", RADIO, &[false]).last, [true, false]);
-    fs::remove_dir_all(root).unwrap();
 }
