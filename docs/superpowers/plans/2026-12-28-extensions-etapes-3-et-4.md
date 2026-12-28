@@ -30,7 +30,7 @@ Légende : [Vérifié] dans le code au départ ; [Mesuré] ; [Supposé] ; **[Uti
 | Décision | Raison | Si c'est faux |
 |---|---|---|
 | Pas de conteneur Unreal | Données seulement, et le jeu lit déjà les cartes. `[unreal]` et `base_release` disparaissent, avec les refabrications à chaque version du moteur | Reprendre la section 8 de la conception, qui reste écrite |
-| Archive `.dext` : tar compressé par gzip, dans un **ordre imposé** : `extension.toml`, `extension.sig` s'il existe, puis les fichiers dans l'ordre du manifeste | Le prochain nom attendu est toujours connu : un nom en double, en trop ou piégé ne correspond pas et arrête tout. `flate2` est déjà là ; `tar` s'ajoute | Le zip a deux listes de noms, qui peuvent se contredire |
+| Archive `.dext` : tar compressé par gzip, dans un **ordre imposé** : `extension.toml`, `extension.sig` s'il existe, puis les fichiers du manifeste dans l'ordre de leurs chemins | Chaque en-tête est connu d'avance : le jeu le refait et compare les 512 octets, sans interpréter celui qu'il reçoit. Seul notre outil fait donc une archive acceptée. `flate2` est déjà là ; `tar` s'ajoute | Le zip a deux listes de noms, qui peuvent se contredire |
 | Signature des octets du manifeste par ed25519, 64 octets dans `extension.sig`. Pas de bloc `[signature]` | Le manifeste contient toutes les empreintes : le signer signe tout. L'archive ne choisit rien | Un champ dans un schéma 2 |
 | Le jeu ne sait que **vérifier**. On signe avec `openssl`, par un script | Aucun code du dépôt ne manipule de clé privée | Une commande à écrire |
 | Clés publiques données à la compilation, liste **vide** par défaut | Un jeu compilé depuis le dépôt public refuse tout contenu signé, comme le veut la conception | — |
@@ -42,7 +42,7 @@ Légende : [Vérifié] dans le code au départ ; [Mesuré] ; [Supposé] ; **[Uti
 La conception impose « une seule carte par extension » à cause des conteneurs Unreal. Sans eux, la raison tombe : plusieurs cartes sont permises.
 
 ## Ce que voit le joueur
-1. Accueil, « Extensions ». L'écran montre le dossier où poser les fichiers : `~/.local/share/drone-simul/extensions/a-installer/`.
+1. Accueil, « Extensions ». L'écran montre le dossier où poser les fichiers : `~/.local/share/drone-simul/a-installer/`.
 2. Chaque archive trouvée : titre, auteur, version, taille, « Officielle » ou « Communauté, non vérifiée ». Puis « Installer ».
 3. Chaque extension installée : active, abîmée ou à mettre à jour, avec la raison. Actions : « Retirer » (confirmation : « Tes records sont gardés »), et « Revenir à la version x » s'il y en a une.
 4. Contenu retiré mais choisi avant : affiché « manquant » dans l'avant-vol, jamais remplacé en silence.
@@ -50,9 +50,9 @@ La conception impose « une seule carte par extension » à cause des conteneurs
 ## Sur le disque
 ```
 ~/.local/share/drone-simul/extensions/      ($XDG_DATA_HOME s'il est défini)
-  a-installer/            archives posées par le joueur, jamais modifiées
-  .verrou                 flock : un seul programme installe à la fois
-  .en-cours-<hasard>/     installation en cours ; effacé au prochain lancement
+  .verrou                 un seul programme installe à la fois
+  .en-cours/              installation en cours ; effacé au prochain lancement
+  .retire/                à effacer
   etherfpv.plein-air/
     etat.toml             version active, version de secours ; remplacé d'un coup
     1.0.0/                contenu contrôlé, jamais modifié ensuite
@@ -60,15 +60,15 @@ La conception impose « une seule carte par extension » à cause des conteneurs
 
 **Installer**, dans cet ordre :
 1. Prendre le verrou. Ouvrir l'archive sans suivre de lien, fichier ordinaire seulement.
-2. Lire le manifeste (4 Mio au plus) et la signature **en mémoire**. Fixer le statut. Contrôler manifeste, version du jeu, limites et place libre. **Rien n'est encore écrit.**
-3. Extraire dans `.en-cours-…`, fichier par fichier : nom attendu, taille exacte, empreinte calculée au passage. Création seulement, jamais d'écrasement.
+2. Lire le manifeste (4 Mio au plus) et la signature **en mémoire**. Fixer le statut. Contrôler manifeste, version du jeu et limites. Un disque plein se voit à l'écriture, sans dégât. **Rien n'est encore écrit.**
+3. Extraire dans `.en-cours`, fichier par fichier : nom attendu, taille exacte, empreinte calculée au passage. Création seulement, jamais d'écrasement.
 4. Exiger la fin de l'archive, sans octet en plus. Rouvrir le dossier par `ContentCatalog::open` et `check_all`.
 5. `fsync` des fichiers et des dossiers, renommer en `<id>/<version>`, `fsync` du parent.
 6. Remplacer `etat.toml` par un fichier temporaire renommé. **L'extension n'est installée qu'ici.**
 
-Arrêt avant l'étape 6 : l'ancienne version reste active. Au lancement suivant, le jeu efface `.en-cours-*` et les versions absentes de `etat.toml`, sous le verrou.
+Arrêt avant l'étape 6 : l'ancienne version reste active. Au lancement suivant, le jeu efface `.en-cours`, `.retire` et les versions absentes de `etat.toml`, sous le verrou.
 
-**Retirer** : enlever `etat.toml`, puis les dossiers. Une coupure entre les deux laisse des restes, effacés au lancement.
+**Retirer** : renommer le dossier de l'extension en `.retire`, d'un coup, puis l'effacer. Une coupure laisse un reste, effacé au lancement.
 
 **Au lancement** : pour chaque extension, signature vérifiée de nouveau, manifeste, présence et taille des fichiers. L'empreinte de chaque fichier est contrôlée au chargement, avant usage (décision 39). Un problème ne touche que son extension : le jeu démarre et le dit.
 
@@ -90,61 +90,44 @@ Arrêt avant l'étape 6 : l'ancienne version reste active. Au lancement suivant,
 
 **Hors de portée** : quelqu'un qui peut déjà écrire dans le dossier personnel et modifier le jeu lui-même.
 
-**Trou connu, avant toute version publique** : Unreal monte seul ce qu'on pose dans `Saved/Paks` [Mesuré]. Nos extensions n'y passent pas, mais un inconnu peut demander au joueur d'y mettre un fichier. Fermer ce chemin (tâche P5), ou activer la signature d'Unreal, qui demande une seconde vraie clé **[Utilisateur]**.
+**Trou connu, avant toute version publique** : Unreal monte seul ce qu'on pose dans `Saved/Paks` [Mesuré]. Nos extensions n'y passent pas, mais un inconnu peut demander au joueur d'y mettre un fichier. La tâche P5 le ferme : **obligatoire avant toute version publique** (décision 56).
 
 # Étape 3, partie Rust seule
 Ne touche pas `Plugins/`. Peut commencer tout de suite.
 
 ## Tâche R0 : vérifier avant d'écrire
-- [ ] Lire les entrées tar **brutes** avec la crate `tar` : l'interprétation des en-têtes étendus doit pouvoir être coupée. Sinon, lecteur ustar à nous.
-- [ ] `cargo deny` accepte `tar` et `ed25519-dalek` avec leurs dépendances ; aucune licence ajoutée à la liste sans raison écrite.
-- [ ] Où est écrite la version du jeu, pour `[requires] game`. S'il n'y en a pas : une constante unique, lue aussi par `empaqueter.sh`.
-- [ ] Météos, modes et mondes d'inconnus : chaque lecteur borne ses nombres et refuse NaN et infini. Sinon, corriger d'abord le lecteur.
+- [x] La crate `tar` ne sert qu'à **fabriquer** les en-têtes attendus : aucun en-tête reçu n'est interprété, sauf la taille du manifeste, bornée.
+- [x] `cargo deny` accepte `tar` et `ed25519-dalek` avec leurs dépendances ; aucune licence ajoutée à la liste sans raison écrite.
+- [x] Version du jeu : celle de l'espace de travail Rust, `drone_install::GAME_VERSION`, aujourd'hui 0.1.0. À monter à la première version publique.
+- [ ] Météos et mondes : bornes lues dans le code [Vérifié]. Reste les modes : chaque lecteur borne ses nombres et refuse NaN et infini. Sinon, corriger d'abord le lecteur.
 
 ## Tâche R1 : plusieurs extensions ouvertes ensemble
-Fichiers : `drone-runtime/src/library.rs`, `catalog.rs`.
+Fichiers : `drone-install/src/library.rs` ; `drone-runtime/src/catalog.rs` ouvre seulement ce qu'il faut.
 
-```rust
-pub struct Library { /* BTreeMap<String, Installed> */ }
-pub struct Installed { pub id: String, pub title: Title, pub version: String, pub status: Status, pub state: State }
-pub enum Status { Base, Official, Community }
-pub enum State { Active(ContentCatalog), Refused(String) }
-impl Library {
-    /// La base seule peut faire échouer l'ouverture.
-    pub fn open(base: &Path, installed: &Path, keys: &Keys) -> Result<Self, CatalogError>;
-    pub fn of(&self, id: &ContentId) -> Result<&ContentCatalog, CatalogError>;
-}
-```
-- [ ] Dossier dont le nom diffère de l'`id` du manifeste : refusé. `etherfpv.base` et `local` : interdits à l'installation.
-- [ ] Essais : zéro, une, puis deux extensions dont une abîmée ; la base et la bonne restent utilisables. Contenu d'une extension absente : erreur qui la nomme.
+- [x] Dossier dont le nom diffère de l'`id` du manifeste : refusé. `etherfpv.base` et `local` : interdits à l'installation.
+- [x] Essais : zéro, une, puis deux extensions dont une abîmée ; la base et la bonne restent utilisables. Contenu d'une extension absente : erreur qui la nomme.
 
 ## Tâche R2 : signature
 Fichier : `drone-install/src/keys.rs`, crate nouvelle, pour ne pas alourdir `drone-runtime`.
-- [ ] Message signé : `drone-extension/1`, un octet nul, puis les octets exacts du manifeste. Vérification stricte de la crate.
-- [ ] `DRONE_CLES_PUBLIQUES=<fichier>` à la compilation : nom, clé publique, révoquée ou non. Absent : liste vide. La liste est un argument des fonctions : les essais n'ont rien à recompiler.
-- [ ] Fichier `extension.sig` présent mais refusé : l'extension est refusée, jamais rétrogradée en « communauté ».
-- [ ] `scripts/signer-extension.sh DOSSIER CLE` : `openssl`, ajouté à `shell.nix`. Refuse une clé rangée dans un dépôt git ou lisible par d'autres. N'affiche jamais la clé.
-- [ ] `scripts/controler-paquet.sh` refuse un paquet contenant une clé publique nommée `essai-…`, sauf demande explicite.
-- [ ] Essai de bout en bout : clé jetable faite par `openssl` dans un dossier temporaire, signature, vérification, un octet changé, refus.
+- [x] Message signé : `drone-extension/1`, un octet nul, puis les octets exacts du manifeste. Vérification stricte de la crate.
+- [x] `DRONE_CLES_PUBLIQUES=<fichier>` à la compilation : nom, clé publique, révoquée ou non. Absent : liste vide. La liste est un argument des fonctions : les essais n'ont rien à recompiler.
+- [x] Fichier `extension.sig` présent mais refusé : l'extension est refusée, jamais rétrogradée en « communauté ».
+- [x] `scripts/signer-extension.sh DOSSIER CLE` : `openssl`, ajouté à `shell.nix`. Refuse une clé rangée dans un dépôt git ou lisible par d'autres. N'affiche jamais la clé.
+- [ ] Avec R4, quand le jeu contient cette crate : `scripts/controler-paquet.sh` refuse un paquet contenant une clé publique nommée `essai-…`, sauf demande explicite.
+- [x] Essai de bout en bout : clé jetable faite par `openssl` dans un dossier temporaire, signature, vérification, un octet changé, refus.
 
 ## Tâche R3 : archive et installation
 Fichiers : `drone-install/src/{archive,install}.rs` ; `drone-headless extension faire|installer|lister|retirer|revenir`.
 
-```rust
-pub fn pack(dir: &Path, out: &Path) -> Result<(), InstallError>;            // reproductible : dates et noms neutres
-pub fn inspect(archive: &Path, keys: &Keys) -> Result<Offer, InstallError>; // pour le menu : n'écrit rien
-pub fn install(archive: &Path, root: &Path, keys: &Keys) -> Result<Installed, InstallError>;
-pub fn remove(root: &Path, id: &str) -> Result<(), InstallError>;
-pub fn restore(root: &Path, id: &str) -> Result<(), InstallError>;          // version de secours
-pub fn clean(root: &Path) -> Result<(), InstallError>;                      // au lancement
-```
-- [ ] Même dossier, deux archives identiques à l'octet. Ni nom de compte, ni date, ni chemin de machine dedans.
-- [ ] Tous les cas du tableau des menaces. Pour chacun : **rien n'a changé** hors de `.en-cours-…`, comparé avant et après.
-- [ ] Arrêt brutal après chaque étape, puis `clean` : l'ancienne version ou la nouvelle, jamais un mélange.
-- [ ] `scripts/essai-extensions.sh` : 30 installations tuées par KILL à un moment au hasard, graine affichée.
-- [ ] Même version déjà installée : « déjà installée » si elle est intacte, réparée si elle est abîmée.
-- [ ] Retirer, réinstaller : même `map_hash`, donc records retrouvés.
-- [ ] Lecture de l'archive soumise à des octets au hasard, 60 s en contrôle complet : ni panique, ni écriture hors du dossier.
+Signatures : `drone-install/src/lib.rs`.
+
+- [x] Même dossier, deux archives identiques à l'octet. Ni nom de compte, ni date, ni chemin de machine dedans.
+- [x] Tous les cas du tableau des menaces. Pour chacun : **rien n'a changé** comparé avant et après.
+- [x] Arrêt brutal après chaque étape, puis `clean` : l'ancienne version ou la nouvelle, jamais un mélange.
+- [x] `scripts/essai-extensions.sh` : 30 installations tuées par KILL à un moment au hasard, graine affichée.
+- [x] Même version déjà installée : « déjà installée » si elle est intacte, réparée si elle est abîmée.
+- [x] Retirer, réinstaller : mêmes octets, donc même `map_hash` et records retrouvés.
+- [x] Un octet changé dans le tar, un sur treize essayé : toujours refusé. Pas d'essai au hasard de 60 s : aucun en-tête n'est interprété.
 
 ## Tâche R4 : API C
 Fichiers : `drone-cabi`, en-tête, `essai.c`. Prendre le numéro d'API suivant **au moment de la fusion** : d'autres branches l'augmentent aussi.
@@ -183,7 +166,7 @@ Indépendante du reste, à faire en premier. Vu dans le paquet Shipping : « Car
 - [ ] Extension abîmée d'un octet, puis dossier effacé à la main : le jeu démarre et le dit. Images relues.
 - [ ] Le dossier du jeu ne change pas. Records retrouvés après réinstallation, dès que le jeu les utilise.
 
-## Tâche P5 : fermer `Saved/Paks`
+## Tâche P5, obligatoire avant toute version publique : fermer `Saved/Paks`
 - [ ] Chercher comment retirer ce dossier de ceux que le moteur précompilé lit au démarrage. Essai en Shipping : le cube d'essai non signé ne doit plus être chargé.
 - [ ] Si c'est impossible : signature d'Unreal obligatoire avant toute version publique, et le dire à l'utilisateur.
 
@@ -228,7 +211,7 @@ La forêt est aujourd'hui sans feuillage. Son plan range le feuillage dans le je
 # Ordre et effort
 R0 à R4, puis E1 : Rust et données, tout de suite ; E1 modifie aussi `Source/` et l'empaquetage. P1 dès que `Plugins/` est libre, puis P2 à P5, E2 et E3. R1 à R3 peuvent être fusionnées sans rien changer au jeu.
 
-**L'étape 3 est finie** quand P4 réussit en Shipping et que chaque ligne du tableau des menaces a été vue refusée. **L'étape 4 est finie** quand le dossier E3 est prêt ; publier est une autre décision.
+**L'étape 3 est finie** quand P4 et P5 réussissent en Shipping et que chaque ligne du tableau des menaces a été vue refusée. **L'étape 4 est finie** quand le dossier E3 est prêt ; publier est une autre décision.
 
 # Écarts avec la conception, à y reporter
-Pas de `[unreal]`, de `[signature]` ni de `[[dependency]]` : la base est toujours là. `category`, `languages` et `installed_bytes` : déduits ou inutiles. Plusieurs cartes par extension. Drones de la communauté repoussés. `extension.sig` reste hors de la liste des fichiers : `ContentCatalog` doit l'admettre à la racine, et là seulement.
+Archives posées dans `a-installer/`, à côté de `extensions/`. Pas de `[unreal]`, de `[signature]` ni de `[[dependency]]` : la base est toujours là. `category`, `languages` et `installed_bytes` : déduits ou inutiles. Plusieurs cartes par extension. Drones de la communauté repoussés. `extension.sig` reste hors de la liste des fichiers : `ContentCatalog` doit l'admettre à la racine, et là seulement.

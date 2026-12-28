@@ -1,0 +1,587 @@
+//! Une archive piégée n'écrit rien, une coupure n'abîme rien, et le jeu s'ouvre toujours.
+//! Les clés sont jetables : faites ici, jamais écrites.
+use crate::install::{install_at, read_state};
+use crate::*;
+use content_id::ContentId;
+use drone_runtime::catalog::{SIGNATURE, seal};
+use ed25519_dalek::{Signer, SigningKey};
+use flate2::write::GzEncoder;
+use flate2::{Compression, read::GzDecoder};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::fs::symlink;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use tar::{EntryType, Header};
+
+const CALM: &str = include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml");
+const BASE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../extensions/etherfpv.base"
+);
+
+fn text(e: impl fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Dossier vide, propre à chaque essai.
+fn fresh(name: &str) -> PathBuf {
+    let dir = Path::new(env!("OUT_DIR")).join("essais").join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn write(path: PathBuf, bytes: &[u8]) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+fn head(id: &str, version: &str) -> String {
+    format!(
+        r#"format = "drone-extension"
+schema = 1
+id = "{id}"
+version = "{version}"
+title = {{ fr = "Essai", en = "Test" }}
+author = "Quelqu'un"
+license = "CC-BY-4.0"
+
+[[content]]
+kind = "weather"
+id = "calme"
+title = {{ fr = "Calme", en = "Calm" }}
+path = "data/calme.toml"
+"#
+    )
+}
+
+/// Dossier d'une extension d'une météo ; `seed` en distingue deux de même version.
+fn source(at: &Path, id: &str, version: &str, seed: u32) -> PathBuf {
+    let dir = at.join(format!("{id}-{version}-{seed}"));
+    let calm = CALM.replace("seed = 48213", &format!("seed = {seed}"));
+    assert_ne!(calm, CALM);
+    write(dir.join("data/calme.toml"), calm.as_bytes());
+    write(dir.join("extension.toml"), head(id, version).as_bytes());
+    seal(&dir, Some("essai")).unwrap();
+    dir
+}
+
+fn packed(dir: &Path) -> PathBuf {
+    let out = dir.with_added_extension(EXTENSION);
+    let _ = fs::remove_file(&out);
+    pack(dir, &out).unwrap();
+    out
+}
+
+fn throwaway(n: u8) -> SigningKey {
+    SigningKey::from_bytes(&[n; 32])
+}
+
+fn known(key: &SigningKey, revoked: bool) -> Keys {
+    let public = blake3::Hash::from_bytes(key.verifying_key().to_bytes()).to_hex();
+    let text = format!("[[key]]\nname = \"essai\"\npublic = \"{public}\"\nrevoked = {revoked}\n");
+    Keys::from_toml(&text).unwrap()
+}
+
+fn sign(dir: &Path, key: &SigningKey) {
+    let manifest = fs::read(dir.join("extension.toml")).unwrap();
+    let signature = key.sign(&message(&manifest)).to_bytes();
+    fs::write(dir.join(SIGNATURE), signature).unwrap();
+}
+
+/// Tous les fichiers sous `dir`, liens compris, sans le verrou.
+fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    for entry in fs::read_dir(dir).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.insert(path.clone(), vec![]);
+            found.extend(tree(&path));
+        } else if !path.ends_with(".verrou") {
+            found.insert(path.clone(), fs::read(&path).unwrap_or_default());
+        }
+    }
+    found
+}
+
+/// Version active et graine de sa météo, lues comme le fait le jeu.
+fn seen(root: &Path, id: &str) -> Result<(String, u64), String> {
+    let library = Library::open(Path::new(BASE), root, &Keys::default()).unwrap();
+    let base = ContentId::new("etherfpv.base/calme").unwrap();
+    library.of(&base).unwrap().weather(&base).unwrap();
+    let id = ContentId::new(&format!("{id}/calme")).unwrap();
+    let catalog = library.of(&id).map_err(text)?;
+    let weather = catalog.weather(&id).map_err(text)?;
+    Ok((catalog.version().into(), weather.seed))
+}
+
+#[test]
+fn a_community_extension_is_installed_read_removed_and_installed_again() {
+    let at = fresh("vie");
+    let root = at.join("racine");
+    let none = Keys::default();
+    let dir = source(&at, "ami.meteo", "1.0.0", 7);
+    let archive = packed(&dir);
+    let first = fs::read(&archive).unwrap();
+    assert_eq!(
+        first,
+        fs::read(packed(&dir)).unwrap(),
+        "archive reproductible"
+    );
+
+    let offer = inspect(&archive, &none).unwrap();
+    assert_eq!((&*offer.id, offer.status), ("ami.meteo", Status::Community));
+    assert!(!root.exists(), "regarder n'écrit rien");
+    assert!(seen(&root, "ami.meteo").is_err());
+
+    install(&archive, &root, &none).unwrap();
+    assert_eq!(seen(&root, "ami.meteo"), Ok(("1.0.0".into(), 7)));
+    let before = tree(&root);
+    assert_eq!(install(&archive, &root, &none).unwrap(), Outcome::Already);
+    assert_eq!(tree(&root), before);
+
+    remove(&root, "ami.meteo").unwrap();
+    assert_eq!(tree(&root), BTreeMap::new());
+    let gone = remove(&root, "ami.meteo");
+    assert!(matches!(gone, Err(InstallError::NotInstalled(_))));
+    install(&archive, &root, &none).unwrap();
+    assert_eq!(tree(&root), before);
+}
+
+#[test]
+fn only_our_signature_makes_an_official_extension() {
+    let at = fresh("signature");
+    let root = at.join("racine");
+    let (ours, other) = (throwaway(1), throwaway(2));
+    let keys = known(&ours, false);
+    let dir = source(&at, "etherfpv.essai", "1.0.0", 7);
+    let untrusted = |keys: &Keys, why: &str| {
+        let refused = install(&packed(&dir), &root, keys);
+        assert!(
+            matches!(refused, Err(InstallError::Untrusted(_))),
+            "{why} : {refused:?}"
+        );
+        assert!(!root.exists(), "{why}");
+    };
+    untrusted(&keys, "nom réservé, sans signature");
+    sign(&dir, &other);
+    untrusted(&keys, "autre clé");
+    sign(&dir, &ours);
+    untrusted(&Keys::default(), "jeu sans clé");
+    untrusted(&known(&ours, true), "clé révoquée");
+    // Signature du manifeste seul, sans dire à quoi elle sert.
+    let manifest = fs::read(dir.join("extension.toml")).unwrap();
+    fs::write(dir.join(SIGNATURE), ours.sign(&manifest).to_bytes()).unwrap();
+    untrusted(&keys, "signature faite pour autre chose");
+
+    sign(&dir, &ours);
+    install(&packed(&dir), &root, &keys).unwrap();
+    let opened = Library::open(Path::new(BASE), &root, &keys).unwrap();
+    let status = opened.installed()[0].state.as_ref().map(|(_, s)| *s);
+    assert_eq!(status.unwrap(), Status::Official);
+    // Contrôlée aussi à chaque lancement.
+    let place = root.join("etherfpv.essai/1.0.0/extension.toml");
+    let changed = fs::read_to_string(&place)
+        .unwrap()
+        .replace("Quelqu'un", "Quelqu'une");
+    fs::write(&place, changed).unwrap();
+    let opened = Library::open(Path::new(BASE), &root, &keys).unwrap();
+    let state = &opened.installed()[0].state;
+    assert!(matches!(state, Err(InstallError::Untrusted(_))));
+}
+
+#[test]
+fn an_unsigned_extension_only_brings_small_text_data() {
+    let at = fresh("communaute");
+    let root = at.join("racine");
+    let refused = |dir: &Path, keys: &Keys| {
+        let refused = install(&packed(dir), &root, keys);
+        assert!(
+            matches!(refused, Err(InstallError::Refused(_))),
+            "{refused:?}"
+        );
+        assert!(!root.exists());
+    };
+    let base = Path::new(BASE);
+    // Un drone apporte des réglages Betaflight.
+    let drone = at.join("drone");
+    for file in ["physics.toml", "betaflight.txt"] {
+        let text = fs::read_to_string(base.join("data/drones/5inch-6s").join(file)).unwrap();
+        let text = text.replace("etherfpv.base/5inch-6s", "ami.drone/x");
+        write(drone.join("data/x").join(file), text.as_bytes());
+    }
+    let sheet = head("ami.drone", "1.0.0").replace("\"weather\"", "\"drone\"");
+    let sheet = sheet
+        .replace("\"calme\"", "\"x\"")
+        .replace("data/calme.toml", "data/x");
+    write(drone.join("extension.toml"), sheet.as_bytes());
+    seal(&drone, Some("essai")).unwrap();
+    refused(&drone, &Keys::default());
+
+    let extra = source(&at, "ami.binaire", "1.0.0", 7);
+    write(extra.join("data/plugin.so"), b"\x7fELF");
+    seal(&extra, Some("essai")).unwrap();
+    refused(&extra, &Keys::default());
+
+    // Une signature ne sert qu'à nos noms : elle ne rassure jamais à tort.
+    let signed = source(&at, "ami.signe", "1.0.0", 7);
+    let key = throwaway(1);
+    sign(&signed, &key);
+    refused(&signed, &known(&key, false));
+}
+
+/// Fichiers d'une archive, en-tête compris, à piéger avant de la refaire.
+fn entries(archive: &Path) -> Vec<(Header, Vec<u8>)> {
+    let file = fs::File::open(archive).unwrap();
+    let mut tar = tar::Archive::new(GzDecoder::new(file));
+    let entries = tar.entries().unwrap().map(|e| {
+        let mut e = e.unwrap();
+        let mut bytes = vec![];
+        e.read_to_end(&mut bytes).unwrap();
+        (e.header().clone(), bytes)
+    });
+    entries.collect()
+}
+
+fn raw(entries: &[(Header, Vec<u8>)]) -> Vec<u8> {
+    let mut tar = vec![];
+    for (header, bytes) in entries {
+        tar.extend(header.as_bytes());
+        tar.extend(bytes);
+        tar.resize(tar.len().next_multiple_of(512), 0);
+    }
+    tar.resize(tar.len() + 1024, 0);
+    tar
+}
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut gz = GzEncoder::new(vec![], Compression::fast());
+    gz.write_all(bytes).unwrap();
+    gz.finish().unwrap()
+}
+
+#[test]
+fn a_trapped_archive_changes_nothing() {
+    let at = fresh("pieges");
+    let root = at.join("racine");
+    let none = Keys::default();
+    install(&packed(&source(&at, "ami.meteo", "1.0.0", 7)), &root, &none).unwrap();
+    let before = tree(&root);
+    let good = entries(&packed(&source(&at, "ami.meteo", "1.1.0", 8)));
+    assert_eq!(good.len(), 2, "manifeste et météo");
+
+    let kind = |kind: EntryType, link: &str| {
+        let mut e = good.clone();
+        e[1].0.set_entry_type(kind);
+        if !link.is_empty() {
+            e[1].0.set_link_name(link).unwrap();
+        }
+        e[1].0.set_cksum();
+        raw(&e)
+    };
+    let named = |name: &str| {
+        let mut e = good.clone();
+        let field = &mut e[1].0.as_old_mut().name;
+        field.fill(0);
+        field[..name.len()].copy_from_slice(name.as_bytes());
+        e[1].0.set_cksum();
+        raw(&e)
+    };
+    let mut twice = good.clone();
+    twice.push(good[1].clone());
+    let mut swapped = good.clone();
+    swapped.swap(0, 1);
+    let mut dated = good.clone();
+    dated[1].0.set_mtime(1);
+    dated[1].0.set_cksum();
+    let mut other = good.clone();
+    other[1].1[0] ^= 1;
+    let whole = raw(&good);
+    let mut hidden = whole.clone();
+    let end = 512 + good[0].1.len();
+    assert_ne!(end % 512, 0, "rien à cacher");
+    hidden[end] = 1;
+    let mut huge = good.clone();
+    huge[0].0.set_size(5 << 20);
+    huge[0].0.set_cksum();
+
+    let traps = [
+        ("lien", gzip(&kind(EntryType::Symlink, "/etc/passwd"))),
+        ("lien dur", gzip(&kind(EntryType::Link, "extension.toml"))),
+        ("tube", gzip(&kind(EntryType::Fifo, ""))),
+        ("périphérique", gzip(&kind(EntryType::Char, ""))),
+        ("dossier", gzip(&kind(EntryType::Directory, ""))),
+        ("en-tête étendu", gzip(&kind(EntryType::XHeader, ""))),
+        ("nom long", gzip(&kind(EntryType::GNULongName, ""))),
+        ("chemin ..", gzip(&named("../../piege.toml"))),
+        ("chemin absolu", gzip(&named("/tmp/piege.toml"))),
+        ("casse", gzip(&named("data/CALME.toml"))),
+        ("doublon", gzip(&raw(&twice))),
+        ("fichier absent", gzip(&raw(&good[..1]))),
+        ("ordre", gzip(&raw(&swapped))),
+        ("date", gzip(&raw(&dated))),
+        ("contenu changé", gzip(&raw(&other))),
+        ("données cachées", gzip(&hidden)),
+        ("manifeste énorme", gzip(&raw(&huge))),
+        ("coupée", gzip(&whole)[..200].to_vec()),
+        ("sans fin", gzip(&whole[..whole.len() - 1024])),
+        ("tar prolongé", gzip(&[&whole[..], &[0; 512]].concat())),
+        ("suite", [gzip(&whole), b"suite".to_vec()].concat()),
+        ("deux gzip", [gzip(&whole), gzip(&whole)].concat()),
+        ("vide", vec![]),
+        ("autre chose", b"PK\x03\x04".to_vec()),
+    ];
+    let archive = at.join("piege.dext");
+    for (name, bytes) in traps {
+        fs::write(&archive, bytes).unwrap();
+        let refused = install(&archive, &root, &none);
+        assert!(
+            matches!(refused, Err(InstallError::Archive(_))),
+            "{name} : {refused:?}"
+        );
+        assert_eq!(tree(&root), before, "{name}");
+    }
+    // Le témoin : la même archive, sans piège, s'installe.
+    fs::write(&archive, gzip(&whole)).unwrap();
+    install(&archive, &root, &none).unwrap();
+}
+
+/// Le manifeste lui-même est piégé : il est refusé avant toute écriture.
+#[test]
+fn a_trapped_manifest_is_refused_before_writing() {
+    let at = fresh("manifeste");
+    let root = at.join("racine");
+    let good = entries(&packed(&source(&at, "ami.meteo", "1.0.0", 7)));
+    let with = |change: &dyn Fn(String) -> String, content: &[u8]| {
+        let mut e = good.clone();
+        e[0].1 = change(String::from_utf8(e[0].1.clone()).unwrap()).into_bytes();
+        let size = e[0].1.len() as u64;
+        e[0].0.set_size(size);
+        e[0].0.set_cksum();
+        e[1].1 = content.to_vec();
+        e[1].0.set_size(content.len() as u64);
+        e[1].0.set_cksum();
+        let archive = at.join("piege.dext");
+        fs::write(&archive, gzip(&raw(&e))).unwrap();
+        let refused = install(&archive, &root, &Keys::default()).unwrap_err();
+        assert!(!root.exists(), "{refused}");
+        refused
+    };
+    let calm = &good[1].1;
+    for name in [
+        "../calme.toml",
+        "/calme.toml",
+        "data/nul.toml",
+        "data//calme.toml",
+    ] {
+        let e = with(&|t| t.replace("data/calme.toml", name), calm);
+        assert!(matches!(e, InstallError::Content(_)), "{name} : {e}");
+    }
+    let repeated = |t: String| {
+        let from = t.find("[[file]]").unwrap();
+        format!("{t}\n{}", &t[from..])
+    };
+    assert!(matches!(with(&repeated, calm), InstallError::Content(_)));
+    // Bon à tous égards, sauf la taille.
+    let huge = |t: String| format!("{}\n{t}", "#".repeat(5 << 20));
+    assert!(matches!(with(&huge, calm), InstallError::Archive(_)));
+    let drone = |t: String| t.replace("\"weather\"", "\"drone\"");
+    assert!(matches!(with(&drone, calm), InstallError::Refused(_)));
+    let base = |t: String| t.replace("ami.meteo", "etherfpv.base");
+    assert!(matches!(with(&base, calm), InstallError::Refused(_)));
+    let later = |t: String| {
+        t.replace(
+            "\n[[content]]",
+            "\n[requires]\ngame = \"999.0.0\"\n\n[[content]]",
+        )
+    };
+    assert!(matches!(with(&later, calm), InstallError::NeedsGame(_)));
+
+    // Bombe : 64 Mio de zéros annoncés, quelques dizaines de Kio d'archive.
+    let zeros = vec![0; 64 << 20];
+    let size = format!("bytes = {}", calm.len());
+    let bomb = |t: String| {
+        assert!(t.contains(&size));
+        t.replace(&size, &format!("bytes = {}", zeros.len()))
+    };
+    assert!(matches!(with(&bomb, &zeros), InstallError::Archive(_)));
+}
+
+/// Un octet changé n'importe où dans le tar se voit toujours.
+#[test]
+fn any_changed_byte_is_refused() {
+    let at = fresh("octets");
+    let root = at.join("racine");
+    let good = entries(&packed(&source(&at, "ami.meteo", "1.0.0", 7)));
+    let (whole, manifest) = (raw(&good), good[0].1.len());
+    let archive = at.join("piege.dext");
+    for i in (0..whole.len()).step_by(13) {
+        let mut bytes = whole.clone();
+        bytes[i] ^= 1 << (i % 8);
+        fs::write(&archive, gzip(&bytes)).unwrap();
+        // Le manifeste n'est protégé que par une signature : seul son contenu peut différer.
+        let in_manifest = (512..512 + manifest).contains(&i);
+        let done = install(&archive, &root, &Keys::default());
+        assert!(done.is_err() || in_manifest, "octet {i}");
+        if done.is_ok() {
+            fs::remove_dir_all(&root).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_cut_installation_leaves_the_old_version_or_the_new_one() {
+    let none = Keys::default();
+    let steps = ["extraite", "ancienne écartée", "posée", "active"];
+    for first in [true, false] {
+        for cut in steps {
+            let at = fresh(&format!("coupure-{first}-{cut}"));
+            let root = at.join("racine");
+            if !first {
+                install(&packed(&source(&at, "ami.meteo", "1.0.0", 7)), &root, &none).unwrap();
+            }
+            // Reste abîmé de la nouvelle version : il faut l'écarter.
+            write(root.join("ami.meteo/1.1.0/extension.toml"), b"");
+            let new = packed(&source(&at, "ami.meteo", "1.1.0", 8));
+            // Une panique ne nettoie rien, comme un programme tué.
+            let mut met = false;
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                install_at(&new, &root, &none, &mut |step| {
+                    if step == cut {
+                        met = true;
+                        panic!("coupure voulue");
+                    }
+                })
+            }));
+            assert!(met && result.is_err(), "{cut} jamais atteinte");
+
+            let expected = match (cut, first) {
+                ("active", _) => Ok(("1.1.0".into(), 8)),
+                (_, true) => Err(()),
+                (_, false) => Ok(("1.0.0".into(), 7)),
+            };
+            assert_eq!(seen(&root, "ami.meteo").map_err(drop), expected, "{cut}");
+            clean(&root).unwrap();
+            assert_eq!(
+                seen(&root, "ami.meteo").map_err(drop),
+                expected,
+                "{cut}, nettoyé"
+            );
+            let mut left: Vec<_> = fs::read_dir(&root)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            left.retain(|n| n != ".verrou");
+            assert_eq!(
+                left.len(),
+                usize::from(expected.is_ok()),
+                "{cut} : {left:?}"
+            );
+            if expected == Ok(("1.0.0".into(), 7)) {
+                assert!(!root.join("ami.meteo/1.1.0").exists(), "{cut} : reste");
+            }
+            install(&new, &root, &none).unwrap();
+            assert_eq!(seen(&root, "ami.meteo"), Ok(("1.1.0".into(), 8)));
+        }
+    }
+}
+
+#[test]
+fn one_older_version_is_kept_to_go_back() {
+    let at = fresh("versions");
+    let root = at.join("racine");
+    let none = Keys::default();
+    let make = |v: &str, seed| packed(&source(&at, "ami.meteo", v, seed));
+    // 1.10 suit 1.9 : des nombres, pas du texte.
+    let (old, middle, new) = (make("1.8.0", 1), make("1.9.0", 2), make("1.10.0", 3));
+    for archive in [&old, &middle, &new] {
+        install(archive, &root, &none).unwrap();
+    }
+    assert!(!root.join("ami.meteo/1.8.0").exists());
+    let refused = install(&middle, &root, &none);
+    assert!(
+        matches!(refused, Err(InstallError::Older(_))),
+        "{refused:?}"
+    );
+    assert_eq!(seen(&root, "ami.meteo"), Ok(("1.10.0".into(), 3)));
+    assert_eq!(restore(&root, "ami.meteo", &none).unwrap(), "1.9.0");
+    assert_eq!(seen(&root, "ami.meteo"), Ok(("1.9.0".into(), 2)));
+    install(&new, &root, &none).unwrap();
+    assert_eq!(seen(&root, "ami.meteo"), Ok(("1.10.0".into(), 3)));
+    // Même numéro, autre contenu.
+    let refused = install(&make("1.10.0", 4), &root, &none);
+    assert!(
+        matches!(refused, Err(InstallError::Refused(_))),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_damaged_extension_is_named_then_repaired() {
+    let at = fresh("abimee");
+    let root = at.join("racine");
+    let none = Keys::default();
+    let archive = packed(&source(&at, "ami.meteo", "1.0.0", 7));
+    install(&packed(&source(&at, "ami.autre", "1.0.0", 9)), &root, &none).unwrap();
+    let dir = root.join("ami.meteo");
+    let file = dir.join("1.0.0/data/calme.toml");
+    let damages: [(&str, &dyn Fn()); 6] = [
+        ("octet changé", &|| {
+            let mut bytes = fs::read(&file).unwrap();
+            bytes[0] ^= 1;
+            fs::write(&file, bytes).unwrap();
+        }),
+        ("fichier retiré", &|| fs::remove_file(&file).unwrap()),
+        ("lien", &|| {
+            let real = at.join("ailleurs.toml");
+            fs::rename(&file, &real).unwrap();
+            symlink(&real, &file).unwrap();
+        }),
+        ("fichier ajouté", &|| {
+            fs::write(dir.join("1.0.0/x"), "").unwrap()
+        }),
+        ("version effacée", &|| {
+            fs::remove_dir_all(dir.join("1.0.0")).unwrap()
+        }),
+        ("état illisible", &|| {
+            fs::write(dir.join("etat.toml"), "active = \"../..\"").unwrap();
+        }),
+    ];
+    for (name, damage) in damages {
+        install(&archive, &root, &none).unwrap();
+        assert!(seen(&root, "ami.meteo").is_ok(), "{name}");
+        damage();
+        clean(&root).unwrap();
+        assert!(seen(&root, "ami.meteo").is_err(), "{name}");
+        assert_eq!(seen(&root, "ami.autre"), Ok(("1.0.0".into(), 9)), "{name}");
+    }
+    // Un nom de version devient un dossier : jamais un chemin.
+    assert!(read_state(&dir).is_err());
+    install(&archive, &root, &none).unwrap();
+    assert_eq!(seen(&root, "ami.meteo"), Ok(("1.0.0".into(), 7)));
+    // Un dossier renommé ne donne pas un autre nom à l'extension.
+    fs::rename(&dir, root.join("ami.faux")).unwrap();
+    let library = Library::open(Path::new(BASE), &root, &none).unwrap();
+    let renamed = library.installed().iter().find(|i| i.id == "ami.faux");
+    assert!(renamed.unwrap().state.is_err());
+}
+
+#[test]
+fn two_programs_never_install_together() {
+    let at = fresh("ensemble");
+    let root = at.join("racine");
+    let none = Keys::default();
+    let archive = packed(&source(&at, "ami.meteo", "1.0.0", 7));
+    let mut inside = None;
+    install_at(&archive, &root, &none, &mut |step| {
+        if step == "extraite" {
+            inside = Some((install(&archive, &root, &none), clean(&root)));
+        }
+    })
+    .unwrap();
+    let (second, cleaned) = inside.unwrap();
+    assert!(matches!(second, Err(InstallError::Busy)));
+    assert!(matches!(cleaned, Err(InstallError::Busy)));
+    assert!(seen(&root, "ami.meteo").is_ok());
+}

@@ -2,6 +2,7 @@
 mod complete;
 mod contents;
 mod course;
+mod extension;
 mod game;
 mod lesson;
 mod monde;
@@ -54,6 +55,12 @@ drone-headless <commande> [options], depuis la racine du dépôt
   contenu DOSSIER        contrôle une extension et liste ses contenus
     --sceller            refait d'abord les empreintes de ses fichiers
     --origine TEXTE      avec --sceller : d'où viennent les fichiers nouveaux
+  extension faire DOSSIER ARCHIVE.dext
+  extension installer ARCHIVE.dext RACINE
+  extension retirer|revenir ID RACINE
+  extension lister BASE RACINE
+                         extensions du joueur, comme dans le jeu ; BASE : extensions/etherfpv.base
+    --cles FICHIER       clés publiques acceptées ; sinon, celles de la compilation
 
   --journal FICHIER      enregistre le vol
   --secondes N           durée de la mesure (60)
@@ -387,6 +394,7 @@ fn run() -> Result<u8, String> {
             Ok(u8::from(steps == 0))
         }
         "contenu" => contents::run(args).map(|()| 0),
+        "extension" => extension::run(args).map(|()| 0),
         "radio" => radio::calibrate().map(|()| 0),
         _ => Err(HELP.into()),
     }

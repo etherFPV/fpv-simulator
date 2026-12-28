@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Extensions, de bout en bout et avec le vrai programme : signature par une clé jetable, puis
+# installations tuées au hasard. Usage : nix-shell --run "scripts/essai-extensions.sh [GRAINE]"
+set -euo pipefail
+RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export DRONE_HEADLESS="${DRONE_HEADLESS:-$RACINE/rust/target/release/drone-headless}"
+BASE="$RACINE/extensions/etherfpv.base"
+E="$(mktemp -d)" # hors du dépôt : la clé jetable s'y trouve
+trap 'rm -rf "$E"' EXIT
+rate() { echo "ÉCHEC : $1" >&2; exit 1; }
+ext() { "$DRONE_HEADLESS" extension "$@"; }
+# refuse MOTIF COMMANDE… : elle doit échouer, pour cette raison.
+refuse() {
+  local motif="$1" sortie
+  shift
+  ! sortie="$("$@" 2>&1)" || rate "accepté : $*"
+  grep -q "$motif" <<<"$sortie" || rate "« $motif » attendu, reçu : $sortie"
+}
+# faire VERSION GRAINE_METEO : une extension à nos couleurs, assez lourde pour être coupée en route.
+faire() {
+  local d="$E/v$1"
+  mkdir -p "$d/data/maps"
+  cp -r "$BASE/data/maps/bando" "$d/data/maps/"
+  sed "s/^seed = .*/seed = $2/" "$BASE/data/weather/calme.toml" >"$d/data/calme.toml"
+  for i in $(seq 40); do head -c 200000 /dev/urandom >"$d/data/poids-$i.bin"; done
+  cat >"$d/extension.toml" <<FIN
+format = "drone-extension"
+schema = 1
+id = "etherfpv.essai"
+version = "$1"
+title = { fr = "Essai", en = "Test" }
+author = "etherFPV"
+license = "CC-BY-4.0"
+
+[[content]]
+kind = "weather"
+id = "calme"
+title = { fr = "Calme", en = "Calm" }
+path = "data/calme.toml"
+FIN
+  "$DRONE_HEADLESS" contenu "$d" --sceller --origine essai >/dev/null
+}
+
+(umask 077 && openssl genpkey -algorithm ed25519 -out "$E/essai.pem" && openssl genpkey -algorithm ed25519 -out "$E/autre.pem") 2>/dev/null
+signer() { "$RACINE/scripts/signer-extension.sh" "$@"; }
+signer --publique "$E/essai.pem" essai-jetable >"$E/cles.toml"
+faire 1.0.0 1
+faire 1.1.0 2
+
+ext faire "$E/v1.0.0" "$E/nue.dext"
+refuse "réservé aux extensions signées" ext installer "$E/nue.dext" "$E/racine" --cles "$E/cles.toml"
+signer "$E/v1.0.0" "$E/autre.pem" >/dev/null
+ext faire "$E/v1.0.0" "$E/autre.dext"
+refuse "signature refusée" ext installer "$E/autre.dext" "$E/racine" --cles "$E/cles.toml"
+for v in 1.0.0 1.1.0; do
+  signer "$E/v$v" "$E/essai.pem" >/dev/null
+  ext faire "$E/v$v" "$E/$v.dext"
+done
+: >"$E/aucune.toml"
+refuse "signature refusée" ext installer "$E/1.0.0.dext" "$E/racine" --cles "$E/aucune.toml"
+[ ! -e "$E/racine" ] || rate "un refus a écrit"
+chmod 644 "$E/autre.pem"
+refuse "lisible par d'autres" signer "$E/v1.0.0" "$E/autre.pem"
+git init -q "$E/depot" && install -m 600 "$E/autre.pem" "$E/depot/cle.pem"
+refuse "dépôt git" signer "$E/v1.0.0" "$E/depot/cle.pem"
+echo "Signature : clé jetable acceptée, absente, autre et inconnue refusées"
+
+GRAINE="${1:-$RANDOM}"
+RANDOM=$GRAINE
+R="$E/racine"
+etat() { ext lister "$BASE" "$R" --cles "$E/cles.toml"; }
+OFFICIELLE=$'etherfpv.essai\t%s\tofficielle'
+ext installer "$E/1.0.0.dext" "$R" --cles "$E/cles.toml" >/dev/null
+debut=$(date +%s%N)
+ext installer "$E/1.1.0.dext" "$R" --cles "$E/cles.toml" >/dev/null
+duree=$((($(date +%s%N) - debut) / 1000))
+tuees=0 ecriture=0 nouvelles=0
+for i in $(seq 30); do
+  rm -rf "$R"
+  ext installer "$E/1.0.0.dext" "$R" --cles "$E/cles.toml" >/dev/null
+  # Lancé sans fonction : le KILL doit viser le programme, pas un shell.
+  "$DRONE_HEADLESS" extension installer "$E/1.1.0.dext" "$R" --cles "$E/cles.toml" >/dev/null 2>&1 &
+  pid=$!
+  attente=$((RANDOM * duree * 5 / 4 / 32768))
+  sleep "$(printf '%d.%06d' $((attente / 1000000)) $((attente % 1000000)))"
+  kill -KILL "$pid" 2>/dev/null || true
+  code=0
+  wait "$pid" 2>/dev/null || code=$?
+  [ "$code" != 137 ] || tuees=$((tuees + 1))
+  # Coupée pendant la copie : le cas qui compte le plus.
+  [ ! -e "$R/.en-cours" ] || ecriture=$((ecriture + 1))
+  vu="$(etat)"
+  # shellcheck disable=SC2059
+  case "$vu" in
+    "$(printf "$OFFICIELLE" 1.0.0)" | "$(printf "$OFFICIELLE" 1.1.0)") ;;
+    *) rate "coupure $i, graine $GRAINE : $vu" ;;
+  esac
+  v="$(cut -f2 <<<"$vu")"
+  [ "$v" = 1.0.0 ] || nouvelles=$((nouvelles + 1))
+  diff -r "$E/v$v" "$R/etherfpv.essai/$v" >/dev/null || rate "coupure $i, graine $GRAINE : $v mélangée"
+  [ ! -e "$R/.en-cours" ] && [ ! -e "$R/.retire" ] || rate "coupure $i, graine $GRAINE : reste non effacé"
+done
+[ "$tuees" -ge 10 ] && [ "$ecriture" -ge 5 ] && [ "$nouvelles" -ge 1 ] ||
+  rate "$tuees tuées, $ecriture pendant la copie, $nouvelles finies sur 30, graine $GRAINE : essai sans valeur"
+echo "Coupures : $tuees installations tuées sur 30, dont $ecriture pendant la copie ; $nouvelles nouvelles versions actives ; graine $GRAINE ; jamais de mélange"

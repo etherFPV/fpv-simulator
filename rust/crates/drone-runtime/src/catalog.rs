@@ -18,7 +18,9 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use weather::{Planet, Scenario};
 
-const MANIFEST: &str = "extension.toml";
+pub const MANIFEST: &str = "extension.toml";
+/// Signature du manifeste, absente de sa liste. Le catalogue l'admet sans la juger.
+pub const SIGNATURE: &str = "extension.sig";
 const SCHEMA: u32 = 1;
 /// Nom pendant l'écriture, avant de prendre la place du manifeste.
 const PART: &str = ".extension.toml.part";
@@ -140,9 +142,17 @@ struct Manifest {
     title: Title,
     author: String,
     license: String,
+    requires: Option<Requires>,
     content: Vec<Declared>,
     #[serde(default)]
     file: Vec<Listed>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Requires {
+    /// Version la plus ancienne du jeu qui sait lire cette extension.
+    game: String,
 }
 
 #[derive(Deserialize)]
@@ -193,8 +203,16 @@ impl Manifest {
             return Err(bad(format!("version « {} » : {message}", self.version)));
         }
         check_title(&self.title, "extension")?;
-        filled(&self.author, "author")?;
+        // Montré au joueur, comme les titres.
+        if self.author.trim().is_empty() || !content_id::is_line(&self.author, MAX_TITLE) {
+            let message = format!("author : 1 à {MAX_TITLE} caractères affichables attendus");
+            return Err(bad(message));
+        }
         filled(&self.license, "license")?;
+        let game = self.requires.map(|r| r.game);
+        if game.as_deref().is_some_and(|v| !is_version(v)) {
+            return Err(bad("requires.game : trois nombres attendus, comme 1.0.0"));
+        }
 
         if self.file.len() > MAX_FILES {
             return Err(bad(format!("plus de {MAX_FILES} fichiers")));
@@ -209,6 +227,7 @@ impl Manifest {
         let mut files = BTreeMap::new();
         let mut names = Names::default();
         names.add(MANIFEST)?;
+        names.add(SIGNATURE)?;
         for f in self.file {
             check_path(&f.path)?;
             names.add(&f.path)?;
@@ -225,6 +244,10 @@ impl Manifest {
 
         let mut catalog = ContentCatalog {
             dir: dir.into(),
+            id: self.id,
+            title: self.title,
+            author: self.author,
+            game,
             files,
             entries: vec![],
             places: BTreeMap::new(),
@@ -233,7 +256,7 @@ impl Manifest {
         };
         for c in self.content {
             check_part(&c.id).map_err(bad)?;
-            let id = ContentId::resolve(&c.id, &self.id).map_err(bad)?;
+            let id = ContentId::resolve(&c.id, &catalog.id).map_err(bad)?;
             let known = KINDS.iter().find(|(kind, _)| *kind == c.kind);
             let kind = known.ok_or_else(|| bad(format!("{id} : genre « {} » inconnu", c.kind)))?;
             check_title(&c.title, &c.id)?;
@@ -321,6 +344,10 @@ impl Names {
 #[derive(Debug)]
 pub struct ContentCatalog {
     dir: PathBuf,
+    id: String,
+    title: Title,
+    author: String,
+    game: Option<String>,
     /// Taille et empreinte de chaque fichier.
     files: BTreeMap<String, (u64, blake3::Hash)>,
     /// Dans l'ordre du manifeste.
@@ -339,8 +366,18 @@ impl ContentCatalog {
     /// Contrôle le manifeste, puis la présence et la taille de chaque fichier. Un contenu
     /// incomplet reste dans la liste : voir [`Self::problem`].
     pub fn open(dir: &Path) -> Result<Self, CatalogError> {
-        let mut catalog = Manifest::parse(&read_manifest(dir)?)?.check(dir)?;
-        let (found, closed) = walk(dir)?;
+        Self::declared(dir, &read_manifest(dir)?)?.compare()
+    }
+
+    /// Contrôle le seul texte d'un manifeste. Rien n'est lu dans `dir` : voir [`Self::compare`].
+    pub fn declared(dir: &Path, manifest: &str) -> Result<Self, CatalogError> {
+        Manifest::parse(manifest)?.check(dir)
+    }
+
+    /// Compare la liste du manifeste au dossier.
+    pub fn compare(self) -> Result<Self, CatalogError> {
+        let mut catalog = self;
+        let (found, closed) = walk(&catalog.dir)?;
         // En premier : ce qui manque dessous n'en est que la suite.
         let closed = closed.into_iter();
         let mut faults: Vec<Fault> = closed
@@ -376,8 +413,31 @@ impl ContentCatalog {
         Ok(catalog)
     }
 
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn title(&self) -> &Title {
+        &self.title
+    }
+
+    pub fn author(&self) -> &str {
+        &self.author
+    }
+
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// Version la plus ancienne du jeu qui convient. `None` : toutes.
+    pub fn needs_game(&self) -> Option<&str> {
+        self.game.as_deref()
+    }
+
+    /// Chemin, taille et empreinte de chaque fichier déclaré, dans l'ordre des chemins.
+    pub fn files(&self) -> impl Iterator<Item = (&str, u64, blake3::Hash)> {
+        let files = self.files.iter();
+        files.map(|(path, &(bytes, hash))| (path.as_str(), bytes, hash))
     }
 
     /// Problème vu à l'ouverture. `None` ne dit rien des empreintes, contrôlées au chargement.
@@ -539,8 +599,9 @@ impl ContentCatalog {
     }
 
     /// Lit un fichier une seule fois : les octets rendus sont ceux contrôlés.
-    fn read(&self, path: &str) -> Result<Vec<u8>, CatalogError> {
-        let (size, hash) = self.files[path];
+    pub fn read(&self, path: &str) -> Result<Vec<u8>, CatalogError> {
+        let known = self.files.get(path);
+        let &(size, hash) = known.ok_or_else(|| CatalogError::Unlisted(path.into()))?;
         let bytes = read_file(&self.dir, path, size)?;
         if bytes.len() as u64 != size || blake3::hash(&bytes) != hash {
             return Err(CatalogError::Changed(path.into()));
@@ -553,6 +614,14 @@ fn refused(id: &ContentId, reason: impl ToString) -> CatalogError {
     CatalogError::Content {
         id: id.to_string(),
         reason: reason.to_string(),
+    }
+}
+
+/// Signature posée à côté du manifeste. Au-delà de `max` octets, un de plus est rendu.
+pub fn read_signature(dir: &Path, max: u64) -> Result<Option<Vec<u8>>, CatalogError> {
+    match read_file(dir, SIGNATURE, max) {
+        Err(CatalogError::Missing(_)) => Ok(None),
+        read => read.map(Some),
     }
 }
 
@@ -579,7 +648,8 @@ fn read_file(dir: &Path, name: &str, max: u64) -> Result<Vec<u8>, CatalogError> 
     Ok(bytes)
 }
 
-fn read_manifest(dir: &Path) -> Result<String, CatalogError> {
+/// Texte du manifeste, borné, sans suivre de lien.
+pub fn read_manifest(dir: &Path) -> Result<String, CatalogError> {
     let bytes = read_file(dir, MANIFEST, MAX_MANIFEST)?;
     if bytes.len() as u64 > MAX_MANIFEST {
         return Err(bad("plus de 4 Mio"));
@@ -587,7 +657,7 @@ fn read_manifest(dir: &Path) -> Result<String, CatalogError> {
     String::from_utf8(bytes).map_err(bad)
 }
 
-/// Taille de chaque fichier, manifeste exclu. `None` pour un lien ou un fichier spécial.
+/// Taille de chaque fichier, manifeste et signature exclus. `None` pour un lien ou un fichier spécial.
 type Found = BTreeMap<String, Option<u64>>;
 
 /// Fichiers trouvés, puis noms que le système refuse de lire.
@@ -621,7 +691,7 @@ fn walk(dir: &Path) -> Result<(Found, Vec<String>), CatalogError> {
             };
             if about.is_dir() {
                 folders.push((path, name + "/"));
-            } else if name != MANIFEST {
+            } else if name != MANIFEST && !(name == SIGNATURE && about.is_file()) {
                 found.insert(name, about.is_file().then_some(about.len()));
             }
         }
