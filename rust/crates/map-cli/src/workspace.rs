@@ -275,6 +275,20 @@ impl Workspace {
         Ok(ids.map(head).collect())
     }
 
+    /// Met une carte à la corbeille, avec ses révisions et ses paquets publiés.
+    pub fn discard(&self, id: &str, base: u32) -> Result<()> {
+        Ok(self.store.discard(id, base)?)
+    }
+
+    pub fn restore(&self, id: &str, base: u32) -> Result<()> {
+        Ok(self.store.restore(id, base)?)
+    }
+
+    /// Cartes que [`Self::restore`] peut reprendre, et leur dernière révision.
+    pub fn discarded(&self) -> Result<Vec<(String, u32)>> {
+        Ok(self.store.discarded()?)
+    }
+
     /// Révision demandée, ou la dernière.
     pub fn get(&self, id: &str, rev: Option<u32>) -> Result<(u32, Document)> {
         let rev = rev.map_or_else(|| self.store.head(id), Ok)?;

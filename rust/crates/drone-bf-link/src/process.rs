@@ -5,13 +5,13 @@ use crate::priority::{Priority, priority_of, raise_current_thread};
 use crate::space::{self, Network, listening};
 use crate::{LinkError, orphan, quiet_start};
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Write};
 use std::marker::PhantomData;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const START_LIMIT: Duration = Duration::from_secs(10);
 /// Des paquets envoyés trop tôt peuvent faire planter Betaflight.
@@ -117,6 +117,30 @@ impl SitlProcess {
 
     pub fn eeprom(&self) -> &EepromStore {
         &self.store
+    }
+
+    /// Betaflight muet, cause inconnue : ajoute l'état de ses threads à `betaflight-muet.txt`, à
+    /// lire avant de l'arrêter. Dans l'ordre : principal, TCP, mesures (9003), voies (9004).
+    pub fn note_silence(&self) -> io::Result<()> {
+        let root = PathBuf::from(format!("/proc/{}", self.pid()));
+        let read = |path: PathBuf| fs::read_to_string(path).unwrap_or_else(|e| e.to_string());
+        let mut threads: Vec<u32> = fs::read_dir(root.join("task"))?
+            .filter_map(|t| t.ok()?.file_name().to_str()?.parse().ok())
+            .collect();
+        threads.sort_unstable();
+        let date = SystemTime::now().duration_since(UNIX_EPOCH);
+        let mut text = format!("date {}\n", date.map_or(0, |d| d.as_secs()));
+        for t in threads {
+            for what in ["stat", "wchan", "syscall"] {
+                let said = read(root.join(format!("task/{t}/{what}")));
+                text += &format!("{t} {what} {}\n", said.trim_end());
+            }
+        }
+        // Paquets qui attendent, et paquets perdus.
+        text += &read(root.join("net/udp"));
+        let path = self.paths.workdir.join("betaflight-muet.txt");
+        let mut file = File::options().create(true).append(true).open(path)?;
+        file.write_all(text.as_bytes())
     }
 }
 

@@ -752,10 +752,9 @@ impl<'a> Replay<'a> {
                 self.game().ok_or(ReplayError::OtherVersion)?;
                 continue;
             }
-            match self.entry() {
-                None => return Ok(None),
-                Some(Some(input)) => return Ok(Some(self.play(&input))),
-                Some(None) => {}
+            // Sceau correct, entrée inconnue : s'arrêter là ferait croire le vol fini.
+            if let Some(input) = self.entry().ok_or(ReplayError::BadHeader)? {
+                return Ok(Some(self.play(&input)));
             }
         }
     }
@@ -1055,6 +1054,26 @@ mod tests {
             forge(&[u64::MAX; CHECKPOINT_WORDS]),
             Err(ReplayError::BadHeader)
         );
+    }
+
+    /// Sceaux corrects, demande d'une autre version ou entrée coupée : jamais « rejeu identique ».
+    #[test]
+    fn an_unknown_entry_is_an_error() {
+        let mut sim = sim();
+        let header = Header::new(sim.config(), [0; 32]);
+        let point = sim.checkpoint();
+        let point: Vec<u8> = point.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let play = |ticks: &[u8]| {
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &header.0).unwrap();
+            write_block(&mut file, CHECKPOINT, &point).unwrap();
+            write_block(&mut file, TICKS, ticks).unwrap();
+            Replay::new(&file, World::flat(0.0), [0; 32])?.run_to_end()
+        };
+        assert_eq!(play(&[0, RESET, 0]), Ok(2));
+        for bad in [&[0, 255, 0][..], &[0, HAS_MOTORS, 0], &[0, DAMAGE]] {
+            assert_eq!(play(bad), Err(ReplayError::BadHeader), "{bad:?}");
+        }
     }
 
     /// Sceaux corrects, météo impossible : le vol n'est pas donné pour fini.

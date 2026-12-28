@@ -251,3 +251,55 @@ fn a_reader_never_sees_half_a_revision() {
     assert_eq!(store.head("a").unwrap(), 20);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_trash_gives_everything_back() {
+    let dir = folder("corbeille");
+    let store = Store::open(&dir).unwrap();
+    store.create("a", b"un", "essai").unwrap();
+    store.commit("a", 1, b"deux", "essai").unwrap();
+    fs::write(dir.join("a/publie"), b"paquet").unwrap();
+
+    let stale = store.discard("a", 1);
+    assert!(matches!(stale, Err(StoreError::Conflict { head: 2 })));
+    store.discard("a", 2).unwrap();
+    assert!(store.list().unwrap().is_empty());
+    assert!(matches!(store.head("a"), Err(StoreError::NotFound(_))));
+    assert!(matches!(
+        store.discard("a", 2),
+        Err(StoreError::NotFound(_))
+    ));
+    assert_eq!(store.discarded().unwrap(), [("a".to_owned(), 2)]);
+
+    // Le nom est libre ; ce qui l'a repris n'est jamais écrasé.
+    store.create("a", b"autre", "essai").unwrap();
+    assert!(matches!(store.restore("a", 2), Err(StoreError::Exists(_))));
+    // Deux cartes jetées sous le même nom : la dernière revient d'abord, l'autre reste.
+    store.discard("a", 1).unwrap();
+    let old = store.restore("a", 2);
+    assert!(matches!(old, Err(StoreError::Conflict { head: 1 })));
+    store.restore("a", 1).unwrap();
+    assert_eq!(store.read("a", 1).unwrap(), b"autre");
+    fs::remove_dir_all(dir.join("a")).unwrap();
+    store.restore("a", 2).unwrap();
+    assert_eq!(store.read("a", 1).unwrap(), b"un");
+    assert_eq!(store.read("a", 2).unwrap(), b"deux");
+    assert_eq!(fs::read(dir.join("a/publie")).unwrap(), b"paquet");
+    assert!(matches!(
+        store.restore("a", 2),
+        Err(StoreError::NotFound(_))
+    ));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_linked_trash_is_refused() {
+    let (dir, away) = (folder("corbeille-lien"), folder("corbeille-ailleurs"));
+    let store = Store::open(&dir).unwrap();
+    store.create("a", b"un", "essai").unwrap();
+    symlink(&away, dir.join(".trash")).unwrap();
+    assert!(matches!(store.discard("a", 1), Err(StoreError::Unsafe(_))));
+    assert_eq!(store.read("a", 1).unwrap(), b"un");
+    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(away).unwrap();
+}

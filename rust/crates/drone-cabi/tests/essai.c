@@ -1570,11 +1570,12 @@ static void course(const char *base, char **a) {
   VERIFIER(system(ordre) != 0);
 }
 
-/* Part sur ce monde, à côté des réglages de la Terre, jusqu'à la réponse de Betaflight. `refaire` : reprend
+/* Part sur ce monde, ou sur Terre s'il est nul, à côté des réglages de la Terre, jusqu'à la réponse de Betaflight. `refaire` : reprend
  * d'abord le préréglage du monde. */
 static DsSeatState partir(const DsCatalog *c, const char *monde, int refaire, char **a) {
   DsSeatState e;
-  VERIFIER(api->create(NULL, &s) == DS_OK && api->load_world(s, c, monde) == DS_OK);
+  VERIFIER(api->create(NULL, &s) == DS_OK);
+  VERIFIER((monde ? api->load_world(s, c, monde) : api->choose_vehicle(s, 0, c, "5inch-6s")) == DS_OK);
   charger("");
   VERIFIER(api->load_mode(s, c, "vol-libre") == DS_OK);
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
@@ -1598,6 +1599,9 @@ static void mondes_voles(const char *base, char **a) {
   DsSeatState e;
   char ordre[1024];
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  /* Un premier départ écrit les réglages de la Terre. */
+  partir(c, NULL, 0, a);
+  VERIFIER(api->destroy(s) == DS_OK);
   snprintf(ordre, sizeof ordre, "cp '%s/eeprom.bin' '%s/terre.bin'", a[2], a[2]);
   VERIFIER(system(ordre) == 0);
 
@@ -1669,7 +1673,11 @@ static void mondes_voles(const char *base, char **a) {
   VERIFIER(system(ordre) == 0);
 }
 
-static void cycles(const char *toml, size_t n, char **a) {
+static const char *fiche; /* physics.toml du 5 pouces */
+static void cycles(const char *base, char **a) {
+  (void)base;
+  size_t n;
+  char *toml = lire(fiche, &n);
   double pire = 0;
   for (int k = 0; k < 20; k++) {
     ouvrir(toml, n);
@@ -1687,6 +1695,7 @@ static void cycles(const char *toml, size_t n, char **a) {
   char c[1024];
   snprintf(c, sizeof c, "for p in $(pgrep -x betaflight_SITL); do readlink /proc/$p/cwd; done | grep -q '^%s'", a[2]);
   VERIFIER(system(c) != 0);
+  free(toml);
 }
 
 /* Un fichier du joueur est remplacé d'un coup : un autre fichier prend son nom, sans rester à moitié écrit. */
@@ -1871,8 +1880,32 @@ static void reglages_vrais(const char *base, char **a) {
   VERIFIER(api->close_catalog(c) == DS_OK);
 }
 
+/* Vols avec le vrai Betaflight. scripts/essai-c.sh demande cette liste et les lance ensemble, un programme chacun. */
+static const struct {
+  const char *nom;
+  void (*voler)(const char *base, char **a);
+  const char *base; /* variable qui donne le catalogue */
+} SCENES[] = {
+    {"reglages_vrais", reglages_vrais, "DRONE_BASE"},
+    {"vol", vol, "DRONE_BASE"},
+    {"mondes_voles", mondes_voles, "DRONE_BASE"},
+    {"vent_en_vol", vent_en_vol, "DRONE_BASE"},
+    {"profil_rouvert", profil_rouvert, "DRONE_BASE_COURTE"},
+    {"sortir", sortir, "DRONE_BASE_COURTE"},
+    {"lecon_volee", lecon_volee, "DRONE_BASE"},
+    {"course", course, "DRONE_BASE"},
+    {"cycles", cycles, "DRONE_BASE"},
+};
+#define NOMBRE_SCENES (sizeof SCENES / sizeof *SCENES)
+
+/* « scenes » : leurs noms. Sinon bibliothèque et deux fiches : tout sauf les vols ; puis Betaflight, ses
+   réglages, un dossier et un nom : ce vol seul. */
 int main(int argc, char **argv) {
-  if (argc != 4 && argc != 7) return 2;
+  if (argc == 2 && !strcmp(argv[1], "scenes")) {
+    for (size_t k = 0; k < NOMBRE_SCENES; k++) puts(SCENES[k].nom);
+    return 0;
+  }
+  if (argc != 4 && argc != 8) return 2;
   void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
@@ -1884,6 +1917,12 @@ int main(int argc, char **argv) {
   VERIFIER(api->arming_reasons(0, raisons, sizeof raisons) == 0 && !raisons[0]);
   api->arming_reasons(1u << 7 | 1u << 8, raisons, sizeof raisons);
   VERIFIER(!strcmp(raisons, "gaz non bas, drone trop incliné"));
+  if (argc == 8) {
+    fiche = argv[2];
+    for (size_t k = 0; k < NOMBRE_SCENES; k++)
+      if (!strcmp(argv[7], SCENES[k].nom)) return SCENES[k].voler(getenv(SCENES[k].base), argv + 4), puts("OK"), 0;
+    return fprintf(stderr, "scène inconnue : %s\n", argv[7]), 2;
+  }
   size_t n;
   char *toml = lire(argv[2], &n);
   size_t m;
@@ -1905,17 +1944,6 @@ int main(int argc, char **argv) {
   lecons(getenv("DRONE_BASE"));
   adversaires(getenv("DRONE_BASE"));
   records_absents(getenv("DRONE_BASE"));
-  if (argc == 7) {
-    reglages_vrais(getenv("DRONE_BASE"), argv + 4);
-    vol(getenv("DRONE_BASE"), argv + 4);
-    mondes_voles(getenv("DRONE_BASE"), argv + 4);
-    vent_en_vol(getenv("DRONE_BASE"), argv + 4);
-    profil_rouvert(getenv("DRONE_BASE_COURTE"), argv + 4);
-    sortir(getenv("DRONE_BASE_COURTE"), argv + 4);
-    lecon_volee(getenv("DRONE_BASE"), argv + 4);
-    course(getenv("DRONE_BASE"), argv + 4);
-    cycles(toml, n, argv + 4);
-  }
   free(toml);
   puts("OK");
   return 0;

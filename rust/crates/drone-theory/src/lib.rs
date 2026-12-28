@@ -4,8 +4,13 @@
 
 mod content;
 mod date;
+mod exam;
 mod learn;
+mod programme;
+mod record;
 
-pub use content::{Bank, ContentError, Country, Meta, Question, Sheet, Status, Topic};
+pub use content::{Bank, ContentError, Country, Exam, Meta, Pool, Question, Sheet, Status, Topic};
 pub use date::Date;
+pub use exam::{Attempt, Closed, Course, Readiness, Report, Running};
 pub use learn::{Draw, Level, Progress, draw};
+pub use programme::programme;

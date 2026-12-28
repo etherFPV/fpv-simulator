@@ -183,3 +183,103 @@ fn problems_are_numbered_where_they_are() {
     let found = (0..9).any(|k| reads(k % 3, k / 3));
     assert!(found, "pas de 1 en {px} {py}");
 }
+
+#[test]
+fn a_section_shows_walls_whatever_their_foot() {
+    // Pied enterré, au ras du sol, puis au-dessus : trois murs coupés, donc trois fois la même tache.
+    let dark = |foot: f64| {
+        let (d, b, c) = ring(|m| {
+            m["layers"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "id": "fil", "gen": "cable.span",
+                "params": { "points": [[5, 5, 1], [6, 5, 1]], "poles": false } }));
+            // Un toit posé sur le mur, comme le filet d'une arène.
+            m["overrides"] = json!([{ "id": "mur", "op": "add", "target": "fil/mur",
+                "offset_m": [3, 0, foot - 1.0], "size_m": [4, 1, 5] },
+                { "id": "toit", "op": "add", "target": "fil/toit",
+                "offset_m": [3, 0, foot + 4.0], "size_m": [4, 1, 0.1] }]);
+        });
+        let image = picture(&d, &b, &c, &View::Section { z_m: 2.0 }, [400, 400]).unwrap();
+        image.rgb.chunks(3).filter(|p| *p == [44, 48, 58]).count()
+    };
+    let above = dark(0.5);
+    assert!(above > 50, "{above}");
+    assert_eq!([dark(0.0), dark(-0.5)], [above; 2]);
+}
+
+#[test]
+fn a_net_hides_nothing_from_above() {
+    // L'arène du duel : ses murs touchent son filet.
+    let plan = |roof: Option<&str>| {
+        let (d, b, c) = ring(|m| {
+            let text = include_str!("../../../../maps/duel/arene.json");
+            *m = serde_json::from_str(text).unwrap();
+            let pieces = m["overrides"].as_array_mut().unwrap();
+            let net = pieces.iter().position(|p| p["id"] == "filet").unwrap();
+            match roof {
+                Some(material) => pieces[net]["material"] = material.into(),
+                None => drop(pieces.remove(net)),
+            }
+        });
+        let image = picture(&d, &b, &c, &View::Plan, [300, 300]).unwrap();
+        // Mur ou sol : la teinte de deux murs qui se chevauchent n'est pas fixée.
+        let ground = image.rgb[..3].to_vec();
+        let walls = image.rgb.chunks(3).map(|p| p != ground);
+        walls.collect::<Vec<_>>()
+    };
+    let bare = plan(None);
+    let changed = |roof| {
+        let with = plan(Some(roof));
+        with.iter().zip(&bare).filter(|(a, b)| a != b).count()
+    };
+    assert_eq!(changed("net"), 0);
+    assert!(changed("steel") > 10_000);
+}
+
+#[test]
+fn a_section_fills_crossed_walls() {
+    // La croix entière est la réunion de ses deux bras.
+    let dark = |arms: &[(&str, f64)]| {
+        let (d, b, c) = ring(|m| {
+            m["layers"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "id": "fil", "gen": "cable.span",
+                "params": { "points": [[5, 5, 1], [6, 5, 1]], "poles": false } }));
+            let arm = |(id, yaw): &(&str, f64)| {
+                json!({ "id": id, "op": "add", "target": format!("fil/{id}"),
+                    "offset_m": [4, 1, -1.5], "size_m": [10, 1, 6], "yaw_deg": yaw })
+            };
+            m["overrides"] = arms.iter().map(arm).collect();
+        });
+        let image = picture(&d, &b, &c, &View::Section { z_m: 2.0 }, [600, 600]).unwrap();
+        let dark = image.rgb.chunks(3).map(|p| p == [44, 48, 58]);
+        dark.collect::<Vec<_>>()
+    };
+    let arms = [("a", 20.0), ("b", 110.0)];
+    let (one, other, both) = (dark(&arms[..1]), dark(&arms[1..]), dark(&arms));
+    let wrong = (0..both.len()).filter(|k| both[*k] != (one[*k] || other[*k]));
+    assert_eq!(wrong.count(), 0);
+}
+
+#[test]
+fn the_line_under_a_net_stays_plain() {
+    // Un tracé caché est dessiné en pointillé, plus fin.
+    let plan = |roof: Option<&str>| {
+        let (d, b, c) = ring(|m| {
+            m["layers"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "id": "fil", "gen": "cable.span",
+                "params": { "points": [[5, 5, 1], [6, 5, 1]], "poles": false } }));
+            if let Some(material) = roof {
+                m["overrides"] = json!([{ "id": "toit", "op": "add", "target": "fil/toit",
+                    "offset_m": [30, 25, 11], "size_m": [60, 60, 0.1], "material": material }]);
+            }
+        });
+        picture(&d, &b, &c, &View::Plan, [300, 300]).unwrap().rgb
+    };
+    assert!(plan(Some("net")) == plan(None));
+    assert!(plan(Some("steel")) != plan(None));
+}
