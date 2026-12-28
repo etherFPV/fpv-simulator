@@ -327,6 +327,22 @@ fn an_old_enemy_state_stops_the_gauge_then_the_game() {
     assert_eq!(late.news, [(late.steps, DuelEvent::End(DuelEnd::Lost))]);
 }
 
+/// L'adversaire meurt en attendant sa réapparition : sans résultat, et il ne repart pas.
+#[test]
+fn an_enemy_lost_while_waiting_never_comes_back() {
+    let mut m = Match::flying(1);
+    m.crash(1);
+    assert!(m.duel.ask(1));
+    m.run(2_500);
+    let mut out = drone_rules::DuelEvents::new();
+    m.duel.lose(&mut out);
+    m.duel.lose(&mut out);
+    assert_eq!(out[..], [DuelEvent::End(DuelEnd::Lost)]);
+    m.run(5_000);
+    assert!(m.news.is_empty(), "{:?}", m.news);
+    assert_eq!(m.duel.view().seats[1].score, 0);
+}
+
 /// Drones qui tournent, se visent par moments, s'écrasent, réapparaissent et réparent.
 fn wild(m: &mut Match, swapped: bool, steps: u32) {
     let of = |seat: usize| if swapped { 1 - seat } else { seat };

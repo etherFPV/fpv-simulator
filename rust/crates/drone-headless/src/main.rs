@@ -4,6 +4,7 @@ mod chase;
 mod complete;
 mod contents;
 mod course;
+mod duel;
 mod game;
 mod lesson;
 mod monde;
@@ -18,6 +19,7 @@ use drone_params::DroneParams;
 use drone_pilot::aim::{Eyes, Gaze};
 use drone_pilot::hands::Hands;
 use drone_pilot::pilot::Orders;
+use drone_pilot::sight::Camera;
 use drone_pilot::track::Track;
 use drone_pilot::{hover, rates};
 use drone_runtime::{
@@ -55,6 +57,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
   mesure                 cadence de la boucle en stationnaire
   viser CIBLE            duel : touche une cible calculée, « immobile », « ligne » ou « huit » ;
                          --niveau debutant, moyen ou bon
+  duel REGLES.toml       duel laser entier contre un autre programme, sur la carte nommée par ces
+                         règles ; --niveau et --contre : debutant, moyen ou bon
   rejeu FICHIER          rejoue un journal et vérifie qu'il redonne le même vol
     --carte CARTE.json   sur cette carte ; sinon, sur un sol plat
   radio                  étalonne une radio ou une manette, pas à pas
@@ -72,6 +76,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          être nouveau, pour ne jamais toucher à ceux d'un joueur (aucun)
   --niveau NOM           poursuite : facile, normal ou expert (normal) ; ou « places » : demande une
                          reprise à chaque place
+  --contre NOM           duel : niveau de l'adversaire (moyen)
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --monde FICHIER        monde où voler (la Terre)
@@ -90,6 +95,7 @@ struct Options {
     profile: Option<PathBuf>,
     until: Option<String>,
     level: String,
+    rival: String,
     seed: u64,
     seconds: u64,
     series: usize,
@@ -114,6 +120,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         profile: None,
         until: None,
         level: "normal".into(),
+        rival: "moyen".into(),
         seed: 1,
         seconds: 60,
         series: 0,
@@ -144,6 +151,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--mode" => o.mode = Some(value),
             "--profil" => o.profile = Some(value.into()),
             "--niveau" => o.level = value,
+            "--contre" => o.rival = value,
             "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--jusqu-a" => o.until = Some(value),
             "--journal" => o.journal = Some(value.into()),
@@ -239,7 +247,8 @@ fn start_at(
     };
     let rates = rates::Rates::read(&settings)?;
     let orders = Orders::default();
-    let camera = DVec3::from(params.camera.pos_m);
+    let c = &params.camera;
+    let camera = Camera::new(c.pos_m.into(), aiming::TILT_DEG, c.fov_h_rad);
     let table = o.gaze.map_or(vec![], |_| hover::table(&params));
     let config = SessionConfig {
         sim: SimConfig {
@@ -280,7 +289,7 @@ fn start_at(
     );
     if let Some(eyes) = &o.gaze {
         let hands = Hands::new(table, rates.clone());
-        pilot = pilot.with_gaze(Gaze::new(hands, camera, aiming::TILT_DEG, eyes, o.seed));
+        pilot = pilot.with_gaze(Gaze::new(hands, camera, *eyes, o.seed));
     }
     let mut session = Session::start_with(
         config,
@@ -376,6 +385,10 @@ fn run() -> Result<u8, String> {
         "viser" => {
             let path = args.next().ok_or("viser : immobile, ligne ou huit")?;
             aiming::run(&path, options(args)?)
+        }
+        "duel" => {
+            let rules = args.next().ok_or("duel : fichier de règles attendu")?;
+            duel::run(&rules, options(args)?)
         }
         "lecon" => {
             let file = args.next().ok_or("lecon : fichier de leçon attendu")?;

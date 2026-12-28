@@ -295,6 +295,8 @@ dependencies = [
  "drone-core",
  "drone-course",
  "drone-params",
+ "drone-power",
+ "drone-rules",
  "drone-runtime",
  "glam",
  "libc",

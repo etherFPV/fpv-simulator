@@ -1,0 +1,288 @@
+//! Un drone de duel conduit par l'ordinateur : il s'arme, monte, joue, tombe et repart.
+use crate::aim::{Eyes, Gaze};
+use crate::duelist::{self, Around, Duelist};
+use crate::hands::Hands;
+use crate::hover;
+use crate::pilot::{Order, Orders};
+use crate::rates::Rates;
+use crate::route::{Routes, area};
+use crate::sight::Camera;
+use crate::track::Track;
+use drone_bf_link::SitlPaths;
+use drone_core::{Environment, World};
+use drone_params::DroneParams;
+use drone_power::BatteryAlert;
+use drone_rules::{DuelDrone, DuelMode};
+use drone_runtime::{
+    Device, EventKind, HISTORY, Level, Phase, Pose, Session, SessionConfig, SimConfig, Snapshot,
+};
+use glam::DVec3;
+use std::sync::Arc;
+
+/// Un choc plus fort compte comme une chute si le drone s'arrête, comme dans les autres modes.
+const CRASH_MPS: f64 = 2.0;
+/// Après un choc, il coupe tout sous cette vitesse.
+const DOWN_MPS: f64 = 0.5;
+/// Le décor est plus près que cela du centre du drone : contact.
+const TOUCH_M: f64 = 0.15;
+/// Il monte d'abord ici, au-dessus du départ.
+const CLIMB_M: f64 = 2.5;
+/// Sur le dos et immobile pendant ce temps : il ne repartira pas seul.
+const FLIPPED_S: f64 = 1.0;
+
+/// Ce que l'arbitre a besoin de savoir d'un drone, en plus de sa pose.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shape {
+    pub speed_mps: f64,
+    pub armed: bool,
+    pub contact: bool,
+    pub crashed: bool,
+    pub empty_battery: bool,
+    pub ready: bool,
+    pub laser: [u8; 4],
+}
+
+impl Shape {
+    /// Le drone vu par l'arbitre. `camera` : place de la caméra dans le drone.
+    pub fn drone(&self, mode: &DuelMode, camera: DVec3, at: DVec3, turn: glam::DQuat) -> DuelDrone {
+        DuelDrone {
+            position: at,
+            camera: at + turn * camera,
+            axis: mode.axis(turn),
+            speed_mps: self.speed_mps,
+            armed: self.armed,
+            contact: self.contact,
+            crashed: self.crashed,
+            empty_battery: self.empty_battery,
+            ready: self.ready,
+        }
+    }
+}
+
+/// État d'un drone de duel, joueur ou adversaire, tiré de sa session.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Watcher {
+    crashed: bool,
+    flipped_s: Option<f64>,
+}
+
+impl Watcher {
+    pub fn event(&mut self, e: &EventKind) {
+        if let EventKind::Impact(i) = e {
+            self.crashed |= i.speed > CRASH_MPS;
+        }
+    }
+
+    pub fn respawned(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn shape(&mut self, s: &Snapshot, world: &World) -> Shape {
+        let now = &s.poses[HISTORY - 1];
+        let speed_mps = now.velocity.length();
+        let contact = !world.is_clear(now.position, TOUCH_M);
+        let flipped = contact && speed_mps < DOWN_MPS && (now.attitude * DVec3::Z).z < 0.0;
+        let since = flipped.then(|| self.flipped_s.unwrap_or(s.time_s));
+        self.flipped_s = since;
+        self.crashed |= since.is_some_and(|t| s.time_s - t > FLIPPED_S);
+        Shape {
+            speed_mps,
+            armed: s.fc.armed,
+            contact,
+            crashed: self.crashed,
+            empty_battery: s.alert == BatteryAlert::Empty,
+            ready: s.phase == Phase::Flying && s.fc.seq > 0,
+            laser: s.laser,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stage {
+    /// Au départ, depuis cette date.
+    Ground(f64),
+    Climb,
+    Play,
+    Down,
+}
+
+/// Tout ce qu'il faut pour faire jouer un drone.
+pub struct SeatSetup {
+    pub params: DroneParams,
+    pub betaflight: SitlPaths,
+    pub world: World,
+    pub world_id: [u8; 32],
+    pub mode: Arc<DuelMode>,
+    /// debutant, moyen ou bon.
+    pub level: String,
+    pub seed: u64,
+    /// Rang de son premier départ.
+    pub start: usize,
+}
+
+pub struct Seat {
+    pub session: Session,
+    orders: Orders,
+    mode: Arc<DuelMode>,
+    world: World,
+    duelist: Duelist,
+    watcher: Watcher,
+    start: usize,
+    stage: Stage,
+    /// Chocs, avec leur vitesse, et silences de Betaflight.
+    pub shocks: Vec<f64>,
+    pub silences: u32,
+}
+
+impl Seat {
+    /// Prépare le décor et le pilote, puis lance le vol.
+    pub fn launch(o: SeatSetup) -> Result<Self, String> {
+        let unknown = || format!("niveau inconnu : {}", o.level);
+        let eyes = Eyes::named(&o.level).ok_or_else(unknown)?;
+        let pace = duelist::pace(&o.level).ok_or_else(unknown)?;
+        let env = Environment::default();
+        let steady = hover::hover(&o.params, &env).ok_or("drone trop lourd pour ses moteurs")?;
+        let rates = Rates::read(&o.betaflight.settings)?;
+        let c = &o.params.camera;
+        let camera = Camera::new(c.pos_m.into(), o.mode.camera_deg, c.fov_h_rad);
+        let hands = Hands::new(hover::table(&o.params), rates.clone());
+        let start = o.mode.starts[o.start];
+        let above = start.ground + DVec3::Z * CLIMB_M;
+        let routes = Routes::new(&o.world, area(&o.mode), above);
+        if routes.points.is_empty() {
+            return Err("départ trop près du décor".into());
+        }
+        let world = o.world.clone();
+        let duelist = Duelist::new(&eyes, pace, camera, world.clone(), routes, o.seed);
+        let orders = Orders::default();
+        let gravity = env.gravity;
+        let pilot = orders.pilot(
+            steady.throttle,
+            Track::default(),
+            rates,
+            gravity,
+            Device::Other,
+        );
+        let pilot = pilot.with_gaze(Gaze::new(hands, camera, eyes, o.seed));
+        let config = SessionConfig {
+            sim: SimConfig {
+                params: o.params,
+                world: o.world,
+                env,
+                wind: DVec3::ZERO,
+                start: Pose {
+                    ground: start.ground,
+                    yaw: start.yaw,
+                },
+                seed: o.seed,
+                // Pour les deux places : un mur casse, le laser jamais.
+                damage: Level::Realistic,
+            },
+            world_id: o.world_id,
+            gates: vec![],
+            betaflight: o.betaflight,
+        };
+        let session = Session::start(config, Box::new(pilot)).map_err(|e| e.to_string())?;
+        Ok(Self {
+            session,
+            orders,
+            mode: o.mode,
+            world,
+            duelist,
+            watcher: Watcher::default(),
+            start: o.start,
+            stage: Stage::Ground(0.0),
+            shocks: vec![],
+            silences: 0,
+        })
+    }
+
+    /// Repose le drone à ce départ, décidé par l'arbitre.
+    pub fn respawn(&mut self, start: usize) -> Result<(), &'static str> {
+        let place = self.mode.starts.get(start).ok_or("départ inconnu")?;
+        self.orders.set(Order::Disarmed);
+        self.session.reset_to(Pose {
+            ground: place.ground,
+            yaw: place.yaw,
+        });
+        self.start = start;
+        self.stage = Stage::Ground(self.session.snapshot().time_s);
+        self.watcher.respawned();
+        self.duelist.restart();
+        Ok(())
+    }
+
+    /// Joue un instant. `other` : place de l'autre drone. Erreur : ce vol ne peut plus continuer.
+    pub fn tick(&mut self, other: Option<DVec3>, shot: Option<DVec3>) -> Result<Shape, String> {
+        for e in self.session.poll_events() {
+            self.watcher.event(&e.kind);
+            match e.kind {
+                EventKind::Impact(i) => self.shocks.push(i.speed),
+                EventKind::Phase(Phase::Frozen) => self.silences += 1,
+                EventKind::Unstable(_)
+                | EventKind::Settings(_)
+                | EventKind::FlightControllerCrashed(_)
+                | EventKind::Failed(_) => return Err(format!("{:?}", e.kind)),
+                _ => {}
+            }
+        }
+        if !self.session.is_running() {
+            return Err("vol arrêté".into());
+        }
+        let s = *self.session.snapshot();
+        let shape = self.watcher.shape(&s, &self.world);
+        let now = &s.poses[HISTORY - 1];
+        let start = self.mode.starts[self.start];
+        let above = start.ground + DVec3::Z * CLIMB_M;
+        match self.stage {
+            // Un état d'avant la réapparition peut encore arriver.
+            Stage::Ground(since) if s.time_s > since + 0.1 && s.phase == Phase::Flying => {
+                if s.fc.armed {
+                    self.stage = Stage::Climb;
+                } else if s.fc.seq > 0 && s.fc.blocks.is_empty() {
+                    self.orders.set(Order::Armed);
+                }
+            }
+            Stage::Ground(_) => {}
+            Stage::Climb => {
+                let nose = DVec3::new(start.yaw.cos(), start.yaw.sin(), 0.0);
+                self.orders.set(Order::Go {
+                    to: above,
+                    pace_mps: 2.0,
+                    look: above + nose * 10.0,
+                });
+                if now.position.distance(above) < 0.5 {
+                    self.stage = Stage::Play;
+                }
+            }
+            Stage::Play => self.orders.set(self.duelist.decide(&Around {
+                time_s: s.time_s,
+                position: now.position,
+                attitude: now.attitude,
+                velocity: now.velocity,
+                other,
+                shot_from: shot,
+            })),
+            Stage::Down => {}
+        }
+        let flying = matches!(self.stage, Stage::Climb | Stage::Play);
+        if flying && (!shape.armed || shape.crashed && shape.contact && shape.speed_mps < DOWN_MPS) {
+            self.orders.set(Order::Disarmed);
+            self.stage = Stage::Down;
+        }
+        Ok(shape)
+    }
+
+    /// Ce qu'il fait, pour suivre un essai.
+    pub fn doing(&self) -> String {
+        match self.stage {
+            Stage::Play => self.duelist.doing(),
+            stage => format!("{stage:?}"),
+        }
+    }
+
+    /// L'arbitre bride ou débride une hélice.
+    pub fn laser(&mut self, rotor: u8, hits: u8) {
+        self.session.set_laser(rotor, hits);
+    }
+}

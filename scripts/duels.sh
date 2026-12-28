@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Série de duels entiers sans Unreal, deux vrais Betaflight chacun, trois duels à la fois au plus.
+# Usage : scripts/duels.sh [duels, 20] [niveau de la place 0, moyen] [niveau de la place 1, moyen]
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+DUELS="${1:-20}"
+A="${2:-moyen}"
+B="${3:-moyen}"
+ENSEMBLE="${ENSEMBLE:-3}"
+REGLES=rust/crates/drone-headless/essais/duel-bando.toml
+(cd rust && env -u CARGO_TARGET_DIR cargo build -q --release -p drone-headless -p drone-pilot)
+DOSSIER="$PWD/travail/duels/$A-$B"
+rm -rf "$DOSSIER"
+mkdir -p "$DOSSIER"
+duel() {
+  timeout 600 scripts/isoler.sh rust/target/release/drone-headless duel "$REGLES" \
+    --niveau "$A" --contre "$B" --graine "$1" --dossier "$DOSSIER/$1" >"$DOSSIER/$1.txt" 2>&1 ||
+    echo "✘ sans résultat (code $?)" >>"$DOSSIER/$1.txt"
+}
+for ((n = 1; n <= DUELS; n++)); do
+  while [ "$(jobs -rp | wc -l)" -ge "$ENSEMBLE" ]; do wait -n || true; done
+  duel "$n" &
+done
+wait
+grep -H '^[✔✘]' "$DOSSIER"/*.txt | sed 's|.*/||' | sort -V
+FINIS="$(cat "$DOSSIER"/*.txt | grep -c '^✔ Duel fini' || true)"
+echo "$A contre $B : $FINIS duels finis sur $DUELS ; $(cat "$DOSSIER"/*.txt | grep -c Silences || true) avec un silence de Betaflight"
+cat "$DOSSIER"/*.txt | sed -n 's/^✔ Duel fini : \(.*\), \([0-9]*\) à \([0-9]*\) en .*/\2 \3/p' |
+  awk '{ a += $1; b += $2; if ($1 > $2) g++; if ($1 < $2) p++; t = $1 + $2; if (t < 2 || t > 8) hors++ }
+    END { printf "touches %d à %d ; gagnés %d, perdus %d ; hors de 2 à 8 touches : %d\n", a, b, g, p, hors }'
+[ "$FINIS" -eq "$DUELS" ]

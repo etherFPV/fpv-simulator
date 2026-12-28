@@ -1,0 +1,16 @@
+# Duel d'essai autour du hangar du bando, en attendant l'arène. Ne se joue pas dans le jeu.
+schema = 1
+id = "essai-duel-bando"
+kind = "duel"
+map = "bando"
+camera_deg = 10.0
+duration_s = 180
+cones_deg = { debutant = 6.0, normal = 4.0, expert = 3.0 }
+start = [
+  { ground_m = [43.0, 46.0, 10.508], azimuth_deg = 90.0 },
+  { ground_m = [94.0, 46.0, 10.556], azimuth_deg = 270.0 },
+]
+stand = [
+  { center_m = [68.0, 26.0, 9.975], radius_m = 1.0 },
+  { center_m = [68.0, 68.0, 10.591], radius_m = 1.0 },
+]

@@ -1,0 +1,251 @@
+//! Duel : un adversaire tué ou figé à tout moment ne change rien pour le joueur ; sans temps réel, le
+//! duel ne commence pas. Le vrai Betaflight des deux côtés.
+use content_id::ContentId;
+use drone_bf_link::SitlPaths;
+use drone_core::World;
+use drone_pilot::opponent::Opponent;
+use drone_pilot::referee::{Outcome, PLAYER, RIVAL, Referee, Refusal};
+use drone_pilot::seat::{Seat, SeatSetup};
+use drone_rules::{Cone, DuelEnd, DuelEvent, DuelMode, DuelView};
+use drone_runtime::HISTORY;
+use drone_runtime::catalog::ContentCatalog;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+const PILOT: &str = env!("CARGO_BIN_EXE_drone-pilot");
+const RULES: &str = "rust/crates/drone-headless/essais/duel-bando.toml";
+
+fn repo() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    root.canonicalize().unwrap()
+}
+
+/// Dossier neuf.
+fn folder(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("plante")
+        .join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+/// Betaflight lancés dans ce dossier.
+fn inside(dir: &Path) -> Vec<i32> {
+    let all = fs::read_dir("/proc").unwrap().flatten();
+    let there = |p: &fs::DirEntry| {
+        let cwd = fs::read_link(p.path().join("cwd"));
+        cwd.is_ok_and(|cwd| cwd.starts_with(dir))
+    };
+    all.filter(there)
+        .filter_map(|p| p.file_name().to_str()?.parse().ok())
+        .collect()
+}
+
+fn signal(pid: i32, signal: i32) {
+    // SAFETY: appel système sans pointeur.
+    assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+}
+
+/// Un duel entier vu du joueur, qui joue lui aussi seul.
+struct Match {
+    seat: Seat,
+    referee: Referee,
+    news: Vec<DuelEvent>,
+    dir: PathBuf,
+}
+
+impl Match {
+    /// `rival` : ce qui précède la commande de l'adversaire.
+    fn new(name: &str, level: &str, rival: &[&str]) -> Self {
+        let dir = folder(name);
+        let base = repo().join("extensions/etherfpv.base");
+        let rules = fs::read_to_string(repo().join(RULES)).unwrap();
+        let mode = Arc::new(DuelMode::from_toml(&rules, "etherfpv.base").unwrap());
+        let catalog = ContentCatalog::open(&base).unwrap();
+        let drone = ContentId::resolve("5inch-6s", "etherfpv.base").unwrap();
+        let drone = catalog.drone(&drone).unwrap();
+        let package = catalog.map(&mode.map).unwrap();
+        let world = World::from_scene(&package.scene).unwrap();
+        let camera = drone.params.camera.pos_m.into();
+        let mut words = rival.iter().copied().chain([PILOT]);
+        let mut command = Command::new(words.next().unwrap());
+        command
+            .args(words)
+            .args(["bando", "--duel", RULES, "--niveau", level, "--dossier"])
+            .arg(dir.join("adversaire"))
+            .current_dir(repo());
+        let seat = Seat::launch(SeatSetup {
+            params: drone.params,
+            betaflight: SitlPaths {
+                elf: repo().join("external/betaflight/obj/main/betaflight_SITL.elf"),
+                settings: drone.settings,
+                workdir: dir.join("joueur"),
+            },
+            world: world.clone(),
+            world_id: package.map_hash,
+            mode: mode.clone(),
+            level: "debutant".into(),
+            seed: 1,
+            start: PLAYER,
+        })
+        .unwrap();
+        let rival = Opponent::launch(command).unwrap();
+        let referee = Referee::new(mode, Cone::Normal, 1, world, camera, rival);
+        Self {
+            seat,
+            referee,
+            news: vec![],
+            dir,
+        }
+    }
+
+    fn step(&mut self) -> Result<Outcome, Refusal> {
+        sleep(Duration::from_millis(2));
+        let shot = self.referee.view().seats[PLAYER].shot_from;
+        let other = self.referee.rival().map(|p| p.position);
+        let shape = self.seat.tick(other, shot).unwrap();
+        let from = self.news.len();
+        let session = &mut self.seat.session;
+        let outcome = self.referee.step(session, &shape, &mut self.news);
+        for e in &self.news[from..] {
+            if let DuelEvent::Respawn { seat: PLAYER, start } = *e {
+                self.seat.respawn(start).unwrap();
+            }
+        }
+        if self.referee.view().seats[PLAYER].fallen {
+            self.referee.ask();
+        }
+        outcome
+    }
+
+    /// Joue jusqu'à ce que l'arbitre voie cela.
+    fn until(&mut self, limit_s: u64, what: &str, ok: impl Fn(&DuelView) -> bool) {
+        let limit = Instant::now() + Duration::from_secs(limit_s);
+        loop {
+            let outcome = self.step().unwrap();
+            if ok(&self.referee.view()) {
+                return;
+            }
+            assert_eq!(outcome, Outcome::Running, "{what}");
+            assert!(Instant::now() < limit, "{what} : rien après {limit_s} s");
+        }
+    }
+
+    /// L'adversaire vient d'être arrêté : le duel finit sans résultat, et le joueur vole toujours.
+    fn ends_without_result(mut self) {
+        let hits = |news: &[DuelEvent]| {
+            let hit = |e: &&DuelEvent| matches!(e, DuelEvent::Hit { .. });
+            news.iter().filter(hit).count()
+        };
+        let before = hits(&self.news);
+        let laser = self.seat.session.snapshot().laser;
+        self.seat.session.clear_stats();
+        let stopped = Instant::now();
+        while self.step().unwrap() != Outcome::Ended(DuelEnd::Lost) {
+            assert!(stopped.elapsed() < Duration::from_secs(5), "toujours en jeu");
+        }
+        let end_s = self.seat.session.snapshot().time_s;
+        // Le vol libre continue, seul.
+        let alone = Instant::now();
+        while alone.elapsed() < Duration::from_secs(3) {
+            sleep(Duration::from_millis(2));
+            self.seat.tick(None, None).unwrap();
+            self.referee
+                .step(&mut self.seat.session, &Default::default(), &mut self.news)
+                .unwrap();
+        }
+        let s = *self.seat.session.snapshot();
+        assert!(s.time_s - end_s > 2.9, "le temps du joueur a ralenti");
+        assert!(s.poses[HISTORY - 1].position.is_finite());
+        assert_eq!(hits(&self.news), before, "touche après la mort");
+        assert_eq!(s.laser, laser, "hélice changée après la mort");
+        assert_eq!(self.news.last(), Some(&DuelEvent::End(DuelEnd::Lost)));
+        let stats = self.seat.session.stats();
+        let share = stats.replies as f64 / stats.steps as f64;
+        assert!(share >= 0.99 && stats.slowdowns == 0, "{stats:?}");
+        let gone = Instant::now();
+        while !inside(&self.dir.join("adversaire")).is_empty() {
+            assert!(gone.elapsed() < Duration::from_secs(3), "Betaflight reste");
+            sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn kill(&self) {
+        signal(self.referee.rival_pid().unwrap() as i32, libc::SIGKILL);
+    }
+}
+
+#[test]
+#[ignore = "Betaflight"]
+fn killed_before_the_first_shot() {
+    let mut m = Match::new("abri", "moyen", &[]);
+    // Son drone est au départ, comme après une réapparition.
+    let begin = Instant::now();
+    while m.referee.rival().is_none() {
+        m.step().unwrap();
+        assert!(begin.elapsed() < Duration::from_secs(20));
+    }
+    assert!(m.referee.view().seats[RIVAL].protected);
+    m.kill();
+    m.ends_without_result();
+}
+
+/// À 250 ms de jauge : cinquante de plus, et c'était une touche.
+#[test]
+#[ignore = "Betaflight"]
+fn killed_while_about_to_hit() {
+    let mut m = Match::new("jauge", "bon", &[]);
+    m.until(120, "jauge pleine", |v| v.seats[RIVAL].gauge >= 0.83);
+    m.kill();
+    m.ends_without_result();
+}
+
+/// Figé sans mourir, et son Betaflight avec lui : il se tait, il ne sert plus de cible.
+#[test]
+#[ignore = "Betaflight"]
+fn frozen_in_flight() {
+    let mut m = Match::new("fige", "moyen", &[]);
+    m.until(60, "en jeu", |v| !v.seats[RIVAL].protected);
+    inside(&m.dir.join("adversaire"))
+        .into_iter()
+        .for_each(|pid| signal(pid, libc::SIGSTOP));
+    signal(m.referee.rival_pid().unwrap() as i32, libc::SIGSTOP);
+    m.ends_without_result();
+}
+
+/// Seul son Betaflight se fige : son drone immobile en l'air ne doit pas servir de cible.
+#[test]
+#[ignore = "Betaflight"]
+fn a_rival_without_betaflight_is_lost() {
+    let mut m = Match::new("betaflight-fige", "moyen", &[]);
+    m.until(60, "en jeu", |v| !v.seats[RIVAL].protected);
+    let betaflight = inside(&m.dir.join("adversaire"));
+    assert_eq!(betaflight.len(), 1);
+    signal(betaflight[0], libc::SIGSTOP);
+    m.ends_without_result();
+}
+
+/// Décision 53 : pas de duel, une raison claire, et aucun point.
+#[test]
+#[ignore = "Betaflight"]
+fn without_real_time_the_duel_does_not_start() {
+    let mut m = Match::new("sans-temps-reel", "moyen", &["prlimit", "--rtprio=0:0"]);
+    let begin = Instant::now();
+    let refusal = loop {
+        match m.step() {
+            Ok(outcome) => assert_eq!(outcome, Outcome::Running),
+            Err(refusal) => break refusal,
+        }
+        assert!(begin.elapsed() < Duration::from_secs(40), "jamais refusé");
+    };
+    assert_eq!(
+        refusal.to_string(),
+        "Duel indisponible : temps réel refusé par le système"
+    );
+    assert!(m.news.is_empty(), "{:?}", m.news);
+}

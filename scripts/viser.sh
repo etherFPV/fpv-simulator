@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Essai décisif du pilote de duel : cibles calculées, vrai Betaflight, six vols à la fois au plus.
+# Essai du viseur de duel : cibles calculées, vrai Betaflight, six vols à la fois au plus.
 # Usage : scripts/viser.sh [vols par cible, 20] [niveau, moyen]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -7,7 +7,7 @@ VOLS="${1:-20}"
 NIVEAU="${2:-moyen}"
 ENSEMBLE="${ENSEMBLE:-6}"
 (cd rust && env -u CARGO_TARGET_DIR cargo build -q --release -p drone-headless)
-DOSSIER="$PWD/travail/viser"
+DOSSIER="$PWD/travail/viser/$NIVEAU"
 rm -rf "$DOSSIER"
 mkdir -p "$DOSSIER"
 vol() {
@@ -23,11 +23,18 @@ for CIBLE in immobile ligne huit; do
   done
   wait
   REUSSIS="$(cat "$DOSSIER/$CIBLE"-*.txt | grep -c '^✔ Touche' || true)"
-  # Seuils du plan : 19 sur 20 pour une cible immobile, 18 sur 20 sinon.
-  EXIGES=$((VOLS * 9))
-  [ "$CIBLE" != immobile ] || EXIGES=$((VOLS * 19 / 2))
-  echo "$CIBLE, $NIVEAU : $REUSSIS sur $VOLS ; $(cat "$DOSSIER/$CIBLE"-*.txt | grep -c Silences || true) avec un silence de Betaflight"
+  CADENCE="$(cat "$DOSSIER/$CIBLE"-*.txt | sed -n 's/^  Par minute : //p' | sort -n |
+    awk '{ v[NR] = $1 } END { print NR ? (v[int((NR + 1) / 2)] + v[int(NR / 2) + 1]) / 2 : "aucune" }')"
+  echo "$CIBLE, $NIVEAU : $REUSSIS sur $VOLS ; $CADENCE touches par minute au milieu ; $(cat "$DOSSIER/$CIBLE"-*.txt | grep -c Silences || true) avec un silence de Betaflight"
   grep -h 'Touche' "$DOSSIER/$CIBLE"-*.txt | sort | sed 's/^/  /'
-  [ "$((REUSSIS * 10))" -ge "$EXIGES" ] || ECHEC=1
+  # Seuils du plan : le débutant ne doit pas être trop fort, les autres doivent savoir toucher.
+  if [ "$NIVEAU" = debutant ]; then
+    [ "$CIBLE" = immobile ] ||
+      awk -v c="$CADENCE" 'BEGIN { exit !(c != "aucune" && c <= 4) }' || ECHEC=1
+  else
+    EXIGES=$((VOLS * 9))
+    [ "$CIBLE" != immobile ] || EXIGES=$((VOLS * 19 / 2))
+    [ "$((REUSSIS * 10))" -ge "$EXIGES" ] || ECHEC=1
+  fi
 done
 exit "$ECHEC"

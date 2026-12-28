@@ -2,8 +2,9 @@
 //! arbitre que dans une partie.
 use crate::{Options, params, start_flat};
 use drone_core::World;
-use drone_pilot::aim::{Eyes, Seen};
+use drone_pilot::aim::Eyes;
 use drone_pilot::pilot::Order;
+use drone_pilot::sight::Watch;
 use drone_rules::{Cone, Duel, DuelDrone, DuelEvent, DuelEvents, DuelMode};
 use drone_runtime::{EventKind, HISTORY, Phase};
 use glam::{DVec3, dvec3};
@@ -102,6 +103,7 @@ pub fn run(path: &str, mut o: Options) -> Result<u8, String> {
     let (mut last_step, mut start_s) = (0, None);
     let (mut inside, mut steps, mut silences) = (0u32, 0u32, 0);
     let mut touches: Vec<f64> = vec![];
+    let mut watch = Watch::new(eyes.delay_s);
     let end = 'fly: loop {
         sleep(Duration::from_millis(2));
         for e in f.events() {
@@ -178,17 +180,15 @@ pub fn run(path: &str, mut o: Options) -> Result<u8, String> {
         if s.time_s - start > limit {
             break s.time_s;
         }
-        // Il a vu la cible un peu plus tôt.
-        let at_s = s.time_s - eyes.delay_s;
-        let (position, velocity) = place(at_s);
-        f.orders.set(Order::Aim {
-            seen: Seen {
-                at_s,
-                position,
-                velocity,
-            },
-            range_m: RANGE_M,
-        });
+        // Il n'en sait que ce qu'il a vu, un peu plus tôt. Rien ne la cache ici.
+        watch.look(s.time_s, Some(place(s.time_s).0));
+        if let Some(seen) = watch.known(s.time_s) {
+            f.orders.set(Order::Aim {
+                seen,
+                range_m: RANGE_M,
+                floor_m: 1.0,
+            });
+        }
     };
     let share = 100.0 * f64::from(inside) / f64::from(steps.max(1));
     if silences > 0 {
@@ -201,6 +201,7 @@ pub fn run(path: &str, mut o: Options) -> Result<u8, String> {
         "{count} en {:.1} s, la première après {first:.2} s",
         end - begin
     );
+    println!("  Par minute : {:.1}", 60.0 * count as f64 / (end - begin));
     f.check(
         "Touche",
         count > 0,
