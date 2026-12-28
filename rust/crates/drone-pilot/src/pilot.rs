@@ -29,6 +29,8 @@ pub enum Order {
     Lean { degrees: [f64; 2], height: f64 },
     /// Suivre le tracé donné au départ, en mode Acro, sans tourner le nez.
     Follow,
+    /// Comme `Follow`, à côté du tracé.
+    FollowAside(DVec3),
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
     Acro { sticks: [f64; 3], throttle: f64 },
     /// Radio débranchée.
@@ -99,6 +101,7 @@ impl RcSource for Pilot {
             Order::Disarmed => {
                 self.trim = 0.0;
                 self.against = DVec3::ZERO;
+                self.track.restart();
                 return Some(c);
             }
             Order::Armed => ([0.0; 3], 0.0),
@@ -123,6 +126,11 @@ impl RcSource for Pilot {
                 (std::array::from_fn(pick), throttle)
             }
             Order::Follow => self.track.steer(view.state),
+            Order::FollowAside(shift) => {
+                let mut state = *view.state;
+                state.position -= shift;
+                self.track.steer(&state)
+            }
         };
         c[ARM_CHANNEL] = 2000;
         c[0] = channel(sticks[0]);

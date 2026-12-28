@@ -130,6 +130,10 @@ fn read(file: &Path) -> std::io::Result<String> {
     Ok(text)
 }
 
+pub fn models() -> impl Iterator<Item = &'static str> {
+    MODELS.iter().map(|m| m.0)
+}
+
 pub fn model(name: &str) -> Result<Sheet, Refusal> {
     let known = MODELS.iter().find(|m| m.0 == name).ok_or_else(|| {
         let names = MODELS.map(|m| m.0).join(", ");

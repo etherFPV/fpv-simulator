@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 11;
+pub const DS_API_VERSION: u32 = 13;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -178,7 +178,7 @@ pub const DS_RESUME_NONE: u32 = 0;
 pub const DS_RESUME_NO_DEVICE: u32 = 1;
 /// Remettre les gaz où ils étaient avant la pause.
 pub const DS_RESUME_THROTTLE: u32 = 2;
-/// Après un débranchement : baisser l'interrupteur d'armement.
+/// Drone désarmé par le jeu ou un débranchement : baisser l'interrupteur d'armement.
 pub const DS_RESUME_ARM_SWITCH: u32 = 3;
 /// Remettre roulis, tangage et lacet au centre.
 pub const DS_RESUME_STICKS: u32 = 4;
@@ -588,6 +588,11 @@ pub struct DsContent {
     pub state: u32,
     /// 1 si l'extension déclare le drone comparé à de vrais vols. 0 : « non calé ».
     pub calibrated: u32,
+    /// Ambiances d'une carte : « clear », « overcast » ou « evening », la première par défaut.
+    /// Nul si `look_count` vaut 0 : temps clair. Ignorer un nom inconnu.
+    pub looks: *const *const c_char,
+    pub look_count: u32,
+    pub reserved: u32,
 }
 
 /// Contenus d'une extension, dans son ordre, valables jusqu'à `close_catalog`.
@@ -601,7 +606,7 @@ pub struct DsCatalogView {
 
 const _: () = {
     use std::mem::offset_of;
-    assert!(size_of::<DsContent>() == 56);
+    assert!(size_of::<DsContent>() == 72);
     assert!(size_of::<DsCatalogView>() == 16);
     assert!(size_of::<DsPackageView>() == 200);
     assert!(size_of::<DsMesh>() == 40);

@@ -1,7 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #pragma once
 
-#include "DroneUiBackend.h"
+#include "DroneUiPrefs.h"
 
 /** Faux simulateur, pour les essais et `-DroneUiDemo`. Ses champs se règlent depuis un essai. */
 class DRONEUIMODEL_API FDroneUiFakeBackend : public IDroneUiBackend
@@ -19,7 +19,7 @@ public:
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return FakeDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return FakeWeathers; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
-	virtual void StartFlight(const FDroneUiChoice& Choice) override;
+	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }
@@ -37,6 +37,9 @@ public:
 	TArray<FDroneUiMap> FakeMaps;
 	TArray<FDroneUiDrone> FakeDrones;
 	TArray<FDroneUiWeather> FakeWeathers;
+	/** Records de la première carte ; les autres n'en ont pas. */
+	FDroneUiVerdict::ERecords FakeRecords = FDroneUiVerdict::ERecords::Read;
+	TArray<FDroneUiRecord> FakeBest = { { 24.318 } };
 	/** Demande du dernier vol. */
 	FDroneUiChoice Flown;
 	bool bCalibrated = true;

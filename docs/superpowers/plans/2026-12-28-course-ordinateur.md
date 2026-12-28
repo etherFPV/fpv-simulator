@@ -101,6 +101,12 @@ Une faute est un ralentissement, jamais un choc voulu ; le virage large attend u
 - [x] `same_seed_same_sticks` : mêmes mesures, mêmes voies ; une autre graine les change. Échoue si l'horloge sert de hasard.
 - [x] `scripts/niveaux.sh` : 20 départs par niveau, au moins 18 arrivées, médianes dans l'ordre. 28/12/2026 : 120 arrivées sur 120, un tour ; médianes de 23,9, 16,7 et 12,5 s sur `anneau-10`, de 37,7, 26,2 et 19,7 s sur `bando`. Sinon, corriger le pilote ou écrire la limite, sans bouger le seuil. Commande à part : le contrôle complet approche déjà 5 min.
 
+- [x] **Deux chocs sur 20** (« bon », `anneau-10`, graines 6 et 8, machine chargée), puis aucun dans les 120 vols suivants. Critère écrit avant l'essai : 40 vols « bon », graines 1 à 40, vingt à la fois comme `niveaux.sh`, machine calme (2 cœurs au plus pris par d'autres programmes).
+  - 0 choc sur 40 : la charge est retenue comme cause. Limite : cela écarte un défaut qui toucherait plus de 7 % des vols (à 95 %), pas un défaut plus rare.
+  - Un choc ou plus, au calme : défaut à chercher, quelle que soit la cadence du vol.
+  - Machine non calme, ou moins de 40 vols jugés : aucune conclusion, tout est refait.
+  - **Résultat, 28/12/2026 : 40 arrivées, 0 choc. Charge retenue comme cause, non prouvée** : les chocs n'ont pas été reproduits sous charge. Cadence de 0,9999 à 1, aucun pas en retard, silence de 1 ms au plus ; autres programmes : 1,1 cœur. `drone-pilot` dit maintenant ces mesures à la fin de chaque vol.
+
 ## Lot R : règles, dans `drone-rules`
 `Contest`, sans horloge ni fichier, reçoit les événements datés de chaque `Game`.
 

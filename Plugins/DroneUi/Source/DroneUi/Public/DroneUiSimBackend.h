@@ -30,7 +30,7 @@ public:
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return SimWeathers; }
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
-	virtual void StartFlight(const FDroneUiChoice& Choice) override;
+	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override;
 	virtual void Respawn() override { Sim.Respawn(); }
@@ -48,6 +48,8 @@ private:
 	bool bBetaflight = false;
 	bool bTimeTrial = false;
 	EOwner Owner = EOwner::Menu;
+	/** Décor posé, Betaflight démarre : la scène se dessine déjà sous le menu, sinon le vol s'ouvre sur un ciel noir. */
+	bool bStarting = false;
 	/** À qui les touches ont été données la dernière fois. */
 	TOptional<EOwner> Given;
 	TWeakObjectPtr<APlayerController> GivenTo;

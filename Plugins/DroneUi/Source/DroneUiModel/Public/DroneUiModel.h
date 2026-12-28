@@ -8,7 +8,8 @@
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
 enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause };
 constexpr int32 DroneUiScreens = 5;
-enum class EDroneUiSetting : uint8 { Theme, Language };
+enum class EDroneUiSetting : uint8 { Theme, Language, Ghost, Style };
+constexpr int32 DroneUiSettings = 3; // « Image » (réaliste ou manga) reste caché tant que le manga n'est pas fini ; le fichier de réglages l'accepte.
 enum class EDroneUiPause : uint8 { Resume, Respawn, Leave };
 /** Dernier appareil utilisé : il décide de la ligne d'aide. */
 enum class EDroneUiInput : uint8 { Radio, Gamepad, Keyboard, Mouse };
@@ -59,6 +60,8 @@ public:
 	const FDroneUiMap& Map() const;
 	const FDroneUiDrone& Drone() const;
 	const FDroneUiWeather& Weather() const;
+	/** Ambiance du vol à venir : choisie pour cette carte, ou sa première. « clear » si la météo impose le ciel. */
+	FString Look() const;
 
 	FString Title() const;
 	/** Mention permanente quand les données sont inventées, vide sinon. */
@@ -86,6 +89,8 @@ private:
 	const FString& ChosenId(EDroneUiRow Row) const { return const_cast<FDroneUiModel*>(this)->ChosenId(Row); }
 	/** Contenu choisi ; nul s'il a disparu. */
 	const FDroneUiContent* Find(EDroneUiRow Row) const;
+	/** Ambiances possibles avec cette carte et cette météo, jamais vide. */
+	TArray<FString> Looks() const;
 	FString NameOf(const FDroneUiContent& Content) const;
 	/** Problème du contenu choisi, ou vide. */
 	TOptional<FDroneUiMessage> Problem(EDroneUiRow Row) const;
@@ -107,6 +112,8 @@ private:
 	void Back();
 	void Open(EDroneUiScreen Screen);
 	FString Number(double Value, int32 Decimals) const;
+	/** Records à battre, ou pourquoi il n'y en a pas ; vide si le verdict n'en parle pas. */
+	FString RecordText(const FDroneUiVerdict& Verdict) const;
 
 	TSharedRef<IDroneUiBackend> Backend;
 	FDroneUiTexts Texts;
@@ -128,6 +135,8 @@ private:
 	TOptional<FDroneUiPrefs> BeforeEdit;
 	/** Ce que montraient les listes : un contenu peut disparaître ou être refusé. */
 	TArray<int32> Seen;
+	/** Dernier verdict montré : un record finit de se lire sans aucun geste. */
+	FString Said;
 
 	bool bLoading = false;
 	double Progress = 0;

@@ -29,6 +29,8 @@ public:
 
 	/** Construit le décor d'une carte lue, et la garde. En cas d'échec, GetError l'explique. */
 	void Build(const FDroneReadMap& Read);
+	/** Matières en aplats, à choisir avant Build. Sans elles, les matières réalistes. */
+	bool bManga = false;
 	void Load(const FString& Choice, const DsCatalog* Catalog) { Build(FDroneReadMap::Read(Choice, Catalog)); }
 	const FString& GetError() const { return Error; }
 	/** Nul si le chargement a échoué. */
@@ -41,11 +43,17 @@ public:
 	const FBox& GetSceneryBox() const { return Scenery; }
 	/** Vrai si le départ et les lampes sont dans une maison fermée : ni ciel ni soleil n'y entrent. */
 	bool IsIndoors() const;
+	/** Prolonge le sol jusqu'à l'horizon, dehors, sans collision. Rend la matière du lointain, à teinter ; nul sans décor installé. */
+	class UMaterialInstanceDynamic* AddHorizon();
 	/** Départ, puis portiques dans l'ordre du parcours, en mètres. */
 	TArray<FVector> GetRoute() const;
 
 private:
 	void AddShape(const DsMesh& Mesh, uint32 Rank);
+	/** Forme d'un maillage. `Points` : ses coins, trois par triangle. `Normals` : une par sommet, ou vide pour des arêtes franches. */
+	class UStaticMesh* MakeAsset(const DsMesh& Mesh, TArray<FVector>& Points, const TArray<FVector>& Normals);
+	/** Prolongement du sol, sans collision ni ombre portée. */
+	class UStaticMeshComponent* AddGround(const TCHAR* Name, const TArray<FVector>& Points, int32 Around, const TArray<FVector>& Normals);
 	void AddCables(const DsMap& Map);
 	void AddSpeedLines(const FBox& Ground);
 	void AddLamp(const FVector& Under);

@@ -289,8 +289,9 @@ FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const 
 	{
 	case EDroneUiRow::World:
 	case EDroneUiRow::Weather:
+	case EDroneUiRow::Look:
 	{
-		// Dans le ciel, sous le titre quand il est agrandi : une flèche vers le bas, l'air immobile, ou le vent.
+		// Dans le ciel, sous le titre quand il est agrandi : une flèche vers le bas, l'air immobile, ou le vent ; pour l'ambiance, un soleil.
 		const bool bWorld = Selected == EDroneUiRow::World;
 		const FVector2D At(MenuRight + 13, FMath::Max(bWorld ? 11.0 : 8.0, HeadBottom + (bWorld ? 4 : 3)));
 		if (bWorld)
@@ -298,7 +299,7 @@ FDroneUiScene FDroneUiScene::Flight(const FDroneUiTheme& T, double Pixel, const 
 			Mesh.Line(FPath{ At - FVector2D(0, 5), At + FVector2D(0, 5) }, 0.5, T.Active);
 			Mesh.Line(FPath{ At + FVector2D(-1.3, 3.4), At + FVector2D(0, 5), At + FVector2D(1.3, 3.4) }, 0.5, T.Active);
 		}
-		else if (Wind > 0)
+		else if (Selected == EDroneUiRow::Weather && Wind > 0)
 		{
 			// Trois filets d'air, plus longs quand le vent est plus fort.
 			const double Reach = 1.5 + FMath::Min(Wind, 12.0) * 0.35;

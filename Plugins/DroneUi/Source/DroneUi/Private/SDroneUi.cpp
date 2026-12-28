@@ -372,7 +372,7 @@ void SDroneUi::Rebuild()
 	{
 		const FDroneUiModel::FPair Verdict = Model->Verdict();
 		// Une raison longue, en grands textes, reste au-dessus de l'aide : la réduire, jamais sous la taille normale.
-		const double Wrap = Wide - 2 * PanelPadX, VerdictTop = Top + 6 * FlightRow + GoRow + Stroke + PanelGap;
+		const double Wrap = Wide - 2 * PanelPadX, VerdictTop = Top + DroneUiChoiceRows * FlightRow + GoRow + Stroke + PanelGap;
 		const double Tall = Height - HelpHeight - VerdictTop - 2 * PanelPadY - 1.3 * ValueText * Settings.TextScale;
 		double Size = BodyText;
 		while (Size * Settings.TextScale > BodyText && FMath::CeilToDouble(1.1 * Measure(Verdict.Detail, Size, false) / Wrap) * 1.3 * Size * Settings.TextScale > Tall)
