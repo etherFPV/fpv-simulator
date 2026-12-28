@@ -94,8 +94,12 @@ fn hover_speed_of_ingenuity() {
 /// Règle fixée avant le relevé : ronds de l'expérience seulement ; à chaque pas de la figure 20,
 /// valeur de la figure 16 interpolée en ligne droite, jamais prolongée ; points de C_T/σ < 0,05
 /// écartés, car l'erreur de lecture y domine. Chaque point restant doit tenir dans 10 %.
+///
+/// **Résultat : échec**, −9,7 à −13,4 %. La poussée réelle monte plus vite que la densité, car le
+/// Reynolds monte avec elle ; le jeu ne le calcule pas. D'où une fiche martienne donnée à la densité de
+/// Mars. La tolérance reste : si ce contrôle passe un jour, `should_panic` le signale.
 #[test]
-#[ignore = "points pas encore relevés"]
+#[should_panic(expected = "V4 hors des 10 %")]
 fn blind_density_prediction() {
     const SOLIDITY: f64 = 0.148;
     let c = bench().coaxial.expect("points de V4");
@@ -121,5 +125,8 @@ fn blind_density_prediction() {
         errors.push(error);
     }
     assert!(errors.len() >= 3, "trop peu de points : {}", errors.len());
-    assert!(errors.iter().all(|e| e.abs() <= 0.10), "V4 : {errors:.3?}");
+    assert!(
+        errors.iter().all(|e| e.abs() <= 0.10),
+        "V4 hors des 10 % : {errors:.3?}"
+    );
 }
