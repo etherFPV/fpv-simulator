@@ -3,6 +3,7 @@ use crate::package::DsPackage;
 use crate::session::Failure;
 use crate::types::*;
 use content_id::ContentId;
+use drone_params::DroneParams;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent};
 use std::ffi::{CString, c_char};
 use std::path::Path;
@@ -95,6 +96,12 @@ impl DsCatalog {
     pub fn map_hash(&self, id: &[u8]) -> Result<[u8; 32], Failure> {
         let package = self.catalog.map(&resolve(id)?).map_err(failed)?;
         Ok(package.map_hash)
+    }
+
+    /// L'ordinateur sait voler cette carte avec ce drone. Relit toute la carte.
+    pub fn has_trace(&self, id: &[u8], drone: &DroneParams) -> Result<(), Failure> {
+        let trace = self.catalog.trace(&resolve(id)?, drone);
+        trace.map(drop).map_err(failed)
     }
 
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {

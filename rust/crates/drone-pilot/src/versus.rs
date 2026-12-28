@@ -46,6 +46,8 @@ pub enum Move {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum News {
     Signal,
+    /// Le joueur a décollé avant même le décompte : le remettre au départ.
+    TooEarly,
     /// Remettre le joueur au départ : le décompte recommencera.
     FalseStart,
     /// Second faux départ : la course continue, il sera dernier.
@@ -165,6 +167,9 @@ impl Versus {
 
     fn player(&mut self, at: u64, what: Move, news: &mut Vec<News>) {
         let Some(time) = self.clock.time_ns(at) else {
+            if what == Move::Takeoff {
+                news.push(News::TooEarly);
+            }
             return;
         };
         match what {
@@ -275,6 +280,16 @@ impl Versus {
     /// Sa machine n'a pas suivi : son temps ne vaut pas grand-chose.
     pub fn is_late(&self, seat: usize) -> bool {
         seat.checked_sub(1).is_some_and(|k| self.rivals[k].late)
+    }
+
+    /// Arrête tout et attend : aucun programme ni fil ne reste.
+    pub fn close(mut self) {
+        for r in &mut self.rivals {
+            r.opponent.stop();
+        }
+        for r in self.rivals {
+            r.opponent.close();
+        }
     }
 
     fn finished(&self, seat: usize) -> bool {
@@ -447,6 +462,9 @@ mod tests {
             [News::FalseStart]
         );
         assert_eq!(v.phase(), Phase::Waiting);
+        // Encore en l'air avant le nouveau décompte : renvoyé au départ, sans compter une faute.
+        let early = v.update(false, &[(now, Move::Takeoff)], now);
+        assert_eq!(early, [News::TooEarly]);
         until(&mut v, &mut ahead, &mut all, "nouveau décompte", |v, _| {
             v.phase() != Phase::Waiting
         });

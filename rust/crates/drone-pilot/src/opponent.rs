@@ -215,6 +215,14 @@ impl Opponent {
         }
     }
 
+    /// Attend sa fin, une demi-seconde au plus : après, aucun fil ne reste.
+    pub fn close(mut self) {
+        self.input = None;
+        if let Some(child) = self.child.take() {
+            end(child);
+        }
+    }
+
     fn lose(&mut self, why: &'static str) {
         self.lost = Some(why);
         // Même figé, et son Betaflight avec lui.
@@ -274,22 +282,25 @@ impl Drop for Opponent {
     /// effacer son dossier, puis le tue.
     fn drop(&mut self) {
         self.input = None;
-        let Some(mut child) = self.child.take() else {
+        let Some(child) = self.child.take() else {
             return;
         };
-        let wait = move || {
-            for _ in 0..100 {
-                if !matches!(child.try_wait(), Ok(None)) {
-                    return;
-                }
-                sleep(Duration::from_millis(5));
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-        };
         // Sans fil disponible, il s'arrête quand même : son entrée est fermée.
-        let _ = Builder::new().name("adversaire-fin".into()).spawn(wait);
+        let thread = Builder::new().name("adversaire-fin".into());
+        let _ = thread.spawn(move || end(child));
     }
+}
+
+/// Son entrée est fermée : lui laisse une demi-seconde, puis le tue.
+fn end(mut child: Child) {
+    for _ in 0..100 {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        sleep(Duration::from_millis(5));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(test)]
