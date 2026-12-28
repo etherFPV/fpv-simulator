@@ -7,6 +7,7 @@ a = argparse.ArgumentParser()
 a.add_argument("elf"); a.add_argument("cli"); a.add_argument("dossier")
 a.add_argument("--inverse", action="store_true", help="hélices inversées, montage 3")
 a.add_argument("--suivre", action="store_true", help="rates larges, pour tenir la rotation mesurée")
+a.add_argument("--rates", default="1", help="profil de rates publié, 0 ou 1")
 a.add_argument("--gain", default="", help="facteurs, par exemple p=1.3,i=1.3")
 o = a.parse_args()
 
@@ -15,8 +16,8 @@ lignes, bloc = [], ""
 for l in open(o.cli).read().splitlines():
     if re.match(r"(rate)?profile \d", l):
         bloc = l
-    # Ni ports, ni batterie, ni voies de secours : SITL ne les a pas.
-    if bloc in ("profile 0", "rateprofile 1") and re.match(r"set (?!simplified_)", l):
+    # Ni ports, ni batterie, ni voies de secours : SITL ne les a pas, et remet la compensation à 0.
+    if bloc in ("profile 0", "rateprofile " + o.rates) and re.match(r"set (?!simplified_|vbat_sag)", l):
         m = re.match(r"set ([pid])_(roll|pitch|yaw) = (\d+)", l)
         if m and m[1] in facteur:
             l = f"set {m[1]}_{m[2]} = {round(int(m[3]) * facteur[m[1]])}"
@@ -27,7 +28,7 @@ globales = [
     "feature -GPS", "feature -TELEMETRY",
     "aux 0 0 0 1300 1700 0 0",
     "set rc_smoothing_auto_factor = 25", "set rc_smoothing_auto_factor_throttle = 25",
-    "set small_angle = 180",
+    "set small_angle = 180", "set serial_update_rate_hz = 2000",
     # Même échelle que DShot avec le ralenti par défaut de 5,5 %.
     "set motor_pwm_protocol = MULTISHOT", "set min_throttle = 1055", "set max_throttle = 2000",
     # Garde-fou de décollage : sans boucle fermée, il couperait à tort.

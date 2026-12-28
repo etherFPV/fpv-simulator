@@ -87,7 +87,10 @@ impl Sitl {
         for _ in 0..ATTEMPTS {
             match Self::once(elf, workdir, &udp, slow) {
                 Ok(s) => return Ok(s),
-                Err(e) => why = e,
+                Err(e) => {
+                    eprintln!("Démarrage à refaire : {e}");
+                    why = e;
+                }
             }
         }
         Err(format!("Betaflight ne démarre pas : {why}"))
@@ -152,7 +155,13 @@ impl Sitl {
             let mut old = [0; 512];
             while matches!(self.msp.read(&mut old), Ok(n) if n > 0) {}
             let sent = self.msp.write_all(&sticks_message(&s, armed));
-            sent.map_err(|e| format!("voies : {e}"))?;
+            if let Err(e) = sent {
+                let end = self.child.try_wait();
+                return Err(format!(
+                    "voies au pas {} : {e}, Betaflight : {end:?}",
+                    self.ticks
+                ));
+            }
         }
         let packet = fdm(self.ticks as f64 * DT, rate);
         self.udp

@@ -19,9 +19,25 @@ Extraites pour ces 24 vols et aucun autre. Elles viennent de la même version 3.
 
 ### Contrôleur
 - Betaflight 4.3.1 officiel, compilé à part. Il refuse les paquets du jeu : 136 octets au lieu de 144, et les voies par MSP. L'outil `drone-loop` parle ce format ; rien de Betaflight n'est copié.
-- Réglages : profil 0 et rates 1 publiés, sans retouche. Ralenti de 5,5 % (valeur par défaut), protocole de sortie analogique à la même échelle que DShot. Garde-fou de décollage coupé, car il n'a de sens qu'en boucle fermée. Lacet inversé au montage 3.
+- Réglages : ceux du profil 0 publié, sans retouche ; rates : voir plus bas. Ralenti de 5,5 % (valeur par défaut), protocole de sortie analogique à la même échelle que DShot. Garde-fou de décollage coupé, car il n'a de sens qu'en boucle fermée. Lacet inversé au montage 3.
 - Absents de SITL : filtre RPM, notch dynamique, compensation de tension. Cette dernière réduit la plage des moteurs de 15 % au plus, batterie pleine.
 - SITL tourne à mi-vitesse : il règle lui-même son horloge sur l'heure annoncée.
+
+- **SITL 4.3.1 plante tel que publié**, au démarrage : il règle une tâche avant de l'avoir créée. Cette ligne, sans effet sur le vol, est retirée de la copie isolée. Il s'arrête aussi quand deux trames de voies arrivent à moins de 1 ms : elles sont espacées de 3 ms au moins.
+
+### Quel profil de rates ? Lu dans les voies, avant de mesurer la porte
+Rapport entre rotation mesurée et voie, sous 1,5 Hz, ramené à fond de manche (`essais/boucle/echelle_voies.py`) :
+
+| Montage | Roulis, tangage, °/s | Lacet, °/s | Profil publié qui correspond |
+|---|---|---|---|
+| 0 | 463 à 481 | 446 à 483 | **1** (462 attendus) |
+| 1 | 1002 à 1038 | 526 | Aucun |
+| 2 | 149 à 191 | 187 à 256 | **0** (160 près du centre, plus loin du centre) |
+| 3 | 326 à 461, et 750 à 801 en pointe | 240 à 251 | Aucun : 0 plafonne à 533, 1 à 462 |
+
+Le ralenti de 0,056 noté dans les vols confirme les 5,5 % supposés.
+
+**Précision du protocole, ajoutée avant toute mesure de porte** : le montage 2 est jugé avec le profil 0, le montage 0 avec le profil 1. Le profil 1 est aussi mesuré au montage 2 et montré. Les montages 1 et 3 gardent le profil 1, actif dans les réglages publiés, tout en sachant qu'il n'est pas le leur. Aucun autre réglage ne change.
 
 ### Porte
 - Gyro noté à 500 Hz, donné à 1 kHz en ligne droite entre deux mesures ; voies données à leur date.

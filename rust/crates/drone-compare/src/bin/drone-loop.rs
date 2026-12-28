@@ -20,20 +20,30 @@ const USAGE: &str = "Usage : drone-loop <étape> <dossier des CSV> <vol> <sortie
 /// Rotation à fond de manche avec `rc_rate = 220` et `srate = 0`, réglages de l'étape « suivre ».
 const FULL_STICK_DEG_S: f64 = 200.0 * (2.2 + 14.54 * 0.2);
 
+/// Écart minimal entre deux envois de voies, en s. À moins de 1 ms, SITL 4.3.1 divise par zéro.
+const STICKS_GAP_S: f64 = 3e-3;
+
 /// Voies nouvelles à chaque instant, dans l'ordre où elles arrivent.
 struct Feed {
     times: Vec<f64>,
     rows: Vec<Sticks>,
     next: usize,
+    sent_s: f64,
 }
 
 impl Feed {
     fn at(&mut self, t: f64) -> Option<Sticks> {
+        if t < self.sent_s + STICKS_GAP_S {
+            return None;
+        }
         let from = self.next;
         while self.times.get(self.next).is_some_and(|x| *x <= t) {
             self.next += 1;
         }
-        (self.next > from).then(|| self.rows[self.next - 1])
+        (self.next > from).then(|| {
+            self.sent_s = t;
+            self.rows[self.next - 1]
+        })
     }
 }
 
@@ -48,6 +58,7 @@ fn open(folder: &Path, name: &str, sitl: &mut Sitl) -> Result<String, String> {
         times,
         rows,
         next: 0,
+        sent_s: f64::NEG_INFINITY,
     };
     let n = ((t[t.len() - 1] - t[0]) / DT) as usize;
     let rate: [Vec<f64>; 3] = std::array::from_fn(|i| {
@@ -86,6 +97,7 @@ fn fabricate(
         times,
         rows,
         next: 0,
+        sent_s: f64::NEG_INFINITY,
     };
     let mut sticks = String::from("timestamp,roll,pitch,thrust,yaw\n");
     let flown = fly(f, setup, |k, w| {
