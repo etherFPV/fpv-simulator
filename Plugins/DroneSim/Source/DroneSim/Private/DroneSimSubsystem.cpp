@@ -801,7 +801,7 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		{
 			++Gates;
 			const FString Passed = FString::Printf(TEXT("Portique %llu"), Event.object + 1);
-			if (bHasGame && Game.kind != DS_MODE_FREE)
+			if (bHasGame && (Game.kind == DS_MODE_RACE || Game.kind == DS_MODE_VERSUS))
 			{
 				// En course, l'écran montre déjà le suivant.
 				UE_LOG(LogDroneSim, Display, TEXT("%s"), *Passed);
