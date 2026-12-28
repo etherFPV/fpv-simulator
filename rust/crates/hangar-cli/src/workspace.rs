@@ -1,21 +1,148 @@
 //! Drones composés de cette machine, et leur rapport.
 use crate::Refusal;
-use crate::built::{Built, Validation};
+use crate::built::{Built, Validation, own, same_files};
 use crate::catalog::{Catalog, model};
 use crate::flight::{Files, Flight, flight};
-use doc_store::Store;
+use doc_store::{Note, Store};
 use drone_calc::{mass, misc, part_mass};
-use drone_spec::{Assembly, PartId, Quantity, Sheet, Src, check_id};
+use drone_spec::{Assembly, PartId, Placed, Quantity, Sheet, Src, check_id};
 use serde::Serialize;
-use std::fs::{self, File};
-use std::io::Write as _;
+use std::fs::File;
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
-/// Fichiers d'un drone produit.
-type Produced = Vec<(&'static str, Vec<u8>)>;
+/// Après l'isolation, qui efface ce réglage : le vol meurt avec le programme qui l'a lancé, même
+/// tué net. Le premier argument est ce programme ; mort juste avant, le signal ne viendrait pas.
+const FOLLOW: [&str; 6] = [
+    "setpriv",
+    "--pdeathsig",
+    "KILL",
+    "sh",
+    "-c",
+    r#"[ "$PPID" = "$0" ] || exit 1; exec "$@""#,
+];
+
+/// Cherché depuis le dossier courant.
+const ISOLATE: &str = "scripts/isoler.sh";
+
+/// Fin gardée du déroulé d'une partie. Un vol normal en écrit 2 Kio. [Supposé]
+const MAX_LOG: u64 = 16 * 1024;
+
+/// Fin d'un déroulé, avec une ligne qui le dit s'il est coupé.
+fn end_of(log: &Path) -> std::io::Result<Vec<String>> {
+    let mut file = File::open(log)?;
+    let size = file.metadata()?.len();
+    let skipped = size.saturating_sub(MAX_LOG);
+    file.seek(SeekFrom::Start(skipped))?;
+    let mut bytes = vec![];
+    file.take(MAX_LOG).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let cut = (skipped > 0).then(|| format!("… début coupé : {skipped} octets de moins"));
+    Ok(cut
+        .into_iter()
+        .chain(text.lines().map(str::to_owned))
+        .collect())
+}
+
+/// Drone produit : ses fichiers, et ce qu'un vol réussi prouverait.
+struct Produced {
+    rev: u32,
+    proof: Validation,
+    files: Vec<(&'static str, Vec<u8>)>,
+}
+
+/// Vol automatique terminé ; réussi si `reasons` est vide.
+pub struct Validated {
+    pub rev: u32,
+    pub dir: PathBuf,
+    /// Déroulé des deux parties.
+    pub lines: Vec<String>,
+    pub reasons: Vec<String>,
+}
+
+/// Version prête à publier.
+pub struct Ready {
+    dir: PathBuf,
+    files: Vec<(&'static str, Vec<u8>)>,
+    pub published: bool,
+}
+
+/// Changement d'un emplacement ; `motor` seul veut dire les quatre.
+#[derive(Default)]
+pub struct Change {
+    pub slot: String,
+    pub part: Option<String>,
+    pub pos_m: Option<[f64; 3]>,
+    pub rot_deg: Option<[f64; 3]>,
+}
+
+#[derive(Serialize)]
+pub struct PartGap {
+    pub slot: String,
+    pub a: Option<String>,
+    pub b: Option<String>,
+}
+
+/// Écarts entre deux rapports, de `a` vers `b`.
+#[derive(Serialize)]
+pub struct Gap {
+    /// Un écart ne vaut pas mieux que le moins sûr des deux rapports.
+    pub src: Src,
+    pub parts: Vec<PartGap>,
+    pub mass_kg: f64,
+    pub cg_m: [f64; 3],
+    pub inertia_ratio: [f64; 3],
+}
+
+pub fn gap(a: &Report, b: &Report) -> Gap {
+    let part = |r: &Report, slot: &str| {
+        let line = r.parts.iter().find(|l| l.slot == slot);
+        line.map(|l| l.part.clone())
+    };
+    let mut slots: Vec<_> = a.parts.iter().chain(&b.parts).map(|l| &l.slot).collect();
+    slots.sort_unstable();
+    slots.dedup();
+    let parts = slots.into_iter().map(|s| PartGap {
+        slot: s.clone(),
+        a: part(a, s),
+        b: part(b, s),
+    });
+    let [one, two] = [a, b].map(|r| r.inertia_kg_m2.v);
+    Gap {
+        src: Src::combine([a.mass_kg.src, b.mass_kg.src]),
+        parts: parts.filter(|p| p.a != p.b).collect(),
+        mass_kg: b.mass_kg.v - a.mass_kg.v,
+        cg_m: std::array::from_fn(|k| b.cg_m.v[k] - a.cg_m.v[k]),
+        inertia_ratio: std::array::from_fn(|k| two[k][k] / one[k][k] - 1.0),
+    }
+}
+
+/// Supposés : bien plus qu'un auteur n'en demande, assez peu pour un disque.
+const MAX_DRONES: usize = 1_000;
+const MAX_REVISIONS: u32 = 10_000;
+/// Longueur du motif d'une modification.
+pub const MAX_WHY: usize = 200;
+
+fn check_why(why: &str) -> Result<(), Refusal> {
+    if content_id::is_line(why, MAX_WHY) {
+        return Ok(());
+    }
+    let message = format!("une ligne de {MAX_WHY} caractères affichables au plus");
+    Err(Refusal::coded("INVALID_OP", "reason", message))
+}
+
+/// Trois nombres, comme `1.0.0`.
+fn is_version(text: &str) -> bool {
+    let number = |n: &str| {
+        let digits = (1..=6).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit());
+        digits && (n == "0" || !n.starts_with('0'))
+    };
+    text.split('.').count() == 3 && text.split('.').all(number)
+}
 
 pub struct Workspace {
+    root: PathBuf,
     pub catalog: Catalog,
     drones: Store,
     built: Built,
@@ -69,58 +196,118 @@ pub struct Listed {
 
 impl Workspace {
     pub fn open(root: &Path) -> Result<Self, Refusal> {
+        let drones = Store::open(&own(root.join("drones"))?)?;
+        // Entier : le vol part d'un autre dossier que celui de l'appelant.
+        let root = root.canonicalize();
+        let root = root.map_err(|e| Refusal::coded("IO", "", e.to_string()))?;
         Ok(Self {
             catalog: Catalog::load(&root.join("catalog"))?,
-            drones: Store::open(&root.join("drones"))?,
-            built: Built::new(root),
+            drones,
+            built: Built::new(&root),
+            root,
         })
     }
 
-    pub fn create(&self, id: &str, from: &str) -> Result<u32, Refusal> {
-        check_id(id).map_err(Refusal::Refused)?;
-        let mut sheet = model(from)?;
-        sheet.misc = misc(&self.assemble(sheet.clone())?)?;
-        self.report_of(id, 0, sheet.clone())?;
-        let why = format!("create --from {from}");
-        Ok(self.drones.create(id, &sheet.to_json(), &why)?)
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
-    /// Change toutes les pièces demandées, ou aucune. À blanc : rend seulement le rapport.
+    pub fn create(&self, id: &str, from: &str, why: &str) -> Result<u32, Refusal> {
+        let mut sheet = model(from)?;
+        sheet.misc = misc(&self.assemble(sheet.clone())?)?;
+        self.add(id, &sheet, why)
+    }
+
+    /// Nouveau drone, copie d'une révision d'un autre.
+    pub fn copy(&self, id: &str, from: &str, rev: Option<u32>, why: &str) -> Result<u32, Refusal> {
+        let rev = rev.map_or_else(|| self.head(from), Ok)?;
+        self.add(id, &self.sheet(from, rev)?, why)
+    }
+
+    fn add(&self, id: &str, sheet: &Sheet, why: &str) -> Result<u32, Refusal> {
+        check_id(id).map_err(|e| Refusal::coded("INVALID_OP", "drone_id", e))?;
+        check_why(why)?;
+        if self.drones.list()?.len() >= MAX_DRONES {
+            let message = format!("déjà {MAX_DRONES} drones dans ce dossier");
+            return Err(Refusal::coded("LIMIT_EXCEEDED", "", message));
+        }
+        self.report_of(id, 0, sheet.clone())?;
+        Ok(self.drones.create(id, &sheet.to_json(), why)?)
+    }
+
+    /// Applique tous les changements, ou aucun. À blanc : rend seulement le rapport.
     pub fn edit(
         &self,
         id: &str,
         base: u32,
-        changes: &[(&str, &str)],
+        changes: &[Change],
+        why: &str,
         dry_run: bool,
     ) -> Result<Report, Refusal> {
-        let head = self.head(id)?;
-        if head != base {
-            return Err(doc_store::StoreError::Conflict { head }.into());
-        }
+        self.is_head(id, base)?;
         let mut sheet = self.sheet(id, base)?;
-        for (slot, part) in changes {
-            let part = PartId::new(part)
-                .map_err(|e| Refusal::Refused(format!("{slot} : « {part} » : {e}")))?;
-            // `motor` seul veut dire les quatre.
+        for (k, change) in changes.iter().enumerate() {
+            let bad =
+                |message: String| Refusal::coded("INVALID_OP", &format!("changes[{k}]"), message);
+            let slot = &change.slot;
+            let part = change.part.as_deref();
+            let part =
+                part.map(|p| PartId::new(p).map_err(|e| bad(format!("{slot} : « {p} » : {e}"))));
+            let part = part.transpose()?;
             let group = format!("{slot}.");
-            let mut found = false;
-            for p in &mut sheet.placed {
-                if p.slot == *slot || p.slot.starts_with(&group) {
-                    p.part = part.clone();
-                    found = true;
+            let here = |p: &&mut Placed| p.slot == *slot || p.slot.starts_with(&group);
+            let mut found: Vec<_> = sheet.placed.iter_mut().filter(here).collect();
+            let moved = change.pos_m.is_some() || change.rot_deg.is_some();
+            match found.len() {
+                0 => return Err(bad(format!("emplacement « {slot} » absent"))),
+                n if n > 1 && moved => {
+                    return Err(bad(format!(
+                        "« {slot} » : une position vaut pour un seul emplacement"
+                    )));
                 }
+                _ if part.is_none() && !moved => {
+                    return Err(bad(format!("« {slot} » : rien à changer")));
+                }
+                _ => {}
             }
-            if !found {
-                return Err(Refusal::Refused(format!("emplacement « {slot} » absent")));
+            for p in &mut found {
+                p.part = part.clone().unwrap_or_else(|| p.part.clone());
+                p.pos_m = change.pos_m.unwrap_or(p.pos_m);
+                p.rot_deg = change.rot_deg.unwrap_or(p.rot_deg);
             }
         }
-        let mut report = self.report_of(id, 0, sheet.clone())?;
+        // Relue comme depuis le disque : mêmes bornes.
+        let bytes = sheet.to_json();
+        let mut report = self.report_of(id, 0, Sheet::from_json(&bytes)?)?;
         if !dry_run {
-            let list: Vec<_> = changes.iter().map(|(s, p)| format!("{s}={p}")).collect();
-            let why = format!("edit {}", list.join(" "));
-            report.rev = self.drones.commit(id, base, &sheet.to_json(), &why)?;
+            check_why(why)?;
+            if base >= MAX_REVISIONS {
+                let message = format!("déjà {MAX_REVISIONS} révisions : copier ce drone");
+                return Err(Refusal::coded("LIMIT_EXCEEDED", "", message));
+            }
+            report.rev = self.drones.commit(id, base, &bytes, why)?;
         }
         Ok(report)
+    }
+
+    /// Refuse une base dépassée avant tout calcul. L'écriture revérifie, sous verrou.
+    fn is_head(&self, id: &str, base: u32) -> Result<(), Refusal> {
+        match self.head(id)? {
+            head if head == base => Ok(()),
+            head => Err(doc_store::StoreError::Conflict { head }.into()),
+        }
+    }
+
+    pub fn history(&self, id: &str) -> Result<Vec<Note>, Refusal> {
+        self.head(id)?;
+        Ok(self.drones.history(id)?)
+    }
+
+    /// Fiche d'une révision, ou de la dernière.
+    pub fn read(&self, id: &str, rev: Option<u32>) -> Result<(u32, Sheet), Refusal> {
+        let head = self.head(id)?;
+        let rev = rev.unwrap_or(head);
+        Ok((rev, self.sheet(id, rev)?))
     }
 
     pub fn report(&self, id: &str, rev: Option<u32>) -> Result<Report, Refusal> {
@@ -132,27 +319,35 @@ impl Workspace {
     /// Écrit les fichiers du jeu, ou rien : l'ancien dossier reste alors intact.
     pub fn build(&self, id: &str) -> Result<PathBuf, Refusal> {
         let lock = self.built.lock()?;
-        let (proof, mut files) = self.produce(id)?;
-        if self.built.validation(id).is_some_and(|v| v == proof) {
-            files.push(("validation.json", serde_json::to_vec_pretty(&proof)?));
+        let made = self.produce(id)?;
+        let mut files = made.files;
+        if self.built.validation(id).is_some_and(|v| v == made.proof) {
+            files.push(("validation.json", serde_json::to_vec_pretty(&made.proof)?));
         }
         self.built.publish(&lock, id, &files)
     }
 
     /// Produit le drone et le fait voler par `headless`, depuis la racine du dépôt.
-    pub fn validate(&self, id: &str, headless: &Path) -> Result<PathBuf, Refusal> {
-        let (proof, files) = self.produce(id)?;
+    pub fn validate(&self, id: &str, headless: &Path) -> Result<Validated, Refusal> {
+        // Avant tout : un vol impossible ne retire pas la preuve du précédent.
+        if !Path::new(ISOLATE).is_file() {
+            let message =
+                format!("{ISOLATE} introuvable : lancer drone-hangar depuis la racine du dépôt");
+            return Err(Refusal::coded("WRONG_FOLDER", "", message));
+        }
+        let made = self.produce(id)?;
         let (flights, _reserved) = self.built.flights(id)?;
         let dir = {
             let lock = self.built.lock()?;
-            self.built.publish(&lock, id, &files)?
+            self.built.publish(&lock, id, &made.files)?
         };
-        let failed = |why: String| Refusal::Refused(format!("vol automatique : {why}"));
         // En même temps, chaque partie dans son réseau isolé.
         let started = ["plein", "faible"].map(|part| {
             let log = flights.join(format!("{part}.txt"));
             let out = File::create(&log)?;
-            let child = Command::new("scripts/isoler.sh")
+            let child = Command::new(ISOLATE)
+                .args(FOLLOW)
+                .arg(std::process::id().to_string())
                 .arg(headless)
                 .args(["complet", "--partie", part, "--drone"])
                 .arg(dir.join("physics.toml"))
@@ -162,17 +357,17 @@ impl Workspace {
                 .arg(dir.join("report.json"))
                 .arg("--dossier")
                 .arg(flights.join(part))
+                .stdin(Stdio::null())
                 .stderr(out.try_clone()?)
                 .stdout(out)
                 .spawn()?;
             Ok((part, log, child))
         });
-        let mut reasons = vec![];
+        let (mut lines, mut reasons) = (vec![], vec![]);
         for flight in started {
             let ended = flight.and_then(|(part, log, mut child)| {
                 let status = child.wait()?;
-                // Le déroulé du vol ne se mélange pas au résultat.
-                std::io::stderr().write_all(&fs::read(log)?)?;
+                lines.extend(end_of(&log)?);
                 Ok((part, status))
             });
             match ended {
@@ -180,22 +375,65 @@ impl Workspace {
                 Ok((part, status)) => reasons.push(format!("batterie {part}, raté ({status})")),
                 Err(e) => {
                     let e: std::io::Error = e;
-                    reasons.push(format!(
-                        "scripts/isoler.sh, depuis la racine du dépôt : {e}"
-                    ));
+                    reasons.push(format!("vol impossible à lancer ou à lire : {e}"));
                 }
             }
         }
-        if !reasons.is_empty() {
-            return Err(failed(reasons.join(" ; ")));
+        if reasons.is_empty() {
+            self.built.prove(id, &made.files, &made.proof)?;
         }
-        self.built.prove(id, &files, &proof)?;
-        Ok(dir)
+        Ok(Validated {
+            rev: made.rev,
+            dir,
+            lines,
+            reasons,
+        })
+    }
+
+    /// Fichiers à publier : ceux de la dernière révision, seulement si elle a réussi son vol.
+    /// Avec le dossier de cette version, et s'il existe déjà à l'identique.
+    pub fn ready(&self, id: &str, base: u32, version: &str) -> Result<Ready, Refusal> {
+        if !is_version(version) {
+            let message = "trois nombres attendus, comme 1.0.0";
+            return Err(Refusal::coded("INVALID_OP", "version", message));
+        }
+        self.is_head(id, base)?;
+        let Produced {
+            proof, mut files, ..
+        } = self.produce(id)?;
+        if self.built.validation(id).is_none_or(|v| v != proof) {
+            let message = format!("{id} : cette révision n'a pas réussi son vol automatique");
+            return Err(Refusal::coded("VALIDATION_FAILED", "", message));
+        }
+        files.push(("validation.json", serde_json::to_vec_pretty(&proof)?));
+        let dir = self.built.version(id, version)?;
+        let published = match same_files(&dir, &files) {
+            None => false,
+            Some(true) => true,
+            Some(false) => {
+                let message = "existe déjà avec un autre contenu : choisir un autre numéro";
+                return Err(Refusal::coded("VERSION_EXISTS", "version", message));
+            }
+        };
+        Ok(Ready {
+            dir,
+            files,
+            published,
+        })
+    }
+
+    pub fn publish(&self, id: &str, base: u32, version: &str) -> Result<PathBuf, Refusal> {
+        let lock = self.built.lock()?;
+        let ready = self.ready(id, base, version)?;
+        if !ready.published {
+            self.built.release(&lock, &ready.dir, &ready.files)?;
+        }
+        Ok(ready.dir)
     }
 
     /// Fichiers du jeu, et ce qu'un vol réussi prouverait. Leur rapport dit toujours
     /// `calcule` : seule `validation.json`, à côté, prouve un vol.
-    fn produce(&self, id: &str) -> Result<(Validation, Produced), Refusal> {
+    fn produce(&self, id: &str) -> Result<Produced, Refusal> {
         let rev = self.head(id)?;
         let (mut report, files) = self.compute(id, rev, self.sheet(id, rev)?)?;
         report.level = CALCULATED;
@@ -204,15 +442,16 @@ impl Workspace {
             .as_ref()
             .map_or(report.no_flight.clone(), Flight::refusal);
         match (files, refusal) {
-            (Some(files), None) => Ok((
-                validation(&report),
-                vec![
+            (Some(files), None) => Ok(Produced {
+                rev,
+                proof: validation(&report),
+                files: vec![
                     ("physics.toml", files.physics.into_bytes()),
                     ("betaflight.txt", files.settings.into_bytes()),
                     ("report.json", serde_json::to_vec_pretty(&report)?),
                 ],
-            )),
-            (_, why) => Err(Refusal::Refused(why.unwrap_or_default())),
+            }),
+            (_, why) => Err(Refusal::coded("CHECK_FAILED", "", why.unwrap_or_default())),
         }
     }
 
@@ -237,7 +476,7 @@ impl Workspace {
     }
 
     fn head(&self, id: &str) -> Result<u32, Refusal> {
-        check_id(id).map_err(Refusal::Refused)?;
+        check_id(id).map_err(|e| Refusal::coded("INVALID_OP", "", e))?;
         Ok(self.drones.head(id)?)
     }
 

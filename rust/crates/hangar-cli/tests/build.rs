@@ -4,6 +4,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 const FILES: [&str; 3] = ["physics.toml", "betaflight.txt", "report.json"];
 
@@ -344,4 +345,92 @@ fn interrupted_build_is_cleaned() {
     assert_eq!(first, w.files());
     assert!(!w.built("reste.txt").exists());
     assert_eq!(fs::read_dir(all).unwrap().count(), 1);
+}
+
+/// Vivant, sans compter un processus mort que personne n'a encore relevé.
+fn alive(pid: &str) -> bool {
+    let stat = fs::read_to_string(format!("/proc/{}/stat", pid.trim())).unwrap_or_default();
+    !stat.is_empty() && !stat.contains(") Z ")
+}
+
+fn wait(what: &str, mut done: impl FnMut() -> bool) {
+    let limit = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < limit, "trop long : {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Tué net, il ne peut rien arrêter lui-même.
+#[test]
+fn no_flight_outlives_a_killed_program() {
+    let w = Work::new("tue");
+    let path = w.0.join("headless");
+    script(&path, "echo $$ > \"pid-$3\"\nexec sleep 60");
+    let mut hangar = Command::new(env!("CARGO_BIN_EXE_drone-hangar"))
+        .current_dir(&w.0)
+        .args(["validate", "essai", "--workspace"])
+        .arg(&w.0)
+        .arg("--headless")
+        .arg(&path)
+        .spawn()
+        .unwrap();
+    let pids = ["pid-plein", "pid-faible"].map(|f| w.0.join(f));
+    let read = |p: &PathBuf| fs::read_to_string(p).unwrap_or_default();
+    wait("départ des vols", || {
+        pids.iter().all(|p| read(p).ends_with('\n'))
+    });
+    let pids = pids.map(|p| read(&p));
+    assert!(pids.iter().all(|p| alive(p)));
+    hangar.kill().unwrap();
+    hangar.wait().unwrap();
+    let flying = || pids.iter().any(|p| alive(p));
+    let limit = Instant::now() + Duration::from_secs(2);
+    while flying() && Instant::now() < limit {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let left = flying();
+    for pid in pids.iter().filter(|p| alive(p)) {
+        let _ = Command::new("kill").arg(pid.trim()).status();
+    }
+    assert!(!left, "un vol continue seul");
+}
+
+#[test]
+fn only_a_flown_drone_is_published() {
+    let w = Work::new("publie");
+    let publish =
+        |base: &str, version: &str| w.run(&["publish", "essai", version, "--base-rev", base]);
+    w.ok(&["build", "essai"]);
+    assert_eq!(publish("1", "1.0.0").0, 1);
+    w.ok(&["validate", "essai", "--headless", &w.headless(0)]);
+    for bad in ["1.0", "../1", "1.0.0/x", "01.0.0", "1.0.0.0"] {
+        assert_eq!(publish("1", bad).0, 1, "{bad}");
+    }
+    assert!(!w.0.join("published").exists());
+    let (code, _, e) = publish("1", "1.0.0");
+    assert_eq!(code, 0, "{e}");
+    let dir = w.0.join("published/essai/1.0.0");
+    let first = fs::read(dir.join("physics.toml")).unwrap();
+    assert_eq!(first, fs::read(w.built("physics.toml")).unwrap());
+    assert!(dir.join("validation.json").exists());
+    assert_eq!(publish("1", "1.0.0").0, 0);
+
+    w.part(
+        "battery/autre",
+        "battery",
+        "capacity_ah = { v = 1.3",
+        "capacity_ah = { v = 1.5",
+    );
+    w.ok(&["edit", "essai", "--base-rev", "1", "battery=battery/autre"]);
+    assert_eq!(publish("1", "1.0.1").0, 1);
+    assert_eq!(publish("2", "1.0.1").0, 1);
+    w.ok(&["validate", "essai", "--headless", &w.headless(0)]);
+    assert_eq!(publish("2", "1.0.0").0, 1);
+    assert_eq!(first, fs::read(dir.join("physics.toml")).unwrap());
+    assert_eq!(publish("2", "1.0.1").0, 0);
+    assert_eq!(
+        fs::read_dir(w.0.join("published/essai")).unwrap().count(),
+        2
+    );
 }

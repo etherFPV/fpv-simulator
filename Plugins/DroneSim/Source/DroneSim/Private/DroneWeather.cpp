@@ -56,6 +56,11 @@ double DroneSim::FogDensity(double VisibilityMetres)
 	return -1000 * FMath::Log2(0.05) / (100 * VisibilityMetres);
 }
 
+bool DroneSim::HasFog(const DsWeather& Weather)
+{
+	return Weather.visibility_m < ClearMetres && CVarFog.GetValueOnGameThread();
+}
+
 FString DroneSim::WindText(const DsWeather& Weather)
 {
 	if (Weather.gust_mps <= 0)
@@ -89,7 +94,7 @@ void ADroneWeather::Show(const DsWeather& Weather, ADirectionalLight& Sun, bool 
 	{
 		Sun.SetActorRotation(DroneSim::SunTurn(Weather.sun_elevation_deg, Weather.sun_azimuth_deg));
 	}
-	if (Weather.visibility_m < ClearMetres && CVarFog.GetValueOnGameThread())
+	if (DroneSim::HasFog(Weather))
 	{
 		UExponentialHeightFogComponent* Fog = GetWorld()->SpawnActor<AExponentialHeightFog>()->GetComponent();
 		Fog->SetFogDensity(DroneSim::FogDensity(Weather.visibility_m));

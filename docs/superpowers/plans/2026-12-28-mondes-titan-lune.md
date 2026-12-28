@@ -183,16 +183,17 @@ Chaque nombre est le pire des trois graines et des deux directions.
 - **Premiers vols courts, critère durci** (5 s sur place, sans dérive) : ancien jeu 0 pose sur 2, nouveau jeu 1 sur 2. Les rebonds passent de 45 à quelques centimètres, sans cesser : le pilote d'essai corrigeait encore aux manches et aux gaz une fois au sol, ce qui lève la borne. **Il fait maintenant le geste d'un pilote** : au toucher, gaz en bas et manches au centre. Vols courts : ancien jeu 2 sur 3 (rebonds de 2 cm au moins), nouveau jeu 3 sur 3, immobile en 0,3 s. Il faut donc les deux ; la phrase du joueur le dit.
 - **Résultats du troisième jeu (28/12)**, 120 s sur place pour les vols avec dérive :
 
-| Essai | Résultat | Vols, dont sans silence de plus de 20 ms |
+| Essai | Résultat | Vols sans silence |
 |---|---|---|
-| 15° sans dérive | réussi : 1,6° | 3, dont 0 |
-| 15°, dérive sur deux axes, les quatre signes | **critère manqué : 4,2°** (−,−) ; 3,2° (−,+) et (+,−) ; 1,4° (+,+) | 6, dont 3 |
-| Pose tenue 1 s, puis réapparition | réussi, 9 sur 9, en 14,1 à 14,5 s | 9, dont 3 |
-| Descente gaz en bas | réussi : 3,0 m/s, droit | 3, dont 0 |
-| Vent, 60 s | réussi : 1,2 m, 52° | 3, dont 2 |
-| Vent, 60 s, dérive (−,−) | réussi : 1,0 m | 1, dont 0 |
+| 15° sans dérive | réussi : 1,6° | 3 |
+| 15°, dérive sur deux axes, les quatre signes | **critère manqué : 4,2°** (−,−) ; 3,2° (−,+) et (+,−) ; 1,4° (+,+) | 6 |
+| Pose tenue 1 s, puis réapparition | réussi, 9 sur 9, en 14,1 à 14,5 s | 9 |
+| Descente gaz en bas | réussi : 3,0 m/s, droit | 3 |
+| Vent, 60 s | réussi : 1,2 m, 52° | 3 |
+| Vent, 60 s, dérive (−,−) | réussi : 1,0 m | 1 |
 
-- **Reste à refaire** : les vols avec un silence de Betaflight (machine très chargée). Leurs résultats sont les mêmes que ceux des vols sans silence, à 0,1° près, mais la règle demande de les refaire. Relevés gardés.
+- **Vols refaits** : 20 vols sur 27, Mars et Terre compris, avaient un silence de Betaflight de plus de 20 ms, machine très chargée. Tous refaits sans silence ; relevés d'origine gardés. Mêmes résultats à 0,1° près.
+- **Terre, avant et après** : rien ne change. Un vol de 55 s enregistré par le programme de `main` (d255270) se rejoue à l'identique avec celui-ci ; un vol avec la pose, enregistré par celui-ci, se rejoue à l'identique avec celui de `main`. Le rejeu reprend les ordres des moteurs : il prouve la physique. Pour les réglages, la preuve est le fichier : `EZLANDING` n'est que dans celui de Titan, celui de la Terre n'a pas changé.
 - `imu_dcm_kp` reste à 350 : sans dérive, 1000 donne déjà 3,2° [C] ; aucune valeur ne tiendrait 3° avec la dérive sur deux axes.
 
 ### Tâche 5 : vol sur la Lune et retour sur Mars

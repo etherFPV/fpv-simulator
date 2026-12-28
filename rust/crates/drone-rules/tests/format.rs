@@ -208,6 +208,9 @@ fn wrong_lessons_are_refused() {
         ("last = 5\n\n", "last = 21\n\n", false),
         ("count = 2", "count = 6", false),
         ("count = 2", "count = 0", false),
+        ("count = 2", "count = 2\nstep = 0", false),
+        // Deux étapes seulement.
+        ("count = 2", "count = 2\nstep = 3", false),
         ("id = \"loin\"", "id = \"bulle\"", false),
         ("id = \"loin\"", "id = \"Loin !\"", false),
         ("\"sphere\"", "\"cube\"", false),
@@ -332,6 +335,7 @@ fn wrong_lessons_are_refused() {
     }
     let heavy = format!("{good}#{}", "x".repeat(65 << 10));
     assert_eq!(lesson(&heavy), Err(ModeError::TooBig));
+    lesson(&good.replace("count = 2", "count = 2\nstep = 2")).unwrap();
     assert!(wrong >= 100, "{wrong} leçons fausses");
 }
 
@@ -350,6 +354,7 @@ fn the_lesson_hash_ignores_the_texts() {
         ("for_s = 10.0", "for_s = 9.0", false),
         ("needed = 3", "needed = 2", false),
         ("count = 2", "count = 3", false),
+        ("count = 2", "count = 2\nstep = 1", false),
         ("\"acro\"", "\"angle\"", false),
         ("time_limit_s = 60.0", "time_limit_s = 61.0", false),
     ] {
