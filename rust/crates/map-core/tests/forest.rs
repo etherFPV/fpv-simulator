@@ -592,3 +592,210 @@ fn a_bad_forest_is_refused_and_says_where() {
     .unwrap_err();
     assert_eq!(e.path, "course.passes[1]");
 }
+
+fn tops(b: &Build) -> BTreeMap<String, (dscol::Instance, u32)> {
+    let list = b.scene.instances.iter();
+    let list = list.filter_map(|i| {
+        let trunk = b.objects[&i.object_id].strip_suffix("/cime")?;
+        let kind = b.scene.meshes[i.mesh as usize].triangle_materials[0];
+        Some((trunk.to_owned(), (i.clone(), kind)))
+    });
+    list.collect()
+}
+
+#[test]
+fn a_solid_top_stands_on_every_standing_trunk() {
+    let (bare, solid) = (json!({}), json!({ "solid_branches": "trunk" }));
+    let none = made(&wood(5, json!({ "solid_branches": "none" })));
+    assert_eq!(none.scene, made(&wood(5, bare.clone())).scene);
+    assert!(tops(&none).is_empty());
+
+    let b = made(&wood(5, solid));
+    let wooden = trunks(&b, |k| !k.ends_with("/cime"));
+    // Les troncs, debout ou couchés, ne changent ni de place ni de nom.
+    let before = trunks(&none, |_| true);
+    assert!(wooden.keys().eq(before.keys()));
+    let tops = tops(&b);
+    assert!(tops.keys().eq(wooden.keys().filter(|k| standing(k))));
+    let mut kinds = [0; 6];
+    for (key, (i, kind)) in &tops {
+        let trunk = &wooden[key];
+        assert_eq!(trunk.at, before[key].at);
+        let foot = DVec3::from_array(i.position) - trunk.at;
+        assert!((foot - DVec3::Z * trunk.high).length() < 2e-3, "{key}");
+        assert!(TREES.contains(kind));
+        kinds[(kind - TREES.start) as usize] += 1;
+        // Le modèle prolonge le haut du tronc, qui fait les trois quarts de sa base.
+        assert!((i.scale - 0.75 * trunk.radius / 0.33).abs() < 1e-3, "{key}");
+    }
+    // Six modèles, à peu près aussi nombreux, et six maillages en tout.
+    let fair = tops.len() / 12..tops.len() / 3;
+    assert!(kinds.iter().all(|n| fair.contains(n)), "{kinds:?}");
+    let meshes: std::collections::BTreeSet<_> = tops.values().map(|(i, _)| i.mesh).collect();
+    assert_eq!(meshes.len(), 6);
+    // Fermés, faces vers dehors : le volume, signé, est celui d'un tronc de 10 à 15 m.
+    for rank in meshes {
+        let m = &b.scene.meshes[rank as usize];
+        let corner = |v: u32| DVec3::from_array(m.vertices[v as usize].map(f64::from));
+        let volume = |t: &[u32; 3]| corner(t[0]).dot(corner(t[1]).cross(corner(t[2]))) / 6.0;
+        let whole: f64 = m.triangles.iter().map(volume).sum();
+        assert!((0.8..4.0).contains(&whole), "{whole}");
+    }
+}
+
+#[test]
+fn moving_a_gate_keeps_distant_tops() {
+    let mut d = wood(5, json!({ "solid_branches": "trunk" }));
+    let before = tops(&made(&d));
+    d["course"]["elements"][0]["xy_m"] = json!([36.0, 14.0]);
+    let after = tops(&made(&d));
+    let far = |i: &dscol::Instance| i.position[1] > 45.0;
+    let mut same = 0;
+    for (key, (i, kind)) in before.iter().filter(|(_, (i, _))| far(i)) {
+        if let Some((now, k)) = after.get(key) {
+            assert_eq!(
+                (now.position, now.rotation_wxyz, now.scale, k),
+                (i.position, i.rotation_wxyz, i.scale, kind)
+            );
+            same += 1;
+        }
+    }
+    assert!(same > 50, "{same}");
+}
+
+#[test]
+fn leaning_tops_stay_out_of_the_corridor() {
+    let (mut close, mut low) = (f64::INFINITY, 0);
+    for seed in 0..3 {
+        // Troncs courts et portiques hauts : le vol passe entre les cimes.
+        let mut d = wood(
+            seed,
+            json!({ "solid_branches": "trunk", "clear_trunk_m": 2, "corridor_m": 3,
+                "density_per_ha": 1000, "trunk_radius_m": 0.2 }),
+        );
+        for gate in d["course"]["elements"].as_array_mut().unwrap() {
+            gate["center_height_m"] = json!(4);
+        }
+        let b = made(&d);
+        let line = line(&d, &b);
+        for (key, (i, _)) in tops(&b) {
+            let at = DVec3::from_array(i.position);
+            let turn = glam::DQuat::from_xyzw(
+                i.rotation_wxyz[1],
+                i.rotation_wxyz[2],
+                i.rotation_wxyz[3],
+                i.rotation_wxyz[0],
+            );
+            let place = |v: &[f32; 3]| at + turn * DVec3::from_array(v.map(f64::from)) * i.scale;
+            let all: Vec<_> = b.scene.meshes[i.mesh as usize]
+                .vertices
+                .iter()
+                .map(place)
+                .collect();
+            // Arêtes le long du tronc : le sommet de même rang, un anneau plus haut.
+            // Loin du tracé, rien à voir.
+            let foot = line.iter().flatten().map(|d| d.position_m.truncate());
+            if !foot.into_iter().any(|p| p.distance(at.truncate()) < 6.0) {
+                continue;
+            }
+            for pair in all[..all.len() - 2].windows(9) {
+                for k in 0..=20 {
+                    let p = pair[0].lerp(pair[8], f64::from(k) / 20.0);
+                    let dots = line.iter().flatten();
+                    let dots = dots.filter(|d| (d.position_m.z - p.z).abs() < 0.5);
+                    let near = dots.map(|d| d.position_m.truncate().distance(p.truncate()));
+                    let near = near.fold(f64::INFINITY, f64::min);
+                    // 2 cm : pas du tracé et du contrôle.
+                    assert!(near >= 1.5 - 0.02, "{seed} {key} : {near}");
+                    close = close.min(near);
+                    low += u32::from(near < 3.0);
+                }
+            }
+        }
+    }
+    // Assez de troncs au bord pour que la règle ait eu de quoi faire.
+    assert!(close < 1.6 && low > 500, "{close} {low}");
+}
+
+#[test]
+fn a_retouched_tree_takes_its_top_along() {
+    let mut d = wood(5, json!({ "solid_branches": "trunk" }));
+    let before = made(&d);
+    let mut keys = tops(&before).into_keys().filter(|k| !k.contains("virage"));
+    let (gone, moved, wall) = (
+        keys.next().unwrap(),
+        keys.next().unwrap(),
+        keys.next().unwrap(),
+    );
+    let document = Document::from_json(&d.to_string()).unwrap();
+    let prints: BTreeMap<_, _> = map_core::list_objects(&document)
+        .unwrap()
+        .into_iter()
+        .map(|o| (o.key, o.fingerprint))
+        .collect();
+    d["overrides"] = json!([
+        { "id": "a", "op": "remove", "target": gone, "expect": prints[&gone] },
+        { "id": "b", "op": "move", "target": moved, "expect": prints[&moved], "offset_m": [0.5, 0, 0.2] },
+        { "id": "c", "op": "replace", "target": wall, "expect": prints[&wall], "size_m": [1, 1, 2] },
+    ]);
+    let after = made(&d);
+    assert!(after.conflicts.is_empty(), "{:?}", after.conflicts);
+    let (old, new) = (tops(&before), tops(&after));
+    assert!(!new.contains_key(&gone) && !new.contains_key(&wall));
+    assert_eq!(new.len(), old.len() - 2);
+    let shift =
+        DVec3::from_array(new[&moved].0.position) - DVec3::from_array(old[&moved].0.position);
+    assert!(
+        (shift - DVec3::new(0.5, 0.0, 0.2)).length() < 1e-9,
+        "{shift}"
+    );
+}
+
+#[test]
+fn thin_trunks_have_no_solid_top() {
+    let refused = |kind: &str, radius: f64| {
+        let d = wood(
+            5,
+            json!({ "solid_branches": kind, "trunk_radius_m": radius }),
+        );
+        Document::from_json(&d.to_string())
+            .and_then(|d| build(&d, Quality::Final))
+            .err()
+    };
+    let e = refused("trunk", 0.19).unwrap();
+    assert!(e.to_string().contains("trunk_radius_m"), "{e}");
+    assert!(refused("trunk", 0.2).is_none() && refused("none", 0.19).is_none());
+}
+
+/// 10 000 passages d'un bord à l'autre d'une grande carte : refusés tout de suite, sans tracer.
+#[test]
+fn an_endless_lap_is_refused_before_it_is_drawn() {
+    let gate = |id: &str, x: u32, yaw: u32| {
+        json!({ "id": id, "kind": "gate", "xy_m": [x, 500], "center_height_m": 2.0,
+            "width_m": 2.5, "opening_height_m": 2.0, "yaw_deg": yaw })
+    };
+    let turns = |n: usize| {
+        let passes: Vec<_> = (0..n)
+            .flat_map(|_| [json!({ "use": "a" }), json!({ "use": "b" })])
+            .collect();
+        let d = json!({ "schema_version": 1, "id": "long", "name": "Long", "seed": 1, "engine": ENGINE,
+            "size_m": [1000, 1000], "profile": "standard",
+            "layers": [{ "id": "sol", "gen": "terrain.flat" },
+                { "id": "bois", "gen": "vegetation.forest", "params": { "density_per_ha": 10 } }],
+            "course": { "laps": 1, "target_lap_s": 60, "v_max_mps": 20,
+                "start": { "xy_m": [30, 500], "yaw_deg": 0 },
+                "elements": [gate("a", 50, 0), gate("b", 950, 180)], "passes": passes, "finish": 0 } });
+        let start = std::time::Instant::now();
+        let made = build(
+            &Document::from_json(&d.to_string()).unwrap(),
+            Quality::Final,
+        );
+        (
+            made.map(|_| ()).map_err(|e| (e.code, e.path)),
+            start.elapsed(),
+        )
+    };
+    let (long, spent) = turns(5_000);
+    assert_eq!(long, Err((Code::LimitExceeded, "course.passes".into())));
+    assert!(spent.as_secs() < 5, "{spent:?}");
+}

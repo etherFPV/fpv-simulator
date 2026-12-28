@@ -24,13 +24,18 @@ pub const GLASS: u32 = 13;
 pub const LAMP: u32 = 14;
 pub const BRICK: u32 = 15;
 pub const WOOD: u32 = 16;
+/// Solide pour le drone ; la lumière et le regard passent.
+pub const NET: u32 = 20;
+/// Suite d'un tronc, une matière par modèle d'arbre : le jeu affiche le modèle entier à sa place.
+pub const TREES: std::ops::Range<u32> = 21..27;
 /// Rebond, puis frottement. Valeurs supposées.
 /// Les [`ALWAYS`] premières lignes sont dans toutes les cartes, les suivantes seulement jusqu'à la
 /// dernière dont la carte se sert : ajouter une ligne à la fin ne change aucune carte existante.
-/// Dans l'ordre, après la lampe : brique, bois, roche, sable, glace très froide de Titan.
+/// Dans l'ordre, après la lampe : brique, bois, roche, sable, glace très froide de Titan, filet tendu,
+/// puis les six arbres, durs comme le bois.
 /// Le rang 13 est le verre, pas encore posé : ajouté en même temps pour ne changer les
 /// octets des cartes qu'une fois.
-pub const MATERIALS: [(f64, f64); 20] = [
+pub const MATERIALS: [(f64, f64); 27] = [
     (0.2, 0.7),
     (0.3, 0.5),
     (0.2, 0.7),
@@ -51,6 +56,13 @@ pub const MATERIALS: [(f64, f64); 20] = [
     (0.2, 0.7),
     (0.05, 0.6),
     (0.2, 0.4),
+    (0.1, 0.8),
+    (0.3, 0.5),
+    (0.3, 0.5),
+    (0.3, 0.5),
+    (0.3, 0.5),
+    (0.3, 0.5),
+    (0.3, 0.5),
 ];
 pub const ALWAYS: usize = 15;
 
@@ -95,6 +107,8 @@ pub struct Object {
     pub form: Form,
     pub at: [f64; 3],
     pub yaw_deg: f64,
+    /// Taille d'un maillage partagé ; sans effet sur un câble.
+    pub scale: f64,
     /// Trou du mur, pour le montrer ; déjà compris dans la forme.
     pub opening: Option<Opening>,
 }
@@ -105,12 +119,17 @@ impl Object {
             form: Form::Mesh(mesh),
             at,
             yaw_deg,
+            scale: 1.0,
             opening: None,
         }
     }
 
     pub fn open(self, opening: Option<Opening>) -> Self {
         Self { opening, ..self }
+    }
+
+    pub fn scaled(self, scale: f64) -> Self {
+        Self { scale, ..self }
     }
 
     /// Coins de la boîte de l'objet, dans son propre repère.
@@ -123,7 +142,10 @@ impl Object {
             }
         };
         match &self.form {
-            Form::Mesh(m) => m.vertices.iter().for_each(|v| see(v.map(f64::from), 0.0)),
+            Form::Mesh(m) => m
+                .vertices
+                .iter()
+                .for_each(|v| see(v.map(|x| f64::from(x) * self.scale), 0.0)),
             Form::Rods { ends, radius, .. } => ends.iter().flatten().for_each(|p| see(*p, *radius)),
         }
         corners
@@ -169,6 +191,10 @@ impl Object {
             .iter()
             .chain([&self.yaw_deg])
             .for_each(|x| put(&x.to_le_bytes()));
+        // Les empreintes déjà notées dans des retouches restent bonnes.
+        if self.scale != 1.0 {
+            put(&self.scale.to_le_bytes());
+        }
         format!("b3:{}", &hash.finalize().to_hex()[..32])
     }
 }
@@ -214,6 +240,9 @@ impl Placed {
                 Form::Mesh(m) => {
                     let (s, c) = libm::sincos(yaw.to_radians() / 2.0);
                     pose(scene, m.clone(), object_id, at, [c, 0.0, 0.0, s]);
+                    if let Some(last) = scene.instances.last_mut() {
+                        last.scale = object.scale;
+                    }
                 }
                 Form::Rods {
                     ends,

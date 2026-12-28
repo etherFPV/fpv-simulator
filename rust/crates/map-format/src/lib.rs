@@ -32,6 +32,9 @@ const VALIDATION: &str = "validation.json";
 const ATTRIBUTIONS: &str = "ATTRIBUTIONS.json";
 /// Bien plus que les 1 000 m d'une carte. Au-delà, l'affichage perd sa précision.
 const MAX_DISTANCE_M: f64 = 10_000.0;
+/// Matière d'une lampe, et nombre au plus par carte, plafonniers compris : ceux du générateur.
+const LAMP: u32 = 14;
+const MAX_LAMPS: usize = 256;
 const FILES: [&str; 5] = [ATTRIBUTIONS, COURSE, DSCOL, OBJECTS, VALIDATION];
 
 /// D'où vient la carte.
@@ -208,6 +211,12 @@ impl Package {
         if !placed.iter().eq(objects.keys()) {
             return Err(PackageError::bad(OBJECTS, "ne correspond pas au décor"));
         }
+        // Le jeu ne lit que le rang d'une matière : un autre numéro cacherait ce qu'il affichera.
+        if (0..).zip(&scene.materials).any(|(rank, m)| m.id != rank) {
+            let reason = "une matière ne porte pas le numéro de son rang";
+            return Err(PackageError::bad(DSCOL, reason));
+        }
+        few_lamps(&scene)?;
         let validation: Validation = parse(&files, VALIDATION)?;
         let honest = match (&validation.status, &validation.report) {
             (Status::NotValidated, None) => true,
@@ -242,6 +251,25 @@ impl Package {
     pub fn course_json(&self) -> &[u8] {
         &self.files[COURSE]
     }
+}
+
+/// Le jeu crée une lumière par lampe : une carte livrée ne doit pas en apporter des milliers.
+/// Aucune exception par le nom d'un objet : une carte hostile choisit ses noms.
+fn few_lamps(scene: &Scene) -> Result<(), PackageError> {
+    let meshes = scene.meshes.iter();
+    let lit: Vec<_> = meshes
+        .map(|m| m.triangle_materials.contains(&LAMP))
+        .collect();
+    let count = scene
+        .instances
+        .iter()
+        .filter(|i| lit[i.mesh as usize])
+        .count();
+    if count > MAX_LAMPS {
+        let reason = format!("compte {count} lampes, {MAX_LAMPS} au plus");
+        return Err(PackageError::bad(DSCOL, reason));
+    }
+    Ok(())
 }
 
 /// Numéro de version publiée : trois nombres, comme `1.0.0`.
