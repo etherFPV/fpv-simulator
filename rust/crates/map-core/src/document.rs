@@ -54,6 +54,8 @@ pub enum LayerContent {
     Interior(InteriorParams),
     #[serde(rename = "cable.span")]
     Cable(CableParams),
+    #[serde(rename = "vegetation.forest")]
+    Forest(ForestParams),
 }
 
 impl LayerContent {
@@ -65,6 +67,7 @@ impl LayerContent {
             Self::Bando(_) => "building.bando",
             Self::Interior(_) => "building.interior",
             Self::Cable(_) => "cable.span",
+            Self::Forest(_) => "vegetation.forest",
         }
     }
 }
@@ -311,6 +314,31 @@ pub struct InteriorParams {
     pub rooms: Vec<Vec<Room>>,
     /// Part des meubles présents.
     pub furniture: f64,
+    /// Largeur du couloir, dans la longueur de la maison. Les pièces sont alors 3 à 8 : la
+    /// première moitié d'un côté, le reste de l'autre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corridor_m: Option<f64>,
+    /// Une fenêtre par pièce. La vitre est solide.
+    #[serde(skip_serializing_if = "Windows::is_none")]
+    pub windows: Windows,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Windows {
+    #[default]
+    None,
+    Glass,
+}
+
+impl Windows {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "signature voulue par serde"
+    )]
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -318,6 +346,8 @@ pub struct InteriorParams {
 pub enum Room {
     Living,
     Kitchen,
+    Bedroom,
+    Bath,
 }
 
 impl Default for InteriorParams {
@@ -329,6 +359,8 @@ impl Default for InteriorParams {
             ceiling_m: 2.5,
             rooms: vec![vec![Room::Living, Room::Kitchen]],
             furniture: 0.7,
+            corridor_m: None,
+            windows: Windows::None,
         }
     }
 }
@@ -352,6 +384,36 @@ impl Default for CableParams {
             sag_m: 0.5,
             radius_m: 0.01,
             poles: true,
+        }
+    }
+}
+
+/// Troncs semés autour de la ligne de vol. Sans feuillage pour l'instant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ForestParams {
+    /// Arbres par hectare, loin du couloir ; deux fois plus serrés à moins de 3 m de lui.
+    pub density_per_ha: f64,
+    /// Largeur libre autour du tracé, de tronc à tronc. Le contrôle demande 1,96 m au moins en
+    /// profil standard et 1,16 m en profil expert, pour un 5 pouces.
+    pub corridor_m: f64,
+    /// Rayon à la base des plus gros troncs ; les plus fins font 0,6 fois ce rayon.
+    pub trunk_radius_m: f64,
+    /// Hauteur des troncs.
+    pub clear_trunk_m: f64,
+    /// Troncs couchés en travers du couloir, un au plus entre deux passages. Sans effet en vol
+    /// libre.
+    pub fallen_trunks: u32,
+}
+
+impl Default for ForestParams {
+    fn default() -> Self {
+        Self {
+            density_per_ha: 400.0,
+            corridor_m: 2.2,
+            trunk_radius_m: 0.35,
+            clear_trunk_m: 7.0,
+            fallen_trunks: 2,
         }
     }
 }
@@ -429,6 +491,9 @@ pub struct Element {
     /// Négatif vers le bas : -90 pour un plongeon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch_deg: Option<f64>,
+    /// Épaisseur des barres d'un portique ; 0,1 m sinon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar_m: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Side>")]
     pub side: Option<drone_course::Side>,

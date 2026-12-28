@@ -27,12 +27,15 @@ CSV="$PWD/$CSV"
 noter() { echo "$(date -Is),$NIVEAU,$1,$2,$BUDGET,$3" >>"$CSV"; }
 DEBUT=$SECONDS
 ATTENTE=0
+# Commit contrôlé, relevé avant de commencer ; vide si des fichiers suivis sont modifiés.
+propre() { [ -n "$(git status --porcelain --untracked-files=no)" ] || git rev-parse HEAD; }
+CONTROLE="$(propre)"
 # Un contrôle raté ou coupé laisse aussi sa trace.
 trap 'noter total "$((SECONDS - DEBUT - ATTENTE))" echec' EXIT
 etape() {
   local nom="$1" t=$SECONDS code=0
   shift
-  "$@" 9>&- || code=$?
+  "$@" 8>&- 9>&- || code=$?
   # 3 veut dire « non mesurable » : réservé aux mesures.
   case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence) ;; 3:*) code=1 ;; esac
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
@@ -52,6 +55,14 @@ verrou() {
   ATTENTE=$((ATTENTE + SECONDS - t))
   return "$code"
 }
+# Un seul contrôle long à la fois, toutes copies réunies : deux ensemble faussent les vols en temps réel.
+if [ "$NIVEAU" != rapide ]; then
+  exec 8>"$(git rev-parse --git-common-dir)/complet.verrou"
+  T=$SECONDS
+  flock -n 8 || { echo "Un autre contrôle long tourne : attente, 20 min au plus"; flock -w 1200 8; } ||
+    { echo "Un autre contrôle long tourne depuis 20 min : rien n'a été essayé" >&2; exit 1; }
+  ATTENTE=$((ATTENTE + SECONDS - T))
+fi
 # Mesure de temps, sans autre essai en même temps.
 NON_MESURABLE=
 mesure() {
@@ -76,7 +87,7 @@ for m in rust; do
     etape licences cargo deny --log-level error check licenses bans sources
   fi
   if [ "$NIVEAU" != rapide ]; then
-    cargo build -q --release -p drone-headless
+    cargo build -q --release -p drone-headless -p hangar-cli
     cargo build -q --release -p drone-core --example cout
     cargo build -q --release -p drone-runtime --example cout_meteo
     COUT_CARTES=(cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only -p dscol --test cost)
@@ -108,7 +119,12 @@ for m in rust; do
 done
 TOTAL=$((SECONDS - DEBUT - ATTENTE))
 trap - EXIT
-noter total "$TOTAL" "$([ -n "$NON_MESURABLE" ] && echo non-mesurable || echo ok)"
+RESULTAT="$([ -n "$NON_MESURABLE" ] && echo non-mesurable || echo ok)"
+noter total "$TOTAL" "$RESULTAT"
+# Preuve lue avant une fusion, commune à toutes les copies : rien n'y est écrit après un échec.
+if [ -n "$CONTROLE" ] && [ "$CONTROLE" = "$(propre)" ]; then
+  echo "$CONTROLE $NIVEAU $RESULTAT" >>"$(git rev-parse --path-format=absolute --git-common-dir)/controles.txt"
+fi
 [ "$ATTENTE" = 0 ] || echo "Attente d'autres contrôles : $ATTENTE s, hors budget"
 [ "$NIVEAU" != mesures ] || echo "Commit mesuré : $(git describe --always --dirty --abbrev=9)"
 echo "Total $NIVEAU : $TOTAL s (budget $BUDGET s)"

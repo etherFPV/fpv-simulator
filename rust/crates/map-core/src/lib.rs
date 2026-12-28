@@ -8,10 +8,13 @@ mod bando;
 mod build;
 mod cable;
 mod check;
+pub mod curve;
 mod document;
 mod edit;
 mod entries;
 mod error;
+mod forest;
+mod furniture;
 mod interior;
 mod layout;
 mod objects;
@@ -23,8 +26,8 @@ mod terrain;
 pub use build::{Build, Listed, Passage, Quality, build, confirm_overrides, list_objects};
 pub use document::{
     BandoParams, CableParams, Collapse, Corner, Document, Element, Finish, FlatParams,
-    InteriorParams, Kind, Layer, LayerContent, NoiseParams, Op, Override, PassDirection, PassDoc,
-    Profile, Room, Shaft, StartDoc, Track, Walls, WindowSize,
+    ForestParams, InteriorParams, Kind, Layer, LayerContent, NoiseParams, Op, Override,
+    PassDirection, PassDoc, Profile, Room, Shaft, StartDoc, Track, Walls, WindowSize,
 };
 pub use edit::{EditOp, apply, check_locks, op_schema};
 pub use entries::{entries, named_path};

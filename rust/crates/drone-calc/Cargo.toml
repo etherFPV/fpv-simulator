@@ -18,4 +18,5 @@ rand_chacha.workspace = true
 [dev-dependencies]
 drone-core.workspace = true
 glam.workspace = true
+serde.workspace = true
 toml.workspace = true

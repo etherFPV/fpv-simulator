@@ -4,7 +4,8 @@ use crate::objects::{Objects, object_id, register};
 use crate::overrides::{self, Conflict, layer_of};
 use crate::terrain::Ground;
 use crate::{
-    Code, Document, ENGINE, Element, Kind, MapError, PassDirection, bando, cable, interior, shape,
+    Code, Document, ENGINE, Element, Kind, MapError, PassDirection, bando, cable, forest, interior,
+    shape,
 };
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Side, Start};
 use dscol::{DscolError, MAX_OBJECTS, Material, Mesh, Scene};
@@ -64,9 +65,7 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
     let orphans = orphans.filter(|o| !document.layers.iter().any(|l| layer_of(&o.target) == l.id));
     conflicts.extend(orphans.map(|o| overrides::conflict(o, "sa couche n'existe plus")));
 
-    let guides = document.course.elements.iter();
-    let guides = guides.filter(|e| e.kind == Kind::Waypoint);
-    let waypoints = guides.map(|e| (e.id.clone(), center(e, &ground))).collect();
+    let waypoints = waypoints(document, &ground);
     let mut gates = vec![];
     for e in &document.course.elements {
         let Some(gate) = gate(e, &ground) else {
@@ -74,7 +73,7 @@ pub fn build(document: &Document, quality: Quality) -> Result<Build, MapError> {
         };
         let key = format!("course/{}", e.id);
         let id = register(&mut objects, object_id(&key), key)?;
-        let mesh = mesh(&gate, &ground);
+        let mesh = mesh(&gate, e.bar_m.unwrap_or(shape::BAR_M), &ground);
         pose(&mut scene, mesh, id, gate.center_m, rotation(&gate));
         gates.push(gate);
     }
@@ -187,6 +186,12 @@ fn placed(
             }
         }
         LayerContent::Cable(p) => cable::placed(&layer.id, p, ground, path)?,
+        LayerContent::Forest(p) => {
+            let elements = document.course.elements.iter();
+            let gates: Vec<_> = elements.filter_map(|e| gate(e, ground)).collect();
+            let course = (&gates[..], &waypoints(document, ground)[..]);
+            forest::placed(document, &layer.id, p, ground, course, path)?
+        }
     })
 }
 
@@ -336,6 +341,12 @@ fn center(e: &Element, ground: &Ground) -> [f64; 3] {
     [x, y, mm(ground.height(x, y) + e.center_height_m)]
 }
 
+fn waypoints(document: &Document, ground: &Ground) -> Vec<(String, [f64; 3])> {
+    let guides = document.course.elements.iter();
+    let guides = guides.filter(|e| e.kind == Kind::Waypoint);
+    guides.map(|e| (e.id.clone(), center(e, ground))).collect()
+}
+
 /// Rien pour un point de contournement.
 fn gate(e: &Element, ground: &Ground) -> Option<Gate> {
     let kind = match e.kind {
@@ -356,11 +367,11 @@ fn gate(e: &Element, ground: &Ground) -> Option<Gate> {
     })
 }
 
-fn mesh(g: &Gate, ground: &Ground) -> Mesh {
+fn mesh(g: &Gate, bar: f64, ground: &Ground) -> Mesh {
     let [x, y, z] = g.center_m;
     let bottom = z - g.height_m / 2.0;
     // Posé au sol, la barre basse serait enterrée.
-    let raised = g.tilt_deg != 0.0 || bottom - ground.height(x, y) >= shape::BAR_M;
+    let raised = g.tilt_deg != 0.0 || bottom - ground.height(x, y) >= bar;
     // Vide sous le montant posé à `left` mètres du centre, sur un sol en pente.
     let gap = |left: f64| {
         if raised || ground.is_flat() {
@@ -370,11 +381,11 @@ fn mesh(g: &Gate, ground: &Ground) -> Mesh {
         // Un peu enterré : la pente continue sous l'épaisseur du montant.
         mm((bottom - ground.height(x + dx, y + dy) + 0.05).max(0.0))
     };
-    let side = (g.width_m + shape::BAR_M) / 2.0;
+    let side = (g.width_m + bar) / 2.0;
     match g.kind {
         GateKind::Gate => {
             let legs = [gap(side), gap(-side)];
-            shape::gate(g.width_m, g.height_m, raised, legs, COURSE)
+            shape::gate([g.width_m, g.height_m], bar, raised, legs, COURSE)
         }
         GateKind::Flag => {
             let open = g.side.unwrap_or(Side::Left);

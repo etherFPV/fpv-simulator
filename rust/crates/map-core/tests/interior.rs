@@ -352,6 +352,11 @@ fn the_ground_stops_at_the_map_only_when_closed_in() {
         let d = retouched("remove", &format!("maison/e0/{part}"));
         assert_eq!(edge(&d), -50.0, "{part}");
     }
+    // Une vitre ôtée ouvre aussi la maison.
+    let (mut glazed, _, _) = hall(1, json!({ "furniture": 0 }));
+    assert_eq!(edge(&glazed), 0.0);
+    glazed["overrides"] = json!([{ "id": "o", "op": "remove", "target": "maison/e0/p0/vitre" }]);
+    assert_eq!(edge(&glazed), -50.0);
     let mut outside = house([5.0, 5.0], json!({}));
     outside["size_m"] = json!([12, 12]);
     outside["course"]["start"]["xy_m"] = json!([8, 8]);
@@ -417,14 +422,14 @@ fn impossible_houses_are_refused_with_their_place() {
         (bando, "layers[2].params.xy_m".into(), "maison"),
         // Pas encore fait : refusé plutôt qu'ignoré.
         (
-            house(ok, json!({ "windows": "glass" })),
+            house(ok, json!({ "windows": "open" })),
             String::new(),
-            "windows",
+            "open",
         ),
         (
-            house(ok, json!({ "rooms": [["bath"]] })),
+            house(ok, json!({ "rooms": [["garage"]] })),
             String::new(),
-            "bath",
+            "garage",
         ),
     ] {
         let e = document(&d).unwrap_err();
@@ -434,5 +439,363 @@ fn impossible_houses_are_refused_with_their_place() {
             "{e}"
         );
         assert!(e.message.contains(why), "{e}");
+    }
+}
+
+const ROOMS: [&str; 8] = [
+    "living", "kitchen", "bedroom", "bath", "bedroom", "living", "kitchen", "bath",
+];
+
+/// Maison à couloir, de 3 à 8 pièces, dans un sens ou dans l'autre.
+fn hall(seed: u32, params: Value) -> (Value, [f64; 2], usize) {
+    let count = 3 + (seed % 6) as usize;
+    let long = 2.2 * count.div_ceil(2) as f64 + 0.6 + f64::from(seed * 7 % 40) / 10.0;
+    let wide = 5.9 + f64::from(seed * 3 % 25) / 10.0;
+    let long = long.max(wide);
+    let size = if seed % 4 < 2 {
+        [long, wide]
+    } else {
+        [wide, long]
+    };
+    let corridor = 0.9 + f64::from(seed % 4) / 10.0;
+    let mut all = json!({ "rooms": [&ROOMS[..count]], "corridor_m": corridor, "windows": "glass" });
+    all.as_object_mut()
+        .unwrap()
+        .extend(params.as_object().unwrap().clone());
+    let mut d = house(size, all);
+    d["seed"] = json!(seed);
+    (d, size, count)
+}
+
+/// Cases de 10 cm où tient le drone à 1,2 m du sol, puis celles jointes à la première.
+fn reached(solids: &[(&dscol::Instance, Vec<Block>)], size: [f64; 2]) -> [usize; 2] {
+    let [w, h] = size.map(|s| (s / 0.1) as usize);
+    let clear = |i: usize, j: usize| {
+        gap(solids, [i as f64 * 0.1, j as f64 * 0.1, FLOOR_M + 1.2]) >= DRONE_M
+    };
+    let mut open: Vec<Vec<bool>> = (0..=w)
+        .map(|i| (0..=h).map(|j| clear(i, j)).collect())
+        .collect();
+    // Côté dehors, l'embrasure d'une fenêtre ne compte pas.
+    let inside = |i: usize, j: usize| (3..w - 1).contains(&i) && (3..h - 1).contains(&j);
+    let cells = (0..=w).flat_map(|i| (0..=h).map(move |j| (i, j)));
+    let all = cells.filter(|&(i, j)| open[i][j] && inside(i, j)).count();
+    let first = (0..=w).flat_map(|i| (0..=h).map(move |j| (i, j)));
+    let mut todo: Vec<_> = first
+        .filter(|&(i, j)| open[i][j] && inside(i, j))
+        .take(1)
+        .collect();
+    let mut seen = 0;
+    while let Some((i, j)) = todo.pop() {
+        if !std::mem::take(&mut open[i][j]) {
+            continue;
+        }
+        assert!(
+            (1..w).contains(&i) && (1..h).contains(&j),
+            "fuite en {i}, {j}"
+        );
+        seen += usize::from(inside(i, j));
+        todo.extend([(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)]);
+    }
+    [seen, all]
+}
+
+/// Pièces toutes reliées, une boucle, meubles séparés et hors des portes, volume fermé.
+#[test]
+fn houses_with_a_corridor_are_sound() {
+    let mut kinds = BTreeMap::<String, u32>::new();
+    for seed in 0..200 {
+        let (d, size, count) = hall(seed, json!({}));
+        let b = made(&d);
+        let all = bounds(&b);
+        let part = |key: &str| key.rsplit('/').next().unwrap().to_owned();
+        let structure = |k: &str| {
+            let p = part(k);
+            ["sol", "plafond", "vitre"].contains(&p.as_str())
+                || ["mur_", "cloison", "plafonnier"]
+                    .iter()
+                    .any(|s| p.starts_with(s))
+        };
+        let pieces: Vec<_> = all.iter().filter(|(k, _)| !structure(k)).collect();
+        for (n, (key, one)) in pieces.iter().enumerate() {
+            *kinds.entry(part(key)).or_default() += 1;
+            let walls = all
+                .iter()
+                .filter(|(k, _)| k.contains("mur_") || k.contains("cloison"));
+            for (other, there) in pieces[n + 1..].iter().copied().chain(walls) {
+                assert!(!overlap(one, there), "{seed} : {key} dans {other}");
+            }
+        }
+        // Rien de haut devant une fenêtre.
+        for (key, pane) in all.iter().filter(|(k, _)| k.ends_with("/vitre")) {
+            let thin = |a: usize| pane[1][a] - pane[0][a] < 0.1;
+            // La vitre entre de 5 cm dans le mur de chaque côté.
+            let more = |a: usize| if thin(a) { 0.3 } else { -0.05 };
+            let front = [0, 1, 2].map(|a| [pane[0][a] - more(a), pane[1][a] + more(a)]);
+            let mut front = [front.map(|f| f[0]), front.map(|f| f[1])];
+            // Un dossier de chaise peut dépasser l'appui de quelques centimètres.
+            front[0][2] = FLOOR_M + 1.0;
+            for (other, there) in &pieces {
+                assert!(!overlap(&front, there), "{seed} : {other} devant {key}");
+            }
+        }
+        // Chaque porte est relevée dans sa cloison : le vide entre les deux premiers pavés.
+        let doors: Vec<_> = blocks(&b, |k| k.contains("cloison"))
+            .into_iter()
+            .filter(|(_, boxes)| boxes.len() == 3)
+            .collect();
+        assert_eq!(
+            doors.len(),
+            count + 1,
+            "{seed} : une porte par pièce et une de plus"
+        );
+        for (wall, boxes) in &doors {
+            assert!((boxes[1][0][0] - boxes[0][1][0] - 0.83).abs() < 1e-6);
+            let [x, y, z] = wall.position;
+            let half = if wall.rotation_wxyz[3] == 0.0 {
+                [0.4, 1.0]
+            } else {
+                [1.0, 0.4]
+            };
+            let free = [
+                [x - half[0], y - half[1], z],
+                [x + half[0], y + half[1], z + 2.0],
+            ];
+            for (key, one) in &pieces {
+                assert!(!overlap(one, &free), "{seed} : {key} devant une porte");
+            }
+        }
+        // Les meubles ne coupent rien ; et la première pièce garde un accès, porte close.
+        let mut solids = blocks(&b, |k| k.starts_with("maison/"));
+        let [seen, open] = reached(&solids, size);
+        assert_eq!(seen, open, "{seed} : endroit inaccessible");
+        let shut = solids
+            .iter_mut()
+            .find(|(i, _)| b.objects[&i.object_id] == "maison/e0/p0/cloison");
+        shut.unwrap().1.push([[-0.5, -0.03, 0.0], [0.5, 0.03, 2.1]]);
+        let [seen, open] = reached(&solids, size);
+        assert_eq!(seen, open, "{seed} : pas de boucle");
+
+        // Dans le milieu des murs, tout est plein, vitres comprises.
+        let shell = blocks(&b, |k| {
+            ["mur_", "/sol", "/plafond", "/vitre"]
+                .iter()
+                .any(|s| k.contains(s))
+        });
+        let (low, high) = (
+            [0.125, 0.125, 0.05],
+            [size[0] - 0.125, size[1] - 0.125, 2.65],
+        );
+        for axis in 0..3 {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            for side in [low[axis], high[axis]] {
+                for i in 0..=30 {
+                    for j in 0..=12 {
+                        let mut p = [side; 3];
+                        p[u] = low[u] + (high[u] - low[u]) * f64::from(i) / 30.0;
+                        p[v] = low[v] + (high[v] - low[v]) * f64::from(j) / 12.0;
+                        assert!(gap(&shell, p) < 1e-6, "{seed} : trou en {p:?}");
+                    }
+                }
+            }
+        }
+        let panes = all.keys().filter(|k| k.ends_with("/vitre")).count();
+        assert_eq!(panes, count, "{seed}");
+    }
+    for kind in [
+        "table", "chaise0", "etagere", "lit", "canape", "armoire", "plan", "tabouret",
+    ] {
+        let n = kinds.get(kind).copied().unwrap_or(0);
+        assert!(n > 40, "{kind} : {n} en 200 maisons");
+    }
+}
+
+/// Les cloisons vont d'un mur à l'autre : on ne passe que par les portes. Les meubles tournent le
+/// dos à un mur.
+#[test]
+fn partitions_leave_no_gap_and_furniture_faces_the_room() {
+    let mut backs = 0;
+    for seed in 0..60 {
+        let (d, size, _) = hall(seed, json!({}));
+        let b = made(&d);
+        let long = usize::from(size[1] > size[0]);
+        let partitions = blocks(&b, |k| k.contains("cloison"));
+        let doors: Vec<_> = partitions.iter().filter(|(_, l)| l.len() == 3).collect();
+        for (wall, _) in &partitions {
+            // Le long de cette cloison : celles du couloir, ou celle entre deux pièces.
+            let key = &b.objects[&wall.object_id];
+            let hall_side = key.ends_with("/cloison");
+            let (axis, at) = if hall_side {
+                (long, 1 - long)
+            } else {
+                (1 - long, long)
+            };
+            let line = wall.position[at];
+            let (mut low, mut high) = (0.2, size[axis] - 0.2);
+            if !hall_side {
+                // Du mur extérieur jusqu'au couloir, du côté de cette cloison.
+                let middle = size[axis] / 2.0;
+                if wall.position[axis] < middle {
+                    high = middle - 0.7;
+                } else {
+                    low = middle + 0.7;
+                }
+            }
+            let steps = ((high - low) / 0.05) as u32;
+            for k in 0..=steps {
+                let along = low + 0.05 * f64::from(k);
+                for z in [1.2, 2.3] {
+                    let mut p = [line, line, FLOOR_M + z];
+                    p[axis] = along;
+                    let in_door = doors.iter().any(|(d, _)| {
+                        (d.position[at] - line).abs() < 1e-6
+                            && (d.position[axis] - along).abs() < 0.415 + 1e-6
+                    });
+                    if z < 2.0 && in_door {
+                        continue;
+                    }
+                    assert!(gap(&partitions, p) < 1e-6, "{seed} : {key} ouvert en {p:?}");
+                }
+            }
+        }
+
+        let walls = blocks(&b, |k| k.contains("/mur_") || k.contains("cloison"));
+        for (name, depth) in [
+            ("lit", 2.0),
+            ("canape", 0.9),
+            ("armoire", 0.6),
+            ("plan", 0.6),
+        ] {
+            for (one, _) in blocks(&b, |k| k.ends_with(&format!("/{name}"))) {
+                let [w, _, _, z] = one.rotation_wxyz;
+                let (s, c) = (2.0 * w * z, w * w - z * z);
+                let back = depth / 2.0 + 0.05;
+                let [x, y, floor] = one.position;
+                let behind = [x + s * back, y - c * back, floor + 0.6];
+                assert!(gap(&walls, behind) < 1e-6, "{seed} : {name} dos à la pièce");
+                backs += 1;
+            }
+        }
+    }
+    assert!(backs > 100, "{backs}");
+}
+
+/// On voit dehors : le mur est percé devant chaque vitre, et nulle part ailleurs.
+#[test]
+fn a_pane_fills_a_real_hole() {
+    let (d, size, _) = hall(1, json!({ "furniture": 0 }));
+    let b = made(&d);
+    let walls = blocks(&b, |k| k.contains("/mur_"));
+    for (pane, _) in blocks(&b, |k| k.ends_with("/vitre")) {
+        let [x, y, z] = pane.position;
+        assert!(
+            gap(&walls, [x, y, z + 0.65]) > 0.5,
+            "mur plein derrière la vitre"
+        );
+    }
+    let mut plain = d.clone();
+    plain["layers"][1]["params"]["windows"] = json!("none");
+    let plain = made(&plain);
+    assert!(plain.objects.values().all(|k| !k.ends_with("/vitre")));
+    let walls = blocks(&plain, |k| k.contains("/mur_"));
+    assert!(walls.iter().all(|(_, boxes)| boxes.len() == 1), "{size:?}");
+}
+
+/// Un cadre fin tient dans une porte, sans changer le passage compté.
+#[test]
+fn a_thin_gate_keeps_its_opening() {
+    let with = |bar: Value| {
+        let mut d = house([8.0, 5.0], json!({}));
+        let mut gate = json!({ "id": "p", "kind": "gate", "xy_m": [2, 2], "center_height_m": 1.2,
+            "width_m": 0.6, "opening_height_m": 0.6, "yaw_deg": 0 });
+        if bar != Value::Null {
+            gate["bar_m"] = bar;
+        }
+        d["course"]["elements"] = json!([gate]);
+        d["course"]["passes"] = json!([{ "use": "p" }]);
+        d
+    };
+    let made = |bar| made(&with(bar));
+    let (thick, thin) = (made(json!(null)), made(json!(0.02)));
+    assert_eq!(thick.course.gates, thin.course.gates);
+    let frame = |b: &Build| bounds(b)["course/p"];
+    let near =
+        |a: Block, b: Block| (0..6).all(|k| (a[k / 3][k % 3] - b[k / 3][k % 3]).abs() < 1e-6);
+    let around = |b: f64| {
+        [
+            [2.0 - b / 2.0, 1.7 - b, 1.0 - b],
+            [2.0 + b / 2.0, 2.3 + b, 1.6 + b],
+        ]
+    };
+    assert!(near(frame(&thick), around(0.1)), "{:?}", frame(&thick));
+    assert!(near(frame(&thin), around(0.02)), "{:?}", frame(&thin));
+    for bar in [0.019, 0.21] {
+        let e = document(&with(json!(bar))).unwrap_err();
+        assert_eq!(e.path, "course.elements[0].bar_m", "{e}");
+    }
+    let mut flag = with(json!(0.05));
+    flag["course"]["elements"][0]["kind"] = json!("flag");
+    flag["course"]["elements"][0]["side"] = json!("left");
+    let e = document(&flag).unwrap_err();
+    assert_eq!(e.path, "course.elements[0].bar_m", "{e}");
+}
+
+#[test]
+fn removing_one_piece_of_a_corridor_house_moves_nothing_else() {
+    let (d, _, _) = hall(5, json!({}));
+    let full = made(&d);
+    let full = bounds(&full);
+    let mut sparse = d;
+    sparse["layers"][1]["params"]["furniture"] = json!(0.5);
+    let sparse = made(&sparse);
+    let sparse = bounds(&sparse);
+    assert!(sparse.len() < full.len());
+    assert!(
+        sparse
+            .iter()
+            .all(|(k, o)| k == &"sol" || full.get(k) == Some(o))
+    );
+}
+
+#[test]
+fn impossible_corridors_are_refused_with_their_place() {
+    let rooms = |n: usize| json!([&ROOMS[..n]]);
+    for (size, params, path, why) in [
+        (
+            [11.0, 8.0],
+            json!({ "rooms": rooms(5), "corridor_m": 0.8 }),
+            "corridor_m",
+            "0.9",
+        ),
+        (
+            [11.0, 8.0],
+            json!({ "rooms": rooms(2), "corridor_m": 1.0 }),
+            "rooms[0]",
+            "3",
+        ),
+        (
+            [11.0, 8.0],
+            json!({ "rooms": rooms(5) }),
+            "rooms[0]",
+            "corridor_m",
+        ),
+        (
+            [11.0, 5.0],
+            json!({ "rooms": rooms(5), "corridor_m": 1.0 }),
+            "rooms",
+            "trop petite",
+        ),
+        (
+            [8.0, 8.0],
+            json!({ "rooms": rooms(8), "corridor_m": 1.0 }),
+            "rooms",
+            "trop petite",
+        ),
+    ] {
+        let e = document(&house(size, params)).unwrap_err().to_string();
+        assert!(
+            e.contains(&format!("layers[1].params.{path}")) && e.contains(why),
+            "{e}"
+        );
     }
 }

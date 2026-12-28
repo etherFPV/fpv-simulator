@@ -20,17 +20,26 @@ Conception : `2026-12-27-carte-poursuite-foret-design.md`, sections 3, 4, 5 et 7
 | `undergrowth` refusé tant qu'il n'a pas d'effet | Règle du générateur | — |
 
 ## Tâches
-- [ ] Essais d'abord, chacun vu échouer en cassant sa règle.
-- [ ] Couche `vegetation.forest` : `density_per_ha`, `corridor_m`, `trunk_radius_m`, `clear_trunk_m`, `fallen_trunks`, bornes de la conception.
-- [ ] Semis à graine fixe, plus serré au bord du couloir ; quelques troncs dans l'axe des virages, au-delà du couloir.
-- [ ] Aucun tronc debout dans le couloir, dans la zone de départ, ni devant le premier portique.
-- [ ] Déplacer un portique ne change que les arbres proches de l'ancien et du nouveau couloir.
-- [ ] Troncs couchés dans le couloir : survolables avec les marges du profil standard.
-- [ ] `maps/foret/boucle-du-club.json`, 120 × 80 m, 3 tours, acceptée par le contrôle.
-- [ ] Trois tours au pilote automatique avec le vrai Betaflight, sans choc.
+- [x] Essais d'abord, chacun vu échouer en cassant sa règle.
+- [x] Couche `vegetation.forest` : `density_per_ha`, `corridor_m`, `trunk_radius_m`, `clear_trunk_m`, `fallen_trunks`, bornes de la conception.
+- [x] Semis à graine fixe, plus serré au bord du couloir ; quelques troncs dans l'axe des virages, au-delà du couloir.
+- [x] Aucun tronc debout dans le couloir, dans la zone de départ, ni devant le premier portique.
+- [x] Déplacer un portique ne change que les arbres proches de l'ancien et du nouveau couloir.
+- [x] Troncs couchés dans le couloir : survolables avec les marges du profil standard.
+- [x] `maps/foret/boucle-du-club.json`, 120 × 80 m, 3 tours, acceptée par le contrôle.
+- [x] Trois tours au pilote automatique avec le vrai Betaflight, sans choc.
 - [ ] Coût des chocs mesuré avec environ 400 troncs, machine calme.
 - [ ] Cartes de `maps/` identiques ; `scripts/verifier.sh complet` ; demande en brouillon.
 
 ## Points ouverts
-- Où se calcule la ligne ? Le contrôle la calcule déjà, dans `map-check`, qui dépend de `map-core`. À lire avant de coder : partager ce calcul, jamais l'écrire deux fois. Le déplacer touche un module de simu-dev, donc avec son accord.
+- La ligne se calcule dans `map-core/src/curve.rs`, partagée avec le contrôle (`2026-12-28-cartes-ligne-partagee.md`).
 - Densité, rayons et hauteurs : à caler.
+
+## Précisions décidées en codant, 28/12/2026
+| Décision | Raison | Si c'est faux |
+|---|---|---|
+| `corridor_m` est la largeur entière : chaque tronc reste à la moitié du tracé | Le minimum de 1,96 m de la conception est deux fois 0,98 m | — |
+| `density_per_ha` vaut loin du couloir ; double à moins de 3 m de lui | Une densité lisible, et la sensation de vitesse au bord [à caler] | Deux constantes |
+| Un arbre n'est écarté que par ses voisins directs, selon un rang tiré de la graine | Sinon, un portique déplacé ressèmerait toute la forêt | — |
+| Un tronc couché au plus entre deux passages, choisi parmi les places assez hautes. Déplacer un portique peut donc en changer un, même loin | Un tronc impossible à survoler rendrait la carte injouable | — |
+| Trop peu de places pour les troncs couchés : la carte est refusée | Un nombre demandé et non tenu ne doit pas passer en silence | — |

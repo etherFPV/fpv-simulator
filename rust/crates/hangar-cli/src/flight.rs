@@ -1,11 +1,13 @@
 //! Ce que le drone sait faire, sur Terre, et ce qui l'empêche de voler.
 use drone_calc::{
     CalcError, Finding, Physics, Profile, check, command_low, endurance, full_throttle,
-    hover_range, physics, steady,
+    hover_range, physics, settings, steady,
 };
+use drone_params::Provenance;
 use drone_power::Air;
 use drone_spec::{Assembly, Part};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 const G: f64 = 9.80665;
@@ -35,6 +37,15 @@ pub struct Problem {
     pub suggest: Option<String>,
 }
 
+/// Batterie pleine : stationnaire, puis plein gaz sans avancer.
+#[derive(Serialize)]
+pub struct FullBattery {
+    pub hover_command: Option<f64>,
+    pub omega_rad_s: f64,
+    pub current_a: f64,
+    pub voltage_v: f64,
+}
+
 #[derive(Serialize)]
 pub struct Flight {
     /// Provenance la plus faible des valeurs employées.
@@ -50,11 +61,30 @@ pub struct Flight {
     pub hover_command_high: Option<f64>,
     /// `None` : trop lourd pour voler.
     pub endurance_s: Option<Endurance>,
+    /// Ce que le vol automatique doit retrouver.
+    pub full_battery: FullBattery,
     pub refusals: Vec<Problem>,
     pub warnings: Vec<Problem>,
+    pub cells: u32,
+    pub params_blake3: String,
+    pub settings_blake3: String,
+    /// Provenance de chaque champ de `physics.toml`, sauf `constants`, communs à tous.
+    pub fields: BTreeMap<String, Provenance>,
+    pub constants: Vec<&'static str>,
 }
 
-pub fn flight(a: &Assembly, parts: &[Part], id: &str, rev: u32) -> Result<Flight, CalcError> {
+/// Textes à donner au jeu.
+pub struct Files {
+    pub physics: String,
+    pub settings: String,
+}
+
+pub fn flight(
+    a: &Assembly,
+    parts: &[Part],
+    id: &str,
+    rev: u32,
+) -> Result<(Flight, Files), CalcError> {
     let id = content_id::ContentId::new(id).expect("identifiant déjà contrôlé");
     let p = physics(a, parts, &id, rev)?;
     let air = Air::default();
@@ -77,20 +107,36 @@ pub fn flight(a: &Assembly, parts: &[Part], id: &str, rev: u32) -> Result<Flight
         })
     };
     let range = hover_range(&p.params, &air, 0.5, a.hash());
-    let hover = steady(&p.params, &air, weight, 0.5).map(|s| s.command);
+    let hover = |soc| steady(&p.params, &air, weight, soc).map(|s| s.command);
     let found = check(a, &p, &air, parts)?;
     let problems = |list: Vec<Finding>| list.into_iter().map(problem).collect();
-    Ok(Flight {
+    let files = Files {
+        physics: p.params.to_toml(),
+        settings: settings(&p.params),
+    };
+    let flight = Flight {
         src: weakest(&p),
         thrust_to_weight: full.thrust_n / weight,
         max_current_a: full.bus_a,
-        hover_command: hover,
+        hover_command: hover(0.5),
         hover_command_low: range.map(|r| command_low(r[0])),
         hover_command_high: range.map(|r| r[1]),
         endurance_s: endurance_s(),
+        full_battery: FullBattery {
+            hover_command: hover(1.0),
+            omega_rad_s: full.omega,
+            current_a: full.bus_a,
+            voltage_v: full.volt,
+        },
         refusals: problems(found.refusals),
         warnings: problems(found.warnings),
-    })
+        cells: p.params.battery.cells,
+        params_blake3: p.params.identity.params_blake3.clone(),
+        settings_blake3: blake3::hash(files.settings.as_bytes()).to_string(),
+        fields: p.params.provenance.clone(),
+        constants: p.constants,
+    };
+    Ok((flight, files))
 }
 
 fn problem(f: Finding) -> Problem {
@@ -137,7 +183,28 @@ fn sentence(code: &str) -> (&'static str, f64, &'static str) {
     }
 }
 
+impl Problem {
+    fn text(&self) -> String {
+        let (text, factor, unit) = sentence(self.code);
+        let mut out = format!("{} : {text}", self.slot);
+        if !unit.is_empty() {
+            let (v, limit) = (self.value * factor, self.limit * factor);
+            let _ = write!(out, ", {v:.1} {unit} pour {limit:.1}");
+        }
+        if let Some(s) = &self.suggest {
+            let _ = write!(out, ". Essayer {s}");
+        }
+        out
+    }
+}
+
 impl Flight {
+    /// Pourquoi ce drone ne peut pas être produit.
+    pub fn refusal(&self) -> Option<String> {
+        let all: Vec<_> = self.refusals.iter().map(Problem::text).collect();
+        (!all.is_empty()).then(|| all.join("\n"))
+    }
+
     pub fn text(&self) -> String {
         let mut out = String::new();
         let src = self.src;
@@ -176,16 +243,7 @@ impl Flight {
         }
         for (title, list) in [("REFUS", &self.refusals), ("ATTENTION", &self.warnings)] {
             for p in list {
-                let (text, factor, unit) = sentence(p.code);
-                let _ = write!(out, "  {title}  {} : {text}", p.slot);
-                if !unit.is_empty() {
-                    let (v, limit) = (p.value * factor, p.limit * factor);
-                    let _ = write!(out, ", {v:.1} {unit} pour {limit:.1}");
-                }
-                if let Some(s) = &p.suggest {
-                    let _ = write!(out, ". Essayer {s}");
-                }
-                let _ = writeln!(out, "  [{src}]");
+                let _ = writeln!(out, "  {title}  {}  [{src}]", p.text());
             }
         }
         out
