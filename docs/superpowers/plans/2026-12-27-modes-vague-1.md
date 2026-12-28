@@ -195,10 +195,10 @@ virtual void Fly(const FString& Drone, const FString& Map, const FString& Weathe
 - Menus : `HasTimeTrial()` vrai ; `Check` rend `Ranked`, `Unranked` avec sa raison (dégâts, météo), ou `Free`. Le record reste vide.
 Essais :
 - [x] `essai.c` : `load_mode` avant le décor : `DS_ERROR_STATE` ; mode inconnu ou carte sans passage : refus avec texte ; `get_game_state` sans mode : `DS_ERROR_STATE`. `essai-c.sh vol` : le temps affiché croît, s'arrête en pause, `ready` suit l'interrupteur.
-- [ ] `DroneUi` : contre-la-montre avec rafales : « Non classé », raison du vent ; dégâts réalistes : raison des dégâts ; vol libre : ni note ni chronomètre. Même essai sur le faux et sur la liaison.
-- [ ] `scripts/unreal.sh essai-chrono` : `anneau-10`, météo `calme`, trajet d'`essai-meteo` prolongé jusqu'à repasser la ligne. Attendu dans le journal : `DRONESIM_TOUR numero=1 ns=… affiche=…`, les deux égaux au millième, portiques 11, chocs 0 ; image avec temps et prochain portique. Échoue si l'OSD calcule son propre temps.
-- [ ] `scripts/unreal.sh essai-recommencer` : choc contre le mur, interrupteur baissé puis relevé par les voies d'essai : armé en moins de 5 s, sans touche de clavier.
-- [ ] `essai-menus` : le second vol part en contre-la-montre ; le mode est gardé dans les réglages.
+- [x] `DroneUi` : contre-la-montre avec rafales : « Non classé », raison du vent ; dégâts réalistes : raison des dégâts ; vol libre : ni note ni chronomètre. Même essai sur le faux et sur la liaison.
+- [x] `scripts/unreal.sh essai-chrono` : `anneau-10`, météo `calme`, trajet d'`essai-meteo` prolongé jusqu'à repasser la ligne. Attendu dans le journal : `DRONESIM_TOUR numero=1 ns=… affiche=…`, les deux égaux au millième, portiques 11, chocs 0 ; image avec temps et prochain portique. Échoue si l'OSD calcule son propre temps.
+- [x] `scripts/unreal.sh essai-recommencer` : choc contre le mur, interrupteur baissé puis relevé par les voies d'essai : armé en moins de 5 s, sans touche de clavier. Puis le bouton « Réapparaître », interrupteur resté levé : le drone reste désarmé.
+- [x] `essai-menus` : le second vol part en contre-la-montre ; le mode est gardé dans les réglages.
 Commandes : `scripts/unreal.sh compiler`, `essai-chrono`, `essai-recommencer`, `essai-menus`, `essai`, puis `scripts/verifier.sh complet`. **Relecture 2, fusion : le jeu a un vrai chronomètre.**
 ### Sortie de la carte, ajoutée au lot A
 [Mesuré] Vrai Betaflight, `anneau-10` (80 × 60 m), vers le sud à 3,2 m/s : rien ne signale le bord. Le sol continue 50 m au-delà ; désarmé après, le drone tombe sans fin (−898 m en 58 s), jamais immobile, donc jamais réapparu seul. `reset` le ramène.
