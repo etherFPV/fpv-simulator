@@ -29,6 +29,8 @@ const TOUCH_M: f64 = 0.15;
 const CLIMB_M: f64 = 2.5;
 /// Sur le dos et immobile pendant ce temps : il ne repartira pas seul.
 const FLIPPED_S: f64 = 1.0;
+/// Coincé contre le décor en voulant voler : l'ordinateur ne se pose jamais exprès [supposé].
+const STUCK_S: f64 = 3.0;
 
 /// Ce que l'arbitre a besoin de savoir d'un drone, en plus de sa pose.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -129,6 +131,8 @@ pub struct Seat {
     watcher: Watcher,
     start: usize,
     stage: Stage,
+    /// En jeu, dernière fois où il volait librement.
+    free_s: f64,
     /// Chocs, avec leur vitesse, et silences de Betaflight.
     pub shocks: Vec<f64>,
     pub silences: u32,
@@ -192,6 +196,7 @@ impl Seat {
             watcher: Watcher::default(),
             start: o.start,
             stage: Stage::Ground(0.0),
+            free_s: 0.0,
             shocks: vec![],
             silences: 0,
         })
@@ -230,7 +235,14 @@ impl Seat {
             return Err("vol arrêté".into());
         }
         let s = *self.session.snapshot();
-        let shape = self.watcher.shape(&s, &self.world);
+        let mut shape = self.watcher.shape(&s, &self.world);
+        let blocked = shape.contact && shape.speed_mps < DOWN_MPS && self.stage == Stage::Play;
+        if !blocked {
+            self.free_s = s.time_s;
+        } else if s.time_s - self.free_s > STUCK_S {
+            self.watcher.crashed = true;
+            shape.crashed = true;
+        }
         let now = &s.poses[HISTORY - 1];
         let start = self.mode.starts[self.start];
         let above = start.ground + DVec3::Z * CLIMB_M;

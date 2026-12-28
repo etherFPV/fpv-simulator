@@ -167,7 +167,8 @@ impl Match {
                 .unwrap();
         }
         let s = *self.seat.session.snapshot();
-        assert!(s.time_s - end_s > 2.9, "le temps du joueur a ralenti");
+        let lasted = s.time_s - end_s;
+        assert!(lasted > 2.9, "le temps du joueur a ralenti : {lasted} s");
         assert!(s.poses[HISTORY - 1].position.is_finite());
         assert_eq!(hits(&self.news), before, "touche après la mort");
         assert_eq!(s.laser, laser, "hélice changée après la mort");
@@ -193,7 +194,8 @@ fn killed_before_the_first_shot() {
     let mut m = Match::new("abri", "moyen", &[]);
     // Son drone est au départ, comme après une réapparition.
     let begin = Instant::now();
-    while m.referee.rival().is_none() {
+    // Le joueur vole déjà : avant, son propre temps n'avance pas encore.
+    while m.referee.rival().is_none() || !m.seat.session.snapshot().fc.armed {
         m.step().unwrap();
         assert!(begin.elapsed() < Duration::from_secs(20));
     }

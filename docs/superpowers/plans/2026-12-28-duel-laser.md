@@ -69,7 +69,7 @@ L, R et A en parallèle. **P est le plus incertain : son premier essai décide d
 
 Précisions du code [supposé] : un drone désarmé ne tire pas ; le début de partie est protégé comme une réapparition ; un drone est « au départ » à moins de 2 m. Une partie s'arrête à cinq touches, donc « toutes les hélices à 0,45 » n'arrive jamais.
 
-**Reste ouvert** : un drone retourné sans choc de plus de 2 m/s ne peut ni redécoller, ni demander une réapparition. À trancher à l'essai jouable.
+**Drone retourné** : sur le dos et immobile pendant 1 s, il compte comme tombé, même sans choc de plus de 2 m/s, pour le joueur aussi (`seat.rs`).
 
 | Essai | Seuil |
 |---|---|
@@ -121,9 +121,21 @@ Source pour la réaction : 0,22 s en moyenne entre le regard et la commande, che
 | Débutant, ligne et huit | 4 touches par minute au plus, au milieu des vols |
 | Les trois niveaux, ligne et huit | débutant < moyen < bon, en touches par minute |
 
-- [ ] **Aller quelque part** : points libres tous les 2 m, reliés si une boule de 0,8 m y passe sans rien toucher ; plus court chemin, ralenti avant chaque virage. Points calculés au lancement.
-- [ ] **Décisions**, 10 fois par seconde : *approcher* une place dégagée avec vue, à 8 à 15 m ; *viser* tant que la place devant lui est libre ; *fuir* derrière un obstacle après une touche reçue (le joueur ne sait pas qu'il est visé, lui non plus). *Réparer* au stand : plus tard, avec l'arène.
-- [ ] **Il ne triche pas** : cible connue seulement si elle est vue, sinon dernière place vue ; mêmes cône, jauge et recharge que le joueur. Il connaît le décor, comme un joueur qui a déjà volé la carte.
+**Mesuré le 28/12** (`scripts/viser.sh`, touches par minute au milieu des vols ; un duel s'arrête à 5 touches, donc les fortes cadences viennent de vols courts) :
+
+| Niveau | Immobile | Ligne | Huit | Seuil |
+|---|---|---|---|---|
+| Débutant, 10 vols par cible | 10 sur 10 | 1 | 0 | tenu : 4 au plus |
+| Moyen, 20 vols | 20 sur 20 | 17,8 (20 sur 20) | 12,6 (20 sur 20) | P0 tenu |
+| Bon, 10 vols | 10 sur 10 | 32,8 | 31,8 | ordre des niveaux tenu |
+
+Une correction avant ces séries, trouvée par calcul : l'anticipation comptait deux fois le mouvement quand le drone suivait déjà sa cible. Le débutant ne touche presque jamais une cible qui tourne ; entre lui et le moyen, l'écart est grand.
+
+**Limite connue** : le pilote connaît sa propre place et, quand il voit la cible, sa distance exacte. Un joueur l'estime à l'œil.
+
+- [x] **Aller quelque part** : points libres tous les 2 m, reliés si une boule de 0,8 m y passe sans rien toucher ; plus court chemin, ralenti avant chaque virage. Points calculés au lancement.
+- [x] **Décisions**, 10 fois par seconde : *approcher* une place dégagée avec vue, à 8 à 15 m ; *viser* tant que la place devant lui est libre ; *fuir* derrière un obstacle après une touche reçue (le joueur ne sait pas qu'il est visé, lui non plus). *Réparer* au stand : plus tard, avec l'arène.
+- [x] **Il ne triche pas** : cible connue seulement si elle est vue, sinon dernière place vue ; mêmes cône, jauge et recharge que le joueur. Il connaît le décor, comme un joueur qui a déjà volé la carte.
 
 | Essai | Seuil |
 |---|---|
@@ -144,9 +156,9 @@ Source pour la réaction : 0,22 s en moyenne entre le regard et la commande, che
 ## Lot S : duel entier, sans Unreal
 **En attendant l'arène**, les duels se jouent sur le bando. Mêmes seuils ; un résultat y est une indication, l'essai qui compte se fera dans l'arène.
 
-- [ ] Sur les messages du lot S de la course : poses et état des deux côtés, puis « hélice », « réapparition », « pause », « fin ». Bornés, avec version. Une file pleine perd des poses, jamais une touche.
-- [ ] `drone-headless duel ARENE --niveau A --contre B --graine N` : deux pilotes, un arbitre.
-- [ ] `scripts/duels.sh`, commande à part : 3 duels ensemble au plus, environ 25 min par série de 20.
+- [x] Sur les messages du lot S de la course : poses, état de l'adversaire, puis « hélice », « tir reçu » et « réapparition » ; la fermeture du tube dit la fin. Une file pleine perd des poses, jamais une touche. « Pause » viendra avec le jeu (lot J).
+- [x] `drone-headless duel REGLES.toml --niveau A --contre B --graine N` : deux pilotes, un arbitre.
+- [x] `scripts/duels.sh`, commande à part : 3 duels ensemble au plus, environ 25 min par série de 20.
 
 | Essai | Seuil |
 |---|---|
@@ -155,6 +167,20 @@ Source pour la réaction : 0,22 s en moyenne entre le regard et la commande, che
 | Places échangées | mêmes seuils |
 | Touche vue par l'arbitre, puis subie par l'autre programme | 20 ms au plus |
 
+**Mesuré le 28/12 sur le bando**, 20 duels par ligne, tous finis :
+
+| Duel | Touches | Gagnés par la place 0 | Hors de 2 à 8 touches |
+|---|---|---|---|
+| Moyen contre moyen | 63 à 84 (57 % au plus) | 6 | **5** |
+| Bon contre débutant | 95 à 32 | 18 | 2 |
+| Débutant contre bon | 47 à 90 | 4 (le bon : 16) | 2 |
+
+- Tenus : part des touches, 15 victoires du bon à chaque place, délai (14 ms au plus), chocs (un drone compté dans les deux premières séries, les deux dans la troisième : 3 en une heure de vol environ).
+- **Manqué** : cinq duels moyens finissent à 5 contre 4, neuf touches. Et tout va trop vite : souvent moins de 40 s, alors que le lot J vise une touche toutes les 15 à 60 s. Autour du hangar, presque rien ne coupe la vue. Aucun réglage changé pour cela : à rejuger dans l'arène, où les obstacles sont faits pour.
+- La place 1 gagne 14 duels moyens sur 20 : le hasard le donne environ une fois sur neuf. À surveiller dans l'arène.
+- Quatre duels de la deuxième série ont eu un silence de Betaflight, sur machine chargée.
+- Un drone coincé contre un mur est resté deux minutes sans pouvoir repartir. Corrigé après ces séries : bloqué 3 s, le pilote se déclare tombé.
+
 **Refus propre** : sans temps réel d'un côté ou de l'autre, sans réseau isolé, ou si Betaflight du joueur répond à moins de 9 pas sur 10 au décollage [supposé], le duel ne commence pas : « Duel indisponible : », puis la raison.
 
 **Adversaire planté**, essai obligatoire avec le vrai Betaflight : tué en stationnaire, à 250 ms de jauge, pendant sa réapparition ; puis figé sans mourir.
@@ -162,6 +188,8 @@ Source pour la réaction : 0,22 s en moyenne entre le regard et la commande, che
 - aucune touche n'arrive après la mort ; aucune hélice ne change ;
 - le duel s'arrête en 5 s au plus, « Adversaire perdu, duel sans résultat », et le vol libre continue ;
 - aucun processus ne reste.
+
+**Fait** : `tests/planted.rs`, cinq essais avec deux vrais Betaflight : tué à l'abri du départ, tué à 250 ms de jauge, figé, Betaflight seul figé, sans temps réel. La mort pendant les 5 s d'attente d'une réapparition est essayée sur l'arbitre seul.
 
 Échoue si l'arbitre attend une réponse, ou garde la dernière pose comme cible.
 

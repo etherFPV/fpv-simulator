@@ -55,8 +55,9 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
 
     let begin = Instant::now();
     let mut touches = [0u32; 2];
-    // Pas en vol et pas dans le cône ou visible, pour comprendre un résultat.
+    // Part du temps où chacun voit l'autre, et contacts en vol, pour comprendre un résultat.
     let (mut steps, mut seen) = (0u32, [0u32; 2]);
+    let (mut near, mut contacts) = ([true; 2], [0u32; 2]);
     let end = loop {
         sleep(Duration::from_millis(2));
         if begin.elapsed().as_secs() > LIMIT_S {
@@ -90,6 +91,13 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
             referee.ask();
         }
         steps += 1;
+        let shapes = [shape, *referee.rival_shape()];
+        for k in [PLAYER, RIVAL] {
+            // Pas au départ, où le drone est posé.
+            let touches = shapes[k].contact && !view.seats[k].protected;
+            contacts[k] += u32::from(touches && !near[k]);
+            near[k] = shapes[k].contact;
+        }
         for (n, s) in seen.iter_mut().zip(&view.seats) {
             *n += u32::from(s.sees);
         }
@@ -108,6 +116,7 @@ pub fn run(rules: &str, o: Options) -> Result<u8, String> {
     let time_s = f64::from(mode.duration_s) - 1e-9 * view.left_ns as f64;
     let share = seen.map(|n| 100 * n / steps.max(1));
     let respawns = view.seats.each_ref().map(|s| s.respawns);
+    println!("  Contacts avec le décor : {contacts:?}");
     println!("  Vue libre {share:?} % du temps ; réapparitions {respawns:?}");
     let shocks: Vec<_> = seat
         .shocks
