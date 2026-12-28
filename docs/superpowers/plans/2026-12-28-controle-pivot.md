@@ -19,11 +19,12 @@ Ligne livrée, 12 vols déjà enregistrés à 100 %, `5inch-6s` non calé.
 |---|---|---|---|
 | Avant le trou | vers le bas 0,32 s, 0,67 g au plus | 0,43 et 0,61 m | 0,21 m |
 | Après le trou | deux retournements en 0,3 s, puis 3,4 g | 0,28 et 0,93 m | 0,38 m |
-| Pied de la plongée | retournements de 0,2 à 0,36 s | 0,29 et 0,45 m | 0,65 m |
+| Entrée de la tour | retournement de 0,28 s en se redressant | 0,38 et 0,45 m, une seconde plus tard | 0,64 m |
+| Pied de la plongée | retournements de 0,2 à 0,36 s | 0,29 et 0,35 m | 0,65 m |
 | Avant la fenêtre sud | vers le bas 0,32 s, 0,37 g au plus | 0,13 et 0,13 m | 0,12 m |
-| Reste du tour | aucun retournement bref | 0,10 m au plus, sauf l'entrée de la tour (0,22) | 0,02 m au plus |
+| Reste du tour | aucun retournement bref | 0,28 m au plus | 0,02 m au plus |
 
-La dérive a le bon ordre de grandeur, à un facteur 2,5 près dans les deux sens. Elle ne remplace pas un vol.
+La dérive a le bon ordre de grandeur, à un facteur 2,5 près selon l'endroit, tantôt trop, tantôt trop peu. Elle ne remplace pas un vol.
 
 **Le temps de pivot n'explique pas tout.** Un suivi simplifié du même tracé, avec cette limite de rotation et sans Betaflight, ne s'écarte que de 0,1 m au trou. Dans les vols, gaz à zéro, le drone ressent jusqu'à 3 à 5 g pendant les pivots : Betaflight accélère les moteurs pour tourner, et la poussée part du mauvais côté. Part du pilote d'essai et part de Betaflight : non séparées.
 
