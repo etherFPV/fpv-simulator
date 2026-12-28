@@ -5,6 +5,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
 #include "HAL/PlatformTime.h"
+#include "SDroneUi.h"
 #include "UnrealEngine.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -60,9 +61,16 @@ bool FDroneUiWindowLeftTest::RunTest(const FString&)
 			App.ProcessKeyUpEvent(FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0));
 		}
 	};
-	// Accueil, Réglages, Image.
-	Press(EKeys::Down, 2);
+	// Accueil, Réglages, Image. Par son nom : l'accueil gagne des lignes.
+	const FDroneUiModel& M = *StaticCastSharedPtr<SDroneUi>(Ui)->GetModel();
+	const int32 Settings = M.Rows().IndexOfByPredicate([](const FDroneUiModel::FRow& Row) { return Row.Label == TEXT("Réglages"); });
+	if (!TestTrue(TEXT("Réglages sous la première ligne de l'accueil"), Settings > 0 && M.Selected() == 0))
+	{
+		return false;
+	}
+	Press(EKeys::Down, Settings);
 	Press(EKeys::Enter);
+	TestTrue(TEXT("écran des réglages"), M.Screen() == EDroneUiScreen::Settings);
 	Press(EKeys::Down, DroneUiSettings + (int32)EDroneUiScreen::Image - (int32)EDroneUiScreen::Controls);
 	Press(EKeys::Enter);
 	// Une autre définition, à l'essai.
