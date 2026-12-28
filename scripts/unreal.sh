@@ -16,6 +16,7 @@
 #         scripts/unreal.sh essai-recommencer        choc, interrupteur baissé puis relevé : armé au départ en moins de 5 s
 #         scripts/unreal.sh essai-chute              le mur casse des hélices : le drone doit tomber ; courbe dans travail/unreal-chute/chute.csv
 #         scripts/unreal.sh essai-menus              vols choisis dans les menus, au clavier puis à la manette virtuelle (/dev/uinput), et captures
+#         scripts/unreal.sh essai-course             trois adversaires choisis dans le menu, trois tours, classement, revanche ; environ 3 min
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh essai-rendu              la même mesure sur le bando du jeu, écran virtuel ; pour mesurer-adversaires.py
 #         scripts/unreal.sh essai-fantome            image et coût du fantôme, à 5, 20 et 60 m, aux couleurs des deux thèmes
@@ -426,6 +427,22 @@ case "${1:-}" in
     grep -q 'base/disparue' "$REGLAGES" || { echo "ÉCHEC : choix disparu remplacé" >&2; exit 1; }
     [ -z "${SANS_MANETTE:-}" ] || { echo "INCOMPLET : essai Manette non fait, sans accès à /dev/uinput" >&2; exit 3; }
     ;;
+  essai-course)
+    J="$RACINE/travail/unreal-course"
+    preparer
+    mkdir -p "$RACINE/travail/captures" "$J/config/drone-simul"
+    printf 'map = "etherfpv.base/anneau-10"\ndrone = "etherfpv.base/5inch-6s"\nweather = "etherfpv.base/venteux"\nmode = "time_trial"\n' >"$J/config/drone-simul/interface.toml"
+    LIMITE=(timeout -k 10 420)
+    XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy lancer "$CARTE" -game -RenderOffscreen -windowed -ResX=1920 -ResY=1080 "${COMMUN[@]}" \
+      "-ExecCmds=Automation RunTests DroneUiJeu.Course;Quit" -abslog="$J/journal-ue.txt" >"$J/journal.txt" 2>&1 || true
+    grep -ahoE 'DRONEUI_JEU.*|DRONESIM_(COURSE|MODE|METEO|ECHEC).*|Test Completed.*|LogAutomationController: Error.*' "$J/journal.txt" | grep -v 'relâche\|: 0.0 s' || true
+    grep -aq 'Result={Success}.*{Course}' "$J/journal.txt" && grep -aq 'DRONESIM_COURSE adversaires=3 niveau=2' "$J/journal.txt" ||
+      { echo "ÉCHEC : course non finie, voir $J" >&2; exit 1; }
+    # Trois adversaires classés : chacun est arrivé avant la fin de la première course.
+    [ "$(sed '/texte=Course finie/,$d' "$J/journal.txt" | grep -aoE 'texte=Adversaire [1-3] arrivé' | sort -u | wc -l)" = 3 ] ||
+      { echo "ÉCHEC : un adversaire n'est pas arrivé, voir $J" >&2; exit 1; }
+    ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
+    ;;
   rendu | rendu-interieur | essai-rendu)
     J="$RACINE/travail/unreal-$1"
     preparer
@@ -480,5 +497,5 @@ case "${1:-}" in
       grep -aoE 'DRONESIM_LATENCE.*' "$J/latence-$v.txt" || { echo "ÉCHEC : voir $J/latence-$v.txt" >&2; exit 1; }
     done
     ;;
-  *) sed -n 2,22p "$0" >&2; exit 2 ;;
+  *) sed -n 2,23p "$0" >&2; exit 2 ;;
 esac

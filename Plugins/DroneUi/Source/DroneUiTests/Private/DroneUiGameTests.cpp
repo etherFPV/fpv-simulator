@@ -10,6 +10,8 @@
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/OutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "SDroneUi.h"
@@ -622,6 +624,68 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	S.Press({ EKeys::Escape, EKeys::Escape, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("problèmes"), EDroneUiScreen::Problems);
 	S.Photo(TEXT("problemes-nuit"));
+	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiGameRaceTest, "DroneUiJeu.Course")
+
+/** Nouvelles de la course, lues au journal du simulateur. */
+class FRaceNews : public FOutputDevice
+{
+public:
+	FRaceNews() { GLog->AddOutputDevice(this); }
+	virtual ~FRaceNews() override
+	{
+		if (GLog)
+		{
+			GLog->RemoveOutputDevice(this);
+		}
+	}
+	virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type, const FName&) override
+	{
+		if (FCString::Strstr(Text, TEXT("DRONESIM_COURSE")))
+		{
+			Signals += FCString::Strstr(Text, TEXT("texte=Partez")) != nullptr;
+			Ends += FCString::Strstr(Text, TEXT("texte=Course finie")) != nullptr;
+		}
+	}
+	int32 Signals = 0, Ends = 0;
+};
+
+/** Une course entière : trois adversaires choisis dans le menu, le départ, le classement, la revanche. scripts/unreal.sh essai-course. */
+bool FDroneUiGameRaceTest::RunTest(const FString&)
+{
+	FScript S{ *this };
+	const TSharedRef<FRaceNews> News = MakeShared<FRaceNews>();
+	S.Open();
+	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down });
+	// Contre-la-montre, vol libre, puis neuf courses : la dernière est la plus dure.
+	for (int32 i = 0; i < 10; ++i)
+	{
+		S.Press({ EKeys::Right });
+	}
+	S.Check(TEXT("trois adversaires, bons, dans le vent"), [](const FDroneUiModel& M)
+		{ return M.Choice().Mode == EDroneUiMode::Versus && M.Choice().Rivals == 3 && M.Choice().Level == 2 && M.Choice().Weather == TEXT("etherfpv.base/venteux"); });
+	S.Photo(TEXT("course-menu-nuit"));
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Reach(TEXT("sur la grille"), EDroneUiScreen::Flight, 60);
+	S.Steps.Add({ TEXT("signal"), nullptr, [News] { return News->Signals == 1; }, 60 });
+	// Le joueur part après le signal, puis laisse les autres finir : il est classé sans être arrivé.
+	S.Climb(100);
+	S.Photo(TEXT("course-depart-nuit"));
+	S.Wait(8);
+	S.Photo(TEXT("course-en-vol-nuit"));
+	// Le premier arrive en 35 s environ, puis les autres ont 60 s.
+	S.Steps.Add({ TEXT("course finie"), nullptr, [News] { return News->Ends == 1; }, 150 });
+	S.Photo(TEXT("course-classement-nuit"));
+	S.Press({ EKeys::Escape });
+	S.Reach(TEXT("pause"), EDroneUiScreen::Pause);
+	S.Photo(TEXT("course-pause-nuit"));
+	S.Press({ EKeys::Down, EKeys::Enter });
+	S.Reach(TEXT("revanche"), EDroneUiScreen::Flight);
+	S.Steps.Add({ TEXT("second signal"), nullptr, [News] { return News->Signals == 2; }, 60 });
+	S.Leave();
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }
