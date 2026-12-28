@@ -185,6 +185,7 @@ void ADronePawn::Tick(float DeltaSeconds)
 		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
 		Sound->Follow(S, Sim->GetVehicle().hover_rad_s, Sim->GetAirSpeed());
 		ShowGhost(*Sim);
+		ShowRivals(*Sim, Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 	}
 }
 
@@ -510,12 +511,16 @@ void ADroneOsd::DrawHUD()
 	Write(FString::Printf(TEXT("%.1f V   %.0f A   %.0f mAh"), S.battery_v, S.current_a, S.used_mah), 0.05f, 0.90f);
 	Write(FString::Printf(TEXT("%.0f km/h   %.1f m"), Speed, Sim->GetHeight()), 0.95f, 0.90f);
 	const DsGameState* Game = Sim->GetGame();
-	const bool bRace = Game && Game->kind == DS_MODE_RACE;
+	const bool bRace = Game && (Game->kind == DS_MODE_RACE || Game->kind == DS_MODE_VERSUS);
 	const int32 Flown = Game ? int32(Game->flight_s) : 0;
 	Write(FString::Printf(TEXT("%02d:%02d"), Flown / 60, Flown % 60), 0.95f, 0.05f);
 	if (bRace)
 	{
 		DrawRace(*Sim, *Game);
+		if (const DsRace* Versus = Sim->GetRace())
+		{
+			DrawVersus(*Sim, *Versus);
+		}
 	}
 	else if (Game)
 	{

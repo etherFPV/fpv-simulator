@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 19
+#define DS_API_VERSION 20
 
 #define DS_OK 0
 
@@ -263,9 +263,6 @@
 
 #define DS_MODE_RACE 1
 
-/*
- 2 est pris par la course contre l'ordinateur.
- */
 #define DS_MODE_LESSON 3
 
 /*
@@ -295,6 +292,76 @@
  Conseil du dernier essai, ou ce qui l'a arrêté ; vide après une réussite.
  */
 #define DS_TEXT_ADVICE 1
+
+/*
+ Course contre l'ordinateur : voir `add_opponent` et `get_race`. Aucun record.
+ */
+#define DS_MODE_VERSUS 2
+
+/*
+ Course contre l'ordinateur. `seat` : la place concernée, 0 pour le joueur ; `object` :
+ `DS_RACE_*` ci-dessous ; `text` : à montrer.
+ */
+#define DS_EVENT_RACE 17
+
+#define DS_RACE_SIGNAL 0
+
+/*
+ Le joueur est remis au départ, et le décompte refait.
+ */
+#define DS_RACE_FALSE_START 1
+
+/*
+ Second faux départ : le joueur continue et sera dernier.
+ */
+#define DS_RACE_PENALTY 2
+
+/*
+ Adversaire absent, en panne ou tombé : la course continue sans lui.
+ */
+#define DS_RACE_OUT 3
+
+/*
+ Machine trop lente : plus d'une seconde perdue par cette place.
+ */
+#define DS_RACE_LATE 4
+
+#define DS_RACE_FINISHED 5
+
+#define DS_RACE_OVER_NEWS 6
+
+/*
+ Décollage avant le décompte : le joueur est remis au départ, sans faute.
+ */
+#define DS_RACE_TOO_EARLY 7
+
+/*
+ `DsRace.phase`. Le joueur ou un adversaire n'est pas prêt.
+ */
+#define DS_RACE_WAITING 0
+
+#define DS_RACE_COUNTDOWN 1
+
+#define DS_RACE_RUNNING 2
+
+#define DS_RACE_OVER 3
+
+#define DS_SEAT_RACING 0
+
+#define DS_SEAT_FINISHED 1
+
+#define DS_SEAT_OUT 2
+
+#define DS_LEVEL_BEGINNER 0
+
+#define DS_LEVEL_MEDIUM 1
+
+#define DS_LEVEL_GOOD 2
+
+/*
+ Joueur compris.
+ */
+#define DS_MAX_RACE_SEATS 4
 
 /*
  Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
@@ -1257,7 +1324,110 @@ typedef struct DsLessonZone {
 } DsLessonZone;
 
 /*
- Table des fonctions. `seat` vaut toujours 0 dans cette version.
+ Un adversaire, avec le drone du joueur. Textes copiés par `add_opponent`.
+ */
+typedef struct DsOpponent {
+  /*
+   Programme `drone-pilot`, livré à côté de cette bibliothèque.
+   */
+  const char *program;
+  /*
+   Dossier de l'extension ouverte par `open_catalog`.
+   */
+  const char *extension;
+  /*
+   La carte donnée à `load_map`.
+   */
+  const char *map;
+  /*
+   Un dossier par adversaire, créé au besoin.
+   */
+  const char *workdir;
+  /*
+   Ses défauts en sont tirés.
+   */
+  uint64_t seed;
+  /*
+   `DS_LEVEL_*`
+   */
+  uint32_t level;
+  uint32_t reserved;
+} DsOpponent;
+
+typedef struct DsRaceSeat {
+  /*
+   `DS_SEAT_*`
+   */
+  uint32_t state;
+  /*
+   Depuis 1 ; même rang pour deux arrivées à la même date.
+   */
+  uint32_t rank;
+  /*
+   Tours finis. Une réapparition en garde le compte et refait le tour en cours.
+   */
+  uint32_t laps;
+  /*
+   `DS_LEVEL_*`, sauf pour le joueur.
+   */
+  uint32_t level;
+  /*
+   Temps d'arrivée depuis le signal ; 0 : pas arrivé.
+   */
+  uint64_t time_ns;
+  /*
+   Sur le joueur, au dernier passage franchi par les deux ; négatif : devant lui. À lire
+   seulement si `has_gap` vaut 1.
+   */
+  int64_t gap_ns;
+  uint32_t has_gap;
+  /*
+   1 : la machine n'a pas suivi, son temps est faussé.
+   */
+  uint32_t late;
+  /*
+   0 : rien à dessiner, avant sa première pose, après son arrivée ou son abandon. Toujours 0
+   pour le joueur, que `sample` donne.
+   */
+  uint32_t shown;
+  uint32_t reserved;
+  /*
+   Comme dans `DsSeatState`, au même instant que `sample` avec ce retard.
+   */
+  double position_m[3];
+  double attitude_wxyz[4];
+  double velocity_mps[3];
+} DsRaceSeat;
+
+/*
+ Course contre l'ordinateur en cours.
+ */
+typedef struct DsRace {
+  /*
+   `DS_RACE_WAITING` à `DS_RACE_OVER`.
+   */
+  uint32_t phase;
+  /*
+   Pendant le décompte : 3, 2, 1, puis 0 pendant une attente tirée au sort.
+   */
+  uint32_t countdown_s;
+  /*
+   Tours à finir.
+   */
+  uint32_t laps;
+  uint32_t seat_count;
+  /*
+   Depuis le signal, pauses exclues.
+   */
+  uint64_t time_ns;
+  /*
+   Place 0 : le joueur.
+   */
+  struct DsRaceSeat seats[DS_MAX_RACE_SEATS];
+} DsRace;
+
+/*
+ Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
  `choose_vehicle` ; seul `destroy` peut venir d'un autre, une fois tous les autres appels finis.
@@ -1576,6 +1746,20 @@ typedef struct DsApi {
    `get_game_text`.
    */
   int32_t (*get_lesson_zone)(struct DsSession *s, struct DsLessonZone *out);
+  /*
+   Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
+   avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
+   carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
+   `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
+   arrête. Attend le disque.
+   */
+  int32_t (*add_opponent)(struct DsSession *s,
+                          const struct DsCatalog *c,
+                          const struct DsOpponent *opponent);
+  /*
+   `DS_ERROR_STATE` sans adversaire, ou avant `start`. Suit `poll_events`.
+   */
+  int32_t (*get_race)(struct DsSession *s, double delay_s, struct DsRace *out);
 } DsApi;
 
 #ifdef __cplusplus

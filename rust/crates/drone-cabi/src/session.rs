@@ -2,12 +2,14 @@
 use crate::catalog::{self, DsCatalog};
 use crate::game::{Aim, Board, describe};
 use crate::input::Input;
+use crate::race::{Choice, Rivals, Wind};
 use crate::types::*;
-use crate::wind::Wind;
-use drone_bf_link::{Priority, SitlPaths};
+use crate::wind::Wind as MapWind;
+use drone_bf_link::{Network, Priority, SitlPaths};
 use drone_core::{Environment, World, contact_points};
 use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
+use drone_pilot::versus::MAX_RIVALS;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
 use drone_runtime::{
@@ -18,6 +20,7 @@ use drone_runtime::{
 use dscol::Scene;
 use glam::DVec3;
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -90,9 +93,11 @@ pub struct DsSession {
     view: [Option<String>; 2],
     env: Environment,
     wind: DVec3,
-    weather: Wind,
+    weather: MapWind,
     /// Météo prête en vol, à faire souffler dès que le drone est au sol ; et si c'est demandé.
     next_weather: Option<(Arc<Weather>, bool)>,
+    /// Identifiant du catalogue, si elle en vient : un adversaire l'y relit.
+    pub weather_id: Option<String>,
     damage: Level,
     map: Map,
     map_loaded: bool,
@@ -102,6 +107,8 @@ pub struct DsSession {
     /// À dire à l'élève après son dernier essai.
     advice: Option<Text>,
     board: Board,
+    opponents: Vec<Choice>,
+    race: Option<Rivals>,
     events_lost: u64,
     loading: Option<(u32, JoinHandle<Result<Map, String>>)>,
     requests: u32,
@@ -135,8 +142,9 @@ impl DsSession {
             view: [None, None],
             env: Environment::default(),
             wind: DVec3::ZERO,
-            weather: Wind::default(),
+            weather: MapWind::default(),
             next_weather: None,
+            weather_id: None,
             damage: Level::Off,
             map: Map {
                 world: World::flat(0.0),
@@ -151,6 +159,8 @@ impl DsSession {
             play: None,
             advice: None,
             board: Board::default(),
+            opponents: vec![],
+            race: None,
             events_lost: 0,
             loading: None,
             requests: 0,
@@ -184,6 +194,7 @@ impl DsSession {
         let text = str::from_utf8(toml).map_err(|e| Failure::Failed(e.to_string()))?;
         let params = DroneParams::from_toml(text).map_err(|e| Failure::Failed(e.to_string()))?;
         self.vehicle = Some(params);
+        self.opponents.clear();
         self.settings = None;
         self.drone_id.clear();
         Ok(())
@@ -192,6 +203,7 @@ impl DsSession {
     pub fn choose_vehicle(&mut self, catalog: &DsCatalog, id: &[u8]) -> Result<(), Failure> {
         self.preparing()?;
         let drone = catalog.drone(id)?;
+        self.opponents.clear();
         self.vehicle = Some(drone.params);
         self.settings = Some(drone.settings);
         self.drone_id = catalog::resolve(id)?.to_string();
@@ -212,6 +224,7 @@ impl DsSession {
             .spawn(move || load(&dscol, &course, expected))
             .map_err(|e| Failure::Failed(e.to_string()))?;
         self.requests += 1;
+        self.opponents.clear();
         self.play = None;
         self.loading = Some((self.requests, thread));
         Ok(self.requests)
@@ -242,6 +255,49 @@ impl DsSession {
         self.board = Board::new(passes, finish);
         self.play = Some(play);
         self.advice = None;
+        self.opponents.clear();
+        Ok(())
+    }
+
+    pub fn add_opponent(&mut self, catalog: &DsCatalog, choice: Choice) -> Result<(), Failure> {
+        self.preparing()?;
+        if self.versus().is_none() {
+            let why = "Choisir la course contre l'ordinateur avant les adversaires";
+            return Err(Failure::State(why));
+        }
+        if self.opponents.len() == MAX_RIVALS {
+            return Err(Failure::Argument("Trois adversaires au plus"));
+        }
+        let drone = self.vehicle.as_ref().filter(|_| !self.drone_id.is_empty());
+        let drone = drone.ok_or(Failure::State("Choisir un drone du catalogue d'abord"))?;
+        catalog::known_to_rivals(self.drone_id.as_bytes())?;
+        choice.check(catalog, drone, &self.map.id)?;
+        self.opponents.push(choice);
+        Ok(())
+    }
+
+    /// Passages d'un tour et tours à finir, dans une course contre l'ordinateur.
+    fn versus(&self) -> Option<(u32, u32)> {
+        let Some(Play::Mode(m)) = &self.play else {
+            return None;
+        };
+        let passes = self.map.course.as_ref()?.passes.len() as u32;
+        (m.kind == Kind::Versus).then_some((passes, m.laps))
+    }
+
+    pub fn race(&mut self, delay_s: f64) -> Result<DsRace, Failure> {
+        check_delay(delay_s)?;
+        let race = self.race.as_ref();
+        Ok(race
+            .ok_or(Failure::State("Aucune course contre l'ordinateur"))?
+            .view(delay_s))
+    }
+
+    pub fn set_paused(&mut self, paused: bool) -> Result<(), Failure> {
+        self.order(|f| f.set_paused(paused))?;
+        if let Some(race) = &mut self.race {
+            race.set_paused(paused);
+        }
         Ok(())
     }
 
@@ -316,6 +372,7 @@ impl DsSession {
                 Kind::Free => DS_MODE_FREE,
                 Kind::Race => DS_MODE_RACE,
                 Kind::Lesson => DS_MODE_LESSON,
+                Kind::Versus => DS_MODE_VERSUS,
             },
             ready: v.ready.into(),
             lap_running: v.lap_start_ns.is_some().into(),
@@ -401,10 +458,12 @@ impl DsSession {
         if !env.is_valid(wind) {
             return Err(Failure::Argument("Milieu impossible"));
         }
+        self.no_race()?;
         self.env = env;
         self.wind = wind;
         self.weather.ask(None, None)?;
         self.next_weather = None;
+        self.weather_id = None;
         if self.flight.is_some() {
             let env = self.env.clone();
             self.order(|f| f.set_environment(env, wind))?;
@@ -454,6 +513,16 @@ impl DsSession {
                 yaw: c.start.azimuth_deg.to_radians(),
             },
         );
+        let versus = self.versus();
+        if versus.is_some() && self.opponents.is_empty() {
+            return Err(Failure::State("Aucun adversaire choisi"));
+        }
+        let weather = self.weather.wait();
+        let wind = match versus {
+            Some(_) => self.rivals_weather(weather.as_deref())?,
+            None => None,
+        };
+        let program = elf.clone();
         let config = SessionConfig {
             sim: SimConfig {
                 params,
@@ -472,16 +541,73 @@ impl DsSession {
                 workdir,
             },
         };
-        let weather = self.weather.wait();
         let game = self.play.clone().map(|play| {
             let course = course.cloned().unwrap_or_else(|| no_course(start));
             GameSetup::new(play, Arc::new(course), self.map.footprint)
         });
-        let profile = self.profile_setup();
-        let start = Start { weather, game };
-        let flight = Session::start_with(config, start, profile, self.input.reader());
-        self.flight = Some(flight.map_err(|e| Failure::Failed(e.to_string()))?);
+        // Une course contre l'ordinateur ne garde aucun record.
+        let profile = self.profile_setup().filter(|_| versus.is_none());
+        let start = Start {
+            weather: weather.clone(),
+            game,
+        };
+        // Pour l'essai de l'isolation dans Unreal, avant toute partie à plusieurs.
+        let network = if isolated(std::env::var_os("DRONE_RESEAU").as_deref())? {
+            Network::own().map_err(|e| Failure::Failed(e.to_string()))?
+        } else {
+            Network::Shared
+        };
+        let input = self.input.reader();
+        let flight = Session::start_on(network, config, start, profile, input);
+        let flight = flight.map_err(|e| Failure::Failed(e.to_string()))?;
+        if let Some(size) = versus {
+            let mut race = Rivals::launch(
+                &self.opponents,
+                &self.drone_id,
+                size,
+                &program,
+                wind.as_ref(),
+            )?;
+            race.weather = weather;
+            self.race = Some(race);
+        }
+        self.flight = Some(flight);
         Ok(())
+    }
+
+    /// Les adversaires ont déjà la leur, qui doit rester celle du joueur.
+    fn no_race(&self) -> Result<(), Failure> {
+        match self.race {
+            Some(_) => Err(Failure::State("La météo ne change pas pendant une course")),
+            None => Ok(()),
+        }
+    }
+
+    /// La météo des adversaires, ou pourquoi ils ne peuvent pas voler comme le joueur. `felt` :
+    /// celle du vol, où les murs de la carte ont pu remplacer l'abri choisi.
+    fn rivals_weather(&self, felt: Option<&Weather>) -> Result<Option<Wind>, Failure> {
+        let earth = self.env == Environment::default() && self.wind == DVec3::ZERO;
+        let known = match (self.weather.asked(), &self.weather_id) {
+            (None, _) => Some(None),
+            (Some(setup), Some(id)) => Some(Some(Wind {
+                id: id.clone(),
+                seed: setup.seed,
+                shelter: setup.shelter,
+            })),
+            _ => None,
+        };
+        let wind = known.filter(|_| earth).ok_or(Failure::State(
+            "Course impossible : les adversaires ne volent que sur Terre, avec une météo du jeu",
+        ))?;
+        if let Some(wind) = &wind {
+            catalog::known_to_rivals(wind.id.as_bytes())?;
+        }
+        if let Some(weather) = felt {
+            for one in &self.opponents {
+                one.check_wind(weather.setup())?;
+            }
+        }
+        Ok(wind)
     }
 
     /// Météo refusée : la précédente reste.
@@ -491,6 +617,7 @@ impl DsSession {
         seed: Option<u64>,
         shelter: f64,
     ) -> Result<(), Failure> {
+        self.no_race()?;
         if self
             .flight
             .as_mut()
@@ -511,6 +638,7 @@ impl DsSession {
             let weather = self.weather.shown().cloned();
             self.order(|f| f.set_weather(weather))?;
         }
+        self.weather_id = None;
         self.board.clear();
         Ok(())
     }
@@ -728,6 +856,7 @@ impl DsSession {
         self.change_wind();
         // Lu avant les événements, et annoncé après : `DS_GAME_RESPAWN` efface le message affiché.
         let returned = self.bring_back();
+        let mut send_back = false;
         if let Some(f) = &mut self.flight {
             let board = &mut self.board;
             let records = f.records().unwrap_or_default();
@@ -778,8 +907,20 @@ impl DsSession {
             if lost {
                 board.lost();
             }
+            if let Some(race) = &mut self.race {
+                let mut news = vec![];
+                send_back = race.follow(f, &new, &mut news);
+                self.events.extend(news);
+            }
             self.events
                 .extend(f.poll_records().into_iter().map(announce));
+        }
+        // File pleine : redemandé à l'appel suivant ; la course attend.
+        if send_back
+            && self.reset().is_ok()
+            && let Some(race) = &mut self.race
+        {
+            race.sent_back();
         }
         if returned {
             let respawning = phase(Phase::Respawning).into();
@@ -923,6 +1064,9 @@ impl DsSession {
 impl Drop for DsSession {
     fn drop(&mut self) {
         // La bibliothèque peut être déchargée ensuite : aucun thread ne doit rester.
+        if let Some(race) = self.race.take() {
+            race.close();
+        }
         if let Some((_, t)) = self.loading.take() {
             let _ = t.join();
         }
@@ -951,6 +1095,17 @@ fn check_delay(delay_s: f64) -> Result<(), Failure> {
         Ok(())
     } else {
         Err(Failure::Argument("Retard entre 0 et 1 s attendu"))
+    }
+}
+
+/// Une valeur mal écrite est refusée : le vol ne serait pas isolé, et personne ne le saurait.
+fn isolated(asked: Option<&OsStr>) -> Result<bool, Failure> {
+    match asked.map(OsStr::as_encoded_bytes) {
+        None | Some(b"") => Ok(false),
+        Some(b"isole") => Ok(true),
+        Some(_) => Err(Failure::Argument(
+            "DRONE_RESEAU mal écrit : « isole », ou rien",
+        )),
     }
 }
 
@@ -1060,7 +1215,7 @@ pub fn both(t: &Text) -> DsText {
     }
 }
 
-fn event(step: u64, kind: u32, object: u64, message: &str) -> DsEvent {
+pub fn event(step: u64, kind: u32, object: u64, message: &str) -> DsEvent {
     DsEvent {
         step,
         kind,
@@ -1174,6 +1329,19 @@ fn zone_on_map(aim: Option<(DVec3, Shape)>, start: DVec3) -> DsLessonZone {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::ffi::OsStrExt;
+
+    #[test]
+    fn a_misspelled_isolation_never_flies_in_the_open() {
+        let read = |text: &[u8]| isolated(Some(OsStr::from_bytes(text)));
+        assert!(matches!(isolated(None), Ok(false)));
+        assert!(matches!(read(b""), Ok(false)));
+        assert!(matches!(read(b"isole"), Ok(true)));
+        for bad in ["isolé", "Isole", " isole", "isole ", "1", "non"].map(str::as_bytes) {
+            assert!(read(bad).is_err(), "{bad:?}");
+        }
+        assert!(read(b"isole\xff").is_err(), "texte non UTF-8");
+    }
 
     #[test]
     fn a_panic_becomes_an_error_code_and_the_session_survives() {
@@ -1293,6 +1461,45 @@ mod tests {
                 (DS_SHAPE_BOX, [10.0, 137.0, 3.0], half[1]),
             ]
         );
+    }
+
+    /// Le joueur et ses adversaires sentent le même vent, derrière les mêmes murs.
+    #[test]
+    fn rivals_feel_the_wind_around_the_same_walls() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base, None) else {
+            panic!("catalogue de base refusé")
+        };
+        let theirs = drone_runtime::catalog::ContentCatalog::open(&base).unwrap();
+        let find = |id: &str| content_id::ContentId::resolve(id, "etherfpv.base").unwrap();
+        let map = theirs.map(&find("bando")).unwrap();
+        let mut s = DsSession::new(None);
+        let version = map.origin.version.as_ref().unwrap();
+        let folder = base.join(format!("data/maps/bando/{version}.dsmap"));
+        let course = std::fs::read(folder.join("course.json")).unwrap();
+        assert!(s.load_map(&map.scene.to_bytes(), &course, None).is_ok());
+        while s.loading.is_some() {
+            assert!(s.events(8).all(|e| e.kind != DS_EVENT_REQUEST_FAILED));
+        }
+        // L'abri choisi ne compte plus derrière des murs, pour personne.
+        let windy = catalog.weather(b"venteux").ok();
+        assert!(s.set_weather(windy, Some(7), 0.5).is_ok());
+        s.weather_id = Some("etherfpv.base/venteux".into());
+        let mine = s.weather.wait().unwrap();
+        let sent = s.rivals_weather(Some(&mine)).ok().unwrap().unwrap();
+        let wind = (sent.seed, sent.shelter);
+        let rival = drone_pilot::wind::wind(&theirs, &find(&sent.id), wind, &map).unwrap();
+        let open = Weather::new(mine.setup().clone()).unwrap();
+        let start = DVec3::from_array(map.course.start.position_m);
+        let mut behind = 0.0f64;
+        for k in 0..2000u32 {
+            let [x, y, z] = [k % 20, k / 20 % 10, k / 200].map(f64::from);
+            let at = start + DVec3::new(4.0 * x - 40.0, 6.0 * y - 30.0, 1.0 + z);
+            let step = 37 * u64::from(k);
+            assert_eq!(rival.wind(step, at), mine.wind(step, at), "en {at}");
+            behind = behind.max(mine.wind(step, at).distance(open.wind(step, at)));
+        }
+        assert!(behind > 3.0, "aucun mur sur le chemin : {behind} m/s");
     }
 
     /// Les murs abritent déjà : l'abri demandé ne compte plus. Sans rien de haut, il compte.

@@ -32,13 +32,19 @@ ATTENTE=0
 propre() { [ -n "$(git status --porcelain --untracked-files=no)" ] || git rev-parse HEAD; }
 CONTROLE="$(propre)"
 # Un contrôle raté ou coupé laisse aussi sa trace.
-trap 'noter total "$((SECONDS - DEBUT - ATTENTE))" echec' EXIT
+rate() {
+  noter total "$((SECONDS - DEBUT - ATTENTE))" echec
+  # drone-compare note son commit à la compilation : un commit fait ensuite fait échouer son essai.
+  [ -z "$CONTROLE" ] || [ "$(git rev-parse HEAD)" = "$CONTROLE" ] ||
+    echo "Le commit a changé pendant ce contrôle : résultat sans valeur, à refaire" >&2
+}
+trap rate EXIT
 etape() {
   local nom="$1" t=$SECONDS code=0
   shift
   "$@" 8>&- 9>&- || code=$?
   # 3 veut dire « non mesurable » : réservé aux mesures.
-  case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence | 3:vols) ;; 3:*) code=1 ;; esac
+  case "$code:$nom" in 3:cout | 3:cout-meteo | 3:cout-cartes | 3:cadence | 3:cadence-isolee | 3:vols) ;; 3:*) code=1 ;; esac
   printf '%-10s %3d s\n' "$nom" "$((SECONDS - t))"
   case "$code" in
     0) noter "$nom" "$((SECONDS - t))" ok ;;
@@ -123,8 +129,11 @@ for m in rust; do
       mesure cout-meteo chrt -f 10 "$BINAIRES/examples/cout_meteo" budget
       mesure cout-cartes env -C rust "${COUT_CARTES[@]}" -j 1
       mesure cadence scripts/isoler.sh "$BINAIRES/drone-headless" mesure --dossier travail/cadence
+      # Comme en partie à plusieurs : Betaflight derrière des prises transmises.
+      mesure cadence-isolee scripts/isoler.sh "$BINAIRES/drone-headless" mesure --secondes 20 --reseau isole \
+        --dossier travail/cadence-isolee
     else
-      NON_MESURABLE=" cout cout-meteo cout-cartes cadence"
+      NON_MESURABLE=" cout cout-meteo cout-cartes cadence cadence-isolee"
     fi
   fi
   if [ "$NIVEAU" = complet ]; then

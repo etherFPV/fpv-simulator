@@ -9,8 +9,8 @@ use crate::stats::{Meter, Stats};
 use crate::watch::{FcReport, News, Watcher};
 use crate::{ARM_CHANNEL, DamageRefused, Phase, Sim, SimCommand, SimConfig, TickInput, TickOutput};
 use drone_bf_link::{
-    ArmingBlocks, FlightController, GAME_PORT, Priority, Required, SettingProblem, SitlLink,
-    SitlPaths, SitlProcess, SitlState, raise_current_thread,
+    ArmingBlocks, FlightController, GAME_PORT, Network, Priority, Required, SettingProblem,
+    SitlLink, SitlPaths, SitlProcess, SitlState, raise_current_thread,
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
@@ -205,11 +205,23 @@ impl Session {
     /// illisible n'empêche pas de voler : [`Self::poll_records`] le dit.
     pub fn start_with(
         config: SessionConfig,
-        Start { weather, game }: Start,
+        start: Start,
         profile: Option<ProfileSetup>,
         rc: Box<dyn RcSource>,
     ) -> std::io::Result<Self> {
-        let (mut session, worker) = Self::prepare(config, Start { weather, game }, profile, rc)?;
+        Self::start_on(Network::Shared, config, start, profile, rc)
+    }
+
+    /// `network` : où Betaflight ouvre ses ports. Une partie en réseau exige [`Network::Own`].
+    pub fn start_on(
+        network: Network,
+        config: SessionConfig,
+        start: Start,
+        profile: Option<ProfileSetup>,
+        rc: Box<dyn RcSource>,
+    ) -> std::io::Result<Self> {
+        let (mut session, mut worker) = Self::prepare(config, start, profile, rc)?;
+        worker.network = network;
         let thread = std::thread::Builder::new()
             .name("drone-sim".into())
             .spawn(move || worker.run())?;
@@ -268,6 +280,7 @@ impl Session {
             slow_events: slow_events.clone(),
             publish,
             view: first,
+            network: Network::Shared,
             paths: config.betaflight,
             rc,
             sim,
@@ -557,6 +570,7 @@ struct Worker {
     slow_events: Arc<Mutex<Vec<Event>>>,
     publish: Input<Snapshot>,
     view: Snapshot,
+    network: Network,
     paths: SitlPaths,
     rc: Box<dyn RcSource>,
     sim: Sim,
@@ -599,8 +613,8 @@ impl Worker {
     fn fly(&mut self) -> Result<(), String> {
         let shared = self.shared.clone();
         let stopped = || shared.stop.load(Relaxed);
-        let mut link = SitlLink::new().map_err(|e| e.to_string())?;
-        let mut sitl = match SitlProcess::launch(&self.paths, &stopped) {
+        let mut link = SitlLink::new(&self.network).map_err(|e| e.to_string())?;
+        let mut sitl = match SitlProcess::launch_in(&self.network, &self.paths, &stopped) {
             Err(_) if stopped() => return Ok(()),
             r => r.map_err(|e| e.to_string())?,
         };
@@ -609,10 +623,11 @@ impl Worker {
         };
         let (forbid, slow) = (self.shared.clone(), self.slow_events.clone());
         let to_records = self.limits.take();
-        let (watcher, mut fc) = Watcher::spawn(GAME_PORT, required, move |news| {
-            hear(news, &forbid, &slow, to_records.as_ref());
-        })
-        .map_err(|e| format!("Surveillance de Betaflight : {e}"))?;
+        let (watcher, mut fc) =
+            Watcher::spawn(self.network.clone(), GAME_PORT, required, move |news| {
+                hear(news, &forbid, &slow, to_records.as_ref());
+            })
+            .map_err(|e| format!("Surveillance de Betaflight : {e}"))?;
         // Après Watcher et Betaflight : seul ce thread garde la priorité obtenue ici.
         let own = raise_current_thread();
         self.shared.priorities[0].store(level(own), Relaxed);

@@ -1,10 +1,10 @@
 //! Client MSP v2 du jeu. Bloquant : jamais depuis le thread de simulation.
-use crate::MspError;
 use crate::status::{
     Attitude, FcStatus, ModeRange, parse_attitude, parse_mode_ranges, parse_status,
 };
+use crate::{MspError, Network};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 /// Port de Betaflight Configurator (UART1).
@@ -89,6 +89,7 @@ fn take_frame(buf: &mut Vec<u8>) -> Result<Option<Frame>, MspError> {
 ///
 /// Pendant une pause, Betaflight ne répond plus : suspendre les demandes.
 pub struct MspClient {
+    network: Network,
     port: u16,
     timeout: Duration,
     stream: Option<TcpStream>,
@@ -99,7 +100,13 @@ pub struct MspClient {
 impl MspClient {
     /// `timeout` borne chaque échange. Betaflight répond en 10 à 20 ms.
     pub fn connect(port: u16, timeout: Duration) -> Result<Self, MspError> {
+        Self::connect_in(&Network::Shared, port, timeout)
+    }
+
+    /// `network` : celui de Betaflight.
+    pub fn connect_in(network: &Network, port: u16, timeout: Duration) -> Result<Self, MspError> {
         let mut client = Self {
+            network: network.clone(),
             port,
             timeout,
             stream: None,
@@ -112,8 +119,7 @@ impl MspClient {
 
     fn open(&mut self) -> Result<&mut TcpStream, MspError> {
         if self.stream.is_none() {
-            let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
-            let stream = TcpStream::connect_timeout(&address, self.timeout)?;
+            let stream = self.network.connect(self.port, self.timeout)?;
             stream.set_nodelay(true)?;
             stream.set_write_timeout(Some(self.timeout))?;
             self.buf.clear();
@@ -307,6 +313,7 @@ impl MspClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::Ipv4Addr;
 
     fn reply(cmd: u16, payload: &[u8]) -> Vec<u8> {
         let mut b = encode(cmd, payload);

@@ -1,0 +1,15 @@
+# Contre des drones pilotés par l'ordinateur : départ commun, au premier arrivé.
+schema = 1
+id = "course-ordinateur"
+kind = "versus"
+ranked = false
+
+[setup]
+world = "any"
+map = "any"
+drone = "any"
+weather = "any"
+flight_mode = "any"
+
+[course]
+laps = 3

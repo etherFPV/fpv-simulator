@@ -3,7 +3,7 @@ use glam::{DQuat, DVec3};
 use std::fmt;
 
 /// À augmenter quand une ligne change de sens.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Fin de ligne comprise. Une pose en prend 200 au plus.
 pub const MAX_LINE: usize = 512;
 /// Comme pour les tracés [supposé].
@@ -25,8 +25,15 @@ pub enum Message {
     /// Toujours le premier.
     Hello(u32),
     Pose(Pose),
-    /// En place au-dessus du départ. Les temps suivants partent d'ici, en temps simulé.
+    /// Posé au départ d'une course, Betaflight prêt à armer : attend le signal.
+    Ready,
+    /// Parti. Les temps suivants partent d'ici : en temps simulé pour un vol seul, sur l'horloge
+    /// commune ([`crate::clock::Clock`]) dans une course.
     Flying,
+    /// Sa machine ne suit pas : retard sur le temps réel depuis le signal, dit une fois.
+    Late {
+        time_s: f64,
+    },
     /// Passages franchis depuis le départ.
     Pass {
         count: u32,
@@ -65,7 +72,9 @@ impl fmt::Display for Message {
                 write!(f, "POSE {} {x:.4} {y:.4} {z:.4} ", p.at_ns)?;
                 write!(f, "{a:.6} {b:.6} {c:.6} {w:.6}")
             }
+            Self::Ready => write!(f, "PRET"),
             Self::Flying => write!(f, "VOL"),
+            Self::Late { time_s } => write!(f, "RETARD {time_s:.3}"),
             Self::Pass { count, time_s } => write!(f, "PASSAGE {count} {time_s:.6}"),
             Self::Arrived { time_s } => write!(f, "ARRIVEE {time_s:.6}"),
             Self::Abandoned(why) => write!(f, "ABANDON {}", short(why)),
@@ -102,7 +111,11 @@ impl Message {
                     attitude: attitude.normalize(),
                 }))?
             }
+            "PRET" if rest.is_empty() => Self::Ready,
             "VOL" if rest.is_empty() => Self::Flying,
+            "RETARD" => Self::Late {
+                time_s: time(rest)?,
+            },
             "PASSAGE" => {
                 let (count, at) = rest.split_once(' ')?;
                 Self::Pass {
