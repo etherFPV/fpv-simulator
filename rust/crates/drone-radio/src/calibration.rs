@@ -15,6 +15,8 @@ const VERSION: u32 = 1;
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 /// Part de la demi-course ignorée au repos : le ressort ne ramène jamais au même point.
 const THROTTLE_REST: f64 = 0.08;
+/// Au-delà, le pilote perdrait trop de précision [supposé].
+const MAX_DEADZONE: u8 = 20;
 /// AUX2 à AUX12 : AUX1 est l'armement, et il y a 16 voies en tout.
 const AUX_NUMBERS: std::ops::RangeInclusive<u8> = 2..=12;
 
@@ -26,6 +28,9 @@ pub struct Calibration {
     /// Manche des gaz à ressort : relâché, il donne zéro ; seule la moitié haute compte.
     #[serde(default)]
     pub throttle_from_center: bool,
+    /// Zone morte du roulis, du tangage et du lacet, en % de la demi-course. Manette seulement.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub deadzone_percent: u8,
     pub device: DeviceId,
     pub roll: AxisCal,
     pub pitch: AxisCal,
@@ -36,6 +41,15 @@ pub struct Calibration {
     /// Voies AUX2 à AUX12, facultatives. Une voie absente reste à 1000 µs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aux: Vec<Aux>,
+    /// Interrupteurs de la radio qui commandent le jeu, pas le drone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause: Option<Switch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub respawn: Option<Switch>,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 /// Bornes brutes d'un manche. `inverted` : la valeur brute maximale donne 1000 µs.
@@ -113,6 +127,7 @@ impl Calibration {
         Self {
             version: VERSION,
             throttle_from_center: false,
+            deadzone_percent: 0,
             device,
             roll,
             pitch,
@@ -120,6 +135,8 @@ impl Calibration {
             yaw,
             arm,
             aux: Vec::new(),
+            pause: None,
+            respawn: None,
         }
     }
 
@@ -156,6 +173,7 @@ impl Calibration {
     }
 
     /// Enregistre dans `dir`, créé au besoin. Une coupure ne laisse jamais un fichier à moitié écrit.
+    /// L'étalonnage remplacé reste à côté, sous `.precedent.toml`.
     pub fn save(&self, dir: &Path) -> Result<PathBuf, CalibrationError> {
         self.validate()?;
         let path = dir.join(file_name(&self.device));
@@ -165,6 +183,12 @@ impl Calibration {
             let mut file = std::fs::File::create(&temporary)?;
             file.write_all(self.to_toml().as_bytes())?;
             file.sync_all()?;
+            // Le même texte enregistré deux fois ne doit pas effacer le vrai précédent.
+            if std::fs::read(&path).is_ok_and(|old| old != self.to_toml().as_bytes()) {
+                let copy = path.with_extension("precedent.tmp");
+                std::fs::copy(&path, &copy)?;
+                std::fs::rename(&copy, path.with_extension("precedent.toml"))?;
+            }
             std::fs::rename(&temporary, &path)
         };
         match write() {
@@ -187,6 +211,9 @@ impl Calibration {
                 return invalid(format!("{other} et {name} utilisent le même axe"));
             }
         }
+        if self.deadzone_percent > MAX_DEADZONE {
+            return invalid(format!("zone morte de plus de {MAX_DEADZONE} %"));
+        }
         let mut used = Vec::new();
         for aux in &self.aux {
             if !AUX_NUMBERS.contains(&aux.number) || used.contains(&aux.number) {
@@ -202,7 +229,21 @@ impl Calibration {
                 return invalid(format!("{name} utilise l'axe de {stick}"));
             }
         }
+        for (name, game) in self.game_switches() {
+            let same =
+                |(other, s): &(String, Switch)| *other != name && s.control() == game.control();
+            if let Some((other, _)) = self.switches().find(same) {
+                return invalid(format!("{name} et {other} utilisent la même commande"));
+            }
+        }
         Ok(())
+    }
+
+    /// Impulsion d'un manche à ressort, zone morte comprise, de 1000 à 2000 µs.
+    pub(crate) fn stick_pulse(&self, stick: &AxisCal, raw: i32) -> u16 {
+        let (unit, dead) = (stick.unit(raw), f64::from(self.deadzone_percent) / 100.0);
+        let used = ((unit.abs() - dead) / (1.0 - dead)).max(0.0);
+        (1500.0 + 500.0 * used.copysign(unit)).round() as u16
     }
 
     /// Impulsion des gaz, de 1000 à 2000 µs.
@@ -227,6 +268,13 @@ impl Calibration {
         let aux = self.aux.iter();
         std::iter::once(("arm".to_string(), self.arm))
             .chain(aux.map(|a| (format!("AUX{}", a.number), a.source)))
+            .chain(self.game_switches())
+    }
+
+    fn game_switches(&self) -> impl Iterator<Item = (String, Switch)> {
+        [("pause", self.pause), ("respawn", self.respawn)]
+            .into_iter()
+            .filter_map(|(name, s)| Some((name.to_string(), s?)))
     }
 
     /// L'appareil a-t-il bien ces axes, ces boutons et ces plages ?
@@ -238,6 +286,9 @@ impl Calibration {
         let pauses = |s: Switch| matches!(s, Switch::Button { button } | Switch::Toggle { button } if button == BTN_START);
         if device.is_gamepad() && self.switches().any(|(_, s)| pauses(s)) {
             return invalid("le bouton Options ouvre la pause, il ne peut pas piloter");
+        }
+        if self.deadzone_percent > 0 && !device.is_gamepad() && device.problem.is_none() {
+            return invalid("la zone morte est réservée aux manettes");
         }
         if device.problem.is_some() {
             return Ok(()); // plages inconnues : rien à comparer
@@ -302,6 +353,14 @@ impl AxisCal {
 }
 
 impl Switch {
+    /// Commande physique : bouton ou axe, et son code.
+    pub(crate) fn control(self) -> (bool, u16) {
+        match self {
+            Self::Axis { axis, .. } => (false, axis),
+            Self::Button { button } | Self::Toggle { button } => (true, button),
+        }
+    }
+
     fn validate(&self, name: &str) -> Result<(), CalibrationError> {
         match *self {
             Self::Axis { axis, .. } if usize::from(axis) >= AXIS_COUNT => {

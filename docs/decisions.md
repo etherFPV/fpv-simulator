@@ -46,3 +46,7 @@ Le 27/12/2026, l'utilisateur a demandé d'implémenter toutes les étapes, de fu
 | 33 | 28/12 | Formes en ruine : dimensions des cassures supposées, réglées à l'œil | aucune mesure publiée cherchée | nombres à changer, avec un nouveau numéro de générateur |
 | 34 | 28/12 | Cinq matières de plus (brique, bois, roche, sable, glace) ; une carte n'écrit que celles dont elle se sert | aucune carte existante ne change | rebond et frottement supposés, à revoir avec des sources |
 | 35 | 28/12 | Loi « 0,11 + 0,89 × gaz » du contrôleur de moteur non retenue dans le jeu | les bancs la suggèrent, mais les vrais vols TII donnent un décalage trois fois plus petit | réponse à bas gaz peut-être trop faible ; à rejuger avec d'autres données |
+| 36 | 28/12 | Intérieurs du soir plus clairs que la réalité | il faut voir où l'on vole | une seule valeur à baisser, la lumière renvoyée par le sol |
+| 37 | 28/12 | Pas de contre-la-montre sur un parcours d'un seul passage | osciller dans le portique donnerait des tours de 2 ms | aucun ; le vol libre y reste possible |
+| 38 | 28/12 | Drone ou météo modifiés : temps « non classé », jugé sur le contenu et non sur le nom | un fichier renommé ne doit pas tromper le classement | aucun |
+| 39 | 28/12 | Une extension officielle est contrôlée par le jeu (empreinte de chaque fichier) avant d'être chargée, en plus de la signature d'Unreal | mesuré : Unreal signale un fichier signé dont un octet a changé, mais le charge quand même | un court temps de contrôle au lancement |
