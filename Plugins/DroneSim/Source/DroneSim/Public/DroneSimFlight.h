@@ -34,6 +34,8 @@ struct FDroneContent
 	bool bOwnSky = false;
 	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
 	TArray<FString> Looks;
+	/** Carte : identifiant complet du drone conseillé. Vide : aucun. Il peut manquer au catalogue. */
+	FString Drone;
 };
 
 /** Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. */

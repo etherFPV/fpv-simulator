@@ -48,6 +48,7 @@ void FDroneUiSimBackend::ReadContents()
 			Fill(Map);
 			Map.bValidated = One.bValidated;
 			Map.Looks = One.Looks;
+			Map.Drone = One.Drone;
 		}
 		else if (One.Kind == TEXT("drone"))
 		{

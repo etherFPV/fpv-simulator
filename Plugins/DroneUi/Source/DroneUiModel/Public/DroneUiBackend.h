@@ -63,6 +63,8 @@ struct FDroneUiMap : FDroneUiContent
 	int32 Laps = 3;
 	/** Ambiances proposées, « clear », « overcast » ou « evening » ; la première par défaut. Vide : clair seulement. */
 	TArray<FString> Looks;
+	/** Drone pour lequel elle est faite, proposé quand on la choisit. Vide : aucun. */
+	FString Drone;
 	/** Bâtiment : base et hauteur, vide s'il n'y en a pas. */
 	FBox Building{ ForceInit };
 

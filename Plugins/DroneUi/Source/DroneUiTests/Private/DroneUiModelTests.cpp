@@ -828,6 +828,42 @@ bool FDroneUiLookTest::RunTest(const FString&)
 	return true;
 }
 
+DRONEUI_TEST(FDroneUiAdviceTest, "DroneUi.DroneConseille")
+
+/** Une carte d'intérieur amène son petit drone ; le pilote peut en changer, averti, et retrouve le sien dehors. */
+bool FDroneUiAdviceTest::RunTest(const FString&)
+{
+	using enum EDroneUiAction;
+	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
+	FDroneUiDrone Small;
+	Small.Id = TEXT("etherfpv.demo/petit");
+	Small.Name = TEXT("Petit drone");
+	Fake->FakeDrones.Add(Small);
+	// 0 : dehors, 1 : dedans, 2 : dedans, pour un drone qui n'est pas installé.
+	Fake->FakeMaps[1].Drone = Small.Id;
+	FDroneUiMap Third = Fake->FakeMaps[1];
+	Third.Id = TEXT("etherfpv.demo/autre");
+	Third.Drone = TEXT("ailleurs.dlc/absent");
+	Fake->FakeMaps.Add(Third);
+	const FString Big = Fake->FakeDrones[0].Id;
+	FDroneUiModel M(Fake, DroneUiLoadTexts(TEXT("fr")));
+	M.Do(Accept, EDroneUiInput::Keyboard);
+	auto Press = [&](EDroneUiRow Row, EDroneUiAction Action) { M.Hover((int32)Row); M.Do(Action, EDroneUiInput::Keyboard); };
+	TestEqual(TEXT("dehors, le sien"), M.Choice().Drone, Big);
+	Press(EDroneUiRow::Map, Right);
+	TestEqual(TEXT("dedans, le petit"), M.Choice().Drone, Small.Id);
+	Press(EDroneUiRow::Map, Left);
+	TestEqual(TEXT("dehors, le sien revient"), M.Choice().Drone, Big);
+	Press(EDroneUiRow::Map, Right);
+	Press(EDroneUiRow::Drone, Right);
+	TestTrue(TEXT("un autre reste permis, averti"), M.Choice().Drone == Big && M.Effect().Contains(TEXT("Petit drone")));
+	Press(EDroneUiRow::Drone, Right);
+	TestFalse(TEXT("le bon : aucun avertissement"), M.Effect().Contains(TEXT("Carte faite pour")));
+	Press(EDroneUiRow::Map, Right);
+	TestEqual(TEXT("drone conseillé absent : le sien"), M.Choice().Drone, Big);
+	return true;
+}
+
 DRONEUI_TEST(FDroneUiRecordsTest, "DroneUi.Records")
 
 /** Record à battre avant le vol : lu sans geste du pilote, un par pilotage, jamais celui d'autres choix. */

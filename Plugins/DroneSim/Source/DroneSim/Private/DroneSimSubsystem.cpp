@@ -205,6 +205,7 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 		{
 			New.Looks.Add(UTF8_TO_TCHAR(One.looks[k]));
 		}
+		New.Drone = UTF8_TO_TCHAR(One.drone);
 		if (New.Kind != TEXT("weather") || New.State != EDroneContentState::Available)
 		{
 			continue;

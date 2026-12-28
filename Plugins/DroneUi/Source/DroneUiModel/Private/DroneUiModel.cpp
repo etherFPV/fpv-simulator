@@ -339,6 +339,8 @@ void FDroneUiModel::SetRank(int32 Row, int32 To)
 	switch ((EDroneUiRow)Row)
 	{
 	case EDroneUiRow::Map:
+		ChooseMap(Contents(EDroneUiRow::Map)[To]->Id);
+		break;
 	case EDroneUiRow::Drone:
 	case EDroneUiRow::Weather:
 		ChosenId((EDroneUiRow)Row) = Contents((EDroneUiRow)Row)[To]->Id;
@@ -361,6 +363,25 @@ void FDroneUiModel::SetRank(int32 Row, int32 To)
 		break;
 	}
 	Follow();
+}
+
+void FDroneUiModel::ChooseMap(const FString& Id)
+{
+	FString& Mine = Pilot.Choice.Drone;
+	if (Mine != Map().Drone)
+	{
+		OwnDrone = Mine;
+	}
+	Pilot.Choice.Map = Id;
+	const FString& Advised = Map().Drone;
+	if (Backend->Drones().ContainsByPredicate([&](const FDroneUiDrone& D) { return D.Id == Advised && D.State == EDroneUiContent::Available; }))
+	{
+		Mine = Advised;
+	}
+	else if (!OwnDrone.IsEmpty())
+	{
+		Mine = OwnDrone;
+	}
 }
 
 void FDroneUiModel::SetLanguage(const FString& Language)
@@ -886,6 +907,11 @@ FString FDroneUiModel::Effect() const
 		if (!Find(EDroneUiRow::Drone))
 		{
 			return Unlisted(EDroneUiRow::Drone);
+		}
+		if (const FString& Advised = Map().Drone; !Advised.IsEmpty() && Advised != Drone().Id)
+		{
+			const FDroneUiDrone* Fit = Backend->Drones().FindByPredicate([&](const FDroneUiDrone& D) { return D.Id == Advised; });
+			return Texts.Get(TEXT("effet.drone.autre"), { { TEXT("nom"), Fit ? NameOf(*Fit) : DroneUiShortName(Advised) } });
 		}
 		if (Drone().Mass <= 0 || Drone().Cells <= 0)
 		{

@@ -17,4 +17,6 @@ Vols du 28/12/2026, `drone-headless parcours` avec le vrai Betaflight, trois tou
 
 Le choc a disparu avec le pilote en Acro, sur la même carte.
 
+Paquet livré : `extensions/etherfpv.base/data/maps/maison/1.0.0.dsmap`, avec le tracé des adversaires pour ce drone.
+
 Pas encore volée dans Unreal. Dimensions des meubles et des fenêtres : supposées.

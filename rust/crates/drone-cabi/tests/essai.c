@@ -50,7 +50,7 @@ _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
 _Static_assert(sizeof(DsTuningVersion) == 16, "DsTuningVersion");
 _Static_assert(sizeof(DsTunerView) == 272, "DsTunerView");
 _Static_assert(offsetof(DsControlsView, note) == 2564 && offsetof(DsControlsView, detail) == 2568, "note");
-_Static_assert(sizeof(DsContent) == 72, "DsContent");
+_Static_assert(sizeof(DsContent) == 80, "DsContent");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 _Static_assert(sizeof(DsExtension) == 136, "DsExtension");
 _Static_assert(sizeof(DsExtensionsView) == 16, "DsExtensionsView");
@@ -309,7 +309,7 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(api->open_catalog(base, &c, erreur, sizeof erreur) == DS_OK && c && !erreur[0]);
   VERIFIER(api->catalog_view(NULL, &v) == DS_ERROR_ARGUMENT);
   VERIFIER(api->catalog_view(c, NULL) == DS_ERROR_ARGUMENT);
-  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 22);
+  VERIFIER(api->catalog_view(c, &v) == DS_OK && v.count == 23);
   VERIFIER(!strcmp(v.contents[0].id, "etherfpv.base/5inch-6s") && !strcmp(v.contents[0].kind, "drone"));
   VERIFIER(!strcmp(v.contents[0].title_fr, "5 pouces 6S") && !strcmp(v.contents[0].title_en, "5-inch 6S"));
   VERIFIER(!strcmp(v.contents[5].kind, "map") && !strcmp(v.contents[6].kind, "weather"));
@@ -322,7 +322,10 @@ static void catalogue(const char *toml, size_t n, const char *base) {
     VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.7.0"));
     /* Seul le bando propose des ambiances ; la première est celle par défaut. */
     VERIFIER(un->look_count == (k == 4 ? 2 : 0));
+    /* Les deux cartes fermées sont faites pour le petit drone. */
+    VERIFIER(!strcmp(un->drone, k == 5 || k == 22 ? "etherfpv.base/whoop-65-1s" : ""));
   }
+  VERIFIER(!strcmp(v.contents[22].id, "etherfpv.base/maison"));
 
   VERIFIER(!strcmp(v.contents[4].id, "etherfpv.base/bando"));
   VERIFIER(!strcmp(v.contents[4].looks[0], "overcast") && !strcmp(v.contents[4].looks[1], "evening"));
@@ -742,7 +745,7 @@ static DsCatalog *ouvrir_tout(const char *base, const char *racine, uint32_t con
   if (api->open_library(base, racine, &c, m, sizeof m) != DS_OK) fprintf(stderr, "%s\n", m);
   VERIFIER(c && api->catalog_view(c, &v) == DS_OK && api->catalog_extensions(c, x) == DS_OK);
   VERIFIER(v.count == contenus);
-  for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 22));
+  for (uint32_t k = 0; k < v.count; k++) VERIFIER(v.contents[k].community == (k >= 23));
   return c;
 }
 
@@ -759,8 +762,8 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->clean_extensions(racine, m, sizeof m) == DS_OK && !m[0]);
   VERIFIER(api->list_offers(dossier_vide, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && !x.count);
   VERIFIER(api->close_offers(o) == DS_OK && api->close_offers(NULL) == DS_OK);
-  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 22, &x)) == DS_OK && !x.count && access(racine, F_OK));
-  VERIFIER(api->close_catalog(ouvrir_tout(base, NULL, 22, &x)) == DS_OK && !x.count);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 23, &x)) == DS_OK && !x.count && access(racine, F_OK));
+  VERIFIER(api->close_catalog(ouvrir_tout(base, NULL, 23, &x)) == DS_OK && !x.count);
 
   /* Ce qui est montré avant de confirmer. */
   VERIFIER(api->list_offers(archives, racine, &o, m, sizeof m) == DS_OK && api->offers_view(o, &x) == DS_OK && x.count == 3);
@@ -783,13 +786,13 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(!strcmp(m, "/absent.dext : fichier ou dossier absent (erreur système 2)"));
   VERIFIER(api->install_extension(piege->archive, racine, piege->shown, 0, m, sizeof m) == DS_ERROR_FAILED && m[0]);
   VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.meteo"));
-  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 22, &x)) == DS_OK && !x.count);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 23, &x)) == DS_OK && !x.count);
 
   VERIFIER(api->offers_view(o, &x) == DS_OK);
   VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_OK && !m[0]);
   VERIFIER(api->install_extension(un->archive, racine, un->shown, 0, m, sizeof m) == DS_OK);
   DsExtensionsView y;
-  DsCatalog *avant = ouvrir_tout(base, racine, 23, &y);
+  DsCatalog *avant = ouvrir_tout(base, racine, 24, &y);
   VERIFIER(y.count == 1 && !strcmp(y.extensions[0].id, "ami.meteo") && !strcmp(y.extensions[0].title_fr, "Vents d'ami"));
   VERIFIER(!strcmp(y.extensions[0].author, "Ami") && y.extensions[0].bytes == un->bytes && !y.extensions[0].backup[0]);
   VERIFIER(y.extensions[0].status == DS_EXTENSION_COMMUNITY && y.extensions[0].content_count == 1);
@@ -800,7 +803,7 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->install_extension(deux->archive, racine, deux->shown, 0, m, sizeof m) == DS_OK);
   VERIFIER(!strcmp(y.extensions[0].version, "1.0.0") && api->load_weather(s, avant, "ami.meteo/doux", NULL, 0) == DS_OK);
   VERIFIER(api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 3.5) && api->close_catalog(avant) == DS_OK);
-  DsCatalog *c = ouvrir_tout(base, racine, 23, &y);
+  DsCatalog *c = ouvrir_tout(base, racine, 24, &y);
   VERIFIER(!strcmp(y.extensions[0].version, "1.1.0") && !strcmp(y.extensions[0].backup, "1.0.0"));
   VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_OK && api->get_weather(s, &w) == DS_OK && proche(w.wind_mps, 4));
   VERIFIER(api->close_catalog(c) == DS_OK);
@@ -813,7 +816,7 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->install_extension(deux->archive, racine, deux->shown, 0, m, sizeof m) == DS_OK);
   VERIFIER(api->restore_extension(racine, "ami.meteo", m, sizeof m) == DS_OK);
   VERIFIER(api->restore_extension(racine, "ami.autre", m, sizeof m) == DS_ERROR_FAILED && strstr(m, "ami.autre"));
-  c = ouvrir_tout(base, racine, 23, &y);
+  c = ouvrir_tout(base, racine, 24, &y);
   VERIFIER(!strcmp(y.extensions[0].version, "1.0.0") && !strcmp(y.extensions[0].backup, "1.1.0") && api->close_catalog(c) == DS_OK);
 
   /* Abîmée, puis un reste impossible à effacer : dits, et la base sert. */
@@ -821,13 +824,13 @@ static void extensions(const char *base, const char *archives) {
            "mkdir .retire-autre.ici && touch .retire-autre.ici/a && chmod 500 .retire-autre.ici", racine);
   VERIFIER(system(ordre) == 0);
   VERIFIER(api->clean_extensions(racine, m, sizeof m) == DS_OK && strstr(m, ".retire-autre.ici"));
-  c = ouvrir_tout(base, racine, 23, &y);
+  c = ouvrir_tout(base, racine, 24, &y);
   VERIFIER(y.count == 1 && y.extensions[0].state == DS_CONTENT_DAMAGED && strstr(y.extensions[0].problem, "doux.toml"));
   VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_ERROR_FAILED);
   VERIFIER(api->load_weather(s, c, "brise", NULL, 0) == DS_OK && api->close_catalog(c) == DS_OK);
   snprintf(ordre, sizeof ordre, "printf X >>'%s/ami.meteo/1.0.0/extension.toml'", racine);
   VERIFIER(system(ordre) == 0);
-  c = ouvrir_tout(base, racine, 22, &y);
+  c = ouvrir_tout(base, racine, 23, &y);
   VERIFIER(y.count == 1 && y.extensions[0].state == DS_CONTENT_REFUSED && !y.extensions[0].title_fr[0]);
   VERIFIER(api->load_weather(s, c, "ami.meteo/doux", NULL, 0) == DS_ERROR_FAILED);
   api->last_error(s, m, sizeof m);
@@ -836,7 +839,7 @@ static void extensions(const char *base, const char *archives) {
   VERIFIER(api->remove_extension(racine, NULL, m, sizeof m) == DS_ERROR_ARGUMENT);
   VERIFIER(api->remove_extension(racine, "../extensions", m, sizeof m) == DS_ERROR_FAILED);
   VERIFIER(api->remove_extension(racine, "ami.meteo", m, sizeof m) == DS_OK && !m[0]);
-  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 22, &y)) == DS_OK && !y.count);
+  VERIFIER(api->close_catalog(ouvrir_tout(base, racine, 23, &y)) == DS_OK && !y.count);
   VERIFIER(api->close_offers(o) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
   snprintf(ordre, sizeof ordre, "chmod -R u+w '%s' && rm -r '%s'", dossier, dossier);

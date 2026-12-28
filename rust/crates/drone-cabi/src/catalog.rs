@@ -62,6 +62,7 @@ impl Shown {
             calibrated: u32::from(e.calibrated),
             looks,
             look_count,
+            drone: self.text(e.drone.as_ref().map_or("", |d| d.as_str()))?,
             community: u32::from(status == Status::Community),
         })
     }

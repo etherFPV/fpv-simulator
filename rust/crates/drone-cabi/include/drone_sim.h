@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 21
+#define DS_API_VERSION 24
 
 #define DS_OK 0
 
@@ -235,6 +235,12 @@
  Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
  */
 #define DS_GAME_NO_ROOM 14
+
+/*
+ Petit drone posé sur le dos et encore armé : désarmer pour que le jeu le remette à l'endroit.
+ Dit une fois par chute.
+ */
+#define DS_GAME_ON_BACK 15
 
 #define DS_OUTCOME_SUCCESS 0
 
@@ -1214,6 +1220,10 @@ typedef struct DsContent {
    1 si personne n'a vérifié son extension : à dire partout où le contenu se choisit.
    */
   uint32_t community;
+  /*
+   Carte : identifiant complet du drone conseillé, vide sinon. Il peut manquer au catalogue.
+   */
+  const char *drone;
 } DsContent;
 
 /*

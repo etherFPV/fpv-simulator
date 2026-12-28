@@ -182,6 +182,8 @@ private:
 	/** Rang de la valeur choisie, ou INDEX_NONE. */
 	int32 Rank(int32 Row) const;
 	void SetRank(int32 Row, int32 Rank);
+	/** Prend la carte et le drone fait pour elle ; sans conseil, rend au pilote le sien. */
+	void ChooseMap(const FString& Id);
 	/** Le mode décide des dégâts tant que le pilote ne les a pas choisis. */
 	void Follow();
 	bool HasGates() const { return Map().Gates.Num() > 0; }
@@ -219,6 +221,8 @@ private:
 	/** Choix et réglages du pilote, et leur dernière version enregistrée. */
 	FDroneUiPrefs Pilot, Saved;
 	bool bUnsaved = false;
+	/** Dernier drone qui ne venait pas du conseil d'une carte. */
+	FString OwnDrone;
 	/** Ce qu'il y avait avant la modification en cours. */
 	TOptional<FDroneUiPrefs> BeforeEdit;
 	/** Derniers appareils lus, et ce que le jeu a déjà reçu. */

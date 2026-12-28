@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 21;
+pub const DS_API_VERSION: u32 = 24;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -108,6 +108,9 @@ pub const DS_GAME_LESSON_END: u64 = 12;
 pub const DS_GAME_UPRIGHT: u64 = 13;
 /// Pas la place de le remettre à l'endroit : revenu au départ. Suit `DS_GAME_RESPAWN`.
 pub const DS_GAME_NO_ROOM: u64 = 14;
+/// Petit drone posé sur le dos et encore armé : désarmer pour que le jeu le remette à l'endroit.
+/// Dit une fois par chute.
+pub const DS_GAME_ON_BACK: u64 = 15;
 
 pub const DS_OUTCOME_SUCCESS: u32 = 0;
 pub const DS_OUTCOME_CRASH: u32 = 1;
@@ -927,6 +930,8 @@ pub struct DsContent {
     pub look_count: u32,
     /// 1 si personne n'a vérifié son extension : à dire partout où le contenu se choisit.
     pub community: u32,
+    /// Carte : identifiant complet du drone conseillé, vide sinon. Il peut manquer au catalogue.
+    pub drone: *const c_char,
 }
 
 /// Contenus de la base, puis de chaque extension du joueur, dans leur ordre. Valables jusqu'à `close_catalog`.
@@ -1090,7 +1095,7 @@ const _: () = {
     assert!(size_of::<DsTuningVersion>() == 16);
     assert!(size_of::<DsTunerView>() == 272);
     assert!(offset_of!(DsTuning, angle_limit) == 52);
-    assert!(size_of::<DsContent>() == 72);
+    assert!(size_of::<DsContent>() == 80);
     assert!(size_of::<DsCatalogView>() == 16);
     assert!(size_of::<DsPackageView>() == 200);
     assert!(size_of::<DsMesh>() == 40);

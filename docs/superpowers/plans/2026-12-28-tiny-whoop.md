@@ -87,14 +87,19 @@ Fichiers : `drone-rules`, `drone-runtime`, `drone-cabi`, puis `Plugins/`. Une se
 
 ## Étape 3 : maison dans le jeu
 Fichiers : `extensions/etherfpv.base`, `scripts/unreal.sh`. Les cartes appartiennent à l'équipe des cartes : elle publie, cette branche essaie.
-- [ ] Publier « Maison » au catalogue, avec sa trace, volée par la fiche de l'étape 1.
-- [ ] Choisir une carte d'intérieur propose le petit drone ; un drone trop grand reste permis en vol libre, avec un avertissement, et refusé en course.
+- [x] Publier « Maison » au catalogue, avec sa trace, volée par la fiche de l'étape 1.
+- [x] Une carte dit pour quel drone elle est faite (`drone` dans `extension.toml`) : `piece` et `maison` nomment le petit drone.
+- [x] Encore armé sur le dos depuis une demi-seconde, le pilote lit « Désarme pour te remettre à l'endroit », une fois par chute.
+- [ ] Menu : choisir une carte d'intérieur prend le petit drone ; un autre reste permis, avec un avertissement ; dehors, le pilote retrouve le sien. **C++ écrit, jamais compilé.**
+- [ ] Refuser en course un drone trop grand : demande sa taille dans le catalogue, pas encore fait.
 
 | Critère, fixé avant les vols | Limite |
 |---|---|
 | Hors d'Unreal, 10 vols de 3 tours, pilote en Acro, allure 1 | 0 choc ; 0,25 m d'écart au tracé au plus [S] (0,18 m mesuré avec l'ancienne fiche) |
 | Dans Unreal, 1 vol de 3 tours | 27 passages dans l'ordre, 0 choc |
 | Fluidité, 60 s en 1080p sur la 890M, machine calme | p99 à 16,6 ms au plus |
+
+Hors d'Unreal, le 28/12/2026 : 10 vols sur 10 sans choc, 0,17 à 0,20 m d'écart au plus. Les deux critères d'Unreal restent à mesurer.
 
 ## Étape 4 : air près du sol
 Change le noyau : la conception (§8) demande un accord avant de commencer.
@@ -142,7 +147,7 @@ Drones de 75 et 80 mm, mode tortue de Betaflight, pièce « anneau » exacte, d�
 | Effet de sol | accepté, en dernier, coupé pour tous les autres drones (décision 74) |
 | Choc à 4 m/s, pénalité de 2 s | gardés, « supposé » |
 | Remise à l'endroit | sans bouton : le joueur désarme, le jeu redresse ; écart accepté avec la conception, qui prévoyait une commande |
-| Version de l'API C | inchangée : deux numéros d'événement, aucune fonction |
+| Version de l'API C | 24 depuis l'étape 3 : `DsContent` grandit d'un champ, le drone conseillé (22 météo, 23 mondes) |
 
 ## Sources
 1. Carter, Bouchard, Quinn, « Influence of the Ground, Ceiling, and Sidewall on Micro-Quadrotors », AIAA Journal 59(4), 2021, DOI 10.2514/1.J059787.

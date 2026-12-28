@@ -211,6 +211,7 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
         GameEvent::LeftMap => (DS_GAME_LEFT_MAP, vec![]),
         GameEvent::Upright { added_ns } => (DS_GAME_UPRIGHT, vec![s(*added_ns)]),
         GameEvent::NoRoom => (DS_GAME_NO_ROOM, vec![]),
+        GameEvent::OnBack => (DS_GAME_ON_BACK, vec![]),
         GameEvent::Lesson(LessonEvent::Step { index }) => {
             (DS_GAME_LESSON_STEP, vec![f64::from(*index)])
         }
@@ -251,6 +252,7 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
         }
         GameEvent::Upright { added_ns: 0 } => "Remis à l'endroit : ce n'est pas une simulation",
         GameEvent::Upright { .. } => "Remis à l'endroit : ce n'est pas une simulation. +2 s",
+        GameEvent::OnBack => "Désarme pour te remettre à l'endroit",
         GameEvent::NoRoom => "Pas la place de remettre le drone à l'endroit : retour au départ",
         _ => "",
     };

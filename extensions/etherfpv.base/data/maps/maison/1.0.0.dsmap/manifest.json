@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "etherfpv.base/maison",
+    "version": "1.0.0",
+    "name": "Maison",
+    "build_id": "b_22d1ebd22e68df4ab23242c29db8eb1f",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 1
+  },
+  "map_hash": "b3:c776b4a3a9877ea03156fe3a8ac84a06a768bf17ab553f8efbbd78244d3a3102",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:8ff88deaa9a6d32fa35eb482b406759ed6afcead7d6dec0deadb47b7da6af644",
+    "decor.dscol": "b3:514f38b2e7aeae7c801103b2f1cced8525e2960f46cc104dc608d297a4ad1fed",
+    "objects.json": "b3:5c8c7534e5ac64986a59564b90e6cbd3956829d22ef560c61ce8d9d4bfd90375",
+    "validation.json": "b3:2a297c7cdba5eae9a0fd5eb6c127eac30795d5a14bcad7fe81ce05446197fac6"
+  }
+}

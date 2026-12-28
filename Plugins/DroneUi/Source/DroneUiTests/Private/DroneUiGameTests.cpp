@@ -374,7 +374,8 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("reapparu-nuit"));
 	S.Leave();
 
-	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Left, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	// La première pièce amène son petit drone.
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Left, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Flight(TEXT("second vol, en contre-la-montre"), 30);
 	S.Photo(TEXT("vol-chrono"));
 	S.Leave();
