@@ -48,7 +48,7 @@ pub enum News {
     Signal,
     /// Le joueur a décollé avant même le décompte : le remettre au départ.
     TooEarly,
-    /// Remettre le joueur au départ : le décompte recommencera.
+    /// Remettre le joueur au départ : le décompte recommencera, avec des adversaires relancés.
     FalseStart,
     /// Second faux départ : la course continue, il sera dernier.
     Penalty,
@@ -60,6 +60,7 @@ pub enum News {
 }
 
 struct Rival {
+    command: Command,
     opponent: Opponent,
     ready: bool,
     late: bool,
@@ -67,10 +68,27 @@ struct Rival {
     poses: VecDeque<Pose>,
 }
 
+impl Rival {
+    fn launch(mut command: Command) -> io::Result<Self> {
+        Ok(Self {
+            opponent: Opponent::launch(&mut command)?,
+            command,
+            ready: false,
+            late: false,
+            out: false,
+            poses: VecDeque::with_capacity(POSES),
+        })
+    }
+}
+
 /// Place 0 : le joueur ; ensuite les adversaires, dans l'ordre de leur ajout.
 pub struct Versus {
     contest: Contest,
+    passes: u32,
+    laps: u32,
     rivals: Vec<Rival>,
+    /// Arrêtés par un faux départ ; [`Versus::close`] attend aussi leur fin.
+    replaced: Vec<Opponent>,
     clock: Clock,
     phase: Phase,
     /// Le joueur est prêt depuis cette date.
@@ -84,20 +102,14 @@ pub struct Versus {
 impl Versus {
     /// Lance les adversaires. À appeler depuis un fil qui dure : sa fin les tue.
     pub fn launch(rivals: Vec<Command>, passes: u32, laps: u32, seed: u64) -> io::Result<Self> {
-        let rival = |command| {
-            Ok(Rival {
-                opponent: Opponent::launch(command)?,
-                ready: false,
-                late: false,
-                out: false,
-                poses: VecDeque::with_capacity(POSES),
-            })
-        };
-        let rivals = rivals.into_iter().map(rival);
+        let rivals = rivals.into_iter().map(Rival::launch);
         let rivals = rivals.collect::<io::Result<Vec<_>>>()?;
         Ok(Self {
             contest: Contest::new(1 + rivals.len(), passes, laps),
+            passes,
+            laps,
             rivals,
+            replaced: vec![],
             clock: Clock::default(),
             phase: Phase::Waiting,
             ready_ns: None,
@@ -176,11 +188,10 @@ impl Versus {
             Move::Takeoff if time < TAKEOFF_NS as i64 && self.false_starts < 2 => {
                 self.false_starts += 1;
                 if self.false_starts == 1 {
-                    self.tell(Call::Wait);
-                    self.phase = Phase::Waiting;
-                    self.ready_ns = None;
-                    // Déjà annoncé si le signal tombe dans la même image : il ne compte plus.
-                    news.retain(|n| *n != News::Signal);
+                    // Déjà annoncé si le signal tombe dans la même image : rien de cette course
+                    // ne compte plus, sauf les abandons.
+                    news.retain(|n| matches!(n, News::Out(..)));
+                    self.start_again(news);
                     news.push(News::FalseStart);
                 } else {
                     self.contest.penalize(0);
@@ -196,6 +207,32 @@ impl Versus {
                 }
             }
             Move::LapLost => self.contest.lose_lap(0),
+        }
+    }
+
+    /// Un faux départ se voit après le signal : les adversaires volent peut-être déjà. Relancés,
+    /// ils repartent tous du sol, sans avance.
+    fn start_again(&mut self, news: &mut Vec<News>) {
+        self.clock.cancel();
+        self.phase = Phase::Waiting;
+        self.ready_ns = None;
+        self.contest = Contest::new(1 + self.rivals.len(), self.passes, self.laps);
+        for k in 0..self.rivals.len() {
+            let rival = &mut self.rivals[k];
+            if rival.out {
+                self.contest.abandon(k + 1);
+                continue;
+            }
+            rival.opponent.stop();
+            match Opponent::launch(&mut rival.command) {
+                Ok(new) => {
+                    let old = std::mem::replace(&mut rival.opponent, new);
+                    self.replaced.push(old);
+                    (rival.ready, rival.late) = (false, false);
+                    rival.poses.clear();
+                }
+                Err(e) => self.drop_out(k, format!("pas relancé : {e}"), news),
+            }
         }
     }
 
@@ -287,9 +324,8 @@ impl Versus {
         for r in &mut self.rivals {
             r.opponent.stop();
         }
-        for r in self.rivals {
-            r.opponent.close();
-        }
+        let all = self.rivals.into_iter().map(|r| r.opponent);
+        all.chain(self.replaced).for_each(Opponent::close);
     }
 
     fn finished(&self, seat: usize) -> bool {
@@ -487,14 +523,15 @@ mod tests {
             [News::Signal, News::Penalty]
         );
         assert_eq!(v.contest().rank(0), 2);
-        // L'adversaire a reçu les trois ordres.
+        // Deux programmes, un seul ordre chacun : le second n'a jamais volé.
+        assert_eq!(v.replaced.len(), 1);
         until(&mut v, &mut ahead, &mut all, "ordres", |v, _| {
             let heard = v.rivals[0].opponent.errors();
             let names: Vec<_> = heard
                 .lines()
                 .map(|l| l.split(' ').next().unwrap().to_owned())
                 .collect();
-            names == ["DEPART", "ATTENDS", "DEPART"]
+            names == ["DEPART"]
         });
     }
 

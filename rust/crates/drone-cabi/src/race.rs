@@ -322,6 +322,7 @@ fn announce(news: &News, waiting: bool) -> DsEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use weather::Scenario;
 
     fn choice(level: u32) -> Choice {
@@ -333,6 +334,46 @@ mod tests {
             seed: 1,
             level,
         }
+    }
+
+    /// Une seconde perdue par la simulation du joueur : dit une fois, et noté à sa place seulement.
+    #[test]
+    fn a_machine_too_slow_for_the_player_is_said_and_shown() {
+        let script = std::env::temp_dir().join(format!("retard-{}.sh", std::process::id()));
+        std::fs::write(&script, "echo PILOTE 2; echo PRET; cat").unwrap();
+        let one = Choice {
+            program: "sh".into(),
+            map: script.to_str().unwrap().into(),
+            ..choice(DS_LEVEL_GOOD)
+        };
+        let r = Rivals::launch(&[one], "d", (2, 1), Path::new("elf"), None);
+        let mut r = r.unwrap_or_else(|e| panic!("{:?}", e.explain()));
+        let begun = now_ns();
+        while r.versus.phase() == Race::Waiting {
+            assert!(now_ns() < begun + 3_000_000_000, "jamais prêt");
+            r.versus.update(true, &[], now_ns());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let start = now_ns() + 6_000_000_000;
+        r.versus.update(true, &[], start);
+        assert_eq!(r.versus.phase(), Race::Running);
+        let mut out = vec![];
+        let mut at = |r: &mut Rivals, s: f64, step| {
+            r.measure(true, start + (s * 1e9) as u64, step, &mut out);
+            (out.len(), [0, 1].map(|k| r.view(0.0).seats[k].late))
+        };
+        assert_eq!(at(&mut r, 0.0, 0), (0, [0, 0]));
+        assert_eq!(at(&mut r, 5.0, 4_100), (0, [0, 0]));
+        // Une pause ne compte pas.
+        r.paused = true;
+        assert_eq!(at(&mut r, 25.0, 4_100), (0, [0, 0]));
+        r.paused = false;
+        assert_eq!(at(&mut r, 25.0, 4_100), (0, [0, 0]));
+        assert_eq!(at(&mut r, 26.0, 4_900), (1, [1, 0]));
+        assert_eq!(at(&mut r, 29.0, 4_900), (1, [1, 0]));
+        assert_eq!((out[0].seat, out[0].object), (0, DS_RACE_LATE));
+        r.close();
+        std::fs::remove_file(script).unwrap();
     }
 
     /// Même vent que le joueur, au chiffre près ; trop fort, la course est refusée.
@@ -357,11 +398,17 @@ mod tests {
             shelter: 0.0,
             ground_z_m: 0.0,
         };
-        for level in [DS_LEVEL_BEGINNER, DS_LEVEL_MEDIUM, DS_LEVEL_GOOD] {
+        let allowed = [
+            (DS_LEVEL_BEGINNER, true),
+            (DS_LEVEL_MEDIUM, false),
+            (DS_LEVEL_GOOD, false),
+        ];
+        for (level, flies) in allowed {
             let one = choice(level);
-            setup.scenario.gust_mps = 60.0;
-            let refused = one.check_wind(&setup).unwrap_err().explain().1;
-            assert!(refused.contains("Trop de vent"), "{refused}");
+            match one.check_wind(&setup) {
+                Ok(()) => assert!(flies, "niveau {level}"),
+                Err(e) => assert!(!flies && e.explain().1.contains("Trop de vent")),
+            }
             // À l'abri, les mêmes rafales n'entrent pas.
             setup.shelter = 1.0;
             assert!(one.check_wind(&setup).is_ok());

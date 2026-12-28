@@ -40,7 +40,7 @@ drone-pilot CARTE [options], depuis la racine du dépôt : un drone adverse vole
   --extension DOSSIER    extensions/etherfpv.base
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --place N              course lancée par le jeu : départ N, de 1 à 3, à côté du joueur ; attend les
-                         ordres DEPART, ATTENDS, PAUSE et REPRISE sur son entrée
+                         ordres DEPART, PAUSE et REPRISE sur son entrée
   --meteo ID GRAINE ABRI météo du joueur, dans l'extension (aucune) ; ABRI de 0, dehors, à 1, fermé
   --dossier DOSSIER      travail/adversaire : un dossier par vol, gardé si le vol échoue, cinq au plus
 
@@ -54,6 +54,10 @@ const SLOT_M: f64 = 1.5;
 const CLEAR_M: f64 = 0.7;
 /// Retard sur le temps réel au-delà duquel le jeu est prévenu [supposé].
 const LATE_NS: i64 = 1_000_000_000;
+/// Pour armer, puis pour décoller, en temps simulé : une pause ne l'use pas [supposé].
+const PATIENCE_S: f64 = 30.0;
+/// Betaflight muet, en pas de 1 ms hors pause : tout est figé, il est perdu [supposé].
+const SILENT_STEPS: u64 = 2_000;
 const POSE_NS: u64 = 10_000_000;
 /// Un peu dans le passé : la pose est alors entre deux pas déjà calculés.
 const POSE_AGE_NS: u64 = 3_000_000;
@@ -165,6 +169,8 @@ struct Flight {
     /// Tenue par les ordres du jeu.
     clock: Arc<Mutex<Clock>>,
     paused: bool,
+    /// Dernier pas où Betaflight répondait.
+    heard_step: u64,
     shown_ns: u64,
     weather: Option<Arc<Weather>>,
 }
@@ -189,6 +195,13 @@ impl Flight {
                 position: pose.position,
                 attitude: pose.attitude,
             });
+        }
+        let s = self.session.snapshot();
+        let step = s.poses[s.poses.len() - 1].step;
+        if s.phase != Phase::Frozen {
+            self.heard_step = step;
+        } else if step > self.heard_step + SILENT_STEPS {
+            return Err(lost("Betaflight ne répond plus"));
         }
         let mut kept = vec![];
         for e in self.session.poll_events() {
@@ -218,7 +231,8 @@ impl Flight {
 
     /// Attend que Betaflight accepte d'armer.
     fn get_ready(&mut self) -> Result<(), End> {
-        for _ in 0..30_000 / 2 {
+        let limit_s = self.session.snapshot().time_s + PATIENCE_S;
+        while self.session.snapshot().time_s < limit_s {
             self.events()?;
             let s = self.session.snapshot();
             if s.phase == Phase::Flying && s.fc.seq > 0 && s.fc.blocks.is_empty() {
@@ -260,7 +274,8 @@ impl Flight {
         };
         // Dans le vent, un drone ne s'arrête jamais tout à fait [supposé].
         let (near, slow) = self.weather.as_ref().map_or((0.3, 0.2), |_| (1.0, 1.0));
-        for _ in 0..30_000 / 2 {
+        let limit_s = self.session.snapshot().time_s + PATIENCE_S;
+        while self.session.snapshot().time_s < limit_s {
             self.events()?;
             let s = *self.session.snapshot();
             let now = s.poses[s.poses.len() - 1];
@@ -279,9 +294,9 @@ impl Flight {
     }
 }
 
-impl Drop for Flight {
+impl Flight {
     /// Un choc ou un retard peut venir de la machine : la cadence de chaque vol est dite.
-    fn drop(&mut self) {
+    fn say_rate(&self) {
         let s = self.session.stats();
         let share = s.replies as f64 / s.steps.max(1) as f64;
         let _ = writeln!(
@@ -313,7 +328,12 @@ fn follow_to_death(parent: libc::pid_t) -> std::io::Result<()> {
     Ok(())
 }
 
-fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
+/// Rend aussi le vol fini : arrêter son Betaflight peut attendre, l'annonce de la fin non.
+fn run(
+    o: Options,
+    workdir: PathBuf,
+    parent: libc::pid_t,
+) -> Result<(Flight, Result<f64, End>), End> {
     drone_bf_link::isolate()
         .map_err(|e| End::Impossible(format!("réseau isolé refusé par le système : {e}")))?;
     follow_to_death(parent).map_err(lost)?;
@@ -406,69 +426,74 @@ fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
         parent_gone,
         clock,
         paused: false,
+        heard_step: 0,
         shown_ns: 0,
         weather,
     };
-    f.get_ready()?;
-    let above = DVec3::from(points[0].position_m);
-    let race = o.place.is_some();
-    if race {
-        f.wait_signal()?;
-    } else {
-        f.take_off(start.ground, above)?;
-    }
+    let mut fly = || {
+        f.get_ready()?;
+        let above = DVec3::from(points[0].position_m);
+        let race = o.place.is_some();
+        if race {
+            f.wait_signal()?;
+        } else {
+            f.take_off(start.ground, above)?;
+        }
 
-    say(&Message::Flying);
-    f.session.clear_stats();
-    let start_s = f.session.snapshot().time_s;
-    if race {
-        f.take_off(start.ground, above)?;
-    }
-    let ready_s = f.session.snapshot().time_s - start_s;
-    let mut told_late = false;
-    let limit_s = 10.0 + 3.0 * (o.laps + 1) as f64 * lap.time_s / o.level.pace;
-    let mut done = 0;
-    loop {
-        for (step, kind) in f.events()? {
-            let EventKind::Gate { index, crossing } = kind else {
-                continue;
-            };
-            if expected[done] == (index, crossing.forward) {
-                done += 1;
-                let time_s = if race {
-                    // L'horloge de tous, ramenée au pas du passage.
-                    let s = f.session.snapshot();
-                    let since = s.poses[s.poses.len() - 1].step.saturating_sub(step);
-                    let at = message::now_ns() - since * 1_000_000;
-                    f.clock().time_ns(at).unwrap_or(0) as f64 * 1e-9
-                } else {
-                    step as f64 * 1e-3 - start_s
+        say(&Message::Flying);
+        f.session.clear_stats();
+        let start_s = f.session.snapshot().time_s;
+        if race {
+            f.take_off(start.ground, above)?;
+        }
+        let ready_s = f.session.snapshot().time_s - start_s;
+        let mut told_late = false;
+        let limit_s = 10.0 + 3.0 * (o.laps + 1) as f64 * lap.time_s / o.level.pace;
+        let mut done = 0;
+        loop {
+            for (step, kind) in f.events()? {
+                let EventKind::Gate { index, crossing } = kind else {
+                    continue;
                 };
-                let count = done as u32;
-                say(&Message::Pass { count, time_s });
-                if done == expected.len() {
-                    f.orders.set(Order::Disarmed);
-                    return Ok(time_s);
+                if expected[done] == (index, crossing.forward) {
+                    done += 1;
+                    let time_s = if race {
+                        // L'horloge de tous, ramenée au pas du passage.
+                        let s = f.session.snapshot();
+                        let since = s.poses[s.poses.len() - 1].step.saturating_sub(step);
+                        let at = message::now_ns() - since * 1_000_000;
+                        f.clock().time_ns(at).unwrap_or(0) as f64 * 1e-9
+                    } else {
+                        step as f64 * 1e-3 - start_s
+                    };
+                    let count = done as u32;
+                    say(&Message::Pass { count, time_s });
+                    if done == expected.len() {
+                        f.orders.set(Order::Disarmed);
+                        return Ok(time_s);
+                    }
                 }
             }
+            let flown_s = f.session.snapshot().time_s - start_s;
+            let now = f.clock().time_ns(message::now_ns()).unwrap_or(0);
+            if race && !told_late && now - (flown_s * 1e9) as i64 > LATE_NS {
+                told_late = true;
+                let time_s = now as f64 * 1e-9 - flown_s;
+                say(&Message::Late { time_s });
+            }
+            if flown_s > ready_s + delay_s {
+                f.orders.set(Order::Follow);
+            }
+            if flown_s > ready_s + limit_s {
+                return Err(lost(format!(
+                    "{done} passages sur {} seulement",
+                    expected.len()
+                )));
+            }
         }
-        let flown_s = f.session.snapshot().time_s - start_s;
-        let now = f.clock().time_ns(message::now_ns()).unwrap_or(0);
-        if race && !told_late && now - (flown_s * 1e9) as i64 > LATE_NS {
-            told_late = true;
-            let time_s = now as f64 * 1e-9 - flown_s;
-            say(&Message::Late { time_s });
-        }
-        if flown_s > ready_s + delay_s {
-            f.orders.set(Order::Follow);
-        }
-        if flown_s > ready_s + limit_s {
-            return Err(lost(format!(
-                "{done} passages sur {} seulement",
-                expected.len()
-            )));
-        }
-    }
+    };
+    let end = fly();
+    Ok((f, end))
 }
 
 fn main() -> ExitCode {
@@ -479,19 +504,32 @@ fn main() -> ExitCode {
     say(&Message::Hello(message::VERSION));
     // SAFETY: appel système sans pointeur.
     let parent = unsafe { libc::getppid() };
-    let end = Folder::new(&o.workdir).map_err(lost).and_then(|folder| {
-        let end = run(o, folder.path.clone(), parent);
-        if !matches!(end, Err(End::Abandoned(_))) {
-            folder.remove();
+    let folder = Folder::new(&o.workdir).map_err(lost);
+    let (folder, flown) = match folder {
+        Ok(folder) => {
+            let path = folder.path.clone();
+            (Some(folder), run(o, path, parent))
         }
-        end
-    });
+        Err(e) => (None, Err(e)),
+    };
+    let (flight, end) = match flown {
+        Ok((flight, end)) => (Some(flight), end),
+        Err(e) => (None, Err(e)),
+    };
+    let keep = matches!(end, Err(End::Abandoned(_)));
     let (last, code) = match end {
         Ok(time_s) => (Message::Arrived { time_s }, 0),
         Err(End::Closed) => (Message::Abandoned("le jeu est fermé".into()), 1),
         Err(End::Abandoned(why)) => (Message::Abandoned(why), 1),
         Err(End::Impossible(why)) => (Message::Impossible(why), 3),
     };
+    if let Some(flight) = &flight {
+        flight.say_rate();
+    }
     say(&last);
+    drop(flight);
+    if let Some(folder) = folder.filter(|_| !keep) {
+        folder.remove();
+    }
     ExitCode::from(code)
 }

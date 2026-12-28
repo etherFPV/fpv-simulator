@@ -153,13 +153,16 @@ pub struct Opponent {
 }
 
 impl Opponent {
-    /// `command` : le programme et ses options.
-    pub fn launch(mut command: Command) -> io::Result<Self> {
+    /// `command` : le programme et ses options. Peut resservir.
+    pub fn launch(command: &mut Command) -> io::Result<Self> {
         let (input, theirs) = UnixStream::pair()?;
         input.set_nonblocking(true)?;
         command.stdin(OwnedFd::from(theirs));
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command.spawn()?;
+        let child = command.spawn();
+        // Gardée ici, l'autre bout de la prise cacherait la mort du programme.
+        command.stdin(Stdio::null());
+        let mut child = child?;
         let missing = || io::Error::other("tube absent");
         let output = child.stdout.take().ok_or_else(missing)?;
         let errors = child.stderr.take().ok_or_else(missing)?;
@@ -445,7 +448,7 @@ mod tests {
     fn start(script: &str) -> Opponent {
         let mut sh = Command::new("sh");
         sh.args(["-c", script]);
-        Opponent::launch(sh).unwrap()
+        Opponent::launch(&mut sh).unwrap()
     }
 
     fn until(what: &str, mut ok: impl FnMut() -> bool) {

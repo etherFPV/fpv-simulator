@@ -32,7 +32,13 @@ ATTENTE=0
 propre() { [ -n "$(git status --porcelain --untracked-files=no)" ] || git rev-parse HEAD; }
 CONTROLE="$(propre)"
 # Un contrôle raté ou coupé laisse aussi sa trace.
-trap 'noter total "$((SECONDS - DEBUT - ATTENTE))" echec' EXIT
+rate() {
+  noter total "$((SECONDS - DEBUT - ATTENTE))" echec
+  # drone-compare note son commit à la compilation : un commit fait ensuite fait échouer son essai.
+  [ -z "$CONTROLE" ] || [ "$(git rev-parse HEAD)" = "$CONTROLE" ] ||
+    echo "Le commit a changé pendant ce contrôle : résultat sans valeur, à refaire" >&2
+}
+trap rate EXIT
 etape() {
   local nom="$1" t=$SECONDS code=0
   shift

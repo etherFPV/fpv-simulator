@@ -8,8 +8,6 @@ use std::fmt;
 pub enum Call {
     /// Le signal sera donné à cette date : armer, puis partir.
     Start(u64),
-    /// Faux départ : désarmer, et attendre un autre signal.
-    Wait,
     Pause(u64),
     Resume(u64),
 }
@@ -18,7 +16,6 @@ impl fmt::Display for Call {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Start(ns) => write!(f, "DEPART {ns}"),
-            Self::Wait => write!(f, "ATTENDS"),
             Self::Pause(ns) => write!(f, "PAUSE {ns}"),
             Self::Resume(ns) => write!(f, "REPRISE {ns}"),
         }
@@ -31,7 +28,6 @@ impl Call {
         let ns = || at.parse().ok();
         Some(match name {
             "DEPART" => Self::Start(ns()?),
-            "ATTENDS" if at.is_empty() => Self::Wait,
             "PAUSE" => Self::Pause(ns()?),
             "REPRISE" => Self::Resume(ns()?),
             _ => return None,
@@ -50,13 +46,17 @@ impl Clock {
     pub fn hear(&mut self, call: Call) {
         match call {
             Call::Start(ns) => self.signal_ns = Some(ns),
-            Call::Wait => self.signal_ns = None,
             Call::Pause(ns) => self.pause_ns = self.pause_ns.or(Some(ns)),
             Call::Resume(ns) => {
                 let lasted = self.pause_ns.take().map_or(0, |p| ns.saturating_sub(p));
                 self.signal_ns = self.signal_ns.map(|s| s.saturating_add(lasted));
             }
         }
+    }
+
+    /// Faux départ : plus de signal prévu. Une pause en cours continue.
+    pub fn cancel(&mut self) {
+        self.signal_ns = None;
     }
 
     pub fn is_paused(&self) -> bool {
@@ -92,21 +92,16 @@ mod tests {
         c.hear(Call::Resume(1600));
         c.hear(Call::Resume(9999));
         assert_eq!(c.time_ns(1610), Some(105));
-        c.hear(Call::Wait);
+        c.cancel();
         assert_eq!(c.time_ns(1610), None);
     }
 
     #[test]
     fn each_call_survives_writing_and_noise_is_refused() {
-        for call in [
-            Call::Start(u64::MAX),
-            Call::Wait,
-            Call::Pause(0),
-            Call::Resume(7),
-        ] {
+        for call in [Call::Start(u64::MAX), Call::Pause(0), Call::Resume(7)] {
             assert_eq!(Call::read(&call.to_string()), Some(call));
         }
-        for noise in ["", "DEPART", "DEPART -1", "DEPART 1 2", "ATTENDS 1", "VOL"] {
+        for noise in ["", "DEPART", "DEPART -1", "DEPART 1 2", "ATTENDS", "VOL"] {
             assert_eq!(Call::read(noise), None, "{noise}");
         }
     }
