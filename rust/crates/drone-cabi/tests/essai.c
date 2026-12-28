@@ -1018,7 +1018,11 @@ static void evenements_records(void) {
       if (e[i].text[0]) printf("  %s\n", e[i].text);
       if (e[i].kind == DS_EVENT_GAME && e[i].object == DS_GAME_LAP) raisons_tour = (uint32_t)e[i].data[2];
       if (e[i].kind != DS_EVENT_RECORD) continue;
-      VERIFIER(e[i].object != DS_RECORD_NOTE);
+      if (e[i].object == DS_RECORD_NOTE) {
+        /* Machine chargée : la série de trois tours est refusée, et c'est dit. */
+        VERIFIER(strstr((const char *)e[i].text, "simulation ralentie dans l'un d'eux"));
+        continue;
+      }
       dernier_record |= 1u << e[i].object;
       if (e[i].object == DS_RECORD_LAP) temps_record = e[i].data[0];
       VERIFIER(e[i].data[1] == !vent); /* classé */
@@ -1059,15 +1063,19 @@ static DsSeatState armer(const DsCatalog *c, char **a, const char *racine, const
   return e;
 }
 
-/* Aller-retour à travers le portique, en mode Angle. Rend l'état du jeu après `tours` tours, puis ferme. */
-static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine, uint32_t tours) {
+#define TOUR (1u << DS_RECORD_LAP)
+#define TROIS_TOURS (1u << DS_RECORD_THREE_LAPS)
+/* Aller-retour à travers le portique, en mode Angle, jusqu'à un temps valable pour `tours` tours, 1 ou 3 : une
+   simulation ralentie par la machine n'en donne pas, et le vol continue. Attend les records `attendus`, rend
+   l'état du jeu, puis ferme. */
+static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine, uint32_t tours, uint32_t attendus) {
   DsSeatState e = armer(c, a, racine, "anneau-10", "contre-la-montre");
   DsGameState g = {0};
   double debut;
   const double x0 = e.position_m[0], y0 = e.position_m[1];
   double but = 0, ecart_max = 0;
   fantomes = 0;
-  for (debut = maintenant(); g.laps < tours; dormir(0.01)) {
+  for (debut = maintenant(); !(tours == 3 ? g.best_three_ns : g.best_lap_ns); dormir(0.01)) {
     VERIFIER(maintenant() - debut < 60);
     VERIFIER(api->sample(s, 0, 0.016, &e) == DS_OK && api->get_game_state(s, 0.016, &g) == DS_OK);
     const double x = e.position_m[0] - x0, y = e.position_m[1] - y0;
@@ -1096,13 +1104,12 @@ static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine,
   debut = maintenant();
   do {
     dormir(0.2), evenements_records();
-    VERIFIER(maintenant() - debut < 5 && api->get_game_state(s, 0, &g) == DS_OK);
-  } while (g.saved == DS_SAVED_PENDING);
-  char meilleur[160] = "aucun temps gardé : ";
-  const size_t debut_raison = strlen(meilleur);
-  if (g.best_lap_ns) snprintf(meilleur, sizeof meilleur, "meilleur %.3f s", 1e-9 * g.best_lap_ns);
-  else api->unranked_reasons(raisons_tour, meilleur + debut_raison, sizeof meilleur - debut_raison);
-  printf("%u tours, %s, %d poses de fantôme à %.1f m² au plus\n", g.laps, meilleur, fantomes, ecart_max);
+    VERIFIER(api->get_game_state(s, 0, &g) == DS_OK);
+  } while ((g.saved == DS_SAVED_PENDING || (attendus & ~dernier_record)) && maintenant() - debut < 5);
+  if (g.saved == DS_SAVED_PENDING || dernier_record != attendus)
+    printf("écriture %u, records %u pour %u attendus, raisons du dernier tour %u\n", g.saved, dernier_record, attendus, raisons_tour);
+  VERIFIER(g.saved != DS_SAVED_PENDING && dernier_record == attendus);
+  printf("%u tours, meilleur %.3f s, %d poses de fantôme à %.1f m² au plus\n", g.laps, 1e-9 * g.best_lap_ns, fantomes, ecart_max);
   /* Les deux vols suivent la même consigne : le fantôme reste sur le même aller-retour de 4 m. */
   VERIFIER(ecart_max < 36 && (racine || !fantomes));
   VERIFIER(api->destroy(s) == DS_OK);
@@ -1116,12 +1123,12 @@ static void profil_rouvert(const char *base, char **a) {
   DsCatalog *c;
   DsRecord r[4], r2[4];
   VERIFIER(mkdtemp(racine) && api->open_catalog(base, &c, NULL, 0) == DS_OK);
-  DsGameState g = voler_tours(c, a, NULL, 1);
-  VERIFIER(g.saved == DS_SAVED_NOTHING && !g.record_lap_ns && !g.has_ghost && !dernier_record);
+  DsGameState g = voler_tours(c, a, NULL, 1, 0);
+  VERIFIER(g.saved == DS_SAVED_NOTHING && !g.record_lap_ns && !g.has_ghost);
   VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 0);
 
-  g = voler_tours(c, a, racine, 3);
-  VERIFIER(g.saved == DS_SAVED_WRITTEN && dernier_record == (1u << DS_RECORD_LAP | 1u << DS_RECORD_THREE_LAPS));
+  g = voler_tours(c, a, racine, 3, TOUR | TROIS_TOURS);
+  VERIFIER(g.saved == DS_SAVED_WRITTEN);
   VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 1);
   VERIFIER(r[0].lap_ns == g.best_lap_ns && r[0].three_ns == g.best_three_ns && g.best_three_ns);
   VERIFIER((uint64_t)(1e9 * temps_record + 0.5) == r[0].lap_ns);
@@ -1152,9 +1159,10 @@ static void profil_rouvert(const char *base, char **a) {
   q = ALLER_RETOUR, q.drone = "reference-5inch-6s";
   VERIFIER(autre_carte(jeu, racine, &q) == 0 && api->close_catalog(jeu) == DS_OK);
 
-  /* Second lancement : le record du premier est à battre dès le premier tour, fantôme compris. */
+  /* Second lancement : le record du premier est à battre dès le premier tour, fantôme compris.
+     Son premier tour part du sol, bien plus lent : il ne bat rien. */
   const uint64_t avant = r[0].lap_ns, trois = r[0].three_ns;
-  g = voler_tours(c, a, racine, 1);
+  g = voler_tours(c, a, racine, 1, 0);
   VERIFIER(g.has_delta && fantomes > 100);
   VERIFIER(g.record_three_ns == trois);
   VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 1);
@@ -1163,7 +1171,7 @@ static void profil_rouvert(const char *base, char **a) {
 
   /* La graine et l'abri de la météo séparent les records. */
   vent = 1;
-  g = voler_tours(c, a, racine, 1);
+  g = voler_tours(c, a, racine, 1, TOUR);
   vent = 0;
   const uint64_t graine = 77, autre = 78;
   q = ALLER_RETOUR, q.weather = "brise", q.seed = &graine, q.shelter = 0.5;
