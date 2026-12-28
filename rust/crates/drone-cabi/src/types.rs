@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 28;
+pub const DS_API_VERSION: u32 = 31;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -662,6 +662,9 @@ pub struct DsGameState {
     pub wrong_flight: u32,
     /// `DS_UNRANKED_*` refusées en leçon : aucun essai ne partira.
     pub lesson_refused: u32,
+    /// 1 : décollé avant que tout soit prêt ; l'essai ne partira qu'après s'être posé et désarmé.
+    pub lesson_land: u32,
+    pub reserved: u32,
 }
 
 /// Un texte entier, en UTF-8, terminé par un zéro.
@@ -849,6 +852,10 @@ pub struct DsRadioState {
     pub resume_block: u32,
     /// 1 : reprendre maintenant couperait les moteurs en l'air.
     pub resume_disarms: u32,
+    /// Appuis comptés sur les interrupteurs Pause et Réapparition de l'étalonnage. Repartent de
+    /// zéro au branchement.
+    pub pause_presses: u32,
+    pub respawn_presses: u32,
 }
 
 pub const DS_GATE: u32 = 0;
@@ -1188,7 +1195,7 @@ const _: () = {
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
     assert!(size_of::<DsWeather>() == 120);
-    assert!(size_of::<DsGameState>() == 200);
+    assert!(size_of::<DsGameState>() == 208);
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 64);
     assert!(size_of::<DsWorld>() == 2720);
@@ -1204,5 +1211,5 @@ const _: () = {
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);
     assert!(size_of::<DsDamage>() == 136);
-    assert!(size_of::<DsRadioState>() == 468);
+    assert!(size_of::<DsRadioState>() == 476);
 };

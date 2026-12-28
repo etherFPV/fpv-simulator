@@ -11,7 +11,7 @@ use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
 use drone_pilot::versus::MAX_RIVALS;
 use drone_power::BatteryAlert;
-use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
+use drone_radio::{ArmBlock, Owner, OwnerRefusal, RadioStatus, ResumeBlock};
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
     Lesson, LessonEvent, LessonStep, Level, Note, Part, Phase, Place, Play, Pose, ProfileSetup,
@@ -505,6 +505,8 @@ impl DsSession {
             lesson_steps,
             wrong_flight: v.lesson.is_some_and(|l| l.wrong_flight).into(),
             lesson_refused: v.lesson.map_or(0, |l| l.refused.0),
+            lesson_land: v.lesson.is_some_and(|l| l.land_first).into(),
+            reserved: 0,
         })
     }
 
@@ -1184,46 +1186,52 @@ impl DsSession {
     }
 
     pub fn radio_state(&self) -> DsRadioState {
-        let radio = self.input.radio();
-        let status = radio.as_ref().map(|r| r.thread.status());
-        let status = status.unwrap_or_default();
-        DsRadioState {
-            connected: status.connected.into(),
-            access_denied: status.access_denied.into(),
-            grabbed: status.grabbed.into(),
-            gamepad: radio.as_ref().is_some_and(|r| r.gamepad).into(),
-            owner: match status.owner {
-                Owner::Menu => DS_OWNER_MENU,
-                Owner::Drone => DS_OWNER_DRONE,
-            },
-            owner_pending: status.owner_pending.into(),
-            owner_refusal: match status.owner_refusal {
-                None => DS_REFUSAL_NONE,
-                Some(OwnerRefusal::NoDevice) => DS_REFUSAL_NO_DEVICE,
-                Some(OwnerRefusal::ArmSwitchNotLow) => DS_REFUSAL_ARM_SWITCH,
-                Some(OwnerRefusal::ThrottleNotAligned { .. }) => DS_REFUSAL_THROTTLE,
-            },
-            arm_block: match status.arm_block {
-                None => DS_ARM_FREE,
-                Some(ArmBlock::Forced) => DS_ARM_FORCED_OFF,
-                Some(ArmBlock::SwitchMustGoLow) => DS_ARM_SWITCH_LOW_FIRST,
-                Some(ArmBlock::ThrottleNotLow) => DS_ARM_THROTTLE_NOT_LOW,
-            },
-            has_channels: status.channels.is_some().into(),
-            channels: status.channels.unwrap_or_default(),
-            throttle_us: status.throttle_us.into(),
-            held_throttle_us: status.held_throttle_us.into(),
-            name: text(radio.as_ref().map_or("", |r| &r.name)),
-            raw_axes: std::array::from_fn(|i| status.raw.axis(i as u16)),
-            resume_block: match status.resume_block {
-                None => DS_RESUME_NONE,
-                Some(ResumeBlock::NoDevice) => DS_RESUME_NO_DEVICE,
-                Some(ResumeBlock::Throttle) => DS_RESUME_THROTTLE,
-                Some(ResumeBlock::ArmSwitch) => DS_RESUME_ARM_SWITCH,
-                Some(ResumeBlock::Sticks) => DS_RESUME_STICKS,
-            },
-            resume_disarms: status.resume_disarms.into(),
+        match &*self.input.radio() {
+            Some(r) => radio_view(&r.thread.status(), r.gamepad, &r.name),
+            None => radio_view(&RadioStatus::default(), false, ""),
         }
+    }
+}
+
+fn radio_view(status: &RadioStatus, gamepad: bool, name: &str) -> DsRadioState {
+    DsRadioState {
+        connected: status.connected.into(),
+        access_denied: status.access_denied.into(),
+        grabbed: status.grabbed.into(),
+        gamepad: gamepad.into(),
+        owner: match status.owner {
+            Owner::Menu => DS_OWNER_MENU,
+            Owner::Drone => DS_OWNER_DRONE,
+        },
+        owner_pending: status.owner_pending.into(),
+        owner_refusal: match status.owner_refusal {
+            None => DS_REFUSAL_NONE,
+            Some(OwnerRefusal::NoDevice) => DS_REFUSAL_NO_DEVICE,
+            Some(OwnerRefusal::ArmSwitchNotLow) => DS_REFUSAL_ARM_SWITCH,
+            Some(OwnerRefusal::ThrottleNotAligned { .. }) => DS_REFUSAL_THROTTLE,
+        },
+        arm_block: match status.arm_block {
+            None => DS_ARM_FREE,
+            Some(ArmBlock::Forced) => DS_ARM_FORCED_OFF,
+            Some(ArmBlock::SwitchMustGoLow) => DS_ARM_SWITCH_LOW_FIRST,
+            Some(ArmBlock::ThrottleNotLow) => DS_ARM_THROTTLE_NOT_LOW,
+        },
+        has_channels: status.channels.is_some().into(),
+        channels: status.channels.unwrap_or_default(),
+        throttle_us: status.throttle_us.into(),
+        held_throttle_us: status.held_throttle_us.into(),
+        name: text(name),
+        raw_axes: std::array::from_fn(|i| status.raw.axis(i as u16)),
+        resume_block: match status.resume_block {
+            None => DS_RESUME_NONE,
+            Some(ResumeBlock::NoDevice) => DS_RESUME_NO_DEVICE,
+            Some(ResumeBlock::Throttle) => DS_RESUME_THROTTLE,
+            Some(ResumeBlock::ArmSwitch) => DS_RESUME_ARM_SWITCH,
+            Some(ResumeBlock::Sticks) => DS_RESUME_STICKS,
+        },
+        resume_disarms: status.resume_disarms.into(),
+        pause_presses: status.pause_presses,
+        respawn_presses: status.respawn_presses,
     }
 }
 
@@ -1651,6 +1659,18 @@ mod tests {
         // Sans décor, le sol n'a pas de bord.
         let flat = load(b"", b"", None).unwrap();
         assert_eq!(flat.bottom_z, f64::NEG_INFINITY);
+    }
+
+    /// Les interrupteurs Pause et Réapparition de la radio arrivent jusqu'au jeu.
+    #[test]
+    fn the_radio_switches_reach_the_game() {
+        let status = RadioStatus {
+            pause_presses: 3,
+            respawn_presses: 5,
+            ..Default::default()
+        };
+        let seen = radio_view(&status, false, "");
+        assert_eq!((seen.pause_presses, seen.respawn_presses), (3, 5));
     }
 
     #[test]

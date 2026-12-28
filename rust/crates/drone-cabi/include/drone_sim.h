@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 28
+#define DS_API_VERSION 31
 
 #define DS_OK 0
 
@@ -1128,6 +1128,12 @@ typedef struct DsRadioState {
    1 : reprendre maintenant couperait les moteurs en l'air.
    */
   uint32_t resume_disarms;
+  /*
+   Appuis comptés sur les interrupteurs Pause et Réapparition de l'étalonnage. Repartent de
+   zéro au branchement.
+   */
+  uint32_t pause_presses;
+  uint32_t respawn_presses;
 } DsRadioState;
 
 typedef struct DsMaterial {
@@ -1522,6 +1528,11 @@ typedef struct DsGameState {
    `DS_UNRANKED_*` refusées en leçon : aucun essai ne partira.
    */
   uint32_t lesson_refused;
+  /*
+   1 : décollé avant que tout soit prêt ; l'essai ne partira qu'après s'être posé et désarmé.
+   */
+  uint32_t lesson_land;
+  uint32_t reserved;
 } DsGameState;
 
 /*
