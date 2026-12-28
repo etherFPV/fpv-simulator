@@ -19,6 +19,10 @@ const PUSH_AHEAD_S: f64 = 0.06;
 const GRAVITY: f64 = 9.80665;
 /// Sous cette force voulue, la direction compte de moins en moins : elle peut s'inverser d'un coup.
 const FAINT: f64 = 0.2 * GRAVITY;
+/// Pour redescendre, il laisse tomber le drone au lieu de le retourner : ses corrections gardent
+/// cette force vers le haut. Un tracé qui plonge plus fort est suivi. Gaz au minimum, Betaflight
+/// pousse encore pour tenir l'attitude ; dans le vent, le pilote visait alors le sol. [supposé]
+const LIFT: f64 = 0.5 * GRAVITY;
 /// Moteurs presque au ralenti : la poussée ne descend plus, son écart ne s'accumule pas.
 const IDLE: f64 = 0.3 * GRAVITY;
 /// Correction de la poussée, à chaque pas de 1 ms.
@@ -147,7 +151,9 @@ impl Track {
         self.air += AIR * (felt - up * felt.dot(up) - self.air);
         let air = self.air;
         let speed2 = s.velocity.length_squared();
-        let aim = self.planned(LEAN_AHEAD_S, speed2) + back - air;
+        let planned = self.planned(LEAN_AHEAD_S, speed2);
+        let mut aim = planned + back - air;
+        aim.z = aim.z.max(LIFT.min(planned.z + GRAVITY));
         let force = self.planned(PUSH_AHEAD_S, speed2) + back - air;
 
         // Rotation la plus courte vers la force voulue, dans le repère du drone.
