@@ -766,3 +766,36 @@ fn thin_trunks_have_no_solid_top() {
     assert!(e.to_string().contains("trunk_radius_m"), "{e}");
     assert!(refused("trunk", 0.2).is_none() && refused("none", 0.19).is_none());
 }
+
+/// 10 000 passages d'un bord à l'autre d'une grande carte : refusés tout de suite, sans tracer.
+#[test]
+fn an_endless_lap_is_refused_before_it_is_drawn() {
+    let gate = |id: &str, x: u32, yaw: u32| {
+        json!({ "id": id, "kind": "gate", "xy_m": [x, 500], "center_height_m": 2.0,
+            "width_m": 2.5, "opening_height_m": 2.0, "yaw_deg": yaw })
+    };
+    let turns = |n: usize| {
+        let passes: Vec<_> = (0..n)
+            .flat_map(|_| [json!({ "use": "a" }), json!({ "use": "b" })])
+            .collect();
+        let d = json!({ "schema_version": 1, "id": "long", "name": "Long", "seed": 1, "engine": ENGINE,
+            "size_m": [1000, 1000], "profile": "standard",
+            "layers": [{ "id": "sol", "gen": "terrain.flat" },
+                { "id": "bois", "gen": "vegetation.forest", "params": { "density_per_ha": 10 } }],
+            "course": { "laps": 1, "target_lap_s": 60, "v_max_mps": 20,
+                "start": { "xy_m": [30, 500], "yaw_deg": 0 },
+                "elements": [gate("a", 50, 0), gate("b", 950, 180)], "passes": passes, "finish": 0 } });
+        let start = std::time::Instant::now();
+        let made = build(
+            &Document::from_json(&d.to_string()).unwrap(),
+            Quality::Final,
+        );
+        (
+            made.map(|_| ()).map_err(|e| (e.code, e.path)),
+            start.elapsed(),
+        )
+    };
+    let (long, spent) = turns(5_000);
+    assert_eq!(long, Err((Code::LimitExceeded, "course.passes".into())));
+    assert!(spent.as_secs() < 5, "{spent:?}");
+}

@@ -13,6 +13,6 @@ mod space;
 pub use drone::{Drone, DroneRefused};
 pub use judge::{Checked, check};
 pub use line::{Line, Pass, Point};
-pub use module::{Gap, GapRefused, WhyRefused, module_gap};
+pub use module::{ALLOWED_M, Gap, GapRefused, WhyRefused, module_gap};
 pub use rules::{Class, RULES};
 pub use space::{Hit, Kind, Space};

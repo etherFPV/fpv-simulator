@@ -1,5 +1,5 @@
 //! Forêt de troncs autour de la ligne de vol : le tracé d'abord, les arbres ensuite.
-use crate::curve::{Dot, End, ends, first, nodes, trace};
+use crate::curve::{Dot, End, ends, first, nodes, reach, trace};
 use crate::document::{ForestParams, SolidBranches};
 use crate::layout::{Object, Placed, TREES, WOOD, draw, mm};
 use crate::shape::{bent, lying, tapered};
@@ -16,6 +16,8 @@ use std::f64::consts::PI;
 const OFF_M: f64 = 1.18;
 /// Pas du tracé.
 const STEP_M: f64 = 0.25;
+/// Tour le plus long autour duquel une forêt se dégage. Supposé : dix fois une longue course.
+const MAX_LAP_M: f64 = 20_000.0;
 /// Côté d'une case du semis.
 const CELL_M: f64 = 2.0;
 /// Jusqu'à cette distance du couloir, les arbres sont deux fois plus serrés [à caler].
@@ -223,6 +225,14 @@ fn flight(
         return Err(MapError::new(Code::InvalidOp, path, message));
     }
     let ends = ends(&nodes);
+    // Avant de tracer : 10 000 passages d'un bord à l'autre prendraient des gigaoctets.
+    let long: f64 = (0..count).map(|i| reach(&ends[i], &ends[next(i)])).sum();
+    if long > MAX_LAP_M {
+        let message = format!(
+            "tour de {long:.0} m, {MAX_LAP_M} m au plus avec une forêt : retirer des passages"
+        );
+        return Err(MapError::new(Code::LimitExceeded, "course.passes", message));
+    }
     flight.lap.push(first(&ends[0]));
     for i in 0..count {
         flight.starts.push(flight.lap.len() - 1);

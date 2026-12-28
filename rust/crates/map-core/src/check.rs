@@ -4,7 +4,7 @@ use crate::document::{
 use crate::interior::{MIN_ROOM_M, rooms_fit};
 use crate::layout::mm;
 use crate::overrides::layer_of;
-use crate::ranges::{MIN_WINDOW_M, ranges};
+use crate::ranges::{MIN_HOLE_M, MIN_WINDOW_M, ranges};
 use crate::terrain::{APRON_M, Rect, footprint};
 use crate::{Code, Document, Element, Kind, MapError, bando, forest};
 use drone_course::{MAX_GATES, MAX_PASSES};
@@ -531,9 +531,9 @@ fn retouch(o: &Override, terrain: &str, path: &str) -> Result {
         bounded("override", "size_m", x, &parent)?;
     }
     if let Some(hole) = &o.opening {
-        // La limite du contrôle expert.
-        within(hole.width_m, 0.9..=size[0] - 0.1, &at("opening.width_m"))?;
-        within(hole.height_m, 0.9..=size[2], &at("opening.height_m"))?;
+        let width = MIN_HOLE_M..=size[0] - 0.1;
+        within(hole.width_m, width, &at("opening.width_m"))?;
+        within(hole.height_m, MIN_HOLE_M..=size[2], &at("opening.height_m"))?;
         within(
             hole.bottom_m,
             0.0..=size[2] - hole.height_m,

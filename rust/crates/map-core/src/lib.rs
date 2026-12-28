@@ -31,7 +31,7 @@ pub use document::{
     PassDirection, PassDoc, PieceMaterial, Profile, Room, Shaft, SolidBranches, StartDoc, Track,
     Walls, WindowSize,
 };
-pub use edit::{EditOp, apply, check_locks, op_schema};
+pub use edit::{EditOp, apply, check_locks};
 pub use entries::{entries, named_path};
 pub use error::{Code, MapError};
 pub use layout::{NET, TREES};

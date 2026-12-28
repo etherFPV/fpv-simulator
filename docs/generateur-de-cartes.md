@@ -32,6 +32,16 @@ cd rust && cargo build --release -p map-cli
 | `map_validate` | contrôle pour un drone, le 5 pouces par défaut : verdict, durée estimée, problèmes |
 | `map_render` | image : plan, coupe, vue inclinée, vue du pilote, avec les problèmes numérotés |
 | `map_publish` | contrôle la dernière révision et rend la commande de publication. **Ne publie pas** : c'est à l'utilisateur de la lancer |
+| `map_discard` | met une carte à la corbeille, ou l'en reprend avec `restore` |
+
+## Corbeille
+
+```bash
+drone-map discard ma-carte --base 3
+drone-map restore ma-carte --base 3
+```
+
+La carte part entière dans `maps/.trash/`, avec ses révisions et ses paquets publiés, et son nom redevient libre. Aucun programme n'efface la corbeille : la vider revient à l'utilisateur, à la main. Un dossier de travail tient 1 000 cartes, sans compter la corbeille. `map_catalog`, sorte `trash`, donne ce qui peut revenir.
 
 ## Carte de vol libre
 
@@ -85,6 +95,7 @@ Une petite fenêtre s'affiche même si le drone n'y passe pas : seul le contrôl
 ```
 
 - La pièce s'accroche à une couche de décor, jamais au terrain. `offset_m` part de l'origine de cette couche, hauteur comprise. `size_m` : longueur, épaisseur, hauteur.
+- `opening` : trou dans la pièce, de 25 cm au moins. Un petit trou est accepté ici, puis jugé au contrôle selon le drone : 25 cm pour le petit drone et 90 cm pour le 5 pouces en profil expert, 40 cm et 1,5 m en profil standard.
 - `material` : `plaster` (par défaut), `concrete`, `brick`, `steel`, `net`, `lamp`. Toutes arrêtent le drone.
 - `net` laisse passer la lumière et le regard. Pour le vent et la pluie, c'est encore un toit plein.
 - `lamp` : 64 au plus posées dans le document, et 256 au plus par carte avec les plafonniers des maisons. Le générateur refuse au-delà, et la lecture d'un paquet aussi. Mesuré : 8 au plus dans les cartes livrées et sur 500 graines de la maison ; 135 dans la plus grande maison permise. **Le jeu ne les traite pas encore comme prévu** : il les allume toutes, même le jour. Il n'en allumera que 8, les plus proches, et seulement la nuit.
@@ -141,7 +152,7 @@ Poser d'abord les portiques et les points de contournement : les arbres se sème
 - `density_per_ha` : 0 à 1 000 arbres par hectare, 400 sinon ; deux fois plus serrés à moins de 3 m du couloir. De gros troncs en permettent moins, 462 pour 0,8 m de rayon : au-delà, la carte est refusée et le message donne le maximum.
 - `trunk_radius_m` : rayon à la base des plus gros troncs, 0,1 à 0,8 m. `clear_trunk_m` : leur hauteur, 2 à 12 m.
 - `fallen_trunks` : troncs couchés en travers du couloir, 0 à 20, 2 sinon. Le tracé doit les survoler à 1 m au moins, sur un sol presque plat, loin des portiques, du départ, des bâtiments et du bord. S'il manque des places, la carte est refusée et le message compte celles que chaque règle écarte.
-- `solid_branches` : `none` (par défaut) ou `trunk`. Avec `trunk`, la suite du tronc au-dessus de `clear_trunk_m` arrête le drone, jusqu'à 5 cm de diamètre ; branches et feuilles se traversent. Chaque arbre a alors un second objet, `<arbre>/cime`. Retirer, déplacer ou remplacer l'arbre emporte sa cime. La cime laisse libres le couloir, les portiques et les bâtiments : au besoin elle change de tour ou de modèle. `trunk_radius_m` vaut alors 0,2 m au moins. **Pas encore affiché par le jeu.**
+- `solid_branches` : `none` (par défaut) ou `trunk`. Avec `trunk`, la suite du tronc au-dessus de `clear_trunk_m` arrête le drone, jusqu'à 5 cm de diamètre ; branches et feuilles se traversent. Chaque arbre a alors un second objet, `<arbre>/cime`. Retirer, déplacer ou remplacer l'arbre emporte sa cime. La cime laisse libres le couloir, les portiques et les bâtiments : au besoin elle change de tour ou de modèle. `trunk_radius_m` vaut alors 0,2 m au moins. Le jeu affiche alors l'arbre qui correspond à cette forme ; sans décors installés, la forme elle-même, en écorce. **Pas encore à utiliser dans une carte livrée** : le vent prend encore ces cimes pour des murs.
 - Clés : `<couche>/<case>/<candidat>` pour un arbre semé, `<couche>/virage/<passage>` pour celui qui se dresse devant un virage, `<couche>/couche/<passage>` pour un tronc couché. Une retouche peut en retirer un.
 
 ## Ce que vaut un rapport de contrôle
