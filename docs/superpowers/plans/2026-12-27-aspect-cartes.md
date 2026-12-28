@@ -20,7 +20,9 @@ La partie dans `Plugins/` commence après la fusion des dégâts, puis de la mé
 - [ ] Le record note style et ambiance, hors de l'empreinte.
 
 ### 2. Matériaux réalistes
-- [ ] `decors.liste` et `decors.py` : enduit usé, béton, sol, coulures, teinte propre à chaque panneau, dossier `/Game/Decor/Realiste`.
+- [x] `decors.liste` et `decors.py` : enduit usé, béton, sol, coulures, teinte propre à chaque panneau. Le style réaliste reste à la racine de `/Game/Decor`, là où le jeu le lit déjà ; le manga est dans `/Game/Decor/Manga`.
+- [x] Matières `MI_Brique` (rang 15) et `MI_Bois` (rang 16, écorce) créées ; à relier dans la table des surfaces.
+- [x] Ciels peints `M_CielCouvert` et `M_CielSoir` créés ; à poser sur un dôme avec la table des ambiances. Leur lumière met des centaines d'images à arriver dans l'éditeur : dans le jeu, l'attendre avant de montrer la carte, sinon le début est noir [Mesuré dans la maquette].
 - [ ] Herbe et petits débris en copies légères, seulement là où la règle le permet : essai sur leur place et leur hauteur.
 - [ ] Mesure dans le jeu, avec drone, affichage tête haute et météo la plus lourde, 1 000 images au moins : 16,7 ms au 99e centile. Sinon, alléger ombres, herbe, puis seconde texture, une fois pour toutes.
 
@@ -28,7 +30,8 @@ La partie dans `Plugins/` commence après la fusion des dégâts, puis de la mé
 - [ ] Plaine lointaine, sans collision, hors de la zone de vol et sans objet d'apparence solide. Avant elle : un drone qui approche du bord est prévenu ou arrêté.
 
 ### 3. Style manga, palette été
-- [ ] Matières en aplats et matériau d'image entière : ombres en tons nets, contours calés sur la grille réelle des pixels.
+- [x] Créés par `decors.py` : `Manga/MI_*` et `Manga/M_Encre`, vus dans la maquette, pas encore dans le jeu.
+- [ ] Reliés dans le jeu : matières en aplats et matériau d'image entière : ombres en tons nets, contours calés sur la grille réelle des pixels.
 - [ ] Réglages > Image : réaliste ou manga. Style absent : réaliste, sans erreur.
 - [ ] Même mesure de vitesse ; contours regardés de près sur sols vus de biais et câbles.
 
@@ -36,5 +39,6 @@ La partie dans `Plugins/` commence après la fusion des dégâts, puis de la mé
 - [ ] Captures des deux styles et des trois ambiances regardées ; `scripts/verifier.sh complet` ; relecture.
 
 ## Points ouverts
+- Matières réalistes, mesuré le 28/12/2026 par `scripts/unreal.sh rendu -RenderOffscreen` (`grand-bando`, 1080p, sans fenêtre, sans drone ni affichage tête haute) : 8,6 ms par image au 99e centile, 7,4 ms pour la carte graphique. La mesure demandée plus haut reste à faire. `Content/Decor` passe de 26 à 37 Mo ; poids dans le jeu empaqueté non mesuré.
 - Limite de zone : recherche dans `drone-core`, `drone-runtime`, `drone-cabi` et `Plugins/`, rien trouvé qui arrête ou prévienne un drone qui sort de la carte. À confirmer par un vol, puis à décider avec les modes de jeu.
 - Mesuré hors du jeu seulement (Radeon 890M, 1080p, TAA, ombres allégées) : couvert 6,1 ms, soir 14,4 ms au 99e centile, le soir avec des nuages volumétriques que le jeu n'aura pas.
