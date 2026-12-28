@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 11
+#define DS_API_VERSION 18
 
 #define DS_OK 0
 
@@ -146,6 +146,27 @@
  `object` : `DS_RECORD_*`. Record battu : `data` = temps en s, puis 1 s'il est classé.
  */
 #define DS_EVENT_RECORD 16
+
+/*
+ La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
+ */
+#define DS_EVENT_WEATHER 17
+
+/*
+ Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
+ grande.
+ */
+#define DS_OBSTACLES_IGNORED 0
+
+/*
+ Calcul en cours, moins de 1 s en général. En vol, l'ancienne météo souffle encore.
+ */
+#define DS_OBSTACLES_PENDING 1
+
+/*
+ Les murs abritent : `shelter` vaut 0, même si un autre a été demandé.
+ */
+#define DS_OBSTACLES_FELT 2
 
 #define DS_GAME_ARMED 0
 
@@ -823,6 +844,11 @@ typedef struct DsWeather {
    1 si la météo écrit ses nuages. 0 : garder le ciel de la carte.
    */
   uint32_t has_cloud_cover;
+  /*
+   `DS_OBSTACLES_*`
+   */
+  uint32_t obstacles;
+  uint32_t reserved;
 } DsWeather;
 
 /*
@@ -1111,8 +1137,10 @@ typedef struct DsApi {
                       uintptr_t error_len);
   /*
    Météo du catalogue, avant `start` ou en vol. `seed` NULL : graine de la météo. `shelter` :
-   0 à l'air libre, 1 sans aucun vent. En cas de refus, la météo précédente reste ; refusé si
-   l'interrupteur est levé. Attend le disque.
+   0 à l'air libre, 1 sans aucun vent ; compté 0 si les murs de la carte abritent déjà. En cas
+   de refus, la météo précédente reste ; refusé si l'interrupteur est levé. Attend le disque.
+   Le vent autour des obstacles se calcule à part : `start` l'attend ; en vol, il souffle dès
+   qu'il est prêt et le drone désarmé (`DS_EVENT_WEATHER`), si `poll_events` est appelé.
    */
   int32_t (*load_weather)(struct DsSession *s,
                           const struct DsCatalog *c,

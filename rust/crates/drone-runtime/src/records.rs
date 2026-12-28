@@ -78,6 +78,8 @@ pub struct Choice<'a> {
     pub mode: &'a Mode,
     pub params: &'a DroneParams,
     pub weather: Option<Arc<Weather>>,
+    /// En vol, le vent suivra les obstacles de cette carte.
+    pub obstacles: bool,
     pub damage: Level,
 }
 
@@ -112,7 +114,10 @@ pub fn best_times(
     let mut all = vec![];
     for flight in [Flight::Acro, Flight::Assisted] {
         for device in [Device::Radio, Device::Gamepad] {
-            let c = keys.of(&set, flight, device);
+            let mut c = keys.of(&set, flight, device);
+            if let Some(w) = &mut c.weather {
+                w.obstacles |= choice.obstacles;
+            }
             // Les conditions décident du classement : l'autre sorte vient d'une version plus
             // ancienne du jeu.
             all.extend([true, false].into_iter().find_map(|ranked| {
@@ -1038,11 +1043,14 @@ pub(crate) mod tests {
             f.fly((1_250.0 * period_s) as u32, period_s);
             assert_eq!(f.laps.iter().filter(|l| l.1 > 0).count(), 1, "vol {k}");
             times.push(f.laps[0].1);
+            let felt = f.sim.weather();
             let choice = Choice {
                 map: [1; 32],
                 mode: &setup().mode,
                 params: &f.sim.params().clone(),
-                weather: f.sim.weather().cloned(),
+                // Comme les menus : la même météo, sans calculer le vent de la carte.
+                weather: felt.map(|w| Arc::new(Weather::new(w.setup().clone()).unwrap())),
+                obstacles: felt.is_some_and(|w| w.has_map()),
                 damage: f.sim.damage().level(),
             };
             let (_, news) = f.close();

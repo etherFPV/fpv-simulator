@@ -2,9 +2,10 @@
 use crate::catalog::DsCatalog;
 use crate::session::{Failure, build, damage_level};
 use crate::types::*;
+use crate::wind::sheltered_by_map;
 use drone_runtime::{BestTimes, Choice, Device, Flight, best_times};
 use std::path::Path;
-use weather::Setup;
+use weather::{CELL_M, Setup, WindMap};
 
 /// [`DsRecordQuery`], pointeurs lus.
 pub struct Query<'a> {
@@ -24,21 +25,35 @@ pub fn read(
     id: &str,
     q: &Query,
 ) -> Result<(Vec<DsRecord>, String), Failure> {
+    let package = catalog.package(q.map)?;
+    let mut obstacles = false;
     let weather = q.weather.map(|id| {
         let scenario = catalog.weather(id)?;
-        build(Setup {
+        let ground_z_m = package.course.start.position_m[2];
+        // Même choix que le vol, sans calculer le vent.
+        obstacles = scenario.wind_mps > 0.0
+            && WindMap::is_needed(&package.scene, &scenario, ground_z_m, CELL_M);
+        let setup = Setup {
             seed: q.seed.unwrap_or(scenario.seed),
             scenario,
             shelter: q.shelter,
-            ground_z_m: 0.0,
-        })
+            ground_z_m,
+        };
+        // L'abri demandé doit rester possible, même s'il ne compte pas.
+        let open = build(setup.clone())?;
+        if obstacles {
+            build(sheltered_by_map(setup))
+        } else {
+            Ok(open)
+        }
     });
     let choice = Choice {
         damage: damage_level(q.damage)?,
         weather: weather.transpose()?,
+        obstacles,
         mode: &catalog.mode(q.mode)?,
         params: &catalog.drone(q.drone)?.params,
-        map: catalog.map_hash(q.map)?,
+        map: package.map_hash,
     };
     let found = best_times(root, id, choice).map_err(|e| Failure::Failed(e.to_string()))?;
     Ok((found.0.iter().map(convert).collect(), found.1.join(" ; ")))

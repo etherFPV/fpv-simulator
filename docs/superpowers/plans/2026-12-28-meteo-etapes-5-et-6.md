@@ -187,7 +187,7 @@ Les 0,061 m/s du cube sont une pente, non un saut : le vent passe de libre à nu
 
 Prix : près d'un mur irrégulier, le vent des deux côtés se mélange sur une case. Une pièce fermée reste à 0 exactement.
 
-**Reste** : 0,42 m/s en (108,05 ; 76,70 ; 23,74), à 5 cm d'un mur irrégulier, contre une poche fermée large d'une case. L'essai `the_wind_never_jumps_on_the_maps` (niveau complet, 27 s) balaie les trois cartes et la maison, une ligne tous les 2 m, et refuse plus de 0,5 m/s ; avec l'ancienne lecture, il échoue à 3,3 m/s.
+**Reste** : 0,42 m/s en (108,05 ; 76,70 ; 23,74), à 5 cm d'un mur irrégulier, contre une poche fermée large d'une case. L'essai `the_wind_never_jumps_on_the_maps` (niveau complet, 27 s) balaie les trois cartes et la maison, une ligne tous les 2 m, et refuse plus de 0,5 m/s ; avec l'ancienne lecture, il échoue à 3,3 m/s. La règle « une case solide ne coupe pas le vent » est devenue inutile et a été retirée.
 
 Vol scripté, vrai Betaflight, 5 pouces, 8 m/s avec 10 m/s de vent arrière, à 0,6 m d'un cube de 10 m (`drone-headless toit`, sans rafale ni turbulence) :
 
@@ -208,7 +208,7 @@ Haut de la grille : sans raccord, le saut serait de 0,015 m/s au plus à 10 m/s,
 
 - [x] V2.1 `Weather::with_map` ajoute un `Arc<WindMap>` ; `Weather::new` ne change pas. Vent = `champ × vent à 10 m × (1 + rafale)`, puis turbulence du champ. Hors de la grille : formule actuelle, raccordée sur 4 m, ce qui tient aussi le critère de V1 au bord : 0,05 m/s par cm.
 - [x] V2.2 Hauteur mesurée depuis le sol de la case, et non plus depuis le départ, quand le champ existe. Le vent moyen du champ la contient déjà. Pour l'écart type, la hauteur du départ reste : 10 m d'erreur le changent de moins de 1 % [Calculé], donc aucun sol n'est gardé en mémoire.
-- [ ] V2.3 `Session` calcule le champ dans le thread qui charge la carte ou la météo. Armement refusé tant qu'il n'est pas prêt. Changer de météo garde la grille et refait seulement le vent. `shelter` vaut 0 quand la carte a son vent, sinon l'abri compterait deux fois.
+- [x] V2.3 `drone-cabi`, API 18 (écrit et essayé hors d'Unreal ; le jeu reste à relier). Le champ se calcule dans son propre thread, dès que la météo ou la carte est choisie ; `start` attend la fin. En vol, l'ancienne météo souffle jusqu'à ce que la nouvelle soit prête **et** le drone désarmé, puis `DS_EVENT_WEATHER`. **Changé** : l'armement n'est pas refusé pendant le calcul, car le vol garde un vent complet et connu. `shelter` vaut 0 quand la carte a son vent, sinon l'abri compterait deux fois ; carte sans rien de haut, ou trop grande : l'abri demandé reste. `DsWeather.obstacles` dit si les obstacles sont ignorés, en calcul ou comptés. Changer de météo refait aussi la grille : la garder n'est pas utile sous 1 s. Lecture des records : `WindMap::is_needed` dit si la carte aura son vent, sans le calculer.
 - [x] V2.4 Journal : il note que le vent vient de la carte ; l'en-tête porte déjà l'empreinte du décor. Le rejeu refait le champ depuis ce décor ; décor absent ou différent : refus clair. Les anciens journaux se relisent sans champ.
 - [x] V2.5 Records : un vent de carte et un vent ouvert ne se comparent pas. `calme` ne change pas.
 - [x] V2.6 `cout_meteo` : ajouter le champ du bando livré aux scènes actuelles (« Bando freestyle » n'est pas livré avec le jeu). Mesure au calme à faire, sans retirer les anciennes.

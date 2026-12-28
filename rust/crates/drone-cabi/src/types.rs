@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 11;
+pub const DS_API_VERSION: u32 = 18;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -68,6 +68,15 @@ pub const DS_EVENT_REFUSED: u32 = 14;
 pub const DS_EVENT_GAME: u32 = 15;
 /// `object` : `DS_RECORD_*`. Record battu : `data` = temps en s, puis 1 s'il est classé.
 pub const DS_EVENT_RECORD: u32 = 16;
+/// La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
+pub const DS_EVENT_WEATHER: u32 = 17;
+/// Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
+/// grande.
+pub const DS_OBSTACLES_IGNORED: u32 = 0;
+/// Calcul en cours, moins de 1 s en général. En vol, l'ancienne météo souffle encore.
+pub const DS_OBSTACLES_PENDING: u32 = 1;
+/// Les murs abritent : `shelter` vaut 0, même si un autre a été demandé.
+pub const DS_OBSTACLES_FELT: u32 = 2;
 pub const DS_GAME_ARMED: u64 = 0;
 /// Interrupteur levé, mais Betaflight refuse. `data` : raisons, pour `arming_reasons`.
 pub const DS_GAME_ARM_BLOCKED: u64 = 1;
@@ -259,6 +268,9 @@ pub struct DsWeather {
     pub has_sun: u32,
     /// 1 si la météo écrit ses nuages. 0 : garder le ciel de la carte.
     pub has_cloud_cover: u32,
+    /// `DS_OBSTACLES_*`
+    pub obstacles: u32,
+    pub reserved: u32,
 }
 
 /// Points lus en un appel de `sample_wind`.
@@ -615,7 +627,7 @@ const _: () = {
     assert!(offset_of!(DsSeatState, battery_v) == 136);
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
-    assert!(size_of::<DsWeather>() == 104);
+    assert!(size_of::<DsWeather>() == 112);
     assert!(size_of::<DsGameState>() == 184);
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 56);

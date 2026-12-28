@@ -4,6 +4,7 @@ use crate::session::Failure;
 use crate::types::*;
 use content_id::ContentId;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent};
+use map_format::Package;
 use std::ffi::CString;
 use std::path::Path;
 use weather::Scenario;
@@ -78,14 +79,13 @@ impl DsCatalog {
         self.catalog.mode(&resolve(id)?).map_err(failed)
     }
 
-    /// Empreinte du décor et du parcours. Relit toute la carte.
-    pub fn map_hash(&self, id: &[u8]) -> Result<[u8; 32], Failure> {
-        let package = self.catalog.map(&resolve(id)?).map_err(failed)?;
-        Ok(package.map_hash)
+    /// Relit toute la carte.
+    pub fn package(&self, id: &[u8]) -> Result<Package, Failure> {
+        self.catalog.map(&resolve(id)?).map_err(failed)
     }
 
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {
-        DsPackage::new(self.catalog.map(&resolve(id)?).map_err(failed)?)
+        DsPackage::new(self.package(id)?)
     }
 }
 
