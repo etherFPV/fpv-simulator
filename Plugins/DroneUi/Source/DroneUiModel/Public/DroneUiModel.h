@@ -1,13 +1,14 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #pragma once
 
+#include "DroneUiLessons.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiStick.h"
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems };
-constexpr int32 DroneUiScreens = 16;
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems };
+constexpr int32 DroneUiScreens = 17;
 enum class EDroneUiSetting : uint8 { Theme, Language };
 constexpr int32 DroneUiSettings = 2;
 /** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
@@ -71,7 +72,7 @@ public:
 	/** Change à chaque modification visible, sauf l'avancement d'un chargement, à relire dans `Verdict`. */
 	uint32 Revision() const { return Changes; }
 	EDroneUiScreen Screen() const { return Current; }
-	int32 Selected() const { return Chosen[(int32)Current]; }
+	int32 Selected() const { return School ? School->Selected() : Chosen[(int32)Current]; }
 	bool IsEditing() const { return BeforeEdit.IsSet(); }
 	bool IsLoading() const { return bLoading; }
 	/** Page « Extensions », ouverte par-dessus l'accueil ; nulle sinon. Les gestes passent toujours par ce modèle. */
@@ -90,6 +91,8 @@ public:
 	FString Banner() const;
 	FString Subtitle() const;
 	TArray<FRow> Rows() const;
+	/** Leçons : progression, limites du simulateur, puis conseil après un essai ; ou vide. */
+	FString Note() const { return School ? School->Note() : FString(); }
 	/** Accueil : état de l'appareil et de Betaflight. */
 	TArray<FPair> Status() const;
 	/** Avant le vol : ce que change la ligne choisie. */
@@ -101,6 +104,8 @@ public:
 
 private:
 	int32 RowCount() const;
+	/** Suit l'écran des leçons ouvert, ou revient à l'accueil. */
+	void SyncSchool();
 
 	/** Ouverts depuis les réglages : DroneUiSettingsScreens.cpp. */
 	bool IsMore() const { return Current >= EDroneUiScreen::Controls; }
@@ -220,6 +225,10 @@ private:
 	bool bLastCalibrated = false;
 	EDroneUiBetaflight LastBetaflight = EDroneUiBetaflight::Stopped;
 	EDroneUiScreen Current = EDroneUiScreen::Home;
+	/** Leçons ouvertes : elles répondent à la place des autres menus, vol et pause compris. */
+	TSharedPtr<FDroneUiLessonsModel> School;
+	EDroneUiLessonScreen SchoolAt = EDroneUiLessonScreen::List;
+	uint32 SchoolSeen = 0;
 	/** Ligne choisie de chaque écran. */
 	int32 Chosen[DroneUiScreens] = {};
 

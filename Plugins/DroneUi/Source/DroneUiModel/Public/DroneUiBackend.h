@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "DroneUiControls.h"
+#include "DroneUiLesson.h"
 #include "DroneUiOptions.h"
 #include "DroneUiTuner.h"
 
@@ -172,6 +173,13 @@ public:
 	virtual bool HasTimeTrial() const = 0;
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
+
+	/** Dans l'ordre du catalogue. Nul pendant la lecture : redemandé à chaque image. */
+	virtual const TArray<FDroneUiLesson>* Lessons() = 0;
+	/** Sur sa carte, avec son drone et sans dégâts. La suite se lit dans Poll, comme pour StartFlight. */
+	virtual void StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs) = 0;
+	/** Dernier essai fini de cette leçon ; vide pendant un essai. */
+	virtual TOptional<FDroneUiTryEnd> LastTry() const = 0;
 
 	/** Vrai : lire les appareils pour l'écran Commandes, à partir de celui du pilote. Faux : les rendre. */
 	virtual void KeepControls(bool bKeep, const FString& Device) = 0;

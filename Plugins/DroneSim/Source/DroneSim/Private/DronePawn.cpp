@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "DroneGeneratedMap.h"
 #include "DroneGhost.h"
+#include "DroneLessonFlight.h"
 #include "DroneLook.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
@@ -194,6 +195,14 @@ void ADronePawn::Tick(float DeltaSeconds)
 		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
 		Sound->Follow(S, Sim->GetVehicle().hover_rad_s, Sim->GetAirSpeed());
 		ShowGhost(*Sim);
+		if (Sim->IsLesson())
+		{
+			if (!LessonZone)
+			{
+				LessonZone = GetWorld()->SpawnActor<ADroneLessonZone>();
+			}
+			LessonZone->Follow(Sim->GetLesson(), Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
+		}
 		ShowRivals(*Sim, Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 	}
 }
@@ -516,7 +525,8 @@ void ADroneOsd::DrawHUD()
 	const FString Message = Sim->GetMessage();
 	if (!Message.IsEmpty())
 	{
-		Write(Message, 0.5f, 0.25f, FColor::Yellow);
+		// En leçon, cette place est à la consigne.
+		Write(Message, 0.5f, Sim->IsLesson() ? 0.62f : 0.25f, FColor::Yellow);
 	}
 	if (!Sim->IsFlying())
 	{
@@ -548,6 +558,10 @@ void ADroneOsd::DrawHUD()
 		{
 			DrawVersus(*Sim, *Versus);
 		}
+	}
+	else if (Sim->IsLesson())
+	{
+		DrawLesson(*Sim, *Game);
 	}
 	else if (Game)
 	{

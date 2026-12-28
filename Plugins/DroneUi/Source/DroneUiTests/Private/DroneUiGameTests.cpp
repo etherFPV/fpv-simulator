@@ -300,7 +300,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 4 && M.Prefs().bNight; });
+	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 5 && M.Prefs().bNight; });
 	S.Photo(TEXT("accueil-nuit"));
 	S.Press({ EKeys::Enter, EKeys::Down });
 	S.Photo(TEXT("carte-nuit"));
@@ -323,9 +323,9 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Down });
 	S.Photo(TEXT("avant-vol-nuit"));
 	// Thème jour, par les réglages.
-	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Enter, EKeys::Right });
+	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Down, EKeys::Enter, EKeys::Right });
 	S.Photo(TEXT("reglages-jour"));
-	S.Press({ EKeys::Escape, EKeys::Up });
+	S.Press({ EKeys::Escape, EKeys::Up, EKeys::Up });
 	S.Photo(TEXT("accueil-jour"));
 	S.Press({ EKeys::Enter });
 	S.Photo(TEXT("avant-vol-jour"));
@@ -337,7 +337,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("drone-jour"));
 	S.Press({ EKeys::Up });
 	S.Photo(TEXT("carte-jour"));
-	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Enter, EKeys::Left, EKeys::Escape, EKeys::Up, EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Down, EKeys::Enter, EKeys::Left, EKeys::Escape, EKeys::Up, EKeys::Up, EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Check(TEXT("chargement"), [](const FDroneUiModel& M) { return M.IsLoading() || M.Screen() == EDroneUiScreen::Flight; });
 
 	S.Reach(TEXT("premières images"), EDroneUiScreen::Flight, 30);
@@ -586,7 +586,7 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	};
 	auto Read = [&] { Until(TEXT("réglages lus"), [](const FDroneUiModel& M) { return M.Rows()[0].Value == TEXT("Ouvrir"); }, 60); };
 	S.Open();
-	S.Press({ EKeys::Down, EKeys::Enter });
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("réglages"), EDroneUiScreen::Settings);
 	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("Betaflight"), EDroneUiScreen::Betaflight);

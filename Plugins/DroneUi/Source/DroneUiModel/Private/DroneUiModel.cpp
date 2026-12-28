@@ -211,6 +211,10 @@ FDroneUiVerdict FDroneUiModel::Judge() const
 
 int32 FDroneUiModel::RowCount() const
 {
+	if (School)
+	{
+		return School->Rows().Num();
+	}
 	if (IsMore())
 	{
 		return MoreCount();
@@ -402,6 +406,13 @@ void FDroneUiModel::Do(EDroneUiAction Action, EDroneUiInput From)
 	Notice.Reset();
 	Release();
 	bLeaveDraft &= Action == EDroneUiAction::Back;
+	if (School)
+	{
+		School->Do(Action);
+		SyncSchool();
+		Refresh();
+		return;
+	}
 	if (bLoading && Action != EDroneUiAction::Back)
 	{
 		return;
@@ -478,6 +489,11 @@ void FDroneUiModel::Accept()
 		case EDroneUiEntry::Fly:
 			Open(EDroneUiScreen::PreFlight);
 			break;
+		case EDroneUiEntry::Lessons:
+			School = MakeShared<FDroneUiLessonsModel>(Backend, Texts, Pilot);
+			SchoolAt = School->Screen();
+			Open(EDroneUiScreen::Lessons);
+			break;
 		case EDroneUiEntry::Settings:
 			Open(EDroneUiScreen::Settings);
 			break;
@@ -528,6 +544,26 @@ void FDroneUiModel::Accept()
 		Progress = -1;
 		LoadingStep = {};
 		Backend->StartFlight(Pilot, Look());
+	}
+}
+
+void FDroneUiModel::SyncSchool()
+{
+	if (School->IsClosed())
+	{
+		School.Reset();
+		Open(EDroneUiScreen::Home);
+		return;
+	}
+	if (const EDroneUiLessonScreen Now = School->Screen(); Now != SchoolAt)
+	{
+		SchoolAt = Now;
+		Open(Now == EDroneUiLessonScreen::Flight ? EDroneUiScreen::Flight : Now == EDroneUiLessonScreen::Pause ? EDroneUiScreen::Pause : EDroneUiScreen::Lessons);
+	}
+	if (SchoolSeen != School->Revision())
+	{
+		SchoolSeen = School->Revision();
+		++Changes;
 	}
 }
 
@@ -640,6 +676,11 @@ void FDroneUiModel::Hover(int32 Row)
 	}
 	++Changes;
 	LastInput = EDroneUiInput::Mouse;
+	if (School)
+	{
+		School->Hover(Row);
+		return;
+	}
 	Notice.Reset();
 	BeforeEdit.Reset();
 	Release();
@@ -707,6 +748,12 @@ void FDroneUiModel::Tick(double Now)
 	TickTrial(Now);
 	TickHold(Now);
 	Refresh();
+	if (School)
+	{
+		School->Tick();
+		SyncSchool();
+		return;
+	}
 	KeepRow();
 	const bool bFlight = Current == EDroneUiScreen::Flight || Current == EDroneUiScreen::Pause;
 	const TOptional<FDroneUiFlightEvent> Event = bLoading || bFlight ? Backend->Poll() : TOptional<FDroneUiFlightEvent>();
@@ -785,6 +832,10 @@ FString FDroneUiModel::RecordText(const FDroneUiVerdict& Verdict) const
 
 FString FDroneUiModel::Title() const
 {
+	if (School)
+	{
+		return School->Title();
+	}
 	if (IsMore())
 	{
 		return MoreTitle();
@@ -819,6 +870,10 @@ FString FDroneUiModel::Subtitle() const
 		}
 		return ChosenId(Row).IsEmpty() ? Texts.Get(TEXT("commun.vide")) : DroneUiShortName(ChosenId(Row));
 	};
+	if (School)
+	{
+		return School->Subtitle();
+	}
 	if (IsMore())
 	{
 		return MoreSubtitle();
@@ -853,6 +908,11 @@ FString FDroneUiModel::Subtitle() const
 TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 {
 	TArray<FRow> Out;
+	if (School)
+	{
+		Algo::Transform(School->Rows(), Out, [](const FDroneUiLessonsModel::FRow& One) { return FRow{ One.Label, One.Value }; });
+		return Out;
+	}
 	if (Current == EDroneUiScreen::Home)
 	{
 		for (const EDroneUiEntry Entry : Entries)
