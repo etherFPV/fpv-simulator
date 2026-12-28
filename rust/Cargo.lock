@@ -372,6 +372,7 @@ dependencies = [
  "drone-core",
  "drone-course",
  "drone-params",
+ "drone-power",
  "drone-rules",
  "drone-runtime",
  "glam",
@@ -379,6 +380,8 @@ dependencies = [
  "libm",
  "map-format",
  "rand_chacha",
+ "rtrb",
+ "triple_buffer",
  "weather",
 ]
 
@@ -430,6 +433,7 @@ dependencies = [
 name = "drone-runtime"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "blake3",
  "content-id",
  "drone-bf-link",

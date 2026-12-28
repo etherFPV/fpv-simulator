@@ -7,7 +7,7 @@ use drone_pilot::level::Level;
 use drone_pilot::message::now_ns;
 use drone_pilot::versus::{MAX_RIVALS, Move, News, Phase as Race, Versus};
 use drone_rules::Standing;
-use drone_runtime::{Event, EventKind, GameEvent, Phase, Session};
+use drone_runtime::{Event, EventKind, GameEvent, Level as Damage, Phase, Session};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -25,6 +25,8 @@ pub struct Choice {
     pub workdir: PathBuf,
     pub seed: u64,
     pub level: u32,
+    /// En duel seulement.
+    pub cone: u32,
 }
 
 /// La météo du joueur, telle qu'un adversaire la relit dans le catalogue.
@@ -55,11 +57,12 @@ impl Choice {
         Err(Failure::Race(DS_ERROR_RACE_WIND, why))
     }
 
-    /// Carte, drone et programme connus : un refus arrive ici, jamais en pleine course.
+    /// Carte, drone et programme connus : un refus arrive ici, jamais en pleine course. `drone` :
+    /// celui qui doit avoir un tracé sur cette carte.
     pub fn check(
         &self,
         catalog: &DsCatalog,
-        drone: &DroneParams,
+        drone: Option<&DroneParams>,
         map_id: &[u8; 32],
     ) -> Result<(), Failure> {
         level(self.level)?;
@@ -72,7 +75,26 @@ impl Choice {
         if catalog.map_hash(self.map.as_bytes())? != *map_id {
             return Err(Failure::Argument("Adversaire sur une autre carte"));
         }
-        catalog.has_trace(self.map.as_bytes(), drone)
+        // Un duel ne suit aucun tracé.
+        drone.map_or(Ok(()), |d| catalog.has_trace(self.map.as_bytes(), d))
+    }
+
+    /// Duel : le mode est relu dans le catalogue, les chocs sont ceux du joueur.
+    pub fn duel_command(&self, mode: &str, drone: &str, damage: Damage, elf: &Path) -> Command {
+        let mut c = Command::new(&self.program);
+        c.args([&self.map, "--duel", mode, "--drone", drone]);
+        c.args(["--niveau", level(self.level).unwrap_or("moyen")]);
+        c.args(["--graine", &self.seed.to_string()]);
+        let damage = match damage {
+            Damage::Off => "aucun",
+            Damage::Simplified => "simplifie",
+            Damage::Realistic => "realiste",
+        };
+        c.args(["--degats", damage]);
+        c.arg("--extension").arg(&self.extension);
+        c.arg("--betaflight").arg(elf);
+        c.arg("--dossier").arg(&self.workdir);
+        c
     }
 
     fn command(
@@ -344,6 +366,7 @@ mod tests {
             workdir: "w".into(),
             seed: 1,
             level,
+            cone: 0,
         }
     }
 

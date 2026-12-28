@@ -216,6 +216,7 @@ FString DroneSim::EventText(const DsEvent& Event, bool bEnglish, const FString& 
 		}
 		break;
 	case DS_EVENT_RACE:
+	case DS_EVENT_DUEL:
 		return FString();
 	default:
 		break;

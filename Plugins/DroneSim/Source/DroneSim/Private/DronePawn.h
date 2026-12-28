@@ -64,6 +64,10 @@ private:
 	void SteerLesson(const UDroneSimSubsystem& Sim, uint16 (&Channels)[16]);
 	/** Option -DroneTracePoints= : images avec et sans une longue trace, en alternance. Vrai à la fin. */
 	bool MeasureTrace(UDroneSimSubsystem& Sim, double Since);
+	/** Vol d'essai du duel, dans DroneDuelDemo.cpp : chasse l'adversaire, puis se pose et ne bouge plus. Une image par situation. */
+	void PlayDuel(UDroneSimSubsystem& Sim, const struct DsDuel& Duel);
+	TSet<FString> DuelPhotos;
+	double DuelPhotoTime = 0, DuelEndTime = 0;
 	int32 LessonNumber = 2;
 	DroneSim::FLessonPilot LessonPilot;
 	/** Sans, puis avec la trace, en ms. */
@@ -77,7 +81,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<class ADroneLessonZone> LessonZone;
 
-	/** Seulement pendant une course contre l'ordinateur. */
+	/** Seulement pendant une course ou un duel contre l'ordinateur. */
 	UPROPERTY()
 	TObjectPtr<class ADroneRivals> Rivals;
 
@@ -138,7 +142,11 @@ private:
 	/** Consigne ou résultat, prochain portique et manches ; ni temps ni records. */
 	void DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game);
 	void DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race);
-	/** Classement final déjà écrit au journal. */
+	/** Dans DroneDuel.cpp. */
+	void DrawDuel(const UDroneSimSubsystem& Sim, const DsDuel& Duel);
+	/** Fin d'un duel ou d'une course : comment rejouer ou partir. Dans DroneVersus.cpp. */
+	void DrawNextStep(const UDroneSimSubsystem& Sim, float Y);
+	/** Classement ou résultat final déjà écrit au journal. */
 	bool bRaceLogged = false;
 	/** Dernier record écrit au journal. */
 	uint64 LoggedRecord = 0;

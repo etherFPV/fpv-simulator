@@ -23,6 +23,7 @@
 #         scripts/unreal.sh essai-atelier            drone composé dans les menus, volé, batterie changée, revolé ; dossier de joueur d'essai
 #         scripts/unreal.sh essai-mondes             un vol sur Mars puis un sur Titan, choisis dans les menus, et captures
 #         scripts/unreal.sh essai-course             trois adversaires choisis dans le menu, trois tours, classement, revanche ; environ 3 min
+#         scripts/unreal.sh essai-duel               duel laser entier contre l'ordinateur, une image par état de l'écran ; environ 2 min
 #         scripts/unreal.sh essai-arrivee            le drone d'essai finit une course contre l'ordinateur : place et temps affichés
 #         scripts/unreal.sh rendu|rendu-interieur    mesure l'affichage de 2 000 objets, ou d'une pièce, en 1080p
 #         scripts/unreal.sh essai-rendu              la même mesure sur le bando du jeu, écran virtuel ; pour mesurer-adversaires.py
@@ -641,6 +642,18 @@ case "${1:-}" in
       { echo "ÉCHEC : un adversaire n'est pas arrivé, voir $J" >&2; exit 1; }
     ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
     ! pgrep -f "$RACINE/rust/target/release/drone-pilot" >/dev/null || { echo "ÉCHEC : un adversaire tourne encore" >&2; exit 1; }
+    ;;
+  essai-duel)
+    J="$RACINE/travail/unreal-duel"
+    preparer
+    # Le pilote d'essai chasse 50 s, puis se pose et ne bouge plus : le duel finit toujours, par les points d'inactivité au plus tard.
+    vol_essai -RenderOffscreen -ResX=1920 -ResY=1080 -DroneMode=duel-ordinateur -DroneCarte=etherfpv.base/arene-duel -DroneAdversaires=1 -DroneNiveau=1 -DroneVisee=1 -DroneGraine=1 -DroneAideFin "${@:2}"
+    grep -ahoE 'DRONESIM_(DUEL|COURSE|ECHEC|DEMO vol|MODE).*' "$J/journal.txt" || true
+    for photo in protege pose fin; do
+      [ -s "$J/vol-$photo.png" ] || { echo "ÉCHEC : image « $photo » absente, voir $J" >&2; exit 1; }
+    done
+    grep -aqE 'DRONESIM_DUEL_FIN resultat=[1-3] ' "$J/journal.txt" || { echo "ÉCHEC : duel non fini, voir $J" >&2; exit 1; }
+    ! pgrep -f "$RACINE/rust/target/release/drone-pilot" >/dev/null || { echo "ÉCHEC : l'adversaire tourne encore" >&2; exit 1; }
     ;;
   essai-arrivee)
     J="$RACINE/travail/unreal-arrivee"

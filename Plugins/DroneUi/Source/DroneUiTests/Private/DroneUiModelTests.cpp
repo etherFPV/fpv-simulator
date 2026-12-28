@@ -678,7 +678,7 @@ bool FDroneUiPrefsTest::RunTest(const FString&)
 		IFileManager::Get().Delete(*Part);
 	}
 
-	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"duel\""), TEXT("ghost = \"peut-être\""), TEXT("map = bando"), TEXT("fov = \"large\""), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
+	for (const TCHAR* Bad : { TEXT("theme = \"rose\""), TEXT("mode = \"voltige\""), TEXT("ghost = \"peut-être\""), TEXT("map = bando"), TEXT("fov = \"large\""), TEXT("n'importe quoi"), TEXT("map = \"a\"b\"") })
 	{
 		FFileHelper::SaveStringToFile(Bad, *File);
 		TestTrue(Bad, Read.Load(File) == FDroneUiPrefs::EFile::SetAside && Read == FDroneUiPrefs() && !IFileManager::Get().FileExists(*File));
@@ -985,16 +985,17 @@ bool FDroneUiWorldsTest::RunTest(const FString&)
 	TestTrue(TEXT("gardé, sans perdre une clé inconnue"), Read.Read(Kept.Write() + TEXT("volume = \"3\"\n")) && Read.Choice.World == Mars && Read.Write().Contains(TEXT("volume = \"3\"")));
 	TestFalse(TEXT("Terre : rien d'écrit"), FDroneUiPrefs().Write().Contains(TEXT("world")));
 
+	for (const EDroneUiMode Against : { EDroneUiMode::Versus, EDroneUiMode::Duel })
 	{
-		Fake->bVersus = true;
+		Fake->bVersus = Fake->bDuel = true;
 		FDroneUiPrefs Race;
 		Race.Choice.World = Mars;
 		Race.Choice.Drone = Martian;
-		Race.Choice.Mode = EDroneUiMode::Versus;
+		Race.Choice.Mode = Against;
 		FDroneUiModel Far(Fake, DroneUiLoadTexts(TEXT("fr")), Race);
 		Far.Do(Accept, EDroneUiInput::Keyboard);
 		TestTrue(TEXT("adversaires sur Mars : refusés, et dit"), Far.Verdict().Detail.Contains(TEXT("que sur Terre")));
-		Fake->bVersus = false;
+		Fake->bVersus = Fake->bDuel = false;
 	}
 
 	// Avec le drone de la Terre encore choisi : ce sont les réglages de Mars, pour son drone.

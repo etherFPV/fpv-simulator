@@ -38,6 +38,7 @@ bool UDroneSimSubsystem::AddRivals(const FString& Folder)
 		FParse::Value(Line, TEXT("DroneCarte="), Choice.Map, /*bShouldStopOnSeparator=*/false);
 		FParse::Value(Line, TEXT("DroneAdversaires="), Choice.Rivals);
 		FParse::Value(Line, TEXT("DroneNiveau="), Choice.Level);
+		FParse::Value(Line, TEXT("DroneVisee="), Choice.Cone);
 	}
 	// D'autres défauts à chaque course, sauf dans un essai qui donne sa graine.
 	uint64 Seed = 0;
@@ -57,12 +58,13 @@ bool UDroneSimSubsystem::AddRivals(const FString& Folder)
 		One.workdir = (const char*)Workdir.Get();
 		One.seed = Seed + i;
 		One.level = Choice.Level;
+		One.cone = Choice.Cone;
 		if (!Require(Api->add_opponent(Session, Catalog, &One)))
 		{
 			return false;
 		}
 	}
-	UE_CLOG(Choice.Rivals > 0, LogDroneSim, Display, TEXT("DRONESIM_COURSE adversaires=%d niveau=%d graine=%llu"), Choice.Rivals, Choice.Level, Seed);
+	UE_CLOG(Choice.Rivals > 0, LogDroneSim, Display, TEXT("DRONESIM_COURSE adversaires=%d niveau=%d visee=%d graine=%llu"), Choice.Rivals, Choice.Level, Choice.Cone, Seed);
 	return true;
 }
 
@@ -83,7 +85,8 @@ FString UDroneSimSubsystem::GetRaceNews() const
 void ADronePawn::ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double CmPerPixel)
 {
 	const DsRace* Race = Sim.GetRace();
-	if (!Race)
+	const DsDuel* Duel = Sim.GetDuel();
+	if (!Race && !Duel)
 	{
 		return;
 	}
@@ -91,7 +94,26 @@ void ADronePawn::ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double 
 	{
 		Rivals = GetWorld()->SpawnActor<ADroneRivals>();
 	}
-	Rivals->Follow(*Race, 100 * Sim.GetVehicle().diameter_m, Eye, CmPerPixel);
+	const double Diameter = 100 * Sim.GetVehicle().diameter_m;
+	if (Race)
+	{
+		Rivals->Follow(*Race, Diameter, Eye, CmPerPixel);
+	}
+	else
+	{
+		Rivals->Follow(*Duel, Sim.IsBeaming(1), Sim.IsBeaming(0), Diameter, Eye, CmPerPixel);
+	}
+}
+
+void ADroneOsd::DrawNextStep(const UDroneSimSubsystem& Sim, float Y)
+{
+	// Sans les menus, ces boutons ne font rien ; l'essai du duel demande la ligne pour la montrer.
+	static const bool bAsked = DRONE_TEST_FLAG("DroneAideFin");
+	if ((Sim.IsMenu() || bAsked) && !Sim.IsPaused())
+	{
+		const DsRadioState& Radio = Sim.GetRadio();
+		Write(DroneSim::NextStep(Radio.connected && Radio.gamepad, Sim.GetFlightView().bEnglish), 0.5f, Y, FColor::White, 0.9f);
+	}
 }
 
 void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
@@ -135,6 +157,10 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	}
 	// Remis à zéro pour la revanche.
 	bRaceLogged = bOver;
+	if (bOver)
+	{
+		DrawNextStep(Sim, Y + 0.02f);
+	}
 
 	// Sous le temps du tour fini, montré en même temps à l'arrivée.
 	Write(Sim.GetRaceNews(), 0.5f, 0.36f, FColor::Yellow);

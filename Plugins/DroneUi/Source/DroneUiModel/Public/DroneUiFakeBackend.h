@@ -24,6 +24,8 @@ public:
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual bool HasVersus() const override { return bVersus; }
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override { return !Untraced.Contains(Map) && !Untraced.Contains(Drone); }
+	virtual bool HasDuel() const override { return bDuel; }
+	virtual FString DuelMap() const override { return FakeDuelMap; }
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }
 	virtual void Respawn() override 
@@ -128,6 +130,8 @@ public:
 	int32 SettingsResets = 0;
 	bool bTimeTrial = true;
 	bool bVersus = false;
+	bool bDuel = false;
+	FString FakeDuelMap;
 	/** Cartes et drones que l'ordinateur ne sait pas voler. */
 	TSet<FString> Untraced;
 	bool bPaused = false;

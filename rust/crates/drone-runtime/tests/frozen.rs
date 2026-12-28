@@ -96,6 +96,7 @@ fn an_old_journal_still_replays() {
     let bytes = include_bytes!("avant-meteo.dsvol");
     let mut replay = Replay::new(bytes, WORLD, WORLD_ID).unwrap();
     assert_eq!(replay.run_to_end().unwrap(), u64::from(STEPS));
+    assert_eq!(replay.sim().laser(), &[0; 4]);
     assert!(replay.sim().weather().is_none());
     check(replay.sim().state());
 }

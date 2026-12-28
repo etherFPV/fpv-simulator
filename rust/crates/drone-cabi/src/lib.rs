@@ -8,6 +8,7 @@
 mod catalog;
 mod controls;
 mod damage;
+mod duel;
 mod game;
 mod input;
 mod map;
@@ -90,6 +91,7 @@ pub struct DsApi {
         seed: u64,
     ) -> i32,
     pub set_paused: unsafe extern "C" fn(s: *mut DsSession, paused: u32) -> i32,
+    /// En duel, `DS_ERROR_STATE` si le joueur n'est pas tombé.
     pub reset: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
     /// Relance Betaflight après un plantage.
     pub relaunch: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
@@ -224,11 +226,11 @@ pub struct DsApi {
         winds: *mut f64,
     ) -> i32,
     /// Mode de jeu du catalogue, après la fin de `load_map` et avant `start` ; un nouveau
-    /// `load_map` le retire. Une course sur une carte sans parcours est refusée. Sans mode : ni
-    /// règles, ni chronomètre. Attend le disque.
+    /// `load_map` le retire. Une course sur une carte sans parcours est refusée, un duel hors de sa
+    /// carte aussi. Sans mode : ni règles, ni chronomètre. Attend le disque.
     pub load_mode:
         unsafe extern "C" fn(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32,
-    /// `DS_COMMAND_*`. `DS_ERROR_STATE` sans mode.
+    /// `DS_COMMAND_*`. `DS_ERROR_STATE` sans mode, ou en duel si le joueur n'est pas tombé.
     pub game_command: unsafe extern "C" fn(s: *mut DsSession, command: u32) -> i32,
     /// `DS_ERROR_STATE` sans mode, ou avant `start`.
     pub get_game_state:
@@ -390,9 +392,9 @@ pub struct DsApi {
     /// Zone de l'étape en cours, ou de la première avant le décollage. Mêmes erreurs que
     /// `get_game_text`.
     pub get_lesson_zone: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsLessonZone) -> i32,
-    /// Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
-    /// avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
-    /// carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
+    /// Ajoute un adversaire, trois au plus, un seul en duel, après un `load_mode` de genre
+    /// `DS_MODE_VERSUS` ou `DS_MODE_DUEL` et avant `start`, qui les lance tous. Refusé en course si
+    /// l'ordinateur ne connaît pas de tracé de cette carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
     /// `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
     /// arrête. Attend le disque.
     pub add_opponent: unsafe extern "C" fn(
@@ -505,6 +507,9 @@ pub struct DsApi {
     /// celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Elle n'a
     /// ni corps ni choc dans la physique. Mêmes erreurs que `get_game_text`.
     pub get_lesson_person: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsLessonZone) -> i32,
+    /// Duel en cours ou fini. `DS_ERROR_STATE` hors d'un duel, ou avant `start`. Suit `poll_events`,
+    /// au rythme qu'on veut : les touches se jugent à chaque pas du vol, pas ici.
+    pub get_duel: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsDuel) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -603,6 +608,7 @@ static API: DsApi = DsApi {
     close_workshop,
     open_player_library,
     get_lesson_person,
+    get_duel,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -941,7 +947,11 @@ unsafe extern "C" fn mode_info(
     unsafe {
         answer(out, error, error_len, || {
             let (c, id) = wanted(c, id)?;
-            Ok((records::info(&c.play(id)?), String::new()))
+            let info = match c.duel(id)? {
+                Some(mode) => records::duel_info(&mode),
+                None => records::info(&c.play(id)?),
+            };
+            Ok((info, String::new()))
         })
     }
 }
@@ -1252,6 +1262,7 @@ unsafe extern "C" fn add_opponent(
                 workdir: path(o.workdir)?,
                 seed: o.seed,
                 level: o.level,
+                cone: o.cone,
             };
             s.add_opponent(c, choice)
         })
@@ -1271,6 +1282,11 @@ unsafe extern "C" fn get_world(s: *mut DsSession, out: *mut DsWorld) -> i32 {
 unsafe extern "C" fn get_race(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, 0, |s| put(out, s.race(delay_s)?)) }
+}
+
+unsafe extern "C" fn get_duel(s: *mut DsSession, delay_s: f64, out: *mut DsDuel) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.duel(delay_s)?)) }
 }
 
 unsafe extern "C" fn game_command(s: *mut DsSession, command: u32) -> i32 {
@@ -1733,7 +1749,7 @@ unsafe extern "C" fn set_paused(s: *mut DsSession, paused: u32) -> i32 {
 
 unsafe extern "C" fn reset(s: *mut DsSession, seat: u32) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { with(s, seat, DsSession::reset) }
+    unsafe { with(s, seat, DsSession::restart) }
 }
 
 unsafe extern "C" fn set_damage(s: *mut DsSession, level: u32) -> i32 {
@@ -1777,7 +1793,7 @@ unsafe extern "C" fn get_vehicle(s: *mut DsSession, seat: u32, out: *mut DsVehic
 
 unsafe extern "C" fn relaunch(s: *mut DsSession, seat: u32) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { with(s, seat, |s| s.order(|f| f.relaunch())) }
+    unsafe { with(s, seat, DsSession::relaunch) }
 }
 
 unsafe extern "C" fn sample(

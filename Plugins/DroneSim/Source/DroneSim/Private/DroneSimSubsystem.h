@@ -64,6 +64,7 @@ public:
 	virtual bool HasBetaflight() const override;
 	virtual bool HasRivals() const override;
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
+	virtual FString DuelMap() const override;
 	virtual FString GetSettingsFolder() const override;
 	virtual FString GetPlayerFolder() const override;
 	virtual const FString& GetLeftover() const override { return Leftover; }
@@ -131,7 +132,11 @@ public:
 	void FillTrace(int32 Count, const FVector& Middle) { Lesson.FillTrace(Count, Middle); }
 	/** Course contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
 	const DsRace* GetRace() const { return bHasRace ? &Race : nullptr; }
-	/** Dernière nouvelle de la course, vide après quelques secondes. */
+	/** Duel contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
+	const DsDuel* GetDuel() const { return bHasDuel ? &Duel : nullptr; }
+	/** Cette place vient d'être touchée : montrer le faisceau. */
+	bool IsBeaming(uint32 Touched) const;
+	/** Dernière nouvelle de la course ou du duel, vide après quelques secondes. */
 	FString GetRaceNews() const;
 	/** Couleur du fantôme de ce vol ; vide : ne pas le montrer. */
 	const TOptional<FColor>& GetGhost() const { return Wanted.View.Ghost; }
@@ -217,6 +222,8 @@ private:
 	/** Dans DroneVersus.cpp. `Folder` : début du dossier de travail de chaque adversaire. */
 	bool AddRivals(const FString& Folder);
 	void HandleRace(const DsEvent& Event, const FString& Text);
+	/** Dans DroneDuel.cpp. */
+	void HandleDuel(const DsEvent& Event, const FString& Text);
 	void HandleGame(const DsEvent& Event);
 	void HandleEvent(const DsEvent& Event);
 	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. `Key` : ce qui est refusé, si le code n'en dit pas plus. */
@@ -266,6 +273,10 @@ private:
 	FDroneLessonFlight Lesson;
 	DsRace Race = {};
 	bool bHasRace = false;
+	DsDuel Duel = {};
+	bool bHasDuel = false;
+	/** Fin du faisceau montré, par place touchée. */
+	double BeamEnd[2] = {};
 	FString RaceNews;
 	double RaceNewsEnd = 0;
 	FDroneLap Lap;
