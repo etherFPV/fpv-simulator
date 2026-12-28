@@ -440,3 +440,151 @@ impl Hunt {
         (self.armed, self.asked) = (true, None);
     }
 }
+
+pub const DUEL: &str = r#"
+schema = 1
+id = "duel"
+kind = "duel"
+map = "arene"
+camera_deg = 10.0
+duration_s = 180
+
+[cones_deg]
+debutant = 6.0
+normal = 4.0
+expert = 3.0
+
+[[start]]
+ground_m = [-25.0, 0.0, 0.0]
+azimuth_deg = 0.0
+
+[[start]]
+ground_m = [25.0, 0.0, 0.0]
+azimuth_deg = 180.0
+
+[[stand]]
+center_m = [-15.0, 10.0, 0.0]
+radius_m = 1.0
+
+[[stand]]
+center_m = [15.0, -10.0, 0.0]
+radius_m = 1.0
+
+[idle]
+warn_s = 5.0
+point_s = 10.0
+hop_s = 1.0
+height_m = 0.5
+speed_mps = 0.5
+"#;
+
+/// Deux drones posés à la main dans une arène sans obstacle.
+#[derive(Clone)]
+pub struct Match {
+    pub duel: Duel,
+    pub drones: [DuelDrone; SEATS],
+    pub clear: bool,
+    /// Hauteur d'un toit sous les drones. Au début, aucun.
+    pub roof_m: f64,
+    pub age_ns: u64,
+    /// Tout ce qui est arrivé, avec son pas.
+    pub news: Vec<(u32, DuelEvent)>,
+    pub steps: u32,
+}
+
+impl Match {
+    /// Prêts au départ, encore protégés.
+    pub fn at_start(seed: u64) -> Self {
+        let mode = Arc::new(DuelMode::from_toml(DUEL, "essai").unwrap());
+        let drone = |k: usize| {
+            let ground = mode.starts[k].ground;
+            DuelDrone {
+                position: ground,
+                camera: ground,
+                axis: DVec3::Z,
+                speed_mps: 0.0,
+                armed: false,
+                contact: true,
+                crashed: false,
+                empty_battery: false,
+                ready: true,
+            }
+        };
+        Self {
+            drones: [drone(0), drone(1)],
+            duel: Duel::new(mode, Cone::Normal, seed),
+            clear: true,
+            roof_m: f64::NEG_INFINITY,
+            age_ns: 0,
+            news: vec![],
+            steps: 0,
+        }
+    }
+
+    /// Les deux drones en vol à 10 m l'un de l'autre, sans se viser, protections finies.
+    pub fn flying(seed: u64) -> Self {
+        let mut m = Self::at_start(seed);
+        m.fly(0);
+        m.fly(1);
+        m.run(2_200);
+        assert!(m.duel.view().seats.iter().all(|s| !s.protected));
+        m.put(0, DVec3::ZERO);
+        m.put(1, DVec3::X * 10.0);
+        m
+    }
+
+    pub fn put(&mut self, seat: usize, at: DVec3) {
+        let d = &mut self.drones[seat];
+        (d.position, d.camera) = (at, at);
+    }
+
+    /// Décolle, ou reste en vol.
+    pub fn fly(&mut self, seat: usize) {
+        let d = &mut self.drones[seat];
+        (d.armed, d.contact, d.speed_mps, d.crashed) = (true, false, 2.0, false);
+    }
+
+    /// Vise l'autre drone, à cet angle près.
+    pub fn aim(&mut self, seat: usize, off_deg: f64) {
+        let to = self.drones[1 - seat].position - self.drones[seat].camera;
+        let side = to.normalize().any_orthonormal_vector();
+        self.drones[seat].axis =
+            glam::DQuat::from_axis_angle(side, off_deg.to_radians()) * to.normalize();
+    }
+
+    pub fn look_away(&mut self, seat: usize) {
+        self.drones[seat].axis = DVec3::Z;
+    }
+
+    pub fn step(&mut self) {
+        let mut out = DuelEvents::new();
+        let (clear, roof) = (self.clear, self.roof_m);
+        let clear = |a: DVec3, b: DVec3| clear && (a.z > roof) == (b.z > roof);
+        self.duel.step(&self.drones, self.age_ns, clear, &mut out);
+        self.steps += 1;
+        self.news.extend(out.into_iter().map(|e| (self.steps, e)));
+    }
+
+    pub fn run(&mut self, steps: u32) {
+        (0..steps).for_each(|_| self.step());
+    }
+
+    /// Choc, puis plus rien : au sol, désarmé.
+    pub fn crash(&mut self, seat: usize) {
+        self.drones[seat].crashed = true;
+        self.step();
+        let d = &mut self.drones[seat];
+        (d.crashed, d.armed, d.contact, d.speed_mps) = (false, false, true, 0.0);
+        self.step();
+    }
+
+    /// Pas de chaque touche reçue par cette place.
+    pub fn hits(&self, seat: usize) -> Vec<u32> {
+        let hit = |e: &DuelEvent| matches!(e, DuelEvent::Hit { seat: s, .. } if *s == seat);
+        self.news
+            .iter()
+            .filter(|(_, e)| hit(e))
+            .map(|(k, _)| *k)
+            .collect()
+    }
+}

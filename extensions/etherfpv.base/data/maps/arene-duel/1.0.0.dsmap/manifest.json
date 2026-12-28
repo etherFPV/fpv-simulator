@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "etherfpv.base/arene-duel",
+    "version": "1.0.0",
+    "name": "Arène du duel",
+    "build_id": "b_cab24d263153b226be34ac184d808b55",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 1
+  },
+  "map_hash": "b3:4e4a72a67a392e2393087418887c8f1762e74ccbf56c77812cb20f96c3d90111",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:15b5743c77407c556f0185b23505e8adf01a7ce56aa02fea408c2d39f8672198",
+    "decor.dscol": "b3:25beaa0bfd5ab5fc19ac0148e567ed7fb2471ff890881c266f786982bc275fb6",
+    "objects.json": "b3:db480d12cdc68aca46406a5ccce3d42f6da99e980293b6be90ad7096beabe817",
+    "validation.json": "b3:f0ac51e7a01cad4fb8951764a4926acac61d72acfa464fb0af604fb24bcf6627"
+  }
+}

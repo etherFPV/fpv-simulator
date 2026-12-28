@@ -35,6 +35,11 @@ const STILL_RAD_S: f64 = 0.5;
 const ROOM_M: f64 = 0.005;
 const LEVEL_RAD: f64 = 3.0 * std::f64::consts::PI / 180.0;
 
+/// Hélice bridée par les touches laser d'un duel : ce qu'il en reste, selon le nombre de touches.
+const LASER: [f64; 4] = [1.0, 0.85, 0.65, 0.45];
+/// Une touche de plus ne bride plus l'hélice.
+pub const MAX_LASER: u8 = LASER.len() as u8 - 1;
+
 /// Point de départ : drone posé à plat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
@@ -136,6 +141,11 @@ pub enum SimCommand {
         blade: u8,
         missing: f64,
     },
+    /// Voir [`Sim::set_laser`].
+    Laser {
+        rotor: u8,
+        hits: u8,
+    },
 }
 
 /// Mots d'un point de reprise. Les derniers, encore libres, valent zéro.
@@ -205,6 +215,9 @@ pub struct Sim {
     /// Ceux du drone dans son état actuel.
     worn: DroneParams,
     damage: Damage,
+    /// Touches laser de chaque hélice, au plus [`MAX_LASER`]. Ni une réapparition ni une
+    /// réparation ne les efface : l'arbitre du duel seul en décide, et les efface à la fin.
+    laser: [u8; 4],
     /// Réglage de la prochaine réapparition.
     next_level: Level,
     touches: Touches,
@@ -260,6 +273,7 @@ impl Sim {
         Self {
             damage: Damage::new(&config.params, config.damage, config.seed),
             worn: config.params.clone(),
+            laser: [0; 4],
             next_level: config.damage,
             base: (config.env.clone(), config.wind),
             weather: None,
@@ -378,6 +392,7 @@ impl Sim {
                 blade,
                 missing,
             } => self.wear_blade(rotor.into(), blade.into(), missing),
+            SimCommand::Laser { rotor, hits } => self.set_laser(rotor, hits),
         }
     }
 
@@ -394,7 +409,7 @@ impl Sim {
         self.visit(&mut Fields::load(&mut words));
         // Les défauts se recalculent ; l'élan des balourds, lui, vient du point de reprise.
         let carried = self.damage.faults().carried;
-        self.damage.apply(&self.config.params, &mut self.worn);
+        self.dress();
         self.damage.faults_mut().carried = carried;
     }
 
@@ -433,6 +448,12 @@ impl Sim {
         self.damage.visit_wear(f);
         // En dernier : un ancien point de reprise vaut zéro ici, comme un vol sans météo.
         f.u64(&mut self.weather_steps);
+        // De même : sans touche.
+        for hits in &mut self.laser {
+            let mut n = u64::from(*hits);
+            f.u64(&mut n);
+            *hits = n.min(MAX_LASER.into()) as u8;
+        }
     }
 
     pub fn damage(&self) -> &Damage {
@@ -489,12 +510,38 @@ impl Sim {
         self.wear();
     }
 
+    /// Touches laser d'une hélice, même en vol et même sans dégâts. Une hélice ou un nombre qui
+    /// n'existe pas est ignoré.
+    pub fn set_laser(&mut self, rotor: u8, hits: u8) {
+        if let Some(to) = self.laser.get_mut(usize::from(rotor))
+            && hits <= MAX_LASER
+        {
+            *to = hits;
+            self.wear();
+        }
+    }
+
+    pub fn laser(&self) -> &[u8; 4] {
+        &self.laser
+    }
+
+    /// Seul endroit qui écrit `worn` : les chocs, puis le laser par-dessus.
+    fn dress(&mut self) {
+        self.damage.apply(&self.config.params, &mut self.worn);
+        for (r, hits) in self.worn.rotors.iter_mut().zip(self.laser) {
+            let p = &mut r.prop;
+            for x in [&mut p.kf, &mut p.kq, &mut p.lambda, &mut p.kh, &mut p.km] {
+                *x *= LASER[usize::from(hits)];
+            }
+        }
+    }
+
     /// Drone dans son état actuel. Une pale qui part emporte son moment cinétique : le châssis
     /// garde sa rotation.
     fn wear(&mut self) {
         let rate = self.state.omega_body(&self.worn);
         let before = self.worn.rotors.each_ref().map(|r| r.j_kg_m2);
-        self.damage.apply(&self.config.params, &mut self.worn);
+        self.dress();
         if before != self.worn.rotors.each_ref().map(|r| r.j_kg_m2) {
             self.state.set_omega_body(&self.worn, rate);
         }
@@ -505,7 +552,7 @@ impl Sim {
         let rate = self.state.omega_body(&self.worn);
         let back = self.worn.rotors[0].pos_m;
         self.damage.renew(&self.config.params, level);
-        self.damage.apply(&self.config.params, &mut self.worn);
+        self.dress();
         let back = DVec3::from_array(back) - DVec3::from_array(self.worn.rotors[0].pos_m);
         if back != DVec3::ZERO {
             self.state.position += self.state.attitude * back;

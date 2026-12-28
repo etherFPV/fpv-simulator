@@ -53,6 +53,19 @@ bool FDroneSimVersusTest::RunTest(const FString&)
 	TestEqual(TEXT("choc"), DroneSim::RaceNews(News, false), FString(TEXT("Ordinateur 2 : abandon après un choc")));
 
 	TestTrue(TEXT("transparent à moins de 3 m seulement"), DroneSim::RivalOpacity(299) < 0.5f && DroneSim::RivalOpacity(301) == 1.f);
+	FBox Box(ForceInit);
+	for (const DroneSim::FRivalPart& Part : DroneSim::RivalParts(35))
+	{
+		TestTrue(TEXT("jamais hors du diamètre"), FMath::Max(Part.From.Size2D(), Part.To.Size2D()) <= 17.5 + 1e-6);
+		Box += Part.From;
+		Box += Part.To;
+	}
+	TestTrue(TEXT("aussi grand que le vrai, et épais vu de côté"), Box.GetSize().X > 28 && Box.GetSize().Y > 28 && Box.GetSize().Z > 3);
+	for (const bool bGamepad : { false, true })
+	{
+		const FString Fr = DroneSim::NextStep(bGamepad, false), En = DroneSim::NextStep(bGamepad, true);
+		TestTrue(TEXT("fin : le bon bouton, revanche et quitter"), Fr.Contains(bGamepad ? TEXT("Options") : TEXT("Échap")) && Fr.Contains(TEXT("Revanche")) && Fr.Contains(TEXT("Quitter")) && En.Contains(TEXT("Rematch")) && En.Contains(TEXT("Leave")));
+	}
 	const ADroneRivals* Rivals = GetDefault<ADroneRivals>();
 	const UPrimitiveComponent* Lines = Cast<UPrimitiveComponent>(Rivals->GetRootComponent());
 	TestTrue(TEXT("ni choc, ni ombre"), Lines && Lines->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Lines->CastShadow);

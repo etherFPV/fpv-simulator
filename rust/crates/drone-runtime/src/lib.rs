@@ -6,6 +6,7 @@
 //! - [`GameSetup`] choisit un mode de jeu ou une leçon ; ses règles suivent chaque pas sans toucher au vol.
 //! - [`chase`] prépare une poursuite depuis le tracé d'une carte.
 //! - [`ProfileSetup`] dit où garder les records ; un thread à part les écrit.
+//! - [`Umpire`] juge chaque pas d'une partie à plusieurs, dans la boucle.
 //! - [`Session`] l'exécute en temps réel avec Betaflight.
 
 pub mod catalog;
@@ -36,10 +37,12 @@ pub use records::{
     BestTimes, Choice, Note, ProfileSetup, RecordNews, RecordView, Saving, best_times,
     has_other_map, progress,
 };
-pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot, Start};
+pub use session::{
+    Event, EventKind, Orders, RcSource, RcView, Session, SessionConfig, Snapshot, Start, Umpire,
+};
 pub use sim::{
-    CHECKPOINT_WORDS, Checkpoint, DamageRefused, EnvironmentRefused, Phase, Pose, Sim, SimCommand,
-    SimConfig, TickInput, TickOutput,
+    CHECKPOINT_WORDS, Checkpoint, DamageRefused, EnvironmentRefused, MAX_LASER, Phase, Pose, Sim,
+    SimCommand, SimConfig, TickInput, TickOutput,
 };
 pub use stats::Stats;
 pub use watch::FcReport;

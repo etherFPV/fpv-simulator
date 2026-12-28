@@ -1,5 +1,6 @@
 //! Suivi d'un tracé au manche, en mode Acro : le vrai Betaflight et les vrais moteurs font le reste.
 //! Le mode Angle s'arrête à 60° : il ne sait ni pousser vers le bas, ni freiner une plongée de côté.
+use crate::hands::Hands;
 use crate::player::Shake;
 use crate::pursuit::FASTEST;
 use crate::rates::Rates;
@@ -26,10 +27,6 @@ const FAINT: f64 = 0.2 * GRAVITY;
 /// `bando-freestyle-course`, 83 % du temps, et l'écart au tracé passe de 0,27 à 0,68 m au plus,
 /// sans choc [mesuré, trois vols]. Valeur [supposé].
 const WEAK_TURN: f64 = 0.2;
-/// Moteurs presque au ralenti : la poussée ne descend plus, son écart ne s'accumule pas.
-const IDLE: f64 = 0.3 * GRAVITY;
-/// Correction de la poussée, à chaque pas de 1 ms.
-const TRIM: f64 = 5e-3;
 /// Part de la mesure de l'air gardée à chaque pas de 1 ms, soit 30 ms de retard. Une manœuvre
 /// accélère les hélices, donc leur traînée ; prise sur l'instant, elle redresse la force voulue,
 /// ce qui demande une manœuvre plus forte : le drone se retournait au sommet d'une bosse. [supposé]
@@ -51,11 +48,7 @@ pub struct Track {
     steps: Vec<Step>,
     /// Point du tracé le plus proche ; n'avance que vers la fin.
     next: usize,
-    /// Poussée par kilo et manche des gaz, croissants.
-    throttle: Vec<[f64; 2]>,
-    rates: Option<Rates>,
-    /// Poussée ajoutée peu à peu : la table des gaz est faite sur place, pas en vol rapide.
-    trim: f64,
+    hands: Option<Hands>,
     /// Force de l'air de côté, lissée.
     air: DVec3,
     /// Part de la vitesse prévue, voir [`Track::set_pace`]. Rien : toute.
@@ -97,9 +90,7 @@ impl Track {
         Self {
             steps,
             next: 0,
-            throttle,
-            rates: Some(rates),
-            trim: 0.0,
+            hands: Some(Hands::new(throttle, rates)),
             air: DVec3::ZERO,
             pace: None,
             shake: None,
@@ -108,7 +99,16 @@ impl Track {
 
     /// Reprend le tracé du début.
     pub fn restart(&mut self) {
-        (self.next, self.trim, self.air) = (0, 0.0, DVec3::ZERO);
+        self.next = 0;
+        self.rest();
+    }
+
+    /// Oublie ce qu'il a appris en vol.
+    fn rest(&mut self) {
+        self.air = DVec3::ZERO;
+        if let Some(hands) = &mut self.hands {
+            hands.rest();
+        }
     }
 
     pub fn shake(&mut self, shake: Shake) {
@@ -128,14 +128,14 @@ impl Track {
             left >= 0.0
         });
         self.next = gone.count();
-        (self.trim, self.air) = (0.0, DVec3::ZERO);
+        self.rest();
     }
 
     /// Manches et gaz. Appelée à 1 kHz : ni attente ni allocation.
     pub fn steer(&mut self, s: &State) -> ([f64; 3], f64) {
-        let Some(rates) = self.rates.as_ref().filter(|_| !self.steps.is_empty()) else {
+        if self.steps.is_empty() {
             return ([0.0; 3], 0.0);
-        };
+        }
         let last = self.steps.len() - 1;
         let far = |i: usize| self.steps[i].at.distance_squared(s.position);
         while self.next < last && far(self.next + 1) <= far(self.next) {
@@ -163,19 +163,14 @@ impl Track {
         let angle = libm::atan2(axis.length(), to.z);
         let sure = (aim.length() / FAINT).min(1.0);
         let sure = sure * ((back.z - air.z) / GRAVITY).clamp(WEAK_TURN, 1.0);
-        let turn = axis.normalize_or(DVec3::Y) * (TURN * angle * sure).to_degrees();
-        let stick = |axis, rate: f64| {
-            let share = rate / rates.requested(axis, 1.0);
-            rates.stick(axis, share.clamp(-1.0, 1.0))
-        };
-        let sticks = [stick(0, turn.x), stick(1, turn.y), 0.0];
+        let turn = axis.normalize_or(DVec3::Y) * (TURN * angle * sure);
 
         let push = force.dot(up).max(0.0);
-        if push > IDLE {
-            let trim = self.trim + TRIM * (push - s.specific_force.z);
-            self.trim = trim.clamp(-GRAVITY, GRAVITY);
-        }
-        let throttle = self.throttle(push + self.trim);
+        let Some(hands) = &mut self.hands else {
+            return ([0.0; 3], 0.0);
+        };
+        let sticks = hands.sticks(turn);
+        let throttle = hands.throttle(push, s.specific_force.z);
         let Some([roll, pitch, lift]) = self.shake.as_mut().map(Shake::step) else {
             return (sticks, throttle);
         };
@@ -195,17 +190,5 @@ impl Track {
             .map(|k| k.curvature * speed2 + k.along * (pace * pace))
             .sum();
         sum / count as f64
-    }
-
-    fn throttle(&self, push: f64) -> f64 {
-        let k = self.throttle.partition_point(|t| t[0] < push);
-        match (
-            k.checked_sub(1).map(|k| &self.throttle[k]),
-            self.throttle.get(k),
-        ) {
-            (Some([a, x]), Some([b, y])) => x + (y - x) * (push - a) / (b - a),
-            (None, Some([_, x])) | (Some([_, x]), None) => *x,
-            (None, None) => 0.0,
-        }
     }
 }

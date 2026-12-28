@@ -50,7 +50,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
-  essai) essais DroneUi. "Ambiance Appareils Assistant Atelier AtelierBrouillon AtelierDuree AtelierEffet AtelierEtiquettes AtelierMessages AtelierOrigine AtelierRate AtelierRefus Brouillon Catalogue Commandes Course Decor DroneConseille EnVol Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Isolement Lecons LeconsLiaison LeconsManette LeconsVol Listes Manche Meteo Modes Mondes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
+  essai) essais DroneUi. "Ambiance Appareils Assistant Atelier AtelierBrouillon AtelierDuree AtelierEffet AtelierEtiquettes AtelierMessages AtelierOrigine AtelierRate AtelierRefus Brouillon Catalogue Commandes Course Decor DroneConseille Duel EnVol Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Isolement Lecons LeconsLiaison LeconsManette LeconsVol Listes Manche Meteo Modes Mondes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
   captures)
     IMAGE=(-RenderOffscreen -windowed -ResX=1920 -ResY=1080)
     essais DroneUiImage.Captures Captures "${IMAGE[@]}"

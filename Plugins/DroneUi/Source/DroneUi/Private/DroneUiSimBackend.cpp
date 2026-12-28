@@ -14,6 +14,7 @@
 
 static const TCHAR* const TimeTrialId = TEXT("etherfpv.base/contre-la-montre");
 static const TCHAR* const VersusId = TEXT("etherfpv.base/course-ordinateur");
+static const TCHAR* const DuelId = TEXT("etherfpv.base/duel-ordinateur");
 static const TCHAR* const FreeId = TEXT("etherfpv.base/vol-libre");
 static const TCHAR* const CalmId = TEXT("etherfpv.base/calme");
 
@@ -34,7 +35,7 @@ void FDroneUiSimBackend::ReadContents()
 	SimDrones.Reset();
 	SimWeathers.Reset();
 	SimWorlds.Reset();
-	bTimeTrial = bVersus = false;
+	bTimeTrial = bVersus = bDuel = false;
 	for (const FDroneContent& One : Sim.GetContents())
 	{
 		auto Fill = [&](FDroneUiContent& Out)
@@ -96,6 +97,11 @@ void FDroneUiSimBackend::ReadContents()
 		{
 			bVersus = One.State == EDroneContentState::Available && Sim.HasRivals();
 		}
+		else if (One.Kind == TEXT("mode") && One.Id == DuelId)
+		{
+			bDuel = One.State == EDroneContentState::Available && Sim.HasRivals();
+			Arena = bDuel ? Sim.DuelMap() : FString();
+		}
 	}
 }
 
@@ -126,6 +132,15 @@ static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)
 		Out.Rivals = Choice.Rivals;
 		Out.Level = Choice.Level;
 	}
+	else if (Choice.Mode == EDroneUiMode::Duel)
+	{
+		Out.Mode = DuelId;
+		Out.Rivals = 1;
+		Out.Level = Choice.Level;
+		Out.Cone = Choice.Cone;
+		// « Calme » est la seule météo permise, et le simulateur n'en veut aucune.
+		Out.Weather.Reset();
+	}
 	Out.World = Choice.World;
 	return Out;
 }
@@ -149,6 +164,10 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	if (!bBetaflight)
 	{
 		return { EKind::Refused, { TEXT("refus.betaflight.absent"), {} } };
+	}
+	if (Choice.Mode == EDroneUiMode::Duel)
+	{
+		return Choice.Weather.IsEmpty() || Choice.Weather == CalmId ? FDroneUiVerdict{ EKind::Duel } : FDroneUiVerdict{ EKind::Refused, { TEXT("refus.duel.meteo"), {} } };
 	}
 	const bool bFree = Choice.Mode == EDroneUiMode::Free;
 	const FDroneUiWeather* Weather = SimWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });

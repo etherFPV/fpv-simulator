@@ -1,7 +1,8 @@
 //! Un adversaire vu du jeu. Rien de ce qu'il écrit n'est cru sans contrôle, et le jeu ne l'attend
 //! jamais : muet, trop bavard ou incohérent, il est perdu et la course continue sans lui.
 use crate::clock::Call;
-use crate::message::{MAX_LINE, Message, VERSION, now_ns};
+use crate::message::{MAX_LINE, Message, Told, VERSION, now_ns};
+use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
 use std::marker::PhantomData;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -104,6 +105,7 @@ impl Reader {
                 let onward = p.at_ns > std::mem::replace(&mut self.pose_ns, p.at_ns);
                 onward && p.at_ns <= now + AHEAD_NS
             }
+            Message::Shape(_) => self.pose_ns > 0,
             Message::Ready => !self.flying && !std::mem::replace(&mut self.ready, true),
             Message::Late { .. } => self.flying && !std::mem::replace(&mut self.late, true),
             Message::Flying => !std::mem::replace(&mut self.flying, true),
@@ -144,6 +146,8 @@ pub struct Opponent {
     /// Sa fermeture lui demande de s'arrêter. Une prise, pas un tube : écrire à un programme mort
     /// donne une erreur, sans le signal qui tuerait le jeu.
     input: Option<UnixStream>,
+    /// Lignes qui n'ont pas encore pu partir.
+    waiting: VecDeque<String>,
     output: ChildStdout,
     errors: ChildStderr,
     error_text: Vec<u8>,
@@ -168,6 +172,7 @@ impl Opponent {
         let errors = child.stderr.take().ok_or_else(missing)?;
         let opponent = Self {
             input: Some(input),
+            waiting: VecDeque::new(),
             child: Some(child),
             output,
             errors,
@@ -196,6 +201,23 @@ impl Opponent {
         }
         self.hear_errors();
         out
+    }
+
+    /// Dit quelque chose à l'adversaire d'un duel, sans jamais attendre. S'il ne lit pas, une pose est
+    /// perdue ; le reste part plus tard, dans l'ordre.
+    pub fn tell(&mut self, what: &Told) {
+        if !matches!(what, Told::Pose(_)) {
+            self.waiting.push_back(format!("{what}\n"));
+        }
+        while let Some(line) = self.waiting.front() {
+            if !send(&mut self.input, line) {
+                return;
+            }
+            self.waiting.pop_front();
+        }
+        if matches!(what, Told::Pose(_)) {
+            send(&mut self.input, &format!("{what}\n"));
+        }
     }
 
     /// Donne un ordre, sans jamais attendre. Un adversaire qui n'en lit plus est perdu.
@@ -280,6 +302,12 @@ impl Opponent {
     }
 }
 
+/// Une ligne courte entre entière dans la prise, ou pas du tout.
+fn send(input: &mut Option<UnixStream>, line: &str) -> bool {
+    let sent = input.as_mut().map(|i| i.write(line.as_bytes()));
+    matches!(sent, Some(Ok(n)) if n == line.len())
+}
+
 impl Drop for Opponent {
     /// Ne fait jamais attendre le jeu : un autre fil lui laisse une demi-seconde pour s'arrêter et
     /// effacer son dossier, puis le tue.
@@ -347,6 +375,34 @@ mod tests {
         let long = Message::Abandoned(why).to_string();
         assert!(pose.to_string().len() < 200 && long.len() < MAX_LINE);
         assert_eq!(Message::read(&pose.to_string()), Some(pose));
+        let shape = Message::Shape(crate::seat::Shape {
+            speed_mps: 4.25,
+            armed: true,
+            crashed: true,
+            laser: [0, 3, 1, 2],
+            ..Default::default()
+        });
+        assert_eq!(Message::read(&shape.to_string()), Some(shape));
+        for told in [
+            Told::Laser { rotor: 3, hits: 2 },
+            Told::Shot(glam::DVec3::new(-1.5, 2.0, 3.25)),
+            Told::Respawn(1),
+            Told::Pause,
+            Told::Resume,
+        ] {
+            assert_eq!(Told::read(&told.to_string()), Some(told));
+        }
+        for line in [
+            "HELICE 4 1",
+            "HELICE 0 4",
+            "TIR 0 NaN 0",
+            "TIR 0 0",
+            "DEPART -1",
+            "PAUSE 1",
+            "X 1",
+        ] {
+            assert_eq!(Told::read(line), None, "{line}");
+        }
         assert!(Message::read(&long).is_some());
         let line = Message::Abandoned("a\nARRIVEE 1".into()).to_string();
         assert!(!line.contains('\n'));
@@ -372,6 +428,11 @@ mod tests {
             "VOL\nPASSAGE 1 0",
             "VOL\nPASSAGE 1 3\nARRIVEE 0",
             "POSE 5 0 0 0 0 0 0 1\nPOSE 5 1 0 0 0 0 0 1",
+            "ETAT 0 1 0 0 0 1 0 0 0 0",
+            "POSE 5 0 0 0 0 0 0 1\nETAT NaN 1 0 0 0 1 0 0 0 0",
+            "POSE 5 0 0 0 0 0 0 1\nETAT 0 2 0 0 0 1 0 0 0 0",
+            "POSE 5 0 0 0 0 0 0 1\nETAT 0 1 0 0 0 1 0 0 0 4",
+            "POSE 5 0 0 0 0 0 0 1\nETAT 0 1 0 0 0 1 0 0 0",
             "VOL\nARRIVEE 1",
             "VOL\nVOL",
             "PRET\nPRET",
@@ -476,6 +537,38 @@ mod tests {
         assert_eq!(liar.lost(), Some("message refusé"));
         // Encore tenu par le jeu : c'est bien la perte qui l'arrête, pas la fermeture.
         until("toujours en marche", || state(pid) == Some('Z'));
+    }
+
+    /// Il ne lit plus : le jeu n'attend pas, les poses se perdent, les demandes arrivent ensuite, une
+    /// fois chacune et dans l'ordre.
+    #[test]
+    fn a_full_pipe_loses_poses_but_no_order() {
+        let mut busy = start("echo PILOTE 2; sleep 0.5; grep -v POSE >&2");
+        let pose = Told::Pose(crate::message::Pose {
+            at_ns: 1,
+            position: glam::DVec3::ZERO,
+            attitude: glam::DQuat::IDENTITY,
+        });
+        let before = now_ns();
+        for k in 0..4_000 {
+            busy.tell(&pose);
+            if k % 40 == 0 {
+                busy.tell(&Told::Respawn(k / 40));
+            }
+        }
+        assert!(now_ns() - before < SECOND_NS / 4, "le jeu a attendu");
+        assert!(!busy.waiting.is_empty(), "le tube n'a jamais été plein");
+        until("demandes perdues", || {
+            busy.tell(&pose);
+            busy.poll();
+            busy.waiting.is_empty()
+        });
+        busy.input = None;
+        let all: String = (0..100).map(|k| format!("DEPART {k}\n")).collect();
+        until("demandes non lues", || {
+            busy.poll();
+            busy.errors() == all
+        });
     }
 
     #[test]

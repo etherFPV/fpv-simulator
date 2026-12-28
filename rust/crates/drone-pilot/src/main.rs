@@ -1,5 +1,6 @@
 //! Un drone adverse : son réseau, son Betaflight et sa simulation, dans un programme à part. Il peut
 //! planter ou être tué sans toucher au vol du joueur.
+mod duel;
 mod folder;
 
 use crate::folder::Folder;
@@ -37,6 +38,10 @@ drone-pilot CARTE [options], depuis la racine du dépôt : un drone adverse vole
   --niveau NIVEAU        debutant, moyen ou bon (moyen)
   --graine N             défauts du pilote (1)
   --tours N              de 1 à 20 (3)
+  --duel REGLES          duel laser sur cette carte : mode de l'extension, ou fichier `.toml` ; écoute
+                         alors le jeu sur son entrée
+  --degats REGLAGE       en duel, chocs : aucun, simplifie ou realiste (realiste)
+  --paquet DOSSIER       en duel, un paquet `.dsmap` hors du catalogue, à la place de la carte
   --extension DOSSIER    extensions/etherfpv.base
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --place N              course lancée par le jeu : départ N, de 1 à 3, à côté du joueur ; attend les
@@ -79,8 +84,8 @@ fn say(message: &Message) {
     let _ = writeln!(std::io::stdout(), "{message}");
 }
 
-/// Dit cette pose si le jeu lit assez vite. Sinon elle est perdue, ce qui ne gêne personne.
-fn show(pose: message::Pose) {
+/// Dit cela si le jeu lit assez vite. Sinon c'est perdu, ce qui ne gêne personne.
+fn show(message: &Message) {
     let mut out = libc::pollfd {
         fd: libc::STDOUT_FILENO,
         events: libc::POLLOUT,
@@ -89,7 +94,7 @@ fn show(pose: message::Pose) {
     // SAFETY: `out` est valide pendant l'appel, qui n'attend pas. Un tube prêt a la place d'une ligne.
     let ready = unsafe { libc::poll(&mut out, 1, 0) } == 1 && out.revents & libc::POLLOUT != 0;
     if ready {
-        say(&Message::Pose(pose));
+        say(message);
     }
 }
 
@@ -99,6 +104,11 @@ struct Options {
     level: Level,
     seed: u64,
     laps: usize,
+    /// Règles d'un duel : il ne suit alors aucun tracé.
+    duel: Option<String>,
+    damage: Damage,
+    package: Option<PathBuf>,
+    level_name: String,
     /// Absente : vol seul, sans attendre d'ordre.
     place: Option<u32>,
     extension: PathBuf,
@@ -114,6 +124,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
         level: Level::named("moyen")?,
         seed: 1,
         laps: 3,
+        duel: None,
+        damage: Damage::Realistic,
+        package: None,
+        level_name: "moyen".into(),
         place: None,
         extension: "extensions/etherfpv.base".into(),
         elf: "external/betaflight/obj/main/betaflight_SITL.elf".into(),
@@ -124,7 +138,20 @@ fn options(mut args: impl Iterator<Item = String>) -> Option<Options> {
         let value = args.next()?;
         match name.as_str() {
             "--drone" => o.drone = value,
-            "--niveau" => o.level = Level::named(&value)?,
+            "--niveau" => {
+                o.level = Level::named(&value)?;
+                o.level_name = value;
+            }
+            "--duel" => o.duel = Some(value),
+            "--degats" => {
+                o.damage = match value.as_str() {
+                    "aucun" => Damage::Off,
+                    "simplifie" => Damage::Simplified,
+                    "realiste" => Damage::Realistic,
+                    _ => return None,
+                }
+            }
+            "--paquet" => o.package = Some(value.into()),
             "--graine" => o.seed = value.parse().ok()?,
             "--tours" => o.laps = value.parse().ok().filter(|n| (1..=20).contains(n))?,
             "--place" => o.place = Some(value.parse().ok().filter(|n| (1..=3).contains(n))?),
@@ -192,11 +219,11 @@ impl Flight {
         if now - self.shown_ns >= POSE_NS {
             self.shown_ns = now;
             let pose = self.session.sample(1e-9 * POSE_AGE_NS as f64);
-            show(message::Pose {
+            show(&Message::Pose(message::Pose {
                 at_ns: now - POSE_AGE_NS,
                 position: pose.position,
                 attitude: pose.attitude,
-            });
+            }));
         }
         let s = self.session.snapshot();
         let step = s.poses[s.poses.len() - 1].step;
@@ -344,6 +371,9 @@ fn run(
     drone_bf_link::isolate()
         .map_err(|e| End::Impossible(format!("réseau isolé refusé par le système : {e}")))?;
     follow_to_death(parent).map_err(lost)?;
+    if let Some(rules) = o.duel.clone() {
+        return Err(duel::run(&o, &rules, workdir));
+    }
     let parent_gone = Arc::new(AtomicBool::new(false));
     let told = parent_gone.clone();
     let clock = Arc::new(Mutex::new(Clock::default()));

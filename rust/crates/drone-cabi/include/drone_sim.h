@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 32
+#define DS_API_VERSION 34
 
 #define DS_OK 0
 
@@ -474,6 +474,99 @@
 #define DS_LEVEL_MEDIUM 1
 
 #define DS_LEVEL_GOOD 2
+
+/*
+ Duel laser contre l'ordinateur : voir `add_opponent` et `get_duel`. Aucun record.
+ */
+#define DS_MODE_DUEL 4
+
+/*
+ Duel. `seat` : la place concernée, 0 pour le joueur ; `object` : `DS_DUEL_*` ci-dessous ;
+ `text` : à montrer, parfois vide.
+ */
+#define DS_EVENT_DUEL 20
+
+/*
+ Cette place vient d'être touchée.
+ */
+#define DS_DUEL_HIT 0
+
+/*
+ Cette place repart d'un départ. Le joueur doit armer de nouveau.
+ */
+#define DS_DUEL_RESPAWN 1
+
+/*
+ Cette place a ses quatre hélices comme neuves.
+ */
+#define DS_DUEL_REPAIRED 2
+
+/*
+ `DsDuel.result` est connu.
+ */
+#define DS_DUEL_OVER 3
+
+/*
+ Le duel ne peut pas se jouer ici : `text` dit pourquoi, `data[0]` aussi (`DS_REFUSED_*`). Le vol
+ continue, sans duel.
+ */
+#define DS_DUEL_REFUSED 4
+
+/*
+ Cette place est restée posée trop longtemps : l'autre marque un point, sans touche.
+ */
+#define DS_DUEL_IDLE 5
+
+/*
+ `data[0]` de `DS_DUEL_REFUSED`, pour dire la raison dans une autre langue que `text`.
+ L'adversaire n'a pas démarré, ou n'est pas prêt après une minute.
+ */
+#define DS_REFUSED_RIVAL 0
+
+/*
+ Le système ne donne pas la priorité temps réel.
+ */
+#define DS_REFUSED_PRIORITY 1
+
+/*
+ Machine trop lente pour deux drones.
+ */
+#define DS_REFUSED_BUSY 2
+
+/*
+ Le drone du joueur n'est pas prêt après une minute.
+ */
+#define DS_REFUSED_PLAYER 3
+
+/*
+ `DsDuel.result`
+ */
+#define DS_RESULT_NONE 0
+
+#define DS_RESULT_WON 1
+
+#define DS_RESULT_LOST 2
+
+#define DS_RESULT_DRAW 3
+
+/*
+ Adversaire perdu : ni victoire, ni défaite.
+ */
+#define DS_RESULT_NO_RESULT 4
+
+/*
+ Voir `DS_DUEL_REFUSED`.
+ */
+#define DS_RESULT_REFUSED 5
+
+/*
+ Largeur du tir, la même pour les deux places.
+ */
+#define DS_CONE_BEGINNER 0
+
+#define DS_CONE_NORMAL 1
+
+#define DS_CONE_EXPERT 2
 
 /*
  Joueur compris.
@@ -1500,7 +1593,7 @@ typedef struct DsDamage {
 typedef struct DsVehicle {
   double camera_pos_m[3];
   /*
-   Vers le haut, en radians.
+   Vers le haut, en radians. En duel, celle du mode : l'axe du tir est le centre de l'image.
    */
   double camera_tilt_rad;
   /*
@@ -2102,7 +2195,10 @@ typedef struct DsOpponent {
    `DS_LEVEL_*`
    */
   uint32_t level;
-  uint32_t reserved;
+  /*
+   En duel, `DS_CONE_*` ; en course, 0.
+   */
+  uint32_t cone;
 } DsOpponent;
 
 typedef struct DsRaceSeat {
@@ -2370,6 +2466,127 @@ typedef struct DsWorkshopPart {
   double values[3];
 } DsWorkshopPart;
 
+typedef struct DsDuelSeat {
+  /*
+   Touches réussies.
+   */
+  uint32_t score;
+  /*
+   Points dus à l'inactivité de l'autre. Ils comptent avec `score` pour gagner, sans être des
+   touches.
+   */
+  uint32_t idle_points;
+  /*
+   Les deux réunis : ce qui fait gagner.
+   */
+  uint32_t points;
+  uint32_t respawns;
+  /*
+   Touches reçues par chaque hélice, de 0 à 3 : elle pousse moins à chacune.
+   */
+  uint32_t rotor_hits[4];
+  /*
+   De 0 à 1 : touche.
+   */
+  double gauge;
+  /*
+   Avant de pouvoir tirer de nouveau, de 1 à 0.
+   */
+  double reload;
+  /*
+   Temps passé posé au stand, de 0 à 1 : réparé.
+   */
+  double repair;
+  /*
+   Avant la réapparition demandée ; 0 : aucune.
+   */
+  uint64_t respawn_ns;
+  /*
+   Posée trop longtemps : avant de donner un point à l'autre ; 0 : rien à dire. Redécoller, et
+   rester en vol une seconde, efface ce compte.
+   */
+  uint64_t idle_ns;
+  /*
+   1 : l'autre drone n'est caché par rien. Seulement alors, montrer son contour.
+   */
+  uint32_t sees;
+  /*
+   1 : ne peut ni tirer, ni être touchée.
+   */
+  uint32_t is_protected;
+  /*
+   1 : tombée. Le joueur demande à repartir en baissant l'interrupteur, ou par `game_command`.
+   */
+  uint32_t fallen;
+  /*
+   1 : touchée depuis moins d'une seconde.
+   */
+  uint32_t shot;
+  /*
+   D'où venait ce tir, vu de dessus et du nez du drone : 0 devant, positif à droite, en radians.
+   */
+  double shot_bearing_rad;
+  /*
+   Le joueur : toujours 0, `sample` le donne. 0 aussi avant la première pose de l'adversaire et
+   après la fin.
+   */
+  uint32_t shown;
+  uint32_t reserved;
+  /*
+   Comme dans `DsSeatState`, au même instant que `sample` avec ce retard.
+   */
+  double position_m[3];
+  double attitude_wxyz[4];
+  double velocity_mps[3];
+} DsDuelSeat;
+
+/*
+ Où un drone posé retrouve ses hélices.
+ */
+typedef struct DsStand {
+  double center_m[3];
+  double radius_m;
+  /*
+   Avant de servir de nouveau ; 0 : libre.
+   */
+  uint64_t rest_ns;
+} DsStand;
+
+/*
+ Duel en cours ou fini.
+ */
+typedef struct DsDuel {
+  /*
+   `DS_RESULT_*`
+   */
+  uint32_t result;
+  /*
+   `DS_LEVEL_*` de l'adversaire.
+   */
+  uint32_t level;
+  /*
+   `DS_CONE_*`
+   */
+  uint32_t cone;
+  /*
+   `points` pour gagner avant la fin du temps.
+   */
+  uint32_t touches;
+  /*
+   Temps de jeu restant. Il s'arrête pendant une protection.
+   */
+  uint64_t left_ns;
+  /*
+   Rayon du cercle de visée, en part de la demi-largeur de l'image du drone.
+   */
+  double cone_in_image;
+  /*
+   Place 0 : le joueur.
+   */
+  struct DsDuelSeat seats[2];
+  struct DsStand stands[2];
+} DsDuel;
+
 /*
  Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
 
@@ -2428,6 +2645,9 @@ typedef struct DsApi {
                    const char *workdir,
                    uint64_t seed);
   int32_t (*set_paused)(struct DsSession *s, uint32_t paused);
+  /*
+   En duel, `DS_ERROR_STATE` si le joueur n'est pas tombé.
+   */
   int32_t (*reset)(struct DsSession *s, uint32_t seat);
   /*
    Relance Betaflight après un plantage.
@@ -2561,12 +2781,12 @@ typedef struct DsApi {
                          double *winds);
   /*
    Mode de jeu du catalogue, après la fin de `load_map` et avant `start` ; un nouveau
-   `load_map` le retire. Une course sur une carte sans parcours est refusée. Sans mode : ni
-   règles, ni chronomètre. Attend le disque.
+   `load_map` le retire. Une course sur une carte sans parcours est refusée, un duel hors de sa
+   carte aussi. Sans mode : ni règles, ni chronomètre. Attend le disque.
    */
   int32_t (*load_mode)(struct DsSession *s, const struct DsCatalog *c, const char *id);
   /*
-   `DS_COMMAND_*`. `DS_ERROR_STATE` sans mode.
+   `DS_COMMAND_*`. `DS_ERROR_STATE` sans mode, ou en duel si le joueur n'est pas tombé.
    */
   int32_t (*game_command)(struct DsSession *s, uint32_t command);
   /*
@@ -2756,9 +2976,9 @@ typedef struct DsApi {
    */
   int32_t (*get_lesson_zone)(struct DsSession *s, struct DsLessonZone *out);
   /*
-   Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
-   avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
-   carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
+   Ajoute un adversaire, trois au plus, un seul en duel, après un `load_mode` de genre
+   `DS_MODE_VERSUS` ou `DS_MODE_DUEL` et avant `start`, qui les lance tous. Refusé en course si
+   l'ordinateur ne connaît pas de tracé de cette carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
    `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
    arrête. Attend le disque.
    */
@@ -2886,6 +3106,11 @@ typedef struct DsApi {
    ni corps ni choc dans la physique. Mêmes erreurs que `get_game_text`.
    */
   int32_t (*get_lesson_person)(struct DsSession *s, struct DsLessonZone *out);
+  /*
+   Duel en cours ou fini. `DS_ERROR_STATE` hors d'un duel, ou avant `start`. Suit `poll_events`,
+   au rythme qu'on veut : les touches se jugent à chaque pas du vol, pas ici.
+   */
+  int32_t (*get_duel)(struct DsSession *s, double delay_s, struct DsDuel *out);
 } DsApi;
 
 #ifdef __cplusplus
