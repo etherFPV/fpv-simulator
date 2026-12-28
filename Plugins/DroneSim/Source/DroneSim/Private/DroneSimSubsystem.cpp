@@ -352,7 +352,7 @@ bool UDroneSimSubsystem::ReopenContents()
 
 bool UDroneSimSubsystem::IsCatalogRead() const
 {
-	return (ReadingRecords.IsValid() && !ReadingRecords.IsReady()) || (Closing.IsValid() && !Closing.IsReady()) || (LessonReader && LessonReader->IsReading());
+	return (ReadingRecords.IsValid() && !ReadingRecords.IsReady()) || (Tuning.IsValid() && !Tuning.IsReady()) || (Closing.IsValid() && !Closing.IsReady()) || (LessonReader && LessonReader->IsReading());
 }
 
 void UDroneSimSubsystem::ForgetReadings()
@@ -478,10 +478,35 @@ TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, c
 		OutError = Session ? DroneSim::Said(TEXT("refus.occupe"), DroneSim::IsEnglish()) : GetCatalogError();
 		return nullptr;
 	}
-	// Un vol qui se ferme tient encore les ports de Betaflight.
-	WaitClosed();
 	TakeContents();
-	return FDroneSimTuner::Open(Catalog, Drone, World, BetaflightProgram(), BetaflightFolder(Drone), OutError);
+	if (Fresh)
+	{
+		// Au sortir de l'atelier, le drone à régler peut n'être que dans le catalogue qui se relit.
+		WaitClosed();
+		TakeContents();
+	}
+	// Un vol qui se ferme tient encore les ports de Betaflight ; ces réglages aussi, ensuite. Sinon, personne n'attend sur le thread du jeu.
+	TUniquePtr<FDroneSimTuner> Out = FDroneSimTuner::Open(Catalog, Drone, World, BetaflightProgram(), BetaflightFolder(Drone), Closing, [This = TWeakObjectPtr<UDroneSimSubsystem>(this)](const TSharedFuture<void>& End)
+		{
+			if (UDroneSimSubsystem* Sim = This.Get(); Sim && Sim->Catalog)
+			{
+				// L'atelier a pu se fermer entre-temps : son thread remplit encore `Fresh`.
+				Sim->Closing = Async(EAsyncExecution::Thread, [Before = Sim->Closing, End]
+					{
+						if (Before.IsValid())
+						{
+							Before.Wait();
+						}
+						End.Wait();
+					});
+			}
+			else
+			{
+				End.Wait();
+			}
+		});
+	Tuning = Out->GetOpening();
+	return Out;
 }
 
 const FDroneRecords* UDroneSimSubsystem::ReadRecords(const FDroneFlightChoice& Choice)
