@@ -32,7 +32,8 @@ Conception : `2026-12-27-carte-poursuite-foret-design.md`, section 5. Approuvé 
 **Temps 1 : la suite du tronc**
 - [x] Essais, chacun vu échouer : option absente, mêmes octets ; une cime par tronc debout, aucune sur un tronc couché ; même modèle après le déplacement d'un portique lointain.
 - [x] `arbres.py` écrit les formes dans `map-core/src/tops.rs`, d'après le squelette d'ez-tree, et refuse un écart de plus de 5 cm avec l'écorce du modèle. Mesuré : 3,3 cm au pire, 11 à 26 points par arbre. `arbres.sh` refuse une table différente de celle du dépôt.
-- [x] Couche `vegetation.forest` : `solid_branches` (`none` ou `trunk` à ce temps), six matières après le filet, objets `<arbre>/cime`. Retirer un arbre par une retouche demande de retirer aussi sa cime.
+- [x] Couche `vegetation.forest` : `solid_branches` (`none` ou `trunk` à ce temps), six matières après le filet, objets `<arbre>/cime`. Une retouche de l'arbre emporte sa cime.
+- [x] Le couloir reste libre sur toute la hauteur de la forme : au besoin, un autre tour, puis un autre modèle ; sans solution, pas d'arbre. Rayon demandé de 0,2 m au moins : plus fin, des cartes sont refusées car trop denses.
 - [ ] Jeu : le modèle affiché vient de la matière. Un essai avec ces matières (aucun arbre ajouté) et un sans (un arbre en image par tronc).
 - [ ] Coût du calcul de vol, machine calme : au contact et en vol, contre les limites de F1. Durée de l'examen de la carte, avant et après.
 - [ ] Vent : il se calcule autour des objets solides. Mesurer sa durée et sa mémoire avec 430 cimes de plus, et comparer le vent sous les arbres, sans et avec l'option. Il tient déjà compte d'un sous-bois : rien ne doit compter deux fois.

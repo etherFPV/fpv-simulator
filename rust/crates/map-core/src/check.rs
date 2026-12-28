@@ -1,4 +1,6 @@
-use crate::document::{BandoParams, Layer, LayerContent, Op, Override, PieceMaterial, SCHEMA};
+use crate::document::{
+    BandoParams, Layer, LayerContent, Op, Override, PieceMaterial, SCHEMA, SolidBranches,
+};
 use crate::interior::{MIN_ROOM_M, rooms_fit};
 use crate::layout::mm;
 use crate::overrides::layer_of;
@@ -311,6 +313,18 @@ fn content(content: &LayerContent, size: [f64; 2], path: &str) -> Result {
             bounded("density_per_ha", p.density_per_ha)?;
             bounded("corridor_m", p.corridor_m)?;
             bounded("trunk_radius_m", p.trunk_radius_m)?;
+            let thick = p.trunk_radius_m >= forest::SOLID_RADIUS_M;
+            ensure(
+                p.solid_branches == SolidBranches::None || thick,
+                &at("trunk_radius_m"),
+                || {
+                    format!(
+                        "vaut {}, {} au moins avec solid_branches : plus fins, les hauts d'arbres serrent trop de triangles au même endroit",
+                        p.trunk_radius_m,
+                        forest::SOLID_RADIUS_M
+                    )
+                },
+            )?;
             let most = forest::densest(p.trunk_radius_m);
             ensure(p.density_per_ha <= most, &at("density_per_ha"), || {
                 format!(

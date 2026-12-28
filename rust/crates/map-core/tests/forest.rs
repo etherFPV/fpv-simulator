@@ -662,3 +662,107 @@ fn moving_a_gate_keeps_distant_tops() {
     }
     assert!(same > 50, "{same}");
 }
+
+#[test]
+fn leaning_tops_stay_out_of_the_corridor() {
+    let (mut close, mut low) = (f64::INFINITY, 0);
+    for seed in 0..3 {
+        // Troncs courts et portiques hauts : le vol passe entre les cimes.
+        let mut d = wood(
+            seed,
+            json!({ "solid_branches": "trunk", "clear_trunk_m": 2, "corridor_m": 3,
+                "density_per_ha": 1000, "trunk_radius_m": 0.2 }),
+        );
+        for gate in d["course"]["elements"].as_array_mut().unwrap() {
+            gate["center_height_m"] = json!(4);
+        }
+        let b = made(&d);
+        let line = line(&d, &b);
+        for (key, (i, _)) in tops(&b) {
+            let at = DVec3::from_array(i.position);
+            let turn = glam::DQuat::from_xyzw(
+                i.rotation_wxyz[1],
+                i.rotation_wxyz[2],
+                i.rotation_wxyz[3],
+                i.rotation_wxyz[0],
+            );
+            let place = |v: &[f32; 3]| at + turn * DVec3::from_array(v.map(f64::from)) * i.scale;
+            let all: Vec<_> = b.scene.meshes[i.mesh as usize]
+                .vertices
+                .iter()
+                .map(place)
+                .collect();
+            // Arêtes le long du tronc : le sommet de même rang, un anneau plus haut.
+            // Loin du tracé, rien à voir.
+            let foot = line.iter().flatten().map(|d| d.position_m.truncate());
+            if !foot.into_iter().any(|p| p.distance(at.truncate()) < 6.0) {
+                continue;
+            }
+            for pair in all[..all.len() - 2].windows(9) {
+                for k in 0..=20 {
+                    let p = pair[0].lerp(pair[8], f64::from(k) / 20.0);
+                    let dots = line.iter().flatten();
+                    let dots = dots.filter(|d| (d.position_m.z - p.z).abs() < 0.5);
+                    let near = dots.map(|d| d.position_m.truncate().distance(p.truncate()));
+                    let near = near.fold(f64::INFINITY, f64::min);
+                    // 2 cm : pas du tracé et du contrôle.
+                    assert!(near >= 1.5 - 0.02, "{seed} {key} : {near}");
+                    close = close.min(near);
+                    low += u32::from(near < 3.0);
+                }
+            }
+        }
+    }
+    // Assez de troncs au bord pour que la règle ait eu de quoi faire.
+    assert!(close < 1.6 && low > 500, "{close} {low}");
+}
+
+#[test]
+fn a_retouched_tree_takes_its_top_along() {
+    let mut d = wood(5, json!({ "solid_branches": "trunk" }));
+    let before = made(&d);
+    let mut keys = tops(&before).into_keys().filter(|k| !k.contains("virage"));
+    let (gone, moved, wall) = (
+        keys.next().unwrap(),
+        keys.next().unwrap(),
+        keys.next().unwrap(),
+    );
+    let document = Document::from_json(&d.to_string()).unwrap();
+    let prints: BTreeMap<_, _> = map_core::list_objects(&document)
+        .unwrap()
+        .into_iter()
+        .map(|o| (o.key, o.fingerprint))
+        .collect();
+    d["overrides"] = json!([
+        { "id": "a", "op": "remove", "target": gone, "expect": prints[&gone] },
+        { "id": "b", "op": "move", "target": moved, "expect": prints[&moved], "offset_m": [0.5, 0, 0.2] },
+        { "id": "c", "op": "replace", "target": wall, "expect": prints[&wall], "size_m": [1, 1, 2] },
+    ]);
+    let after = made(&d);
+    assert!(after.conflicts.is_empty(), "{:?}", after.conflicts);
+    let (old, new) = (tops(&before), tops(&after));
+    assert!(!new.contains_key(&gone) && !new.contains_key(&wall));
+    assert_eq!(new.len(), old.len() - 2);
+    let shift =
+        DVec3::from_array(new[&moved].0.position) - DVec3::from_array(old[&moved].0.position);
+    assert!(
+        (shift - DVec3::new(0.5, 0.0, 0.2)).length() < 1e-9,
+        "{shift}"
+    );
+}
+
+#[test]
+fn thin_trunks_have_no_solid_top() {
+    let refused = |kind: &str, radius: f64| {
+        let d = wood(
+            5,
+            json!({ "solid_branches": kind, "trunk_radius_m": radius }),
+        );
+        Document::from_json(&d.to_string())
+            .and_then(|d| build(&d, Quality::Final))
+            .err()
+    };
+    let e = refused("trunk", 0.19).unwrap();
+    assert!(e.to_string().contains("trunk_radius_m"), "{e}");
+    assert!(refused("trunk", 0.2).is_none() && refused("none", 0.19).is_none());
+}
