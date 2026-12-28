@@ -395,6 +395,29 @@ fn a_shelter_or_a_silence_does_not_count() {
     assert_eq!(idles(&m, 0).len(), 1);
 }
 
+/// Attendre un adversaire pas encore prêt n'est pas de l'inactivité ; le compte part quand il entre en jeu.
+#[test]
+fn waiting_for_the_other_to_be_ready_does_not_count() {
+    for seat in [0, 1] {
+        let mut m = Match::at_start(1);
+        m.drones[1 - seat].ready = false;
+        m.run(60_000);
+        let v = m.duel.view().seats;
+        assert!(!v[seat].protected && v[1 - seat].protected);
+        assert_eq!((v[seat].idle_left_ns, v[1 - seat].idle_points), (None, 0));
+        m.fly(1 - seat);
+        m.drones[1 - seat].ready = true;
+        while m.duel.view().seats[1 - seat].protected {
+            m.step();
+        }
+        let from = m.steps;
+        m.run(9_990);
+        assert!(idles(&m, seat).is_empty());
+        m.run(20);
+        assert_eq!(idles(&m, seat).len(), 1, "compte parti du pas {from}");
+    }
+}
+
 /// Le temps d'une réparation n'est pas de l'inactivité ; un stand qui ne répare rien n'est pas un abri.
 #[test]
 fn only_a_repair_excuses_staying_down() {

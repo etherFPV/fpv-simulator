@@ -555,7 +555,10 @@ impl Duel {
         let open = self.seats.iter().all(Seat::exposed);
         self.shoot(drones, open && age_ns <= OLD_NS, &clear, out);
         self.repair(drones, out);
-        self.idle(drones, clear, out);
+        // Avant que les deux aient été en jeu, le joueur attend l'autre : il ne se cache pas.
+        if open || self.played > 0 {
+            self.idle(drones, clear, out);
+        }
         for k in 0..SEATS {
             let far = self.farthest(drones[1 - k].position);
             if let Some(start) = self.seats[k].live(&drones[k], far, &self.mode.starts) {
