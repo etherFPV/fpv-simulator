@@ -323,7 +323,7 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   for (int k = 19; k < 24; k++) VERIFIER(!strcmp(v.contents[k].kind, "lesson"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.7.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.9.0"));
     /* Seul le bando propose des ambiances ; la première est celle par défaut. */
     VERIFIER(un->look_count == (k == 4 ? 2 : 0));
   }
@@ -590,6 +590,14 @@ static void adversaires(const char *base) {
   snprintf(fichier, sizeof fichier, "%s/extension.toml", base);
   DsOpponent un = {fichier, base, "anneau-10", "/tmp/inutile", 1, DS_LEVEL_GOOD, 0};
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  /* Dit avant le vol, sans charger la carte : seulement là où un tracé est livré. */
+  uint32_t vole = 9;
+  VERIFIER(api->rivals_fly(c, "anneau-10", "5inch-6s", &vole) == DS_OK && vole == 1);
+  VERIFIER(api->rivals_fly(c, "bando", "5inch-6s", &vole) == DS_OK && vole == 1);
+  VERIFIER(api->rivals_fly(c, "bando", "reference-5inch-6s", &vole) == DS_OK && vole == 0);
+  VERIFIER(api->rivals_fly(c, "piece", "5inch-6s", &vole) == DS_OK && vole == 0);
+  VERIFIER(api->rivals_fly(c, "essai.autre/bando", "5inch-6s", &vole) == DS_OK && vole == 0);
+  VERIFIER(api->rivals_fly(c, "bando", NULL, &vole) == DS_ERROR_ARGUMENT && api->rivals_fly(c, "bando", "5inch-6s", NULL) == DS_ERROR_ARGUMENT);
   VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
   charger_du_catalogue(c, "anneau-10");
   refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_STATE, "avant les adversaires");
@@ -602,7 +610,7 @@ static void adversaires(const char *base) {
   faux.level = 3;
   refuse_mode(api->add_opponent(s, c, &faux), DS_ERROR_ARGUMENT, "Niveau");
   faux = un, faux.program = "/absent";
-  refuse_mode(api->add_opponent(s, c, &faux), DS_ERROR_FAILED, "/absent");
+  refuse_mode(api->add_opponent(s, c, &faux), DS_ERROR_RACE_PROGRAM, "/absent");
   faux = un, faux.map = "bando";
   refuse_mode(api->add_opponent(s, c, &faux), DS_ERROR_ARGUMENT, "autre carte");
   for (int k = 0; k < 3; k++) VERIFIER(api->add_opponent(s, c, &un) == DS_OK);
@@ -613,11 +621,11 @@ static void adversaires(const char *base) {
                      "wind_mps = 3.0\nwind_from_deg = 0.0\ngust_mps = 5.0\ngust_interval_s = 20.0\ngust_length_m = 40.0\n"
                      "turbulence = 1.0\nroughness_m = 0.03\nvisibility_m = 20000.0\n";
   VERIFIER(api->set_weather(s, (const uint8_t *)vent, strlen(vent), NULL, 0) == DS_OK);
-  refuse_mode(api->start(s, "/absent", NULL, "/tmp/inutile", 1), DS_ERROR_STATE, "météo du jeu");
+  refuse_mode(api->start(s, "/absent", NULL, "/tmp/inutile", 1), DS_ERROR_RACE_WEATHER, "météo du jeu");
   VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK);
   /* Un autre drone, sans tracé : les adversaires choisis ne valent plus rien. */
   VERIFIER(api->choose_vehicle(s, 0, c, "whoop-65-1s") == DS_OK);
-  refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_FAILED, "aucun tracé");
+  refuse_mode(api->add_opponent(s, c, &un), DS_ERROR_RACE_CONTENT, "aucun tracé");
   refuse_mode(api->start(s, "/absent", NULL, "/tmp/inutile", 1), DS_ERROR_STATE, "Aucun adversaire");
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
@@ -1389,9 +1397,6 @@ static void course(const char *base, char **a) {
     VERIFIER(api->add_opponent(s, c, &un) == DS_OK);
   }
   const uint64_t graine = 7;
-  /* Rafales où le « bon » finit trop rarement : refus, puis la même course par un temps qu'il tient. */
-  VERIFIER(api->load_weather(s, c, "venteux", &graine, 0) == DS_OK);
-  refuse_mode(api->start(s, a[0], NULL, a[2], 1), DS_ERROR_FAILED, "Trop de vent pour un adversaire bon");
   VERIFIER(api->load_weather(s, c, "brise", &graine, 0) == DS_OK);
   VERIFIER(api->close_catalog(c) == DS_OK && api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);

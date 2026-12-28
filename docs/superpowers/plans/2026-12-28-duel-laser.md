@@ -267,7 +267,7 @@ Dix duels moyens sur le bando, graines 1 à 10 :
 
 ## Lot J : duel jouable (`drone-cabi`, `Plugins/`)
 - [x] API C 26 : `load_mode` d'un duel, `add_opponent` avec son cône, `get_duel` (deux places, jauges, stands, direction du tir, résultat), événement 20. Unreal ne calcule aucun angle. Caméra à l'inclinaison du mode dans `get_vehicle`. Un duel impossible, ou un adversaire qui ne démarre pas, est dit en une phrase et le vol continue. Essai C avec le vrai Betaflight ; neuf règles cassées, neuf vues échouer.
-- [x] Contenu de base 1.7.0 : arène et mode `duel-ordinateur`.
+- [x] Contenu de base 1.9.0 : arène et mode `duel-ordinateur`.
 - [ ] Image : réticule central, jauge autour, contour de l'adversaire **seulement** s'il est visible, direction du tir pendant 1 s, quatre hélices « bridées », stands, temps, score. Couleur **et** forme.
 - [ ] Caméra à l'inclinaison du mode ; même valeur que l'arbitre, vérifiée par une image : la cible au centre est à 0,5° près sur l'axe.
 - [ ] Menu : niveau, cône, réglage des chocs (« Réaliste » par défaut). Raison claire si le duel est indisponible.

@@ -3,6 +3,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "DroneGhost.h"
+#include "DroneRivals.h"
 #include "DroneSimConvert.h"
 #include "Engine/World.h"
 #include "DroneSimLibrary.h"
@@ -35,10 +36,13 @@ void FDroneRenderTest::ShowGhosts(AActor& Eye, const UCameraComponent& Camera)
 	// Mêmes couleurs que « ligne choisie » dans DroneUiStyle.
 	const FColor Color = Theme == TEXT("jour") ? FColor(0xb8, 0x00, 0x6e) : FColor(0xff, 0x4f, 0xb0);
 	const double Metres[] = { 5, 20, 60 };
+	const bool bRace = Theme == TEXT("adversaires");
+	DsRace Race = {};
+	Race.seat_count = 4;
 	const double Before = FPlatformTime::Seconds();
 	for (int32 i = 0; i < 3; ++i)
 	{
-		if (Ghosts.Num() <= i)
+		if (!bRace && Ghosts.Num() <= i)
 		{
 			Ghosts.Add(Eye.GetWorld()->SpawnActor<ADroneGhost>());
 		}
@@ -48,8 +52,24 @@ void FDroneRenderTest::ShowGhosts(AActor& Eye, const UCameraComponent& Camera)
 		Game.has_ghost = 1;
 		DroneSim::ToMetres(Camera.GetComponentLocation() + 100 * Metres[i] * Way.Vector(), Game.ghost_position_m);
 		DroneSim::ToWxyz(FRotator(-25, Way.Yaw + 30, 10).Quaternion(), Game.ghost_attitude_wxyz);
+		if (bRace)
+		{
+			DsRaceSeat& Seat = Race.seats[i + 1];
+			Seat.shown = 1;
+			FMemory::Memcpy(Seat.position_m, Game.ghost_position_m, sizeof(Seat.position_m));
+			FMemory::Memcpy(Seat.attitude_wxyz, Game.ghost_attitude_wxyz, sizeof(Seat.attitude_wxyz));
+			continue;
+		}
 		// Taille d'un 5 pouces [supposé] : aucun drone n'est choisi ici.
 		Ghosts[i]->Follow(Game, 35, Color, Camera.GetComponentLocation(), DroneSim::CmPerPixel(Camera));
+	}
+	if (bRace)
+	{
+		if (!Rivals.IsValid())
+		{
+			Rivals = Eye.GetWorld()->SpawnActor<ADroneRivals>();
+		}
+		Rivals->Follow(Race, 35, Camera.GetComponentLocation(), DroneSim::CmPerPixel(Camera));
 	}
 	GhostTimes.Add(1e6 * (FPlatformTime::Seconds() - Before));
 }

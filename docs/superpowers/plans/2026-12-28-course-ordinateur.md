@@ -109,7 +109,7 @@ Une faute est un ralentissement, jamais un choc voulu ; le virage large attend u
 
 - [x] **Chocs du « bon » après la bosse d'`anneau-10`** (17 arrivées sur 20 en « hiver »). Cause : au sommet, la force voulue est faible ; le pilote en retirait la traînée mesurée sur l'instant, qui monte avec le régime des hélices. Chaque correction en demandait donc une plus forte, jusqu'à se retourner. La mesure est lissée sur 30 ms [supposé] ; 80 ms donne le même résultat.
   - 28/12/2026, trois tours, « bon » : 20 sur 20 en « hiver » (et 20 sur 20 avec les graines 21 à 40), 20 en « brise », 18 en « venteux » (14 avant), 19 en « rafales ». « Moyen » et « débutant » : 19 ou 20 partout. Sans vent, un tour : 120 sur 120.
-  - Les rafales permises ne changent pas (décision 69).
+  - **Seconde série, 28/12/2026**, critère écrit avant : graines 21 à 40, trois tours, au moins 18 sur 20 pour chaque niveau et chaque météo, tout abandon compté. « Moyen » et « bon », rafales de 9 et de 13 m/s : 20 sur 20 dans les quatre cas, machine chargée. Les trois niveaux volent donc jusqu'à 13 m/s, la météo la plus dure du jeu (décision 69). Même série sur `bando` : 20, 20, 19 et 20 sur 20.
 
 ## Lot R : règles, dans `drone-rules`
 `Contest`, sans horloge ni fichier, reçoit les événements datés de chaque `Game`.
@@ -138,10 +138,11 @@ Essais avec Betaflight (`#[ignore]`) : un tour à 3 drones sans Unreal ; un adve
 ## Lot J : course jouable
 - [x] API 16 : `add_opponent(programme, extension, carte, dossier, graine, niveau)` avant `start`, `get_race` pour les poses, le classement et l'état ; événements `DS_EVENT_RACE`. Sans adversaire, rien ne change.
 - [x] Règles : décompte de 3 s puis attente de 0,5 à 2 s [supposé] ; premier faux départ, tout le monde recommence ; second, dernière place ; 60 s pour finir après le premier. Une réapparition refait le tour en cours.
-- [ ] Drones adverses sans collision, semi-transparents à moins de 3 m, genre et niveau toujours écrits (`DroneRivals`, `DroneVersus`). Écrit, pas compilé.
-- [ ] Écran : décompte, rang, tour, écart, résultats, abandon, temps faussé par une machine trop lente. Écrit, pas compilé.
-- [ ] Menu : nombre et niveau dans la ligne « Mode », car l'écran n'a pas la place d'une ligne de plus ; « Revanche » remplace « Réapparaître » dans la pause. Branche `course-menu`, posée sur les menus. Écrit, pas compilé.
+- [x] Drones adverses sans collision, semi-transparents à moins de 3 m, genre et niveau toujours écrits (`DroneRivals`, `DroneVersus`). Volé dans Unreal le 28/12/2026 (`essai-course`, `essai-arrivee`), images relues.
+- [x] Écran : décompte, rang, tour, écart, résultats, abandon, temps faussé par une machine trop lente. Volé dans Unreal le 28/12/2026 (`essai-course`, `essai-arrivee`), images relues.
+- [x] Menu : nombre et niveau dans la ligne « Mode », car l'écran n'a pas la place d'une ligne de plus ; « Revanche » remplace « Réapparaître » dans la pause. Branche `course-menu`, posée sur les menus. Volé dans Unreal le 28/12/2026 (`essai-course`, `essai-arrivee`), images relues.
 - [x] `drone-pilot` livré à côté de la bibliothèque : `composants.sh essai` fait voler une course avec les fichiers livrés.
+- [x] Le menu dit avant le vol qu'une carte ou un drone n'a pas de tracé, et nomme ceux qui en ont un, d'après l'extension (`rivals_fly`, API 22). Course, nouvelles et refus (`DS_ERROR_RACE_*`) en français et en anglais.
 - [ ] Acceptation : joueur automatique et N adversaires, 10 min, règle du lot M tenue, images relues.
 
 - [x] Faux départ : il se voit après le signal, les adversaires volent déjà. Ils sont donc relancés, et repartent du sol. Pause : les délais d'un adversaire se comptent en temps simulé. Betaflight figé 2 s : adversaire perdu, et c'est annoncé.

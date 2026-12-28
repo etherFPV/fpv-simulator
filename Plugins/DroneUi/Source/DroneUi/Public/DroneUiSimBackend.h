@@ -21,7 +21,7 @@ public:
 	void ShareInput(const TSharedRef<SWidget>& Ui);
 
 	/** Seulement les menus qui marchent. */
-	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Quit }; }
+	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Lessons, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Quit }; }
 	virtual bool IsDemo() const override { return false; }
 	virtual EDroneUiDevice Device() const override { return EDroneUiDevice::AtFlight; }
 	virtual bool IsCalibrated() const override { return true; }
@@ -32,6 +32,8 @@ public:
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return SimDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return SimWeathers; }
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
+	virtual bool HasVersus() const override { return bVersus; }
+	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual void EndFlight() override;
@@ -39,6 +41,11 @@ public:
 	virtual void Respawn() override { Sim.Respawn(); }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { FPlatformMisc::RequestExit(false); }
+
+	/** DroneUiSimLessons.cpp */
+	virtual const TArray<FDroneUiLesson>* Lessons() override;
+	virtual void StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs) override;
+	virtual TOptional<FDroneUiTryEnd> LastTry() const override;
 
 	/** DroneUiSimSettings.cpp */
 	virtual void KeepControls(bool bKeep, const FString& Device) override;
@@ -70,11 +77,12 @@ private:
 	TArray<FDroneUiMap> SimMaps;
 	TArray<FDroneUiDrone> SimDrones;
 	TArray<FDroneUiWeather> SimWeathers;
+	TArray<FDroneUiLesson> SimLessons;
 	TUniquePtr<FDroneSimControls> Reader;
 	FString ReaderError;
 	TUniquePtr<FDroneSimTuner> Bench;
 	bool bBetaflight = false;
-	bool bTimeTrial = false;
+	bool bTimeTrial = false, bVersus = false;
 	EOwner Owner = EOwner::Menu;
 	/** Décor posé, Betaflight démarre : la scène se dessine déjà sous le menu, sinon le vol s'ouvre sur un ciel noir. */
 	bool bStarting = false;

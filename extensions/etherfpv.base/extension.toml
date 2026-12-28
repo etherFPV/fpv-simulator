@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.7.0"
+version = "1.9.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"

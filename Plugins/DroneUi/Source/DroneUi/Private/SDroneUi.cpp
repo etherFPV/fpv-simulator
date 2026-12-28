@@ -335,13 +335,13 @@ void SDroneUi::Rebuild()
 
 	const TArray<FDroneUiModel::FRow> Rows = Model->Rows();
 	const int32 Selected = Model->Selected();
-	const double Top = bHome ? HomeTop : FlightTop, RowHeight = !bHome ? FlightRow : Rows.Num() > (Model->Screen() == EDroneUiScreen::Home ? 6 : 7) ? HomeSmallRow : HomeRow, Wide = MenuWidth();
+	const double Top = bHome ? HomeTop : FlightTop, RowHeight = !bHome ? FlightRow : !Model->Note().IsEmpty() || Rows.Num() > (Model->Screen() == EDroneUiScreen::Home ? 6 : 7) ? HomeSmallRow : HomeRow, Wide = MenuWidth();
 	const double MenuRight = (Margin + Wide) / Unit;
 	const bool bGo = !bHome && Selected == Rows.Num() - 1;
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
 
 	const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
-	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, Rows.Num(), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom, Pilot[EDroneUiOption::Colors] == 1 }, bSameScreen && !Settings.bReducedMotion);
+	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, FMath::Max(1, Rows.Num()), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom, Pilot[EDroneUiOption::Colors] == 1 }, bSameScreen && !Settings.bReducedMotion);
 
 	const TSharedRef<SOverlay> Stage = SNew(SOverlay);
 	const TSharedRef<SWidget> Head = SNew(SVerticalBox)
@@ -377,6 +377,10 @@ void SDroneUi::Rebuild()
 			];
 		}
 		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(Margin, 0, 0, HelpHeight + PanelGap)[Panel(Status)];
+	}
+	else if (const FString Note = Model->Note(); !Note.IsEmpty())
+	{
+		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(Margin, 0, 0, HelpHeight + PanelGap)[Panel(Text(Note, BodyText, T.Ink, false, Width - 2 * Margin - 2 * PanelPadX))];
 	}
 	else if (!bHome)
 	{

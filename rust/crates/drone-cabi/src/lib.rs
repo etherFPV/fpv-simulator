@@ -406,6 +406,14 @@ pub struct DsApi {
     /// Identifiant de la carte chargée, à noter avec chaque record : `outlook` s'en sert. Aucun
     /// effet sur le vol. Facultatif, après `load_map` et avant `start`.
     pub note_map: unsafe extern "C" fn(s: *mut DsSession, id: *const c_char) -> i32,
+    /// `out` vaut 1 si l'ordinateur a un tracé de cette carte pour ce drone, donc peut y faire la
+    /// course ; 0 sinon, contenu inconnu compris. N'attend pas le disque. Depuis tout thread.
+    pub rivals_fly: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        map: *const c_char,
+        drone: *const c_char,
+        out: *mut u32,
+    ) -> i32,
     /// Duel en cours ou fini. `DS_ERROR_STATE` hors d'un duel, ou avant `start`. Suit `poll_events`,
     /// au rythme qu'on veut : les touches se jugent à chaque pas du vol, pas ici.
     pub get_duel: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsDuel) -> i32,
@@ -490,6 +498,7 @@ static API: DsApi = DsApi {
     save_file,
     outlook,
     note_map,
+    rivals_fly,
     get_duel,
 };
 
@@ -687,6 +696,22 @@ unsafe fn question(q: &DsRecordQuery) -> Result<records::Query<'_>, Failure> {
             seed: q.seed.as_ref().copied(),
             shelter: q.shelter,
             damage: q.damage,
+        })
+    }
+}
+
+unsafe extern "C" fn rivals_fly(
+    c: *const DsCatalog,
+    map: *const c_char,
+    drone: *const c_char,
+    out: *mut u32,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        answer(out, std::ptr::null_mut(), 0, || {
+            let (c, map) = wanted(c, map)?;
+            let fly = c.rivals_fly(map, word(drone, "Drone manquant")?)?;
+            Ok((fly.into(), String::new()))
         })
     }
 }

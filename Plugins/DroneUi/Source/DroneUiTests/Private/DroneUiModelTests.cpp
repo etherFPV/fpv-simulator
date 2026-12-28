@@ -62,8 +62,12 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					// Les écrans des réglages ont trop de valeurs pour essayer toutes leurs combinaisons : DroneUi.Options les parcourt.
 					const bool bMore = M.Screen() >= EDroneUiScreen::Controls;
 					States.Add(Key, { Path, {}, M.Screen() == EDroneUiScreen::Home });
-					const FDroneUiModel::FRow Row = M.Rows()[M.Selected()];
-					Items.Add(FString::Printf(TEXT("%d %s %s"), (int32)M.Screen(), *Row.Label, *Row.Value));
+					// Une leçon qui charge n'a aucune ligne.
+					if (const TArray<FDroneUiModel::FRow> Rows = M.Rows(); Rows.IsValidIndex(M.Selected()))
+					{
+						const FDroneUiModel::FRow& Row = Rows[M.Selected()];
+						Items.Add(FString::Printf(TEXT("%d %s %s"), (int32)M.Screen(), *Row.Label, *Row.Value));
+					}
 					for (const EDroneUiAction Action : bMore ? TArray<EDroneUiAction>{ Back } : TArray<EDroneUiAction>{ Up, Down, Accept, Back })
 					{
 						Queue.Add_GetRef(Path).Add(Action);
@@ -80,8 +84,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Problèmes : sa première ligne.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0));
+			// Accueil : une ligne par menu. Avant le vol : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Problèmes : sa première ligne. Leçons : cinq lignes.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + 7 + 5 + 1 + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 0) + (Menu.Contains(EDroneUiEntry::Lessons) ? 5 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;
@@ -664,7 +668,11 @@ struct FFakeFlight : IDroneSimFlight
 {
 	TArray<FDroneContent> Contents;
 	FString None, FlownMode;
+	FDroneFlightChoice FlownChoice;
 	FDroneFlightView Flown;
+	TArray<FDroneLesson> Lessons;
+	virtual const TArray<FDroneLesson>* ReadLessons() override { return &Lessons; }
+	virtual const FDroneLessonEnd* GetLessonEnd() const override { return nullptr; }
 	/** Ce qui a été demandé en dernier, et la réponse ; vide : encore en lecture. */
 	FDroneFlightChoice Asked;
 	int32 Asks = 0;
@@ -695,6 +703,7 @@ struct FFakeFlight : IDroneSimFlight
 	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override
 	{
 		FlownMode = Choice.Mode;
+		FlownChoice = Choice;
 		Flown = View;
 	}
 	FDronePilotOptions Options;
@@ -714,6 +723,36 @@ struct FFakeFlight : IDroneSimFlight
 	virtual bool IsStickLost() const override { return false; }
 	virtual void Respawn() override {}
 };
+}
+
+DRONEUI_TEST(FDroneUiLessonLinkTest, "DroneUi.LeconsLiaison")
+
+/** La vraie liaison : sur la carte et avec le drone de la leçon, sans dégâts, dans la langue du jeu. */
+bool FDroneUiLessonLinkTest::RunTest(const FString&)
+{
+	FFakeFlight Flight;
+	FDroneLesson& One = Flight.Lessons.AddDefaulted_GetRef();
+	One.Id = TEXT("etherfpv.base/lecon-1");
+	One.Map = TEXT("etherfpv.base/terrain-ecole");
+	One.Drone = TEXT("etherfpv.base/5inch-6s");
+	One.Weather = TEXT("etherfpv.base/calme");
+	One.Note = TEXT("abîmée");
+	FDroneUiSimBackend Real(Flight);
+	const TArray<FDroneUiLesson>* Found = Real.Lessons();
+	if (!TestTrue(TEXT("lue, note comprise"), Found && Found->Num() == 1 && (*Found)[0].Note == One.Note))
+	{
+		return false;
+	}
+	for (const bool bEnglish : { true, false })
+	{
+		FDroneUiPrefs Prefs;
+		Prefs.Language = bEnglish ? TEXT("en") : TEXT("fr");
+		Real.StartLesson((*Found)[0], Prefs);
+		TestEqual(TEXT("langue du jeu"), Flight.Flown.bEnglish, bEnglish);
+	}
+	TestTrue(TEXT("choix de la leçon"), Flight.FlownChoice == FDroneFlightChoice{ One.Drone, One.Map, One.Weather, One.Id, 0 });
+	TestFalse(TEXT("sans fantôme"), Flight.Flown.Ghost.IsSet());
+	return true;
 }
 
 DRONEUI_TEST(FDroneUiModesTest, "DroneUi.Modes")

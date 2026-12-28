@@ -3,6 +3,7 @@
 
 #include "Async/Future.h"
 #include "DroneGeneratedMap.h"
+#include "DroneLessonFlight.h"
 #include "DroneSimFlight.h"
 #include "DroneSimLibrary.h"
 #include "Subsystems/GameInstanceSubsystem.h"
@@ -45,9 +46,12 @@ public:
 	virtual const FString& GetCatalogError() const override { return CatalogError; }
 	virtual bool HasBetaflight() const override;
 	virtual bool HasRivals() const override;
+	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
 	virtual FString GetSettingsFolder() const override;
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
+	virtual const TArray<FDroneLesson>* ReadLessons() override;
+	virtual const FDroneLessonEnd* GetLessonEnd() const override { return Lesson.GetEnd(); }
 	virtual void Fly(const FDroneFlightChoice& Choice, const FDroneFlightView& View) override;
 	virtual void SetOptions(const FDronePilotOptions& In) override { Options = In; }
 	const FDronePilotOptions& GetOptions() const { return Options; }
@@ -89,6 +93,9 @@ public:
 	const DsSeatState& GetState() const { return State; }
 	/** Règles et chronomètre, au même instant que GetState. Nul avant le vol. */
 	const DsGameState* GetGame() const { return bHasGame ? &Game : nullptr; }
+	bool IsLesson() const { return bHasGame && Game.kind == DS_MODE_LESSON; }
+	/** Consigne, conseil et zone de la leçon en vol. */
+	const FDroneLessonFlight& GetLesson() const { return Lesson; }
 	/** Course contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
 	const DsRace* GetRace() const { return bHasRace ? &Race : nullptr; }
 	/** Dernière nouvelle de la course, vide après quelques secondes. */
@@ -197,6 +204,7 @@ private:
 	bool bHasState = false;
 	DsGameState Game = {};
 	bool bHasGame = false;
+	FDroneLessonFlight Lesson;
 	DsRace Race = {};
 	bool bHasRace = false;
 	FString RaceNews;
@@ -242,6 +250,8 @@ private:
 	TFuture<FDroneRecords> ReadingRecords;
 	TOptional<FDroneFlightChoice> RecordsFor;
 	FDroneRecords Records;
+	/** Lit le catalogue : libéré avant lui. */
+	TUniquePtr<FDroneLessonReader> LessonReader = MakeUnique<FDroneLessonReader>();
 	/** Vols et cartes qui se ferment, hors du thread du jeu. */
 	TFuture<void> Closing;
 	/** Plus longue attente entre deux images pendant le chargement. */

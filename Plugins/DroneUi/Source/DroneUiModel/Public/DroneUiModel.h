@@ -1,13 +1,14 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #pragma once
 
+#include "DroneUiLessons.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiStick.h"
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems };
-constexpr int32 DroneUiScreens = 16;
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems };
+constexpr int32 DroneUiScreens = 17;
 enum class EDroneUiSetting : uint8 { Theme, Language };
 constexpr int32 DroneUiSettings = 2;
 /** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
@@ -69,7 +70,7 @@ public:
 	/** Change à chaque modification visible, sauf l'avancement d'un chargement, à relire dans `Verdict`. */
 	uint32 Revision() const { return Changes; }
 	EDroneUiScreen Screen() const { return Current; }
-	int32 Selected() const { return Chosen[(int32)Current]; }
+	int32 Selected() const { return School ? School->Selected() : Chosen[(int32)Current]; }
 	bool IsEditing() const { return BeforeEdit.IsSet(); }
 	bool IsLoading() const { return bLoading; }
 	const FDroneUiPrefs& Prefs() const { return Pilot; }
@@ -86,6 +87,8 @@ public:
 	FString Banner() const;
 	FString Subtitle() const;
 	TArray<FRow> Rows() const;
+	/** Leçons : progression, limites du simulateur, puis conseil après un essai ; ou vide. */
+	FString Note() const { return School ? School->Note() : FString(); }
 	/** Accueil : état de l'appareil et de Betaflight. */
 	TArray<FPair> Status() const;
 	/** Avant le vol : ce que change la ligne choisie. */
@@ -97,6 +100,8 @@ public:
 
 private:
 	int32 RowCount() const;
+	/** Suit l'écran des leçons ouvert, ou revient à l'accueil. */
+	void SyncSchool();
 
 	/** Ouverts depuis les réglages : DroneUiSettingsScreens.cpp. */
 	bool IsMore() const { return Current >= EDroneUiScreen::Controls; }
@@ -179,6 +184,8 @@ private:
 	/** Problème du contenu choisi, ou vide. */
 	TOptional<FDroneUiMessage> Problem(EDroneUiRow Row) const;
 	FDroneUiVerdict Judge() const;
+	/** Pourquoi l'ordinateur ne peut pas voler ces choix, avec ceux qui conviennent. */
+	TOptional<FDroneUiMessage> NoRivals() const;
 	/** Rang de la valeur choisie, ou INDEX_NONE. */
 	int32 Rank(int32 Row) const;
 	void SetRank(int32 Row, int32 Rank);
@@ -188,6 +195,10 @@ private:
 	/** Phrase d'une ligne dont le contenu n'est pas dans la liste. */
 	FString Unlisted(EDroneUiRow Row) const;
 	void Resume();
+	/** Demande le vol choisi, sauf refus. */
+	void Launch();
+	/** Avant la première course dans la liste des modes. */
+	int32 PlainModes() const { return Backend->HasTimeTrial() ? 2 : 1; }
 	void SetLanguage(const FString& Language);
 	/** Valeurs possibles d'une ligne de l'écran. */
 	TArray<FString> Options(int32 Row) const;
@@ -213,6 +224,10 @@ private:
 	bool bLastCalibrated = false;
 	EDroneUiBetaflight LastBetaflight = EDroneUiBetaflight::Stopped;
 	EDroneUiScreen Current = EDroneUiScreen::Home;
+	/** Leçons ouvertes : elles répondent à la place des autres menus, vol et pause compris. */
+	TSharedPtr<FDroneUiLessonsModel> School;
+	EDroneUiLessonScreen SchoolAt = EDroneUiLessonScreen::List;
+	uint32 SchoolSeen = 0;
 	/** Ligne choisie de chaque écran. */
 	int32 Chosen[DroneUiScreens] = {};
 

@@ -356,7 +356,16 @@ impl DsCatalog {
     /// L'ordinateur sait voler cette carte avec ce drone. Relit toute la carte.
     pub fn has_trace(&self, id: &[u8], drone: &DroneParams) -> Result<(), Failure> {
         let (catalog, id) = self.find(id)?;
-        catalog.trace(&id, drone).map(drop).map_err(failed)
+        catalog.trace(&id, drone).map(drop).map_err(no_trace)
+    }
+
+    /// Les adversaires ont-ils un tracé pour ces choix ? Sans rien lire sur le disque.
+    pub fn rivals_fly(&self, map: &[u8], drone: &[u8]) -> Result<bool, Failure> {
+        if known_to_rivals(map).is_err() || known_to_rivals(drone).is_err() {
+            return Ok(false);
+        }
+        let (catalog, map) = self.find(map)?;
+        Ok(catalog.lists_trace(&map, &resolve(drone)?))
     }
 
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {
@@ -368,13 +377,17 @@ pub fn failed(e: impl ToString) -> Failure {
     Failure::Failed(e.to_string())
 }
 
+fn no_trace(e: impl ToString) -> Failure {
+    Failure::Race(DS_ERROR_RACE_CONTENT, e.to_string())
+}
+
 /// Un adversaire ouvre seulement l'extension de base : le reste, il ne le trouverait pas.
 pub fn known_to_rivals(id: &[u8]) -> Result<(), Failure> {
     let id = resolve(id)?;
     if id.extension() == BASE {
         return Ok(());
     }
-    Err(failed(format!(
+    Err(no_trace(format!(
         "Partie impossible : les adversaires ne connaissent que les contenus du jeu, pas {id}"
     )))
 }

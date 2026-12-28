@@ -21,6 +21,8 @@ public:
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
+	virtual bool HasVersus() const override { return bVersus; }
+	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override { return !Untraced.Contains(Map) && !Untraced.Contains(Drone); }
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override { bPaused = bInPaused; }
 	virtual void Respawn() override 
@@ -30,6 +32,9 @@ public:
 	}
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
+	virtual const TArray<FDroneUiLesson>* Lessons() override { return bLessonsRead ? &FakeLessons : nullptr; }
+	virtual void StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs) override;
+	virtual TOptional<FDroneUiTryEnd> LastTry() const override { return FakeTry; }
 	virtual void KeepControls(bool bKeep, const FString& Device) override;
 	virtual void ChooseDevice(const FString& Device) override;
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
@@ -48,6 +53,14 @@ public:
 	virtual void SetWindow(const FDroneUiWindow& In) override { FakeWindow = In; }
 	virtual void RestoreWindow(const FDroneUiWindow& In) override { FakeWindow = In.IsChosen() ? In : FakeWindow; }
 	virtual void ApplyOptions(const FDroneUiOptions& In) override { FakeOptions = In; }
+
+	TArray<FDroneUiLesson> FakeLessons;
+	bool bLessonsRead = true;
+	/** Dernière leçon demandée. */
+	FString FlownLesson;
+	TOptional<FDroneUiTryEnd> FakeTry;
+	/** Chaque leçon demandée a déjà un essai manqué, avec son conseil. */
+	bool bTries = false;
 
 	/** Une radio jamais étalonnée. */
 	FDroneUiControls FakeControls;
@@ -84,6 +97,9 @@ public:
 	int32 Flights = 0;
 	int32 Respawns = 0;
 	bool bTimeTrial = true;
+	bool bVersus = false;
+	/** Cartes et drones que l'ordinateur ne sait pas voler. */
+	TSet<FString> Untraced;
 	bool bPaused = false;
 	/** Vrai : le vol commence vraiment, et finit par EndFlight ou Crash. */
 	bool bFlies = false;

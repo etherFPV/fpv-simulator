@@ -237,6 +237,7 @@ impl Flight {
                     // Un choc peut venir d'une machine trop chargée : la cadence le dit.
                     let s = self.session.stats();
                     let share = s.replies as f64 / s.steps.max(1) as f64;
+                    // Le jeu reconnaît un choc à ce premier mot.
                     return Err(lost(format!(
                         "choc à {:.1} m/s en {:.1} ; cadence {share:.3}, silence {} ms",
                         i.speed, i.point, s.max_gap_steps

@@ -50,10 +50,11 @@ impl Choice {
         } else {
             name
         };
-        Err(Failure::Failed(format!(
+        let why = format!(
             "Trop de vent pour un adversaire {name} : rafales de {gust:.0} m/s, {most:.0} au plus. \
              Choisis un temps plus calme"
-        )))
+        );
+        Err(Failure::Race(DS_ERROR_RACE_WIND, why))
     }
 
     /// Carte, drone et programme connus : un refus arrive ici, jamais en pleine course. `drone` :
@@ -67,7 +68,8 @@ impl Choice {
         level(self.level)?;
         if !self.program.is_file() {
             let path = self.program.display();
-            return Err(Failure::Failed(format!("Programme absent : {path}")));
+            let why = format!("Programme absent : {path}");
+            return Err(Failure::Race(DS_ERROR_RACE_PROGRAM, why));
         }
         known_to_rivals(self.map.as_bytes())?;
         if catalog.map_hash(self.map.as_bytes())? != *map_id {
@@ -163,7 +165,9 @@ impl Rivals {
         let seed = choices.iter().fold(0, |all, c| all ^ c.seed);
         let versus = Versus::launch(commands.collect(), passes, laps, seed);
         Ok(Self {
-            versus: versus.map_err(|e| Failure::Failed(format!("Adversaire non lancé : {e}")))?,
+            versus: versus.map_err(|e| {
+                Failure::Race(DS_ERROR_RACE_PROGRAM, format!("Adversaire non lancé : {e}"))
+            })?,
             levels: choices.iter().map(|c| c.level).collect(),
             laps,
             send_back: false,
@@ -336,10 +340,16 @@ fn announce(news: &News, waiting: bool) -> DsEvent {
         News::Finished(k) => (*k, DS_RACE_FINISHED, format!("Adversaire {k} arrivé")),
         News::Over => (0, DS_RACE_OVER_NEWS, "Course finie".into()),
     };
-    DsEvent {
-        seat: seat as u32,
-        ..event(0, DS_EVENT_RACE, what, &text)
+    let mut event = event(0, DS_EVENT_RACE, what, &text);
+    event.seat = seat as u32;
+    if let News::Out(_, why) = news {
+        event.data[0] = f64::from(match why {
+            _ if waiting => DS_OUT_NOT_READY,
+            why if why.starts_with("choc") => DS_OUT_CRASHED,
+            _ => DS_OUT_OTHER,
+        });
     }
+    event
 }
 
 #[cfg(test)]
@@ -358,6 +368,18 @@ mod tests {
             level,
             cone: 0,
         }
+    }
+
+    #[test]
+    fn the_reason_of_a_lost_rival_has_a_code() {
+        let code = |why: &str, waiting| announce(&News::Out(2, why.into()), waiting).data[0];
+        let crash = "choc à 5.6 m/s en [28.2, 48.5, 0.0]";
+        assert_eq!(code(crash, false), f64::from(DS_OUT_CRASHED));
+        assert_eq!(code("programme arrêté", false), f64::from(DS_OUT_OTHER));
+        assert_eq!(
+            code("pas prêt après 10 s", true),
+            f64::from(DS_OUT_NOT_READY)
+        );
     }
 
     /// Une seconde perdue par la simulation du joueur : dit une fois, et noté à sa place seulement.
@@ -430,17 +452,15 @@ mod tests {
             shelter: 0.0,
             ground_z_m: 0.0,
         };
-        let allowed = [
-            (DS_LEVEL_BEGINNER, true),
-            (DS_LEVEL_MEDIUM, false),
-            (DS_LEVEL_GOOD, false),
-        ];
-        for (level, flies) in allowed {
+        for level in [DS_LEVEL_BEGINNER, DS_LEVEL_MEDIUM, DS_LEVEL_GOOD] {
             let one = choice(level);
-            match one.check_wind(&setup) {
-                Ok(()) => assert!(flies, "niveau {level}"),
-                Err(e) => assert!(!flies && e.explain().1.contains("Trop de vent")),
-            }
+            // La météo la plus dure du jeu a été volée ; au-delà, rien n'est prouvé.
+            setup.scenario.gust_mps = 13.0;
+            assert!(one.check_wind(&setup).is_ok(), "niveau {level}");
+            setup.scenario.gust_mps = 13.5;
+            let (code, refused) = one.check_wind(&setup).unwrap_err().explain();
+            assert_eq!(code, DS_ERROR_RACE_WIND);
+            assert!(refused.contains("Trop de vent"), "{refused}");
             // À l'abri, les mêmes rafales n'entrent pas.
             setup.shelter = 1.0;
             assert!(one.check_wind(&setup).is_ok());

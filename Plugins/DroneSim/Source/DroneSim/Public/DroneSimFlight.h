@@ -3,6 +3,7 @@
 
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
+#include "DroneLessons.h"
 #include "DronePilotOptions.h"
 #include "DroneSimTuner.h"
 
@@ -62,6 +63,8 @@ struct FDroneFlightView
 	FString Look;
 	/** Style manga ; sinon, réaliste. */
 	bool bManga = false;
+	/** Leçon et course : textes en anglais ; sinon, en français. */
+	bool bEnglish = false;
 };
 
 /** Meilleur tour d'un pilotage. */
@@ -114,6 +117,8 @@ public:
 	virtual bool HasBetaflight() const = 0;
 	/** Le programme des adversaires est présent. */
 	virtual bool HasRivals() const { return false; }
+	/** L'ordinateur a un tracé de cette carte pour ce drone. Ne lit rien sur le disque. */
+	virtual bool RivalsFly(const FString& Map, const FString& Drone) const { return false; }
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
 
@@ -122,6 +127,10 @@ public:
 
 	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;
+	/** Leçons et progression, lues de même. Une leçon se vole par `Fly` : son identifiant est le mode. */
+	virtual const TArray<FDroneLesson>* ReadLessons() = 0;
+	/** Dernier essai fini, jusqu'au décollage suivant ; sinon nul. */
+	virtual const FDroneLessonEnd* GetLessonEnd() const = 0;
 	/** Pour les vols suivants. */
 	virtual void SetOptions(const FDronePilotOptions& Options) = 0;
 	/** Lit la carte, construit le décor, puis lance le drone. Sans effet pendant un vol. */

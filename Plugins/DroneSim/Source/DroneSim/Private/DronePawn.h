@@ -55,6 +55,16 @@ private:
 	UPROPERTY()
 	TObjectPtr<class ADroneGhost> Ghost;
 
+	/** Vol d'essai de la leçon 2, dans DroneLessonDemo.cpp : réussite, départ par l'interrupteur, gaz agités, conseil. Rend les gaz à ajouter, en µs. */
+	double PlayLesson(UDroneSimSubsystem& Sim);
+	enum class ELessonDemo : uint8 { First, Passed, Back, Second, Advice } LessonDemo = ELessonDemo::First;
+	double LessonTime = 0;
+	bool bLessonPhoto = false;
+
+	/** Seulement pendant une leçon. */
+	UPROPERTY()
+	TObjectPtr<class ADroneLessonZone> LessonZone;
+
 	/** Seulement pendant une course contre l'ordinateur. */
 	UPROPERTY()
 	TObjectPtr<class ADroneRivals> Rivals;
@@ -108,14 +118,18 @@ private:
 	/** X et Y : part de l'image ; le texte s'aligne à gauche, au centre ou à droite selon X. */
 	void Write(const FString& Text, float X, float Y, const FColor& Color = FColor::White, float Size = 1);
 	void DrawRace(UDroneSimSubsystem& Sim, const DsGameState& Game);
-	void DrawLaps(const DsGameState& Game);
+	void DrawLaps(const DsGameState& Game, bool bEnglish);
+	/** Consigne ou résultat, prochain portique et manches ; ni temps ni records. */
+	void DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game);
 	void DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race);
+	/** Classement final déjà écrit au journal. */
+	bool bRaceLogged = false;
 	/** Dernier record écrit au journal. */
 	uint64 LoggedRecord = 0;
 	/** Dernier geste demandé, écrit au journal. */
 	FString LoggedHint;
 	/** Cadre autour du portique attendu, ou flèche au bord de l'image. */
-	void DrawNextGate(const DsGameState& Game);
+	void DrawNextGate(const DsGameState& Game, bool bEnglish);
 };
 
 /** Partie de vol : carte choisie, terrain de test, ou rien derrière les menus. */

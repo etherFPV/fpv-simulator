@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "DroneGeneratedMap.h"
 #include "DroneGhost.h"
+#include "DroneLessonFlight.h"
 #include "DroneLook.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
@@ -194,6 +195,14 @@ void ADronePawn::Tick(float DeltaSeconds)
 		SetActorLocationAndRotation(DroneSim::ToUnreal(S.position_m), DroneSim::ToUnreal(S.attitude_wxyz));
 		Sound->Follow(S, Sim->GetVehicle().hover_rad_s, Sim->GetAirSpeed());
 		ShowGhost(*Sim);
+		if (Sim->IsLesson())
+		{
+			if (!LessonZone)
+			{
+				LessonZone = GetWorld()->SpawnActor<ADroneLessonZone>();
+			}
+			LessonZone->Follow(Sim->GetLesson(), Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
+		}
 		ShowRivals(*Sim, Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 	}
 }
@@ -374,7 +383,9 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		return;
 	}
 	const DsSeatState& S = Sim.GetState();
-	const bool bReady = S.has_report && (S.armed || S.arming_blocks == 0) && S.phase == DS_PHASE_FLYING;
+	// Contre l'ordinateur, armer avant le signal est un faux départ ; et le classement n'est définitif qu'à la fin de la course.
+	const DsRace* Race = Sim.GetRace();
+	const bool bReady = S.has_report && (S.armed || S.arming_blocks == 0) && S.phase == DS_PHASE_FLYING && (!Race || Race->phase >= DS_RACE_RUNNING);
 	if (bReady && DemoTime == 0)
 	{
 		DemoGround = S.position_m[2];
@@ -391,18 +402,25 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	double Forward = 0.35;
 	DRONE_TEST_VALUE("DroneDemoTangage=", Forward);
 	double Roll = 0, Pitch = Elapsed > 4 && !Latency ? Forward : 0, Height = Sim.GetFirstGateHeight();
+	const bool bLesson = Sim.IsLesson();
+	const double Shake = bLesson ? PlayLesson(Sim) : 0;
 	if (Route.Num() > 1)
 	{
 		FollowRoute(S, Roll, Pitch, Height);
 	}
 	const double Climb = 1.5 * (Height - S.position_m[2]) - S.velocity_mps[2];
 	DemoTrim = bClimb ? FMath::Clamp(DemoTrim + 60 * GetWorld()->GetDeltaSeconds() * Climb, -100.0, 150.0) : 0;
-	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + DemoTrim + 120 * Climb, 1050, 1600)) : 1000;
+	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + DemoTrim + 120 * Climb + Shake, 1050, 1600)) : 1000;
 	static const bool bRestart = DRONE_TEST_FLAG("DroneRecommencer");
-	const bool bSwitch = DemoTime > 0 && (!bRestart || PlayRestart(Sim));
+	const bool bLowered = bLesson && (LessonDemo == ELessonDemo::Back || LessonDemo == ELessonDemo::Advice);
+	const bool bSwitch = DemoTime > 0 && !bLowered && (!bRestart || PlayRestart(Sim));
 	const uint16 Channels[16] = { Stick(Roll), Stick(Pitch), Restart == ERestart::Fly ? Gas : uint16(1000), 1500, uint16(bSwitch ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
 	Sim.SetKeyboard(Channels);
+	if (bLesson)
+	{
+		return;
+	}
 	if (Latency)
 	{
 		if (Elapsed > 3 && Latency->Compare())
@@ -430,7 +448,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 			++Photos;
 			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *FString::Printf(TEXT("-%d.png"), Photos)), LapsDemo > 0, false);
 		}
-		if (DemoEnd == 0 && bRouteDone)
+		if (DemoEnd == 0 && bRouteDone && (!Race || Race->phase == DS_RACE_OVER))
 		{
 			// Le résultat du tour doit avoir le temps de s'afficher.
 			DemoEnd = Elapsed + (LapsDemo > 0 ? 1 : 0.3);
@@ -516,7 +534,8 @@ void ADroneOsd::DrawHUD()
 	const FString Message = Sim->GetMessage();
 	if (!Message.IsEmpty())
 	{
-		Write(Message, 0.5f, 0.25f, FColor::Yellow);
+		// En leçon, cette place est à la consigne.
+		Write(Message, 0.5f, Sim->IsLesson() ? 0.62f : 0.25f, FColor::Yellow);
 	}
 	if (!Sim->IsFlying())
 	{
@@ -548,6 +567,10 @@ void ADroneOsd::DrawHUD()
 		{
 			DrawVersus(*Sim, *Versus);
 		}
+	}
+	else if (Sim->IsLesson())
+	{
+		DrawLesson(*Sim, *Game);
 	}
 	else if (Game)
 	{

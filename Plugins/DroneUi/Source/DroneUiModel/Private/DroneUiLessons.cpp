@@ -1,8 +1,8 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneUiLessons.h"
 
-FDroneUiLessonsModel::FDroneUiLessonsModel(TSharedRef<IDroneUiLessons> InBackend, FDroneUiTexts InTexts, bool bInEnglish)
-	: Backend(InBackend), Texts(MoveTemp(InTexts)), bEnglish(bInEnglish)
+FDroneUiLessonsModel::FDroneUiLessonsModel(TSharedRef<IDroneUiBackend> InBackend, const FDroneUiTexts& InTexts, const FDroneUiPrefs& InPrefs)
+	: Backend(InBackend), Texts(InTexts), Pilot(InPrefs)
 {
 	Tick();
 }
@@ -57,8 +57,6 @@ void FDroneUiLessonsModel::Open(EDroneUiLessonScreen Screen)
 	++Changes;
 	Current = Screen;
 	Chosen = 0;
-	// Un manche encore poussé ne doit pas agir sur le nouvel écran.
-	Pad.Reset();
 	if (Screen == EDroneUiLessonScreen::List)
 	{
 		const FDroneUiLesson* One = Find(Flown);
@@ -72,7 +70,7 @@ void FDroneUiLessonsModel::Start(const FDroneUiLesson& Lesson)
 	Flown = Lesson.Id;
 	Notice.Reset();
 	Stuck.Reset();
-	Backend->Fly(Lesson);
+	Backend->StartLesson(Lesson, Pilot);
 	Open(EDroneUiLessonScreen::Loading);
 }
 
@@ -86,6 +84,13 @@ void FDroneUiLessonsModel::Accept()
 {
 	if (Current == EDroneUiLessonScreen::List && Known.IsValidIndex(Chosen) && Known[Chosen].Problem.IsEmpty())
 	{
+		const bool bNone = Backend->Device() == EDroneUiDevice::None;
+		if (bNone || !Backend->IsCalibrated())
+		{
+			Notice = FDroneUiMessage{ bNone ? TEXT("refus.appareil") : TEXT("refus.etalonnage"), {} };
+			++Changes;
+			return;
+		}
 		// Copie : la liste peut être relue pendant le vol.
 		Start(FDroneUiLesson(Known[Chosen]));
 	}
@@ -171,23 +176,6 @@ void FDroneUiLessonsModel::Hover(int32 Row)
 	}
 }
 
-void FDroneUiLessonsModel::Click(int32 Row)
-{
-	if (Row >= 0 && Row < RowCount())
-	{
-		Hover(Row);
-		Accept();
-	}
-}
-
-void FDroneUiLessonsModel::PadStick(const FVector2D& Stick, double Now)
-{
-	if (const TOptional<EDroneUiAction> Action = Pad.Update(Stick, Now))
-	{
-		Do(*Action);
-	}
-}
-
 void FDroneUiLessonsModel::Tick()
 {
 	// En vol, le disque n'est pas relu : la liste l'est à son retour.
@@ -210,7 +198,7 @@ void FDroneUiLessonsModel::Tick()
 		switch (Event->Kind)
 		{
 		case EKind::Loading:
-			Notice = Event->Message;
+			Notice = Event->Message.Key.IsEmpty() ? FDroneUiMessage{ TEXT("chargement.carte"), {} } : Event->Message;
 			break;
 		case EKind::Flying:
 			if (Current == EDroneUiLessonScreen::Loading)
@@ -242,7 +230,7 @@ void FDroneUiLessonsModel::Tick()
 	}
 	// Une ligne a pu disparaître : la radio débranchée pendant la pause, par exemple.
 	Chosen = FMath::Clamp(Chosen, 0, FMath::Max(0, RowCount() - 1));
-	FString Now = Title() + TEXT("\n") + Subtitle();
+	FString Now = Title() + TEXT("\n") + Subtitle() + TEXT("\n") + Note();
 	for (const FRow& Row : Rows())
 	{
 		Now += TEXT("\n") + Row.Label + TEXT("\t") + Row.Value;
@@ -270,20 +258,48 @@ FString FDroneUiLessonsModel::State(const FDroneUiLesson& Lesson) const
 	{
 		return Texts.Get(TEXT("lecon.illisible"));
 	}
-	// Radio et manette n'apprennent pas le même geste : jamais additionnées.
-	TArray<FString> Parts;
-	for (const auto& [Key, One] : { TPair<const TCHAR*, const FDroneUiTries*>(TEXT("lecon.radio"), &Lesson.Radio), { TEXT("lecon.manette"), &Lesson.Gamepad } })
+	if (Lesson.IsDone())
 	{
-		if (One->Total > 0)
+		return Texts.Get(TEXT("lecon.terminee"));
+	}
+	return Texts.Get(Lesson.Radio.Total + Lesson.Gamepad.Total > 0 ? TEXT("lecon.en_cours") : &Lesson == Advised() ? TEXT("lecon.conseillee") : TEXT("lecon.a_faire"));
+}
+
+FString FDroneUiLessonsModel::Note() const
+{
+	if (Current == EDroneUiLessonScreen::Pause)
+	{
+		return Result();
+	}
+	if (Current != EDroneUiLessonScreen::List || !Known.IsValidIndex(Chosen))
+	{
+		return {};
+	}
+	const FDroneUiLesson& One = Known[Chosen];
+	// Radio et manette n'apprennent pas le même geste : jamais additionnées.
+	TArray<FString> Parts, Out;
+	for (const auto& [Key, Made] : { TPair<const TCHAR*, const FDroneUiTries*>(TEXT("lecon.radio"), &One.Radio), { TEXT("lecon.manette"), &One.Gamepad } })
+	{
+		if (Made->Total > 0)
 		{
-			Parts.Add(Texts.Get(Key, { { TEXT("etat"), Tries(*One, Lesson) } }));
+			Parts.Add(Texts.Get(Key, { { TEXT("etat"), Tries(*Made, One) } }));
 		}
 	}
-	if (Parts.Num())
+	const FString& Told = One.Unread.IsEmpty() ? One.Note : One.Unread;
+	if (const FDroneUiLesson* First = Find(One.Requires); !Told.IsEmpty())
 	{
-		return FString::Join(Parts, TEXT(" ; "));
+		Out.Add(Told);
 	}
-	return Texts.Get(&Lesson == Advised() ? TEXT("lecon.conseillee") : TEXT("lecon.a_faire"));
+	else if (Parts.Num())
+	{
+		Out.Add(FString::Join(Parts, TEXT(" ; ")));
+	}
+	else if (First && !First->IsDone())
+	{
+		Out.Add(Texts.Get(TEXT("lecon.avant"), { { TEXT("nom"), Said(First->Name, First->NameEn) } }));
+	}
+	Out.Append({ Texts.Get(TEXT("lecon.drone")), Texts.Get(TEXT("lecon.limites")) });
+	return FString::Join(Out, TEXT("\n"));
 }
 
 FString FDroneUiLessonsModel::Result() const
@@ -292,7 +308,7 @@ FString FDroneUiLessonsModel::Result() const
 	const FDroneUiLesson* Lesson = Find(Flown);
 	if (!End || !Lesson)
 	{
-		return Lesson ? Said(Lesson->Goal, Lesson->GoalEn) : FString();
+		return {};
 	}
 	FString Out = End->bSuccess ? Texts.Get(TEXT("lecon.reussie")) : Said(End->Advice, End->AdviceEn);
 	if (End->bAdvice && End->Of > 1)
@@ -316,7 +332,8 @@ FString FDroneUiLessonsModel::Subtitle() const
 {
 	if (Current == EDroneUiLessonScreen::Pause)
 	{
-		return (Stuck ? Texts.Get(Stuck->Key, Stuck->Values) + TEXT("\n") : FString()) + Result();
+		const FDroneUiLesson* Lesson = Find(Flown);
+		return Stuck ? Texts.Get(Stuck->Key, Stuck->Values) : Lesson ? Said(Lesson->Goal, Lesson->GoalEn) : FString();
 	}
 	if (Notice)
 	{
@@ -340,11 +357,7 @@ FString FDroneUiLessonsModel::Subtitle() const
 	{
 		Out += TEXT(" ") + Texts.Get(One.Flight == EDroneUiFlight::Angle ? TEXT("lecon.angle") : TEXT("lecon.acro"));
 	}
-	if (const FDroneUiLesson* First = Find(One.Requires); First && !First->IsDone() && !One.IsDone())
-	{
-		Out += TEXT("\n") + Texts.Get(TEXT("lecon.avant"), { { TEXT("nom"), Said(First->Name, First->NameEn) } });
-	}
-	return One.Unread.IsEmpty() ? Out : Out + TEXT("\n") + One.Unread;
+	return Out;
 }
 
 TArray<FDroneUiLessonsModel::FRow> FDroneUiLessonsModel::Rows() const
@@ -362,13 +375,8 @@ TArray<FDroneUiLessonsModel::FRow> FDroneUiLessonsModel::Rows() const
 		static const TCHAR* Keys[] = { TEXT("lecon.reprendre"), TEXT("lecon.recommencer"), TEXT("lecon.suivante"), TEXT("lecon.quitter") };
 		for (const EDroneUiLessonRow Row : PauseRows())
 		{
-			Out.Add({ Texts.Get(Keys[(int32)Row]), Row == EDroneUiLessonRow::Next ? Said(Next()->Name, Next()->NameEn) : FString() });
+			Out.Add({ Texts.Get(Keys[(int32)Row]) });
 		}
 	}
 	return Out;
-}
-
-FString FDroneUiLessonsModel::Limits() const
-{
-	return Texts.Get(TEXT("lecon.limites"));
 }
