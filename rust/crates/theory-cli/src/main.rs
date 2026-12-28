@@ -1,7 +1,8 @@
 //! Commande `theory-cli` : préparation à l'examen de télépilote dans un terminal.
+mod mock;
 mod student;
 
-use drone_theory::{Bank, Date, Draw, Level, Meta, Question, Status, Topic, draw};
+use drone_theory::{Bank, Date, Draw, Exam, Level, Meta, Pool, Question, Status, Topic, draw};
 use std::collections::VecDeque;
 use std::io::{BufRead, stdin};
 use std::path::{Path, PathBuf};
@@ -17,15 +18,41 @@ theory-cli <commande>
   reviser [THEME]    questions à revoir aujourd'hui, avec leur correction
   controler          contrôle les fiches et les questions, et les compte
 
-  --contenu DOSSIER  fiches et questions ; theory-local/ au départ
+  a2                 présente le BAPD et ses conditions, à lire avant la partie A2
+  a2 COMMANDE        les mêmes commandes pour l'examen A2 ; diagnostic de 12 questions
+  a2 examen          examen blanc : 30 questions en 1 h, 23 bonnes réponses pour réussir
+  a2 bilan           examens blancs passés, et ce qu'il reste à revoir
+
+  --contenu DOSSIER  fiches et questions ; theory-local/ au départ, theory-local/a2/ en A2
   --dossier DOSSIER  progression ; ~/.local/share/drone-simul/theory au départ, jamais dans un
                      dépôt git relié à un serveur
   --graine N         refait le même tirage
 
-  Thèmes :";
+  Thèmes A1/A3, puis A2 :";
 
 const COURSE: &str =
     "https://www.ecologie.gouv.fr/politiques-publiques/formation-categorie-ouverte-uas";
+
+const GUIDE: &str =
+    "https://www.ecologie.gouv.fr/sites/default/files/documents/Guide_candidats_OPEN_A2.pdf";
+
+const NO_TITLE: &str = "Réussir ici ne donne ni titre ni autorisation de voler.";
+
+/// Rappel de la conception, avant toute la partie A2.
+const PRACTICE: &str = "\
+Le BAPD demande un entraînement réel, que ce simulateur ne remplace pas.";
+
+const A2: &str = "
+BAPD, brevet d'aptitude de pilote à distance : voler en sous-catégorie A2 avec un drone C2.
+En France, dans cet ordre :
+  1. avoir 14 ans, un compte AlphaTango et l'attestation A1/A3 encore valide ;
+  2. s'entraîner avec un vrai drone, dans les conditions de l'A3, puis le déclarer.
+     Voler ici ne permet pas de faire cette déclaration ;
+  3. réussir l'examen A2 : 30 questions, dix par thème, 1 h, 23 bonnes réponses, 30 € par essai.
+Le brevet est valable 5 ans. Format lu le 28/12/2026 dans le guide du candidat, version 1.4 :
+l'examen réel peut avoir changé.
+
+Pour commencer : a2 diagnostic, puis a2 fiche THEME, a2 reviser, a2 examen, a2 bilan.";
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -62,13 +89,15 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args> {
     Ok(a)
 }
 
-fn topic(name: &str) -> Result<Topic> {
-    let found = Topic::ALL.into_iter().find(|t| t.name() == name);
-    found.ok_or_else(|| format!("thème inconnu : {name}. Thèmes : {}", topics()))
+fn topic(exam: Exam, name: &str) -> Result<Topic> {
+    let found = exam.topics().iter().find(|t| t.name() == name);
+    let unknown = || format!("thème inconnu : {name}. Thèmes : {}", topics(exam));
+    found.copied().ok_or_else(unknown)
 }
 
-fn topics() -> String {
-    Topic::ALL.map(Topic::name).join(", ")
+fn topics(exam: Exam) -> String {
+    let names: Vec<_> = exam.topics().iter().map(|t| t.name()).collect();
+    names.join(", ")
 }
 
 /// Tous les fichiers `.toml` du dossier.
@@ -111,7 +140,12 @@ fn welcome(bank: &Bank, today: Date) {
     if bank.in_use().any(|m| m.status == Status::Draft) {
         println!("Brouillon non relu par un professionnel : il peut contenir des erreurs.");
     }
-    println!("Formation officielle gratuite, à suivre de toute façon :\n{COURSE}");
+    match bank.exam() {
+        Exam::A1A3 => {
+            println!("Formation officielle gratuite, à suivre de toute façon :\n{COURSE}")
+        }
+        Exam::A2 => println!("{PRACTICE}\nGuide officiel du candidat :\n{GUIDE}"),
+    }
 }
 
 fn source(m: &Meta, today: Date) {
@@ -179,19 +213,20 @@ fn diagnostic(bank: &Bank, student: &mut Student, seed: u64, today: Date) -> Res
         let d = draw(q, seed);
         let Some(i) = ask(q, &d)? else { break };
         let right = i == d.right();
-        student.progress.diagnose(q, right, today);
+        student.course.progress.diagnose(q, right, today);
         student.save()?;
         let (good, asked) = &mut marks[q.meta.topic as usize];
         *good += usize::from(right);
         *asked += 1;
     }
     println!("\nRésultat par thème");
+    let a2 = if bank.exam() == Exam::A2 { "a2 " } else { "" };
     let asked = Topic::ALL.into_iter().zip(marks).filter(|(_, m)| m.1 > 0);
     for (t, (good, asked)) in asked {
         let name = t.name();
         match Level::of(good, asked) {
-            Level::ToLearn => println!("  {name} — à apprendre : fiche {name}"),
-            Level::ToReview => println!("  {name} — à revoir : reviser {name}"),
+            Level::ToLearn => println!("  {name} — à apprendre : {a2}fiche {name}"),
+            Level::ToReview => println!("  {name} — à revoir : {a2}reviser {name}"),
             Level::Known => println!("  {name} — su"),
         }
     }
@@ -205,7 +240,7 @@ fn review(
     seed: u64,
     today: Date,
 ) -> Result<()> {
-    let list = bank.session(&student.progress, today, seed, only);
+    let list = bank.session(&student.course.progress, today, seed, only);
     if list.is_empty() {
         println!("\nRien à revoir aujourd'hui.");
     }
@@ -214,7 +249,7 @@ fn review(
         let d = draw(q, seed);
         let Some(i) = ask(q, &d)? else { break };
         let why = d.why_wrong(i);
-        student.progress.answer(q, why.is_none(), today);
+        student.course.progress.answer(q, why.is_none(), today);
         student.save()?;
         match why {
             None => println!("Juste."),
@@ -227,60 +262,80 @@ fn review(
         println!("{}", q.explanation);
         source(&q.meta, today);
     }
-    let left = bank.review(&student.progress, today, seed, only).len();
+    let left = bank
+        .review(&student.course.progress, today, seed, only)
+        .len();
     if left > 0 {
         let s = if left > 1 { "s" } else { "" };
         println!("\nEncore {left} question{s} aujourd'hui : relancez la commande.");
-    } else if let Some(next) = bank.next_review(&student.progress, only) {
+    } else if let Some(next) = bank.next_review(&student.course.progress, only) {
         println!("\nProchaine révision : {}", next.french());
     }
-    println!("Réussir ici ne donne ni titre ni autorisation de voler.");
+    println!("{NO_TITLE}");
     Ok(())
 }
 
 fn control(bank: &Bank, today: Date) {
     println!();
-    for t in Topic::ALL {
+    for &t in bank.exam().topics() {
         let of_topic = || bank.questions().iter().filter(|q| q.meta.topic == t);
         let valid = of_topic().filter(|q| q.meta.status == Status::Valid);
         let late = of_topic().filter(|q| q.meta.expired(today));
+        let reserve = of_topic().filter(|q| q.pool == Pool::Reserve);
         println!(
-            "{} : {} questions, {} relues, {} à vérifier",
+            "{} : {} questions, dont {} de réserve, {} relues, {} à vérifier",
             t.name(),
             of_topic().count(),
+            reserve.count(),
             valid.count(),
             late.count()
         );
     }
     println!(
-        "Total : {} questions, 9 fiches. Fichiers corrects.",
-        bank.questions().len()
+        "Total : {} questions, {} fiches. Fichiers corrects.",
+        bank.questions().len(),
+        bank.exam().topics().len()
     );
 }
 
 fn run(a: &Args) -> Result<()> {
     let words: Vec<_> = a.words.iter().map(String::as_str).collect();
     if words == ["help"] {
-        println!("{HELP} {}", topics());
+        println!("{HELP}\n  {}\n  {}", topics(Exam::A1A3), topics(Exam::A2));
         return Ok(());
     }
+    let (exam, words) = match &words[..] {
+        ["a2", rest @ ..] => (Exam::A2, rest),
+        all => (Exam::A1A3, all),
+    };
     // Contrôlée avant d'afficher quoi que ce soit.
-    let only = match words[..] {
-        ["fiche", name] | ["reviser", name] => Some(topic(name)?),
-        ["diagnostic" | "reviser" | "controler"] => None,
+    let only = match (exam, words) {
+        (_, ["fiche", name] | ["reviser", name]) => Some(topic(exam, name)?),
+        (_, ["diagnostic" | "reviser" | "controler"]) => None,
+        (Exam::A2, [] | ["examen" | "bilan"]) => None,
         _ => return Err("commande inconnue ou incomplète : voir theory-cli help".into()),
     };
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_err(|_| "horloge avant 1970")?;
     let today = Date::from_unix_seconds(now.as_secs());
     let seed = a.seed.unwrap_or(u64::from(now.subsec_nanos()));
-    let bank = load(a.content.as_deref().unwrap_or(Path::new("theory-local")))?;
-    let student = || Student::open(a.folder.as_deref());
+    let folder = match exam {
+        Exam::A1A3 => "theory-local",
+        Exam::A2 => "theory-local/a2",
+    };
+    let bank = load(a.content.as_deref().unwrap_or(Path::new(folder)))?;
+    if bank.exam() != exam {
+        return Err("--contenu : ce dossier est celui de l'autre examen".into());
+    }
+    let student = || Student::open(a.folder.as_deref(), exam);
     welcome(&bank, today);
-    match (words[0], only) {
-        ("fiche", Some(t)) => show_sheet(&bank, t, today),
-        ("diagnostic", _) => diagnostic(&bank, &mut student()?, seed, today)?,
-        ("reviser", _) => review(&bank, &mut student()?, only, seed, today)?,
+    match (words, only) {
+        ([], _) => println!("{A2}"),
+        (["fiche", _], Some(t)) => show_sheet(&bank, t, today),
+        (["diagnostic"], _) => diagnostic(&bank, &mut student()?, seed, today)?,
+        (["reviser", ..], _) => review(&bank, &mut student()?, only, seed, today)?,
+        (["examen"], _) => mock::exam(&bank, &mut student()?, seed)?,
+        (["bilan"], _) => mock::summary(&bank, &student()?, today),
         _ => control(&bank, today),
     }
     Ok(())

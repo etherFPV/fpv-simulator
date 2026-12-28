@@ -1,11 +1,15 @@
 #[path = "../../drone-theory/tests/common/mod.rs"]
 mod common;
 
+use doc_store::Store;
+use drone_theory::{Bank, Course, EXAM_SECONDS, Exam};
+use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::mpsc::channel;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Dossier de travail hors du dépôt, avec un contenu inventé.
 struct Work(PathBuf);
@@ -56,6 +60,8 @@ impl Drop for Work {
 
 /// Lit et répond, `max` réponses au plus. Rend le texte, le nombre de réponses et l'entrée,
 /// encore ouverte.
+///
+/// Répond aussi à la demande d'envoi d'une copie.
 fn talk(
     child: &mut Child,
     max: usize,
@@ -66,12 +72,13 @@ fn talk(
     for line in BufReader::new(child.stdout.as_mut().unwrap()).lines() {
         let line = line.unwrap();
         if let Some((letter, choice)) = line.trim().split_once(") ") {
+            let letter = letter.trim_start_matches("* ");
             choices.push((letter.to_owned(), choice.to_owned()));
         }
         if line.starts_with('[') {
             choices.clear();
         }
-        if line.starts_with("Réponse") {
+        if line.starts_with("Réponse") || line.contains("Tapez oui") {
             let wanted = want(n);
             let found = choices.iter().find(|(_, c)| c == wanted);
             // Un mot absent des choix est tapé tel quel.
@@ -93,7 +100,7 @@ fn a_diagnostic_ranks_the_topics_and_opens_the_weak_sheets() {
     let w = Work::new("diagnostic");
     let all = w.play(&["diagnostic", "--graine", "5"], |_| "faux un");
     assert_eq!(all.matches("à apprendre : fiche").count(), 9, "{all}");
-    for t in drone_theory::Topic::ALL {
+    for t in Exam::A1A3.topics() {
         let sheet = w.play(&["fiche", t.name()], |_| "q");
         assert!(sheet.contains(&format!("Texte inventé sur {}.", t.name())));
     }
@@ -112,6 +119,25 @@ fn a_diagnostic_ranks_the_topics_and_opens_the_weak_sheets() {
         last.contains("Prochaine révision") && !last.contains("Encore"),
         "{last}"
     );
+}
+
+fn now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    now.as_secs()
+}
+
+/// Contenu d'essai vérifié aujourd'hui.
+fn fresh(text: &str) -> String {
+    let today = drone_theory::Date::from_unix_seconds(now());
+    text.replace("2020-02-29", &today.to_string())
+        .replace("2020-08-29", &today.plus_days(30).to_string())
+}
+
+/// Même dossier d'élève que `Work::new`, avec un contenu A2 à jour.
+fn a2_work(name: &str) -> Work {
+    let w = Work::new(name);
+    fs::write(w.0.join("contenu/essai.toml"), fresh(&common::a2())).unwrap();
+    w
 }
 
 /// Mention, brouillon, dates et formation officielle : à chaque lancement.
@@ -154,12 +180,7 @@ fn only_an_expired_rule_is_marked_to_check() {
         let (marked, all, _) = marks(&w, args);
         assert_eq!(marked, all);
     }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let today = drone_theory::Date::from_unix_seconds(now.as_secs());
-    let fresh = common::content()
-        .replace("2020-02-29", &today.to_string())
-        .replace("2020-08-29", &today.plus_days(30).to_string())
-        .replace("version = 1\n", "version = 2\n");
+    let fresh = fresh(&common::content()).replace("version = 1\n", "version = 2\n");
     fs::write(w.0.join("contenu/essai.toml"), fresh).unwrap();
     for args in calls {
         let (marked, _, anywhere) = marks(&w, args);
@@ -232,4 +253,150 @@ fn a_wrong_call_or_a_wrong_file_is_refused() {
     assert!(w.refused(&["controler"]).contains("securite-1"));
     fs::remove_file(w.0.join("contenu/essai.toml")).unwrap();
     w.refused(&["controler"]);
+}
+
+/// Le BAPD demande un entraînement réel : dit avant chaque écran A2.
+#[test]
+fn every_a2_screen_first_says_that_real_training_is_needed() {
+    let w = a2_work("a2-rappel");
+    for args in [
+        &["a2"][..],
+        &["a2", "fiche", "risque-sol"],
+        &["a2", "diagnostic"],
+        &["a2", "reviser"],
+        &["a2", "examen"],
+        &["a2", "bilan"],
+        &["a2", "controler"],
+    ] {
+        let all = w.play(args, |_| "q");
+        for part in [
+            "Le BAPD demande un entraînement réel, que ce simulateur ne remplace pas.",
+            "Brouillon non relu par un professionnel",
+            "Préparation non officielle",
+        ] {
+            let at = all.find(part);
+            assert!(at.is_some_and(|i| i < 800), "{args:?} : {part}\n{all}");
+        }
+    }
+}
+
+#[test]
+fn a_mock_exam_is_marked_only_at_the_end() {
+    let w = a2_work("a2-examen");
+    // Sept erreurs, dont une corrigée en revenant en arrière.
+    let mut n = 0;
+    let all = w.play(&["a2", "examen", "--graine", "3"], |_| {
+        n += 1;
+        match n {
+            1..=8 => "faux un",
+            9 => "8",
+            10..=32 => "juste",
+            33 => "oui",
+            _ => panic!("copie toujours pas envoyée"),
+        }
+    });
+    let (during, after) = all.split_once("0 sans réponse").unwrap();
+    assert!(!during.contains("raison de") && !during.contains("Règle inventée"));
+    assert_eq!(after.matches("raison de faux un").count(), 7, "{after}");
+    assert!(after.contains("23/30, réussi"), "{after}");
+    assert!(after.contains("9 questions neuves"));
+    assert!(after.contains("Indicateur « prêt » fermé : brouillon non relu"));
+    assert!(after.contains("Réussir ici ne donne ni titre"));
+    let summary = w.play(&["a2", "bilan"], |_| "q");
+    assert!(
+        summary.contains("23/30") && summary.contains("neuves : 4"),
+        "{summary}"
+    );
+}
+
+/// L'A2 garde sa progression à part, et un examen tué reprend avec ses réponses.
+#[test]
+fn a_killed_exam_goes_on_and_leaves_the_a1a3_progress_alone() {
+    let w = Work::new("a2-arret");
+    w.play(&["diagnostic", "--graine", "5"], |_| "juste");
+    let files = || {
+        let mut all = BTreeMap::new();
+        let mut dirs = vec![w.0.join("eleve/progression")];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else {
+                    all.insert(path.clone(), fs::read(path).unwrap());
+                }
+            }
+        }
+        all
+    };
+    let before = files();
+    assert!(!before.is_empty());
+    fs::write(w.0.join("contenu/essai.toml"), fresh(&common::a2())).unwrap();
+
+    let mut child = w.start(&["a2", "examen"]);
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    input.write_all(b"a\nb\nc\n").unwrap();
+    // La quatrième question s'affiche une fois la troisième réponse enregistrée.
+    assert!(lines.any(|l| l.unwrap().starts_with("[4/30")));
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    let mut n = 0;
+    let all = w.play(&["a2", "examen"], |_| {
+        n += 1;
+        ["2", "3", "4", "e", "a", "e", "oui"][n - 1]
+    });
+    assert!(all.contains("Examen repris"), "{all}");
+    let given: Vec<_> = all.lines().filter(|l| l.starts_with("* ")).collect();
+    let letters: Vec<_> = given.iter().map(|l| &l[2..3]).collect();
+    assert_eq!(letters[..3], ["A", "B", "C"], "{all}");
+    assert_eq!(all.matches("27 sans réponse").count(), 2, "{all}");
+    assert_eq!(files(), before);
+}
+
+/// Deux secondes avant la fin, sans rien taper : la copie part seule.
+#[test]
+fn the_copy_is_sent_when_the_time_is_over() {
+    let w = a2_work("a2-temps");
+    let bank = Bank::from_toml([("essai.toml", fresh(&common::a2()).as_str())]).unwrap();
+    let mut course = Course::default();
+    course.start(&bank, 1, now() + 2 - EXAM_SECONDS).unwrap();
+    let store = Store::open(&w.0.join("eleve")).unwrap();
+    store
+        .create("progression-a2", course.to_json().as_bytes(), "essai")
+        .unwrap();
+    let mut child = w.start(&["a2", "examen"]);
+    // L'entrée reste ouverte : c'est le temps, et rien d'autre, qui finit l'examen.
+    let _input = child.stdin.take().unwrap();
+    let mut out = child.stdout.take().unwrap();
+    let (send, done) = channel();
+    std::thread::spawn(move || {
+        let mut all = String::new();
+        out.read_to_string(&mut all).unwrap();
+        send.send(all)
+    });
+    let all = done.recv_timeout(Duration::from_secs(10));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let all = all.expect("examen toujours ouvert après la fin du temps");
+    assert!(all.contains("Temps écoulé : copie envoyée."), "{all}");
+    assert!(all.contains("0/30, non réussi"), "{all}");
+}
+
+#[test]
+fn an_exam_that_cannot_be_held_is_refused() {
+    let w = Work::new("a2-refus");
+    // Contenu A1/A3 donné à l'A2, thème de l'autre examen, examen blanc A1/A3.
+    assert!(w.refused(&["a2", "examen"]).contains("autre examen"));
+    w.refused(&["a2", "fiche", "surete"]);
+    w.refused(&["fiche", "risque-sol"]);
+    w.refused(&["examen"]);
+    // Contenu expiré : plus aucune question à poser.
+    fs::write(w.0.join("contenu/essai.toml"), common::a2()).unwrap();
+    let why = w.refused(&["a2", "examen"]);
+    assert!(
+        why.contains("0 questions à jour dans le thème meteorologie"),
+        "{why}"
+    );
 }

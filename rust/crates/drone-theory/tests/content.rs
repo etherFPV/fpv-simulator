@@ -1,6 +1,6 @@
 mod common;
-use common::{content, question};
-use drone_theory::{Bank, Topic};
+use common::{a2, content, question};
+use drone_theory::{Bank, Exam, Pool};
 
 fn load(text: &str) -> Result<Bank, String> {
     Bank::from_toml([("essai.toml", text)]).map_err(|e| e.to_string())
@@ -10,7 +10,7 @@ fn load(text: &str) -> Result<Bank, String> {
 fn a_full_content_is_read_whatever_the_number_of_files() {
     let bank = load(&content()).unwrap();
     assert_eq!(bank.questions().len(), 27);
-    for t in Topic::ALL {
+    for &t in Exam::A1A3.topics() {
         assert_eq!(bank.sheet(t).title, format!("Fiche {}", t.name()));
     }
     let extra = format!("schema = 1\n{}", question("en-plus", "surete"));
@@ -52,6 +52,17 @@ fn a_wrong_file_is_refused() {
         ("id = \"securite-2\"", "id = \"securite-1\"", "securite-1"),
         ("id = \"securite-2\"", "id = \"Sécurité\"", "Sécurité"),
         ("topic = \"vie-privee\"", "topic = \"surete\"", ""),
+        // Thème de l'A2 en A1/A3, réserve sans examen blanc.
+        (
+            "topic = \"securite\"",
+            "topic = \"meteorologie\"",
+            "fiche-securite",
+        ),
+        (
+            "objective = \"essai\"",
+            "objective = \"essai\"\npool = \"reserve\"",
+            "securite-1",
+        ),
         // Vérifié avant l'édition de la source, plus de six mois, jour impossible.
         (
             "checked_on = 2020-02-29",
@@ -93,6 +104,23 @@ fn a_wrong_file_is_refused() {
     }
     load("").unwrap_err();
     load("schema = 1").unwrap_err();
+    let mixed = content().replacen(
+        "exam = \"A1A3\"\ntopic = \"surete\"",
+        "exam = \"A2\"\ntopic = \"risque-sol\"",
+        1,
+    );
+    assert!(load(&mixed).unwrap_err().contains("fiche-surete"));
+}
+
+#[test]
+fn an_a2_content_has_its_own_topics_and_a_reserve() {
+    let bank = load(&a2()).unwrap();
+    assert_eq!(bank.exam(), Exam::A2);
+    let names: Vec<_> = Exam::A2.topics().iter().map(|t| t.name()).collect();
+    assert_eq!(names, ["meteorologie", "performances", "risque-sol"]);
+    let reserve = bank.questions().iter().filter(|q| q.pool == Pool::Reserve);
+    assert_eq!((bank.questions().len(), reserve.count()), (105, 45));
+    load(&a2().replacen("\"reserve\"", "\"secret\"", 1)).unwrap_err();
 }
 
 #[test]

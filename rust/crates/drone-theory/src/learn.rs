@@ -1,5 +1,5 @@
 //! Tirage, correction, diagnostic et révisions espacées.
-use crate::{Bank, Date, Question, Status, Topic};
+use crate::{Bank, Date, Exam, Pool, Question, Status, Topic};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ const SESSION: usize = 10;
 const NEW: usize = 3;
 
 /// Rang tiré au sort : ne dépend que de la graine et du nom, pas de l'ordre des fichiers.
-fn rank(seed: u64, id: &str, n: usize) -> [u8; 32] {
+pub(crate) fn rank(seed: u64, id: &str, n: usize) -> [u8; 32] {
     let mut hash = blake3::Hasher::new();
     hash.update(&seed.to_le_bytes());
     hash.update(&(n as u64).to_le_bytes());
@@ -114,10 +114,15 @@ impl Default for Progress {
 impl Progress {
     pub fn from_json(text: &str) -> Result<Self, String> {
         let p: Self = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if p.schema != 1 || p.questions.values().any(|m| m.step >= INTERVALS.len()) {
-            return Err("progression d'une autre version, ou abîmée".into());
-        }
+        p.check()?;
         Ok(p)
+    }
+
+    pub(crate) fn check(&self) -> Result<(), String> {
+        let steps = self.questions.values().all(|m| m.step < INTERVALS.len());
+        let good = self.schema == 1 && steps;
+        good.then_some(())
+            .ok_or_else(|| "progression d'une autre version, ou abîmée".into())
     }
 
     pub fn to_json(&self) -> String {
@@ -171,20 +176,26 @@ impl Progress {
 }
 
 impl Bank {
-    fn asked(&self) -> impl Iterator<Item = &Question> {
+    /// Questions en service, sauf la réserve que l'élève n'a pas encore vue.
+    fn asked(&self, progress: &Progress) -> impl Iterator<Item = &Question> {
         let all = self.questions().iter();
         all.filter(|q| q.meta.status != Status::Withdrawn)
+            .filter(|q| q.pool == Pool::Revision || progress.questions.contains_key(&q.meta.id))
     }
 
-    /// Deux questions par thème, dans un ordre tiré au sort.
+    /// Deux questions par thème en A1/A3, quatre en A2, dans un ordre tiré au sort.
     pub fn diagnostic(&self, seed: u64) -> Vec<&Question> {
-        let mut all: Vec<_> = self.asked().collect();
+        let each = match self.exam() {
+            Exam::A1A3 => 2,
+            Exam::A2 => 4,
+        };
+        let mut all: Vec<_> = self.asked(&Progress::default()).collect();
         all.sort_by_key(|q| rank(seed, &q.meta.id, 0));
         let mut taken = [0; Topic::ALL.len()];
         all.retain(|q| {
             let n = &mut taken[q.meta.topic as usize];
             *n += 1;
-            *n <= 2
+            *n <= each
         });
         all
     }
@@ -198,13 +209,13 @@ impl Bank {
         topic: Option<Topic>,
     ) -> Vec<&Question> {
         let level = |t: Topic| {
-            let seen = self.asked().filter(|q| q.meta.topic == t);
+            let seen = self.asked(progress).filter(|q| q.meta.topic == t);
             let seen: Vec<_> = seen.filter_map(|q| progress.memory(q)).collect();
             Level::of(seen.iter().filter(|m| m.right).count(), seen.len())
         };
         let levels = Topic::ALL.map(level);
         let mut list: Vec<_> = self
-            .asked()
+            .asked(progress)
             .filter(|q| topic.is_none_or(|t| t == q.meta.topic))
             .filter(|q| progress.memory(q).is_none_or(|m| m.is_due(today)))
             .collect();
@@ -242,7 +253,7 @@ impl Bank {
     /// Première échéance des questions déjà vues.
     pub fn next_review(&self, progress: &Progress, topic: Option<Topic>) -> Option<Date> {
         let list = self
-            .asked()
+            .asked(progress)
             .filter(|q| topic.is_none_or(|t| t == q.meta.topic));
         list.filter_map(|q| progress.due(q)).min()
     }

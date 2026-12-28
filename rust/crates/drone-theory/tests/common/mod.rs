@@ -1,5 +1,5 @@
 //! Contenu inventé : aucune vraie règle ici.
-use drone_theory::Topic;
+use drone_theory::Exam;
 
 pub fn meta(id: &str, topic: &str) -> String {
     format!(
@@ -43,11 +43,26 @@ pub fn sheet(topic: &str) -> String {
 /// Une fiche et trois questions par thème.
 pub fn content() -> String {
     let mut all = String::from("schema = 1\n");
-    for t in Topic::ALL {
+    for &t in Exam::A1A3.topics() {
         all += &sheet(t.name());
         for i in 1..=3 {
             all += &question(&format!("{}-{i}", t.name()), t.name());
         }
     }
     all
+}
+
+/// Contenu A2 inventé : une fiche, 20 questions de révision et 15 de réserve par thème.
+pub fn a2() -> String {
+    let mut all = String::from("schema = 1\n");
+    for t in Exam::A2.topics() {
+        let t = t.name();
+        all += &sheet(t);
+        for i in 1..=35 {
+            let pool = if i > 20 { "reserve" } else { "revision" };
+            all += &question(&format!("{t}-{pool}-{i}"), t);
+            all += &format!("pool = \"{pool}\"\n");
+        }
+    }
+    all.replace("\"A1A3\"", "\"A2\"")
 }
