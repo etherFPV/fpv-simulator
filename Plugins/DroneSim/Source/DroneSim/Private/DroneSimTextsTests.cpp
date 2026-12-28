@@ -51,7 +51,7 @@ bool FDroneSimTextsTest::RunTest(const FString&)
 		TestTrue(TEXT("refus propre"), En != DroneSim::Said(TEXT("refus.vol"), true) && !Seen.Contains(En));
 		Seen.Add(En);
 	}
-	TestEqual(TEXT("refus nommé"), DroneSim::RefusalText(DS_ERROR_FAILED, TEXT("refus.drone"), true, TEXT("etherfpv.base/absent")), FString(TEXT("Drone refused: etherfpv.base/absent")));
+	TestEqual(TEXT("refus nommé"), DroneSim::RefusalText(DS_ERROR_FAILED, TEXT("refus.drone"), true, TEXT("etherfpv.base/absent")), FString(TEXT("Drone refused: etherfpv.base/absent. Choose another drone")));
 
 	auto Event = [&](uint32 Kind, uint64 Object, double First = 0, double Second = 0)
 	{
