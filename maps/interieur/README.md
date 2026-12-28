@@ -6,14 +6,15 @@ Un tour : salon, porte vers la cuisine, sortie de la cuisine, couloir, demi-tour
 
 `drone-map check` avec `whoop-65-1s` (non calé), règles 1.1.0 : accepté. Avertissements : des portiques se voient moins d'une seconde avant le passage, à cause des murs et des virages. Tour estimé : 26 m, 9,2 s.
 
-Vols du 28/12/2026, `drone-headless parcours` avec le vrai Betaflight, trois tours :
+Vols du 28/12/2026, `drone-headless parcours` avec le vrai Betaflight, trois tours chacun :
 
-| Allure | Passages | Choc | Tour | Écart au tracé |
-|---|---|---|---|---|
-| 0,7 | 28 sur 28 | aucun | 14,1 s | 0,35 m |
-| 0,85 | 28 sur 28 | aucun | 11,7 s | 0,35 m |
-| 1 | 6 sur 28 | portique du couloir, à 2,8 m/s | — | — |
+| Pilote d'essai | Allure | Vols | Choc | Tour | Écart au tracé, au plus |
+|---|---|---|---|---|---|
+| Acro | 1 | 3 sur 3 | aucun | 9,3 s | 0,18 m |
+| Angle, 60° au plus (ancien) | 0,7 | 1 sur 1 | aucun | 14,1 s | 0,35 m |
+| Angle, 60° au plus (ancien) | 0,85 | 1 sur 1 | aucun | 11,7 s | 0,35 m |
+| Angle, 60° au plus (ancien) | 1 | 0 sur 1 | portique du couloir, à 2,8 m/s | — | — |
 
-**Limite** : le contrôle accepte la carte, mais le pilote d'essai touche le portique du couloir à pleine allure. Cause non établie : ce pilote est limité à 60° d'inclinaison (mode Angle). À revoler trois fois à 100 % avec le pilote en Acro.
+Le choc a disparu avec le pilote en Acro, sur la même carte.
 
 Pas encore volée dans Unreal. Dimensions des meubles et des fenêtres : supposées.

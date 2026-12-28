@@ -30,7 +30,7 @@ Suite de `2026-12-27-interieur-etapes-1-et-3a.md`. Conception : `2026-12-27-inte
 - [x] `bar_m` : cadre fin, même passage compté.
 - [x] `maps/interieur/maison.json` : course de 8 passages, acceptée par `drone-map check` avec la fiche du petit drone.
 - [x] 20 graines de cette maison jouables : l'essai pose la course depuis les portes de chacune.
-- [x] Vol complet au pilote automatique avec le vrai Betaflight : 3 tours sans choc à 70 et 85 % de l'allure estimée ; choc à 100 %.
+- [x] Vol complet au pilote automatique avec le vrai Betaflight : 3 tours sans choc à 70 et 85 % de l'allure estimée ; choc à 100 %. Avec le pilote en Acro : trois vols sur trois sans choc à 100 %.
 - [ ] Même vol dans Unreal.
 - [ ] Cartes de `maps/` identiques ; `scripts/verifier.sh complet` ; demande en brouillon.
 
@@ -55,4 +55,4 @@ Suite de `2026-12-27-interieur-etapes-1-et-3a.md`. Conception : `2026-12-27-inte
 - L'essai de l'espace joignable a trouvé une armoire posée devant une fenêtre, qui fermait l'embrasure : d'où la règle des meubles hauts.
 - Six règles cassées une par une (boucle, portes libres, vitres, meubles séparés, fenêtres dégagées, côté du couloir) : un essai échoue à chaque fois.
 - Hors essai, 40 graines sur 40 jouables ; les 0, 2 et 3 aussi volées, 3 tours sans choc à 70 %.
-- Le contrôle ne signale pas un portique retraversé sans être prévu : seul le vol l'a montré. Règle à ajouter dans `map-check`, à proposer.
+- Le contrôle ne signale pas un portique retraversé sans être prévu : seul le vol l'a montré. Règle ajoutée depuis dans `map-check`.
