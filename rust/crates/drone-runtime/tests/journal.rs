@@ -57,6 +57,7 @@ fn recorded(name: &str) -> (Vec<u8>, Checkpoint) {
                 ground: dvec3(1.0 / 3.0, -2.0, 0.0),
                 yaw: 0.7,
             })),
+            4_200 => Some(SimCommand::Laser { rotor: 1, hits: 2 }),
             5_600 => {
                 let env = Environment {
                     gravity: 3.72,
@@ -107,6 +108,7 @@ fn replay_is_bit_exact() {
     let steps = replay.run_to_end().unwrap();
     assert_eq!(steps, 5_800);
     assert!(replay.sim().checkpoint() == end, "état final différent");
+    assert_eq!(replay.sim().laser(), &[0, 2, 0, 0]);
 }
 
 #[test]

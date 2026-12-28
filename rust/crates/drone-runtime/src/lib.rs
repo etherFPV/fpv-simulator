@@ -34,8 +34,8 @@ pub use pose::{HISTORY, PoseSample, interpolate};
 pub use records::{BestTimes, Choice, ProfileSetup, RecordNews, RecordView, Saving, best_times};
 pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot, Start};
 pub use sim::{
-    CHECKPOINT_WORDS, Checkpoint, DamageRefused, EnvironmentRefused, Phase, Pose, Sim, SimCommand,
-    SimConfig, TickInput, TickOutput,
+    CHECKPOINT_WORDS, Checkpoint, DamageRefused, EnvironmentRefused, MAX_LASER, Phase, Pose, Sim,
+    SimCommand, SimConfig, TickInput, TickOutput,
 };
 pub use stats::Stats;
 pub use watch::FcReport;

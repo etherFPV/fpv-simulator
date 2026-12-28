@@ -4,7 +4,7 @@
 //! contrôle (8 octets de blake3)`, petit-boutistes. Un bloc de nature inconnue est ignoré. Un
 //! fichier coupé ou abîmé se lit jusqu'au dernier bloc sain, soit une seconde de perte au plus.
 use crate::game::{self, GameSetup, Referee};
-use crate::sim::{CHECKPOINT_WORDS, Checkpoint, Pose, Sim, SimCommand, SimConfig};
+use crate::sim::{CHECKPOINT_WORDS, Checkpoint, MAX_LASER, Pose, Sim, SimCommand, SimConfig};
 use crate::{TickInput, TickOutput};
 use drone_core::{Environment, MachCurve, World};
 use drone_course::Course;
@@ -66,6 +66,8 @@ const PILOT: u8 = 27;
 const LATE: u8 = 28;
 /// Réapparition ailleurs qu'au départ : place, puis cap.
 const RESET_TO: u8 = 29;
+/// Touches laser d'une hélice.
+const LASER: u8 = 30;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
@@ -495,6 +497,7 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
             out.extend([WEAR_BLADE, *rotor, *blade]);
             out.extend(missing.to_le_bytes());
         }
+        SimCommand::Laser { rotor, hits } => out.extend([LASER, *rotor, *hits]),
     }
 }
 
@@ -824,6 +827,11 @@ impl<'a> Replay<'a> {
                     blade,
                     missing,
                 }
+            }
+            LASER => {
+                let [rotor, hits] = take(&mut self.ticks)?;
+                (rotor < 4 && hits <= MAX_LASER).then_some(())?;
+                SimCommand::Laser { rotor, hits }
             }
             ENVIRONMENT | FIRST_ENVIRONMENT => {
                 let (env, wind) = read_environment(self.text()?)?;

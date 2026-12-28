@@ -7,7 +7,9 @@ use crate::records::{Limits, ProfileSetup, RecordNews, RecordView, Records, Tap}
 use crate::sim::ARMED_ABOVE_US;
 use crate::stats::{Meter, Stats};
 use crate::watch::{FcReport, News, Watcher};
-use crate::{ARM_CHANNEL, DamageRefused, Phase, Sim, SimCommand, SimConfig, TickInput, TickOutput};
+use crate::{
+    ARM_CHANNEL, DamageRefused, Phase, Pose, Sim, SimCommand, SimConfig, TickInput, TickOutput,
+};
 use drone_bf_link::{
     ArmingBlocks, FlightController, GAME_PORT, Priority, Required, SettingProblem, SitlLink,
     SitlPaths, SitlProcess, SitlState, raise_current_thread,
@@ -138,6 +140,8 @@ pub struct Snapshot {
     pub still: bool,
     /// Fraction manquante de chaque pale, par rotor ; 0 pour une pale qui n'existe pas.
     pub blades: [[f64; MAX_BLADES]; 4],
+    /// Touches laser de chaque hélice, voir [`Sim::set_laser`].
+    pub laser: [u8; 4],
     pub channels: Option<[u16; 16]>,
     pub fc: FcReport,
     /// `None` sans mode de jeu.
@@ -251,6 +255,7 @@ impl Session {
             maybe_armed: false,
             still: true,
             blades: [[0.0; MAX_BLADES]; 4],
+            laser: [0; 4],
             channels: None,
             fc: FcReport::default(),
             game: referee.as_ref().map(Referee::view),
@@ -381,6 +386,18 @@ impl Session {
     /// Repose le drone au départ, ou à la dernière place d'une poursuite s'il reste une reprise.
     pub fn reset(&mut self) -> bool {
         self.commands.push(Command::Sim(SimCommand::Reset)).is_ok()
+    }
+
+    /// Repose le drone à cette place, pour cette fois seulement.
+    pub fn reset_to(&mut self, place: Pose) -> bool {
+        let command = SimCommand::ResetTo(place);
+        self.commands.push(Command::Sim(command)).is_ok()
+    }
+
+    /// Touches laser d'une hélice, décidées par l'arbitre d'un duel. Voir [`Sim::set_laser`].
+    pub fn set_laser(&mut self, rotor: u8, hits: u8) -> bool {
+        let command = SimCommand::Laser { rotor, hits };
+        self.commands.push(Command::Sim(command)).is_ok()
     }
 
     /// Relance Betaflight après un plantage ou un changement de réglages.
@@ -862,6 +879,7 @@ impl Worker {
             let from = sim.damage().blades(rotor);
             to[..from.len()].copy_from_slice(from);
         }
+        v.laser = *sim.laser();
         v.channels = channels;
         v.fc = fc;
         v.game = self.referee.as_ref().map(Referee::view);

@@ -2,7 +2,8 @@
 use drone_core::{Environment, State, World};
 use drone_params::DroneParams;
 use drone_runtime::{
-    ARM_CHANNEL, DamageRefused, Level, Phase, Pose, Sim, SimConfig, TickInput, TickOutput,
+    ARM_CHANNEL, DamageRefused, Level, MAX_LASER, Phase, Pose, Sim, SimConfig, TickInput,
+    TickOutput,
 };
 use glam::{DQuat, DVec3, dvec3};
 
@@ -481,4 +482,89 @@ fn a_spinning_drone_is_not_repaired() {
     s.angular_momentum = dvec3(0.0, 0.0, 0.01);
     sim.set_state(s);
     assert_eq!(sim.repair(), Err(DamageRefused::Moving));
+}
+
+/// Ce qu'il reste des cinq coefficients de l'hélice.
+fn left(sim: &Sim, rotor: usize) -> [f64; 5] {
+    let of = |p: &DroneParams| {
+        let p = &p.rotors[rotor].prop;
+        [p.kf, p.kq, p.lambda, p.kh, p.km]
+    };
+    let (now, new) = (of(sim.worn()), of(sim.params()));
+    std::array::from_fn(|k| now[k] / new[k])
+}
+fn near(got: [f64; 5], wanted: f64) {
+    assert!(
+        got.iter().all(|x| (x / wanted - 1.0).abs() < 1e-3),
+        "{got:?} pour {wanted}"
+    );
+}
+
+#[test]
+fn a_laser_that_never_hits_changes_no_bit() {
+    let (mut plain, mut duel) = (airborne(), airborne());
+    for _ in 0..4 {
+        for rotor in 0..4 {
+            duel.set_laser(rotor, 0);
+        }
+        for s in [&mut plain, &mut duel] {
+            run(s, &input(Some(0.6), true), 50);
+        }
+    }
+    assert!(plain.checkpoint() == duel.checkpoint());
+}
+
+/// Ni réapparition, ni réparation, ni relance : le duel seul débride une hélice.
+#[test]
+fn a_laser_hit_survives_everything_but_the_duel() {
+    let mut sim = fragile(Level::Simplified);
+    let whole = climb(&mut sim);
+    sim.set_laser(2, MAX_LASER);
+    near(left(&sim, 2), 0.45);
+    near(left(&sim, 1), 1.0);
+    assert!(climb(&mut sim) < whole - 0.1);
+    sim.reset();
+    near(left(&sim, 2), 0.45);
+    run(&mut sim, &input(Some(0.0), false), 3_000);
+    assert_eq!(sim.repair(), Ok(()));
+    near(left(&sim, 2), 0.45);
+    sim.flight_controller_restarted();
+    near(left(&sim, 2), 0.45);
+    for (hits, share) in [(1, 0.85), (2, 0.65), (0, 1.0)] {
+        sim.set_laser(2, hits);
+        near(left(&sim, 2), share);
+    }
+    // Hors limites : rien.
+    sim.set_laser(2, MAX_LASER + 1);
+    sim.set_laser(4, 1);
+    assert_eq!(sim.laser(), &[0; 4]);
+}
+
+#[test]
+fn a_laser_hit_and_a_broken_blade_multiply() {
+    for level in [Level::Simplified, Level::Realistic] {
+        let mut sim = fragile(level);
+        sim.wear_blade(0, 0, 0.5);
+        let worn = sim.damage().thrust_left(0);
+        assert!((0.3..0.95).contains(&worn), "{worn}");
+        sim.set_laser(0, 2);
+        near(left(&sim, 0), 0.65 * worn);
+        // Une autre pale s'abîme ensuite : la touche reste.
+        sim.wear_blade(0, 1, 0.3);
+        near(left(&sim, 0), 0.65 * sim.damage().thrust_left(0));
+    }
+}
+
+#[test]
+fn a_laser_hit_survives_a_checkpoint() {
+    let mut sim = airborne();
+    sim.set_laser(1, 2);
+    sim.set_laser(3, 1);
+    let mut again = Sim::new(config());
+    again.restore(&sim.checkpoint());
+    assert_eq!(again.laser(), &[0, 2, 0, 1]);
+    for s in [&mut sim, &mut again] {
+        run(s, &input(Some(0.6), true), 200);
+    }
+    assert!(sim.checkpoint() == again.checkpoint());
 }
