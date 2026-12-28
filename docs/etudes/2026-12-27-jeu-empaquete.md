@@ -44,7 +44,7 @@ Clés d'essai jetables, effacées depuis. Version Shipping, dossier personnel vi
 Non essayé : retirer `Saved/Paks` des dossiers lus au démarrage.
 
 ## Chemins neutres
-Dans un espace de montage privé, le moteur est vu en `/mnt/moteur` et le projet en `/mnt/jeu`. Compilation, préparation et empaquetage : code 0, 1 min 49 s. Le jeu démarre ensuite depuis son dossier ordinaire. L'installation du moteur n'est pas modifiée.
+Dans un espace de montage privé, le moteur est vu en `/mnt/moteur` et le projet en `/mnt/jeu`. Compilation, préparation et empaquetage : code 0, 1 min 49 s. Le jeu démarre ensuite depuis son dossier ordinaire. Les fichiers du moteur ne sont pas modifiés ; les outils d'Epic y laissent des journaux.
 
 | Recherche du compte, de la machine, de l'adresse git et du dossier du dépôt, en ASCII et en UTF-16 | Trouvé |
 |---|---|
@@ -80,3 +80,32 @@ Les deux fichiers volent ensemble sous `steam-run`. Aucun autre Linux n'a été 
 
 ## Taille
 Paquet minimal : 509 Mo, dont 262 Mo de contenu du moteur, 193 Mo de programme et 54 Mo de bibliothèques tierces (`NNERuntimeORT`, `MsQuic`). À réduire au lot C en désactivant les plugins inutiles ; gain non mesuré.
+
+## Premier paquet du vrai jeu (28/12/2026)
+Fait par `scripts/empaqueter.sh`, avec une ébauche du lot B1 appliquée au paquet seulement : sans B1, le jeu ne compile pas en Shipping et ne trouve pas ses fichiers. Lancé hors du dépôt, en lecture seule, dossier personnel vide, réseau isolé, sous NixOS.
+
+| Essai | Résultat |
+|---|---|
+| Pièce, petit drone | 2 portiques, 4 traversées, 0 choc, comme attendu dans l'éditeur ; lampes, meubles et textes à l'image |
+| Bando, 5 pouces | vol, textures à l'image ; 4 modèles de décor chargés, écart de 0,7 cm au plus |
+| Betaflight retiré | échec expliqué dans le bilan, fermeture normale |
+| Dossier du jeu après chaque essai | inchangé |
+| Contrôle « rien de privé » | accepté, après trois refus fondés, ci-dessous |
+
+Taille : 295 Mo, et 44 Mo de sources de Betaflight à côté. Durée : 1 min 50 s à 4 min.
+
+Ce que le contrôle a fait corriger :
+- 237 plugins du moteur entraient dans le jeu, dont le registre d'outils de l'éditeur. Une fiche de projet propre au paquet les coupe : 295 Mo au lieu de 567.
+- Deux dossiers personnels de développeurs restent dans le programme. Ils sont déjà dans le programme générique livré par Epic : exceptions écrites, par empreinte.
+- Les outils d'Epic écrivent leurs journaux et réglages dans le dossier du moteur, y compris pendant l'essai jetable plus haut. `empaqueter.sh` les reçoit maintenant dans une couche en mémoire, jetée à la fin.
+
+Pièges : la préparation du contenu charge le simulateur (`DRONE_SIM_LIB`) et exige le plugin `Cascade`, sans quoi elle échoue.
+
+Limites du contrôle « rien de privé » :
+- Il ouvre gzip, zlib, xz, bzip2, zip et zstd, même imbriqués. Il n'ouvre pas Oodle : le contenu des `.ucas` est contrôlé avant compression, dans le dossier préparé.
+- Dans les sources de Betaflight et de la glibc, les chemins `/home/` d'autres auteurs sont admis. Nos noms, chemins, jetons et valeurs locales y sont refusés.
+- Un secret inconnu, sans forme reconnue et absent de `Config/`, n'est pas vu.
+
+À confirmer au prochain empaquetage : `/Engine/VREditor` (3,3 Mo préparés) exclu par `DirectoriesToNeverCook`. Les symboles de `libvulkan.so` sont retirés à l'assemblage : 0,5 Mo au lieu de 4,2, mêmes 330 symboles publics, sur une copie [Mesuré].
+
+Non essayé : le menu à l'écran, une vraie manette, les images par seconde, un autre Linux.

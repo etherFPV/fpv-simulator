@@ -78,6 +78,12 @@ impl DsCatalog {
         self.catalog.mode(&resolve(id)?).map_err(failed)
     }
 
+    /// Empreinte du décor et du parcours. Relit toute la carte.
+    pub fn map_hash(&self, id: &[u8]) -> Result<[u8; 32], Failure> {
+        let package = self.catalog.map(&resolve(id)?).map_err(failed)?;
+        Ok(package.map_hash)
+    }
+
     pub fn map(&self, id: &[u8]) -> Result<DsPackage, Failure> {
         DsPackage::new(self.catalog.map(&resolve(id)?).map_err(failed)?)
     }
@@ -87,7 +93,7 @@ fn failed(e: impl ToString) -> Failure {
     Failure::Failed(e.to_string())
 }
 
-fn resolve(id: &[u8]) -> Result<ContentId, Failure> {
+pub fn resolve(id: &[u8]) -> Result<ContentId, Failure> {
     if id.len() > MAX_ID {
         let start = String::from_utf8_lossy(&id[..32]);
         return Err(failed(format!("Identifiant trop long : « {start}… »")));

@@ -1,8 +1,10 @@
+use crate::attempt::{Class, Facts};
+use crate::measure::Sight;
 use crate::race::Race;
-use crate::{Kind, Mode, Place, Zone};
+use crate::{Kind, Lesson, LessonEvent, LessonView, Mode, Place, Zone};
 use arrayvec::ArrayVec;
 use drone_course::Course;
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 use std::fmt;
 use std::ops::BitOrAssign;
 use std::sync::Arc;
@@ -51,6 +53,9 @@ pub struct Tick<'a> {
     pub flying: bool,
     pub position: DVec3,
     pub velocity: DVec3,
+    pub attitude: DQuat,
+    /// Roulis, tangage, gaz, lacet, de -1 à 1 ; droite et avant positifs. `None` : pas de radio.
+    pub sticks: Option<[f64; 4]>,
     /// Somme des impulsions de contact du pas, N·s.
     pub impulse: f64,
     pub pilot: &'a Pilot,
@@ -95,9 +100,9 @@ impl Reasons {
             "simulation ralentie",
             "simulation gelée",
             "dégâts activés",
-            "météo autre que calme",
-            "autre monde que la Terre",
-            "ni radio, ni manette, ou changement d'appareil",
+            "météo",
+            "autre monde",
+            "appareil non reconnu ou changé",
             "mode non classé",
             "drone modifié ou non livré avec le jeu",
         ];
@@ -202,6 +207,8 @@ pub struct GameView {
     pub place: Place,
     /// Temps de jeu au départ du tour en cours.
     pub lap_start_ns: Option<u64>,
+    /// Pilotage de ce tour, tel qu'il sera jugé à l'arrivée.
+    pub lap_flown: Option<(Flight, Device)>,
     /// Tours finis depuis la dernière réapparition.
     pub laps: u32,
     /// Rang du portique attendu, et sens.
@@ -213,6 +220,8 @@ pub struct GameView {
     /// Armé, depuis le premier décollage.
     pub flight_ns: u64,
     pub max_speed_mps: f64,
+    /// `None` hors d'une leçon.
+    pub lesson: Option<LessonView>,
 }
 
 /// Tout ce qu'une réapparition efface.
@@ -238,8 +247,12 @@ struct Run {
 }
 
 pub struct Game {
-    mode: Arc<Mode>,
+    kind: Kind,
+    ranked: bool,
     race: Option<Race>,
+    class: Option<Class>,
+    /// Départ du parcours : les leçons mesurent depuis là.
+    start: DVec3,
     zone: Option<Zone>,
     mass_kg: f64,
     /// Raisons tirées des conditions du vol.
@@ -260,13 +273,17 @@ impl Game {
         ns: u64,
     ) -> Result<Self, GameError> {
         mode.accepts(course.passes.len())?;
+        let start = DVec3::from_array(course.start.position_m);
         let race = match mode.kind {
-            Kind::Race => Some(Race::new(course, body.radius_m)),
+            Kind::Race => Some(Race::new(course, body.radius_m, true)),
             Kind::Free => None,
         };
         Ok(Self {
-            mode,
+            kind: mode.kind,
+            ranked: mode.ranked,
             race,
+            class: None,
+            start,
             zone,
             mass_kg: body.mass_kg,
             conditions: Reasons::default(),
@@ -274,6 +291,41 @@ impl Game {
             flying: false,
             run: Run::default(),
         })
+    }
+
+    /// Une leçon sur ce parcours, dont les portiques se passent depuis le premier, sans ligne.
+    pub fn teach(
+        lesson: Arc<Lesson>,
+        course: Arc<Course>,
+        zone: Option<Zone>,
+        body: Body,
+        ns: u64,
+    ) -> Result<Self, GameError> {
+        let start = DVec3::from_array(course.start.position_m);
+        let race = match (lesson.needs_gates(), course.passes.is_empty()) {
+            (true, true) => return Err(GameError::NoCourse),
+            (true, false) => Some(Race::new(course, body.radius_m, false)),
+            (false, _) => None,
+        };
+        Ok(Self {
+            // L'API C ne connaît pas encore les leçons : `GameView::lesson` les distingue.
+            kind: Kind::Free,
+            ranked: false,
+            race,
+            class: Some(Class::new(lesson)),
+            start,
+            zone,
+            mass_kg: body.mass_kg,
+            conditions: Reasons::default(),
+            ns,
+            flying: false,
+            run: Run::default(),
+        })
+    }
+
+    /// Ce que la leçon annonce après un pas, une réapparition ou un changement de conditions, un événement au plus.
+    pub fn lesson_event(&mut self) -> Option<LessonEvent> {
+        self.class.as_mut()?.take_event()
     }
 
     /// Temps de jeu : pas calculés en vol. Pause et gel n'y ajoutent rien.
@@ -304,7 +356,10 @@ impl Game {
         if left {
             out.push(GameEvent::LeftMap);
         }
-        if let Some(race) = &mut self.race {
+        let taught = self.class.as_ref().map(Class::is_running);
+        if let Some(race) = &mut self.race
+            && taught != Some(false)
+        {
             if place == Place::Outside {
                 race.cancel();
             } else if let Some(from) = from {
@@ -318,14 +373,35 @@ impl Game {
                 }
             }
         }
+        self.teach_step(tick, left, out);
         self.request(tick)
+    }
+
+    fn teach_step(&mut self, tick: &Tick, left_map: bool, out: &Events) {
+        let Some(class) = &mut self.class else { return };
+        let facts = Facts {
+            sight: Sight {
+                position: tick.position - self.start,
+                velocity: tick.velocity,
+                attitude: tick.attitude,
+                sticks: tick.sticks,
+                free_steps: self.run.free_steps,
+            },
+            takeoff: out.contains(&GameEvent::Takeoff),
+            crashed: out.iter().any(|e| matches!(e, GameEvent::Crash { .. })),
+            left_map,
+            armed: tick.pilot.armed,
+            assisted: tick.pilot.assisted,
+        };
+        let gates = self.race.as_ref().map_or(&[][..], |r| &r.crossed);
+        class.step(&facts, gates);
     }
 
     fn pilot(&mut self, pilot: &Pilot, out: &mut Events) {
         let run = &mut self.run;
         if pilot.armed && !run.pilot.armed {
             out.push(GameEvent::Armed);
-            run.may_respawn = self.race.is_some();
+            run.may_respawn = self.race.is_some() || self.class.is_some();
         }
         if !pilot.armed && run.pilot.armed {
             out.push(GameEvent::Disarmed);
@@ -378,7 +454,12 @@ impl Game {
         let run = &mut self.run;
         let outside = run.place == Place::Outside;
         let low = !tick.pilot.armed && !tick.pilot.switch_up;
-        let ended = run.still_steps >= STILL_STEPS && run.may_respawn || outside;
+        let ended = match &self.class {
+            // Pendant un essai, la dernière étape peut finir désarmé.
+            Some(class) if class.is_running() => false,
+            Some(class) if class.is_done() => true,
+            _ => run.still_steps >= STILL_STEPS && run.may_respawn || outside,
+        };
         if run.asked || !low || !ended {
             return None;
         }
@@ -393,12 +474,18 @@ impl Game {
         if let Some(race) = &mut self.race {
             race.restart();
         }
+        if let Some(class) = &mut self.class {
+            class.respawned();
+        }
         out.push(GameEvent::Respawn);
     }
 
     /// Conditions du vol, au départ ou changées : le tour en cours est annulé.
     pub fn conditions(&mut self, mut unranked: Reasons) {
-        if !self.mode.ranked {
+        if let Some(class) = &mut self.class {
+            class.refuse(unranked);
+        }
+        if !self.ranked {
             unranked |= Reasons::MODE;
         }
         self.conditions = unranked;
@@ -432,11 +519,12 @@ impl Game {
         }
         let p = &run.pilot;
         GameView {
-            kind: self.mode.kind,
+            kind: self.kind,
             // Avant le premier pas en vol, l'état du pilote n'est pas connu.
             ready: self.flying && run.last.is_some() && !p.armed && !p.switch_up && p.blocks == 0,
             place: run.place,
             lap_start_ns: lap.map(|(start, _)| start),
+            lap_flown: race.and_then(Race::flown),
             laps: race.map_or(0, Race::laps),
             next: race.map(|r| r.next()).map(|(gate, f)| (gate as u32, f)),
             unranked,
@@ -444,6 +532,7 @@ impl Game {
             crashes: run.crashes,
             flight_ns: run.flight_ns,
             max_speed_mps: run.max_speed,
+            lesson: self.class.as_ref().map(Class::view),
         }
     }
 }

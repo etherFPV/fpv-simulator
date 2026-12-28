@@ -576,7 +576,15 @@ fn a_trace_is_written_beside_the_package_for_one_map_and_one_drone() {
     let before = files(Path::new(&dir));
     let trace = |dir: &str| w.run(&["trace", "a", dir, "--drone", DRONE]);
     let path = trace(&dir).unwrap();
-    assert!(path.ends_with("/a/published/1.0.0.trace.json"), "{path}");
+    let id = content_id::ContentId::new("etherfpv.base/5inch-6s").unwrap();
+    let name = map_format::Trace::file_name("1.0.0", &id);
+    assert!(path.ends_with(&format!("/a/published/{name}")), "{path}");
+    // Un lien vers le paquet : on ne saurait pas où le tracé s'écrit.
+    let link = w.0.join("lien");
+    std::os::unix::fs::symlink(&dir, &link).unwrap();
+    for text in [link.display().to_string(), format!("{}/", link.display())] {
+        assert!(trace(&text).unwrap_err().contains("est un lien"), "{text}");
+    }
     assert_eq!(files(Path::new(&dir)), before);
 
     let package = map_format::Package::read(Path::new(&dir)).unwrap();

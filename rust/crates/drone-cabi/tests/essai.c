@@ -20,9 +20,12 @@ _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
 _Static_assert(sizeof(DsWeather) == 104, "DsWeather");
 _Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
-_Static_assert(sizeof(DsGameState) == 104, "DsGameState");
+_Static_assert(sizeof(DsGameState) == 184, "DsGameState");
 _Static_assert(offsetof(DsGameState, has_delta) == 56, "has_delta");
 _Static_assert(offsetof(DsGameState, flight_s) == 88, "flight_s");
+_Static_assert(offsetof(DsGameState, ghost_position_m) == 120, "ghost_position_m");
+_Static_assert(sizeof(DsRecordQuery) == 56, "DsRecordQuery");
+_Static_assert(sizeof(DsRecord) == 40, "DsRecord");
 _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
 _Static_assert(sizeof(DsStats) == 104, "DsStats");
@@ -298,7 +301,7 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[14].kind, "mode"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.3.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.4.0"));
   }
 
   VERIFIER(api->create(NULL, &s) == DS_OK);
@@ -444,11 +447,62 @@ static void modes(const char *base) {
   refuse_mode(api->get_game_state(s, 0, &g), DS_ERROR_STATE, "pas commencé");
   refuse_mode(api->game_command(s, DS_COMMAND_RESTART), DS_ERROR_STATE, "pas commencé");
   refuse_mode(api->game_command(s, 2), DS_ERROR_ARGUMENT, "inconnue");
+  refuse_mode(api->open_profile(s, NULL, "essai"), DS_ERROR_ARGUMENT, "Chemin");
+  refuse_mode(api->open_profile(s, "", "essai"), DS_ERROR_ARGUMENT, "Chemin");
+  refuse_mode(api->open_profile(s, "/tmp", NULL), DS_ERROR_ARGUMENT, "Profil");
+  refuse_mode(api->open_profile(s, "/tmp", "../ailleurs"), DS_ERROR_FAILED, "ailleurs");
   VERIFIER(api->unranked_reasons(0, raisons, sizeof raisons) == 0 && !raisons[0]);
   api->unranked_reasons(DS_UNRANKED_DAMAGE | DS_UNRANKED_WEATHER | DS_UNRANKED_PHYSICS, raisons, sizeof raisons);
-  VERIFIER(!strcmp(raisons, "dégâts activés, météo autre que calme, drone modifié ou non livré avec le jeu"));
+  VERIFIER(!strcmp(raisons, "dégâts activés ; météo ; drone modifié ou non livré avec le jeu"));
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
+}
+
+/* Records lus sans session. */
+static uint32_t records(DsCatalog *c, const char *racine, const DsRecordQuery *q, DsRecord r[4]) {
+  char m[512] = "?";
+  uint32_t n = 9;
+  int32_t code = api->records_get(c, racine, "essai", q, r, &n, m, sizeof m);
+  if (code || m[0]) fprintf(stderr, "records_get : %s\n", m);
+  VERIFIER(code == DS_OK && !m[0]);
+  return n;
+}
+
+static void refuse_records(const DsCatalog *c, const char *racine, const DsRecordQuery *q, int32_t attendu,
+                           const char *mot) {
+  DsRecord r[4];
+  char m[512] = "";
+  uint32_t n = 9;
+  VERIFIER(api->records_get(c, racine, "essai", q, r, &n, m, sizeof m) == attendu && n == 0 && strstr(m, mot));
+}
+
+static const DsRecordQuery ALLER_RETOUR = {
+    .mode = "contre-la-montre", .map = "anneau-10", .drone = "5inch-6s", .weather = "calme"};
+
+static void records_absents(const char *base) {
+  char racine[] = "/tmp/essai-profil-XXXXXX";
+  DsCatalog *c;
+  DsRecord r[4];
+  uint32_t n;
+  VERIFIER(mkdtemp(racine) && api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  DsRecordQuery q = ALLER_RETOUR;
+  VERIFIER(records(c, racine, &q, r) == 0);
+  VERIFIER(rmdir(racine) == 0); /* lire n'a rien créé */
+  VERIFIER(records(c, racine, &q, r) == 0 && access(racine, F_OK) != 0);
+  refuse_records(NULL, racine, &q, DS_ERROR_ARGUMENT, "Catalogue");
+  refuse_records(c, NULL, &q, DS_ERROR_ARGUMENT, "Chemin");
+  refuse_records(c, "", &q, DS_ERROR_ARGUMENT, "Chemin");
+  refuse_records(c, "/dev/null", &q, DS_ERROR_FAILED, "/dev/null");
+  refuse_records(c, racine, NULL, DS_ERROR_ARGUMENT, "Question");
+  VERIFIER(api->records_get(c, racine, "essai", &q, NULL, &n, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->records_get(c, racine, "essai", &q, r, NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  q.map = "absente";
+  refuse_records(c, racine, &q, DS_ERROR_FAILED, "etherfpv.base/absente");
+  q = ALLER_RETOUR, q.damage = 3;
+  refuse_records(c, racine, &q, DS_ERROR_ARGUMENT, "dégâts");
+  q = ALLER_RETOUR, q.weather = "brise", q.shelter = 2;
+  refuse_records(c, racine, &q, DS_ERROR_FAILED, "shelter");
+  VERIFIER(api->close_catalog(c) == DS_OK);
 }
 
 /* Copie de la base, abîmée après puis avant l'ouverture. */
@@ -464,10 +518,10 @@ static void catalogue_abime(const char *base) {
   VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_OK);
   VERIFIER(api->create(NULL, &s) == DS_OK && api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
   snprintf(ordre, sizeof ordre,
-           "cd '%s/data' && printf X | dd of=maps/bando/1.1.0.dsmap/decor.dscol bs=1 seek=200 conv=notrunc status=none "
+           "cd '%s/data' && printf X | dd of=maps/bando/1.2.0.dsmap/decor.dscol bs=1 seek=200 conv=notrunc status=none "
            "&& rm drones/whoop-65-1s/betaflight.txt", ici);
   VERIFIER(system(ordre) == 0);
-  refuse_carte(c, "bando", "bando/1.1.0.dsmap/decor.dscol");
+  refuse_carte(c, "bando", "bando/1.2.0.dsmap/decor.dscol");
   refuse_drone(c, "whoop-65-1s", "whoop-65-1s/betaflight.txt");
   /* Le reste sert encore. */
   VERIFIER(api->open_map(c, "piece", &p, erreur, sizeof erreur) == DS_OK && api->close_package(p) == DS_OK);
@@ -484,7 +538,7 @@ static void catalogue_abime(const char *base) {
                              DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE};
   for (uint32_t k = 0; k < 6; k++) VERIFIER(v.contents[k].state == etats[k] && !v.contents[k].problem[0] == !etats[k]);
   VERIFIER(strstr(v.contents[2].problem, "whoop-65-1s/betaflight.txt"));
-  refuse_carte(c, "bando", "bando/1.1.0.dsmap/decor.dscol");
+  refuse_carte(c, "bando", "bando/1.2.0.dsmap/decor.dscol");
   VERIFIER(api->close_catalog(c) == DS_OK);
   for (uint32_t k = 0; k < 6; k++) VERIFIER(!v.contents[k].calibrated);
   /* Seul le drone déclaré calé l'est. */
@@ -523,6 +577,7 @@ static void vol(const char *base, char **a) {
   VERIFIER(api->choose_vehicle(s, 0, c, "absent") == DS_ERROR_FAILED);
   charger(PARCOURS);
   VERIFIER(api->load_mode(s, c, "contre-la-montre") == DS_OK);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_TEST_RADIO + 1) == DS_ERROR_ARGUMENT);
   VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->set_damage(s, DS_DAMAGE_SIMPLIFIED) == DS_OK);
@@ -618,6 +673,156 @@ static void vol(const char *base, char **a) {
   printf("Fermeture en %.0f ms\n", 1e3 * (maintenant() - debut));
 }
 
+static uint32_t dernier_record; /* bits 1 et 2 : tour, trois tours */
+static double temps_record;
+static int vent; /* vol dans la brise, graine 77, abri 0,5 : non classé */
+static int fantomes; /* poses vues au dernier vol */
+static void evenements_records(void) {
+  DsEvent e[8];
+  uint32_t n;
+  do {
+    VERIFIER(api->poll_events(s, e, 8, &n) == DS_OK);
+    for (uint32_t i = 0; i < n; i++) {
+      vus |= 1u << e[i].kind;
+      if (e[i].text[0]) printf("  %s\n", e[i].text);
+      if (e[i].kind != DS_EVENT_RECORD) continue;
+      VERIFIER(e[i].object != DS_RECORD_NOTE);
+      dernier_record |= 1u << e[i].object;
+      if (e[i].object == DS_RECORD_LAP) temps_record = e[i].data[0];
+      VERIFIER(e[i].data[1] == !vent); /* classé */
+    }
+  } while (n == 8);
+}
+
+/* Aller-retour à travers le portique, en mode Angle. Rend l'état du jeu après `tours` tours, puis ferme. */
+static DsGameState voler_tours(const DsCatalog *c, char **a, const char *racine, uint32_t tours) {
+  DsSeatState e;
+  DsGameState g = {0};
+  DsPackage *p;
+  DsPackageView carte;
+  uint32_t demande;
+  dernier_record = 0;
+  VERIFIER(api->create(NULL, &s) == DS_OK && api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
+  VERIFIER(api->open_map(c, "anneau-10", &p, NULL, 0) == DS_OK && api->package_view(p, &carte) == DS_OK);
+  VERIFIER(api->load_map(s, carte.dscol, carte.dscol_len, carte.course, carte.course_len, carte.map_hash,
+                         &demande) == DS_OK && api->close_package(p) == DS_OK);
+  for (vus = 0; !VU(DS_EVENT_REQUEST_DONE); dormir(0.01)) evenements_records();
+  VERIFIER(api->load_mode(s, c, "contre-la-montre") == DS_OK);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_TEST_RADIO) == DS_OK);
+  const uint64_t graine = 77;
+  if (vent) VERIFIER(api->load_weather(s, c, "brise", &graine, 0.5) == DS_OK);
+  if (racine) VERIFIER(api->open_profile(s, racine, "essai") == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  VERIFIER(api->open_profile(s, "/tmp", "essai") == DS_ERROR_STATE);
+  double debut = maintenant();
+  do {
+    dormir(0.02), evenements_records();
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK);
+    VERIFIER(maintenant() - debut < 25 && !VU(DS_EVENT_FAILED));
+  } while (e.phase != DS_PHASE_FLYING || !e.has_report || e.arming_blocks);
+  voies(1500, 1500, 1000, 1);
+  for (debut = maintenant(); !e.armed; dormir(0.02)) VERIFIER(maintenant() - debut < 3 && api->sample(s, 0, 0, &e) == DS_OK);
+  const double x0 = e.position_m[0], y0 = e.position_m[1];
+  double but = 0, ecart_max = 0;
+  fantomes = 0;
+  for (debut = maintenant(); g.laps < tours; dormir(0.01)) {
+    VERIFIER(maintenant() - debut < 60);
+    VERIFIER(api->sample(s, 0, 0.016, &e) == DS_OK && api->get_game_state(s, 0.016, &g) == DS_OK);
+    const double x = e.position_m[0] - x0, y = e.position_m[1] - y0;
+    /* Portique à 3 m : de 1 à 5 m, puis retour. */
+    if (e.position_m[2] > 1.5) but = g.next_forward ? 5 : 1;
+    double gaz = 1270 + 120 * (1.5 * (2.0 - e.position_m[2]) - e.velocity_mps[2]);
+    double tangage = 1500 + 60 * (but - x) - 60 * e.velocity_mps[0];
+    double roulis = 1500 - 60 * (0 - y) + 60 * e.velocity_mps[1];
+#define BORNE(v, bas, haut) (uint16_t)((v) < (bas) ? (bas) : (v) > (haut) ? (haut) : (v))
+    voies(BORNE(roulis, 1350, 1650), BORNE(tangage, 1350, 1650), BORNE(gaz, 1050, 1600), 1);
+    evenements_records();
+    VERIFIER(!VU(DS_EVENT_FAILED) && !g.crashes);
+    if (g.has_ghost) {
+      double q = 0;
+      for (int k = 0; k < 4; k++) q += g.ghost_attitude_wxyz[k] * g.ghost_attitude_wxyz[k];
+      VERIFIER(q > 0.99 && q < 1.01);
+      double d = 0;
+      for (int k = 0; k < 3; k++) {
+        const double v = g.ghost_position_m[k] - e.position_m[k];
+        d += v * v;
+      }
+      ecart_max = d > ecart_max ? d : ecart_max;
+      fantomes++;
+    }
+  }
+  debut = maintenant();
+  do {
+    dormir(0.2), evenements_records();
+    VERIFIER(maintenant() - debut < 5 && api->get_game_state(s, 0, &g) == DS_OK);
+  } while (g.saved == DS_SAVED_PENDING);
+  printf("%u tours, meilleur %.3f s, %d poses de fantôme à %.1f m² au plus\n", g.laps, 1e-9 * g.best_lap_ns, fantomes,
+         ecart_max);
+  /* Les deux vols suivent la même consigne : le fantôme reste sur le même aller-retour de 4 m. */
+  VERIFIER(ecart_max < 36 && (racine || !fantomes));
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  return g;
+}
+
+/* Un profil fermé puis rouvert rend les mêmes temps, à la nanoseconde. */
+static void profil_rouvert(const char *base, char **a) {
+  char racine[] = "/tmp/essai-profil-XXXXXX", ordre[64];
+  DsCatalog *c;
+  DsRecord r[4], r2[4];
+  VERIFIER(mkdtemp(racine) && api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  DsGameState g = voler_tours(c, a, NULL, 1);
+  VERIFIER(g.saved == DS_SAVED_NOTHING && !g.record_lap_ns && !g.has_ghost && !dernier_record);
+  VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 0);
+
+  g = voler_tours(c, a, racine, 3);
+  VERIFIER(g.saved == DS_SAVED_WRITTEN && dernier_record == (1u << DS_RECORD_LAP | 1u << DS_RECORD_THREE_LAPS));
+  VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 1);
+  VERIFIER(r[0].lap_ns == g.best_lap_ns && r[0].three_ns == g.best_three_ns && g.best_three_ns);
+  VERIFIER((uint64_t)(1e9 * temps_record + 0.5) == r[0].lap_ns);
+  VERIFIER(r[0].flight == DS_FLIGHT_ASSISTED && r[0].device == DS_DEVICE_RADIO && r[0].ranked && r[0].has_ghost);
+  VERIFIER(r[0].unix_s > 1700000000 && r[0].unix_s <= time(NULL));
+  /* `calme` et aucune météo : le même vol. Autres choix : aucun record. */
+  DsRecordQuery q = ALLER_RETOUR;
+  q.weather = NULL;
+  VERIFIER(records(c, racine, &q, r2) == 1 && !memcmp(r, r2, sizeof *r));
+  q.weather = "rafales";
+  VERIFIER(records(c, racine, &q, r2) == 0);
+  q = ALLER_RETOUR, q.damage = DS_DAMAGE_REALISTIC;
+  VERIFIER(records(c, racine, &q, r2) == 0);
+  q = ALLER_RETOUR, q.drone = "reference-5inch-6s";
+  VERIFIER(records(c, racine, &q, r2) == 0);
+  q = ALLER_RETOUR, q.map = "piece";
+  VERIFIER(records(c, racine, &q, r2) == 0);
+
+  /* Second lancement : le record du premier est à battre dès le premier tour, fantôme compris. */
+  const uint64_t avant = r[0].lap_ns, trois = r[0].three_ns;
+  g = voler_tours(c, a, racine, 1);
+  VERIFIER(g.has_delta && fantomes > 100);
+  VERIFIER(g.record_three_ns == trois);
+  VERIFIER(records(c, racine, &ALLER_RETOUR, r) == 1);
+  VERIFIER(r[0].lap_ns == (g.last_lap_ns < avant ? g.last_lap_ns : avant) && r[0].three_ns == trois);
+  VERIFIER(g.delta_ns == (int64_t)(g.last_lap_ns - avant));
+
+  /* La graine et l'abri de la météo séparent les records. */
+  vent = 1;
+  g = voler_tours(c, a, racine, 1);
+  vent = 0;
+  const uint64_t graine = 77, autre = 78;
+  q = ALLER_RETOUR, q.weather = "brise", q.seed = &graine, q.shelter = 0.5;
+  VERIFIER(records(c, racine, &q, r) == 1 && r[0].lap_ns == g.last_lap_ns && !r[0].ranked);
+  q.seed = &autre;
+  VERIFIER(records(c, racine, &q, r) == 0);
+  q.seed = NULL;
+  VERIFIER(records(c, racine, &q, r) == 0);
+  q.seed = &graine, q.shelter = 0;
+  VERIFIER(records(c, racine, &q, r) == 0);
+  VERIFIER(api->close_catalog(c) == DS_OK);
+  snprintf(ordre, sizeof ordre, "rm -r '%s'", racine);
+  VERIFIER(system(ordre) == 0);
+}
+
 static void cycles(const char *toml, size_t n, char **a) {
   double pire = 0;
   for (int k = 0; k < 20; k++) {
@@ -644,7 +849,7 @@ int main(int argc, char **argv) {
   if (!lib) return fprintf(stderr, "%s\n", dlerror()), 1;
   const DsApi *(*get)(uint32_t);
   *(void **)&get = dlsym(lib, "ds_get_api");
-  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(9) && !get(0));
+  VERIFIER(get && !get(DS_API_VERSION + 1) && !get(10) && !get(0));
   api = get(DS_API_VERSION);
   VERIFIER(api && api->version == DS_API_VERSION && api->size == sizeof *api);
   char raisons[128];
@@ -664,8 +869,10 @@ int main(int argc, char **argv) {
   catalogue_abime(getenv("DRONE_BASE"));
   meteo(getenv("DRONE_BASE"));
   modes(getenv("DRONE_BASE"));
+  records_absents(getenv("DRONE_BASE"));
   if (argc == 7) {
     vol(getenv("DRONE_BASE"), argv + 4);
+    profil_rouvert(getenv("DRONE_BASE_COURTE"), argv + 4);
     cycles(toml, n, argv + 4);
   }
   free(toml);

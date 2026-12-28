@@ -97,6 +97,10 @@ impl Referee {
             flying,
             position: sim.state().position,
             velocity: sim.state().velocity,
+            attitude: sim.state().attitude,
+            sticks: sim
+                .sticks()
+                .map(|c| std::array::from_fn(|k| (f64::from(c[k]) - 1500.0) / 500.0)),
             impulse: done.impulse,
             pilot,
         };
@@ -163,7 +167,7 @@ pub(crate) mod tests {
     use crate::{ARM_CHANNEL, Header, Recorder, Replay, TickInput};
     use drone_core::World;
     use drone_course::{Direction, Gate, GateKind, Pass, Start};
-    use drone_rules::{Device, Flight, GameEvent};
+    use drone_rules::{Device, Flight, GameEvent, Lesson, LessonEvent, Outcome};
     use weather::{Setup, Weather};
 
     const RACE: &str =
@@ -391,6 +395,105 @@ pub(crate) mod tests {
         let events = go(&mut sim, f64::NAN, true, &mut r);
         assert_eq!(events.as_slice(), [GameEvent::Respawn]);
         assert_eq!(r.view().lap_start_ns, None);
+    }
+
+    /// Une leçon lit les vrais manches à chaque pas, même ceux où rien ne part vers Betaflight,
+    /// et l'attitude du drone.
+    #[test]
+    fn a_lesson_sees_sticks_and_attitude_at_every_step() {
+        let text = r#"
+schema = 1
+id = "essai"
+kind = "lesson"
+ranked = false
+text = { fr = "a", en = "b" }
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain"
+drone = "drone"
+weather = "calme"
+flight_mode = "any"
+time_limit_s = 60.0
+[[step]]
+text = { fr = "a", en = "b" }
+success = [
+    { measure = "axis_moved", target = "roll", min = 0.499, max = 0.501, for_s = 0.01 },
+    { measure = "axis_moved", target = "yaw", min = -0.801, max = -0.799, for_s = 0.01 },
+    { measure = "tilt_deg", min = 28, max = 29, for_s = 0.01 },
+]
+[repeat]
+needed = 1
+last = 1
+"#;
+        let mut sim = still_sim(&drone(), Environment::default(), DVec3::ZERO);
+        let mut r = Referee::new(Arc::new(setup()), &sim, 0).unwrap();
+        let lesson = Arc::new(Lesson::from_toml(text, "etherfpv.base").unwrap());
+        let body = Body {
+            mass_kg: 0.5,
+            radius_m: 0.2,
+        };
+        r.game = Game::teach(lesson, r.setup.course.clone(), None, body, 0).unwrap();
+        let pilot = Pilot {
+            armed: true,
+            ..Pilot::default()
+        };
+        let mut rc = [1500; 16];
+        (rc[0], rc[3]) = (1750, 1100);
+        let mut told = vec![];
+        for _ in 0..150 {
+            let mut s = *sim.state();
+            s.position = DVec3::Z * 5.0;
+            s.attitude = glam::DQuat::from_rotation_x(0.5);
+            s.velocity = DVec3::ZERO;
+            sim.set_state(s);
+            let input = TickInput {
+                motors: Some([0.0; 4]),
+                rc: Some(rc),
+                estimated_tilt: None,
+            };
+            let done = sim.advance(&input);
+            r.step(&sim, &done, &pilot, 0, &mut Events::new());
+            told.extend(r.game.lesson_event());
+        }
+        let ends = |e: &LessonEvent| match e {
+            LessonEvent::TryEnd { outcome, .. } => Some(*outcome),
+            LessonEvent::Step { .. } => None,
+        };
+        let ends: Vec<_> = told.iter().filter_map(ends).collect();
+        assert_eq!(ends, [Outcome::Success]);
+    }
+
+    /// Un drone posé touche le sol assez souvent pour que les règles le croient posé : jamais
+    /// décollé, même armé.
+    #[test]
+    fn a_resting_drone_never_takes_off() {
+        let mut sim = still_sim(&drone(), Environment::default(), DVec3::ZERO);
+        let mut r = Referee::new(Arc::new(setup()), &sim, 0).unwrap();
+        let pilot = Pilot {
+            armed: true,
+            switch_up: true,
+            device: Device::Radio,
+            ..Pilot::default()
+        };
+        let (mut free, mut longest) = (0, 0);
+        for k in 0..5_000 {
+            let input = TickInput {
+                motors: Some([0.0; 4]),
+                rc: Some([1000; 16]),
+                estimated_tilt: None,
+            };
+            let done = sim.advance(&input);
+            free = if done.impulse > 0.0 { 0 } else { free + 1 };
+            // La première seconde, le drone se tasse sur ses pieds.
+            if k > 1_000 {
+                longest = longest.max(free);
+            }
+            let mut events = Events::new();
+            r.step(&sim, &done, &pilot, 0, &mut events);
+            assert!(!events.contains(&GameEvent::Takeoff), "pas {k}");
+        }
+        // `CONTACT_STEPS` des leçons.
+        assert!(longest < 20, "{longest} pas sans contact au repos");
     }
 
     pub fn drone() -> String {

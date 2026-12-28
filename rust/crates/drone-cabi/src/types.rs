@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 10;
+pub const DS_API_VERSION: u32 = 11;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -65,6 +65,8 @@ pub const DS_PART_STRAP: u64 = 50;
 pub const DS_EVENT_REFUSED: u32 = 14;
 /// Règles du mode. `object` : `DS_GAME_*`, qui dit aussi le contenu de `data`. Temps en secondes.
 pub const DS_EVENT_GAME: u32 = 15;
+/// `object` : `DS_RECORD_*`. Record battu : `data` = temps en s, puis 1 s'il est classé.
+pub const DS_EVENT_RECORD: u32 = 16;
 pub const DS_GAME_ARMED: u64 = 0;
 /// Interrupteur levé, mais Betaflight refuse. `data` : raisons, pour `arming_reasons`.
 pub const DS_GAME_ARM_BLOCKED: u64 = 1;
@@ -89,6 +91,23 @@ pub const DS_GAME_LEFT_MAP: u64 = 10;
 
 pub const DS_MODE_FREE: u32 = 0;
 pub const DS_MODE_RACE: u32 = 1;
+
+/// Texte à montrer : profil, record ou fantôme illisible ou impossible à écrire.
+pub const DS_RECORD_NOTE: u32 = 0;
+pub const DS_RECORD_LAP: u32 = 1;
+pub const DS_RECORD_THREE_LAPS: u32 = 2;
+
+/// Aucun profil, aucun tour, ou record non battu.
+pub const DS_SAVED_NOTHING: u32 = 0;
+pub const DS_SAVED_PENDING: u32 = 1;
+pub const DS_SAVED_WRITTEN: u32 = 2;
+pub const DS_SAVED_FAILED: u32 = 3;
+
+pub const DS_FLIGHT_ACRO: u32 = 0;
+pub const DS_FLIGHT_ASSISTED: u32 = 1;
+
+pub const DS_DEVICE_RADIO: u32 = 0;
+pub const DS_DEVICE_GAMEPAD: u32 = 1;
 
 /// Remet au départ, comme `reset`. Pour quitter un mode : une autre session.
 pub const DS_COMMAND_RESTART: u32 = 0;
@@ -135,6 +154,9 @@ pub const DS_INPUT_NONE: u32 = 0;
 pub const DS_INPUT_RADIO: u32 = 1;
 /// Voies données par `set_channels` : clavier ou essai.
 pub const DS_INPUT_CALLER: u32 = 2;
+/// Comme `DS_INPUT_CALLER`, mais compté comme une radio : un tour peut être classé. Pour les
+/// vols d'essai ; le jeu livré ne doit jamais la choisir.
+pub const DS_INPUT_TEST_RADIO: u32 = 3;
 
 pub const DS_OWNER_MENU: u32 = 0;
 pub const DS_OWNER_DRONE: u32 = 1;
@@ -302,6 +324,50 @@ pub struct DsGameState {
     /// Depuis le premier décollage, drone armé.
     pub flight_s: f64,
     pub max_speed_mps: f64,
+    /// 0 : aucun. Records du profil pour les conditions du tour en cours ou du dernier.
+    pub record_lap_ns: u64,
+    pub record_three_ns: u64,
+    /// À lire seulement si `has_ghost` vaut 1, au même instant que `sample` avec ce retard.
+    pub ghost_position_m: [f64; 3],
+    pub ghost_attitude_wxyz: [f64; 4],
+    pub has_ghost: u32,
+    /// `DS_SAVED_*` : écriture du dernier tour.
+    pub saved: u32,
+}
+
+/// Choix du joueur, comme pour `load_mode`, `open_map`, `choose_vehicle`, `load_weather` et
+/// `set_damage`. Monde : la Terre.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsRecordQuery {
+    pub mode: *const c_char,
+    pub map: *const c_char,
+    pub drone: *const c_char,
+    /// NULL : aucune.
+    pub weather: *const c_char,
+    /// NULL : graine de la météo.
+    pub seed: *const u64,
+    pub shelter: f64,
+    /// `DS_DAMAGE_*`
+    pub damage: u32,
+    pub reserved: u32,
+}
+
+/// Records d'un pilotage. Temps à 0 : aucun.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsRecord {
+    pub lap_ns: u64,
+    pub three_ns: u64,
+    /// Date du plus récent des deux, en secondes depuis 1970.
+    pub unix_s: i64,
+    /// `DS_FLIGHT_*`
+    pub flight: u32,
+    /// `DS_DEVICE_*`
+    pub device: u32,
+    pub ranked: u32,
+    /// Le meilleur tour a un fantôme.
+    pub has_ghost: u32,
 }
 
 /// Drone choisi, lu dans sa fiche. Repère du corps : x devant, y à gauche, z en haut.
@@ -549,7 +615,10 @@ const _: () = {
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
     assert!(size_of::<DsWeather>() == 104);
-    assert!(size_of::<DsGameState>() == 104);
+    assert!(size_of::<DsGameState>() == 184);
+    assert!(offset_of!(DsGameState, ghost_position_m) == 120);
+    assert!(size_of::<DsRecordQuery>() == 56);
+    assert!(size_of::<DsRecord>() == 40);
     assert!(offset_of!(DsGameState, has_delta) == 56);
     assert!(offset_of!(DsGameState, flight_s) == 88);
     assert!(size_of::<DsEvent>() == 344);

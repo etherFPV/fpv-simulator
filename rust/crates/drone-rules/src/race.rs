@@ -1,5 +1,6 @@
 //! Passages dans l'ordre et chronomètre.
 use crate::game::{Device, Events, Flight, GameEvent, Pilot, Reasons, STEP_NS, Timed};
+use crate::measure::Crossed;
 use arrayvec::ArrayVec;
 use drone_course::{Course, Direction, GateKind};
 use glam::DVec3;
@@ -15,6 +16,10 @@ pub(crate) struct Race {
     /// Rang du portique et sens, dans l'ordre des passages.
     passes: Vec<(usize, bool)>,
     radius_m: f64,
+    /// Faux en leçon : ni ligne, ni tour, et le premier passage de la liste d'abord.
+    timed: bool,
+    /// Plans attendus, coupés pendant le dernier pas.
+    pub crossed: ArrayVec<Crossed, 4>,
     run: Run,
 }
 
@@ -39,7 +44,7 @@ struct Lap {
 }
 
 impl Race {
-    pub fn new(course: Arc<Course>, radius_m: f64) -> Self {
+    pub fn new(course: Arc<Course>, radius_m: f64, timed: bool) -> Self {
         let rank = |id: &str| course.gates.iter().position(|g| g.id == id);
         let passes = course.passes.iter();
         let passes = passes
@@ -49,6 +54,8 @@ impl Race {
             course,
             passes,
             radius_m,
+            timed,
+            crossed: ArrayVec::new(),
             run: Run::default(),
         };
         race.restart();
@@ -57,7 +64,7 @@ impl Race {
 
     pub fn restart(&mut self) {
         self.run = Run::default();
-        self.run.next = self.course.finish;
+        self.run.next = if self.timed { self.course.finish } else { 0 };
     }
 
     /// Annule le tour et la série ; le prochain tour part à la ligne.
@@ -93,11 +100,17 @@ impl Race {
         self.run.lap.map(|l| (l.start_ns, l.reasons()))
     }
 
+    /// Pilotage du tour en cours, tel qu'il sera jugé à l'arrivée.
+    pub fn flown(&self) -> Option<(Flight, Device)> {
+        self.run.lap.map(|l| (l.flight, l.device))
+    }
+
     /// Le pas va de `from` à `to` et commence à `ns`.
     pub fn step(&mut self, from: DVec3, to: DVec3, ns: u64, pilot: &Pilot, out: &mut Events) {
         if let Some(lap) = &mut self.run.lap {
             lap.saw(pilot);
         }
+        self.crossed.clear();
         // Après un passage, le suivant se cherche sur le reste du segment.
         let mut done = -1.0;
         // Un passage donne trois événements au plus. Sans place, il attendrait : jamais vu en
@@ -112,24 +125,33 @@ impl Race {
                 return;
             }
             let pass = self.run.next as u32;
+            let edge = gate.edge_distance(c.left_m, c.up_m);
+            let margin_m = edge.map(|d| d - self.radius_m);
+            let crossed = Crossed {
+                inside: c.inside,
+                margin_m,
+                left_m: if forward { c.left_m } else { -c.left_m },
+                up_m: c.up_m,
+            };
             if !c.inside {
                 let near = c.left_m.abs() < MISSED_WITHIN * gate.width_m
                     && c.up_m.abs() < MISSED_WITHIN * gate.height_m;
                 if gate.kind == GateKind::Gate && near {
                     let (left_m, up_m) = (c.left_m, c.up_m);
+                    let _ = self.crossed.try_push(crossed);
                     out.push(GameEvent::GateMissed { pass, left_m, up_m });
                 }
                 return;
             }
             done = c.t;
             let at_ns = ns + (c.t * STEP_NS as f64).round() as u64;
-            let edge = gate.edge_distance(c.left_m, c.up_m);
+            let _ = self.crossed.try_push(crossed);
             out.push(GameEvent::Gate {
                 pass,
                 lap_ns: self.run.lap.map_or(0, |l| at_ns - l.start_ns),
-                margin_m: edge.map(|d| d - self.radius_m),
+                margin_m,
             });
-            if self.run.next == self.course.finish {
+            if self.timed && self.run.next == self.course.finish {
                 self.line(at_ns, pilot, out);
             }
             self.run.next = (self.run.next + 1) % self.passes.len();

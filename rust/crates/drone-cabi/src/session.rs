@@ -1,6 +1,6 @@
 //! La session vue par l'appelant : préparation, vol, événements.
-use crate::catalog::DsCatalog;
-use crate::game::{Board, describe};
+use crate::catalog::{self, DsCatalog};
+use crate::game::{Aim, Board, describe};
 use crate::input::Input;
 use crate::types::*;
 use drone_bf_link::{Priority, SitlPaths};
@@ -10,8 +10,9 @@ use drone_params::DroneParams;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
 use drone_runtime::{
-    DamageRefused, EnvironmentRefused, Event, EventKind, GameSetup, Kind, Level, Mode, Part, Phase,
-    Place, Pose, Session, SessionConfig, SimConfig, Start,
+    Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameSetup, Kind, Labels, Level,
+    Mode, Part, Phase, Place, Pose, ProfileSetup, Record, RecordNews, Saving, Session,
+    SessionConfig, SimConfig, Start,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -54,6 +55,9 @@ pub struct DsSession {
     vehicle: Option<DroneParams>,
     /// Réglages Betaflight livrés avec le drone, s'il vient d'un catalogue.
     settings: Option<String>,
+    /// Identifiant du catalogue, s'il en vient.
+    drone_id: String,
+    profile: Option<(PathBuf, String)>,
     env: Environment,
     wind: DVec3,
     /// Choisie avant le départ. Construite au départ, quand l'altitude du sol est connue.
@@ -91,6 +95,8 @@ impl DsSession {
             input: Input::new(calibrations),
             vehicle: None,
             settings: None,
+            drone_id: String::new(),
+            profile: None,
             env: Environment::default(),
             wind: DVec3::ZERO,
             weather: None,
@@ -138,6 +144,7 @@ impl DsSession {
         let params = DroneParams::from_toml(text).map_err(|e| Failure::Failed(e.to_string()))?;
         self.vehicle = Some(params);
         self.settings = None;
+        self.drone_id.clear();
         Ok(())
     }
 
@@ -146,6 +153,7 @@ impl DsSession {
         let drone = catalog.drone(id)?;
         self.vehicle = Some(drone.params);
         self.settings = Some(drone.settings);
+        self.drone_id = catalog::resolve(id)?.to_string();
         Ok(())
     }
 
@@ -183,6 +191,15 @@ impl DsSession {
         Ok(())
     }
 
+    pub fn open_profile(&mut self, root: PathBuf, id: &[u8]) -> Result<(), Failure> {
+        self.preparing()?;
+        let id = String::from_utf8_lossy(id);
+        content_id::check_part(&id)
+            .map_err(|e| Failure::Failed(format!("Profil « {id} » refusé : {e}")))?;
+        self.profile = Some((root, id.into_owned()));
+        Ok(())
+    }
+
     pub fn game_command(&mut self, command: u32) -> Result<(), Failure> {
         if command != DS_COMMAND_RESTART {
             return Err(Failure::Argument("Commande de jeu inconnue"));
@@ -196,9 +213,15 @@ impl DsSession {
 
     pub fn game(&mut self, delay_s: f64) -> Result<DsGameState, Failure> {
         check_delay(delay_s)?;
+        let shown = self.mode.as_ref().is_some_and(|m| m.ghost);
         let f = self.flight()?;
-        let now = f.sample(delay_s).game_ns;
+        let pose = f.sample(delay_s);
+        let now = pose.game_ns;
         let v = f.snapshot().game.ok_or(NO_MODE)?;
+        let ghost = if shown { f.ghost(&pose) } else { None };
+        let records = f.records().unwrap_or_default();
+        let ns = |r: &Option<Arc<Record>>| r.as_ref().map_or(0, |r| r.ns);
+        let (at, q) = ghost.unwrap_or_default();
         let b = &self.board;
         Ok(DsGameState {
             kind: match v.kind {
@@ -228,6 +251,17 @@ impl DsSession {
             assisted: v.assisted.into(),
             flight_s: v.flight_ns as f64 * 1e-9,
             max_speed_mps: v.max_speed_mps,
+            record_lap_ns: ns(&records.lap),
+            record_three_ns: ns(&records.three_laps),
+            ghost_position_m: at.to_array(),
+            ghost_attitude_wxyz: [q.w, q.x, q.y, q.z],
+            has_ghost: ghost.is_some().into(),
+            saved: match records.saving {
+                Saving::Nothing => DS_SAVED_NOTHING,
+                Saving::Pending => DS_SAVED_PENDING,
+                Saving::Written => DS_SAVED_WRITTEN,
+                Saving::Failed => DS_SAVED_FAILED,
+            },
         })
     }
 
@@ -315,7 +349,21 @@ impl DsSession {
             let course = course.cloned().unwrap_or_else(|| no_course(start));
             GameSetup::new(mode, Arc::new(course), self.map.footprint)
         });
-        let flight = Session::start_in(config, Start { weather, game }, self.input.reader());
+        let profile = self.profile.clone().map(|(root, id)| ProfileSetup {
+            root,
+            id,
+            // `load_map` ne reçoit pas le nom de la carte : son empreinte la désigne.
+            labels: Labels {
+                mode: self
+                    .mode
+                    .as_ref()
+                    .map_or(String::new(), |m| m.id.to_string()),
+                drone: self.drone_id.clone(),
+                ..Labels::default()
+            },
+        });
+        let start = Start { weather, game };
+        let flight = Session::start_with(config, start, profile, self.input.reader());
         self.flight = Some(flight.map_err(|e| Failure::Failed(e.to_string()))?);
         Ok(())
     }
@@ -401,12 +449,7 @@ impl DsSession {
     }
 
     pub fn set_damage(&mut self, level: u32) -> Result<(), Failure> {
-        let level = match level {
-            DS_DAMAGE_OFF => Level::Off,
-            DS_DAMAGE_SIMPLIFIED => Level::Simplified,
-            DS_DAMAGE_REALISTIC => Level::Realistic,
-            _ => return Err(Failure::Argument("Réglage des dégâts inconnu")),
-        };
+        let level = damage_level(level)?;
         if self.flight.is_some() {
             if level != Level::Off && self.vehicle.as_ref().is_none_or(|v| v.damage.is_none()) {
                 return Err(Failure::Failed(DamageRefused::Undescribed.to_string()));
@@ -553,6 +596,15 @@ impl DsSession {
         self.events.extend(radio);
         if let Some(f) = &mut self.flight {
             let board = &mut self.board;
+            let records = f.records().unwrap_or_default();
+            let record = records.flown.zip(records.lap);
+            let record = record.map(|((at_ns, flight, device), r)| {
+                let style = (flight, device);
+                (Aim { at_ns, style }, r)
+            });
+            let now = f.snapshot().game;
+            let now = now.and_then(|v| v.lap_start_ns.zip(v.lap_flown));
+            board.known(now.map(|(at_ns, style)| Aim { at_ns, style }), record);
             let new = f.poll_events();
             let lost = std::mem::replace(&mut self.events_lost, f.stats().events_lost);
             let lost = lost != self.events_lost;
@@ -569,6 +621,8 @@ impl DsSession {
             if lost {
                 board.lost();
             }
+            self.events
+                .extend(f.poll_records().into_iter().map(announce));
         }
         let n = max.min(self.events.len());
         self.events.drain(..n)
@@ -594,7 +648,7 @@ impl DsSession {
     }
 
     pub fn set_input_source(&mut self, source: u32) -> Result<(), Failure> {
-        if !matches!(source, DS_INPUT_NONE | DS_INPUT_RADIO | DS_INPUT_CALLER) {
+        if source > DS_INPUT_TEST_RADIO {
             return Err(Failure::Argument("Source de voies inconnue"));
         }
         let set = self.input.set_source(source);
@@ -705,7 +759,33 @@ pub fn read_weather(toml: &[u8]) -> Result<Scenario, Failure> {
     Scenario::from_toml(text).map_err(|e| Failure::Failed(e.to_string()))
 }
 
-fn build(setup: Setup) -> Result<Arc<Weather>, Failure> {
+pub fn damage_level(level: u32) -> Result<Level, Failure> {
+    Ok(match level {
+        DS_DAMAGE_OFF => Level::Off,
+        DS_DAMAGE_SIMPLIFIED => Level::Simplified,
+        DS_DAMAGE_REALISTIC => Level::Realistic,
+        _ => return Err(Failure::Argument("Réglage des dégâts inconnu")),
+    })
+}
+
+/// Le dernier record battu arrive par l'état du jeu ; ici, pour l'annoncer.
+fn announce(news: RecordNews) -> DsEvent {
+    match news {
+        RecordNews::Note(why) => event(0, DS_EVENT_RECORD, DS_RECORD_NOTE.into(), &why),
+        RecordNews::Beaten { what, ns, ranked } => {
+            let what = match what {
+                Best::Lap => DS_RECORD_LAP,
+                Best::ThreeLaps => DS_RECORD_THREE_LAPS,
+            };
+            let mut out = event(0, DS_EVENT_RECORD, what.into(), "");
+            out.data[0] = ns as f64 * 1e-9;
+            out.data[1] = f64::from(u8::from(ranked));
+            out
+        }
+    }
+}
+
+pub fn build(setup: Setup) -> Result<Arc<Weather>, Failure> {
     let weather = Weather::new(setup).map_err(|e| Failure::Failed(e.to_string()))?;
     Ok(Arc::new(weather))
 }

@@ -2,7 +2,7 @@
 #![allow(dead_code)] // chaque essai n'en utilise qu'une partie
 use drone_course::{Course, Direction, Gate, GateKind, Pass, Start};
 use drone_rules::*;
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 use std::sync::Arc;
 
 const RACE: &str =
@@ -66,8 +66,14 @@ pub struct Flying {
     pub pilot: Pilot,
     pub impulse: f64,
     pub velocity: DVec3,
+    pub attitude: DQuat,
+    /// Roulis, tangage, gaz, lacet, de -1 à 1.
+    pub sticks: [f64; 4],
     pub requests: usize,
     pub seen: Vec<GameEvent>,
+    /// Événements de leçon, avec le nombre de pas déjà faits.
+    pub told: Vec<(usize, LessonEvent)>,
+    pub steps: usize,
 }
 
 impl Flying {
@@ -83,8 +89,12 @@ impl Flying {
             pilot,
             impulse: 0.0,
             velocity: DVec3::X * 10.0,
+            attitude: DQuat::IDENTITY,
+            sticks: [0.0; 4],
             requests: 0,
             seen: vec![],
+            told: vec![],
+            steps: 0,
         }
     }
 
@@ -94,11 +104,16 @@ impl Flying {
             flying,
             position,
             velocity: self.velocity,
+            attitude: self.attitude,
+            sticks: Some(self.sticks),
             impulse: self.impulse,
             pilot: &self.pilot,
         };
         self.requests += usize::from(self.game.step(&tick, &mut out).is_some());
         self.seen.extend(out);
+        self.steps += 1;
+        self.told
+            .extend(self.game.lesson_event().map(|e| (self.steps, e)));
         self
     }
 
@@ -121,6 +136,8 @@ impl Flying {
         let mut out = Events::new();
         self.game.respawned(&mut out);
         self.seen.extend(out);
+        self.told
+            .extend(self.game.lesson_event().map(|e| (self.steps, e)));
         self
     }
 
@@ -143,4 +160,88 @@ impl Flying {
     pub fn count(&self, event: GameEvent) -> usize {
         self.seen.iter().filter(|e| **e == event).count()
     }
+}
+
+/// Départ des leçons, loin de l'origine : hauteurs et zones comptent depuis là.
+pub const HOME: DVec3 = DVec3::new(100.0, 50.0, 2.0);
+/// Pas sans contact qui prouvent le décollage.
+pub const AIRBORNE: usize = 100;
+
+/// Une leçon en Acro, une minute au plus, une réussite sur une. `rest` : zones, étapes, conseils.
+pub fn lesson_text(rest: &str) -> String {
+    format!(
+        r#"
+schema = 1
+id = "lecon-essai"
+kind = "lesson"
+ranked = false
+text = {{ fr = "Essai.", en = "Test." }}
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain"
+drone = "drone"
+weather = "calme"
+flight_mode = "acro"
+time_limit_s = 60.0
+[repeat]
+needed = 1
+last = 1
+{rest}"#
+    )
+}
+
+/// Une étape, avec ses conditions en TOML.
+pub fn step_text(success: &str, fail: &str) -> String {
+    format!(
+        "[[step]]\ntext = {{ fr = \"a\", en = \"b\" }}\nsuccess = [{success}]\nfail = [{fail}]\n"
+    )
+}
+
+pub fn teach(text: &str, gates: Vec<Gate>) -> Flying {
+    teach_in(text, gates, None)
+}
+
+pub fn teach_in(text: &str, gates: Vec<Gate>, zone: Option<Zone>) -> Flying {
+    teach_with(text, gates, zone, |_| {})
+}
+
+pub fn teach_with(
+    text: &str,
+    gates: Vec<Gate>,
+    zone: Option<Zone>,
+    change: impl Fn(&mut Course),
+) -> Flying {
+    let lesson = Lesson::from_toml(text, "etherfpv.base").unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let mut course = course(gates);
+    course.start.position_m = HOME.to_array();
+    // Comme sur le terrain école : la ligne est au dernier portique, la leçon part du premier.
+    course.finish = course.passes.len().saturating_sub(1);
+    change(&mut course);
+    let body = Body {
+        mass_kg: 0.5,
+        radius_m: 0.2,
+    };
+    Flying::new(Game::teach(Arc::new(lesson), Arc::new(course), zone, body, 0).unwrap())
+}
+
+impl Flying {
+    /// Décolle et reste juste au-dessus du départ : l'essai commence.
+    pub fn take_off(&mut self) -> &mut Self {
+        self.stay(AIRBORNE, HOME)
+    }
+
+    pub fn ends(&self) -> Vec<(usize, Outcome, Option<u32>)> {
+        let end = |(at, e): &(usize, LessonEvent)| match e {
+            LessonEvent::TryEnd {
+                outcome, advice, ..
+            } => Some((*at, *outcome, *advice)),
+            LessonEvent::Step { .. } => None,
+        };
+        self.told.iter().filter_map(end).collect()
+    }
+}
+
+/// Autant de zones et de conditions que permis : une première étape courte, une seconde sans fin.
+pub fn heavy_lesson() -> String {
+    include_str!("lecon-pleine.toml").into()
 }

@@ -85,7 +85,8 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Free };
 	}
-	// Mêmes règles que `Referee::judge` : pendant le vol, c'est lui qui décide, et il voit aussi l'appareil.
+	// Mêmes règles que `Referee::judge`, qui décide pendant le vol. Ni l'appareil ni le parcours ne sont encore
+	// connus ici : le texte ne promet rien. Un parcours d'un seul passage est refusé au lancement, avec sa raison.
 	if (Choice.Damage != EDroneUiDamage::Off)
 	{
 		return { EKind::Unranked };

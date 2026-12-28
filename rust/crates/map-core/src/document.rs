@@ -209,6 +209,9 @@ pub struct BandoParams {
     /// Matière des murs.
     #[serde(skip_serializing_if = "Walls::is_plaster")]
     pub walls: Walls,
+    /// Dalle de béton au rez-de-chaussée. Sans elle, on y voit le terrain.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ground_slab: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
@@ -296,6 +299,7 @@ impl Default for BandoParams {
             collapses: vec![],
             broken: 0.0,
             walls: Walls::Plaster,
+            ground_slab: false,
         }
     }
 }

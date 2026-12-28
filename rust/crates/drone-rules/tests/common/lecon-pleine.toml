@@ -1,0 +1,477 @@
+# Leçon la plus lourde permise, pour les essais de coût : 64 zones, 64 conditions.
+schema = 1
+id = "lecon-pleine"
+kind = "lesson"
+ranked = false
+text = { fr = "Essai.", en = "Test." }
+
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain"
+drone = "drone"
+weather = "calme"
+flight_mode = "acro"
+time_limit_s = 60.0
+
+[repeat]
+needed = 1
+last = 1
+
+[[zone]]
+id = "z0"
+shape = "sphere"
+center_m = [0.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z1"
+shape = "sphere"
+center_m = [1.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z2"
+shape = "sphere"
+center_m = [2.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z3"
+shape = "sphere"
+center_m = [3.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z4"
+shape = "sphere"
+center_m = [4.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z5"
+shape = "sphere"
+center_m = [5.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z6"
+shape = "sphere"
+center_m = [6.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z7"
+shape = "sphere"
+center_m = [7.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z8"
+shape = "sphere"
+center_m = [8.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z9"
+shape = "sphere"
+center_m = [9.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z10"
+shape = "sphere"
+center_m = [10.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z11"
+shape = "sphere"
+center_m = [11.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z12"
+shape = "sphere"
+center_m = [12.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z13"
+shape = "sphere"
+center_m = [13.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z14"
+shape = "sphere"
+center_m = [14.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z15"
+shape = "sphere"
+center_m = [15.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z16"
+shape = "sphere"
+center_m = [16.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z17"
+shape = "sphere"
+center_m = [17.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z18"
+shape = "sphere"
+center_m = [18.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z19"
+shape = "sphere"
+center_m = [19.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z20"
+shape = "sphere"
+center_m = [20.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z21"
+shape = "sphere"
+center_m = [21.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z22"
+shape = "sphere"
+center_m = [22.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z23"
+shape = "sphere"
+center_m = [23.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z24"
+shape = "sphere"
+center_m = [24.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z25"
+shape = "sphere"
+center_m = [25.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z26"
+shape = "sphere"
+center_m = [26.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z27"
+shape = "sphere"
+center_m = [27.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z28"
+shape = "sphere"
+center_m = [28.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z29"
+shape = "sphere"
+center_m = [29.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z30"
+shape = "sphere"
+center_m = [30.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z31"
+shape = "sphere"
+center_m = [31.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z32"
+shape = "sphere"
+center_m = [32.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z33"
+shape = "sphere"
+center_m = [33.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z34"
+shape = "sphere"
+center_m = [34.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z35"
+shape = "sphere"
+center_m = [35.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z36"
+shape = "sphere"
+center_m = [36.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z37"
+shape = "sphere"
+center_m = [37.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z38"
+shape = "sphere"
+center_m = [38.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z39"
+shape = "sphere"
+center_m = [39.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z40"
+shape = "sphere"
+center_m = [40.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z41"
+shape = "sphere"
+center_m = [41.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z42"
+shape = "sphere"
+center_m = [42.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z43"
+shape = "sphere"
+center_m = [43.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z44"
+shape = "sphere"
+center_m = [44.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z45"
+shape = "sphere"
+center_m = [45.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z46"
+shape = "sphere"
+center_m = [46.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z47"
+shape = "sphere"
+center_m = [47.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z48"
+shape = "sphere"
+center_m = [48.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z49"
+shape = "sphere"
+center_m = [49.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z50"
+shape = "sphere"
+center_m = [50.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z51"
+shape = "sphere"
+center_m = [51.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z52"
+shape = "sphere"
+center_m = [52.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z53"
+shape = "sphere"
+center_m = [53.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z54"
+shape = "sphere"
+center_m = [54.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z55"
+shape = "sphere"
+center_m = [55.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z56"
+shape = "sphere"
+center_m = [56.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z57"
+shape = "sphere"
+center_m = [57.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z58"
+shape = "sphere"
+center_m = [58.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z59"
+shape = "sphere"
+center_m = [59.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z60"
+shape = "sphere"
+center_m = [60.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z61"
+shape = "sphere"
+center_m = [61.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z62"
+shape = "sphere"
+center_m = [62.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[zone]]
+id = "z63"
+shape = "sphere"
+center_m = [63.0, 0.0, 100.0]
+radius_m = 1.0
+
+[[step]]
+text = { fr = "Monte.", en = "Climb." }
+success = [{ measure = "height_m", min = 2.0 }]
+
+[[step]]
+text = { fr = "Continue.", en = "Go on." }
+success = [
+    { measure = "distance_m", target = "z0", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z1", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z2", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z3", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z4", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z5", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z6", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z7", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z8", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z9", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z10", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z11", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z12", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z13", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z14", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z15", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z16", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z17", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z18", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z19", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z20", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z21", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z22", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z23", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z24", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z25", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z26", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z27", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z28", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z29", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z30", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z31", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z32", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z33", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z34", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z35", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z36", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z37", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z38", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z39", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z40", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z41", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z42", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z43", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z44", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z45", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z46", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z47", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z48", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z49", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z50", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z51", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z52", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z53", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z54", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z55", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z56", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z57", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z58", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z59", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z60", min = 0.0, max = 90.0, for_s = 59.0 },
+    { measure = "distance_m", target = "z61", min = 0.0, max = 90.0, for_s = 59.0 },
+]
+
+[[advice]]
+when = { measure = "throttle_reversals_per_s", min = 0.5 }
+text = { fr = "Moins vite.", en = "Slower." }
