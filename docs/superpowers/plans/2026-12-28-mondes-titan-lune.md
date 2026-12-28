@@ -112,12 +112,12 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 ### Tâche 3 : préréglage et pilote d'essai
 - `drone-headless/essais/titan-5inch/betaflight.txt` : réglages du 5 pouces plus les quatre lignes du préréglage.
 - `hover.rs` : `command` et `hover` lisent `motor_idle`, `throttle_limit_type` et `throttle_limit_percent` dans les réglages ; absents, valeurs d'usine.
-- `pilot.rs` : `Order::HoldSoftInWind`. Comme `HoldSoft`, qui connaît déjà la gravité, avec en plus une accélération apprise contre le vent, en m/s², bornée à `g·tan(35°)`. `HoldInWind`, réglé pour la Terre, ne change pas.
+- `pilot.rs` : `Order::HoldSoftInWind`. Comme `HoldSoft`, qui connaît déjà la gravité, avec en plus une accélération apprise contre le vent, en m/s², bornée à `g·tan(0,8 × angle_limit)`. `HoldInWind`, réglé pour la Terre, ne change pas.
 - [x] `idle_and_limit_are_read` : manche de stationnaire à 12,8 % ± 1 point avec le préréglage. Casse : ralenti de 5,5 % en dur.
 - [ ] `earth_hover_is_unchanged` : mêmes nombres, au bit près, pour les drones du catalogue.
 - [ ] `factory_idle_climbs_on_titan` : gaz en bas, batterie pleine, 5,5 % : monte ; 3 % : descend entre 2 et 4 m/s après 10 s [S, calculé : 3,1]. Casse : les deux ralentis échangés.
 - [ ] `thrust_error_keeps_the_descent` : même résultat à 3 % avec kf à ±15 % [S].
-- [ ] `soft_pilot_holds_in_wind` : noyau seul, attitude parfaite, vent régulier de 1,8 m/s sur Titan : moins de 0,5 m d'écart après 60 s. Casse : accélération apprise mise à zéro.
+- [x] `soft_pilot_holds_in_wind` : noyau seul, attitude parfaite, vent régulier de 1,8 m/s sur Titan : moins de 0,5 m d'écart après 60 s. Casse : accélération apprise mise à zéro.
 
 `scripts/verifier.sh`. **Relecture 1.**
 
@@ -135,8 +135,8 @@ Contrôle : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-c
 | Contre-épreuve : ralenti d'usine, batterie pleine, gaz en bas à 5 m | ne redescend pas en 10 s |
 | Contre-épreuve : `imu_dcm_kp` d'usine | écart à 15° au-delà de 3° ; sinon le calcul ci-dessus est faux, et la ligne sort du préréglage |
 
-- [ ] Commit des critères, puis vols : `drone-headless monde --monde titan.toml --drone 5inch-6s/physics.toml --reglages titan-5inch/betaflight.txt`, avec `--partie descente` et `--partie vent`, nouvelles.
-- [ ] `--derive-gyro 0.05`, en °/s, sur l'axe de roulis : option de `drone-headless`, absente du jeu. Sans elle, vol identique au bit près. Essai : `gyro_drift_is_felt`.
+- [ ] Commit des critères, puis vols : `drone-headless monde --monde titan.toml --drone 5inch-6s/physics.toml --reglages titan-5inch/betaflight.txt`, puis `--partie descente` et `--partie ralenti`, nouvelles ; le vent par `meteo --monde … --meteo titan-vent.toml --secondes 60`.
+- [ ] Dérive : programme modifié, non livré, comme pour Mars : 0,05 °/s en roulis, et 120 s sur place avant la consigne.
 - [ ] Vent essayé **dès le premier jeu de réglages**, pas à la fin.
 - [ ] Trois jeux de réglages au plus. Tous les vols sont rapportés, réussis ou non.
 - [ ] Un vol dont Betaflight reste muet plus de 20 ms se refait, et cela s'écrit.
@@ -153,7 +153,7 @@ En chemin, l'essai a montré un défaut du pilote d'essai : sa correction de hau
 
 ### Tâche 5 : vol sur la Lune et retour sur Mars
 - [ ] `monde --monde lune.toml --partie sol` : armé, plus de 1 000 rad/s, monté de moins de 1 cm (critère existant).
-- [ ] Mars, vent : `mars-vent.toml` revolé une fois par graine 1, 2 et 3 avec `HoldSoftInWind`, critère de 3 m inchangé. Résultat ajouté au plan de Mars, réussi ou non ; aucun réglage du drone martien ici.
+- [x] Mars, vent : `mars-vent.toml` revolé une fois par graine 1, 2 et 3 avec `HoldSoftInWind`, critère de 3 m inchangé. **Réussi (28/12)** : 1,1, 1,0 et 1,6 m au plus en 30 s, armé, 19 à 23° d'inclinaison. Résultat ajouté au plan de Mars, réussi ou non ; aucun réglage du drone martien ici.
 - [ ] `scripts/verifier.sh complet`. **Relecture 2.**
 
 ### Tâche 6 : dans le jeu (`Plugins/`)

@@ -23,8 +23,12 @@ pub enum Order {
     /// Comme `Hold`, pour un drone lent sous une autre gravité : l'accélération voulue donne
     /// l'inclinaison.
     HoldSoft(DVec3),
+    /// Comme `HoldSoft`, dans le vent de n'importe quel monde : tout y est compté en m/s².
+    HoldSoftInWind(DVec3),
     /// Mode Angle : inclinaison tenue, à droite puis en avant, en degrés, à cette hauteur.
     Lean { degrees: [f64; 2], height: f64 },
+    /// Mode Angle, manches au centre, gaz en bas.
+    Sink,
     /// Suivre le tracé donné au départ, en mode Acro, sans tourner le nez.
     Follow,
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
@@ -51,6 +55,8 @@ pub struct Pilot {
     lift_trim: f64,
     /// Manches ajoutés peu à peu contre le vent, dans le repère du monde.
     against: DVec3,
+    /// Même rôle pour `HoldSoftInWind`, en m/s².
+    push_back: DVec3,
     track: Track,
     rates: Rates,
     gravity: f64,
@@ -80,6 +86,7 @@ impl Orders {
             trim: 0.0,
             lift_trim: 0.0,
             against: DVec3::ZERO,
+            push_back: DVec3::ZERO,
             track,
             rates,
             gravity,
@@ -106,6 +113,7 @@ impl RcSource for Pilot {
                 self.trim = 0.0;
                 self.lift_trim = 0.0;
                 self.against = DVec3::ZERO;
+                self.push_back = DVec3::ZERO;
                 return Some(c);
             }
             Order::Armed => ([0.0; 3], 0.0),
@@ -114,7 +122,7 @@ impl RcSource for Pilot {
                 c[ANGLE_CHANNEL] = 2000;
                 self.hold(view, target)
             }
-            Order::HoldSoft(target) => {
+            Order::HoldSoft(target) | Order::HoldSoftInWind(target) => {
                 c[ANGLE_CHANNEL] = 2000;
                 self.hold_soft(view, target)
             }
@@ -122,6 +130,10 @@ impl RcSource for Pilot {
                 c[ANGLE_CHANNEL] = 2000;
                 let error = height - view.state.position.z;
                 (self.lean(degrees), self.lift(view, error))
+            }
+            Order::Sink => {
+                c[ANGLE_CHANNEL] = 2000;
+                ([0.0; 3], 0.0)
             }
             Order::Follow => self.track.steer(view.state),
         };
@@ -174,7 +186,16 @@ impl Pilot {
         let ahead = (s.attitude * DVec3::X).with_z(0.0).normalize_or(DVec3::X);
         let left = DVec3::Z.cross(ahead);
         let flat = error.with_z(0.0).clamp_length_max(3.0);
-        let wanted = 0.25 * flat - 0.8 * s.velocity;
+        let wanted = if matches!(self.current, Order::HoldSoftInWind(_)) {
+            if view.phase == Phase::Flying {
+                // Un reste d'inclinaison pour freiner et revenir.
+                let most = self.gravity * (0.8 * self.rates.angle_limit).to_radians().tan();
+                self.push_back = (self.push_back + 1e-4 * flat).clamp_length_max(most);
+            }
+            0.5 * flat - 1.2 * s.velocity + self.push_back
+        } else {
+            0.25 * flat - 0.8 * s.velocity
+        };
         let degrees = |axis: DVec3| (wanted.dot(axis) / self.gravity).atan().to_degrees();
         let sticks = self.lean([-degrees(left), degrees(ahead)]);
         (sticks, self.lift(view, error.z))
@@ -205,5 +226,85 @@ impl Pilot {
             [-lean(left), lean(ahead), 0.0],
             (throttle / up).clamp(0.02, 0.9),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hover::hover;
+    use drone_core::{Environment, Inputs, SUBSTEP_S, State, World, step};
+    use drone_params::DroneParams;
+    use drone_runtime::FcReport;
+    use glam::DQuat;
+
+    /// Plus grand écart, en m, dans les 10 dernières secondes de 60 s de vent régulier. Noyau seul :
+    /// Betaflight est remplacé par une attitude qui suit la consigne en 0,3 s.
+    fn drift(order: fn(DVec3) -> Order, wind: DVec3) -> f64 {
+        let text =
+            include_str!("../../../../extensions/etherfpv.base/data/drones/5inch-6s/physics.toml");
+        let settings = include_str!("../../drone-headless/essais/titan-5inch/betaflight.txt");
+        let p = DroneParams::from_toml(text).unwrap();
+        let env = Environment {
+            gravity: 1.35,
+            rho: 5.4,
+            sound_speed: 195.0,
+            ..Environment::default()
+        };
+        let range = Throttle::read(settings).unwrap();
+        let rates = Rates::read(settings).unwrap();
+        let steady = hover(&p, &env, range).unwrap();
+        let orders = Orders::default();
+        let (track, device) = (Track::default(), Device::Other);
+        let mut pilot = orders.pilot(steady, range, track, rates.clone(), env.gravity, device);
+        let home = DVec3::Z * 5.0;
+        orders.set(order(home));
+        let world = World::flat(-1e6);
+        let mut s = State::new(&p, home, DQuat::IDENTITY);
+        let (mut lean, mut worst) = (DVec3::ZERO, 0.0_f64);
+        for ms in 0..60_000_u32 {
+            let c = pilot
+                .channels(&RcView {
+                    step: u64::from(ms),
+                    time_s: f64::from(ms) * 1e-3,
+                    phase: Phase::Flying,
+                    state: &s,
+                    fc: &FcReport::default(),
+                })
+                .unwrap();
+            // Inclinaison demandée par ces manches, en radians, à droite puis en avant.
+            let asked = |axis: usize| {
+                let stick = (f64::from(c[axis]) - 1500.0) / 500.0;
+                let share = rates.requested(axis, stick) / rates.requested(axis, 1.0);
+                (share * rates.angle_limit).to_radians()
+            };
+            lean += (DVec3::new(asked(0), asked(1), 0.0) - lean) * (1e-3 / 0.3);
+            let input = Inputs {
+                motor_cmd: [range.command((f64::from(c[2]) - 1000.0) / 1000.0); 4],
+                wind: [wind; 5],
+                env: env.clone(),
+            };
+            for _ in 0..(1e-3 / SUBSTEP_S).round() as u32 {
+                s.attitude = DQuat::from_scaled_axis(lean);
+                s.angular_momentum = DVec3::ZERO;
+                step(&mut s, &p, &input, &world, SUBSTEP_S);
+            }
+            if ms > 50_000 {
+                worst = worst.max(s.position.distance(home));
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn soft_pilot_holds_in_wind() {
+        // Vent moyen de `titan-vent.toml` à 5 m de haut.
+        let wind = DVec3::new(1.5, 1.0, 0.0);
+        let held = drift(Order::HoldSoftInWind, wind);
+        assert!(held < 0.5, "{held}");
+        // Sans apprendre le vent, il reste loin du point.
+        let left = drift(Order::HoldSoft, wind);
+        assert!(left > 1.0, "{left}");
+        println!("{held:.2} m, {left:.2} m sans apprendre le vent");
     }
 }

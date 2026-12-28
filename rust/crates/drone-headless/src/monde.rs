@@ -18,6 +18,11 @@ const SWING_DEG: f64 = 1.0;
 /// La consigne est jugée de 3 à 6 s après avoir été donnée.
 const LEAN_S: [f64; 3] = [3.0, 4.0, 6.0];
 const SINK_MPS: f64 = 0.4;
+/// Descente gaz en bas, écrite avant le premier vol sur Titan : de haut en bas, vitesse à la fin.
+const FALL_M: [f64; 2] = [20.0, 5.0];
+const FALL_MPS: [f64; 2] = [2.0, 4.0];
+const FALL_TILT_DEG: f64 = 10.0;
+const IDLE_S: f64 = 10.0;
 
 fn secs(from: Instant) -> f64 {
     from.elapsed().as_secs_f64()
@@ -144,6 +149,49 @@ impl Flight {
             "Réapparition armable",
             ready.is_some() && armed,
             format!("prêt après {ready:.2?} s, armé : {armed}"),
+        );
+    }
+
+    /// Gaz en bas : le drone redescend, droit et sans aller trop vite.
+    pub fn sink(&mut self) {
+        let low = self.start.z + FALL_M[1];
+        self.lift(FALL_M[0], Order::HoldSoft);
+        let top = self.last().poses[7].position.z;
+        self.orders.set(Order::Sink);
+        let (mut tilt, start) = (0.0_f64, Instant::now());
+        let mut p = self.last().poses[7];
+        while p.position.z > low && secs(start) < 60.0 && self.session.is_running() {
+            sleep(Duration::from_millis(5));
+            p = self.last().poses[7];
+            tilt = tilt.max((p.attitude * DVec3::Z).angle_between(DVec3::Z).to_degrees());
+        }
+        let speed = -p.velocity.z;
+        self.check(
+            "Descente gaz en bas",
+            (top - self.start.z - FALL_M[0]).abs() < 1.0
+                && p.position.z <= low
+                && (FALL_MPS[0]..=FALL_MPS[1]).contains(&speed)
+                && tilt <= FALL_TILT_DEG,
+            format!(
+                "de {top:.1} à {:.1} m en {:.1} s, {speed:.1} m/s à la fin, incliné de {tilt:.1}° au plus",
+                p.position.z,
+                secs(start)
+            ),
+        );
+    }
+
+    /// Contre-épreuve : au ralenti d'usine, gaz en bas, ce drone ne doit pas redescendre.
+    pub fn stays_up(&mut self) {
+        self.lift(HEIGHT_M, Order::HoldSoft);
+        let before = self.last().poses[7].position.z;
+        self.orders.set(Order::Sink);
+        sleep(Duration::from_secs_f64(IDLE_S));
+        let s = self.last();
+        let after = s.poses[7].position.z;
+        self.check(
+            "Ne redescend pas",
+            s.fc.armed && before > self.start.z + 1.0 && after >= before,
+            format!("de {before:.1} à {after:.1} m en {IDLE_S} s, gaz en bas"),
         );
     }
 

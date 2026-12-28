@@ -12,7 +12,7 @@ use drone_bf_link::{Priority, SitlPaths};
 use drone_core::World;
 use drone_course::Gate;
 use drone_params::DroneParams;
-use drone_pilot::pilot::Orders;
+use drone_pilot::pilot::{Order, Orders};
 use drone_pilot::track::Track;
 use drone_pilot::{hover, rates};
 use drone_runtime::{
@@ -36,11 +36,12 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          « plein » : vol, plein gaz, comparaison au calcul ; « faible » : à 25 %
   pannes                 pause de 10 s, radio perdue
   reapparitions          4 réapparitions depuis des attitudes variées
-  meteo                  stationnaire de 30 s dans la météo donnée par --meteo
+  meteo                  30 s sur place dans la météo donnée par --meteo ; avec --monde, --secondes N
   vent                   inclinaison et dérive calculées dans un vent régulier
   monde                  essai du drone sur le monde donné par --monde, ou la Terre : 30 s sur place, 15° en mode
                          Angle, atterrissage, réapparition ; « --partie sol » : le drone doit rester
-                         au sol à plein gaz
+                         au sol à plein gaz ; « descente » : gaz en bas, de 20 à 5 m ; « ralenti » :
+                         gaz en bas, il ne doit pas redescendre
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
                          bon sens, sans aucun choc
   mesure                 cadence de la boucle en stationnaire
@@ -62,7 +63,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --drone FICHIER        physics.toml d'un dossier de extensions/etherfpv.base/data/drones (5inch-6s)
   --monde FICHIER        monde où voler (la Terre)
-  --graine N             graine du bruit des capteurs (1)
+  --graine N             graine du bruit des capteurs et du vent (1)
   --meteo FICHIER        fichier de extensions/etherfpv.base/data/weather (aucune)
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
@@ -213,7 +214,8 @@ fn start_at(
             if let Some(planet) = &planet {
                 planet.check_wind(&scenario).map_err(|e| e.to_string())?;
             }
-            let seed = scenario.seed;
+            // Une autre graine donne aussi un autre vent ; 1, celui du fichier.
+            let seed = scenario.seed.wrapping_add(o.seed).wrapping_sub(1);
             let setup = Setup {
                 scenario,
                 seed,
@@ -316,20 +318,27 @@ fn run() -> Result<u8, String> {
             if o.weather.is_none() {
                 return Err("meteo : donner --meteo FICHIER".into());
             }
+            // Ailleurs que sur Terre, le pilote compte en m/s² : à manche égal, tout y change.
+            let (seconds, hold): (_, fn(DVec3) -> Order) = match o.world {
+                None => (30, Order::HoldInWind),
+                Some(_) => (o.seconds, Order::HoldSoftInWind),
+            };
             let mut f = start(o)?;
-            f.hold_in_wind();
+            f.hold_in_wind(seconds, hold);
             f.timing("Boucle");
             f.no_long_gap();
             Ok(u8::from(f.failures > 0))
         }
         "monde" => {
             let o = options(args)?;
-            let grounded = o.part == GROUNDED;
+            let part = o.part.clone();
             let mut f = start(o)?;
-            if grounded {
-                f.stays_down();
-            } else {
-                f.world_trial();
+            match part.as_str() {
+                "" => f.world_trial(),
+                GROUNDED => f.stays_down(),
+                "descente" => f.sink(),
+                "ralenti" => f.stays_up(),
+                _ => return Err("--partie : sol, descente ou ralenti".into()),
             }
             f.timing("Boucle");
             f.no_long_gap();

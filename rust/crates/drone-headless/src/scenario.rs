@@ -212,15 +212,15 @@ impl Flight {
         );
     }
 
-    /// Trente secondes sur place dans la météo du vol : Betaflight compense, le pilote tient le point.
-    pub fn hold_in_wind(&mut self) {
+    /// Sur place dans la météo du vol : Betaflight compense, le pilote tient le point.
+    pub fn hold_in_wind(&mut self, seconds: u64, hold: fn(DVec3) -> Order) {
         let home = self.start + DVec3::Z * 5.0;
         self.orders.set(Order::Disarmed);
         // Le vent bouscule : pas d'attente d'un point exact, seulement de la hauteur.
-        self.lift(5.0, Order::HoldInWind);
-        self.orders.set(Order::HoldInWind(home));
-        let end = Instant::now() + Duration::from_secs(30);
-        let (mut rates, mut far) = (Vec::new(), 0.0_f64);
+        self.lift(5.0, hold);
+        self.orders.set(hold(home));
+        let end = Instant::now() + Duration::from_secs(seconds);
+        let (mut rates, mut far, mut tilt) = (Vec::new(), 0.0_f64, 0.0_f64);
         let mut last = self.last().poses[7];
         while Instant::now() < end && self.session.is_running() {
             sleep(Duration::from_millis(5));
@@ -232,6 +232,8 @@ impl Flight {
             let seconds = (now.step - last.step) as f64 * 1e-3;
             rates.push((turned.length() / seconds).to_degrees());
             far = far.max(now.position.distance(home));
+            let up = now.attitude * DVec3::Z;
+            tilt = tilt.max(up.angle_between(DVec3::Z).to_degrees());
             last = now;
         }
         rates.sort_by(f64::total_cmp);
@@ -241,14 +243,18 @@ impl Flight {
             "aucune mesure".into()
         } else {
             format!(
-                "armé : {armed}, écart {far:.2} m au plus ; rotation médiane {:.1}, p95 {:.1}, max {:.1} °/s",
+                "armé : {armed}, écart {far:.2} m et inclinaison {tilt:.0}° au plus ; rotation médiane {:.1}, p95 {:.1}, max {:.1} °/s",
                 part(0.5),
                 part(0.95),
                 part(1.0)
             )
         };
         // Supposé : assez loin pour les rafales, assez près pour voir un drone emporté.
-        self.check("30 s dans le vent", armed && far < 3.0, detail);
+        self.check(
+            &format!("{seconds} s dans le vent"),
+            armed && far < 3.0,
+            detail,
+        );
     }
 
     /// Taux de rotation obtenu, en Acro, sur chaque axe et dans chaque sens.
