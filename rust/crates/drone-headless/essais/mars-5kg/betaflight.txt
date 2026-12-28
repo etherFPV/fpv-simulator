@@ -44,5 +44,6 @@ set angle_limit = 25
 # Un drone qui penche accélère, et son accéléromètre croit alors qu'il est à plat. Sur Terre, l'air le
 # freine vite ; sur Mars, presque pas. À la valeur d'usine (2500), Betaflight lisait 13° pour 26° réels
 # après 6 s de consigne à 15°. À 100, il suit surtout le gyroscope : environ 1° d'erreur dans ce cas.
-# Limite : le gyroscope simulé n'a pas de dérive lente ; un vrai demanderait un compromis.
+# Limites : une dérive du gyroscope de 0,05 °/s, absente du simulateur, fausserait l'horizon de 5° à la
+# longue ; 250 la ramènerait à 2°. Tenue dans le vent non établie. Détails : plan, tâche 5.
 set imu_dcm_kp = 100

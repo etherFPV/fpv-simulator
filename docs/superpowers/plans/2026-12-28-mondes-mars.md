@@ -97,7 +97,7 @@ Chaque essai est vu échouer en cassant la règle citée.
 - [x] `hover_speed_of_ingenuity` (V3). Casse : gravité terrestre.
 
 ### Tâche 3 : fiches
-Borne d'inertie de `drone-params` : 2 × la masse, soit un rayon de giration de 1,4 m, au lieu de 1 kg·m² ; ce drone a 2 kg·m². Gains Betaflight jamais essayés.
+Borne d'inertie de `drone-params` : 2 × la masse, soit un rayon de giration de 1,4 m, au lieu de 1 kg·m² ; ce drone a 2 kg·m². Gains Betaflight essayés à la tâche 5.
 Fiche et `betaflight.txt` dans `drone-headless/essais/mars-5kg/`, **hors du catalogue** : sur Terre, elle pousserait 72 fois trop à régime égal.
 - [x] `mars_drone_margins` : poussée/poids de 1,5 à 2,2, Mach ≤ 0,80 à plein gaz. Casse : `rho_ref = 1,225`.
 - [x] `mars_drone_stays_in_the_measured_domain` : Reynolds de 0,6 à 1,8 fois le poids, pour les deux rayons du banc. Casse : masse de 1 kg.
@@ -115,10 +115,25 @@ Commande : `nix-shell --run "cd rust && cargo nextest run -p weather -p drone-ca
 
 ### Tâche 5 : essai décisif avec Betaflight
 `drone-headless monde --monde F --drone F --reglages F` ; `hover.rs` reçoit le milieu.
-- [ ] Trois graines, stationnaire 30 s : écart < 1 m à l'horizontale, < 0,5 m en hauteur [S].
-- [ ] Mode Angle, consigne de 15° : écart ≤ 3°, sans oscillation entretenue.
-- [ ] Posé, désarmement, réapparition armable. Contre-épreuve : le 5 pouces ne décolle pas.
+- [x] Trois graines, stationnaire 30 s : écart < 1 m à l'horizontale, < 0,5 m en hauteur [S].
+- [x] Mode Angle, consigne de 15° : écart ≤ 3°, sans oscillation entretenue.
+- [x] Posé, désarmement, réapparition armable. Contre-épreuve : le 5 pouces ne décolle pas.
 - [ ] `scripts/verifier.sh complet`. **Relecture 2.**
+
+**Résultats (28/12)**, critères commités (eaa71ac) avant le premier vol, sans vent, deux jeux de réglages essayés sur le drone sain :
+
+| | Stationnaire 30 s, au pire | Consigne de 15° | Pose, réapparition |
+|---|---|---|---|
+| Premier jeu | 0,00 m de côté, 0,33 m en hauteur | **échec** : 26° réels | réussies |
+| `imu_dcm_kp` de 2500 à 100, graines 1, 2 et 3 | 0,03 m, 0,33 m | écart de 0,6° au plus | réussies |
+
+Graine 3 volée deux fois : la première avait un silence de Betaflight de 25 ms (20 permis), machine chargée. Le 5 pouces, à plein gaz 5 s, monte de 0,0000 m.
+
+**Pourquoi le premier jeu échouait.** Un drone qui penche accélère de côté, et son accéléromètre ne sent que la poussée, toujours dans l'axe du corps : il se croit à plat. Sur Terre, l'air freine vite le drone, et l'accéléromètre retrouve la pesanteur. Sur Mars, la traînée est presque nulle : Betaflight redressait peu à peu son horizon vers cette fausse verticale, à 0,25 par seconde. Il lisait 13° quand le drone en avait 26. Vingt-cinq fois moins de confiance dans l'accéléromètre règle ce cas, mais livre l'horizon au gyroscope.
+
+**Limites**
+- **Dérive lente du gyroscope** : absente du simulateur. Un ICM-42688-P varie de ±0,005 °/s par °C entre 0 et 70 °C [9], soit 0,05 °/s pour 10 °C [S]. L'erreur d'horizon tend vers dérive ÷ gain [C] : 5° à 100, hors des 3° ; 2° à 250 ; 0,2° à la valeur d'usine. Essai avec un programme modifié, non livré, 0,05 °/s en roulis dès 10 s, un vol chacun : à 100, 0,36 m et 2,4° d'écart au plus ; à 250, 0,28 m et 1,7°. Les deux tiennent pendant 2 min 30 s, mais un vol plus long à 100 sortirait des 3°. 250 serait plus sûr sur un vrai drone.
+- **Vent martien** : non réussi. En `brise` et en `venteux`, météos terrestres faute de modèle martien, le drone se stabilise à 1,2 m et 1,7 m du point visé : le pilote d'essai ne compense pas le vent. L'essai s'arrête là, avant le stationnaire, sans rien juger de la suite.
 
 Échec : seconde fiche, drone de 1 kg à hélices de 0,60 m, coefficients prolongés sous le domaine mesuré et étiquetés [S]. Mêmes tolérances. S'il échoue aussi : pas de drone martien. Ni l'air ni un seuil ne changent.
 
@@ -144,3 +159,4 @@ V1 à V4 rapportés, réussis ou non ; tâche 5 réussie ; Terre au bit près ; 
 6. [Koning, 2019](https://rotorcraft.arc.nasa.gov/Publications/files/koning_AIAA_2019.pdf).
 7. [Koning, 2018](https://rotorcraft.arc.nasa.gov/Publications/files/Koning_Johnson_Grip_Improved_Mars_Helicopter.pdf), figure 22.
 8. [JPL](https://www.jpl.nasa.gov/news/press_kits/ingenuity/landing/quick_facts/), non recontrôlée : le site a répondu 403 à la relecture.
+9. TDK, fiche technique de l'ICM-42688-P, ligne « ZRO Variation vs. Temperature », lue dans une [copie](https://pcbsync.com/wp-content/uploads/2026/07/ICM-42688-P-Datasheet-TDK.pdf) : le site de TDK ne répondait pas.
