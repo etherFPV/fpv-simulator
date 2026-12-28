@@ -268,6 +268,7 @@ dependencies = [
  "drone-radio",
  "drone-rules",
  "drone-runtime",
+ "dscol",
  "glam",
  "map-check",
  "map-core",

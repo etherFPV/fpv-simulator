@@ -75,6 +75,8 @@ Le seuil de 50 % est donc large : le passer dit peu. La conservation de l'air n'
 
 L'essai reste dans le contrôle comme simple garde contre une régression. Il ne prouve plus rien de nouveau.
 
+**Après le jugement**, la lecture du vent près des arêtes a changé : elle sautait de 11 m/s en 1 cm (plan, V1.7). Écart permis écrit d'avance : 0,02 par vitesse. Les 75 vitesses, relues avant et après, sont identiques à 0,0001 près : aucune n'est assez près d'un mur pour changer. Ces mesures ne disent donc **rien** du vent au ras des arêtes, et cette comparaison n'est **plus un jugement indépendant**.
+
 ## Durée au chargement
 
 Machine **chargée** (charge moyenne de 10 à 14), un cœur, météo `venteux` : à refaire au calme.
@@ -84,7 +86,7 @@ Machine **chargée** (charge moyenne de 10 à 14), un cœur, météo `venteux` :
 | Bando freestyle, la plus longue à calculer | 201 × 149 × 38 | 1,1 à 2,0 s | **Non tenu** sous cette charge |
 | Grand bando | 154 × 119 × 23 | 0,5 à 0,9 s | Tenu |
 
-Champ gardé en mémoire : 32 octets par case, soit 36 Mo pour la plus grande (limite : 50). Lecture en cinq points : 0,06 à 0,45 µs au p99 selon la carte (limite : 1 µs). « Boucle du club », en forêt : 0,3 s.
+Champ gardé en mémoire : 36 octets par case, soit 41 Mo pour la plus grande (limite : 50). Lecture en cinq points : 0,06 à 0,45 µs au p99 selon la carte (limite : 1 µs). « Boucle du club », en forêt : 0,3 s.
 
 ## Limites
 - Étiquettes à garder partout : **« comparé à un cube plein »** pour les sillages, **« [supposé], non comparé »** pour les ouvertures des ruines.

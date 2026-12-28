@@ -6,6 +6,7 @@ mod game;
 mod lesson;
 mod monde;
 mod radio;
+mod roof;
 mod scenario;
 mod wind;
 
@@ -27,7 +28,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use weather::{Planet, Scenario, Setup, Weather};
+use weather::{Planet, Scenario, Setup, Weather, WindMap};
 
 const HELP: &str = "\
 drone-headless <commande> [options], depuis la racine du dépôt
@@ -39,6 +40,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
   reapparitions          4 réapparitions depuis des attitudes variées
   meteo                  stationnaire de 30 s dans la météo donnée par --meteo
   vent                   inclinaison et dérive calculées dans un vent régulier
+  toit                   rase le toit et l'arête d'un cube, avec et sans son sillage, dans le vent
+                         donné par --meteo
   monde                  essai du drone sur le monde donné par --monde : stationnaire de 30 s, 15° en mode
                          Angle, atterrissage, réapparition ; « --partie sol » : le drone doit rester
                          au sol à plein gaz
@@ -74,6 +77,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --rapport FICHIER      complet : report.json produit avec physics.toml
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
+#[derive(Clone)]
 struct Options {
     pace: f64,
     laps: usize,
@@ -157,6 +161,8 @@ struct Place {
     start: Pose,
     gates: Vec<Gate>,
     game: Option<GameSetup>,
+    /// Vent autour des obstacles, ajouté à la météo demandée.
+    wind: Option<Arc<WindMap>>,
 }
 
 fn params(o: &Options) -> Result<DroneParams, String> {
@@ -182,6 +188,7 @@ fn start_flat(o: Options, params: DroneParams) -> Result<Flight, String> {
         },
         gates: Vec::new(),
         game: None,
+        wind: None,
     };
     start_at(o, params, place, |_| Track::default())
 }
@@ -218,7 +225,11 @@ fn start_at(
                 shelter: 0.0,
                 ground_z_m: 0.0,
             };
-            Some(Arc::new(Weather::new(setup).map_err(|e| e.to_string())?))
+            let open = Weather::new(setup).map_err(|e| e.to_string())?;
+            Some(Arc::new(match place.wind {
+                Some(map) => open.with_map(map),
+                None => open,
+            }))
         }
         None => None,
     };
@@ -341,6 +352,7 @@ fn run() -> Result<u8, String> {
             f.no_long_gap();
             Ok(u8::from(f.failures > 0))
         }
+        "toit" => roof::run(&options(args)?),
         "vent" => wind::report(&params(&options(args)?)?).map(|()| 0),
         "parcours" => {
             let map = args.next().ok_or("parcours : fichier de carte attendu")?;

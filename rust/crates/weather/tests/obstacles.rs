@@ -249,6 +249,84 @@ fn entering_the_grid_is_never_felt() {
     }
 }
 
+/// Au-dessus d'une barre, l'air dévié atteint le haut de la grille : 0,015 m/s de saut sans raccord.
+#[test]
+fn the_top_of_the_grid_starts_with_the_open_wind() {
+    let mut steady = scenario(270.0);
+    steady.turbulence = 0.0;
+    let bar = [(dvec3(-5.0, -40.0, 0.0), dvec3(5.0, 40.0, 10.0))];
+    let map = map(&bar, 270.0, CELL_M);
+    let with = flown(steady.clone(), Some(map.clone()));
+    let open = flown(steady, None);
+    for x in (-15..=15).step_by(3) {
+        let at = |n: u32| dvec3(f64::from(x), 0.3, 40.0 - 0.01 * f64::from(n));
+        let edge = (0..4000).find(|n| map.at(at(*n)).is_some()).unwrap();
+        let gap = (with.wind(0, at(edge)) - open.wind(0, at(edge))).length();
+        assert!(gap < 0.001, "x = {x} m : {gap}");
+    }
+}
+
+/// Autour de blocs, à 10 m/s, sur des lignes dans les trois sens : le vent varie, mais ne saute
+/// pas. Une pente forte se partage entre les millimètres ; un saut tient dans un seul.
+#[test]
+fn the_wind_never_jumps_near_an_edge() {
+    let aligned = vec![(dvec3(-5.0, -5.0, 0.0), dvec3(5.0, 5.0, 10.0))];
+    // Bas, et de travers sur les cases.
+    let astray = vec![(dvec3(-4.3, -5.6, 0.0), dvec3(5.4, 3.7, 4.7))];
+    // Deux hauteurs de toit dans une même case.
+    let step = vec![
+        (dvec3(-6.0, -6.0, 0.0), dvec3(0.7, 6.0, 4.3)),
+        (dvec3(0.7, -6.0, 0.0), dvec3(6.0, 6.0, 4.8)),
+    ];
+    for blocks in [aligned, astray, step] {
+        let steepest = steepest(&map(&blocks, 270.0, CELL_M), &blocks);
+        println!("pente la plus forte : {steepest:.3} m/s par cm");
+    }
+}
+
+/// Refuse un saut ; rend la pente la plus forte, en m/s par centimètre.
+fn steepest(map: &WindMap, blocks: &[(DVec3, DVec3)]) -> f64 {
+    // La place d'un mur est connue à 8 mm près.
+    let inside = |p: DVec3| {
+        let within = |(low, high): &(DVec3, DVec3)| {
+            p.cmpgt(*low - 0.02).all() && p.cmplt(*high + 0.02).all()
+        };
+        blocks.iter().any(within)
+    };
+    let change = |a: DVec3, b: DVec3| match (map.at(a), map.at(b)) {
+        (Some(from), Some(to)) if !inside(a) && !inside(b) => 10.0 * (to.0 - from.0).length(),
+        _ => 0.0,
+    };
+    let mut steepest = 0.0f64;
+    for (way, one, two) in [
+        (DVec3::X, DVec3::Y, DVec3::Z),
+        (DVec3::Y, DVec3::X, DVec3::Z),
+        (DVec3::Z, DVec3::X, DVec3::Y),
+    ] {
+        for (i, j) in (0..30).flat_map(|i| (0..30).map(move |j| (i, j))) {
+            let start = |axis: DVec3| if axis == DVec3::Z { 0.2 } else { -14.0 };
+            let place = |axis: DVec3, n: i32| (start(axis) + 0.97 * f64::from(n)) * axis;
+            let from = place(one, i) + place(two, j) + start(way) * way;
+            for n in 0..2800 {
+                let at = |mm: i32| from + 0.001 * f64::from(10 * n + mm) * way;
+                let slope = change(at(0), at(10));
+                steepest = steepest.max(slope);
+                if slope > 0.05 {
+                    let jump = (0..10)
+                        .map(|k| change(at(k), at(k + 1)))
+                        .fold(0.0, f64::max);
+                    assert!(
+                        jump < 0.02,
+                        "{:.2} vers {way} : {jump:.3} m/s en 1 mm",
+                        at(0)
+                    );
+                }
+            }
+        }
+    }
+    steepest
+}
+
 #[test]
 fn gusts_stay_outside_a_closed_room_and_calm_ignores_the_map() {
     let mut gusty = scenario(270.0);

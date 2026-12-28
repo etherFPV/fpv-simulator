@@ -75,6 +75,7 @@ pub fn place(built: &Build, mode: Option<&str>) -> Result<Place, String> {
         },
         gates: course.gates.clone(),
         game: mode.map(|m| game(m, built)).transpose()?,
+        wind: None,
     })
 }
 

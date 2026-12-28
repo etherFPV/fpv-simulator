@@ -21,6 +21,8 @@ pub(crate) struct Wall {
     pub shut: u8,
     /// Place du mur sur le chemin, de 0 à 255.
     pub place: u8,
+    /// Une surface coupe les neuf rayons : le mur va jusqu'au bord de la case, au moins.
+    pub full: bool,
 }
 
 impl Wall {
@@ -37,6 +39,8 @@ pub(crate) struct Grid {
     pub walls: Vec<[Wall; 3]>,
     /// Sous terre, ou sans aucun passage vers le dehors.
     pub still: Vec<bool>,
+    /// Centre dans l'épaisseur d'un mur, d'un bloc ou du sol : aucun drone n'y vole.
+    pub solid: Vec<bool>,
     /// Altitude du sol de chaque colonne.
     pub ground: Vec<f64>,
 }
@@ -163,6 +167,19 @@ impl Fine {
         Some(point)
     }
 
+    /// Une surface coupe chacun des neuf rayons, d'un centre à la hauteur du suivant.
+    fn crossed(&self, at: [usize; 3], axis: usize) -> bool {
+        let (one, two) = ((axis + 1) % 3, (axis + 2) % 3);
+        (0..RAYS * RAYS).all(|n| {
+            let mut start = at.map(|n| RAYS * n);
+            start[axis] += RAYS / 2;
+            start[one] += n % RAYS;
+            start[two] += n / RAYS;
+            let end = (0..RAYS).try_fold(start, |p, _| self.go(p, axis, 1));
+            end.is_none()
+        })
+    }
+
     /// Rayons arrêtés entre le centre d'une case et la suivante. Un rayon ne compte comme libre que
     /// s'il est relié aux deux centres : sinon, une case à cheval sur l'angle d'une pièce fermée
     /// ferait entrer le vent du dehors.
@@ -198,6 +215,7 @@ impl Grid {
             size,
             walls: vec![[Wall::default(); 3]; count],
             still: vec![false; count],
+            solid: vec![false; count],
             ground: vec![f64::INFINITY; size[0] * size[1]],
         };
         let mut fine = Fine {
@@ -206,8 +224,11 @@ impl Grid {
         };
         // Somme des places et nombre de surfaces, entre deux centres.
         let mut places = vec![[(0f32, 0u32); 3]; count];
+        // Surfaces sur la verticale du centre : altitude, et si elles regardent vers le haut.
+        let mut stacks = vec![Vec::new(); size[0] * size[1]];
         let step = cell / RAYS as f64;
         for t in all {
+            let upward = (t[1] - t[0]).cross(t[2] - t[0]).z > 0.0;
             for axis in 0..3 {
                 let (one, two) = ((axis + 1) % 3, (axis + 2) % 3);
                 let corner = low.to_array();
@@ -221,6 +242,9 @@ impl Grid {
                     if axis == 2 {
                         let ground = &mut grid.ground[at[0] + size[0] * at[1]];
                         *ground = ground.min(depth);
+                        if i % RAYS == RAYS / 2 && j % RAYS == RAYS / 2 {
+                            stacks[at[0] + size[0] * at[1]].push((depth, upward));
+                        }
                     }
                     let short = (depth - corner[axis]) / step - 0.5;
                     if short >= 0.0 && short < (RAYS * size[axis] - 1) as f64 {
@@ -255,6 +279,7 @@ impl Grid {
                     sum / surfaces as f32
                 };
                 grid.walls[n][axis] = Wall {
+                    full: fine.crossed(at, axis),
                     shut: fine.stopped(at, axis),
                     place: (255.0 * place) as u8,
                 };
@@ -264,6 +289,17 @@ impl Grid {
             if g.is_infinite() {
                 *g = ground_z;
             }
+        }
+        for stack in &mut stacks {
+            // Deux triangles se partagent une arête : une seule surface.
+            stack.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            stack.dedup_by(|a, b| a.1 == b.1 && (a.0 - b.0).abs() < 1e-6);
+        }
+        for (n, at) in grid.cells().enumerate() {
+            let z = grid.center(at).z;
+            let above = stacks[at[0] + size[0] * at[1]].iter().filter(|s| s.0 > z);
+            // Dans un solide, on sort par une surface de plus qu'on n'y entre.
+            grid.solid[n] = above.map(|s| if s.1 { 1 } else { -1 }).sum::<i32>() > 0;
         }
         grid.settle();
         grid

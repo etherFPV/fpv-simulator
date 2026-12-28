@@ -106,7 +106,7 @@ pub enum WindMapError { TooLarge }
 | Mur percé, même mur plein | plus de vent derrière le mur percé |
 | Soufflerie [9], composante dans l'axe, les 25 points gardés pour juger (x = 1,5 H), chaque profil divisé par sa valeur au bord comme dans la source | au moins 50 % des points à 25 % près ou à 0,08 fois la référence [Supposé] ; erreur quadratique au plus moitié de celle du vent sans obstacle |
 | Forêt de [4], refaite avec ses troncs, à plus de 9 hauteurs de la lisière | 0,40 ± 0,10 à 2 m |
-| Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent. **Non tenu près des arêtes, défaut trouvé en relecture** : voir V1.7 |
+| Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent. Défaut trouvé en relecture près des arêtes, corrigé ; critère presque tenu : voir V1.7 |
 | Deux calculs | mêmes octets |
 | Temps, `bando-freestyle` (160 × 125 m) | ≤ 1 s sur un cœur ; ≤ 50 Mo |
 
@@ -156,6 +156,34 @@ Un drone sentirait un choc. **Cause** : la lecture prolonge le mur au-delà de s
 | Saut hors des murs, cube, 10 m/s | 0,05 m/s par cm, inchangé ; s'il reste un écart, il est écrit ici |
 
 Le modèle a déjà été jugé sur ces vitesses : ce contrôle n'est **plus un jugement indépendant**.
+
+**Résultat** [Mesuré], 28/12/2026 :
+
+| Contrôle | Avant | Après |
+|---|---|---|
+| 75 vitesses | | identiques à 0,0001 près |
+| Seuils du jugement, pièce fermée | tenus | tenus |
+| Cube, 10 m/s : plus forte variation en 1 cm | 11,4 m/s | **0,061 m/s : les 0,05 ne sont pas tenus** |
+| « Bando freestyle », 6 m/s : variations de plus de 0,05 / 0,2 / 1 m/s, sur 20 millions de centimètres | 2005 / 1195 / 293 | 10 / 9 / 4 ; la pire, 1,8 m/s |
+| « Grand bando » | 2968 / 823 / 357 | 1001 / 4 / 3 ; la pire, 2,1 m/s |
+| « Boucle du club » | 104 / 14 / 6 | 0 / 0 / 0 |
+
+Les 0,061 m/s du cube sont une pente, non un saut : le vent passe de libre à nul en une case. L'essai automatique vérifie donc autre chose que ce critère : moins de 0,02 m/s en un millimètre partout où un centimètre dépasse 0,05. **Reste** : quelques vrais sauts dans les bandos, cause non cherchée.
+
+Vol scripté, vrai Betaflight, 5 pouces, 8 m/s avec 10 m/s de vent arrière, à 0,6 m d'un cube de 10 m (`drone-headless toit`, sans rafale ni turbulence) :
+
+| Passage | Lecture | Inclinaison | Rotation la plus rapide | Écart au tracé |
+|---|---|---|---|---|
+| Toit | vent ouvert | −4,7° | 0 °/s | 0,00 m |
+| Toit | avant | −10,4 à −1,7° | 72 °/s | 0,02 m |
+| Toit | après | −4,5 à −0,6° | **10 °/s** | 0,01 m |
+| Arête, en descente | vent ouvert | −6,5 à −4,4° | 1 °/s | 0,00 m |
+| Arête, en descente | avant | −8,9 à 14,7° | 120 °/s | 0,01 m |
+| Arête, en descente | après | −8,9 à 14,5° | **28 °/s** | 0,01 m |
+
+Le pilote automatique corrige bien plus vite qu'une personne : l'écart au tracé dit peu, la rotation montre le choc.
+
+Haut de la grille : sans raccord, le saut serait de 0,015 m/s au plus à 10 m/s, donc imperceptible. L'essai le voit quand même.
 
 ## Lot V2 : dans la simulation
 

@@ -1,0 +1,17 @@
+# Vent d'ouest régulier, pour raser le toit d'un cube : ni rafale, ni turbulence. Valeurs d'essai.
+schema = 1
+id = "toit"
+seed = 1
+mode = "fixed"
+turbulence_height_m = 3.0
+
+[[step]]
+t_s = 0.0
+wind_mps = 10.0
+wind_from_deg = 270.0
+gust_mps = 10.0
+gust_interval_s = 20.0
+gust_length_m = 40.0
+turbulence = 0.0
+roughness_m = 0.03
+visibility_m = 20000.0

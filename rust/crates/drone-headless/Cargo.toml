@@ -18,6 +18,7 @@ drone-pilot.workspace = true
 drone-radio.workspace = true
 drone-rules.workspace = true
 drone-runtime.workspace = true
+dscol.workspace = true
 glam.workspace = true
 weather.workspace = true
 map-check.workspace = true

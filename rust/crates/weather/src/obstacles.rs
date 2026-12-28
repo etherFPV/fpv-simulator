@@ -6,7 +6,7 @@
 //!
 //! Limites : aucun tourbillon qui se détache ; terrain traité comme plat ; rafale non déformée ;
 //! vent trop fort au ras des toits et le long des côtés ; dans une fenêtre, moyenne sur toute la
-//! case, donc jet trop faible ; à moins d'une case d'un angle, le vent peut changer d'un coup.
+//! case, donc jet trop faible ; près d'une arête, vent étalé sur une case, plus que le réel.
 //! Le feuillage est ignoré : seuls les troncs freinent.
 use crate::field::spread;
 use crate::forest::Forest;
@@ -37,6 +37,17 @@ struct Cell {
     wind: [f32; 3],
     swirl: [f32; 3],
     walls: [Wall; 3],
+    air: Air,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Air {
+    /// Il bouge.
+    Open,
+    /// Enfermé dans une pièce sans ouverture.
+    Shut,
+    /// Pas d'air : dans un mur, un bloc ou le sol.
+    Solid,
 }
 
 /// Vent pour 1 m/s à 10 m : il se multiplie par celui du scénario.
@@ -148,6 +159,11 @@ impl WindMap {
                 wind: winds[n].as_vec3().to_array(),
                 swirl: swirl.as_vec3().to_array(),
                 walls: grid.walls[n],
+                air: match (grid.still[n], grid.solid[n]) {
+                    (false, _) => Air::Open,
+                    (true, false) => Air::Shut,
+                    (true, true) => Air::Solid,
+                },
             }
         });
         let cells = cells.collect();
@@ -184,19 +200,50 @@ impl WindMap {
         let base = first[0] * strides[0] + first[1] * strides[1] + first[2] * strides[2];
         // Coin `c` du cube de huit cases : un bit par axe.
         let rank = |c: usize| base + (0..3).map(|a| (c >> a & 1) * strides[a]).sum::<usize>();
-        // Part de la case suivante selon chaque axe. Un mur la fait passer d'un coup à 0 ou 1 : le
-        // vent du dehors n'entre pas dans une pièce fermée. Le mur le plus fermé des quatre compte,
-        // sinon il entrerait par les angles.
+        // Les quatre passages entre deux cases selon cet axe, avec leur coin sur les deux autres.
+        let sides = |axis: usize| {
+            let four = (0..8usize).filter(move |c| c >> axis & 1 == 0);
+            four.map(move |c| (c, self.cells[rank(c)].walls[axis]))
+        };
+        // De quel côté des murs est ce point : la case qui le contient.
+        let own: usize = (0..3)
+            .map(|axis| {
+                let wall = sides(axis).map(|(_, w)| w).max_by_key(|w| w.shut);
+                let place = match wall {
+                    Some(w) if w.shut > 0 => f64::from(w.place) / 255.0,
+                    _ => 0.5,
+                };
+                usize::from(between[axis] >= place) << axis
+            })
+            .sum();
+        if self.cells[rank(own)].air == Air::Shut {
+            return Some((DVec3::ZERO, DVec3::ZERO));
+        }
+        // Part de la case suivante selon chaque axe. Un mur plein entre deux airs la fait passer
+        // d'un coup à 0 ou 1, mais seulement devant lui : cet effet s'éteint avant son bout, sinon
+        // le vent sauterait dans l'air libre. Une couche entre deux vents a donc au moins
+        // l'épaisseur d'une case.
         let next: [f64; 3] = std::array::from_fn(|axis| {
-            let sides = (0..8).filter(|c| c >> axis & 1 == 0);
-            let walls = sides.map(|c| self.cells[rank(c)].walls[axis]);
-            let wall = walls.max_by_key(|w| w.shut).unwrap_or_default();
-            let beyond = f64::from(between[axis] >= f64::from(wall.place) / 255.0);
-            let open = wall.open();
-            open * between[axis] + (1.0 - open) * beyond
+            let step = sides(axis)
+                .filter(|(c, w)| {
+                    let ends = [*c, c | 1 << axis].map(|c| self.cells[rank(c)].air);
+                    !w.full || ends.contains(&Air::Solid)
+                })
+                .map(|(c, _)| {
+                    // Distance au passage ouvert le plus proche, en cases.
+                    let apart = (0..3).filter(|a| *a != axis).map(|a| {
+                        let corner = (c >> a & 1) as f64;
+                        (between[a] - corner).abs()
+                    });
+                    (2.0 * apart.fold(0.0, f64::max) - 1.0).max(0.0)
+                })
+                .fold(1.0, f64::min);
+            let beyond = (own >> axis & 1) as f64;
+            between[axis] + step * (beyond - between[axis])
         });
         let (mut wind, mut swirl) = (DVec3::ZERO, DVec3::ZERO);
         for c in 0..8 {
+            let cell = &self.cells[rank(c)];
             let share = (0..3).map(|a| {
                 if c >> a & 1 == 1 {
                     next[a]
@@ -205,13 +252,10 @@ impl WindMap {
                 }
             });
             let share: f64 = share.product();
-            if share > 0.0 {
-                let cell = &self.cells[rank(c)];
-                let [x, y, z] = cell.wind.map(f64::from);
-                wind += share * dvec3(x, y, z);
-                let [x, y, z] = cell.swirl.map(f64::from);
-                swirl += share * dvec3(x, y, z);
-            }
+            let [x, y, z] = cell.wind.map(f64::from);
+            wind += share * dvec3(x, y, z);
+            let [x, y, z] = cell.swirl.map(f64::from);
+            swirl += share * dvec3(x, y, z);
         }
         Some((wind, swirl))
     }
