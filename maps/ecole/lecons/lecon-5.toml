@@ -1,0 +1,36 @@
+# Leçon 5 : portiques larges, en mode Acro.
+# Aucun seuil n'a été essayé avec des débutants : tous sont supposés.
+schema = 1
+id = "lecon-5"
+kind = "lesson"
+ranked = false
+requires = ["lecon-4"]
+text = { fr = "Passe cinq portiques de suite, sans frôler les bords.", en = "Fly through five gates in a row, clear of the edges." }
+
+[setup]
+world = "etherfpv.base/terre"
+map = "terrain-ecole"
+drone = "5inch-6s"          # à remplacer par le drone école, « non calé » lui aussi
+weather = "calme"
+flight_mode = "acro"
+time_limit_s = 90.0          # supposé
+
+[repeat]                    # supposé
+needed = 3
+last = 5
+
+[[step]]
+text = { fr = "Passe les cinq portiques, par le milieu.", en = "Fly through the middle of all five gates." }
+success = [{ measure = "gates_passed", min = 5 }]   # supposé
+fail = [{ measure = "gate_margin_m", max = 0.2 }]   # supposé ; négative pour un portique manqué
+
+# D'abord la faute qui revient : le premier conseil vrai est le seul donné.
+[[advice]]
+when = { measure = "gate_offset_up_m", max = -1.0 }   # supposé ; ouverture de 3 m
+count = 3
+last = 5
+text = { fr = "Tu passes trop bas : monte un peu avant le portique.", en = "You fly too low: climb a little before the gate." }
+
+[[advice]]
+when = { measure = "gate_margin_m", max = 0.2 }   # supposé
+text = { fr = "Vise au-delà du portique, pas ses bords.", en = "Aim beyond the gate, not at its edges." }

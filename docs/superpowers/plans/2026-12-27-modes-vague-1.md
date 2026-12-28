@@ -374,8 +374,9 @@ Fichiers : `extensions/etherfpv.base/data/{drones/ecole-5p, maps/terrain-ecole, 
 | 5, Acro | 5 portiques | marge sous 0,2 m, ou portique manqué | « Vise au-delà du portique » ; « Trop bas », 3 fois sur 5 |
 
 Tous ces seuils portent « supposé » dans leur fichier.
-- [ ] `lessons` (`drone-rules/tests`) : pour chaque leçon livrée, une trajectoire bonne réussit et une fautive échoue avec **le** conseil attendu. Échoue si l'ordre des conseils change.
-  Fait pour les leçons 1 à 3, dans `maps/ecole/lecons/` en attendant que le catalogue accepte une leçon (tâche 11) et que `terrain-ecole` et `ecole-5p` y soient. Restent les leçons 4 et 5.
+- [x] `lessons` (`drone-rules/tests`) : pour chaque leçon livrée, une trajectoire bonne réussit et une fautive échoue avec **le** conseil attendu. Échoue si l'ordre des conseils change.
+  Fait pour les leçons 1 à 3, dans `maps/ecole/lecons/` en attendant que le catalogue accepte une leçon (tâche 11) et que `terrain-ecole` et `ecole-5p` y soient. Leçons 4 et 5 : trajectoires fabriquées seulement, jamais volées.
+  Leçon 4 : un conseil peut viser une étape (`step`, à partir de 1), car tout décollage passe sous 2 m ; second conseil ajouté pour « trop haut ». Leçon 5 : « trop bas, 3 fois sur 5 » est écrit avant « vise au-delà », sinon il ne serait jamais donné.
 - [ ] `contenu extensions/etherfpv.base` réussit ; empreintes des anciens contenus inchangées.
 - [ ] `vols.sh` : leçons 1 à 3 par `drone-pilot` avec le vrai Betaflight, réussies chacune une fois, en parallèle des autres vols. Total de `complet` sous 5 min ; sinon, une seule leçon par contrôle est gardée.
   Écrit : `drone-headless lecon` vole la leçon, puis la juge en rejouant son journal. Un vol fautif aussi pour les leçons 1 et 3 ; celui de la 2 durerait 90 s et reste une trajectoire fabriquée. À mesurer : la durée de `complet`.

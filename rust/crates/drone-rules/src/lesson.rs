@@ -261,6 +261,9 @@ pub struct LessonStep {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Advice {
+    /// Regardé pendant cette étape seulement, à partir de 1. `None` : pendant tout l'essai.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<u32>,
     pub when: Condition,
     #[serde(default = "once")]
     pub count: u8,
@@ -440,6 +443,14 @@ impl Lesson {
             if !is_line(t, MAX_CHARS) || t.trim().is_empty() {
                 return Err(bad("text : une ligne de 1 à 200 caractères en fr et en en"));
             }
+        }
+        let steps = 1..=self.steps.len() as u32;
+        if self
+            .advice
+            .iter()
+            .any(|a| a.step.is_some_and(|n| !steps.contains(&n)))
+        {
+            return Err(bad("[[advice]] step : étape inconnue"));
         }
         let tries = self.advice.iter().map(|a| (a.count, a.last));
         for (needed, last) in tries.chain([(self.needed, self.last)]) {

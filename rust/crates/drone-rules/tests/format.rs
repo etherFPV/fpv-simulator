@@ -208,6 +208,8 @@ fn wrong_lessons_are_refused() {
         ("last = 5\n\n", "last = 21\n\n", false),
         ("count = 2", "count = 6", false),
         ("count = 2", "count = 0", false),
+        ("count = 2", "count = 2\nstep = 0", false),
+        ("count = 2", "count = 2\nstep = 65", false),
         ("id = \"loin\"", "id = \"bulle\"", false),
         ("id = \"loin\"", "id = \"Loin !\"", false),
         ("\"sphere\"", "\"cube\"", false),
@@ -350,6 +352,7 @@ fn the_lesson_hash_ignores_the_texts() {
         ("for_s = 10.0", "for_s = 9.0", false),
         ("needed = 3", "needed = 2", false),
         ("count = 2", "count = 3", false),
+        ("count = 2", "count = 2\nstep = 1", false),
         ("\"acro\"", "\"angle\"", false),
         ("time_limit_s = 60.0", "time_limit_s = 61.0", false),
     ] {

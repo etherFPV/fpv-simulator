@@ -2,13 +2,16 @@
 //! vols sont dans `scripts/vols.sh`.
 mod common;
 use common::*;
+use drone_course::Gate;
 use drone_rules::*;
 use glam::{DVec3, dvec3};
 
-const LESSONS: [&str; 3] = [
+const LESSONS: [&str; 5] = [
     include_str!("../../../../maps/ecole/lecons/lecon-1.toml"),
     include_str!("../../../../maps/ecole/lecons/lecon-2.toml"),
     include_str!("../../../../maps/ecole/lecons/lecon-3.toml"),
+    include_str!("../../../../maps/ecole/lecons/lecon-4.toml"),
+    include_str!("../../../../maps/ecole/lecons/lecon-5.toml"),
 ];
 
 fn begin(number: usize) -> Flying {
@@ -16,6 +19,22 @@ fn begin(number: usize) -> Flying {
     f.pilot.assisted = true;
     f.take_off();
     f
+}
+
+/// En Acro, devant les portiques du terrain d'école : 4 m sur 3 m, tous les 15 m, posés au sol.
+fn begin_acro(number: usize) -> Flying {
+    let gates = (0..5).map(|k| Gate {
+        width_m: 4.0,
+        height_m: 3.0,
+        ..gate(&format!("g{}", k + 1), gate_center(k), 90.0)
+    });
+    let mut f = teach(LESSONS[number - 1], gates.collect());
+    f.take_off();
+    f
+}
+
+fn gate_center(k: usize) -> DVec3 {
+    HOME + dvec3(25.0, 35.0 + 15.0 * k as f64, 1.5)
 }
 
 /// Seule fin d'essai, et texte de son conseil.
@@ -121,4 +140,84 @@ fn lesson_3_forward_then_stop() {
     forward(&mut f, 23.9, 24.1);
     let late = "Redresse plus tôt : le drone glisse encore après.";
     assert_eq!(end(&f, 3), (Outcome::Failed, Some(late.into())));
+}
+
+/// 10 m/s vers le nord à cette hauteur, qui peut changer en route.
+fn along(f: &mut Flying, metres: f64, height: impl Fn(f64) -> f64) {
+    let steps = (metres / 0.01).round() as u32;
+    f.fly((1..=steps).map(|k| {
+        let y = 0.01 * f64::from(k);
+        up(height(y)) + DVec3::Y * y
+    }));
+}
+
+/// Monte à 3 m en passant par toutes les hauteurs, puis s'y arrête.
+fn climb(f: &mut Flying) {
+    f.fly((0..3_000).map(|k| up(0.001 * f64::from(k))));
+    f.stay(1_000, up(3.0));
+}
+
+#[test]
+fn lesson_4_hold_the_height() {
+    let more = "Ajoute un peu de gaz en t'inclinant.";
+    let less = "Baisse un peu les gaz dès que tu montes.";
+    // Hauteur perdue ou gagnée en 100 m, autour de 3 m.
+    for (change, outcome, advice) in [
+        (0.0, Outcome::Success, None),
+        (-0.9, Outcome::Success, None),
+        (0.9, Outcome::Success, None),
+        (-1.2, Outcome::Failed, Some(more)),
+        (1.2, Outcome::Failed, Some(less)),
+    ] {
+        let mut f = begin_acro(4);
+        climb(&mut f);
+        along(&mut f, 101.0, |y| 3.0 + change * y / 100.0);
+        assert_eq!(end(&f, 4), (outcome, advice.map(Into::into)), "{change}");
+    }
+    // Un choc à bonne hauteur : le décollage n'est pas pris pour une descente.
+    let mut f = begin_acro(4);
+    climb(&mut f);
+    along(&mut f, 50.0, |_| 3.0);
+    f.impulse = 10.0;
+    f.fly([up(3.0) + DVec3::Y * 50.0]);
+    assert_eq!(end(&f, 4), (Outcome::Crash, None));
+}
+
+/// Passe les cinq portiques, le dernier à cet écart de son centre, à droite et en haut.
+fn through(f: &mut Flying, right: f64, above: f64) {
+    for k in 0..5 {
+        let off = if k == 4 {
+            dvec3(right, 0.0, above)
+        } else {
+            DVec3::ZERO
+        };
+        let step = |j: i32| gate_center(k) + off + DVec3::Y * 0.01 * (f64::from(j) + 0.5);
+        f.fly((-100..100).map(step));
+    }
+}
+
+#[test]
+fn lesson_5_through_the_gates() {
+    let beyond = "Vise au-delà du portique, pas ses bords.";
+    // Drone de 0,2 m de rayon. Marges : 1,3 m ; 0,3 m ; 0,1 m ; portique manqué.
+    for (right, outcome, advice) in [
+        (0.0, Outcome::Success, None),
+        (1.5, Outcome::Success, None),
+        (-1.7, Outcome::Failed, Some(beyond)),
+        (2.5, Outcome::Failed, Some(beyond)),
+    ] {
+        let mut f = begin_acro(5);
+        through(&mut f, right, 0.0);
+        assert_eq!(end(&f, 5), (outcome, advice.map(Into::into)), "{right}");
+    }
+    // Trop bas : dit au troisième essai, à la place du conseil général.
+    let mut f = begin_acro(5);
+    let mut told = vec![];
+    for _ in 0..3 {
+        through(&mut f, 0.0, -1.2);
+        told.push(f.ends().last().unwrap().2);
+        f.respawn();
+        f.take_off();
+    }
+    assert_eq!(told, [Some(1), Some(1), Some(0)]);
 }

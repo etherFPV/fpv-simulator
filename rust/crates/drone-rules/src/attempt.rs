@@ -70,6 +70,8 @@ struct Stage {
 }
 
 struct Tip {
+    /// Seule étape où il est regardé.
+    step: Option<usize>,
     when: Rule,
     /// Vrai à un moment de cet essai.
     seen: bool,
@@ -98,6 +100,7 @@ impl Class {
             fail: rules(&s.fail),
         });
         let tips = lesson.advice.iter().map(|a| Tip {
+            step: a.step.map(|n| n as usize - 1),
             when: Rule::new(&a.when, &lesson.zones),
             seen: false,
             past: 0,
@@ -174,7 +177,9 @@ impl Class {
         let zones = &self.lesson.zones;
         self.meter.see(f.sight, gates);
         for t in &mut self.tips {
-            t.seen |= t.when.see(&self.meter, zones);
+            if t.step.is_none_or(|n| n == index) {
+                t.seen |= t.when.see(&self.meter, zones);
+            }
         }
         // Toutes suivies à chaque pas : leur durée en dépend.
         let count = |rules: &mut [Rule]| {
