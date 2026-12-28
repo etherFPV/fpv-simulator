@@ -104,7 +104,7 @@ fn talk(
 #[test]
 fn a_diagnostic_ranks_the_topics_and_opens_the_weak_sheets() {
     let w = Work::new("diagnostic");
-    let all = w.play(&["diagnostic", "--graine", "5"], |_| "faux un");
+    let all = w.play(&["diagnostic", "--graine", "5"], |_| "un faux");
     assert_eq!(all.matches("à apprendre : fiche").count(), 9, "{all}");
     for t in Exam::A1A3.topics() {
         let sheet = w.play(&["fiche", t.name()], |_| "q");
@@ -150,12 +150,7 @@ fn a2_work(name: &str) -> Work {
 #[test]
 fn every_start_says_what_this_is_not() {
     let w = Work::new("rappel");
-    for args in [
-        &["diagnostic"][..],
-        &["fiche", "surete"],
-        &["reviser"],
-        &["controler"],
-    ] {
+    for args in [&["diagnostic"][..], &["fiche", "surete"], &["reviser"]] {
         let all = w.play(args, |_| "q");
         for part in [
             "Préparation non officielle",
@@ -219,12 +214,12 @@ fn a_missed_question_returns_at_the_end_of_the_session() {
     let w = Work::new("reviser");
     let args = ["reviser", "assurance", "--graine", "1"];
     // Une frappe inconnue est redemandée, elle ne compte pas comme une erreur.
-    let answers = ["zut", "faux deux", "juste", "juste", "juste"];
+    let answers = ["zut", "deux faux", "juste", "juste", "juste"];
     let all = w.play(&args, |n| answers[n]);
     let asked: Vec<_> = all.lines().filter(|l| l.starts_with('[')).collect();
     assert_eq!(asked.len(), 4, "{all}");
     assert_eq!(asked[0], asked[3]);
-    assert!(all.contains("raison de faux deux") && all.contains("Règle inventée."));
+    assert!(all.contains("raison de deux faux") && all.contains("Règle inventée."));
     assert!(all.contains("Règlement de la planète Essai"));
     let after = w.play(&args, |_| panic!("rien à revoir ce jour"));
     assert!(after.contains("Prochaine révision"), "{after}");
@@ -294,7 +289,7 @@ fn a_mock_exam_is_marked_only_at_the_end() {
     let all = w.play(&["a2", "examen", "--graine", "3"], |_| {
         n += 1;
         match n {
-            1..=8 => "faux un",
+            1..=8 => "un faux",
             9 => "8",
             10..=32 => "juste",
             33 => "oui",
@@ -303,14 +298,18 @@ fn a_mock_exam_is_marked_only_at_the_end() {
     });
     let (during, after) = all.split_once("0 sans réponse").unwrap();
     assert!(!during.contains("raison de") && !during.contains("Règle inventée"));
-    assert_eq!(after.matches("raison de faux un").count(), 7, "{after}");
-    assert!(after.contains("23/30, réussi"), "{after}");
-    assert!(after.contains("9 questions neuves"));
+    assert_eq!(after.matches("raison de un faux").count(), 7, "{after}");
+    let line = "23/30, réussi sur un brouillon non relu (23 demandées) ; aucune question déjà vue.";
+    assert!(after.contains(line), "{after}");
+    assert!(
+        during.contains("entièrement nouveaux restants : 5.\nDont 3 sans"),
+        "{during}"
+    );
     assert!(after.contains("Indicateur « prêt » fermé : brouillon non relu"));
     assert!(after.contains("Réussir ici ne donne ni titre"));
     let summary = w.play(&["a2", "bilan"], |_| "q");
     assert!(
-        summary.contains("23/30") && summary.contains("neuves : 4"),
+        summary.contains("23/30") && summary.contains("restants : 4.\nDont 2 sans"),
         "{summary}"
     );
 }
@@ -444,12 +443,81 @@ fn an_exam_is_dated_with_the_local_day() {
 #[test]
 fn a_right_answer_easy_to_guess_is_counted() {
     let w = Work::new("longueur");
+    fs::write(w.0.join("contenu/essai.toml"), fresh(&common::content())).unwrap();
     assert!(!w.play(&["controler"], |_| "q").contains("AVERTISSEMENT"));
-    let text = common::content()
+    let text = fresh(&common::content())
         .replacen("\"juste\"", "\"bien juste\"", 2)
         .replacen("\"juste\"", "\"tout à fait juste\"", 1);
     fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
     let all = w.play(&["controler"], |_| "q");
     let want = "plus longue dans 3 questions sur 27, dont 1 d'au moins 25 %. securite-3";
     assert!(all.contains(want), "{all}");
+}
+
+/// Une bonne note sur des questions connues ne prouve rien : l'écran le dit.
+#[test]
+fn a_used_up_bank_is_said_and_its_mark_proves_nothing() {
+    let w = Work::new("a2-epuise");
+    let text = fresh(&common::a2_with(0, 10));
+    fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
+    let sit = || {
+        let mut n = 0;
+        w.play(&["a2", "examen"], |_| {
+            n += 1;
+            if n <= 30 { "juste" } else { "oui" }
+        })
+    };
+    let first = sit();
+    assert!(first.contains("restants : 1.\nDont 1 sans"), "{first}");
+    assert!(first.contains("30/30, réussi sur un brouillon non relu (23 demandées) ; aucune"));
+    let second = sit();
+    let (before, after) = second.split_once("0 sans réponse").unwrap();
+    for part in ["plus aucun examen entièrement nouveau", "Réserve épuisée"] {
+        assert!(before.contains(part) && after.contains(part), "{second}");
+    }
+    assert!(
+        after
+            .contains("; 30 questions sur 30 déjà vues ou ouvertes à la révision, ne prouve rien.")
+    );
+}
+
+#[test]
+fn a_right_answer_often_apart_is_reported() {
+    let w = Work::new("isolee");
+    // Trois questions où deux choix se ressemblent : une bonne réponse à l'écart est le hasard.
+    let pair = |right: &str| format!("[\"Oui, un\", \"{right}\", \"Non, un\"]");
+    let old = "[\"un faux\", \"juste\", \"deux faux\"]";
+    let alone = "[\"Oui, un\", \"Non\", \"Oui, deux\"]";
+    let text = fresh(&common::content())
+        .replacen(old, alone, 1)
+        .replacen(old, &pair("Oui"), 2);
+    fs::write(w.0.join("contenu/essai.toml"), &text).unwrap();
+    assert!(
+        !w.play(&["controler"], |_| "q")
+            .contains("commencent pareil")
+    );
+    fs::write(w.0.join("contenu/essai.toml"), text.replacen(old, alone, 1)).unwrap();
+    let all = w.play(&["controler"], |_| "q");
+    let want = "sur 4 questions où deux choix commencent pareil, la bonne réponse est l'autre 2 fois, 1 attendues.";
+    assert!(all.contains(want), "{all}");
+}
+
+#[test]
+fn a_control_fails_when_a_programme_line_has_no_question() {
+    let w = Work::new("programme");
+    let write = |text: String| fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
+    write(fresh(&common::content()));
+    w.play(&["controler"], |_| "q");
+    write(fresh(&common::content()).replacen("\"h3\", ", "", 1));
+    let why = w.refused(&["controler"]);
+    assert!(
+        why.contains("h3 assurance : règles de chaque pays"),
+        "{why}"
+    );
+    // Contenu expiré : plus rien n'est couvert.
+    write(common::a2());
+    assert!(
+        w.refused(&["a2", "controler"])
+            .contains("b3iii règle 1 pour 1")
+    );
 }

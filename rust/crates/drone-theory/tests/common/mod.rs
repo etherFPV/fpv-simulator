@@ -1,5 +1,5 @@
 //! Contenu inventé : aucune vraie règle ici.
-use drone_theory::Exam;
+use drone_theory::{Exam, programme};
 
 pub fn meta(id: &str, topic: &str) -> String {
     format!(
@@ -27,10 +27,10 @@ pub fn question(id: &str, topic: &str) -> String {
         r#"[[question]]
 {meta}objective = "essai"
 text = "Question {id} ?"
-choices = ["faux un", "juste", "faux deux"]
+choices = ["un faux", "juste", "deux faux"]
 answer = 1
 explanation = "Règle inventée."
-why_wrong = ["raison de faux un", "", "raison de faux deux"]
+why_wrong = ["raison de un faux", "", "raison de deux faux"]
 "#
     )
 }
@@ -49,20 +49,31 @@ pub fn content() -> String {
             all += &question(&format!("{}-{i}", t.name()), t.name());
         }
     }
-    all
+    cover(&all, Exam::A1A3)
 }
 
-/// Contenu A2 inventé : une fiche, 20 questions de révision et 15 de réserve par thème.
+/// La première question couvre tout le programme.
+fn cover(all: &str, exam: Exam) -> String {
+    let codes: Vec<_> = programme(exam).iter().map(|(code, _)| code).collect();
+    let covers = format!("objective = \"essai\"\ncovers = {codes:?}");
+    all.replacen("objective = \"essai\"", &covers, 1)
+}
+
+/// Contenu A2 inventé : une fiche, 20 questions de révision et 30 de réserve par thème.
 pub fn a2() -> String {
+    a2_with(20, 30)
+}
+
+pub fn a2_with(revision: usize, reserve: usize) -> String {
     let mut all = String::from("schema = 1\n");
     for t in Exam::A2.topics() {
         let t = t.name();
         all += &sheet(t);
-        for i in 1..=35 {
-            let pool = if i > 20 { "reserve" } else { "revision" };
+        for i in 1..=revision + reserve {
+            let pool = if i > revision { "reserve" } else { "revision" };
             all += &question(&format!("{t}-{pool}-{i}"), t);
             all += &format!("pool = \"{pool}\"\n");
         }
     }
-    all.replace("\"A1A3\"", "\"A2\"")
+    cover(&all, Exam::A2).replace("\"A1A3\"", "\"A2\"")
 }

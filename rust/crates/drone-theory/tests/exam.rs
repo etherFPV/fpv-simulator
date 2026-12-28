@@ -1,5 +1,5 @@
 mod common;
-use common::{a2, content};
+use common::{a2, a2_with, content};
 use drone_theory::{
     Bank, Closed, Course, Date, EXAM_SECONDS, Exam, PASS, Pool, Question, Readiness, Report, Topic,
     draw,
@@ -86,7 +86,7 @@ fn a_thousand_exams_have_ten_different_questions_per_topic() {
         for t in Exam::A2.topics() {
             let of_topic = || list.iter().filter(|q| q.meta.topic == *t);
             assert_eq!(of_topic().count(), 10);
-            assert_eq!(of_topic().filter(|q| q.pool == Pool::Reserve).count(), 3);
+            assert_eq!(of_topic().filter(|q| q.pool == Pool::Reserve).count(), 10);
         }
         let ids: BTreeSet<_> = list.iter().map(|q| &q.meta.id).collect();
         assert_eq!(ids.len(), 30);
@@ -96,26 +96,132 @@ fn a_thousand_exams_have_ten_different_questions_per_topic() {
     assert_eq!(firsts.len(), 3);
 }
 
+/// Noms des questions de l'examen en cours.
+fn ids(course: &Course) -> BTreeSet<String> {
+    let text = course.to_json();
+    let running = &text[text.find("\"running\"").unwrap()..];
+    let names = running.split("\"id\": \"").skip(1);
+    names.map(|t| t[..t.find('"').unwrap()].into()).collect()
+}
+
+/// 100 questions par thème, dont 40 de réserve : dix examens, puis retour des plus anciennes.
 #[test]
-fn five_exams_have_nine_new_questions_each_and_the_sixth_has_none() {
-    let bank = bank();
+fn ten_exams_in_a_row_never_repeat_a_question_then_the_oldest_return() {
+    let bank = read(&a2_with(60, 40));
     let mut c = Course::default();
-    let mut shown = BTreeSet::new();
-    for n in 0..6 {
-        let now = noon() + n * DAY;
-        assert_eq!(
-            c.fresh_exams(&bank, day(now)),
-            5_usize.saturating_sub(n as usize)
-        );
-        c.start(&bank, n, now, day(now)).unwrap();
-        let list = c.running().unwrap().questions(&bank).unwrap();
-        let reserve = list.iter().filter(|q| q.pool == Pool::Reserve);
-        let new = reserve.filter(|q| shown.insert(q.meta.id.clone())).count();
-        assert_eq!(new, if n < 5 { 9 } else { 0 });
+    let (mut shown, mut copies) = (BTreeSet::new(), Vec::new());
+    for n in 0..12 {
+        let now = noon() + n as u64 * DAY;
+        assert_eq!(c.new_exams(&bank, day(now)), 10_usize.saturating_sub(n));
+        assert_eq!(c.fresh_exams(&bank, day(now)), 4_usize.saturating_sub(n));
+        c.start(&bank, n as u64, now, day(now)).unwrap();
+        let copy = ids(&c);
+        assert_eq!(copy.len(), 30);
+        if n < 10 {
+            assert!(copy.is_disjoint(&shown), "examen {n}");
+        } else {
+            assert_eq!(copy, copies[n - 10], "examen {n}");
+        }
+        // Dès le cinquième, les questions étaient ouvertes à la révision.
+        let seen = if n < 4 { 0 } else { 30 };
+        assert_eq!(c.running().unwrap().seen(), seen);
+        shown.extend(copy.iter().cloned());
+        copies.push(copy);
         fill(&mut c, &bank, now, 0);
-        let report = c.submit(&bank, day(now)).unwrap();
-        assert_eq!(report.attempt.fresh(), new);
+        assert_eq!(c.submit(&bank, day(now)).unwrap().attempt.seen(), seen);
     }
+}
+
+/// `name` : ces questions deviennent des variantes l'une de l'autre.
+fn related(text: &str, name: &str, ids: impl IntoIterator<Item = String>) -> String {
+    ids.into_iter().fold(text.into(), |text, id| {
+        let line = format!("id = \"{id}\"\n");
+        assert!(text.contains(&line), "{id}");
+        text.replacen(&line, &format!("{line}family = \"{name}\"\n"), 1)
+    })
+}
+
+/// Trois variantes en réserve pour trois examens : il en faut une dans chacun, jamais deux.
+#[test]
+fn two_variants_never_meet_and_no_promised_exam_is_lost() {
+    let text = related(
+        &a2(),
+        "trois",
+        (21..=23).map(|i| format!("performances-reserve-{i}")),
+    );
+    let text = related(
+        &text,
+        "deux",
+        (1..=2).map(|i| format!("performances-revision-{i}")),
+    );
+    let bank = read(&text);
+    for seed in 0..50 {
+        let mut c = Course::default();
+        let mut shown = BTreeSet::new();
+        for n in 0..8 {
+            let today = day(noon());
+            assert_eq!(c.new_exams(&bank, today), 5_usize.saturating_sub(n));
+            assert_eq!(c.fresh_exams(&bank, today), 3_usize.saturating_sub(n));
+            c.start(&bank, seed + 100 * n as u64, noon(), today)
+                .unwrap();
+            let list = c.running().unwrap().questions(&bank).unwrap();
+            for family in ["trois", "deux"] {
+                let of = list.iter().filter(|q| q.family.as_deref() == Some(family));
+                assert!(of.count() < 2, "{family}, tirage {seed}, examen {n}");
+            }
+            let copy = ids(&c);
+            assert!(n >= 5 || copy.is_disjoint(&shown), "tirage {seed}, {n}");
+            shown.extend(copy);
+            c.submit(&bank, today).unwrap();
+        }
+    }
+}
+
+/// 30 questions de réserve, mais 12 variantes d'une seule : deux examens, pas trois.
+#[test]
+fn variants_do_not_swell_the_number_of_new_exams() {
+    let same = (21..=32).map(|i| format!("performances-reserve-{i}"));
+    let bank = read(&related(&a2(), "douze", same));
+    let c = Course::default();
+    assert_eq!(c.fresh_exams(&bank, day(noon())), 2);
+    assert_eq!(c.new_exams(&bank, day(noon())), 4);
+}
+
+/// Vingt variantes d'une seule question ne comptent qu'une fois.
+#[test]
+fn variants_count_once_to_open_the_exam() {
+    let all = (1..=20).map(|i| format!("performances-revision-{i}"));
+    let text = related(&a2_with(20, 9), "une", all);
+    let start = |text: &str| Course::default().start(&read(text), 1, noon(), day(noon()));
+    assert_eq!(start(&text), Ok(()));
+    let text = text.replacen("id = \"performances-reserve-29\"", "id = \"autre\"", 1);
+    let text = related(
+        &text,
+        "deux",
+        ["autre".into(), "performances-reserve-28".into()],
+    );
+    assert_eq!(start(&text), Err(Closed::TooFew(Topic::Performances, 9)));
+}
+
+/// L'ordre des choix change d'un examen à l'autre, mais ni après un arrêt, ni à la correction.
+#[test]
+fn choices_are_mixed_at_each_exam_and_kept_after_a_stop() {
+    let bank = read(&a2_with(0, 10));
+    let mut places: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    let mut c = Course::default();
+    for n in 0..30 {
+        c.start(&bank, n, noon(), day(noon())).unwrap();
+        c = Course::from_json(&c.to_json()).unwrap();
+        let running = c.running().unwrap();
+        for q in running.questions(&bank).unwrap() {
+            let right = draw(q, running.seed()).right();
+            places.entry(q.meta.id.clone()).or_default().insert(right);
+        }
+        fill(&mut c, &bank, noon(), 0);
+        c = Course::from_json(&c.to_json()).unwrap();
+        assert_eq!(c.submit(&bank, day(noon())).unwrap().attempt.right(), 30);
+    }
+    assert!(places.values().all(|p| p.len() == 3), "{places:?}");
 }
 
 /// Même abandonné et annulé, un examen a montré ses questions.
@@ -124,16 +230,16 @@ fn an_exam_never_finished_uses_its_new_questions() {
     let bank = bank();
     let mut c = Course::default();
     c.start(&bank, 1, noon(), day(noon())).unwrap();
-    assert_eq!(c.fresh_exams(&bank, day(noon())), 4);
+    assert_eq!(c.fresh_exams(&bank, day(noon())), 2);
     // Une question corrigée pendant l'examen : la copie n'a plus de sens.
     let changed = read(&a2().replace("version = 1\n", "version = 2\n"));
     assert!(c.submit(&changed, day(noon())).is_none());
     assert!(c.running().is_none() && c.exams().is_empty());
-    assert_eq!(c.fresh_exams(&bank, day(noon())), 4);
-    // Neuves nulle part ailleurs : les neuf se revoient aussitôt.
+    assert_eq!(c.fresh_exams(&bank, day(noon())), 2);
+    // Neuves nulle part ailleurs : les trente se revoient aussitôt.
     let review = changed.review(&c.progress, day(noon()), 1, None);
     let shown = review.iter().filter(|q| q.pool == Pool::Reserve);
-    assert_eq!((review.len(), shown.count()), (69, 9));
+    assert_eq!((review.len(), shown.count()), (90, 30));
 }
 
 #[test]
@@ -156,7 +262,7 @@ fn a_reserve_question_waits_for_an_exam_then_joins_the_review() {
     let report = c.submit(&bank, today).unwrap();
     assert_eq!(report.missed.len(), 30);
     let next = bank.review(&c.progress, today.plus_days(1), 1, None);
-    assert_eq!(next.len(), 69);
+    assert_eq!(next.len(), 90);
     assert_eq!(reserve(next[..30].to_vec()), shown);
 }
 
@@ -227,7 +333,7 @@ fn a_closed_exam_says_why() {
             .split("[[question]]")
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        for q in &mut parts[1..=35 - left] {
+        for q in &mut parts[1..=50 - left] {
             *q = q.replace("\"draft\"", "\"withdrawn\"");
         }
         let few = Closed::TooFew(Topic::Meteorologie, left);
@@ -255,18 +361,17 @@ fn ready_needs_two_good_recent_exams_on_two_days() {
     assert_eq!(state(&[(0, 4), (0, 4)], 1), NotYet);
     assert_eq!(state(&[(0, 5), (1, 4)], 1), NotYet);
     assert_eq!(state(&[(0, 4), (1, 9), (2, 4)], 2), Ready);
-    assert_eq!(state(&[(0, 4), (1, 4), (2, 9), (3, 9)], 3), NotYet);
+    assert_eq!(state(&[(0, 4), (1, 4), (2, 9), (3, 9)], 3), Exhausted);
     assert_eq!(state(&[(0, 4), (1, 4)], 14), Ready);
     assert_eq!(state(&[(0, 4), (1, 4)], 15), NotYet);
     // Horloge reculée après les examens, ou entre les deux.
     assert_eq!(state(&[(0, 4), (5, 4)], 4), WrongClock);
     assert_eq!(state(&[(5, 4), (0, 4)], 6), WrongClock);
-    // Cinquième examen : encore neuf questions neuves ; le sixième ne compte plus.
-    let bad = [(0, 9), (1, 9), (2, 9)];
-    let with = |more: &[(u64, usize)]| [&bad[..], more].concat();
-    assert_eq!(state(&with(&[(3, 4), (4, 4)]), 4), Ready);
-    assert_eq!(state(&with(&[(3, 9), (4, 4)]), 4), Exhausted);
-    assert_eq!(state(&with(&[(3, 9), (4, 4), (5, 0)]), 5), Exhausted);
+    // Troisième examen : encore trente questions jamais vues. Le quatrième ne prouve plus rien,
+    // même sans faute.
+    assert_eq!(state(&[(0, 9), (1, 4), (2, 4)], 2), Ready);
+    assert_eq!(state(&[(0, 9), (1, 9), (2, 4)], 2), Exhausted);
+    assert_eq!(state(&[(0, 9), (1, 9), (2, 4), (3, 0)], 3), Exhausted);
 }
 
 #[test]
@@ -327,7 +432,7 @@ fn a_damaged_course_is_refused() {
         text.replacen("\"schema\": 1", "\"schema\": 2", 1),
         nested,
         text.replacen(one, "", 1),
-        text.replacen("\"fresh\": 3", "\"fresh\": 11", 1),
+        text.replacen("\"fresh\": 10", "\"fresh\": 11", 1),
         text.replacen("\"used\"", "\"passe\"", 1),
     ] {
         assert_ne!(bad, text);

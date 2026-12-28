@@ -103,6 +103,7 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
     };
     let resumed = student.course.running().is_some();
     let now = clock.now();
+    let new = new_exams(bank, student, local_day(now)?);
     let started = student.course.start(bank, seed, now, local_day(now)?);
     started.map_err(closed)?;
     student.course.tick(clock.now());
@@ -129,6 +130,9 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
         },
         list.len()
     );
+    if !resumed {
+        println!("Avant celui-ci : {new}");
+    }
     let lines = keyboard();
     let mut n = 0;
     let mut confirm = false;
@@ -193,6 +197,23 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
     Ok(())
 }
 
+/// Ce qu'il reste de nouveau, dit sans embellir.
+fn new_exams(bank: &Bank, student: &Student, today: Date) -> String {
+    let (new, fresh) = (
+        student.course.new_exams(bank, today),
+        student.course.fresh_exams(bank, today),
+    );
+    let all = match new {
+        0 => "plus aucun examen entièrement nouveau, des questions déjà posées reviennent".into(),
+        n => format!("examens entièrement nouveaux restants : {n}"),
+    };
+    let proof = match fresh {
+        0 => "Réserve épuisée : la note ne prouve plus votre niveau".into(),
+        n => format!("Dont {n} sans question ouverte à la révision, seuls à prouver un niveau"),
+    };
+    format!("{all}.\n{proof}.")
+}
+
 fn correct(report: &Report, today: Date) {
     for (q, shown) in &report.missed {
         let d = draw(q, report.seed);
@@ -221,11 +242,21 @@ fn correct(report: &Report, today: Date) {
 fn line(a: &Attempt) -> String {
     let result = if a.passed() { "réussi" } else { "non réussi" };
     let total = a.topics().count() * TOPIC_QUESTIONS;
+    let draft = if a.reviewed() {
+        ""
+    } else {
+        " sur un brouillon non relu"
+    };
+    let seen = match a.seen() {
+        0 => "aucune question déjà vue".into(),
+        n => {
+            format!("{n} questions sur {total} déjà vues ou ouvertes à la révision, ne prouve rien")
+        }
+    };
     format!(
-        "Examen blanc du {} : {}/{total}, {result} ({PASS} demandées), {} questions neuves.",
+        "Examen blanc du {} : {}/{total}, {result}{draft} ({PASS} demandées) ; {seen}.",
         a.day().french(),
-        a.right(),
-        a.fresh()
+        a.right()
     )
 }
 
@@ -242,8 +273,7 @@ pub fn summary(bank: &Bank, student: &Student, today: Date) {
     for a in course.exams() {
         println!("{}", line(a));
     }
-    let fresh = course.fresh_exams(bank, today);
-    println!("Examens possibles avec neuf questions neuves : {fresh}.");
+    println!("Pour la suite : {}", new_exams(bank, student, today));
     println!(
         "{}",
         match course.readiness(bank, today) {
@@ -253,7 +283,7 @@ pub fn summary(bank: &Bank, student: &Student, today: Date) {
                 "Indicateur « prêt » arrêté : dates d'examen dans le désordre, horloge à contrôler.",
             Readiness::NotYet =>
                 "Pas encore prêt : il faut deux des trois derniers examens à 26 ou plus, sur deux \
-                 jours, avec des questions neuves et 7 sur 10 dans chaque thème.",
+                 jours, sans question déjà vue et 7 sur 10 dans chaque thème.",
             Readiness::Exhausted => "Plus de questions neuves : l'indicateur « prêt » s'arrête.",
             Readiness::Ready => "Prêt d'après nos questions. L'examen réel peut différer.",
         }

@@ -2,7 +2,7 @@
 use crate::learn::rank;
 use crate::{Bank, Date, Exam, Pool, Progress, Question, Status, Topic, draw};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Format de l'examen réel : guide du candidat A2, version 1.4.
 pub const EXAM_SECONDS: u64 = 3600;
@@ -11,9 +11,8 @@ pub const PASS: usize = 23;
 const TOPICS: usize = 3;
 const QUESTIONS: usize = TOPICS * TOPIC_QUESTIONS;
 
-/// Questions jamais vues, par thème et par examen.
-const FRESH: usize = 3;
-/// Critère « prêt » : deux des trois derniers examens à 26, dont un de moins de 14 jours.
+/// Critère « prêt » : deux des trois derniers examens à 26, sans question déjà vue, dont un de moins
+/// de 14 jours.
 const READY: usize = 26;
 const READY_TOPIC: usize = 7;
 const READY_DAYS: i64 = 14;
@@ -26,7 +25,7 @@ pub enum Closed {
     WrongExam,
     /// Jour courant avant une vérification du contenu.
     WrongClock,
-    /// Moins de dix questions à jour dans ce thème.
+    /// Moins de dix questions à jour dans ce thème, deux variantes ne comptant qu'une fois.
     TooFew(Topic, usize),
 }
 
@@ -70,6 +69,11 @@ impl Running {
         self.seed
     }
 
+    /// Questions déjà posées ou ouvertes à la révision.
+    pub fn seen(&self) -> usize {
+        self.questions.iter().filter(|a| !a.fresh).count()
+    }
+
     pub fn left(&self) -> u64 {
         EXAM_SECONDS.saturating_sub(self.used)
     }
@@ -96,6 +100,30 @@ fn usable(bank: &Bank, topic: Topic, today: Date) -> impl Iterator<Item = &Quest
         .iter()
         .filter(move |q| q.meta.topic == topic);
     all.filter(move |q| q.meta.status != Status::Withdrawn && !q.meta.expired(today))
+}
+
+/// Nom commun aux variantes ; une question seule est sa propre famille.
+fn family(q: &Question) -> (bool, &str) {
+    match &q.family {
+        Some(name) => (true, name),
+        None => (false, &q.meta.id),
+    }
+}
+
+fn families<'a>(list: &[&'a Question]) -> BTreeMap<(bool, &'a str), usize> {
+    let mut sizes = BTreeMap::new();
+    for q in list {
+        *sizes.entry(family(q)).or_default() += 1;
+    }
+    sizes
+}
+
+/// Examens que ces questions d'un thème peuvent remplir, sans répétition ni deux variantes ensemble.
+fn exams(list: &[&Question]) -> usize {
+    let sizes = families(list);
+    // En n examens, une famille sert n fois au plus.
+    let enough = |n: &usize| sizes.values().map(|s| s.min(n)).sum::<usize>() >= TOPIC_QUESTIONS * n;
+    (1..).take_while(enough).count()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,8 +153,15 @@ impl Attempt {
         self.marks.iter().map(|m| m.right).sum()
     }
 
-    pub fn fresh(&self) -> usize {
-        self.marks.iter().map(|m| m.fresh).sum()
+    /// Questions déjà posées ou ouvertes à la révision. Une seule, et la note ne prouve plus rien :
+    /// on peut les savoir par cœur.
+    pub fn seen(&self) -> usize {
+        QUESTIONS - self.marks.iter().map(|m| m.fresh).sum::<usize>()
+    }
+
+    /// Toutes les questions étaient relues.
+    pub fn reviewed(&self) -> bool {
+        self.reviewed
     }
 
     pub fn passed(&self) -> bool {
@@ -140,8 +175,8 @@ impl Attempt {
     }
 
     fn counts(&self) -> bool {
-        let topics = |m: &Mark| m.right >= READY_TOPIC && m.fresh >= FRESH;
-        self.reviewed && self.right() >= READY && self.marks.iter().all(topics)
+        let topics = |m: &Mark| m.right >= READY_TOPIC;
+        self.reviewed && self.seen() == 0 && self.right() >= READY && self.marks.iter().all(topics)
     }
 }
 
@@ -154,14 +189,14 @@ pub struct Report<'a> {
     pub missed: Vec<(&'a Question, Option<usize>)>,
 }
 
-/// Parcours A2 d'un élève : révisions, réserve déjà vue, examens blancs.
+/// Parcours A2 d'un élève : révisions, questions déjà posées, examens blancs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Course {
     schema: u32,
     pub progress: Progress,
-    /// Questions de réserve déjà montrées.
-    seen: BTreeSet<String>,
+    /// Questions déjà posées à un examen, avec le numéro du dernier.
+    asked: BTreeMap<String, u32>,
     running: Option<Running>,
     exams: Vec<Attempt>,
 }
@@ -171,7 +206,7 @@ impl Default for Course {
         Self {
             schema: 1,
             progress: Progress::default(),
-            seen: BTreeSet::new(),
+            asked: BTreeMap::new(),
             running: None,
             exams: Vec::new(),
         }
@@ -208,7 +243,7 @@ impl Course {
     }
 
     fn is_fresh(&self, q: &Question) -> bool {
-        q.pool == Pool::Reserve && !self.seen.contains(&q.meta.id)
+        q.pool == Pool::Reserve && !self.asked.contains_key(&q.meta.id)
     }
 
     /// Commence un examen à l'heure `now`, en secondes depuis 1970, et au jour local `day`.
@@ -225,9 +260,10 @@ impl Course {
             answer: None,
         };
         let questions: Vec<_> = list.iter().map(asked).collect();
-        let fresh = questions.iter().filter(|a| a.fresh).map(|a| a.id.clone());
-        // Vues dès maintenant : un examen abandonné ne les rend pas neuves.
-        self.seen.extend(fresh);
+        let number = 1 + self.asked.values().max().copied().unwrap_or(0);
+        // Posées dès maintenant : un examen abandonné ne les rend pas neuves.
+        let shown = questions.iter().map(|a| (a.id.clone(), number));
+        self.asked.extend(shown);
         self.running = Some(Running {
             seed,
             day,
@@ -238,7 +274,16 @@ impl Course {
         Ok(())
     }
 
-    /// Dix questions par thème, dont trois neuves tant que la réserve en a.
+    /// Questions du thème jamais posées à un examen : la réserve, puis celles de la révision.
+    fn unasked<'a>(&self, bank: &'a Bank, topic: Topic, today: Date) -> [Vec<&'a Question>; 2] {
+        let new = |q: &&Question| !self.asked.contains_key(&q.meta.id);
+        let all = usable(bank, topic, today).filter(new);
+        let (reserve, revision) = all.partition(|q| q.pool == Pool::Reserve);
+        [reserve, revision]
+    }
+
+    /// Dix questions par thème, sans deux variantes. D'abord les jamais posées, réserve en tête ;
+    /// ensuite les plus anciennes.
     fn draw_exam<'a>(
         &self,
         bank: &'a Bank,
@@ -253,17 +298,28 @@ impl Course {
         }
         let mut all = Vec::with_capacity(QUESTIONS);
         for &t in Exam::A2.topics() {
-            let mut list: Vec<_> = usable(bank, t, today).collect();
+            let mut list = Vec::new();
+            for mut new in self.unasked(bank, t, today) {
+                // Une famille qui a encore une variante pour chaque examen possible passe devant :
+                // sinon, ses variantes resteraient seules à la fin, et un examen neuf serait perdu.
+                let (sizes, exams) = (families(&new), exams(&new));
+                let urgent = |q: &Question| sizes[&family(q)] >= exams;
+                new.sort_by_cached_key(|q| (!urgent(q), rank(seed, &q.meta.id, 0)));
+                list.append(&mut new);
+            }
+            let last = |q: &Question| self.asked.get(&q.meta.id).copied();
+            let mut old: Vec<_> = usable(bank, t, today)
+                .filter(|q| last(q).is_some())
+                .collect();
+            old.sort_by_cached_key(|q| (last(q), rank(seed, &q.meta.id, 0)));
+            list.append(&mut old);
+            let mut used = BTreeSet::new();
+            list.retain(|q| used.insert(family(q)));
             if list.len() < TOPIC_QUESTIONS {
                 return Err(Closed::TooFew(t, list.len()));
             }
-            list.sort_by_cached_key(|q| rank(seed, &q.meta.id, 0));
-            let (mut fresh, mut known): (Vec<_>, Vec<_>) =
-                list.into_iter().partition(|q| self.is_fresh(q));
-            known.truncate(TOPIC_QUESTIONS - fresh.len().min(FRESH));
-            fresh.truncate(TOPIC_QUESTIONS - known.len());
-            all.append(&mut known);
-            all.append(&mut fresh);
+            list.truncate(TOPIC_QUESTIONS);
+            all.append(&mut list);
         }
         // Thèmes mêlés.
         all.sort_by_cached_key(|q| rank(seed, &q.meta.id, 1));
@@ -332,11 +388,19 @@ impl Course {
         })
     }
 
-    /// Examens qui peuvent encore avoir leurs neuf questions neuves.
+    /// Examens encore possibles sans aucune question déjà posée à un examen.
+    pub fn new_exams(&self, bank: &Bank, today: Date) -> usize {
+        let left = |&t: &Topic| -> usize {
+            let new = self.unasked(bank, t, today);
+            new.iter().map(|list| exams(list)).sum()
+        };
+        Exam::A2.topics().iter().map(left).min().unwrap_or(0)
+    }
+
+    /// Parmi eux, ceux sans aucune question ouverte à la révision : les seuls qui prouvent un niveau.
     pub fn fresh_exams(&self, bank: &Bank, today: Date) -> usize {
-        let fresh = |t| usable(bank, t, today).filter(|q| self.is_fresh(q)).count();
-        let left = Exam::A2.topics().iter().map(|&t| fresh(t) / FRESH).min();
-        left.unwrap_or(0)
+        let left = |&t: &Topic| exams(&self.unasked(bank, t, today)[0]);
+        Exam::A2.topics().iter().map(left).min().unwrap_or(0)
     }
 
     /// Critère « prêt d'après nos questions ». Jamais une promesse de réussite.
