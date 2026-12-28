@@ -93,7 +93,7 @@ impl Flight {
         self.lift(height, Order::Hold)
     }
 
-    pub fn lift(&mut self, height: f64, hold: fn(DVec3) -> Order) -> bool {
+    pub fn arm(&mut self) -> bool {
         self.orders.set(Order::Disarmed);
         let ready = self.wait(15.0, |s| {
             s.phase == Phase::Flying && s.fc.seq > 0 && s.fc.blocks.is_empty()
@@ -109,6 +109,39 @@ impl Flight {
         if self.wait(1.0, |s| s.fc.armed).is_none() {
             let fc = self.last().fc;
             self.check("Armement", false, format!("{fc:?}"));
+            return false;
+        }
+        true
+    }
+
+    /// Monte en Acro, manches au centre, et tient cette hauteur 2 s : seuls les gaz corrigent.
+    pub fn climb(&mut self, height: f64) -> bool {
+        if !self.arm() {
+            return false;
+        }
+        let wanted = self.start.z + height;
+        let (begin, mut held) = (Instant::now(), Instant::now());
+        while held.elapsed().as_secs_f64() < 2.0 {
+            let p = self.last().poses[7];
+            let error = wanted - p.position.z;
+            if error.abs() > 0.3 {
+                held = Instant::now();
+            }
+            if begin.elapsed().as_secs_f64() > 12.0 {
+                return false;
+            }
+            let push = 0.06 * error.clamp(-4.0, 4.0) - 0.06 * p.velocity.z;
+            self.orders.set(Order::Acro {
+                sticks: [0.0; 3],
+                throttle: self.steady.throttle + push,
+            });
+            sleep(Duration::from_millis(5));
+        }
+        true
+    }
+
+    pub fn lift(&mut self, height: f64, hold: fn(DVec3) -> Order) -> bool {
+        if !self.arm() {
             return false;
         }
         let target = self.start + DVec3::Z * height;
