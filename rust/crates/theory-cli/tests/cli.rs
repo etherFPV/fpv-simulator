@@ -2,7 +2,7 @@
 mod common;
 
 use doc_store::Store;
-use drone_theory::{Bank, Course, EXAM_SECONDS, Exam};
+use drone_theory::{Bank, Course, Date, EXAM_SECONDS, Exam};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -24,7 +24,13 @@ impl Work {
     }
 
     fn start(&self, args: &[&str]) -> Child {
+        self.start_in("UTC0", args)
+    }
+
+    /// `zone` : fuseau horaire de l'ordinateur.
+    fn start_in(&self, zone: &str, args: &[&str]) -> Child {
         Command::new(env!("CARGO_BIN_EXE_theory-cli"))
+            .env("TZ", zone)
             .args(args)
             .arg("--contenu")
             .arg(self.0.join("contenu"))
@@ -128,7 +134,7 @@ fn now() -> u64 {
 
 /// Contenu d'essai vérifié aujourd'hui.
 fn fresh(text: &str) -> String {
-    let today = drone_theory::Date::from_unix_seconds(now());
+    let today = Date::from_unix_seconds(now());
     text.replace("2020-02-29", &today.to_string())
         .replace("2020-08-29", &today.plus_days(30).to_string())
 }
@@ -342,6 +348,15 @@ fn a_killed_exam_goes_on_and_leaves_the_a1a3_progress_alone() {
     child.kill().unwrap();
     child.wait().unwrap();
 
+    // Ni correction d'une question de la copie, ni autre écriture dans la même progression.
+    for word in ["reviser", "diagnostic"] {
+        let why = w.refused(&["a2", word]);
+        assert!(
+            why.contains("Un examen blanc est en cours"),
+            "{word} : {why}"
+        );
+    }
+
     let mut n = 0;
     let all = w.play(&["a2", "examen"], |_| {
         n += 1;
@@ -361,7 +376,9 @@ fn the_copy_is_sent_when_the_time_is_over() {
     let w = a2_work("a2-temps");
     let bank = Bank::from_toml([("essai.toml", fresh(&common::a2()).as_str())]).unwrap();
     let mut course = Course::default();
-    course.start(&bank, 1, now() + 2 - EXAM_SECONDS).unwrap();
+    let start = now() + 2 - EXAM_SECONDS;
+    let day = Date::from_unix_seconds(start);
+    course.start(&bank, 1, start, day).unwrap();
     let store = Store::open(&w.0.join("eleve")).unwrap();
     store
         .create("progression-a2", course.to_json().as_bytes(), "essai")
@@ -399,4 +416,40 @@ fn an_exam_that_cannot_be_held_is_refused() {
         why.contains("0 questions à jour dans le thème meteorologie"),
         "{why}"
     );
+}
+
+/// Quatorze heures d'avance et douze de retard : jamais le même jour.
+#[test]
+fn an_exam_is_dated_with_the_local_day() {
+    for (zone, shift) in [("<+14>-14", 14 * 3600), ("<-12>12", -12 * 3600)] {
+        let w = Work::new(&format!("a2-jour{shift}"));
+        // Vérifié hier : l'ouest est encore la veille.
+        let yesterday = Date::from_unix_seconds(now()).plus_days(-1);
+        let text = common::a2()
+            .replace("2020-02-29", &yesterday.to_string())
+            .replace("2020-08-29", &yesterday.plus_days(30).to_string());
+        fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
+        let local = || Date::from_unix_seconds(now().checked_add_signed(shift).unwrap()).french();
+        let before = local();
+        let mut child = w.start_in(zone, &["a2", "examen"]);
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(b"e\noui\n").unwrap();
+        let out = child.wait_with_output().unwrap();
+        let all = String::from_utf8(out.stdout).unwrap();
+        let dated = |day: &str| all.contains(&format!("Examen blanc du {day}"));
+        assert!(dated(&before) || dated(&local()), "{zone}\n{all}");
+    }
+}
+
+#[test]
+fn a_right_answer_easy_to_guess_is_counted() {
+    let w = Work::new("longueur");
+    assert!(!w.play(&["controler"], |_| "q").contains("AVERTISSEMENT"));
+    let text = common::content()
+        .replacen("\"juste\"", "\"bien juste\"", 2)
+        .replacen("\"juste\"", "\"tout à fait juste\"", 1);
+    fs::write(w.0.join("contenu/essai.toml"), text).unwrap();
+    let all = w.play(&["controler"], |_| "q");
+    let want = "plus longue dans 3 questions sur 27, dont 1 d'au moins 25 %. securite-3";
+    assert!(all.contains(want), "{all}");
 }

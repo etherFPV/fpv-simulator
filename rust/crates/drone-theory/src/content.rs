@@ -185,6 +185,19 @@ pub struct Question {
     pub why_wrong: Vec<String>,
 }
 
+impl Question {
+    /// De combien, en pour cent, la bonne réponse dépasse le plus long des autres choix. Rien si
+    /// elle n'est pas la seule plus longue. Trop fréquent, cela permet de deviner.
+    pub fn longest_by(&self) -> Option<usize> {
+        let length = |c: &String| c.chars().count();
+        let right = length(&self.choices[self.answer]);
+        let others = self.choices.iter().enumerate();
+        let others = others.filter(|(i, _)| *i != self.answer);
+        let other = others.map(|(_, c)| length(c)).max()?;
+        (right > other).then(|| (right - other) * 100 / other)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {

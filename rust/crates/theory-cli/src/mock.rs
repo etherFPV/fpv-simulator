@@ -1,6 +1,6 @@
 //! Examen blanc A2 dans le terminal : ni aide, ni correction avant la fin.
 use crate::student::Student;
-use crate::{NO_TITLE, Result, source};
+use crate::{NO_TITLE, Result, local_day, source};
 use drone_theory::{
     Attempt, Bank, Closed, Course, Date, PASS, Question, Readiness, Report, TOPIC_QUESTIONS, draw,
 };
@@ -102,7 +102,8 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
         unix: unix(),
     };
     let resumed = student.course.running().is_some();
-    let started = student.course.start(bank, seed, clock.now());
+    let now = clock.now();
+    let started = student.course.start(bank, seed, now, local_day(now)?);
     started.map_err(closed)?;
     student.course.tick(clock.now());
     student.save()?;
@@ -110,9 +111,13 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
     let (seed, list) = (running.seed(), running.questions(bank));
     let Some(list) = list else {
         // Rendre la copie la retire : ses questions ne sont plus celles du contenu.
-        student.course.submit(bank, Date::from_unix_seconds(unix()));
+        student.course.submit(bank, local_day(unix())?);
         student.save()?;
-        return Err("Contenu modifié depuis le début : examen annulé. Relancez a2 examen.".into());
+        return Err(
+            "Contenu modifié depuis le début : examen annulé, ses questions neuves passent en \
+                    révision. Relancez a2 examen."
+                .into(),
+        );
     };
     println!(
         "\n{} : {} questions en 1 h, {PASS} bonnes réponses pour réussir. Ni document, ni \
@@ -180,7 +185,7 @@ pub fn exam(bank: &Bank, student: &mut Student, seed: u64) -> Result<()> {
             }
         }
     }
-    let today = Date::from_unix_seconds(unix());
+    let today = local_day(unix())?;
     let report = student.course.submit(bank, today);
     student.save()?;
     correct(&report.ok_or("examen annulé")?, today);
@@ -254,4 +259,26 @@ pub fn summary(bank: &Bank, student: &Student, today: Date) {
         }
     );
     println!("{NO_TITLE}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Clock, unix};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_exam_clock_ignores_a_clock_set_back_and_counts_the_sleep() {
+        // Commencé il y a 5 s ; l'heure de l'ordinateur a reculé de 1 000 s depuis.
+        let set_back = Clock {
+            start: Instant::now() - Duration::from_secs(5),
+            unix: unix() + 995,
+        };
+        assert!(set_back.now() >= unix() + 1000 - 1);
+        // En veille, `Instant` s'arrête : seule l'heure de l'ordinateur a avancé.
+        let slept = Clock {
+            start: Instant::now(),
+            unix: unix() - 1000,
+        };
+        assert!(slept.now() >= slept.unix + 1000);
+    }
 }

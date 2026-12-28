@@ -211,12 +211,12 @@ impl Course {
         q.pool == Pool::Reserve && !self.seen.contains(&q.meta.id)
     }
 
-    /// Commence un examen à l'heure `now`, en secondes depuis 1970. Celui déjà commencé continue.
-    pub fn start(&mut self, bank: &Bank, seed: u64, now: u64) -> Result<(), Closed> {
+    /// Commence un examen à l'heure `now`, en secondes depuis 1970, et au jour local `day`.
+    /// Celui déjà commencé continue.
+    pub fn start(&mut self, bank: &Bank, seed: u64, now: u64, day: Date) -> Result<(), Closed> {
         if self.running.is_some() {
             return Ok(());
         }
-        let day = Date::from_unix_seconds(now);
         let list = self.draw_exam(bank, seed, day)?;
         let asked = |q: &&Question| Asked {
             id: q.meta.id.clone(),
@@ -290,10 +290,20 @@ impl Course {
     }
 
     /// Rend la copie et la corrige. Une question sans réponse est fausse ; toutes passent en révision.
-    /// Rien sans examen en cours, ou si le contenu a changé depuis : l'examen est alors annulé.
+    /// Rien sans examen en cours, ou si le contenu a changé depuis : l'examen est alors annulé, et
+    /// ses questions neuves passent en révision.
     pub fn submit<'a>(&mut self, bank: &'a Bank, today: Date) -> Option<Report<'a>> {
         let running = self.running.take()?;
-        let questions = running.questions(bank)?;
+        let Some(questions) = running.questions(bank) else {
+            let shown = |q: &&Question| {
+                let mut fresh = running.questions.iter().filter(|a| a.fresh);
+                fresh.any(|a| a.id == q.meta.id)
+            };
+            for q in bank.questions().iter().filter(shown) {
+                self.progress.diagnose(q, false, today);
+            }
+            return None;
+        };
         let mut marks = [Mark::default(); TOPICS];
         let mut missed = Vec::new();
         let mut reviewed = true;

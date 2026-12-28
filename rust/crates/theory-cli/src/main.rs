@@ -3,6 +3,7 @@ mod mock;
 mod student;
 
 use drone_theory::{Bank, Date, Draw, Exam, Level, Meta, Pool, Question, Status, Topic, draw};
+use jiff::{Timestamp, tz::TimeZone};
 use std::collections::VecDeque;
 use std::io::{BufRead, stdin};
 use std::path::{Path, PathBuf};
@@ -148,6 +149,14 @@ fn welcome(bank: &Bank, today: Date) {
     }
 }
 
+/// Jour du calendrier là où se trouve l'ordinateur, pour une heure en secondes depuis 1970.
+fn local_day(unix: u64) -> Result<Date> {
+    let time = i64::try_from(unix).map_err(|e| e.to_string())?;
+    let time = Timestamp::from_second(time).map_err(|e| e.to_string())?;
+    let day = time.to_zoned_datetime(TimeZone::system()).date();
+    day.to_string().parse()
+}
+
 fn source(m: &Meta, today: Date) {
     let late = if m.expired(today) {
         " — À VÉRIFIER"
@@ -291,6 +300,23 @@ fn control(bank: &Bank, today: Date) {
             late.count()
         );
     }
+    let longest = bank.questions().iter().filter_map(|q| {
+        let by = q.longest_by()?;
+        Some((q.meta.id.as_str(), by))
+    });
+    let longest: Vec<_> = longest.collect();
+    if !longest.is_empty() {
+        let far = longest.iter().filter(|(_, by)| *by >= 25);
+        let far: Vec<_> = far.map(|(id, _)| *id).collect();
+        println!(
+            "AVERTISSEMENT : la bonne réponse est la seule plus longue dans {} questions sur {}, \
+             dont {} d'au moins 25 %. {}",
+            longest.len(),
+            bank.questions().len(),
+            far.len(),
+            far.join(", ")
+        );
+    }
     println!(
         "Total : {} questions, {} fiches. Fichiers corrects.",
         bank.questions().len(),
@@ -317,7 +343,7 @@ fn run(a: &Args) -> Result<()> {
     };
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_err(|_| "horloge avant 1970")?;
-    let today = Date::from_unix_seconds(now.as_secs());
+    let today = local_day(now.as_secs())?;
     let seed = a.seed.unwrap_or(u64::from(now.subsec_nanos()));
     let folder = match exam {
         Exam::A1A3 => "theory-local",
@@ -328,12 +354,21 @@ fn run(a: &Args) -> Result<()> {
         return Err("--contenu : ce dossier est celui de l'autre examen".into());
     }
     let student = || Student::open(a.folder.as_deref(), exam);
+    // Réviser donnerait des réponses de la copie, et empêcherait l'examen de s'enregistrer.
+    let free = || {
+        let s = student()?;
+        match s.course.running() {
+            Some(_) => Err("Un examen blanc est en cours : finissez-le d'abord avec a2 examen."),
+            None => Ok(s),
+        }
+        .map_err(String::from)
+    };
     welcome(&bank, today);
     match (words, only) {
         ([], _) => println!("{A2}"),
         (["fiche", _], Some(t)) => show_sheet(&bank, t, today),
-        (["diagnostic"], _) => diagnostic(&bank, &mut student()?, seed, today)?,
-        (["reviser", ..], _) => review(&bank, &mut student()?, only, seed, today)?,
+        (["diagnostic"], _) => diagnostic(&bank, &mut free()?, seed, today)?,
+        (["reviser", ..], _) => review(&bank, &mut free()?, only, seed, today)?,
         (["examen"], _) => mock::exam(&bank, &mut student()?, seed)?,
         (["bilan"], _) => mock::summary(&bank, &student()?, today),
         _ => control(&bank, today),

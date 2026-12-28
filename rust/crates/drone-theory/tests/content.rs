@@ -158,3 +158,18 @@ fn the_oldest_check_and_the_first_expiry_are_given() {
     assert!(!q.meta.expired("2020-08-29".parse().unwrap()));
     assert!(q.meta.expired("2020-08-30".parse().unwrap()));
 }
+
+#[test]
+fn a_right_answer_longer_than_the_others_is_measured() {
+    // « faux deux » compte 9 lettres ; un accent n'en compte qu'une.
+    for (right, by) in [
+        ("juste", None),
+        ("éééééé là", None),
+        ("ééééééé là", Some(11)),
+        ("douze lettre", Some(33)),
+    ] {
+        let text = content().replace("\"juste\"", &format!("\"{right}\""));
+        let bank = Bank::from_toml([("essai.toml", text.as_str())]).unwrap();
+        assert_eq!(bank.questions()[0].longest_by(), by, "{right}");
+    }
+}

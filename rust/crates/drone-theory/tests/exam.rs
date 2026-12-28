@@ -54,7 +54,7 @@ fn fill(course: &mut Course, bank: &Bank, now: u64, wrong: usize) {
 }
 
 fn sit<'a>(course: &mut Course, bank: &'a Bank, now: u64, wrong: usize) -> Report<'a> {
-    course.start(bank, now, now).unwrap();
+    course.start(bank, now, now, day(now)).unwrap();
     fill(course, bank, now, wrong);
     course.submit(bank, day(now)).unwrap()
 }
@@ -81,7 +81,7 @@ fn a_thousand_exams_have_ten_different_questions_per_topic() {
     let mut firsts = BTreeSet::new();
     for seed in 0..1000 {
         let mut c = Course::default();
-        c.start(&bank, seed, noon()).unwrap();
+        c.start(&bank, seed, noon(), day(noon())).unwrap();
         let list = c.running().unwrap().questions(&bank).unwrap();
         for t in Exam::A2.topics() {
             let of_topic = || list.iter().filter(|q| q.meta.topic == *t);
@@ -107,7 +107,7 @@ fn five_exams_have_nine_new_questions_each_and_the_sixth_has_none() {
             c.fresh_exams(&bank, day(now)),
             5_usize.saturating_sub(n as usize)
         );
-        c.start(&bank, n, now).unwrap();
+        c.start(&bank, n, now, day(now)).unwrap();
         let list = c.running().unwrap().questions(&bank).unwrap();
         let reserve = list.iter().filter(|q| q.pool == Pool::Reserve);
         let new = reserve.filter(|q| shown.insert(q.meta.id.clone())).count();
@@ -123,13 +123,17 @@ fn five_exams_have_nine_new_questions_each_and_the_sixth_has_none() {
 fn an_exam_never_finished_uses_its_new_questions() {
     let bank = bank();
     let mut c = Course::default();
-    c.start(&bank, 1, noon()).unwrap();
+    c.start(&bank, 1, noon(), day(noon())).unwrap();
     assert_eq!(c.fresh_exams(&bank, day(noon())), 4);
     // Une question corrigée pendant l'examen : la copie n'a plus de sens.
     let changed = read(&a2().replace("version = 1\n", "version = 2\n"));
     assert!(c.submit(&changed, day(noon())).is_none());
     assert!(c.running().is_none() && c.exams().is_empty());
     assert_eq!(c.fresh_exams(&bank, day(noon())), 4);
+    // Neuves nulle part ailleurs : les neuf se revoient aussitôt.
+    let review = changed.review(&c.progress, day(noon()), 1, None);
+    let shown = review.iter().filter(|q| q.pool == Pool::Reserve);
+    assert_eq!((review.len(), shown.count()), (69, 9));
 }
 
 #[test]
@@ -145,7 +149,7 @@ fn a_reserve_question_waits_for_an_exam_then_joins_the_review() {
     for seed in 0..100 {
         assert!(reserve(bank.diagnostic(seed)).is_empty());
     }
-    c.start(&bank, 4, noon()).unwrap();
+    c.start(&bank, 4, noon(), day(noon())).unwrap();
     let shown = reserve(c.running().unwrap().questions(&bank).unwrap());
     // Pas avant la fin : la révision donnerait la réponse pendant l'examen.
     assert!(reserve(bank.review(&c.progress, today, 1, None)).is_empty());
@@ -161,7 +165,7 @@ fn a_late_answer_is_refused_and_the_copy_keeps_the_others() {
     let bank = bank();
     let mut c = Course::default();
     let start = noon();
-    c.start(&bank, 3, start).unwrap();
+    c.start(&bank, 3, start, day(start)).unwrap();
     let running = c.running().unwrap();
     let list = running.questions(&bank).unwrap();
     let right: Vec<_> = list
@@ -184,12 +188,14 @@ fn a_late_answer_is_refused_and_the_copy_keeps_the_others() {
 fn a_stopped_exam_goes_on_where_it_was_and_its_time_too() {
     let bank = bank();
     let mut c = Course::default();
-    c.start(&bank, 3, noon()).unwrap();
+    c.start(&bank, 3, noon(), day(noon())).unwrap();
     assert!(c.choose(4, 2, noon() + 60));
     let mut again = Course::from_json(&c.to_json()).unwrap();
     assert_eq!(again, c);
     // Recommencer ne tire pas un autre examen.
-    again.start(&bank, 99, noon() + 600).unwrap();
+    again
+        .start(&bank, 99, noon() + 600, day(noon() + 600))
+        .unwrap();
     assert_eq!(again.running().unwrap().answers().nth(4), Some(Some(2)));
     assert_eq!(again.running().unwrap().seed(), 3);
     assert_eq!(again.tick(noon() + 600), EXAM_SECONDS - 600);
@@ -199,7 +205,7 @@ fn a_stopped_exam_goes_on_where_it_was_and_its_time_too() {
 fn a_clock_set_back_gives_no_time_back() {
     let bank = bank();
     let mut c = Course::default();
-    c.start(&bank, 3, noon()).unwrap();
+    c.start(&bank, 3, noon(), day(noon())).unwrap();
     assert_eq!(c.tick(noon() + 3000), 600);
     assert_eq!(c.tick(noon() - 365 * DAY), 600);
     assert_eq!(c.tick(noon() - 365 * DAY + 100), 500);
@@ -208,7 +214,7 @@ fn a_clock_set_back_gives_no_time_back() {
 
 #[test]
 fn a_closed_exam_says_why() {
-    let start = |text: &str, now| Course::default().start(&read(text), 1, now);
+    let start = |text: &str, now| Course::default().start(&read(text), 1, now, day(now));
     let all = a2();
     assert_eq!(start(&content(), noon()), Err(Closed::WrongExam));
     // Avant la vérification du contenu, puis après son dernier jour.
@@ -270,7 +276,7 @@ fn ready_needs_seven_right_answers_in_every_topic() {
         let mut c = Course::default();
         for d in 0..2 {
             let now = noon() + d * DAY;
-            c.start(&bank, d, now).unwrap();
+            c.start(&bank, d, now, day(now)).unwrap();
             let running = c.running().unwrap();
             let (seed, mut left) = (running.seed(), misses);
             for (n, q) in running.questions(&bank).unwrap().into_iter().enumerate() {
@@ -310,7 +316,7 @@ fn a_damaged_course_is_refused() {
     let bank = bank();
     let mut c = Course::default();
     sit(&mut c, &bank, noon(), 5);
-    c.start(&bank, 8, noon()).unwrap();
+    c.start(&bank, 8, noon(), day(noon())).unwrap();
     let text = c.to_json();
     assert_eq!(Course::from_json(&text).unwrap(), c);
     let last = text.rfind("\"schema\": 1").unwrap();
@@ -326,5 +332,19 @@ fn a_damaged_course_is_refused() {
     ] {
         assert_ne!(bad, text);
         Course::from_json(&bad).unwrap_err();
+    }
+}
+
+/// À Paris en hiver, 0 h 30 et 2 h sont le même jour, mais deux jours en temps universel.
+#[test]
+fn an_exam_belongs_to_the_local_day() {
+    let bank = bank();
+    let mut c = Course::default();
+    let midnight = noon() + DAY / 2;
+    let local = day(midnight);
+    for now in [midnight - 1800, midnight + 3600] {
+        c.start(&bank, now, now, local).unwrap();
+        let report = c.submit(&bank, local).unwrap();
+        assert_eq!(report.attempt.day(), local);
     }
 }
