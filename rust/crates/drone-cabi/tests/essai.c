@@ -1669,6 +1669,7 @@ static void ouvrir_recite(const char *base, char **a, int role) {
   char moi[512] = "", recite[512];
   VERIFIER(readlink("/proc/self/exe", moi, sizeof moi - 1) > 0);
   snprintf(recite, sizeof recite, "%s/recite.sh", a[2]);
+  mkdir(a[2], 0755); /* le vol le crée, mais plus tard */
   FILE *f = fopen(recite, "w");
   VERIFIER(f && fprintf(f, "#!/bin/sh\nRECITER=%d exec '%s' \"$@\"\n", role, moi) > 0 && fclose(f) == 0 && chmod(recite, 0755) == 0);
   ouvrir_duel(base, a, recite);
@@ -1768,6 +1769,7 @@ static void duel_sans_adversaire(const char *base, char **a) {
   DsSeatState ici, apres;
   char panne[512];
   snprintf(panne, sizeof panne, "%s/panne.sh", a[2]);
+  mkdir(a[2], 0755); /* le vol le crée, mais plus tard */
   FILE *f = fopen(panne, "w");
   VERIFIER(f && fputs("#!/bin/sh\nexit 1\n", f) >= 0 && fclose(f) == 0 && chmod(panne, 0755) == 0);
   ouvrir_duel(base, a, panne);
