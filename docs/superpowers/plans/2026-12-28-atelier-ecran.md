@@ -78,7 +78,7 @@ Aucun geste nouveau. Haut, bas, valider et retour suffisent.
 | Abandonner, arrêter le vol automatique | Rond ou B | Échap | roulis à gauche |
 
 ## API C
-Même forme que `open_tuner` : un thread, une demande à la fois, tableaux fixes, codes. Le numéro est le premier libre à la fusion (22 est pris par la course, 23 réservé aux mondes).
+Même forme que `open_tuner` : un thread, une demande à la fois, tableaux fixes, codes. Le numéro est 25.
 
 ```c
 int32_t (*open_workshop)(const char *data, const char *headless, const char *betaflight,
@@ -105,20 +105,21 @@ Chacune se livre seule, dans l'ordre. Chaque essai est écrit d'abord et vu éch
 
 ### 1. Pièces de rechange (Rust, données)
 Dans `hangar-cli/catalog/` : deux hélices, deux moteurs et trois batteries (1100, 1480, 2200 mAh) de plus, génériques, toutes « supposé », valeurs rondes, sans nom de marque.
-- [ ] `each_spare_has_an_effect` : chaque pièce, montée sur `generic-5in`, n'est pas refusée et change la masse ou la poussée dans le bon sens. Vu échouer : pièce de rechange identique à l'actuelle.
-- [ ] `every_public_part_is_supposed` : aucune valeur publique ne se dit publiée. Vu échouer : une source changée.
+- [x] `each_spare_has_an_effect` : chaque pièce, montée sur `generic-5in`, n'est pas refusée et change la masse ou la poussée dans le bon sens. Vu échouer : pièce de rechange identique à l'actuelle.
+- [x] `every_public_part_is_supposed` : aucune valeur publique ne se dit publiée. Vu échouer : une source changée.
 
-**Écrit le 28/12/2026, ni compilé ni essayé.** Pas des hélices : 94 et 122 mm, 109 aujourd'hui. Moteurs : 1700 et 2000 KV, 1900 aujourd'hui. Batteries dessinées à la même longueur, donc trop hautes : plus longues, elles toucheraient les hélices du modèle, et l'atelier les refuserait. Une hélice de rechange n'a pas d'essai : l'avertissement « déduite d'une voisine » s'affiche, et c'est juste.
+**Écrit, compilé et essayé le 28/12/2026 ; chaque essai vu échouer.** Pas des hélices : 94 et 122 mm, 109 aujourd'hui. Moteurs : 1700 et 2000 KV, 1900 aujourd'hui. Batteries dessinées à la même longueur, donc trop hautes : plus longues, elles toucheraient les hélices du modèle, et l'atelier les refuserait. Une hélice de rechange n'a pas d'essai : l'avertissement « déduite d'une voisine » s'affiche, et c'est juste.
+Les sept pièces ont aussi réussi le vol automatique avec le vrai Betaflight, une par une, 82 à 88 s chacune [Mesuré, 28/12/2026].
 - [ ] Les noms du catalogue local, lus sur la machine, sont absents des fichiers suivis hors `docs/`.
 
 ### 2. Vol automatique hors du dépôt (Rust, `composants.sh`)
-**Écrit le 28/12/2026, ni compilé ni essayé.** Le code de `hangar-cli` sans ligne de commande ni MCP devient une crate, `hangar-core`. Plus de `isoler.sh` : `drone-headless --reseau isole` existe déjà et met Betaflight dans son réseau. Le programme de vol meurt avec le thread qui l'a lancé. `--betaflight` dit où il est ; absent, le refus est `NO_PROGRAM`, à la place de `WRONG_FOLDER`. Système qui refuse l'isolation : `NO_ISOLATION`. `drone-headless` rejoint les composants du jeu, avec ses licences.
+**Écrit, compilé et essayé le 28/12/2026 ; chaque essai vu échouer.** Le code de `hangar-cli` sans ligne de commande ni MCP devient une crate, `hangar-core`. Plus de `isoler.sh` : `drone-headless --reseau isole` existe déjà et met Betaflight dans son réseau. Le programme de vol meurt avec le thread qui l'a lancé. `--betaflight` dit où il est ; absent, le refus est `NO_PROGRAM`, à la place de `WRONG_FOLDER`. Système qui refuse l'isolation : `NO_ISOLATION`. `drone-headless` rejoint les composants du jeu, avec ses licences.
 
 À savoir pour l'étape 5 : `--reseau isole` refuse de voler si un autre Betaflight est visible sur la machine. L'écran des réglages Betaflight doit donc être fermé avant « Vérifier ».
-- [ ] `validate_works_from_anywhere` : lancé d'un dossier vide, avec un faux programme. Vu échouer : code d'aujourd'hui.
-- [ ] `a_system_without_isolation_proves_nothing` : code à part, et la preuve d'un vol précédent reste. Vu échouer : rendu comme un vol raté.
-- [ ] `no_flight_outlives_a_killed_program`, existant : vu échouer sans `follow`. Puis une fois avec le vrai Betaflight.
-- [ ] `composants.sh essai` : `validate` réussit avec les fichiers livrés, hors du dépôt.
+- [x] `validate_works_from_anywhere` : lancé d'un dossier vide, avec un faux programme. Vu échouer : code d'aujourd'hui.
+- [x] `a_system_without_isolation_proves_nothing` : code à part, et la preuve d'un vol précédent reste. Vu échouer : rendu comme un vol raté.
+- [x] `no_flight_outlives_a_killed_program`, existant : vu échouer sans `follow`. Puis une fois avec le vrai Betaflight.
+- [x] `composants.sh essai` : `validate` réussit avec les fichiers livrés, hors du dépôt.
 
 ### 3. API C (Rust, `essai.c`)
 - [ ] Parcours en C : ouvrir, essayer, garder, relire ; `choose_vehicle("local/…")` donne la nouvelle masse. Vu échouer : l'ancien montage est relu.
