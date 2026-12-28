@@ -15,7 +15,7 @@ constexpr int32 DroneUiChoiceRows = (int32)EDroneUiRow::Go;
 enum class EDroneUiDevice : uint8 { None, Radio, Gamepad, AtFlight };
 /** État vérifié au dernier contrôle. Installed : présent, ses réglages ne sont vus qu'au départ d'un vol. */
 enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting, Installed, Missing };
-enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems };
+enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems, Extensions };
 /** Versus : course contre l'ordinateur ; Duel : duel laser contre lui. */
 enum class EDroneUiMode : uint8 { TimeTrial, Free, Versus, Duel };
 /** Mêmes valeurs que `DS_DAMAGE_*`. */
@@ -33,6 +33,8 @@ struct FDroneUiChoice
 	/** Duel : largeur du tir, la même pour les deux (les valeurs `DS_CONE_*`). */
 	int32 Cone = 0;
 	EDroneUiDamage Damage = EDroneUiDamage::Off;
+	/** Vide : la Terre. */
+	FString World;
 
 	bool operator==(const FDroneUiChoice&) const = default;
 };
@@ -47,6 +49,8 @@ struct FDroneUiContent
 	EDroneUiContent State = EDroneUiContent::Available;
 	/** Pourquoi il ne sert pas. */
 	FString Problem;
+	/** Personne n'a vérifié son extension : à dire partout où il se choisit. */
+	bool bCommunity = false;
 
 	bool operator==(const FDroneUiContent&) const = default;
 };
@@ -82,6 +86,23 @@ struct FDroneUiDrone : FDroneUiContent
 	int32 Cells = 0;
 	/** Comparé à un vrai vol. */
 	bool bCalibrated = false;
+	/** Pourquoi il ne part pas de la Terre, ou vide. */
+	FString EarthProblem;
+};
+
+/** Un autre monde que la Terre. */
+struct FDroneUiWorld : FDroneUiContent
+{
+	/** Seul drone permis. */
+	FString Drone;
+	/** Ce qui est réaliste, supposé et limité. */
+	FString AboutFr, AboutEn;
+	/** En m/s². */
+	double Gravity = 0;
+	/** Une météo plus forte est refusée, rafales comprises, en m/s. */
+	double WindMax = 0;
+	/** Faux : vol libre seulement. */
+	bool bAir = true;
 };
 
 struct FDroneUiWeather : FDroneUiContent
@@ -92,6 +113,9 @@ struct FDroneUiWeather : FDroneUiContent
 	double Visibility = 20000;
 	/** Densité de l'air, en kg/m³. */
 	double Density = 1.225;
+	/** Une image, sans effet sur le vol. Force en mm/h. */
+	enum class EFall : uint8 { None, Rain, Snow } Fall = EFall::None;
+	double FallRate = 0;
 	/** Elle écrit son soleil ou ses nuages : le ciel n'est plus au choix. */
 	bool bOwnSky = false;
 
@@ -148,6 +172,8 @@ struct FDroneUiFlightEvent
 
 struct FDroneUiPrefs;
 
+class IDroneUiExtensions;
+
 /** Tout ce que l'interface demande au jeu. Aucun appel n'attend : une demande longue répond par `Poll`. */
 class IDroneUiBackend
 {
@@ -170,6 +196,8 @@ public:
 	virtual const TArray<FDroneUiDrone>& Drones() const = 0;
 	/** Dans l'ordre du catalogue. Vide : vol sans vent. */
 	virtual const TArray<FDroneUiWeather>& Weathers() const = 0;
+	/** Dans l'ordre du catalogue, sans la Terre. */
+	virtual const TArray<FDroneUiWorld>& Worlds() const = 0;
 	/** Le contre-la-montre existe. */
 	virtual bool HasTimeTrial() const = 0;
 	/** La course contre l'ordinateur existe, avec le programme des adversaires. */
@@ -197,8 +225,8 @@ public:
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) = 0;
 	virtual FDroneUiControls Controls() const = 0;
 
-	/** Vrai : lire les réglages Betaflight de ce drone. Faux : abandonner la demande en cours, et rendre Betaflight aux vols. */
-	virtual void KeepTuner(bool bKeep, const FString& Drone) = 0;
+	/** Vrai : lire les réglages Betaflight de ce drone sur ce monde, vide pour la Terre. Faux : abandonner la demande en cours, et rendre Betaflight aux vols. */
+	virtual void KeepTuner(bool bKeep, const FString& Drone, const FString& World) = 0;
 	/** La suite d'une demande se lit ici. */
 	virtual FDroneUiTuner Tuner() const = 0;
 	/** Appliqué en entier, ou refusé en entier. */
@@ -230,7 +258,14 @@ public:
 	virtual void EndFlight() = 0;
 	virtual void SetPaused(bool bPaused) = 0;
 	virtual void Respawn() = 0;
+	/** Pendant un vol : ses réglages ne suivent plus le préréglage de son monde. */
+	virtual bool AreWorldSettingsKept() const { return false; }
+	/** Le vol suivant reprend ce préréglage ; les anciens réglages restent parmi les versions. */
+	virtual void ResetWorldSettings() {}
 	/** À appeler à chaque image, de la demande à la fin du vol. */
 	virtual TOptional<FDroneUiFlightEvent> Poll() = 0;
 	virtual void Quit() = 0;
+
+	/** Extensions du joueur ; nul sans elles. */
+	virtual TSharedPtr<IDroneUiExtensions> Extensions() { return nullptr; }
 };

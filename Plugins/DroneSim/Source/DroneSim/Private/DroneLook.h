@@ -26,6 +26,10 @@ struct FDroneLook
 	float Exposure, Saturation, Contrast, Creases, CreaseRadius;
 	/** Manga : les trois bandes du ciel, du bas vers le haut, en couleurs d'écran. */
 	FColor Bands[3];
+	/** Clarté de la brume, de la pluie et de la neige : 1 en plein jour. */
+	float Haze = 1;
+	/** Bornes d'exposition, comme dans une maison ; égales : aucune. Sans elles, la caméra changerait la nuit en jour. */
+	float Darkest = 0, Brightest = 0;
 };
 
 namespace DroneSim

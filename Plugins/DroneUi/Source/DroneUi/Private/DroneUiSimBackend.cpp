@@ -4,6 +4,7 @@
 #include "DroneSimControls.h"
 #include "DroneSimTuner.h"
 #include "DroneUiPrefs.h"
+#include "DroneUiSimExtensions.h"
 #include "DroneUiStyle.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -32,6 +33,7 @@ void FDroneUiSimBackend::ReadContents()
 	SimMaps.Reset();
 	SimDrones.Reset();
 	SimWeathers.Reset();
+	SimWorlds.Reset();
 	bTimeTrial = bVersus = bDuel = false;
 	for (const FDroneContent& One : Sim.GetContents())
 	{
@@ -43,6 +45,7 @@ void FDroneUiSimBackend::ReadContents()
 			Out.Version = One.Version;
 			Out.State = One.State == EDroneContentState::Available ? EDroneUiContent::Available : One.State == EDroneContentState::Missing ? EDroneUiContent::Missing : EDroneUiContent::Refused;
 			Out.Problem = One.Problem;
+			Out.bCommunity = One.bCommunity;
 		};
 		if (One.Kind == TEXT("map"))
 		{
@@ -56,6 +59,7 @@ void FDroneUiSimBackend::ReadContents()
 			FDroneUiDrone& Drone = SimDrones.AddDefaulted_GetRef();
 			Fill(Drone);
 			Drone.bCalibrated = One.bCalibrated;
+			Drone.EarthProblem = One.EarthProblem;
 		}
 		else if (One.Kind == TEXT("weather"))
 		{
@@ -66,6 +70,19 @@ void FDroneUiSimBackend::ReadContents()
 			Weather.Visibility = One.Visibility;
 			Weather.Density = One.Density;
 			Weather.bOwnSky = One.bOwnSky;
+			Weather.Fall = One.Precipitation == 1 ? FDroneUiWeather::EFall::Rain : One.Precipitation == 2 ? FDroneUiWeather::EFall::Snow : FDroneUiWeather::EFall::None;
+			Weather.FallRate = One.PrecipitationRate;
+		}
+		else if (One.Kind == TEXT("world"))
+		{
+			FDroneUiWorld& World = SimWorlds.AddDefaulted_GetRef();
+			Fill(World);
+			World.Drone = One.World.Drone;
+			World.AboutFr = One.World.AboutFr;
+			World.AboutEn = One.World.AboutEn;
+			World.Gravity = One.World.Gravity;
+			World.WindMax = One.World.WindMax;
+			World.bAir = One.World.Density > 0;
 		}
 		else if (One.Kind == TEXT("mode") && One.Id == TimeTrialId)
 		{
@@ -81,6 +98,24 @@ void FDroneUiSimBackend::ReadContents()
 			Arena = bDuel ? Sim.DuelMap() : FString();
 		}
 	}
+}
+
+TSharedPtr<IDroneUiExtensions> FDroneUiSimBackend::Extensions()
+{
+	if (!Library)
+	{
+		// Le modèle garde cette page et ce pont ensemble : `this` vit au moins aussi longtemps qu'elle.
+		Library = MakeShared<FDroneUiSimExtensions>(Sim.GetPlayerFolder(), [this] { return Owner == EOwner::Menu && !bStarting; }, [this]
+			{
+				if (!Sim.ReopenContents())
+				{
+					return false;
+				}
+				ReadContents();
+				return true;
+			});
+	}
+	return Library;
 }
 
 static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)
@@ -101,6 +136,7 @@ static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)
 		// « Calme » est la seule météo permise, et le simulateur n'en veut aucune.
 		Out.Weather.Reset();
 	}
+	Out.World = Choice.World;
 	return Out;
 }
 

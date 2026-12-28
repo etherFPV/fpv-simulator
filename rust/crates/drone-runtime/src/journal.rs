@@ -71,6 +71,8 @@ const LATE: u8 = 28;
 const RESET_TO: u8 = 29;
 /// Touches laser d'une hélice.
 const LASER: u8 = 30;
+/// Remise à l'endroit sur place.
+const UPRIGHT: u8 = 31;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
@@ -504,6 +506,7 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
                 out.extend(x.to_le_bytes());
             }
         }
+        SimCommand::Upright => out.push(UPRIGHT),
         SimCommand::Restarted => out.push(RESTARTED),
         SimCommand::Environment(e) => encode_environment(out, ENVIRONMENT, e),
         SimCommand::Weather(w) => encode_text(out, WEATHER, &weather_json(w.as_deref())),
@@ -876,6 +879,7 @@ impl<'a> Replay<'a> {
                     yaw,
                 })
             }
+            UPRIGHT => SimCommand::Upright,
             RESTARTED => SimCommand::Restarted,
             DAMAGE => {
                 let [level] = take(&mut self.ticks)?;

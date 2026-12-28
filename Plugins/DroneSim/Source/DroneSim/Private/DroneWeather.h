@@ -17,8 +17,8 @@ class ADroneWeather : public AActor
 
 public:
 	ADroneWeather();
-	/** Avant le vol. Dans une maison, ni soleil, ni brume, ni repère. */
-	void Show(const DsWeather& Weather, ADirectionalLight& Sun, bool bIndoors);
+	/** Avant le vol. Dans une maison, ni soleil, ni brume, ni repère. `Haze` : clarté de la brume dans cette ambiance. */
+	void Show(const DsWeather& Weather, ADirectionalLight& Sun, bool bIndoors, float Haze = 1);
 	virtual void Tick(float DeltaSeconds) override;
 
 private:

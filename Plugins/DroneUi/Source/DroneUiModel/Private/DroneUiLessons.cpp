@@ -85,9 +85,10 @@ void FDroneUiLessonsModel::Accept()
 	if (Current == EDroneUiLessonScreen::List && Known.IsValidIndex(Chosen) && Known[Chosen].Problem.IsEmpty())
 	{
 		const bool bNone = Backend->Device() == EDroneUiDevice::None;
-		if (bNone || !Backend->IsCalibrated())
+		const bool bMissing = Backend->Betaflight() == EDroneUiBetaflight::Missing;
+		if (bNone || bMissing || !Backend->IsCalibrated())
 		{
-			Notice = FDroneUiMessage{ bNone ? TEXT("refus.appareil") : TEXT("refus.etalonnage"), {} };
+			Notice = FDroneUiMessage{ bNone ? TEXT("refus.appareil") : bMissing ? TEXT("refus.betaflight.absent") : TEXT("refus.etalonnage"), {} };
 			++Changes;
 			return;
 		}
@@ -167,6 +168,12 @@ void FDroneUiLessonsModel::Do(EDroneUiAction Action)
 	}
 }
 
+void FDroneUiLessonsModel::Notify(const FDroneUiMessage& Message)
+{
+	++Changes;
+	Notice = Message;
+}
+
 void FDroneUiLessonsModel::Hover(int32 Row)
 {
 	if (Row != Chosen && Row >= 0 && Row < RowCount())
@@ -204,6 +211,7 @@ void FDroneUiLessonsModel::Tick()
 			if (Current == EDroneUiLessonScreen::Loading)
 			{
 				Notice.Reset();
+				Failed = false;
 				Open(EDroneUiLessonScreen::Flight);
 			}
 			break;
@@ -223,6 +231,7 @@ void FDroneUiLessonsModel::Tick()
 			if (!Event->Message.Key.IsEmpty())
 			{
 				Notice = Event->Message;
+				Failed = true;
 			}
 			Open(EDroneUiLessonScreen::List);
 			break;
@@ -290,13 +299,13 @@ FString FDroneUiLessonsModel::Note() const
 	{
 		Out.Add(Told);
 	}
-	else if (Parts.Num())
-	{
-		Out.Add(FString::Join(Parts, TEXT(" ; ")));
-	}
-	else if (First && !First->IsDone())
+	else if (First && !First->IsDone() && !Parts.Num())
 	{
 		Out.Add(Texts.Get(TEXT("lecon.avant"), { { TEXT("nom"), Said(First->Name, First->NameEn) } }));
+	}
+	if (Parts.Num())
+	{
+		Out.Add(FString::Join(Parts, TEXT(" ; ")));
 	}
 	Out.Append({ Texts.Get(TEXT("lecon.drone")), Texts.Get(TEXT("lecon.limites")) });
 	return FString::Join(Out, TEXT("\n"));

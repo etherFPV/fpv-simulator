@@ -18,6 +18,7 @@ public:
 	virtual const TArray<FDroneUiMap>& Maps() const override { return FakeMaps; }
 	virtual const TArray<FDroneUiDrone>& Drones() const override { return FakeDrones; }
 	virtual const TArray<FDroneUiWeather>& Weathers() const override { return FakeWeathers; }
+	virtual const TArray<FDroneUiWorld>& Worlds() const override { return FakeWorlds; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
@@ -32,8 +33,11 @@ public:
 		++Respawns;
 		Stuck.Reset();
 	}
+	virtual bool AreWorldSettingsKept() const override { return bSettingsKept; }
+	virtual void ResetWorldSettings() override { ++SettingsResets; }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
 	virtual void Quit() override { bQuit = true; }
+	virtual TSharedPtr<IDroneUiExtensions> Extensions() override { return FakeExtensions; }
 	virtual const TArray<FDroneUiLesson>* Lessons() override { return bLessonsRead ? &FakeLessons : nullptr; }
 	virtual void StartLesson(const FDroneUiLesson& Lesson, const FDroneUiPrefs& Prefs) override;
 	virtual TOptional<FDroneUiTryEnd> LastTry() const override { return FakeTry; }
@@ -42,7 +46,7 @@ public:
 	virtual void Control(EDroneUiControl Action, int32 Value = 0) override;
 	virtual FDroneUiControls Controls() const override { return bControlsKept ? FakeControls : FDroneUiControls(); }
 	/** DroneUiFakeTuner.cpp */
-	virtual void KeepTuner(bool bKeep, const FString& Drone) override;
+	virtual void KeepTuner(bool bKeep, const FString& Drone, const FString& World) override;
 	virtual FDroneUiTuner Tuner() const override { return bTunerKept ? FakeTuner : FDroneUiTuner(); }
 	virtual void ApplyTuning(const FDroneUiTuning& Wanted) override;
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;
@@ -71,7 +75,7 @@ public:
 	FDroneUiTuner FakeTuner;
 	bool bTunerKept = false;
 	/** Drone des réglages ouverts, dernier geste demandé et sa valeur. */
-	FString TunedDrone;
+	FString TunedDrone, TunedWorld;
 	TOptional<EDroneUiTunerAction> TunerAsked;
 	int32 TunerValue = 0;
 	FString Copied;
@@ -79,11 +83,14 @@ public:
 	FDroneUiOptions FakeOptions;
 
 	TArray<EDroneUiEntry> FakeEntries;
+	TSharedPtr<IDroneUiExtensions> FakeExtensions;
 	EDroneUiDevice FakeDevice = EDroneUiDevice::Radio;
 	TOptional<FVector2D> FakeStick;
 	TArray<FDroneUiMap> FakeMaps;
 	TArray<FDroneUiDrone> FakeDrones;
 	TArray<FDroneUiWeather> FakeWeathers;
+	/** Vide : la Terre seule. */
+	TArray<FDroneUiWorld> FakeWorlds;
 	/** Records de la première carte ; les autres n'en ont pas. */
 	FDroneUiVerdict::ERecords FakeRecords = FDroneUiVerdict::ERecords::Read;
 	TArray<FDroneUiRecord> FakeBest = { { 24.318 } };
@@ -98,6 +105,8 @@ public:
 	bool bQuit = false;
 	int32 Flights = 0;
 	int32 Respawns = 0;
+	bool bSettingsKept = false;
+	int32 SettingsResets = 0;
 	bool bTimeTrial = true;
 	bool bVersus = false;
 	bool bDuel = false;

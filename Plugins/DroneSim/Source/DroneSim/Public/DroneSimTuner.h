@@ -35,7 +35,7 @@ public:
 	};
 
 	/** Nul en cas d'échec, expliqué dans OutError. */
-	static TUniquePtr<FDroneSimTuner> Open(const DsCatalog* Catalog, const FString& Drone, const FString& Betaflight, const FString& Workdir, FString& OutError);
+	static TUniquePtr<FDroneSimTuner> Open(const DsCatalog* Catalog, const FString& Drone, const FString& World, const FString& Betaflight, const FString& Workdir, FString& OutError);
 	~FDroneSimTuner();
 	FDroneSimTuner(const FDroneSimTuner&) = delete;
 	FDroneSimTuner& operator=(const FDroneSimTuner&) = delete;

@@ -49,7 +49,10 @@ public:
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
 	virtual FString DuelMap() const override;
 	virtual FString GetSettingsFolder() const override;
-	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) override;
+	virtual FString GetPlayerFolder() const override;
+	virtual const FString& GetLeftover() const override { return Leftover; }
+	virtual bool ReopenContents() override;
+	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
 	virtual const TArray<FDroneLesson>* ReadLessons() override;
 	virtual const FDroneLessonEnd* GetLessonEnd() const override { return Lesson.GetEnd(); }
@@ -63,6 +66,8 @@ public:
 	virtual void SetPaused(bool bPaused) override;
 	virtual bool IsStickLost() const override { return bStickLost; }
 	virtual void Respawn() override;
+	virtual bool AreWorldSettingsKept() const override { return bWorldSettingsKept; }
+	virtual void ResetWorldSettings() override { bNewWorldSettings = true; }
 
 	/** Au début de chaque niveau de vol. */
 	void EnterLevel() { bOurLevel = true; }
@@ -97,6 +102,8 @@ public:
 	bool IsLesson() const { return bHasGame && Game.kind == DS_MODE_LESSON; }
 	/** Consigne, conseil et zone de la leçon en vol. */
 	const FDroneLessonFlight& GetLesson() const { return Lesson; }
+	/** Seulement pour mesurer son coût. */
+	void FillTrace(int32 Count, const FVector& Middle) { Lesson.FillTrace(Count, Middle); }
 	/** Course contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
 	const DsRace* GetRace() const { return bHasRace ? &Race : nullptr; }
 	/** Duel contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
@@ -122,6 +129,8 @@ public:
 	FString GetWeatherChoice() const;
 	/** Carte générée de ce vol : choisie dans les menus, ou option -DroneCarte. */
 	FString GetMapChoice() const;
+	/** Monde choisi dans les menus ; nul : la Terre. */
+	const FDroneContent* FindOtherWorld() const;
 	/** Lit une météo du catalogue, sans vol. Faux si elle est refusée : le vol le dira. */
 	bool ReadWeather(const FString& Id, DsWeather& Out) const;
 	/** Vent aux points donnés, à l'instant de la pose affichée. Points en cm, repère d'Unreal ; vents ENU, en m/s. Vide sans vol. */
@@ -132,6 +141,8 @@ public:
 	double GetAirSpeed() const;
 	/** Le vent annoncé avant le départ, ou vide sans météo. */
 	const FString& GetWeatherText() const { return WeatherText; }
+	/** Pluie ou neige annoncée, et qu'elle ne change pas le vol ; vide par temps sec. */
+	const FString& GetFallText() const { return FallText; }
 	/** Les murs et les arbres de la carte changent ce vent. */
 	bool HasWallWind() const { return bWallWind; }
 	const DsRadioState& GetRadio() const { return Radio; }
@@ -197,10 +208,12 @@ private:
 	void WaitClosed();
 	/** Recharge le niveau, vide ou avec le vol choisi. */
 	void OpenLevel();
+	/** Ferme le catalogue s'il est ouvert, puis ouvre la base et les extensions du joueur. */
+	void OpenCatalog();
 	void Say(const FString& Text, double Seconds);
 
 	DsCatalog* Catalog = nullptr;
-	FString CatalogError;
+	FString CatalogError, Leftover;
 	TArray<FDroneContent> Contents;
 	DsSession* Session = nullptr;
 	DsSeatState State = {};
@@ -228,7 +241,7 @@ private:
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
 	FString MapNotice;
-	FString WeatherText;
+	FString WeatherText, FallText;
 	FString ShownLook = TEXT("clear");
 	bool bWindPending = false;
 	bool bWallWind = false;
@@ -238,6 +251,9 @@ private:
 	bool bCalibrated = false;
 	bool bResuming = false;
 	bool bStickLost = false;
+	bool bWorldSettingsKept = false;
+	/** Demandé pour le vol suivant. */
+	bool bNewWorldSettings = false;
 	/** Fin du décompte de reprise ; 0 : pas commencé. */
 	double ResumeAt = 0;
 	double FirstGateHeight = 1.5, StartHeight = 0;

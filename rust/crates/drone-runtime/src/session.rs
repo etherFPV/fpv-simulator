@@ -867,6 +867,7 @@ impl Worker {
         match request {
             Some(Request::Respawn) => self.obey(SimCommand::Reset),
             Some(Request::Again(spot)) => self.obey(game::reset_to(spot)),
+            Some(Request::Upright) => self.obey(SimCommand::Upright),
             None => {}
         }
     }

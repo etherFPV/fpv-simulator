@@ -129,6 +129,10 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		{
 			Choice.Weather = Value;
 		}
+		else if (Key == TEXT("world"))
+		{
+			Choice.World = Value;
+		}
 		else if (!ReadMore(Key, Value))
 		{
 			return false;
@@ -155,6 +159,8 @@ FString FDroneUiPrefs::Write() const
 	Add(TEXT("map"), Choice.Map);
 	Add(TEXT("drone"), Choice.Drone);
 	Add(TEXT("weather"), Choice.Weather);
+	// Vide sur Terre : rien n'est écrit.
+	Add(TEXT("world"), Choice.World);
 	Add(TEXT("mode"), Choice.Mode == EDroneUiMode::Free ? TEXT("free") : Choice.Mode == EDroneUiMode::Versus ? TEXT("versus") : Choice.Mode == EDroneUiMode::Duel ? TEXT("duel") : TEXT("time_trial"));
 	Add(TEXT("rivals"), LexToString(Choice.Rivals));
 	Add(TEXT("level"), Choice.Level == 0 ? TEXT("beginner") : Choice.Level == 1 ? TEXT("medium") : TEXT("good"));

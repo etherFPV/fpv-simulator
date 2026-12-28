@@ -3,18 +3,19 @@ use crate::package::DsPackage;
 use crate::session::Failure;
 use crate::types::*;
 use content_id::ContentId;
+use drone_core::Environment;
 use drone_install::{InstallError, Installed, Keys, Library, Offer, Status, newer, offers};
 use drone_params::DroneParams;
 use drone_rules::DuelMode;
 use drone_runtime::catalog::{CatalogError, ContentCatalog, DroneContent, Entry};
-use drone_runtime::{Lesson, Play};
+use drone_runtime::{Lesson, Play, environment};
 use map_format::Package;
 use std::ffi::{CString, c_char};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::null;
 use std::sync::Arc;
-use weather::Scenario;
+use weather::{Planet, Scenario};
 
 /// Extension visée par un identifiant sans « / ».
 const BASE: &str = "etherfpv.base";
@@ -256,6 +257,15 @@ pub struct DsCatalog {
     shown: Shown,
 }
 
+/// Un monde et ce qu'il impose.
+pub struct World {
+    pub planet: Planet,
+    pub drone_id: ContentId,
+    /// Réglages : ceux du drone, puis ceux du monde.
+    pub drone: DroneContent,
+    pub env: Environment,
+}
+
 impl DsCatalog {
     /// `root` : dossier des extensions du joueur ; sans lui, la base seule.
     pub fn open(base: &Path, root: Option<&Path>) -> Result<Self, Failure> {
@@ -340,6 +350,25 @@ impl DsCatalog {
     pub fn mode(&self, id: &[u8]) -> Result<drone_runtime::Mode, Failure> {
         let (catalog, id) = self.find(id)?;
         catalog.mode(&id).map_err(failed)
+    }
+
+    pub fn world(&self, id: &[u8]) -> Result<World, Failure> {
+        let (catalog, id) = self.find(id)?;
+        let planet = catalog.world(&id).map_err(failed)?;
+        let drone_id = ContentId::resolve(&planet.drone, id.extension()).map_err(failed)?;
+        let mut drone = self.drone(drone_id.as_str().as_bytes())?;
+        let env = environment(Some(&planet), &drone.params).map_err(failed)?;
+        if let Some(preset) = &planet.preset {
+            // Après les réglages du drone : la dernière ligne l'emporte.
+            drone.settings += "\n";
+            drone.settings += &preset.lines();
+        }
+        Ok(World {
+            planet,
+            drone_id,
+            drone,
+            env,
+        })
     }
 
     /// Empreinte du décor et du parcours. Relit toute la carte.

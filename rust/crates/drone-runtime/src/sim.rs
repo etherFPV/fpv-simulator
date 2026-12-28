@@ -2,7 +2,7 @@ use crate::ARM_CHANNEL;
 use drone_bf_link::Fdm;
 use drone_core::{
     Environment, Fields, Impact, Inputs, SUBSTEP_S, SensorFrame, SensorNoise, Sensors, State,
-    Touches, World, brake_rotor, step, step_faulty, step_touching,
+    Touches, World, brake_rotor, contact_points, step, step_faulty, step_touching,
 };
 use drone_damage::{Change, Damage, Level, MAX_CHANGES};
 use drone_params::DroneParams;
@@ -30,6 +30,8 @@ const FRESH_AFTER_STEPS: u32 = TURN_STEPS + 150;
 /// Un drone posé tremble moins que cela.
 const STILL_MPS: f64 = 0.05;
 const STILL_RAD_S: f64 = 0.5;
+/// Jeu sous le drone cherché pour le remettre à l'endroit : un sol penché de 20° passe encore.
+const ROOM_M: f64 = 0.005;
 const LEVEL_RAD: f64 = 3.0 * std::f64::consts::PI / 180.0;
 
 /// Hélice bridée par les touches laser d'un duel : ce qu'il en reste, selon le nombre de touches.
@@ -120,6 +122,8 @@ pub enum SimCommand {
     Reset,
     /// Voir [`Sim::reset_to`].
     ResetTo(Pose),
+    /// Voir [`Sim::upright`]. Ignoré sans la place qu'il faut.
+    Upright,
     /// Voir [`Sim::flight_controller_restarted`].
     Restarted,
     /// Milieu et vent. Ignoré si le drone est armé, ou si une valeur est impossible.
@@ -350,6 +354,10 @@ impl Sim {
             SimCommand::Pause(paused) => self.set_paused(paused),
             SimCommand::Reset => self.reset(),
             SimCommand::ResetTo(place) => self.reset_to(place),
+            // Le jeu, lui, ramène alors le drone au départ.
+            SimCommand::Upright => {
+                let _ = self.upright();
+            }
             SimCommand::Restarted => self.flight_controller_restarted(),
             SimCommand::Environment(e) => {
                 let _ = self.set_environment(e.0, e.1);
@@ -561,9 +569,49 @@ impl Sim {
     /// Comme [`Self::reset`], à une autre place, pour cette fois seulement.
     pub fn reset_to(&mut self, start: Pose) {
         self.renew(self.next_level);
+        self.place(State::on_ground(
+            &self.config.params,
+            start.ground,
+            start.yaw,
+        ));
+    }
+
+    /// Remet le drone à plat là où il est, même usure et même batterie. C'est une aide du jeu,
+    /// pas une simulation. Faux si le drone est armé, bouge, ou n'a pas la place.
+    pub fn upright(&mut self) -> bool {
+        let Some(pose) = self.room() else {
+            return false;
+        };
+        let mut state = State::on_ground(&self.worn, pose.ground, pose.yaw);
+        state.battery = self.state.battery;
+        self.place(state);
+        true
+    }
+
+    /// Sol sous le drone, s'il peut s'y poser à plat sans rien toucher d'autre.
+    fn room(&self) -> Option<Pose> {
+        if self.phase != Phase::Flying || self.maybe_armed() || !self.is_still() {
+            return None;
+        }
+        let points = contact_points(&self.worn).map(DVec3::length);
+        let radius = points.fold(0.0, f64::max);
+        let (world, center) = (&self.config.world, self.state.position);
+        let down = world.ray(center, center - DVec3::Z * (radius + ROOM_M))?;
+        let ground = center - DVec3::Z * down;
+        // La sphère du drone, posée là : large, donc prudente.
+        let sphere = ground + DVec3::Z * (radius + ROOM_M);
+        let ahead = self.state.attitude * DVec3::X;
+        world.is_clear(sphere, radius).then(|| Pose {
+            ground,
+            yaw: ahead.y.atan2(ahead.x),
+        })
+    }
+
+    /// Montre à Betaflight la rotation vers cet état, puis attend son estimation.
+    fn place(&mut self, state: State) {
         let [w, x, y, z] = self.last_fdm.attitude_wxyz;
         let from = DQuat::from_xyzw(x, y, z, w);
-        self.state = State::on_ground(&self.config.params, start.ground, start.yaw);
+        self.state = state;
         let delta = from.inverse() * self.state.attitude;
         // Le plus court des deux chemins.
         let delta = if delta.w < 0.0 { -delta } else { delta };

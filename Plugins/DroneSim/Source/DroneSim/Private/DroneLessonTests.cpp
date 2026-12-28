@@ -72,6 +72,14 @@ bool FDroneSimLessonTraceTest::RunTest(const FString&)
 	Trace.Add(true, FVector(0, 0, 0));
 	Trace.Add(false, FVector(0, 0, 0));
 	TestEqual(TEXT("essai d'avant effacé"), Trace.Shown().Num(), 1);
+
+	FDroneTraceView View;
+	const FVector Eye(500, 0, 200);
+	TestTrue(TEXT("nouvelle trace : dessinée"), View.Update(4000, Eye, 0.1));
+	TestFalse(TEXT("rien n'a changé : pas redessinée"), View.Update(4000, Eye + FVector(5, 0, 0), 0.1));
+	TestTrue(TEXT("vue déplacée"), View.Update(4000, Eye + FVector(500, 0, 0), 0.1));
+	TestTrue(TEXT("nouvel essai : effacée"), View.Update(0, Eye, 0.1));
+	TestFalse(TEXT("rien à montrer : rien à faire en vol"), View.Update(0, -Eye, 0.1));
 	return true;
 }
 
@@ -96,6 +104,16 @@ bool FDroneSimLessonLanguageTest::RunTest(const FString&)
 	};
 	Compare(TEXT("consigne"), TEXT("Step 1/2: Climb."));
 	Compare(TEXT("refus"), TEXT("Try impossible"), TEXT("météo"));
+	TSet<FString> Seen;
+	for (uint32 Bit = 1; Bit <= DS_UNRANKED_PHYSICS; Bit <<= 1)
+	{
+		char French[256] = {};
+		DroneSim::Api()->unranked_reasons(Bit, French, sizeof(French));
+		const FString English = DroneSim::RefusedInEnglish(Bit);
+		TestTrue(FString(TEXT("raison propre : ")) + UTF8_TO_TCHAR(French), French[0] && !English.IsEmpty() && English != UTF8_TO_TCHAR(French) && !Seen.Contains(English));
+		Seen.Add(English);
+	}
+	TestTrue(TEXT("aucun refus"), DroneSim::RefusedInEnglish(0).IsEmpty());
 	Lesson.bWrongFlight = true;
 	Compare(TEXT("mauvais mode"), TEXT("Angle"));
 	Lesson.bAngleNow = true;

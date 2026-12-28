@@ -13,6 +13,7 @@ mod radio;
 mod roof;
 mod scenario;
 mod settings;
+mod upright;
 mod wind;
 
 use drone_bf_link::{Network, Priority, SitlPaths};
@@ -56,6 +57,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          gaz en bas, il ne doit pas redescendre
   parcours CARTE.json    contrôle le parcours, puis le vole en entier : passages dans l'ordre et le
                          bon sens, sans aucun choc
+  retourne CARTE.json    petit drone tombé sur le dos : désarmé, remis à l'endroit, il redécolle
   poursuite CARTE.json   partie entière contre le drone de tête, avec --niveau et --graine
   lecon LECON.toml CARTE.json
                          vole une leçon connue de src/lesson.rs, bien puis mal, et contrôle ce
@@ -423,6 +425,10 @@ fn run() -> Result<u8, String> {
             f.no_long_gap();
             Ok(u8::from(f.failures > 0))
         }
+        "retourne" => {
+            let map = args.next().ok_or("retourne : fichier de carte attendu")?;
+            upright::run(&map, options(args)?)
+        }
         "toit" => roof::run(&options(args)?),
         "vent" => wind::report(&params(&options(args)?)?).map(|()| 0),
         "parcours" => {
@@ -514,7 +520,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let base = root.join("../../../extensions/etherfpv.base/data");
         let mut o = options(std::iter::empty()).unwrap();
-        o.world = Some(root.join("essais/titan.toml"));
+        o.world = Some(base.join("worlds/titan.toml"));
         o.weather = Some(base.join("weather/rafales.toml"));
         o.drone = base.join("drones/5inch-6s/physics.toml");
         o.settings = base.join("drones/5inch-6s/betaflight.txt");

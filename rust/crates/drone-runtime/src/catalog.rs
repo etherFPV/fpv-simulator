@@ -63,7 +63,7 @@ const MODE: &str = "mode";
 const LESSON: &str = "lesson";
 const WORLD: &str = "world";
 /// Ambiances que le jeu sait montrer.
-const LOOKS: [&str; 3] = ["clear", "overcast", "evening"];
+const LOOKS: [&str; 4] = ["clear", "overcast", "evening", "night"];
 /// Dans l'ordre alphabétique.
 const DRONE_FILES: [&str; 2] = ["betaflight.txt", "physics.toml"];
 

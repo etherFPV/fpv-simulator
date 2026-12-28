@@ -68,6 +68,14 @@ chrono maps/tests/anneau-10.json & PID[chrono]=$!
 parcours tour maps/freestyle/bando-freestyle-course.json --jusqu-a p04-pied-de-tour & PID[tour]=$!
 parcours maison maps/tests/maison-controle.json --drone "$DRONES"/whoop-65-1s/physics.toml \
   --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[maison]=$!
+# Tombé sur le dos dans la maison, remis à l'endroit par le jeu, puis redécollé.
+retourne() {
+  local t="$DOSSIER/retourne" carte=maps/interieur/maison.json
+  timeout 100 scripts/isoler.sh "$PROGRAMME" retourne "$carte" --drone "$DRONES"/whoop-65-1s/physics.toml \
+    --reglages "$DRONES"/whoop-65-1s/betaflight.txt --dossier "$t" --journal "$t.dsvol" >"$t.txt" 2>&1 &&
+    "$PROGRAMME" rejeu "$t.dsvol" --carte "$carte" >>"$t.txt" 2>&1
+}
+retourne & PID[retourne]=$!
 lancer vol vol & PID[vol]=$!
 lancer petit-drone vol --drone "$DRONES"/whoop-65-1s/physics.toml \
   --reglages "$DRONES"/whoop-65-1s/betaflight.txt & PID[petit-drone]=$!

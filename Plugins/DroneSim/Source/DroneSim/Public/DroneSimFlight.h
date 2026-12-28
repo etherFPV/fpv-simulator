@@ -12,12 +12,31 @@ class UGameInstance;
 /** Disponible : présent. Une empreinte fausse n'est vue qu'au choix, et le contenu devient alors refusé. */
 enum class EDroneContentState : uint8 { Available, Missing, Refused };
 
+/** Ce qu'un monde impose. La Terre n'en est pas un : aucun monde choisi. */
+struct FDroneWorld
+{
+	/** Identifiant complet du seul drone permis. */
+	FString Drone;
+	/** Nom du ciel, pour `ShowWorld`. */
+	FString Sky;
+	/** Ce qui est réaliste, supposé et limité. */
+	FString AboutFr, AboutEn;
+	double Gravity = 0;
+	/** En kg/m³ ; 0 : aucun air, donc vol libre seulement. */
+	double Density = 0;
+	double SoundSpeed = 0;
+	/** Une météo plus forte est refusée, rafales comprises, en m/s. */
+	double WindMax = 0;
+	/** Hauteur du départ au-dessus de celui de la carte, en mètres. */
+	double StartHeight = 0;
+};
+
 /** Un contenu du catalogue, prêt pour un menu. */
 struct FDroneContent
 {
 	/** Identifiant complet : c'est lui qui se choisit et s'enregistre, jamais le rang dans la liste. */
 	FString Id;
-	/** « drone », « map », « weather » ou « mode ». */
+	/** « drone », « map », « weather », « world » ou « mode ». */
 	FString Kind;
 	FString TitleFr, TitleEn;
 	/** Version de l'extension. */
@@ -31,10 +50,19 @@ struct FDroneContent
 	bool bValidated = false;
 	/** Météo : vent hors rafale et avec, à 10 m de haut, en m/s ; visibilité en m ; densité de l'air en kg/m³. */
 	double Wind = 0, Gust = 0, Visibility = 0, Density = 0;
+	/** Météo : 0 temps sec, 1 pluie, 2 neige (les valeurs `DS_PRECIPITATION_*`), et sa force en mm/h. */
+	uint32 Precipitation = 0;
+	double PrecipitationRate = 0;
 	/** Météo : elle écrit son soleil ou ses nuages, donc impose tout le ciel. */
 	bool bOwnSky = false;
 	/** Carte : ambiances proposées, la première par défaut. Vide : « clair » seulement. */
 	TArray<FString> Looks;
+	/** Personne n'a vérifié son extension. */
+	bool bCommunity = false;
+	/** Drone : pourquoi il ne part pas de la Terre, par exemple s'il est fait pour un autre air, ou vide. */
+	FString EarthProblem;
+	/** Monde seulement. */
+	FDroneWorld World;
 };
 
 /** Identifiants complets ; météo vide : aucun vent ; mode vide : vol libre. */
@@ -47,12 +75,14 @@ struct FDroneFlightChoice
 	int32 Rivals = 0, Level = 0;
 	/** Duel : largeur du tir, la même pour les deux (les valeurs `DS_CONE_*`). */
 	int32 Cone = 0;
+	/** Vide : la Terre. */
+	FString World;
 
 	/** Le catalogue distingue les majuscules, pas l'égalité de FString. */
 	bool operator==(const FDroneFlightChoice& O) const
 	{
 		auto Same = [](const FString& A, const FString& B) { return A.Equals(B, ESearchCase::CaseSensitive); };
-		return Same(Drone, O.Drone) && Same(Map, O.Map) && Same(Weather, O.Weather) && Same(Mode, O.Mode) && Damage == O.Damage && Rivals == O.Rivals && Level == O.Level && Cone == O.Cone;
+		return Same(Drone, O.Drone) && Same(Map, O.Map) && Same(Weather, O.Weather) && Same(Mode, O.Mode) && Damage == O.Damage && Rivals == O.Rivals && Level == O.Level && Cone == O.Cone && Same(World, O.World);
 	}
 };
 
@@ -125,9 +155,15 @@ public:
 	virtual FString DuelMap() const { return FString(); }
 	/** Dossier des réglages du pilote, avec ses étalonnages. */
 	virtual FString GetSettingsFolder() const = 0;
+	/** Records et extensions du joueur. */
+	virtual FString GetPlayerFolder() const = 0;
+	/** Ce qu'une installation coupée a laissé et qui ne s'efface pas, ou vide. */
+	virtual const FString& GetLeftover() const = 0;
+	/** Relit les extensions du joueur. Faux tant qu'un vol ou une lecture se sert du catalogue : à redemander. */
+	virtual bool ReopenContents() = 0;
 
-	/** Réglages Betaflight d'un drone, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
-	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, FString& OutError) = 0;
+	/** Réglages Betaflight d'un drone sur un monde, vide pour la Terre, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
+	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) = 0;
 
 	/** Records à battre pour ces choix, lus sur un autre thread : nul jusqu'à la réponse, à redemander à chaque image. Relus après un vol. */
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) = 0;
@@ -154,4 +190,8 @@ public:
 	virtual bool IsStickLost() const = 0;
 	/** Remet le drone au départ, désarmé jusqu'à ce que l'interrupteur soit baissé puis relevé. */
 	virtual void Respawn() = 0;
+	/** Ce vol garde des réglages qui ne suivent plus le préréglage de son monde. */
+	virtual bool AreWorldSettingsKept() const { return false; }
+	/** Le vol suivant reprend le préréglage de son monde. Sans effet sur Terre. */
+	virtual void ResetWorldSettings() {}
 };

@@ -77,20 +77,58 @@ TStaticArray<FVector2D, 2> DroneSim::StickPlaces(const uint16 (&Channels)[16])
 	return Out;
 }
 
+/** Un point tous les 25 cm, sur 1 km au plus [supposé]. */
+static constexpr double TraceGap = 25;
+static constexpr int32 Max = 4000;
+
 void FDroneLessonTrace::Add(bool bInFlying, const FVector& Place)
 {
-	/** Un point tous les 25 cm, sur 1 km au plus [supposé]. */
-	constexpr double Gap = 25;
-	constexpr int32 Max = 4000;
 	if (bInFlying && !bFlying)
 	{
 		Points.Reset();
 	}
 	bFlying = bInFlying;
-	if (bFlying && Points.Num() < Max && (Points.IsEmpty() || FVector::Dist(Points.Last(), Place) >= Gap))
+	if (bFlying && Points.Num() < Max && (Points.IsEmpty() || FVector::Dist(Points.Last(), Place) >= TraceGap))
 	{
 		Points.Add(Place);
 	}
+}
+
+void FDroneLessonTrace::Fill(int32 Count, const FVector& Middle)
+{
+	Points.Reset();
+	constexpr double Radius = 2000, Step = TraceGap / Radius;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		Points.Add(Middle + FVector(Radius * FMath::Cos(i * Step), Radius * FMath::Sin(i * Step), 0.25 * i));
+	}
+}
+
+bool FDroneTraceView::Update(int32 InPoints, const FVector& InEye, double InCmPerPixel)
+{
+	const bool bMoved = FVector::Dist(Eye, InEye) > 100 || !FMath::IsNearlyEqual(CmPerPixel, InCmPerPixel);
+	if (Points == InPoints && (!Points || !bMoved))
+	{
+		return false;
+	}
+	*this = { InPoints, InEye, InCmPerPixel };
+	return true;
+}
+
+FString DroneSim::RefusedInEnglish(uint32 Bits)
+{
+	const TPair<uint32, const TCHAR*> All[] = { { DS_UNRANKED_SLOWED, TEXT("simulation slowed down") }, { DS_UNRANKED_FROZEN, TEXT("simulation frozen") }, { DS_UNRANKED_DAMAGE, TEXT("damage is on") },
+		{ DS_UNRANKED_WEATHER, TEXT("wrong weather") }, { DS_UNRANKED_WORLD, TEXT("wrong world") }, { DS_UNRANKED_DEVICE, TEXT("unknown or changed device") },
+		{ DS_UNRANKED_MODE, TEXT("unranked mode") }, { DS_UNRANKED_PHYSICS, TEXT("modified drone") } };
+	TArray<FString> Out;
+	for (const auto& [Bit, Text] : All)
+	{
+		if (Bits & Bit)
+		{
+			Out.Add(Text);
+		}
+	}
+	return FString::Join(Out, TEXT("; "));
 }
 
 void FDroneLessonFlight::Handle(DsSession* Session, const DsEvent& Event)
@@ -147,12 +185,12 @@ TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused, bool 
 {
 	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	/** Tient dans l'image à la taille des consignes [supposé]. */
-	constexpr int32 Max = 56;
+	constexpr int32 Letters = 56;
 	constexpr float Top = 0.17f, Space = 0.045f;
 	TArray<FDroneLessonLine> Out;
 	auto Say = [&](const FString& Text, const FColor& Color, float Size = 0.8f)
 	{
-		for (const FString& Line : DroneSim::WrapText(Text, Max))
+		for (const FString& Line : DroneSim::WrapText(Text, Letters))
 		{
 			Out.Add({ Line, Top + Space * Out.Num(), Color, Size });
 		}
@@ -191,8 +229,7 @@ TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused, bool 
 	// Rien ne partira avant : toujours dit.
 	if (!Refused.IsEmpty())
 	{
-		// Le simulateur ne donne la raison qu'en français.
-		Say(bEnglish ? FString(TEXT("Try impossible: weather or settings not as required")) : TEXT("Essai impossible : ") + Refused, FColor::Yellow);
+		Say(Said(TEXT("Essai impossible : "), TEXT("Try impossible: ")) + Refused, FColor::Yellow);
 	}
 	else if (bWrongFlight)
 	{
@@ -206,6 +243,9 @@ ADroneLessonZone::ADroneLessonZone()
 	// Ce composant n'a ni collision ni ombre.
 	RootComponent = Lines = CreateDefaultSubobject<ULineBatchComponent>(TEXT("Traits"));
 	Lines->SetCastShadow(false);
+	TraceLines = CreateDefaultSubobject<ULineBatchComponent>(TEXT("Trace"));
+	TraceLines->SetupAttachment(RootComponent);
+	TraceLines->SetCastShadow(false);
 }
 
 void ADroneLessonZone::Follow(const FDroneLessonFlight& Lesson, const FVector& Eye, double CmPerPixel)
@@ -214,7 +254,7 @@ void ADroneLessonZone::Follow(const FDroneLessonFlight& Lesson, const FVector& E
 	TArray<FBatchedLine> Drawn;
 	auto Draw = [&](const FVector& From, const FVector& To, const FLinearColor& Color)
 	{
-		// Durée nulle : reste jusqu'à l'image suivante.
+		// Durée nulle : reste jusqu'à `Flush`.
 		Drawn.Emplace(From, To, Color, 0.f, 2 * DroneSim::GhostLineWidth(FMath::PointDistToSegment(Eye, From, To), CmPerPixel), SDPG_World);
 	};
 	// Même couleur que le prochain portique.
@@ -223,12 +263,24 @@ void ADroneLessonZone::Follow(const FDroneLessonFlight& Lesson, const FVector& E
 	{
 		Draw(Ends[i], Ends[i + 1], FLinearColor(0, 0.9f, 1));
 	}
+	Lines->DrawLines(Drawn);
 	const TConstArrayView<FVector> Trace = Lesson.GetTrace();
+	if (!View.Update(Trace.Num(), Eye, CmPerPixel))
+	{
+		return;
+	}
+	const double Began = FPlatformTime::Seconds();
+	Drawn.Reset();
+	TraceLines->Flush();
 	for (int32 i = 1; i < Trace.Num(); ++i)
 	{
 		Draw(Trace[i - 1], Trace[i], FLinearColor(1, 0.6f, 0));
 	}
-	Lines->DrawLines(Drawn);
+	TraceLines->DrawLines(Drawn);
+	if (Trace.Num() >= Max)
+	{
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_TRACE_DESSIN points=%d us=%.0f"), Trace.Num(), 1e6 * (FPlatformTime::Seconds() - Began));
+	}
 }
 
 void ADroneOsd::DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game)
@@ -238,8 +290,9 @@ void ADroneOsd::DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	{
 		return;
 	}
-	const FString Refused = Game.lesson_refused ? Sim.GetUnrankedText(Game.lesson_refused) : FString();
-	for (const FDroneLessonLine& Line : Sim.GetLesson().Lines(Refused, Sim.GetFlightView().bEnglish))
+	const bool bEnglish = Sim.GetFlightView().bEnglish;
+	const FString Refused = bEnglish ? DroneSim::RefusedInEnglish(Game.lesson_refused) : Sim.GetUnrankedText(Game.lesson_refused);
+	for (const FDroneLessonLine& Line : Sim.GetLesson().Lines(Refused, bEnglish))
 	{
 		Write(Line.Text, 0.5f, Line.Y, Line.Color, Line.Size);
 	}
