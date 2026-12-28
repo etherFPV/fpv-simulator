@@ -278,8 +278,24 @@ Durée du calcul et de la lecture, machine chargée : pas de différence nette (
 | | au-dessus | 3,20 / 2,76 | 0,77 ; 1,56 | 3,41 / 3,39 | 0,19 ; 1,19 |
 | | sous un plafond | 1,21 / 0,89 | 0,68 ; 1,54 | 1,48 / 1,02 | 0,67 ; 1,44 |
 
-**Défaut trouvé, non corrigé** : dans « Bando freestyle », à 240°, le vent sous les plafonds et contre les murs est deux à trois fois plus fort qu'avec des cases de 1 m. Il existait avant cette branche (2,10 contre 0,47 sous un plafond). Cause probable [Lu dans les bâtiments reconnus] : à 2 m, des constructions voisines se touchent et forment un seul bâtiment de 69 × 100 × 36 m, fermé à 35 % ; à 1 m, le principal fait 61 × 51 × 22 m et est fermé à 88 %. Six fois plus de passages du calcul n'y changent presque rien. Piste : reconnaître les bâtiments sur une grille plus fine que celle du vent.
+**Défaut trouvé, non corrigé** : dans « Bando freestyle », à 240°, le vent sous les plafonds et contre les murs est deux à trois fois plus fort qu'avec des cases de 1 m. Il existait avant cette branche (2,10 contre 0,47 sous un plafond). Six fois plus de passages du calcul n'y changent presque rien.
 
+**Cause** [Mesuré], 28/12/2026 : des constructions voisines sont soudées en un seul bâtiment, et cela dépend de la position de la grille autant que de sa finesse. Le vent reste calculé sur des cases de 2 m ; seule la grille qui reconnaît les bâtiments change, en taille ou en décalage (en part de case). « Bando freestyle », vent moyen sous les plafonds en m/s, points à 0,5 m et à 2 m réunis :
+
+| Vent | Grille des bâtiments | sans décalage | 0,25 | 0,5 | 0,75 |
+|---|---|---|---|---|---|
+| 240° | 2 m (jeu actuel : sans décalage) | **2,24** | 1,00 | 0,93 | 0,92 |
+| | 1,5 m | 0,93 | 1,15 | 0,80 | 0,77 |
+| | 1 m | 0,80 | 0,54 | **1,63** | 0,79 |
+| 310° | 2 m (jeu actuel : sans décalage) | **1,36** | 0,92 | 0,90 | 0,95 |
+| | 1,5 m | 0,94 | 0,93 | 0,86 | 0,76 |
+| | 1 m | 0,77 | 0,76 | 1,02 | 0,77 |
+
+À 240°, le plus grand bâtiment reconnu fait 69 × 100 × 36 m, fermé à 35 %, dans le cas à 2,24 ; 61 × 72 × 22 m, fermé à 63 %, dans le cas à 1,63 ; environ 60 × 55 × 22 m, fermé à 76 % ou plus, dans les autres. « Bando » ne change presque pas (plafond : 0,31 à 0,33 à 240°, 0,40 à 0,43 à 310°).
+
+Des cases de 1 m, partout ou autour des objets, ne corrigent donc pas le défaut : elles changent seulement les positions où il tombe. Décaler la grille de 2 m donnerait un bon chiffre sur cette carte, par chance. Coût d'une grille de 1 m pour les seuls bâtiments, machine chargée : 0,5 à 0,9 s de plus sur « Bando freestyle », pour un chargement de 1 s environ et une limite de 1 s.
+
+**Piste, non essayée** : réunir les murs selon leur distance réelle, sans grille. Il faut alors choisir la distance qui sépare deux bâtiments, sur une source et avant toute mesure. Contrôle : le résultat ne change pas quand la grille se décale. **Non corrigé, à décider.**
 
 **Reste** : tout près d'un flanc ou d'un toit, l'air réel décolle et ralentit ; le modèle y met trop de vent. La source URock constate le même défaut chez elle. Aucune mesure trouvée pour un vent de biais : la première correction n'est vérifiée que contre des cases plus fines.
 
