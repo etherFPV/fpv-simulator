@@ -10,6 +10,7 @@ use drone_core::{Environment, World, contact_points};
 use drone_course::{Course, Direction, GateKind};
 use drone_pilot::hover;
 use drone_pilot::level::Level;
+use drone_pilot::message::{self, Message};
 use drone_pilot::pilot::{Order, Orders};
 use drone_pilot::rates::Rates;
 use drone_pilot::track::{Track, path};
@@ -39,8 +40,12 @@ drone-pilot CARTE [options], depuis la racine du dépôt : un drone adverse vole
   --dossier DOSSIER      travail/adversaire : un dossier par vol, gardé si le vol échoue, cinq au plus
 
 S'arrête quand son entrée se ferme, et est tué quand se termine le fil (thread) qui l'a lancé.
-Écrit « VOL » au départ et « ARRIVEE secondes » à la fin.
+Écrit une ligne par message : version, poses, « VOL », passages, puis « ARRIVEE secondes ».
 Code 0 : arrivé. 1 : abandon. 3 : impossible sur cette machine, prendre un vol enregistré.";
+
+const POSE_NS: u64 = 10_000_000;
+/// Un peu dans le passé : la pose est alors entre deux pas déjà calculés.
+const POSE_AGE_NS: u64 = 3_000_000;
 
 enum End {
     /// Le jeu a fermé notre entrée.
@@ -55,8 +60,22 @@ fn lost(e: impl Display) -> End {
 }
 
 /// Le jeu a pu disparaître : plus personne ne lit, et ce n'est pas une erreur.
-fn say(line: &str) {
-    let _ = writeln!(std::io::stdout(), "{line}");
+fn say(message: &Message) {
+    let _ = writeln!(std::io::stdout(), "{message}");
+}
+
+/// Dit cette pose si le jeu lit assez vite. Sinon elle est perdue, ce qui ne gêne personne.
+fn show(pose: message::Pose) {
+    let mut out = libc::pollfd {
+        fd: libc::STDOUT_FILENO,
+        events: libc::POLLOUT,
+        revents: 0,
+    };
+    // SAFETY: `out` est valide pendant l'appel, qui n'attend pas. Un tube prêt a la place d'une ligne.
+    let ready = unsafe { libc::poll(&mut out, 1, 0) } == 1 && out.revents & libc::POLLOUT != 0;
+    if ready {
+        say(&Message::Pose(pose));
+    }
 }
 
 struct Options {
@@ -112,6 +131,7 @@ struct Flight {
     session: Session,
     orders: Orders,
     parent_gone: Arc<AtomicBool>,
+    shown_ns: u64,
 }
 
 impl Flight {
@@ -120,6 +140,16 @@ impl Flight {
         sleep(Duration::from_millis(2));
         if self.parent_gone.load(Relaxed) {
             return Err(End::Closed);
+        }
+        let now = message::now_ns();
+        if now - self.shown_ns >= POSE_NS {
+            self.shown_ns = now;
+            let pose = self.session.sample(1e-9 * POSE_AGE_NS as f64);
+            show(message::Pose {
+                at_ns: now - POSE_AGE_NS,
+                position: pose.position,
+                attitude: pose.attitude,
+            });
         }
         let mut kept = vec![];
         for e in self.session.poll_events() {
@@ -244,10 +274,11 @@ fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
         session: Session::start(config, Box::new(pilot)).map_err(lost)?,
         orders,
         parent_gone,
+        shown_ns: 0,
     };
     f.take_off(DVec3::from(points[0].position_m))?;
 
-    say("VOL");
+    say(&Message::Flying);
     let start_s = f.session.snapshot().time_s;
     let limit_s = 10.0 + 3.0 * (o.laps + 1) as f64 * lap.time_s / o.level.pace;
     let mut done = 0;
@@ -258,9 +289,12 @@ fn run(o: Options, workdir: PathBuf, parent: libc::pid_t) -> Result<f64, End> {
             };
             if expected[done] == (index, crossing.forward) {
                 done += 1;
+                let time_s = step as f64 * 1e-3 - start_s;
+                let count = done as u32;
+                say(&Message::Pass { count, time_s });
                 if done == expected.len() {
                     f.orders.set(Order::Disarmed);
-                    return Ok(step as f64 * 1e-3 - start_s);
+                    return Ok(time_s);
                 }
             }
         }
@@ -282,6 +316,7 @@ fn main() -> ExitCode {
         eprintln!("{HELP}");
         return ExitCode::from(2);
     };
+    say(&Message::Hello(message::VERSION));
     // SAFETY: appel système sans pointeur.
     let parent = unsafe { libc::getppid() };
     let end = Folder::new(&o.workdir).map_err(lost).and_then(|folder| {
@@ -291,12 +326,12 @@ fn main() -> ExitCode {
         }
         end
     });
-    let (text, code) = match end {
-        Ok(seconds) => (format!("ARRIVEE {seconds:.3}"), 0),
-        Err(End::Closed) => ("ABANDON le jeu est fermé".into(), 1),
-        Err(End::Abandoned(why)) => (format!("ABANDON {why}"), 1),
-        Err(End::Impossible(why)) => (format!("IMPOSSIBLE {why}"), 3),
+    let (last, code) = match end {
+        Ok(time_s) => (Message::Arrived { time_s }, 0),
+        Err(End::Closed) => (Message::Abandoned("le jeu est fermé".into()), 1),
+        Err(End::Abandoned(why)) => (Message::Abandoned(why), 1),
+        Err(End::Impossible(why)) => (Message::Impossible(why), 3),
     };
-    say(&text);
+    say(&last);
     ExitCode::from(code)
 }

@@ -19,7 +19,7 @@ for carte in "$@"; do
       while [ "$(jobs -rp | wc -l)" -ge 20 ]; do wait -n || true; done
       nom="$carte-$niveau-$graine"
       rust/target/release/drone-pilot "$carte" --niveau "$niveau" --graine "$graine" --tours 1 \
-        --dossier "$D/$nom" <&7 >"$D/$nom.txt" 2>&1 &
+        --dossier "$D/$nom" <&7 2>&1 | grep -v ^POSE >"$D/$nom.txt" &
     done
   done
 done
