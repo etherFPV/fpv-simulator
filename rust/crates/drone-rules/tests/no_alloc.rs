@@ -2,7 +2,7 @@
 mod common;
 use common::*;
 use drone_rules::*;
-use glam::{DVec3, dvec3};
+use glam::{DQuat, DVec3, dvec3};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -50,6 +50,8 @@ fn laps_crashes_and_respawns_allocate_nothing() {
             flying: true,
             position,
             velocity: DVec3::X * 50.0,
+            attitude: DQuat::IDENTITY,
+            sticks: None,
             impulse: if k == 700 { 10.0 } else { 0.0 },
             pilot: &pilot,
         };
@@ -62,4 +64,45 @@ fn laps_crashes_and_respawns_allocate_nothing() {
     game.respawned(&mut out);
     let after = COUNT.with(Cell::get);
     assert_eq!((laps, after), (9, before));
+}
+
+/// Soixante-quatre zones et autant de conditions, toutes suivies à chaque pas ; l'essai change
+/// d'étape, échoue, donne un conseil et recommence.
+#[test]
+fn a_full_lesson_allocates_nothing() {
+    let mut f = teach(&heavy_lesson(), vec![]);
+    let mut out = Events::new();
+    let mut ends = 0;
+    let pilot = f.pilot;
+    let before = COUNT.with(Cell::get);
+    for k in 0..10_000u32 {
+        let k = k % 1_000;
+        let tick = Tick {
+            flying: true,
+            position: HOME + DVec3::Z * f64::from(k) * 0.01,
+            velocity: DVec3::X,
+            attitude: DQuat::IDENTITY,
+            sticks: Some([(f64::from(k) * 0.1).sin(); 4]),
+            impulse: if k == 900 { 10.0 } else { 0.0 },
+            pilot: &pilot,
+        };
+        f.game.step(&tick, &mut out);
+        let end = |e: &LessonEvent| {
+            matches!(
+                e,
+                LessonEvent::TryEnd {
+                    advice: Some(_),
+                    ..
+                }
+            )
+        };
+        ends += usize::from(f.game.lesson_event().as_ref().is_some_and(end));
+        if k == 950 {
+            f.game.respawned(&mut out);
+        }
+        out.clear();
+        std::hint::black_box(f.game.view());
+    }
+    let after = COUNT.with(Cell::get);
+    assert_eq!((ends, after), (10, before));
 }

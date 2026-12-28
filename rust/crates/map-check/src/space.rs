@@ -10,7 +10,7 @@ use parry3d_f64::shape::{Capsule, FeatureId, Triangle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// Terrain, ou sol d'une maison.
+    /// Terrain, ou sol d'un bâtiment.
     Ground,
     /// Dalle ou plafond : un sol vu du dessus.
     Slab,
@@ -83,7 +83,7 @@ impl Space {
                 _ if layer == Some("course") => Kind::Course,
                 _ if pieces.contains(key.as_str()) => Kind::Other,
                 (Some(LayerContent::Flat(_) | LayerContent::Noise(_)), _) => Kind::Ground,
-                (Some(LayerContent::Interior(_)), "sol") => Kind::Ground,
+                (Some(LayerContent::Interior(_) | LayerContent::Bando(_)), "sol") => Kind::Ground,
                 (Some(LayerContent::Interior(_)), "plafond") => Kind::Slab,
                 (Some(LayerContent::Bando(_)), "dalle") => Kind::Slab,
                 // Un poteau de câble est rond aussi, mais se voit.

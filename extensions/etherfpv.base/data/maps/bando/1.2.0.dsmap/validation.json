@@ -1,8 +1,8 @@
 {
   "status": "validated",
   "report": {
-    "rules": "1.0.0",
-    "map_hash": "b3:8135470f91a49e7112bbee937af688610bbd7aaf236e9cc2f5d6eb96b29ec3a5",
+    "rules": "1.2.0",
+    "map_hash": "b3:2f9eca4808d344b295dcca76931bb6a8caa8eff1e5dd4ad682692a2ecf6fdb7e",
     "profile": "standard",
     "drone": {
       "id": "etherfpv.base/5inch-6s",
@@ -13,7 +13,7 @@
       "speed_max_mps": 37.578,
       "calibrated": false
     },
-    "conditions": "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée : le pilote automatique des essais vole à 70 % de cette vitesse",
+    "conditions": "Terre, vent nul, batterie pleine ; seuils à caler ; durée estimée, non prouvée pour cette carte",
     "lap_m": 223.895,
     "lap_s": 15.006,
     "problems": [],

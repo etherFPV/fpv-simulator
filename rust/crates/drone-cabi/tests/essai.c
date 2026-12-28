@@ -301,7 +301,7 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   VERIFIER(!strcmp(v.contents[13].id, "etherfpv.base/contre-la-montre") && !strcmp(v.contents[14].kind, "mode"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.3.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.4.0"));
   }
 
   VERIFIER(api->create(NULL, &s) == DS_OK);
@@ -516,10 +516,10 @@ static void catalogue_abime(const char *base) {
   VERIFIER(api->open_catalog(ici, &c, erreur, sizeof erreur) == DS_OK);
   VERIFIER(api->create(NULL, &s) == DS_OK && api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK);
   snprintf(ordre, sizeof ordre,
-           "cd '%s/data' && printf X | dd of=maps/bando/1.1.0.dsmap/decor.dscol bs=1 seek=200 conv=notrunc status=none "
+           "cd '%s/data' && printf X | dd of=maps/bando/1.2.0.dsmap/decor.dscol bs=1 seek=200 conv=notrunc status=none "
            "&& rm drones/whoop-65-1s/betaflight.txt", ici);
   VERIFIER(system(ordre) == 0);
-  refuse_carte(c, "bando", "bando/1.1.0.dsmap/decor.dscol");
+  refuse_carte(c, "bando", "bando/1.2.0.dsmap/decor.dscol");
   refuse_drone(c, "whoop-65-1s", "whoop-65-1s/betaflight.txt");
   /* Le reste sert encore. */
   VERIFIER(api->open_map(c, "piece", &p, erreur, sizeof erreur) == DS_OK && api->close_package(p) == DS_OK);
@@ -536,7 +536,7 @@ static void catalogue_abime(const char *base) {
                              DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE, DS_CONTENT_AVAILABLE};
   for (uint32_t k = 0; k < 6; k++) VERIFIER(v.contents[k].state == etats[k] && !v.contents[k].problem[0] == !etats[k]);
   VERIFIER(strstr(v.contents[2].problem, "whoop-65-1s/betaflight.txt"));
-  refuse_carte(c, "bando", "bando/1.1.0.dsmap/decor.dscol");
+  refuse_carte(c, "bando", "bando/1.2.0.dsmap/decor.dscol");
   VERIFIER(api->close_catalog(c) == DS_OK);
   for (uint32_t k = 0; k < 6; k++) VERIFIER(!v.contents[k].calibrated);
   /* Seul le drone déclaré calé l'est. */

@@ -21,6 +21,10 @@ Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'es
 
 `scripts/composants.sh essai` (environ 1 min) contrôle ce qui accompagne le jeu empaqueté : ni chemin ni nom de la machine, licences complètes, glibc 2.28 au plus, recette de Betaflight suivie à la lettre, vol avec les fichiers livrés. À lancer avant un empaquetage ou quand une dépendance change.
 
+`scripts/controler-paquet.sh essai` (environ 20 s, sous le verrou d'Unreal) vérifie le contrôle « rien de privé » : un faux paquet propre est accepté, puis refusé une fois par règle. À lancer quand ce contrôle change.
+
+`scripts/essai-empaqueter.sh`, avec un faux moteur et son propre verrou, vérifie `scripts/empaqueter.sh` : échec toujours expliqué, arrêt qui n'oublie aucun descendant, verrou tenu tant qu'Unreal vit, jeu lancé par un lien. À lancer quand ces scripts changent.
+
 ## Mesures de temps
 
 Au niveau complet, `scripts/mesurer.sh` lance seuls, avant les autres essais, le coût d'un pas (`cout budget`), celui de la météo, le contrôle des plus grandes cartes (`cout-cartes`) et la cadence avec Betaflight (60 s). Le temps processeur dépend lui aussi de la charge : cœurs et mémoire sont partagés. Il note les cœurs pris par d'autres programmes et exige la priorité temps réel. Au-delà de 2 cœurs [supposé], ou sans cette priorité, le résultat est « NON MESURABLE » : le contrôle complet finit alors par « INCOMPLET », code 3. Ce n'est pas une réussite : relancer `scripts/verifier.sh mesures` sur une machine calme et le même commit, sans toucher aux seuils.

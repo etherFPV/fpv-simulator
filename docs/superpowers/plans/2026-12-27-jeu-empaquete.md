@@ -104,6 +104,8 @@ Clé d'essai jetable : `RunUAT.sh CryptoKeys -project=… -updatesigningkey`. **
 - [x] Effacer les clés d'essai. Résultats dans `docs/etudes/2026-12-27-jeu-empaquete.md`.
 
 # Lot B1 : le jeu trouve ses fichiers (touche `Plugins/`)
+À ajouter, trouvé par le premier empaquetage : `DroneGeneratedMap.cpp:269`, `FStaticMaterial(nullptr, Slot, Slot)` ne compile qu'avec l'éditeur. Mettre `ImportedMaterialSlotName` sous `WITH_EDITORONLY_DATA`.
+
 ## Tâche 5 : `GameFile`
 Fichiers : `DroneSimLibrary.h`, `DroneSimModule.cpp`, `DroneSimSubsystem.cpp`, `DroneSimTests.cpp`.
 - [ ] Refaire la recherche des chemins et compléter le tableau : `grep -rnE 'ProjectDir|InProject|/Engine/|/Game/|GetBaseDir' Plugins`.
@@ -117,18 +119,18 @@ Fichiers : `DroneSimLibrary.h`, `DroneSimModule.cpp`, `DroneSimSubsystem.cpp`, `
 
 ## Tâche 7 : ce que Unreal emporte
 Fichiers : `DroneSim.Build.cs`, `DroneUi.Build.cs`, `DroneSimul.uproject`.
-- [ ] `RuntimeDependencies`, pour une cible `Game` seulement : bibliothèque, Betaflight et `extensions/` en fichiers simples (`NonUFS`) ; polices, `OFL.txt` et textes dans le `.pak` (`UFS`).
-- [ ] `ModelContextProtocol` et `AllToolsets` réservés à l'éditeur. `scripts/editor.sh` les charge toujours. Si le jeu les prend quand même : `DisablePlugins` dans `DroneSimul.Target.cs`.
+- [x] (écrit dans `Source/DroneSimul/DroneSimul.Build.cs`, sans toucher `Plugins/`) `RuntimeDependencies`, pour une cible `Game` seulement : bibliothèque, Betaflight et `extensions/` en fichiers simples (`NonUFS`) ; polices, `OFL.txt` et textes dans le `.pak` (`UFS`).
+- [x] Outils de l'éditeur absents du jeu : le paquet a sa propre fiche, `empaquetage/DroneSimul.uproject`, qui coupe les plugins du moteur actifs par défaut. `DroneSimul.uproject` ne change pas.
 
 # Lots B2 et C : le vrai paquet
 ## Tâche 8 : `scripts/empaqueter.sh`
 Usage : `scripts/empaqueter.sh [Shipping|Development]`, sur un commit propre. Sortie : `travail/paquet/sortie/`.
-- [ ] Copie du projet par `git archive` puis `rsync -c` vers `travail/paquet/projet/` : ni `Config/`, ni fichier non suivi, ni `.git`. Y ajouter `empaquetage/Config/` et `Content/Decor/` (échec clair si `scripts/decors.sh` n'a pas été lancé).
-- [ ] `empaquetage/Config/DefaultEngine.ini` : carte `/Engine/Maps/Entry`, mode `DroneGameMode`, TAA, sans nuages volumétriques. `DefaultGame.ini` : `/Engine/BasicShapes` et `/Game/Decor` toujours préparés, carte `Entry`, cultures `fr` et `en`. `DefaultInput.ini` : seulement ce que le jeu utilise. Les noms de réglages manquants se cherchent sans afficher de valeur ; aucun fichier de `Config/` n'est copié.
-- [ ] (réussi sur le projet d'essai, à reprendre ici) **Chemins neutres** : dans un espace de montage privé (`unshare`, comme `isoler.sh`), le moteur devient `/mnt/moteur`, le projet `/mnt/jeu`, les sources Rust `/mnt/cargo`. Rien ne change hors de ce processus.
+- [x] Copie du projet par `git archive` puis `rsync -c` vers `travail/paquet/projet/` : ni `Config/`, ni fichier non suivi, ni `.git`. Y ajouter `empaquetage/Config/` et `Content/Decor/` (échec clair si `scripts/decors.sh` n'a pas été lancé).
+- [x] `empaquetage/Config/DefaultEngine.ini` : carte `/Engine/Maps/Entry`, mode `DroneGameMode` (TAA et nuages sont réglés par le code). `DefaultGame.ini` : `/Engine/BasicShapes` et `/Game/Decor` toujours préparés, carte `Entry`, cultures `fr` et `en`. Pas de `DefaultInput.ini` : le jeu lit les touches directement. Les noms de réglages manquants se cherchent sans afficher de valeur ; aucun fichier de `Config/` n'est copié.
+- [x] **Chemins neutres** : dans un espace de montage privé (`unshare`, comme `isoler.sh`), le moteur devient `/mnt/moteur`, le projet `/mnt/jeu`, les sources Rust `/mnt/cargo`. Rien ne change hors de ce processus.
 - [x] Rust (`scripts/composants.sh`) : dossier de compilation à part, `CARGO_PROFILE_RELEASE_STRIP=debuginfo`, `--remap-path-prefix` pour le dépôt et `~/.cargo`. Attendu : `strings libdrone_cabi.so | grep -c /home/` rend 0, contre 1 020 [Mesuré] ; bibliothèque de 3,0 Mo au lieu de 29,7. `scripts/essai-c.sh vol` réussit avec elle.
 - [x] Autres Linux : Unreal exige la glibc 2.28 [Mesuré], c'est la base. La bibliothèque est liée pour elle par `cargo zigbuild` (2.39 avant). Betaflight est lié en statique (2.43 avant) ; les chemins `/nix/store` qui restent dans son texte sont recouverts. Les deux volent sous `steam-run`. Le jeu n'a été essayé sur aucun autre Linux.
-- [ ] Lanceur `jouer.sh`, dans le paquet : `steam-run` sous NixOS, sinon lancement direct « non essayé ».
+- [x] Lanceur `jouer.sh`, dans le paquet : `steam-run` sous NixOS, sinon lancement direct « non essayé ».
 
 ## Tâche 9 : Betaflight et licences
 Betaflight reste un **programme séparé**, lancé par le jeu et joint par le réseau local. Il n'est ni lié, ni dans un `.pak`, ni signé, ni protégé. Le joueur peut le remplacer.
@@ -151,11 +153,13 @@ Betaflight reste un **programme séparé**, lancé par le jeu et joint par le r�
 
 ## Tâche 10 : rien de privé dans le paquet
 Fichier : `scripts/controler-paquet.sh <dossier>`, lancé à la fin de `empaqueter.sh` ; un échec renomme le paquet en `REFUSE-…`.
-- [ ] Un `.pak` compressé cache son texte : extraire d'abord (`UnrealPak -Extract`), et contrôler aussi le dossier préparé avant compression pour les `.ucas`. Chercher en ASCII **et** en UTF-16, avec `strings -a` et `strings -a -el`.
-- [ ] Refus : `/home/`, `/Users/`, chemin du dépôt, `/nix/store/` ; nom du compte, de la machine, nom et adresse de `git config` ; `SecurityToken`, `Bearer`, clés privées ; les valeurs des clés `*Token*`, `*Password*`, `*Secret*` du `Config/` local, comparées en mémoire et **jamais affichées**.
-- [ ] Refus de fichiers : `Crypto.json`, `DefaultCrypto.ini`, `*.debug`, `*.sym`, `*.pdb`, `Saved/`, `Developers/`, `Collections/`, `theory-local`, `catalog-local`, `ModelContextProtocol*`, `*Toolset*`. Liste attendue du premier niveau, tout le reste est refusé.
-- [ ] Une exception est écrite avec le fichier, le texte et la raison ; jamais un motif général.
-- [ ] Essai `fuites` : faux paquet propre, accepté ; puis un cas par règle, dont un faux jeton dans un `.ini` **à l'intérieur** d'un `.pak` et un chemin en UTF-16 : chacun refusé. Le message donne le fichier et la règle, pas la valeur.
+- [x] Un `.pak` compressé cache son texte : extraire d'abord (`UnrealPak -Extract`), et contrôler aussi le dossier préparé avant compression pour les `.ucas`. Chercher en ASCII **et** en UTF-16, avec `strings -a` et `strings -a -el`.
+- [x] Refus : `/home/`, `/Users/`, chemin du dépôt, `/nix/store/` ; nom du compte, de la machine, adresse de `git config` (le nom est celui, public, de l'organisation) ; `SecurityToken`, `Bearer`, clés privées ; les valeurs des clés `*Token*`, `*Password*`, `*Secret*` du `Config/` local, comparées en mémoire et **jamais affichées**.
+- [x] Refus de fichiers : `Crypto.json`, `DefaultCrypto.ini`, `*.debug`, `*.sym`, `*.pdb`, `Saved/`, `Developers/`, `Collections/`, `theory-local`, `catalog-local`, `ModelContextProtocol*`, `*Toolset*`. Liste attendue du premier niveau, tout le reste est refusé.
+- [x] Une exception est écrite avec le fichier, le texte et la raison ; jamais un motif général.
+- [x] Essai `fuites` (`scripts/controler-paquet.sh essai`, 59 cas, environ 20 s) : faux paquet propre, accepté ; puis un cas par règle, dont un faux jeton dans un `.ini` **à l'intérieur** d'un `.pak` et un chemin en UTF-16 : chacun refusé. Le message donne le fichier et la règle, pas la valeur.
+- [x] Après relecture : noms de fichiers et de dossiers, liens qui sortent du paquet, contenus compressés, archive des sources, jetons JSON et GitHub. Sans valeur secrète lue dans `Config/`, le contrôle échoue.
+- [x] `scripts/essai-empaqueter.sh` : échec toujours expliqué, arrêt de tous les descendants d'Unreal, verrou tenu jusqu'à leur fin, `jouer.sh` lancé par un lien.
 - [ ] Au lancement : `ss -ltnup` dans le réseau isolé ne montre que les ports de Betaflight.
 
 ## Tâche 11 : le jeu empaqueté vole et finit un parcours

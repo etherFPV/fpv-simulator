@@ -49,7 +49,6 @@ FString FlightFolder(const TCHAR* Name)
 	return FParse::Value(FCommandLine::Get(), TEXT("DroneDossier="), Own) && !Own.IsEmpty() ? Own / Name : InProject(*(FString(TEXT("Saved/DroneSim/")) + Name));
 }
 
-/** Une option qui vole directement. */
 /** Voies calculées ici : jamais classées, sauf un vol d'essai qui le demande. Le jeu livré ne connaît pas cette option. */
 uint32 CallerSource()
 {
@@ -62,6 +61,7 @@ uint32 CallerSource()
 	return DS_INPUT_CALLER;
 }
 
+/** Une option qui vole directement. */
 bool FliesAtOnce()
 {
 	const TCHAR* Line = FCommandLine::Get();
