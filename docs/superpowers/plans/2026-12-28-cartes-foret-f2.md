@@ -19,6 +19,9 @@ Conception : `2026-12-27-carte-poursuite-foret-design.md`, sections 5 et 7. Suit
 - [Calculé] 400 frênes, tous de près : 8 millions de triangles ; tous au loin : 1 million. Les niveaux de détail et l'image plate ne sont donc pas une option.
 - Ses unités ne sont pas des mètres : un frêne moyen a 80 de haut pour 2 de rayon. À 0,35 m de rayon, il fait 14 m [Calculé].
 
+- [Mesuré, 28/12/2026] Maquette, 431 arbres, 1080p, 3 vols de 60 s par cas. Carte graphique au 99e centile : 8,8 ms sans ombre du feuillage, 20 ms avec ombres à 40 m, dont 10,9 ms de calcul des ombres. Image au 99e centile : 26 à 32 ms et 63 à 81 ms. Limite non tenue dans les deux cas : sans ombre, 5 % des images attendent sans que la carte graphique travaille plus, cause inconnue.
+- [Mesuré] À 7 m, le bois d'un arbre fait 25 cm de rayon, 18 pour le tremble, contre 35 pour le tronc de la carte : arbre relevé de 2 à 2,5 m, tremble épaissi.
+
 ## Choix
 | Choix | Raison | Si c'est faux |
 |---|---|---|
@@ -30,6 +33,7 @@ Conception : `2026-12-27-carte-poursuite-foret-design.md`, sections 5 et 7. Suit
 
 ## Tâches
 - [ ] **Essai de cadence**, dans la maquette, hors du jeu : la boucle du club et ses 430 arbres, 1080p, sans VSync ni Lumen, vol de 60 s sur la ligne, machine calme. Cas : troncs seuls, arbres sans ombre des feuilles, arbres avec ombres proches.
+- [ ] Ombre du feuillage portée par une forme simple et opaque, de quelques centaines de triangles ; témoin « troncs seuls » ; à-coups mesurés par un second moyen.
 - [ ] Si p99 > 16,6 ms, réduire dans l'ordre de la conception : ombres du feuillage, feuilles, fougères, distance de vue. Noter chaque mesure, même mauvaise.
 - [ ] Image plate au loin, et passage sans saut visible entre niveaux.
 - [ ] Fabrication reproductible : commit figé, graines notées, empreinte des fichiers ; notice MIT et écorces dans les crédits.
