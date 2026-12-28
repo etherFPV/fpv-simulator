@@ -78,7 +78,7 @@ TStaticArray<FVector2D, 2> DroneSim::StickPlaces(const uint16 (&Channels)[16])
 }
 
 /** Un point tous les 25 cm, sur 1 km au plus [supposé]. */
-static constexpr double Gap = 25;
+static constexpr double TraceGap = 25;
 static constexpr int32 Max = 4000;
 
 void FDroneLessonTrace::Add(bool bInFlying, const FVector& Place)
@@ -88,7 +88,7 @@ void FDroneLessonTrace::Add(bool bInFlying, const FVector& Place)
 		Points.Reset();
 	}
 	bFlying = bInFlying;
-	if (bFlying && Points.Num() < Max && (Points.IsEmpty() || FVector::Dist(Points.Last(), Place) >= Gap))
+	if (bFlying && Points.Num() < Max && (Points.IsEmpty() || FVector::Dist(Points.Last(), Place) >= TraceGap))
 	{
 		Points.Add(Place);
 	}
@@ -97,7 +97,7 @@ void FDroneLessonTrace::Add(bool bInFlying, const FVector& Place)
 void FDroneLessonTrace::Fill(int32 Count, const FVector& Middle)
 {
 	Points.Reset();
-	constexpr double Radius = 2000, Step = Gap / Radius;
+	constexpr double Radius = 2000, Step = TraceGap / Radius;
 	for (int32 i = 0; i < Count; ++i)
 	{
 		Points.Add(Middle + FVector(Radius * FMath::Cos(i * Step), Radius * FMath::Sin(i * Step), 0.25 * i));
