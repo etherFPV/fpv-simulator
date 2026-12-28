@@ -11,11 +11,11 @@
 | [Étable ouverte au 1:50, 233 points de vitesse](https://data.mendeley.com/datasets/c4kt7xn2b5/3) | CC BY 4.0 | **Refusé** : fiche lue, fichiers en 403 |
 | [Silsoe, cube de Reading](https://researchdata.reading.ac.uk/143/) | CC BY 4.0 | Ouvert. **Ne convient pas** : pressions sur les façades, aucune vitesse d'air autour |
 | CEDVAL, Hambourg | Citation demandée | Mot de passe à demander par courriel : non fait, ce serait écrire au nom de l'utilisateur |
-| [Singh, Pardyjak et Brown, AMS 104607](https://ams.confex.com/ams/pdfpapers/104607.pdf) | Article public, sans licence indiquée : valeurs citées, figures non recopiées | **Proposé** |
+| [Singh, Pardyjak et Brown, AMS 104607](https://ams.confex.com/ams/pdfpapers/104607.pdf) | Article public, sans licence indiquée : valeurs citées, figures non recopiées | **Retenu** |
 
-Les deux premières et l'étable restent les meilleures, car elles ont des ouvertures ou des données brutes. Il suffit qu'une personne les télécharge.
+Le cube avec ouvertures resterait la meilleure source : il suffit qu'une personne le télécharge. Facultatif. Ces deux dépôts ne sont plus essayés par programme.
 
-## Source proposée
+## Source retenue
 
 Cube plein de 200 mm, face au vent, couche limite de soufflerie en puissance 0,16, Reynolds 34 682. Mesures de Snyder et Lawson (1994). x : distance depuis la face arrière. y : depuis l'axe. H : hauteur du cube.
 
@@ -39,7 +39,19 @@ Relevé par reconnaissance des cercles sur les images de la source, figures 5 à
 
 Le vent est inversé à 1 H et ne l'est plus à 1,5 H : cohérent avec la poche de 1,45 H de la formule.
 
+## Partage des mesures, fixé avant d'écrire le code
+
+| Part | Points | Usage |
+|---|---|---|
+| x = 0,5 H et x = 1 H, en travers et en hauteur | 50 | **Régler** |
+| x = 1,5 H, en travers et en hauteur | 25 | **Juger**, une seule fois, réglage fini |
+
+Le profil gardé est le plus loin du cube, au-delà du vent inversé : il demande au modèle de prévoir, pas de combler un trou. Les seuils du plan s'appliquent à ces 25 points. Le résultat sur les 50 autres est donné aussi, mais ne prouve rien. Si le jugement échoue, il reste écrit tel quel : pas de second réglage sur les mêmes points.
+
+Un seul nombre se règle : l'étalement du sillage sur ses bords. Les autres viennent des sources.
+
 ## Limites
+- Étiquettes à garder partout : **« comparé à un cube plein »** pour les sillages, **« [supposé], non comparé »** pour les ouvertures des ruines.
 - Un cube plein, vent de face : ni ouverture, ni vent de biais, ni côtés, ni toit.
 - Les mêmes mesures ont servi aux auteurs à juger leurs formules : ce contrôle vérifie surtout notre calcul, pas un cas nouveau.
 - Aucune turbulence dans ces figures.

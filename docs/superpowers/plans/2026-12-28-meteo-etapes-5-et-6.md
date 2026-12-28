@@ -82,12 +82,12 @@ pub enum WindMapError { TooLarge }
 **Méthode**
 1. Grille de 2 m sur l'emprise du décor, plus 3 Lr sous le vent et 10 m ailleurs, haute de deux fois l'obstacle le plus haut. 2 millions de cases au plus [Supposé] ; au-delà, repli sur `shelter`, et l'interface le dit.
 2. Chaque face entre deux cases garde sa part ouverte, mesurée par 9 rayons. Un mur fin compte donc, une fenêtre aussi.
-3. Bâtiments : objets qui se touchent, de plus de 2 m de haut [Supposé]. Longueur, largeur et hauteur sont prises dans l'axe du vent. L'effet est multiplié par la part de façade fermée [Supposé].
+3. Bâtiments : objets qui se touchent, de plus de 2 m de haut [Supposé]. Longueur, largeur et hauteur sont prises dans l'axe du vent. L'effet est multiplié par la part de façade fermée [Supposé], non comparé.
 4. Troncs (bois, plus hauts que larges) : freinage selon la distance parcourue sous les arbres, jamais sous 0,40. Turbulence de [4] à proportion du freinage. Les troncs ne forment pas de bâtiment.
 5. Conservation de l'air : itérations en nombre fixe, seulement `+ − × ÷` et racine carrée dans cette étape.
 
 **Tâches**
-- [x] V1.1 Données de comparaison. Le cube avec ouvertures prévu d'abord n'est pas téléchargeable d'ici (refus du dépôt). Source proposée à la place : [9], 75 points relus sur les figures. Elle ne contrôle **pas** les ouvertures.
+- [x] V1.1 Données de comparaison. Le cube avec ouvertures prévu d'abord n'est pas téléchargeable d'ici (refus du dépôt). Source retenue : [9], 75 points relus sur les figures. Étiquettes dans le code, ici et dans le contenu du jeu : sillage « comparé à un cube plein », ouvertures « [supposé], non comparé ».
 - [ ] V1.2 Essais d'abord, puis grille et faces ouvertes.
 - [ ] V1.3 Sillages, puis conservation de l'air.
 - [ ] V1.4 Forêt.
@@ -102,7 +102,7 @@ pub enum WindMapError { TooLarge }
 | Air conservé, faces des cases d'air | écart restant ≤ 1 % du flux d'entrée d'une case |
 | Cube plein de 10 m | vent inversé derrière, au ras du sol ; longueur de la poche à 25 % de 1,45 H |
 | Mur percé, même mur plein | plus de vent derrière le mur percé |
-| Soufflerie [9], composante dans l'axe, 75 points, chaque profil divisé par sa valeur au bord comme dans la source | au moins 50 % des points à 25 % près ou à 0,08 fois la référence [Supposé] ; erreur quadratique au plus moitié de celle du vent sans obstacle |
+| Soufflerie [9], composante dans l'axe, les 25 points gardés pour juger (x = 1,5 H), chaque profil divisé par sa valeur au bord comme dans la source | au moins 50 % des points à 25 % près ou à 0,08 fois la référence [Supposé] ; erreur quadratique au plus moitié de celle du vent sans obstacle |
 | Forêt de [4], refaite avec ses troncs, à plus de 9 hauteurs de la lisière | 0,40 ± 0,10 à 2 m |
 | Passage d'une case à l'autre, et bord de la grille | saut ≤ 0,05 m/s par cm, à 10 m/s de vent |
 | Deux calculs | mêmes octets |
