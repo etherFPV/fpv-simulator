@@ -173,6 +173,15 @@ Chaque nombre est le pire des trois graines et des deux directions.
 - **Portée des trois graines** : par temps calme, la graine ne change que le bruit des capteurs, et les trois vols se ressemblent à 0,1° près. Ils prouvent que le résultat se répète, pas qu'il tient pour un autre drone ou une autre dérive. Dans le vent, elle change aussi les rafales.
 - **Mars** à 250, dérive dans les deux sens : voir son plan.
 
+**Suite de la relecture (28/12), écrite avant de revoler**
+
+- **Pire cas non cherché** : la dérive n'était essayée qu'en roulis. En roulis **et** en tangage, la relecture trouve 4,2° sur Titan et 3,3° sur Mars, pour 3 permis.
+- **0,05 °/s par axe reste la valeur retenue.** La fiche du capteur, relue, donne deux lignes : décalage au repos ±0,5 °/s à 25 °C, et variation de ±0,005 °/s par °C (de 0 à 70 °C, « validation ou caractérisation, non essayé en production »). Betaflight retire la première au démarrage : moyenne sur 1,25 s, refaite au premier armement seulement si `gyro_cal_on_first_arm` est actif, ce qui n'est pas le cas d'usine. Il reste la seconde, par axe, donc sur les deux axes à la fois au pire. Le bruit de cette moyenne est négligeable : 0,002 °/s [C]. Les 10 °C entre le démarrage et le vol restent [S] : aucune source trouvée ne donne l'échauffement. Les vols TII ne tranchent pas : un seul y laisse le drone immobile assez longtemps, 5 s.
+- **Pose : la réussite était de la chance.** Au toucher, à 0,4 m/s, le choc secoue le gyroscope ; Betaflight répond en poussant deux moteurs à 577 rad/s, contre 188 en stationnaire, soit 9 fois la poussée. Le drone rebondit, jusqu'à 45 cm, pendant 17 s au moins. L'essai jugeait une seule lecture : lente et basse, elle tombe parfois en haut d'un petit rebond. `t350-3` avait échoué ainsi et n'avait pas été écrit.
+- **Critère durci** : posé veut dire immobile au sol pendant 1 s [S], moteurs armés. Les poses « réussies » ci-dessus ne comptent plus.
+- **Troisième et dernier jeu de réglages** : `mixer_type = EZLANDING`, fait par Betaflight pour ces rebonds : manches au centre et gaz bas, il borne la correction des moteurs à `ez_landing_limit`. Les 15 % d'usine sont trop pour Titan. Au-dessus du ralenti de 3 %, deux moteurs à 3 + 2L et deux à 3, pour 5,0 % en stationnaire : 1,2 fois le poids à L = 2 %, **0,7 à L = 1 %**, qui ne peut donc pas décoller [C]. Retenu : 1. Risque : moins de force pour rester droit en descente, gaz en bas. Tous les essais sont refaits ; aucun autre critère ne change.
+- `imu_dcm_kp` reste à 350 : sans dérive, 1000 donne déjà 3,2° [C] ; aucune valeur ne tiendrait 3° avec la dérive sur deux axes.
+
 ### Tâche 5 : vol sur la Lune et retour sur Mars
 - [x] `monde --monde lune.toml --partie sol` : armé, plus de 1 000 rad/s, monté de moins de 1 cm (critère existant). Réussi : 4 908 rad/s, monté de 0,0000 m.
 - [x] Mars, vent : `mars-vent.toml` revolé une fois par graine 1, 2 et 3 avec `HoldSoftInWind`, critère de 3 m inchangé. **Réussi (28/12)** : 1,1, 1,0 et 1,6 m au plus en 30 s, armé, 19 à 23° d'inclinaison. Résultat ajouté au plan de Mars, réussi ou non ; aucun réglage du drone martien ici.

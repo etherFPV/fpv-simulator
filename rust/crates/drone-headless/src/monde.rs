@@ -18,6 +18,8 @@ const SWING_DEG: f64 = 1.0;
 /// La consigne est jugée de 3 à 6 s après avoir été donnée.
 const LEAN_S: [f64; 3] = [3.0, 4.0, 6.0];
 const SINK_MPS: f64 = 0.4;
+/// Supposé : posé, c'est immobile au sol pendant ce temps, moteurs armés.
+const STILL_S: f64 = 1.0;
 /// Descente gaz en bas, écrite avant le premier vol sur Titan : de haut en bas, vitesse à la fin.
 const FALL_M: [f64; 2] = [20.0, 5.0];
 const FALL_MPS: [f64; 2] = [2.0, 4.0];
@@ -119,11 +121,14 @@ impl Flight {
         let down = |s: &drone_runtime::Snapshot| {
             s.poses[7].position.z < ground.z + 0.05 && s.poses[7].velocity.length() < 0.05
         };
-        let mut landed = false;
+        // Le haut d'un rebond est lent, lui aussi : le drone doit rester posé.
+        let (mut landed, mut since) = (false, None);
         while !landed && secs(start) < 30.0 && self.session.is_running() {
             self.orders
                 .set(Order::HoldSoft(home - DVec3::Z * SINK_MPS * secs(start)));
-            landed = self.wait(0.02, down).is_some();
+            sleep(Duration::from_millis(5));
+            since = down(&self.last()).then(|| since.unwrap_or_else(Instant::now));
+            landed = since.is_some_and(|t| secs(t) > STILL_S);
         }
         self.orders.set(Order::Disarmed);
         let disarmed = self.wait(2.0, |s| !s.fc.armed).is_some();
