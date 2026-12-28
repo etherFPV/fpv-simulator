@@ -63,6 +63,8 @@ Avec le nouveau pilote d'essai, 2 vols sur 24 à 100 % ont touché le bord du tr
 
 Critère fixé avant les vols : 24 vols sur 24 sans choc à 100 %, et un écart au tracé de 0,40 m au plus au passage du trou (marge du profil expert), mesuré entre 58 et 74 m au nord. **Il n'est pas tenu** : aucun choc, mais 6 vols sur 24 dépassent 0,40 m. La carte n'entre pas dans le catalogue.
 
+**Hors de cette zone** : les plus grands écarts du tour ne sont pas au trou, mais à la sortie `p11-breche-nord`, vers 80 à 82 m au nord, avec ou sans dalle au rez-de-chaussée. Vu à la relecture du 28/12/2026 sur 24 vols, sans choc ; ce critère ne les compte pas.
+
 Vols du 28/12/2026, `5inch-6s` non calé, un tour, par paires lancées ensemble :
 
 | | Ancien tracé | Nouveau tracé |
