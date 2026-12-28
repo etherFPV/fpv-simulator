@@ -282,8 +282,8 @@ Fichiers : `drone-runtime/src/session.rs`, `drone-cabi/{src/{game,records,lib,ty
 - Les conditions sont prises **au passage de la ligne d'arrivée** et comparées à celles du départ : différentes, le tour n'est pas gardé.
 - `throttle_limit_percent` et `angle_limit` sont lus une fois par MSP au lancement (`MspClient::setting`) ; absents si Betaflight ne répond pas.
 ```c
-typedef struct DsRecordQuery { const char *mode, *map, *drone, *weather; uint32_t damage; } DsRecordQuery;
-typedef struct DsRecord { uint64_t lap_ns, three_ns; uint32_t flight, device, ranked, has_ghost; int64_t unix_s; } DsRecord;
+typedef struct DsRecordQuery { const char *mode, *map, *drone, *weather; const uint64_t *seed; double shelter; uint32_t damage, reserved; } DsRecordQuery;
+typedef struct DsRecord { uint64_t lap_ns, three_ns; int64_t unix_s; uint32_t flight, device, ranked, has_ghost; } DsRecord;
 int32_t (*open_profile)(DsSession *s, const char *root, const char *id);   /* avant `start` ; facultatif */
 /* Sans session, depuis un autre thread. Quatre au plus : Acro ou assisté, radio ou manette. */
 int32_t (*records_get)(const DsCatalog *c, const char *root, const char *id, const DsRecordQuery *q,
@@ -292,7 +292,7 @@ int32_t (*records_get)(const DsCatalog *c, const char *root, const char *id, con
    has_ghost, ghost_position_m[3], ghost_attitude_wxyz[4] */
 #define DS_EVENT_RECORD 16          /* record battu, ou texte d'un échec d'écriture ou d'une note */
 ```
-- [ ] `essai.c vol` : sans profil, tout marche et `saved` vaut 0. Avec un profil temporaire fermé puis rouvert, `records_get` rend la même valeur à la nanoseconde.
+- [x] `essai.c vol` : sans profil, tout marche et `saved` vaut 0. Avec un profil temporaire fermé puis rouvert, `records_get` rend la même valeur à la nanoseconde.
 - [x] `anneau` de `vols.sh`, 2 tours : fantôme du premier relu pendant le second ; à 1 cm des poses du journal, hors choc. Échoue si le fantôme se cale sur le décollage au lieu de la ligne.
 - [x] `full_queue_drops_only_the_ghost` ; `conditions_changed_mid_lap_are_not_saved`.
 - [x] `profile_unavailable` : dossier interdit en écriture : le vol continue, un message, `saved = 3`.
@@ -300,7 +300,11 @@ int32_t (*records_get)(const DsCatalog *c, const char *root, const char *id, con
 - [x] Ajouté après relecture : fantôme lu à 8,7 Mo au plus, jamais un tube ; tour gardé sans fantôme annoncé au joueur ; restes d'un arrêt brutal effacés à l'ouverture, sous verrou ; les fantômes seulement si toutes les fiches du dossier sont lues et complètes, et s'il y en a au moins une.
 - [x] Ajouté après relecture : branchement de `session.rs`, météo, dégâts et manette essayés sans Betaflight. Les deux noms de réglages lus par MSP ne sont essayés que par le vol réel.
 
-**Fait dans `drone-runtime/src/records.rs`, sans `drone-cabi`** : file de poses, thread `profil`, conditions, limites lues par MSP. `Session::start_with(…, ProfileSetup, …)`, `records`, `poll_records` et `ghost` attendent l'API C. `poll_records` est à part de `poll_events` pour ne pas toucher à `drone-cabi`. Restent `open_profile`, `records_get`, les champs de `DsGameState`, `DS_EVENT_RECORD` et l'essai `essai.c vol`.
+**Fait** : le thread `profil` est dans `drone-runtime/src/records.rs` ; `drone-cabi/src/records.rs` ne fait que lire hors session. API C 11.
+- `DsRecordQuery` porte aussi la graine et l'abri : ils séparent les records, et le jeu met l'abri à 1 dans une carte d'intérieur.
+- L'écart à chaque portique se compare au plus rapide du record et du meilleur tour de la session, choisi au premier portique du tour.
+- L'essai boucle un aller-retour de 4 m (`tests/aller-retour.json`) mis dans une copie du catalogue.
+- Limite : `load_map` ne reçoit pas le nom de la carte ; il manque dans les étiquettes du record, son empreinte y est.
 Commande : `scripts/verifier.sh complet`, coût et cadence compris.
 ## Tâche 8 : records et fantôme à l'écran
 Fichiers : `DroneSimSubsystem`, `DronePawn`, `DroneSim/Private/DroneGhost.{h,cpp}`, `DroneUiSimBackend`, `DroneUiModel`, `DroneUiPrefs`, textes, `scripts/unreal.sh`.

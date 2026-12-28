@@ -1,7 +1,8 @@
 //! Tableau du chronomètre, côté jeu : meilleurs temps de la session et écarts, tirés des
 //! événements. Un événement perdu rend le tour sans écart, jamais faux.
 use crate::types::*;
-use drone_runtime::{Flight, GameEvent, Reasons, Timed};
+use drone_runtime::{Flight, GameEvent, Reasons, Record, Timed};
+use std::sync::Arc;
 
 #[derive(Default)]
 pub struct Board {
@@ -11,11 +12,15 @@ pub struct Board {
     /// Temps à chaque passage depuis la ligne, ligne comprise. `None` : tour incomplet.
     splits: Option<Vec<u64>>,
     best_splits: Option<Vec<u64>>,
+    /// Record du profil pour les conditions du moment.
+    record: Option<Arc<Record>>,
+    /// Passages du tour auquel se compare celui en cours.
+    goal: Option<Vec<u64>>,
     pub last_ns: u64,
     pub best_ns: u64,
     pub best_three_ns: u64,
     pub delta_ns: Option<i64>,
-    /// Passage qui a le plus coûté au dernier tour, contre le meilleur d'avant.
+    /// Passage qui a le plus coûté au dernier tour, contre le même tour que `delta_ns`.
     pub worst: Option<u32>,
 }
 
@@ -31,6 +36,11 @@ impl Board {
     /// Autres conditions : les temps d'avant ne se comparent plus.
     pub fn clear(&mut self) {
         *self = Self::new(self.passes, self.finish);
+    }
+
+    /// À donner avant [`Self::see`].
+    pub fn known(&mut self, record: Option<Arc<Record>>) {
+        self.record = record.filter(|r| r.splits_ns.len() == self.passes);
     }
 
     /// Des événements manquent.
@@ -54,7 +64,14 @@ impl Board {
         let Some(splits) = &mut self.splits else {
             return;
         };
-        let best = self.best_splits.as_ref().and_then(|b| b.get(splits.len()));
+        // Choisi une fois par tour : à l'arrivée, le record est peut-être déjà ce tour-ci.
+        if splits.is_empty() {
+            let faster = |r: &&Arc<Record>| self.best_splits.is_none() || r.ns < self.best_ns;
+            let record = self.record.as_ref().filter(faster);
+            self.goal = record.map(|r| r.splits_ns.clone());
+            self.goal = self.goal.take().or_else(|| self.best_splits.clone());
+        }
+        let best = self.goal.as_ref().and_then(|b| b.get(splits.len()));
         self.delta_ns = best.map(|b| lap_ns as i64 - *b as i64);
         splits.push(lap_ns);
     }
@@ -63,7 +80,7 @@ impl Board {
         self.last_ns = lap.ns;
         let whole = |s: &Vec<u64>| s.len() == self.passes && s.last() == Some(&lap.ns);
         let splits = self.splits.take().filter(whole);
-        self.worst = match (&splits, &self.best_splits) {
+        self.worst = match (&splits, &self.goal) {
             (Some(mine), Some(best)) => self.worst(mine, best),
             _ => None,
         };
@@ -152,7 +169,7 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drone_runtime::Device;
+    use drone_runtime::{Device, Labels};
 
     const PASSES: usize = 4;
     const FINISH: usize = 1;
@@ -250,6 +267,63 @@ mod tests {
             }
         }
         assert!(shown > 500, "{shown}");
+    }
+
+    fn record(splits: [u64; PASSES]) -> Option<Arc<Record>> {
+        Some(Arc::new(Record {
+            ns: splits[PASSES - 1],
+            unix_s: 0,
+            splits_ns: splits.to_vec(),
+            unranked: vec![],
+            ghost: None,
+            labels: Labels::default(),
+        }))
+    }
+
+    /// Le record battu change pendant que ses derniers événements arrivent.
+    #[test]
+    fn deltas_against_the_record_of_the_lap_start() {
+        let deltas = |before, during: Option<_>| {
+            let mut b = Board::new(PASSES, FINISH);
+            let mut deltas = vec![];
+            for (e, gate) in events() {
+                // Un tour garde le record de son premier passage.
+                match gate {
+                    Some((lap, 0)) if lap == 0 || during.is_none() => b.known(record(before)),
+                    Some((_, 0)) => {}
+                    Some(_) => b.known(during.and_then(record)),
+                    None => {}
+                }
+                b.see(&e);
+                if gate.is_some() {
+                    deltas.push(b.delta_ns.unwrap());
+                }
+            }
+            deltas[..PASSES].to_vec()
+        };
+        let old = [101, 198, 301, 405];
+        assert_eq!(deltas(old, None), [-1, 2, -1, -5]);
+        assert_eq!(deltas(old, Some([1, 2, 3, 4])), [-1, 2, -1, -5]);
+
+        // Le plus rapide des deux : ce record, puis le tour de 380 de la session.
+        let mut b = Board::new(PASSES, FINISH);
+        let mut last = vec![];
+        for (e, gate) in events() {
+            b.known(record([90, 170, 300, 385]));
+            b.see(&e);
+            if let Some((_, rank)) = gate
+                && rank == PASSES - 1
+            {
+                last.push(b.delta_ns.unwrap());
+            }
+        }
+        assert_eq!(last, [15, 5, -5, 15]);
+        // Passages d'un autre parcours : rien à comparer.
+        let mut b = Board::new(PASSES + 1, FINISH);
+        b.known(record(old));
+        b.see(&GameEvent::LapStart { at_ns: 0 });
+        b.see(&events()[1].0);
+        assert_eq!(b.delta_ns, None);
     }
 
     #[test]
