@@ -694,6 +694,7 @@ bool UDroneSimSubsystem::OpenProfile()
 	{
 		// Refusé : expliqué au pilote, et le vol part sans records.
 		Check(DroneSim::Api()->open_profile(Session, TCHAR_TO_UTF8(*Folder), PlayerProfile));
+		Check(DroneSim::Api()->note_view(Session, GetFlightView().bManga ? "manga" : "realistic", TCHAR_TO_UTF8(*ShownLook)));
 	}
 	return true;
 }

@@ -305,23 +305,40 @@ fn damaged_document() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Un autre style ou une autre ambiance : le même record à battre, et la note dit comment il a été vu.
+#[test]
+fn style_and_look_are_only_a_note() {
+    let root = folder("ambiance");
+    let c = conditions();
+    let mut seen = record(20_000);
+    seen.labels.style = Some("manga".into());
+    seen.labels.look = Some("evening".into());
+    let mut profile = open(&root);
+    assert!(kept(&mut profile, &c, Best::Lap, seen.clone(), None));
+    // Plus lent, sans ambiance : c'est le même record, il n'est pas battu.
+    assert!(!kept(&mut profile, &c, Best::Lap, record(30_000), None));
+    let again = open(&root);
+    assert_eq!(again.best(&c, Best::Lap, true).unwrap().labels, seen.labels);
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_newer_document_is_left_alone() {
     let root = folder("recent");
     let c = conditions();
     let mut profile = open(&root);
     assert!(kept(&mut profile, &c, Best::Lap, record(20_000), None));
-    let newer = r#"{"schema":3,"inconnu":true}"#;
+    let newer = r#"{"schema":4,"inconnu":true}"#;
     fs::write(revision(&root, 2), newer).unwrap();
 
     let answer = profile.submit(&c, Best::Lap, record(10_000), None);
-    assert!(matches!(answer, Err(ProfileError::Newer(3))), "{answer:?}");
+    assert!(matches!(answer, Err(ProfileError::Newer(4))), "{answer:?}");
     let (mut profile, notices) = Profile::open(&root, "pilote").unwrap();
     assert!(
         matches!(
             notices[..],
             [Notice::Unreadable {
-                why: ProfileError::Newer(3),
+                why: ProfileError::Newer(4),
                 ..
             }]
         ),
@@ -620,7 +637,7 @@ fn a_modified_drone_never_beats_an_older_ranked_time() {
     }
     // Le jeu d'avant ne connaît pas cette raison : il doit laisser la fiche, pas la croire abîmée.
     let written = fs::read_to_string(revision(&root, 2)).unwrap();
-    assert!(written.starts_with(r#"{"schema":2,"#), "{written}");
+    assert!(written.starts_with(r#"{"schema":3,"#), "{written}");
     assert_eq!(
         fs::read_to_string(revision(&root, 1)).unwrap(),
         BEFORE_PHYSICS
@@ -854,7 +871,7 @@ fn an_unreadable_sheet_stops_the_cleaning() {
     let (root, _) = after_a_crash("restes-illisibles");
     let mut before = names(&root);
     before.retain(|n| n != ".4321-7.part");
-    for text in ["abîmé", r#"{"schema":3}"#] {
+    for text in ["abîmé", r#"{"schema":4}"#] {
         fs::write(ghosts(&root).join(".4321-7.part"), "x").unwrap();
         fs::write(revision(&root, 2), text).unwrap();
         let (_, notices) = Profile::open(&root, "pilote").unwrap();

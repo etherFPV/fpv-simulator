@@ -88,6 +88,8 @@ public:
 	const TOptional<FColor>& GetGhost() const { return Wanted.View.Ghost; }
 	/** Style et ambiance : du menu, ou des options d'essai -DroneAmbiance= et -DroneManga. */
 	FDroneFlightView GetFlightView() const;
+	/** Ambiance vraiment montrée, à noter avec un record : une météo peut avoir imposé le ciel. */
+	void SetShownLook(const TCHAR* Id) { ShownLook = *Id ? Id : TEXT("clear"); }
 	FDroneLap& GetLap() { return Lap; }
 	/** Retours au départ depuis le début du vol. */
 	int32 GetRespawns() const { return Respawns; }
@@ -184,6 +186,7 @@ private:
 	double NextOwnerRequest = 0;
 	FString MapNotice;
 	FString WeatherText;
+	FString ShownLook = TEXT("clear");
 	/** Le vent est turbulent : cette turbulence n'est pas calée. */
 	bool bTurbulent = false;
 	FVector Wind = FVector::ZeroVector;

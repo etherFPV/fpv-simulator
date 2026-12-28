@@ -75,6 +75,8 @@ pub struct DsSession {
     /// Identifiant du catalogue, s'il en vient.
     drone_id: String,
     profile: Option<(PathBuf, String)>,
+    /// Style et ambiance, notés avec un record.
+    view: [Option<String>; 2],
     env: Environment,
     wind: DVec3,
     /// Choisie avant le départ. Construite au départ, quand l'altitude du sol est connue.
@@ -116,6 +118,7 @@ impl DsSession {
             settings: None,
             drone_id: String::new(),
             profile: None,
+            view: [None, None],
             env: Environment::default(),
             wind: DVec3::ZERO,
             weather: None,
@@ -218,6 +221,19 @@ impl DsSession {
         content_id::check_part(&id)
             .map_err(|e| Failure::Failed(format!("Profil « {id} » refusé : {e}")))?;
         self.profile = Some((root, id.into_owned()));
+        Ok(())
+    }
+
+    pub fn note_view(&mut self, names: [&[u8]; 2]) -> Result<(), Failure> {
+        self.preparing()?;
+        let mut view = [None, None];
+        for (out, name) in view.iter_mut().zip(names) {
+            let name = String::from_utf8_lossy(name);
+            content_id::check_part(&name)
+                .map_err(|e| Failure::Failed(format!("Aspect « {name} » refusé : {e}")))?;
+            *out = Some(name.into_owned());
+        }
+        self.view = view;
         Ok(())
     }
 
@@ -380,6 +396,8 @@ impl DsSession {
                     .as_ref()
                     .map_or(String::new(), |m| m.id.to_string()),
                 drone: self.drone_id.clone(),
+                style: self.view[0].clone(),
+                look: self.view[1].clone(),
                 ..Labels::default()
             },
         });

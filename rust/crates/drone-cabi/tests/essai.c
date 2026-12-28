@@ -451,6 +451,8 @@ static void modes(const char *base) {
   refuse_mode(api->open_profile(s, "", "essai"), DS_ERROR_ARGUMENT, "Chemin");
   refuse_mode(api->open_profile(s, "/tmp", NULL), DS_ERROR_ARGUMENT, "Profil");
   refuse_mode(api->open_profile(s, "/tmp", "../ailleurs"), DS_ERROR_FAILED, "ailleurs");
+  refuse_mode(api->note_view(s, NULL, "evening"), DS_ERROR_ARGUMENT, "Style");
+  refuse_mode(api->note_view(s, "manga", "un soir"), DS_ERROR_FAILED, "un soir");
   VERIFIER(api->unranked_reasons(0, raisons, sizeof raisons) == 0 && !raisons[0]);
   api->unranked_reasons(DS_UNRANKED_DAMAGE | DS_UNRANKED_WEATHER | DS_UNRANKED_PHYSICS, raisons, sizeof raisons);
   VERIFIER(!strcmp(raisons, "dégâts activés ; météo ; drone modifié ou non livré avec le jeu"));
@@ -713,8 +715,10 @@ static DsSeatState armer(const DsCatalog *c, char **a, const char *racine) {
   const uint64_t graine = 77;
   if (vent) VERIFIER(api->load_weather(s, c, "brise", &graine, 0.5) == DS_OK);
   if (racine) VERIFIER(api->open_profile(s, racine, "essai") == DS_OK);
+  VERIFIER(api->note_view(s, "manga", "evening") == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  VERIFIER(api->note_view(s, "manga", "evening") == DS_ERROR_STATE);
   VERIFIER(api->open_profile(s, "/tmp", "essai") == DS_ERROR_STATE);
   double debut = maintenant();
   do {

@@ -664,6 +664,7 @@ void ADroneGameMode::StartPlay()
 	// Dans une maison, aucune ambiance : ni ciel, ni soleil, ni image modifiée.
 	const FDroneLook& Look = DroneSim::ChooseLook(bIndoors ? FString() : View.Look, bWeather ? &Weather : nullptr);
 	DroneSim::ShowLook(Look, *Sun, *Sky);
+	Sim->SetShownLook(Look.Id);
 	if (bIndoors)
 	{
 		// Sans Lumen, la lumière du ciel traverserait les murs. Aucune fenêtre pour l'instant.

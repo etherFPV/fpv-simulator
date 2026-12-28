@@ -112,6 +112,7 @@ bool FDroneRenderTest::Tick(AActor& Eye, const UCameraComponent& Camera, const F
 	}
 	const int32 Count = Frames.Num();
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RENDU images=%d image_ms=%s gpu_ms=%s (médiane/p99/max)"), Count, *Summary(Frames), *Summary(Gpu));
-	UE_CLOG(GhostTimes.Num() > 0, LogDroneSim, Display, TEXT("DRONESIM_RENDU_FANTOMES trois_us=%s (médiane/p99/max)"), *Summary(GhostTimes));
+	const bool bGhosts = !GhostTimes.IsEmpty();
+	UE_CLOG(bGhosts, LogDroneSim, Display, TEXT("DRONESIM_RENDU_FANTOMES trois_us=%s (médiane/p99/max)"), *Summary(GhostTimes));
 	return true;
 }
