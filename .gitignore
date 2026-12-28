@@ -46,3 +46,7 @@ travail/
 
 # Examen de télépilote : fiches et questions, privées jusqu'à leur relecture
 /theory-local/
+
+# Clés de signature d'Unreal : jamais publiées
+DefaultCrypto.ini
+Crypto.json
