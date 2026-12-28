@@ -237,6 +237,25 @@ impl DsSession {
         Ok(())
     }
 
+    /// Où garder les records de ce vol, et ce qui se note avec eux.
+    fn profile_setup(&self) -> Option<ProfileSetup> {
+        self.profile.clone().map(|(root, id)| ProfileSetup {
+            root,
+            id,
+            // `load_map` ne reçoit pas le nom de la carte : son empreinte la désigne.
+            labels: Labels {
+                mode: self
+                    .mode
+                    .as_ref()
+                    .map_or(String::new(), |m| m.id.to_string()),
+                drone: self.drone_id.clone(),
+                style: self.view[0].clone(),
+                look: self.view[1].clone(),
+                ..Labels::default()
+            },
+        })
+    }
+
     pub fn game_command(&mut self, command: u32) -> Result<(), Failure> {
         if command != DS_COMMAND_RESTART {
             return Err(Failure::Argument("Commande de jeu inconnue"));
@@ -386,21 +405,7 @@ impl DsSession {
             let course = course.cloned().unwrap_or_else(|| no_course(start));
             GameSetup::new(mode, Arc::new(course), self.map.footprint)
         });
-        let profile = self.profile.clone().map(|(root, id)| ProfileSetup {
-            root,
-            id,
-            // `load_map` ne reçoit pas le nom de la carte : son empreinte la désigne.
-            labels: Labels {
-                mode: self
-                    .mode
-                    .as_ref()
-                    .map_or(String::new(), |m| m.id.to_string()),
-                drone: self.drone_id.clone(),
-                style: self.view[0].clone(),
-                look: self.view[1].clone(),
-                ..Labels::default()
-            },
-        });
+        let profile = self.profile_setup();
         let start = Start { weather, game };
         let flight = Session::start_with(config, start, profile, self.input.reader());
         self.flight = Some(flight.map_err(|e| Failure::Failed(e.to_string()))?);
@@ -1011,6 +1016,22 @@ mod tests {
         assert_eq!(attempt(&mut s, |_| panic!("essai")), DS_ERROR_INTERNAL);
         assert!(s.error().contains("Erreur interne"));
         assert_eq!(attempt(&mut s, |_| Ok(())), DS_OK);
+    }
+
+    #[test]
+    fn the_shown_view_is_noted_with_the_records() {
+        let mut s = DsSession::new(None);
+        s.open_profile("profils".into(), b"essai").ok().unwrap();
+        let noted = |s: &DsSession| {
+            let labels = s.profile_setup().unwrap().labels;
+            [labels.style, labels.look]
+        };
+        assert_eq!(noted(&s), [None, None]);
+        s.note_view([b"manga", b"evening"]).ok().unwrap();
+        assert_eq!(noted(&s), [Some("manga".into()), Some("evening".into())]);
+        // Refusé : la note d'avant reste entière.
+        assert!(s.note_view([b"realistic", b"un soir"]).is_err());
+        assert_eq!(noted(&s), [Some("manga".into()), Some("evening".into())]);
     }
 
     /// Le jeu affiche tout texte reçu : la cause passe par un événement qui existe déjà.
