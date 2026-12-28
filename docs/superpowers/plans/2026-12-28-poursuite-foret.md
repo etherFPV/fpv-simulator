@@ -147,6 +147,14 @@ Critère **tenu** sur les deux cartes. Le retard au départ ne décide plus : le
 
 **Contrôle des graines corrigé** : il comparait un résumé arrondi à 10 cm, et disait « pareilles » des parties faciles qui diffèrent. Il compare maintenant la marge à chaque portique, au centimètre. Contre-épreuve : quatre vols de même graine donnent la même signature. Seuil inchangé, la moitié au moins : 14 à 20 parties différentes sur 20.
 
+**Limites relevées à la relecture (28/12)** :
+- les 22 victoires de l'expert (10 et 12) viennent toutes de la première poursuite : aucun joueur distancé ne s'est rattrapé. En expert, une seule faute décide donc souvent de la partie ;
+- en forêt, trois des quatre chutes de l'expert touchent le même arbre (`bois/29_27`) : elles disent autant sur cet arbre que sur le niveau ;
+- un centimètre d'écart à un portique suffit pour que le contrôle des graines dise « différentes » : il prouve que les vols ne sont pas copiés, pas que les parties se jouent autrement ;
+- une partie où personne ne décolle attend sans fin : le temps permis ne part qu'après le décollage.
+
+**À proposer plus tard, non codé** : un drone de tête qui ralentit un peu quand il est loin devant, pour qu'un retard puisse se rattraper. Son allure dépendrait alors du joueur, ce qu'elle ne fait pas aujourd'hui : règle et critère à écrire avant.
+
 **La difficulté pour une personne n'est pas établie.** Ces victoires sont celles d'un pilote automatique aux fautes supposées : elles classent les niveaux entre eux, rien de plus. Seules les parties du lot F le diront.
 
 | Essai, bando puis `boucle-du-club` | Seuil |
