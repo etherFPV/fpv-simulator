@@ -523,7 +523,7 @@ pub struct DsModeInfo {
     pub drone: [u8; 136],
     pub weather: [u8; 136],
     /// Première leçon conseillée avant celle-ci, jamais imposée ; vide : aucune.
-    pub requires: [u8; 136],
+    pub prerequisite: [u8; 136],
 }
 
 /// Où l'étape demande d'aller, à montrer dans le décor.

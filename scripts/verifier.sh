@@ -53,6 +53,21 @@ etape() {
   esac
   return "$code"
 }
+# Garde le nom des essais ratés : un essai qui échoue de temps en temps se voit dans la durée.
+ECHECS="$PWD/travail/echecs.csv"
+essais() {
+  local code=0 sortie noms quand
+  sortie="$(mktemp)"
+  "$@" 2>&1 | tee "$sortie" || code=$?
+  if [ "$code" != 0 ]; then
+    noms="$(sed -nE 's/^ *(FAIL|TIMEOUT|ABORT|SIG[A-Z]+) \[[^]]*\] (\([^)]*\) *)?//p' "$sortie" | sort -u)"
+    quand="$(date -Is),$(git describe --always --dirty --abbrev=9),$(cut -d' ' -f1 /proc/loadavg)"
+    [ -f "$ECHECS" ] || echo "date,commit,charge,essai" >"$ECHECS"
+    while read -r nom; do echo "$quand,$nom"; done <<<"${noms:-aucun nom : compilation ou arrêt}" >>"$ECHECS"
+  fi
+  rm -f "$sortie"
+  return "$code"
+}
 # Verrou commun à toutes les copies : partagé (-s) pour compiler et essayer, seul (-x) pour
 # mesurer un temps. L'attente ne compte pas dans le budget.
 exec 9>"$(git rev-parse --git-common-dir)/mesure.verrou"
@@ -94,7 +109,7 @@ for m in rust; do
     etape format cargo fmt --check
     etape journaux journaux
     etape clippy cargo clippy -q --all-targets -- -D warnings
-    etape tests cargo nextest run --cargo-quiet --status-level slow
+    etape tests essais cargo nextest run --cargo-quiet --status-level slow
     etape api-c "$OLDPWD/scripts/essai-c.sh"
   fi
   if [ "$NIVEAU" = complet ]; then

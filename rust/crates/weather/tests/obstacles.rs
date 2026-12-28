@@ -540,6 +540,58 @@ fn the_held_back_profile_is_predicted() {
     assert!(close >= 0.5 && ours <= 0.5 * none);
 }
 
+/// Distances au flanc ou au toit d'un bloc de L = 0,25 H, W = H, en hauteurs de bloc ; puis vitesses
+/// du cas B de l'AIJ, sur le vent libre au toit : docs/etudes/2026-12-28-vent-obstacles.md.
+const OFF: [f64; 6] = [0.25, 0.375, 0.5, 0.75, 1.0, 1.25];
+const SIDE: [(f64, [f64; 6]); 3] = [
+    (-0.12, [0.81, 0.74, 0.69, 0.66, 0.67, 0.65]),
+    (0.0, [0.71, 0.68, 0.66, 0.66, 0.67, 0.67]),
+    (0.12, [0.67, 0.72, 0.69, 0.68, 0.67, 0.67]),
+];
+const ROOF: [(f64, [f64; 4]); 3] = [
+    (-0.12, [0.97, 1.03, 1.09, 1.15]),
+    (0.0, [1.18, 1.19, 1.20, 1.24]),
+    (0.12, [1.08, 1.12, 1.14, 1.17]),
+];
+
+/// Garde contre une régression, **pas une preuve** : à cette distance le bloc change peu le vent, et
+/// le vent libre seul réussit 29 points sur 30. Plus près que 0,2 H, l'air décolle : le modèle
+/// l'ignore. Limites fixées après avoir vu les valeurs.
+#[test]
+fn a_block_keeps_the_wind_beside_it() {
+    let (low, high) = (
+        dvec3(-0.125 * H, -0.5 * H, 0.0),
+        dvec3(0.125 * H, 0.5 * H, H),
+    );
+    let e = 0.2;
+    let shell = [
+        (low, dvec3(high.x, high.y, e)),
+        (dvec3(low.x, low.y, H - e), high),
+        (low, dvec3(low.x + e, high.y, H)),
+        (dvec3(high.x - e, low.y, 0.0), high),
+        (low, dvec3(high.x, low.y + e, H)),
+        (dvec3(low.x, high.y - e, 0.0), high),
+    ];
+    let free = |z: f64| (z.max(1.0) / Z0).ln() / (10.0 / Z0).ln();
+    for blocks in [&[(low, high)][..], &shell] {
+        let map = map(blocks, 270.0, CELL_M);
+        let near = |p: DVec3, measured: f64| {
+            let wind = map.at(p).map_or(free(p.z), |w| w.0.length()) / free(H);
+            assert!((wind - measured).abs() < 0.25 * measured, "{p} : {wind:.2}");
+        };
+        for (x, all) in SIDE {
+            for (off, measured) in OFF.iter().zip(all) {
+                near(dvec3(x, 0.5 + off, 0.0625) * H, measured);
+            }
+        }
+        for (x, all) in ROOF {
+            for (off, measured) in OFF.iter().zip(all) {
+                near(dvec3(x, 0.0, 1.0 + off) * H, measured);
+            }
+        }
+    }
+}
+
 /// Forêt de Lee et Black (1993) : 575 troncs par hectare, de 0,20 m, arbres de 16,7 m. Vent de
 /// l'ouest ; lisière en x = 0.
 const TREE: f64 = 16.7;

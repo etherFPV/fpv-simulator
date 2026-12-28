@@ -1285,7 +1285,7 @@ typedef struct DsModeInfo {
   /*
    Première leçon conseillée avant celle-ci, jamais imposée ; vide : aucune.
    */
-  uint8_t requires[136];
+  uint8_t prerequisite[136];
 } DsModeInfo;
 
 /*

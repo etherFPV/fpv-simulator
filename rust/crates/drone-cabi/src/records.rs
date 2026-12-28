@@ -108,7 +108,7 @@ pub fn info(play: &Play) -> DsModeInfo {
             map: any,
             drone: any,
             weather: any,
-            requires: any,
+            prerequisite: any,
         },
         Play::Lesson(l) => DsModeInfo {
             kind: DS_MODE_LESSON,
@@ -124,7 +124,7 @@ pub fn info(play: &Play) -> DsModeInfo {
             drone: text(l.drone.as_str()),
             // Seule météo permise dans une leçon.
             weather: text("etherfpv.base/calme"),
-            requires: l.requires.first().map_or(any, |r| text(r.as_str())),
+            prerequisite: l.requires.first().map_or(any, |r| text(r.as_str())),
         },
     }
 }

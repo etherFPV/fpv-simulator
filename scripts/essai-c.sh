@@ -42,6 +42,8 @@ for V in 1.0.0:3.5 1.1.0:4.0; do
   "$CIBLE/debug/drone-headless" extension faire "$CARTES/ami" "$DRONE_ARCHIVES/ami-${V%:*}.dext"
 done
 echo piege >"$DRONE_ARCHIVES/piege.dext"
+# Unreal lit cet en-tête en C++20, où des mots de plus sont réservés.
+g++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only -x c++ "$CRATE/include/drone_sim.h"
 gcc -std=c11 -Wall -Wextra -Werror -O1 "-I$CRATE/include" "$CRATE/tests/essai.c" -o "$SORTIE/essai" -ldl
 if [ "$MODE" = vol ]; then
   # Catalogue dont une carte se boucle en 5 s : un aller-retour à travers un portique.

@@ -232,60 +232,68 @@ fn tool_names_and_fields_are_frozen() {
     assert!(cited.peek().is_some() && cited.all(known));
 }
 
-/// Du catalogue à la commande de publication, dans les deux versions du protocole.
+/// Du catalogue à la commande de publication. Un essai par version du protocole : chaque calcul d'un
+/// drone prend 0,3 s, pour l'autonomie, et il y en a une douzaine.
 #[test]
 fn an_agent_makes_a_drone_without_publishing_it() {
-    for version in [MODERN, LEGACY] {
-        // Un chemin que le terminal couperait en morceaux.
-        let folder = Folder::new(&format!("l'essai de {version}"));
-        let mut c = Client::with(&folder, version, &[]);
-        let models = c.ok("drone_catalog", json!({ "kind": "models" }));
-        assert_eq!(models["items"][0]["name"], "generic-5in");
-        let made = c.drone();
-        assert_eq!(
-            [&made["rev"], &made["calibrated"]],
-            [&json!(1), &json!(false)]
-        );
-        let done = c.ok("drone_edit", edit(1, forward(0.0)));
-        assert_eq!(done["rev"], 2);
-        assert!(done["difference"]["cg_m"][0].as_f64().unwrap() > 0.004);
-        let seen = c.ok("drone_compare", json!({ "ref": "a@1", "against_ref": "a" }));
-        assert_eq!(seen["difference"], done["difference"]);
-        assert_eq!(seen["b"]["ref"], "local/a@2");
+    makes_a_drone(MODERN);
+}
 
-        let ask = |base: u32| json!({ "drone_id": "a", "base_rev": base, "version": "1.0.0" });
-        assert_eq!(c.refused("drone_publish", ask(2)), "VALIDATION_FAILED");
-        folder.script("headless", "echo raison; exit 1");
-        let failed = c.ok("drone_validate", json!({ "drone_id": "a" }));
-        assert_eq!(failed["passed"], false);
-        assert_eq!(failed["reasons"].as_array().unwrap().len(), 2);
-        assert_eq!(c.refused("drone_publish", ask(2)), "VALIDATION_FAILED");
-        folder.script("headless", "echo \"$3 : mesures du vol\"");
-        let flown = c.ok("drone_validate", json!({ "drone_id": "a" }));
-        assert_eq!(
-            [&flown["passed"], &flown["ref"], &flown["calibrated"]],
-            [&json!(true), &json!("a@2"), &json!(false)]
-        );
-        assert_eq!(
-            flown["flight_log"],
-            json!(["plein : mesures du vol", "faible : mesures du vol"])
-        );
-        assert!(flown["verdict"].as_str().unwrap().contains("non calé"));
+#[test]
+fn an_agent_of_the_older_protocol_makes_a_drone_too() {
+    makes_a_drone(LEGACY);
+}
 
-        assert_eq!(c.refused("drone_publish", ask(1)), "REV_CONFLICT");
-        let before = folder.files();
-        let ready = c.ok("drone_publish", ask(2));
-        assert_eq!(folder.files(), before, "drone_publish a écrit");
-        assert_eq!(ready["published"], false);
-        // La commande donnée à l'utilisateur marche telle quelle.
-        let command = ready["command_for_user"].as_str().unwrap();
-        let done = Command::new("sh").args(["-c", command]).output().unwrap();
-        assert!(done.status.success(), "{done:?}");
-        assert!(folder.0.join("published/a/1.0.0/physics.toml").exists());
-        assert_eq!(c.ok("drone_publish", ask(2))["published"], true);
-        fs::write(folder.0.join("published/a/1.0.0/physics.toml"), "autre").unwrap();
-        assert_eq!(c.refused("drone_publish", ask(2)), "VERSION_EXISTS");
-    }
+fn makes_a_drone(version: &'static str) {
+    // Un chemin que le terminal couperait en morceaux.
+    let folder = Folder::new(&format!("l'essai de {version}"));
+    let mut c = Client::with(&folder, version, &[]);
+    let models = c.ok("drone_catalog", json!({ "kind": "models" }));
+    assert_eq!(models["items"][0]["name"], "generic-5in");
+    let made = c.drone();
+    assert_eq!(
+        [&made["rev"], &made["calibrated"]],
+        [&json!(1), &json!(false)]
+    );
+    let done = c.ok("drone_edit", edit(1, forward(0.0)));
+    assert_eq!(done["rev"], 2);
+    assert!(done["difference"]["cg_m"][0].as_f64().unwrap() > 0.004);
+    let seen = c.ok("drone_compare", json!({ "ref": "a@1", "against_ref": "a" }));
+    assert_eq!(seen["difference"], done["difference"]);
+    assert_eq!(seen["b"]["ref"], "local/a@2");
+
+    let ask = |base: u32| json!({ "drone_id": "a", "base_rev": base, "version": "1.0.0" });
+    assert_eq!(c.refused("drone_publish", ask(2)), "VALIDATION_FAILED");
+    folder.script("headless", "echo raison; exit 1");
+    let failed = c.ok("drone_validate", json!({ "drone_id": "a" }));
+    assert_eq!(failed["passed"], false);
+    assert_eq!(failed["reasons"].as_array().unwrap().len(), 2);
+    assert_eq!(c.refused("drone_publish", ask(2)), "VALIDATION_FAILED");
+    folder.script("headless", "echo \"$3 : mesures du vol\"");
+    let flown = c.ok("drone_validate", json!({ "drone_id": "a" }));
+    assert_eq!(
+        [&flown["passed"], &flown["ref"], &flown["calibrated"]],
+        [&json!(true), &json!("a@2"), &json!(false)]
+    );
+    assert_eq!(
+        flown["flight_log"],
+        json!(["plein : mesures du vol", "faible : mesures du vol"])
+    );
+    assert!(flown["verdict"].as_str().unwrap().contains("non calé"));
+
+    assert_eq!(c.refused("drone_publish", ask(1)), "REV_CONFLICT");
+    let before = folder.files();
+    let ready = c.ok("drone_publish", ask(2));
+    assert_eq!(folder.files(), before, "drone_publish a écrit");
+    assert_eq!(ready["published"], false);
+    // La commande donnée à l'utilisateur marche telle quelle.
+    let command = ready["command_for_user"].as_str().unwrap();
+    let done = Command::new("sh").args(["-c", command]).output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+    assert!(folder.0.join("published/a/1.0.0/physics.toml").exists());
+    assert_eq!(c.ok("drone_publish", ask(2))["published"], true);
+    fs::write(folder.0.join("published/a/1.0.0/physics.toml"), "autre").unwrap();
+    assert_eq!(c.refused("drone_publish", ask(2)), "VERSION_EXISTS");
 }
 
 /// Un vol réussi reste réussi, même si son programme a trop parlé.
