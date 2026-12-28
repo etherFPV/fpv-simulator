@@ -1522,7 +1522,8 @@ static void course(const char *base, char **a) {
   SUIVRE(3, 1000, 1, JEU(DS_GAME_ARMED));
   SUIVRE(3, 1500, 1, COURSE(0, DS_RACE_FALSE_START));
   VERIFIER(r.phase == DS_RACE_WAITING);
-  SUIVRE(10, 1000, 0, r.phase == DS_RACE_COUNTDOWN);
+  /* Le jeu écarte à 10 s un adversaire pas prêt : attendre plus que lui [Mesuré : 10,4 s au plus]. */
+  SUIVRE(25, 1000, 0, r.phase == DS_RACE_COUNTDOWN);
   VERIFIER(JEU(DS_GAME_RESPAWN));
   SUIVRE(6, 1000, 0, r.phase == DS_RACE_RUNNING);
   VERIFIER(COURSE(0, DS_RACE_SIGNAL) && !COURSE(0, DS_RACE_PENALTY));
