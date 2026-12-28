@@ -112,7 +112,9 @@ case "${1:-}" in
     preparer
     # Manche de tangage à 0,8 : le vol d'essai ordinaire arrive à 4,8 m/s, n'ôte qu'une pale à deux
     # hélices, et le drone tient en l'air contre le mur [Mesuré].
-    vol_essai -DroneApresChoc=4 -DroneDemoTangage=0.8
+    # Le pilote d'essai pousse toujours en avant : le drone cassé glisse le long du mur, à 0,3 m/s environ,
+    # et met 4 à 5 s pour arriver au sol [Mesuré].
+    vol_essai -DroneApresChoc=8 -DroneDemoTangage=0.8
     grep -ahoE 'DRONESIM_DEGAT.*|Hélice.*|Moteur .*|Bras .*' "$J/journal.txt" | sort | uniq -c || true
     # Temps, position, axe vertical du drone (1 : à plat), cap, vitesse verticale, régimes.
     { echo "t,x,y,z,haut_z,cap_deg,vz,rad_s_0,rad_s_1,rad_s_2,rad_s_3"
