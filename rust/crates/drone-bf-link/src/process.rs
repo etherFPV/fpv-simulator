@@ -2,7 +2,7 @@
 use crate::eeprom::{EepromStore, verify};
 use crate::msp::{CONFIGURATOR_PORT, GAME_PORT, MspClient};
 use crate::priority::{Priority, priority_of, raise_current_thread};
-use crate::space::{Network, listening};
+use crate::space::{self, Network, listening};
 use crate::{LinkError, orphan, quiet_start};
 use std::fs::{self, File};
 use std::io;
@@ -373,8 +373,7 @@ impl Running {
                 Ok(())
             });
         }
-        command
-            .spawn()
+        space::spawn(&mut command)
             .map(Self)
             .map_err(LinkError::io("Lancement de Betaflight"))
     }

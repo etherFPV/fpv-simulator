@@ -10,7 +10,8 @@ use std::mem::{size_of, zeroed};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::process::{Child, Command};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 pub(crate) const MOTORS_PORT: u16 = 9002;
@@ -20,6 +21,20 @@ pub(crate) const RC_PORT: u16 = 9004;
 const STREAMS: usize = 64;
 /// Deux espaces, la prise des moteurs, puis les connexions.
 const MAX_FDS: usize = 3 + STREAMS;
+
+/// Un enfant garde une copie des prises du jeu, de sa création à son programme. Né pendant le contrôle
+/// des ports, il les ferait croire occupés [Mesuré : 3 courses sur 123]. L'un attend donc l'autre.
+static BIRTH: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    BIRTH.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Lance un programme. Dans le jeu, toujours par ici : jamais `Command::spawn` directement.
+pub fn spawn(command: &mut Command) -> io::Result<Child> {
+    let _alone = alone();
+    command.spawn()
+}
 
 /// Où Betaflight ouvre ses ports.
 #[derive(Clone, Debug, Default)]
@@ -41,7 +56,6 @@ impl Network {
 
     /// `Shared` : les ports sont libres. `Own` : aucun Betaflight n'est visible hors d'un espace.
     pub(crate) fn check_ports(&self) -> Result<(), LinkError> {
-        let any = Ipv4Addr::UNSPECIFIED;
         let busy = |port| move |source| LinkError::PortBusy { port, source };
         if let Self::Own(_) = self {
             let seen = exposed_ports().map_err(LinkError::io("Lecture des ports ouverts"))?;
@@ -51,13 +65,8 @@ impl Network {
             };
         }
         // Betaflight partage ses ports UDP sans avertir : contrôle avant le lancement.
-        for port in [FDM_PORT, RC_PORT] {
-            UdpSocket::bind((any, port)).map_err(busy(port))?;
-        }
-        for port in [CONFIGURATOR_PORT, GAME_PORT] {
-            TcpListener::bind((any, port)).map_err(busy(port))?;
-        }
-        Ok(())
+        free([FDM_PORT, RC_PORT], [CONFIGURATOR_PORT, GAME_PORT])
+            .map_err(|(port, source)| busy(port)(source))
     }
 
     pub(crate) fn motors(&self) -> io::Result<UdpSocket> {
@@ -163,6 +172,19 @@ pub(crate) fn listening(pid: i32, port: u16) -> bool {
     table.is_ok_and(|t| has(&t, port, Some(LISTEN)))
 }
 
+/// Prend et rend chaque port. Erreur : le premier déjà pris.
+fn free(udp: [u16; 2], tcp: [u16; 2]) -> Result<(), (u16, io::Error)> {
+    let _alone = alone();
+    let any = Ipv4Addr::UNSPECIFIED;
+    for port in udp {
+        UdpSocket::bind((any, port)).map_err(|e| (port, e))?;
+    }
+    for port in tcp {
+        TcpListener::bind((any, port)).map_err(|e| (port, e))?;
+    }
+    Ok(())
+}
+
 /// Table de `/proc/net` : numéro, adresse locale, adresse distante, état.
 fn has(table: &str, port: u16, state: Option<&str>) -> bool {
     let wanted = format!(":{port:04X}");
@@ -254,7 +276,10 @@ fn local(port: u16) -> libc::sockaddr_in {
 fn from_child(enter: impl Fn() -> io::Result<()>, first: bool) -> io::Result<Vec<OwnedFd>> {
     let (ours, theirs) = UnixStream::pair()?;
     // SAFETY: l'enfant ne fait que des appels système, puis `_exit`.
-    let pid = unsafe { libc::fork() };
+    let pid = {
+        let _alone = alone();
+        unsafe { libc::fork() }
+    };
     if pid == 0 {
         let done = enter().and_then(|()| give(&theirs, first));
         let code = done.map_or_else(|e| e.raw_os_error().unwrap_or(libc::EIO), |()| 0);
@@ -407,6 +432,8 @@ fn connect(socket: OwnedFd, port: u16, timeout: Duration) -> io::Result<TcpStrea
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+    use std::process::Stdio;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
     const LIMIT: Duration = Duration::from_millis(500);
 
@@ -456,6 +483,30 @@ mod tests {
             let absent = without(io::ErrorKind::NotFound);
             assert_eq!(absent.is_ok(), bad.ends_with('6'), "{bad}");
         }
+    }
+
+    /// Les programmes adverses naissent pendant que le vol du joueur contrôle ses ports.
+    #[test]
+    fn a_program_starting_never_makes_a_port_look_busy() {
+        // Ports de cet essai seul, sous ceux que le système distribue.
+        let first = 10_000 + (std::process::id() % 5_000) as u16 * 4;
+        let done = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for _ in 0..500 {
+                    let child = spawn(Command::new("true").stdout(Stdio::piped()));
+                    child.unwrap().wait().unwrap();
+                }
+                done.store(true, Relaxed);
+            });
+            let mut refused = 0;
+            while !done.load(Relaxed) {
+                refused += u32::from(free([first, first + 1], [first + 2, first + 3]).is_err());
+                // Laisse le verrou à l'autre.
+                std::thread::sleep(Duration::from_micros(20));
+            }
+            assert_eq!(refused, 0);
+        });
     }
 
     #[test]
