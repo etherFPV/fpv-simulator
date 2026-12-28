@@ -58,3 +58,23 @@ Vitesse, attitude et voies d'un vrai vol ; rotation et commandes de notre modèl
 | 08p | 3, 2, 1 % | 43, 33, 20 % |
 
 **Réussi** : 5 % au plus demandés, et un gain changé se voit. Obtenu avant tout vol réel, après trois corrections de l'instrument : horloge au pas à pas, dates des voies, courbe du gyro.
+
+## Porte, première mesure : nulle, l'instrument était faux
+Erreur médiane après recalage, 3 à 15 Hz. Aucun vol ne passe.
+
+| Montage | Roulis | Tangage | Lacet |
+|---|---|---|---|
+| 0 | 111 %, −2 ms | 114 %, +5 ms | 81 %, +3 ms |
+| 1 | 80 %, +6 ms | 90 %, +8 ms | 93 %, +5 ms |
+| 2, rates 0 | 116 %, +7 ms | 111 %, +6 ms | 108 %, −28 ms |
+| 2, rates 1 | 191 %, −58 ms | 201 %, −57 ms | 182 %, −28 ms |
+| 3 | 89 %, +32 ms | 123 %, −59 ms | 126 %, −28 ms |
+
+**Ces chiffres ne jugent pas le contrôleur.** SITL a au moins un moteur en butée 39 à 99 % du temps, contre 0 à 13 % en vrai. Sans retour, son intégrale additionne sans fin le moindre écart lent entre ordre et gyro : 1 °/s suffit à la remplir en une vingtaine de secondes. Le vol fabriqué, sans défaut de gyro, ne pouvait pas le montrer.
+
+### Correction de l'instrument, écrite avant la seconde mesure
+- L'écart entre ordre et gyro est ôté sous 0,5 Hz, par un filtre sans retard. Une vraie boucle l'annule de toute façon ; la bande jugée commence à 3 Hz.
+- L'ordre se calcule avec les rates publiés du montage : profil 1 aux montages 0, 1 et 3, profil 0 au montage 2.
+- **Seuils, réglages et vols ne changent pas.** La correction est gardée quel que soit le résultat.
+- Essai préalable plus dur : le gyro du vol fabriqué reçoit une erreur de 1 °/s sur chaque axe. La première méthode doit échouer, la seconde retrouver la sortie à 5 % près, et le gain P changé de 30 % échouer encore.
+
