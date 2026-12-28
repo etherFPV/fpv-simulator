@@ -43,6 +43,7 @@ _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
 _Static_assert(sizeof(DsRadioState) == 468, "DsRadioState");
+_Static_assert(sizeof(DsOutlook) == 8, "DsOutlook");
 _Static_assert(sizeof(DsDevice) == 312, "DsDevice");
 _Static_assert(sizeof(DsControlsView) == 2824, "DsControlsView");
 _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
@@ -536,11 +537,11 @@ static void lecons(const char *base) {
     VERIFIER(i.flight_mode == (k < 4 ? DS_WANTED_ANGLE : DS_WANTED_ACRO));
     VERIFIER(i.needed && i.needed <= i.last && i.text.fr[0] && i.text.en[0]);
     VERIFIER(!strcmp((char *)i.map, "etherfpv.base/terrain-ecole") && !strcmp((char *)i.weather, "etherfpv.base/calme"));
-    VERIFIER(!strcmp((char *)i.drone, "etherfpv.base/5inch-6s") && !i.requires[0] == (k == 1));
+    VERIFIER(!strcmp((char *)i.drone, "etherfpv.base/5inch-6s") && !i.prerequisite[0] == (k == 1));
     VERIFIER(api->progress_get(c, racine, "essai", id, DS_DEVICE_RADIO, &p, m, sizeof m) == DS_OK && !m[0]);
     VERIFIER(!p.successes && !p.tries && !p.total && !p.done && !p.done_unix_s);
   }
-  VERIFIER(!strcmp((char *)i.requires, "etherfpv.base/lecon-4"));
+  VERIFIER(!strcmp((char *)i.prerequisite, "etherfpv.base/lecon-4"));
   VERIFIER(rmdir(racine) == 0); /* lire n'a rien créé */
   refuse_info(c, "absent", &i, DS_ERROR_FAILED, "etherfpv.base/absent");
   refuse_info(c, "bando", &i, DS_ERROR_FAILED, "etherfpv.base/bando");
@@ -636,6 +637,14 @@ static void refuse_records(const DsCatalog *c, const char *racine, const DsRecor
   VERIFIER(api->records_get(c, racine, "essai", q, r, &n, m, sizeof m) == attendu && n == 0 && strstr(m, mot));
 }
 
+/* Rend `other_map`. */
+static uint32_t autre_carte(DsCatalog *c, const char *racine, const DsRecordQuery *q) {
+  DsOutlook o = {9, 9};
+  char m[512] = "?";
+  VERIFIER(api->outlook(c, racine, "essai", q, &o, m, sizeof m) == DS_OK && !m[0] && o.obstacles == DS_OBSTACLES_IGNORED);
+  return o.other_map;
+}
+
 static const DsRecordQuery ALLER_RETOUR = {
     .mode = "contre-la-montre", .map = "anneau-10", .drone = "5inch-6s", .weather = "calme"};
 
@@ -656,6 +665,16 @@ static void records_absents(const char *base) {
   refuse_records(c, racine, NULL, DS_ERROR_ARGUMENT, "Question");
   VERIFIER(api->records_get(c, racine, "essai", &q, NULL, &n, NULL, 0) == DS_ERROR_ARGUMENT);
   VERIFIER(api->records_get(c, racine, "essai", &q, r, NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  /* Le vent de la carte, sans profil ; aucun dossier créé. */
+  DsOutlook o;
+  q.map = "bando", q.weather = "venteux";
+  VERIFIER(api->outlook(c, NULL, NULL, &q, &o, NULL, 0) == DS_OK && o.obstacles == DS_OBSTACLES_FELT && !o.other_map);
+  q.map = "absente";
+  VERIFIER(api->outlook(c, NULL, NULL, &q, &o, NULL, 0) == DS_ERROR_FAILED);
+  q = ALLER_RETOUR;
+  VERIFIER(autre_carte(c, racine, &q) == 0 && access(racine, F_OK) != 0);
+  VERIFIER(api->outlook(c, racine, NULL, &q, &o, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->outlook(c, NULL, NULL, &q, NULL, NULL, 0) == DS_ERROR_ARGUMENT);
   q.map = "absente";
   refuse_records(c, racine, &q, DS_ERROR_FAILED, "etherfpv.base/absente");
   q = ALLER_RETOUR, q.damage = 3;
@@ -1024,10 +1043,10 @@ static DsSeatState armer(const DsCatalog *c, char **a, const char *racine, const
   const uint64_t graine = 77;
   if (vent) VERIFIER(api->load_weather(s, c, "brise", &graine, 0.5) == DS_OK);
   if (racine) VERIFIER(api->open_profile(s, racine, "essai") == DS_OK);
-  VERIFIER(api->note_view(s, "manga", "evening") == DS_OK);
+  VERIFIER(api->note_view(s, "manga", "evening") == DS_OK && api->note_map(s, lieu) == DS_OK);
   voies(1500, 1500, 1000, 0);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
-  VERIFIER(api->note_view(s, "manga", "evening") == DS_ERROR_STATE);
+  VERIFIER(api->note_view(s, "manga", "evening") == DS_ERROR_STATE && api->note_map(s, lieu) == DS_ERROR_STATE);
   VERIFIER(api->open_profile(s, "/tmp", "essai") == DS_ERROR_STATE);
   double debut = maintenant();
   do {
@@ -1124,6 +1143,14 @@ static void profil_rouvert(const char *base, char **a) {
   VERIFIER(records(c, racine, &q, r2) == 0);
   q = ALLER_RETOUR, q.map = "piece";
   VERIFIER(records(c, racine, &q, r2) == 0);
+
+  /* La même carte dans la version du jeu : aucun record, et la raison. Autre drone, ou même version : rien à dire. */
+  DsCatalog *jeu;
+  VERIFIER(api->open_catalog(getenv("DRONE_BASE"), &jeu, NULL, 0) == DS_OK);
+  VERIFIER(records(jeu, racine, &ALLER_RETOUR, r2) == 0 && autre_carte(jeu, racine, &ALLER_RETOUR) == 1);
+  VERIFIER(autre_carte(c, racine, &ALLER_RETOUR) == 0);
+  q = ALLER_RETOUR, q.drone = "reference-5inch-6s";
+  VERIFIER(autre_carte(jeu, racine, &q) == 0 && api->close_catalog(jeu) == DS_OK);
 
   /* Second lancement : le record du premier est à battre dès le premier tour, fantôme compris. */
   const uint64_t avant = r[0].lap_ns, trois = r[0].three_ns;

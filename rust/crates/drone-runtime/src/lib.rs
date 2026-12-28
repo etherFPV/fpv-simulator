@@ -33,7 +33,8 @@ pub use journal::{Header, Recorder, Replay, ReplayError, Writer};
 pub use planet::{WrongWorld, environment};
 pub use pose::{HISTORY, PoseSample, interpolate};
 pub use records::{
-    BestTimes, Choice, ProfileSetup, RecordNews, RecordView, Saving, best_times, progress,
+    BestTimes, Choice, ProfileSetup, RecordNews, RecordView, Saving, best_times, has_other_map,
+    progress,
 };
 pub use session::{Event, EventKind, RcSource, RcView, Session, SessionConfig, Snapshot, Start};
 pub use sim::{

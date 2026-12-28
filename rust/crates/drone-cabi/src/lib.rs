@@ -378,6 +378,20 @@ pub struct DsApi {
         error: *mut c_char,
         error_len: usize,
     ) -> i32,
+    /// Ce que donneront ces choix. `root` NULL : sans profil, `other_map` vaut 0. Sans session,
+    /// depuis tout thread. Relit la carte et attend le disque.
+    pub outlook: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        root: *const c_char,
+        id: *const c_char,
+        query: *const DsRecordQuery,
+        out: *mut DsOutlook,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Identifiant de la carte chargée, à noter avec chaque record : `outlook` s'en sert. Aucun
+    /// effet sur le vol. Facultatif, après `load_map` et avant `start`.
+    pub note_map: unsafe extern "C" fn(s: *mut DsSession, id: *const c_char) -> i32,
     /// Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
     /// avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
     /// carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
@@ -467,6 +481,8 @@ static API: DsApi = DsApi {
     get_lesson_zone,
     tuning_full_stick,
     save_file,
+    outlook,
+    note_map,
     add_opponent,
     get_race,
 };
@@ -652,6 +668,56 @@ unsafe extern "C" fn note_view(
     }
 }
 
+/// # Safety
+/// Les textes de `q` sont nuls ou des chaînes C, valables tant que la réponse sert.
+unsafe fn question(q: &DsRecordQuery) -> Result<records::Query<'_>, Failure> {
+    // SAFETY: contrat de la fonction.
+    unsafe {
+        Ok(records::Query {
+            mode: word(q.mode, "Mode manquant")?,
+            map: word(q.map, "Carte manquante")?,
+            drone: word(q.drone, "Drone manquant")?,
+            weather: word(q.weather, "").ok(),
+            seed: q.seed.as_ref().copied(),
+            shelter: q.shelter,
+            damage: q.damage,
+        })
+    }
+}
+
+unsafe extern "C" fn outlook(
+    c: *const DsCatalog,
+    root: *const c_char,
+    id: *const c_char,
+    query: *const DsRecordQuery,
+    out: *mut DsOutlook,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        answer(out, error, error_len, || {
+            let c = c.as_ref().ok_or(Failure::Argument("Catalogue manquant"))?;
+            let q = query
+                .as_ref()
+                .ok_or(Failure::Argument("Question manquante"))?;
+            let q = question(q)?;
+            let found = if root.is_null() {
+                records::outlook(c, None, &q)
+            } else {
+                let id = String::from_utf8_lossy(word(id, "Profil manquant")?);
+                records::outlook(c, Some((&profiles(root)?, &id)), &q)
+            };
+            Ok((found?, String::new()))
+        })
+    }
+}
+
+unsafe extern "C" fn note_map(s: *mut DsSession, id: *const c_char) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.note_map(word(id, "Carte manquante")?)) }
+}
+
 unsafe extern "C" fn records_get(
     c: *const DsCatalog,
     root: *const c_char,
@@ -674,15 +740,7 @@ unsafe extern "C" fn records_get(
                 .ok_or(Failure::Argument("Question manquante"))?;
             let root = profiles(root)?;
             let id = String::from_utf8_lossy(word(id, "Profil manquant")?);
-            let query = records::Query {
-                mode: word(q.mode, "Mode manquant")?,
-                map: word(q.map, "Carte manquante")?,
-                drone: word(q.drone, "Drone manquant")?,
-                weather: word(q.weather, "").ok(),
-                seed: q.seed.as_ref().copied(),
-                shelter: q.shelter,
-                damage: q.damage,
-            };
+            let query = question(q)?;
             records::read(c, &root, &id, &query)
         }
     };

@@ -528,7 +528,7 @@ void ADroneOsd::DrawHUD()
 		Write((Shows(EDroneOsdItem::Speed) ? FString::Printf(TEXT("%.0f %s   "), Speed, Unit) : FString()) + FString::Printf(TEXT("%.1f m"), Sim->GetHeight()), 0.95f, 0.90f);
 	}
 	const DsGameState* Game = Sim->GetGame();
-	const bool bRace = Game && Game->kind != DS_MODE_FREE;
+	const bool bRace = Game && (Game->kind == DS_MODE_RACE || Game->kind == DS_MODE_VERSUS);
 	const int32 Flown = Game ? int32(Game->flight_s) : 0;
 	if (Shows(EDroneOsdItem::Clock))
 	{
@@ -571,7 +571,7 @@ void ADroneOsd::DrawHUD()
 		Write(Sim->GetWeatherText(), 0.5f, 0.10f);
 		if (Sim->GetWind().Size() > 0)
 		{
-			Write(TEXT("Murs et arbres n'abritent pas encore du vent"), 0.5f, 0.15f);
+			Write(Sim->HasWallWind() ? TEXT("Le vent suit les murs et les arbres, effet supposé") : TEXT("Murs et arbres n'abritent pas du vent sur cette carte"), 0.5f, 0.15f);
 		}
 	}
 	if (!S.running)

@@ -1,9 +1,10 @@
 //! Records à battre, leçons et leur progression, lus sans session.
-use crate::catalog::DsCatalog;
+use crate::catalog::{DsCatalog, resolve};
 use crate::session::{Failure, both, build, damage_level, text};
 use crate::types::*;
 use drone_runtime::{
-    BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times, progress,
+    BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times,
+    has_other_map, progress,
 };
 use std::path::Path;
 use weather::{CELL_M, Setup, WindMap};
@@ -29,6 +30,30 @@ pub fn read(
     let found = choose(catalog, q, |choice| best_times(root, id, choice))?;
     let found = found.map_err(|e| Failure::Failed(e.to_string()))?;
     Ok((found.0.iter().map(convert).collect(), found.1.join(" ; ")))
+}
+
+/// Le vent de la carte et, avec un profil, un ancien record sur une autre version de cette carte.
+pub fn outlook(
+    catalog: &DsCatalog,
+    profile: Option<(&Path, &str)>,
+    q: &Query,
+) -> Result<DsOutlook, Failure> {
+    let map = resolve(q.map)?;
+    choose(catalog, q, |choice| {
+        let other_map = match profile {
+            Some((root, id)) => has_other_map(root, id, &choice, map.as_str())
+                .map_err(|e| Failure::Failed(e.to_string()))?,
+            None => false,
+        };
+        Ok(DsOutlook {
+            obstacles: if choice.obstacles {
+                DS_OBSTACLES_FELT
+            } else {
+                DS_OBSTACLES_IGNORED
+            },
+            other_map: other_map.into(),
+        })
+    })?
 }
 
 /// Les mêmes choix que ceux du vol.
@@ -108,7 +133,7 @@ pub fn info(play: &Play) -> DsModeInfo {
             map: any,
             drone: any,
             weather: any,
-            requires: any,
+            prerequisite: any,
         },
         Play::Lesson(l) => DsModeInfo {
             kind: DS_MODE_LESSON,
@@ -124,7 +149,7 @@ pub fn info(play: &Play) -> DsModeInfo {
             drone: text(l.drone.as_str()),
             // Seule météo permise dans une leçon.
             weather: text("etherfpv.base/calme"),
-            requires: l.requires.first().map_or(any, |r| text(r.as_str())),
+            prerequisite: l.requires.first().map_or(any, |r| text(r.as_str())),
         },
     }
 }

@@ -104,22 +104,38 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, { TEXT("refus.betaflight.absent"), {} } };
 	}
-	if (Choice.Mode == EDroneUiMode::Free)
+	const bool bFree = Choice.Mode == EDroneUiMode::Free;
+	const FDroneUiWeather* Weather = SimWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
+	const bool bWindy = Weather && !Weather->IsCalm();
+	if (bFree && !bWindy)
 	{
 		return { EKind::Free };
 	}
 	// Une course n'a pas de record : la même lecture ne sert qu'à savoir si la carte a un parcours.
 	FDroneUiChoice Asked = Choice;
-	Asked.Mode = EDroneUiMode::TimeTrial;
+	if (Choice.Mode == EDroneUiMode::Versus)
+	{
+		Asked.Mode = EDroneUiMode::TimeTrial;
+	}
 	// Nul tant que la carte et les records se lisent : le menu redemande à chaque image.
 	const FDroneRecords* Found = Sim.ReadRecords(ForSim(Asked));
+	using EWalls = FDroneUiVerdict::EWalls;
+	const EWalls Walls = !bWindy ? EWalls::Hidden : !Found ? EWalls::Reading : Found->bWallWind ? EWalls::Felt : Found->Error.IsEmpty() ? EWalls::Open : EWalls::Hidden;
+	if (bFree)
+	{
+		FDroneUiVerdict Out{ EKind::Free };
+		Out.Walls = Walls;
+		return Out;
+	}
 	if (Found && !Found->bHasCourse)
 	{
 		return { EKind::Refused, { TEXT("refus.parcours"), {} } };
 	}
 	if (Choice.Mode == EDroneUiMode::Versus)
 	{
-		return { EKind::Versus };
+		FDroneUiVerdict Out{ EKind::Versus };
+		Out.Walls = Walls;
+		return Out;
 	}
 	// Mêmes règles que `Referee::judge`, qui décide pendant le vol. L'appareil n'est pas encore connu ici :
 	// le texte ne promet rien.
@@ -132,11 +148,13 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		Out = { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
 	}
+	Out.Walls = Walls;
 	using ERecords = FDroneUiVerdict::ERecords;
 	Out.Records = !Found ? ERecords::Reading : Found->Error.IsEmpty() ? ERecords::Read : ERecords::Failed;
 	if (Found)
 	{
 		Out.Problem = Found->Error;
+		Out.bOtherMap = Found->bOtherMap;
 		for (const FDroneRecord& One : Found->Best)
 		{
 			Out.Best.Add({ double(One.Ns / 1000000) / 1000, One.bAssisted, One.bGamepad });
@@ -177,7 +195,7 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 	case EDroneFlightStep::Building:
 		return Loading(TEXT("chargement.decor"));
 	case EDroneFlightStep::Starting:
-		return Loading(TEXT("chargement.betaflight"));
+		return Loading(Sim.IsWindPending() ? TEXT("chargement.vent") : TEXT("chargement.betaflight"));
 	case EDroneFlightStep::Flying:
 	{
 		if (Owner == EOwner::Menu)
