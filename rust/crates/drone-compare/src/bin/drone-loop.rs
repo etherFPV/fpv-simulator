@@ -16,6 +16,7 @@ const USAGE: &str = "Usage : drone-loop <étape> <dossier des CSV> <vol> <sortie
   --reglages dossier  contient eeprom.bin
   --rappel oui        ramène la moyenne lente des commandes vers celle du vol (ouverte)
   --inverse oui       hélices inversées, pour le rappel en lacet
+  --journal dossier   gyro et commandes d'un vol fabriqué, recalage du vrai vol gardé (suivre)
   --fiche fichier     drone, pour fabriquer et suivre
   --set nom=valeur    change un réglage du modèle (répétable)";
 
@@ -185,6 +186,9 @@ fn fabricate(
     save(&file("motors_thrust"), &motors)
 }
 
+/// Avance de l'ordre, en pas : Betaflight suit l'ordre avec 10 ms de retard, mesuré sur vols fabriqués.
+const LEAD: usize = 10;
+
 /// Betaflight reçoit la rotation mesurée comme ordre. La moyenne des quatre commandes est celle
 /// du vol : seules les différences sont jugées.
 fn track(f: &Flight, setup: &Setup, launch: &Launch) -> Result<String, String> {
@@ -193,7 +197,8 @@ fn track(f: &Flight, setup: &Setup, launch: &Launch) -> Result<String, String> {
     let mut sitl = launch()?;
     let flown = fly(f, setup, |k, w| {
         let level = mean(&real[k]);
-        let ask = f.rate[k] * (500.0 / FULL_STICK_DEG_S.to_radians());
+        let ask =
+            f.rate[(k + LEAD).min(f.rate.len() - 1)] * (500.0 / FULL_STICK_DEG_S.to_radians());
         // Lacet : une voie qui monte tourne à droite.
         let sticks = [ask.x, ask.y, 1000.0 * level - 500.0, -ask.z].map(|x| 1500.0 + x);
         let u = sitl.step(w, k.is_multiple_of(4).then_some(sticks))?;
@@ -222,7 +227,7 @@ fn run() -> Result<(), String> {
     if name.len() < 3 || !name.is_ascii() || is_control(&name) {
         return Err(format!("{name} : vol de contrôle ou nom inconnu, refusé"));
     }
-    let (mut elf, mut workdir, mut sheet) = (None, None, None);
+    let (mut elf, mut workdir, mut sheet, mut log) = (None, None, None, None);
     let (mut sets, mut recall, mut turn) = (Vec::new(), false, 1.0);
     while let Some(a) = args.next() {
         let value = args.next().ok_or(format!("{a} : valeur absente"))?;
@@ -230,6 +235,7 @@ fn run() -> Result<(), String> {
             "--elf" => elf = Some(PathBuf::from(value)),
             "--reglages" => workdir = Some(PathBuf::from(value)),
             "--fiche" => sheet = Some(value),
+            "--journal" => log = Some(PathBuf::from(value)),
             "--rappel" => recall = true,
             "--inverse" => turn = -1.0,
             "--set" => sets.push(value),
@@ -249,7 +255,14 @@ fn run() -> Result<(), String> {
             setup.set(key, x.parse().map_err(|_| format!("{s} : nombre attendu"))?)?;
         }
         let raw = Raw::read_tii(&folder, &name)?;
-        let flight = Flight::new(&name, &raw);
+        let mut flight = Flight::new(&name, &raw);
+        if let Some(log) = log {
+            flight.relog(
+                &Raw::read_gyro(&log, &name)?,
+                read_commands(&log, &name)?,
+                raw.zero_s,
+            );
+        }
         match stage.as_str() {
             "fabriquer" => fabricate(&folder, &flight, raw.zero_s, &setup, &launch, &to)?,
             "suivre" => save(&to, &track(&flight, &setup, &launch)?)?,

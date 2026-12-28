@@ -9,6 +9,8 @@ from scipy import signal as S
 LENT = S.butter(2, 2, fs=100, output="sos")
 # Ordre Betaflight : arrière droit, avant droit, arrière gauche, avant gauche.
 ECART = {"avant-arrière": np.array([-1, 1, -1, 1]) / 2, "gauche-droite": np.array([-1, -1, 1, 1]) / 2}
+# Rotation imposée (posé, capture perdue) : choc artificiel, étalé par le filtre. On s'en écarte de 0,5 s.
+MARGE = 50
 TRANCHES = {"4-8": (4, 8), "8-12": (8, 12), ">12": (12, 99)}
 
 def montage(n):
@@ -20,8 +22,10 @@ def lire(d):
         a = np.genfromtxt(f, delimiter=",", names=True)
         c = lambda p: np.column_stack([a[p + str(i)] for i in range(4)])
         lp = lambda x: S.sosfiltfilt(LENT, x, axis=0)
+        us = a["used"] > 0
+        loin = np.convolve(us, np.ones(2 * MARGE + 1), "same") > 2 * MARGE
         w = [np.sqrt(np.mean((lp(a["m" + x] - a[x])[a["used"] > 0]) ** 2)) for x in "pq"]
-        r[os.path.basename(f)[:-4]] = dict(ok=(a["used"] > 0) & (a["speed"] > 4), v=a["speed"], u=lp(c("u")), m=lp(c("m")), w=w)
+        r[os.path.basename(f)[:-4]] = dict(ok=loin & (a["speed"] > 4), v=a["speed"], u=lp(c("u")), m=lp(c("m")), w=w)
     return r
 
 def montrer(d, base=None):

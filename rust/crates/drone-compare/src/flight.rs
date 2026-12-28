@@ -295,6 +295,21 @@ impl Flight {
         self.start
     }
 
+    /// Remplace gyro et commandes par ceux d'un vol fabriqué (temps des fichiers), sans refaire
+    /// le recalage : sa rotation n'est pas celle de la capture, qui le fausserait.
+    pub fn relog(
+        &mut self,
+        gyro: &(Vec<f64>, Vec<DVec3>),
+        command: (Vec<f64>, Vec<[f64; 4]>),
+        zero_s: f64,
+    ) {
+        let (n, start) = (self.position.len(), self.start + zero_s);
+        let rate = join([0, 1, 2].map(|i| resample(&gyro.0, &axis(&gyro.1, i), start, DT, n)));
+        self.rate = smooth(&rate, 60.0);
+        let t = command.0.iter().map(|t| t - zero_s).collect();
+        self.command = (t, command.1);
+    }
+
     /// Commandes remises à l'heure de la capture ; `delay` : retard supplémentaire des moteurs.
     pub fn commands(&self, delay: f64) -> Vec<[f64; 4]> {
         let (t, u) = &self.command;

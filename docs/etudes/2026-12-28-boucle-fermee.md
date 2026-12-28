@@ -6,7 +6,7 @@ Plan : `docs/superpowers/plans/2026-12-28-realisme-boucle-fermee.md`. Suite de `
 Vols : les 24 vols de **calage** TII (Bosello et al., 2024, CC BY 4.0). Les seuils sont ceux du plan. Ce qui suit précise seulement ce que le plan laissait ouvert.
 
 ### Voies publiées
-Extraites pour ces 24 vols et aucun autre. Elles viennent de la même version 3.0.0 et de la même licence que les autres fichiers.
+Extraites pour ces 24 vols et aucun autre. Elles viennent de la même version 3.0.0 et de la même licence que les autres fichiers. Empreintes SHA-256 des 24 fichiers : `essais/boucle/voies.sha256`.
 
 | Montage | Cadence | Trous de plus de 25 ms | Remarque |
 |---|---|---|---|
@@ -23,6 +23,7 @@ Extraites pour ces 24 vols et aucun autre. Elles viennent de la même version 3.
 - Absents de SITL : filtre RPM, notch dynamique, compensation de tension. Cette dernière réduit la plage des moteurs de 15 % au plus, batterie pleine.
 - **SITL avance au pas à pas.** D'origine, son horloge suit le temps réel : le même vol fabriqué était alors retrouvé à 35 % près seulement, selon la charge de la machine. Dans la copie isolée, le fichier de plateforme du simulateur est changé : le temps n'avance qu'avec nos mesures, et les voies arrivent dans le même paquet. Le contrôleur n'est pas touché. Deux passages donnent des fichiers identiques.
 
+- **Étude non reproductible sans ce correctif.** Trois changements, dans un fichier commun et le fichier de plateforme du simulateur : les deux plantages ci-dessous, et l'horloge au pas à pas ci-dessus. Ils sont décrits en mots seulement : Betaflight est en GPL-3.0, aucun extrait n'entre dans ce dépôt.
 - **SITL 4.3.1 plante tel que publié.** Deux lignes sont changées dans la copie isolée, sans effet sur la commande des moteurs : au démarrage, il règle une tâche avant de l'avoir créée ; et si deux trames de voies arrivent à moins de 1 ms, il divise par zéro. Une carte ARM rend alors 0 sans s'arrêter : la copie fait pareil. Ce résultat ne sert qu'à un mode anti-gravité inactif ici.
 
 ### Quel profil de rates ? Lu dans les voies, avant de mesurer la porte
@@ -101,11 +102,11 @@ Avec les commandes reconstruites à 500 Hz : 115 et 125 %, 84 et 99 %, 185 et 15
 
 ### Ce que l'on peut en dire
 - **Correction d'une erreur de cette étude** : le profil 0 n'est pas celui du montage 2. L'ordre qu'il donne s'écarte du gyro de 30 à 35 % en roulis et en tangage, contre 4 à 5 % pour le profil 1 au montage 0 (`essais/boucle/profils.py`). Le seul montage aux rates connus est le **0**. Pour les autres, les rates publiés sont faux, et cela suffit à fermer la porte.
-- **Montage 0** : malgré les bons rates, SITL s'agite 1,6 à 2,1 fois trop en roulis et en tangage sur les lemniscates, où il ne bute presque pas (1 à 9 % du temps). Les gains publiés ne reproduisent donc pas ces commandes. Causes possibles, non départagées : autres gains en vol, filtre RPM et notch absents, compensation de tension, gyro noté déjà filtré ou bruité.
+- **Montage 0** : malgré les bons rates, SITL s'agite 1,6 à 2,1 fois trop en roulis et en tangage sur les lemniscates, où il ne bute presque pas (1 à 9 % du temps). SITL avec ces gains ne reproduit donc pas ces commandes ; cela ne prouve pas que les gains publiés soient faux. **Cause inconnue.** Pistes non départagées : autres gains en vol, filtre RPM et notch absents, compensation de tension, gyro noté déjà filtré ou bruité.
 - **Limite** : SITL bute encore 28 à 34 % du temps sur les ellipses du montage 0, 37 % au montage 1, 60 à 98 % aux montages 2 et 3. Le rappel ne compense pas des rates faux. Les chiffres de ces montages disent « pas le bon contrôleur », rien de plus.
 - **Non retenu** : une régression semblait montrer que les journaux eux-mêmes empêchent d'atteindre 30 %. Elle laisse autant d'inexpliqué sur un vol fabriqué, donc elle ne prouve rien.
 
-## Tâche 2 : écarts avant/arrière et gauche/droite, aucun verdict
+## Tâche 2, première mesure : aucun verdict
 **L'essai préalable ne passe pas.** Le plan demandait de retrouver l'écart d'un vol fabriqué à 5 % près. L'erreur est de :
 
 | Vol fabriqué | Avant/arrière | Gauche/droite | Moyenne avant/arrière, connue puis retrouvée |
@@ -113,7 +114,7 @@ Avec les commandes reconstruites à 500 Hz : 115 et 125 %, 84 et 99 %, 185 et 15
 | 01a, 6 s utiles | **15 %** | **9 %** | −0,058, puis −0,053 |
 | 08p, 47 s utiles | **6 %** | 4 % | −0,047, puis −0,047 |
 
-Les moteurs en butée n'expliquent pas ce reste : loin d'elles, 01a donne 19 et 12 %. La cause n'est pas trouvée. **Aucun « bon » ni « mauvais » n'est donc prononcé**, même là où les seuils seraient tenus. Faute d'ordre : cet essai a été fait après la première lecture des vrais vols, alors qu'il devait la précéder. Rien n'a été réglé entre les deux.
+Les moteurs en butée n'expliquent pas ce reste : loin d'elles, 01a donne 19 et 12 %. La cause n'était pas connue à ce stade. **Aucun « bon » ni « mauvais » n'est donc prononcé**, même là où les seuils seraient tenus. Faute d'ordre : cet essai a été fait après la première lecture des vrais vols, alors qu'il devait la précéder. Rien n'a été réglé entre les deux.
 
 Contrôle, gains P et I changés de 30 %, six vols : l'écart bouge de 0,3 à 3,6 %, donc il dépend peu du contrôleur. Exception : gauche/droite du montage 1, 11,3 %, au-delà des 10 % permis. Cette ligne passe derrière la porte, qui est fermée.
 
@@ -128,12 +129,38 @@ Erreur en % de l'écart réel ; 100 % équivaut à des commandes égales. Biais 
 
 Ce que ces chiffres suggèrent, sans le prouver :
 - **L'attente va dans le bon sens.** Aux trois montages rapides, le biais glisse vers l'arrière quand la vitesse monte. Il ne dépasse 0,02 au-delà de 12 m/s qu'au montage 0, sur 10 s de vol.
+- **L'indice vise surtout le terme kM** : sans lui, au-delà de 12 m/s, le biais du montage 0 passe de −0,034 à −0,005. Mais ceux des montages 1 et 3 passent de −0,010 à +0,039 et de −0,016 à +0,012 : le retirer ne suffit pas.
 - **kM** rapproche du réel aux montages 0 et 1, ne change rien au 2, éloigne au 3 en avant/arrière. Il n'est ni confirmé ni réfuté.
 - Le centrage est réajusté par montage : il peut absorber une partie du défaut moyen.
 - Rapportée à la seule variation autour de la moyenne, l'erreur avant/arrière est de 53 à 97 % : le modèle rend mieux le niveau moyen que ses variations.
 
+### D'où venait l'erreur du vol fabriqué
+Cherché sur vols fabriqués seulement. Quatre causes :
+
+| Cause | Preuve | Correction |
+|---|---|---|
+| L'essai refaisait le recalage en comparant le gyro fabriqué à la capture du vrai vol, qui ne tourne pas pareil : bascule fausse de 3,3° et horloge de 4 ms sur 01a | Recalage gardé : avant/arrière de 01a passe de 15 à 10 % | Recalage du vrai vol gardé (`--journal`). Ne touche que l'essai |
+| Rotation imposée quand la capture décroche ou au sol : choc artificiel, étalé par le filtre | 96 % de l'erreur avant/arrière de 08p tient en 5 s ; sans elles, 1 % | Instants à moins de 0,5 s écartés |
+| Betaflight suit l'ordre avec 10 ms de retard | Avec un journal à 1 kHz filtré, 01a passe de 6,4 et 6,0 % à 3,4 et 4,4 % | Ordre avancé de 10 ms |
+| Commandes notées à 100 Hz sans filtre : les secousses rapides se replient sous 2 Hz | Journal à 1 kHz et filtre : 01a passe de 11 à 6 % | **Aucune** : les vrais journaux ont ce format |
+
+### Seconde mesure : règle écrite avant de la lancer
+- Corrections ci-dessus, rien d'autre. Seuils, centrages et vols inchangés. **Une seule mesure, gardée quel que soit le résultat.**
+- Un vol fabriqué par montage, au format réel, avec le même générateur. **Un verdict n'est donné que là où ce vol est retrouvé à 5 % près.** Ailleurs, les chiffres sont montrés sans verdict.
+
+| Montage, vol fabriqué | Avant/arrière | Gauche/droite | Verdict permis |
+|---|---|---|---|
+| 0, 01a | 8,9 % | 8,7 % | Non |
+| 1, 13a | **2,3 %** | 9,3 % | Avant/arrière seulement |
+| 2, 08p | **0,9 %** | **2,0 %** | Oui |
+| 3, 13p | 5,1 % | 7,3 % | Non |
+
+Le contrôle des gains P et I est refait sur les mêmes six vols.
+
 ## Tâche 4 : le retard du montage 2 n'est pas confirmé
 Huit tours, un vol laissé dehors à chaque fois ; centrage et masse ajustés sur les sept autres. Valeurs du vol laissé dehors, de 3 à 15 Hz. Outil : `essais/boucle/retard.py`.
+
+**Ordre des mesures.** Une première version de l'outil est enregistrée à 01:58, avant toute mesure. Il est réécrit à 02:16, puis lancé ; les résultats à 100 Hz sont complets à 02:32, et la version réécrite n'est enregistrée qu'à 02:42. L'historique ne prouve donc pas l'ordre ; seule la date locale du fichier, inchangé depuis 02:16, l'indique. Ce qui a changé entre 01:58 et 02:16 : l'outil lance lui-même le modèle, vol par vol, avec le centrage des autres vols, et l'inertie du rotor essayée va de 1 à 5 fois. La bande et les seuils sont les mêmes.
 
 | | Commandes à 100 Hz | Reconstruites à 500 Hz | Demandé |
 |---|---|---|---|
@@ -157,4 +184,4 @@ Délai gyro → commande : la tâche 1 ne peut pas dire si l'horloge est en caus
 | Trop de charge à l'arrière à grande vitesse ? | Indice, pas de verdict |
 | Retard de 8 à 14 ms du montage 2 | Non tranché, aucun retard retenu |
 
-**Aucun changement de physique. Le drone reste « non calé » en rotation.** Avant de rejouer la tâche 2, trouver d'où vient le reste de 4 à 15 % du vol fabriqué.
+**Aucun changement de physique. Le drone reste « non calé » en rotation.**

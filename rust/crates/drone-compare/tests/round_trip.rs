@@ -90,6 +90,28 @@ fn a_flight_of_our_own_model_is_read_back_without_error() {
     }
 }
 
+/// Un journal fabriqué remplace gyro et commandes, à la même heure, sans toucher au recalage.
+#[test]
+fn another_log_keeps_the_clock_and_the_tilt() {
+    let raw = recorded(dvec3(0.03, -0.02, 0.01), false);
+    let f = Flight::new("01a-essai", &raw);
+    let (zero, mut g) = (5.0, f.clone());
+    let late = |t: &[f64]| t.iter().map(|t| t + zero).collect::<Vec<_>>();
+    let doubled = raw.gyro.1.iter().map(|w| *w * 2.0).collect();
+    let half = raw.command.1.iter().map(|u| u.map(|u| u / 2.0)).collect();
+    g.relog(
+        &(late(&raw.gyro.0), doubled),
+        (late(&raw.command.0), half),
+        zero,
+    );
+    assert_eq!((g.clock_offset, g.tilt), (f.clock_offset, f.tilt));
+    let (u, v) = (f.commands(0.0), g.commands(0.0));
+    for k in (1000..11_000).step_by(100) {
+        assert!((g.rate[k] - f.rate[k] * 2.0).length() < 1e-9);
+        assert!((v[k][0] - u[k][0] / 2.0).abs() < 1e-9);
+    }
+}
+
 #[test]
 fn the_fit_finds_a_changed_coefficient() {
     let f = Flight::new("01a-essai", &recorded(DVec3::ZERO, false));
