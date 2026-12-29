@@ -26,11 +26,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Vérifier le numéro de version
         run: |
           version="$(cd rust && cargo metadata --no-deps --locked --format-version 1 | jq -r '.packages[] | select(.name == "drone-headless").version')"
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::étiquette $GITHUB_REF_NAME, mais rust/Cargo.toml dit $version"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::étiquette posée hors de main"
             exit 1
           fi
           echo "NOM=fpv-simulator-outils-$version-linux-x86_64" >>"$GITHUB_ENV"
@@ -40,10 +45,16 @@ jobs:
         working-directory: rust
       - name: Assembler, avec les licences
         run: |
-          mkdir -p "$NOM/LICENCES" outil
+          mkdir -p "$NOM/LICENCES" "$NOM/extensions" outil
           cp rust/target/release/{drone-headless,drone-pilot,drone-map,drone-hangar} "$NOM/"
-          cp -r extensions "$NOM/"
-          cp LICENSE NOTICE README.md "$NOM/"
+          cp -r extensions/etherfpv.base "$NOM/extensions/"
+          cp LICENSE NOTICE "$NOM/"
+          {
+            echo "Outils en ligne de commande de fpv-simulator, pour Linux x86-64 récent (glibc $(ldd --version | awk 'NR==1{print $NF}') ou plus)."
+            echo "Le jeu (Unreal) n'est pas dans cette archive. Les vols de drone-headless demandent Betaflight,"
+            echo "programme à part sous GPL-3.0, non fourni : scripts/build-betaflight.sh le compile."
+            echo "Sources et documents : https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
+          } >"$NOM/LISEZMOI.txt"
           curl -sSfL -o outil/about.tar.gz https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
           echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  outil/about.tar.gz" | sha256sum -c
           tar -xzf outil/about.tar.gz -C outil --strip-components=1
@@ -60,11 +71,14 @@ jobs:
           ./drone-map create essai --workspace cartes
           ./drone-map generate essai --workspace cartes
           ./drone-hangar --help >/dev/null
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Pour le travail suivant seulement : tout compte GitHub peut lire ce dépôt temporaire.
+      - if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: outils
           path: fpv-simulator-outils-*.tar.gz*
           if-no-files-found: error
+          retention-days: 1
 
   brouillon:
     name: brouillon
@@ -74,6 +88,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read # télécharger l'archive
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

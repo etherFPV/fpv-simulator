@@ -79,36 +79,43 @@ jobs:
           manifest-path: rust/Cargo.toml
           command: check licenses bans sources
 
-  # Mise à jour de Dependabot, tous les contrôles verts : fusionnée. Ce travail n'exécute aucun code de la demande.
+  # Bibliothèques Rust proposées par Dependabot, tous les contrôles verts : fusionnées.
+  # Ce travail a le droit d'écrire : ni action extérieure, ni code de la demande ici. Les mises à jour d'actions
+  # GitHub en sont exclues, car elles changeraient ce fichier même.
   fusion-auto:
     name: fusion-auto
     needs: [contenu, rust, licences]
     if: >-
       github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]'
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      startsWith(github.head_ref, 'dependabot/cargo/')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
       actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NUMERO: ${{ github.event.pull_request.number }}
+      AVANT: ${{ github.event.pull_request.base.sha }}
+      APRES: ${{ github.event.pull_request.head.sha }}
     steps:
-      - id: maj
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-      - name: Fusionner, sauf ce qui change les vols
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          NOMS: ${{ steps.maj.outputs.dependency-names }}
-          NUMERO: ${{ github.event.pull_request.number }}
-          COMMIT: ${{ github.event.pull_request.head.sha }}
+      - name: Fusionner, sauf ce qui change les vols ou les cartes
         run: |
-          [ -n "$NOMS" ] || { echo "::error::mises à jour illisibles"; exit 1; }
-          # GitHub ne fait pas voler le drone : ces bibliothèques attendent les essais de vol.
-          case ",${NOMS// /}," in
-            *,glam,* | *,parry3d-f64,* | *,libm,*)
-              echo "::notice::$NOMS : essais de vol à faire avant de fusionner"
-              exit 0 ;;
-          esac
-          gh pr merge "$NUMERO" --merge --match-head-commit "$COMMIT"
+          # GitHub ne fait pas voler le drone : ces bibliothèques attendent les essais de vol, même changées par ricochet.
+          calcul() {
+            gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/rust/Cargo.lock?ref=$1" >"$1.lock"
+            awk -F'"' '/^name = /{n=$2} /^version = / && n ~ /^(glam|glamx|simba|nalgebra|parry3d-f64|libm|rand_chacha|rand_core)$/ {print n, $2}' "$1.lock"
+          }
+          avant="$(calcul "$AVANT")"
+          apres="$(calcul "$APRES")"
+          grep -q '^glam ' <<<"$avant" || { echo "::error::Cargo.lock illisible"; exit 1; }
+          if [ "$avant" != "$apres" ]; then
+            echo "::notice::bibliothèque de calcul changée : essais de vol à faire avant de fusionner"
+            diff <(echo "$avant") <(echo "$apres") || true
+            exit 0
+          fi
+          gh pr merge "$NUMERO" --merge --match-head-commit "$APRES"
           gh workflow run verifications.yml --ref main

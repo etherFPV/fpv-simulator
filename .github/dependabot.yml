@@ -1,5 +1,5 @@
-# Mises à jour proposées chaque lundi. Celles dont les contrôles sont verts sont fusionnées seules :
-# voir le travail « fusion-auto » de workflows/verifications.yml.
+# Mises à jour proposées chaque lundi. Bibliothèques Rust : fusionnées seules si les contrôles sont verts, sauf
+# celles de calcul. Actions GitHub : fusionnées à la main. Voir le travail « fusion-auto » de workflows/verifications.yml.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -10,13 +10,15 @@ updates:
     ignore:
       # Version figée : une autre pourrait changer les cartes générées.
       - dependency-name: libm
+      # Version figée : le protocole évolue vite.
+      - dependency-name: rmcp
     groups:
       # Vont ensemble, et changent les vols : jamais fusionnées seules.
       physique:
-        patterns: [glam, parry3d-f64]
+        patterns: [glam, parry3d-f64, rand_chacha]
       bibliotheques:
         patterns: ["*"]
-        exclude-patterns: [glam, parry3d-f64]
+        exclude-patterns: [glam, parry3d-f64, rand_chacha]
         update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /

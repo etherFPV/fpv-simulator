@@ -48,7 +48,8 @@ Les tickets sont bienvenus. Le code n'est pas encore assez stable pour des contr
 
 ## Mises à jour et versions
 
-- **Bibliothèques** : Dependabot propose des mises à jour chaque lundi. Contrôles verts : elles sont fusionnées seules. Exception : `glam`, `parry3d-f64` et `libm`, qui changent les vols ou les cartes, et demandent les essais de vol sur une machine équipée.
+- **Bibliothèques Rust** : Dependabot propose des mises à jour chaque lundi. Contrôles verts : elles sont fusionnées seules, sauf si une bibliothèque de calcul (`glam`, `parry3d-f64`, `rand_chacha`…) change : il faut alors les essais de vol sur une machine équipée. `libm` et `rmcp` restent figées.
+- **Actions GitHub** : proposées aussi, fusionnées à la main.
 - **Version** : `version` de `rust/Cargo.toml`, puis une étiquette git du même numéro (`v0.1.0`). GitHub contrôle le code et prépare un brouillon avec les outils Rust pour Linux. Il devient public seulement quand un responsable le publie.
 - **Jeu complet** : `scripts/empaqueter.sh`, sur une machine où Unreal est installé. GitHub ne peut pas le compiler.
 
