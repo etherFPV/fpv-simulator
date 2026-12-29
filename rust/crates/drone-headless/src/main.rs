@@ -101,6 +101,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --betaflight FICHIER   external/betaflight/obj/main/betaflight_SITL.elf
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
   --partie PARTIE        complet : plein ou faible, la batterie
+                         lecon : 1 ou 2, ce vol seulement
   --rapport FICHIER      complet : report.json produit avec physics.toml
   --paquet DOSSIER       duel : un paquet `.dsmap` hors du catalogue, à la place de la carte du mode
   --reseau isole         Betaflight dans un réseau à part, comme en partie à plusieurs ; code 4 si le
