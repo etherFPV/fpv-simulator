@@ -30,7 +30,7 @@ Leçons en données. Seul code ajouté au jeu : la silhouette d'une personne (ci
 Emplacement : `etherfpv.base`. Une extension séparée passerait par l'installation signée, et le pilote d'essai ne lit que `etherfpv.base` ; à déplacer quand `etherfpv.telepilote-fr` existera.
 
 ### La personne se voit
-On n'apprend pas à garder ses distances avec quelqu'un qu'on ne voit pas. Une leçon peut déclarer `person_m`, le point du sol où se tient une personne simulée. Le jeu y dessine une silhouette debout de 1,75 m, en formes simples comme la manche à air : jambes, buste, bras, tête, sans visage, couleurs neutres. Elle n'existe que dans les leçons qui la déclarent. Elle n'a ni corps ni choc : le drone la traverse, et c'est une faute ; la fiche le dit.
+On n'apprend pas à garder ses distances avec quelqu'un qu'on ne voit pas. Une leçon peut déclarer `person_m`, le point du sol où se tient une personne simulée. Le jeu y dessine une silhouette debout de 1,75 m, en formes simples comme la manche à air : jambes, buste, bras, tête, sans visage, couleurs neutres. Elle n'existe que dans les leçons qui la déclarent. Depuis le 29/12/2026, le drone la heurte (corps dans `drone-core/src/person.rs`), la toucher est une faute dite même après la fin de l'essai, et la distance au sol s'affiche en direct.
 
 - Les règles mesurent depuis des zones posées au même point : un essai le contrôle.
 - Elle est à découvert, loin du préau, 27,5 m à l'ouest de la borne 40. Du départ, face au nord, elle est à 43° à gauche : dans l'image. Sous le préau ou à côté, elle était hors de l'image.

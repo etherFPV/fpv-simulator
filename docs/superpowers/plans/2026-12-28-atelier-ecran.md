@@ -165,7 +165,7 @@ Fichiers : `DroneUiWorkshop.h`, `DroneUiWorkshopScreens.cpp`, interface et faux 
 - L'atelier s'ouvre sur le drone que le joueur vole, s'il vient de l'atelier.
 - Reste une attente sur le fil du menu : ouvrir les réglages Betaflight dans les 0,2 s qui suivent la sortie de l'atelier.
 - [x] `unreal.sh essai-atelier` : `DroneAtelier.Montage` (sans image ; fermeture en moins de 5 ms ; [Mesuré] 0,2 à 3,0 ms en six fermetures), puis `DroneUiJeu.Atelier` au clavier ; dossier temporaire, drone composé, vol ; batterie changée, second vol, masse volée différente (642 puis 697 g). Vu échouer : seconde liste jamais reprise, donc premier montage gardé.
-- [ ] Course avec adversaires (`rivals_fly` rend 0 pour un drone composé [Mesuré, `essai.c`], à voir à l'écran) : refusée avant le vol, avec la raison. Le programme adverse prend le drone du joueur dans l'extension, où un drone composé n'existe pas [Lu].
+- [x] Course avec adversaires (`rivals_fly` rend 0 pour un drone composé [Mesuré, `essai.c`]) : refusée avant le vol, avec la raison, vue à l'écran (décision 93). Le programme adverse prend le drone du joueur dans l'extension, où un drone composé n'existe pas [Lu].
 - [ ] Cinq vérifications de suite, menu ouvert : cinq réussites. Sinon, limiter les images du menu pendant le vol, sans toucher aux seuils.
 - [ ] Jeu empaqueté, manette virtuelle : le parcours du but, en entier. Puis `essai`, `essai-petit`, `essai-reference`, `essai-menus` : inchangés.
 

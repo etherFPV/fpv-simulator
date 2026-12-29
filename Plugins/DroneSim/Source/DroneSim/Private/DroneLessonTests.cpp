@@ -3,6 +3,7 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -129,6 +130,35 @@ bool FDroneSimLessonLanguageTest::RunTest(const FString&)
 	Compare(TEXT("échec"), TEXT("Too low."));
 	End.bSuccess = End.Saved->bDone = true;
 	Compare(TEXT("réussite"), TEXT("Lesson finished"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLessonPersonTest, "DroneSim.Lecon.Personne",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** La distance affichée est au sol, et 30 ne s'affiche jamais à moins de 30 m ; la faute se dit à la place du reste. */
+bool FDroneSimLessonPersonTest::RunTest(const FString&)
+{
+	FDroneLessonFlight Lesson;
+	double Place[3] = { 10, 20, 50 };
+	TestTrue(TEXT("sans personne, rien"), Lesson.PersonLine(Place, false).IsEmpty());
+	Lesson.Person = { { 10, 50, 0 }, {}, DS_SHAPE_BOX };
+	TestTrue(TEXT("au sol, sans la hauteur"), Lesson.PersonLine(Place, false).Contains(TEXT(" 30 m")));
+	TestTrue(TEXT("en anglais"), Lesson.PersonLine(Place, true).Contains(TEXT("Person: 30 m")));
+	Place[1] = 20.01;
+	TestTrue(TEXT("juste en dessous"), Lesson.PersonLine(Place, false).Contains(TEXT(" 29 m")));
+
+	// Touchée après un essai réussi : plus de « réussi », mais le compte gardé reste.
+	auto Shows = [&](const FString& Text) { return Lesson.Lines(FString(), false).ContainsByPredicate([&](const FDroneLessonLine& L) { return L.Text.Contains(Text); }); };
+	Lesson.End.Emplace().bSuccess = true;
+	Lesson.End->Saved = FDroneLessonProgress{ 1, 3, 3, false };
+	const FString Passed = DroneSim::Said(TEXT("lecon.reussi"), false);
+	TestTrue(TEXT("réussi"), Shows(Passed));
+	DsEvent Touch = {};
+	Touch.kind = DS_EVENT_GAME;
+	Touch.object = DS_GAME_LESSON_PERSON;
+	Lesson.Handle(nullptr, Touch);
+	TestTrue(TEXT("la faute d'abord"), Lesson.End->bPerson && !Shows(Passed) && Shows(TEXT("1/3")));
 	return true;
 }
 

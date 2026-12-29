@@ -375,6 +375,7 @@ dependencies = [
  "drone-power",
  "drone-rules",
  "drone-runtime",
+ "dscol",
  "glam",
  "libc",
  "libm",

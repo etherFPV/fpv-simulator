@@ -71,6 +71,8 @@ pub struct Tick<'a> {
     pub sticks: Option<[f64; 4]>,
     /// Somme des impulsions de contact du pas, N·s.
     pub impulse: f64,
+    /// Le choc le plus fort du pas est contre la personne de la leçon.
+    pub person: bool,
     /// Dégâts actifs : le drone garde ce qu'un choc lui a fait.
     pub fragile: bool,
     pub pilot: &'a Pilot,
@@ -498,6 +500,7 @@ impl Game {
             },
             takeoff: out.contains(&GameEvent::Takeoff),
             crashed: out.iter().any(|e| matches!(e, GameEvent::Crash { .. })),
+            person: tick.person,
             left_map,
             armed: tick.pilot.armed,
             assisted: tick.pilot.assisted,

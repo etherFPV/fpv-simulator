@@ -1007,17 +1007,11 @@ bool UDroneSimSubsystem::ReadWind()
 		return true;
 	}
 	bWallWind = Weather.obstacles == DS_OBSTACLES_FELT;
-	const TActorIterator<ADroneGeneratedMap> Map(GetWorld());
-	// Le vent annoncé est celui du dehors : les murs d'une maison l'arrêtent.
-	// Sur un autre monde, rien ne tombe.
-	FallText = (Map && Map->IsIndoors()) || FindOtherWorld() ? FString() : DroneSim::FallText(Weather, GetFlightView().bEnglish);
+	// Dans une maison fermée, ni vent ni pluie : rien à dire. Sur un autre monde, rien ne tombe.
+	FallText = Weather.closed || FindOtherWorld() ? FString() : DroneSim::FallText(Weather, GetFlightView().bEnglish);
 	WeatherText = DroneSim::WindText(Weather, GetFlightView().bEnglish);
-	if (bWallWind && Map && Map->IsIndoors())
-	{
-		WeatherText = Said(TEXT("meteo.dehors"), { { TEXT("vent"), WeatherText } });
-	}
-	bTurbulent = Weather.gust_mps > 0 && Weather.turbulence > 0;
-	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f murs=%d"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter, bWallWind);
+	bTurbulent = !Weather.closed && Weather.gust_mps > 0 && Weather.turbulence > 0;
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_METEO choix=%s graine=%llu vent=%.1f rafale=%.1f air=%.3f visibilite=%.0f abri=%.0f murs=%d ferme=%d texte=%s"), *Id, Weather.seed, Weather.wind_mps, Weather.gust_mps, Weather.rho, Weather.visibility_m, Weather.shelter, bWallWind, Weather.closed, *WeatherText);
 	return true;
 }
 

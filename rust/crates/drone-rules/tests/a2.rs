@@ -130,7 +130,7 @@ fn stage(text: &str, step: u32) -> Flying {
 fn step_of(f: &Flying) -> Option<u32> {
     let step = |(_, e): &(usize, LessonEvent)| match e {
         LessonEvent::Step { index } => Some(*index),
-        LessonEvent::TryEnd { .. } => None,
+        _ => None,
     };
     f.told.iter().filter_map(step).next_back()
 }
@@ -444,6 +444,37 @@ fn every_rule_holds_at_every_step() {
         "",
     );
     assert_eq!(rush(&anywhere), (Some(1), SUCCESS));
+}
+
+/// Toucher la personne est une faute dite à part, même doucement, et une seule fois. D'habitude les
+/// 30 m ont déjà arrêté l'essai : le drone vole encore, et c'est dit quand même.
+#[test]
+fn touching_the_person_is_told() {
+    let touch = |f: &mut Flying, steps| {
+        (f.person, f.impulse) = (true, 0.01);
+        f.stay(steps, from_person(0.2, 0.0, 1.0));
+        (f.person, f.impulse) = (false, 0.0);
+    };
+    let told = |f: &Flying| f.told.iter().filter(|e| e.1 == LessonEvent::Person).count();
+    // Pendant l'essai : la faute grave d'abord, sans autre conseil.
+    let mut f = stage(ONE_TO_ONE, 2);
+    touch(&mut f, 20);
+    assert_eq!(end(&f, ONE_TO_ONE), Some((Outcome::Person, None)));
+    assert_eq!(told(&f), 0);
+    let said = lesson(ONE_TO_ONE).explain(Outcome::Person, None).unwrap();
+    assert!(said.fr.contains("touché la personne") && said.en.contains("hit the person"));
+    // Après la fin : l'échec reste celui des 30 m, puis la faute se dit une fois jusqu'au retour.
+    let mut f = stage(ONE_TO_ONE, 2);
+    f.stay(10, from_person(20.0, 45.0, 5.0));
+    for _ in 0..3 {
+        touch(&mut f, 20);
+        f.stay(20, from_person(2.0, 0.0, 1.0));
+    }
+    assert_eq!(end(&f, ONE_TO_ONE), failed(NEAR));
+    assert_eq!(told(&f), 1);
+    f.respawn();
+    touch(&mut f, 20);
+    assert_eq!(told(&f), 2);
 }
 
 /// Passe la borne 40 à `speed` m/s, réagit après `reaction_s`, puis freine à `braking` m/s².

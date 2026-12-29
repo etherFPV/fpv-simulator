@@ -19,7 +19,7 @@ _Static_assert(offsetof(DsSeatState, position_m) == 24, "position_m");
 _Static_assert(offsetof(DsSeatState, battery_v) == 136, "battery_v");
 _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
-_Static_assert(sizeof(DsWeather) == 120, "DsWeather");
+_Static_assert(sizeof(DsWeather) == 128, "DsWeather");
 _Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
 _Static_assert(sizeof(DsGameState) == 208, "DsGameState");
 _Static_assert(offsetof(DsGameState, has_delta) == 56, "has_delta");
@@ -334,7 +334,7 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   for (int k = 22; k < 27; k++) VERIFIER(!strcmp(v.contents[k].kind, "lesson"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.13.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.14.0"));
     /* L'anneau et le bando proposent des ambiances ; la première est celle par défaut. */
     VERIFIER(un->look_count == (k == 3 || k == 4 ? 3 : 0));
     /* Les deux cartes fermées sont faites pour le petit drone. */

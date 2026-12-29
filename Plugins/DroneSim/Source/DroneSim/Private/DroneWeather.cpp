@@ -64,6 +64,10 @@ bool DroneSim::HasFog(const DsWeather& Weather)
 
 FString DroneSim::WindText(const DsWeather& Weather, bool bEnglish)
 {
+	if (Weather.closed)
+	{
+		return FString();
+	}
 	if (Weather.gust_mps <= 0)
 	{
 		return Said(TEXT("meteo.aucun_vent"), bEnglish);

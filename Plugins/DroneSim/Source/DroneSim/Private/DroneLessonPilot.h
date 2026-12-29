@@ -10,7 +10,7 @@ namespace DroneSim
 {
 /**
  * Vol d'essai des leçons 1, 3, 4 et 5, et des trois leçons de préparation A2 (21 : un pour un, 22 : arrêt,
- * 23 : trois mètres par seconde), jusqu'à leur réussite. Suppose les réglages Betaflight du premier lancement.
+ * 23 : trois mètres par seconde), jusqu'à leur réussite ; 24 : droit sur la personne de « un pour un », donnée par `Last`. Suppose les réglages Betaflight du premier lancement.
  * C++ simple, sans Unreal : se vole aussi avec la bibliothèque seule et le vrai Betaflight.
  */
 class FLessonPilot
@@ -101,6 +101,16 @@ public:
 			Goal[1] += bFirst ? 0 : 47;
 			Goal[2] = Start[2] + 3;
 			Most = 2.3;
+		}
+		else if (Lesson == 24)
+		{
+			Goal[2] = Start[2] + 1.3;
+			if (S.position_m[2] > Start[2] + 0.8)
+			{
+				Goal[0] = Last[0];
+				Goal[1] = Last[1];
+			}
+			Most = 5;
 		}
 		const double Dx = Goal[0] - S.position_m[0], Dy = Goal[1] - S.position_m[1], Far = std::hypot(Dx, Dy);
 		const double Speed = Far > 0 ? std::fmin(Far, Most) / Far : 0;
