@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 35;
+pub const DS_API_VERSION: u32 = 36;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -31,6 +31,8 @@ pub const DS_ERROR_AIR: i32 = 9;
 pub const DS_ERROR_WIND: i32 = 10;
 /// Leçon demandée sur une autre carte, avec un autre drone ou hors de la Terre.
 pub const DS_ERROR_LESSON: i32 = 11;
+/// Partie contre l'ordinateur, sur un système qui ne permet pas d'isoler Betaflight du réseau.
+pub const DS_ERROR_NETWORK: i32 = 12;
 
 pub const DS_PHASE_STARTING: u32 = 0;
 pub const DS_PHASE_FLYING: u32 = 1;
@@ -102,6 +104,13 @@ pub const DS_WORLD_NO_AIR: u64 = 0;
 /// Le préréglage du monde a changé, mais les réglages du joueur sont gardés. Pour les remplacer :
 /// `reset_world_settings`, avant un autre `start`.
 pub const DS_WORLD_SETTINGS_KEPT: u64 = 1;
+/// Ports de Betaflight. `object` : `DS_NETWORK_*` ; `text` : le détail. Le vol continue.
+pub const DS_EVENT_NETWORK: u32 = 21;
+/// Le système refuse d'isoler Betaflight : tout le réseau local peut le joindre pendant ce vol. À
+/// dire au joueur. Envoyé au lancement, puis une fois en vol.
+pub const DS_NETWORK_OPEN: u64 = 0;
+/// Betaflight est isolé, mais Configurator ne peut pas s'y brancher : port 5761 déjà pris.
+pub const DS_NETWORK_NO_CONFIGURATOR: u64 = 1;
 /// Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
 /// grande.
 pub const DS_OBSTACLES_IGNORED: u32 = 0;

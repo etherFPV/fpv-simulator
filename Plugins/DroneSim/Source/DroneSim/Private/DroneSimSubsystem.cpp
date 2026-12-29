@@ -1144,7 +1144,8 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 	const FString Text = DroneSim::EventText(Event, GetFlightView().bEnglish, Name);
 	if (!Text.IsEmpty())
 	{
-		Say(Text, 5);
+		// Ports ouverts au réseau : le temps de le lire et de quitter le vol.
+		Say(Text, Event.kind == DS_EVENT_NETWORK && Event.object == DS_NETWORK_OPEN ? 15 : 5);
 	}
 	switch (Event.kind)
 	{

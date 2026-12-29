@@ -26,7 +26,7 @@ const MAX_FDS: usize = 3 + STREAMS;
 /// des ports, il les ferait croire occupés [Mesuré : 3 courses sur 123]. L'un attend donc l'autre.
 static BIRTH: Mutex<()> = Mutex::new(());
 
-fn alone() -> MutexGuard<'static, ()> {
+pub(crate) fn alone() -> MutexGuard<'static, ()> {
     BIRTH.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -39,16 +39,18 @@ pub fn spawn(command: &mut Command) -> io::Result<Child> {
 /// Où Betaflight ouvre ses ports.
 #[derive(Clone, Debug, Default)]
 pub enum Network {
-    /// Sur la machine : Configurator peut s'y brancher, et tout le réseau local aussi.
+    /// Sur la machine : Configurator peut s'y brancher, et tout le réseau local aussi. Un vol du jeu
+    /// ne s'y replie jamais sans le dire au joueur.
     #[default]
     Shared,
     /// Dans un espace que seul le jeu atteint. Un espace par drone : les ports sont fixes.
+    /// Configurator n'y entre que par [`crate::SitlProcess::open_to_configurator`].
     Own(Arc<Space>),
 }
 
 impl Network {
-    /// Refus : le système ne le permet pas, comme Ubuntu 24.04 sans réglage. Ne jamais continuer
-    /// alors avec `Shared`.
+    /// Refus : le système ne le permet pas, comme Ubuntu 24.04 sans réglage. Une partie à plusieurs
+    /// ne continue jamais alors avec `Shared` ; un vol seul le peut, si le joueur en est averti.
     pub fn own() -> io::Result<Self> {
         let space = Space::open().map_err(explain)?;
         Ok(Self::Own(Arc::new(space)))
@@ -59,7 +61,9 @@ impl Network {
         let busy = |port| move |source| LinkError::PortBusy { port, source };
         if let Self::Own(_) = self {
             let seen = exposed_ports().map_err(LinkError::io("Lecture des ports ouverts"))?;
-            return match seen.first() {
+            // 5761 peut être notre relais, ou un programme qui ne gêne que lui. Un Betaflight visible
+            // se trahit de toute façon par 9003 et 9004, qu'il ouvre toujours.
+            return match seen.iter().find(|port| **port != CONFIGURATOR_PORT) {
                 Some(&port) => Err(busy(port)(io::Error::other("visible sur la machine"))),
                 None => Ok(()),
             };
@@ -136,8 +140,8 @@ impl Space {
     }
 }
 
-/// Ports de Betaflight ouverts sur la machine, hors de tout espace à part. Une partie en réseau
-/// exige une liste vide. Erreur : on ne sait pas, donc pas de partie.
+/// Ports de Betaflight ouverts sur la machine, hors de tout espace à part, relais de Configurator
+/// compris. Une partie en réseau exige une liste vide. Erreur : on ne sait pas, donc pas de partie.
 pub fn exposed_ports() -> io::Result<Vec<u16>> {
     exposed_in(|name| fs::read_to_string(format!("/proc/thread-self/net/{name}")))
 }

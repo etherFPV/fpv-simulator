@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 35
+#define DS_API_VERSION 36
 
 #define DS_OK 0
 
@@ -66,6 +66,11 @@
  Leçon demandée sur une autre carte, avec un autre drone ou hors de la Terre.
  */
 #define DS_ERROR_LESSON 11
+
+/*
+ Partie contre l'ordinateur, sur un système qui ne permet pas d'isoler Betaflight du réseau.
+ */
+#define DS_ERROR_NETWORK 12
 
 #define DS_PHASE_STARTING 0
 
@@ -226,6 +231,22 @@
  `reset_world_settings`, avant un autre `start`.
  */
 #define DS_WORLD_SETTINGS_KEPT 1
+
+/*
+ Ports de Betaflight. `object` : `DS_NETWORK_*` ; `text` : le détail. Le vol continue.
+ */
+#define DS_EVENT_NETWORK 21
+
+/*
+ Le système refuse d'isoler Betaflight : tout le réseau local peut le joindre pendant ce vol. À
+ dire au joueur. Envoyé au lancement, puis une fois en vol.
+ */
+#define DS_NETWORK_OPEN 0
+
+/*
+ Betaflight est isolé, mais Configurator ne peut pas s'y brancher : port 5761 déjà pris.
+ */
+#define DS_NETWORK_NO_CONFIGURATOR 1
 
 /*
  Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop

@@ -2,6 +2,7 @@
 use crate::eeprom::{EepromStore, verify};
 use crate::msp::{CONFIGURATOR_PORT, GAME_PORT, MspClient};
 use crate::priority::{Priority, priority_of, raise_current_thread};
+use crate::relay::Relay;
 use crate::space::{self, Network, listening};
 use crate::{LinkError, orphan, quiet_start};
 use std::fs::{self, File};
@@ -54,6 +55,7 @@ pub struct SitlProcess {
     paths: SitlPaths,
     store: EepromStore,
     child: Running,
+    relay: Option<Relay>,
     _same_thread: PhantomData<*const ()>,
 }
 
@@ -84,8 +86,20 @@ impl SitlProcess {
             paths,
             store,
             child,
+            relay: None,
             _same_thread: PhantomData,
         })
+    }
+
+    /// Dans un espace isolé, rend le port 5761 à Configurator, sur cet ordinateur seulement, jusqu'à
+    /// la fin du vol, relances comprises. Un refus, comme un port déjà pris, n'empêche pas de voler.
+    ///
+    /// Avant `raise_current_thread` : le relais ne doit pas avoir la priorité du vol.
+    pub fn open_to_configurator(&mut self) -> io::Result<()> {
+        if let Network::Own(_) = self.network {
+            self.relay = Some(Relay::open(&self.network, self.pid())?);
+        }
+        Ok(())
     }
 
     /// Coûte un appel système ; une fois par dixième de seconde suffit.
@@ -103,6 +117,9 @@ impl SitlProcess {
         let _lock = self.store.lock()?;
         self.child.stop();
         self.child = start(&self.network, &self.paths, &self.store, cancelled)?;
+        if let Some(relay) = &self.relay {
+            relay.follow(self.pid());
+        }
         Ok(())
     }
 
@@ -146,6 +163,7 @@ impl SitlProcess {
 
 impl Drop for SitlProcess {
     fn drop(&mut self) {
+        self.relay = None;
         self.child.stop();
         orphan::forget(&self.paths.workdir);
         // Un fichier abîmé sera signalé au prochain lancement.

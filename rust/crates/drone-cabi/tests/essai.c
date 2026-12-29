@@ -3,12 +3,15 @@
  * Sans Betaflight : contrat et erreurs. Avec : un vol, puis 20 ouvertures et fermetures. */
 #define _GNU_SOURCE
 #include "drone_sim.h"
+#include <arpa/inet.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -112,6 +115,7 @@ static const char UN_PASSAGE[] = PORTIQUE "]}";
 static char joueur[] = "/tmp/essai-atelier-XXXXXX"; /* dossier du joueur */
 #define COMPOSE "local/generic-5in-2"
 static uint32_t vus, jeu; /* genres d'événements, puis événements du jeu */
+static int reseau[2]; /* DS_EVENT_NETWORK reçus, par DS_NETWORK_* */
 static void evenements(void) {
   DsEvent e[8];
   uint32_t n;
@@ -120,6 +124,7 @@ static void evenements(void) {
     for (uint32_t i = 0; i < n; i++) {
       vus |= 1u << e[i].kind;
       if (e[i].kind == DS_EVENT_GAME) jeu |= 1u << e[i].object;
+      if (e[i].kind == DS_EVENT_NETWORK) reseau[e[i].object]++;
       if (e[i].text[0]) printf("  pas %llu : %s\n", (unsigned long long)e[i].step, e[i].text);
     }
   } while (n == 8);
@@ -1695,7 +1700,7 @@ static void evenements_duel(void) {
 }
 #define DUEL(place, quoi) (duel_vu[place] >> (quoi) & 1)
 
-static void ouvrir_duel(const char *base, char **a, const char *programme) {
+static void preparer_duel(const char *base, char **a, const char *programme) {
   DsCatalog *c;
   char dossier[512];
   snprintf(dossier, sizeof dossier, "%s/rival-duel", a[2]);
@@ -1707,6 +1712,9 @@ static void ouvrir_duel(const char *base, char **a, const char *programme) {
   VERIFIER(api->set_damage(s, DS_DAMAGE_REALISTIC) == DS_OK);
   VERIFIER(api->close_catalog(c) == DS_OK && api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
+}
+static void ouvrir_duel(const char *base, char **a, const char *programme) {
+  preparer_duel(base, a, programme);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
   memset(duel_vu, 0, sizeof duel_vu);
 }
@@ -1981,6 +1989,98 @@ static void cycles(const char *base, char **a) {
   snprintf(c, sizeof c, "for p in $(pgrep -x betaflight_SITL); do readlink /proc/$p/cwd; done | grep -q '^%s'", a[2]);
   VERIFIER(system(c) != 0);
   free(toml);
+}
+
+/* Prise reliée à ce port ; un refus rend -1. En UDP, un premier paquet vide fait dire au système que personne n'écoute. */
+static int joindre(int genre, const char *adresse, int port) {
+  struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+  struct timeval attente = {.tv_sec = 1};
+  int f = socket(AF_INET, genre, 0);
+  VERIFIER(f >= 0 && inet_pton(AF_INET, adresse, &a.sin_addr) == 1);
+  setsockopt(f, SOL_SOCKET, SO_RCVTIMEO, &attente, sizeof attente);
+  int refus = connect(f, (struct sockaddr *)&a, sizeof a);
+  if (!refus && genre == SOCK_DGRAM) {
+    char c;
+    refus = send(f, "", 0, 0) || (recv(f, &c, 1, 0) < 0 && errno == ECONNREFUSED);
+  }
+  return refus ? close(f), -1 : f;
+}
+
+/* Ports de Betaflight joignables par cette adresse, un bit par port, dans l'ordre 5761, 5762, 9003, 9004. */
+static int joignables(const char *adresse) {
+  static const int PORTS[][2] = {{SOCK_STREAM, 5761}, {SOCK_STREAM, 5762}, {SOCK_DGRAM, 9003}, {SOCK_DGRAM, 9004}};
+  int vu = 0;
+  for (int k = 0; k < 4; k++) {
+    int f = joindre(PORTS[k][0], adresse, PORTS[k][1]);
+    if (f >= 0) vu |= 1 << k, close(f);
+  }
+  printf("Par %s : %d%d%d%d\n", adresse, vu & 1, vu >> 1 & 1, vu >> 2 & 1, vu >> 3);
+  return vu;
+}
+
+/* Première question de Betaflight Configurator : la version. */
+static int configurator_repond(void) {
+  char r[3] = "";
+  int f = joindre(SOCK_STREAM, "127.0.0.1", 5761);
+  if (f < 0) return 0;
+  int oui = send(f, "$M<\0\1\1", 6, 0) == 6 && recv(f, r, 3, MSG_WAITALL) == 3 && !memcmp(r, "$M>", 3);
+  return close(f), oui;
+}
+
+/* Vol du joueur, jusqu'à ce que Betaflight réponde au jeu. */
+static void voler_ici(char **a) {
+  size_t n;
+  char *toml = lire(fiche, &n);
+  DsSeatState e;
+  ouvrir(toml, n);
+  free(toml);
+  VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_OK);
+  const double depart = maintenant();
+  do {
+    dormir(0.02), evenements();
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && maintenant() - depart < 25 && !VU(DS_EVENT_FAILED));
+  } while (e.phase != DS_PHASE_FLYING || !e.has_report);
+}
+
+/* 192.0.2.1, donnée par scripts/isoler.sh, tient lieu d'adresse sur le réseau local. */
+#define RESEAU_LOCAL "192.0.2.1"
+
+/* Pendant un vol, le réseau local ne joint rien ; Configurator, sur cet ordinateur, joint 5761 et rien d'autre. */
+static void ports(const char *base, char **a) {
+  (void)base;
+  voler_ici(a);
+  VERIFIER(joignables(RESEAU_LOCAL) == 0 && joignables("127.0.0.2") == 0);
+  VERIFIER(joignables("127.0.0.1") == 1);
+  dormir(0.5); /* un seul client à la fois */
+  VERIFIER(configurator_repond() && !VU(DS_EVENT_NETWORK));
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  VERIFIER(joignables("127.0.0.1") == 0);
+}
+
+/* Système qui refuse d'isoler un programme, comme Ubuntu 24.04 : le vol seul part et le joueur est averti deux fois ;
+   contre un adversaire, ou si l'isolement est exigé, rien ne part. scripts/essai-c.sh impose ce refus. */
+static void ports_ouverts(const char *base, char **a) {
+  voler_ici(a);
+  VERIFIER(reseau[DS_NETWORK_OPEN] == 2 && reseau[DS_NETWORK_NO_CONFIGURATOR] == 0);
+  /* L'avertissement dit vrai, et l'essai « ports » sait donc voir un port ouvert. */
+  VERIFIER(joignables(RESEAU_LOCAL) == 15);
+  dormir(0.5);
+  VERIFIER(configurator_repond());
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+
+  preparer_duel(base, a, getenv("DRONE_PILOTE"));
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_ERROR_NETWORK);
+  VERIFIER(joignables("127.0.0.1") == 0 && api->destroy(s) == DS_OK);
+  size_t n;
+  char *toml = lire(fiche, &n);
+  ouvrir(toml, n);
+  free(toml);
+  setenv("DRONE_RESEAU", "isole", 1);
+  VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_ERROR_NETWORK);
+  VERIFIER(joignables("127.0.0.1") == 0 && api->destroy(s) == DS_OK);
+  s = NULL;
 }
 
 /* Un fichier du joueur est remplacé d'un coup : un autre fichier prend son nom, sans rester à moitié écrit. */
@@ -2359,6 +2459,8 @@ static const struct {
     {"duel_pose", duel_pose, "DRONE_BASE"},
     {"duel", duel, "DRONE_BASE"},
     {"cycles", cycles, "DRONE_BASE"},
+    {"ports", ports, "DRONE_BASE"},
+    {"ports_ouverts", ports_ouverts, "DRONE_BASE"},
 };
 #define NOMBRE_SCENES (sizeof SCENES / sizeof *SCENES)
 

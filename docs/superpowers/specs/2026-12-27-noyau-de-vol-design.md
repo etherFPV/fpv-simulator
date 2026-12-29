@@ -44,7 +44,7 @@ Tout le code est dans un seul dépôt.
 - Betaflight est GPL-3.0 : programme séparé, relié par UDP. Toute distribution devra fournir ses sources. Validation juridique avant une sortie commerciale.
 - Le CLUF d'Unreal interdit toute combinaison qui imposerait une autre licence au moteur.
 - **Priorité** : [Mesuré] les limites du compte interdisent toute priorité élevée. Prérequis : autoriser le temps réel ou un nice négatif dans la configuration NixOS (`security.pam.loginLimits`), à appliquer par l'utilisateur.
-- **Réseau** : [Mesuré] Betaflight écoute sur toutes les interfaces, sans protection. Le pare-feu doit bloquer 9003 et 9004 en UDP, 5761 et 5762 en TCP. Le jeu avertit s'il n'est pas actif.
+- **Réseau** : [Mesuré] Betaflight écoute sur toutes les interfaces, sans protection. Il vole donc dans un réseau isolé ; le jeu ne rend que 5761, sur 127.0.0.1, à Configurator. Si le système refuse l'isolement, un vol sans adversaire reste possible et le jeu avertit que les ports sont ouverts (décision 91).
 - Licences des crates : contrôle par `cargo-deny`. `triple_buffer` est en MPL-2.0, avis et sources à fournir en cas de distribution.
 - Rust 1.101.0, figé dans `rust-toolchain.toml`, édition 2024. Monter de version est un changement volontaire.
 

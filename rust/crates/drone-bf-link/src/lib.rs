@@ -2,7 +2,8 @@
 //!
 //! - [`SitlProcess`] : lancer, surveiller, relancer et arrêter le programme.
 //! - [`SitlLink`] : échanges UDP à 1 kHz, sans attente ni allocation.
-//! - [`Network`] : ports de Betaflight sur la machine, ou dans un réseau à part.
+//! - [`Network`] : ports de Betaflight sur la machine, ou dans un réseau à part ; un relais y rend
+//!   alors 5761 à cet ordinateur.
 //! - [`MspClient`] : état, blocages d'armement et réglages, hors du thread de simulation.
 //! - [`TuningState`] : lire et appliquer les réglages du pilote, sans vol en cours.
 //!
@@ -18,6 +19,7 @@ mod priority;
 mod process;
 mod quiet_start;
 mod rates;
+mod relay;
 mod required;
 mod space;
 mod status;
