@@ -226,7 +226,7 @@ bool FDroneSimOsdSizeTest::RunTest(const FString&)
 		const TCHAR* Text;
 		float X, Y, Size = 1;
 	};
-	// Ce que DrawHUD et DrawRace peuvent montrer ensemble, à ses places.
+	// Ce que DrawHUD, DrawRace et DrawLesson peuvent montrer ensemble, à ses places.
 	const FLine Lines[] = {
 		{ TEXT("12:34.567"), 0.05f, 0.05f, 1.5f }, { TEXT("+12.345"), 0.05f, 0.13f }, { TEXT("Dernier  12:34.567"), 0.05f, 0.19f, 0.8f },
 		{ TEXT("Meilleur  12:34.567"), 0.05f, 0.235f, 0.8f }, { TEXT("3 tours  12:34.567"), 0.05f, 0.28f, 0.8f }, { TEXT("Record  12:34.567"), 0.05f, 0.325f, 0.8f },
@@ -235,7 +235,7 @@ bool FDroneSimOsdSizeTest::RunTest(const FString&)
 		{ TEXT("BETAFLIGHT NE RÉPOND PLUS"), 0.5f, 0.42f }, { TEXT("Baisse l'interrupteur d'armement : retour au départ"), 0.5f, 0.48f },
 		{ TEXT("PAS PRÊT"), 0.5f, 0.75f }, { TEXT("gaz non bas, drone trop incliné"), 0.5f, 0.81f },
 		{ TEXT("16.8 V   120 A   1300 mAh"), 0.05f, 0.90f }, { TEXT("DÉSARMÉ   ANGLE   ASSISTÉ"), 0.5f, 0.90f }, { TEXT("188 km/h   123.4 m"), 0.95f, 0.90f },
-		{ TEXT("Non classé : dégâts, météo"), 0.5f, 0.955f, 0.7f },
+		{ TEXT("Non classé : dégâts, météo"), 0.5f, 0.955f, 0.7f }, { TEXT("Person: 123 m along the ground"), 0.95f, 0.955f, 0.7f },
 	};
 	const UFont* Font = GEngine->GetMediumFont();
 	for (const FVector2D& Clip : { FVector2D(1280, 720), FVector2D(1920, 1080), FVector2D(2560, 1440) })
@@ -290,7 +290,7 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	for (const FDroneContent& One : Contents)
 	{
-		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.13.0") && !One.bCalibrated);
+		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.14.0") && !One.bCalibrated);
 		if (One.Kind == TEXT("map"))
 		{
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();

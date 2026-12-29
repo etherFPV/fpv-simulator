@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 35;
+pub const DS_API_VERSION: u32 = 36;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -150,6 +150,9 @@ pub const DS_GAME_NO_ROOM: u64 = 14;
 /// Petit drone posé sur le dos et encore armé : désarmer pour que le jeu le remette à l'endroit.
 /// Dit une fois par chute.
 pub const DS_GAME_ON_BACK: u64 = 15;
+/// Personne de la leçon touchée hors d'un essai, souvent juste après sa fin. Dit une fois par
+/// essai ; pendant un essai, c'est `DS_OUTCOME_PERSON`. `DS_TEXT_ADVICE` a le texte.
+pub const DS_GAME_LESSON_PERSON: u64 = 16;
 
 pub const DS_OUTCOME_SUCCESS: u32 = 0;
 pub const DS_OUTCOME_CRASH: u32 = 1;
@@ -166,6 +169,8 @@ pub const DS_OUTCOME_REFUSED: u32 = 8;
 pub const DS_OUTCOME_BETAFLIGHT: u32 = 9;
 /// Calcul du vol impossible : cet essai ne compte pas.
 pub const DS_OUTCOME_UNSTABLE: u32 = 10;
+/// Le drone a touché la personne de la leçon.
+pub const DS_OUTCOME_PERSON: u32 = 11;
 
 pub const DS_MODE_FREE: u32 = 0;
 pub const DS_MODE_RACE: u32 = 1;

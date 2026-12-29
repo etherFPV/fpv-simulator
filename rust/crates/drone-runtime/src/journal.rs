@@ -97,6 +97,7 @@ impl Header {
             "damage": c.damage as u64,
             "physics": drone_core::PHYSICS_VERSION,
             "weather_restarts": true,
+            "solid_person": true,
         });
         Self(v.to_string().into_bytes())
     }
@@ -110,8 +111,17 @@ impl Header {
 
     /// Faux pour un vol écrit quand le retour au départ gardait le temps de la météo.
     fn weather_restarts(bytes: &[u8]) -> bool {
+        Self::has(bytes, "weather_restarts")
+    }
+
+    /// Faux pour un vol écrit quand le drone traversait la personne d'une leçon.
+    fn solid_person(bytes: &[u8]) -> bool {
+        Self::has(bytes, "solid_person")
+    }
+
+    fn has(bytes: &[u8], rule: &str) -> bool {
         let v: Option<Value> = serde_json::from_slice(bytes).ok();
-        v.is_some_and(|v| v["weather_restarts"] == true)
+        v.is_some_and(|v| v[rule] == true)
     }
 
     fn read(bytes: &[u8], world: World) -> Option<(SimConfig, [u8; 32])> {
@@ -663,6 +673,7 @@ impl<'a> Replay<'a> {
         if !Header::weather_restarts(header) {
             sim.weather_time = WeatherTime::Old;
         }
+        sim.wants_person = Header::solid_person(header);
         Ok(Self {
             sim,
             scene: None,
@@ -842,7 +853,7 @@ impl<'a> Replay<'a> {
             Some(l) if !start.fresh => l.advice.iter().map(|a| a.last).max().unwrap_or(0),
             _ => 0,
         };
-        self.sim.follow_rivals(Some(&start.setup));
+        self.sim.enter(Some(&start.setup));
         self.referee = Some(Referee::new(start.setup, &self.sim, start.ns).ok()?);
         Some(())
     }
@@ -1229,6 +1240,64 @@ mod tests {
             let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
             assert_eq!(replay.run_to_end(), Ok(4));
             assert_eq!(replay.sim().weather_steps(), left);
+        }
+    }
+
+    /// Les pieds de la personne sont au-dessus du départ : le drone monte et les heurte. La faute est
+    /// dite. Un vol écrit quand il la traversait se rejoue comme il a été volé.
+    #[test]
+    fn the_person_of_a_lesson_stops_the_drone_but_not_in_an_old_flight() {
+        let text =
+            include_str!("../../../../extensions/etherfpv.base/data/lessons/a2-un-pour-un.toml");
+        let text = text.replace("[-37.5, 40.0, 0.0]\ntext", "[0.0, 0.09, 1.5]\ntext");
+        let lesson = Lesson::from_toml(&text, "etherfpv.base").unwrap();
+        assert_eq!(lesson.person_m, Some(DVec3::new(0.0, 0.09, 1.5)));
+        // Le départ de la carte est ailleurs que l'origine : la personne le suit.
+        let start = DVec3::new(2.0, -1.0, 0.0);
+        let mut setup = game::tests::setup();
+        setup.play = Play::Lesson(Arc::new(lesson));
+        let mut course = (*setup.course).clone();
+        course.start.position_m = start.to_array();
+        setup.course = Arc::new(course);
+        let mut config = sim().config().clone();
+        config.start.ground = start;
+        let world = game::tests::under(9.0);
+        let game = GameStart {
+            setup: Arc::new(setup),
+            ns: 0,
+            fresh: true,
+        };
+        let mut ticks = vec![];
+        encode_text(&mut ticks, GAME, &game_json(&game));
+        let pilot = Pilot {
+            armed: true,
+            assisted: true,
+            ..Pilot::default()
+        };
+        encode_pilot(&mut ticks, &pilot);
+        let climb = TickInput {
+            motors: Some([0.5; 4]),
+            ..TickInput::default()
+        };
+        (0..1_000).for_each(|_| encode_tick(&mut ticks, &climb, &mut None));
+        let header = Header::new(&config, [0; 32]).0;
+        let mut old: Value = serde_json::from_slice(&header).unwrap();
+        old.as_object_mut().unwrap().remove("solid_person");
+        for (header, solid) in [(header, true), (old.to_string().into_bytes(), false)] {
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &header).unwrap();
+            write_block(&mut file, TICKS, &ticks).unwrap();
+            let mut replay = Replay::new(&file, world.clone(), [0; 32]).unwrap();
+            assert_eq!(replay.run_to_end(), Ok(1_000));
+            let height = replay.sim().state().position.z;
+            assert_eq!(height < 1.5, solid, "{height} m");
+            let person = |(_, e): &(u64, GameEvent)| {
+                let GameEvent::Lesson(LessonEvent::TryEnd { outcome, .. }) = e else {
+                    return false;
+                };
+                *outcome == drone_rules::Outcome::Person
+            };
+            assert_eq!(replay.poll_game().iter().any(person), solid);
         }
     }
 

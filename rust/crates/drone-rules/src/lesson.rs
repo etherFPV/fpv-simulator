@@ -312,8 +312,8 @@ pub struct Lesson {
     pub drone: ContentId,
     pub flight: FlightMode,
     pub time_limit_s: f64,
-    /// Pieds d'une personne simulée, depuis le départ, en ENU : le jeu y montre une silhouette.
-    /// Les règles ne la lisent pas : elles mesurent depuis des zones posées au même endroit.
+    /// Pieds d'une personne simulée, depuis le départ, en ENU : le jeu y montre une silhouette, et
+    /// le drone la heurte. Les distances se mesurent depuis des zones posées au même endroit.
     pub person_m: Option<DVec3>,
     pub zones: Vec<LessonZone>,
     pub steps: Vec<LessonStep>,

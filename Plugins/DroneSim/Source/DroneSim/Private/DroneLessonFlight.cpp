@@ -144,22 +144,50 @@ void FDroneLessonFlight::Handle(DsSession* Session, const DsEvent& Event)
 	{
 		End.Emplace();
 		End->bSuccess = Event.data[0] == DS_OUTCOME_SUCCESS;
+		End->bPerson = Event.data[0] == DS_OUTCOME_PERSON;
 		End->bAdvice = Event.data[1] > 0;
 		End->Seen = int32(Event.data[2]);
 		End->Of = int32(Event.data[3]);
-		DsText Text = {};
-		if (DroneSim::Api()->get_game_text(Session, DS_TEXT_ADVICE, &Text) == DS_OK)
-		{
-			End->AdviceFr = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.fr));
-			End->AdviceEn = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.en));
-		}
+		ReadAdvice(Session);
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LECON fin=%.0f conseil=%s vu=%d/%d"), Event.data[0], *End->AdviceFr, End->Seen, End->Of);
+	}
+	else if (Event.kind == DS_EVENT_GAME && Event.object == DS_GAME_LESSON_PERSON)
+	{
+		// L'essai est déjà fini, ou n'a pas commencé : son résultat gardé ne change pas.
+		if (!End)
+		{
+			End.Emplace();
+		}
+		End->bSuccess = End->bAdvice = false;
+		End->bPerson = true;
+		ReadAdvice(Session);
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LECON personne touchee apres l'essai conseil=%s"), *End->AdviceFr);
 	}
 	else if (Event.kind == DS_EVENT_RECORD && Event.object == DS_RECORD_TRY && End)
 	{
 		End->Saved = FDroneLessonProgress{ int32(Event.data[0]), int32(Event.data[1]), int32(Event.data[2]), Event.data[3] > 0 };
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_LECON reussites=%.0f/%.0f total=%.0f terminee=%.0f"), Event.data[0], Event.data[1], Event.data[2], Event.data[3]);
 	}
+}
+
+void FDroneLessonFlight::ReadAdvice(DsSession* Session)
+{
+	DsText Text = {};
+	if (DroneSim::Api()->get_game_text(Session, DS_TEXT_ADVICE, &Text) == DS_OK)
+	{
+		End->AdviceFr = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.fr));
+		End->AdviceEn = UTF8_TO_TCHAR(reinterpret_cast<const char*>(Text.en));
+	}
+}
+
+FString FDroneLessonFlight::PersonLine(const double (&Place)[3], bool bEnglish) const
+{
+	if (Person.shape == DS_SHAPE_NONE)
+	{
+		return {};
+	}
+	const double Far = FMath::Sqrt(FMath::Square(Place[0] - Person.center_m[0]) + FMath::Square(Place[1] - Person.center_m[1]));
+	return DroneSim::Said(TEXT("lecon.personne"), bEnglish, { { TEXT("distance"), FString::FromInt(FMath::FloorToInt32(Far)) } });
 }
 
 void FDroneLessonFlight::Update(DsSession* Session, const DsGameState& Game, const DsSeatState& State)
@@ -210,7 +238,7 @@ TArray<FDroneLessonLine> FDroneLessonFlight::Lines(const FString& Refused, bool 
 		}
 		else
 		{
-			Say(bEnglish ? End->AdviceEn : End->AdviceFr, FColor::Yellow, 1);
+			Say(bEnglish ? End->AdviceEn : End->AdviceFr, End->bPerson ? FColor::Red : FColor::Yellow, 1);
 			if (End->bAdvice && End->Of > 1)
 			{
 				Say(Said(TEXT("lecon.vu"), { { TEXT("fois"), FString::FromInt(End->Seen) }, { TEXT("essais"), FString::FromInt(End->Of) } }), FColor::White);
@@ -281,7 +309,7 @@ void ADroneLessonZone::Follow(const FDroneLessonFlight& Lesson, const FVector& E
 		{
 			auto* Mesh = NewObject<UStaticMeshComponent>(this);
 			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Part.Shape, Part.Shape)));
-			// Ni choc ni ombre portée sur le drone : la physique ne la connaît pas.
+			// Ni choc ni ombre portée sur le drone : la physique de Rust a son propre corps.
 			Mesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 			DroneSim::Paint(*Mesh, Part.Color);
 			Mesh->SetupAttachment(RootComponent);
@@ -327,6 +355,8 @@ void ADroneOsd::DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	}
 	DrawNextGate(Game, bEnglish);
 	const DsSeatState& S = Sim.GetState();
+	// Sous la hauteur : les deux se comparent d'un coup d'œil.
+	Write(Sim.GetLesson().PersonLine(S.position_m, bEnglish), 0.95f, 0.955f, FColor::White, 0.7f);
 	if (!S.has_channels)
 	{
 		return;

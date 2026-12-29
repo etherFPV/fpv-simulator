@@ -2,7 +2,7 @@
 //! [`Sim`] sans jamais y écrire.
 use crate::{Phase, Pose, Sim, SimCommand, TickOutput, environment};
 use content_id::ContentId;
-use drone_core::{Environment, contact_points};
+use drone_core::{Environment, PERSON_ID, contact_points};
 use drone_course::Course;
 use drone_params::DroneParams;
 use drone_rules::{
@@ -90,6 +90,12 @@ impl GameSetup {
     pub(crate) fn has_rivals(&self) -> bool {
         matches!(&self.play, Play::Mode(m) if m.kind == Kind::Versus)
     }
+
+    /// Pieds de la personne d'une leçon, sur la carte.
+    pub(crate) fn person(&self) -> Option<DVec3> {
+        let from_start = self.play.lesson()?.person_m?;
+        Some(DVec3::from_array(self.course.start.position_m) + from_start)
+    }
 }
 
 pub(crate) fn calm() -> Option<Scenario> {
@@ -130,6 +136,7 @@ pub(crate) fn tick<'a>(sim: &Sim, done: &TickOutput, pilot: &'a Pilot) -> Tick<'
         attitude: s.attitude,
         sticks: sticks.map(|c| std::array::from_fn(|k| (f64::from(c[k]) - 1500.0) / 500.0)),
         impulse: done.impulse,
+        person: done.impact.is_some_and(|i| i.object_id == PERSON_ID),
         fragile: sim.damage().is_on(),
         pilot,
     }
@@ -391,7 +398,7 @@ pub(crate) mod tests {
         let _ = std::fs::remove_file(&path);
         let mut journal = None;
         let mut sim = Sim::new(config);
-        sim.follow_rivals(game.as_ref());
+        sim.enter(game.as_ref());
         let referee = |g| Referee::new(Arc::new(g), &sim, 0).unwrap();
         let mut referee = game.map(referee);
         let (mut told, mut times) = (vec![], vec![]);
@@ -481,7 +488,7 @@ pub(crate) mod tests {
     }
 
     /// Sol, et une étagère à `shelf` mètres au-dessus.
-    fn under(shelf: f32) -> World {
+    pub fn under(shelf: f32) -> World {
         use dscol::{Instance, Material, Mesh, Scene};
         let plane = |z: f32| Mesh {
             vertices: vec![

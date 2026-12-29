@@ -504,8 +504,8 @@ pub struct DsApi {
         error_len: usize,
     ) -> i32,
     /// Personne simulée de la leçon en cours : `center_m` est le point du sol où elle se tient,
-    /// celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Elle n'a
-    /// ni corps ni choc dans la physique. Mêmes erreurs que `get_game_text`.
+    /// celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Le
+    /// drone la heurte. Mêmes erreurs que `get_game_text`.
     pub get_lesson_person: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsLessonZone) -> i32,
     /// Duel en cours ou fini. `DS_ERROR_STATE` hors d'un duel, ou avant `start`. Suit `poll_events`,
     /// au rythme qu'on veut : les touches se jugent à chaque pas du vol, pas ici.

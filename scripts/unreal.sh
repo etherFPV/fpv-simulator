@@ -399,6 +399,22 @@ case "${1:-}" in
       ) &
       vols+=($!)
     done
+    (
+      # Droit sur la personne : les 30 m arrêtent l'essai, puis le drone la heurte, la faute est dite et il
+      # reste de son côté. Elle est en (27,5, 55), le départ en (65, 15).
+      J="$RACINE/travail/unreal-lecon-a2-personne"
+      preparer
+      rm -rf "$J/profil"
+      vol_essai -DroneMode=a2-un-pour-un -DroneMeteo=calme -DroneCarte=terrain-ecole -DroneEssaiClasse "-DroneProfil=$J/profil" -DroneVersPersonne
+      grep -ahoE 'DRONESIM_(LECON|ECHEC|CHOC).*' "$J/journal.txt" | sed "s/^/a2-personne : /" || true
+      grep -aq 'DRONESIM_LECON fin=3 ' "$J/journal.txt" && grep -aq 'DRONESIM_LECON personne touchee' "$J/journal.txt" &&
+        [ -s "$J/vol-distance.png" ] && [ -s "$J/vol-personne.png" ] ||
+        { echo "ÉCHEC : personne touchée non dite, voir $J" >&2; exit 1; }
+      grep -aoE 'DRONESIM_A2 .*' "$J/journal.txt" | tr '=' ' ' |
+        awk '{ d = ((27.5 - $5) * -37.5 + (55 - $7) * 40) / 54.8; if (NR == 1 || d < pres) pres = d } END { print "a2-personne : au plus près " pres " m avant elle"; exit !(pres > -0.5 && pres < 2) }' ||
+        { echo "ÉCHEC : le drone a traversé la personne, ou ne l'a pas atteinte, voir $J" >&2; exit 1; }
+    ) &
+    vols+=($!)
     for v in "${vols[@]}"; do wait "$v" || exit 1; done
     [ "${2:-}" != a2 ] || exit 0
     vols=()

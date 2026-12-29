@@ -105,6 +105,7 @@
 	"lecon.acro": "Set your switch to Acro",
 	"lecon.angle": "Set your switch to Angle",
 	"lecon.reposer": "Land, disarm, take off again",
+	"lecon.personne": "Person: {distance} m along the ground",
 	"tour.contourner": "Go around",
 	"tour.ligne": "Cross the line",
 	"tour.dernier": "Last  {temps}",

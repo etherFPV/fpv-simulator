@@ -105,6 +105,7 @@
 	"lecon.acro": "Place ton interrupteur sur Acro",
 	"lecon.angle": "Place ton interrupteur sur Angle",
 	"lecon.reposer": "Pose-toi, désarme, redécolle",
+	"lecon.personne": "Personne : {distance} m au sol",
 	"tour.contourner": "Fais le tour",
 	"tour.ligne": "Passe la ligne",
 	"tour.dernier": "Dernier  {temps}",

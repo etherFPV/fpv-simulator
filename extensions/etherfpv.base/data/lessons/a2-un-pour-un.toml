@@ -6,8 +6,8 @@
 # Positions depuis le départ : x vers l'est, y vers le nord (devant), z vers le haut.
 # La personne est simulée : une silhouette debout à découvert, à gauche du couloir, 27,5 m à l'ouest
 # de la borne 40, en x = -37,5 et y = 40, soit à 54,8 m du départ. Du départ, elle est dans l'image,
-# à 43° à gauche. Le jeu la dessine à `person_m` ; elle n'a ni corps ni choc : la traverser reste
-# une faute.
+# à 43° à gauche. Le jeu la dessine à `person_m`, écrit la distance au sol jusqu'à elle, et le
+# drone la heurte : la toucher est une faute, dite même après la fin de l'essai.
 # Fautes « règle », à toutes les étapes : des boules de 30 m autour d'elle, tous les 10 m de haut.
 # Une boule ne déborde jamais des 30 m ; entre deux boules, il manque au plus 0,5 m. Le moteur ne
 # sait pas mesurer une distance au sol : voir le plan.

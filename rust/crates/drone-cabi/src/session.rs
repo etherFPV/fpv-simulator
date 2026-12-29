@@ -17,9 +17,9 @@ use drone_radio::{ArmBlock, Owner, OwnerRefusal, RadioStatus, ResumeBlock};
 use drone_rules::DuelMode;
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
-    Lesson, LessonEvent, LessonStep, Level, Note, Part, Phase, Place, Play, Pose, ProfileSetup,
-    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, Verdict,
-    body, check_air,
+    Lesson, LessonEvent, LessonStep, Level, Note, Outcome, Part, Phase, Place, Play, Pose,
+    ProfileSetup, Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start,
+    Text, Verdict, body, check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -1231,6 +1231,9 @@ impl DsSession {
                             },
                             Some(lesson),
                         ) => lesson.explain(*outcome, *advice),
+                        (LessonEvent::Person, Some(lesson)) => {
+                            lesson.explain(Outcome::Person, None)
+                        }
                         _ => None,
                     };
                 }

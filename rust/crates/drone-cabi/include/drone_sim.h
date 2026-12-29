@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 35
+#define DS_API_VERSION 36
 
 #define DS_OK 0
 
@@ -329,6 +329,12 @@
  */
 #define DS_GAME_ON_BACK 15
 
+/*
+ Personne de la leçon touchée hors d'un essai, souvent juste après sa fin. Dit une fois par
+ essai ; pendant un essai, c'est `DS_OUTCOME_PERSON`. `DS_TEXT_ADVICE` a le texte.
+ */
+#define DS_GAME_LESSON_PERSON 16
+
 #define DS_OUTCOME_SUCCESS 0
 
 #define DS_OUTCOME_CRASH 1
@@ -362,6 +368,11 @@
  Calcul du vol impossible : cet essai ne compte pas.
  */
 #define DS_OUTCOME_UNSTABLE 10
+
+/*
+ Le drone a touché la personne de la leçon.
+ */
+#define DS_OUTCOME_PERSON 11
 
 #define DS_MODE_FREE 0
 
@@ -3168,8 +3179,8 @@ typedef struct DsApi {
                                  uintptr_t error_len);
   /*
    Personne simulée de la leçon en cours : `center_m` est le point du sol où elle se tient,
-   celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Elle n'a
-   ni corps ni choc dans la physique. Mêmes erreurs que `get_game_text`.
+   celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Le
+   drone la heurte. Mêmes erreurs que `get_game_text`.
    */
   int32_t (*get_lesson_person)(struct DsSession *s, struct DsLessonZone *out);
   /*

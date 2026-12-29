@@ -3,7 +3,7 @@
 format = "drone-extension"
 schema = 1
 id = "etherfpv.base"
-version = "1.13.0"
+version = "1.14.0"
 title = { fr = "Contenu de base", en = "Base content" }
 author = "etherFPV"
 license = "CC-BY-4.0"
@@ -294,8 +294,8 @@ license = "CC-BY-4.0"
 
 [[file]]
 path = "data/lessons/a2-un-pour-un.toml"
-bytes = 8444
-blake3 = "b3:07d0c1fa0ed2b03fd5ded6d93b0b5a048b093470acc8e4b972f4043743a72cde"
+bytes = 8513
+blake3 = "b3:86196d6982b49ced548cecf71e88448cd04899d7b4195cdc3489d035f3d45e4a"
 origin = "création etherFPV"
 license = "CC-BY-4.0"
 

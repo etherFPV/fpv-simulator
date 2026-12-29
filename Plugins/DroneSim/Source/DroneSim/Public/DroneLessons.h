@@ -42,6 +42,8 @@ struct FDroneLesson
 struct FDroneLessonEnd
 {
 	bool bSuccess = false;
+	/** Personne de la leçon touchée, pendant l'essai ou après : cette faute se dit à la place du reste. */
+	bool bPerson = false;
 	/** Écrits par la leçon ou par les règles, jamais ici ; vides après une réussite. */
 	FString AdviceFr, AdviceEn;
 	/** Le conseil vient d'un fait mesuré, vu dans `Seen` des `Of` derniers essais. */
