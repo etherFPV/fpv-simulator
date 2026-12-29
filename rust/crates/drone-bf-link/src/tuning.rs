@@ -228,9 +228,13 @@ impl TuningState {
     }
 
     /// Lance Betaflight le temps de lire ses réglages. Aucun vol ne doit être en cours.
-    pub fn read(paths: &SitlPaths, cancelled: &dyn Fn() -> bool) -> Result<Self, LinkError> {
-        let process = SitlProcess::launch(paths, cancelled)?;
-        let mut msp = MspClient::connect(GAME_PORT, MSP_LIMIT)?;
+    pub fn read(
+        network: &Network,
+        paths: &SitlPaths,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, LinkError> {
+        let process = SitlProcess::launch_in(network, paths, cancelled)?;
+        let mut msp = MspClient::connect_in(network, GAME_PORT, MSP_LIMIT)?;
         Self::observe(process.eeprom(), &mut msp)
     }
 
@@ -238,21 +242,30 @@ impl TuningState {
     /// celui d'avant.
     pub fn apply(
         &self,
+        network: &Network,
         paths: &SitlPaths,
         required: &Required,
         wanted: &Tuning,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
         let lines = self.lines(wanted)?;
-        let (paths, _lock) = prepare(&Network::Shared, paths)?;
+        let (paths, _lock) = prepare(network, paths)?;
         let store = EepromStore::new(&paths.workdir);
         let before = store.read_valid()?;
         if fingerprint(&before) != self.eeprom {
             return Err(LinkError::SettingsChanged);
         }
         store.record()?;
-        let (copy, bytes) = configure(&Network::Shared, &paths, Some(&before), &lines, cancelled)?;
-        let (state, text) = Self::prove(paths, copy, &bytes, required, Some(wanted), cancelled)?;
+        let (copy, bytes) = configure(network, &paths, Some(&before), &lines, cancelled)?;
+        let (state, text) = Self::prove(
+            network,
+            paths,
+            copy,
+            &bytes,
+            required,
+            Some(wanted),
+            cancelled,
+        )?;
         store.replace(&before, &bytes)?;
         // Les réglages sont en place ; sans ce résumé, le prochain lancement garde la version.
         let _ = store.record_as(VersionReason::Tuning, Some(&text));
@@ -262,14 +275,15 @@ impl TuningState {
     /// Revient aux réglages d'origine du drone, même depuis un fichier abîmé. Celui d'avant est
     /// gardé. En cas d'erreur, rien n'a changé.
     pub fn reset(
+        network: &Network,
         paths: &SitlPaths,
         required: &Required,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
-        let (paths, _lock) = prepare(&Network::Shared, paths)?;
+        let (paths, _lock) = prepare(network, paths)?;
         let store = EepromStore::new(&paths.workdir);
-        let (copy, bytes) = configure(&Network::Shared, &paths, None, &paths.settings, cancelled)?;
-        let (state, text) = Self::prove(paths, copy, &bytes, required, None, cancelled)?;
+        let (copy, bytes) = configure(network, &paths, None, &paths.settings, cancelled)?;
+        let (state, text) = Self::prove(network, paths, copy, &bytes, required, None, cancelled)?;
         store.keep_current()?;
         store.write(&bytes)?;
         let _ = store.record_as(VersionReason::Reset, Some(&text));
@@ -279,17 +293,18 @@ impl TuningState {
     /// Remet les réglages requis ; les autres restent, et l'ancien fichier est gardé parmi les
     /// versions. En cas d'erreur, rien n'a changé.
     pub fn repair(
+        network: &Network,
         paths: &SitlPaths,
         required: &Required,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
-        let (paths, _lock) = prepare(&Network::Shared, paths)?;
+        let (paths, _lock) = prepare(network, paths)?;
         let store = EepromStore::new(&paths.workdir);
         store.record()?;
         let before = store.read_valid()?;
         let lines = required.repair_lines();
-        let (copy, bytes) = configure(&Network::Shared, &paths, Some(&before), &lines, cancelled)?;
-        let (state, text) = Self::prove(paths, copy, &bytes, required, None, cancelled)?;
+        let (copy, bytes) = configure(network, &paths, Some(&before), &lines, cancelled)?;
+        let (state, text) = Self::prove(network, paths, copy, &bytes, required, None, cancelled)?;
         store.replace(&before, &bytes)?;
         let _ = store.record_as(VersionReason::Repair, Some(&text));
         Ok(state)
@@ -298,19 +313,20 @@ impl TuningState {
     /// Reprend une version gardée, lue d'abord par Betaflight dans un dossier à part, et refusée
     /// s'il lui manque un réglage requis. En cas d'erreur, rien n'a changé.
     pub fn restore(
+        network: &Network,
         paths: &SitlPaths,
         required: &Required,
         version: &EepromVersion,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, LinkError> {
-        let (paths, lock) = prepare(&Network::Shared, paths)?;
+        let (paths, lock) = prepare(network, paths)?;
         let store = EepromStore::new(&paths.workdir);
         let copy = paths.workdir.join("reprise");
         let _ = std::fs::remove_dir_all(&copy);
         std::fs::create_dir_all(&copy).map_err(LinkError::io("Dossier de reprise"))?;
         let bytes = store.load(version)?;
         EepromStore::new(&copy).write(&bytes)?;
-        let (state, _) = Self::prove(paths, copy, &bytes, required, None, cancelled)?;
+        let (state, _) = Self::prove(network, paths, copy, &bytes, required, None, cancelled)?;
         drop(lock);
         store.restore(version)?;
         Ok(state)
@@ -319,6 +335,7 @@ impl TuningState {
     /// Relance Betaflight sur la copie et relit tout : il ne garde pas toujours ce qu'il a
     /// accepté. Rend aussi le texte `diff all`.
     fn prove(
+        network: &Network,
         paths: SitlPaths,
         copy: PathBuf,
         bytes: &[u8],
@@ -330,8 +347,8 @@ impl TuningState {
             workdir: copy,
             ..paths
         };
-        let process = SitlProcess::launch(&copy, cancelled)?;
-        let mut msp = MspClient::connect(GAME_PORT, MSP_LIMIT)?;
+        let process = SitlProcess::launch_in(network, &copy, cancelled)?;
+        let mut msp = MspClient::connect_in(network, GAME_PORT, MSP_LIMIT)?;
         let state = Self::observe(process.eeprom(), &mut msp)?;
         let wanted = wanted.unwrap_or(&state.tuning);
         let mut lost = wanted.settings().into_iter().zip(state.tuning.settings());

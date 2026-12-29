@@ -51,7 +51,7 @@ Le jeu a trop de threads pour s'isoler lui-même : le système refuse. **Solutio
 
 [Essayé] En Python, avec un parent à deux threads : UDP et TCP passent entre le parent et un programme isolé ; ses ports 9003 et 5762 sont invisibles dans les tables de la machine et lisibles par `/proc/<pid>/net` ; l'espace survit à la mort du programme qui l'a créé. **Non essayé** : sous `steam-run`, depuis Unreal, cadence à 1 kHz.
 
-- [x] `Network::Shared` (aujourd'hui, avec Configurator) ou `Network::Own`, choisi par `Session::start_on`. L'écran des réglages Betaflight garde `Shared` : le fermer pendant une partie (N5).
+- [x] `Network::Shared` (aujourd'hui, avec Configurator) ou `Network::Own`, choisi par `Session::start_on`. L'écran des réglages Betaflight est isolé aussi (décision 91) ; le fermer pendant une partie (N5).
 - [x] `exposed_ports()` : lit `tcp`, `tcp6`, `udp` et `udp6` de la machine. 9002, 9003, 9004, 5761 ou 5762 présent : partie refusée, avec le port. Relu à chaque relance de Betaflight.
 - [ ] Isolation refusée par le système (Ubuntu 24.04) : partie refusée, avec la raison. Jamais de contournement.
 

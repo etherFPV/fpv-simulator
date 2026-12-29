@@ -1289,6 +1289,8 @@ pub const DS_TUNING_FILES: u32 = 13;
 pub const DS_TUNING_MISSING: u32 = 14;
 /// Il manque à la version choisie un réglage nécessaire au vol ; les réglages en place sont bons.
 pub const DS_TUNING_UNFIT_VERSION: u32 = 15;
+/// Le système refuse d'isoler Betaflight, et `DRONE_RESEAU=isole` interdit d'ouvrir ses ports.
+pub const DS_TUNING_NETWORK: u32 = 16;
 
 /// Réglages du pilote, dans les unités de Betaflight.
 #[repr(C)]
@@ -1340,6 +1342,9 @@ pub struct DsTunerView {
     pub done: u32,
     /// Nom d'un réglage dans Betaflight, ou vide.
     pub name: [u8; 32],
+    /// 1 : le système refuse d'isoler Betaflight. Tout le réseau local peut le joindre pendant une
+    /// demande : à dire au joueur.
+    pub open_network: u32,
 }
 
 /// Montage jamais vérifié en vol automatique.
@@ -1536,7 +1541,7 @@ const _: () = {
     assert!(size_of::<DsWorkshopPart>() == 120);
     assert!(size_of::<DsWorkshopView>() == 816);
     assert!(size_of::<DsTuningVersion>() == 16);
-    assert!(size_of::<DsTunerView>() == 272);
+    assert!(size_of::<DsTunerView>() == 280);
     assert!(offset_of!(DsTuning, angle_limit) == 52);
     assert!(size_of::<DsContent>() == 88);
     assert!(size_of::<DsCatalogView>() == 16);

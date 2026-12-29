@@ -1111,6 +1111,11 @@
 #define DS_TUNING_UNFIT_VERSION 15
 
 /*
+ Le système refuse d'isoler Betaflight, et `DRONE_RESEAU=isole` interdit d'ouvrir ses ports.
+ */
+#define DS_TUNING_NETWORK 16
+
+/*
  Montage jamais vérifié en vol automatique.
  */
 #define DS_CHECK_NEVER 0
@@ -2105,6 +2110,11 @@ typedef struct DsTunerView {
    Nom d'un réglage dans Betaflight, ou vide.
    */
   uint8_t name[32];
+  /*
+   1 : le système refuse d'isoler Betaflight. Tout le réseau local peut le joindre pendant une
+   demande : à dire au joueur.
+   */
+  uint32_t open_network;
 } DsTunerView;
 
 /*

@@ -466,6 +466,21 @@ bool FDroneUiRiskTest::RunTest(const FString&)
 		TestTrue(TEXT("retour"), Q.M().Screen() == EDroneUiScreen::Betaflight);
 	}
 
+	// Système qui refuse d'isoler Betaflight : dit à l'ouverture, puis à chaque travail.
+	for (const bool bOpen : { false, true })
+	{
+		FPilot Q;
+		Q.Fake->FakeTuner.bOpenNetwork = bOpen;
+		Q.Open(EDroneUiScreen::Betaflight);
+		const FString Warning = DroneUiLoadTexts(TEXT("fr")).Get(TEXT("betaflight.reseau"));
+		TestEqual(TEXT("ports ouverts, à l'ouverture"), Q.M().Subtitle() == Warning, bOpen);
+		Q.Play({ Down });
+		TestTrue(TEXT("puis l'aide revient"), Q.M().Subtitle() != Warning);
+		Q.Fake->FakeTuner.bBusy = true;
+		Q.M().Tick(1);
+		TestEqual(TEXT("ports ouverts, au travail"), Q.M().Subtitle() == Warning, bOpen);
+	}
+
 	// Réglages illisibles : les réglages d'origine restent proposés. Betaflight occupé : rien ne part.
 	for (const bool bBusy : { false, true })
 	{
@@ -565,7 +580,7 @@ bool FDroneUiProblemsTest::RunTest(const FString&)
 	FPilot P;
 	Show(P);
 	TestTrue(TEXT("aucun problème"), P.M().Rows().Num() == 1 && P.M().Subtitle().Contains(TEXT("Aucun problème")));
-	for (int32 i = 1; i <= 15; ++i)
+	for (int32 i = 1; i <= 16; ++i)
 	{
 		TestTrue(TEXT("refus de Betaflight expliqué"), French.Table.Contains(FString::Printf(TEXT("betaflight.probleme.%d"), i)));
 	}

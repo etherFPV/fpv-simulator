@@ -1535,7 +1535,7 @@ fn open_network(why: &str) -> DsEvent {
 
 /// `DRONE_RESEAU=isole` : refuser le vol plutôt que d'ouvrir les ports. Une valeur mal écrite est
 /// refusée : les ports pourraient s'ouvrir, et personne ne saurait que la demande est perdue.
-fn isolated(asked: Option<&OsStr>) -> Result<bool, Failure> {
+pub fn isolated(asked: Option<&OsStr>) -> Result<bool, Failure> {
     match asked.map(OsStr::as_encoded_bytes) {
         None | Some(b"") => Ok(false),
         Some(b"isole") => Ok(true),

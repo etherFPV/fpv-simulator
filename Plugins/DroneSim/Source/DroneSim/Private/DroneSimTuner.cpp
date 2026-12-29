@@ -75,6 +75,7 @@ FDroneSimTuner::FView FDroneSimTuner::Read() const
 	Out.Max = (int32)View.max;
 	Out.Name = UTF8_TO_TCHAR(reinterpret_cast<const char*>(View.name));
 	Out.Done = (int32)View.done;
+	Out.bOpenNetwork = View.open_network != 0;
 	for (uint32 i = 0; i < View.version_count; ++i)
 	{
 		const DsTuningVersion& One = View.versions[i];

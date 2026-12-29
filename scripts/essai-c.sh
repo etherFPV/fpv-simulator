@@ -67,7 +67,7 @@ if [ "$MODE" = vol ]; then
   scene() {
     local d="$SORTIE/sitl/$1" t=$SECONDS code=0 vol=()
     [ "$1" = sans_vol ] || vol=("$ELF" "$PWD/$DRONES/5inch-6s/betaflight.txt" "$d" "$1")
-    [ "$1" != ports_ouverts ] || export ISOLEMENT=refuse
+    [[ "$1" != *_ouverts ]] || export ISOLEMENT=1
     timeout -k 10 200 scripts/isoler.sh ${DRONE_LANCEUR:-} "$SORTIE/essai" "$LIB" "$DRONES"/{5inch-6s,whoop-65-1s}/physics.toml \
       "${vol[@]}" >"$d.txt" 2>&1 || code=$?
     if [ "$code" = 0 ]; then echo "✔ $1 : $((SECONDS - t)) s"; else echo "✘ $1 : code $code, $((SECONDS - t)) s"; cat "$d.txt"; fi

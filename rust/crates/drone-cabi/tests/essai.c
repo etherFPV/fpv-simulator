@@ -54,7 +54,7 @@ _Static_assert(sizeof(DsDevice) == 312, "DsDevice");
 _Static_assert(sizeof(DsControlsView) == 2824, "DsControlsView");
 _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
 _Static_assert(sizeof(DsTuningVersion) == 16, "DsTuningVersion");
-_Static_assert(sizeof(DsTunerView) == 272, "DsTunerView");
+_Static_assert(sizeof(DsTunerView) == 280, "DsTunerView");
 _Static_assert(offsetof(DsControlsView, note) == 2564 && offsetof(DsControlsView, detail) == 2568, "note");
 _Static_assert(sizeof(DsContent) == 88, "DsContent");
 _Static_assert(sizeof(DsWorkshopReport) == 112, "DsWorkshopReport");
@@ -2018,6 +2018,25 @@ static int joignables(const char *adresse) {
   return vu;
 }
 
+/* Ports de Betaflight ouverts chez nous, lus sans s'y connecter : cela pourrait le gêner à son départ. */
+static int ports_ecoutes(void) {
+  static const char *const FICHIERS[] = {"/proc/net/tcp", "/proc/net/udp"};
+  int vu = 0;
+  for (int k = 0; k < 2; k++) {
+    char ligne[256];
+    unsigned port, etat;
+    FILE *f = fopen(FICHIERS[k], "r");
+    VERIFIER(f);
+    while (fgets(ligne, sizeof ligne, f)) {
+      if (sscanf(ligne, " %*u: %*8x:%x %*8x:%*x %x", &port, &etat) != 2) continue;
+      if (k == 0 && etat == 0x0A) vu |= (port == 5761) | (port == 5762) << 1;
+      if (k == 1) vu |= (port == 9003) << 2 | (port == 9004) << 3;
+    }
+    fclose(f);
+  }
+  return vu;
+}
+
 /* Première question de Betaflight Configurator : la version. */
 static int configurator_repond(void) {
   char r[3] = "";
@@ -2192,14 +2211,35 @@ static void reglages(const char *base) {
   VERIFIER(api->tuning_full_stick(NULL, &pleine) == DS_ERROR_ARGUMENT);
 }
 
+static int reglages_ecoutes; /* ports ouverts pendant les demandes de réglages */
 static DsTunerView attendre(DsTuner *t) {
   DsTunerView vue;
   const double debut = maintenant();
   do {
     dormir(0.02);
+    reglages_ecoutes |= ports_ecoutes();
     VERIFIER(maintenant() - debut < 60 && api->tuner_view(t, &vue) == DS_OK);
   } while (vue.busy);
   return vue;
+}
+
+/* Système qui refuse d'isoler un programme : les réglages se lisent et l'écran sait que les ports s'ouvrent ;
+   si l'isolement est exigé, Betaflight ne part pas. scripts/essai-c.sh impose ce refus. */
+static void reglages_ouverts(const char *base, char **a) {
+  DsCatalog *c;
+  DsTuner *t;
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  VERIFIER(api->open_tuner(c, "5inch-6s", NULL, a[0], a[2], &t, NULL, 0) == DS_OK);
+  DsTunerView vue = attendre(t);
+  /* L'essai « reglages_vrais » sait donc voir un port ouvert. */
+  VERIFIER(vue.has_tuning && !vue.problem && vue.open_network == 1 && reglages_ecoutes == 15);
+  VERIFIER(api->close_tuner(t) == DS_OK);
+  reglages_ecoutes = 0;
+  setenv("DRONE_RESEAU", "isole", 1);
+  VERIFIER(api->open_tuner(c, "5inch-6s", NULL, a[0], a[2], &t, NULL, 0) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(!vue.has_tuning && vue.problem == DS_TUNING_NETWORK && !vue.open_network && !reglages_ecoutes);
+  VERIFIER(api->close_tuner(t) == DS_OK && api->close_catalog(c) == DS_OK);
 }
 
 /* Le vrai Betaflight : un refus ne change rien, un réglage reste, l'origine revient. */
@@ -2213,7 +2253,7 @@ static void reglages_vrais(const char *base, char **a) {
   VERIFIER(api->close_catalog(c) == DS_OK);
   VERIFIER(api->tuner_do(t, DS_TUNER_READ, 0) == DS_ERROR_STATE); /* une demande à la fois */
   DsTunerView vue = attendre(t);
-  VERIFIER(vue.has_tuning && !vue.problem && !vue.done);
+  VERIFIER(vue.has_tuning && !vue.problem && !vue.done && !vue.open_network);
   VERIFIER(api->tuner_apply(t, NULL) == DS_ERROR_ARGUMENT);
   VERIFIER(api->tuner_do(t, DS_TUNER_REPAIR + 1, 0) == DS_ERROR_ARGUMENT);
   const DsTuning origine = vue.tuning;
@@ -2233,6 +2273,9 @@ static void reglages_vrais(const char *base, char **a) {
   VERIFIER(!vue.problem && vue.done == 2 && !memcmp(&vue.tuning, &origine, sizeof origine));
   VERIFIER(vue.version_count >= 2 && vue.versions[0].reason == 5 && vue.versions[1].reason == 2);
   VERIFIER(api->tuner_do(t, DS_TUNER_RESTORE, vue.versions[1].number) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(!vue.problem && vue.tuning.angle_limit == 40);
+  VERIFIER(api->tuner_do(t, DS_TUNER_REPAIR, 0) == DS_OK);
   vue = attendre(t);
   VERIFIER(!vue.problem && vue.tuning.angle_limit == 40);
   VERIFIER(api->tuner_do(t, DS_TUNER_RESTORE, 999999) == DS_OK);
@@ -2260,6 +2303,8 @@ static void reglages_vrais(const char *base, char **a) {
   VERIFIER(api->open_tuner(c, "5inch-6s", "titan", a[0], dossier, &t, NULL, 0) == DS_OK);
   vue = attendre(t);
   VERIFIER(vue.tuning.angle_limit == 35 && vue.tuning.throttle_percent == 25 && api->close_tuner(t) == DS_OK);
+  printf("Ports ouverts pendant les réglages : %d\n", reglages_ecoutes);
+  VERIFIER(!reglages_ecoutes);
   snprintf(ordre, sizeof ordre, "test -f '%s/titan/eeprom.bin' && diff -r -x titan '%s' '%s-terre'", dossier, dossier, dossier);
   VERIFIER(system(ordre) == 0);
   VERIFIER(api->close_catalog(c) == DS_OK);
@@ -2446,6 +2491,7 @@ static const struct {
   const char *base; /* variable qui donne le catalogue */
 } SCENES[] = {
     {"reglages_vrais", reglages_vrais, "DRONE_BASE"},
+    {"reglages_ouverts", reglages_ouverts, "DRONE_BASE"},
     {"atelier_vole", atelier_vole, "DRONE_BASE"},
     {"vol", vol, "DRONE_BASE"},
     {"mondes_voles", mondes_voles, "DRONE_BASE"},
