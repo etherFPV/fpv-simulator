@@ -3,6 +3,7 @@
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "DroneFall.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
@@ -44,7 +45,7 @@ const FLook Looks[] = {
 	{ TEXT("FutBleu"), FLinearColor(0.04f, 0.10f, 0.25f), true },
 	{ TEXT("Pneu"), FLinearColor(0.02f, 0.02f, 0.02f), true, FRotator(0, 0, 90), FVector(0, 8.25, 0) },
 	{ TEXT("Tuyau"), FLinearColor(0.25f, 0.12f, 0.06f), true, FRotator(90, 0, 0), FVector(-60, -2.5, -2.5) },
-	// Intérieur : plâtre, parquet, carrelage, tissu, verre. Couleurs unies ; le verre n'est pas encore posé.
+	// Intérieur : plâtre, parquet, carrelage, tissu, verre. Couleurs unies ; LightHouse donne le jour au verre.
 	{ nullptr, FLinearColor(0.70f, 0.68f, 0.63f) },
 	{ nullptr, FLinearColor(0.32f, 0.18f, 0.09f) },
 	{ nullptr, FLinearColor(0.45f, 0.47f, 0.48f) },
@@ -80,6 +81,7 @@ constexpr double EdgeNear = 200, EdgeMiddle = 4500, EdgeFar = 12000;
 /** Le sol d'une carte qui a des arbres. */
 const FLook ForestGround = { TEXT("SousBois"), FLinearColor(0.09f, 0.08f, 0.04f) };
 constexpr uint32 PlasterRank = 9;
+constexpr uint32 GlassRank = 13;
 constexpr uint32 LampRank = 14;
 constexpr uint32 NetRank = 20;
 /** Premier des six rangs de troncs solides, dans l'ordre des modèles d'AddTrees : TREES dans map-core. */
@@ -87,8 +89,15 @@ constexpr uint32 TopRank = 21;
 /** Au-delà, une ombre par lampe coûterait trop cher : lumières sans ombre. */
 constexpr int32 MaxShadowLamps = 2;
 /** Sans unité dans Unreal : réglée à l'œil, pour que les ombres se lisent. */
-constexpr float SoftLight = 5;
-constexpr float BulbLumens = 1500;
+constexpr float SoftLight = 12;
+constexpr float BulbKelvin = 5000;
+/** 1 500 lm dans toutes les directions. Le cône vers le bas garde cette force : le plafond n'a que la lumière douce. */
+constexpr float BulbCandelas = 1500 / (4 * UE_PI), BulbCone = 80;
+/** Clarté d'un plafonnier et d'une fenêtre, et jour voilé : réglés à l'œil, supposés. */
+constexpr float LampGlow = 30, WindowGlow = 14;
+const FLinearColor Daylight(0.78f, 0.90f, 1);
+/** Châssis d'une fenêtre, en cm : largeur, et ce qui dépasse du verre. Pas plus de 5, règle des modèles. */
+constexpr double FrameWide = 5, FrameOut = 3;
 /** La lumière douce est plus bas que l'autre, en cm. */
 constexpr double SoftBelow = 100;
 
@@ -432,6 +441,10 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 	{
 		AddLamp(LampSpots[i].Under);
 	}
+	if (bIndoors)
+	{
+		LightHouse();
+	}
 	if (bIndoors && LampSpots.Num() > FDroneLampShare::MaxLit)
 	{
 		LampShare.Slots.SetNum(Bulbs.Num());
@@ -571,6 +584,10 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	{
 		LampParts.Add(Component);
 	}
+	if (Mesh.material == GlassRank)
+	{
+		GlassParts.Add(Component);
+	}
 	if (Mesh.material == GroundRank)
 	{
 		GroundParts.Add(Component);
@@ -606,13 +623,68 @@ int32 ADroneGeneratedMap::WetGround(const FDroneRoofs& Roofs)
 	return Wet;
 }
 
+/** `Glow` nul : peint seulement. Le manga dessine la couleur des objets, et une matière lumineuse y sortirait noire. */
+static void Shine(TConstArrayView<TObjectPtr<UInstancedStaticMeshComponent>> Parts, UMaterialInterface* Glow, const FLinearColor& Color, float Force)
+{
+	for (UInstancedStaticMeshComponent* Part : Parts)
+	{
+		if (!Glow)
+		{
+			DroneSim::Paint(*Part, Color);
+			continue;
+		}
+		UMaterialInstanceDynamic* Mine = Part->CreateDynamicMaterialInstance(0, Glow);
+		Mine->SetVectorParameterValue(TEXT("Teinte"), Color);
+		Mine->SetScalarParameterValue(TEXT("Force"), Force);
+	}
+}
+
 void ADroneGeneratedMap::LightLamps(UMaterialInterface& Glow)
 {
-	for (UInstancedStaticMeshComponent* Part : LampParts)
+	Shine(LampParts, bManga ? nullptr : &Glow, FLinearColor::MakeFromColorTemperature(DroneSim::LampKelvin), 1);
+}
+
+void ADroneGeneratedMap::LightHouse()
+{
+	const TCHAR* Path = TEXT("/Game/Decor/M_Portique");
+	UMaterialInterface* Glow = !bManga && FPackageName::DoesPackageExist(Path) ? LoadObject<UMaterialInterface>(nullptr, Path) : nullptr;
+	Shine(LampParts, Glow, FLinearColor::MakeFromColorTemperature(BulbKelvin), LampGlow);
+	Shine(GlassParts, Glow, Daylight, WindowGlow);
+	// Un châssis et un montant : sans eux, la fenêtre est un carré vide.
+	auto* Frames = NewObject<UInstancedStaticMeshComponent>(this, TEXT("Chassis"));
+	Frames->SetupAttachment(RootComponent);
+	Frames->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Frames->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	Frames->SetCastShadow(false);
+	DroneSim::Paint(*Frames, LookOf(PlasterRank).Color);
+	Frames->RegisterComponent();
+	for (uint32 i = 0; i < View.map.instance_count; ++i)
 	{
-		UMaterialInstanceDynamic* Mine = Part->CreateDynamicMaterialInstance(0, &Glow);
-		Mine->SetVectorParameterValue(TEXT("Teinte"), FLinearColor::MakeFromColorTemperature(DroneSim::LampKelvin));
-		Mine->SetScalarParameterValue(TEXT("Force"), 1);
+		const DsInstance& One = View.map.instances[i];
+		if (View.map.meshes[One.mesh].material != GlassRank)
+		{
+			continue;
+		}
+		const FTransform Place(DroneSim::ToUnreal(One.rotation_wxyz), DroneSim::ToUnreal(One.position_m), FVector(One.scale));
+		const FBox Pane(Corners[One.mesh]);
+		const FVector Size = Pane.GetSize();
+		const int32 Wide = Size.X > Size.Y ? 0 : 1;
+		auto Bar = [&](double Along, double Up, double Width, double Height)
+		{
+			FVector At = Pane.GetCenter(), Whole = Size + 2 * FrameOut;
+			At[Wide] += Along;
+			At.Z += Up;
+			Whole[Wide] = Width;
+			Whole.Z = Height;
+			Frames->AddInstance(FTransform(FQuat::Identity, At, Whole / 100) * Place, true);
+		};
+		const double X = (Size[Wide] - FrameWide) / 2, Z = (Size.Z - FrameWide) / 2;
+		for (const double Along : { -X, 0.0, X })
+		{
+			Bar(Along, 0, FrameWide, Size.Z);
+		}
+		Bar(0, -Z, Size[Wide], FrameWide);
+		Bar(0, Z, Size[Wide], FrameWide);
 	}
 }
 
@@ -634,7 +706,7 @@ void ADroneGeneratedMap::Tick(float DeltaSeconds)
 	for (int32 i = 0; i < LampShare.Slots.Num(); ++i)
 	{
 		const FDroneLampShare::FSlot& Slot = LampShare.Slots[i];
-		Bulbs[i]->SetIntensity(BulbLumens * Slot.Strength);
+		Bulbs[i]->SetIntensity(BulbCandelas * Slot.Strength);
 		Softs[i]->SetIntensity(SoftLight * Slot.Strength);
 		if (Slot.Spot != INDEX_NONE)
 		{
@@ -646,6 +718,10 @@ void ADroneGeneratedMap::Tick(float DeltaSeconds)
 
 void ADroneGeneratedMap::LightGates(UMaterialInterface& Glow)
 {
+	if (bManga)
+	{
+		return; // Leur orange peint y reste vif, même à l'ombre.
+	}
 	for (UInstancedStaticMeshComponent* Part : GateParts)
 	{
 		Part->SetMaterial(0, &Glow);
@@ -836,29 +912,32 @@ void ADroneGeneratedMap::AddCables(const DsMap& Map)
 /** Ampoule de maison (1 500 lm et 5 000 K supposés), avec ses ombres, et lumière douce sans ombre à la place de celle que les murs renvoient. */
 void ADroneGeneratedMap::AddLamp(const FVector& Under)
 {
-	auto Add = [&](double Below, float Radius, bool bShadows)
+	auto Add = [&](UPointLightComponent* Light, double Below, float Radius, bool bShadows)
 	{
-		auto* Light = NewObject<UPointLightComponent>(this);
 		Light->SetupAttachment(RootComponent);
 		Light->SetMobility(EComponentMobility::Movable);
 		Light->SetUseTemperature(true);
-		Light->SetTemperature(5000);
+		Light->SetTemperature(BulbKelvin);
 		Light->SetAttenuationRadius(Radius);
 		// Grande maison : les lampes lointaines s'éteignent.
 		Light->MaxDrawDistance = 2500;
 		Light->MaxDistanceFadeRange = 500;
 		Light->SetCastShadows(bShadows);
 		Light->SetRelativeLocation(Under - FVector(0, 0, Below));
-		return Light;
 	};
-	UPointLightComponent* Bulb = Add(0, 1000, LampSpots.Num() <= MaxShadowLamps);
-	Bulb->SetIntensityUnits(ELightUnits::Lumens);
-	Bulb->SetIntensity(BulbLumens);
+	auto* Bulb = NewObject<USpotLightComponent>(this);
+	Add(Bulb, 0, 1000, LampSpots.Num() <= MaxShadowLamps);
+	Bulb->SetRelativeRotation(FRotator(-90, 0, 0));
+	Bulb->SetInnerConeAngle(0);
+	Bulb->SetOuterConeAngle(BulbCone);
+	Bulb->SetIntensityUnits(ELightUnits::Candelas);
+	Bulb->SetIntensity(BulbCandelas);
 	Bulb->SetSourceRadius(15);
 	Bulb->RegisterComponent();
 	Bulbs.Add(Bulb);
 	// Baisse régulière avec la distance : sinon, une tache vive au milieu de la pièce.
-	UPointLightComponent* Soft = Add(SoftBelow, 600, false);
+	auto* Soft = NewObject<UPointLightComponent>(this);
+	Add(Soft, SoftBelow, 600, false);
 	Soft->SetUseInverseSquaredFalloff(false);
 	Soft->SetLightFalloffExponent(1);
 	Soft->SetIntensity(SoftLight);

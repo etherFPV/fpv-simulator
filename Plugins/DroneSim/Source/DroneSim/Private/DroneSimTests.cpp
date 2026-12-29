@@ -17,6 +17,7 @@
 #include "Async/Async.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Misc/FileHelper.h"
 #include "Misc/AutomationTest.h"
@@ -1246,6 +1247,34 @@ bool FDroneSimLampsTest::RunTest(const FString&)
 		{
 			TestEqual(Name + TEXT(" : ombre, pour deux lampes au plus"), Light->CastShadows != 0, One.Lamps <= 2 && Light->bUseInverseSquaredFalloff);
 		}
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Shapes(Map);
+		for (const UInstancedStaticMeshComponent* Shape : Shapes)
+		{
+			if (Shape->GetName() != TEXT("Chassis"))
+			{
+				continue;
+			}
+			TestEqual(Name + TEXT(" : cinq barres par fenêtre"), Shape->GetInstanceCount(), Name.Contains(TEXT("grande")) ? 30 : 0);
+			for (int32 i = 0; i < Shape->GetInstanceCount(); ++i)
+			{
+				FTransform Bar;
+				Shape->GetInstanceTransform(i, Bar, true);
+				const FBox Box = FBox(FVector(-50), FVector(50)).TransformBy(Bar);
+				// Le milieu de chaque face : les coins, eux, touchent toujours le mur.
+				for (int32 k = 0; k < 6; ++k)
+				{
+					FVector Way = FVector::ZeroVector;
+					Way[k / 2] = k % 2 ? 1 : -1;
+					const double Out = Map->DistanceToSurface(Box.GetCenter() + Way * Box.GetExtent());
+					TestTrue(FString::Printf(TEXT("châssis à %.1f cm d'un obstacle, 5 au plus"), Out), Out <= 5);
+				}
+			}
+		}
+		for (const UPointLightComponent* Light : Lights)
+		{
+			const bool bSoft = !Light->bUseInverseSquaredFalloff;
+			TestTrue(Name + TEXT(" : la lumière franche n'éclaire que vers le bas"), bSoft || (Light->IsA<USpotLightComponent>() && Light->GetForwardVector().Z < -0.99));
+		}
 		if (!One.bIndoors)
 		{
 			TestEqual(TEXT("surface d'une lampe de 1 m sur 30 cm"), Map->GetLamps()[0].Area, 0.3, 0.001);
@@ -1262,6 +1291,25 @@ bool FDroneSimLampsTest::RunTest(const FString&)
 				Glowing += Mine && Mine->Parent && Mine->Parent->GetName() == TEXT("M_Portique") ? Part->GetInstanceCount() : 0;
 			}
 			TestEqual(TEXT("la nuit, toutes les lampes luisent"), Glowing, FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_Portique")) ? One.Lamps : 0);
+		}
+		Map->Destroy();
+	}
+	// En manga, une matière lumineuse sortirait noire : vitres, plafonniers et portiques de nuit sont peints.
+	for (const TCHAR* Name : { TEXT("maps/tests/grande-maison.dsmap"), TEXT("maps/tests/lampes.dsmap") })
+	{
+		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+		Map->bManga = true;
+		Map->Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Name), nullptr);
+		if (!Map->IsIndoors())
+		{
+			World->SpawnActor<ADroneNight>()->Show();
+		}
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+		TestTrue(TEXT("carte manga lue"), Parts.Num() > 0);
+		for (const UInstancedStaticMeshComponent* Part : Parts)
+		{
+			const UMaterialInterface* Now = Part->GetMaterial(0);
+			TestTrue(FString::Printf(TEXT("%s : %s peint en manga"), Name, *Part->GetName()), Now && Now->GetMaterial()->GetName() != TEXT("M_Portique"));
 		}
 		Map->Destroy();
 	}

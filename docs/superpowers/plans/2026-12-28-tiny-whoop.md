@@ -98,7 +98,7 @@ Fichiers : `extensions/etherfpv.base`, `scripts/unreal.sh`. Les cartes appartien
 - [x] Carte d'intérieur retirée avec son extension : le pilote retrouve son drone, et non le petit.
 
 Reporté au groupe 7 :
-- [ ] Plafond trop blanc près d'une lampe ; fenêtres grises et plates.
+- [x] Plafond trop blanc près d'une lampe ; fenêtres grises et plates. Fait le 29/12/2026 : le plafonnier éclaire vers le bas, une lumière douce fait le reste ; vitres claires, avec châssis. Clartés réglées à l'œil [Supposé].
 - [ ] « Drone trop grand » dit en français seulement si le joueur part avant la fin de la lecture des records (`session.rs`). Attendre `menus-justes`, qui traduit les refus selon leur code.
 
 | Critère, fixé avant les vols | Limite |

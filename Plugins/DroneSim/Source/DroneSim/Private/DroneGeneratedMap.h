@@ -88,6 +88,8 @@ private:
 	void AddCables(const DsMap& Map);
 	void AddSpeedLines(const FBox& Ground);
 	void AddLamp(const FVector& Under);
+	/** Maison : plafonniers et fenêtres luisent, et chaque fenêtre a son châssis. */
+	void LightHouse();
 	bool FindIndoors() const;
 	bool HitsPlaster(const FVector& From, const FVector& Way) const;
 
@@ -111,6 +113,8 @@ private:
 	TArray<TObjectPtr<class UPointLightComponent>> Softs;
 	UPROPERTY()
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> LampParts;
+	UPROPERTY()
+	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> GlassParts;
 	/** Un par maillage du paquet, avec toutes ses copies. */
 	UPROPERTY()
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Shapes;
