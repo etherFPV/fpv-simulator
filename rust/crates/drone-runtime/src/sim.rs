@@ -236,6 +236,9 @@ pub struct Sim {
     /// Pas de vol vécus par la météo.
     weather_steps: u64,
     pub(crate) weather_time: WeatherTime,
+    /// La personne d'une leçon arrête le drone, une fois posée dans le décor. Faux : elle y est
+    /// déjà, ou le vol date d'avant ce choix.
+    pub(crate) wants_person: bool,
     /// Ceux du drone dans son état actuel.
     worn: DroneParams,
     damage: Damage,
@@ -303,6 +306,7 @@ impl Sim {
             weather: None,
             weather_steps: 0,
             weather_time: WeatherTime::Own,
+            wants_person: true,
             touches: Touches::default(),
             state,
             sensors,
@@ -837,9 +841,14 @@ impl Sim {
     }
 
     /// Au début d'une partie. Sans effet sur un vol d'avant ces règles.
-    pub(crate) fn follow_rivals(&mut self, game: Option<&GameSetup>) {
+    pub(crate) fn enter(&mut self, game: Option<&GameSetup>) {
         if game.is_some_and(GameSetup::has_rivals) && self.weather_time == WeatherTime::Own {
             self.weather_time = WeatherTime::Shared;
+        }
+        if let Some(feet) = game.and_then(GameSetup::person)
+            && std::mem::take(&mut self.wants_person)
+        {
+            self.config.world = self.config.world.with_person(feet);
         }
     }
 

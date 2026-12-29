@@ -12,14 +12,15 @@ use drone_core::{Environment, World, contact_points};
 use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
 use drone_pilot::versus::MAX_RIVALS;
+use drone_pilot::wind::house_is_closed;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal, RadioStatus, ResumeBlock};
 use drone_rules::DuelMode;
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
-    Lesson, LessonEvent, LessonStep, Level, Note, Part, Phase, Place, Play, Pose, ProfileSetup,
-    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, Verdict,
-    body, check_air,
+    Lesson, LessonEvent, LessonStep, Level, Note, Outcome, Part, Phase, Place, Play, Pose,
+    ProfileSetup, Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start,
+    Text, Verdict, body, check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -62,6 +63,8 @@ struct Map {
     bottom_z: f64,
     /// Gardé pour le vent autour des obstacles. `None` : sol plat.
     scene: Option<Arc<Scene>>,
+    /// Le départ est dans une maison fermée.
+    closed: bool,
 }
 
 impl Map {
@@ -116,6 +119,8 @@ pub struct DsSession {
     damage: Level,
     map: Map,
     map_loaded: bool,
+    /// Betaflight vole sans isolement : à redire une fois en vol, où le message reste affiché.
+    open_network: Option<String>,
     /// Retour au départ demandé, pas encore vu.
     returning: bool,
     play: Option<Play>,
@@ -176,8 +181,10 @@ impl DsSession {
                 footprint: None,
                 bottom_z: f64::NEG_INFINITY,
                 scene: None,
+                closed: false,
             },
             map_loaded: false,
+            open_network: None,
             returning: false,
             play: None,
             limit_m: None,
@@ -736,6 +743,9 @@ impl DsSession {
             Some(_) => self.rivals_weather(weather.as_deref())?,
             None => None,
         };
+        if let Some(why) = weather.as_deref().and_then(simplified) {
+            self.events.push_back(event(0, DS_EVENT_WEATHER, 0, why));
+        }
         if let Some(planet) = &self.planet {
             let store = EepromStore::new(&workdir);
             let kept = store.follow_preset(&settings, self.new_settings);
@@ -779,12 +789,20 @@ impl DsSession {
         let start = Start {
             weather: weather.clone(),
             game,
+            configurator: true,
         };
-        // Pour l'essai de l'isolation dans Unreal, avant toute partie à plusieurs.
-        let network = if isolated(std::env::var_os("DRONE_RESEAU").as_deref())? {
-            Network::own().map_err(|e| Failure::Failed(e.to_string()))?
-        } else {
-            Network::Shared
+        let forced = isolated(std::env::var_os("DRONE_RESEAU").as_deref())?;
+        let network = match Network::own() {
+            Ok(own) => own,
+            Err(e) if alone && !forced => {
+                let why =
+                    format!("Betaflight est ouvert à tout le réseau local pendant ce vol : {e}");
+                self.events.push_back(open_network(&why));
+                self.open_network = Some(why);
+                Network::Shared
+            }
+            // Contre un adversaire, jamais de vol ouvert au réseau.
+            Err(e) => return Err(Failure::Known(DS_ERROR_NETWORK, e.to_string())),
         };
         let input = self.input.reader();
         let flight = Session::start_on(network, config, start, profile, input);
@@ -946,6 +964,8 @@ impl DsSession {
                 Some(Fall::Rain) => DS_PRECIPITATION_RAIN,
                 Some(Fall::Snow) => DS_PRECIPITATION_SNOW,
             },
+            closed: self.map.closed.into(),
+            reserved: 0,
         })
     }
 
@@ -1231,6 +1251,9 @@ impl DsSession {
                             },
                             Some(lesson),
                         ) => lesson.explain(*outcome, *advice),
+                        (LessonEvent::Person, Some(lesson)) => {
+                            lesson.explain(Outcome::Person, None)
+                        }
                         _ => None,
                     };
                 }
@@ -1246,6 +1269,11 @@ impl DsSession {
                     continue;
                 }
                 self.events.push_back(convert(e, board));
+                if e.kind == EventKind::Phase(Phase::Flying)
+                    && let Some(why) = self.open_network.take()
+                {
+                    self.events.push_back(open_network(&why));
+                }
                 if e.kind == EventKind::Phase(Phase::Flying) && self.env.rho == 0.0 {
                     let news = event(e.step, DS_EVENT_WORLD, DS_WORLD_NO_AIR, NO_AIR);
                     self.events.push_back(news);
@@ -1301,9 +1329,10 @@ impl DsSession {
         };
         let now = f.sample(0.0);
         if f.weather(&now).is_some_and(|felt| Arc::ptr_eq(felt, w)) {
+            let news = event(0, DS_EVENT_WEATHER, 0, simplified(w).unwrap_or(""));
             self.next_weather = None;
             self.board.clear();
-            self.events.push_back(event(0, DS_EVENT_WEATHER, 0, ""));
+            self.events.push_back(news);
         } else if !*sent && !f.snapshot().maybe_armed {
             *sent = f.set_weather(Some(w.clone()));
         }
@@ -1509,8 +1538,13 @@ fn check_delay(delay_s: f64) -> Result<(), Failure> {
     }
 }
 
-/// Une valeur mal écrite est refusée : le vol ne serait pas isolé, et personne ne le saurait.
-fn isolated(asked: Option<&OsStr>) -> Result<bool, Failure> {
+fn open_network(why: &str) -> DsEvent {
+    event(0, DS_EVENT_NETWORK, DS_NETWORK_OPEN, why)
+}
+
+/// `DRONE_RESEAU=isole` : refuser le vol plutôt que d'ouvrir les ports. Une valeur mal écrite est
+/// refusée : les ports pourraient s'ouvrir, et personne ne saurait que la demande est perdue.
+pub fn isolated(asked: Option<&OsStr>) -> Result<bool, Failure> {
     match asked.map(OsStr::as_encoded_bytes) {
         None | Some(b"") => Ok(false),
         Some(b"isole") => Ok(true),
@@ -1573,6 +1607,27 @@ pub fn build(setup: Setup) -> Result<Arc<Weather>, Failure> {
     Ok(Arc::new(weather))
 }
 
+/// Vrai si ce départ est dans une maison fermée. Le calcul du vent, long sur une grande carte, n'a
+/// lieu que sous un toit, à 20 m au plus [Supposé].
+fn starts_indoors(scene: &Scene, world: &World, start: DVec3) -> bool {
+    // Au-dessus du drone posé, sous les plafonds.
+    let at = start + DVec3::Z;
+    if world.ray(at, at + DVec3::Z * 20.0).is_none() {
+        return false;
+    }
+    let calm = include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml");
+    let Ok(scenario) = Scenario::from_toml(calm) else {
+        return false;
+    };
+    let setup = Setup {
+        seed: scenario.seed,
+        scenario,
+        shelter: 0.0,
+        ground_z_m: start.z,
+    };
+    house_is_closed(setup, scene, at)
+}
+
 fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, String> {
     let id = map_hash(dscol, course);
     if expected.is_some_and(|e| e != id) {
@@ -1592,6 +1647,11 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
         let text = str::from_utf8(course).map_err(|e| e.to_string())?;
         Some(Course::from_json(text).map_err(|e| e.to_string())?)
     };
+    let start = parsed.as_ref().map(|c: &Course| c.start.position_m);
+    let closed = scene
+        .as_ref()
+        .zip(start)
+        .is_some_and(|(scene, start)| starts_indoors(scene, &world, start.into()));
     Ok(Map {
         world,
         id,
@@ -1599,6 +1659,7 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
         footprint,
         bottom_z,
         scene,
+        closed,
     })
 }
 
@@ -1646,6 +1707,12 @@ pub fn event(step: u64, kind: u32, object: u64, message: &str) -> DsEvent {
         data: [0.0; 8],
         text: text(message),
     }
+}
+
+/// Ce que le vent d'une carte trop grande ignore. Rien pour une autre.
+fn simplified(weather: &Weather) -> Option<&'static str> {
+    let why = "Vent simplifié : carte trop grande, le haut des arbres ne le freine pas";
+    weather.is_simplified().then_some(why)
 }
 
 fn convert(e: &Event, board: &Board) -> DsEvent {
@@ -1725,6 +1792,7 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
         EventKind::FlightControllerSaved => make(DS_EVENT_FC_SAVED, 0, ""),
         EventKind::FlightControllerCrashed(t) => make(DS_EVENT_FC_CRASHED, 0, t),
         EventKind::FlightControllerSilent(t) => make(DS_EVENT_FC_SILENT, 0, t),
+        EventKind::ConfiguratorShut(t) => make(DS_EVENT_NETWORK, DS_NETWORK_NO_CONFIGURATOR, t),
         EventKind::Settings(p) => {
             let all: Vec<String> = p.iter().map(ToString::to_string).collect();
             make(DS_EVENT_SETTINGS, 0, &all.join("\n"))
@@ -1914,6 +1982,38 @@ mod tests {
         );
     }
 
+    /// Une maison fermée se sait, qu'il y ait du vent ou non ; une ruine et le plein air n'en sont pas.
+    #[test]
+    fn only_a_start_in_a_closed_house_is_told() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
+            panic!("catalogue de base refusé")
+        };
+        for (name, closed) in [("maison", 1), ("piece", 1), ("anneau-10", 0), ("bando", 0)] {
+            let package = catalog.package(name.as_bytes()).ok().unwrap();
+            let course = package.course.to_json().unwrap();
+            let mut s = DsSession::new(None);
+            assert!(
+                s.set_weather(catalog.weather(b"calme").ok(), None, 0.0)
+                    .is_ok()
+            );
+            assert_eq!(s.weather().ok().unwrap().closed, 0, "sans carte");
+            let started = s.load_map(&package.scene.to_bytes(), course.as_bytes(), None);
+            assert!(started.is_ok());
+            while s.loading.is_some() {
+                assert!(s.events(8).all(|e| e.kind != DS_EVENT_REQUEST_FAILED));
+            }
+            for sky in ["calme", "venteux"] {
+                assert!(
+                    s.set_weather(catalog.weather(sky.as_bytes()).ok(), None, 1.0)
+                        .is_ok()
+                );
+                s.weather.wait();
+                assert_eq!(s.weather().ok().unwrap().closed, closed, "{name}, {sky}");
+            }
+        }
+    }
+
     /// Le joueur et ses adversaires sentent le même vent, derrière les mêmes murs.
     #[test]
     fn rivals_feel_the_wind_around_the_same_walls() {
@@ -2017,5 +2117,67 @@ mod tests {
         assert_eq!(seen(&mut s).0, DS_OBSTACLES_PENDING);
         assert!(s.set_weather(windy(), None, 0.0).is_ok());
         assert!(s.next_weather.is_none());
+    }
+
+    /// Forêt trop grande pour son vent entier : le joueur le lit au départ. Une petite ne dit rien.
+    #[test]
+    fn a_simplified_wind_is_told_at_the_start() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
+            panic!("catalogue de base refusé")
+        };
+        let materials = [16, 21].map(|id| dscol::Material {
+            id,
+            restitution: 0.3,
+            friction: 0.5,
+        });
+        let piece = |low: f32, high: f32, rank: u32| {
+            let ring = |z: f32| [[0.0, 0.0, z], [0.5, 0.0, z], [0.0, 0.5, z]];
+            let sides = [[0, 1], [1, 2], [2, 0]];
+            dscol::Mesh {
+                vertices: [low, high].into_iter().flat_map(ring).collect(),
+                triangles: sides
+                    .into_iter()
+                    .flat_map(|[a, b]| [[a, b, b + 3], [a, b + 3, a + 3]])
+                    .collect(),
+                triangle_materials: vec![rank; 6],
+            }
+        };
+        // Deux arbres : un tronc de 3 m, et sa suite jusqu'à 30 m.
+        for (apart_m, told) in [(200.0, true), (20.0, false)] {
+            let instances = (0..4u32).map(|n| dscol::Instance {
+                mesh: n % 2,
+                object_id: n.into(),
+                position: [apart_m * f64::from(n / 2), apart_m * f64::from(n / 2), 0.0],
+                rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+                scale: 1.0,
+            });
+            let scene = Scene {
+                materials: materials.to_vec(),
+                meshes: vec![piece(0.0, 3.0, 0), piece(3.0, 30.0, 1)],
+                instances: instances.collect(),
+                capsules: vec![],
+            };
+            let mut s = DsSession::new(None);
+            s.vehicle = catalog.drone(b"5inch-6s").ok().map(|d| d.params);
+            s.settings = Some(String::new());
+            assert!(s.load_map(&scene.to_bytes(), b"", None).is_ok());
+            while s.loading.is_some() {
+                let failed = s.events(8).any(|e| e.kind == DS_EVENT_REQUEST_FAILED);
+                assert!(!failed);
+            }
+            let windy = catalog.weather(b"venteux").ok();
+            assert!(s.set_weather(windy, None, 0.0).is_ok());
+            // Betaflight absent : le vol échoue après ce message.
+            let work = std::env::temp_dir().join(format!("vent-{}", std::process::id()));
+            assert!(s.start("absent".into(), None, work.clone(), 1).is_ok());
+            assert_eq!(s.weather().ok().unwrap().obstacles, DS_OBSTACLES_FELT);
+            let said = s
+                .events(64)
+                .any(|e| e.kind == DS_EVENT_WEATHER && e.text[0] != 0);
+            drop(s);
+            let _ = std::fs::remove_dir_all(work);
+            assert_eq!(said, told, "arbres à {apart_m} m");
+        }
     }
 }

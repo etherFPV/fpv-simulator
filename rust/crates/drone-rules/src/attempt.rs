@@ -11,6 +11,8 @@ const OFF_STEPS: u32 = 5_000;
 pub enum Outcome {
     Success,
     Crash,
+    /// La personne de la leçon, touchée même doucement.
+    Person,
     TimeUp,
     /// Une condition d'échec de l'étape.
     Failed,
@@ -49,6 +51,10 @@ impl Outcome {
             Self::Crash => [
                 "Choc trop fort : ralentis avant de toucher quelque chose.",
                 "Hard hit: slow down before you touch anything.",
+            ],
+            Self::Person => [
+                "Tu as touché la personne : c'est une faute. Garde tes distances.",
+                "You hit the person: this is a fault. Keep your distance.",
             ],
             Self::TimeUp => [
                 "Le temps est fini avant la fin de la consigne : recommence.",
@@ -111,6 +117,9 @@ pub enum LessonEvent {
         seen: u8,
         of: u8,
     },
+    /// Personne touchée hors d'un essai, souvent juste après sa fin : le drone vole encore. Dit une
+    /// fois par essai.
+    Person,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +139,7 @@ pub(crate) struct Facts {
     pub sight: Sight,
     pub takeoff: bool,
     pub crashed: bool,
+    pub person: bool,
     pub left_map: bool,
     pub armed: bool,
     pub assisted: bool,
@@ -176,6 +186,8 @@ pub(crate) struct Class {
     state: State,
     /// En vol, décollé sans pouvoir démarrer l'essai.
     missed: bool,
+    /// Personne déjà dite touchée depuis le début de l'essai ou le retour au départ.
+    touched: bool,
     meter: Meter,
     event: Option<LessonEvent>,
 }
@@ -203,6 +215,7 @@ impl Class {
             assisted: false,
             state: State::Waiting,
             missed: false,
+            touched: false,
             meter: Meter::new(Sight::default()),
             event: None,
             lesson,
@@ -271,6 +284,10 @@ impl Class {
         } = &mut self.state
         else {
             self.missed &= f.armed;
+            if f.person && !self.touched {
+                self.touched = true;
+                self.event = Some(LessonEvent::Person);
+            }
             if f.takeoff && self.is_ready() {
                 self.begin(f.sight);
             } else if f.takeoff {
@@ -302,7 +319,10 @@ impl Class {
         let cut = !f.armed && !landing;
         // Moteurs coupés : la chute qui suit n'est pas une faute de pilotage.
         let fallen = f.crashed || f.left_map || failed || late;
-        if changed {
+        if f.person {
+            self.touched = true;
+            self.end(Outcome::Person);
+        } else if changed {
             self.end(Outcome::ModeChanged);
         } else if cut && (off || fallen) {
             self.end(Outcome::Disarmed);
@@ -331,6 +351,7 @@ impl Class {
         }
         self.state = State::Waiting;
         self.missed = false;
+        self.touched = false;
     }
 
     fn begin(&mut self, now: Sight) {
@@ -340,6 +361,7 @@ impl Class {
             off_steps: 0,
             assisted: self.assisted,
         };
+        self.touched = false;
         self.meter = Meter::new(now);
         for t in &mut self.tips {
             t.seen = false;
@@ -364,6 +386,7 @@ impl Class {
     }
 
     /// Une seule raison est donnée, la plus sûre d'abord :
+    /// 0. la personne touchée : aucune autre faute ne compte autant, seul le fait est dit ;
     /// 1. une cause hors pilotage (moteurs coupés, mode de vol, réapparition, conditions) ;
     /// 2. sinon une faute vue dans cet essai, dans l'ordre du fichier ; une habitude (`count` de
     ///    plus d'un essai) ne parle que si sa faute est encore dans cet essai ;

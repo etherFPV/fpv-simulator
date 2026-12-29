@@ -1,4 +1,5 @@
 //! Décor fixe, partagé entre les copies.
+use crate::person;
 use crate::piece::Piece;
 use dscol::{DscolError, Scene};
 use glam::{DMat3, DQuat, DVec3, dvec3};
@@ -76,6 +77,17 @@ impl World {
         })
     }
 
+    /// Le même décor, avec une personne debout à cet endroit. Un sol plan ou vide reste sans elle.
+    /// À faire hors de la boucle de vol.
+    pub fn with_person(&self, feet: DVec3) -> Self {
+        let Ground::Scene(fixed) = &self.ground else {
+            return self.clone();
+        };
+        Self {
+            ground: Ground::Scene(Arc::new(fixed.with_person(feet))),
+        }
+    }
+
     /// Distance de `from` au premier obstacle vers `to`. `None` : rien entre les deux. N'alloue
     /// rien.
     pub fn ray(&self, from: DVec3, to: DVec3) -> Option<f64> {
@@ -113,6 +125,7 @@ struct Mesh {
     tree: Bvh,
 }
 
+#[derive(Clone)]
 struct Placed {
     mesh: u32,
     object_id: u64,
@@ -123,7 +136,7 @@ struct Placed {
 
 /// Un arbre par maillage, partagé par ses instances, et un arbre des instances et câbles.
 pub(crate) struct Fixed {
-    meshes: Vec<Mesh>,
+    meshes: Arc<Vec<Mesh>>,
     placed: Vec<Placed>,
     cables: Vec<Piece>,
     /// Restitution et frottement.
@@ -157,7 +170,6 @@ impl Fixed {
             b.mins.cmpgt(DVec3::splat(-MAX_COORDINATE)).all()
                 && b.maxs.cmplt(DVec3::splat(MAX_COORDINATE)).all()
         };
-        let mut boxes = Vec::with_capacity(scene.instances.len() + scene.capsules.len());
         let mut placed = Vec::with_capacity(scene.instances.len());
         for (i, x) in scene.instances.iter().enumerate() {
             let tree = &meshes[x.mesh as usize].tree;
@@ -176,30 +188,47 @@ impl Fixed {
             if !near(&b) {
                 return Err(WorldError::TooFar(format!("instances[{i}]")));
             }
-            boxes.push(b);
             placed.push(p);
         }
         let mut cables = Vec::with_capacity(scene.capsules.len());
         for (i, c) in scene.capsules.iter().enumerate() {
             let [a, b] = c.ends.map(DVec3::from_array);
-            let bounds = Aabb::new(a.min(b) - c.radius, a.max(b) + c.radius);
-            if !near(&bounds) {
+            let cable = Piece::cable([a, b], c.radius, c.material, c.object_id);
+            if !near(&cable.bounds()) {
                 return Err(WorldError::TooFar(format!("capsules[{i}]")));
             }
-            boxes.push(bounds);
-            cables.push(Piece::cable([a, b], c.radius, c.material, c.object_id));
+            cables.push(cable);
         }
-        Ok(Self {
+        let materials = scene.materials.iter();
+        let materials = materials.map(|m| (m.restitution, m.friction)).collect();
+        Ok(Self::planted(Arc::new(meshes), placed, cables, materials))
+    }
+
+    /// Construit l'arbre des instances et des câbles.
+    fn planted(
+        meshes: Arc<Vec<Mesh>>,
+        placed: Vec<Placed>,
+        cables: Vec<Piece>,
+        materials: Vec<(f64, f64)>,
+    ) -> Self {
+        let place = |p: &Placed| p.to_world(&meshes[p.mesh as usize].tree.root_aabb());
+        let boxes = placed.iter().map(place);
+        let boxes: Vec<_> = boxes.chain(cables.iter().map(Piece::bounds)).collect();
+        Self {
+            tree: Bvh::from_leaves(BvhBuildStrategy::Binned, &boxes),
             meshes,
             placed,
             cables,
-            materials: scene
-                .materials
-                .iter()
-                .map(|m| (m.restitution, m.friction))
-                .collect(),
-            tree: Bvh::from_leaves(BvhBuildStrategy::Binned, &boxes),
-        })
+            materials,
+        }
+    }
+
+    fn with_person(&self, feet: DVec3) -> Self {
+        let mut materials = self.materials.clone();
+        let mut cables = self.cables.clone();
+        cables.extend(person::parts(feet, materials.len() as u32));
+        materials.push(person::MATERIAL);
+        Self::planted(self.meshes.clone(), self.placed.clone(), cables, materials)
     }
 
     /// Restitution et frottement.

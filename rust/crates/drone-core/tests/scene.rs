@@ -507,3 +507,39 @@ fn a_clear_place_touches_neither_ground_nor_cable() {
     assert!(World::flat(1.0).is_clear(DVec3::Z * 2.1, 1.0));
     assert!(!World::flat(1.0).is_clear(DVec3::Z * 1.9, 1.0));
 }
+
+/// Le drone file vers la personne : il s'arrête sur les jambes, le buste et la tête, et un bras le
+/// dévie ; juste au-dessus et juste à côté, il passe.
+#[test]
+fn a_person_stops_the_drone() {
+    let p = params();
+    let feet = dvec3(3.0, 1.0, 0.0);
+    let empty = load(&floor(20, 1.0));
+    let world = empty.with_person(feet);
+    // Distance franchie après elle et objet touché, lancé vers l'est à cette hauteur.
+    let fly = |world: &World, y: f64, z: f64| {
+        let mut s = State::new(&p, dvec3(1.0, feet.y + y, z), DQuat::IDENTITY);
+        s.velocity = DVec3::X * 15.0;
+        let mut hit = None;
+        for _ in 0..1_000 {
+            hit = hit.or(step(&mut s, &p, &vacuum(), world, SUBSTEP_S).impact);
+        }
+        (s.position.x - feet.x, hit.map(|i| i.object_id))
+    };
+    for (y, z) in [(0.0, 0.5), (0.0, 1.2), (0.245, 1.2), (0.0, 1.65)] {
+        let (past, hit) = fly(&world, y, z);
+        let stopped = past < 0.0 || y != 0.0 && past < 0.5;
+        assert!(
+            stopped && hit == Some(PERSON_ID),
+            "{y}, {z} : {past}, {hit:?}"
+        );
+        assert!(fly(&empty, y, z).0 > 1.0);
+    }
+    for (y, z) in [(0.0, 2.1), (0.7, 1.2)] {
+        assert!(fly(&world, y, z).0 > 1.0, "{y}, {z}");
+    }
+    // Elle compte partout où le décor compte, et le décor d'origine n'a pas changé.
+    let above = feet + DVec3::Z * 3.0;
+    assert!((world.ray(above, feet).unwrap() - 1.25).abs() < 1e-9);
+    assert!((empty.ray(above, feet - DVec3::Z).unwrap() - 3.0).abs() < 1e-6);
+}

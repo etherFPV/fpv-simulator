@@ -12,8 +12,8 @@ use crate::{
 };
 use arrayvec::ArrayVec;
 use drone_bf_link::{
-    ArmingBlocks, FlightController, GAME_PORT, Network, Priority, Required, SettingProblem,
-    SitlLink, SitlPaths, SitlProcess, SitlState, raise_current_thread,
+    ArmingBlocks, CONFIGURATOR_PORT, FlightController, GAME_PORT, Network, Priority, Required,
+    SettingProblem, SitlLink, SitlPaths, SitlProcess, SitlState, raise_current_thread,
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
@@ -103,6 +103,9 @@ pub struct Start {
     pub weather: Option<Arc<Weather>>,
     /// Sans mode : ni règles, ni temps de jeu, ni événement de jeu.
     pub game: Option<GameSetup>,
+    /// Laisse Betaflight Configurator entrer, depuis cet ordinateur seulement, dans un réseau isolé.
+    /// Sans effet dans [`Network::Shared`], où il entre toujours.
+    pub configurator: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +136,8 @@ pub enum EventKind {
     /// Betaflight vole mais ne répond pas au jeu : modes et blocages inconnus. Ou il est relancé,
     /// muet avant le départ.
     FlightControllerSilent(String),
+    /// Le vol continue, mais Betaflight Configurator ne peut pas s'y brancher.
+    ConfiguratorShut(String),
     /// Réglages Betaflight qui empêchent de voler juste : armement bloqué.
     Settings(Vec<SettingProblem>),
     /// Journal arrêté par une erreur du disque ; le début reste lisible.
@@ -272,7 +277,11 @@ impl Session {
     /// Tout est branché, rien ne vole encore.
     fn prepare(
         config: SessionConfig,
-        Start { weather, game }: Start,
+        Start {
+            weather,
+            game,
+            configurator,
+        }: Start,
         profile: Option<ProfileSetup>,
         rc: Box<dyn RcSource>,
     ) -> std::io::Result<(Self, Worker)> {
@@ -290,7 +299,7 @@ impl Session {
         let chase = game.as_ref().and_then(|g| g.chase.clone());
         let mut sim = Sim::new(config.sim);
         sim.impose_weather(weather.clone());
-        sim.follow_rivals(game.as_ref());
+        sim.enter(game.as_ref());
         let referee = game.map(|g| Referee::new(Arc::new(g), &sim, 0));
         let referee = referee.transpose();
         let referee = referee.map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -330,6 +339,7 @@ impl Session {
             publish,
             view: first,
             network: Network::Shared,
+            configurator,
             paths: config.betaflight,
             rc,
             sim,
@@ -719,6 +729,7 @@ struct Worker {
     publish: Input<Snapshot>,
     view: Snapshot,
     network: Network,
+    configurator: bool,
     paths: SitlPaths,
     rc: Box<dyn RcSource>,
     sim: Sim,
@@ -767,6 +778,13 @@ impl Worker {
             Err(_) if stopped() => return Ok(()),
             r => r.map_err(|e| e.to_string())?,
         };
+        if self.configurator
+            && let Err(e) = sitl.open_to_configurator()
+        {
+            self.emit(EventKind::ConfiguratorShut(format!(
+                "Betaflight Configurator ne peut pas se brancher, port {CONFIGURATOR_PORT} : {e}"
+            )));
+        }
         let required = Required {
             yaw_motors_reversed: self.sim.params().bf_required.yaw_motors_reversed,
         };
@@ -777,7 +795,7 @@ impl Worker {
                 hear(news, &forbid, &slow, to_records.as_ref());
             })
             .map_err(|e| format!("Surveillance de Betaflight : {e}"))?;
-        // Après Watcher et Betaflight : seul ce thread garde la priorité obtenue ici.
+        // Après Watcher, Betaflight et le relais : seul ce thread garde la priorité obtenue ici.
         let own = raise_current_thread();
         self.shared.priorities[0].store(level(own), Relaxed);
         self.shared.priorities[1].store(level(sitl.priority()), Relaxed);
@@ -1328,8 +1346,8 @@ mod tests {
             ..setup()
         };
         let start = Start {
-            weather: None,
             game: Some(game),
+            ..Start::default()
         };
         let rc = |_: &RcView| None;
         let made = Session::prepare(config, start, None, Box::new(rc));
@@ -1387,6 +1405,7 @@ mod tests {
         let start = || Start {
             weather: None,
             game: Some(setup()),
+            ..Start::default()
         };
         let profile = ProfileSetup {
             root: root.to_path_buf(),

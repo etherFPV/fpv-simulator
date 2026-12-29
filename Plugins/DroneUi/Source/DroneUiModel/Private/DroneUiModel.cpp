@@ -266,7 +266,9 @@ FString FDroneUiModel::MapsFor(const FString& Drone) const
 FDroneUiMessage FDroneUiModel::OtherDrones() const
 {
 	const FString Drones = Named(EDroneUiRow::Drone, [&](const FString& Drone) { return !MapsFor(Drone).IsEmpty(); });
-	return Drones.IsEmpty() ? FDroneUiMessage{ TEXT("refus.course.aucun"), {} } : FDroneUiMessage{ TEXT("refus.course.drone"), { { TEXT("drones"), Drones } } };
+	// Un drone de l'atelier n'a jamais de tracé : ce n'est pas une panne, et aucune carte n'y changera rien.
+	const TCHAR* const Why = Pilot.Choice.Drone.StartsWith(TEXT("local/")) ? TEXT("refus.course.atelier") : TEXT("refus.course.drone");
+	return Drones.IsEmpty() ? FDroneUiMessage{ TEXT("refus.course.aucun"), {} } : FDroneUiMessage{ Why, { { TEXT("drones"), Drones } } };
 }
 
 TOptional<FDroneUiMessage> FDroneUiModel::NoDuel() const

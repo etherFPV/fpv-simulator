@@ -3,12 +3,15 @@
  * Sans Betaflight : contrat et erreurs. Avec : un vol, puis 20 ouvertures et fermetures. */
 #define _GNU_SOURCE
 #include "drone_sim.h"
+#include <arpa/inet.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -19,7 +22,7 @@ _Static_assert(offsetof(DsSeatState, position_m) == 24, "position_m");
 _Static_assert(offsetof(DsSeatState, battery_v) == 136, "battery_v");
 _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
-_Static_assert(sizeof(DsWeather) == 120, "DsWeather");
+_Static_assert(sizeof(DsWeather) == 128, "DsWeather");
 _Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
 _Static_assert(sizeof(DsGameState) == 208, "DsGameState");
 _Static_assert(offsetof(DsGameState, has_delta) == 56, "has_delta");
@@ -51,7 +54,7 @@ _Static_assert(sizeof(DsDevice) == 312, "DsDevice");
 _Static_assert(sizeof(DsControlsView) == 2824, "DsControlsView");
 _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
 _Static_assert(sizeof(DsTuningVersion) == 16, "DsTuningVersion");
-_Static_assert(sizeof(DsTunerView) == 272, "DsTunerView");
+_Static_assert(sizeof(DsTunerView) == 280, "DsTunerView");
 _Static_assert(offsetof(DsControlsView, note) == 2564 && offsetof(DsControlsView, detail) == 2568, "note");
 _Static_assert(sizeof(DsContent) == 88, "DsContent");
 _Static_assert(sizeof(DsWorkshopReport) == 112, "DsWorkshopReport");
@@ -112,6 +115,7 @@ static const char UN_PASSAGE[] = PORTIQUE "]}";
 static char joueur[] = "/tmp/essai-atelier-XXXXXX"; /* dossier du joueur */
 #define COMPOSE "local/generic-5in-2"
 static uint32_t vus, jeu; /* genres d'événements, puis événements du jeu */
+static int reseau[2]; /* DS_EVENT_NETWORK reçus, par DS_NETWORK_* */
 static void evenements(void) {
   DsEvent e[8];
   uint32_t n;
@@ -120,6 +124,7 @@ static void evenements(void) {
     for (uint32_t i = 0; i < n; i++) {
       vus |= 1u << e[i].kind;
       if (e[i].kind == DS_EVENT_GAME) jeu |= 1u << e[i].object;
+      if (e[i].kind == DS_EVENT_NETWORK) reseau[e[i].object]++;
       if (e[i].text[0]) printf("  pas %llu : %s\n", (unsigned long long)e[i].step, e[i].text);
     }
   } while (n == 8);
@@ -334,7 +339,7 @@ static void catalogue(const char *toml, size_t n, const char *base) {
   for (int k = 22; k < 27; k++) VERIFIER(!strcmp(v.contents[k].kind, "lesson"));
   for (uint32_t k = 0; k < v.count; k++) {
     const DsContent *un = &v.contents[k];
-    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.13.0"));
+    VERIFIER(un->state == DS_CONTENT_AVAILABLE && !un->problem[0] && !un->calibrated && !strcmp(un->version, "1.14.0"));
     /* L'anneau et le bando proposent des ambiances ; la première est celle par défaut. */
     VERIFIER(un->look_count == (k == 3 || k == 4 ? 3 : 0));
     /* Les deux cartes fermées sont faites pour le petit drone. */
@@ -1695,7 +1700,7 @@ static void evenements_duel(void) {
 }
 #define DUEL(place, quoi) (duel_vu[place] >> (quoi) & 1)
 
-static void ouvrir_duel(const char *base, char **a, const char *programme) {
+static void preparer_duel(const char *base, char **a, const char *programme) {
   DsCatalog *c;
   char dossier[512];
   snprintf(dossier, sizeof dossier, "%s/rival-duel", a[2]);
@@ -1707,6 +1712,9 @@ static void ouvrir_duel(const char *base, char **a, const char *programme) {
   VERIFIER(api->set_damage(s, DS_DAMAGE_REALISTIC) == DS_OK);
   VERIFIER(api->close_catalog(c) == DS_OK && api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
   voies(1500, 1500, 1000, 0);
+}
+static void ouvrir_duel(const char *base, char **a, const char *programme) {
+  preparer_duel(base, a, programme);
   VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
   memset(duel_vu, 0, sizeof duel_vu);
 }
@@ -1983,6 +1991,117 @@ static void cycles(const char *base, char **a) {
   free(toml);
 }
 
+/* Prise reliée à ce port ; un refus rend -1. En UDP, un premier paquet vide fait dire au système que personne n'écoute. */
+static int joindre(int genre, const char *adresse, int port) {
+  struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+  struct timeval attente = {.tv_sec = 1};
+  int f = socket(AF_INET, genre, 0);
+  VERIFIER(f >= 0 && inet_pton(AF_INET, adresse, &a.sin_addr) == 1);
+  setsockopt(f, SOL_SOCKET, SO_RCVTIMEO, &attente, sizeof attente);
+  int refus = connect(f, (struct sockaddr *)&a, sizeof a);
+  if (!refus && genre == SOCK_DGRAM) {
+    char c;
+    refus = send(f, "", 0, 0) || (recv(f, &c, 1, 0) < 0 && errno == ECONNREFUSED);
+  }
+  return refus ? close(f), -1 : f;
+}
+
+/* Ports de Betaflight joignables par cette adresse, un bit par port, dans l'ordre 5761, 5762, 9003, 9004. */
+static int joignables(const char *adresse) {
+  static const int PORTS[][2] = {{SOCK_STREAM, 5761}, {SOCK_STREAM, 5762}, {SOCK_DGRAM, 9003}, {SOCK_DGRAM, 9004}};
+  int vu = 0;
+  for (int k = 0; k < 4; k++) {
+    int f = joindre(PORTS[k][0], adresse, PORTS[k][1]);
+    if (f >= 0) vu |= 1 << k, close(f);
+  }
+  printf("Par %s : %d%d%d%d\n", adresse, vu & 1, vu >> 1 & 1, vu >> 2 & 1, vu >> 3);
+  return vu;
+}
+
+/* Ports de Betaflight ouverts chez nous, lus sans s'y connecter : cela pourrait le gêner à son départ. */
+static int ports_ecoutes(void) {
+  static const char *const FICHIERS[] = {"/proc/net/tcp", "/proc/net/udp"};
+  int vu = 0;
+  for (int k = 0; k < 2; k++) {
+    char ligne[256];
+    unsigned port, etat;
+    FILE *f = fopen(FICHIERS[k], "r");
+    VERIFIER(f);
+    while (fgets(ligne, sizeof ligne, f)) {
+      if (sscanf(ligne, " %*u: %*8x:%x %*8x:%*x %x", &port, &etat) != 2) continue;
+      if (k == 0 && etat == 0x0A) vu |= (port == 5761) | (port == 5762) << 1;
+      if (k == 1) vu |= (port == 9003) << 2 | (port == 9004) << 3;
+    }
+    fclose(f);
+  }
+  return vu;
+}
+
+/* Première question de Betaflight Configurator : la version. */
+static int configurator_repond(void) {
+  char r[3] = "";
+  int f = joindre(SOCK_STREAM, "127.0.0.1", 5761);
+  if (f < 0) return 0;
+  int oui = send(f, "$M<\0\1\1", 6, 0) == 6 && recv(f, r, 3, MSG_WAITALL) == 3 && !memcmp(r, "$M>", 3);
+  return close(f), oui;
+}
+
+/* Vol du joueur, jusqu'à ce que Betaflight réponde au jeu. */
+static void voler_ici(char **a) {
+  size_t n;
+  char *toml = lire(fiche, &n);
+  DsSeatState e;
+  ouvrir(toml, n);
+  free(toml);
+  VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_OK);
+  const double depart = maintenant();
+  do {
+    dormir(0.02), evenements();
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && maintenant() - depart < 25 && !VU(DS_EVENT_FAILED));
+  } while (e.phase != DS_PHASE_FLYING || !e.has_report);
+}
+
+/* 192.0.2.1, donnée par scripts/isoler.sh, tient lieu d'adresse sur le réseau local. */
+#define RESEAU_LOCAL "192.0.2.1"
+
+/* Pendant un vol, le réseau local ne joint rien ; Configurator, sur cet ordinateur, joint 5761 et rien d'autre. */
+static void ports(const char *base, char **a) {
+  (void)base;
+  voler_ici(a);
+  VERIFIER(joignables(RESEAU_LOCAL) == 0 && joignables("127.0.0.2") == 0);
+  VERIFIER(joignables("127.0.0.1") == 1);
+  dormir(0.5); /* un seul client à la fois */
+  VERIFIER(configurator_repond() && !VU(DS_EVENT_NETWORK));
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+  VERIFIER(joignables("127.0.0.1") == 0);
+}
+
+/* Système qui refuse d'isoler un programme, comme Ubuntu 24.04 : le vol seul part et le joueur est averti deux fois ;
+   contre un adversaire, ou si l'isolement est exigé, rien ne part. scripts/essai-c.sh impose ce refus. */
+static void ports_ouverts(const char *base, char **a) {
+  voler_ici(a);
+  VERIFIER(reseau[DS_NETWORK_OPEN] == 2 && reseau[DS_NETWORK_NO_CONFIGURATOR] == 0);
+  /* L'avertissement dit vrai, et l'essai « ports » sait donc voir un port ouvert. */
+  VERIFIER(joignables(RESEAU_LOCAL) == 15);
+  dormir(0.5);
+  VERIFIER(configurator_repond());
+  VERIFIER(api->destroy(s) == DS_OK);
+  s = NULL;
+
+  preparer_duel(base, a, getenv("DRONE_PILOTE"));
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_ERROR_NETWORK);
+  VERIFIER(joignables("127.0.0.1") == 0 && api->destroy(s) == DS_OK);
+  size_t n;
+  char *toml = lire(fiche, &n);
+  ouvrir(toml, n);
+  free(toml);
+  setenv("DRONE_RESEAU", "isole", 1);
+  VERIFIER(api->start(s, a[0], a[1], a[2], 1) == DS_ERROR_NETWORK);
+  VERIFIER(joignables("127.0.0.1") == 0 && api->destroy(s) == DS_OK);
+  s = NULL;
+}
+
 /* Un fichier du joueur est remplacé d'un coup : un autre fichier prend son nom, sans rester à moitié écrit. */
 static void enregistrer(void) {
   char dossier[] = "/tmp/reglages-XXXXXX", sous[64], f[80], part[96], erreur[256] = "x";
@@ -2092,14 +2211,35 @@ static void reglages(const char *base) {
   VERIFIER(api->tuning_full_stick(NULL, &pleine) == DS_ERROR_ARGUMENT);
 }
 
+static int reglages_ecoutes; /* ports ouverts pendant les demandes de réglages */
 static DsTunerView attendre(DsTuner *t) {
   DsTunerView vue;
   const double debut = maintenant();
   do {
     dormir(0.02);
+    reglages_ecoutes |= ports_ecoutes();
     VERIFIER(maintenant() - debut < 60 && api->tuner_view(t, &vue) == DS_OK);
   } while (vue.busy);
   return vue;
+}
+
+/* Système qui refuse d'isoler un programme : les réglages se lisent et l'écran sait que les ports s'ouvrent ;
+   si l'isolement est exigé, Betaflight ne part pas. scripts/essai-c.sh impose ce refus. */
+static void reglages_ouverts(const char *base, char **a) {
+  DsCatalog *c;
+  DsTuner *t;
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
+  VERIFIER(api->open_tuner(c, "5inch-6s", NULL, a[0], a[2], &t, NULL, 0) == DS_OK);
+  DsTunerView vue = attendre(t);
+  /* L'essai « reglages_vrais » sait donc voir un port ouvert. */
+  VERIFIER(vue.has_tuning && !vue.problem && vue.open_network == 1 && reglages_ecoutes == 15);
+  VERIFIER(api->close_tuner(t) == DS_OK);
+  reglages_ecoutes = 0;
+  setenv("DRONE_RESEAU", "isole", 1);
+  VERIFIER(api->open_tuner(c, "5inch-6s", NULL, a[0], a[2], &t, NULL, 0) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(!vue.has_tuning && vue.problem == DS_TUNING_NETWORK && !vue.open_network && !reglages_ecoutes);
+  VERIFIER(api->close_tuner(t) == DS_OK && api->close_catalog(c) == DS_OK);
 }
 
 /* Le vrai Betaflight : un refus ne change rien, un réglage reste, l'origine revient. */
@@ -2113,7 +2253,7 @@ static void reglages_vrais(const char *base, char **a) {
   VERIFIER(api->close_catalog(c) == DS_OK);
   VERIFIER(api->tuner_do(t, DS_TUNER_READ, 0) == DS_ERROR_STATE); /* une demande à la fois */
   DsTunerView vue = attendre(t);
-  VERIFIER(vue.has_tuning && !vue.problem && !vue.done);
+  VERIFIER(vue.has_tuning && !vue.problem && !vue.done && !vue.open_network);
   VERIFIER(api->tuner_apply(t, NULL) == DS_ERROR_ARGUMENT);
   VERIFIER(api->tuner_do(t, DS_TUNER_REPAIR + 1, 0) == DS_ERROR_ARGUMENT);
   const DsTuning origine = vue.tuning;
@@ -2133,6 +2273,9 @@ static void reglages_vrais(const char *base, char **a) {
   VERIFIER(!vue.problem && vue.done == 2 && !memcmp(&vue.tuning, &origine, sizeof origine));
   VERIFIER(vue.version_count >= 2 && vue.versions[0].reason == 5 && vue.versions[1].reason == 2);
   VERIFIER(api->tuner_do(t, DS_TUNER_RESTORE, vue.versions[1].number) == DS_OK);
+  vue = attendre(t);
+  VERIFIER(!vue.problem && vue.tuning.angle_limit == 40);
+  VERIFIER(api->tuner_do(t, DS_TUNER_REPAIR, 0) == DS_OK);
   vue = attendre(t);
   VERIFIER(!vue.problem && vue.tuning.angle_limit == 40);
   VERIFIER(api->tuner_do(t, DS_TUNER_RESTORE, 999999) == DS_OK);
@@ -2160,6 +2303,8 @@ static void reglages_vrais(const char *base, char **a) {
   VERIFIER(api->open_tuner(c, "5inch-6s", "titan", a[0], dossier, &t, NULL, 0) == DS_OK);
   vue = attendre(t);
   VERIFIER(vue.tuning.angle_limit == 35 && vue.tuning.throttle_percent == 25 && api->close_tuner(t) == DS_OK);
+  printf("Ports ouverts pendant les réglages : %d\n", reglages_ecoutes);
+  VERIFIER(!reglages_ecoutes);
   snprintf(ordre, sizeof ordre, "test -f '%s/titan/eeprom.bin' && diff -r -x titan '%s' '%s-terre'", dossier, dossier, dossier);
   VERIFIER(system(ordre) == 0);
   VERIFIER(api->close_catalog(c) == DS_OK);
@@ -2346,6 +2491,7 @@ static const struct {
   const char *base; /* variable qui donne le catalogue */
 } SCENES[] = {
     {"reglages_vrais", reglages_vrais, "DRONE_BASE"},
+    {"reglages_ouverts", reglages_ouverts, "DRONE_BASE"},
     {"atelier_vole", atelier_vole, "DRONE_BASE"},
     {"vol", vol, "DRONE_BASE"},
     {"mondes_voles", mondes_voles, "DRONE_BASE"},
@@ -2359,6 +2505,8 @@ static const struct {
     {"duel_pose", duel_pose, "DRONE_BASE"},
     {"duel", duel, "DRONE_BASE"},
     {"cycles", cycles, "DRONE_BASE"},
+    {"ports", ports, "DRONE_BASE"},
+    {"ports_ouverts", ports_ouverts, "DRONE_BASE"},
 };
 #define NOMBRE_SCENES (sizeof SCENES / sizeof *SCENES)
 

@@ -252,7 +252,7 @@ fn tool_names_and_fields_are_frozen() {
             "map_validate(drone ref)",
             "map_render(drone ref)",
             "map_publish(base_rev drone map_id version)",
-            "map_discard!(base_rev map_id restore)",
+            "map_discard!(base_rev map_id number restore)",
         ]
     );
 }
@@ -921,7 +921,10 @@ fn a_discarded_map_comes_back_whole() {
     assert_eq!(c.ok("map_discard", ask(2, false))["in_trash"], true);
     assert_eq!(c.ok("map_catalog", json!({ "kind": "maps" }))["total"], 0);
     let trash = c.ok("map_catalog", json!({ "kind": "trash" }));
-    assert_eq!(trash["items"], json!([{ "name": "a", "rev": 2 }]));
+    assert_eq!(
+        trash["items"],
+        json!([{ "name": "a", "number": 1, "rev": 2 }])
+    );
     assert_eq!(c.ok("map_discard", ask(2, true))["in_trash"], false);
     let after = c.ok("map_get", json!({ "ref": "a", "view": "document" }));
     assert_eq!(after, before);

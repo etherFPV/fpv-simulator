@@ -1,6 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #pragma once
 
+#include "DroneLamps.h"
 #include "DroneSimLibrary.h"
 #include "GameFramework/Actor.h"
 
@@ -40,6 +41,17 @@ public:
 	const DsPackage* GetPackage() const { return Package; }
 	/** La nuit : même forme, autre matière sur les portiques. */
 	void LightGates(class UMaterialInterface& Glow);
+	/** Une lampe posée dans la carte. */
+	struct FLamp
+	{
+		/** 20 cm dessous. */
+		FVector Under;
+		/** Sa plus grande face, en m². */
+		double Area = 0;
+	};
+	const TArray<FLamp>& GetLamps() const { return LampSpots; }
+	/** La nuit, dehors : les lampes luisent. Ne les éclaire pas. */
+	void LightLamps(class UMaterialInterface& Glow);
 	/** Sol plus sombre et plus lisse, sauf sous ces toits. Rend le nombre de morceaux mouillés. */
 	int32 WetGround(const struct FDroneRoofs& Roofs);
 
@@ -49,9 +61,13 @@ public:
 	/** Boîte du décor et du parcours, sans le sol. */
 	const FBox& GetSceneryBox() const { return Scenery; }
 	/** Vrai si le départ et les lampes sont dans une maison fermée : ni ciel ni soleil n'y entrent. */
-	bool IsIndoors() const;
+	bool IsIndoors() const { return bIndoors; }
+	/** Maison de plus de huit lampes : les lumières suivent le drone. */
+	virtual void Tick(float DeltaSeconds) override;
 	/** Prolonge le sol jusqu'à l'horizon, dehors, sans collision. Rend la matière du lointain, à teinter ; nul sans décor installé. */
 	class UMaterialInstanceDynamic* AddHorizon();
+	/** Selon `DroneSim.Horizon` et la carte : une forêt cache déjà le sien. */
+	bool WantsHorizon() const;
 	/** Départ, puis portiques dans l'ordre du parcours, en mètres. */
 	TArray<FVector> GetRoute() const;
 
@@ -74,6 +90,9 @@ private:
 	void AddCables(const DsMap& Map);
 	void AddSpeedLines(const FBox& Ground);
 	void AddLamp(const FVector& Under);
+	/** Maison : plafonniers et fenêtres luisent, et chaque fenêtre a son châssis. */
+	void LightHouse();
+	bool FindIndoors() const;
 	bool HitsPlaster(const FVector& From, const FVector& Way) const;
 
 	DsPackage* Package = nullptr;
@@ -86,8 +105,18 @@ private:
 	/** Place de chaque arbre debout. */
 	TArray<FVector2D> TrunkSpots;
 	FBox Scenery = FBox(ForceInit);
-	/** Un point 20 cm sous chaque lampe. */
-	TArray<FVector> LampPoints;
+	bool bIndoors = false;
+	TArray<FLamp> LampSpots;
+	/** Maison fermée : une lumière franche et une douce par place, partagées. */
+	FDroneLampShare LampShare;
+	UPROPERTY()
+	TArray<TObjectPtr<class UPointLightComponent>> Bulbs;
+	UPROPERTY()
+	TArray<TObjectPtr<class UPointLightComponent>> Softs;
+	UPROPERTY()
+	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> LampParts;
+	UPROPERTY()
+	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> GlassParts;
 	/** Un par maillage du paquet, avec toutes ses copies. */
 	UPROPERTY()
 	TArray<TObjectPtr<class UInstancedStaticMeshComponent>> Shapes;

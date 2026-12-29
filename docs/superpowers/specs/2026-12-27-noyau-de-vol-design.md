@@ -44,7 +44,7 @@ Tout le code est dans un seul dépôt.
 - Betaflight est GPL-3.0 : programme séparé, relié par UDP. Toute distribution devra fournir ses sources. Validation juridique avant une sortie commerciale.
 - Le CLUF d'Unreal interdit toute combinaison qui imposerait une autre licence au moteur.
 - **Priorité** : [Mesuré] les limites du compte interdisent toute priorité élevée. Prérequis : autoriser le temps réel ou un nice négatif dans la configuration NixOS (`security.pam.loginLimits`), à appliquer par l'utilisateur.
-- **Réseau** : [Mesuré] Betaflight écoute sur toutes les interfaces, sans protection. Le pare-feu doit bloquer 9003 et 9004 en UDP, 5761 et 5762 en TCP. Le jeu avertit s'il n'est pas actif.
+- **Réseau** : [Mesuré] Betaflight écoute sur toutes les interfaces, sans protection. Il vole donc dans un réseau isolé ; le jeu ne rend que 5761, sur 127.0.0.1, à Configurator. Si le système refuse l'isolement, un vol sans adversaire reste possible et le jeu avertit que les ports sont ouverts (décision 91).
 - Licences des crates : contrôle par `cargo-deny`. `triple_buffer` est en MPL-2.0, avis et sources à fournir en cas de distribution.
 - Rust 1.101.0, figé dans `rust-toolchain.toml`, édition 2024. Monter de version est un changement volontaire.
 
@@ -162,7 +162,7 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 | Châssis | | m 0,70 kg ; I (1,6 ; 2,1 ; 3,1)·10⁻³ kg·m² ; moteurs à ±0,078 m |
 | Batterie 6S | `Vb = E(soc) − Vp − R0·I` ; `V̇p = (R1·I − Vp)/τ1` | 1300 mAh ; R0 32 mΩ, R1 16 mΩ, à 35 % près ; τ1 2,5 s ; E en table (annexe A) |
 | Courant total | `I = Σ I_busᵢ + P_élec/Vb` ; `I_busᵢ = d_effᵢ·Imᵢ` | P_élec 10 W |
-| ESC | `Im = borne((d·Vb − Ke·Ω)/R_eff, −I_frein, I_max)` ; `d_eff = (Ke·Ω + R_eff·Im)/Vb` | retard 0,25 ms ; courant **moteur** limité à 45 A, 20 A en freinage |
+| ESC | `Im = borne((d·Vb − Ke·Ω)/R_eff, −I_frein, I_max)` ; `d_eff = (Ke·Ω + R_eff·Im)/Vb` | retard 0,25 ms ; courant **moteur** limité à 45 A, 20 A en freinage. **Commande nulle** (désarmé, batterie vide) : `Im = 0`, roue libre (ajouté le 28/12/2026, physique 2.0.0). Le frein à l'arrêt des ESC, « Brake on stop », se règle de 1 à 100 % ou se coupe ([manuel BLHeli_32](https://www.scribd.com/document/560339762/BLHeli-32-Manual-ARM-Rev32-x), cité par une recherche, page non ouverte) ; coupé par défaut [Supposé : rapporté par des utilisateurs, [forum](https://intofpv.com/archive/index.php/thread-11465.html)]. [Calculé] Depuis le stationnaire, l'hélice du 5 pouces s'arrête alors en 0,5 s environ, contre 0,05 s avec le frein d'avant ; durée « non calée », elle dépend du courant à vide de la fiche. Armé, Betaflight ne descend jamais à zéro : le vol ne change pas |
 | Moteur | `J·Ω̇ = Kt·(Im − I0) − Q`, Ω jamais négatif | 1900 KV ; R_eff 0,18 Ω ; I0 1,2 A ; J 5·10⁻⁶ (cloche et hélice) |
 | Poussée | `T = s·kf·Ω²·ct(j) + s·kh·v⊥²·min(max(ct(j), 0), 1)`, `j = 2π·Vax/(Ω·D)` | kf 1,52·10⁻⁶ ; D 0,127 m ; kh 5,5·10⁻³ N·s²/m² |
 | Couple | `Q = s·kq·Ω²·cq(j)` | kq 1,76·10⁻⁸ |

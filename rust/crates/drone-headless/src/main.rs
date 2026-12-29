@@ -104,7 +104,8 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --rapport FICHIER      complet : report.json produit avec physics.toml
   --paquet DOSSIER       duel : un paquet `.dsmap` hors du catalogue, à la place de la carte du mode
   --reseau isole         Betaflight dans un réseau à part, comme en partie à plusieurs ; code 4 si le
-                         système refuse
+                         système refuse. « relais » : en plus, laisse entrer Configurator, comme en
+                         vol dans le jeu
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
 #[derive(Clone)]
@@ -135,6 +136,8 @@ struct Options {
     report: PathBuf,
     package: Option<PathBuf>,
     network: Network,
+    /// `--reseau relais`
+    configurator: bool,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -163,6 +166,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         report: PathBuf::new(),
         package: None,
         network: Network::Shared,
+        configurator: false,
     };
     while let Some(name) = args.next() {
         let value = args.next().ok_or(format!("{name} : valeur absente"))?;
@@ -195,7 +199,8 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             }
             "--partie" => o.part = value,
             "--paquet" => o.package = Some(value.into()),
-            "--reseau" if value == "isole" => {
+            "--reseau" if ["isole", "relais"].contains(&&*value) => {
+                o.configurator = value == "relais";
                 o.network = Network::own().unwrap_or_else(|e| {
                     eprintln!("Réseau isolé refusé par le système : {e}");
                     std::process::exit(NO_NETWORK)
@@ -346,6 +351,7 @@ fn start_at(
         Start {
             weather,
             game: place.game,
+            configurator: o.configurator,
         },
         profile,
         Box::new(pilot),

@@ -222,6 +222,10 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		Out = { EKind::Unranked, { TEXT("verdict.non_classe.monde"), {} } };
 	}
+	else if (!Choice.Drone.StartsWith(TEXT("etherfpv.base/")))
+	{
+		Out = { EKind::Unranked, { TEXT("verdict.non_classe.drone"), {} } };
+	}
 	Out.Walls = Walls;
 	using ERecords = FDroneUiVerdict::ERecords;
 	Out.Records = !Found ? ERecords::Reading : Found->Error.IsEmpty() ? ERecords::Read : ERecords::Failed;

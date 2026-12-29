@@ -138,6 +138,7 @@ fn the_wind_never_jumps_on_the_maps() {
             "boucle-du-club",
             include_str!("../../../../maps/foret/boucle-du-club.json"),
         ),
+        ("club, hauts d'arbres durs", &solid_club()),
         ("maison", MAISON),
     ] {
         let (scene, walls) = decor(json);
@@ -191,6 +192,40 @@ fn no_wind_enters_the_closed_house() {
     }
 }
 
+/// La carte du club, avec ses hauts d'arbres durs.
+fn solid_club() -> String {
+    let club = include_str!("../../../../maps/foret/boucle-du-club.json");
+    let open = "\"clear_trunk_m\": 7";
+    assert_eq!(club.matches(open).count(), 1);
+    club.replace(open, "\"clear_trunk_m\": 7, \"solid_branches\": \"trunk\"")
+}
+
+/// Les hauts d'arbres ne sont pas des murs : la forêt garde un vent de forêt, sans poche.
+#[test]
+fn solid_tops_do_not_wall_the_forest() {
+    let scene = decor(&solid_club()).0;
+    let scenario = windy(240.0);
+    let begin = std::time::Instant::now();
+    let map = WindMap::new(&scene, &scenario, 0.0, CELL_M).unwrap();
+    println!("{map:?} en {:.2?}", begin.elapsed());
+    let map = map.expect("une forêt");
+    let ahead = weather::wind_vector(1.0, 240.0);
+    for z in [2.0, 5.0, 9.0, 15.0] {
+        let points = (0..116).flat_map(|x| (0..76).map(move |y| (x, y)));
+        let speeds = points.map(|(x, y)| {
+            let p = dvec3(2.0 + f64::from(x), 2.0 + f64::from(y), z);
+            map.at(p).unwrap().0.dot(ahead)
+        });
+        let speeds: Vec<f64> = speeds.collect();
+        let least = speeds.iter().copied().fold(f64::INFINITY, f64::min);
+        let mean = speeds.iter().sum::<f64>() / speeds.len() as f64;
+        let free = (z / scenario.roughness_m).ln() / (10.0 / scenario.roughness_m).ln();
+        println!("{z} m : moyenne {mean:.2}, au moins {least:.2}, libre {free:.2}");
+        // Plancher de Lee et Black : 0,40 fois le vent au-dessus des arbres.
+        assert!(least > 0.35, "{z} m : {least:.2}");
+    }
+}
+
 /// Le long d'un mur et au-dessus du toit, de biais : autant de vent qu'avec des cases de 0,5 m.
 #[test]
 fn a_house_does_not_shelter_the_air_beside_it() {
@@ -211,10 +246,11 @@ fn a_house_does_not_shelter_the_air_beside_it() {
     }
 }
 
-/// Suites de tronc solides ou simple image : le vent est le même, elles ne sont pas des murs.
+/// Plus haut que les troncs de 7 m, l'air est libre au-dessus d'eux seuls, et ralenti dès que leurs
+/// hauts sont durs. Mesuré à 9 m par vent de 240° : au moins 0,97 du vent à 10 m, puis 0,48.
 #[test]
-fn solid_tree_tops_leave_the_wind_alone() {
-    let (solid, _) = decor(include_str!("../../../../maps/tests/bois-solide.json"));
+fn solid_tree_tops_slow_the_wind_above_the_trunks() {
+    let solid = decor(&solid_club()).0;
     let mut bare = solid.clone();
     let top = |mesh: u32| {
         let rank = solid.meshes[mesh as usize].triangle_materials[0];
@@ -222,17 +258,17 @@ fn solid_tree_tops_leave_the_wind_alone() {
     };
     bare.instances.retain(|i| !top(i.mesh));
     assert!(bare.instances.len() < solid.instances.len());
-    let [with, without] = [&solid, &bare].map(|s| {
-        WindMap::new(s, &windy(240.0), 0.0, CELL_M)
-            .unwrap()
-            .unwrap()
+    let ahead = weather::wind_vector(1.0, 240.0);
+    let [with, without] = [&solid, &bare].map(|scene| {
+        let map = WindMap::new(scene, &windy(240.0), 0.0, CELL_M).unwrap();
+        let map = map.expect("une forêt");
+        let points = (0..116).flat_map(|x| (0..76).map(move |y| (x, y)));
+        let speeds = points.map(|(x, y)| {
+            let p = dvec3(2.0 + f64::from(x), 2.0 + f64::from(y), 9.0);
+            map.at(p).unwrap().0.dot(ahead)
+        });
+        speeds.fold(f64::INFINITY, f64::min)
     });
-    let [low, high] = solid.footprint().unwrap();
-    let steps = |k: usize| (0..((high[k] - low[k]) / 1.7) as u32).map(move |n| 1.7 * f64::from(n));
-    for (x, y) in steps(0).flat_map(|x| steps(1).map(move |y| (x, y))) {
-        for z in 0..14 {
-            let p = dvec3(low[0] + x, low[1] + y, 0.3 + 1.5 * f64::from(z));
-            assert_eq!(with.at(p), without.at(p), "en {p:.1}");
-        }
-    }
+    println!("à 9 m : au moins {without:.2} sans les hauts, {with:.2} avec");
+    assert!(without > 0.9 && with < 0.6, "{without:.2}, {with:.2}");
 }

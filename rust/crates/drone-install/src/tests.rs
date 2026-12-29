@@ -566,6 +566,30 @@ fn one_older_version_is_kept_to_go_back() {
     );
 }
 
+/// Installer la suivante ne laisse jamais le joueur sans version où revenir, s'il en reste une bonne.
+#[test]
+fn a_good_version_to_go_back_to_survives_damage() {
+    let none = Keys::default();
+    let damages: [(&str, &str, &str); 2] = [
+        ("état abîmé", "etat.toml", "1.1.0"),
+        ("version active abîmée", "1.1.0/data/calme.toml", "1.0.0"),
+    ];
+    for (name, file, back) in damages {
+        let at = fresh(&format!("secours-{back}"));
+        let root = at.join("racine");
+        let make = |v: &str, seed| packed(&source(&at, "ami.meteo", v, seed));
+        install(&make("1.0.0", 1), &root, &none).unwrap();
+        install(&make("1.1.0", 2), &root, &none).unwrap();
+        fs::write(root.join("ami.meteo").join(file), "x").unwrap();
+        install(&make("1.2.0", 3), &root, &none).unwrap();
+        // Comme au lancement suivant.
+        clean(&root).unwrap();
+        let restored = restore(&root, "ami.meteo", &none).map_err(text);
+        assert_eq!(restored.as_deref(), Ok(back), "{name}");
+        assert_eq!(seen(&root, "ami.meteo").unwrap().0, back, "{name}");
+    }
+}
+
 #[test]
 fn a_damaged_extension_is_named_then_repaired() {
     let at = fresh("abimee");

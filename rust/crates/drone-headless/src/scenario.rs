@@ -77,6 +77,7 @@ impl Flight {
                 | EventKind::Settings(_)
                 | EventKind::Unstable(_)
                 | EventKind::FlightControllerSilent(_)
+                | EventKind::ConfiguratorShut(_)
                 | EventKind::FlightControllerCrashed(_) = &e.kind
                 {
                     println!("  {:?}", e.kind);

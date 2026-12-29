@@ -1,0 +1,1243 @@
+{
+ "schema_version": 1,
+ "id": "lampes",
+ "name": "Soixante-quatre lampes",
+ "seed": 1,
+ "engine": "1.2.0",
+ "size_m": [
+  80,
+  60
+ ],
+ "profile": "standard",
+ "layers": [
+  {
+   "id": "sol",
+   "gen": "terrain.flat"
+  },
+  {
+   "id": "fil",
+   "gen": "cable.span",
+   "params": {
+    "points": [
+     [
+      2,
+      2,
+      5
+     ],
+     [
+      4,
+      2,
+      5
+     ]
+    ],
+    "sag_m": 0,
+    "poles": false
+   }
+  }
+ ],
+ "course": {
+  "laps": 3,
+  "target_lap_s": 15,
+  "v_max_mps": 18,
+  "start": {
+   "xy_m": [
+    32,
+    10
+   ],
+   "yaw_deg": 0
+  },
+  "elements": [
+   {
+    "id": "g01",
+    "kind": "gate",
+    "xy_m": [
+     40.0,
+     10.0
+    ],
+    "center_height_m": 0.762,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": 0.0
+   },
+   {
+    "id": "g02",
+    "kind": "gate",
+    "xy_m": [
+     56.46,
+     13.82
+    ],
+    "center_height_m": 0.762,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": 27.4
+   },
+   {
+    "id": "g03",
+    "kind": "gate",
+    "xy_m": [
+     66.63,
+     23.82
+    ],
+    "center_height_m": 2.5,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": 65.5
+   },
+   {
+    "id": "g04",
+    "kind": "gate",
+    "xy_m": [
+     66.63,
+     36.18
+    ],
+    "center_height_m": 0.762,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": 114.5
+   },
+   {
+    "id": "g05",
+    "kind": "gate",
+    "xy_m": [
+     56.46,
+     46.18
+    ],
+    "center_height_m": 0.762,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": 152.6
+   },
+   {
+    "id": "g06",
+    "kind": "gate",
+    "xy_m": [
+     40.0,
+     50.0
+    ],
+    "center_height_m": 2.5,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": 180.0
+   },
+   {
+    "id": "g07",
+    "kind": "gate",
+    "xy_m": [
+     23.54,
+     46.18
+    ],
+    "center_height_m": 0.762,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": -152.6
+   },
+   {
+    "id": "g08",
+    "kind": "gate",
+    "xy_m": [
+     13.37,
+     36.18
+    ],
+    "center_height_m": 0.762,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": -114.5
+   },
+   {
+    "id": "g09",
+    "kind": "gate",
+    "xy_m": [
+     13.37,
+     23.82
+    ],
+    "center_height_m": 2.5,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": -65.5
+   },
+   {
+    "id": "g10",
+    "kind": "gate",
+    "xy_m": [
+     23.54,
+     13.82
+    ],
+    "center_height_m": 0.762,
+    "width_m": 1.524,
+    "opening_height_m": 1.524,
+    "yaw_deg": -27.4
+   },
+   {
+    "id": "mur",
+    "kind": "hurdle",
+    "xy_m": [
+     66,
+     10
+    ],
+    "center_height_m": 1.5,
+    "width_m": 4,
+    "opening_height_m": 3,
+    "yaw_deg": 0
+   }
+  ],
+  "passes": [
+   {
+    "use": "g01"
+   },
+   {
+    "use": "g02"
+   },
+   {
+    "use": "g03"
+   },
+   {
+    "use": "g04"
+   },
+   {
+    "use": "g05"
+   },
+   {
+    "use": "g06"
+   },
+   {
+    "use": "g07"
+   },
+   {
+    "use": "g08"
+   },
+   {
+    "use": "g09"
+   },
+   {
+    "use": "g10"
+   }
+  ],
+  "finish": 0
+ },
+ "overrides": [
+  {
+   "id": "l00",
+   "op": "add",
+   "target": "fil/l00",
+   "offset_m": [
+    2,
+    2.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l01",
+   "op": "add",
+   "target": "fil/l01",
+   "offset_m": [
+    2,
+    9.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l02",
+   "op": "add",
+   "target": "fil/l02",
+   "offset_m": [
+    2,
+    17.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l03",
+   "op": "add",
+   "target": "fil/l03",
+   "offset_m": [
+    2,
+    24.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l04",
+   "op": "add",
+   "target": "fil/l04",
+   "offset_m": [
+    2,
+    32.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l05",
+   "op": "add",
+   "target": "fil/l05",
+   "offset_m": [
+    2,
+    39.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l06",
+   "op": "add",
+   "target": "fil/l06",
+   "offset_m": [
+    2,
+    47.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l07",
+   "op": "add",
+   "target": "fil/l07",
+   "offset_m": [
+    2,
+    54.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l10",
+   "op": "add",
+   "target": "fil/l10",
+   "offset_m": [
+    12,
+    2.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l11",
+   "op": "add",
+   "target": "fil/l11",
+   "offset_m": [
+    12,
+    9.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l12",
+   "op": "add",
+   "target": "fil/l12",
+   "offset_m": [
+    12,
+    17.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l13",
+   "op": "add",
+   "target": "fil/l13",
+   "offset_m": [
+    12,
+    24.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l14",
+   "op": "add",
+   "target": "fil/l14",
+   "offset_m": [
+    12,
+    32.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l15",
+   "op": "add",
+   "target": "fil/l15",
+   "offset_m": [
+    12,
+    39.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l16",
+   "op": "add",
+   "target": "fil/l16",
+   "offset_m": [
+    12,
+    47.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l17",
+   "op": "add",
+   "target": "fil/l17",
+   "offset_m": [
+    12,
+    54.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l20",
+   "op": "add",
+   "target": "fil/l20",
+   "offset_m": [
+    22,
+    2.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l21",
+   "op": "add",
+   "target": "fil/l21",
+   "offset_m": [
+    22,
+    9.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l22",
+   "op": "add",
+   "target": "fil/l22",
+   "offset_m": [
+    22,
+    17.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l23",
+   "op": "add",
+   "target": "fil/l23",
+   "offset_m": [
+    22,
+    24.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l24",
+   "op": "add",
+   "target": "fil/l24",
+   "offset_m": [
+    22,
+    32.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l25",
+   "op": "add",
+   "target": "fil/l25",
+   "offset_m": [
+    22,
+    39.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l26",
+   "op": "add",
+   "target": "fil/l26",
+   "offset_m": [
+    22,
+    47.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l27",
+   "op": "add",
+   "target": "fil/l27",
+   "offset_m": [
+    22,
+    54.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l30",
+   "op": "add",
+   "target": "fil/l30",
+   "offset_m": [
+    32,
+    2.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l31",
+   "op": "add",
+   "target": "fil/l31",
+   "offset_m": [
+    32,
+    9.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l32",
+   "op": "add",
+   "target": "fil/l32",
+   "offset_m": [
+    32,
+    17.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l33",
+   "op": "add",
+   "target": "fil/l33",
+   "offset_m": [
+    32,
+    24.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l34",
+   "op": "add",
+   "target": "fil/l34",
+   "offset_m": [
+    32,
+    32.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l35",
+   "op": "add",
+   "target": "fil/l35",
+   "offset_m": [
+    32,
+    39.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l36",
+   "op": "add",
+   "target": "fil/l36",
+   "offset_m": [
+    32,
+    47.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l37",
+   "op": "add",
+   "target": "fil/l37",
+   "offset_m": [
+    32,
+    54.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l40",
+   "op": "add",
+   "target": "fil/l40",
+   "offset_m": [
+    42,
+    2.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l41",
+   "op": "add",
+   "target": "fil/l41",
+   "offset_m": [
+    42,
+    9.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l42",
+   "op": "add",
+   "target": "fil/l42",
+   "offset_m": [
+    42,
+    17.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l43",
+   "op": "add",
+   "target": "fil/l43",
+   "offset_m": [
+    42,
+    24.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l44",
+   "op": "add",
+   "target": "fil/l44",
+   "offset_m": [
+    42,
+    32.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l45",
+   "op": "add",
+   "target": "fil/l45",
+   "offset_m": [
+    42,
+    39.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l46",
+   "op": "add",
+   "target": "fil/l46",
+   "offset_m": [
+    42,
+    47.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l47",
+   "op": "add",
+   "target": "fil/l47",
+   "offset_m": [
+    42,
+    54.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l50",
+   "op": "add",
+   "target": "fil/l50",
+   "offset_m": [
+    52,
+    2.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l51",
+   "op": "add",
+   "target": "fil/l51",
+   "offset_m": [
+    52,
+    9.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l52",
+   "op": "add",
+   "target": "fil/l52",
+   "offset_m": [
+    52,
+    17.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l53",
+   "op": "add",
+   "target": "fil/l53",
+   "offset_m": [
+    52,
+    24.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l54",
+   "op": "add",
+   "target": "fil/l54",
+   "offset_m": [
+    52,
+    32.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l55",
+   "op": "add",
+   "target": "fil/l55",
+   "offset_m": [
+    52,
+    39.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l56",
+   "op": "add",
+   "target": "fil/l56",
+   "offset_m": [
+    52,
+    47.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l57",
+   "op": "add",
+   "target": "fil/l57",
+   "offset_m": [
+    52,
+    54.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l60",
+   "op": "add",
+   "target": "fil/l60",
+   "offset_m": [
+    62,
+    2.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l61",
+   "op": "add",
+   "target": "fil/l61",
+   "offset_m": [
+    62,
+    9.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l62",
+   "op": "add",
+   "target": "fil/l62",
+   "offset_m": [
+    62,
+    17.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l63",
+   "op": "add",
+   "target": "fil/l63",
+   "offset_m": [
+    62,
+    24.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l64",
+   "op": "add",
+   "target": "fil/l64",
+   "offset_m": [
+    62,
+    32.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l65",
+   "op": "add",
+   "target": "fil/l65",
+   "offset_m": [
+    62,
+    39.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l66",
+   "op": "add",
+   "target": "fil/l66",
+   "offset_m": [
+    62,
+    47.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l67",
+   "op": "add",
+   "target": "fil/l67",
+   "offset_m": [
+    62,
+    54.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l70",
+   "op": "add",
+   "target": "fil/l70",
+   "offset_m": [
+    72,
+    2.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l71",
+   "op": "add",
+   "target": "fil/l71",
+   "offset_m": [
+    72,
+    9.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l72",
+   "op": "add",
+   "target": "fil/l72",
+   "offset_m": [
+    72,
+    17.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l73",
+   "op": "add",
+   "target": "fil/l73",
+   "offset_m": [
+    72,
+    24.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l74",
+   "op": "add",
+   "target": "fil/l74",
+   "offset_m": [
+    72,
+    32.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l75",
+   "op": "add",
+   "target": "fil/l75",
+   "offset_m": [
+    72,
+    39.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l76",
+   "op": "add",
+   "target": "fil/l76",
+   "offset_m": [
+    72,
+    47.0,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  },
+  {
+   "id": "l77",
+   "op": "add",
+   "target": "fil/l77",
+   "offset_m": [
+    72,
+    54.5,
+    -1.5
+   ],
+   "size_m": [
+    1,
+    0.3,
+    0.1
+   ],
+   "material": "lamp"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "local/grande-maison",
+    "name": "Grande maison",
+    "build_id": "b_e70adf5fbfc0c13f9d607c6c2155e7bd",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 1
+  },
+  "map_hash": "b3:b542404d902e92128ac0e1f401f1807668d390e8355446e8f0f269bf57c4d346",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:6f4ffc255ef1af717b0f758f8e2d3e4b1335428715f4993a20818ca49c021915",
+    "decor.dscol": "b3:2615ade6583649c6d1ca55c155d8f611c36530d4186625ae669b8be9ee1268a6",
+    "objects.json": "b3:3dd974b21ef840ebe84b1b3d47c686f66412d87d3a4bb5e3628cb574f0bbb15a",
+    "validation.json": "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+  }
+}

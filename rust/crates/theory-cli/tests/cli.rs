@@ -132,9 +132,9 @@ fn now() -> u64 {
     now.as_secs()
 }
 
-/// Contenu d'essai vérifié aujourd'hui.
+/// Contenu d'essai vérifié ces dernières 24 h : un examen commencé avant minuit reste possible.
 fn fresh(text: &str) -> String {
-    let today = Date::from_unix_seconds(now());
+    let today = Date::from_unix_seconds(now() - 24 * 3600);
     text.replace("2020-02-29", &today.to_string())
         .replace("2020-08-29", &today.plus_days(30).to_string())
 }
@@ -377,7 +377,8 @@ fn the_copy_is_sent_when_the_time_is_over() {
     let bank = Bank::from_toml([("essai.toml", fresh(&common::a2()).as_str())]).unwrap();
     let mut course = Course::default();
     let start = now() + 2 - Exam::A2.seconds().unwrap();
-    let day = Date::from_unix_seconds(start);
+    // Pas le jour de `start` : peu après minuit UTC, ce serait la veille du contrôle des questions.
+    let day = Date::from_unix_seconds(now());
     course.start(&bank, 1, start, day).unwrap();
     let store = Store::open(&w.0.join("eleve")).unwrap();
     store

@@ -32,7 +32,7 @@ struct FPersonPart
 	FVector Size;
 	FLinearColor Color;
 };
-/** Personne debout de 1,75 m, sans visage : jambes, buste, bras, tête. Couleurs neutres [supposé]. */
+/** Personne debout de 1,75 m, sans visage : jambes, buste, bras, tête. Couleurs neutres [supposé]. Mêmes tailles que le corps heurté par le drone, dans `drone-core/src/person.rs`. */
 TArray<FPersonPart> PersonParts();
 }
 
@@ -79,9 +79,14 @@ public:
 	TConstArrayView<FVector> GetTrace() const { return Trace.Shown(); }
 	/** Lignes centrées, de haut en bas. `Refused` : texte de `lesson_refused`, ou vide. */
 	TArray<FDroneLessonLine> Lines(const FString& Refused, bool bEnglish) const;
+	/** Distance au sol jusqu'à la personne, en mètres entiers, jamais arrondie vers le haut : « 30 » veut dire 30 au moins. Vide sans personne. */
+	FString PersonLine(const double (&Place)[3], bool bEnglish) const;
 
 private:
+	/** Conseil des événements qu'on vient de lire. */
+	void ReadAdvice(DsSession* Session);
 	friend class FDroneSimLessonLanguageTest;
+	friend class FDroneSimLessonPersonTest;
 	TOptional<FDroneLessonEnd> End;
 	DsLessonZone Zone = {};
 	DsLessonZone Person = {};
@@ -95,7 +100,7 @@ private:
 
 /**
  * Bulle ou zone à atteindre, et chemin du dernier essai, en traits : ni choc, ni ombre, ni son.
- * Dans une leçon qui en déclare une, la silhouette d'une personne : elle se voit, mais le drone la traverse.
+ * Dans une leçon qui en déclare une, la silhouette d'une personne ; le choc avec elle est calculé par la physique, pas ici.
  */
 UCLASS()
 class ADroneLessonZone : public AActor

@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 35;
+pub const DS_API_VERSION: u32 = 36;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -31,6 +31,9 @@ pub const DS_ERROR_AIR: i32 = 9;
 pub const DS_ERROR_WIND: i32 = 10;
 /// Leçon demandée sur une autre carte, avec un autre drone ou hors de la Terre.
 pub const DS_ERROR_LESSON: i32 = 11;
+/// Betaflight n'a pas pu être isolé du réseau : obligatoire dans une partie contre l'ordinateur, ou
+/// avec `DRONE_RESEAU=isole`.
+pub const DS_ERROR_NETWORK: i32 = 12;
 
 pub const DS_PHASE_STARTING: u32 = 0;
 pub const DS_PHASE_FLYING: u32 = 1;
@@ -94,6 +97,7 @@ pub const DS_EVENT_GAME: u32 = 15;
 /// `object` : `DS_RECORD_*`. Record battu : `data` = temps en s, puis 1 s'il est classé.
 pub const DS_EVENT_RECORD: u32 = 16;
 /// La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
+/// Avec un texte, en vol ou au départ : ce vent est simplifié, à montrer au joueur.
 pub const DS_EVENT_WEATHER: u32 = 17;
 /// Monde choisi. `object` : `DS_WORLD_*` ; `text` : à montrer.
 pub const DS_EVENT_WORLD: u32 = 19;
@@ -102,6 +106,13 @@ pub const DS_WORLD_NO_AIR: u64 = 0;
 /// Le préréglage du monde a changé, mais les réglages du joueur sont gardés. Pour les remplacer :
 /// `reset_world_settings`, avant un autre `start`.
 pub const DS_WORLD_SETTINGS_KEPT: u64 = 1;
+/// Ports de Betaflight. `object` : `DS_NETWORK_*` ; `text` : le détail. Le vol continue.
+pub const DS_EVENT_NETWORK: u32 = 21;
+/// Betaflight n'a pas pu être isolé : tout le réseau local peut le joindre pendant ce vol. À
+/// dire au joueur. Envoyé au lancement, puis une fois en vol.
+pub const DS_NETWORK_OPEN: u64 = 0;
+/// Betaflight est isolé, mais Configurator ne peut pas s'y brancher : port 5761 déjà pris.
+pub const DS_NETWORK_NO_CONFIGURATOR: u64 = 1;
 /// Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
 /// grande.
 pub const DS_OBSTACLES_IGNORED: u32 = 0;
@@ -150,6 +161,9 @@ pub const DS_GAME_NO_ROOM: u64 = 14;
 /// Petit drone posé sur le dos et encore armé : désarmer pour que le jeu le remette à l'endroit.
 /// Dit une fois par chute.
 pub const DS_GAME_ON_BACK: u64 = 15;
+/// Personne de la leçon touchée hors d'un essai, souvent juste après sa fin. Dit une fois par
+/// essai ; pendant un essai, c'est `DS_OUTCOME_PERSON`. `DS_TEXT_ADVICE` a le texte.
+pub const DS_GAME_LESSON_PERSON: u64 = 16;
 
 pub const DS_OUTCOME_SUCCESS: u32 = 0;
 pub const DS_OUTCOME_CRASH: u32 = 1;
@@ -166,6 +180,8 @@ pub const DS_OUTCOME_REFUSED: u32 = 8;
 pub const DS_OUTCOME_BETAFLIGHT: u32 = 9;
 /// Calcul du vol impossible : cet essai ne compte pas.
 pub const DS_OUTCOME_UNSTABLE: u32 = 10;
+/// Le drone a touché la personne de la leçon.
+pub const DS_OUTCOME_PERSON: u32 = 11;
 
 pub const DS_MODE_FREE: u32 = 0;
 pub const DS_MODE_RACE: u32 = 1;
@@ -708,6 +724,10 @@ pub struct DsWeather {
     pub obstacles: u32,
     /// `DS_PRECIPITATION_*`
     pub precipitation: u32,
+    /// 1 : le drone part d'une maison fermée. Aucun vent n'y entre : ne parler ni de lui, ni du
+    /// dehors.
+    pub closed: u32,
+    pub reserved: u32,
 }
 
 /// Nœuds rendus en un appel de `package_roofs`.
@@ -1279,6 +1299,8 @@ pub const DS_TUNING_FILES: u32 = 13;
 pub const DS_TUNING_MISSING: u32 = 14;
 /// Il manque à la version choisie un réglage nécessaire au vol ; les réglages en place sont bons.
 pub const DS_TUNING_UNFIT_VERSION: u32 = 15;
+/// Betaflight n'a pas pu être isolé, et `DRONE_RESEAU=isole` interdit d'ouvrir ses ports.
+pub const DS_TUNING_NETWORK: u32 = 16;
 
 /// Réglages du pilote, dans les unités de Betaflight.
 #[repr(C)]
@@ -1330,6 +1352,9 @@ pub struct DsTunerView {
     pub done: u32,
     /// Nom d'un réglage dans Betaflight, ou vide.
     pub name: [u8; 32],
+    /// 1 : Betaflight n'a pas pu être isolé. Tout le réseau local peut le joindre pendant une
+    /// demande : à dire au joueur.
+    pub open_network: u32,
 }
 
 /// Montage jamais vérifié en vol automatique.
@@ -1526,7 +1551,7 @@ const _: () = {
     assert!(size_of::<DsWorkshopPart>() == 120);
     assert!(size_of::<DsWorkshopView>() == 816);
     assert!(size_of::<DsTuningVersion>() == 16);
-    assert!(size_of::<DsTunerView>() == 272);
+    assert!(size_of::<DsTunerView>() == 280);
     assert!(offset_of!(DsTuning, angle_limit) == 52);
     assert!(size_of::<DsContent>() == 88);
     assert!(size_of::<DsCatalogView>() == 16);
@@ -1542,7 +1567,7 @@ const _: () = {
     assert!(offset_of!(DsSeatState, battery_v) == 136);
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
-    assert!(size_of::<DsWeather>() == 120);
+    assert!(size_of::<DsWeather>() == 128);
     assert!(size_of::<DsGameState>() == 208);
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 64);

@@ -304,7 +304,7 @@ FString FDroneUiModel::DeepSubtitle() const
 	}
 	if (Tuner.bBusy)
 	{
-		return Texts.Get(TEXT("betaflight.travaille"));
+		return Texts.Get(Tuner.bOpenNetwork ? TEXT("betaflight.reseau") : TEXT("betaflight.travaille"));
 	}
 	if (IsRisky(Selected()))
 	{
@@ -499,6 +499,7 @@ void FDroneUiModel::SyncTuner()
 	const bool bDone = Now.Done > Tuner.Done;
 	// Changés hors du jeu : appliquer l'ancien brouillon effacerait ces changements.
 	const bool bOutside = !Now.bBusy && Now.Problem == ChangedOutside && (Tuner.bBusy || Tuner.Problem != ChangedOutside);
+	const bool bWarn = Now.bOpenNetwork && !Tuner.bOpenNetwork;
 	const bool bFollow = bDone || bOutside || !IsDraft();
 	Tuner = MoveTemp(Now);
 	if (bFollow && Tuner.bHasTuning)
@@ -514,6 +515,11 @@ void FDroneUiModel::SyncTuner()
 	{
 		// Dit même sur la ligne d'un geste à tenir, qui a sa propre explication.
 		Notify(Refusal(Tuner));
+	}
+	else if (bWarn)
+	{
+		// Reste écrit après la lecture, qui ne dure que quelques secondes.
+		Notify({ TEXT("betaflight.reseau"), {} });
 	}
 	if (!Tuner.bBusy)
 	{

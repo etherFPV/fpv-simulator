@@ -224,6 +224,7 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
             let outcome = match outcome {
                 Outcome::Success => DS_OUTCOME_SUCCESS,
                 Outcome::Crash => DS_OUTCOME_CRASH,
+                Outcome::Person => DS_OUTCOME_PERSON,
                 Outcome::TimeUp => DS_OUTCOME_TIME_UP,
                 Outcome::Failed => DS_OUTCOME_FAILED,
                 Outcome::LeftMap => DS_OUTCOME_LEFT_MAP,
@@ -242,6 +243,7 @@ pub fn describe(e: &GameEvent, board: &Board) -> (u64, [f64; 8], &'static str) {
             ];
             (DS_GAME_LESSON_END, values)
         }
+        GameEvent::Lesson(LessonEvent::Person) => (DS_GAME_LESSON_PERSON, vec![]),
     };
     let mut data = [0.0; 8];
     data[..values.len()].copy_from_slice(&values);

@@ -27,6 +27,7 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 				LessonNumber = 21 + i;
 			}
 		}
+		LessonNumber = DRONE_TEST_FLAG("DroneVersPersonne") ? 24 : LessonNumber;
 		if (LessonNumber == 2)
 		{
 			// Deux fois le même point : `FollowRoute` y tient le drone.
@@ -70,7 +71,29 @@ double ADronePawn::PlayLesson(UDroneSimSubsystem& Sim)
 	switch (LessonDemo)
 	{
 	case ELessonDemo::First:
-		if (Lesson.GetEnd())
+		if (LessonNumber == 24)
+		{
+			// Les 30 m arrêtent l'essai avant le choc : la distance se photographie en route.
+			static double Touched = 0;
+			if (Lesson.GetEnd() && !Lesson.GetEnd()->bPerson)
+			{
+				Photo(TEXT("distance"));
+			}
+			else if (Lesson.GetEnd() && Touched == 0)
+			{
+				Touched = Now;
+				bLessonPhoto = false;
+			}
+			if (Touched > 0 && Now - Touched > 1)
+			{
+				Photo(TEXT("personne"));
+			}
+			if ((Touched > 0 && Now - Touched > 3) || Since > 90)
+			{
+				FPlatformMisc::RequestExit(false);
+			}
+		}
+		else if (Lesson.GetEnd())
 		{
 			Next(ELessonDemo::Passed);
 		}
@@ -174,6 +197,10 @@ void ADronePawn::SteerLesson(const UDroneSimSubsystem& Sim, uint16 (&Channels)[1
 	At(0, Start);
 	At(1, Gate);
 	At(Route.Num() - 1, Last);
+	if (LessonNumber == 24)
+	{
+		FMemory::Memcpy(Last, Sim.GetLesson().GetPerson().center_m, sizeof(Last));
+	}
 	uint16 Flown[16];
 	LessonPilot.Fly(LessonNumber, Game->lesson_step, Sim.GetState(), Start, Gate, Last, Flown);
 	// Le mode de vol est choisi avant d'armer ; l'interrupteur d'armement reste celui du vol d'essai.

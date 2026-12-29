@@ -44,7 +44,7 @@ bool FDroneSimTextsTest::RunTest(const FString&)
 	TestTrue(TEXT("rien à dire"), DroneSim::UnrankedText(0, true).IsEmpty() && DroneSim::ArmingText(0, true).IsEmpty());
 
 	TSet<FString> Seen;
-	for (int32 Code = DS_ERROR_INTERNAL; Code <= DS_ERROR_LESSON; ++Code)
+	for (int32 Code = DS_ERROR_INTERNAL; Code <= DS_ERROR_NETWORK; ++Code)
 	{
 		const FString En = DroneSim::RefusalText(Code, TEXT("refus.vol"), true);
 		Both(FString::Printf(TEXT("refus %d"), Code), DroneSim::RefusalText(Code, TEXT("refus.vol"), false), En);
@@ -67,7 +67,7 @@ bool FDroneSimTextsTest::RunTest(const FString&)
 		TestFalse(TEXT("texte brut"), Fr.Contains(TEXT("brut")) || En.Contains(TEXT("brut")));
 		return Fr;
 	};
-	for (const uint32 Kind : { DS_EVENT_REFUSED, DS_EVENT_FC_CRASHED, DS_EVENT_FC_SILENT, DS_EVENT_SETTINGS, DS_EVENT_RECORDING_STOPPED, DS_EVENT_FAILED, DS_EVENT_REQUEST_FAILED })
+	for (const uint32 Kind : { DS_EVENT_REFUSED, DS_EVENT_FC_CRASHED, DS_EVENT_FC_SILENT, DS_EVENT_SETTINGS, DS_EVENT_RECORDING_STOPPED, DS_EVENT_FAILED, DS_EVENT_REQUEST_FAILED, DS_EVENT_WEATHER })
 	{
 		Event(Kind, 0);
 	}
@@ -82,6 +82,10 @@ bool FDroneSimTextsTest::RunTest(const FString&)
 	for (const uint64 What : { DS_WORLD_NO_AIR, DS_WORLD_SETTINGS_KEPT })
 	{
 		Event(DS_EVENT_WORLD, What);
+	}
+	for (const uint64 What : { DS_NETWORK_OPEN, DS_NETWORK_NO_CONFIGURATOR })
+	{
+		Event(DS_EVENT_NETWORK, What);
 	}
 	for (const uint64 What : { DS_RADIO_CALIBRATED, DS_RADIO_DEFAULT, DS_RADIO_PROBLEM })
 	{

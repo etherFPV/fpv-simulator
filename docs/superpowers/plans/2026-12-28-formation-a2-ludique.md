@@ -30,7 +30,7 @@ Leçons en données. Seul code ajouté au jeu : la silhouette d'une personne (ci
 Emplacement : `etherfpv.base`. Une extension séparée passerait par l'installation signée, et le pilote d'essai ne lit que `etherfpv.base` ; à déplacer quand `etherfpv.telepilote-fr` existera.
 
 ### La personne se voit
-On n'apprend pas à garder ses distances avec quelqu'un qu'on ne voit pas. Une leçon peut déclarer `person_m`, le point du sol où se tient une personne simulée. Le jeu y dessine une silhouette debout de 1,75 m, en formes simples comme la manche à air : jambes, buste, bras, tête, sans visage, couleurs neutres. Elle n'existe que dans les leçons qui la déclarent. Elle n'a ni corps ni choc : le drone la traverse, et c'est une faute ; la fiche le dit.
+On n'apprend pas à garder ses distances avec quelqu'un qu'on ne voit pas. Une leçon peut déclarer `person_m`, le point du sol où se tient une personne simulée. Le jeu y dessine une silhouette debout de 1,75 m, en formes simples comme la manche à air : jambes, buste, bras, tête, sans visage, couleurs neutres. Elle n'existe que dans les leçons qui la déclarent. Depuis le 29/12/2026, le drone la heurte (corps dans `drone-core/src/person.rs`), la toucher est une faute dite même après la fin de l'essai, et la distance au sol s'affiche en direct.
 
 - Les règles mesurent depuis des zones posées au même point : un essai le contrôle.
 - Elle est à découvert, loin du préau, 27,5 m à l'ouest de la borne 40. Du départ, face au nord, elle est à 43° à gauche : dans l'image. Sous le préau ou à côté, elle était hors de l'image.
@@ -82,7 +82,7 @@ Dans le jeu, `scripts/unreal.sh essai-lecon a2`, le 28/12/2026 [Mesuré, un vol 
 - la vitesse est affichée en km/h seulement : les consignes donnent aussi les km/h ;
 - le conseil de l'arrêt dit que 25 m est une limite supposée, pas une règle ;
 - au départ, la personne est dans l'image, à gauche de la manche à air ; à 55 m, elle est petite, une trentaine de points de haut : le cercle des 30 m au sol la rendrait plus lisible ;
-- à 50 m de haut, tout est noir sous l'horizon : la carte s'arrête à 150 m et le sol prolongé (`DroneSim.Horizon`) est coupé par défaut. Connu, non corrigé ici.
+- à 50 m de haut, tout est noir sous l'horizon : la carte s'arrête à 150 m et le sol prolongé (`DroneSim.Horizon`) était coupé par défaut. Corrigé le 29/12/2026 : allumé hors des forêts.
 
 Ce qui manque encore, et qui est dit à l'élève : la fiche dans le jeu, la distance à la personne et le cercle des 30 m, le chiffre mesuré au bilan. Aucun écran du jeu ne dit encore que ces vols ne remplacent ni l'examen ni l'autoformation : c'est écrit dans les fiches, hors du jeu, jusqu'à l'étape 2.
 

@@ -71,6 +71,8 @@ pub struct Flying {
     pub game: Game,
     pub pilot: Pilot,
     pub impulse: f64,
+    /// Contre la personne.
+    pub person: bool,
     /// Dégâts actifs.
     pub fragile: bool,
     pub velocity: DVec3,
@@ -97,6 +99,7 @@ impl Flying {
             game,
             pilot,
             impulse: 0.0,
+            person: false,
             fragile: false,
             velocity: DVec3::X * 10.0,
             attitude: DQuat::IDENTITY,
@@ -118,6 +121,7 @@ impl Flying {
             attitude: self.attitude,
             sticks: Some(self.sticks),
             impulse: self.impulse,
+            person: self.person,
             fragile: self.fragile,
             pilot: &self.pilot,
         };
@@ -254,7 +258,7 @@ impl Flying {
             LessonEvent::TryEnd {
                 outcome, advice, ..
             } => Some((*at, *outcome, *advice)),
-            LessonEvent::Step { .. } => None,
+            _ => None,
         };
         self.told.iter().filter_map(end).collect()
     }
@@ -389,6 +393,7 @@ impl Hunt {
             attitude: DQuat::IDENTITY,
             sticks: None,
             impulse: self.impulse,
+            person: false,
             fragile: false,
             pilot: &pilot,
         };

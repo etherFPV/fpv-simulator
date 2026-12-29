@@ -27,19 +27,24 @@ pub fn run(map: &str, o: Options) -> Result<u8, String> {
         f.check("Décollage", false, "impossible".into());
         return Ok(1);
     }
-    // Un tonneau arrêté à moitié, gaz coupés. Il peut rebondir et retomber à l'endroit.
+    // Un tonneau arrêté à moitié, gaz coupés. Il peut rebondir et retomber à l'endroit, ou rester
+    // penché contre un meuble : autre essai, depuis le départ.
     let mut falls = 0;
     while up(&mut f) > OVERTURNED_COS && falls < 6 {
         falls += 1;
-        if falls > 1 && !f.take_off(1.0) {
-            break;
+        if falls > 1 {
+            f.respawn();
+            if !f.take_off(1.0) {
+                break;
+            }
         }
         let throttle = f.steady.throttle;
         let roll = |stick, throttle| Order::Acro {
             sticks: [stick, 0.0, 0.0],
             throttle,
         };
-        f.orders.set(roll(1.0, throttle));
+        // Vers le milieu de la pièce : tombé au pied d'un mur, il le toucherait en redécollant.
+        f.orders.set(roll(-1.0, throttle));
         f.wait(2.0, |s| (s.poses[7].attitude * DVec3::Z).z < -0.8);
         f.orders.set(roll(0.0, 0.0));
         sleep(Duration::from_secs(3));

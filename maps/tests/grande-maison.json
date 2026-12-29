@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "id": "grande-maison",
+ "name": "Grande maison",
+ "seed": 1,
+ "engine": "1.2.0",
+ "size_m": [
+  30,
+  20
+ ],
+ "profile": "standard",
+ "layers": [
+  {
+   "id": "sol",
+   "gen": "terrain.flat"
+  },
+  {
+   "id": "maison",
+   "gen": "building.interior",
+   "params": {
+    "size_m": [
+     30,
+     20
+    ],
+    "ceiling_m": 2.6,
+    "corridor_m": 1.2,
+    "windows": "glass",
+    "furniture": 0,
+    "rooms": [
+     [
+      "living",
+      "kitchen",
+      "bedroom",
+      "bedroom",
+      "bath",
+      "bedroom"
+     ]
+    ]
+   }
+  }
+ ],
+ "course": {
+  "laps": 0,
+  "target_lap_s": 9.5,
+  "v_max_mps": 3,
+  "start": {
+   "xy_m": [
+    4,
+    4
+   ],
+   "yaw_deg": 0
+  },
+  "elements": [],
+  "passes": [],
+  "finish": 0
+ }
+}

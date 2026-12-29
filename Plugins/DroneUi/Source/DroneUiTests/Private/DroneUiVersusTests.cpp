@@ -42,6 +42,24 @@ bool FDroneUiVersusTest::RunTest(const FString&)
 	Other.Id = TEXT("etherfpv.demo/autre");
 	Other.Name = TEXT("Autre");
 	TestTrue(TEXT("drone sans tracé"), M.Verdict().Detail == TEXT("L’ordinateur ne vole pas avec ce drone. Choisis : Autre."));
+	// Construit à l'atelier : la raison est dite, en course comme en duel, et tient dans l'écran.
+	FDroneUiDrone& Built = Fake->FakeDrones.Add_GetRef(First);
+	Built.Id = TEXT("local/mon-drone");
+	Built.Name = TEXT("Mon drone");
+	Fake->Untraced = { First.Id, Built.Id };
+	Fake->bDuel = true;
+	Fake->FakeDuelMap = M.Choice().Map;
+	for (const EDroneUiMode Mode : { EDroneUiMode::Versus, EDroneUiMode::Duel })
+	{
+		FDroneUiPrefs Mine = M.Prefs();
+		Mine.Choice.Drone = Built.Id;
+		Mine.Choice.Mode = Mode;
+		FDroneUiModel Own(Fake, DroneUiLoadTexts(TEXT("fr")), Mine);
+		Own.Do(Accept, EDroneUiInput::Keyboard);
+		const FDroneUiModel::FPair Said = Own.Verdict();
+		TestTrue(TEXT("drone de l'atelier : ") + Said.Detail, Own.Choice().Drone == Built.Id && Said.Name == TEXT("Vol impossible") && Said.Detail.Contains(TEXT("atelier")) && Said.Detail.EndsWith(TEXT("Autre.")));
+	}
+	Fake->bDuel = false;
 	Fake->Untraced = { Fake->FakeMaps[0].Id, Fake->FakeMaps[1].Id };
 	TestTrue(TEXT("aucun tracé"), M.Verdict().Detail.Contains(TEXT("aucune carte")));
 	Fake->Untraced.Reset();

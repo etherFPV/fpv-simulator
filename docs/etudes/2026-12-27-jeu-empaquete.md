@@ -41,7 +41,7 @@ Clés d'essai jetables, effacées depuis. Version Shipping, dossier personnel vi
 2. l'empreinte BLAKE3 du conteneur contrôlée **avant** de le monter, qui évite de lire un bloc abîmé ;
 3. l'événement ci-dessus écouté, pour ce qui change après le contrôle et pour `Saved/Paks` : le jeu refuse le contenu et le dit.
 
-Non essayé : retirer `Saved/Paks` des dossiers lus au démarrage.
+Retirer `Saved/Paks` des dossiers lus au démarrage : fait le 29/12/2026, voir « Jeu installé ».
 
 ## Chemins neutres
 Dans un espace de montage privé, le moteur est vu en `/mnt/moteur` et le projet en `/mnt/jeu`. Compilation, préparation et empaquetage : code 0, 1 min 49 s. Le jeu démarre ensuite depuis son dossier ordinaire. Les fichiers du moteur ne sont pas modifiés ; les outils d'Epic y laissent des journaux.
@@ -76,6 +76,7 @@ Les deux fichiers volent ensemble sous `steam-run`. Aucun autre Linux n'a été 
 | `CryptoKeys -updatesigningkey` crée la clé mais laisse `bEnablePakSigning=False` | l'activer à la main |
 | `UnrealPak -Extract` échoue sous Linux : il cherche `Paks\Paquet-Linux.pak`, avec une barre inverse | créer un lien qui porte ce nom |
 | `UnrealPak -Extract` ne rend pas le contenu du `.ucas` | contrôler le dossier préparé, `Saved/Cooked` |
+| Un `.pak` posé sans son `.utoc` et son `.ucas` n'est pas monté : un essai de `Saved/Paks` réussit alors à tort | poser les trois fichiers, et voir l'essai échouer sur un paquet sans correction |
 | `strings … \| grep -q` avec `pipefail` cache une trouvaille | compter avec `grep -c` |
 
 ## Taille
@@ -114,3 +115,35 @@ Le jeu s'empaquette depuis la branche seule. Menu, vol et pause vus à l'écran,
 Piège trouvé par cet essai : en Shipping, `UE_CLOG(!Enregistrer(), …)` n'est pas compilé, donc rien n'était enregistré. Ne jamais mettre une action dans une ligne de journal. L'éditeur et la version Development ne montrent pas ce défaut.
 
 Non essayé : une vraie manette, un autre Linux.
+
+## Jeu installé (29/12/2026)
+Paquet du groupe 7, lancé comme chez un joueur par `scripts/essai-paquet.sh` : hors du dépôt, dossier personnel vide, écran et manette virtuels. Shipping, sauf mention. 331 Mo, et 44 Mo de sources de Betaflight à côté.
+
+| Contrôle | Résultat |
+|---|---|
+| Empaquetage | échouait : `decors-du-jeu.py` prenait la Lune, Mars et un filet manga pour des décors à livrer ; corrigé |
+| Contenu | `etherfpv.base` seule ; contrôle « rien de privé » accepté ; Betaflight séparé, avec licence et sources |
+| Atelier | batterie changée, drone gardé, volé, retrouvé et revolé après une relance |
+| Extensions | météo non signée installée, gardée et volée ; carte signée refusée par le jeu livré, qui n'a pas de clé ; installée et volée avec une bibliothèque qui connaît la clé jetable |
+| `Saved/Paks` | un conteneur posé là remplaçait les textes du menu ; plus chargé depuis la décision 94 |
+| Pièce, petit drone | décolle et vole |
+| Record (Development) | gardé après une relance, avec son fantôme |
+| Pannes | carte changée, simulateur abîmé ou absent, Betaflight absent, contenu absent : la raison est dite dans « Avant le vol » ; jeu tué en vol, aucun Betaflight ne reste |
+
+Le jeu livré dit « ton dossier personnel refuse l'écriture » quand le simulateur manque ou est abîmé : la phrase est fausse, celle de « Vol impossible » est juste. Non corrigé.
+
+### Images longues
+1920 × 1080, écran virtuel, sans attente de l'écran. La machine n'était jamais calme (charge de 2,6 à 11) : durées indicatives. Les causes, elles, sont montrées en changeant un seul réglage à la fois.
+
+| Cas | Médiane / p99 / max (ms) | Images de plus de 20 ms |
+|---|---|---|
+| Paquet, bando | 5,6 / 6,6 / 10,2 à 11,5 | 0 sur 10 600, deux passages |
+| Paquet, anneau | 5,1 / 5,6 / 9,1 | 0 |
+| Paquet, bando, 16 calculs sur les 8 cœurs du jeu | 11 à 12 / 30 à 32 / 70 à 79 | 415 et 429 |
+| Éditeur, bando | 5,7 / 6,8 à 7,5 / 31 à 33 | 1, à 61,09 s, deux passages |
+| Éditeur, bando, ramassage toutes les 20 s | 5,7 / 6,8 / 26 à 35 | 3, à 20, 40 et 60 s, deux passages |
+
+- **Rares images longues de l'éditeur** : le ramasse-miettes d'Unreal, toutes les 61,1 s. Il prend 21 à 28 ms sur une image de 25 à 35 ms. L'éditeur garde 60 000 objets ; l'analyse en prend 5,5 ms, l'origine du reste n'est pas cherchée.
+- **Dans le paquet**, le même ramassage prend environ 1 ms : pas d'image longue, rien à corriger.
+- **Images longues en série** : le processeur occupé par d'autres programmes. Le fil d'affichage attend alors un cœur 15 à 35 ms par image ; le ramassage est à 0 et la carte graphique reste sous 14 ms.
+- Une mesure d'images dans l'éditeur compte donc une image longue par minute qui n'existe pas chez le joueur.

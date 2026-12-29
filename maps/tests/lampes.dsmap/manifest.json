@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "origin": {
+    "content_id": "local/lampes",
+    "name": "Soixante-quatre lampes",
+    "build_id": "b_6443ca3f70bf1a2e6cdc669ccc4406ca",
+    "quality": "final",
+    "engine": "1.2.0",
+    "profile": "standard",
+    "seed": 1
+  },
+  "map_hash": "b3:23a2d1c17d8642c09f7d5085814b8b6775fd5134f7ac8c736ba38e48ee3478d0",
+  "files": {
+    "ATTRIBUTIONS.json": "b3:9fa8dc9570625be2be53d308f958332981ec8fb8137d3dd7ba0ae5da317eaa7d",
+    "course.json": "b3:e74d9bef4df9c87d61798f3557e1d6159b3ef7224e7e309de6ad7e9982b39b46",
+    "decor.dscol": "b3:ac1d2ac87278bf399d96acaaccf8efae814504e0fc4a10ebf8b1f7db65e53081",
+    "objects.json": "b3:5a019562ff938c005747f91dfae952873eadace855168cb913abc26a8e7d1242",
+    "validation.json": "b3:9046673021d729b9c39cf9d38108b34f36cf2b73677edd8547d2ade4a735120e"
+  }
+}

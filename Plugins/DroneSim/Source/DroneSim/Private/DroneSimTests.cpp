@@ -2,6 +2,7 @@
 #include "DroneFall.h"
 #include "DroneGeneratedMap.h"
 #include "DroneGhost.h"
+#include "DroneLamps.h"
 #include "DroneLook.h"
 #include "DroneMap.h"
 #include "DroneNight.h"
@@ -10,12 +11,14 @@
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "DroneSimTuner.h"
 #include "DroneSound.h"
 #include "DroneWeather.h"
 #include "Async/Async.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Misc/FileHelper.h"
 #include "Misc/AutomationTest.h"
@@ -34,6 +37,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/RandomStream.h"
 #include "Misc/PackageName.h"
@@ -226,7 +230,7 @@ bool FDroneSimOsdSizeTest::RunTest(const FString&)
 		const TCHAR* Text;
 		float X, Y, Size = 1;
 	};
-	// Ce que DrawHUD et DrawRace peuvent montrer ensemble, à ses places.
+	// Ce que DrawHUD, DrawRace et DrawLesson peuvent montrer ensemble, à ses places.
 	const FLine Lines[] = {
 		{ TEXT("12:34.567"), 0.05f, 0.05f, 1.5f }, { TEXT("+12.345"), 0.05f, 0.13f }, { TEXT("Dernier  12:34.567"), 0.05f, 0.19f, 0.8f },
 		{ TEXT("Meilleur  12:34.567"), 0.05f, 0.235f, 0.8f }, { TEXT("3 tours  12:34.567"), 0.05f, 0.28f, 0.8f }, { TEXT("Record  12:34.567"), 0.05f, 0.325f, 0.8f },
@@ -235,7 +239,7 @@ bool FDroneSimOsdSizeTest::RunTest(const FString&)
 		{ TEXT("BETAFLIGHT NE RÉPOND PLUS"), 0.5f, 0.42f }, { TEXT("Baisse l'interrupteur d'armement : retour au départ"), 0.5f, 0.48f },
 		{ TEXT("PAS PRÊT"), 0.5f, 0.75f }, { TEXT("gaz non bas, drone trop incliné"), 0.5f, 0.81f },
 		{ TEXT("16.8 V   120 A   1300 mAh"), 0.05f, 0.90f }, { TEXT("DÉSARMÉ   ANGLE   ASSISTÉ"), 0.5f, 0.90f }, { TEXT("188 km/h   123.4 m"), 0.95f, 0.90f },
-		{ TEXT("Non classé : dégâts, météo"), 0.5f, 0.955f, 0.7f },
+		{ TEXT("Non classé : dégâts, météo"), 0.5f, 0.955f, 0.7f }, { TEXT("Person: 123 m along the ground"), 0.95f, 0.955f, 0.7f },
 	};
 	const UFont* Font = GEngine->GetMediumFont();
 	for (const FVector2D& Clip : { FVector2D(1280, 720), FVector2D(1920, 1080), FVector2D(2560, 1440) })
@@ -290,7 +294,7 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	for (const FDroneContent& One : Contents)
 	{
-		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.13.0") && !One.bCalibrated);
+		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.14.0") && !One.bCalibrated);
 		if (One.Kind == TEXT("map"))
 		{
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
@@ -380,7 +384,18 @@ bool FDroneSimStopTest::RunTest(const FString&)
 	Sim->HandleGame(Lap);
 	Sim->HandleGame(Lap);
 	TestEqual(TEXT("deuxième tour du vol"), Sim->GetLap().Number, 2u);
+	// L'avertissement est aussitôt remplacé par un autre message : la note reste.
+	DsEvent Open = {}, Next = {};
+	Open.kind = DS_EVENT_NETWORK;
+	Open.object = DS_NETWORK_OPEN;
+	Next.kind = DS_EVENT_FC_SILENT;
+	const FString Ports = DroneSim::Said(TEXT("note.ports"), Sim->GetFlightView().bEnglish);
+	TestFalse(TEXT("ports fermés"), Sim->GetNotice().Contains(Ports));
+	Sim->HandleEvent(Open);
+	Sim->HandleEvent(Next);
+	TestTrue(TEXT("ports ouverts, dit tout le vol"), Sim->GetNotice().Contains(Ports));
 	Sim->StopFlight();
+	TestFalse(TEXT("vol suivant : rien de l'ancien"), Sim->GetNotice().Contains(Ports));
 	TestEqual(TEXT("plus de tour"), Sim->GetLap().Number, 0u);
 	// Un vol met une seconde à se fermer : ouvrir puis quitter les réglages n'attend pas. Drone absent : aucun Betaflight, aucun fichier.
 	Sim->Closing = Async(EAsyncExecution::Thread, [Before = Sim->Closing]
@@ -549,6 +564,7 @@ bool FDroneSimWoodTest::RunTest(const FString&)
 	if (TestTrue(TEXT("carte lue ") + Map->GetError(), Map->GetView() != nullptr))
 	{
 		TestTrue(TEXT("forêt"), Map->IsForest());
+		TestFalse(TEXT("sans horizon prolongé"), Map->WantsHorizon());
 		TArray<FTransform> Trees, Edge;
 		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
 		for (const UInstancedStaticMeshComponent* Part : Parts)
@@ -926,6 +942,13 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
 	DsWeather Calm = {};
 	TestEqual(TEXT("calme"), DroneSim::WindText(Calm, false), FString(TEXT("Aucun vent")));
+	for (const double Gust : { 0.0, 9.0 })
+	{
+		DsWeather Indoors = {};
+		Indoors.gust_mps = Gust;
+		Indoors.closed = 1;
+		TestTrue(TEXT("maison fermée : ni vent, ni dehors"), DroneSim::WindText(Indoors, false).IsEmpty());
+	}
 	return true;
 }
 
@@ -1144,6 +1167,188 @@ bool FDroneSimNightTest::RunTest(const FString&)
 	TestTrue(FString::Printf(TEXT("%d formes allumées, %d non"), Lit, Dark), (Lit > 0) == FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_Portique")) && Dark > 0);
 	TestTrue(TEXT("même décor"), Map->GetSceneryBox() == Before);
 	TestTrue(TEXT("rien de solide"), !Night->ActorHasTag(DroneSim::CollisionTag) && !Night->ActorHasTag(DroneSim::CableTag));
+	// En manga, une matière lumineuse sort noire : les bandes du départ sont peintes.
+	for (const bool bManga : { false, true })
+	{
+		Map->bManga = bManga;
+		auto* Other = World->SpawnActor<ADroneNight>();
+		Other->Show();
+		Other->LightStart(FVector::ZeroVector, 0);
+		TArray<UStaticMeshComponent*> Strips;
+		Other->GetComponents(Strips);
+		TestEqual(TEXT("deux bandes au départ"), Strips.Num(), 2);
+		for (const UStaticMeshComponent* Strip : Strips)
+		{
+			const bool bGlows = Strip->GetMaterial(0)->GetName() == TEXT("M_Portique");
+			TestEqual(bManga ? TEXT("bande en manga") : TEXT("bande lumineuse"), bGlows, !bManga && FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_Portique")));
+		}
+	}
+	Game->Shutdown();
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLampsTest, "DroneSim.Lampes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Beaucoup de lampes, huit lumières : elles suivent le drone sans saut, et une carte de jour ou une petite maison ne change pas. */
+bool FDroneSimLampsTest::RunTest(const FString&)
+{
+	// Deux rangées, une lampe tous les 5 m, suivies à 40 m/s ; images régulières, puis lentes.
+	TArray<FVector> Spots;
+	for (int32 i = 0; i < 64; ++i)
+	{
+		Spots.Add(FVector(500 * (i / 2), i % 2 ? 400 : -400, 300));
+	}
+	for (const float Seconds : { 1 / 60.f, 1 / 15.f })
+	{
+		FDroneLampShare Share;
+		Share.Slots.SetNum(FDroneLampShare::MaxLit);
+		TArray<float> Before, Now;
+		FVector Here(0, 0, 200);
+		float Jump = 0;
+		int32 Twice = 0, Reached = 0;
+		auto Show = [&]
+		{
+			Share.Move(Spots, Here, Seconds);
+			Now.Init(0, Spots.Num());
+			for (const FDroneLampShare::FSlot& Slot : Share.Slots)
+			{
+				if (Slot.Spot != INDEX_NONE)
+				{
+					Twice += Now[Slot.Spot] > 0;
+					Now[Slot.Spot] = Slot.Strength;
+				}
+			}
+		};
+		Show();
+		TestEqual(TEXT("allumées dès la première image"), Now.FilterByPredicate([](float S) { return S == 1; }).Num(), 8);
+		while (Here.X < Spots.Last().X)
+		{
+			Before = Now;
+			Here.X += 4000 * Seconds;
+			Show();
+			for (int32 i = 0; i < Spots.Num(); ++i)
+			{
+				Jump = FMath::Max(Jump, FMath::Abs(Now[i] - Before[i]));
+			}
+			Reached = FMath::Max(Reached, Now.FindLastByPredicate([](float S) { return S == 1; }));
+		}
+		TestTrue(FString::Printf(TEXT("aucun saut : %.3f par image de %.0f ms"), Jump, 1000 * Seconds), Jump <= Seconds / FDroneLampShare::FadeSeconds + 1e-4);
+		TestEqual(TEXT("jamais deux lumières au même endroit"), Twice, 0);
+		TestTrue(TEXT("les lampes suivent"), Reached > 50);
+		for (int32 i = 0; i < 60; ++i)
+		{
+			Show();
+		}
+		for (int32 i = 0; i < Spots.Num(); ++i)
+		{
+			TestEqual(FString::Printf(TEXT("à l'arrêt, lampe %d"), i), Now[i], i >= 56 ? 1.f : 0.f);
+		}
+	}
+
+	// À égale distance de deux lampes, un drone qui tremble ne les fait pas clignoter.
+	FDroneLampShare Alone;
+	Alone.Slots.SetNum(1);
+	for (int32 i = 0; i < 100; ++i)
+	{
+		Alone.Move({ FVector(-300, 0, 0), FVector(300, 0, 0) }, FVector(i % 2 ? 10 : -10, 0, 0), 1 / 60.f);
+		TestTrue(TEXT("sans clignoter"), Alone.Slots[0].Spot == 0 && Alone.Slots[0].Strength == 1);
+	}
+
+	UGameInstance* Game = NewObject<UGameInstance>(GEngine);
+	Game->InitializeStandalone();
+	UWorld* World = Game->GetWorld();
+	struct FCase
+	{
+		const TCHAR* Map;
+		int32 Lamps, Lights;
+		bool bIndoors, bMoves;
+	};
+	// Dans une maison, deux lumières par lampe : franche et douce.
+	const FCase Cases[] = { { TEXT("piece"), 2, 4, true, false }, { TEXT("maps/tests/grande-maison.dsmap"), 31, 16, true, true }, { TEXT("maps/tests/lampes.dsmap"), 64, 0, false, false } };
+	for (const FCase& One : Cases)
+	{
+		const FString Name = One.Map;
+		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+		Map->Load(Name.Contains(TEXT("/")) ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Name) : Name, Game->GetSubsystem<UDroneSimSubsystem>()->GetCatalog());
+		TArray<UPointLightComponent*> Lights;
+		Map->GetComponents(Lights);
+		TestEqual(Name + TEXT(" : lampes"), Map->GetLamps().Num(), One.Lamps);
+		TestEqual(Name + TEXT(" : lumières de jour"), Lights.Num(), One.Lights);
+		TestEqual(Name + TEXT(" : maison"), Map->IsIndoors(), One.bIndoors);
+		TestEqual(Name + TEXT(" : lumières qui suivent"), Map->IsActorTickEnabled(), One.bMoves);
+		for (const UPointLightComponent* Light : Lights)
+		{
+			TestEqual(Name + TEXT(" : ombre, pour deux lampes au plus"), Light->CastShadows != 0, One.Lamps <= 2 && Light->bUseInverseSquaredFalloff);
+		}
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Shapes(Map);
+		for (const UInstancedStaticMeshComponent* Shape : Shapes)
+		{
+			if (Shape->GetName() != TEXT("Chassis"))
+			{
+				continue;
+			}
+			TestEqual(Name + TEXT(" : cinq barres par fenêtre"), Shape->GetInstanceCount(), Name.Contains(TEXT("grande")) ? 30 : 0);
+			for (int32 i = 0; i < Shape->GetInstanceCount(); ++i)
+			{
+				FTransform Bar;
+				Shape->GetInstanceTransform(i, Bar, true);
+				const FBox Box = FBox(FVector(-50), FVector(50)).TransformBy(Bar);
+				// Le milieu de chaque face : les coins, eux, touchent toujours le mur.
+				for (int32 k = 0; k < 6; ++k)
+				{
+					FVector Way = FVector::ZeroVector;
+					Way[k / 2] = k % 2 ? 1 : -1;
+					const double Out = Map->DistanceToSurface(Box.GetCenter() + Way * Box.GetExtent());
+					TestTrue(FString::Printf(TEXT("châssis à %.1f cm d'un obstacle, 5 au plus"), Out), Out <= 5);
+				}
+			}
+		}
+		for (const UPointLightComponent* Light : Lights)
+		{
+			const bool bSoft = !Light->bUseInverseSquaredFalloff;
+			TestTrue(Name + TEXT(" : la lumière franche n'éclaire que vers le bas"), bSoft || (Light->IsA<USpotLightComponent>() && Light->GetForwardVector().Z < -0.99));
+		}
+		if (!One.bIndoors)
+		{
+			TestEqual(TEXT("surface d'une lampe de 1 m sur 30 cm"), Map->GetLamps()[0].Area, 0.3, 0.001);
+			auto* Night = World->SpawnActor<ADroneNight>();
+			Night->Show();
+			Night->GetComponents(Lights);
+			TestEqual(TEXT("la nuit, huit lumières"), Lights.Num(), 8);
+			int32 Glowing = 0;
+			TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+			for (const UInstancedStaticMeshComponent* Part : Parts)
+			{
+				const UMaterialInterface* Now = Part->GetMaterial(0);
+				const UMaterialInstanceDynamic* Mine = Cast<UMaterialInstanceDynamic>(Now);
+				Glowing += Mine && Mine->Parent && Mine->Parent->GetName() == TEXT("M_Portique") ? Part->GetInstanceCount() : 0;
+			}
+			TestEqual(TEXT("la nuit, toutes les lampes luisent"), Glowing, FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_Portique")) ? One.Lamps : 0);
+		}
+		Map->Destroy();
+	}
+	// En manga, une matière lumineuse sortirait noire : vitres, plafonniers et portiques de nuit sont peints.
+	for (const TCHAR* Name : { TEXT("maps/tests/grande-maison.dsmap"), TEXT("maps/tests/lampes.dsmap") })
+	{
+		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+		Map->bManga = true;
+		Map->Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Name), nullptr);
+		if (!Map->IsIndoors())
+		{
+			World->SpawnActor<ADroneNight>()->Show();
+		}
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+		TestTrue(TEXT("carte manga lue"), Parts.Num() > 0);
+		for (const UInstancedStaticMeshComponent* Part : Parts)
+		{
+			const UMaterialInterface* Now = Part->GetMaterial(0);
+			TestTrue(FString::Printf(TEXT("%s : %s peint en manga"), Name, *Part->GetName()), Now && Now->GetMaterial()->GetName() != TEXT("M_Portique"));
+		}
+		Map->Destroy();
+	}
 	Game->Shutdown();
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
@@ -1184,6 +1389,7 @@ bool FDroneSimLookTest::RunTest(const FString&)
 	auto* After = World->SpawnActor<ADroneGeneratedMap>();
 	After->bManga = true;
 	After->Load(TEXT("bando"), Catalog);
+	TestTrue(TEXT("sol prolongé hors des forêts"), After->WantsHorizon());
 	After->AddHorizon();
 	auto* Sun = World->SpawnActor<ADirectionalLight>();
 	Sun->SetMobility(EComponentMobility::Movable);

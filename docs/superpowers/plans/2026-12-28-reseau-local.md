@@ -47,11 +47,11 @@ Le jeu a trop de threads pour s'isoler lui-même : le système refuse. **Solutio
 
 - pas de programme de plus. `isoler.sh` et `drone-pilot` isolent un programme entier : le jeu y perdrait le réseau local dont la partie a besoin. Le même code sert donc dans un enfant du jeu (`fork`), qui crée l'espace, y ouvre des prises, les transmet et finit aussitôt ;
 - chaque Betaflight, configuration et relances comprises, rejoint l'espace juste avant de démarrer. Tout passe déjà par `Running::spawn` ;
-- `SitlLink::with` accepte déjà une prise toute faite ; `MspClient` en prend une par connexion, dans une réserve de 64.
+- `SitlLink::with` accepte déjà une prise toute faite ; `MspClient` en prend une par connexion, dans une réserve de 16, et la rend.
 
 [Essayé] En Python, avec un parent à deux threads : UDP et TCP passent entre le parent et un programme isolé ; ses ports 9003 et 5762 sont invisibles dans les tables de la machine et lisibles par `/proc/<pid>/net` ; l'espace survit à la mort du programme qui l'a créé. **Non essayé** : sous `steam-run`, depuis Unreal, cadence à 1 kHz.
 
-- [x] `Network::Shared` (aujourd'hui, avec Configurator) ou `Network::Own`, choisi par `Session::start_on`. L'écran des réglages Betaflight garde `Shared` : le fermer pendant une partie (N5).
+- [x] `Network::Shared` (aujourd'hui, avec Configurator) ou `Network::Own`, choisi par `Session::start_on`. L'écran des réglages Betaflight est isolé aussi (décision 91) ; le fermer pendant une partie (N5).
 - [x] `exposed_ports()` : lit `tcp`, `tcp6`, `udp` et `udp6` de la machine. 9002, 9003, 9004, 5761 ou 5762 présent : partie refusée, avec le port. Relu à chaque relance de Betaflight.
 - [ ] Isolation refusée par le système (Ubuntu 24.04) : partie refusée, avec la raison. Jamais de contournement.
 
@@ -67,7 +67,7 @@ Le jeu a trop de threads pour s'isoler lui-même : le système refuse. **Solutio
 
 La sécurité et la cadence se jugent à part : les ports dans `tests/sitl.rs`, quelle que soit la charge ; la cadence par l'étape `cadence-isolee` de `scripts/verifier.sh mesures`, seuil 0,99 inchangé, « NON MESURABLE » si la machine est chargée.
 
-**Condition (décision 57)** : aucun code n'ouvre de partie tant que `Network::Own` n'est pas prouvé dans Unreal, sous `steam-run`, à 1 kHz. Pour cet essai, `DRONE_RESEAU=isole` devant le lancement du jeu isole le Betaflight du joueur. Toute autre valeur refuse le vol.
+**Condition (décision 57)** : aucun code n'ouvre de partie tant que `Network::Own` n'est pas prouvé dans Unreal, sous `steam-run`, à 1 kHz. Depuis la décision 91, tout vol du jeu est isolé, avec un relais sur 127.0.0.1:5761 que `exposed_ports()` compte aussi : une partie en réseau devra le fermer. `DRONE_RESEAU=isole` devant le lancement du jeu refuse le vol au lieu d'ouvrir les ports. Toute autre valeur refuse le vol.
 
 - [ ] **Avant toute ouverture de partie : relire les ports pendant toute la partie.** Aujourd'hui, `exposed_ports()` n'est lu qu'au lancement et à la relance d'un Betaflight isolé. Un Betaflight en solo ouvert ensuite, par un autre jeu ou par Configurator, écoute partout et passe inaperçu. Relire à l'ouverture, à chaque entrée d'invité, puis chaque seconde [supposé] ; port vu : partie fermée, avec la raison. Essai : un Betaflight ordinaire lancé en pleine partie la ferme.
 

@@ -215,9 +215,12 @@ case "${1:-}" in
         preparer
         carte="$(generer "$k" "$CARTES/$k.json")"
         [ -d "$carte" ] || { echo "ÉCHEC : carte $k non générée" >&2; exit 1; }
-        vol_essai -DroneModele=whoop-65-1s "-DroneCarte=$carte"
-        grep -ahoE 'DRONESIM_(CHOC|PARCOURS|SON|ECLAIRAGE).*|Carte générée.*|Carte refusée.*' "$J/journal.txt" | sed "s/^/$k : /" || true
-        [ "$k" = ouverte ] && lumiere=soleil || lumiere=lampes
+        vol_essai -DroneModele=whoop-65-1s "-DroneCarte=$carte" -DroneMeteo=venteux
+        grep -ahoE 'DRONESIM_(CHOC|PARCOURS|SON|ECLAIRAGE|METEO).*|Carte générée.*|Carte refusée.*' "$J/journal.txt" | sed "s/^/$k : /" || true
+        # Il vente dehors : dans la maison fermée, l'écran n'en dit rien.
+        [ "$k" = ouverte ] && lumiere=soleil dit='ferme=0 texte=Vent' || lumiere=lampes dit='ferme=1 texte=$'
+        grep -aqE "DRONESIM_METEO .* $dit" "$J/journal.txt" ||
+          { echo "ÉCHEC : vent annoncé ($k), « $dit » attendu, voir $J" >&2; exit 1; }
         grep -aq "DRONESIM_ECLAIRAGE $lumiere" "$J/journal.txt" ||
           { echo "ÉCHEC : éclairage attendu : $lumiere ($k), voir $J" >&2; exit 1; }
         # Maison ouverte : vol d'extérieur, tout droit.
@@ -399,6 +402,22 @@ case "${1:-}" in
       ) &
       vols+=($!)
     done
+    (
+      # Droit sur la personne : les 30 m arrêtent l'essai, puis le drone la heurte, la faute est dite et il
+      # reste de son côté. Elle est en (27,5, 55), le départ en (65, 15).
+      J="$RACINE/travail/unreal-lecon-a2-personne"
+      preparer
+      rm -rf "$J/profil"
+      vol_essai -DroneMode=a2-un-pour-un -DroneMeteo=calme -DroneCarte=terrain-ecole -DroneEssaiClasse "-DroneProfil=$J/profil" -DroneVersPersonne
+      grep -ahoE 'DRONESIM_(LECON|ECHEC|CHOC).*' "$J/journal.txt" | sed "s/^/a2-personne : /" || true
+      grep -aq 'DRONESIM_LECON fin=3 ' "$J/journal.txt" && grep -aq 'DRONESIM_LECON personne touchee' "$J/journal.txt" &&
+        [ -s "$J/vol-distance.png" ] && [ -s "$J/vol-personne.png" ] ||
+        { echo "ÉCHEC : personne touchée non dite, voir $J" >&2; exit 1; }
+      grep -aoE 'DRONESIM_A2 .*' "$J/journal.txt" | tr '=' ' ' |
+        awk '{ d = ((27.5 - $5) * -37.5 + (55 - $7) * 40) / 54.8; if (NR == 1 || d < pres) pres = d } END { print "a2-personne : au plus près " pres " m avant elle"; exit !(pres > -0.5 && pres < 2) }' ||
+        { echo "ÉCHEC : le drone a traversé la personne, ou ne l'a pas atteinte, voir $J" >&2; exit 1; }
+    ) &
+    vols+=($!)
     for v in "${vols[@]}"; do wait "$v" || exit 1; done
     [ "${2:-}" != a2 ] || exit 0
     vols=()
@@ -611,6 +630,9 @@ case "${1:-}" in
     meteos="$(grep -aoE 'DRONESIM_METEO .*' "$J/Vols.txt" | sed -E 's/.*choix=([^ ]+).*(murs=[0-9]).*/\1 \2/' | paste -sd ' ')"
     [ "$meteos" = "etherfpv.base/venteux murs=1 etherfpv.base/venteux murs=1" ] ||
       { echo "ÉCHEC : météos inattendues : $meteos" >&2; exit 1; }
+    dits="$(grep -aoE 'DRONESIM_METEO .*' "$J/Vols.txt" | sed -E 's/.*(ferme=.*)/\1/' | paste -sd '|')"
+    [[ "$dits" =~ ^ferme=0\ texte=Vent[^|]*\|ferme=1\ texte=$ ]] ||
+      { echo "ÉCHEC : vent dit dehors, et rien dans la maison fermée : $dits" >&2; exit 1; }
     vents="$(grep -aoE 'DRONESIM_VENT drone=[0-9.]+' "$J/Vols.txt" | sed 's/.*=//' | paste -sd ' ')"
     [[ "$vents" =~ ^[0-9.]+\ 0\.0$ && "$vents" != 0.0* ]] || { echo "ÉCHEC : vent sur le drone, dehors puis dans la maison : $vents" >&2; exit 1; }
     modes="$(grep -aoE 'DRONESIM_MODE choix=[^ ]+' "$J/Vols.txt" | sed 's/.*=//' | paste -sd ' ')"

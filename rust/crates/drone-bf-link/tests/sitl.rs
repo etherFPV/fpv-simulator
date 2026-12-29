@@ -227,7 +227,7 @@ fn settings_life() {
     let e = SitlProcess::launch(&paths, &never).err().unwrap();
     assert!(matches!(e, LinkError::MspPortClosed), "{e}");
 
-    TuningState::repair(&paths, &REQUIRED, &never).unwrap();
+    TuningState::repair(&Network::Shared, &paths, &REQUIRED, &never).unwrap();
     let process = SitlProcess::launch(&paths, &never).unwrap();
     let mut game = msp(GAME_PORT);
     assert_eq!(REQUIRED.problems(&mut game).unwrap(), []);

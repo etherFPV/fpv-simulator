@@ -51,6 +51,7 @@ FDroneUiTuner FDroneUiSimBackend::Tuner() const
 	Out.Max = View.Max;
 	Out.Name = View.Name;
 	Out.Done = View.Done;
+	Out.bOpenNetwork = View.bOpenNetwork;
 	for (const FDroneSimTuner::FVersion& One : View.Versions)
 	{
 		Out.Versions.Add({ One.Number, One.Reason, One.Unix });

@@ -1,9 +1,11 @@
 //! Session complète avec le vrai Betaflight : `scripts/verifier.sh complet`.
-use drone_bf_link::{CONFIGURATOR_PORT, MspClient, SitlPaths};
+use drone_bf_link::{CONFIGURATOR_PORT, GAME_PORT, MspClient, Network, SitlPaths, exposed_ports};
 use drone_core::{Environment, World};
 use drone_params::DroneParams;
 use drone_runtime::*;
 use glam::{DQuat, DVec3};
+use std::io::{ErrorKind, Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -52,6 +54,26 @@ impl Flight {
         Self::start_of("5inch-6s", name, arm_line, wind, damage, world, game)
     }
 
+    /// Comme dans le jeu : Betaflight isolé, 5761 rendu à cet ordinateur.
+    fn start_hidden(name: &str) -> Self {
+        let start = Start {
+            configurator: true,
+            ..Start::default()
+        };
+        let own = Network::own().unwrap();
+        let (world, calm) = (World::flat(0.0), DVec3::ZERO);
+        Self::start_on(
+            own,
+            "5inch-6s",
+            name,
+            ARM_LINE,
+            calm,
+            Level::Off,
+            world,
+            start,
+        )
+    }
+
     /// Avec un autre drone livré que le 5 pouces.
     fn start_of(
         drone: &str,
@@ -61,6 +83,33 @@ impl Flight {
         damage: Level,
         world: World,
         game: Option<GameSetup>,
+    ) -> Self {
+        let start = Start {
+            game,
+            ..Start::default()
+        };
+        Self::start_on(
+            Network::Shared,
+            drone,
+            name,
+            arm_line,
+            wind,
+            damage,
+            world,
+            start,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_on(
+        network: Network,
+        drone: &str,
+        name: &str,
+        arm_line: &str,
+        wind: DVec3,
+        damage: Level,
+        world: World,
+        start: Start,
     ) -> Self {
         let folder = format!("extensions/etherfpv.base/data/drones/{drone}");
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -73,7 +122,8 @@ impl Flight {
         let drone = std::fs::read_to_string(root.join(&folder).join("physics.toml")).unwrap();
         let rc = Arc::new(Mutex::new(Some(sticks(4, 1000, 1000))));
         let source = rc.clone();
-        let session = Session::start_in(
+        let session = Session::start_on(
+            network,
             SessionConfig {
                 sim: SimConfig {
                     params: DroneParams::from_toml(&drone).unwrap(),
@@ -95,10 +145,8 @@ impl Flight {
                     workdir: workdir.join("sitl"),
                 },
             },
-            Start {
-                weather: None,
-                game,
-            },
+            start,
+            None,
             Box::new(move |_: &RcView| *source.lock().unwrap()),
         );
         Self {
@@ -350,6 +398,141 @@ fn a_betaflight_always_silent_ends_the_flight_with_advice() {
     };
     assert!(f.wait(8.0, |_, seen| ended(seen)), "{:?}", f.seen);
     assert_eq!(relaunches(&f.seen), 2);
+}
+
+fn ask(what: &str) -> Option<String> {
+    let mut msp = MspClient::connect(CONFIGURATOR_PORT, Duration::from_secs(1)).ok()?;
+    msp.setting(what).ok()
+}
+
+/// Régler dans Configurator, enregistrer : Betaflight redémarre, et Configurator revient sans que
+/// le joueur touche au jeu. Entre-temps, il insiste.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn configurator_saves_and_comes_back_through_the_relay() {
+    let mut f = Flight::start_hidden("relais-sauve");
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    assert_eq!(exposed_ports().unwrap(), [CONFIGURATOR_PORT]);
+    assert!(MspClient::connect(GAME_PORT, Duration::from_secs(1)).is_err());
+    for expo in ["33", "44"] {
+        f.save(&[&format!("set roll_expo = {expo}")]);
+        let end = Instant::now() + Duration::from_secs(20);
+        let kept = loop {
+            // Chaque essai raté laisse un client parti dans la file.
+            match ask("roll_expo") {
+                None if Instant::now() < end => {}
+                kept => break kept,
+            }
+        };
+        assert_eq!(kept.as_deref(), Some(expo));
+    }
+    // Relancé à la demande du joueur, client branché : coupé, puis de nouveau servi.
+    let mut msp = MspClient::connect(CONFIGURATOR_PORT, Duration::from_secs(1)).unwrap();
+    assert_eq!(msp.setting("roll_expo").unwrap(), "44");
+    // Vide les nouvelles de la relance d'avant.
+    f.wait(0.1, |_, _| false);
+    f.seen.clear();
+    assert!(f.session.relaunch());
+    assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+    assert!(msp.setting("roll_expo").is_err(), "liaison d'avant");
+    assert_eq!(msp.setting("roll_expo").unwrap(), "44");
+    f.take_off();
+    drop(f);
+    assert!(exposed_ports().unwrap().is_empty());
+}
+
+/// Défauts de page des enfants déjà finis : chaque copie du jeu par `fork` en ajoute.
+fn children() -> i64 {
+    // SAFETY: une structure vide est valide, et vit pendant l'appel.
+    unsafe {
+        let mut used: libc::rusage = std::mem::zeroed();
+        assert_eq!(libc::getrusage(libc::RUSAGE_CHILDREN, &mut used), 0);
+        used.ru_minflt
+    }
+}
+
+/// Un client en boucle, plus de fois que la réserve n'a de prises : copier le jeu en plein vol
+/// l'arrêterait plusieurs dizaines de ms. Le jeu parle toujours à Betaflight.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_client_in_a_loop_never_copies_the_game() {
+    let mut f = Flight::start_hidden("relais-boucle");
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    let before = children();
+    for n in 0..80 {
+        let mut client = web(&[b"$M<\0\x01\x01"]);
+        let mut answer = [0; 3];
+        client.read_exact(&mut answer).unwrap();
+        assert_eq!(&answer, b"$M>", "client {n}");
+    }
+    assert_eq!(children(), before, "le jeu s'est copié pendant le vol");
+    let seen = f.session.snapshot().fc.seq;
+    assert!(f.wait(2.0, |s, _| s.fc.seq > seen + 5), "jeu muet");
+}
+
+/// Client du relais qui envoie ces paquets, un par un.
+fn web(packets: &[&[u8]]) -> TcpStream {
+    let mut client = TcpStream::connect(("127.0.0.1", CONFIGURATOR_PORT)).unwrap();
+    client.set_nodelay(true).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    for packet in packets {
+        // Coupé dès le premier paquet, le client peut ne plus pouvoir écrire.
+        let _ = client.write_all(packet);
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    client
+}
+
+/// Une page web peut faire envoyer une demande HTTP à 127.0.0.1, avec du MSP dans son corps.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_web_page_never_reaches_betaflight() {
+    let mut f = Flight::start_hidden("relais-page");
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    // MSP_SET_NAME, puis la ligne de commande sans invite ouverte par l'octet 2.
+    let rename = b"\r\n\r\n$M<\x03\x0bWEBX";
+    let line = b"\r\n\r\n\x02set craft_name = WEB\n\x03";
+    let post = b"POST / HTTP/1.1\r\nHost: 127.0.0.1:5761";
+    let cases: [&[&[u8]]; 6] = [
+        &[post, rename],
+        &[post, line],
+        &[b"P", b"OST / HTTP/1.1", rename],
+        // Méthodes choisies par une page qui a détourné son propre nom de domaine.
+        &[b"$", b"M / HTTP/1.1", rename],
+        &[b"$M / HTTP/1.1", rename],
+        &[b"# / HTTP/1.1", b"\r\nset craft_name = WEB\r\n"],
+    ];
+    for (n, packets) in cases.into_iter().enumerate() {
+        let mut client = web(packets);
+        let mut answer = [0; 64];
+        // Fermé, ou coupé net : jamais une réponse, ni une attente.
+        let read = client.read(&mut answer);
+        let shut = match &read {
+            Ok(read) => *read == 0,
+            Err(e) => e.kind() == ErrorKind::ConnectionReset,
+        };
+        assert!(shut, "cas {n} : {read:?}");
+        drop(client);
+        assert_eq!(ask("craft_name").as_deref(), Some("-"), "cas {n}");
+    }
+    // Le vrai début de Configurator, octet par octet.
+    let mut client = web(&[b"$", b"M", b"<\0\x01\x01"]);
+    let mut answer = [0; 3];
+    client.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"$M>");
+}
+
+/// 5761 pris par un autre programme : dit une fois, et le vol a lieu.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_busy_configurator_port_never_stops_the_flight() {
+    let _other = std::net::TcpListener::bind(("0.0.0.0", CONFIGURATOR_PORT)).unwrap();
+    let mut f = Flight::start_hidden("relais-pris");
+    f.take_off();
+    let shut = |e: &&EventKind| matches!(e, EventKind::ConfiguratorShut(t) if t.contains("5761"));
+    assert_eq!(f.seen.iter().filter(shut).count(), 1, "{:?}", f.seen);
 }
 
 /// Une leçon sans fin : 100 m de haut à atteindre.

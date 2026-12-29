@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 35
+#define DS_API_VERSION 36
 
 #define DS_OK 0
 
@@ -66,6 +66,12 @@
  Leçon demandée sur une autre carte, avec un autre drone ou hors de la Terre.
  */
 #define DS_ERROR_LESSON 11
+
+/*
+ Betaflight n'a pas pu être isolé du réseau : obligatoire dans une partie contre l'ordinateur, ou
+ avec `DRONE_RESEAU=isole`.
+ */
+#define DS_ERROR_NETWORK 12
 
 #define DS_PHASE_STARTING 0
 
@@ -208,6 +214,7 @@
 
 /*
  La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
+ Avec un texte, en vol ou au départ : ce vent est simplifié, à montrer au joueur.
  */
 #define DS_EVENT_WEATHER 17
 
@@ -226,6 +233,22 @@
  `reset_world_settings`, avant un autre `start`.
  */
 #define DS_WORLD_SETTINGS_KEPT 1
+
+/*
+ Ports de Betaflight. `object` : `DS_NETWORK_*` ; `text` : le détail. Le vol continue.
+ */
+#define DS_EVENT_NETWORK 21
+
+/*
+ Betaflight n'a pas pu être isolé : tout le réseau local peut le joindre pendant ce vol. À
+ dire au joueur. Envoyé au lancement, puis une fois en vol.
+ */
+#define DS_NETWORK_OPEN 0
+
+/*
+ Betaflight est isolé, mais Configurator ne peut pas s'y brancher : port 5761 déjà pris.
+ */
+#define DS_NETWORK_NO_CONFIGURATOR 1
 
 /*
  Obstacles de la carte dans le vent. Ignorés : sol plat, rien de haut, aucun vent, ou carte trop
@@ -329,6 +352,12 @@
  */
 #define DS_GAME_ON_BACK 15
 
+/*
+ Personne de la leçon touchée hors d'un essai, souvent juste après sa fin. Dit une fois par
+ essai ; pendant un essai, c'est `DS_OUTCOME_PERSON`. `DS_TEXT_ADVICE` a le texte.
+ */
+#define DS_GAME_LESSON_PERSON 16
+
 #define DS_OUTCOME_SUCCESS 0
 
 #define DS_OUTCOME_CRASH 1
@@ -362,6 +391,11 @@
  Calcul du vol impossible : cet essai ne compte pas.
  */
 #define DS_OUTCOME_UNSTABLE 10
+
+/*
+ Le drone a touché la personne de la leçon.
+ */
+#define DS_OUTCOME_PERSON 11
 
 #define DS_MODE_FREE 0
 
@@ -1089,6 +1123,11 @@
 #define DS_TUNING_UNFIT_VERSION 15
 
 /*
+ Betaflight n'a pas pu être isolé, et `DRONE_RESEAU=isole` interdit d'ouvrir ses ports.
+ */
+#define DS_TUNING_NETWORK 16
+
+/*
  Montage jamais vérifié en vol automatique.
  */
 #define DS_CHECK_NEVER 0
@@ -1799,6 +1838,12 @@ typedef struct DsWeather {
    `DS_PRECIPITATION_*`
    */
   uint32_t precipitation;
+  /*
+   1 : le drone part d'une maison fermée. Aucun vent n'y entre : ne parler ni de lui, ni du
+   dehors.
+   */
+  uint32_t closed;
+  uint32_t reserved;
 } DsWeather;
 
 /*
@@ -2083,6 +2128,11 @@ typedef struct DsTunerView {
    Nom d'un réglage dans Betaflight, ou vide.
    */
   uint8_t name[32];
+  /*
+   1 : Betaflight n'a pas pu être isolé. Tout le réseau local peut le joindre pendant une
+   demande : à dire au joueur.
+   */
+  uint32_t open_network;
 } DsTunerView;
 
 /*
@@ -3168,8 +3218,8 @@ typedef struct DsApi {
                                  uintptr_t error_len);
   /*
    Personne simulée de la leçon en cours : `center_m` est le point du sol où elle se tient,
-   celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Elle n'a
-   ni corps ni choc dans la physique. Mêmes erreurs que `get_game_text`.
+   celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Le
+   drone la heurte. Mêmes erreurs que `get_game_text`.
    */
   int32_t (*get_lesson_person)(struct DsSession *s, struct DsLessonZone *out);
   /*

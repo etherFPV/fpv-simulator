@@ -123,6 +123,11 @@ impl Weather {
         self.map.is_some()
     }
 
+    /// Carte trop grande : le haut des arbres ne freine pas ce vent.
+    pub fn is_simplified(&self) -> bool {
+        self.map.as_ref().is_some_and(|m| m.is_simplified())
+    }
+
     pub fn setup(&self) -> &Setup {
         &self.setup
     }
