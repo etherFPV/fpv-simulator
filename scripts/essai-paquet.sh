@@ -178,7 +178,7 @@ partir() {
   sleep 12
   photo pret
   appuyer $TRIANGLE
-  ordre axe 1 70
+  ordre axe 1 "${GAZ:-70}"
   sleep 2
   photo en-vol
   # L'image change entre le sol et le vol.
@@ -253,7 +253,8 @@ case "$2" in
   sans-simulateur) sans "$2" Simulateur/libdrone_cabi.so ;;
   interieur)
     joueur interieur 'map = "etherfpv.base/piece"' 'drone = "etherfpv.base/whoop-65-1s"' 'mode = "free"'
-    decoller interieur
+    # Gaz hauts : à 70, ce drone léger reste posé.
+    GAZ=15 decoller interieur
     arreter
     intact
     echo "Shipping : vol du petit drone dans la pièce"
