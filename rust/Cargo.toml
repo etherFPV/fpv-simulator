@@ -60,6 +60,8 @@ drone-pilot = { path = "crates/drone-pilot" }
 drone-profile = { path = "crates/drone-profile" }
 drone-power = { path = "crates/drone-power" }
 weather = { path = "crates/weather" }
+# Même version que celle de parry3d.
+spade = "2.15"
 drone-spec = { path = "crates/drone-spec" }
 drone-calc = { path = "crates/drone-calc" }
 hangar-core = { path = "crates/hangar-core" }

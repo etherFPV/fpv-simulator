@@ -460,6 +460,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "drone-shape"
+version = "0.1.0"
+dependencies = [
+ "content-id",
+ "drone-calc",
+ "drone-spec",
+ "hangar-core",
+ "rand_chacha",
+ "spade",
+]
+
+[[package]]
 name = "drone-spec"
 version = "0.1.0"
 dependencies = [

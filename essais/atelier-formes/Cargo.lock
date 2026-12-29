@@ -27,10 +27,11 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 name = "atelier-formes"
 version = "0.0.0"
 dependencies = [
+ "drone-calc",
+ "drone-shape",
  "drone-spec",
  "hangar-core",
  "serde_json",
- "spade",
 ]
 
 [[package]]
@@ -162,6 +163,14 @@ name = "drone-power"
 version = "0.1.0"
 dependencies = [
  "drone-params",
+]
+
+[[package]]
+name = "drone-shape"
+version = "0.1.0"
+dependencies = [
+ "drone-spec",
+ "spade",
 ]
 
 [[package]]

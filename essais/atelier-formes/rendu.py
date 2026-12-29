@@ -83,7 +83,7 @@ def drone(t, name, apart=0, at=(0, 0, 0), lit=()):
     plain = [material(r, *t["roles"][r]) for r in roles]
     pink = [material(r + "*", t["active"], 0, 0.45) for r in roles]
     for p in json.loads((DIR / f"{name}.json").read_text()):
-        mesh = bpy.data.meshes.new(p["name"])
+        mesh = bpy.data.meshes.new(p["slot"])
         mesh.from_pydata(p["points"], [], p["faces"])
         on = p["slot"].split(".")[0] in lit
         for m in pink if on else plain:
@@ -92,7 +92,7 @@ def drone(t, name, apart=0, at=(0, 0, 0), lit=()):
             face.material_index = roles.index(role)
         mesh.shade_smooth()
         mesh.set_sharp_from_angle(angle=math.radians(35))
-        o = bpy.data.objects.new(p["name"], mesh)
+        o = bpy.data.objects.new(p["slot"], mesh)
         o.location = Vector(at) + apart * Vector(p["apart"])
         bpy.context.scene.collection.objects.link(o)
 

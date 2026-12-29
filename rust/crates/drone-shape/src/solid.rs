@@ -1,11 +1,11 @@
 //! Volumes fermés : prismes, empilements de contours et formes tournées.
 use std::f64::consts::TAU;
 
-pub type P2 = [f64; 2];
-pub type P3 = [f64; 3];
+pub(crate) type P2 = [f64; 2];
+pub(crate) type P3 = [f64; 3];
 
 /// Matière à colorer ; la couleur vient du thème.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Role {
     Carbon,
     Metal,
@@ -19,7 +19,7 @@ pub enum Role {
 
 /// Triangles dans le sens direct, vus du dehors, en repère FLU.
 #[derive(Clone, Default)]
-pub struct Mesh {
+pub(crate) struct Mesh {
     pub points: Vec<P3>,
     pub triangles: Vec<([u32; 3], Role)>,
 }
@@ -63,7 +63,7 @@ impl Mesh {
     }
 }
 
-pub fn circle(center: P2, radius: f64, n: usize) -> Vec<P2> {
+pub(crate) fn circle(center: P2, radius: f64, n: usize) -> Vec<P2> {
     let at = |i: usize| (TAU * i as f64 / n as f64).sin_cos();
     (0..n)
         .map(at)
@@ -72,7 +72,7 @@ pub fn circle(center: P2, radius: f64, n: usize) -> Vec<P2> {
 }
 
 /// Rectangle aux coins ronds, centré, de côtés exacts.
-pub fn rounded(size: P2, radius: f64, steps: usize) -> Vec<P2> {
+pub(crate) fn rounded(size: P2, radius: f64, steps: usize) -> Vec<P2> {
     let half = size.map(|s| s / 2.0 - radius);
     let signs = [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]];
     let mut out = vec![];
@@ -94,7 +94,7 @@ pub fn rounded(size: P2, radius: f64, steps: usize) -> Vec<P2> {
     out
 }
 
-pub fn block([x, y, z]: P3, role: Role) -> Mesh {
+pub(crate) fn block([x, y, z]: P3, role: Role) -> Mesh {
     let (x, y) = (x / 2.0, y / 2.0);
     prism(
         &[[x, y], [-x, y], [-x, -y], [x, -y]],
@@ -105,11 +105,43 @@ pub fn block([x, y, z]: P3, role: Role) -> Mesh {
     )
 }
 
-/// Contour direct, percé de trous directs, monté de `low` à `high`.
-pub fn prism(outline: &[P2], holes: &[Vec<P2>], low: f64, high: f64, role: Role) -> Mesh {
+/// Aucun point commun, aucun côté croisé.
+fn apart(one: &[P2], two: &[P2]) -> bool {
+    let sides =
+        |r: &[P2]| -> Vec<[P2; 2]> { (0..r.len()).map(|i| [r[i], r[(i + 1) % r.len()]]).collect() };
+    let turn = |a: P2, b: P2, c: P2| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    let meet = |[a, b]: [P2; 2], [c, d]: [P2; 2]| {
+        // Deux côtés alignés mais éloignés ne se touchent pas.
+        let close =
+            (0..2).all(|k| a[k].min(b[k]) <= c[k].max(d[k]) && c[k].min(d[k]) <= a[k].max(b[k]));
+        close && turn(a, b, c) * turn(a, b, d) <= 0.0 && turn(c, d, a) * turn(c, d, b) <= 0.0
+    };
+    let two = sides(two);
+    !(sides(one).iter()).any(|s| two.iter().any(|t| meet(*s, *t)))
+}
+
+/// Ce point est entouré par un nombre impair de contours.
+fn inside<'a>(rings: impl IntoIterator<Item = &'a Vec<P2>>, [x, y]: P2) -> bool {
+    let crossed = |r: &Vec<P2>| {
+        let sides = (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()]));
+        let over = |(a, b): &(P2, P2)| {
+            (a[1] > y) != (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        };
+        sides.filter(over).count()
+    };
+    rings.into_iter().map(crossed).sum::<usize>() % 2 == 1
+}
+
+/// Contour direct sans croisement, percé de trous directs, monté de `low` à `high`. Un trou qui ne
+/// tient pas en entier dans la matière est laissé plein : une fiche étrange donne un dessin simple.
+pub(crate) fn prism(outline: &[P2], holes: &[Vec<P2>], low: f64, high: f64, role: Role) -> Mesh {
     let mut mesh = Mesh::default();
     let mut rings = vec![outline.to_vec()];
-    rings.extend(holes.iter().map(|h| h.iter().rev().copied().collect()));
+    for hole in holes {
+        if inside(&rings, hole[0]) && rings.iter().all(|r| apart(r, hole)) {
+            rings.push(hole.iter().rev().copied().collect());
+        }
+    }
     let mut starts = vec![];
     for ring in &rings {
         starts.push(mesh.points.len() as u32);
@@ -141,7 +173,7 @@ pub fn prism(outline: &[P2], holes: &[Vec<P2>], low: f64, high: f64, role: Role)
 }
 
 /// Contours convexes de même nombre de points, empilés vers le haut.
-pub fn stack(layers: &[(f64, Vec<P2>)], role: Role) -> Mesh {
+pub(crate) fn stack(layers: &[(f64, Vec<P2>)], role: Role) -> Mesh {
     let mut mesh = Mesh::default();
     let n = layers[0].1.len();
     for (z, ring) in layers {
@@ -152,7 +184,7 @@ pub fn stack(layers: &[(f64, Vec<P2>)], role: Role) -> Mesh {
 }
 
 /// Parois et bouts d'une suite d'anneaux de `n` points.
-pub fn skin(mesh: &mut Mesh, n: usize, role: Role) {
+pub(crate) fn skin(mesh: &mut Mesh, n: usize, role: Role) {
     let count = n as u32;
     let last = mesh.points.len() as u32 - count;
     for low in (0..last).step_by(n) {
@@ -173,7 +205,7 @@ fn wall(mesh: &mut Mesh, low: u32, high: u32, n: usize, role: Role) {
 }
 
 /// Profil `(rayon, z)` de bas en haut, tourné autour de z.
-pub fn lathe(profile: &[P2], n: usize, role: Role) -> Mesh {
+pub(crate) fn lathe(profile: &[P2], n: usize, role: Role) -> Mesh {
     let layers: Vec<_> = profile
         .iter()
         .map(|[r, z]| (*z, circle([0.0; 2], *r, n)))
@@ -185,10 +217,6 @@ pub fn lathe(profile: &[P2], n: usize, role: Role) -> Mesh {
 fn triangulate(rings: &[Vec<P2>]) -> Vec<[usize; 3]> {
     use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
     let mut net = ConstrainedDelaunayTriangulation::<Point2<f64>>::new();
-    let edges = || {
-        let ends = |r: &Vec<P2>| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])).collect();
-        rings.iter().flat_map(ends as fn(&Vec<P2>) -> Vec<(P2, P2)>)
-    };
     // `spade` range les sommets dans l'ordre où ils arrivent.
     for (rank, p) in rings.iter().flatten().enumerate() {
         let vertex = net.insert(Point2::new(p[0], p[1])).expect("point fini");
@@ -203,17 +231,10 @@ fn triangulate(rings: &[Vec<P2>]) -> Vec<[usize; 3]> {
         }
         start += ring.len();
     }
-    // Un point est dans la matière s'il croise un nombre impair de bords.
-    let inside = |[x, y]: P2| {
-        let crossed = |(a, b): &(P2, P2)| {
-            (a[1] > y) != (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
-        };
-        edges().filter(crossed).count() % 2 == 1
-    };
     net.inner_faces()
         .filter(|f| {
             let c = f.center();
-            inside([c.x, c.y])
+            inside(rings, [c.x, c.y])
         })
         .map(|f| f.vertices().map(|v| v.index()))
         .collect()

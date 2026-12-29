@@ -11,7 +11,9 @@ fn forward(mesh: Mesh) -> Mesh {
 }
 
 /// Boîte aux bords adoucis, de côtés exacts.
-fn soft([x, y, z]: P3, radius: f64, cut: f64, role: Role) -> Mesh {
+fn soft([x, y, z]: P3, radius: f64, role: Role) -> Mesh {
+    let radius = radius.min(0.2 * x.min(y));
+    let cut = (1.5 * MM).min(0.5 * radius).min(0.2 * z);
     let small = || rounded([x - 2.0 * cut, y - 2.0 * cut], radius - cut, 3);
     let full = || rounded([x, y], radius, 3);
     let h = z / 2.0;
@@ -26,7 +28,7 @@ fn soft([x, y, z]: P3, radius: f64, cut: f64, role: Role) -> Mesh {
     )
 }
 
-pub fn motor(radius: f64, height: f64) -> Mesh {
+pub(crate) fn motor(radius: f64, height: f64) -> Mesh {
     let (r, h) = (radius, height / 2.0);
     let wall = 0.10 * r;
     let mut out = Mesh::default();
@@ -73,16 +75,16 @@ pub fn motor(radius: f64, height: f64) -> Mesh {
     out
 }
 
-pub struct Prop {
-    pub diameter: f64,
-    pub height: f64,
-    pub pitch: f64,
-    pub blades: u32,
+pub(crate) struct Prop {
+    pub(crate) diameter: f64,
+    pub(crate) height: f64,
+    pub(crate) pitch: f64,
+    pub(crate) blades: u32,
     /// Vue de dessus, tourne dans le sens direct.
-    pub direct: bool,
+    pub(crate) direct: bool,
 }
 
-pub fn prop(p: &Prop) -> Mesh {
+pub(crate) fn prop(p: &Prop) -> Mesh {
     let (tip, h) = (p.diameter / 2.0, p.height / 2.0);
     let hub = 0.10 * tip;
     let mut out = lathe(
@@ -133,7 +135,7 @@ fn blade(p: &Prop, root: f64, tip: f64, turn: f64) -> Mesh {
     let mut out = Mesh::default();
     for [q, chord] in CHORDS {
         let r = root + q * (tip - root);
-        let thick = (1.9 - 1.1 * q) * MM * p.diameter / 0.127;
+        let thick = ((1.9 - 1.1 * q) * MM * p.diameter / 0.127).min(0.25 * p.height);
         let (sin, cos) = (p.pitch / (TAU * r)).atan().sin_cos();
         let chord = (chord * tip).min((0.96 * p.height - 1.3 * thick) / sin);
         for [along, up] in SECTION {
@@ -149,29 +151,22 @@ fn blade(p: &Prop, root: f64, tip: f64, turn: f64) -> Mesh {
 }
 
 /// Fils et prise compris dans la boîte de la fiche.
-pub fn battery([x, y, z]: P3) -> Mesh {
-    let inset = 0.6 * MM;
-    let mut out = soft(
-        [x, y - 2.0 * inset, z - 2.0 * inset],
-        3.0 * MM,
-        1.5 * MM,
-        Wrap,
-    );
+pub(crate) fn battery([x, y, z]: P3) -> Mesh {
+    let inset = (0.6 * MM).min(0.03 * y.min(z));
+    let half = (8.0 * MM).min(0.2 * x);
+    let mut out = soft([x, y - 2.0 * inset, z - 2.0 * inset], 3.0 * MM, Wrap);
     // La sangle atteint la hauteur et la largeur exactes.
-    let ring = |[a, b]: P2| rounded([a, b], 3.0 * MM, 3);
+    let ring = |[a, b]: P2| rounded([a, b], (3.0 * MM).min(0.2 * a.min(b)), 3);
     let (outer, inner) = (ring([y, z]), ring([y - 4.0 * inset, z - 4.0 * inset]));
-    out.add(&forward(prism(&outer, &[inner], -8.0 * MM, 8.0 * MM, Chip)));
+    out.add(&forward(prism(&outer, &[inner], -half, half, Chip)));
     out
 }
 
-pub fn camera([x, y, z]: P3) -> Mesh {
+pub(crate) fn camera([x, y, z]: P3) -> Mesh {
     let front = 0.22 * x;
     let r = 0.40 * y.min(z);
-    let mut out = soft([front + x / 2.0, y, z], 2.0 * MM, 1.0 * MM, Chip).shift([
-        (front - x / 2.0) / 2.0,
-        0.0,
-        0.0,
-    ]);
+    let mut out =
+        soft([front + x / 2.0, y, z], 2.0 * MM, Chip).shift([(front - x / 2.0) / 2.0, 0.0, 0.0]);
     let ring = circle([0.0; 2], 0.78 * r, 24);
     out.add(&forward(prism(
         &circle([0.0; 2], r, 24),
@@ -189,9 +184,9 @@ pub fn camera([x, y, z]: P3) -> Mesh {
 }
 
 /// Charge : une petite caméra d'action sans marque.
-pub fn payload([x, y, z]: P3) -> Mesh {
+pub(crate) fn payload([x, y, z]: P3) -> Mesh {
     let front = 0.36 * x;
-    let mut out = soft([z, y, front + x / 2.0], 4.0 * MM, 1.5 * MM, Chip)
+    let mut out = soft([z, y, front + x / 2.0], 4.0 * MM, Chip)
         .shift([0.0, 0.0, (front - x / 2.0) / 2.0])
         .map(|[a, b, c]| [c, b, -a]);
     // Objectif rond au milieu : aucun modèle du commerce n'est imité.
@@ -213,7 +208,7 @@ pub fn payload([x, y, z]: P3) -> Mesh {
 }
 
 /// Carte aux coins échancrés pour ses vis, puces dessus et dessous.
-pub fn board([x, y, z]: P3, esc: bool) -> Mesh {
+pub(crate) fn board([x, y, z]: P3, esc: bool) -> Mesh {
     let (a, b, bite) = (x / 2.0, y / 2.0, 0.12 * x.min(y));
     let corner = [[a, b - bite], [a - bite, b - bite], [a - bite, b]];
     let mut outline = vec![];
@@ -256,7 +251,7 @@ pub fn board([x, y, z]: P3, esc: bool) -> Mesh {
     out
 }
 
-pub fn receiver([x, y, z]: P3) -> Mesh {
+pub(crate) fn receiver([x, y, z]: P3) -> Mesh {
     let mut out = block([x, y, 0.3 * z], Board).shift([0.0, 0.0, -0.35 * z]);
     let mut chip = |w: f64, d: f64, px: f64, role| {
         out.add(&block([w * x, d * y, 0.8 * z], role).shift([px * x, 0.0, 0.1 * z]));
@@ -266,93 +261,61 @@ pub fn receiver([x, y, z]: P3) -> Mesh {
     out
 }
 
-/// Bras : une boîte tournée autour de z. Seul ce volume compte dans le calcul.
-#[derive(Clone, Copy, Debug)]
-pub struct Arm {
-    pub center: P3,
-    pub yaw: f64,
-    pub size: P3,
+/// Bras, sur sa fiche : de sa vis sur le corps à l'axe du moteur, avec une platine ronde au bout.
+pub(crate) struct Arm {
+    pub(crate) length: f64,
+    pub(crate) width: f64,
+    pub(crate) thick: f64,
+    pub(crate) plate: f64,
+    /// Diamètre du cercle des vis du moteur.
+    pub(crate) mount: Option<f64>,
 }
 
-/// Mesures du châssis que la fiche ne donne pas encore : toutes « supposé ».
-pub struct Frame {
-    pub size: P3,
-    pub arm_width: f64,
-    pub arm_thick: f64,
-    pub plate: f64,
-    /// Vis du premier bras, avant gauche ; les autres par symétrie.
-    pub root: P2,
+/// Rayon d'une vis du corps, plus petit sur un bras fin.
+fn screw(width: f64) -> f64 {
+    (3.0 * MM).min(0.25 * width)
 }
 
-impl Frame {
-    pub fn arm(&self, motor: P2, top: f64, mount: f64) -> Arm {
-        let root = [
-            motor[0].signum() * self.root[0],
-            motor[1].signum() * self.root[1],
-        ];
-        let d = [motor[0] - root[0], motor[1] - root[1]];
-        let far = d[0].hypot(d[1]);
-        // De l'arrière de la vis du corps au bout de la platine.
-        let (from, to) = (-self.arm_width / 2.0, far + pad(mount));
-        let mid = (from + to) / 2.0 / far;
-        Arm {
-            center: [
-                root[0] + mid * d[0],
-                root[1] + mid * d[1],
-                top - self.arm_thick / 2.0,
-            ],
-            yaw: d[1].atan2(d[0]),
-            size: [to - from, self.arm_width, self.arm_thick],
-        }
-    }
-}
-
-const POST: f64 = 3.0 * MM;
-
-/// Rayon de la platine qui porte les vis du moteur, plus large que le bras.
-pub fn pad(mount: f64) -> f64 {
-    mount / 2.0 + 3.2 * MM
-}
-
-/// `mount` : diamètre du cercle des vis du moteur. Le bras a la largeur de sa boîte, sauf la platine.
-pub fn arm(size: P3, mount: f64) -> Mesh {
-    let [x, y, z] = size;
-    let (pad, half) = (pad(mount), y / 2.0);
-    let (foot, reach) = (half - x / 2.0, x / 2.0 - pad);
+/// Vis du corps à l'origine, moteur le long de x. Le pied est arrondi autour de sa vis.
+pub(crate) fn arm(a: &Arm) -> Mesh {
+    let (half, far) = (a.width / 2.0, a.length);
     let mut holes = vec![
-        circle([foot, 0.0], POST, 12),
-        circle([reach, 0.0], 3.0 * MM, 12),
+        circle([0.0; 2], screw(a.width), 12),
+        circle([far, 0.0], (3.0 * MM).min(0.27 * a.plate), 12),
     ];
     for k in 0..4 {
+        let Some(r) = a.mount.map(|m| m / 2.0) else {
+            break;
+        };
         let (s, c) = (TAU * (f64::from(k) + 0.5) / 4.0).sin_cos();
-        holes.push(circle(
-            [reach + mount / 2.0 * c, mount / 2.0 * s],
-            1.6 * MM,
-            8,
-        ));
+        holes.push(circle([far + r * c, r * s], (1.6 * MM).min(0.2 * r), 8));
     }
-    let neck = TAU / 2.0 - (half / pad).asin();
     let arc = |center: f64, r: f64, from: f64, to: f64, n: u32| {
         (0..=n).map(move |i| {
             let (s, c) = (from + (to - from) * f64::from(i) / f64::from(n)).sin_cos();
             [center + r * c, r * s]
         })
     };
-    let mut outline: Vec<P2> = arc(reach, pad, -neck, neck, 24).collect();
-    outline.extend(arc(foot, half, TAU / 4.0, 0.75 * TAU, 12));
-    prism(&outline, &holes, -z / 2.0, z / 2.0, Carbon)
+    let mut outline: Vec<P2> = if half < a.plate {
+        let neck = TAU / 2.0 - (half / a.plate).asin();
+        arc(far, a.plate, -neck, neck, 24).collect()
+    } else {
+        vec![[far + a.plate, -half], [far + a.plate, half]]
+    };
+    outline.extend(arc(0.0, half, TAU / 4.0, 0.75 * TAU, 12));
+    prism(&outline, &holes, -a.thick / 2.0, a.thick / 2.0, Carbon)
 }
 
 /// Contour d'une plaque : demi-longueur, demi-largeur, taille plus fine au milieu.
 fn plate(a: f64, b: f64, slot: Option<P2>) -> Vec<P2> {
-    let waist = 0.86 * b;
+    let (waist, nose) = (0.86 * b, a - (7.0 * MM).min(0.2 * a));
     let half = [
-        [a - 7.0 * MM, b],
+        [nose, b],
         [0.52 * a, b],
         [0.44 * a, waist],
         [-0.44 * a, waist],
         [-0.52 * a, b],
-        [7.0 * MM - a, b],
+        [-nose, b],
     ];
     let mut out = vec![[a, 0.76 * b]];
     out.extend(half);
@@ -366,77 +329,106 @@ fn plate(a: f64, b: f64, slot: Option<P2>) -> Vec<P2> {
     out
 }
 
-pub struct Body {
-    pub bottom: Mesh,
-    pub top: Mesh,
-    pub posts: Mesh,
+pub(crate) struct Body {
+    pub(crate) bottom: Mesh,
+    pub(crate) top: Mesh,
+    pub(crate) posts: Mesh,
 }
 
-/// Corps du châssis, dans la boîte de la fiche. `cam` : place, taille et demi-longueur occupée.
-pub fn body(f: &Frame, cam: (P3, P3, f64), stack_at: (P2, f64), receiver: (P3, P3)) -> Body {
-    let [a, b, h] = f.size.map(|s| s / 2.0);
-    let (at, size, reach) = cam;
-    let wide = size[1] / 2.0 + 1.5 * MM;
-    let slot = [at[0] - reach - 1.0 * MM, wide];
-    let mut feet: Vec<P2> = vec![];
-    for sy in [1.0, -1.0] {
-        feet.extend([[f.root[0], sy * f.root[1]], [-f.root[0], sy * f.root[1]]]);
-        feet.extend([[a - 7.0 * MM, sy * 0.80 * b], [0.7 * -a, sy * 0.84 * b]]);
-    }
-    let ([sx, sy], top_z) = stack_at;
+/// Ce que porte le corps, vu de son centre : milieu et demi-côtés.
+pub(crate) struct Held {
+    pub(crate) camera: (P3, P3),
+    pub(crate) fc: (P3, P3),
+    pub(crate) receiver: Option<(P3, P3)>,
+    /// Vis des bras, à l'avant gauche, et largeur d'un bras.
+    pub(crate) arms: Option<(P2, f64)>,
+}
+
+/// Corps du châssis, dans la boîte de sa fiche. Les mesures données ici ne sont que du dessin.
+pub(crate) fn body(size: P3, held: &Held) -> Body {
+    let [a, b, h] = size.map(|s| s / 2.0);
+    let thick = (2.0 * MM).min(0.4 * h);
+    let (low, high) = (thick - h, h - thick);
     let vent = |x: f64, w: f64, d: f64| -> Vec<P2> {
+        let [w, d] = [w * a, d * b];
         let hole = rounded([w, d], 0.45 * w.min(d), 3);
-        hole.into_iter().map(|p| [p[0] + x, p[1]]).collect()
+        hole.into_iter().map(|p| [p[0] + x * a, p[1]]).collect()
     };
     let under = [
-        vent(-0.76 * a, 14.0 * MM, 20.0 * MM),
-        vent(0.72 * a, 26.0 * MM, 14.0 * MM),
-        vent(0.0, 18.0 * MM, 18.0 * MM),
+        vent(-0.76, 0.165, 0.889),
+        vent(0.72, 0.306, 0.622),
+        vent(0.0, 0.212, 0.80),
     ];
     let over = [
-        vent(-0.80 * a, 12.0 * MM, 20.0 * MM),
-        vent(-0.42 * a, 22.0 * MM, 12.0 * MM),
-        vent(0.0, 26.0 * MM, 14.0 * MM),
-        vent(0.40 * a, 18.0 * MM, 14.0 * MM),
+        vent(-0.80, 0.141, 0.889),
+        vent(-0.42, 0.259, 0.533),
+        vent(0.0, 0.306, 0.622),
+        vent(0.40, 0.212, 0.622),
     ];
-    let bottom = prism(&plate(a, b, None), &under, -h, f.plate - h, Carbon);
-    let top = prism(&plate(a, b, Some(slot)), &over, h - f.plate, h, Carbon);
+    let (at, cam) = held.camera;
+    let slot = [at[0] - cam[0] - 1.0 * MM, cam[1] + 1.5 * MM];
+    let open = (0.52..0.98).contains(&(slot[0] / a)) && slot[1] < 0.72 * b;
+    let bottom = prism(&plate(a, b, None), &under, -h, low, Carbon);
+    let top = prism(&plate(a, b, open.then_some(slot)), &over, high, h, Carbon);
+
     let mut posts = Mesh::default();
-    let (low, high) = (f.plate - h, h - f.plate);
-    for foot in &feet {
-        posts.add(&prism(&circle(*foot, POST, 12), &[], low, high, Metal));
-    }
-    for [x, y] in [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]] {
-        posts.add(&prism(
-            &circle([x * sx, y * sy], 1.3 * MM, 8),
-            &[],
-            low,
-            top_z,
-            Metal,
-        ));
-    }
-    // Joues de la caméra.
-    let (front, back) = (at[0] + 0.62 * reach, at[0] - 0.8 * reach);
-    let cheek = [
-        [back, low],
-        [front, low],
-        [front, 0.4 * high],
-        [front - 8.0 * MM, high],
-        [back, high],
-    ];
+    // Une petite pièce qui sortirait du corps n'est pas dessinée.
+    let mut add = |mesh: Mesh| {
+        let (from, to) = mesh.bounds();
+        if (0..3).all(|k| from[k] >= -size[k] / 2.0 && to[k] <= size[k] / 2.0) {
+            posts.add(&mesh);
+        }
+    };
+    let round = |[x, y]: P2, r, n, top| prism(&circle([x, y], r, n), &[], low, top, Metal);
+    let thin = (3.0 * MM).min(0.14 * b);
     for side in [1.0, -1.0] {
-        let from = side * (size[1] / 2.0 + 0.4 * MM) + if side < 0.0 { 0.0 } else { 2.0 * MM };
-        let plate = prism(&cheek, &[], -from, 2.0 * MM - from, Chip);
-        posts.add(&plate.map(|[x, y, z]| [x, -z, y]));
+        add(round(
+            [a - (7.0 * MM).min(0.2 * a), side * 0.80 * b],
+            thin,
+            12,
+            high,
+        ));
+        add(round([-0.7 * a, side * 0.84 * b], thin, 12, high));
+        if let Some(([x, y], width)) = held.arms {
+            add(round([x, side * y], screw(width), 12, high));
+            add(round([-x, side * y], screw(width), 12, high));
+        }
+        // Vis de la pile, dans les coins échancrés des cartes.
+        let (fc, half) = held.fc;
+        let (bite, top) = (0.1334 * half[0].min(half[1]), fc[2] + half[2]);
+        for end in [1.0, -1.0] {
+            let at = [
+                fc[0] + end * (half[0] - bite),
+                fc[1] + side * (half[1] - bite),
+            ];
+            if top > low {
+                add(round(at, 0.542 * bite, 8, top));
+            }
+        }
+        // Joue de la caméra, debout contre elle.
+        let (front, back) = (at[0] + 0.62 * cam[0], at[0] - 0.8 * cam[0]);
+        let cheek = [
+            [back, low],
+            [front, low],
+            [front, 0.4 * high],
+            [front - 0.352 * (front - back), high],
+            [back, high],
+        ];
+        let half = (1.0 * MM).min(0.1 * cam[1]);
+        let near = at[1] + side * (cam[1] + 1.4 * half);
+        let cheek = prism(&cheek, &[], -half, half, Chip);
+        add(cheek.map(|[x, y, z]| [x, near - z, y]));
     }
-    // Tablette du récepteur, entre les deux entretoises arrière.
-    let ([rx, _, rz], [rl, _, rh]) = receiver;
-    let shelf = block([rl + 2.0 * MM, 1.68 * b, 1.5 * MM], Chip);
-    posts.add(&shelf.shift([rx, 0.0, rz - rh / 2.0 - 0.75 * MM]));
+    // Tablette sous le récepteur, entre les entretoises arrière.
+    if let Some((at, half)) = held.receiver {
+        let thick = (1.5 * MM).min(0.2 * h);
+        let shelf = block([2.0 * (half[0] + 1.0 * MM), 1.68 * b, thick], Chip);
+        add(shelf.shift([at[0], 0.0, at[2] - half[2] - thick / 2.0]));
+    }
     Body { bottom, top, posts }
 }
 
-/// Entretoise entre deux hauteurs ; dessinée seulement, sans masse dans la fiche.
-pub fn spacer(radius: f64, low: f64, high: f64, role: Role) -> Mesh {
+/// Entretoise entre deux hauteurs ; sans masse dans les fiches.
+pub(crate) fn spacer(radius: f64, low: f64, high: f64, role: Role) -> Mesh {
     prism(&circle([0.0; 2], radius, 12), &[], low, high, role)
 }
