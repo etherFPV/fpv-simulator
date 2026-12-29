@@ -5,6 +5,7 @@
 #include "DroneUiBackend.h"
 
 class APlayerController;
+class FDroneSimBench;
 class FDroneSimControls;
 class FDroneSimTuner;
 class FDroneSimWorkshop;
@@ -68,6 +69,10 @@ public:
 	virtual FDroneUiTuner Tuner() const override;
 	virtual void ApplyTuning(const FDroneUiTuning& Wanted) override;
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;
+	virtual void KeepBench(bool bKeep, const FString& Drone, const FString& World, const FString& Device) override;
+	virtual FDroneUiBench Bench() override;
+	virtual bool FindApp() override;
+	virtual bool OpenApp() override;
 	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const override;
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const override;
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
@@ -99,7 +104,10 @@ private:
 	TArray<FDroneUiLesson> SimLessons;
 	TUniquePtr<FDroneSimControls> Reader;
 	FString ReaderError;
-	TUniquePtr<FDroneSimTuner> Bench;
+	TUniquePtr<FDroneSimTuner> TunerNow;
+	TUniquePtr<FDroneSimBench> BenchNow;
+	/** Logiciel officiel trouvé à l'ouverture de l'établi, ou vide. */
+	FString BetaflightApp;
 	/** Nul et `bBusy` : à ouvrir. */
 	TUniquePtr<FDroneSimWorkshop> Shop;
 	FDroneUiWorkshop ShopSeen;

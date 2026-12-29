@@ -84,8 +84,8 @@ bool FDroneUiNavigationTest::RunTest(const FString&)
 					States[Play(TArray<EDroneUiAction>(Path.GetData(), Path.Num() - 1), false)].Next.Add(Key);
 				}
 			}
-			// Accueil : une ligne par menu. Ton drone : 5 lignes, un seul drone ; il mène aussi à la première ligne de Matériel, Betaflight et Commandes. Avant le vol, seulement avec un appareil : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Atelier et Problèmes : leur première ligne. Leçons : cinq lignes.
-			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + DroneUiHangarRows + (Device == EDroneUiDevice::None ? 0 : 7 + 5 + 1) + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 1 : 2) + 1 + (Menu.Contains(EDroneUiEntry::Lessons) ? 5 : 0));
+			// Accueil : une ligne par menu. Ton drone : 5 lignes, un seul drone ; il mène aussi à la première ligne de Matériel, de l'établi et de Commandes. Avant le vol, seulement avec un appareil : 7 lignes, dont 3 à deux valeurs et les dégâts à trois, et « Voler ». Réglages : 2 lignes à deux valeurs, puis 6 écrans et leur première ligne. Atelier et Problèmes : leur première ligne. Leçons : cinq lignes.
+			TestEqual(TEXT("éléments atteints"), Items.Num(), Menu.Num() + DroneUiHangarRows + (Device == EDroneUiDevice::None ? 0 : 7 + 5 + 1) + (Menu.Contains(EDroneUiEntry::Settings) ? 2 * DroneUiSettings + 2 * DroneUiMoreScreens + 2 : 2) + 1 + (Menu.Contains(EDroneUiEntry::Lessons) ? 5 : 0));
 			TestTrue(TEXT("quitter"), bQuit);
 			TestEqual(TEXT("vol demandé seulement avec un appareil"), bFlew, Device != EDroneUiDevice::None);
 			TSet<FString> Safe;
@@ -527,7 +527,7 @@ bool FDroneUiFlyingTest::RunTest(const FString&)
 	TestTrue(TEXT("pause"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Rows().Num() == 4);
 	TestTrue(TEXT("Betaflight : ligne grisée, seule"), M.Rows()[3].bOff && !M.Rows()[2].bOff && M.Rows()[3].Label.Contains(TEXT("Betaflight")));
 	Play({ Down, Down, Down, Accept });
-	TestTrue(TEXT("dit où régler, sans rien faire"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Subtitle().Contains(TEXT("PID et filtres")));
+	TestTrue(TEXT("dit où régler, sans rien faire"), M.Screen() == EDroneUiScreen::Pause && Fake->bPaused && M.Subtitle().Contains(TEXT("sur l’établi")));
 	Play({ Back });
 	TestTrue(TEXT("retour reprend"), M.Screen() == EDroneUiScreen::Flight && !Fake->bPaused);
 	AskPause();
@@ -775,6 +775,7 @@ struct FFakeFlight : IDroneSimFlight
 	}
 	virtual void CloseWorkshop(TUniquePtr<FDroneSimWorkshop>) override {}
 	int32 Preparation = INDEX_NONE;
+	virtual TUniquePtr<FDroneSimBench> OpenBench(const FString&, const FString&, const FString&, FString&) override { return nullptr; }
 	virtual int32 ReadPrepared(const FString& Drone, const FString& World) const override { return Preparation; }
 	int32 Taken = 0;
 	virtual int32 TakeContents() override { return Taken; }

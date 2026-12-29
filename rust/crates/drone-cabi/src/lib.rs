@@ -523,6 +523,11 @@ pub struct DsApi {
         workdir: *const c_char,
         out: *mut u32,
     ) -> i32,
+    /// Avant `start` : établi. Betaflight tourne et se règle, aucun moteur n'a de courant. Seul :
+    /// `start` est refusé avec un mode ou un adversaire.
+    pub set_bench: unsafe extern "C" fn(s: *mut DsSession, on: u32) -> i32,
+    /// `DS_ERROR_STATE` hors de l'établi.
+    pub get_bench: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsBench) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -623,6 +628,8 @@ static API: DsApi = DsApi {
     get_lesson_person,
     get_duel,
     drone_prepared,
+    set_bench,
+    get_bench,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -1809,6 +1816,16 @@ unsafe extern "C" fn get_damage(s: *mut DsSession, seat: u32, out: *mut DsDamage
 unsafe extern "C" fn mend(s: *mut DsSession, seat: u32) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, seat, |s| s.mend()) }
+}
+
+unsafe extern "C" fn set_bench(s: *mut DsSession, on: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| s.set_bench(on != 0)) }
+}
+
+unsafe extern "C" fn get_bench(s: *mut DsSession, out: *mut DsBench) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.bench()?)) }
 }
 
 unsafe extern "C" fn upright(s: *mut DsSession, seat: u32) -> i32 {

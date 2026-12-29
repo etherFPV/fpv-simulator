@@ -1,7 +1,7 @@
 //! Ce que l'arbitre fait du décor et des dates, sans programme ni Betaflight.
 use drone_core::World;
 use drone_pilot::message::Pose;
-use drone_pilot::referee::{Court, PLAYER, RIVAL, Refusal, Start};
+use drone_pilot::referee::{Court, PLAYER, Pace, RIVAL, Refusal, Start};
 use drone_pilot::seat::Shape;
 use drone_rules::{Cone, DuelEnd, DuelEvents, DuelMode};
 use glam::{DQuat, DVec3};
@@ -100,4 +100,27 @@ fn a_duel_that_does_not_start_is_refused() {
         Refusal::NotReady(PLAYER).to_string(),
         "Duel indisponible : votre drone n'est pas prêt après une minute"
     );
+}
+
+/// Un hoquet au lancement ne condamne pas le duel ; un ordinateur qui ne suit pas, si.
+#[test]
+fn one_hiccup_is_forgiven_a_slow_machine_is_not() {
+    // Réponses reçues sur chaque tranche de 1 000 pas ; vrai si le duel est refusé.
+    let refused = |replies: &[u64]| {
+        let (mut pace, mut total) = (Pace::default(), 0);
+        (1..).zip(replies).any(|(k, r)| {
+            total += r;
+            pace.too_slow(1_000 * k, total)
+        })
+    };
+    assert!(!refused(&[850, 1_000, 1_000]));
+    assert!(!refused(&[850, 1_000, 850, 1_000]));
+    assert!(!refused(&[900, 900, 900]));
+    assert!(refused(&[899, 899]));
+    // Une longue bonne période ne cache pas la suite.
+    assert!(refused(&[1_000, 1_000, 1_000, 1_000, 1_000, 899, 899]));
+    // Regardé à chaque image, une tranche n'est jugée qu'une fois finie, et une seule fois.
+    let mut pace = Pace::default();
+    assert!((1..1_000).all(|steps| !pace.too_slow(steps, 0)));
+    assert!(!pace.too_slow(1_000, 850) && !pace.too_slow(1_016, 850));
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 /** Commandes, image et son du vrai simulateur. */
 #include "DroneSimControls.h"
+#include "DroneSimBench.h"
 #include "DroneSimTuner.h"
 #include "DroneSimWorkshop.h"
 #include "DroneUiDisplay.h"

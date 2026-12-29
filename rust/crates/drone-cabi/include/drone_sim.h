@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 38
+#define DS_API_VERSION 39
 
 #define DS_OK 0
 
@@ -115,9 +115,25 @@
 #define DS_EVENT_GATE 3
 
 /*
- Réglages enregistrés : Betaflight redémarre seul.
+ Betaflight s'est arrêté, et redémarre seul s'il n'a pas planté. `object` : `DS_SAVED_*`. À
+ l'établi, aussi pour un enregistrement sans arrêt.
  */
 #define DS_EVENT_FC_SAVED 4
+
+/*
+ Rien d'enregistré.
+ */
+#define DS_SAVED_UNCHANGED 0
+
+/*
+ Enregistré ; une version de plus, si le contenu change.
+ */
+#define DS_SAVED_KEPT 1
+
+/*
+ Coupé pendant l'écriture : la dernière version est remise.
+ */
+#define DS_SAVED_RESTORED 2
 
 /*
  Betaflight a planté : `relaunch` pour continuer.
@@ -975,6 +991,15 @@
  Points lus en un appel de `sample_wind`.
  */
 #define DS_MAX_WIND_POINTS 256
+
+/*
+ Rien ne dit si un logiciel est relié à Betaflight.
+ */
+#define DS_APP_UNKNOWN 0
+
+#define DS_APP_FREE 1
+
+#define DS_APP_CONNECTED 2
 
 #define DS_GATE 0
 
@@ -2112,7 +2137,8 @@ typedef struct DsTuningVersion {
   uint64_t unix_s;
   uint32_t number;
   /*
-   0 inconnue, 1 changée hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine.
+   0 inconnue, 1 changée hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine,
+   6 copie, 7 logiciel Betaflight.
    */
   uint32_t reason;
 } DsTuningVersion;
@@ -2732,6 +2758,20 @@ typedef struct DsDuel {
 } DsDuel;
 
 /*
+ Établi : USB branché, batterie débranchée.
+ */
+typedef struct DsBench {
+  /*
+   Ce que Betaflight demande à chaque moteur, de 0 à 1. Aucun ne tourne.
+   */
+  float asked[4];
+  /*
+   `DS_APP_*` : le logiciel Betaflight.
+   */
+  uint32_t app;
+} DsBench;
+
+/*
  Table des fonctions. `seat` vaut toujours 0 : les adversaires se lisent par `get_race`.
 
  Threads : une `DsSession` s'utilise depuis un seul, celui du jeu, y compris pour
@@ -3286,6 +3326,15 @@ typedef struct DsApi {
                             const char *world,
                             const char *workdir,
                             uint32_t *out);
+  /*
+   Avant `start` : établi. Betaflight tourne et se règle, aucun moteur n'a de courant. Seul :
+   `start` est refusé avec un mode ou un adversaire.
+   */
+  int32_t (*set_bench)(struct DsSession *s, uint32_t on);
+  /*
+   `DS_ERROR_STATE` hors de l'établi.
+   */
+  int32_t (*get_bench)(struct DsSession *s, struct DsBench *out);
 } DsApi;
 
 #ifdef __cplusplus

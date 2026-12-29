@@ -40,6 +40,7 @@ _Static_assert(sizeof(DsEvent) == 344, "DsEvent");
 _Static_assert(offsetof(DsEvent, text) == 88, "text");
 _Static_assert(sizeof(DsStats) == 104, "DsStats");
 _Static_assert(sizeof(DsDamage) == 232, "DsDamage");
+_Static_assert(sizeof(DsBench) == 20, "DsBench");
 _Static_assert(sizeof(DsVehicle) == 72, "DsVehicle");
 _Static_assert(sizeof(DsEnvironment) == 64, "DsEnvironment");
 _Static_assert(sizeof(DsMesh) == 40, "DsMesh");
@@ -116,6 +117,7 @@ static char joueur[] = "/tmp/essai-atelier-XXXXXX"; /* dossier du joueur */
 #define COMPOSE "local/generic-5in-2"
 static uint32_t vus, jeu; /* genres d'événements, puis événements du jeu */
 static int reseau[2]; /* DS_EVENT_NETWORK reçus, par DS_NETWORK_* */
+static int garde[3]; /* DS_EVENT_FC_SAVED reçus, par DS_SAVED_* */
 static void evenements(void) {
   DsEvent e[8];
   uint32_t n;
@@ -125,6 +127,7 @@ static void evenements(void) {
       vus |= 1u << e[i].kind;
       if (e[i].kind == DS_EVENT_GAME) jeu |= 1u << e[i].object;
       if (e[i].kind == DS_EVENT_NETWORK) reseau[e[i].object]++;
+      if (e[i].kind == DS_EVENT_FC_SAVED) garde[e[i].object]++;
       if (e[i].text[0]) printf("  pas %llu : %s\n", (unsigned long long)e[i].step, e[i].text);
     }
   } while (n == 8);
@@ -2010,6 +2013,24 @@ static int joindre(int genre, const char *adresse, int port) {
   return refus ? close(f), -1 : f;
 }
 
+/* Établi : un ordre MSP, comme le logiciel Betaflight. */
+static void ordonner(int f, uint8_t ordre, const char *texte) {
+  uint8_t m[64] = {'$', 'M', '<', (uint8_t)strlen(texte), ordre}, n = 5, somme = (uint8_t)(m[3] ^ ordre);
+  for (; *texte; somme ^= (uint8_t)*texte++) m[n++] = (uint8_t)*texte;
+  m[n++] = somme;
+  VERIFIER(send(f, m, n, 0) == n);
+  VERIFIER(ordre == 68 || recv(f, m, sizeof m, 0) > 0);
+}
+
+static void au_sol(void) {
+  DsSeatState e;
+  double debut = maintenant();
+  do {
+    dormir(0.02), evenements();
+    VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && maintenant() - debut < 25 && !VU(DS_EVENT_FAILED));
+  } while (e.phase != DS_PHASE_FLYING || !e.has_report || e.arming_blocks);
+}
+
 /* Ports de Betaflight joignables par cette adresse, un bit par port, dans l'ordre 5761, 5762, 9003, 9004. */
 static int joignables(const char *adresse) {
   static const int PORTS[][2] = {{SOCK_STREAM, 5761}, {SOCK_STREAM, 5762}, {SOCK_DGRAM, 9003}, {SOCK_DGRAM, 9004}};
@@ -2068,17 +2089,69 @@ static void voler_ici(char **a) {
 /* 192.0.2.1, donnée par scripts/isoler.sh, tient lieu d'adresse sur le réseau local. */
 #define RESEAU_LOCAL "192.0.2.1"
 
-/* Pendant un vol, le réseau local ne joint rien ; Configurator, sur cet ordinateur, joint 5761 et rien d'autre. */
+/* Pendant un vol, personne ne joint Betaflight : son logiciel attend l'établi. */
 static void ports(const char *base, char **a) {
   (void)base;
   voler_ici(a);
   VERIFIER(joignables(RESEAU_LOCAL) == 0 && joignables("127.0.0.2") == 0);
-  VERIFIER(joignables("127.0.0.1") == 1);
-  dormir(0.5); /* un seul client à la fois */
-  VERIFIER(configurator_repond() && !VU(DS_EVENT_NETWORK));
+  VERIFIER(joignables("127.0.0.1") == 0 && !VU(DS_EVENT_NETWORK));
   VERIFIER(api->destroy(s) == DS_OK);
   s = NULL;
   VERIFIER(joignables("127.0.0.1") == 0);
+}
+
+/* USB branché, batterie débranchée : armé, gaz hauts, rien ne tourne ; une sauvegarde est gardée. */
+static void etabli(const char *base, char **a) {
+  DsCatalog *c;
+  DsBench b;
+  DsSeatState e;
+  VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK && api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK && api->get_bench(s, &b) == DS_ERROR_STATE);
+  VERIFIER(api->set_bench(s, 1) == DS_OK && api->get_bench(s, &b) == DS_ERROR_STATE);
+  charger(PARCOURS);
+  VERIFIER(api->load_mode(s, c, "contre-la-montre") == DS_OK);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_ERROR_STATE);
+  VERIFIER(api->destroy(s) == DS_OK && api->create(NULL, &s) == DS_OK);
+  VERIFIER(api->choose_vehicle(s, 0, c, "5inch-6s") == DS_OK && api->set_bench(s, 1) == DS_OK);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK && api->set_bench(s, 0) == DS_ERROR_STATE);
+  au_sol();
+  VERIFIER(api->get_bench(s, &b) == DS_OK && b.app == DS_APP_FREE);
+  voies(1500, 1500, 1000, 1);
+  dormir(0.7);
+  voies(1500, 1500, 1800, 1);
+  dormir(1);
+  VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && api->get_bench(s, &b) == DS_OK);
+  VERIFIER(e.armed && b.asked[0] > 0.3f && b.asked[3] > 0.3f && e.position_m[2] < 0.1 && e.current_a < 1);
+  voies(1500, 1500, 1000, 0);
+  /* Cet ordinateur joint 5761 et rien d'autre ; le réseau local, rien. */
+  VERIFIER(joignables(RESEAU_LOCAL) == 0 && joignables("127.0.0.1") == 1);
+  dormir(0.5); /* un seul client à la fois */
+  VERIFIER(configurator_repond() && !VU(DS_EVENT_NETWORK));
+  dormir(0.5);
+  int f = joindre(SOCK_STREAM, "127.0.0.1", 5761);
+  VERIFIER(f >= 0);
+  ordonner(f, 11, "ETABLI"); /* MSP_SET_NAME */
+  VERIFIER(api->get_bench(s, &b) == DS_OK && b.app == DS_APP_CONNECTED);
+  ordonner(f, 250, ""); /* MSP_EEPROM_WRITE */
+  ordonner(f, 68, "");  /* MSP_REBOOT */
+  for (double debut = maintenant(); !garde[DS_SAVED_KEPT]; dormir(0.02), evenements()) VERIFIER(maintenant() - debut < 5);
+  close(f);
+  dormir(0.5);
+  au_sol();
+  VERIFIER(garde[DS_SAVED_KEPT] == 1 && !garde[DS_SAVED_UNCHANGED] && !garde[DS_SAVED_RESTORED]);
+  VERIFIER(api->get_bench(s, &b) == DS_OK && b.app == DS_APP_FREE);
+  VERIFIER(api->destroy(s) == DS_OK && api->create(NULL, &s) == DS_OK);
+  /* Sur la Lune, un vol part de 10 m ; à l'établi, le drone est posé. */
+  VERIFIER(api->load_world(s, c, "lune") == DS_OK && api->set_bench(s, 1) == DS_OK);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  for (e.phase = 0; e.phase != DS_PHASE_FLYING; dormir(0.002)) VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && !VU(DS_EVENT_FAILED));
+  VERIFIER(e.position_m[2] < 0.3);
+  VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
+  s = NULL;
 }
 
 /* Système qui refuse d'isoler un programme, comme Ubuntu 24.04 : le vol seul part et le joueur est averti deux fois ;
@@ -2565,6 +2638,7 @@ static const struct {
     {"duel_pose", duel_pose, "DRONE_BASE"},
     {"duel", duel, "DRONE_BASE"},
     {"cycles", cycles, "DRONE_BASE"},
+    {"etabli", etabli, "DRONE_BASE"},
     {"ports", ports, "DRONE_BASE"},
     {"ports_ouverts", ports_ouverts, "DRONE_BASE"},
 };

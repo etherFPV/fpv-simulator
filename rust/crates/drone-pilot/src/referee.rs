@@ -33,7 +33,7 @@ const LISTEN: Duration = Duration::from_millis(1);
 /// Messages en attente vers l'adversaire, dont une part que les poses laissent libre.
 const TOLD: usize = 256;
 const KEPT: usize = 64;
-/// Mesurée sur tant de pas au moins.
+/// Longueur d'une tranche de mesure, en pas.
 const MEASURED: u64 = 1_000;
 /// Du lancement au moment où les deux drones sont en jeu, hors pause. Au-delà, le duel est refusé
 /// [supposé].
@@ -118,6 +118,29 @@ impl Court {
         let age_ns = me.1.at_ns.saturating_sub(rival.1.at_ns);
         self.duel.step(&drones, age_ns, clear, out);
         self.begun |= self.duel.view().seats.iter().all(|s| !s.protected);
+    }
+}
+
+/// Cadence de Betaflight avant le duel, par tranches de pas.
+#[derive(Default)]
+pub struct Pace {
+    /// Pas et réponses au début de la tranche.
+    from: (u64, u64),
+    /// Tranches trop lentes de suite.
+    slow: u32,
+}
+
+impl Pace {
+    /// Vrai après deux tranches trop lentes de suite : un hoquet au lancement ne dit rien de la suite.
+    /// `steps` et `replies` : comptés depuis le début du vol.
+    pub fn too_slow(&mut self, steps: u64, replies: u64) -> bool {
+        let (done, heard) = (steps - self.from.0, replies - self.from.1);
+        if done >= MEASURED {
+            let slow = (heard as f64) < FEWEST_REPLIES * done as f64;
+            self.slow = if slow { self.slow + 1 } else { 0 };
+            self.from = (steps, replies);
+        }
+        self.slow >= 2
     }
 }
 
@@ -379,6 +402,7 @@ pub struct Referee {
     seen: triple_buffer::Output<Seen>,
     news: rtrb::Consumer<DuelEvent>,
     start: Start,
+    pace: Pace,
     refused: Option<Refusal>,
     talk: Option<JoinHandle<()>>,
 }
@@ -434,6 +458,7 @@ impl Referee {
             seen,
             news,
             start: Start::default(),
+            pace: Pace::default(),
             refused: None,
             talk: Some(talk),
         };
@@ -504,9 +529,8 @@ impl Referee {
             return Some(Refusal::Priority);
         }
         let stats = session.stats();
-        let share = stats.replies as f64 / stats.steps.max(1) as f64;
-        (stats.steps >= MEASURED && seen.me.ready && share < FEWEST_REPLIES)
-            .then_some(Refusal::Busy)
+        let slow = self.pace.too_slow(stats.steps, stats.replies);
+        (slow && seen.me.ready).then_some(Refusal::Busy)
     }
 
     /// Une demande de réapparition du joueur, suivie seulement s'il est tombé.

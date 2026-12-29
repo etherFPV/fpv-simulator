@@ -1,5 +1,8 @@
 //! Session complète avec le vrai Betaflight : `scripts/verifier.sh complet`.
-use drone_bf_link::{CONFIGURATOR_PORT, GAME_PORT, MspClient, Network, SitlPaths, exposed_ports};
+use drone_bf_link::{
+    CONFIGURATOR_PORT, EepromStore, GAME_PORT, MspClient, Network, Saved, SitlPaths, VersionReason,
+    exposed_ports,
+};
 use drone_core::{Environment, World};
 use drone_params::DroneParams;
 use drone_runtime::*;
@@ -56,8 +59,13 @@ impl Flight {
 
     /// Comme dans le jeu : Betaflight isolé, 5761 rendu à cet ordinateur.
     fn start_hidden(name: &str) -> Self {
+        Self::start_plugged(name, false)
+    }
+
+    fn start_plugged(name: &str, bench: bool) -> Self {
         let start = Start {
             configurator: true,
+            bench,
             ..Start::default()
         };
         let own = Network::own().unwrap();
@@ -197,8 +205,10 @@ impl Flight {
         msp.save().unwrap();
         let _ = msp.reboot();
         self.seen.clear();
-        let saved =
-            |_: &Snapshot, seen: &[EventKind]| seen.contains(&EventKind::FlightControllerSaved);
+        let saved = |_: &Snapshot, seen: &[EventKind]| {
+            seen.iter()
+                .any(|e| matches!(e, EventKind::FlightControllerSaved(_)))
+        };
         assert!(self.wait(5.0, saved), "{:?}", self.seen);
         self.seen.clear();
     }
@@ -1522,4 +1532,129 @@ fn after_a_field_repair_the_same_betaflight_takes_off_again() {
     assert!(dead_top < 0.5 && dead_spin < 50.0);
     assert!(armed.fc.armed, "{}", reasons(&armed));
     assert!(top > 1.0, "{top} m");
+}
+
+/// USB branché, batterie débranchée : Betaflight commande, rien ne tourne. Hors de l'établi, les mêmes
+/// manches font décoller.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn on_the_bench_an_armed_drone_never_turns_a_motor() {
+    let mut f = Flight::start_plugged("etabli", true);
+    let ready = |s: &Snapshot, _: &[EventKind]| s.fc.seq > 0 && s.fc.blocks.is_empty();
+    for round in 0..2 {
+        assert!(f.wait(20.0, ready), "{round} : {:?}", f.seen);
+        let before = f.session.snapshot().poses[7].position;
+        f.set(Some(sticks(4, 2000, 1000)));
+        assert!(f.wait(3.0, |s, _| s.fc.armed), "{round}");
+        f.set(Some(sticks(4, 2000, 1800)));
+        let turned = |s: &Snapshot, _: &[EventKind]| {
+            s.motor_cmd != [0.0; 4] || s.poses[7].position.distance(before) > 0.01
+        };
+        assert!(!f.wait(1.5, turned), "{round} : {:?}", f.session.snapshot());
+        let s = *f.session.snapshot();
+        assert!(s.fc.armed && s.asked.iter().all(|m| *m > 0.3), "{s:?}");
+        // Régler, enregistrer : l'établi reste un établi après la relance.
+        f.set(Some(sticks(4, 1000, 1000)));
+        assert!(f.wait(3.0, |s, _| !s.fc.armed));
+        f.save(&[&format!("set roll_expo = {}", 30 + round)]);
+        // Jusque-là, l'état lu date d'avant la relance.
+        assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+    }
+    assert!(f.wait(20.0, ready), "{:?}", f.seen);
+    assert_eq!(ask("roll_expo").as_deref(), Some("31"));
+}
+
+/// Tué pendant l'écriture : la version d'avant reprend, sans question.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_save_cut_short_gives_back_the_settings_before() {
+    let mut f = Flight::start_plugged("etabli-coupure", true);
+    let ready = |s: &Snapshot, _: &[EventKind]| s.fc.seq > 0;
+    assert!(f.wait(20.0, ready), "{:?}", f.seen);
+    f.save(&["set roll_expo = 33"]);
+    assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+    f.seen.clear();
+    f.signal("-STOP");
+    let file = f.workdir.join("sitl/eeprom.bin");
+    let half = std::fs::read(&file).unwrap()[..9000].to_vec();
+    std::fs::write(&file, half).unwrap();
+    f.signal("-KILL");
+    let crashed = |_: &Snapshot, seen: &[EventKind]| {
+        matches!(seen.last(), Some(EventKind::FlightControllerCrashed(_)))
+    };
+    assert!(f.wait(5.0, crashed), "{:?}", f.seen);
+    let restored = EventKind::FlightControllerSaved(Saved::Restored);
+    assert!(f.seen.contains(&restored), "{:?}", f.seen);
+    f.seen.clear();
+    f.session.relaunch();
+    assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+    assert_eq!(ask("roll_expo").as_deref(), Some("33"));
+}
+
+/// Certains onglets du logiciel enregistrent sans redémarrer. Redémarrer sans enregistrer ne garde
+/// rien, et ne passe pas pour une sauvegarde.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_save_without_a_restart_is_kept() {
+    let mut f = Flight::start_plugged("etabli-sans-relance", true);
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    let store = EepromStore::new(&f.workdir.join("sitl"));
+    let count = || store.versions().unwrap().len();
+    let told = |kept: Saved| {
+        move |_: &Snapshot, seen: &[EventKind]| {
+            seen.contains(&EventKind::FlightControllerSaved(kept))
+        }
+    };
+    let any = |_: &Snapshot, seen: &[EventKind]| {
+        seen.iter()
+            .any(|e| matches!(e, EventKind::FlightControllerSaved(_)))
+    };
+    let open = || MspClient::connect(CONFIGURATOR_PORT, Duration::from_secs(1)).unwrap();
+    let before = count();
+    assert!(!f.wait(2.5, any), "rien d'enregistré : {:?}", f.seen);
+    let mut app = open();
+    app.cli("set roll_expo = 41").unwrap();
+    app.save().unwrap();
+    assert!(f.wait(5.0, told(Saved::Kept)), "{:?}", f.seen);
+    assert_eq!(count(), before + 1);
+    // Le même contenu, enregistré de nouveau : c'est aussi une sauvegarde, sans version de plus.
+    f.seen.clear();
+    app.save().unwrap();
+    assert!(f.wait(5.0, told(Saved::Kept)), "{:?}", f.seen);
+    assert_eq!(count(), before + 1);
+    f.seen.clear();
+    app.cli("set roll_expo = 42").unwrap();
+    let _ = app.reboot();
+    assert!(f.wait(5.0, any), "{:?}", f.seen);
+    assert!(told(Saved::Unchanged)(f.session.snapshot(), &f.seen));
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    // Enregistré juste avant de débrancher.
+    let mut app = open();
+    assert_eq!(app.setting("roll_expo").unwrap(), "41");
+    app.cli("set roll_expo = 43").unwrap();
+    app.save().unwrap();
+    drop(f);
+    let versions = store.versions().unwrap();
+    assert_eq!(versions.len(), before + 2);
+    assert_eq!(versions[0].note.unwrap().1, VersionReason::Configurator);
+}
+
+/// Un seul logiciel à la fois : le second n'entre pas, et le premier garde sa place.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_second_app_never_enters() {
+    let mut f = Flight::start_plugged("etabli-second", true);
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    assert_eq!(f.session.snapshot().app, Some(false));
+    let open = || MspClient::connect(CONFIGURATOR_PORT, Duration::from_secs(1));
+    let mut first = open().unwrap();
+    first.setting("roll_expo").unwrap();
+    assert!(f.wait(1.0, |s, _| s.app == Some(true)));
+    let second = open().and_then(|mut c| c.setting("roll_expo"));
+    assert!(second.is_err(), "{second:?}");
+    first.setting("roll_expo").unwrap();
+    assert_eq!(f.session.snapshot().app, Some(true));
+    drop(first);
+    assert!(f.wait(2.0, |s, _| s.app == Some(false)));
+    assert!(ask("roll_expo").is_some());
 }

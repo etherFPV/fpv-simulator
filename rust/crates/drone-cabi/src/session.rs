@@ -7,7 +7,7 @@ use crate::input::Input;
 use crate::race::{Choice, Rivals, Wind};
 use crate::types::*;
 use crate::wind::Wind as MapWind;
-use drone_bf_link::{EepromStore, Network, Priority, SitlPaths};
+use drone_bf_link::{EepromStore, Network, Priority, Saved, SitlPaths};
 use drone_core::{Environment, World, contact_points};
 use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
@@ -133,6 +133,7 @@ pub struct DsSession {
     race: Option<Rivals>,
     /// Règles choisies à la place d'un mode, puis la partie lancée.
     duel: Option<Arc<DuelMode>>,
+    bench: bool,
     fight: Option<Match>,
     events_lost: u64,
     loading: Option<(u32, JoinHandle<Result<Map, String>>)>,
@@ -193,6 +194,7 @@ impl DsSession {
             opponents: vec![],
             race: None,
             duel: None,
+            bench: false,
             fight: None,
             events_lost: 0,
             loading: None,
@@ -681,6 +683,10 @@ impl DsSession {
             .vehicle
             .clone()
             .ok_or(Failure::State("Aucun drone choisi"))?;
+        if self.bench && (self.play.is_some() || self.duel.is_some() || !self.opponents.is_empty())
+        {
+            return Err(Failure::State("L'établi se fait seul, sans mode de jeu"));
+        }
         // `set_environment` a pu changer l'air après le choix du drone.
         fits(&params, &self.env)?;
         if self.damage != Level::Off && params.damage.is_none() {
@@ -725,7 +731,8 @@ impl DsSession {
                 yaw: 0.0,
             },
         };
-        let height = self.planet.as_ref().map_or(0.0, |p| p.start_height_m);
+        let above = self.planet.as_ref().filter(|_| !self.bench);
+        let height = above.map_or(0.0, |p| p.start_height_m);
         let start = Pose {
             ground: ground.ground + DVec3::Z * height,
             ..ground
@@ -791,7 +798,8 @@ impl DsSession {
         let start = Start {
             weather: weather.clone(),
             game,
-            configurator: true,
+            configurator: self.bench,
+            bench: self.bench,
         };
         let forced = isolated(std::env::var_os("DRONE_RESEAU").as_deref())?;
         let network = match Network::own() {
@@ -986,6 +994,27 @@ impl DsSession {
             weather.map_or(uniform, |w| w.wind(pose.weather.1, DVec3::from_array(*p)))
         };
         Ok(points.iter().map(|p| wind(p).to_array()).collect())
+    }
+
+    pub fn set_bench(&mut self, on: bool) -> Result<(), Failure> {
+        self.preparing()?;
+        self.bench = on;
+        Ok(())
+    }
+
+    pub fn bench(&mut self) -> Result<DsBench, Failure> {
+        if !self.bench {
+            return Err(Failure::State("Le drone n'est pas sur l'établi"));
+        }
+        let v = self.flight()?.snapshot();
+        Ok(DsBench {
+            asked: v.asked,
+            app: match v.app {
+                None => DS_APP_UNKNOWN,
+                Some(false) => DS_APP_FREE,
+                Some(true) => DS_APP_CONNECTED,
+            },
+        })
     }
 
     pub fn set_damage(&mut self, level: u32) -> Result<(), Failure> {
@@ -1795,7 +1824,14 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
                 ..make(DS_EVENT_GAME, object, text)
             }
         }
-        EventKind::FlightControllerSaved => make(DS_EVENT_FC_SAVED, 0, ""),
+        EventKind::FlightControllerSaved(kept) => {
+            let what = match kept {
+                Saved::Unchanged => DS_SAVED_UNCHANGED,
+                Saved::Kept => DS_SAVED_KEPT,
+                Saved::Restored => DS_SAVED_RESTORED,
+            };
+            make(DS_EVENT_FC_SAVED, what, "")
+        }
         EventKind::FlightControllerCrashed(t) => make(DS_EVENT_FC_CRASHED, 0, t),
         EventKind::FlightControllerSilent(t) => make(DS_EVENT_FC_SILENT, 0, t),
         EventKind::ConfiguratorShut(t) => make(DS_EVENT_NETWORK, DS_NETWORK_NO_CONFIGURATOR, t),

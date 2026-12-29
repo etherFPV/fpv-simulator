@@ -2,6 +2,7 @@
 #include "DroneUiSimBackend.h"
 
 #include "DroneSimControls.h"
+#include "DroneSimBench.h"
 #include "DroneSimTuner.h"
 #include "DroneSimWorkshop.h"
 #include "DroneUiPrefs.h"

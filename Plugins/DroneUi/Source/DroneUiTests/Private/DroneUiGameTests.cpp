@@ -100,21 +100,45 @@ int32 Sceneries()
 	return Count;
 }
 
-/** Betaflight Configurator demande d'abord la version, au même port et dans le même langage. */
-bool ConfiguratorAnswers()
+/** Le logiciel Betaflight, vu du port : une connexion, puis des messages MSP. */
+struct FRealApp
 {
-	ISocketSubsystem* All = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	const TSharedRef<FInternetAddr> To = All->CreateInternetAddr();
-	bool bValid = false;
-	To->SetIp(TEXT("127.0.0.1"), bValid);
-	To->SetPort(5761);
-	const FUniqueSocket Line = All->CreateUniqueSocket(NAME_Stream, TEXT("Configurator"));
-	const uint8 Ask[] = { '$', 'M', '<', 0, 1, 1 };
-	uint8 Answer[3] = {};
-	int32 Done = 0;
-	return Line && bValid && Line->Connect(*To) && Line->Send(Ask, sizeof Ask, Done) && Line->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(2))
-		&& Line->Recv(Answer, sizeof Answer, Done) && Done == 3 && Answer[0] == '$' && Answer[1] == 'M' && Answer[2] == '>';
-}
+	FUniqueSocket Line;
+
+	bool Connect()
+	{
+		ISocketSubsystem* All = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		const TSharedRef<FInternetAddr> To = All->CreateInternetAddr();
+		bool bValid = false;
+		To->SetIp(TEXT("127.0.0.1"), bValid);
+		To->SetPort(5761);
+		Line = All->CreateUniqueSocket(NAME_Stream, TEXT("Logiciel"));
+		return bValid && Line && Line->Connect(*To);
+	}
+	/** Contenu de la réponse ; vide si rien ne répond. */
+	TArray<uint8> Ask(uint8 What, const ANSICHAR* Text = "")
+	{
+		TArray<uint8> Out = { '$', 'M', '<', (uint8)FCStringAnsi::Strlen(Text), What };
+		Out.Append(reinterpret_cast<const uint8*>(Text), Out[3]);
+		uint8 Sum = 0;
+		for (int32 i = 3; i < Out.Num(); ++i)
+		{
+			Sum ^= Out[i];
+		}
+		Out.Add(Sum);
+		uint8 Answer[260] = {};
+		int32 Done = 0, Got = 0;
+		if (!Line || !Line->Send(Out.GetData(), Out.Num(), Done))
+		{
+			return {};
+		}
+		while ((Got < 6 || Got < 6 + Answer[3]) && Line->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(2)) && Line->Recv(Answer + Got, sizeof Answer - Got, Done) && Done > 0)
+		{
+			Got += Done;
+		}
+		return Got >= 6 && Answer[2] == '>' && Answer[4] == What ? TArray<uint8>(Answer + 5, Answer[3]) : TArray<uint8>();
+	}
+};
 
 void Key(const FKey& Which, bool bDown, bool bRepeat = false)
 {
@@ -668,6 +692,28 @@ bool FDroneUiGamePadTest::RunTest(const FString&)
 	S.Down(2);
 	S.Tap({ Cross });
 	S.Reach(TEXT("retour au menu"), EDroneUiScreen::PreFlight);
+
+	// À l'établi, les manches vont à Betaflight : armé, il demande des moteurs, qui ne tournent pas.
+	S.Tap({ Circle });
+	S.Reach(TEXT("ton drone, après le vol"), EDroneUiScreen::Hangar);
+	S.Down((int32)EDroneUiHangar::Betaflight - (int32)EDroneUiHangar::Fly);
+	S.Tap({ Cross });
+	S.Reach(TEXT("établi à la manette"), EDroneUiScreen::Bench);
+	auto Motors = [](const FDroneUiModel& M) { return M.Rows()[(int32)EDroneUiBenchRow::Motors].Value; };
+	S.Wait(12);
+	S.Check(TEXT("désarmé : rien de demandé"), [Motors](const FDroneUiModel& M) { return Motors(M) == TEXT("0 · 0 · 0 · 0 %"); });
+	S.Tap({ Triangle });
+	S.Axis(ThrottleAxis, 20);
+	S.Steps.Add({ TEXT("manches lues par Betaflight"), nullptr, [Ui = S.Ui, Motors]
+		{
+			const FString Now = Motors(*(*Ui)->GetModel());
+			return Now[0] != TEXT('0') && !Now.Contains(TEXT("· 0"));
+		}, 5 });
+	S.Photo(TEXT("etabli-manette-nuit"));
+	S.Axis(ThrottleAxis, 128);
+	S.Tap({ Triangle });
+	S.Tap({ Circle });
+	S.Reach(TEXT("établi quitté"), EDroneUiScreen::Hangar);
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }
@@ -730,7 +776,7 @@ bool FDroneUiGameSwitchTest::RunTest(const FString&)
 
 DRONEUI_TEST(FDroneUiGameTuningTest, "DroneUiJeu.Betaflight")
 
-/** Le vrai Betaflight, par les menus : un type de rates choisi, appliqué, puis relu en rouvrant l'écran. D'abord un vol : Configurator y répond, même quand le jeu n'a plus la fenêtre, et l'image ne se fige pas ensuite. scripts/ui.sh betaflight. */
+/** Le vrai Betaflight, par les menus : un type de rates choisi, appliqué, puis relu en rouvrant l'écran. D'abord un vol : le port du logiciel y est fermé, même quand le jeu n'a plus la fenêtre, et l'image ne se fige pas ensuite. Enfin l'établi : une sauvegarde, comme celle du vrai logiciel, est gardée et relue. scripts/ui.sh betaflight. */
 bool FDroneUiGameTuningTest::RunTest(const FString&)
 {
 	FScript S{ *this };
@@ -756,7 +802,7 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	S.Reach(TEXT("en vol, posé"), EDroneUiScreen::Flight, 30);
 	S.Steps.Add({ TEXT("autre fenêtre"), [] { FSlateApplication::Get().ProcessApplicationActivationEvent(false); } });
 	S.Wait(6);
-	S.Steps.Add({ TEXT("Configurator répond"), [this] { TestTrue(TEXT("Configurator répond, jeu à l'arrière-plan"), ConfiguratorAnswers()); } });
+	S.Steps.Add({ TEXT("port fermé"), [this] { FRealApp App; TestFalse(TEXT("en vol, le logiciel n'entre pas"), App.Connect()); } });
 	S.Check(TEXT("changer de fenêtre ne met pas en pause"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Flight; });
 	S.Steps.Add({ TEXT("retour au jeu"), [] { FSlateApplication::Get().ProcessApplicationActivationEvent(true); } });
 	S.Press({ EKeys::Escape });
@@ -834,9 +880,51 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 		} });
 	S.Press({ EKeys::Up, EKeys::Up, EKeys::Enter });
 	S.Check(TEXT("type d'origine montré"), [Before](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Rates && M.Rows()[0].Value == *Before; });
-	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
-	S.Reach(TEXT("aide de Configurator"), EDroneUiScreen::Configurator);
-	S.Photo(TEXT("configurator-nuit"));
+	S.Press({ EKeys::Escape, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down });
+	Fresh();
+	S.Press({ EKeys::Enter });
+	S.Reach(TEXT("établi"), EDroneUiScreen::Bench);
+	S.Wait(0.3);
+	Smooth(TEXT("établi ouvert"));
+	auto Row = [](const FDroneUiModel& M, EDroneUiBenchRow Which) { return M.Rows()[(int32)Which].Value; };
+	auto Link = [&](const TCHAR* What, const TCHAR* Value) { Until(What, [Row, Value](const FDroneUiModel& M) { return Row(M, EDroneUiBenchRow::Usb).StartsWith(TEXT("Branché")) && Row(M, EDroneUiBenchRow::Link) == Value; }, 60); };
+	const TSharedRef<FRealApp> App = MakeShared<FRealApp>();
+	Link(TEXT("USB branché, port libre"), TEXT("Libre"));
+	S.Press({ EKeys::Enter });
+	S.Check(TEXT("logiciel ouvert"), [](const FDroneUiModel& M) { return M.Subtitle().Contains(TEXT("Logiciel ouvert")); });
+	S.Photo(TEXT("etabli-nuit"));
+	S.Steps.Add({ TEXT("connexion"), [this, App, Row, Ui = S.Ui]
+		{
+			TestTrue(TEXT("le logiciel entre"), App->Connect());
+			const TArray<uint8> Version = App->Ask(3);
+			const FString Told = Row(*(*Ui)->GetModel(), EDroneUiBenchRow::Usb);
+			TestTrue(TEXT("version du firmware : celle montrée, ") + Told, Version.Num() >= 3 && Told.EndsWith(FString::Printf(TEXT("%d.%d.%d"), 2000 + Version[0], Version[1], Version[2])));
+		} });
+	Link(TEXT("connecté"), TEXT("Connecté"));
+	S.Steps.Add({ TEXT("sauvegarde"), [this, App]
+		{
+			App->Ask(11, "ETABLI");
+			App->Ask(250);
+			App->Ask(68);
+		} });
+	Until(TEXT("sauvegarde dite"), [Row](const FDroneUiModel& M) { return Row(M, EDroneUiBenchRow::Save) != TEXT("Aucune reçue") && M.Subtitle().Contains(TEXT("Sauvegarde gardée")); }, 20);
+	S.Photo(TEXT("etabli-sauvegarde-nuit"));
+	S.Steps.Add({ TEXT("logiciel fermé"), [App] { App->Line.Reset(); } });
+	Link(TEXT("redémarré, port libre"), TEXT("Libre"));
+	S.Steps.Add({ TEXT("valeur relue"), [this, App]
+		{
+			TestTrue(TEXT("nouvelle connexion"), App->Connect());
+			const TArray<uint8> Name = App->Ask(10);
+			TestEqual(TEXT("valeur gardée après le redémarrage"), FString(Name.Num(), reinterpret_cast<const ANSICHAR*>(Name.GetData())), FString(TEXT("ETABLI")));
+			App->Line.Reset();
+		} });
+	Link(TEXT("port rendu"), TEXT("Libre"));
+	S.Press({ EKeys::Escape });
+	S.Reach(TEXT("réglages rapides"), EDroneUiScreen::Betaflight);
+	Read();
+	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Enter });
+	S.Reach(TEXT("versions, après l'établi"), EDroneUiScreen::Versions);
+	S.Check(TEXT("version du logiciel gardée"), [](const FDroneUiModel& M) { return M.Rows()[0].Value == TEXT("Logiciel Betaflight"); });
 	S.Press({ EKeys::Escape });
 	Fresh();
 	S.Press({ EKeys::Escape });

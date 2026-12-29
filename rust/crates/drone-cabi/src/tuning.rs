@@ -300,6 +300,7 @@ fn reason(why: VersionReason) -> u32 {
         VersionReason::Restore => 4,
         VersionReason::Reset => 5,
         VersionReason::Copied => 6,
+        VersionReason::Configurator => 7,
     }
 }
 

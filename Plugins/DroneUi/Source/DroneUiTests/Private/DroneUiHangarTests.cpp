@@ -43,7 +43,7 @@ DRONEUI_TEST(FDroneUiHangarTest, "DroneUi.TonDrone")
 /** Le drone d'abord ; chaque étape s'ouvre d'ici et y revient, et « Voler maintenant » s'arrête sur celle qui empêche de voler. */
 bool FDroneUiHangarTest::RunTest(const FString&)
 {
-	const TPair<EDroneUiHangar, EDroneUiScreen> Steps[] = { { EDroneUiHangar::Hardware, EDroneUiScreen::Workshop }, { EDroneUiHangar::Betaflight, EDroneUiScreen::Betaflight }, { EDroneUiHangar::Controls, EDroneUiScreen::Controls } };
+	const TPair<EDroneUiHangar, EDroneUiScreen> Steps[] = { { EDroneUiHangar::Hardware, EDroneUiScreen::Workshop }, { EDroneUiHangar::Betaflight, EDroneUiScreen::Bench }, { EDroneUiHangar::Controls, EDroneUiScreen::Controls } };
 	{
 		FHangar H;
 		TestTrue(TEXT("après l'accueil, avant la carte"), H.In(EDroneUiScreen::Hangar) && H.Menu->Rows().Num() == DroneUiHangarRows && H.Menu->Title() == TEXT("Ton drone"));
@@ -55,7 +55,9 @@ bool FDroneUiHangarTest::RunTest(const FString&)
 			TestTrue(TEXT("et retour ici, sur sa ligne"), H.In(EDroneUiScreen::Hangar) && H.Menu->Selected() == (int32)Row);
 		}
 		H.Press(EDroneUiHangar::Betaflight);
-		H.Play({ Accept, Back, Back });
+		H.Play({ Down, Accept, Accept, Back });
+		TestTrue(TEXT("réglages rapides, depuis l'établi"), H.In(EDroneUiScreen::Betaflight));
+		H.Play({ Back });
 		TestTrue(TEXT("même après un écran plus profond"), H.In(EDroneUiScreen::Hangar));
 		// La même étape, ouverte des réglages : elle y retourne.
 		H.Play({ Back, Down, Down, Down, Down, Accept });

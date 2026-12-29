@@ -6,6 +6,7 @@
 #include "DroneFall.h"
 #include "DroneMap.h"
 #include "DronePawn.h"
+#include "DroneSimBench.h"
 #include "DroneSimConvert.h"
 #include "DroneSimTexts.h"
 #include "DroneTestOptions.h"
@@ -356,7 +357,7 @@ bool UDroneSimSubsystem::ReopenContents()
 
 bool UDroneSimSubsystem::IsCatalogRead() const
 {
-	return (ReadingRecords.IsValid() && !ReadingRecords.IsReady()) || (Tuning.IsValid() && !Tuning.IsReady()) || (Closing.IsValid() && !Closing.IsReady()) || (LessonReader && LessonReader->IsReading());
+	return (ReadingRecords.IsValid() && !ReadingRecords.IsReady()) || (Tuning.IsValid() && !Tuning.IsReady()) || (Benching.IsValid() && !Benching.IsReady()) || (Closing.IsValid() && !Closing.IsReady()) || (LessonReader && LessonReader->IsReading());
 }
 
 void UDroneSimSubsystem::ForgetReadings()
@@ -459,6 +460,10 @@ void UDroneSimSubsystem::Deinitialize()
 	{
 		Tuning.Wait();
 	}
+	if (Benching.IsValid())
+	{
+		Benching.Wait();
+	}
 	LessonReader.Reset();
 	if (Fresh && Fresh->Catalog)
 	{
@@ -483,12 +488,12 @@ FString UDroneSimSubsystem::GetSettingsFolder() const
 	return CalibrationFolder();
 }
 
-TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, const FString& World, FString& OutError)
+bool UDroneSimSubsystem::ReadyToTune(FString& OutError)
 {
 	if (Session || !Catalog)
 	{
 		OutError = Session ? DroneSim::Said(TEXT("refus.occupe"), DroneSim::IsEnglish()) : GetCatalogError();
-		return nullptr;
+		return false;
 	}
 	TakeContents();
 	if (Fresh)
@@ -497,27 +502,52 @@ TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, c
 		WaitClosed();
 		TakeContents();
 	}
-	// Un vol qui se ferme tient encore les ports de Betaflight ; ces réglages aussi, ensuite. Sinon, personne n'attend sur le thread du jeu.
-	TUniquePtr<FDroneSimTuner> Out = FDroneSimTuner::Open(Catalog, Drone, World, BetaflightProgram(), BetaflightFolder(Drone), Closing, [This = TWeakObjectPtr<UDroneSimSubsystem>(this)](const TSharedFuture<void>& End)
+	return true;
+}
+
+TFunction<void(const TSharedFuture<void>&)> UDroneSimSubsystem::AfterTuning()
+{
+	return [This = TWeakObjectPtr<UDroneSimSubsystem>(this)](const TSharedFuture<void>& End)
+	{
+		if (UDroneSimSubsystem* Sim = This.Get(); Sim && Sim->Catalog)
 		{
-			if (UDroneSimSubsystem* Sim = This.Get(); Sim && Sim->Catalog)
-			{
-				// L'atelier a pu se fermer entre-temps : son thread remplit encore `Fresh`.
-				Sim->Closing = Async(EAsyncExecution::Thread, [Before = Sim->Closing, End]
+			// L'atelier a pu se fermer entre-temps : son thread remplit encore `Fresh`.
+			Sim->Closing = Async(EAsyncExecution::Thread, [Before = Sim->Closing, End]
+				{
+					if (Before.IsValid())
 					{
-						if (Before.IsValid())
-						{
-							Before.Wait();
-						}
-						End.Wait();
-					});
-			}
-			else
-			{
-				End.Wait();
-			}
-		});
+						Before.Wait();
+					}
+					End.Wait();
+				});
+		}
+		else
+		{
+			End.Wait();
+		}
+	};
+}
+
+TUniquePtr<FDroneSimTuner> UDroneSimSubsystem::OpenTuner(const FString& Drone, const FString& World, FString& OutError)
+{
+	if (!ReadyToTune(OutError))
+	{
+		return nullptr;
+	}
+	// Un vol qui se ferme tient encore les ports de Betaflight ; ces réglages aussi, ensuite. Sinon, personne n'attend sur le thread du jeu.
+	TUniquePtr<FDroneSimTuner> Out = FDroneSimTuner::Open(Catalog, Drone, World, BetaflightProgram(), BetaflightFolder(Drone), Closing, AfterTuning());
 	Tuning = Out->GetOpening();
+	return Out;
+}
+
+TUniquePtr<FDroneSimBench> UDroneSimSubsystem::OpenBench(const FString& Drone, const FString& World, const FString& Device, FString& OutError)
+{
+	if (!ReadyToTune(OutError))
+	{
+		return nullptr;
+	}
+	TUniquePtr<FDroneSimBench> Out = FDroneSimBench::Open({ Catalog, Drone, World, Device, BetaflightProgram(), BetaflightFolder(Drone), CalibrationFolder() }, Closing, AfterTuning());
+	Benching = Out->GetOpening();
 	return Out;
 }
 

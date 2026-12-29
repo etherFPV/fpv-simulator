@@ -401,6 +401,7 @@ void FDroneUiModel::SyncMore()
 		Backend->ApplyOptions(Applied);
 	}
 	SyncTuner();
+	SyncBench();
 	SyncShop();
 	if (Current != EDroneUiScreen::Controls && Current != EDroneUiScreen::Wizard)
 	{
