@@ -1,0 +1,29 @@
+# Mises à jour proposées chaque lundi. Bibliothèques Rust : fusionnées seules si les contrôles sont verts, sauf
+# celles de calcul. Actions GitHub : fusionnées à la main. Voir le travail « fusion-auto » de workflows/verifications.yml.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /rust
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Europe/Paris }
+    # Une version retirée ou piégée est le plus souvent repérée en quelques jours.
+    cooldown: { default-days: 7 }
+    ignore:
+      # Version figée : une autre pourrait changer les cartes générées.
+      - dependency-name: libm
+      # Version figée : le protocole évolue vite.
+      - dependency-name: rmcp
+    groups:
+      # Vont ensemble, et changent les vols : jamais fusionnées seules.
+      physique:
+        patterns: [glam, parry3d-f64, rand_chacha]
+      bibliotheques:
+        patterns: ["*"]
+        exclude-patterns: [glam, parry3d-f64, rand_chacha]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ["*"]

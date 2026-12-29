@@ -10,6 +10,7 @@ use flate2::{Compression, read::GzDecoder};
 use std::collections::BTreeMap;
 use std::fs::{self, Permissions};
 use std::io::{Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -31,6 +32,17 @@ fn fresh(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+/// Rend ces dossiers effaçables. Jamais par un programme : lancé pendant un autre essai, il garderait un instant
+/// le verrou de celui-ci, qui se croirait en double.
+fn open_folders(dir: &Path) {
+    if dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        let _ = fs::set_permissions(dir, Permissions::from_mode(0o700));
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            open_folders(&entry.path());
+        }
+    }
 }
 
 fn write(path: PathBuf, bytes: &[u8]) {
@@ -816,8 +828,7 @@ fn what_cannot_be_erased_is_told_and_blocks_nothing() {
     for place in [".retire-0", ".en-cours-0", "ami.meteo/0.9.0"] {
         // Un essai manqué laisse des dossiers fermés.
         let old = Path::new(env!("OUT_DIR")).join("essais/bloque");
-        let mut open = std::process::Command::new("chmod");
-        let _ = open.args(["-Rf", "u+rwx"]).arg(old).status();
+        open_folders(&old);
         let at = fresh("bloque");
         let root = at.join("racine");
         let make = |id, version| packed(&source(&at, id, version, 7));
@@ -945,8 +956,9 @@ fn a_lock_that_is_not_a_file_is_refused_at_once() {
         &|p| fs::create_dir(p).unwrap(),
         &|p| symlink(&away, p).unwrap(),
         &|p| {
-            let made = std::process::Command::new("mkfifo").arg(p).status();
-            assert!(made.unwrap().success());
+            let path = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
+            // SAFETY : chemin fini par un zéro, vivant pendant l'appel.
+            assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         },
     ];
     for make in kinds {

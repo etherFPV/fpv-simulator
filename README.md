@@ -46,6 +46,13 @@ Tout le code est dans ce dépôt : un changement de format et ses effets se vér
 
 Les tickets sont bienvenus. Le code n'est pas encore assez stable pour des contributions.
 
+## Mises à jour et versions
+
+- **Bibliothèques Rust** : Dependabot propose des mises à jour chaque lundi. Contrôles verts : elles sont fusionnées seules, sauf si une bibliothèque de calcul (`glam`, `parry3d-f64`, `rand_chacha`…) change : il faut alors les essais de vol sur une machine équipée. `libm` et `rmcp` restent figées.
+- **Actions GitHub** : proposées aussi, fusionnées à la main.
+- **Version** : `version` de `rust/Cargo.toml`, puis une étiquette git du même numéro (`v0.1.0`). GitHub contrôle le code et prépare un brouillon avec les outils Rust pour Linux. Il devient public seulement quand un responsable le publie.
+- **Jeu complet** : `scripts/empaqueter.sh`, sur une machine où Unreal est installé. GitHub ne peut pas le compiler.
+
 ## Licence
 
 Code : [Apache-2.0](LICENSE). Contenus de `extensions/` : [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr), sources dans [NOTICE](NOTICE). Copyright 2026 etherFPV contributors.
