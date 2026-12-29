@@ -50,16 +50,30 @@ pub enum VersionReason {
     Reset,
     /// Reçus du drone dont celui-ci est la copie.
     Copied,
+    /// Enregistrée par le logiciel Betaflight, session ouverte.
+    Configurator,
+}
+
+/// Ce que Betaflight, arrêté, laisse de ses réglages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Saved {
+    /// Redémarré sans rien changer.
+    Unchanged,
+    /// Nouvelle version gardée.
+    Kept,
+    /// Coupé pendant l'écriture : la dernière version est remise.
+    Restored,
 }
 
 impl VersionReason {
-    const NAMES: [(Self, &str); 6] = [
+    const NAMES: [(Self, &str); 7] = [
         (Self::Seen, "vu"),
         (Self::Tuning, "reglage"),
         (Self::Repair, "reparation"),
         (Self::Restore, "reprise"),
         (Self::Reset, "origine"),
         (Self::Copied, "copie"),
+        (Self::Configurator, "logiciel"),
     ];
 }
 
@@ -259,6 +273,30 @@ impl EepromStore {
             let _ = fs::remove_file(old.path.with_extension("txt"));
         }
         Ok(())
+    }
+
+    /// Betaflight vient de s'arrêter : garde ce qu'il a enregistré, fait sur ce matériel. Un fichier
+    /// laissé à moitié écrit est mis à part, et la dernière version utilisable reprend sa place.
+    pub fn settle(&self, hardware: &str) -> Result<Saved, LinkError> {
+        let _lock = self.lock()?;
+        let versions = self.versions()?;
+        let bytes = match self.read_valid() {
+            Ok(bytes) => bytes,
+            Err(broken) => {
+                let last = versions.iter().find_map(|v| self.load(v).ok());
+                let last = last.ok_or(broken)?;
+                self.keep_current()?;
+                write_atomic(&self.file(), &last)?;
+                return Ok(Saved::Restored);
+            }
+        };
+        let last = versions.first().and_then(EepromVersion::fingerprint);
+        if last == Some(&*fingerprint(&bytes)) {
+            return Ok(Saved::Unchanged);
+        }
+        self.record_as(VersionReason::Configurator, None)?;
+        self.note_hardware(hardware)?;
+        Ok(Saved::Kept)
     }
 
     /// Ajoute à la dernière version le texte lisible de ses réglages (`diff all`).
@@ -537,6 +575,46 @@ mod tests {
         fs::write(&v[0].path, sample(2)).unwrap();
         assert!(s.restore(&v[0]).is_err());
         assert_eq!(fs::read(s.file()).unwrap(), sample(1));
+    }
+
+    #[test]
+    fn a_save_from_the_betaflight_app_is_kept_with_its_hardware() {
+        let s = store("logiciel");
+        fs::write(s.file(), sample(1)).unwrap();
+        s.note_hardware("avant").unwrap();
+        s.record().unwrap();
+        // « Redémarrer » sans enregistrer ne contrôle rien.
+        assert_eq!(s.settle("apres").unwrap(), Saved::Unchanged);
+        assert_eq!(s.prepared(Some("apres")), Prepared::HardwareChanged);
+        fs::write(s.file(), sample(2)).unwrap();
+        assert_eq!(s.settle("apres").unwrap(), Saved::Kept);
+        assert_eq!(s.prepared(Some("apres")), Prepared::Ready);
+        let v = s.versions().unwrap();
+        assert_eq!(
+            (v.len(), v[0].note.unwrap().1),
+            (2, VersionReason::Configurator)
+        );
+    }
+
+    #[test]
+    fn a_save_cut_short_gives_back_the_last_good_version() {
+        let s = store("coupure");
+        for i in 1..=2 {
+            fs::write(s.file(), sample(i)).unwrap();
+            s.record().unwrap();
+        }
+        // La plus récente est abîmée aussi : la précédente sert.
+        fs::write(&s.versions().unwrap()[0].path, b"abime").unwrap();
+        fs::write(s.file(), &sample(3)[..5]).unwrap();
+        assert_eq!(s.settle("x").unwrap(), Saved::Restored);
+        assert_eq!(fs::read(s.file()).unwrap(), sample(1));
+        // Sans version utilisable, le fichier reste, et c'est dit.
+        for v in s.versions().unwrap() {
+            fs::remove_file(v.path).unwrap();
+        }
+        fs::write(s.file(), b"abime").unwrap();
+        assert!(matches!(s.settle("x"), Err(LinkError::Eeprom { .. })));
+        assert_eq!(fs::read(s.file()).unwrap(), b"abime");
     }
 
     /// Les réglages du jeu ne viennent pas d'ailleurs, même notés avant qu'on le sache.

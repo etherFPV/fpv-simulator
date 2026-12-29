@@ -33,6 +33,8 @@ struct Control {
     /// Dernier Betaflight déclaré prêt. Se connecter pendant un démarrage peut rendre le port muet
     /// pour toujours : celui d'avant est alors mort, et Configurator attend dans la file du système.
     ready: AtomicI32,
+    /// Un client parle à Betaflight.
+    taken: AtomicBool,
 }
 
 /// Arrêté, port rendu, quand la valeur est libérée.
@@ -52,6 +54,7 @@ impl Relay {
         let control = Arc::new(Control {
             stop: AtomicBool::new(false),
             ready: AtomicI32::new(pid),
+            taken: AtomicBool::new(false),
         });
         let (shared, network) = (control.clone(), network.clone());
         let thread = std::thread::Builder::new()
@@ -61,6 +64,10 @@ impl Relay {
             control,
             thread: Some(thread),
         })
+    }
+
+    pub fn is_taken(&self) -> bool {
+        self.control.taken.load(Relaxed)
     }
 
     /// Betaflight relancé, et prêt.
@@ -99,7 +106,9 @@ fn serve(listener: &TcpListener, network: &Network, control: &Control) {
         }
         if let Ok(inside) = network.connect(CONFIGURATOR_PORT, STUCK) {
             // Coupé d'un côté, coupé de l'autre : Configurator voit Betaflight redémarrer.
+            control.taken.store(true, Relaxed);
             let _ = carry(listener, &client, &inside, control);
+            control.taken.store(false, Relaxed);
         }
         drop(client);
         sleep(FORGET);

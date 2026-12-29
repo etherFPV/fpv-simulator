@@ -54,8 +54,14 @@ pub const DS_EVENT_IMPACT: u32 = 1;
 pub const DS_EVENT_BATTERY: u32 = 2;
 /// `object` : rang du portique ; `data` : fraction du pas, 1 dans le sens de l'azimut.
 pub const DS_EVENT_GATE: u32 = 3;
-/// Réglages enregistrés : Betaflight redémarre seul.
+/// Betaflight s'est arrêté, et redémarre seul s'il n'a pas planté. `object` : `DS_SAVED_*`.
 pub const DS_EVENT_FC_SAVED: u32 = 4;
+/// Rien d'enregistré.
+pub const DS_SAVED_UNCHANGED: u64 = 0;
+/// Nouvelle version gardée.
+pub const DS_SAVED_KEPT: u64 = 1;
+/// Coupé pendant l'écriture : la dernière version est remise.
+pub const DS_SAVED_RESTORED: u64 = 2;
 /// Betaflight a planté : `relaunch` pour continuer.
 pub const DS_EVENT_FC_CRASHED: u32 = 5;
 pub const DS_EVENT_FC_SILENT: u32 = 6;
@@ -1351,7 +1357,8 @@ pub struct DsTuningVersion {
     /// Date Unix en secondes, 0 si elle n'est pas connue.
     pub unix_s: u64,
     pub number: u32,
-    /// 0 inconnue, 1 changée hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine.
+    /// 0 inconnue, 1 changée hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine,
+    /// 6 copie, 7 logiciel Betaflight.
     pub reason: u32,
 }
 

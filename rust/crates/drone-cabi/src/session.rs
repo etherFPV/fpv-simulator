@@ -7,7 +7,7 @@ use crate::input::Input;
 use crate::race::{Choice, Rivals, Wind};
 use crate::types::*;
 use crate::wind::Wind as MapWind;
-use drone_bf_link::{EepromStore, Network, Priority, SitlPaths};
+use drone_bf_link::{EepromStore, Network, Priority, Saved, SitlPaths};
 use drone_core::{Environment, World, contact_points};
 use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
@@ -1796,7 +1796,14 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
                 ..make(DS_EVENT_GAME, object, text)
             }
         }
-        EventKind::FlightControllerSaved => make(DS_EVENT_FC_SAVED, 0, ""),
+        EventKind::FlightControllerSaved(kept) => {
+            let what = match kept {
+                Saved::Unchanged => DS_SAVED_UNCHANGED,
+                Saved::Kept => DS_SAVED_KEPT,
+                Saved::Restored => DS_SAVED_RESTORED,
+            };
+            make(DS_EVENT_FC_SAVED, what, "")
+        }
         EventKind::FlightControllerCrashed(t) => make(DS_EVENT_FC_CRASHED, 0, t),
         EventKind::FlightControllerSilent(t) => make(DS_EVENT_FC_SILENT, 0, t),
         EventKind::ConfiguratorShut(t) => make(DS_EVENT_NETWORK, DS_NETWORK_NO_CONFIGURATOR, t),

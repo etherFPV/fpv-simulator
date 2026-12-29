@@ -26,7 +26,7 @@ mod status;
 mod tuning;
 
 pub use eeprom::{
-    EepromDefect, EepromStore, EepromVersion, KEPT_VERSIONS, Prepared, VersionReason,
+    EepromDefect, EepromStore, EepromVersion, KEPT_VERSIONS, Prepared, Saved, VersionReason,
 };
 pub use error::{LinkError, MspError};
 pub use link::{LinkStats, SitlLink};

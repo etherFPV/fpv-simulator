@@ -13,7 +13,7 @@ use crate::{
 use arrayvec::ArrayVec;
 use drone_bf_link::{
     ArmingBlocks, CONFIGURATOR_PORT, FlightController, GAME_PORT, Network, Priority, Required,
-    SettingProblem, SitlLink, SitlPaths, SitlProcess, SitlState, raise_current_thread,
+    Saved, SettingProblem, SitlLink, SitlPaths, SitlProcess, SitlState, raise_current_thread,
 };
 use drone_core::{Environment, Impact, State};
 use drone_course::{Crossing, Gate};
@@ -131,8 +131,8 @@ pub enum EventKind {
     },
     /// Règles du mode de jeu.
     Game(GameEvent),
-    /// Betaflight a enregistré ses réglages et redémarre.
-    FlightControllerSaved,
+    /// Betaflight s'est arrêté pour redémarrer ; ce que deviennent ses réglages.
+    FlightControllerSaved(Saved),
     /// Betaflight s'est arrêté seul : `Session::relaunch` pour continuer.
     FlightControllerCrashed(String),
     /// Betaflight vole mais ne répond pas au jeu : modes et blocages inconnus. Ou il est relancé,
@@ -169,6 +169,8 @@ pub struct Snapshot {
     pub motor_cmd: [f64; 4],
     /// Ce que Betaflight demande, même quand les moteurs n'ont pas de courant.
     pub asked: [f32; 4],
+    /// Le logiciel Betaflight est relié. `None` : rien ne le dit.
+    pub app: Option<bool>,
     pub alert: BatteryAlert,
     pub damage_level: Level,
     /// Interrupteur levé ou moteurs commandés, même si Betaflight refuse d'armer.
@@ -317,6 +319,7 @@ impl Session {
             used_mah: 0.0,
             motor_cmd: [0.0; 4],
             asked: [0.0; 4],
+            app: None,
             alert: BatteryAlert::None,
             damage_level: sim.damage().level(),
             maybe_armed: false,
@@ -812,6 +815,7 @@ impl Worker {
         link.poll_motors();
         // Même jamais en vol, ses réglages en disent la raison.
         watcher.suspend(false);
+        let hardware = self.sim.params().physics_hash();
         let (mut fc_seq, mut fc_age) = (0, 0u32);
         let mut second = (0u64, 0u64);
         let mut gap = 0u64;
@@ -851,10 +855,18 @@ impl Worker {
                 match sitl.state() {
                     SitlState::Running => {}
                     SitlState::Saved => {
-                        self.emit(EventKind::FlightControllerSaved);
+                        // Un refus se dira à la relance, avec sa raison.
+                        let kept = sitl.eeprom().settle(&hardware);
+                        let kept = kept.unwrap_or(Saved::Unchanged);
+                        self.emit(EventKind::FlightControllerSaved(kept));
                         relaunch = true;
                     }
                     SitlState::Crashed(why) => {
+                        if let Ok(kept @ (Saved::Kept | Saved::Restored)) =
+                            sitl.eeprom().settle(&hardware)
+                        {
+                            self.emit(EventKind::FlightControllerSaved(kept));
+                        }
                         self.emit(EventKind::FlightControllerCrashed(why));
                         watcher.suspend(true);
                         relaunch = self.wait_for_relaunch();
@@ -985,6 +997,7 @@ impl Worker {
                 }
             }
             self.judge(&out, &pilot, late_ns);
+            self.view.app = sitl.configurator_connected();
             self.publish(channels, report);
             if let Some(u) = &mut self.umpire {
                 let mut orders = Orders::new();

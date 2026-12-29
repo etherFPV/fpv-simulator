@@ -102,6 +102,11 @@ impl SitlProcess {
         Ok(())
     }
 
+    /// Un logiciel est relié par le relais. `None` : sans relais, rien ne le dit.
+    pub fn configurator_connected(&self) -> Option<bool> {
+        self.relay.as_ref().map(Relay::is_taken)
+    }
+
     /// Coûte un appel système ; une fois par dixième de seconde suffit.
     pub fn state(&mut self) -> SitlState {
         match self.child.exit() {
