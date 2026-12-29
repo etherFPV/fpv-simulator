@@ -59,6 +59,11 @@ void ADroneNight::Show()
 			Map->LightGates(*Glow);
 			Map->LightLamps(*Glow);
 		}
+		if (Map->bManga)
+		{
+			// Matière lumineuse : noire en manga (décision 96).
+			Glow = nullptr;
+		}
 		for (const ADroneGeneratedMap::FLamp& Lamp : Map->GetLamps())
 		{
 			AddSpot(Lamp.Under, FMath::Clamp(LumensPerM2 * Lamp.Area, GateLumens, MostLumens), LampReachCm, FLinearColor::MakeFromColorTemperature(DroneSim::LampKelvin));

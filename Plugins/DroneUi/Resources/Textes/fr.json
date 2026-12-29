@@ -234,7 +234,7 @@
 	"reglages.style.realiste": "Réaliste",
 	"reglages.style.manga": "Manga",
 	"reglages.abime": "Réglages illisibles, mis de côté : interface.toml",
-	"reglages.perdus": "Choix non enregistrés : ton dossier personnel refuse l’écriture",
+	"reglages.perdus": "Choix non enregistrés : le jeu n’a pas pu les écrire",
 	"reglages.bloque": "Réglages illisibles : rien ne sera enregistré",
 
 	"accueil.extensions": "Extensions",

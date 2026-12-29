@@ -168,6 +168,7 @@
 	"evenement.arrete": "Le vol s'est arrêté : relance-le",
 	"evenement.carte": "La carte n'a pas pu se charger : choisis une autre carte",
 	"evenement.sans_air": "Pas d'air : aucune hélice ne peut pousser. Choisis un autre monde pour voler",
+	"evenement.vent_simplifie": "Vent simplifié : carte trop grande, le haut des arbres ne le freine pas",
 	"evenement.reseau_ouvert": "Attention : tout ton réseau local peut joindre Betaflight pendant ce vol",
 	"evenement.sans_configurator": "Port 5761 déjà pris : Betaflight Configurator ne peut pas se connecter",
 	"evenement.reglages_gardes": "{nom} : tes réglages gardés ne suivent pas ceux du jeu. En pause : Reprendre le préréglage",

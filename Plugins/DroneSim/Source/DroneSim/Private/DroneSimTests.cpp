@@ -1167,6 +1167,22 @@ bool FDroneSimNightTest::RunTest(const FString&)
 	TestTrue(FString::Printf(TEXT("%d formes allumées, %d non"), Lit, Dark), (Lit > 0) == FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_Portique")) && Dark > 0);
 	TestTrue(TEXT("même décor"), Map->GetSceneryBox() == Before);
 	TestTrue(TEXT("rien de solide"), !Night->ActorHasTag(DroneSim::CollisionTag) && !Night->ActorHasTag(DroneSim::CableTag));
+	// En manga, une matière lumineuse sort noire : les bandes du départ sont peintes.
+	for (const bool bManga : { false, true })
+	{
+		Map->bManga = bManga;
+		auto* Other = World->SpawnActor<ADroneNight>();
+		Other->Show();
+		Other->LightStart(FVector::ZeroVector, 0);
+		TArray<UStaticMeshComponent*> Strips;
+		Other->GetComponents(Strips);
+		TestEqual(TEXT("deux bandes au départ"), Strips.Num(), 2);
+		for (const UStaticMeshComponent* Strip : Strips)
+		{
+			const bool bGlows = Strip->GetMaterial(0)->GetName() == TEXT("M_Portique");
+			TestEqual(bManga ? TEXT("bande en manga") : TEXT("bande lumineuse"), bGlows, !bManga && FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_Portique")));
+		}
+	}
 	Game->Shutdown();
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

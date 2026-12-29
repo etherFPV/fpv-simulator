@@ -195,6 +195,9 @@ FString DroneSim::EventText(const DsEvent& Event, bool bEnglish, const FString& 
 		return Said(TEXT("evenement.carte"), bEnglish);
 	case DS_EVENT_WORLD:
 		return Said(Event.object == DS_WORLD_NO_AIR ? TEXT("evenement.sans_air") : TEXT("evenement.reglages_gardes"), bEnglish, Named);
+	case DS_EVENT_WEATHER:
+		// Sans texte : le vent demandé souffle, rien à dire.
+		return Event.text[0] ? Said(TEXT("evenement.vent_simplifie"), bEnglish) : FString();
 	case DS_EVENT_NETWORK:
 		return Said(Event.object == DS_NETWORK_OPEN ? TEXT("evenement.reseau_ouvert") : TEXT("evenement.sans_configurator"), bEnglish);
 	case DS_EVENT_RADIO:

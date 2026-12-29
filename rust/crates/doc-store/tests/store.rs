@@ -311,6 +311,26 @@ fn the_trash_gives_everything_back() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// Les premières mises à la corbeille s'écrivaient sans leur numéro.
+#[test]
+fn the_story_of_an_old_trash_is_still_told() {
+    let dir = folder("corbeille-ancienne");
+    let store = Store::open(&dir).unwrap();
+    store.create("a", b"un", "ancien").unwrap();
+    store.discard("a", 1).unwrap();
+    let lines = fs::read_to_string(dir.join(doc_store::JOURNAL)).unwrap();
+    let old = lines.lines().map(|line| {
+        let mut note: serde_json::Value = serde_json::from_str(line).unwrap();
+        note.as_object_mut().unwrap().remove("trash");
+        format!("{note}\n")
+    });
+    fs::write(dir.join(doc_store::JOURNAL), old.collect::<String>()).unwrap();
+    store.restore("a", None, 1).unwrap();
+    let story = ["ancien", "mis à la corbeille", "repris de la corbeille"];
+    assert_eq!(whys(&store), story);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// Une création coupée laisse un dossier sans révision : il ne bloque rien, et reste sur le disque.
 #[test]
 fn a_leftover_does_not_block_the_trash() {

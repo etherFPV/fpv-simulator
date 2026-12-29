@@ -272,7 +272,8 @@ impl Store {
                 continue;
             };
             if let Some(Trash::Out(k)) = note.trash {
-                notes = away.remove(&k).unwrap_or_default();
+                // Inconnu : jeté quand son numéro ne s'écrivait pas, son histoire est encore là.
+                notes = away.remove(&k).unwrap_or(notes);
             }
             let gone = note.trash;
             notes.push(note);

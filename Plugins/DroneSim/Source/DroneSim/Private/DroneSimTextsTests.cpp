@@ -67,7 +67,7 @@ bool FDroneSimTextsTest::RunTest(const FString&)
 		TestFalse(TEXT("texte brut"), Fr.Contains(TEXT("brut")) || En.Contains(TEXT("brut")));
 		return Fr;
 	};
-	for (const uint32 Kind : { DS_EVENT_REFUSED, DS_EVENT_FC_CRASHED, DS_EVENT_FC_SILENT, DS_EVENT_SETTINGS, DS_EVENT_RECORDING_STOPPED, DS_EVENT_FAILED, DS_EVENT_REQUEST_FAILED })
+	for (const uint32 Kind : { DS_EVENT_REFUSED, DS_EVENT_FC_CRASHED, DS_EVENT_FC_SILENT, DS_EVENT_SETTINGS, DS_EVENT_RECORDING_STOPPED, DS_EVENT_FAILED, DS_EVENT_REQUEST_FAILED, DS_EVENT_WEATHER })
 	{
 		Event(Kind, 0);
 	}

@@ -234,7 +234,7 @@
 	"reglages.style.realiste": "Realistic",
 	"reglages.style.manga": "Manga",
 	"reglages.abime": "Unreadable settings, set aside: interface.toml",
-	"reglages.perdus": "Choices not saved: your home folder refuses writing",
+	"reglages.perdus": "Choices not saved: the game could not write them",
 	"reglages.bloque": "Unreadable settings: nothing will be saved",
 
 	"accueil.extensions": "Extensions",

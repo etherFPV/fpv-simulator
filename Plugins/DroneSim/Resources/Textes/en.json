@@ -168,6 +168,7 @@
 	"evenement.arrete": "The flight has stopped: start it again",
 	"evenement.carte": "The map could not load: choose another map",
 	"evenement.sans_air": "No air: no propeller can push. Choose another world to fly",
+	"evenement.vent_simplifie": "Simplified wind: map too large, treetops do not slow it",
 	"evenement.reseau_ouvert": "Warning: your whole local network can reach Betaflight during this flight",
 	"evenement.sans_configurator": "Port 5761 already in use: Betaflight Configurator cannot connect",
 	"evenement.reglages_gardes": "{nom}: your saved settings do not follow the game's. When paused: Restore the preset",

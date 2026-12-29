@@ -21,12 +21,11 @@ public:
 	ADroneNight();
 	/** Après la carte, avant le vol. */
 	void Show();
+	/** De chaque côté du départ, dans le sens du vol. */
+	void LightStart(const FVector& Start, double Heading);
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	/** De chaque côté du départ, dans le sens du vol. */
-	void LightStart(const FVector& Start, double Heading);
-
 	void AddSpot(const FVector& At, float Lumens, float ReachCm, const FLinearColor& Color);
 
 	struct FGlow
