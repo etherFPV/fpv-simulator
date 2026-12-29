@@ -28,7 +28,7 @@ static FDroneSimWorkshop::FReport WorkshopReport(const DsWorkshopReport& In)
 	return Out;
 }
 
-TUniquePtr<FDroneSimWorkshop> FDroneSimWorkshop::Open(const FString& Player, const FString& Headless, const FString& Betaflight, const FString& Settings, FString& OutError)
+TUniquePtr<FDroneSimWorkshop> FDroneSimWorkshop::Open(const FString& Player, const FString& Headless, const FString& Betaflight, const FString& ModelTuning, FString& OutError)
 {
 	const DsApi* Api = DroneSim::Api();
 	if (!Api)
@@ -38,7 +38,7 @@ TUniquePtr<FDroneSimWorkshop> FDroneSimWorkshop::Open(const FString& Player, con
 	}
 	DsWorkshop* Out = nullptr;
 	char Error[256] = "";
-	if (Api->open_workshop(TCHAR_TO_UTF8(*Player), TCHAR_TO_UTF8(*Headless), TCHAR_TO_UTF8(*Betaflight), TCHAR_TO_UTF8(*Settings), &Out, Error, sizeof Error) != DS_OK)
+	if (Api->open_workshop(TCHAR_TO_UTF8(*Player), TCHAR_TO_UTF8(*Headless), TCHAR_TO_UTF8(*Betaflight), TCHAR_TO_UTF8(*ModelTuning), &Out, Error, sizeof Error) != DS_OK)
 	{
 		OutError = UTF8_TO_TCHAR(Error);
 		return nullptr;
