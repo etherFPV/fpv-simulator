@@ -96,6 +96,7 @@ pub const DS_EVENT_GAME: u32 = 15;
 /// `object` : `DS_RECORD_*`. Record battu : `data` = temps en s, puis 1 s'il est classé.
 pub const DS_EVENT_RECORD: u32 = 16;
 /// La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
+/// Avec un texte, en vol ou au départ : ce vent est simplifié, à montrer au joueur.
 pub const DS_EVENT_WEATHER: u32 = 17;
 /// Monde choisi. `object` : `DS_WORLD_*` ; `text` : à montrer.
 pub const DS_EVENT_WORLD: u32 = 19;

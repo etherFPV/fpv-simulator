@@ -18,6 +18,14 @@ pub enum ProfileError {
     Io(PathBuf, std::io::Error),
 }
 
+impl ProfileError {
+    /// Disque plein ou occupé : la même écriture peut réussir plus tard.
+    pub fn is_passing(&self) -> bool {
+        use StoreError::{Busy, Io};
+        matches!(self, Self::Io(..) | Self::Store(Io(..) | Busy))
+    }
+}
+
 impl fmt::Display for ProfileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

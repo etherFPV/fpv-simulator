@@ -56,6 +56,7 @@ pub struct WindMap {
     cell: f64,
     size: [usize; 3],
     cells: Vec<Cell>,
+    simplified: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +88,7 @@ struct Site {
     buildings: Vec<Building>,
     low: DVec3,
     size: [usize; 3],
+    simplified: bool,
 }
 
 impl Site {
@@ -97,7 +99,7 @@ impl Site {
         cell_m: f64,
     ) -> Result<Option<Self>, WindMapError> {
         let wind = wind_vector(1.0, scenario.wind_from_deg).truncate();
-        let (all, trunks) = triangles(scene, wind);
+        let (all, mut trunks) = triangles(scene, wind);
         let cells = |from: DVec3, to: DVec3| {
             let count = ((to - from) / cell_m).ceil();
             let few = count.x * count.y * count.z <= MAX_CELLS;
@@ -116,31 +118,52 @@ impl Site {
             let above = height + height.max(MARGIN_M);
             (low, (to + MARGIN_M).extend(base + above))
         };
-        let built = buildings.iter().map(|b| {
-            let (from, to) = around(b, wind);
-            zone(from, to, b.base, b.height)
-        });
-        let wooded = trunks.iter().map(|t| {
-            let (low, high, behind) = (t.low.truncate(), t.high.truncate(), wind * t.reach());
-            let (from, to) = (low.min(low + behind), high.max(high + behind));
-            zone(from, to, t.low.z, t.high.z - t.low.z)
-        });
-        let zones = built.chain(wooded);
-        let Some((low, high)) = zones.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
+        let extent = |trunks: &[Trunk]| {
+            let built = buildings.iter().map(|b| {
+                let (from, to) = around(b, wind);
+                zone(from, to, b.base, b.height)
+            });
+            let wooded = trunks.iter().map(|t| {
+                let (low, high, behind) = (t.low.truncate(), t.high.truncate(), wind * t.reach());
+                let (from, to) = (low.min(low + behind), high.max(high + behind));
+                zone(from, to, t.low.z, t.high.z - t.low.z)
+            });
+            let zones = built.chain(wooded);
+            zones.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        };
+        let Some((mut low, high)) = extent(&trunks) else {
             return Ok(None);
         };
-        let size = cells(low, high)?;
+        let mut size = cells(low, high);
+        // Un arbre entier gêne le vent plus loin que le bas de son tronc : si la grille en devient trop
+        // grande, mieux vaut perdre les hauts que tous les obstacles.
+        let mut simplified = false;
+        if size.is_err() {
+            for t in &mut trunks {
+                simplified |= t.cut();
+            }
+            if let Some((from, to)) = extent(&trunks).filter(|_| simplified) {
+                (low, size) = (from, cells(from, to));
+            }
+        }
+        let size = size?;
         Ok(Some(Self {
             all,
             trunks,
             buildings,
             low,
             size,
+            simplified,
         }))
     }
 }
 
 impl WindMap {
+    /// Carte trop grande avec les hauts durs de ses arbres : seul le bas de leurs troncs freine.
+    pub fn is_simplified(&self) -> bool {
+        self.simplified
+    }
+
     /// [`WindMap::new`] donnera un vent, sans le calculer.
     pub fn is_needed(scene: &Scene, scenario: &Scenario, ground_z_m: f64, cell_m: f64) -> bool {
         matches!(Site::new(scene, scenario, ground_z_m, cell_m), Ok(Some(_)))
@@ -161,6 +184,7 @@ impl WindMap {
             buildings,
             low,
             size,
+            simplified,
         }) = site
         else {
             return Ok(None);
@@ -218,6 +242,7 @@ impl WindMap {
             cell: cell_m,
             size: grid.size,
             cells,
+            simplified,
         }))
     }
 

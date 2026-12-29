@@ -377,7 +377,8 @@ fn the_copy_is_sent_when_the_time_is_over() {
     let bank = Bank::from_toml([("essai.toml", fresh(&common::a2()).as_str())]).unwrap();
     let mut course = Course::default();
     let start = now() + 2 - Exam::A2.seconds().unwrap();
-    let day = Date::from_unix_seconds(start);
+    // Pas le jour de `start` : peu après minuit UTC, ce serait la veille du contrôle des questions.
+    let day = Date::from_unix_seconds(now());
     course.start(&bank, 1, start, day).unwrap();
     let store = Store::open(&w.0.join("eleve")).unwrap();
     store
