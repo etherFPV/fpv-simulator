@@ -4,7 +4,7 @@ use crate::built::{Built, FAILURE, FailedFlight, PROOF, Validation, own, same_fi
 use crate::catalog::{Catalog, model};
 use crate::flight::{Files, Flight, Problem, flight};
 use doc_store::{Note, Store};
-use drone_calc::{mass, misc, part_mass, seat};
+use drone_calc::{mass, misc, mounted_mass, seat};
 use drone_params::DroneParams;
 use drone_spec::{Assembly, PartId, Placed, Quantity, Sheet, Src, check_id};
 use serde::{Deserialize, Serialize};
@@ -792,7 +792,7 @@ impl Workspace {
             parts.push(Line {
                 slot: placed.slot.clone(),
                 part: part.id.to_string(),
-                mass_kg: part_mass(part)?,
+                mass_kg: mounted_mass(&a, part)?,
             });
         }
         let hash = hex(&a.hash());

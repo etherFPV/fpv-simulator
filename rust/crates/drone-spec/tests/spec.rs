@@ -62,6 +62,27 @@ fn value_without_src_is_refused() {
     names(&e, ["motor/essai", "params.kv_rpm_v"]);
 }
 
+/// Un bras à moitié décrit donnerait un drone sans bras, sans le dire.
+#[test]
+fn a_half_described_arm_is_refused() {
+    let frame = |fields: &[&str]| {
+        let line = |f: &&str| format!("{f} = {{ v = 0.01, src = \"suppose\", sigma = 0.1 }}\n");
+        let params: String = fields.iter().map(line).collect();
+        Part::from_toml(&format!(
+            "schema = 1\nid = \"frame/essai\"\nkind = \"frame\"\n[params]\n{params}\
+             [shape]\nkind = \"box\"\nsize_m = [0.1, 0.1, 0.1]\n"
+        ))
+    };
+    let all = ["arm_width_m", "arm_thickness_m", "arm_kg_m"];
+    assert!(frame(&all).is_ok() && frame(&[]).is_ok());
+    for k in 0..3 {
+        let mut some = all.to_vec();
+        let absent = some.remove(k);
+        let e = frame(&some).unwrap_err().to_string();
+        names(&e, ["frame/essai", absent]);
+    }
+}
+
 #[test]
 fn unknown_source_is_refused() {
     names(

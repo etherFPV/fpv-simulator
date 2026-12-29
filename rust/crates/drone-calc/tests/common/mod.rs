@@ -28,6 +28,7 @@ impl Build {
             part!("esc"),
             part!("fc"),
             part!("frame"),
+            part!("frame-arms"),
             part!("motor"),
             part!("payload"),
             part!("prop"),

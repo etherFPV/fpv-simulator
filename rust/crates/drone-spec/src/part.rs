@@ -57,6 +57,10 @@ impl Kind {
             (_, "mass_kg") => (1e-5, 20.0),
             // 0 ou 1 : hélices entourées d'un anneau.
             (Self::Frame, "ducted") => (0.0, 1.0),
+            // Bras, du centre au moteur : les trois, ou aucun.
+            (Self::Frame, "arm_width_m") => (1e-3, 0.1),
+            (Self::Frame, "arm_thickness_m") => (5e-4, 0.05),
+            (Self::Frame, "arm_kg_m") => (1e-3, 5.0),
             // Diamètre du cercle des vis du moteur.
             (Self::Frame | Self::Motor, "mount_mm") => (1.0, 100.0),
             (Self::Motor | Self::Esc | Self::Battery, "i_max_a") => (0.1, 1000.0),
@@ -263,6 +267,13 @@ impl Part {
                 return Err(bad(&field, format!("source « {s} » non décrite")));
             }
             params.insert(key, v);
+        }
+
+        const ARM: [&str; 3] = ["arm_width_m", "arm_thickness_m", "arm_kg_m"];
+        let absent = ARM.iter().find(|k| !params.contains_key(**k));
+        if let Some(absent) = absent.filter(|_| ARM.iter().any(|k| params.contains_key(*k))) {
+            let reason = "absent : un bras demande sa largeur, son épaisseur et sa masse par mètre";
+            return Err(bad(&format!("params.{absent}"), reason.into()));
         }
 
         let shape: Shape = read(f.shape).map_err(|e| bad("shape", e))?;
