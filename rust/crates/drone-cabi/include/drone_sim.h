@@ -208,6 +208,7 @@
 
 /*
  La météo demandée en vol souffle : son vent autour des obstacles est prêt. Lire `get_weather`.
+ Avec un texte, en vol ou au départ : ce vent est simplifié, à montrer au joueur.
  */
 #define DS_EVENT_WEATHER 17
 

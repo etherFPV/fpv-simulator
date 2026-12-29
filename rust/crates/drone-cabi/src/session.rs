@@ -736,6 +736,9 @@ impl DsSession {
             Some(_) => self.rivals_weather(weather.as_deref())?,
             None => None,
         };
+        if let Some(why) = weather.as_deref().and_then(simplified) {
+            self.events.push_back(event(0, DS_EVENT_WEATHER, 0, why));
+        }
         if let Some(planet) = &self.planet {
             let store = EepromStore::new(&workdir);
             let kept = store.follow_preset(&settings, self.new_settings);
@@ -1301,9 +1304,10 @@ impl DsSession {
         };
         let now = f.sample(0.0);
         if f.weather(&now).is_some_and(|felt| Arc::ptr_eq(felt, w)) {
+            let news = event(0, DS_EVENT_WEATHER, 0, simplified(w).unwrap_or(""));
             self.next_weather = None;
             self.board.clear();
-            self.events.push_back(event(0, DS_EVENT_WEATHER, 0, ""));
+            self.events.push_back(news);
         } else if !*sent && !f.snapshot().maybe_armed {
             *sent = f.set_weather(Some(w.clone()));
         }
@@ -1646,6 +1650,12 @@ pub fn event(step: u64, kind: u32, object: u64, message: &str) -> DsEvent {
         data: [0.0; 8],
         text: text(message),
     }
+}
+
+/// Ce que le vent d'une carte trop grande ignore. Rien pour une autre.
+fn simplified(weather: &Weather) -> Option<&'static str> {
+    let why = "Vent simplifié : carte trop grande, le haut des arbres ne le freine pas";
+    weather.is_simplified().then_some(why)
 }
 
 fn convert(e: &Event, board: &Board) -> DsEvent {
@@ -2017,5 +2027,67 @@ mod tests {
         assert_eq!(seen(&mut s).0, DS_OBSTACLES_PENDING);
         assert!(s.set_weather(windy(), None, 0.0).is_ok());
         assert!(s.next_weather.is_none());
+    }
+
+    /// Forêt trop grande pour son vent entier : le joueur le lit au départ. Une petite ne dit rien.
+    #[test]
+    fn a_simplified_wind_is_told_at_the_start() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
+            panic!("catalogue de base refusé")
+        };
+        let materials = [16, 21].map(|id| dscol::Material {
+            id,
+            restitution: 0.3,
+            friction: 0.5,
+        });
+        let piece = |low: f32, high: f32, rank: u32| {
+            let ring = |z: f32| [[0.0, 0.0, z], [0.5, 0.0, z], [0.0, 0.5, z]];
+            let sides = [[0, 1], [1, 2], [2, 0]];
+            dscol::Mesh {
+                vertices: [low, high].into_iter().flat_map(ring).collect(),
+                triangles: sides
+                    .into_iter()
+                    .flat_map(|[a, b]| [[a, b, b + 3], [a, b + 3, a + 3]])
+                    .collect(),
+                triangle_materials: vec![rank; 6],
+            }
+        };
+        // Deux arbres : un tronc de 3 m, et sa suite jusqu'à 30 m.
+        for (apart_m, told) in [(200.0, true), (20.0, false)] {
+            let instances = (0..4u32).map(|n| dscol::Instance {
+                mesh: n % 2,
+                object_id: n.into(),
+                position: [apart_m * f64::from(n / 2), apart_m * f64::from(n / 2), 0.0],
+                rotation_wxyz: [1.0, 0.0, 0.0, 0.0],
+                scale: 1.0,
+            });
+            let scene = Scene {
+                materials: materials.to_vec(),
+                meshes: vec![piece(0.0, 3.0, 0), piece(3.0, 30.0, 1)],
+                instances: instances.collect(),
+                capsules: vec![],
+            };
+            let mut s = DsSession::new(None);
+            s.vehicle = catalog.drone(b"5inch-6s").ok().map(|d| d.params);
+            s.settings = Some(String::new());
+            assert!(s.load_map(&scene.to_bytes(), b"", None).is_ok());
+            while s.loading.is_some() {
+                let failed = s.events(8).any(|e| e.kind == DS_EVENT_REQUEST_FAILED);
+                assert!(!failed);
+            }
+            let windy = catalog.weather(b"venteux").ok();
+            assert!(s.set_weather(windy, None, 0.0).is_ok());
+            // Betaflight absent : le vol échoue après ce message.
+            let work = std::env::temp_dir().join(format!("vent-{}", std::process::id()));
+            assert!(s.start("absent".into(), None, work.clone(), 1).is_ok());
+            assert_eq!(s.weather().ok().unwrap().obstacles, DS_OBSTACLES_FELT);
+            let said = s
+                .events(64)
+                .any(|e| e.kind == DS_EVENT_WEATHER && e.text[0] != 0);
+            drop(s);
+            let _ = std::fs::remove_dir_all(work);
+            assert_eq!(said, told, "arbres à {apart_m} m");
+        }
     }
 }
