@@ -63,6 +63,19 @@ impl VersionReason {
 /// Empreintes du préréglage qui a créé `eeprom.bin`, puis du fichier créé, une par ligne.
 const PRESET: &str = "prereglage.txt";
 
+/// Empreinte du matériel que le pilote avait en réglant Betaflight.
+const HARDWARE: &str = "materiel.txt";
+
+/// Les réglages d'un drone sont-ils faits pour lui ?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prepared {
+    /// Aucun réglage : Betaflight n'a jamais tourné pour ce drone.
+    Never,
+    Ready,
+    /// Des pièces ont changé depuis que les réglages ont été vus.
+    HardwareChanged,
+}
+
 /// Début du petit fichier d'une version. Une ligne ignorée par Betaflight, avant `diff all`.
 const NOTE: &str = "# drone-simul ";
 
@@ -317,6 +330,50 @@ impl EepromStore {
         Ok(false)
     }
 
+    /// `hardware` : empreinte du drone tel qu'il est monté. Sans note, rien ne dit qu'il a changé.
+    pub fn prepared(&self, hardware: &str) -> Prepared {
+        if !self.file().exists() {
+            return Prepared::Never;
+        }
+        match fs::read_to_string(self.workdir.join(HARDWARE)) {
+            Ok(seen) if seen != hardware => Prepared::HardwareChanged,
+            _ => Prepared::Ready,
+        }
+    }
+
+    /// Le pilote a ce matériel et ces réglages sous les yeux.
+    pub fn note_hardware(&self, hardware: &str) -> Result<(), LinkError> {
+        write_atomic(&self.workdir.join(HARDWARE), hardware.as_bytes())
+    }
+
+    /// Avant un vol : note le matériel des premiers réglages. Voler ne contrôle rien, donc une
+    /// note plus ancienne reste.
+    pub fn note_first_hardware(&self, hardware: &str) -> Result<(), LinkError> {
+        if self.file().exists() && self.workdir.join(HARDWARE).exists() {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.workdir).map_err(LinkError::io("Dossier des réglages"))?;
+        self.note_hardware(hardware)
+    }
+
+    /// Reçoit les réglages de `from`, pour la copie d'un drone. Faux : `from` n'en a pas, ou ce
+    /// drone a déjà les siens, jamais remplacés.
+    pub fn adopt(&self, from: &Self) -> Result<bool, LinkError> {
+        if self.file().exists() || !from.file().exists() {
+            return Ok(false);
+        }
+        let bytes = from.read_valid()?;
+        fs::create_dir_all(&self.workdir).map_err(LinkError::io("Dossier des réglages"))?;
+        let _lock = self.lock()?;
+        // En premier : après une coupure, les réglages manquent encore et la copie se refait.
+        // Sans note, ces réglages viennent quand même d'un autre drone.
+        let seen = fs::read_to_string(from.workdir.join(HARDWARE));
+        self.note_hardware(&seen.unwrap_or_default())?;
+        self.write(&bytes)?;
+        self.record()?;
+        Ok(true)
+    }
+
     pub(crate) fn write(&self, bytes: &[u8]) -> Result<(), LinkError> {
         write_atomic(&self.file(), bytes)
     }
@@ -512,6 +569,51 @@ mod tests {
             fs::read(s.workdir.join("eeprom-abimee.bin")).unwrap(),
             b"abime"
         );
+    }
+
+    /// Changer une pièce se voit, et ne touche pas aux réglages.
+    #[test]
+    fn a_new_part_is_told_and_changes_no_setting() {
+        let s = store("materiel");
+        assert_eq!(s.prepared("a"), Prepared::Never);
+        s.note_first_hardware("a").unwrap();
+        assert_eq!(s.prepared("a"), Prepared::Never);
+        s.create("p", &sample(1)).unwrap();
+        assert_eq!(s.prepared("a"), Prepared::Ready);
+        assert_eq!(s.prepared("b"), Prepared::HardwareChanged);
+        // Voler ne vaut pas un contrôle.
+        s.note_first_hardware("b").unwrap();
+        assert_eq!(s.prepared("b"), Prepared::HardwareChanged);
+        s.note_hardware("b").unwrap();
+        assert_eq!(s.prepared("b"), Prepared::Ready);
+        assert_eq!(fs::read(s.file()).unwrap(), sample(1));
+        // Réglages d'avant cette note : rien ne dit que le matériel a changé.
+        fs::remove_file(s.workdir.join(HARDWARE)).unwrap();
+        assert_eq!(s.prepared("c"), Prepared::Ready);
+    }
+
+    #[test]
+    fn a_copy_gets_the_settings_of_its_model_once() {
+        let (from, to) = (store("modele"), store("copie"));
+        fs::remove_dir(&to.workdir).unwrap();
+        assert!(!to.adopt(&from).unwrap());
+        assert!(!to.workdir.exists());
+
+        fs::write(from.file(), sample(1)).unwrap();
+        assert!(to.adopt(&from).unwrap());
+        assert_eq!(fs::read(to.file()).unwrap(), sample(1));
+        assert_eq!(to.versions().unwrap().len(), 1);
+        assert_eq!(to.prepared("b"), Prepared::HardwareChanged);
+        // Les siens restent.
+        fs::write(from.file(), sample(2)).unwrap();
+        assert!(!to.adopt(&from).unwrap());
+        assert_eq!(fs::read(to.file()).unwrap(), sample(1));
+
+        // Un fichier abîmé ne se copie pas.
+        let other = store("copie-abimee");
+        fs::write(from.file(), b"abime").unwrap();
+        assert!(other.adopt(&from).is_err());
+        assert_eq!(other.prepared("b"), Prepared::Never);
     }
 
     #[test]

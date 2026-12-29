@@ -23,6 +23,7 @@ mod workshop;
 
 pub use catalog::{DsCatalog, DsOffers};
 pub use controls::DsControls;
+use drone_bf_link::EepromStore;
 use glam::DVec2;
 use hangar_core::workspace::Programs;
 pub use package::DsPackage;
@@ -510,6 +511,19 @@ pub struct DsApi {
     /// Duel en cours ou fini. `DS_ERROR_STATE` hors d'un duel, ou avant `start`. Suit `poll_events`,
     /// au rythme qu'on veut : les touches se jugent à chaque pas du vol, pas ici.
     pub get_duel: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsDuel) -> i32,
+    /// Met dans `out` `DS_PREPARED_*`. Mêmes `drone`, `world` et `workdir` que `open_tuner`. Lit
+    /// le disque, sans lancer Betaflight.
+    pub drone_prepared: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        drone: *const c_char,
+        world: *const c_char,
+        workdir: *const c_char,
+        out: *mut u32,
+    ) -> i32,
+    /// Donne à un drone sans réglages ceux d'un autre, dossiers `workdir` tous les deux. Des
+    /// réglages présents ne sont jamais remplacés. `copied` : 1 si la copie est faite.
+    pub copy_settings:
+        unsafe extern "C" fn(from: *const c_char, to: *const c_char, copied: *mut u32) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -609,6 +623,8 @@ static API: DsApi = DsApi {
     open_player_library,
     get_lesson_person,
     get_duel,
+    drone_prepared,
+    copy_settings,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -1078,6 +1094,47 @@ unsafe extern "C" fn open_tuner(
                 return DsTuner::open(c.drone(id)?, elf, workdir);
             }
             DsTuner::open_on(c.world(wanted(c, world)?.1)?, id, elf, workdir)
+        })
+    }
+}
+
+unsafe extern "C" fn drone_prepared(
+    c: *const DsCatalog,
+    drone: *const c_char,
+    world: *const c_char,
+    workdir: *const c_char,
+    out: *mut u32,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        control(c, |c| {
+            let (id, workdir) = (wanted(c, drone)?.1, profiles(workdir)?);
+            let world = match world.is_null() {
+                true => None,
+                false => Some(c.world(wanted(c, world)?.1)?),
+            };
+            put(
+                out,
+                tuning::prepared(&c.drone(id)?, workdir, world.as_ref()),
+            )
+        })
+    }
+}
+
+unsafe extern "C" fn copy_settings(
+    from: *const c_char,
+    to: *const c_char,
+    copied: *mut u32,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        control(&(), |()| {
+            let [from, to] = [profiles(from)?, profiles(to)?].map(|d| EepromStore::new(&d));
+            let done = to.adopt(&from);
+            put(
+                copied,
+                done.map_err(|e| Failure::Failed(e.to_string()))?.into(),
+            )
         })
     }
 }

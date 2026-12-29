@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 37;
+pub const DS_API_VERSION: u32 = 38;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -1279,6 +1279,12 @@ pub const DS_TUNER_RESET: u32 = 1;
 pub const DS_TUNER_RESTORE: u32 = 2;
 /// Remet les seuls réglages sans lesquels le drone ne vole pas juste.
 pub const DS_TUNER_REPAIR: u32 = 3;
+
+/// `drone_prepared` : aucun réglage Betaflight pour ce drone.
+pub const DS_PREPARED_NEVER: u32 = 0;
+pub const DS_PREPARED_READY: u32 = 1;
+/// Des pièces ont changé depuis la dernière lecture de ses réglages par `open_tuner`.
+pub const DS_PREPARED_CHANGED: u32 = 2;
 
 /// Dernière demande refusée : le fichier du pilote n'a pas changé.
 pub const DS_TUNING_OK: u32 = 0;

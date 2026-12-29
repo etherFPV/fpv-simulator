@@ -1184,6 +1184,10 @@ static void vol(const char *base, char **a) {
   VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK);
   dormir(0.1);
   VERIFIER(api->get_weather(s, &w) == DS_ERROR_STATE && api->sample_wind(s, p[0], 1, 0, v1[0]) == DS_OK && v1[0][0] == 0);
+  /* Premier vol : ses réglages sont notés faits pour ce drone, donc pas pour un autre. */
+  uint32_t reglages = 9;
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, a[2], &reglages) == DS_OK && reglages == DS_PREPARED_READY);
+  VERIFIER(api->drone_prepared(c, "reference-5inch-6s", NULL, a[2], &reglages) == DS_OK && reglages == DS_PREPARED_CHANGED);
   VERIFIER(api->close_catalog(c) == DS_OK);
   DsStats m;
   VERIFIER(api->get_stats(s, &m) == DS_OK && m.steps > 1000);
@@ -2179,6 +2183,14 @@ static void reglages(const char *base) {
   VERIFIER(api->open_tuner(c, "absent", NULL, "x", "x", &t, NULL, 0) == DS_ERROR_FAILED && !t);
   VERIFIER(api->open_tuner(c, "5inch-6s", NULL, "x", "x", NULL, NULL, 0) == DS_ERROR_ARGUMENT);
   VERIFIER(api->open_tuner(c, "5inch-6s", "absent", "x", "x", &t, NULL, 0) == DS_ERROR_FAILED && !t);
+  uint32_t etat = 9;
+  VERIFIER(api->drone_prepared(NULL, "5inch-6s", NULL, "x", &etat) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, "", &etat) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, "x", NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->drone_prepared(c, "absent", NULL, "x", &etat) == DS_ERROR_FAILED && etat == 9);
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, "x", &etat) == DS_OK && etat == DS_PREPARED_NEVER);
+  VERIFIER(api->copy_settings("x", "", &etat) == DS_ERROR_ARGUMENT && api->copy_settings(NULL, "x", &etat) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->copy_settings("absent", "x", &etat) == DS_OK && !etat);
   VERIFIER(api->open_tuner(c, "5inch-6s", "mars", "x", "x", &t, pourquoi, sizeof pourquoi) == DS_ERROR_FAILED && strstr(pourquoi, "mars-5kg"));
   VERIFIER(api->close_catalog(c) == DS_OK);
   VERIFIER(api->tuner_view(NULL, &vue) == DS_ERROR_ARGUMENT);
@@ -2250,10 +2262,15 @@ static void reglages_vrais(const char *base, char **a) {
   snprintf(dossier, sizeof dossier, "%s-reglages", a[2]);
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
   VERIFIER(api->open_tuner(c, "5inch-6s", NULL, a[0], dossier, &t, NULL, 0) == DS_OK);
-  VERIFIER(api->close_catalog(c) == DS_OK);
+  uint32_t etat = 9;
   VERIFIER(api->tuner_do(t, DS_TUNER_READ, 0) == DS_ERROR_STATE); /* une demande à la fois */
   DsTunerView vue = attendre(t);
   VERIFIER(vue.has_tuning && !vue.problem && !vue.done && !vue.open_network);
+  /* Réglages vus : le drone est prêt. Un autre matériel dans le même dossier se voit. */
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, dossier, &etat) == DS_OK && etat == DS_PREPARED_READY);
+  VERIFIER(api->drone_prepared(c, "reference-5inch-6s", NULL, dossier, &etat) == DS_OK && etat == DS_PREPARED_CHANGED);
+  VERIFIER(api->drone_prepared(c, "5inch-6s", "titan", dossier, &etat) == DS_OK && etat == DS_PREPARED_NEVER);
+  VERIFIER(api->close_catalog(c) == DS_OK);
   VERIFIER(api->tuner_apply(t, NULL) == DS_ERROR_ARGUMENT);
   VERIFIER(api->tuner_do(t, DS_TUNER_REPAIR + 1, 0) == DS_ERROR_ARGUMENT);
   const DsTuning origine = vue.tuning;
@@ -2287,8 +2304,18 @@ static void reglages_vrais(const char *base, char **a) {
   const double debut = maintenant();
   VERIFIER(api->close_tuner(t) == DS_OK && maintenant() - debut < 3);
 
-  /* Titan : son préréglage est lu, un réglage y reste, et rien de la Terre ne bouge. */
+  /* La copie d'un drone reçoit les mêmes octets, une seule fois. */
   char ordre[2048];
+  snprintf(ordre, sizeof ordre, "rm -rf '%s-copie'", dossier);
+  VERIFIER(system(ordre) == 0);
+  char copie[600];
+  snprintf(copie, sizeof copie, "%s-copie", dossier);
+  VERIFIER(api->copy_settings(dossier, copie, &etat) == DS_OK && etat == 1);
+  VERIFIER(api->copy_settings(dossier, copie, &etat) == DS_OK && etat == 0);
+  snprintf(ordre, sizeof ordre, "cmp '%s/eeprom.bin' '%s/eeprom.bin'", dossier, copie);
+  VERIFIER(system(ordre) == 0);
+
+  /* Titan : son préréglage est lu, un réglage y reste, et rien de la Terre ne bouge. */
   snprintf(ordre, sizeof ordre, "rm -rf '%s-terre' && cp -r '%s' '%s-terre'", dossier, dossier, dossier);
   VERIFIER(system(ordre) == 0);
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);

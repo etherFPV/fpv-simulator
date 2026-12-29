@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 37
+#define DS_API_VERSION 38
 
 #define DS_OK 0
 
@@ -1049,6 +1049,18 @@
  Remet les seuls réglages sans lesquels le drone ne vole pas juste.
  */
 #define DS_TUNER_REPAIR 3
+
+/*
+ `drone_prepared` : aucun réglage Betaflight pour ce drone.
+ */
+#define DS_PREPARED_NEVER 0
+
+#define DS_PREPARED_READY 1
+
+/*
+ Des pièces ont changé depuis la dernière lecture de ses réglages par `open_tuner`.
+ */
+#define DS_PREPARED_CHANGED 2
 
 /*
  Dernière demande refusée : le fichier du pilote n'a pas changé.
@@ -3252,6 +3264,20 @@ typedef struct DsApi {
    au rythme qu'on veut : les touches se jugent à chaque pas du vol, pas ici.
    */
   int32_t (*get_duel)(struct DsSession *s, double delay_s, struct DsDuel *out);
+  /*
+   Met dans `out` `DS_PREPARED_*`. Mêmes `drone`, `world` et `workdir` que `open_tuner`. Lit
+   le disque, sans lancer Betaflight.
+   */
+  int32_t (*drone_prepared)(const struct DsCatalog *c,
+                            const char *drone,
+                            const char *world,
+                            const char *workdir,
+                            uint32_t *out);
+  /*
+   Donne à un drone sans réglages ceux d'un autre, dossiers `workdir` tous les deux. Des
+   réglages présents ne sont jamais remplacés. `copied` : 1 si la copie est faite.
+   */
+  int32_t (*copy_settings)(const char *from, const char *to, uint32_t *copied);
 } DsApi;
 
 #ifdef __cplusplus

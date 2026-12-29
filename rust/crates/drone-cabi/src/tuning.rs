@@ -4,8 +4,8 @@ use crate::catalog::World;
 use crate::session::{Failure, check_drone, isolated, text};
 use crate::types::*;
 use drone_bf_link::{
-    AngleSwitch, AxisRates, EepromStore, LinkError, Network, Preset, Rates, RatesType, Required,
-    SitlPaths, ThrottleLimit, Tuning, TuningError, TuningState, VersionReason,
+    AngleSwitch, AxisRates, EepromStore, LinkError, Network, Prepared, Preset, Rates, RatesType,
+    Required, SitlPaths, ThrottleLimit, Tuning, TuningError, TuningState, VersionReason,
 };
 use drone_runtime::catalog::DroneContent;
 use std::path::PathBuf;
@@ -55,6 +55,7 @@ impl DsTuner {
                 Err(_) if forced => None,
                 Err(_) => Some(Network::Shared),
             },
+            hardware: drone.params.physics_hash(),
             required: Required {
                 yaw_motors_reversed: drone.params.bf_required.yaw_motors_reversed,
             },
@@ -110,6 +111,16 @@ impl DsTuner {
         }
         view.busy = 1;
         Ok(())
+    }
+}
+
+/// `DS_PREPARED_*`. `world` : comme `DsTuner::open_on`. Ne lit que deux petits fichiers.
+pub fn prepared(drone: &DroneContent, workdir: PathBuf, world: Option<&World>) -> u32 {
+    let workdir = world.map_or(workdir.clone(), |w| workdir.join(&w.planet.id));
+    match EepromStore::new(&workdir).prepared(&drone.params.physics_hash()) {
+        Prepared::Never => DS_PREPARED_NEVER,
+        Prepared::Ready => DS_PREPARED_READY,
+        Prepared::HardwareChanged => DS_PREPARED_CHANGED,
     }
 }
 
@@ -182,6 +193,8 @@ struct Bench {
     network: Option<Network>,
     paths: SitlPaths,
     required: Required,
+    /// Empreinte du drone tel qu'il est monté.
+    hardware: String,
     state: Option<TuningState>,
 }
 
@@ -214,6 +227,8 @@ impl Bench {
         match state {
             Ok(state) => {
                 self.state = Some(state);
+                // Le pilote voit ces réglages. Raté : le drone reste à contrôler, rien de plus.
+                let _ = EepromStore::new(&self.paths.workdir).note_hardware(&self.hardware);
                 Ok(())
             }
             // L'écran montre alors les vraies valeurs, et le pilote peut recommencer.
@@ -512,6 +527,7 @@ mod tests {
                 settings: String::new(),
                 workdir: dir.into(),
             },
+            hardware: String::new(),
             required: Required {
                 yaw_motors_reversed: false,
             },

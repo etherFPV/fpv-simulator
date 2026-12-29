@@ -759,6 +759,8 @@ impl DsSession {
                 self.events.push_back(news);
             }
         }
+        // Un échec ne gêne pas le vol : les menus diront seulement moins de choses.
+        let _ = EepromStore::new(&workdir).note_first_hardware(&params.physics_hash());
         let program = elf.clone();
         let camera = params.camera.clone();
         let config = SessionConfig {
