@@ -1810,6 +1810,12 @@ typedef struct DsWeather {
    `DS_PRECIPITATION_*`
    */
   uint32_t precipitation;
+  /*
+   1 : le drone part d'une maison fermée. Aucun vent n'y entre : ne parler ni de lui, ni du
+   dehors.
+   */
+  uint32_t closed;
+  uint32_t reserved;
 } DsWeather;
 
 /*

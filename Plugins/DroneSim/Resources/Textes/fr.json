@@ -74,7 +74,6 @@
 	"droit.reste": "Pas la place de remettre le drone à l'endroit ici : « Réapparaître », dans la pause, le ramène au départ",
 	"meteo.aucun_vent": "Aucun vent",
 	"meteo.vent": "Vent supposé : {vent} m/s {direction}, rafales vers {rafale}, à 10 m",
-	"meteo.dehors": "Dehors. {vent}",
 	"meteo.murs": "Le vent suit les murs et les arbres, effet supposé",
 	"meteo.sans_abri": "Murs et arbres n'abritent pas du vent sur cette carte",
 	"meteo.pluie": "Pluie supposée : {debit} mm/h. La pluie ne change pas le vol",

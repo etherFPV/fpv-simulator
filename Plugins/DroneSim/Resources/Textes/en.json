@@ -74,7 +74,6 @@
 	"droit.reste": "No room to set the drone upright here: “Respawn”, in the pause menu, brings it back to the start",
 	"meteo.aucun_vent": "No wind",
 	"meteo.vent": "Assumed wind: {vent} m/s {direction}, gusts to {rafale}, at 10 m",
-	"meteo.dehors": "Outside. {vent}",
 	"meteo.murs": "The wind follows walls and trees, assumed effect",
 	"meteo.sans_abri": "Walls and trees give no shelter from the wind on this map",
 	"meteo.pluie": "Rain (assumed): {debit} mm/h. Rain does not change the flight",

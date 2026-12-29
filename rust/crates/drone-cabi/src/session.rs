@@ -12,6 +12,7 @@ use drone_core::{Environment, World, contact_points};
 use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
 use drone_pilot::versus::MAX_RIVALS;
+use drone_pilot::wind::house_is_closed;
 use drone_power::BatteryAlert;
 use drone_radio::{ArmBlock, Owner, OwnerRefusal, RadioStatus, ResumeBlock};
 use drone_rules::DuelMode;
@@ -62,6 +63,8 @@ struct Map {
     bottom_z: f64,
     /// Gardé pour le vent autour des obstacles. `None` : sol plat.
     scene: Option<Arc<Scene>>,
+    /// Le départ est dans une maison fermée.
+    closed: bool,
 }
 
 impl Map {
@@ -176,6 +179,7 @@ impl DsSession {
                 footprint: None,
                 bottom_z: f64::NEG_INFINITY,
                 scene: None,
+                closed: false,
             },
             map_loaded: false,
             returning: false,
@@ -946,6 +950,8 @@ impl DsSession {
                 Some(Fall::Rain) => DS_PRECIPITATION_RAIN,
                 Some(Fall::Snow) => DS_PRECIPITATION_SNOW,
             },
+            closed: self.map.closed.into(),
+            reserved: 0,
         })
     }
 
@@ -1576,6 +1582,27 @@ pub fn build(setup: Setup) -> Result<Arc<Weather>, Failure> {
     Ok(Arc::new(weather))
 }
 
+/// Vrai si ce départ est dans une maison fermée. Le calcul du vent, long sur une grande carte, n'a
+/// lieu que sous un toit, à 20 m au plus [Supposé].
+fn starts_indoors(scene: &Scene, world: &World, start: DVec3) -> bool {
+    // Au-dessus du drone posé, sous les plafonds.
+    let at = start + DVec3::Z;
+    if world.ray(at, at + DVec3::Z * 20.0).is_none() {
+        return false;
+    }
+    let calm = include_str!("../../../../extensions/etherfpv.base/data/weather/calme.toml");
+    let Ok(scenario) = Scenario::from_toml(calm) else {
+        return false;
+    };
+    let setup = Setup {
+        seed: scenario.seed,
+        scenario,
+        shelter: 0.0,
+        ground_z_m: start.z,
+    };
+    house_is_closed(setup, scene, at)
+}
+
 fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, String> {
     let id = map_hash(dscol, course);
     if expected.is_some_and(|e| e != id) {
@@ -1595,6 +1622,11 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
         let text = str::from_utf8(course).map_err(|e| e.to_string())?;
         Some(Course::from_json(text).map_err(|e| e.to_string())?)
     };
+    let start = parsed.as_ref().map(|c: &Course| c.start.position_m);
+    let closed = scene
+        .as_ref()
+        .zip(start)
+        .is_some_and(|(scene, start)| starts_indoors(scene, &world, start.into()));
     Ok(Map {
         world,
         id,
@@ -1602,6 +1634,7 @@ fn load(dscol: &[u8], course: &[u8], expected: Option<[u8; 32]>) -> Result<Map, 
         footprint,
         bottom_z,
         scene,
+        closed,
     })
 }
 
@@ -1915,6 +1948,38 @@ mod tests {
                 (DS_SHAPE_BOX, [10.0, 137.0, 3.0], half[1]),
             ]
         );
+    }
+
+    /// Une maison fermée se sait, qu'il y ait du vent ou non ; une ruine et le plein air n'en sont pas.
+    #[test]
+    fn only_a_start_in_a_closed_house_is_told() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
+            panic!("catalogue de base refusé")
+        };
+        for (name, closed) in [("maison", 1), ("piece", 1), ("anneau-10", 0), ("bando", 0)] {
+            let package = catalog.package(name.as_bytes()).ok().unwrap();
+            let course = package.course.to_json().unwrap();
+            let mut s = DsSession::new(None);
+            assert!(
+                s.set_weather(catalog.weather(b"calme").ok(), None, 0.0)
+                    .is_ok()
+            );
+            assert_eq!(s.weather().ok().unwrap().closed, 0, "sans carte");
+            let started = s.load_map(&package.scene.to_bytes(), course.as_bytes(), None);
+            assert!(started.is_ok());
+            while s.loading.is_some() {
+                assert!(s.events(8).all(|e| e.kind != DS_EVENT_REQUEST_FAILED));
+            }
+            for sky in ["calme", "venteux"] {
+                assert!(
+                    s.set_weather(catalog.weather(sky.as_bytes()).ok(), None, 1.0)
+                        .is_ok()
+                );
+                s.weather.wait();
+                assert_eq!(s.weather().ok().unwrap().closed, closed, "{name}, {sky}");
+            }
+        }
     }
 
     /// Le joueur et ses adversaires sentent le même vent, derrière les mêmes murs.

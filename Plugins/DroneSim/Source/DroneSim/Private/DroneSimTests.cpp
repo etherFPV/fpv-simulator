@@ -926,6 +926,13 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
 	DsWeather Calm = {};
 	TestEqual(TEXT("calme"), DroneSim::WindText(Calm, false), FString(TEXT("Aucun vent")));
+	for (const double Gust : { 0.0, 9.0 })
+	{
+		DsWeather Indoors = {};
+		Indoors.gust_mps = Gust;
+		Indoors.closed = 1;
+		TestTrue(TEXT("maison fermée : ni vent, ni dehors"), DroneSim::WindText(Indoors, false).IsEmpty());
+	}
 	return true;
 }
 

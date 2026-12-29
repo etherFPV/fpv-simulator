@@ -2,6 +2,7 @@
 use content_id::ContentId;
 use drone_runtime::Weather;
 use drone_runtime::catalog::ContentCatalog;
+use dscol::Scene;
 use glam::DVec3;
 use map_format::Package;
 use std::sync::Arc;
@@ -29,9 +30,13 @@ pub fn is_closed(weather: &Weather, map: &Package, at: DVec3) -> bool {
     if !weather.is_calm() {
         return weather.wind(0, at) == DVec3::ZERO;
     }
-    let mut setup = weather.setup().clone();
+    house_is_closed(weather.setup().clone(), &map.scene, at)
+}
+
+/// La même question sans météo volée : un vent d'essai de 5 m/s souffle sur ce décor.
+pub fn house_is_closed(mut setup: Setup, scene: &Scene, at: DVec3) -> bool {
     (setup.scenario.wind_mps, setup.scenario.gust_mps) = (5.0, 5.0);
-    let walls = Weather::around(setup, &map.scene);
+    let walls = Weather::around(setup, scene);
     walls.is_some_and(|w| w.wind(0, at) == DVec3::ZERO)
 }
 

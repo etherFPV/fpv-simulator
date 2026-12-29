@@ -19,7 +19,7 @@ _Static_assert(offsetof(DsSeatState, position_m) == 24, "position_m");
 _Static_assert(offsetof(DsSeatState, battery_v) == 136, "battery_v");
 _Static_assert(offsetof(DsSeatState, channels) == 188, "channels");
 _Static_assert(offsetof(DsSeatState, weather_time_s) == 224, "weather_time_s");
-_Static_assert(sizeof(DsWeather) == 120, "DsWeather");
+_Static_assert(sizeof(DsWeather) == 128, "DsWeather");
 _Static_assert(offsetof(DsWeather, shelter) == 88, "shelter");
 _Static_assert(sizeof(DsGameState) == 208, "DsGameState");
 _Static_assert(offsetof(DsGameState, has_delta) == 56, "has_delta");

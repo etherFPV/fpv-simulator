@@ -17,6 +17,7 @@ drone-power.workspace = true
 drone-rules.workspace = true
 drone-runtime.workspace = true
 drone-course.workspace = true
+dscol.workspace = true
 glam.workspace = true
 libc.workspace = true
 libm.workspace = true

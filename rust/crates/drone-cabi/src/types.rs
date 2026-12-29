@@ -713,6 +713,10 @@ pub struct DsWeather {
     pub obstacles: u32,
     /// `DS_PRECIPITATION_*`
     pub precipitation: u32,
+    /// 1 : le drone part d'une maison fermée. Aucun vent n'y entre : ne parler ni de lui, ni du
+    /// dehors.
+    pub closed: u32,
+    pub reserved: u32,
 }
 
 /// Nœuds rendus en un appel de `package_roofs`.
@@ -1547,7 +1551,7 @@ const _: () = {
     assert!(offset_of!(DsSeatState, battery_v) == 136);
     assert!(offset_of!(DsSeatState, channels) == 188);
     assert!(offset_of!(DsSeatState, weather_time_s) == 224);
-    assert!(size_of::<DsWeather>() == 120);
+    assert!(size_of::<DsWeather>() == 128);
     assert!(size_of::<DsGameState>() == 208);
     assert!(offset_of!(DsGameState, ghost_position_m) == 120);
     assert!(size_of::<DsRecordQuery>() == 64);

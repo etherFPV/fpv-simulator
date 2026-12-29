@@ -215,9 +215,12 @@ case "${1:-}" in
         preparer
         carte="$(generer "$k" "$CARTES/$k.json")"
         [ -d "$carte" ] || { echo "ÉCHEC : carte $k non générée" >&2; exit 1; }
-        vol_essai -DroneModele=whoop-65-1s "-DroneCarte=$carte"
-        grep -ahoE 'DRONESIM_(CHOC|PARCOURS|SON|ECLAIRAGE).*|Carte générée.*|Carte refusée.*' "$J/journal.txt" | sed "s/^/$k : /" || true
-        [ "$k" = ouverte ] && lumiere=soleil || lumiere=lampes
+        vol_essai -DroneModele=whoop-65-1s "-DroneCarte=$carte" -DroneMeteo=venteux
+        grep -ahoE 'DRONESIM_(CHOC|PARCOURS|SON|ECLAIRAGE|METEO).*|Carte générée.*|Carte refusée.*' "$J/journal.txt" | sed "s/^/$k : /" || true
+        # Il vente dehors : dans la maison fermée, l'écran n'en dit rien.
+        [ "$k" = ouverte ] && lumiere=soleil dit='ferme=0 texte=Vent' || lumiere=lampes dit='ferme=1 texte=$'
+        grep -aqE "DRONESIM_METEO .* $dit" "$J/journal.txt" ||
+          { echo "ÉCHEC : vent annoncé ($k), « $dit » attendu, voir $J" >&2; exit 1; }
         grep -aq "DRONESIM_ECLAIRAGE $lumiere" "$J/journal.txt" ||
           { echo "ÉCHEC : éclairage attendu : $lumiere ($k), voir $J" >&2; exit 1; }
         # Maison ouverte : vol d'extérieur, tout droit.
@@ -627,6 +630,9 @@ case "${1:-}" in
     meteos="$(grep -aoE 'DRONESIM_METEO .*' "$J/Vols.txt" | sed -E 's/.*choix=([^ ]+).*(murs=[0-9]).*/\1 \2/' | paste -sd ' ')"
     [ "$meteos" = "etherfpv.base/venteux murs=1 etherfpv.base/venteux murs=1" ] ||
       { echo "ÉCHEC : météos inattendues : $meteos" >&2; exit 1; }
+    dits="$(grep -aoE 'DRONESIM_METEO .*' "$J/Vols.txt" | sed -E 's/.*(ferme=.*)/\1/' | paste -sd '|')"
+    [[ "$dits" =~ ^ferme=0\ texte=Vent[^|]*\|ferme=1\ texte=$ ]] ||
+      { echo "ÉCHEC : vent dit dehors, et rien dans la maison fermée : $dits" >&2; exit 1; }
     vents="$(grep -aoE 'DRONESIM_VENT drone=[0-9.]+' "$J/Vols.txt" | sed 's/.*=//' | paste -sd ' ')"
     [[ "$vents" =~ ^[0-9.]+\ 0\.0$ && "$vents" != 0.0* ]] || { echo "ÉCHEC : vent sur le drone, dehors puis dans la maison : $vents" >&2; exit 1; }
     modes="$(grep -aoE 'DRONESIM_MODE choix=[^ ]+' "$J/Vols.txt" | sed 's/.*=//' | paste -sd ' ')"
