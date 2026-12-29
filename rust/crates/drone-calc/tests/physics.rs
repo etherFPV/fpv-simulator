@@ -121,7 +121,7 @@ fn sensitivity() {
     assert!(after.battery.r0_ohm < 0.7 * before.battery.r0_ohm);
 
     let mut b = base.clone();
-    b.part("frame/generic").shape = Shape::Box {
+    b.part("frame/generic-arms").shape = Shape::Box {
         size_m: [0.22, 0.06, 0.03],
     };
     let after = b.physics().params;
