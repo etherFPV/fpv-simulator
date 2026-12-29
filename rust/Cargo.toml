@@ -12,7 +12,7 @@ publish = false
 
 [workspace.dependencies]
 arrayvec = { version = "0.7", default-features = false }
-rtrb = "0.3"
+rtrb = "0.4"
 triple_buffer = "9"
 base64 = "0.22"
 blake3 = "1.8"
