@@ -145,9 +145,25 @@ FString FDroneSimBench::FindApp()
 	return Found ? *Found / Name : FString();
 }
 
-bool FDroneSimBench::OpenApp(const FString& App)
+bool FDroneSimBench::OpenSite(const FString& Address)
 {
-	FProcHandle Handle = FPlatformProcess::CreateProc(*App, TEXT(""), /*bLaunchDetached=*/true, false, false, nullptr, 0, nullptr, nullptr);
+#if PLATFORM_LINUX
+	// `LaunchURL` ne dit pas que `xdg-open` manque.
+	TArray<FString> Folders;
+	FPlatformMisc::GetEnvironmentVariable(TEXT("PATH")).ParseIntoArray(Folders, TEXT(":"));
+	Folders.Add(TEXT("/usr/bin"));
+	const FString* Found = Folders.FindByPredicate([](const FString& One) { return FPaths::FileExists(One / TEXT("xdg-open")); });
+	return Found && OpenApp(*Found / TEXT("xdg-open"), Address);
+#else
+	FString Error;
+	FPlatformProcess::LaunchURL(*Address, nullptr, &Error);
+	return Error.IsEmpty();
+#endif
+}
+
+bool FDroneSimBench::OpenApp(const FString& App, const FString& Arguments)
+{
+	FProcHandle Handle = FPlatformProcess::CreateProc(*App, *Arguments, /*bLaunchDetached=*/true, false, false, nullptr, 0, nullptr, nullptr);
 	const bool bOpened = Handle.IsValid();
 	FPlatformProcess::CloseProc(Handle);
 	return bOpened;

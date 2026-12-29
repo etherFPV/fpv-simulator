@@ -55,7 +55,8 @@ bool FDroneUiHangarTest::RunTest(const FString&)
 			TestTrue(TEXT("et retour ici, sur sa ligne"), H.In(EDroneUiScreen::Hangar) && H.Menu->Selected() == (int32)Row);
 		}
 		H.Press(EDroneUiHangar::Betaflight);
-		H.Play({ Down, Accept, Accept, Back });
+		H.Menu->Hover((int32)EDroneUiBenchRow::Quick);
+		H.Play({ Accept, Accept, Back });
 		TestTrue(TEXT("réglages rapides, depuis l'établi"), H.In(EDroneUiScreen::Betaflight));
 		H.Play({ Back });
 		TestTrue(TEXT("même après un écran plus profond"), H.In(EDroneUiScreen::Hangar));

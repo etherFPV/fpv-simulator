@@ -534,6 +534,45 @@ fn a_web_page_never_reaches_betaflight() {
     assert_eq!(&answer, b"$M>");
 }
 
+/// Demande d'un navigateur, écrite depuis cette page.
+fn from_page(origin: &str) -> Vec<u8> {
+    format!(
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1:5761\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Origin: {origin}\r\nSec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: binary\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+/// Le site officiel parle à Betaflight ; une autre page, même par WebSocket, jamais.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn only_the_official_site_reaches_betaflight() {
+    let mut f = Flight::start_hidden("relais-site");
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    // `$M<`, version de l'API demandée, masque nul.
+    let version = b"\x82\x86\0\0\0\0$M<\0\x01\x01";
+    let mut other = web(&[&from_page("https://exemple.com"), version]);
+    let mut answer = [0; 64];
+    let read = other.read(&mut answer);
+    assert!(!matches!(read, Ok(1..)), "{read:?}");
+    // Un client muet ne garde pas la place.
+    let _silent = web(&[]);
+    let mut site = web(&[&from_page("https://app.betaflight.com"), version]);
+    let mut seen = vec![];
+    let end = Instant::now() + Duration::from_secs(5);
+    while !seen.windows(3).any(|w| w == b"$M>") && Instant::now() < end {
+        let n = site.read(&mut answer).unwrap();
+        assert!(n > 0, "coupé : {seen:?}");
+        seen.extend(&answer[..n]);
+    }
+    assert!(seen.starts_with(b"HTTP/1.1 101 "), "{seen:?}");
+    // Fermé par le site : la place est rendue au logiciel de bureau.
+    site.write_all(b"\x88\x80\0\0\0\0").unwrap();
+    drop(site);
+    assert_eq!(ask("craft_name").as_deref(), Some("-"));
+}
+
 /// 5761 pris par un autre programme : dit une fois, et le vol a lieu.
 #[test]
 #[ignore = "vrai Betaflight"]

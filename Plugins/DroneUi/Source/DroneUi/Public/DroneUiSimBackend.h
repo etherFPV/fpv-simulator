@@ -73,6 +73,7 @@ public:
 	virtual FDroneUiBench Bench() override;
 	virtual bool FindApp() override;
 	virtual bool OpenApp() override;
+	virtual bool OpenSite(const FString& Address) override;
 	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const override;
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const override;
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;

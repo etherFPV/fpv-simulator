@@ -890,7 +890,7 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	auto Link = [&](const TCHAR* What, const TCHAR* Value) { Until(What, [Row, Value](const FDroneUiModel& M) { return Row(M, EDroneUiBenchRow::Usb).StartsWith(TEXT("Branché")) && Row(M, EDroneUiBenchRow::Link) == Value; }, 60); };
 	const TSharedRef<FRealApp> App = MakeShared<FRealApp>();
 	Link(TEXT("USB branché, port libre"), TEXT("Libre"));
-	S.Press({ EKeys::Enter });
+	S.Press({ EKeys::Down, EKeys::Enter });
 	S.Check(TEXT("logiciel ouvert"), [](const FDroneUiModel& M) { return M.Subtitle().Contains(TEXT("Logiciel ouvert")); });
 	S.Photo(TEXT("etabli-nuit"));
 	S.Steps.Add({ TEXT("connexion"), [this, App, Row, Ui = S.Ui]

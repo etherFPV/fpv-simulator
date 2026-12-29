@@ -112,6 +112,13 @@ bool FDroneUiSimBackend::OpenApp()
 	return FDroneSimBench::OpenApp(BetaflightApp);
 }
 
+bool FDroneUiSimBackend::OpenSite(const FString& Address)
+{
+	const bool bOpened = FDroneSimBench::OpenSite(Address);
+	UE_CLOG(!bOpened, LogDroneUiTuner, Warning, TEXT("DRONEUI_ETABLI navigateur introuvable"));
+	return bOpened;
+}
+
 FDroneUiTuning FDroneUiSimBackend::TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const
 {
 	return FromSim(FDroneSimTuner::Preset(Type, Preset, ToSim(From)));

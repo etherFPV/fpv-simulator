@@ -61,6 +61,8 @@ public:
 	virtual FDroneUiBench Bench() override { return BenchDrone.IsEmpty() ? FDroneUiBench() : FakeBench; }
 	virtual bool FindApp() override { return FakeBench.bInstalled; }
 	virtual bool OpenApp() override { ++AppOpened; return bAppOpens; }
+	virtual bool OpenSite(const FString& Address) override { Site = Address; return bAppOpens; }
+	FString Site;
 	FDroneUiBench FakeBench{ .bReady = true, .App = EDroneUiApp::Free, .bInstalled = true };
 	/** Drone et monde sur l'établi, ou vide. */
 	FString BenchDrone;

@@ -47,6 +47,13 @@ bool FDroneUiBenchTest::RunTest(const FString&)
 	TestEqual(TEXT("manches poussés : la sélection reste"), M.Selected(), 0);
 	Fake->FakeStick.Reset();
 
+	const FString Site = TEXT("https://app.betaflight.com/?connect=ws://127.0.0.1:5761");
+	Press(EDroneUiBenchRow::Web);
+	TestTrue(TEXT("site officiel ouvert, rien de copié"), Fake->Site == Site && Fake->Copied.IsEmpty() && Says(TEXT("etabli.site")));
+	Fake->bAppOpens = false;
+	Press(EDroneUiBenchRow::Web);
+	TestTrue(TEXT("pas de navigateur : adresse copiée"), Fake->Copied == Site && Says(TEXT("etabli.site.refuse")));
+	Fake->bAppOpens = true;
 	Press(EDroneUiBenchRow::App);
 	TestTrue(TEXT("logiciel ouvert"), Fake->AppOpened == 1 && Says(TEXT("etabli.ouvert")));
 	Fake->bAppOpens = false;
@@ -58,6 +65,9 @@ bool FDroneUiBenchTest::RunTest(const FString&)
 	TestTrue(TEXT("connecté, ordres montrés"), Value(EDroneUiBenchRow::Link) == TEXT("Connecté") && Value(EDroneUiBenchRow::Motors) == TEXT("0 · 0 · 37 · 0 %"));
 	Press(EDroneUiBenchRow::App);
 	TestTrue(TEXT("un seul logiciel"), Fake->AppOpened == 2 && Says(TEXT("etabli.deja")));
+	Fake->Site.Empty();
+	Press(EDroneUiBenchRow::Web);
+	TestTrue(TEXT("pas de second client"), Fake->Site.IsEmpty() && Says(TEXT("etabli.deja")));
 	Press(EDroneUiBenchRow::Quick);
 	TestTrue(TEXT("réglages rapides refusés tant qu'il est connecté"), M.Screen() == EDroneUiScreen::Bench && Says(TEXT("etabli.encore")));
 	Play({ Back });
@@ -78,6 +88,18 @@ bool FDroneUiBenchTest::RunTest(const FString&)
 		M.Tick(Now += 0.1);
 		TestTrue(Key, Says(Key) && Value(EDroneUiBenchRow::Save) == TEXT("Aucune reçue"));
 	}
+	Fake->bAppOpens = true;
+	Fake->Site.Empty();
+	Real.bOpenNetwork = true;
+	M.Tick(Now += 0.1);
+	Press(EDroneUiBenchRow::Web);
+	TestTrue(TEXT("sans relais : le site reste fermé, et c'est dit"), Fake->Site.IsEmpty() && Says(TEXT("etabli.site.ferme")));
+	Real.bOpenNetwork = false;
+	Real.bShut = true;
+	M.Tick(Now += 0.1);
+	Press(EDroneUiBenchRow::Web);
+	TestTrue(TEXT("port pris : pareil"), Fake->Site.IsEmpty() && Says(TEXT("etabli.occupe.detail")));
+	Real.bShut = false;
 	Real.When = FDateTime(2026, 12, 29, 14, 5, 9);
 	Real.bSwitch = true;
 	M.Tick(Now += 0.1);

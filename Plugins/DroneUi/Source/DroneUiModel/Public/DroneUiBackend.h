@@ -251,6 +251,8 @@ public:
 	virtual bool FindApp() = 0;
 	/** Ouvre le logiciel officiel, à côté du jeu. */
 	virtual bool OpenApp() = 0;
+	/** Ouvre cette adresse dans le navigateur du joueur. */
+	virtual bool OpenSite(const FString& Address) = 0;
 	/** `From` avec ce type de rates et son préréglage : 0 doux, 1 normal, 2 vif. */
 	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const = 0;
 	/** Vitesse demandée manche à fond, °/s, limite comprise. `Axis` : roulis, tangage, lacet. */

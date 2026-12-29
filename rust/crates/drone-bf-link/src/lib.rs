@@ -24,6 +24,7 @@ mod required;
 mod space;
 mod status;
 mod tuning;
+mod web;
 
 pub use eeprom::{
     EepromDefect, EepromStore, EepromVersion, KEPT_VERSIONS, Prepared, Saved, VersionReason,

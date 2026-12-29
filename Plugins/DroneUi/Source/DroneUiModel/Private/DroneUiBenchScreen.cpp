@@ -4,6 +4,8 @@
 
 /** Où prendre le logiciel officiel : le jeu ne le télécharge jamais. */
 static const TCHAR* const OfficialAddress = TEXT("https://github.com/betaflight/betaflight-app/releases");
+/** Le site officiel, qui se connecte seul à l'adresse donnée. Le relais du jeu n'accepte que ce site : `drone-bf-link/src/web.rs`. */
+static const TCHAR* const OfficialSite = TEXT("https://app.betaflight.com/?connect=ws://127.0.0.1:5761");
 
 FString FDroneUiModel::BenchValue(int32 Row) const
 {
@@ -11,6 +13,7 @@ FString FDroneUiModel::BenchValue(int32 Row) const
 	{
 	case EDroneUiBenchRow::App:
 		return Texts.Get(Plugged.bInstalled ? TEXT("reglages.ouvrir") : TEXT("etabli.installer"));
+	case EDroneUiBenchRow::Web:
 	case EDroneUiBenchRow::Quick:
 		return Texts.Get(TEXT("reglages.ouvrir"));
 	case EDroneUiBenchRow::Usb:
@@ -35,6 +38,8 @@ FString FDroneUiModel::BenchSubtitle() const
 {
 	const EDroneUiBenchRow Row = (EDroneUiBenchRow)Selected();
 	const TCHAR* Key = Row == EDroneUiBenchRow::App && !Plugged.bInstalled ? TEXT("etabli.installer.detail")
+		: Row == EDroneUiBenchRow::Web && Plugged.bShut					   ? TEXT("etabli.occupe.detail")
+		: Row == EDroneUiBenchRow::Web && Plugged.bOpenNetwork			   ? TEXT("etabli.site.ferme")
 		: Row == EDroneUiBenchRow::Usb && Plugged.bFailed				   ? FailureKey()
 		: Row == EDroneUiBenchRow::Link && Plugged.bShut				   ? TEXT("etabli.occupe.detail")
 		: Row == EDroneUiBenchRow::Link && Plugged.bOpenNetwork			   ? TEXT("betaflight.reseau")
@@ -56,6 +61,21 @@ void FDroneUiModel::BenchAccept()
 			return;
 		}
 		OpenMore(EDroneUiScreen::Betaflight);
+	}
+	else if (Row == EDroneUiBenchRow::Web)
+	{
+		if (!bConnected && (Plugged.bShut || Plugged.bOpenNetwork))
+		{
+			// Sans le relais du jeu, personne ne parle WebSocket sur ce port.
+			Notify({ Plugged.bShut ? TEXT("etabli.occupe.detail") : TEXT("etabli.site.ferme"), {} });
+			return;
+		}
+		const bool bOpened = !bConnected && Backend->OpenSite(OfficialSite);
+		if (!bConnected && !bOpened)
+		{
+			Backend->Copy(OfficialSite);
+		}
+		Notify({ bConnected ? TEXT("etabli.deja") : bOpened ? TEXT("etabli.site") : TEXT("etabli.site.refuse"), {} });
 	}
 	else if (Row == EDroneUiBenchRow::App)
 	{

@@ -15,7 +15,7 @@ constexpr int32 DroneUiHangarRows = 5;
 enum class EDroneUiSetting : uint8 { Theme, Language };
 constexpr int32 DroneUiSettings = 2;
 /** Établi : le logiciel, les réglages rapides, l'état, puis l'aide. */
-enum class EDroneUiBenchRow : uint8 { App, Quick, Usb, Link, Save, Motors, First, Works, Absent };
+enum class EDroneUiBenchRow : uint8 { Web, App, Quick, Usb, Link, Save, Motors, Works, Absent };
 constexpr int32 DroneUiBenchRows = 9;
 /** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
 constexpr int32 DroneUiMoreScreens = 6;

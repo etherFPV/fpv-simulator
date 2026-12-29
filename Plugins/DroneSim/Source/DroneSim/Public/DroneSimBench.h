@@ -59,7 +59,9 @@ public:
 	/** Le logiciel officiel installé sur cette machine, ou vide. `DRONE_BETAFLIGHT_APP` le donne s'il est ailleurs. Lit le disque. */
 	static FString FindApp();
 	/** Le jeu ne l'arrête jamais, et ne change aucune de ses options. */
-	static bool OpenApp(const FString& App);
+	static bool OpenApp(const FString& App, const FString& Arguments = FString());
+	/** Ouvre cette adresse dans le navigateur. Faux : aucun moyen de l'ouvrir. */
+	static bool OpenSite(const FString& Address);
 
 private:
 	FDroneSimBench() = default;
