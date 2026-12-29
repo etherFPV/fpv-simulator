@@ -20,4 +20,4 @@ But : « Voler » ouvre le choix du drone. De là, voler tout de suite ou le pr�
   Fait : quatre hélices, à la taille du drone. La protection n’est pas dessinée : les fiches n’en disent rien.
 - [x] **5. Masse** : l'atelier compte 672 g pour son 5 pouces, le drone livré annonce 700 g. Trouver d'où vient l'écart, puis nommer chaque drone ou accorder les deux ; jamais changer la masse de vol pour un affichage.
 - [x] **6. Essais existants** : les parcours de menus passent par le nouvel écran, `essai-menus` compris.
-- [ ] **7. Contrôles** : `verifier.sh complet`, série Unreal, relecture indépendante, GitHub, fusion.
+- [x] **7. Contrôles** : `verifier.sh complet`, série Unreal, relecture indépendante, GitHub, fusion.
