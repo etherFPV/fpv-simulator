@@ -22,8 +22,8 @@ mod wind;
 mod workshop;
 
 pub use catalog::{DsCatalog, DsOffers};
+use content_id::LOCAL;
 pub use controls::DsControls;
-use drone_bf_link::EepromStore;
 use glam::DVec2;
 use hangar_core::workspace::Programs;
 pub use package::DsPackage;
@@ -466,10 +466,13 @@ pub struct DsApi {
     /// joueur, créé au besoin ; rien n'est écrit ailleurs. `headless` et `betaflight` : programmes
     /// du vol automatique, qui peuvent manquer. N'attend rien : `busy`, puis le premier modèle
     /// choisi et les listes remplies, ou `DS_WORKSHOP_FILES` si le dossier est illisible.
+    /// `settings` : `workdir` du 5 pouces livré. Une copie gardée reçoit une fois les réglages que
+    /// le pilote y a faits, dans `settings`, un tiret, puis l'identifiant du nouveau drone.
     pub open_workshop: unsafe extern "C" fn(
         data: *const c_char,
         headless: *const c_char,
         betaflight: *const c_char,
+        settings: *const c_char,
         out: *mut *mut DsWorkshop,
         error: *mut c_char,
         error_len: usize,
@@ -520,10 +523,6 @@ pub struct DsApi {
         workdir: *const c_char,
         out: *mut u32,
     ) -> i32,
-    /// Donne à un drone sans réglages ceux d'un autre, dossiers `workdir` tous les deux. Des
-    /// réglages présents ne sont jamais remplacés. `copied` : 1 si la copie est faite.
-    pub copy_settings:
-        unsafe extern "C" fn(from: *const c_char, to: *const c_char, copied: *mut u32) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -624,7 +623,6 @@ static API: DsApi = DsApi {
     get_lesson_person,
     get_duel,
     drone_prepared,
-    copy_settings,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -1109,31 +1107,14 @@ unsafe extern "C" fn drone_prepared(
     unsafe {
         control(c, |c| {
             let (id, workdir) = (wanted(c, drone)?.1, profiles(workdir)?);
+            let own = catalog::resolve(id)?.extension() == LOCAL;
             let world = match world.is_null() {
                 true => None,
                 false => Some(c.world(wanted(c, world)?.1)?),
             };
             put(
                 out,
-                tuning::prepared(&c.drone(id)?, workdir, world.as_ref()),
-            )
-        })
-    }
-}
-
-unsafe extern "C" fn copy_settings(
-    from: *const c_char,
-    to: *const c_char,
-    copied: *mut u32,
-) -> i32 {
-    // SAFETY: contrat de l'API.
-    unsafe {
-        control(&(), |()| {
-            let [from, to] = [profiles(from)?, profiles(to)?].map(|d| EepromStore::new(&d));
-            let done = to.adopt(&from);
-            put(
-                copied,
-                done.map_err(|e| Failure::Failed(e.to_string()))?.into(),
+                tuning::prepared(&c.drone(id)?, own, workdir, world.as_ref()),
             )
         })
     }
@@ -1174,6 +1155,7 @@ unsafe extern "C" fn open_workshop(
     data: *const c_char,
     headless: *const c_char,
     betaflight: *const c_char,
+    settings: *const c_char,
     out: *mut *mut DsWorkshop,
     error: *mut c_char,
     error_len: usize,
@@ -1185,7 +1167,7 @@ unsafe extern "C" fn open_workshop(
                 headless: path(headless)?,
                 betaflight: path(betaflight)?,
             };
-            DsWorkshop::open(&profiles(data)?, programs)
+            DsWorkshop::open(&profiles(data)?, programs, path(settings)?)
         })
     }
 }

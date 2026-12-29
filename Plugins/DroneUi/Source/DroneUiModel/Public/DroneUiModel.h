@@ -224,6 +224,8 @@ private:
 	FString HangarValue(int32 Row) const;
 	FString HangarSubtitle() const;
 	void HangarAccept();
+	/** Le drone est choisi d'abord : le monde le suit. */
+	void FollowDrone();
 	/** Relit l'état des réglages quand le drone montré change. */
 	void SyncHangar(bool bAgain);
 	/** Monde gardé s'il convient au drone, sinon le premier qui convient. */

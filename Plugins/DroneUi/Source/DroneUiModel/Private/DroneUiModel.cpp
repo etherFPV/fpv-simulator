@@ -836,6 +836,10 @@ void FDroneUiModel::Back()
 	}
 	else if (Current != EDroneUiScreen::Home)
 	{
+		if (Current == EDroneUiScreen::Hangar)
+		{
+			FollowDrone();
+		}
 		Open(Current == EDroneUiScreen::PreFlight ? EDroneUiScreen::Hangar : EDroneUiScreen::Home);
 	}
 }

@@ -48,15 +48,18 @@ pub enum VersionReason {
     Restore,
     /// Réglages d'origine du drone.
     Reset,
+    /// Reçus du drone dont celui-ci est la copie.
+    Copied,
 }
 
 impl VersionReason {
-    const NAMES: [(Self, &str); 5] = [
+    const NAMES: [(Self, &str); 6] = [
         (Self::Seen, "vu"),
         (Self::Tuning, "reglage"),
         (Self::Repair, "reparation"),
         (Self::Restore, "reprise"),
         (Self::Reset, "origine"),
+        (Self::Copied, "copie"),
     ];
 }
 
@@ -74,6 +77,10 @@ pub enum Prepared {
     Ready,
     /// Des pièces ont changé depuis que les réglages ont été vus.
     HardwareChanged,
+    /// Fichier abîmé ou d'une autre version : le vol sera refusé.
+    Damaged,
+    /// Rien ne dit avec quelles pièces ces réglages ont été faits.
+    Unknown,
 }
 
 /// Début du petit fichier d'une version. Une ligne ignorée par Betaflight, avant `diff all`.
@@ -330,14 +337,21 @@ impl EepromStore {
         Ok(false)
     }
 
-    /// `hardware` : empreinte du drone tel qu'il est monté. Sans note, rien ne dit qu'il a changé.
-    pub fn prepared(&self, hardware: &str) -> Prepared {
+    /// `hardware` : empreinte du drone tel qu'il est monté. `None` : il ne se démonte pas.
+    pub fn prepared(&self, hardware: Option<&str>) -> Prepared {
         if !self.file().exists() {
             return Prepared::Never;
         }
+        if self.check().is_err() {
+            return Prepared::Damaged;
+        }
+        let Some(hardware) = hardware else {
+            return Prepared::Ready;
+        };
         match fs::read_to_string(self.workdir.join(HARDWARE)) {
-            Ok(seen) if seen != hardware => Prepared::HardwareChanged,
-            _ => Prepared::Ready,
+            Ok(seen) if seen == hardware => Prepared::Ready,
+            Ok(_) => Prepared::HardwareChanged,
+            Err(_) => Prepared::Unknown,
         }
     }
 
@@ -346,31 +360,36 @@ impl EepromStore {
         write_atomic(&self.workdir.join(HARDWARE), hardware.as_bytes())
     }
 
-    /// Avant un vol : note le matériel des premiers réglages. Voler ne contrôle rien, donc une
-    /// note plus ancienne reste.
+    /// Avant un vol : note le matériel des réglages qu'il va créer. Voler ne contrôle rien, donc
+    /// des réglages déjà là gardent leur note, ou son absence.
     pub fn note_first_hardware(&self, hardware: &str) -> Result<(), LinkError> {
-        if self.file().exists() && self.workdir.join(HARDWARE).exists() {
+        if self.file().exists() {
             return Ok(());
         }
         fs::create_dir_all(&self.workdir).map_err(LinkError::io("Dossier des réglages"))?;
         self.note_hardware(hardware)
     }
 
-    /// Reçoit les réglages de `from`, pour la copie d'un drone. Faux : `from` n'en a pas, ou ce
-    /// drone a déjà les siens, jamais remplacés.
+    /// Reçoit les réglages de `from`, pour la copie d'un drone. Faux : le pilote n'a rien réglé
+    /// sur `from`, ou ce drone a déjà les siens, jamais remplacés.
     pub fn adopt(&self, from: &Self) -> Result<bool, LinkError> {
         if self.file().exists() || !from.file().exists() {
             return Ok(false);
         }
         let bytes = from.read_valid()?;
+        let prints = fs::read_to_string(from.workdir.join(PRESET)).unwrap_or_default();
+        if prints.split_once('\n').map(|(_, made)| made) == Some(&fingerprint(&bytes)) {
+            // Fichier d'origine : ce drone a mieux, les gains calculés pour ses pièces.
+            return Ok(false);
+        }
         fs::create_dir_all(&self.workdir).map_err(LinkError::io("Dossier des réglages"))?;
         let _lock = self.lock()?;
-        // En premier : après une coupure, les réglages manquent encore et la copie se refait.
+        // En premier : une coupure laisse un drone sans réglages, jamais dit prêt à tort.
         // Sans note, ces réglages viennent quand même d'un autre drone.
         let seen = fs::read_to_string(from.workdir.join(HARDWARE));
         self.note_hardware(&seen.unwrap_or_default())?;
         self.write(&bytes)?;
-        self.record()?;
+        self.record_as(VersionReason::Copied, None)?;
         Ok(true)
     }
 
@@ -575,21 +594,28 @@ mod tests {
     #[test]
     fn a_new_part_is_told_and_changes_no_setting() {
         let s = store("materiel");
-        assert_eq!(s.prepared("a"), Prepared::Never);
+        assert_eq!(s.prepared(Some("a")), Prepared::Never);
         s.note_first_hardware("a").unwrap();
-        assert_eq!(s.prepared("a"), Prepared::Never);
+        assert_eq!(s.prepared(Some("a")), Prepared::Never);
         s.create("p", &sample(1)).unwrap();
-        assert_eq!(s.prepared("a"), Prepared::Ready);
-        assert_eq!(s.prepared("b"), Prepared::HardwareChanged);
+        assert_eq!(s.prepared(Some("a")), Prepared::Ready);
+        assert_eq!(s.prepared(Some("b")), Prepared::HardwareChanged);
+        // Un drone livré ne se démonte pas : une mise à jour du jeu n'est pas une autre pièce.
+        assert_eq!(s.prepared(None), Prepared::Ready);
         // Voler ne vaut pas un contrôle.
         s.note_first_hardware("b").unwrap();
-        assert_eq!(s.prepared("b"), Prepared::HardwareChanged);
+        assert_eq!(s.prepared(Some("b")), Prepared::HardwareChanged);
         s.note_hardware("b").unwrap();
-        assert_eq!(s.prepared("b"), Prepared::Ready);
+        assert_eq!(s.prepared(Some("b")), Prepared::Ready);
         assert_eq!(fs::read(s.file()).unwrap(), sample(1));
-        // Réglages d'avant cette note : rien ne dit que le matériel a changé.
+        // Réglages d'avant cette note : un vol n'y répond pas, l'écran Betaflight si.
         fs::remove_file(s.workdir.join(HARDWARE)).unwrap();
-        assert_eq!(s.prepared("c"), Prepared::Ready);
+        s.note_first_hardware("c").unwrap();
+        assert_eq!(s.prepared(Some("c")), Prepared::Unknown);
+        assert_eq!(s.prepared(None), Prepared::Ready);
+        fs::write(s.file(), b"abime").unwrap();
+        assert_eq!(s.prepared(Some("c")), Prepared::Damaged);
+        assert_eq!(s.prepared(None), Prepared::Damaged);
     }
 
     #[test]
@@ -599,11 +625,18 @@ mod tests {
         assert!(!to.adopt(&from).unwrap());
         assert!(!to.workdir.exists());
 
+        // Volé sans jamais être réglé : la copie garde les gains calculés pour ses pièces.
+        from.create("p", &sample(9)).unwrap();
+        assert!(!to.adopt(&from).unwrap());
+        assert!(!to.workdir.exists());
+
         fs::write(from.file(), sample(1)).unwrap();
         assert!(to.adopt(&from).unwrap());
         assert_eq!(fs::read(to.file()).unwrap(), sample(1));
-        assert_eq!(to.versions().unwrap().len(), 1);
-        assert_eq!(to.prepared("b"), Prepared::HardwareChanged);
+        let kept = to.versions().unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].note.unwrap().1, VersionReason::Copied);
+        assert_eq!(to.prepared(Some("b")), Prepared::HardwareChanged);
         // Les siens restent.
         fs::write(from.file(), sample(2)).unwrap();
         assert!(!to.adopt(&from).unwrap());
@@ -613,7 +646,7 @@ mod tests {
         let other = store("copie-abimee");
         fs::write(from.file(), b"abime").unwrap();
         assert!(other.adopt(&from).is_err());
-        assert_eq!(other.prepared("b"), Prepared::Never);
+        assert_eq!(other.prepared(Some("b")), Prepared::Never);
     }
 
     #[test]

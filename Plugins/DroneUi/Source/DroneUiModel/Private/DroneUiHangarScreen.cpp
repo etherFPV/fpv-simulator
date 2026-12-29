@@ -18,7 +18,7 @@ FString FDroneUiModel::HangarValue(int32 Row) const
 		return Texts.Get(Pilot.Choice.Drone.StartsWith(TEXT("local/")) ? TEXT("hangar.materiel.tien") : TEXT("hangar.materiel.livre"));
 	case EDroneUiHangar::Betaflight:
 	{
-		static const TCHAR* States[] = { TEXT("commun.vide"), TEXT("hangar.jamais"), TEXT("hangar.pret"), TEXT("hangar.change") };
+		static const TCHAR* States[] = { TEXT("commun.vide"), TEXT("hangar.jamais"), TEXT("hangar.pret"), TEXT("hangar.change"), TEXT("hangar.abime"), TEXT("hangar.controler") };
 		return Texts.Get(LastBetaflight == EDroneUiBetaflight::Missing ? TEXT("hangar.absent") : States[(int32)Prepared]);
 	}
 	case EDroneUiHangar::Controls:
@@ -50,7 +50,7 @@ FString FDroneUiModel::HangarSubtitle() const
 		return Texts.Get(Pilot.Choice.Drone.StartsWith(TEXT("local/")) ? TEXT("hangar.materiel.tien.detail") : TEXT("hangar.materiel.livre.detail"));
 	case EDroneUiHangar::Betaflight:
 	{
-		static const TCHAR* States[] = { TEXT("hangar.betaflight.detail"), TEXT("hangar.jamais.detail"), TEXT("hangar.betaflight.detail"), TEXT("hangar.change.detail") };
+		static const TCHAR* States[] = { TEXT("hangar.betaflight.detail"), TEXT("hangar.jamais.detail"), TEXT("hangar.betaflight.detail"), TEXT("hangar.change.detail"), TEXT("hangar.abime.detail"), TEXT("hangar.controler.detail") };
 		return Texts.Get(States[(int32)Prepared]);
 	}
 	default:
@@ -83,6 +83,14 @@ FString FDroneUiModel::WorldFor(const FDroneUiDrone& One) const
 	return Fit ? Fit->Id : Pilot.Choice.World;
 }
 
+void FDroneUiModel::FollowDrone()
+{
+	if (!Problem(EDroneUiRow::Drone))
+	{
+		Pilot.Choice.World = WorldFor(Drone());
+	}
+}
+
 void FDroneUiModel::SyncHangar(bool bAgain)
 {
 	if (Current != EDroneUiScreen::Hangar)
@@ -105,16 +113,14 @@ void FDroneUiModel::HangarAccept()
 	const EDroneUiHangar Row = (EDroneUiHangar)Selected();
 	const bool bPilot = LastDevice == EDroneUiDevice::AtFlight || (LastDevice != EDroneUiDevice::None && bLastCalibrated);
 	const TOptional<FDroneUiMessage> Why = Problem(EDroneUiRow::Drone);
-	if (Why && Row != EDroneUiHangar::Controls)
+	// Un montage refusé se répare à l'atelier.
+	const bool bRepair = Row == EDroneUiHangar::Hardware && Pilot.Choice.Drone.StartsWith(TEXT("local/"));
+	if (Why && Row != EDroneUiHangar::Controls && !bRepair)
 	{
 		Notify(*Why);
 		return;
 	}
-	if (!Why)
-	{
-		// Le drone est choisi d'abord : le monde le suit.
-		Pilot.Choice.World = WorldFor(Drone());
-	}
+	FollowDrone();
 	auto Go = [this](EDroneUiScreen Screen)
 	{
 		OpenMore(Screen);
@@ -129,10 +135,11 @@ void FDroneUiModel::HangarAccept()
 			Go(EDroneUiScreen::Controls);
 			Notify({ LastDevice == EDroneUiDevice::None ? TEXT("refus.appareil") : TEXT("refus.etalonnage"), {} });
 		}
-		else if (LastBetaflight == EDroneUiBetaflight::BadSetting)
+		else if (LastBetaflight == EDroneUiBetaflight::BadSetting || Prepared == EDroneUiPrepared::Damaged)
 		{
+			const bool bDamaged = Prepared == EDroneUiPrepared::Damaged;
 			Go(EDroneUiScreen::Betaflight);
-			Notify({ TEXT("refus.reglage"), {} });
+			Notify({ bDamaged ? TEXT("hangar.abime.detail") : TEXT("refus.reglage"), {} });
 		}
 		else
 		{
@@ -143,6 +150,12 @@ void FDroneUiModel::HangarAccept()
 		Go(EDroneUiScreen::Workshop);
 		break;
 	case EDroneUiHangar::Betaflight:
+		if (const TOptional<FDroneUiMessage> Lost = Problem(EDroneUiRow::World))
+		{
+			// Monde retiré avec son extension : ses réglages aussi. Un autre se choisit avant le vol.
+			Notify(*Lost);
+			break;
+		}
 		Go(EDroneUiScreen::Betaflight);
 		break;
 	default:

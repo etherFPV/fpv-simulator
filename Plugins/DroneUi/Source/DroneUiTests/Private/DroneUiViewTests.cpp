@@ -83,6 +83,8 @@ static TArray<FDroneUiCase> Cases()
 		Path.Add(Down);
 	}
 	Out.Add({ TEXT("drone-jamais"), { Accept, Down, Down, Down }, EDroneUiDevice::None, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::Never; F.FakeDrones[0].Width = 0.08; } });
+	Out.Add({ TEXT("drone-abime"), { Accept, Down, Down, Down }, EDroneUiDevice::Radio, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::Damaged; } });
+	Out.Add({ TEXT("drone-controler"), { Accept, Down, Down, Down }, EDroneUiDevice::Radio, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::ToCheck; } });
 	Out.Add({ TEXT("drone-change"), { Accept, Down, Down, Down }, EDroneUiDevice::Radio, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::Changed; F.bCalibrated = false; F.FakeDrones[0].Name = TEXT("Drone de référence 5 pouces 6S"); } });
 	Out.Add({ TEXT("drone-tien"), { Accept, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones[0].Id = TEXT("local/generic-5in-2"); F.FakeDrones[0].Name = TEXT("5 pouces générique 2"); F.FakeDrones[0].Width = 1.2; } });
 	Out.Add({ TEXT("drone-sans-appareil"), { Accept, Down, Accept }, EDroneUiDevice::None });

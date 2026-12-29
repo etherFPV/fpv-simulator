@@ -1283,8 +1283,12 @@ pub const DS_TUNER_REPAIR: u32 = 3;
 /// `drone_prepared` : aucun réglage Betaflight pour ce drone.
 pub const DS_PREPARED_NEVER: u32 = 0;
 pub const DS_PREPARED_READY: u32 = 1;
-/// Des pièces ont changé depuis la dernière lecture de ses réglages par `open_tuner`.
+/// Montage du joueur : des pièces ont changé depuis la dernière lecture par `open_tuner`.
 pub const DS_PREPARED_CHANGED: u32 = 2;
+/// Fichier abîmé ou d'une autre version de Betaflight : `start` le refusera.
+pub const DS_PREPARED_DAMAGED: u32 = 3;
+/// Montage du joueur : rien ne dit avec quelles pièces ces réglages ont été faits.
+pub const DS_PREPARED_UNKNOWN: u32 = 4;
 
 /// Dernière demande refusée : le fichier du pilote n'a pas changé.
 pub const DS_TUNING_OK: u32 = 0;

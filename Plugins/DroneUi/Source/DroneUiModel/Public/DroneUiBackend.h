@@ -82,8 +82,8 @@ struct FDroneUiMap : FDroneUiContent
 	bool operator==(const FDroneUiMap&) const = default;
 };
 
-/** Réglages Betaflight d'un drone : jamais faits, prêts, ou faits pour d'autres pièces. Unknown : illisible, ou pas encore lu. */
-enum class EDroneUiPrepared : uint8 { Unknown, Never, Ready, Changed };
+/** Réglages Betaflight d'un drone : jamais faits, prêts, faits pour d'autres pièces, abîmés, ou faits avec des pièces que rien ne dit. Unknown : drone illisible, ou pas encore lu. */
+enum class EDroneUiPrepared : uint8 { Unknown, Never, Ready, Changed, Damaged, ToCheck };
 
 struct FDroneUiDrone : FDroneUiContent
 {

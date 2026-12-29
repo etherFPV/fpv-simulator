@@ -86,6 +86,7 @@ bool FDroneUiHangarTest::RunTest(const FString&)
 	Stops(TEXT("aucun appareil"), [](FDroneUiFakeBackend& F) { F.FakeDevice = EDroneUiDevice::None; }, EDroneUiScreen::Controls);
 	Stops(TEXT("à étalonner"), [](FDroneUiFakeBackend& F) { F.bCalibrated = false; }, EDroneUiScreen::Controls);
 	Stops(TEXT("réglage qui empêche le vol"), [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::BadSetting; }, EDroneUiScreen::Betaflight);
+	Stops(TEXT("réglages abîmés"), [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::Damaged; }, EDroneUiScreen::Betaflight);
 	{
 		FHangar H;
 		H.Fake->FakeDrones.Reset();
@@ -135,13 +136,66 @@ bool FDroneUiPreparedTest::RunTest(const FString&)
 	return true;
 }
 
+DRONEUI_TEST(FDroneUiFollowTest, "DroneUi.MondeDuDrone")
+
+/** Le monde suit le drone par tous les chemins ; un montage refusé se répare, un monde retiré se dit. */
+bool FDroneUiFollowTest::RunTest(const FString&)
+{
+	FHangar H([](FDroneUiFakeBackend& F) { DroneUiAddWorlds(F); });
+	const FString Base = H.Fake->FakeDrones[0].Id;
+	// Le drone martien, puis de nouveau celui de la Terre : l'accueil et les réglages suivent, sans passer par une étape.
+	H.Play({ Right });
+	H.Menu->Hover((int32)EDroneUiHangar::Betaflight);
+	H.Play({ Accept, Back });
+	TestEqual(TEXT("sur Mars"), H.Menu->Choice().World, FString(TEXT("etherfpv.demo/mars")));
+	H.Menu->Hover((int32)EDroneUiHangar::Drone);
+	H.Play({ Left, Back });
+	TestTrue(TEXT("revenu sur Terre"), H.In(EDroneUiScreen::Home) && H.Menu->Choice().World.IsEmpty() && H.Menu->Choice().Drone == Base);
+
+	// Un montage gardé sur Mars vole sur Terre.
+	H.Play({ Accept, Right });
+	H.Press(EDroneUiHangar::Hardware);
+	H.Play({ Down, Down, Down, Down, Accept });
+	for (int32 i = 0; i < 4; ++i)
+	{
+		H.Play({ Down });
+	}
+	H.Play({ Accept });
+	TestTrue(TEXT("de l'atelier au vol, le monde suit"), H.In(EDroneUiScreen::PreFlight) && H.Menu->Choice().World.IsEmpty() && H.Menu->Choice().Drone.StartsWith(TEXT("local/")));
+	H.Play({ Back });
+
+	// Refusé, il se répare à l'atelier, et là seulement.
+	FDroneUiDrone& Mine = *H.Fake->FakeDrones.FindByPredicate([&](const FDroneUiDrone& D) { return D.Id == H.Menu->Choice().Drone; });
+	Mine.State = EDroneUiContent::Refused;
+	Mine.Problem = TEXT("à garder de nouveau");
+	H.Press(EDroneUiHangar::Betaflight);
+	TestTrue(TEXT("refusé"), H.In(EDroneUiScreen::Hangar));
+	H.Press(EDroneUiHangar::Hardware);
+	TestTrue(TEXT("mais l'atelier s'ouvre"), H.In(EDroneUiScreen::Workshop));
+	H.Play({ Back });
+	Mine.State = EDroneUiContent::Available;
+
+	// Monde retiré avec son extension : la raison, jamais des réglages illisibles.
+	{
+		FHangar Lost([](FDroneUiFakeBackend& F) { DroneUiAddWorlds(F); });
+		Lost.Play({ Right });
+		Lost.Press(EDroneUiHangar::Betaflight);
+		Lost.Play({ Back });
+		Lost.Fake->FakeWorlds.Reset();
+		Lost.Menu->Tick(0);
+		Lost.Press(EDroneUiHangar::Betaflight);
+		TestTrue(TEXT("monde retiré, dit"), Lost.In(EDroneUiScreen::Hangar) && Lost.Menu->Subtitle().Contains(TEXT("mars")));
+	}
+	return true;
+}
+
 DRONEUI_TEST(FDroneUiOwnBuildTest, "DroneUi.TonMontage")
 
 /** Un drone livré ne se démonte pas ; le montage gardé depuis « Ton drone » devient le drone du pilote. Depuis l'accueil, il ne le remplace pas. */
 bool FDroneUiOwnBuildTest::RunTest(const FString&)
 {
 	FHangar H;
-	TestEqual(TEXT("livré"), H.Value(EDroneUiHangar::Hardware), FString(TEXT("Drone livré")));
+	TestEqual(TEXT("livré"), H.Value(EDroneUiHangar::Hardware), FString(TEXT("Fixe")));
 	H.Menu->Hover((int32)EDroneUiHangar::Hardware);
 	TestTrue(TEXT("l'autre drone est nommé"), H.Menu->Subtitle().Contains(TEXT("5 pouces générique")));
 	H.Play({ Accept, Down, Down, Down, Down, Accept, Back });

@@ -114,13 +114,17 @@ impl DsTuner {
     }
 }
 
-/// `DS_PREPARED_*`. `world` : comme `DsTuner::open_on`. Ne lit que deux petits fichiers.
-pub fn prepared(drone: &DroneContent, workdir: PathBuf, world: Option<&World>) -> u32 {
+/// `DS_PREPARED_*`. `own` : montage du pilote, dont les pièces changent. `world` : comme
+/// `DsTuner::open_on`. Ne lit que deux petits fichiers.
+pub fn prepared(drone: &DroneContent, own: bool, workdir: PathBuf, world: Option<&World>) -> u32 {
     let workdir = world.map_or(workdir.clone(), |w| workdir.join(&w.planet.id));
-    match EepromStore::new(&workdir).prepared(&drone.params.physics_hash()) {
+    let hardware = own.then(|| drone.params.physics_hash());
+    match EepromStore::new(&workdir).prepared(hardware.as_deref()) {
         Prepared::Never => DS_PREPARED_NEVER,
         Prepared::Ready => DS_PREPARED_READY,
         Prepared::HardwareChanged => DS_PREPARED_CHANGED,
+        Prepared::Damaged => DS_PREPARED_DAMAGED,
+        Prepared::Unknown => DS_PREPARED_UNKNOWN,
     }
 }
 
@@ -295,6 +299,7 @@ fn reason(why: VersionReason) -> u32 {
         VersionReason::Repair => 3,
         VersionReason::Restore => 4,
         VersionReason::Reset => 5,
+        VersionReason::Copied => 6,
     }
 }
 

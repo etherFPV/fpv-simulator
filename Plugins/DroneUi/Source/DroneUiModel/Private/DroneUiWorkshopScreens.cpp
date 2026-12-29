@@ -398,6 +398,8 @@ void FDroneUiModel::ShopAccept()
 		// La vérification n'est pas obligatoire : l'écran dit « Jamais vérifié » et laisse voler.
 		Pilot.Choice.Drone = Shop.Drones[Drawn.Drone].Id;
 		Open(EDroneUiScreen::PreFlight);
+		// L'atelier fermé, ce drone est dans la liste.
+		FollowDrone();
 	}
 }
 

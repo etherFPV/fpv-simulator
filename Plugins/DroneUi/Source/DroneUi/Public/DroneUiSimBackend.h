@@ -104,7 +104,6 @@ private:
 	TUniquePtr<FDroneSimWorkshop> Shop;
 	FDroneUiWorkshop ShopSeen;
 	/** Un modèle est en train de devenir le drone du joueur : lui donner ses réglages. */
-	bool bShopCopying = false;
 	int32 ContentsRead = 0;
 	bool bBetaflight = false;
 	bool bTimeTrial = false, bVersus = false, bDuel = false;

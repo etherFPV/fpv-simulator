@@ -776,7 +776,6 @@ struct FFakeFlight : IDroneSimFlight
 	virtual void CloseWorkshop(TUniquePtr<FDroneSimWorkshop>) override {}
 	int32 Preparation = INDEX_NONE;
 	virtual int32 ReadPrepared(const FString& Drone, const FString& World) const override { return Preparation; }
-	virtual void CopySettings(const FString& Drone) const override {}
 	int32 Taken = 0;
 	virtual int32 TakeContents() override { return Taken; }
 	virtual void Leave() override {}
@@ -847,7 +846,7 @@ bool FDroneUiModesTest::RunTest(const FString&)
 	Flight.bShopClosing = false;
 	TestTrue(TEXT("atelier refusé, et dit"), Real->Workshop().Problem == 12 && !Real->Workshop().bBusy && Flight.ShopAsks == 3);
 	Real->KeepWorkshop(false);
-	for (const auto& [Read, Told] : { TPair<int32, EDroneUiPrepared>(INDEX_NONE, EDroneUiPrepared::Unknown), TPair<int32, EDroneUiPrepared>(0, EDroneUiPrepared::Never), TPair<int32, EDroneUiPrepared>(1, EDroneUiPrepared::Ready), TPair<int32, EDroneUiPrepared>(2, EDroneUiPrepared::Changed) })
+	for (const auto& [Read, Told] : { TPair<int32, EDroneUiPrepared>(INDEX_NONE, EDroneUiPrepared::Unknown), TPair<int32, EDroneUiPrepared>(0, EDroneUiPrepared::Never), TPair<int32, EDroneUiPrepared>(1, EDroneUiPrepared::Ready), TPair<int32, EDroneUiPrepared>(2, EDroneUiPrepared::Changed), TPair<int32, EDroneUiPrepared>(3, EDroneUiPrepared::Damaged), TPair<int32, EDroneUiPrepared>(4, EDroneUiPrepared::ToCheck) })
 	{
 		Flight.Preparation = Read;
 		TestTrue(TEXT("liaison : réglages du drone"), Real->Prepared(TEXT("un"), {}) == Told);
