@@ -160,7 +160,7 @@ pub fn changes(sheet: &Sheet, now: &Shape, wanted: &Shape) -> Vec<Change> {
 mod tests {
     use super::*;
     use crate::catalog::model;
-    use crate::workspace::{Base, Report, Workspace, changed};
+    use crate::workspace::{Base, Programs, Report, Workspace, changed};
     use std::path::PathBuf;
 
     struct Shop(Workspace, PathBuf);
@@ -291,6 +291,100 @@ mod tests {
         let frame = sheet.placed.iter_mut().find(|p| p.slot == "frame");
         frame.unwrap().part = drone_spec::PartId::new("frame/autre").unwrap();
         assert_eq!(read(&sheet, false).plan, Plan::Fixed);
+    }
+
+    /// Vrai Betaflight, plus d'une minute par forme : vol de contrôle, puis un tour de circuit.
+    /// `FORMES_HEADLESS` et `FORMES_BETAFLIGHT` donnent les programmes.
+    /// `cargo test --release -p hangar-core shapes_fly -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "vols avec le vrai Betaflight"]
+    fn shapes_fly() {
+        let path = |name| PathBuf::from(std::env::var_os(name).expect(name));
+        let programs = Programs {
+            headless: path("FORMES_HEADLESS"),
+            betaflight: path("FORMES_BETAFLIGHT"),
+        };
+        let (sheet, shop) = (model("generic-5in").unwrap(), Shop::new("vols"));
+        let now = read(&sheet, true);
+        let look = |wanted: &Shape| {
+            let list = changes(&sheet, &now, wanted);
+            let made = shop.0.preview(&MODEL, &list).unwrap();
+            let (refusals, _) = codes(&made);
+            (list, refusals.is_empty(), format!("{:?}", codes(&made)))
+        };
+        let x = Shape::start(Layout::X, 25.0);
+        let mut all = vec![
+            ("x", x),
+            ("x étiré", Shape::start(Layout::StretchedX, 25.0)),
+            ("deadcat", Shape::start(Layout::DeadCat, 25.0)),
+        ];
+        // Chaque réglage du X, pas à pas vers sa borne : la dernière valeur acceptée vole.
+        type Set = fn(&mut Shape, f64);
+        let arms: Set = |s, by| {
+            s.front_m += by;
+            s.rear_m += by;
+        };
+        let battery: Set = |s, by| s.battery_m += by;
+        let camera: Set = |s, by| s.camera_deg += by;
+        for (name, set, step, of, at) in [
+            ("bras courts", arms, -0.001, 1, LOW),
+            ("bras longs", arms, 0.001, 1, HIGH),
+            ("batterie en arrière", battery, -0.001, 2, LOW),
+            ("batterie en avant", battery, 0.001, 2, HIGH),
+            ("caméra à plat", camera, -5.0, 3, LOW),
+            ("caméra levée", camera, 5.0, 3, HIGH),
+        ] {
+            let mut last = x;
+            loop {
+                let mut next = last;
+                set(&mut next, step);
+                if (next.sizes()[of] - at[of]) * step.signum() > 1e-9 {
+                    break;
+                }
+                let (_, accepted, why) = look(&next);
+                if !accepted {
+                    println!("{name}, {} : {why}", next.sizes()[of]);
+                    break;
+                }
+                last = next;
+            }
+            all.push((name, last));
+        }
+        let map =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../maps/tests/anneau-10.json");
+        let mut bad = vec![];
+        // `FORMES_SEULE=deadcat` : une seule forme.
+        let only = std::env::var("FORMES_SEULE").unwrap_or_default();
+        for (name, wanted) in all.into_iter().filter(|(name, _)| name.contains(&only)) {
+            let (list, accepted, why) = look(&wanted);
+            println!("{name} {:?} : {why}", wanted.sizes());
+            assert!(accepted);
+            let id = shop.0.keep(&MODEL, &list, "essai").unwrap();
+            let flown = shop.0.validate(&id, &programs, &|| false).unwrap();
+            println!("{}\n{:?}", flown.lines.join("\n"), flown.reasons);
+            let lap = std::process::Command::new(&programs.headless)
+                .arg("parcours")
+                .arg(&map)
+                .args(["--allure", "1", "--reseau", "isole", "--drone"])
+                .arg(flown.dir.join("physics.toml"))
+                .arg("--reglages")
+                .arg(flown.dir.join("betaflight.txt"))
+                .arg("--betaflight")
+                .arg(&programs.betaflight)
+                .arg("--dossier")
+                .arg(shop.0.root().join("tour"))
+                .output()
+                .unwrap();
+            for said in [&lap.stdout, &lap.stderr] {
+                println!("{}", String::from_utf8_lossy(said));
+            }
+            // Le contrôle des parcours ne juge aucun drone de plus de 0,18 m de rayon : dit, pas volé.
+            let wide = String::from_utf8_lossy(&lap.stderr).contains("aucun seuil connu");
+            if flown.failed != [false; 2] || !(lap.status.success() || wide) {
+                bad.push(name);
+            }
+        }
+        assert!(bad.is_empty(), "{bad:?}");
     }
 
     #[test]
