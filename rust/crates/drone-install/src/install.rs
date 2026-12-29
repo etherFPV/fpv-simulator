@@ -107,7 +107,7 @@ fn place(
         return Err(InstallError::Refused(why));
     }
     // Un état illisible n'empêche pas de réparer.
-    let state = read_state(&dir).unwrap_or(None);
+    let state = read_state(&dir);
 
     let target = dir.join(&version);
     let intact = open_version(&target, &id, &version, keys)
@@ -118,7 +118,7 @@ fn place(
             let why = format!("{id} {version} est déjà là, avec un autre contenu");
             return Err(InstallError::Refused(why));
         }
-        if state.as_ref().is_some_and(|s| s.active == version) {
+        if matches!(&state, Ok(Some(s)) if s.active == version) {
             return Ok(Outcome::Already);
         }
     } else {
@@ -140,14 +140,17 @@ fn place(
         reached("posée");
     }
 
-    // Ne garder en secours qu'une version qui s'ouvre.
-    let backup = state.and_then(|s| {
-        let opens = open_version(&dir.join(&s.active), &id, &s.active, keys).is_ok();
-        if opens && s.active != version {
-            Some(s.active)
-        } else {
-            s.backup.filter(|b| *b != version)
-        }
+    // En secours, la première version entière : l'active d'avant, puis son secours. État illisible :
+    // la plus récente présente, sinon le ménage effacerait tout.
+    let mut others = match state {
+        Ok(Some(s)) => [Some(s.active), s.backup].into_iter().flatten().collect(),
+        Ok(None) => vec![],
+        Err(_) => versions(&dir)?,
+    };
+    others.retain(|v| *v != version);
+    let backup = others.into_iter().find(|v| {
+        let opened = open_version(&dir.join(v), &id, v, keys);
+        opened.is_ok_and(|(catalog, _)| catalog.check_all().is_ok())
     });
     let state = State {
         active: version.clone(),
@@ -243,6 +246,17 @@ fn prune(dir: &Path, state: &State) -> Result<(), InstallError> {
         }
     }
     Ok(())
+}
+
+/// Dossiers au nom d'une version, la plus récente d'abord.
+fn versions(dir: &Path) -> Result<Vec<String>, InstallError> {
+    let mut found = vec![];
+    for entry in fs::read_dir(dir).map_err(io_at(dir))? {
+        let name = entry.map_err(io_at(dir))?.file_name();
+        found.extend(name.into_string().ok().filter(|n| is_version(n)));
+    }
+    found.sort_by_key(|v| std::cmp::Reverse(numbers(v)));
+    Ok(found)
 }
 
 /// Premier nom libre : un reste impossible à effacer ne gêne jamais la suite. Sous le verrou.

@@ -3,7 +3,7 @@
 use crate::game::{Play, Referee, calm};
 use crate::session::lock;
 use crate::{Level, PoseSample, Sim, SimConfig};
-use drone_core::{Environment, PHYSICS_VERSION};
+use drone_core::{Environment, MachCurve, PHYSICS_VERSION};
 use drone_params::DroneParams;
 use drone_profile::{
     Best, Conditions, DAMAGE_OFF, GAMEPAD, Ghost, Labels, Profile, ProfileError, RADIO, Reason,
@@ -221,7 +221,9 @@ struct Set {
     damage: Level,
 }
 
-/// Sans allouer : la boucle de vol s'en sert.
+/// Le texte haché est écrit ici, champ par champ : un nom changé dans le code ne cache aucun record.
+/// Un champ ajouté au milieu ne s'écrit que s'il diffère de la Terre. Sans allouer : la boucle de
+/// vol s'en sert.
 fn world_key(env: &Environment, wind: DVec3) -> Option<blake3::Hash> {
     struct Hashed(blake3::Hasher);
     impl Write for Hashed {
@@ -232,7 +234,32 @@ fn world_key(env: &Environment, wind: DVec3) -> Option<blake3::Hash> {
     }
     (*env != Environment::default() || wind != DVec3::ZERO).then(|| {
         let mut h = Hashed(blake3::Hasher::new());
-        write!(h, "{env:?} {wind:?}").expect("une empreinte accepte tout");
+        let Environment {
+            gravity,
+            rho,
+            sound_speed,
+            battery_r_factor,
+            thin_air_factor,
+            mach_curve,
+        } = env;
+        write!(
+            h,
+            "Environment {{ gravity: {gravity:?}, rho: {rho:?}, sound_speed: {sound_speed:?}, \
+             battery_r_factor: {battery_r_factor:?}, thin_air_factor: {thin_air_factor:?}, \
+             mach_curve: "
+        )
+        .and_then(|()| match mach_curve {
+            None => h.write_str("None"),
+            Some(MachCurve { thrust, torque }) => {
+                let [a, b, c, d] = [thrust.x(), thrust.y(), torque.x(), torque.y()];
+                write!(h, "{a:?} {b:?} {c:?} {d:?}")
+            }
+        })
+        .and_then(|()| {
+            let DVec3 { x, y, z } = wind;
+            write!(h, " }} DVec3({x:?}, {y:?}, {z:?})")
+        })
+        .expect("une empreinte accepte tout");
         h.0.finalize()
     })
 }
@@ -410,6 +437,7 @@ impl Records {
             profile: None,
             lap: None,
             series: Vec::new(),
+            waiting: Vec::new(),
             shown: None,
             said: String::new(),
         };
@@ -498,7 +526,7 @@ impl Keys {
             map_hash: map_format::tagged(map),
             rules_blake3,
             params_blake3: params.physics_hash(),
-            physics_version: PHYSICS_VERSION.into(),
+            physics_version: comparable(PHYSICS_VERSION),
             flight: String::new(),
             device: String::new(),
             world: "etherfpv.base/terre".into(),
@@ -547,6 +575,23 @@ impl Keys {
     }
 }
 
+/// Version de la physique dans la clé. Seul un autre majeur change le vol : un ajout neutre ne
+/// cache aucun record.
+fn comparable(version: &str) -> String {
+    let major = version.split('.').next().unwrap_or(version);
+    format!("{major}.0.0")
+}
+
+/// Record à écrire.
+struct Unsaved {
+    conditions: Conditions,
+    what: Best,
+    record: Record,
+    ghost: Option<Ghost>,
+    /// Le joueur sait déjà que le disque l'a refusé.
+    told: bool,
+}
+
 struct Keeper {
     keys: Keys,
     /// Leçon dont garder les essais.
@@ -559,6 +604,8 @@ struct Keeper {
     lap: Option<Current>,
     /// Passages des tours finis qui se suivent, trois au plus.
     series: Vec<Vec<u64>>,
+    /// Refusés par le disque, à proposer encore : le meilleur de chaque sorte.
+    waiting: Vec<Unsaved>,
     /// Fantôme montré, ou impossible à lire : une seule lecture, une seule note.
     shown: Option<String>,
     /// Dernière note.
@@ -586,6 +633,10 @@ impl Keeper {
                 self.see(fact);
             }
             if last {
+                if !self.waiting.is_empty() {
+                    let saving = self.retry();
+                    lock(&self.shared.view).saving = saving;
+                }
                 return;
             }
             sleep(REST);
@@ -680,7 +731,8 @@ impl Keeper {
             return;
         }
         lock(&self.shared.view).saving = Saving::Pending;
-        let ghost = whole.then_some(&flown.ghost);
+        let late = self.retry();
+        let ghost = whole.then_some(flown.ghost);
         let mut saving = self.save(Best::Lap, lap, set, &flown.splits_ns, ghost);
         if saving == Saving::Written && !whole {
             let text = "Tour gardé sans son fantôme : disque trop lent";
@@ -709,7 +761,7 @@ impl Keeper {
                 );
             }
         }
-        lock(&self.shared.view).saving = saving;
+        lock(&self.shared.view).saving = saving.max(late);
     }
 
     fn save(
@@ -718,10 +770,9 @@ impl Keeper {
         t: &Timed,
         set: &Set,
         splits_ns: &[u64],
-        ghost: Option<&Ghost>,
+        ghost: Option<Ghost>,
     ) -> Saving {
-        let c = self.keys.of(set, t.flight, t.device);
-        let (Some(profile), Some(unranked)) = (&mut self.profile, reasons(t.unranked)) else {
+        let Some(unranked) = reasons(t.unranked) else {
             return Saving::Failed;
         };
         let [throttle_limit, angle_limit] = lock(&self.shared.limits).clone();
@@ -741,8 +792,28 @@ impl Keeper {
                 ..self.labels.clone()
             },
         };
-        let ranked = record.ranked();
-        match profile.submit(&c, what, record, ghost) {
+        self.submit(Unsaved {
+            conditions: self.keys.of(set, t.flight, t.device),
+            what,
+            record,
+            ghost,
+            told: false,
+        })
+    }
+
+    /// Propose de nouveau ce que le disque a refusé.
+    fn retry(&mut self) -> Saving {
+        let waiting = std::mem::take(&mut self.waiting);
+        let written = waiting.into_iter().map(|u| self.submit(u));
+        written.max().unwrap_or_default()
+    }
+
+    fn submit(&mut self, mut u: Unsaved) -> Saving {
+        let Some(profile) = &mut self.profile else {
+            return Saving::Failed;
+        };
+        let (what, ns, ranked) = (u.what, u.record.ns, u.record.ranked());
+        match profile.submit(&u.conditions, what, u.record.clone(), u.ghost.as_ref()) {
             Ok(saved) => {
                 for n in saved.notices {
                     self.note(Note::File, n.to_string());
@@ -750,7 +821,6 @@ impl Keeper {
                 if !saved.beaten {
                     return Saving::Nothing;
                 }
-                let ns = t.ns;
                 let news = RecordNews::Beaten { what, ns, ranked };
                 lock(&self.shared.news).push(news);
                 Saving::Written
@@ -758,9 +828,26 @@ impl Keeper {
             // Ralenti, gelé ou au clavier : le tour dit déjà pourquoi il n'est pas classé.
             Err(ProfileError::Refused(_)) => Saving::Nothing,
             Err(e) => {
-                self.note(Note::Unsaved, format!("Record non enregistré : {e}"));
+                if !u.told {
+                    self.note(Note::Unsaved, format!("Record non enregistré : {e}"));
+                }
+                u.told = true;
+                if e.is_passing() {
+                    self.keep(u);
+                }
                 Saving::Failed
             }
+        }
+    }
+
+    fn keep(&mut self, u: Unsaved) {
+        let same = |w: &&mut Unsaved| {
+            (&w.conditions, w.what, w.record.ranked()) == (&u.conditions, u.what, u.record.ranked())
+        };
+        match self.waiting.iter_mut().find(same) {
+            Some(known) if known.record.ns <= u.record.ns => {}
+            Some(known) => *known = u,
+            None => self.waiting.push(u),
         }
     }
 
@@ -1471,6 +1558,39 @@ pub(crate) mod tests {
         }
     }
 
+    /// Ces empreintes sont sur le disque des joueurs : une autre cache leurs records de ce monde.
+    #[test]
+    fn the_key_of_each_world_is_frozen() {
+        let params = DroneParams::from_toml(&drone()).unwrap();
+        for (text, frozen) in [
+            (
+                include_str!("../../../../extensions/etherfpv.base/data/worlds/titan.toml"),
+                "5987bfbe170dd5b5",
+            ),
+            (
+                include_str!("../../../../extensions/etherfpv.base/data/worlds/lune.toml"),
+                "986486ac98c4922a",
+            ),
+            (
+                include_str!("../../../../extensions/etherfpv.base/data/worlds/mars.toml"),
+                "25f6e811dbfcd8ee",
+            ),
+        ] {
+            let planet = weather::Planet::from_toml(text).unwrap();
+            let env = crate::environment(Some(&planet), &params).unwrap();
+            let key = world_key(&env, DVec3::ZERO).unwrap().to_hex();
+            assert_eq!(&key[..16], frozen);
+        }
+    }
+
+    #[test]
+    fn only_a_major_physics_version_sets_records_apart() {
+        // Écrit tel quel dans les records déjà gardés.
+        assert_eq!(comparable("2.0.0"), "2.0.0");
+        assert_ne!(comparable("2.0.0"), comparable("1.1.0"));
+        assert_eq!(comparable("2.1.3"), comparable("2.0.0"));
+    }
+
     /// Dans la brise aucun temps n'est classé : le record à battre s'affiche quand même.
     #[test]
     fn an_unranked_lap_has_its_record_to_beat() {
@@ -1650,6 +1770,31 @@ pub(crate) mod tests {
         assert_eq!(view.saving, Saving::Failed);
         assert_eq!(notes(&news).len(), 1, "{news:?}");
         assert!(beaten(&news).is_empty());
+    }
+
+    /// Disque plein ou occupé pendant un tour : le record est proposé de nouveau, avec son fantôme.
+    #[test]
+    fn a_record_refused_by_the_disk_is_written_later() {
+        let root = folder("reessai");
+        let mut f = Loop::new(&root, 1);
+        let records = root.join("profiles/essai/records");
+        let end = Instant::now() + Duration::from_secs(3);
+        while !records.exists() && Instant::now() < end {
+            sleep(Duration::from_millis(2));
+        }
+        fs::set_permissions(&records, fs::Permissions::from_mode(0o555)).unwrap();
+        f.fly(2_500, 2.0);
+        f.settle(|v| v.saving == Saving::Failed);
+        fs::set_permissions(&records, fs::Permissions::from_mode(0o755)).unwrap();
+        let ns = f.laps[0].1;
+        let (view, news) = f.close();
+        assert_eq!(beaten(&news), [(Best::Lap, ns)]);
+        assert_eq!((view.saving, notes(&news).len()), (Saving::Written, 1));
+
+        let mut again = Loop::new(&root, 1);
+        again.fly(1_000, 2.0);
+        let view = again.settle(|v| v.ghost.is_some());
+        assert_eq!(view.lap.unwrap().ns, ns);
     }
 
     /// Une raison ajoutée aux règles sans l'être au profil ne donne jamais un temps classé.
