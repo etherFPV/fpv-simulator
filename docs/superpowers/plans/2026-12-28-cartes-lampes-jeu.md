@@ -20,11 +20,17 @@ Suite de l'étape 3 de `2026-12-28-cartes-arene-duel.md`. Le générateur pose d
 | Garder sa place | une lampe allumée compte pour 10 % plus proche | Pas d'aller-retour entre deux lampes à égale distance |
 
 ## Tâches
-- [ ] `FDroneLampShare` : choix des places et fondu, sans Unreal autour, essayé seul.
-- [ ] `ADroneNight` : portiques, départ et lampes de la carte dans ce partage.
-- [ ] `ADroneGeneratedMap` : lumières seulement dans une maison fermée, 8 au plus ; matière lumineuse des lampes la nuit.
-- [ ] Essai `DroneSim.Lampes` : à 40 m/s, aucune place ne change de plus que le fondu d'une image à la suivante ; à l'arrêt, les 8 plus proches à pleine force ; aucune lumière de carte le jour ; maison livrée inchangée.
-- [ ] Cartes d'essai `maps/tests/lampes.json` (64 lampes dehors) et `maps/tests/grande-maison.json` (plus de 8 plafonniers).
-- [ ] Images : maisons avant et après, nuit avec 64 lampes.
+- [x] `FDroneLampShare` : choix des places et fondu, sans Unreal autour, essayé seul.
+- [x] `ADroneNight` : portiques, départ et lampes de la carte dans ce partage.
+- [x] `ADroneGeneratedMap` : lumières seulement dans une maison fermée, 8 au plus ; matière lumineuse des lampes la nuit.
+- [x] Essai `DroneSim.Lampes` : à 40 m/s, aucune place ne change de plus que le fondu d'une image à la suivante ; à l'arrêt, les 8 plus proches à pleine force ; aucune lumière de carte le jour ; maison livrée inchangée.
+- [x] Cartes d'essai `maps/tests/lampes.json` (64 lampes dehors) et `maps/tests/grande-maison.json` (plus de 8 plafonniers).
+- [x] Images : maisons avant et après, nuit avec 64 lampes.
 - [ ] Coût, machine calme : nuit avec 64 lampes contre clair, même trajet, trois paires, différence des médianes de carte graphique. 1,0 ms au plus, lune comprise.
 - [ ] Ensuite : 8 lampes au plus dans l'arène, identiques après un demi-tour ; nuit pour la carte de plein air.
+
+## Vu le 29/12/2026
+- Quatre règles cassées, chacune vue : fondu, place gardée, lampe allumée le jour, lampe qui ne luit pas.
+- Nuit, 64 lampes : les 8 plus proches éclairent le sol, les autres se voient jusqu'au bout de la carte.
+- Grande maison de 31 plafonniers : même image de près. **Limite** : par une porte, une pièce lointaine paraît sombre, et s'éclaire quand le drone approche. Aucune carte livrée n'a plus de 8 plafonniers.
+- Coût : pas encore mesuré, il faut une machine calme.
