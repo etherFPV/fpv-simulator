@@ -272,9 +272,11 @@ struct Discard {
     map_id: String,
     /// Dernière révision connue ; pour `restore`, celle que donne `map_catalog`, sorte `trash`.
     base_rev: u32,
-    /// Reprend la dernière carte jetée sous ce nom.
+    /// Reprend une carte jetée sous ce nom : la dernière, sauf avec `number`.
     #[serde(default)]
     restore: bool,
+    /// Pour `restore` : numéro donné par `map_catalog`, sorte `trash`.
+    number: Option<u32>,
 }
 
 fn invalid(path: &str, message: impl Into<String>) -> Refusal {
@@ -376,7 +378,7 @@ fn catalog(w: &Workspace, a: Catalog) -> Result<Value> {
         }
         CatalogKind::Trash => {
             let maps = w.discarded()?.into_iter();
-            maps.map(|(id, rev)| json!({ "name": id, "rev": rev }))
+            maps.map(|d| json!({ "name": d.id, "number": d.number, "rev": d.rev }))
                 .collect()
         }
         CatalogKind::Drones => DRONES
@@ -462,11 +464,14 @@ fn too_many() -> Refusal {
 }
 
 fn discard(w: &Workspace, a: Discard) -> Result<Value> {
+    if !a.restore && a.number.is_some() {
+        return Err(invalid("number", "ne sert qu'avec restore"));
+    }
     if a.restore && w.list()?.len() >= MAX_MAPS {
         return Err(too_many());
     }
     if a.restore {
-        w.restore(&a.map_id, a.base_rev)?;
+        w.restore(&a.map_id, a.number, a.base_rev)?;
     } else {
         w.discard(&a.map_id, a.base_rev)?;
     }

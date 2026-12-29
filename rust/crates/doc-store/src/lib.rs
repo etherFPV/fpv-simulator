@@ -8,6 +8,7 @@ mod error;
 pub use error::StoreError;
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -24,6 +25,25 @@ pub struct Note {
     pub id: String,
     pub rev: u32,
     pub why: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trash: Option<Trash>,
+}
+
+/// Passage par la corbeille, et numéro de la place qu'un document y a.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trash {
+    In(u32),
+    Out(u32),
+}
+
+/// Document à la corbeille. Deux du même nom ont deux numéros, le plus récent a le plus grand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Discarded {
+    pub id: String,
+    pub number: u32,
+    /// Dernière révision.
+    pub rev: u32,
 }
 
 #[derive(Debug)]
@@ -144,49 +164,73 @@ impl Store {
             _ => {}
         }
         // Refuse aussi une corbeille remplacée par un lien.
-        let number = self.thrown(id)?.map_or(1, |(n, _)| n + 1);
-        self.shift(&dir, &trash.join(format!("{id}@{number}")))?;
-        self.note(id, head, "mis à la corbeille");
+        let number = self.next_number(id)?;
+        fs::rename(&dir, self.place(id, number)).map_err(io(&dir))?;
+        self.moved(id, head, Trash::In(number));
         Ok(())
     }
 
-    /// Reprend le dernier document jeté sous ce nom, si `base` est sa dernière révision et si le nom est libre.
-    pub fn restore(&self, id: &str, base: u32) -> Result<(), StoreError> {
+    /// Reprend un document jeté : celui de ce numéro, ou le dernier de ce nom. `base` est sa
+    /// dernière révision, et le nom doit être libre.
+    pub fn restore(&self, id: &str, number: Option<u32>, base: u32) -> Result<(), StoreError> {
         let dir = self.dir(id)?;
-        let (_, from) = self
-            .thrown(id)?
-            .ok_or_else(|| StoreError::NotFound(format!("{id}, dans la corbeille")))?;
+        let all = self.discarded()?.into_iter();
+        let mut same = all.filter(|d| d.id == id && number.is_none_or(|n| n == d.number));
+        let missing = || StoreError::NotFound(format!("{id}, dans la corbeille"));
+        let number = same.next_back().ok_or_else(missing)?.number;
+        let from = self.place(id, number);
         let _lock = self.lock(&from)?;
         let head = last(&from)?;
         if head != base {
             return Err(StoreError::Conflict { head });
         }
         if fs::symlink_metadata(&dir).is_ok() {
-            return Err(StoreError::Exists(id.into()));
+            // Reste d'une création coupée, sans révision : il cède sa place, sans être effacé.
+            // Avant le verrou : il s'écrirait au bout d'un lien.
+            if last(&dir)? != 0 {
+                return Err(StoreError::Exists(id.into()));
+            }
+            let _lock = self.lock(&dir)?;
+            if last(&dir)? != 0 {
+                return Err(StoreError::Exists(id.into()));
+            }
+            fs::rename(&dir, self.place(id, self.next_number(id)?)).map_err(io(&dir))?;
         }
-        self.shift(&from, &dir)?;
-        self.note(id, head, "repris de la corbeille");
+        fs::rename(&from, &dir).map_err(io(&from))?;
+        self.moved(id, head, Trash::Out(number));
         Ok(())
     }
 
-    /// Ce que [`Self::restore`] peut reprendre : nom et dernière révision, par ordre alphabétique.
-    pub fn discarded(&self) -> Result<Vec<(String, u32)>, StoreError> {
-        let mut ids: Vec<_> = self.thrown_names()?.into_iter().map(|(id, _)| id).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        let one = |id: String| {
-            let (_, dir) = self.thrown(&id).ok()??;
-            Some((id, last(&dir).ok()?))
-        };
-        Ok(ids.into_iter().filter_map(one).collect())
+    /// Ce que [`Self::restore`] peut reprendre, par nom puis du plus ancien au plus récent.
+    pub fn discarded(&self) -> Result<Vec<Discarded>, StoreError> {
+        let mut all = vec![];
+        for (id, number) in self.thrown()? {
+            // Un reste sans révision n'a rien à rendre ; un dossier illisible n'en cache pas d'autres.
+            let rev = last(&self.place(&id, number)).unwrap_or(0);
+            if rev != 0 {
+                all.push(Discarded { id, number, rev });
+            }
+        }
+        all.sort_unstable_by(|a, b| (&a.id, a.number).cmp(&(&b.id, b.number)));
+        Ok(all)
     }
 
     fn trash(&self) -> PathBuf {
         self.root.join(".trash")
     }
 
+    fn place(&self, id: &str, number: u32) -> PathBuf {
+        self.trash().join(format!("{id}@{number}"))
+    }
+
+    fn next_number(&self, id: &str) -> Result<u32, StoreError> {
+        let all = self.thrown()?.into_iter();
+        let last = all.filter(|(name, _)| name == id).map(|(_, n)| n).max();
+        Ok(last.unwrap_or(0).saturating_add(1))
+    }
+
     /// Nom et numéro de chaque dossier de la corbeille.
-    fn thrown_names(&self) -> Result<Vec<(String, u32)>, StoreError> {
+    fn thrown(&self) -> Result<Vec<(String, u32)>, StoreError> {
         let trash = self.trash();
         match real_dir(&trash) {
             Err(StoreError::Io(_, e)) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
@@ -199,24 +243,20 @@ impl Store {
         Ok(names(&trash)?.into_iter().filter_map(split).collect())
     }
 
-    /// Dernier dossier jeté sous ce nom, et son numéro.
-    fn thrown(&self, id: &str) -> Result<Option<(u32, PathBuf)>, StoreError> {
-        let all = self.thrown_names()?.into_iter();
-        let last = all.filter(|(name, _)| name == id).map(|(_, n)| n).max();
-        Ok(last.map(|n| (n, self.trash().join(format!("{id}@{n}")))))
-    }
-
-    /// Déplace un dossier d'un seul geste, et attend que le disque l'ait noté.
-    fn shift(&self, from: &Path, to: &Path) -> Result<(), StoreError> {
-        fs::rename(from, to).map_err(io(to))?;
+    /// Le dossier a déjà changé de place : rien ici ne doit faire croire à un échec.
+    fn moved(&self, id: &str, rev: u32, way: Trash) {
         for d in [&self.root, &self.trash()] {
-            File::open(d).and_then(|f| f.sync_all()).map_err(io(d))?;
+            let _ = File::open(d).and_then(|f| f.sync_all());
         }
-        Ok(())
+        let why = match way {
+            Trash::In(_) => "mis à la corbeille",
+            Trash::Out(_) => "repris de la corbeille",
+        };
+        self.note(id, rev, why, Some(way));
     }
 
-    /// Écritures notées pour ce document, de la plus ancienne à la plus récente. Une ligne abîmée
-    /// est ignorée.
+    /// Écritures notées pour ce document, de la plus ancienne à la plus récente, sans celles d'un
+    /// autre du même nom passé par la corbeille. Une ligne abîmée est ignorée.
     pub fn history(&self, id: &str) -> Result<Vec<Note>, StoreError> {
         self.head(id)?;
         let path = self.root.join(JOURNAL);
@@ -224,11 +264,21 @@ impl Store {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
             file => file.map_err(io(&path))?,
         };
-        let mut notes = vec![];
+        let (mut notes, mut away) = (vec![], HashMap::new());
         for line in BufReader::new(file).split(b'\n') {
             let line = line.map_err(io(&path))?;
             let note = serde_json::from_slice::<Note>(&line).ok();
-            notes.extend(note.filter(|n| n.id == id));
+            let Some(note) = note.filter(|n| n.id == id) else {
+                continue;
+            };
+            if let Some(Trash::Out(k)) = note.trash {
+                notes = away.remove(&k).unwrap_or_default();
+            }
+            let gone = note.trash;
+            notes.push(note);
+            if let Some(Trash::In(k)) = gone {
+                away.insert(k, std::mem::take(&mut notes));
+            }
         }
         Ok(notes)
     }
@@ -290,12 +340,12 @@ impl Store {
         for d in [&folder, dir, &self.root] {
             File::open(d).and_then(|f| f.sync_all()).map_err(io(d))?;
         }
-        self.note(id, rev, why);
+        self.note(id, rev, why, None);
         Ok(rev)
     }
 
     /// La révision est déjà écrite : un journal illisible ne doit pas faire croire à un échec.
-    fn note(&self, id: &str, rev: u32, why: &str) {
+    fn note(&self, id: &str, rev: u32, why: &str, trash: Option<Trash>) {
         let date = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
@@ -304,6 +354,7 @@ impl Store {
             id: id.into(),
             rev,
             why: why.into(),
+            trash,
         });
         // Une seule écriture en fin de fichier : deux programmes ne mélangent pas leurs lignes.
         let _ = options()

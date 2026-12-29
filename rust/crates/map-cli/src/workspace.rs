@@ -1,5 +1,5 @@
 //! Dossier de travail : cartes, paquets publiés, cartes générées.
-use doc_store::{Note, Store, StoreError};
+use doc_store::{Discarded, Note, Store, StoreError};
 use drone_params::DroneParams;
 use map_check::{Checked, Drone, check};
 use map_core::{
@@ -280,12 +280,13 @@ impl Workspace {
         Ok(self.store.discard(id, base)?)
     }
 
-    pub fn restore(&self, id: &str, base: u32) -> Result<()> {
-        Ok(self.store.restore(id, base)?)
+    /// Reprend la carte de ce numéro dans la corbeille, ou la dernière de ce nom.
+    pub fn restore(&self, id: &str, number: Option<u32>, base: u32) -> Result<()> {
+        Ok(self.store.restore(id, number, base)?)
     }
 
-    /// Cartes que [`Self::restore`] peut reprendre, et leur dernière révision.
-    pub fn discarded(&self) -> Result<Vec<(String, u32)>> {
+    /// Cartes que [`Self::restore`] peut reprendre.
+    pub fn discarded(&self) -> Result<Vec<Discarded>> {
         Ok(self.store.discarded()?)
     }
 

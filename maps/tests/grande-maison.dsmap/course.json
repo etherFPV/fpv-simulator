@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "start": {
+    "position_m": [
+      4.0,
+      4.0,
+      0.1
+    ],
+    "azimuth_deg": 0.0
+  },
+  "gates": [],
+  "passes": [],
+  "finish": 0,
+  "default_laps": 0
+}

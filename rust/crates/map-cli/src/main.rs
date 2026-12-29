@@ -22,7 +22,8 @@ drone-map <commande>
   put ID FICHIER --base N            remplace le document, si N est toujours la dernière révision
   objects ID [--rev N]               objets du décor à retoucher : clé, empreinte, position
   discard ID --base N                met la carte à la corbeille, sans rien effacer
-  restore ID --base N                reprend la dernière carte jetée sous ce nom
+  restore ID --base N [--numero K]   reprend la dernière carte jetée sous ce nom, ou celle-là
+  trash                              cartes à la corbeille : nom, numéro, dernière révision
   engine-update ID --base N          passe la carte au générateur installé
   generate ID [--rev N] [--apercu]   affiche l'identifiant et le dossier de la carte générée
   check ID --drone DRONE [--rev N]
@@ -90,6 +91,7 @@ struct Args {
     words: Vec<String>,
     rev: Option<u32>,
     base: Option<u32>,
+    number: Option<u32>,
     build: Option<String>,
     extension: Option<String>,
     drone: Option<PathBuf>,
@@ -133,6 +135,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
         match word.as_str() {
             "--rev" => a.rev = Some(number()?),
             "--base" => a.base = Some(number()?),
+            "--numero" => a.number = Some(number()?),
             "--build" => a.build = Some(value),
             "--extension" => a.extension = Some(value),
             "--proxy" => a.proxy = Some(value),
@@ -221,7 +224,8 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "create" => &["--motif"],
         "get" | "objects" => &["--rev"],
         "put" | "engine-update" => &["--base", "--motif"],
-        "discard" | "restore" => &["--base"],
+        "discard" => &["--base"],
+        "restore" => &["--base", "--numero"],
         "generate" => &["--rev", "--apercu"],
         "check" | "render" | "trace" => &["--rev", "--drone"],
         "publish" => &["--build", "--extension", "--drone"],
@@ -325,8 +329,12 @@ fn run(a: &Args) -> Result<String, Refusal> {
             format!("{id} : à la corbeille, reprise par restore\n")
         }
         ["restore", id] => {
-            open()?.restore(id, base()?)?;
+            open()?.restore(id, a.number, base()?)?;
             format!("{id} : repris\n")
+        }
+        ["trash"] => {
+            let line = |d: &doc_store::Discarded| format!("{}\t{}\t{}\n", d.id, d.number, d.rev);
+            open()?.discarded()?.iter().map(line).collect()
         }
         ["engine-update", id] => format!("{}\n", open()?.engine_update(id, base()?, &a.why)?),
         ["generate", id] => {

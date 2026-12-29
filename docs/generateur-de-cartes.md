@@ -38,7 +38,8 @@ cd rust && cargo build --release -p map-cli
 
 ```bash
 drone-map discard ma-carte --base 3
-drone-map restore ma-carte --base 3
+drone-map trash                              nom, numéro, dernière révision
+drone-map restore ma-carte --base 3          la dernière jetée sous ce nom ; --numero K pour une autre
 ```
 
 La carte part entière dans `maps/.trash/`, avec ses révisions et ses paquets publiés, et son nom redevient libre. Aucun programme n'efface la corbeille : la vider revient à l'utilisateur, à la main. Un dossier de travail tient 1 000 cartes, sans compter la corbeille. `map_catalog`, sorte `trash`, donne ce qui peut revenir.
