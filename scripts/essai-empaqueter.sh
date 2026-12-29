@@ -34,7 +34,12 @@ echo a >"$E/decors/MI_NonRelie.uasset"
 # Un faux fichier par décor que le code nomme : la liste suit le code.
 while manque="$(python3 "$RACINE/scripts/decors-du-jeu.py" "$E/decors" 2>&1 >"$E/liste.txt" | sed -n 's/^décor absent : \([^,]*\),.*/\1/p')"; [ -n "$manque" ]; do echo a >"$E/decors/$manque.uasset"; done
 [ "$(wc -l <"$E/liste.txt")" -ge 7 ] || rate "liste des décors"
-cp "$RACINE"/scripts/{empaqueter,moteur,controler-paquet}.sh "$RACINE"/scripts/{deplier,decors-du-jeu}.py "$D/scripts/"
+# Un nom que decors.py ne fabrique pas rendrait le jeu impossible à empaqueter.
+while read -r nom; do
+  nom="${nom##*/}"
+  grep -qw -e "$(sed -E 's/^(MI_|M_(Ciel)?|SM_((Arbre|Ombre|Lisiere)_)?)//' <<<"$nom")" "$RACINE/scripts/decors.py" || rate "décor jamais fabriqué : $nom"
+done <"$E/liste.txt"
+cp "$RACINE"/scripts/{empaqueter,moteur,controler-paquet}.sh "$RACINE"/scripts/{deplier,decors-du-jeu,decors}.py "$D/scripts/"
 cp -r "$RACINE/empaquetage" "$D/"
 [ ! -e "$RACINE/.nix/nss" ] || cp -P "$RACINE"/.nix/{nss,nspr} "$D/.nix/"
 printf '#!/bin/sh\nmkdir -p travail/composants/Simulateur travail/composants/Betaflight\n' >"$D/scripts/composants.sh"
