@@ -17,6 +17,10 @@ void FDroneUiFakeBackend::ChooseDevice(const FString& Device)
 	C.bWizard = false;
 	C.Used = Device.IsEmpty() ? (C.Devices.Num() == 1 ? 0 : INDEX_NONE) : C.Devices.IndexOfByPredicate([&](const FDroneUiPilotDevice& D) { return D.Key == Device; });
 	C.bHasSticks = C.Used != INDEX_NONE;
+	const bool bPad = C.Device() && C.Device()->bGamepad;
+	C.Mode = bPad ? 2 : 0;
+	C.Buttons[0] = bPad ? 0x133 : INDEX_NONE;
+	C.Buttons[1] = bPad ? 0x134 : INDEX_NONE;
 	C.Note = C.bHasSticks || !C.Devices.Num() ? 0 : 2;
 }
 
@@ -68,6 +72,9 @@ void FDroneUiFakeBackend::Control(EDroneUiControl Action, int32 Value)
 		break;
 	case EDroneUiControl::DeadZone:
 		C.DeadZone = Value;
+		break;
+	case EDroneUiControl::Mode:
+		C.Mode = Value;
 		break;
 	}
 	C.bOptional = C.bWizard && C.Step >= EDroneUiStep::Angle && C.Step < EDroneUiStep::Done;

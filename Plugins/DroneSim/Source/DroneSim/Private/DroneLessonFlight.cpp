@@ -86,12 +86,14 @@ TArray<FVector> DroneSim::ZoneLines(const DsLessonZone& Zone)
 	return Out;
 }
 
-TStaticArray<FVector2D, 2> DroneSim::StickPlaces(const uint16 (&Channels)[16])
+TStaticArray<FVector2D, 2> DroneSim::StickPlaces(const uint16 (&Channels)[16], uint32 Mode)
 {
 	auto Part = [&](int32 i) { return FMath::Clamp((double(Channels[i]) - 1500) / 500, -1.0, 1.0); };
 	TStaticArray<FVector2D, 2> Out;
-	Out[0] = FVector2D(Part(3), Part(2));
-	Out[1] = FVector2D(Part(0), Part(1));
+	// Roulis à gauche en modes 3 et 4, tangage à gauche en modes 1 et 3.
+	const bool bRoll = Mode == 3 || Mode == 4, bPitch = Mode == 1 || Mode == 3;
+	Out[0] = FVector2D(Part(bRoll ? 0 : 3), Part(bPitch ? 1 : 2));
+	Out[1] = FVector2D(Part(bRoll ? 3 : 0), Part(bPitch ? 2 : 1));
 	return Out;
 }
 
@@ -363,7 +365,7 @@ void ADroneOsd::DrawLesson(UDroneSimSubsystem& Sim, const DsGameState& Game)
 	}
 	// Au-dessus des lignes du bas, une manche de chaque côté, comme dans les mains.
 	const float Side = 0.14f * Canvas->ClipY, Top = 0.72f * Canvas->ClipY, Dot = 0.012f * Canvas->ClipY, Thin = FMath::Max(1.f, Canvas->ClipY / 600);
-	const TStaticArray<FVector2D, 2> Places = DroneSim::StickPlaces(S.channels);
+	const TStaticArray<FVector2D, 2> Places = DroneSim::StickPlaces(S.channels, Sim.GetRadio().stick_mode);
 	for (int32 i = 0; i < 2; ++i)
 	{
 		const float Left = i ? 0.95f * Canvas->ClipX - Side : 0.05f * Canvas->ClipX;

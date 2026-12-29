@@ -1412,7 +1412,10 @@ impl DsSession {
 
     pub fn radio_state(&self) -> DsRadioState {
         match &*self.input.radio() {
-            Some(r) => radio_view(&r.thread.status(), r.gamepad, &r.name),
+            Some(r) => DsRadioState {
+                stick_mode: r.stick_mode.into(),
+                ..radio_view(&r.thread.status(), r.gamepad, &r.name)
+            },
             None => radio_view(&RadioStatus::default(), false, ""),
         }
     }
@@ -1457,6 +1460,7 @@ fn radio_view(status: &RadioStatus, gamepad: bool, name: &str) -> DsRadioState {
         resume_disarms: status.resume_disarms.into(),
         pause_presses: status.pause_presses,
         respawn_presses: status.respawn_presses,
+        stick_mode: 0,
     }
 }
 

@@ -55,6 +55,38 @@ fn dualsense_sticks_give_mode_2_aetr() {
     assert_eq!(mapper.channels(&raw)[..4], [1000, 1000, 1000, 1250]);
 }
 
+/// Manette tenue : axe poussé vers l'avant ou la droite, et voie qui doit monter (AETR).
+#[test]
+fn each_stick_mode_sends_every_stick_to_its_own_channel() {
+    for (mode, [left_x, left_y, right_x, right_y]) in [
+        (1, [3, 1, 0, 2]),
+        (2, [3, 2, 0, 1]),
+        (3, [0, 1, 3, 2]),
+        (4, [0, 2, 3, 1]),
+    ] {
+        let mut cal = default_calibration(&dualsense()).unwrap();
+        assert!(cal.set_stick_mode(mode));
+        cal.validate().unwrap();
+        assert_eq!(cal.stick_mode(), Some(mode));
+        for (axis, pushed, channel) in [
+            (LX, 255, left_x),
+            (LY, 0, left_y),
+            (RX, 255, right_x),
+            (RY, 0, right_y),
+        ] {
+            let mut mapper = Mapper::new(cal.clone());
+            let mut raw = dualsense_rest();
+            mapper.channels(&raw);
+            mapper.set_owner(Owner::Drone).unwrap();
+            raw.set_axis(axis, pushed);
+            let mut expected = [1500, 1500, 1000, 1500];
+            expected[channel] = 2000;
+            let sent = mapper.channels(&raw);
+            assert_eq!(sent[..4], expected, "mode {mode}, axe {axis}");
+        }
+    }
+}
+
 /// Gaz inversés par erreur : manche en bas, le drone reçoit pleins gaz. L'interrupteur d'une radio
 /// n'est pas retenu ici : Betaflight refuse d'armer, `reversed_throttle_never_arms` le montre.
 #[test]

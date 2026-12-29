@@ -174,6 +174,14 @@ static TArray<FDroneUiCase> Cases()
 	Screen(TEXT("commandes"), 0, {});
 	Screen(TEXT("commandes-deux"), 0, {}, Two);
 	Screen(TEXT("commandes-manette"), 0, { Right, Down, Down }, Two);
+	// Manches poussés dans deux coins, armement tenu.
+	Screen(TEXT("commandes-mode"), 0, { Right, Down, Down, Left }, [](FDroneUiFakeBackend& F)
+		{
+			F.FakeControls.Devices.Insert({ TEXT("054c:0ce6:manette"), TEXT("Manette"), true }, 0);
+			const int32 Hands[] = { -60, 80, 100, -100 };
+			FMemory::Memcpy(F.FakeControls.Hands, Hands, sizeof Hands);
+			F.FakeControls.bHeld[0] = true;
+		});
 	Screen(TEXT("commandes-aucun"), 0, {}, [](FDroneUiFakeBackend& F) { F.FakeControls.Devices.Reset(); });
 	for (int32 i = 0; i <= (int32)EDroneUiStep::Done; ++i)
 	{
@@ -599,12 +607,12 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	// Les écrans des réglages, par leur nom dans Cases().
 	for (const FDroneUiCase& Case : Cases())
 	{
-		static const TCHAR* Wanted[] = { TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler") };
+		static const TCHAR* Wanted[] = { TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("commandes-manette"), TEXT("commandes-mode"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler") };
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
 		}
-		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("course-atelier") || Case.Name == TEXT("atelier-details"))
+		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("course-atelier") || Case.Name == TEXT("atelier-details") || Case.Name == TEXT("commandes") || Case.Name == TEXT("commandes-manette"))
 		{
 			Shots.Add({ Case.Name + TEXT("-grand"), {}, TEXT("fr"), 1.5, EDroneUiDevice::Radio, Case });
 		}

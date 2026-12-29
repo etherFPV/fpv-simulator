@@ -224,6 +224,33 @@ fn several_adjustments_keep_the_calibration_from_before_the_first() {
     assert_eq!(kept(), again);
 }
 
+/// Le sens choisi reste au tangage : passé aux gaz, il armerait plein gaz au repos.
+#[test]
+fn changing_the_stick_mode_moves_the_axes_and_nothing_else() {
+    let dir = TempDir::new("mode-de-manches");
+    let mut cal = default_calibration(&dualsense()).unwrap();
+    (cal.pitch.inverted, cal.throttle.min) = (false, 9);
+    let first = cal.clone();
+    let path = cal.save(&dir.0).unwrap();
+    assert!(cal.set_stick_mode(1));
+    assert!(!cal.pitch.inverted && cal.throttle.inverted);
+    assert_eq!((cal.pitch.min, cal.throttle.min), (9, 0), "bornes de l'axe");
+    cal.save_adjustment(&dir.0).unwrap();
+    cal.set_stick_mode(3);
+    cal.save_adjustment(&dir.0).unwrap();
+    let kept = fs::read_to_string(path.with_extension("precedent.toml")).unwrap();
+    assert_eq!(Calibration::from_toml(&kept).unwrap(), first);
+    assert!(cal.set_stick_mode(2));
+    assert_eq!(cal, first);
+
+    for mode in [0, 5] {
+        assert!(!cal.set_stick_mode(mode));
+    }
+    cal.roll.axis = 5;
+    let odd = cal.clone();
+    assert!(!cal.set_stick_mode(1) && cal == odd && cal.stick_mode().is_none());
+}
+
 #[test]
 fn game_switches_and_dead_zone_are_checked() {
     let dir = TempDir::new("jeu");

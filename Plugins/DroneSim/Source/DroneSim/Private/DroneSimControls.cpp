@@ -3,7 +3,7 @@
 
 #include "DroneSimLibrary.h"
 
-static_assert((uint32)FDroneSimControls::EState::Calibrated == DS_DEVICE_CALIBRATED && (uint32)FDroneSimControls::EAction::Save == DS_CONTROL_SAVE && (uint32)FDroneSimControls::EAction::DeadZone == DS_CONTROL_DEADZONE);
+static_assert((uint32)FDroneSimControls::EState::Calibrated == DS_DEVICE_CALIBRATED && (uint32)FDroneSimControls::EAction::Save == DS_CONTROL_SAVE && (uint32)FDroneSimControls::EAction::DeadZone == DS_CONTROL_DEADZONE && (uint32)FDroneSimControls::EAction::Mode == DS_CONTROL_MODE);
 
 static FString FromRust(const uint8* Text)
 {
@@ -61,7 +61,14 @@ FDroneSimControls::FView FDroneSimControls::Read() const
 	{
 		Out.Sticks[i] = View.sticks[i];
 		Out.bInverted[i] = View.inverted[i] != 0;
+		Out.Hands[i] = View.hands[i];
 	}
+	for (int32 i = 0; i < 2; ++i)
+	{
+		Out.Buttons[i] = View.buttons[i] == MAX_uint32 ? INDEX_NONE : (int32)View.buttons[i];
+		Out.bHeld[i] = View.held[i] != 0;
+	}
+	Out.Mode = (int32)View.stick_mode;
 	Out.bHasSticks = View.has_sticks != 0;
 	Out.DeadZone = (int32)View.deadzone_percent;
 	Out.bWizard = View.wizard_active != 0;

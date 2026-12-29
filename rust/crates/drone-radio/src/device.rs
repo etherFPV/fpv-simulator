@@ -3,7 +3,9 @@
 //! Le tri se fait dans `/sys`, sans ouvrir les appareils : un clavier ou une souris
 //! n'est donc jamais lu. Seul un appareil reconnu est ouvert, pour ses plages d'axes.
 
+use crate::defaults::{ABS_RX, ABS_RY, ABS_X, ABS_Y};
 use crate::link::Link;
+use crate::raw::RawState;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -66,6 +68,18 @@ impl DeviceInfo {
         let cross = self.axes.iter().any(|a| a.code == ABS_HAT0X)
             || self.buttons.iter().any(|b| BTN_DPAD.contains(b));
         self.buttons.contains(&BTN_SOUTH) && cross && (self.id.vendor, self.id.product) != OPENTX
+    }
+
+    /// Manches d'une manette, sans étalonnage : gauche (droite, haut) puis droit, de -1 à 1.
+    pub fn hands(&self, raw: &RawState) -> [f64; 4] {
+        [(ABS_X, 1.0), (ABS_Y, -1.0), (ABS_RX, 1.0), (ABS_RY, -1.0)].map(|(code, sign)| {
+            let axis = self.axes.iter().find(|a| a.code == code && a.max > a.min);
+            axis.map_or(0.0, |a| {
+                let (min, max) = (f64::from(a.min), f64::from(a.max));
+                let share = (f64::from(raw.axis(code)) - min) / (max - min);
+                sign * (2.0 * share - 1.0).clamp(-1.0, 1.0)
+            })
+        })
     }
 }
 

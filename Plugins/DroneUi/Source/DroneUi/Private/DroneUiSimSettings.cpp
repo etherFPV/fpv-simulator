@@ -11,7 +11,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogDroneUiControls, Log, All);
 
-static_assert((int32)EDroneUiControl::DeadZone == (int32)FDroneSimControls::EAction::DeadZone && (int32)EDroneUiCalibration::Calibrated == (int32)FDroneSimControls::EState::Calibrated);
+static_assert((int32)EDroneUiControl::Mode == (int32)FDroneSimControls::EAction::Mode && (int32)EDroneUiCalibration::Calibrated == (int32)FDroneSimControls::EState::Calibrated);
 
 FDroneUiSimBackend::~FDroneUiSimBackend() = default;
 
@@ -60,7 +60,14 @@ FDroneUiControls FDroneUiSimBackend::Controls() const
 	{
 		Out.Sticks[i] = 5 * FMath::RoundToInt32(View.Sticks[i] / 50.0);
 		Out.bInverted[i] = View.bInverted[i];
+		Out.Hands[i] = 5 * FMath::RoundToInt32(View.Hands[i] / 50.0);
 	}
+	for (int32 i = 0; i < 2; ++i)
+	{
+		Out.Buttons[i] = View.Buttons[i];
+		Out.bHeld[i] = View.bHeld[i];
+	}
+	Out.Mode = View.Mode;
 	Out.Used = View.Used;
 	Out.bHasSticks = View.bHasSticks;
 	Out.DeadZone = View.DeadZone;

@@ -55,6 +55,15 @@ namespace
 		}
 	}
 
+	/** Relief de tous les écrans, sauf « avant le vol ». */
+	FCamera HomeLand(FDroneUiMesh& Mesh, const FDroneUiTheme& T)
+	{
+		const FCamera Camera{ 95, 74, 21, 9 };
+		Land(Mesh, T, Camera, 6.2, 205, 1.1, [](double X, double Z)
+			{ return FMath::Min(1.0, FMath::Abs(X - 3) / 45) * (9 + 9 * FMath::Sin(X * 0.045 + Z * 0.021) + 4 * FMath::Sin(X * 0.13 - Z * 0.05)) * FMath::Min(1.0, Z / 60); });
+		return Camera;
+	}
+
 	/** Drone en fil de fer, vu de derrière et tourné d'un quart de tour. */
 	void Drone(FDroneUiMesh& Mesh, const FDroneUiTheme& T, const FVector2D& At, double Size)
 	{
@@ -100,9 +109,7 @@ FDroneUiScene FDroneUiScene::Home(const FDroneUiTheme& T, double Pixel, int32 En
 {
 	FDroneUiScene Out;
 	Out.Mesh.Pixel = Pixel;
-	const FCamera Camera{ 95, 74, 21, 9 };
-	Land(Out.Mesh, T, Camera, 6.2, 205, 1.1, [](double X, double Z)
-		{ return FMath::Min(1.0, FMath::Abs(X - 3) / 45) * (9 + 9 * FMath::Sin(X * 0.045 + Z * 0.021) + 4 * FMath::Sin(X * 0.13 - Z * 0.05)) * FMath::Min(1.0, Z / 60); });
+	const FCamera Camera = HomeLand(Out.Mesh, T);
 
 	// Un portique par entrée, le premier au plus près.
 	TArray<FPath> Gates;
@@ -130,6 +137,16 @@ FDroneUiScene FDroneUiScene::Home(const FDroneUiTheme& T, double Pixel, int32 En
 	const FPath& Gate = Gates[Selected];
 	const FVector2D End(Gate[0].X, (Gate[0].Y + Gate[3].Y) / 2);
 	Out.Route = { FVector2D(MenuRight, RowY), FVector2D(MenuRight + 4, RowY), FVector2D(FMath::Max(MenuRight + 7, End.X - 3), End.Y), End, End };
+	return Out;
+}
+
+FDroneUiScene FDroneUiScene::Beside(const FDroneUiTheme& T, double Pixel, double MenuRight, double RowY, double PanelLeft)
+{
+	FDroneUiScene Out;
+	Out.Mesh.Pixel = Pixel;
+	HomeLand(Out.Mesh, T);
+	const FVector2D End(PanelLeft, RowY);
+	Out.Route = { FVector2D(MenuRight, RowY), End, End, End, End };
 	return Out;
 }
 

@@ -100,6 +100,10 @@ public:
 	TArray<FPair> Status() const;
 	/** Avant le vol : ce que change la ligne choisie. Atelier : message, refus ou explication, à côté des lignes. */
 	FString Effect() const;
+	/** Écran Commandes : appareil lu, et ce que règle la ligne choisie : voie de 0 à 3, FDroneUiControls::Both ou INDEX_NONE. */
+	const FDroneUiControls& Controls() const { return Live; }
+	FString Say(const TCHAR* Key) const { return Texts.Get(Key); }
+	int32 ControlsFocus() const;
 	/** Avant le vol : classement et record, refus, ou chargement. */
 	FPair Verdict() const;
 	/** Gestes du dernier appareil utilisé. Le dernier est toujours le retour. */
